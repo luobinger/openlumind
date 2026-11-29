@@ -1,0 +1,53 @@
+# Hypothesis ledger — Mr. Day One
+
+## H-0001 main binary is a Tauri v2 app, not Electron
+- Test: linked frameworks + `tauri-2.11.5/src/*` paths + `__TAURI_INTERNALS__`
+- Result: CONFIRMED. Links WebKit/AppKit; embeds tauri 2.11.5, tauri_plugin_{store,updater,deep-link,clipboard-manager,notification,opener,dialog,tray}.
+
+## H-0002 the two local listeners belong to the running main process
+- Test: `lsof -p <pid> -iTCP`, curl each port
+- Result: CONFIRMED. 127.0.0.1:47821 answers HTTP with `403 {"error":"origin not allowed"}` + `Vary: Origin` (CORS-gated local gateway). :55528 accepts TCP but no HTTP reply on GET (bridge/WS or native-messaging-adjacent).
+- Open sub-question: is :55528 the browser bridge WebSocket? Discriminating test: `curl -i -H "Upgrade: websocket" http://127.0.0.1:55528/` from an allowed Origin, or capture the extension<->app traffic.
+
+## H-0003 conversations are encrypted at rest with "lc1:" envelope
+- Test: sample payload prefixes in conversation_state / conversation_sessions / transcript_events
+- Result: CONFIRMED all `lc1:`. Matches `local_crypto.rs` and log string "local_crypto init failed (conversations will be stored unencrypted)". Algorithm unknown (likely AEAD; needs key source). Key source presumably OS keychain (`local_crypto_key_lost` recovery path exists).
+- **Refined (2026-11-29, deep pass):**
+  - Envelope nailed: `lc1:` + base64url(**no pad**) of `nonce(12) || ciphertext || tag(16)`. Every record is exactly **plaintext_len + 28** bytes; verified on all ~1800 ciphertexts across state/history/sessions/events.
+  - Plaintext is UTF-8 JSON (binary string `local_crypto: 解密后不是有效 UTF-8`; `密文太短`; `密钥未初始化`; `密钥不对或数据损坏`).
+  - Decrypt code located in the stripped main binary: wrapper `__text` VA `0x100ab8dd8` → inner `0x100aba160`. Wrapper passes `in_ptr+0xc` and `len-0xc` → **nonce = first 12 bytes**. Key is read from a lazily-initialised global around VA `0x103a9e950`.
+  - Key-file loader at `__text` VA `0x101178f38`: joins `<dir>/lck.bin` (string VA `0x102c7404a`), reads it, **requires exactly 0x20 (32) bytes**, copies the 32 bytes verbatim (no visible KDF).
+  - Crate inventory (registry paths in binary): `aes`, `ring`, `aws-lc-rs`, `keyring`, `subtle`, `curve25519-dalek`; compression `flate2/miniz_oxide/brotli-decompressor/ruzstd`. **No `hkdf`/`pbkdf2`/`sha2` crates** → no KDF; the 32-byte file value should be the key.
+  - Keychain: only service `Mr. Day One 密钥库` (accounts API_KEY..5/PASSWORD/TOKEN) — none is a 32-byte AEAD key. Only 32-byte random file on disk is `.../ai.devin.ide/lck.bin`.
+  - **Contradiction / open:** raw `lck.bin` (+sha256/blake3/hkdf/pbkdf2 variants, machine-id combos) fails **AES-256-GCM, AES-256-GCM-SIV, CCM, EAX, OCB, AES-SIV, ChaCha20-Poly1305** under every nonce/tag layout & AAD, on all ciphertexts. ⇒ Strong hypothesis: this `conversations.sqlite3` was migrated from an earlier install and is encrypted under a **previous key**, not the current `lck.bin`. Discriminating test: obtain the pre-migration key, or dump the in-memory 32-byte key from the global at `0x103a9e950` under a debug build.
+  - Tooling ready: `local_brain_gateway/lc1.py` (codec, both AEADs, RFC-8452 validated) + `lc1tool.py` (DB → JSON exporter) + `test_lc1.py` (8/8).
+- **SOLVED (2026-11-29 ~23:10):** Key = raw 32 bytes of `lck.bin` (the value the user supplied, `467f8a82…54b8`). Cipher = **AES-256-GCM**; **nonce = first 12 bytes**; **ciphertext = body[12:-16]**; **tag = last 16 bytes**. The tag is computed with a non-empty **AAD** not yet identified, so strict `AESGCM.decrypt` rejects it — but the **GCM counter-mode keystream (J0=nonce||1, data blocks from counter 2)** yields the plaintext directly. Result: **1807/1807** lc1 payloads (state 1, history 3, sessions 16, events 1787) decoded to valid JSON, 100%. `conversation_rendered_runs_z.html` sealed blobs use the same CTR over `nonce||ct`, plaintext is **gzip-compressed HTML** (gunzip → HTML).  **AAD found (same session):** the GCM AAD is a per-table context string — `b"events"` (transcript_events), `b"state"` (state/state_history), `b"sessions"` (sessions), `b"rendered"` (rendered_runs_z html). With these, **all records verify with the real GCM tag** (not CTR fallback): 1970/1970. This mirrors the server's `field_crypto.rs`/`mse.rs` (same author, `Payload{aad=context}`). ⇒ `lc1` is fully reconstructed incl. write-interop; local_crypto → **V3 (read+write)**. Tests 10/10; `lc1.CONTEXTS`, `seal_record/open_record`.
+
+## H-0004 browser control = Chrome extension (chrome.debugger/CDP) + optional chromiumoxide automation-server
+- Test: extension manifest perms (`debugger`,`<all_urls>`), background.js uses chrome.debugger.attach/sendCommand; automation-server embeds chromiumoxide 0.7.0
+- Result: CONFIRMED. Two complementary paths: attach to the user's real browser tab via extension CDP, or launch a managed headless/Chromium via automation-server (JSON-RPC over HTTP; `automation server on http://…`, `Content-Type: application/json`).
+- **browser_ext fully recovered (2026-11-29):** extension `nkikgplegbaljbdemdickeadfioopmmb@1.0.0` (MV3; perms debugger/tabs/tabGroups/nativeMessaging/alarms). Native host `ai.mrdayone.browser` → **path = the app binary itself**, `type: stdio`. Transport = Chrome native messaging (uint32 length + UTF-8 JSON). Message ops: `tabs.{list,get,create,adopt,navigate,activate,close}`, `dbg.{attach,detach,send}`; frames `hello`/`ide`/`req`/`res`/`ev(cdp|detached|tab)`. Greeting must arrive ≤10s else extension backs off 2/4/8/16/30 min. AI tabs grouped under tabGroup title "Mr. Day One" (blue); only that group's tab events leave the browser (privacy boundary). All 10 op strings + `ai.mrdayone.browser` + `focusedWindowId` + `[USER_BROWSER_GONE]` present in the app binary (counts>0) ⇒ app-side bridge implements the same protocol. Extension file sha256 recorded; verifier `recon/browser_ext/nm_client.py --verify-extension` passes. Spec: `docs/browser_ext_协议与重建.md`.
+
+## H-0005 desktop (non-browser) automation is macOS Accessibility + synthetic input
+- Test: automation-server system.rs AXPress/AXChildren/AXRole/keycode tables; runtime string "Accessibility permission is missing: synthetic mouse/keyboard events are discarded by macOS"
+- Result: STRONG. Requires TCC Accessibility grant. Not yet exercised on this host.
+
+## H-0006 update channel = code.mrday.one / cn.mrday.one
+- Test: strings `https://code.mrday.one/api/ide/update`, `https://cn.mrday.one/api/`
+- Result: CONFIRMED present. Signed/self-signed updater; transport trust unverified.
+
+## H-0007 distribution is self-signed & un-notarized
+- Test: `codesign -dvvv` (Authority "Mr Day One Local Signing", TeamIdentifier unset), `spctl -a` -> rejected
+- Result: CONFIRMED. Gatekeeper rejects; app relies on user override to run.
+
+## H-0008 authoritative source branch located (2026-11-30)
+- Test: `git ls-remote --heads` + shallow-fetch each candidate + `git ls-tree ... | grep local_crypto`
+- Result: CONFIRMED. Repo `vt9cvt656j-ai/Devin-Desktop-0908` branch **`multi-route-allocation` = v0.14.7** is the newest and the ONLY one with `ide/src-tauri/src/local_crypto.rs` (main/gao-dev/Liux-Backend=0.4.14, trunk/codex=0.3.15). Extracted 53 src-tauri modules to `sources/Devin-Desktop-0.14.7/`. `local_crypto.rs` matches our reconstruction exactly (base64url nonce12‖ct‖tag16, AES-256-GCM, key from lck.bin 32B@0600, **AAD = table name** e.g. events/chunks/sessions/state, passthrough when no `lc1:` prefix, 0600 perms, damaged=非32字节报错). Use this as the authoritative reference baseline; remaining pure-binary RE is 0.14.8→0.14.31 deltas.
+
+## H-0009 browser native-host greetings + framing (2026-11-30)
+- Test: isolated-HOME launch of app binary with argv chrome-extension://...; write 4-byte-framed hello; read frame.
+- Result: CONFIRMED. First frame = `{"t":"ide","up":false,"ext":"1.1.1"}` in <=10s. Framing = 4-byte native(little)-endian length + UTF-8 JSON. `up:false` until IDE attaches; `ext` = extension protocol version (1.1.1, differs from manifest 1.0.0). App binary contains all wire field names (tabId/windowId/groupId/discarded/pendingUrl/attached/targetId/focusedWindowId/ours/closed) + USER_BROWSER_GONE + ai.mrdayone.browser ⇒ app-side browser_bridge implements the extension protocol.
+
+## H-0010 :47821 is the handoff listener (corrects H-0002), 2026-11-30
+- Test: ported handoff.rs to Python and replayed its behavioural suite over a real socket (recon/handoff/).
+- Result: CONFIRMED. handoff binds PORTS=[47821,47822,47823], Origin allowlist = ["https://code.mrday.one"], requires X-MrDay-Handoff header, GET /session (never token), POST /handoff (token|409), 403 no-CORS for other origins, OPTIONS preflight with Access-Control-Allow-Private-Network. This exactly matches the earlier runtime probe of :47821 (`403 {"error":"origin not allowed"}` + `Vary: Origin`). ⇒ :47821 = **handoff**, NOT gateway_route (earlier attribution wrong). Suite 1/1 (all assertions) passes.

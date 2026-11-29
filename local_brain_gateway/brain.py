@@ -1,0 +1,372 @@
+#!/usr/bin/env python3
+"""Prompt-assembly logic (no web deps) — faithful subset of server/prompts.rs assemble_into.
+Includes: prompt_graph modules, tool injection policy, tool-description refill, tool budget,
+subagent persona, design blueprint + colour contract, context-only early return, knowledge RAG."""
+import os, json, pathlib, hashlib
+import knowledge as K
+
+PROMPTS_DIR = pathlib.Path(os.environ.get("PROMPTS_DIR", "./prompts")).resolve()
+KNOWLEDGE_DIR = pathlib.Path(os.environ.get("KNOWLEDGE_DIR", str(PROMPTS_DIR.parent / "knowledge"))).resolve()
+
+PROMPT_NAMES = ["agent_core","reasoning","agent_engineering","defect_hunting","agent_collaboration",
+  "agent_research","agent_automation","truthfulness","answer_quality","chat","plan","explorer","reviewer",
+  "design_core","design_tokens","design_implementation","design_components","design_scaffold","design_content",
+  "design_data","design_engineering","design_motion","design_verification","subagent_system","worker_system","git_guide"]
+
+def _load(name, default=""):
+    try: return (PROMPTS_DIR / name).read_text(encoding="utf-8")
+    except Exception: return default
+
+GRAPH = json.loads(_load("prompt_graph.json", '{"modes":{},"agent":{},"design":{}}') or "{}")
+_TOOLS = json.loads(_load("tools.json", "[]") or "[]")
+TOOL_BY_NAME = {}
+for t in _TOOLS:
+    fn = t.get("function", t); n = fn.get("name")
+    if n: TOOL_BY_NAME[n] = t
+VERSION = hashlib.sha256("".join(_load(n + ".txt") for n in PROMPT_NAMES).encode()).hexdigest()[:16]
+_KI = None
+def knowledge_index():
+    global _KI
+    if _KI is None: _KI = K.get(KNOWLEDGE_DIR)
+    return _KI
+
+# ---------- tool policy (port of allowed_static_tool) ----------
+_CHAT_ALLOW = {"web_search","web_fetch","knowledge_search","wiki_search","arxiv_search","crossref_search",
+  "openalex_search","pubmed_search","pubchem_search","clinical_trials_search","steam_search","local_discovery",
+  "live_environment","ask_user"}
+_RO_DENY = {"write_file","edit_file","multi_edit","delete_path","move_path","run_worker","create_dir","copy_path",
+  "format_file","run_cmd","run_in_terminal","deploy_site","git_commit","git_branch","git_push","git_clone","git_pull",
+  "git_stash","git_stash_pop","gh_pr_create","gh_pr_reply","generate_wiki","game_scaffold","web_scaffold",
+  "generate_image","generate_3d","generate_sound","generate_music","generate_voice","auto_rig","generate_motion",
+  "generate_texture","download_file","download_asset","automation","computer","save_skill","learn_design","ui_click",
+  "db_query","remote","create_project","docker_compose_up","capture_replay","capture_start"}
+_SUBAGENT_DENY = {"deploy_site","git_commit","git_push","git_branch","git_clone","git_pull","git_stash","git_stash_pop",
+  "gh_pr_create","gh_pr_reply","remote","automation","ui_click","worktree","delete_path","move_path"}
+
+def allowed_static_tool(mode, name):
+    if mode == "chat": return name in _CHAT_ALLOW
+    if mode in ("plan","explorer","reviewer"): return name not in _RO_DENY
+    if mode in ("agent","ui","subagent"): return name not in (_SUBAGENT_DENY if mode=="subagent" else set())
+    return False
+
+# ---------- prompt graph ----------
+DESIGN_FLAGS = {"design","design_implementation","design_scaffold","design_components","design_tokens",
+                "design_motion","design_content","design_data","design_verification","design_research"}
+
+def modules_for(mode, sem):
+    g = GRAPH
+    if mode in g.get("modes", {}): return list(g["modes"][mode])
+    mods = list(g.get("agent", {}).get("base", ["agent_core","reasoning","truthfulness","answer_quality"]))
+    for flag, key in [("engineering","engineering"),("defects","defects"),("collaboration","collaboration"),
+                      ("research","research"),("automation","automation"),("git","git")]:
+        if flag in sem or (flag == "engineering" and not sem): mods += g.get("agent", {}).get(key, [])
+    if sem & DESIGN_FLAGS:
+        d = g.get("design", {}); mods += d.get("base", []) + d.get("implementation", [])
+    return mods
+
+def build_system(mode, sem, extra_blocks=None):
+    blocks = []
+    for name in modules_for(mode, sem):
+        txt = _load(name + ".txt")
+        if txt.strip(): blocks.append("<%s>\n%s\n</%s>" % (name, txt.strip(), name))
+    sys = "\n\n".join(blocks)
+    if extra_blocks:
+        for b in extra_blocks:
+            if b: sys = (sys + "\n\n" + b).strip()
+    return sys
+
+# ---------- tools ----------
+def _names(header_val):
+    return [s.strip() for s in (header_val or "").split(",") if s.strip()]
+
+def inject_static_tools(mode, names, body):
+    picked = [TOOL_BY_NAME[n] for n in names if n in TOOL_BY_NAME and allowed_static_tool(mode, n)]
+    if not picked: return
+    existing = body.get("tools") or []
+    have = {(t.get("function", t)).get("name") for t in existing}
+    body["tools"] = list(existing) + [t for t in picked if (t.get("function", t)).get("name") not in have]
+
+def refill_tool_descriptions(body):
+    arr = body.get("tools")
+    if not isinstance(arr, list): return
+    out = []
+    for t in arr:
+        fn = t.get("function", t); name = fn.get("name"); desc = (fn.get("description") or "").strip()
+        out.append(TOOL_BY_NAME[name] if (name in TOOL_BY_NAME and len(desc) < 20) else t)
+    body["tools"] = out
+
+MAX_FINAL_TOOLS_PER_REQUEST = 220
+MAX_FINAL_TOOL_SCHEMA_BYTES = 256 * 1024
+def enforce_final_tool_budget(body):
+    tools = body.get("tools")
+    if not isinstance(tools, list): return (0, 0)
+    bounded, names, total = [], set(), 2
+    for t in tools:
+        fn = t.get("function", t); name = fn.get("name")
+        if name is not None and name in names: continue
+        if len(bounded) >= MAX_FINAL_TOOLS_PER_REQUEST: continue
+        tb = len(json.dumps(t, ensure_ascii=False).encode("utf-8"))
+        sep = 1 if bounded else 0
+        if total + sep + tb > MAX_FINAL_TOOL_SCHEMA_BYTES: continue
+        if name is not None: names.add(name)
+        total += sep + tb; bounded.append(t)
+    body["tools"] = bounded
+    return (len(tools), len(bounded))
+
+# ---------- message helpers ----------
+def _msg_text(m):
+    c = m.get("content")
+    if isinstance(c, str): return c
+    if isinstance(c, list): return " ".join(p.get("text","") for p in c if isinstance(p, dict))
+    return None
+
+def latest_user_request(body):
+    for m in reversed(body.get("messages") or []):
+        if m.get("role") == "user": return _msg_text(m)
+    return None
+
+def first_user_request(body):
+    for m in body.get("messages") or []:
+        if m.get("role") == "user": return _msg_text(m)
+    return None
+
+def subagent_role(headers, body):
+    if (headers.get("x-ide-subagent-role") or "").lower() == "worker": return "worker"
+    blob = json.dumps(body, ensure_ascii=False).lower()
+    return "worker" if ("your role" in blob or "worker sub-agent" in blob) else "subagent"
+
+# ---------- context-only early return (port) ----------
+_LOC_PREFIX = ["我在","我现在在","我目前在","我住在","我居住在","我位于","我们在","我们现在在","我们目前在","我们住在",
+  "我的地址是","我的地址为","我的位置是","我的位置为","i'm at","i am at","i'm located at","i am located at",
+  "we're at","we are at","my address is","my location is"]
+_TECH = ["代码","函数","文件","路由","路径","接口","项目","模块","组件","构建","编译","报错","部署","提交","分支","终端",
+  "命令","脚本","数据库","端口","依赖","版本","测试","日志","页面","样式","变量","参数","仓库","服务器","前端","后端",
+  "重构","调试","配置","接入",".js",".ts",".tsx",".py",".rs",".go",".json",".md",".yml",".toml","```","npm","git ",
+  "cargo","docker","build","error","line ","step ","commit","branch","deploy","api","code","file","function","server","localhost"]
+_ADDR = ["省","市","区","路","街","道","号","road","street","avenue","st.","ave"]
+
+def is_opening_user_turn(body):
+    user_turns = 0
+    for m in body.get("messages") or []:
+        r = m.get("role")
+        if r == "user":
+            user_turns += 1
+            c = m.get("content")
+            if isinstance(c, list) and any(isinstance(p, dict) and p.get("type")=="tool_result" for p in c):
+                return False
+        elif r == "assistant":
+            return False
+    return user_turns == 1
+
+def is_context_only_location_statement(q):
+    value = " ".join((q or "").split()).strip()
+    if not value or len(value) > 180 or "?" in value or "？" in value: return False
+    low = value.lower()
+    if not any(low.startswith(p) for p in _LOC_PREFIX): return False
+    if any(s in low for s in _TECH) or any(ch in value for ch in ["/","\\","`"]): return False
+    if not (any(ch.isdigit() for ch in value) or any(a in low for a in _ADDR)): return False
+    return True
+
+# ---------- design blueprint + colour contract ----------
+# 品类 -> (id, category, blueprint_query, typography, palette_kb_key)
+_CATEGORIES = [
+ (["cafe","coffee","bakery","restaurant","餐厅","咖啡","烘焙","美食"], "cafe","Cafe / coffee / bakery",
+  "cafe coffee bakery restaurant dining menu warm hospitality editorial food photography","Fraunces display + Inter body","cafe"),
+ (["hotel","lodge","resort","travel","酒店","民宿","旅游"], "lodge","Nature lodge / travel stay",
+  "nature lodge cabin hotel resort travel booking stay warm forest editorial photography","Fraunces display + Inter body","nature lodge"),
+ (["fintech","finance","invest","bank","金融","理财","支付"], "fintech","Finance / fintech",
+  "fintech finance investment wealth banking dashboard analytics payments trustworthy light","Space Grotesk display + Inter body","fintech"),
+ (["health","medical","clinic","医疗","健康","诊所","spa","yoga","wellness","美妆","美容","养生"], "health","Health / clinic / wellness",
+  "healthcare medical clinic patient care health portal calm trustworthy light","DM Sans display + Inter body","health"),
+ (["saas","dashboard","workflow","automation","后台","管理"], "saas","SaaS / tech / AI",
+  "AI SaaS workflow automation chat productivity dashboard application light interface","Cal Sans / Space Grotesk display + Inter body","saas"),
+ (["portfolio","agency","studio","magazine","作品集","杂志","工作室"], "editorial","Editorial / magazine / portfolio",
+  "editorial magazine creative portfolio studio art gallery typography photography layout","Playfair Display / Newsreader display + Source Serif 4 body","editorial"),
+ (["luxury","jewelry","fashion","奢侈品","珠宝","时尚"], "luxury","Luxury / jewelry / fashion",
+  "luxury jewelry fashion premium retail editorial product photography dark refined","Cormorant Garamond / Marcellus display + Jost body","luxury"),
+ (["education","course","school","教育","课程","学校"], "education","Education / kids",
+  "education course learning school kids community playful clear dashboard","Space Grotesk display + Inter body","education"),
+ (["real estate","property","房产","地产"], "realestate","Real estate / architecture",
+  "real estate architecture property homes interior editorial listings premium neutral","Marcellus display + Inter body","real estate"),
+ (["nonprofit","charity","donation","公益","慈善"], "nonprofit","Nonprofit / charity",
+  "nonprofit charity community impact donation volunteer warm trustworthy photography","Fraunces display + Inter body","nonprofit"),
+ (["pet","veterinary","宠物"], "pets","Pets / vet",
+  "pets veterinary animal care clinic adoption service friendly photography","Space Grotesk display + Inter body","pets"),
+]
+_NEUTRAL = ("neutral-brand","Modern product / service website",
+  "modern product service website light editorial responsive layout visual hierarchy","Space Grotesk display + Inter body",None)
+
+def design_color_direction(req):
+    r = (req or "").lower()
+    for kws, cid, cat, bq, typ, kb in _CATEGORIES:
+        if any(k in r for k in kws):
+            return {"id":cid,"category":cat,"blueprint_query":bq,"typography":typ,"palette_kb":kb,"source":"enterprise-standard#Curated Palette Library — "+cat}
+    cid, cat, bq, typ, kb = _NEUTRAL
+    return {"id":cid,"category":cat,"blueprint_query":bq,"typography":typ,"palette_kb":kb,"source":"enterprise-standard#Curated Palette Library — "+cat}
+
+def curated_palette_line(kb):
+    if not kb: return None
+    try:
+        text = (KNOWLEDGE_DIR / "michael-design" / "enterprise-standard.md").read_text(encoding="utf-8")
+    except Exception:
+        return None
+    i = text.find("[sections/curated-palette-library]")
+    if i < 0: return None
+    sec = text[i:]
+    j = sec[1:].find("\n## ")
+    sec = sec[: j+1] if j >= 0 else sec
+    needle = kb.lower()
+    for line in sec.splitlines():
+        s = line.strip()
+        if s.startswith("- ") and needle in s.lower():
+            return s[2:].strip()
+    return None
+
+def design_color_direction_block(d):
+    line = curated_palette_line(d["palette_kb"])
+    if line:
+        return ("--- michael-design runtime-locked colour direction (mandatory, not a suggestion) ---\n"
+                "Category: %s (route: %s)\n"
+                "Evidence source: %s — quoted verbatim below, this is the operator's own palette library:\n"
+                "%s\n"
+                "Preferred search term within this category: `%s`. Type character: %s.\n"
+                "Snap any bare hex above to its nearest Tailwind family+step before use, then define semantic tokens "
+                "(background/foreground/primary/accent/muted) from them; feature components consume only tokens. The root canvas, "
+                "cards, CTAs, links, active, focus ring and icon tint all derive from these roles; no hue other than a genuine status "
+                "colour may be introduced. Default to a mostly neutral page — near-monochrome with one crisp CTA colour — unless the "
+                "palette quoted above or the category calls for large colour fields; hold AA contrast. Do not switch to violet/indigo, "
+                "neon-on-black or full-page gradients on your own because something should feel \"premium\"."
+                % (d["category"], d["id"], d["source"], line, d["blueprint_query"], d["typography"]))
+    return ("--- michael-design colour direction ---\n"
+            "Category: %s (route: %s).\n"
+            "No ready-made palette line was found for this category in the operator's library. Do NOT invent one. Default to "
+            "near-monochrome (white/near-black, >=90%% neutral area, one crisp CTA colour), and if colour is genuinely needed run "
+            "knowledge_search(domain=\"michael-design\", query=\"%s palette\") and adopt the closest set, stating which line you took. "
+            "Type character: %s." % (d["category"], d["id"], d["blueprint_query"], d["typography"]))
+
+def design_knowledge_block(request, full=False):
+    req = (request or "").strip()
+    if not req: return None
+    idx = knowledge_index(); d = design_color_direction(req)
+    hits = idx.search(d["blueprint_query"] + " " + req, domain="michael-design", top_k=8 if full else 4)
+    if not hits:
+        hits = idx.search("modern product service website landing page hero", domain="michael-design", top_k=8 if full else 4)
+    if not hits: return None
+    max_hits = 8 if full else 4
+    total, primary, secondary = (18000, 6200, 1800) if full else (5000, 2200, 1100)
+    remaining, sections = total, []
+    for i, h in enumerate(hits[:max_hits]):
+        if remaining < 500: break
+        cap = min(remaining, primary if i == 0 else secondary)
+        text = h["text"][:cap]; remaining -= len(text)
+        label = "主蓝本" if i == 0 else "候选蓝本"
+        sections.append("【%s %d｜%s/%s · %s｜相关度 %.3f】\n%s" % (label, i+1, h["domain"], h["topic"], h["section"], h["score"], text))
+    scope = ("This is a full page / whole-site packet: use the main blueprint first to fix visual density, layout skeleton and brand character, then fill sections from candidates."
+             if full else "This is a focused UI change / review packet: apply the main blueprint and one most-relevant candidate to the current component or page only; do not widen the rewrite.")
+    header = ("--- michael-design blueprint (production-grade UI knowledge, retrieved on demand) ---\n" + scope + "\n"
+              "Michael Design facts must come from a live knowledge_search(domain=\"michael-design\") this round; the hits injected here are usable as evidence directly. "
+              "A prompt summary, model memory and stack habit are none of them a substitute for live retrieval; Michael Design conclusions must never be fabricated.\n\n")
+    return header + design_color_direction_block(d) + "\n\n" + ("\n\n———\n\n".join(sections))
+
+# ---------- assemble ----------
+def _anthropic_tool(t):
+    fn = t.get("function", t)
+    return {"name": fn.get("name"), "description": fn.get("description") or "",
+            "input_schema": fn.get("parameters") or {"type":"object","properties":{}}}
+
+def _anthropic_text(m):
+    c = m.get("content")
+    if isinstance(c, str): return c
+    if isinstance(c, list):
+        return " ".join(b.get("text","") for b in c if isinstance(b, dict) and b.get("type")=="text")
+    return ""
+
+def prepare_anthropic(body, headers):
+    """Anthropic /v1/messages shape: inject into body['system'], tools as {name,description,input_schema}."""
+    mode = (headers.get("x-ide-mode") or "").strip() or "agent"
+    sem = set(_names(headers.get("x-ide-semantic")))
+    tnames = _names(headers.get("x-ide-tools"))
+    msgs = body.get("messages") or []
+    if mode == "subagent":
+        role = subagent_role(headers, body)
+        persona = _load("worker_system.txt" if role == "worker" else "subagent_system.txt")
+        ex = body.get("system")
+        body["system"] = (persona + ("\n\n" + ex if isinstance(ex,str) and ex.strip() else "")).strip()
+    else:
+        user_req = next((_anthropic_text(m) for m in reversed(msgs) if m.get("role")=="user"), None)
+        first_req = next((_anthropic_text(m) for m in msgs if m.get("role")=="user"), None)
+        extra = []
+        domain = None
+        for f in sem:
+            d = f.split(":",1)[1] if f.startswith("domain:") else (f if f in knowledge_index().domains else None)
+            if d and d in knowledge_index().domains: domain = d; break
+        if os.environ.get("AUTO_KNOWLEDGE","1") != "0" and mode in ("agent","plan","reviewer"):
+            kb = knowledge_index().block_for(mode, user_req, domain)
+            if kb: extra.append(kb)
+        if os.environ.get("DESIGN_CHANNEL","1") != "0" and (sem & DESIGN_FLAGS):
+            db = design_knowledge_block(first_req or user_req, full=("design_knowledge_full" in sem))
+            if db: extra.append(db)
+        sys_txt = build_system(mode, sem, extra)
+        ex = body.get("system")
+        if sys_txt.strip():
+            body["system"] = sys_txt + ("\n\n" + ex if isinstance(ex,str) and ex.strip() else "")
+    if tnames:
+        conv = [_anthropic_tool(TOOL_BY_NAME[n]) for n in tnames if n in TOOL_BY_NAME and allowed_static_tool(mode, n)]
+        ex_t = body.get("tools") or []
+        have = {t.get("name") for t in ex_t if isinstance(t, dict)}
+        body["tools"] = list(ex_t) + [t for t in conv if t["name"] not in have]
+    return body
+
+def prepare(body, headers):
+    mode = (headers.get("x-ide-mode") or "").strip() or "agent"
+    sem = set(_names(headers.get("x-ide-semantic")))
+    tnames = _names(headers.get("x-ide-tools"))
+    msgs = body.get("messages") or []
+
+    if mode == "subagent":
+        role = subagent_role(headers, body)
+        persona = _load("worker_system.txt" if role == "worker" else "subagent_system.txt")
+        if persona.strip() and not (msgs and msgs[0].get("role") == "system" and (msgs[0].get("content") or "").strip()):
+            msgs.insert(0, {"role": "system", "content": persona}); body["messages"] = msgs
+        inject_static_tools(mode, tnames, body)
+        refill_tool_descriptions(body)
+        enforce_final_tool_budget(body)
+        return body
+
+    # context-only early return (opening turn location statement)
+    if os.environ.get("CONTEXT_ONLY", "1") != "0" and is_opening_user_turn(body) and is_context_only_location_statement(latest_user_request(body) or ""):
+        body.pop("tools", None)
+        sysmsg = ("你是 Mr. Day One 助手。用户这句话只是在提供位置上下文，没有提出查询或执行请求。简短确认已理解；"
+                  "不要扩展成附近搜索、地理编码、联网查询、工具查找、文件操作或其他任务。不要声称已经永久记住；只说明可在当前对话中作为后续问题的上下文。")
+        if msgs and msgs[0].get("role") == "system":
+            msgs[0]["content"] = sysmsg + "\n\n" + (msgs[0].get("content") or "")
+        else:
+            msgs.insert(0, {"role": "system", "content": sysmsg})
+        body["messages"] = msgs
+        return body
+
+    extra = []
+    # knowledge RAG (excludes michael-design)
+    domain = None
+    for f in sem:
+        d = f.split(":",1)[1] if f.startswith("domain:") else (f if f in knowledge_index().domains else None)
+        if d and d in knowledge_index().domains: domain = d; break
+    if os.environ.get("AUTO_KNOWLEDGE","1") != "0" and mode in ("agent","plan","reviewer"):
+        kb = knowledge_index().block_for(mode, latest_user_request(body), domain)
+        if kb: extra.append(kb)
+    # design channel
+    if os.environ.get("DESIGN_CHANNEL","1") != "0" and (sem & DESIGN_FLAGS):
+        db = design_knowledge_block(first_user_request(body) or latest_user_request(body), full=("design_knowledge_full" in sem))
+        if db: extra.append(db)
+
+    sys_txt = build_system(mode, sem, extra)
+    if sys_txt.strip():
+        if msgs and msgs[0].get("role") == "system":
+            msgs[0]["content"] = sys_txt + "\n\n" + (msgs[0].get("content") or "")
+        else:
+            msgs.insert(0, {"role": "system", "content": sys_txt})
+        body["messages"] = msgs
+    if tnames: inject_static_tools(mode, tnames, body)
+    refill_tool_descriptions(body)
+    enforce_final_tool_budget(body)
+    return body

@@ -1,0 +1,17 @@
+# 运行时/依赖
+.venv/
+__pycache__/
+*.pyc
+node_modules/
+# 大件/可再生
+sources/
+*.dmg
+*.app
+# 逆向产物（可按需保留）
+.reverse/mrdayone/timeline/dmg/
+.reverse/mrdayone/cloud2/*.png
+.DS_Store
+# 机密
+*.key
+*.pem
+secrets*

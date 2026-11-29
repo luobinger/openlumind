@@ -1,0 +1,37 @@
+{
+  "slug": "mrdayone",
+  "kind": "reverse",
+  "objective": "Reconstruct Mr. Day One (bundle id ai.devin.ide, v0.14.31) Tauri agent IDE: identity, architecture, IPC/tool surface, browser+desktop automation stack, on-disk data model, trust/signing posture.",
+  "created": "2026-11-29T21:16:21+08:00",
+  "targets": [
+    {
+      "label": "main",
+      "path": "/Applications/Mr. Day One.app/Contents/MacOS/Mr. Day One",
+      "sha256": "b5ebe7e31ec1b599342ea2161865c25962e6a1b28902e6af5da8756fc247a1d4",
+      "format": "Mach-O 64-bit arm64, PIE, Tauri v2.11.5 (Rust crate michael_ide_lib)",
+      "size": 61801904
+    },
+    {
+      "label": "automation-server",
+      "path": "/Applications/Mr. Day One.app/Contents/MacOS/automation-server",
+      "sha256": "a45b247433f8d9c4687a7c9f26f0d8cdf84434af1ab3a634215e1510ddc305fd",
+      "format": "Mach-O 64-bit arm64, Rust crate rust_automation_framework (chromiumoxide 0.7.0 + tungstenite + macOS AX)",
+      "size": 11899680
+    },
+    {
+      "label": "browser-extension",
+      "path": "~/Library/Application Support/Google/Chrome/Profile 6/Extensions/nkikgplegbaljbdemdickeadfioopmmb/1.0.0_0",
+      "format": "MV3 Chrome extension; perms debugger,tabs,tabGroups,nativeMessaging,alarms; host <all_urls>"
+    }
+  ],
+  "evidence": [
+    {"id":"E-0001","type":"hash","ref":"sha256:b5ebe7e31ec1b599342ea2161865c25962e6a1b28902e6af5da8756fc247a1d4","note":"main binary"},
+    {"id":"E-0002","type":"hash","ref":"sha256:a45b247433f8d9c4687a7c9f26f0d8cdf84434af1ab3a634215e1510ddc305fd","note":"automation-server"},
+    {"id":"E-0003","type":"static","ref":"otool -L; codesign -dvvv","note":"WebKit/AppKit frameworks; Authority=Mr Day One Local Signing; runtime flag; TeamIdentifier unset"},
+    {"id":"E-0004","type":"runtime","ref":"lsof -nP -iTCP","note":"127.0.0.1:47821 and :55528 LISTEN on main PID; :47821 returns 403 origin not allowed (Vary: Origin)"},
+    {"id":"E-0005","type":"runtime","ref":"ps; lsof","note":"Chrome-launched native-messaging instance argv=chrome-extension://nkikgplegbaljbdemdickeadfioopmmb/; children: npm exec @cloudbase/cloudbase-mcp, Captae.app mcp --stdio"},
+    {"id":"E-0006","type":"static","ref":"strings","note":"src-tauri/src/*.rs module paths and command-name inventory"},
+    {"id":"E-0007","type":"data","ref":"~/Library/Application Support/ai.devin.ide","note":"conversations.sqlite3 payloads prefixed lc1: (local_crypto v1 at-rest encryption)"}
+  ],
+  "status": "reconstruction complete; open items recorded in hypotheses.md"
+}

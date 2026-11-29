@@ -1,0 +1,453 @@
+{
+  "curve": [
+    {
+      "version": "0.4.14",
+      "module_count": 38,
+      "added": [
+        "accessibility",
+        "ai",
+        "archive",
+        "auth",
+        "automation",
+        "browser",
+        "capture",
+        "conversation_store",
+        "db",
+        "debug",
+        "extensions",
+        "files",
+        "game",
+        "game_assets",
+        "git",
+        "handoff",
+        "image_location",
+        "knowledge",
+        "lib",
+        "local_discovery",
+        "location",
+        "lsp",
+        "marketplace",
+        "mcp",
+        "net",
+        "process_util",
+        "protocol",
+        "proxy",
+        "public_data",
+        "qr",
+        "repos",
+        "sysctl",
+        "tabular",
+        "tasks",
+        "terminal",
+        "ui_clone",
+        "watcher",
+        "web_scaffold"
+      ],
+      "sha": "f0b21ce8748fae9c"
+    },
+    {
+      "version": "0.14.6",
+      "module_count": 37,
+      "added": [],
+      "sha": "8b4e00b2cea41f5c"
+    },
+    {
+      "version": "0.14.7",
+      "module_count": 47,
+      "added": [
+        "assembly_files",
+        "assembly_frame",
+        "browser_ext",
+        "browser_watch",
+        "firefox_bidi",
+        "local_crypto",
+        "mse",
+        "office_xlsx",
+        "safari",
+        "stream_draft",
+        "user_browser"
+      ],
+      "sha": "5d718b0cdf3e1b9f"
+    },
+    {
+      "version": "0.14.8",
+      "module_count": 48,
+      "added": [
+        "tee"
+      ],
+      "sha": "aa1cedd35f68aa9d"
+    },
+    {
+      "version": "0.14.9",
+      "module_count": 48,
+      "added": [],
+      "sha": "6395430a212b6b93"
+    },
+    {
+      "version": "0.14.10",
+      "module_count": 51,
+      "added": [
+        "bundled_skills",
+        "deep_links",
+        "ui_language"
+      ],
+      "sha": "587ffb216faf4ad0"
+    },
+    {
+      "version": "0.14.11",
+      "module_count": 52,
+      "added": [
+        "model_records"
+      ],
+      "sha": "a1f9cf27d2b64a9d"
+    },
+    {
+      "version": "0.14.12",
+      "module_count": 60,
+      "added": [
+        "browser_bridge",
+        "browser_relay",
+        "browser_user_cdp",
+        "bundled_mcp",
+        "mcp_oauth",
+        "mobile",
+        "mobile_ios",
+        "session_registry",
+        "term_tree",
+        "traffic_lights"
+      ],
+      "sha": "b9eee7bb8de7190e"
+    },
+    {
+      "version": "0.14.13",
+      "module_count": 61,
+      "added": [
+        "gateway_route"
+      ],
+      "sha": "4e8cc488d43a40e4"
+    },
+    {
+      "version": "0.14.14",
+      "module_count": 62,
+      "added": [
+        "chat_replay"
+      ],
+      "sha": "108fdc69d3603f4b"
+    },
+    {
+      "version": "0.14.15",
+      "module_count": 62,
+      "added": [],
+      "sha": "cf8addc01302ae43"
+    },
+    {
+      "version": "0.14.16",
+      "module_count": 63,
+      "added": [
+        "photo_search"
+      ],
+      "sha": "de4890848e49c4ba"
+    },
+    {
+      "version": "0.14.17",
+      "module_count": 66,
+      "added": [
+        "keep_awake",
+        "live_coalesce",
+        "lsp_install"
+      ],
+      "sha": "693ff69f2cfe9156"
+    },
+    {
+      "version": "0.14.18",
+      "module_count": 71,
+      "added": [
+        "chat_dialect",
+        "mid_system",
+        "ssh",
+        "upstream_shape",
+        "web_process"
+      ],
+      "sha": "400f14e2cf41ae88"
+    },
+    {
+      "version": "0.14.19",
+      "module_count": 76,
+      "added": [
+        "crash_log",
+        "deck_pdf",
+        "disk_space",
+        "git_remote",
+        "office_preview",
+        "sandbox"
+      ],
+      "sha": "b1cf10ee5a7773d4"
+    },
+    {
+      "version": "0.14.20",
+      "module_count": 76,
+      "added": [],
+      "sha": "aefbe1acfa532d4f"
+    },
+    {
+      "version": "0.14.21",
+      "module_count": 80,
+      "added": [
+        "avatar_cache",
+        "body_delta",
+        "browser_human",
+        "office_addin_install"
+      ],
+      "sha": "503577d0b7db16c7"
+    },
+    {
+      "version": "0.14.22",
+      "module_count": 81,
+      "added": [
+        "lint"
+      ],
+      "sha": "f789107cc3c5825e"
+    },
+    {
+      "version": "0.14.23",
+      "module_count": 82,
+      "added": [
+        "music"
+      ],
+      "sha": "a124c43302791dc2"
+    },
+    {
+      "version": "0.14.24",
+      "module_count": 83,
+      "added": [
+        "chat_mirror"
+      ],
+      "sha": "71474bfbd981baa6"
+    },
+    {
+      "version": "0.14.25",
+      "module_count": 86,
+      "added": [
+        "browser_mirror",
+        "static_site",
+        "webview_snapshot"
+      ],
+      "sha": "a6f4d5617fe4ce63"
+    },
+    {
+      "version": "0.14.26",
+      "module_count": 91,
+      "added": [
+        "browser_upload",
+        "login_codes",
+        "login_vault",
+        "mobile_album",
+        "vision_shrink"
+      ],
+      "sha": "076b38a423aa3d65"
+    },
+    {
+      "version": "0.14.27",
+      "module_count": 96,
+      "added": [
+        "core_zone",
+        "image_fit",
+        "mac_quit",
+        "pixel_grid",
+        "secret_vault"
+      ],
+      "sha": "836b9a8a20bd69fa"
+    },
+    {
+      "version": "0.14.28",
+      "module_count": 101,
+      "added": [
+        "app_run",
+        "image_region",
+        "proxy_windows",
+        "text_encoding",
+        "update_prepare"
+      ],
+      "sha": "1267192c197a166a"
+    },
+    {
+      "version": "0.14.29",
+      "module_count": 109,
+      "added": [
+        "app_icons",
+        "doc_text",
+        "image_clipboard",
+        "media_tools",
+        "old_copies",
+        "store_heal",
+        "toolchains",
+        "window_geometry"
+      ],
+      "sha": "e70d25c70eb16c2f"
+    },
+    {
+      "version": "0.14.30",
+      "module_count": 117,
+      "added": [
+        "clipboard_files",
+        "computer_lock",
+        "fd_limit",
+        "lan_transfer",
+        "machine_status",
+        "mobile_helper",
+        "project_sync",
+        "setup_sync"
+      ],
+      "sha": "f3ccee484751a12f"
+    },
+    {
+      "version": "0.14.31",
+      "module_count": 125,
+      "added": [
+        "account_inventory",
+        "agent_github",
+        "agent_mail",
+        "agent_pay",
+        "agent_wallet",
+        "async_start",
+        "browser_pane",
+        "new_window",
+        "shell_snapshot"
+      ],
+      "sha": "b5ebe7e31ec1b599"
+    }
+  ],
+  "first_seen": {
+    "lsp": "0.4.14",
+    "files": "0.4.14",
+    "browser": "0.4.14",
+    "git": "0.4.14",
+    "tasks": "0.4.14",
+    "web_scaffold": "0.4.14",
+    "handoff": "0.4.14",
+    "archive": "0.4.14",
+    "terminal": "0.4.14",
+    "conversation_store": "0.4.14",
+    "repos": "0.4.14",
+    "ai": "0.4.14",
+    "ui_clone": "0.4.14",
+    "watcher": "0.4.14",
+    "auth": "0.4.14",
+    "game_assets": "0.4.14",
+    "knowledge": "0.4.14",
+    "lib": "0.4.14",
+    "protocol": "0.4.14",
+    "public_data": "0.4.14",
+    "tabular": "0.4.14",
+    "local_discovery": "0.4.14",
+    "db": "0.4.14",
+    "proxy": "0.4.14",
+    "marketplace": "0.4.14",
+    "location": "0.4.14",
+    "extensions": "0.4.14",
+    "qr": "0.4.14",
+    "process_util": "0.4.14",
+    "accessibility": "0.4.14",
+    "net": "0.4.14",
+    "sysctl": "0.4.14",
+    "game": "0.4.14",
+    "mcp": "0.4.14",
+    "capture": "0.4.14",
+    "image_location": "0.4.14",
+    "automation": "0.4.14",
+    "debug": "0.4.14",
+    "firefox_bidi": "0.14.7",
+    "safari": "0.14.7",
+    "assembly_frame": "0.14.7",
+    "user_browser": "0.14.7",
+    "stream_draft": "0.14.7",
+    "assembly_files": "0.14.7",
+    "local_crypto": "0.14.7",
+    "office_xlsx": "0.14.7",
+    "browser_watch": "0.14.7",
+    "mse": "0.14.7",
+    "browser_ext": "0.14.7",
+    "tee": "0.14.8",
+    "bundled_skills": "0.14.10",
+    "deep_links": "0.14.10",
+    "ui_language": "0.14.10",
+    "model_records": "0.14.11",
+    "mobile": "0.14.12",
+    "term_tree": "0.14.12",
+    "browser_bridge": "0.14.12",
+    "mcp_oauth": "0.14.12",
+    "session_registry": "0.14.12",
+    "mobile_ios": "0.14.12",
+    "browser_user_cdp": "0.14.12",
+    "traffic_lights": "0.14.12",
+    "bundled_mcp": "0.14.12",
+    "browser_relay": "0.14.12",
+    "gateway_route": "0.14.13",
+    "chat_replay": "0.14.14",
+    "photo_search": "0.14.16",
+    "live_coalesce": "0.14.17",
+    "keep_awake": "0.14.17",
+    "lsp_install": "0.14.17",
+    "web_process": "0.14.18",
+    "chat_dialect": "0.14.18",
+    "mid_system": "0.14.18",
+    "ssh": "0.14.18",
+    "upstream_shape": "0.14.18",
+    "office_preview": "0.14.19",
+    "sandbox": "0.14.19",
+    "disk_space": "0.14.19",
+    "crash_log": "0.14.19",
+    "git_remote": "0.14.19",
+    "deck_pdf": "0.14.19",
+    "body_delta": "0.14.21",
+    "browser_human": "0.14.21",
+    "avatar_cache": "0.14.21",
+    "office_addin_install": "0.14.21",
+    "lint": "0.14.22",
+    "music": "0.14.23",
+    "chat_mirror": "0.14.24",
+    "browser_mirror": "0.14.25",
+    "static_site": "0.14.25",
+    "webview_snapshot": "0.14.25",
+    "browser_upload": "0.14.26",
+    "mobile_album": "0.14.26",
+    "login_vault": "0.14.26",
+    "vision_shrink": "0.14.26",
+    "login_codes": "0.14.26",
+    "core_zone": "0.14.27",
+    "secret_vault": "0.14.27",
+    "pixel_grid": "0.14.27",
+    "mac_quit": "0.14.27",
+    "image_fit": "0.14.27",
+    "image_region": "0.14.28",
+    "update_prepare": "0.14.28",
+    "text_encoding": "0.14.28",
+    "app_run": "0.14.28",
+    "proxy_windows": "0.14.28",
+    "toolchains": "0.14.29",
+    "window_geometry": "0.14.29",
+    "app_icons": "0.14.29",
+    "image_clipboard": "0.14.29",
+    "media_tools": "0.14.29",
+    "old_copies": "0.14.29",
+    "store_heal": "0.14.29",
+    "doc_text": "0.14.29",
+    "lan_transfer": "0.14.30",
+    "fd_limit": "0.14.30",
+    "computer_lock": "0.14.30",
+    "machine_status": "0.14.30",
+    "clipboard_files": "0.14.30",
+    "mobile_helper": "0.14.30",
+    "project_sync": "0.14.30",
+    "setup_sync": "0.14.30",
+    "agent_pay": "0.14.31",
+    "account_inventory": "0.14.31",
+    "agent_mail": "0.14.31",
+    "browser_pane": "0.14.31",
+    "shell_snapshot": "0.14.31",
+    "async_start": "0.14.31",
+    "agent_wallet": "0.14.31",
+    "agent_github": "0.14.31",
+    "new_window": "0.14.31"
+  }
+}

@@ -1,0 +1,1109 @@
+{
+  "gap": [
+    {
+      "module": "account_inventory",
+      "first": "0.14.31",
+      "tier": "T3",
+      "domain": "Agent\u91d1\u878d/\u8d26\u53f7"
+    },
+    {
+      "module": "agent_github",
+      "first": "0.14.31",
+      "tier": "T3",
+      "domain": "Agent\u91d1\u878d/\u8d26\u53f7"
+    },
+    {
+      "module": "agent_mail",
+      "first": "0.14.31",
+      "tier": "T3",
+      "domain": "Agent\u91d1\u878d/\u8d26\u53f7"
+    },
+    {
+      "module": "agent_pay",
+      "first": "0.14.31",
+      "tier": "T3",
+      "domain": "Agent\u91d1\u878d/\u8d26\u53f7"
+    },
+    {
+      "module": "agent_wallet",
+      "first": "0.14.31",
+      "tier": "T3",
+      "domain": "Agent\u91d1\u878d/\u8d26\u53f7"
+    },
+    {
+      "module": "app_icons",
+      "first": "0.14.29",
+      "tier": "T1",
+      "domain": "Office/\u5a92\u4f53/\u56fe\u50cf"
+    },
+    {
+      "module": "app_run",
+      "first": "0.14.28",
+      "tier": "T1",
+      "domain": "\u7cfb\u7edf/\u684c\u9762/\u5176\u5b83"
+    },
+    {
+      "module": "assembly_frame",
+      "first": "0.14.7",
+      "tier": "T1",
+      "domain": "\u7cfb\u7edf/\u684c\u9762/\u5176\u5b83"
+    },
+    {
+      "module": "async_start",
+      "first": "0.14.31",
+      "tier": "T1",
+      "domain": "\u7cfb\u7edf/\u684c\u9762/\u5176\u5b83"
+    },
+    {
+      "module": "avatar_cache",
+      "first": "0.14.21",
+      "tier": "T1",
+      "domain": "Office/\u5a92\u4f53/\u56fe\u50cf"
+    },
+    {
+      "module": "body_delta",
+      "first": "0.14.21",
+      "tier": "T1",
+      "domain": "\u4f1a\u8bdd/\u6d41/\u8bb0\u5fc6"
+    },
+    {
+      "module": "browser_bridge",
+      "first": "0.14.12",
+      "tier": "T2",
+      "domain": "\u6d4f\u89c8\u5668"
+    },
+    {
+      "module": "browser_ext",
+      "first": "0.14.7",
+      "tier": "T2",
+      "domain": "\u6d4f\u89c8\u5668"
+    },
+    {
+      "module": "browser_human",
+      "first": "0.14.21",
+      "tier": "T2",
+      "domain": "\u6d4f\u89c8\u5668"
+    },
+    {
+      "module": "browser_mirror",
+      "first": "0.14.25",
+      "tier": "T2",
+      "domain": "\u6d4f\u89c8\u5668"
+    },
+    {
+      "module": "browser_pane",
+      "first": "0.14.31",
+      "tier": "T2",
+      "domain": "\u6d4f\u89c8\u5668"
+    },
+    {
+      "module": "browser_relay",
+      "first": "0.14.12",
+      "tier": "T2",
+      "domain": "\u6d4f\u89c8\u5668"
+    },
+    {
+      "module": "browser_upload",
+      "first": "0.14.26",
+      "tier": "T2",
+      "domain": "\u6d4f\u89c8\u5668"
+    },
+    {
+      "module": "browser_user_cdp",
+      "first": "0.14.12",
+      "tier": "T2",
+      "domain": "\u6d4f\u89c8\u5668"
+    },
+    {
+      "module": "browser_watch",
+      "first": "0.14.7",
+      "tier": "T2",
+      "domain": "\u6d4f\u89c8\u5668"
+    },
+    {
+      "module": "bundled_mcp",
+      "first": "0.14.12",
+      "tier": "T2",
+      "domain": "\u5de5\u7a0b/\u540c\u6b65/\u6280\u80fd"
+    },
+    {
+      "module": "bundled_skills",
+      "first": "0.14.10",
+      "tier": "T2",
+      "domain": "\u5de5\u7a0b/\u540c\u6b65/\u6280\u80fd"
+    },
+    {
+      "module": "chat_dialect",
+      "first": "0.14.18",
+      "tier": "T2",
+      "domain": "\u4f1a\u8bdd/\u6d41/\u8bb0\u5fc6"
+    },
+    {
+      "module": "chat_mirror",
+      "first": "0.14.24",
+      "tier": "T2",
+      "domain": "\u4f1a\u8bdd/\u6d41/\u8bb0\u5fc6"
+    },
+    {
+      "module": "chat_replay",
+      "first": "0.14.14",
+      "tier": "T2",
+      "domain": "\u4f1a\u8bdd/\u6d41/\u8bb0\u5fc6"
+    },
+    {
+      "module": "clipboard_files",
+      "first": "0.14.30",
+      "tier": "T1",
+      "domain": "\u7cfb\u7edf/\u684c\u9762/\u5176\u5b83"
+    },
+    {
+      "module": "computer_lock",
+      "first": "0.14.30",
+      "tier": "T2",
+      "domain": "\u7cfb\u7edf/\u684c\u9762/\u5176\u5b83"
+    },
+    {
+      "module": "core_zone",
+      "first": "0.14.27",
+      "tier": "T1",
+      "domain": "\u7cfb\u7edf/\u684c\u9762/\u5176\u5b83"
+    },
+    {
+      "module": "crash_log",
+      "first": "0.14.19",
+      "tier": "T1",
+      "domain": "\u7cfb\u7edf/\u684c\u9762/\u5176\u5b83"
+    },
+    {
+      "module": "deck_pdf",
+      "first": "0.14.19",
+      "tier": "T2",
+      "domain": "Office/\u5a92\u4f53/\u56fe\u50cf"
+    },
+    {
+      "module": "deep_links",
+      "first": "0.14.10",
+      "tier": "T1",
+      "domain": "\u7cfb\u7edf/\u684c\u9762/\u5176\u5b83"
+    },
+    {
+      "module": "disk_space",
+      "first": "0.14.19",
+      "tier": "T1",
+      "domain": "\u7cfb\u7edf/\u684c\u9762/\u5176\u5b83"
+    },
+    {
+      "module": "doc_text",
+      "first": "0.14.29",
+      "tier": "T2",
+      "domain": "Office/\u5a92\u4f53/\u56fe\u50cf"
+    },
+    {
+      "module": "fd_limit",
+      "first": "0.14.30",
+      "tier": "T1",
+      "domain": "\u7cfb\u7edf/\u684c\u9762/\u5176\u5b83"
+    },
+    {
+      "module": "firefox_bidi",
+      "first": "0.14.7",
+      "tier": "T2",
+      "domain": "\u6d4f\u89c8\u5668"
+    },
+    {
+      "module": "gateway_route",
+      "first": "0.14.13",
+      "tier": "T3",
+      "domain": "\u52a0\u5bc6/\u7f51\u5173"
+    },
+    {
+      "module": "git_remote",
+      "first": "0.14.19",
+      "tier": "T2",
+      "domain": "\u5de5\u7a0b/\u540c\u6b65/\u6280\u80fd"
+    },
+    {
+      "module": "image_clipboard",
+      "first": "0.14.29",
+      "tier": "T2",
+      "domain": "Office/\u5a92\u4f53/\u56fe\u50cf"
+    },
+    {
+      "module": "image_fit",
+      "first": "0.14.27",
+      "tier": "T1",
+      "domain": "Office/\u5a92\u4f53/\u56fe\u50cf"
+    },
+    {
+      "module": "image_region",
+      "first": "0.14.28",
+      "tier": "T1",
+      "domain": "Office/\u5a92\u4f53/\u56fe\u50cf"
+    },
+    {
+      "module": "keep_awake",
+      "first": "0.14.17",
+      "tier": "T1",
+      "domain": "\u7cfb\u7edf/\u684c\u9762/\u5176\u5b83"
+    },
+    {
+      "module": "lan_transfer",
+      "first": "0.14.30",
+      "tier": "T2",
+      "domain": "\u7cfb\u7edf/\u684c\u9762/\u5176\u5b83"
+    },
+    {
+      "module": "live_coalesce",
+      "first": "0.14.17",
+      "tier": "T1",
+      "domain": "\u4f1a\u8bdd/\u6d41/\u8bb0\u5fc6"
+    },
+    {
+      "module": "local_crypto",
+      "first": "0.14.7",
+      "tier": "T3",
+      "domain": "\u52a0\u5bc6/\u7f51\u5173"
+    },
+    {
+      "module": "login_codes",
+      "first": "0.14.26",
+      "tier": "T1",
+      "domain": "\u5bc6\u94a5/\u767b\u5f55/\u8bb0\u5f55"
+    },
+    {
+      "module": "login_vault",
+      "first": "0.14.26",
+      "tier": "T3",
+      "domain": "\u5bc6\u94a5/\u767b\u5f55/\u8bb0\u5f55"
+    },
+    {
+      "module": "lsp_install",
+      "first": "0.14.17",
+      "tier": "T1",
+      "domain": "\u7cfb\u7edf/\u684c\u9762/\u5176\u5b83"
+    },
+    {
+      "module": "mac_quit",
+      "first": "0.14.27",
+      "tier": "T1",
+      "domain": "\u7cfb\u7edf/\u684c\u9762/\u5176\u5b83"
+    },
+    {
+      "module": "machine_status",
+      "first": "0.14.30",
+      "tier": "T1",
+      "domain": "\u7cfb\u7edf/\u684c\u9762/\u5176\u5b83"
+    },
+    {
+      "module": "mcp_oauth",
+      "first": "0.14.12",
+      "tier": "T2",
+      "domain": "\u5bc6\u94a5/\u767b\u5f55/\u8bb0\u5f55"
+    },
+    {
+      "module": "media_tools",
+      "first": "0.14.29",
+      "tier": "T2",
+      "domain": "Office/\u5a92\u4f53/\u56fe\u50cf"
+    },
+    {
+      "module": "mid_system",
+      "first": "0.14.18",
+      "tier": "T2",
+      "domain": "\u7cfb\u7edf/\u684c\u9762/\u5176\u5b83"
+    },
+    {
+      "module": "mobile",
+      "first": "0.14.12",
+      "tier": "T2",
+      "domain": "\u79fb\u52a8"
+    },
+    {
+      "module": "mobile_album",
+      "first": "0.14.26",
+      "tier": "T2",
+      "domain": "\u79fb\u52a8"
+    },
+    {
+      "module": "mobile_helper",
+      "first": "0.14.30",
+      "tier": "T2",
+      "domain": "\u79fb\u52a8"
+    },
+    {
+      "module": "mobile_ios",
+      "first": "0.14.12",
+      "tier": "T2",
+      "domain": "\u79fb\u52a8"
+    },
+    {
+      "module": "model_records",
+      "first": "0.14.11",
+      "tier": "T2",
+      "domain": "\u5bc6\u94a5/\u767b\u5f55/\u8bb0\u5f55"
+    },
+    {
+      "module": "mse",
+      "first": "0.14.7",
+      "tier": "T3",
+      "domain": "\u7cfb\u7edf/\u684c\u9762/\u5176\u5b83"
+    },
+    {
+      "module": "music",
+      "first": "0.14.23",
+      "tier": "T3",
+      "domain": "\u7cfb\u7edf/\u684c\u9762/\u5176\u5b83"
+    },
+    {
+      "module": "new_window",
+      "first": "0.14.31",
+      "tier": "T1",
+      "domain": "\u7cfb\u7edf/\u684c\u9762/\u5176\u5b83"
+    },
+    {
+      "module": "office_addin_install",
+      "first": "0.14.21",
+      "tier": "T2",
+      "domain": "Office/\u5a92\u4f53/\u56fe\u50cf"
+    },
+    {
+      "module": "office_preview",
+      "first": "0.14.19",
+      "tier": "T2",
+      "domain": "Office/\u5a92\u4f53/\u56fe\u50cf"
+    },
+    {
+      "module": "old_copies",
+      "first": "0.14.29",
+      "tier": "T1",
+      "domain": "\u7cfb\u7edf/\u684c\u9762/\u5176\u5b83"
+    },
+    {
+      "module": "photo_search",
+      "first": "0.14.16",
+      "tier": "T2",
+      "domain": "Office/\u5a92\u4f53/\u56fe\u50cf"
+    },
+    {
+      "module": "pixel_grid",
+      "first": "0.14.27",
+      "tier": "T1",
+      "domain": "Office/\u5a92\u4f53/\u56fe\u50cf"
+    },
+    {
+      "module": "project_sync",
+      "first": "0.14.30",
+      "tier": "T2",
+      "domain": "\u5de5\u7a0b/\u540c\u6b65/\u6280\u80fd"
+    },
+    {
+      "module": "proxy_windows",
+      "first": "0.14.28",
+      "tier": "T1",
+      "domain": "\u7cfb\u7edf/\u684c\u9762/\u5176\u5b83"
+    },
+    {
+      "module": "safari",
+      "first": "0.14.7",
+      "tier": "T2",
+      "domain": "\u6d4f\u89c8\u5668"
+    },
+    {
+      "module": "secret_vault",
+      "first": "0.14.27",
+      "tier": "T3",
+      "domain": "\u5bc6\u94a5/\u767b\u5f55/\u8bb0\u5f55"
+    },
+    {
+      "module": "session_registry",
+      "first": "0.14.12",
+      "tier": "T2",
+      "domain": "\u4f1a\u8bdd/\u6d41/\u8bb0\u5fc6"
+    },
+    {
+      "module": "setup_sync",
+      "first": "0.14.30",
+      "tier": "T2",
+      "domain": "\u5de5\u7a0b/\u540c\u6b65/\u6280\u80fd"
+    },
+    {
+      "module": "shell_snapshot",
+      "first": "0.14.31",
+      "tier": "T1",
+      "domain": "\u7cfb\u7edf/\u684c\u9762/\u5176\u5b83"
+    },
+    {
+      "module": "ssh",
+      "first": "0.14.18",
+      "tier": "T2",
+      "domain": "\u7cfb\u7edf/\u684c\u9762/\u5176\u5b83"
+    },
+    {
+      "module": "static_site",
+      "first": "0.14.25",
+      "tier": "T1",
+      "domain": "\u5de5\u7a0b/\u540c\u6b65/\u6280\u80fd"
+    },
+    {
+      "module": "store_heal",
+      "first": "0.14.29",
+      "tier": "T2",
+      "domain": "\u4f1a\u8bdd/\u6d41/\u8bb0\u5fc6"
+    },
+    {
+      "module": "stream_draft",
+      "first": "0.14.7",
+      "tier": "T1",
+      "domain": "\u4f1a\u8bdd/\u6d41/\u8bb0\u5fc6"
+    },
+    {
+      "module": "tee",
+      "first": "0.14.8",
+      "tier": "T1",
+      "domain": "\u4f1a\u8bdd/\u6d41/\u8bb0\u5fc6"
+    },
+    {
+      "module": "term_tree",
+      "first": "0.14.12",
+      "tier": "T1",
+      "domain": "\u7cfb\u7edf/\u684c\u9762/\u5176\u5b83"
+    },
+    {
+      "module": "text_encoding",
+      "first": "0.14.28",
+      "tier": "T1",
+      "domain": "\u7cfb\u7edf/\u684c\u9762/\u5176\u5b83"
+    },
+    {
+      "module": "toolchains",
+      "first": "0.14.29",
+      "tier": "T1",
+      "domain": "\u5de5\u7a0b/\u540c\u6b65/\u6280\u80fd"
+    },
+    {
+      "module": "traffic_lights",
+      "first": "0.14.12",
+      "tier": "T1",
+      "domain": "\u7cfb\u7edf/\u684c\u9762/\u5176\u5b83"
+    },
+    {
+      "module": "ui_language",
+      "first": "0.14.10",
+      "tier": "T1",
+      "domain": "\u7cfb\u7edf/\u684c\u9762/\u5176\u5b83"
+    },
+    {
+      "module": "update_prepare",
+      "first": "0.14.28",
+      "tier": "T1",
+      "domain": "\u7cfb\u7edf/\u684c\u9762/\u5176\u5b83"
+    },
+    {
+      "module": "upstream_shape",
+      "first": "0.14.18",
+      "tier": "T1",
+      "domain": "\u7cfb\u7edf/\u684c\u9762/\u5176\u5b83"
+    },
+    {
+      "module": "vision_shrink",
+      "first": "0.14.26",
+      "tier": "T3",
+      "domain": "Office/\u5a92\u4f53/\u56fe\u50cf"
+    },
+    {
+      "module": "web_process",
+      "first": "0.14.18",
+      "tier": "T2",
+      "domain": "\u7cfb\u7edf/\u684c\u9762/\u5176\u5b83"
+    },
+    {
+      "module": "webview_snapshot",
+      "first": "0.14.25",
+      "tier": "T2",
+      "domain": "\u6d4f\u89c8\u5668"
+    },
+    {
+      "module": "window_geometry",
+      "first": "0.14.29",
+      "tier": "T1",
+      "domain": "\u7cfb\u7edf/\u684c\u9762/\u5176\u5b83"
+    }
+  ],
+  "by_first_version": {
+    "0.14.7": [
+      {
+        "module": "assembly_frame",
+        "first": "0.14.7",
+        "tier": "T1",
+        "domain": "\u7cfb\u7edf/\u684c\u9762/\u5176\u5b83"
+      },
+      {
+        "module": "browser_ext",
+        "first": "0.14.7",
+        "tier": "T2",
+        "domain": "\u6d4f\u89c8\u5668"
+      },
+      {
+        "module": "browser_watch",
+        "first": "0.14.7",
+        "tier": "T2",
+        "domain": "\u6d4f\u89c8\u5668"
+      },
+      {
+        "module": "firefox_bidi",
+        "first": "0.14.7",
+        "tier": "T2",
+        "domain": "\u6d4f\u89c8\u5668"
+      },
+      {
+        "module": "local_crypto",
+        "first": "0.14.7",
+        "tier": "T3",
+        "domain": "\u52a0\u5bc6/\u7f51\u5173"
+      },
+      {
+        "module": "mse",
+        "first": "0.14.7",
+        "tier": "T3",
+        "domain": "\u7cfb\u7edf/\u684c\u9762/\u5176\u5b83"
+      },
+      {
+        "module": "safari",
+        "first": "0.14.7",
+        "tier": "T2",
+        "domain": "\u6d4f\u89c8\u5668"
+      },
+      {
+        "module": "stream_draft",
+        "first": "0.14.7",
+        "tier": "T1",
+        "domain": "\u4f1a\u8bdd/\u6d41/\u8bb0\u5fc6"
+      }
+    ],
+    "0.14.8": [
+      {
+        "module": "tee",
+        "first": "0.14.8",
+        "tier": "T1",
+        "domain": "\u4f1a\u8bdd/\u6d41/\u8bb0\u5fc6"
+      }
+    ],
+    "0.14.10": [
+      {
+        "module": "bundled_skills",
+        "first": "0.14.10",
+        "tier": "T2",
+        "domain": "\u5de5\u7a0b/\u540c\u6b65/\u6280\u80fd"
+      },
+      {
+        "module": "deep_links",
+        "first": "0.14.10",
+        "tier": "T1",
+        "domain": "\u7cfb\u7edf/\u684c\u9762/\u5176\u5b83"
+      },
+      {
+        "module": "ui_language",
+        "first": "0.14.10",
+        "tier": "T1",
+        "domain": "\u7cfb\u7edf/\u684c\u9762/\u5176\u5b83"
+      }
+    ],
+    "0.14.11": [
+      {
+        "module": "model_records",
+        "first": "0.14.11",
+        "tier": "T2",
+        "domain": "\u5bc6\u94a5/\u767b\u5f55/\u8bb0\u5f55"
+      }
+    ],
+    "0.14.12": [
+      {
+        "module": "browser_bridge",
+        "first": "0.14.12",
+        "tier": "T2",
+        "domain": "\u6d4f\u89c8\u5668"
+      },
+      {
+        "module": "browser_relay",
+        "first": "0.14.12",
+        "tier": "T2",
+        "domain": "\u6d4f\u89c8\u5668"
+      },
+      {
+        "module": "browser_user_cdp",
+        "first": "0.14.12",
+        "tier": "T2",
+        "domain": "\u6d4f\u89c8\u5668"
+      },
+      {
+        "module": "bundled_mcp",
+        "first": "0.14.12",
+        "tier": "T2",
+        "domain": "\u5de5\u7a0b/\u540c\u6b65/\u6280\u80fd"
+      },
+      {
+        "module": "mcp_oauth",
+        "first": "0.14.12",
+        "tier": "T2",
+        "domain": "\u5bc6\u94a5/\u767b\u5f55/\u8bb0\u5f55"
+      },
+      {
+        "module": "mobile",
+        "first": "0.14.12",
+        "tier": "T2",
+        "domain": "\u79fb\u52a8"
+      },
+      {
+        "module": "mobile_ios",
+        "first": "0.14.12",
+        "tier": "T2",
+        "domain": "\u79fb\u52a8"
+      },
+      {
+        "module": "session_registry",
+        "first": "0.14.12",
+        "tier": "T2",
+        "domain": "\u4f1a\u8bdd/\u6d41/\u8bb0\u5fc6"
+      },
+      {
+        "module": "term_tree",
+        "first": "0.14.12",
+        "tier": "T1",
+        "domain": "\u7cfb\u7edf/\u684c\u9762/\u5176\u5b83"
+      },
+      {
+        "module": "traffic_lights",
+        "first": "0.14.12",
+        "tier": "T1",
+        "domain": "\u7cfb\u7edf/\u684c\u9762/\u5176\u5b83"
+      }
+    ],
+    "0.14.13": [
+      {
+        "module": "gateway_route",
+        "first": "0.14.13",
+        "tier": "T3",
+        "domain": "\u52a0\u5bc6/\u7f51\u5173"
+      }
+    ],
+    "0.14.14": [
+      {
+        "module": "chat_replay",
+        "first": "0.14.14",
+        "tier": "T2",
+        "domain": "\u4f1a\u8bdd/\u6d41/\u8bb0\u5fc6"
+      }
+    ],
+    "0.14.16": [
+      {
+        "module": "photo_search",
+        "first": "0.14.16",
+        "tier": "T2",
+        "domain": "Office/\u5a92\u4f53/\u56fe\u50cf"
+      }
+    ],
+    "0.14.17": [
+      {
+        "module": "keep_awake",
+        "first": "0.14.17",
+        "tier": "T1",
+        "domain": "\u7cfb\u7edf/\u684c\u9762/\u5176\u5b83"
+      },
+      {
+        "module": "live_coalesce",
+        "first": "0.14.17",
+        "tier": "T1",
+        "domain": "\u4f1a\u8bdd/\u6d41/\u8bb0\u5fc6"
+      },
+      {
+        "module": "lsp_install",
+        "first": "0.14.17",
+        "tier": "T1",
+        "domain": "\u7cfb\u7edf/\u684c\u9762/\u5176\u5b83"
+      }
+    ],
+    "0.14.18": [
+      {
+        "module": "chat_dialect",
+        "first": "0.14.18",
+        "tier": "T2",
+        "domain": "\u4f1a\u8bdd/\u6d41/\u8bb0\u5fc6"
+      },
+      {
+        "module": "mid_system",
+        "first": "0.14.18",
+        "tier": "T2",
+        "domain": "\u7cfb\u7edf/\u684c\u9762/\u5176\u5b83"
+      },
+      {
+        "module": "ssh",
+        "first": "0.14.18",
+        "tier": "T2",
+        "domain": "\u7cfb\u7edf/\u684c\u9762/\u5176\u5b83"
+      },
+      {
+        "module": "upstream_shape",
+        "first": "0.14.18",
+        "tier": "T1",
+        "domain": "\u7cfb\u7edf/\u684c\u9762/\u5176\u5b83"
+      },
+      {
+        "module": "web_process",
+        "first": "0.14.18",
+        "tier": "T2",
+        "domain": "\u7cfb\u7edf/\u684c\u9762/\u5176\u5b83"
+      }
+    ],
+    "0.14.19": [
+      {
+        "module": "crash_log",
+        "first": "0.14.19",
+        "tier": "T1",
+        "domain": "\u7cfb\u7edf/\u684c\u9762/\u5176\u5b83"
+      },
+      {
+        "module": "deck_pdf",
+        "first": "0.14.19",
+        "tier": "T2",
+        "domain": "Office/\u5a92\u4f53/\u56fe\u50cf"
+      },
+      {
+        "module": "disk_space",
+        "first": "0.14.19",
+        "tier": "T1",
+        "domain": "\u7cfb\u7edf/\u684c\u9762/\u5176\u5b83"
+      },
+      {
+        "module": "git_remote",
+        "first": "0.14.19",
+        "tier": "T2",
+        "domain": "\u5de5\u7a0b/\u540c\u6b65/\u6280\u80fd"
+      },
+      {
+        "module": "office_preview",
+        "first": "0.14.19",
+        "tier": "T2",
+        "domain": "Office/\u5a92\u4f53/\u56fe\u50cf"
+      }
+    ],
+    "0.14.21": [
+      {
+        "module": "avatar_cache",
+        "first": "0.14.21",
+        "tier": "T1",
+        "domain": "Office/\u5a92\u4f53/\u56fe\u50cf"
+      },
+      {
+        "module": "body_delta",
+        "first": "0.14.21",
+        "tier": "T1",
+        "domain": "\u4f1a\u8bdd/\u6d41/\u8bb0\u5fc6"
+      },
+      {
+        "module": "browser_human",
+        "first": "0.14.21",
+        "tier": "T2",
+        "domain": "\u6d4f\u89c8\u5668"
+      },
+      {
+        "module": "office_addin_install",
+        "first": "0.14.21",
+        "tier": "T2",
+        "domain": "Office/\u5a92\u4f53/\u56fe\u50cf"
+      }
+    ],
+    "0.14.23": [
+      {
+        "module": "music",
+        "first": "0.14.23",
+        "tier": "T3",
+        "domain": "\u7cfb\u7edf/\u684c\u9762/\u5176\u5b83"
+      }
+    ],
+    "0.14.24": [
+      {
+        "module": "chat_mirror",
+        "first": "0.14.24",
+        "tier": "T2",
+        "domain": "\u4f1a\u8bdd/\u6d41/\u8bb0\u5fc6"
+      }
+    ],
+    "0.14.25": [
+      {
+        "module": "browser_mirror",
+        "first": "0.14.25",
+        "tier": "T2",
+        "domain": "\u6d4f\u89c8\u5668"
+      },
+      {
+        "module": "static_site",
+        "first": "0.14.25",
+        "tier": "T1",
+        "domain": "\u5de5\u7a0b/\u540c\u6b65/\u6280\u80fd"
+      },
+      {
+        "module": "webview_snapshot",
+        "first": "0.14.25",
+        "tier": "T2",
+        "domain": "\u6d4f\u89c8\u5668"
+      }
+    ],
+    "0.14.26": [
+      {
+        "module": "browser_upload",
+        "first": "0.14.26",
+        "tier": "T2",
+        "domain": "\u6d4f\u89c8\u5668"
+      },
+      {
+        "module": "login_codes",
+        "first": "0.14.26",
+        "tier": "T1",
+        "domain": "\u5bc6\u94a5/\u767b\u5f55/\u8bb0\u5f55"
+      },
+      {
+        "module": "login_vault",
+        "first": "0.14.26",
+        "tier": "T3",
+        "domain": "\u5bc6\u94a5/\u767b\u5f55/\u8bb0\u5f55"
+      },
+      {
+        "module": "mobile_album",
+        "first": "0.14.26",
+        "tier": "T2",
+        "domain": "\u79fb\u52a8"
+      },
+      {
+        "module": "vision_shrink",
+        "first": "0.14.26",
+        "tier": "T3",
+        "domain": "Office/\u5a92\u4f53/\u56fe\u50cf"
+      }
+    ],
+    "0.14.27": [
+      {
+        "module": "core_zone",
+        "first": "0.14.27",
+        "tier": "T1",
+        "domain": "\u7cfb\u7edf/\u684c\u9762/\u5176\u5b83"
+      },
+      {
+        "module": "image_fit",
+        "first": "0.14.27",
+        "tier": "T1",
+        "domain": "Office/\u5a92\u4f53/\u56fe\u50cf"
+      },
+      {
+        "module": "mac_quit",
+        "first": "0.14.27",
+        "tier": "T1",
+        "domain": "\u7cfb\u7edf/\u684c\u9762/\u5176\u5b83"
+      },
+      {
+        "module": "pixel_grid",
+        "first": "0.14.27",
+        "tier": "T1",
+        "domain": "Office/\u5a92\u4f53/\u56fe\u50cf"
+      },
+      {
+        "module": "secret_vault",
+        "first": "0.14.27",
+        "tier": "T3",
+        "domain": "\u5bc6\u94a5/\u767b\u5f55/\u8bb0\u5f55"
+      }
+    ],
+    "0.14.28": [
+      {
+        "module": "app_run",
+        "first": "0.14.28",
+        "tier": "T1",
+        "domain": "\u7cfb\u7edf/\u684c\u9762/\u5176\u5b83"
+      },
+      {
+        "module": "image_region",
+        "first": "0.14.28",
+        "tier": "T1",
+        "domain": "Office/\u5a92\u4f53/\u56fe\u50cf"
+      },
+      {
+        "module": "proxy_windows",
+        "first": "0.14.28",
+        "tier": "T1",
+        "domain": "\u7cfb\u7edf/\u684c\u9762/\u5176\u5b83"
+      },
+      {
+        "module": "text_encoding",
+        "first": "0.14.28",
+        "tier": "T1",
+        "domain": "\u7cfb\u7edf/\u684c\u9762/\u5176\u5b83"
+      },
+      {
+        "module": "update_prepare",
+        "first": "0.14.28",
+        "tier": "T1",
+        "domain": "\u7cfb\u7edf/\u684c\u9762/\u5176\u5b83"
+      }
+    ],
+    "0.14.29": [
+      {
+        "module": "app_icons",
+        "first": "0.14.29",
+        "tier": "T1",
+        "domain": "Office/\u5a92\u4f53/\u56fe\u50cf"
+      },
+      {
+        "module": "doc_text",
+        "first": "0.14.29",
+        "tier": "T2",
+        "domain": "Office/\u5a92\u4f53/\u56fe\u50cf"
+      },
+      {
+        "module": "image_clipboard",
+        "first": "0.14.29",
+        "tier": "T2",
+        "domain": "Office/\u5a92\u4f53/\u56fe\u50cf"
+      },
+      {
+        "module": "media_tools",
+        "first": "0.14.29",
+        "tier": "T2",
+        "domain": "Office/\u5a92\u4f53/\u56fe\u50cf"
+      },
+      {
+        "module": "old_copies",
+        "first": "0.14.29",
+        "tier": "T1",
+        "domain": "\u7cfb\u7edf/\u684c\u9762/\u5176\u5b83"
+      },
+      {
+        "module": "store_heal",
+        "first": "0.14.29",
+        "tier": "T2",
+        "domain": "\u4f1a\u8bdd/\u6d41/\u8bb0\u5fc6"
+      },
+      {
+        "module": "toolchains",
+        "first": "0.14.29",
+        "tier": "T1",
+        "domain": "\u5de5\u7a0b/\u540c\u6b65/\u6280\u80fd"
+      },
+      {
+        "module": "window_geometry",
+        "first": "0.14.29",
+        "tier": "T1",
+        "domain": "\u7cfb\u7edf/\u684c\u9762/\u5176\u5b83"
+      }
+    ],
+    "0.14.30": [
+      {
+        "module": "clipboard_files",
+        "first": "0.14.30",
+        "tier": "T1",
+        "domain": "\u7cfb\u7edf/\u684c\u9762/\u5176\u5b83"
+      },
+      {
+        "module": "computer_lock",
+        "first": "0.14.30",
+        "tier": "T2",
+        "domain": "\u7cfb\u7edf/\u684c\u9762/\u5176\u5b83"
+      },
+      {
+        "module": "fd_limit",
+        "first": "0.14.30",
+        "tier": "T1",
+        "domain": "\u7cfb\u7edf/\u684c\u9762/\u5176\u5b83"
+      },
+      {
+        "module": "lan_transfer",
+        "first": "0.14.30",
+        "tier": "T2",
+        "domain": "\u7cfb\u7edf/\u684c\u9762/\u5176\u5b83"
+      },
+      {
+        "module": "machine_status",
+        "first": "0.14.30",
+        "tier": "T1",
+        "domain": "\u7cfb\u7edf/\u684c\u9762/\u5176\u5b83"
+      },
+      {
+        "module": "mobile_helper",
+        "first": "0.14.30",
+        "tier": "T2",
+        "domain": "\u79fb\u52a8"
+      },
+      {
+        "module": "project_sync",
+        "first": "0.14.30",
+        "tier": "T2",
+        "domain": "\u5de5\u7a0b/\u540c\u6b65/\u6280\u80fd"
+      },
+      {
+        "module": "setup_sync",
+        "first": "0.14.30",
+        "tier": "T2",
+        "domain": "\u5de5\u7a0b/\u540c\u6b65/\u6280\u80fd"
+      }
+    ],
+    "0.14.31": [
+      {
+        "module": "account_inventory",
+        "first": "0.14.31",
+        "tier": "T3",
+        "domain": "Agent\u91d1\u878d/\u8d26\u53f7"
+      },
+      {
+        "module": "agent_github",
+        "first": "0.14.31",
+        "tier": "T3",
+        "domain": "Agent\u91d1\u878d/\u8d26\u53f7"
+      },
+      {
+        "module": "agent_mail",
+        "first": "0.14.31",
+        "tier": "T3",
+        "domain": "Agent\u91d1\u878d/\u8d26\u53f7"
+      },
+      {
+        "module": "agent_pay",
+        "first": "0.14.31",
+        "tier": "T3",
+        "domain": "Agent\u91d1\u878d/\u8d26\u53f7"
+      },
+      {
+        "module": "agent_wallet",
+        "first": "0.14.31",
+        "tier": "T3",
+        "domain": "Agent\u91d1\u878d/\u8d26\u53f7"
+      },
+      {
+        "module": "async_start",
+        "first": "0.14.31",
+        "tier": "T1",
+        "domain": "\u7cfb\u7edf/\u684c\u9762/\u5176\u5b83"
+      },
+      {
+        "module": "browser_pane",
+        "first": "0.14.31",
+        "tier": "T2",
+        "domain": "\u6d4f\u89c8\u5668"
+      },
+      {
+        "module": "new_window",
+        "first": "0.14.31",
+        "tier": "T1",
+        "domain": "\u7cfb\u7edf/\u684c\u9762/\u5176\u5b83"
+      },
+      {
+        "module": "shell_snapshot",
+        "first": "0.14.31",
+        "tier": "T1",
+        "domain": "\u7cfb\u7edf/\u684c\u9762/\u5176\u5b83"
+      }
+    ]
+  },
+  "tier_counts": {
+    "T3": 12,
+    "T1": 36,
+    "T2": 40
+  }
+}
