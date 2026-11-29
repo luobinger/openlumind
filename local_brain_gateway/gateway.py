@@ -9,6 +9,7 @@ import httpx
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import StreamingResponse, JSONResponse
 import brain
+import local_api
 
 UPSTREAM_BASE  = os.environ.get("UPSTREAM_BASE", "https://api.openai.com/v1").rstrip("/")
 UPSTREAM_KEY   = os.environ.get("UPSTREAM_KEY", "")
@@ -19,6 +20,8 @@ app = FastAPI()
 
 def _upstream(headers):
     return (headers.get("x-ide-byo-base") or UPSTREAM_BASE).rstrip("/"), (headers.get("x-ide-byo-key") or UPSTREAM_KEY)
+
+local_api.install(app)
 
 @app.get("/health")
 def health():

@@ -1,0 +1,114 @@
+"""Local /api/* surface — replaces the official cloud (auth/membership/sync/usage...).
+
+The client talks to its configured gateway for ALL /api/* calls (login, me,
+models, knowledge, skills, usage, heartbeat, ...). Pointing the client at this
+local gateway means those calls are served locally: single local user, always
+premium, no payment/orders, no cloud sync, no telemetry. Local capabilities
+(chat/tools/knowledge/design) keep working through /v1/* and brain.
+
+Shapes are best-effort local stubs; refine per feature when running the real UI.
+"""
+from __future__ import annotations
+import os
+from fastapi import APIRouter, Request
+from fastapi.responses import JSONResponse
+
+LOCAL_USER = {
+    "id": "local", "email": "local@openlumind", "name": "Local",
+    "plan": "local", "member": True, "premium_unlocked": True,
+    "credits_cents": 0, "team": None, "avatar": None,
+}
+
+
+def install(app):
+    r = APIRouter()
+
+    # ---- auth (local, no email/code needed) ----
+    @r.get("/api/auth/check-email")
+    def check_email(email: str = ""):
+        return {"exists": True, "email": email}
+
+    @r.post("/api/auth/send-code")
+    async def send_code(req: Request):
+        return {"ok": True, "sent": True, "cooldown": 0}
+
+    async def _login(_req: Request):
+        return {"ok": True, "token": "local-token", "access_token": "local-token",
+                "user": LOCAL_USER, "me": LOCAL_USER}
+
+    for path in ("/api/auth/login", "/api/auth/verify-code", "/api/auth/register",
+                 "/api/auth/exchange", "/api/auth/refresh"):
+        r.add_api_route(path, _login, methods=["POST"])
+
+    @r.post("/api/auth/handoff/offer")
+    async def handoff_offer(_req: Request):
+        return {"ok": True, "offer": None}
+
+    @r.get("/api/auth-tokens/{rest:path}")
+    def auth_tokens(rest: str = ""):
+        return {"tokens": []}
+    @r.post("/api/auth-tokens/{rest:path}")
+    async def auth_tokens_post(rest: str = "", req: Request = None):
+        return {"ok": True, "tokens": []}
+
+    # ---- account / membership (always local premium) ----
+    @r.get("/api/me")
+    def me():
+        return LOCAL_USER
+    @r.get("/api/me/profile")
+    def me_profile():
+        return LOCAL_USER
+    @r.post("/api/me/profile")
+    async def me_profile_post(req: Request):
+        return LOCAL_USER
+
+    # ---- provider key (expose local upstream key/base to client if asked) ----
+    @r.get("/api/ide-key")
+    def ide_key():
+        return {"key": os.environ.get("UPSTREAM_KEY", ""),
+                "base": os.environ.get("UPSTREAM_BASE", ""),
+                "model": os.environ.get("UPSTREAM_MODEL", ""), "local": True}
+
+    # ---- usage / billing (all zero; no payment) ----
+    @r.get("/api/usage")
+    def usage():
+        return {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0,
+                "credits_cents": 0, "period": "local"}
+    @r.post("/api/usage/settlement/{rest:path}")
+    async def settlement(rest: str = "", req: Request = None):
+        return {"ok": True, "settled": 0}
+    @r.get("/api/invoices.ts")
+    def invoices():
+        return []
+    @r.get("/api/v2/orders")
+    def orders():
+        return {"orders": []}
+
+    # ---- knowledge / skills / corpus (served locally; chat knowledge comes via brain) ----
+    @r.get("/api/knowledge/search")
+    def knowledge_search(q: str = "", k: int = 8):
+        return {"results": [], "query": q}
+    @r.get("/api/skills")
+    def skills():
+        return {"skills": []}
+    @r.post("/api/code-corpus/search")
+    async def corpus_search(req: Request):
+        return {"results": []}
+
+    # ---- heartbeat / telemetry / misc (no-op) ----
+    @r.post("/api/desktop/heartbeat")
+    async def heartbeat(req: Request):
+        return {"ok": True}
+    @r.post("/api/event")
+    async def event(req: Request):
+        return JSONResponse(status_code=204, content=None)
+    @r.get("/api/i18n/pack")
+    def i18n_pack():
+        return {}
+
+    app.include_router(r)
+
+    # ---- catch-all: any other /api/* returns an empty local object (no 404 storms) ----
+    @app.api_route("/api/{path:path}", methods=["GET", "POST", "PUT", "DELETE", "PATCH"])
+    async def api_catchall(path: str, request: Request):
+        return JSONResponse({"ok": True, "local": True})
