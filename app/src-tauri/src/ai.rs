@@ -58,7 +58,7 @@ const RESPONSE_DEADLINE_HEADER: &str = "x-ide-response-deadline-ms";
 /// 的预算恒为零 —— 那台机器上每一次请求都在发往上游之前就被判死，而且永远如此，两边
 /// 日志里都看不出为什么。相对预算不牵涉时钟比对，网关优先采信它。
 const RESPONSE_BUDGET_HEADER: &str = "x-ide-response-budget-ms";
-const MICHAEL_GATEWAY_HEALTH_URL: &str = "https://code.mrday.one/health";
+const MICHAEL_GATEWAY_HEALTH_URL: &str = "http://127.0.0.1:8787/health";
 const GATEWAY_TRANSPORT_KEEPALIVE_INTERVAL: Duration = Duration::from_secs(50);
 const GATEWAY_TRANSPORT_WARMUP_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -1530,7 +1530,7 @@ mod ide_header_tests {
     fn gateway_transport_keepalive_stays_in_the_background_window() {
         assert!(GATEWAY_TRANSPORT_KEEPALIVE_INTERVAL >= Duration::from_secs(45));
         assert!(GATEWAY_TRANSPORT_KEEPALIVE_INTERVAL <= Duration::from_secs(60));
-        assert_eq!(MICHAEL_GATEWAY_HEALTH_URL, "https://code.mrday.one/health");
+        assert_eq!(MICHAEL_GATEWAY_HEALTH_URL, "http://127.0.0.1:8787/health");
     }
 
     #[test]

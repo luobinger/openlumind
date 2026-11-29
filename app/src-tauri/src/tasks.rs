@@ -306,8 +306,8 @@ fn discover_tasks(root: &Path) -> Vec<TaskDefinition> {
     let mut out = Vec::new();
     // 目录改名（.michael → .mrdayone）后两处都发现：任务清单是**加法**，不像权限规则那样
     // 有"旧的压住新的"的风险，所以不做二选一——旧文件里的任务不会因为改名就从面板消失。
-    add_configured_tasks(root, ".mrdayone/tasks.json", "Mr. Day One", &mut out);
-    add_configured_tasks(root, ".michael/tasks.json", "Mr. Day One", &mut out);
+    add_configured_tasks(root, ".openlumind/tasks.json", "Mr. Day One", &mut out);
+    add_configured_tasks(root, ".openlumind/tasks.json", "Mr. Day One", &mut out);
     add_configured_tasks(root, ".vscode/tasks.json", "VS Code", &mut out);
     add_package_tasks(root, &mut out);
     add_cargo_tasks(root, &mut out);
@@ -850,7 +850,7 @@ mod tests {
         let root = temp_root("configured-renamed");
         std::fs::create_dir_all(root.join(".mrdayone")).unwrap();
         std::fs::write(
-            root.join(".mrdayone/tasks.json"),
+            root.join(".openlumind/tasks.json"),
             r#"{"tasks":[{"label":"Lint","command":"npm","args":["run","lint"]}]}"#,
         )
         .unwrap();
@@ -866,7 +866,7 @@ mod tests {
         let root = temp_root("configured");
         std::fs::create_dir_all(root.join(".michael")).unwrap();
         std::fs::write(
-            root.join(".michael/tasks.json"),
+            root.join(".openlumind/tasks.json"),
             r#"{"tasks":[{"label":"Type Check","command":"npm","args":["run","typecheck"],"group":"test","problemMatcher":"$tsc"}]}"#,
         )
         .unwrap();

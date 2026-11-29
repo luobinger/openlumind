@@ -31,9 +31,9 @@ use tauri::command;
 /// Kept short on purpose: the page probes these one at a time, and every port that
 /// answers nothing is a red line in the visitor's console. Three covers a dev build
 /// and a release build running side by side, which is the only realistic collision.
-const PORTS: [u16; 3] = [47821, 47822, 47823];
+const PORTS: [u16; 3] = [48821, 48822, 48823];
 
-const ALLOWED_ORIGINS: &[&str] = &["https://code.mrday.one"];
+const ALLOWED_ORIGINS: &[&str] = &["https://openlumind.local"];
 
 /// The marketing site's dev server, so this flow can be worked on locally. Debug
 /// builds only — a shipped app must not vouch for whatever is on a local port.
@@ -270,7 +270,7 @@ mod tests {
     use super::*;
     use std::io::BufReader;
 
-    const GOOD: &str = "https://code.mrday.one";
+    const GOOD: &str = "https://openlumind.local";
 
     /// Drives the real accept loop over a real socket and returns the raw response,
     /// so what is asserted below is the bytes a browser would actually receive.
@@ -306,7 +306,7 @@ mod tests {
         assert!(res.starts_with("HTTP/1.1 200"), "{res}");
         assert!(res.contains(r#""signedIn":false"#), "{res}");
         assert!(
-            res.contains("Access-Control-Allow-Origin: https://code.mrday.one"),
+            res.contains("Access-Control-Allow-Origin: https://openlumind.local"),
             "{res}"
         );
 
@@ -428,7 +428,7 @@ mod tests {
 
     #[test]
     fn a_release_build_trusts_only_the_sign_in_page() {
-        assert_eq!(ALLOWED_ORIGINS, &["https://code.mrday.one"]);
+        assert_eq!(ALLOWED_ORIGINS, &["https://openlumind.local"]);
         #[cfg(not(debug_assertions))]
         assert!(
             DEV_ORIGINS.is_empty(),

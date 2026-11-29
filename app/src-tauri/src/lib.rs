@@ -522,7 +522,7 @@ pub fn run() {
             cleanup_stale,
         ])
         .build(tauri::generate_context!())
-        .expect("error while building Mr. Day One")
+        .expect("error while building OpenLumind")
         .run(|handle, event| {
             // On app exit, kill every child process (shells / LSP servers / debug
             // adapters) so nothing is left running after the window closes.

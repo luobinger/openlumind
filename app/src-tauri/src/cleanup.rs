@@ -57,7 +57,7 @@ fn home() -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-const BUNDLE_ID: &str = "ai.devin.ide";
+const BUNDLE_ID: &str = "ai.openlumind";
 
 /// 目录占多少字节、多少个条目。符号链接不跟进——跟进的话
 /// node_modules 那种软链能把一次扫描变成扫全盘。
@@ -425,7 +425,7 @@ mod tests {
         // 这条用例照样绿。所以必须造**真文件**，并且断言**拒绝的理由**。
         let tmp = std::env::temp_dir().join(format!("cleanup-guard-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&tmp);
-        let base = tmp.join("Library/Application Support/ai.devin.ide");
+        let base = tmp.join("Library/Application Support/ai.openlumind");
         std::fs::create_dir_all(&base).unwrap();
         let mut made = Vec::new();
         for name in ["conversations.sqlite3", "settings.json", "memory-kg.json", "session.json"] {
@@ -452,9 +452,9 @@ mod tests {
     fn cache_and_app_copies_are_not_protected() {
         // 反面对照：真正该清的东西不能被闸门误伤，否则这道闸等于把清理器关死了。
         for p in [
-            "/Users/x/Library/Caches/ai.devin.ide/WebKit/NetworkCache",
-            "/Applications/Mr. Day One.app.bak-20260824-065255",
-            "/Users/x/Library/WebKit/ai.devin.ide/WebsiteData/Default/abc123",
+            "/Users/x/Library/Caches/ai.openlumind/WebKit/NetworkCache",
+            "/Applications/OpenLumind.app.bak-20260824-065255",
+            "/Users/x/Library/WebKit/ai.openlumind/WebsiteData/Default/abc123",
         ] {
             assert!(!is_protected(Path::new(p)), "{p} 被误判成受保护，清理器会清不动");
         }
@@ -475,11 +475,11 @@ mod tests {
             std::fs::write(d.join("michael-ide"), b"0123456789").unwrap();
             tmp.join(name)
         };
-        let live = mk("Mr. Day One.app");                       // 正在用的
+        let live = mk("OpenLumind.app");                       // 正在用的
         let other = mk("Some Other App.app");                   // 别人的应用
-        let old_named = mk("Mr. Day One 0.3.94.app");           // 名字里有版本号，但**不是**备份记号
-        mk("Mr. Day One.app.bak-20260824-065255");              // 该清
-        mk("Mr. Day One.app.prev-084254");                      // 该清
+        let old_named = mk("OpenLumind 0.3.94.app");           // 名字里有版本号，但**不是**备份记号
+        mk("OpenLumind.app.bak-20260824-065255");              // 该清
+        mk("OpenLumind.app.prev-084254");                      // 该清
 
         let running = live.join("Contents/MacOS/michael-ide");
         let item = scan_stale_app_copies_in(&tmp, Some(&running)).expect("应该找到两份备份");
@@ -487,11 +487,11 @@ mod tests {
             .map(|p| Path::new(p).file_name().unwrap().to_string_lossy().into_owned()).collect();
         got.sort();
         assert_eq!(got, vec![
-            "Mr. Day One.app.bak-20260824-065255".to_string(),
-            "Mr. Day One.app.prev-084254".to_string(),
+            "OpenLumind.app.bak-20260824-065255".to_string(),
+            "OpenLumind.app.prev-084254".to_string(),
         ], "认错了：只有带明确备份记号的才该进候选");
-        // 按**文件名精确比**，不能用 contains ——「Mr. Day One.app」是
-        // 「Mr. Day One.app.bak-…」的子串，用 contains 会把正确结果判成错。
+        // 按**文件名精确比**，不能用 contains ——「OpenLumind.app」是
+        // 「OpenLumind.app.bak-…」的子串，用 contains 会把正确结果判成错。
         for must_keep in [&live, &other, &old_named] {
             let n = must_keep.file_name().unwrap().to_string_lossy().into_owned();
             assert!(!got.contains(&n), "{n} 不该被列为可清理");
@@ -499,7 +499,7 @@ mod tests {
         assert_eq!(item.tier, "manual", "旧版副本是回滚点，必须要用户点头，不能进自动档");
 
         // 正在跑的那一份即使被改成备份名字，也绝不能碰
-        let running2 = tmp.join("Mr. Day One.app.bak-20260824-065255/Contents/MacOS/michael-ide");
+        let running2 = tmp.join("OpenLumind.app.bak-20260824-065255/Contents/MacOS/michael-ide");
         let item2 = scan_stale_app_copies_in(&tmp, Some(&running2)).expect("还应剩一份");
         assert_eq!(item2.paths.len(), 1, "正在跑的那一份没有被排除");
         assert!(item2.paths[0].contains("prev-084254"));
@@ -509,7 +509,7 @@ mod tests {
     #[test]
     fn quarantine_inside_cache_is_reclaimable() {
         // 隔离区自己住在缓存目录下，必须能被回收——否则清掉的东西永远占着盘。
-        let p = "/Users/x/Library/Caches/ai.devin.ide/_cleanup-quarantine/123";
+        let p = "/Users/x/Library/Caches/ai.openlumind/_cleanup-quarantine/123";
         assert!(!is_protected(Path::new(p)));
     }
 

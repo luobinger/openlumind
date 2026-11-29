@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Mr. Day One",
+  "productName": "OpenLumind",
   "version": "0.4.14",
-  "identifier": "ai.devin.ide",
+  "identifier": "ai.openlumind",
   "build": {
     "frontendDist": "../dist",
     "devUrl": "http://localhost:5174",
@@ -14,7 +14,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Mr. Day One",
+        "title": "OpenLumind",
         "width": 1180,
         "height": 760,
         "minWidth": 880,
@@ -39,14 +39,18 @@
   "bundle": {
     "active": true,
     "targets": "all",
-    "publisher": "Mr. Day One",
-    "homepage": "https://michaelide.xyz",
+    "publisher": "OpenLumind",
+    "homepage": "https://openlumind.local",
     "windows": {
       "wix": {
         "upgradeCode": "EAA61F2F-23BB-5413-8FC3-6F1C83A9D20C"
       },
       "nsis": {
-        "languages": ["SimpChinese", "TradChinese", "English"],
+        "languages": [
+          "SimpChinese",
+          "TradChinese",
+          "English"
+        ],
         "displayLanguageSelector": true
       }
     },
@@ -55,7 +59,7 @@
       "binaries/automation-server"
     ],
     "macOS": {
-      "signingIdentity": "Mr Day One Local Signing"
+      "signingIdentity": "OpenLumind Local Signing"
     },
     "icon": [
       "icons/32x32.png",
@@ -65,15 +69,16 @@
       "icons/icon.ico"
     ],
     "category": "DeveloperTool",
-    "copyright": "Copyright (c) 2026 weiligon",
-    "shortDescription": "A macOS-style code editor with an AI assistant sidebar.",
-    "longDescription": "Mr. Day One is a native-feeling code editor built on Tauri and Monaco, with a managed AI gateway and an autonomous coding assistant."
+    "copyright": "Copyright (c) 2026 OpenLumind",
+    "shortDescription": "OpenLumind — a local, fully self-hosted AI code editor.",
+    "longDescription": "OpenLumind is a local replica of Mr. Day One: same UX, local brain, custom model."
   },
   "plugins": {
     "macos-fps": {},
     "updater": {
       "endpoints": [
-        "https://code.mrday.one/api/ide/update"],
+        "https://openlumind.local/update"
+      ],
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDk5QjAyOUI0QUYxRTA1RjkKUldUNUJSNnZ0Q213bWNhMkRoYVdWaTZRMVFub2YweFcvNHNmQzhTUVhrZVJUWVNHWkxPMlB1eUQK",
       "windows": {
         "installMode": "passive"
@@ -82,7 +87,7 @@
     "deep-link": {
       "desktop": {
         "schemes": [
-          "mrday"
+          "openlumind"
         ]
       }
     }
