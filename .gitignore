@@ -21,3 +21,4 @@ app/src-tauri/target/
 app/src-tauri/binaries/
 app/website/public/
 app/dist/
+*.openlumind-bak-*
