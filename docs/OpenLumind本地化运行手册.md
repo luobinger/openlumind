@@ -51,3 +51,8 @@ cd local_brain_gateway
 
 ## 边界
 - 真实浏览器/CDP 的 V3、mse 真实服务端联调需 GUI/服务在跑；离线部分已用 mock/loopback 覆盖（见 `模块缺口_状态与验证.md`）。
+
+## 实机验证记录（2026-11-30）
+- `scripts/point_app_to_local.py --apply` 写入 settings.json（备份 `settings.json.bak-localbrain-1795993767`），5 条自定义模型 baseUrl=`http://127.0.0.1:8787/v1`。
+- 本地网关 `local_brain_gateway/run_local.sh` 在 127.0.0.1:8787 常驻；`/health` ok（142 工具/893 知识块）。
+- 重启 mdo 后，在客户端的自定义模型 `grok/grok-4.7@500k` 发消息：网关日志连续两条 `POST /v1/chat/completions 200 OK`（端口 56017/56027）——**真实 mdo 客户端 → 本地大脑 → 自定义模型** 端到端命中。
