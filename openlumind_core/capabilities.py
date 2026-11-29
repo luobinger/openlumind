@@ -1,0 +1,65 @@
+"""OpenLumind capability registry — track replication coverage vs official (0.14.31).
+
+Status levels: V3 end-to-end, V2 behavioral, V1 static, V0 identity, None = not started.
+This is the spine for "完整复刻与本地化替代": every official module is tracked and
+mapped to our local implementation (recon/ or openlumind_core/).
+"""
+from __future__ import annotations
+import os
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+# Modules we've reconstructed (by highest level reached).
+V3 = {"local_crypto", "mse", "protocol"}
+V2 = {
+    # client/browser/tool behavior
+    "browser", "browser_ext", "browser_bridge", "browser_user_cdp", "browser_relay",
+    "browser_human", "browser_watch", "browser_mirror", "browser_upload", "browser_pane",
+    "handoff", "tabular", "stream_draft", "repos", "secret_vault", "proxy", "net", "git",
+    "archive", "office_xlsx", "capture", "db", "human_input",
+    # sysinfo / storage / io
+    "machine_status", "disk_space", "fd_limit", "keep_awake", "store_heal", "crash_log",
+    "clipboard_files", "static_site", "avatar_cache", "text_encoding", "session_registry",
+    "term_tree", "app_icons", "image_region", "pixel_grid", "old_copies", "body_delta",
+    "toolchains", "traffic_lights", "doc_text", "project_sync", "lan_transfer", "ui_diff",
+    "model_records", "setup_sync", "tee", "live_coalesce", "chat_replay", "chat_mirror",
+    "vision_shrink", "update_prepare", "login_codes", "core_zone", "async_start",
+    "shell_snapshot", "proxy_windows", "mac_quit", "photo_search", "window_geometry",
+    "image_fit", "app_run",
+}
+V1 = {
+    "mid_system", "chat_dialect", "upstream_shape", "ssh", "mcp", "bundled_mcp", "mcp_oauth",
+    "mobile", "mobile_ios", "mobile_album", "mobile_helper", "office_addin_install",
+    "office_preview", "deck_pdf", "git_remote", "login_vault", "bundled_skills",
+    "lsp_install", "music", "web_process", "webview_snapshot", "new_window", "media_tools",
+}
+
+
+def status_of(module: str) -> str:
+    if module in V3:
+        return "V3"
+    if module in V2:
+        return "V2"
+    if module in V1:
+        return "V1"
+    return "V0"
+
+
+def official_modules():
+    p = os.path.join(HERE, "official_modules.txt")
+    if not os.path.exists(p):
+        return []
+    return [ln.strip() for ln in open(p) if ln.strip()]
+
+
+def coverage():
+    mods = official_modules()
+    counts = {"V3": 0, "V2": 0, "V1": 0, "V0": 0}
+    for m in mods:
+        counts[status_of(m)] += 1
+    counts["total"] = len(mods)
+    return counts
+
+
+if __name__ == "__main__":
+    print(coverage())
