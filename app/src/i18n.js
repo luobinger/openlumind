@@ -1852,7 +1852,7 @@ function apiBase() {
   try {
     const tauri = !!window.__TAURI_INTERNALS__ || /\bTauri\b/i.test(navigator.userAgent || "");
     const saved = localStorage.getItem("michael_api");
-    return (saved || (tauri ? "https://code.mrday.one" : window.location.origin)).replace(/\/+$/, "");
+    return (saved || (tauri ? "http://127.0.0.1:8787" : window.location.origin)).replace(/\/+$/, "");
   } catch {
     return "";
   }

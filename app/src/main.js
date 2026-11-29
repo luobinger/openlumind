@@ -578,7 +578,7 @@ let _launchConfigsCache = null;
 
 // Central backend base URL (overridable via localStorage michael_api).
 function _michaelBase() {
-  return (localStorage.getItem("michael_api") || (inTauri ? "https://code.mrday.one" : window.location.origin)).replace(/\/+$/, "");
+  return (localStorage.getItem("michael_api") || (inTauri ? "http://127.0.0.1:8787" : window.location.origin)).replace(/\/+$/, "");
 }
 /*
  * A stable name for this install, so Devices lists machines rather than sign-ins.
@@ -14189,7 +14189,7 @@ async function migrateFromLocalStorage() {
 // Central model gateway only. Model traffic always goes through the Michael gateway:
 // the client never asks users to choose a provider route and never sends chat
 // directly to a third-party endpoint.
-const MICHAEL_API = (localStorage.getItem("michael_api") || (inTauri ? "https://code.mrday.one" : window.location.origin)).replace(/\/+$/, "");
+const MICHAEL_API = (localStorage.getItem("michael_api") || (inTauri ? "http://127.0.0.1:8787" : window.location.origin)).replace(/\/+$/, "");
 const AI_PROVIDER_GATEWAY = "gateway";
 
 function _cleanAiBaseUrl(baseUrl) {
@@ -38261,7 +38261,7 @@ function _mapToolCall(name, args, mcpToolMap = _mcpToolMap) {
           `echo 一键部署需要 POSIX shell。请安装 Git for Windows (https://git-scm.com/download/win) 后重开 IDE 重试。 & exit /b 1` };
       }
       const _dn = (String(args.name || "site").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 40)) || "site";
-      let _tok = "", _gw = "https://code.mrday.one";
+      let _tok = "", _gw = "http://127.0.0.1:8787";
       try { _tok = (typeof localStorage !== "undefined" && localStorage.getItem("michael_token")) || ""; } catch (_e) {}
       try { if (typeof _michaelBase === "function") _gw = _michaelBase() || _gw; } catch (_e) {}
       const _cmd = `set -e; echo '构建中…'; npm run build; d=''; for x in dist build out .output/public public; do [ -d "$x" ] && { d="$x"; break; }; done; [ -n "$d" ] || { echo '❌ 没找到构建产物目录(dist/build/out/.output/public)——先确保项目能 npm run build'; exit 1; }; echo "打包 $d/ …"; tar czf /tmp/mi-deploy.tar.gz -C "$d" .; echo "上传到网关（账号鉴权·隔离·限大小·安全解压）…"; code=$(curl -sS -o /tmp/mi-deploy.out -w '%{http_code}' -X POST -H "Authorization: Bearer ${_tok}" --data-binary @/tmp/mi-deploy.tar.gz "${_gw}/api/deploy?name=${_dn}"); cat /tmp/mi-deploy.out; echo ""; rm -f /tmp/mi-deploy.tar.gz /tmp/mi-deploy.out; if [ "$code" != "200" ]; then echo "❌ 部署失败：网关返回 HTTP $code（上面是它的原文）。没有生成任何可访问的地址，不要把链接给别人。401=没登录；413=包太大，精简后再传；5xx=网关侧的问题，稍后重试。"; exit 1; fi; echo '✅ 上面返回的 url 就是自动分配好的 HTTPS 二级域名 名字.michaelide.xyz，可直接访问分享，不用再配任何 DNS。'`;

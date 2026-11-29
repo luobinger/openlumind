@@ -54,12 +54,12 @@
         "displayLanguageSelector": true
       }
     },
-    "createUpdaterArtifacts": true,
+    "createUpdaterArtifacts": false,
     "externalBin": [
       "binaries/automation-server"
     ],
     "macOS": {
-      "signingIdentity": "OpenLumind Local Signing"
+      "signingIdentity": "-"
     },
     "icon": [
       "icons/32x32.png",
