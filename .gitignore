@@ -15,3 +15,9 @@ sources/
 *.key
 *.pem
 secrets*
+# OpenLumind client build artifacts / heavy sidecars (regen on build)
+app/node_modules/
+app/src-tauri/target/
+app/src-tauri/binaries/
+app/website/public/
+app/dist/
