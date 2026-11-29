@@ -39,5 +39,8 @@ UPSTREAM_BASE=https://你的/v1 UPSTREAM_KEY=sk-… UPSTREAM_MODEL=你的模型 
 - `会员与自定义模型对提示词注入的影响_结论.md` · `当前客户端0.14.31_提示词路径核查.md`
 - `技能与工具_本地vs云端_证据.md` · `远端可拉取资产盘点.md` · `复刻作战地图.md`
 
+## 本地化运行
+- 见 `docs/OpenLumind本地化运行手册.md`：`local_brain_gateway/run_local.sh` 一键起本地大脑，客户端 base_url 指向 `http://127.0.0.1:8787/v1`，后端接自定义模型。已实测非流式+流式端到端。
+
 ## 下一步
 按 `docs/复刻作战地图.md`：地基簇（0.14.7 `local_crypto` 用自有 AEAD + `browser_ext`）→ 浏览器接管核心（0.14.12）→ office/媒体 → 平台化。

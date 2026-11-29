@@ -1,0 +1,53 @@
+# OpenLumind 完全本地化运行手册（本地大脑 + 自定义模型）
+
+目标：让 mdo 客户端把「云端大脑」换成**本目录的本地网关**，后端接**自定义模型**，全程不出本机（除模型端点）。
+
+## 架构
+```
+mdo 客户端  ──(base_url=http://127.0.0.1:8787/v1, x-ide-* 头)──▶  local_brain_gateway
+                                                               （本地提示词装配/工具注入/知识RAG/design/子代理）
+                                                               ──(UPSTREAM_BASE)──▶ 自定义模型（默认本地 magpie）
+```
+- 本地大脑 = `local_brain_gateway`（`brain.py` 复刻服务端 `assemble_into`）：装配 system 提示（约 6k token，视语义）、注入 142 工具、RAG 893 知识块、design 蓝图/颜色契约、子代理人格、context-only、工具预算。
+- 自定义模型 = 任意 OpenAI 兼容端点（默认 `http://127.0.0.1:3425/v1`，model `grok/grok-4.7@500k`，key `magpie`）。
+
+## 启动本地大脑
+```bash
+cd local_brain_gateway
+./run_local.sh           # 默认 127.0.0.1:8787，已设 GATEWAY_TRUST_ENV=0（本地直连，忽略宿主代理）
+```
+可用环境变量覆盖：
+- `PROMPTS_DIR` / `KNOWLEDGE_DIR`（默认指向 `sources/Devin-Desktop-0908/server/{prompts,knowledge}`，v0.14.7 基线）
+- `UPSTREAM_BASE` / `UPSTREAM_KEY` / `UPSTREAM_MODEL`（自定义模型）
+- `PORT`（默认 8787）
+
+## 客户端接入（mdo）
+在 mdo 的「自定义模型」里新增一条：
+- Base URL：`http://127.0.0.1:8787/v1`
+- API Key：任意非空（本地网关不校验；上游密钥由网关 env 提供）
+- Model：`grok/grok-4.7@500k`（或你上游的模型名）
+
+> 也可直接改 `~/Library/Application Support/ai.devin.ide/settings.json` 的 `custom-models.items[]`（**先备份**）：`baseUrl` 指向本地网关、`apiKey` 任意、`model` 用上游名。改错可从 `.good`/备份回滚。
+
+## 网关端点（mdo 需要的都在）
+| 端点 | 作用 |
+|---|---|
+| `GET /health` | 健康+装配规模(prompts/tools/knowledge/version) |
+| `GET /api/models` | 模型列表（返回上游模型，供客户端选） |
+| `GET /api/ide-prompts` | 提示词/工具清单（`?full=1` 全量） |
+| `GET /api/me` | 本地身份（premium_unlocked） |
+| `POST /v1/chat/completions` | OpenAI 线路（含流式；BYO `x-ide-byo-base/key/model` 可透传） |
+| `POST /v1/messages` | Anthropic 线路 |
+| `POST /v1/responses` | Responses 线路 |
+
+## 验证
+- 非流式冒烟：`GATEWAY_TRUST_ENV=0 python smoke_local.py` → `SMOKE OK: ...`
+- 流式：`curl -N -X POST http://127.0.0.1:8787/v1/chat/completions -H 'Content-Type: application/json' -d '{"model":"grok/grok-4.7@500k","stream":true,"messages":[{"role":"user","content":"数到3"}]}'`
+- 已实测：非流式返回中文回答；流式 SSE 增量（reasoning_content/content）正常。
+
+## 数据与备份
+- 读旧对话库：`python lc1tool.py --key <lck.bin的64hex> --out ./export`（`lc1` 已 V3 可解可写）。
+- 改 `settings.json` 前务必备份；网关密钥只走 env，不落库。
+
+## 边界
+- 真实浏览器/CDP 的 V3、mse 真实服务端联调需 GUI/服务在跑；离线部分已用 mock/loopback 覆盖（见 `模块缺口_状态与验证.md`）。
