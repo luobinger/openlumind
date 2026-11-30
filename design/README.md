@@ -61,6 +61,8 @@
 | [复刻进度总览.md](status/复刻进度总览.md) | 进度主索引（living document，含口径校准） |
 | [模块缺口_状态与验证.md](status/模块缺口_状态与验证.md) | 模块级状态与验证矩阵（V0→V3） |
 | [运行态V3验证.md](status/运行态V3验证.md) | V3 端到端验证记录 |
+| [UI验收_20261201.md](status/UI验收_20261201.md) | 客户端 UI 验收快照：五项矩阵、截图/状态/流量三份证据、被动快照的限制 |
+| `status/evidence/` | 运行态证据原件：浏览器簇 V3 两轮输出、app UI 截图 |
 | [构建与运行状态.md](status/构建与运行状态.md) | 构建链与运行现状 |
 | [session_log_2026-11-30_OpenLumind.md](status/session_log_2026-11-30_OpenLumind.md) | 当日会话日志（含三段续） |
 | [handoff_2026-11-30_OpenLumind.md](status/handoff_2026-11-30_OpenLumind.md) · [handoff_2026-11-30_goal85.md](status/handoff_2026-11-30_goal85.md) · [handoff_逆向.md](status/handoff_逆向.md) | 三个阶段的交接文档 |
