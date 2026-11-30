@@ -177,6 +177,19 @@ def install(app):
         body = await _json(req)
         return {"ok": True, "version": str(body.get("version") or ""), "retain": True}
 
+    @r.get("/api/devices")
+    def devices():
+        """Device list for the account panel.
+
+        The real client polls this about once a minute (observed 10x/10min in the
+        gateway log, 2026-12-01) and it used to fall through to the /api/{path}
+        catch-all — the same shape-masking pattern as model-windows (H-0025).
+        Local single-user install: there are no *other* devices. `devices: []`
+        is the honest answer and every list reader survives it; the field name is
+        a hypothesis until a probe run records the client's property reads.
+        """
+        return {"ok": True, "local": True, "devices": []}
+
     @r.post("/api/desktop/worklog")
     async def desktop_worklog(req: Request):
         """Client diagnostics sink. Captured shape (87 kB real batch):
