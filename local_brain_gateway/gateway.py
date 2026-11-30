@@ -23,7 +23,7 @@ def _upstream(headers):
 
 local_api.install(app)
 
-@app.get("/health")
+@app.api_route("/health", methods=["GET", "HEAD"])
 def health():
     return {"status": "ok", "gateway": "local-brain", "prompts": str(brain.PROMPTS_DIR),
             "knowledge_chunks": len(brain.knowledge_index().docs), "tools": len(brain.TOOL_BY_NAME), "version": brain.VERSION}
