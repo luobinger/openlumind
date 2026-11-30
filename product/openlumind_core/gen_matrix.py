@@ -1,3 +1,5 @@
+# DEPRECATED: 本文件是 95%% 里程碑时代的手维护口径（V3=3/V2=122），与后来严格核算冲突。
+# 覆盖矩阵请用 product/openlumind_core/recount.py（从证据推级别，可复算、有守卫）。
 import os, sys
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import capabilities as C

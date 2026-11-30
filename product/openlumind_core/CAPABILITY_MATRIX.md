@@ -1,138 +1,143 @@
-# 复刻能力覆盖矩阵（vs 官方 0.14.31 的 125 个模块）
+# 复刻能力覆盖矩阵（由 recount.py 从证据生成，勿手改）
 
-> 由 `openlumind_core/capabilities.py` 生成。级别 V3端到端/V2行为/V1静态/V0身份（未做=V0）。
+> 级别：V3 端到端有证据 / V2 有守卫测试或同名重建文件 / V1 仅有源码或名称命中 / CAP 永久封顶（单列，不计入分母）/ ??? 无证据。
 
 | 覆盖 | 数量 |
 |---|---|
-| V3 | 3 |
-| V2 | 122 |
-| V1 | 0 |
-| 未做(V0) | 0 |
+| V3 | 6 |
+| V2 | 105 |
+| V1 | 2 |
+| CAP | 12 |
+| ??? | 0 |
 
-| 模块 | 级别 |
-|---|---|
-| accessibility | V2 |
-| account_inventory | V2 |
-| agent_github | V2 |
-| agent_mail | V2 |
-| agent_pay | V2 |
-| agent_wallet | V2 |
-| ai | V2 |
-| app_icons | V2 |
-| app_run | V2 |
-| archive | V2 |
-| assembly_frame | V2 |
-| async_start | V2 |
-| automation | V2 |
-| avatar_cache | V2 |
-| body_delta | V2 |
-| browser | V2 |
-| browser_bridge | V2 |
-| browser_ext | V2 |
-| browser_human | V2 |
-| browser_mirror | V2 |
-| browser_pane | V2 |
-| browser_relay | V2 |
-| browser_upload | V2 |
-| browser_user_cdp | V2 |
-| browser_watch | V2 |
-| bundled_mcp | V2 |
-| bundled_skills | V2 |
-| capture | V2 |
-| chat_dialect | V2 |
-| chat_mirror | V2 |
-| chat_replay | V2 |
-| clipboard_files | V2 |
-| computer_lock | V2 |
-| conversation_store | V2 |
-| core_zone | V2 |
-| crash_log | V2 |
-| db | V2 |
-| debug | V2 |
-| deck_pdf | V2 |
-| deep_links | V2 |
-| disk_space | V2 |
-| doc_text | V2 |
-| extensions | V2 |
-| fd_limit | V2 |
-| files | V2 |
-| firefox_bidi | V2 |
-| game | V2 |
-| game_assets | V2 |
-| gateway_route | V2 |
-| git | V2 |
-| git_remote | V2 |
-| handoff | V2 |
-| image_clipboard | V2 |
-| image_fit | V2 |
-| image_location | V2 |
-| image_region | V2 |
-| keep_awake | V2 |
-| knowledge | V2 |
-| lan_transfer | V2 |
-| lib | V2 |
-| lint | V2 |
-| live_coalesce | V2 |
-| local_crypto | V3 |
-| local_discovery | V2 |
-| location | V2 |
-| login_codes | V2 |
-| login_vault | V2 |
-| lsp | V2 |
-| lsp_install | V2 |
-| mac_quit | V2 |
-| machine_status | V2 |
-| mcp | V2 |
-| mcp_oauth | V2 |
-| media_tools | V2 |
-| mid_system | V2 |
-| mobile | V2 |
-| mobile_album | V2 |
-| mobile_helper | V2 |
-| mobile_ios | V2 |
-| model_records | V2 |
-| mse | V3 |
-| music | V2 |
-| net | V2 |
-| new_window | V2 |
-| office_addin_install | V2 |
-| office_preview | V2 |
-| old_copies | V2 |
-| photo_search | V2 |
-| pixel_grid | V2 |
-| process_util | V2 |
-| project_sync | V2 |
-| protocol | V3 |
-| proxy | V2 |
-| proxy_windows | V2 |
-| public_data | V2 |
-| repos | V2 |
-| safari | V2 |
-| sandbox | V2 |
-| secret_vault | V2 |
-| session_registry | V2 |
-| setup_sync | V2 |
-| shell_snapshot | V2 |
-| ssh | V2 |
-| static_site | V2 |
-| store_heal | V2 |
-| stream_draft | V2 |
-| sysctl | V2 |
-| tabular | V2 |
-| tasks | V2 |
-| tee | V2 |
-| term_tree | V2 |
-| terminal | V2 |
-| text_encoding | V2 |
-| toolchains | V2 |
-| traffic_lights | V2 |
-| ui_clone | V2 |
-| ui_language | V2 |
-| update_prepare | V2 |
-| upstream_shape | V2 |
-| vision_shrink | V2 |
-| watcher | V2 |
-| web_process | V2 |
-| web_scaffold | V2 |
-| webview_snapshot | V2 |
-| window_geometry | V2 |
+- 模块总数：**125**
+- 计入分母：**113**（排除 CAP）
+- 加权等价度：**85.2%**（V3=1.0 / V2=0.85 / V1=0.5）
+
+| 模块 | 级别 | 证据 |
+|---|---|---|
+| conversation_store | V3 | `recon/store2/store2.py` |
+| gateway_route | V3 | `recon/localapi2/test_local_api_shapes.py` |
+| handoff | V3 | `recon/handoff/handoff.py` |
+| local_crypto | V3 | `local_brain_gateway/test_lc1.py` |
+| mse | V3 | `recon/mse/test_mse_gateway_get.py` |
+| protocol | V3 | `recon/protocol/test_protocol_real.py` |
+| accessibility | V2 | `recon/desktop2/test_desktop2.py` |
+| account_inventory | V2 | `recon/sync2/test_sync2.py` |
+| agent_github | V2 | `recon/gap_v2batch/test_custom_models.py` |
+| ai | V2 | `recon/final2/test_final2.py` |
+| app_icons | V2 | `recon/desktop2/test_desktop2.py` |
+| app_run | V2 | `recon/app_run/test_app_run.py` |
+| archive | V2 | `recon/archive/archive_pathsafe.py` |
+| assembly_frame | V2 | `recon/final2/test_final2.py` |
+| async_start | V2 | `recon/guard2/test_guard2.py` |
+| automation | V2 | `recon/desktop2/test_desktop2.py` |
+| avatar_cache | V2 | `recon/avatar_cache/test_avatar_cache.py` |
+| body_delta | V2 | `recon/desktop2/test_desktop2.py` |
+| browser | V2 | `recon/browser_ext/test_openlumind_native_host.py` |
+| browser_bridge | V2 | `recon/browser_ext/test_openlumind_native_host.py` |
+| browser_ext | V2 | `recon/browser_ext/test_openlumind_native_host.py` |
+| browser_human | V2 | `recon/browser_ext/test_openlumind_native_host.py` |
+| browser_mirror | V2 | `recon/browser_ext/test_openlumind_native_host.py` |
+| browser_pane | V2 | `recon/browser_ext/test_openlumind_native_host.py` |
+| browser_relay | V2 | `recon/browser_ext/test_openlumind_native_host.py` |
+| browser_upload | V2 | `recon/browser_ext/test_openlumind_native_host.py` |
+| browser_user_cdp | V2 | `recon/browser_ext/test_openlumind_native_host.py` |
+| browser_watch | V2 | `recon/browser_ext/test_openlumind_native_host.py` |
+| bundled_mcp | V2 | `recon/assist2/test_assist2.py` |
+| bundled_skills | V2 | `recon/assist2/test_assist2.py` |
+| capture | V2 | `recon/capture/test_capture_util.py` |
+| chat_mirror | V2 | `recon/mirror2/test_mirror2.py` |
+| chat_replay | V2 | `recon/mirror2/test_mirror2.py` |
+| clipboard_files | V2 | `recon/clipboard/test_clipboard_files.py` |
+| core_zone | V2 | `recon/guard2/test_guard2.py` |
+| crash_log | V2 | `recon/crash_log/test_crash_log.py` |
+| db | V2 | `recon/db/db_sql.py` |
+| debug | V2 | `recon/misc2/test_misc2.py` |
+| deck_pdf | V2 | `recon/media2/test_media2.py` |
+| deep_links | V2 | `recon/deeplink2/test_deeplink2.py` |
+| disk_space | V2 | `recon/sysinfo/test_disk_space.py` |
+| doc_text | V2 | `recon/media2/test_media2.py` |
+| extensions | V2 | `recon/assist2/test_assist2.py` |
+| fd_limit | V2 | `recon/sysinfo/test_disk_space.py` |
+| files | V2 | `recon/misc2/test_misc2.py` |
+| firefox_bidi | V2 | `recon/remote2/test_remote2.py` |
+| game | V2 | `recon/misc2/test_misc2.py` |
+| game_assets | V2 | `recon/misc2/test_misc2.py` |
+| git | V2 | `recon/git/test_git_log.py` |
+| git_remote | V2 | `recon/git3/test_git3.py` |
+| image_clipboard | V2 | `recon/assist2/test_assist2.py` |
+| image_fit | V2 | `recon/geometry/test_geometry.py` |
+| image_location | V2 | `recon/media2/test_media2.py` |
+| image_region | V2 | `recon/media2/test_media2.py` |
+| keep_awake | V2 | `recon/sysinfo/test_disk_space.py` |
+| knowledge | V2 | `recon/final2/test_final2.py` |
+| lan_transfer | V2 | `recon/sync2/test_sync2.py` |
+| lib | V2 | `recon/misc2/test_misc2.py` |
+| lint | V2 | `recon/misc2/test_misc2.py` |
+| live_coalesce | V2 | `recon/gap_t2/test_gap_t2.py` |
+| local_discovery | V2 | `recon/remote2/test_remote2.py` |
+| location | V2 | `recon/misc2/test_misc2.py` |
+| login_codes | V2 | `recon/guard2/test_guard2.py` |
+| login_vault | V2 | `recon/guard2/test_guard2.py` |
+| lsp | V2 | `recon/assist2/test_assist2.py` |
+| lsp_install | V2 | `recon/assist2/test_assist2.py` |
+| mac_quit | V2 | `recon/misc2/test_misc2.py` |
+| machine_status | V2 | `recon/sysinfo/test_disk_space.py` |
+| mcp | V2 | `recon/assist2/test_assist2.py` |
+| mcp_oauth | V2 | `recon/assist2/test_assist2.py` |
+| media_tools | V2 | `recon/media2/test_media2.py` |
+| model_records | V2 | `recon/sync2/test_sync2.py` |
+| music | V2 | `recon/media2/test_media2.py` |
+| net | V2 | `recon/net/net_misc.py` |
+| new_window | V2 | `recon/desktop2/test_desktop2.py` |
+| office_addin_install | V2 | `recon/media2/test_media2.py` |
+| office_preview | V2 | `recon/media2/test_media2.py` |
+| old_copies | V2 | `recon/desktop2/test_desktop2.py` |
+| photo_search | V2 | `recon/media2/test_media2.py` |
+| pixel_grid | V2 | `recon/media2/test_media2.py` |
+| process_util | V2 | `recon/desktop2/test_desktop2.py` |
+| project_sync | V2 | `recon/sync2/test_sync2.py` |
+| proxy | V2 | `recon/proxy/test_proxy_util.py` |
+| proxy_windows | V2 | `recon/proxy/test_proxy_util.py` |
+| public_data | V2 | `recon/misc2/test_misc2.py` |
+| repos | V2 | `recon/repos/test_repos.py` |
+| safari | V2 | `recon/remote2/test_remote2.py` |
+| sandbox | V2 | `recon/desktop2/test_desktop2.py` |
+| secret_vault | V2 | `recon/secret_vault/secret_vault.py` |
+| session_registry | V2 | `recon/store2/test_store2.py` |
+| setup_sync | V2 | `recon/sync2/test_sync2.py` |
+| shell_snapshot | V2 | `recon/sysinfo/test_disk_space.py` |
+| ssh | V2 | `recon/remote2/test_remote2.py` |
+| static_site | V2 | `recon/static_site/static_site.py` |
+| store_heal | V2 | `recon/store_heal/test_store_heal.py` |
+| stream_draft | V2 | `recon/stream_draft/stream_draft.py` |
+| sysctl | V2 | `recon/sysinfo/test_disk_space.py` |
+| tabular | V2 | `recon/tabular/tabular.py` |
+| tasks | V2 | `recon/desktop2/test_desktop2.py` |
+| term_tree | V2 | `recon/desktop2/test_desktop2.py` |
+| terminal | V2 | `recon/desktop2/test_desktop2.py` |
+| text_encoding | V2 | `recon/text_encoding/text_encoding.py` |
+| toolchains | V2 | `recon/desktop2/test_desktop2.py` |
+| traffic_lights | V2 | `recon/desktop2/test_desktop2.py` |
+| ui_language | V2 | `recon/deeplink2/test_deeplink2.py` |
+| update_prepare | V2 | `recon/sync2/test_sync2.py` |
+| vision_shrink | V2 | `recon/media2/test_media2.py` |
+| watcher | V2 | `recon/misc2/test_misc2.py` |
+| web_process | V2 | `recon/misc2/test_misc2.py` |
+| webview_snapshot | V2 | `recon/desktop2/test_desktop2.py` |
+| window_geometry | V2 | `recon/geometry/test_geometry.py` |
+| ui_clone | V1 | `app/src-tauri/src/ui_clone.rs` |
+| web_scaffold | V1 | `app/src-tauri/src/web_scaffold.rs` |
+| agent_mail | CAP | `云端邮件通道` |
+| agent_pay | CAP | `云端支付语义（发生在 mrday.one 服务端，本地只能形状等价）` |
+| agent_wallet | CAP | `云端钱包/余额语义` |
+| chat_dialect | CAP | `云端对话方言/模型侧行为` |
+| computer_lock | CAP | `需要真实的系统锁屏/会话控制权限` |
+| mid_system | CAP | `云端中转站市场语义` |
+| mobile | CAP | `移动端（本机无 Xcode/模拟器，按指示暂缓）` |
+| mobile_album | CAP | `iOS 相册` |
+| mobile_helper | CAP | `iOS 助手进程` |
+| mobile_ios | CAP | `iOS 真机路径` |
+| tee | CAP | `依赖 SGX/TEE 硬件` |
+| upstream_shape | CAP | `上游响应形状由云端模型决定` |

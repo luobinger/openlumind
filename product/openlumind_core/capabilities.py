@@ -1,3 +1,5 @@
+# DEPRECATED: 本文件是 95%% 里程碑时代的手维护口径（V3=3/V2=122），与后来严格核算冲突。
+# 覆盖矩阵请用 product/openlumind_core/recount.py（从证据推级别，可复算、有守卫）。
 """OpenLumind capability registry — track replication coverage vs official (0.14.31).
 
 Status levels: V3 end-to-end, V2 behavioral, V1 static, V0 identity, None = not started.
