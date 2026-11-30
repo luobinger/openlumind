@@ -1,0 +1,10 @@
+{
+ "baseUrl": "https://code.mrday.one",
+ "providerMode": "gateway",
+ "model": "gpt-6-astra",
+ "gatewayModel": "gpt-6-astra",
+ "modelGroup": "最最最低价 gpt 福利 ，欢迎使用 mrdayone",
+ "gatewayRouteId": "3b47548c-87e2-0cab-0f43-d27399e82ae3",
+ "apiKey": "<redacted HS256 JWT len=280>",
+ "note": "账号被云端分配到 providerMode=gateway、model=gpt-6-astra、一个 gatewayRouteId；这是云端路由分配状态，随账号变。"
+}
