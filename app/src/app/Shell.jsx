@@ -35,8 +35,8 @@ export function Shell() {
               </button>
             </div>
             <div className="titlebar__action-group titlebar__action-group--mode" aria-label="模式">
-              <button className="tbtn tbtn--icon" id="toggleProductModeBtn" type="button" title="切换 IDE / Agent 模式">
-                <span id="toggleProductModeLabel">IDE</span>
+              <button className="tbtn tbtn--icon" id="toggleProductModeBtn" type="button" title="Computer / Agent：切换会话自主工作模式">
+                <span id="toggleProductModeLabel">Computer</span>
               </button>
             </div>
             <div className="titlebar__action-group titlebar__action-group--run" data-i18n-aria-label="debug.runGroup" aria-label="运行与调试">
