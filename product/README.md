@@ -51,6 +51,15 @@ bash run_app.sh
 
 # 单个模块测试
 product/local_brain_gateway/.venv/bin/python product/recon/localapi2/test_local_api_shapes.py
+
+# 让 app/dist 变成“可构建”（三个补丁 + bootstrap + 五道校验；幂等）
+bash product/scripts/prepare_dist.sh          # --check 只校验
+
+# 不依赖任何运行态的子集（CI 跑的就是它：72 文件 / 304 断言）
+bash product/recon/run_offline.sh
+
+# 覆盖度复算（矩阵由它生成，别手改）
+python3 product/openlumind_core/recount.py --markdown
 ```
 
 ## 两条硬约定

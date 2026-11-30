@@ -1,0 +1,45 @@
+name: recon offline suite
+
+# The 125-module reconstruction ships with a guard suite (product/recon). Most of
+# it is pure logic and must stay green on every push; the rest needs a live
+# gateway, a running app, Chrome's native-messaging manifest, Keychain or the
+# pasteboard, which CI cannot provide. `run_offline.sh` is the boundary, and it
+# prints that boundary whenever it runs.
+on:
+  push:
+    paths:
+      - "product/recon/**"
+      - "product/local_brain_gateway/**"
+      - "product/scripts/prepare_dist.sh"
+      - "product/app/dist/assets/ol_bootstrap.js"
+      - "product/recon/frontend_extract/ol_bootstrap.js"
+      - ".github/workflows/recon-offline.yml"
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  offline:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: create gateway venv
+        run: |
+          python3 -m venv product/local_brain_gateway/.venv
+          product/local_brain_gateway/.venv/bin/pip install --quiet --disable-pip-version-check \
+            -r product/local_brain_gateway/requirements.txt
+
+      - name: offline recon suite
+        run: bash product/recon/run_offline.sh

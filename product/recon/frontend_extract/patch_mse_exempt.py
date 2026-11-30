@@ -6,7 +6,8 @@ Run after unpack_final.py, before tauri build. Idempotent.
 import os, sys
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-PATH = os.path.join(ROOT, "app", "dist", "assets", "i18n-Zx_10Oc8.js")
+DIST = os.environ.get("OPENLUMIND_DIST") or os.path.join(ROOT, "app", "dist")
+PATH = os.path.join(DIST, "assets", "i18n-Zx_10Oc8.js")
 OLD = 'function De(e){return e.startsWith(`/api/crypto/`)}'
 NEW = ('function De(e){return e.startsWith(`/api/crypto/`)||e===`/api/ide/assemble`'
        '||e===`/v1/models`||e===`/api/models`||e===`/api/me`}')

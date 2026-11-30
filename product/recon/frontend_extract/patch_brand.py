@@ -19,7 +19,7 @@ import os
 import sys
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))  # product/
-DIST = os.path.join(ROOT, "app", "dist")
+DIST = os.environ.get("OPENLUMIND_DIST") or os.path.join(ROOT, "app", "dist")
 BRAND = "Mr. Day One"
 NEW = "OpenLumind"
 # Only display copy: the domain `mrday.one` is handled at runtime by the bootstrap
