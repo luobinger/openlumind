@@ -1,46 +1,68 @@
-# OpenLumind
+# OpenLumind — 工作目录说明
 
-本地优先的 Mr. Day One（ai.devin.ide）客户端逆向与本地化重建项目。
-目标：把"云端大脑 + 官方客户端"还原为一个**完全本地、可自定义 API** 的可用客户端，并保留对其行为的等价理解。
+Mr. Day One（`ai.devin.ide` 0.14.31）的逆向与本地化重建：把「云端大脑 + 官方客户端」还原成**完全本地、可自带模型**的可用客户端，并保留对其行为的等价理解。
 
-## 目录结构
+工作目录按**内容性质**分成三个区，另有三个顶层入口脚本：
+
 ```
 10.openlumind/
-├── docs/                  # 全部分析/方案/结论报告（逆向、加密、云端资产、版本、复刻路线）
-├── local_brain_gateway/   # 【已实现】本地"大脑"网关：复刻服务端 assemble_into
-│   ├── knowledge.py       #   BM25 知识检索 + zh_terms 中文扩展 + 自动注入块
-│   ├── brain.py           #   prompt_graph 装配 / 工具策略 / 子代理人格 / design 蓝图+颜色契约 / context-only / 工具预算
-│   ├── gateway.py         #   FastAPI：/v1/chat/completions,/v1/messages,/v1/responses,/api/{models,ide-prompts,me}
-│   ├── test_brain.py      #   单测 43/43
-│   └── e2e_test.py        #   端到端 10/10（模拟客户端→网关→假上游）
-├── sources/               # 源码基线（Devin-Desktop-0908 克隆：ide/=Mr. Day One v0.4.14，server/=后端）
-├── scripts/               # probe_remote.py（云资产探针）/ fetch_build.sh（拉历史版本构建）
-└── .reverse/mrdayone/     # 逆向案例账本：symbols/hypotheses、triage 脚本、timeline（27 版时间线）、cloud2（云端资产）
+├── README.md                 ← 本文：目录说明与入口
+├── PRODUCT.md                产品定义（是什么、和官方的关系、交付口径）
+├── docker-compose.yml        本地网关容器（唯一定义处，构建上下文指向 product/）
+├── build_app.sh              构建客户端（前端 Vite + Rust/Tauri）
+├── run_app.sh                跑客户端（Tauri dev）
+├── openlumind.sh             起本地大脑网关（宿主直跑，非容器）
+│
+├── product/                  【项目内容】可运行的产品与重建代码
+├── design/                   【设计内容】设计/逆向/方案/状态/案例本（只有文档与证据，无运行代码）
+└── reference/                【样本参考】官方发行的安装包原件（只读，不进 git）
 ```
 
-## 现状
-- **大脑已本地化**：local_brain_gateway 复刻了服务端的提示词装配、工具注入/回填、知识 RAG、design 蓝图+颜色契约、子代理人格、context-only、工具预算；单测 43/43、端到端 10/10。
-- **版本时间线已钉死**：v0.4.14→v0.14.31 共 27 个发布二进制实测，见 `docs/…` 与 `.reverse/mrdayone/timeline/`。
-- **复刻路线已成型**：`docs/复刻作战地图.md`（88 个缺口模块的版本有序 backlog）。
+判断一个文件该放哪：**能跑、能构建、被产品加载 → `product/`；解释为什么这样设计、证据是什么 → `design/`；别人给的原始物件 → `reference/`。**
 
-## 运行本地大脑网关
+## product/ — 项目内容
+
+| 目录 | 是什么 | 关键入口 |
+|---|---|---|
+| `app/` | 客户端本体：0.14.7 源码基座 + 官方 0.14.31 前端产物（`dist/`）+ 注入补丁 | `build_app.sh`、`app/package.json` |
+| `local_brain_gateway/` | 本地「大脑」网关（FastAPI）：提示词装配、工具注入、知识 RAG、MSE 加解密、自定义模型路由、客户端遥测落盘 | `gateway.py`、`run_local.sh`、`recon/localapi2/` 守卫 |
+| `recon/` | 逆向重建物与守卫测试：每个模块一个批次目录（`desktop2/`、`media2/`、`browser_v3/`…），`run_all.sh` 一键全跑 | `recon/run_all.sh` |
+| `openlumind_core/` | 能力覆盖注册表，125 个官方模块的 V0–V3 分级主索引 | `CAPABILITY_MATRIX.md`、`capabilities.py` |
+| `openlumind_browser/` | 浏览器桥：Chrome 扩展 + native messaging 宿主 | `native_host.py`、`extension/` |
+| `scripts/` | 构建/运维/取证工具（身份隔离、扩展安装、窗口截图、模型注册表 CLI…） | `ls scripts/` |
+| `docker/` | 网关镜像定义 | `docker/local_brain/Dockerfile` |
+| `runtime/` | 网关运行时数据（自定义模型注册表、MSE 密钥、遥测 sink），**不进 git** | `runtime/local_brain/` |
+| `logo/` | 品牌资产（图标/启动图源文件） | `logo/01_icon/` |
+| `server/`、`ide/` | 官方服务端与官网源码副本（对照用；`app/` 的测试会读 `server/` 的规格文件，两者必须同级） | — |
+| `sources/` | 官方源码基线快照（0.14.7 / 0908），容器构建的提示词与知识来源，**不进 git** | — |
+
+三条命令覆盖日常：
+
 ```bash
-cd local_brain_gateway
-python3 -m venv .venv && . .venv/bin/activate && pip install -r requirements.txt
-PROMPTS_DIR=../sources/Devin-Desktop-0908/server/prompts \
-KNOWLEDGE_DIR=../sources/Devin-Desktop-0908/server/knowledge \
-UPSTREAM_BASE=https://你的/v1 UPSTREAM_KEY=sk-… UPSTREAM_MODEL=你的模型 python gateway.py   # 127.0.0.1:8787
+bash product/recon/run_all.sh                    # 全量守卫测试（87 文件 / 345 断言 / 19 node）
+docker compose up -d local-brain                 # 起本地网关（127.0.0.1:8787）
+bash build_app.sh                                # 构建客户端
 ```
-客户端接线：`base_url=http://127.0.0.1:8787/v1`。
 
-## 关键文档（docs/）
-- `MrDayOne-RE-report.md` 逆向总览 · `MrDayOne-vs-source-diff.md` 源码对照
-- `加密强度评估_军规级.md` · `本地化客户端构建方案.md` · `大脑本地化解决方案.md`
-- `会员与自定义模型对提示词注入的影响_结论.md` · `当前客户端0.14.31_提示词路径核查.md`
-- `技能与工具_本地vs云端_证据.md` · `远端可拉取资产盘点.md` · `复刻作战地图.md`
+## design/ — 设计内容
 
-## 本地化运行
-- 见 `docs/OpenLumind本地化运行手册.md`：`local_brain_gateway/run_local.sh` 一键起本地大脑，客户端 base_url 指向 `http://127.0.0.1:8787/v1`，后端接自定义模型。已实测非流式+流式端到端。
+只有文档与证据，没有可执行产物。索引见 [`design/README.md`](design/README.md)。
 
-## 下一步
-按 `docs/复刻作战地图.md`：地基簇（0.14.7 `local_crypto` 用自有 AEAD + `browser_ext`）→ 浏览器接管核心（0.14.12）→ office/媒体 → 平台化。
+| 子目录 | 放什么 |
+|---|---|
+| `architecture/` | 设计方案：大脑本地化、自定义模型模块、浏览器桥、提示词/知识注入、一致性边界、增量追踪 |
+| `reverse/` | 逆向结论与证据：加密（lc1）、协议（MSE/browser_ext/gateway_route）、模块差分与缺口、运行时数据字典、真实客户端抓包契约、云端资产盘点 |
+| `ops/` | 运行手册与交付说明（怎么装、怎么跑、怎么接模型） |
+| `status/` | 进度主索引、会话日志、交接文档、运行态验证记录 |
+| `casebook/` | 逆向案例本：`case.json`（目标/证据/结论）、`hypotheses.md`（H-0001…）、`symbols.md`、`timeline/`（27 版时间线）、`cloud2/`（云端资产快照）、`notes/` |
+
+## reference/ — 样本参考
+
+`reference/installers/` 保存官方 0.14.31 的五个发行包（dmg / exe / AppImage / deb / rpm），只作样本与差分来源，`.gitignore` 排除。
+
+## 约定
+
+- 所有脚本按「自己所在目录」定位仓库，不写死绝对路径；移动目录后先跑 `bash product/recon/run_all.sh`。
+- 容器构建上下文是 `product/`，忽略规则在 `product/.dockerignore`；`docker-compose.yml` 留在根目录作为唯一入口。
+- 提交纪律：单独跑测试 → exit 0 → 全量绿 → 才提交；变异验证前先断言目标文本存在。
+- 设计文档里的命令都已按新路径书写（`product/...`）；文档互链用相对路径。
