@@ -35,12 +35,14 @@ V2 = {
     "vision_shrink", "update_prepare", "login_codes", "core_zone", "async_start",
     "shell_snapshot", "proxy_windows", "mac_quit", "photo_search", "window_geometry",
     "image_fit", "app_run",
+    "image_clipboard",
 }
 V1 = {
     "mid_system", "chat_dialect", "upstream_shape", "ssh", "mcp", "bundled_mcp", "mcp_oauth",
     "mobile", "mobile_ios", "mobile_album", "mobile_helper", "office_addin_install",
     "office_preview", "deck_pdf", "git_remote", "login_vault", "bundled_skills",
     "lsp_install", "music", "web_process", "webview_snapshot", "new_window", "media_tools",
+    "computer_lock", "deep_links", "ui_language", "assembly_frame", "gateway_route",
 }
 
 

@@ -5,9 +5,9 @@
 | 覆盖 | 数量 |
 |---|---|
 | V3 | 3 |
-| V2 | 61 |
-| V1 | 48 |
-| 未做(V0) | 13 |
+| V2 | 62 |
+| V1 | 53 |
+| 未做(V0) | 7 |
 
 | 模块 | 级别 |
 |---|---|
@@ -21,7 +21,7 @@
 | app_icons | V2 |
 | app_run | V2 |
 | archive | V2 |
-| assembly_frame | V0 |
+| assembly_frame | V1 |
 | async_start | V2 |
 | automation | V1 |
 | avatar_cache | V2 |
@@ -43,14 +43,14 @@
 | chat_mirror | V2 |
 | chat_replay | V2 |
 | clipboard_files | V2 |
-| computer_lock | V0 |
+| computer_lock | V1 |
 | conversation_store | V1 |
 | core_zone | V2 |
 | crash_log | V2 |
 | db | V2 |
 | debug | V1 |
 | deck_pdf | V1 |
-| deep_links | V0 |
+| deep_links | V1 |
 | disk_space | V2 |
 | doc_text | V2 |
 | extensions | V1 |
@@ -59,11 +59,11 @@
 | firefox_bidi | V0 |
 | game | V1 |
 | game_assets | V1 |
-| gateway_route | V0 |
+| gateway_route | V1 |
 | git | V2 |
 | git_remote | V1 |
 | handoff | V2 |
-| image_clipboard | V0 |
+| image_clipboard | V2 |
 | image_fit | V2 |
 | image_location | V1 |
 | image_region | V2 |
@@ -127,7 +127,7 @@
 | toolchains | V2 |
 | traffic_lights | V2 |
 | ui_clone | V1 |
-| ui_language | V0 |
+| ui_language | V1 |
 | update_prepare | V2 |
 | upstream_shape | V1 |
 | vision_shrink | V2 |
