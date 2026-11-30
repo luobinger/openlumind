@@ -180,3 +180,9 @@
 - 解出事实：`dl()` 调 `GET /api/devices` 后做 `Array.isArray(resp.devices) ? resp.devices : null`（0x42ce=`devices`、0x1cc2=`isArray`）；列表为真时再 `GET /api/help/grants` 读 `resp.grants`（0x1ec4=端点、0x369b=`grants`），每条 grant 映射成伪设备 `{id:"help:"+g.grant, name:(g.device_name||"别人的电脑")+"（帮忙）", online:!!g.online, remote_ready:!!g.online, card:{level:"help"}, help:{until:Number(g.expires_ms)||0}}`（0x4313/0x3131/0x3158/0x838d/0x31cf/0x1443/0x1039）。
 - Status: CONFIRMED（离线证据）。`/api/help/grants` 此前未显式处理、落 `/api/{path}` 兜底（形状被掩盖的第三例），已补显式 handler 返回 `{grants: []}`；`/api/devices` 注释从"假设"改为"已证"。
 - Result: 新工具 `product/scripts/decode_client_strings.py`（可复用，支持 `--index/--around/--self-check/--json`）；守卫 `recon/stringtab2`（bundle 缺失时优雅跳过）+ `recon/localapi2` 增 `/api/help/grants` 显式路由与 `grants` 数组断言；证据 `design/status/evidence/decode_devices_window.json`、`decode_devices_tokens.txt`。
+
+## H-0037 客户端 `/api/*` 表面盘点：本地关键面全显式，其余可选云功能优雅降级（2026-12-01）
+- Test: `scripts/audit_client_endpoints.py` 从 bundle 枚举全部 `/api/*` 字面量，按调用助手分「本地网关」（`ll`/`gw`/`RH`/`_0x29850c`）与「外部」（skills.sh、上游 new-api、市场）两档，再与网关显式路由比对。
+- Status: CONFIRMED（盘点完成 + 加门禁）。本地端点 15：显式 5（devices/usage/me/me\/profile/handoff）+ allowlist 10（远端控制 devices|help call/poll/claim、广告 ads、集成 integrations、relay open/relays、data-tiers、byo/price-table），每条都能指出客户端"非数组/失败即 return"的优雅降级点。外部 16 不在本地职责内。
+- 注记：静态扫描有误判（变量/映射拼路径导致 `/api/ide/assemble` 被漏判为外部，实际已处理），所以硬门禁只用于"本地分类且明确 GAP"，最终裁决以 `recon/localapi2` 的运行时抓包集为准。
+- Result: `recon/endpoints2` 三条守卫（本地无未登记 GAP / allowlist 不陈旧 / 运行时关键端点仍显式），把"形状被兜底掩盖"钉成结构性问题；文档 `design/reverse/端点面_客户端调用清单与兜底审计.md`。
