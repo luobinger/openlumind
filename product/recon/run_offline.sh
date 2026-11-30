@@ -14,7 +14,7 @@ PY="./local_brain_gateway/.venv/bin/python"
 # dist-dependent batches (dist2/bootstrap2/brand2) need `app/dist`, which is
 # gitignored: a fresh CI checkout does not have it. They stay in locally.
 if [ ! -d app/dist ]; then
-  EXCLUDE_DIRS="mse gap_v2batch clipboard secret_vault system_control browser_v3 dist2 bootstrap2 brand2 stringtab2"
+  EXCLUDE_DIRS="mse gap_v2batch clipboard secret_vault system_control browser_v3 dist2 bootstrap2 brand2 stringtab2 endpoints2"
   echo "[offline] app/dist absent -> skipping dist-dependent batches"
 else
   EXCLUDE_DIRS="mse gap_v2batch clipboard secret_vault system_control browser_v3"
