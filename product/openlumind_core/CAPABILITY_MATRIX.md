@@ -5,14 +5,14 @@
 | 覆盖 | 数量 |
 |---|---|
 | V3 | 6 |
-| V2 | 105 |
-| V1 | 2 |
+| V2 | 107 |
+| V1 | 0 |
 | CAP | 12 |
 | ??? | 0 |
 
 - 模块总数：**125**
 - 计入分母：**113**（排除 CAP）
-- 加权等价度：**85.2%**（V3=1.0 / V2=0.85 / V1=0.5）
+- 加权等价度：**85.8%**（V3=1.0 / V2=0.85 / V1=0.5）
 
 | 模块 | 级别 | 证据 |
 |---|---|---|
@@ -120,15 +120,15 @@
 | text_encoding | V2 | `recon/text_encoding/text_encoding.py` |
 | toolchains | V2 | `recon/desktop2/test_desktop2.py` |
 | traffic_lights | V2 | `recon/desktop2/test_desktop2.py` |
+| ui_clone | V2 | `recon/ui_clone2/ui_clone.py` |
 | ui_language | V2 | `recon/deeplink2/test_deeplink2.py` |
 | update_prepare | V2 | `recon/sync2/test_sync2.py` |
 | vision_shrink | V2 | `recon/media2/test_media2.py` |
 | watcher | V2 | `recon/misc2/test_misc2.py` |
 | web_process | V2 | `recon/misc2/test_misc2.py` |
+| web_scaffold | V2 | `recon/web_scaffold2/web_scaffold.py` |
 | webview_snapshot | V2 | `recon/desktop2/test_desktop2.py` |
 | window_geometry | V2 | `recon/geometry/test_geometry.py` |
-| ui_clone | V1 | `app/src-tauri/src/ui_clone.rs` |
-| web_scaffold | V1 | `app/src-tauri/src/web_scaffold.rs` |
 | agent_mail | CAP | `云端邮件通道` |
 | agent_pay | CAP | `云端支付语义（发生在 mrday.one 服务端，本地只能形状等价）` |
 | agent_wallet | CAP | `云端钱包/余额语义` |
