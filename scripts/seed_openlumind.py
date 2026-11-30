@@ -23,7 +23,7 @@ def find_localstorage():
     return None
 
 
-def seed_settings(gateway, model):
+def seed_settings(gateway, model, group="magpie"):
     p = os.path.join(APPDATA, "settings.json")
     d = json.load(open(p)) if os.path.exists(p) else {}
     ai = d.setdefault("ai-config", {})
@@ -54,7 +54,7 @@ def main():
     ap.add_argument("--group", default="magpie")
     ap.add_argument("--key", default="magpie")
     a = ap.parse_args()
-    sp, ai = seed_settings(a.gateway, a.model)
+    sp, ai = seed_settings(a.gateway, a.model, a.group)
     print("settings:", sp, "ai-config:", ai)
     db = find_localstorage()
     if not db:
