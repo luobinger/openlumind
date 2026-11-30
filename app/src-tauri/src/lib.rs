@@ -47,6 +47,7 @@ mod openlumind_ext5;
 mod openlumind_ext6;
 mod openlumind_ext7;
 mod openlumind_compat;
+mod openlumind_agent;
 mod process_util;
 // 自定义模型的上游线协议翻译（openai / anthropic / xai_responses）。
 mod protocol;
@@ -589,6 +590,15 @@ pub fn run() {
             openlumind_ext7::ol7_agent_status,
             openlumind_ext7::ol7_set_state,
             openlumind_ext7::ol7_set_job,
+            openlumind_agent::ol8_agent_status,
+            openlumind_agent::ol8_report,
+            openlumind_agent::ol8_inbox_poll,
+            openlumind_agent::ol8_inbox_add,
+            openlumind_agent::ol8_agent_set_state,
+            openlumind_agent::ol8_agent_tick,
+            openlumind_agent::ol8_agent_schedule,
+            openlumind_agent::ol8_agent_progress,
+            openlumind_agent::ol8_agent_set_job,
             openlumind_compat::capture_screen,
             openlumind_compat::create_directory,
             openlumind_compat::apply_edits,
