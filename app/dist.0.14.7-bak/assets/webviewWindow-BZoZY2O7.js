@@ -1,0 +1,1 @@
+import{Ko as e,Wo as t}from"./vendor-n6B_N9g_.js";export{t as WebviewWindow,e as getCurrentWebviewWindow};
