@@ -28,7 +28,7 @@ def test_byo_headers_win_over_registry():
     _fresh_registry()
     h = {"x-ide-byo-base": "https://relay.example/v1", "x-ide-byo-key": "rk",
          "x-ide-byo-proto": "anthropic"}
-    wire, base, key = gateway._resolve_route("whatever", h)
+    wire, base, key, _um = gateway._resolve_route("whatever", h)
     assert wire == P.ANTHROPIC and base == "https://relay.example/v1" and key == "rk"
 
 
@@ -37,7 +37,7 @@ def test_registry_name_match_decides_wire_and_upstream():
     models.update_model({"id": "claude-relay", "name": "claude-sonnet-relay", "protocol": "anthropic",
                          "baseUrl": "http://127.0.0.1:8787",
                          "upstreamBase": "https://relay.anthropic.example", "upstreamKey": "sk-ant-x"})
-    wire, base, key = gateway._resolve_route("claude-sonnet-relay", {})
+    wire, base, key, _um = gateway._resolve_route("claude-sonnet-relay", {})
     assert wire == P.ANTHROPIC
     assert base == "https://relay.anthropic.example"
     assert key == "sk-ant-x"
@@ -45,7 +45,7 @@ def test_registry_name_match_decides_wire_and_upstream():
 
 def test_entry_without_upstream_falls_back_to_env():
     _fresh_registry()
-    wire, base, key = gateway._resolve_route("grok/grok-4.7@500k", {})
+    wire, base, key, _um = gateway._resolve_route("grok/grok-4.7@500k", {})
     assert wire == P.OPENAI
     assert base == gateway.UPSTREAM_BASE and key == gateway.UPSTREAM_KEY
 
@@ -56,7 +56,7 @@ def test_unknown_model_falls_back_to_active_entry_then_env():
                          "baseUrl": "http://127.0.0.1:8787",
                          "upstreamBase": "https://api.x.ai/v1", "upstreamKey": "xk"})
     models.set_active("custom:x")
-    wire, base, key = gateway._resolve_route("no-such-model", {})
+    wire, base, key, _um = gateway._resolve_route("no-such-model", {})
     assert wire == P.XAI and base == "https://api.x.ai/v1"  # active-entry fallback
 
 
@@ -98,12 +98,41 @@ def test_self_loop_guard_and_ui_sync():
                          "baseUrl": "http://127.0.0.1:8787",
                          "upstreamBase": "http://127.0.0.1:8787", "upstreamKey": "k"})
     models.set_active("custom:loop")
-    wire, base, key = gateway._resolve_route("anything", {})
+    wire, base, key, _um = gateway._resolve_route("anything", {})
     assert base == gateway.UPSTREAM_BASE, "self-referencing upstreamBase not guarded → infinite self-forward"
     boot = open(os.path.join(ROOT, "app", "dist", "assets", "ol_bootstrap.js"), encoding="utf-8").read()
     assert "api/custom-models" in boot and "upstreamBase: it.baseUrl" in boot, \
         "bootstrap does not sync UI dialog entries into the server registry"
     assert "seenUi" in boot, "sync must be seen-scoped or UI polls would delete modelctl-managed entries"
+
+
+def test_container_alias_rewrites_loopback_upstream():
+    """Registry entries are authored on the host (UI sync / modelctl), so they
+    carry 127.0.0.1 upstreams; inside the container that address is the
+    container itself and every forward dies with ConnectError (observed live:
+    docker logs httpx.ConnectError on the first real-wire e2e). With
+    OPENLUMIND_HOST_ALIAS set, loopback hosts must rewrite to the alias while
+    keeping the port — and the self-loop guard must run first, because
+    aliasing the gateway's own published port would loop forever."""
+    _fresh_registry()
+    models.update_model({"id": "relay", "name": "host-relay", "protocol": "anthropic",
+                         "baseUrl": "http://127.0.0.1:8787",
+                         "upstreamBase": "http://127.0.0.1:3425", "upstreamKey": "k"})
+    gateway.HOST_ALIAS = "host.docker.internal"
+    try:
+        _, base, _, _um = gateway._resolve_route("host-relay", {})
+        assert base == "http://host.docker.internal:3425", base
+        # Self-referencing entry still hits the env fallback, never the alias.
+        models.update_model({"id": "loop", "name": "loop-model", "protocol": "openai",
+                             "baseUrl": "http://127.0.0.1:8787",
+                             "upstreamBase": "http://127.0.0.1:8787", "upstreamKey": "k"})
+        _, base2, _, _um2 = gateway._resolve_route("loop-model", {})
+        assert base2 == gateway.UPSTREAM_BASE, "aliased self-loop = infinite forward"
+    finally:
+        gateway.HOST_ALIAS = ""
+    # No alias configured (host-native gateway): loopback passes through.
+    _, base3, _, _um3 = gateway._resolve_route("host-relay", {})
+    assert base3 == "http://127.0.0.1:3425"
 
 
 if __name__ == "__main__":

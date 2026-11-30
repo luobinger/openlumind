@@ -79,6 +79,13 @@ def update_model(model: dict) -> dict:
         item["upstreamBase"] = ub
     if uk:
         item["upstreamKey"] = uk
+    # Display name vs upstream model identity are separate: a relay may expose
+    # the same upstream model under a different name (or one relay may serve a
+    # model over two wires — openai + anthropic entries must coexist, which
+    # forbids keying the registry by upstream name alone).
+    um = str(model.get("upstreamModel") or "").strip()
+    if um:
+        item["upstreamModel"] = um
     replaced = False
     for i, old in enumerate(data["items"]):
         if old.get("id") == item["id"]:
