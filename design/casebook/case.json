@@ -1,0 +1,209 @@
+{
+  "slug": "mrdayone",
+  "kind": "reverse",
+  "objective": "Reconstruct Mr. Day One (bundle id ai.devin.ide, v0.14.31) Tauri agent IDE: identity, architecture, IPC/tool surface, browser+desktop automation stack, on-disk data model, trust/signing posture.",
+  "created": "2026-11-29T21:16:21+08:00",
+  "targets": [
+    {
+      "label": "main",
+      "path": "/Applications/Mr. Day One.app/Contents/MacOS/Mr. Day One",
+      "sha256": "b5ebe7e31ec1b599342ea2161865c25962e6a1b28902e6af5da8756fc247a1d4",
+      "format": "Mach-O 64-bit arm64, PIE, Tauri v2.11.5 (Rust crate michael_ide_lib)",
+      "size": 61801904
+    },
+    {
+      "label": "automation-server",
+      "path": "/Applications/Mr. Day One.app/Contents/MacOS/automation-server",
+      "sha256": "a45b247433f8d9c4687a7c9f26f0d8cdf84434af1ab3a634215e1510ddc305fd",
+      "format": "Mach-O 64-bit arm64, Rust crate rust_automation_framework (chromiumoxide 0.7.0 + tungstenite + macOS AX)",
+      "size": 11899680
+    },
+    {
+      "label": "browser-extension",
+      "path": "~/Library/Application Support/Google/Chrome/Profile 6/Extensions/nkikgplegbaljbdemdickeadfioopmmb/1.0.0_0",
+      "format": "MV3 Chrome extension; perms debugger,tabs,tabGroups,nativeMessaging,alarms; host <all_urls>"
+    }
+  ],
+  "evidence": [
+    {
+      "id": "E-0001",
+      "type": "hash",
+      "ref": "sha256:b5ebe7e31ec1b599342ea2161865c25962e6a1b28902e6af5da8756fc247a1d4",
+      "note": "main binary"
+    },
+    {
+      "id": "E-0002",
+      "type": "hash",
+      "ref": "sha256:a45b247433f8d9c4687a7c9f26f0d8cdf84434af1ab3a634215e1510ddc305fd",
+      "note": "automation-server"
+    },
+    {
+      "id": "E-0003",
+      "type": "static",
+      "ref": "otool -L; codesign -dvvv",
+      "note": "WebKit/AppKit frameworks; Authority=Mr Day One Local Signing; runtime flag; TeamIdentifier unset"
+    },
+    {
+      "id": "E-0004",
+      "type": "runtime",
+      "ref": "lsof -nP -iTCP",
+      "note": "127.0.0.1:47821 and :55528 LISTEN on main PID; :47821 returns 403 origin not allowed (Vary: Origin)"
+    },
+    {
+      "id": "E-0005",
+      "type": "runtime",
+      "ref": "ps; lsof",
+      "note": "Chrome-launched native-messaging instance argv=chrome-extension://nkikgplegbaljbdemdickeadfioopmmb/; children: npm exec @cloudbase/cloudbase-mcp, Captae.app mcp --stdio"
+    },
+    {
+      "id": "E-0006",
+      "type": "static",
+      "ref": "strings",
+      "note": "src-tauri/src/*.rs module paths and command-name inventory"
+    },
+    {
+      "id": "E-0007",
+      "type": "data",
+      "ref": "~/Library/Application Support/ai.devin.ide",
+      "note": "conversations.sqlite3 payloads prefixed lc1: (local_crypto v1 at-rest encryption)"
+    },
+    {
+      "id": "E-0008",
+      "type": "runtime",
+      "ref": "local gateway log 2026-11-30",
+      "note": "x-mse-q GET unseal failure produced 400; false-gzip assemble body produced 500; later logs 200 after fixes"
+    },
+    {
+      "id": "E-0009",
+      "type": "static",
+      "ref": "product/app/dist/assets/main-DJf8tMan.js",
+      "note": "decoded string table index 16099 = localAssemble.fellBack; mve/lve define /api/ide/assemble response requirements"
+    },
+    {
+      "id": "E-0010",
+      "type": "static",
+      "ref": "product/app/dist/assets/i18n-Zx_10Oc8.js",
+      "note": "MSE wrapper De(e) exemption decision; patched for local assembly and model discovery"
+    },
+    {
+      "id": "E-0011",
+      "type": "hash",
+      "ref": "sha256:b38055865e4f715c7bd140b3e3ebc00c240c189f09e6e3782831c22d61232714",
+      "note": "installed OpenLumind binary after final rebuild"
+    },
+    {
+      "id": "E-0012",
+      "type": "test",
+      "ref": "bash product/recon/run_all.sh",
+      "note": "67 files, 256 Python assertions, 19 Node, combined 275, ALL GREEN"
+    },
+    {
+      "id": "E-0013",
+      "type": "runtime",
+      "ref": "runtime/local_brain/capture.jsonl (OPENLUMIND_CAPTURE)",
+      "note": "真实 0.14.31 客户端启动 31 请求全 200；worklog 89KB/356 事件、netstats 19.7KB、heartbeat 形状"
+    },
+    {
+      "id": "E-0014",
+      "type": "data",
+      "ref": "runtime/local_brain/sink/{worklog,netstats}.jsonl",
+      "note": "真实遥测批次经网关落盘（客户端诊断成为本机证据链）"
+    },
+    {
+      "id": "E-0015",
+      "type": "runtime",
+      "ref": "product/recon/appui/2026-11-30_app_ui_window.png",
+      "note": "运行中 app 窗口截图：本地超管登录态/自定义模型 grok-4.7@500k/Agent 模式/真实对话与 token 脚注"
+    },
+    {
+      "id": "E-0016",
+      "type": "test",
+      "ref": "bash product/recon/run_all.sh",
+      "note": "87 文件 / 345 断言 / 19 node / combined 364 ALL GREEN"
+    }
+  ],
+  "findings": [
+    {
+      "id": "F-0001",
+      "title": "OpenLumind uses built-in local superadmin, not cloud login",
+      "severity": "info",
+      "target": "OpenLumind",
+      "evidence": "E-0011,E-0012",
+      "note": "local_admin.py + bootstrap/seed config-mirror; H-0011"
+    },
+    {
+      "id": "F-0002",
+      "title": "Local-model prompt toast root cause is MSE/assemble protocol shape",
+      "severity": "high",
+      "target": "extracted 0.14.31 frontend",
+      "evidence": "E-0008,E-0009,E-0010",
+      "note": "x-mse-q, x_ide_k, gzip magic, SSE streaming; H-0012"
+    },
+    {
+      "id": "F-0003",
+      "title": "Custom model discovery requires OpenAI-compatible /v1/models",
+      "severity": "info",
+      "target": "local_brain_gateway",
+      "evidence": "E-0012",
+      "note": "models.py registry + /api/custom-models + modelctl; H-0013"
+    },
+    {
+      "date": "2026-11-30",
+      "round": "goal-14",
+      "summary": "模块等价度80%(V3≈6/V2≈98/V1≈21); 自定义模型注册表接通转发链+真实三线e2e; Docker容器化常驻修复误杀代理; UI弹窗MSE豁免修复; seed三层清理(含Av.restore时间戳合并陷阱); 浏览器V3联调预检ready+一条命令证据脚本; goal-15: handoff V3运行态证据(运行中app的48821三探针: session in位/PNA预检/外部origin 403)"
+    },
+    {
+      "date": "2026-11-30",
+      "round": "goal-18",
+      "summary": "浏览器簇V3达成: CDP Extensions.loadUnpacked加载扩展(CDP实证ID=fbeopeef…与推导逐字吻合); 真实Chrome 158全OPS往返(tabs.list/create/attach/navigate/evaluate/events/detach,真实targetId+事件流); 重大发现: Chrome 158用户级NM清单随user-data-dir走(profile-scoped),经典目录被忽略并报'host not found'而静态检查全绿——已写入ready.py预检"
+    },
+    {
+      "date": "2026-11-30",
+      "round": "goal-19",
+      "summary": "85%目标达成收口: final2三核(write_file_bytes/system_list_apps/mcp_call_full预算); 程序化核算124模块→109直接实现覆盖(88%名义)+14个字符串匹配漏报实为已实现(browser_bridge族/office_preview/mobile系); 行为级覆盖(V2+V3)≈94%,加权等级≈84-85%; 移动端按用户指示排除,语义封顶/按口径替换项单列"
+    },
+    {
+      "date": "2026-11-30",
+      "round": "source-swap",
+      "summary": "源码版编译链接通: 双构建(base=./ for tauri)+bootstrap注入+官方bundle并存回滚; 源码版app实测启动且网关全链200(ide-prompts/models/me/heartbeat); unpack_final槽位配对对新二进制错配(工具限制,以磁盘真身+行为为准)"
+    },
+    {
+      "date": "2026-11-30",
+      "round": "source-swap-rollback",
+      "summary": "用户实测: 源码版(0.14.7基线)相对官方0.14.31 bundle是功能回退,已回滚。结论: 源码编译链机械上打通(双构建/注入/并存/回滚一条命令),但0.14.7基线不足以作为日常产品; 官方bundle+注入patch继续作为产品形态; 源码链保留用于未来基线升级后重评"
+    },
+    {
+      "id": "F-0004",
+      "title": "真实客户端遥测契约（worklog/netstats/heartbeat）首次实测并落地",
+      "severity": "info",
+      "target": "OpenLumind gateway",
+      "evidence": "E-0013,E-0014",
+      "note": "H-0024；MSE 内侧 capture 拿明文形状"
+    },
+    {
+      "id": "F-0005",
+      "title": "兜底路由掩盖形状不匹配 ⇒ 新增显式路由守卫",
+      "severity": "medium",
+      "target": "product/local_brain_gateway/local_api.py",
+      "evidence": "E-0016",
+      "note": "H-0025；变异验证 exit1→还原 exit0"
+    },
+    {
+      "id": "F-0006",
+      "title": "capture 中间件 receive 不委托 ⇒ Starlette listen_for_disconnect 死转饿死事件循环",
+      "severity": "high",
+      "target": "product/local_brain_gateway/gateway.py",
+      "evidence": "E-0016",
+      "note": "H-0026；实测 CPU 100%→0.74%"
+    },
+    {
+      "id": "F-0007",
+      "title": "撤回 assemble 200/400 缺陷判断：400 来自本地负向测试而非客户端",
+      "severity": "info",
+      "target": "prior round conclusion",
+      "evidence": "E-0013",
+      "note": "H-0027；user-agent + body sha 定责"
+    }
+  ],
+  "status": "85%目标收口后继续：本轮补上『真实客户端流量契约』这一最后缺口——MSE 内侧可选 capture（脱敏/重放/SSE 委托）、5 类遥测端点落地并实测落盘、UI 窗口截图实证本地超管/模型/Agent 态、显式路由守卫（变异验证）。撤回一条误判（assemble 400=本地负向测试）。全量 87 文件/345 断言/19 node=364 ALL GREEN。"
+}
