@@ -25,23 +25,109 @@
     }
   ],
   "evidence": [
-    {"id":"E-0001","type":"hash","ref":"sha256:b5ebe7e31ec1b599342ea2161865c25962e6a1b28902e6af5da8756fc247a1d4","note":"main binary"},
-    {"id":"E-0002","type":"hash","ref":"sha256:a45b247433f8d9c4687a7c9f26f0d8cdf84434af1ab3a634215e1510ddc305fd","note":"automation-server"},
-    {"id":"E-0003","type":"static","ref":"otool -L; codesign -dvvv","note":"WebKit/AppKit frameworks; Authority=Mr Day One Local Signing; runtime flag; TeamIdentifier unset"},
-    {"id":"E-0004","type":"runtime","ref":"lsof -nP -iTCP","note":"127.0.0.1:47821 and :55528 LISTEN on main PID; :47821 returns 403 origin not allowed (Vary: Origin)"},
-    {"id":"E-0005","type":"runtime","ref":"ps; lsof","note":"Chrome-launched native-messaging instance argv=chrome-extension://nkikgplegbaljbdemdickeadfioopmmb/; children: npm exec @cloudbase/cloudbase-mcp, Captae.app mcp --stdio"},
-    {"id":"E-0006","type":"static","ref":"strings","note":"src-tauri/src/*.rs module paths and command-name inventory"},
-    {"id":"E-0007","type":"data","ref":"~/Library/Application Support/ai.devin.ide","note":"conversations.sqlite3 payloads prefixed lc1: (local_crypto v1 at-rest encryption)"},
-    {"id":"E-0008","type":"runtime","ref":"local gateway log 2026-11-30","note":"x-mse-q GET unseal failure produced 400; false-gzip assemble body produced 500; later logs 200 after fixes"},
-    {"id":"E-0009","type":"static","ref":"app/dist/assets/main-DJf8tMan.js","note":"decoded string table index 16099 = localAssemble.fellBack; mve/lve define /api/ide/assemble response requirements"},
-    {"id":"E-0010","type":"static","ref":"app/dist/assets/i18n-Zx_10Oc8.js","note":"MSE wrapper De(e) exemption decision; patched for local assembly and model discovery"},
-    {"id":"E-0011","type":"hash","ref":"sha256:b38055865e4f715c7bd140b3e3ebc00c240c189f09e6e3782831c22d61232714","note":"installed OpenLumind binary after final rebuild"},
-    {"id":"E-0012","type":"test","ref":"bash recon/run_all.sh","note":"67 files, 256 Python assertions, 19 Node, combined 275, ALL GREEN"}
+    {
+      "id": "E-0001",
+      "type": "hash",
+      "ref": "sha256:b5ebe7e31ec1b599342ea2161865c25962e6a1b28902e6af5da8756fc247a1d4",
+      "note": "main binary"
+    },
+    {
+      "id": "E-0002",
+      "type": "hash",
+      "ref": "sha256:a45b247433f8d9c4687a7c9f26f0d8cdf84434af1ab3a634215e1510ddc305fd",
+      "note": "automation-server"
+    },
+    {
+      "id": "E-0003",
+      "type": "static",
+      "ref": "otool -L; codesign -dvvv",
+      "note": "WebKit/AppKit frameworks; Authority=Mr Day One Local Signing; runtime flag; TeamIdentifier unset"
+    },
+    {
+      "id": "E-0004",
+      "type": "runtime",
+      "ref": "lsof -nP -iTCP",
+      "note": "127.0.0.1:47821 and :55528 LISTEN on main PID; :47821 returns 403 origin not allowed (Vary: Origin)"
+    },
+    {
+      "id": "E-0005",
+      "type": "runtime",
+      "ref": "ps; lsof",
+      "note": "Chrome-launched native-messaging instance argv=chrome-extension://nkikgplegbaljbdemdickeadfioopmmb/; children: npm exec @cloudbase/cloudbase-mcp, Captae.app mcp --stdio"
+    },
+    {
+      "id": "E-0006",
+      "type": "static",
+      "ref": "strings",
+      "note": "src-tauri/src/*.rs module paths and command-name inventory"
+    },
+    {
+      "id": "E-0007",
+      "type": "data",
+      "ref": "~/Library/Application Support/ai.devin.ide",
+      "note": "conversations.sqlite3 payloads prefixed lc1: (local_crypto v1 at-rest encryption)"
+    },
+    {
+      "id": "E-0008",
+      "type": "runtime",
+      "ref": "local gateway log 2026-11-30",
+      "note": "x-mse-q GET unseal failure produced 400; false-gzip assemble body produced 500; later logs 200 after fixes"
+    },
+    {
+      "id": "E-0009",
+      "type": "static",
+      "ref": "app/dist/assets/main-DJf8tMan.js",
+      "note": "decoded string table index 16099 = localAssemble.fellBack; mve/lve define /api/ide/assemble response requirements"
+    },
+    {
+      "id": "E-0010",
+      "type": "static",
+      "ref": "app/dist/assets/i18n-Zx_10Oc8.js",
+      "note": "MSE wrapper De(e) exemption decision; patched for local assembly and model discovery"
+    },
+    {
+      "id": "E-0011",
+      "type": "hash",
+      "ref": "sha256:b38055865e4f715c7bd140b3e3ebc00c240c189f09e6e3782831c22d61232714",
+      "note": "installed OpenLumind binary after final rebuild"
+    },
+    {
+      "id": "E-0012",
+      "type": "test",
+      "ref": "bash recon/run_all.sh",
+      "note": "67 files, 256 Python assertions, 19 Node, combined 275, ALL GREEN"
+    }
   ],
   "findings": [
-    {"id":"F-0001","title":"OpenLumind uses built-in local superadmin, not cloud login","severity":"info","target":"OpenLumind","evidence":"E-0011,E-0012","note":"local_admin.py + bootstrap/seed config-mirror; H-0011"},
-    {"id":"F-0002","title":"Local-model prompt toast root cause is MSE/assemble protocol shape","severity":"high","target":"extracted 0.14.31 frontend","evidence":"E-0008,E-0009,E-0010","note":"x-mse-q, x_ide_k, gzip magic, SSE streaming; H-0012"},
-    {"id":"F-0003","title":"Custom model discovery requires OpenAI-compatible /v1/models","severity":"info","target":"local_brain_gateway","evidence":"E-0012","note":"models.py registry + /api/custom-models + modelctl; H-0013"}
+    {
+      "id": "F-0001",
+      "title": "OpenLumind uses built-in local superadmin, not cloud login",
+      "severity": "info",
+      "target": "OpenLumind",
+      "evidence": "E-0011,E-0012",
+      "note": "local_admin.py + bootstrap/seed config-mirror; H-0011"
+    },
+    {
+      "id": "F-0002",
+      "title": "Local-model prompt toast root cause is MSE/assemble protocol shape",
+      "severity": "high",
+      "target": "extracted 0.14.31 frontend",
+      "evidence": "E-0008,E-0009,E-0010",
+      "note": "x-mse-q, x_ide_k, gzip magic, SSE streaming; H-0012"
+    },
+    {
+      "id": "F-0003",
+      "title": "Custom model discovery requires OpenAI-compatible /v1/models",
+      "severity": "info",
+      "target": "local_brain_gateway",
+      "evidence": "E-0012",
+      "note": "models.py registry + /api/custom-models + modelctl; H-0013"
+    },
+    {
+      "date": "2026-11-30",
+      "round": "goal-14",
+      "summary": "模块等价度80%(V3≈6/V2≈98/V1≈21); 自定义模型注册表接通转发链+真实三线e2e; Docker容器化常驻修复误杀代理; UI弹窗MSE豁免修复; seed三层清理(含Av.restore时间戳合并陷阱); 浏览器V3联调预检ready+一条命令证据脚本"
+    }
   ],
-  "status": "reconstruction complete; OpenLumind local runtime fully wired; open items recorded in hypotheses.md"
+  "status": "goal-85%进行中: 离线可达上限已触顶(~80%),剩余5个点=浏览器V3真实attach/mobile模拟器/app侧UI验证(需服务窗口)"
 }
