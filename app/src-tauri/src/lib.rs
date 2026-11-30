@@ -599,6 +599,7 @@ pub fn run() {
             openlumind_agent::ol8_agent_schedule,
             openlumind_agent::ol8_agent_progress,
             openlumind_agent::ol8_agent_set_job,
+            openlumind_agent::ol8_agent_run_turn,
             openlumind_compat::capture_screen,
             openlumind_compat::create_directory,
             openlumind_compat::apply_edits,

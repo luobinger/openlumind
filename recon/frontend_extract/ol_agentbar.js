@@ -1,6 +1,6 @@
 /* OpenLumind Agent-bar injection — runs on top of the unmodified mdo 0.14.31 frontend.
  * Adds the Computer/Agent session switch + status marker (running/asleep/waiting/paused)
- * backed by the ol7_* Rust commands. No changes to the obfuscated main bundle.
+ * backed by the ol8_* Rust commands. No changes to the obfuscated main bundle.
  */
 (function () {
   var KEY = 'ol_agent_mode';
@@ -49,21 +49,42 @@
     b.id = 'ol-agentbar-btn';
     b.style.cssText = 'background:#1f2937;color:#fff;border:0;border-radius:6px;padding:4px 10px;cursor:pointer;';
     b.addEventListener('click', function () {
-      if (mode() === 'computer') setMode('agent'); else toggleMenu();
+      if (mode() === 'computer') {
+        var job = '';
+        try { job = localStorage.getItem('ol_agent_job') || ''; } catch (e) {}
+        if (!job && window.prompt) {
+          job = window.prompt('给这个 Agent 会话一个任务（一行）', '') || '';
+          if (job) { try { localStorage.setItem('ol_agent_job', job); } catch (e) {} }
+        }
+        if (job && invoke && invoke('ol8_agent_set_job', { job: job, questions: [], plan: null }).catch) {
+          invoke('ol8_agent_set_job', { job: job, questions: [], plan: null }).catch(function () {});
+        }
+        setMode('agent');
+      } else toggleMenu();
     });
     label = b;
     bar.appendChild(b);
     menu = document.createElement('div');
     menu.style.cssText = 'display:none;position:absolute;top:30px;left:0;background:#111827;color:#fff;border-radius:6px;padding:6px;min-width:160px;box-shadow:0 4px 16px #0006;';
-    ['running','asleep','waiting for you','paused','back to Computer'].forEach(function (txt) {
+    ['set job','running','asleep','waiting for you','paused','back to Computer'].forEach(function (txt) {
       var it = document.createElement('button');
       it.textContent = txt;
       it.style.cssText = 'display:block;width:100%;text-align:left;background:none;color:#fff;border:0;padding:5px 8px;cursor:pointer;';
       it.addEventListener('click', function (e) {
         e.stopPropagation();
-        var s = txt.split(' ')[0];
         if (txt === 'back to Computer') { setMode('computer'); return; }
-        if (invoke && invoke('ol7_set_state', { state: s }).catch) invoke('ol7_set_state', { state: s }).catch(function(){});
+        if (txt === 'set job') {
+          if (!window.prompt) return;
+          var job = window.prompt('给这个 Agent 会话一个任务（一行）', localStorage.getItem('ol_agent_job') || '') || '';
+          if (!job) return;
+          try { localStorage.setItem('ol_agent_job', job); } catch (err) {}
+          if (invoke && invoke('ol8_agent_set_job', { job: job, questions: [], plan: null }).catch)
+            invoke('ol8_agent_set_job', { job: job, questions: [], plan: null }).catch(function () {});
+          menu.style.display = 'none';
+          return;
+        }
+        var s = txt.split(' ')[0];
+        if (invoke && invoke('ol8_agent_set_state', { state: s }).catch) invoke('ol8_agent_set_state', { state: s }).catch(function(){});
         render(txt); menu.style.display = 'none';
       });
       menu.appendChild(it);
@@ -108,10 +129,22 @@
     if (mode() !== 'agent' || !invoke) return;
     var busy = userBusy();
     try {
-      invoke('ol7_tick', { nowMs: Date.now(), userBusy: busy }).then(function (v) {
+      invoke('ol8_agent_tick', { userBusy: busy }).then(function (v) {
         if (v && v.state) curStatus = v.state;
-        if (v && v.woke) { try { invoke('ol7_schedule', { nowMs: Date.now(), proposedSec: 120, progressed: false }).catch(function(){}); } catch(e){} }
+        if (v && v.woke) {
+          // A wake-up must actually run a turn: prompt -> local brain -> model -> evidence -> next wake.
+          invoke('ol8_agent_run_turn').then(function (r) {
+            if (r && r.schedule && r.schedule.state) curStatus = r.schedule.state;
+            if (r && r.progress && r.progress.accepted) curStatus = 'asleep';
+            render();
+          }).catch(function () {});
+        }
       }).catch(function () {});
     } catch (e) {}
   }, 3000);
+  // Inbox rules are Rust-side; poll them so new files wake a sleeping session.
+  setInterval(function () {
+    if (mode() !== 'agent' || !invoke) return;
+    try { invoke('ol8_inbox_poll').catch(function () {}); } catch (e) {}
+  }, 30000);
 })();
