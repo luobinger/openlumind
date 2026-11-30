@@ -45,13 +45,29 @@ def health():
 def mse_pubkey():
     return mse_server.pubkey_json()
 
-@app.get("/api/models")
-def models():
+def openai_models_payload():
     m = model_registry.active_model()
     mid = m.get("name") or UPSTREAM_MODEL
-    return JSONResponse([{"id": mid, "object":"model", "owned_by":"local",
-                          "context_window":m.get("reportedContext",200000), "display_name":mid,
-                          "billing_mode":"rate", "local_id":m.get("id")}])
+    return [{"id": mid, "object": "model", "owned_by": "local",
+             "context_window": m.get("reportedContext", 200000), "display_name": mid,
+             "billing_mode": "rate", "local_id": m.get("id")}]
+
+
+@app.get("/api/models")
+def models():
+    return JSONResponse(openai_models_payload())
+
+
+@app.get("/v1/models")
+def openai_models():
+    """OpenAI-compatible model discovery used by custom-model settings."""
+    return JSONResponse({"object": "list", "data": openai_models_payload()})
+
+
+@app.get("/models")
+def openai_models_root():
+    return JSONResponse({"object": "list", "data": openai_models_payload()})
+
 
 @app.get("/api/ide-prompts")
 def ide_prompts(request: Request):
@@ -68,7 +84,11 @@ async def ide_assemble(request: Request):
     It expects {messages:[...]} where each message carries x_ide_k mapping back
     to the original message index. Without this, it reports "load failed".
     """
-    body = await request.json()
+    raw = await request.body()
+    if request.headers.get("content-encoding", "").lower() == "gzip":
+        import gzip
+        raw = gzip.decompress(raw)
+    body = json.loads(raw.decode("utf-8"))
     h = request.headers
     messages = body.get("messages") if isinstance(body, dict) else None
     if not isinstance(messages, list):
@@ -212,51 +232,63 @@ class _MSEMiddleware:
             # Returning http.disconnect here cancels the upstream SSE immediately.
             await asyncio.Event().wait()
 
-        # capture response messages
+        # Capture non-SSE bodies; stream SSE frames as they arrive. Buffering a
+        # whole SSE turn makes WKWebView wait for headers and then report a
+        # dropped connection / reconnect toast.
         response_chunks = []
         start_msg = None
+        sse_started = False
+        sse_frame = 0
+        sse_buf = b""
+        def split_event(buf):
+            i = 0
+            while i + 1 < len(buf):
+                if buf[i:i+2] == b"\n\n": return i + 2
+                if buf[i:i+4] == b"\r\n\r\n": return i + 4
+                i += 1
+            return None
+        async def emit_sse_block(block):
+            nonlocal sse_frame
+            await send({"type": "http.response.body",
+                        "body": mse_server.seal_sse_frame(ctx, sse_frame, block),
+                        "more_body": True})
+            sse_frame += 1
         async def capture(message):
-            nonlocal start_msg
+            nonlocal start_msg, sse_started, sse_buf
             if message["type"] == "http.response.start":
                 start_msg = message
+                rh = {k.decode().lower(): v.decode() for k, v in message.get("headers", [])}
+                if rh.get("content-type", "").startswith("text/event-stream"):
+                    out_headers = [(b"content-type", b"text/event-stream"),
+                                   (b"x-mse-stream", b"1"),
+                                   (b"x-mse-sid", ctx["sid"].encode()),
+                                   (b"x-mse-seq", str(ctx["seq"]).encode())]
+                    await send({"type": "http.response.start", "status": message.get("status", 200), "headers": out_headers})
+                    sse_started = True
             elif message["type"] == "http.response.body":
-                response_chunks.append(message.get("body", b""))
+                chunk = message.get("body", b"")
+                if sse_started:
+                    sse_buf += chunk
+                    while True:
+                        cut = split_event(sse_buf)
+                        if cut is None: break
+                        block, sse_buf = sse_buf[:cut], sse_buf[cut:]
+                        await emit_sse_block(block)
+                else:
+                    response_chunks.append(chunk)
         await self.app(new_scope, inner_receive, capture)
         if start_msg is None:
+            return
+        if sse_started:
+            if sse_buf:
+                await emit_sse_block(sse_buf)
+            await send({"type": "http.response.body", "body": mse_server.seal_sse_eos(ctx, sse_frame), "more_body": False})
             return
         response_headers = {k.decode().lower(): v.decode() for k, v in start_msg.get("headers", [])}
         ct = response_headers.get("content-type", "")
         status = start_msg.get("status", 200)
         resp_body = b"".join(response_chunks)
 
-        if ct.startswith("text/event-stream"):
-            out_headers = [(b"content-type", b"text/event-stream"),
-                           (b"x-mse-stream", b"1"),
-                           (b"x-mse-sid", ctx["sid"].encode()),
-                           (b"x-mse-seq", str(ctx["seq"]).encode())]
-            await send({"type": "http.response.start", "status": status, "headers": out_headers})
-            frame = 0
-            buf = b""
-            def split_event(buf):
-                i = 0
-                while i + 1 < len(buf):
-                    if buf[i:i+2] == b"\n\n": return i + 2
-                    if buf[i:i+4] == b"\r\n\r\n": return i + 4
-                    i += 1
-                return None
-            for chunk in response_chunks:
-                buf += chunk
-                while True:
-                    cut = split_event(buf)
-                    if cut is None: break
-                    block, buf = buf[:cut], buf[cut:]
-                    await send({"type": "http.response.body", "body": mse_server.seal_sse_frame(ctx, frame, block), "more_body": True})
-                    frame += 1
-            if buf:
-                await send({"type": "http.response.body", "body": mse_server.seal_sse_frame(ctx, frame, buf), "more_body": True})
-                frame += 1
-            await send({"type": "http.response.body", "body": mse_server.seal_sse_eos(ctx, frame), "more_body": False})
-            return
 
         status, media, sealed, extra = mse_server.seal_response(ctx, status, ct, resp_body)
         out_headers = [(b"content-type", media.encode()), (b"cache-control", b"no-store")]
