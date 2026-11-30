@@ -18,6 +18,45 @@ from fastapi.responses import JSONResponse
 
 LOCAL_USER = local_admin.ADMIN
 
+import json
+import threading
+import time
+
+_SINK_LOCK = threading.Lock()
+
+
+async def _json(req):
+    """Best-effort JSON object body: telemetry endpoints are fire-and-forget and
+    a malformed batch must never surface as a 500 in the client's console."""
+    try:
+        body = await req.json()
+    except Exception:
+        return {}
+    return body if isinstance(body, dict) else {}
+
+
+def _sink(name, payload) -> bool:
+    """Append one JSONL record under <OPENLUMIND_APPDATA>/sink/<name>.jsonl.
+
+    This is the local replacement for the cloud telemetry store: the app's own
+    diagnostics (worklog batches, net samples) stay on this machine and become
+    the evidence trail for "what did the UI actually do?". Returns False when no
+    data root is configured, so a bare local run still answers 200.
+    """
+    root = os.environ.get("OPENLUMIND_APPDATA", "")
+    if not root:
+        return False
+    try:
+        out_dir = os.path.join(root, "sink")
+        os.makedirs(out_dir, exist_ok=True)
+        line = json.dumps({"ts": int(time.time() * 1000), **payload}, ensure_ascii=False)
+        with _SINK_LOCK:
+            with open(os.path.join(out_dir, name + ".jsonl"), "a", encoding="utf-8") as fh:
+                fh.write(line + "\n")
+        return True
+    except Exception:
+        return False
+
 
 def install(app):
     r = APIRouter()
@@ -122,15 +161,72 @@ def install(app):
         return {"results": []}
 
     # ---- heartbeat / telemetry / misc (no-op) ----
+    @r.post("/api/devices/heartbeat")
+    async def devices_heartbeat(req: Request):
+        """Captured from the real 0.14.31 client (2026-11-30):
+        {"device":"<uuid>","name":"电脑","card":{"level":"off"},"control":"off"}.
+        The server's job is to answer what the device may do; a local install
+        has no remote control, so `off` is the honest answer for both fields."""
+        body = await _json(req)
+        return {"ok": True, "control": str(body.get("control") or "off"),
+                "card": {"level": "off"}}
+
     @r.post("/api/desktop/heartbeat")
-    async def heartbeat(req: Request):
-        return {"ok": True}
+    async def desktop_heartbeat(req: Request):
+        """Captured body: {"version":"0.14.31"}."""
+        body = await _json(req)
+        return {"ok": True, "version": str(body.get("version") or ""), "retain": True}
+
+    @r.post("/api/desktop/worklog")
+    async def desktop_worklog(req: Request):
+        """Client diagnostics sink. Captured shape (87 kB real batch):
+        {"client":{"version","os","engine","locale","level"},"events":[{id,at,kind,...}]}.
+        Persisting it locally is what makes "what did the app see?" answerable
+        after the fact; nothing is forwarded anywhere.
+        """
+        body = await _json(req)
+        events = body.get("events") if isinstance(body, dict) else None
+        if not isinstance(events, list):
+            return JSONResponse({"ok": False, "error": "events must be an array"}, status_code=400)
+        kept = _sink("worklog", {"client": body.get("client") or {}, "events": events[:2000]})
+        return {"ok": True, "accepted": len(events), "persisted": kept}
+
+    @r.post("/api/desktop/netstats")
+    async def desktop_netstats(req: Request):
+        """Network-telemetry batch (same fetch family as the worklog)."""
+        body = await _json(req)
+        samples = body.get("samples") if isinstance(body, dict) else None
+        if not isinstance(samples, list):
+            samples = []
+        kept = _sink("netstats", {**{k: v for k, v in (body or {}).items() if k != "samples"},
+                                  "samples": samples[:2000]})
+        return {"ok": True, "accepted": len(samples), "persisted": kept}
+
+    # ---- desktop surfaces queried once per start (empty local world) ----
+    # Responses for these two were not recoverable from the obfuscated bundle;
+    # empty collections are the honest local answer (no cloud, no office links)
+    # and every plausible reader (`resp.list ?? []`, `[...resp]`) survives them.
+    @r.get("/api/model-windows")
+    def model_windows():
+        return {"ok": True, "local": True, "windows": [], "list": [], "data": []}
+
+    @r.get("/api/office-link/wanted")
+    def office_link_wanted():
+        return {"ok": True, "local": True, "items": [], "wanted": [], "data": []}
+
     @r.post("/api/event")
     async def event(req: Request):
         return JSONResponse(status_code=204, content=None)
     @r.get("/api/i18n/pack")
     def i18n_pack():
         return {}
+
+    @r.post("/api/i18n/pack")
+    async def i18n_pack_post(req: Request):
+        """The client reports its resolved locale here (captured 2026-11-30).
+        Nothing to fetch: the bundle ships every locale pack."""
+        body = await _json(req)
+        return {"ok": True, "locale": str(body.get("language") or body.get("locale") or "")}
 
     app.include_router(r)
 
