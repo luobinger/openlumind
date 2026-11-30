@@ -51,12 +51,6 @@ def test_assemble_sealed():
     assert any(m.get("x_ide_k") == 0 for m in d["messages"])
 
 
-if __name__ == "__main__":
-    test_me_get_sealed(); print("PASS sealed GET /api/me")
-    test_ide_prompts_get_sealed(); print("PASS sealed GET /api/ide-prompts")
-    test_assemble_sealed(); print("PASS sealed POST /api/ide/assemble")
-    test_assemble_ignores_false_gzip_header(); print("PASS false gzip header")
-
 def test_assemble_ignores_false_gzip_header():
     """MSE inner headers may carry gzip while the body is plain JSON."""
     with httpx.Client(timeout=10, trust_env=False) as c:
@@ -64,3 +58,11 @@ def test_assemble_ignores_false_gzip_header():
                    headers={"Content-Type": "application/json", "Content-Encoding": "gzip"})
     assert r.status_code == 400, (r.status_code, r.text[:200])
     assert "messages must be an array" in r.text
+
+
+if __name__ == "__main__":
+    test_me_get_sealed(); print("PASS sealed GET /api/me")
+    test_ide_prompts_get_sealed(); print("PASS sealed GET /api/ide-prompts")
+    test_assemble_sealed(); print("PASS sealed POST /api/ide/assemble")
+    test_assemble_ignores_false_gzip_header(); print("PASS false gzip header")
+
