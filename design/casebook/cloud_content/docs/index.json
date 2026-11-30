@@ -1,0 +1,856 @@
+[
+ {
+  "lang": "en",
+  "slug": "account",
+  "url": "https://mrday.one/en/docs/account",
+  "http": 200,
+  "md_bytes": 806
+ },
+ {
+  "lang": "en",
+  "slug": "agent-modes",
+  "url": "https://mrday.one/en/docs/agent-modes",
+  "http": 200,
+  "md_bytes": 15876
+ },
+ {
+  "lang": "en",
+  "slug": "api-keys",
+  "url": "https://mrday.one/en/docs/api-keys",
+  "http": 200,
+  "md_bytes": 9250
+ },
+ {
+  "lang": "en",
+  "slug": "appearance",
+  "url": "https://mrday.one/en/docs/appearance",
+  "http": 200,
+  "md_bytes": 9836
+ },
+ {
+  "lang": "en",
+  "slug": "approvals",
+  "url": "https://mrday.one/en/docs/approvals",
+  "http": 200,
+  "md_bytes": 35172
+ },
+ {
+  "lang": "en",
+  "slug": "assistant",
+  "url": "https://mrday.one/en/docs/assistant",
+  "http": 200,
+  "md_bytes": 16842
+ },
+ {
+  "lang": "en",
+  "slug": "at-mentions",
+  "url": "https://mrday.one/en/docs/at-mentions",
+  "http": 200,
+  "md_bytes": 7213
+ },
+ {
+  "lang": "en",
+  "slug": "billing",
+  "url": "https://mrday.one/en/docs/billing",
+  "http": 200,
+  "md_bytes": 15758
+ },
+ {
+  "lang": "en",
+  "slug": "browser",
+  "url": "https://mrday.one/en/docs/browser",
+  "http": 200,
+  "md_bytes": 24243
+ },
+ {
+  "lang": "en",
+  "slug": "capture",
+  "url": "https://mrday.one/en/docs/capture",
+  "http": 200,
+  "md_bytes": 6490
+ },
+ {
+  "lang": "en",
+  "slug": "computer-use",
+  "url": "https://mrday.one/en/docs/computer-use",
+  "http": 200,
+  "md_bytes": 28625
+ },
+ {
+  "lang": "en",
+  "slug": "dashboard",
+  "url": "https://mrday.one/en/docs/dashboard",
+  "http": 200,
+  "md_bytes": 13824
+ },
+ {
+  "lang": "en",
+  "slug": "data-pages",
+  "url": "https://mrday.one/en/docs/data-pages",
+  "http": 200,
+  "md_bytes": 5942
+ },
+ {
+  "lang": "en",
+  "slug": "database",
+  "url": "https://mrday.one/en/docs/database",
+  "http": 200,
+  "md_bytes": 7916
+ },
+ {
+  "lang": "en",
+  "slug": "design-canvas",
+  "url": "https://mrday.one/en/docs/design-canvas",
+  "http": 200,
+  "md_bytes": 7876
+ },
+ {
+  "lang": "en",
+  "slug": "devices",
+  "url": "https://mrday.one/en/docs/devices",
+  "http": 200,
+  "md_bytes": 7085
+ },
+ {
+  "lang": "en",
+  "slug": "editing",
+  "url": "https://mrday.one/en/docs/editing",
+  "http": 200,
+  "md_bytes": 8450
+ },
+ {
+  "lang": "en",
+  "slug": "extensions",
+  "url": "https://mrday.one/en/docs/extensions",
+  "http": 200,
+  "md_bytes": 10524
+ },
+ {
+  "lang": "en",
+  "slug": "git",
+  "url": "https://mrday.one/en/docs/git",
+  "http": 200,
+  "md_bytes": 12185
+ },
+ {
+  "lang": "en",
+  "slug": "glossary",
+  "url": "https://mrday.one/en/docs/glossary",
+  "http": 200,
+  "md_bytes": 20287
+ },
+ {
+  "lang": "en",
+  "slug": "hooks",
+  "url": "https://mrday.one/en/docs/hooks",
+  "http": 200,
+  "md_bytes": 9294
+ },
+ {
+  "lang": "en",
+  "slug": "images",
+  "url": "https://mrday.one/en/docs/images",
+  "http": 200,
+  "md_bytes": 10682
+ },
+ {
+  "lang": "en",
+  "slug": "install",
+  "url": "https://mrday.one/en/docs/install",
+  "http": 200,
+  "md_bytes": 12744
+ },
+ {
+  "lang": "en",
+  "slug": "integrations",
+  "url": "https://mrday.one/en/docs/integrations",
+  "http": 200,
+  "md_bytes": 5368
+ },
+ {
+  "lang": "en",
+  "slug": "introduction",
+  "url": "https://mrday.one/en/docs/introduction",
+  "http": 200,
+  "md_bytes": 7362
+ },
+ {
+  "lang": "en",
+  "slug": "living-docs",
+  "url": "https://mrday.one/en/docs/living-docs",
+  "http": 200,
+  "md_bytes": 8621
+ },
+ {
+  "lang": "en",
+  "slug": "mcp",
+  "url": "https://mrday.one/en/docs/mcp",
+  "http": 200,
+  "md_bytes": 13962
+ },
+ {
+  "lang": "en",
+  "slug": "memory",
+  "url": "https://mrday.one/en/docs/memory",
+  "http": 200,
+  "md_bytes": 17933
+ },
+ {
+  "lang": "en",
+  "slug": "models",
+  "url": "https://mrday.one/en/docs/models",
+  "http": 200,
+  "md_bytes": 28988
+ },
+ {
+  "lang": "en",
+  "slug": "office-files",
+  "url": "https://mrday.one/en/docs/office-files",
+  "http": 200,
+  "md_bytes": 20162
+ },
+ {
+  "lang": "en",
+  "slug": "other-devices",
+  "url": "https://mrday.one/en/docs/other-devices",
+  "http": 200,
+  "md_bytes": 15160
+ },
+ {
+  "lang": "en",
+  "slug": "personal-assistant",
+  "url": "https://mrday.one/en/docs/personal-assistant",
+  "http": 200,
+  "md_bytes": 2891
+ },
+ {
+  "lang": "en",
+  "slug": "phone-simulator",
+  "url": "https://mrday.one/en/docs/phone-simulator",
+  "http": 200,
+  "md_bytes": 8483
+ },
+ {
+  "lang": "en",
+  "slug": "preview",
+  "url": "https://mrday.one/en/docs/preview",
+  "http": 200,
+  "md_bytes": 18001
+ },
+ {
+  "lang": "en",
+  "slug": "privacy",
+  "url": "https://mrday.one/en/docs/privacy",
+  "http": 200,
+  "md_bytes": 28491
+ },
+ {
+  "lang": "en",
+  "slug": "projects",
+  "url": "https://mrday.one/en/docs/projects",
+  "http": 200,
+  "md_bytes": 12096
+ },
+ {
+  "lang": "en",
+  "slug": "quickstart",
+  "url": "https://mrday.one/en/docs/quickstart",
+  "http": 200,
+  "md_bytes": 6041
+ },
+ {
+  "lang": "en",
+  "slug": "referral",
+  "url": "https://mrday.one/en/docs/referral",
+  "http": 200,
+  "md_bytes": 7290
+ },
+ {
+  "lang": "en",
+  "slug": "run-output",
+  "url": "https://mrday.one/en/docs/run-output",
+  "http": 200,
+  "md_bytes": 9805
+ },
+ {
+  "lang": "en",
+  "slug": "scheduled-tasks",
+  "url": "https://mrday.one/en/docs/scheduled-tasks",
+  "http": 200,
+  "md_bytes": 8877
+ },
+ {
+  "lang": "en",
+  "slug": "search-navigation",
+  "url": "https://mrday.one/en/docs/search-navigation",
+  "http": 200,
+  "md_bytes": 9708
+ },
+ {
+  "lang": "en",
+  "slug": "secrets",
+  "url": "https://mrday.one/en/docs/secrets",
+  "http": 200,
+  "md_bytes": 12560
+ },
+ {
+  "lang": "en",
+  "slug": "sessions",
+  "url": "https://mrday.one/en/docs/sessions",
+  "http": 200,
+  "md_bytes": 9605
+ },
+ {
+  "lang": "en",
+  "slug": "settings",
+  "url": "https://mrday.one/en/docs/settings",
+  "http": 200,
+  "md_bytes": 41780
+ },
+ {
+  "lang": "en",
+  "slug": "shortcuts",
+  "url": "https://mrday.one/en/docs/shortcuts",
+  "http": 200,
+  "md_bytes": 11978
+ },
+ {
+  "lang": "en",
+  "slug": "sign-in",
+  "url": "https://mrday.one/en/docs/sign-in",
+  "http": 200,
+  "md_bytes": 11853
+ },
+ {
+  "lang": "en",
+  "slug": "site-login",
+  "url": "https://mrday.one/en/docs/site-login",
+  "http": 200,
+  "md_bytes": 8338
+ },
+ {
+  "lang": "en",
+  "slug": "skeleton",
+  "url": "https://mrday.one/en/docs/skeleton",
+  "http": 200,
+  "md_bytes": 9229
+ },
+ {
+  "lang": "en",
+  "slug": "skills",
+  "url": "https://mrday.one/en/docs/skills",
+  "http": 200,
+  "md_bytes": 18215
+ },
+ {
+  "lang": "en",
+  "slug": "slides",
+  "url": "https://mrday.one/en/docs/slides",
+  "http": 200,
+  "md_bytes": 15062
+ },
+ {
+  "lang": "en",
+  "slug": "social-posts",
+  "url": "https://mrday.one/en/docs/social-posts",
+  "http": 200,
+  "md_bytes": 3587
+ },
+ {
+  "lang": "en",
+  "slug": "stop-steer-recover",
+  "url": "https://mrday.one/en/docs/stop-steer-recover",
+  "http": 200,
+  "md_bytes": 12000
+ },
+ {
+  "lang": "en",
+  "slug": "task-center",
+  "url": "https://mrday.one/en/docs/task-center",
+  "http": 200,
+  "md_bytes": 13034
+ },
+ {
+  "lang": "en",
+  "slug": "teach",
+  "url": "https://mrday.one/en/docs/teach",
+  "http": 200,
+  "md_bytes": 3666
+ },
+ {
+  "lang": "en",
+  "slug": "team-view",
+  "url": "https://mrday.one/en/docs/team-view",
+  "http": 200,
+  "md_bytes": 5843
+ },
+ {
+  "lang": "en",
+  "slug": "terminal",
+  "url": "https://mrday.one/en/docs/terminal",
+  "http": 200,
+  "md_bytes": 15274
+ },
+ {
+  "lang": "en",
+  "slug": "tools",
+  "url": "https://mrday.one/en/docs/tools",
+  "http": 200,
+  "md_bytes": 29305
+ },
+ {
+  "lang": "en",
+  "slug": "tour",
+  "url": "https://mrday.one/en/docs/tour",
+  "http": 200,
+  "md_bytes": 14358
+ },
+ {
+  "lang": "en",
+  "slug": "troubleshooting",
+  "url": "https://mrday.one/en/docs/troubleshooting",
+  "http": 200,
+  "md_bytes": 29309
+ },
+ {
+  "lang": "en",
+  "slug": "watch-it-work",
+  "url": "https://mrday.one/en/docs/watch-it-work",
+  "http": 200,
+  "md_bytes": 25068
+ },
+ {
+  "lang": "en",
+  "slug": "website",
+  "url": "https://mrday.one/en/docs/website",
+  "http": 200,
+  "md_bytes": 9957
+ },
+ {
+  "lang": "zh-CN",
+  "slug": "account",
+  "url": "https://mrday.one/zh-CN/docs/account",
+  "http": 200,
+  "md_bytes": 806
+ },
+ {
+  "lang": "zh-CN",
+  "slug": "agent-modes",
+  "url": "https://mrday.one/zh-CN/docs/agent-modes",
+  "http": 200,
+  "md_bytes": 13906
+ },
+ {
+  "lang": "zh-CN",
+  "slug": "api-keys",
+  "url": "https://mrday.one/zh-CN/docs/api-keys",
+  "http": 200,
+  "md_bytes": 8676
+ },
+ {
+  "lang": "zh-CN",
+  "slug": "appearance",
+  "url": "https://mrday.one/zh-CN/docs/appearance",
+  "http": 200,
+  "md_bytes": 8960
+ },
+ {
+  "lang": "zh-CN",
+  "slug": "approvals",
+  "url": "https://mrday.one/zh-CN/docs/approvals",
+  "http": 200,
+  "md_bytes": 31689
+ },
+ {
+  "lang": "zh-CN",
+  "slug": "assistant",
+  "url": "https://mrday.one/zh-CN/docs/assistant",
+  "http": 200,
+  "md_bytes": 14656
+ },
+ {
+  "lang": "zh-CN",
+  "slug": "at-mentions",
+  "url": "https://mrday.one/zh-CN/docs/at-mentions",
+  "http": 200,
+  "md_bytes": 6689
+ },
+ {
+  "lang": "zh-CN",
+  "slug": "billing",
+  "url": "https://mrday.one/zh-CN/docs/billing",
+  "http": 200,
+  "md_bytes": 14373
+ },
+ {
+  "lang": "zh-CN",
+  "slug": "browser",
+  "url": "https://mrday.one/zh-CN/docs/browser",
+  "http": 200,
+  "md_bytes": 22118
+ },
+ {
+  "lang": "zh-CN",
+  "slug": "capture",
+  "url": "https://mrday.one/zh-CN/docs/capture",
+  "http": 200,
+  "md_bytes": 5608
+ },
+ {
+  "lang": "zh-CN",
+  "slug": "computer-use",
+  "url": "https://mrday.one/zh-CN/docs/computer-use",
+  "http": 200,
+  "md_bytes": 25306
+ },
+ {
+  "lang": "zh-CN",
+  "slug": "dashboard",
+  "url": "https://mrday.one/zh-CN/docs/dashboard",
+  "http": 200,
+  "md_bytes": 12603
+ },
+ {
+  "lang": "zh-CN",
+  "slug": "data-pages",
+  "url": "https://mrday.one/zh-CN/docs/data-pages",
+  "http": 200,
+  "md_bytes": 5639
+ },
+ {
+  "lang": "zh-CN",
+  "slug": "database",
+  "url": "https://mrday.one/zh-CN/docs/database",
+  "http": 200,
+  "md_bytes": 7214
+ },
+ {
+  "lang": "zh-CN",
+  "slug": "design-canvas",
+  "url": "https://mrday.one/zh-CN/docs/design-canvas",
+  "http": 200,
+  "md_bytes": 7020
+ },
+ {
+  "lang": "zh-CN",
+  "slug": "devices",
+  "url": "https://mrday.one/zh-CN/docs/devices",
+  "http": 200,
+  "md_bytes": 6772
+ },
+ {
+  "lang": "zh-CN",
+  "slug": "editing",
+  "url": "https://mrday.one/zh-CN/docs/editing",
+  "http": 200,
+  "md_bytes": 8039
+ },
+ {
+  "lang": "zh-CN",
+  "slug": "extensions",
+  "url": "https://mrday.one/zh-CN/docs/extensions",
+  "http": 200,
+  "md_bytes": 9591
+ },
+ {
+  "lang": "zh-CN",
+  "slug": "git",
+  "url": "https://mrday.one/zh-CN/docs/git",
+  "http": 200,
+  "md_bytes": 11372
+ },
+ {
+  "lang": "zh-CN",
+  "slug": "glossary",
+  "url": "https://mrday.one/zh-CN/docs/glossary",
+  "http": 200,
+  "md_bytes": 18229
+ },
+ {
+  "lang": "zh-CN",
+  "slug": "hooks",
+  "url": "https://mrday.one/zh-CN/docs/hooks",
+  "http": 200,
+  "md_bytes": 8637
+ },
+ {
+  "lang": "zh-CN",
+  "slug": "images",
+  "url": "https://mrday.one/zh-CN/docs/images",
+  "http": 200,
+  "md_bytes": 9116
+ },
+ {
+  "lang": "zh-CN",
+  "slug": "install",
+  "url": "https://mrday.one/zh-CN/docs/install",
+  "http": 200,
+  "md_bytes": 12034
+ },
+ {
+  "lang": "zh-CN",
+  "slug": "integrations",
+  "url": "https://mrday.one/zh-CN/docs/integrations",
+  "http": 200,
+  "md_bytes": 5090
+ },
+ {
+  "lang": "zh-CN",
+  "slug": "introduction",
+  "url": "https://mrday.one/zh-CN/docs/introduction",
+  "http": 200,
+  "md_bytes": 6953
+ },
+ {
+  "lang": "zh-CN",
+  "slug": "living-docs",
+  "url": "https://mrday.one/zh-CN/docs/living-docs",
+  "http": 200,
+  "md_bytes": 8058
+ },
+ {
+  "lang": "zh-CN",
+  "slug": "mcp",
+  "url": "https://mrday.one/zh-CN/docs/mcp",
+  "http": 200,
+  "md_bytes": 12192
+ },
+ {
+  "lang": "zh-CN",
+  "slug": "memory",
+  "url": "https://mrday.one/zh-CN/docs/memory",
+  "http": 200,
+  "md_bytes": 16059
+ },
+ {
+  "lang": "zh-CN",
+  "slug": "models",
+  "url": "https://mrday.one/zh-CN/docs/models",
+  "http": 200,
+  "md_bytes": 25148
+ },
+ {
+  "lang": "zh-CN",
+  "slug": "office-files",
+  "url": "https://mrday.one/zh-CN/docs/office-files",
+  "http": 200,
+  "md_bytes": 17752
+ },
+ {
+  "lang": "zh-CN",
+  "slug": "other-devices",
+  "url": "https://mrday.one/zh-CN/docs/other-devices",
+  "http": 200,
+  "md_bytes": 13029
+ },
+ {
+  "lang": "zh-CN",
+  "slug": "personal-assistant",
+  "url": "https://mrday.one/zh-CN/docs/personal-assistant",
+  "http": 200,
+  "md_bytes": 2650
+ },
+ {
+  "lang": "zh-CN",
+  "slug": "phone-simulator",
+  "url": "https://mrday.one/zh-CN/docs/phone-simulator",
+  "http": 200,
+  "md_bytes": 7599
+ },
+ {
+  "lang": "zh-CN",
+  "slug": "preview",
+  "url": "https://mrday.one/zh-CN/docs/preview",
+  "http": 200,
+  "md_bytes": 16710
+ },
+ {
+  "lang": "zh-CN",
+  "slug": "privacy",
+  "url": "https://mrday.one/zh-CN/docs/privacy",
+  "http": 200,
+  "md_bytes": 24823
+ },
+ {
+  "lang": "zh-CN",
+  "slug": "projects",
+  "url": "https://mrday.one/zh-CN/docs/projects",
+  "http": 200,
+  "md_bytes": 11537
+ },
+ {
+  "lang": "zh-CN",
+  "slug": "quickstart",
+  "url": "https://mrday.one/zh-CN/docs/quickstart",
+  "http": 200,
+  "md_bytes": 5477
+ },
+ {
+  "lang": "zh-CN",
+  "slug": "referral",
+  "url": "https://mrday.one/zh-CN/docs/referral",
+  "http": 200,
+  "md_bytes": 6412
+ },
+ {
+  "lang": "zh-CN",
+  "slug": "run-output",
+  "url": "https://mrday.one/zh-CN/docs/run-output",
+  "http": 200,
+  "md_bytes": 9209
+ },
+ {
+  "lang": "zh-CN",
+  "slug": "scheduled-tasks",
+  "url": "https://mrday.one/zh-CN/docs/scheduled-tasks",
+  "http": 200,
+  "md_bytes": 8078
+ },
+ {
+  "lang": "zh-CN",
+  "slug": "search-navigation",
+  "url": "https://mrday.one/zh-CN/docs/search-navigation",
+  "http": 200,
+  "md_bytes": 8972
+ },
+ {
+  "lang": "zh-CN",
+  "slug": "secrets",
+  "url": "https://mrday.one/zh-CN/docs/secrets",
+  "http": 200,
+  "md_bytes": 11012
+ },
+ {
+  "lang": "zh-CN",
+  "slug": "sessions",
+  "url": "https://mrday.one/zh-CN/docs/sessions",
+  "http": 200,
+  "md_bytes": 8865
+ },
+ {
+  "lang": "zh-CN",
+  "slug": "settings",
+  "url": "https://mrday.one/zh-CN/docs/settings",
+  "http": 200,
+  "md_bytes": 37661
+ },
+ {
+  "lang": "zh-CN",
+  "slug": "shortcuts",
+  "url": "https://mrday.one/zh-CN/docs/shortcuts",
+  "http": 200,
+  "md_bytes": 11375
+ },
+ {
+  "lang": "zh-CN",
+  "slug": "sign-in",
+  "url": "https://mrday.one/zh-CN/docs/sign-in",
+  "http": 200,
+  "md_bytes": 10805
+ },
+ {
+  "lang": "zh-CN",
+  "slug": "site-login",
+  "url": "https://mrday.one/zh-CN/docs/site-login",
+  "http": 200,
+  "md_bytes": 6992
+ },
+ {
+  "lang": "zh-CN",
+  "slug": "skeleton",
+  "url": "https://mrday.one/zh-CN/docs/skeleton",
+  "http": 200,
+  "md_bytes": 8227
+ },
+ {
+  "lang": "zh-CN",
+  "slug": "skills",
+  "url": "https://mrday.one/zh-CN/docs/skills",
+  "http": 200,
+  "md_bytes": 16861
+ },
+ {
+  "lang": "zh-CN",
+  "slug": "slides",
+  "url": "https://mrday.one/zh-CN/docs/slides",
+  "http": 200,
+  "md_bytes": 14015
+ },
+ {
+  "lang": "zh-CN",
+  "slug": "social-posts",
+  "url": "https://mrday.one/zh-CN/docs/social-posts",
+  "http": 200,
+  "md_bytes": 3138
+ },
+ {
+  "lang": "zh-CN",
+  "slug": "stop-steer-recover",
+  "url": "https://mrday.one/zh-CN/docs/stop-steer-recover",
+  "http": 200,
+  "md_bytes": 10516
+ },
+ {
+  "lang": "zh-CN",
+  "slug": "task-center",
+  "url": "https://mrday.one/zh-CN/docs/task-center",
+  "http": 200,
+  "md_bytes": 11005
+ },
+ {
+  "lang": "zh-CN",
+  "slug": "teach",
+  "url": "https://mrday.one/zh-CN/docs/teach",
+  "http": 200,
+  "md_bytes": 3584
+ },
+ {
+  "lang": "zh-CN",
+  "slug": "team-view",
+  "url": "https://mrday.one/zh-CN/docs/team-view",
+  "http": 200,
+  "md_bytes": 5359
+ },
+ {
+  "lang": "zh-CN",
+  "slug": "terminal",
+  "url": "https://mrday.one/zh-CN/docs/terminal",
+  "http": 200,
+  "md_bytes": 13691
+ },
+ {
+  "lang": "zh-CN",
+  "slug": "tools",
+  "url": "https://mrday.one/zh-CN/docs/tools",
+  "http": 200,
+  "md_bytes": 26515
+ },
+ {
+  "lang": "zh-CN",
+  "slug": "tour",
+  "url": "https://mrday.one/zh-CN/docs/tour",
+  "http": 200,
+  "md_bytes": 12964
+ },
+ {
+  "lang": "zh-CN",
+  "slug": "troubleshooting",
+  "url": "https://mrday.one/zh-CN/docs/troubleshooting",
+  "http": 200,
+  "md_bytes": 25681
+ },
+ {
+  "lang": "zh-CN",
+  "slug": "watch-it-work",
+  "url": "https://mrday.one/zh-CN/docs/watch-it-work",
+  "http": 200,
+  "md_bytes": 22445
+ },
+ {
+  "lang": "zh-CN",
+  "slug": "website",
+  "url": "https://mrday.one/zh-CN/docs/website",
+  "http": 200,
+  "md_bytes": 9165
+ }
+]
