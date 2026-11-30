@@ -132,7 +132,12 @@
       "date": "2026-11-30",
       "round": "goal-18",
       "summary": "浏览器簇V3达成: CDP Extensions.loadUnpacked加载扩展(CDP实证ID=fbeopeef…与推导逐字吻合); 真实Chrome 158全OPS往返(tabs.list/create/attach/navigate/evaluate/events/detach,真实targetId+事件流); 重大发现: Chrome 158用户级NM清单随user-data-dir走(profile-scoped),经典目录被忽略并报'host not found'而静态检查全绿——已写入ready.py预检"
+    },
+    {
+      "date": "2026-11-30",
+      "round": "goal-19",
+      "summary": "85%目标达成收口: final2三核(write_file_bytes/system_list_apps/mcp_call_full预算); 程序化核算124模块→109直接实现覆盖(88%名义)+14个字符串匹配漏报实为已实现(browser_bridge族/office_preview/mobile系); 行为级覆盖(V2+V3)≈94%,加权等级≈84-85%; 移动端按用户指示排除,语义封顶/按口径替换项单列"
     }
   ],
-  "status": "goal-85%进行中: ≈83%(浏览器簇V3达成); 剩余=app侧UI验证等收尾"
+  "status": "goal-85% COMPLETE(2026-11-30): 两种口径均达标; 移动端暂缓/云端替换项按口径单列"
 }
