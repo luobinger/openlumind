@@ -164,3 +164,8 @@
 - Test: `client_state.py --queue` 实测 4,030,408 B / 5,242,880 B（76.9%），其中 chat-sessions.closed 3.19 MB、chat-sessions 577 KB、work-log.queue 156 KB、net-samples 69 KB。
 - Status: CONFIRMED（收口）。队列清道夫生效后 77.1% → 70.5%（4.03 MB → 3.70 MB），队列 382 → 5 条；剩余为用户聊天历史，不清理。
 - Result: bootstrap 配额护栏只在 ≥80% 且整批已存放 10 分钟以上时清两个遥测键，用户数据永不触碰，并写 `ol_quota_guard` 审计记录；守卫覆盖"清旧不清新""无回执不动手"两个方向。
+
+## H-0034 `/api/devices` 也在走兜底（形状被掩盖的第二例）(2026-12-01)
+- Test: 网关真实流量 10 分钟里 `/api/devices` 被轮询 10 次、全 200，但命中的是 `/api/{path}` 兜底（`{"ok":true,"local":true}`）。客户端读的字段（`devices`?）因此从未被验证。
+- Status: CONFIRMED（补显式 handler + 守卫）。本地单用户没有其它设备，`devices: []` 是诚实答案；**字段名仍是假设**，等一次 `ol_probe` 记录属性读取后再定。
+- Result: `recon/localapi2` 的显式路由守卫加入该路径，兜底不得再接管。

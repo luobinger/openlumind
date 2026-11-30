@@ -132,6 +132,18 @@
       "type": "hash",
       "ref": "sha256:58b28742ce2f146c47c31641d19ac87ce58e2c07281a72852d5072d34182967c",
       "note": "重装后的 OpenLumind 二进制（bootstrap 复活 + CORS + 品牌全链路）"
+    },
+    {
+      "id": "E-0019",
+      "type": "runtime",
+      "ref": "design/status/evidence/browser_v3_four_modules.txt",
+      "note": "浏览器簇 V3 四模块真实链路证据（upload/mirror/human/snapshot）"
+    },
+    {
+      "id": "E-0020",
+      "type": "runtime",
+      "ref": "design/status/evidence/app_ui_20261201.png",
+      "note": "app UI 快照：本地超管登录、4 个自定义模型、上下文环 20%、真实对话"
     }
   ],
   "findings": [
@@ -247,6 +259,22 @@
       "target": "frontend bundle",
       "evidence": "E-0017",
       "note": "H-0032"
+    },
+    {
+      "id": "F-0012",
+      "title": "浏览器簇 V3 复验通过（独立 profile + CDP 装扩展）",
+      "severity": "info",
+      "target": "browser cluster",
+      "evidence": "E-0019",
+      "note": "H-0021 的 profile-scoped NM 清单结论复现"
+    },
+    {
+      "id": "F-0013",
+      "title": "/api/devices 兜底掩盖形状（已补显式 handler）",
+      "severity": "low",
+      "target": "gateway local_api",
+      "evidence": "E-0020",
+      "note": "H-0034；字段名仍为假设"
     }
   ],
   "status": "85%目标收口后继续：本轮补上『真实客户端流量契约』这一最后缺口——MSE 内侧可选 capture（脱敏/重放/SSE 委托）、5 类遥测端点落地并实测落盘、UI 窗口截图实证本地超管/模型/Agent 态、显式路由守卫（变异验证）。撤回一条误判（assemble 400=本地负向测试）。全量 87 文件/345 断言/19 node=364 ALL GREEN。"
