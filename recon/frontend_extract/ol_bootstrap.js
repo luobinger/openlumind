@@ -94,6 +94,76 @@
         return promptCache;
       });
   }
+  // ---- UI custom-model sync → server registry ----
+  // The dialog (showCustomModelsDialog) persists to localStorage ONLY. The
+  // server-side registry (models.py / _resolve_route) is what decides the real
+  // upstream for requests that arrive WITHOUT x-ide-byo-* headers — i.e. every
+  // local-http endpoint, which the client direct-connects to the gateway. Without
+  // this sync an UI-added model silently routes to the magpie entry instead of
+  // the relay the user typed. Entries whose baseUrl is the gateway itself are
+  // skipped: they are gateway-native (upstream = env), and syncing them would
+  // write upstreamBase=127.0.0.1:8787 → gateway forwards to itself, forever.
+  (function () {
+    var KEY = 'michael_custom_models_v1';
+    var last = null;
+    var seenUi = {};  // ids ever present in the UI list; only those may be DELETEd.
+                      // modelctl-managed entries (never seen here) survive UI syncs.
+    function snapshot() { try { return localStorage.getItem(KEY) || '[]'; } catch (e) { return '[]'; } }
+    function isLocal(url) {
+      return /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?/i.test(String(url || ''));
+    }
+    function sync(force) {
+      var raw = snapshot();
+      if (!force && raw === last) return;
+      last = raw;
+      var items;
+      try { items = JSON.parse(raw) || []; } catch (e) { return; }
+      if (!Array.isArray(items)) return;
+      var syncable = items.filter(function (it) {
+        return it && typeof it.name === 'string' && it.name.trim() && !isLocal(it.baseUrl);
+      });
+      nativeFetch(LOCAL + '/api/custom-models', { headers: { Authorization: 'Bearer ' + TOKEN } })
+        .then(function (r) { return r.ok ? r.json() : { items: [] }; })
+        .catch(function () { return { items: [] }; })
+        .then(function (server) {
+          var serverIds = {};
+          (server.items || []).forEach(function (m) { serverIds[m.id] = m; });
+          var keep = {};
+          syncable.forEach(function (it) {
+            var id = (it.id && String(it.id).indexOf('custom:') === 0) ? it.id : 'custom:' + it.id;
+            var cur = serverIds[id] || {};
+            var changed = cur.name !== it.name || cur.baseUrl !== it.baseUrl
+              || (cur.apiKey || '') !== (it.apiKey || '') || (cur.protocol || 'openai') !== (it.protocol || 'openai');
+            keep[id] = true;
+            seenUi[id] = true;
+            if (changed) {
+              nativeFetch(LOCAL + '/api/custom-models', {
+                method: 'POST',
+                headers: { Authorization: 'Bearer ' + TOKEN, 'Content-Type': 'application/json' },
+                body: JSON.stringify({ id: id, name: it.name, group: it.group || '自定义模型',
+                                       baseUrl: it.baseUrl, apiKey: it.apiKey || '',
+                                       protocol: it.protocol || 'openai',
+                                       upstreamBase: it.baseUrl, upstreamKey: it.apiKey || '' })
+              }).catch(function () {});
+            }
+          });
+          (server.items || []).forEach(function (m) {
+            if (!keep[m.id] && seenUi[m.id] && !isLocal(m.baseUrl)) {
+              // Removed (or turned local) in the UI after having been synced from
+              // here → drop server-side too. modelctl-managed entries are never
+              // in seenUi and survive.
+              nativeFetch(LOCAL + '/api/custom-models/' + encodeURIComponent(m.id), {
+                method: 'DELETE', headers: { Authorization: 'Bearer ' + TOKEN }
+              }).catch(function () {});
+              delete seenUi[m.id];
+            }
+          });
+        });
+    }
+    sync(true);
+    setInterval(function () { sync(false); }, 3000);
+  })();
+
   // WebSocket / EventSource, if ever used by the old cloud UI, are redirected too.
   try {
     var NativeWS = window.WebSocket;

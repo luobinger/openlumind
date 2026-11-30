@@ -85,6 +85,27 @@ def test_translation_roundtrip_anthropic_request_and_response():
     assert back["choices"][0]["finish_reason"] == "stop"
 
 
+def test_self_loop_guard_and_ui_sync():
+    """Two connection guards in one: (1) an entry whose upstreamBase is the
+    gateway itself must fall back to env instead of forwarding to itself
+    forever; (2) the shipped bootstrap must carry the poll-sync that copies UI
+    dialog entries into the server registry — without it, UI-added local-http
+    models silently route to the magpie entry. Mutation check: delete either
+    piece and the matching assert goes red.
+    """
+    _fresh_registry()
+    models.update_model({"id": "loop", "name": "loop-model", "protocol": "openai",
+                         "baseUrl": "http://127.0.0.1:8787",
+                         "upstreamBase": "http://127.0.0.1:8787", "upstreamKey": "k"})
+    models.set_active("custom:loop")
+    wire, base, key = gateway._resolve_route("anything", {})
+    assert base == gateway.UPSTREAM_BASE, "self-referencing upstreamBase not guarded → infinite self-forward"
+    boot = open(os.path.join(ROOT, "app", "dist", "assets", "ol_bootstrap.js"), encoding="utf-8").read()
+    assert "api/custom-models" in boot and "upstreamBase: it.baseUrl" in boot, \
+        "bootstrap does not sync UI dialog entries into the server registry"
+    assert "seenUi" in boot, "sync must be seen-scoped or UI polls would delete modelctl-managed entries"
+
+
 if __name__ == "__main__":
     fns = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     for fn in fns:

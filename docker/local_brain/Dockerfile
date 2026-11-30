@@ -15,6 +15,12 @@ RUN pip install --no-cache-dir -r /app/requirements.txt
 
 COPY local_brain_gateway /app/local_brain_gateway
 COPY recon/mse /app/recon/mse
+# gateway.py sys.path-inserts ../recon/protocol for protocol_wire/_nonstream;
+# missing this copy made the container 500 on every /v1/chat/completions.
+COPY recon/protocol/protocol_wire.py recon/protocol/protocol_anthropic.py \
+     recon/protocol/protocol_anthropic_decoder.py recon/protocol/protocol_xai.py \
+     recon/protocol/protocol_xai_decoder.py recon/protocol/protocol_nonstream.py \
+     /app/recon/protocol/
 COPY sources/Devin-Desktop-0908/server/prompts /app/prompts
 COPY sources/Devin-Desktop-0908/server/knowledge /app/knowledge
 
