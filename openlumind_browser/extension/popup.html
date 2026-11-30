@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>OpenLumind</title>
+<style>
+  body { font: 13px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; margin: 0; padding: 14px 16px; width: 260px; color: #1f2328; }
+  h1 { font-size: 14px; margin: 0 0 8px; display: flex; align-items: center; gap: 8px; }
+  h1 img { width: 18px; height: 18px; }
+  .row { display: flex; align-items: center; gap: 8px; margin: 4px 0; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: #d1d5db; flex: none; }
+  .ok .dot { background: #1a7f37; }
+  .bad .dot { background: #cf222e; }
+  p { color: #59636e; margin: 8px 0 0; }
+  @media (prefers-color-scheme: dark) { body { background: #1f2328; color: #e6edf3; } p { color: #9198a1; } }
+</style></head>
+<body>
+  <h1><img src="icons/32.png" alt="">OpenLumind</h1>
+  <div class="row" id="host"><span class="dot"></span><span>本机通信</span></div>
+  <div class="row" id="ide"><span class="dot"></span><span>OpenLumind 应用</span></div>
+  <p id="note"></p>
+  <script src="popup.js"></script>
+</body></html>
