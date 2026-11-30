@@ -13,24 +13,16 @@
 - 补回函数头；`node --check` 通过（源码与内嵌副本两份都比）。
 - `product/recon/bootstrap2/test_bootstrap.py`：解析检查、源码/内嵌副本一致、index.html 注入与本地标题、**带 stub webview 的行为 harness**（真跑一遍：标题改写、`michael_api`/token 写入、HTTP 结果补 `ok`、队列清道夫、配额护栏）。
 
-## 二、worklog 队列为什么只涨不落（H-0029）
+## 二、worklog 队列为什么只涨不落（H-0029，2026-12-01 定案）
 
-三轮真机 A/B（每轮重启 app 读 localStorage 队列条数）：
+四轮真机 A/B（每轮重启 app 读 localStorage 队列）：200 密封 → 不提交；200 明文 → 不提交；400 → 不提交；密封 + 属性探针 → **Response{ok:true,status:200} 但仍然不提交**。
 
-| 服务端行为 | 队列 | 结论 |
-|---|---|---|
-| 200（MSE 密封） | 367 → 369 | 不提交 |
-| 200（明文） | 369 → 372 | 不提交 |
-| 400（客户端代码里 400/413 会 commit） | 372 → 374 | 不提交 |
+链条最后拆成两层，其中一层是我们自己"修"出来的：
 
-第三条否掉了「`.ok` 为空所以走了 400 分支」的猜测——**连 status 分支都没命中**，说明请求在传输层就已经失败。
+1. **CORS（真因）**：`_MSEMiddleware` 在 `CORSMiddleware` 之外自己写响应头，密封/明文两条分支都没有 `Access-Control-Allow-Origin`。`tauri://localhost` 是真实 origin，WKWebView 直接 `fetch reject: Load failed`——服务端 200 也白搭。补 `MSE_CORS_HEADERS` 后请求成功。
+2. **明文 ack 特例（调试产物，第二层）**：当时为了让 ack 好读，给 worklog/netstats 加过"返回明文"。属性探针证明 fetch 层拿到的是 `Response{ok:true,status:200}`，队列却仍不提交——因为客户端 MSE 包装对明文响应走另一条分支，交回调用方的不是 Response。**撤掉该特例、恢复密封 ack，客户端原生提交：队列 7 → 1。**
 
-加探针后真相是两层，先发现的那层不是根因：
-
-1. **CORS（真根因之一）**：`_MSEMiddleware` 在 `CORSMiddleware` 之外自己写响应头，密封与明文两条分支都**没有 `Access-Control-Allow-Origin`**。`tauri://localhost` 是一个真实 origin，WKWebView 直接 `fetch reject: Load failed`——服务端明明 200，客户端四个遥测请求全挂。修复：所有经 MSE 出的响应统一带 `MSE_CORS_HEADERS`（含 allow-private-network）。修复后探针立刻出现 `fetch-result ok:true`。
-2. **提交判据（真根因之二）**：CORS 修好后请求成功，但队列**仍然不提交**——这版 bundle 的遥测上传把响应包成非 Response 对象交给调用方，而 `po()`/`Ce()` 两个模块都用 `if (r && r.ok) commit()`，`.ok` 永远是 `undefined`。`__TAURI_INTERNALS__.invoke` 的 `ok` 归一化覆盖不到这条 fetch 路径（探针显示它走的正是 fetch）。
-
-收口方式（不改混淆代码）：bootstrap 里加**队列清道夫**——亲眼看到某次 worklog POST 成功后记 `ol_worklog_acked`；下次启动把「早于该回执一分钟以上」的事件从客户端队列删掉；没有成功回执就一条都不动。事件本体已经在 `runtime/local_brain/sink/worklog.jsonl`，删的是重复副本。实测：**382 条 → 5 条**（首次启动即生效），第二次启动保持 5 条。
+结论：不再需要任何补偿层。已删除 worklog 提交条件补丁与 bootstrap 队列清道夫；网关不再有 `ACK_PLAINTEXT_PATHS`。守卫留在 `recon/localapi2`（契约）与 `recon/dist2`（dist 校验）。
 
 ## 三、两个端点的真实响应字段（H-0030 / H-0031）
 

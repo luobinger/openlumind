@@ -267,67 +267,6 @@
   };
 })();
 
-/* worklog 队列清道夫（补客户端的提交缺陷）。
- * 根因（H-0029）：这个 bundle 的遥测上传把响应包成非 Response 对象再交给调用方，
- * 而 worklog 模块用 `if (r && r.ok) commit()` 判断成功——`.ok` 永远是 undefined，
- * 于是**上传成功了队列也不出队**。实测 9 小时 379 条 / 155 kB，还会顶掉 localStorage 配额。
- * 这里不改客户端内部逻辑，只做一件事：亲眼看到某个批次 POST 成功（2xx）之后，把
- * 「比这次成功早一分钟以上」的旧事件从队列里删掉——没成功过就一条都不动。
- * 事件本身已经落在网关 sink/worklog.jsonl 里，删的是客户端的重复副本。 */
-(function () {
-  var QUEUE = 'michael-ide.work-log.queue';
-  var ACKED = 'ol_worklog_acked';
-  var GUARD_MS = 60 * 1000;          // 只删"成功回执前一分钟之前"的事件
-  var TRUST_MS = 24 * 60 * 60 * 1000; // 超过一天的回执不再作为依据
-  // 1) 记录成功回执（不受探针开关影响）
-  try {
-    var f = window.fetch;
-    if (f) {
-      window.fetch = function (input, init) {
-        var url = typeof input === 'string' ? input : (input && (input.url || input.href)) || '';
-        var p = f.apply(this, arguments);
-        if (url.indexOf('/api/desktop/worklog') < 0) return p;
-        if (p && typeof p.then === 'function') {
-          p.then(function (res) {
-            try { if (res && res.ok) localStorage.setItem(ACKED, String(Date.now())); } catch (e) {}
-          }, function () {});
-        }
-        return p;
-      };
-    }
-  } catch (e) {}
-  // 2) 启动时按回执修剪（只在确有成功回执时动手）
-  try {
-    var acked = Number(localStorage.getItem(ACKED) || 0) || 0;
-    if (!acked || Date.now() - acked > TRUST_MS) return;
-    var raw = localStorage.getItem(QUEUE);
-    if (!raw) return;
-    var q = JSON.parse(raw);
-    if (!Array.isArray(q) || !q.length) return;
-    var keep = q.filter(function (ev) {
-      var at = Number(ev && ev.at) || 0;
-      return !(at && at <= acked - GUARD_MS);
-    });
-    if (keep.length !== q.length) localStorage.setItem(QUEUE, JSON.stringify(keep));
-  } catch (e) {}
-})();
-
-/* 品牌兜底：万一还有别的路径把官方品牌写进原生标题（或 webview 标题），
- * 直接在 IPC 之外再兜一层 —— Tauri v2 暴露的 window 封装也一并改写。 */
-(function () {
-  try {
-    var BRAND = /Mr\.\s*Day\s*One/g;
-    var api = window.__TAURI__ && window.__TAURI__.window;
-    if (api && typeof api.getCurrentWindow === 'function') {
-      var win = api.getCurrentWindow();
-      if (win && typeof win.setTitle === 'function') {
-        var orig = win.setTitle.bind(win);
-        win.setTitle = function (t) { BRAND.lastIndex = 0; return orig(String(t || '').replace(BRAND, 'OpenLumind')); };
-      }
-    }
-  } catch (e) {}
-})();
-
 /* localStorage 配额护栏。
  * WKWebView 给每个 origin 约 5 MiB；用满时界面会报「浏览器本地存储已满，部分历史/
  * 草稿可能存不下」。用户数据（chat-sessions / config / 模型列表）一律不碰，只清我们
@@ -399,6 +338,7 @@
       localStorage.setItem(LOG, JSON.stringify(a));
     } catch (e) {}
   }
+  window.__olProbeRec = rec;
   function shape(v, depth, seen) {
     if (v === null) return 'null';
     var t = typeof v;

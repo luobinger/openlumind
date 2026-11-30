@@ -139,10 +139,11 @@
 - Status: CONFIRMED（修复）。根因：`bea4ed6` 加 `/api/me` 兜底时吞掉了 `function fetchLocalPrompts() {` 这一行函数头，留下孤儿语句 + 多余的 `}`。整个 IIFE 因此解析失败，bootstrap 从那时起（17:38 之后）就没执行过；产品仍能用是因为 localStorage 里留着上一次成功运行写的 token/api/config-mirror。当前构建已回滚该缺陷：补回函数头 + `node --check` 通过。
 - Result: 守卫 `recon/bootstrap2/test_bootstrap.py`：解析检查、源码与内嵌副本一致、index.html 注入与本地标题、以及**带 stub webview 的行为 harness**（标题改写、michael_api/token 写入、HTTP 结果补 ok）。
 
-## H-0029 worklog / netstats 队列永不提交 = 上传结果没有 `.ok`，不是服务器 status 的问题 (2026-11-30)
-- Test: 三次真机 A/B（每次重启 app 读 localStorage 队列条数）：(a) 网关 200 密封 → 367→369 不降；(b) 网关改成明文 200 → 369→372 不降；(c) 网关临时返回 400（客户端代码里 400/413 分支也会 commit）→ 372→374 不降。
-- Status: CONFIRMED（两层：先是 CORS，再是提交判据）。**第一层**：`_MSEMiddleware` 在 CORSMiddleware 之外自己写响应头，密封/明文两条分支都没有 `Access-Control-Allow-Origin`，`tauri://localhost` 下 WKWebView 直接 `fetch reject: Load failed`——三轮 A/B 全部失败的原因在传输层，不在 status。补 `MSE_CORS_HEADERS` 后探针出现 `fetch-result ok:true`。**第二层**：请求成功后队列仍不提交，因为上传把响应包成非 Response 对象，而两个模块都判 `r.ok`；`__TAURI_INTERNALS__.invoke` 的 ok 归一化覆盖不到 fetch 路径。客户端 `po()`/`Ce()` 两个模块都写 `if (r && r.ok) commit()`，但这版 bundle 的遥测上传走 Tauri IPC 的 http 命令，返回 `{status, body, headers}` —— **没有 `.ok`**，`e.ok` 与 `e.status` 都取不到，于是两条提交分支都不命中，队列只增不减（实测 9 小时 367 条 / 155 kB）。
-- Result: 在 bootstrap 的 `__TAURI_INTERNALS__.invoke` 上补 `ok = status>=200 && status<300`（HTTP 语义），一处修复同时覆盖 worklog 与 netstats；`recon/bootstrap2` 的 harness 钉住"2xx → ok=true"。
+## H-0029 worklog / netstats 队列永不提交：两层根因，其中一层是我们自己补的"修复" (2026-11-30 立，2026-12-01 定案)
+- Test: 四轮真机 A/B（每轮重启 app 读 localStorage 队列）：200 密封 / 200 明文 / 400 / 密封+属性探针。
+- Status: CONFIRMED（定案）。第一层是 **CORS**：`_MSEMiddleware` 在 CORSMiddleware 之外自写响应头，密封与明文两条分支都缺 `Access-Control-Allow-Origin`，`tauri://localhost` 下 WKWebView 直接 reject（服务端 200 也没用）。补 `MSE_CORS_HEADERS` 后请求成功。
+- 第二层是**调试过程中自己引入的**：为了让 ack 好读，加过 `ACK_PLAINTEXT_PATHS`（worklog/netstats 回明文）。属性探针显示 fetch 层拿到的是 `Response{ok:true,status:200}`，可队列仍不提交——因为客户端的 MSE 包装对"明文响应"走的是另一条分支，交回调用方的值不是 Response，`.ok` 永远拿不到。**撤掉这个明文特例、恢复密封 ack 后，客户端原生提交，队列 7 → 1**。
+- Result: 网关不再有 `ACK_PLAINTEXT_PATHS`；worklog 提交条件补丁与 bootstrap 队列清道夫都已删除（不再需要补偿层）。守卫：`recon/localapi2` 的契约测试 + `recon/dist2` 的 dist 校验。
 
 ## H-0030 `/api/model-windows` 的真实契约是 `{w:{model:[tokens]}, e:{model:[levels]}}` (2026-11-30)
 - Test: 先从 0.14.31 bundle 解出串表（obfuscator 数组 + `_0x190a` 解码器，24k→35k 条），定位 `/api/model-windows`（idx 0x27c1）与调用点，再顺着 import 找到 `package-CZlKYKMF.js` 里**未混淆**的实现：`Wt()` 是缓存器、`Ut/Lt` 解析 `json.w`、`Rt` 解析 `json.e`、`Ht` 读缓存键 `michael_model_windows_v1`（maxAge 6 h）。
