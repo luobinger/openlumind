@@ -6,17 +6,17 @@
 |---|---|
 | V3 | 3 |
 | V2 | 62 |
-| V1 | 53 |
-| 未做(V0) | 7 |
+| V1 | 60 |
+| 未做(V0) | 0 |
 
 | 模块 | 级别 |
 |---|---|
 | accessibility | V1 |
-| account_inventory | V0 |
-| agent_github | V0 |
-| agent_mail | V0 |
-| agent_pay | V0 |
-| agent_wallet | V0 |
+| account_inventory | V1 |
+| agent_github | V1 |
+| agent_mail | V1 |
+| agent_pay | V1 |
+| agent_wallet | V1 |
 | ai | V1 |
 | app_icons | V2 |
 | app_run | V2 |
@@ -56,7 +56,7 @@
 | extensions | V1 |
 | fd_limit | V2 |
 | files | V1 |
-| firefox_bidi | V0 |
+| firefox_bidi | V1 |
 | game | V1 |
 | game_assets | V1 |
 | gateway_route | V1 |
@@ -107,7 +107,7 @@
 | proxy_windows | V2 |
 | public_data | V1 |
 | repos | V2 |
-| safari | V0 |
+| safari | V1 |
 | sandbox | V1 |
 | secret_vault | V2 |
 | session_registry | V2 |

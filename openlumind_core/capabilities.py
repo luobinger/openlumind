@@ -43,6 +43,7 @@ V1 = {
     "office_preview", "deck_pdf", "git_remote", "login_vault", "bundled_skills",
     "lsp_install", "music", "web_process", "webview_snapshot", "new_window", "media_tools",
     "computer_lock", "deep_links", "ui_language", "assembly_frame", "gateway_route",
+    "account_inventory", "agent_github", "agent_mail", "agent_pay", "agent_wallet", "safari", "firefox_bidi",
 }
 
 
