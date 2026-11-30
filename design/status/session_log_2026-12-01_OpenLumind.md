@@ -124,3 +124,7 @@ d0d3609 web_scaffold: 脚手架决策（V1→V2）
 - 文档 `design/reverse/端点面_客户端调用清单与兜底审计.md`；假设 H-0037。
 
 全量 **96 文件 / 397 断言 / 19 node = 416**；离线 **78 / 336 + 19 = 355**；覆盖度不变 **85.8%**。
+
+## 续：P7 部署态验证（07:40–07:45，本轮会话）
+
+发现运行中的 Docker 网关是旧镜像：`/api/help/grants` 线上仍返回兜底 `{"ok":true,"local":true}`（缺 `grants`），现场复现 P5 要修的形状问题。重建镜像（`docker compose build && up -d`，命中缓存、1s 健康）后该端点返回 `{"ok":true,"local":true,"grants":[]}`。新增 `product/scripts/smoke_gateway.py`（真实 HTTP，10 项关键端点形状断言，10/10 过），与 `recon/localapi2` 应用层契约互补。证据 `design/status/evidence/deployed_gateway_smoke_20261201.md`。教训：**代码改了不等于部署了——验证要打到运行镜像**。
