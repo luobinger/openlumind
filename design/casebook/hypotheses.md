@@ -186,3 +186,8 @@
 - Status: CONFIRMED（盘点完成 + 加门禁）。本地端点 15：显式 5（devices/usage/me/me\/profile/handoff）+ allowlist 10（远端控制 devices|help call/poll/claim、广告 ads、集成 integrations、relay open/relays、data-tiers、byo/price-table），每条都能指出客户端"非数组/失败即 return"的优雅降级点。外部 16 不在本地职责内。
 - 注记：静态扫描有误判（变量/映射拼路径导致 `/api/ide/assemble` 被漏判为外部，实际已处理），所以硬门禁只用于"本地分类且明确 GAP"，最终裁决以 `recon/localapi2` 的运行时抓包集为准。
 - Result: `recon/endpoints2` 三条守卫（本地无未登记 GAP / allowlist 不陈旧 / 运行时关键端点仍显式），把"形状被兜底掩盖"钉成结构性问题；文档 `design/reverse/端点面_客户端调用清单与兜底审计.md`。
+
+## H-0038 V2 覆盖没有"仅文件存在"的膨胀（2026-12-01）
+- Test: 对 108 个 V2 逐个查证据：97 个证据本身是 `test_*.py`；11 个证据列指向同名重建 `.py`，逐一到同目录找 `test_*.py` 是否引用其主名——11/11 命中（初次用模块名词边界查 archive/db 误报，因 `archive_pathsafe` 里 archive 后接 `_`；改用"同目录测试引用重建主名"判定后全过）。
+- Status: CONFIRMED（无膨胀）。"V2 = 有守卫测试或同名重建文件"里的后半句存在"只跑不钉"的隐患，但实际所有重建文件都有配套测试。
+- Result: `recon/recount2` 增 `test_every_v2_is_pinned_by_a_test`：证据为重建文件时必须有同目录测试引用其主名，把"仅存在即 V2"结构性关死。

@@ -128,3 +128,7 @@ d0d3609 web_scaffold: 脚手架决策（V1→V2）
 ## 续：P7 部署态验证（07:40–07:45，本轮会话）
 
 发现运行中的 Docker 网关是旧镜像：`/api/help/grants` 线上仍返回兜底 `{"ok":true,"local":true}`（缺 `grants`），现场复现 P5 要修的形状问题。重建镜像（`docker compose build && up -d`，命中缓存、1s 健康）后该端点返回 `{"ok":true,"local":true,"grants":[]}`。新增 `product/scripts/smoke_gateway.py`（真实 HTTP，10 项关键端点形状断言，10/10 过），与 `recon/localapi2` 应用层契约互补。证据 `design/status/evidence/deployed_gateway_smoke_20261201.md`。教训：**代码改了不等于部署了——验证要打到运行镜像**。
+
+## 续：P8 度量诚实性（07:50–07:55，本轮会话）
+
+复核 V2 判据是否膨胀：108 个 V2 里 97 个直接由测试支撑，11 个证据指向同名重建 .py 但同目录均有测试引用其主名（archive/db 词边界误报已排除）。结论 108/108 有真实守卫、无膨胀。`recon/recount2` 增 `test_every_v2_is_pinned_by_a_test` 结构性关死"文件存在即 V2"。全量 96/398/417、离线 78/337/356，覆盖度 85.8%。假设 H-0038。
