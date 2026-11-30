@@ -1,0 +1,152 @@
+{
+  "brand": "openlumind",
+  "version": "1.0",
+  "colors": [
+    {
+      "name": "Lumind Emerald",
+      "name_zh": "品牌主色 · 翡翠绿",
+      "hex": "#14A382",
+      "rgb": [
+        20,
+        163,
+        130
+      ],
+      "role": "primary",
+      "contrast_on_white": 3.19,
+      "contrast_on_ink": 5.8
+    },
+    {
+      "name": "Deep Teal",
+      "name_zh": "深青 · 图标暗部/深色底",
+      "hex": "#04443A",
+      "rgb": [
+        4,
+        68,
+        58
+      ],
+      "role": "primary",
+      "contrast_on_white": 11.09,
+      "contrast_on_ink": 1.67
+    },
+    {
+      "name": "Teal",
+      "name_zh": "青绿 · 辅助色/渐变中段",
+      "hex": "#0B7A68",
+      "rgb": [
+        11,
+        122,
+        104
+      ],
+      "role": "secondary",
+      "contrast_on_white": 5.25,
+      "contrast_on_ink": 3.52
+    },
+    {
+      "name": "Mint Glow",
+      "name_zh": "薄荷光 · 光标/高亮",
+      "hex": "#7EF5AE",
+      "rgb": [
+        126,
+        245,
+        174
+      ],
+      "role": "accent",
+      "contrast_on_white": 1.35,
+      "contrast_on_ink": 13.69
+    },
+    {
+      "name": "Mint Light",
+      "name_zh": "浅薄荷 · 浅色高亮底",
+      "hex": "#D6FFE6",
+      "rgb": [
+        214,
+        255,
+        230
+      ],
+      "role": "accent",
+      "contrast_on_white": 1.09,
+      "contrast_on_ink": 16.99
+    },
+    {
+      "name": "Graphite",
+      "name_zh": "石墨 · 深色主题界面",
+      "hex": "#1C1F23",
+      "rgb": [
+        28,
+        31,
+        35
+      ],
+      "role": "neutral",
+      "contrast_on_white": 16.54,
+      "contrast_on_ink": 1.12
+    },
+    {
+      "name": "Ink",
+      "name_zh": "墨黑 · 深色背景",
+      "hex": "#111417",
+      "rgb": [
+        17,
+        20,
+        23
+      ],
+      "role": "neutral",
+      "contrast_on_white": 18.48,
+      "contrast_on_ink": 1.0
+    },
+    {
+      "name": "Off-white",
+      "name_zh": "米白 · 浅色背景",
+      "hex": "#F5F6F3",
+      "rgb": [
+        245,
+        246,
+        243
+      ],
+      "role": "neutral",
+      "contrast_on_white": 1.08,
+      "contrast_on_ink": 17.04
+    },
+    {
+      "name": "Slate",
+      "name_zh": "板岩 · 正文/字标",
+      "hex": "#2F3B42",
+      "rgb": [
+        47,
+        59,
+        66
+      ],
+      "role": "neutral",
+      "contrast_on_white": 11.51,
+      "contrast_on_ink": 1.61
+    },
+    {
+      "name": "Slate Muted",
+      "name_zh": "灰板岩 · 次要文字",
+      "hex": "#6B777E",
+      "rgb": [
+        107,
+        119,
+        126
+      ],
+      "role": "neutral",
+      "contrast_on_white": 4.6,
+      "contrast_on_ink": 4.02
+    }
+  ],
+  "gradients": {
+    "icon-light-bg": [
+      "#22AE8C",
+      "#0C806A",
+      "#033A30"
+    ],
+    "icon-dark-bg": [
+      "#2A2E33",
+      "#14171A"
+    ],
+    "ring-dark": [
+      "#0C4C52",
+      "#1F9E80",
+      "#7FF3AD"
+    ]
+  }
+}

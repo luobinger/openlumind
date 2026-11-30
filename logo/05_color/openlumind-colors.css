@@ -1,0 +1,19 @@
+:root {
+  --ol-emerald: #14A382;  /* 品牌主色 · 翡翠绿 · rgb(20, 163, 130) */
+  --ol-deep-teal: #04443A;  /* 深青 · 图标暗部/深色底 · rgb(4, 68, 58) */
+  --ol-teal: #0B7A68;  /* 青绿 · 辅助色/渐变中段 · rgb(11, 122, 104) */
+  --ol-mint-glow: #7EF5AE;  /* 薄荷光 · 光标/高亮 · rgb(126, 245, 174) */
+  --ol-mint-light: #D6FFE6;  /* 浅薄荷 · 浅色高亮底 · rgb(214, 255, 230) */
+  --ol-graphite: #1C1F23;  /* 石墨 · 深色主题界面 · rgb(28, 31, 35) */
+  --ol-ink: #111417;  /* 墨黑 · 深色背景 · rgb(17, 20, 23) */
+  --ol-off-white: #F5F6F3;  /* 米白 · 浅色背景 · rgb(245, 246, 243) */
+  --ol-slate: #2F3B42;  /* 板岩 · 正文/字标 · rgb(47, 59, 66) */
+  --ol-slate-muted: #6B777E;  /* 灰板岩 · 次要文字 · rgb(107, 119, 126) */
+  --ol-gradient-icon-light: linear-gradient(225deg, #22AE8C 0%, #0C806A 45%, #033A30 100%);
+  --ol-gradient-icon-dark: linear-gradient(180deg, #2A2E33 0%, #14171A 100%);
+  --ol-gradient-ring: linear-gradient(45deg, #0C4C52 0%, #1F9E80 50%, #7FF3AD 100%);
+  --ol-glow-mint: 0 0 24px rgba(126, 245, 174, .55);
+  --ol-font-brand: 'Outfit', 'Noto Sans SC', sans-serif;
+  --ol-font-ui: 'Inter', 'Noto Sans SC', system-ui, sans-serif;
+  --ol-font-code: 'JetBrains Mono', ui-monospace, monospace;
+}
