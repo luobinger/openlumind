@@ -46,7 +46,7 @@ def test_login_code_lockout_before_expiry():
         {"ok": False, "error": "bad_code", "attempts": 5}
     # 6th verify (5 used): locked even if the code is RIGHT and not yet expired.
     assert G.verify_login_code("123456", "123456", exp, now, attempts_used=5)["error"] == "locked"
-    assert G.verify_login_code("123456", "123456", exp, now=2000)["error"] == "expired"
+    assert G.verify_login_code("123456", "123456", exp, now_ms=2000)["error"] == "expired"
 
 
 def test_core_zone_prefix_boundary_and_stats():
