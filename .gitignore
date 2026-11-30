@@ -25,3 +25,4 @@ app/dist/
 *.openlumind-bak-*
 app/target/
 recon/frontend_extract/out*/
+runtime/local_brain/custom-models.json

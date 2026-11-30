@@ -75,3 +75,31 @@
 - Status: CONFIRMED.
 - Discriminating evidence: extracted 0.14.31 bundle still contains `code/cn/direct.mrday.one`; bootstrap fetch/WebSocket patch rewrites runtime requests to `127.0.0.1:8787`.
 - Result: no official account needed; official request targets replaced in runtime.
+
+## H-0015 运行产物=官方bundle+注入patch,app/src源码版编译链未启用 (2026-11-30)
+- Test: sha256(app/dist/assets/main-DJf8tMan.js) vs sha256(从官方dmg提取的out2同名bundle); grep app/dist for michael_custom_models_v1字面量(串表混淆)。
+- Status: CONFIRMED。
+- Discriminating evidence: 两个bundle sha256完全相同(24ead774…); seed字符串只出现在明文ol_bootstrap.js; app/src/main.js那套实现没进运行产物。
+- Result: 运行=官方bundle+bootstrap/patch注入。源码版编译链是独立工作面。
+
+## H-0016 弹窗无法连接服务器=MSE downgrade,非网关宕机 (2026-11-30)
+- Test: gatewayFetch真实bundle代码对/api/me(MSE封装)复现→MseError downgrade; Node假fetch兜底明文→同错。豁免后200。
+- Status: CONFIRMED。
+- Discriminating evidence: 修复前抛MseError downgrade("对一个加密请求回了明文"); 修复后连续3次200+role=superadmin。bootstrap明文兜底反而触发downgrade是第一轮修复无效的原因。
+- Result: /api/me进MSE豁免列表+bootstrap明文兜底双保险; 守卫测试钉住。
+
+## H-0017 注册表与转发链断裂=空壳模块 (2026-11-30)
+- Test: /api/custom-models返回内存默认值,磁盘store不存在; gateway._upstream只读env/头; 前端0次调用注册表API。
+- Status: CONFIRMED (并修复)。_resolve_route四元组(BYO头>按显示名匹配>active>env)+upstreamModel显示名/上游名分离+容器OPENLUMIND_HOST_ALIAS loopback重写; mock anthropic与真实magpie三线e2e全通。
+
+## H-0018 容器daemon中途死亡=脚本误杀Docker端口代理 (2026-11-30)
+- Test: lsof 8787监听者为com.docker.backend时执行旧版kill逻辑→backend崩,socket消失(两次复现)。
+- Status: CONFIRMED (修复)。docker_gateway.sh只杀python监听者; 此前"Docker daemon不可用"的根因即此。
+
+## H-0019 UI自定义模型直连本机http端点时注册表不同步→错路由 (2026-11-30)
+- Test: bootstrap轮询同步(3s diff,跳过指向网关自身条目,seenUi限定删除)+网关自环守卫(upstreamBase==自身→env回退); 变异验证。
+- Status: CONFIRMED。
+
+## H-0020 Av.restore时间戳合并使seed复活 (2026-11-30)
+- Test: 只改localStorage不清Tauri磁盘镜像→重启后5条旧列表整体写回(localAt==diskAt时磁盘赢); 磁盘镜像同步删+saved_at拨当前→不复活。
+- Status: CONFIRMED。正解=三层(local/磁盘/网关注册表)同步清理。
