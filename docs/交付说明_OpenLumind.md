@@ -1,0 +1,41 @@
+# OpenLumind 交付说明
+
+OpenLumind 是对 Mr. Day One 的**完整复刻与本地化替代**：以旧源码为基座、经逆向 mdo 补齐能力，在项目根目录构建、可脱离官方云端独立运行、接自定义模型。
+
+## 组成
+| 路径 | 作用 |
+|---|---|
+| `app/` | 客户端（Tauri+React，基座 **v0.14.7** 源码，含 53 Rust 模块含 local_crypto） |
+| `local_brain_gateway/` | 本地"大脑"网关（复刻服务端 assemble_into：提示词/工具/知识/design/子代理/预算）+ 本地 `/api/*` 面（登录/会员/用量/技能…本地桩） |
+| `openlumind_core/` | 能力覆盖注册表 + `CAPABILITY_MATRIX.md`（125 模块，全部 ≥V1） |
+| `recon/` | 逆向重建物（V2/V3 + 纯逻辑批次）+ `run_all.sh`（60 测试文件/253 断言全绿） |
+| `scripts/` | `rebase_openlumind.py`（0.14.7 品牌/隔离/去云）、`seed_openlumind.py`（免登录预置自定义模型） |
+| `docs/` `.reverse/` | 逆向报告/账本/假设/差分/数据字典 |
+
+## 隔离（与 mdo 完全独立）
+- Bundle id `ai.openlumind`（数据目录 `~/Library/Application Support/ai.openlumind`，自有 conversations/lck.bin/settings）；mdo 的 `ai.devin.ide` 零改动。
+- 端口 handoff 48xxx；深链 `openlumind://`；更新端点本地；createUpdaterArtifacts=false；ad-hoc 签名。
+
+## 云端剥离 + 自定义模型
+- 客户端默认网关 `http://127.0.0.1:8787`；本地网关 `/api/*` 全本地应答（auth 自动登录、me 永久会员、usage=0、orders/invoices 空、heartbeat/event no-op）+ `/v1/{chat/completions,messages,responses}` 走本地 brain→自定义模型。
+- 自定义模型：`scripts/seed_openlumind.py` 写入底层（settings + WKWebView localStorage：`michael_custom_models_v1` + `michael_token`），免登录即可用（默认 magpie `grok/grok-4.7@500k`）。
+
+## 构建与运行
+```
+# 依赖：Rust(rustup) + Xcode CLT + pnpm
+./build_app.sh                      # 前端 pnpm build + cargo build
+cd app && APPLE_SIGNING_IDENTITY=- pnpm tauri build --bundles app   # 出 .app
+# 或 dmg：pnpm tauri build --bundles dmg
+./openlumind.sh                     # 起本地大脑(8787)，接自定义模型
+# 首次启动 OpenLumind.app 生成数据目录后：
+python3 scripts/seed_openlumind.py  # 免登录预置自定义模型
+open app/target/release/bundle/macos/OpenLumind.app
+```
+
+## 验证（实机）
+- 客户端 → 本地网关 → 自定义模型：网关日志 `POST /v1/chat/completions 200`；`/api/me`、`/api/models`、`/health`、CORS 预检全 200。
+
+## 覆盖与限制
+- 125 模块全部 **≥V1**（V3=3, V2=62, V1=60, V0=0），矩阵见 `openlumind_core/CAPABILITY_MATRIX.md`。
+- 深度待提升：V1 多为静态/重建，需逐个升 V2（运行态/设备）并**移植进 app Rust**；agent_pay/wallet/mail 等云端/金融/邮件建议本地桩或替换，不硬复刻。
+- 0.14.31 无源码，仅二进制；以 v0.14.7 源码 + 逆向逼近"最新等价"。
