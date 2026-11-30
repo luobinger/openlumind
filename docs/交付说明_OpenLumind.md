@@ -25,7 +25,7 @@ OpenLumind 是对 Mr. Day One 的**完整复刻与本地化替代**：以旧源�
 # 依赖：Rust(rustup) + Xcode CLT + pnpm
 ./build_app.sh                      # 前端 pnpm build + cargo build
 cd app && APPLE_SIGNING_IDENTITY=- pnpm tauri build --bundles app   # 出 .app
-# 或 dmg：pnpm tauri build --bundles dmg
+# 或 dmg：pnpm tauri build --bundles dmg  → app/target/release/bundle/dmg/OpenLumind_0.14.7_aarch64.dmg
 ./openlumind.sh                     # 起本地大脑(8787)，接自定义模型
 # 首次启动 OpenLumind.app 生成数据目录后：
 python3 scripts/seed_openlumind.py  # 免登录预置自定义模型
