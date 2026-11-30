@@ -93,6 +93,25 @@ impl AgentLoop {
     }
 }
 
+
+use std::sync::Mutex;
+static AGENT: Mutex<Option<AgentLoop>> = Mutex::new(None);
+
+#[tauri::command]
+pub fn ol7_agent_status() -> Value {
+    let g = AGENT.lock().unwrap();
+    g.as_ref().map(|l| l.status()).unwrap_or_else(|| json!({"state":"asleep","wake_at":null,"no_progress_streak":0,"progress":"","job":"","last_report":null}))
+}
+#[tauri::command]
+pub fn ol7_set_state(state: String) -> Value {
+    let mut g = AGENT.lock().unwrap();
+    let l = g.get_or_insert_with(AgentLoop::new);
+    let st = AgentState::parse(&state);
+    l.state = st;
+    if st == AgentState::Paused { l.wake_at = None; }
+    l.status()
+}
+
 #[tauri::command] pub fn ol7_clamp_wake(s: i64) -> i64 { clamp_wake(s) }
 #[tauri::command] pub fn ol7_no_progress_wake(streak: u32) -> i64 { no_progress_wake(streak) }
 #[tauri::command] pub fn ol7_error_retry_delay(attempt: u32) -> i64 { error_retry_delay(attempt) }

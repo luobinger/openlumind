@@ -1,0 +1,66 @@
+/* OpenLumind Agent-bar injection — runs on top of the unmodified mdo 0.14.31 frontend.
+ * Adds the Computer/Agent session switch + status marker (running/asleep/waiting/paused)
+ * backed by the ol7_* Rust commands. No changes to the obfuscated main bundle.
+ */
+(function () {
+  var KEY = 'ol_agent_mode';
+  var invoke = null;
+  try { invoke = window.__TAURI_INVOKE__ || (window.__TAURI__ && window.__TAURI__.invoke); } catch (e) {}
+
+  function mode() { try { return localStorage.getItem(KEY) || 'computer'; } catch (e) { return 'computer'; } }
+  function setMode(m) { try { localStorage.setItem(KEY, m); } catch (e) {} render(); }
+
+  var bar = null, label = null, menu = null;
+  function ensure() {
+    if (bar) return;
+    bar = document.createElement('div');
+    bar.id = 'ol-agentbar';
+    bar.style.cssText = 'position:fixed;top:6px;left:50%;transform:translateX(-50%);z-index:2147483000;display:flex;gap:6px;align-items:center;font:12px -apple-system,sans-serif;';
+    var b = document.createElement('button');
+    b.id = 'ol-agentbar-btn';
+    b.style.cssText = 'background:#1f2937;color:#fff;border:0;border-radius:6px;padding:4px 10px;cursor:pointer;';
+    b.addEventListener('click', function () {
+      if (mode() === 'computer') setMode('agent'); else toggleMenu();
+    });
+    label = b;
+    bar.appendChild(b);
+    menu = document.createElement('div');
+    menu.style.cssText = 'display:none;position:absolute;top:30px;left:0;background:#111827;color:#fff;border-radius:6px;padding:6px;min-width:160px;box-shadow:0 4px 16px #0006;';
+    ['running','asleep','waiting for you','paused','back to Computer'].forEach(function (txt) {
+      var it = document.createElement('button');
+      it.textContent = txt;
+      it.style.cssText = 'display:block;width:100%;text-align:left;background:none;color:#fff;border:0;padding:5px 8px;cursor:pointer;';
+      it.addEventListener('click', function (e) {
+        e.stopPropagation();
+        var s = txt.split(' ')[0];
+        if (txt === 'back to Computer') { setMode('computer'); return; }
+        if (invoke && invoke('ol7_set_state', { state: s }).catch) invoke('ol7_set_state', { state: s }).catch(function(){});
+        render(txt); menu.style.display = 'none';
+      });
+      menu.appendChild(it);
+    });
+    bar.appendChild(menu);
+    document.body.appendChild(bar);
+    document.addEventListener('click', function (e) { if (menu && !menu.contains(e.target)) menu.style.display = 'none'; });
+  }
+  function toggleMenu() { menu.style.display = (menu.style.display === 'none' ? 'block' : 'none'); }
+  var curStatus = 'asleep';
+  function render(status) {
+    ensure();
+    if (status) curStatus = status;
+    var m = mode();
+    label.textContent = (m === 'agent' ? 'AGENT' : 'COMPUTER') + '  ● ' + curStatus;
+    label.style.background = m === 'agent' ? '#2563eb' : '#374151';
+  }
+  render();
+  var iv = setInterval(function () {
+    if (!document.body) return;
+    render();
+    if (mode() !== 'agent' || !invoke) return;
+    try {
+      invoke('ol7_agent_status').then(function (v) {
+        if (v && v.state) curStatus = v.state;
+      }).catch(function () {});
+    } catch (e) {}
+  }, 10000);
+})();
