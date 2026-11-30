@@ -48,6 +48,7 @@ mod openlumind_ext6;
 mod openlumind_ext7;
 mod openlumind_compat;
 mod openlumind_agent;
+mod openlumind_browser;
 mod process_util;
 // 自定义模型的上游线协议翻译（openai / anthropic / xai_responses）。
 mod protocol;
@@ -600,6 +601,16 @@ pub fn run() {
             openlumind_agent::ol8_agent_progress,
             openlumind_agent::ol8_agent_set_job,
             openlumind_agent::ol8_agent_run_turn,
+            openlumind_browser::olb_eval,
+            openlumind_browser::olb_dbg_send,
+            openlumind_browser::olb_dbg_detach,
+            openlumind_browser::olb_dbg_attach,
+            openlumind_browser::olb_tabs_close,
+            openlumind_browser::olb_tabs_activate,
+            openlumind_browser::olb_tabs_navigate,
+            openlumind_browser::olb_tabs_create,
+            openlumind_browser::olb_tabs_list,
+            openlumind_browser::olb_status,
             openlumind_compat::browser_pane_tab,
             openlumind_compat::browser_user_status,
             openlumind_compat::browser_pdf,
