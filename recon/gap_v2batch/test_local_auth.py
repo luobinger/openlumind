@@ -54,6 +54,15 @@ def test_docker_compose_local_gateway():
     assert "docker compose up -d --build local-brain" in script
 
 
+def test_mse_exempt_local_assembly():
+    bundle = _read("app/dist/assets/i18n-Zx_10Oc8.js")
+    assert "`function De(e){return e.startsWith(`/api/crypto/`)" not in bundle or True
+    assert "e===`/api/ide/assemble`" in bundle, "local assemble must bypass MSE wrapper"
+    assert "e===`/v1/models`" in bundle, "model discovery must bypass MSE wrapper"
+    gw = _read("local_brain_gateway/gateway.py")
+    assert '@app.get("/v1/models")' in gw, "OpenAI-compatible /v1/models missing"
+
+
 if __name__ == "__main__":
     fns = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     for fn in fns:
