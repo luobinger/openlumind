@@ -15,6 +15,15 @@ over the DER SubjectPublicKeyInfo from the manifest `key`, first 32 hex chars,
 each nibble mapped 0-f → a-p) — pinned against the REAL registered id, so a
 key rotation or manifest edit that silently breaks the pairing turns red.
 
+LIVE FINDING (2026-11-30 联调, Chrome 158): with a custom --user-data-dir,
+Chrome reads user-level NativeMessagingHosts manifests from
+`<user-data-dir>/NativeMessagingHosts/` (profile-scoped) — the classic
+`~/Library/Application Support/Google/Chrome/NativeMessagingHosts` copy is
+IGNORED and connectNative fails with "Specified native messaging host not
+found" while every static check stays green. Preflight here checks the classic
+location; a profile-scoped联调 must copy the manifest into the profile dir
+(observed working: /tmp/ol_b3_profile/NativeMessagingHosts/).
+
 Verify: python test_browser_v3.py     (offline preflight, live runtime links reported)
 """
 from __future__ import annotations

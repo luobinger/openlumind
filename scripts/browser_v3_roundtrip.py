@@ -68,15 +68,26 @@ def main():
     if tab.get("id") is None:
         print("[4] tab has no id — cannot drive CDP")
         return 3
+    # CDP requires an explicit attach per tab (OPS: dbg.attach → T<tabId>).
+    a = rpc("dbg.attach", {"tabId": tab["id"]})
+    if not a.get("ok"):
+        print(f"[4] dbg.attach failed: {json.dumps(a, ensure_ascii=False)[:300]}")
+        return 3
+    print(f"[3] dbg.attach OK: {json.dumps(a.get('result'), ensure_ascii=False)[:120]}")
     expr = "1+1"
     r = rpc("dbg.send", {"tabId": tab["id"], "method": "Runtime.evaluate",
                          "params": {"expression": expr, "returnByValue": True}})
     if not r.get("ok"):
         print(f"[4] CDP round trip failed: {json.dumps(r, ensure_ascii=False)[:300]}")
+        rpc("dbg.detach", {"tabId": tab["id"]})
         return 3
     res = r.get("result") or {}
-    value = (res.get("result") or {}).get("value", res.get("value", res.get("echoed")))
-    print(f"[3] CDP round trip OK on tab {tab['id']}: {json.dumps(res, ensure_ascii=False)[:200]}")
+    value = (res.get("result") or {}).get("value", res.get("value"))
+    rpc("dbg.detach", {"tabId": tab["id"]})
+    if value != 2:
+        print(f"[4] evaluate returned {value!r}, expected 2")
+        return 3
+    print(f"[3] CDP round trip OK: Runtime.evaluate({expr}) == {value} on tab {tab['id']}")
     print("V3 ATTACH EVIDENCE COMPLETE")
     return 0
 
