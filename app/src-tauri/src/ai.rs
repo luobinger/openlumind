@@ -5957,3 +5957,13 @@ mod search_merge_tests {
         assert_eq!(normalize_result_url(""), "");
     }
 }
+
+#[cfg(test)]
+mod ol_tests {
+    use super::*;
+    #[test] fn ol_ai_protocols_nonempty() {
+        let v = ai_protocols();
+        assert!(!v.is_empty());
+        assert!(v.iter().any(|p| p.get("id").and_then(|x| x.as_str()) == Some("openai")));
+    }
+}

@@ -5,8 +5,11 @@ subagent persona, design blueprint + colour contract, context-only early return,
 import os, json, pathlib, hashlib
 import knowledge as K
 
-PROMPTS_DIR = pathlib.Path(os.environ.get("PROMPTS_DIR", "./prompts")).resolve()
-KNOWLEDGE_DIR = pathlib.Path(os.environ.get("KNOWLEDGE_DIR", str(PROMPTS_DIR.parent / "knowledge"))).resolve()
+_HERE = pathlib.Path(__file__).resolve().parent
+_DEFAULT_PROMPTS = _HERE.parent / "sources" / "Devin-Desktop-0908" / "server" / "prompts"
+_DEFAULT_KNOWLEDGE = _HERE.parent / "sources" / "Devin-Desktop-0908" / "server" / "knowledge"
+PROMPTS_DIR = pathlib.Path(os.environ.get("PROMPTS_DIR", str(_DEFAULT_PROMPTS))).resolve()
+KNOWLEDGE_DIR = pathlib.Path(os.environ.get("KNOWLEDGE_DIR", str(_DEFAULT_KNOWLEDGE))).resolve()
 
 PROMPT_NAMES = ["agent_core","reasoning","agent_engineering","defect_hunting","agent_collaboration",
   "agent_research","agent_automation","truthfulness","answer_quality","chat","plan","explorer","reviewer",
@@ -286,6 +289,8 @@ def prepare_anthropic(body, headers):
     mode = (headers.get("x-ide-mode") or "").strip() or "agent"
     sem = set(_names(headers.get("x-ide-semantic")))
     tnames = _names(headers.get("x-ide-tools"))
+    if not tnames:
+        tnames = list(TOOL_BY_NAME.keys())
     msgs = body.get("messages") or []
     if mode == "subagent":
         role = subagent_role(headers, body)
@@ -321,6 +326,12 @@ def prepare(body, headers):
     mode = (headers.get("x-ide-mode") or "").strip() or "agent"
     sem = set(_names(headers.get("x-ide-semantic")))
     tnames = _names(headers.get("x-ide-tools"))
+    # LOCAL FULL-BRAIN: when the client is a custom-model / unauthenticated
+    # session it may omit x-ide-tools. Do not fall back to a thin prompt —
+    # inject the complete local tool catalog so task planning, subagents and
+    # all 142 descriptions remain available.
+    if not tnames:
+        tnames = list(TOOL_BY_NAME.keys())
     msgs = body.get("messages") or []
 
     if mode == "subagent":

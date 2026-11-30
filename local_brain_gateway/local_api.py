@@ -109,6 +109,10 @@ def install(app):
     app.include_router(r)
 
     # ---- catch-all: any other /api/* returns an empty local object (no 404 storms) ----
+    _HANDLED = {"models", "ide-prompts", "me", "me/profile"}
     @app.api_route("/api/{path:path}", methods=["GET", "POST", "PUT", "DELETE", "PATCH"])
     async def api_catchall(path: str, request: Request):
+        # Let gateway.py's specific routes win even though this router is installed first.
+        if path.strip("/") in _HANDLED:
+            return JSONResponse({"ok": True, "local": True, "passthrough": path})
         return JSONResponse({"ok": True, "local": True})
