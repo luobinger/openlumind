@@ -10,6 +10,11 @@ import AppKit
 import CoreGraphics
 import Foundation
 
+func windowsAll() -> [[String: Any]] {
+    guard let info = CGWindowListCopyWindowInfo(.optionAll, kCGNullWindowID) as? [[String: Any]] else { return [] }
+    return info
+}
+
 func windows() -> [[String: Any]] {
     let opts: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
     guard let info = CGWindowListCopyWindowInfo(opts, kCGNullWindowID) as? [[String: Any]] else { return [] }
@@ -64,9 +69,10 @@ guard let cmd = args.first else {
     exit(64)
 }
 switch cmd {
-case "list":
+case "list", "list-all":
     let filt = args.count > 1 ? args[1].lowercased() : nil
-    for w in windows() {
+    let all = cmd == "list-all"
+    for w in (all ? windowsAll() : windows()) {
         let owner = (w[kCGWindowOwnerName as String] as? String ?? "").lowercased()
         if let f = filt, !owner.contains(f) { continue }
         print(describe(w))
