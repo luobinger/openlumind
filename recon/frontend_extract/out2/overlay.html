@@ -1,0 +1,86 @@
+<!DOCTYPE html><html lang="zh"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>控制中</title>
+<style nonce="__TAURI_STYLE_NONCE__">
+  /* 「Mr. Day One 正在控制电脑」：computer 接管真鼠标键盘时屏幕四周的一圈光 + 顶上一枚说明。
+     窗口由 agent/control-glow.js 建：透明、点得穿、截图拍不到。纯 CSS，不引脚本。
+     （代码和测试里一直叫它「红光」，是历史叫法；颜色见下面「取的谁的值」。）
+
+     # 为什么一条实线都没有（2026-11-13 所有者：「自动化帮用户操作电脑时候，弹出来的红色框太丑了」）
+     原来是 5px 纯红实线 + 2px 亮红内线 + 带 14px 扩散的内发光，1.7 秒一跳地改阴影，说明上的白点每秒硬闪一次。
+     丑的不只是红：这扇窗口在 mac 上是 maximized，铺的是菜单栏以下、程序坞以上那块（10-14 实测 0,33 1728×1020），
+     无边框窗口也摆不到菜单栏上去（系统会把它挪开，agent/teach-host.js 的 overlayOrigin 吃过这个）。所以那条实线
+     并不沿着屏幕边走，而是一个飘在菜单栏下面、程序坞上面的红框；扩散又把四边八十来像素的内容整片染红。
+     现在只留从边缘往里淡出的光，不管落在哪个矩形上都不像框。以后改样子也别加实线、别给阴影加扩散。
+
+     # 取的谁的值
+     Claude 桌面版 5.11492 接管屏幕时那一层的真值（app.asar 里写进 cu-glow.html 的那段）：三层不带扩散的内阴影
+     50 / 100 / 150px、透明度 .5 / .3 / .1，两秒一呼吸，出现时 0.3 秒淡入；说明是近白底胶囊 + 一颗 1.8 秒呼吸的圆点。
+     颜色换成 Mr. Day One 自己的蓝 #0a84ff：扩展在他浏览器里画的「正在操作这一页」那圈（browser-extension/background.js
+     的 ACCENT）也是这个蓝、也是白底说明——同一件事在一页网页上和在整块桌面上是一个长相。
+
+     蓝比 Claude 的陶土色饱和得多：拿同一张模拟桌面并排比过，照搬它最亮那一刻（65 / 115 / 165px、.7 / .5 / .2）
+     白底网页左边一百五十像素整片发蓝。所以三层都比它低一档（56 / 110 / 160px、.62 / .36 / .14，这是最亮那一刻）。
+
+     # 呼吸只动透明度
+     原来的脉冲每一帧改 box-shadow：整屏大小、带一百多像素模糊的图层每帧重新算样式、重画一遍，而一次操控常常挂
+     好几分钟（无头 Chromium 1728×1020@2x 各挂 5 秒：旧的 279 次样式重算、主线程 0.86 秒；这一版 0 次、0.002 秒）。
+     现在阴影只画一次，呼吸交给 opacity，由合成器做；最暗那一刻是最亮的 0.7。
+
+     # 说明一直挂着
+     Claude 那枚在屏幕正中亮五秒多，再往右上角缩着淡掉——它自己窗口里另有一条常驻的提示条（那段代码的注释原话：
+     the renderer strip is the persistent signal anyway）。Mr. Day One 没有那一条，这枚就是屏幕上唯一说得出
+     「这圈光是什么」的东西，所以不走。
+     居中用 flex，不用 translateX(-50%)：宽度是奇数时那样会落在半个像素上，1x 屏上字可能发虚。 */
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    background: transparent; overflow: hidden; pointer-events: none;
+    -webkit-user-select: none; user-select: none;
+  }
+  .overlay { position: fixed; inset: 0; pointer-events: none; animation: mdo-in .3s ease-out both; }
+  .glow {
+    position: fixed; inset: 0; pointer-events: none; will-change: opacity;
+    box-shadow:
+      inset 0 0 56px rgba(10, 132, 255, .62),
+      inset 0 0 110px rgba(10, 132, 255, .36),
+      inset 0 0 160px rgba(10, 132, 255, .14);
+    animation: mdo-breathe 2s ease-in-out infinite;
+  }
+  .bar { position: fixed; top: 12px; left: 0; right: 0; display: flex; justify-content: center; pointer-events: none; }
+  .pill {
+    display: flex; align-items: center; gap: 8px;
+    padding: 7px 15px 7px 12px; border-radius: 999px;
+    background: rgba(255, 255, 255, .96); color: #1f2328;
+    border: .5px solid rgba(31, 35, 40, .2);
+    box-shadow: 0 1px 2px rgba(31, 35, 40, .08), 0 8px 28px rgba(10, 132, 255, .22);
+    font: 600 13px/18px -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif;
+    white-space: nowrap; pointer-events: none;
+  }
+  .dot {
+    flex: none; width: 8px; height: 8px; border-radius: 50%;
+    background: #0a84ff; box-shadow: 0 0 0 3px rgba(10, 132, 255, .16);
+    animation: mdo-dot 1.8s ease-in-out infinite;
+  }
+  @keyframes mdo-in { from { opacity: 0; } }
+  @keyframes mdo-breathe { 0%, 100% { opacity: .7; } 50% { opacity: 1; } }
+  @keyframes mdo-dot { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .5; transform: scale(.7); } }
+  @media (prefers-color-scheme: dark) {
+    .pill {
+      background: rgba(32, 34, 38, .96); color: #e6edf3; border-color: rgba(230, 237, 243, .2);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 8px 28px rgba(0, 0, 0, .35);
+    }
+    .dot { background: #4daafc; box-shadow: 0 0 0 3px rgba(77, 170, 252, .2); }
+  }
+  /* 关掉动效的人：光晕和圆点停在最亮那一刻，淡入留着（只是透明度，不是位移）。 */
+  @media (prefers-reduced-motion: reduce) { .glow, .dot { animation: none; } }
+</style>
+</head>
+<body>
+  <div class="overlay">
+    <div class="glow"></div>
+    <div class="bar"><div class="pill"><span class="dot"></span>Mr. Day One 正在控制电脑</div></div>
+  </div>
+
+
+</body></html>

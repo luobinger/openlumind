@@ -1,0 +1,1 @@
+import{B as e,G as t,H as n,J as r,K as i,U as a,V as o,W as s,Y as c,q as l,z as u}from"./tauri-api-BkzrFnaI.js";export{u as Channel,e as PluginListener,o as Resource,n as SERIALIZE_TO_IPC_FN,a as addPluginListener,s as checkPermissions,t as convertFileSrc,i as invoke,l as isTauri,r as requestPermissions,c as transformCallback};
