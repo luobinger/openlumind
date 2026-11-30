@@ -21,6 +21,39 @@ def test_bootstrap_runs_before_main_and_rewrites_official_domains():
     assert "michael-ide.config-mirror" in boot and "gatewayApiKey" in boot, \
         "bootstrap must seed config-mirror apiKey/gatewayApiKey for logged-in UI"
 
+def test_api_me_is_mse_exempt_so_custom_model_dialog_opens():
+    """The dialog fetches /api/me through gatewayFetch (MSE), not window.fetch.
+    If /api/me is not in the MSE exempt list, the client seals the request and
+    rejects the gateway's plain 200 with MseError 'downgrade'; the dialog catch
+    then shows a bare '无法连接服务器' and never creates the form. Guard the
+    shipped chunk, not just the recon patch script.
+    """
+    chunk = _read("app/dist/assets/i18n-Zx_10Oc8.js")
+    i = chunk.find("function De(")
+    assert i >= 0, "MSE exempt function missing"
+    fn = chunk[i:i+400]
+    assert "`/api/me`" in fn, "gatewayFetch must send /api/me in plaintext (MSE exempt)"
+    assert "`/api/ide/assemble`" in fn and "`/v1/models`" in fn, "prior exemptions must stay"
+    patch = _read("recon/frontend_extract/patch_mse_exempt.py")
+    assert "`||e===`/api/me`" in patch or "e===`/api/me`" in patch, \
+        "repack script must re-apply the /api/me exemption on the next build"
+
+
+def test_bootstrap_falls_back_for_api_me_so_custom_model_dialog_opens():
+    """Custom-model dialog gates on GET /api/me; a thrown fetch shows a bare
+    '无法连接服务器' toast and never creates the dialog. Guard BOTH channels
+    (window.fetch and Tauri http_request) because the desktop bundle can use
+    either. Mutation check: remove fetchLocalMe -> this must go red.
+    """
+    for path in ("recon/frontend_extract/ol_bootstrap.js", "app/dist/assets/ol_bootstrap.js"):
+        boot = _read(path)
+        assert "url.indexOf('/api/me') >= 0" in boot, path + ": fetch channel has no /api/me fallback"
+        assert "return fetchLocalMe();" in boot, path + ": fetch channel does not call the local admin fallback"
+        assert "args.url.indexOf('/api/me') >= 0" in boot, path + ": Tauri http_request channel has no /api/me fallback"
+        assert "function fetchLocalMe()" in boot and "role: 'superadmin'" in boot, \
+            path + ": local admin fallback must return a superadmin object"
+
+
 def test_gateway_full_prompts_and_local_skills():
     gw = _read("local_brain_gateway/gateway.py")
     la = _read("local_brain_gateway/local_api.py")

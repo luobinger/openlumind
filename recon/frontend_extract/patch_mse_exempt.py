@@ -8,7 +8,8 @@ import os, sys
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 PATH = os.path.join(ROOT, "app", "dist", "assets", "i18n-Zx_10Oc8.js")
 OLD = 'function De(e){return e.startsWith(`/api/crypto/`)}'
-NEW = 'function De(e){return e.startsWith(`/api/crypto/`)||e===`/api/ide/assemble`||e===`/v1/models`||e===`/api/models`}'
+NEW = ('function De(e){return e.startsWith(`/api/crypto/`)||e===`/api/ide/assemble`'
+       '||e===`/v1/models`||e===`/api/models`||e===`/api/me`}')
 
 def main():
     s = open(PATH, encoding="utf-8").read()
