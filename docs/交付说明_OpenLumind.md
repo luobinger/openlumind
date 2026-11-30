@@ -39,3 +39,7 @@ open app/target/release/bundle/macos/OpenLumind.app
 - 125 模块全部 **≥V1**（V3=3, V2=62, V1=60, V0=0），矩阵见 `openlumind_core/CAPABILITY_MATRIX.md`。
 - 深度待提升：V1 多为静态/重建，需逐个升 V2（运行态/设备）并**移植进 app Rust**；agent_pay/wallet/mail 等云端/金融/邮件建议本地桩或替换，不硬复刻。
 - 0.14.31 无源码，仅二进制；以 v0.14.7 源码 + 逆向逼近"最新等价"。
+
+## 安装验证（dmg → ~/Applications）
+- `OpenLumind_0.14.7_aarch64.dmg` 挂载→复制到 `~/Applications/OpenLumind.app`→去 quarantine→启动成功（id ai.openlumind）。
+- 网关日志证据：安装版启动后 `HEAD /health`、`GET /api/ide-prompts`、`GET /api/models`、`GET /api/me`(本地用户/会员)、`POST /api/desktop/heartbeat` 全部 200 —— 安装版独立运行、连本地网关、免登录。
