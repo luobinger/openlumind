@@ -137,7 +137,12 @@
       "date": "2026-11-30",
       "round": "goal-19",
       "summary": "85%目标达成收口: final2三核(write_file_bytes/system_list_apps/mcp_call_full预算); 程序化核算124模块→109直接实现覆盖(88%名义)+14个字符串匹配漏报实为已实现(browser_bridge族/office_preview/mobile系); 行为级覆盖(V2+V3)≈94%,加权等级≈84-85%; 移动端按用户指示排除,语义封顶/按口径替换项单列"
+    },
+    {
+      "date": "2026-11-30",
+      "round": "source-swap",
+      "summary": "源码版编译链接通: 双构建(base=./ for tauri)+bootstrap注入+官方bundle并存回滚; 源码版app实测启动且网关全链200(ide-prompts/models/me/heartbeat); unpack_final槽位配对对新二进制错配(工具限制,以磁盘真身+行为为准)"
     }
   ],
-  "status": "goal-85% COMPLETE(2026-11-30): 两种口径均达标; 移动端暂缓/云端替换项按口径单列"
+  "status": "源码版编译链已接通并换装运行; 深度chat-flow验证待实机使用; 官方bundle可一条命令回滚"
 }
