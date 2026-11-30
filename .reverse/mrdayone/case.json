@@ -129,5 +129,5 @@
       "summary": "模块等价度80%(V3≈6/V2≈98/V1≈21); 自定义模型注册表接通转发链+真实三线e2e; Docker容器化常驻修复误杀代理; UI弹窗MSE豁免修复; seed三层清理(含Av.restore时间戳合并陷阱); 浏览器V3联调预检ready+一条命令证据脚本; goal-15: handoff V3运行态证据(运行中app的48821三探针: session in位/PNA预检/外部origin 403)"
     }
   ],
-  "status": "goal-85%进行中: 离线触顶(~80%)+handoff V3实测; 剩余=浏览器V3真实attach/mobile模拟器(本机无Xcode)/app侧UI验证(需服务窗口)"
+  "status": "goal-85% blocked(等待服务窗口): 离线触顶81%(V3≈7/V2≈102/V1≈21,移动端按用户指示暂缓); 恢复路径=浏览器V3 attach(scripts/browser_v3_roundtrip.py)/app侧UI验证,服务窗口开启即续"
 }
