@@ -169,3 +169,8 @@
 - Test: 网关真实流量 10 分钟里 `/api/devices` 被轮询 10 次、全 200，但命中的是 `/api/{path}` 兜底（`{"ok":true,"local":true}`）。客户端读的字段（`devices`?）因此从未被验证。
 - Status: CONFIRMED（补显式 handler + 守卫）。本地单用户没有其它设备，`devices: []` 是诚实答案；**字段名仍是假设**，等一次 `ol_probe` 记录属性读取后再定。
 - Result: `recon/localapi2` 的显式路由守卫加入该路径，兜底不得再接管。
+
+## H-0035 CAP 清单必须按源码复核——computer_lock 本来是可达的 (2026-12-01)
+- Test: 对 12 个 CAP 项逐个查 `app/src-tauri/src/`：`agent_pay/agent_wallet/agent_mail/mid_system/chat_dialect/upstream_shape/tee/mobile*` 都没有同名源码；但 `computer_lock` 的功能写在 `openlumind_ext6.rs` 里（`should_lock` + `lock_command`，十行）。
+- Status: CONFIRMED（computer_lock 从 CAP 摘出并移植为 V2）。教训与 H-0025 同型：**"封顶"是个断言，不是分类筐**——放进去之前要能指出源码/硬件/环境三者中的哪一条真的挡住了。
+- Result: CAP 缩到 11 项且每项带类别前缀（cloud / hardware / environment）；`recon/recount2` 新增两条守卫：CAP 必须有类别与理由、CAP 模块不得存在同名可移植源码。

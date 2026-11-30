@@ -55,6 +55,27 @@ def test_weighted_score_is_sane_and_not_inflated():
     assert counts.get("CAP", 0) >= 8, counts
 
 
+def test_every_cap_entry_is_classified():
+    """CAP must say *why* it is out of reach, and only in three flavours."""
+    mod = _load()
+    allowed = ("cloud", "hardware", "environment")
+    for name, reason in mod.CAP.items():
+        assert reason.split("：")[0] in allowed, (name, reason)
+        assert len(reason) >= 8, (name, reason)
+
+
+def test_cap_modules_have_no_portable_source():
+    """A module with `<module>.rs` in the source tree is portable, not capped.
+
+    computer_lock was mis-filed as CAP while the source implemented it; this guard
+    makes that class of mistake fail instead of silently inflating the cap list.
+    """
+    mod = _load()
+    for name in mod.CAP:
+        src = mod.APP_SRC / f"{name}.rs"
+        assert not src.exists(), f"{name} is capped but has portable source: {src}"
+
+
 def test_committed_matrix_is_fresh():
     mod = _load()
     rows = _rows(mod)
