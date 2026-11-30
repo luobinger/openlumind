@@ -587,6 +587,9 @@ pub fn run() {
             openlumind_ext7::ol7_error_retry_delay,
             openlumind_ext7::ol7_agent_status,
             openlumind_ext7::ol7_set_state,
+            openlumind_ext7::ol7_set_job,
+            openlumind_ext7::ol7_schedule,
+            openlumind_ext7::ol7_tick,
         ])
         .build(tauri::generate_context!())
         .expect("error while building OpenLumind")

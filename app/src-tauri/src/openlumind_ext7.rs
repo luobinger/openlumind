@@ -112,6 +112,37 @@ pub fn ol7_set_state(state: String) -> Value {
     l.status()
 }
 
+
+/// ol7_tick: called by the front-end injection every few seconds. When the
+/// scheduled wake time has passed and the user is not busy (chatting / typing),
+/// transition Asleep -> Running and report it.
+#[tauri::command]
+pub fn ol7_tick(now_ms: i64, user_busy: bool) -> Value {
+    let now_s = now_ms / 1000;
+    let mut g = AGENT.lock().unwrap();
+    let l = g.get_or_insert_with(AgentLoop::new);
+    let woke = l.maybe_wake(now_s, user_busy);
+    json!({"woke": woke, "state": l.state.as_str(), "wake_at": l.wake_at})
+}
+
+/// ol7_schedule: finish a turn, decide the next wake time.
+#[tauri::command]
+pub fn ol7_schedule(now_ms: i64, proposed_sec: i64, progressed: bool) -> Value {
+    let now_s = now_ms / 1000;
+    let mut g = AGENT.lock().unwrap();
+    let l = g.get_or_insert_with(AgentLoop::new);
+    l.turn_done(now_s, proposed_sec, progressed);
+    l.status()
+}
+
+#[tauri::command]
+pub fn ol7_set_job(job: String) -> Value {
+    let mut g = AGENT.lock().unwrap();
+    let l = g.get_or_insert_with(AgentLoop::new);
+    l.job = job;
+    l.status()
+}
+
 #[tauri::command] pub fn ol7_clamp_wake(s: i64) -> i64 { clamp_wake(s) }
 #[tauri::command] pub fn ol7_no_progress_wake(streak: u32) -> i64 { no_progress_wake(streak) }
 #[tauri::command] pub fn ol7_error_retry_delay(attempt: u32) -> i64 { error_retry_delay(attempt) }
