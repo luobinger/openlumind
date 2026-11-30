@@ -12,6 +12,7 @@ from __future__ import annotations
 import os
 import local_skills
 import local_admin
+import models as model_registry
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
@@ -59,10 +60,36 @@ def install(app):
     async def me_profile_post(req: Request):
         return LOCAL_USER
 
+    # ---- custom model registry (local-only; baseUrl always localhost gateway) ----
+    @r.get("/api/custom-models")
+    def custom_models_list():
+        return model_registry.list_models()
+
+    @r.post("/api/custom-models")
+    async def custom_models_upsert(req: Request):
+        try:
+            body = await req.json()
+            return {"ok": True, "model": model_registry.update_model(body)}
+        except Exception as e:
+            return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
+
+    @r.post("/api/custom-models/active")
+    async def custom_models_active(req: Request):
+        try:
+            body = await req.json()
+            return {"ok": True, "data": model_registry.set_active(str(body.get("id") or ""))}
+        except Exception as e:
+            return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
+
+    @r.delete("/api/custom-models/{model_id:path}")
+    async def custom_models_delete(model_id: str):
+        return {"ok": True, "data": model_registry.remove_model(model_id)}
+
     # ---- provider key (expose local upstream key/base to client if asked) ----
     @r.get("/api/ide-key")
     def ide_key():
-        return {"key": os.environ.get("UPSTREAM_KEY", ""),
+        m = model_registry.active_model()
+        return {"key": m.get("apiKey"),
                 "base": os.environ.get("UPSTREAM_BASE", ""),
                 "model": os.environ.get("UPSTREAM_MODEL", ""), "local": True}
 
@@ -108,7 +135,7 @@ def install(app):
     app.include_router(r)
 
     # ---- catch-all: any other /api/* returns an empty local object (no 404 storms) ----
-    _HANDLED = {"models", "ide-prompts", "me", "me/profile"}
+    _HANDLED = {"models", "ide-prompts", "me/profile", "ide/assemble"}
     @app.api_route("/api/{path:path}", methods=["GET", "POST", "PUT", "DELETE", "PATCH"])
     async def api_catchall(path: str, request: Request):
         # Let gateway.py's specific routes win even though this router is installed first.

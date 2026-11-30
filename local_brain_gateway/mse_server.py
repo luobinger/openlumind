@@ -120,6 +120,15 @@ def replay_guard(sid: str, seq: int):
         _CACHE[key] = now
 
 
+def _decode_header_envelope(headers, raw: bytes) -> bytes:
+    """GET/HEAD cannot carry a body; mdo puts the sealed envelope in x-mse-q."""
+    candidates = [k for k in headers if k.lower() == "x-mse-q"]
+    if candidates:
+        q = headers[candidates[0]].strip()
+        return b64u_d(q)
+    return raw
+
+
 def unseal_request(headers, body: bytes, method: str, path: str):
     h = {k.lower(): v for k, v in headers.items()}
     version = h.get("x-mse-v")
@@ -134,7 +143,7 @@ def unseal_request(headers, body: bytes, method: str, path: str):
         raise ValueError("MSE: timestamp skew")
     k_c2s, k_s2c = derive(kid, epk, sid)
     replay_guard(sid, seq)
-    plaintext = open_(k_c2s, aad_req(sid, seq, ts, method, path), body)
+    plaintext = open_(k_c2s, aad_req(sid, seq, ts, method, path), _decode_header_envelope(headers, body))
     inner = json.loads(plaintext.decode("utf-8"))
     return inner, {"sid": sid, "seq": seq, "k_s2c": k_s2c, "path": path,
                    "seal_stream": h.get("x-mse-stream") != "0"}
