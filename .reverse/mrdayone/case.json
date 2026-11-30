@@ -96,6 +96,30 @@
       "type": "test",
       "ref": "bash recon/run_all.sh",
       "note": "67 files, 256 Python assertions, 19 Node, combined 275, ALL GREEN"
+    },
+    {
+      "id": "E-0013",
+      "type": "runtime",
+      "ref": "runtime/local_brain/capture.jsonl (OPENLUMIND_CAPTURE)",
+      "note": "真实 0.14.31 客户端启动 31 请求全 200；worklog 89KB/356 事件、netstats 19.7KB、heartbeat 形状"
+    },
+    {
+      "id": "E-0014",
+      "type": "data",
+      "ref": "runtime/local_brain/sink/{worklog,netstats}.jsonl",
+      "note": "真实遥测批次经网关落盘（客户端诊断成为本机证据链）"
+    },
+    {
+      "id": "E-0015",
+      "type": "runtime",
+      "ref": "recon/appui/2026-11-30_app_ui_window.png",
+      "note": "运行中 app 窗口截图：本地超管登录态/自定义模型 grok-4.7@500k/Agent 模式/真实对话与 token 脚注"
+    },
+    {
+      "id": "E-0016",
+      "type": "test",
+      "ref": "bash recon/run_all.sh",
+      "note": "87 文件 / 345 断言 / 19 node / combined 364 ALL GREEN"
     }
   ],
   "findings": [
@@ -147,7 +171,39 @@
       "date": "2026-11-30",
       "round": "source-swap-rollback",
       "summary": "用户实测: 源码版(0.14.7基线)相对官方0.14.31 bundle是功能回退,已回滚。结论: 源码编译链机械上打通(双构建/注入/并存/回滚一条命令),但0.14.7基线不足以作为日常产品; 官方bundle+注入patch继续作为产品形态; 源码链保留用于未来基线升级后重评"
+    },
+    {
+      "id": "F-0004",
+      "title": "真实客户端遥测契约（worklog/netstats/heartbeat）首次实测并落地",
+      "severity": "info",
+      "target": "OpenLumind gateway",
+      "evidence": "E-0013,E-0014",
+      "note": "H-0024；MSE 内侧 capture 拿明文形状"
+    },
+    {
+      "id": "F-0005",
+      "title": "兜底路由掩盖形状不匹配 ⇒ 新增显式路由守卫",
+      "severity": "medium",
+      "target": "local_brain_gateway/local_api.py",
+      "evidence": "E-0016",
+      "note": "H-0025；变异验证 exit1→还原 exit0"
+    },
+    {
+      "id": "F-0006",
+      "title": "capture 中间件 receive 不委托 ⇒ Starlette listen_for_disconnect 死转饿死事件循环",
+      "severity": "high",
+      "target": "local_brain_gateway/gateway.py",
+      "evidence": "E-0016",
+      "note": "H-0026；实测 CPU 100%→0.74%"
+    },
+    {
+      "id": "F-0007",
+      "title": "撤回 assemble 200/400 缺陷判断：400 来自本地负向测试而非客户端",
+      "severity": "info",
+      "target": "prior round conclusion",
+      "evidence": "E-0013",
+      "note": "H-0027；user-agent + body sha 定责"
     }
   ],
-  "status": "85%达成收口+浏览器V3(真实Chrome两轮)+handoff/store V3+源码链机械打通后回滚(0.14.7基线过老); 产品=官方0.14.31 bundle+patch; 移动端暂缓; 文档/日志全部沉淀"
+  "status": "85%目标收口后继续：本轮补上『真实客户端流量契约』这一最后缺口——MSE 内侧可选 capture（脱敏/重放/SSE 委托）、5 类遥测端点落地并实测落盘、UI 窗口截图实证本地超管/模型/Agent 态、显式路由守卫（变异验证）。撤回一条误判（assemble 400=本地负向测试）。全量 87 文件/345 断言/19 node=364 ALL GREEN。"
 }

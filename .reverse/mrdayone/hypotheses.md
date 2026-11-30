@@ -116,3 +116,20 @@
 ## H-0023 源码版(0.14.7基线)换装=功能倒退 (2026-11-30)
 - Test: 双构建+bootstrap注入+换装，网关全 200（机械层全通）；用户实测界面功能明显倒退（0.14.7 基线 vs 官方 0.14.31 bundle 差 85 模块）。
 - Status: CONFIRMED (回滚)。官方 bundle+patch 继续为产品形态；源码链保留待基线升级后重评。附带发现: unpack_final.py 槽位配对按官方二进制布局调，对新二进制提取错配（工具限制，以磁盘真身+行为为准）。
+
+## H-0024 真实客户端的遥测 POST 只带 x-mse-sid、不带 x-mse-q，响应被 MSE 封装 (2026-11-30)
+- Test: 网关加 MSE 内侧记录器（`_CaptureMiddleware`），重启 app 后抓 31 个请求。
+- Status: CONFIRMED。四条遥测（devices/heartbeat、desktop/heartbeat、desktop/worklog、desktop/netstats）均带 `x-mse-sid` + 密文 body，无 `x-mse-q`；GET /api/me、/api/models 属 MSE 豁免族（明文 + Authorization）。
+- Result: 形状固定——worklog `{client:{version,os,engine,locale,level}, events:[…]}`（89–90 KB/356 事件）；netstats `{version,samples:[{at,kind,outcome,total}],…}`（19.7 KB）；devices/heartbeat `{device,name,card:{level},control}`；desktop/heartbeat `{version}`。`client.level` 与 bundle `La(e)` 的 `retain!==false→full` 门控逐字吻合。
+
+## H-0025 兜底路由用 200 + 泛型对象会吞掉形状不匹配 (2026-11-30)
+- Test: 把真实 app 调用过的 11 个 (method,path) 做成结构性守卫：必须命中显式路由且排在 `/api/{path:path}` 之前；变异（worklog 路由改名）→ exit 1，还原 → exit 0。
+- Status: CONFIRMED（已落地守卫 `recon/localapi2/test_local_api_shapes.py`）。修复前 `/api/devices/heartbeat`、`/api/desktop/worklog`、`/api/desktop/netstats`、`/api/model-windows`、`/api/office-link/wanted` 全走兜底，客户端拿到的 `{"ok":true,"local":true}` 与真实契约无关。
+
+## H-0026 流量记录器的 receive 不委托会饿死事件循环 (2026-11-30)
+- Test: 首版 replay 在请求体之后一直返回空 `http.request`；跑 `recon/mse/*` 时网关整体卡死。`docker stats` 实测 CPU 100.01%，`/health` 超时，`curl` status=000。
+- Status: CONFIRMED（修复）。Starlette `StreamingResponse` 并行跑 `listen_for_disconnect`，它循环 `await receive()` 直到 `http.disconnect`；永不挂起的 receive 让该循环成为无让渡死转。修法=首次给记录体、之后 `await` 真实 receive；守卫 `test_receive_delegates_after_body`；重建后 CPU 0.74%，sealed GET/POST/SSE 全部通过。
+
+## H-0027 docker 日志计数不能定责调用者 (2026-11-30，证伪前一轮的判断)
+- Test: 前一轮据 `POST /api/ide/assemble` 的 25 对 200/400（间隔 4 ms、不同源端口）判为「客户端成对调用/缺陷」。抓包后看 user-agent 与 body：400 全部是 `python-httpx/0.29.0` + 2 字节 `{}`（sha256 `44136fa3…`），来自本地负向用例 `test_assemble_ignores_false_gzip_header`；真实客户端 assemble 是 83–123 KB gzip 明文、全部 200。
+- Status: CONFIRMED（撤回）。教训：日志 census 只证明「有请求」，定责必须靠 capture 的 user-agent/body/sha。

@@ -64,3 +64,31 @@
 - 模块等价度 **85% 达成**（行为级覆盖 ≈94%，加权 ≈84–85%；程序化核算 124 对齐模块 109 直接实现覆盖）。
 - 运行产品：官方 0.14.31 bundle + 全部注入修复；容器网关常驻；源码链保留待基线升级。
 - 移动端暂缓（用户指示）；mid_system/upstream_shape/chat_dialect 语义封顶；agent_pay/wallet/mail 按口径替换。
+
+---
+
+# 续二：真实客户端流量契约 + UI 实证（2026-11-30 晚，第三会话）
+
+## 会话目标
+85% 收口之后补最后一块缺证：**真实客户端发来的请求形状**与 **app 侧 UI 状态**。此前只有二进制证据与重建测试。
+
+## 时间线（按证据节点）
+1. **运行态探测（零改动）**：容器 `openlumind-local-brain` Up、`magpie:3425` Up、app PID 53757（20:23 重启）；网关日志显示 app 每分钟在打 `/api/*` 与 `/v1/chat/completions`。
+2. **首次全量**：`recon/run_all.sh` → 85 文件/332 断言/19 node=351，**clipboard 一条失败**；单跑 2/2 通过 → 判定为全局粘贴板争用（与并行 osascript 探测同时发生）。
+3. **定位 app 侧证据源**：`~/Library/WebKit/ai.openlumind/WebsiteData/Default/*/*/LocalStorage/localstorage.sqlite3`（UTF-16LE blob）——含 `michael-ide.work-log.queue`（143 KB/341 条，客户端自己的诊断日志）、`michael-ide.net-samples`、`michael_token`、`michael-ide.config-mirror` 等 63 键。
+4. **加 MSE 内侧记录器**：`_CaptureMiddleware`（env 开关、脱敏、精确重放）；首版 replay 不委托真实 receive → `recon/mse/*` 卡死、CPU 100%（H-0026），修复后 0.74%。
+5. **抓包取证**：重启 app → 12 秒内 31 个请求全 200，拿到 worklog 89 KB/356 事件、netstats 19.7 KB、两组 heartbeat 的真实 body；四条遥测只带 `x-mse-sid` 不带 `x-mse-q`（H-0024）。
+6. **服务端契约落地**：worklog/netstats 落盘 `sink/*.jsonl`（真实批次已落盘 90 KB/19.7 KB）、heartbeat 如实答、`model-windows`/`office-link/wanted` 空世界、`POST /api/i18n/pack` 回显。
+7. **显式路由守卫**：真实调用过的 11 个 (method,path) 必须命中显式路由且排在兜底之前；变异（worklog 改名）exit 1 → 还原 exit 0（H-0025）。
+8. **UI 实证**：`scripts/win_capture.swift`（dlsym 调 CGWindowListCreateImage，逐窗口、不抢焦点）抓到窗口 → `recon/appui/2026-11-30_app_ui_window.png`：本地超管 `.local`、`grok/grok-4.7@500k` + High Thinking、`Agent` 模式、真实对话带 token 脚注。
+9. **撤回误判**：复核 assemble 的 200/400 → 400 全部来自本地负向用例（`python-httpx`、body `{}`）；真实客户端 assemble 83–123 KB gzip、全 200（H-0027）。
+10. **clipboard 抖动修复**：AppleScript 争用重试（3 次、250 ms）+ `last_error()` 诊断；新增两条测试（瞬时失败重试成功、持续失败仍失败）。
+
+## 提交链
+`capture2` → `localapi2` → `clipboard` → `docs`（详见本轮 commit）。
+
+## 最终状态
+- 全量 **87 文件 / 345 断言 / 19 node / combined 364 ALL GREEN**。
+- 网关：记录器默认关闭；开启时 CPU 0.74%，sealed GET/POST/SSE 全通过。
+- 真实客户端：启动 31 请求全 200，遥测批次实测落盘；UI 截图实证登录态/模型/模式。
+- 未证遗留：worklog 队列为何仍增长（`e.ok` 之外还有一层）、model-windows/office-link 响应字段名、窗口标题品牌串（`temp — Mr. Day One`）、localStorage 配额压力。
