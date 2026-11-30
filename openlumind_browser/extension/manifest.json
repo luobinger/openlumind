@@ -1,0 +1,35 @@
+{
+  "action": {
+    "default_icon": {
+      "16": "icons/16.png",
+      "32": "icons/32.png"
+    },
+    "default_popup": "popup.html",
+    "default_title": "Mr. Day One"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "description": "OpenLumind: let the local AI act in your own browser.",
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "icons": {
+    "128": "icons/128.png",
+    "16": "icons/16.png",
+    "32": "icons/32.png",
+    "48": "icons/48.png"
+  },
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAp+v67cOYuvRGMl/bhA35ConEyLmUqRAI57q+Fjr49zmiJQAp217qeJSLzFydz+YFbpqATEOaDbYF7gLTDRQzd2xfbIUSJ76R2qoqx/Y2Xm+2MjNn0JqfzjysQAEI9b2cCVh5PrborIZp6zJHPSnZBrcv+JwrV69ypRIiOXuq7m7Vv/ZOtMxOoM416I6Qf82itjFjWbP9dKO3uGb3aG79bGrWB2G1EFcNaIaAanc3LB3CGas2+hLFEbpGlj+Y44XjqMtYvWYX1Z6G0zjxHYDQ8INkk5hVRKPU33ynKvKO5NstzTQWusARu/RY5SR65d8biHSpUhGh0hQLvqKdMHj4vQIDAQAB",
+  "manifest_version": 3,
+  "minimum_chrome_version": "116",
+  "name": "OpenLumind Browser",
+  "permissions": [
+    "debugger",
+    "tabs",
+    "tabGroups",
+    "nativeMessaging",
+    "alarms"
+  ],
+  "version": "1.0.0"
+}

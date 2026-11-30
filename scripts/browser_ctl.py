@@ -1,0 +1,38 @@
+#!/usr/bin/env python3
+"""Control OpenLumind's browser extension through the native-host TCP bridge.
+
+Examples:
+  python scripts/browser_ctl.py status
+  python scripts/browser_ctl.py tabs.list
+  python scripts/browser_ctl.py dbg.send '{"tabId":7,"method":"Runtime.evaluate","params":{"expression":"1+1"}}'
+"""
+import json
+import socket
+import sys
+
+PORT = 48630
+
+
+def main():
+    if len(sys.argv) < 2:
+        print(__doc__)
+        return 2
+    op = sys.argv[1]
+    args = json.loads(sys.argv[2]) if len(sys.argv) > 2 else {}
+    cmd = {"op": op, "args": args} if op not in ("status", "events") else {"op": op}
+    s = socket.create_connection(("127.0.0.1", PORT), timeout=30)
+    s.sendall(json.dumps(cmd).encode() + b"\n")
+    data = b""
+    while True:
+        chunk = s.recv(65536)
+        if not chunk:
+            break
+        data += chunk
+        if b"\n" in data:
+            break
+    print(json.dumps(json.loads(data.split(b"\n", 1)[0]), ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
