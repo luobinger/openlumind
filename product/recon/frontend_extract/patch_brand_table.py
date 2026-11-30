@@ -27,7 +27,8 @@ import re
 import sys
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))  # product/
-MAIN_GLOB = os.path.join(ROOT, "app", "dist", "assets", "main-*.js")
+DIST = os.environ.get("OPENLUMIND_DIST") or os.path.join(ROOT, "app", "dist")
+MAIN_GLOB = os.path.join(DIST, "assets", "main-*.js")
 OLD = "Mr. Day One"
 NEW = "OpenLumind"
 

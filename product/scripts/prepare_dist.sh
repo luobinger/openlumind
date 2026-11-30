@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Make `product/app/dist` buildable: apply every patch the shipped client needs,
+# then verify each one. This exists because `app/dist` is gitignored: the patched
+# state lives only on disk, and forgetting one script (the brand string lives in
+# the obfuscator's string table, not in the i18n pack) silently ships a regression.
+#
+#   product/scripts/prepare_dist.sh            # apply + verify
+#   product/scripts/prepare_dist.sh --check    # verify only (CI / pre-commit)
+#   OPENLUMIND_DIST=/tmp/dist product/scripts/prepare_dist.sh   # any copy
+#
+# Steps (all idempotent):
+#   1. MSE exemption list  — /api/ide/assemble, /v1/models, /api/models, /api/me
+#   2. brand, text level   — index.html + every dist html + every dist asset js
+#   3. brand, string table — obfuscator array (custom base64), e.g. " — Mr. Day One"
+#   4. bootstrap           — copy recon/frontend_extract/ol_bootstrap.js into assets/
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+DIST="${OPENLUMIND_DIST:-$ROOT/product/app/dist}"
+PY="$ROOT/product/local_brain_gateway/.venv/bin/python"
+PATCHES="$ROOT/product/recon/frontend_extract"
+MODE="apply"
+[ "${1:-}" = "--check" ] && MODE="check"
+
+say() { printf '[prepare_dist] %s\n' "$*"; }
+die() { printf '[prepare_dist] ERROR: %s\n' "$*" >&2; exit 1; }
+
+[ -d "$DIST/assets" ] || die "no $DIST/assets — extract the official frontend first (recon/frontend_extract/unpack_final.py)"
+command -v node >/dev/null || die "node not found (needed for node --check)"
+
+if [ "$MODE" = "apply" ]; then
+  say "1/4 MSE exemption list"
+  OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_mse_exempt.py"
+  say "2/4 brand (text)"
+  OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_brand.py" | tail -1
+  say "3/4 brand (obfuscator string table)"
+  OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_brand_table.py" | tail -1
+  say "4/4 bootstrap"
+  cp "$PATCHES/ol_bootstrap.js" "$DIST/assets/ol_bootstrap.js"
+  say "bootstrap copied ($(wc -c < "$DIST/assets/ol_bootstrap.js" | tr -d ' ') bytes)"
+fi
+
+say "verify"
+# 1) MSE exemptions present in the shipped i18n chunk
+I18N="$DIST/assets/i18n-Zx_10Oc8.js"
+[ -f "$I18N" ] || die "missing $(basename "$I18N")"
+grep -q 'e===\`/api/ide/assemble\`' "$I18N" || die "i18n chunk lacks the MSE exemption patch"
+# 2) brand text
+OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_brand.py" --check >/dev/null || die "official brand still in dist text"
+# 3) brand in the obfuscator table
+OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_brand_table.py" --check >/dev/null || die "official brand still in the obfuscator string table"
+# 4) bootstrap: present, identical to source, parses
+cmp -s "$PATCHES/ol_bootstrap.js" "$DIST/assets/ol_bootstrap.js" || die "dist bootstrap differs from recon/frontend_extract/ol_bootstrap.js"
+node --check "$DIST/assets/ol_bootstrap.js" || die "bootstrap has a syntax error (this exact failure shipped once: H-0028)"
+# 5) shell wiring
+grep -q '/assets/ol_bootstrap.js' "$DIST/index.html" || die "index.html does not load the bootstrap"
+grep -q '<title>OpenLumind</title>' "$DIST/index.html" || die "index.html title is not the local brand"
+
+say "OK — $DIST is buildable ($MODE)"
