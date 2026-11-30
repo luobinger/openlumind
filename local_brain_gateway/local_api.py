@@ -11,14 +11,11 @@ Shapes are best-effort local stubs; refine per feature when running the real UI.
 from __future__ import annotations
 import os
 import local_skills
+import local_admin
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
-LOCAL_USER = {
-    "id": "local", "email": "local@openlumind", "name": "Local",
-    "plan": "local", "member": True, "premium_unlocked": True,
-    "credits_cents": 0, "team": None, "avatar": None,
-}
+LOCAL_USER = local_admin.ADMIN
 
 
 def install(app):
@@ -34,8 +31,7 @@ def install(app):
         return {"ok": True, "sent": True, "cooldown": 0}
 
     async def _login(_req: Request):
-        return {"ok": True, "token": "local-token", "access_token": "local-token",
-                "user": LOCAL_USER, "me": LOCAL_USER}
+        return local_admin.auth_response()
 
     for path in ("/api/auth/login", "/api/auth/verify-code", "/api/auth/register",
                  "/api/auth/exchange", "/api/auth/refresh"):

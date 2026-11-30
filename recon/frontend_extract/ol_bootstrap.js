@@ -9,7 +9,7 @@
   var LOCAL = 'http://127.0.0.1:8787';
   var OFFICIAL = /(^|\/\/)(code|cn|direct)\.mrday\.one($|\/)/i;
   try { localStorage.setItem('michael_api', LOCAL); } catch (e) {}
-  try { localStorage.setItem('michael_token', 'local-token'); } catch (e) {}
+  try { localStorage.setItem('michael_token', 'openlumind-superadmin-local'); } catch (e) {}
   try {
     if (!localStorage.getItem('michael_custom_models_v1')) {
       localStorage.setItem('michael_custom_models_v1', JSON.stringify([{

@@ -15,6 +15,7 @@ def test_bootstrap_runs_before_main_and_rewrites_official_domains():
     assert 0 <= inject < main, "bootstrap must be injected before the main bundle"
     assert "(code|cn|direct)" in boot and "mrday.one" in boot, "bootstrap must rewrite official hosts"
     assert "michael_token" in boot and "michael_api" in boot
+    assert "openlumind-superadmin-local" in boot, "bootstrap must seed the built-in admin token"
 
 def test_gateway_full_prompts_and_local_skills():
     gw = _read("local_brain_gateway/gateway.py")
@@ -23,6 +24,7 @@ def test_gateway_full_prompts_and_local_skills():
     assert 'py_path = os.path.join' not in gw  # no hidden path dependency
     assert "local_skills.list_skills()" in la, "skills must come from local SKILL.md files"
     assert '{"skills": []}' not in la, "empty cloud-style skills stub still present"
+    assert "local_admin.ADMIN" in la, "/api/me and auth must come from built-in local admin"
 
 def test_brain_injects_tools_without_header():
     brain_src = _read("local_brain_gateway/brain.py")
