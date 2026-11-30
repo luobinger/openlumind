@@ -36,6 +36,32 @@
     invoke = wrapped2;
   }
 
+  // Force visible account state. The 0.14.31 bundle has several cached login
+  // paths; a stale settings dropdown used to keep showing "未登录" even after
+  // /api/me returned a valid local admin. Re-assert it from the same token.
+  function forceLoginUI() {
+    var admin = 'OpenLumind Super Admin';
+    var email = 'admin@openlumind.local';
+    var name = document.querySelector('.settings-dropdown__name');
+    if (name) {
+      if (name.textContent !== admin) name.textContent = admin;
+      name.removeAttribute('data-i18n');
+      name.title = email;
+    }
+    var hint = document.querySelector('.settings-dropdown__hint');
+    if (hint) {
+      if (hint.textContent !== '已登录 · 本地超级管理员') hint.textContent = '已登录 · 本地超级管理员';
+      hint.removeAttribute('data-i18n');
+      hint.title = 'OpenLumind 本地超级管理员';
+    }
+    var header = document.querySelector('.settings-dropdown__header');
+    if (header) header.dataset.action = 'profile';
+    ['profileBtn', 'billingBtn', 'logoutBtn'].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el) el.hidden = false;
+    });
+  }
+
   function mode() { try { return localStorage.getItem(KEY) || 'computer'; } catch (e) { return 'computer'; } }
   function setMode(m) { try { localStorage.setItem(KEY, m); } catch (e) {} render(); }
 
@@ -125,6 +151,7 @@
   }
   var iv = setInterval(function () {
     if (!document.body) return;
+    forceLoginUI();
     render();
     if (mode() !== 'agent' || !invoke) return;
     var busy = userBusy();

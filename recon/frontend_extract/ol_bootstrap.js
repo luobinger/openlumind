@@ -8,8 +8,19 @@
 (function () {
   var LOCAL = 'http://127.0.0.1:8787';
   var OFFICIAL = /(^|\/\/)(code|cn|direct)\.mrday\.one($|\/)/i;
+  var TOKEN = 'openlumind-superadmin-local';
   try { localStorage.setItem('michael_api', LOCAL); } catch (e) {}
-  try { localStorage.setItem('michael_token', 'openlumind-superadmin-local'); } catch (e) {}
+  try { localStorage.setItem('michael_token', TOKEN); } catch (e) {}
+  try {
+    var cfgKey = 'michael-ide.config-mirror';
+    var cfg = {};
+    try { cfg = JSON.parse(localStorage.getItem(cfgKey) || '{}') || {}; } catch (e) {}
+    cfg.baseUrl = LOCAL;
+    cfg.apiKey = TOKEN;
+    cfg.gatewayApiKey = TOKEN;
+    cfg.providerMode = 'gateway';
+    localStorage.setItem(cfgKey, JSON.stringify(cfg));
+  } catch (e) {}
   try {
     if (!localStorage.getItem('michael_custom_models_v1')) {
       localStorage.setItem('michael_custom_models_v1', JSON.stringify([{

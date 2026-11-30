@@ -23,11 +23,15 @@ def find_localstorage():
     return None
 
 
+ADMIN_TOKEN = "openlumind-superadmin-local"
+
+
 def seed_settings(gateway, model, group="magpie"):
     p = os.path.join(APPDATA, "settings.json")
     d = json.load(open(p)) if os.path.exists(p) else {}
     ai = d.setdefault("ai-config", {})
     ai.update({"baseUrl": gateway, "providerMode": "gateway",
+               "apiKey": ADMIN_TOKEN, "gatewayApiKey": ADMIN_TOKEN,
                "model": "custom:magpie-local", "gatewayModel": "custom:magpie-local",
                "modelGroup": group})
     os.makedirs(APPDATA, exist_ok=True)
@@ -43,7 +47,16 @@ def seed_localstorage(db, group, model, gateway, key):
                "reportedContext": 400000}]
     def put(k, v): con.execute("INSERT OR REPLACE INTO ItemTable(key,value) VALUES(?,?)", (k, v.encode("utf-16-le")))
     put("michael_custom_models_v1", json.dumps(models, ensure_ascii=False))
-    put("michael_token", "openlumind-superadmin-local")
+    put("michael_token", ADMIN_TOKEN)
+    put("michael_api", gateway)
+    try:
+        cfg = json.loads(con.execute("select value from ItemTable where key='michael-ide.config-mirror'").fetchone()[0].decode("utf-16-le"))
+    except Exception:
+        cfg = {}
+    cfg.update({"baseUrl": gateway, "apiKey": ADMIN_TOKEN, "gatewayApiKey": ADMIN_TOKEN,
+                "providerMode": "gateway", "model": "custom:magpie-local",
+                "gatewayModel": "custom:magpie-local", "modelGroup": group})
+    put("michael-ide.config-mirror", json.dumps(cfg, ensure_ascii=False))
     con.commit(); con.close()
 
 
