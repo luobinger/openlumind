@@ -324,7 +324,7 @@ mod tests {
         let (answer, usage) = sse_answer(raw);
         assert!(answer.contains("进展: 好"));
         assert!(answer.contains("证据: tests"));
-        assert_eq!(usage.and_then(|u| u.get("prompt_tokens")).and_then(Value::as_u64), Some(10));
+        assert_eq!(usage.and_then(|u| u.get("prompt_tokens").and_then(Value::as_u64)), Some(10));
     }
     #[test] fn progress_parser_rejects_empty_evidence() {
         let (claimed, evidence) = progress_from_turn("进展: 已写文件\n证据: tests pass\n下一步: 继续");
