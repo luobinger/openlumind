@@ -1,0 +1,67 @@
+#!/usr/bin/env python3
+"""Seed OpenLumind bottom-layer config so a custom model works WITHOUT login.
+
+Writes:
+- ~/Library/Application Support/ai.openlumind/settings.json  ai-config (baseUrl=local gateway, providerMode=gateway, model)
+- WKWebView localStorage (localstorage.sqlite3):
+    michael_custom_models_v1  -> [{id:"custom:magpie-local", group, name, baseUrl, apiKey, protocol}]
+    michael_token             -> local-token   (so UI considers itself logged in via /api/me)
+
+Run once with the app closed. Idempotent. Args: --model, --gateway, --group, --key, --upstream-direct.
+"""
+import argparse, glob, json, os, sqlite3, sys
+
+APPDATA = os.path.expanduser("~/Library/Application Support/ai.openlumind")
+
+
+def find_localstorage():
+    pats = [os.path.expanduser("~/Library/WebKit/ai.openlumind/**/LocalStorage/localstorage.sqlite3")]
+    for pat in pats:
+        hits = glob.glob(pat, recursive=True)
+        if hits:
+            return hits[0]
+    return None
+
+
+def seed_settings(gateway, model):
+    p = os.path.join(APPDATA, "settings.json")
+    d = json.load(open(p)) if os.path.exists(p) else {}
+    ai = d.setdefault("ai-config", {})
+    ai.update({"baseUrl": gateway, "providerMode": "gateway",
+               "model": model, "gatewayModel": model})
+    os.makedirs(APPDATA, exist_ok=True)
+    json.dump(d, open(p, "w"), ensure_ascii=False, indent=2)
+    return p, ai
+
+
+def seed_localstorage(db, group, model, gateway, key):
+    con = sqlite3.connect(db)
+    con.execute("CREATE TABLE IF NOT EXISTS ItemTable (key TEXT UNIQUE ON CONFLICT REPLACE, value BLOB NOT NULL ON CONFLICT FAIL)")
+    models = [{"id": "custom:magpie-local", "group": group, "name": model,
+               "baseUrl": gateway, "apiKey": key, "protocol": "openai"}]
+    def put(k, v): con.execute("INSERT OR REPLACE INTO ItemTable(key,value) VALUES(?,?)", (k, v.encode("utf-16-le")))
+    put("michael_custom_models_v1", json.dumps(models, ensure_ascii=False))
+    put("michael_token", "local-token")
+    con.commit(); con.close()
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--gateway", default="http://127.0.0.1:8787")
+    ap.add_argument("--model", default="grok/grok-4.7@500k")
+    ap.add_argument("--group", default="magpie")
+    ap.add_argument("--key", default="magpie")
+    a = ap.parse_args()
+    sp, ai = seed_settings(a.gateway, a.model)
+    print("settings:", sp, "ai-config:", ai)
+    db = find_localstorage()
+    if not db:
+        print("!! localstorage.sqlite3 not found — 先启动一次 OpenLumind.app 生成它，再运行本脚本。")
+        return 1
+    seed_localstorage(db, a.group, a.model, a.gateway, a.key)
+    print("localStorage seeded:", db)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
