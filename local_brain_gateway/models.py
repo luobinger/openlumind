@@ -12,7 +12,7 @@ from typing import Any
 APPDATA = os.environ.get("OPENLUMIND_APPDATA", os.path.expanduser("~/Library/Application Support/ai.openlumind"))
 STORE = os.environ.get("OPENLUMIND_MODELS_JSON", os.path.join(APPDATA, "custom-models.json"))
 
-PROVIDERS = {"openai", "anthropic", "xai"}
+PROVIDERS = {"openai", "anthropic", "xai", "xai_responses"}
 
 DEFAULT_MODEL = {
     "id": "custom:magpie-local",
@@ -54,17 +54,31 @@ def update_model(model: dict) -> dict:
     if not str(model.get("baseUrl") or "").strip():
         raise ValueError("baseUrl required")
     proto = str(model.get("protocol") or "openai").strip().lower()
+    if proto == "xai":
+        # modelctl/UI legacy alias; the wire name is xai_responses and gateway
+        # routes via protocol_wire.wire_of, which only knows that spelling.
+        proto = "xai_responses"
     if proto not in PROVIDERS:
         proto = "openai"
     item = {
         "id": mid if mid.startswith("custom:") else "custom:" + mid,
         "group": str(model.get("group") or "自定义模型").strip(),
         "name": str(model.get("name") or model.get("id") or "").strip(),
-        "baseUrl": "http://127.0.0.1:8787",  # local-only invariant
+        "baseUrl": "http://127.0.0.1:8787",  # client-facing invariant: always the local gateway
         "apiKey": str(model.get("apiKey") or ""),
         "protocol": proto,
         "reportedContext": int(model.get("reportedContext") or 200000),
     }
+    # Real upstream, stored server-side only. The client-facing /api/custom-models
+    # view redacts these (redact()), so the relay key never reaches the renderer.
+    # Empty upstreamBase/Key means "fall back to gateway env UPSTREAM_*" — that is
+    # how the seeded magpie entry keeps working without any upstream pinned.
+    ub = str(model.get("upstreamBase") or "").strip()
+    uk = str(model.get("upstreamKey") or "").strip()
+    if ub:
+        item["upstreamBase"] = ub
+    if uk:
+        item["upstreamKey"] = uk
     replaced = False
     for i, old in enumerate(data["items"]):
         if old.get("id") == item["id"]:
@@ -100,3 +114,28 @@ def active_model() -> dict:
         if m.get("id") == data.get("active"):
             return m
     return data["items"][0] if data["items"] else dict(DEFAULT_MODEL)
+
+
+def find_by_name(name: str) -> dict | None:
+    """Registry lookup for the gateway forwarder: match the *displayed* model
+    name (what the client puts in body.model), not the custom: selector id —
+    by the time the request arrives, _readyAiConfig has already swapped the id
+    for the upstream-visible name."""
+    if not name:
+        return None
+    for m in _load_unlocked()["items"]:
+        if m.get("name") == name:
+            return m
+    return None
+
+
+def redact(item: dict) -> dict:
+    """Client-facing view: upstream relay credentials never leave the gateway."""
+    out = {k: v for k, v in item.items() if k not in ("upstreamBase", "upstreamKey")}
+    out["hasUpstream"] = bool(item.get("upstreamBase"))
+    return out
+
+
+def redacted_list() -> dict:
+    data = _load_unlocked()
+    return {"items": [redact(m) for m in data["items"]], "active": data.get("active")}

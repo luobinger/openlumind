@@ -15,10 +15,15 @@ def main():
     add = sub.add_parser("add")
     add.add_argument("--id", required=True)
     add.add_argument("--name", required=True)
-    add.add_argument("--protocol", default="openai", choices=["openai", "anthropic", "xai"])
+    add.add_argument("--protocol", default="openai",
+                     choices=["openai", "anthropic", "xai", "xai_responses"])
     add.add_argument("--key", default="magpie")
     add.add_argument("--group", default="自定义模型")
     add.add_argument("--context", type=int, default=200000)
+    add.add_argument("--upstream-base", default="",
+                     help="real relay endpoint; empty = gateway env UPSTREAM_BASE")
+    add.add_argument("--upstream-key", default="",
+                     help="real relay key, stored server-side only; empty = env UPSTREAM_KEY")
     use = sub.add_parser("use"); use.add_argument("id")
     rm = sub.add_parser("remove"); rm.add_argument("id")
     a = ap.parse_args()
@@ -29,8 +34,9 @@ def main():
     elif a.cmd == "add":
         m = models.update_model({"id": a.id, "name": a.name, "apiKey": a.key, "group": a.group,
                                  "protocol": a.protocol, "reportedContext": a.context,
-                                 "baseUrl": "http://127.0.0.1:8787"})
-        print(json.dumps(m, ensure_ascii=False, indent=2))
+                                 "baseUrl": "http://127.0.0.1:8787",
+                                 "upstreamBase": a.upstream_base, "upstreamKey": a.upstream_key})
+        print(json.dumps(models.redact(m), ensure_ascii=False, indent=2))
     elif a.cmd == "use":
         print(json.dumps(models.set_active(a.id), ensure_ascii=False, indent=2))
     elif a.cmd == "remove":

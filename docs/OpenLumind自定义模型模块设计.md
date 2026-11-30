@@ -64,6 +64,13 @@
 已实现：种子写入、默认管理员、提示词/工具全量、SSE 流式、MSE 服务端、协议三路径、真实上游测试、官方域名前端改写与 prompt-load 兜底。
 已落地：`local_brain_gateway/models.py` 提供 mdo 兼容模型注册表；`/api/custom-models` 提供 list/upsert/active/delete；`scripts/modelctl.py` 提供 `list/add/use/active/remove`。所有条目 baseUrl 被强制归一到 `http://127.0.0.1:8787`，保持本地大脑注入。`/api/models` 与 `/v1/chat/completions` 已按 active model 映射显示名/上游模型。
 
+### 8.1 注册表接入转发链（2026-11-30 第二轮）
+此前注册表是空壳：CRUD 端点写 JSON，但转发链只读 env/`x-ide-byo-*` 头。本轮接通：
+- `gateway._resolve_route(model, headers)`：BYO 头 > 注册表按显示名精确匹配（`models.find_by_name`）> active 条目 > env 回退。条目新增 `upstreamBase/upstreamKey`（仅存服务端，`models.redact()` 保证 `/api/custom-models` 永不回传中转密钥，仅回 `hasUpstream` 布尔）。
+- 协议翻译：wire≠openai 时请求经 `protocol_wire.translate_request` 翻译（anthropic system 为 block 数组），响应流式走既有 Decoder，非流式新增 `recon/protocol/protocol_nonstream.py`（anthropic message / xai responses → OpenAI 形状，6 测试）。`xai` 别名在注册表写入时归一为 `xai_responses`。
+- `modelctl add` 增 `--upstream-base/--upstream-key`。
+- 端到端实测：mock anthropic 上游（校验 system>500 字符）→ 网关翻译 → 解回 OpenAI 形状（content+reasoning_content+usage）全通；openai/magpie 路径回归不变。全量 289 ALL GREEN。
+
 ## 9. 2026-11-30 终态补录
 - OpenAI 兼容发现端点：`GET /v1/models`、`GET /models` 返回 `{object:"list", data:[active model]}`，设置面板探测不再走空端点。
 - `/api/ide/assemble`：返回完整 system + 原消息，`x_ide_k` 原样保留；支持 gzip magic 解包，前端 MSE 层对该路径 exempt。

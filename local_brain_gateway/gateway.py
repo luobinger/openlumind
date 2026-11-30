@@ -15,6 +15,9 @@ import models as model_registry
 import sys
 import asyncio
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "recon", "mse"))
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "recon", "protocol"))
+import protocol_wire as P
+import protocol_nonstream as PN
 import mse_server
 import json
 
@@ -35,6 +38,24 @@ app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=False,
 
 def _upstream(headers):
     return (headers.get("x-ide-byo-base") or UPSTREAM_BASE).rstrip("/"), (headers.get("x-ide-byo-key") or UPSTREAM_KEY)
+
+
+def _resolve_route(model_name, headers):
+    """Full upstream route for one request: (wire, base, key).
+
+    Priority: client BYO headers (https relays via gateway relay) > registry
+    entry matching the displayed model name > registry active entry > env.
+    The registry path is what makes entries added with an upstreamBase real:
+    before this, /api/custom-models wrote JSON nothing ever read back.
+    """
+    if headers.get("x-ide-byo-base"):
+        proto = headers.get("x-ide-byo-proto") or "openai"
+        return P.wire_of(proto), headers["x-ide-byo-base"].rstrip("/"), headers.get("x-ide-byo-key") or UPSTREAM_KEY
+    entry = model_registry.find_by_name(model_name) or model_registry.active_model()
+    wire = P.wire_of(entry.get("protocol") or "openai")
+    base = (entry.get("upstreamBase") or UPSTREAM_BASE).rstrip("/")
+    key = entry.get("upstreamKey") or UPSTREAM_KEY
+    return wire, base, key
 
 @app.api_route("/health", methods=["GET", "HEAD"])
 def health():
@@ -128,21 +149,65 @@ async def chat(request: Request):
     body = brain.prepare(body, h)
     requested = str(h.get("x-ide-byo-model") or body.get("model") or UPSTREAM_MODEL)
     if requested.startswith("custom:"):
-        m = model_registry.active_model()
-        requested = m.get("name") or UPSTREAM_MODEL
+        requested = model_registry.active_model().get("name") or UPSTREAM_MODEL
+    wire, base, key = _resolve_route(requested, h)
     body["model"] = requested
-    base, key = _upstream(h); url = base + "/chat/completions"
+    if wire != P.OPENAI:
+        # Request side: OpenAI shape from brain.prepare → upstream wire. Response
+        # side decodes back below. This is what makes an anthropic/xai registry
+        # entry speak its real protocol instead of 404ing /chat/completions.
+        body = P.translate_request(wire, body)
+    url = P.endpoint_url(wire, base)
+    auth = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
+    if wire == P.ANTHROPIC:
+        auth = {"Content-Type": "application/json"}
+        for k, v in P.extra_auth_headers(wire, key):
+            auth[k] = v
     stream = bool(body.get("stream"))
     client = httpx.AsyncClient(timeout=None, trust_env=os.environ.get('GATEWAY_TRUST_ENV','0')!='0')
-    req = client.build_request("POST", url, json=body,
-        headers={"Authorization": f"Bearer {key}", "Content-Type":"application/json"})
+    req = client.build_request("POST", url, json=body, headers=auth)
     if not stream:
         r = await client.send(req); await client.aclose()
+        if wire != P.OPENAI and r.status_code == 200:
+            try:
+                decoded = PN.decode_response(wire, r.json(), requested)
+                return JSONResponse(decoded)
+            except Exception:
+                pass  # undecodable body: relay it raw rather than fabricating an error
         return Response(content=r.content, status_code=r.status_code, media_type=r.headers.get("content-type"))
     async def gen():
         r = await client.send(req, stream=True)
         try:
-            async for chunk in r.aiter_raw(): yield chunk
+            if wire == P.OPENAI:
+                async for chunk in r.aiter_raw(): yield chunk
+                return
+            decoder = P.for_wire(wire)
+            buf = b""
+            async for chunk in r.aiter_raw():
+                buf += chunk
+                while True:
+                    cut = None
+                    i = buf.find(b"\n\n")
+                    j = buf.find(b"\r\n\r\n")
+                    for pos, ln in ((i, 2), (j, 4)):
+                        if pos is not None and pos >= 0 and (cut is None or pos < cut[0]):
+                            cut = (pos, ln)
+                    if cut is None: break
+                    block, buf = buf[:cut[0]+cut[1]], buf[cut[0]+cut[1]:]
+                    for line in block.decode("utf-8", "replace").splitlines():
+                        s = line.strip()
+                        if not s.startswith("data:"): continue
+                        data = s[5:].strip()
+                        if not data or data == "[DONE]": continue
+                        try:
+                            ev = json.loads(data)
+                        except Exception: continue
+                        for out in decoder.push_event(ev):
+                            yield f"data: {json.dumps(out, ensure_ascii=False)}\n\n".encode()
+            if not decoder.complete:
+                for out in decoder._finish():
+                    yield f"data: {json.dumps(out, ensure_ascii=False)}\n\n".encode()
+            yield b"data: [DONE]\n\n"
         finally:
             await r.aclose(); await client.aclose()
     return StreamingResponse(gen(), media_type="text/event-stream")
