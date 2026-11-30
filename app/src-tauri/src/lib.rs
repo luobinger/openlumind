@@ -42,6 +42,7 @@ mod office_xlsx;
 mod openlumind_ext;
 mod openlumind_ext2;
 mod openlumind_ext3;
+mod openlumind_ext4;
 mod process_util;
 // 自定义模型的上游线协议翻译（openai / anthropic / xai_responses）。
 mod protocol;
@@ -559,6 +560,10 @@ pub fn run() {
             openlumind_ext3::ol3_text_encoding_detect,
             openlumind_ext3::ol3_coalesce,
             openlumind_ext3::ol3_registry_active,
+            openlumind_ext4::ol4_clamp_region,
+            openlumind_ext4::ol4_split_args,
+            openlumind_ext4::ol4_normalize_root,
+            openlumind_ext4::ol4_stale_copies,
         ])
         .build(tauri::generate_context!())
         .expect("error while building OpenLumind")

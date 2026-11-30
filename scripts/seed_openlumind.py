@@ -28,7 +28,8 @@ def seed_settings(gateway, model):
     d = json.load(open(p)) if os.path.exists(p) else {}
     ai = d.setdefault("ai-config", {})
     ai.update({"baseUrl": gateway, "providerMode": "gateway",
-               "model": model, "gatewayModel": model})
+               "model": "custom:magpie-local", "gatewayModel": "custom:magpie-local",
+               "modelGroup": group})
     os.makedirs(APPDATA, exist_ok=True)
     json.dump(d, open(p, "w"), ensure_ascii=False, indent=2)
     return p, ai
@@ -38,7 +39,8 @@ def seed_localstorage(db, group, model, gateway, key):
     con = sqlite3.connect(db)
     con.execute("CREATE TABLE IF NOT EXISTS ItemTable (key TEXT UNIQUE ON CONFLICT REPLACE, value BLOB NOT NULL ON CONFLICT FAIL)")
     models = [{"id": "custom:magpie-local", "group": group, "name": model,
-               "baseUrl": gateway, "apiKey": key, "protocol": "openai"}]
+               "baseUrl": gateway, "apiKey": key, "protocol": "openai",
+               "reportedContext": 400000}]
     def put(k, v): con.execute("INSERT OR REPLACE INTO ItemTable(key,value) VALUES(?,?)", (k, v.encode("utf-16-le")))
     put("michael_custom_models_v1", json.dumps(models, ensure_ascii=False))
     put("michael_token", "local-token")
