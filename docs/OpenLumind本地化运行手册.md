@@ -56,3 +56,13 @@ cd local_brain_gateway
 - `scripts/point_app_to_local.py --apply` 写入 settings.json（备份 `settings.json.bak-localbrain-1795993767`），5 条自定义模型 baseUrl=`http://127.0.0.1:8787/v1`。
 - 本地网关 `local_brain_gateway/run_local.sh` 在 127.0.0.1:8787 常驻；`/health` ok（142 工具/893 知识块）。
 - 重启 mdo 后，在客户端的自定义模型 `grok/grok-4.7@500k` 发消息：网关日志连续两条 `POST /v1/chat/completions 200 OK`（端口 56017/56027）——**真实 mdo 客户端 → 本地大脑 → 自定义模型** 端到端命中。
+
+## Docker 常驻模式（推荐）
+- `docker-compose.yml` 构建并常驻 `openlumind-local-brain`，重启策略 `unless-stopped`。
+- 宿主机只绑定 `127.0.0.1:8787 -> 容器 8787`；容器内监听 `0.0.0.0`，外部不可直接访问。
+- 容器内 `127.0.0.1` 指向容器自身；默认上游为 `http://host.docker.internal:3425/v1`，key/model 可用 `UPSTREAM_KEY` / `UPSTREAM_MODEL` 覆盖。
+- MSE 静态密钥与本地技能挂卷：`./runtime/local_brain:/data`，容器内 `OPENLUMIND_APPDATA=/data`、`OPENLUMIND_SKILLS_DIR=/data/skills`。
+- 命令：
+  - `./scripts/docker_gateway.sh start` 构建并启动，自动停掉占用 8787 的旧的宿主网关。
+  - `./scripts/docker_gateway.sh stop|restart|logs|status`。
+- 实测：容器 `/health` ok，26 prompts / 142 tools，聊天 `prompt_tokens=52516`，MSE 2/2，本地技能可读。
