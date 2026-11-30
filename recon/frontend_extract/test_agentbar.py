@@ -34,6 +34,15 @@ def test_job_and_inbox_are_wired():
     assert "ol8_inbox_poll" in src, "inbox polling not wired"
 
 
+def test_no_visible_agent_status_bar():
+    # mdo does not render an "AGENT asleep" overlay. A previous build created a
+    # fixed div and wrote status text into it; this guard catches that regression.
+    code = strip_comments(open(os.path.join(HERE, "ol_agentbar.js"), encoding="utf-8").read())
+    assert "ol-agentbar" not in code, "visible agent bar was reintroduced"
+    assert "ol-agentbar-btn" not in code, "visible agent button was reintroduced"
+    assert "'AGENT'" not in code and '"AGENT"' not in code, "status text overlay reintroduced"
+
+
 if __name__ == "__main__":
     imports = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     for fn in imports:

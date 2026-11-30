@@ -38,9 +38,31 @@
         var localUrl = url.replace(OFFICIAL, LOCAL);
         if (typeof input === 'string') input = localUrl;
         else { try { input = new Request(localUrl, input); } catch (e) {} }
+        url = localUrl;
+      }
+      // The 0.14.31 frontend retries /api/ide-prompts and shows a toast when the
+      // retry throws. The local gateway always has the full catalog; never let
+      // that retry turn into a user-visible "load failed".
+      if (url.indexOf('/api/ide-prompts') >= 0) {
+        return nativeFetch.call(this, input, init).catch(function () {
+          return fetchLocalPrompts();
+        });
       }
       return nativeFetch.call(this, input, init);
     };
+  }
+  var promptCache = null;
+  function fetchLocalPrompts() {
+    if (promptCache) return Promise.resolve(promptCache);
+    return nativeFetch(LOCAL + '/api/ide-prompts', { headers: { Authorization: 'Bearer openlumind-superadmin-local' } })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        promptCache = new Response(JSON.stringify(j), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' }
+        });
+        return promptCache;
+      });
   }
   // WebSocket / EventSource, if ever used by the old cloud UI, are redirected too.
   try {
@@ -50,5 +72,24 @@
       return protocols === undefined ? new NativeWS(url) : new NativeWS(url, protocols);
     };
     window.WebSocket.prototype = NativeWS.prototype;
+  } catch (e) {}
+  // The desktop bundle prefers Tauri IPC http_request. Return the same full
+  // catalog shape so neither channel can report "load failed".
+  try {
+    var rawInvoke = window.__TAURI_INVOKE__ || (window.__TAURI__ && window.__TAURI__.invoke);
+    if (rawInvoke) {
+      var guarded = function (cmd, args) {
+        if (cmd === 'http_request' && args && typeof args.url === 'string' && args.url.indexOf('/api/ide-prompts') >= 0) {
+          return fetchLocalPrompts().then(function (resp) {
+            return resp.text().then(function (body) {
+              return { status: 200, ok: true, status_text: 'OK', headers: {}, body: body, truncated: false, content_type: 'application/json', body_encoding: 'utf-8' };
+            });
+          });
+        }
+        return rawInvoke(cmd, args);
+      };
+      window.__TAURI_INVOKE__ = guarded;
+      if (window.__TAURI__) window.__TAURI__.invoke = guarded;
+    }
   } catch (e) {}
 })();
