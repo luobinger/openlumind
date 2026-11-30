@@ -18,6 +18,9 @@ PORT = int(os.environ.get("PORT", "8787"))
 
 app = FastAPI()
 
+from fastapi.middleware.cors import CORSMiddleware
+app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=False, allow_methods=["*"], allow_headers=["*"])
+
 def _upstream(headers):
     return (headers.get("x-ide-byo-base") or UPSTREAM_BASE).rstrip("/"), (headers.get("x-ide-byo-key") or UPSTREAM_KEY)
 
