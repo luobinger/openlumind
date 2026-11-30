@@ -85,7 +85,9 @@ async def ide_assemble(request: Request):
     to the original message index. Without this, it reports "load failed".
     """
     raw = await request.body()
-    if request.headers.get("content-encoding", "").lower() == "gzip":
+    # 0.14.31 forwards Content-Encoding:gzip inside the MSE header set even when
+    # the inner body is plain JSON (e.g. "{}"). Trust the bytes, not the header.
+    if raw[:2] == b"\x1f\x8b":
         import gzip
         raw = gzip.decompress(raw)
     body = json.loads(raw.decode("utf-8"))
