@@ -28,13 +28,21 @@ def rpc(op, args=None):
     try:
         cmd = {"op": op} if op in ("status", "events") else {"op": op, "args": args or {}}
         s.sendall(json.dumps(cmd).encode() + b"\n")
+        # CDP events (t:"ev") interleave with op responses on this socket —
+        # observed live: a DOM.setChildNodes event displaced a querySelector
+        # response mid-run. Read until a NON-event message arrives; events are
+        # the events channel's business (rpc("events")), not ours.
         data = b""
-        while b"\n" not in data:
-            chunk = s.recv(65536)
-            if not chunk:
-                break
-            data += chunk
-        return json.loads(data.split(b"\n", 1)[0])
+        while True:
+            while b"\n" not in data:
+                chunk = s.recv(65536)
+                if not chunk:
+                    raise RuntimeError("bridge closed mid-response")
+                data += chunk
+            line, data = data.split(b"\n", 1)
+            msg = json.loads(line)
+            if msg.get("t") != "ev":
+                return msg
     finally:
         s.close()
 
