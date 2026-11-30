@@ -5,7 +5,7 @@ Writes:
 - ~/Library/Application Support/ai.openlumind/settings.json  ai-config (baseUrl=local gateway, providerMode=gateway, model)
 - WKWebView localStorage (localstorage.sqlite3):
     michael_custom_models_v1  -> [{id:"custom:magpie-local", group, name, baseUrl, apiKey, protocol}]
-    michael_token             -> local-token   (so UI considers itself logged in via /api/me)
+    michael_token             -> openlumind-superadmin-local (built-in local super admin)
 
 Run once with the app closed. Idempotent. Args: --model, --gateway, --group, --key, --upstream-direct.
 """
@@ -43,7 +43,7 @@ def seed_localstorage(db, group, model, gateway, key):
                "reportedContext": 400000}]
     def put(k, v): con.execute("INSERT OR REPLACE INTO ItemTable(key,value) VALUES(?,?)", (k, v.encode("utf-16-le")))
     put("michael_custom_models_v1", json.dumps(models, ensure_ascii=False))
-    put("michael_token", "local-token")
+    put("michael_token", "openlumind-superadmin-local")
     con.commit(); con.close()
 
 

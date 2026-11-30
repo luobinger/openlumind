@@ -10,6 +10,7 @@ from fastapi import FastAPI, Request, Response
 from fastapi.responses import StreamingResponse, JSONResponse
 import brain
 import local_api
+import local_admin
 import sys
 import asyncio
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "recon", "mse"))
@@ -56,7 +57,7 @@ def ide_prompts(request: Request):
 
 @app.get("/api/me")
 def me():
-    return {"id":"local","email":"local@local","plan":"local","credits_cents":0,"premium_unlocked":True}
+    return local_admin.ADMIN
 
 @app.post("/v1/chat/completions")
 async def chat(request: Request):
