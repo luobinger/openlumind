@@ -99,7 +99,9 @@ mod tests {
         // and unwraps result — not just that a helper function exists.
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
-        std::env::set_var("OPENLUMIND_NM_CONTROL_PORT", port.to_string());
+        let port_str = port.to_string();
+        // EnvGuard serializes against all other env-mutating tests and restores on Drop.
+        let _env = crate::test_env::EnvGuard::set(&[("OPENLUMIND_NM_CONTROL_PORT", Some(&port_str))]);
         let h = thread::spawn(move || {
             let (s, _) = listener.accept().unwrap();
             let mut reader = BufReader::new(s.try_clone().unwrap());
@@ -113,7 +115,6 @@ mod tests {
         let out = call("tabs.list", json!({}), 5).unwrap();
         h.join().unwrap();
         assert_eq!(out["tabs"][0]["id"], 1);
-        std::env::remove_var("OPENLUMIND_NM_CONTROL_PORT");
     }
 
     #[test] fn control_addr_and_payload_shape() {
