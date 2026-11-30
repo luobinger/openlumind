@@ -61,6 +61,7 @@ OBSERVED = [
     ("POST", "/api/devices/heartbeat"), ("POST", "/api/desktop/heartbeat"),
     ("POST", "/api/desktop/worklog"), ("POST", "/api/desktop/netstats"),
     ("GET", "/api/model-windows"), ("GET", "/api/office-link/wanted"),
+    ("GET", "/api/devices"),
     ("GET", "/api/i18n/pack"), ("POST", "/api/i18n/pack"),
 ]
 
@@ -153,6 +154,10 @@ def test_captured_bodies_are_accepted_and_persisted():
         assert body["w"]["claude-sonnet-4-5"] == [200000], body["w"]
         assert body["e"]["claude-sonnet-4-5"] == ["low", "high"], body["e"]
         assert "no-window" not in body["w"], "a 0/tokenless report must not become a window"
+
+        # /api/devices: the client polls it; it must not fall back to the catch-all
+        r = c.get("/api/devices")
+        assert r.status_code == 200 and isinstance(r.json().get("devices"), list), r.text
 
         # /api/office-link/wanted: `wanted` is a JS truthiness gate, so [] would
         # be truthy and keep the office-link poller running forever.
