@@ -144,6 +144,24 @@
       "type": "runtime",
       "ref": "design/status/evidence/app_ui_20261201.png",
       "note": "app UI 快照：本地超管登录、4 个自定义模型、上下文环 20%、真实对话"
+    },
+    {
+      "id": "E-0021",
+      "type": "test",
+      "ref": "bash product/recon/run_offline.sh",
+      "note": "离线子集：停掉网关后 76 文件 / 331 断言 / 19 node = 350 全绿（证明不依赖运行态）"
+    },
+    {
+      "id": "E-0022",
+      "type": "test",
+      "ref": "bash product/recon/run_all.sh",
+      "note": "全量：94 文件 / 392 断言 / 19 node = 411 全绿"
+    },
+    {
+      "id": "E-0023",
+      "type": "runtime",
+      "ref": "design/status/evidence/app_ui_20261201.png",
+      "note": "UI 验收快照：本地超管、4 个自定义模型、上下文环 20%（≈100k/500k，契约生效）、真实对话"
     }
   ],
   "findings": [
@@ -275,7 +293,23 @@
       "target": "gateway local_api",
       "evidence": "E-0020",
       "note": "H-0034；字段名仍为假设"
+    },
+    {
+      "id": "F-0014",
+      "title": "CAP 清单需按源码复核：computer_lock 可从 ext6 源码移植",
+      "severity": "low",
+      "target": "openlumind_core/recount.py",
+      "evidence": "E-0021",
+      "note": "H-0035；CAP 缩到 11 项并加类别，recount2 新增两条守卫"
+    },
+    {
+      "id": "F-0015",
+      "title": "覆盖度改为从证据复算（recount.py），矩阵由脚本生成并守卫新鲜度",
+      "severity": "info",
+      "target": "openlumind_core",
+      "evidence": "E-0022",
+      "note": "V3=6/V2=108/V1=0/CAP=11/???=0 = 85.8%"
     }
   ],
-  "status": "85%目标收口后继续：本轮补上『真实客户端流量契约』这一最后缺口——MSE 内侧可选 capture（脱敏/重放/SSE 委托）、5 类遥测端点落地并实测落盘、UI 窗口截图实证本地超管/模型/Agent 态、显式路由守卫（变异验证）。撤回一条误判（assemble 400=本地负向测试）。全量 87 文件/345 断言/19 node=364 ALL GREEN。"
+  "status": "2026-12-01 收束：目录三区（product/design/reference）；四项残留定案（worklog=CORS+明文ack特例、端点字段、标题串表、配额）；交付链路脚本化（prepare_dist/install_app/run_offline + CI）；覆盖度改为证据复算 85.8%（V1=0）；浏览器 V3 4/4 与 UI 验收快照落地；CAP 复核后 11 项均带类别。全量 94 文件/392 断言/19 node=411 全绿，离线 350 全绿；提交 17 个；git remote 为空，按用户口径以本地提交为准。"
 }
