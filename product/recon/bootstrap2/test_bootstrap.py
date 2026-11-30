@@ -69,15 +69,6 @@ const localStorage = {
   get length() { return store.size; },
 };
 const seenInvokes = [];
-if (scenario === 'janitor' || scenario === 'janitor-noack') {
-  const now = Date.now();
-  store.set('michael-ide.work-log.queue', JSON.stringify([
-    { id: 'old1', at: now - 20 * 60 * 1000, kind: 'toast' },
-    { id: 'old2', at: now - 30 * 60 * 1000, kind: 'tool' },
-    { id: 'fresh', at: now - 5 * 1000, kind: 'toast' },
-  ]));
-  if (scenario === 'janitor') store.set('ol_worklog_acked', String(now - 15 * 60 * 1000));
-}
 if (scenario === 'quota') {
   // ~4.4 MB used of a 5 MiB quota: a big user blob + a stale telemetry queue
   store.set('michael-ide.chat-sessions.closed', 'x'.repeat(2100000));
@@ -176,22 +167,6 @@ def test_bootstrap_behaves_in_stubbed_webview():
     assert out["status"] == 201 and out["ok"] is True, out
 
 
-def test_queue_janitor_trims_only_acked_history():
-    """worklog 队列：只有在看到过 2xx 回执之后，才修剪早于回执的历史事件。"""
-    r = _run_harness("janitor")
-    assert r.returncode == 0, r.stderr.strip()[:400]
-    out = json.loads(r.stdout.strip().splitlines()[-1])
-    q = json.loads(out["queueAfter"])
-    ids = sorted(e["id"] for e in q)
-    assert ids == ["fresh"], ids
-
-
-def test_queue_janitor_without_ack_keeps_everything():
-    r = _run_harness("janitor-noack")
-    assert r.returncode == 0, r.stderr.strip()[:400]
-    out = json.loads(r.stdout.strip().splitlines()[-1])
-    q = json.loads(out["queueAfter"])
-    assert len(q) == 3, q
 
 
 def test_window_title_rebranded_before_ipc():

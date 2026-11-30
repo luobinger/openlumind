@@ -386,7 +386,6 @@ class _CaptureMiddleware:
             })
 
 
-ACK_PLAINTEXT_PATHS = {"/api/desktop/worklog", "/api/desktop/netstats"}
 
 # MSE 中间件在 CORSMiddleware 之外自己写响应头；WKWebView 里 tauri://localhost 是
 # 一个真实的 origin，缺 ACAO 时 fetch 直接 reject 成 "Load failed"（实测：服务端
@@ -513,18 +512,6 @@ class _MSEMiddleware:
         status = start_msg.get("status", 200)
         resp_body = b"".join(response_chunks)
 
-
-        if path in ACK_PLAINTEXT_PATHS:
-            # Fire-and-forget telemetry acks: the request body is sealed (privacy),
-            # the ack carries nothing sensitive, and the client's flush only
-            # commits its queue when it can read a normal Response — sealing these
-            # left the queue to grow for 9+ hours (measured 367 entries / 155 kB).
-            out_ct = ct or "application/json"
-            await send({"type": "http.response.start", "status": status,
-                        "headers": [(b"content-type", out_ct.encode()),
-                                    (b"cache-control", b"no-store")] + MSE_CORS_HEADERS})
-            await send({"type": "http.response.body", "body": resp_body})
-            return
 
         status, media, sealed, extra = mse_server.seal_response(ctx, status, ct, resp_body)
         out_headers = [(b"content-type", media.encode()),
