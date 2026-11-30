@@ -48,11 +48,41 @@
           return fetchLocalPrompts();
         });
       }
+      // showCustomModelsDialog() opens the model manager only after a GET
+      // /api/me. On a local build that gate is redundant (the local gateway
+      // always returns the built-in superadmin), but if the request throws —
+      // offline, MSE handshake hiccup, Tauri http_request channel — the catch
+      // shows a bare "无法连接服务器" toast and the dialog is never created:
+      // the user cannot configure any custom model. Serve the same local admin
+      // from a cached Response so the gate always passes offline, just like
+      // the prompt catalog above. The real gateway is still tried first.
+      if (url.indexOf('/api/me') >= 0) {
+        return nativeFetch.call(this, input, init).catch(function () {
+          return fetchLocalMe();
+        });
+      }
       return nativeFetch.call(this, input, init);
     };
   }
   var promptCache = null;
-  function fetchLocalPrompts() {
+  var meCache = null;
+  var LOCAL_ME = {
+    id: 'local-superadmin', email: 'local@openlumind', name: 'OpenLumind Super Admin',
+    displayName: 'OpenLumind Super Admin', first_name: 'OpenLumind', last_name: 'Super Admin',
+    language: 'zh-CN', role: 'superadmin', plan: 'local', member: true, premium: true,
+    premium_unlocked: true, admin: true, isAdmin: true, is_super_admin: true, superAdmin: true,
+    credits_cents: 0, free_points: 1000000, free_points_daily: 1000000,
+    free_points_daily_member: 1000000, free_fallback_to_paid: true, plan_expires_at: null,
+    local: true
+  };
+  function fetchLocalMe() {
+    if (meCache) return Promise.resolve(meCache);
+    meCache = new Response(JSON.stringify(LOCAL_ME), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' }
+    });
+    return Promise.resolve(meCache);
+  }
     if (promptCache) return Promise.resolve(promptCache);
     return nativeFetch(LOCAL + '/api/ide-prompts', { headers: { Authorization: 'Bearer openlumind-superadmin-local' } })
       .then(function (r) { return r.json(); })
@@ -81,6 +111,13 @@
       var guarded = function (cmd, args) {
         if (cmd === 'http_request' && args && typeof args.url === 'string' && args.url.indexOf('/api/ide-prompts') >= 0) {
           return fetchLocalPrompts().then(function (resp) {
+            return resp.text().then(function (body) {
+              return { status: 200, ok: true, status_text: 'OK', headers: {}, body: body, truncated: false, content_type: 'application/json', body_encoding: 'utf-8' };
+            });
+          });
+        }
+        if (cmd === 'http_request' && args && typeof args.url === 'string' && args.url.indexOf('/api/me') >= 0) {
+          return fetchLocalMe().then(function (resp) {
             return resp.text().then(function (body) {
               return { status: 200, ok: true, status_text: 'OK', headers: {}, body: body, truncated: false, content_type: 'application/json', body_encoding: 'utf-8' };
             });
