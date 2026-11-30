@@ -17867,3 +17867,9 @@ body.tree-selecting, body.tree-selecting * { user-select: none !important; -webk
 
 /* ── 实时监听：聊天里那一行「发现问题 · …」的系统通知（没有按钮、没有面板——AI 把控） ── */
 .msg.notice.notice--watch .notice__ic { color: var(--accent); opacity: 1; }
+
+/* === OpenLumind IDE / Agent product mode === */
+body.ol-agent-mode .layout .explorer,
+body.ol-agent-mode .layout .panel-sash--left,
+body.ol-agent-mode #editorContainer { display: none !important; }
+body.ol-agent-mode .layout .assistant { flex: 1 1 100% !important; max-width: none !important; width: auto !important; }

@@ -34,6 +34,11 @@ export function Shell() {
                 <svg className="ic"><use href="#i-sidebar-right-on" id="toggleAssistantIcon" /></svg>
               </button>
             </div>
+            <div className="titlebar__action-group titlebar__action-group--mode" aria-label="模式">
+              <button className="tbtn tbtn--icon" id="toggleProductModeBtn" type="button" title="切换 IDE / Agent 模式">
+                <span id="toggleProductModeLabel">IDE</span>
+              </button>
+            </div>
             <div className="titlebar__action-group titlebar__action-group--run" data-i18n-aria-label="debug.runGroup" aria-label="运行与调试">
               <button className="tbtn tbtn--icon" id="debugBtn" data-i18n-title="debug.title" data-i18n-aria-label="debug.aria" title="调试 / Debugger (断点、单步、变量)" aria-label="调试">
                 <svg className="ic"><use href="#i-bug" /></svg>

@@ -367,6 +367,26 @@ function _releaseTauriChannel(channel) {
 const _isSecondaryWindow = typeof location !== "undefined" && /[?&]w=sub\b/.test(location.search || "");
 // Reserve room for the macOS traffic-light buttons only when running natively on macOS.
 if (inTauri) document.body.classList.add("is-tauri");
+// [OpenLumind] IDE / Agent product mode toggle (persisted; default IDE unchanged)
+(function(){
+  var KEY="ol_product_mode";
+  function apply(mode){
+    try{ document.body.classList.toggle("ol-agent-mode", mode==="agent"); }catch(e){}
+    var l=document.getElementById("toggleProductModeLabel"); if(l) l.textContent = mode==="agent" ? "Agent" : "IDE";
+  }
+  function init(){
+    var mode="ide"; try{ mode=localStorage.getItem(KEY)||"ide"; }catch(e){}
+    apply(mode);
+    var b=document.getElementById("toggleProductModeBtn");
+    if(b && !b._olBound){ b._olBound=true; b.addEventListener("click", function(){
+      var m=document.body.classList.contains("ol-agent-mode")?"ide":"agent";
+      try{ localStorage.setItem(KEY,m); }catch(e){}
+      apply(m);
+      try{ window.dispatchEvent(new Event("resize")); }catch(e){}
+    }); }
+  }
+  if(document.readyState==="loading") document.addEventListener("DOMContentLoaded", init); else setTimeout(init,0);
+})();
 if (/Mac/i.test(navigator.platform || navigator.userAgent)) {
   document.body.classList.add("is-mac");
 } else if (/Win/i.test(navigator.platform || navigator.userAgent)) {
