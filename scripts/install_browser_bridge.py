@@ -8,11 +8,13 @@ import base64, hashlib, json, os, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXT = os.path.join(ROOT, "openlumind_browser", "extension", "manifest.json")
-HOST = os.path.join(ROOT, "openlumind_browser", "native_host.py")
+HOST = os.path.join(ROOT, "openlumind_browser", "native_host_wrapper.sh")
 NAME = "ai.openlumind.browser"
 TARGETS = [
     os.path.expanduser("~/Library/Application Support/Google/Chrome/NativeMessagingHosts"),
     os.path.expanduser("~/Library/Application Support/Chromium/NativeMessagingHosts"),
+    os.path.expanduser("~/Library/Application Support/Google/Chrome for Testing/NativeMessagingHosts"),
+    os.path.expanduser("~/Library/Application Support/Google/ChromeForTesting/NativeMessagingHosts"),
 ]
 
 

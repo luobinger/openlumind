@@ -1,0 +1,43 @@
+- generic [active] [ref=e2]:
+  - banner [ref=e3]:
+    - generic [ref=e4]:
+      - heading "扩展程序" [level=1] [ref=e9]
+      - generic [ref=e12]:
+        - button [aria-hidden] [ref=e13] [cursor=pointer]
+        - generic [ref=e14]:
+          - generic [aria-hidden] [ref=e15]: 搜索扩展程序
+          - searchbox "搜索扩展程序" [ref=e16]
+      - generic [ref=e19]:
+        - generic [ref=e20]: 开发者模式
+        - switch "开发者模式" [ref=e21] [cursor=pointer]
+  - generic [ref=e24]:
+    - navigation [ref=e26]:
+      - menu [ref=e27]:
+        - generic:
+          - menuitem "我的扩展程序" [ref=e28] [cursor=pointer]
+          - menuitem "键盘快捷键" [ref=e29] [cursor=pointer]
+      - generic [ref=e32]:
+        - text: 在
+        - link "Chrome 应用商店" [ref=e33] [cursor=pointer]:
+          - /url: https://chromewebstore.google.com/category/extensions?utm_source=ext_sidebar&hl=zh-CN
+        - text: 中发现更多扩展程序和主题
+    - main [ref=e34]:
+      - generic [ref=e38]:
+        - heading "所有扩展程序 将新的扩展程序固定到工具栏" [level=2] [ref=e39]:
+          - generic [ref=e40]:
+            - generic [ref=e41]: 所有扩展程序
+            - generic [ref=e42]:
+              - generic [ref=e43]: 将新的扩展程序固定到工具栏
+              - switch "将新的扩展程序固定到工具栏" [checked] [ref=e44] [cursor=pointer]
+        - generic [ref=e49]:
+          - generic [ref=e50]:
+            - img "未打包的扩展程序" [ref=e54]
+            - generic [ref=e56]:
+              - heading "OpenLumind Browser" [level=3] [ref=e59]
+              - generic [ref=e60]: "OpenLumind: let the local AI act in your own browser."
+          - generic [ref=e61]:
+            - generic [ref=e62]:
+              - button "详情" [ref=e63] [cursor=pointer]
+              - button "移除" [ref=e65] [cursor=pointer]
+            - button "重新加载" [ref=e67] [cursor=pointer]
+            - switch "开启，扩展程序已启用" [checked] [ref=e68] [cursor=pointer]

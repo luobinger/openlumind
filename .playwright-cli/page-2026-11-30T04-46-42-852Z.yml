@@ -1,0 +1,5 @@
+- generic [active] [ref=e1]:
+  - heading "OpenLumind" [level=1] [ref=e2]
+  - generic [ref=e3]: 本机通信已连上
+  - generic [ref=e6]: OpenLumind 已连接
+  - paragraph [ref=e9]: AI 可以在这个浏览器里做事了。
