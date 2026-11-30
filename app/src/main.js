@@ -367,19 +367,19 @@ function _releaseTauriChannel(channel) {
 const _isSecondaryWindow = typeof location !== "undefined" && /[?&]w=sub\b/.test(location.search || "");
 // Reserve room for the macOS traffic-light buttons only when running natively on macOS.
 if (inTauri) document.body.classList.add("is-tauri");
-// [OpenLumind] IDE / Agent product mode toggle (persisted; default IDE unchanged)
+// [OpenLumind] Computer / Agent session mode (mdo 0.14.31: computer icon right of conversation name)
 (function(){
-  var KEY="ol_product_mode";
+  var KEY="ol_session_mode";
   function apply(mode){
-    try{ document.body.classList.toggle("ol-agent-mode", mode==="agent"); }catch(e){}
-    var l=document.getElementById("toggleProductModeLabel"); if(l) l.textContent = mode==="agent" ? "Agent" : "IDE";
+    try{ document.body.classList.toggle("ol-agent-session", mode==="agent"); }catch(e){}
+    var l=document.getElementById("toggleProductModeLabel"); if(l) l.textContent = mode==="agent" ? "Agent" : "Computer";
   }
   function init(){
     var mode="ide"; try{ mode=localStorage.getItem(KEY)||"ide"; }catch(e){}
     apply(mode);
     var b=document.getElementById("toggleProductModeBtn");
     if(b && !b._olBound){ b._olBound=true; b.addEventListener("click", function(){
-      var m=document.body.classList.contains("ol-agent-mode")?"ide":"agent";
+      var m=document.body.classList.contains("ol-agent-session")?"computer":"agent";
       try{ localStorage.setItem(KEY,m); }catch(e){}
       apply(m);
       // 对齐 mdo：切到 Agent 时同时把 AI 模式设为 agent（布局 + 行为一致）
@@ -24115,7 +24115,7 @@ const _AI_MODE_PROMPTS = {
 
 const _AI_MODES = [
   { id: "agent", label: "Agent", color: "#3b82f6", icon: `<circle cx="8" cy="5" r="3" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M3 14c0-3 2-5 5-5s5 2 5 5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M11 3l2-1m-2 1l2 1" stroke="currentColor" stroke-width="1" stroke-linecap="round"/>` },
-  { id: "chat", label: "Chat", color: "#8b5cf6", icon: `<rect x="2" y="3" width="12" height="8" rx="2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M5 13l2-2h5" fill="none" stroke="currentColor" stroke-width="1.3"/>` },
+  { id: "chat", label: "Ask", color: "#8b5cf6", icon: `<rect x="2" y="3" width="12" height="8" rx="2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M5 13l2-2h5" fill="none" stroke="currentColor" stroke-width="1.3"/>` },
   { id: "plan", label: "Plan", color: "#f59e0b", icon: `<rect x="2" y="2" width="12" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M5 5h6M5 8h4M5 11h5" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>` },
 ];
 
