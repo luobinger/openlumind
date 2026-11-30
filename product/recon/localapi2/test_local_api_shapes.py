@@ -61,7 +61,7 @@ OBSERVED = [
     ("POST", "/api/devices/heartbeat"), ("POST", "/api/desktop/heartbeat"),
     ("POST", "/api/desktop/worklog"), ("POST", "/api/desktop/netstats"),
     ("GET", "/api/model-windows"), ("GET", "/api/office-link/wanted"),
-    ("GET", "/api/devices"),
+    ("GET", "/api/devices"), ("GET", "/api/help/grants"),
     ("GET", "/api/i18n/pack"), ("POST", "/api/i18n/pack"),
 ]
 
@@ -158,6 +158,13 @@ def test_captured_bodies_are_accepted_and_persisted():
         # /api/devices: the client polls it; it must not fall back to the catch-all
         r = c.get("/api/devices")
         assert r.status_code == 200 and isinstance(r.json().get("devices"), list), r.text
+
+        # /api/help/grants: fetched right after /api/devices; `grants` must be a
+        # list (the client merges resp.grants only when Array.isArray). Empty is
+        # the honest local answer, but the key and its array type are pinned.
+        r = c.get("/api/help/grants")
+        assert r.status_code == 200, r.text
+        assert isinstance(r.json().get("grants"), list), r.text
 
         # /api/office-link/wanted: `wanted` is a JS truthiness gate, so [] would
         # be truthy and keep the office-link poller running forever.

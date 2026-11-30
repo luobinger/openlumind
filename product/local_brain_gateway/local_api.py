@@ -184,11 +184,31 @@ def install(app):
         The real client polls this about once a minute (observed 10x/10min in the
         gateway log, 2026-12-01) and it used to fall through to the /api/{path}
         catch-all — the same shape-masking pattern as model-windows (H-0025).
-        Local single-user install: there are no *other* devices. `devices: []`
-        is the honest answer and every list reader survives it; the field name is
-        a hypothesis until a probe run records the client's property reads.
+
+        Contract now confirmed from the bundle, not a probe (H-0036): the client
+        does `Array.isArray(resp.devices) ? resp.devices : null` and, when the
+        list is truthy, immediately GETs `/api/help/grants` and merges
+        `resp.grants` in. Device objects are matched by `id` (exact) or `name`
+        (case-insensitive) in the account panel. A local single-user install has
+        no *other* devices, so `devices: []` is the honest, correct answer.
+        Recovered with `scripts/decode_client_strings.py --around /api/devices`.
         """
         return {"ok": True, "local": True, "devices": []}
+
+    @r.get("/api/help/grants")
+    def help_grants():
+        """Remote-help grants ("帮忙" devices) the account can drive.
+
+        Fetched right after `/api/devices` whenever the device list is non-empty;
+        the client maps each grant to a pseudo-device:
+            {id: "help:"+g.grant, name: (g.device_name||"别人的电脑")+"（帮忙）",
+             online: !!g.online, remote_ready: !!g.online,
+             card:{level:"help"}, help:{until: Number(g.expires_ms)||0}}
+        A local install never shares this machine with anyone, so there are no
+        grants — `grants: []` keeps the merge a no-op and avoids the catch-all
+        answering with a generic object (which would hide the shape). H-0036.
+        """
+        return {"ok": True, "local": True, "grants": []}
 
     @r.post("/api/desktop/worklog")
     async def desktop_worklog(req: Request):

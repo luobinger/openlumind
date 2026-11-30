@@ -101,3 +101,15 @@ d0d3609 web_scaffold: 脚手架决策（V1→V2）
 1. `/api/devices` 的字段假设：一次 `ol_probe` 构建 + 启动即可确认（约 6 分钟）。
 2. CAP 边界再往外探：`upstream_shape` 是否只剩"形状"可做；`tee` 无源码已确认。
 3. 若要恢复"源码版"产品形态，需先把 `app/src` 从 0.14.7 基线升到 0.14.31——成本高、上次实测是功能回退，仍不建议。
+
+## 续：P5 契约证据化（07:00–07:20，本轮会话）
+
+「下一步 #1」原本要一次 `ol_probe` 构建 + 启动（约 6 分钟）才能确认 `/api/devices` 字段。改走**离线解串表**，不依赖运行态：
+
+- 写 `product/scripts/decode_client_strings.py`：把 0.14.31 bundle 里 javascript-obfuscator 的串表数组 + 解码器 + **加载期旋转 IIFE** 原样抽出，在 Node 里跑旋转后按索引取值。`--around /api/devices` 直接输出解混淆调用点。自检锚点 `0x42ce→devices`、`0x1cc2→isArray`。
+- 读出：`GET /api/devices → {devices: Device[]}`，列表为真时再 `GET /api/help/grants → {grants: Grant[]}`，grant 映射伪设备含 `grant/device_name/online/expires_ms`。→ H-0036，收口 H-0034（字段名从"假设"变"已证"）。
+- 网关补 `/api/help/grants` 显式 handler（此前落兜底，形状被掩盖第三例）；`/api/devices` 注释改"已证"。
+- 守卫：`recon/localapi2` 增该路径显式路由与 `grants` 数组断言；新 `recon/stringtab2` 对真实 bundle 断言调用点键名（缺失优雅跳过）。
+- 证据：`design/status/evidence/client_contract_devices_grants.md` + 两个解码原始文件。
+
+全量 **95 文件 / 394 断言 / 19 node = 413**；离线 **77 / 333 + 19 = 352**；覆盖度不变 **85.8%**。教训补充：**能解产物就不要开进程**——同一类"字段名靠猜"的问题，解串表比 probe 更快、可复算、还能进 CI 守卫。
