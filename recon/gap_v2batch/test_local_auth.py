@@ -15,6 +15,8 @@ def test_bootstrap_runs_before_main_and_rewrites_official_domains():
     assert 0 <= inject < main, "bootstrap must be injected before the main bundle"
     assert "(code|cn|direct)" in boot and "mrday.one" in boot, "bootstrap must rewrite official hosts"
     assert "michael_token" in boot and "michael_api" in boot
+    assert "/api/ide-prompts" in boot and "fetchLocalPrompts" in boot, \
+        "bootstrap must survive prompt refresh on both fetch and Tauri http_request"
     assert "openlumind-superadmin-local" in boot, "bootstrap must seed the built-in admin token"
     assert "michael-ide.config-mirror" in boot and "gatewayApiKey" in boot, \
         "bootstrap must seed config-mirror apiKey/gatewayApiKey for logged-in UI"
