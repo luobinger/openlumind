@@ -43,7 +43,7 @@
     "homepage": "https://openlumind.local",
     "windows": {
       "wix": {
-        "upgradeCode": "EAA61F2F-23BB-5413-8FC3-6F1C83A9D20C"
+        "upgradeCode": "0212E1C5-9498-5747-BC9F-6E541A259E4F"
       },
       "nsis": {
         "languages": [
@@ -59,7 +59,7 @@
       "binaries/automation-server"
     ],
     "macOS": {
-      "signingIdentity": "-"
+      "signingIdentity": "Lumind Local Signing"
     },
     "icon": [
       "icons/32x32.png",

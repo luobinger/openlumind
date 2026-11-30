@@ -179,7 +179,7 @@ fn build_agent_payload(job: &str, events: &[Value], model: &str) -> Value {
     );
     json!({
         "model": model,
-        "stream": false,
+        "stream": true,
         "max_tokens": 600,
         "messages": [
             {"role":"system", "content": system},
@@ -208,6 +208,29 @@ fn progress_from_turn(text: &str) -> (String, Option<String>) {
     (claimed, ev)
 }
 
+/// Reassemble an OpenAI-compatible SSE stream into one answer. The gateway is
+/// a pass-through; a synchronous call makes Sub2API-style relays wait for the
+/// whole answer before the first byte, so every outbound turn must use SSE.
+fn sse_answer(text: &str) -> (String, Option<Value>) {
+    let mut answer = String::new();
+    let mut usage = None;
+    for line in text.lines() {
+        let l = line.trim();
+        let Some(data) = l.strip_prefix("data:") else { continue };
+        let data = data.trim();
+        if data.is_empty() || data == "[DONE]" { continue; }
+        let Ok(v) = serde_json::from_str::<Value>(data) else { continue };
+        if v.get("usage").is_some() { usage = v.get("usage").cloned(); }
+        if let Some(delta) = v.get("choices").and_then(Value::as_array)
+            .and_then(|c| c.first()).and_then(|m| m.get("delta")) {
+            if let Some(content) = delta.get("content").and_then(Value::as_str) {
+                answer.push_str(content);
+            }
+        }
+    }
+    (answer, usage)
+}
+
 #[tauri::command]
 pub fn ol8_agent_run_turn() -> Value {
     let snapshot = {
@@ -234,18 +257,13 @@ pub fn ol8_agent_run_turn() -> Value {
         Err(e) => return json!({"ok":false,"error":format!("gateway: {e}"),"url":url}),
     };
     let status = resp.status();
-    let body: Value = match resp.json() {
-        Ok(v) => v,
-        Err(e) => return json!({"ok":false,"status":status.as_u16(),"error":format!("json: {e}")}),
+    let raw = match resp.text() {
+        Ok(t) => t,
+        Err(e) => return json!({"ok":false,"status":status.as_u16(),"error":format!("body: {e}")}),
     };
-    let answer = body.get("choices").and_then(Value::as_array)
-        .and_then(|c| c.first())
-        .and_then(|m| m.get("message").and_then(|m| m.get("content")))
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_string();
+    let (answer, usage) = sse_answer(&raw);
     if answer.trim().is_empty() {
-        return json!({"ok":false,"status":status.as_u16(),"note":"empty model answer"});
+        return json!({"ok":false,"status":status.as_u16(),"note":"empty model answer","raw_head":&raw[..raw.len().min(200)]});
     }
     let (claimed, evidence) = progress_from_turn(&answer);
     let progress = ol8_agent_progress(claimed, evidence);
@@ -253,10 +271,10 @@ pub fn ol8_agent_run_turn() -> Value {
     {
         let mut g = rt();
         let a = ensure(&mut g);
-        a.turn_history.push(json!({"at":now(),"answer":answer,"usage":body.get("usage").cloned(),
+        a.turn_history.push(json!({"at":now(),"answer":answer,"usage":usage.clone(),
                                    "progress":progress,"schedule":schedule}));
     }
-    json!({"ok":true,"status":status.as_u16(),"answer":answer,"usage":body.get("usage").cloned(),
+    json!({"ok":true,"status":status.as_u16(),"answer":answer,"usage":usage,
            "progress":progress,"schedule":schedule})
 }
 
@@ -297,6 +315,16 @@ mod tests {
         assert!(sys.contains("ship the local build"));
         assert!(sys.contains("incoming.txt"));
         assert_eq!(p["model"], "test-model");
+    }
+    #[test] fn sse_stream_reassembles_answer() {
+        let raw = "data: {\"choices\":[{\"delta\":{\"content\":\"进展: 好\\n\"}}]}\n\n\
+                   data: {\"choices\":[{\"delta\":{\"content\":\"证据: tests\\n\"}}]}\n\n\
+                   data: {\"usage\":{\"prompt_tokens\":10}}\n\n\
+                   data: [DONE]\n\n";
+        let (answer, usage) = sse_answer(raw);
+        assert!(answer.contains("进展: 好"));
+        assert!(answer.contains("证据: tests"));
+        assert_eq!(usage.and_then(|u| u.get("prompt_tokens")).and_then(Value::as_u64), Some(10));
     }
     #[test] fn progress_parser_rejects_empty_evidence() {
         let (claimed, evidence) = progress_from_turn("进展: 已写文件\n证据: tests pass\n下一步: 继续");

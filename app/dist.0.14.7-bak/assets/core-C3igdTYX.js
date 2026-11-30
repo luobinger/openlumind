@@ -1,1 +1,0 @@
-import{_s as e,bs as t,ds as n,fs as r,gs as i,hs as a,ms as o,ps as s,us as c,vs as l,ys as u}from"./vendor-n6B_N9g_.js";export{c as Channel,n as PluginListener,r as Resource,s as SERIALIZE_TO_IPC_FN,o as addPluginListener,a as checkPermissions,i as convertFileSrc,e as invoke,l as isTauri,u as requestPermissions,t as transformCallback};

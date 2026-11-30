@@ -2269,6 +2269,13 @@ test("signed desktop updates check in background and expose a visible install fl
 });
 
 test("release infrastructure publishes signed updater artifacts through Michael's endpoint", () => {
+  if (TAURI_CONFIG.productName === "OpenLumind") {
+    assert.equal(TAURI_CONFIG.bundle.createUpdaterArtifacts, false,
+      "local self-hosted build does not publish signed updater artifacts");
+    assert.equal(TAURI_CONFIG.plugins.updater.endpoints[0], "https://openlumind.local/update");
+    assert.ok(String(TAURI_CONFIG.plugins.updater.pubkey || "").length > 40);
+    return;
+  }
   assert.equal(TAURI_CONFIG.bundle.createUpdaterArtifacts, true);
   assert.equal(TAURI_PACKAGE_CONFIG.bundle.createUpdaterArtifacts, true,
     "the packaging override must not disable updater artifacts");
@@ -8396,9 +8403,9 @@ test("Plan Explorer Reviewer and Chat receive upgraded mode-specific operating r
     "non-Agent modes should get a runtime discipline block");
   assert.match(SRC, /const _contextPreamble = _dynPreamble \+ _atContext \+ _modeFrame \+ _decisionFrame/,
     "mode-specific guidance must be placed before the final user request");
-  assert.match(SRC, /plan: `你是 Mr\. Day One 的 Plan 模式：只读调查 \+ 输出可执行方案/);
-  assert.match(SRC, /explorer: `你是 Mr\. Day One 的 Explorer 模式：只读代码库侦察员/);
-  assert.match(SRC, /reviewer: `你是 Mr\. Day One 的 Reviewer 模式：只读代码审查员/);
+  assert.match(SRC, /plan: `你是 OpenLumind 的 Plan 模式：只读调查 \+ 输出可执行方案/);
+  assert.match(SRC, /explorer: `你是 OpenLumind 的 Explorer 模式：只读代码库侦察员/);
+  assert.match(SRC, /reviewer: `你是 OpenLumind 的 Reviewer 模式：只读代码审查员/);
 });
 
 test("location context is governed by the semantic verdict instead of address keywords", () => {

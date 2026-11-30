@@ -19,7 +19,8 @@ secrets*
 app/node_modules/
 app/src-tauri/target/
 app/src-tauri/binaries/
-app/website/public/
+app/website/public/*
+!app/website/public/tools.json
 app/dist/
 *.openlumind-bak-*
 app/target/
