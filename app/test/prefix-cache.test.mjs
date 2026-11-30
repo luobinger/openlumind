@@ -24,7 +24,7 @@ test("a turn that classifies narrower does not drop the session's blocks", () =>
   // design_verification 才挂。"run it" 正是 requested，所以这一轮四面设计旗齐亮。
   const t1 = stable(session, profileOf({ ui: true, workspaceAction: "modify", applies: true, automationNeed: "requested" }));
   // 2026-09-05 起裁决没落定的会话最前面带一位 unjudged（不粘，模型判过就消失）。
-  assert.equal(t1, "2.5:unjudged,engineering,design,design_implementation,design_verification");
+  assert.equal(t1, "2.5:unjudged,engineering,design,design_implementation,design_motion,design_restyle,design_verification");
 
   // Turn 5 of the same session: "still broken, check why the window won't show". Nothing in that
   // sentence reads as UI work, so the per-turn classifier drops every design flag. Before this
