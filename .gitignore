@@ -26,3 +26,9 @@ app/dist/
 app/target/
 recon/frontend_extract/out*/
 runtime/local_brain/custom-models.json
+
+# capture 记录（含真实客户端流量，按需开启）
+runtime/local_brain/capture*.jsonl
+
+# 客户端诊断落盘（worklog/netstats，含本机真实事件）
+runtime/local_brain/sink/

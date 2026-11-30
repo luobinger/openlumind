@@ -279,6 +279,113 @@ async def messages(request: Request):
 
 local_api.install(app)  # installed last: specific /api/* routes above win
 
+
+class _CaptureMiddleware:
+    """Opt-in client-traffic recorder: the real app is the only honest source of
+    request shapes, so when OPENLUMIND_CAPTURE names a file we append one JSONL
+    record per request (path, caller headers, body head, response status).
+
+    Placement: INSIDE the MSE middleware, so sealed bodies are recorded in
+    plaintext. Secrets are never written: auth material is reduced to a presence
+    flag and body heads are scrubbed of key-looking tokens.
+    """
+    REDACT_HEADERS = ("authorization", "cookie", "x-ide-byo-key", "x-api-key",
+                      "x-mse-q", "x-mse-sid", "x-mse-seq", "x-mse-k")
+    KEEP_HEADERS = ("content-type", "user-agent", "origin", "referer", "accept",
+                    "x-ide-mode", "x-ide-semantic", "x-ide-tools", "x-ide-byo-base",
+                    "x-ide-byo-proto", "x-ide-byo-model", "x-mse")
+    BODY_LIMIT = int(os.environ.get("OPENLUMIND_CAPTURE_BODY", "2048"))
+
+    def __init__(self, app):
+        self.app = app
+        target = os.environ.get("OPENLUMIND_CAPTURE", "").strip()
+        self.path = "" if not target else ("/data/capture.jsonl" if target == "1" else target)
+        self.all = os.environ.get("OPENLUMIND_CAPTURE_ALL", "") not in ("", "0")
+
+    def _write(self, record):
+        try:
+            with open(self.path, "a", encoding="utf-8") as fh:
+                fh.write(json.dumps(record, ensure_ascii=False) + "\n")
+        except Exception:
+            pass  # capture must never break a request
+
+    @classmethod
+    def _scrub(cls, text):
+        import re
+        # JSON named secrets first (they carry the semantic), then bare tokens
+        # ("sk-live-…", "xai-…", "gsk_…") that leak through headers or prose.
+        text = re.sub(r'"?(apiKey|upstreamKey|token|secret)"?\s*[:=]\s*"[^"]*"',
+                      r'"\1":"<redacted>"', text)
+        text = re.sub(r"\b(?:sk|xai|gsk|pk|api)[-_][A-Za-z0-9_-]{6,}", "<key>", text)
+        return text
+
+    async def __call__(self, scope, receive, send):
+        if not self.path or scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        path = scope.get("path", "")
+        if not self.all and path in ("/health",):
+            return await self.app(scope, receive, send)
+        chunks, more = [], True
+        while more:
+            msg = await receive()
+            if msg["type"] == "http.disconnect":
+                return
+            chunks.append(msg.get("body", b""))
+            more = msg.get("more_body", False)
+        body = b"".join(chunks)
+        state = {"status": 0, "ctype": ""}
+
+        async def send_wrapper(message):
+            if message["type"] == "http.response.start":
+                state["status"] = message.get("status", 0)
+                for k, v in message.get("headers", []):
+                    if k.lower() == b"content-type":
+                        state["ctype"] = v.decode(errors="replace")
+            await send(message)
+
+        replayed = False
+
+        async def replay():
+            """First read gets the recorded body; every later read is the real
+            upstream receive again.
+
+            Returning an empty http.request forever looks harmless and is not:
+            Starlette's StreamingResponse runs a `listen_for_disconnect` task
+            that loops on receive() until it sees http.disconnect, and a receive
+            that never suspends turns that task into a tight loop that starves
+            the event loop — measured 100% CPU with every request hanging.
+            """
+            nonlocal replayed
+            if not replayed:
+                replayed = True
+                return {"type": "http.request", "body": body, "more_body": False}
+            return await receive()
+
+        import time as _t
+        t0 = _t.time()
+        try:
+            await self.app(scope, replay, send_wrapper)
+        finally:
+            incoming = {k.decode().lower(): v.decode(errors="replace")
+                        for k, v in scope.get("headers", [])}
+            heads = {k: incoming[k] for k in self.KEEP_HEADERS if k in incoming}
+            heads.update({k: "<redacted>" for k in self.REDACT_HEADERS if k in incoming})
+            import hashlib
+            self._write({
+                "ts": round(_t.time(), 3),
+                "method": scope.get("method", ""),
+                "path": path,
+                "query": scope.get("query_string", b"").decode(errors="replace"),
+                "status": state["status"],
+                "ctype": state["ctype"],
+                "ms": round((_t.time() - t0) * 1000, 1),
+                "in_len": len(body),
+                "in_sha256": hashlib.sha256(body).hexdigest()[:16],
+                "headers": heads,
+                "body_head": self._scrub(body[:self.BODY_LIMIT].decode("utf-8", "replace")),
+            })
+
+
 class _MSEMiddleware:
     """Pure ASGI MSE wrapper: unseal request, run app, seal response/SSE frames."""
     def __init__(self, app):
@@ -406,4 +513,4 @@ class _MSEMiddleware:
 if __name__ == "__main__":
     import uvicorn
     print(f"[local-brain-gateway] prompts={brain.PROMPTS_DIR} knowledge={brain.KNOWLEDGE_DIR} chunks={len(brain.knowledge_index().docs)} tools={len(brain.TOOL_BY_NAME)} ver={brain.VERSION}")
-    uvicorn.run(_MSEMiddleware(app), host=HOST, port=PORT)
+    uvicorn.run(_MSEMiddleware(_CaptureMiddleware(app)), host=HOST, port=PORT)
