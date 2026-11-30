@@ -126,8 +126,8 @@
     {
       "date": "2026-11-30",
       "round": "goal-14",
-      "summary": "模块等价度80%(V3≈6/V2≈98/V1≈21); 自定义模型注册表接通转发链+真实三线e2e; Docker容器化常驻修复误杀代理; UI弹窗MSE豁免修复; seed三层清理(含Av.restore时间戳合并陷阱); 浏览器V3联调预检ready+一条命令证据脚本"
+      "summary": "模块等价度80%(V3≈6/V2≈98/V1≈21); 自定义模型注册表接通转发链+真实三线e2e; Docker容器化常驻修复误杀代理; UI弹窗MSE豁免修复; seed三层清理(含Av.restore时间戳合并陷阱); 浏览器V3联调预检ready+一条命令证据脚本; goal-15: handoff V3运行态证据(运行中app的48821三探针: session in位/PNA预检/外部origin 403)"
     }
   ],
-  "status": "goal-85%进行中: 离线可达上限已触顶(~80%),剩余5个点=浏览器V3真实attach/mobile模拟器/app侧UI验证(需服务窗口)"
+  "status": "goal-85%进行中: 离线触顶(~80%)+handoff V3实测; 剩余=浏览器V3真实attach/mobile模拟器(本机无Xcode)/app侧UI验证(需服务窗口)"
 }
