@@ -16,6 +16,8 @@ def test_bootstrap_runs_before_main_and_rewrites_official_domains():
     assert "(code|cn|direct)" in boot and "mrday.one" in boot, "bootstrap must rewrite official hosts"
     assert "michael_token" in boot and "michael_api" in boot
     assert "openlumind-superadmin-local" in boot, "bootstrap must seed the built-in admin token"
+    assert "michael-ide.config-mirror" in boot and "gatewayApiKey" in boot, \
+        "bootstrap must seed config-mirror apiKey/gatewayApiKey for logged-in UI"
 
 def test_gateway_full_prompts_and_local_skills():
     gw = _read("local_brain_gateway/gateway.py")
@@ -36,6 +38,7 @@ def test_no_official_domain_in_live_settings():
     seed = _read("scripts/seed_openlumind.py")
     assert "http://127.0.0.1:8787" in seed
     assert "code.mrday.one" not in seed
+    assert "gatewayApiKey" in seed and "openlumind-superadmin-local" in seed
 
 if __name__ == "__main__":
     fns = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
