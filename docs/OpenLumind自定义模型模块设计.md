@@ -62,4 +62,4 @@
 
 ## 8. 当前实现状态
 已实现：种子写入、默认管理员、提示词/工具全量、SSE 流式、MSE 服务端、协议三路径、真实上游测试、官方域名前端改写与 prompt-load 兜底。
-待做：把“模型目录管理”从脚本/网关 env 收敛为 `models.py` CRUD + 配置审计命令，并在 UI 提供重载/切换入口（不依赖登录）。
+已落地：`local_brain_gateway/models.py` 提供 mdo 兼容模型注册表；`/api/custom-models` 提供 list/upsert/active/delete；`scripts/modelctl.py` 提供 `list/add/use/active/remove`。所有条目 baseUrl 被强制归一到 `http://127.0.0.1:8787`，保持本地大脑注入。`/api/models` 与 `/v1/chat/completions` 已按 active model 映射显示名/上游模型。

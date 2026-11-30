@@ -11,6 +11,7 @@ from fastapi.responses import StreamingResponse, JSONResponse
 import brain
 import local_api
 import local_admin
+import models as model_registry
 import sys
 import asyncio
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "recon", "mse"))
@@ -46,8 +47,11 @@ def mse_pubkey():
 
 @app.get("/api/models")
 def models():
-    return JSONResponse([{"id": UPSTREAM_MODEL, "object":"model", "owned_by":"local",
-                          "context_window":200000, "display_name": UPSTREAM_MODEL, "billing_mode":"rate"}])
+    m = model_registry.active_model()
+    mid = m.get("name") or UPSTREAM_MODEL
+    return JSONResponse([{"id": mid, "object":"model", "owned_by":"local",
+                          "context_window":m.get("reportedContext",200000), "display_name":mid,
+                          "billing_mode":"rate", "local_id":m.get("id")}])
 
 @app.get("/api/ide-prompts")
 def ide_prompts(request: Request):
@@ -55,6 +59,42 @@ def ide_prompts(request: Request):
     # gates this on login/full=1, which made custom-model sessions fall back to
     # a simplified prompt with no task-planning / subagent tool descriptions.
     return {"version": brain.VERSION, "prompts": {n: brain._load(n+".txt") for n in brain.PROMPT_NAMES}, "tools": brain._TOOLS}
+
+@app.post("/api/ide/assemble")
+async def ide_assemble(request: Request):
+    """0.14.31 local-model prompt assembly.
+
+    The frontend sends the original messages here before a custom model call.
+    It expects {messages:[...]} where each message carries x_ide_k mapping back
+    to the original message index. Without this, it reports "load failed".
+    """
+    body = await request.json()
+    h = request.headers
+    messages = body.get("messages") if isinstance(body, dict) else None
+    if not isinstance(messages, list):
+        return JSONResponse({"error": "messages must be an array"}, status_code=400)
+    sent = [dict(m) for m in messages if isinstance(m, dict)]
+    clean = [{k: v for k, v in m.items() if k != "x_ide_k"} for m in sent]
+    payload = {k: v for k, v in body.items() if k != "messages"}
+    payload["messages"] = clean
+    prepared = brain.prepare(payload, h).get("messages", [])
+    out = []
+    # mdo lve(): extra messages without x_ide_k are appended; exactly one
+    # response per sent message must carry x_ide_k, else it reports load failed.
+    if len(prepared) == len(sent) + 1 and prepared and prepared[0].get("role") == "system":
+        extra = dict(prepared[0]); extra.pop("x_ide_k", None); out.append(extra)
+        prepared = prepared[1:]
+    elif len(prepared) > len(sent):
+        for extra in prepared[:len(prepared) - len(sent)]:
+            item = dict(extra); item.pop("x_ide_k", None); out.append(item)
+        prepared = prepared[len(prepared) - len(sent):]
+    for idx, msg in enumerate(prepared):
+        item = dict(msg)
+        item["x_ide_k"] = sent[idx].get("x_ide_k", idx) if idx < len(sent) else idx
+        out.append(item)
+    return {"messages": out, "version": brain.VERSION,
+            "tools": brain._TOOLS if h.get("x-ide-tools") else []}
+
 
 @app.get("/api/me")
 def me():
@@ -64,7 +104,11 @@ def me():
 async def chat(request: Request):
     body = await request.json(); h = request.headers
     body = brain.prepare(body, h)
-    body["model"] = h.get("x-ide-byo-model") or body.get("model") or UPSTREAM_MODEL
+    requested = str(h.get("x-ide-byo-model") or body.get("model") or UPSTREAM_MODEL)
+    if requested.startswith("custom:"):
+        m = model_registry.active_model()
+        requested = m.get("name") or UPSTREAM_MODEL
+    body["model"] = requested
     base, key = _upstream(h); url = base + "/chat/completions"
     stream = bool(body.get("stream"))
     client = httpx.AsyncClient(timeout=None, trust_env=os.environ.get('GATEWAY_TRUST_ENV','0')!='0')
