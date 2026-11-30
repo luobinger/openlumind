@@ -1,0 +1,38 @@
+- generic [active] [ref=f1e2]:
+  - banner [ref=f1e3]:
+    - generic [ref=f1e4]:
+      - heading "扩展程序" [level=1] [ref=f1e9]
+      - generic [ref=f1e12]:
+        - button [aria-hidden] [ref=f1e13] [cursor=pointer]
+        - generic [ref=f1e14]:
+          - generic [aria-hidden] [ref=f1e15]: 搜索扩展程序
+          - searchbox "搜索扩展程序" [ref=f1e16]
+      - generic [ref=f1e19]:
+        - generic [ref=f1e20]: 开发者模式
+        - switch "开发者模式" [checked] [ref=f1e21] [cursor=pointer]
+    - generic [ref=f1e42]:
+      - button "加载未打包的扩展程序" [ref=f1e43] [cursor=pointer]
+      - button "打包扩展程序" [ref=f1e45] [cursor=pointer]
+      - button "更新" [ref=f1e47] [cursor=pointer]
+  - generic [ref=f1e24]:
+    - navigation [ref=f1e26]:
+      - menu [ref=f1e27]:
+        - generic:
+          - menuitem "我的扩展程序" [ref=f1e28] [cursor=pointer]
+          - menuitem "键盘快捷键" [ref=f1e29] [cursor=pointer]
+      - generic [ref=f1e51]:
+        - text: 正在开发扩展程序？请参阅 Chrome 扩展程序开发者文档，及时了解
+        - link "最新动态" [ref=f1e52] [cursor=pointer]:
+          - /url: https://developer.chrome.com/docs/extensions/whats-new?utm_source=ext_sidebar&hl=zh-CN
+        - text: 。
+      - generic [ref=f1e32]:
+        - text: 在
+        - link "Chrome 应用商店" [ref=f1e53] [cursor=pointer]:
+          - /url: https://chromewebstore.google.com/category/extensions?utm_source=ext_sidebar&hl=zh-CN
+        - text: 中发现更多扩展程序和主题
+    - main [ref=f1e34]:
+      - generic [ref=f1e39]:
+        - text: 在
+        - link "Chrome 应用商店" [ref=f1e40] [cursor=pointer]:
+          - /url: https://chrome.google.com/webstore/category/extensions
+        - text: 中查找扩展程序和主题背景

@@ -1,0 +1,5 @@
+- generic [active] [ref=e1]:
+  - heading "OpenLumind" [level=1] [ref=e2]
+  - generic [ref=e3]: 本机通信没连上
+  - generic [ref=e6]: OpenLumind 没开着
+  - paragraph [ref=e9]: 打开一次 OpenLumind 应用（它会在这个浏览器里登记本机通信），半分钟内会自动连上。

@@ -1,0 +1,84 @@
+- generic [active] [ref=f3e2]:
+  - banner [ref=f3e3]:
+    - generic [ref=f3e4]:
+      - heading "扩展程序" [level=1] [ref=f3e9]
+      - generic [ref=f3e12]:
+        - button [aria-hidden] [ref=f3e13] [cursor=pointer]
+        - generic [ref=f3e14]:
+          - generic [aria-hidden] [ref=f3e15]: 搜索扩展程序
+          - searchbox "搜索扩展程序" [ref=f3e16]
+      - generic [ref=f3e19]:
+        - generic [ref=f3e20]: 开发者模式
+        - switch "开发者模式" [ref=f3e21] [cursor=pointer]
+  - generic [ref=f3e24]:
+    - navigation [ref=f3e26]:
+      - menu [ref=f3e27]:
+        - generic:
+          - menuitem "我的扩展程序" [ref=f3e28] [cursor=pointer]
+          - menuitem "键盘快捷键" [ref=f3e29] [cursor=pointer]
+      - generic [ref=f3e32]:
+        - text: 在
+        - link "Chrome 应用商店" [ref=f3e33] [cursor=pointer]:
+          - /url: https://chromewebstore.google.com/category/extensions?utm_source=ext_sidebar&hl=zh-CN
+        - text: 中发现更多扩展程序和主题
+    - main [ref=f3e34]:
+      - generic [ref=f3e73]:
+        - generic [ref=f3e74]:
+          - button "“OpenLumind Browser”详情页面上的返回按钮" [ref=f3e75] [cursor=pointer]
+          - heading "OpenLumind Browser" [level=1] [ref=f3e76]
+          - button "重新加载" [ref=f3e77] [cursor=pointer]
+        - generic [ref=f3e78]:
+          - generic [ref=f3e79]: 已启用
+          - switch "开启，扩展程序已启用" [checked] [ref=f3e81] [cursor=pointer]
+        - generic [ref=f3e84]:
+          - heading "说明" [level=2] [ref=f3e85]
+          - generic [ref=f3e86]: "OpenLumind: let the local AI act in your own browser."
+        - generic [ref=f3e87]:
+          - heading "版本" [level=2] [ref=f3e88]
+          - generic [ref=f3e89]: 1.0.0
+        - generic [ref=f3e90]:
+          - heading "大小" [level=2] [ref=f3e91]
+          - generic [ref=f3e92]: < 1MB
+        - generic [ref=f3e94]:
+          - heading "权限" [level=2] [ref=f3e95]
+          - list [ref=f3e97]:
+            - listitem [ref=f3e98]: 访问页面调试程序后端
+            - listitem [ref=f3e99]: 读取和更改您在所有网站上的所有数据
+            - listitem [ref=f3e100]: 与协作的本机应用通信
+            - listitem [ref=f3e101]: 查看和管理您的标签页组
+        - generic [ref=f3e102]:
+          - heading "有权访问的网站" [level=2] [ref=f3e103]
+          - generic [ref=f3e106]:
+            - generic [ref=f3e107]:
+              - generic [ref=f3e108]: 允许此扩展程序读取和更改您访问网站时留存的所有数据：
+              - link "详细了解扩展程序的权限" [ref=f3e109] [cursor=pointer]:
+                - /url: https://support.google.com/chrome?p=enable_extensions
+            - combobox "允许此扩展程序读取和更改您访问网站时留存的所有数据：" [ref=f3e112] [cursor=pointer]:
+              - option "点击时"
+              - option "在特定网站上"
+              - option "在所有网站上" [selected]
+        - generic [ref=f3e113] [cursor=pointer]:
+          - generic [aria-hidden] [ref=f3e115]: 网站设置
+          - generic [aria-hidden] [ref=f3e116]: 在新标签页中打开
+          - link "网站设置" [ref=f3e117]
+        - generic [ref=f3e118]:
+          - generic [ref=f3e119]:
+            - generic [aria-hidden] [ref=f3e120] [cursor=pointer]: 固定到工具栏
+            - switch "固定到工具栏" [ref=f3e121] [cursor=pointer]
+          - generic [ref=f3e124]:
+            - generic [ref=f3e126] [cursor=pointer]:
+              - generic [ref=f3e127]: 在无痕模式下启用
+              - generic [ref=f3e128]: 警告：Chromium 无法阻止扩展程序记录您的浏览活动。若要在无痕模式下停用该扩展程序，请取消选中此选项。
+            - switch "在无痕模式下启用 警告：Chromium 无法阻止扩展程序记录您的浏览活动。若要在无痕模式下停用该扩展程序，请取消选中此选项。 对此设置的更改将在 Chromium 重启后生效。" [ref=f3e129] [cursor=pointer]
+          - generic [ref=f3e132]:
+            - generic [ref=f3e134] [cursor=pointer]: 允许访问文件网址
+            - switch "允许访问文件网址 对此设置的更改将在 Chromium 重启后生效。" [checked] [ref=f3e136] [cursor=pointer]
+        - generic [ref=f3e139]:
+          - heading "来源" [level=2] [ref=f3e140]
+          - generic [ref=f3e141]: 未打包的扩展程序
+          - generic [ref=f3e142]:
+            - text: 加载来源：
+            - link "~/projects/10.openlumind/openlumind_browser/extension" [ref=f3e143] [cursor=pointer]
+        - generic [ref=f3e144] [cursor=pointer]:
+          - generic [aria-hidden] [ref=f3e146]: 卸载扩展程序
+          - link "卸载扩展程序" [ref=f3e147]
