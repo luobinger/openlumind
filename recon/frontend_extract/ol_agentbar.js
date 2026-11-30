@@ -53,14 +53,36 @@
     label.style.background = m === 'agent' ? '#2563eb' : '#374151';
   }
   render();
+  // Real wake scheduler: user is "busy" while typing in a non-empty input,
+  // while a chat composer has text, or while the app window is hidden.
+  function userBusy() {
+    if (document.hidden) return true;
+    var a = document.activeElement;
+    if (!a) return false;
+    var tag = (a.tagName || '').toLowerCase();
+    var editable = a.isContentEditable || tag === 'textarea' || tag === 'input';
+    if (editable) {
+      var v = (a.value != null ? a.value : (a.textContent || '')).trim();
+      if (v.length > 0) return true;
+    }
+    // any visible composer with text keeps the agent from waking
+    var inputs = document.querySelectorAll('textarea, input[type=text], [contenteditable=true]');
+    for (var i = 0; i < inputs.length; i++) {
+      var vv = (inputs[i].value != null ? inputs[i].value : (inputs[i].textContent || '')).trim();
+      if (vv.length > 0 && inputs[i].getClientRects().length > 0) return true;
+    }
+    return false;
+  }
   var iv = setInterval(function () {
     if (!document.body) return;
     render();
     if (mode() !== 'agent' || !invoke) return;
+    var busy = userBusy();
     try {
-      invoke('ol7_agent_status').then(function (v) {
+      invoke('ol7_tick', { nowMs: Date.now(), userBusy: busy }).then(function (v) {
         if (v && v.state) curStatus = v.state;
+        if (v && v.woke) { try { invoke('ol7_schedule', { nowMs: Date.now(), proposedSec: 120, progressed: false }).catch(function(){}); } catch(e){} }
       }).catch(function () {});
     } catch (e) {}
-  }, 10000);
+  }, 3000);
 })();
