@@ -1,7 +1,7 @@
 services:
   local-brain:
     build:
-      context: .
+      context: ./product
       dockerfile: docker/local_brain/Dockerfile
     image: openlumind-local-brain:latest
     container_name: openlumind-local-brain
@@ -27,4 +27,4 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
-      - ./runtime/local_brain:/data
+      - ./product/runtime/local_brain:/data

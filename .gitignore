@@ -4,31 +4,31 @@ __pycache__/
 *.pyc
 node_modules/
 # 大件/可再生
-sources/
+product/sources/
 *.dmg
 *.app
 # 逆向产物（可按需保留）
-.reverse/mrdayone/timeline/dmg/
-.reverse/mrdayone/cloud2/*.png
+design/casebook/timeline/dmg/
+design/casebook/cloud2/*.png
 .DS_Store
 # 机密
 *.key
 *.pem
 secrets*
 # OpenLumind client build artifacts / heavy sidecars (regen on build)
-app/node_modules/
-app/src-tauri/target/
-app/src-tauri/binaries/
-app/website/public/*
-!app/website/public/tools.json
-app/dist/
+product/app/node_modules/
+product/app/src-tauri/target/
+product/app/src-tauri/binaries/
+product/app/website/public/*
+!product/app/website/public/tools.json
+product/app/dist/
 *.openlumind-bak-*
-app/target/
-recon/frontend_extract/out*/
-runtime/local_brain/custom-models.json
+product/app/target/
+product/recon/frontend_extract/out*/
+product/runtime/local_brain/custom-models.json
 
 # capture 记录（含真实客户端流量，按需开启）
-runtime/local_brain/capture*.jsonl
+product/runtime/local_brain/capture*.jsonl
 
 # 客户端诊断落盘（worklog/netstats，含本机真实事件）
-runtime/local_brain/sink/
+product/runtime/local_brain/sink/

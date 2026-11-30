@@ -41,24 +41,24 @@ jobs:
           - label: macOS Apple Silicon DMG
             os: macos-15
             rust_target: aarch64-apple-darwin
-            sidecar_path: ide/src-tauri/binaries/automation-server-aarch64-apple-darwin
+            sidecar_path: product/ide/src-tauri/binaries/automation-server-aarch64-apple-darwin
             artifact_name: michael-ide-macos-arm64
             artifact_paths: |
-              ide/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
-              ide/target/aarch64-apple-darwin/release/bundle/macos/*.app
-              ide/target/aarch64-apple-darwin/release/bundle/macos/*.app.tar.gz
-              ide/target/aarch64-apple-darwin/release/bundle/macos/*.sig
+              product/ide/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
+              product/ide/target/aarch64-apple-darwin/release/bundle/macos/*.app
+              product/ide/target/aarch64-apple-darwin/release/bundle/macos/*.app.tar.gz
+              product/ide/target/aarch64-apple-darwin/release/bundle/macos/*.sig
 
           - label: macOS Intel DMG
             os: macos-15-intel
             rust_target: x86_64-apple-darwin
-            sidecar_path: ide/src-tauri/binaries/automation-server-x86_64-apple-darwin
+            sidecar_path: product/ide/src-tauri/binaries/automation-server-x86_64-apple-darwin
             artifact_name: michael-ide-macos-x64
             artifact_paths: |
-              ide/target/x86_64-apple-darwin/release/bundle/dmg/*.dmg
-              ide/target/x86_64-apple-darwin/release/bundle/macos/*.app
-              ide/target/x86_64-apple-darwin/release/bundle/macos/*.app.tar.gz
-              ide/target/x86_64-apple-darwin/release/bundle/macos/*.sig
+              product/ide/target/x86_64-apple-darwin/release/bundle/dmg/*.dmg
+              product/ide/target/x86_64-apple-darwin/release/bundle/macos/*.app
+              product/ide/target/x86_64-apple-darwin/release/bundle/macos/*.app.tar.gz
+              product/ide/target/x86_64-apple-darwin/release/bundle/macos/*.sig
 
           - label: Windows x64 EXE + MSI
             os: windows-latest
@@ -73,13 +73,13 @@ jobs:
             # 那条 44px 标题栏上面——两条叠着、标题显示两遍、自绘的最小化/最大化/关闭
             # 三个键被压在下面点不到（「右上角缺少关闭按钮」），全屏也被原生那条挡住。
             extra_config: --config src-tauri/tauri.windows.conf.json
-            sidecar_path: ide/src-tauri/binaries/automation-server-x86_64-pc-windows-msvc.exe
+            sidecar_path: product/ide/src-tauri/binaries/automation-server-x86_64-pc-windows-msvc.exe
             artifact_name: michael-ide-windows-x64-exe-msi
             artifact_paths: |
-              ide/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe
-              ide/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.sig
-              ide/target/x86_64-pc-windows-msvc/release/bundle/msi/*.msi
-              ide/target/x86_64-pc-windows-msvc/release/bundle/msi/*.sig
+              product/ide/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe
+              product/ide/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.sig
+              product/ide/target/x86_64-pc-windows-msvc/release/bundle/msi/*.msi
+              product/ide/target/x86_64-pc-windows-msvc/release/bundle/msi/*.sig
 
     steps:
       - name: Check out source
@@ -110,7 +110,7 @@ jobs:
           set -euo pipefail
           # 身份名以 tauri.conf.json 为准，secret 只在将来换 Developer ID 时用来覆盖。
           # 两处各写一份必然会漂移，而漂移的表现是构建最后一步才失败。
-          CONFIG_ID="$(python3 -c 'import json;print((json.load(open("ide/src-tauri/tauri.conf.json")).get("bundle",{}).get("macOS",{}) or {}).get("signingIdentity") or "")')"
+          CONFIG_ID="$(python3 -c 'import json;print((json.load(open("product/ide/src-tauri/tauri.conf.json")).get("bundle",{}).get("macOS",{}) or {}).get("signingIdentity") or "")')"
           IDENTITY="${APPLE_SIGNING_IDENTITY_SECRET:-$CONFIG_ID}"
 
           if [ -z "${APPLE_CERTIFICATE:-}" ]; then
@@ -193,7 +193,7 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
-          cache-dependency-path: ide/package-lock.json
+          cache-dependency-path: product/ide/package-lock.json
 
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
@@ -206,11 +206,11 @@ jobs:
           workspaces: ide/src-tauri -> ide/target
 
       - name: Install frontend dependencies
-        working-directory: ide
+        working-directory: product/ide
         run: npm ci
 
       - name: Validate release version
-        working-directory: ide
+        working-directory: product/ide
         env:
           MICHAEL_RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
         run: node scripts/validate-release-version.mjs
@@ -224,7 +224,7 @@ jobs:
       # 现在每次发布都从 automation-framework 的源码重新编译，产物覆盖到 externalBin
       # 期望的路径上。这样"安装包里的 sidecar"和"仓库里的源码"永远对得上。
       - name: Build automation sidecar from source
-        working-directory: ide/automation-framework
+        working-directory: product/ide/automation-framework
         run: cargo build --release --features "system browser" --bin automation-server --target ${{ matrix.rust_target }}
 
       - name: Install built sidecar into the bundle path
@@ -251,7 +251,7 @@ jobs:
 
       - name: Run frontend logic tests
         if: runner.os != 'Windows'
-        working-directory: ide
+        working-directory: product/ide
         run: npm test
 
       - name: Build installable desktop bundle
@@ -286,7 +286,7 @@ jobs:
       # 「红」——发布路径上「没跑」不等于「通过」。
       - name: Verify no model-facing prose shipped in the bundle
         shell: bash
-        working-directory: ide
+        working-directory: product/ide
         env:
           IDE_RELEASE_CHECK: "1"
         run: node --test test/bundle-ip-leak.test.mjs
@@ -302,10 +302,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          APP="ide/target/${{ matrix.rust_target }}/release/bundle/macos/Mr. Day One.app"
+          APP="product/ide/target/${{ matrix.rust_target }}/release/bundle/macos/Mr. Day One.app"
           if [ ! -d "$APP" ]; then
             echo "::error::找不到 ${APP}，无法校验签名。"
-            ls -la "ide/target/${{ matrix.rust_target }}/release/bundle/macos" || true
+            ls -la "product/ide/target/${{ matrix.rust_target }}/release/bundle/macos" || true
             exit 1
           fi
           req="$(codesign -d -r- "$APP" 2>&1 | sed -n 's/^#\{0,1\} *designated => //p')"
