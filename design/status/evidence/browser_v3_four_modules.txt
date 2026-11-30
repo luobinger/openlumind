@@ -1,0 +1,7 @@
+[0] bridge: {"ok": true, "host": true, "ide": true, "pending": 0, "events": 11}
+[1] attach OK: {"attached": 318546993, "targetId": "296C3BDB8D87A643457EAB45AEDD5CB2"}
+[2] browser_upload V3: setFileInputFiles → input.files == '1:ol_upload_target.txt'
+[3] browser_mirror V3: 18 bridge events, console event seen ({"t": "ev", "kind": "cdp", "tabId": 318546992, "method": "Runtime.consoleAPICalled", "params": {"args": [{"type": "string", "value": "mirror)
+[4] browser_human V3: key-by-key Input.dispatchKeyEvent → value 'hi'
+[5] webview_snapshot V3: PNG 36657 bytes captured
+BROWSER CLUSTER V3 EVIDENCE COMPLETE (4/4)

@@ -83,14 +83,23 @@ case "shot":
 case "shot-owner":
     guard args.count >= 3 else { exit(64) }
     let f = args[1].lowercased()
-    let hit = windows().filter {
+    // Windows on another Space are invisible to the on-screen list; fall back to
+    // the full list so an occluded/off-space app window can still be captured.
+    var pool = windows()
+    if !pool.contains(where: {
+        ($0[kCGWindowOwnerName as String] as? String ?? "").lowercased().contains(f)
+    }) { pool = windowsAll() }
+    let hit = pool.filter {
         let owner = ($0[kCGWindowOwnerName as String] as? String ?? "").lowercased()
         let layer = $0[kCGWindowLayer as String] as? Int ?? -1
         return owner.contains(f) && layer == 0
     }.sorted { a, b in
-        let wa = (a[kCGWindowBounds as String] as? [String: Any])?["Width"] as? Double ?? 0
-        let wb = (b[kCGWindowBounds as String] as? [String: Any])?["Width"] as? Double ?? 0
-        return wa > wb
+        // area, not width: the companion titlebar strips are 1920x30 and would win
+        func area(_ w: [String: Any]) -> Double {
+            let b = w[kCGWindowBounds as String] as? [String: Any]
+            return ((b?["Width"] as? Double ?? 0) * (b?["Height"] as? Double ?? 0))
+        }
+        return area(a) > area(b)
     }
     guard let w = hit.first, let id = w[kCGWindowNumber as String] as? Int else {
         FileHandle.standardError.write("no window for owner \(f)\n".data(using: .utf8)!)

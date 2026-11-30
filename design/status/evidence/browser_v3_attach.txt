@@ -1,0 +1,5 @@
+[1] bridge OK: {"ok": true, "host": true, "ide": true, "pending": 0, "events": 11}
+[2] extension channel OK: 3 tab(s), focusedWindowId=318546989
+[3] dbg.attach OK: {"attached": 318546990, "targetId": "5141A3A0579170A29C62905788D00C9E"}
+[3] CDP round trip OK: Runtime.evaluate(1+1) == 2 on tab 318546990
+V3 ATTACH EVIDENCE COMPLETE
