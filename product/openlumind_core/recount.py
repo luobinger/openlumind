@@ -48,18 +48,21 @@ V3_EVIDENCE = {
 
 # --- curated: permanently capped locally ------------------------------------
 CAP = {
-    "agent_pay": "云端支付语义（发生在 mrday.one 服务端，本地只能形状等价）",
-    "agent_wallet": "云端钱包/余额语义",
-    "agent_mail": "云端邮件通道",
-    "mid_system": "云端中转站市场语义",
-    "chat_dialect": "云端对话方言/模型侧行为",
-    "upstream_shape": "上游响应形状由云端模型决定",
-    "tee": "依赖 SGX/TEE 硬件",
-    "mobile": "移动端（本机无 Xcode/模拟器，按指示暂缓）",
-    "mobile_ios": "iOS 真机路径",
-    "mobile_album": "iOS 相册",
-    "mobile_helper": "iOS 助手进程",
-    "computer_lock": "需要真实的系统锁屏/会话控制权限",
+    # Every entry is classified: cloud semantics / hardware / this machine's
+    # environment. A module with portable source must NOT be here — that mistake
+    # was real: computer_lock sat in CAP while `openlumind_ext6.rs` implemented it
+    # in ten lines (see H-0035).
+    "agent_pay": "cloud：支付语义在 mrday.one 服务端；本机以桩替代，按口径单列",
+    "agent_wallet": "cloud：钱包/余额语义在服务端；本机以桩替代",
+    "agent_mail": "cloud：邮件通道在服务端；本机以桩替代",
+    "mid_system": "cloud：中转站市场语义在服务端",
+    "chat_dialect": "cloud：对话方言/模型侧行为由云端决定",
+    "upstream_shape": "cloud：上游响应形状由云端模型决定",
+    "tee": "hardware：依赖 SGX/TEE（0.14.7 源码里没有实现可移植）",
+    "mobile": "environment：本机无 Xcode/模拟器，按指示暂缓",
+    "mobile_ios": "environment：iOS 真机路径",
+    "mobile_album": "environment：iOS 相册",
+    "mobile_helper": "environment：iOS 助手进程",
 }
 
 # Modules whose name in a test is too generic to count as evidence on its own.

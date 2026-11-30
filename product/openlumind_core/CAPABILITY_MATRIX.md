@@ -5,13 +5,13 @@
 | 覆盖 | 数量 |
 |---|---|
 | V3 | 6 |
-| V2 | 107 |
+| V2 | 108 |
 | V1 | 0 |
-| CAP | 12 |
+| CAP | 11 |
 | ??? | 0 |
 
 - 模块总数：**125**
-- 计入分母：**113**（排除 CAP）
+- 计入分母：**114**（排除 CAP）
 - 加权等价度：**85.8%**（V3=1.0 / V2=0.85 / V1=0.5）
 
 | 模块 | 级别 | 证据 |
@@ -50,6 +50,7 @@
 | chat_mirror | V2 | `recon/mirror2/test_mirror2.py` |
 | chat_replay | V2 | `recon/mirror2/test_mirror2.py` |
 | clipboard_files | V2 | `recon/clipboard/test_clipboard_files.py` |
+| computer_lock | V2 | `recon/computer_lock2/computer_lock.py` |
 | core_zone | V2 | `recon/guard2/test_guard2.py` |
 | crash_log | V2 | `recon/crash_log/test_crash_log.py` |
 | db | V2 | `recon/db/db_sql.py` |
@@ -129,15 +130,14 @@
 | web_scaffold | V2 | `recon/web_scaffold2/web_scaffold.py` |
 | webview_snapshot | V2 | `recon/desktop2/test_desktop2.py` |
 | window_geometry | V2 | `recon/geometry/test_geometry.py` |
-| agent_mail | CAP | `云端邮件通道` |
-| agent_pay | CAP | `云端支付语义（发生在 mrday.one 服务端，本地只能形状等价）` |
-| agent_wallet | CAP | `云端钱包/余额语义` |
-| chat_dialect | CAP | `云端对话方言/模型侧行为` |
-| computer_lock | CAP | `需要真实的系统锁屏/会话控制权限` |
-| mid_system | CAP | `云端中转站市场语义` |
-| mobile | CAP | `移动端（本机无 Xcode/模拟器，按指示暂缓）` |
-| mobile_album | CAP | `iOS 相册` |
-| mobile_helper | CAP | `iOS 助手进程` |
-| mobile_ios | CAP | `iOS 真机路径` |
-| tee | CAP | `依赖 SGX/TEE 硬件` |
-| upstream_shape | CAP | `上游响应形状由云端模型决定` |
+| agent_mail | CAP | `cloud：邮件通道在服务端；本机以桩替代` |
+| agent_pay | CAP | `cloud：支付语义在 mrday.one 服务端；本机以桩替代，按口径单列` |
+| agent_wallet | CAP | `cloud：钱包/余额语义在服务端；本机以桩替代` |
+| chat_dialect | CAP | `cloud：对话方言/模型侧行为由云端决定` |
+| mid_system | CAP | `cloud：中转站市场语义在服务端` |
+| mobile | CAP | `environment：本机无 Xcode/模拟器，按指示暂缓` |
+| mobile_album | CAP | `environment：iOS 相册` |
+| mobile_helper | CAP | `environment：iOS 助手进程` |
+| mobile_ios | CAP | `environment：iOS 真机路径` |
+| tee | CAP | `hardware：依赖 SGX/TEE（0.14.7 源码里没有实现可移植）` |
+| upstream_shape | CAP | `cloud：上游响应形状由云端模型决定` |
