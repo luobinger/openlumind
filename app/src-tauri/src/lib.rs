@@ -39,6 +39,7 @@ mod mcp;
 mod mse;
 mod net;
 mod office_xlsx;
+mod openlumind_ext;
 mod process_util;
 // 自定义模型的上游线协议翻译（openai / anthropic / xai_responses）。
 mod protocol;
@@ -541,6 +542,13 @@ pub fn run() {
             game_assets::search_game_assets,
             game_assets::download_asset,
             cleanup_stale,
+            openlumind_ext::ol_frame,
+            openlumind_ext::ol_unframe,
+            openlumind_ext::ol_gateway_route,
+            openlumind_ext::ol_parse_deep_link,
+            openlumind_ext::ol_normalize_lang,
+            openlumind_ext::ol_pick_language,
+            openlumind_ext::ol_copy_image,
         ])
         .build(tauri::generate_context!())
         .expect("error while building OpenLumind")
