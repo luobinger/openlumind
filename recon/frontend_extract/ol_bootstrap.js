@@ -21,14 +21,10 @@
     cfg.providerMode = 'gateway';
     localStorage.setItem(cfgKey, JSON.stringify(cfg));
   } catch (e) {}
-  try {
-    if (!localStorage.getItem('michael_custom_models_v1')) {
-      localStorage.setItem('michael_custom_models_v1', JSON.stringify([{
-        id: 'custom:magpie-local', group: 'magpie', name: 'grok/grok-4.7@500k',
-        baseUrl: LOCAL, apiKey: 'magpie', protocol: 'openai'
-      }]));
-    }
-  } catch (e) {}
+  // No custom-model seed here: the UI dialog (自定义模型) is the only way
+  // entries enter the client list. Forcing a magpie entry shipped a model the
+  // user never asked for and blocked the empty state; fresh installs now start
+  // with an empty list and the gateway model catalog (/api/models) as fallback.
 
   var nativeFetch = window.fetch;
   if (nativeFetch) {

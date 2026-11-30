@@ -26,36 +26,40 @@ def find_localstorage():
 ADMIN_TOKEN = "openlumind-superadmin-local"
 
 
-def seed_settings(gateway, model, group="magpie"):
+def seed_settings(gateway, model=None, group="magpie"):
     p = os.path.join(APPDATA, "settings.json")
     d = json.load(open(p)) if os.path.exists(p) else {}
     ai = d.setdefault("ai-config", {})
     ai.update({"baseUrl": gateway, "providerMode": "gateway",
-               "apiKey": ADMIN_TOKEN, "gatewayApiKey": ADMIN_TOKEN,
-               "model": "custom:magpie-local", "gatewayModel": "custom:magpie-local",
-               "modelGroup": group})
+               "apiKey": ADMIN_TOKEN, "gatewayApiKey": ADMIN_TOKEN})
+    # model/gatewayModel selection is the user's; the script no longer forces a
+    # seeded model — whatever the UI last picked stays authoritative.
+    if model:
+        ai.update({"model": "custom:" + model, "gatewayModel": "custom:" + model,
+                   "modelGroup": group})
     os.makedirs(APPDATA, exist_ok=True)
     json.dump(d, open(p, "w"), ensure_ascii=False, indent=2)
     return p, ai
 
 
-def seed_localstorage(db, group, model, gateway, key):
+def seed_localstorage(db, group="magpie", model=None, gateway=None, key=""):
+    """Auth/localStorage seeding only. Custom-model entries belong to the UI
+    dialog now — writing a forced magpie entry here kept resurrecting a model
+    the user had already removed, so this function no longer touches
+    michael_custom_models_v1."""
     con = sqlite3.connect(db)
     con.execute("CREATE TABLE IF NOT EXISTS ItemTable (key TEXT UNIQUE ON CONFLICT REPLACE, value BLOB NOT NULL ON CONFLICT FAIL)")
-    models = [{"id": "custom:magpie-local", "group": group, "name": model,
-               "baseUrl": gateway, "apiKey": key, "protocol": "openai",
-               "reportedContext": 400000}]
     def put(k, v): con.execute("INSERT OR REPLACE INTO ItemTable(key,value) VALUES(?,?)", (k, v.encode("utf-16-le")))
-    put("michael_custom_models_v1", json.dumps(models, ensure_ascii=False))
     put("michael_token", ADMIN_TOKEN)
-    put("michael_api", gateway)
+    if gateway:
+        put("michael_api", gateway)
     try:
         cfg = json.loads(con.execute("select value from ItemTable where key='michael-ide.config-mirror'").fetchone()[0].decode("utf-16-le"))
     except Exception:
         cfg = {}
-    cfg.update({"baseUrl": gateway, "apiKey": ADMIN_TOKEN, "gatewayApiKey": ADMIN_TOKEN,
-                "providerMode": "gateway", "model": "custom:magpie-local",
-                "gatewayModel": "custom:magpie-local", "modelGroup": group})
+    cfg.update({"baseUrl": gateway or cfg.get("baseUrl", "http://127.0.0.1:8787"),
+                "apiKey": ADMIN_TOKEN, "gatewayApiKey": ADMIN_TOKEN,
+                "providerMode": "gateway"})
     put("michael-ide.config-mirror", json.dumps(cfg, ensure_ascii=False))
     con.commit(); con.close()
 
@@ -63,17 +67,18 @@ def seed_localstorage(db, group, model, gateway, key):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--gateway", default="http://127.0.0.1:8787")
-    ap.add_argument("--model", default="grok/grok-4.7@500k")
+    ap.add_argument("--model", default="",
+                    help="optional custom-model id to select; empty = keep current selection")
     ap.add_argument("--group", default="magpie")
-    ap.add_argument("--key", default="magpie")
+    ap.add_argument("--key", default="")
     a = ap.parse_args()
-    sp, ai = seed_settings(a.gateway, a.model, a.group)
+    sp, ai = seed_settings(a.gateway, a.model or None, a.group)
     print("settings:", sp, "ai-config:", ai)
     db = find_localstorage()
     if not db:
         print("!! localstorage.sqlite3 not found — 先启动一次 OpenLumind.app 生成它，再运行本脚本。")
         return 1
-    seed_localstorage(db, a.group, a.model, a.gateway, a.key)
+    seed_localstorage(db, a.group, a.model or None, a.gateway, a.key)
     print("localStorage seeded:", db)
     return 0
 
