@@ -1,0 +1,1 @@
+cd /workspace/openlumind-brand/_src && python3 guidelines.py && google-chrome --headless=new --no-sandbox --disable-gpu --allow-file-access-from-files --no-pdf-header-footer --print-to-pdf=/workspace/openlumind-brand/06_guidelines/openlumind-brand-guidelines.pdf file:///workspace/openlumind-brand/_src/guidelines.html 2>/dev/null | tail -1
