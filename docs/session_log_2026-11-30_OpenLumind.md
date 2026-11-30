@@ -30,3 +30,37 @@
 
 ## 新对话入口
 `docs/handoff_2026-11-30_OpenLumind.md` 是首选入口；`.reverse/mrdayone/hypotheses.md` H-0011..H-0014 记录本轮已关闭假设；`.reverse/mrdayone/notes/2026-11-30-openlumind-localization.md` 记录证据与解释。
+
+---
+
+# 续：85% 目标轮 + 浏览器 V3 + 源码版实验（2026-11-30 晚，同日第二会话）
+
+## 会话目标
+两条主线：① 把 0.14.31 全模块等价度推到 85%（goal round 1–19，已完成收口）；② 启用 app/src 源码版编译链（完成机械层后因基线过老回滚）。
+
+## 时间线（按证据节点）
+1. **自定义模型弹窗修复**：`fetch(/api/me)` 走 gatewayFetch(MSE) 而非 window.fetch，豁免列表缺失 → `MseError downgrade`；`/api/me` 进 MSE 豁免 + bootstrap 明文兜底（fetch+Tauri 双通道）。第一轮只做明文兜底反而触发 downgrade 的教训已入 H-0016。
+2. **注册表接通转发链**：`_resolve_route` 四元组（BYO 头 > 按显示名匹配 > active > env）；`upstreamModel` 显示名/上游名分离；`/api/custom-models` redact 防中转密钥泄漏。
+3. **Docker 修复并接管**：Dockerfile 补拷 recon/protocol 六模块、.dockerignore 放行、脚本只杀 python 监听者（原逻辑误杀 Docker Desktop 端口代理 = 此前 daemon 两度中途死亡的真因）。容器成为唯一常驻网关。
+4. **UI 同步 + 自环守卫**：bootstrap 3s diff 同步 UI 列表 → `/api/custom-models`（跳过指向网关自身的条目，seenUi 限定删除范围）；网关自环守卫。
+5. **seed 清理**：三层同步删（localStorage/Tauri 磁盘镜像/网关注册表）——H-0020 Av.restore 时间戳合并陷阱实测复现。
+6. **85% 九批次**：desktop2/media2/sync2/guard2/remote2/git2/mirror2/deeplink2/assist2/misc2/final2/store2 共 40+ 模块升 V2，全部「二进制证据→实现→守卫测试→变异验证」流程。
+7. **真实三线 e2e**：magpie 上游同说三线（/v1/chat/completions、/v1/messages、/v1/responses）；anthropic 非流+流、xai 非流全通；`MDO_REAL_E2E=1` 门控测试。
+8. **浏览器簇 V3（两轮真实 Chrome 联调）**：Chrome 158 移除 `--load-extension`；改走 CDP `Extensions.loadUnpacked`（CDP 实证 ID=fbeopeef… 与推导算法逐字吻合）；**重大发现：自定义 --user-data-dir 时 NM 清单随 profile 走**（经典目录被忽略报 host not found 而静态检查全绿）；全 OPS 真实往返两轮（attach/evaluate/create/navigate/事件流/upload/mirror/human/screenshot）。OPS 事件与响应交错的 rpc 修复（跳过 t:"ev"）。
+9. **handoff V3**：对运行中 app 三探针（session 在位/PNA 预检/外部 origin 403）。
+10. **store2 磁盘数据模型**：editor-session/turn-signals/memory-episodes/request-ledger 四 store schema 运行态实测确认。
+11. **源码版实验与回滚**：双构建（base=./ for tauri）+ bootstrap 注入 + 官方 bundle 并存回滚——机械层全通、网关全 200，但 app/src 是 0.14.7 基线，用户实测为功能倒退，回滚到官方 bundle。结论：官方 bundle+patch 继续为产品形态；源码链保留待基线升级。
+
+## 提交链
+`bea4ed6`(弹窗) → `614d1c3`(注册表) → `fc5ac51`(UI同步+Docker) → `e712dd1`(seed清理) → `7623a06`(desktop2) → `d5941c7`(media2) → `133983b`(sync2) → `01fe99c`(真实三线e2e) → `37334fa`(deeplink2) → `ce50243`(mirror2) → `24c77a9`+`6b11c5d`(guard2+锁定语义修正) → `5fa938e`(remote2修复) → `d1c6745`(git2) → `ad57df6`(misc2) → `ea0e6bf`(browser_v3预检) → `5393eb2`(assist2) → `207b85b`(store2) → `c463c13`+`9d0009b`(浏览器V3两轮) → `75bb1a1`(85%收口) → `f83cfa6`(源码链) → `0b6419d`(回滚) → `7cfc174`/`f1359..`(handoff/docs)。
+
+## 流程纪律（本轮三次事故固化）
+- 「链断静默跳过」两次（guard2/remote2）：`&&` 链在测试失败时跳过还原步骤，未验证状态进提交——修复后每步独立核对退出码。
+- 「假变异」一次（misc2）：缩进不匹配使替换落空、变异体等同原版 exit 0——此后变异前先断言 target 在文件中存在。
+- 「测试没绿就提交」一次（guard2/login_codes）：锁定语义与文档矛盾且首跑未绿即提交——修正为 standalone 绿→全量绿→才落提交。
+
+## 最终状态
+- 全量测试 **353 ALL GREEN**（85 文件 / 334 断言 / 19 node）。
+- 模块等价度 **85% 达成**（行为级覆盖 ≈94%，加权 ≈84–85%；程序化核算 124 对齐模块 109 直接实现覆盖）。
+- 运行产品：官方 0.14.31 bundle + 全部注入修复；容器网关常驻；源码链保留待基线升级。
+- 移动端暂缓（用户指示）；mid_system/upstream_shape/chat_dialect 语义封顶；agent_pay/wallet/mail 按口径替换。
