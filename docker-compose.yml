@@ -20,6 +20,10 @@ services:
       PORT: "8787"
       OPENLUMIND_APPDATA: /data
       OPENLUMIND_SKILLS_DIR: /data/skills
+      # Opt-in client-traffic recorder (see gateway._CaptureMiddleware). Empty =
+      # off: the shipped gateway records nothing unless a debugging session asks.
+      OPENLUMIND_CAPTURE: ${OPENLUMIND_CAPTURE:-}
+      OPENLUMIND_CAPTURE_ALL: ${OPENLUMIND_CAPTURE_ALL:-}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
