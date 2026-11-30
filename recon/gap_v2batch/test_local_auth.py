@@ -1,0 +1,42 @@
+"""Guards for local-only auth/prompts/skills and no official-domain dependency."""
+import os, re, sys
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+sys.path.insert(0, os.path.join(ROOT, "local_brain_gateway"))
+
+def _read(path):
+    return open(os.path.join(ROOT, path), encoding="utf-8", errors="ignore").read()
+
+def test_bootstrap_runs_before_main_and_rewrites_official_domains():
+    idx = _read("app/dist/index.html")
+    boot = _read("recon/frontend_extract/ol_bootstrap.js")
+    main = idx.find("/assets/main-")
+    inject = idx.find("/assets/ol_bootstrap.js")
+    assert 0 <= inject < main, "bootstrap must be injected before the main bundle"
+    assert "(code|cn|direct)" in boot and "mrday.one" in boot, "bootstrap must rewrite official hosts"
+    assert "michael_token" in boot and "michael_api" in boot
+
+def test_gateway_full_prompts_and_local_skills():
+    gw = _read("local_brain_gateway/gateway.py")
+    la = _read("local_brain_gateway/local_api.py")
+    assert "return {\"version\": brain.VERSION, \"prompts\"" in gw, "ide-prompts must return full catalog"
+    assert 'py_path = os.path.join' not in gw  # no hidden path dependency
+    assert "local_skills.list_skills()" in la, "skills must come from local SKILL.md files"
+    assert '{"skills": []}' not in la, "empty cloud-style skills stub still present"
+
+def test_brain_injects_tools_without_header():
+    brain_src = _read("local_brain_gateway/brain.py")
+    assert "if not tnames:" in brain_src and "list(TOOL_BY_NAME.keys())" in brain_src, \
+        "no x-ide-tools header must not mean no tools"
+
+def test_no_official_domain_in_live_settings():
+    # seed script must not write official gateway back into client settings
+    seed = _read("scripts/seed_openlumind.py")
+    assert "http://127.0.0.1:8787" in seed
+    assert "code.mrday.one" not in seed
+
+if __name__ == "__main__":
+    fns = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
+    for fn in fns:
+        fn(); print("PASS", fn.__name__)
+    print(f"\n{len(fns)}/{len(fns)} passed")
