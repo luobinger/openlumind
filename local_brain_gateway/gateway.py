@@ -10,6 +10,11 @@ from fastapi import FastAPI, Request, Response
 from fastapi.responses import StreamingResponse, JSONResponse
 import brain
 import local_api
+import sys
+import asyncio
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "recon", "mse"))
+import mse_server
+import json
 
 UPSTREAM_BASE  = os.environ.get("UPSTREAM_BASE", "https://api.openai.com/v1").rstrip("/")
 UPSTREAM_KEY   = os.environ.get("UPSTREAM_KEY", "")
@@ -21,6 +26,10 @@ app = FastAPI()
 from fastapi.middleware.cors import CORSMiddleware
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=False, allow_methods=["*"], allow_headers=["*"])
 
+
+# MSE is installed as a pure ASGI middleware at the bottom of this file. It
+# must wrap CORS and read the raw body before any BaseHTTPMiddleware re-encodes it.
+
 def _upstream(headers):
     return (headers.get("x-ide-byo-base") or UPSTREAM_BASE).rstrip("/"), (headers.get("x-ide-byo-key") or UPSTREAM_KEY)
 
@@ -28,6 +37,10 @@ def _upstream(headers):
 def health():
     return {"status": "ok", "gateway": "local-brain", "prompts": str(brain.PROMPTS_DIR),
             "knowledge_chunks": len(brain.knowledge_index().docs), "tools": len(brain.TOOL_BY_NAME), "version": brain.VERSION}
+
+@app.get("/api/crypto/pubkey")
+def mse_pubkey():
+    return mse_server.pubkey_json()
 
 @app.get("/api/models")
 def models():
@@ -99,7 +112,119 @@ async def messages(request: Request):
 
 local_api.install(app)  # installed last: specific /api/* routes above win
 
+class _MSEMiddleware:
+    """Pure ASGI MSE wrapper: unseal request, run app, seal response/SSE frames."""
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        headers = {k.decode().lower(): v.decode() for k, v in scope.get("headers", [])}
+        if "x-mse-sid" not in headers:
+            return await self.app(scope, receive, send)
+
+        # collect raw request body
+        chunks = []
+        more = True
+        while more:
+            msg = await receive()
+            if msg["type"] == "http.disconnect":
+                return
+            chunks.append(msg.get("body", b""))
+            more = msg.get("more_body", False)
+        raw = b"".join(chunks)
+        path = scope.get("path", "")
+        method = scope.get("method", "POST")
+        try:
+            inner, ctx = mse_server.unseal_request(headers, raw, method, path)
+        except Exception as e:
+            body = json.dumps({"error": "mse", "detail": str(e)}).encode()
+            await send({"type": "http.response.start", "status": 400,
+                        "headers": [(b"content-type", b"application/json"),
+                                    (b"content-length", str(len(body)).encode())]})
+            await send({"type": "http.response.body", "body": body})
+            return
+
+        new_headers = [(k, v) for k, v in scope.get("headers", [])
+                       if k.lower() not in (b"content-length", b"content-type")]
+        for name, value in (inner.get("h") or {}).items():
+            new_headers.append((name.lower().encode(), str(value).encode()))
+        body = json.dumps(inner.get("b") if inner.get("b") is not None else {}, ensure_ascii=False).encode()
+        new_headers.append((b"content-type", b"application/json"))
+        new_headers.append((b"content-length", str(len(body)).encode()))
+        new_scope = dict(scope)
+        new_scope["headers"] = new_headers
+
+        sent = False
+        async def inner_receive():
+            nonlocal sent
+            if not sent:
+                sent = True
+                return {"type": "http.request", "body": body, "more_body": False}
+            # Starlette's StreamingResponse listens for disconnect in parallel.
+            # Returning http.disconnect here cancels the upstream SSE immediately.
+            await asyncio.Event().wait()
+
+        # capture response messages
+        response_chunks = []
+        start_msg = None
+        async def capture(message):
+            nonlocal start_msg
+            if message["type"] == "http.response.start":
+                start_msg = message
+            elif message["type"] == "http.response.body":
+                response_chunks.append(message.get("body", b""))
+        await self.app(new_scope, inner_receive, capture)
+        if start_msg is None:
+            return
+        response_headers = {k.decode().lower(): v.decode() for k, v in start_msg.get("headers", [])}
+        ct = response_headers.get("content-type", "")
+        status = start_msg.get("status", 200)
+        resp_body = b"".join(response_chunks)
+
+        if ct.startswith("text/event-stream"):
+            out_headers = [(b"content-type", b"text/event-stream"),
+                           (b"x-mse-stream", b"1"),
+                           (b"x-mse-sid", ctx["sid"].encode()),
+                           (b"x-mse-seq", str(ctx["seq"]).encode())]
+            await send({"type": "http.response.start", "status": status, "headers": out_headers})
+            frame = 0
+            buf = b""
+            def split_event(buf):
+                i = 0
+                while i + 1 < len(buf):
+                    if buf[i:i+2] == b"\n\n": return i + 2
+                    if buf[i:i+4] == b"\r\n\r\n": return i + 4
+                    i += 1
+                return None
+            for chunk in response_chunks:
+                buf += chunk
+                while True:
+                    cut = split_event(buf)
+                    if cut is None: break
+                    block, buf = buf[:cut], buf[cut:]
+                    await send({"type": "http.response.body", "body": mse_server.seal_sse_frame(ctx, frame, block), "more_body": True})
+                    frame += 1
+            if buf:
+                await send({"type": "http.response.body", "body": mse_server.seal_sse_frame(ctx, frame, buf), "more_body": True})
+                frame += 1
+            await send({"type": "http.response.body", "body": mse_server.seal_sse_eos(ctx, frame), "more_body": False})
+            return
+
+        status, media, sealed, extra = mse_server.seal_response(ctx, status, ct, resp_body)
+        out_headers = [(b"content-type", media.encode()), (b"cache-control", b"no-store")]
+        for k, v in extra.items():
+            out_headers.append((k.encode(), str(v).encode()))
+        await send({"type": "http.response.start", "status": status, "headers": out_headers})
+        await send({"type": "http.response.body", "body": sealed})
+
+
+# outermost: see the raw bytes before CORS or routing touch them
+# Wrapped explicitly at uvicorn.run(); do not rely on Starlette user_middleware order.
+
+
 if __name__ == "__main__":
     import uvicorn
     print(f"[local-brain-gateway] prompts={brain.PROMPTS_DIR} knowledge={brain.KNOWLEDGE_DIR} chunks={len(brain.knowledge_index().docs)} tools={len(brain.TOOL_BY_NAME)} ver={brain.VERSION}")
-    uvicorn.run(app, host="127.0.0.1", port=PORT)
+    uvicorn.run(_MSEMiddleware(app), host="127.0.0.1", port=PORT)
