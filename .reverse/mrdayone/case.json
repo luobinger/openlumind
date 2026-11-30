@@ -142,7 +142,12 @@
       "date": "2026-11-30",
       "round": "source-swap",
       "summary": "源码版编译链接通: 双构建(base=./ for tauri)+bootstrap注入+官方bundle并存回滚; 源码版app实测启动且网关全链200(ide-prompts/models/me/heartbeat); unpack_final槽位配对对新二进制错配(工具限制,以磁盘真身+行为为准)"
+    },
+    {
+      "date": "2026-11-30",
+      "round": "source-swap-rollback",
+      "summary": "用户实测: 源码版(0.14.7基线)相对官方0.14.31 bundle是功能回退,已回滚。结论: 源码编译链机械上打通(双构建/注入/并存/回滚一条命令),但0.14.7基线不足以作为日常产品; 官方bundle+注入patch继续作为产品形态; 源码链保留用于未来基线升级后重评"
     }
   ],
-  "status": "源码版编译链已接通并换装运行; 深度chat-flow验证待实机使用; 官方bundle可一条命令回滚"
+  "status": "产品=官方0.14.31 bundle+patch(已回滚); 源码编译链保留(机械打通,基线过老)"
 }
