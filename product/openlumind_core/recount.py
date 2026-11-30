@@ -104,7 +104,7 @@ FAMILY = {
     "chat_mirror": "mirror2", "watcher": "misc2", "web_process": "misc2",
     "public_data": "misc2", "location": "misc2", "game": "misc2", "game_assets": "misc2",
     "assembly_frame": "final2", "knowledge": "final2", "ai": "final2",
-    "web_scaffold": "official_site", "ui_clone": "frontend_web", "ui_language": "frontend_web",
+    "ui_language": "frontend_web",
     "new_window": "desktop2", "webview_snapshot": "desktop2", "async_start": "guard2",
     "shell_env": "shell_env", "env_probe": "env_probe", "system_control": "system_control",
     "live_coalesce": "gap_t2", "lib": "misc2", "lint": "misc2", "debug": "misc2", "tee": "gap_t2",
