@@ -3,8 +3,7 @@
 //! inbox (watch folders / files), daily report. Runs in-process, no cloud.
 use serde_json::{json, Value};
 use std::sync::Mutex;
-use std::collections::HashMap;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 fn now() -> i64 { SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as i64 }
 
@@ -28,11 +27,12 @@ pub struct AgentRuntime {
     pub last_report: Option<i64>,
     pub reports: Vec<Value>,
     pub questions: Vec<String>,
+    pub turn_history: Vec<Value>,
 }
 impl AgentRuntime {
     fn new() -> Self { Self { job:String::new(), state:"asleep".into(), wake_at:None,
         progress_log:vec![], no_progress_streak:0, inbox_rules:vec![], inbox_events:vec![],
-        last_report:None, reports:vec![], questions:vec![] } }
+        last_report:None, reports:vec![], questions:vec![], turn_history:vec![] } }
 }
 static RT: Mutex<Option<AgentRuntime>> = Mutex::new(None);
 fn rt() -> std::sync::MutexGuard<'static, Option<AgentRuntime>> { RT.lock().unwrap() }
@@ -157,6 +157,109 @@ pub fn ol8_agent_status() -> Value {
            "inbox_events":a.inbox_events.len(),"last_report":a.last_report})
 }
 
+// ---- real autonomous turn: call the local brain gateway with the job and record evidence ----
+fn gateway_base() -> String {
+    std::env::var("OPENLUMIND_GATEWAY").unwrap_or_else(|_| "http://127.0.0.1:8787/v1".to_string())
+}
+fn agent_model() -> String {
+    std::env::var("UPSTREAM_MODEL").unwrap_or_else(|_| "grok/grok-4.7@500k".to_string())
+}
+
+/// Build the payload for one autonomous wake-up. Kept pure so the test can pin
+/// the connection between the job/inbox and the prompt actually sent upstream.
+fn build_agent_payload(job: &str, events: &[Value], model: &str) -> Value {
+    let recent: Vec<String> = events.iter().rev().take(5).map(|e| e.to_string()).collect();
+    let system = format!(
+        "你是 OpenLumind 的自主 Agent。当前任务：{job}。\n\
+         每次唤醒只推进一小步；没有证据不算进展。\n\
+         收件箱最近事件：{events}。\n\
+         严格用三行回答：\n进展: <这一轮实际推进了什么>\n证据: <命令输出/文件变化/可核验事实；没有就写 无>\n下一步: <下一小步>",
+        job = job,
+        events = if recent.is_empty() { "无".to_string() } else { recent.join("\n") }
+    );
+    json!({
+        "model": model,
+        "stream": false,
+        "max_tokens": 600,
+        "messages": [
+            {"role":"system", "content": system},
+            {"role":"user", "content": "现在执行这一轮的自主推进，并按三行格式回报。"}
+        ]
+    })
+}
+
+/// Extract claimed progress + evidence from the model's three-line response.
+/// Deliberately conservative: an empty/whitespace evidence field is rejected.
+fn progress_from_turn(text: &str) -> (String, Option<String>) {
+    let mut claimed = String::new();
+    let mut evidence = String::new();
+    for line in text.lines() {
+        let l = line.trim();
+        if let Some(v) = l.strip_prefix("进展:").or_else(|| l.strip_prefix("进展：")) {
+            claimed = v.trim().to_string();
+        } else if let Some(v) = l.strip_prefix("证据:").or_else(|| l.strip_prefix("证据：")) {
+            evidence = v.trim().to_string();
+        }
+    }
+    if claimed.is_empty() {
+        claimed = text.lines().find(|l| !l.trim().is_empty()).unwrap_or("").trim().to_string();
+    }
+    let ev = if evidence.is_empty() || evidence == "无" { None } else { Some(evidence) };
+    (claimed, ev)
+}
+
+#[tauri::command]
+pub fn ol8_agent_run_turn() -> Value {
+    let snapshot = {
+        let mut g = rt();
+        let a = ensure(&mut g);
+        if a.state != "running" {
+            return json!({"ok":false,"state":a.state,"note":"agent is not running; call tick first"});
+        }
+        (a.job.clone(), a.inbox_events.clone())
+    };
+    if snapshot.0.trim().is_empty() {
+        return json!({"ok":false,"state":"running","note":"no job set; refusing to change code without a job"});
+    }
+    let client = match reqwest::blocking::Client::builder()
+        .timeout(Duration::from_secs(120)).no_proxy().build() {
+        Ok(c) => c,
+        Err(e) => return json!({"ok":false,"error":format!("client: {e}")}),
+    };
+    let url = format!("{}/chat/completions", gateway_base().trim_end_matches('/'));
+    let payload = build_agent_payload(&snapshot.0, &snapshot.1, &agent_model());
+    let resp = client.post(&url).json(&payload).send();
+    let resp = match resp {
+        Ok(r) => r,
+        Err(e) => return json!({"ok":false,"error":format!("gateway: {e}"),"url":url}),
+    };
+    let status = resp.status();
+    let body: Value = match resp.json() {
+        Ok(v) => v,
+        Err(e) => return json!({"ok":false,"status":status.as_u16(),"error":format!("json: {e}")}),
+    };
+    let answer = body.get("choices").and_then(Value::as_array)
+        .and_then(|c| c.first())
+        .and_then(|m| m.get("message").and_then(|m| m.get("content")))
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    if answer.trim().is_empty() {
+        return json!({"ok":false,"status":status.as_u16(),"note":"empty model answer"});
+    }
+    let (claimed, evidence) = progress_from_turn(&answer);
+    let progress = ol8_agent_progress(claimed, evidence);
+    let schedule = ol8_agent_schedule(Some(120));
+    {
+        let mut g = rt();
+        let a = ensure(&mut g);
+        a.turn_history.push(json!({"at":now(),"answer":answer,"usage":body.get("usage").cloned(),
+                                   "progress":progress,"schedule":schedule}));
+    }
+    json!({"ok":true,"status":status.as_u16(),"answer":answer,"usage":body.get("usage").cloned(),
+           "progress":progress,"schedule":schedule})
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -186,5 +289,21 @@ mod tests {
         let _ = ol8_agent_progress("p".into(), Some("e".into()));
         let v = ol8_report(Some(24));
         assert!(v["events"].as_i64().unwrap() >= 1);
+    }
+    #[test] fn payload_connects_job_and_inbox_to_prompt() {
+        let ev = vec![json!({"file":"incoming.txt"})];
+        let p = build_agent_payload("ship the local build", &ev, "test-model");
+        let sys = p["messages"][0]["content"].as_str().unwrap();
+        assert!(sys.contains("ship the local build"));
+        assert!(sys.contains("incoming.txt"));
+        assert_eq!(p["model"], "test-model");
+    }
+    #[test] fn progress_parser_rejects_empty_evidence() {
+        let (claimed, evidence) = progress_from_turn("进展: 已写文件\n证据: tests pass\n下一步: 继续");
+        assert_eq!(claimed, "已写文件");
+        assert_eq!(evidence.as_deref(), Some("tests pass"));
+        let (claimed2, evidence2) = progress_from_turn("进展: 似乎好了\n证据: 无\n下一步: 继续");
+        assert_eq!(claimed2, "似乎好了");
+        assert!(evidence2.is_none());
     }
 }

@@ -5,8 +5,8 @@
 | 覆盖 | 数量 |
 |---|---|
 | V3 | 3 |
-| V2 | 89 |
-| V1 | 33 |
+| V2 | 92 |
+| V1 | 30 |
 | 未做(V0) | 0 |
 
 | 模块 | 级别 |
@@ -17,7 +17,7 @@
 | agent_mail | V1 |
 | agent_pay | V1 |
 | agent_wallet | V1 |
-| ai | V1 |
+| ai | V2 |
 | app_icons | V2 |
 | app_run | V2 |
 | archive | V2 |
@@ -44,7 +44,7 @@
 | chat_replay | V2 |
 | clipboard_files | V2 |
 | computer_lock | V2 |
-| conversation_store | V1 |
+| conversation_store | V2 |
 | core_zone | V2 |
 | crash_log | V2 |
 | db | V2 |
@@ -82,7 +82,7 @@
 | lsp_install | V1 |
 | mac_quit | V2 |
 | machine_status | V2 |
-| mcp | V1 |
+| mcp | V2 |
 | mcp_oauth | V1 |
 | media_tools | V1 |
 | mid_system | V1 |

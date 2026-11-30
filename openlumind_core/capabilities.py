@@ -40,7 +40,7 @@ V2 = {
     "knowledge","lib","lint","local_discovery","location","process_util","public_data",
     "sandbox","sysctl","tasks","terminal","web_scaffold","ui_clone",
     "account_inventory","assembly_frame","computer_lock","deep_links","firefox_bidi",
-    "gateway_route","safari","ui_language",
+    "gateway_route","safari","ui_language","mcp","conversation_store","ai",
 }
 V1 = {
     "mid_system", "chat_dialect", "upstream_shape", "ssh", "mcp", "bundled_mcp", "mcp_oauth",
