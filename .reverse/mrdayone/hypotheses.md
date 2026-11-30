@@ -103,3 +103,16 @@
 ## H-0020 Av.restore时间戳合并使seed复活 (2026-11-30)
 - Test: 只改localStorage不清Tauri磁盘镜像→重启后5条旧列表整体写回(localAt==diskAt时磁盘赢); 磁盘镜像同步删+saved_at拨当前→不复活。
 - Status: CONFIRMED。正解=三层(local/磁盘/网关注册表)同步清理。
+
+## H-0021 Chrome 158 用户级 NM 清单随 --user-data-dir 走 (2026-11-30 浏览器V3联调)
+- Test: 自定义 user-data-dir 启动 Chrome，SW 报 "Specified native messaging host not found." 而经典目录(~/Library/Application Support/Google/Chrome/NativeMessagingHosts)的 manifest 与 ID 配对全部静态验证通过；把 manifest 复制进 <profile>/NativeMessagingHosts/ 后 connect() 立即 port=True greeted=True 桥建立。
+- Status: CONFIRMED。附带: Chrome 158 已移除 --load-extension（实测 flag 被忽略），改走 CDP Extensions.loadUnpacked（返回 ID 与推导算法逐字吻合=配对关系的 CDP 级实证）。
+- Result: 带 profile 的联调必须把 NM 清单放进 <profile>/NativeMessagingHosts/；静态预检抓不到这种环境差异，只有真实联调能抓到。已写入 recon/browser_v3/ready.py。
+
+## H-0022 OPS 通道上 CDP 事件与 op 响应交错 (2026-11-30 浏览器V3联调)
+- Test: dbg.send(DOM.querySelector) 的响应被先到的 DOM.setChildNodes 事件(t:"ev")顶掉——rpc 读第一条消息拿到的是事件。
+- Status: CONFIRMED (修复)。rpc 跳过 t:"ev" 直到非事件消息；假桥测试同步更新。
+
+## H-0023 源码版(0.14.7基线)换装=功能倒退 (2026-11-30)
+- Test: 双构建+bootstrap注入+换装，网关全 200（机械层全通）；用户实测界面功能明显倒退（0.14.7 基线 vs 官方 0.14.31 bundle 差 85 模块）。
+- Status: CONFIRMED (回滚)。官方 bundle+patch 继续为产品形态；源码链保留待基线升级后重评。附带发现: unpack_final.py 槽位配对按官方二进制布局调，对新二进制提取错配（工具限制，以磁盘真身+行为为准）。
