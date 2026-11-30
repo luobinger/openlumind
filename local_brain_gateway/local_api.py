@@ -10,6 +10,7 @@ Shapes are best-effort local stubs; refine per feature when running the real UI.
 """
 from __future__ import annotations
 import os
+import local_skills
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
@@ -90,7 +91,9 @@ def install(app):
         return {"results": [], "query": q}
     @r.get("/api/skills")
     def skills():
-        return {"skills": []}
+        # Local single-user skills, never fetched from the cloud. Returning []
+        # here used to make the client fall back to a "no skills" prompt.
+        return {"skills": local_skills.list_skills()}
     @r.post("/api/code-corpus/search")
     async def corpus_search(req: Request):
         return {"results": []}
