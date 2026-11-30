@@ -133,3 +133,33 @@
 ## H-0027 docker 日志计数不能定责调用者 (2026-11-30，证伪前一轮的判断)
 - Test: 前一轮据 `POST /api/ide/assemble` 的 25 对 200/400（间隔 4 ms、不同源端口）判为「客户端成对调用/缺陷」。抓包后看 user-agent 与 body：400 全部是 `python-httpx/0.29.0` + 2 字节 `{}`（sha256 `44136fa3…`），来自本地负向用例 `test_assemble_ignores_false_gzip_header`；真实客户端 assemble 是 83–123 KB gzip 明文、全部 200。
 - Status: CONFIRMED（撤回）。教训：日志 census 只证明「有请求」，定责必须靠 capture 的 user-agent/body/sha。
+
+## H-0028 注入的 bootstrap 曾整段不执行（语法错误）而产品"看起来没事" (2026-11-30)
+- Test: `node --check product/recon/frontend_extract/ol_bootstrap.js` → 第 161 行 `})();` 报 Unexpected token ';'；把 `michael_api` 改成死端口 `http://127.0.0.1:9999` 后重启 app，值**没有**被改回 → 脚本确实没跑。
+- Status: CONFIRMED（修复）。根因：`bea4ed6` 加 `/api/me` 兜底时吞掉了 `function fetchLocalPrompts() {` 这一行函数头，留下孤儿语句 + 多余的 `}`。整个 IIFE 因此解析失败，bootstrap 从那时起（17:38 之后）就没执行过；产品仍能用是因为 localStorage 里留着上一次成功运行写的 token/api/config-mirror。当前构建已回滚该缺陷：补回函数头 + `node --check` 通过。
+- Result: 守卫 `recon/bootstrap2/test_bootstrap.py`：解析检查、源码与内嵌副本一致、index.html 注入与本地标题、以及**带 stub webview 的行为 harness**（标题改写、michael_api/token 写入、HTTP 结果补 ok）。
+
+## H-0029 worklog / netstats 队列永不提交 = 上传结果没有 `.ok`，不是服务器 status 的问题 (2026-11-30)
+- Test: 三次真机 A/B（每次重启 app 读 localStorage 队列条数）：(a) 网关 200 密封 → 367→369 不降；(b) 网关改成明文 200 → 369→372 不降；(c) 网关临时返回 400（客户端代码里 400/413 分支也会 commit）→ 372→374 不降。
+- Status: CONFIRMED（两层：先是 CORS，再是提交判据）。**第一层**：`_MSEMiddleware` 在 CORSMiddleware 之外自己写响应头，密封/明文两条分支都没有 `Access-Control-Allow-Origin`，`tauri://localhost` 下 WKWebView 直接 `fetch reject: Load failed`——三轮 A/B 全部失败的原因在传输层，不在 status。补 `MSE_CORS_HEADERS` 后探针出现 `fetch-result ok:true`。**第二层**：请求成功后队列仍不提交，因为上传把响应包成非 Response 对象，而两个模块都判 `r.ok`；`__TAURI_INTERNALS__.invoke` 的 ok 归一化覆盖不到 fetch 路径。客户端 `po()`/`Ce()` 两个模块都写 `if (r && r.ok) commit()`，但这版 bundle 的遥测上传走 Tauri IPC 的 http 命令，返回 `{status, body, headers}` —— **没有 `.ok`**，`e.ok` 与 `e.status` 都取不到，于是两条提交分支都不命中，队列只增不减（实测 9 小时 367 条 / 155 kB）。
+- Result: 在 bootstrap 的 `__TAURI_INTERNALS__.invoke` 上补 `ok = status>=200 && status<300`（HTTP 语义），一处修复同时覆盖 worklog 与 netstats；`recon/bootstrap2` 的 harness 钉住"2xx → ok=true"。
+
+## H-0030 `/api/model-windows` 的真实契约是 `{w:{model:[tokens]}, e:{model:[levels]}}` (2026-11-30)
+- Test: 先从 0.14.31 bundle 解出串表（obfuscator 数组 + `_0x190a` 解码器，24k→35k 条），定位 `/api/model-windows`（idx 0x27c1）与调用点，再顺着 import 找到 `package-CZlKYKMF.js` 里**未混淆**的实现：`Wt()` 是缓存器、`Ut/Lt` 解析 `json.w`、`Rt` 解析 `json.e`、`Ht` 读缓存键 `michael_model_windows_v1`（maxAge 6 h）。
+- Status: CONFIRMED。`Lt` 只保留 1024..2e7 的整数（排序去重），`Rt` 只保留非空字符串；客户端把表用于上下文环与"推理档位"。
+- Result: 网关按注册表 `reportedContext` 生成 `w`，按条目 `efforts` 生成 `e`。旧 stub 返回 `{windows,list,data}` 让上下文环退化成 128k 猜测。守卫：`recon/localapi2` 用客户端解析语义（`_client_table_parse`）验收响应。
+
+## H-0031 `/api/office-link/wanted` 的 `wanted` 是 JS 真值门，`[]` 会被当成"有请求" (2026-11-30)
+- Test: 调用点 `q9e()`：`r.ok && !!(await r.json()).wanted`；同族 `Y9e()` 往 `/api/office-link/result` 回结果。旧 stub 返回 `{"wanted": []}`，而 `!![]` 为 true。
+- Status: CONFIRMED（修复为 `false`）。本机没有云、没有 Office add-in，"没有待办链接"才是真话。
+- Result: 守卫 `test_office_link_wanted_is_js_falsy` 直接用 node 求 `!!json.wanted`，钉住跨语言真值语义。
+
+## H-0032 窗口标题的品牌串住在混淆串表里（自定义 base64 字母表）(2026-11-30)
+- Test: 依次排除 index.html `<title>`、i18n `titlebar.title`（735 处整批替换）、`document.title` 观察者、IPC `set_title`（探针 0 条调用）——窗口标题仍为 `temp — Mr. Day One`。最后在 `main-C4r2zwBm.js` 的 obfuscator 数组里找到解码结果正好是 `Mr. Day One` 的条目。
+- Status: CONFIRMED（已改写）。该表用 **自定义 base64 字母表** `a-zA-Z0-9+/` + percent-decode；标准 `atob` 解出来是乱码，所以文本替换碰不到。`recon/frontend_extract/patch_brand_table.py` 按同一编码改写为 `OpenLumind`；`patch_brand.py` 覆盖 index.html 与全部 dist html。
+- Result: 守卫 `recon/brand2`（`--check` 审计 + 幂等）与 `recon/bootstrap2`（document.title/IPC 双兜底）一起进全量套件。
+
+## H-0033 localStorage 配额压力=遥测重复副本，不是用户数据 (2026-11-30)
+- Test: `client_state.py --queue` 实测 4,030,408 B / 5,242,880 B（76.9%），其中 chat-sessions.closed 3.19 MB、chat-sessions 577 KB、work-log.queue 156 KB、net-samples 69 KB。
+- Status: CONFIRMED（收口）。队列清道夫生效后 77.1% → 70.5%（4.03 MB → 3.70 MB），队列 382 → 5 条；剩余为用户聊天历史，不清理。
+- Result: bootstrap 配额护栏只在 ≥80% 且整批已存放 10 分钟以上时清两个遥测键，用户数据永不触碰，并写 `ol_quota_guard` 审计记录；守卫覆盖"清旧不清新""无回执不动手"两个方向。
