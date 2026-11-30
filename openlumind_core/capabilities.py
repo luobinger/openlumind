@@ -8,6 +8,15 @@ from __future__ import annotations
 import os
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+APP_SRC = os.path.normpath(os.path.join(HERE, "..", "app", "src-tauri", "src"))
+
+def present_in_app():
+    try:
+        return {f[:-3] for f in os.listdir(APP_SRC) if f.endswith(".rs")}
+    except OSError:
+        return set()
+
+PRESENT_IN_APP = present_in_app()
 
 # Modules we've reconstructed (by highest level reached).
 V3 = {"local_crypto", "mse", "protocol"}
@@ -42,6 +51,8 @@ def status_of(module: str) -> str:
         return "V2"
     if module in V1:
         return "V1"
+    if module in PRESENT_IN_APP:
+        return "V1"   # source present in the v0.14.7 base app
     return "V0"
 
 
