@@ -63,13 +63,13 @@ def install(app):
     # ---- custom model registry (local-only; baseUrl always localhost gateway) ----
     @r.get("/api/custom-models")
     def custom_models_list():
-        return model_registry.list_models()
+        return model_registry.redacted_list()
 
     @r.post("/api/custom-models")
     async def custom_models_upsert(req: Request):
         try:
             body = await req.json()
-            return {"ok": True, "model": model_registry.update_model(body)}
+            return {"ok": True, "model": model_registry.redact(model_registry.update_model(body))}
         except Exception as e:
             return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
 
