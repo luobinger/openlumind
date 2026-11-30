@@ -40,6 +40,10 @@ def _upstream(headers):
     return (headers.get("x-ide-byo-base") or UPSTREAM_BASE).rstrip("/"), (headers.get("x-ide-byo-key") or UPSTREAM_KEY)
 
 
+def _self_base() -> str:
+    return f"http://127.0.0.1:{PORT}".rstrip("/")
+
+
 def _resolve_route(model_name, headers):
     """Full upstream route for one request: (wire, base, key).
 
@@ -54,6 +58,12 @@ def _resolve_route(model_name, headers):
     entry = model_registry.find_by_name(model_name) or model_registry.active_model()
     wire = P.wire_of(entry.get("protocol") or "openai")
     base = (entry.get("upstreamBase") or UPSTREAM_BASE).rstrip("/")
+    # A UI-added entry whose "对接地址" is the gateway itself must never become
+    # its own upstream — that is an infinite self-forward (gateway→gateway→…)
+    # and would also hijack every gateway-native seed entry. Env fallback covers
+    # those; real relays carry a different host and pass through unchanged.
+    if base == _self_base():
+        return wire, UPSTREAM_BASE.rstrip("/"), UPSTREAM_KEY
     key = entry.get("upstreamKey") or UPSTREAM_KEY
     return wire, base, key
 

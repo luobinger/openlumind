@@ -1,5 +1,11 @@
 **
 !local_brain_gateway/**
 !recon/mse/**
+!recon/protocol/protocol_wire.py
+!recon/protocol/protocol_anthropic.py
+!recon/protocol/protocol_anthropic_decoder.py
+!recon/protocol/protocol_xai.py
+!recon/protocol/protocol_xai_decoder.py
+!recon/protocol/protocol_nonstream.py
 !sources/Devin-Desktop-0908/server/prompts/**
 !sources/Devin-Desktop-0908/server/knowledge/**
