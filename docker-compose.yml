@@ -15,6 +15,7 @@ services:
       UPSTREAM_KEY: ${UPSTREAM_KEY:-magpie}
       UPSTREAM_MODEL: ${UPSTREAM_MODEL:-grok/grok-4.7@500k}
       GATEWAY_TRUST_ENV: "0"
+      OPENLUMIND_HOST_ALIAS: host.docker.internal
       HOST: "0.0.0.0"
       PORT: "8787"
       OPENLUMIND_APPDATA: /data

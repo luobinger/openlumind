@@ -44,28 +44,52 @@ def _self_base() -> str:
     return f"http://127.0.0.1:{PORT}".rstrip("/")
 
 
+HOST_ALIAS = os.environ.get("OPENLUMIND_HOST_ALIAS", "")
+
+
+def _alias_loopback(base: str) -> str:
+    """Registry entries and UI syncs are authored on the host, so their
+    upstreamBase carries 127.0.0.1 — inside the container that is the container
+    itself and every request dies with ConnectError. Rewrite the loopback host
+    to the compose alias, keeping the port. Self-loop guard runs BEFORE this
+    (host.docker.internal:8787 maps back to this same gateway via the published
+    port, so aliasing our own address would loop forever)."""
+    if not HOST_ALIAS:
+        return base
+    for h in ("127.0.0.1", "localhost", "[::1]", "::1"):
+        for scheme in ("http://", "https://"):
+            pre = scheme + h
+            if base.startswith(pre):
+                return scheme + HOST_ALIAS + base[len(pre):]
+    return base
+
+
 def _resolve_route(model_name, headers):
     """Full upstream route for one request: (wire, base, key).
 
     Priority: client BYO headers (https relays via gateway relay) > registry
     entry matching the displayed model name > registry active entry > env.
-    The registry path is what makes entries added with an upstreamBase real:
-    before this, /api/custom-models wrote JSON nothing ever read back.
+    Returns (wire, base, key, upstream_model): display name and upstream model
+    identity are separate — one relay may serve the same model over two wires
+    (openai + anthropic entries must coexist), and relays rename models.
     """
     if headers.get("x-ide-byo-base"):
         proto = headers.get("x-ide-byo-proto") or "openai"
-        return P.wire_of(proto), headers["x-ide-byo-base"].rstrip("/"), headers.get("x-ide-byo-key") or UPSTREAM_KEY
+        return (P.wire_of(proto), headers["x-ide-byo-base"].rstrip("/"),
+                headers.get("x-ide-byo-key") or UPSTREAM_KEY, model_name)
     entry = model_registry.find_by_name(model_name) or model_registry.active_model()
     wire = P.wire_of(entry.get("protocol") or "openai")
+    upstream_model = entry.get("upstreamModel") or model_name
     base = (entry.get("upstreamBase") or UPSTREAM_BASE).rstrip("/")
     # A UI-added entry whose "对接地址" is the gateway itself must never become
     # its own upstream — that is an infinite self-forward (gateway→gateway→…)
     # and would also hijack every gateway-native seed entry. Env fallback covers
     # those; real relays carry a different host and pass through unchanged.
     if base == _self_base():
-        return wire, UPSTREAM_BASE.rstrip("/"), UPSTREAM_KEY
+        return wire, UPSTREAM_BASE.rstrip("/"), UPSTREAM_KEY, upstream_model
+    base = _alias_loopback(base)
     key = entry.get("upstreamKey") or UPSTREAM_KEY
-    return wire, base, key
+    return wire, base, key, upstream_model
 
 @app.api_route("/health", methods=["GET", "HEAD"])
 def health():
@@ -160,8 +184,8 @@ async def chat(request: Request):
     requested = str(h.get("x-ide-byo-model") or body.get("model") or UPSTREAM_MODEL)
     if requested.startswith("custom:"):
         requested = model_registry.active_model().get("name") or UPSTREAM_MODEL
-    wire, base, key = _resolve_route(requested, h)
-    body["model"] = requested
+    wire, base, key, upstream_model = _resolve_route(requested, h)
+    body["model"] = upstream_model
     if wire != P.OPENAI:
         # Request side: OpenAI shape from brain.prepare → upstream wire. Response
         # side decodes back below. This is what makes an anthropic/xai registry
