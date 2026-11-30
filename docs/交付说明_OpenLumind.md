@@ -8,17 +8,28 @@ OpenLumind 是对 Mr. Day One 的**完整复刻与本地化替代**：以旧源�
 | `app/` | 客户端（Tauri+React，基座 **v0.14.7** 源码，含 53 Rust 模块含 local_crypto） |
 | `local_brain_gateway/` | 本地"大脑"网关（复刻服务端 assemble_into：提示词/工具/知识/design/子代理/预算）+ 本地 `/api/*` 面（登录/会员/用量/技能…本地桩） |
 | `openlumind_core/` | 能力覆盖注册表 + `CAPABILITY_MATRIX.md`（125 模块，全部 ≥V1） |
-| `recon/` | 逆向重建物（V2/V3 + 纯逻辑批次）+ `run_all.sh`（60 测试文件/253 断言全绿） |
-| `scripts/` | `rebase_openlumind.py`（0.14.7 品牌/隔离/去云）、`seed_openlumind.py`（免登录预置自定义模型） |
+| `recon/` | 逆向重建物（V2/V3 + 纯逻辑批次）+ `run_all.sh`（67 测试文件/256 Python 断言/19 Node，合计 275 项全绿） |
+| `scripts/` | `rebase_openlumind.py`、`seed_openlumind.py`、`docker_gateway.sh`、`modelctl.py` 等本地管理与运维脚本 |
 | `docs/` `.reverse/` | 逆向报告/账本/假设/差分/数据字典 |
 
 ## 隔离（与 mdo 完全独立）
 - Bundle id `ai.openlumind`（数据目录 `~/Library/Application Support/ai.openlumind`，自有 conversations/lck.bin/settings）；mdo 的 `ai.devin.ide` 零改动。
-- 端口 handoff 48xxx；深链 `openlumind://`；更新端点本地；createUpdaterArtifacts=false；ad-hoc 签名。
+- 扩展 `fbeopeefklpncoppagkjephphmmjknfa` + native host `ai.openlumind.browser`；mdo 的 `nkikgple…` / `ai.mrdayone.browser` 零改动。
+- 端口 handoff 48xxx；深链 `openlumind://`；更新端点本地；createUpdaterArtifacts=false；`Lumind Local Signing` 自签。
+- 前端启动前 bootstrap 把官方 `code/cn/direct.mrday.one` fetch/WebSocket 改写到 `http://127.0.0.1:8787`。
 
 ## 云端剥离 + 自定义模型
 - 客户端默认网关 `http://127.0.0.1:8787`；本地网关 `/api/*` 全本地应答（auth 自动登录、me 永久会员、usage=0、orders/invoices 空、heartbeat/event no-op）+ `/v1/{chat/completions,messages,responses}` 走本地 brain→自定义模型。
 - 自定义模型：`scripts/seed_openlumind.py` 写入底层（settings + WKWebView localStorage：`michael_custom_models_v1` + `michael_token`），免登录即可用（默认 magpie `grok/grok-4.7@500k`）。
+- 内置本地超级管理员：`openlumind-superadmin-local` / `local-superadmin`；`/api/auth/*`、`/api/me`、配置镜像与 UI 账号区统一为登录态。
+- 模型注册表：`local_brain_gateway/models.py` + `/api/custom-models` + `scripts/modelctl.py`；`GET /v1/models` 与 `/models` 供设置面板探测。
+- 本地技能：`/api/skills` 从 `custom-skills/**/SKILL.md` 读取，不依赖云端账号。
+- Docker：`docker-compose.yml` 将网关映射到宿主机 `127.0.0.1:8787`，上游走 `host.docker.internal:3425/v1`，MSE key/技能挂卷 `runtime/local_brain`。
+
+## 2026-11-30 终态：提示词与连接稳定性
+- `/api/ide-prompts` 全量 26 prompts / 142 tools；`/api/ide/assemble` 返回完整 system 与原 `x_ide_k` 映射；`prompt_tokens≈52516`。
+- MSE GET 从 `x-mse-q` 解封；SSE 逐帧发送；`/api/ide/assemble`、`/v1/models`、`/api/models` 前端 exempt；`/api/ide/assemble` 按 gzip magic 解码。两类 toast（`load failed`、`正在重连`）根因已闭环。
+- 当前 app binary sha256 `b38055865e4f715c7bd140b3e3ebc00c240c189f09e6e3782831c22d61232714`；交接文档 `docs/handoff_2026-11-30_OpenLumind.md`。
 
 ## 构建与运行
 ```

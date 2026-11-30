@@ -51,3 +51,27 @@
 ## H-0010 :47821 is the handoff listener (corrects H-0002), 2026-11-30
 - Test: ported handoff.rs to Python and replayed its behavioural suite over a real socket (recon/handoff/).
 - Result: CONFIRMED. handoff binds PORTS=[47821,47822,47823], Origin allowlist = ["https://code.mrday.one"], requires X-MrDay-Handoff header, GET /session (never token), POST /handoff (token|409), 403 no-CORS for other origins, OPTIONS preflight with Access-Control-Allow-Private-Network. This exactly matches the earlier runtime probe of :47821 (`403 {"error":"origin not allowed"}` + `Vary: Origin`). ⇒ :47821 = **handoff**, NOT gateway_route (earlier attribution wrong). Suite 1/1 (all assertions) passes.
+
+## H-0011 OpenLumind local UI login gate is config-field based, not cloud-auth based (2026-11-30)
+- Test: set `michael_token`, `michael_api`, `michael-ide.config-mirror.apiKey/gatewayApiKey` before main bundle; return full `/api/me` user object.
+- Status: CONFIRMED.
+- Discriminating evidence: UI showed `未登录` while token existed but config-mirror keys were empty and user lacked first_name/language; after writing keys and admin profile fields, account dropdown showed local superadmin.
+- Result: built-in admin `openlumind-superadmin-local` replaces login entirely.
+
+## H-0012 local-model prompt toast is a protocol/response-shape failure, not missing prompt text (2026-11-30)
+- Test: inspect gateway request log + decode frontend string table + replay sealed GET/POST.
+- Status: CONFIRMED.
+- Discriminating evidence: `x-mse-q` GET produced `envelope too short` 400; `/api/ide/assemble` needed `messages` with original `x_ide_k`; false gzip header caused 500; SSE full-response buffering produced reconnect toast.
+- Result: x-mse-q decode, assemble mapping, gzip-magic decode, SSE streaming, and frontend MSE exemptions all implemented; 275 tests green.
+
+## H-0013 custom-model discovery uses OpenAI-compatible endpoints (2026-11-30)
+- Test: call `/v1/models` and `/models` after adding registry; click custom-model settings path.
+- Status: CONFIRMED.
+- Discriminating evidence: before routes existed, settings reported connection failure; after routes returned `{object:"list",data:[...]}`, discovery succeeded.
+- Result: `models.py` registry, `/api/custom-models` CRUD, `scripts/modelctl.py`; baseUrl normalized to local gateway.
+
+## H-0014 official-domain isolation must be enforced before main bundle evaluation (2026-11-30)
+- Test: inject `ol_bootstrap.js` before main module and grep embedded bundle for official domains.
+- Status: CONFIRMED.
+- Discriminating evidence: extracted 0.14.31 bundle still contains `code/cn/direct.mrday.one`; bootstrap fetch/WebSocket patch rewrites runtime requests to `127.0.0.1:8787`.
+- Result: no official account needed; official request targets replaced in runtime.

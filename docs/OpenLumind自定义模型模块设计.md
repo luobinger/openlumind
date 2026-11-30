@@ -63,3 +63,10 @@
 ## 8. 当前实现状态
 已实现：种子写入、默认管理员、提示词/工具全量、SSE 流式、MSE 服务端、协议三路径、真实上游测试、官方域名前端改写与 prompt-load 兜底。
 已落地：`local_brain_gateway/models.py` 提供 mdo 兼容模型注册表；`/api/custom-models` 提供 list/upsert/active/delete；`scripts/modelctl.py` 提供 `list/add/use/active/remove`。所有条目 baseUrl 被强制归一到 `http://127.0.0.1:8787`，保持本地大脑注入。`/api/models` 与 `/v1/chat/completions` 已按 active model 映射显示名/上游模型。
+
+## 9. 2026-11-30 终态补录
+- OpenAI 兼容发现端点：`GET /v1/models`、`GET /models` 返回 `{object:"list", data:[active model]}`，设置面板探测不再走空端点。
+- `/api/ide/assemble`：返回完整 system + 原消息，`x_ide_k` 原样保留；支持 gzip magic 解包，前端 MSE 层对该路径 exempt。
+- MSE 协议层：GET 信封从 `x-mse-q` 解封；SSE 收到响应头即发送并逐帧回封，避免长等待触发重连提示。
+- 验证：sealed GET `/api/me`、`/api/ide-prompts`、sealed POST `/api/ide/assemble`、false-gzip header 守卫全部 PASS；全量 275 项 ALL GREEN。
+
