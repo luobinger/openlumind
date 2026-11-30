@@ -36,6 +36,11 @@ V2 = {
     "shell_snapshot", "proxy_windows", "mac_quit", "photo_search", "window_geometry",
     "image_fit", "app_run",
     "image_clipboard",
+    "accessibility","automation","extensions","files","game_assets","image_location",
+    "knowledge","lib","lint","local_discovery","location","process_util","public_data",
+    "sandbox","sysctl","tasks","terminal","web_scaffold","ui_clone",
+    "account_inventory","assembly_frame","computer_lock","deep_links","firefox_bidi",
+    "gateway_route","safari","ui_language",
 }
 V1 = {
     "mid_system", "chat_dialect", "upstream_shape", "ssh", "mcp", "bundled_mcp", "mcp_oauth",
