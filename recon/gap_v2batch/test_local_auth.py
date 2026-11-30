@@ -42,6 +42,18 @@ def test_no_official_domain_in_live_settings():
     assert "code.mrday.one" not in seed
     assert "gatewayApiKey" in seed and "openlumind-superadmin-local" in seed
 
+def test_docker_compose_local_gateway():
+    compose = _read("docker-compose.yml")
+    dockerfile = _read("docker/local_brain/Dockerfile")
+    script = _read("scripts/docker_gateway.sh")
+    assert "127.0.0.1:8787:8787" in compose, "Docker port must stay loopback-only on the host"
+    assert "restart: unless-stopped" in compose, "gateway must survive restarts"
+    assert "host.docker.internal" in compose, "container must be able to reach host model endpoint"
+    assert "HOST: \"0.0.0.0\"" in compose, "container must listen on all interfaces inside the container"
+    assert "OPENLUMIND_APPDATA=/data" in dockerfile or "OPENLUMIND_APPDATA" in compose
+    assert "docker compose up -d --build local-brain" in script
+
+
 if __name__ == "__main__":
     fns = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     for fn in fns:

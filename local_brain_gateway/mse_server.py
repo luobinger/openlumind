@@ -53,8 +53,8 @@ def now_ms() -> int:
     return int(time.time() * 1000)
 
 
-APPDATA = os.path.expanduser("~/Library/Application Support/ai.openlumind")
-KEY_PATH = os.path.join(APPDATA, "mse_static_key.der")
+APPDATA = os.environ.get("OPENLUMIND_APPDATA", os.path.expanduser("~/Library/Application Support/ai.openlumind"))
+KEY_PATH = os.environ.get("OPENLUMIND_MSE_KEY_PATH", os.path.join(APPDATA, "mse_static_key.der"))
 _KEY = None
 _CACHE = {}
 _LOCK = threading.Lock()

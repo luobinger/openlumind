@@ -21,6 +21,7 @@ UPSTREAM_BASE  = os.environ.get("UPSTREAM_BASE", "https://api.openai.com/v1").rs
 UPSTREAM_KEY   = os.environ.get("UPSTREAM_KEY", "")
 UPSTREAM_MODEL = os.environ.get("UPSTREAM_MODEL", "gpt-4o-mini")
 PORT = int(os.environ.get("PORT", "8787"))
+HOST = os.environ.get("HOST", "127.0.0.1")
 
 app = FastAPI()
 
@@ -228,4 +229,4 @@ class _MSEMiddleware:
 if __name__ == "__main__":
     import uvicorn
     print(f"[local-brain-gateway] prompts={brain.PROMPTS_DIR} knowledge={brain.KNOWLEDGE_DIR} chunks={len(brain.knowledge_index().docs)} tools={len(brain.TOOL_BY_NAME)} ver={brain.VERSION}")
-    uvicorn.run(_MSEMiddleware(app), host="127.0.0.1", port=PORT)
+    uvicorn.run(_MSEMiddleware(app), host=HOST, port=PORT)

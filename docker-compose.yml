@@ -1,0 +1,25 @@
+services:
+  local-brain:
+    build:
+      context: .
+      dockerfile: docker/local_brain/Dockerfile
+    image: openlumind-local-brain:latest
+    container_name: openlumind-local-brain
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8787:8787"
+    environment:
+      PROMPTS_DIR: /app/prompts
+      KNOWLEDGE_DIR: /app/knowledge
+      UPSTREAM_BASE: ${UPSTREAM_BASE:-http://host.docker.internal:3425/v1}
+      UPSTREAM_KEY: ${UPSTREAM_KEY:-magpie}
+      UPSTREAM_MODEL: ${UPSTREAM_MODEL:-grok/grok-4.7@500k}
+      GATEWAY_TRUST_ENV: "0"
+      HOST: "0.0.0.0"
+      PORT: "8787"
+      OPENLUMIND_APPDATA: /data
+      OPENLUMIND_SKILLS_DIR: /data/skills
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./runtime/local_brain:/data
