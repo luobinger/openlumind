@@ -46,6 +46,7 @@ mod openlumind_ext4;
 mod openlumind_ext5;
 mod openlumind_ext6;
 mod openlumind_ext7;
+mod openlumind_compat;
 mod process_util;
 // 自定义模型的上游线协议翻译（openai / anthropic / xai_responses）。
 mod protocol;
@@ -588,6 +589,33 @@ pub fn run() {
             openlumind_ext7::ol7_agent_status,
             openlumind_ext7::ol7_set_state,
             openlumind_ext7::ol7_set_job,
+            openlumind_compat::capture_screen,
+            openlumind_compat::create_directory,
+            openlumind_compat::apply_edits,
+            openlumind_compat::capture_replay,
+            openlumind_compat::capture_flows,
+            openlumind_compat::capture_stop,
+            openlumind_compat::capture_start,
+            openlumind_compat::check_permissions,
+            openlumind_compat::check_command_status,
+            openlumind_compat::check_ci,
+            openlumind_compat::check_errors,
+            openlumind_compat::app_icons,
+            openlumind_compat::app_tier,
+            openlumind_compat::app_menu,
+            openlumind_compat::app_resolve,
+            openlumind_compat::app_switch,
+            openlumind_compat::app_start,
+            openlumind_compat::app_control,
+            openlumind_compat::clipboard_set,
+            openlumind_compat::clipboard_get,
+            openlumind_compat::apply_patch,
+            openlumind_compat::append_file,
+            openlumind_compat::create_api_key,
+            openlumind_compat::create_invoice,
+            openlumind_compat::agent_wallet_ensure,
+            openlumind_compat::agent_wallet_balance,
+            openlumind_compat::conversation_search,
             openlumind_ext7::ol7_schedule,
             openlumind_ext7::ol7_tick,
         ])
