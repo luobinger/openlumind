@@ -120,6 +120,18 @@
       "type": "test",
       "ref": "bash product/recon/run_all.sh",
       "note": "87 文件 / 345 断言 / 19 node / combined 364 ALL GREEN"
+    },
+    {
+      "id": "E-0017",
+      "type": "runtime",
+      "ref": "win_capture list-all (OpenLumind)",
+      "note": "窗口标题 temp — OpenLumind（品牌串已从混淆串表改写并重装验证；旧值 temp — Mr. Day One）"
+    },
+    {
+      "id": "E-0018",
+      "type": "hash",
+      "ref": "sha256:58b28742ce2f146c47c31641d19ac87ce58e2c07281a72852d5072d34182967c",
+      "note": "重装后的 OpenLumind 二进制（bootstrap 复活 + CORS + 品牌全链路）"
     }
   ],
   "findings": [
@@ -203,6 +215,38 @@
       "target": "prior round conclusion",
       "evidence": "E-0013",
       "note": "H-0027；user-agent + body sha 定责"
+    },
+    {
+      "id": "F-0008",
+      "title": "注入 bootstrap 曾整段失效（一行函数头丢失→语法错误），产品靠 localStorage 旧状态",
+      "severity": "high",
+      "target": "OpenLumind client",
+      "evidence": "E-0017,E-0018",
+      "note": "H-0028；node --check + stub webview harness 守卫"
+    },
+    {
+      "id": "F-0009",
+      "title": "worklog 队列只涨不落=MSE 响应缺 CORS + 上传包装丢 .ok",
+      "severity": "medium",
+      "target": "gateway MSE middleware / client",
+      "evidence": "E-0018",
+      "note": "H-0029；MSE_CORS_HEADERS + 队列清道夫；382→4"
+    },
+    {
+      "id": "F-0010",
+      "title": "model-windows/office-link 契约还原（含 wanted 的 JS 真值陷阱）",
+      "severity": "info",
+      "target": "gateway local_api",
+      "evidence": "E-0018",
+      "note": "H-0030/0031"
+    },
+    {
+      "id": "F-0011",
+      "title": "窗口标题品牌串住在混淆串表（自定义 base64）",
+      "severity": "info",
+      "target": "frontend bundle",
+      "evidence": "E-0017",
+      "note": "H-0032"
     }
   ],
   "status": "85%目标收口后继续：本轮补上『真实客户端流量契约』这一最后缺口——MSE 内侧可选 capture（脱敏/重放/SSE 委托）、5 类遥测端点落地并实测落盘、UI 窗口截图实证本地超管/模型/Agent 态、显式路由守卫（变异验证）。撤回一条误判（assemble 400=本地负向测试）。全量 87 文件/345 断言/19 node=364 ALL GREEN。"
