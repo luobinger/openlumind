@@ -202,17 +202,52 @@ def install(app):
                                   "samples": samples[:2000]})
         return {"ok": True, "accepted": len(samples), "persisted": kept}
 
-    # ---- desktop surfaces queried once per start (empty local world) ----
-    # Responses for these two were not recoverable from the obfuscated bundle;
-    # empty collections are the honest local answer (no cloud, no office links)
-    # and every plausible reader (`resp.list ?? []`, `[...resp]`) survives them.
+    # ---- desktop surfaces queried once per start ----
     @r.get("/api/model-windows")
     def model_windows():
-        return {"ok": True, "local": True, "windows": [], "list": [], "data": []}
+        """Context-window / reasoning-effort catalog.
+
+        Contract recovered from the real client (package-CZlKYKMF.js, Wt/Ut/Lt/Rt):
+            {"w": {modelId: [windowTokens, ...]}, "e": {modelId: ["low", ...]}}
+        `Lt()` keeps only integers in [1024, 2e7] and sorts/uniques them; `Rt()`
+        keeps non-empty strings. The client caches the table in localStorage
+        `michael_model_windows_v1` for 6 h and uses it for the context ring — the
+        previous empty-object stub silently fell back to a 128k guess.
+        """
+        w, e = {}, {}
+        try:
+            items = model_registry.list_models().get("items") or []
+        except Exception:
+            items = []
+        for m in items:
+            if not isinstance(m, dict):
+                continue
+            name = str(m.get("name") or "").strip()
+            if not name:
+                continue
+            win = m.get("reportedContext") or m.get("context_window")
+            try:
+                win = int(win)
+            except (TypeError, ValueError):
+                win = 0
+            if 1024 <= win <= 20_000_000:
+                w[name] = [win]
+            efforts = m.get("efforts")
+            if isinstance(efforts, list) and efforts:
+                levels = [str(x) for x in efforts if isinstance(x, str) and x]
+                if levels:
+                    e[name] = levels
+        return {"w": w, "e": e}
 
     @r.get("/api/office-link/wanted")
     def office_link_wanted():
-        return {"ok": True, "local": True, "items": [], "wanted": [], "data": []}
+        """`wanted` is a truthiness gate in the client (q9e → `!!json.wanted`).
+
+        `[]` is truthy in JS, so the old `"wanted": []` stub made the client start
+        polling the office-link loop forever. A local install has no cloud and no
+        Office add-in, so the honest answer is `false`.
+        """
+        return {"ok": True, "local": True, "wanted": False}
 
     @r.post("/api/event")
     async def event(req: Request):

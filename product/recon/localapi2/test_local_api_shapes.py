@@ -14,11 +14,25 @@ Run: local_brain_gateway/.venv/bin/python recon/localapi2/test_local_api_shapes.
 """
 import json
 import os
+import subprocess
 import sys
 import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "local_brain_gateway"))
+
+# Deterministic registry for the contract tests: the handlers read the model
+# store, and a developer's real store would make assertions machine-dependent.
+_SEED = os.path.join(tempfile.mkdtemp(prefix="models."), "custom-models.json")
+with open(_SEED, "w", encoding="utf-8") as _fh:
+    json.dump({"items": [
+        {"id": "custom:one", "name": "grok/grok-4.7@500k", "reportedContext": 500000,
+         "baseUrl": "http://127.0.0.1:8787", "protocol": "openai"},
+        {"id": "custom:two", "name": "claude-sonnet-4-5", "reportedContext": 200000,
+         "efforts": ["low", "high"]},
+        {"id": "custom:three", "name": "no-window", "reportedContext": 0},
+    ], "active": "custom:one"}, _fh)
+os.environ["OPENLUMIND_MODELS_JSON"] = _SEED
 
 import gateway  # real composition: gateway routes + local_api router + catch-all
 from fastapi.testclient import TestClient
@@ -130,15 +144,75 @@ def test_captured_bodies_are_accepted_and_persisted():
         assert r.status_code == 200 and body["accepted"] == 1 and body["persisted"] is True, r.text
         assert _sink_lines(root, "netstats")[0]["samples"][0]["kind"] == "chat"
 
-        for m, path in (("GET", "/api/model-windows"), ("GET", "/api/office-link/wanted")):
-            r = c.request(m, path)
-            assert r.status_code == 200 and r.json()["ok"] is True, (path, r.text)
-            assert isinstance(r.json().get("data"), list), path
+        # /api/model-windows: {"w": {model: [tokens]}, "e": {model: [levels]}}
+        r = c.get("/api/model-windows")
+        body = r.json()
+        assert r.status_code == 200, r.text
+        assert isinstance(body.get("w"), dict) and isinstance(body.get("e"), dict), body
+        assert body["w"]["grok/grok-4.7@500k"] == [500000], body["w"]
+        assert body["w"]["claude-sonnet-4-5"] == [200000], body["w"]
+        assert body["e"]["claude-sonnet-4-5"] == ["low", "high"], body["e"]
+        assert "no-window" not in body["w"], "a 0/tokenless report must not become a window"
+
+        # /api/office-link/wanted: `wanted` is a JS truthiness gate, so [] would
+        # be truthy and keep the office-link poller running forever.
+        r = c.get("/api/office-link/wanted")
+        assert r.status_code == 200, r.text
+        wanted = r.json()["wanted"]
+        assert wanted is False, wanted
+        assert not isinstance(wanted, list), "empty list is truthy in JS"
 
         r = c.post("/api/i18n/pack", json={"language": "zh-CN"})
         assert r.status_code == 200 and r.json()["locale"] == "zh-CN", r.text
     finally:
         _restore(old)
+
+
+def _client_table_parse(payload):
+    """Mirror of the client's Lt()/Rt() (package-CZlKYKMF.js): what the app keeps."""
+    def norm(v):
+        try:
+            t = int(round(float(v)))
+        except (TypeError, ValueError):
+            return 0
+        return t if 1024 <= t <= 20_000_000 else 0
+    table, efforts = {}, {}
+    if isinstance(payload.get("w"), dict):
+        for mid, arr in payload["w"].items():
+            windows = sorted({w for w in (norm(x) for x in (arr if isinstance(arr, list) else [])) if w})
+            if mid and windows:
+                table[mid] = windows
+    if isinstance(payload.get("e"), dict):
+        for mid, arr in payload["e"].items():
+            levels = [x for x in (arr if isinstance(arr, list) else []) if isinstance(x, str) and x]
+            if mid and levels:
+                efforts[mid] = levels
+    return table, efforts
+
+
+def test_model_windows_survives_client_parser():
+    app, old = _app(tempfile.mkdtemp(prefix="sink."))
+    try:
+        payload = TestClient(app).get("/api/model-windows").json()
+    finally:
+        _restore(old)
+    table, efforts = _client_table_parse(payload)
+    assert table.get("grok/grok-4.7@500k") == [500000], table
+    assert efforts.get("claude-sonnet-4-5") == ["low", "high"], efforts
+
+
+def test_office_link_wanted_is_js_falsy():
+    """Cross-check the actual JS truthiness the client applies (`!!json.wanted`)."""
+    app, old = _app()
+    try:
+        payload = TestClient(app).get("/api/office-link/wanted").json()
+    finally:
+        _restore(old)
+    r = subprocess.run(["node", "-e",
+                        "process.stdout.write(String(!!JSON.parse(process.argv[1]).wanted))",
+                        json.dumps(payload)], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.strip() == "false", payload
 
 
 def test_worklog_rejects_non_array_events():
