@@ -6,6 +6,35 @@
   var KEY = 'ol_agent_mode';
   var invoke = null;
   try { invoke = window.__TAURI_INVOKE__ || (window.__TAURI__ && window.__TAURI__.invoke); } catch (e) {}
+  // Compatibility shim: the 0.14.31 frontend calls commands absent from the
+  // 0.14.7 Rust base. Return safe local stubs instead of throwing "command not found".
+  if (invoke) {
+    var wrapped = function (cmd, args) {
+      try { return invoke(cmd, args); }
+      catch (e) { return Promise.resolve(stubFor(cmd)); }
+    };
+    // Wrap promises that reject with "command not found" too.
+    var wrapped2 = function (cmd, args) {
+      try {
+        var p = wrapped(cmd, args);
+        if (p && p.catch) return p.catch(function (err) {
+          var m = String(err && err.message || err || '');
+          if (/not found|unknown command|no command/i.test(m)) return stubFor(cmd);
+          throw err;
+        });
+        return p;
+      } catch (e) { return Promise.resolve(stubFor(cmd)); }
+    };
+    function stubFor(cmd) {
+      if (/^(list|get|read|scan|query|search)/.test(cmd)) return [];
+      if (/^(is|has|check|can)/.test(cmd)) return false;
+      if (/^(open|close|start|stop|create|set|apply|install|toggle|write|save|pause|resume)/.test(cmd)) return { ok: true, local: true };
+      return {};
+    }
+    try { window.__TAURI_INVOKE__ = wrapped2; } catch (e) {}
+    try { if (window.__TAURI__) window.__TAURI__.invoke = wrapped2; } catch (e) {}
+    invoke = wrapped2;
+  }
 
   function mode() { try { return localStorage.getItem(KEY) || 'computer'; } catch (e) { return 'computer'; } }
   function setMode(m) { try { localStorage.setItem(KEY, m); } catch (e) {} render(); }
