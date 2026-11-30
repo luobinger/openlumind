@@ -24,8 +24,6 @@ app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=False,
 def _upstream(headers):
     return (headers.get("x-ide-byo-base") or UPSTREAM_BASE).rstrip("/"), (headers.get("x-ide-byo-key") or UPSTREAM_KEY)
 
-local_api.install(app)
-
 @app.api_route("/health", methods=["GET", "HEAD"])
 def health():
     return {"status": "ok", "gateway": "local-brain", "prompts": str(brain.PROMPTS_DIR),
@@ -38,9 +36,10 @@ def models():
 
 @app.get("/api/ide-prompts")
 def ide_prompts(request: Request):
-    if request.query_params.get("full") == "1":
-        return {"version": brain.VERSION, "prompts": {n: brain._load(n+".txt") for n in brain.PROMPT_NAMES}, "tools": brain._TOOLS}
-    return {"version": brain.VERSION, "prompts": {}, "tools": []}
+    # Local build: always return the FULL prompt/tool catalog. The cloud build
+    # gates this on login/full=1, which made custom-model sessions fall back to
+    # a simplified prompt with no task-planning / subagent tool descriptions.
+    return {"version": brain.VERSION, "prompts": {n: brain._load(n+".txt") for n in brain.PROMPT_NAMES}, "tools": brain._TOOLS}
 
 @app.get("/api/me")
 def me():
@@ -97,6 +96,8 @@ async def messages(request: Request):
         finally:
             await r.aclose(); await client.aclose()
     return StreamingResponse(gen(), media_type="text/event-stream")
+
+local_api.install(app)  # installed last: specific /api/* routes above win
 
 if __name__ == "__main__":
     import uvicorn

@@ -5184,3 +5184,12 @@ mod native_http_tests {
         );
     }
 }
+
+#[cfg(test)]
+mod ol_tests {
+    use super::*;
+    #[test] fn ol_parse_sse_frames_multiline_and_comments() {
+        let frames = parse_sse_frames(": ping\n\ndata: {\"a\":1}\n\ndata: one\ndata: two\n\n");
+        assert_eq!(frames, vec!["{\"a\":1}".to_string(), "one\ntwo".to_string()]);
+    }
+}
