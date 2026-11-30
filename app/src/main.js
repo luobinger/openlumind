@@ -14200,7 +14200,15 @@ let _protoGapsSynced = false;
 
 function _loadCustomModels() {
   try {
-    const parsed = JSON.parse(localStorage.getItem(_CUSTOM_MODELS_KEY) || "[]");
+    // [openlumind test seed] 预置自定义模型到底层（绕开需登录的配置 UI）。
+    let _cmRaw = localStorage.getItem(_CUSTOM_MODELS_KEY);
+    if (!_cmRaw || _cmRaw === "[]") {
+      _cmRaw = JSON.stringify([{ id: "custom:magpie-local", group: "magpie",
+        name: "grok/grok-4.7@500k", baseUrl: "http://127.0.0.1:8787",
+        apiKey: "magpie", protocol: "openai" }]);
+      try { localStorage.setItem(_CUSTOM_MODELS_KEY, _cmRaw); } catch (e) {}
+    }
+    const parsed = JSON.parse(_cmRaw || "[]");
     if (!Array.isArray(parsed)) return [];
     return parsed.filter((it) => it && typeof it === "object"
       && typeof it.id === "string" && it.id.startsWith(_CUSTOM_MODEL_PREFIX)
