@@ -25,35 +25,36 @@ from archive_pathsafe import safe_join  # noqa: E402
 # ---- ssh_config_read ----------------------------------------------------------
 
 def parse_ssh_config(text: str) -> list:
-    """~/.ssh/config → host blocks. `Host a b` patterns expand to one block per
-    pattern (each is independently addressable); options are lower-cased keys
-    with the first value wins (OpenSSH semantics: first obtained wins). Host *
-    catch-alls parse like any block — the caller decides inheritance order."""
-    hosts = []
-    cur = None
+    """~/.ssh/config → host blocks. `Host a b` patterns expand to one entry per
+    pattern; OpenSSH semantics: a connecting host may match SEVERAL blocks, and
+    for each option the FIRST obtained value wins — so options merge across
+    blocks per pattern (a later block can only add keys it doesn't have yet).
+    Host * catch-alls parse like any pattern — the caller decides inheritance
+    order at use time."""
+    merged = {}
+    current_patterns = []
     for raw in str(text or "").splitlines():
         line = raw.strip()
         if not line or line.startswith("#"):
             continue
-        key, _, val = line.partition("=") if "=" in line and line[:1] != "=" else (None, None, None)
-        if key is None:
+        if "=" in line and not line[:1] == "=" and line.partition("=")[0].strip().isalpha():
+            key, val = line.partition("=")[0].strip().lower(), line.partition("=")[2].strip()
+        else:
             parts = line.split(None, 1)
             if len(parts) != 2:
                 continue
             key, val = parts[0].lower(), parts[1].strip()
-        else:
-            key = key.strip().lower()
-            val = val.strip()
         if key == "host":
-            cur = {"patterns": val.split(), "options": {}}
-            for p in val.split():
-                hosts.append({"pattern": p, "options": cur["options"]})
+            current_patterns = val.split()
+            for p in current_patterns:
+                merged.setdefault(p, {})
             continue
-        if cur is None:
+        if not current_patterns:
             continue
-        if key not in cur["options"]:
-            cur["options"][key] = val
-    return hosts
+        for p in current_patterns:
+            if key not in merged[p]:
+                merged[p][key] = val
+    return [{"pattern": p, "options": merged[p]} for p in merged]
 
 
 # ---- git_fetch_incoming -------------------------------------------------------
