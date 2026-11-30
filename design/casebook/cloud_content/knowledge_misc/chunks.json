@@ -1,0 +1,581 @@
+[
+ {
+  "domain": "backend-api",
+  "score": 14.812,
+  "section": "Overview",
+  "source": "curated",
+  "text": "# Backend Delivery Red Lines\n\nWhat \"done\" means for backend work. Each `##` section is self-contained.\nThese are not style preferences. They are the three things that decide whether backend work counts as delivered at all.\n\n",
+  "topic": "delivery-red-lines"
+ },
+ {
+  "domain": "backend-api",
+  "score": 9.002,
+  "section": "Definition of done for a backend (three red lines)",
+  "source": "curated",
+  "text": "## Definition of done for a backend (three red lines)\n\nBackend work is done when all three are true. Any one of them false means not delivered, no matter how much code exists.\n\n**1. The endpoint actually works — no stub, no mock, no fixture standing in for the handler.**\n\n- ❌ Handler returns a hardcoded literal (`res.json({ ok: true })`, a canned array, a JSON fixture) instead of doing the work.\n- ❌ `TODO`, `not implemented`, `throw new Error(\"unimplemented\")` left on a path you reported as built.\n- ❌ Route declared but never registered on the router/app, so it 404s.\n- ❌ The happy path built and every error path left to imagination.\n- ✅ Every endpoint you claim was called for real. Report method, URL, status code and the real response body.\n\n**2. Persistence is real — the data survives the process.**\n\n- ❌ An in-memory array/Map/dict standing in for a database (`const users = []`). The data is gone on restart; this is a demo, not a backend.\n- ❌ Rows hardcoded in the source and returned as if they had been queried.\n- ❌ An ORM model or entity defined with no migration/DDL, so the table exists nowhere.\n- ❌ A database configured but never actually connected to (the connection string is set and nothing ever opened it).\n- ✅ Schema exists as a migration or DDL that was actually applied, and a write → process restart → read returns the same record.\n\n**3. The service actually starts — compiling is not running.**\n\n- ❌ \"It builds\" / \"the build passed\" offered as evidence that it runs. A green build says nothing about a running process.\n- ❌ Delivered without ever starting the process once.\n- ❌ It starts and then dies on the first request (missing env var, unreachable database, port in use) and nobody noticed.\n- ✅ The process was started, stayed up, and a real request to a health or probe route came back 2xx from that running instance.\n\nPartial work is fine and should be said plainly: \"the endpoint works, persistence is still in memory, this is not deliverable yet.\" What is not fine is presenting any of the three as done when it is not — that is the single most common way backend work turns out to be an empty shell.\n\n",
+  "topic": "delivery-red-lines"
+ },
+ {
+  "domain": "backend-api",
+  "score": 7.468,
+  "section": "Backend delivery self-check (run these three before saying it is done)",
+  "source": "curated",
+  "text": "## Backend delivery self-check (run these three before saying it is done)\n\nThree commands, in this order. If one cannot be run, say which and why. Do not skip it silently.\n\n1. **Start it.** Run the project's own start command and keep it up.\n   `npm start` · `uvicorn app:app --port 8000` · `go run ./cmd/server` · `./gradlew bootRun` · `cargo run`\n2. **Call it.** Hit every endpoint you built with a real request; record status and body.\n   `curl -i -X POST localhost:3000/api/users -H 'content-type: application/json' -d '{\"name\":\"a\"}'`\n   Then call the read path and confirm the record you just wrote comes back.\n3. **Restart and re-read.** Stop the process, start it again, read the same record.\n   If it is gone, persistence is not real — say so instead of shipping it as done.\n\nEvidence worth reporting: the start command and that the process stayed up; each endpoint's method/URL/status/body; the identifier that survived the restart. \"Tests pass\" is not a substitute for any of the three — unit tests run against mocks by design.\n",
+  "topic": "delivery-red-lines"
+ },
+ {
+  "domain": "backend-api",
+  "score": 6.016,
+  "section": "Inter-Service Communication",
+  "source": "curated",
+  "text": "## Inter-Service Communication\n\n```\nSynchronous: gRPC (internal), REST (external)\nAsynchronous: Message queue (RabbitMQ/NATS) for event-driven\n```\n\n- gRPC: define `.proto` files first, HTTP/2 multiplexing, binary serialization\n- Events: at-least-once delivery + idempotent consumers\n- Timeouts: always set, cascade-aware (inner < outer)\n\n",
+  "topic": "microservices"
+ },
+ {
+  "domain": "backend-api",
+  "score": 11.723,
+  "section": "Amateur-mistake checklist (quick scan before shipping)",
+  "source": "curated",
+  "text": "## Amateur-mistake checklist (quick scan before shipping)\n\nA fast audit of the bugs that mark inexperienced backend code. If any are true, fix before shipping.\n\n- [ ] **No input validation** — request bodies/params/query trusted as-is. → validate at the boundary with a schema, reject with 400/422.\n- [ ] **SQL built by string concatenation/interpolation** — injection. → parameterized queries everywhere; whitelist identifiers.\n- [ ] **Returning `200` on failure** (error in a 200 body) — invisible to clients/monitoring. → correct 4xx/5xx status codes.\n- [ ] **No timeouts on external calls** — one hung dependency cascades. → explicit connect+read timeout on every outbound call.\n- [ ] **Blocking the event loop** (sync FS/crypto/CPU in handlers) — server hangs under load. → async I/O; offload CPU to workers/queues.\n- [ ] **Secrets in code/committed `.env`** — credential leak. → env vars / secrets manager; gitignore `.env`; rotate exposed secrets.\n- [ ] **No pagination** — endpoints return 100k+ rows, OOM/timeout. → always cap+default `limit`; cursor pagination at scale.\n- [ ] **Trusting client-supplied `user_id`/`role`/`account_id`** — IDOR / privilege escalation. → identity from the verified token; authZ on every resource.\n- [ ] **Plaintext or fast-hash (md5/sha) passwords** — instantly cracked. → argon2id/bcrypt with salt; constant-time verify.\n- [ ] **JWT in localStorage** — XSS = account takeover. → httpOnly+Secure+SameSite cookies; defend CSRF.\n- [ ] **Leaking stack traces/SQL/internals to clients** — info disclosure. → generic message + request_id to client; full detail to logs only.\n- [ ] **No global error handler / swallowed errors** (`catch (e) {}`) — failures vanish or leak. → centralize; normalize; never swallow.\n- [ ] **New DB connection per request / leaked connections** — exhaustion and deadlock. → shared pool; release in `finally`; statement timeouts.\n- [ ] **No rate limiting on auth/expensive endpoints** — brute force, bill blowups. → per-key + per-IP limits in a shared store; 429 + Retry-After.\n- [ ] **Mass assignment** (persisting unknown body fields) — privilege escalation. → strict schemas; allow-list fields; never accept `role` from client.\n- [ ] **Mutating state on GET** — crawlers/prefetch trigger it. → GET is read-only; use POST/PATCH/DELETE for changes.\n- [ ] **Retrying non-id\n…(本节后续略，需要更多细节可再 read 或继续问)",
+  "topic": "api-design"
+ },
+ {
+  "domain": "backend-api",
+  "score": 3.796,
+  "section": "Secrets and configuration (12-factor)",
+  "source": "curated",
+  "text": "## Secrets and configuration (12-factor)\n\nConfig that varies per environment, and all secrets, belong in the **environment**, not the code.\n\n- **Never commit secrets** (API keys, DB passwords, JWT secrets, private keys) to git. They live forever in history and leak via forks, CI logs, and screenshots.\n- Read config from **environment variables** (or a secrets manager). Provide a checked-in **`.env.example`** with keys and dummy values; **gitignore the real `.env`**.\n- In production, inject secrets via a **secrets manager** (Vault, AWS/GCP Secrets Manager, Doppler) or the platform's encrypted env, not a plaintext file on disk.\n- **Validate config at startup** and **fail fast** if a required variable is missing or malformed — crash on boot, don't discover it on the first request in prod.\n- Keep config **per-environment** with no code differences between dev/stage/prod — only env values change (12-factor). No `if (env === \"prod\")` branches scattered through business logic.\n- **Rotate** secrets periodically and immediately on suspected exposure. If a secret hits git, rotate it — deleting the commit is not enough; assume it's compromised.\n- Separate credentials per environment (dev keys ≠ prod keys) and scope them to least privilege.\n\n```ts\nimport { z } from \"zod\";\nconst Env = z.object({\n  DATABASE_URL: z.string().url(),\n  JWT_SECRET: z.string().min(32),\n  PORT: z.coerce.number().default(3000),\n  NODE_ENV: z.enum([\"development\", \"test\", \"production\"]),\n});\nexport const env = Env.parse(process.env); // throws at startup if anything is missing/invalid\n```\n```gitignore\n.env\n.env.local\n*.pem\n```\n\nOther langs: Python `os.environ` + pydantic-settings; Go `os.Getenv` + a config struct/validation; Java Spring `application.yml` with `${ENV_VAR}` placeholders + profiles. Same rule everywhere: secrets out of source, validated at boot.\n\nCOMMON PITFALLS:\n- **Hardcoding secrets in source** (`const JWT_SECRET = \"supersecret\"`) — leaks via the repo, the #1 way credentials end up on the public internet.\n- Committing a real `.env`, then \"removing\" it later — it's already in git history and on every clone; rotate it.\n- No startup validation — the app boots fine and 500s on the first request because `DATABASE_URL` is undefined.\n- Logging the full config/env at boot (prints secrets to logs).\n- Sharing one set of credentials across dev/stage/prod, or giving prod keys ful\n…(本节后续略，需要更多细节可再 read 或继续问)",
+  "topic": "api-design"
+ },
+ {
+  "domain": "office-excel",
+  "id": "fba4652f9519",
+  "score": 12.3,
+  "section": "对比分析图表模板Excel图表",
+  "source": "template",
+  "text": "对比分析图表模板Excel图表｜.xlsx｜24 KB\n文件：029-对比分析图表模板Excel图表.xlsx\n工作表 2 个：Sheet1（B2:P12）、Sheet2（A1:G8）\n结构：「Sheet1」数据第 5–10 行（6 行示例）\n表里的字：销售销量（销售额）明细 · 部门 · 产品1 · 产品2 · 产品3 · 产品4 · 销售部1 · 销售部2 · 销售部3 · 销售部4 · 销售部5 · ·\n含：公式 9、合并单元格 1、图表 2\n缩略图：https://mrdayone-excel.s3.cn-east-1.qiniucs.com/_catalog/thumbs/fba4652f9519.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234907Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=21f5037f37032ce9e599b61ff5583315105ebb0f47daf3fce006ef8156881b8b\n下载：https://mrdayone-excel.s3.cn-east-1.qiniucs.com/029-%E5%AF%B9%E6%AF%94%E5%88%86%E6%9E%90%E5%9B%BE%E8%A1%A8%E6%A8%A1%E6%9D%BFExcel%E5%9B%BE%E8%A1%A8.xlsx?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234907Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=9d128101790262ff090ef3f9cfe682db0cc5d36292d9cb168f4d753274fa6843\n套用工具（fill.py：inventory 讲清表头、数据块、公式列和合计行，fill 按计划改行数、填数、清示例数据，公式和打印区域跟着改，用法在文件头）：https://mrdayone-excel.s3.cn-east-1.qiniucs.com/_catalog/tools/fill.py?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234907Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=6ede743806d8f578dd021a250789cba3c7136dde47f45c36e5d911adc121253d",
+  "topic": "029-对比分析图表模板Excel图表.xlsx"
+ },
+ {
+  "domain": "office-excel",
+  "id": "c1f6e2c66d48",
+  "score": 11.35,
+  "section": "三月量报表excel",
+  "source": "template",
+  "text": "三月量报表excel｜.xlsx｜14 KB\n文件：068-三月量报表excel模板.xlsx\n工作表 3 个：Sheet1（A1:C31）、Sheet2（A1）、Sheet3（A1）\n结构：「Sheet1」表头第 1 行；数据第 2–7 行（6 行示例）；公式列 三月销售量\n表里的字：三月销售量 · 地区 · 销售量 · 总销售量 · 北京 · 上海 · 天津 · 广州 · 哈尔滨\n含：公式 1、合并单元格 1、图表 1\n缩略图：https://mrdayone-excel.s3.cn-east-1.qiniucs.com/_catalog/thumbs/c1f6e2c66d48.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234907Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=c58962a455d37e59f313b6bcd0718c921486aa34db5a786a5d4526128f871d9d\n下载：https://mrdayone-excel.s3.cn-east-1.qiniucs.com/068-%E4%B8%89%E6%9C%88%E9%87%8F%E6%8A%A5%E8%A1%A8excel%E6%A8%A1%E6%9D%BF.xlsx?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234907Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=e695a2ed3179bc55e5b47f8074fffa3377a7cab27e63120c125278c1ee37f4a3",
+  "topic": "068-三月量报表excel模板.xlsx"
+ },
+ {
+  "domain": "office-excel",
+  "id": "d989bbb0e58c",
+  "score": 18.11,
+  "section": "各月销售业绩占比及走势excel表格",
+  "source": "template",
+  "text": "各月销售业绩占比及走势excel表格｜.xlsx｜25 KB\n文件：各月销售业绩占比及走势excel表格模板.xlsx\n工作表 1 个：Sheet1（A1:N5）\n结构：「Sheet1」数据第 3–5 行（3 行示例）；公式列 N；打印 横向\n表里的字：月份 · 1月 · 2月 · 3月 · 4月 · 5月 · 6月 · 7月 · 8月 · 9月 · 10月 · 11月 · 12月 · 合计 · 销售金额 · 销售数量 · 各 月 销 售 业 绩 占 比 及 走 势\n含：公式 2、合并单元格 1、图表 3\n缩略图：https://mrdayone-excel.s3.cn-east-1.qiniucs.com/_catalog/thumbs/d989bbb0e58c.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234908Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=0f3d3253e1310b1525cb9cc132ee0f4ef84c776558dd4c03c907d8dcf6a42465\n下载：https://mrdayone-excel.s3.cn-east-1.qiniucs.com/%E5%90%84%E6%9C%88%E9%94%80%E5%94%AE%E4%B8%9A%E7%BB%A9%E5%8D%A0%E6%AF%94%E5%8F%8A%E8%B5%B0%E5%8A%BFexcel%E8%A1%A8%E6%A0%BC%E6%A8%A1%E6%9D%BF.xlsx?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234908Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=51668f55805a7e77fe37cf4c236de3c65393476c86f5b9c33f72f983932fa329\n套用工具（fill.py：inventory 讲清表头、数据块、公式列和合计行，fill 按计划改行数、填数、清示例数据，公式和打印区域跟着改，用法在文件头）：https://mrdayone-excel.s3.cn-east-1.qiniucs.com/_catalog/tools/fill.py?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234908Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=80e8e818c215bea9214c534f0749779a420ffc4c177346729a50c09209e4675c",
+  "topic": "各月销售业绩占比及走势excel表格模板.xlsx"
+ },
+ {
+  "domain": "office-excel",
+  "id": "17e40d5b232f",
+  "score": 11.09,
+  "section": "部门人员变动分析excel",
+  "source": "template",
+  "text": "部门人员变动分析excel｜.xlsx｜31 KB\n文件：245-部门人员变动分析excel模板.xlsx\n工作表 1 个：企业办公（B2:F13）\n结构：「企业办公」表头第 2 行；数据第 3–12 行（10 行示例）；公式列 人员变动数；合计第 13 行\n表里的字：序号 · 部门 · 入职人数 · 离职人数 · 人员变动数 · 部门A · 部门B · 部门C · 部门D · 部门E · 部门F · 部门G · 部门H · 部门I · 部门J · 合计\n含：公式 13、合并单元格 1、图表 4\n缩略图：https://mrdayone-excel.s3.cn-east-1.qiniucs.com/_catalog/thumbs/17e40d5b232f.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234907Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=075cb966c02348750b2f7e9215f66aca8bf677e92ec111123c8020440642aa8d\n下载：https://mrdayone-excel.s3.cn-east-1.qiniucs.com/245-%E9%83%A8%E9%97%A8%E4%BA%BA%E5%91%98%E5%8F%98%E5%8A%A8%E5%88%86%E6%9E%90excel%E6%A8%A1%E6%9D%BF.xlsx?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234907Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=19f5ce66311b287113806d2e0b26a68a22ad4d7129eee787d7327996d20e7ecf",
+  "topic": "245-部门人员变动分析excel模板.xlsx"
+ },
+ {
+  "domain": "office-excel",
+  "id": "14ec80a40b61",
+  "score": 11.01,
+  "section": "年度业绩分析报表Excel",
+  "source": "template",
+  "text": "年度业绩分析报表Excel｜.xlsx｜26 KB\n文件：年度业绩分析报表Excel模板.xlsx\n工作表 1 个：Sheet1（A1:L15）\n结构：「Sheet1」表头第 3 行；数据第 4–15 行（12 行示例）；公式列 差距 / 总业绩累计；打印 已设区域、横向\n表里的字：年度销售业绩分析报表 · 总业绩累计 · 不达标月份个数 · 月份 · 业绩 · 目标 · 差距 · 一月 · 二月 · 三月 · 四月 · 五月 · 六月 · 七月 · 八月 · 九月 · 十月 · 十一月 · 十二月\n含：公式 26、合并单元格 3、图表 3\n缩略图：https://mrdayone-excel.s3.cn-east-1.qiniucs.com/_catalog/thumbs/14ec80a40b61.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234907Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=b821f4b1df6915493310d7251d34080ad1b9c56d796e6b5f927244d384c3002f\n下载：https://mrdayone-excel.s3.cn-east-1.qiniucs.com/%E5%B9%B4%E5%BA%A6%E4%B8%9A%E7%BB%A9%E5%88%86%E6%9E%90%E6%8A%A5%E8%A1%A8Excel%E6%A8%A1%E6%9D%BF.xlsx?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234907Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=84846ac25be4c4cb20615ccb25ccfed4c1c6865898b3ebb45e5561c854c0e159",
+  "topic": "年度业绩分析报表Excel模板.xlsx"
+ },
+ {
+  "domain": "office-excel",
+  "id": "11401a196325",
+  "score": 10.99,
+  "section": "【Excel模板】行业估值比较（在打开WFT时数据动态更新）",
+  "source": "template",
+  "text": "【Excel模板】行业估值比较（在打开WFT时数据动态更新）｜.xlsx｜835 KB\n文件：【Excel模板】行业估值比较（在打开WFT时数据动态更新）.xlsx\n工作表 5 个：截止2011.2.22静态数据（B3:AK2108）、行业估值比较（B2:AK2111）、行业明细（B2:N126）、明细（A1:O2079）、公司列表（B3:C2065）\n结构：「截止2011.2.22静态数据」数据第 34–60 行（27 行示例）\n结构：「行业估值比较」表头第 37–40 行；数据第 41–63 行（23 行示例）；公式列 B / 家数 / D / E / 市值 / G / H / I\n表里的字：出版传媒 · 601999.SH · 中信银行 · 601998.SH · 大唐发电 · 601991.SH · 中国重工 · 601989.SH · 中国银行 · 601988.SH · 金钼股份 · 601958.SH · 建设银行 · 601939.SH · 永辉超市 · 601933.SH · 中国远洋 · 601919.SH · 国投新集 · 601918.SH · 紫金矿业 · 601899.SH · 中煤能源 · 601898.SH\n含：公式 26881、条件格式 2、下拉 / 数据验证 6、图表 2\n缩略图：https://mrdayone-excel.s3.cn-east-1.qiniucs.com/_catalog/thumbs/11401a196325.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234907Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=a91290d7f9b0749c00ff159ba3d258fcf83b8f2138b9233d358fd951ad2d145b\n下载：https://mrdayone-excel.s3.cn-east-1.qiniucs.com/%E3%80%90Excel%E6%A8%A1%E6%9D%BF%E3%80%91%E8%A1%8C%E4%B8%9A%E4%BC%B0%E5%80%BC%E6%AF%94%E8%BE%83%EF%BC%88%E5%9C%A8%E6%89%93%E5%BC%80WFT%E6%97%B6%E6%95%B0%E6%8D%AE%E5%8A%A8%E6%80%81%E6%9B%B4%E6%96%B0%EF%BC%89.xlsx?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234907Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=059c37d70d490e13c3b34e3cff59f725cb7523d69912a4afb0ab1dd60a21a28e",
+  "topic": "【Excel模板】行业估值比较（在打开WFT时数据动态更新）.xlsx"
+ },
+ {
+  "domain": "office-excel",
+  "id": "9d9e6918d2f9",
+  "score": 10.95,
+  "section": "部门人员统计表Excel",
+  "source": "template",
+  "text": "部门人员统计表Excel｜.xlsx｜25 KB\n文件：225-部门人员统计表Excel模板.xlsx\n工作表 1 个：Sheet1（A1:N22）\n结构：「Sheet1」表头第 2 行；数据第 3–5 行（3 行示例）；公式列 总计；打印 已设区域、缩放到页宽\n表里的字：销售部 · 开发部 · 财务部 · 设计部 · 市场部 · 总计 · 离职人数 · 新进人数 · 原有人数 · 现有总计 · 人力资源各部门人员统计表 · 人事部 · 部门\n项目\n含：公式 10、合并单元格 1、图表 3\n缩略图：https://mrdayone-excel.s3.cn-east-1.qiniucs.com/_catalog/thumbs/9d9e6918d2f9.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234907Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=117154785435a86b26719750edbdc716170ec4207f98cbb8fb21ac4f59c2c8ba\n下载：https://mrdayone-excel.s3.cn-east-1.qiniucs.com/225-%E9%83%A8%E9%97%A8%E4%BA%BA%E5%91%98%E7%BB%9F%E8%AE%A1%E8%A1%A8Excel%E6%A8%A1%E6%9D%BF.xlsx?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234907Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=0763a318afe86ea5b39f1829131407fd9799dc37db76fc89ac04080808414fe3",
+  "topic": "225-部门人员统计表Excel模板.xlsx"
+ },
+ {
+  "domain": "office-excel",
+  "id": "8751abb67259",
+  "score": 10.8,
+  "section": "EXCEL甘特图模板1",
+  "source": "template",
+  "text": "EXCEL甘特图模板1｜.xls｜601 KB\n文件：EXCEL甘特图模板1.xls\n工作表 8 个：Gantt Chart（26x53）、DataSheet（77x13）、AutoRepairXLEasyGantt23（26x53）、DataSheet2007en88a（13x12）、T&C1028（7x2）、EnableMacroHelp1028（29x3）…\n表里的字：Type your project name here · Task Level · WBS · Tasks · Start\ndd/mmm\nmm/dd/yyyy · End\ndd/mmm\nmm/dd/yyyy · Calendar\nDays · Exclude\nWeekends · Gantt Color · Predecessors · Task Owner · Remarks · Status · Level 1 · x · Rain.S · .. · .. · .. · .. · .. · .. · .. · Level 2\n旧版 .xls：openpyxl 打不开，先用 soffice --headless --convert-to xlsx 转成 .xlsx 再改\n缩略图：https://mrdayone-excel.s3.cn-east-1.qiniucs.com/_catalog/thumbs/8751abb67259.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234907Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=a1fe8ce2d9717c6e468dd1cc665f3e4ff936f45be6bb28dbd7c21f6f99ddec6a\n下载：https://mrdayone-excel.s3.cn-east-1.qiniucs.com/EXCEL%E7%94%98%E7%89%B9%E5%9B%BE%E6%A8%A1%E6%9D%BF1.xls?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234907Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=b759d23bb49cd79d25ff2eeb93fb97c2f228a736dac0517b9749379eb1507e9b",
+  "topic": "EXCEL甘特图模板1.xls"
+ },
+ {
+  "domain": "office-excel",
+  "id": "6f518874b9a6",
+  "score": 10.79,
+  "section": "Excel甘特图模板9",
+  "source": "template",
+  "text": "Excel甘特图模板9｜.xls｜69 KB\n文件：Excel甘特图模板9.xls\n工作表 1 个：GanttChart（27x250）\n表里的字：Excel 甘特图 · 项目名称 · 公司名称 · 项目经理: · 张三 · 当前日期: · (红线) · 显示范围: · 9/5/11 - 4/23/12 · 任务号 · 任务 · 负责人 · 开始时间 · 结束时间 · 计划天数 · 完成度 · 已用天数 · 剩余天数 · 9/5/11 · 9/12/11 · 1 · 任务1 · 张三 · 1.1\n旧版 .xls：openpyxl 打不开，先用 soffice --headless --convert-to xlsx 转成 .xlsx 再改\n缩略图：https://mrdayone-excel.s3.cn-east-1.qiniucs.com/_catalog/thumbs/6f518874b9a6.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234907Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=62bd27d3c7fe0e45cda77dfeb14a3a5cea36fcb770f2e1e3050440d4e05a89f9\n下载：https://mrdayone-excel.s3.cn-east-1.qiniucs.com/Excel%E7%94%98%E7%89%B9%E5%9B%BE%E6%A8%A1%E6%9D%BF9.xls?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234907Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=335d1027b2da6391a47bd63aa68af17b09c265b1748870d4129c1ae3764e9c7b",
+  "topic": "Excel甘特图模板9.xls"
+ },
+ {
+  "domain": "office-excel",
+  "id": "f37d9541638e",
+  "score": 10.76,
+  "section": "材料采购清单excel",
+  "source": "template",
+  "text": "材料采购清单excel｜.xlsx｜12 KB\n文件：108 材料采购清单excel模板.xlsx\n工作表 3 个：Sheet1（A1:J30）、Sheet2（A1）、Sheet3（A1）\n结构：「Sheet1」表头第 3 行；数据第 4–30 行（27 行示例）；公式列 金额 / 合计金额；打印 横向\n表里的字：建筑材料采购清单 · 日期： · 填表人： · 序号 · 材料名称 · 规格型号 · 单 位 · 数量 · 单价 · 金额 · 运费 · 合计金额 · 备注\n含：公式 54、合并单元格 5\n缩略图：https://mrdayone-excel.s3.cn-east-1.qiniucs.com/_catalog/thumbs/f37d9541638e.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234907Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=6ca99524acf46d523aed798ef0e7738befd23a63ba32b179584750dc9a21b68c\n下载：https://mrdayone-excel.s3.cn-east-1.qiniucs.com/108%20%E6%9D%90%E6%96%99%E9%87%87%E8%B4%AD%E6%B8%85%E5%8D%95excel%E6%A8%A1%E6%9D%BF.xlsx?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234907Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=f28edd5cffacc4fbd22a5764d88c90f710bcddf963f07fc44e79b9937818cbd3",
+  "topic": "108 材料采购清单excel模板.xlsx"
+ },
+ {
+  "domain": "office-excel",
+  "id": "d5f8532be4a5",
+  "score": 10.74,
+  "section": "销售人事 营销业绩分析图表excel",
+  "source": "template",
+  "text": "销售人事 营销业绩分析图表excel｜.xlsx｜49 KB\n文件：销售人事 营销业绩分析图表excel模板.xlsx\n工作表 3 个：Sheet1（A1:O15）、Sheet2（A1）、Sheet3（A1）\n结构：「Sheet1」表头第 2 行；数据第 3–6 行（4 行示例）；公式列 总计 / O；合计第 7 行；打印 横向、缩放到页宽\n表里的字：营销业绩分析报告表 · 部门 · 一月 · 二月 · 三月 · 四月 · 五月 · 六月 · 七月 · 八月 · 九月 · 十月 · 十一月 · 十二月 · 总计 · 营销一部 · 营销二部 · 营销三部 · 营销四部\n含：公式 21、合并单元格 1、图表 8\n缩略图：https://mrdayone-excel.s3.cn-east-1.qiniucs.com/_catalog/thumbs/d5f8532be4a5.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234907Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=dbf28a2e90cd528ddf1943bc933880be3149037b0e058397f098bb04c8ba230e\n下载：https://mrdayone-excel.s3.cn-east-1.qiniucs.com/%E9%94%80%E5%94%AE%E4%BA%BA%E4%BA%8B%20%E8%90%A5%E9%94%80%E4%B8%9A%E7%BB%A9%E5%88%86%E6%9E%90%E5%9B%BE%E8%A1%A8excel%E6%A8%A1%E6%9D%BF.xlsx?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234907Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=7afc8a78584b6b0d5c25e8c322350b7cf9820eea3e3b887eff043d303e131921",
+  "topic": "销售人事 营销业绩分析图表excel模板.xlsx"
+ },
+ {
+  "domain": "office-excel",
+  "id": "66327b32cb75",
+  "score": 10.72,
+  "section": "Excel制作甘特图",
+  "source": "template",
+  "text": "Excel制作甘特图｜.xlsx｜13 KB\n文件：Excel制作甘特图模板.xlsx\n工作表 1 个：Sheet1（A1:I8）\n结构：「Sheet1」表头第 1 行；数据第 2–8 行（7 行示例）；公式列 计划用时 / 实际用时 / 日期数字换算器\n表里的字：计划开始日期 · 实际开始日期 · 计划完成时间 · 实际完成时间 · 计划用时 · 实际用时 · 事件1 · 事件2 · 事件3 · 事件4 · 事件5 · 事件6 · 事件7 · 日期 · 数字 · 日期数字换算器 · 日期格式：xxxx/xx/xx\n含：公式 16、合并单元格 6、图表 1\n缩略图：https://mrdayone-excel.s3.cn-east-1.qiniucs.com/_catalog/thumbs/66327b32cb75.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234907Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=b7d9c92e558ea75091fdd83a68e028c2e1fcb00f99f85b26aebea1670189ac2e\n下载：https://mrdayone-excel.s3.cn-east-1.qiniucs.com/Excel%E5%88%B6%E4%BD%9C%E7%94%98%E7%89%B9%E5%9B%BE%E6%A8%A1%E6%9D%BF.xlsx?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234907Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=94bc26b35d96ab3dc9427bffde77890a8bb5f67dd8da65c358474bc80547b97e",
+  "topic": "Excel制作甘特图模板.xlsx"
+ },
+ {
+  "domain": "office-excel",
+  "id": "c8063ed16c31",
+  "score": 16.17,
+  "section": "采购申请单表格excel表格",
+  "source": "template",
+  "text": "采购申请单表格excel表格｜.xlsx｜14 KB\n文件：241 采购申请单表格excel表格模板.xlsx\n工作表 3 个：Sheet1（A1:H37）、Sheet2（A1）、Sheet3（A1）\n表里的字：年 月 日 · 申请人： · 申请部门： · 时间要求 · 备注 · 财务总监签字： · 采购人： · 物品采购申请单 · 部门经理签字： · 总经理签字： · 品名规格 · 总经理签字： · 用 途 · 数 量 · 用 途 · 数 量 · 部门经理签字：\n含：合并单元格 56\n缩略图：https://mrdayone-excel.s3.cn-east-1.qiniucs.com/_catalog/thumbs/c8063ed16c31.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234908Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=15ed869798894509dcd06e8159351fd0d025c2efe8f0d2929bd92b72f9942d8f\n下载：https://mrdayone-excel.s3.cn-east-1.qiniucs.com/241%20%E9%87%87%E8%B4%AD%E7%94%B3%E8%AF%B7%E5%8D%95%E8%A1%A8%E6%A0%BCexcel%E8%A1%A8%E6%A0%BC%E6%A8%A1%E6%9D%BF.xlsx?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234908Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=757a6dc2691bf43187b252f88732442991d0803dee62d79827f2986cd6214812",
+  "topic": "241 采购申请单表格excel表格模板.xlsx"
+ },
+ {
+  "domain": "office-excel",
+  "id": "c763037f5740",
+  "score": 16.1,
+  "section": "公司采购订单表格excel",
+  "source": "template",
+  "text": "公司采购订单表格excel｜.xlsx｜15 KB\n文件：299 公司采购订单表格excel模板.xlsx\n工作表 1 个：Sheet1（A1:AQ28）\n结构：「Sheet1」表头第 9 行；数据第 10–15 行（6 行示例）；公式列 金额\n表里的字：采 购 订 单 · 订购单号： · DD-20170506-0001 · 订购日期： · 采购方： · xxxxxxx · 供应商： · xxxxxx · 联系人： · 电 话： · 传 真： · 序号 · 物品编号 · 物品名称 · 规格型号 · 单位 · 数量 · 单价 · 优惠金额 · 金额 · 备注 · 1 · SL00001 · 防尘口罩\n含：公式 8、合并单元格 119\n缩略图：https://mrdayone-excel.s3.cn-east-1.qiniucs.com/_catalog/thumbs/c763037f5740.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234908Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=a3b501078a22aab28becc542661553e1f514f4f70cf8ba41b9b89c568e948996\n下载：https://mrdayone-excel.s3.cn-east-1.qiniucs.com/299%20%E5%85%AC%E5%8F%B8%E9%87%87%E8%B4%AD%E8%AE%A2%E5%8D%95%E8%A1%A8%E6%A0%BCexcel%E6%A8%A1%E6%9D%BF.xlsx?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234908Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=eb41d50d635324ffe111f2b498bc5ccbdecf50eee73c048cdf75c3d55c3dcac7",
+  "topic": "299 公司采购订单表格excel模板.xlsx"
+ },
+ {
+  "domain": "office-excel",
+  "id": "cb1d2636ace1",
+  "score": 16.08,
+  "section": "销售人员月度业绩完成情况统计表excel表格",
+  "source": "template",
+  "text": "销售人员月度业绩完成情况统计表excel表格｜.xlsx｜14 KB\n文件：销售人员月度业绩完成情况统计表excel表格模板.xlsx\n工作表 1 个：Sheet1（A1:G34）\n结构：「Sheet1」表头第 2–3 行；数据第 4–33 行（30 行示例）；公式列 完成率 / 业绩对比 / 完成率对比；合计第 34 行\n表里的字：序号 · 姓名 · 销售任务 · 销售业绩 · 完成率 · Name02 · Name03 · Name04 · Name05 · Name06 · Name07 · Name08 · Name09 · Name10 · Name11 · Name12 · Name13 · Name14 · Name15 · Name16 · Name17 · Name18 · Name19 · Name20\n含：公式 93、合并单元格 9、条件格式 4\n缩略图：https://mrdayone-excel.s3.cn-east-1.qiniucs.com/_catalog/thumbs/cb1d2636ace1.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234908Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=a82ec58da4178e9322d4289dca7f09825ace4e3cf0b971c78c9f806dc429e90f\n下载：https://mrdayone-excel.s3.cn-east-1.qiniucs.com/%E9%94%80%E5%94%AE%E4%BA%BA%E5%91%98%E6%9C%88%E5%BA%A6%E4%B8%9A%E7%BB%A9%E5%AE%8C%E6%88%90%E6%83%85%E5%86%B5%E7%BB%9F%E8%AE%A1%E8%A1%A8excel%E8%A1%A8%E6%A0%BC%E6%A8%A1%E6%9D%BF.xlsx?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234908Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=02fa56d23651f797e9e29199a56621b90a9ada1d272c9b97aa4921b01c75ebb4",
+  "topic": "销售人员月度业绩完成情况统计表excel表格模板.xlsx"
+ },
+ {
+  "domain": "office-excel",
+  "id": "fd1287d51fb5",
+  "score": 15.42,
+  "section": "一季度预算支出统计Excel表格",
+  "source": "template",
+  "text": "一季度预算支出统计Excel表格｜.xlsx｜24 KB\n文件：081-一季度预算支出统计Excel表格.xlsx\n工作表 2 个：Sheet2（B1:E10）、Sheet3（A1）\n结构：「Sheet2」表头第 2 行；数据第 3–8 行（6 行示例）；公式列 预算执行率；合计第 9 行\n表里的字：部门 · 预算 · 支出 · 预算执行率 · 部门A · 部门B · 部门C · 部门D · 部门E · 部门F · 合计\n含：公式 9、图表 4\n缩略图：https://mrdayone-excel.s3.cn-east-1.qiniucs.com/_catalog/thumbs/fd1287d51fb5.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234908Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=1f8e1b2ba96082e1dff423e909cfb9dcd547d3eec421026c6673c2c4c38308a6\n下载：https://mrdayone-excel.s3.cn-east-1.qiniucs.com/081-%E4%B8%80%E5%AD%A3%E5%BA%A6%E9%A2%84%E7%AE%97%E6%94%AF%E5%87%BA%E7%BB%9F%E8%AE%A1Excel%E8%A1%A8%E6%A0%BC.xlsx?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234908Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=574dcb046502782c5f45b28b9c265109feca9e981ecd45bd84ad47bccf4cc818",
+  "topic": "081-一季度预算支出统计Excel表格.xlsx"
+ },
+ {
+  "domain": "office-excel",
+  "id": "2fa543d09186",
+  "score": 15.26,
+  "section": "招聘员工统计分析Excel表格",
+  "source": "template",
+  "text": "招聘员工统计分析Excel表格｜.xlsx｜19 KB\n文件：093-招聘员工统计分析Excel表格.xlsx\n工作表 1 个：Sheet1（A1:D9）\n结构：「Sheet1」表头第 2 行；数据第 3–9 行（7 行示例）；公式列 总人数\n表里的字：招聘员工统计分析表 · 部门 · 现有员工人数 · 招聘人数 · 总人数 · 财务部 · 开发部 · HR部 · 销售部 · 培训部 · 生产部 · 电商部\n含：公式 7、合并单元格 1、图表 3\n缩略图：https://mrdayone-excel.s3.cn-east-1.qiniucs.com/_catalog/thumbs/2fa543d09186.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234908Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=0daa2f44073dea3d6ddc1c096473ca1b11628af1e780b9fd64e79fb37cab5cb1\n下载：https://mrdayone-excel.s3.cn-east-1.qiniucs.com/093-%E6%8B%9B%E8%81%98%E5%91%98%E5%B7%A5%E7%BB%9F%E8%AE%A1%E5%88%86%E6%9E%90Excel%E8%A1%A8%E6%A0%BC.xlsx?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234908Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=ee89c4a4b937df30ad5605a7a7b68c55266ec201f385e50c23ddfefafac5d5ac",
+  "topic": "093-招聘员工统计分析Excel表格.xlsx"
+ },
+ {
+  "domain": "office-excel",
+  "id": "b57dd0fc261d",
+  "score": 15.08,
+  "section": "仓库管理系统表格Excel",
+  "source": "template",
+  "text": "仓库管理系统表格Excel｜.xls｜4 MB\n文件：027-仓库管理系统表格Excel模板.xls\n工作表 8 个：单据录入（16x33）、信息库（1403x17）、数据库（5621x53）、高级查询（5622x18）、综合查询（7x2）、系统设置（4x3）…\n表里的字：项目编号 · 迈科利科技\n仓库物料单据录入 · 20080921002 · 20130614 · 出库单 · 凭证单号: · 20081016002 · 领用单位： · 二电解 · 日期: · 序号 · 材料编码 · 品名 · 规格型号 · 单位 · 出库数量 · 单价 · 金额 · 库别 · 备注 · 编码 · 名称 · 规格 · 单位\n旧版 .xls：openpyxl 打不开，先用 soffice --headless --convert-to xlsx 转成 .xlsx 再改\n缩略图：https://mrdayone-excel.s3.cn-east-1.qiniucs.com/_catalog/thumbs/b57dd0fc261d.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234908Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=247a7fbf2a15ec1e7956642d1d33854274baefbb92d14fbc561e06cd61ce48ac\n下载：https://mrdayone-excel.s3.cn-east-1.qiniucs.com/027-%E4%BB%93%E5%BA%93%E7%AE%A1%E7%90%86%E7%B3%BB%E7%BB%9F%E8%A1%A8%E6%A0%BCExcel%E6%A8%A1%E6%9D%BF.xls?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234908Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=46a22643ade0d8b0bdd50f12a77ebab439eedef3bfe750af8aef92472050c317",
+  "topic": "027-仓库管理系统表格Excel模板.xls"
+ },
+ {
+  "domain": "office-excel",
+  "id": "867e38a985d1",
+  "score": 14.43,
+  "section": "去年与今年数据对比Excel表格",
+  "source": "template",
+  "text": "去年与今年数据对比Excel表格｜.xlsx｜17 KB\n文件：063-去年与今年数据对比Excel表格.xlsx\n工作表 3 个：Sheet1（B2:D8）、Sheet2（A1）、Sheet3（A1）\n结构：「Sheet1」数据第 2–8 行（7 行示例）\n表里的字：人员 · 2015年 · 2016年 · 张三 · 李四 · 小红 · 晓明 · 张军 · 李静\n含：图表 2\n缩略图：https://mrdayone-excel.s3.cn-east-1.qiniucs.com/_catalog/thumbs/867e38a985d1.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234908Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=68f8e746d19963a45bf04db3cf636d283a0a831db285ae0a3bb8c44b9d1a4405\n下载：https://mrdayone-excel.s3.cn-east-1.qiniucs.com/063-%E5%8E%BB%E5%B9%B4%E4%B8%8E%E4%BB%8A%E5%B9%B4%E6%95%B0%E6%8D%AE%E5%AF%B9%E6%AF%94Excel%E8%A1%A8%E6%A0%BC.xlsx?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234908Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=c4f1dc35918bc3141d5bf85b647f084b0e2bda324e605fdcaad55784f0dd641f",
+  "topic": "063-去年与今年数据对比Excel表格.xlsx"
+ },
+ {
+  "domain": "office-excel",
+  "id": "54f6d31872ff",
+  "score": 14.06,
+  "section": "绩效考核excel模板（评价等级转换分值）",
+  "source": "template",
+  "text": "绩效考核excel模板（评价等级转换分值）｜.xlsx｜36 KB\n文件：绩效考核excel模板（评价等级转换分值）.xlsx\n工作表 1 个：评价等级转换分值（A1:BG43）\n结构：「评价等级转换分值」表头第 16–19 行；数据第 20–34 行（15 行示例）；公式列 C / D / F / G / I / J / L / M；合计第 35、36、37 行；打印 横向\n表里的字：人力资源管理实用工具——绩效考核 · 评价等级转换加权分值工具（以试用期员工考核为例） · 指标类别 · 考勤方面 · 专业知识和技能方面 · 实际工作达成情况方面 · 态度和品质方面 · 加权后实际分值合计 · 指标明细 · 指标1 · 指标2 · 指标3 · 指标4 · 指标5 · 指标6 · 指标7 · 指标8 · 指标9 · 指标10 · 指标11 · 指标12 · 指标13 · 指标14 · 指标15\n含：公式 981、合并单元格 51、图片 1\n缩略图：https://mrdayone-excel.s3.cn-east-1.qiniucs.com/_catalog/thumbs/54f6d31872ff.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234908Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=311b97f52e9bb9fb313119bddf97957bfe74a93bcdfbde61a3a7a1d86b3f4738\n下载：https://mrdayone-excel.s3.cn-east-1.qiniucs.com/%E7%BB%A9%E6%95%88%E8%80%83%E6%A0%B8excel%E6%A8%A1%E6%9D%BF%EF%BC%88%E8%AF%84%E4%BB%B7%E7%AD%89%E7%BA%A7%E8%BD%AC%E6%8D%A2%E5%88%86%E5%80%BC%EF%BC%89.xlsx?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234908Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=14bb1221624ba85df0f0a66a15cfbbe4f9739e0bc37dbb5b3d78313c2e418fa8",
+  "topic": "绩效考核excel模板（评价等级转换分值）.xlsx"
+ },
+ {
+  "domain": "office-excel",
+  "id": "237126124cd3",
+  "score": 14.05,
+  "section": "人事常用EXCEL表格",
+  "source": "template",
+  "text": "人事常用EXCEL表格｜.xlsx｜10 KB\n文件：544-人事常用EXCEL表格.xlsx\n工作表 1 个：Sheet1（B1:I13）\n表里的字：人事常用EXCEL表格 · 标题1 · 标题2 · 标题3 · 标题4 · 标题5 · 标题6 · 标题7 · 标题8 · 内容1 · 内容2 · 内容3 · 内容4 · 内容5 · 内容6 · 内容7 · 内容8 · 内容9 · 内容10 · 内容11\n含：合并单元格 1\n缩略图：https://mrdayone-excel.s3.cn-east-1.qiniucs.com/_catalog/thumbs/237126124cd3.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234908Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=c994a90e178ff83799486798c083bd0c9d552bc375dab9d7288588d1543145bd\n下载：https://mrdayone-excel.s3.cn-east-1.qiniucs.com/544-%E4%BA%BA%E4%BA%8B%E5%B8%B8%E7%94%A8EXCEL%E8%A1%A8%E6%A0%BC.xlsx?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234908Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=726fdb9a13547e40668599f06c7197645c8a436a9b04c1068d5eb08d392322f8",
+  "topic": "544-人事常用EXCEL表格.xlsx"
+ },
+ {
+  "domain": "office-excel",
+  "id": "1bda078c652b",
+  "score": 13.99,
+  "section": "人力资源管理工具绩效考核excel模板03",
+  "source": "template",
+  "text": "人力资源管理工具绩效考核excel模板03｜.xlsx｜36 KB\n文件：人力资源管理工具绩效考核excel模板03.xlsx\n工作表 1 个：评价等级转换分值（A1:BG43）\n结构：「评价等级转换分值」表头第 16–19 行；数据第 20–34 行（15 行示例）；公式列 C / D / F / G / I / J / L / M；合计第 35、36、37 行；打印 横向\n表里的字：人力资源管理实用工具——绩效考核 · 评价等级转换加权分值工具（以试用期员工考核为例） · 指标类别 · 考勤方面 · 专业知识和技能方面 · 实际工作达成情况方面 · 态度和品质方面 · 加权后实际分值合计 · 指标明细 · 指标1 · 指标2 · 指标3 · 指标4 · 指标5 · 指标6 · 指标7 · 指标8 · 指标9 · 指标10 · 指标11 · 指标12 · 指标13 · 指标14 · 指标15\n含：公式 981、合并单元格 51、图片 2\n缩略图：https://mrdayone-excel.s3.cn-east-1.qiniucs.com/_catalog/thumbs/1bda078c652b.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234908Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=de58f6f1120a9929904a3fe118dcf461e35b3451c3d21fe49dc0831b1b79a5d8\n下载：https://mrdayone-excel.s3.cn-east-1.qiniucs.com/%E4%BA%BA%E5%8A%9B%E8%B5%84%E6%BA%90%E7%AE%A1%E7%90%86%E5%B7%A5%E5%85%B7%E7%BB%A9%E6%95%88%E8%80%83%E6%A0%B8excel%E6%A8%A1%E6%9D%BF03.xlsx?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234908Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=fea06941b4c18dbb6735683a99fd7cd7c377dc6a8b9f741012f1d4d9c0d111fa",
+  "topic": "人力资源管理工具绩效考核excel模板03.xlsx"
+ },
+ {
+  "domain": "office-excel",
+  "id": "3c8805ce3bb3",
+  "score": 13.9,
+  "section": "工资表(EXCEL表格带计算公式)1",
+  "source": "template",
+  "text": "工资表(EXCEL表格带计算公式)1｜.xlsx｜13 KB\n文件：021-工资表(EXCEL表格带计算公式)1.xlsx\n工作表 3 个：工资表（A1:T23）、Sheet2（A1）、Sheet3（A1）\n结构：「工资表」表头第 2 行；数据第 3–22 行（20 行示例）；公式列 平时加班加班费 / 假日加班加班费 / 请假扣除 / 工资 / 个人所得税 / 实发工资；合计第 23 行；打印 横向、缩放到页宽\n注意：「工资表」的个税公式像旧标准（1500 / 3500 起征），套用要改成现行的\n表里的字：工资表 · 序号 · 姓名 · 基础工资 · 平时加班\n工时（小时） · 平时加班\n加班费 · 假日加班\n工时(小时) · 假日加班\n加班费 · 请假工时\n(小时) · 请假扣除 · 迟到/早退\n扣除 · 违规扣除 · 岗位补贴 · 其它补贴 · 社保扣除 · 其它扣除 · 工资 · 个人所得税 · 实发工资 · 张三 · 李四 · 王五\n含：公式 74、合并单元格 1\n缩略图：https://mrdayone-excel.s3.cn-east-1.qiniucs.com/_catalog/thumbs/3c8805ce3bb3.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234908Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=202ae44a7bdfce15f1cf5178adfccc961de7d2a6d6ec17a51df37409faf36571\n下载：https://mrdayone-excel.s3.cn-east-1.qiniucs.com/021-%E5%B7%A5%E8%B5%84%E8%A1%A8%28EXCEL%E8%A1%A8%E6%A0%BC%E5%B8%A6%E8%AE%A1%E7%AE%97%E5%85%AC%E5%BC%8F%291.xlsx?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234908Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=1efc6acb626117ecf6c729516150f3e519330ef99c5842a1a07626167ef01df6",
+  "topic": "021-工资表(EXCEL表格带计算公式)1.xlsx"
+ },
+ {
+  "domain": "office-ppt",
+  "id": "0afd305068bc",
+  "score": 15.65,
+  "section": "少女风杂志PPT模板（公众号PPTNEW-粉色系列） · 21 页",
+  "source": "template",
+  "text": "少女风杂志PPT模板（公众号PPTNEW-粉色系列）｜21 页 16:9｜12 MB\n文件：公众号PPTNEW-粉色 (23).pptx\n首页：少女风杂志PPT模板 / MAGIC / GIRL WIND MAGAZINE PPT TEMPLATES\n第 2 页：前言 · 插入文本 · PREFACE · GIRLS WIND\n主题色：#4F81BD #C0504D #9BBB59 #8064A2 深 #1F497D 浅 #EEECE1（主题色是 Office 默认，颜色多半直接写在页面上，以缩略图为准）\n页型：1 封面｜2 正文：配图 1｜3 目录，5 项｜4 章节页｜5 正文｜6 正文：配图 1｜7 正文｜8 章节页｜9 正文｜10 正文：配图 1｜11 正文｜12 章节页｜13 正文｜14–15 正文：配图 1｜16 章节页｜17 正文｜18 正文：配图 1｜19 正文｜20 正文：配图 1｜21 结尾\n字体：Century Gothic（主题标题字体 Calibri）\n缩略图：https://mrdayone-ppt.s3.cn-east-1.qiniucs.com/_catalog/thumbs/0afd305068bc.jpeg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234909Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=079298a9b0da1c41658ae635fabd97a37ea46e86e2e0093ee9856a8767a8297a\n下载：https://mrdayone-ppt.s3.cn-east-1.qiniucs.com/%E5%85%AC%E4%BC%97%E5%8F%B7PPTNEW-%E7%B2%89%E8%89%B2%20%2823%29.pptx?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234909Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=5405da62d8160c4ee633fdb93b0cf9957e26700cc66d029d7a2a165dc1b2d8f3\n套用工具（fill.py：inventory 看清模板每页的文字框，fill 按计划选页、换字、删框，用法在文件头）：https://mrdayone-ppt.s3.cn-east-1.qiniucs.com/_catalog/tools/fill.py?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234909Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=2722202bb23b5a120fff1f5d428cfad3116ac63b71f14dfd2558e10fde97a191",
+  "topic": "公众号PPTNEW-粉色 (23).pptx"
+ },
+ {
+  "domain": "office-ppt",
+  "id": "6d2bf4ec5377",
+  "score": 13.91,
+  "section": "医疗护理ppt-06 · 39 页",
+  "source": "template",
+  "text": "医疗护理ppt-06｜39 页 16:9｜27 MB\n文件：医疗护理ppt-06.pptx\n首页：医疗医学通用模板 / 适用于总结计划、项目汇报等用途 / NO PRACTICAL COMPLETE FRAMEWORK FOR DYNA\n第 2 页：CONTENT · 年度基本情况介绍 · 加强医院内涵建设 · 学科建设和人才培养 · 加强服务和文化建设 · 01 · 02 · 03 · 04 · 存在不足及努力方向\n主题色：#0089D2 #0274AC 深 #0274AC 浅 #0089D2（蓝）\n页型：1 封面｜2 目录，5 项｜3 章节页｜4 正文：大段文字｜5 正文：配图 4｜6–9 正文：大段文字｜10 正文：配图 1、大段文字｜11 章节页｜12–14 正文：大段文字｜15 正文｜16–17 正文：大段文字｜18 章节页｜19–24 正文：大段文字｜25 章节页｜26–27 正文：大段文字｜28 正文：配图 1、大段文字｜29–31 正文：大段文字｜32 章节页｜33 正文：大段文字｜34 正文：5 条编号、大段文字｜35–38 正文：大段文字｜39 结尾\n字体：字魂59号-创粗黑（主题标题字体 微软雅黑/Arial Black）\n含：背景音乐\n页面里是「点击添加标题」这类占位字：每一处都要换成真内容或删掉\n缩略图：https://mrdayone-ppt.s3.cn-east-1.qiniucs.com/_catalog/thumbs/6d2bf4ec5377.jpeg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234909Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=67669a4299efc855b64a9754f83e35528ee6d916a9095f4f4101629e8ca843e1\n下载：https://mrdayone-ppt.s3.cn-east-1.qiniucs.com/%E5%8C%BB%E7%96%97%E6%8A%A4%E7%90%86ppt-06.pptx?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234909Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=2051e863674be66bcd7289937c0bdde757310380cb2c788ad7d14b1be48f7a26",
+  "topic": "医疗护理ppt-06.pptx"
+ },
+ {
+  "domain": "office-ppt",
+  "id": "aea37c2930c1",
+  "score": 13.9,
+  "section": "企业招聘PPT模板（小王企业招聘系列） · 18 页",
+  "source": "template",
+  "text": "企业招聘PPT模板（小王企业招聘系列）｜18 页 16:9｜5 MB\n文件：小王企业招聘 (21).pptx\n首页：负责人：唐峰 / Common templates for corporate recruitme / 企业招聘PPT模板\n第 2 页：目录 · 企业介绍 · 企业培养 · 岗位需求 · 加入我们\n主题色：#4472C4 #ED7D31 #A5A5A5 #FFC000 深 #44546A 浅 #E7E6E6（主题色是 Office 默认，颜色多半直接写在页面上，以缩略图为准）\n页型：1 封面｜2 目录，4 项｜3 正文｜4 正文：配图 2｜5 正文：配图 1｜6–7 正文｜8 正文：配图 2｜9 正文：3 条编号｜10–17 正文｜18 结尾\n字体：Microsoft YaHei UI、思源黑体 CN Light、Roboto Light、Roboto Condensed Light、FontAwesome、Justus oldstyle（主题标题字体 等线 Light）\n页面里是「点击添加标题」这类占位字：每一处都要换成真内容或删掉\n缩略图：https://mrdayone-ppt.s3.cn-east-1.qiniucs.com/_catalog/thumbs/aea37c2930c1.jpeg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234909Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=b707f68b01bfe5adc0f414d5b090127297015d2f38cb597bbf6eb69586414383\n下载：https://mrdayone-ppt.s3.cn-east-1.qiniucs.com/%E5%B0%8F%E7%8E%8B%E4%BC%81%E4%B8%9A%E6%8B%9B%E8%81%98%20%2821%29.pptx?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234909Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=76dd0f1a1ab853724bb5398689829b9e924baf3ba797cf545837a431cb1176bb",
+  "topic": "小王企业招聘 (21).pptx"
+ },
+ {
+  "domain": "office-ppt",
+  "id": "910501466509",
+  "score": 13.53,
+  "section": "卡通儿童安全教育培训教师课件 · 30 页",
+  "source": "template",
+  "text": "卡通儿童安全教育培训教师课件｜30 页 16:9｜42 MB\n文件：卡通儿童安全教育培训教师课件PPT模板.pptx\n首页：儿童教育培训PPT模板 / We have many PowerPoint templates that h / 2018 / 汇报人：XXX / 日期：2018.XX.XX\n第 2 页：目录 · CONTENTS · 01 · 此处添加标题 · 02 · 此处添加标题 · 03 · 此处添加标题 · 04 · 此处添加标题\n主题色：#5B9BD5 #ED7D31 #A5A5A5 #FFC000 深 #44546A 浅 #E7E6E6（主题色是 Office 默认，颜色多半直接写在页面上，以缩略图为准）\n页型：1 封面｜2 目录，5 项｜3 正文：配图 5、大段文字｜4 正文：配图 1、大段文字｜5 正文：配图 1｜6 正文：6 条编号、配图 1｜7–8 正文：配图 1｜9 正文：4 条编号、配图 1｜10 正文：配图 5、大段文字｜11 正文：配图 1｜12 正文：配图 1、大段文字｜13–14 正文：配图 1｜15 正文：配图 5、大段文字｜16–18 正文：配图 1｜19 正文：配图 1、大段文字｜20 正文：配图 5、大段文字｜21 正文：6 条编号、配图 1｜22 正文：配图 1｜23 正文：5 条编号、配图 1｜24 正文：4 条编号、配图 1｜25 正文：配图 5、大段文字｜26 正文：配图 1、大段文字｜27–29 正文：配图 1｜30 正文：配图 7、大段文字\n字体：Impact、Source Sans Pro Semibold、Segoe UI Semilight、微软雅黑 Light、Open Sans、腾祥澜黑简（主题标题字体 Calibri Light）\n含：背景音乐\n页面里是「点击添加标题」这类占位字：每一处都要换成真内容或删掉\n缩略图：https://mrdayone-ppt.s3.cn-east-1.qiniucs.com/_catalog/thumbs/910501466509.jpeg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234909Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=b363ff7d0e0104836fedb3e58fbd15267ef42760759a190fe0c62ca1436ab6f5\n下载：https://mrdayone-ppt.s3.cn-east-1.qiniucs.com/%E5%8D%A1%E9%80%9A%E5%84%BF%E7%AB%A5%E5%AE%89%E5%85%A8%E6%95%99%E8%82%B2%E5%9F%B9%E8%AE%AD%E6%95%99%E5%B8%88%E8%AF%BE%E4%BB%B6PPT%E6%A8%A1%E6%9D%BF.pptx?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234909Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=b1659459bc4fba44c2492ed6e92aea091b23edef0ae4fb9b4f9ea111dc8ed42f",
+  "topic": "卡通儿童安全教育培训教师课件PPT模板.pptx"
+ },
+ {
+  "domain": "office-ppt",
+  "id": "d2f147d69fbe",
+  "score": 13.13,
+  "section": "创意简约手绘 (16)静态 · 24 页",
+  "source": "template",
+  "text": "创意简约手绘 (16)静态｜24 页 16:9｜2 MB\n文件：创意简约手绘 (16)静态.pptx\n首页：答辩手绘PPT模板 / We have many PowerPoint templates that h / 得心视觉\n第 2 页：1.请在此输入小标题 · 2.请在此输入小标题 · 3.请在此输入小标题 · 4.请在此输入小标题 · CONTENT\n主题色：#5B9BD5 #ED7D31 #A5A5A5 #FFC000 深 #44546A 浅 #E7E6E6（主题色是 Office 默认，颜色多半直接写在页面上，以缩略图为准）\n页型：1 封面｜2 目录，4 项｜3 正文：配图 2、大段文字｜4 正文：配图 3｜5 正文：3 条编号、配图 3｜6 正文：配图 5｜7 正文：配图 3｜8 正文：配图 2、大段文字｜9 正文：配图 3｜10 正文：配图 5｜11–14 正文：配图 2｜15 正文：配图 2、大段文字｜16–18 正文：配图 2｜19 正文：配图 2、大段文字｜20–22 正文：配图 2｜23 正文：5 条编号、配图 2｜24 正文：配图 3、大段文字\n字体：方正静蕾简体、华文细黑、Arial Unicode MS、新蒂下午茶基本版（主题标题字体 Calibri Light）\n页面里是「点击添加标题」这类占位字：每一处都要换成真内容或删掉\n缩略图：https://mrdayone-ppt.s3.cn-east-1.qiniucs.com/_catalog/thumbs/d2f147d69fbe.jpeg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234909Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=0f789e712f0bf032ed0bc18472a13bf5daa3a82dc796a1b9a3db205bfa44dbb5\n下载：https://mrdayone-ppt.s3.cn-east-1.qiniucs.com/%E5%88%9B%E6%84%8F%E7%AE%80%E7%BA%A6%E6%89%8B%E7%BB%98%20%2816%29%E9%9D%99%E6%80%81.pptx?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234909Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=cb138120f8ecd0c742d4e5b51c6b0f10ffc470e1fabce57fe6fa55beec03bfdd",
+  "topic": "创意简约手绘 (16)静态.pptx"
+ },
+ {
+  "domain": "office-ppt",
+  "id": "d5e073c5ff1b",
+  "score": 12.99,
+  "section": "中国历史传承不可或缺的 · 25 页",
+  "source": "template",
+  "text": "中国历史传承不可或缺的｜25 页 16:9｜9 MB\n文件：15-源文件.pptx\n首页：中 / 国 / 风 / 中国历史传承不可或缺的 / 重要组成部分\n第 2 页：壹 加入你的文字 · 贰 加入你的文字 · 叁 加入你的文字 · 肆 加入你的文字 · 目录 · DIRECTORY\n主题色：#5B9BD5 #ED7D31 #A5A5A5 #FFC000 深 #44546A 浅 #E7E6E6（主题色是 Office 默认，颜色多半直接写在页面上，以缩略图为准）\n页型：1 封面｜2 正文：配图 3｜3 正文：配图 4｜4 正文：配图 1、大段文字｜5 正文：配图 2｜6 正文：4 条编号、配图 1｜7 正文：4 条编号、配图 2｜8 正文：配图 1、大段文字｜9 正文：配图 4｜10 正文：配图 3｜11 正文：配图 1｜12 正文：图表 1、配图 1｜13 正文：配图 1、大段文字｜14 正文：配图 2｜15 正文：配图 4｜16–19 正文：配图 1｜20 正文：配图 4｜21 正文：配图 1｜22 正文：配图 5｜23–24 正文：配图 1｜25 结尾\n字体：Impact、Signika、Open Sans Extrabold、LiHei Pro、迷你简汉真广标、ITC Avant Garde Std Bk（主题标题字体 等线 Light）\n含：原生图表 1 个、背景音乐\n缩略图：https://mrdayone-ppt.s3.cn-east-1.qiniucs.com/_catalog/thumbs/d5e073c5ff1b.jpeg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234909Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=196a29280f737856fea9f86fcd6e40291857121854690710c08709c44b5c0ef6\n下载：https://mrdayone-ppt.s3.cn-east-1.qiniucs.com/15-%E6%BA%90%E6%96%87%E4%BB%B6.pptx?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234909Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=ce76dc22e4242b189a00b9359f782012e4226fa002fdcc076265f10573713d4d",
+  "topic": "15-源文件.pptx"
+ },
+ {
+  "domain": "office-ppt",
+  "id": "07277643a51c",
+  "score": 12.92,
+  "section": "适用于总结计划、项目汇报等用途 · 40 页",
+  "source": "template",
+  "text": "适用于总结计划、项目汇报等用途｜40 页 16:9｜11 MB\n文件：021.pptx\n首页：医疗医学通用模板 / 适用于总结计划、项目汇报等用途 / NO PRACTICAL COMPLETE FRAMEWORK FOR DYNA\n第 2 页：CONTENT · 年度基本情况介绍 · 加强医院内涵建设 · 学科建设和人才培养 · 加强服务和文化建设 · 01 · 02 · 03 · 04 · 存在不足及努力方向\n主题色：#0089D2 #0274AC 深 #0274AC 浅 #0089D2（蓝）\n页型：1 封面｜2 目录，5 项｜3 章节页｜4 正文：大段文字｜5 正文：配图 4｜6–9 正文：大段文字｜10 正文：配图 1、大段文字｜11 章节页｜12–14 正文：大段文字｜15 正文｜16–17 正文：大段文字｜18 章节页｜19–24 正文：大段文字｜25 章节页｜26–27 正文：大段文字｜28 正文：配图 1、大段文字｜29–31 正文：大段文字｜32 章节页｜33 正文：大段文字｜34 正文：5 条编号、大段文字｜35–38 正文：大段文字｜39–40 结尾\n字体：—（主题标题字体 微软雅黑/Arial Black）\n含：背景音乐\n页面里是「点击添加标题」这类占位字：每一处都要换成真内容或删掉\n缩略图：https://mrdayone-ppt.s3.cn-east-1.qiniucs.com/_catalog/thumbs/07277643a51c.jpeg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234909Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=67f3d74dc907c0506a1be0c128f91fc090631f24c0bf66c43e83bc7a367619d6\n下载：https://mrdayone-ppt.s3.cn-east-1.qiniucs.com/021.pptx?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234909Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=b12b570927dad95be1b43767267e6111b1ca5d0c1767e16174c6fe51aaa791f5",
+  "topic": "021.pptx"
+ },
+ {
+  "domain": "office-ppt",
+  "id": "0e828427bc53",
+  "score": 12.92,
+  "section": "适用于总结计划、项目汇报等用途 · 40 页",
+  "source": "template",
+  "text": "适用于总结计划、项目汇报等用途｜40 页 16:9｜11 MB\n文件：15 (2).pptx\n首页：医学护理通用模板 / 适用于总结计划、项目汇报等用途 / NO PRACTICAL COMPLETE FRAMEWORK FOR DYNA\n第 2 页：CONTENT · 年度基本情况介绍 · 加强医院内涵建设 · 学科建设和人才培养 · 加强服务和文化建设 · 01 · 02 · 03 · 04 · 存在不足及努力方向\n主题色：#0089D2 #0274AC 深 #0274AC 浅 #0089D2（蓝）\n页型：1 封面｜2 目录，5 项｜3 章节页｜4 正文：大段文字｜5 正文：配图 4｜6–9 正文：大段文字｜10 正文：配图 1、大段文字｜11 章节页｜12–14 正文：大段文字｜15 正文｜16–17 正文：大段文字｜18 章节页｜19–24 正文：大段文字｜25 章节页｜26–27 正文：大段文字｜28 正文：配图 1、大段文字｜29–31 正文：大段文字｜32 章节页｜33 正文：大段文字｜34 正文：5 条编号、大段文字｜35–38 正文：大段文字｜39–40 结尾\n字体：—（主题标题字体 微软雅黑/Arial Black）\n含：背景音乐\n页面里是「点击添加标题」这类占位字：每一处都要换成真内容或删掉\n缩略图：https://mrdayone-ppt.s3.cn-east-1.qiniucs.com/_catalog/thumbs/0e828427bc53.jpeg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234909Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=54336074b1133f172c713f945486af967aa1671e752d83a4101ded2c6f47286f\n下载：https://mrdayone-ppt.s3.cn-east-1.qiniucs.com/15%20%282%29.pptx?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234909Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=a03be963341a93bf81dc6c0ac9453e095b34011c49b5c01316c4a2b974d4f456",
+  "topic": "15 (2).pptx"
+ },
+ {
+  "domain": "office-ppt",
+  "id": "9aaa9ac75e84",
+  "score": 12.31,
+  "section": "适用于总结计划、项目汇报等用途 · 40 页",
+  "source": "template",
+  "text": "适用于总结计划、项目汇报等用途｜40 页 16:9｜11 MB\n文件：052.pptx\n首页：医疗医学通用模板 / 适用于总结计划、项目汇报等用途 / 汇报人：雷少汇报时间：201X年XX月\n第 2 页：CONTENT · 年度基本情况介绍 · 加强医院内涵建设 · 学科建设和人才培养 · 加强服务和文化建设 · 01 · 02 · 03 · 04 · 存在不足及努力方向\n主题色：#0089D2 #0274AC 深 #0274AC 浅 #0089D2（蓝）\n页型：1 封面｜2 目录，5 项｜3 章节页｜4 正文：大段文字｜5 正文：配图 4｜6–9 正文：大段文字｜10 正文：配图 1、大段文字｜11 章节页｜12–14 正文：大段文字｜15 正文｜16–17 正文：大段文字｜18 章节页｜19–24 正文：大段文字｜25 章节页｜26–27 正文：大段文字｜28 正文：配图 1、大段文字｜29–31 正文：大段文字｜32 章节页｜33 正文：大段文字｜34 正文：5 条编号、大段文字｜35–38 正文：大段文字｜39–40 结尾\n字体：—（主题标题字体 微软雅黑/Arial Black）\n含：背景音乐\n页面里是「点击添加标题」这类占位字：每一处都要换成真内容或删掉\n缩略图：https://mrdayone-ppt.s3.cn-east-1.qiniucs.com/_catalog/thumbs/9aaa9ac75e84.jpeg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234909Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=5004138d8ec523c6c72cbb11db1a1e4e5c2c61ce53fc3389e218030ed79ccf36\n下载：https://mrdayone-ppt.s3.cn-east-1.qiniucs.com/052.pptx?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234909Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=ed57e50a3027a0812b4574acc73ca8640a907c807b1a5f137e651ceced230ced",
+  "topic": "052.pptx"
+ },
+ {
+  "domain": "office-ppt",
+  "id": "0382809e1527",
+  "score": 12.25,
+  "section": "中国共青团工作模板 · 27 页",
+  "source": "template",
+  "text": "中国共青团工作模板｜27 页 16:9｜46 MB\n文件：3 (4).pptx\n首页：GENERAL TEMPLATE FOR BUSINESS REPORTING / 汇报人：xxx / 日期：2019年xx月x日 / 中国共青团工作模板\n第 2 页：目录 · CONTENTS · This is a good space for · 01 · 添加标题 · We have many PowerPoint  · 02 · 添加标题 · We have many PowerPoint  · 03\n主题色：#5B9BD5 #ED7D31 #A5A5A5 #FFC000 深 #44546A 浅 #E7E6E6（主题色是 Office 默认，颜色多半直接写在页面上，以缩略图为准）\n页型：1 封面｜2 正文：配图 4、大段文字｜3 章节页｜4 正文：配图 2、大段文字｜5 正文：配图 1｜6 正文：配图 2、大段文字｜7 正文：配图 1、大段文字｜8 章节页｜9 正文：配图 2｜10 正文：配图 1｜11–12 正文：配图 1、大段文字｜13 正文：配图 2、大段文字｜14 正文：配图 1、大段文字｜15 章节页｜16–18 正文：配图 1、大段文字｜19 正文：5 条编号、配图 1｜20 正文：配图 1｜21 章节页｜22 正文：配图 1、大段文字｜23–24 正文：配图 1｜25 正文：配图 1、大段文字｜26–27 结尾\n字体：AgencyFB-Regular、方正正纤黑简体、黑体（主题标题字体 Arial Black）\n页面里是「点击添加标题」这类占位字：每一处都要换成真内容或删掉\n缩略图：https://mrdayone-ppt.s3.cn-east-1.qiniucs.com/_catalog/thumbs/0382809e1527.jpeg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234909Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=0e54ca15d80f623b6fb94302bb77f95a7d109b80053dc493a7a8bd4d65d1c588\n下载：https://mrdayone-ppt.s3.cn-east-1.qiniucs.com/3%20%284%29.pptx?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234909Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=e1bfe2d74b58f6fc37f02bdbb25b67a6acab8eed092cc236de94b86a7721ec3b",
+  "topic": "3 (4).pptx"
+ },
+ {
+  "domain": "office-ppt",
+  "id": "8edaa72ab841",
+  "score": 12.25,
+  "section": "自我介绍11 · 25 页",
+  "source": "template",
+  "text": "自我介绍11｜25 页 16:9｜32 MB\n文件：自我介绍11.pptx\n首页：粉灰岗位竞聘PPT模板 / Template for e-commerce promotion for co / POWERPOINT TEMPLATE\n第 2 页：CONTENTS · 01 · ABOUT ME · 自我介绍 · 02 · POST COGNTIVE · 岗位认知 · 03 · COMPETENCE · 胜任能力\n主题色：#5B9BD5 #ED7D31 #A5A5A5 #FFC000 深 #44546A 浅 #E7E6E6（主题色是 Office 默认，颜色多半直接写在页面上，以缩略图为准）\n页型：1 封面｜2 目录，4 项｜3–5 正文：大段文字｜6 正文｜7 正文：配图 1｜8–9 正文：大段文字｜10–11 正文：图表 1｜12–14 正文：大段文字｜15–17 正文｜18 正文：图表 1｜19 正文：配图 4｜20–21 正文｜22–23 正文：大段文字｜24 正文｜25 结尾\n字体：思源黑体 CN Medium、Fira Sans Extra Condensed Medium、Segoe Print、Squada One、Anton、思源黑体 CN Normal（主题标题字体 思源黑体 CN Medium）\n含：原生图表 3 个\n缩略图：https://mrdayone-ppt.s3.cn-east-1.qiniucs.com/_catalog/thumbs/8edaa72ab841.jpeg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234909Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=0a957870bddf946ed4095156ee5c5142e4ea7f6510e0e6e32f886c88133b1a3a\n下载：https://mrdayone-ppt.s3.cn-east-1.qiniucs.com/%E8%87%AA%E6%88%91%E4%BB%8B%E7%BB%8D11.pptx?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234909Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=51a0841d31634bf25c60f97d2c2e750d7ad57523e27bd827a39b9d37687e341a",
+  "topic": "自我介绍11.pptx"
+ },
+ {
+  "domain": "office-ppt",
+  "id": "d12659309099",
+  "score": 12.22,
+  "section": "工作计划总结PPT模板（柠檬元素系列） · 24 页",
+  "source": "template",
+  "text": "工作计划总结PPT模板（柠檬元素系列）｜24 页 16:9｜6 MB\n文件：柠檬元素PPT （4).pptx\n首页：工作计划总结PPT模板 / We have many PowerPoint templates that h / 汇报人:xx 时间:XX年XX月 / 201X\n第 2 页：目录 · CONTENTS · 01 · 项目介绍 · 产品运行 · 市场分析 · 02 · 03 · 04 · 投资回报\n主题色：#70AD47 #AEBD85 深 #44546A 浅 #E7E6E6（绿/蓝）\n页型：1 封面｜2 正文：4 条编号、配图 1｜3 章节页｜4 正文：4 条编号、配图 1、大段文字｜5–7 正文｜8 章节页｜9–10 正文｜11 正文：4 条编号、配图 2、大段文字｜12 正文：大段文字｜13 章节页｜14 正文：3 条编号、大段文字｜15 正文｜16 正文：2 条编号｜17 正文：大段文字｜18 正文｜19 章节页｜20 正文｜21 正文：配图 1、大段文字｜22 正文：4 条编号｜23 正文：大段文字｜24 正文：配图 1、大段文字\n字体：—（主题标题字体 Calibri Light）\n含：背景音乐\n注意：末页有来源站 / 作者的字样（千库网）——交付前把那一页 / 那几个字删干净\n页面里是「点击添加标题」这类占位字：每一处都要换成真内容或删掉\n缩略图：https://mrdayone-ppt.s3.cn-east-1.qiniucs.com/_catalog/thumbs/d12659309099.jpeg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234909Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=391dba20d46599e07dc53db58c85d1a55ee2ef851a32d1a5325c0f5310677c86\n下载：https://mrdayone-ppt.s3.cn-east-1.qiniucs.com/%E6%9F%A0%E6%AA%AC%E5%85%83%E7%B4%A0PPT%20%EF%BC%884%29.pptx?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234909Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=91a435f90df60150b2ccdf1192e6a68afcfd08d6bb405357188edbe81c920f84",
+  "topic": "柠檬元素PPT （4).pptx"
+ },
+ {
+  "domain": "office-ppt",
+  "id": "d3c0b988841f",
+  "score": 11.72,
+  "section": "魅黑-手绘风格PPT系列-031 · 25 页",
+  "source": "template",
+  "text": "魅黑-手绘风格PPT系列-031｜25 页 16:9｜11 MB\n文件：魅黑-手绘风格PPT系列-031.pptx\n首页：2020 / 创意手绘通用PPT模板 / 汇报人：xxx 时间：xxx\n第 2 页：标题文字添加 · 标题文字添加 · 标题文字添加 · CONTENTS · 目录 · PART 01 · PART 02 · PART 03 · PART 04 · 标题文字添加\n主题色：#015770 #A90303 深 #1F497D 浅 #EEECE1（青/红/蓝）\n页型：1 封面｜2 目录，8 项｜3 章节页｜4 正文｜5–6 正文：大段文字｜7 正文｜8 章节页｜9–10 正文｜11 正文：4 条编号｜12 正文｜13 章节页｜14–15 正文｜16 正文：大段文字｜17 正文：4 条编号｜18 正文｜19 章节页｜20 正文｜21 正文：3 条编号、大段文字｜22 正文：4 条编号、大段文字｜23 正文｜24 正文：大段文字｜25 结尾\n字体：—（主题标题字体 Calibri）\n含：背景音乐\n缩略图：https://mrdayone-ppt.s3.cn-east-1.qiniucs.com/_catalog/thumbs/d3c0b988841f.jpeg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234910Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=0300696ccbabe92cf06762bb46be33b00df5fb48e8ad5d2c17fa181b4bf392a3\n下载：https://mrdayone-ppt.s3.cn-east-1.qiniucs.com/%E9%AD%85%E9%BB%91-%E6%89%8B%E7%BB%98%E9%A3%8E%E6%A0%BCPPT%E7%B3%BB%E5%88%97-031.pptx?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234910Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=b9b149589e67804f877eeb7ecf2663984de8aac809986c742e9b6dbc46251fd8\n套用工具（fill.py：inventory 看清模板每页的文字框，fill 按计划选页、换字、删框，用法在文件头）：https://mrdayone-ppt.s3.cn-east-1.qiniucs.com/_catalog/tools/fill.py?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234910Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=2edbe42afacb1137d4a5a52f1b302b7b9fe11813340077bbe8da2ed2634485fb",
+  "topic": "魅黑-手绘风格PPT系列-031.pptx"
+ },
+ {
+  "domain": "office-ppt",
+  "id": "ec1314d7170d",
+  "score": 11.7,
+  "section": "猫咪主题52 · 25 页",
+  "source": "template",
+  "text": "猫咪主题52｜25 页 16:9｜11 MB\n文件：猫咪主题52.pptx\n首页：汇报人：xxx / 落叶小清新通用模板 / POWERPOINT TEMPLATE / Lorem ipsum dolor sit amet, consectetur  / 水彩小猫淡雅汇报总结模板\n第 2 页：目录 · 壹 · 添加演示标题 · This PPT template for th · 贰 · 添加演示标题 · This PPT template for th · 叁 · 添加演示标题 · This PPT template for th\n主题色：#FEE9BD #FDDADA #F1E8E9 #B8DBBA 深 #44546A 浅 #E7E6E6（黄/白/蓝）\n页型：1 封面｜2 目录，4 项｜3 正文：配图 2、大段文字｜4 正文：4 条编号、配图 2｜5 正文：配图 3、大段文字｜6–8 正文：配图 2｜9 正文：配图 4、大段文字｜10 正文：配图 2、大段文字｜11–13 正文：配图 2｜14 正文：配图 2、大段文字｜15–17 正文：配图 2｜18 正文：3 条编号、配图 2｜19 正文：配图 2、大段文字｜20 正文：5 条编号、配图 2｜21 正文：4 条编号、配图 2｜22 正文：配图 2｜23 正文：3 条编号、配图 2｜24 正文：配图 2｜25 正文：配图 5、大段文字\n字体：黑体、华康方圆体W7、华文宋体、Impact（主题标题字体 华文宋体/Arial）\n含：背景音乐\n页面里是「点击添加标题」这类占位字：每一处都要换成真内容或删掉\n缩略图：https://mrdayone-ppt.s3.cn-east-1.qiniucs.com/_catalog/thumbs/ec1314d7170d.jpeg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234910Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=88dfd28988e3e128cbd3ae4f2ea4111c31ee5fbc74aa79b41020a2c80828605f\n下载：https://mrdayone-ppt.s3.cn-east-1.qiniucs.com/%E7%8C%AB%E5%92%AA%E4%B8%BB%E9%A2%9852.pptx?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234910Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=498cb6f2638d5a9522642a38b2bf10a62ad2d9ef1d1d51ba31324344db7a6c8f",
+  "topic": "猫咪主题52.pptx"
+ },
+ {
+  "domain": "office-ppt",
+  "id": "c57128e050c8",
+  "score": 11.66,
+  "section": "魅黑-手绘风格PPT系列-010 · 23 页",
+  "source": "template",
+  "text": "魅黑-手绘风格PPT系列-010｜23 页 16:9｜1 MB\n文件：魅黑-手绘风格PPT系列-010.pptx\n首页：手绘课件PPT模板 / 汇报时间：2029年07月 / 汇报人：\n第 2 页：目录 · CONTENTS · 点击此处添加标题 · 点击此处添加标题 · 点击此处添加标题 · 点击此处添加标题\n主题色：#4472C4 #ED7D31 #A5A5A5 #FFC000 深 #44546A 浅 #E7E6E6（主题色是 Office 默认，颜色多半直接写在页面上，以缩略图为准）\n页型：1 封面｜2 正文：配图 9｜3 章节页｜4 正文：配图 5｜5 正文：配图 4｜6 正文：配图 8｜7 正文｜8 章节页｜9 正文：配图 3｜10 正文｜11 正文：配图 1｜12 正文：配图 3｜13 章节页｜14–15 正文｜16 正文：4 条编号｜17 正文：配图 3｜18 章节页｜19 正文：配图 4｜20 正文｜21 正文：配图 2｜22 正文｜23 结尾\n字体：—（主题标题字体 站酷快乐体2016修订版/Bauhaus 93）\n页面里是「点击添加标题」这类占位字：每一处都要换成真内容或删掉\n缩略图：https://mrdayone-ppt.s3.cn-east-1.qiniucs.com/_catalog/thumbs/c57128e050c8.jpeg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234910Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=1f90887deb049458adbfe4d8039ebabceaec9bb62f2b4245958f93726fa14cc8\n下载：https://mrdayone-ppt.s3.cn-east-1.qiniucs.com/%E9%AD%85%E9%BB%91-%E6%89%8B%E7%BB%98%E9%A3%8E%E6%A0%BCPPT%E7%B3%BB%E5%88%97-010.pptx?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234910Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=9a035fee7b018f720debda3c315b85c4e79de0ba55458a2958766260bed23ee5",
+  "topic": "魅黑-手绘风格PPT系列-010.pptx"
+ },
+ {
+  "domain": "office-ppt",
+  "id": "21b1b0667b4a",
+  "score": 11.44,
+  "section": "政府机关通用PPT模板，适用于报告、展示，内置图表均可更改，为了保证演示效果，请先安装字体文件。（党建党政系列） · 24 页",
+  "source": "template",
+  "text": "政府机关通用PPT模板，适用于报告、展示，内置图表均可更改，为了保证演示效果，请先安装字体文件。（党建党政系列）｜24 页 16:9｜20 MB\n文件：党建党政 (4).pptx\n首页：建党 周年 / 政府机关通用PPT模板，适用于报告、展示，内置图表均可更改，为了保证演示效果，请 / 汇报人：XXX / 汇报时间：XX年 XX月\n第 2 页：党的建设包括三个方面的含义：一是研究党的建设的理 · 前言\n主题色：#5B9BD5 #ED7D31 #A5A5A5 #FFC000 深 #44546A 浅 #E7E6E6（主题色是 Office 默认，颜色多半直接写在页面上，以缩略图为准）\n页型：1 封面｜2 正文：配图 4、大段文字｜3 目录，4 项｜4 章节页｜5 正文：配图 8｜6 正文：配图 5｜7 正文：配图 3｜8 正文：4 条编号、配图 3｜9 章节页｜10 正文：4 条编号、配图 3｜11 正文：5 条编号、图表 1、配图 3｜12 正文：配图 3｜13 正文：5 条编号、配图 3｜14 章节页｜15 正文：配图 3、大段文字｜16 正文：配图 5｜17 正文：配图 3｜18–19 正文：配图 4｜20 章节页｜21 正文：配图 4｜22 整页图片｜23 正文：3 条编号、配图 4｜24 结尾\n字体：—（主题标题字体 等线 Light）\n含：原生图表 1 个、背景音乐\n注意：第 1 页是模板自带的使用说明 / 字体说明——交付前整页删掉\n页面里是「点击添加标题」这类占位字：每一处都要换成真内容或删掉\n缩略图：https://mrdayone-ppt.s3.cn-east-1.qiniucs.com/_catalog/thumbs/21b1b0667b4a.jpeg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234910Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=c61cc297e0b838e5696704ac4f73ae3c8fa3be10dea8c25751ed819b5f2f4419\n下载：https://mrdayone-ppt.s3.cn-east-1.qiniucs.com/%E5%85%9A%E5%BB%BA%E5%85%9A%E6%94%BF%20%284%29.pptx?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234910Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=e03e604f5c299ceef7b621e896d4f3379248a0b4d371fa908adf2864babc556f",
+  "topic": "党建党政 (4).pptx"
+ },
+ {
+  "domain": "office-ppt",
+  "id": "d27da2795170",
+  "score": 11.38,
+  "section": "魅黑-手绘风格PPT系列-050 · 24 页",
+  "source": "template",
+  "text": "魅黑-手绘风格PPT系列-050｜24 页 16:9｜5 MB\n文件：魅黑-手绘风格PPT系列-050.pptx\n首页：手绘花朵简约PPT模板 / 工作总结 / 论文答辩 / 说课教育 / The user can demonstrate on a projector \n第 2 页：CONTENT · 标题文字添加 · 标题文字添加 · 标题文字添加 · 标题文字添加\n主题色：#B386BA #EF93A4 #A8D2C7 #9EBBE2 深 #FFFFFF 浅 #000000（粉/红/青/白）\n页型：1 封面｜2 目录，4 项｜3–5 正文｜6 正文：4 条编号｜7–12 正文｜13 正文：4 条编号｜14 正文｜15 正文：配图 5｜16 正文｜17 正文：4 条编号、配图 1｜18 正文：3 条编号、配图 1、大段文字｜19 正文｜20–21 正文：配图 1｜22 正文：配图 1、大段文字｜23 正文：配图 2｜24 正文：大段文字\n字体：—（主题标题字体 微软雅黑/Arial）\n缩略图：https://mrdayone-ppt.s3.cn-east-1.qiniucs.com/_catalog/thumbs/d27da2795170.jpeg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234910Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=0adc304dfe0c8c73659a908aa77a0e4de8c9542a20538050ec181c01f7355df8\n下载：https://mrdayone-ppt.s3.cn-east-1.qiniucs.com/%E9%AD%85%E9%BB%91-%E6%89%8B%E7%BB%98%E9%A3%8E%E6%A0%BCPPT%E7%B3%BB%E5%88%97-050.pptx?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234910Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=44fd4a0280f018023d27676bec755a10488dfd719bde3bcc3ef8ebead6842d41",
+  "topic": "魅黑-手绘风格PPT系列-050.pptx"
+ },
+ {
+  "domain": "office-ppt",
+  "id": "55ed6deb7117",
+  "score": 11.29,
+  "section": "手绘风格PPT模板 · 25 页",
+  "source": "template",
+  "text": "手绘风格PPT模板｜25 页 16:9｜7 MB\n文件：2 (38).pptx\n首页：手绘风格PPT模板 / 汇报人：XXX 汇报时间：XX年XX月\n第 2 页：标题文字添加此处 · 01 · 标题文字添加此处 · 02 · 标题文字添加此处 · 03 · 标题文字添加此处 · 04 · CONTENTS\n主题色：#5B9BD5 #ED7D31 #A5A5A5 #FFC000 深 #44546A 浅 #E7E6E6（主题色是 Office 默认，颜色多半直接写在页面上，以缩略图为准）\n页型：1 封面｜2 目录，4 项｜3–4 正文｜5 正文：大段文字｜6 正文｜7 正文：大段文字｜8–9 正文｜10 正文：5 条编号｜11 正文｜12 正文：大段文字｜13–15 正文｜16 正文：大段文字｜17 正文：4 条编号｜18–20 正文｜21 正文：配图 1、大段文字｜22 正文：配图 2｜23 正文：配图 3｜24 正文：配图 4｜25 结尾\n字体：—（主题标题字体 微软雅黑/Arial）\n含：背景音乐\n注意：页面里有来源站 / 作者的字样（包图）——交付前把那一页 / 那几个字删干净\n缩略图：https://mrdayone-ppt.s3.cn-east-1.qiniucs.com/_catalog/thumbs/55ed6deb7117.jpeg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234910Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=db20ddd2c65b3a3a362a1f367ab60421cd1b3ee4772679d517b64fbd20071e38\n下载：https://mrdayone-ppt.s3.cn-east-1.qiniucs.com/2%20%2838%29.pptx?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234910Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=0ce1996d5247c070a16d61dfba2ba21166f09bb430dab752b3e28c3fe5bbe0b4",
+  "topic": "2 (38).pptx"
+ },
+ {
+  "domain": "office-ppt",
+  "id": "57745fedc376",
+  "score": 11.27,
+  "section": "医疗护理ppt-12 · 17 页",
+  "source": "template",
+  "text": "医疗护理ppt-12｜17 页 16:9｜24 MB\n文件：医疗护理ppt-12.pptx\n首页：护士医疗工作汇报 / 此部分内容作为文字排版占位显示此部分内容作为文字排版占位此部分内容作为文字排版占 / 护士医疗工作汇报PPT模板 / 汇报人：SENYAN / 日 期：XXX\n第 2 页：01 · 工作完成汇总 · 02 · 03 · 04 · 工作存在不足 · 工作完成展示 · 下一步工作计划 · 目录\n主题色：#4472C4 #ED7D31 #A5A5A5 #FFC000 深 #44546A 浅 #E7E6E6（主题色是 Office 默认，颜色多半直接写在页面上，以缩略图为准）\n页型：1 封面｜2 目录，4 项｜3 正文：配图 2、大段文字｜4 正文：配图 3｜5 正文：大段文字｜6 正文：配图 2、大段文字｜7 正文：配图 1｜8 正文：3 条编号、大段文字｜9 正文：4 条编号｜10 正文：配图 2、大段文字｜11 正文｜12 正文：大段文字｜13 正文：配图 2、大段文字｜14 正文｜15 正文：大段文字｜16 正文｜17 结尾\n字体：汉仪大宋简（主题标题字体 等线 Light）\n页面里是「点击添加标题」这类占位字：每一处都要换成真内容或删掉\n缩略图：https://mrdayone-ppt.s3.cn-east-1.qiniucs.com/_catalog/thumbs/57745fedc376.jpeg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234910Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=1f8f5cb51ce4f3979b81640043ac56c9a5e44408b2c9ddf599191e7b9ba6f6e0\n下载：https://mrdayone-ppt.s3.cn-east-1.qiniucs.com/%E5%8C%BB%E7%96%97%E6%8A%A4%E7%90%86ppt-12.pptx?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234910Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=35893fb924451102469c7d97d4f57004cee0198db7c2ed30248780ebb44a7f66",
+  "topic": "医疗护理ppt-12.pptx"
+ },
+ {
+  "domain": "office-ppt",
+  "id": "fe1034494cea",
+  "score": 11.09,
+  "section": "红色大气工作汇报通用PPT模板（红色系列） · 16 页",
+  "source": "template",
+  "text": "红色大气工作汇报通用PPT模板（红色系列）｜16 页 16:9｜33 MB\n文件：128红色.pptx\n首页：汇报人：XXX / 迈进新时代 / 奋进新征程 / 红色大气工作汇报通用PPT模板\n第 2 页：目录 · 01 工作完成概述 · 02 工作总结分析 · 03 工作存在不足 · 04 下一步工作计划\n主题色：#E70012 #C00000 #F35B5B #FFFF00 深 #2D3847 浅 #E7E6E6（红/蓝）\n页型：1 封面｜2 目录，4 项｜3 章节页｜4 正文：配图 1｜5 正文｜6 正文：大段文字｜7 章节页｜8 正文：配图 3｜9 正文｜10 章节页｜11 正文：配图 3｜12 正文：配图 4｜13 章节页｜14 正文：配图 2｜15 正文：配图 3｜16 结尾\n字体：思源宋体 CN Heavy、Roboto Regular、思源黑体 CN Regular、黑体、Arial Unicode MS（主题标题字体 思源宋体 CN Heavy/思源宋体 CN Heavy）\n页面里是「点击添加标题」这类占位字：每一处都要换成真内容或删掉\n缩略图：https://mrdayone-ppt.s3.cn-east-1.qiniucs.com/_catalog/thumbs/fe1034494cea.jpeg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234910Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=1316c072ec4f3ca951645e4a92822addf68746b1aacb251fb9fd1edd42289d1f\n下载：https://mrdayone-ppt.s3.cn-east-1.qiniucs.com/128%E7%BA%A2%E8%89%B2.pptx?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234910Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=188785f40d65e15bd1d662515abcbbfe57c4129bc08bb02815245928a7706843",
+  "topic": "128红色.pptx"
+ },
+ {
+  "domain": "office-ppt",
+  "id": "bd099319a1b1",
+  "score": 11.07,
+  "section": "-----大气工作汇报通用PPT模板（红色系列） · 15 页",
+  "source": "template",
+  "text": "-----大气工作汇报通用PPT模板（红色系列）｜15 页 16:9｜26 MB\n文件：102红色.pptx\n首页：X正X建工作汇报 / -----大气工作汇报通用PPT模板 / 20XX\n第 2 页：目录 · 工作完成情况 · 工作总结分析 · 工作存在不足 · 下一步工作计划 · 01. · 03. · 02. · 04.\n主题色：#5B9BD5 #ED7D31 #A5A5A5 #FFC000 深 #44546A 浅 #E7E6E6（主题色是 Office 默认，颜色多半直接写在页面上，以缩略图为准）\n页型：1 封面｜2 目录，4 项｜3 章节页｜4 正文：配图 3｜5 正文：3 条编号、大段文字｜6 章节页｜7 正文：4 条编号｜8 正文：配图 1、大段文字｜9 章节页｜10 正文：大段文字｜11 正文：配图 3｜12 章节页｜13 正文：配图 4｜14 正文：配图 1｜15 结尾\n字体：汉仪大宋简、汉仪中秀体简、汉仪劲楷简、阿里巴巴普惠体 2.0 55 Regular、魂心、Arial Unicode MS（主题标题字体 Calibri）\n页面里是「点击添加标题」这类占位字：每一处都要换成真内容或删掉\n缩略图：https://mrdayone-ppt.s3.cn-east-1.qiniucs.com/_catalog/thumbs/bd099319a1b1.jpeg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234910Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=a896194bdf11d9a883ca91a400a41bc18f76c433f848c9d039b09e001c314f32\n下载：https://mrdayone-ppt.s3.cn-east-1.qiniucs.com/102%E7%BA%A2%E8%89%B2.pptx?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234910Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=f54e3fbf9b3bbd98fa36e260418f00ed0dbfed4e4ff440597bbc3c3b91471327",
+  "topic": "102红色.pptx"
+ },
+ {
+  "domain": "office-ppt",
+  "id": "f4038cdfda2a",
+  "score": 11.01,
+  "section": "汇报时间：XX年XX月 · 23 页",
+  "source": "template",
+  "text": "汇报时间：XX年XX月｜23 页 16:9｜1 MB\n文件：2 (29).pptx\n首页：手绘课件PPT模板 / 汇报时间：XX年XX月 / 汇报人：XXX\n第 2 页：目录 · CONTENTS · 点击此处添加标题 · 点击此处添加标题 · 点击此处添加标题 · 点击此处添加标题\n主题色：#4472C4 #ED7D31 #A5A5A5 #FFC000 深 #44546A 浅 #E7E6E6（主题色是 Office 默认，颜色多半直接写在页面上，以缩略图为准）\n页型：1 封面｜2 正文：配图 9｜3 章节页｜4 正文：配图 5｜5 正文：配图 4｜6 正文：配图 8｜7 正文｜8 章节页｜9 正文：配图 3｜10 正文｜11 正文：配图 1｜12 正文：配图 3｜13 章节页｜14–15 正文｜16 正文：4 条编号｜17 正文：配图 3｜18 章节页｜19 正文：配图 4｜20 正文｜21 正文：配图 2｜22 正文｜23 结尾\n字体：—（主题标题字体 站酷快乐体2016修订版/Bauhaus 93）\n页面里是「点击添加标题」这类占位字：每一处都要换成真内容或删掉\n缩略图：https://mrdayone-ppt.s3.cn-east-1.qiniucs.com/_catalog/thumbs/f4038cdfda2a.jpeg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234910Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=c4c4e9759895ba54119910ba30194253102328fb901668d0581880f8d4a5b08d\n下载：https://mrdayone-ppt.s3.cn-east-1.qiniucs.com/2%20%2829%29.pptx?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234910Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=86dac6c7f36adff5649f6c6972d0e8267ba9cf9a9c7635b8e8b171025931ba8c",
+  "topic": "2 (29).pptx"
+ },
+ {
+  "domain": "office-ppt",
+  "id": "3be78bbc3282",
+  "score": 10.99,
+  "section": "用于各类活动策划/企业会议/汇报总结计划/计划书策划书/文件演示/教师说课 等演示场合（治愈系系列） · 18 页",
+  "source": "template",
+  "text": "用于各类活动策划/企业会议/汇报总结计划/计划书策划书/文件演示/教师说课 等演示场合（治愈系系列）｜18 页 16:9｜14 MB\n文件：治愈系 (12).pptx\n首页：用于各类活动策划/企业会议/汇报总结计划/计划书策划书/文件演示/教师说课 等演 / PPT模板 / 日系通用 / 汇报：梦琪 / 部门：行政部\n第 2 页：CHAPTER 04 · CHAPTER 01 · CHAPTER 02 · CHAPTER 03 · 请替换文字内容，修改文字内容，也可以直接复制你的 · 请替换文字内容，修改文字内容，也可以直接复制你的 · 请替换文字内容，修改文字内容，也可以直接复制你的 · 请替换文字内容，修改文字内容，也可以直接复制你的 · 目 录 · CONTENTS\n主题色：#C60017 #767676 #B6B6B6 #7A869E 深 #768395 浅 #F0F0F0（红/灰/蓝）\n页型：1 封面｜2 目录，4 项｜3 正文：配图 1｜4–6 正文：配图 1、大段文字｜7–8 正文：配图 1｜9–10 正文：配图 1、大段文字｜11 正文：配图 1｜12 正文：配图 1、大段文字｜13 正文：配图 1｜14 正文：配图 3｜15 正文：配图 1｜16 正文：配图 2、大段文字｜17 正文：配图 1｜18 结尾\n字体：Impact、方正清刻本悦宋简体、Arial Unicode MS（主题标题字体 方正清刻本悦宋简体/等线 Light）\n页面里是「点击添加标题」这类占位字：每一处都要换成真内容或删掉\n缩略图：https://mrdayone-ppt.s3.cn-east-1.qiniucs.com/_catalog/thumbs/3be78bbc3282.jpeg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234910Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=d998ec9ac699439aa8757909af51df380ba103cda1c26df0386b17bbfa7b6863\n下载：https://mrdayone-ppt.s3.cn-east-1.qiniucs.com/%E6%B2%BB%E6%84%88%E7%B3%BB%20%2812%29.pptx?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234910Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=59f20448d3ec32d3f5718d52f7c562fc77c7842c1e057c9033bb4cc0c3776e0a",
+  "topic": "治愈系 (12).pptx"
+ },
+ {
+  "domain": "office-ppt",
+  "id": "a1972c99a319",
+  "score": 10.95,
+  "section": "你在我心中XX风X建X课主题汇报ppt模板（红色系列） · 19 页",
+  "source": "template",
+  "text": "你在我心中XX风X建X课主题汇报ppt模板（红色系列）｜19 页 16:9｜22 MB\n文件：83红色.pptx\n首页：在我心中 / 奋进新征程 / 你在我心中XX风X建X课主题汇报ppt模板 / 你\n第 2 页：目录 · 01 X建工作基本概况 · 02 履职情况与成果 · 03 存在问题与改进措施 · 04 今后工作规划与思路\n主题色：#5B9BD5 #ED7D31 #A5A5A5 #FFC000 深 #44546A 浅 #E7E6E6（主题色是 Office 默认，颜色多半直接写在页面上，以缩略图为准）\n页型：1 封面｜2 目录，4 项｜3 章节页｜4 正文：3 条编号、配图 2｜5 正文：配图 2、大段文字｜6 正文：配图 5｜7 章节页｜8 正文：配图 2、大段文字｜9 正文：配图 3｜10 正文：配图 2｜11 章节页｜12 正文：配图 2｜13 正文：3 条编号、配图 3｜14 正文：配图 5｜15 章节页｜16 正文：配图 4｜17 正文：图表 1、配图 2、大段文字｜18 正文：配图 2｜19 结尾\n字体：汉仪旗黑-75S、汉仪尚巍手书简、汉仪君黑-45简、Arial Unicode MS、思源宋体 CN Medium（主题标题字体 汉仪旗黑-75S）\n含：原生图表 1 个\n页面里是「点击添加标题」这类占位字：每一处都要换成真内容或删掉\n缩略图：https://mrdayone-ppt.s3.cn-east-1.qiniucs.com/_catalog/thumbs/a1972c99a319.jpeg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234910Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=99ff43fe4facaf70f51b495f2e67c4a1c864a28f74fc016d3fb250fe77dfe040\n下载：https://mrdayone-ppt.s3.cn-east-1.qiniucs.com/83%E7%BA%A2%E8%89%B2.pptx?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234910Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=43970a570569c6c65fcb981bddb6ef9c1fb724b54b38557bf1ece53c68a114ef",
+  "topic": "83红色.pptx"
+ },
+ {
+  "domain": "office-word",
+  "id": "3aef4ff067b5",
+  "score": 7.66,
+  "section": "入党申请书Word模板 9 · 入党申请书",
+  "source": "template",
+  "text": "入党申请书Word模板 9 · 入党申请书｜.docx｜3 页｜24 KB\n文件：入党申请书Word模板 9.docx\n排版：正文段落\n开头：入党申请书 / 敬爱的党组织: / 我志愿加入中国共产党，愿意为共产党*事业奋斗终身。中国共产党是中国工人阶级的先锋队，是中国各族人民利 / 我之所以要加入中国共产党，是因为只有党，才能够教育我们坚持共产党*道路，坚持一切从人民群众出发，掌握 / 长期以来，我坚持学习党的有关理论知识和实践经验，思想上有了极大进步.年参加医务工作，我就积极向党组织 / 我在自己的本职工作中踏实肯干，努力发挥专业特长，起到了业务骨干的作用。此外，我还在所任职的医院团组织 / 我志愿加入中国共产党，是要在党的组织内，认真学习马列主义、毛泽东思想、共产党理论和党的基本路线，学习 / 我生在新中国，长在红旗下，党的教育伴随我走过了21年的人生历程。还在孩提时，电影里、课本上革命先烈的\n缩略图：https://mrdayone-word.s3.cn-east-1.qiniucs.com/_catalog/thumbs/3aef4ff067b5.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234911Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=ec8b19b7727271c4f8929cf62714a9f6d05f967a0914d23741bb6c2cf617f5d1\n下载：https://mrdayone-word.s3.cn-east-1.qiniucs.com/%E5%85%A5%E5%85%9A%E7%94%B3%E8%AF%B7%E4%B9%A6Word%E6%A8%A1%E6%9D%BF%209.docx?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234911Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=3f3a52c692416c0dcabd209c1daa0ae0e1f3d489cfa363cbb6ca2dffa53b4bcf",
+  "topic": "入党申请书Word模板 9.docx"
+ },
+ {
+  "domain": "office-word",
+  "id": "3115d2d3a684",
+  "score": 14.36,
+  "section": "党员定期评议制度word文档 · 述职",
+  "source": "template",
+  "text": "党员定期评议制度word文档 · 述职｜.doc｜14 KB\n文件：党员定期评议制度word文档.doc\n开头：党员定期评议制度 / —、评议的内容 / 1.领导班子履行党风廉政建设责任制职责的情况。 / 2.干部执行党的政治纪律、组织纪律、经济纪律、群众纪律情况。 / 3.其他需要评议的情况。 / 二、评议方法 / 1.进行学习动员。认真组织参加评议和被评议的人员学习有关部门文件精神，使之提高思想认识，端正评议态度 / 2.报告执行情况。各领导班子成员做述职报告。\n旧版 .doc：先用 soffice --headless --convert-to docx 转成 .docx 再改\n缩略图：https://mrdayone-word.s3.cn-east-1.qiniucs.com/_catalog/thumbs/3115d2d3a684.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234911Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=51008f221a5a4b66eb891f866e44196dfa4c25d678969d06acf063c70a44815c\n下载：https://mrdayone-word.s3.cn-east-1.qiniucs.com/%E5%85%9A%E5%91%98%E5%AE%9A%E6%9C%9F%E8%AF%84%E8%AE%AE%E5%88%B6%E5%BA%A6word%E6%96%87%E6%A1%A3.doc?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234911Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=2988031f43395e03cdfc7472f0c2d1a98ad16b3334da8ec04f0eaaa19cdb6d4a\n套用工具（fill.py：inventory 列出每一段在哪个文本框 / 表格格子里，fill 按计划换字、删框、挪框、调版块顺序，文本框在文件里存的两份一起改，用法在文件头）：https://mrdayone-word.s3.cn-east-1.qiniucs.com/_catalog/tools/fill.py?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234911Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=1c4a0c88f0592ccbdfeeb373d4903a7f0de9330da2f3392ed4761caaaca005a3",
+  "topic": "党员定期评议制度word文档.doc"
+ },
+ {
+  "domain": "office-word",
+  "id": "e59c1e9ba866",
+  "score": 7.47,
+  "section": "入党申请书Word模板 2 · 入党申请书",
+  "source": "template",
+  "text": "入党申请书Word模板 2 · 入党申请书｜.docx｜3 页｜15 KB\n文件：入党申请书Word模板 2.docx\n排版：正文段落\n开头：入党申请书 / 敬爱的党组织： / 我叫xxx，是xx企业的一名在职工作人员。经过在本单位多年的政治思想学习，在领导的悉心教育与帮忙下， / 中国共产党是中国工人阶级的先锋队，是中国各族人民利益的忠实代表，是中国社会主义事业的领导核心。我在从 / 先天下之忧而忧，后天下之乐而乐的崇高境界，是多少共产党员长期以来的追求。为树立自我正确的入党动机，我 / 1认真学习党的理论思想。在参加工作之前，我就有意识地阅读《毛泽东选集》，《邓小平文选》等经典着作，并 / 2经过实践锻炼，不断提高自我的觉悟。在学习优秀党员的过程中。我努力培养自我对党的感情。水滴石穿，我觉 / 参加工作后，我兢兢业业，任劳任怨，努力学习，并且得到了领导的认可，成为单位的骨干。在学习和工作中，我\n缩略图：https://mrdayone-word.s3.cn-east-1.qiniucs.com/_catalog/thumbs/e59c1e9ba866.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234911Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=16f20571c6dd6d309b2fc702432f621aad67a46b41ab081eb3e5a7dcdd1aaab5\n下载：https://mrdayone-word.s3.cn-east-1.qiniucs.com/%E5%85%A5%E5%85%9A%E7%94%B3%E8%AF%B7%E4%B9%A6Word%E6%A8%A1%E6%9D%BF%202.docx?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234911Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=0bc743bd58abbcc6a651576177cde5f85ec082f8fccbbb1df3d1661bbf443f31",
+  "topic": "入党申请书Word模板 2.docx"
+ },
+ {
+  "domain": "office-word",
+  "id": "9376d2fa7bc3",
+  "score": 7.46,
+  "section": "入党申请书Word模板 4 · 入党申请书",
+  "source": "template",
+  "text": "入党申请书Word模板 4 · 入党申请书｜.docx｜2 页｜16 KB\n文件：入党申请书Word模板 4.docx\n排版：正文段落\n标题：入党申请书\n开头：入党申请书 / 敬爱的党组织： / 我叫xxx，是xx企业的一名在职工作人员。经过在本单位多年的政治思想学习，在领导的悉心教育与帮助下， / 中国共产党是中国工人阶级的先锋队，是中国各族人民利益的忠实代表，是中国社会主义事业的领导核心。我在从 / 先天下之忧而忧，后天下之乐而乐的崇高境界，是多少共产党员长期以来的追求。为树立自己正确的入党动机，我 / 1.认真学习党的理论思想。在参加工作之前，我就有意识地阅读《毛泽东选集》，《邓小平文选》等经典着作， / 2.通过实践锻炼，不断提高自己的觉悟。在学习优秀党员的过程中。我努力培养自己对党的感情。水滴石穿，我 / 参加工作后，我兢兢业业，任劳任怨，努力学习，并且得到了领导的认可，成为单位的骨干。在学习和工作中，我\n含：默认字体 Times New Roman/宋体\n缩略图：https://mrdayone-word.s3.cn-east-1.qiniucs.com/_catalog/thumbs/9376d2fa7bc3.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234911Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=d0effb18c87ef450b92979ef195414bbe32a95883cf51b86f09daaef4eb02dcc\n下载：https://mrdayone-word.s3.cn-east-1.qiniucs.com/%E5%85%A5%E5%85%9A%E7%94%B3%E8%AF%B7%E4%B9%A6Word%E6%A8%A1%E6%9D%BF%204.docx?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234911Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=df419fdef0498262766416743deeedbfba080df9c2525edff6d47b20fa85eded",
+  "topic": "入党申请书Word模板 4.docx"
+ },
+ {
+  "domain": "office-word",
+  "id": "5ba1727a0e9b",
+  "score": 7.44,
+  "section": "入党申请书Word模板 3 · 个人简历",
+  "source": "template",
+  "text": "入党申请书Word模板 3 · 个人简历｜.docx｜4 页｜21 KB\n文件：入党申请书Word模板 3.docx\n排版：正文段落\n开头：入党积极分子思想汇报 / 敬爱的党组织： / 自从申请入党以来,我坚持不断学习理论知识，总结工作经验，培养自己的思想修养，努力提高综合素质，完成了 / 在XX党支部这个大家庭的熏陶下，我了解到：中国共产党以马克思列宁主义、毛泽东思想、邓小平理论、“三个 / 在学习方面，我认为态度是关键，所以我时刻提醒自己要保持一颗上进的心，于是我认真学习，积极地去跟党员同 / 在工作方面，我上半年担任XX公司XX部副部长，组织编制部门职能职责，部署部门年度工作计划，组织xxx / 在xx工作过程中锻炼自己的综合素质，不断提升技术能力。通过xx工作的深入开展，本人深刻认识到了xxx / 在生活方面，我热于助人，待人真诚，工作中对待人友好，为人谦卑，具有奉献精神，积极参加公司的各项活动，\n含：默认字体 Times New Roman/宋体\n缩略图：https://mrdayone-word.s3.cn-east-1.qiniucs.com/_catalog/thumbs/5ba1727a0e9b.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234911Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=9146dc48f902615c481e346d42db0a5b8cabcebaf3c5f57c927fa83ebb47fce4\n下载：https://mrdayone-word.s3.cn-east-1.qiniucs.com/%E5%85%A5%E5%85%9A%E7%94%B3%E8%AF%B7%E4%B9%A6Word%E6%A8%A1%E6%9D%BF%203.docx?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234911Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=a949ab63aa04c5955efe35efc47f29265092a3f7d6f36812350a653d7e4eee9b",
+  "topic": "入党申请书Word模板 3.docx"
+ },
+ {
+  "domain": "office-word",
+  "id": "b5da21772ba7",
+  "score": 7.41,
+  "section": "个人简历 · 带照片 / 图片",
+  "source": "template",
+  "text": "个人简历 · 带照片 / 图片｜.docx｜1 页｜107 KB\n文件：单页08.docx\n版块：兴趣爱好｜教育背景｜工作经验｜奖项荣誉｜自我评价\n排版：正文段落\n开头：24岁广东省广州市135****5000service@163.com24岁广东省广州市135*** / 24岁 / 广东省广州市 / 135****5000 / service@163.com / 24岁 / 广东省广州市 / 135****5000\n含：图片 16 张\n缩略图：https://mrdayone-word.s3.cn-east-1.qiniucs.com/_catalog/thumbs/b5da21772ba7.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234911Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=a6497040e1e6f9ea38c089c4b96ade93e95edf8cc1583534ac4517c70bae2ca9\n下载：https://mrdayone-word.s3.cn-east-1.qiniucs.com/%E5%8D%95%E9%A1%B508.docx?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234911Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=ec0de48707840f94f86d4d472a12921dcaadfdcb2b4fb90a07d8d60e65665420",
+  "topic": "单页08.docx"
+ },
+ {
+  "domain": "office-word",
+  "id": "8fbbd65937ed",
+  "score": 7.4,
+  "section": "入党申请书Word模板 12 · 入党申请书",
+  "source": "template",
+  "text": "入党申请书Word模板 12 · 入党申请书｜.docx｜3 页｜15 KB\n文件：入党申请书Word模板 12.docx\n排版：正文段落\n开头：入党申请书 / 敬爱的党组织： / 我叫xxx，是共产党大学的一名学生，我志愿加入中国共产党，拥护党的纲领，遵守党的章程，履行党员义务， / 中国共产党，是中国工人阶级的先锋队，同时也是中国人民和中华民族的先锋队，作为中国特色社会主义事业的领 / 我是在一个红色的家庭中成长起来的，外公是党员，父亲也是党员同时还是一个退伍军人，早年参加过对越自卫反 / 然而懂事的我不会再去傻傻地问他为什么要做那么多看起来与自我不相关的事情，因为他会对我说：”因为我是一 / 从此以后，我最终明白了小时候对于党的那种感情，那是一种信任，一种感恩，更是一种崇敬。党的光辉形象已深 / 从那以后，我就更加的坚定了要入党的决心，因为党让我开始真正有了自我较为准确的人生目标和信念，开始发现\n缩略图：https://mrdayone-word.s3.cn-east-1.qiniucs.com/_catalog/thumbs/8fbbd65937ed.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234911Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=d6dad4178a96fce008b05d7aaf482f49f0bb2b733283cbac7983f34f1f1e52fb\n下载：https://mrdayone-word.s3.cn-east-1.qiniucs.com/%E5%85%A5%E5%85%9A%E7%94%B3%E8%AF%B7%E4%B9%A6Word%E6%A8%A1%E6%9D%BF%2012.docx?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234911Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=7f522a2f16946ad99efb645220b9af9e93301014a5bb04e9e7ed40931f343348",
+  "topic": "入党申请书Word模板 12.docx"
+ },
+ {
+  "domain": "office-word",
+  "id": "1a45cc7f32ee",
+  "score": 7.29,
+  "section": "入党申请书Word模板 8 · 入党申请书",
+  "source": "template",
+  "text": "入党申请书Word模板 8 · 入党申请书｜.docx｜3 页｜15 KB\n文件：入党申请书Word模板 8.docx\n排版：正文段落\n开头：入党申请书 / 敬爱的党组织： / 我志愿加入中国共产党，拥护党的纲领，遵守党的章程，履行党的义务，执行党的决定，严守党的纪律，保守党的 / 中国共产党是中国工人阶级的先锋队，同时是中国人民和中华民族的先锋队，是中国特色社会主义事业的领导核心 / 中国共产党以马克思列宁主义、毛泽东思想、邓小平理论、“三个代表”重要思想、科学发展观、习近平新时代中 / 自1921年建党90多年来，中国共产党从小到大、从弱到强、从幼稚到成熟，不断发展壮大，实践证明，我们 / 我申请加入中国共产党。我深深懂得，人仅有树立正确的人生观，树立远大梦想，无止境地追求，才会生活得更有 / 所以在日常工作和生活中，我在思想上进取进取，努力向党组织靠拢，认真学习马列主义毛泽东思想，党的章程，\n缩略图：https://mrdayone-word.s3.cn-east-1.qiniucs.com/_catalog/thumbs/1a45cc7f32ee.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234911Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=c78c2d1a74b7712e8b1c3d4dc6f2ceaf71fd297433c3af6dcfd81b645908df2e\n下载：https://mrdayone-word.s3.cn-east-1.qiniucs.com/%E5%85%A5%E5%85%9A%E7%94%B3%E8%AF%B7%E4%B9%A6Word%E6%A8%A1%E6%9D%BF%208.docx?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234911Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=62b42826f30d35360c44a9595322d9091719594e855f96442aacc8c123866a27",
+  "topic": "入党申请书Word模板 8.docx"
+ },
+ {
+  "domain": "office-word",
+  "id": "7b3ab0fdb56d",
+  "score": 7.28,
+  "section": "入党申请书Word模板 7 · 入党申请书",
+  "source": "template",
+  "text": "入党申请书Word模板 7 · 入党申请书｜.docx｜3 页｜16 KB\n文件：入党申请书Word模板 7.docx\n排版：正文段落\n开头：入党申请书 / 敬爱的党组织： / 我叫xxx，是xx企业的一名员工。自xx年毕业至今，一向工作于本企业。参加工作后，随着阅历的加深，我 / 我志愿加入中国共产党，拥护党的纲领，遵守党的章程，履行党员义务，执行党的决定，严守党的纪律，保守党的 / 我深知中国共产党只吸收那些对党忠诚，热爱祖国的人士，这样才能坚持中国共产党员的先进性和优越性，才能很 / 作为党的儿女，我明白仅有将自我的爱国热情化作行动，将自我的梦想和祖国的前途命运结合起来，将自我的聪明 / 像我们这一代年轻人，生长在新中国，我们成长的每一步，都与党的关怀有密切的联系。从小时起，党的光辉形象 / 党的任务是艰巨的，可是也是伟大的。我作为一名员工，在明确自我的奋斗目标以后，十分愿意加入中国共产党，\n缩略图：https://mrdayone-word.s3.cn-east-1.qiniucs.com/_catalog/thumbs/7b3ab0fdb56d.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234911Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=ef9e89ffc941c313040501fb6a03ec5694d7c27998b532d83273920983dc81e7\n下载：https://mrdayone-word.s3.cn-east-1.qiniucs.com/%E5%85%A5%E5%85%9A%E7%94%B3%E8%AF%B7%E4%B9%A6Word%E6%A8%A1%E6%9D%BF%207.docx?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234911Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=b33f43c8e6fdfa61b294cad7c7f5c4a7611b7363e78a68beca6252ff1ae587a9",
+  "topic": "入党申请书Word模板 7.docx"
+ },
+ {
+  "domain": "office-word",
+  "id": "1a9c69233281",
+  "score": 7.26,
+  "section": "入党申请书Word模板 1 · 入党申请书",
+  "source": "template",
+  "text": "入党申请书Word模板 1 · 入党申请书｜.docx｜3 页｜15 KB\n文件：入党申请书Word模板 1.docx\n排版：正文段落\n开头：入党申请书 / 敬爱的党组织： / 我志愿加入中国共产党，拥护党的纲领，遵守党的章程，履行党员义务，执行党的决定，严守党的纪律，保守党的 / 此刻的我已经是一名大学生，我此刻就准备实现我儿时的另一个梦想，那就是加入中国共产党，成为一名正式的党 / 中国共产党是中国工人阶级的先锋队，是中国各族民利益的忠实代表，是中国社会主义事业的领导核心。党的最终 / 中国共产党领导全国各族人民，经过长期的反对帝国主义、封建主义、官僚资本主义的革命斗争，取得了新民主主 / 中国共产党同全国各民族工人、农民、知识分子团在一齐，同各民主党派、无党派民主人士、各民族的国力量团结 / 回顾历史，经过中国共产党成立90多年来的奋斗，经过共和国成立以来60多年的艰苦创业，经过改革开放40\n缩略图：https://mrdayone-word.s3.cn-east-1.qiniucs.com/_catalog/thumbs/1a9c69233281.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234911Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=64dbfa7b99cd7ebfcdedd6500dc60b4dba6900de882ab7ca07173963ebee0e75\n下载：https://mrdayone-word.s3.cn-east-1.qiniucs.com/%E5%85%A5%E5%85%9A%E7%94%B3%E8%AF%B7%E4%B9%A6Word%E6%A8%A1%E6%9D%BF%201.docx?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234911Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=4e7ae64acec767ade1d52f3445088bbbc046deef7de9e546097ce42bf566e8b5",
+  "topic": "入党申请书Word模板 1.docx"
+ },
+ {
+  "domain": "office-word",
+  "id": "affbfa8508a9",
+  "score": 7.24,
+  "section": "入党申请书Word模板 6 · 入党申请书",
+  "source": "template",
+  "text": "入党申请书Word模板 6 · 入党申请书｜.docx｜5 页｜26 KB\n文件：入党申请书Word模板 6.docx\n排版：正文段落\n开头：入党申请书 / 敬爱的党组织： / 我志愿加入中国共产党，拥护党的纲领，遵守党的章程，履行党员义务，执行党的决定，严守党的纪律，保守党的 / 中国共产党是中国工人阶级的先锋队，同时是中国人民和中华民族的先锋队，是中国特色社会主义事业的领导核心 / 中国共产党以马克思列宁主义、毛泽东思想、邓小平理论、\"三个代表\"重要思想、科学发展观以及习近平新时代 / 中国共产党员，一个闪亮动听的名字，早在读中学的时候就梦想有一天能够成为其中的一员，像雷锋、焦裕禄、孔 / 建国后，顺利的进行社会主义改造，完成了从新民主主义到社会主义的过渡，确立社会主义制度、发展社会主义经 / 我国正处于社会主义初级阶段是在经济文化落后的中国建设社会主义现代化不可逾越的历史阶段，需要上百年的时\n缩略图：https://mrdayone-word.s3.cn-east-1.qiniucs.com/_catalog/thumbs/affbfa8508a9.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234911Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=6f39d557cf000cb81682af6a65f6ba46e3d13968b28314262bd7d2491818e35e\n下载：https://mrdayone-word.s3.cn-east-1.qiniucs.com/%E5%85%A5%E5%85%9A%E7%94%B3%E8%AF%B7%E4%B9%A6Word%E6%A8%A1%E6%9D%BF%206.docx?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234911Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=b07d0afb296303c827a87516a988cea96db1a963d0af4f964469890bde4e13f1",
+  "topic": "入党申请书Word模板 6.docx"
+ },
+ {
+  "domain": "office-word",
+  "id": "41f85f840516",
+  "score": 7.21,
+  "section": "入党申请书Word模板 10 · 入党申请书",
+  "source": "template",
+  "text": "入党申请书Word模板 10 · 入党申请书｜.docx｜3 页｜15 KB\n文件：入党申请书Word模板 10.docx\n排版：正文段落\n开头：入党申请书 / 敬爱的党组织: / 我志愿加入中国共产党，并愿意为党的事业奋斗终身! / 我是沐浴在党的阳光下成长起来的跨世纪的青年人，回顾自己成长的过程，我感慨万分，我的成长无时无刻不感受 / 我志愿加入中国共产党，拥护党的纲领，遵守党的章程，履行党员义务，执行党的决定，严守党的纪律，保守党的 / 她始终代表中国先进生产力的发展要求，代表中国先进文化的前进方向，代表中国最广大人民的根本利益，并通过 / 中国共产党是中国工人阶级的先锋队，是中国各族民利益的忠实代表，是中国社会主义事业的领导核心。党的最终 / 党的十九大以来，以习近平同志为主要代表的中国共产党人，总结建国以来正反两方面的经验，解放思想，实事求\n缩略图：https://mrdayone-word.s3.cn-east-1.qiniucs.com/_catalog/thumbs/41f85f840516.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234911Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=f561218102cd5a9bfaf602728a46a2d1662bf0e43bf93a38d599b9f45f02fc2f\n下载：https://mrdayone-word.s3.cn-east-1.qiniucs.com/%E5%85%A5%E5%85%9A%E7%94%B3%E8%AF%B7%E4%B9%A6Word%E6%A8%A1%E6%9D%BF%2010.docx?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=3JCdaqMXqjphzzn2XFvXR59b4KTQz4OpC7ihe4Yv%2F20261130%2Fcn-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261130T234911Z&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=897f3cc3ced13d6f2e222c3725f01ee6bfb63ffbe521bc458068375b64159d6a",
+  "topic": "入党申请书Word模板 10.docx"
+ }
+]
