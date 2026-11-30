@@ -52,3 +52,15 @@ write_file_bytes, read_document, web_memory_level, webview_snapshot, webview_hid
 static_site_open, upstream_sources, mobile_screencapture, task_run_capture, test_report_open,
 ui_language_save, crash_log_append, chat_mirror_read, stream_draft_clear, draft_run_mark,
 skills_write, skills_delete, live_environment, core_zone_absorb.
+
+## OpenLumind extracted frontend / local gateway (2026-11-30)
+| Anchor | Module | Name / role | Confidence | Evidence |
+| --- | --- | --- | --- | --- |
+| `app/dist/assets/main-DJf8tMan.js` string table raw index 16099 | extracted 0.14.31 main | `localAssemble.fellBack` toast key | high | decoder dump from obfuscator string array |
+| `main-DJf8tMan.js` `function mve` | extracted 0.14.31 main | local assemble wrapper; calls `/api/ide/assemble` via `gatewayFetch` | high | static snippet + decoded constants |
+| `main-DJf8tMan.js` `function lve` | extracted 0.14.31 main | assembles response parser; validates `messages` and `x_ide_k` | high | static snippet + decoded constants |
+| `i18n-Zx_10Oc8.js` `function De(e)` | extracted 0.14.31 MSE wrapper | exemption decision; patched for `/api/ide/assemble`, `/v1/models`, `/api/models` | high | static snippet + runtime patch check |
+| `local_brain_gateway/gateway.py` `_MSEMiddleware` | local server | unseals MSE requests, seals responses/SSE; streams SSE frames immediately | high | MSE e2e + runtime logs |
+| `local_brain_gateway/mse_server.py` `unseal_request` | local server | reads `x-mse-q` envelope for GET/HEAD; body for POST | high | sealed GET e2e |
+| `local_brain_gateway/models.py` | local server | custom-model registry / active model | high | CI test + API response |
+| `recon/frontend_extract/ol_bootstrap.js` | injected pre-main script | local API/token/config/official-domain rewrite/prompt fallback | high | embedded asset check + local auth guards |

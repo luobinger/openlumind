@@ -66,3 +66,11 @@ cd local_brain_gateway
   - `./scripts/docker_gateway.sh start` 构建并启动，自动停掉占用 8787 的旧的宿主网关。
   - `./scripts/docker_gateway.sh stop|restart|logs|status`。
 - 实测：容器 `/health` ok，26 prompts / 142 tools，聊天 `prompt_tokens=52516`，MSE 2/2，本地技能可读。
+
+## 2026-11-30 终态补丁与验证
+- 前端 bundle 补丁：`python recon/frontend_extract/patch_mse_exempt.py` 让 `/api/ide/assemble`、`/v1/models`、`/api/models` 绕过 MSE 客户端封装；升级前端后需要重跑。
+- bootstrap：`recon/frontend_extract/ol_bootstrap.js` 在主脚本前写入本地 API/base/token/config-mirror，并改写官方域名；`ol_agentbar.js` 不再渲染可见 Agent 状态条，只保留后台循环与登录 UI 修正。
+- 自定义模型管理：`python scripts/modelctl.py list|active|add --id X --name Y --protocol openai --key K|use custom:X|remove custom:X`。
+- 网关关键端点：`GET /api/ide-prompts`、`POST /api/ide/assemble`、`GET /api/models`、`GET /v1/models`、`GET /api/custom-models`、`/v1/chat/completions` 流式。
+- 一键自检：`bash recon/run_all.sh`（275 ALL GREEN）、`python recon/mse/test_mse_gateway_get.py`（sealed GET/assemble/false-gzip）。
+
