@@ -89,10 +89,10 @@ def verify_login_code(code: str, expected: str, expires_at_ms: int, now_ms: int,
     if now_ms > expires_at_ms:
         return {"ok": False, "error": "expired", "attempts": attempts_used}
     if str(code or "").strip() != str(expected or ""):
-        used = attempts_used + 1
-        if used >= MAX_ATTEMPTS:
-            return {"ok": False, "error": "locked", "attempts": used}
-        return {"ok": False, "error": "bad_code", "attempts": used}
+        # Report the honest count even when the budget just ran out: the user
+        # needs to know the code was wrong, not that they are mysteriously
+        # locked. The lock bites on the NEXT verify (the pre-check above).
+        return {"ok": False, "error": "bad_code", "attempts": attempts_used + 1}
     return {"ok": True, "attempts": attempts_used}
 
 
