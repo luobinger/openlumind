@@ -43,3 +43,7 @@ open app/target/release/bundle/macos/OpenLumind.app
 ## 安装验证（dmg → ~/Applications）
 - `OpenLumind_0.14.7_aarch64.dmg` 挂载→复制到 `~/Applications/OpenLumind.app`→去 quarantine→启动成功（id ai.openlumind）。
 - 网关日志证据：安装版启动后 `HEAD /health`、`GET /api/ide-prompts`、`GET /api/models`、`GET /api/me`(本地用户/会员)、`POST /api/desktop/heartbeat` 全部 200 —— 安装版独立运行、连本地网关、免登录。
+
+## Rust 原生移植（重编版）
+- 新增 `app/src-tauri/src/openlumind_ext.rs` + `openlumind_ext2.rs`，注册 12 个 Tauri 命令（ol_frame/ol_unframe/ol_gateway_route/ol_parse_deep_link/ol_normalize_lang/ol_pick_language/ol_copy_image；ol2_vision_shrink/ol2_compare_versions/ol2_traffic_light/ol2_extractor_for/ol2_is_old_copy）。
+- cargo test 两批共 9/9 通过；已重编 `OpenLumind.app`（0.14.7）并安装到 `~/Applications`，二进制确认含上述命令。
