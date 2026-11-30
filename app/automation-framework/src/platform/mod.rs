@@ -1,6 +1,8 @@
 //! 平台特定功能模块
 
 pub mod desktop_element;
+/// 读屏族两个平台共用的数据形状与纯逻辑（role 词汇、按名字找应用的排序、签名比对）。
+pub mod tree_types;
 
 #[cfg(target_os = "windows")]
 pub mod windows;
@@ -15,6 +17,17 @@ pub mod macos_accessibility;
 /// 往返，实测真实窗口下 500 个元素要 95 秒，而读屏上限是 6 秒——必然超时。
 #[cfg(target_os = "macos")]
 pub mod macos_tree;
+/// Windows 的孪生实现：UI Automation 读树 / 按 ref 操作 / 按名字找应用 / 前台判定 / OCR。
+/// 和 macos_tree 暴露**同一组函数名和类型**，rpc.rs 只认 `platform::tree`，不认平台。
+#[cfg(target_os = "windows")]
+pub mod windows_tree;
+
+/// 读屏那一族方法的平台入口：rpc.rs 里一律写 `crate::platform::tree::…`。
+/// 两边函数签名必须一致——少一个，Windows 上那条 RPC 就编不过（这正是要的：静默缺功能比编译错糟）。
+#[cfg(target_os = "macos")]
+pub use macos_tree as tree;
+#[cfg(target_os = "windows")]
+pub use windows_tree as tree;
 
 use crate::error::Result;
 use crate::types::{ScreenInfo, WindowInfo};
@@ -52,8 +65,14 @@ pub trait WindowControl {
     /// 查找窗口（根据标题）
     fn find_window(&self, title: &str) -> Result<Option<WindowInfo>>;
     
-    /// 激活窗口
+    /// 激活窗口（按窗口标题或应用名，平台层自己认）
     fn activate_window(&self, title: &str) -> Result<()>;
+
+    /// 按进程号激活。read_screen / app.resolve 回来的就是 pid，不必再翻译成名字。
+    /// 默认不支持（Windows 那边还是按标题走），macOS 覆盖。
+    fn activate_pid(&self, pid: i32) -> Result<()> {
+        Err(crate::error::Error::Other(anyhow::anyhow!("activate by pid is not supported on this platform (pid {pid}); use title")))
+    }
     
     /// 最小化窗口
     fn minimize_window(&self, title: &str) -> Result<()>;

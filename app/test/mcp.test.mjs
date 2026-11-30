@@ -17,6 +17,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 // 按名字取真源码只有一份实现：test/helpers/source.mjs 的 fnSource（acorn 按 AST 边界切）。
 import { fnSource as extractFn, CODE, SRC as SHARED_SRC} from "./helpers/source.mjs";
+import { dbIcon } from "../src/agent/db-icons.js";
 
 // 源码文本用共享的那一份（helpers/source.mjs 的 SRC = main.js + src/agent/* 拼接）。
 // 自己 readFileSync("src/main.js") 的话，每从 main.js 搬出一个模块就假红一次；
@@ -487,6 +488,8 @@ function makeSlashMatcher(mcpRows) {
     _mcpSlashCommands: () => mcpRows,
     // 用户自己声明的命令：本文件测的是 MCP 模板的匹配，这里给空。
     _userSlashCommands: () => [],
+    // 装好的技能（/tdd 这种）也进这份候选，本文件不测它，给空。
+    _skillSlashCommands: () => [],
     // closest 也要有：菜单的宽度/左缘/上沿现在跟着输入条那个圆角盒子（.composer__box）算，
     // 不再按文本区。返回 null 就走 `|| promptEl` 那条兜底，位置对这几条匹配测试无所谓。
     promptEl: {
@@ -494,7 +497,9 @@ function makeSlashMatcher(mcpRows) {
       closest: () => null,
       getBoundingClientRect: () => ({ left: 0, top: 0, width: 400 }),
     },
-    _slashMenu: { style: {}, hidden: true },
+    // style 要有 setProperty：面板的高度上限是个 CSS 自定义属性（--slash-max-h，
+    // 真 DOM 上只能用 setProperty 写），假元素给个空 style 会当场 TypeError。
+    _slashMenu: { style: { setProperty() {} }, hidden: true },
     // 视口高度现在走 viewportH()（CSS 视口，不是物理像素 —— 见 src/agent/layout-density.js）。
     // 这套注入清单是手工维护的：给热函数加一个辅助函数，这里不补就整组 ReferenceError。
     viewportH: () => 800,
@@ -1283,9 +1288,12 @@ test("卡片名字守得住最小宽度，徽章换行而不是把名字截成�
 test("线性图标补上描边，不再渲染成黑方块", () => {
   assert.match(APP_CSS, /\.ctp-iconbtn svg:not\(\[stroke\]\) \{[^}]*fill: none;[^}]*stroke: currentColor/s,
     "_dbUiIconSvg 那批图标没有 fill/stroke，会按默认黑色实心填充画出来");
-  // 只补给自己没声明的那些：_ICON_TRASH 自带属性，不该被这条规则改宽改细。
-  assert.match(SRC, /_ICON_TRASH = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"/,
+  // 只补给自己没声明的那些：垃圾桶自带属性，不该被这条规则改宽改细。
+  // 2026-09-07 起这批图标改从 db-icons（Lucide 烤出的那份）取，所以判据也从「字面量长这样」
+  // 换成**真跑一次拿产物看**——换个图标源、换个键名都拦得住，字面量断言拦不住。
+  assert.match(dbIcon("trash"), /^<svg [^>]*fill="none"[^>]*stroke="currentColor"/,
     "垃圾桶图标本来就自带描边，:not([stroke]) 才不会误伤它");
+  assert.match(SRC, /const _ICON_TRASH = _dbIcon\("trash"\);/, "垃圾桶又变回手画的了");
 });
 
 // ── 服务自己说了什么，要能看到 ─────────────────────────────────────────────────

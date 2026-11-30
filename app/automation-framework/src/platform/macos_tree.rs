@@ -24,6 +24,11 @@ use core_foundation::number::CFNumber;
 use core_foundation::string::{CFString, CFStringRef};
 use std::ptr;
 
+/// 两个平台共用的数据形状和纯逻辑（见 tree_types.rs）。
+pub use super::tree_types::{
+    no_such_app, signature_drift, AppDetails, AppMatch, AxNode, ListenPort, PageState, WinTitle,
+};
+
 #[repr(C)]
 struct __AXUIElement(std::ffi::c_void);
 type AXUIElementRef = *const __AXUIElement;
@@ -55,31 +60,7 @@ extern "C" {
     fn AXValueGetValue(value: CFTypeRef, the_type: u32, out: *mut std::ffi::c_void) -> bool;
 }
 
-/// 一个可访问性元素。字段名和 JXA 那版保持一致，下游不用改。
-#[derive(Debug, Clone, serde::Serialize)]
-pub struct AxNode {
-    pub role: String,
-    pub text: String,
-    pub value: String,
-    pub x: i32,
-    pub y: i32,
-    pub w: i32,
-    pub h: i32,
-    pub enabled: bool,
-}
 
-/// 网页加载状态。**只有前台是浏览器（树里有 WebArea）时才有。**
-///
-/// 可访问性树只反映**此刻**渲染出来的东西。页面还在加载时读到的就是半个页面，而
-/// 一个加载了一半的页面和一个加载完的短页面在结果里长得一模一样——模型会把
-/// 「还没渲染出来」当成「这页没有这个按钮」，然后基于这句假话往下决策。
-/// JXA 那条老路一直在顺路读它；快路上线时漏了，而快路现在是 macOS 的默认路。
-#[derive(Debug, Clone, Default, serde::Serialize)]
-pub struct PageState {
-    pub title: String,
-    pub loaded: bool,
-    pub progress: f64,
-}
 
 unsafe fn attr_f64(el: AXUIElementRef, name: &str) -> Option<f64> {
     let v = copy_attr(el, name)?;
@@ -147,6 +128,13 @@ unsafe fn node_text(el: AXUIElementRef) -> String {
     String::new()
 }
 
+/// 开发者起的稳定标识（accessibilityIdentifier）。自研应用靠它按名字点，不靠文案和坐标。
+unsafe fn node_id(el: AXUIElementRef) -> String {
+    attr_string(el, "AXIdentifier")
+        .map(|s| s.trim().chars().take(80).collect())
+        .unwrap_or_default()
+}
+
 unsafe fn node_value(el: AXUIElementRef) -> String {
     match copy_attr(el, "AXValue") {
         Some(v) => {
@@ -175,7 +163,9 @@ unsafe fn walk(
     handles: &mut Vec<(u32, AXUIElementRef, AxNode)>,
     page: &mut Option<PageState>,
 ) {
-    if out.len() >= cap || depth > 24 {
+    // 深度上限只防病态树，不能拦住正常网页：React 应用的 DOM 三四十层是常态（Claude 桌面端实测
+    // 最深 39 层、613 个节点，上限 24 时只读出 86 个，看起来像「这应用没内容」）。节点总数另有 cap 兜底。
+    if out.len() >= cap || depth > 80 {
         return;
     }
     let role = attr_string(el, "AXRole").unwrap_or_default();
@@ -202,6 +192,7 @@ unsafe fn walk(
             w,
             h,
             enabled: attr_bool(el, "AXEnabled").unwrap_or(true),
+            id: node_id(el),
         };
         // ref 就是它在这一份结果里的序号。句柄一起留下来，点的时候直接用，
         // 不必重跑一遍枚举——那正是老路又慢又会下标错位的原因。
@@ -235,7 +226,16 @@ unsafe fn walk(
 
 /// 当前前台应用的进程号。调用方不必先跑一次 window.list 再把 pid 传回来——
 /// 少一次往返，而「读前台」正是这个方法九成的用法。
+///
+/// **不能**只问 NSWorkspace.frontmostApplication / NSRunningApplication.isActive：这两个值靠本进程的
+/// 主事件循环收 LaunchServices 通知来刷新，而 sidecar 主线程一直阻塞在 accept() 上，没有事件循环，
+/// 于是它们永远停在进程启动那一刻的快照。实测：`open -b com.apple.finder` 之后 lsappinfo 说访达在前，
+/// sidecar 还咬定 Claude 在前——激活明明成功，却回「2.5 秒后它仍不在前台」。窗口服务器的 z 序
+/// （CGWindowList 前到后）是活的，第一扇普通层级的窗口归谁，谁就在前台。
 pub fn frontmost_pid() -> Option<i32> {
+    if let Some(w) = front_app() {
+        return Some(w.pid);
+    }
     use cocoa::base::{id, nil};
     use objc::{class, msg_send, sel, sel_impl};
     unsafe {
@@ -249,11 +249,119 @@ pub fn frontmost_pid() -> Option<i32> {
     }
 }
 
+/// 屏幕上最前面那扇普通窗口（z 序第一）：它的主人就是前台应用。读的是窗口服务器，不经 NSWorkspace。
+pub fn front_app() -> Option<WinTitle> {
+    window_titles().into_iter().next()
+}
+
+
+/// 屏幕上正在显示的普通窗口（层级 0、至少 40×40），z 序从前到后。
+/// 标题（kCGWindowName）在没有屏幕录制权限时对别家应用读不到，会是空串——主人和 pid 照样有。
+pub fn window_titles() -> Vec<WinTitle> {
+    use core_foundation::base::{CFType, TCFType};
+    use core_foundation::dictionary::CFDictionary;
+    use core_foundation::number::CFNumber;
+    use core_foundation::string::CFString;
+    use core_graphics::window::{
+        copy_window_info, kCGNullWindowID, kCGWindowListExcludeDesktopElements,
+        kCGWindowListOptionOnScreenOnly,
+    };
+    let mut out = Vec::new();
+    let Some(list) = copy_window_info(
+        kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements,
+        kCGNullWindowID,
+    ) else {
+        return out;
+    };
+    for item in list.iter() {
+        let dict: CFDictionary<CFString, CFType> =
+            unsafe { CFDictionary::wrap_under_get_rule(*item as *const _) };
+        let n_of = |key: &str| -> f64 {
+            dict.find(&CFString::new(key))
+                .and_then(|v| v.downcast::<CFNumber>())
+                .and_then(|v| v.to_f64())
+                .unwrap_or(0.0)
+        };
+        let s_of = |key: &str| -> String {
+            dict.find(&CFString::new(key))
+                .and_then(|v| v.downcast::<CFString>())
+                .map(|v| v.to_string())
+                .unwrap_or_default()
+        };
+        if n_of("kCGWindowLayer") != 0.0 {
+            continue;
+        }
+        let pid = n_of("kCGWindowOwnerPID") as i32;
+        if pid <= 0 {
+            continue;
+        }
+        let (w, h) = dict
+            .find(&CFString::new("kCGWindowBounds"))
+            .map(|v| unsafe {
+                let b: CFDictionary<CFString, CFType> =
+                    CFDictionary::wrap_under_get_rule(v.as_CFTypeRef() as *const _);
+                let g = |k: &str| {
+                    b.find(&CFString::new(k))
+                        .and_then(|n| n.downcast::<CFNumber>())
+                        .and_then(|n| n.to_f64())
+                        .unwrap_or(0.0)
+                };
+                (g("Width"), g("Height"))
+            })
+            .unwrap_or((0.0, 0.0));
+        // 40×40 以下是阴影 / 输入法 / 状态条这类附属层，既不是窗口也没有像样的标题。
+        if w < 40.0 || h < 40.0 {
+            continue;
+        }
+        out.push(WinTitle { pid, owner: s_of("kCGWindowOwnerName"), title: s_of("kCGWindowName") });
+    }
+    out
+}
+
+/// 问目标应用自己「你在前台吗」（AXFrontmost，由它进程内的 AX 服务回答，活的）。
+/// 读不到（没权限 / 应用卡死 / 不是 GUI 进程）回 None——「没查成」不能说成「不在」。
+pub fn is_frontmost(pid: i32) -> Option<bool> {
+    unsafe {
+        let app = AXUIElementCreateApplication(pid);
+        if app.is_null() {
+            return None;
+        }
+        AXUIElementSetMessagingTimeout(app, 0.8);
+        let v = attr_bool(app, "AXFrontmost");
+        CFRelease(app as CFTypeRef);
+        v
+    }
+}
+
+/// 通过 AX 让目标应用自己切到前台（AXFrontmost = true）。NSRunningApplication 的激活请求在
+/// macOS 14+ 的「协作式激活」下可能被静默拒绝，而 AX 这条路是应用在自己进程里执行 activate，
+/// 没有这层限制；它和读屏用的是同一份辅助功能授权，不会多弹一个权限框。
+pub fn set_frontmost(pid: i32) -> bool {
+    unsafe {
+        let app = AXUIElementCreateApplication(pid);
+        if app.is_null() {
+            return false;
+        }
+        AXUIElementSetMessagingTimeout(app, 1.0);
+        let key = CFString::new("AXFrontmost");
+        let v = CFBoolean::true_value();
+        let ok = AXUIElementSetAttributeValue(app, key.as_concrete_TypeRef(), v.as_CFTypeRef()) == 0;
+        CFRelease(app as CFTypeRef);
+        ok
+    }
+}
+
 /// 拍一份前台应用的可访问性树。
 ///
 /// 只走用户真看得见、真点得到的窗口：跳过最小化的和尺寸退化的（浏览器会挂 1x1 的
 /// 隐藏工具窗），主窗口排最前——被 cap 截断时先留它。
 pub fn snapshot(pid: i32, cap: usize) -> (Vec<AxNode>, Option<PageState>) {
+    // 刚被叫醒的 Chromium / Electron / WebKit 要一小会儿才把树建出来，而且是**渐进**的：第一遍
+    // 读到的往往是半棵（不只是「壳」），拿节点数当判据会把半棵当整棵。所以只要这次真叫醒了它，
+    // 就等一拍再读；只在叫醒的那一次多等，之后每次读都不多花一毫秒。
+    if wake_ax(pid) {
+        std::thread::sleep(std::time::Duration::from_millis(350));
+    }
     snapshot_inner(pid, cap, true)
 }
 
@@ -267,6 +375,7 @@ pub fn snapshot(pid: i32, cap: usize) -> (Vec<AxNode>, Option<PageState>) {
 /// 这条路走同一套遍历，末尾把 walk 里 retain 过的句柄逐个放掉（不放就是泄漏），
 /// 只交出可读文本。**它不产生 ref，也不销毁 ref。**
 pub fn snapshot_probe(pid: i32, cap: usize) -> (Vec<AxNode>, Option<PageState>) {
+    wake_ax(pid);
     snapshot_inner(pid, cap, false)
 }
 
@@ -426,19 +535,6 @@ fn store_handles(pid: i32, items: Vec<(u32, AXUIElementRef, AxNode)>) {
     }
 }
 
-/// 签名变了就说它变了，不要闷头去点。
-fn signature_drift(a: &AxNode, b: &AxNode) -> Option<String> {
-    if a.role != b.role {
-        return Some(format!("role {} → {}", a.role, b.role));
-    }
-    if a.text != b.text {
-        return Some("文案变了".into());
-    }
-    if (a.x - b.x).abs() > 4 || (a.y - b.y).abs() > 4 {
-        return Some(format!("位置从 {},{} 移到 {},{}", a.x, a.y, b.x, b.y));
-    }
-    None
-}
 
 /// 发一个 AX 动作；AXError 0 才算成功。
 ///
@@ -610,7 +706,110 @@ unsafe fn walk_one(el: AXUIElementRef, out: &mut Vec<AxNode>) {
         w,
         h,
         enabled: attr_bool(el, "AXEnabled").unwrap_or(true),
+        id: node_id(el),
     });
+}
+
+/// 一个进程「是什么」：可执行文件、.app 包、是不是 Chromium 内核、开着哪些监听端口。
+///
+/// Chromium 判据是包里有没有 Electron / Chrome / Edge / CEF 的 Framework——这些应用带
+/// `--remote-debugging-port` 启动就能被 browser 工具按 CDP 接管，比走可访问性树省得多。
+/// 端口用 lsof 查本进程和它的直接子进程（只在 app.resolve 时查一次，几十毫秒）。
+pub fn app_details(pid: i32) -> AppDetails {
+    use cocoa::base::{id, nil};
+    use objc::{class, msg_send, sel, sel_impl};
+    let mut d = AppDetails::default();
+    unsafe {
+        let app: id = msg_send![class!(NSRunningApplication), runningApplicationWithProcessIdentifier: pid];
+        if app != nil {
+            let read = |obj: id| -> String {
+                if obj == nil {
+                    return String::new();
+                }
+                let ptr: *const i8 = msg_send![obj, UTF8String];
+                if ptr.is_null() { String::new() } else { std::ffi::CStr::from_ptr(ptr).to_string_lossy().into_owned() }
+            };
+            let exe: id = msg_send![app, executableURL];
+            d.exe = if exe == nil { String::new() } else { read(msg_send![exe, path]) };
+            let bundle: id = msg_send![app, bundleURL];
+            d.bundle_path = if bundle == nil { String::new() } else { read(msg_send![bundle, path]) };
+        }
+    }
+    if !d.bundle_path.is_empty() {
+        let frameworks = std::path::Path::new(&d.bundle_path).join("Contents").join("Frameworks");
+        if let Ok(rd) = std::fs::read_dir(&frameworks) {
+            d.chromium = rd.flatten().any(|e| {
+                let n = e.file_name().to_string_lossy().to_lowercase();
+                n.contains("electron framework") || n.contains("chromium embedded") || n.contains("chrome framework")
+                    || n.contains("edge framework") || n.contains("brave browser framework") || n.contains("chromium framework")
+            });
+        }
+    }
+    if !d.chromium {
+        let lower = d.exe.to_lowercase();
+        d.chromium = ["google chrome", "microsoft edge", "chromium", "brave browser", "electron"].iter().any(|k| lower.contains(k));
+    }
+    d.ports = listen_ports(pid);
+    d
+}
+
+/// 本进程及其直接子进程正在监听的 TCP 端口（lsof）。查不到就是空，不猜。
+fn listen_ports(pid: i32) -> Vec<ListenPort> {
+    let mut pids = vec![pid];
+    if let Ok(out) = std::process::Command::new("/usr/bin/pgrep").arg("-P").arg(pid.to_string()).output() {
+        pids.extend(String::from_utf8_lossy(&out.stdout).lines().filter_map(|l| l.trim().parse::<i32>().ok()));
+    }
+    let list = pids.iter().map(|p| p.to_string()).collect::<Vec<_>>().join(",");
+    let Ok(out) = std::process::Command::new("/usr/sbin/lsof")
+        .args(["-nP", "-iTCP", "-sTCP:LISTEN", "-a", "-p", &list, "-Fpn"])
+        .output()
+    else {
+        return Vec::new();
+    };
+    let mut ports = Vec::new();
+    let mut cur_pid = pid;
+    for line in String::from_utf8_lossy(&out.stdout).lines() {
+        if let Some(p) = line.strip_prefix('p') {
+            cur_pid = p.trim().parse().unwrap_or(pid);
+        } else if let Some(n) = line.strip_prefix('n') {
+            if let Some(port) = n.rsplit(':').next().and_then(|s| s.trim().parse::<u16>().ok()) {
+                if !ports.iter().any(|p: &ListenPort| p.port == port) {
+                    ports.push(ListenPort { port, pid: cur_pid });
+                }
+            }
+        }
+    }
+    ports
+}
+
+/// 全部显示器：(id, x, y, w, h, is_main)。实现在 platform::macos，这里转发一下让两个平台同名。
+pub fn list_displays() -> Vec<(u32, i32, i32, u32, u32, bool)> {
+    super::macos::list_displays()
+}
+
+/// 可执行文件完整路径（NSRunningApplication.executableURL）。
+pub fn exe_path_of(pid: i32) -> Option<String> {
+    use cocoa::base::{id, nil};
+    use objc::{class, msg_send, sel, sel_impl};
+    unsafe {
+        let app: id = msg_send![class!(NSRunningApplication), runningApplicationWithProcessIdentifier: pid];
+        if app == nil {
+            return None;
+        }
+        let url: id = msg_send![app, executableURL];
+        if url == nil {
+            return None;
+        }
+        let path: id = msg_send![url, path];
+        if path == nil {
+            return None;
+        }
+        let ptr: *const i8 = msg_send![path, UTF8String];
+        if ptr.is_null() {
+            return None;
+        }
+        Some(std::ffi::CStr::from_ptr(ptr).to_string_lossy().into_owned())
+    }
 }
 
 /// 按进程号反查应用名。
@@ -620,6 +819,131 @@ unsafe fn walk_one(el: AXUIElementRef, out: &mut Vec<AxNode>) {
 /// 这个名字就成了系统性的假话：读的是 A，回执说是 B。而 read_screen 正是拿这个名字
 /// 装进 ref 表当身份，ui_click 再用它校验「读的还是不是同一个 app」——错的身份会让
 /// 这道校验形同虚设。按 pid 反查是唯一诚实的读法。
+/// 叫醒 Chromium / Electron / WebKit 的可访问性树。
+///
+/// 这几家默认**不建**树：没有辅助工具在问的时候，Chrome、Electron 应用（所有者自己做的那些）、
+/// 甚至 WKWebView 只交出 Window + 几个空 Group，看起来就像「这个应用不暴露可访问性」——实测
+/// Claude 桌面端只读出 13 个节点。VoiceOver 的做法是给应用元素写 AXEnhancedUserInterface = true，
+/// Electron 另认 AXManualAccessibility = true；写上以后它们才开始把网页内容翻成 AX 树。
+/// 返回「这次是不是真把它叫醒的」：之前就是 true 的不算，调用方据此决定要不要多等一拍。
+pub fn wake_ax(pid: i32) -> bool {
+    unsafe {
+        let app = AXUIElementCreateApplication(pid);
+        if app.is_null() {
+            return false;
+        }
+        AXUIElementSetMessagingTimeout(app, 1.0);
+        let already = attr_bool(app, "AXEnhancedUserInterface").unwrap_or(false);
+        let mut set_any = false;
+        for name in ["AXManualAccessibility", "AXEnhancedUserInterface"] {
+            let key = CFString::new(name);
+            let v = CFBoolean::true_value();
+            if AXUIElementSetAttributeValue(app, key.as_concrete_TypeRef(), v.as_CFTypeRef()) == 0 {
+                set_any = true;
+            }
+        }
+        CFRelease(app as CFTypeRef);
+        set_any && !already
+    }
+}
+
+
+/// 按名字找运行中的应用：显示名 / 可执行名 / bundle id（整个或最后一段）/ **窗口标题**，一次全认。
+///
+/// 为什么要认窗口标题：所有者的 Electron 应用进程叫 Electron、窗口叫「ZipMate 压缩助手」，模型
+/// 眼里只有后者——原来只按应用名找，回一句「未找到窗口」，模型就此放弃整条自动化。
+/// 顺序：三种名字精确相等 > 窗口标题精确 > 窗口标题子串 > 名字子串；同一档里带界面的应用
+/// （activationPolicy regular）排在后台代理前面。找不到时把「屏幕上有窗口的应用（附标题）」交回去，
+/// 让模型一步就能改对，而不是继续猜。
+pub fn resolve_app(query: &str) -> Result<AppMatch, Vec<String>> {
+    use cocoa::base::{id, nil};
+    use objc::{class, msg_send, sel, sel_impl};
+    let want = query.trim();
+    if want.is_empty() {
+        return Err(Vec::new());
+    }
+    let lw = want.to_lowercase();
+    struct App { pid: i32, name: String, bundle: String, exe: String, exe_path: String, regular: bool }
+    let mut apps: Vec<App> = Vec::new();
+    unsafe {
+        let workspace: id = msg_send![class!(NSWorkspace), sharedWorkspace];
+        let list: id = msg_send![workspace, runningApplications];
+        let count: usize = msg_send![list, count];
+        let read = |obj: id| -> String {
+            if obj == nil {
+                return String::new();
+            }
+            let ptr: *const i8 = msg_send![obj, UTF8String];
+            if ptr.is_null() {
+                return String::new();
+            }
+            std::ffi::CStr::from_ptr(ptr).to_string_lossy().into_owned()
+        };
+        for i in 0..count {
+            let app: id = msg_send![list, objectAtIndex: i];
+            let pid: i32 = msg_send![app, processIdentifier];
+            if pid <= 0 {
+                continue;
+            }
+            let url: id = msg_send![app, executableURL];
+            let exe = if url == nil { String::new() } else { read(msg_send![url, lastPathComponent]) };
+            let exe_path = if url == nil { String::new() } else { read(msg_send![url, path]) };
+            let policy: isize = msg_send![app, activationPolicy];
+            apps.push(App {
+                pid,
+                name: read(msg_send![app, localizedName]),
+                bundle: read(msg_send![app, bundleIdentifier]),
+                exe,
+                exe_path,
+                regular: policy == 0,
+            });
+        }
+    }
+    // 带界面的排前面：同名时（比如 Electron 的辅助进程）优先命中真正开着窗口的那个。
+    apps.sort_by_key(|a| !a.regular);
+    let eq = |s: &str| !s.is_empty() && s.to_lowercase() == lw;
+    let found = |a: &App, via: &'static str| AppMatch { pid: a.pid, name: a.name.clone(), bundle: a.bundle.clone(), exe: a.exe_path.clone(), via };
+    if let Some(a) = apps.iter().find(|a| {
+        eq(&a.name) || eq(&a.bundle) || eq(a.bundle.rsplit('.').next().unwrap_or("")) || eq(&a.exe)
+    }) {
+        return Ok(found(a, "name"));
+    }
+    let windows = crate::system::window_titles();
+    for exact in [true, false] {
+        if let Some(w) = windows.iter().find(|w| {
+            let t = w.title.to_lowercase();
+            !t.is_empty() && if exact { t == lw } else { t.contains(&lw) }
+        }) {
+            if let Some(a) = apps.iter().find(|a| a.pid == w.pid) {
+                return Ok(found(a, "window_title"));
+            }
+            return Ok(AppMatch { pid: w.pid, name: w.owner.clone(), bundle: String::new(), exe: String::new(), via: "window_title" });
+        }
+    }
+    if let Some(a) = apps.iter().find(|a| {
+        a.name.to_lowercase().contains(&lw) || a.bundle.to_lowercase().contains(&lw) || a.exe.to_lowercase().contains(&lw)
+    }) {
+        return Ok(found(a, "substring"));
+    }
+    let mut candidates: Vec<String> = Vec::new();
+    for a in apps.iter().filter(|a| a.regular) {
+        let titles: Vec<&str> = windows
+            .iter()
+            .filter(|w| w.pid == a.pid && !w.title.is_empty() && w.title != a.name)
+            .map(|w| w.title.as_str())
+            .take(3)
+            .collect();
+        if windows.iter().any(|w| w.pid == a.pid) {
+            candidates.push(if titles.is_empty() { a.name.clone() } else { format!("{}（{}）", a.name, titles.join(" / ")) });
+        }
+        if candidates.len() >= 14 {
+            break;
+        }
+    }
+    Err(candidates)
+}
+
+
 pub fn name_of(pid: i32) -> Option<String> {
     use cocoa::base::{id, nil};
     use objc::{class, msg_send, sel, sel_impl};
@@ -643,53 +967,8 @@ pub fn name_of(pid: i32) -> Option<String> {
 
 /// 按应用名找进程号。window.restore 要用，和 macos.rs 里那个是同一件事。
 pub fn pid_of(title: &str) -> Option<i32> {
-    use cocoa::base::{id, nil};
-    use objc::{class, msg_send, sel, sel_impl};
-    // localizedName **是本地化的**：中文系统上 Finder 叫「访达」、Terminal 叫「终端」。
-    // 只比它的话，模型说 "Finder" 永远找不到——实测本机就是这样，而失败长得像
-    // 「这个应用没在跑」。所以三样都比：显示名、bundle id、以及 bundle id 的最后一段
-    // （com.apple.finder → finder，正好等于英文可执行名的小写）。
-    let want = title.trim();
-    if want.is_empty() {
-        return None;
-    }
-    let lw = want.to_lowercase();
-    unsafe {
-        let workspace: id = msg_send![class!(NSWorkspace), sharedWorkspace];
-        let apps: id = msg_send![workspace, runningApplications];
-        let count: usize = msg_send![apps, count];
-        let read = |obj: id| -> String {
-            if obj == nil {
-                return String::new();
-            }
-            let ptr: *const i8 = msg_send![obj, UTF8String];
-            if ptr.is_null() {
-                return String::new();
-            }
-            std::ffi::CStr::from_ptr(ptr).to_string_lossy().into_owned()
-        };
-        let mut fallback: Option<i32> = None;
-        for i in 0..count {
-            let app: id = msg_send![apps, objectAtIndex: i];
-            let name = read(msg_send![app, localizedName]);
-            let bundle = read(msg_send![app, bundleIdentifier]);
-            let short = bundle.rsplit('.').next().unwrap_or("").to_string();
-            let pid: i32 = msg_send![app, processIdentifier];
-            if pid <= 0 {
-                continue;
-            }
-            if name == want || short.eq_ignore_ascii_case(want) {
-                return Some(pid); // 精确命中优先于子串命中
-            }
-            if fallback.is_none()
-                && (name.to_lowercase().contains(&lw)
-                    || bundle.to_lowercase().contains(&lw))
-            {
-                fallback = Some(pid);
-            }
-        }
-        fallback
-    }
+    // 和 resolve_app 是同一条规则：读屏解析到谁、动作就打谁，两边不许各认各的。
+    resolve_app(title).ok().map(|m| m.pid)
 }
 
 /// 最小化 / 还原某个应用的窗口。
@@ -699,6 +978,44 @@ pub fn pid_of(title: &str) -> Option<i32> {
 /// 模型照着调必然报错。而 AX 侧本来就有 AXMinimized 这个可写属性，几行就能实现。
 ///
 /// 按应用名匹配（和 window.activate 一致），只动第一个尺寸够大的窗口。
+/// 把 pid 的某扇窗口（标题含 query，不分大小写）提到最前。应用切到前台只保证它的**某个**窗口在前，
+/// 模型点名的那扇可能还压在同一应用的别的窗口下面。找不到匹配的窗口就什么都不做（返回 false）。
+pub fn raise_window(pid: i32, query: &str) -> bool {
+    let lw = query.trim().to_lowercase();
+    if lw.is_empty() {
+        return false;
+    }
+    unsafe {
+        let app = AXUIElementCreateApplication(pid);
+        if app.is_null() {
+            return false;
+        }
+        AXUIElementSetMessagingTimeout(app, 1.0);
+        let key = CFString::new("AXWindows");
+        let mut raw: CFTypeRef = ptr::null();
+        let mut raised = false;
+        if AXUIElementCopyAttributeValue(app, key.as_concrete_TypeRef(), &mut raw) == 0 && !raw.is_null() {
+            let arr = raw as CFArrayRef;
+            let n = CFArrayGetCount(arr);
+            for i in 0..n {
+                let w = CFArrayGetValueAtIndex(arr, i) as AXUIElementRef;
+                if w.is_null() {
+                    continue;
+                }
+                let title = attr_string(w, "AXTitle").unwrap_or_default().to_lowercase();
+                if !title.is_empty() && title.contains(&lw) {
+                    let action = CFString::new("AXRaise");
+                    raised = AXUIElementPerformAction(w, action.as_concrete_TypeRef()) == 0;
+                    break;
+                }
+            }
+            CFRelease(raw);
+        }
+        CFRelease(app as CFTypeRef);
+        raised
+    }
+}
+
 pub fn set_minimized(pid: i32, minimized: bool) -> Result<String, String> {
     unsafe {
         let app = AXUIElementCreateApplication(pid);

@@ -138,6 +138,7 @@ if (new Set(names).size !== names.length) {
 const GROUPS = [
   // create_project 建的是一整个项目目录，属于文件操作。不列进来会掉进末尾那个
   // `?? "Knowledge"` 兜底桶——那个桶的语义是"没归到类的"，不是"知识类工具"。
+  ["Office documents", /^office_(write|edit|read)$/],
   ["Files", /^(read_file|write_file|edit_file|multi_edit|list_dir|create_dir|create_project|copy_path|move_path|delete_path|format_file|read_logs|download_file)$/],
   // Searching YOUR repository, kept apart from the research lookups below.
   ["Code search", /^(search|find_files|semantic_search|find_symbol|search_tools|deep_search|sourcegraph_search)$/],
@@ -145,7 +146,7 @@ const GROUPS = [
   ["Git & GitHub", /^(git_|gh_|gitlab_|gitee_|codeberg_)/],
   ["Terminal & system", /^(run_cmd|run_in_terminal|read_terminal|list_terminals|stop_terminal|debug_control|system|worktree|docker_compose_up|background_monitor)$/],
   ["Agents", /^(run_subagent|await_subagent|spawn_multiple_agents|run_worker|research_project|generate_wiki|update_plan|ask_user|recall_conversation|remember)$/],
-  ["Web & browser", /^(browser|web_fetch|web_search|http_request|tor_request|screenshot|read_screen|ui_click|automation|computer|capture_|decode_qr|remote|start_demo|stop_demo)/],
+  ["Web & browser", /^(browser|web_fetch|web_search|http_request|screenshot|read_screen|ui_click|automation|computer|capture_|remote|start_demo|stop_demo)/],
   ["Design & media", /^(design_|learn_design|generate_(image|3d|sound|music|voice|motion|texture)|auto_rig|search_game_assets|download_asset|game_scaffold|web_scaffold|visual_compare|preview_choices|iconify_search|color_search)/],
   ["Data", /^(db_query|openapi_parser|performance_profile|live_environment|realtime_news_feed|current_time|local_discovery)/],
   ["Deploy", /^(deploy_site)$/],

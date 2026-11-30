@@ -1,4 +1,4 @@
-// Mr. Day One — problem matchers.
+// OpenLumind — problem matchers.
 //
 // Turns raw compiler/linter output captured from a task run into structured
 // diagnostics the editor can render in the Problems panel and as inline

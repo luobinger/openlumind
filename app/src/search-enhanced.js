@@ -1,5 +1,5 @@
 /**
- * Enhanced Search System for Mr. Day One
+ * Enhanced Search System for OpenLumind
  * 
  * Features:
  * - Real-time incremental search with debounce

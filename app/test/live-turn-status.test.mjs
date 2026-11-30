@@ -1,4 +1,6 @@
-// 实时状态条的「等待上游首字节 / 接收中」必须说的是**当前这一轮**。
+// 实时状态条的轮次/重试信息与「接收中」必须说的是**当前这一轮**。
+// 「等待上游首字节」那句 2026-09-07 按所有者要求撤掉：等首字节时只留「第 N 轮 / 重试 #N」这类
+// 有信息量的字，没有就不加——思考卡本身已经在说明还在等。
 //
 // 这两个标签原来读的是任务级首次事件（timeline.firstModelProgressAt / firstVisibleAt），
 // 而这两个字段只在第一次有值时写入。于是第一轮首显之后它们永远非空，两个分支从第二轮起
@@ -49,9 +51,11 @@ const timelineOf = (...turns) => ({
   turns,
 });
 
-test("第一轮：请求已发出、上游还没开口时说明在等首字节", () => {
+test("第一轮：请求已发出、上游还没开口时不再喊「等待上游首字节」", () => {
   const tl = timelineOf(turn());
-  assert.match(line({ elapsedMs: 8000, timeline: tl, live: true }), /等待上游首字节/);
+  const text = line({ elapsedMs: 8000, timeline: tl, live: true });
+  assert.doesNotMatch(text, /等待上游首字节|等待/, "那句话所有者要求撤掉");
+  assert.match(text, /8000ms/, "秒表照旧在");
 });
 
 test("第一轮：开始收了但还没画出来时说「接收中」", () => {
@@ -69,8 +73,9 @@ test("第二轮起同样要说话——这正是原来整条静默的地方", ()
   const tl = timelineOf(first, second);
   assert.notEqual(tl.firstModelProgressAt, null, "任务级字段确实已经有值了（旧判据据此永远沉默）");
   const text = line({ elapsedMs: 30000, timeline: tl, live: true });
-  assert.match(text, /等待上游首字节/, "第二轮卡在上游不开口，界面必须说出来");
+  assert.doesNotMatch(text, /等待上游首字节/);
   assert.match(text, /第 2 轮/, "多轮时要指明是哪一轮在等");
+  assert.doesNotMatch(text, /第 2 轮 ·\s*$|· *<\/span>/, "轮次后面不许挂一个悬空的分隔点");
 });
 
 test("第二轮开始收内容但这一轮还没出字时是「接收中」", () => {
@@ -86,7 +91,7 @@ test("物理重试要标出来：用户看到的不是一次长等待，而是�
   const first = turn({ stepIndex: 1, firstProgressAt: T0 + 800, firstVisibleAt: T0 + 900, endedAt: T0 + 1000 });
   const text = line({ elapsedMs: 60000, timeline: timelineOf(first, t), live: true });
   assert.match(text, /重试 #3/);
-  assert.match(text, /等待上游首字节/);
+  assert.doesNotMatch(text, /等待上游首字节/);
 });
 
 test("轮次都结束了（正在跑工具）就不加标签——工具卡自己在转", () => {
@@ -106,21 +111,23 @@ test("并行子体和主轮同时未结束时，说的是主轮", () => {
   const main = turn({ stepIndex: 4, kind: "main" });
   const sub = turn({ stepIndex: 5, kind: "subagent", startedAt: T0 + 100, requestStartedAt: T0 + 100, firstProgressAt: T0 + 200 });
   const text = line({ elapsedMs: 20000, timeline: timelineOf(main, sub), live: true });
-  assert.match(text, /等待上游首字节/, "主轮还在等首字节，就报主轮");
-  assert.doesNotMatch(text, /子体/);
+  assert.match(text, /第 4 轮/, "主轮还在等首字节，就报主轮");
+  assert.doesNotMatch(text, /子体|等待上游首字节/);
 });
 
 test("只有子体在跑时如实说是子体，不冒充第 N 轮", () => {
   const done = turn({ stepIndex: 1, firstProgressAt: T0 + 800, firstVisibleAt: T0 + 900, endedAt: T0 + 1000 });
   const sub = turn({ stepIndex: 2, kind: "subagent", startedAt: T0 + 3000, requestStartedAt: T0 + 3000 });
   const text = line({ elapsedMs: 20000, timeline: timelineOf(done, sub), live: true });
-  assert.match(text, /子体 · 等待上游首字节/);
+  assert.match(text, /子体/); assert.doesNotMatch(text, /等待上游首字节|子体 ·/);
 });
 
-test("还没开过任何一轮时退回任务级判据（首轮开跑前的等待照样有字）", () => {
+test("还没开过任何一轮时退回任务级判据：等首字节不加标签，开始收了才说「接收中」", () => {
   const tl = { startedAt: T0, firstModelProgressAt: null, firstVisibleAt: null, turns: [] };
-  assert.match(line({ elapsedMs: 3000, timeline: tl, live: true }), /等待上游首字节/);
-  assert.match(line({ elapsedMs: 3000, timeline: null, live: true }), /等待上游首字节/);
+  assert.doesNotMatch(line({ elapsedMs: 3000, timeline: tl, live: true }), /等待上游首字节|接收中/);
+  assert.doesNotMatch(line({ elapsedMs: 3000, timeline: null, live: true }), /等待上游首字节/);
+  const receiving = { startedAt: T0, firstModelProgressAt: T0 + 500, firstVisibleAt: null, turns: [] };
+  assert.match(line({ elapsedMs: 3000, timeline: receiving, live: true }), /接收中/);
 });
 
 // 「模型 24s / 首显 24s」从行内撤下 —— 但只是换出口，不是丢数据。
@@ -145,12 +152,12 @@ test("收尾（非 live）不加等待标签，且行内不再显示「模型 / 
   // 20302（实时）/20442（收尾）任一处的 el.title 被顺手删掉，上面三条照样全绿而两个数彻底消失。
   assert.ok((SRC.match(/el\.title = _turnStatsTitle\(/g) || []).length >= 2,
     "tooltip 没挂在渲染出口上了——行内已经撤下，这两个数就彻底看不到了");
-  // 等待期间必须照样说话：firstProgressMs / firstVisibleMs 两个 const 还是那条退路的判据，
+  // 那条退路还在：firstProgressMs / firstVisibleMs 两个 const 仍是判据（开始收了就说「接收中」），
   // 别顺手一起删干净了。startedAt 不能是 0——Number(null) === 0 会让 _timelineElapsed 返回 0
   // 而不是 null，这条退路永远进不去，断言就成了摆设。
   assert.match(line({ elapsedMs: 3000, live: true,
-    timeline: { startedAt: T0, firstModelProgressAt: null, firstVisibleAt: null, turns: [] } }),
-    /等待上游首字节/);
+    timeline: { startedAt: T0, firstModelProgressAt: T0 + 400, firstVisibleAt: null, turns: [] } }),
+    /接收中/);
 });
 
 test("判据不再是任务级首次事件", () => {
@@ -174,4 +181,78 @@ test("判据不再是任务级首次事件", () => {
     "逐轮判定里不许再读任务级首次事件——那正是第二轮起整条静默的原因");
   // 这个函数必须继续自包含：它被单独取出来跑，引入新 helper 会当场 ReferenceError。
   assert.doesNotMatch(liveBlock, /_timelineElapsed\(/, "逐轮判据直接看字段是否为空即可");
+});
+
+// 实时费用要把「缓存命中」和「没命中」分别算清楚。
+//
+// 关键不变量：**拆出来的几项必须精确加回服务端结算的总额**。做法是按单价权重去摊那个
+// 总额，而不是拿单价另算一份——真正扣费的是 compute_cost 的 `usd * 100 * rate`，中间那个
+// 线路 rate 倍率和运行期目录单价客户端都复现不了，另算必然对不上，用户就会看到
+// 「四项相加 ≠ 总额」。摊开则 rate 和单位在比值里约掉，天然自洽。
+test("费用拆解按单价权重摊开，几项精确加回总额", () => {
+  const cents = [];
+  const title = load("_turnStatsTitle", {
+    _fmtElapsed: (ms) => `${ms}ms`,
+    _tokenShort: (n) => String(n),
+    // 记录每一次格式化的金额，用来验加总
+    _dispUsd: (c, d = 2) => { cents.push(Number(c) || 0); return "$" + (Number(c) / 663).toFixed(d); },
+    _MICHAEL_RAW_CENTS_PER_CREDIT_USD: 663,
+  });
+  const out = title({ elapsedMs: 5000, settlement: {
+    costCents: 298, usageReported: true, promptTokens: 53253, completionTokens: 4025,
+    cachedTokens: 46080, cacheCreationTokens: 0, settledTurns: 1, reportedTurns: 1,
+    promptIncludesCached: true,
+    prices: { in: 0.27, out: 1.10, cacheRead: 0.0123, cacheWrite: 0 },
+  }});
+  assert.match(out, /命中\/未命中分别算/, "没有出费用拆解");
+  assert.match(out, /cache HIT .*若未命中要 .*省下/, "没说清命中省了多少");
+  // **必须验真实渲染出来的那几个数**，不能在测试里把不变量重算一遍——重算的话，
+  // 生产代码改成「按单价另算一份」照样绿（实测过，那正是恒真守卫）。
+  const total = Number(out.match(/Credit cost: \$([0-9.]+)/)?.[1]);
+  // 只取每行 `→ $x` 那一个（括号里的「若未命中要/省下」不是份额，不参与加总）
+  const parts = [...out.matchAll(/·[^\n]*?→ \$([0-9.]+)/g)].map((m) => Number(m[1]));
+  assert.ok(parts.length >= 3, `只解析到 ${parts.length} 项份额`);
+  const sum = parts.reduce((a, b) => a + b, 0);
+  assert.ok(Math.abs(sum - total) < 0.005,
+    `拆出来的几项加不回总额：${parts.join(" + ")} = ${sum.toFixed(3)}，总额 ${total}`);
+});
+
+test("网关没下发缓存单价时不推算，宁可不显示", () => {
+  const title = load("_turnStatsTitle", {
+    _fmtElapsed: (ms) => `${ms}ms`, _tokenShort: (n) => String(n),
+    _dispUsd: (c, d = 2) => "$" + (Number(c) / 663).toFixed(d),
+    _MICHAEL_RAW_CENTS_PER_CREDIT_USD: 663,
+  });
+  const out = title({ elapsedMs: 1000, settlement: {
+    costCents: 100, usageReported: true, promptTokens: 10000, completionTokens: 100,
+    cachedTokens: 5000, cacheCreationTokens: 0, settledTurns: 1, reportedTurns: 1,
+    promptIncludesCached: true,
+    prices: { in: 0.27, out: 1.10, cacheRead: 0, cacheWrite: 0 }, // 缓存单价缺失
+  }});
+  assert.doesNotMatch(out, /命中\/未命中分别算/,
+    "缓存单价没下发却还是把拆解印出来了 —— 那等于按 0.1× 推算，实测偏一半");
+});
+
+// 缓存单价 0 有两种意思，必须分开：下发过的 0 = 这条线路不计缓存费（照实显示 $0）；
+// 压根没下发 = 不知道（整段不出）。混成一个 0 会两个方向都骗人。
+test("线路不计缓存费时照实显示 $0，而不是当成「不知道」藏起来", () => {
+  const title = load("_turnStatsTitle", {
+    _fmtElapsed: (ms) => `${ms}ms`, _tokenShort: (n) => String(n),
+    _dispUsd: (c, d = 2) => "$" + (Number(c) / 663).toFixed(d),
+    _MICHAEL_RAW_CENTS_PER_CREDIT_USD: 663,
+  });
+  const base = {
+    costCents: 298, usageReported: true, promptTokens: 53253, completionTokens: 4025,
+    cachedTokens: 46080, cacheCreationTokens: 0, settledTurns: 1, reportedTurns: 1,
+    promptIncludesCached: true,
+  };
+  // 下发过、且是 0 → 免费线路：出拆解，并写明不计缓存费
+  const free = title({ elapsedMs: 1000, settlement: { ...base,
+    prices: { in: 0.27, out: 1.10, cacheRead: 0, cacheWrite: 0, cacheKnown: true } } });
+  assert.match(free, /命中\/未命中分别算/, "免费线路把整段藏起来了");
+  assert.match(free, /此线路不计缓存费/, "没说明这条线路不计缓存费");
+  // 没下发 → 不知道：不出拆解，也绝不按 0.1× 推算
+  const unknown = title({ elapsedMs: 1000, settlement: { ...base,
+    prices: { in: 0.27, out: 1.10, cacheRead: 0, cacheWrite: 0 } } });
+  assert.doesNotMatch(unknown, /命中\/未命中分别算/, "单价未下发却还是把拆解印出来了");
 });

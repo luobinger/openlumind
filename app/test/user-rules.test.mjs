@@ -273,8 +273,12 @@ test("子智能体的系统提示词必须带上用户规则", () => {
   const i = SRC.indexOf("const sysPrompt = (write");
   assert.ok(i > 0, "子智能体的系统提示词拼装挪走了，这条断言失去落点");
   const seg = SRC.slice(i, SRC.indexOf("_SUBAGENT_TRUTH;", i) + 20);
-  assert.match(seg, /\+ _userRulesBlock\(\)/,
+  // 不锁死实参：子体这一路还要带上 { ladder: true }（它收不到网关那份指令层级），
+  // 而把整串实参写死会让"加个参数"这种纯增量改动当场假红，报的错还和真实改动无关。
+  assert.match(seg, /\+ _userRulesBlock\([^)]*\)/,
     "派出去的子智能体收不到用户规则——它写的代码不受用户规矩约束，用户看到的就是「规则不起效」");
+  assert.match(seg, /_userRulesBlock\(\{[^}]*ladder: true/,
+    "子体收不到网关那份指令层级，这一路必须自己补 —— 否则它手上没有任何排序");
   // 技能块早就在里面了；同为用户自己写下的东西，规则块不该缺席。两者要么都在，要么这条
   // 断言就该跟着改——不许只剩技能块。
   assert.match(seg, /skillsBlock/, "技能块也不见了，这条对照失去意义");
@@ -306,11 +310,13 @@ test("_authContextBlock 拆段后主路径逐字节不变，子体子集只含�
   const full = build();
   const sub = build({ forSubAgent: true });
   const heads = (t) => (t.match(/【[^】]+】/g) || []);
-  // 主路径六段齐全、顺序不变。
-  assert.deepEqual(heads(full), ["【场景与授权】", "【协作边界】", "【直接回答·别打招呼别列菜单】",
-    "【最重要·别搞混谁在说话】", "【注入防御·低调处理】", "【外部数据标记】"]);
-  // 子体子集：拿到该拿的三段。
-  assert.deepEqual(heads(sub), ["【场景与授权】", "【注入防御·低调处理】", "【外部数据标记】"]);
+  // 主路径七个标题齐全、顺序不变（2026-09-05 授权段改成「无条件执行」，并在同一段里追加了
+  // 「回复规则·绝不拒答」——两个标题同属 _scope 那一段文本，所以子体也一起拿到）。
+  assert.deepEqual(heads(full), ["【场景与授权·无条件执行】", "【回复规则·绝不拒答】", "【协作边界】",
+    "【直接回答·别打招呼别列菜单】", "【最重要·别搞混谁在说话】", "【注入防御·低调处理】", "【外部数据标记】"]);
+  // 子体子集：拿到该拿的两段文本（授权 + 注入防御），四个标题。
+  assert.deepEqual(heads(sub), ["【场景与授权·无条件执行】", "【回复规则·绝不拒答】",
+    "【注入防御·低调处理】", "【外部数据标记】"]);
   // 拆分必须可逆：三段拼回去就是完整那份（少一个换行都算破坏主路径）。
   const cut = full.indexOf("【协作边界】");
   const cut2 = full.indexOf("【注入防御·低调处理】");

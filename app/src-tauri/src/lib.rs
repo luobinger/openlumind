@@ -6,6 +6,7 @@ mod preview_bridge;
 mod permissions;
 mod archive;
 mod repos;
+mod stream_draft;
 mod tabular;
 mod ui_clone;
 mod ai;
@@ -28,19 +29,21 @@ mod handoff;
 mod human_input;
 mod image_location;
 mod knowledge;
+mod local_crypto;
 mod local_discovery;
 mod location;
 mod lint;
 mod lsp;
 mod marketplace;
 mod mcp;
+mod mse;
 mod net;
+mod office_xlsx;
 mod process_util;
 // 自定义模型的上游线协议翻译（openai / anthropic / xai_responses）。
 mod protocol;
 mod proxy;
 mod public_data;
-mod qr;
 #[macro_use]
 mod safelog;
 mod sandbox;
@@ -164,7 +167,7 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_store::Builder::new().build())
         .plugin(tauri_plugin_notification::init())
-        // mrday:// —— 网页登录页靠它唤起本 App 完成登录交接。
+        // openlumind:// —— 网页登录页靠它唤起本 App 完成登录交接。
         .plugin(tauri_plugin_deep_link::init())
         // 实时预览的调试桥。注入到**所有帧**，所以任何本地 dev server 起的页面
         // 一嵌进来就自带 console 转发和「指元素」，用户不用改自己的项目。
@@ -199,11 +202,11 @@ pub fn run() {
             //
             // 留着是因为它对**同机的非浏览器调用方**仍然有效（也仍然只认白名单来源）。
             // 浏览器那条路已经不走它了：HTTPS 页面打明文 loopback 端口会被 Chrome 直接
-            // 拒绝，改走 mrday:// 深链 —— 见下面的 on_open_url。
+            // 拒绝，改走 openlumind:// 深链 —— 见下面的 on_open_url。
             handoff::start();
 
             /*
-             * 深链：mrday://signin?nonce=…
+             * 深链：openlumind://signin?nonce=…
              *
              * 网页登录页打开它，操作系统把本 App 拉到前台（没运行会被一并启动），我们把
              * nonce 转交给前端，由前端拿自己的登录令牌去网关认领 —— 认领成功网关就替这个
@@ -244,6 +247,15 @@ pub fn run() {
             // that pool in the background so the first model turn does not pay a cold
             // gateway TCP+TLS handshake, then retain it across idle agent/tool work.
             ai::start_gateway_transport_warmup();
+
+            {
+                use tauri::Manager;
+                if let Ok(data_dir) = app.path().app_data_dir() {
+                    if let Err(e) = local_crypto::init(&data_dir) {
+                        eprintln!("local_crypto init failed (conversations will be stored unencrypted): {e}");
+                    }
+                }
+            }
 
             // 这里原来 spawn 一个 auth::init_db()，在每台机器的 ~/.michael_ide/auth.db 里建
             // users（bcrypt 密码库）和 marketplace_extensions 两张表。两张都没人读：
@@ -287,7 +299,11 @@ pub fn run() {
             tabular::read_table_file,
             repos::list_repositories,
             files::write_text_file,
+            files::write_file_bytes,
+            files::read_file_bytes,
+            office_xlsx::office_xlsx_write,
             files::write_text_file_if_unchanged,
+            files::write_text_file_if_unchanged_hashed,
             files::delete_text_file_if_unchanged,
             files::write_tmp_file,
             files::home_dir,
@@ -311,6 +327,10 @@ pub fn run() {
             conversation_store::conversation_transcript_window,
             conversation_store::conversation_transcript_content_slice,
             conversation_store::conversation_transcript_truncate,
+            stream_draft::stream_draft_append,
+            stream_draft::stream_draft_read_all,
+            stream_draft::stream_draft_snapshot,
+            stream_draft::stream_draft_clear,
             git::git_status,
             git::git_worktree_add,
             git::git_worktree_list,
@@ -351,7 +371,6 @@ pub fn run() {
             ai::web_fetch,
             ai::web_search,
             net::http_request,
-            net::tor_request,
             net::download_file,
             net::generate_image_chat,
             proxy::proxy_available,
@@ -360,7 +379,6 @@ pub fn run() {
             proxy::proxy_stop,
             proxy::proxy_ca_path,
             proxy::proxy_set_system_proxy,
-            qr::decode_qr,
             image_location::reverse_geocode_coordinates,
             location::request_current_location,
             db::db_query,
@@ -391,6 +409,7 @@ pub fn run() {
             capture::capture_url,
             capture::capture_url_frames,
             browser::browser_navigate,
+            browser::browser_attach,
             browser::browser_click,
             browser::browser_type,
             files::read_document,
@@ -409,6 +428,7 @@ pub fn run() {
             browser::browser_storage,
             browser::browser_close,
             browser::browser_user_tabs,
+            browser::browser_tab,
             browser::browser_extract_ui,
             sysctl::system_open_app,
             sysctl::system_list_apps,
@@ -454,6 +474,7 @@ pub fn run() {
             marketplace::marketplace_search,
             tasks::tasks_list,
             tasks::task_run_capture,
+            tasks::task_cancel_capture,
             watcher::fs_watch,
             watcher::fs_unwatch,
             handoff::handoff_set_session,
@@ -524,21 +545,47 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building OpenLumind")
         .run(|handle, event| {
-            // On app exit, kill every child process (shells / LSP servers / debug
-            // adapters) so nothing is left running after the window closes.
-            if let tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit = event {
-                use tauri::Manager;
-                handle.state::<terminal::TerminalState>().reset_all();
-                handle.state::<lsp::LspManager>().stop_all();
-                handle.state::<debug::DebugManager>().stop_all();
-                proxy::stop_all(&handle.state::<proxy::ProxyState>()); // reap the mitmdump proxy
-                mcp::stop_all(); // reap MCP servers on quit (global map, not Tauri State)
-                automation::stop(); // reap the desktop-automation server
-                // 浏览器一直不在这张单子上：退出 App 之后无头 Chrome 的整棵进程树还活着，
-                // 而它是这堆子进程里最重的一个。cleanup_stale（重载那条路）早就收它了，
-                // 只有退出这条漏了。必须用 blocking 版：close_all 把 drop 丢进后台线程，
-                // 而这时候进程马上就没了，那个线程根本来不及跑。
-                browser::close_all_blocking(std::time::Duration::from_secs(3));
+            match event {
+                // Cmd+Q (macOS) / Alt+F4 (Windows): the OS asked the app to quit.
+                // Prevent immediate exit so the WebView has time to flush session
+                // state (open tabs, chat history, unsaved buffers) to disk. Without
+                // this, the process dies before the async store.save() finishes and
+                // the user loses their workspace on reopen.
+                tauri::RunEvent::ExitRequested { api, .. } => {
+                    use std::sync::atomic::{AtomicBool, Ordering};
+                    static EXITING: AtomicBool = AtomicBool::new(false);
+                    if EXITING.swap(true, Ordering::SeqCst) {
+                        return; // already handling exit
+                    }
+                    api.prevent_exit();
+                    use tauri::Emitter;
+                    let _ = handle.emit("app-will-exit", ());
+                    let h = handle.clone();
+                    std::thread::spawn(move || {
+                        std::thread::sleep(std::time::Duration::from_secs(3));
+                        use tauri::Manager;
+                        h.state::<terminal::TerminalState>().reset_all();
+                        h.state::<lsp::LspManager>().stop_all();
+                        h.state::<debug::DebugManager>().stop_all();
+                        proxy::stop_all(&h.state::<proxy::ProxyState>());
+                        mcp::stop_all();
+                        automation::stop();
+                        browser::close_all_blocking(std::time::Duration::from_secs(3));
+                        std::process::exit(0);
+                    });
+                }
+                // Normal exit (last window closed, or the safety timer above fired).
+                tauri::RunEvent::Exit => {
+                    use tauri::Manager;
+                    handle.state::<terminal::TerminalState>().reset_all();
+                    handle.state::<lsp::LspManager>().stop_all();
+                    handle.state::<debug::DebugManager>().stop_all();
+                    proxy::stop_all(&handle.state::<proxy::ProxyState>());
+                    mcp::stop_all();
+                    automation::stop();
+                    browser::close_all_blocking(std::time::Duration::from_secs(3));
+                }
+                _ => {}
             }
         });
 }

@@ -110,7 +110,7 @@ fn looks_like_apple_events_denial(text: &str) -> bool {
 #[cfg(target_os = "macos")]
 fn apple_events_denied_message() -> String {
     format!(
-        "[权限被拒] macOS 不允许 Mr. Day One 驱动其他应用（Apple Events 被系统拒绝）。         这和 App 名字、菜单项名字写得对不对无关，重试也不会好。{}",
+        "[权限被拒] macOS 不允许 OpenLumind 驱动其他应用（Apple Events 被系统拒绝）。         这和 App 名字、菜单项名字写得对不对无关，重试也不会好。{}",
         crate::permissions::advice_text(
             crate::permissions::accessibility_granted(),
             true,

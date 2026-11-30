@@ -219,16 +219,22 @@ test("画像旗标 domain_<name>：目录名的 `-` 换成 `_`，只在 domain �
 
 test("领域旗标跟着会话级单调并集走，和其它旗标同一条路", () => {
   const stable = load("_sessionStableSemanticProfile");
+  // 裁决还没落定的会话，请求头最前面多一位 unjudged（不粘：模型判过就没了）——网关据此兜底挂工程块。
   const session = {};
   assert.equal(stable(session, semanticProfile({ applies: true, domain: "finance" })),
-    "2.5:engineering,domain_finance");
+    "2.5:unjudged,engineering,domain_finance");
   // 第二轮换了话题、旗标算不出来了，并集也不许把它丢掉——粘性是这套画像的既有设计
   // （丢了就等于每轮重写请求头的第 0 字节，把整条缓存前缀作废）。
   assert.equal(stable(session, semanticProfile({ applies: true })),
-    "2.5:engineering,domain_finance");
+    "2.5:unjudged,engineering,domain_finance");
   // 新领域是并进去，不是替换。
   assert.equal(stable(session, semanticProfile({ domain: "security" })),
+    "2.5:unjudged,engineering,domain_finance,domain_security");
+  // 模型裁决落定：unjudged 消失，且它从不进粘性并集。
+  session._semanticProfileFromModel = true;
+  assert.equal(stable(session, semanticProfile({ domain: "security" })),
     "2.5:engineering,domain_finance,domain_security");
+  assert.ok(!session._semanticProfileFlags.includes("unjudged"), "unjudged 不许粘进会话并集");
 });
 
 test("裁决提示词必须把 domain 讲清楚并出现在输出形状里，否则模型永远不会填它", () => {
@@ -241,7 +247,9 @@ test("裁决提示词必须把 domain 讲清楚并出现在输出形状里，否
   for (const name of ["healthcare", "reverse-engineering", "michael-design"]) {
     assert.ok(ask.slice(0, 4000).includes(name), `domain 的枚举说明里缺 ${name}`);
   }
-  const shapes = [...SRC.matchAll(/"designMode":"michael_design_2_5_existing"[^}]*/g)].map((m) => m[0]);
+  // 定位锚是工程对象的开头，不是示例里某个字段的取值：示例 2026-09-06 改成了中性形状
+  // （designMode none / solo），弱模型照抄示例时抄到的才不是整套设计律。
+  const shapes = [...SRC.matchAll(/"engineering":\{"projectState":"existing","deliverySurface":"[^}]*/g)].map((m) => m[0]);
   assert.ok(shapes.length >= 2, `只找到 ${shapes.length} 份输出形状——合成那份和拆问工程半那份都要有`);
   for (const shape of shapes) {
     assert.match(shape, /"domain":"/, "有一份输出形状里没有 domain，模型照着它输出就永远不带这个字段");

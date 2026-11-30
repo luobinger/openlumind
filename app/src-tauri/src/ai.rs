@@ -88,6 +88,20 @@ static HTTP: LazyLock<reqwest::Client> = LazyLock::new(|| {
         .unwrap_or_else(|_| reqwest::Client::new())
 });
 
+/// 桌面端 MSE 加密客户端。网关地址是固定的，所以 pin 列表在编译时就定好。
+/// 密文流到了，封它的那个会话却已经不在本地（在途中被轮换或作废）。
+///
+/// 这里只回**码**，不回措辞。理由不是洁癖：客户端二进制里的中文既进不了 JS 那套字符串
+/// 剥离、也没法按语言换——日文用户会看到一句中文。措辞在 main.js 的 _nativeErrorText 里，
+/// 三语各一份。棘轮见 test/rust-agent-text.test.mjs。
+const MSE_SESSION_GONE: &str = "[MSE_SESSION_GONE]";
+
+static MSE: LazyLock<crate::mse::MseClient> = LazyLock::new(|| {
+    crate::mse::MseClient::new(vec![])
+});
+
+const GATEWAY_BASE: &str = "http://127.0.0.1:8787";
+
 async fn warm_gateway_transport_once(client: &reqwest::Client, url: &str) {
     let _ = client
         .head(url)
@@ -96,12 +110,23 @@ async fn warm_gateway_transport_once(client: &reqwest::Client, url: &str) {
         .await;
 }
 
+/// 判断一个 base_url 是不是指向我们自己的网关。
+fn is_our_gateway(base_url: &str) -> bool {
+    base_url.contains("127.0.0.1:8787") || base_url.contains("mrday.one/v1")
+}
+
 /// Warm and retain the desktop AI client's own gateway connection. Frontend
 /// fetches use WebKit's separate pool, so they cannot prepay this TCP+TLS setup.
 pub(crate) fn start_gateway_transport_warmup() {
     tauri::async_runtime::spawn(async {
         loop {
             warm_gateway_transport_once(&HTTP, MICHAEL_GATEWAY_HEALTH_URL).await;
+            // 顺便建立/续期 MSE 会话。
+            if !MSE.is_active() {
+                if let Err(e) = MSE.establish(&HTTP, GATEWAY_BASE).await {
+                    tracing::warn!("MSE establish: {e}");
+                }
+            }
             tokio::time::sleep(GATEWAY_TRANSPORT_KEEPALIVE_INTERVAL).await;
         }
     });
@@ -234,6 +259,13 @@ pub struct AiConfig {
     /// byte-for-byte unchanged behavior.
     #[serde(default)]
     pub ide_mode: Option<String>,
+    /// 辅助调用（意图裁决 / 快通道这类只要几百 token JSON 的小请求）向网关报身份，这里转成
+    /// `x-ide-aux` 头；网关据此关掉推理、不抬 max_tokens。JS 那个请求头构建器只管网页端，
+    /// 桌面端每一个请求头都在 with_ide_headers 里造——漏了这一位，桌面端就只能靠网关按
+    /// max_tokens 猜（网关 is_ide_aux_request 的预算表），而输入框预热那一发没有 run id，
+    /// 猜不出来。
+    #[serde(default)]
+    pub ide_aux: Option<String>,
     /// 用户在模型卡片上选中的上下文窗口（token）。目录查不到窗口的模型在客户端和网关**两边**
     /// 都退回同一个猜测（128k），于是那个滑块拖了不算数。把选中的值原样带过去，网关的压缩
     /// 就按它切 —— 用户的原话是"我想调到用哪个就用哪个"。
@@ -286,6 +318,9 @@ pub struct AiConfig {
     pub ide_timezone: Option<String>,
     #[serde(default)]
     pub ide_utc_offset_minutes: Option<i16>,
+    /// 上一次失败的出口 ID。重试/续传时回发给网关，让它避开刚断掉的那个出口。
+    #[serde(default)]
+    pub avoid_endpoint: Option<String>,
 }
 
 /// Streamed back to the frontend over a Tauri channel as the model responds.
@@ -346,6 +381,19 @@ pub enum AiEvent {
     FinishReason {
         reason: String,
     },
+    /// 思考块的签名（网关配好对的不透明数据）。前端原样存进这一轮的助手消息，下一轮
+    /// 原样回发 —— 没有它，模型每调一次工具就看不见自己上一轮的推理。
+    ///
+    /// **不解析、不合并、不当正文渲染**：签名签的是它自己那段思考文字，拼接或裁剪
+    /// 任何一样都会让它对不上，上游判 400。
+    ReasoningBlocks {
+        blocks: Vec<serde_json::Value>,
+    },
+    /// 拒答理由（`stop_details{type,category,explanation}`）。`finish_reason` 只说
+    /// 「被内容策略挡了」，这里说为什么 —— 否则用户看到的只是一次空回复。
+    StopDetails {
+        details: serde_json::Value,
+    },
     Done,
     /// Token accounting from the final stream chunk — lets the UI show how much of
     /// the prompt was served from cache (the payoff of the prompt-cache work).
@@ -374,6 +422,10 @@ pub enum AiEvent {
     },
     Error {
         message: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        endpoint: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        retry_elsewhere: Option<bool>,
     },
 }
 
@@ -567,6 +619,19 @@ async fn read_ai_error_body_cancellable(
 /// 是 8~40 秒，`first_upstream_chunk_after_headers_ms` 恒为 0，正是这个形状。改成 SSE 之后
 /// 首字节由上游边生成边发，同一批调用的等待肉眼可见地短。
 ///
+/// MSE 解密后的事件块里提取 data 载荷。解密出的内容是上游原始的 SSE 事件块
+/// （如 `data: {...}\n\n`），需要剥掉 `data:` 前缀拿到里面的 JSON。
+fn extract_mse_inner_data(plaintext: &[u8]) -> Result<String, String> {
+    let text =
+        std::str::from_utf8(plaintext).map_err(|_| "MSE: 解密后不是有效 UTF-8".to_string())?;
+    for line in text.lines() {
+        if let Some(inner) = line.trim().strip_prefix("data:") {
+            return Ok(inner.trim().to_string());
+        }
+    }
+    Ok(text.trim().to_string())
+}
+
 /// 两种帧都要认：走 OpenAI 形状的中转发 `choices[0].delta.content`，走原生 Anthropic 的
 /// 发 `content_block_delta` + `delta.text`（网关对 Claude 路由用的就是后者）。只认一种，
 /// 另一种就会拼出空字符串——而且不报错，表现成"模型什么都没回"。
@@ -577,9 +642,32 @@ async fn read_sse_text(
 ) -> Result<(String, String), String> {
     use futures_util::StreamExt;
     let deadline = Instant::now() + timeout;
+    // 判据只看响应头：头在 = body 就是密文，必须解得开，解不开要**响地失败**。
+    // 原来还 && 了 MSE.is_active()——会话在请求发出到响应回来之间被换掉时它照样为真（拿新密钥
+    // 解旧帧，一样失败），被 invalidate() 清空时它为假（于是把密文当明文 JSON 解析、整条流被
+    // 静默丢掉）。会话按 sid 找，见 mse.rs 的 Sessions。
+    let mse_stream = response.headers().get("x-mse-stream").is_some();
+    let mse_sid: Option<String> = response
+        .headers()
+        .get("x-mse-sid")
+        .and_then(|v| v.to_str().ok())
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty());
+    if mse_stream && !MSE.can_open_sse(mse_sid.as_deref()) {
+        return Err(MSE_SESSION_GONE.to_string());
+    }
+    let mse_req_seq: u64 = if mse_stream {
+        response
+            .headers()
+            .get("x-mse-seq")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0)
+    } else {
+        0
+    };
+    let mut mse_frame: u64 = 0;
     let mut stream = response.bytes_stream();
-    // 按**原始字节**攒，不按解码后的字符串：一个多字节 UTF-8 字符可能被切在两个网络包
-    // 之间，逐包解码会把它变成 �。SSE 以 '\n' 分行，而这个字节不会出现在多字节序列内部。
     let mut buf: Vec<u8> = Vec::new();
     let mut out = String::new();
     let mut saw_done = false;
@@ -623,12 +711,34 @@ async fn read_sse_text(
                 continue;
             };
             let data = data.trim();
+            // MSE: 外层 data 行是密文帧，先解开再拿到上游原本的 JSON。
+            let mse_inner;
+            let data = if mse_stream {
+                match MSE.open_sse_frame(mse_sid.as_deref(), data, mse_frame, mse_req_seq) {
+                    Ok(plaintext) => {
+                        mse_frame += 1;
+                        if crate::mse::MseClient::is_eos(&plaintext) {
+                            saw_done = true;
+                            break;
+                        }
+                        mse_inner = extract_mse_inner_data(&plaintext)?;
+                        mse_inner.as_str()
+                    }
+                    Err(e) => return Err(format!("MSE: 帧解密失败: {e}")),
+                }
+            } else {
+                data
+            };
             if data == "[DONE]" {
                 saw_done = true;
                 break;
             }
+            // read_sse_text 是**纯文本**读取器（辅助调用、标题生成这类），这里没有工具调用，
+            // 一个坏帧最多少一段字。跳过是对的——中转商发的 `data: OPENROUTER PROCESSING`
+            // 这类纯文本心跳也走这条。带工具调用的主流式在另一个函数里，那里坏帧必须报错，
+            // 理由见那一处：参数少半截的工具调用会真的写到磁盘上。
             let Ok(v) = serde_json::from_str::<serde_json::Value>(data) else {
-                continue; // 心跳/注释/半截帧：跳过，别把整轮判失败
+                continue;
             };
             if let Some(fr) = v["choices"][0]["finish_reason"].as_str() {
                 if !fr.is_empty() {
@@ -863,6 +973,16 @@ fn with_ide_headers(rb: reqwest::RequestBuilder, config: &AiConfig) -> reqwest::
     if let Some(m) = config.ide_mode.as_deref().filter(|s| !s.is_empty()) {
         rb = rb.header("x-ide-mode", m);
     }
+    // 辅助调用的身份标记。值是客户端自己定的短枚举（intent / fastroute …），按 run id 同一套
+    // 字符集过滤，别的形状一律不发——网关只看有没有这个头。
+    if let Some(aux) = config.ide_aux.as_deref().filter(|value| {
+        (1..=32).contains(&value.len())
+            && value
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+    }) {
+        rb = rb.header("x-ide-aux", aux);
+    }
     if let Some(t) = config.ide_tools.as_deref().filter(|s| !s.is_empty()) {
         rb = rb.header("x-ide-tools", t);
     }
@@ -906,6 +1026,14 @@ fn with_ide_headers(rb: reqwest::RequestBuilder, config: &AiConfig) -> reqwest::
         .filter(|offset| (-840..=840).contains(offset))
     {
         rb = rb.header("x-ide-utc-offset-minutes", offset.to_string());
+    }
+    if let Some(ep) = config
+        .avoid_endpoint
+        .as_deref()
+        .map(str::trim)
+        .filter(|v| !v.is_empty() && v.len() <= 64)
+    {
+        rb = rb.header("x-ide-avoid-endpoint", ep);
     }
     rb
 }
@@ -978,14 +1106,82 @@ async fn post_chat_once(
         return Err(CANCELLED_AI_REQUEST.to_string());
     }
     let deadline = ResponseHeadersDeadline::new(Instant::now(), response_headers_timeout);
+
+    // 走我们网关且 MSE 会话可用 → 密文请求。
+    if is_our_gateway(&config.base_url) && MSE.is_active() {
+        let path = url
+            .find("//")
+            .and_then(|i| url[i + 2..].find('/').map(|j| &url[i + 2 + j..]))
+            .unwrap_or("/v1/chat/completions");
+
+        match MSE.seal_request("POST", path, payload, None) {
+            Ok((mse_headers, sealed_body)) => {
+                let mut request = with_response_deadline_header(
+                    with_ide_headers(client.post(url).bearer_auth(&config.api_key), config),
+                    deadline,
+                );
+                for (name, value) in crate::protocol::extra_auth_headers(
+                    crate::protocol::Wire::of(config.protocol.as_deref()),
+                    &config.api_key,
+                ) {
+                    request = request.header(name, value);
+                }
+                for (name, value) in &mse_headers {
+                    request = request.header(name.as_str(), value.as_str());
+                }
+                request = request
+                    .header("content-type", "application/mse-sealed")
+                    .body(sealed_body);
+                match send_with_response_headers_deadline(request, deadline, cancel).await {
+                    Ok(resp) if resp.status() == reqwest::StatusCode::CONFLICT => {
+                        tracing::warn!("MSE: 服务端返回 409 (rekey)，重新建立会话并加密重试");
+                        MSE.invalidate();
+                        if let Err(e) = MSE.establish(client, GATEWAY_BASE).await {
+                            return Err(format!("MSE re-establish failed after rekey: {e}"));
+                        }
+                        // 会话已刷新，重新走一遍加密发送
+                    }
+                    other => return other,
+                }
+            }
+            Err(e) => {
+                tracing::warn!("MSE seal failed: {e}");
+                return Err(format!("MSE seal failed: {e}"));
+            }
+        }
+        // 409 rekey 之后走到这里：用新会话重新加密发送
+        let path2 = url
+            .find("//")
+            .and_then(|i| url[i + 2..].find('/').map(|j| &url[i + 2 + j..]))
+            .unwrap_or("/v1/chat/completions");
+        match MSE.seal_request("POST", path2, payload, None) {
+            Ok((mse_headers, sealed_body)) => {
+                let mut request = with_response_deadline_header(
+                    with_ide_headers(client.post(url).bearer_auth(&config.api_key), config),
+                    deadline,
+                );
+                for (name, value) in crate::protocol::extra_auth_headers(
+                    crate::protocol::Wire::of(config.protocol.as_deref()),
+                    &config.api_key,
+                ) {
+                    request = request.header(name, value);
+                }
+                for (name, value) in &mse_headers {
+                    request = request.header(name.as_str(), value.as_str());
+                }
+                request = request
+                    .header("content-type", "application/mse-sealed")
+                    .body(sealed_body);
+                return send_with_response_headers_deadline(request, deadline, cancel).await;
+            }
+            Err(e) => return Err(format!("MSE seal retry failed: {e}")),
+        }
+    }
+
     let mut request = with_response_deadline_header(
         with_ide_headers(client.post(url).bearer_auth(&config.api_key), config),
         deadline,
     );
-    // 协议要求的**附加**鉴权头。OpenAI（默认，含全部存量自定义模型）返回空表 ——
-    // 上面那行 `.bearer_auth()` 一个字节不动，请求逐字节和以前相同。
-    // Anthropic 要 x-api-key + anthropic-version：少了后者是硬 400，而只发
-    // Authorization 会让认 anthropic 口径的中转报「密钥被拒」，看着像密钥坏了。
     for (name, value) in crate::protocol::extra_auth_headers(
         crate::protocol::Wire::of(config.protocol.as_deref()),
         &config.api_key,
@@ -1337,11 +1533,56 @@ fn reasoning_text_from_delta(delta: &serde_json::Value) -> Option<String> {
 /// so the client has exactly one set of values to reason about. Anthropic's native
 /// stream reports `max_tokens` / `end_turn` / `tool_use` / `stop_sequence`; everything
 /// OpenAI-compatible already uses the target vocabulary and passes through unchanged.
+/// 传输层断流时给用户看的那句话 —— **带上真实原因**。
+///
+/// # 在这之前它是个常量
+///
+/// 原来这里写作 `Ok(Some(Err(_e))) => { ... "连接中断（网络波动）" ... }`：`_e` 绑定
+/// 之后一次都没有被使用，文案是写死的。于是三件完全不同的事在界面上同形：
+///
+/// · 上游把流掐了（网关侧会记 `流中途断掉，客户端还连着`，真实原因只进它自己的日志）；
+/// · 桌面端到网关这一跳自己断了（跨境链路上常见）；
+/// · 网关主动中止了响应体（协议校验没过时它就是这么做的）。
+///
+/// 用户报「老是断线」的时候，产品里**没有任何字段**能告诉他断在哪一段 —— 这正是
+/// 排查这类问题最费时间的地方。线上实测过：同一秒里网关日志写着
+/// `OpenAI upstream stream ended without terminal data: [DONE]`，而用户看到的是
+/// 「网络波动」。
+///
+/// # 两条约束
+///
+/// · **「连接中断」这几个字不能改。** 客户端的可重试判据和断点续传判据都按这几个词
+///   匹配（`ide/src/agent/ai-errors.js` 的正则、`main.js` 的分支）。改掉它们，续传
+///   会静默失效 —— 那正是这个仓库记过的一次事故。
+/// · **不回显地址和密钥。** reqwest 的错误里可能带完整 URL，而自定义端点允许把密钥
+///   写在查询串里。所以带 `://` 或 `key=`/`token=` 的词整个剥掉。
+fn stream_break_message(err: &dyn std::fmt::Display) -> String {
+    let raw = err.to_string();
+    let safe = raw
+        .split_whitespace()
+        .filter(|w| {
+            let l = w.to_ascii_lowercase();
+            !l.contains("://") && !l.contains("key=") && !l.contains("token=") && !l.contains("@")
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
+    let detail: String = safe.trim().chars().take(160).collect();
+    if detail.is_empty() {
+        "连接中断（网络波动），已保留生成的部分。".to_string()
+    } else {
+        format!("连接中断（网络波动），已保留生成的部分。原因：{detail}")
+    }
+}
+
 fn normalize_finish_reason(raw: &str) -> &str {
     match raw {
         "max_tokens" => "length",
         "end_turn" | "stop_sequence" => "stop",
         "tool_use" => "tool_calls",
+        // 安全分类器拒答（HTTP 200，Opus 4.7+ / Opus 5 / Fable 5.x 都会产生）。
+        // 折成 "stop" 的话，它和「模型正常答完但一个字没说」逐字节不可分 —— 客户端
+        // 的空输出兜底会把同一次拒答自动重开两轮，用户付三次钱，而且理由始终不可见。
+        "refusal" => "content_filter",
         other => other,
     }
 }
@@ -1380,16 +1621,17 @@ mod ide_header_tests {
 
     fn config() -> AiConfig {
         AiConfig {
-            // BYO 网关三件套：测试构造器补齐，否则 --tests 编译报 E0063
-            byo_base: None,
-            byo_key: None,
-            byo_proto: None,
             base_url: "https://example.invalid/v1".into(),
             api_key: "test".into(),
             model: "test-model".into(),
             max_tokens: None,
             temperature: None,
             protocol: None,
+            // 自带上游那三个：加字段时**必须**同步这里，否则 lib test 整个编不过
+            // （文件里上一条注释说的就是同一个坑，这已经是第二次了）。
+            byo_base: None,
+            byo_key: None,
+            byo_proto: None,
             // 上一次给 AiConfig 加字段时没跟上，HEAD 的 lib test 整个编不过。
             ide_context_window: None,
             ide_session_id: None,
@@ -1407,6 +1649,7 @@ mod ide_header_tests {
             ide_step_index: None,
             ide_step_kind: None,
             ide_mode: Some("agent".into()),
+            ide_aux: None,
             ide_tools: None,
             ide_semantic_profile: Some("2.5:engineering,design,existing_project".into()),
             ide_region: None,
@@ -1415,6 +1658,7 @@ mod ide_header_tests {
             mc_prefix_covered: None,
             ide_timezone: Some("America/Los_Angeles".into()),
             ide_utc_offset_minutes: Some(-420),
+            avoid_endpoint: None,
         }
     }
 
@@ -1767,16 +2011,17 @@ mod stream_timeout_tests {
 
     fn config(reasoning_effort: Option<&str>, thinking_budget: Option<u32>) -> AiConfig {
         AiConfig {
-            // BYO 网关三件套：测试构造器补齐，否则 --tests 编译报 E0063
-            byo_base: None,
-            byo_key: None,
-            byo_proto: None,
             base_url: "https://example.invalid/v1".into(),
             api_key: "test".into(),
             model: "test-model".into(),
             max_tokens: None,
             temperature: None,
             protocol: None,
+            // 自带上游那三个：加字段时**必须**同步这里，否则 lib test 整个编不过
+            // （文件里上一条注释说的就是同一个坑，这已经是第二次了）。
+            byo_base: None,
+            byo_key: None,
+            byo_proto: None,
             // 上一次给 AiConfig 加字段时没跟上，HEAD 的 lib test 整个编不过。
             ide_context_window: None,
             ide_session_id: None,
@@ -1794,6 +2039,7 @@ mod stream_timeout_tests {
             ide_step_index: None,
             ide_step_kind: None,
             ide_mode: None,
+            ide_aux: None,
             ide_tools: None,
             ide_semantic_profile: None,
             ide_region: None,
@@ -1802,6 +2048,7 @@ mod stream_timeout_tests {
             mc_prefix_covered: None,
             ide_timezone: None,
             ide_utc_offset_minutes: None,
+            avoid_endpoint: None,
         }
     }
 
@@ -2549,6 +2796,39 @@ mod stream_timeout_tests {
     }
 
     #[test]
+    /// 断流的真实原因必须跟到用户眼前，而且不能带出地址和密钥。
+    #[test]
+    fn a_stream_break_says_what_actually_broke() {
+        struct E(String);
+        impl std::fmt::Display for E {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                write!(f, "{}", self.0)
+            }
+        }
+        let msg = |t: &str| super::stream_break_message(&E(t.to_string()));
+
+        let m = msg("error decoding response body: unexpected EOF");
+        assert!(m.contains("unexpected EOF"), "真实原因又被丢掉了：{m}");
+        // 这几个字是客户端可重试/续传判据的匹配依据，改掉会让续传静默失效。
+        assert!(m.contains("连接中断"), "去掉「连接中断」会让断点续传认不出这一类：{m}");
+        assert!(m.contains("已保留生成的部分"), "少了这句用户会以为内容没了");
+
+        // 地址和密钥一个字都不许回显 —— 自定义端点允许把密钥写在查询串里。
+        let leaky = msg("error sending request for url https://relay.example/v1/messages?key=sk-abc123");
+        assert!(!leaky.contains("sk-abc123"), "密钥被回显了：{leaky}");
+        assert!(!leaky.contains("relay.example"), "上游地址被回显了：{leaky}");
+        assert!(leaky.contains("error sending request"), "剥得太狠，原因也没了：{leaky}");
+
+        // 空错误退回原来那句，不留一个孤零零的「原因：」。
+        let empty = msg("");
+        assert!(!empty.contains("原因"), "空错误不该拼出一个空的原因：{empty}");
+        assert!(empty.contains("连接中断"));
+
+        // 超长错误要截断，别把一整段上游报文塞进气泡。
+        let long = msg(&"x".repeat(4000));
+        assert!(long.chars().count() < 220, "没截断：{} 字", long.chars().count());
+    }
+
     fn finish_reasons_are_normalized_onto_one_vocabulary() {
         // Anthropic native -> OpenAI spelling
         assert_eq!(normalize_finish_reason("max_tokens"), "length");
@@ -3093,6 +3373,31 @@ mod stream_timeout_tests {
         assert_eq!(strip(unknown), baseline);
     }
 
+    /// 坏帧要报错，**中转商的纯文本帧不能跟着一起报错**——这是同一个判据的另一半。
+    /// 部分中转（DeepSeek 系列尤甚）会夹 `data: OPENROUTER PROCESSING` 这类状态行；
+    /// 把它们也当成坏帧的话，走这些线路的每一个请求都会当场失败。
+    #[tokio::test]
+    async fn plain_text_relay_frames_are_skipped_not_treated_as_corruption() {
+        let good = serde_json::json!({"choices": [{"delta": {"content": "ok"}}]});
+        let body = format!(
+            "data: OPENROUTER PROCESSING\n\ndata: keep-alive\n\ndata: {good}\n\ndata: [DONE]\n\n"
+        )
+        .into_bytes();
+
+        let (result, events) = run_raw_sse_body(body).await;
+
+        assert!(result.is_ok(), "纯文本帧被当成坏帧了：{result:?}");
+        let kinds = non_metric_kinds(&events);
+        assert!(
+            !kinds.iter().any(|k| k == "error"),
+            "纯文本帧报了错：{kinds:?}"
+        );
+        assert!(
+            kinds.iter().any(|k| k == "done"),
+            "整条流没有正常收尾：{kinds:?}"
+        );
+    }
+
     #[tokio::test]
     async fn malformed_json_before_done_rejects_complete_tool_argument_prefix() {
         let arguments = r#"{"path":"src/main.js","content":"prefix"}"#;
@@ -3227,6 +3532,8 @@ async fn ai_chat_inner(
             // 也不要把一个残缺的请求发出去换回一句上游的通用 400。
             let _ = on_event.send(AiEvent::Error {
                 message: message.clone(),
+                endpoint: None,
+                retry_elsewhere: None,
             });
             return Err(message);
         }
@@ -3252,10 +3559,17 @@ async fn ai_chat_inner(
     };
     if !resp.status().is_success() {
         let status = resp.status();
+        let retry_elsewhere = resp
+            .headers()
+            .get("x-mide-retry-elsewhere")
+            .and_then(|v| v.to_str().ok())
+            .map(|v| v == "1");
         let text = read_ai_error_body(resp).await;
         let message = format_ai_http_error(status, &text);
         let _ = on_event.send(AiEvent::Error {
             message: message.clone(),
+            endpoint: None,
+            retry_elsewhere,
         });
         return Err(message);
     }
@@ -3287,6 +3601,41 @@ async fn ai_chat_inner(
             });
         }
     }
+
+    let gateway_endpoint: Option<String> = resp
+        .headers()
+        .get("x-mide-endpoint")
+        .and_then(|v| v.to_str().ok())
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty());
+
+    // 同上：只看头，会话按 sid 找（mse.rs 的 Sessions）。
+    let mse_stream = resp.headers().get("x-mse-stream").is_some();
+    let mse_sid: Option<String> = resp
+        .headers()
+        .get("x-mse-sid")
+        .and_then(|v| v.to_str().ok())
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty());
+    if mse_stream && !MSE.can_open_sse(mse_sid.as_deref()) {
+        let message = MSE_SESSION_GONE.to_string();
+        let _ = on_event.send(AiEvent::Error {
+            message: message.clone(),
+            endpoint: gateway_endpoint.clone(),
+            retry_elsewhere: None,
+        });
+        return Err(message);
+    }
+    let mse_req_seq: u64 = if mse_stream {
+        resp.headers()
+            .get("x-mse-seq")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0)
+    } else {
+        0
+    };
+    let mut mse_frame: u64 = 0;
 
     let mut stream = resp.bytes_stream();
     // Accumulate RAW BYTES, not lossily-decoded strings: a multibyte UTF-8 char
@@ -3328,6 +3677,8 @@ async fn ai_chat_inner(
         let Some(remaining) = progress.remaining(Instant::now()) else {
             let _ = on_event.send(AiEvent::Error {
                 message: progress.error_message(Instant::now()),
+                endpoint: gateway_endpoint.clone(),
+                retry_elsewhere: None,
             });
             let _ = on_event.send(AiEvent::Done);
             return Ok(());
@@ -3338,9 +3689,11 @@ async fn ai_chat_inner(
             // A mid-stream read error means the connection dropped partway (common
             // on cross-border / lossy links — "error decoding response body"). Keep
             // what we've already streamed and end the turn gracefully.
-            Ok(Some(Err(_e))) => {
+            Ok(Some(Err(e))) => {
                 let _ = on_event.send(AiEvent::Error {
-                    message: "连接中断（网络波动），已保留生成的部分。".to_string(),
+                    message: stream_break_message(&e),
+                    endpoint: gateway_endpoint.clone(),
+                    retry_elsewhere: None,
                 });
                 let _ = on_event.send(AiEvent::Done);
                 return Ok(());
@@ -3352,6 +3705,8 @@ async fn ai_chat_inner(
                 let message = INCOMPLETE_SSE_STREAM_ERROR.to_string();
                 let _ = on_event.send(AiEvent::Error {
                     message: message.clone(),
+                    endpoint: gateway_endpoint.clone(),
+                    retry_elsewhere: None,
                 });
                 return Err(message);
             }
@@ -3359,6 +3714,8 @@ async fn ai_chat_inner(
                 if progress.remaining(Instant::now()).is_none() {
                     let _ = on_event.send(AiEvent::Error {
                         message: progress.error_message(Instant::now()),
+                        endpoint: gateway_endpoint.clone(),
+                        retry_elsewhere: None,
                     });
                     let _ = on_event.send(AiEvent::Done);
                     return Ok(());
@@ -3409,6 +3766,8 @@ async fn ai_chat_inner(
                     let message = format!("AI stream contains invalid UTF-8 SSE data: {error}");
                     let _ = on_event.send(AiEvent::Error {
                         message: message.clone(),
+                        endpoint: gateway_endpoint.clone(),
+                        retry_elsewhere: None,
                     });
                     return Err(message);
                 }
@@ -3417,7 +3776,39 @@ async fn ai_chat_inner(
                 continue;
             };
             let data = data.trim();
-            progress.record_activity(Instant::now()); // 真正的 data 帧才算上游开始流式输出
+            progress.record_activity(Instant::now());
+            // MSE: 外层 data 行是密文帧，先解开再拿到上游原本的 JSON。
+            let mse_inner;
+            let data = if mse_stream {
+                match MSE.open_sse_frame(mse_sid.as_deref(), data, mse_frame, mse_req_seq) {
+                    Ok(plaintext) => {
+                        mse_frame += 1;
+                        if crate::mse::MseClient::is_eos(&plaintext) {
+                            send_stream_metric(
+                                &on_event,
+                                stream_started,
+                                "done",
+                                Some(raw_stream_bytes),
+                            );
+                            let _ = on_event.send(AiEvent::Done);
+                            return Ok(());
+                        }
+                        mse_inner = extract_mse_inner_data(&plaintext)?;
+                        mse_inner.as_str()
+                    }
+                    Err(e) => {
+                        let message = format!("MSE: 帧解密失败: {e}");
+                        let _ = on_event.send(AiEvent::Error {
+                            message: message.clone(),
+                            endpoint: gateway_endpoint.clone(),
+                            retry_elsewhere: None,
+                        });
+                        return Err(message);
+                    }
+                }
+            } else {
+                data
+            };
             if data == "[DONE]" {
                 send_stream_metric(&on_event, stream_started, "done", Some(raw_stream_bytes));
                 let _ = on_event.send(AiEvent::Done);
@@ -3429,11 +3820,36 @@ async fn ai_chat_inner(
             let v = match serde_json::from_str::<serde_json::Value>(data) {
                 Ok(value) => value,
                 Err(error) => {
-                    let message = format!("AI stream contains malformed SSE JSON: {error}");
-                    let _ = on_event.send(AiEvent::Error {
-                        message: message.clone(),
-                    });
-                    return Err(message);
+                    // 解析不了的帧分两种，后果差得很远，判据是**它想不想当 JSON**：
+                    //
+                    //  · 纯文本帧（`data: OPENROUTER PROCESSING` 这类状态行 / 心跳，部分中转
+                    //    尤其 DeepSeek 系列会夹）：本来就不承载内容，跳过，整条流照旧。
+                    //  · `{` 或 `[` 开头却解析失败：这是一个**被截断或损坏的帧**。行是按 `\n`
+                    //    切出来的完整一行，而合法 JSON 的字符串里不会有裸换行——所以它不是
+                    //    "还没传完"，是真的坏了。
+                    //
+                    // 这里原来两种一起跳。后果不是少一段字：这条路上攒着**工具调用的参数**，
+                    // 坏帧一丢、后面的 [DONE] 照收，整轮以成功收场，而模型带着**少了后半截的
+                    // 参数**去执行——write_file 会把一份截断的文件真写到磁盘上，屏幕上没有
+                    // 任何异样。「跳过和不跳过有区别吗」——区别是一份假的成功。
+                    // （纯文本读取器 read_sse_text 那条路没有工具调用，仍然一律跳过。）
+                    if data.starts_with('{') || data.starts_with('[') {
+                        let message =
+                            format!("上游发来一个残缺的数据帧（malformed SSE JSON）：{error}");
+                        // 先发事件再回 Err：Err 只回给调用方，界面上那条错误是靠事件出来的。
+                        // 少了这一句，用户看到的是一轮**安静地什么都没发生**。
+                        let _ = on_event.send(AiEvent::Error {
+                            message: message.clone(),
+                            endpoint: gateway_endpoint.clone(),
+                            retry_elsewhere: None,
+                        });
+                        return Err(message);
+                    }
+                    tracing::warn!(
+                        data = data,
+                        "skipping non-JSON SSE frame: {error}"
+                    );
+                    continue;
                 }
             };
             // ── 上游线协议翻译 ───────────────────────────────────────────────
@@ -3457,6 +3873,8 @@ async fn ai_chat_inner(
                     Err(message) => {
                         let _ = on_event.send(AiEvent::Error {
                             message: message.clone(),
+                            endpoint: gateway_endpoint.clone(),
+                            retry_elsewhere: None,
                         });
                         return Err(message);
                     }
@@ -3613,6 +4031,29 @@ async fn ai_chat_inner(
                     }
                     _ => {}
                 }
+                // 网关在中止响应体**之前**会先发一帧带真实原因的 error 事件。
+                //
+                // 没有它的时候，客户端拿到的只是一个传输层错误，界面上一律显示成
+                // 「连接中断（网络波动）」—— 而真正的原因（上游的流没有终止标记就结束、
+                // 工具参数被掐断、协议校验没过）只留在网关自己的日志里。用户报「老是
+                // 断线」时，产品里没有任何字段能定位断在哪一段。
+                //
+                // 认得出它就直接把原因交出去。后面紧跟着的传输层错误照常到来，
+                // 那条路的兜底文案仍然在，这里只是把「有原因」的那一种提前说清楚。
+                if let Some(msg) = v
+                    .pointer("/error/message")
+                    .and_then(|m| m.as_str())
+                    .filter(|m| !m.trim().is_empty())
+                {
+                    let side = v["error"]["where"].as_str().unwrap_or("upstream");
+                    let side = if side == "gateway" { "网关" } else { "上游" };
+                    let _ = on_event.send(AiEvent::Error {
+                        message: format!("连接中断（{side}把这次响应截断了），已保留生成的部分。原因：{msg}"),
+                        endpoint: gateway_endpoint.clone(),
+                        retry_elsewhere: None,
+                    });
+                    continue;
+                }
                 let delta = &v["choices"][0]["delta"];
                 if progress.record_delta(delta, Instant::now()) && !sent_first_progress_metric {
                     sent_first_progress_metric = true;
@@ -3642,6 +4083,18 @@ async fn ai_chat_inner(
                         let _ = on_event.send(AiEvent::Reasoning { delta: rt });
                     }
                 }
+                if let Some(blocks) = delta["reasoning_blocks"].as_array() {
+                    if !blocks.is_empty() {
+                        let _ = on_event.send(AiEvent::ReasoningBlocks {
+                            blocks: blocks.clone(),
+                        });
+                    }
+                }
+                if let Some(details) = delta.get("stop_details").filter(|d| !d.is_null()) {
+                    let _ = on_event.send(AiEvent::StopDetails {
+                        details: details.clone(),
+                    });
+                }
                 if let Some(text) = delta["content"].as_str() {
                     if !text.is_empty() {
                         let _ = on_event.send(AiEvent::Token {
@@ -3654,7 +4107,7 @@ async fn ai_chat_inner(
                         let index = match streamed_tool_call_index(tc) {
                             Ok(index) => index,
                             Err(message) => {
-                                let _ = on_event.send(AiEvent::Error { message });
+                                let _ = on_event.send(AiEvent::Error { message, endpoint: gateway_endpoint.clone(), retry_elsewhere: None });
                                 let _ = on_event.send(AiEvent::Done);
                                 return Ok(());
                             }
@@ -3708,6 +4161,8 @@ async fn ai_chat_inner(
         if progress.remaining(Instant::now()).is_none() {
             let _ = on_event.send(AiEvent::Error {
                 message: progress.error_message(Instant::now()),
+                endpoint: gateway_endpoint.clone(),
+                retry_elsewhere: None,
             });
             let _ = on_event.send(AiEvent::Done);
             return Ok(());
@@ -4421,30 +4876,95 @@ async fn ddg_search_multi(q: &str) -> (Vec<(String, String, String)>, Vec<&'stat
         scrape_ddg_lite(q.to_string()),
         scrape_brave(q.to_string()),
     );
-    let sources: [(&'static str, Vec<(String, String, String)>); 5] = [
+    let sources: Vec<(&'static str, Vec<(String, String, String)>)> = vec![
         ("bing", bing),
         ("brave", brave),
         ("google", google),
         ("duckduckgo", ddg),
         ("duckduckgo-lite", lite),
     ];
-    let mut seen = std::collections::HashSet::new();
-    let mut merged = Vec::new();
+    merge_search_sources(sources)
+}
+
+/// 多源合并：**交错**取，不是把第一路的全部放前面。
+///
+/// 实测（2026-09-05，本机）五路里只有 bing、brave 活着（ddg 两路 202 挑战页、google 只回 JS 壳）。
+/// 原来的合并是 bing 全部 → brave 全部，再截 12 条：brave 的头部结果常被挤出去，而两个引擎
+/// 各自的第一名本该都在前面。去重按归一化 URL（见 normalize_result_url）：同一篇文章带不同
+/// 追踪参数、http/https、尾斜杠不再算两条。ok/empty 的顺序保持传入顺序，回执按它报。
+fn merge_search_sources(
+    sources: Vec<(&'static str, Vec<(String, String, String)>)>,
+) -> (Vec<(String, String, String)>, Vec<&'static str>, Vec<&'static str>) {
     let mut ok = Vec::new();
     let mut empty = Vec::new();
+    let mut lists: Vec<std::collections::VecDeque<(String, String, String)>> = Vec::new();
     for (name, rows) in sources {
         if rows.is_empty() {
             empty.push(name);
-            continue;
+        } else {
+            ok.push(name);
+            lists.push(rows.into_iter().collect());
         }
-        ok.push(name);
-        for r in rows {
-            if seen.insert(r.1.clone()) {
-                merged.push(r);
+    }
+    let mut seen = std::collections::HashSet::new();
+    let mut merged = Vec::new();
+    loop {
+        let mut any = false;
+        for list in lists.iter_mut() {
+            if let Some(r) = list.pop_front() {
+                any = true;
+                if seen.insert(normalize_result_url(&r.1)) {
+                    merged.push(r);
+                }
             }
+        }
+        if !any {
+            break;
         }
     }
     (merged, ok, empty)
+}
+
+/// 去重用的 URL 归一化：主机小写、http→https、去 #fragment、去尾斜杠、去追踪参数
+/// （utm_* / fbclid / gclid / msclkid / ref / spm / mc_* 等）。只用于判"是不是同一页"，
+/// 展示给模型的仍是原始 URL。
+fn normalize_result_url(raw: &str) -> String {
+    let mut s = raw.trim().to_string();
+    if let Some(i) = s.find('#') {
+        s.truncate(i);
+    }
+    let scheme_end = s.find("://").map(|i| i + 3).unwrap_or(0);
+    let host_end = s[scheme_end..].find('/').map(|i| scheme_end + i).unwrap_or(s.len());
+    let mut head = s[..host_end].to_lowercase();
+    if let Some(rest) = head.strip_prefix("http://") {
+        head = format!("https://{rest}");
+    }
+    let tail = &s[host_end..];
+    let (path, query) = match tail.find('?') {
+        Some(i) => (&tail[..i], Some(&tail[i + 1..])),
+        None => (tail, None),
+    };
+    let path = path.trim_end_matches('/');
+    let mut kept: Vec<&str> = Vec::new();
+    if let Some(q) = query {
+        for kv in q.split('&') {
+            let k = kv.split('=').next().unwrap_or("").to_ascii_lowercase();
+            let tracking = k.is_empty()
+                || k.starts_with("utm_")
+                || matches!(
+                    k.as_str(),
+                    "fbclid" | "gclid" | "msclkid" | "ref" | "ref_src" | "spm" | "_hsenc" | "_hsmi" | "mc_cid" | "mc_eid" | "igshid" | "yclid"
+                );
+            if !tracking {
+                kept.push(kv);
+            }
+        }
+    }
+    if kept.is_empty() {
+        format!("{head}{path}")
+    } else {
+        format!("{head}{path}?{}", kept.join("&"))
+    }
 }
 
 const SEARCH_UA: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
@@ -5395,5 +5915,45 @@ mod web_search_sources_tests {
             code.contains("空手的那几个是常年被反爬拦着，不是这个词冷门"),
             "没告诉模型空手是常态，它会据此判断「这个话题没资料」"
         );
+    }
+}
+
+#[cfg(test)]
+mod search_merge_tests {
+    use super::{merge_search_sources, normalize_result_url};
+
+    fn row(url: &str) -> (String, String, String) {
+        (url.to_string(), url.to_string(), String::new())
+    }
+
+    #[test]
+    fn 多源交错_每路的第一名都在前面() {
+        let (merged, ok, empty) = merge_search_sources(vec![
+            ("bing", vec![row("https://a.io/1"), row("https://a.io/2"), row("https://a.io/3")]),
+            ("brave", vec![row("https://b.io/1"), row("https://b.io/2")]),
+            ("google", vec![]),
+        ]);
+        let urls: Vec<&str> = merged.iter().map(|r| r.1.as_str()).collect();
+        assert_eq!(urls, ["https://a.io/1", "https://b.io/1", "https://a.io/2", "https://b.io/2", "https://a.io/3"]);
+        assert_eq!(ok, ["bing", "brave"]);
+        assert_eq!(empty, ["google"]);
+    }
+
+    #[test]
+    fn 同一页的不同写法只算一条() {
+        let (merged, _, _) = merge_search_sources(vec![
+            ("bing", vec![row("http://Docs.Example.com/guide/?utm_source=bing&utm_medium=x")]),
+            ("brave", vec![row("https://docs.example.com/guide#intro"), row("https://docs.example.com/guide?page=2")]),
+        ]);
+        let urls: Vec<&str> = merged.iter().map(|r| r.1.as_str()).collect();
+        assert_eq!(urls.len(), 2, "带追踪参数/锚点/尾斜杠/大小写的同一页没去重：{urls:?}");
+        assert!(urls.contains(&"https://docs.example.com/guide?page=2"), "带真实查询参数的是另一页，不能被合掉");
+    }
+
+    #[test]
+    fn 归一化只用于判重_不吞真实参数() {
+        assert_eq!(normalize_result_url("HTTP://Example.com/A/?utm_campaign=z&id=7#x"), "https://example.com/A?id=7");
+        assert_eq!(normalize_result_url("https://example.com/"), "https://example.com");
+        assert_eq!(normalize_result_url(""), "");
     }
 }

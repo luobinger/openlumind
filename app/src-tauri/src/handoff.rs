@@ -1,7 +1,7 @@
 //! Desktop → browser session handoff.
 //!
 //! When the web sign-in page loads, it asks the running desktop app whether anyone is
-//! signed in. If so, "Continue with Mr. Day One" adopts that session instead of making
+//! signed in. If so, "Continue with OpenLumind" adopts that session instead of making
 //! the user retype a password they already typed here.
 //!
 //! Everything below is shaped by one fact: ANY page the user visits can send requests
@@ -33,7 +33,7 @@ use tauri::command;
 /// and a release build running side by side, which is the only realistic collision.
 const PORTS: [u16; 3] = [48821, 48822, 48823];
 
-const ALLOWED_ORIGINS: &[&str] = &["https://openlumind.local"];
+const ALLOWED_ORIGINS: &[&str] = &["http://127.0.0.1:8787"];
 
 /// The marketing site's dev server, so this flow can be worked on locally. Debug
 /// builds only — a shipped app must not vouch for whatever is on a local port.
@@ -270,7 +270,7 @@ mod tests {
     use super::*;
     use std::io::BufReader;
 
-    const GOOD: &str = "https://openlumind.local";
+    const GOOD: &str = "http://127.0.0.1:8787";
 
     /// Drives the real accept loop over a real socket and returns the raw response,
     /// so what is asserted below is the bytes a browser would actually receive.
@@ -306,7 +306,7 @@ mod tests {
         assert!(res.starts_with("HTTP/1.1 200"), "{res}");
         assert!(res.contains(r#""signedIn":false"#), "{res}");
         assert!(
-            res.contains("Access-Control-Allow-Origin: https://openlumind.local"),
+            res.contains("Access-Control-Allow-Origin: http://127.0.0.1:8787"),
             "{res}"
         );
 
@@ -349,7 +349,7 @@ mod tests {
         assert!(res.contains("secret-token"), "{res}");
 
         // --- a page from anywhere else gets nothing --------------------------
-        for hostile in ["https://evil.example", "null", "http://code.mrday.one"] {
+        for hostile in ["https://evil.example", "null", "127.0.0.1:8787"] {
             let res = get_session(port, hostile);
             assert!(
                 res.starts_with("HTTP/1.1 403"),
@@ -428,7 +428,7 @@ mod tests {
 
     #[test]
     fn a_release_build_trusts_only_the_sign_in_page() {
-        assert_eq!(ALLOWED_ORIGINS, &["https://openlumind.local"]);
+        assert_eq!(ALLOWED_ORIGINS, &["http://127.0.0.1:8787"]);
         #[cfg(not(debug_assertions))]
         assert!(
             DEV_ORIGINS.is_empty(),

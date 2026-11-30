@@ -25,7 +25,7 @@ export function Shell() {
             <img className="brandmark" src="/logo.png" alt="" aria-hidden="true" />
           </div>
           <nav className="titlebar__menu" id="menubar" aria-label="Main menu"></nav>
-          <div className="titlebar__title" id="windowTitle">Mr. Day One</div>
+          <div className="titlebar__title" id="windowTitle">OpenLumind</div>
           <div className="titlebar__actions">
             <button id="openFolderBtn" hidden></button>
             <button id="saveBtn" hidden></button>
@@ -283,24 +283,29 @@ export function Shell() {
               <div className="diff-view__body" id="diffBody"></div>
             </div>
             <div className="welcome" id="welcome">
-              <h1 data-i18n="welcome.title">Mr. Day One</h1>
-              <p data-i18n="welcome.desc">A macOS-style editor with a built-in AI assistant. Open a folder, pick a file, and ask the assistant on the right for help.</p>
-              <div className="welcome__actions">
-                <Button size="lg" className="welcome__btn welcome__btn--primary" id="welcomeOpenBtn" type="button">
-                  <svg className="ic"><use href="#i-folder" /></svg>
-                  <span data-i18n="explorer.openBtn">打开文件夹</span>
-                </Button>
+              {/* 正文（含版权行）单独一层、且只有它滚动。
+                  版权行是内容的最后一项，不是固定页脚——钉在盒子底的话它会贴着终端顶边跟着终端上下跑，
+                  看着像是终端的一部分。以前它是 position:absolute 钉底，还会被居中的正文压上去。 */}
+              <div className="welcome__scroll">
+                <h1 data-i18n="welcome.title">OpenLumind</h1>
+                <p data-i18n="welcome.desc">A macOS-style editor with a built-in AI assistant. Open a folder, pick a file, and ask the assistant on the right for help.</p>
+                <div className="welcome__actions">
+                  <Button size="lg" className="welcome__btn welcome__btn--primary" id="welcomeOpenBtn" type="button">
+                    <svg className="ic"><use href="#i-folder" /></svg>
+                    <span data-i18n="explorer.openBtn">打开文件夹</span>
+                  </Button>
+                </div>
+                <div className="welcome__recent" id="welcomeRecent" hidden>
+                  <h3 data-i18n="welcome.recent">最近项目</h3>
+                  <ul className="welcome__recent-list" id="recentList"></ul>
+                </div>
+                <div className="welcome__tips">
+                  <span className="kbd-tip"><kbd>Ctrl</kbd><kbd>O</kbd> <span data-i18n="explorer.openBtn">打开文件夹</span></span>
+                  <span className="kbd-tip"><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>P</kbd> <span data-i18n="menu.commandPalette">命令面板</span></span>
+                  <span className="kbd-tip" data-kbd-combo="enter"><span data-i18n="welcome.tipAsk">询问助手</span></span>
+                </div>
+                <div className="welcome__copyright">© 2026 Digital Bang Intelligence LLC. All rights reserved.</div>
               </div>
-              <div className="welcome__recent" id="welcomeRecent" hidden>
-                <h3 data-i18n="welcome.recent">最近项目</h3>
-                <ul className="welcome__recent-list" id="recentList"></ul>
-              </div>
-              <div className="welcome__tips">
-                <span className="kbd-tip"><kbd>Ctrl</kbd><kbd>O</kbd> <span data-i18n="explorer.openBtn">打开文件夹</span></span>
-                <span className="kbd-tip"><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>P</kbd> <span data-i18n="menu.commandPalette">命令面板</span></span>
-                <span className="kbd-tip" data-kbd-combo="enter"><span data-i18n="welcome.tipAsk">询问助手</span></span>
-              </div>
-              <div className="welcome__copyright">© 2026 Digital Bang Intelligence LLC. All rights reserved.</div>
             </div>
             <div className="problems-panel" id="problemsPanel" hidden>
               <div className="problems-panel__head">
@@ -472,7 +477,7 @@ export function Shell() {
           <div className="sheet__body login-body">
             <button className="login-close" type="button" id="loginCloseBtn">✕</button>
             <div className="login-logo" id="loginLogo"></div>
-            <h2 className="login-title" data-i18n="login.title">欢迎使用 Mr. Day One</h2>
+            <h2 className="login-title" data-i18n="login.title">欢迎使用 OpenLumind</h2>
             {/* Step 1: email */}
             <div className="login-step" id="loginStep1">
               <p className="login-sub" data-i18n="login.subtitle">输入邮箱即可登录，新用户自动创建账号</p>
@@ -503,6 +508,7 @@ export function Shell() {
               </div>
               <Button className="w-full" type="button" id="loginSubmitBtn" data-i18n="login.submit">登录</Button>
               <div className="login-alt">
+                <button className="login-link" type="button" id="loginForgotBtn" data-i18n="login.forgot" hidden>忘记密码？</button>
                 <button className="login-link" type="button" id="loginUseCodeBtn" data-i18n="login.useCode">使用验证码登录</button>
                 <button className="login-link" type="button" id="loginBackBtn" data-i18n="login.back">返回</button>
               </div>

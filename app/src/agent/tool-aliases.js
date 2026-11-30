@@ -29,6 +29,7 @@ export const _TOOL_ALIASES = {
   awaitsubagent: "await_subagent", wait_subagent: "await_subagent", waitsubagent: "await_subagent",
   runworker: "run_worker",
   updateplan: "update_plan", plan: "update_plan", todo: "update_plan", todowrite: "update_plan", todo_write: "update_plan", set_plan: "update_plan", write_todos: "update_plan",
+  loadguide: "load_guide", get_guide: "load_guide", read_guide: "load_guide", fetch_guide: "load_guide", guide: "load_guide",
   readskill: "read_skill", skill: "read_skill", load_skill: "read_skill", use_skill: "read_skill", get_skill: "read_skill", open_skill: "read_skill",
   getdiagnostics: "get_diagnostics", diagnostics: "get_diagnostics", diag: "get_diagnostics", lint: "get_diagnostics", check_errors: "get_diagnostics", get_errors: "get_diagnostics", problems: "get_diagnostics",
   generateimage: "generate_image", genimage: "generate_image", gen_image: "generate_image", image_gen: "generate_image", create_image: "generate_image", make_image: "generate_image", draw_image: "generate_image", text_to_image: "generate_image",
@@ -38,6 +39,9 @@ export const _TOOL_ALIASES = {
   movepath: "move_path", move: "move_path", mv: "move_path", rename: "move_path", rename_file: "move_path", move_file: "move_path",
   copypath: "copy_path", copy: "copy_path", cp: "copy_path", copy_file: "copy_path",
   createdir: "create_dir", mkdir: "create_dir", makedir: "create_dir", make_directory: "create_dir", create_directory: "create_dir", create_folder: "create_dir", makedirs: "create_dir",
+  officewrite: "office_write", write_excel: "office_write", create_excel: "office_write", excel_write: "office_write", write_xlsx: "office_write", create_xlsx: "office_write", create_spreadsheet: "office_write", write_docx: "office_write", create_docx: "office_write", write_word: "office_write", create_word: "office_write", write_pptx: "office_write", create_pptx: "office_write", create_ppt: "office_write", write_ppt: "office_write", create_presentation: "office_write", generate_excel: "office_write", generate_docx: "office_write", generate_pptx: "office_write",
+  officeedit: "office_edit", edit_excel: "office_edit", edit_xlsx: "office_edit", edit_docx: "office_edit", edit_word: "office_edit", edit_pptx: "office_edit", edit_ppt: "office_edit", update_excel: "office_edit", update_xlsx: "office_edit",
+  officeread: "office_read", read_excel: "office_read", read_xlsx: "office_read", read_docx: "office_read", read_word: "office_read", read_pptx: "office_read", read_ppt: "office_read", read_spreadsheet: "office_read",
   downloadfile: "download_file", download: "download_file", wget: "download_file", fetch_file: "download_file", save_url: "download_file",
   formatfile: "format_file", format: "format_file", prettier: "format_file", format_code: "format_file",
   rememberthis: "remember", memorize: "remember", save_memory: "remember", note: "remember", remember_note: "remember", add_memory: "remember",
@@ -45,7 +49,6 @@ export const _TOOL_ALIASES = {
   takescreenshot: "screenshot", take_screenshot: "screenshot", snapshot: "screenshot", screen_shot: "screenshot", capture_screen: "screenshot",
   httprequest: "http_request", http: "http_request", request: "http_request", api_call: "http_request", api_request: "http_request",
   figma_tokens: "figma", figma_design: "figma", figma_inspect: "figma", figma_get: "figma", figma_variables: "figma", figma_image: "figma", figma_export: "figma", figma_to_code: "figma", get_figma: "figma", figma_read: "figma", figma_layout: "figma", figma_theme: "figma", figma_colors: "figma", figjam: "figma",
-  decodeqr: "decode_qr", scan_qr: "decode_qr", scanqr: "decode_qr", read_qr: "decode_qr", qr_decode: "decode_qr", qrcode: "decode_qr", qr: "decode_qr",
   remote_connect: "remote", connect_remote: "remote", remote_dev: "remote", remotedev: "remote",
   app: "system", launch_app: "system", open_app: "system", activate_app: "system", switch_app: "system", app_control: "system", system_control: "system", click_menu: "system", app_menu: "system",
   schedule: "schedule", schedule_task: "schedule", cron: "schedule", set_timer: "schedule", remind: "schedule",
@@ -87,6 +90,19 @@ export const _TOOL_ALIASES = {
   readterminal: "read_terminal", get_terminal_output: "read_terminal", tail_terminal: "read_terminal",
   readlogs: "read_logs", read_log: "read_logs", get_logs: "read_logs", tail_logs: "read_logs", log_reader: "read_logs",
   listterminals: "list_terminals", list_tasks: "list_terminals", running_terminals: "list_terminals",
+  // 生产 30 天回执里模型编出来、归一化落空的名字（model_usage.emitted_tool 对照 tools.json
+  // 逐个跑过 _canonicalToolName）：pwsh 34 次、CheckCommandStatus 14、Task 3、StopCommand 2、
+  // terminate_terminal / get_weather / browser_navigate / browser_action 各 1。落空 = 模型收到
+  // 「未知工具」再重发，一整轮白烧。
+  // 键写成**归一化之后**的形状（小写、CamelCase 已拆成下划线），所以 CheckCommandStatus 在这里
+  // 是 check_command_status。只指向语义无歧义的目标；OpenPreview / job_list 这类没有对应工具的
+  // 故意不写——宁可让模型收到「未知工具 + 最接近的候选」，也不能静默执行错的工具。
+  pwsh: "run_cmd", powershell: "run_cmd", power_shell: "run_cmd", run_code: "run_cmd", execute_code: "run_cmd", code_exec: "run_cmd",
+  check_command_status: "read_terminal", command_status: "read_terminal", get_command_output: "read_terminal", read_command_output: "read_terminal",
+  task: "run_subagent", agent: "run_subagent", dispatch_agent: "run_subagent", spawn_agent: "run_subagent",
+  stop_command: "stop_terminal", terminate_terminal: "stop_terminal", kill_terminal: "stop_terminal", close_terminal: "stop_terminal",
+  get_weather: "live_environment", weather: "live_environment", weather_forecast: "live_environment",
+  browser_navigate: "browser", browser_action: "browser", browser_click: "browser", browser_screenshot: "browser", navigate: "browser", goto: "browser", open_page: "browser", open_browser: "browser",
 };
 
 /** 编辑距离，长度差 >2 直接返回 3（调用方的阈值是 <3，早退省一趟 DP）。 */

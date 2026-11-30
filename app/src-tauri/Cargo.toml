@@ -31,7 +31,7 @@ tauri-plugin-deep-link = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync", "fs", "io-util"] }
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream", "socks", "gzip", "http2", "blocking"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream", "gzip", "http2", "blocking"] }
 chrono = "0.4"
 chrono-tz = "0.10"
 quick-xml = "0.39"
@@ -54,12 +54,17 @@ sqlx = { version = "0.9.0", features = ["runtime-tokio", "sqlite", "json", "mysq
 bcrypt = "0.19.2"
 # /health 挑战应答用（和 automation-framework 侧同一套构造）
 sha2 = "0.10"
+p384 = { version = "0.13", default-features = false, features = ["ecdh", "pkcs8", "std", "arithmetic"] }
+aes-gcm = "0.10"
+hkdf = "0.12"
+base64 = "0.22"
+rust_xlsxwriter = "0.99"
+zeroize = "1"
 uuid = { version = "1.23.3", features = ["v4"] }
 rand = "0.10.1"
 lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "tokio1-rustls-tls", "hostname"] }
 headless_chrome = { version = "1.0", default-features = false }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
-rqrr = "0.9"
 redis = { version = "1.2.4", features = ["tokio-comp"] }
 tiberius = { version = "0.12", default-features = false, features = ["tds73", "rustls", "chrono"] }
 tokio-util = { version = "0.7", features = ["compat"] }

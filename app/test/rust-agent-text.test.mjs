@@ -27,10 +27,9 @@ const RS_DIR = join(ROOT, "src-tauri/src");
 
 // 基线：2026-08-27 实测。**只许降不许升**。
 // 这 21 段全是工具结果里的散文——写给模型看的操作指导，和 tool-guides.js 的 usage_note
-// 是同一物种，只是写在 Rust 里所以 build/strip-*.mjs 全都够不着。抽查确认的四条：
+// 是同一物种，只是写在 Rust 里所以 build/strip-*.mjs 全都够不着。抽查确认的三条（qr.rs 那条随 decode_qr 工具一起删了）：
 //   accessibility.rs:555  "…等一下再 read_screen 一次，别据此断定页面上没有它。"
 //   git.rs:689            "…文件后来改过名的话，用 git_log 看重命名历史。"   ← 直接给模型指路
-//   qr.rs:77              "…建议先裁剪到二维码那块区域、放大清晰些再试。"
 //   web_scaffold.rs:152   "…【直接用这些原件，不要重造】…【不要建 tailwind.config.js…】"
 // 修法一律相同：客户端只回**结构化事实**（错误码 / 计数 / preset 名），措辞归网关。
 const BASELINE = {
@@ -40,12 +39,15 @@ const BASELINE = {
   // browser_click / browser_type 里**抄了三份**，收进 unactionable_reason() 一处共用。
   // 措辞本身仍在客户端（它要区分三种形状、且和 click_via_eval 的返回值强耦合），
   // 但至少不会再改一处漂三份。
-  "browser.rs": 5,
+  // 2026-09-07 5 → 4：会话提示里那两段散文（Chrome 137 不再认命令行扩展、接管用户自研应用）
+  // 改成原生层只回码和事实（[EXT_IGNORED_CHROME137] / [ATTACHED_OWN_APP]），措辞挪到
+  // main.js 的 _browserSessionNoteText，顺带有了三语——写在二进制里的中文永远只有一种语言。
+  // 同一轮 ai.rs 那两条重复的 MSE 文案改成 [MSE_SESSION_GONE]，所以它连基线都不用有。
+  "browser.rs": 4,
   "capture.rs": 1,
   "git.rs": 1,
   "knowledge.rs": 2,
   "protocol.rs": 1,
-  "qr.rs": 1,
   "sysctl.rs": 3,
   "ui_clone.rs": 1,
   "web_scaffold.rs": 1,

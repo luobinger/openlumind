@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "OpenLumind",
-  "version": "0.4.14",
+  "version": "0.14.7",
   "identifier": "ai.openlumind",
   "build": {
     "frontendDist": "../dist",
@@ -71,7 +71,7 @@
     "category": "DeveloperTool",
     "copyright": "Copyright (c) 2026 OpenLumind",
     "shortDescription": "OpenLumind — a local, fully self-hosted AI code editor.",
-    "longDescription": "OpenLumind is a local replica of Mr. Day One: same UX, local brain, custom model."
+    "longDescription": "OpenLumind: a local replica of Mr. Day One — same UX, local brain, custom model."
   },
   "plugins": {
     "macos-fps": {},
