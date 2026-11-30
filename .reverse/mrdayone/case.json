@@ -127,7 +127,12 @@
       "date": "2026-11-30",
       "round": "goal-14",
       "summary": "模块等价度80%(V3≈6/V2≈98/V1≈21); 自定义模型注册表接通转发链+真实三线e2e; Docker容器化常驻修复误杀代理; UI弹窗MSE豁免修复; seed三层清理(含Av.restore时间戳合并陷阱); 浏览器V3联调预检ready+一条命令证据脚本; goal-15: handoff V3运行态证据(运行中app的48821三探针: session in位/PNA预检/外部origin 403)"
+    },
+    {
+      "date": "2026-11-30",
+      "round": "goal-18",
+      "summary": "浏览器簇V3达成: CDP Extensions.loadUnpacked加载扩展(CDP实证ID=fbeopeef…与推导逐字吻合); 真实Chrome 158全OPS往返(tabs.list/create/attach/navigate/evaluate/events/detach,真实targetId+事件流); 重大发现: Chrome 158用户级NM清单随user-data-dir走(profile-scoped),经典目录被忽略并报'host not found'而静态检查全绿——已写入ready.py预检"
     }
   ],
-  "status": "goal-85% blocked(等待服务窗口): 离线触顶81%(V3≈7/V2≈102/V1≈21,移动端按用户指示暂缓); 恢复路径=浏览器V3 attach(scripts/browser_v3_roundtrip.py)/app侧UI验证,服务窗口开启即续"
+  "status": "goal-85%进行中: ≈83%(浏览器簇V3达成); 剩余=app侧UI验证等收尾"
 }

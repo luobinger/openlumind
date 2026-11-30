@@ -42,6 +42,10 @@ def _fake_bridge(port_holder):
                 elif op == "tabs.list":
                     resp = {"ok": True, "result": {"focusedWindowId": 10, "tabs": [
                         {"id": 42, "windowId": 10, "title": "T", "url": "https://x"}]}}
+                elif op == "dbg.attach":
+                    resp = {"ok": True, "result": {"attached": cmd["args"]["tabId"], "targetId": "T%d" % cmd["args"]["tabId"]}}
+                elif op == "dbg.detach":
+                    resp = {"ok": True, "result": {"detached": cmd["args"]["tabId"]}}
                 elif op == "dbg.send":
                     resp = {"ok": True, "result": {"result": {"value": 2}}}
                 else:
