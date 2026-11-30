@@ -382,6 +382,15 @@ if (inTauri) document.body.classList.add("is-tauri");
       var m=document.body.classList.contains("ol-agent-mode")?"ide":"agent";
       try{ localStorage.setItem(KEY,m); }catch(e){}
       apply(m);
+      // 对齐 mdo：切到 Agent 时同时把 AI 模式设为 agent（布局 + 行为一致）
+      try{
+        if(m==="agent" && typeof _currentAiMode!=="undefined"){
+          _currentAiMode="agent";
+          if(typeof _updateModeUI==="function") _updateModeUI();
+          var _s=(typeof _currentSession==="function")?_currentSession():null;
+          if(_s){ _s.mode="agent"; if(typeof saveChatHistory==="function") saveChatHistory(); }
+        }
+      }catch(e){}
       try{ window.dispatchEvent(new Event("resize")); }catch(e){}
     }); }
   }

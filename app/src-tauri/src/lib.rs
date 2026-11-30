@@ -43,6 +43,7 @@ mod openlumind_ext;
 mod openlumind_ext2;
 mod openlumind_ext3;
 mod openlumind_ext4;
+mod openlumind_ext5;
 mod process_util;
 // 自定义模型的上游线协议翻译（openai / anthropic / xai_responses）。
 mod protocol;
@@ -564,6 +565,10 @@ pub fn run() {
             openlumind_ext4::ol4_split_args,
             openlumind_ext4::ol4_normalize_root,
             openlumind_ext4::ol4_stale_copies,
+            openlumind_ext5::ol5_diff_nodes,
+            openlumind_ext5::ol5_toolchains,
+            openlumind_ext5::ol5_normalize_code,
+            openlumind_ext5::ol5_is_code,
         ])
         .build(tauri::generate_context!())
         .expect("error while building OpenLumind")
