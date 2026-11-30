@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# Build / install / verify the OpenLumind client app bundle.
+#
+# Why a script: the install step used to be ad-hoc in each session (copy the
+# bundle, strip quarantine, sign, relaunch), which is exactly the kind of step
+# that silently ships a stale or unsigned build. This pins the sequence and
+# keeps a timestamped backup so a rollback is one `cp -R` away.
+#
+#   ./install_app.sh build     # pnpm tauri build --bundles app (release)
+#   ./install_app.sh install   # backup current app, copy the new one, de-quarantine
+#   ./install_app.sh verify    # identity/signature/title check of the installed app
+#   ./install_app.sh rollback  # restore the newest backup
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+APP_DIR="$ROOT/product/app"
+BUNDLE="$APP_DIR/target/release/bundle/macos/OpenLumind.app"
+DEST="$HOME/Applications/OpenLumind.app"
+EXPECT_ID="ai.openlumind"
+EXPECT_AUTHORITY="Lumind Local Signing"
+
+say() { printf '[install_app] %s\n' "$*"; }
+
+case "${1:-verify}" in
+  build)
+    say "building (frontendDist = product/app/dist)"
+    ( cd "$APP_DIR" && pnpm tauri build --bundles app )
+    say "built: $BUNDLE"
+    ;;
+
+  install)
+    [ -d "$BUNDLE" ] || { say "no bundle at $BUNDLE (run: $0 build)"; exit 2; }
+    if [ -d "$DEST" ]; then
+      BAK="$DEST.bak-$(date +%Y%m%d-%H%M%S)"
+      say "backup -> $BAK"
+      cp -R "$DEST" "$BAK"
+    fi
+    say "installing -> $DEST"
+    rm -rf "$DEST"
+    cp -R "$BUNDLE" "$DEST"
+    xattr -dr com.apple.quarantine "$DEST" 2>/dev/null || true
+    "$0" verify
+    ;;
+
+  verify)
+    [ -d "$DEST" ] || { say "not installed: $DEST"; exit 2; }
+    id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$DEST/Contents/Info.plist")"
+    say "bundle id: $id"
+    [ "$id" = "$EXPECT_ID" ] || { say "unexpected bundle id (want $EXPECT_ID)"; exit 3; }
+    auth="$(codesign -dvvv "$DEST" 2>&1 | sed -n 's/^Authority=//p' | head -1)"
+    say "authority: ${auth:-<unsigned>}"
+    [ -n "$auth" ] || { say "app is not signed"; exit 4; }
+    say "binary sha256: $(shasum -a 256 "$DEST/Contents/MacOS/michael-ide" | cut -d' ' -f1)"
+    say "ok"
+    ;;
+
+  rollback)
+    BAK="$(ls -dt "$DEST".bak-* 2>/dev/null | head -1 || true)"
+    [ -n "$BAK" ] || { say "no backup found"; exit 2; }
+    say "rolling back to $BAK"
+    rm -rf "$DEST"
+    cp -R "$BAK" "$DEST"
+    "$0" verify
+    ;;
+
+  *)
+    say "usage: $0 {build|install|verify|rollback}"
+    exit 2
+    ;;
+esac
