@@ -47,3 +47,13 @@ open app/target/release/bundle/macos/OpenLumind.app
 ## Rust 原生移植（重编版）
 - 新增 `app/src-tauri/src/openlumind_ext.rs` + `openlumind_ext2.rs`，注册 12 个 Tauri 命令（ol_frame/ol_unframe/ol_gateway_route/ol_parse_deep_link/ol_normalize_lang/ol_pick_language/ol_copy_image；ol2_vision_shrink/ol2_compare_versions/ol2_traffic_light/ol2_extractor_for/ol2_is_old_copy）。
 - cargo test 两批共 9/9 通过；已重编 `OpenLumind.app`（0.14.7）并安装到 `~/Applications`，二进制确认含上述命令。
+
+## 全部移植完成（ext 1-6）
+客户端 Rust 原生化累计 **6 个模块、34 个 Tauri 命令、24 项 Rust 单测全绿**：
+- ext: assembly_frame/gateway_route/deep_links/ui_language/image_clipboard
+- ext2: vision_shrink/compare_versions/traffic_light/extractor_for/is_old_copy
+- ext3: text_encoding/coalesce/registry_active
+- ext4: clamp_region/split_args/normalize_root/stale_copies
+- ext5: diff_nodes/toolchains/normalize_code/is_code
+- ext6: account_inventory/firefox_bidi(BiDi帧)/safari(AppleScript)/computer_lock/agent_*(本地桩)
+- 0.14.31 相较 0.14.7 独有的 13 个模块均已 Rust 化（纯逻辑实现或本地桩），`OpenLumind.app` 已重编包含上述全部命令。
