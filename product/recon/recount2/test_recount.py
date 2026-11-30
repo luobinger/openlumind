@@ -85,6 +85,41 @@ def test_committed_matrix_is_fresh():
     assert actual == expected, "CAPABILITY_MATRIX.md is stale — run: python3 openlumind_core/recount.py --markdown"
 
 
+def test_every_v2_is_pinned_by_a_test():
+    """V2 must mean "pinned by a guard test", not "a .py file merely exists".
+
+    recount treats a same-named reconstruction `.py` as V2 evidence, but existence
+    alone would be "runs" without "holds". This closes that loophole: for every V2
+    whose recorded evidence is a reconstruction file (basename != test_*), a
+    sibling `test_*.py` in the same directory must reference the reconstruction
+    stem. If a port ships without a test that names it, this fails.
+    """
+    mod = _load()
+    texts, _ = mod.build_index()
+    rows = _rows(mod)
+    by_rel = {str(p.relative_to(ROOT)): t for p, t in texts.items() if p.suffix == ".py"}
+
+    def sibling_test_names(dirpath, stem):
+        for rel, text in by_rel.items():
+            p = pathlib.Path(rel)
+            if p.name.startswith("test_") and str(p.parent) == dirpath and stem in text:
+                return rel
+        return None
+
+    unpinned = []
+    for name, level, ev in rows:
+        if level != "V2":
+            continue
+        base = ev.split("/")[-1]
+        if base.startswith("test_"):
+            continue  # directly backed by a test file
+        dirpath = "/".join(ev.split("/")[:-1])
+        stem = base[:-3] if base.endswith(".py") else base
+        if not sibling_test_names(dirpath, stem):
+            unpinned.append((name, ev))
+    assert not unpinned, f"V2 modules whose reconstruction has no pinning test: {unpinned}"
+
+
 if __name__ == "__main__":
     fs = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     for f in fs:

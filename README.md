@@ -39,8 +39,8 @@ Mr. Day One（`ai.devin.ide` 0.14.31）的逆向与本地化重建：把「云�
 三条命令覆盖日常：
 
 ```bash
-bash product/recon/run_all.sh                    # 全量守卫测试（96 文件 / 397 断言 / 19 node）
-bash product/recon/run_offline.sh                # 不依赖运行态的子集（CI 跑这个：78 文件 / 336 + 19 node）
+bash product/recon/run_all.sh                    # 全量守卫测试（96 文件 / 398 断言 / 19 node）
+bash product/recon/run_offline.sh                # 不依赖运行态的子集（CI 跑这个：78 文件 / 337 + 19 node）
 bash product/scripts/prepare_dist.sh             # 让 app/dist 可构建（补丁+校验，幂等）
 docker compose up -d local-brain                 # 起本地网关（127.0.0.1:8787）
 bash build_app.sh                                # 构建客户端
