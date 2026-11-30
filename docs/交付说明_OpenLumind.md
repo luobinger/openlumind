@@ -57,3 +57,8 @@ open app/target/release/bundle/macos/OpenLumind.app
 - ext5: diff_nodes/toolchains/normalize_code/is_code
 - ext6: account_inventory/firefox_bidi(BiDi帧)/safari(AppleScript)/computer_lock/agent_*(本地桩)
 - 0.14.31 相较 0.14.7 独有的 13 个模块均已 Rust 化（纯逻辑实现或本地桩），`OpenLumind.app` 已重编包含上述全部命令。
+
+## 0.14.31 真实前端接入（界面与 mdo 一致）
+- 从 mdo 0.14.31 dmg 的二进制中**成功解包前端**：Tauri phf + brotli + chained fixups，`dyld_info -fixups` 拿到 (ptr,len) slot，key→value 配对解压。`recon/frontend_extract/`（脚本+README），产出 278 文件/53MB，含真实 `index.html`（title "Mr. Day One"）+ 全部 JS/CSS/woff2。
+- `app/dist` 已替换为 0.14.31 真实前端（旧的 0.14.7 dist 备份为 `app/dist.0.14.7-bak`，已忽略）。重编 `OpenLumind.app` 并启动，网关日志 `/api/ide-prompts`、`/api/models`、`/api/me` 全 200 —— 前端 JS 正常执行。
+- **限制**：0.14.31 前端调用的 Rust 命令面比 0.14.7 后端多（提取到 ~407 个候选差异，含误报），部分新按钮可能报“命令不存在”；界面外观与 mdo 一致，但功能不等价。GUI 视觉因辅助访问/screencapture 权限未能截图核对。
