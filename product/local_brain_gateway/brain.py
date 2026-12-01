@@ -37,7 +37,9 @@ VERSION = hashlib.sha256("".join(_load(n + ".txt") for n in PROMPT_NAMES).encode
 # catalog and prompts.rs's exact allowed_static_tool policy (which deliberately does NOT
 # deny `automation`/`remote` in read-only modes, and DOES deny office_write/office_edit/
 # stop_demo/visual_explain). Kept separate so the default v2 path is untouched.
-_SERVER_PROMPTS = _HERE.parent / "server" / "prompts"
+# v3 prompt/tools source: env override lets the frozen bundle point at its bundled
+# `prompts_v3/` (OPENLUMIND_PROMPTS_V3_DIR); dev falls back to product/server/prompts.
+_SERVER_PROMPTS = pathlib.Path(os.environ.get("OPENLUMIND_PROMPTS_V3_DIR") or (_HERE.parent / "server" / "prompts"))
 def _load_tools_map(path):
     try:
         arr = json.loads(pathlib.Path(path).read_text(encoding="utf-8"))
