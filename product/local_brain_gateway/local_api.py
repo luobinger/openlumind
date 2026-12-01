@@ -150,9 +150,41 @@ def install(app):
         return {"orders": []}
 
     # ---- knowledge / skills / corpus (served locally; chat knowledge comes via brain) ----
+    def _knowledge_results(q, domain, top_k):
+        q = (q or "").strip() if isinstance(q, str) else ""
+        if not q:
+            return {"results": [], "query": q}
+        import brain
+        idx = brain.knowledge_index()
+        dom = domain.strip() if isinstance(domain, str) else ""
+        # 未命中已知域就不按域过滤（等价于「全库检索」），而不是返回空。
+        dom = dom if dom in idx.domains else None
+        try:
+            top_k = max(1, min(int(top_k), 20))
+        except Exception:
+            top_k = 6
+        hits = idx.search(q, domain=dom, top_k=top_k)
+        results = [{
+            "domain": h["domain"], "topic": h["topic"], "section": h["section"],
+            "text": h["text"], "score": h["score"],
+            # 客户端按 source 渲染来源标签（curated/real_api/official_docs）；
+            # 本地知识全部是经验/官方语料，mrdayone 手册标 official_docs。
+            "source": "official_docs" if h["domain"] == "mrdayone" else "curated",
+        } for h in hits]
+        return {"results": results, "query": q}
+
+    @r.post("/api/knowledge/search")
+    async def knowledge_search(req: Request):
+        # 真实 0.14.31 客户端用 POST {query,domain,top_k,corpus} 调这个端点。此前它是个
+        # 只回 [] 的 GET 空桩——knowledge_search 工具因此永远「无结果」，连既有的 65 篇
+        # 也检索不到。这里接真 BM25 索引（brain.knowledge_index）。
+        body = await _json(req)
+        return _knowledge_results(body.get("query", ""), body.get("domain", ""), body.get("top_k", 6))
+
     @r.get("/api/knowledge/search")
-    def knowledge_search(q: str = "", k: int = 8):
-        return {"results": [], "query": q}
+    def knowledge_search_get(q: str = "", k: int = 8, domain: str = ""):
+        # 保留 GET 别名（冒烟/兼容）；语义与 POST 相同。
+        return _knowledge_results(q, domain, k)
     @r.get("/api/skills")
     def skills():
         # Local single-user skills, never fetched from the cloud. Returning []

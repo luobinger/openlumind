@@ -76,5 +76,21 @@ class ResourceStartupTests(unittest.TestCase):
         self.assertIn("prompts/tools.json", result.stderr)
 
 
+    def test_collect_resources_carries_authoritative_knowledge(self):
+        # 冻结包和 docker 运行时必须同一套知识口径。collect_resources 曾只从 0908/legacy
+        # 取知识，导致自包含 App 检索不到 server/knowledge 里的 mrdayone/office。这里钉住
+        # 「随包 knowledge/ 来自 product/server/knowledge 的 26 域」。
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("build_brain", PRODUCT / "scripts" / "build_brain.py")
+        bb = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(bb)
+        files = bb.collect_resources(None)
+        kml = [n for n in files if n.startswith("knowledge/")]
+        doms = {n.split("/")[1] for n in kml if n.count("/") >= 2}
+        self.assertIn("mrdayone", doms)
+        self.assertIn("office-ppt", doms)
+        self.assertGreaterEqual(len(kml), 190)
+
+
 if __name__ == "__main__":
     unittest.main()

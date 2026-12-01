@@ -1,0 +1,256 @@
+{
+  "_comment": "云端 /api/tools/catalog 里 86 个名字，凡不在本地 tools.json 的 144 个叶子 schema（含前缀/后缀族）里的，逐个定性。本地 agent loop 用自有编排工具(run_subagent/run_worker/await_subagent/spawn_multiple_agents)；这里记录的是 server-injected schema 之外的那层（云侧编排 / 客户端渲染 / 族别名），不是「下载遗漏」。新增未登记名字或误删本地 schema 会被 recon/toolscatalog2 守卫拦下。",
+  "counts": {
+    "catalog_total": 86,
+    "local_leaves": 144,
+    "declared": 41
+  },
+  "tools": {
+    "lookup": {
+      "class": "family_alias",
+      "in_client_bundle": true,
+      "rust_src_hits": 0,
+      "server_src_hits": 0
+    },
+    "fs": {
+      "class": "family_alias",
+      "in_client_bundle": true,
+      "rust_src_hits": 0,
+      "server_src_hits": 0
+    },
+    "app": {
+      "class": "family_alias",
+      "in_client_bundle": true,
+      "rust_src_hits": 3,
+      "server_src_hits": 1
+    },
+    "visualize": {
+      "class": "family_alias",
+      "in_client_bundle": true,
+      "rust_src_hits": 0,
+      "server_src_hits": 0
+    },
+    "exit_plan_mode": {
+      "class": "orchestration_replaced",
+      "in_client_bundle": true,
+      "rust_src_hits": 0,
+      "server_src_hits": 0
+    },
+    "test_flow": {
+      "class": "family_alias",
+      "in_client_bundle": true,
+      "rust_src_hits": 0,
+      "server_src_hits": 0
+    },
+    "teach": {
+      "class": "client_side",
+      "in_client_bundle": true,
+      "rust_src_hits": 0,
+      "server_src_hits": 0
+    },
+    "mobile": {
+      "class": "client_side",
+      "in_client_bundle": true,
+      "rust_src_hits": 0,
+      "server_src_hits": 4
+    },
+    "send_user_file": {
+      "class": "client_side",
+      "in_client_bundle": true,
+      "rust_src_hits": 0,
+      "server_src_hits": 0
+    },
+    "list_agents": {
+      "class": "orchestration_replaced",
+      "in_client_bundle": true,
+      "rust_src_hits": 0,
+      "server_src_hits": 0
+    },
+    "send_message": {
+      "class": "orchestration_replaced",
+      "in_client_bundle": true,
+      "rust_src_hits": 0,
+      "server_src_hits": 0
+    },
+    "sessions": {
+      "class": "orchestration_replaced",
+      "in_client_bundle": true,
+      "rust_src_hits": 2,
+      "server_src_hits": 1
+    },
+    "mark_chapter": {
+      "class": "client_side",
+      "in_client_bundle": true,
+      "rust_src_hits": 0,
+      "server_src_hits": 0
+    },
+    "push_notification": {
+      "class": "client_side",
+      "in_client_bundle": true,
+      "rust_src_hits": 0,
+      "server_src_hits": 0
+    },
+    "notebook_edit": {
+      "class": "client_side",
+      "in_client_bundle": true,
+      "rust_src_hits": 0,
+      "server_src_hits": 0
+    },
+    "suggest_skills": {
+      "class": "orchestration_replaced",
+      "in_client_bundle": true,
+      "rust_src_hits": 0,
+      "server_src_hits": 0
+    },
+    "workflow": {
+      "class": "orchestration_replaced",
+      "in_client_bundle": true,
+      "rust_src_hits": 0,
+      "server_src_hits": 2
+    },
+    "start_session": {
+      "class": "orchestration_replaced",
+      "in_client_bundle": true,
+      "rust_src_hits": 0,
+      "server_src_hits": 1
+    },
+    "propose_goal": {
+      "class": "orchestration_replaced",
+      "in_client_bundle": true,
+      "rust_src_hits": 0,
+      "server_src_hits": 0
+    },
+    "hand_off_to_session": {
+      "class": "orchestration_replaced",
+      "in_client_bundle": true,
+      "rust_src_hits": 0,
+      "server_src_hits": 0
+    },
+    "session_view": {
+      "class": "orchestration_replaced",
+      "in_client_bundle": true,
+      "rust_src_hits": 0,
+      "server_src_hits": 0
+    },
+    "enter_worktree": {
+      "class": "orchestration_replaced",
+      "in_client_bundle": true,
+      "rust_src_hits": 0,
+      "server_src_hits": 0
+    },
+    "exit_worktree": {
+      "class": "orchestration_replaced",
+      "in_client_bundle": true,
+      "rust_src_hits": 0,
+      "server_src_hits": 0
+    },
+    "sync_with_base_branch": {
+      "class": "orchestration_replaced",
+      "in_client_bundle": true,
+      "rust_src_hits": 0,
+      "server_src_hits": 0
+    },
+    "task_create": {
+      "class": "orchestration_replaced",
+      "in_client_bundle": true,
+      "rust_src_hits": 0,
+      "server_src_hits": 0
+    },
+    "task_get": {
+      "class": "orchestration_replaced",
+      "in_client_bundle": true,
+      "rust_src_hits": 0,
+      "server_src_hits": 0
+    },
+    "task_update": {
+      "class": "orchestration_replaced",
+      "in_client_bundle": true,
+      "rust_src_hits": 0,
+      "server_src_hits": 0
+    },
+    "task_list": {
+      "class": "orchestration_replaced",
+      "in_client_bundle": true,
+      "rust_src_hits": 0,
+      "server_src_hits": 0
+    },
+    "enter_plan_mode": {
+      "class": "orchestration_replaced",
+      "in_client_bundle": true,
+      "rust_src_hits": 0,
+      "server_src_hits": 0
+    },
+    "bash": {
+      "class": "family_alias",
+      "in_client_bundle": true,
+      "rust_src_hits": 3,
+      "server_src_hits": 1
+    },
+    "pwsh": {
+      "class": "family_alias",
+      "in_client_bundle": true,
+      "rust_src_hits": 1,
+      "server_src_hits": 0
+    },
+    "api_keys": {
+      "class": "client_side",
+      "in_client_bundle": true,
+      "rust_src_hits": 0,
+      "server_src_hits": 0
+    },
+    "wrap_up": {
+      "class": "orchestration_replaced",
+      "in_client_bundle": true,
+      "rust_src_hits": 0,
+      "server_src_hits": 0
+    },
+    "relay": {
+      "class": "client_side",
+      "in_client_bundle": true,
+      "rust_src_hits": 0,
+      "server_src_hits": 0
+    },
+    "agent_config": {
+      "class": "orchestration_replaced",
+      "in_client_bundle": true,
+      "rust_src_hits": 0,
+      "server_src_hits": 0
+    },
+    "report_findings": {
+      "class": "orchestration_replaced",
+      "in_client_bundle": true,
+      "rust_src_hits": 0,
+      "server_src_hits": 0
+    },
+    "exit_ask_mode": {
+      "class": "orchestration_replaced",
+      "in_client_bundle": true,
+      "rust_src_hits": 0,
+      "server_src_hits": 0
+    },
+    "smart_routing": {
+      "class": "orchestration_replaced",
+      "in_client_bundle": true,
+      "rust_src_hits": 0,
+      "server_src_hits": 0
+    },
+    "machine": {
+      "class": "client_side",
+      "in_client_bundle": true,
+      "rust_src_hits": 0,
+      "server_src_hits": 0
+    },
+    "devices": {
+      "class": "client_side",
+      "in_client_bundle": true,
+      "rust_src_hits": 0,
+      "server_src_hits": 0
+    },
+    "plugin": {
+      "class": "client_side",
+      "in_client_bundle": true,
+      "rust_src_hits": 0,
+      "server_src_hits": 0
+    }
+  }
+}

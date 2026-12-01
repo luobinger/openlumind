@@ -26,7 +26,10 @@ COPY sources/Devin-Desktop-0908/server/prompts /app/prompts
 # v3 prompt_graph). Copied to /app/server/prompts so prompt_graph_v3.py's default path
 # (/app/local_brain_gateway/../server/prompts) resolves inside the container.
 COPY server/prompts /app/server/prompts
-COPY sources/Devin-Desktop-0908/server/knowledge /app/knowledge
+# Knowledge: 用权威 server 知识集（26 域），不是 0908 的 65 篇旧快照——后者缺 4 篇较新的
+# michael-design，更缺云端已抓回、原先运行时完全没接的 mrdayone 手册(120 主题)与 office
+# 三域模板目录。内容由 product/scripts/import_cloud_knowledge.py 物化进 server/knowledge。
+COPY server/knowledge /app/knowledge
 
 RUN mkdir -p /data/skills && chmod -R a+rwX /data
 WORKDIR /app/local_brain_gateway

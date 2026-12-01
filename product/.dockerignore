@@ -11,3 +11,5 @@
 !sources/Devin-Desktop-0908/server/knowledge/**
 !server/prompts
 !server/prompts/**
+!server/knowledge
+!server/knowledge/**

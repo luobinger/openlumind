@@ -15,7 +15,12 @@ _V2_ROOT = _HERE.parent / "sources" / "Devin-Desktop-0908" / "server"
 if not _V2_ROOT.is_dir():
     _V2_ROOT = _HERE / "legacy_resources"
 _DEFAULT_PROMPTS = _V2_ROOT / "prompts"
-_DEFAULT_KNOWLEDGE = _V2_ROOT / "knowledge"
+# 知识：优先用权威的 server 知识集（product/server/knowledge，26 域，含云端抓回、原先
+# 运行时没接的 mrdayone 手册 + office 模板目录）。只有该目录缺失（极简 checkout / MIT
+# 子集）时才退回 0908 快照或 legacy_resources —— 否则容器里 65 篇、仓库 69 篇、手册缺失
+# 三套口径并存，检索永远看不见后两者。
+_SERVER_KNOWLEDGE = _HERE.parent / "server" / "knowledge"
+_DEFAULT_KNOWLEDGE = _SERVER_KNOWLEDGE if _SERVER_KNOWLEDGE.is_dir() else (_V2_ROOT / "knowledge")
 PROMPTS_DIR = pathlib.Path(os.environ.get("PROMPTS_DIR", str(_DEFAULT_PROMPTS))).resolve()
 KNOWLEDGE_DIR = pathlib.Path(os.environ.get("KNOWLEDGE_DIR", str(_DEFAULT_KNOWLEDGE))).resolve()
 
