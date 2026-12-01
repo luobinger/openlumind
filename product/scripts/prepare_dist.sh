@@ -55,6 +55,11 @@ OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_brand_table.py" --check >/dev/null
 # 4) bootstrap: present, identical to source, parses
 cmp -s "$PATCHES/ol_bootstrap.js" "$DIST/assets/ol_bootstrap.js" || die "dist bootstrap differs from recon/frontend_extract/ol_bootstrap.js"
 node --check "$DIST/assets/ol_bootstrap.js" || die "bootstrap has a syntax error (this exact failure shipped once: H-0028)"
+# 6) 聊天媒体体积闸：大截图不压小，流式快照就会在 2MB 上限处把整张图换成
+#    「图片太大，重启后没有保留」，重启恢复后图永久丢失（2026-12-01 用户截图）。
+#    配额兜底同理：localStorage 镜像里的 base64 顶满 5MB 后，会话历史写不进去。
+grep -q '__olMediaSlimmer' "$DIST/assets/ol_bootstrap.js" || die "bootstrap lacks the chat-media size guard (live snapshot will shed screenshots)"
+grep -q '__olQuotaGuard' "$DIST/assets/ol_bootstrap.js" || die "bootstrap lacks the localStorage quota guard (chat mirror fails when the quota fills)"
 # 5) shell wiring
 grep -q '/assets/ol_bootstrap.js' "$DIST/index.html" || die "index.html does not load the bootstrap"
 grep -q '<title>OpenLumind</title>' "$DIST/index.html" || die "index.html title is not the local brand"

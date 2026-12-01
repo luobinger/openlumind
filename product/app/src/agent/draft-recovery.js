@@ -78,6 +78,66 @@ function tagOf(el) {
   return String(el?.tagName || el?.tag || "").toLowerCase();
 }
 
+/** 长边上限：整页截图在这个尺寸下正文和按钮文字仍然可读。 */
+export const MEDIA_MAX_EDGE = 1600;
+/** JPEG 质量：4MB 的截图压完约 150–300KB，再低小字会糊。 */
+export const MEDIA_JPEG_QUALITY = 0.72;
+/** 小于这个体积的 data URL 不值得重编码（图标、缩略图）。 */
+export const MEDIA_MIN_BYTES = 320 * 1024;
+/** 长边已经在上限内、体积又不大时不动它：重编码只会更糊，省不下多少。 */
+const MEDIA_KEEP_BYTES = 1200 * 1024;
+
+/**
+ * 把在途消息里的大图**就地**压成 JPEG（1600px 长边），在克隆之前压。
+ *
+ * 为什么必须先压、且只能在这里压：`shedInlineMedia` 收到的是一份 detached 克隆，克隆上的
+ * img 从没解码过，`naturalWidth` 是 0，画不出 canvas —— 那一层只能"丢掉"。而原节点是真正
+ * 显示着的图，能直接 drawImage。先把它换小，克隆出去的自然就是小图，2MB 的快照上限就够用了。
+ *
+ * 事故：一轮长任务里连着截几张图，快照超限，`shedInlineMedia` 把整张图换成「图片太大，
+ * 重启后没有保留」；下一轮重启恢复，那条消息里就永久只剩一个占位框。压小之后同一份像素
+ * 还在，只是分辨率降到够看。
+ *
+ * @param {object} root 在途 `.msg` 节点（真 DOM）
+ * @param {{createCanvas?:()=>object, minBytes?:number}} [opts] 测试注入；生产从 ownerDocument 取
+ * @returns {number} 实际被压小的张数
+ */
+export function shrinkInlineMedia(root, opts = {}) {
+  const doc = root?.ownerDocument;
+  const createCanvas = opts.createCanvas || (() => doc?.createElement?.("canvas"));
+  const minBytes = Number(opts.minBytes) > 0 ? Number(opts.minBytes) : MEDIA_MIN_BYTES;
+  let shrunk = 0;
+  eachElement(root, (el) => {
+    if (tagOf(el) !== "img") return;
+    const src = el.getAttribute?.("src");
+    if (typeof src !== "string" || src.length < minBytes || !src.startsWith("data:image/")) return;
+    const nw = Number(el.naturalWidth) || 0;
+    const nh = Number(el.naturalHeight) || 0;
+    // 还没解码完：这一拍跳过，下一次快照再来。硬压会得到一个 0×0 的黑图。
+    if (!nw || !nh) return;
+    if (Math.max(nw, nh) <= MEDIA_MAX_EDGE && src.length < MEDIA_KEEP_BYTES) return;
+    const canvas = createCanvas();
+    if (!canvas) return;
+    const scale = Math.min(1, MEDIA_MAX_EDGE / Math.max(nw, nh));
+    canvas.width = Math.max(1, Math.round(nw * scale));
+    canvas.height = Math.max(1, Math.round(nh * scale));
+    const ctx = canvas.getContext?.("2d");
+    if (!ctx) return;
+    // PNG 的透明底压成 JPEG 会变黑，先垫白，否则深色界面下的截图会整块发黑。
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(el, 0, 0, canvas.width, canvas.height);
+    let out = "";
+    try { out = String(canvas.toDataURL("image/jpeg", MEDIA_JPEG_QUALITY) || ""); } catch { return; }
+    // 没压下来就不换：本身压缩比已经很高的图重编码可能更大。
+    if (!out || out.length >= src.length * 0.9) return;
+    el.setAttribute?.("src", out);
+    el.setAttribute?.("data-slim", String(src.length));
+    shrunk++;
+  });
+  return shrunk;
+}
+
 /** 第一级：把内嵌的 base64 媒体换成占位。卡片、编号、说明文字全都还在，只有像素没了。 */
 export function shedInlineMedia(root) {
   let shed = 0;
@@ -122,6 +182,9 @@ export function shedLargestBlocks(root, maxChars) {
  */
 export function liveMessageHtml(msgEl, maxChars = LIVE_HTML_MAX_CHARS) {
   if (!msgEl || typeof msgEl.cloneNode !== "function") return "";
+  // 先压再克隆：克隆上的 img 从没解码，压不动；原节点能 drawImage。压完 src 变短，
+  // 下一拍的体积闸自动放过它，不会每 3 秒重编码一次。
+  try { shrinkInlineMedia(msgEl); } catch { /* 压不动就交给下面的瘦身 */ }
   let clone;
   try { clone = msgEl.cloneNode(true); } catch { return ""; }
   settleLiveClone(clone);

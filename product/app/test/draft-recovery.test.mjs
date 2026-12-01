@@ -3,7 +3,7 @@
 // 这里用一个几十行的假 DOM 跑真行为（仓库没有 jsdom）：只实现模块用到的那几个查询。
 import test from "node:test";
 import assert from "node:assert/strict";
-import { settleLiveClone, liveMessageHtml, markRecoveredMessage, recoveredThinkingOpen, shedInlineMedia, shedLargestBlocks, LIVE_HTML_MAX_CHARS } from "../src/agent/draft-recovery.js";
+import { settleLiveClone, liveMessageHtml, markRecoveredMessage, recoveredThinkingOpen, shedInlineMedia, shedLargestBlocks, shrinkInlineMedia, LIVE_HTML_MAX_CHARS, MEDIA_MAX_EDGE } from "../src/agent/draft-recovery.js";
 
 class El {
   constructor(tag, classes = [], attrs = {}, children = []) {
@@ -186,4 +186,76 @@ test("瘦身两级各自是纯函数，单独也能验", () => {
   const big = msgWith(readCard(30_000));
   assert.equal(shedLargestBlocks(big, 1_000), 1);
   assert.equal(shedLargestBlocks(msgWith(readCard(10)), 1_000_000), 0, "没超预算就一个都不收");
+});
+
+/** 一张已解码的截图卡：真 DOM 上这两个值要等图片加载完才有，假 DOM 直接摆上。 */
+function decodedShot(bytes, w = 3024, h = 1964) {
+  const card = shotCard(bytes);
+  const img = card.querySelector("img");
+  img.naturalWidth = w; img.naturalHeight = h;
+  return card;
+}
+
+/** 假 canvas：toDataURL 固定给 jpegLen 长，记录 drawImage 的落点尺寸。 */
+function fakeCanvas(jpegLen) {
+  const seen = [];
+  return {
+    width: 0, height: 0,
+    getContext: () => ({
+      fillStyle: "", fillRect() {},
+      drawImage() { seen.push({ w: this.width, h: this.height }); },
+    }),
+    toDataURL: () => "data:image/jpeg;base64," + "A".repeat(jpegLen),
+    drawn: seen,
+  };
+}
+
+/** 给消息挂上 ownerDocument —— shrinkInlineMedia 从这里取 canvas。 */
+function withCanvas(msg, jpegLen) {
+  const canvas = fakeCanvas(jpegLen);
+  msg.ownerDocument = { createElement: (tag) => (tag === "canvas" ? canvas : new El(tag)) };
+  return canvas;
+}
+
+// 事故形状（2026-12-01 用户截图）：长任务里连着截图 → 快照超过 2MB → shedInlineMedia 把
+// 整张图换成「图片太大，重启后没有保留」→ 重启恢复后那条消息永久只剩占位框。
+// 这里钉的是**连接**：压过之后同一条消息不再被 shed，图还是图（JPEG，能被浏览器显示）。
+
+test("大截图先压到 1600px 长边：超过 320KB 的就地换成 JPEG，原始尺寸记在 data-slim", () => {
+  const msg = msgWith(decodedShot(900_000));
+  const canvas = withCanvas(msg, 120_000);
+  const n = shrinkInlineMedia(msg);
+  assert.equal(n, 1, "900KB 的截图必须被压");
+  const img = msg.querySelector("img");
+  assert.ok(img.getAttribute("src").startsWith("data:image/jpeg"), "换成浏览器能直接显示的 JPEG");
+  assert.equal(img.getAttribute("data-slim"), String(22 + 900_000), "记下原始长度，恢复后能看出这张被压过");
+  assert.equal(canvas.width, MEDIA_MAX_EDGE, "长边收到 1600");
+  assert.equal(canvas.height, Math.round(1964 * (MEDIA_MAX_EDGE / 3024)), "短边按比例，不拉伸");
+});
+
+test("压过之后快照不再丢图——这正是「重启后没有保留」走的那条路", () => {
+  // 前提：两张原图加起来超过 2MB，不压就会被 shed。
+  const raw = liveMessageHtml(msgWith(decodedShot(1_100_000), decodedShot(1_100_000)), LIVE_HTML_MAX_CHARS);
+  // 占位图的中文在 data URL 里是 percent-encoded 的，钉标记而不是原文。
+  assert.match(raw, /data-shed="media"/, "前提：不压的话这张图会被换成占位");
+
+  const msg = msgWith(decodedShot(1_100_000), decodedShot(1_100_000));
+  withCanvas(msg, 150_000);
+  const html = liveMessageHtml(msg, LIVE_HTML_MAX_CHARS);
+  assert.doesNotMatch(html, /data-shed="media"/, "压过之后不该再出现占位");
+  assert.match(html, /data:image\/jpeg;base64/, "图还在，只是变成了 JPEG");
+  assert.ok(html.length <= LIVE_HTML_MAX_CHARS);
+});
+
+test("还没解码的图这一拍不动：硬压会得到 0×0 的黑图", () => {
+  const msg = msgWith(shotCard(900_000)); // 没有 naturalWidth / naturalHeight
+  withCanvas(msg, 100_000);
+  assert.equal(shrinkInlineMedia(msg), 0);
+  assert.ok(msg.querySelector("img").getAttribute("src").startsWith("data:image/png"));
+});
+
+test("本来就是小图的不重编码：省不下体积，只会更糊", () => {
+  const msg = msgWith(decodedShot(400_000, 800, 600)); // 长边 800 已在 1600 以内，体积也不大
+  withCanvas(msg, 40_000);
+  assert.equal(shrinkInlineMedia(msg), 0);
 });
