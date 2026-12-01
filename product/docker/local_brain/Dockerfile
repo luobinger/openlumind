@@ -22,6 +22,10 @@ COPY recon/protocol/protocol_wire.py recon/protocol/protocol_anthropic.py \
      recon/protocol/protocol_xai_decoder.py recon/protocol/protocol_nonstream.py \
      /app/recon/protocol/
 COPY sources/Devin-Desktop-0908/server/prompts /app/prompts
+# v3 prompt graph (0.14.31): the gateway assembles from product/server/prompts (144 tools +
+# v3 prompt_graph). Copied to /app/server/prompts so prompt_graph_v3.py's default path
+# (/app/local_brain_gateway/../server/prompts) resolves inside the container.
+COPY server/prompts /app/server/prompts
 COPY sources/Devin-Desktop-0908/server/knowledge /app/knowledge
 
 RUN mkdir -p /data/skills && chmod -R a+rwX /data

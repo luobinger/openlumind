@@ -60,6 +60,33 @@ def test_v2_tool_map_still_142():
     assert len(brain.TOOL_BY_NAME) == 142, len(brain.TOOL_BY_NAME)
 
 
+def test_v3_default_on_with_escape():
+    import os
+    old = os.environ.pop("OPENLUMIND_PROMPT_GRAPH", None)
+    try:
+        assert brain._v3_enabled() is True, "default should be v3"
+        os.environ["OPENLUMIND_PROMPT_GRAPH"] = "v2"
+        assert brain._v3_enabled() is False, "v2 escape must work"
+    finally:
+        os.environ.pop("OPENLUMIND_PROMPT_GRAPH", None)
+        if old is not None:
+            os.environ["OPENLUMIND_PROMPT_GRAPH"] = old
+
+
+def test_v3_dir_env_override_resolves():
+    import os, importlib
+    import prompt_graph_v3 as G
+    old = os.environ.get("OPENLUMIND_PROMPTS_V3_DIR")
+    os.environ["OPENLUMIND_PROMPTS_V3_DIR"] = G.DEFAULT_PROMPTS_V3
+    try:
+        g, d = G.load_default_graph()
+        assert g["version"] == 3 and d == G.DEFAULT_PROMPTS_V3
+    finally:
+        os.environ.pop("OPENLUMIND_PROMPTS_V3_DIR", None)
+        if old is not None:
+            os.environ["OPENLUMIND_PROMPTS_V3_DIR"] = old
+
+
 if __name__ == "__main__":
     fs = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     for f in fs:
