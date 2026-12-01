@@ -57,7 +57,16 @@ fn home() -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-const BUNDLE_ID: &str = "ai.openlumind";
+struct CleanupScope<'a> {
+    home: Option<PathBuf>,
+    identifier: &'a str,
+}
+
+impl<'a> CleanupScope<'a> {
+    fn for_app(app: &'a tauri::AppHandle) -> Self {
+        Self { home: home(), identifier: &app.config().identifier }
+    }
+}
 
 /// 目录占多少字节、多少个条目。符号链接不跟进——跟进的话
 /// node_modules 那种软链能把一次扫描变成扫全盘。
@@ -118,27 +127,27 @@ fn is_protected(path: &Path) -> bool {
 }
 
 /// macOS 的 WebsiteData 根；Windows 是 WebView2 的用户数据目录。
-fn website_data_root() -> Option<PathBuf> {
-    let h = home()?;
+fn website_data_root(scope: &CleanupScope<'_>) -> Option<PathBuf> {
+    let h = scope.home.as_deref()?;
     #[cfg(target_os = "macos")]
     {
-        Some(h.join("Library/WebKit").join(BUNDLE_ID).join("WebsiteData/Default"))
+        Some(h.join("Library/WebKit").join(scope.identifier).join("WebsiteData/Default"))
     }
     #[cfg(not(target_os = "macos"))]
     {
-        Some(h.join("AppData/Local").join(BUNDLE_ID).join("EBWebView"))
+        Some(h.join("AppData/Local").join(scope.identifier).join("EBWebView"))
     }
 }
 
-fn cache_root() -> Option<PathBuf> {
-    let h = home()?;
+fn cache_root(scope: &CleanupScope<'_>) -> Option<PathBuf> {
+    let h = scope.home.as_deref()?;
     #[cfg(target_os = "macos")]
     {
-        Some(h.join("Library/Caches").join(BUNDLE_ID))
+        Some(h.join("Library/Caches").join(scope.identifier))
     }
     #[cfg(not(target_os = "macos"))]
     {
-        Some(h.join("AppData/Local").join(BUNDLE_ID).join("EBWebView/Default/Cache"))
+        Some(h.join("AppData/Local").join(scope.identifier).join("EBWebView/Default/Cache"))
     }
 }
 
@@ -147,8 +156,8 @@ fn cache_root() -> Option<PathBuf> {
 /// **注意**：应用自己的前端（tauri://localhost 自定义协议）从不进这个缓存，
 /// 所以清它不会让界面变新。这一点必须在 detail 里对用户说清楚，否则他清完
 /// 发现图标还是旧的，会认为清理器坏了。
-fn scan_network_cache() -> Option<CleanupItem> {
-    let root = cache_root()?;
+fn scan_network_cache(scope: &CleanupScope<'_>) -> Option<CleanupItem> {
+    let root = cache_root(scope)?;
     if !root.exists() {
         return None;
     }
@@ -174,8 +183,8 @@ fn scan_network_cache() -> Option<CleanupItem> {
 ///
 /// 判据是**最近改过的那个是活的，其余超过 30 天没动的才算死**。不用「按名字认」——
 /// 目录名是加了盐的哈希，认不出来；也不用「只留一个」——那会误删多窗口场景。
-fn scan_dead_origins() -> Option<CleanupItem> {
-    let root = website_data_root()?;
+fn scan_dead_origins(scope: &CleanupScope<'_>) -> Option<CleanupItem> {
+    let root = website_data_root(scope)?;
     if !root.exists() {
         return None;
     }
@@ -288,25 +297,25 @@ fn scan_stale_app_copies() -> Option<CleanupItem> {
 /// 那句话把排查引向完全错误的方向。
 ///
 /// 改成挂在**应用数据根**下（和被清理的树同卷、但不在它内部），rename 仍是同卷原子操作。
-fn quarantine_root() -> Option<PathBuf> {
+fn quarantine_root(scope: &CleanupScope<'_>) -> Option<PathBuf> {
     #[cfg(target_os = "macos")]
     {
-        Some(cache_root()?.join("_cleanup-quarantine"))
+        Some(cache_root(scope)?.join("_cleanup-quarantine"))
     }
     #[cfg(not(target_os = "macos"))]
     {
         Some(
-            home()?
+            scope.home.as_deref()?
                 .join("AppData/Local")
-                .join(BUNDLE_ID)
+                .join(scope.identifier)
                 .join("_cleanup-quarantine"),
         )
     }
 }
 
 /// 把过了保质期的隔离物真正删掉。每次扫描时顺手做，用户无感。
-fn purge_expired_quarantine() -> u64 {
-    let Some(root) = quarantine_root() else { return 0 };
+fn purge_expired_quarantine(scope: &CleanupScope<'_>) -> u64 {
+    let Some(root) = quarantine_root(scope) else { return 0 };
     let Ok(rd) = std::fs::read_dir(&root) else { return 0 };
     let mut freed = 0u64;
     for e in rd.flatten() {
@@ -323,17 +332,24 @@ fn purge_expired_quarantine() -> u64 {
 }
 
 #[tauri::command]
-pub fn cleanup_scan() -> Vec<CleanupItem> {
-    purge_expired_quarantine();
+pub fn cleanup_scan(app: tauri::AppHandle) -> Vec<CleanupItem> {
+    scan(&CleanupScope::for_app(&app))
+}
+
+fn scan(scope: &CleanupScope<'_>) -> Vec<CleanupItem> {
+    purge_expired_quarantine(scope);
     let mut out = Vec::new();
-    if let Some(i) = scan_network_cache() {
+    if let Some(i) = scan_network_cache(scope) {
         out.push(i);
     }
-    if let Some(i) = scan_dead_origins() {
+    if let Some(i) = scan_dead_origins(scope) {
         out.push(i);
     }
-    if let Some(i) = scan_stale_app_copies() {
-        out.push(i);
+    // 旧安装器的备份没有 profile 标记；开发包不能扫描或移动正式版回滚点。
+    if scope.identifier == "ai.openlumind" {
+        if let Some(i) = scan_stale_app_copies() {
+            out.push(i);
+        }
     }
     out
 }
@@ -343,7 +359,7 @@ pub fn cleanup_scan() -> Vec<CleanupItem> {
 /// macOS 上进废纸篓——同卷 rename，瞬间完成，而且用户能在访达里自己拖回来。
 /// 其它平台没有等价的系统废纸篓 API（不引新依赖的前提下），进应用自己的隔离区，
 /// 七天后自动清空。两条路都保证**这一步是可回退的**。
-fn move_aside(path: &Path) -> Result<PathBuf, String> {
+fn move_aside(scope: &CleanupScope<'_>, path: &Path) -> Result<PathBuf, String> {
     if is_protected(path) {
         return Err("这是受保护的用户数据，拒绝移动".into());
     }
@@ -358,9 +374,9 @@ fn move_aside(path: &Path) -> Result<PathBuf, String> {
         .unwrap_or(0);
 
     #[cfg(target_os = "macos")]
-    let dest_dir = home().ok_or("找不到主目录")?.join(".Trash");
+    let dest_dir = scope.home.as_deref().ok_or("找不到主目录")?.join(".Trash");
     #[cfg(not(target_os = "macos"))]
-    let dest_dir = quarantine_root().ok_or("找不到隔离区")?.join(stamp.to_string());
+    let dest_dir = quarantine_root(scope).ok_or("找不到隔离区")?.join(stamp.to_string());
 
     std::fs::create_dir_all(&dest_dir).map_err(|e| e.to_string())?;
     let mut dest = dest_dir.join(&name);
@@ -378,8 +394,12 @@ fn move_aside(path: &Path) -> Result<PathBuf, String> {
 }
 
 #[tauri::command]
-pub fn cleanup_apply(ids: Vec<String>) -> CleanupReport {
-    let items = cleanup_scan();
+pub fn cleanup_apply(app: tauri::AppHandle, ids: Vec<String>) -> CleanupReport {
+    apply(&CleanupScope::for_app(&app), &ids)
+}
+
+fn apply(scope: &CleanupScope<'_>, ids: &[String]) -> CleanupReport {
+    let items = scan(scope);
     let mut freed = 0u64;
     let mut moved = Vec::new();
     let mut failed = Vec::new();
@@ -392,7 +412,7 @@ pub fn cleanup_apply(ids: Vec<String>) -> CleanupReport {
                 continue;
             }
             let (b, _) = dir_size(&path);
-            match move_aside(&path) {
+            match move_aside(scope, &path) {
                 Ok(_) => {
                     freed += b;
                     moved.push(p.to_string());
@@ -404,7 +424,7 @@ pub fn cleanup_apply(ids: Vec<String>) -> CleanupReport {
     #[cfg(target_os = "macos")]
     let from = "废纸篓".to_string();
     #[cfg(not(target_os = "macos"))]
-    let from = quarantine_root()
+    let from = quarantine_root(scope)
         .map(|p| p.to_string_lossy().into_owned())
         .unwrap_or_else(|| "隔离区".into());
     CleanupReport { freed_bytes: freed, moved, failed, recovered_from: from }
@@ -413,6 +433,44 @@ pub fn cleanup_apply(ids: Vec<String>) -> CleanupReport {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn profile_isolation_scan_and_apply_leave_stable_data_untouched() {
+        use std::{fs, time::{Duration, SystemTime}};
+        let home = std::env::temp_dir().join(format!("cleanup-profile-{}", uuid::Uuid::new_v4()));
+        let dev = CleanupScope { home: Some(home.clone()), identifier: "ai.openlumind.dev" };
+        let stable = "ai.openlumind";
+        let cache = |id: &str| home.join("Library/Caches").join(id);
+        let sites = |id: &str| home.join("Library/WebKit").join(id).join("WebsiteData/Default");
+        let old = SystemTime::now() - Duration::from_secs(40 * 86400);
+        for id in [dev.identifier, stable] {
+            let expired = cache(id).join("_cleanup-quarantine/expired");
+            fs::create_dir_all(expired.parent().unwrap()).unwrap();
+            fs::File::create(&expired).unwrap().set_modified(old).unwrap();
+            fs::write(cache(id).join("marker"), id).unwrap();
+            for origin in ["live", "old"] {
+                fs::create_dir_all(sites(id).join(origin)).unwrap();
+                fs::write(sites(id).join(origin).join("marker"), id).unwrap();
+            }
+            fs::File::open(sites(id).join("old")).unwrap().set_modified(old).unwrap();
+        }
+        // 扫描本身就会清过期隔离项；只检查 apply 的移动清单会漏报串目录。
+        let items = scan(&dev);
+        assert!(!cache(dev.identifier).join("_cleanup-quarantine/expired").exists());
+        assert!(cache(stable).join("_cleanup-quarantine/expired").exists());
+        let ids: Vec<_> = items.into_iter().map(|item| item.id).collect();
+        assert_eq!(ids, ["network_cache", "dead_origins"]);
+        let report = apply(&dev, &ids);
+        assert!(report.failed.is_empty(), "{:?}", report.failed);
+        assert_eq!(report.moved.len(), 2);
+        assert!(!cache(dev.identifier).exists());
+        assert!(!sites(dev.identifier).join("old").exists());
+        assert!(sites(dev.identifier).join("live/marker").exists());
+        assert_eq!(fs::read_to_string(cache(stable).join("marker")).unwrap(), stable);
+        assert_eq!(fs::read_to_string(sites(stable).join("old/marker")).unwrap(), stable);
+        fs::remove_dir_all(home).unwrap();
+    }
 
     #[test]
     fn protected_paths_are_never_movable() {
@@ -438,9 +496,10 @@ mod tests {
         std::fs::create_dir_all(&skills).unwrap();
         made.push(skills);
 
+        let scope = CleanupScope { home: Some(tmp.clone()), identifier: "ai.openlumind" };
         for f in &made {
             assert!(is_protected(f), "{} 竟然不受保护", f.display());
-            let err = move_aside(f).expect_err(&format!("{} 竟然可以被移走", f.display()));
+            let err = move_aside(&scope, f).expect_err(&format!("{} 竟然可以被移走", f.display()));
             assert!(err.contains("受保护"), "{} 的拒绝理由是「{}」——不是因为受保护，\
                 这条断言分不出「被拒」和「文件不在」", f.display(), err);
             assert!(f.exists(), "{} 已经不在原地了", f.display());
