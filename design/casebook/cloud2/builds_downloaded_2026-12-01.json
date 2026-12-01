@@ -1,0 +1,234 @@
+{
+  "downloaded_at": "2026-12-01",
+  "source": "https://code.mrday.one/api/ide/update/download/v{V}/Mr.Day.One_{V}_aarch64.dmg",
+  "dir": "reference/installers/history",
+  "count": 32,
+  "total_bytes": 967375166,
+  "mismatches": [],
+  "builds": [
+    {
+      "tag": "v0.14.31",
+      "file": "Mr.Day.One_0.14.31_aarch64.dmg",
+      "bytes": 45409121,
+      "expected": 45409121,
+      "match": true
+    },
+    {
+      "tag": "v0.14.30",
+      "file": "Mr.Day.One_0.14.30_aarch64.dmg",
+      "bytes": 43749593,
+      "expected": 43749593,
+      "match": true
+    },
+    {
+      "tag": "v0.14.29",
+      "file": "Mr.Day.One_0.14.29_aarch64.dmg",
+      "bytes": 43240210,
+      "expected": 43240210,
+      "match": true
+    },
+    {
+      "tag": "v0.14.28",
+      "file": "Mr.Day.One_0.14.28_aarch64.dmg",
+      "bytes": 41895193,
+      "expected": 41895193,
+      "match": true
+    },
+    {
+      "tag": "v0.14.27",
+      "file": "Mr.Day.One_0.14.27_aarch64.dmg",
+      "bytes": 41638645,
+      "expected": 41638645,
+      "match": true
+    },
+    {
+      "tag": "v0.14.26",
+      "file": "Mr.Day.One_0.14.26_aarch64.dmg",
+      "bytes": 41077495,
+      "expected": 41077495,
+      "match": true
+    },
+    {
+      "tag": "v0.14.25",
+      "file": "Mr.Day.One_0.14.25_aarch64.dmg",
+      "bytes": 39936206,
+      "expected": 39936206,
+      "match": true
+    },
+    {
+      "tag": "v0.14.24",
+      "file": "Mr.Day.One_0.14.24_aarch64.dmg",
+      "bytes": 39760851,
+      "expected": 39760851,
+      "match": true
+    },
+    {
+      "tag": "v0.14.23",
+      "file": "Mr.Day.One_0.14.23_aarch64.dmg",
+      "bytes": 38502030,
+      "expected": 38502030,
+      "match": true
+    },
+    {
+      "tag": "v0.14.22",
+      "file": "Mr.Day.One_0.14.22_aarch64.dmg",
+      "bytes": 38348037,
+      "expected": 38348037,
+      "match": true
+    },
+    {
+      "tag": "v0.14.21",
+      "file": "Mr.Day.One_0.14.21_aarch64.dmg",
+      "bytes": 32179948,
+      "expected": 32179948,
+      "match": true
+    },
+    {
+      "tag": "v0.14.20",
+      "file": "Mr.Day.One_0.14.20_aarch64.dmg",
+      "bytes": 28295454,
+      "expected": 28295454,
+      "match": true
+    },
+    {
+      "tag": "v0.14.19",
+      "file": "Mr.Day.One_0.14.19_aarch64.dmg",
+      "bytes": 28173563,
+      "expected": 28173563,
+      "match": true
+    },
+    {
+      "tag": "v0.14.18",
+      "file": "Mr.Day.One_0.14.18_aarch64.dmg",
+      "bytes": 28699736,
+      "expected": 28699736,
+      "match": true
+    },
+    {
+      "tag": "v0.14.17",
+      "file": "Mr.Day.One_0.14.17_aarch64.dmg",
+      "bytes": 28309644,
+      "expected": 28309644,
+      "match": true
+    },
+    {
+      "tag": "v0.14.16",
+      "file": "Mr.Day.One_0.14.16_aarch64.dmg",
+      "bytes": 27650430,
+      "expected": 27650430,
+      "match": true
+    },
+    {
+      "tag": "v0.14.15",
+      "file": "Mr.Day.One_0.14.15_aarch64.dmg",
+      "bytes": 26775275,
+      "expected": 26775275,
+      "match": true
+    },
+    {
+      "tag": "v0.14.14",
+      "file": "Mr.Day.One_0.14.14_aarch64.dmg",
+      "bytes": 26613641,
+      "expected": 26613641,
+      "match": true
+    },
+    {
+      "tag": "v0.14.13",
+      "file": "Mr.Day.One_0.14.13_aarch64.dmg",
+      "bytes": 26587187,
+      "expected": 26587187,
+      "match": true
+    },
+    {
+      "tag": "v0.14.12",
+      "file": "Mr.Day.One_0.14.12_aarch64.dmg",
+      "bytes": 26554681,
+      "expected": 26554681,
+      "match": true
+    },
+    {
+      "tag": "v0.14.11",
+      "file": "Mr.Day.One_0.14.11_aarch64.dmg",
+      "bytes": 25106751,
+      "expected": 25106751,
+      "match": true
+    },
+    {
+      "tag": "v0.14.10",
+      "file": "Mr.Day.One_0.14.10_aarch64.dmg",
+      "bytes": 24586790,
+      "expected": 24586790,
+      "match": true
+    },
+    {
+      "tag": "v0.14.9",
+      "file": "Mr.Day.One_0.14.9_aarch64.dmg",
+      "bytes": 24511664,
+      "expected": 24511664,
+      "match": true
+    },
+    {
+      "tag": "v0.14.8",
+      "file": "Mr.Day.One_0.14.8_aarch64.dmg",
+      "bytes": 24507255,
+      "expected": 24507255,
+      "match": true
+    },
+    {
+      "tag": "v0.14.7",
+      "file": "Mr.Day.One_0.14.7_aarch64.dmg",
+      "bytes": 23763415,
+      "expected": 23763415,
+      "match": true
+    },
+    {
+      "tag": "v0.14.6",
+      "file": "Mr.Day.One_0.14.6_aarch64.dmg",
+      "bytes": 22166283,
+      "expected": 22166283,
+      "match": true
+    },
+    {
+      "tag": "v0.4.14",
+      "file": "Mr.Day.One_0.4.14_aarch64.dmg",
+      "bytes": 22121217,
+      "expected": 22121217,
+      "match": true
+    },
+    {
+      "tag": "v0.4.11",
+      "file": "Mr.Day.One_0.4.11_aarch64.dmg",
+      "bytes": 21917876,
+      "expected": 21917876,
+      "match": true
+    },
+    {
+      "tag": "v0.4.9",
+      "file": "Mr.Day.One_0.4.9_aarch64.dmg",
+      "bytes": 21627698,
+      "expected": 21627698,
+      "match": true
+    },
+    {
+      "tag": "v0.4.5",
+      "file": "Mr.Day.One_0.4.5_aarch64.dmg",
+      "bytes": 21524227,
+      "expected": 21524227,
+      "match": true
+    },
+    {
+      "tag": "v0.3.90",
+      "file": "Mr.Day.One_0.3.90_aarch64.dmg",
+      "bytes": 21047399,
+      "expected": 21047399,
+      "match": true
+    },
+    {
+      "tag": "v0.3.89",
+      "file": "Mr.Day.One_0.3.89_aarch64.dmg",
+      "bytes": 21097651,
+      "expected": 21097651,
+      "match": true
+    }
+  ]
+}

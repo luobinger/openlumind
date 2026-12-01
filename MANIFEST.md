@@ -1,6 +1,6 @@
 # MANIFEST — 全量文件清单（自动生成，勿手改）
 
-> 生成 2026-12-01T14:44:32 · git 跟踪 **4122** 个文件 · 未跟踪/在办 **4** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
+> 生成 2026-12-01T14:59:27 · git 跟踪 **4123** 个文件 · 未跟踪/在办 **4** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
 
 
 ## A. 按目录分组（git 跟踪文件数 / 体量）
@@ -11,10 +11,10 @@
 | `.playwright-cli` | 24 | 18 KiB |
 | `design/README.md` | 1 | 8 KiB |
 | `design/architecture` | 10 | 54 KiB |
-| `design/casebook` | 278 | 4071 KiB |
+| `design/casebook` | 279 | 4076 KiB |
 | `design/ops` | 3 | 16 KiB |
 | `design/reverse` | 29 | 134 KiB |
-| `design/status` | 26 | 7111 KiB |
+| `design/status` | 26 | 7115 KiB |
 | `product/.dockerignore` | 1 | 0 KiB |
 | `product/README.md` | 1 | 4 KiB |
 | `product/app` | 977 | 30070 KiB |
@@ -39,7 +39,7 @@
 | `.js` | 570 |
 | `.py` | 335 |
 | `.mjs` | 284 |
-| `.json` | 225 |
+| `.json` | 226 |
 | `.png` | 202 |
 | `.rs` | 175 |
 | `.svg` | 168 |
@@ -135,7 +135,7 @@
 ### INDEX.md/  (1 files)
 
 ```
-    21049  INDEX.md
+    21181  INDEX.md
 ```
 
 ### MANIFEST.md/  (1 files)
@@ -162,7 +162,7 @@
       385  build_app.sh
 ```
 
-### design/  (347 files)
+### design/  (348 files)
 
 ```
      8050  design/README.md
@@ -186,6 +186,7 @@
    237536  design/casebook/cloud2/api_ide_releases.json
     17605  design/casebook/cloud2/api_rankings.json
         0  design/casebook/cloud2/authz.json
+     5316  design/casebook/cloud2/builds_downloaded_2026-12-01.json
      2197  design/casebook/cloud2/builds_inventory.json
    448082  design/casebook/cloud2/changelog.json
      1049  design/casebook/cloud2/crypto_pubkey.json
@@ -505,10 +506,10 @@
      1651  design/status/handoff_逆向.md
     10884  design/status/session_log_2026-11-30_OpenLumind.md
     11571  design/status/session_log_2026-12-01_OpenLumind.md
-     4589  design/status/session_log_2026-12-01_knowledge_wiring.md
+     6982  design/status/session_log_2026-12-01_knowledge_wiring.md
      7821  design/status/session_log_2026-12-01_round2.md
     10659  design/status/window_acceptance_2026-12-01.md
-    29874  design/status/复刻进度总览.md
+    31335  design/status/复刻进度总览.md
      2729  design/status/构建与运行状态.md
     41200  design/status/模块缺口_状态与验证.md
      5067  design/status/运行态V3验证.md
