@@ -28,3 +28,11 @@
 ## 四、下一步（择一）
 1. **人工做 4 项 GUI 验收**（或授权辅助功能）→ 完成后 `docker start openlumind-local-brain` 恢复旧容器并核对 `/app/prompts`。
 2. **（推荐、不需 GUI）授权修冻结包**：改 `build_brain.py` 把 `server/prompts`(v3) + `bundled_skills` 打进冻结网关、`frozen_entry` 指好 env，重建 `openlumind-brain` 并 `install_app.sh build/install`，使 App 自带网关达到 **v3 + 72 技能**（与本分支 HEAD 的 docker 形态一致）。注：会动到本分支未提交的本地化 WIP，且触发一次 tauri 构建（按约定应在功能收口后做）。
+
+## 二·补 进展（用户开启辅助功能后重测，2026-12-01 11:36）
+
+- **AXIsProcessTrusted: true**（辅助功能已授到运行我的进程）；`osascript` 的 `-1719` 实为「自动化/控制 System Events」未授（不是 AX）。系统级 `kAXFocusedApplication` 仍读不到 → 无法用 AX 元素按压做无坐标操作。
+- **可视验收通过**（`screencapture -l <winid>`，无需 AX）：已登录本地超管 `OpenLumind Supe… .local`、模型 `grok/grok-4.7@500k High Thinking`、Agent 模式、上下文环 21%、存在真实对话历史。证据 `evidence/app_ui_20261201_round2.png`。
+- **CGEvent 合成点击已能命中 App**：先 `open -a` 把 App 激活到前台，点击左下齿轮 → **设置面板成功打开**（左栏：常规/外观/编辑器/快捷键/用量/账单/广告模式/AI(智能体/隐私与安全/操作电脑/个性化/智能路由/模型管理)/扩展(插件/MCP/技能/Office)）。证据 `evidence/app_settings_20261201_round2.png`。再点侧栏能切换页面（实测进入「隐私与安全」）。
+- **仍不稳/待办**：窗口屏幕坐标与点击落点存在**系统性偏移**（故意点「模型管理」却命中「隐私与安全」）；逐项精确点击（模型管理→填云端地址/密钥→保存→发送流式）需要先做坐标校准，或改由人工操作。且"保存真实云端地址+密钥并发送"会触真实云端、可能计费——不宜盲点。
+- **结论**：4 项 GUI 验收中，"登录态/模型/Agent/上下文环/对话历史"已可视证实；"保存云模型 + 发一条流式对话 + 搜索出网 + 菜单退出"仍待（需清准坐标或人工，或提供要用的云端端点/密钥后由我做）。
