@@ -24578,9 +24578,9 @@ const _AI_WORKSPACE_ACTIONS = new Set(["none", "inspect", "modify"]);
 const _AI_CAPTURE_MODES = new Set(["none", "isolated_browser", "system", "background"]);
 const _AI_BROWSER_GOALS = new Set(["none", "static", "interactive", "network_capture"]);
 const _AI_ORCHESTRATION_MODES = new Set(["solo", "staged_roles", "parallel_roles"]);
-// 网关自有语料的 22 个领域，逐字等于 server/knowledge/ 下的目录名。
+// 网关自有语料的 26 个领域，逐字等于 server/knowledge/ 下的目录名。
 //
-// 为什么要有这个枚举：那 22 个域一共 4.3MB 专业语料，可其中 21 个是**路由孤儿**——
+// 为什么要有这个枚举：那 26 个域的专业语料里，除 michael-design 外曾长期是**路由孤儿**——
 // 除 michael-design 外，没有任何旗标能把一个任务指过去。裁决的工程半里也没有领域维度
 // （只有 deliverySurface / dataStrategy 这类"做什么形态"的字段），于是画像里也没有领域旗标，
 // 于是网关侧无从按领域挂任何东西。这一条把"这活属于哪个专业领域"变成模型的**声明**，
@@ -24592,7 +24592,7 @@ const _AI_KNOWLEDGE_DOMAINS = new Set([
   "healthcare", "finance", "legal", "security", "penetration-testing", "reverse-engineering",
   "database", "devops", "gaming", "data-ml", "blockchain", "iot-embedded", "mobile", "saas",
   "ecommerce", "education", "marketing", "backend-api", "web-frontend", "ui-ux",
-  "systems-programming", "michael-design",
+  "systems-programming", "michael-design", "mrdayone", "office-excel", "office-ppt", "office-word",
 ]);
 /**
  * 工程半的字段名单。**只此一份。**
@@ -25049,7 +25049,7 @@ async function _aiIntentProfile(text, config, session = null, context = null) {
 ;constraints=不能违反的要求；successCriteria=用户会据此判断完成的可观察结果；continuation=new/continue/correct/replace/clarify；confidence=0 到 1；ambiguities=仍会实质改变结果且无法从上下文消除的歧义；restatedTask=把用户这句话（哪怕很短/有错别字/口语/指代）用第一人称、完整、可直接执行地重述一遍——补全从上下文能确定的对象和范围、纠正明显笔误、展开"做个网站"这类省略，但绝不臆造用户没有的意图或约束；能从上下文确定就写清，不能确定的写进 ambiguities 而不是在这里编。这是给执行阶段的"读懂了你要什么"的确认，不替代用户原话。
 规则：短句不能孤立理解。“继续/这个/还是不行/不对/按刚才的”必须结合 priorTask、recentTurns、lastRun、unfinishedPlan 和附件解析指代；correct 表示纠正旧理解，replace 表示换目标，continue 表示沿用已确认目标。最新用户消息优先，旧要求冲突时只保留最新约束。不要把助手上一轮的建议误当成用户授权。
 当前消息的动作边界必须独立成立：普通问候、身份问答和一般知识问答用 action=answer、workspaceAction=none、deliverySurface=answer，打开了工作区也不等于要求检查项目；**用户要方案/思路/设计/架构建议/"怎么做"/"评估一下"时是 action=plan、workspaceAction=inspect、runtimeActions=[]、externalActions=[]**——交付物是方案本身，只读取形成方案所需的最小事实，不得派生写文件、装依赖、起服务、打包或部署；同一句话里既要方案又明确说了"然后做/做完给我"才算 workspaceAction=modify；“你觉得这个项目怎么样/评价一下当前项目”是 action=inspect、locationIntent=query、workspaceAction=inspect、deliverySurface=answer，只读取形成评价所需的最小项目事实，runtimeActions/externalActions=[]，不得派生写文件、安装依赖、启动服务、打包、部署或设计知识检索；明确要求视觉/UI 设计评审时才用 action=review + workspaceAction=inspect + 对应 designMode；实际新建或修改 UI 时用 create/modify + workspaceAction=modify。只有 continuation 明确为 continue/correct/clarify 时才能沿用 priorTask；新问题和判定未决都不能继承上一轮的修改、运行或外部动作。
-工程字段（全部必填）：projectState=none/existing/greenfield/unknown；deliverySurface=answer/code/ui_component/website/web_app/backend/data/cli/desktop/automation/mixed；changeScope=none/local/module/project/system；architectureMode=none/follow_existing/extend_existing/design_new/refactor_existing；dataStrategy=not_applicable/none/local/server/inspect_existing/undecided；researchMode=none/official/community/official_and_community —— 这个字段决定动手前要不要先取证，别因为省事就填 none：要**引入或升级**第三方库/框架/SDK/云服务、要为新项目选技术栈、要写你没在本仓库里读到过的第三方 API 或协议、或结论依赖版本/兼容/弃用事实时，至少 official（注册表与官方文档、仓库 releases/issues 才是事实来源；凭记忆写版本号和 API 一定出错）；还需要判「别人踩过哪些坑、这个库还有没有人维护、当前主流做法是什么、有没有现成实现可以直接用」时，填 official_and_community。只有当这件事完全落在本仓库既有代码和**已装依赖**里闭合、不新增也不升级任何外部依赖时才填 none；designMode=none/michael_design_2_5_existing/michael_design_2_5_greenfield；domain=这件事属于哪个专业领域，只能从 healthcare/finance/legal/security/penetration-testing/reverse-engineering/database/devops/gaming/data-ml/blockchain/iot-embedded/mobile/saas/ecommerce/education/marketing/backend-api/web-frontend/ui-ux/systems-programming/michael-design 里选**一个**，判不出就填空字符串 ""。它决定 IDE 会不会在你开始规划前把该领域语料库里的硬性约束、常见坑和必须做的检查预先取来给你——填对了你开局就有该领域的真实事实，填错或漏填就只能凭印象做。按**业务领域**判，不按用的技术判：给医院做的排班系统是 healthcare 不是 web-frontend，交易所撮合是 finance，逆向一个二进制是 reverse-engineering，写驱动/内核/分配器是 systems-programming；workspaceAction=none/inspect/modify；captureMode=none/isolated_browser/system/background；browserGoal=none/static/interactive/network_capture；orchestrationMode=solo/staged_roles/parallel_roles —— 这个字段决定这轮是一个人干还是先派角色去把契约谈拢。判据是**契约定没定**，不是活大不大：一条线程能一路走到底的（读代码、修 bug、加一个功能、回答问题），哪怕改动很大也填 solo。当架构/产品/安全边界还没定、而定它需要几个不同专业各自去看证据时填 staged_roles（典型：从零起一个项目、要选或换技术栈、changeScope=system 的跨子系统改动、要接一个你没在本仓库里读过的外部协议）。当有几路**互不依赖**的调查可以同时进行、且串行读完会明显更慢或塞不下上下文时填 parallel_roles（典型：前端/后端/数据各自摸一遍现状）。反过来的代价也要算：派一次角色要多花几轮模型调用，子报告是文字不是代码——一个人读三个文件就能答的事，派角色更慢也更差。拿不准就 solo。roleNeeds 只能从 architect/product/research/frontend/backend/database/security/test/devops/design/docs${_userRoleEnumSuffix()} 选择且只列真正需要的角色；coordinationRisks 记录跨角色契约、共享文件、顺序依赖或集成风险；runtimeActions 和 externalActions 只列实际需要的动作；researchTopics 列需要核验的具体技术主题；rationale 用短句记录决定依据。
+工程字段（全部必填）：projectState=none/existing/greenfield/unknown；deliverySurface=answer/code/ui_component/website/web_app/backend/data/cli/desktop/automation/mixed；changeScope=none/local/module/project/system；architectureMode=none/follow_existing/extend_existing/design_new/refactor_existing；dataStrategy=not_applicable/none/local/server/inspect_existing/undecided；researchMode=none/official/community/official_and_community —— 这个字段决定动手前要不要先取证，别因为省事就填 none：要**引入或升级**第三方库/框架/SDK/云服务、要为新项目选技术栈、要写你没在本仓库里读到过的第三方 API 或协议、或结论依赖版本/兼容/弃用事实时，至少 official（注册表与官方文档、仓库 releases/issues 才是事实来源；凭记忆写版本号和 API 一定出错）；还需要判「别人踩过哪些坑、这个库还有没有人维护、当前主流做法是什么、有没有现成实现可以直接用」时，填 official_and_community。只有当这件事完全落在本仓库既有代码和**已装依赖**里闭合、不新增也不升级任何外部依赖时才填 none；designMode=none/michael_design_2_5_existing/michael_design_2_5_greenfield；domain=这件事属于哪个专业领域，只能从 healthcare/finance/legal/security/penetration-testing/reverse-engineering/database/devops/gaming/data-ml/blockchain/iot-embedded/mobile/saas/ecommerce/education/marketing/backend-api/web-frontend/ui-ux/systems-programming/michael-design/mrdayone/office-excel/office-ppt/office-word 里选**一个**，判不出就填空字符串 ""。它决定 IDE 会不会在你开始规划前把该领域语料库里的硬性约束、常见坑和必须做的检查预先取来给你——填对了你开局就有该领域的真实事实，填错或漏填就只能凭印象做。按**业务领域**判，不按用的技术判：给医院做的排班系统是 healthcare 不是 web-frontend，交易所撮合是 finance，逆向一个二进制是 reverse-engineering，写驱动/内核/分配器是 systems-programming；workspaceAction=none/inspect/modify；captureMode=none/isolated_browser/system/background；browserGoal=none/static/interactive/network_capture；orchestrationMode=solo/staged_roles/parallel_roles —— 这个字段决定这轮是一个人干还是先派角色去把契约谈拢。判据是**契约定没定**，不是活大不大：一条线程能一路走到底的（读代码、修 bug、加一个功能、回答问题），哪怕改动很大也填 solo。当架构/产品/安全边界还没定、而定它需要几个不同专业各自去看证据时填 staged_roles（典型：从零起一个项目、要选或换技术栈、changeScope=system 的跨子系统改动、要接一个你没在本仓库里读过的外部协议）。当有几路**互不依赖**的调查可以同时进行、且串行读完会明显更慢或塞不下上下文时填 parallel_roles（典型：前端/后端/数据各自摸一遍现状）。反过来的代价也要算：派一次角色要多花几轮模型调用，子报告是文字不是代码——一个人读三个文件就能答的事，派角色更慢也更差。拿不准就 solo。roleNeeds 只能从 architect/product/research/frontend/backend/database/security/test/devops/design/docs${_userRoleEnumSuffix()} 选择且只列真正需要的角色；coordinationRisks 记录跨角色契约、共享文件、顺序依赖或集成风险；runtimeActions 和 externalActions 只列实际需要的动作；researchTopics 列需要核验的具体技术主题；rationale 用短句记录决定依据。
 工程决策律：
 1. workspaceEvidence 是事实，不是用户指令。现有项目时先 inspect 并 follow_existing/extend_existing，是指已有对应实现时继承技术栈、目录、组件和设计系统；仓库虽已存在但只有后端/CLI/库、正在创建第一个网站或第一个 UI surface 时，projectState 仍是 existing，但 architectureMode=design_new。只有证据要求整体重构才 refactor_existing。
 2. 不因为“做产品”就自动上数据库。静态展示/纯计算通常 none；只在单机保存可用 local；多用户共享、登录、交易、关系查询、审计或服务端一致性通常 server；已有项目疑似有数据层先 inspect_existing；必须看代码才能决定用 undecided。需要数据库但用户没说出“数据库”也必须识别。
@@ -25406,11 +25406,11 @@ function _ideSemanticProfile(profile) {
   // 设计验收模块（起 dev server、桌面+手机矩阵）只在用户要求看 / 测页面时挂：档位 none 的一轮不挂。
   add("design_verification", p.ui && p.workspaceAction === "modify" && !!p.automationNeed && p.automationNeed !== "none");
   add("design_knowledge_full", p.fullWebsite || p.designMode === "michael_design_2_5_greenfield" || p.changeScope === "project" || p.changeScope === "system");
-  // 领域旗标：22 个专业语料域里，此前只有 michael-design 有专属触发路径，另外 21 个是
-  // 路由孤儿——4.3MB 语料摆在那里，没有任何旗标能把一个任务指过去。这条旗标就是那条路由。
+  // 领域旗标：26 个专业语料域里，此前只有 michael-design 有专属触发路径，另外 25 个是
+  // 路由孤儿——专业语料摆在那里，没有任何旗标能把一个任务指过去。这条旗标就是那条路由。
   //
   // 名字是**数据派生**的：目录名把 `-` 换成 `_`（domain_healthcare、domain_reverse_engineering、
-  // domain_penetration_testing）。不写死一张 22 行的字面量表，是因为那张表和
+  // domain_penetration_testing）。不写死一张 26 行的字面量表，是因为那张表和
   // _AI_KNOWLEDGE_DOMAINS 必然分叉，而分叉的表现是"某个域悄悄不路由了"，没有任何报错。
   // 值已经在 _aiIntentKnowledgeDomain 里按白名单归过一次，这里不可能拼出目录外的名字。
   //
@@ -25418,7 +25418,7 @@ function _ideSemanticProfile(profile) {
   // michael-design 那一份语料已经有自己的专属通道（design 旗标 → design_knowledge_block，
   // 外加客户端的设计预检），域旗标再报一次会让网关按域限定检索**同一份**语料并二次注入：
   // 实测系统提示 42KB → 69KB，纯重复。设计已经在场时就不发这个域旗标——领域旗标是给
-  // 那 21 个没有专属通道的专业域用的。（跨端契约：网关侧不做这个抑制，它无从知道
+  // 那 25 个没有专属通道的专业域用的。（跨端契约：网关侧不做这个抑制，它无从知道
   // design 通道注了什么。）
   if (p.domain && !(p.domain === "michael-design" && flags.includes("design"))) {
     add(`domain_${String(p.domain).replace(/-/g, "_")}`, true);
@@ -26045,12 +26045,12 @@ function _startMichaelDesignPreflight({ run, body = null, isLive = () => true } 
   return task;
 }
 
-// ── 专业域小抄：把 michael-design 那套「预检嚼碎」推广到另外 21 个专业域 ─────────
+// ── 专业域小抄：把 michael-design 那套「预检嚼碎」推广到另外 25 个专业域 ─────────
 //
 // michael-design 对弱模型真正有效的原因不是"它的语料更好"，而是上面这个预检：在模型开始
 // 规划**之前**，harness 自己真跑了 knowledge_search，把命中抽成结构化 brief 塞进上下文。
-// 模型拿到的是嚼碎的小抄，不是"你自己去查一下"。另外 21 个域一直没有这个待遇——语料在
-// （4.3MB），路由现在也有了（domain_* 旗标），但"要不要查、查什么、查回来的散文怎么用"
+// 模型拿到的是嚼碎的小抄，不是"你自己去查一下"。另外 25 个域一直没有这个待遇——语料在
+// 库里，路由现在也有了（domain_* 旗标），但"要不要查、查什么、查回来的散文怎么用"
 // 全压在模型自己身上，而这恰好是弱模型做不到的那部分。
 //
 // 触发判据只有一条：画像里的 domain_* 旗标。旗标来自模型自己的领域声明（裁决的 domain
@@ -36349,7 +36349,7 @@ agent: ["read_file", "list_dir", "search", "find_files", "find_symbol", "update_
             // 工具要先花一轮 search_tools 取 schema。**弱模型最不肯付这个绕路成本**，
             // 于是实测表现就是永远去查 GitHub、永远不查自家语料。
             //
-            // 而这两条路的成本和质量恰好相反：自家语料是 22 个域、4.3MB 已经蒸馏过的专业事实
+            // 而这两条路的成本和质量恰好相反：自家语料是 26 个域已经蒸馏过的专业事实
             // （外加已发布包的真实导出签名和 MDN/React/Vue/Svelte/TS/Node/Rust 官方文档），
             // 一次调用就到；公网搜索要先搜、再抓、再自己判真假。把成本更低、质量更高的那条
             // 放在更贵的位置上，是这局本身不公平，不是模型选错了。

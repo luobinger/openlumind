@@ -1,6 +1,6 @@
 # MANIFEST — 全量文件清单（自动生成，勿手改）
 
-> 生成 2026-12-01T15:04:46 · git 跟踪 **4124** 个文件 · 未跟踪/在办 **4** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
+> 生成 2026-12-01T15:39:31 · git 跟踪 **4124** 个文件 · 未跟踪/在办 **5** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
 
 
 ## A. 按目录分组（git 跟踪文件数 / 体量）
@@ -14,22 +14,22 @@
 | `design/casebook` | 279 | 4076 KiB |
 | `design/ops` | 3 | 16 KiB |
 | `design/reverse` | 29 | 134 KiB |
-| `design/status` | 27 | 7125 KiB |
+| `design/status` | 27 | 7127 KiB |
 | `product/.dockerignore` | 1 | 0 KiB |
 | `product/README.md` | 1 | 4 KiB |
-| `product/app` | 977 | 30070 KiB |
+| `product/app` | 977 | 30076 KiB |
 | `product/docker` | 2 | 2 KiB |
 | `product/ide` | 1 | 36 KiB |
 | `product/local_brain_gateway` | 1116 | 9433 KiB |
 | `product/logo` | 111 | 8603 KiB |
-| `product/openlumind_browser` | 11 | 42 KiB |
+| `product/openlumind_browser` | 11 | 44 KiB |
 | `product/openlumind_core` | 5 | 25 KiB |
-| `product/recon` | 802 | 119172 KiB |
+| `product/recon` | 802 | 119174 KiB |
 | `product/runtime` | 2 | 1 KiB |
-| `product/scripts` | 37 | 135 KiB |
+| `product/scripts` | 37 | 136 KiB |
 | `product/server` | 669 | 15412 KiB |
 | `reference` | 5 | 281560 KiB |
-| `（根目录文件）` | 9 | 329 KiB |
+| `（根目录文件）` | 9 | 330 KiB |
 
 ## B. 按扩展名（git 跟踪）
 
@@ -135,13 +135,13 @@
 ### INDEX.md/  (1 files)
 
 ```
-    21365  INDEX.md
+    22241  INDEX.md
 ```
 
 ### MANIFEST.md/  (1 files)
 
 ```
-   304945  MANIFEST.md
+   305085  MANIFEST.md
 ```
 
 ### PRODUCT.md/  (1 files)
@@ -510,7 +510,7 @@
      6982  design/status/session_log_2026-12-01_knowledge_wiring.md
      7821  design/status/session_log_2026-12-01_round2.md
     10659  design/status/window_acceptance_2026-12-01.md
-    31439  design/status/复刻进度总览.md
+    33701  design/status/复刻进度总览.md
      2729  design/status/构建与运行状态.md
     41200  design/status/模块缺口_状态与验证.md
      5067  design/status/运行态V3验证.md
@@ -639,7 +639,7 @@
      1748  product/app/docs/keyboard-shortcuts.md
      9652  product/app/docs/parked/executors.contract.mjs
      2304  product/app/fix-model-names.sh
-    71055  product/app/gate/gate.html
+    71060  product/app/gate/gate.html
        24  product/app/google-white-card-demo.canvas.status.json
      5701  product/app/google-white-card-demo.canvas.tsx
      2941  product/app/hooks/pre-commit
@@ -676,7 +676,7 @@
      9040  product/app/server-f15-commission.patch
     85928  product/app/server-hardening.patch
   1035191  product/app/server-remove-stale-copies.patch
-     4563  product/app/src-tauri/Cargo.toml
+     4568  product/app/src-tauri/Cargo.toml
      1599  product/app/src-tauri/Info.plist
     10087  product/app/src-tauri/build.rs
       887  product/app/src-tauri/capabilities/default.json
@@ -781,7 +781,7 @@
      9585  product/app/src-tauri/src/debug.rs
     26834  product/app/src-tauri/src/env_probe.rs
     20734  product/app/src-tauri/src/extensions.rs
-   175912  product/app/src-tauri/src/files.rs
+   176674  product/app/src-tauri/src/files.rs
     26816  product/app/src-tauri/src/game.rs
     36098  product/app/src-tauri/src/game_assets.rs
    108872  product/app/src-tauri/src/git.rs
@@ -789,7 +789,7 @@
      9873  product/app/src-tauri/src/human_input.rs
     17674  product/app/src-tauri/src/image_location.rs
    281653  product/app/src-tauri/src/knowledge.rs
-    32850  product/app/src-tauri/src/lib.rs
+    33902  product/app/src-tauri/src/lib.rs
     11634  product/app/src-tauri/src/lint.rs
      8192  product/app/src-tauri/src/local_brain.rs
      5907  product/app/src-tauri/src/local_crypto.rs
@@ -798,12 +798,12 @@
     77447  product/app/src-tauri/src/lsp.rs
       187  product/app/src-tauri/src/main.rs
      8549  product/app/src-tauri/src/marketplace.rs
-   235540  product/app/src-tauri/src/mcp.rs
+   235551  product/app/src-tauri/src/mcp.rs
     23369  product/app/src-tauri/src/mse.rs
     73779  product/app/src-tauri/src/net.rs
    130540  product/app/src-tauri/src/office_xlsx.rs
     15283  product/app/src-tauri/src/openlumind_agent.rs
-     5354  product/app/src-tauri/src/openlumind_browser.rs
+     9522  product/app/src-tauri/src/openlumind_browser.rs
      7924  product/app/src-tauri/src/openlumind_compat.rs
      5630  product/app/src-tauri/src/openlumind_ext.rs
      4520  product/app/src-tauri/src/openlumind_ext2.rs
@@ -971,7 +971,7 @@
      4723  product/app/src/agent/think-ledger.js
     34990  product/app/src/agent/thinking-profile.js
     16255  product/app/src/agent/tool-aliases.js
-   161687  product/app/src/agent/tool-catalog.js
+   161740  product/app/src/agent/tool-catalog.js
     24397  product/app/src/agent/tool-discovery.js
     25124  product/app/src/agent/tool-icons.js
      5042  product/app/src/agent/tool-ledger.js
@@ -1116,7 +1116,7 @@
    161408  product/app/src/i18n.js
      4070  product/app/src/locales.js
    121380  product/app/src/lsp-client.js
-  5093868  product/app/src/main.js
+  5093964  product/app/src/main.js
     44564  product/app/src/markdown.js
      3009  product/app/src/monaco-nls.js
      7988  product/app/src/preview-bridge.js
@@ -2748,9 +2748,9 @@
      1103  product/openlumind_browser/extension/manifest.json
      1079  product/openlumind_browser/extension/popup.html
       979  product/openlumind_browser/extension/popup.js
-     5264  product/openlumind_browser/native_host.py
+     6305  product/openlumind_browser/native_host.py
       235  product/openlumind_browser/native_host_wrapper.sh
-     1909  product/openlumind_browser/test_native_host.py
+     3116  product/openlumind_browser/test_native_host.py
      7715  product/openlumind_core/CAPABILITY_MATRIX.md
      4297  product/openlumind_core/capabilities.py
      1036  product/openlumind_core/gen_matrix.py
@@ -2774,7 +2774,7 @@
       455  product/recon/browser_ext/test_openlumind_native_host.py
      4957  product/recon/browser_v3/ready.py
      2105  product/recon/browser_v3/test_browser_v3.py
-     3059  product/recon/browser_v3/test_roundtrip.py
+     3887  product/recon/browser_v3/test_roundtrip.py
      2462  product/recon/capture/capture_util.py
      1555  product/recon/capture/test_capture_util.py
      6532  product/recon/capture2/test_capture_mw.py
@@ -2790,7 +2790,7 @@
      1826  product/recon/db/test_db_sql.py
      1059  product/recon/db/test_db_urls.py
      4934  product/recon/deeplink2/deeplink2.py
-     3015  product/recon/deeplink2/test_deeplink2.py
+     4336  product/recon/deeplink2/test_deeplink2.py
      9379  product/recon/desktop2/desktop2.py
      4239  product/recon/desktop2/test_desktop2.py
      3962  product/recon/dist2/test_prepare.py
@@ -3564,9 +3564,9 @@
      2556  product/scripts/audit_client_skills.py
       741  product/scripts/brain-build-requirements.txt
      1347  product/scripts/brain.spec
-     1052  product/scripts/browser_ctl.py
+     1410  product/scripts/browser_ctl.py
      6012  product/scripts/browser_v3_evidence.py
-     4189  product/scripts/browser_v3_roundtrip.py
+     4531  product/scripts/browser_v3_roundtrip.py
     11053  product/scripts/build_brain.py
      2597  product/scripts/build_source_frontend.sh
      3415  product/scripts/chrome_ext_load.py
@@ -4171,7 +4171,7 @@
      4197  product/server/prompts/subagent_system.txt
      1222  product/server/prompts/system_invariants.txt
       680  product/server/prompts/tool_batching.txt
-   209957  product/server/prompts/tools.json
+   210010  product/server/prompts/tools.json
      2003  product/server/prompts/truth_core.txt
      1698  product/server/prompts/truth_sources.txt
      4932  product/server/prompts/ui_design_flow.txt
@@ -4290,5 +4290,6 @@
       128  .mrdayone/
     17251  design/architecture/OpenLumind客户端本地化与联网搜索执行方案.md
      6483  design/status/handoff_2026-12-01_local-client-runtime.md
+     7566  design/status/session_log_2026-12-01_defect_fixes.md
      1280  reference/open-vetta/
 ```

@@ -16,17 +16,24 @@ Exit codes: 0 round trip complete; 2 bridge/precondition missing; 3 protocol
 failure mid-trip.
 """
 import json
+import os
 import socket
 import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "openlumind_browser"))
+from native_host import read_control_token
 
 PORT = 48630
 TIMEOUT = 10
 
 
 def rpc(op, args=None):
+    token = read_control_token()
+    if not token:
+        raise FileNotFoundError("browser bridge token missing; start OpenLumind once to create it")
     s = socket.create_connection(("127.0.0.1", PORT), timeout=TIMEOUT)
     try:
-        cmd = {"op": op} if op in ("status", "events") else {"op": op, "args": args or {}}
+        cmd = {"op": op, "token": token} if op in ("status", "events") else {"op": op, "args": args or {}, "token": token}
         s.sendall(json.dumps(cmd).encode() + b"\n")
         # CDP events (t:"ev") interleave with op responses on this socket —
         # observed live: a DOM.setChildNodes event displaced a querySelector

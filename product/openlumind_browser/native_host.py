@@ -9,6 +9,7 @@ It never touches the mdo host ai.mrdayone.browser or its extension.
 """
 from __future__ import annotations
 import argparse
+import hmac
 import json
 import os
 import queue
@@ -23,6 +24,29 @@ import uuid
 HOST_NAME = "ai.openlumind.browser"
 PROTOCOL_EXT = "1.1.1"
 DEFAULT_CTRL_PORT = 48630
+TOKEN_FILE_NAME = "browser-bridge.token"
+
+
+def control_token_path() -> str:
+    override = os.environ.get("OPENLUMIND_NM_TOKEN_FILE")
+    if override:
+        return override
+    home = os.path.expanduser("~")
+    current = os.path.join(home, ".mrdayone")
+    legacy = os.path.join(home, ".michael-ide")
+    base = current if os.path.isdir(current) or not os.path.isdir(legacy) else legacy
+    return os.path.join(base, TOKEN_FILE_NAME)
+
+
+def read_control_token() -> str | None:
+    try:
+        with open(control_token_path(), "r", encoding="utf-8") as f:
+            token = f.read().strip()
+    except OSError:
+        return None
+    if 32 <= len(token) <= 128 and all(c in "0123456789abcdefABCDEF" for c in token):
+        return token
+    return None
 
 
 class Bridge:
@@ -111,7 +135,11 @@ class ControlHandler(socketserver.StreamRequestHandler):
                 except Exception as e:
                     self.wfile.write(json.dumps({"ok": False, "error": str(e)}).encode() + b"\n")
                     continue
-                if cmd.get("op") == "status":
+                expected = read_control_token()
+                provided = cmd.get("token")
+                if not expected or not isinstance(provided, str) or not hmac.compare_digest(provided, expected):
+                    out = {"ok": False, "error": "unauthorized"}
+                elif cmd.get("op") == "status":
                     out = {"ok": True, "host": True, "ide": bridge.ide_up,
                            "pending": len(bridge.pending), "events": len(bridge.events)}
                 elif cmd.get("op") == "events":
