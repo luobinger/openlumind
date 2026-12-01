@@ -233,16 +233,7 @@ pub fn run() {
             // 默认窗口若先建好，bootstrap 会在端口身份验证前发送本地令牌。
             let main_config = app.config().app.windows.iter().find(|w| w.label == "main")
                 .ok_or_else(|| std::io::Error::other("主窗口配置缺失"))?;
-            let main = tauri::WebviewWindowBuilder::from_config(app.handle(), main_config)?.build()?;
-            // macOS 会把上次的窗口框记下来。窗口曾整扇停在 x 为负的地方（主屏左边外面），
-            // 再打开还是那里，窗口列表里像没开。负坐标一律拉回主屏左上，不改正常位置。
-            if let Ok(pos) = main.outer_position() {
-                if pos.x < 0 || pos.y < 0 {
-                    let _ = main.set_position(tauri::Position::Physical(
-                        tauri::PhysicalPosition::new(120, 80),
-                    ));
-                }
-            }
+            let _main = tauri::WebviewWindowBuilder::from_config(app.handle(), main_config)?.build()?;
             files::bootstrap_home_root();
             // native host 由 Chrome 拉起，不继承 App 环境；双方靠应用目录里的 0600 凭据相认。
             // 启动时就落盘，诊断脚本不必等第一次浏览器工具调用。
