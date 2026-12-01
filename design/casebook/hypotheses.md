@@ -191,3 +191,9 @@
 - Test: 对 108 个 V2 逐个查证据：97 个证据本身是 `test_*.py`；11 个证据列指向同名重建 `.py`，逐一到同目录找 `test_*.py` 是否引用其主名——11/11 命中（初次用模块名词边界查 archive/db 误报，因 `archive_pathsafe` 里 archive 后接 `_`；改用"同目录测试引用重建主名"判定后全过）。
 - Status: CONFIRMED（无膨胀）。"V2 = 有守卫测试或同名重建文件"里的后半句存在"只跑不钉"的隐患，但实际所有重建文件都有配套测试。
 - Result: `recon/recount2` 增 `test_every_v2_is_pinned_by_a_test`：证据为重建文件时必须有同目录测试引用其主名，把"仅存在即 V2"结构性关死。
+
+## H-0039 提示词"素材齐全"但本地网关装配器仍停在 0.14.7（v2），未消费 0.14.31 的 v3 prompt_graph（2026-12-01）
+- Test: 对账两套提示词系统。①服务端真源 `product/server/prompts/`（=当前云端 0.14.31）：`PROMPT_NAMES` 49 个具名模块**逐一 diff 0 缺失**；5 个 `@` 模型变体（model_notes@deepseek/glm/grok/openai/qwen）；`prompt_graph.json`=**v3**（core/modes/modules，28 个 ModuleSpec，各自 head/tail/pull）；`tools.json`=**144 工具/162KiB**；另 5 个不在 NAMES 的辅助 txt（agent/agent_lite/design_system/ui_design_flow/ui_design_guide），合计 59 文件。②本地运行态 `local_brain_gateway/brain.py`：复刻的是 **0.14.7 的 assemble_into（v2 graph：modes/agent/design）**，`PROMPT_NAMES` 仅 **26** 个模块，读 `product/sources/Devin-Desktop-0908/server/prompts`（**37 文件 / 142 工具**），`modules_for()` 只认 `g["modes"]/g["agent"]/g["design"]`，不认识 v3 的 `modules[].head/tail/pull`。
+- Status: CONFIRMED（素材齐、装配器旧）。两代提示词**正文都在本地**；差的是"配方"——v3 的通用循环（head 条件挂载 / tail 按首次工具调用插入 / pull=load_guide / model_notes@家族 / tools 144）没在网关实现。
+- 云端在线只能取 `version=69d70cd5f636f480` + 17 flags（正文需 `role==admin && ?full=1`），**无法在线逐字校验** `product/server/prompts` 是否等于当前部署版；但它是服务端源码真源，理应一致。本地网关 `/health` 的 version 由 0908 的 PROMPT_NAMES 拼算，天然与云端不同。
+- Result: 升级路线与步骤见 `design/architecture/提示词装配升级_0.14.7到0.14.31v3.md`（推荐"数据驱动的通用循环"移植，保留 brain 已有的知识RAG/design/subagent/budget 行为层）。技能不是缺口：技能是用户自建（`/api/skills`，云端空、本地 1 个）或按 SKILL.md 从市场安装（`app/src/agent/skill-pack.js` 等），无"固定云端技能库"。
