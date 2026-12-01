@@ -16,6 +16,7 @@
 | [更新应对与增量追踪.md](architecture/更新应对与增量追踪.md) | 官方发新版时的差分方法与 backlog 生成 |
 | [官方模式定义_0.14.31.md](architecture/官方模式定义_0.14.31.md) | agent 模式与语义旗标的官方定义还原 |
 | [OpenLumind浏览器桥.md](architecture/OpenLumind浏览器桥.md) | 扩展 ↔ native host ↔ 应用的控制通道设计 |
+| [提示词装配升级_0.14.7到0.14.31v3.md](architecture/提示词装配升级_0.14.7到0.14.31v3.md) | 把网关提示词装配从 0.14.7(v2) 升到 0.14.31(v3 prompt_graph) 的路线与步骤（H-0039） |
 
 ## reverse/ — 逆向结论与证据
 
