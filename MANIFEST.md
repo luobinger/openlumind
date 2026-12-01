@@ -1,6 +1,6 @@
 # MANIFEST — 全量文件清单（自动生成，勿手改）
 
-> 生成 2026-12-01T08:18:04 · git 跟踪 **2798** 个文件 · 未跟踪/在办 **15** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
+> 生成 2026-12-01T09:05:29 · git 跟踪 **3922** 个文件 · 未跟踪/在办 **13** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
 
 
 ## A. 按目录分组（git 跟踪文件数 / 体量）
@@ -10,63 +10,65 @@
 | `.github` | 2 | 19 KiB |
 | `.playwright-cli` | 24 | 18 KiB |
 | `design/README.md` | 1 | 8 KiB |
-| `design/architecture` | 8 | 35 KiB |
-| `design/casebook` | 225 | 3030 KiB |
+| `design/architecture` | 9 | 49 KiB |
+| `design/casebook` | 278 | 4070 KiB |
 | `design/ops` | 3 | 16 KiB |
 | `design/reverse` | 29 | 133 KiB |
-| `design/status` | 17 | 1746 KiB |
+| `design/status` | 17 | 1747 KiB |
 | `product/.dockerignore` | 1 | 0 KiB |
 | `product/README.md` | 1 | 4 KiB |
 | `product/app` | 976 | 30061 KiB |
-| `product/docker` | 2 | 1 KiB |
+| `product/docker` | 2 | 2 KiB |
 | `product/ide` | 1 | 36 KiB |
-| `product/local_brain_gateway` | 21 | 161 KiB |
+| `product/local_brain_gateway` | 1080 | 9031 KiB |
 | `product/logo` | 111 | 8603 KiB |
 | `product/openlumind_browser` | 11 | 42 KiB |
 | `product/openlumind_core` | 5 | 25 KiB |
-| `product/recon` | 778 | 119013 KiB |
+| `product/recon` | 782 | 119030 KiB |
 | `product/runtime` | 2 | 1 KiB |
-| `product/scripts` | 24 | 88 KiB |
+| `product/scripts` | 29 | 106 KiB |
 | `product/server` | 544 | 13784 KiB |
 | `reference` | 5 | 281560 KiB |
-| `（根目录文件）` | 7 | 10 KiB |
+| `（根目录文件）` | 9 | 203 KiB |
 
 ## B. 按扩展名（git 跟踪）
 
 | 扩展名 | 数量 |
 |---|---:|
+| `.md` | 1022 |
 | `.js` | 570 |
-| `.md` | 319 |
-| `.mjs` | 283 |
-| `.py` | 230 |
+| `.py` | 314 |
+| `.mjs` | 284 |
+| `.json` | 219 |
 | `.png` | 197 |
-| `.rs` | 173 |
-| `.svg` | 146 |
-| `.json` | 144 |
+| `.rs` | 174 |
+| `.svg` | 168 |
 | `.tsx` | 141 |
+| `.xsd` | 117 |
 | `.sql` | 105 |
 | `.woff2` | 96 |
-| `.txt` | 70 |
+| `.txt` | 88 |
+| `(none)` | 68 |
 | `.css` | 52 |
+| `.sh` | 41 |
 | `.woff` | 40 |
-| `.sh` | 39 |
 | `.ts` | 38 |
 | `.html` | 32 |
+| `.yaml` | 31 |
 | `.yml` | 28 |
 | `.jsx` | 17 |
 | `.conf` | 13 |
-| `(none)` | 12 |
+| `.jpg` | 10 |
+| `.xml` | 8 |
+| `.toml` | 6 |
 | `.sse` | 6 |
-| `.toml` | 5 |
+| `.lock` | 4 |
 | `.patch` | 4 |
 | `.ico` | 4 |
-| `.lock` | 3 |
-| `.xml` | 3 |
 | `.icns` | 3 |
 | `.example` | 3 |
-| `.yaml` | 2 |
+| `.jsonl` | 2 |
 | `.mirror` | 2 |
-| `.jpg` | 2 |
 | `.log` | 1 |
 | `.plist` | 1 |
 | `.pdf` | 1 |
@@ -75,7 +77,6 @@
 | `.postgres` | 1 |
 | `.tsbuildinfo` | 1 |
 | `.pub` | 1 |
-| `.jsonl` | 1 |
 | `.service` | 1 |
 | `.timer` | 1 |
 | `.rpm` | 1 |
@@ -97,7 +98,7 @@
 ### .gitignore/  (1 files)
 
 ```
-      820  .gitignore
+      900  .gitignore
 ```
 
 ### .playwright-cli/  (24 files)
@@ -129,6 +130,18 @@
       226  .playwright-cli/page-2026-11-30T04-46-42-852Z.yml
 ```
 
+### INDEX.md/  (1 files)
+
+```
+    20706  INDEX.md
+```
+
+### MANIFEST.md/  (1 files)
+
+```
+   176012  MANIFEST.md
+```
+
 ### PRODUCT.md/  (1 files)
 
 ```
@@ -138,7 +151,7 @@
 ### README.md/  (1 files)
 
 ```
-     5129  README.md
+     5472  README.md
 ```
 
 ### build_app.sh/  (1 files)
@@ -147,14 +160,15 @@
       385  build_app.sh
 ```
 
-### design/  (283 files)
+### design/  (337 files)
 
 ```
-     7838  design/README.md
+     8050  design/README.md
       780  design/architecture/OpenLumind浏览器桥.md
      6600  design/architecture/OpenLumind自定义模型模块设计.md
      4241  design/architecture/大脑本地化解决方案.md
      3721  design/architecture/官方模式定义_0.14.31.md
+    13470  design/architecture/提示词装配升级_0.14.7到0.14.31v3.md
      4876  design/architecture/更新应对与增量追踪.md
      7761  design/architecture/本地化客户端构建方案.md
      5373  design/architecture/知识检索注入+子代理提示词_实现方案.md
@@ -345,8 +359,61 @@
     22446  design/casebook/cloud_content/docs/zh-CN/watch-it-work.md
      9166  design/casebook/cloud_content/docs/zh-CN/website.md
    127149  design/casebook/cloud_content/knowledge_misc/chunks.json
+     3537  design/casebook/external_assets/README.md
+     9368  design/casebook/external_assets/docs/ANTI-HALLUCINATION_COMMIT_PLAN.md
+    35078  design/casebook/external_assets/docs/ANTI-HALLUCINATION_PROTOCOL.md
+     3039  design/casebook/external_assets/docs/FONTS.md
+     6203  design/casebook/external_assets/docs/MAINTAINABILITY.md
+     4154  design/casebook/external_assets/docs/capabilities.example.json
+    11078  design/casebook/external_assets/docs/extensions.md
+    11361  design/casebook/external_assets/docs/growth-system.md
+     1747  design/casebook/external_assets/docs/keyboard-shortcuts.md
+     9652  design/casebook/external_assets/docs/parked/executors.contract.mjs
+   129049  design/casebook/external_assets/knowledge/_zh_terms.json
+     7555  design/casebook/external_assets/knowledge/agent-architecture/agent-design-antipatterns.md
+     2656  design/casebook/external_assets/knowledge/builtin-skills/README.md
+     4413  design/casebook/external_assets/knowledge/builtin-skills/engineering-and-quality.md
+     2597  design/casebook/external_assets/knowledge/builtin-skills/native-ui-design.md
+     4013  design/casebook/external_assets/knowledge/builtin-skills/ui-design.md
+     2052  design/casebook/external_assets/knowledge/builtin-skills/workflow-authoring.md
+     9124  design/casebook/external_assets/knowledge/llm-gateway/protocol-translation-and-prompt-caching.md
+     2171  design/casebook/external_assets/knowledge/michale/README.md
+      426  design/casebook/external_assets/knowledge/michale/icons/activity.svg
+      346  design/casebook/external_assets/knowledge/michale/icons/arrow-up-right.svg
+      433  design/casebook/external_assets/knowledge/michale/icons/cloud-rain.svg
+      352  design/casebook/external_assets/knowledge/michale/icons/cloud.svg
+      430  design/casebook/external_assets/knowledge/michale/icons/compass.svg
+      571  design/casebook/external_assets/knowledge/michale/icons/cpu.svg
+      552  design/casebook/external_assets/knowledge/michale/icons/droplets.svg
+      408  design/casebook/external_assets/knowledge/michale/icons/globe.svg
+      435  design/casebook/external_assets/knowledge/michale/icons/image.svg
+      588  design/casebook/external_assets/knowledge/michale/icons/layers.svg
+      499  design/casebook/external_assets/knowledge/michale/icons/layout-grid.svg
+      755  design/casebook/external_assets/knowledge/michale/icons/palette.svg
+      351  design/casebook/external_assets/knowledge/michale/icons/search.svg
+      499  design/casebook/external_assets/knowledge/michale/icons/shield-check.svg
+      648  design/casebook/external_assets/knowledge/michale/icons/sparkles.svg
+      560  design/casebook/external_assets/knowledge/michale/icons/sun.svg
+      370  design/casebook/external_assets/knowledge/michale/icons/terminal.svg
+      349  design/casebook/external_assets/knowledge/michale/icons/thermometer.svg
+      384  design/casebook/external_assets/knowledge/michale/icons/trending-up.svg
+      375  design/casebook/external_assets/knowledge/michale/icons/user.svg
+      412  design/casebook/external_assets/knowledge/michale/icons/wind.svg
+      454  design/casebook/external_assets/knowledge/michale/icons/zap.svg
+   105951  design/casebook/external_assets/knowledge/michale/images/architecture-modern.jpg
+    29989  design/casebook/external_assets/knowledge/michale/images/avatar-female-1.jpg
+    13382  design/casebook/external_assets/knowledge/michale/images/avatar-female-2.jpg
+    14093  design/casebook/external_assets/knowledge/michale/images/avatar-male-1.jpg
+     7772  design/casebook/external_assets/knowledge/michale/images/avatar-male-2.jpg
+   266888  design/casebook/external_assets/knowledge/michale/images/nature-serene.jpg
+   101528  design/casebook/external_assets/knowledge/michale/images/technology-code.jpg
+   158990  design/casebook/external_assets/knowledge/michale/images/workspace-minimal.jpg
+    17370  design/casebook/external_assets/tools/eval/README.md
+    55304  design/casebook/external_assets/tools/eval/knowledge_eval.jsonl
+     6726  design/casebook/external_assets/tools/eval/run_eval.py
+    16005  design/casebook/external_assets/tools/kb_search.py
      3311  design/casebook/extracted/skill_names.txt
-    28571  design/casebook/hypotheses.md
+    30582  design/casebook/hypotheses.md
      3807  design/casebook/notes/2026-11-30-openlumind-localization.md
      5513  design/casebook/symbols.md
     26471  design/casebook/timeline/port_backlog.json
@@ -429,7 +496,7 @@
      1651  design/status/handoff_逆向.md
     10884  design/status/session_log_2026-11-30_OpenLumind.md
     11571  design/status/session_log_2026-12-01_OpenLumind.md
-    21216  design/status/复刻进度总览.md
+    21918  design/status/复刻进度总览.md
      2729  design/status/构建与运行状态.md
     41200  design/status/模块缺口_状态与验证.md
      5067  design/status/运行态V3验证.md
@@ -447,7 +514,7 @@
       262  openlumind.sh
 ```
 
-### product/  (2477 files)
+### product/  (3545 files)
 
 ```
       362  product/.dockerignore
@@ -1429,10 +1496,1068 @@
       682  product/app/website/tsconfig.json
      1095  product/app/website/vite.config.ts
       135  product/docker/.dockerignore
-     1135  product/docker/local_brain/Dockerfile
+     1432  product/docker/local_brain/Dockerfile
     36602  product/ide/website/src/lib/mse.ts
      1451  product/local_brain_gateway/README.md
-    22733  product/local_brain_gateway/brain.py
+    28461  product/local_brain_gateway/brain.py
+     5604  product/local_brain_gateway/bundled_skills/README.md
+      768  product/local_brain_gateway/bundled_skills/adaptive/.mrdayone-skill.json
+    11357  product/local_brain_gateway/bundled_skills/adaptive/LICENSE.txt
+    12583  product/local_brain_gateway/bundled_skills/adaptive/SKILL.md
+     9349  product/local_brain_gateway/bundled_skills/adaptive/references/android/develop/ui/compose/layouts/adaptive/flexbox/container-behavior.md
+     2338  product/local_brain_gateway/bundled_skills/adaptive/references/android/develop/ui/compose/layouts/adaptive/flexbox/get-started.md
+     6283  product/local_brain_gateway/bundled_skills/adaptive/references/android/develop/ui/compose/layouts/adaptive/flexbox/index.md
+     8504  product/local_brain_gateway/bundled_skills/adaptive/references/android/develop/ui/compose/layouts/adaptive/flexbox/item-behavior.md
+    16219  product/local_brain_gateway/bundled_skills/adaptive/references/android/develop/ui/compose/layouts/adaptive/grid/container-properties.md
+     1850  product/local_brain_gateway/bundled_skills/adaptive/references/android/develop/ui/compose/layouts/adaptive/grid/get-started.md
+     4451  product/local_brain_gateway/bundled_skills/adaptive/references/android/develop/ui/compose/layouts/adaptive/grid/index.md
+     5756  product/local_brain_gateway/bundled_skills/adaptive/references/android/develop/ui/compose/layouts/adaptive/grid/item-properties.md
+    14161  product/local_brain_gateway/bundled_skills/adaptive/references/android/develop/ui/compose/layouts/adaptive/mediaquery/index.md
+     7065  product/local_brain_gateway/bundled_skills/adaptive/references/android/develop/ui/compose/tooling/debug.md
+     6513  product/local_brain_gateway/bundled_skills/adaptive/references/android/guide/navigation/navigation-3/recipes/material-listdetail.md
+      810  product/local_brain_gateway/bundled_skills/architecture-patterns/.mrdayone-skill.json
+     1068  product/local_brain_gateway/bundled_skills/architecture-patterns/LICENSE
+     7942  product/local_brain_gateway/bundled_skills/architecture-patterns/SKILL.md
+    15329  product/local_brain_gateway/bundled_skills/architecture-patterns/references/advanced-patterns.md
+    10993  product/local_brain_gateway/bundled_skills/architecture-patterns/references/details.md
+      818  product/local_brain_gateway/bundled_skills/architecture/.mrdayone-skill.json
+    11607  product/local_brain_gateway/bundled_skills/architecture/LICENSE
+     2410  product/local_brain_gateway/bundled_skills/architecture/SKILL.md
+      705  product/local_brain_gateway/bundled_skills/ask-matt/.mrdayone-skill.json
+     1068  product/local_brain_gateway/bundled_skills/ask-matt/LICENSE
+     4249  product/local_brain_gateway/bundled_skills/ask-matt/PHASE-BOUNDARIES.md
+    12368  product/local_brain_gateway/bundled_skills/ask-matt/SKILL.md
+      137  product/local_brain_gateway/bundled_skills/ask-matt/agents/openai.yaml
+      548  product/local_brain_gateway/bundled_skills/blender/.mrdayone-skill.json
+     1065  product/local_brain_gateway/bundled_skills/blender/LICENSE
+     5171  product/local_brain_gateway/bundled_skills/blender/SKILL.md
+     4272  product/local_brain_gateway/bundled_skills/blender/scripts/_common.py
+     1704  product/local_brain_gateway/bundled_skills/blender/scripts/export_glb.py
+     1505  product/local_brain_gateway/bundled_skills/blender/scripts/inspect_model.py
+     1878  product/local_brain_gateway/bundled_skills/blender/scripts/render_preview.py
+     3412  product/local_brain_gateway/bundled_skills/blender/scripts/sprite_sheet.py
+      757  product/local_brain_gateway/bundled_skills/ci-cd-and-automation/.mrdayone-skill.json
+     1068  product/local_brain_gateway/bundled_skills/ci-cd-and-automation/LICENSE
+    11332  product/local_brain_gateway/bundled_skills/ci-cd-and-automation/SKILL.md
+      793  product/local_brain_gateway/bundled_skills/code-review/.mrdayone-skill.json
+     1068  product/local_brain_gateway/bundled_skills/code-review/LICENSE
+     6589  product/local_brain_gateway/bundled_skills/code-review/SKILL.md
+      100  product/local_brain_gateway/bundled_skills/code-review/agents/openai.yaml
+      780  product/local_brain_gateway/bundled_skills/codebase-design/.mrdayone-skill.json
+     2553  product/local_brain_gateway/bundled_skills/codebase-design/DEEPENING.md
+     2665  product/local_brain_gateway/bundled_skills/codebase-design/DESIGN-IT-TWICE.md
+     1068  product/local_brain_gateway/bundled_skills/codebase-design/LICENSE
+     6446  product/local_brain_gateway/bundled_skills/codebase-design/SKILL.md
+      102  product/local_brain_gateway/bundled_skills/codebase-design/agents/openai.yaml
+      778  product/local_brain_gateway/bundled_skills/diagnosing-bugs/.mrdayone-skill.json
+     1068  product/local_brain_gateway/bundled_skills/diagnosing-bugs/LICENSE
+     8530  product/local_brain_gateway/bundled_skills/diagnosing-bugs/SKILL.md
+      103  product/local_brain_gateway/bundled_skills/diagnosing-bugs/agents/openai.yaml
+     1316  product/local_brain_gateway/bundled_skills/diagnosing-bugs/scripts/hitl-loop.template.sh
+      800  product/local_brain_gateway/bundled_skills/display-glasses-with-jetpack-compose-glimmer/.mrdayone-skill.json
+    11357  product/local_brain_gateway/bundled_skills/display-glasses-with-jetpack-compose-glimmer/LICENSE.txt
+    22403  product/local_brain_gateway/bundled_skills/display-glasses-with-jetpack-compose-glimmer/SKILL.md
+     2366  product/local_brain_gateway/bundled_skills/display-glasses-with-jetpack-compose-glimmer/references/android/design/ui/ai-glasses/guides/interaction/inputs.md
+    25814  product/local_brain_gateway/bundled_skills/display-glasses-with-jetpack-compose-glimmer/references/android/develop/xr/jetpack-xr-sdk/access-hardware-projected-context.md
+     6780  product/local_brain_gateway/bundled_skills/display-glasses-with-jetpack-compose-glimmer/references/android/develop/xr/jetpack-xr-sdk/jetpack-compose-glimmer/buttons.md
+     6930  product/local_brain_gateway/bundled_skills/display-glasses-with-jetpack-compose-glimmer/references/android/develop/xr/jetpack-xr-sdk/jetpack-compose-glimmer/cards.md
+     5695  product/local_brain_gateway/bundled_skills/display-glasses-with-jetpack-compose-glimmer/references/android/develop/xr/jetpack-xr-sdk/jetpack-compose-glimmer/focus.md
+     4123  product/local_brain_gateway/bundled_skills/display-glasses-with-jetpack-compose-glimmer/references/android/develop/xr/jetpack-xr-sdk/jetpack-compose-glimmer/icons.md
+     2800  product/local_brain_gateway/bundled_skills/display-glasses-with-jetpack-compose-glimmer/references/android/develop/xr/jetpack-xr-sdk/jetpack-compose-glimmer/text.md
+     3788  product/local_brain_gateway/bundled_skills/display-glasses-with-jetpack-compose-glimmer/references/android/develop/xr/jetpack-xr-sdk/jetpack-compose-glimmer/title-chips.md
+    10139  product/local_brain_gateway/bundled_skills/display-glasses-with-jetpack-compose-glimmer/references/android/develop/xr/jetpack-xr-sdk/request-hardware-permissions.md
+     5066  product/local_brain_gateway/bundled_skills/display-glasses-with-jetpack-compose-glimmer/references/button-samples-source.md
+     9957  product/local_brain_gateway/bundled_skills/display-glasses-with-jetpack-compose-glimmer/references/button-source.md
+     9642  product/local_brain_gateway/bundled_skills/display-glasses-with-jetpack-compose-glimmer/references/card-samples-source.md
+    51117  product/local_brain_gateway/bundled_skills/display-glasses-with-jetpack-compose-glimmer/references/card-source.md
+     7986  product/local_brain_gateway/bundled_skills/display-glasses-with-jetpack-compose-glimmer/references/deptheffect-source.md
+     4190  product/local_brain_gateway/bundled_skills/display-glasses-with-jetpack-compose-glimmer/references/deptheffectlevels-source.md
+    11526  product/local_brain_gateway/bundled_skills/display-glasses-with-jetpack-compose-glimmer/references/glimmersansflextypography-source.md
+     7738  product/local_brain_gateway/bundled_skills/display-glasses-with-jetpack-compose-glimmer/references/glimmertheme-source.md
+    17247  product/local_brain_gateway/bundled_skills/display-glasses-with-jetpack-compose-glimmer/references/icon-source.md
+     4960  product/local_brain_gateway/bundled_skills/display-glasses-with-jetpack-compose-glimmer/references/iconbutton-source.md
+     2371  product/local_brain_gateway/bundled_skills/display-glasses-with-jetpack-compose-glimmer/references/iconsizes-source.md
+      713  product/local_brain_gateway/bundled_skills/display-glasses-with-jetpack-compose-glimmer/references/list-source.md
+    11455  product/local_brain_gateway/bundled_skills/display-glasses-with-jetpack-compose-glimmer/references/listitem-source.md
+    18231  product/local_brain_gateway/bundled_skills/display-glasses-with-jetpack-compose-glimmer/references/liststate-source.md
+     6458  product/local_brain_gateway/bundled_skills/display-glasses-with-jetpack-compose-glimmer/references/material-hct-source.md
+    10785  product/local_brain_gateway/bundled_skills/display-glasses-with-jetpack-compose-glimmer/references/projectedcontext-source.md
+    15672  product/local_brain_gateway/bundled_skills/display-glasses-with-jetpack-compose-glimmer/references/stack-source.md
+    16578  product/local_brain_gateway/bundled_skills/display-glasses-with-jetpack-compose-glimmer/references/stackitemscope-source.md
+    13164  product/local_brain_gateway/bundled_skills/display-glasses-with-jetpack-compose-glimmer/references/stackstate-source.md
+    48562  product/local_brain_gateway/bundled_skills/display-glasses-with-jetpack-compose-glimmer/references/surface-source.md
+     2920  product/local_brain_gateway/bundled_skills/display-glasses-with-jetpack-compose-glimmer/references/titlechip-samples-source.md
+     5254  product/local_brain_gateway/bundled_skills/display-glasses-with-jetpack-compose-glimmer/references/titlechip-source.md
+      759  product/local_brain_gateway/bundled_skills/docx/.mrdayone-skill.json
+     1467  product/local_brain_gateway/bundled_skills/docx/LICENSE.txt
+     6911  product/local_brain_gateway/bundled_skills/docx/SKILL.md
+        1  product/local_brain_gateway/bundled_skills/docx/scripts/__init__.py
+     4051  product/local_brain_gateway/bundled_skills/docx/scripts/accept_changes.py
+    14054  product/local_brain_gateway/bundled_skills/docx/scripts/comment.py
+     9398  product/local_brain_gateway/bundled_skills/docx/scripts/merge_runs.py
+     3358  product/local_brain_gateway/bundled_skills/docx/scripts/office/helpers/__init__.py
+     5862  product/local_brain_gateway/bundled_skills/docx/scripts/office/helpers/pptx_chart.py
+     1675  product/local_brain_gateway/bundled_skills/docx/scripts/office/helpers/pptx_slide.py
+     3510  product/local_brain_gateway/bundled_skills/docx/scripts/office/helpers/pptx_theme.py
+    74984  product/local_brain_gateway/bundled_skills/docx/scripts/office/schemas/ISO-IEC29500-4_2016/dml-chart.xsd
+     6956  product/local_brain_gateway/bundled_skills/docx/scripts/office/schemas/ISO-IEC29500-4_2016/dml-chartDrawing.xsd
+    51302  product/local_brain_gateway/bundled_skills/docx/scripts/office/schemas/ISO-IEC29500-4_2016/dml-diagram.xsd
+      624  product/local_brain_gateway/bundled_skills/docx/scripts/office/schemas/ISO-IEC29500-4_2016/dml-lockedCanvas.xsd
+   152039  product/local_brain_gateway/bundled_skills/docx/scripts/office/schemas/ISO-IEC29500-4_2016/dml-main.xsd
+     1231  product/local_brain_gateway/bundled_skills/docx/scripts/office/schemas/ISO-IEC29500-4_2016/dml-picture.xsd
+     8862  product/local_brain_gateway/bundled_skills/docx/scripts/office/schemas/ISO-IEC29500-4_2016/dml-spreadsheetDrawing.xsd
+    14795  product/local_brain_gateway/bundled_skills/docx/scripts/office/schemas/ISO-IEC29500-4_2016/dml-wordprocessingDrawing.xsd
+    83612  product/local_brain_gateway/bundled_skills/docx/scripts/office/schemas/ISO-IEC29500-4_2016/pml.xsd
+     1269  product/local_brain_gateway/bundled_skills/docx/scripts/office/schemas/ISO-IEC29500-4_2016/shared-additionalCharacteristics.xsd
+     7328  product/local_brain_gateway/bundled_skills/docx/scripts/office/schemas/ISO-IEC29500-4_2016/shared-bibliography.xsd
+     6382  product/local_brain_gateway/bundled_skills/docx/scripts/office/schemas/ISO-IEC29500-4_2016/shared-commonSimpleTypes.xsd
+     1248  product/local_brain_gateway/bundled_skills/docx/scripts/office/schemas/ISO-IEC29500-4_2016/shared-customXmlDataProperties.xsd
+      880  product/local_brain_gateway/bundled_skills/docx/scripts/office/schemas/ISO-IEC29500-4_2016/shared-customXmlSchemaProperties.xsd
+     2608  product/local_brain_gateway/bundled_skills/docx/scripts/office/schemas/ISO-IEC29500-4_2016/shared-documentPropertiesCustom.xsd
+     3507  product/local_brain_gateway/bundled_skills/docx/scripts/office/schemas/ISO-IEC29500-4_2016/shared-documentPropertiesExtended.xsd
+     7507  product/local_brain_gateway/bundled_skills/docx/scripts/office/schemas/ISO-IEC29500-4_2016/shared-documentPropertiesVariantTypes.xsd
+    23313  product/local_brain_gateway/bundled_skills/docx/scripts/office/schemas/ISO-IEC29500-4_2016/shared-math.xsd
+     1367  product/local_brain_gateway/bundled_skills/docx/scripts/office/schemas/ISO-IEC29500-4_2016/shared-relationshipReference.xsd
+   242277  product/local_brain_gateway/bundled_skills/docx/scripts/office/schemas/ISO-IEC29500-4_2016/sml.xsd
+    26148  product/local_brain_gateway/bundled_skills/docx/scripts/office/schemas/ISO-IEC29500-4_2016/vml-main.xsd
+    25279  product/local_brain_gateway/bundled_skills/docx/scripts/office/schemas/ISO-IEC29500-4_2016/vml-officeDrawing.xsd
+      535  product/local_brain_gateway/bundled_skills/docx/scripts/office/schemas/ISO-IEC29500-4_2016/vml-presentationDrawing.xsd
+     5712  product/local_brain_gateway/bundled_skills/docx/scripts/office/schemas/ISO-IEC29500-4_2016/vml-spreadsheetDrawing.xsd
+     4010  product/local_brain_gateway/bundled_skills/docx/scripts/office/schemas/ISO-IEC29500-4_2016/vml-wordprocessingDrawing.xsd
+   171367  product/local_brain_gateway/bundled_skills/docx/scripts/office/schemas/ISO-IEC29500-4_2016/wml.xsd
+     4646  product/local_brain_gateway/bundled_skills/docx/scripts/office/schemas/ISO-IEC29500-4_2016/xml.xsd
+     1963  product/local_brain_gateway/bundled_skills/docx/scripts/office/schemas/ecma/fouth-edition/opc-contentTypes.xsd
+     2515  product/local_brain_gateway/bundled_skills/docx/scripts/office/schemas/ecma/fouth-edition/opc-coreProperties.xsd
+     2856  product/local_brain_gateway/bundled_skills/docx/scripts/office/schemas/ecma/fouth-edition/opc-digSig.xsd
+     1344  product/local_brain_gateway/bundled_skills/docx/scripts/office/schemas/ecma/fouth-edition/opc-relationships.xsd
+     3127  product/local_brain_gateway/bundled_skills/docx/scripts/office/schemas/mce/mc.xsd
+    26549  product/local_brain_gateway/bundled_skills/docx/scripts/office/schemas/microsoft/wml-2010.xsd
+     3745  product/local_brain_gateway/bundled_skills/docx/scripts/office/schemas/microsoft/wml-2012.xsd
+      901  product/local_brain_gateway/bundled_skills/docx/scripts/office/schemas/microsoft/wml-2018.xsd
+     1778  product/local_brain_gateway/bundled_skills/docx/scripts/office/schemas/microsoft/wml-cex-2018.xsd
+     1002  product/local_brain_gateway/bundled_skills/docx/scripts/office/schemas/microsoft/wml-cid-2016.xsd
+      600  product/local_brain_gateway/bundled_skills/docx/scripts/office/schemas/microsoft/wml-sdtdatahash-2020.xsd
+      745  product/local_brain_gateway/bundled_skills/docx/scripts/office/schemas/microsoft/wml-symex-2015.xsd
+     5927  product/local_brain_gateway/bundled_skills/docx/scripts/office/soffice.py
+     6142  product/local_brain_gateway/bundled_skills/docx/scripts/office/validate.py
+      336  product/local_brain_gateway/bundled_skills/docx/scripts/office/validators/__init__.py
+    33756  product/local_brain_gateway/bundled_skills/docx/scripts/office/validators/base.py
+    17482  product/local_brain_gateway/bundled_skills/docx/scripts/office/validators/docx.py
+    15966  product/local_brain_gateway/bundled_skills/docx/scripts/office/validators/pptx.py
+    11231  product/local_brain_gateway/bundled_skills/docx/scripts/office/validators/redlining.py
+     2603  product/local_brain_gateway/bundled_skills/docx/scripts/templates/comments.xml
+     2611  product/local_brain_gateway/bundled_skills/docx/scripts/templates/commentsExtended.xml
+     2707  product/local_brain_gateway/bundled_skills/docx/scripts/templates/commentsExtensible.xml
+     2619  product/local_brain_gateway/bundled_skills/docx/scripts/templates/commentsIds.xml
+      115  product/local_brain_gateway/bundled_skills/docx/scripts/templates/people.xml
+      766  product/local_brain_gateway/bundled_skills/domain-modeling/.mrdayone-skill.json
+     2733  product/local_brain_gateway/bundled_skills/domain-modeling/ADR-FORMAT.md
+     2300  product/local_brain_gateway/bundled_skills/domain-modeling/GLOSSARY-FORMAT.md
+     1068  product/local_brain_gateway/bundled_skills/domain-modeling/LICENSE
+     3346  product/local_brain_gateway/bundled_skills/domain-modeling/SKILL.md
+      101  product/local_brain_gateway/bundled_skills/domain-modeling/agents/openai.yaml
+      722  product/local_brain_gateway/bundled_skills/edge-to-edge/.mrdayone-skill.json
+    11357  product/local_brain_gateway/bundled_skills/edge-to-edge/LICENSE.txt
+    14433  product/local_brain_gateway/bundled_skills/edge-to-edge/SKILL.md
+      774  product/local_brain_gateway/bundled_skills/expo-native-ui/.mrdayone-skill.json
+     1106  product/local_brain_gateway/bundled_skills/expo-native-ui/LICENSE
+    12557  product/local_brain_gateway/bundled_skills/expo-native-ui/SKILL.md
+      408  product/local_brain_gateway/bundled_skills/expo-native-ui/agents/openai.yaml
+     5018  product/local_brain_gateway/bundled_skills/expo-native-ui/references/controls.md
+     2717  product/local_brain_gateway/bundled_skills/expo-native-ui/references/gradients.md
+     5849  product/local_brain_gateway/bundled_skills/expo-native-ui/references/icons.md
+     6229  product/local_brain_gateway/bundled_skills/expo-native-ui/references/media.md
+     2935  product/local_brain_gateway/bundled_skills/expo-native-ui/references/storage.md
+     5201  product/local_brain_gateway/bundled_skills/expo-native-ui/references/visual-effects.md
+    14466  product/local_brain_gateway/bundled_skills/expo-native-ui/references/webgpu-three.md
+      740  product/local_brain_gateway/bundled_skills/fastapi/.mrdayone-skill.json
+     1086  product/local_brain_gateway/bundled_skills/fastapi/LICENSE
+    10803  product/local_brain_gateway/bundled_skills/fastapi/SKILL.md
+     3268  product/local_brain_gateway/bundled_skills/fastapi/references/dependencies.md
+     1566  product/local_brain_gateway/bundled_skills/fastapi/references/other-tools.md
+     1583  product/local_brain_gateway/bundled_skills/fastapi/references/path-operations.md
+     1844  product/local_brain_gateway/bundled_skills/fastapi/references/pydantic.md
+     1856  product/local_brain_gateway/bundled_skills/fastapi/references/responses.md
+     2581  product/local_brain_gateway/bundled_skills/fastapi/references/streaming.md
+      815  product/local_brain_gateway/bundled_skills/flutter-build-responsive-layout/.mrdayone-skill.json
+     1500  product/local_brain_gateway/bundled_skills/flutter-build-responsive-layout/LICENSE
+     6805  product/local_brain_gateway/bundled_skills/flutter-build-responsive-layout/SKILL.md
+      860  product/local_brain_gateway/bundled_skills/game-craft/.mrdayone-skill.json
+    11395  product/local_brain_gateway/bundled_skills/game-craft/LICENSE
+      883  product/local_brain_gateway/bundled_skills/game-craft/NOTICE
+     4413  product/local_brain_gateway/bundled_skills/game-craft/SKILL.md
+      712  product/local_brain_gateway/bundled_skills/game-craft/references/disciplines/README.md
+     8255  product/local_brain_gateway/bundled_skills/game-craft/references/disciplines/ai-behavior-trees-utility-ai/SKILL.md
+    14586  product/local_brain_gateway/bundled_skills/game-craft/references/disciplines/ai-behavior-trees-utility-ai/references/behavior-tree-core.md
+     5836  product/local_brain_gateway/bundled_skills/game-craft/references/disciplines/ai-behavior-trees-utility-ai/references/best-practices-and-pitfalls.md
+     7836  product/local_brain_gateway/bundled_skills/game-craft/references/disciplines/ai-behavior-trees-utility-ai/references/practical-examples.md
+     7528  product/local_brain_gateway/bundled_skills/game-craft/references/disciplines/ai-behavior-trees-utility-ai/references/utility-ai-system.md
+     6811  product/local_brain_gateway/bundled_skills/game-craft/references/disciplines/audio-design/SKILL.md
+     4041  product/local_brain_gateway/bundled_skills/game-craft/references/disciplines/audio-design/references/adaptive-music.md
+     8530  product/local_brain_gateway/bundled_skills/game-craft/references/disciplines/camera-systems/SKILL.md
+     4827  product/local_brain_gateway/bundled_skills/game-craft/references/disciplines/camera-systems/references/follow-and-framing.md
+     7979  product/local_brain_gateway/bundled_skills/game-craft/references/disciplines/create-game-assets/SKILL.md
+      231  product/local_brain_gateway/bundled_skills/game-craft/references/disciplines/create-game-assets/agents/openai.yaml
+      858  product/local_brain_gateway/bundled_skills/game-craft/references/disciplines/create-game-assets/assets/art-direction-brief.md
+      969  product/local_brain_gateway/bundled_skills/game-craft/references/disciplines/create-game-assets/assets/asset-manifest.json
+     3876  product/local_brain_gateway/bundled_skills/game-craft/references/disciplines/create-game-assets/references/art-direction.md
+     2198  product/local_brain_gateway/bundled_skills/game-craft/references/disciplines/create-game-assets/references/provenance.md
+     3909  product/local_brain_gateway/bundled_skills/game-craft/references/disciplines/create-game-assets/references/raster-pipeline.md
+     3146  product/local_brain_gateway/bundled_skills/game-craft/references/disciplines/create-game-assets/references/three-d-pipeline.md
+     4702  product/local_brain_gateway/bundled_skills/game-craft/references/disciplines/create-game-assets/scripts/asset_report.py
+     3353  product/local_brain_gateway/bundled_skills/game-craft/references/disciplines/create-game-assets/scripts/build_preview_sheet.py
+       15  product/local_brain_gateway/bundled_skills/game-craft/references/disciplines/create-game-assets/scripts/requirements.txt
+     7402  product/local_brain_gateway/bundled_skills/game-craft/references/disciplines/dialogue-systems/SKILL.md
+     4725  product/local_brain_gateway/bundled_skills/game-craft/references/disciplines/dialogue-systems/references/ink-and-yarn.md
+     5092  product/local_brain_gateway/bundled_skills/game-craft/references/disciplines/dialogue-systems/references/runner.md
+     7999  product/local_brain_gateway/bundled_skills/game-craft/references/disciplines/game-ai/SKILL.md
+     4944  product/local_brain_gateway/bundled_skills/game-craft/references/disciplines/game-ai/references/behavior-trees.md
+     4900  product/local_brain_gateway/bundled_skills/game-craft/references/disciplines/game-ai/references/pathfinding.md
+     8985  product/local_brain_gateway/bundled_skills/game-craft/references/disciplines/game-feel/SKILL.md
+     5543  product/local_brain_gateway/bundled_skills/game-craft/references/disciplines/game-feel/references/feedback-recipes.md
+     8436  product/local_brain_gateway/bundled_skills/game-craft/references/disciplines/game-ui-ux/SKILL.md
+     5413  product/local_brain_gateway/bundled_skills/game-craft/references/disciplines/game-ui-ux/references/layout-and-flow.md
+     7665  product/local_brain_gateway/bundled_skills/game-craft/references/disciplines/input-systems/SKILL.md
+     4130  product/local_brain_gateway/bundled_skills/game-craft/references/disciplines/input-systems/references/buffering-and-accessibility.md
+     7081  product/local_brain_gateway/bundled_skills/game-craft/references/disciplines/level-design/SKILL.md
+     4500  product/local_brain_gateway/bundled_skills/game-craft/references/disciplines/level-design/references/pacing-and-flow.md
+     9008  product/local_brain_gateway/bundled_skills/game-craft/references/disciplines/performance-optimization/SKILL.md
+     5826  product/local_brain_gateway/bundled_skills/game-craft/references/disciplines/performance-optimization/references/profiling-and-budgets.md
+     7552  product/local_brain_gateway/bundled_skills/game-craft/references/disciplines/physics-tuning/SKILL.md
+     4453  product/local_brain_gateway/bundled_skills/game-craft/references/disciplines/physics-tuning/references/timestep-and-ccd.md
+     7165  product/local_brain_gateway/bundled_skills/game-craft/references/disciplines/procedural-gen/SKILL.md
+     4585  product/local_brain_gateway/bundled_skills/game-craft/references/disciplines/procedural-gen/references/dungeon-generation.md
+     4154  product/local_brain_gateway/bundled_skills/game-craft/references/disciplines/procedural-gen/references/noise.md
+     7337  product/local_brain_gateway/bundled_skills/game-craft/references/disciplines/save-systems/SKILL.md
+     4068  product/local_brain_gateway/bundled_skills/game-craft/references/disciplines/save-systems/references/versioning-and-migration.md
+     6833  product/local_brain_gateway/bundled_skills/game-craft/references/disciplines/shader-programming/SKILL.md
+     5110  product/local_brain_gateway/bundled_skills/game-craft/references/disciplines/shader-programming/references/effects.md
+      491  product/local_brain_gateway/bundled_skills/game-craft/references/genres/README.md
+     6519  product/local_brain_gateway/bundled_skills/game-craft/references/genres/card-game/SKILL.md
+     4720  product/local_brain_gateway/bundled_skills/game-craft/references/genres/card-game/references/effect-resolution.md
+     6170  product/local_brain_gateway/bundled_skills/game-craft/references/genres/fps-shooter/SKILL.md
+     4479  product/local_brain_gateway/bundled_skills/game-craft/references/genres/fps-shooter/references/shooting-and-feel.md
+     6765  product/local_brain_gateway/bundled_skills/game-craft/references/genres/platformer/SKILL.md
+     5106  product/local_brain_gateway/bundled_skills/game-craft/references/genres/platformer/references/feel-tuning.md
+     7001  product/local_brain_gateway/bundled_skills/game-craft/references/genres/puzzle/SKILL.md
+     5157  product/local_brain_gateway/bundled_skills/game-craft/references/genres/puzzle/references/board-and-resolution.md
+     7271  product/local_brain_gateway/bundled_skills/game-craft/references/genres/roguelike/SKILL.md
+     4956  product/local_brain_gateway/bundled_skills/game-craft/references/genres/roguelike/references/generation-fov-loot.md
+     6363  product/local_brain_gateway/bundled_skills/game-craft/references/genres/rpg/SKILL.md
+     4500  product/local_brain_gateway/bundled_skills/game-craft/references/genres/rpg/references/stats-combat-quests.md
+     7417  product/local_brain_gateway/bundled_skills/game-craft/references/genres/survival-crafting/SKILL.md
+     5090  product/local_brain_gateway/bundled_skills/game-craft/references/genres/survival-crafting/references/needs-and-crafting.md
+     6664  product/local_brain_gateway/bundled_skills/game-craft/references/genres/tower-defense/SKILL.md
+     4970  product/local_brain_gateway/bundled_skills/game-craft/references/genres/tower-defense/references/balancing.md
+     6765  product/local_brain_gateway/bundled_skills/game-craft/references/genres/visual-novel/SKILL.md
+     4527  product/local_brain_gateway/bundled_skills/game-craft/references/genres/visual-novel/references/script-and-flow.md
+     6510  product/local_brain_gateway/bundled_skills/game-craft/references/workflows/game-jam/SKILL.md
+     6908  product/local_brain_gateway/bundled_skills/game-craft/references/workflows/itch-publish/SKILL.md
+     5534  product/local_brain_gateway/bundled_skills/game-craft/references/workflows/itch-publish/references/butler-ci.md
+     9349  product/local_brain_gateway/bundled_skills/game-craft/references/workflows/steam-publish/SKILL.md
+     7688  product/local_brain_gateway/bundled_skills/game-craft/references/workflows/steam-publish/references/steampipe-build-scripts.md
+      724  product/local_brain_gateway/bundled_skills/gh-fix-ci/.mrdayone-skill.json
+    10776  product/local_brain_gateway/bundled_skills/gh-fix-ci/LICENSE.txt
+     3651  product/local_brain_gateway/bundled_skills/gh-fix-ci/SKILL.md
+    15222  product/local_brain_gateway/bundled_skills/gh-fix-ci/scripts/inspect_pr_checks.py
+      755  product/local_brain_gateway/bundled_skills/git-commit/.mrdayone-skill.json
+     1059  product/local_brain_gateway/bundled_skills/git-commit/LICENSE
+     3198  product/local_brain_gateway/bundled_skills/git-commit/SKILL.md
+      859  product/local_brain_gateway/bundled_skills/godot/.mrdayone-skill.json
+    11395  product/local_brain_gateway/bundled_skills/godot/LICENSE
+      883  product/local_brain_gateway/bundled_skills/godot/NOTICE
+     5019  product/local_brain_gateway/bundled_skills/godot/SKILL.md
+      426  product/local_brain_gateway/bundled_skills/godot/references/README.md
+     6011  product/local_brain_gateway/bundled_skills/godot/references/godot-2d-movement/SKILL.md
+     3241  product/local_brain_gateway/bundled_skills/godot/references/godot-2d-movement/references/controller-recipes.md
+     5705  product/local_brain_gateway/bundled_skills/godot/references/godot-3d-essentials/SKILL.md
+     3877  product/local_brain_gateway/bundled_skills/godot/references/godot-3d-essentials/references/scene-and-environment.md
+     5432  product/local_brain_gateway/bundled_skills/godot/references/godot-animation/SKILL.md
+     4138  product/local_brain_gateway/bundled_skills/godot/references/godot-animation/references/animation-tree-and-tween.md
+     5240  product/local_brain_gateway/bundled_skills/godot/references/godot-audio/SKILL.md
+     3590  product/local_brain_gateway/bundled_skills/godot/references/godot-audio/references/buses-and-effects.md
+     6670  product/local_brain_gateway/bundled_skills/godot/references/godot-csharp/SKILL.md
+     3912  product/local_brain_gateway/bundled_skills/godot/references/godot-csharp/references/csharp-setup-and-interop.md
+     5591  product/local_brain_gateway/bundled_skills/godot/references/godot-export/SKILL.md
+     3902  product/local_brain_gateway/bundled_skills/godot/references/godot-export/references/presets-and-cli.md
+     9194  product/local_brain_gateway/bundled_skills/godot/references/godot-gdscript-headless-testing/SKILL.md
+     5291  product/local_brain_gateway/bundled_skills/godot/references/godot-gdscript/SKILL.md
+     3354  product/local_brain_gateway/bundled_skills/godot/references/godot-gdscript/references/annotations-and-typing.md
+     6472  product/local_brain_gateway/bundled_skills/godot/references/godot-multiplayer/SKILL.md
+     4573  product/local_brain_gateway/bundled_skills/godot/references/godot-multiplayer/references/replication-and-rpc.md
+     5511  product/local_brain_gateway/bundled_skills/godot/references/godot-nodes-scenes/SKILL.md
+     3010  product/local_brain_gateway/bundled_skills/godot/references/godot-nodes-scenes/references/tree-and-instancing.md
+     8292  product/local_brain_gateway/bundled_skills/godot/references/godot-physics/SKILL.md
+     3963  product/local_brain_gateway/bundled_skills/godot/references/godot-physics/references/bodies-and-queries.md
+     4993  product/local_brain_gateway/bundled_skills/godot/references/godot-resources/SKILL.md
+     3272  product/local_brain_gateway/bundled_skills/godot/references/godot-resources/references/resource-patterns.md
+     5527  product/local_brain_gateway/bundled_skills/godot/references/godot-shaders/SKILL.md
+     3992  product/local_brain_gateway/bundled_skills/godot/references/godot-shaders/references/shading-language.md
+     5053  product/local_brain_gateway/bundled_skills/godot/references/godot-signals-groups/SKILL.md
+     3502  product/local_brain_gateway/bundled_skills/godot/references/godot-signals-groups/references/signal-patterns.md
+     5755  product/local_brain_gateway/bundled_skills/godot/references/godot-tilemap/SKILL.md
+     4094  product/local_brain_gateway/bundled_skills/godot/references/godot-tilemap/references/tileset-and-terrains.md
+     5782  product/local_brain_gateway/bundled_skills/godot/references/godot-ui-control/SKILL.md
+     4107  product/local_brain_gateway/bundled_skills/godot/references/godot-ui-control/references/layout-and-theming.md
+      698  product/local_brain_gateway/bundled_skills/grill-me/.mrdayone-skill.json
+     1068  product/local_brain_gateway/bundled_skills/grill-me/LICENSE
+      157  product/local_brain_gateway/bundled_skills/grill-me/SKILL.md
+      137  product/local_brain_gateway/bundled_skills/grill-me/agents/openai.yaml
+      752  product/local_brain_gateway/bundled_skills/grill-with-docs/.mrdayone-skill.json
+     1068  product/local_brain_gateway/bundled_skills/grill-with-docs/LICENSE
+      247  product/local_brain_gateway/bundled_skills/grill-with-docs/SKILL.md
+      145  product/local_brain_gateway/bundled_skills/grill-with-docs/agents/openai.yaml
+      747  product/local_brain_gateway/bundled_skills/grilling/.mrdayone-skill.json
+     1068  product/local_brain_gateway/bundled_skills/grilling/LICENSE
+     1987  product/local_brain_gateway/bundled_skills/grilling/SKILL.md
+      113  product/local_brain_gateway/bundled_skills/grilling/agents/openai.yaml
+      708  product/local_brain_gateway/bundled_skills/handoff/.mrdayone-skill.json
+     1068  product/local_brain_gateway/bundled_skills/handoff/LICENSE
+      894  product/local_brain_gateway/bundled_skills/handoff/SKILL.md
+      141  product/local_brain_gateway/bundled_skills/handoff/agents/openai.yaml
+      695  product/local_brain_gateway/bundled_skills/implement/.mrdayone-skill.json
+     1068  product/local_brain_gateway/bundled_skills/implement/LICENSE
+      433  product/local_brain_gateway/bundled_skills/implement/SKILL.md
+      139  product/local_brain_gateway/bundled_skills/implement/agents/openai.yaml
+      846  product/local_brain_gateway/bundled_skills/improve-codebase-architecture/.mrdayone-skill.json
+     6641  product/local_brain_gateway/bundled_skills/improve-codebase-architecture/HTML-REPORT.md
+     1068  product/local_brain_gateway/bundled_skills/improve-codebase-architecture/LICENSE
+     6000  product/local_brain_gateway/bundled_skills/improve-codebase-architecture/SKILL.md
+      166  product/local_brain_gateway/bundled_skills/improve-codebase-architecture/agents/openai.yaml
+      850  product/local_brain_gateway/bundled_skills/ios-accessibility/.mrdayone-skill.json
+     1085  product/local_brain_gateway/bundled_skills/ios-accessibility/LICENSE.txt
+     9751  product/local_brain_gateway/bundled_skills/ios-accessibility/SKILL.md
+      299  product/local_brain_gateway/bundled_skills/ios-accessibility/agents/openai.yaml
+    10919  product/local_brain_gateway/bundled_skills/ios-accessibility/references/concepts-and-culture.md
+    13850  product/local_brain_gateway/bundled_skills/ios-accessibility/references/dynamic-type-swiftui.md
+    12496  product/local_brain_gateway/bundled_skills/ios-accessibility/references/dynamic-type-uikit.md
+     2837  product/local_brain_gateway/bundled_skills/ios-accessibility/references/dynamic-type.md
+     3724  product/local_brain_gateway/bundled_skills/ios-accessibility/references/full-keyboard-access.md
+     8837  product/local_brain_gateway/bundled_skills/ios-accessibility/references/glossary.md
+    17955  product/local_brain_gateway/bundled_skills/ios-accessibility/references/good-practices.md
+    21781  product/local_brain_gateway/bundled_skills/ios-accessibility/references/playbook.md
+     4461  product/local_brain_gateway/bundled_skills/ios-accessibility/references/resources.md
+     4297  product/local_brain_gateway/bundled_skills/ios-accessibility/references/switch-control.md
+     5627  product/local_brain_gateway/bundled_skills/ios-accessibility/references/testing-automated.md
+     8347  product/local_brain_gateway/bundled_skills/ios-accessibility/references/testing-manual.md
+     3725  product/local_brain_gateway/bundled_skills/ios-accessibility/references/voice-control.md
+    17146  product/local_brain_gateway/bundled_skills/ios-accessibility/references/voiceover-swiftui.md
+    26131  product/local_brain_gateway/bundled_skills/ios-accessibility/references/voiceover-uikit.md
+     6084  product/local_brain_gateway/bundled_skills/ios-accessibility/references/voiceover.md
+      762  product/local_brain_gateway/bundled_skills/leanback-to-compose-tv-migration/.mrdayone-skill.json
+    11357  product/local_brain_gateway/bundled_skills/leanback-to-compose-tv-migration/LICENSE.txt
+    34769  product/local_brain_gateway/bundled_skills/leanback-to-compose-tv-migration/SKILL.md
+    17347  product/local_brain_gateway/bundled_skills/leanback-to-compose-tv-migration/references/android/training/tv/get-started/navigation.md
+     9942  product/local_brain_gateway/bundled_skills/leanback-to-compose-tv-migration/references/android/training/tv/playback/compose/browse.md
+     7814  product/local_brain_gateway/bundled_skills/leanback-to-compose-tv-migration/references/android/training/tv/playback/compose/index.md
+      792  product/local_brain_gateway/bundled_skills/liquid-glass/.mrdayone-skill.json
+     1070  product/local_brain_gateway/bundled_skills/liquid-glass/LICENSE
+     9506  product/local_brain_gateway/bundled_skills/liquid-glass/SKILL.md
+     7600  product/local_brain_gateway/bundled_skills/liquid-glass/references/appkit.md
+     9252  product/local_brain_gateway/bundled_skills/liquid-glass/references/design-rules.md
+     4354  product/local_brain_gateway/bundled_skills/liquid-glass/references/icons.md
+     5946  product/local_brain_gateway/bundled_skills/liquid-glass/references/migration.md
+    16642  product/local_brain_gateway/bundled_skills/liquid-glass/references/swiftui.md
+    10258  product/local_brain_gateway/bundled_skills/liquid-glass/references/uikit.md
+     3948  product/local_brain_gateway/bundled_skills/liquid-glass/references/widgets.md
+      413  product/local_brain_gateway/bundled_skills/material-3/.claude-plugin/plugin.json
+      791  product/local_brain_gateway/bundled_skills/material-3/.mrdayone-skill.json
+     1065  product/local_brain_gateway/bundled_skills/material-3/LICENSE
+    31358  product/local_brain_gateway/bundled_skills/material-3/SKILL.md
+    15959  product/local_brain_gateway/bundled_skills/material-3/references/color-system.md
+    28040  product/local_brain_gateway/bundled_skills/material-3/references/component-catalog.md
+    22264  product/local_brain_gateway/bundled_skills/material-3/references/layout-and-responsive.md
+    17010  product/local_brain_gateway/bundled_skills/material-3/references/navigation-patterns.md
+    14351  product/local_brain_gateway/bundled_skills/material-3/references/theming-and-dynamic-color.md
+    14513  product/local_brain_gateway/bundled_skills/material-3/references/typography-and-shape.md
+      769  product/local_brain_gateway/bundled_skills/maui-collectionview/.mrdayone-skill.json
+     1116  product/local_brain_gateway/bundled_skills/maui-collectionview/LICENSE
+    20230  product/local_brain_gateway/bundled_skills/maui-collectionview/SKILL.md
+     7365  product/local_brain_gateway/bundled_skills/maui-collectionview/references/collectionview-api.md
+      775  product/local_brain_gateway/bundled_skills/maui-safe-area/.mrdayone-skill.json
+     1116  product/local_brain_gateway/bundled_skills/maui-safe-area/LICENSE
+    12909  product/local_brain_gateway/bundled_skills/maui-safe-area/SKILL.md
+     8635  product/local_brain_gateway/bundled_skills/maui-safe-area/references/safe-area-api.md
+      755  product/local_brain_gateway/bundled_skills/maui-theming/.mrdayone-skill.json
+     1116  product/local_brain_gateway/bundled_skills/maui-theming/LICENSE
+    16514  product/local_brain_gateway/bundled_skills/maui-theming/SKILL.md
+     4344  product/local_brain_gateway/bundled_skills/maui-theming/references/theming-api.md
+      853  product/local_brain_gateway/bundled_skills/migrate-xml-views-to-jetpack-compose/.mrdayone-skill.json
+    11357  product/local_brain_gateway/bundled_skills/migrate-xml-views-to-jetpack-compose/LICENSE.txt
+     5434  product/local_brain_gateway/bundled_skills/migrate-xml-views-to-jetpack-compose/SKILL.md
+     3133  product/local_brain_gateway/bundled_skills/migrate-xml-views-to-jetpack-compose/references/analysis-of-the-project-and-layout.md
+     8259  product/local_brain_gateway/bundled_skills/migrate-xml-views-to-jetpack-compose/references/android/develop/ui/compose/designsystems/migrate-xml-theme-to-compose.md
+    12304  product/local_brain_gateway/bundled_skills/migrate-xml-views-to-jetpack-compose/references/android/develop/ui/compose/migrate/interoperability-apis/compose-in-views.md
+    12529  product/local_brain_gateway/bundled_skills/migrate-xml-views-to-jetpack-compose/references/android/develop/ui/compose/migrate/interoperability-apis/views-in-compose.md
+     7517  product/local_brain_gateway/bundled_skills/migrate-xml-views-to-jetpack-compose/references/android/develop/ui/compose/setup-compose-dependencies-and-compiler.md
+     1667  product/local_brain_gateway/bundled_skills/migrate-xml-views-to-jetpack-compose/references/identify-optimal-xml-candidate.md
+     3589  product/local_brain_gateway/bundled_skills/migrate-xml-views-to-jetpack-compose/references/xml-layout-migration.md
+      708  product/local_brain_gateway/bundled_skills/mysql/.mrdayone-skill.json
+     1068  product/local_brain_gateway/bundled_skills/mysql/LICENSE
+     5630  product/local_brain_gateway/bundled_skills/mysql/SKILL.md
+     2382  product/local_brain_gateway/bundled_skills/mysql/references/character-sets.md
+     2719  product/local_brain_gateway/bundled_skills/mysql/references/composite-indexes.md
+     4096  product/local_brain_gateway/bundled_skills/mysql/references/connection-management.md
+     2000  product/local_brain_gateway/bundled_skills/mysql/references/covering-indexes.md
+     2389  product/local_brain_gateway/bundled_skills/mysql/references/data-types.md
+     3355  product/local_brain_gateway/bundled_skills/mysql/references/deadlocks.md
+     2887  product/local_brain_gateway/bundled_skills/mysql/references/explain-analysis.md
+     1649  product/local_brain_gateway/bundled_skills/mysql/references/fulltext-indexes.md
+     3809  product/local_brain_gateway/bundled_skills/mysql/references/index-maintenance.md
+     3242  product/local_brain_gateway/bundled_skills/mysql/references/isolation-levels.md
+     3192  product/local_brain_gateway/bundled_skills/mysql/references/json-column-patterns.md
+     2935  product/local_brain_gateway/bundled_skills/mysql/references/n-plus-one.md
+     2584  product/local_brain_gateway/bundled_skills/mysql/references/online-ddl.md
+     3605  product/local_brain_gateway/bundled_skills/mysql/references/partitioning.md
+     3573  product/local_brain_gateway/bundled_skills/mysql/references/primary-keys.md
+     3841  product/local_brain_gateway/bundled_skills/mysql/references/query-optimization-pitfalls.md
+     2909  product/local_brain_gateway/bundled_skills/mysql/references/replication-lag.md
+     3198  product/local_brain_gateway/bundled_skills/mysql/references/row-locking-gotchas.md
+      742  product/local_brain_gateway/bundled_skills/navigation-3/.mrdayone-skill.json
+    11357  product/local_brain_gateway/bundled_skills/navigation-3/LICENSE.txt
+     6686  product/local_brain_gateway/bundled_skills/navigation-3/SKILL.md
+     3579  product/local_brain_gateway/bundled_skills/navigation-3/references/android/guide/navigation/navigation-3/index.md
+    27098  product/local_brain_gateway/bundled_skills/navigation-3/references/android/guide/navigation/navigation-3/migration-guide.md
+     6525  product/local_brain_gateway/bundled_skills/navigation-3/references/android/guide/navigation/navigation-3/recipes/animations.md
+     3587  product/local_brain_gateway/bundled_skills/navigation-3/references/android/guide/navigation/navigation-3/recipes/basic.md
+     3628  product/local_brain_gateway/bundled_skills/navigation-3/references/android/guide/navigation/navigation-3/recipes/basicdsl.md
+     3597  product/local_brain_gateway/bundled_skills/navigation-3/references/android/guide/navigation/navigation-3/recipes/basicsaveable.md
+     7919  product/local_brain_gateway/bundled_skills/navigation-3/references/android/guide/navigation/navigation-3/recipes/bottomsheet.md
+     8673  product/local_brain_gateway/bundled_skills/navigation-3/references/android/guide/navigation/navigation-3/recipes/common-ui.md
+     8577  product/local_brain_gateway/bundled_skills/navigation-3/references/android/guide/navigation/navigation-3/recipes/conditional-transitions.md
+     9664  product/local_brain_gateway/bundled_skills/navigation-3/references/android/guide/navigation/navigation-3/recipes/conditional.md
+     7277  product/local_brain_gateway/bundled_skills/navigation-3/references/android/guide/navigation/navigation-3/recipes/deeplinks-custommatcher.md
+     5597  product/local_brain_gateway/bundled_skills/navigation-3/references/android/guide/navigation/navigation-3/recipes/deeplinks-staticuri.md
+     7920  product/local_brain_gateway/bundled_skills/navigation-3/references/android/guide/navigation/navigation-3/recipes/deeplinks-syntheticbackstack.md
+    15795  product/local_brain_gateway/bundled_skills/navigation-3/references/android/guide/navigation/navigation-3/recipes/deeplinks-uriarguments.md
+     4494  product/local_brain_gateway/bundled_skills/navigation-3/references/android/guide/navigation/navigation-3/recipes/dialog.md
+     8354  product/local_brain_gateway/bundled_skills/navigation-3/references/android/guide/navigation/navigation-3/recipes/lifecycle-owner.md
+     6513  product/local_brain_gateway/bundled_skills/navigation-3/references/android/guide/navigation/navigation-3/recipes/material-listdetail.md
+     6798  product/local_brain_gateway/bundled_skills/navigation-3/references/android/guide/navigation/navigation-3/recipes/material-supportingpane.md
+     9788  product/local_brain_gateway/bundled_skills/navigation-3/references/android/guide/navigation/navigation-3/recipes/modular-hilt.md
+    10535  product/local_brain_gateway/bundled_skills/navigation-3/references/android/guide/navigation/navigation-3/recipes/modular-koin.md
+    17216  product/local_brain_gateway/bundled_skills/navigation-3/references/android/guide/navigation/navigation-3/recipes/multiple-backstacks.md
+    16435  product/local_brain_gateway/bundled_skills/navigation-3/references/android/guide/navigation/navigation-3/recipes/passingarguments.md
+    10053  product/local_brain_gateway/bundled_skills/navigation-3/references/android/guide/navigation/navigation-3/recipes/results-event.md
+     9841  product/local_brain_gateway/bundled_skills/navigation-3/references/android/guide/navigation/navigation-3/recipes/results-state.md
+    16235  product/local_brain_gateway/bundled_skills/navigation-3/references/android/guide/navigation/navigation-3/recipes/scenes-listdetail.md
+     9343  product/local_brain_gateway/bundled_skills/navigation-3/references/android/guide/navigation/navigation-3/recipes/scenes-twopane.md
+     4220  product/local_brain_gateway/bundled_skills/navigation-3/references/android/guide/navigation/type-safe-destinations.md
+      743  product/local_brain_gateway/bundled_skills/navigation-event/.mrdayone-skill.json
+    11357  product/local_brain_gateway/bundled_skills/navigation-event/LICENSE.txt
+    13103  product/local_brain_gateway/bundled_skills/navigation-event/SKILL.md
+     4372  product/local_brain_gateway/bundled_skills/navigation-event/references/android/guide/navigation/navigation-event/dispatcher.md
+     7355  product/local_brain_gateway/bundled_skills/navigation-event/references/android/guide/navigation/navigation-event/handle-back.md
+     4101  product/local_brain_gateway/bundled_skills/navigation-event/references/android/guide/navigation/navigation-event/index.md
+     1068  product/local_brain_gateway/bundled_skills/navigation-event/references/android/guide/navigation/navigation-event/setup.md
+      724  product/local_brain_gateway/bundled_skills/pdf/.mrdayone-skill.json
+     1467  product/local_brain_gateway/bundled_skills/pdf/LICENSE.txt
+     8072  product/local_brain_gateway/bundled_skills/pdf/SKILL.md
+    11854  product/local_brain_gateway/bundled_skills/pdf/forms.md
+    16692  product/local_brain_gateway/bundled_skills/pdf/reference.md
+     2774  product/local_brain_gateway/bundled_skills/pdf/scripts/check_bounding_boxes.py
+      268  product/local_brain_gateway/bundled_skills/pdf/scripts/check_fillable_fields.py
+     1008  product/local_brain_gateway/bundled_skills/pdf/scripts/convert_pdf_to_images.py
+     1258  product/local_brain_gateway/bundled_skills/pdf/scripts/create_validation_image.py
+     4300  product/local_brain_gateway/bundled_skills/pdf/scripts/extract_form_field_info.py
+     3945  product/local_brain_gateway/bundled_skills/pdf/scripts/extract_form_structure.py
+     3819  product/local_brain_gateway/bundled_skills/pdf/scripts/fill_fillable_fields.py
+     3235  product/local_brain_gateway/bundled_skills/pdf/scripts/fill_pdf_form_with_annotations.py
+      722  product/local_brain_gateway/bundled_skills/phaser/.mrdayone-skill.json
+     1100  product/local_brain_gateway/bundled_skills/phaser/LICENSE.md
+     4948  product/local_brain_gateway/bundled_skills/phaser/SKILL.md
+    16789  product/local_brain_gateway/bundled_skills/phaser/references/actions-and-utilities/SKILL.md
+    17889  product/local_brain_gateway/bundled_skills/phaser/references/animations/SKILL.md
+    19469  product/local_brain_gateway/bundled_skills/phaser/references/audio-and-sound/SKILL.md
+    15893  product/local_brain_gateway/bundled_skills/phaser/references/cameras/SKILL.md
+     7264  product/local_brain_gateway/bundled_skills/phaser/references/cameras/references/REFERENCE.md
+    16806  product/local_brain_gateway/bundled_skills/phaser/references/curves-and-paths/SKILL.md
+    16859  product/local_brain_gateway/bundled_skills/phaser/references/data-manager/SKILL.md
+    22082  product/local_brain_gateway/bundled_skills/phaser/references/events-system/SKILL.md
+    20077  product/local_brain_gateway/bundled_skills/phaser/references/filters-and-postfx/SKILL.md
+    23055  product/local_brain_gateway/bundled_skills/phaser/references/game-object-components/SKILL.md
+     3854  product/local_brain_gateway/bundled_skills/phaser/references/game-object-components/references/REFERENCE.md
+    19616  product/local_brain_gateway/bundled_skills/phaser/references/game-setup-and-config/SKILL.md
+    23603  product/local_brain_gateway/bundled_skills/phaser/references/geometry-and-math/SKILL.md
+    19801  product/local_brain_gateway/bundled_skills/phaser/references/graphics-and-shapes/SKILL.md
+    17456  product/local_brain_gateway/bundled_skills/phaser/references/groups-and-containers/SKILL.md
+    18362  product/local_brain_gateway/bundled_skills/phaser/references/input-keyboard-mouse-touch/SKILL.md
+    17074  product/local_brain_gateway/bundled_skills/phaser/references/input-keyboard-mouse-touch/references/REFERENCE.md
+    16174  product/local_brain_gateway/bundled_skills/phaser/references/loading-assets/SKILL.md
+     9751  product/local_brain_gateway/bundled_skills/phaser/references/loading-assets/references/REFERENCE.md
+    20770  product/local_brain_gateway/bundled_skills/phaser/references/particles/SKILL.md
+     1023  product/local_brain_gateway/bundled_skills/phaser/references/particles/references/REFERENCE.md
+    23230  product/local_brain_gateway/bundled_skills/phaser/references/physics-arcade/SKILL.md
+    23771  product/local_brain_gateway/bundled_skills/phaser/references/physics-matter/SKILL.md
+    17268  product/local_brain_gateway/bundled_skills/phaser/references/render-textures/SKILL.md
+    18570  product/local_brain_gateway/bundled_skills/phaser/references/scale-and-responsive/SKILL.md
+    18712  product/local_brain_gateway/bundled_skills/phaser/references/scenes/SKILL.md
+     4236  product/local_brain_gateway/bundled_skills/phaser/references/scenes/references/REFERENCE.md
+    14942  product/local_brain_gateway/bundled_skills/phaser/references/sprites-and-images/SKILL.md
+     8770  product/local_brain_gateway/bundled_skills/phaser/references/sprites-and-images/references/REFERENCE.md
+    20048  product/local_brain_gateway/bundled_skills/phaser/references/text-and-bitmaptext/SKILL.md
+    19529  product/local_brain_gateway/bundled_skills/phaser/references/tilemaps/SKILL.md
+    18579  product/local_brain_gateway/bundled_skills/phaser/references/time-and-timers/SKILL.md
+    18411  product/local_brain_gateway/bundled_skills/phaser/references/tweens/SKILL.md
+    19702  product/local_brain_gateway/bundled_skills/phaser/references/v3-to-v4-migration/SKILL.md
+    15024  product/local_brain_gateway/bundled_skills/phaser/references/v4-new-features/SKILL.md
+     2980  product/local_brain_gateway/bundled_skills/phaser/references/v4-new-features/references/REFERENCE.md
+      862  product/local_brain_gateway/bundled_skills/playwright-best-practices/.mrdayone-skill.json
+     1073  product/local_brain_gateway/bundled_skills/playwright-best-practices/LICENSE.md
+    26306  product/local_brain_gateway/bundled_skills/playwright-best-practices/SKILL.md
+    10871  product/local_brain_gateway/bundled_skills/playwright-best-practices/advanced/authentication-flows.md
+    30857  product/local_brain_gateway/bundled_skills/playwright-best-practices/advanced/authentication.md
+     9872  product/local_brain_gateway/bundled_skills/playwright-best-practices/advanced/clock-mocking.md
+    10993  product/local_brain_gateway/bundled_skills/playwright-best-practices/advanced/mobile-testing.md
+     8570  product/local_brain_gateway/bundled_skills/playwright-best-practices/advanced/multi-context.md
+    11490  product/local_brain_gateway/bundled_skills/playwright-best-practices/advanced/multi-user.md
+    11106  product/local_brain_gateway/bundled_skills/playwright-best-practices/advanced/network-advanced.md
+    12163  product/local_brain_gateway/bundled_skills/playwright-best-practices/advanced/third-party.md
+    11261  product/local_brain_gateway/bundled_skills/playwright-best-practices/architecture/pom-vs-fixtures.md
+    14839  product/local_brain_gateway/bundled_skills/playwright-best-practices/architecture/test-architecture.md
+    11346  product/local_brain_gateway/bundled_skills/playwright-best-practices/architecture/when-to-mock.md
+    10717  product/local_brain_gateway/bundled_skills/playwright-best-practices/browser-apis/browser-apis.md
+    11634  product/local_brain_gateway/bundled_skills/playwright-best-practices/browser-apis/iframes.md
+    13813  product/local_brain_gateway/bundled_skills/playwright-best-practices/browser-apis/service-workers.md
+    10597  product/local_brain_gateway/bundled_skills/playwright-best-practices/browser-apis/websockets.md
+    10864  product/local_brain_gateway/bundled_skills/playwright-best-practices/core/annotations.md
+     9459  product/local_brain_gateway/bundled_skills/playwright-best-practices/core/assertions-waiting.md
+    12611  product/local_brain_gateway/bundled_skills/playwright-best-practices/core/configuration.md
+    11802  product/local_brain_gateway/bundled_skills/playwright-best-practices/core/fixtures-hooks.md
+    12885  product/local_brain_gateway/bundled_skills/playwright-best-practices/core/global-setup.md
+     6528  product/local_brain_gateway/bundled_skills/playwright-best-practices/core/locators.md
+     8110  product/local_brain_gateway/bundled_skills/playwright-best-practices/core/page-object-model.md
+     8949  product/local_brain_gateway/bundled_skills/playwright-best-practices/core/projects-dependencies.md
+    12082  product/local_brain_gateway/bundled_skills/playwright-best-practices/core/test-data.md
+     9550  product/local_brain_gateway/bundled_skills/playwright-best-practices/core/test-suite-structure.md
+     7080  product/local_brain_gateway/bundled_skills/playwright-best-practices/core/test-tags.md
+    10093  product/local_brain_gateway/bundled_skills/playwright-best-practices/debugging/console-errors.md
+    15097  product/local_brain_gateway/bundled_skills/playwright-best-practices/debugging/debugging.md
+     9694  product/local_brain_gateway/bundled_skills/playwright-best-practices/debugging/error-testing.md
+    15094  product/local_brain_gateway/bundled_skills/playwright-best-practices/debugging/flaky-tests.md
+    18606  product/local_brain_gateway/bundled_skills/playwright-best-practices/frameworks/angular.md
+    13273  product/local_brain_gateway/bundled_skills/playwright-best-practices/frameworks/nextjs.md
+    17650  product/local_brain_gateway/bundled_skills/playwright-best-practices/frameworks/react.md
+    17005  product/local_brain_gateway/bundled_skills/playwright-best-practices/frameworks/vue.md
+    10006  product/local_brain_gateway/bundled_skills/playwright-best-practices/infrastructure-ci-cd/ci-cd.md
+     6262  product/local_brain_gateway/bundled_skills/playwright-best-practices/infrastructure-ci-cd/docker.md
+    13383  product/local_brain_gateway/bundled_skills/playwright-best-practices/infrastructure-ci-cd/github-actions.md
+    10647  product/local_brain_gateway/bundled_skills/playwright-best-practices/infrastructure-ci-cd/gitlab.md
+    13732  product/local_brain_gateway/bundled_skills/playwright-best-practices/infrastructure-ci-cd/other-providers.md
+    11579  product/local_brain_gateway/bundled_skills/playwright-best-practices/infrastructure-ci-cd/parallel-sharding.md
+    11867  product/local_brain_gateway/bundled_skills/playwright-best-practices/infrastructure-ci-cd/performance.md
+    10492  product/local_brain_gateway/bundled_skills/playwright-best-practices/infrastructure-ci-cd/reporting.md
+    12725  product/local_brain_gateway/bundled_skills/playwright-best-practices/infrastructure-ci-cd/test-coverage.md
+     9176  product/local_brain_gateway/bundled_skills/playwright-best-practices/testing-patterns/accessibility.md
+    24927  product/local_brain_gateway/bundled_skills/playwright-best-practices/testing-patterns/api-testing.md
+    13826  product/local_brain_gateway/bundled_skills/playwright-best-practices/testing-patterns/browser-extensions.md
+    13183  product/local_brain_gateway/bundled_skills/playwright-best-practices/testing-patterns/canvas-webgl.md
+    11701  product/local_brain_gateway/bundled_skills/playwright-best-practices/testing-patterns/component-testing.md
+    18124  product/local_brain_gateway/bundled_skills/playwright-best-practices/testing-patterns/drag-drop.md
+    13512  product/local_brain_gateway/bundled_skills/playwright-best-practices/testing-patterns/electron.md
+    10447  product/local_brain_gateway/bundled_skills/playwright-best-practices/testing-patterns/file-operations.md
+    17233  product/local_brain_gateway/bundled_skills/playwright-best-practices/testing-patterns/file-upload-download.md
+    22177  product/local_brain_gateway/bundled_skills/playwright-best-practices/testing-patterns/forms-validation.md
+     8714  product/local_brain_gateway/bundled_skills/playwright-best-practices/testing-patterns/graphql-testing.md
+    13134  product/local_brain_gateway/bundled_skills/playwright-best-practices/testing-patterns/i18n.md
+    12566  product/local_brain_gateway/bundled_skills/playwright-best-practices/testing-patterns/performance-testing.md
+    12145  product/local_brain_gateway/bundled_skills/playwright-best-practices/testing-patterns/security-testing.md
+    17765  product/local_brain_gateway/bundled_skills/playwright-best-practices/testing-patterns/visual-regression.md
+      715  product/local_brain_gateway/bundled_skills/pptx/.mrdayone-skill.json
+     1467  product/local_brain_gateway/bundled_skills/pptx/LICENSE.txt
+    20796  product/local_brain_gateway/bundled_skills/pptx/SKILL.md
+        0  product/local_brain_gateway/bundled_skills/pptx/scripts/__init__.py
+    14537  product/local_brain_gateway/bundled_skills/pptx/scripts/add_slide.py
+    10415  product/local_brain_gateway/bundled_skills/pptx/scripts/clean.py
+     3358  product/local_brain_gateway/bundled_skills/pptx/scripts/office/helpers/__init__.py
+     5862  product/local_brain_gateway/bundled_skills/pptx/scripts/office/helpers/pptx_chart.py
+     1675  product/local_brain_gateway/bundled_skills/pptx/scripts/office/helpers/pptx_slide.py
+     3510  product/local_brain_gateway/bundled_skills/pptx/scripts/office/helpers/pptx_theme.py
+    74984  product/local_brain_gateway/bundled_skills/pptx/scripts/office/schemas/ISO-IEC29500-4_2016/dml-chart.xsd
+     6956  product/local_brain_gateway/bundled_skills/pptx/scripts/office/schemas/ISO-IEC29500-4_2016/dml-chartDrawing.xsd
+    51302  product/local_brain_gateway/bundled_skills/pptx/scripts/office/schemas/ISO-IEC29500-4_2016/dml-diagram.xsd
+      624  product/local_brain_gateway/bundled_skills/pptx/scripts/office/schemas/ISO-IEC29500-4_2016/dml-lockedCanvas.xsd
+   152039  product/local_brain_gateway/bundled_skills/pptx/scripts/office/schemas/ISO-IEC29500-4_2016/dml-main.xsd
+     1231  product/local_brain_gateway/bundled_skills/pptx/scripts/office/schemas/ISO-IEC29500-4_2016/dml-picture.xsd
+     8862  product/local_brain_gateway/bundled_skills/pptx/scripts/office/schemas/ISO-IEC29500-4_2016/dml-spreadsheetDrawing.xsd
+    14795  product/local_brain_gateway/bundled_skills/pptx/scripts/office/schemas/ISO-IEC29500-4_2016/dml-wordprocessingDrawing.xsd
+    83612  product/local_brain_gateway/bundled_skills/pptx/scripts/office/schemas/ISO-IEC29500-4_2016/pml.xsd
+     1269  product/local_brain_gateway/bundled_skills/pptx/scripts/office/schemas/ISO-IEC29500-4_2016/shared-additionalCharacteristics.xsd
+     7328  product/local_brain_gateway/bundled_skills/pptx/scripts/office/schemas/ISO-IEC29500-4_2016/shared-bibliography.xsd
+     6382  product/local_brain_gateway/bundled_skills/pptx/scripts/office/schemas/ISO-IEC29500-4_2016/shared-commonSimpleTypes.xsd
+     1248  product/local_brain_gateway/bundled_skills/pptx/scripts/office/schemas/ISO-IEC29500-4_2016/shared-customXmlDataProperties.xsd
+      880  product/local_brain_gateway/bundled_skills/pptx/scripts/office/schemas/ISO-IEC29500-4_2016/shared-customXmlSchemaProperties.xsd
+     2608  product/local_brain_gateway/bundled_skills/pptx/scripts/office/schemas/ISO-IEC29500-4_2016/shared-documentPropertiesCustom.xsd
+     3507  product/local_brain_gateway/bundled_skills/pptx/scripts/office/schemas/ISO-IEC29500-4_2016/shared-documentPropertiesExtended.xsd
+     7507  product/local_brain_gateway/bundled_skills/pptx/scripts/office/schemas/ISO-IEC29500-4_2016/shared-documentPropertiesVariantTypes.xsd
+    23313  product/local_brain_gateway/bundled_skills/pptx/scripts/office/schemas/ISO-IEC29500-4_2016/shared-math.xsd
+     1367  product/local_brain_gateway/bundled_skills/pptx/scripts/office/schemas/ISO-IEC29500-4_2016/shared-relationshipReference.xsd
+   242277  product/local_brain_gateway/bundled_skills/pptx/scripts/office/schemas/ISO-IEC29500-4_2016/sml.xsd
+    26148  product/local_brain_gateway/bundled_skills/pptx/scripts/office/schemas/ISO-IEC29500-4_2016/vml-main.xsd
+    25279  product/local_brain_gateway/bundled_skills/pptx/scripts/office/schemas/ISO-IEC29500-4_2016/vml-officeDrawing.xsd
+      535  product/local_brain_gateway/bundled_skills/pptx/scripts/office/schemas/ISO-IEC29500-4_2016/vml-presentationDrawing.xsd
+     5712  product/local_brain_gateway/bundled_skills/pptx/scripts/office/schemas/ISO-IEC29500-4_2016/vml-spreadsheetDrawing.xsd
+     4010  product/local_brain_gateway/bundled_skills/pptx/scripts/office/schemas/ISO-IEC29500-4_2016/vml-wordprocessingDrawing.xsd
+   171367  product/local_brain_gateway/bundled_skills/pptx/scripts/office/schemas/ISO-IEC29500-4_2016/wml.xsd
+     4646  product/local_brain_gateway/bundled_skills/pptx/scripts/office/schemas/ISO-IEC29500-4_2016/xml.xsd
+     1963  product/local_brain_gateway/bundled_skills/pptx/scripts/office/schemas/ecma/fouth-edition/opc-contentTypes.xsd
+     2515  product/local_brain_gateway/bundled_skills/pptx/scripts/office/schemas/ecma/fouth-edition/opc-coreProperties.xsd
+     2856  product/local_brain_gateway/bundled_skills/pptx/scripts/office/schemas/ecma/fouth-edition/opc-digSig.xsd
+     1344  product/local_brain_gateway/bundled_skills/pptx/scripts/office/schemas/ecma/fouth-edition/opc-relationships.xsd
+     3127  product/local_brain_gateway/bundled_skills/pptx/scripts/office/schemas/mce/mc.xsd
+    26549  product/local_brain_gateway/bundled_skills/pptx/scripts/office/schemas/microsoft/wml-2010.xsd
+     3745  product/local_brain_gateway/bundled_skills/pptx/scripts/office/schemas/microsoft/wml-2012.xsd
+      901  product/local_brain_gateway/bundled_skills/pptx/scripts/office/schemas/microsoft/wml-2018.xsd
+     1778  product/local_brain_gateway/bundled_skills/pptx/scripts/office/schemas/microsoft/wml-cex-2018.xsd
+     1002  product/local_brain_gateway/bundled_skills/pptx/scripts/office/schemas/microsoft/wml-cid-2016.xsd
+      600  product/local_brain_gateway/bundled_skills/pptx/scripts/office/schemas/microsoft/wml-sdtdatahash-2020.xsd
+      745  product/local_brain_gateway/bundled_skills/pptx/scripts/office/schemas/microsoft/wml-symex-2015.xsd
+     5927  product/local_brain_gateway/bundled_skills/pptx/scripts/office/soffice.py
+     6142  product/local_brain_gateway/bundled_skills/pptx/scripts/office/validate.py
+      336  product/local_brain_gateway/bundled_skills/pptx/scripts/office/validators/__init__.py
+    33756  product/local_brain_gateway/bundled_skills/pptx/scripts/office/validators/base.py
+    17482  product/local_brain_gateway/bundled_skills/pptx/scripts/office/validators/docx.py
+    15966  product/local_brain_gateway/bundled_skills/pptx/scripts/office/validators/pptx.py
+    11231  product/local_brain_gateway/bundled_skills/pptx/scripts/office/validators/redlining.py
+     9802  product/local_brain_gateway/bundled_skills/pptx/scripts/thumbnail.py
+      740  product/local_brain_gateway/bundled_skills/prototype/.mrdayone-skill.json
+     1068  product/local_brain_gateway/bundled_skills/prototype/LICENSE
+     6036  product/local_brain_gateway/bundled_skills/prototype/LOGIC.md
+     2931  product/local_brain_gateway/bundled_skills/prototype/SKILL.md
+     6913  product/local_brain_gateway/bundled_skills/prototype/UI.md
+      100  product/local_brain_gateway/bundled_skills/prototype/agents/openai.yaml
+      788  product/local_brain_gateway/bundled_skills/qt-ui-design/.mrdayone-skill.json
+     1529  product/local_brain_gateway/bundled_skills/qt-ui-design/LICENSE
+     1509  product/local_brain_gateway/bundled_skills/qt-ui-design/LICENSE.txt
+    25612  product/local_brain_gateway/bundled_skills/qt-ui-design/SKILL.md
+      721  product/local_brain_gateway/bundled_skills/redis-core/.mrdayone-skill.json
+     1068  product/local_brain_gateway/bundled_skills/redis-core/LICENSE
+     3040  product/local_brain_gateway/bundled_skills/redis-core/SKILL.md
+     2330  product/local_brain_gateway/bundled_skills/redis-core/references/choose-data-structure.md
+     1516  product/local_brain_gateway/bundled_skills/redis-core/references/key-naming.md
+      783  product/local_brain_gateway/bundled_skills/research/.mrdayone-skill.json
+     1068  product/local_brain_gateway/bundled_skills/research/LICENSE
+      794  product/local_brain_gateway/bundled_skills/research/SKILL.md
+       94  product/local_brain_gateway/bundled_skills/research/agents/openai.yaml
+      719  product/local_brain_gateway/bundled_skills/resolving-merge-conflicts/.mrdayone-skill.json
+     1068  product/local_brain_gateway/bundled_skills/resolving-merge-conflicts/LICENSE
+      918  product/local_brain_gateway/bundled_skills/resolving-merge-conflicts/SKILL.md
+      113  product/local_brain_gateway/bundled_skills/resolving-merge-conflicts/agents/openai.yaml
+      848  product/local_brain_gateway/bundled_skills/setup-matt-pocock-skills/.mrdayone-skill.json
+     1068  product/local_brain_gateway/bundled_skills/setup-matt-pocock-skills/LICENSE
+     6847  product/local_brain_gateway/bundled_skills/setup-matt-pocock-skills/SKILL.md
+      152  product/local_brain_gateway/bundled_skills/setup-matt-pocock-skills/agents/openai.yaml
+     2042  product/local_brain_gateway/bundled_skills/setup-matt-pocock-skills/domain.md
+     3731  product/local_brain_gateway/bundled_skills/setup-matt-pocock-skills/issue-tracker-github.md
+     3809  product/local_brain_gateway/bundled_skills/setup-matt-pocock-skills/issue-tracker-gitlab.md
+     1810  product/local_brain_gateway/bundled_skills/setup-matt-pocock-skills/issue-tracker-local.md
+     1045  product/local_brain_gateway/bundled_skills/setup-matt-pocock-skills/triage-labels.md
+      736  product/local_brain_gateway/bundled_skills/shadcn/.mrdayone-skill.json
+     1063  product/local_brain_gateway/bundled_skills/shadcn/LICENSE.md
+    19527  product/local_brain_gateway/bundled_skills/shadcn/SKILL.md
+    17304  product/local_brain_gateway/bundled_skills/shadcn/cli.md
+     6074  product/local_brain_gateway/bundled_skills/shadcn/customization.md
+     3510  product/local_brain_gateway/bundled_skills/shadcn/mcp.md
+     8817  product/local_brain_gateway/bundled_skills/shadcn/registry.md
+     6954  product/local_brain_gateway/bundled_skills/shadcn/rules/base-vs-radix.md
+     8018  product/local_brain_gateway/bundled_skills/shadcn/rules/chat.md
+     4892  product/local_brain_gateway/bundled_skills/shadcn/rules/composition.md
+     4857  product/local_brain_gateway/bundled_skills/shadcn/rules/forms.md
+     1958  product/local_brain_gateway/bundled_skills/shadcn/rules/icons.md
+     4675  product/local_brain_gateway/bundled_skills/shadcn/rules/styling.md
+      732  product/local_brain_gateway/bundled_skills/styles/.mrdayone-skill.json
+    11357  product/local_brain_gateway/bundled_skills/styles/LICENSE.txt
+     8998  product/local_brain_gateway/bundled_skills/styles/SKILL.md
+    14252  product/local_brain_gateway/bundled_skills/styles/references/android/develop/ui/compose/designsystems/custom.md
+    14260  product/local_brain_gateway/bundled_skills/styles/references/android/develop/ui/compose/styles/fundamentals.md
+    13337  product/local_brain_gateway/bundled_skills/styles/references/android/develop/ui/compose/styles/state-animations.md
+     5018  product/local_brain_gateway/bundled_skills/styles/references/android/develop/ui/compose/styles/styles-vs-modifiers.md
+    10051  product/local_brain_gateway/bundled_skills/styles/references/android/develop/ui/compose/styles/theming.md
+      841  product/local_brain_gateway/bundled_skills/supabase-postgres-best-practices/.mrdayone-skill.json
+     1065  product/local_brain_gateway/bundled_skills/supabase-postgres-best-practices/LICENSE
+     3231  product/local_brain_gateway/bundled_skills/supabase-postgres-best-practices/SKILL.md
+     4113  product/local_brain_gateway/bundled_skills/supabase-postgres-best-practices/references/_contributing.md
+     1682  product/local_brain_gateway/bundled_skills/supabase-postgres-best-practices/references/_sections.md
+     1040  product/local_brain_gateway/bundled_skills/supabase-postgres-best-practices/references/_template.md
+     1468  product/local_brain_gateway/bundled_skills/supabase-postgres-best-practices/references/advanced-full-text-search.md
+     1444  product/local_brain_gateway/bundled_skills/supabase-postgres-best-practices/references/advanced-jsonb-indexing.md
+     1282  product/local_brain_gateway/bundled_skills/supabase-postgres-best-practices/references/conn-idle-timeout.md
+     1325  product/local_brain_gateway/bundled_skills/supabase-postgres-best-practices/references/conn-limits.md
+     1382  product/local_brain_gateway/bundled_skills/supabase-postgres-best-practices/references/conn-pooling.md
+     1529  product/local_brain_gateway/bundled_skills/supabase-postgres-best-practices/references/conn-prepared-statements.md
+     1287  product/local_brain_gateway/bundled_skills/supabase-postgres-best-practices/references/data-batch-inserts.md
+     1361  product/local_brain_gateway/bundled_skills/supabase-postgres-best-practices/references/data-n-plus-one.md
+     1358  product/local_brain_gateway/bundled_skills/supabase-postgres-best-practices/references/data-pagination.md
+     1390  product/local_brain_gateway/bundled_skills/supabase-postgres-best-practices/references/data-upsert.md
+     1531  product/local_brain_gateway/bundled_skills/supabase-postgres-best-practices/references/lock-advisory.md
+     1855  product/local_brain_gateway/bundled_skills/supabase-postgres-best-practices/references/lock-deadlock-prevention.md
+     1350  product/local_brain_gateway/bundled_skills/supabase-postgres-best-practices/references/lock-short-transactions.md
+     1353  product/local_brain_gateway/bundled_skills/supabase-postgres-best-practices/references/lock-skip-locked.md
+     1441  product/local_brain_gateway/bundled_skills/supabase-postgres-best-practices/references/monitor-explain-analyze.md
+     1418  product/local_brain_gateway/bundled_skills/supabase-postgres-best-practices/references/monitor-pg-stat-statements.md
+     1506  product/local_brain_gateway/bundled_skills/supabase-postgres-best-practices/references/monitor-vacuum-analyze.md
+     1454  product/local_brain_gateway/bundled_skills/supabase-postgres-best-practices/references/query-composite-indexes.md
+     1287  product/local_brain_gateway/bundled_skills/supabase-postgres-best-practices/references/query-covering-indexes.md
+     1521  product/local_brain_gateway/bundled_skills/supabase-postgres-best-practices/references/query-index-types.md
+     1218  product/local_brain_gateway/bundled_skills/supabase-postgres-best-practices/references/query-missing-indexes.md
+     1347  product/local_brain_gateway/bundled_skills/supabase-postgres-best-practices/references/query-partial-indexes.md
+     1880  product/local_brain_gateway/bundled_skills/supabase-postgres-best-practices/references/schema-constraints.md
+     1453  product/local_brain_gateway/bundled_skills/supabase-postgres-best-practices/references/schema-data-types.md
+     1679  product/local_brain_gateway/bundled_skills/supabase-postgres-best-practices/references/schema-foreign-key-indexes.md
+     1728  product/local_brain_gateway/bundled_skills/supabase-postgres-best-practices/references/schema-lowercase-identifiers.md
+     1548  product/local_brain_gateway/bundled_skills/supabase-postgres-best-practices/references/schema-partitioning.md
+     1821  product/local_brain_gateway/bundled_skills/supabase-postgres-best-practices/references/schema-primary-keys.md
+     1566  product/local_brain_gateway/bundled_skills/supabase-postgres-best-practices/references/security-privileges.md
+     1372  product/local_brain_gateway/bundled_skills/supabase-postgres-best-practices/references/security-rls-basics.md
+     2103  product/local_brain_gateway/bundled_skills/supabase-postgres-best-practices/references/security-rls-performance.md
+      868  product/local_brain_gateway/bundled_skills/swiftui-expert-skill/.mrdayone-skill.json
+     1076  product/local_brain_gateway/bundled_skills/swiftui-expert-skill/LICENSE
+    11357  product/local_brain_gateway/bundled_skills/swiftui-expert-skill/SKILL.md
+      228  product/local_brain_gateway/bundled_skills/swiftui-expert-skill/agents/openai.yaml
+     6073  product/local_brain_gateway/bundled_skills/swiftui-expert-skill/references/accessibility-patterns.md
+    11439  product/local_brain_gateway/bundled_skills/swiftui-expert-skill/references/animation-advanced.md
+     6865  product/local_brain_gateway/bundled_skills/swiftui-expert-skill/references/animation-basics.md
+     8052  product/local_brain_gateway/bundled_skills/swiftui-expert-skill/references/animation-transitions.md
+     6291  product/local_brain_gateway/bundled_skills/swiftui-expert-skill/references/charts-accessibility.md
+    17219  product/local_brain_gateway/bundled_skills/swiftui-expert-skill/references/charts.md
+    11319  product/local_brain_gateway/bundled_skills/swiftui-expert-skill/references/document-apps.md
+     7278  product/local_brain_gateway/bundled_skills/swiftui-expert-skill/references/environment-patterns.md
+     8877  product/local_brain_gateway/bundled_skills/swiftui-expert-skill/references/focus-patterns.md
+    10617  product/local_brain_gateway/bundled_skills/swiftui-expert-skill/references/image-optimization.md
+     5621  product/local_brain_gateway/bundled_skills/swiftui-expert-skill/references/iphone-duo.md
+    24973  product/local_brain_gateway/bundled_skills/swiftui-expert-skill/references/latest-apis.md
+    16426  product/local_brain_gateway/bundled_skills/swiftui-expert-skill/references/layout-best-practices.md
+    12632  product/local_brain_gateway/bundled_skills/swiftui-expert-skill/references/liquid-glass.md
+    21013  product/local_brain_gateway/bundled_skills/swiftui-expert-skill/references/list-patterns.md
+     9920  product/local_brain_gateway/bundled_skills/swiftui-expert-skill/references/localization.md
+     9757  product/local_brain_gateway/bundled_skills/swiftui-expert-skill/references/macos-scenes.md
+    11027  product/local_brain_gateway/bundled_skills/swiftui-expert-skill/references/macos-views.md
+     8815  product/local_brain_gateway/bundled_skills/swiftui-expert-skill/references/macos-window-styling.md
+     2530  product/local_brain_gateway/bundled_skills/swiftui-expert-skill/references/modifier-patterns.md
+    11933  product/local_brain_gateway/bundled_skills/swiftui-expert-skill/references/performance-patterns.md
+     8327  product/local_brain_gateway/bundled_skills/swiftui-expert-skill/references/previews.md
+    10839  product/local_brain_gateway/bundled_skills/swiftui-expert-skill/references/scroll-patterns.md
+    12701  product/local_brain_gateway/bundled_skills/swiftui-expert-skill/references/sheet-navigation-patterns.md
+     3002  product/local_brain_gateway/bundled_skills/swiftui-expert-skill/references/soft-deprecation.md
+    22010  product/local_brain_gateway/bundled_skills/swiftui-expert-skill/references/state-management.md
+     8938  product/local_brain_gateway/bundled_skills/swiftui-expert-skill/references/styled-text-editing.md
+     1637  product/local_brain_gateway/bundled_skills/swiftui-expert-skill/references/text-patterns.md
+    10159  product/local_brain_gateway/bundled_skills/swiftui-expert-skill/references/toolbar-patterns.md
+    14415  product/local_brain_gateway/bundled_skills/swiftui-expert-skill/references/trace-analysis.md
+     5939  product/local_brain_gateway/bundled_skills/swiftui-expert-skill/references/trace-recording.md
+    28979  product/local_brain_gateway/bundled_skills/swiftui-expert-skill/references/view-structure.md
+     9732  product/local_brain_gateway/bundled_skills/swiftui-expert-skill/references/webkit-integration.md
+    10155  product/local_brain_gateway/bundled_skills/swiftui-expert-skill/scripts/analyze_trace.py
+       69  product/local_brain_gateway/bundled_skills/swiftui-expert-skill/scripts/instruments_parser/__init__.py
+     6092  product/local_brain_gateway/bundled_skills/swiftui-expert-skill/scripts/instruments_parser/causes.py
+     6367  product/local_brain_gateway/bundled_skills/swiftui-expert-skill/scripts/instruments_parser/correlate.py
+    10804  product/local_brain_gateway/bundled_skills/swiftui-expert-skill/scripts/instruments_parser/events.py
+     3507  product/local_brain_gateway/bundled_skills/swiftui-expert-skill/scripts/instruments_parser/hangs.py
+     4634  product/local_brain_gateway/bundled_skills/swiftui-expert-skill/scripts/instruments_parser/hitches.py
+     9291  product/local_brain_gateway/bundled_skills/swiftui-expert-skill/scripts/instruments_parser/summary.py
+     6798  product/local_brain_gateway/bundled_skills/swiftui-expert-skill/scripts/instruments_parser/swiftui.py
+     4385  product/local_brain_gateway/bundled_skills/swiftui-expert-skill/scripts/instruments_parser/time_profiler.py
+     3607  product/local_brain_gateway/bundled_skills/swiftui-expert-skill/scripts/instruments_parser/xctrace.py
+     7536  product/local_brain_gateway/bundled_skills/swiftui-expert-skill/scripts/instruments_parser/xml_utils.py
+    10831  product/local_brain_gateway/bundled_skills/swiftui-expert-skill/scripts/record_trace.py
+      812  product/local_brain_gateway/bundled_skills/system-design/.mrdayone-skill.json
+    11607  product/local_brain_gateway/bundled_skills/system-design/LICENSE
+     1310  product/local_brain_gateway/bundled_skills/system-design/SKILL.md
+      698  product/local_brain_gateway/bundled_skills/tdd/.mrdayone-skill.json
+     1068  product/local_brain_gateway/bundled_skills/tdd/LICENSE
+     3550  product/local_brain_gateway/bundled_skills/tdd/SKILL.md
+       87  product/local_brain_gateway/bundled_skills/tdd/agents/openai.yaml
+     1481  product/local_brain_gateway/bundled_skills/tdd/mocking.md
+     2214  product/local_brain_gateway/bundled_skills/tdd/tests.md
+      674  product/local_brain_gateway/bundled_skills/teach/.mrdayone-skill.json
+     2122  product/local_brain_gateway/bundled_skills/teach/GLOSSARY-FORMAT.md
+     2747  product/local_brain_gateway/bundled_skills/teach/LEARNING-RECORD-FORMAT.md
+     1068  product/local_brain_gateway/bundled_skills/teach/LICENSE
+     1540  product/local_brain_gateway/bundled_skills/teach/MISSION-FORMAT.md
+     1924  product/local_brain_gateway/bundled_skills/teach/RESOURCES-FORMAT.md
+     9506  product/local_brain_gateway/bundled_skills/teach/SKILL.md
+      139  product/local_brain_gateway/bundled_skills/teach/agents/openai.yaml
+      820  product/local_brain_gateway/bundled_skills/threejs-game/.mrdayone-skill.json
+    11395  product/local_brain_gateway/bundled_skills/threejs-game/LICENSE
+      883  product/local_brain_gateway/bundled_skills/threejs-game/NOTICE
+     1685  product/local_brain_gateway/bundled_skills/threejs-game/SKILL.md
+     7133  product/local_brain_gateway/bundled_skills/threejs-game/references/threejs-gltf-loading/SKILL.md
+     4580  product/local_brain_gateway/bundled_skills/threejs-game/references/threejs-gltf-loading/references/loaders-and-animation.md
+     7289  product/local_brain_gateway/bundled_skills/threejs-game/references/threejs-materials-lighting/SKILL.md
+     4952  product/local_brain_gateway/bundled_skills/threejs-game/references/threejs-materials-lighting/references/materials-lights-table.md
+     6862  product/local_brain_gateway/bundled_skills/threejs-game/references/threejs-scene-setup/SKILL.md
+     4134  product/local_brain_gateway/bundled_skills/threejs-game/references/threejs-scene-setup/references/scene-graph.md
+      741  product/local_brain_gateway/bundled_skills/to-questionnaire/.mrdayone-skill.json
+     1068  product/local_brain_gateway/bundled_skills/to-questionnaire/LICENSE
+     2904  product/local_brain_gateway/bundled_skills/to-questionnaire/SKILL.md
+      166  product/local_brain_gateway/bundled_skills/to-questionnaire/agents/openai.yaml
+      721  product/local_brain_gateway/bundled_skills/to-spec/.mrdayone-skill.json
+     1068  product/local_brain_gateway/bundled_skills/to-spec/LICENSE
+     3043  product/local_brain_gateway/bundled_skills/to-spec/SKILL.md
+      135  product/local_brain_gateway/bundled_skills/to-spec/agents/openai.yaml
+      766  product/local_brain_gateway/bundled_skills/to-tickets/.mrdayone-skill.json
+     1068  product/local_brain_gateway/bundled_skills/to-tickets/LICENSE
+     5671  product/local_brain_gateway/bundled_skills/to-tickets/SKILL.md
+      146  product/local_brain_gateway/bundled_skills/to-tickets/agents/openai.yaml
+      744  product/local_brain_gateway/bundled_skills/triage/.mrdayone-skill.json
+     7942  product/local_brain_gateway/bundled_skills/triage/AGENT-BRIEF.md
+     1068  product/local_brain_gateway/bundled_skills/triage/LICENSE
+     4667  product/local_brain_gateway/bundled_skills/triage/OUT-OF-SCOPE.md
+     6558  product/local_brain_gateway/bundled_skills/triage/SKILL.md
+      135  product/local_brain_gateway/bundled_skills/triage/agents/openai.yaml
+     4170  product/local_brain_gateway/bundled_skills/ui-design/SKILL.md
+      817  product/local_brain_gateway/bundled_skills/unity/.mrdayone-skill.json
+    11395  product/local_brain_gateway/bundled_skills/unity/LICENSE
+      883  product/local_brain_gateway/bundled_skills/unity/NOTICE
+     3162  product/local_brain_gateway/bundled_skills/unity/SKILL.md
+      425  product/local_brain_gateway/bundled_skills/unity/references/README.md
+     5654  product/local_brain_gateway/bundled_skills/unity/references/unity-animation/SKILL.md
+     3259  product/local_brain_gateway/bundled_skills/unity/references/unity-animation/references/blend-trees-and-ik.md
+     5884  product/local_brain_gateway/bundled_skills/unity/references/unity-build-pipeline/SKILL.md
+     4270  product/local_brain_gateway/bundled_skills/unity/references/unity-build-pipeline/references/ci-build-script.md
+     6194  product/local_brain_gateway/bundled_skills/unity/references/unity-csharp-scripting/SKILL.md
+     4257  product/local_brain_gateway/bundled_skills/unity/references/unity-csharp-scripting/references/lifecycle-and-coroutines.md
+     6152  product/local_brain_gateway/bundled_skills/unity/references/unity-input-system/SKILL.md
+     3404  product/local_brain_gateway/bundled_skills/unity/references/unity-input-system/references/rebinding.md
+     7037  product/local_brain_gateway/bundled_skills/unity/references/unity-navmesh/SKILL.md
+     8611  product/local_brain_gateway/bundled_skills/unity/references/unity-physics/SKILL.md
+     3404  product/local_brain_gateway/bundled_skills/unity/references/unity-physics/references/raycasting-and-joints.md
+     5797  product/local_brain_gateway/bundled_skills/unity/references/unity-scriptableobjects/SKILL.md
+     3751  product/local_brain_gateway/bundled_skills/unity/references/unity-scriptableobjects/references/event-channels.md
+     5959  product/local_brain_gateway/bundled_skills/unity/references/unity-tilemap-2d/SKILL.md
+      801  product/local_brain_gateway/bundled_skills/unreal/.mrdayone-skill.json
+    11395  product/local_brain_gateway/bundled_skills/unreal/LICENSE
+      883  product/local_brain_gateway/bundled_skills/unreal/NOTICE
+     4162  product/local_brain_gateway/bundled_skills/unreal/SKILL.md
+      388  product/local_brain_gateway/bundled_skills/unreal/references/README.md
+     6196  product/local_brain_gateway/bundled_skills/unreal/references/unreal-behavior-trees/SKILL.md
+     3681  product/local_brain_gateway/bundled_skills/unreal/references/unreal-behavior-trees/references/custom-bttask.md
+     5803  product/local_brain_gateway/bundled_skills/unreal/references/unreal-blueprints/SKILL.md
+     3880  product/local_brain_gateway/bundled_skills/unreal/references/unreal-blueprints/references/communication.md
+     5939  product/local_brain_gateway/bundled_skills/unreal/references/unreal-cpp-gameplay/SKILL.md
+     4024  product/local_brain_gateway/bundled_skills/unreal/references/unreal-cpp-gameplay/references/components-and-gc.md
+     5999  product/local_brain_gateway/bundled_skills/unreal/references/unreal-enhanced-input/SKILL.md
+     4239  product/local_brain_gateway/bundled_skills/unreal/references/unreal-enhanced-input/references/cpp-setup.md
+     5848  product/local_brain_gateway/bundled_skills/unreal/references/unreal-niagara/SKILL.md
+     5097  product/local_brain_gateway/bundled_skills/unreal/references/unreal-packaging/SKILL.md
+      841  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/.mrdayone-skill.json
+   108261  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/AGENTS.md
+     1640  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/LICENSE
+     3360  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/README.md
+     7251  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/SKILL.md
+      921  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/metadata.json
+     1554  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/rules/_sections.md
+      631  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/rules/_template.md
+     1802  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/rules/advanced-effect-event-deps.md
+     1483  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/rules/advanced-event-handler-refs.md
+      958  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/rules/advanced-init-once.md
+     1072  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/rules/advanced-use-latest.md
+     1125  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/rules/async-api-routes.md
+     1220  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/rules/async-cheap-condition-before-await.md
+     2208  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/rules/async-defer-await.md
+     1293  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/rules/async-dependencies.md
+      654  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/rules/async-parallel.md
+     2510  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/rules/async-suspense-boundaries.md
+     2382  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/rules/bundle-analyzable-paths.md
+     2795  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/rules/bundle-barrel-imports.md
+      949  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/rules/bundle-conditional.md
+      920  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/rules/bundle-defer-third-party.md
+      791  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/rules/bundle-dynamic-imports.md
+     1149  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/rules/bundle-preload.md
+     1969  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/rules/client-event-listeners.md
+     1950  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/rules/client-localstorage-schema.md
+     1644  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/rules/client-passive-event-listeners.md
+     1159  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/rules/client-swr-dedup.md
+     3266  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/rules/js-batch-dom-css.md
+     1949  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/rules/js-cache-function-results.md
+      532  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/rules/js-cache-property-access.md
+     1651  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/rules/js-cache-storage.md
+      753  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/rules/js-combine-iterations.md
+     1133  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/rules/js-early-exit.md
+     1411  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/rules/js-flatmap-filter.md
+     1028  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/rules/js-hoist-regexp.md
+      837  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/rules/js-index-maps.md
+     1747  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/rules/js-length-check-first.md
+     2290  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/rules/js-min-max-loop.md
+     2647  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/rules/js-request-idle-callback.md
+      532  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/rules/js-set-map-lookups.md
+     1782  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/rules/js-tosorted-immutable.md
+      564  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/rules/rendering-activity.md
+     1185  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/rules/rendering-animate-svg-wrapper.md
+      980  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/rules/rendering-conditional-render.md
+      815  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/rules/rendering-content-visibility.md
+     1039  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/rules/rendering-hoist-jsx.md
+     2308  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/rules/rendering-hydration-no-flicker.md
+      872  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/rules/rendering-hydration-suppress-warning.md
+     2549  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/rules/rendering-resource-hints.md
+     1868  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/rules/rendering-script-defer-async.md
+      588  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/rules/rendering-svg-precision.md
+     2074  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/rules/rendering-usetransition-loading.md
+      973  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/rules/rerender-defer-reads.md
+      824  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/rules/rerender-dependencies.md
+     1201  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/rules/rerender-derived-state-no-effect.md
+      728  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/rules/rerender-derived-state.md
+     2968  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/rules/rerender-functional-setstate.md
+     2016  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/rules/rerender-lazy-state-init.md
+     1173  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/rules/rerender-memo-with-default-value.md
+     1148  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/rules/rerender-memo.md
+     1268  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/rules/rerender-move-effect-to-event.md
+     2135  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/rules/rerender-no-inline-components.md
+     1018  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/rules/rerender-simple-expression-in-memo.md
+     1844  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/rules/rerender-split-combined-hooks.md
+     1055  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/rules/rerender-transitions.md
+     1846  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/rules/rerender-use-deferred-value.md
+     1742  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/rules/rerender-use-ref-transient-values.md
+     2012  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/rules/server-after-nonblocking.md
+     2649  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/rules/server-auth-actions.md
+     1353  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/rules/server-cache-lru.md
+     2228  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/rules/server-cache-react.md
+     2060  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/rules/server-dedup-props.md
+     4423  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/rules/server-hoist-static-io.md
+     1766  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/rules/server-no-shared-module-state.md
+     1554  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/rules/server-parallel-fetching.md
+      992  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/rules/server-parallel-nested-fetching.md
+      996  product/local_brain_gateway/bundled_skills/vercel-react-best-practices/rules/server-serialization.md
+      697  product/local_brain_gateway/bundled_skills/wait-what/.mrdayone-skill.json
+     1068  product/local_brain_gateway/bundled_skills/wait-what/LICENSE
+      396  product/local_brain_gateway/bundled_skills/wait-what/SKILL.md
+      158  product/local_brain_gateway/bundled_skills/wait-what/agents/openai.yaml
+      761  product/local_brain_gateway/bundled_skills/wayfinder/.mrdayone-skill.json
+     1068  product/local_brain_gateway/bundled_skills/wayfinder/LICENSE
+    11908  product/local_brain_gateway/bundled_skills/wayfinder/SKILL.md
+      144  product/local_brain_gateway/bundled_skills/wayfinder/agents/openai.yaml
+      756  product/local_brain_gateway/bundled_skills/wear-compose-m3/.mrdayone-skill.json
+    11357  product/local_brain_gateway/bundled_skills/wear-compose-m3/LICENSE.txt
+    39045  product/local_brain_gateway/bundled_skills/wear-compose-m3/SKILL.md
+    91152  product/local_brain_gateway/bundled_skills/wear-compose-m3/references/android/training/wearables/compose/migrate-to-material3.md
+     5141  product/local_brain_gateway/bundled_skills/wear-compose-m3/references/foundation/AmbientModeSample.kt.md
+    14684  product/local_brain_gateway/bundled_skills/wear-compose-m3/references/foundation/CurvedWorldSample.kt.md
+     3708  product/local_brain_gateway/bundled_skills/wear-compose-m3/references/foundation/ExpandableSample.kt.md
+     5496  product/local_brain_gateway/bundled_skills/wear-compose-m3/references/foundation/HierarchicalFocusSample.kt.md
+     2076  product/local_brain_gateway/bundled_skills/wear-compose-m3/references/foundation/PagerSamples.kt.md
+     6161  product/local_brain_gateway/bundled_skills/wear-compose-m3/references/foundation/RotarySamples.kt.md
+     7493  product/local_brain_gateway/bundled_skills/wear-compose-m3/references/foundation/SwipeToDismissBoxSample.kt.md
+    13194  product/local_brain_gateway/bundled_skills/wear-compose-m3/references/foundation/TransformingLazyColumnSample.kt.md
+    12815  product/local_brain_gateway/bundled_skills/wear-compose-m3/references/material3/AlertDialogSample.kt.md
+     6347  product/local_brain_gateway/bundled_skills/wear-compose-m3/references/material3/AnimatedTextSample.kt.md
+     3381  product/local_brain_gateway/bundled_skills/wear-compose-m3/references/material3/ButtonGroupSample.kt.md
+    17413  product/local_brain_gateway/bundled_skills/wear-compose-m3/references/material3/ButtonSample.kt.md
+    15525  product/local_brain_gateway/bundled_skills/wear-compose-m3/references/material3/CardSample.kt.md
+     2368  product/local_brain_gateway/bundled_skills/wear-compose-m3/references/material3/CheckboxButtonSample.kt.md
+     5511  product/local_brain_gateway/bundled_skills/wear-compose-m3/references/material3/ConfirmationDialogSample.kt.md
+     2930  product/local_brain_gateway/bundled_skills/wear-compose-m3/references/material3/CurvedTextSamples.kt.md
+     4845  product/local_brain_gateway/bundled_skills/wear-compose-m3/references/material3/DatePickerSample.kt.md
+     3103  product/local_brain_gateway/bundled_skills/wear-compose-m3/references/material3/DynamicColorSchemeSample.kt.md
+     2360  product/local_brain_gateway/bundled_skills/wear-compose-m3/references/material3/EdgeButtonSample.kt.md
+     2185  product/local_brain_gateway/bundled_skills/wear-compose-m3/references/material3/FadingExpandingLabelSample.kt.md
+     3973  product/local_brain_gateway/bundled_skills/wear-compose-m3/references/material3/IconButtonSample.kt.md
+     3706  product/local_brain_gateway/bundled_skills/wear-compose-m3/references/material3/IconToggleButtonSample.kt.md
+     2556  product/local_brain_gateway/bundled_skills/wear-compose-m3/references/material3/LevelIndicatorSample.kt.md
+     1812  product/local_brain_gateway/bundled_skills/wear-compose-m3/references/material3/LinearProgressIndicatorSample.kt.md
+     7816  product/local_brain_gateway/bundled_skills/wear-compose-m3/references/material3/ListHeaderSample.kt.md
+    28025  product/local_brain_gateway/bundled_skills/wear-compose-m3/references/material3/OneHandedGestureSamples.kt.md
+     2045  product/local_brain_gateway/bundled_skills/wear-compose-m3/references/material3/OpenOnPhoneDialogSample.kt.md
+     4237  product/local_brain_gateway/bundled_skills/wear-compose-m3/references/material3/PageIndicatorSample.kt.md
+     8471  product/local_brain_gateway/bundled_skills/wear-compose-m3/references/material3/PagerScaffoldSample.kt.md
+     5980  product/local_brain_gateway/bundled_skills/wear-compose-m3/references/material3/PickerGroupSample.kt.md
+     3734  product/local_brain_gateway/bundled_skills/wear-compose-m3/references/material3/PickerSample.kt.md
+     6658  product/local_brain_gateway/bundled_skills/wear-compose-m3/references/material3/PlaceholderSample.kt.md
+     9060  product/local_brain_gateway/bundled_skills/wear-compose-m3/references/material3/ProgressIndicatorSample.kt.md
+     4254  product/local_brain_gateway/bundled_skills/wear-compose-m3/references/material3/RadioButtonSample.kt.md
+     6311  product/local_brain_gateway/bundled_skills/wear-compose-m3/references/material3/ScaffoldSample.kt.md
+     3839  product/local_brain_gateway/bundled_skills/wear-compose-m3/references/material3/ScrollAwaySample.kt.md
+     2498  product/local_brain_gateway/bundled_skills/wear-compose-m3/references/material3/ScrollIndicatorSample.kt.md
+     2257  product/local_brain_gateway/bundled_skills/wear-compose-m3/references/material3/SliderSample.kt.md
+     5281  product/local_brain_gateway/bundled_skills/wear-compose-m3/references/material3/StepperSample.kt.md
+     6184  product/local_brain_gateway/bundled_skills/wear-compose-m3/references/material3/SurfaceTransformationSample.kt.md
+     7443  product/local_brain_gateway/bundled_skills/wear-compose-m3/references/material3/SwipeToDismissBoxSample.kt.md
+    14017  product/local_brain_gateway/bundled_skills/wear-compose-m3/references/material3/SwipeToRevealSample.kt.md
+     2311  product/local_brain_gateway/bundled_skills/wear-compose-m3/references/material3/SwitchButtonSample.kt.md
+     3029  product/local_brain_gateway/bundled_skills/wear-compose-m3/references/material3/TextButtonSample.kt.md
+     2326  product/local_brain_gateway/bundled_skills/wear-compose-m3/references/material3/TextToggleButtonSample.kt.md
+     5669  product/local_brain_gateway/bundled_skills/wear-compose-m3/references/material3/TimePickerSample.kt.md
+     2073  product/local_brain_gateway/bundled_skills/wear-compose-m3/references/material3/TimeTextSample.kt.md
+    10178  product/local_brain_gateway/bundled_skills/wear-compose-m3/references/material3/TransformationSpecSample.kt.md
+     3769  product/local_brain_gateway/bundled_skills/wear-compose-m3/references/material3/TransformingLazyColumnNotificationsSample.kt.md
+    13321  product/local_brain_gateway/bundled_skills/wear-compose-m3/references/material3/TransformingLazyColumnSample.kt.md
+     8513  product/local_brain_gateway/bundled_skills/wear-compose-m3/references/navigation3/SwipeDismissableSceneStrategySample.kt.md
+      768  product/local_brain_gateway/bundled_skills/webapp-testing/.mrdayone-skill.json
+    11345  product/local_brain_gateway/bundled_skills/webapp-testing/LICENSE.txt
+     3913  product/local_brain_gateway/bundled_skills/webapp-testing/SKILL.md
+     1027  product/local_brain_gateway/bundled_skills/webapp-testing/examples/console_logging.py
+     1463  product/local_brain_gateway/bundled_skills/webapp-testing/examples/element_discovery.py
+      953  product/local_brain_gateway/bundled_skills/webapp-testing/examples/static_html_automation.py
+     3693  product/local_brain_gateway/bundled_skills/webapp-testing/scripts/with_server.py
+      868  product/local_brain_gateway/bundled_skills/winui-design/.mrdayone-skill.json
+     1158  product/local_brain_gateway/bundled_skills/winui-design/LICENSE
+    11644  product/local_brain_gateway/bundled_skills/winui-design/SKILL.md
+    12088  product/local_brain_gateway/bundled_skills/winui-design/references/brushes-and-icons.md
+     2104  product/local_brain_gateway/bundled_skills/winui-design/references/layout-review.md
+     3082  product/local_brain_gateway/bundled_skills/winui-design/references/theme-accessibility.md
+      798  product/local_brain_gateway/bundled_skills/wizard/.mrdayone-skill.json
+     1068  product/local_brain_gateway/bundled_skills/wizard/LICENSE
+     4123  product/local_brain_gateway/bundled_skills/wizard/SKILL.md
+       96  product/local_brain_gateway/bundled_skills/wizard/agents/openai.yaml
+     8567  product/local_brain_gateway/bundled_skills/wizard/template.sh
+      737  product/local_brain_gateway/bundled_skills/writing-for-agents/.mrdayone-skill.json
+     1068  product/local_brain_gateway/bundled_skills/writing-for-agents/LICENSE
+     2629  product/local_brain_gateway/bundled_skills/writing-for-agents/SKILL-MECHANICS.md
+    10886  product/local_brain_gateway/bundled_skills/writing-for-agents/SKILL.md
+      102  product/local_brain_gateway/bundled_skills/writing-for-agents/agents/openai.yaml
+      745  product/local_brain_gateway/bundled_skills/xlsx/.mrdayone-skill.json
+     1467  product/local_brain_gateway/bundled_skills/xlsx/LICENSE.txt
+     8598  product/local_brain_gateway/bundled_skills/xlsx/SKILL.md
+     3358  product/local_brain_gateway/bundled_skills/xlsx/scripts/office/helpers/__init__.py
+     5862  product/local_brain_gateway/bundled_skills/xlsx/scripts/office/helpers/pptx_chart.py
+     1675  product/local_brain_gateway/bundled_skills/xlsx/scripts/office/helpers/pptx_slide.py
+     3510  product/local_brain_gateway/bundled_skills/xlsx/scripts/office/helpers/pptx_theme.py
+    74984  product/local_brain_gateway/bundled_skills/xlsx/scripts/office/schemas/ISO-IEC29500-4_2016/dml-chart.xsd
+     6956  product/local_brain_gateway/bundled_skills/xlsx/scripts/office/schemas/ISO-IEC29500-4_2016/dml-chartDrawing.xsd
+    51302  product/local_brain_gateway/bundled_skills/xlsx/scripts/office/schemas/ISO-IEC29500-4_2016/dml-diagram.xsd
+      624  product/local_brain_gateway/bundled_skills/xlsx/scripts/office/schemas/ISO-IEC29500-4_2016/dml-lockedCanvas.xsd
+   152039  product/local_brain_gateway/bundled_skills/xlsx/scripts/office/schemas/ISO-IEC29500-4_2016/dml-main.xsd
+     1231  product/local_brain_gateway/bundled_skills/xlsx/scripts/office/schemas/ISO-IEC29500-4_2016/dml-picture.xsd
+     8862  product/local_brain_gateway/bundled_skills/xlsx/scripts/office/schemas/ISO-IEC29500-4_2016/dml-spreadsheetDrawing.xsd
+    14795  product/local_brain_gateway/bundled_skills/xlsx/scripts/office/schemas/ISO-IEC29500-4_2016/dml-wordprocessingDrawing.xsd
+    83612  product/local_brain_gateway/bundled_skills/xlsx/scripts/office/schemas/ISO-IEC29500-4_2016/pml.xsd
+     1269  product/local_brain_gateway/bundled_skills/xlsx/scripts/office/schemas/ISO-IEC29500-4_2016/shared-additionalCharacteristics.xsd
+     7328  product/local_brain_gateway/bundled_skills/xlsx/scripts/office/schemas/ISO-IEC29500-4_2016/shared-bibliography.xsd
+     6382  product/local_brain_gateway/bundled_skills/xlsx/scripts/office/schemas/ISO-IEC29500-4_2016/shared-commonSimpleTypes.xsd
+     1248  product/local_brain_gateway/bundled_skills/xlsx/scripts/office/schemas/ISO-IEC29500-4_2016/shared-customXmlDataProperties.xsd
+      880  product/local_brain_gateway/bundled_skills/xlsx/scripts/office/schemas/ISO-IEC29500-4_2016/shared-customXmlSchemaProperties.xsd
+     2608  product/local_brain_gateway/bundled_skills/xlsx/scripts/office/schemas/ISO-IEC29500-4_2016/shared-documentPropertiesCustom.xsd
+     3507  product/local_brain_gateway/bundled_skills/xlsx/scripts/office/schemas/ISO-IEC29500-4_2016/shared-documentPropertiesExtended.xsd
+     7507  product/local_brain_gateway/bundled_skills/xlsx/scripts/office/schemas/ISO-IEC29500-4_2016/shared-documentPropertiesVariantTypes.xsd
+    23313  product/local_brain_gateway/bundled_skills/xlsx/scripts/office/schemas/ISO-IEC29500-4_2016/shared-math.xsd
+     1367  product/local_brain_gateway/bundled_skills/xlsx/scripts/office/schemas/ISO-IEC29500-4_2016/shared-relationshipReference.xsd
+   242277  product/local_brain_gateway/bundled_skills/xlsx/scripts/office/schemas/ISO-IEC29500-4_2016/sml.xsd
+    26148  product/local_brain_gateway/bundled_skills/xlsx/scripts/office/schemas/ISO-IEC29500-4_2016/vml-main.xsd
+    25279  product/local_brain_gateway/bundled_skills/xlsx/scripts/office/schemas/ISO-IEC29500-4_2016/vml-officeDrawing.xsd
+      535  product/local_brain_gateway/bundled_skills/xlsx/scripts/office/schemas/ISO-IEC29500-4_2016/vml-presentationDrawing.xsd
+     5712  product/local_brain_gateway/bundled_skills/xlsx/scripts/office/schemas/ISO-IEC29500-4_2016/vml-spreadsheetDrawing.xsd
+     4010  product/local_brain_gateway/bundled_skills/xlsx/scripts/office/schemas/ISO-IEC29500-4_2016/vml-wordprocessingDrawing.xsd
+   171367  product/local_brain_gateway/bundled_skills/xlsx/scripts/office/schemas/ISO-IEC29500-4_2016/wml.xsd
+     4646  product/local_brain_gateway/bundled_skills/xlsx/scripts/office/schemas/ISO-IEC29500-4_2016/xml.xsd
+     1963  product/local_brain_gateway/bundled_skills/xlsx/scripts/office/schemas/ecma/fouth-edition/opc-contentTypes.xsd
+     2515  product/local_brain_gateway/bundled_skills/xlsx/scripts/office/schemas/ecma/fouth-edition/opc-coreProperties.xsd
+     2856  product/local_brain_gateway/bundled_skills/xlsx/scripts/office/schemas/ecma/fouth-edition/opc-digSig.xsd
+     1344  product/local_brain_gateway/bundled_skills/xlsx/scripts/office/schemas/ecma/fouth-edition/opc-relationships.xsd
+     3127  product/local_brain_gateway/bundled_skills/xlsx/scripts/office/schemas/mce/mc.xsd
+    26549  product/local_brain_gateway/bundled_skills/xlsx/scripts/office/schemas/microsoft/wml-2010.xsd
+     3745  product/local_brain_gateway/bundled_skills/xlsx/scripts/office/schemas/microsoft/wml-2012.xsd
+      901  product/local_brain_gateway/bundled_skills/xlsx/scripts/office/schemas/microsoft/wml-2018.xsd
+     1778  product/local_brain_gateway/bundled_skills/xlsx/scripts/office/schemas/microsoft/wml-cex-2018.xsd
+     1002  product/local_brain_gateway/bundled_skills/xlsx/scripts/office/schemas/microsoft/wml-cid-2016.xsd
+      600  product/local_brain_gateway/bundled_skills/xlsx/scripts/office/schemas/microsoft/wml-sdtdatahash-2020.xsd
+      745  product/local_brain_gateway/bundled_skills/xlsx/scripts/office/schemas/microsoft/wml-symex-2015.xsd
+     5927  product/local_brain_gateway/bundled_skills/xlsx/scripts/office/soffice.py
+     6142  product/local_brain_gateway/bundled_skills/xlsx/scripts/office/validate.py
+      336  product/local_brain_gateway/bundled_skills/xlsx/scripts/office/validators/__init__.py
+    33756  product/local_brain_gateway/bundled_skills/xlsx/scripts/office/validators/base.py
+    17482  product/local_brain_gateway/bundled_skills/xlsx/scripts/office/validators/docx.py
+    15966  product/local_brain_gateway/bundled_skills/xlsx/scripts/office/validators/pptx.py
+    11231  product/local_brain_gateway/bundled_skills/xlsx/scripts/office/validators/redlining.py
+    10670  product/local_brain_gateway/bundled_skills/xlsx/scripts/recalc.py
      4809  product/local_brain_gateway/e2e_test.py
     27994  product/local_brain_gateway/gateway.py
      4811  product/local_brain_gateway/knowledge.py
@@ -1440,11 +2565,12 @@
      6979  product/local_brain_gateway/lc1tool.py
      2149  product/local_brain_gateway/local_admin.py
     13200  product/local_brain_gateway/local_api.py
-     3667  product/local_brain_gateway/local_skills.py
+     5040  product/local_brain_gateway/local_skills.py
      3335  product/local_brain_gateway/make_readable.py
     12000  product/local_brain_gateway/models.py
      6289  product/local_brain_gateway/mse_server.py
-       35  product/local_brain_gateway/requirements.txt
+    17926  product/local_brain_gateway/prompt_graph_v3.py
+       43  product/local_brain_gateway/requirements.txt
      1750  product/local_brain_gateway/run_local.sh
      2235  product/local_brain_gateway/smoke_local.py
      8319  product/local_brain_gateway/test_brain.py
@@ -2293,6 +3419,9 @@
     80123  product/recon/official_site/sitemap.xml
     22859  product/recon/official_site/urls.txt
     31950  product/recon/official_site/v0.14.31_spec.txt
+     9368  product/recon/prompts_v3/test_prompt_graph_v3.py
+     1038  product/recon/prompts_v3/test_rust_oracle_parity.py
+     3689  product/recon/prompts_v3/test_tools_v3.py
      2616  product/recon/protocol/content_length_frame.py
      9987  product/recon/protocol/protocol_anthropic.py
      7445  product/recon/protocol/protocol_anthropic_decoder.py
@@ -2325,6 +3454,7 @@
      2191  product/recon/secret_vault/test_secret_vault.py
      2443  product/recon/shell_env/shell_env.py
      2640  product/recon/shell_env/test_shell_env.py
+     2751  product/recon/skills2/test_bundled_skills.py
      1098  product/recon/static_site/static_site.py
      1331  product/recon/static_site/test_static_site.py
      6159  product/recon/store2/store2.py
@@ -2370,6 +3500,7 @@
      1324  product/scripts/docker_gateway.sh
       546  product/scripts/fetch_build.sh
      4894  product/scripts/fetch_mrday_docs.py
+     3322  product/scripts/gen_manifest.py
      2709  product/scripts/gen_openlumind_extension.py
      2525  product/scripts/handoff_live_probe.py
      3416  product/scripts/install_app.sh
@@ -2379,6 +3510,10 @@
      3103  product/scripts/point_app_to_local.py
      3406  product/scripts/prepare_dist.sh
      3410  product/scripts/probe_remote.py
+     2666  product/scripts/prompt_v3_oracle/Cargo.lock
+      145  product/scripts/prompt_v3_oracle/Cargo.toml
+     5276  product/scripts/prompt_v3_oracle/crosscheck.py
+     7301  product/scripts/prompt_v3_oracle/src/main.rs
      3228  product/scripts/rebase_openlumind.py
      3772  product/scripts/seed_openlumind.py
      4354  product/scripts/smoke_gateway.py
@@ -2948,19 +4083,17 @@
 ## D. 未跟踪 / 在办（工作区存在但未版本化）
 
 ```
-    20135  INDEX.md
-   179444  MANIFEST.md
+       96  .mrdayone/
     17251  design/architecture/OpenLumind客户端本地化与联网搜索执行方案.md
      8192  product/app/src-tauri/src/local_brain.rs
-     4871  product/local_brain_gateway/credentials.py
+     2895  product/local_brain_gateway/credentials.py
      3496  product/local_brain_gateway/frozen_entry.py
      3192  product/local_brain_gateway/runtime.py
       224  product/recon/managed_bootstrap/
-      128  product/recon/model_credentials/
+      160  product/recon/model_credentials/
       160  product/recon/runtime_auth/
       288  product/recon/runtime_bundle/
-      634  product/scripts/brain-build-requirements.txt
+      741  product/scripts/brain-build-requirements.txt
      1347  product/scripts/brain.spec
      7804  product/scripts/build_brain.py
-     3322  product/scripts/gen_manifest.py
 ```
