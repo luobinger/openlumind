@@ -6,6 +6,7 @@ allowed-tools) plus Markdown body. No external deps; conservative parser.
 from __future__ import annotations
 import os
 import re
+from pathlib import Path
 
 APPDATA = os.path.expanduser("~/Library/Application Support/ai.openlumind")
 SKILLS_DIR = os.environ.get("OPENLUMIND_SKILLS_DIR", os.path.join(APPDATA, "custom-skills"))
@@ -83,23 +84,10 @@ def _parse(path, rel, prefix):
 
 def _collect(root, deep, prefix):
     """deep=True: walk all SKILL.md; deep=False: only <dir>/SKILL.md one level down."""
-    out = []
-    if not root or not os.path.isdir(root):
-        return out
-    if deep:
-        for dirpath, _dirs, files in os.walk(root):
-            for f in files:
-                if f.lower() == "skill.md":
-                    p = os.path.join(dirpath, f)
-                    out.append(_parse(p, os.path.relpath(p, root), prefix))
-    else:
-        for name in sorted(os.listdir(root)):
-            d = os.path.join(root, name)
-            if os.path.isdir(d):
-                p = os.path.join(d, "SKILL.md")
-                if os.path.isfile(p):
-                    out.append(_parse(p, os.path.join(name, "SKILL.md"), prefix))
-    return out
+    if not root or not (base := Path(root)).is_dir():
+        return []
+    paths = base.rglob("SKILL.md", case_sensitive=False) if deep else sorted(base.glob("*/SKILL.md"))
+    return [_parse(str(p), str(p.relative_to(base)), prefix) for p in paths if p.is_file()]
 
 
 def list_skills():
