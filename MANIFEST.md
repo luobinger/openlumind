@@ -1,6 +1,6 @@
 # MANIFEST — 全量文件清单（自动生成，勿手改）
 
-> 生成 2026-12-01T09:05:29 · git 跟踪 **3922** 个文件 · 未跟踪/在办 **13** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
+> 生成 2026-12-01T09:43:38 · git 跟踪 **3924** 个文件 · 未跟踪/在办 **15** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
 
 
 ## A. 按目录分组（git 跟踪文件数 / 体量）
@@ -10,11 +10,11 @@
 | `.github` | 2 | 19 KiB |
 | `.playwright-cli` | 24 | 18 KiB |
 | `design/README.md` | 1 | 8 KiB |
-| `design/architecture` | 9 | 49 KiB |
+| `design/architecture` | 10 | 51 KiB |
 | `design/casebook` | 278 | 4070 KiB |
 | `design/ops` | 3 | 16 KiB |
 | `design/reverse` | 29 | 133 KiB |
-| `design/status` | 17 | 1747 KiB |
+| `design/status` | 17 | 1750 KiB |
 | `product/.dockerignore` | 1 | 0 KiB |
 | `product/README.md` | 1 | 4 KiB |
 | `product/app` | 976 | 30061 KiB |
@@ -26,16 +26,16 @@
 | `product/openlumind_core` | 5 | 25 KiB |
 | `product/recon` | 782 | 119030 KiB |
 | `product/runtime` | 2 | 1 KiB |
-| `product/scripts` | 29 | 106 KiB |
+| `product/scripts` | 30 | 109 KiB |
 | `product/server` | 544 | 13784 KiB |
 | `reference` | 5 | 281560 KiB |
-| `（根目录文件）` | 9 | 203 KiB |
+| `（根目录文件）` | 9 | 316 KiB |
 
 ## B. 按扩展名（git 跟踪）
 
 | 扩展名 | 数量 |
 |---|---:|
-| `.md` | 1022 |
+| `.md` | 1023 |
 | `.js` | 570 |
 | `.py` | 314 |
 | `.mjs` | 284 |
@@ -50,7 +50,7 @@
 | `.txt` | 88 |
 | `(none)` | 68 |
 | `.css` | 52 |
-| `.sh` | 41 |
+| `.sh` | 42 |
 | `.woff` | 40 |
 | `.ts` | 38 |
 | `.html` | 32 |
@@ -139,7 +139,7 @@
 ### MANIFEST.md/  (1 files)
 
 ```
-   176012  MANIFEST.md
+   292440  MANIFEST.md
 ```
 
 ### PRODUCT.md/  (1 files)
@@ -160,12 +160,13 @@
       385  build_app.sh
 ```
 
-### design/  (337 files)
+### design/  (338 files)
 
 ```
      8050  design/README.md
       780  design/architecture/OpenLumind浏览器桥.md
      6600  design/architecture/OpenLumind自定义模型模块设计.md
+     2842  design/architecture/冻结论_自包含网关需打包v3提示词与71技能.md
      4241  design/architecture/大脑本地化解决方案.md
      3721  design/architecture/官方模式定义_0.14.31.md
     13470  design/architecture/提示词装配升级_0.14.7到0.14.31v3.md
@@ -496,7 +497,7 @@
      1651  design/status/handoff_逆向.md
     10884  design/status/session_log_2026-11-30_OpenLumind.md
     11571  design/status/session_log_2026-12-01_OpenLumind.md
-    21918  design/status/复刻进度总览.md
+    25502  design/status/复刻进度总览.md
      2729  design/status/构建与运行状态.md
     41200  design/status/模块缺口_状态与验证.md
      5067  design/status/运行态V3验证.md
@@ -514,10 +515,10 @@
       262  openlumind.sh
 ```
 
-### product/  (3545 files)
+### product/  (3546 files)
 
 ```
-      362  product/.dockerignore
+      397  product/.dockerignore
      3763  product/README.md
       365  product/app/.cargo/config.toml
       996  product/app/.claude/launch.json
@@ -3497,6 +3498,7 @@
      3415  product/scripts/chrome_ext_load.py
      6450  product/scripts/client_state.py
      8814  product/scripts/decode_client_strings.py
+     2547  product/scripts/deploy_gateway_head.sh
      1324  product/scripts/docker_gateway.sh
       546  product/scripts/fetch_build.sh
      4894  product/scripts/fetch_mrday_docs.py
@@ -4085,6 +4087,7 @@
 ```
        96  .mrdayone/
     17251  design/architecture/OpenLumind客户端本地化与联网搜索执行方案.md
+     7821  design/status/session_log_2026-12-01_round2.md
      8192  product/app/src-tauri/src/local_brain.rs
      2895  product/local_brain_gateway/credentials.py
      3496  product/local_brain_gateway/frozen_entry.py
@@ -4096,4 +4099,5 @@
       741  product/scripts/brain-build-requirements.txt
      1347  product/scripts/brain.spec
      7804  product/scripts/build_brain.py
+     1280  reference/open-vetta/
 ```
