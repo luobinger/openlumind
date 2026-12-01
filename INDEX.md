@@ -113,7 +113,7 @@ python3 product/scripts/gen_manifest.py
 
 **ops/（3 篇，怎么装怎么跑）**：`OpenLumind本地化运行手册`、`交付说明_OpenLumind`、`发布与回滚清单`。
 
-**status/（10 篇 + evidence/，进度与交接）**：`复刻进度总览.md`（**现状主索引**）、`模块缺口_状态与验证.md`（逐模块验证）、`session_log_2026-11-30/12-01`（会话日志）、`handoff_*`（交接）、`构建与运行状态`、`运行态V3验证`、`UI验收_20261201`；`status/evidence/` 存截图与解码原始证据（`app_ui_20261201.png`、`browser_v3_*`、`decode_devices_*`、`deployed_gateway_smoke_*`）。
+**status/（+ evidence/，进度与交接）**：`复刻进度总览.md`（**现状主索引**）、`模块缺口_状态与验证.md`（逐模块验证）、`session_log_2026-12-01_content_audit_to_rebuild.md`（**本轮对话完整归档+沉淀**，上位总览）、`session_log_2026-12-01_knowledge_wiring.md`（分阶段细节日志）、`session_log_2026-11-30/12-01`（历史会话日志）、`handoff_*`（交接）、`构建与运行状态`、`运行态V3验证`、`UI验收_20261201`；`status/evidence/` 存截图与解码原始证据（`app_ui_20261201.png`、`browser_v3_*`、`decode_devices_*`、`deployed_gateway_smoke_*`）。
 
 ---
 

@@ -1,6 +1,6 @@
 # MANIFEST — 全量文件清单（自动生成，勿手改）
 
-> 生成 2026-12-01T14:59:27 · git 跟踪 **4123** 个文件 · 未跟踪/在办 **4** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
+> 生成 2026-12-01T15:04:46 · git 跟踪 **4124** 个文件 · 未跟踪/在办 **4** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
 
 
 ## A. 按目录分组（git 跟踪文件数 / 体量）
@@ -14,7 +14,7 @@
 | `design/casebook` | 279 | 4076 KiB |
 | `design/ops` | 3 | 16 KiB |
 | `design/reverse` | 29 | 134 KiB |
-| `design/status` | 26 | 7115 KiB |
+| `design/status` | 27 | 7125 KiB |
 | `product/.dockerignore` | 1 | 0 KiB |
 | `product/README.md` | 1 | 4 KiB |
 | `product/app` | 977 | 30070 KiB |
@@ -35,7 +35,7 @@
 
 | 扩展名 | 数量 |
 |---|---:|
-| `.md` | 1154 |
+| `.md` | 1155 |
 | `.js` | 570 |
 | `.py` | 335 |
 | `.mjs` | 284 |
@@ -135,13 +135,13 @@
 ### INDEX.md/  (1 files)
 
 ```
-    21181  INDEX.md
+    21365  INDEX.md
 ```
 
 ### MANIFEST.md/  (1 files)
 
 ```
-   304877  MANIFEST.md
+   304945  MANIFEST.md
 ```
 
 ### PRODUCT.md/  (1 files)
@@ -162,7 +162,7 @@
       385  build_app.sh
 ```
 
-### design/  (348 files)
+### design/  (349 files)
 
 ```
      8050  design/README.md
@@ -506,10 +506,11 @@
      1651  design/status/handoff_逆向.md
     10884  design/status/session_log_2026-11-30_OpenLumind.md
     11571  design/status/session_log_2026-12-01_OpenLumind.md
+    10832  design/status/session_log_2026-12-01_content_audit_to_rebuild.md
      6982  design/status/session_log_2026-12-01_knowledge_wiring.md
      7821  design/status/session_log_2026-12-01_round2.md
     10659  design/status/window_acceptance_2026-12-01.md
-    31335  design/status/复刻进度总览.md
+    31439  design/status/复刻进度总览.md
      2729  design/status/构建与运行状态.md
     41200  design/status/模块缺口_状态与验证.md
      5067  design/status/运行态V3验证.md
