@@ -1,0 +1,16 @@
+{
+  "name": "qt-ui-design",
+  "full": "TheQtCompanyRnD/agent-skills",
+  "repoFull": "TheQtCompanyRnD/agent-skills",
+  "owner": "TheQtCompanyRnD",
+  "branch": "a784c48445e34f126760f17ba0600a25f2d19968",
+  "commit": "a784c48445e34f126760f17ba0600a25f2d19968",
+  "dirPath": "skills/qt-ui-design",
+  "destName": "qt-ui-design",
+  "url": "https://github.com/TheQtCompanyRnD/agent-skills/tree/a784c48445e34f126760f17ba0600a25f2d19968/skills/qt-ui-design",
+  "license": "BSD-3-Clause",
+  "source": "bundled",
+  "catalogHint": "Qt 官方：Qt / QML（含 PySide）界面的设计和审查——屏幕、布局、导航，桌面和嵌入式屏幕都管；做 Qt 界面之前读",
+  "bundledHash": "221aea264d3511ea6bfb7acb1440592891fa9f956a228a12e1f8db672dca467b",
+  "installedAt": 1791589990171
+}

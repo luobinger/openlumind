@@ -1,0 +1,16 @@
+{
+  "name": "blender",
+  "full": "local",
+  "repoFull": "local",
+  "owner": "local",
+  "branch": "local",
+  "commit": "local",
+  "dirPath": "blender",
+  "destName": "blender",
+  "url": "",
+  "license": "MIT",
+  "source": "bundled",
+  "catalogHint": "Blender 5.2 做 3D 素材：无头跑脚本建模、渲染预览图、FBX/OBJ 转 glb、减面、把带动画的 3D 角色渲成 2D 精灵图集；读了 IDE 自动装好 Blender",
+  "bundledHash": "4a1b7ab88af6cdda54cc8740dd8c1db854c2daed9d51864bd55680479e7a1cca",
+  "installedAt": 1791589990171
+}

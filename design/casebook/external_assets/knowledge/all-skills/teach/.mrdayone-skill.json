@@ -1,0 +1,16 @@
+{
+  "name": "teach",
+  "full": "mattpocock/skills",
+  "repoFull": "mattpocock/skills",
+  "owner": "mattpocock",
+  "branch": "d81f3a183412e71a5b1e84ca21bc1a35eea03a60",
+  "commit": "d81f3a183412e71a5b1e84ca21bc1a35eea03a60",
+  "dirPath": "skills/productivity/teach",
+  "destName": "teach",
+  "url": "https://github.com/mattpocock/skills/tree/d81f3a183412e71a5b1e84ca21bc1a35eea03a60/skills/productivity/teach",
+  "license": "MIT",
+  "source": "bundled",
+  "catalogHint": "在当前工作区里教用户一项新技能或概念；用户输入 /teach 调用",
+  "bundledHash": "ba7a852f4098a15c1be44e24b778b1c3d9fb60679db1fc07e04d7376b0d8c1bb",
+  "installedAt": 1791551889362
+}

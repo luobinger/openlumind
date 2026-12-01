@@ -1,0 +1,16 @@
+{
+  "name": "to-questionnaire",
+  "full": "mattpocock/skills",
+  "repoFull": "mattpocock/skills",
+  "owner": "mattpocock",
+  "branch": "d81f3a183412e71a5b1e84ca21bc1a35eea03a60",
+  "commit": "d81f3a183412e71a5b1e84ca21bc1a35eea03a60",
+  "dirPath": "skills/productivity/to-questionnaire",
+  "destName": "to-questionnaire",
+  "url": "https://github.com/mattpocock/skills/tree/d81f3a183412e71a5b1e84ca21bc1a35eea03a60/skills/productivity/to-questionnaire",
+  "license": "MIT",
+  "source": "bundled",
+  "catalogHint": "把一个自己答不全的决定变成问卷，交给别人来填；用户输入 /to-questionnaire 调用",
+  "bundledHash": "ce25e6e122f9cc236e9a1a37564af335ba96f146d1821134fa568c95b7907909",
+  "installedAt": 1791551889362
+}

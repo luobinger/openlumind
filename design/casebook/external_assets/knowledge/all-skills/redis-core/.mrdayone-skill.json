@@ -1,0 +1,16 @@
+{
+  "name": "redis-core",
+  "full": "redis/agent-skills",
+  "repoFull": "redis/agent-skills",
+  "owner": "redis",
+  "branch": "a84871d065f398fed55e1633f66b66f731eb4e2b",
+  "commit": "a84871d065f398fed55e1633f66b66f731eb4e2b",
+  "dirPath": "skills/redis-core",
+  "destName": "redis-core",
+  "url": "https://github.com/redis/agent-skills/tree/a84871d065f398fed55e1633f66b66f731eb4e2b/skills/redis-core",
+  "license": "MIT",
+  "source": "bundled",
+  "catalogHint": "Redis 数据建模：按场景选数据结构（缓存、计数器、排行榜、会话）、冒号分隔的 key 命名、Hash 还是 JSON",
+  "bundledHash": "45cb7a31d242cf90526af9adb37feef5a5afc20c9ce8eb42c21fd7aa3e7137c1",
+  "installedAt": 1791551889362
+}

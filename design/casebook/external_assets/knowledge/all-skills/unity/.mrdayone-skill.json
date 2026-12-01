@@ -1,0 +1,16 @@
+{
+  "name": "unity",
+  "full": "gamedev-skills/awesome-gamedev-agent-skills",
+  "repoFull": "gamedev-skills/awesome-gamedev-agent-skills",
+  "owner": "gamedev-skills",
+  "branch": "d4b0e35550c55ae70bdfcab4ef5a0e94610438a9",
+  "commit": "d4b0e35550c55ae70bdfcab4ef5a0e94610438a9",
+  "dirPath": "skills/unity",
+  "destName": "unity",
+  "url": "https://github.com/gamedev-skills/awesome-gamedev-agent-skills/tree/d4b0e35550c55ae70bdfcab4ef5a0e94610438a9/skills/unity",
+  "license": "Apache-2.0",
+  "source": "bundled",
+  "catalogHint": "Unity 6 游戏（C#）：脚本、Input System、动画、物理、ScriptableObject、2D 瓦片、寻路、打包；用户要 Unity 或项目是 Unity 工程时读",
+  "bundledHash": "7e0df053d9b4fa2e04e4cea314286e2663fd40b9e1c7f7a807cee9b89885f082",
+  "installedAt": 1791589990171
+}

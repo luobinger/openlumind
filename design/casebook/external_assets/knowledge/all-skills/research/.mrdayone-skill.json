@@ -1,0 +1,16 @@
+{
+  "name": "research",
+  "full": "mattpocock/skills",
+  "repoFull": "mattpocock/skills",
+  "owner": "mattpocock",
+  "branch": "d81f3a183412e71a5b1e84ca21bc1a35eea03a60",
+  "commit": "d81f3a183412e71a5b1e84ca21bc1a35eea03a60",
+  "dirPath": "skills/engineering/research",
+  "destName": "research",
+  "url": "https://github.com/mattpocock/skills/tree/d81f3a183412e71a5b1e84ca21bc1a35eea03a60/skills/engineering/research",
+  "license": "MIT",
+  "source": "bundled",
+  "catalogHint": "对照高可信的一手资料调查一个问题，把结论写成仓库里的 Markdown：要调研主题、收集文档或 API 事实、或把阅读工作交给后台智能体时用",
+  "bundledHash": "40ad009ef524c4ad65cc8164d445d588a2a3e344606eb3be4b2b289cd8274383",
+  "installedAt": 1791551889362
+}
