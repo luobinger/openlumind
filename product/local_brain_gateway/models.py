@@ -1,4 +1,4 @@
-"""Custom-model registry; managed builds keep upstream keys in macOS Keychain.
+"""Custom-model registry; managed builds keep upstream keys in a 0600 local vault.
 
 The client always calls the local gateway. Developer mode retains the original
 seed and env-routing behaviour; managed mode never seeds a model or upstream.
