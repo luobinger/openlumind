@@ -48,3 +48,13 @@
 2. 151 个技能正文未导入（`SKILL_POLICY.md` 有决策与复现路径）。
 3. 23 个编排工具定性为「本地 agent loop 替代」，未本地实现。
 4. 历史版本二进制 32 tag 未下。
+
+## 五、冻结 App 重建（第七会话末）
+
+`install_app.sh build` → `install` 成功，把随包冻结网关重建为带 26 域知识的新版并装入 `~/Applications/OpenLumind.app`：
+
+- 构建链：`prepare_dist.sh`（OK）→ `uv` venv + `build_brain.py`（PyInstaller，资源 `{files:1345, knowledge_chunks:2046, tools:142}`）→ `CI=true pnpm tauri build --bundles app`。签名 `Lumind Local Signing` / `ai.openlumind`。
+- 安装：备份 `~/Applications/OpenLumind.app.bak-20261201-145110` → 拷新包 → 验签 + `openlumind-brain --check-resources`（2046）。
+- 运行验证：新 App 启动后 `127.0.0.1:8787` 由随包 `openlumind-brain` 持有（`managed:true`），`/health` `knowledge_chunks` **893 → 2046**；运行进程 `_MEIPASS/knowledge/mrdayone`=122 篇 + office-excel/ppt/word 全在。
+- 产物哈希：`michael-ide` sha256 `c966da5f2eeb9c2bcb409c0c0429e892b6a9b3f73e5563d742d5c08c26b9a984`；`openlumind-brain` sha256 `e6fa1ddd142b8afe0c2df99bcbd646a319980003b0153b8c439edaa4e67ece5a`。
+- 注意：App 现占 8787（managed），`run_all` 的 2 个 `recon/mse` 活测会因鉴权失败（环境所致，非代码）；对 docker 网关实测 2/2+4/4 通过。CI 口径看 `run_offline`。docker 容器保持 Exited 备用。
