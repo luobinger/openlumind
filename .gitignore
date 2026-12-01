@@ -7,6 +7,11 @@ node_modules/
 product/sources/
 *.dmg
 *.app
+# 两棵官方参考源码树：只作逆向与对照的样本，不进仓库（installers 同样只留本地）
+reference/Devin-Desktop-0908/
+reference/open-vetta/
+# IDE 会话产出（verify.md 是给接手的 agent 看的，保留可跟踪）
+.mrdayone/outputs/
 # 逆向产物（可按需保留）
 design/casebook/timeline/dmg/
 design/casebook/cloud2/*.png
@@ -22,6 +27,8 @@ product/app/src-tauri/binaries/
 product/app/website/public/*
 !product/app/website/public/tools.json
 product/app/dist/
+# 源码轨把官方界面挪到这里，只作回滚，不进 git
+product/app/dist-official-bundle/
 *.openlumind-bak-*
 product/app/target/
 product/recon/frontend_extract/out*/

@@ -1,6 +1,8 @@
-# OpenLumind — Mr. Day One 的完整复刻与本地化替代
+# OpenLumind
 
-OpenLumind 是以**旧源码为基座**、通过**逆向 mdo(0.14.31)** 补齐能力，在本目录构建的**完整本地化软件**：可脱离官方云端/客户端独立运行，使用自定义模型。
+要看、要装的是 `~/Applications/OpenLumind.app`。开发改它这条线上的壳和网关，界面用现在这份 `product/app/dist`，不把 `product/app/src` 编进去。Mr. Day One 出大版本只用来挑值得借鉴的，写进我们自己的包，不换它的安装包。
+
+1.0 的范围在 [`design/development/10_OpenLumind_1.0.md`](design/development/10_OpenLumind_1.0.md)：打开、填模型、对话、搜索、退出。这五步在现在这个包里做，不在旧界面源码里做。
 
 ## 目录（项目根 = 本目录）
 
@@ -9,7 +11,7 @@ OpenLumind 是以**旧源码为基座**、通过**逆向 mdo(0.14.31)** 补齐�
 | 目录 | 角色 |
 |---|---|
 | [`product/`](product/README.md) | **项目内容**：可运行产品与重建代码 |
-| [`product/app/`](product/app) | 客户端（Tauri + React，源自旧源码；`src`=前端、`src-tauri/src`=Rust 后端） |
+| [`product/app/`](product/app) | 客户端。`dist/` 是现在这份界面；`src/` 是旧界面，不进默认打包；`src-tauri/src` 是现在这份壳 |
 | [`product/local_brain_gateway/`](product/local_brain_gateway) | 本地「大脑」服务（复刻 `assemble_into`：提示词/工具/知识/design/子代理/预算） |
 | [`product/recon/`](product/recon) | 逆向重建物与守卫测试，`run_all.sh` 一键跑 |
 | [`product/openlumind_core/`](product/openlumind_core) | 能力覆盖注册表 + `CAPABILITY_MATRIX.md`（125 模块 V0–V3 主索引） |
@@ -23,10 +25,9 @@ OpenLumind 是以**旧源码为基座**、通过**逆向 mdo(0.14.31)** 补齐�
 
 ## 构建与运行
 
-- 前端：`cd product/app && pnpm install && pnpm build:web`。
-- 后端(Rust/Tauri)：`bash build_app.sh`（需 Rust 工具链；`tauri build` 需 `@tauri-apps/cli` 与 `src-tauri/binaries` 侧车）。
-- 本地大脑：`docker compose up -d local-brain`（推荐）或 `bash product/local_brain_gateway/run_local.sh`（127.0.0.1:8787）。
-- 客户端接本地：`python3 product/scripts/point_app_to_local.py --apply`。
+- 要打开的包：`~/Applications/OpenLumind.app`。重打这一包用 `bash product/scripts/install_app.sh build`，它走现在这份 `product/app/dist`，不编 `product/app/src`。
+- `bash build_app.sh` 和 `product/scripts/build_source_frontend.sh` 编的是旧界面。不要用来打要打开的包，也不要打开它们的产物。
+- 现在这个包自带网关，占 `127.0.0.1:8787`。容器 `docker compose up -d local-brain` 和 `run_local.sh` 是另外起的网关，不是这个窗口在用的。
 
 ## 进度
 
