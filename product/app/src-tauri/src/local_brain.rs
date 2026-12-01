@@ -1,0 +1,164 @@
+//! 随包网关的所有权归桌面进程；绝不按端口杀进程或信任陌生健康响应。
+use sha2::{Digest, Sha256};
+use std::{path::PathBuf, process::{Child, Command, Stdio}, sync::{Mutex, OnceLock, atomic::{AtomicBool, Ordering}}, time::{Duration, Instant}};
+use tauri::Manager;
+
+static TOKEN: OnceLock<String> = OnceLock::new();
+static CHILD: Mutex<Option<Child>> = Mutex::new(None);
+static STOPPING: AtomicBool = AtomicBool::new(false);
+const BASE: &str = "http://127.0.0.1:8787";
+
+/// 开发者可显式使用自己的网关；发布默认由 App 创建并拥有子进程。
+pub fn managed() -> bool {
+    std::env::var("OPENLUMIND_EXTERNAL_GATEWAY").as_deref() != Ok("1")
+}
+
+/// 随机令牌只活在当前进程，启动前生成，所有窗口共享。
+fn token() -> &'static str {
+    TOKEN.get_or_init(|| format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple()))
+}
+
+/// 只给真实的本机网关地址加头；搜索和任意外部 API 永远不带本地凭据。
+pub fn is_local(url: &str) -> bool {
+    url::Url::parse(url).map(|u| u.scheme() == "http" && u.host_str() == Some("127.0.0.1")
+        && u.port_or_known_default() == Some(8787) && u.username().is_empty() && u.password().is_none()).unwrap_or(false)
+}
+
+pub fn authorize(request: reqwest::RequestBuilder, url: &str) -> reqwest::RequestBuilder {
+    if managed() && is_local(url) { request.header("x-openlumind-token", token()) } else { request }
+}
+
+/// 在官方页面脚本之前注入配置；远端网页和内嵌页面得不到令牌。
+pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
+    let config = if managed() {
+        serde_json::json!({"managed": true, "baseUrl": BASE, "token": token()})
+    } else { serde_json::Value::Null };
+    tauri::plugin::Builder::new("openlumind-runtime")
+        .js_init_script(format!(r#"if (window.top === window && ((location.protocol === 'tauri:' && location.hostname === 'localhost') || location.origin === 'http://tauri.localhost' || location.origin === 'https://tauri.localhost')) {{ Object.defineProperty(window, '__OPENLUMIND_RUNTIME__', {{ value: {config}, writable: false }}); }}"#))
+        .build()
+}
+
+/// 从安装位置寻找二进制，源码运行仅回退到 Tauri 约定的 target-triple 名称。
+fn executable() -> Result<PathBuf, String> {
+    let current = std::env::current_exe().map_err(|e| e.to_string())?;
+    let packaged = current.parent().ok_or("无法定位应用目录")?.join(if cfg!(windows) { "openlumind-brain.exe" } else { "openlumind-brain" });
+    if packaged.is_file() { return Ok(packaged); }
+    if cfg!(debug_assertions) {
+        let triple = if cfg!(target_os = "macos") && cfg!(target_arch = "aarch64") { "aarch64-apple-darwin" } else { "unsupported" };
+        let dev = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("binaries").join(format!("openlumind-brain-{triple}"));
+        if dev.is_file() { return Ok(dev); }
+    }
+    Err("安装包缺少本地大脑，请重新安装完整的 OpenLumind".into())
+}
+
+/// 启动前只做端口占用探测；令牌不会发送给已有监听者。就绪使用随机挑战验证子进程身份。
+pub fn start(app: &tauri::AppHandle) -> Result<(), String> {
+    if !managed() { return Ok(()); }
+    let mut slot = CHILD.lock().map_err(|_| "本地大脑状态锁异常")?;
+    if slot.is_some() { return Ok(()); }
+    let probe = std::net::TcpListener::bind("127.0.0.1:8787")
+        .map_err(|_| "端口 8787 已被占用，请先关闭旧本地网关；应用不会终止或复用未知进程".to_string())?;
+    let binary = executable()?;
+    let data = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&data).map_err(|e| e.to_string())?;
+    drop(probe);
+    let mut child = Command::new(binary)
+        .env("OPENLUMIND_MANAGED_RUNTIME", "1")
+        .env("OPENLUMIND_RUNTIME_TOKEN", token())
+        .env("OPENLUMIND_PARENT_PID", std::process::id().to_string())
+        .env("OPENLUMIND_APPDATA", &data)
+        .env("HOST", "127.0.0.1").env("PORT", "8787")
+        .env_remove("UPSTREAM_BASE").env_remove("UPSTREAM_KEY").env_remove("UPSTREAM_MODEL")
+        .env_remove("OPENLUMIND_CAPTURE").env_remove("OPENLUMIND_CAPTURE_ALL")
+        .stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::inherit())
+        .spawn().map_err(|e| format!("本地大脑启动失败：{e}"))?;
+    let check = (|| {
+        let client = reqwest::blocking::Client::builder().no_proxy().redirect(reqwest::redirect::Policy::none())
+            .timeout(Duration::from_millis(700)).build().map_err(|e| e.to_string())?;
+        let challenge = uuid::Uuid::new_v4().to_string();
+        let proof = format!("{:x}", Sha256::digest(format!("{}:{challenge}", token()).as_bytes()));
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while Instant::now() < deadline {
+            if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
+                return Err(format!("本地大脑提前退出（{status}），请检查安装包资源"));
+            }
+            if let Ok(response) = client.get(format!("{BASE}/health?challenge={challenge}")).send() {
+                if let Ok(value) = response.json::<serde_json::Value>() {
+                    if value["proof"].as_str() == Some(proof.as_str()) && value["runtime_protocol"] == 1 {
+                        return Ok(());
+                    }
+                }
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        Err("本地大脑启动超时（30 秒），未向未知服务发送凭据".into())
+    })();
+    if let Err(error) = check {
+        let _ = child.kill(); let _ = child.wait();
+        return Err(error);
+    }
+    *slot = Some(child);
+    Ok(())
+}
+
+/// 仅回收本进程创建的句柄；外部开发网关不会进入 CHILD。
+pub fn stop() {
+    STOPPING.store(true, Ordering::SeqCst);
+    if let Ok(mut slot) = CHILD.lock() {
+        if let Some(mut child) = slot.take() {
+            // onefile bootloader 必须收到可转发的终止信号，让 Python 完成关闭并清除解包目录。
+            #[cfg(unix)]
+            unsafe { libc::kill(child.id() as i32, libc::SIGTERM); }
+            #[cfg(not(unix))]
+            let _ = child.kill();
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while Instant::now() < deadline {
+                if matches!(child.try_wait(), Ok(Some(_))) { return; }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+}
+
+/// 只重启崩溃的自有网关三次，不重放模型请求；失败通知所有窗口。
+pub fn supervise(app: tauri::AppHandle) {
+    if !managed() { return; }
+    std::thread::spawn(move || {
+        let mut restarts = 0;
+        while !STOPPING.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_secs(1));
+            let crashed = if let Ok(mut slot) = CHILD.lock() {
+                match slot.as_mut().map(|child| child.try_wait()) {
+                    Some(Ok(Some(_))) => { slot.take(); true },
+                    _ => false,
+                }
+            } else { false };
+            if crashed && !STOPPING.load(Ordering::SeqCst) {
+                use tauri::Emitter;
+                if restarts >= 3 {
+                    let _ = app.emit("openlumind-runtime-error", "本地大脑多次退出，请重启应用；本轮请求没有自动重发");
+                    break;
+                }
+                restarts += 1;
+                if let Err(error) = start(&app) {
+                    let _ = app.emit("openlumind-runtime-error", error);
+                    break;
+                }
+            }
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn credentials_are_scoped_to_exact_gateway_origin() {
+        assert!(is_local("http://127.0.0.1:8787/api/me"));
+        for url in ["https://example.com/api/me", "http://127.0.0.1:8788/api/me", "http://127.0.0.1.evil:8787", "http://user@127.0.0.1:8787", "https://127.0.0.1:8787"] {
+            assert!(!is_local(url), "{url}");
+        }
+    }
+}

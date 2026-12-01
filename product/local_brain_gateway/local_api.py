@@ -116,21 +116,23 @@ def install(app):
     async def custom_models_active(req: Request):
         try:
             body = await req.json()
-            return {"ok": True, "data": model_registry.set_active(str(body.get("id") or ""))}
+            model_registry.set_active(str(body.get("id") or ""))
+            return {"ok": True, "data": model_registry.redacted_list()}
         except Exception as e:
             return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
 
     @r.delete("/api/custom-models/{model_id:path}")
     async def custom_models_delete(model_id: str):
-        return {"ok": True, "data": model_registry.remove_model(model_id)}
+        model_registry.remove_model(model_id)
+        return {"ok": True, "data": model_registry.redacted_list()}
 
     # ---- provider key (expose local upstream key/base to client if asked) ----
     @r.get("/api/ide-key")
     def ide_key():
-        m = model_registry.active_model()
+        m = model_registry.redact(model_registry.active_model())
         return {"key": m.get("apiKey"),
-                "base": os.environ.get("UPSTREAM_BASE", ""),
-                "model": os.environ.get("UPSTREAM_MODEL", ""), "local": True}
+                "base": "http://127.0.0.1:8787" if os.environ.get("OPENLUMIND_MANAGED_RUNTIME") == "1" else os.environ.get("UPSTREAM_BASE", ""),
+                "model": m.get("name", ""), "local": True}
 
     # ---- usage / billing (all zero; no payment) ----
     @r.get("/api/usage")

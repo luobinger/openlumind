@@ -10,8 +10,12 @@ parts of the UI behave as if the session were unauthenticated even though chat
 worked. Every capability gate gets an explicit local value here.
 """
 from __future__ import annotations
+import os
 
 TOKEN = "openlumind-superadmin-local"
+
+if os.environ.get("OPENLUMIND_MANAGED_RUNTIME") == "1":
+    TOKEN = os.environ.get("OPENLUMIND_RUNTIME_TOKEN", "")
 
 ADMIN = {
     "id": "local-superadmin",

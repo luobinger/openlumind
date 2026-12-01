@@ -161,7 +161,7 @@ const SERVER_PROMPT_ANSWER_QUALITY = readFileSync(join(HERE, "../../server/promp
 const SERVER_PROMPT_GRAPH = JSON.parse(readFileSync(join(HERE, "../../server/prompts/prompt_graph.json"), "utf8"));
 const TAURI_CONFIG = JSON.parse(readFileSync(join(HERE, "../src-tauri/tauri.conf.json"), "utf8"));
 const TAURI_PACKAGE_CONFIG = JSON.parse(readFileSync(join(HERE, "../src-tauri/tauri.package.conf.json"), "utf8"));
-const RELEASE_WORKFLOW = readFileSync(join(HERE, "../../.github/workflows/ide-package.yml"), "utf8");
+const RELEASE_WORKFLOW = readFileSync(join(HERE, "../../../.github/workflows/ide-package.yml"), "utf8");
 const SERVER_UPDATE = readFileSync(join(HERE, "../../server/src/update.rs"), "utf8");
 
 // Strip comments so a "this code must not appear" assertion cannot be satisfied — or defeated —
@@ -18164,8 +18164,13 @@ test("reply stats footer uses exact server settlements on both chat paths", () =
     "all non-streaming model calls must pass through the one request-ID billing tracker");
   assert.match(TAURI_AI, /pub async fn ai_complete[\s\S]{0,1800}post_chat_once\(\s*client,\s*&url,\s*&config,\s*&payload/,
     "desktop non-streaming completions must use the shared request path");
-  assert.match(TAURI_AI, /async fn post_chat_once[\s\S]{0,900}with_ide_headers\(client\.post\(url\)\.bearer_auth\(&config\.api_key\), config\)/,
-    "the shared request path must relay the settlement request ID");
+  // 本机鉴权包在 POST builder 外面；三条发送路径都要继续传递结算头。
+  const sharedPost = TAURI_AI.split("async fn post_chat_once(")[1].split(/^}/m)[0]
+    .replace(/\/\/[^\n]*/g, "");
+  const posts = sharedPost.match(/client\.post\(url\)/g) || [];
+  const withSettlement = sharedPost.match(/with_ide_headers\(\s*crate::local_brain::authorize\(\s*client\.post\(url\)\.bearer_auth\(&config\.api_key\),\s*url\s*\),\s*config\s*\)/g) || [];
+  assert.ok(posts.length > 0 && withSettlement.length === posts.length,
+    "every shared POST must relay the settlement request ID");
   assert.equal((SRC.match(/backend\.invoke\("generate_image_chat", \{[^\n]+requestId:/g) || []).length, 3,
     "direct and Agent image generation must join the visible turn settlement");
   assert.match(TAURI_NET, /with_ide_request_id\(client\.post\(&url\)\.bearer_auth\(api_key\.trim\(\)\), request_id\)/,

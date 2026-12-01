@@ -28,13 +28,36 @@ def digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def collect_resources(root: Path) -> dict[str, bytes]:
-    """只收集运行所需的静态材料，不把源码快照里的 .env/账户/测试件带进包。"""
+def release_v2_inputs() -> dict[str, bytes]:
+    """按批准清单取字节；工作机多出的历史语料不能改变正式包。"""
+    root = GATEWAY / "legacy_resources"
     files = {}
-    for subdir, patterns in (("prompts", ("*.txt", "*.json")), ("knowledge", ("*.md",))):
-        for pattern in patterns:
-            for path in sorted((root / subdir).rglob(pattern)):
-                files[path.relative_to(root).as_posix()] = path.read_bytes()
+    for line in (root / "SHA256SUMS").read_text().splitlines():
+        expected, name = line.split("  ", 1)
+        path = (root / name).resolve()
+        if not path.is_relative_to(root) or name in files:
+            raise ValueError(f"invalid v2 resource: {name}")
+        raw = path.read_bytes()
+        if digest(raw) != expected:
+            raise ValueError(f"corrupt v2 resource: {name}")
+        files[name] = raw
+    return files
+
+
+def collect_resources(root: Path | None) -> dict[str, bytes]:
+    """只收集运行所需的静态材料，不把源码快照里的 .env/账户/测试件带进包。"""
+    if root is None:
+        files = release_v2_inputs()
+    else:
+        files = {}
+        for subdir, patterns in (("prompts", ("*.txt", "*.json")), ("knowledge", ("*.md",))):
+            for pattern in patterns:
+                for path in sorted((root / subdir).rglob(pattern)):
+                    files[path.relative_to(root).as_posix()] = path.read_bytes()
+        license_path = root / "LICENSE"
+        if not license_path.exists():
+            license_path = root.parent / "LICENSE"
+        files["LICENSE"] = license_path.read_bytes()
     # v3 prompt graph + 71 bundled skills (0.14.31). Bundled under separate dirs so the
     # runtime picks them up via OPENLUMIND_PROMPTS_V3_DIR / OPENLUMIND_BUNDLED_SKILLS_DIR,
     # leaving the v2 prompts/ + knowledge/ (from 0908) intact for the v2 fallback path.
@@ -47,10 +70,6 @@ def collect_resources(root: Path) -> dict[str, bytes]:
         for p in sorted(skills.rglob("*")):
             if p.is_file():
                 files["bundled_skills/" + p.relative_to(skills).as_posix()] = p.read_bytes()
-    license_path = root / "LICENSE"
-    if not license_path.exists():
-        license_path = root.parent / "LICENSE"
-    files["LICENSE"] = license_path.read_bytes()
     files["zh_terms.json"] = (GATEWAY / "zh_terms.json").read_bytes()
     return files
 
@@ -133,13 +152,25 @@ def main() -> None:
     """prepare-only 也执行完整输入校验，缺资源在调用 freezer 前报错。"""
     parser = argparse.ArgumentParser(description=__doc__)
     sources = parser.add_mutually_exclusive_group()
-    sources.add_argument("--resource-root", type=Path,
-                         default=PRODUCT / "sources" / "Devin-Desktop-0908" / "server")
+    sources.add_argument("--resource-root", type=Path, help="显式指定开发资源目录；正式构建使用仓库校验清单")
     sources.add_argument("--resources-zip", type=Path)
+    sources.add_argument("--check-legacy-inputs", action="store_true",
+                         help="只校验仓库内的 v2 兼容输入；不收集技能、不写产物")
     parser.add_argument("--resources-sha256", help="--resources-zip 对应的发布 SHA256")
     parser.add_argument("--export-resources", type=Path)
     parser.add_argument("--prepare-only", action="store_true")
     args = parser.parse_args()
+    if args.check_legacy_inputs:
+        if args.resources_sha256 or args.export_resources or args.prepare_only:
+            parser.error("--check-legacy-inputs is a standalone check")
+        files = release_v2_inputs()
+        files["zh_terms.json"] = (GATEWAY / "zh_terms.json").read_bytes()
+        validate_inputs(files)
+        stats = json.loads(make_manifest(files))["stats"]
+        if stats["tools"] != 142:
+            raise ValueError("expected 0908 v2 catalog with 142 tools")
+        print(json.dumps(stats, sort_keys=True))
+        return
     if args.resources_zip:
         if not args.resources_sha256:
             parser.error("--resources-zip requires --resources-sha256")

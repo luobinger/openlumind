@@ -10,8 +10,12 @@ except Exception:  # pragma: no cover
     _PG3 = None
 
 _HERE = pathlib.Path(__file__).resolve().parent
-_DEFAULT_PROMPTS = _HERE.parent / "sources" / "Devin-Desktop-0908" / "server" / "prompts"
-_DEFAULT_KNOWLEDGE = _HERE.parent / "sources" / "Devin-Desktop-0908" / "server" / "knowledge"
+# Keep full local snapshots working; a checkout without sources uses the MIT subset.
+_V2_ROOT = _HERE.parent / "sources" / "Devin-Desktop-0908" / "server"
+if not _V2_ROOT.is_dir():
+    _V2_ROOT = _HERE / "legacy_resources"
+_DEFAULT_PROMPTS = _V2_ROOT / "prompts"
+_DEFAULT_KNOWLEDGE = _V2_ROOT / "knowledge"
 PROMPTS_DIR = pathlib.Path(os.environ.get("PROMPTS_DIR", str(_DEFAULT_PROMPTS))).resolve()
 KNOWLEDGE_DIR = pathlib.Path(os.environ.get("KNOWLEDGE_DIR", str(_DEFAULT_KNOWLEDGE))).resolve()
 

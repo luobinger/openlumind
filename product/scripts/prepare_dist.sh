@@ -35,12 +35,15 @@ if [ "$MODE" = "apply" ]; then
   OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_brand.py" | tail -1
   say "3/4 brand (obfuscator string table)"
   OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_brand_table.py" | tail -1
+  say "managed model store"
+  OPENLUMIND_DIST="$DIST" "$PY" "$ROOT/product/recon/managed_bootstrap/patch_managed_models.py"
   say "4/4 bootstrap"
   cp "$PATCHES/ol_bootstrap.js" "$DIST/assets/ol_bootstrap.js"
   say "bootstrap copied ($(wc -c < "$DIST/assets/ol_bootstrap.js" | tr -d ' ') bytes)"
 fi
 
 say "verify"
+OPENLUMIND_DIST="$DIST" "$PY" "$ROOT/product/recon/managed_bootstrap/patch_managed_models.py" --check
 # 1) MSE exemptions present in the shipped i18n chunk
 I18N="$DIST/assets/i18n-Zx_10Oc8.js"
 [ -f "$I18N" ] || die "missing $(basename "$I18N")"

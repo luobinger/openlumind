@@ -1,20 +1,21 @@
 #!/usr/bin/env node
 /**
- * Behavior test for the REAL mdo extension background.js against a mock chrome.*
- * Proves the reconstructed native-messaging protocol (hello/ide/req/res/ev) and
- * the OPS state machine (tabs.* / dbg.*) actually match the extension code.
- *
- * Run: node recon/browser_ext/mock_harness.mjs
+ * Run the shipped OpenLumind extension against mock chrome.*. This exercises the
+ * hello/ide/req/res/ev protocol, not an installed browser or the official binary.
+ * To verify the original separately, pass its archived v1.0.0 background.js.
  */
 import fs from "node:fs";
 import vm from "node:vm";
-import path from "node:path";
-import os from "node:os";
+import { createHash } from "node:crypto";
 
-const EXT = path.join(
-  os.homedir(),
-  "Library/Application Support/Google/Chrome/Profile 6/Extensions",
-  "nkikgplegbaljbdemdickeadfioopmmb/1.0.0_0/background.js");
+const sample = process.argv[2];
+const source = fs.readFileSync(sample ?? new URL("../../openlumind_browser/extension/background.js", import.meta.url));
+if (sample && createHash("sha256").update(source).digest("hex") !==
+    "d8608d95d0a2379f5abf0d011cd4e735b2a9df710786caa0f0e64da9e339a10c") {
+  throw new Error("not the recorded Mr. Day One 1.0.0 background.js");
+}
+const groupTitle = sample ? "Mr. Day One" : "OpenLumind";
+if (!sample) console.log("SKIP official extension: archived Mr. Day One sample not supplied; testing OpenLumind");
 
 // ---- fake port (native messaging) ----
 const sent = [];
@@ -95,7 +96,7 @@ const _st = globalThis.setTimeout;
 globalThis.setTimeout = (fn, ms, ...a) => { const t = _st(fn, ms, ...a); if (t && t.unref) t.unref(); return t; };
 
 // ---- load the real background.js ----
-vm.runInThisContext(fs.readFileSync(EXT, "utf8"), { filename: "background.js" });
+vm.runInThisContext(source.toString("utf8"), { filename: "background.js" });
 
 // ---- helpers ----
 const tick = (ms = 5) => new Promise((r) => _st(r, ms));
@@ -130,11 +131,11 @@ function check(name, cond, extra) {
   check("tabs.list ok", r.ok && Array.isArray(r.result.tabs) && r.result.tabs.length >= 1, r);
   check("tabs.list focusedWindowId", r.result.focusedWindowId === 10, r.result);
 
-  // tabs.create -> grouped under 'Mr. Day One'
+  // tabs.create -> grouped under the tested product's title
   r = await sendReq("tabs.create", { url: "https://new.example" });
   check("tabs.create ok", r.ok && r.result.url === "https://new.example", r);
-  const grp = groups.find((g) => g.title === "Mr. Day One");
-  check("created tab grouped 'Mr. Day One'", !!grp, groups);
+  const grp = groups.find((g) => g.title === groupTitle);
+  check(`created tab grouped '${groupTitle}'`, !!grp, groups);
 
   // tabs.navigate
   const navId = r.result.id;

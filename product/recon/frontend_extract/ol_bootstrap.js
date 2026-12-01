@@ -1,14 +1,62 @@
 /* OpenLumind local-first bootstrap.
  * Loaded BEFORE the extracted mdo 0.14.31 frontend. It guarantees:
  *  - michael_api points at the local gateway, never official mrday.one
- *  - a permanent local auth token is present (single-user, always signed in)
- *  - custom model seed is present without login
+ *  - managed releases use the per-process token injected by the desktop runtime
+ *  - managed custom-model secrets are handed to the registry, not localStorage
  *  - any accidental request to official domains is rewritten to local gateway
  */
 (function () {
-  var LOCAL = 'http://127.0.0.1:8787';
-  var OFFICIAL = /(^|\/\/)(code|cn|direct)\.mrday\.one($|\/)/i;
-  var TOKEN = 'openlumind-superadmin-local';
+  var runtime = window.__OPENLUMIND_RUNTIME__;
+  var managed = !!(runtime && runtime.managed);
+  var LOCAL = managed ? runtime.baseUrl : 'http://127.0.0.1:8787';
+  var TOKEN = managed ? runtime.token : 'openlumind-superadmin-local';
+  var previousToken;
+  try { previousToken = localStorage.getItem('michael_token'); } catch (e) {}
+  // Register before the bundle: a dead sidecar must not leave the user waiting
+  // forever, and replaying a partially completed model request can duplicate work.
+  if (managed) {
+    var runtimeErrorShown = false;
+    function runtimeError(event) {
+      if (runtimeErrorShown) return;
+      runtimeErrorShown = true;
+      var message = event && typeof event.payload === 'string' ? event.payload : '本地大脑运行异常';
+      window.alert(message + '。本轮请求不会自动重发，请检查本地大脑状态后手动重试。');
+    }
+    try {
+      var events = window.__TAURI__ && window.__TAURI__.event;
+      var ti = window.__TAURI_INTERNALS__;
+      var listening;
+      if (events && typeof events.listen === 'function') {
+        listening = events.listen('openlumind-runtime-error', runtimeError);
+      } else if (ti && typeof ti.transformCallback === 'function') {
+        listening = ti.invoke('plugin:event|listen', {
+          event: 'openlumind-runtime-error', target: { kind: 'Any' },
+          handler: ti.transformCallback(runtimeError)
+        });
+      } else {
+        throw new Error('本地大脑状态通知不可用');
+      }
+      Promise.resolve(listening).catch(function () { runtimeError({ payload: '本地大脑状态通知注册失败' }); });
+    } catch (e) { runtimeError({ payload: '本地大脑状态通知注册失败' }); }
+  }
+  function parsed(url) { try { return new URL(url, window.location.href); } catch (e) { return null; } }
+  function local(url) { var u = parsed(url); return !!u && u.origin === LOCAL; }
+  function rewrite(url) {
+    var u = parsed(url);
+    if (u && /^(https?:|wss?:)$/.test(u.protocol) && /^(code|cn|direct)\.mrday\.one$/i.test(u.hostname)) {
+      return LOCAL + u.pathname + u.search + u.hash;
+    }
+    return url;
+  }
+  function authHeaders(headers, isLocal) {
+    var h = new Headers(headers || {});
+    if (isLocal && managed) h.set('x-openlumind-token', TOKEN);
+    if (!isLocal && managed) {
+      h.delete('x-openlumind-token');
+      if (h.get('authorization') === 'Bearer ' + TOKEN) h.delete('authorization');
+    }
+    return h;
+  }
   try { localStorage.setItem('michael_api', LOCAL); } catch (e) {}
   try { localStorage.setItem('michael_token', TOKEN); } catch (e) {}
   try {
@@ -29,17 +77,21 @@
   var nativeFetch = window.fetch;
   if (nativeFetch) {
     window.fetch = function (input, init) {
-      var url = typeof input === 'string' ? input : (input && input.url) || '';
-      if (OFFICIAL.test(url)) {
-        var localUrl = url.replace(OFFICIAL, LOCAL);
-        if (typeof input === 'string') input = localUrl;
-        else { try { input = new Request(localUrl, input); } catch (e) {} }
-        url = localUrl;
+      var url = typeof input === 'string' ? input : (input instanceof URL ? input.href : (input && input.url) || '');
+      var target = rewrite(url);
+      if (target !== url) input = typeof input === 'string' || input instanceof URL ? target : new Request(target, input);
+      url = target;
+      var isLocal = local(url);
+      if (managed) {
+        init = Object.assign({}, init || {});
+        init.headers = authHeaders(init.headers || (input && input.headers), isLocal);
+        // A gateway redirect must not carry the runtime credential to a remote host.
+        if (isLocal) init.redirect = 'error';
       }
       // The 0.14.31 frontend retries /api/ide-prompts and shows a toast when the
       // retry throws. The local gateway always has the full catalog; never let
       // that retry turn into a user-visible "load failed".
-      if (url.indexOf('/api/ide-prompts') >= 0) {
+      if (isLocal && parsed(url).pathname === '/api/ide-prompts') {
         return nativeFetch.call(this, input, init).catch(function () {
           return fetchLocalPrompts();
         });
@@ -52,7 +104,7 @@
       // the user cannot configure any custom model. Serve the same local admin
       // from a cached Response so the gate always passes offline, just like
       // the prompt catalog above. The real gateway is still tried first.
-      if (url.indexOf('/api/me') >= 0) {
+      if (isLocal && parsed(url).pathname === '/api/me') {
         return nativeFetch.call(this, input, init).catch(function () {
           return fetchLocalMe();
         });
@@ -72,24 +124,241 @@
     local: true
   };
   function fetchLocalMe() {
-    if (meCache) return Promise.resolve(meCache);
+    if (meCache) return Promise.resolve(meCache.clone());
     meCache = new Response(JSON.stringify(LOCAL_ME), {
       status: 200,
       headers: { 'Content-Type': 'application/json' }
     });
-    return Promise.resolve(meCache);
+    return Promise.resolve(meCache.clone());
   }
   function fetchLocalPrompts() {
-    if (promptCache) return Promise.resolve(promptCache);
-    return nativeFetch(LOCAL + '/api/ide-prompts', { headers: { Authorization: 'Bearer openlumind-superadmin-local' } })
+    if (promptCache) return Promise.resolve(promptCache.clone());
+    return nativeFetch(LOCAL + '/api/ide-prompts', { redirect: 'error', headers: authHeaders({ Authorization: 'Bearer ' + TOKEN }, true) })
       .then(function (r) { return r.json(); })
       .then(function (j) {
         promptCache = new Response(JSON.stringify(j), {
           status: 200,
           headers: { 'Content-Type': 'application/json' }
         });
-        return promptCache;
+        return promptCache.clone();
       });
+  }
+  // Managed storage never persists cloud credentials. Pending changes stay in memory
+  // until the registry acknowledges them; the durable ID ledger survives restarts.
+  function syncManagedModels(KEY) {
+    var LEDGER = 'ol_managed_model_ids';
+    var DELETIONS = 'ol_managed_model_deletions';
+    var deleted;
+    try { deleted = JSON.parse(localStorage.getItem(DELETIONS) || '[]'); } catch (e) { deleted = []; }
+    if (!Array.isArray(deleted)) deleted = [];
+    var set = localStorage.setItem.bind(localStorage);
+    var pending = null, last = null, busy = false, errorNotified = false;
+    var attached = false, legacyPending = false;
+    var savedKey = '••••••••（已保存）';
+    window.addEventListener('openlumind:model-sync-error', function (event) {
+      if (errorNotified) return;
+      errorNotified = true;
+      // The unmodified dialog saves synchronously; correct its success toast when
+      // the asynchronous registry rejects the write, without persisting the key.
+      window.alert(event.detail + '。配置尚未保存，密钥仅保留在本次窗口内，将自动重试；请勿关闭窗口。');
+    });
+    var owned;
+    try { owned = JSON.parse(localStorage.getItem(LEDGER) || '[]'); } catch (e) { owned = []; }
+    if (!Array.isArray(owned)) owned = [];
+    function snapshot() { return pending === null ? (localStorage.getItem(KEY) || '[]') : pending; }
+    function idOf(it) { return String(it.id).indexOf('custom:') === 0 ? it.id : 'custom:' + it.id; }
+    function safe(it) {
+      var out = { id: idOf(it), name: it.name, group: it.group || '自定义模型',
+        baseUrl: LOCAL, apiKey: TOKEN, protocol: it.protocol || 'openai' };
+      ['upstreamBase', 'upstreamModel', 'reportedContext', 'hasUpstream', 'hasUpstreamKey'].forEach(function (k) {
+        if (it[k] !== undefined) out[k] = it[k];
+      });
+      return out;
+    }
+    function request(path, init) {
+      init = Object.assign({}, init || {});
+      init.headers = authHeaders({ Authorization: 'Bearer ' + TOKEN, 'Content-Type': 'application/json' }, true);
+      init.redirect = 'error';
+      return nativeFetch(LOCAL + path, init).then(function (r) {
+        if (!r.ok) throw new Error('模型配置未保存 (' + r.status + ')');
+        return r.json();
+      });
+    }
+    function persistOwned() { set(LEDGER, JSON.stringify(owned)); }
+    function sync() {
+      var raw = snapshot();
+      if (attached || busy || raw === last) return;
+      var items;
+      try { items = JSON.parse(raw); } catch (e) { return; }
+      if (!Array.isArray(items)) return;
+      items = items.filter(function (it) { return it && deleted.indexOf(idOf(it)) < 0; });
+      busy = true;
+      run(items).then(function (saved) {
+        if (snapshot() === raw) {
+          var clean = JSON.stringify(saved);
+          set(KEY, clean); pending = null; last = clean;
+        }
+      }).catch(function (error) {
+        // Retry uses the in-memory secret; failure must not advance last/ownership.
+        if (window.dispatchEvent && window.CustomEvent) window.dispatchEvent(new CustomEvent('openlumind:model-sync-error', { detail: error.message }));
+      }).finally(function () { busy = false; if (snapshot() !== raw && snapshot() !== last) sync(); });
+    }
+    async function run(items, removeMissing) {
+      var server = await request('/api/custom-models');
+      var byId = {};
+      (server.items || []).forEach(function (it) { byId[it.id] = it; });
+      var saved = [], keep = [];
+      for (var it of items) {
+        if (!it || typeof it.name !== 'string' || !it.name.trim() || !it.id) continue;
+        var id = idOf(it), cur = byId[id];
+        var remote = !local(it.baseUrl);
+        var upstreamBase = remote ? it.baseUrl : (it.upstreamBase || (cur && cur.upstreamBase));
+        var payload = { id: id, name: it.name, group: it.group || '自定义模型',
+          baseUrl: LOCAL, protocol: it.protocol || 'openai' };
+        if (upstreamBase) payload.upstreamBase = upstreamBase;
+        ['upstreamModel', 'reportedContext'].forEach(function (k) {
+          if (it[k] !== undefined) payload[k] = it[k];
+          else if (cur && cur[k] !== undefined) payload[k] = cur[k];
+        });
+        var key = it.upstreamKey || it.apiKey;
+        if (key && key !== TOKEN && key !== previousToken && key !== savedKey) payload.upstreamKey = key;
+        if (it.clearUpstreamKey === true) payload.clearUpstreamKey = true;
+        var changed = !cur || payload.upstreamKey || payload.clearUpstreamKey ||
+          ['name', 'group', 'protocol', 'upstreamBase', 'upstreamModel', 'reportedContext'].some(function (k) {
+            return payload[k] !== undefined && payload[k] !== cur[k];
+          });
+        if (changed) cur = (await request('/api/custom-models', { method: 'POST', body: JSON.stringify(payload) })).model;
+        if (!cur || cur.id !== id) throw new Error('模型配置未保存：网关响应无效');
+        saved.push(safe(cur)); keep.push(id);
+        if (owned.indexOf(id) < 0) { owned.push(id); persistOwned(); }
+      }
+      for (var id of owned.slice()) {
+        if (removeMissing === false || keep.indexOf(id) >= 0) continue;
+        if (byId[id]) await request('/api/custom-models/' + encodeURIComponent(id), { method: 'DELETE' });
+        owned = owned.filter(function (value) { return value !== id; });
+        persistOwned();
+        deleted = deleted.filter(function (value) { return value !== id; });
+        set(DELETIONS, JSON.stringify(deleted));
+      }
+      return saved;
+    }
+    // The release bundle owns Av's memory/base/disk caches. Wrap that store at
+    // construction, so its original save sees only acknowledged, redacted data.
+    window.__OPENLUMIND_MODELS__ = {
+      settings: function (items) {
+        return items.map(function (it) {
+          return Object.assign({}, it, { baseUrl: it.upstreamBase || it.baseUrl,
+            apiKey: it.hasUpstreamKey ? savedKey : '' });
+        });
+      },
+      config: function (config, model) {
+        return Object.assign({}, config, { baseUrl: LOCAL, apiKey: TOKEN,
+          model: model.id, customModelId: model.id, protocol: model.protocol || 'openai',
+          viaGateway: false, byoBase: undefined, byoKey: undefined, proxy: undefined });
+      },
+      wrap: function (store, diskKey) {
+        attached = true;
+        var disk, ready = null, initialized = false, chain = Promise.resolve(), confirmed = [];
+        var initialRaw = pending || localStorage.getItem(KEY) || '[]';
+        var AT = 'michael_custom_models_saved_at';
+        function fail(error) {
+          window.alert('模型配置尚未保存：' + error.message + '。请保留当前输入并重试；不会自动提交。');
+          throw error;
+        }
+        function serial(work) {
+          var next = chain.then(work, work);
+          chain = next.catch(function () {});
+          return next;
+        }
+        async function initialize() {
+          var diskValue = disk ? await disk.get(diskKey) : null;
+          var at = Number(localStorage.getItem(AT)) || 0;
+          var items = JSON.parse(initialRaw);
+          if (diskValue && Array.isArray(diskValue.items) && diskValue.at >= at) items = diskValue.items;
+          items = items.filter(function (it) { return it && deleted.indexOf(idOf(it)) < 0; });
+          var clean = await run(items);
+          var stamp = Math.max(Date.now(), at + 1, (diskValue && diskValue.at || 0) + 1);
+          // Erase the old plaintext disk mirror before Av.restore may copy it back.
+          if (disk) { await disk.set(diskKey, { at: stamp, items: clean }); await disk.save(); }
+          set(KEY, JSON.stringify(clean)); set(AT, String(stamp)); pending = null;
+          await store.restore(disk ? adapter : null);
+          confirmed = clean;
+          initialized = true;
+        }
+        var diskError = null;
+        var adapter = {
+          get: async function (key) {
+            var value = await disk.get(key);
+            if (key !== diskKey || !value || !Array.isArray(value.items)) return value;
+            // 初始化已迁移旧镜像；此后读取旧磁盘只能合并已确认状态，不能再次 POST 旧名字或密钥。
+            var registry = await request('/api/custom-models');
+            var current = {};
+            (registry.items || []).forEach(function (item) { current[item.id] = item; });
+            var clean = value.items.filter(function (item) { return current[idOf(item)]; })
+              .map(function (item) { return safe(current[idOf(item)]); });
+            return Object.assign({}, value, { items: clean });
+          },
+          set: async function (key, value) {
+            try {
+              if (key === diskKey) value = Object.assign({}, value, { items: value.items.map(safe) });
+              return await disk.set(key, value);
+            } catch (error) { diskError = error; throw error; }
+          },
+          save: async function () {
+            try { return await disk.save(); } catch (error) { diskError = error; throw error; }
+          }
+        };
+        function ensureReady() {
+          if (!ready) ready = initialize().catch(function (error) { ready = null; throw error; });
+          return ready;
+        }
+        return {
+          settled: function () { return initialized && store.settled(); },
+          read: function () {
+            return initialized ? (store.read() || []).map(function (item) {
+              return safe(confirmed.find(function (entry) { return entry.id === item.id; }) || item);
+            }) : [];
+          },
+          restore: function (value) { disk = value; return ensureReady().catch(fail); },
+          save: function (items) {
+            // Awaited by the actual form and deletion handlers. Rejecting keeps
+            // their success toast, form reset and badge refresh unreachable.
+            return serial(async function () {
+              await ensureReady();
+              var clean = await run(items);
+              diskError = null;
+              var ok = await store.save(clean);
+              if (diskError) throw diskError;
+              if (ok === false) throw new Error('本地配置写入失败');
+              confirmed = clean;
+              return ok;
+            }).catch(fail);
+          }
+        };
+      }
+    };
+    var original = localStorage.getItem(KEY) || '[]';
+    try {
+      var initial = JSON.parse(original);
+      if (Array.isArray(initial)) { pending = original; }
+    } catch (e) {}
+    var proto = window.Storage && window.Storage.prototype;
+    var originalSet = proto ? proto.setItem : localStorage.setItem;
+    function stage(k, value) {
+      if (this === localStorage && k === KEY) {
+        var next = JSON.parse(String(value));
+        if (attached) return set(KEY, JSON.stringify(next.map(safe)));
+        if (!Array.isArray(next)) return;
+        var ids = next.map(idOf);
+        deleted = owned.filter(function (id) { return ids.indexOf(id) < 0; });
+        set(DELETIONS, JSON.stringify(deleted));
+        pending = String(value); legacyPending = true; errorNotified = false; sync(); return;
+      }
+      return originalSet.apply(this, arguments);
+    }
+    if (proto) proto.setItem = stage;
+    else localStorage.setItem = stage;
+    setInterval(function () { if (legacyPending) sync(); }, 3000);
   }
   // ---- UI custom-model sync → server registry ----
   // The dialog (showCustomModelsDialog) persists to localStorage ONLY. The
@@ -102,6 +371,7 @@
   // write upstreamBase=127.0.0.1:8787 → gateway forwards to itself, forever.
   (function () {
     var KEY = 'michael_custom_models_v1';
+    if (managed) { syncManagedModels(KEY); return; }
     var last = null;
     var seenUi = {};  // ids ever present in the UI list; only those may be DELETEd.
                       // modelctl-managed entries (never seen here) survive UI syncs.
@@ -165,7 +435,10 @@
   try {
     var NativeWS = window.WebSocket;
     window.WebSocket = function (url, protocols) {
-      if (typeof url === 'string' && OFFICIAL.test(url)) url = url.replace(OFFICIAL, LOCAL);
+      if (typeof url === 'string') {
+        var target = rewrite(url);
+        if (target !== url) url = target.replace(/^http/, 'ws');
+      }
       return protocols === undefined ? new NativeWS(url) : new NativeWS(url, protocols);
     };
     window.WebSocket.prototype = NativeWS.prototype;
@@ -173,28 +446,36 @@
   // The desktop bundle prefers Tauri IPC http_request. Return the same full
   // catalog shape so neither channel can report "load failed".
   try {
-    var rawInvoke = window.__TAURI_INVOKE__ || (window.__TAURI__ && window.__TAURI__.invoke);
-    if (rawInvoke) {
-      var guarded = function (cmd, args) {
-        if (cmd === 'http_request' && args && typeof args.url === 'string' && args.url.indexOf('/api/ide-prompts') >= 0) {
-          return fetchLocalPrompts().then(function (resp) {
+    function guardInvoke(rawInvoke) {
+      return function (cmd, args) {
+        var fallback;
+        if (cmd === 'http_request' && args && typeof args.url === 'string') {
+          args = Object.assign({}, args, { url: rewrite(args.url) });
+          var isLocal = local(args.url);
+          if (managed) {
+            var h = authHeaders(args.headers, isLocal), headers = {};
+            h.forEach(function (value, key) { headers[key] = value; });
+            args.headers = headers;
+          }
+          if (isLocal && parsed(args.url).pathname === '/api/ide-prompts') fallback = fetchLocalPrompts;
+          if (isLocal && parsed(args.url).pathname === '/api/me') fallback = fetchLocalMe;
+        }
+        var result = rawInvoke.call(this, cmd, args);
+        if (!fallback) return result;
+        return result.catch(function () {
+          return fallback().then(function (resp) {
             return resp.text().then(function (body) {
               return { status: 200, ok: true, status_text: 'OK', headers: {}, body: body, truncated: false, content_type: 'application/json', body_encoding: 'utf-8' };
             });
           });
-        }
-        if (cmd === 'http_request' && args && typeof args.url === 'string' && args.url.indexOf('/api/me') >= 0) {
-          return fetchLocalMe().then(function (resp) {
-            return resp.text().then(function (body) {
-              return { status: 200, ok: true, status_text: 'OK', headers: {}, body: body, truncated: false, content_type: 'application/json', body_encoding: 'utf-8' };
-            });
-          });
-        }
-        return rawInvoke(cmd, args);
+        });
       };
-      window.__TAURI_INVOKE__ = guarded;
-      if (window.__TAURI__) window.__TAURI__.invoke = guarded;
     }
+    if (window.__TAURI_INTERNALS__ && window.__TAURI_INTERNALS__.invoke) {
+      window.__TAURI_INTERNALS__.invoke = guardInvoke(window.__TAURI_INTERNALS__.invoke);
+    }
+    if (window.__TAURI_INVOKE__) window.__TAURI_INVOKE__ = guardInvoke(window.__TAURI_INVOKE__);
+    if (window.__TAURI__ && window.__TAURI__.invoke) window.__TAURI__.invoke = guardInvoke(window.__TAURI__.invoke);
   } catch (e) {}
 })();
 

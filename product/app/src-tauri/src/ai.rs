@@ -70,6 +70,8 @@ const GATEWAY_TRANSPORT_WARMUP_TIMEOUT: Duration = Duration::from_secs(5);
 /// the wait for response headers.
 static HTTP: LazyLock<reqwest::Client> = LazyLock::new(|| {
     reqwest::Client::builder()
+        // 模型网关重定向不能携带本机运行令牌离开回环地址。
+        .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(Duration::from_secs(15))
         .pool_idle_timeout(Duration::from_secs(90))
         .pool_max_idle_per_host(8)
@@ -1117,7 +1119,7 @@ async fn post_chat_once(
         match MSE.seal_request("POST", path, payload, None) {
             Ok((mse_headers, sealed_body)) => {
                 let mut request = with_response_deadline_header(
-                    with_ide_headers(client.post(url).bearer_auth(&config.api_key), config),
+                    with_ide_headers(crate::local_brain::authorize(client.post(url).bearer_auth(&config.api_key), url), config),
                     deadline,
                 );
                 for (name, value) in crate::protocol::extra_auth_headers(
@@ -1157,7 +1159,7 @@ async fn post_chat_once(
         match MSE.seal_request("POST", path2, payload, None) {
             Ok((mse_headers, sealed_body)) => {
                 let mut request = with_response_deadline_header(
-                    with_ide_headers(client.post(url).bearer_auth(&config.api_key), config),
+                    with_ide_headers(crate::local_brain::authorize(client.post(url).bearer_auth(&config.api_key), url), config),
                     deadline,
                 );
                 for (name, value) in crate::protocol::extra_auth_headers(
@@ -1179,7 +1181,7 @@ async fn post_chat_once(
     }
 
     let mut request = with_response_deadline_header(
-        with_ide_headers(client.post(url).bearer_auth(&config.api_key), config),
+        with_ide_headers(crate::local_brain::authorize(client.post(url).bearer_auth(&config.api_key), url), config),
         deadline,
     );
     for (name, value) in crate::protocol::extra_auth_headers(

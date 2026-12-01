@@ -6,7 +6,7 @@ Run: python gateway.py   -> http://127.0.0.1:8787 ; client base_url = http://127
 """
 import os
 import httpx
-from fastapi import FastAPI, Request, Response
+from fastapi import FastAPI, Request, Response, HTTPException
 from fastapi.responses import StreamingResponse, JSONResponse
 import brain
 import local_api
@@ -20,10 +20,13 @@ import protocol_wire as P
 import protocol_nonstream as PN
 import mse_server
 import json
+import runtime
 
 UPSTREAM_BASE  = os.environ.get("UPSTREAM_BASE", "https://api.openai.com/v1").rstrip("/")
 UPSTREAM_KEY   = os.environ.get("UPSTREAM_KEY", "")
 UPSTREAM_MODEL = os.environ.get("UPSTREAM_MODEL", "gpt-4o-mini")
+if runtime.MANAGED:
+    UPSTREAM_BASE = UPSTREAM_KEY = UPSTREAM_MODEL = ""
 PORT = int(os.environ.get("PORT", "8787"))
 HOST = os.environ.get("HOST", "127.0.0.1")
 
@@ -73,13 +76,25 @@ def _resolve_route(model_name, headers):
     identity are separate — one relay may serve the same model over two wires
     (openai + anthropic entries must coexist), and relays rename models.
     """
-    if headers.get("x-ide-byo-base"):
+    if not runtime.MANAGED and headers.get("x-ide-byo-base"):
         proto = headers.get("x-ide-byo-proto") or "openai"
         return (P.wire_of(proto), headers["x-ide-byo-base"].rstrip("/"),
                 headers.get("x-ide-byo-key") or UPSTREAM_KEY, model_name)
-    entry = model_registry.find_by_name(model_name) or model_registry.active_model()
+    if runtime.MANAGED:
+        selector = str(headers.get("x-openlumind-model-id") or model_name)
+        items = model_registry.list_models()["items"]
+        matches = [item for item in items if item.get("id") == selector] if selector.startswith("custom:") else [item for item in items if item.get("name") == selector]
+        if not selector and not items:
+            raise HTTPException(400, "尚未配置云端模型，请在设置中添加模型 API")
+        if len(matches) != 1:
+            raise HTTPException(400, "模型配置不存在或名称重复，请重新选择模型")
+        entry = matches[0]
+    else:
+        entry = model_registry.find_by_name(model_name) or model_registry.active_model()
+    if runtime.MANAGED and not entry.get("upstreamBase"):
+        raise HTTPException(400, "尚未配置云端模型，请在设置中添加模型 API")
     wire = P.wire_of(entry.get("protocol") or "openai")
-    upstream_model = entry.get("upstreamModel") or model_name
+    upstream_model = entry.get("upstreamModel") or entry.get("name") or model_name
     base = (entry.get("upstreamBase") or UPSTREAM_BASE).rstrip("/")
     # A UI-added entry whose "对接地址" is the gateway itself must never become
     # its own upstream — that is an infinite self-forward (gateway→gateway→…)
@@ -88,13 +103,17 @@ def _resolve_route(model_name, headers):
     if base == _self_base():
         return wire, UPSTREAM_BASE.rstrip("/"), UPSTREAM_KEY, upstream_model
     base = _alias_loopback(base)
-    key = entry.get("upstreamKey") or UPSTREAM_KEY
+    try:
+        key = model_registry.resolve_upstream_key(entry) or UPSTREAM_KEY
+    except Exception:
+        raise HTTPException(503, "无法读取模型凭据，请检查系统钥匙串权限") from None
     return wire, base, key, upstream_model
 
 @app.api_route("/health", methods=["GET", "HEAD"])
-def health():
+def health(challenge: str = ""):
     return {"status": "ok", "gateway": "local-brain", "prompts": str(brain.PROMPTS_DIR),
-            "knowledge_chunks": len(brain.knowledge_index().docs), "tools": len(brain.TOOL_BY_NAME), "version": brain.VERSION}
+            "knowledge_chunks": len(brain.knowledge_index().docs), "tools": len(brain.TOOL_BY_NAME), "version": brain.VERSION,
+            **runtime.identity(challenge)}
 
 @app.get("/api/crypto/pubkey")
 def mse_pubkey():
@@ -103,6 +122,8 @@ def mse_pubkey():
 def openai_models_payload():
     m = model_registry.active_model()
     mid = m.get("name") or UPSTREAM_MODEL
+    if not mid:
+        return []
     return [{"id": mid, "object": "model", "owned_by": "local",
              "context_window": m.get("reportedContext", 200000), "display_name": mid,
              "billing_mode": "rate", "local_id": m.get("id")}]
@@ -136,8 +157,8 @@ async def ide_assemble(request: Request):
     """0.14.31 local-model prompt assembly.
 
     The frontend sends the original messages here before a custom model call.
-    It expects {messages:[...]} where each message carries x_ide_k mapping back
-    to the original message index. Without this, it reports "load failed".
+    Only original messages carry x_ide_k; the client treats unkeyed messages
+    as additions and uses each key to recover the corresponding original.
     """
     raw = await request.body()
     # 0.14.31 forwards Content-Encoding:gzip inside the MSE header set even when
@@ -150,26 +171,11 @@ async def ide_assemble(request: Request):
     messages = body.get("messages") if isinstance(body, dict) else None
     if not isinstance(messages, list):
         return JSONResponse({"error": "messages must be an array"}, status_code=400)
-    sent = [dict(m) for m in messages if isinstance(m, dict)]
-    clean = [{k: v for k, v in m.items() if k != "x_ide_k"} for m in sent]
-    payload = {k: v for k, v in body.items() if k != "messages"}
-    payload["messages"] = clean
-    prepared = brain.prepare(payload, h).get("messages", [])
-    out = []
-    # mdo lve(): extra messages without x_ide_k are appended; exactly one
-    # response per sent message must carry x_ide_k, else it reports load failed.
-    if len(prepared) == len(sent) + 1 and prepared and prepared[0].get("role") == "system":
-        extra = dict(prepared[0]); extra.pop("x_ide_k", None); out.append(extra)
-        prepared = prepared[1:]
-    elif len(prepared) > len(sent):
-        for extra in prepared[:len(prepared) - len(sent)]:
-            item = dict(extra); item.pop("x_ide_k", None); out.append(item)
-        prepared = prepared[len(prepared) - len(sent):]
-    for idx, msg in enumerate(prepared):
-        item = dict(msg)
-        item["x_ide_k"] = sent[idx].get("x_ide_k", idx) if idx < len(sent) else idx
-        out.append(item)
-    return {"messages": out, "version": brain.VERSION,
+    # v3 可以在工具结果后插入指南；只有装配前才知道哪些是原消息。
+    sent = [m for m in messages if isinstance(m, dict)]
+    body["messages"] = [dict(m, x_ide_k=m.get("x_ide_k", idx)) for idx, m in enumerate(sent)]
+    prepared = brain.prepare(body, h).get("messages", [])
+    return {"messages": prepared, "version": brain.VERSION,
             "tools": brain._TOOLS if h.get("x-ide-tools") else []}
 
 
@@ -182,7 +188,7 @@ async def chat(request: Request):
     body = await request.json(); h = request.headers
     body = brain.prepare(body, h)
     requested = str(h.get("x-ide-byo-model") or body.get("model") or UPSTREAM_MODEL)
-    if requested.startswith("custom:"):
+    if not runtime.MANAGED and requested.startswith("custom:"):
         requested = model_registry.active_model().get("name") or UPSTREAM_MODEL
     wire, base, key, upstream_model = _resolve_route(requested, h)
     body["model"] = upstream_model
@@ -209,8 +215,19 @@ async def chat(request: Request):
             except Exception:
                 pass  # undecodable body: relay it raw rather than fabricating an error
         return Response(content=r.content, status_code=r.status_code, media_type=r.headers.get("content-type"))
-    async def gen():
+    try:
         r = await client.send(req, stream=True)
+    except httpx.HTTPError:
+        await client.aclose()
+        raise HTTPException(502, "模型服务连接失败，请检查 API 地址和网络") from None
+    if r.status_code >= 400:
+        try:
+            return Response(content=await r.aread(), status_code=r.status_code,
+                            media_type=r.headers.get("content-type"))
+        finally:
+            await r.aclose()
+            await client.aclose()
+    async def gen():
         try:
             if wire == P.OPENAI:
                 async for chunk in r.aiter_raw(): yield chunk
@@ -250,32 +267,61 @@ async def chat(request: Request):
 async def responses(request: Request):
     body = await request.json(); h = request.headers
     body = brain.prepare(body, h)
-    base, key = _upstream(h)
+    if runtime.MANAGED:
+        wire, base, key, model = _resolve_route(str(body.get("model") or ""), h)
+        body["model"] = model
+        expected = P.XAI if request.url.path.endswith("/responses") else P.ANTHROPIC
+        if wire != expected:
+            raise HTTPException(400, "请求协议与模型配置不一致，请检查模型协议设置")
+    else:
+        base, key = _upstream(h)
     client = httpx.AsyncClient(timeout=None, trust_env=os.environ.get('GATEWAY_TRUST_ENV','0')!='0')
-    req = client.build_request("POST", base + "/responses", json=body,
+    req = client.build_request("POST", P.endpoint_url(P.XAI, base), json=body,
         headers={"Authorization": f"Bearer {key}", "Content-Type":"application/json"})
-    r = await client.send(req); await client.aclose()
-    return Response(content=r.content, status_code=r.status_code, media_type=r.headers.get("content-type"))
+    return await _relay_native(client, req, bool(body.get("stream")))
 
 
 @app.post("/v1/messages")
 async def messages(request: Request):
     body = await request.json(); h = request.headers
     body = brain.prepare_anthropic(body, h)
-    base, key = _upstream(h)
+    if runtime.MANAGED:
+        wire, base, key, model = _resolve_route(str(body.get("model") or ""), h)
+        body["model"] = model
+        expected = P.XAI if request.url.path.endswith("/responses") else P.ANTHROPIC
+        if wire != expected:
+            raise HTTPException(400, "请求协议与模型配置不一致，请检查模型协议设置")
+    else:
+        base, key = _upstream(h)
     client = httpx.AsyncClient(timeout=None, trust_env=os.environ.get('GATEWAY_TRUST_ENV','0')!='0')
-    req = client.build_request("POST", base + "/messages", json=body,
+    req = client.build_request("POST", P.endpoint_url(P.ANTHROPIC, base), json=body,
         headers={"x-api-key": key, "anthropic-version": "2023-06-01", "Content-Type": "application/json"})
-    if not body.get("stream"):
-        r = await client.send(req); await client.aclose()
-        return Response(content=r.content, status_code=r.status_code, media_type=r.headers.get("content-type"))
-    async def gen():
-        r = await client.send(req, stream=True)
+    return await _relay_native(client, req, bool(body.get("stream")))
+
+async def _relay_native(client, request, stream):
+    """先收上游状态再开 SSE，避免把 401/429 当成一条成功的空回答。"""
+    try:
+        response = await client.send(request, stream=stream)
+    except httpx.HTTPError:
+        await client.aclose()
+        raise HTTPException(502, "模型服务连接失败，请检查 API 地址和网络") from None
+    if not stream or response.status_code >= 400:
         try:
-            async for chunk in r.aiter_raw(): yield chunk
+            content = await response.aread()
+            return Response(content=content, status_code=response.status_code,
+                            media_type=response.headers.get("content-type"))
         finally:
-            await r.aclose(); await client.aclose()
-    return StreamingResponse(gen(), media_type="text/event-stream")
+            await response.aclose()
+            await client.aclose()
+    async def chunks():
+        try:
+            async for chunk in response.aiter_raw():
+                yield chunk
+        finally:
+            await response.aclose()
+            await client.aclose()
+    return StreamingResponse(chunks(), status_code=response.status_code, media_type="text/event-stream")
+
 
 local_api.install(app)  # installed last: specific /api/* routes above win
 
@@ -453,7 +499,7 @@ class _MSEMiddleware:
                 return {"type": "http.request", "body": body, "more_body": False}
             # Starlette's StreamingResponse listens for disconnect in parallel.
             # Returning http.disconnect here cancels the upstream SSE immediately.
-            await asyncio.Event().wait()
+            return await receive()
 
         # Capture non-SSE bodies; stream SSE frames as they arrive. Buffering a
         # whole SSE turn makes WKWebView wait for headers and then report a
@@ -485,7 +531,7 @@ class _MSEMiddleware:
                     out_headers = [(b"content-type", b"text/event-stream"),
                                    (b"x-mse-stream", b"1"),
                                    (b"x-mse-sid", ctx["sid"].encode()),
-                                   (b"x-mse-seq", str(ctx["seq"]).encode())]
+                                   (b"x-mse-seq", str(ctx["seq"]).encode())] + MSE_CORS_HEADERS
                     await send({"type": "http.response.start", "status": message.get("status", 200), "headers": out_headers})
                     sse_started = True
             elif message["type"] == "http.response.body":
@@ -526,7 +572,25 @@ class _MSEMiddleware:
 # Wrapped explicitly at uvicorn.run(); do not rely on Starlette user_middleware order.
 
 
-if __name__ == "__main__":
+def serve():
+    """源码与冻结入口共用同一服务栈，正式版随桌面父进程退出。"""
     import uvicorn
-    print(f"[local-brain-gateway] prompts={brain.PROMPTS_DIR} knowledge={brain.KNOWLEDGE_DIR} chunks={len(brain.knowledge_index().docs)} tools={len(brain.TOOL_BY_NAME)} ver={brain.VERSION}")
-    uvicorn.run(_MSEMiddleware(_CaptureMiddleware(app)), host=HOST, port=PORT)
+    runtime.validate_environment()
+    application = _MSEMiddleware(runtime.RuntimeAuth(_CaptureMiddleware(app)))
+    server = uvicorn.Server(uvicorn.Config(application, host="127.0.0.1" if runtime.MANAGED else HOST,
+                                           port=PORT, access_log=not runtime.MANAGED, timeout_graceful_shutdown=3))
+
+    async def run():
+        watcher = None
+        if runtime.MANAGED:
+            watcher = asyncio.create_task(runtime.watch_parent(server, int(os.environ["OPENLUMIND_PARENT_PID"])))
+        try:
+            await server.serve()
+        finally:
+            if watcher:
+                watcher.cancel()
+    asyncio.run(run())
+
+
+if __name__ == "__main__":
+    serve()
