@@ -76,3 +76,10 @@
   - 「联网搜索 2026 年 12 月 1 日 科技新闻 人工智能 芯片 前沿 · **10 条结果**」
 - 说明：搜索由**客户端自己发起**（其 MCP/exa web_search 工具直连公网），**不经本地网关**——符合"搜索由客户端自己出公网"的设计。证据 `evidence/app_ui_search_egress_20261201.png`。
 - 结论：**搜索出网 PASS**。
+
+## 八、收尾完成（菜单退出 PASS + 恢复 docker 容器）
+
+- **菜单退出 PASS**：先 AX 设 OpenLumind 前台，再发 **Cmd+Q**（等价应用菜单「退出」）→ 2s 后 `michael-ide`(77762)/`openlumind-brain`(77778/77780) 全部消失，**8787 释放**（退出路径确实结束了进程，不是只回执）。此前 handoff 怀疑的 ExitRequested→prevent_exit→3s process::exit 路径工作正常。
+- **恢复旧 docker 容器**：`docker start openlumind-local-brain` → 1s 健康；`/health` = `prompts:"/app/prompts"`（确认是 docker 旧容器、非冻结 `_MEI`）、`/api/skills` = **72**（HEAD 镜像含 71 内置技能）；容器内 `brain._v3_enabled()=True`、v3 graph 28 模块。旧容器同时具备 **v3 提示词 + 72 技能**。
+- 现状：8787 由容器 `openlumind-local-brain`（HEAD 镜像）提供；App 已退出；冻结网关不再占用端口。
+- handoff 4 项 GUI 验收：登录/模型/Agent/上下文 ✅、流式对话（含正文）✅、搜索出网 ✅、菜单退出 ✅。**窗口验收与收尾全部完成。**
