@@ -180,8 +180,17 @@
       init.headers = authHeaders({ Authorization: 'Bearer ' + TOKEN, 'Content-Type': 'application/json' }, true);
       init.redirect = 'error';
       return nativeFetch(LOCAL + path, init).then(function (r) {
-        if (!r.ok) throw new Error('模型配置未保存 (' + r.status + ')');
-        return r.json();
+        if (r.ok) return r.json();
+        // 网关把真实原因放在 body 的 detail 里（models.py 抛的 ValueError 由 FastAPI
+        // 塞进 detail）。只报状态码的话，填错上游地址的人看到「400」无从判断是地址
+        // 自指、缺密钥还是协议不对——2026-12-01 第 2 步验收就卡在这：网关明明回了
+        // 「请填写真实云端模型地址，不能使用本机网关地址」，界面上只剩一个 400。
+        return r.text().catch(function () { return ''; }).then(function (body) {
+          var detail = '';
+          try { detail = JSON.parse(body).detail || ''; } catch (e) { detail = ''; }
+          if (detail && typeof detail !== 'string') detail = JSON.stringify(detail);
+          throw new Error('模型配置未保存 (' + r.status + ')' + (detail ? '：' + detail : ''));
+        });
       });
     }
     function persistOwned() { set(LEDGER, JSON.stringify(owned)); }
