@@ -44,6 +44,23 @@ def release_v2_inputs() -> dict[str, bytes]:
     return files
 
 
+def _authoritative_knowledge(files: dict[str, bytes]) -> None:
+    """用 product/server/knowledge（权威 26 域）替换随包 knowledge/。
+
+    为什么：冻结网关的 KNOWLEDGE_DIR 指向 resources/knowledge，而 collect_resources 原来
+    只从 0908 快照或 legacy 子集取知识——于是自包含 App 检索不到云端已抓回、docker 运行时
+    已接入的 mrdayone 手册(120 主题)与 office 三域。不改这里，两条运行形态的知识口径永远
+    不一致。server/knowledge 缺失（极简 checkout）时保留原 root/legacy 的 knowledge 不动。
+    """
+    src = PRODUCT / "server" / "knowledge"
+    if not src.is_dir():
+        return
+    for name in [n for n in files if n.startswith("knowledge/")]:
+        del files[name]
+    for p in sorted(src.rglob("*.md")):
+        files["knowledge/" + p.relative_to(src).as_posix()] = p.read_bytes()
+
+
 def collect_resources(root: Path | None) -> dict[str, bytes]:
     """只收集运行所需的静态材料，不把源码快照里的 .env/账户/测试件带进包。"""
     if root is None:
@@ -58,6 +75,8 @@ def collect_resources(root: Path | None) -> dict[str, bytes]:
         if not license_path.exists():
             license_path = root.parent / "LICENSE"
         files["LICENSE"] = license_path.read_bytes()
+    # 知识：无论 v2 批准包还是自定义 root，都替换成权威 server/knowledge（26 域）。
+    _authoritative_knowledge(files)
     # v3 prompt graph + 71 bundled skills (0.14.31). Bundled under separate dirs so the
     # runtime picks them up via OPENLUMIND_PROMPTS_V3_DIR / OPENLUMIND_BUNDLED_SKILLS_DIR,
     # leaving the v2 prompts/ + knowledge/ (from 0908) intact for the v2 fallback path.
@@ -110,7 +129,7 @@ def make_manifest(files: dict[str, bytes]) -> bytes:
     version = digest(json.dumps(hashes, sort_keys=True).encode())
     manifest = {
         "schema": 1, "version": version,
-        "source": "Devin-Desktop-0908/server prompts and knowledge; gateway zh_terms.json",
+        "source": "prompts: Devin-Desktop-0908/server + 0.14.31 v3 (server/prompts); knowledge: product/server/knowledge (26 domains); gateway zh_terms.json",
         "license": "MIT; original copyright and terms included in LICENSE",
         "files": hashes,
         "stats": {"resource_version": version, "files": len(files),

@@ -308,16 +308,23 @@ def read_prompt_for(name: str, family: str | None, prompts_dir: str) -> str:
     if family and re.match(r"^[A-Za-z0-9_]+$", name or "") and re.match(r"^[a-z]+$", family):
         vp = os.path.join(prompts_dir, f"{name}@{family}.txt")
         if os.path.isfile(vp):
-            return open(vp, encoding="utf-8").read()
+            with open(vp, encoding="utf-8") as fh:
+                return fh.read()
     p = os.path.join(prompts_dir, f"{name}.txt")
-    return open(p, encoding="utf-8").read() if os.path.isfile(p) else ""
+    if os.path.isfile(p):
+        with open(p, encoding="utf-8") as fh:
+            return fh.read()
+    return ""
 
 
 def read_family_notes(family: str | None, prompts_dir: str) -> str | None:
     if not family or not re.match(r"^[a-z]+$", family):
         return None
     p = os.path.join(prompts_dir, f"{MODEL_NOTES_MODULE}@{family}.txt")
-    return open(p, encoding="utf-8").read() if os.path.isfile(p) else None
+    if os.path.isfile(p):
+        with open(p, encoding="utf-8") as fh:
+            return fh.read()
+    return None
 
 
 def _derived_text(module_id: str, derived: str, prompts_dir: str | None = None) -> str:
@@ -347,7 +354,8 @@ _DEFECT_HEADER = (
 
 
 def derived_defect_classes_writing(prompts_dir: str) -> str:
-    full = open(os.path.join(prompts_dir, "defect_hunting.txt"), encoding="utf-8").read()
+    with open(os.path.join(prompts_dir, "defect_hunting.txt"), encoding="utf-8") as fh:
+        full = fh.read()
     out = _DEFECT_HEADER
     for section in full.split("\n## "):
         head = "## " + section.split("\n")[0]
