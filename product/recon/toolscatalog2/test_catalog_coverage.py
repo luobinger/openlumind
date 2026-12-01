@@ -57,6 +57,8 @@ ALLOWED = {"orchestration_replaced", "client_side", "family_alias"}
 print("== 1. reconciliation 形状 ==")
 ok(all(v.get("class") in ALLOWED for v in rec.values()),
    f"每个登记项都有合法 class（{sorted(set(v.get('class') for v in rec.values()))}）")
+ok(all((v.get("disposition") or "").strip() for v in rec.values()),
+   "每个登记项都有非空 disposition（定责写清，不是只挂个类）")
 
 if catalog:
     print("== 2. 云工具全覆盖（schema 或定性）==")
