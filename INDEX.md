@@ -116,7 +116,7 @@ python3 product/scripts/gen_manifest.py
 
 **ops/（3 篇，怎么装怎么跑）**：`OpenLumind本地化运行手册`、`交付说明_OpenLumind`、`发布与回滚清单`。
 
-**status/（+ evidence/，进度与交接）**：`复刻进度总览.md`（**现状主索引**）、`模块缺口_状态与验证.md`（逐模块验证）、`session_log_2026-12-01_defect_fixes.md`（**本轮缺陷修复日志**）、`session_log_2026-12-01_content_audit_to_rebuild.md`（上一轮完整归档+沉淀，上位总览）、`session_log_2026-12-01_knowledge_wiring.md`（分阶段细节日志）、`session_log_2026-11-30/12-01`（历史会话日志）、`handoff_*`（交接）、`构建与运行状态`、`运行态V3验证`、`UI验收_20261201`；`status/evidence/` 存截图与解码原始证据（`app_ui_20261201.png`、`browser_v3_*`、`decode_devices_*`、`deployed_gateway_smoke_*`）。
+**status/（+ evidence/，进度与交接）**：`复刻进度总览.md`（**现状主索引**）、`模块缺口_状态与验证.md`（逐模块验证）、`session_log_2026-12-01_model_provisioning_and_mse_errors.md`（**本轮：填模型落地 + MSE 错误路径修复**）、`session_log_2026-12-01_defect_fixes.md`（更早一轮缺陷修复）、`session_log_2026-12-01_content_audit_to_rebuild.md`（上一轮完整归档+沉淀，上位总览）、`session_log_2026-12-01_knowledge_wiring.md`（分阶段细节日志）、`session_log_2026-11-30/12-01`（历史会话日志）、`handoff_*`（交接）、`构建与运行状态`、`运行态V3验证`、`UI验收_20261201`；`status/evidence/` 存截图与解码原始证据（`app_ui_20261201.png`、`browser_v3_*`、`decode_devices_*`、`deployed_gateway_smoke_*`）。
 
 ---
 
@@ -185,7 +185,8 @@ python3 product/scripts/gen_manifest.py
 
 ## 11. 在办 / 未决（交接须知）
 
-- **本轮已收口（缺陷修复，未提交/未重建冻结包）**：深链 `openlumind://signin` 配置/回调/gate 三处一致；知识域白名单与工具说明同步 26 域；浏览器 loopback 控制桥加 0600 共享文件凭据鉴权（不防同用户恶意进程读文件）；`files.rs` 测试根表竞争隔离。Rust 666 / npm 3949 / 离线 recon 449 全绿，守卫均变异验证。详见 `design/status/session_log_2026-12-01_defect_fixes.md`。
+- **本轮已收口（2026-12-01 下午，已提交 `20c89f9`/`1330efe`）**：网关在 MSE 通道下对 4xx/5xx 回明文真状态码（上游 402 不再被包成 200 密文、不再显示成 `invalid UTF-8 SSE data`）；模型缺密钥回 400 人话；填模型到窗口里出中文的链路打通，重装包 `0b95fb2c…`。详见 `design/status/session_log_2026-12-01_model_provisioning_and_mse_errors.md`。
+- **更早一轮已收口（缺陷修复，未提交/未重建冻结包）**：深链 `openlumind://signin` 配置/回调/gate 三处一致；知识域白名单与工具说明同步 26 域；浏览器 loopback 控制桥加 0600 共享文件凭据鉴权（不防同用户恶意进程读文件）；`files.rs` 测试根表竞争隔离。Rust 666 / npm 3949 / 离线 recon 449 全绿，守卫均变异验证。详见 `design/status/session_log_2026-12-01_defect_fixes.md`。
 - **上一轮已收口（云端内容接入 + P0–P4，commit `40cd939`）**：云端 26 域知识已接入运行时（docker `/health` `knowledge_chunks`=2046，冻结包同口径）；工具目录 86=45 schema + 41 定性；技能核清「客户端 220 真技能 / 产品接 71 / 151 已登记缺口」；云端版本基线 + 三条离线守卫。详见 `design/status/session_log_2026-12-01_knowledge_wiring.md`。
 - **仍留（未做，非阻塞）**：① 冻结 `.app` 已重建并安装（第七会话末），端到端 `smoke_frozen` 通过（managed/knowledge_chunks 2046/assembly/清理）；② 151 个技能正文未导入（见 `product/recon/skills2/SKILL_POLICY.md`）；③ 23 个编排工具定性为「本地 agent loop 替代」，未本地实现。历史版本二进制 32 tag 已下载（见下）。
 - **CAP（永久封顶，11 项，单列不计分母）**：`agent_pay/agent_wallet/agent_mail/mid_system/chat_dialect/upstream_shape`（云语义）、`tee`（SGX/TEE）、`mobile*`（环境，暂缓）。理由见 `CAPABILITY_MATRIX.md`。
