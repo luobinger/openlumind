@@ -1,0 +1,16 @@
+{
+  "name": "pptx",
+  "full": "anthropics/skills",
+  "repoFull": "anthropics/skills",
+  "owner": "anthropics",
+  "branch": "8a1541c4a3ffa5a20a5a91de0dcf3f0bab1d1ef4",
+  "commit": "8a1541c4a3ffa5a20a5a91de0dcf3f0bab1d1ef4",
+  "dirPath": "skills/pptx",
+  "destName": "pptx",
+  "url": "https://github.com/anthropics/skills/tree/8a1541c4a3ffa5a20a5a91de0dcf3f0bab1d1ef4/skills/pptx",
+  "license": "Apache-2.0",
+  "source": "bundled",
+  "catalogHint": "PPT 演示文稿（.pptx / .potx）：做幻灯片 / 路演稿 / 演示，读取或抽取内容，按模板改版式——只要涉及 .pptx 就用",
+  "bundledHash": "f4113381a33ec4e215451fdfb322ef7f36f128b3864627bb3fc5ba2327261f00",
+  "installedAt": 1791551889362
+}

@@ -1,0 +1,16 @@
+{
+  "name": "wayfinder",
+  "full": "mattpocock/skills",
+  "repoFull": "mattpocock/skills",
+  "owner": "mattpocock",
+  "branch": "d81f3a183412e71a5b1e84ca21bc1a35eea03a60",
+  "commit": "d81f3a183412e71a5b1e84ca21bc1a35eea03a60",
+  "dirPath": "skills/engineering/wayfinder",
+  "destName": "wayfinder",
+  "url": "https://github.com/mattpocock/skills/tree/d81f3a183412e71a5b1e84ca21bc1a35eea03a60/skills/engineering/wayfinder",
+  "license": "MIT",
+  "source": "bundled",
+  "catalogHint": "规划一个会话装不下的大块工作：在工单系统里铺一张决策工单地图，逐个解决直到路线清楚；用户输入 /wayfinder 调用",
+  "bundledHash": "d66f8512be8a9b910b09dcfee4bb9255e8ccd5804acd675fc7359e1adc678497",
+  "installedAt": 1791551889362
+}

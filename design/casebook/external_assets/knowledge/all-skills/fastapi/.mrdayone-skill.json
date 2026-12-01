@@ -1,0 +1,16 @@
+{
+  "name": "fastapi",
+  "full": "fastapi/fastapi",
+  "repoFull": "fastapi/fastapi",
+  "owner": "fastapi",
+  "branch": "33d411dbc3236275dd64d200bfe18d5d60a49b2e",
+  "commit": "33d411dbc3236275dd64d200bfe18d5d60a49b2e",
+  "dirPath": "fastapi/.agents/skills/fastapi",
+  "destName": "fastapi",
+  "url": "https://github.com/fastapi/fastapi/tree/33d411dbc3236275dd64d200bfe18d5d60a49b2e/fastapi/.agents/skills/fastapi",
+  "license": "MIT",
+  "source": "bundled",
+  "catalogHint": "FastAPI 接口怎么写：Pydantic 模型、依赖注入、路径操作、流式响应与 SSE、托管前端；用 FastAPI 当前推荐的写法",
+  "bundledHash": "320e66a2f629cd0de767a1a87bf7fe24a14b2d61bcf18a6c85662269997a5d57",
+  "installedAt": 1791551889362
+}

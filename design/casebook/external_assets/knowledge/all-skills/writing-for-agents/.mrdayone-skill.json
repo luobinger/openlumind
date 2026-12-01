@@ -1,0 +1,16 @@
+{
+  "name": "writing-for-agents",
+  "full": "mattpocock/skills",
+  "repoFull": "mattpocock/skills",
+  "owner": "mattpocock",
+  "branch": "d81f3a183412e71a5b1e84ca21bc1a35eea03a60",
+  "commit": "d81f3a183412e71a5b1e84ca21bc1a35eea03a60",
+  "dirPath": "skills/productivity/writing-for-agents",
+  "destName": "writing-for-agents",
+  "url": "https://github.com/mattpocock/skills/tree/d81f3a183412e71a5b1e84ca21bc1a35eea03a60/skills/productivity/writing-for-agents",
+  "license": "MIT",
+  "source": "bundled",
+  "catalogHint": "给智能体写文档的规矩：创建或修改技能、修改 AGENTS.md 或 CLAUDE.md 时用",
+  "bundledHash": "8679b3639f3454004434f4b76118dfc599cdee09a62519bee8e37e29b4e2a4a9",
+  "installedAt": 1791551889362
+}

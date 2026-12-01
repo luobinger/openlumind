@@ -1,0 +1,16 @@
+{
+  "name": "triage",
+  "full": "mattpocock/skills",
+  "repoFull": "mattpocock/skills",
+  "owner": "mattpocock",
+  "branch": "d81f3a183412e71a5b1e84ca21bc1a35eea03a60",
+  "commit": "d81f3a183412e71a5b1e84ca21bc1a35eea03a60",
+  "dirPath": "skills/engineering/triage",
+  "destName": "triage",
+  "url": "https://github.com/mattpocock/skills/tree/d81f3a183412e71a5b1e84ca21bc1a35eea03a60/skills/engineering/triage",
+  "license": "MIT",
+  "source": "bundled",
+  "catalogHint": "按分诊状态机推进 issue 和外部 PR：分类、核实、必要时追问，写出能直接交给智能体的简报；用户输入 /triage 调用",
+  "bundledHash": "1e670955baa93cea0318911c514c836450be728ac530b54db9529989e561a247",
+  "installedAt": 1791551889362
+}

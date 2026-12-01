@@ -1,0 +1,16 @@
+{
+  "name": "maui-theming",
+  "full": "dotnet/skills",
+  "repoFull": "dotnet/skills",
+  "owner": "dotnet",
+  "branch": "b649b55a32cbd5ba32964e818bb0799ed3bcbbcd",
+  "commit": "b649b55a32cbd5ba32964e818bb0799ed3bcbbcd",
+  "dirPath": "plugins/dotnet-maui/skills/maui-theming",
+  "destName": "maui-theming",
+  "url": "https://github.com/dotnet/skills/tree/b649b55a32cbd5ba32964e818bb0799ed3bcbbcd/plugins/dotnet-maui/skills/maui-theming",
+  "license": "MIT",
+  "source": "bundled",
+  "catalogHint": ".NET MAUI 主题：浅色/深色（AppThemeBinding）、ResourceDictionary 换肤、DynamicResource、跟随系统、记住用户的选择",
+  "bundledHash": "00df8cab7f1b0dde33442ef846a8472d69b6e60eb3f0c429618c31340585d5dd",
+  "installedAt": 1791551889362
+}
