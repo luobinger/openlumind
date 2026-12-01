@@ -10,7 +10,7 @@
 - **项目**：OpenLumind —— 把云端 AI IDE「Mr. Day One（`ai.devin.ide` 0.14.31）」**完整复刻成一个本地、自带模型、可脱离官方云独立运行的等价客户端**。旧源码（0.14.7）为基座，靠逆向 0.14.31 补齐能力。
 - **形态**：Tauri v2 桌面客户端（`product/app`）+ 本地「大脑」网关（`product/local_brain_gateway`，FastAPI，复刻云端 `assemble_into`）+ 逆向重建物与守卫测试（`product/recon`）。
 - **现状（覆盖度）**：125 个官方模块中 **V3=6 / V2=108 / V1=0 / CAP=11 / ???=0**，加权等价度 **85.8%**（矩阵由 `product/openlumind_core/recount.py` 从证据复算）。
-- **测试**：`bash product/recon/run_all.sh` 上次全绿快照 **96 文件 / 398 断言 / 19 node = 417**；离线子集 `run_offline.sh`（停网关可跑，CI 用）。当前 recon 目录有 **101 个 `test_*.py`**（多出的在办批次见 §11）。
+- **测试**：`bash product/recon/run_all.sh` 上次全绿快照 **110 文件 / 488 断言 / 19 node = 507**；离线子集 `run_offline.sh`（停网关可跑，CI 用）**92 文件 / 427 断言 / 19 node = 446**。当前 recon 目录有 **111 个 `test_*.py`**。
 - **运行**：网关 `127.0.0.1:8787`（`docker compose up -d local-brain`）；客户端 `~/Applications/OpenLumind.app`（bundle `ai.openlumind`）。
 
 **新 agent 建议阅读顺序**：本文件 → [product/app/AGENTS.md](product/app/AGENTS.md)（"这个项目怎么写代码"的行为规矩）→ [PRODUCT.md](PRODUCT.md) → [design/status/复刻进度总览.md](design/status/复刻进度总览.md)（现状）→ [product/openlumind_core/CAPABILITY_MATRIX.md](product/openlumind_core/CAPABILITY_MATRIX.md)（模块账本）→ [design/casebook/hypotheses.md](design/casebook/hypotheses.md)（结论凭什么）。
@@ -94,7 +94,7 @@ python3 product/scripts/gen_manifest.py
 |---|---|---|---|
 | `product/sources/Devin-Desktop-0.14.7/ide/` | **0.14.7 源码基线**（`multi-route-allocation` 分支），`app/` 由它整合而来 | 作者原始源码快照 | 否（gitignore） |
 | `product/sources/Devin-Desktop-0908/` | **0908 全套源码**（`server/` + `ide/` + `src-tauri/` + `sources/` + `crates/`），容器构建的 prompts/knowledge 来源 | 作者原始源码快照 | 否（gitignore） |
-| `product/server/` | **云端服务端全量源码**：`src/` **68 个 Rust 模块**（axum 路由 171 条）、`migrations/` **104 个 SQL**、`prompts/` **59**、`knowledge/` **69 篇**、`static/`+`account-ui/`+`admin-ui/`（设计/UI 资源）、`trellis_gen.py`（图→3D）、`music_gen.py`（MusicGen）、`nginx/`、`systemd/`、`testdata/`。**这是"云端"内容的干净真源**（比对线上 API 的权威依据）。 | 作者服务端源码 | 是（15M） |
+| `product/server/` | **云端服务端全量源码**：`src/` **68 个 Rust 模块**（axum 路由 171 条）、`migrations/` **104 个 SQL**、`prompts/` **59**、`knowledge/` **22 技术域 69 篇（运行时并入云端 mrdayone/office 共 195 篇 / 26 域）**、`static/`+`account-ui/`+`admin-ui/`（设计/UI 资源）、`trellis_gen.py`（图→3D）、`music_gen.py`（MusicGen）、`nginx/`、`systemd/`、`testdata/`。**这是"云端"内容的干净真源**（比对线上 API 的权威依据）。 | 作者服务端源码 | 是（15M） |
 | `product/app/opt/michael-ide-deploy/server`、`app/server-*.patch`、`app/remote-agent`、`app/automation-framework` | 客户端仓库里自带的另一份 deploy server / 补丁 / 自动化框架（automation-server sidecar 源码） | 基线仓库自带 | 是（部分） |
 | `reference/installers/` | 官方 **0.14.31 五平台发行包**：`.dmg / .exe / AppImage / .deb / .rpm`（~275 MB），只读样本、差分来源 | 官方发行 | `.dmg` 被 ignore，其余在盘 |
 | `design/casebook/cloud/ cloud2/ cloud3/ cloud_content/` | **云端抓取资产**（见 §6.4） | 只读实测捕获 | 是 |
@@ -122,7 +122,7 @@ python3 product/scripts/gen_manifest.py
 判据：**别的地方拿不到、对复刻有用的"内容"在哪。** 这些是逆向工作直接产出/依赖的素材。
 
 ### 6.1 知识库（curated knowledge，BM25 RAG 的语料）
-- **本地**：`product/server/knowledge/` **69 篇 `.md`**（22 域）+ `product/sources/Devin-Desktop-0908/server/knowledge/` **65 篇**。域含 michael-design(设计系统)、security、reverse-engineering、web-frontend、data-ml… 索引靠 `local_brain_gateway/knowledge.py`（纯 BM25，无 embedding/网络）。
+- **本地**：`product/server/knowledge/` **195 篇 `.md` / 26 域**（22 技术域 69 篇 + 云端抓回的 mrdayone 122 篇 + office-excel/ppt/word 3 篇）+ `product/sources/Devin-Desktop-0908/server/knowledge/` **65 篇**。域含 michael-design(设计系统)、security、reverse-engineering、web-frontend、data-ml、mrdayone(产品手册)、office-*… 索引靠 `local_brain_gateway/knowledge.py`（纯 BM25，无 embedding/网络）；运行时默认 `KNOWLEDGE_DIR=product/server/knowledge`（`/health` 的 `knowledge_chunks`=2046）。
 - **云端对账**：云端 26 域/193 主题；本地已覆盖 21 域；缺的 124 = `mrdayone` 手册 120 + 4 杂项。
 - **已补齐**：`design/casebook/cloud_content/docs/`（**产品手册 en+zh-CN 各 61 页，122 篇 Markdown，~1.8 MB**，即 mrdayone 知识域全文）+ `cloud_content/knowledge_misc/chunks.json`（4 杂项 65 段）。
 
@@ -153,7 +153,7 @@ python3 product/scripts/gen_manifest.py
 
 ## 8. 测试与覆盖（怎么判断"做对没做对"）
 
-- **守卫测试**：`product/recon/*/test_*.py`（每个批次一个模块的"缺陷形状"钉子）+ `local_brain_gateway/test_lc1.py` + `recon/browser_ext/mock_harness.mjs`（node）。`run_all.sh` 汇总；上次全绿 **96 文件/398 断言/19 node=417**（现有 101 个 test 文件，含在办批次）。
+- **守卫测试**：`product/recon/*/test_*.py`（每个批次一个模块的"缺陷形状"钉子）+ `local_brain_gateway/test_lc1.py` + `recon/browser_ext/mock_harness.mjs`（node）。`run_all.sh` 汇总；上次全绿 **110 文件/488 断言/19 node=507**（现有 111 个 test 文件）。本轮新增 `recon/knowledge2`、`recon/toolscatalog2`、`recon/cloudbaseline`、`recon/skills2/test_skill_inventory` 四个守卫簇。
 - **离线子集** `run_offline.sh`：停网关照跑（CI 用），dist 缺失自动跳过相关批次。
 - **覆盖矩阵**：`product/openlumind_core/CAPABILITY_MATRIX.md`（125 模块 V0–V3/CAP，逐条证据路径）+ `recount.py --markdown` 重生 + `recon/recount2` 守卫（矩阵必须新鲜、CAP 需理由、V2 必须被测试钉住）。
 - **纪律**：改代码先让测试红、再让全量绿；变异验证前先断言目标文本存在（见 `product/app/AGENTS.md`、`product/README.md` 的两条硬约定）。
@@ -182,7 +182,8 @@ python3 product/scripts/gen_manifest.py
 
 ## 11. 在办 / 未决（交接须知）
 
-- **并行在办（未提交）**：工作区当前有一套**"自包含本地化"实现进行中**（把提示词/知识/工具打进 App 资源、App 自启冻结 Python 网关、凭证走 Keychain、`server/` 瘦身等）。相关**未跟踪文件**：`product/local_brain_gateway/{credentials,frozen_entry,runtime}.py`、`product/scripts/{build_brain.py,brain.spec,brain-build-requirements.txt}`、`product/app/src-tauri/src/local_brain.rs`、`product/recon/{managed_bootstrap,model_credentials,runtime_auth,runtime_bundle}/`；**已改动未提交**：`gateway.py`/`models.py`/`local_admin.py`/`local_api.py`、`app/src-tauri/{lib.rs,ai.rs,tauri.conf.json}`、`ol_bootstrap.js`、`install_app.sh`/`prepare_dist.sh` 等；方案文档 `design/architecture/OpenLumind客户端本地化与联网搜索执行方案.md`。**这批东西状态未定，接手前先 `git status` 看清、别与既有逻辑冲突。**
+- **本轮已收口（云端内容接入 + P0–P4，commit `40cd939`）**：云端 26 域知识已接入运行时（docker `/health` `knowledge_chunks`=2046，冻结包同口径）；工具目录 86=45 schema + 41 定性；技能核清「客户端 220 真技能 / 产品接 71 / 151 已登记缺口」；云端版本基线 + 三条离线守卫。详见 `design/status/session_log_2026-12-01_knowledge_wiring.md`。
+- **仍留（未做，非阻塞）**：① 冻结 `.app` 字节包未实际重建（需 PyInstaller/Rust 工具链 + 会动安装态），资源管线已用 `collect_resources`/`runtime_bundle` 验证；② 151 个技能正文未导入（见 `product/recon/skills2/SKILL_POLICY.md`）；③ 23 个编排工具定性为「本地 agent loop 替代」，未本地实现；④ 历史版本二进制 32 tag 未下。
 - **CAP（永久封顶，11 项，单列不计分母）**：`agent_pay/agent_wallet/agent_mail/mid_system/chat_dialect/upstream_shape`（云语义）、`tee`（SGX/TEE）、`mobile*`（环境，暂缓）。理由见 `CAPABILITY_MATRIX.md`。
 - **云端未取**：admin 运营 live 数据（83 端点 403，接口/算法已在 `product/server/src` 还原，缺的是生产库实时行）；推理/生成（17 端点，非资产）；历史版本二进制 32 tag（可下未全下）。
 - **已明确的下一步**：`design/status/复刻进度总览.md` 尾部"下一步" + `design/reverse/云端资产缺口_全路由对账.md`。

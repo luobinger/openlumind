@@ -1,5 +1,7 @@
 # 技能/工具到底在本地还是云端？——二进制实证
 
+> **口径勘误（2026-12-01）**：下文「tools.json 162 / prompts 21 / knowledge 65」为早期 `converged/server` 备份口径；现权威 `product/server` 为 **tools.json 144 / prompts 59 个 .txt / knowledge 69 篇·22 域**。技能「220 个」属实（客户端二进制 220 真技能、正文内嵌），但产品当前仅接入 **71** 个（策展集），其余 151 个为已登记的内容广度缺口——详见 `product/recon/skills2/SKILL_POLICY.md` 与 `client_skill_manifest.json`。
+
 > 方法：直接扫 `Mr. Day One` 0.14.31 二进制与其内嵌命令表；对照 `converged/server` 真源。所有数字均为本轮实测。
 
 ## 结论（一句话）

@@ -50,6 +50,7 @@ ok(len(with_skill) == 71, f"每个都有 SKILL.md = {len(with_skill)} (==71)")
 man = json.loads(MANIFEST.read_text(encoding="utf-8"))
 client_names = set(s["name"] for s in man["skills"])
 print("== 2. 权威清单（客户端二进制）==")
+ok((HERE / "SKILL_POLICY.md").is_file(), "技能策略决策件 SKILL_POLICY.md 存在（71 受支持 / 151 已登记缺口）")
 ok(man["count"] == 220 and len(client_names) == 220, f"client skills = {len(client_names)} (==220)")
 ok(all(s.get("description") is not None for s in man["skills"]), "每条都带 description 字段")
 

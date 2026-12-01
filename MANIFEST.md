@@ -1,6 +1,6 @@
 # MANIFEST — 全量文件清单（自动生成，勿手改）
 
-> 生成 2026-12-01T12:02:17 · git 跟踪 **3932** 个文件 · 未跟踪/在办 **15** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
+> 生成 2026-12-01T14:44:32 · git 跟踪 **4122** 个文件 · 未跟踪/在办 **4** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
 
 
 ## A. 按目录分组（git 跟踪文件数 / 体量）
@@ -10,45 +10,45 @@
 | `.github` | 2 | 19 KiB |
 | `.playwright-cli` | 24 | 18 KiB |
 | `design/README.md` | 1 | 8 KiB |
-| `design/architecture` | 10 | 51 KiB |
+| `design/architecture` | 10 | 54 KiB |
 | `design/casebook` | 278 | 4071 KiB |
 | `design/ops` | 3 | 16 KiB |
-| `design/reverse` | 29 | 133 KiB |
-| `design/status` | 25 | 7104 KiB |
+| `design/reverse` | 29 | 134 KiB |
+| `design/status` | 26 | 7111 KiB |
 | `product/.dockerignore` | 1 | 0 KiB |
 | `product/README.md` | 1 | 4 KiB |
-| `product/app` | 976 | 30061 KiB |
+| `product/app` | 977 | 30070 KiB |
 | `product/docker` | 2 | 2 KiB |
 | `product/ide` | 1 | 36 KiB |
-| `product/local_brain_gateway` | 1080 | 9031 KiB |
+| `product/local_brain_gateway` | 1116 | 9433 KiB |
 | `product/logo` | 111 | 8603 KiB |
 | `product/openlumind_browser` | 11 | 42 KiB |
 | `product/openlumind_core` | 5 | 25 KiB |
-| `product/recon` | 782 | 119030 KiB |
+| `product/recon` | 802 | 119172 KiB |
 | `product/runtime` | 2 | 1 KiB |
-| `product/scripts` | 30 | 109 KiB |
-| `product/server` | 544 | 13784 KiB |
+| `product/scripts` | 37 | 135 KiB |
+| `product/server` | 669 | 15412 KiB |
 | `reference` | 5 | 281560 KiB |
-| `（根目录文件）` | 9 | 317 KiB |
+| `（根目录文件）` | 9 | 329 KiB |
 
 ## B. 按扩展名（git 跟踪）
 
 | 扩展名 | 数量 |
 |---|---:|
-| `.md` | 1025 |
+| `.md` | 1154 |
 | `.js` | 570 |
-| `.py` | 314 |
+| `.py` | 335 |
 | `.mjs` | 284 |
-| `.json` | 219 |
+| `.json` | 225 |
 | `.png` | 202 |
-| `.rs` | 174 |
+| `.rs` | 175 |
 | `.svg` | 168 |
 | `.tsx` | 141 |
 | `.xsd` | 117 |
+| `.txt` | 116 |
 | `.sql` | 105 |
 | `.woff2` | 96 |
-| `.txt` | 89 |
-| `(none)` | 68 |
+| `(none)` | 71 |
 | `.css` | 52 |
 | `.sh` | 42 |
 | `.woff` | 40 |
@@ -69,10 +69,12 @@
 | `.example` | 3 |
 | `.jsonl` | 2 |
 | `.mirror` | 2 |
+| `.cjs` | 2 |
 | `.log` | 1 |
 | `.plist` | 1 |
 | `.pdf` | 1 |
 | `.der` | 1 |
+| `.spec` | 1 |
 | `.swift` | 1 |
 | `.postgres` | 1 |
 | `.tsbuildinfo` | 1 |
@@ -92,7 +94,7 @@
 
 ```
     18167  .github/workflows/ide-package.yml
-     1367  .github/workflows/recon-offline.yml
+     1708  .github/workflows/recon-offline.yml
 ```
 
 ### .gitignore/  (1 files)
@@ -133,13 +135,13 @@
 ### INDEX.md/  (1 files)
 
 ```
-    20706  INDEX.md
+    21049  INDEX.md
 ```
 
 ### MANIFEST.md/  (1 files)
 
 ```
-   292673  MANIFEST.md
+   304877  MANIFEST.md
 ```
 
 ### PRODUCT.md/  (1 files)
@@ -160,13 +162,13 @@
       385  build_app.sh
 ```
 
-### design/  (346 files)
+### design/  (347 files)
 
 ```
      8050  design/README.md
       780  design/architecture/OpenLumind浏览器桥.md
      6600  design/architecture/OpenLumind自定义模型模块设计.md
-     2842  design/architecture/冻结论_自包含网关需打包v3提示词与71技能.md
+     5224  design/architecture/冻结论_自包含网关需打包v3提示词与71技能.md
      4241  design/architecture/大脑本地化解决方案.md
      3721  design/architecture/官方模式定义_0.14.31.md
     13470  design/architecture/提示词装配升级_0.14.7到0.14.31v3.md
@@ -470,15 +472,15 @@
      3781  design/reverse/providerMode_custom_验证结论.md
      2509  design/reverse/secret_vault_逆向.md
      1546  design/reverse/session_registry_逆向.md
-     7586  design/reverse/云端资产缺口_全路由对账.md
-     3229  design/reverse/云端资产获取_结果与用法.md
+     8009  design/reverse/云端资产缺口_全路由对账.md
+     3777  design/reverse/云端资产获取_结果与用法.md
      5477  design/reverse/会员与自定义模型对提示词注入的影响_结论.md
      3999  design/reverse/加密强度评估_军规级.md
      7066  design/reverse/四项收口_worklog队列_响应字段_标题_配额.md
      6215  design/reverse/复刻作战地图.md
      3122  design/reverse/客户端逆向_范围与工作计划.md
      3149  design/reverse/当前客户端0.14.31_提示词路径核查.md
-     3310  design/reverse/技能与工具_本地vs云端_证据.md
+     3817  design/reverse/技能与工具_本地vs云端_证据.md
      3221  design/reverse/新增源码_0908_v0.4.14_评估.md
      4801  design/reverse/端点面_客户端调用清单与兜底审计.md
      8349  design/reverse/运行态契约_真实客户端抓包.md
@@ -503,9 +505,10 @@
      1651  design/status/handoff_逆向.md
     10884  design/status/session_log_2026-11-30_OpenLumind.md
     11571  design/status/session_log_2026-12-01_OpenLumind.md
+     4589  design/status/session_log_2026-12-01_knowledge_wiring.md
      7821  design/status/session_log_2026-12-01_round2.md
     10659  design/status/window_acceptance_2026-12-01.md
-    27563  design/status/复刻进度总览.md
+    29874  design/status/复刻进度总览.md
      2729  design/status/构建与运行状态.md
     41200  design/status/模块缺口_状态与验证.md
      5067  design/status/运行态V3验证.md
@@ -523,10 +526,10 @@
       262  openlumind.sh
 ```
 
-### product/  (3546 files)
+### product/  (3735 files)
 
 ```
-      397  product/.dockerignore
+      436  product/.dockerignore
      3763  product/README.md
       365  product/app/.cargo/config.toml
       996  product/app/.claude/launch.json
@@ -786,6 +789,7 @@
    281653  product/app/src-tauri/src/knowledge.rs
     32850  product/app/src-tauri/src/lib.rs
     11634  product/app/src-tauri/src/lint.rs
+     8192  product/app/src-tauri/src/local_brain.rs
      5907  product/app/src-tauri/src/local_crypto.rs
    101013  product/app/src-tauri/src/local_discovery.rs
     17794  product/app/src-tauri/src/location.rs
@@ -1261,7 +1265,7 @@
     17097  product/app/test/live-turn-stats.test.mjs
     16882  product/app/test/live-turn-status.test.mjs
      9278  product/app/test/live-watch.test.mjs
-  2549712  product/app/test/logic.test.mjs
+  2550099  product/app/test/logic.test.mjs
   2355640  product/app/test/logic.test.mjs.mirror
     10886  product/app/test/loop-forced-continue.test.mjs
     11406  product/app/test/lsp-autostart.test.mjs
@@ -1381,7 +1385,7 @@
     12996  product/app/test/tool-contract-sweep.test.mjs
      7443  product/app/test/tool-discovery.test.mjs
      9313  product/app/test/tool-experience.test.mjs
-    17046  product/app/test/tool-guides-drift.test.mjs
+    17201  product/app/test/tool-guides-drift.test.mjs
      3973  product/app/test/tool-icons-coverage.test.mjs
     20117  product/app/test/tool-output.test.mjs
      5761  product/app/test/tool-pairing.test.mjs
@@ -1505,10 +1509,10 @@
       682  product/app/website/tsconfig.json
      1095  product/app/website/vite.config.ts
       135  product/docker/.dockerignore
-     1432  product/docker/local_brain/Dockerfile
+     1738  product/docker/local_brain/Dockerfile
     36602  product/ide/website/src/lib/mse.ts
      1451  product/local_brain_gateway/README.md
-    28461  product/local_brain_gateway/brain.py
+    29324  product/local_brain_gateway/brain.py
      5604  product/local_brain_gateway/bundled_skills/README.md
       768  product/local_brain_gateway/bundled_skills/adaptive/.mrdayone-skill.json
     11357  product/local_brain_gateway/bundled_skills/adaptive/LICENSE.txt
@@ -2567,20 +2571,56 @@
     15966  product/local_brain_gateway/bundled_skills/xlsx/scripts/office/validators/pptx.py
     11231  product/local_brain_gateway/bundled_skills/xlsx/scripts/office/validators/redlining.py
     10670  product/local_brain_gateway/bundled_skills/xlsx/scripts/recalc.py
+     2895  product/local_brain_gateway/credentials.py
      4809  product/local_brain_gateway/e2e_test.py
-    27994  product/local_brain_gateway/gateway.py
-     4811  product/local_brain_gateway/knowledge.py
+     3803  product/local_brain_gateway/frozen_entry.py
+    27227  product/local_brain_gateway/gateway.py
+     5567  product/local_brain_gateway/knowledge.py
     14284  product/local_brain_gateway/lc1.py
      6979  product/local_brain_gateway/lc1tool.py
+     1065  product/local_brain_gateway/legacy_resources/LICENSE
+      868  product/local_brain_gateway/legacy_resources/README.md
+     2864  product/local_brain_gateway/legacy_resources/SHA256SUMS
+    43537  product/local_brain_gateway/legacy_resources/knowledge/database/schema-and-queries.md
+    12911  product/local_brain_gateway/legacy_resources/knowledge/michael-design/enterprise-standard.md
+     3342  product/local_brain_gateway/legacy_resources/prompts/agent_automation.txt
+     2434  product/local_brain_gateway/legacy_resources/prompts/agent_collaboration.txt
+     6971  product/local_brain_gateway/legacy_resources/prompts/agent_core.txt
+    13736  product/local_brain_gateway/legacy_resources/prompts/agent_engineering.txt
+     8064  product/local_brain_gateway/legacy_resources/prompts/agent_research.txt
+     7694  product/local_brain_gateway/legacy_resources/prompts/answer_quality.txt
+     2008  product/local_brain_gateway/legacy_resources/prompts/chat.txt
+     9319  product/local_brain_gateway/legacy_resources/prompts/defect_hunting.txt
+     3478  product/local_brain_gateway/legacy_resources/prompts/design_components.txt
+     2225  product/local_brain_gateway/legacy_resources/prompts/design_content.txt
+     5716  product/local_brain_gateway/legacy_resources/prompts/design_core.txt
+      842  product/local_brain_gateway/legacy_resources/prompts/design_data.txt
+     1540  product/local_brain_gateway/legacy_resources/prompts/design_engineering.txt
+      872  product/local_brain_gateway/legacy_resources/prompts/design_implementation.txt
+     1681  product/local_brain_gateway/legacy_resources/prompts/design_motion.txt
+     1517  product/local_brain_gateway/legacy_resources/prompts/design_scaffold.txt
+     5072  product/local_brain_gateway/legacy_resources/prompts/design_tokens.txt
+     2230  product/local_brain_gateway/legacy_resources/prompts/design_verification.txt
+     2395  product/local_brain_gateway/legacy_resources/prompts/explorer.txt
+     3630  product/local_brain_gateway/legacy_resources/prompts/git_guide.txt
+     4275  product/local_brain_gateway/legacy_resources/prompts/plan.txt
+     1303  product/local_brain_gateway/legacy_resources/prompts/prompt_graph.json
+     2818  product/local_brain_gateway/legacy_resources/prompts/reasoning.txt
+     4239  product/local_brain_gateway/legacy_resources/prompts/reviewer.txt
+     4197  product/local_brain_gateway/legacy_resources/prompts/subagent_system.txt
+   225388  product/local_brain_gateway/legacy_resources/prompts/tools.json
+     5642  product/local_brain_gateway/legacy_resources/prompts/truthfulness.txt
+     4988  product/local_brain_gateway/legacy_resources/prompts/worker_system.txt
      2149  product/local_brain_gateway/local_admin.py
-    13200  product/local_brain_gateway/local_api.py
-     5040  product/local_brain_gateway/local_skills.py
+    14928  product/local_brain_gateway/local_api.py
+     4680  product/local_brain_gateway/local_skills.py
      3335  product/local_brain_gateway/make_readable.py
     12000  product/local_brain_gateway/models.py
      6289  product/local_brain_gateway/mse_server.py
-    17926  product/local_brain_gateway/prompt_graph_v3.py
+    18064  product/local_brain_gateway/prompt_graph_v3.py
        43  product/local_brain_gateway/requirements.txt
      1750  product/local_brain_gateway/run_local.sh
+     3192  product/local_brain_gateway/runtime.py
      2235  product/local_brain_gateway/smoke_local.py
      8319  product/local_brain_gateway/test_brain.py
      4348  product/local_brain_gateway/test_lc1.py
@@ -2727,7 +2767,7 @@
      1151  product/recon/avatar_cache/test_avatar_cache.py
      8908  product/recon/bootstrap2/test_bootstrap.py
      1591  product/recon/brand2/test_brand.py
-     9880  product/recon/browser_ext/mock_harness.mjs
+    10197  product/recon/browser_ext/mock_harness.mjs
      5346  product/recon/browser_ext/nm_client.py
       455  product/recon/browser_ext/test_openlumind_native_host.py
      4957  product/recon/browser_v3/ready.py
@@ -2738,6 +2778,7 @@
      6532  product/recon/capture2/test_capture_mw.py
      2598  product/recon/clipboard/clipboard_files.py
      1703  product/recon/clipboard/test_clipboard_files.py
+     3958  product/recon/cloudbaseline/test_baseline.py
      1938  product/recon/computer_lock2/computer_lock.py
      1667  product/recon/computer_lock2/test_computer_lock.py
      1453  product/recon/crash_log/crash_log.py
@@ -3388,13 +3429,21 @@
      4117  product/recon/handoff/test_handoff.py
      2718  product/recon/human_input/human_input.py
      2002  product/recon/human_input/test_human_input.py
+     3317  product/recon/knowledge2/test_knowledge_endpoint.py
+     4299  product/recon/knowledge2/test_knowledge_wiring.py
     11127  product/recon/localapi2/test_local_api_shapes.py
+     4473  product/recon/managed_bootstrap/bundle_store.cjs
+     3525  product/recon/managed_bootstrap/patch_managed_models.py
+     1166  product/recon/managed_bootstrap/test_bundle_store.py
+    12068  product/recon/managed_bootstrap/test_managed.cjs
      6660  product/recon/media2/media2.py
      3265  product/recon/media2/test_media2.py
      5384  product/recon/mirror2/mirror2.py
      3326  product/recon/mirror2/test_mirror2.py
      5462  product/recon/misc2/misc2.py
      2901  product/recon/misc2/test_misc2.py
+     2008  product/recon/model_credentials/mutation_check.py
+    15285  product/recon/model_credentials/test_model_credentials.py
      2951  product/recon/mse/mse_client.py
      1077  product/recon/mse/mse_derive.py
      2146  product/recon/mse/mse_envelope.py
@@ -3428,8 +3477,9 @@
     80123  product/recon/official_site/sitemap.xml
     22859  product/recon/official_site/urls.txt
     31950  product/recon/official_site/v0.14.31_spec.txt
+     1948  product/recon/prompts_v3/test_assemble_keys.py
      9368  product/recon/prompts_v3/test_prompt_graph_v3.py
-     1038  product/recon/prompts_v3/test_rust_oracle_parity.py
+     1003  product/recon/prompts_v3/test_rust_oracle_parity.py
      3689  product/recon/prompts_v3/test_tools_v3.py
      2616  product/recon/protocol/content_length_frame.py
      9987  product/recon/protocol/protocol_anthropic.py
@@ -3458,12 +3508,20 @@
      2143  product/recon/repos/repos.py
      2762  product/recon/repos/test_repos.py
      1376  product/recon/run_all.sh
-     2825  product/recon/run_offline.sh
+     3175  product/recon/run_offline.sh
+     1468  product/recon/runtime_auth/mutation_check.py
+     5138  product/recon/runtime_auth/test_runtime_auth.py
+       26  product/recon/runtime_bundle/.gitignore
+     6845  product/recon/runtime_bundle/smoke_frozen.py
+     4891  product/recon/runtime_bundle/test_resources.py
      3731  product/recon/secret_vault/secret_vault.py
      2191  product/recon/secret_vault/test_secret_vault.py
      2443  product/recon/shell_env/shell_env.py
      2640  product/recon/shell_env/test_shell_env.py
+     2192  product/recon/skills2/SKILL_POLICY.md
+    51209  product/recon/skills2/client_skill_manifest.json
      2751  product/recon/skills2/test_bundled_skills.py
+     3484  product/recon/skills2/test_skill_inventory.py
      1098  product/recon/static_site/static_site.py
      1331  product/recon/static_site/test_static_site.py
      6159  product/recon/store2/store2.py
@@ -3492,6 +3550,8 @@
      3510  product/recon/tabular/test_tabular.py
       887  product/recon/text_encoding/test_text_encoding.py
      1451  product/recon/text_encoding/text_encoding.py
+    14411  product/recon/toolscatalog2/catalog_reconciliation.json
+     3648  product/recon/toolscatalog2/test_catalog_coverage.py
      4585  product/recon/ui_clone2/test_ui_clone.py
     11024  product/recon/ui_clone2/ui_clone.py
      4328  product/recon/web_scaffold2/test_web_scaffold.py
@@ -3499,12 +3559,17 @@
       185  product/runtime/local_brain/mse_static_key.der
       355  product/runtime/local_brain/skills/local-offline/SKILL.md
      7352  product/scripts/audit_client_endpoints.py
+     2556  product/scripts/audit_client_skills.py
+      741  product/scripts/brain-build-requirements.txt
+     1347  product/scripts/brain.spec
      1052  product/scripts/browser_ctl.py
      6012  product/scripts/browser_v3_evidence.py
      4189  product/scripts/browser_v3_roundtrip.py
+    11053  product/scripts/build_brain.py
      2597  product/scripts/build_source_frontend.sh
      3415  product/scripts/chrome_ext_load.py
      6450  product/scripts/client_state.py
+      390  product/scripts/cloud_content_baseline.json
      8814  product/scripts/decode_client_strings.py
      2547  product/scripts/deploy_gateway_head.sh
      1324  product/scripts/docker_gateway.sh
@@ -3513,12 +3578,14 @@
      3322  product/scripts/gen_manifest.py
      2709  product/scripts/gen_openlumind_extension.py
      2525  product/scripts/handoff_live_probe.py
+     5758  product/scripts/import_cloud_knowledge.py
      3416  product/scripts/install_app.sh
      1909  product/scripts/install_browser_bridge.py
      4713  product/scripts/isolate_identity.py
      2193  product/scripts/modelctl.py
      3103  product/scripts/point_app_to_local.py
      3406  product/scripts/prepare_dist.sh
+     4802  product/scripts/probe_cloud_content.py
      3410  product/scripts/probe_remote.py
      2666  product/scripts/prompt_v3_oracle/Cargo.lock
       145  product/scripts/prompt_v3_oracle/Cargo.toml
@@ -3733,9 +3800,11 @@
      4165  product/server/gated-deploy.sh
      2180  product/server/geoip-update.sh
      8076  product/server/install-nginx.sh
+     4463  product/server/knowledge/_cloud_knowledge_manifest.json
    104713  product/server/knowledge/_zh_terms.json
     45931  product/server/knowledge/backend-api/api-design.md
      2100  product/server/knowledge/backend-api/auth-patterns.md
+     8725  product/server/knowledge/backend-api/delivery-red-lines.md
      2565  product/server/knowledge/backend-api/error-handling.md
      2667  product/server/knowledge/backend-api/microservices.md
      9152  product/server/knowledge/blockchain/smart-contracts-and-defi.md
@@ -3776,6 +3845,129 @@
    821360  product/server/knowledge/michael-design/sites-landing-pages.md
    213690  product/server/knowledge/michael-design/sites-saas-ai.md
      4735  product/server/knowledge/mobile/ios-android.md
+      807  product/server/knowledge/mrdayone/account.en.md
+      807  product/server/knowledge/mrdayone/account.zh.md
+    15877  product/server/knowledge/mrdayone/agent-modes.en.md
+    13907  product/server/knowledge/mrdayone/agent-modes.zh.md
+     9251  product/server/knowledge/mrdayone/api-keys.en.md
+     8677  product/server/knowledge/mrdayone/api-keys.zh.md
+     9837  product/server/knowledge/mrdayone/appearance.en.md
+     8961  product/server/knowledge/mrdayone/appearance.zh.md
+    35173  product/server/knowledge/mrdayone/approvals.en.md
+    31690  product/server/knowledge/mrdayone/approvals.zh.md
+    16843  product/server/knowledge/mrdayone/assistant.en.md
+    14657  product/server/knowledge/mrdayone/assistant.zh.md
+     7214  product/server/knowledge/mrdayone/at-mentions.en.md
+     6690  product/server/knowledge/mrdayone/at-mentions.zh.md
+    15759  product/server/knowledge/mrdayone/billing.en.md
+    14374  product/server/knowledge/mrdayone/billing.zh.md
+    24244  product/server/knowledge/mrdayone/browser.en.md
+    22119  product/server/knowledge/mrdayone/browser.zh.md
+     6491  product/server/knowledge/mrdayone/capture.en.md
+     5609  product/server/knowledge/mrdayone/capture.zh.md
+    28626  product/server/knowledge/mrdayone/computer-use.en.md
+    25307  product/server/knowledge/mrdayone/computer-use.zh.md
+    13825  product/server/knowledge/mrdayone/dashboard.en.md
+    12604  product/server/knowledge/mrdayone/dashboard.zh.md
+     5943  product/server/knowledge/mrdayone/data-pages.en.md
+     5640  product/server/knowledge/mrdayone/data-pages.zh.md
+     7917  product/server/knowledge/mrdayone/database.en.md
+     7215  product/server/knowledge/mrdayone/database.zh.md
+     7877  product/server/knowledge/mrdayone/design-canvas.en.md
+     7021  product/server/knowledge/mrdayone/design-canvas.zh.md
+     7086  product/server/knowledge/mrdayone/devices.en.md
+     6773  product/server/knowledge/mrdayone/devices.zh.md
+     8451  product/server/knowledge/mrdayone/editing.en.md
+     8040  product/server/knowledge/mrdayone/editing.zh.md
+    10525  product/server/knowledge/mrdayone/extensions.en.md
+     9592  product/server/knowledge/mrdayone/extensions.zh.md
+    12186  product/server/knowledge/mrdayone/git.en.md
+    11373  product/server/knowledge/mrdayone/git.zh.md
+    20288  product/server/knowledge/mrdayone/glossary.en.md
+    18230  product/server/knowledge/mrdayone/glossary.zh.md
+     9295  product/server/knowledge/mrdayone/hooks.en.md
+     8638  product/server/knowledge/mrdayone/hooks.zh.md
+    10683  product/server/knowledge/mrdayone/images.en.md
+     9117  product/server/knowledge/mrdayone/images.zh.md
+    12745  product/server/knowledge/mrdayone/install.en.md
+    12035  product/server/knowledge/mrdayone/install.zh.md
+     5369  product/server/knowledge/mrdayone/integrations.en.md
+     5091  product/server/knowledge/mrdayone/integrations.zh.md
+     7363  product/server/knowledge/mrdayone/introduction.en.md
+     6954  product/server/knowledge/mrdayone/introduction.zh.md
+     8622  product/server/knowledge/mrdayone/living-docs.en.md
+     8059  product/server/knowledge/mrdayone/living-docs.zh.md
+    13963  product/server/knowledge/mrdayone/mcp.en.md
+    12193  product/server/knowledge/mrdayone/mcp.zh.md
+    17934  product/server/knowledge/mrdayone/memory.en.md
+    16060  product/server/knowledge/mrdayone/memory.zh.md
+    28989  product/server/knowledge/mrdayone/models.en.md
+    25149  product/server/knowledge/mrdayone/models.zh.md
+    20163  product/server/knowledge/mrdayone/office-files.en.md
+    17753  product/server/knowledge/mrdayone/office-files.zh.md
+    15161  product/server/knowledge/mrdayone/other-devices.en.md
+    13030  product/server/knowledge/mrdayone/other-devices.zh.md
+     2892  product/server/knowledge/mrdayone/personal-assistant.en.md
+     2651  product/server/knowledge/mrdayone/personal-assistant.zh.md
+     8484  product/server/knowledge/mrdayone/phone-simulator.en.md
+     7600  product/server/knowledge/mrdayone/phone-simulator.zh.md
+    18002  product/server/knowledge/mrdayone/preview.en.md
+    16711  product/server/knowledge/mrdayone/preview.zh.md
+    28492  product/server/knowledge/mrdayone/privacy.en.md
+    24824  product/server/knowledge/mrdayone/privacy.zh.md
+    12097  product/server/knowledge/mrdayone/projects.en.md
+    11538  product/server/knowledge/mrdayone/projects.zh.md
+     6042  product/server/knowledge/mrdayone/quickstart.en.md
+     5478  product/server/knowledge/mrdayone/quickstart.zh.md
+     7291  product/server/knowledge/mrdayone/referral.en.md
+     6413  product/server/knowledge/mrdayone/referral.zh.md
+     9806  product/server/knowledge/mrdayone/run-output.en.md
+     9210  product/server/knowledge/mrdayone/run-output.zh.md
+     8878  product/server/knowledge/mrdayone/scheduled-tasks.en.md
+     8079  product/server/knowledge/mrdayone/scheduled-tasks.zh.md
+     9709  product/server/knowledge/mrdayone/search-navigation.en.md
+     8973  product/server/knowledge/mrdayone/search-navigation.zh.md
+     9606  product/server/knowledge/mrdayone/sessions.en.md
+     8866  product/server/knowledge/mrdayone/sessions.zh.md
+    41781  product/server/knowledge/mrdayone/settings.en.md
+    37662  product/server/knowledge/mrdayone/settings.zh.md
+    11979  product/server/knowledge/mrdayone/shortcuts.en.md
+    11376  product/server/knowledge/mrdayone/shortcuts.zh.md
+    11854  product/server/knowledge/mrdayone/sign-in.en.md
+    10806  product/server/knowledge/mrdayone/sign-in.zh.md
+     8339  product/server/knowledge/mrdayone/site-login.en.md
+     6993  product/server/knowledge/mrdayone/site-login.zh.md
+     9230  product/server/knowledge/mrdayone/skeleton.en.md
+     8228  product/server/knowledge/mrdayone/skeleton.zh.md
+    18216  product/server/knowledge/mrdayone/skills.en.md
+    16862  product/server/knowledge/mrdayone/skills.zh.md
+    15063  product/server/knowledge/mrdayone/slides.en.md
+    14016  product/server/knowledge/mrdayone/slides.zh.md
+     3588  product/server/knowledge/mrdayone/social-posts.en.md
+     3139  product/server/knowledge/mrdayone/social-posts.zh.md
+    12001  product/server/knowledge/mrdayone/stop-steer-recover.en.md
+    10517  product/server/knowledge/mrdayone/stop-steer-recover.zh.md
+    13035  product/server/knowledge/mrdayone/task-center.en.md
+    11006  product/server/knowledge/mrdayone/task-center.zh.md
+     3667  product/server/knowledge/mrdayone/teach.en.md
+     3585  product/server/knowledge/mrdayone/teach.zh.md
+     5844  product/server/knowledge/mrdayone/team-view.en.md
+     5360  product/server/knowledge/mrdayone/team-view.zh.md
+    15275  product/server/knowledge/mrdayone/terminal.en.md
+    13692  product/server/knowledge/mrdayone/terminal.zh.md
+    29306  product/server/knowledge/mrdayone/tools.en.md
+    26516  product/server/knowledge/mrdayone/tools.zh.md
+    14359  product/server/knowledge/mrdayone/tour.en.md
+    12965  product/server/knowledge/mrdayone/tour.zh.md
+    29310  product/server/knowledge/mrdayone/troubleshooting.en.md
+    25682  product/server/knowledge/mrdayone/troubleshooting.zh.md
+    25069  product/server/knowledge/mrdayone/watch-it-work.en.md
+    22446  product/server/knowledge/mrdayone/watch-it-work.zh.md
+     9958  product/server/knowledge/mrdayone/website.en.md
+     9166  product/server/knowledge/mrdayone/website.zh.md
+    35383  product/server/knowledge/office-excel/office-excel.md
+    48713  product/server/knowledge/office-ppt/office-ppt.md
+    22866  product/server/knowledge/office-word/office-word.md
      3078  product/server/knowledge/penetration-testing/methodology-and-scope.md
      3217  product/server/knowledge/penetration-testing/network-and-services.md
      3476  product/server/knowledge/penetration-testing/passwords-and-postexploit.md
@@ -4093,19 +4285,8 @@
 ## D. 未跟踪 / 在办（工作区存在但未版本化）
 
 ```
-       96  .mrdayone/
+      128  .mrdayone/
     17251  design/architecture/OpenLumind客户端本地化与联网搜索执行方案.md
      6483  design/status/handoff_2026-12-01_local-client-runtime.md
-     8192  product/app/src-tauri/src/local_brain.rs
-     2895  product/local_brain_gateway/credentials.py
-     3496  product/local_brain_gateway/frozen_entry.py
-     3192  product/local_brain_gateway/runtime.py
-      224  product/recon/managed_bootstrap/
-      160  product/recon/model_credentials/
-      160  product/recon/runtime_auth/
-      288  product/recon/runtime_bundle/
-      741  product/scripts/brain-build-requirements.txt
-     1347  product/scripts/brain.spec
-     7804  product/scripts/build_brain.py
      1280  reference/open-vetta/
 ```
