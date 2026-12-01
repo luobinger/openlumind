@@ -1,0 +1,193 @@
+# INDEX — OpenLumind 项目全貌索引（给接手的 agent / 工程师）
+
+> **这份文件是什么**：整个仓库的「总地图 + 清单索引 + 交接说明」。目标是让新接手的 agent（codex、claude code 等）**只读这一份就能知道项目是什么、东西都在哪、怎么跑、从哪开工、哪些坑别踩**。逐文件的完整清单在同目录的 [MANIFEST.md](MANIFEST.md)（自动生成）。
+> **维护**：结构或目录有大变动时更新本文件；文件增删后重跑 `python3 product/scripts/gen_manifest.py` 刷新 MANIFEST。
+
+---
+
+## 0. 30 秒速览
+
+- **项目**：OpenLumind —— 把云端 AI IDE「Mr. Day One（`ai.devin.ide` 0.14.31）」**完整复刻成一个本地、自带模型、可脱离官方云独立运行的等价客户端**。旧源码（0.14.7）为基座，靠逆向 0.14.31 补齐能力。
+- **形态**：Tauri v2 桌面客户端（`product/app`）+ 本地「大脑」网关（`product/local_brain_gateway`，FastAPI，复刻云端 `assemble_into`）+ 逆向重建物与守卫测试（`product/recon`）。
+- **现状（覆盖度）**：125 个官方模块中 **V3=6 / V2=108 / V1=0 / CAP=11 / ???=0**，加权等价度 **85.8%**（矩阵由 `product/openlumind_core/recount.py` 从证据复算）。
+- **测试**：`bash product/recon/run_all.sh` 上次全绿快照 **96 文件 / 398 断言 / 19 node = 417**；离线子集 `run_offline.sh`（停网关可跑，CI 用）。当前 recon 目录有 **101 个 `test_*.py`**（多出的在办批次见 §11）。
+- **运行**：网关 `127.0.0.1:8787`（`docker compose up -d local-brain`）；客户端 `~/Applications/OpenLumind.app`（bundle `ai.openlumind`）。
+
+**新 agent 建议阅读顺序**：本文件 → [product/app/AGENTS.md](product/app/AGENTS.md)（"这个项目怎么写代码"的行为规矩）→ [PRODUCT.md](PRODUCT.md) → [design/status/复刻进度总览.md](design/status/复刻进度总览.md)（现状）→ [product/openlumind_core/CAPABILITY_MATRIX.md](product/openlumind_core/CAPABILITY_MATRIX.md)（模块账本）→ [design/casebook/hypotheses.md](design/casebook/hypotheses.md)（结论凭什么）。
+
+---
+
+## 1. 怎么快速开工（命令速查）
+
+```bash
+# 全量守卫测试（仓库根执行）
+bash product/recon/run_all.sh
+# 不依赖运行态的子集（CI 跑它；停网关也能过）
+bash product/recon/run_offline.sh
+# 覆盖度复算（矩阵由它生成，别手改）
+python3 product/openlumind_core/recount.py            # 概要
+python3 product/openlumind_core/recount.py --markdown # 重生 CAPABILITY_MATRIX.md
+
+# 本地大脑网关：容器（推荐常驻）/ 宿主直跑
+docker compose up -d local-brain
+bash product/local_brain_gateway/run_local.sh
+# 让 app/dist 可构建（四补丁 + bootstrap + 校验，幂等）
+bash product/scripts/prepare_dist.sh            # --check 只校验
+# 客户端构建 / 运行
+bash build_app.sh && bash run_app.sh
+
+# 单个模块测试示例
+product/local_brain_gateway/.venv/bin/python product/recon/localapi2/test_local_api_shapes.py
+# 刷新文件清单
+python3 product/scripts/gen_manifest.py
+```
+
+顶层入口文件：`PRODUCT.md`（产品定义）、`README.md`（目录说明）、`build_app.sh` / `run_app.sh` / `openlumind.sh`（构建/跑客户端/跑网关）、`docker-compose.yml`（网关容器，唯一入口）。CI：`.github/workflows/recon-offline.yml`（离线测试）、`ide-package.yml`。
+
+---
+
+## 2. 目录总图（三区 + 体量）
+
+判据（根 [README.md](README.md)）：**能跑/被加载 → `product/`；解释为什么、证据 → `design/`；别人的原件 → `reference/`。**
+
+```
+10.openlumind/                 (~12–13 GB 在盘，多为 gitignore 的构建产物)
+├── INDEX.md                   ← 本文件（总索引）
+├── MANIFEST.md                ← 全量文件清单（自动生成）
+├── PRODUCT.md / README.md     ← 产品定义 / 目录说明
+├── build_app.sh run_app.sh openlumind.sh docker-compose.yml
+├── product/        项目内容（可运行）            ← 主体
+├── design/         设计与证据（文档）            ~5.5 MB
+├── reference/      样本参考（官方发行包，只读）  275 MB
+└── .github/        CI
+```
+
+各顶层目录体量（在盘，含 gitignore 产物）：`product/app` 12G（`target/` 11G 构建缓存 + `node_modules` 688M + `dist` 53M）、`product/recon` 255M、`product/sources` 324M（原始源码基线，gitignore）、`product/local_brain_gateway` 67M（`.venv`）、`product/server` 15M、`product/logo` 8.6M、`reference/installers` 275M。
+
+---
+
+## 3. 代码清单 `product/`（可运行的内容）
+
+| 子目录 | 角色 | 关键入口 / 规模 |
+|---|---|---|
+| `app/` | 客户端本体：Tauri v2 + React。`src/`=前端源码（0.14.7 基座，290 文件）；`src-tauri/src/`=Rust 后端 **64 个模块**（命令面/IPC/本地能力）；`dist/`=官方 0.14.31 前端产物+注入补丁（运行形态，gitignore）；`dist-src/`、`build/`、`target/`、`node_modules/` 为构建产物（gitignore）。**顶层大量 `*.md`（AGENT_*.md、MULTI_AGENT_*.md、*_DIAGNOSIS.md 等）是基线仓库自带的诊断文档，不是本项目的设计文档。** `AGENTS.md` 是本仓库的编码行为规矩（必读）。 | 入口 `src-tauri/src/lib.rs`、`main.rs`；`app/test/`（前端逻辑测试） |
+| `local_brain_gateway/` | 本地「大脑」网关（FastAPI）。`gateway.py`=`/v1/*` 转发 + MSE 中间件 + 可选流量记录器；`local_api.py`=`/api/*` 本地面（登录/模型/心跳/遥测落盘/设备/知识）；`brain.py`=提示词装配 + 工具注入 + 知识 RAG + 设计蓝图/颜色契约 + 子代理人格 + 预算；`mse_server*.py`=MSE 通道（P-384 ECDH+HKDF-SHA384+AES-256-GCM）；`models.py`=自定义模型注册表（baseUrl 固定本地、上游 base/key redact）；`knowledge.py`=BM25 知识索引。依赖 `cryptography/fastapi/httpx/uvicorn`。 | `run_local.sh`；`gateway.py` |
+| `recon/` | 逆向重建物 + 守卫测试（**一个模块一个批次目录**，101 个 `test_*.py`）。含 `mse/ protocol/`（加密/线协议）、`browser_ext/ browser_v3/ handoff/`（浏览器簇）、`desktop2/ media2/ sync2/ guard2/ remote2/ git2/ git3/`（批处理簇）、`localapi2/ capture2/ stringtab2/ endpoints2/`（真实客户端契约 + 串表解码 + 端点面门禁）、`appui/`（运行态 UI 证据）。 | `run_all.sh`、`run_offline.sh` |
+| `openlumind_core/` | 能力覆盖注册表。`official_modules.txt`=125 官方模块名；`recount.py`=**从证据复算 V0–V3/CAP** 并生成矩阵；`CAPABILITY_MATRIX.md`=生成物（勿手改）；`capabilities.py`/`gen_matrix.py`=已 DEPRECATED。 | `recount.py` |
+| `openlumind_browser/` | 浏览器桥：MV3 Chrome 扩展（`extension/`）+ native messaging 宿主（`native_host.py`）。 | `native_host.py` |
+| `scripts/` | 构建/运维/取证工具（见 §3.1）。 | — |
+| `docker/` | 网关镜像定义 `local_brain/Dockerfile`。 | — |
+| `runtime/` | 网关运行态数据（gitignore）：`custom-models.json`、MSE 密钥 `mse/`+`mse_static_key.der`、`sink/`（worklog/netstats 遥测落盘）、`skills/`、`capture.jsonl`。 | — |
+| `server/` | **云端服务端全量源码**（见 §4，干净真源）。 | — |
+| `ide/website/` | 官网源码副本（对照用）。 | — |
+| `sources/` | **原始源码基线快照**（gitignore，容器 prompts/knowledge 来源，见 §4）。 | — |
+| `logo/` | 品牌资产（`01_icon`…`06_guidelines`、`_source`）。 | — |
+
+### 3.1 `product/scripts/` 工具（挑常用的）
+`gen_manifest.py`（生成本目录 MANIFEST）、`recount` 相关在 core；`prepare_dist.sh`（四补丁+bootstrap 幂等）、`install_app.sh`（装/验/回滚）、`point_app_to_local.py`、`isolate_identity.py`、`build_source_frontend.sh`、`modelctl.py`（模型注册表 CLI）、`client_state.py`（读 localStorage）、`smoke_gateway.py`（真实网关 HTTP 冒烟）、`decode_client_strings.py`（解 0.14.31 混淆串表）、`audit_client_endpoints.py`（客户端 `/api` 端点面审计）、`fetch_mrday_docs.py`（抓产品手册）、`browser_ctl.py`/`browser_v3_roundtrip.py`/`browser_v3_evidence.py`（浏览器 V3 取证）、`win_capture.swift`（窗口截图）、`fetch_build.sh`（拉历史构建）、`seed_openlumind.py`、`docker_gateway.sh`。*（`brain.spec`/`build_brain.py`/`brain-build-requirements.txt` 见 §11 在办。）*
+
+---
+
+## 4. 原始代码与样本（"别人的原件" 都交代在这）
+
+| 位置 | 是什么 | 来源/性质 | 是否进 git |
+|---|---|---|---|
+| `product/sources/Devin-Desktop-0.14.7/ide/` | **0.14.7 源码基线**（`multi-route-allocation` 分支），`app/` 由它整合而来 | 作者原始源码快照 | 否（gitignore） |
+| `product/sources/Devin-Desktop-0908/` | **0908 全套源码**（`server/` + `ide/` + `src-tauri/` + `sources/` + `crates/`），容器构建的 prompts/knowledge 来源 | 作者原始源码快照 | 否（gitignore） |
+| `product/server/` | **云端服务端全量源码**：`src/` **68 个 Rust 模块**（axum 路由 171 条）、`migrations/` **104 个 SQL**、`prompts/` **59**、`knowledge/` **69 篇**、`static/`+`account-ui/`+`admin-ui/`（设计/UI 资源）、`trellis_gen.py`（图→3D）、`music_gen.py`（MusicGen）、`nginx/`、`systemd/`、`testdata/`。**这是"云端"内容的干净真源**（比对线上 API 的权威依据）。 | 作者服务端源码 | 是（15M） |
+| `product/app/opt/michael-ide-deploy/server`、`app/server-*.patch`、`app/remote-agent`、`app/automation-framework` | 客户端仓库里自带的另一份 deploy server / 补丁 / 自动化框架（automation-server sidecar 源码） | 基线仓库自带 | 是（部分） |
+| `reference/installers/` | 官方 **0.14.31 五平台发行包**：`.dmg / .exe / AppImage / .deb / .rpm`（~275 MB），只读样本、差分来源 | 官方发行 | `.dmg` 被 ignore，其余在盘 |
+| `design/casebook/cloud/ cloud2/ cloud3/ cloud_content/` | **云端抓取资产**（见 §6.4） | 只读实测捕获 | 是 |
+
+> 关键区分：**`product/server` 是"云端逻辑/内容"的真源**（能离线重建 prompt/知识/路由）；**`product/sources` 是"客户端"的旧源码基线**；**`product/app` 是整合后的客户端本体**（旧源码 + 官方 0.14.31 前端产物）。三者别混。
+
+---
+
+## 5. 设计文档清单 `design/`（为什么这样做 + 证据）
+
+`design/README.md` 是索引。四类：
+
+**architecture/（9 篇，方案）**：`大脑本地化解决方案`、`本地化客户端构建方案`、`OpenLumind自定义模型模块设计`、`知识检索注入+子代理提示词_实现方案`、`能做到多像_一致性边界`（等价/封顶边界）、`更新应对与增量追踪`、`官方模式定义_0.14.31`、`OpenLumind浏览器桥`、`OpenLumind客户端本地化与联网搜索执行方案`（**在办方案**，见 §11）。
+
+**reverse/（29 篇，逆向结论与证据）**：总报告 `MrDayOne-RE-report`、`0.14.31_模块清单与0.14.7差分`（125 模块 backlog 硬底数）、`0.14.31复刻可行性评估`、`复刻作战地图`（版本有序 backlog）、`lc1_逆向结论与local_crypto替换`、`gateway_route_逆向`、`browser_ext_协议与重建`、`运行态契约_真实客户端抓包`、`运行时数据字典_实测`、`云端资产缺口_全路由对账`（171 路由对账）、`远端可拉取资产盘点`、`端点面_客户端调用清单与兜底审计`、`加密强度评估_军规级` 等。
+
+**ops/（3 篇，怎么装怎么跑）**：`OpenLumind本地化运行手册`、`交付说明_OpenLumind`、`发布与回滚清单`。
+
+**status/（10 篇 + evidence/，进度与交接）**：`复刻进度总览.md`（**现状主索引**）、`模块缺口_状态与验证.md`（逐模块验证）、`session_log_2026-11-30/12-01`（会话日志）、`handoff_*`（交接）、`构建与运行状态`、`运行态V3验证`、`UI验收_20261201`；`status/evidence/` 存截图与解码原始证据（`app_ui_20261201.png`、`browser_v3_*`、`decode_devices_*`、`deployed_gateway_smoke_*`）。
+
+---
+
+## 6. 内容资产（知识库 / 提示词 / 素材 / 语料 / 云端抓取）
+
+判据：**别的地方拿不到、对复刻有用的"内容"在哪。** 这些是逆向工作直接产出/依赖的素材。
+
+### 6.1 知识库（curated knowledge，BM25 RAG 的语料）
+- **本地**：`product/server/knowledge/` **69 篇 `.md`**（22 域）+ `product/sources/Devin-Desktop-0908/server/knowledge/` **65 篇**。域含 michael-design(设计系统)、security、reverse-engineering、web-frontend、data-ml… 索引靠 `local_brain_gateway/knowledge.py`（纯 BM25，无 embedding/网络）。
+- **云端对账**：云端 26 域/193 主题；本地已覆盖 21 域；缺的 124 = `mrdayone` 手册 120 + 4 杂项。
+- **已补齐**：`design/casebook/cloud_content/docs/`（**产品手册 en+zh-CN 各 61 页，122 篇 Markdown，~1.8 MB**，即 mrdayone 知识域全文）+ `cloud_content/knowledge_misc/chunks.json`（4 杂项 65 段）。
+
+### 6.2 提示词（prompts）
+- 云端**无用户导出接口**（`/api/ide-prompts` 仅 admin `?full=1` 回正文）。**权威正文在本地**：`product/server/prompts/` **59 个 `.txt`**（`agent_core.txt`/`agent.txt`/`chat.txt`/`design_*`(15)/`answer_*` 等，明文；`*@*.txt` 变体服务端加密）+ `product/sources/Devin-Desktop-0908/server/prompts/` **37 个**。云端只能取 `version=69d70cd5f636f480` + 17 个功能 flags（`design/casebook/cloud3/ide_prompts.json`）。
+
+### 6.3 素材 / 语料
+- **设计知识**：`product/server/knowledge/michael-design/` **20 篇**（调色板库 Curated Palette Library、排版配对、区块蓝图、动效、组件原语）+ 15 个 `design_*.txt` + `brain.py` 的 design 蓝图/颜色契约。
+- **文档模板目录**：云端 office 三大域 = **12,874 个模板的结构描述**（Excel 5,853 / PPT 6,420 / Word 601，含文件名/体积/结构/示例文字/主题色）；**只有描述、无原件、无下载端点**；已抽样 65 条（`cloud_content/knowledge_misc`）。
+- **代码语料库**：云端 `code_corpus` = 动态 DB（295 万行 npm/pypi/crates API 表面，按包按需生长），非静态可导。
+- **UI/字体/图标/图片**：客户端 `app/dist/assets/`（24 个 woff2 字体 KaTeX/AnthropicIcons/FusionPixel + 图标/图片）；`product/logo/`（品牌）；`product/server/{static,account-ui,admin-ui}/`（服务端 UI 资源）。
+
+### 6.4 云端抓取资产（只读实测，存 `design/casebook/`）
+- `cloud/`（早期：models/me/ide-prompts/knowledge_domains/search）
+- `cloud2/`（31 文件：logo/tools_catalog/changelog/docs/models/prices/ide_update/ide_downloads/crypto_pubkey/knowledge_search/builds_inventory…）
+- `cloud3/`（27 文件：usage/billing_catalog/referral_*/integrations/oauth_providers/code-corpus search/ide_key(脱敏)/rankings/ide_releases/云端路由分配）
+- `cloud_content/`（docs 手册 + knowledge_misc，见 §6.1）
+- 结论与来源：`design/reverse/云端资产缺口_全路由对账.md`、`design/casebook/cloud_content/README.md`。**密钥/JWT 一律脱敏，不入库。**
+
+---
+
+## 7. 逆向案例本 `design/casebook/`
+
+`case.json`（目标/证据哈希/工作假设）、`hypotheses.md`（**H-0001 … H-0038** 结论账本，每条含 Test/Status/Result）、`symbols.md`（符号表）、`timeline/`（27 个版本时间线 + `snap-v*.json` 模块快照 + `run_timeline.py`）、`notes/`、`triage/`、`cloud/`+`cloud2/`+`cloud3/`+`cloud_content/`（云端资产，见 §6.4）、`dumps/`、`extracted/`。要追"某个结论凭什么"，去 `hypotheses.md` 找 H 编号。
+
+---
+
+## 8. 测试与覆盖（怎么判断"做对没做对"）
+
+- **守卫测试**：`product/recon/*/test_*.py`（每个批次一个模块的"缺陷形状"钉子）+ `local_brain_gateway/test_lc1.py` + `recon/browser_ext/mock_harness.mjs`（node）。`run_all.sh` 汇总；上次全绿 **96 文件/398 断言/19 node=417**（现有 101 个 test 文件，含在办批次）。
+- **离线子集** `run_offline.sh`：停网关照跑（CI 用），dist 缺失自动跳过相关批次。
+- **覆盖矩阵**：`product/openlumind_core/CAPABILITY_MATRIX.md`（125 模块 V0–V3/CAP，逐条证据路径）+ `recount.py --markdown` 重生 + `recon/recount2` 守卫（矩阵必须新鲜、CAP 需理由、V2 必须被测试钉住）。
+- **纪律**：改代码先让测试红、再让全量绿；变异验证前先断言目标文本存在（见 `product/app/AGENTS.md`、`product/README.md` 的两条硬约定）。
+
+---
+
+## 9. 运行态与产物
+
+- **客户端**：`~/Applications/OpenLumind.app`（bundle `ai.openlumind`，0.14.7 基座 + 0.14.31 前端产物，签名 `Lumind Local Signing`，窗口标题 `temp — OpenLumind`）。
+- **网关**：容器 `openlumind-local-brain` @ `127.0.0.1:8787`（`/health` 返回 prompts/knowledge_chunks/tools/version）。宿主直跑见 `run_local.sh`。
+- **运行数据**：`product/runtime/local_brain/`（模型注册表、MSE 密钥、遥测 sink、skills；gitignore）。
+- **冒烟**：`python3 product/scripts/smoke_gateway.py`（真实 HTTP 断言 10 关键端点）。
+
+---
+
+## 10. 约定与红线（接手必看）
+
+- **三区判据**：能跑→`product`，为什么/证据→`design`，原件→`reference`（根 README）。
+- **编码行为规矩**：`product/app/AGENTS.md`（源码>配置>文档；没做的不许报做了；退出码就是结论；别只看清单下结论）。
+- **相对定位**：脚本按 `dirname $0` 找根，不写死绝对路径；挪整个 `product/` 也能跑。
+- **大目录是产物不是源码**：`product/app/{target,node_modules,dist,dist-src,build}`、`product/local_brain_gateway/.venv`、`*.dmg/*.app`、`product/sources/`、`runtime/`、`recon/frontend_extract/out*/` 均 gitignore；`target/` 就占 ~11G，别当代码去读。
+- **机密**：云端 JWT / `sk-*` key / 抓到的凭据一律脱敏，不入库（`.gitignore` 挡 `*.key/*.pem/secrets*`）。
+- **提交纪律**：跑测试→exit 0→全量绿→再提交；不建 git commit/push 除非明确要求（仓库当前**无 remote**，"推送=本地提交"）。
+
+---
+
+## 11. 在办 / 未决（交接须知）
+
+- **并行在办（未提交）**：工作区当前有一套**"自包含本地化"实现进行中**（把提示词/知识/工具打进 App 资源、App 自启冻结 Python 网关、凭证走 Keychain、`server/` 瘦身等）。相关**未跟踪文件**：`product/local_brain_gateway/{credentials,frozen_entry,runtime}.py`、`product/scripts/{build_brain.py,brain.spec,brain-build-requirements.txt}`、`product/app/src-tauri/src/local_brain.rs`、`product/recon/{managed_bootstrap,model_credentials,runtime_auth,runtime_bundle}/`；**已改动未提交**：`gateway.py`/`models.py`/`local_admin.py`/`local_api.py`、`app/src-tauri/{lib.rs,ai.rs,tauri.conf.json}`、`ol_bootstrap.js`、`install_app.sh`/`prepare_dist.sh` 等；方案文档 `design/architecture/OpenLumind客户端本地化与联网搜索执行方案.md`。**这批东西状态未定，接手前先 `git status` 看清、别与既有逻辑冲突。**
+- **CAP（永久封顶，11 项，单列不计分母）**：`agent_pay/agent_wallet/agent_mail/mid_system/chat_dialect/upstream_shape`（云语义）、`tee`（SGX/TEE）、`mobile*`（环境，暂缓）。理由见 `CAPABILITY_MATRIX.md`。
+- **云端未取**：admin 运营 live 数据（83 端点 403，接口/算法已在 `product/server/src` 还原，缺的是生产库实时行）；推理/生成（17 端点，非资产）；历史版本二进制 32 tag（可下未全下）。
+- **已明确的下一步**：`design/status/复刻进度总览.md` 尾部"下一步" + `design/reverse/云端资产缺口_全路由对账.md`。
+
+---
+
+## 12. 完整文件清单
+
+逐文件、带字节数的**全量清单**见 [MANIFEST.md](MANIFEST.md)（git 跟踪 2,798 文件 + 未跟踪/在办 12 项，按目录分组 + 扩展名统计 + 逐路径）。树变了就重跑 `python3 product/scripts/gen_manifest.py`。

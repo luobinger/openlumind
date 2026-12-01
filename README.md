@@ -2,11 +2,15 @@
 
 Mr. Day One（`ai.devin.ide` 0.14.31）的逆向与本地化重建：把「云端大脑 + 官方客户端」还原成**完全本地、可自带模型**的可用客户端，并保留对其行为的等价理解。
 
+> **接手先看：[INDEX.md](INDEX.md) = 全项目总索引 / 交接指南；[MANIFEST.md](MANIFEST.md) = 全量文件清单（自动生成）。**
+
 工作目录按**内容性质**分成三个区，另有三个顶层入口脚本：
 
 ```
 10.openlumind/
 ├── README.md                 ← 本文：目录说明与入口
+├── INDEX.md                  ← 全项目总索引 / 交接指南（给接手的 agent）
+├── MANIFEST.md               全量文件清单（git 跟踪 + 在办，自动生成）
 ├── PRODUCT.md                产品定义（是什么、和官方的关系、交付口径）
 ├── docker-compose.yml        本地网关容器（唯一定义处，构建上下文指向 product/）
 ├── build_app.sh              构建客户端（前端 Vite + Rust/Tauri）
