@@ -320,17 +320,49 @@ def read_family_notes(family: str | None, prompts_dir: str) -> str | None:
     return open(p, encoding="utf-8").read() if os.path.isfile(p) else None
 
 
-def _derived_text(module_id: str, derived: str) -> str:
+def _derived_text(module_id: str, derived: str, prompts_dir: str | None = None) -> str:
+    if derived == "defect_classes_writing":
+        if not prompts_dir:
+            raise GraphError("defect_classes_writing needs prompts_dir")
+        return derived_defect_classes_writing(prompts_dir)
     raise DerivedUnsupported(
         f"prompt module {module_id} uses derived body {derived!r}, which is generated from "
-        f"Rust code (defect_classes_for_writing) and is not ported yet")
+        f"Rust code and is not ported yet")
+
+
+# ---- derived body: defect_classes_writing (port of prompts.rs::defect_classes_for_writing) ----
+_DEFECT_WANTED = [
+    "## Untrusted input reaching a powerful sink",
+    "## Authentication, authorization, and session",
+    "## Business abuse",
+    "## Concurrency, resources, and failure paths",
+    "## Secrets, crypto, and exposure",
+]
+_DEFECT_HEADER = (
+    "# Loaded because this turn is WRITING a security-sensitive surface\n\n"
+    "These are the holes that get written in, not a checklist to audit afterwards. "
+    "For the code you are about to write, decide for each class below whether it applies; "
+    "where it does, handle it in the code you write now rather than noting it for later. "
+    "Say plainly which ones you handled and which you judged not to apply.\n")
+
+
+def derived_defect_classes_writing(prompts_dir: str) -> str:
+    full = open(os.path.join(prompts_dir, "defect_hunting.txt"), encoding="utf-8").read()
+    out = _DEFECT_HEADER
+    for section in full.split("\n## "):
+        head = "## " + section.split("\n")[0]
+        if any(head.startswith(w) for w in _DEFECT_WANTED):
+            out += "\n## " + section.rstrip() + "\n"
+    if sum(1 for ln in out.splitlines() if ln.startswith("## ")) != len(_DEFECT_WANTED):
+        raise GraphError("defect_hunting.txt section titles changed; writing slice incomplete")
+    return out
 
 
 def module_text(spec: dict, family: str | None, prompts_dir: str,
-                derived: Callable[[str, str], str] = _derived_text) -> str:
+                derived: Callable[..., str] = _derived_text) -> str:
     out = ""
     if spec.get("derived"):
-        out = derived(spec["id"], spec["derived"])
+        out = derived(spec["id"], spec["derived"], prompts_dir)
     for name in spec.get("files") or []:
         text = read_prompt_for(name, family, prompts_dir)
         if not text.strip():
@@ -380,7 +412,7 @@ def build_system(graph: dict, mode: str, flags: set[str], body_model: str | None
         routing_flags.add("design")
     for spec in head_modules(graph, mode, routing_flags):
         if spec.get("derived"):
-            text = derived(spec["id"], spec["derived"])
+            text = derived(spec["id"], spec["derived"], prompts_dir)
             if text and spec["derived"] not in blocks:
                 sys_text = (sys_text + "\n\n" + text) if sys_text else text
                 blocks.append(spec["derived"])
@@ -413,8 +445,15 @@ DEFAULT_PROMPTS_V3 = os.path.abspath(os.path.join(
     os.path.dirname(__file__), "..", "server", "prompts"))
 
 
+def resolve_prompts_v3_dir() -> str:
+    """Where the v3 graph + prompt files live. Override with OPENLUMIND_PROMPTS_V3_DIR
+    (used when packaging: the frozen app points this at its bundled resources)."""
+    return os.environ.get("OPENLUMIND_PROMPTS_V3_DIR") or DEFAULT_PROMPTS_V3
+
+
 def load_default_graph() -> tuple[dict, str]:
-    """Load the repo's v3 graph + its prompts dir (product/server/prompts)."""
-    g = load_graph(os.path.join(DEFAULT_PROMPTS_V3, "prompt_graph.json"))
+    """Load the repo's v3 graph + its prompts dir (default product/server/prompts)."""
+    d = resolve_prompts_v3_dir()
+    g = load_graph(os.path.join(d, "prompt_graph.json"))
     validate(g)
-    return g, DEFAULT_PROMPTS_V3
+    return g, d

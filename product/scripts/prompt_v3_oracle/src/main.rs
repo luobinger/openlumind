@@ -7,6 +7,34 @@ use std::path::{Path, PathBuf};
 
 const TAIL_GUIDE_PREFIX: &str = "〔系统编排提示——这不是用户发言，用户看不到；照做即可，不复述、不提及〕\n";
 
+const DEFECT_WANTED: &[&str] = &[
+    "## Untrusted input reaching a powerful sink",
+    "## Authentication, authorization, and session",
+    "## Business abuse",
+    "## Concurrency, resources, and failure paths",
+    "## Secrets, crypto, and exposure",
+];
+
+fn defect_classes_for_writing(dir: &Path) -> String {
+    let full = std::fs::read_to_string(dir.join("defect_hunting.txt")).unwrap_or_default();
+    let mut out = String::from(
+        "# Loaded because this turn is WRITING a security-sensitive surface\n\n\
+         These are the holes that get written in, not a checklist to audit afterwards. \
+         For the code you are about to write, decide for each class below whether it applies; \
+         where it does, handle it in the code you write now rather than noting it for later. \
+         Say plainly which ones you handled and which you judged not to apply.\n",
+    );
+    for section in full.split("\n## ") {
+        let head = format!("## {}", section.split('\n').next().unwrap_or(""));
+        if DEFECT_WANTED.iter().any(|w| head.starts_with(w)) {
+            out.push_str("\n## ");
+            out.push_str(section.trim_end());
+            out.push('\n');
+        }
+    }
+    out
+}
+
 fn prompt_family(model: &str) -> Option<&'static str> {
     let m = model.to_ascii_lowercase();
     let has = |ns: &[&str]| ns.iter().any(|n| m.contains(n));
@@ -44,9 +72,18 @@ fn append(names: &[String], sys: &mut String, blocks: &mut Vec<String>, family: 
     }
 }
 
+fn derived_text(derived: &str, dir: &Path) -> String {
+    match derived {
+        "defect_classes_writing" => defect_classes_for_writing(dir),
+        _ => String::new(),
+    }
+}
+
 fn module_text(spec: &prompt_modules::ModuleSpec, family: Option<&str>, dir: &Path) -> String {
     let mut out = String::new();
-    // derived not implemented for oracle; tests avoid it
+    if let Some(d) = spec.derived.as_deref() {
+        out.push_str(&derived_text(d, dir));
+    }
     for name in &spec.files {
         let t = read_prompt_for(name, family, dir);
         if !out.is_empty() { out.push_str("\n\n"); }
@@ -86,10 +123,16 @@ fn main() {
     }
     let mut loaded: HashSet<String> = HashSet::new();
     for spec in head_modules(&graph, &mode, &flags) {
+        if let Some(d) = spec.derived.as_deref() {
+            if !blocks.iter().any(|b| b == d) {
+                let text = derived_text(d, &dir);
+                if !text.is_empty() { if !sys.is_empty() { sys.push_str("\n\n"); } sys.push_str(&text); }
+                blocks.push(d.to_string());
+            }
+        }
         append(&spec.files, &mut sys, &mut blocks, family, &dir);
         loaded.insert(spec.id.clone());
     }
-    // tail
     let mut tail: Vec<serde_json::Value> = Vec::new();
     if mode != "chat" {
         if let Some(msgs) = input["messages"].as_array() {

@@ -90,7 +90,7 @@ def _v3_graph():
             _V3_CACHE["graph"] = None
     return _V3_CACHE["graph"], _V3_CACHE["dir"]
 def _v3_enabled():
-    return os.environ.get("OPENLUMIND_PROMPT_GRAPH", "v2").strip().lower() == "v3"
+    return os.environ.get("OPENLUMIND_PROMPT_GRAPH", "v3").strip().lower() == "v3"
 def _routing_flags(sem):
     rf = set(sem)
     ui = os.environ.get("MICHAEL_UI_GUIDE")

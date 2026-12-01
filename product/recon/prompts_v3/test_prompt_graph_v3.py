@@ -123,13 +123,23 @@ def test_prompt_family_mapping():
     assert G.prompt_family(None) is None
 
 
-def test_derived_body_raises_clear():
+def test_derived_defect_classes_writing_ported():
+    g, pd = G.load_default_graph()
+    txt = G.module_text({"id": "defects_write", "derived": "defect_classes_writing", "files": []}, None, pd)
+    assert txt.startswith("# Loaded because this turn is WRITING a security-sensitive surface"), txt[:80]
+    assert txt.count("\n## ") == 5, txt.count("\n## ")   # exactly the 5 WANTED classes
     try:
-        G.module_text({"id": "defects_write", "derived": "defect_classes_writing", "files": []},
-                      None, G.DEFAULT_PROMPTS_V3)
-        raise AssertionError("derived must raise until ported")
+        G.module_text({"id": "x", "derived": "no_such_source", "files": []}, None, pd)
+        raise AssertionError("unknown derived must raise")
     except G.DerivedUnsupported:
         pass
+
+
+def test_real_graph_build_defects_write_includes_derived():
+    g, pd = G.load_default_graph()
+    sys_txt, blocks = G.build_system(g, "agent", {"defects_write"}, None, pd)
+    assert "defect_classes_writing" in blocks, blocks
+    assert "WRITING a security-sensitive surface" in sys_txt
 
 
 # ---- real graph (product/server/prompts/prompt_graph.json v3) ----
