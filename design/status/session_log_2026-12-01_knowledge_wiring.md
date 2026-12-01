@@ -58,3 +58,13 @@
 - 运行验证：新 App 启动后 `127.0.0.1:8787` 由随包 `openlumind-brain` 持有（`managed:true`），`/health` `knowledge_chunks` **893 → 2046**；运行进程 `_MEIPASS/knowledge/mrdayone`=122 篇 + office-excel/ppt/word 全在。
 - 产物哈希：`michael-ide` sha256 `c966da5f2eeb9c2bcb409c0c0429e892b6a9b3f73e5563d742d5c08c26b9a984`；`openlumind-brain` sha256 `e6fa1ddd142b8afe0c2df99bcbd646a319980003b0153b8c439edaa4e67ece5a`。
 - 注意：App 现占 8787（managed），`run_all` 的 2 个 `recon/mse` 活测会因鉴权失败（环境所致，非代码）；对 docker 网关实测 2/2+4/4 通过。CI 口径看 `run_offline`。docker 容器保持 Exited 备用。
+
+## 六、历史版本二进制下载（32 tag）
+
+- `builds_inventory.json` 里 32 个可下载历史版本（v0.3.89 → v0.14.31，共 967 MB）用公开端点 `/api/ide/update/download/v{V}/Mr.Day.One_{V}_aarch64.dmg` 全量下载到 `reference/installers/history/`（gitignore，只作版本时间线 diff 来源）。
+- 逐个体积与 inventory 期望值比对：**32/32 全匹配，零失败**。清单 `design/casebook/cloud2/builds_downloaded_2026-12-01.json`。`unavailable` 的 v0.1.0/v0.1.1 仍 404（云端没有）。
+- 复现：`bash /tmp/fetch_hist.sh`（逻辑=按 inventory 逐 tag curl -fL + stat 校验）。
+
+## 七、重建后冻结网关 e2e（smoke_frozen）
+
+- `recon/runtime_bundle/smoke_frozen.py --scratch-root /tmp/ol_smoke` 对**新构建的侧车二进制**做整链验证：`health_proof=matched`（managed 身份证明）、`knowledge_chunks=2046`、`tools=142`、`/api/ide/assemble` ok、无 token 401 / 配 token 200、未配置模型 400、**owner 崩溃后端口释放且 bootloader+server 进程退出**。即「可交付的冻结网关」端到端可用，不只是资源在位。

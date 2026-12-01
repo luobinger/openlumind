@@ -183,9 +183,9 @@ python3 product/scripts/gen_manifest.py
 ## 11. 在办 / 未决（交接须知）
 
 - **本轮已收口（云端内容接入 + P0–P4，commit `40cd939`）**：云端 26 域知识已接入运行时（docker `/health` `knowledge_chunks`=2046，冻结包同口径）；工具目录 86=45 schema + 41 定性；技能核清「客户端 220 真技能 / 产品接 71 / 151 已登记缺口」；云端版本基线 + 三条离线守卫。详见 `design/status/session_log_2026-12-01_knowledge_wiring.md`。
-- **仍留（未做，非阻塞）**：① 冻结 `.app` 字节包未实际重建（需 PyInstaller/Rust 工具链 + 会动安装态），资源管线已用 `collect_resources`/`runtime_bundle` 验证；② 151 个技能正文未导入（见 `product/recon/skills2/SKILL_POLICY.md`）；③ 23 个编排工具定性为「本地 agent loop 替代」，未本地实现；④ 历史版本二进制 32 tag 未下。
+- **仍留（未做，非阻塞）**：① 冻结 `.app` 已重建并安装（第七会话末），端到端 `smoke_frozen` 通过（managed/knowledge_chunks 2046/assembly/清理）；② 151 个技能正文未导入（见 `product/recon/skills2/SKILL_POLICY.md`）；③ 23 个编排工具定性为「本地 agent loop 替代」，未本地实现。历史版本二进制 32 tag 已下载（见下）。
 - **CAP（永久封顶，11 项，单列不计分母）**：`agent_pay/agent_wallet/agent_mail/mid_system/chat_dialect/upstream_shape`（云语义）、`tee`（SGX/TEE）、`mobile*`（环境，暂缓）。理由见 `CAPABILITY_MATRIX.md`。
-- **云端未取**：admin 运营 live 数据（83 端点 403，接口/算法已在 `product/server/src` 还原，缺的是生产库实时行）；推理/生成（17 端点，非资产）；历史版本二进制 32 tag（可下未全下）。
+- **云端未取**：admin 运营 live 数据（83 端点 403，接口/算法已在 `product/server/src` 还原，缺的是生产库实时行）；推理/生成（17 端点，非资产）；历史版本二进制 **32 tag 已全量下载**（`reference/installers/history/`，967 MB，清单 `design/casebook/cloud2/builds_downloaded_2026-12-01.json`；v0.1.0/v0.1.1 云端 404）。
 - **已明确的下一步**：`design/status/复刻进度总览.md` 尾部"下一步" + `design/reverse/云端资产缺口_全路由对账.md`。
 
 ---
