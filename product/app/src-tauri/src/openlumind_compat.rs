@@ -2,6 +2,8 @@
 //! high-value 0.14.31 command surface the 0.14.7 base lacks. Params use Value
 //! so we tolerate the obfuscated frontend's exact shapes.
 use serde_json::{json, Value};
+use std::path::Path;
+use tauri::Manager;
 
 fn s(v: Option<&Value>, key: &str) -> String {
     v.and_then(|x| x.get(key)).and_then(Value::as_str).unwrap_or("").to_string()
@@ -12,22 +14,22 @@ fn i(v: Option<&Value>, key: &str, default: i64) -> i64 {
 
 // ---- conversation_search(query, limit): search local sqlite conversation text ----
 #[tauri::command]
-pub fn conversation_search(query: String, limit: Option<i64>) -> Value {
+pub fn conversation_search(app: tauri::AppHandle, query: String, limit: Option<i64>) -> Value {
+    // 与会话写入端共用 Tauri 的目录；找不到当前目录时不能退回正式库。
+    let Ok(dir) = app.path().app_data_dir() else { return json!([]) };
+    search_in(&dir, query, limit)
+}
+
+fn search_in(dir: &Path, query: String, limit: Option<i64>) -> Value {
     let q = query.trim().to_lowercase();
     let lim = limit.unwrap_or(20).clamp(1, 200) as usize;
     // Best-effort: read app data conversations.sqlite3 if present and scan message text.
     let mut hits: Vec<Value> = Vec::new();
-    if let Some(dir) = std::env::var_os("HOME") {
-        let db = std::path::Path::new(&dir)
-            .join("Library/Application Support/ai.openlumind/conversations.sqlite3");
-        if db.exists() {
-            // No sqlite dep here: use strings-like scan of the WAL/db bytes.
-            if let Ok(bytes) = std::fs::read(&db) {
-                let text = String::from_utf8_lossy(&bytes).to_lowercase();
-                if text.contains(&q) {
-                    hits.push(json!({"id":"local","snippet":query,"source":"local"}));
-                }
-            }
+    let db = dir.join("conversations.sqlite3");
+    if let Ok(bytes) = std::fs::read(db) {
+        let text = String::from_utf8_lossy(&bytes).to_lowercase();
+        if text.contains(&q) {
+            hits.push(json!({"id":"local","snippet":query,"source":"local"}));
         }
     }
     hits.truncate(lim);
@@ -122,6 +124,25 @@ mod tests {
         assert_eq!(i(Some(&v),"limit",20), 5);
         assert_eq!(i(None,"limit",20), 20);
     }
+    #[test]
+    fn profile_isolation_searches_only_the_selected_database() {
+        let root = std::env::temp_dir().join(format!("conversation-search-{}", uuid::Uuid::new_v4()));
+        let prod = root.join("ai.openlumind");
+        let dev = root.join("ai.openlumind.dev");
+        for (dir, text) in [(&prod, "stable marker"), (&dev, "dev marker")] {
+            std::fs::create_dir_all(dir).unwrap();
+            std::fs::write(dir.join("conversations.sqlite3"), text).unwrap();
+        }
+        // 两库都非空，才能区分「搜到了自己的」和「两边都没读」。
+        for (dir, own, other) in [(&dev, "dev marker", "stable marker"), (&prod, "stable marker", "dev marker")] {
+            assert_eq!(search_in(dir, own.into(), None)[0]["snippet"], own);
+            assert_eq!(search_in(dir, other.into(), None), json!([]));
+        }
+        std::fs::remove_file(dev.join("conversations.sqlite3")).unwrap();
+        assert_eq!(search_in(&dev, "stable marker".into(), None), json!([]));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     #[test] fn wallet_stub() {
         let v = agent_wallet_balance("0xabc".into(), Some("mainnet".into()));
         assert_eq!(v["balance"], "0"); assert_eq!(v["local"], true);
