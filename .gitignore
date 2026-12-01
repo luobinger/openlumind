@@ -32,3 +32,6 @@ product/runtime/local_brain/capture*.jsonl
 
 # 客户端诊断落盘（worklog/netstats，含本机真实事件）
 product/runtime/local_brain/sink/
+
+# prompt-graph oracle build artifacts
+product/scripts/prompt_v3_oracle/target/
