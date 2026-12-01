@@ -15,6 +15,8 @@ import platform
 import runpy
 import subprocess
 import sys
+import sysconfig
+import tempfile
 import zipfile
 
 PRODUCT = Path(__file__).resolve().parents[1]
@@ -167,6 +169,97 @@ def load_zip(path: Path, expected_digest: str) -> dict[str, bytes]:
     return files
 
 
+def raise_walk_error(exc: OSError) -> None:
+    """os.walk 默认吞掉目录读取错误，不能为不完整的树签发指纹。"""
+    raise exc
+
+
+def toolchain_inputs() -> dict[str, str] | None:
+    """只复用可枚举的隔离解释器。不能证明导入边界时仍可正常冻结，但不读写收据。"""
+    roots = {Path(sysconfig.get_path(k)) for k in ('purelib', 'platlib', 'stdlib')}
+    stdlib = Path(sysconfig.get_path('stdlib'))
+    known = roots | {stdlib / 'lib-dynload', Path(__file__).resolve().parent}
+    stdzip = stdlib.parent / f'python{sys.version_info.major}{sys.version_info.minor}.zip'
+    known = {p.resolve() for p in known}
+    if (sys.prefix == sys.base_prefix or any(Path(p).exists() and Path(p).resolve() not in known
+                                            for p in sys.path if p and Path(p) != stdzip)
+            or any(k.startswith(('DYLD_', 'PYTHONPATH', 'PYTHONHOME')) for k in os.environ)):
+        return None
+    # 不能只哈希锁文件或 RECORD：相同版本的 hook、bootloader 或 .so 也可在原地被换掉。
+    inputs = {'python': sys.version, 'executable': sys.executable, 'host': platform.platform(),
+              'kernel': platform.version(), 'cwd': str(Path.cwd())}
+    for k, v in os.environ.items():
+        if k in {'PATH', 'SDKROOT', 'DEVELOPER_DIR', 'MACOSX_DEPLOYMENT_TARGET', 'SOURCE_DATE_EPOCH'} or k.startswith(('PYTHON', 'PYINSTALLER_')):
+            inputs['env:' + k] = v
+    for root in roots:
+        for folder, dirs, files in os.walk(root, onerror=raise_walk_error):
+            base = Path(folder)
+            dirs[:] = [d for d in dirs if d != '__pycache__']
+            if any((base / d).is_symlink() for d in dirs):
+                return None
+            for name in files:
+                path = base / name
+                with path.open('rb') as f:
+                    inputs[str(path)] = hashlib.file_digest(f, 'sha256').hexdigest()
+    libdir, lib = (sysconfig.get_config_var(name) for name in ('LIBDIR', 'LDLIBRARY'))
+    if not libdir or not lib or not (Path(libdir) / lib).is_file():
+        return None
+    dylib = Path(libdir) / lib
+    for path in (Path(sys.executable), dylib, *([stdzip] if stdzip.exists() else [])):
+        inputs[str(path)] = digest(path.read_bytes())
+    return inputs
+
+
+def freeze_key(manifest: bytes) -> str | None:
+    """清单覆盖实际进入 spec 的资源字节；另外绑定本地导入路径、冻结配方和实际依赖。"""
+    try:
+        inputs = toolchain_inputs()
+    except OSError:
+        # 例如本地 venv 中无关的断链；宁可多冻结一次，也不以残缺指纹命中。
+        return None
+    if inputs is None:
+        return None
+    inputs['manifest'] = digest(manifest)
+    scripts = PRODUCT / 'scripts'
+    paths = [Path(__file__), scripts / 'brain.spec', scripts / 'brain-build-requirements.txt']
+    for root in (GATEWAY, PRODUCT / 'recon/mse', PRODUCT / 'recon/protocol'):
+        # 这些目录只以 collect_resources 选中的数据入包。其余包含 namespace package
+        # 在内的 Python 源码/扩展均计入；不读取 .venv、凭据或本地测试数据。
+        for folder, dirs, names in os.walk(root, onerror=raise_walk_error):
+            base = Path(folder)
+            dirs[:] = [d for d in dirs if not d.startswith('.') and d != '__pycache__'
+                       and not (base == GATEWAY and d in ('legacy_resources', 'bundled_skills'))]
+            if any((base / d).is_symlink() for d in dirs):
+                return None
+            paths.extend(base / n for n in names if n.endswith(('.py', '.pyc', '.so', '.dylib')))
+    for path in paths:
+        inputs[str(path)] = digest(path.read_bytes())
+    return digest(json.dumps(inputs, sort_keys=True).encode())
+
+
+def cached_binary(receipt: Path, key: str | None, binary: Path) -> str | None:
+    """收据不可信作产物本身；破损收据、空文件、缺执行位都必须重新冻结。"""
+    if key is not None and binary.is_file() and not binary.is_symlink() and os.access(binary, os.X_OK):
+        try:
+            record = json.loads(receipt.read_bytes())
+            if isinstance(record, dict) and record.get('inputs') == key and binary.stat().st_size:
+                actual = digest(binary.read_bytes())
+                if actual == record.get('binary'):
+                    return actual
+        except (OSError, ValueError):
+            pass
+    return None
+
+
+def stage_resources(stage: Path, files: dict[str, bytes], manifest: bytes) -> None:
+    """pin 和资源必须来自同一份内存快照，不能再次读取可能已被修改的源材料。"""
+    for name, raw in files.items():
+        path = stage / 'resources' / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(raw)
+    (stage / 'resource_pin.py').write_text(f'MANIFEST_SHA256 = {digest(manifest)!r}\n')
+
+
 def main() -> None:
     """prepare-only 也执行完整输入校验，缺资源在调用 freezer 前报错。"""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -201,11 +294,7 @@ def main() -> None:
     files["resource-manifest.json"] = manifest
     stage = WORK / digest(manifest)
     resources = stage / "resources"
-    for name, raw in files.items():
-        path = resources / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(raw)
-    (stage / "resource_pin.py").write_text(f"MANIFEST_SHA256 = {digest(manifest)!r}\n")
+    stage_resources(stage, files, manifest)
     print(f"manifest={resources / 'resource-manifest.json'}", flush=True)
     print(json.dumps(json.loads(manifest)["stats"], sort_keys=True), flush=True)
     if args.export_resources:
@@ -214,15 +303,41 @@ def main() -> None:
         return
     if platform.system() != "Darwin" or platform.machine() != "arm64":
         parser.error("this release target requires native macOS arm64 Python")
-    env = dict(os.environ, OPENLUMIND_BRAIN_STAGE=str(stage),
-               PYINSTALLER_CONFIG_DIR=str(WORK / "cache"))
-    subprocess.run([sys.executable, "-m", "PyInstaller", "--noconfirm",
-                    "--distpath", str(OUTPUT), "--workpath", str(stage / "pyinstaller"),
-                    str(PRODUCT / "scripts" / "brain.spec")], env=env, check=True)
+    import fcntl  # 只在 macOS 冻结分支使用；资源 ZIP 与 prepare-only 仍可跨平台。
+    # 不同清单也写同一个 externalBin；不能让另一个构建的字节配上本次收据。
+    with (WORK / 'freeze.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        freeze(files, manifest)
+
+
+def freeze(files: dict[str, bytes], manifest: bytes) -> None:
+    """签名校验在快慢两条路径汇合后执行；仅成功的冻结能发布收据。"""
+    receipt = WORK / 'freeze-receipt.json'
     binary = OUTPUT / NAME
-    subprocess.run(["/usr/bin/file", str(binary)], check=True)
-    subprocess.run(["/usr/bin/codesign", "--verify", "--strict", str(binary)], check=True)
-    print(f"binary={binary} sha256={digest(binary.read_bytes())}")
+    key = freeze_key(manifest)
+    actual = cached_binary(receipt, key, binary)
+    if actual is None:
+        print('freezer=build', flush=True)
+        # spec 用 rglob 收整个资源目录，不能让旧 stage 里残留的文件混入清单以外。
+        with tempfile.TemporaryDirectory(dir=WORK) as clean:
+            stage = Path(clean)
+            stage_resources(stage, files, manifest)
+            env = dict(os.environ, OPENLUMIND_BRAIN_STAGE=str(stage),
+                       PYINSTALLER_CONFIG_DIR=str(stage / 'cache'))
+            subprocess.run([sys.executable, '-m', 'PyInstaller', '--clean', '--noconfirm',
+                            '--distpath', str(OUTPUT), '--workpath', str(stage / 'pyinstaller'),
+                            str(PRODUCT / 'scripts' / 'brain.spec')], env=env, cwd=stage, check=True)
+    else:
+        print('freezer=skip (verified inputs and binary SHA256)', flush=True)
+    subprocess.run(['/usr/bin/file', str(binary)], check=True)
+    subprocess.run(['/usr/bin/codesign', '--verify', '--strict', str(binary)], check=True)
+    if actual is None:
+        actual = digest(binary.read_bytes())
+        if key is not None and freeze_key(manifest) == key:
+            with tempfile.NamedTemporaryFile(mode='w', dir=WORK, delete=False) as tmp:
+                json.dump({'inputs': key, 'binary': actual}, tmp)
+            os.replace(tmp.name, receipt)
+    print(f'binary={binary} sha256={actual}')
 
 
 if __name__ == "__main__":

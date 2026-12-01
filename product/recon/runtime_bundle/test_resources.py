@@ -92,5 +92,74 @@ class ResourceStartupTests(unittest.TestCase):
         self.assertGreaterEqual(len(kml), 190)
 
 
+class FreezeCacheTests(unittest.TestCase):
+    """测冻结入口的真实分支；只替换昂贵的外部 freezer、签名工具与系统依赖目录。"""
+    def setUp(self):
+        import runpy
+        from unittest.mock import patch
+        WORK.mkdir(parents=True, exist_ok=True)
+        self.tmp = tempfile.TemporaryDirectory(dir=WORK)
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.bb = runpy.run_path(str(PRODUCT / 'scripts/build_brain.py'))['freeze'].__globals__
+        self.dep = self.root / 'installed-hook.py'
+        self.dep.write_text('1')
+        self.bb.update(WORK=self.root, OUTPUT=self.root, PRODUCT=self.root,
+                       GATEWAY=self.root / 'local_brain_gateway',
+                       toolchain_inputs=lambda: {'hook': self.dep.read_text()})
+        self.files = {'prompts/p.txt': b'prompt'}
+        self.sources = ['local_brain_gateway/frozen_entry.py', 'recon/mse/mse_envelope.py',
+                        'recon/protocol/protocol_wire.py', 'scripts/brain.spec',
+                        'scripts/brain-build-requirements.txt']
+        for name in self.sources:
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text('one')
+        self.binary = self.root / self.bb['NAME']
+        self.calls = []
+        def run(argv, **opts):
+            if 'PyInstaller' in argv:
+                self.calls.append('freeze')
+                self.binary.write_bytes(b'good binary')
+                self.binary.chmod(0o755)
+            else:
+                self.calls.append(Path(argv[0]).name)
+        proc = patch.object(subprocess, 'run', side_effect=run)
+        proc.start()
+        self.addCleanup(proc.stop)
+
+    def build(self):
+        self.calls.clear()
+        manifest = json.dumps({k: hashlib.sha256(v).hexdigest() for k, v in self.files.items()}).encode()
+        self.bb['freeze'](self.files, manifest)
+        return self.calls.copy()
+
+    def test_unchanged_skips_only_freezer(self):
+        self.assertEqual(self.build(), ['freeze', 'file', 'codesign'])
+        self.assertEqual(self.build(), ['file', 'codesign'])
+
+    def test_modified_output_rebuilds_even_with_valid_inputs(self):
+        self.build()
+        self.binary.write_bytes(b'evil binary')  # 同长度；大小/时间不能代替内容。
+        self.assertEqual(self.build(), ['freeze', 'file', 'codesign'])
+
+    def test_resource_source_recipe_and_dependency_changes_rebuild(self):
+        self.build()
+        for path in [self.root / name for name in self.sources] + [self.dep]:
+            with self.subTest(path=path):
+                path.write_text('two')
+                self.assertIn('freeze', self.build())
+        self.files['prompts/p.txt'] = b'changed'
+        self.assertIn('freeze', self.build())
+
+    def test_malformed_receipt_and_untracked_toolchain_never_skip(self):
+        self.build()
+        (self.root / 'freeze-receipt.json').write_text('{')
+        self.assertIn('freeze', self.build())
+        self.bb['toolchain_inputs'] = lambda: None
+        self.assertIn('freeze', self.build())
+        self.assertIn('freeze', self.build())
+
+
 if __name__ == "__main__":
     unittest.main()
