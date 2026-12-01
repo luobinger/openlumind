@@ -25,10 +25,15 @@ class RuntimeBoundary(unittest.IsolatedAsyncioTestCase):
         importlib.reload(runtime)
         self.store = patch.object(gateway.model_registry, 'STORE', str(Path(self.temp.name) / 'models.json'))
         self.store.start()
+        # 路由用例关心的是「选哪个上游」，不是凭据来源；网关常量在 import 时就把
+        # managed 模式的 UPSTREAM_KEY 清空了，不显式给值会被空密钥检查拦成 400。
+        self.upstream_key = patch.object(gateway, 'UPSTREAM_KEY', 'fixture-upstream-key')
+        self.upstream_key.start()
         self.client = httpx.AsyncClient(transport=httpx.ASGITransport(app=gateway._MSEMiddleware(runtime.RuntimeAuth(gateway.app))), base_url='http://localhost')
 
     async def asyncTearDown(self):
         await self.client.aclose()
+        self.upstream_key.stop()
         self.store.stop()
         self.env.stop()
         importlib.reload(runtime)

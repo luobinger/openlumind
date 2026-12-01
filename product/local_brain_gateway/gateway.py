@@ -114,7 +114,7 @@ def _resolve_route(model_name, headers):
     try:
         key = model_registry.resolve_upstream_key(entry) or UPSTREAM_KEY
     except Exception:
-        raise HTTPException(503, "无法读取模型凭据，请检查系统钥匙串权限") from None
+        raise HTTPException(503, "无法读取模型密钥，请重新设置模型密钥") from None
     return wire, base, key, upstream_model
 
 @app.api_route("/health", methods=["GET", "HEAD"])

@@ -267,6 +267,25 @@ class RegistryTests(unittest.TestCase):
         asyncio.run(drive())
 
 
+class DefaultBackendTests(unittest.TestCase):
+    def test_default_backend_never_touches_keychain(self):
+        # 钉住 2026-12-01 的弹窗事故：onefile 网关每次启动把自身解包到新的
+        # _MEIxxxx 路径，钥匙串 ACL 记不住这个临时身份，于是每发一次请求弹一次
+        # 「openlumind-brain 想要访问你的钥匙串中的密钥」。默认后端必须是文件，
+        # 且读路径不得回退到钥匙串。改回去这条会红。
+        with tempfile.TemporaryDirectory() as tmp, \
+             patch.object(credentials, "_backend", None), \
+             patch.object(credentials, "STORE", os.path.join(tmp, "credentials.json")), \
+             patch.object(credentials, "_migrate_from_keychain", side_effect=AssertionError("keychain touched")):
+            self.assertIsInstance(credentials.backend(), credentials.FileVault)
+            ref = credentials.store("v")
+            self.assertEqual(credentials.read(ref), "v")
+            self.assertEqual(os.stat(credentials.STORE).st_mode & 0o777, 0o600)
+            self.assertEqual(json.loads(Path(credentials.STORE).read_text()), {ref: "v"})
+            credentials.remove(ref)
+            self.assertNotIn(ref, json.loads(Path(credentials.STORE).read_text()))
+
+
 class NativeKeychainTests(unittest.TestCase):
     @unittest.skipUnless(sys.platform == "darwin" and os.environ.get("OPENLUMIND_TEST_KEYCHAIN") == "1", "native keychain probe is opt-in")
     def test_native_roundtrip_and_cleanup(self):
