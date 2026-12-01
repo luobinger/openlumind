@@ -105,9 +105,11 @@ python3 product/scripts/gen_manifest.py
 
 ## 5. 设计文档清单 `design/`（为什么这样做 + 证据）
 
-`design/README.md` 是索引。四类：
+`design/README.md` 是索引。五类：
 
 **architecture/（10 篇，方案）**：`大脑本地化解决方案`、`本地化客户端构建方案`、`OpenLumind自定义模型模块设计`、`知识检索注入+子代理提示词_实现方案`、`能做到多像_一致性边界`（等价/封顶边界）、`更新应对与增量追踪`、`官方模式定义_0.14.31`、`OpenLumind浏览器桥`、`提示词装配升级_0.14.7到0.14.31v3`（**下一步路线**，H-0039）、`OpenLumind客户端本地化与联网搜索执行方案`（**在办方案**，见 §11）。
+
+**development/（11 篇，开发文档集）**：[development/README.md](design/development/README.md) 入口；架构边界、源码基线/构建运行、网关控制面、提示词/工具/知识注入、客户端执行面/浏览器桥、测试验收、分支交付、安全凭据、补丁迁移路线、[10_OpenLumind_1.0](design/development/10_OpenLumind_1.0.md)（**1.0 范围以这篇为准**）。**后续开发先读这套**，再看 reverse 证据。
 
 **reverse/（29 篇，逆向结论与证据）**：总报告 `MrDayOne-RE-report`、`0.14.31_模块清单与0.14.7差分`（125 模块 backlog 硬底数）、`0.14.31复刻可行性评估`、`复刻作战地图`（版本有序 backlog）、`lc1_逆向结论与local_crypto替换`、`gateway_route_逆向`、`browser_ext_协议与重建`、`运行态契约_真实客户端抓包`、`运行时数据字典_实测`、`云端资产缺口_全路由对账`（171 路由对账）、`远端可拉取资产盘点`、`端点面_客户端调用清单与兜底审计`、`加密强度评估_军规级` 等。
 
@@ -193,4 +195,4 @@ python3 product/scripts/gen_manifest.py
 
 ## 12. 完整文件清单
 
-逐文件、带字节数的**全量清单**见 [MANIFEST.md](MANIFEST.md)（git 跟踪 4,124 文件 + 未跟踪/在办 5 项，按目录分组 + 扩展名统计 + 逐路径）。树变了就重跑 `python3 product/scripts/gen_manifest.py`。
+逐文件、带字节数的**全量清单**见 [MANIFEST.md](MANIFEST.md)（git 跟踪 4,125 文件 + 未跟踪/在办 6 项，按目录分组 + 扩展名统计 + 逐路径）。树变了就重跑 `python3 product/scripts/gen_manifest.py`。
