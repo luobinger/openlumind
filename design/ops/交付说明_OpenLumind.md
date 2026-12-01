@@ -1,6 +1,8 @@
 # OpenLumind 交付说明
 
-OpenLumind 是对 Mr. Day One 的**完整复刻与本地化替代**：以旧源码为基座、经逆向 mdo 补齐能力，在项目根目录构建、可脱离官方云端独立运行、接自定义模型。
+> 要交付、要打开的是 `~/Applications/OpenLumind.app`。重打用 `product/scripts/install_app.sh`，不要用 `build_app.sh` 或 `build_source_frontend.sh`。下面是当时的组成说明，数字以 [`status/复刻进度总览.md`](../status/复刻进度总览.md) 后半为准。
+
+当时的目标是脱离官方云、接自定义模型。不是把官方模块刷满，也不是把旧界面源码编成现在这个窗口。
 
 ## 组成
 | 路径 | 作用 |

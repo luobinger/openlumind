@@ -2,7 +2,7 @@
 
 这里只有**设计与证据**：为什么这样做、从二进制/运行时里看到了什么、做到哪一步。可运行的代码在 [`../product/`](../product/README.md)，官方样本在 [`../reference/`](../reference/)。
 
-先读哪个：想知道产品是什么 → [`../PRODUCT.md`](../PRODUCT.md)；想知道现在到哪一步 → [`status/复刻进度总览.md`](status/复刻进度总览.md)；想知道某个结论凭什么 → `casebook/hypotheses.md` 里对应的 H 编号。
+先读哪个：现在做什么 → [`development/10_OpenLumind_1.0.md`](development/10_OpenLumind_1.0.md)；产品是什么 → [`../PRODUCT.md`](../PRODUCT.md)；做到哪一步 → [`status/复刻进度总览.md`](status/复刻进度总览.md)；某个结论凭什么 → `casebook/hypotheses.md` 里对应的 H 编号。`reverse/`、`casebook/`、会话日志和旧交接是当时的记录，不改写成今天的口径。和 10 冲突时以 10 为准。
 
 ## architecture/ — 设计方案
 
@@ -10,10 +10,10 @@
 |---|---|
 | [OpenLumind自定义模型模块设计.md](architecture/OpenLumind自定义模型模块设计.md) | 自定义模型全链路：UI 配置 → 注册表 → 显示名/上游名分离 → 协议翻译 → 上游 |
 | [大脑本地化解决方案.md](architecture/大脑本地化解决方案.md) | 用本地网关复刻云端 `assemble_into` 的总体方案 |
-| [本地化客户端构建方案.md](architecture/本地化客户端构建方案.md) | 客户端去云、身份隔离、构建与回滚 |
+| [本地化客户端构建方案.md](architecture/本地化客户端构建方案.md) | 当时的三种做法。不要按其中的 0.3.90 重编译当现在的客户端 |
 | [知识检索注入+子代理提示词_实现方案.md](architecture/知识检索注入+子代理提示词_实现方案.md) | 知识 RAG、子代理人格、工具预算的注入实现 |
 | [能做到多像_一致性边界.md](architecture/能做到多像_一致性边界.md) | 可观测边界：哪些能等价、哪些永久封顶 |
-| [更新应对与增量追踪.md](architecture/更新应对与增量追踪.md) | 官方发新版时的差分方法与 backlog 生成 |
+| [更新应对与增量追踪.md](architecture/更新应对与增量追踪.md) | 当时的差分方法。现在官方大版本只作选材，不换安装包，见 10 |
 | [官方模式定义_0.14.31.md](architecture/官方模式定义_0.14.31.md) | agent 模式与语义旗标的官方定义还原 |
 | [OpenLumind浏览器桥.md](architecture/OpenLumind浏览器桥.md) | 扩展 ↔ native host ↔ 应用的控制通道设计 |
 | [提示词装配升级_0.14.7到0.14.31v3.md](architecture/提示词装配升级_0.14.7到0.14.31v3.md) | 把网关提示词装配从 0.14.7(v2) 升到 0.14.31(v3 prompt_graph) 的路线与步骤（H-0039） |
@@ -24,15 +24,15 @@
 |---|---|
 | [development/README.md](development/README.md) | 开发文档集入口、阅读顺序、总原则、当前关键事实 |
 | [01_架构与职责边界](development/01_架构与职责边界.md) | 客户端/网关/逆向证据/官方样本职责，控制面与执行面边界 |
-| [02_源码基线与构建运行](development/02_源码基线与构建运行.md) | 官方 dist 发布链与源码构建交换两条轨道，当前发布链限制 |
+| [02_源码基线与构建运行](development/02_源码基线与构建运行.md) | 两条构建链怎么工作。要打开的包只走现在这份 dist，不跑源码交换 |
 | [03_本地网关与模型控制面](development/03_本地网关与模型控制面.md) | 模型请求走网关的理由、生命周期、健康契约、模块化方向 |
 | [04_提示词工具知识注入](development/04_提示词工具知识注入.md) | 提示词/工具/知识真源、注入规则、资源 parity 守卫 |
 | [05_客户端执行面与浏览器桥](development/05_客户端执行面与浏览器桥.md) | Rust/Tauri 本地能力、深链、浏览器控制链与安全边界 |
 | [06_测试守卫与验收](development/06_测试守卫与验收.md) | 测试分层、变异验证、运行态 smoke、UI 验收缺口 |
 | [07_分支提交与交付流程](development/07_分支提交与交付流程.md) | main/短分支/长期 feat、提交合并纪律、冻结包交付闭环 |
 | [08_安全边界与凭据](development/08_安全边界与凭据.md) | MSE、lc1、浏览器 token、上游密钥、脱敏与同用户边界 |
-| [09_补丁迁移与开发路线](development/09_补丁迁移与开发路线.md) | dist 补丁清单、源码迁移里程碑、下一步路线 |
-| [10_OpenLumind_1.0](development/10_OpenLumind_1.0.md) | 1.0 合同：五步范围、基线标签、发布链何时切到源码 |
+| [09_补丁迁移与开发路线](development/09_补丁迁移与开发路线.md) | 当时的补丁清单和迁移里程碑。下一步以 10 为准，不把旧界面编成发布链 |
+| [10_OpenLumind_1.0](development/10_OpenLumind_1.0.md) | 1.0 合同：五步做进现在这个包，不编旧界面 |
 
 ## reverse/ — 逆向结论与证据
 

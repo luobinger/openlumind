@@ -1,6 +1,6 @@
 # MANIFEST — 全量文件清单（自动生成，勿手改）
 
-> 生成 2026-12-01T15:39:31 · git 跟踪 **4124** 个文件 · 未跟踪/在办 **5** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
+> 生成 2026-12-01T19:14:09 · git 跟踪 **4136** 个文件 · 未跟踪/在办 **4** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
 
 
 ## A. 按目录分组（git 跟踪文件数 / 体量）
@@ -9,18 +9,19 @@
 |---|---:|---:|
 | `.github` | 2 | 19 KiB |
 | `.playwright-cli` | 24 | 18 KiB |
-| `design/README.md` | 1 | 8 KiB |
+| `design/README.md` | 1 | 10 KiB |
 | `design/architecture` | 10 | 54 KiB |
 | `design/casebook` | 279 | 4076 KiB |
+| `design/development` | 11 | 47 KiB |
 | `design/ops` | 3 | 16 KiB |
 | `design/reverse` | 29 | 134 KiB |
-| `design/status` | 27 | 7127 KiB |
+| `design/status` | 28 | 7135 KiB |
 | `product/.dockerignore` | 1 | 0 KiB |
 | `product/README.md` | 1 | 4 KiB |
 | `product/app` | 977 | 30076 KiB |
 | `product/docker` | 2 | 2 KiB |
 | `product/ide` | 1 | 36 KiB |
-| `product/local_brain_gateway` | 1116 | 9433 KiB |
+| `product/local_brain_gateway` | 1116 | 9439 KiB |
 | `product/logo` | 111 | 8603 KiB |
 | `product/openlumind_browser` | 11 | 44 KiB |
 | `product/openlumind_core` | 5 | 25 KiB |
@@ -29,13 +30,13 @@
 | `product/scripts` | 37 | 136 KiB |
 | `product/server` | 669 | 15412 KiB |
 | `reference` | 5 | 281560 KiB |
-| `（根目录文件）` | 9 | 330 KiB |
+| `（根目录文件）` | 9 | 333 KiB |
 
 ## B. 按扩展名（git 跟踪）
 
 | 扩展名 | 数量 |
 |---|---:|
-| `.md` | 1155 |
+| `.md` | 1167 |
 | `.js` | 570 |
 | `.py` | 335 |
 | `.mjs` | 284 |
@@ -100,7 +101,7 @@
 ### .gitignore/  (1 files)
 
 ```
-      900  .gitignore
+     1266  .gitignore
 ```
 
 ### .playwright-cli/  (24 files)
@@ -135,25 +136,25 @@
 ### INDEX.md/  (1 files)
 
 ```
-    22241  INDEX.md
+    23059  INDEX.md
 ```
 
 ### MANIFEST.md/  (1 files)
 
 ```
-   305085  MANIFEST.md
+   305157  MANIFEST.md
 ```
 
 ### PRODUCT.md/  (1 files)
 
 ```
-     2522  PRODUCT.md
+     2889  PRODUCT.md
 ```
 
 ### README.md/  (1 files)
 
 ```
-     5472  README.md
+     6155  README.md
 ```
 
 ### build_app.sh/  (1 files)
@@ -162,18 +163,18 @@
       385  build_app.sh
 ```
 
-### design/  (349 files)
+### design/  (361 files)
 
 ```
-     8050  design/README.md
+    10064  design/README.md
       780  design/architecture/OpenLumind浏览器桥.md
      6600  design/architecture/OpenLumind自定义模型模块设计.md
      5224  design/architecture/冻结论_自包含网关需打包v3提示词与71技能.md
      4241  design/architecture/大脑本地化解决方案.md
      3721  design/architecture/官方模式定义_0.14.31.md
     13470  design/architecture/提示词装配升级_0.14.7到0.14.31v3.md
-     4876  design/architecture/更新应对与增量追踪.md
-     7761  design/architecture/本地化客户端构建方案.md
+     5151  design/architecture/更新应对与增量追踪.md
+     7946  design/architecture/本地化客户端构建方案.md
      5373  design/architecture/知识检索注入+子代理提示词_实现方案.md
      2993  design/architecture/能做到多像_一致性边界.md
     13676  design/casebook/case.json
@@ -455,9 +456,20 @@
      1758  design/casebook/triage/diff.py
      3164  design/casebook/triage/snapshot.py
      8844  design/casebook/triage/snapshots/snap-0.14.31.json
-     5741  design/ops/OpenLumind本地化运行手册.md
-     7155  design/ops/交付说明_OpenLumind.md
-     3072  design/ops/发布与回滚清单.md
+     4923  design/development/01_架构与职责边界.md
+     6626  design/development/02_源码基线与构建运行.md
+     5611  design/development/03_本地网关与模型控制面.md
+     4335  design/development/04_提示词工具知识注入.md
+     3858  design/development/05_客户端执行面与浏览器桥.md
+     3911  design/development/06_测试守卫与验收.md
+     2751  design/development/07_分支提交与交付流程.md
+     2762  design/development/08_安全边界与凭据.md
+     4387  design/development/09_补丁迁移与开发路线.md
+     4844  design/development/10_OpenLumind_1.0.md
+     4280  design/development/README.md
+     5985  design/ops/OpenLumind本地化运行手册.md
+     7382  design/ops/交付说明_OpenLumind.md
+     3198  design/ops/发布与回滚清单.md
      3295  design/reverse/0.14.31_模块清单与0.14.7差分.md
      8066  design/reverse/0.14.31复刻可行性评估.md
      9311  design/reverse/MrDayOne-RE-report.md
@@ -507,10 +519,11 @@
     10884  design/status/session_log_2026-11-30_OpenLumind.md
     11571  design/status/session_log_2026-12-01_OpenLumind.md
     10832  design/status/session_log_2026-12-01_content_audit_to_rebuild.md
+     7566  design/status/session_log_2026-12-01_defect_fixes.md
      6982  design/status/session_log_2026-12-01_knowledge_wiring.md
      7821  design/status/session_log_2026-12-01_round2.md
     10659  design/status/window_acceptance_2026-12-01.md
-    33701  design/status/复刻进度总览.md
+    34315  design/status/复刻进度总览.md
      2729  design/status/构建与运行状态.md
     41200  design/status/模块缺口_状态与验证.md
      5067  design/status/运行态V3验证.md
@@ -532,7 +545,7 @@
 
 ```
       436  product/.dockerignore
-     3763  product/README.md
+     3844  product/README.md
       365  product/app/.cargo/config.toml
       996  product/app/.claude/launch.json
        25  product/app/.gitignore
@@ -2576,7 +2589,7 @@
      2895  product/local_brain_gateway/credentials.py
      4809  product/local_brain_gateway/e2e_test.py
      3803  product/local_brain_gateway/frozen_entry.py
-    27227  product/local_brain_gateway/gateway.py
+    33449  product/local_brain_gateway/gateway.py
      5567  product/local_brain_gateway/knowledge.py
     14284  product/local_brain_gateway/lc1.py
      6979  product/local_brain_gateway/lc1tool.py
@@ -4288,8 +4301,7 @@
 
 ```
       128  .mrdayone/
-    17251  design/architecture/OpenLumind客户端本地化与联网搜索执行方案.md
-     6483  design/status/handoff_2026-12-01_local-client-runtime.md
-     7566  design/status/session_log_2026-12-01_defect_fixes.md
-     1280  reference/open-vetta/
+    17281  design/architecture/OpenLumind客户端本地化与联网搜索执行方案.md
+     6717  design/status/handoff_2026-12-01_local-client-runtime.md
+     5050  design/status/session_log_2026-12-01_model_provisioning_and_mse_errors.md
 ```

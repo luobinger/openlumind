@@ -1,6 +1,8 @@
 # OpenLumind — 工作目录说明
 
-Mr. Day One（`ai.devin.ide` 0.14.31）的逆向与本地化重建：把「云端大脑 + 官方客户端」还原成**完全本地、可自带模型**的可用客户端，并保留对其行为的等价理解。
+OpenLumind 是现在这份产品。要看、要装的是 `~/Applications/OpenLumind.app`。开发改的是它这条线上的壳（`product/app/src-tauri`）和网关（`product/local_brain_gateway`），界面用现在这份 `product/app/dist`，不把 `product/app/src` 编进去。`product/app/src` 是旧界面源码，留在仓库里，退出默认打包。
+
+Mr. Day One 出大版本时可以逆向，只为挑值得借鉴的行为，再用我们自己的壳和网关写进这个包。不换它的安装包，不刷它的模块名单。`reference/`、`product/recon`、案例本和旧交接是当时的记录，不改写成今天的说法，也不删。
 
 > **接手先看：[INDEX.md](INDEX.md) = 全项目总索引 / 交接指南；[MANIFEST.md](MANIFEST.md) = 全量文件清单（自动生成）。**
 
@@ -13,8 +15,8 @@ Mr. Day One（`ai.devin.ide` 0.14.31）的逆向与本地化重建：把「云�
 ├── MANIFEST.md               全量文件清单（git 跟踪 + 在办，自动生成）
 ├── PRODUCT.md                产品定义（是什么、和官方的关系、交付口径）
 ├── docker-compose.yml        本地网关容器（唯一定义处，构建上下文指向 product/）
-├── build_app.sh              构建客户端（前端 Vite + Rust/Tauri）
-├── run_app.sh                跑客户端（Tauri dev）
+├── build_app.sh              编旧界面（Vite 编 product/app/src），不要用来打要打开的包
+├── run_app.sh                跑 Tauri dev，同样走旧界面，不要开给用户看
 ├── openlumind.sh             起本地大脑网关（宿主直跑，非容器）
 │
 ├── product/                  【项目内容】可运行的产品与重建代码
@@ -28,7 +30,7 @@ Mr. Day One（`ai.devin.ide` 0.14.31）的逆向与本地化重建：把「云�
 
 | 目录 | 是什么 | 关键入口 |
 |---|---|---|
-| `app/` | 客户端本体：0.14.7 源码基座 + 官方 0.14.31 前端产物（`dist/`）+ 注入补丁 | `build_app.sh`、`app/package.json` |
+| `app/` | 客户端。要打开的界面在 `dist/`（已打好的当前界面）。`src/` 是旧界面，`src-tauri/` 是现在这份壳 | `product/scripts/install_app.sh`；不要用 `build_app.sh` 或 `build_source_frontend.sh` 打给用户看的包 |
 | `local_brain_gateway/` | 本地「大脑」网关（FastAPI）：提示词装配、工具注入、知识 RAG、MSE 加解密、自定义模型路由、客户端遥测落盘 | `gateway.py`、`run_local.sh`、`recon/localapi2/` 守卫 |
 | `recon/` | 逆向重建物与守卫测试：每个模块一个批次目录（`desktop2/`、`media2/`、`browser_v3/`…），`run_all.sh` 一键全跑 | `recon/run_all.sh` |
 | `openlumind_core/` | 能力覆盖注册表，125 个官方模块的 V0–V3 分级主索引 | `CAPABILITY_MATRIX.md`、`capabilities.py` |
@@ -45,9 +47,9 @@ Mr. Day One（`ai.devin.ide` 0.14.31）的逆向与本地化重建：把「云�
 ```bash
 bash product/recon/run_all.sh                    # 全量守卫测试（96 文件 / 398 断言 / 19 node）
 bash product/recon/run_offline.sh                # 不依赖运行态的子集（CI 跑这个：78 文件 / 337 + 19 node）
-bash product/scripts/prepare_dist.sh             # 让 app/dist 可构建（补丁+校验，幂等）
-docker compose up -d local-brain                 # 起本地网关（127.0.0.1:8787）
-bash build_app.sh                                # 构建客户端
+bash product/scripts/prepare_dist.sh             # 让现在这份 app/dist 可构建（补丁+校验，幂等）
+bash product/scripts/install_app.sh build        # 打现在这个包：当前界面 + 壳 + 随包网关
+# 要看的是 ~/Applications/OpenLumind.app。不要跑 build_app.sh 或 build_source_frontend.sh。
 ```
 
 ## design/ — 设计内容

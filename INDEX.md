@@ -7,11 +7,11 @@
 
 ## 0. 30 秒速览
 
-- **项目**：OpenLumind —— 把云端 AI IDE「Mr. Day One（`ai.devin.ide` 0.14.31）」**完整复刻成一个本地、自带模型、可脱离官方云独立运行的等价客户端**。旧源码（0.14.7）为基座，靠逆向 0.14.31 补齐能力。
+- **项目**：OpenLumind。要看、要装的是 `~/Applications/OpenLumind.app`。开发改它这条线上的壳和网关，界面用现在这份 `product/app/dist`，不把 `product/app/src` 编进去。Mr. Day One 出大版本只用来挑值得借鉴的，写进这个包，不换它的安装包。1.0 范围以 [design/development/10_OpenLumind_1.0.md](design/development/10_OpenLumind_1.0.md) 为准。
 - **形态**：Tauri v2 桌面客户端（`product/app`）+ 本地「大脑」网关（`product/local_brain_gateway`，FastAPI，复刻云端 `assemble_into`）+ 逆向重建物与守卫测试（`product/recon`）。
 - **现状（覆盖度）**：125 个官方模块中 **V3=6 / V2=108 / V1=0 / CAP=11 / ???=0**，加权等价度 **85.8%**（矩阵由 `product/openlumind_core/recount.py` 从证据复算）。
 - **测试**：本轮实测 Rust `cargo test --offline --lib` **666 passed / 0 failed / 19 ignored**、前端 `npm test` **3949/3949**、离线子集 `run_offline.sh`（停网关可跑，CI 用）**92 文件 / 430 Python 断言 / 19 node = 449 ALL GREEN**。`bash product/recon/run_all.sh` 上次全绿快照 **110 文件 / 488 断言 / 19 node = 507**（本轮未重跑）。当前 recon 目录有 **111 个 `test_*.py`**。
-- **运行**：网关 `127.0.0.1:8787`（`docker compose up -d local-brain`）；客户端 `~/Applications/OpenLumind.app`（bundle `ai.openlumind`）。
+- **运行**：要打开的客户端是 `~/Applications/OpenLumind.app`。它自带网关，占 `127.0.0.1:8787`。容器和 `run_local.sh` 是另外起的网关，不是这个窗口在用的。
 
 **新 agent 建议阅读顺序**：本文件 → [product/app/AGENTS.md](product/app/AGENTS.md)（"这个项目怎么写代码"的行为规矩）→ [PRODUCT.md](PRODUCT.md) → [design/status/复刻进度总览.md](design/status/复刻进度总览.md)（现状）→ [product/openlumind_core/CAPABILITY_MATRIX.md](product/openlumind_core/CAPABILITY_MATRIX.md)（模块账本）→ [design/casebook/hypotheses.md](design/casebook/hypotheses.md)（结论凭什么）。
 
@@ -28,13 +28,14 @@ bash product/recon/run_offline.sh
 python3 product/openlumind_core/recount.py            # 概要
 python3 product/openlumind_core/recount.py --markdown # 重生 CAPABILITY_MATRIX.md
 
-# 本地大脑网关：容器（推荐常驻）/ 宿主直跑
+# 现在这个包自带网关。下面两条是另外起的，不是这个窗口在用的
 docker compose up -d local-brain
 bash product/local_brain_gateway/run_local.sh
-# 让 app/dist 可构建（四补丁 + bootstrap + 校验，幂等）
+# 让现在这份 app/dist 可构建（四补丁 + bootstrap + 校验，幂等）
 bash product/scripts/prepare_dist.sh            # --check 只校验
-# 客户端构建 / 运行
-bash build_app.sh && bash run_app.sh
+# 打现在这个包。不要用 build_app.sh / build_source_frontend.sh，那两条编的是旧界面
+bash product/scripts/install_app.sh build
+# 要打开的是 ~/Applications/OpenLumind.app
 
 # 单个模块测试示例
 product/local_brain_gateway/.venv/bin/python product/recon/localapi2/test_local_api_shapes.py

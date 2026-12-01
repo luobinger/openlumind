@@ -1,7 +1,7 @@
 # OpenLumind 开发文档集
 
-> 目标：把项目从“老源码 + 官方 dist + 逆向补丁”的复刻混合态，推进到“源码基线可构建、控制面可验证、交付可回滚”的可开发状态。
-> 本目录是开发真源文档；运行产物、逆向证据、进度状态分别仍在 `product/`、`design/reverse|casebook/`、`design/status/`。
+> 目标：按 OpenLumind 自己的路线改现在这个包。要看、要装的是 `~/Applications/OpenLumind.app`。界面用现在这份 `product/app/dist`，不把 `product/app/src` 编进去。
+> 本目录是开发真源文档；运行产物、逆向证据、进度状态分别仍在 `product/`、`design/reverse|casebook/`、`design/status/`。01 到 09 是背景，和 [10](10_OpenLumind_1.0.md) 冲突时以 10 为准。
 
 ## 阅读顺序
 
@@ -18,8 +18,8 @@
 
 ## 总原则
 
-- **源码真源优先**：后续功能开发应落在 `product/app/src`、`product/app/src-tauri/src`、`product/local_brain_gateway`、`product/server` 等可维护源码上。
-- **官方 dist 是参照，不是长期真源**：0.14.31 官方前端用于行为对照和验收 oracle；补丁必须可解释、可校验、可迁移。
+- **现在这个包优先**：要打开的是 `~/Applications/OpenLumind.app`。新行为写进 `product/app/src-tauri`、`product/local_brain_gateway`、`product/server`，界面保持现在这份 `product/app/dist`。`product/app/src` 是旧界面，留着，不进默认打包。
+- **不换官方新包**：Mr. Day One 出大版本可以逆向，只挑值得借鉴的，写进我们自己的壳和网关。不把新安装包换进 `dist`。
 - **网关是模型控制面**：提示词、工具表、知识、协议适配、密钥处理默认集中在本地网关。
 - **客户端是本地执行面**：文件、命令、窗口、浏览器、Keychain 等本地能力由 Tauri/Rust 执行。
 - **退出码就是结论**：没跑过的验证不能写成通过；守卫要做变异验证；文档数字必须来自实测。
@@ -29,8 +29,7 @@
 
 - 运行前端配置：`product/app/src-tauri/tauri.conf.json` 的 `frontendDist="../dist"`，`beforeBuildCommand=""`。
 - 官方 dist 发布链：`product/scripts/prepare_dist.sh` + `product/scripts/install_app.sh build`。
-- 源码前端交换：`product/scripts/build_source_frontend.sh`，会把官方 bundle 备份到 `app/dist-official-bundle`。
-- 当前限制：`install_app.sh build` 会调用 `prepare_dist.sh`，而后者校验官方 dist 特有资产；源码构建产物尚未正式接入冻结发布链。
+- 旧界面交换：`product/scripts/build_source_frontend.sh` 会用 `product/app/src` 换掉 `app/dist`。不要跑。要打开的包走 `install_app.sh build`。
 - 本地网关：`127.0.0.1:8787`；App 默认托管随包侧车 `openlumind-brain`，开发者可用 `OPENLUMIND_EXTERNAL_GATEWAY=1` 外部网关。
 - 浏览器控制桥：`127.0.0.1:48630`，共享凭据 `~/.mrdayone/browser-bridge.token`，native host `ai.openlumind.browser`。
 - 测试口径：Rust `cargo test --offline --lib`；前端 `npm test`；离线 recon `bash product/recon/run_offline.sh`；全量 recon `bash product/recon/run_all.sh` 依赖运行态环境。
