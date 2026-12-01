@@ -1,6 +1,6 @@
 # MANIFEST — 全量文件清单（自动生成，勿手改）
 
-> 生成 2026-12-01T09:43:38 · git 跟踪 **3924** 个文件 · 未跟踪/在办 **15** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
+> 生成 2026-12-01T12:02:17 · git 跟踪 **3932** 个文件 · 未跟踪/在办 **15** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
 
 
 ## A. 按目录分组（git 跟踪文件数 / 体量）
@@ -11,10 +11,10 @@
 | `.playwright-cli` | 24 | 18 KiB |
 | `design/README.md` | 1 | 8 KiB |
 | `design/architecture` | 10 | 51 KiB |
-| `design/casebook` | 278 | 4070 KiB |
+| `design/casebook` | 278 | 4071 KiB |
 | `design/ops` | 3 | 16 KiB |
 | `design/reverse` | 29 | 133 KiB |
-| `design/status` | 17 | 1750 KiB |
+| `design/status` | 25 | 7104 KiB |
 | `product/.dockerignore` | 1 | 0 KiB |
 | `product/README.md` | 1 | 4 KiB |
 | `product/app` | 976 | 30061 KiB |
@@ -29,25 +29,25 @@
 | `product/scripts` | 30 | 109 KiB |
 | `product/server` | 544 | 13784 KiB |
 | `reference` | 5 | 281560 KiB |
-| `（根目录文件）` | 9 | 316 KiB |
+| `（根目录文件）` | 9 | 317 KiB |
 
 ## B. 按扩展名（git 跟踪）
 
 | 扩展名 | 数量 |
 |---|---:|
-| `.md` | 1023 |
+| `.md` | 1025 |
 | `.js` | 570 |
 | `.py` | 314 |
 | `.mjs` | 284 |
 | `.json` | 219 |
-| `.png` | 197 |
+| `.png` | 202 |
 | `.rs` | 174 |
 | `.svg` | 168 |
 | `.tsx` | 141 |
 | `.xsd` | 117 |
 | `.sql` | 105 |
 | `.woff2` | 96 |
-| `.txt` | 88 |
+| `.txt` | 89 |
 | `(none)` | 68 |
 | `.css` | 52 |
 | `.sh` | 42 |
@@ -139,7 +139,7 @@
 ### MANIFEST.md/  (1 files)
 
 ```
-   292440  MANIFEST.md
+   292673  MANIFEST.md
 ```
 
 ### PRODUCT.md/  (1 files)
@@ -160,7 +160,7 @@
       385  build_app.sh
 ```
 
-### design/  (338 files)
+### design/  (346 files)
 
 ```
      8050  design/README.md
@@ -174,7 +174,7 @@
      7761  design/architecture/本地化客户端构建方案.md
      5373  design/architecture/知识检索注入+子代理提示词_实现方案.md
      2993  design/architecture/能做到多像_一致性边界.md
-    13241  design/casebook/case.json
+    13676  design/casebook/case.json
       535  design/casebook/cloud/api_ide-prompts.json
      4136  design/casebook/cloud/api_knowledge_domains.json
     16323  design/casebook/cloud/api_knowledge_search.json
@@ -485,19 +485,27 @@
      1649  design/reverse/运行时数据字典_实测.md
      4759  design/reverse/远端可拉取资产盘点.md
      2919  design/status/UI验收_20261201.md
+   541808  design/status/evidence/app_settings_20261201_round2.png
   1670099  design/status/evidence/app_ui_20261201.png
+  1370320  design/status/evidence/app_ui_20261201_round2.png
+  1200082  design/status/evidence/app_ui_search_egress_20261201.png
+  1143677  design/status/evidence/app_ui_streaming_20261201.png
+  1203218  design/status/evidence/app_ui_streaming_20261201b.png
       331  design/status/evidence/browser_v3_attach.txt
       619  design/status/evidence/browser_v3_four_modules.txt
      4189  design/status/evidence/client_contract_devices_grants.md
       171  design/status/evidence/decode_devices_tokens.txt
      2379  design/status/evidence/decode_devices_window.json
      2626  design/status/evidence/deployed_gateway_smoke_20261201.md
+     2849  design/status/evidence/stream_local_model_20261201.txt
      6916  design/status/handoff_2026-11-30_OpenLumind.md
      3174  design/status/handoff_2026-11-30_goal85.md
      1651  design/status/handoff_逆向.md
     10884  design/status/session_log_2026-11-30_OpenLumind.md
     11571  design/status/session_log_2026-12-01_OpenLumind.md
-    25502  design/status/复刻进度总览.md
+     7821  design/status/session_log_2026-12-01_round2.md
+    10659  design/status/window_acceptance_2026-12-01.md
+    27563  design/status/复刻进度总览.md
      2729  design/status/构建与运行状态.md
     41200  design/status/模块缺口_状态与验证.md
      5067  design/status/运行态V3验证.md
@@ -776,7 +784,7 @@
      9873  product/app/src-tauri/src/human_input.rs
     17674  product/app/src-tauri/src/image_location.rs
    281653  product/app/src-tauri/src/knowledge.rs
-    32302  product/app/src-tauri/src/lib.rs
+    32850  product/app/src-tauri/src/lib.rs
     11634  product/app/src-tauri/src/lint.rs
      5907  product/app/src-tauri/src/local_crypto.rs
    101013  product/app/src-tauri/src/local_discovery.rs
@@ -4087,7 +4095,7 @@
 ```
        96  .mrdayone/
     17251  design/architecture/OpenLumind客户端本地化与联网搜索执行方案.md
-     7821  design/status/session_log_2026-12-01_round2.md
+     6483  design/status/handoff_2026-12-01_local-client-runtime.md
      8192  product/app/src-tauri/src/local_brain.rs
      2895  product/local_brain_gateway/credentials.py
      3496  product/local_brain_gateway/frozen_entry.py

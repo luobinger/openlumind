@@ -162,6 +162,12 @@
       "type": "runtime",
       "ref": "design/status/evidence/app_ui_20261201.png",
       "note": "UI 验收快照：本地超管、4 个自定义模型、上下文环 20%（≈100k/500k，契约生效）、真实对话"
+    },
+    {
+      "id": "E-0024",
+      "type": "hash",
+      "ref": "sha256:e052b22de381847a6216c96fcd399c284fd51fd19ae83f305d7e9baa836acad3",
+      "note": "当前安装 OpenLumind.app 的 michael-ide（2026-12-01 收尾时哈希）；同包 openlumind-brain sha256:75ec959c35c2e8098b2c6743a6ef27476000365cb3cc195ae2f35abac4986672。此前 E-0011 的 b3805586… 与后续 b35096ed… 已被多次重建轮换，以本条为准。"
     }
   ],
   "findings": [
