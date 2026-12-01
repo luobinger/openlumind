@@ -116,7 +116,7 @@ python3 product/scripts/gen_manifest.py
 
 **ops/（3 篇，怎么装怎么跑）**：`OpenLumind本地化运行手册`、`交付说明_OpenLumind`、`发布与回滚清单`。
 
-**status/（+ evidence/，进度与交接）**：`复刻进度总览.md`（**现状主索引**）、`模块缺口_状态与验证.md`（逐模块验证）、`session_log_2026-12-01_keychain_prompt_fix.md`（**本轮：新会话发请求必弹钥匙串授权 —— 上游密钥改落 0600 文件**）、`session_log_2026-12-01_model_provisioning_and_mse_errors.md`（更早一轮：填模型落地 + MSE 错误路径修复）、`session_log_2026-12-01_defect_fixes.md`（再早一轮缺陷修复）、`session_log_2026-12-01_content_audit_to_rebuild.md`（上一轮完整归档+沉淀，上位总览）、`session_log_2026-12-01_knowledge_wiring.md`（分阶段细节日志）、`session_log_2026-11-30/12-01`（历史会话日志）、`handoff_*`（交接）、`构建与运行状态`、`运行态V3验证`、`UI验收_20261201`；`status/evidence/` 存截图与解码原始证据（`app_ui_20261201.png`、`browser_v3_*`、`decode_devices_*`、`deployed_gateway_smoke_*`）。
+**status/（+ evidence/，进度与交接）**：`复刻进度总览.md`（**现状主索引**）、`模块缺口_状态与验证.md`（逐模块验证）、`session_log_2026-12-01_媒体与内存闸.md`（**本轮：长任务里图片变占位框、回复被打断 —— 大图进 DOM 前压成 JPEG**）、`session_log_2026-12-01_keychain_prompt_fix.md`（更早一轮：新会话必弹钥匙串授权，密钥改落 0600 文件）、`session_log_2026-12-01_model_provisioning_and_mse_errors.md`（更早一轮：填模型落地 + MSE 错误路径修复）、`session_log_2026-12-01_defect_fixes.md`（再早一轮缺陷修复）、`session_log_2026-12-01_content_audit_to_rebuild.md`（上一轮完整归档+沉淀，上位总览）、`session_log_2026-12-01_knowledge_wiring.md`（分阶段细节日志）、`session_log_2026-11-30/12-01`（历史会话日志）、`handoff_*`（交接）、`构建与运行状态`、`运行态V3验证`、`UI验收_20261201`；`status/evidence/` 存截图与解码原始证据（`app_ui_20261201.png`、`browser_v3_*`、`decode_devices_*`、`deployed_gateway_smoke_*`）。
 
 ---
 
