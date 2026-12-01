@@ -4,6 +4,10 @@ Includes: prompt_graph modules, tool injection policy, tool-description refill, 
 subagent persona, design blueprint + colour contract, context-only early return, knowledge RAG."""
 import os, json, pathlib, hashlib
 import knowledge as K
+try:
+    import prompt_graph_v3 as _PG3  # 0.14.31 v3 prompt-graph engine (opt-in, see _v3_enabled)
+except Exception:  # pragma: no cover
+    _PG3 = None
 
 _HERE = pathlib.Path(__file__).resolve().parent
 _DEFAULT_PROMPTS = _HERE.parent / "sources" / "Devin-Desktop-0908" / "server" / "prompts"
@@ -32,6 +36,54 @@ def knowledge_index():
     global _KI
     if _KI is None: _KI = K.get(KNOWLEDGE_DIR)
     return _KI
+
+# ---------- v3 prompt-graph (0.14.31) opt-in ----------
+# OPENLUMIND_PROMPT_GRAPH=v3 switches system-prompt assembly to the v3 graph engine
+# (prompt_graph_v3.py, reads product/server/prompts). Default stays v2 so the running
+# product is unchanged until the v3 path is verified (Rust assemble_into as oracle).
+_V3_CACHE = {"loaded": False, "graph": None, "dir": None}
+def _v3_graph():
+    if _PG3 is None: return None, None
+    if not _V3_CACHE["loaded"]:
+        _V3_CACHE["loaded"] = True
+        try:
+            g, d = _PG3.load_default_graph()
+            _V3_CACHE["graph"], _V3_CACHE["dir"] = g, d
+        except Exception:
+            _V3_CACHE["graph"] = None
+    return _V3_CACHE["graph"], _V3_CACHE["dir"]
+def _v3_enabled():
+    return os.environ.get("OPENLUMIND_PROMPT_GRAPH", "v2").strip().lower() == "v3"
+def _routing_flags(sem):
+    rf = set(sem)
+    ui = os.environ.get("MICHAEL_UI_GUIDE")
+    if ui == "0": rf = {f for f in rf if not f.startswith("design")}
+    elif ui == "always": rf.add("design")
+    return rf
+def build_system_v3(mode, sem, extra, body):
+    g, d = _v3_graph()
+    if g is None: raise RuntimeError("v3 prompt graph unavailable")
+    model = body.get("model") if isinstance(body, dict) else None
+    txt, _blocks = _PG3.build_system(g, mode, set(sem), model, d,
+                                     ui_env=os.environ.get("MICHAEL_UI_GUIDE"))
+    for b in extra:
+        if b: txt = (txt + "\n\n" + b).strip()
+    head_ids = {m["id"] for m in _PG3.head_modules(g, mode, _routing_flags(sem))}
+    return txt, head_ids
+def apply_tail_v3(mode, body, head_ids):
+    g, d = _v3_graph()
+    if g is None or head_ids is None or mode == "chat": return
+    try:
+        msgs = body.get("messages") or []
+        plans = _PG3.plan_tail(g, mode, msgs, set(head_ids))
+        if not plans: return
+        fam = _PG3.prompt_family(body.get("model") if isinstance(body, dict) else None)
+        inserts = [(pl.anchor, _PG3.compose_tail_message(g, pl, fam, d)) for pl in plans]
+        for anchor, content in reversed(inserts):
+            msgs.insert(min(anchor, len(msgs)), {"role": "user", "content": content})
+        body["messages"] = msgs
+    except Exception:
+        pass
 
 # ---------- tool policy (port of allowed_static_tool) ----------
 _CHAT_ALLOW = {"web_search","web_fetch","knowledge_search","wiki_search","arxiv_search","crossref_search",
@@ -370,13 +422,21 @@ def prepare(body, headers):
         db = design_knowledge_block(first_user_request(body) or latest_user_request(body), full=("design_knowledge_full" in sem))
         if db: extra.append(db)
 
-    sys_txt = build_system(mode, sem, extra)
+    if _v3_enabled():
+        try:
+            sys_txt, _head_ids = build_system_v3(mode, sem, extra, body)
+        except Exception:
+            sys_txt, _head_ids = build_system(mode, sem, extra), None
+    else:
+        sys_txt, _head_ids = build_system(mode, sem, extra), None
     if sys_txt.strip():
         if msgs and msgs[0].get("role") == "system":
             msgs[0]["content"] = sys_txt + "\n\n" + (msgs[0].get("content") or "")
         else:
             msgs.insert(0, {"role": "system", "content": sys_txt})
         body["messages"] = msgs
+    if _v3_enabled():
+        apply_tail_v3(mode, body, _head_ids)
     if tnames: inject_static_tools(mode, tnames, body)
     refill_tool_descriptions(body)
     enforce_final_tool_budget(body)
