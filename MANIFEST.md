@@ -1,6 +1,6 @@
 # MANIFEST — 全量文件清单（自动生成，勿手改）
 
-> 生成 2026-12-01T19:33:00 · git 跟踪 **4140** 个文件 · 未跟踪/在办 **1** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
+> 生成 2026-12-01T19:46:55 · git 跟踪 **4140** 个文件 · 未跟踪/在办 **2** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
 
 
 ## A. 按目录分组（git 跟踪文件数 / 体量）
@@ -15,17 +15,17 @@
 | `design/development` | 11 | 49 KiB |
 | `design/ops` | 3 | 16 KiB |
 | `design/reverse` | 29 | 134 KiB |
-| `design/status` | 31 | 7154 KiB |
+| `design/status` | 31 | 7156 KiB |
 | `product/.dockerignore` | 1 | 0 KiB |
 | `product/README.md` | 1 | 4 KiB |
-| `product/app` | 977 | 30076 KiB |
+| `product/app` | 977 | 30083 KiB |
 | `product/docker` | 2 | 2 KiB |
 | `product/ide` | 1 | 36 KiB |
 | `product/local_brain_gateway` | 1116 | 9442 KiB |
 | `product/logo` | 111 | 8603 KiB |
 | `product/openlumind_browser` | 11 | 44 KiB |
 | `product/openlumind_core` | 5 | 25 KiB |
-| `product/recon` | 802 | 119176 KiB |
+| `product/recon` | 802 | 119183 KiB |
 | `product/runtime` | 2 | 1 KiB |
 | `product/scripts` | 37 | 136 KiB |
 | `product/server` | 669 | 15412 KiB |
@@ -136,7 +136,7 @@
 ### INDEX.md/  (1 files)
 
 ```
-    24400  INDEX.md
+    24534  INDEX.md
 ```
 
 ### MANIFEST.md/  (1 files)
@@ -527,7 +527,7 @@
      5050  design/status/session_log_2026-12-01_model_provisioning_and_mse_errors.md
      7821  design/status/session_log_2026-12-01_round2.md
     10659  design/status/window_acceptance_2026-12-01.md
-    36049  design/status/复刻进度总览.md
+    37911  design/status/复刻进度总览.md
      2729  design/status/构建与运行状态.md
     41200  design/status/模块缺口_状态与验证.md
      5067  design/status/运行态V3验证.md
@@ -924,7 +924,7 @@
      2339  product/app/src/agent/diagnostic-baseline.js
     11419  product/app/src/agent/diff-view.js
      9189  product/app/src/agent/domain-knowledge-brief.js
-     8582  product/app/src/agent/draft-recovery.js
+    12113  product/app/src/agent/draft-recovery.js
      5232  product/app/src/agent/edit-echo.js
      4367  product/app/src/agent/escape.js
      1728  product/app/src/agent/execution-facts-meta.js
@@ -1230,7 +1230,7 @@
      7673  product/app/test/domain-brief-dedup.test.mjs
      6621  product/app/test/domain-brief-facts.test.mjs
      4217  product/app/test/domain-knowledge-brief.test.mjs
-    11966  product/app/test/draft-recovery.test.mjs
+    15539  product/app/test/draft-recovery.test.mjs
      4351  product/app/test/e2e-harness-boots.test.mjs
      1851  product/app/test/e2e/README.md
      1888  product/app/test/e2e/contract.mjs
@@ -2820,7 +2820,7 @@
      2111  product/recon/final2/test_final2.py
      1314  product/recon/frontend_extract/README.md
      4978  product/recon/frontend_extract/ol_agentbar.js
-    34167  product/recon/frontend_extract/ol_bootstrap.js
+    41850  product/recon/frontend_extract/ol_bootstrap.js
      2119  product/recon/frontend_extract/out/assets/1password-DWNrG8Cw.png
     10331  product/recon/frontend_extract/out/assets/Anthropicons-Variable-cvFTkbeX.woff2
       114  product/recon/frontend_extract/out/assets/FusionPixel12-Proportional-zh_hans.subset-CNbwLDhG.woff2
@@ -3603,7 +3603,7 @@
      4713  product/scripts/isolate_identity.py
      2193  product/scripts/modelctl.py
      3103  product/scripts/point_app_to_local.py
-     3406  product/scripts/prepare_dist.sh
+     4025  product/scripts/prepare_dist.sh
      4802  product/scripts/probe_cloud_content.py
      3410  product/scripts/probe_remote.py
      2666  product/scripts/prompt_v3_oracle/Cargo.lock
@@ -4305,4 +4305,5 @@
 
 ```
       128  .mrdayone/
+     5170  design/status/session_log_2026-12-01_媒体与内存闸.md
 ```
