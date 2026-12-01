@@ -23,8 +23,16 @@ say() { printf '[install_app] %s\n' "$*"; }
 
 case "${1:-verify}" in
   build)
+    say "preparing release frontend and bundled brain"
+    bash "$ROOT/product/scripts/prepare_dist.sh"
+    BUILD_ENV="$ROOT/product/recon/runtime_bundle/.venv"
+    if [ ! -x "$BUILD_ENV/bin/python" ]; then
+      uv venv --python 3.12 "$BUILD_ENV"
+    fi
+    uv pip install --python "$BUILD_ENV/bin/python" -r "$ROOT/product/scripts/brain-build-requirements.txt"
+    "$BUILD_ENV/bin/python" "$ROOT/product/scripts/build_brain.py"
     say "building (frontendDist = product/app/dist)"
-    ( cd "$APP_DIR" && pnpm tauri build --bundles app )
+    ( cd "$APP_DIR" && CI=true pnpm tauri build --bundles app )
     say "built: $BUNDLE"
     ;;
 
@@ -49,7 +57,15 @@ case "${1:-verify}" in
     [ "$id" = "$EXPECT_ID" ] || { say "unexpected bundle id (want $EXPECT_ID)"; exit 3; }
     auth="$(codesign -dvvv "$DEST" 2>&1 | sed -n 's/^Authority=//p' | head -1)"
     say "authority: ${auth:-<unsigned>}"
-    [ -n "$auth" ] || { say "app is not signed"; exit 4; }
+    [ "$auth" = "$EXPECT_AUTHORITY" ] || { say "unexpected signing authority"; exit 4; }
+    codesign --verify --deep --strict "$DEST"
+    BRAIN="$DEST/Contents/MacOS/openlumind-brain"
+    if [ "${OPENLUMIND_VERIFY_LEGACY:-0}" != "1" ]; then
+      [ -x "$BRAIN" ] || { say "bundled brain is missing"; exit 5; }
+      codesign --verify --strict "$BRAIN"
+      "$BRAIN" --check-resources
+    fi
+    codesign --verify --strict "$DEST/Contents/MacOS/automation-server"
     say "binary sha256: $(shasum -a 256 "$DEST/Contents/MacOS/michael-ide" | cut -d' ' -f1)"
     say "ok"
     ;;
@@ -60,7 +76,8 @@ case "${1:-verify}" in
     say "rolling back to $BAK"
     rm -rf "$DEST"
     cp -R "$BAK" "$DEST"
-    "$0" verify
+    # 旧包没有本次新增的侧车；回滚仍验证原身份及签名，不要求新版本文件。
+    OPENLUMIND_VERIFY_LEGACY=1 "$0" verify
     ;;
 
   *)

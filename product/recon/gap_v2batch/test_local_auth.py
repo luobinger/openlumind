@@ -46,13 +46,10 @@ def test_bootstrap_falls_back_for_api_me_so_custom_model_dialog_opens():
     (window.fetch and Tauri http_request) because the desktop bundle can use
     either. Mutation check: remove fetchLocalMe -> this must go red.
     """
-    for path in ("recon/frontend_extract/ol_bootstrap.js", "app/dist/assets/ol_bootstrap.js"):
-        boot = _read(path)
-        assert "url.indexOf('/api/me') >= 0" in boot, path + ": fetch channel has no /api/me fallback"
-        assert "return fetchLocalMe();" in boot, path + ": fetch channel does not call the local admin fallback"
-        assert "args.url.indexOf('/api/me') >= 0" in boot, path + ": Tauri http_request channel has no /api/me fallback"
-        assert "function fetchLocalMe()" in boot and "role: 'superadmin'" in boot, \
-            path + ": local admin fallback must return a superadmin object"
+    import subprocess
+    # 新需求只允许精确本机 origin 兜底，旧 indexOf 会劫持外站同路径；验证真实调用而非钉住旧文本。
+    assert _read("recon/frontend_extract/ol_bootstrap.js") == _read("app/dist/assets/ol_bootstrap.js")
+    subprocess.run(["node", os.path.join(ROOT, "recon/managed_bootstrap/test_managed.cjs")], check=True)
 
 
 def test_gateway_full_prompts_and_local_skills():

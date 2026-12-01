@@ -30,6 +30,7 @@ mod human_input;
 mod image_location;
 mod knowledge;
 mod local_crypto;
+mod local_brain;
 mod local_discovery;
 mod location;
 mod lint;
@@ -181,7 +182,8 @@ pub fn run() {
         .plugin(tauri_plugin_deep_link::init())
         // 实时预览的调试桥。注入到**所有帧**，所以任何本地 dev server 起的页面
         // 一嵌进来就自带 console 转发和「指元素」，用户不用改自己的项目。
-        .plugin(preview_bridge::init());
+        .plugin(preview_bridge::init())
+        .plugin(local_brain::plugin());
 
     #[cfg(target_os = "macos")]
     {
@@ -205,6 +207,27 @@ pub fn run() {
                 }
             }
 
+            if let Err(error) = local_brain::start(app.handle()) {
+                use tauri_plugin_dialog::DialogExt;
+                let handle = app.handle().clone();
+                app.dialog().message(&error).title("OpenLumind 本地大脑启动失败")
+                    .show(move |_| handle.exit(1));
+                return Ok(());
+            }
+            local_brain::supervise(app.handle().clone());
+            // 默认窗口若先建好，bootstrap 会在端口身份验证前发送本地令牌。
+            let main_config = app.config().app.windows.iter().find(|w| w.label == "main")
+                .ok_or_else(|| std::io::Error::other("主窗口配置缺失"))?;
+            let main = tauri::WebviewWindowBuilder::from_config(app.handle(), main_config)?.build()?;
+            // macOS 会把上次的窗口框记下来。窗口曾整扇停在 x 为负的地方（主屏左边外面），
+            // 再打开还是那里，窗口列表里像没开。负坐标一律拉回主屏左上，不改正常位置。
+            if let Ok(pos) = main.outer_position() {
+                if pos.x < 0 || pos.y < 0 {
+                    let _ = main.set_position(tauri::Position::Physical(
+                        tauri::PhysicalPosition::new(120, 80),
+                    ));
+                }
+            }
             files::bootstrap_home_root();
 
             // Loopback listener the web sign-in page uses to adopt this app's session.
@@ -672,6 +695,7 @@ pub fn run() {
                         proxy::stop_all(&h.state::<proxy::ProxyState>());
                         mcp::stop_all();
                         automation::stop();
+                        local_brain::stop();
                         browser::close_all_blocking(std::time::Duration::from_secs(3));
                         std::process::exit(0);
                     });
@@ -685,6 +709,7 @@ pub fn run() {
                     proxy::stop_all(&handle.state::<proxy::ProxyState>());
                     mcp::stop_all();
                     automation::stop();
+                    local_brain::stop();
                     browser::close_all_blocking(std::time::Duration::from_secs(3));
                 }
                 _ => {}

@@ -1,8 +1,7 @@
 """Guard: Python v3 engine must match the Rust prompt_modules.rs oracle byte-for-byte.
 
-Skips (passes) when the oracle binary isn't built (no cargo / clean checkout), so
-the offline suite stays green. Build it to arm this guard:
-  cd product/scripts/prompt_v3_oracle && cargo build --release
+The oracle is a required test fixture. Build from the locked project before running:
+  cd product/scripts/prompt_v3_oracle && cargo build --locked --release
 """
 import os
 import sys
@@ -15,8 +14,7 @@ import crosscheck as C  # noqa: E402
 
 def test_rust_oracle_matches_python_byte_for_byte():
     if not os.path.isfile(C.BIN):
-        print("SKIP oracle binary not built (cargo build --release in product/scripts/prompt_v3_oracle)")
-        return
+        raise FileNotFoundError("build the required oracle with cargo build --locked --release in product/scripts/prompt_v3_oracle")
     ok, rows = C.run(report=False)
     bad = [r for r in rows if not (r[1] and r[2] and r[3])]
     assert ok, f"parity failures: {bad}"

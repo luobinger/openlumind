@@ -98,6 +98,7 @@ const document = {
   createElement: () => ({ style: {}, setAttribute() {}, appendChild() {} }),
 };
 const win = {
+  URL, Headers,
   document,
   localStorage,
   location: { href: 'tauri://localhost/', search: '' },
@@ -110,7 +111,8 @@ const win = {
   addEventListener: (t, f) => { (listeners[t] = listeners[t] || []).push(f); },
   MutationObserver: NoopObserver,
   Response: class { constructor(body, init) { this.body = body; this.status = (init || {}).status || 200; this.ok = this.status < 400; }
-                     text() { return Promise.resolve(this.body); } json() { return Promise.resolve(JSON.parse(this.body)); } },
+                     text() { return Promise.resolve(this.body); } json() { return Promise.resolve(JSON.parse(this.body)); }
+                     clone() { return new this.constructor(this.body, { status: this.status }); } },
   fetch: (url) => Promise.resolve(fakeResponse(JSON.stringify({ items: [], prompts: { p: 'x' }, tools: [] }))),
   Request: class { constructor(u) { this.url = u; } },
 };

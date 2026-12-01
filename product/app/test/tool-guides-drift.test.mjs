@@ -136,6 +136,8 @@ test("没有第二个文件在承载工具说明", () => {
         // website/public/app 是**网页版发布产物**——它确实在漏（实测 main-HwOQfA7d.js
         // 里有 38 处明文【何时用】），但它是「已经发出去的旧构建」，归 bundle-ip-leak
         // 那条按字符串表扫的测试管；在这里列它只会把一条源码漂移检查变成常红噪音。
+        // build_source_frontend.sh 写入根目录的 dist-src；它和 dist 一样不是源码。
+        if (full === join(ROOT, "dist-src")) continue;
         if (["node_modules", "dist", ".git", ".claude", "target", "test-results", "website"].includes(e.name)) continue;
         walk(full);
         continue;

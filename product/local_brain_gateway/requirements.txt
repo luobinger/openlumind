@@ -2,3 +2,4 @@ cryptography
 fastapi
 httpx
 uvicorn
+keyring

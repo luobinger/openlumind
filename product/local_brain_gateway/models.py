@@ -1,148 +1,322 @@
-"""Custom-model registry for OpenLumind.
+"""Custom-model registry; managed builds keep upstream keys in macOS Keychain.
 
-Stores mdo-compatible custom-model items in JSON under OPENLUMIND_APPDATA.
-The client never connects directly to those endpoints: baseUrl is always the
-local gateway. Upstream details are carried by gateway env or x-ide-byo-*.
+The client always calls the local gateway. Developer mode retains the original
+seed and env-routing behaviour; managed mode never seeds a model or upstream.
 """
 from __future__ import annotations
+import copy
 import json
 import os
-from typing import Any
+import threading
+import uuid
+from urllib.parse import urlsplit
+
+import credentials
 
 APPDATA = os.environ.get("OPENLUMIND_APPDATA", os.path.expanduser("~/Library/Application Support/ai.openlumind"))
 STORE = os.environ.get("OPENLUMIND_MODELS_JSON", os.path.join(APPDATA, "custom-models.json"))
-
 PROVIDERS = {"openai", "anthropic", "xai", "xai_responses"}
+_LOCK = threading.RLock()
 
 DEFAULT_MODEL = {
-    "id": "custom:magpie-local",
-    "group": "magpie",
+    "id": "custom:magpie-local", "group": "magpie",
     "name": os.environ.get("UPSTREAM_MODEL", "grok/grok-4.7@500k"),
     "baseUrl": "http://127.0.0.1:8787",
     "apiKey": os.environ.get("UPSTREAM_KEY", "magpie"),
-    "protocol": "openai",
-    "reportedContext": 400000,
+    "protocol": "openai", "reportedContext": 400000,
 }
+
+
+def managed() -> bool:
+    return os.environ.get("OPENLUMIND_MANAGED_RUNTIME") == "1"
+
+
+def _local_base() -> str:
+    return "http://127.0.0.1:" + os.environ.get("PORT", "8787")
+
+
+def _is_gateway(base: str) -> bool:
+    parts = urlsplit(base)
+    return parts.hostname in {"127.0.0.1", "localhost", "::1"} and parts.port == int(os.environ.get("PORT", "8787"))
+
+
+def _upstream_base(base: str) -> str:
+    """拒绝 URL 内嵌密钥：地址会回显设置页，不能含 userinfo/query。"""
+    try:
+        parts = urlsplit(base)
+        if parts.scheme not in {"http", "https"} or not parts.hostname or parts.port == 0:
+            raise ValueError
+        if parts.username is not None or parts.password is not None or parts.query or parts.fragment:
+            raise ValueError
+    except ValueError:
+        raise ValueError("上游地址必须是无账号、查询参数或片段的 HTTP(S) URL") from None
+    return base.rstrip("/")
+
+
+def _empty() -> dict:
+    if managed():
+        return {"items": [], "active": ""}
+    return {"items": [dict(DEFAULT_MODEL)], "active": DEFAULT_MODEL["id"]}
 
 
 def _load_unlocked() -> dict:
     try:
-        d = json.load(open(STORE, encoding="utf-8"))
-        if isinstance(d, dict) and isinstance(d.get("items"), list):
-            return d
-    except Exception:
-        pass
-    return {"items": [dict(DEFAULT_MODEL)], "active": DEFAULT_MODEL["id"]}
+        with open(STORE, encoding="utf-8") as source:
+            data = json.load(source)
+        if not isinstance(data, dict) or not isinstance(data.get("items"), list):
+            raise ValueError("模型注册表格式无效")
+        if not all(isinstance(item, dict) for item in data["items"]):
+            raise ValueError("模型注册表条目格式无效")
+    except FileNotFoundError:
+        return _empty()
+    except (OSError, ValueError):
+        if managed():
+            raise ValueError("模型注册表无法读取，请恢复配置备份") from None
+        return _empty()
+    return _migrate(data) if managed() else data
 
 
 def _save(data: dict):
-    os.makedirs(os.path.dirname(STORE), exist_ok=True)
-    tmp = STORE + ".tmp"
-    json.dump(data, open(tmp, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
-    os.replace(tmp, STORE)
+    """独立临时文件与 0600 权限；原子替换前失败不触碰原注册表。"""
+    os.makedirs(os.path.dirname(os.path.abspath(STORE)), exist_ok=True)
+    tmp = STORE + "." + uuid.uuid4().hex + ".tmp"
+    try:
+        with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as target:
+            json.dump(data, target, ensure_ascii=False, indent=2)
+            target.flush()
+            os.fsync(target.fileno())
+        os.replace(tmp, STORE)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+
+
+def _backup():
+    backup = STORE + ".legacy-" + uuid.uuid4().hex + ".bak"
+    with open(STORE, "rb") as source:
+        raw = source.read()
+    with os.fdopen(os.open(backup, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as target:
+        target.write(raw)
+        target.flush()
+        os.fsync(target.fileno())
+
+
+def _legacy_route(item):
+    base = str(item.get("upstreamBase") or item.get("baseUrl") or "").strip()
+    if not base or _is_gateway(base):
+        return ""
+    return _upstream_base(base)
+
+
+def _migrate(data):
+    """只迁移已确认真实路由的旧键；本机访问口令不能猜成云端密钥。"""
+    migrated = copy.deepcopy(data)
+    candidates = []
+    for item in migrated["items"]:
+        if item.get("credentialRef"):
+            continue
+        secret = item.get("upstreamKey") or item.get("apiKey")
+        if secret and (base := _legacy_route(item)):
+            candidates.append((item, base, secret))
+    if not candidates:
+        return data
+    _backup()
+    created = []
+    try:
+        for item, base, secret in candidates:
+            ref = credentials.store(secret)
+            created.append(ref)
+            item["credentialRef"] = ref
+            item["upstreamBase"] = base
+            item["baseUrl"] = _local_base()
+            item.pop("upstreamKey", None)
+            item.pop("apiKey", None)
+        _save(migrated)
+    except Exception:
+        for ref in created:
+            credentials.remove(ref)
+        raise
+    return migrated
 
 
 def list_models() -> dict:
-    return _load_unlocked()
+    with _LOCK:
+        return _load_unlocked()
 
 
 def update_model(model: dict) -> dict:
-    data = _load_unlocked()
+    with _LOCK:
+        return _update_unlocked(model)
+
+
+def _update_unlocked(model: dict) -> dict:
+    if not isinstance(model, dict):
+        raise ValueError("模型配置必须是对象")
     mid = str(model.get("id") or "").strip()
     if not mid:
         raise ValueError("id required")
-    if not str(model.get("baseUrl") or "").strip():
+    mid = mid if mid.startswith("custom:") else "custom:" + mid
+    data = _load_unlocked()
+    old = next((item for item in data["items"] if item.get("id") == mid), {})
+    raw_base = str(model.get("baseUrl") or old.get("baseUrl") or "").strip()
+    if not raw_base:
         raise ValueError("baseUrl required")
-    proto = str(model.get("protocol") or "openai").strip().lower()
+    raw_base = _upstream_base(raw_base)
+    upstream = str(model.get("upstreamBase") or old.get("upstreamBase") or "").strip()
+    if not _is_gateway(raw_base):
+        upstream = raw_base
+    if upstream:
+        upstream = _upstream_base(upstream)
+    if managed() and (not upstream or _is_gateway(upstream)):
+        raise ValueError("请填写真实云端模型地址，不能使用本机网关地址")
+    proto = str(model.get("protocol") or old.get("protocol") or "openai").strip().lower()
     if proto == "xai":
-        # modelctl/UI legacy alias; the wire name is xai_responses and gateway
-        # routes via protocol_wire.wire_of, which only knows that spelling.
         proto = "xai_responses"
     if proto not in PROVIDERS:
+        if managed():
+            raise ValueError("不支持的模型协议")
         proto = "openai"
+    try:
+        context = int(model.get("reportedContext") or old.get("reportedContext") or 200000)
+        if context <= 0:
+            raise ValueError
+    except (TypeError, ValueError):
+        raise ValueError("reportedContext 必须是正整数") from None
     item = {
-        "id": mid if mid.startswith("custom:") else "custom:" + mid,
-        "group": str(model.get("group") or "自定义模型").strip(),
-        "name": str(model.get("name") or model.get("id") or "").strip(),
-        "baseUrl": "http://127.0.0.1:8787",  # client-facing invariant: always the local gateway
-        "apiKey": str(model.get("apiKey") or ""),
-        "protocol": proto,
-        "reportedContext": int(model.get("reportedContext") or 200000),
+        "id": mid, "group": str(model.get("group") or old.get("group") or "自定义模型").strip(),
+        "name": str(model.get("name") or old.get("name") or mid).strip(),
+        "baseUrl": _local_base(), "protocol": proto, "reportedContext": context,
     }
-    # Real upstream, stored server-side only. The client-facing /api/custom-models
-    # view redacts these (redact()), so the relay key never reaches the renderer.
-    # Empty upstreamBase/Key means "fall back to gateway env UPSTREAM_*" — that is
-    # how the seeded magpie entry keeps working without any upstream pinned.
-    ub = str(model.get("upstreamBase") or "").strip()
-    uk = str(model.get("upstreamKey") or "").strip()
-    if ub:
-        item["upstreamBase"] = ub
-    if uk:
-        item["upstreamKey"] = uk
-    # Display name vs upstream model identity are separate: a relay may expose
-    # the same upstream model under a different name (or one relay may serve a
-    # model over two wires — openai + anthropic entries must coexist, which
-    # forbids keying the registry by upstream name alone).
-    um = str(model.get("upstreamModel") or "").strip()
-    if um:
-        item["upstreamModel"] = um
-    replaced = False
-    for i, old in enumerate(data["items"]):
-        if old.get("id") == item["id"]:
-            data["items"][i] = item; replaced = True; break
-    if not replaced:
+    if upstream:
+        item["upstreamBase"] = upstream
+    upstream_model = str(model.get("upstreamModel") or old.get("upstreamModel") or "").strip()
+    if upstream_model:
+        item["upstreamModel"] = upstream_model
+    return _commit_model(data, old, item, model)
+
+
+def _commit_model(data, old, item, model):
+    """先准备新凭据，再提交 JSON，最后回收旧引用；未填密钥保持原值。"""
+    secret = str(model.get("upstreamKey") or model.get("apiKey") or "").strip()
+    if managed() and secret == os.environ.get("OPENLUMIND_RUNTIME_TOKEN", ""):
+        secret = ""
+    clear = model.get("clearUpstreamKey") is True
+    if clear and secret:
+        raise ValueError("不能同时设置和清空上游密钥")
+    original = copy.deepcopy(data)
+    new_ref = None
+    old_ref = old.get("credentialRef")
+    if managed():
+        if secret:
+            new_ref = credentials.store(secret)
+            item["credentialRef"] = new_ref
+        elif old_ref and not clear:
+            item["credentialRef"] = old_ref
+    else:
+        item["apiKey"] = str(model.get("apiKey") or old.get("apiKey") or "")
+        key = str(model.get("upstreamKey") or old.get("upstreamKey") or "")
+        # 云地址 + apiKey 是设置页的普通输入；开发路由也不能丢掉真实密钥。
+        if not key and not _is_gateway(str(model.get("baseUrl") or _local_base())):
+            key = secret
+        if key and not clear:
+            item["upstreamKey"] = key
+        if old_ref and not clear:
+            item["credentialRef"] = old_ref
+    data["items"] = [item if entry.get("id") == item["id"] else entry for entry in data["items"]]
+    if not old:
         data["items"].append(item)
-    _save(data)
+    if managed() and not data.get("active"):
+        data["active"] = item["id"]
+    try:
+        _save(data)
+    except Exception:
+        if new_ref:
+            credentials.remove(new_ref)
+        raise
+    if managed() and old_ref and old_ref not in {entry.get("credentialRef") for entry in data["items"]}:
+        try:
+            credentials.remove(old_ref)
+        except Exception:
+            # OS deletion failures retain the old item; restore its JSON reference.
+            _save(original)
+            if new_ref:
+                credentials.remove(new_ref)
+            raise
     return item
 
 
 def set_active(model_id: str) -> dict:
-    data = _load_unlocked()
-    ids = [m.get("id") for m in data["items"]]
-    if model_id not in ids:
-        raise ValueError("unknown model id")
-    data["active"] = model_id
-    _save(data)
-    return data
+    with _LOCK:
+        data = _load_unlocked()
+        if model_id not in [item.get("id") for item in data["items"]]:
+            raise ValueError("unknown model id")
+        data["active"] = model_id
+        _save(data)
+        return data
 
 
 def remove_model(model_id: str) -> dict:
-    data = _load_unlocked()
-    data["items"] = [m for m in data["items"] if m.get("id") != model_id]
-    if data.get("active") == model_id:
-        data["active"] = data["items"][0]["id"] if data["items"] else ""
-    _save(data)
-    return data
+    with _LOCK:
+        data = _load_unlocked()
+        original = copy.deepcopy(data)
+        removed = [item for item in data["items"] if item.get("id") == model_id]
+        data["items"] = [item for item in data["items"] if item.get("id") != model_id]
+        if data.get("active") == model_id:
+            data["active"] = data["items"][0]["id"] if data["items"] else ""
+        _save(data)
+        # Commit first: a failed file write must not destroy a still-live key.
+        if managed():
+            remaining = {item.get("credentialRef") for item in data["items"]}
+            for item in removed:
+                ref = item.get("credentialRef")
+                if ref and ref not in remaining:
+                    try:
+                        credentials.remove(ref)
+                    except Exception:
+                        _save(original)
+                        raise
+        return data
 
 
 def active_model() -> dict:
-    data = _load_unlocked()
-    for m in data["items"]:
-        if m.get("id") == data.get("active"):
-            return m
-    return data["items"][0] if data["items"] else dict(DEFAULT_MODEL)
+    with _LOCK:
+        data = _load_unlocked()
+        for item in data["items"]:
+            if item.get("id") == data.get("active"):
+                return item
+        return data["items"][0] if data["items"] else ({} if managed() else dict(DEFAULT_MODEL))
 
 
 def find_by_name(name: str) -> dict | None:
-    """Registry lookup for the gateway forwarder: match the *displayed* model
-    name (what the client puts in body.model), not the custom: selector id —
-    by the time the request arrives, _readyAiConfig has already swapped the id
-    for the upstream-visible name."""
+    """Match display name: the client replaces custom:id before sending body.model."""
     if not name:
         return None
-    for m in _load_unlocked()["items"]:
-        if m.get("name") == name:
-            return m
-    return None
+    with _LOCK:
+        return next((item for item in _load_unlocked()["items"] if item.get("name") == name), None)
+
+
+def resolve_upstream_key(entry: dict) -> str:
+    """Internal forwarder only; a missing/locked key raises, never falls back."""
+    if entry.get("credentialRef"):
+        return credentials.read(entry["credentialRef"])
+    if managed():
+        return ""
+    return str(entry.get("upstreamKey") or "")
 
 
 def redact(item: dict) -> dict:
-    """Client-facing view: upstream relay credentials never leave the gateway."""
-    out = {k: v for k, v in item.items() if k not in ("upstreamBase", "upstreamKey")}
+    """Client view keeps editable routing metadata, never a cloud API key."""
+    hidden = {"apiKey", "upstreamKey", "credentialRef"}
+    if not managed():
+        hidden.add("upstreamBase")  # Old developer UI contract.
+    out = {key: value for key, value in item.items() if key not in hidden}
+    out["apiKey"] = os.environ.get("OPENLUMIND_RUNTIME_TOKEN", "") if managed() else ""
     out["hasUpstream"] = bool(item.get("upstreamBase"))
+    out["hasUpstreamKey"] = bool(item.get("credentialRef") or item.get("upstreamKey"))
     return out
 
 
 def redacted_list() -> dict:
-    data = _load_unlocked()
-    return {"items": [redact(m) for m in data["items"]], "active": data.get("active")}
+    with _LOCK:
+        data = _load_unlocked()
+        return {"items": [redact(item) for item in data["items"]], "active": data.get("active")}

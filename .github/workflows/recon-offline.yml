@@ -11,6 +11,10 @@ on:
       - "product/recon/**"
       - "product/local_brain_gateway/**"
       - "product/scripts/prepare_dist.sh"
+      - "product/scripts/prompt_v3_oracle/**"
+      - "product/server/src/prompt_modules.rs"
+      - "product/server/prompts/**"
+      - "product/openlumind_browser/extension/background.js"
       - "product/app/dist/assets/ol_bootstrap.js"
       - "product/recon/frontend_extract/ol_bootstrap.js"
       - ".github/workflows/recon-offline.yml"
@@ -40,6 +44,9 @@ jobs:
           python3 -m venv product/local_brain_gateway/.venv
           product/local_brain_gateway/.venv/bin/pip install --quiet --disable-pip-version-check \
             -r product/local_brain_gateway/requirements.txt
+
+      - name: build Rust prompt parity oracle
+        run: cargo build --locked --release --manifest-path product/scripts/prompt_v3_oracle/Cargo.toml
 
       - name: offline recon suite
         run: bash product/recon/run_offline.sh
