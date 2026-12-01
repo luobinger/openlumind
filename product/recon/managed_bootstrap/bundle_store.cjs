@@ -16,6 +16,13 @@ async function scenario(code = source, init = parts.init, storeCode = parts.stor
     'var _0xa87569=async function(cas){if(cas)throw Error("raw CAS");return _0x190a(0x3848);};' +
     storeCode + ';var sH;' + init + parts.config + ';globalThis.store=sH;globalThis.configure=qCn;', context);
   await context.store.restore(disk);
+  // 真实设置页保存回调 → Av → 网关 → window.alert；仅抛出带原因的异常不算告诉了用户。
+  const settings = vm.runInContext('var _0x2049fc=_0x190a;' + parts.save_model + ';({' + parts.save_entry + '})', context);
+  h.state.rejectSelf = true;
+  await assert.rejects(() => settings.saveCustomModels([{...model, baseUrl: LOCAL + '/v1'}]), /400/);
+  assert.match(h.alerts.at(-1) || '', /请填写真实云端模型地址，不能使用本机网关地址/, 'Settings alert lost gateway detail');
+  assert.equal(context.store.read().length, 0);
+  assert.equal(h.registry.size, 0);
   h.state.failPost = true;
   await assert.rejects(() => context.store.save([model]), /尚未|未保存/);
   assert.equal(context.store.read().length, 0);
@@ -59,9 +66,13 @@ async function scenario(code = source, init = parts.init, storeCode = parts.stor
 }
 (async()=>{
   await scenario(); console.log('PASS real Av disk/memory/localStorage acknowledgement, key masking, exact model ID, deletion and migration failure');
+  const detailSuffix = " + (detail ? '：' + detail : '')";
+  assert.ok(source.includes(detailSuffix), 'detail mutation target missing');
+  await assert.rejects(() => scenario(source.replace(detailSuffix, '')), /Settings alert lost gateway detail/);
+  console.log('KILLED status-only Settings alert');
   const faults = [
     [source.replace('var clean = await run(items);\n              diskError', 'var clean = items;\n              diskError'), parts.init, parts.store, 'bypass registry'],
-    [source.replace('if (!r.ok) throw new Error', 'if (false) throw new Error'), parts.init, parts.store, 'ignore HTTP failure'],
+    [source.replace('if (r.ok) return r.json();', 'return r.json();'), parts.init, parts.store, 'ignore HTTP failure'],
     [source, parts.init.replace(/if\(window\.__OPENLUMIND_MODELS__\)sH=window\.__OPENLUMIND_MODELS__\.wrap\(sH,_0x5de526\(0x7919\)\);/, ''), parts.store, 'unwire real store'],
   ];
   for(const [code,init,store,label] of faults){

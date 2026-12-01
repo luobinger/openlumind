@@ -33,6 +33,10 @@ function boot({ code = source, store = new Map(), registry = new Map(), managed 
       if (init.method === 'POST') {
         if (state.failPost) return response({}, 503);
         const body = JSON.parse(init.body);
+        // 与托管网关相同：新模型不能把网关自己当上游。这里只返回 fixture，不发网络请求。
+        if (state.rejectSelf && (!body.upstreamBase || new URL(body.upstreamBase).origin === LOCAL)) {
+          return response({ detail: '请填写真实云端模型地址，不能使用本机网关地址' }, 400);
+        }
         const previous = registry.get(body.id) || {};
         const model = { ...previous, ...body, apiKey: TOKEN, baseUrl: LOCAL,
           hasUpstream: !!body.upstreamBase, hasUpstreamKey: !!body.upstreamKey || previous.hasUpstreamKey };
