@@ -1,6 +1,6 @@
 # MANIFEST — 全量文件清单（自动生成，勿手改）
 
-> 生成 2026-12-01T19:29:59 · git 跟踪 **4139** 个文件 · 未跟踪/在办 **2** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
+> 生成 2026-12-01T19:33:00 · git 跟踪 **4140** 个文件 · 未跟踪/在办 **1** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
 
 
 ## A. 按目录分组（git 跟踪文件数 / 体量）
@@ -15,7 +15,7 @@
 | `design/development` | 11 | 49 KiB |
 | `design/ops` | 3 | 16 KiB |
 | `design/reverse` | 29 | 134 KiB |
-| `design/status` | 30 | 7147 KiB |
+| `design/status` | 31 | 7154 KiB |
 | `product/.dockerignore` | 1 | 0 KiB |
 | `product/README.md` | 1 | 4 KiB |
 | `product/app` | 977 | 30076 KiB |
@@ -30,13 +30,13 @@
 | `product/scripts` | 37 | 136 KiB |
 | `product/server` | 669 | 15412 KiB |
 | `reference` | 5 | 281560 KiB |
-| `（根目录文件）` | 9 | 334 KiB |
+| `（根目录文件）` | 9 | 335 KiB |
 
 ## B. 按扩展名（git 跟踪）
 
 | 扩展名 | 数量 |
 |---|---:|
-| `.md` | 1170 |
+| `.md` | 1171 |
 | `.js` | 570 |
 | `.py` | 335 |
 | `.mjs` | 284 |
@@ -136,13 +136,13 @@
 ### INDEX.md/  (1 files)
 
 ```
-    24312  INDEX.md
+    24400  INDEX.md
 ```
 
 ### MANIFEST.md/  (1 files)
 
 ```
-   305835  MANIFEST.md
+   305906  MANIFEST.md
 ```
 
 ### PRODUCT.md/  (1 files)
@@ -163,7 +163,7 @@
       385  build_app.sh
 ```
 
-### design/  (364 files)
+### design/  (365 files)
 
 ```
     10064  design/README.md
@@ -516,17 +516,18 @@
      2849  design/status/evidence/stream_local_model_20261201.txt
      6916  design/status/handoff_2026-11-30_OpenLumind.md
      3174  design/status/handoff_2026-11-30_goal85.md
-     6717  design/status/handoff_2026-12-01_local-client-runtime.md
+     7371  design/status/handoff_2026-12-01_local-client-runtime.md
      1651  design/status/handoff_逆向.md
     10884  design/status/session_log_2026-11-30_OpenLumind.md
     11571  design/status/session_log_2026-12-01_OpenLumind.md
     10832  design/status/session_log_2026-12-01_content_audit_to_rebuild.md
      7566  design/status/session_log_2026-12-01_defect_fixes.md
+     5060  design/status/session_log_2026-12-01_keychain_prompt_fix.md
      6982  design/status/session_log_2026-12-01_knowledge_wiring.md
      5050  design/status/session_log_2026-12-01_model_provisioning_and_mse_errors.md
      7821  design/status/session_log_2026-12-01_round2.md
     10659  design/status/window_acceptance_2026-12-01.md
-    34562  design/status/复刻进度总览.md
+    36049  design/status/复刻进度总览.md
      2729  design/status/构建与运行状态.md
     41200  design/status/模块缺口_状态与验证.md
      5067  design/status/运行态V3验证.md
@@ -4304,5 +4305,4 @@
 
 ```
       128  .mrdayone/
-     4610  design/status/session_log_2026-12-01_keychain_prompt_fix.md
 ```

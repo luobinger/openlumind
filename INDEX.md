@@ -10,7 +10,7 @@
 - **项目**：OpenLumind。要看、要装的是 `~/Applications/OpenLumind.app`。开发改它这条线上的壳和网关，界面用现在这份 `product/app/dist`，不把 `product/app/src` 编进去。Mr. Day One 出大版本只用来挑值得借鉴的，写进这个包，不换它的安装包。1.0 范围以 [design/development/10_OpenLumind_1.0.md](design/development/10_OpenLumind_1.0.md) 为准。
 - **形态**：Tauri v2 桌面客户端（`product/app`）+ 本地「大脑」网关（`product/local_brain_gateway`，FastAPI，复刻云端 `assemble_into`）+ 逆向重建物与守卫测试（`product/recon`）。
 - **现状（覆盖度）**：125 个官方模块中 **V3=6 / V2=108 / V1=0 / CAP=11 / ???=0**，加权等价度 **85.8%**（矩阵由 `product/openlumind_core/recount.py` 从证据复算）。
-- **测试**：本轮实测 Rust `cargo test --offline --lib` **666 passed / 0 failed / 19 ignored**、前端 `npm test` **3949/3949**、离线子集 `run_offline.sh`（停网关可跑，CI 用）**92 文件 / 430 Python 断言 / 19 node = 449 ALL GREEN**。`bash product/recon/run_all.sh` 上次全绿快照 **110 文件 / 488 断言 / 19 node = 507**（本轮未重跑）。当前 recon 目录有 **111 个 `test_*.py`**。
+- **测试**：本轮实测 Rust `cargo test --offline --lib` **666 passed / 0 failed / 19 ignored**、前端 `npm test` **3949/3949**、离线子集 `run_offline.sh`（停网关可跑，CI 用）**92 文件 / 431 Python 断言 / 19 node = 450 ALL GREEN**。`bash product/recon/run_all.sh` 上次全绿快照 **110 文件 / 488 断言 / 19 node = 507**（本轮未重跑）。当前 recon 目录有 **111 个 `test_*.py`**。
 - **运行**：要打开的客户端是 `~/Applications/OpenLumind.app`。它自带网关，占 `127.0.0.1:8787`。容器和 `run_local.sh` 是另外起的网关，不是这个窗口在用的。
 
 **新 agent 建议阅读顺序**：本文件 → [product/app/AGENTS.md](product/app/AGENTS.md)（"这个项目怎么写代码"的行为规矩）→ [PRODUCT.md](PRODUCT.md) → [design/status/复刻进度总览.md](design/status/复刻进度总览.md)（现状）→ [product/openlumind_core/CAPABILITY_MATRIX.md](product/openlumind_core/CAPABILITY_MATRIX.md)（模块账本）→ [design/casebook/hypotheses.md](design/casebook/hypotheses.md)（结论凭什么）。
@@ -156,7 +156,7 @@ python3 product/scripts/gen_manifest.py
 
 ## 8. 测试与覆盖（怎么判断"做对没做对"）
 
-- **守卫测试**：`product/recon/*/test_*.py`（每个批次一个模块的"缺陷形状"钉子）+ `local_brain_gateway/test_lc1.py` + `recon/browser_ext/mock_harness.mjs`（node）。`run_all.sh` 汇总；上次全绿快照 **110 文件/488 断言/19 node=507**（本轮未重跑）。本轮离线实测 **92 文件/430 Python 断言/19 node=449**，Rust **666 passed / 0 failed**、npm **3949/3949**；深链/知识域/浏览器凭据守卫均做过变异验证。上一轮新增 `recon/knowledge2`、`recon/toolscatalog2`、`recon/cloudbaseline`、`recon/skills2/test_skill_inventory` 四个守卫簇。
+- **守卫测试**：`product/recon/*/test_*.py`（每个批次一个模块的"缺陷形状"钉子）+ `local_brain_gateway/test_lc1.py` + `recon/browser_ext/mock_harness.mjs`（node）。`run_all.sh` 汇总；上次全绿快照 **110 文件/488 断言/19 node=507**（本轮未重跑）。本轮离线实测 **92 文件/431 Python 断言/19 node=450**，Rust **666 passed / 0 failed**、npm **3949/3949**；深链/知识域/浏览器凭据守卫均做过变异验证。上一轮新增 `recon/knowledge2`、`recon/toolscatalog2`、`recon/cloudbaseline`、`recon/skills2/test_skill_inventory` 四个守卫簇。
 - **离线子集** `run_offline.sh`：停网关照跑（CI 用），dist 缺失自动跳过相关批次。
 - **覆盖矩阵**：`product/openlumind_core/CAPABILITY_MATRIX.md`（125 模块 V0–V3/CAP，逐条证据路径）+ `recount.py --markdown` 重生 + `recon/recount2` 守卫（矩阵必须新鲜、CAP 需理由、V2 必须被测试钉住）。
 - **纪律**：改代码先让测试红、再让全量绿；变异验证前先断言目标文本存在（见 `product/app/AGENTS.md`、`product/README.md` 的两条硬约定）。
@@ -185,7 +185,7 @@ python3 product/scripts/gen_manifest.py
 
 ## 11. 在办 / 未决（交接须知）
 
-- **本轮已收口（2026-12-01 晚，未提交）**：新会话发请求必弹「openlumind-brain 想要访问钥匙串」——根因是 onefile 网关每次启动解包到新的 `_MEIxxxx` 副本，钥匙串 ACL 记不住这个临时身份；`credentials.py` 改为 0600 本地文件 `model-credentials.json`，`read` 只在缺失时尝试迁移一次旧条目。守卫 `DefaultBackendTests` 变异验证过；装好的 8787 端到端对话 200、无弹窗；重装包 `15056b33…`。详见 `design/status/session_log_2026-12-01_keychain_prompt_fix.md`。
+- **本轮已收口（2026-12-01 晚，已提交 `b888cb5`/`3575e7e`）**：新会话发请求必弹「openlumind-brain 想要访问钥匙串」——根因是 onefile 网关每次启动解包到新的 `_MEIxxxx` 副本，钥匙串 ACL 记不住这个临时身份；`credentials.py` 改为 0600 本地文件 `model-credentials.json`，`read` 只在缺失时尝试迁移一次旧条目。守卫 `DefaultBackendTests` 变异验证过；装好的 8787 端到端对话 200、无弹窗；重装包 `michael-ide 15056b33…` / `openlumind-brain c0e589ed…`，离线 450 ALL GREEN。详见 `design/status/session_log_2026-12-01_keychain_prompt_fix.md`。
 - **上一轮已收口（2026-12-01 下午，已提交 `20c89f9`/`1330efe`）**：网关在 MSE 通道下对 4xx/5xx 回明文真状态码（上游 402 不再被包成 200 密文、不再显示成 `invalid UTF-8 SSE data`）；模型缺密钥回 400 人话；填模型到窗口里出中文的链路打通，重装包 `0b95fb2c…`。详见 `design/status/session_log_2026-12-01_model_provisioning_and_mse_errors.md`。
 - **更早一轮已收口（缺陷修复，未提交/未重建冻结包）**：深链 `openlumind://signin` 配置/回调/gate 三处一致；知识域白名单与工具说明同步 26 域；浏览器 loopback 控制桥加 0600 共享文件凭据鉴权（不防同用户恶意进程读文件）；`files.rs` 测试根表竞争隔离。Rust 666 / npm 3949 / 离线 recon 449 全绿，守卫均变异验证。详见 `design/status/session_log_2026-12-01_defect_fixes.md`。
 - **上一轮已收口（云端内容接入 + P0–P4，commit `40cd939`）**：云端 26 域知识已接入运行时（docker `/health` `knowledge_chunks`=2046，冻结包同口径）；工具目录 86=45 schema + 41 定性；技能核清「客户端 220 真技能 / 产品接 71 / 151 已登记缺口」；云端版本基线 + 三条离线守卫。详见 `design/status/session_log_2026-12-01_knowledge_wiring.md`。

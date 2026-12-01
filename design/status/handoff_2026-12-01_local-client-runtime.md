@@ -2,12 +2,16 @@
 
 > 新对话先读本文，再读 `design/status/session_log_2026-12-01_round2.md` 和 `.mrdayone/verify.md`。
 > 本文只记**还没提交**的本地化运行时，以及 2026-12-01 窗口验收停在哪。提示词 v3、71 技能、内容资产已经由 `7f101e8` 之前的提交归档，不要重做。
-> **本文是 11:19 的状态，已经落后**：当天下半天填模型落地、窗口里能发中文、MSE 错误路径修复都在
-> `design/status/session_log_2026-12-01_model_provisioning_and_mse_errors.md`，以那份为准。
+> **本文是 11:19 的状态，已经落后**：当天下午填模型落地、窗口里能发中文、MSE 错误路径修复在
+> `design/status/session_log_2026-12-01_model_provisioning_and_mse_errors.md`；晚上修掉「每开新会话发请求
+> 弹一次钥匙串授权」，上游密钥从钥匙串改到 0600 本地文件，见
+> `design/status/session_log_2026-12-01_keychain_prompt_fix.md`。以最新那份为准。
 
 ## 一句话
 
 分支 `feat/local-client-runtime`（HEAD `7f101e8`）上，随包网关已经装进 `~/Applications/OpenLumind.app` 并在听 `127.0.0.1:8787`。云端模型表单、流式对话、客户端自己出网的搜索、菜单退出，都还没在窗口里做成。这些运行时改动**没有提交**。
+
+> 更正（2026-12-01 晚）：上面这批运行时改动已经由 `5336954` 提交进本分支，下面「工作区里还没提交的是什么」那一节同样已作废，判断当前状态用 `git status`。
 
 `session_log_2026-12-01_round2.md` 把未提交文件说成「另一分支 / main」。不对。那些文件就在**当前这条分支的工作区**里，不是 main。main 当时停在 `350c279`，没有 origin/main，也没有这条分支缺的提交。
 
@@ -28,8 +32,8 @@
 - `product/app/src-tauri/src/local_brain.rs`：App 打开时拉起随包网关，令牌只活在进程里，搜索和外部地址不加这张令牌。退出时关 stdin，网关跟着停。
 - `product/app/src-tauri/src/lib.rs`：启动网关之后再创建主窗口。2026-12-01 又加了一处：创建后如果窗口坐标是负的，拉到 (120, 80)。`cargo check --manifest-path product/app/src-tauri/Cargo.toml --offline` 通过。**正在跑的包是这次改动之前装的，没有这处拉回。**
 - `product/local_brain_gateway/runtime.py`：托管模式下除 `/health` 和公钥外，请求要带 `x-openlumind-token` 或等值的 Bearer。没有令牌返回 401 `local_runtime_unauthorized`。
-- `product/local_brain_gateway/credentials.py`：显式使用 `keyring.backends.macOS.Keyring`。确定性测试 18 项通过（fake）。原生钥匙串真实写入此前 OSStatus 100001，改后端之后**没有再探过**。不能把 fake 测试当成钥匙串已经可用。
-- `product/local_brain_gateway/models.py`：托管模式下自定义模型必须填真实云端地址，不能填 `127.0.0.1:8787`。密钥进钥匙串，列表接口不回显密钥。
+- `product/local_brain_gateway/credentials.py`：**2026-12-01 晚已改**——上游密钥存 `~/Library/Application Support/ai.openlumind/model-credentials.json`（0600 原子写），不再走钥匙串；`MacOSKeychain` 只在文件缺引用时读一次旧条目做迁移。原因是 onefile 网关每次解包到新的 `_MEIxxxx` 副本，钥匙串 ACL 记不住这个身份，每发一次请求弹一次授权框。详见 `session_log_2026-12-01_keychain_prompt_fix.md`。
+- `product/local_brain_gateway/models.py`：托管模式下自定义模型必须填真实云端地址，不能填 `127.0.0.1:8787`。注册表只存 `credentialRef`，密钥在上一行那个文件里，列表接口不回显密钥。
 - `product/scripts/install_app.sh`：`build` / `install` / `verify` / `rollback`。安装目标 `$HOME/Applications/OpenLumind.app`，期望签名 `Lumind Local Signing`。
 - 前端补丁在 `product/recon/managed_bootstrap/` 和 `ol_bootstrap.js`。改发布包必须走 `prepare_dist.sh`，不要只改 `dist`。
 
