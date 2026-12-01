@@ -140,7 +140,7 @@ python3 product/scripts/gen_manifest.py
 - `cloud2/`（31 文件：logo/tools_catalog/changelog/docs/models/prices/ide_update/ide_downloads/crypto_pubkey/knowledge_search/builds_inventory…）
 - `cloud3/`（27 文件：usage/billing_catalog/referral_*/integrations/oauth_providers/code-corpus search/ide_key(脱敏)/rankings/ide_releases/云端路由分配）
 - `cloud_content/`（docs 手册 + knowledge_misc，见 §6.1）
-- `external_assets/`（从外部「本地核心资产库」**补入的我们没有的内容**：Mr. Day One **71 技能包** `all-skills` 683 md/159 SKILL.md + builtin-skills + agent-architecture + llm-gateway + `michale` 图标/图片素材 + `docs/` 工程规范 + `tools/kb_search`+eval；详见 `design/casebook/external_assets/README.md`）
+- `external_assets/`（从外部「本地核心资产库」**补入的我们没有的内容**：builtin-skills + agent-architecture + llm-gateway + `michale` 图标/图片素材 + `docs/` 工程规范 + `tools/kb_search`+eval；详见 `design/casebook/external_assets/README.md`）。**71 个技能包 `all-skills` 已作为产品内置技能迁到 `product/local_brain_gateway/bundled_skills/`，由网关 `/api/skills` 列出（现共 72 条含用户技能）；守卫 `recon/skills2`. **
 - 结论与来源：`design/reverse/云端资产缺口_全路由对账.md`、`design/casebook/cloud_content/README.md`。**密钥/JWT 一律脱敏，不入库。**
 
 ---

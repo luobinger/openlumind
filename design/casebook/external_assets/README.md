@@ -6,9 +6,11 @@
 
 ## 一、补入的内容（外部有、我们没有）
 
+> 更新（技能接入）：`all-skills` 已迁到 `product/local_brain_gateway/bundled_skills/`，成为**产品内置技能**，由网关 `/api/skills` 列出（71 个），不再放在 design 侧。
+
 | 路径 | 内容 | 规模 |
 |---|---|---|
-| `knowledge/all-skills/` | **Mr. Day One 技能系统全量清单：71 个技能包**（ui-design / fastapi / flutter / unity / maui / winui / jetpack-compose / threejs-game / shadcn / xlsx / pdf / code-review / ci-cd …），每包含 `SKILL.md` + references | 683 md / **159 SKILL.md** / 11 MB |
+| ~~`knowledge/all-skills/`~~ → **`product/local_brain_gateway/bundled_skills/`** | Mr. Day One 71 个技能包（**已迁入 product 侧内置技能目录，经网关 `/api/skills` 提供给客户端**；本目录不再保留副本） | 71 个 `<skill>/SKILL.md`（+references） |
 | `knowledge/builtin-skills/` | 内置技能规范：ui-design / native-ui-design / engineering-and-quality / workflow-authoring | 5 md |
 | `knowledge/agent-architecture/` | agent-design-antipatterns（agent 设计反模式） | 1 md |
 | `knowledge/llm-gateway/` | protocol-translation-and-prompt-caching（协议翻译与提示词缓存） | 1 md |

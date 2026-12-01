@@ -9,6 +9,12 @@ import re
 
 APPDATA = os.path.expanduser("~/Library/Application Support/ai.openlumind")
 SKILLS_DIR = os.environ.get("OPENLUMIND_SKILLS_DIR", os.path.join(APPDATA, "custom-skills"))
+# Bundled skill catalog shipped with the product (Mr. Day One 71 skill packs). Scanned
+# one level deep only (<skill>/SKILL.md) so nested reference/agent SKILL.md files don't
+# inflate the published list. User skills (below) override bundled ones by name.
+BUNDLED_SKILLS_DIR = os.environ.get(
+    "OPENLUMIND_BUNDLED_SKILLS_DIR",
+    os.path.join(os.path.dirname(os.path.abspath(__file__)), "bundled_skills"))
 
 
 def parse_skill(text: str, path: str):
@@ -64,17 +70,43 @@ def parse_skill(text: str, path: str):
             "allowedTools": tools, "path": path, "bodyChars": len(body)}
 
 
-def list_skills():
+def _parse(path, rel, prefix):
+    try:
+        s = parse_skill(open(path, encoding="utf-8").read(), rel)
+    except Exception as e:
+        return {"id": f"{prefix}:{rel}", "name": "unreadable", "description": str(e)[:200],
+                "allowedTools": [], "path": path, "bodyChars": 0, "source": prefix}
+    s["id"] = f"{prefix}:{rel}"
+    s["source"] = prefix
+    return s
+
+
+def _collect(root, deep, prefix):
+    """deep=True: walk all SKILL.md; deep=False: only <dir>/SKILL.md one level down."""
     out = []
-    if not os.path.isdir(SKILLS_DIR):
+    if not root or not os.path.isdir(root):
         return out
-    for root, _dirs, files in os.walk(SKILLS_DIR):
-        for f in files:
-            if f.lower() != "skill.md": continue
-            p = os.path.join(root, f)
-            try:
-                out.append(parse_skill(open(p, encoding="utf-8").read(), os.path.relpath(p, SKILLS_DIR)))
-            except Exception as e:
-                out.append({"id": f"file:{p}", "name": "unreadable", "description": str(e)[:200],
-                            "allowedTools": [], "path": p, "bodyChars": 0})
-    return sorted(out, key=lambda x: x["name"])
+    if deep:
+        for dirpath, _dirs, files in os.walk(root):
+            for f in files:
+                if f.lower() == "skill.md":
+                    p = os.path.join(dirpath, f)
+                    out.append(_parse(p, os.path.relpath(p, root), prefix))
+    else:
+        for name in sorted(os.listdir(root)):
+            d = os.path.join(root, name)
+            if os.path.isdir(d):
+                p = os.path.join(d, "SKILL.md")
+                if os.path.isfile(p):
+                    out.append(_parse(p, os.path.join(name, "SKILL.md"), prefix))
+    return out
+
+
+def list_skills():
+    """Bundled catalog + the user's own skills (user overrides bundled by name)."""
+    merged = {}
+    for s in _collect(BUNDLED_SKILLS_DIR, deep=False, prefix="bundled"):
+        merged.setdefault(s["name"].lower(), s)
+    for s in _collect(SKILLS_DIR, deep=True, prefix="user"):
+        merged[s["name"].lower()] = s          # user wins on name collision
+    return sorted(merged.values(), key=lambda x: x["name"])
