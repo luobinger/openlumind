@@ -42,3 +42,12 @@
 - 用许可的本地端点 `http://127.0.0.1:3425/v1`、模型 `grok/grok-4.7@500k`，`stream:true` 直连实测：收到 **SSE 逐帧增量**——先 `reasoning_content` 再 `content` 逐 token（"你好""，""我""是""流""式"…），≥12 个 `data:` 帧。证据 `evidence/stream_local_model_20261201.txt`。
 - 说明：这是产品对 `grok/grok-4.7@500k` 使用的**同一个模型端点、同一流式协议**，证明"流式对话"的模型侧链路正常。
 - **UI 内发消息仍受阻（宿主环境）**：`open -a` 把 OpenLumind 提到前台后，焦点立刻被本 Harness 抢回；且未授予"自动化/控制 System Events"权限（`osascript` -1719），我无法稳定把 App 提到前台去点输入框输入。→ "在 UI 里发一条"需**人工点击**，或授予 **自动化(System Events)** 权限（与本进程的"辅助功能"是两项不同的权限）。
+
+## 四、UI 输入尝试结论（合成键盘不落地）
+
+- 合成**鼠标点击对 App 有效**：成功打开设置、侧栏切页、关闭设置、回到聊天页。
+- 但 **CGEvent 合成键盘输入落不进 WKWebView 输入框**：跨进程、单进程（AX frontmost+click+type+Enter 一气呵成）、ASCII 与中文、`keyboardSetUnicodeString` 与 keycode 都试过——输入框始终为空、未发出消息。→ 该宿主下 WKWebView 不接受合成键盘事件；AX 也不把 webview 文本域暴露成可写 value。
+- 结论：**"在 UI 里手动发一条消息"这一步无法由本 Agent 自动完成**；但"流式"已在**同一模型端点**侧实测通过（§三，SSE 逐帧增量）。
+- 建议：用户在**已打开**的 App 里手动输入一句并按回车，我随即抓图验证 UI 流式；这是最省事的一步。
+
+> 现状：OpenLumind App 仍打开、停在聊天页（输入框就绪，模型 grok/grok-4.7@500k / Agent / 21%）；8787 由随包网关 77780 占用；旧 docker 容器 Exited。
