@@ -31,6 +31,43 @@ for t in _TOOLS:
     fn = t.get("function", t); n = fn.get("name")
     if n: TOOL_BY_NAME[n] = t
 VERSION = hashlib.sha256("".join(_load(n + ".txt") for n in PROMPT_NAMES).encode()).hexdigest()[:16]
+
+# ---------- v3 tool catalog (0.14.31 server/prompts/tools.json, 144) + prompts.rs policy ----------
+# The v2 path uses the 0908 tools.json (142). The v3 path must use the server's 144-tool
+# catalog and prompts.rs's exact allowed_static_tool policy (which deliberately does NOT
+# deny `automation`/`remote` in read-only modes, and DOES deny office_write/office_edit/
+# stop_demo/visual_explain). Kept separate so the default v2 path is untouched.
+_SERVER_PROMPTS = _HERE.parent / "server" / "prompts"
+def _load_tools_map(path):
+    try:
+        arr = json.loads(pathlib.Path(path).read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+    m = {}
+    for t in arr:
+        fn = t.get("function", t); n = fn.get("name")
+        if n: m[n] = t
+    return m
+TOOL_BY_NAME_V3 = _load_tools_map(_SERVER_PROMPTS / "tools.json")
+_CHAT_ALLOW_V3 = {"web_search","web_fetch","knowledge_search","wiki_search","arxiv_search","crossref_search",
+  "openalex_search","pubmed_search","pubchem_search","clinical_trials_search","steam_search","local_discovery",
+  "live_environment","ask_user"}
+_RO_DENY_V3 = {"write_file","edit_file","multi_edit","delete_path","move_path","run_worker","create_dir","copy_path",
+  "format_file","run_cmd","run_in_terminal","deploy_site","git_commit","git_branch","git_push","git_clone","git_pull",
+  "git_stash","git_stash_pop","gh_pr_create","gh_pr_reply","generate_wiki","game_scaffold","web_scaffold",
+  "generate_image","generate_3d","generate_sound","generate_music","generate_voice","auto_rig","generate_motion",
+  "generate_texture","download_file","download_asset","computer","stop_demo","visual_explain","save_skill","learn_design",
+  "office_write","office_edit","ui_click","db_query","create_project","docker_compose_up","capture_replay","capture_start"}
+# note: `automation` and `remote` are intentionally NOT denied in read-only modes (client
+# judges them per-call; denying wholesale hid their usable half) — matches prompts.rs.
+_SUBAGENT_DENY_V3 = {"deploy_site","git_commit","git_push","git_branch","git_clone","git_pull","git_stash",
+  "git_stash_pop","gh_pr_create","gh_pr_reply","remote","automation","ui_click","worktree","delete_path","move_path"}
+def allowed_static_tool_v3(mode, name):
+    if mode == "chat": return name in _CHAT_ALLOW_V3
+    if mode in ("plan","explorer","reviewer"): return name not in _RO_DENY_V3
+    if mode in ("agent","ui"): return True
+    if mode == "subagent": return name not in _SUBAGENT_DENY_V3
+    return False
 _KI = None
 def knowledge_index():
     global _KI
@@ -134,20 +171,23 @@ def build_system(mode, sem, extra_blocks=None):
 def _names(header_val):
     return [s.strip() for s in (header_val or "").split(",") if s.strip()]
 
-def inject_static_tools(mode, names, body):
-    picked = [TOOL_BY_NAME[n] for n in names if n in TOOL_BY_NAME and allowed_static_tool(mode, n)]
+def inject_static_tools(mode, names, body, tool_by_name=None, policy=None):
+    tbn = tool_by_name if tool_by_name is not None else TOOL_BY_NAME
+    pol = policy if policy is not None else allowed_static_tool
+    picked = [tbn[n] for n in names if n in tbn and pol(mode, n)]
     if not picked: return
     existing = body.get("tools") or []
     have = {(t.get("function", t)).get("name") for t in existing}
     body["tools"] = list(existing) + [t for t in picked if (t.get("function", t)).get("name") not in have]
 
-def refill_tool_descriptions(body):
+def refill_tool_descriptions(body, tool_by_name=None):
+    tbn = tool_by_name if tool_by_name is not None else TOOL_BY_NAME
     arr = body.get("tools")
     if not isinstance(arr, list): return
     out = []
     for t in arr:
         fn = t.get("function", t); name = fn.get("name"); desc = (fn.get("description") or "").strip()
-        out.append(TOOL_BY_NAME[name] if (name in TOOL_BY_NAME and len(desc) < 20) else t)
+        out.append(tbn[name] if (name in tbn and len(desc) < 20) else t)
     body["tools"] = out
 
 MAX_FINAL_TOOLS_PER_REQUEST = 220
@@ -377,13 +417,18 @@ def prepare_anthropic(body, headers):
 def prepare(body, headers):
     mode = (headers.get("x-ide-mode") or "").strip() or "agent"
     sem = set(_names(headers.get("x-ide-semantic")))
+    # Tool catalog + policy: v3 path uses the 0.14.31 server tools.json (144) + prompts.rs
+    # policy; default v2 keeps the 0908 catalog (142) + legacy policy.
+    _v3tools = _v3_enabled() and bool(TOOL_BY_NAME_V3)
+    _tbn = TOOL_BY_NAME_V3 if _v3tools else TOOL_BY_NAME
+    _pol = allowed_static_tool_v3 if _v3tools else allowed_static_tool
     tnames = _names(headers.get("x-ide-tools"))
     # LOCAL FULL-BRAIN: when the client is a custom-model / unauthenticated
     # session it may omit x-ide-tools. Do not fall back to a thin prompt —
     # inject the complete local tool catalog so task planning, subagents and
-    # all 142 descriptions remain available.
+    # all descriptions remain available.
     if not tnames:
-        tnames = list(TOOL_BY_NAME.keys())
+        tnames = list(_tbn.keys())
     msgs = body.get("messages") or []
 
     if mode == "subagent":
@@ -391,8 +436,8 @@ def prepare(body, headers):
         persona = _load("worker_system.txt" if role == "worker" else "subagent_system.txt")
         if persona.strip() and not (msgs and msgs[0].get("role") == "system" and (msgs[0].get("content") or "").strip()):
             msgs.insert(0, {"role": "system", "content": persona}); body["messages"] = msgs
-        inject_static_tools(mode, tnames, body)
-        refill_tool_descriptions(body)
+        inject_static_tools(mode, tnames, body, _tbn, _pol)
+        refill_tool_descriptions(body, _tbn)
         enforce_final_tool_budget(body)
         return body
 
@@ -437,7 +482,7 @@ def prepare(body, headers):
         body["messages"] = msgs
     if _v3_enabled():
         apply_tail_v3(mode, body, _head_ids)
-    if tnames: inject_static_tools(mode, tnames, body)
-    refill_tool_descriptions(body)
+    if tnames: inject_static_tools(mode, tnames, body, _tbn, _pol)
+    refill_tool_descriptions(body, _tbn)
     enforce_final_tool_budget(body)
     return body
