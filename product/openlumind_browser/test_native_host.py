@@ -6,6 +6,7 @@ import socket
 import struct
 import subprocess
 import sys
+import tempfile
 import time
 
 HOST = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
@@ -28,7 +29,18 @@ def recv_frame(p, timeout=3):
 
 
 def main():
-    env = dict(os.environ, OPENLUMIND_NM_CONTROL_PORT=str(PORT))
+    with tempfile.TemporaryDirectory(prefix="ol-nm-test.") as tmp:
+        token_file = os.path.join(tmp, "browser-bridge.token")
+        token = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        with open(token_file, "w", encoding="utf-8") as f:
+            f.write(token + "\n")
+        os.chmod(token_file, 0o600)
+        return run_roundtrip(token_file, token)
+
+
+def run_roundtrip(token_file, token):
+    env = dict(os.environ, OPENLUMIND_NM_CONTROL_PORT=str(PORT),
+               OPENLUMIND_NM_TOKEN_FILE=token_file)
     p = subprocess.Popen([sys.executable, HOST], stdin=subprocess.PIPE,
                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
     time.sleep(0.5)
@@ -40,7 +52,16 @@ def main():
 
     s = socket.create_connection(("127.0.0.1", PORT), timeout=3)
     f = s.makefile("rwb")
-    f.write(json.dumps({"op": "tabs.list"}).encode() + b"\n"); f.flush()
+    # 未授权请求必须在进入 Chrome 之前被拒。用 dbg.send 做探针：如果 host 仍把它转发成
+    # native req，下面收到的第一帧就不会是 tabs.list，守卫会红。
+    f.write(json.dumps({"op": "dbg.send", "args": {"tabId": 1, "method": "Runtime.evaluate"}}).encode() + b"\n")
+    f.flush()
+    denied = json.loads(f.readline().decode())
+    assert denied.get("ok") is False and "unauthorized" in denied.get("error", ""), denied
+    f.write(json.dumps({"op": "tabs.list", "token": "wrong"}).encode() + b"\n"); f.flush()
+    denied = json.loads(f.readline().decode())
+    assert denied.get("ok") is False and "unauthorized" in denied.get("error", ""), denied
+    f.write(json.dumps({"op": "tabs.list", "token": token}).encode() + b"\n"); f.flush()
     req = recv_frame(p)
     assert req["t"] == "req" and req["op"] == "tabs.list", req
     send_frame(p, {"t": "res", "id": req["id"], "ok": True,

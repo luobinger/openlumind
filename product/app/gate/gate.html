@@ -661,7 +661,7 @@ function a0b(a,b){a=a-0x19c;const c=a0a();let d=c[a];if(a0b['SGwsDT']===undefine
     label.textContent = "Opening the desktop app…";
     // 协议没注册时浏览器什么都不会发生，所以给一个到点恢复的提示 —— 没有可轮询的东西了，
     // 真正的完成信号是 App 另开一个标签页把我们带回 /gate?handoff=…
-    try { location.href = "mrday://signin"; } catch (e) {}
+    try { location.href = "openlumind://signin"; } catch (e) {}
     setMsg("Approve the prompt if your browser asks. The app will finish signing you in.");
     setTimeout(function () {
       btn.disabled = false;

@@ -163,6 +163,21 @@ fn install_panic_logger() {
     }));
 }
 
+fn signin_nonce(url: url::Url) -> Option<String> {
+    if url.scheme() != "openlumind" || url.host_str() != Some("signin") {
+        return None;
+    }
+    let nonce = url
+        .query_pairs()
+        .find(|(k, _)| k == "nonce")
+        .map(|(_, v)| v.to_string())?;
+    // 只放行十六进制，长度也卡住：这串会被原样发回网关。
+    if nonce.is_empty() || nonce.len() > 64 || !nonce.chars().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    Some(nonce)
+}
+
 pub fn run() {
     install_panic_logger();
     browser::kill_orphaned_browsers();
@@ -229,6 +244,11 @@ pub fn run() {
                 }
             }
             files::bootstrap_home_root();
+            // native host 由 Chrome 拉起，不继承 App 环境；双方靠应用目录里的 0600 凭据相认。
+            // 启动时就落盘，诊断脚本不必等第一次浏览器工具调用。
+            if let Err(e) = openlumind_browser::ensure_control_token() {
+                eprintln!("browser bridge token init failed: {e}");
+            }
 
             // Loopback listener the web sign-in page uses to adopt this app's session.
             // It starts signed-out; the frontend fills it in via handoff_set_session.
@@ -253,21 +273,9 @@ pub fn run() {
                 let handle = app.handle().clone();
                 app.deep_link().on_open_url(move |event| {
                     for url in event.urls() {
-                        if url.scheme() != "mrday" {
+                        let Some(nonce) = signin_nonce(url) else {
                             continue;
-                        }
-                        let nonce = url
-                            .query_pairs()
-                            .find(|(k, _)| k == "nonce")
-                            .map(|(_, v)| v.to_string())
-                            .unwrap_or_default();
-                        // 只放行十六进制，长度也卡住：这串会被原样发回网关。
-                        let ok = !nonce.is_empty()
-                            && nonce.len() <= 64
-                            && nonce.chars().all(|c| c.is_ascii_hexdigit());
-                        if !ok {
-                            continue;
-                        }
+                        };
                         if let Some(w) = handle.get_webview_window("main") {
                             let _ = w.set_focus();
                             let _ = w.emit("michael://handoff-signin", nonce);
@@ -763,6 +771,24 @@ mod tests {
         }
     }
     use super::should_open_devtools_on_startup;
+
+    #[test]
+    fn signin_deep_link_accepts_registered_scheme_and_fail_closes_nonce() {
+        let nonce = "0123456789abcdef0123456789abcdef";
+        let ok = url::Url::parse(&format!("openlumind://signin?nonce={nonce}")).unwrap();
+        assert_eq!(super::signin_nonce(ok).as_deref(), Some(nonce));
+        for bad in [
+            "mrday://signin?nonce=0123456789abcdef",
+            "https://signin?nonce=0123456789abcdef",
+            "openlumind://focus?nonce=0123456789abcdef",
+            "openlumind://signin",
+            "openlumind://signin?nonce=",
+            "openlumind://signin?nonce=zzzz",
+            &format!("openlumind://signin?nonce={}", "a".repeat(65)),
+        ] {
+            assert!(super::signin_nonce(url::Url::parse(bad).unwrap()).is_none(), "{bad}");
+        }
+    }
 
     #[test]
     fn devtools_stay_closed_on_startup() {

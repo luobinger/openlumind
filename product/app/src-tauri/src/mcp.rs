@@ -2444,7 +2444,7 @@ async fn pending_auth_at(key: SessionKey) -> Result<bool, String> {
 /// 故意**不缓存**。缓存只省得下两次 `is_dir()`（搬迁完成后新目录就在，第一次判断即返回），
 /// 却会把第一次看到的 HOME 钉死在进程里——测试改了 HOME 之后拿到的还是旧答案，于是
 /// "只读自己那份配置"那条守卫会因为读错目录而假红。省两次 stat 不值这个代价。
-fn app_dir() -> Result<std::path::PathBuf, String> {
+pub(crate) fn app_dir() -> Result<std::path::PathBuf, String> {
     Ok(migrate_app_dir(&home_dir()?))
 }
 

@@ -10,7 +10,7 @@
 - **项目**：OpenLumind —— 把云端 AI IDE「Mr. Day One（`ai.devin.ide` 0.14.31）」**完整复刻成一个本地、自带模型、可脱离官方云独立运行的等价客户端**。旧源码（0.14.7）为基座，靠逆向 0.14.31 补齐能力。
 - **形态**：Tauri v2 桌面客户端（`product/app`）+ 本地「大脑」网关（`product/local_brain_gateway`，FastAPI，复刻云端 `assemble_into`）+ 逆向重建物与守卫测试（`product/recon`）。
 - **现状（覆盖度）**：125 个官方模块中 **V3=6 / V2=108 / V1=0 / CAP=11 / ???=0**，加权等价度 **85.8%**（矩阵由 `product/openlumind_core/recount.py` 从证据复算）。
-- **测试**：`bash product/recon/run_all.sh` 上次全绿快照 **110 文件 / 488 断言 / 19 node = 507**；离线子集 `run_offline.sh`（停网关可跑，CI 用）**92 文件 / 427 断言 / 19 node = 446**。当前 recon 目录有 **111 个 `test_*.py`**。
+- **测试**：本轮实测 Rust `cargo test --offline --lib` **666 passed / 0 failed / 19 ignored**、前端 `npm test` **3949/3949**、离线子集 `run_offline.sh`（停网关可跑，CI 用）**92 文件 / 430 Python 断言 / 19 node = 449 ALL GREEN**。`bash product/recon/run_all.sh` 上次全绿快照 **110 文件 / 488 断言 / 19 node = 507**（本轮未重跑）。当前 recon 目录有 **111 个 `test_*.py`**。
 - **运行**：网关 `127.0.0.1:8787`（`docker compose up -d local-brain`）；客户端 `~/Applications/OpenLumind.app`（bundle `ai.openlumind`）。
 
 **新 agent 建议阅读顺序**：本文件 → [product/app/AGENTS.md](product/app/AGENTS.md)（"这个项目怎么写代码"的行为规矩）→ [PRODUCT.md](PRODUCT.md) → [design/status/复刻进度总览.md](design/status/复刻进度总览.md)（现状）→ [product/openlumind_core/CAPABILITY_MATRIX.md](product/openlumind_core/CAPABILITY_MATRIX.md)（模块账本）→ [design/casebook/hypotheses.md](design/casebook/hypotheses.md)（结论凭什么）。
@@ -113,7 +113,7 @@ python3 product/scripts/gen_manifest.py
 
 **ops/（3 篇，怎么装怎么跑）**：`OpenLumind本地化运行手册`、`交付说明_OpenLumind`、`发布与回滚清单`。
 
-**status/（+ evidence/，进度与交接）**：`复刻进度总览.md`（**现状主索引**）、`模块缺口_状态与验证.md`（逐模块验证）、`session_log_2026-12-01_content_audit_to_rebuild.md`（**本轮对话完整归档+沉淀**，上位总览）、`session_log_2026-12-01_knowledge_wiring.md`（分阶段细节日志）、`session_log_2026-11-30/12-01`（历史会话日志）、`handoff_*`（交接）、`构建与运行状态`、`运行态V3验证`、`UI验收_20261201`；`status/evidence/` 存截图与解码原始证据（`app_ui_20261201.png`、`browser_v3_*`、`decode_devices_*`、`deployed_gateway_smoke_*`）。
+**status/（+ evidence/，进度与交接）**：`复刻进度总览.md`（**现状主索引**）、`模块缺口_状态与验证.md`（逐模块验证）、`session_log_2026-12-01_defect_fixes.md`（**本轮缺陷修复日志**）、`session_log_2026-12-01_content_audit_to_rebuild.md`（上一轮完整归档+沉淀，上位总览）、`session_log_2026-12-01_knowledge_wiring.md`（分阶段细节日志）、`session_log_2026-11-30/12-01`（历史会话日志）、`handoff_*`（交接）、`构建与运行状态`、`运行态V3验证`、`UI验收_20261201`；`status/evidence/` 存截图与解码原始证据（`app_ui_20261201.png`、`browser_v3_*`、`decode_devices_*`、`deployed_gateway_smoke_*`）。
 
 ---
 
@@ -153,7 +153,7 @@ python3 product/scripts/gen_manifest.py
 
 ## 8. 测试与覆盖（怎么判断"做对没做对"）
 
-- **守卫测试**：`product/recon/*/test_*.py`（每个批次一个模块的"缺陷形状"钉子）+ `local_brain_gateway/test_lc1.py` + `recon/browser_ext/mock_harness.mjs`（node）。`run_all.sh` 汇总；上次全绿 **110 文件/488 断言/19 node=507**（现有 111 个 test 文件）。本轮新增 `recon/knowledge2`、`recon/toolscatalog2`、`recon/cloudbaseline`、`recon/skills2/test_skill_inventory` 四个守卫簇。
+- **守卫测试**：`product/recon/*/test_*.py`（每个批次一个模块的"缺陷形状"钉子）+ `local_brain_gateway/test_lc1.py` + `recon/browser_ext/mock_harness.mjs`（node）。`run_all.sh` 汇总；上次全绿快照 **110 文件/488 断言/19 node=507**（本轮未重跑）。本轮离线实测 **92 文件/430 Python 断言/19 node=449**，Rust **666 passed / 0 failed**、npm **3949/3949**；深链/知识域/浏览器凭据守卫均做过变异验证。上一轮新增 `recon/knowledge2`、`recon/toolscatalog2`、`recon/cloudbaseline`、`recon/skills2/test_skill_inventory` 四个守卫簇。
 - **离线子集** `run_offline.sh`：停网关照跑（CI 用），dist 缺失自动跳过相关批次。
 - **覆盖矩阵**：`product/openlumind_core/CAPABILITY_MATRIX.md`（125 模块 V0–V3/CAP，逐条证据路径）+ `recount.py --markdown` 重生 + `recon/recount2` 守卫（矩阵必须新鲜、CAP 需理由、V2 必须被测试钉住）。
 - **纪律**：改代码先让测试红、再让全量绿；变异验证前先断言目标文本存在（见 `product/app/AGENTS.md`、`product/README.md` 的两条硬约定）。
@@ -182,7 +182,8 @@ python3 product/scripts/gen_manifest.py
 
 ## 11. 在办 / 未决（交接须知）
 
-- **本轮已收口（云端内容接入 + P0–P4，commit `40cd939`）**：云端 26 域知识已接入运行时（docker `/health` `knowledge_chunks`=2046，冻结包同口径）；工具目录 86=45 schema + 41 定性；技能核清「客户端 220 真技能 / 产品接 71 / 151 已登记缺口」；云端版本基线 + 三条离线守卫。详见 `design/status/session_log_2026-12-01_knowledge_wiring.md`。
+- **本轮已收口（缺陷修复，未提交/未重建冻结包）**：深链 `openlumind://signin` 配置/回调/gate 三处一致；知识域白名单与工具说明同步 26 域；浏览器 loopback 控制桥加 0600 共享文件凭据鉴权（不防同用户恶意进程读文件）；`files.rs` 测试根表竞争隔离。Rust 666 / npm 3949 / 离线 recon 449 全绿，守卫均变异验证。详见 `design/status/session_log_2026-12-01_defect_fixes.md`。
+- **上一轮已收口（云端内容接入 + P0–P4，commit `40cd939`）**：云端 26 域知识已接入运行时（docker `/health` `knowledge_chunks`=2046，冻结包同口径）；工具目录 86=45 schema + 41 定性；技能核清「客户端 220 真技能 / 产品接 71 / 151 已登记缺口」；云端版本基线 + 三条离线守卫。详见 `design/status/session_log_2026-12-01_knowledge_wiring.md`。
 - **仍留（未做，非阻塞）**：① 冻结 `.app` 已重建并安装（第七会话末），端到端 `smoke_frozen` 通过（managed/knowledge_chunks 2046/assembly/清理）；② 151 个技能正文未导入（见 `product/recon/skills2/SKILL_POLICY.md`）；③ 23 个编排工具定性为「本地 agent loop 替代」，未本地实现。历史版本二进制 32 tag 已下载（见下）。
 - **CAP（永久封顶，11 项，单列不计分母）**：`agent_pay/agent_wallet/agent_mail/mid_system/chat_dialect/upstream_shape`（云语义）、`tee`（SGX/TEE）、`mobile*`（环境，暂缓）。理由见 `CAPABILITY_MATRIX.md`。
 - **云端未取**：admin 运营 live 数据（83 端点 403，接口/算法已在 `product/server/src` 还原，缺的是生产库实时行）；推理/生成（17 端点，非资产）；历史版本二进制 **32 tag 已全量下载**（`reference/installers/history/`，967 MB，清单 `design/casebook/cloud2/builds_downloaded_2026-12-01.json`；v0.1.0/v0.1.1 云端 404）。
@@ -192,4 +193,4 @@ python3 product/scripts/gen_manifest.py
 
 ## 12. 完整文件清单
 
-逐文件、带字节数的**全量清单**见 [MANIFEST.md](MANIFEST.md)（git 跟踪 2,798 文件 + 未跟踪/在办 12 项，按目录分组 + 扩展名统计 + 逐路径）。树变了就重跑 `python3 product/scripts/gen_manifest.py`。
+逐文件、带字节数的**全量清单**见 [MANIFEST.md](MANIFEST.md)（git 跟踪 4,124 文件 + 未跟踪/在办 5 项，按目录分组 + 扩展名统计 + 逐路径）。树变了就重跑 `python3 product/scripts/gen_manifest.py`。

@@ -35,6 +35,30 @@ def test_deeplink_fails_closed():
         pass
 
 
+def test_signin_deeplink_wiring_matches_registered_scheme():
+    """登录页喊的 scheme、Tauri 注册的 scheme、on_open_url 实际接受的 scheme 必须是同一条路。
+
+    真实缺陷形状：tauri.conf 注册 openlumind，gate.html 也改喊 openlumind，但 lib.rs 回调仍只认
+    mrday——系统把 URL 送进 App 后又被静默丢掉，登录交接看起来点了没反应。
+    """
+    import json
+    import pathlib
+    import re
+    root = pathlib.Path(__file__).resolve().parents[3]
+    conf = json.loads((root / "product/app/src-tauri/tauri.conf.json").read_text())
+    schemes = conf["plugins"]["deep-link"]["desktop"]["schemes"]
+    assert "openlumind" in schemes, schemes
+    lib = (root / "product/app/src-tauri/src/lib.rs").read_text()
+    code = re.sub(r'/\*[\s\S]*?\*/', '', lib)
+    code = re.sub(r'(?m)^\s*//[^\n]*', '', code)
+    assert "signin_nonce(url)" in code, "on_open_url 没有走统一的 signin nonce 解析"
+    assert 'url.scheme() != "mrday"' not in code, "回调仍只认旧 mrday scheme"
+    gate = (root / "product/app/gate/gate.html").read_text()
+    gate_code = re.sub(r'/\*[\s\S]*?\*/', '', gate)
+    gate_code = re.sub(r'(?m)^\s*//[^\n]*', '', gate_code)
+    assert 'location.href = "openlumind://signin"' in gate_code, "登录页仍在喊未注册的 scheme"
+
+
 def test_locale_saved_wins_prefix_fallback():
     assert D.resolve_locale("zh-CN", "en-US") == "zh-CN"
     assert D.resolve_locale("", "zh") == "zh-CN"          # language prefix match

@@ -3157,6 +3157,14 @@ mod archive_summary_tests {
 
 #[cfg(test)]
 mod tests {
+    // ALLOWED_ROOTS 是进程级共享表：有的用例要清空它验空根 fail-closed，有的用例刚注册完
+    // 自己的临时根就要读 gitignore。两边并发时，清空会把别人刚注册的根抹掉，表现为偶发
+    // 「项目自己 gitignore 的目录没有被标记」。共享根表的用例必须排同一把锁。
+    static ROOTS_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    fn roots_serial() -> std::sync::MutexGuard<'static, ()> {
+        ROOTS_TEST_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
     /// 工具输出溢出时会把完整结果落到**系统临时目录**，再让模型用 read_file 取回。
     /// 这条链的全部前提是：临时目录下的路径，读和写**都**能过这道闸 ——
     /// 而且在**没有任何工作区根**的时候也能过（闸门对空根表是 fail-closed 的）。
@@ -3166,6 +3174,7 @@ mod tests {
     /// 一个凭空承诺的路径，比直接截断更糟。
     #[test]
     fn temp_dir_paths_pass_the_workspace_gate_for_both_read_and_write() {
+        let _roots = roots_serial();
         let file = std::env::temp_dir()
             .join(format!("mrdayone-overflow-gate-{}.txt", std::process::id()));
         std::fs::write(&file, "x").expect("写临时文件");
@@ -3216,6 +3225,7 @@ mod tests {
 
     #[test]
     fn search_can_see_dotfiles_like_github_workflows_but_still_skips_dot_noise() {
+        let _roots = roots_serial();
         // 原来 search / replace 两处都是 `if name.starts_with('.') { continue; }`，
         // 于是 .github/、.env、.eslintrc 全是盲区：模型搜 "workflow_dispatch" 得到 0 命中，
         // 而文件就躺在 .github/workflows/ 里。同一个模型用 find_files **能**看见那个文件
@@ -3933,6 +3943,7 @@ mod tests {
     /// 文件会挤满候选；而上限 5000 是**静默**的——搜不到一个确实存在的文件时，用户会
     /// 以为它不在项目里（和搜索那条假阴性是同一类问题）。
     fn list_project_files_follows_gitignore_and_reports_truncation() {
+        let _roots = roots_serial();
         let root = temp_file("qo-list");
         std::fs::create_dir(&root).unwrap();
         std::fs::write(root.join(".gitignore"), "build_out/\n*.log\n").unwrap();
@@ -3968,6 +3979,7 @@ mod tests {
     /// 写死名单永远猜不到项目自己的产物目录（build_out/、*.generated.ts），
     /// 也会冤枉那些合法提交 dist/ 的项目。gitignore 才是用户自己的声明。
     fn read_dir_marks_entries_the_project_itself_gitignores() {
+        let _roots = roots_serial();
         let root = temp_file("read-dir-gitignore");
         std::fs::create_dir(&root).unwrap();
         std::fs::write(root.join(".gitignore"), "build_out/\n*.generated.ts\n!keep.generated.ts\n").unwrap();
@@ -3999,6 +4011,7 @@ mod tests {
     /// 打开 Node 项目第一眼就是几万条 node_modules。现在标记 + 沉底，但仍然在列表里：
     /// 直接删掉会让 `.vscode/`、`dist/` 完全够不到，而合法提交 dist 的项目是存在的。
     fn read_dir_follows_symlinked_dirs_and_sinks_noise_without_hiding_it() {
+        let _roots = roots_serial();
         let root = temp_file("read-dir-tree");
         std::fs::create_dir(&root).unwrap();
         std::fs::create_dir(root.join("src")).unwrap();
