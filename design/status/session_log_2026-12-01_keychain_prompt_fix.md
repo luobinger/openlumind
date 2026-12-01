@@ -52,8 +52,11 @@ ERROR model:1136c220-a07d-4b9d-b432-8e40be39f817 CredentialError 钥匙串读取
 | 新守卫 `DefaultBackendTests` | 通过；把默认后端改回 `MacOSKeychain` 后该用例 **FAIL**，还原后 19/19 绿（变异验证） |
 | 既有变异检查 `mutation_check.py` | 3 条全部 KILLED（守卫仍会红） |
 | 装好的 8787 端到端对话 | 带 `x-openlumind-model-id: custom:mx3376e6ybqe4l` 发「用一句话说明什么是齿轮」→ `status=200 ct=application/mse-sealed elapsed=6.6s`，**全程无弹窗** |
-| 重新打包安装 | `install_app.sh build` + `install`；`binary sha256: 15056b33603e069b665fc8a30cdf02dac16083dae6a2bcd440f35c937108fc21`；重启后 `/health` 200 |
+| 重新打包安装 | `install_app.sh build` + `install`；`michael-ide` sha256 `15056b33…`、`openlumind-brain` sha256 `c0e589ed…`；重启后 `/health` 200 |
 | 重启验证 | 旧 pid 33218 杀掉 → 端口释放 → `open -a ~/Applications/OpenLumind.app` → 新 pid 71808 |
+| 全量离线守卫 | `run_offline.sh` **92 文件 / 431 Python 断言 / 19 node = 450 ALL GREEN**（比上一轮多 1 条，就是新增的 `DefaultBackendTests`） |
+
+安装后 `GET /health` 里 `prompts` 仍指向 `_MEI00011877SMSM3B/prompts`——这正是 onefile 每次启动新解包一份的现场证据，也是钥匙串 ACL 认不住这个进程的原因（`knowledge_chunks=2046`、`tools=142`、`pid=71808`、`version=493acf809e00246a`）。
 
 ## 4. 现有三个模型的密钥
 
