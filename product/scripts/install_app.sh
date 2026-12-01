@@ -7,6 +7,8 @@
 # keeps a timestamped backup so a rollback is one `cp -R` away.
 #
 #   ./install_app.sh build     # pnpm tauri build --bundles app (release)
+#   ./install_app.sh dev       # signed debug bundle in the workspace, existing sidecars
+#   ./install_app.sh preview   # serve prepared dist on loopback (visual preview only)
 #   ./install_app.sh install   # backup current app, copy the new one, de-quarantine
 #   ./install_app.sh verify    # identity/signature/title check of the installed app
 #   ./install_app.sh rollback  # restore the newest backup
@@ -34,6 +36,24 @@ case "${1:-verify}" in
     say "building (frontendDist = product/app/dist)"
     ( cd "$APP_DIR" && CI=true pnpm tauri build --bundles app )
     say "built: $BUNDLE"
+    ;;
+
+  dev)
+    # 不复制进 Applications：旧 install 固定取 release，接在 debug 构建后会装回旧壳。
+    bash "$ROOT/product/scripts/prepare_dist.sh"
+    ( cd "$APP_DIR" && CI=true pnpm tauri build --debug --bundles app --config '{"identifier":"ai.openlumind.dev","productName":"OpenLumind Dev"}' )
+    DEV_BUNDLE="$APP_DIR/target/debug/bundle/macos/OpenLumind Dev.app"
+    codesign --verify --deep --strict "$DEV_BUNDLE"
+    [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$DEV_BUNDLE/Contents/Info.plist")" = 'ai.openlumind.dev' ]
+    "$DEV_BUNDLE/Contents/MacOS/openlumind-brain" --check-resources
+    say "debug bundle (not installed): $DEV_BUNDLE"
+    ;;
+
+  preview)
+    # 只看 dist。HTTP 页面没有托管令牌，不能代替在正式包上验证模型设置。
+    bash "$ROOT/product/scripts/prepare_dist.sh"
+    say 'dist preview: http://127.0.0.1:5174/ (Ctrl-C to stop)'
+    exec python3 -m http.server 5174 --bind 127.0.0.1 --directory "$APP_DIR/dist"
     ;;
 
   install)
@@ -81,7 +101,7 @@ case "${1:-verify}" in
     ;;
 
   *)
-    say "usage: $0 {build|install|verify|rollback}"
+    say "usage: $0 {build|dev|preview|install|verify|rollback}"
     exit 2
     ;;
 esac
