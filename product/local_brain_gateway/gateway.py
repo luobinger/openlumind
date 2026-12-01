@@ -76,10 +76,18 @@ def _resolve_route(model_name, headers):
     identity are separate — one relay may serve the same model over two wires
     (openai + anthropic entries must coexist), and relays rename models.
     """
-    if not runtime.MANAGED and headers.get("x-ide-byo-base"):
-        proto = headers.get("x-ide-byo-proto") or "openai"
-        return (P.wire_of(proto), headers["x-ide-byo-base"].rstrip("/"),
-                headers.get("x-ide-byo-key") or UPSTREAM_KEY, model_name)
+    if headers.get("x-ide-byo-base"):
+        # 设置页往里填地址时会先「测试调用」，这时模型还没落进注册表；界面带的
+        # 就是刚填的地址与密钥，网关得能直接用。地址填成网关自己则跳过（自转发）。
+        base = headers["x-ide-byo-base"].rstrip("/")
+        if base.endswith("/models"):
+            base = base[: -len("/models")]
+        if base and base != _self_base():
+            key = _probe_key(base, headers.get("x-ide-byo-key") or "")
+            if key:
+                proto = headers.get("x-ide-byo-proto") or "openai"
+                return (P.wire_of(proto), base, key,
+                        headers.get("x-ide-byo-model") or model_name)
     if runtime.MANAGED:
         selector = str(headers.get("x-openlumind-model-id") or model_name)
         items = model_registry.list_models()["items"]
@@ -129,20 +137,108 @@ def openai_models_payload():
              "billing_mode": "rate", "local_id": m.get("id")}]
 
 
+def catalog_models_payload():
+    """网关模式下的模型清单：把注册表里已配置的模型全给出去。
+
+    客户端的「拉取模型」在「经服务器转发」下就是 GET {网关}/v1/models，不带
+    地址和密钥；它拿到的清单就是可选的那几项，选中后按名字落进本地注册表。
+    以前这里只回当前选中的一条，界面就显示「网关没问到这家」。
+    """
+    items = model_registry.list_models().get("items") or []
+    data = []
+    for item in items:
+        name = item.get("name")
+        if not name:
+            continue
+        data.append({"id": name, "object": "model", "owned_by": item.get("group") or "local",
+                     "context_window": item.get("reportedContext", 200000),
+                     "display_name": name, "billing_mode": "rate", "local_id": item.get("id")})
+    return data or openai_models_payload()
+
+
+def _masked_key(key: str) -> bool:
+    """UI 回显密钥时只写占位符（•••• 或「已保存」），这种串不能拿去问上游。
+
+    请求头按 latin-1 解码，占位符到这里已变成乱码，所以「含非 ASCII 字符」
+    本身就是回显的标志。
+    """
+    key = (key or "").strip()
+    return (not key) or "•" in key or "****" in key or "已保存" in key or not key.isascii()
+
+
+def _probe_key(base: str, byo_key: str) -> str:
+    """设置页「拉取模型」拿到的密钥可能只是回显占位符；这时按地址回注册表取真钥。"""
+    if not _masked_key(byo_key):
+        return byo_key
+    try:
+        for item in model_registry.list_models().get("items") or []:
+            if (item.get("upstreamBase") or "").rstrip("/") == base:
+                return model_registry.resolve_upstream_key(item)
+    except Exception:
+        pass
+    return UPSTREAM_KEY
+
+
 @app.get("/api/models")
 def models():
     return JSONResponse(openai_models_payload())
 
 
+async def _relay_model_list(request: Request):
+    """设置页的模型清单：客户端带着 x-ide-byo-base/key 来问网关，网关去上游拉。
+
+    设置里的「拉取模型」在客户端的做法就是 GET {网关}/v1/models?client_version=…
+    并附上刚填的地址与密钥（逆向自 main bundle 的 xVe/gVe）。这个端点此前只回
+    当前选中的那一条，客户端拿不到清单，界面上就成了「网关没问到这家」。
+    """
+    headers = request.headers
+    base = (headers.get("x-ide-byo-base") or "").rstrip("/")
+    if not base:
+        return None
+    if base.endswith("/models"):
+        base = base[: -len("/models")]
+    if base == _self_base():
+        # 地址填的就是网关本身：再问一次就是自己转发给自己，直接回本地清单。
+        return None
+    key = _probe_key(base, headers.get("x-ide-byo-key") or "")
+    if not key:
+        return JSONResponse({"error": "这个地址没有可用密钥，请先在「接口」里填写"}, status_code=400)
+    url = base + "/models"
+    try:
+        async with httpx.AsyncClient(timeout=20, trust_env=os.environ.get("GATEWAY_TRUST_ENV", "0") != "0") as client:
+            r = await client.get(url, headers={"Authorization": f"Bearer {key}", "Accept": "application/json"})
+    except httpx.HTTPError as e:
+        return JSONResponse({"error": f"连不上上游：{type(e).__name__}"}, status_code=502)
+    if r.status_code >= 400:
+        # 原样转回状态码与正文：401/403 时界面要能提示「密钥不对」，而不是笼统的连不上。
+        return Response(content=r.content, status_code=r.status_code,
+                        media_type=r.headers.get("content-type") or "application/json")
+    try:
+        payload = r.json()
+    except Exception:
+        return JSONResponse({"error": "上游回来的不是 JSON"}, status_code=502)
+    if isinstance(payload, dict) and isinstance(payload.get("data"), list):
+        return JSONResponse(payload)
+    if isinstance(payload, list):
+        return JSONResponse({"object": "list", "data": payload})
+    return JSONResponse({"error": "上游没有给出模型清单"}, status_code=502)
+
+
 @app.get("/v1/models")
-def openai_models():
+async def openai_models(request: Request):
     """OpenAI-compatible model discovery used by custom-model settings."""
-    return JSONResponse({"object": "list", "data": openai_models_payload()})
+    probed = await _relay_model_list(request)
+    if probed is not None:
+        return probed
+    return JSONResponse({"object": "list", "data": catalog_models_payload()})
 
 
 @app.get("/models")
-def openai_models_root():
-    return JSONResponse({"object": "list", "data": openai_models_payload()})
+async def openai_models_root(request: Request):
+    probed = await _relay_model_list(request)
+    if probed is not None:
+        return probed
+    return JSONResponse({"object": "list", "data": catalog_models_payload()})
 
 
 @app.get("/api/ide-prompts")
@@ -197,6 +293,11 @@ async def chat(request: Request):
         # side decodes back below. This is what makes an anthropic/xai registry
         # entry speak its real protocol instead of 404ing /chat/completions.
         body = P.translate_request(wire, body)
+    # 空密钥不能让 httpx 去拼 header：它抛 LocalProtocolError("Illegal header value
+    # b'Bearer '")，FastAPI 把未捕获异常变成 500 Internal Server Error，用户看到的是
+    # 一句跟原因毫无关系的话。这里直接说清是哪个模型没配密钥。
+    if not key:
+        raise HTTPException(400, f"模型「{requested}」没有可用的密钥：先在「模型」里给它填一个 API Key")
     url = P.endpoint_url(wire, base)
     auth = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
     if wire == P.ANTHROPIC:
@@ -559,6 +660,19 @@ class _MSEMiddleware:
         resp_body = b"".join(response_chunks)
 
 
+        # 错误响应不封：seal_response 会把真实状态改成 200（真状态藏在密文的 s 字段里），
+        # 客户端在 200 上按 SSE 流解析这坨密文，首字节不是合法 UTF-8，报
+        # "AI stream contains invalid UTF-8 SSE data: invalid utf-8 sequence of 1 bytes
+        # from index 4" —— 用户看到的是编码错误，真实原因是上游 402（余额不足）之类。
+        # 客户端读错误体走的是 read_ai_error_body（from_utf8_lossy，不解密），所以错误
+        # 体必须是明文；错误文案里没有密钥，不封也不泄露。
+        if status >= 400:
+            out_headers = [(b"content-type", (ct or "application/json").encode()),
+                           (b"cache-control", b"no-store"),
+                           (b"content-length", str(len(resp_body)).encode())] + MSE_CORS_HEADERS
+            await send({"type": "http.response.start", "status": status, "headers": out_headers})
+            await send({"type": "http.response.body", "body": resp_body})
+            return
         status, media, sealed, extra = mse_server.seal_response(ctx, status, ct, resp_body)
         out_headers = [(b"content-type", media.encode()),
                        (b"cache-control", b"no-store")] + MSE_CORS_HEADERS
