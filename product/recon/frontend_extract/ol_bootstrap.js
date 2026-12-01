@@ -599,6 +599,184 @@
   } catch (e) {}
 })();
 
+/* 聊天大图的体积闸：把内嵌 base64 截图压到能装进快照和存储的尺寸。
+ *
+ * 事故长什么样：一轮长任务里 AI 连着截图校验页面，每张截图是几百 KB 到几 MB 的
+ * data URL。同一份 base64 会同时撞三处硬上限，三处都在用户眼前出过事：
+ *   1) 流式草稿快照 `liveMessageHtml` 超过 2,000,000 字符就把整张图换成一个写着
+ *      「图片太大，重启后没有保留」的 SVG 占位。一旦这一轮被打断，恢复出来的就是
+ *      那张占位，图永久没了——用户截图里的那两块正是它。
+ *   2) localStorage 应急镜像只有 5MB 配额，被会话 JSON 里的 base64 顶满后写入失败，
+ *      只剩一句「浏览器本地存储已满」。
+ *   3) WebView 进程常驻上 GB，内存一紧界面被结束，正在跑的那一轮直接断。
+ * 三处的重量是同一份 base64，所以在入口处压一次，三处一起降。
+ *
+ * 为什么在这里做而不是改快照那一段：`app/dist` 的主 chunk 是混淆产物（字符串索引表），
+ * 改它的函数体不可维护，而 bootstrap 是每次重建都重新拷进去的独立脚本。DOM 里把图换小，
+ * 快照和镜像读到的自然就是小图，不需要碰上游代码。
+ *
+ * 压缩参数：长边 1600px、JPEG 0.72。这个尺寸下截图里的正文和按钮文字仍然可读，
+ * 一张 3000px 的整页截图从约 4MB 降到 300KB 上下。只处理 >320KB 的 data URL，
+ * UI 图标和本来就是小尺寸的缩略图不会被重编码（重编码只会更糊）。
+ */
+(function () {
+  if (window.__olMediaSlimmer) return;
+  window.__olMediaSlimmer = true;
+
+  var MAX_EDGE = 1600;
+  var QUALITY = 0.72;
+  var MIN_SRC = 320 * 1024;
+  // 已经小到这个程度就不值得动：重编码只会让原本清晰的图变糊，体积也省不了多少。
+  var KEEP_IF_EDGE_OK = 1200 * 1024;
+  var MAX_PER_TICK = 2; // 压缩是同步的 canvas 绘制，一次只做两张，别把主线程按住
+
+  var queue = [];
+  var ticking = false;
+
+  function canSlim(img, src) {
+    if (!img || !img.dataset || img.dataset.olSlim) return false;
+    if (src.slice(0, 11) !== 'data:image/') return false;
+    if (src.length < MIN_SRC) return false;
+    if (!img.complete || !img.naturalWidth || !img.naturalHeight) return false;
+    if (Math.max(img.naturalWidth, img.naturalHeight) <= MAX_EDGE && src.length < KEEP_IF_EDGE_OK) return false;
+    return true;
+  }
+
+  function shrink(img) {
+    var src = (img && (img.currentSrc || img.src)) || '';
+    if (!canSlim(img, src)) return;
+    img.dataset.olSlim = '1';
+    var scale = Math.min(1, MAX_EDGE / Math.max(img.naturalWidth, img.naturalHeight));
+    var w = Math.max(1, Math.round(img.naturalWidth * scale));
+    var h = Math.max(1, Math.round(img.naturalHeight * scale));
+    var canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    var ctx = canvas.getContext('2d');
+    if (!ctx) { delete img.dataset.olSlim; return; }
+    // PNG 的透明底压成 JPEG 会变成黑底，先垫白，否则深色界面下的截图会整块发黑。
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, w, h);
+    var out = '';
+    try {
+      ctx.drawImage(img, 0, 0, w, h);
+      out = canvas.toDataURL('image/jpeg', QUALITY);
+    } catch (e) {
+      delete img.dataset.olSlim;
+      return;
+    }
+    // 没压下来就不换：本身压缩比已经很高的图（纯色界面截图）重编码可能反而更大。
+    if (!out || out.length >= src.length * 0.9) { delete img.dataset.olSlim; return; }
+    img.src = out;
+  }
+
+  function enqueue(img) {
+    if (!img || img.tagName !== 'IMG') return;
+    if (queue.length > 200) return; // 极端长会话不至于把队列堆爆
+    queue.push(img);
+    tick();
+  }
+
+  function scan(root) {
+    if (!root || root.nodeType !== 1) return;
+    if (root.tagName === 'IMG') enqueue(root);
+    if (!root.querySelectorAll) return;
+    var imgs = root.querySelectorAll('img');
+    for (var i = 0; i < imgs.length; i++) enqueue(imgs[i]);
+  }
+
+  function tick() {
+    if (ticking) return;
+    ticking = true;
+    // 120ms 让出一次：图刚插进来时往往还没 decode 完，`complete` 为 false 会直接跳过，
+    // 这个延迟让下一拍能拿到已解码的 naturalWidth。
+    setTimeout(function () {
+      var done = 0;
+      while (queue.length && done < MAX_PER_TICK) {
+        shrink(queue.shift());
+        done++;
+      }
+      ticking = false;
+      if (queue.length) tick();
+    }, 120);
+  }
+
+  // 图还没加载完时先挂一次 load，否则第一次扫描看到 complete=false 就再也不会有第二次机会。
+  function watch(img) {
+    if (!img || img.tagName !== 'IMG' || img.dataset.olSlimWatched) return;
+    img.dataset.olSlimWatched = '1';
+    img.addEventListener('load', function () { enqueue(img); }, { once: true });
+  }
+
+  function onNode(node) {
+    scan(node);
+    if (node.querySelectorAll) {
+      var imgs = node.querySelectorAll('img');
+      for (var i = 0; i < imgs.length; i++) watch(imgs[i]);
+    }
+  }
+
+  function start() {
+    if (!document.body) return;
+    try {
+      var mo = new MutationObserver(function (records) {
+        for (var i = 0; i < records.length; i++) {
+          var added = records[i].addedNodes || [];
+          for (var j = 0; j < added.length; j++) {
+            var n = added[j];
+            if (n.nodeType === 1) onNode(n);
+          }
+        }
+      });
+      mo.observe(document.body, { childList: true, subtree: true });
+    } catch (e) { return; }
+    // 启动时已经在页面里的图（恢复出来的历史）也要过一遍
+    onNode(document.body);
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', start, { once: true });
+  } else {
+    start();
+  }
+})();
+
+/* localStorage 配额兜底：写不下时只裁剪内嵌图片，别把整份历史丢掉。
+ *
+ * 事故长什么样：会话镜像（`michael-ide.chat-sessions` 与其 `.closed` 归档）里带着
+ * 截图 base64，两个键实测 4.4MB，正好顶到 WKWebView 的 5MB 配额。写失败后用户只看到
+ * 「浏览器本地存储已满，部分历史/草稿可能存不下」，而下一次启动可能少一整轮对话。
+ *
+ * 取舍：应急镜像本来就是"主存档（SQLite）读不到时"的兜底，里面一张缩略图的价值远低于
+ * 一整轮对话的文本、工具结果和结构。所以配额满的时候只把超长的 base64 段换成一句说明，
+ * 其余原样重写一次。正常写入路径完全不变（先原样写，只有抛错才裁剪）。
+ */
+(function () {
+  var proto = window.Storage && window.Storage.prototype;
+  if (!proto || !proto.setItem || proto.setItem.__olQuotaGuard) return;
+  var orig = proto.setItem;
+  var BIG_MEDIA = /data:image\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=]{60000,}/gi;
+  var STUB = 'data:image/svg+xml;utf8,' + encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="480" height="40">' +
+      '<text x="8" y="25" font-family="system-ui,sans-serif" font-size="12" fill="#9aa0a6">' +
+      '（图片太大，本地应急副本未保留）' +
+      '</text></svg>');
+
+  proto.setItem = function (key, value) {
+    try {
+      return orig.call(this, key, value);
+    } catch (error) {
+      var text = typeof value === 'string' ? value : String(value);
+      var trimmed = text.replace(BIG_MEDIA, STUB);
+      if (trimmed !== text) {
+        try { return orig.call(this, key, trimmed); } catch (e2) { /* 文本本身超限，交给调用方原来的处理 */ }
+      }
+      throw error;
+    }
+  };
+  proto.setItem.__olQuotaGuard = true;
+})();
+
 /* 形状探针（默认关闭，仅当 localStorage.ol_probe === '1' 时启用）。
  * 目的：真实客户端对 /api/model-windows、/api/office-link/wanted 的响应字段一无所知，
  * 而 bundle 里这些串被混淆了。这里记录「客户端读了哪些字段」以及「worklog 队列有没有
