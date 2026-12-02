@@ -8,6 +8,7 @@
 ## 0. 30 秒速览
 
 - **2026-12-02 会话恢复修复**：[整轮会话恢复取证与验收](design/status/session_log_2026-12-02_整轮会话恢复.md)。实际 dist 的 rendered put/load 在壳缺失，重开退化成逐段回复；已补持久化、旧事件恢复及构建守卫，安装包重启验收通过。此前“根因待定/已排除壳”记录由本条纠正。
+- **2026-12-02 对话链接**：[补 browser_page + 改走默认浏览器](design/status/session_log_2026-12-02_对话链接与默认浏览器.md)。点本地链接原报「打不开：没拿到浏览器页面」，根因是壳缺 `browser_page`；已补齐并验证。内置面板显示是 browser_mirror 无底洞，已放弃、改由 bootstrap 拦截本机链接走 opener。网页层行为与守卫全过，正式包装机完成（sha256 `1f0e884e…`）；2026-12-02 18:14 用户真机点验通过——默认浏览器打开游戏、无报错。
 
 - **项目**：OpenLumind。要看、要装的是 `~/Applications/OpenLumind.app`。开发改它这条线上的壳和网关，界面用现在这份 `product/app/dist`，不把 `product/app/src` 编进去。Mr. Day One 出大版本只用来挑值得借鉴的，写进这个包，不换它的安装包。1.0 范围以 [design/development/10_OpenLumind_1.0.md](design/development/10_OpenLumind_1.0.md) 为准。
 - **形态**：Tauri v2 桌面客户端（`product/app`）+ 本地「大脑」网关（`product/local_brain_gateway`，FastAPI，复刻云端 `assemble_into`）+ 逆向重建物与守卫测试（`product/recon`）。
