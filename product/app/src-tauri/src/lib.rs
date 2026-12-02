@@ -359,6 +359,8 @@ pub fn run() {
             conversation_store::conversation_transcript_window,
             conversation_store::conversation_transcript_content_slice,
             conversation_store::conversation_transcript_truncate,
+            conversation_store::conversation_rendered_put,
+            conversation_store::conversation_rendered_load,
             stream_draft::stream_draft_append,
             stream_draft::stream_draft_read_all,
             stream_draft::stream_draft_snapshot,

@@ -1,4 +1,4 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sqlx::sqlite::SqlitePoolOptions;
 use sqlx::{Row, Sqlite, SqlitePool, Transaction};
@@ -23,6 +23,17 @@ const EVENT_CONTENT_CHUNK_BYTES: usize = 256 * 1024;
 const EVENT_CONTENT_PREVIEW_BYTES: usize = 48 * 1024;
 const TRANSCRIPT_WINDOW_MAX_EVENTS: i64 = 128;
 const TRANSCRIPT_CONTENT_SLICE_MAX_BYTES: usize = 256 * 1024;
+// 一整轮含工具卡的 DOM 比单条消息大；沿用 segment 的 4 MiB 边界，拒绝而非截断 HTML。
+const RENDERED_PAYLOAD_MAX_BYTES: usize = MAX_SEGMENT_BYTES as usize;
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConversationRenderedRun {
+    pub first_sequence: i64,
+    pub last_sequence: i64,
+    pub html: String,
+    pub probe: String,
+}
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -278,6 +289,12 @@ async fn pool(app: &AppHandle) -> Result<SqlitePool, String> {
         .await
         .map_err(|error| format!("conversation database open failed: {error}"))?;
 
+    setup_schema(&pool).await?;
+    *guard = Some(pool.clone());
+    Ok(pool)
+}
+
+async fn setup_schema(pool: &SqlitePool) -> Result<(), String> {
     for statement in [
         "PRAGMA journal_mode = WAL",
         "PRAGMA synchronous = FULL",
@@ -290,16 +307,16 @@ async fn pool(app: &AppHandle) -> Result<SqlitePool, String> {
         "CREATE TABLE IF NOT EXISTS conversation_transcript_events (session_id TEXT NOT NULL, sequence INTEGER NOT NULL, segment_no INTEGER NOT NULL, payload TEXT NOT NULL, checksum TEXT NOT NULL, byte_len INTEGER NOT NULL, large_content INTEGER NOT NULL DEFAULT 0, content_len INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, PRIMARY KEY (session_id, sequence), FOREIGN KEY(session_id) REFERENCES conversation_sessions(session_id) ON DELETE CASCADE)",
         "CREATE TABLE IF NOT EXISTS conversation_transcript_content_chunks (session_id TEXT NOT NULL, sequence INTEGER NOT NULL, chunk_no INTEGER NOT NULL, content TEXT NOT NULL, checksum TEXT NOT NULL, byte_len INTEGER NOT NULL, PRIMARY KEY (session_id, sequence, chunk_no), FOREIGN KEY(session_id, sequence) REFERENCES conversation_transcript_events(session_id, sequence) ON DELETE CASCADE)",
         "CREATE INDEX IF NOT EXISTS conversation_transcript_events_segment_idx ON conversation_transcript_events(session_id, segment_no, sequence)",
+        "CREATE TABLE IF NOT EXISTS conversation_rendered (session_id TEXT NOT NULL, first_sequence INTEGER NOT NULL CHECK(first_sequence >= 0), last_sequence INTEGER NOT NULL CHECK(last_sequence >= first_sequence), payload TEXT NOT NULL, checksum TEXT NOT NULL, byte_len INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY(session_id, first_sequence), FOREIGN KEY(session_id) REFERENCES conversation_sessions(session_id) ON DELETE CASCADE)",
     ] {
         sqlx::query(statement)
-            .execute(&pool)
+            .execute(pool)
             .await
             .map_err(|error| format!("conversation database setup failed: {error}"))?;
     }
-    ensure_event_column(&pool, "large_content").await?;
-    ensure_event_column(&pool, "content_len").await?;
-    *guard = Some(pool.clone());
-    Ok(pool)
+    ensure_event_column(pool, "large_content").await?;
+    ensure_event_column(pool, "content_len").await?;
+    Ok(())
 }
 
 async fn ensure_event_column(pool: &SqlitePool, name: &str) -> Result<(), String> {
@@ -322,6 +339,111 @@ async fn ensure_event_column(pool: &SqlitePool, name: &str) -> Result<(), String
         .execute(pool)
         .await
         .map_err(|error| format!("conversation event schema migration failed: {error}"))?;
+    Ok(())
+}
+
+/// 整轮快照的区间两端都包含；一次事务替换相交旧区间，避免同一轮恢复两遍。
+async fn rendered_put(
+    pool: &SqlitePool,
+    id: &str,
+    run: ConversationRenderedRun,
+) -> Result<(), String> {
+    if id.is_empty() || id.len() > 160 || run.first_sequence < 0 || run.last_sequence < run.first_sequence {
+        return Err("conversation rendered put arguments are invalid".to_string());
+    }
+    let payload = serde_json::to_string(&run)
+        .map_err(|error| format!("conversation rendered serialization failed: {error}"))?;
+    if payload.len() > RENDERED_PAYLOAD_MAX_BYTES {
+        return Err("conversation rendered payload exceeds 4 MiB".to_string());
+    }
+    // 新表没有明文兼容包袱：密钥失败时必须报错，不能套用旧字段的明文兜底。
+    let sealed = crate::local_crypto::seal(&payload, "rendered")?;
+    let mut tx = pool.begin().await
+        .map_err(|error| format!("conversation rendered transaction start failed: {error}"))?;
+    sqlx::query("DELETE FROM conversation_rendered WHERE session_id = ? AND first_sequence <= ? AND last_sequence >= ?")
+        .bind(id).bind(run.last_sequence).bind(run.first_sequence)
+        .execute(&mut *tx).await
+        .map_err(|error| format!("conversation rendered overlap cleanup failed: {error}"))?;
+    sqlx::query("INSERT INTO conversation_rendered (session_id, first_sequence, last_sequence, payload, checksum, byte_len, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+        .bind(id).bind(run.first_sequence).bind(run.last_sequence)
+        .bind(sealed).bind(checksum(&payload)).bind(checked_i64(payload.len())).bind(now_millis())
+        .execute(&mut *tx).await
+        .map_err(|error| format!("conversation rendered write failed: {error}"))?;
+    tx.commit().await
+        .map_err(|error| format!("conversation rendered transaction commit failed: {error}"))
+}
+
+/// 窗口是 [from, to)，快照可能跨过窗口两端，不能只匹配首条序号在窗口内的轮次。
+async fn rendered_load(
+    pool: &SqlitePool,
+    id: &str,
+    from: i64,
+    to: i64,
+) -> Result<Vec<ConversationRenderedRun>, String> {
+    if id.is_empty() || id.len() > 160 || from < 0 || to < from {
+        return Err("conversation rendered load arguments are invalid".to_string());
+    }
+    if from == to {
+        return Ok(Vec::new());
+    }
+    let rows = sqlx::query("SELECT first_sequence, last_sequence, payload, checksum, byte_len FROM conversation_rendered WHERE session_id = ? AND first_sequence < ? AND last_sequence >= ? ORDER BY first_sequence")
+        .bind(id).bind(to).bind(from).fetch_all(pool).await
+        .map_err(|error| format!("conversation rendered load failed: {error}"))?;
+    rows.into_iter().map(|row| {
+        let stored: String = row.get("payload");
+        if !stored.starts_with("lc1:") {
+            return Err("conversation rendered payload is not encrypted".to_string());
+        }
+        let plain = crate::local_crypto::open(&stored, "rendered")?;
+        if checksum(&plain) != row.get::<String, _>("checksum")
+            || checked_i64(plain.len()) != row.get::<i64, _>("byte_len") {
+            return Err("conversation rendered integrity check failed".to_string());
+        }
+        let run: ConversationRenderedRun = serde_json::from_str(&plain)
+            .map_err(|error| format!("conversation rendered decode failed: {error}"))?;
+        if run.first_sequence != row.get::<i64, _>("first_sequence")
+            || run.last_sequence != row.get::<i64, _>("last_sequence") {
+            return Err("conversation rendered sequence integrity check failed".to_string());
+        }
+        Ok(run)
+    }).collect()
+}
+
+#[tauri::command]
+pub async fn conversation_rendered_put(
+    app: AppHandle,
+    session_id: String,
+    first_sequence: i64,
+    last_sequence: i64,
+    html: String,
+    probe: Option<String>,
+) -> Result<(), String> {
+    let pool = pool(&app).await?;
+    rendered_put(&pool, session_id.trim(), ConversationRenderedRun {
+        first_sequence, last_sequence, html, probe: probe.unwrap_or_default(),
+    }).await
+}
+
+#[tauri::command]
+pub async fn conversation_rendered_load(
+    app: AppHandle,
+    session_id: String,
+    from_sequence: i64,
+    to_sequence: i64,
+) -> Result<Vec<ConversationRenderedRun>, String> {
+    let pool = pool(&app).await?;
+    rendered_load(&pool, session_id.trim(), from_sequence, to_sequence).await
+}
+
+/// 编辑/截断 transcript 后，跨过截断点的整轮 DOM 不能继续代表保留的历史。
+async fn invalidate_rendered_tx(
+    tx: &mut Transaction<'_, Sqlite>,
+    id: &str,
+    from: i64,
+) -> Result<(), String> {
+    sqlx::query("DELETE FROM conversation_rendered WHERE session_id = ? AND last_sequence >= ?")
+        .bind(id).bind(from).execute(&mut **tx).await
+        .map_err(|error| format!("conversation rendered invalidation failed: {error}"))?;
     Ok(())
 }
 
@@ -462,6 +584,10 @@ async fn insert_event_tx(
         if row.get::<String, _>("checksum") == stored.checksum {
             return Ok(segment);
         }
+        // 同序号被重写时 probe 未必能发现工具消息变化，整轮快照必须失效。
+        sqlx::query("DELETE FROM conversation_rendered WHERE session_id = ? AND first_sequence <= ? AND last_sequence >= ?")
+            .bind(session_id).bind(sequence).bind(sequence).execute(&mut **tx).await
+            .map_err(|error| format!("conversation rendered event invalidation failed: {error}"))?;
         let prior_bytes = row.get::<i64, _>("byte_len");
         sqlx::query(
             "UPDATE conversation_transcript_events SET payload = ?, checksum = ?, byte_len = ?, large_content = ?, content_len = ?, created_at = ? WHERE session_id = ? AND sequence = ?",
@@ -569,6 +695,7 @@ async fn replace_transcript_tx(
     messages: &[Value],
     now: i64,
 ) -> Result<(), String> {
+    invalidate_rendered_tx(tx, session_id, 0).await?;
     sqlx::query("DELETE FROM conversation_transcript_content_chunks WHERE session_id = ?")
         .bind(session_id)
         .execute(&mut **tx)
@@ -1386,11 +1513,16 @@ pub async fn conversation_transcript_truncate(
         return Err("conversation transcript truncate arguments are invalid".to_string());
     }
     let pool = pool(&app).await?;
+    truncate_transcript(&pool, id, length).await
+}
+
+async fn truncate_transcript(pool: &SqlitePool, id: &str, length: i64) -> Result<ConversationTranscriptTruncate, String> {
     let now = now_millis();
     let mut tx = pool
         .begin()
         .await
         .map_err(|error| format!("conversation truncate transaction start failed: {error}"))?;
+    invalidate_rendered_tx(&mut tx, id, length).await?;
     sqlx::query(
         "DELETE FROM conversation_transcript_content_chunks WHERE session_id = ? AND sequence >= ?",
     )
@@ -1761,15 +1893,151 @@ mod tests {
             .connect("sqlite::memory:")
             .await
             .unwrap();
-        for statement in [
-            "CREATE TABLE conversation_sessions (session_id TEXT PRIMARY KEY, session_json TEXT NOT NULL, is_closed INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL)",
-            "CREATE TABLE conversation_transcript_segments (session_id TEXT NOT NULL, segment_no INTEGER NOT NULL, start_sequence INTEGER NOT NULL, end_sequence INTEGER NOT NULL, event_count INTEGER NOT NULL, byte_len INTEGER NOT NULL, sealed INTEGER NOT NULL DEFAULT 0, checksum TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY (session_id, segment_no))",
-            "CREATE TABLE conversation_transcript_events (session_id TEXT NOT NULL, sequence INTEGER NOT NULL, segment_no INTEGER NOT NULL, payload TEXT NOT NULL, checksum TEXT NOT NULL, byte_len INTEGER NOT NULL, large_content INTEGER NOT NULL DEFAULT 0, content_len INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, PRIMARY KEY (session_id, sequence))",
-            "CREATE TABLE conversation_transcript_content_chunks (session_id TEXT NOT NULL, sequence INTEGER NOT NULL, chunk_no INTEGER NOT NULL, content TEXT NOT NULL, checksum TEXT NOT NULL, byte_len INTEGER NOT NULL, PRIMARY KEY (session_id, sequence, chunk_no))",
-        ] {
-            sqlx::query(statement).execute(&pool).await.unwrap();
-        }
+        setup_schema(&pool).await.unwrap();
         pool
+    }
+
+    fn rendered_fixture(first: i64, last: i64) -> ConversationRenderedRun {
+        ConversationRenderedRun {
+            first_sequence: first,
+            last_sequence: last,
+            html: "<div class=\"agent-seg\">分析<details>工具输出</details></div>".into(),
+            probe: "最终答复".into(),
+        }
+    }
+
+    fn rendered_test_dir() -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("openlumind-rendered-{}", uuid::Uuid::new_v4()));
+        crate::local_crypto::init(&dir).unwrap();
+        dir
+    }
+
+    async fn seed_rendered_session(pool: &SqlitePool, id: &str) {
+        let mut tx = pool.begin().await.unwrap();
+        upsert_session_tx(&mut tx, &json!({"id": id, "memory": {}}), false, 1).await.unwrap();
+        for sequence in 0..12 {
+            insert_event_tx(&mut tx, id, sequence, &json!({"role": "assistant", "content": format!("message-{sequence}")}), 1).await.unwrap();
+        }
+        tx.commit().await.unwrap();
+    }
+
+    // 缺的正是 invoke 注册：函数即使写好，不注册仍会被正式前端 catch 成空快照。
+    #[test]
+    fn rendered_commands_are_registered_in_the_app_handler() {
+        let source = include_str!("lib.rs");
+        let comments = regex::Regex::new(r"(?s)/\*.*?\*/|//[^\n]*").unwrap();
+        let code = comments.replace_all(source, "");
+        let handler = code.split(".invoke_handler(tauri::generate_handler![").nth(1).unwrap()
+            .split("])").next().unwrap();
+        for command in ["conversation_rendered_put", "conversation_rendered_load"] {
+            assert!(handler.contains(&format!("conversation_store::{command},")), "missing command: {command}");
+        }
+    }
+
+    // 真实文件库重开后仍须恢复一整轮（含工具 HTML），窗口不能截掉横跨两端的快照。
+    #[tokio::test]
+    async fn rendered_roundtrip_reopens_database_and_obeys_overlap_windows() {
+        let dir = rendered_test_dir();
+        let url = format!("sqlite://{}?mode=rwc", dir.join("conversations.sqlite3").display());
+        let pool = SqlitePoolOptions::new().max_connections(1).connect(&url).await.unwrap();
+        setup_schema(&pool).await.unwrap();
+        seed_rendered_session(&pool, "roundtrip").await;
+        rendered_put(&pool, "roundtrip", rendered_fixture(1, 7)).await.unwrap();
+        rendered_put(&pool, "roundtrip", rendered_fixture(9, 10)).await.unwrap();
+        let stored: String = sqlx::query_scalar("SELECT payload FROM conversation_rendered LIMIT 1")
+            .fetch_one(&pool).await.unwrap();
+        assert!(stored.starts_with("lc1:"));
+        assert!(!stored.contains("工具输出"));
+        pool.close().await;
+        let pool = SqlitePoolOptions::new().max_connections(1).connect(&url).await.unwrap();
+        setup_schema(&pool).await.unwrap();
+        let runs = rendered_load(&pool, "roundtrip", 3, 5).await.unwrap();
+        assert_eq!(runs.len(), 1);
+        assert_eq!(serde_json::to_value(&runs[0]).unwrap(), serde_json::to_value(rendered_fixture(1, 7)).unwrap());
+        assert_eq!(rendered_load(&pool, "roundtrip", 7, 9).await.unwrap().len(), 1);
+        assert!(rendered_load(&pool, "roundtrip", 8, 9).await.unwrap().is_empty());
+        assert!(rendered_load(&pool, "roundtrip", 3, 3).await.unwrap().is_empty());
+        assert!(rendered_load(&pool, "other-session", 0, 12).await.unwrap().is_empty());
+        rendered_put(&pool, "roundtrip", rendered_fixture(1, 7)).await.unwrap();
+        assert_eq!(rendered_load(&pool, "roundtrip", 0, 12).await.unwrap().len(), 2);
+        rendered_put(&pool, "roundtrip", rendered_fixture(4, 9)).await.unwrap();
+        let repaired = rendered_load(&pool, "roundtrip", 0, 12).await.unwrap();
+        assert_eq!(repaired.len(), 1);
+        assert_eq!((repaired[0].first_sequence, repaired[0].last_sequence), (4, 9));
+        pool.close().await;
+    }
+
+    // 关闭/重开保留快照；截断、重写消息、整段替换和删除会话必须清掉相应旧 DOM。
+    #[tokio::test]
+    async fn rendered_lifecycle_invalidates_only_stale_runs() {
+        rendered_test_dir();
+        let pool = test_pool().await;
+        seed_rendered_session(&pool, "lifecycle").await;
+        for (first, last) in [(0, 3), (4, 7), (8, 11)] {
+            rendered_put(&pool, "lifecycle", rendered_fixture(first, last)).await.unwrap();
+        }
+        let mut tx = pool.begin().await.unwrap();
+        upsert_session_tx(&mut tx, &json!({"id": "lifecycle", "memory": {}}), true, 2).await.unwrap();
+        tx.commit().await.unwrap();
+        assert_eq!(rendered_load(&pool, "lifecycle", 0, 12).await.unwrap().len(), 3);
+        let result = truncate_transcript(&pool, "lifecycle", 6).await.unwrap();
+        assert_eq!(result.removed, 6);
+        let runs = rendered_load(&pool, "lifecycle", 0, 12).await.unwrap();
+        assert_eq!(runs.len(), 1);
+        assert_eq!(runs[0].last_sequence, 3);
+        let mut tx = pool.begin().await.unwrap();
+        insert_event_tx(&mut tx, "lifecycle", 2, &json!({"role": "tool", "content": "changed"}), 3).await.unwrap();
+        tx.commit().await.unwrap();
+        assert!(rendered_load(&pool, "lifecycle", 0, 12).await.unwrap().is_empty());
+        rendered_put(&pool, "lifecycle", rendered_fixture(0, 3)).await.unwrap();
+        let mut tx = pool.begin().await.unwrap();
+        replace_transcript_tx(&mut tx, "lifecycle", &[json!({"role": "user", "content": "new"})], 4).await.unwrap();
+        tx.commit().await.unwrap();
+        assert!(rendered_load(&pool, "lifecycle", 0, 12).await.unwrap().is_empty());
+        rendered_put(&pool, "lifecycle", rendered_fixture(0, 0)).await.unwrap();
+        sqlx::query("DELETE FROM conversation_sessions WHERE session_id = 'lifecycle'")
+            .execute(&pool).await.unwrap();
+        assert!(rendered_load(&pool, "lifecycle", 0, 12).await.unwrap().is_empty());
+    }
+
+    // 损坏不能作为 HTML 回传；写入失败也不能先删掉可用快照。
+    #[tokio::test]
+    async fn rendered_rejects_invalid_input_and_corruption_without_plaintext_fallback() {
+        rendered_test_dir();
+        let pool = test_pool().await;
+        seed_rendered_session(&pool, "validation").await;
+        rendered_put(&pool, "validation", rendered_fixture(0, 3)).await.unwrap();
+        for (id, first, last) in [("", 0, 3), ("validation", -1, 3), ("validation", 3, 2), ("missing", 0, 3)] {
+            assert!(rendered_put(&pool, id, rendered_fixture(first, last)).await.is_err());
+        }
+        let mut huge = rendered_fixture(0, 3);
+        huge.html = "x".repeat(RENDERED_PAYLOAD_MAX_BYTES);
+        assert!(rendered_put(&pool, "validation", huge).await.unwrap_err().contains("4 MiB"));
+        assert_eq!(rendered_load(&pool, "validation", 0, 4).await.unwrap().len(), 1);
+        assert!(rendered_load(&pool, "validation", -1, 3).await.is_err());
+        assert!(rendered_load(&pool, "validation", 4, 3).await.is_err());
+        // 同一事务中重叠清理后 INSERT 失败，旧快照仍然保留。
+        sqlx::query("CREATE TRIGGER reject_rendered_insert BEFORE INSERT ON conversation_rendered BEGIN SELECT RAISE(ABORT, 'test write failure'); END")
+            .execute(&pool).await.unwrap();
+        assert!(rendered_put(&pool, "validation", rendered_fixture(1, 2)).await.is_err());
+        assert_eq!(rendered_load(&pool, "validation", 0, 4).await.unwrap().len(), 1);
+        sqlx::query("DROP TRIGGER reject_rendered_insert").execute(&pool).await.unwrap();
+        for (statement, expected_error) in [
+            ("UPDATE conversation_rendered SET payload = '<div>plaintext</div>'", "not encrypted"),
+            ("UPDATE conversation_rendered SET payload = 'lc1:broken'", "local_crypto"),
+            ("UPDATE conversation_rendered SET checksum = 'corrupt'", "integrity"),
+            ("UPDATE conversation_rendered SET byte_len = 0", "integrity"),
+            ("UPDATE conversation_rendered SET last_sequence = 4", "sequence integrity"),
+        ] {
+            rendered_put(&pool, "validation", rendered_fixture(0, 3)).await.unwrap();
+            sqlx::query(statement).execute(&pool).await.unwrap();
+            let error = rendered_load(&pool, "validation", 0, 5).await.unwrap_err();
+            assert!(error.contains(expected_error), "{statement}: {error}");
+        }
+        rendered_put(&pool, "validation", rendered_fixture(0, 3)).await.unwrap();
+        let wrong_aad = crate::local_crypto::seal("other table content", "events").unwrap();
+        sqlx::query("UPDATE conversation_rendered SET payload = ?").bind(wrong_aad).execute(&pool).await.unwrap();
+        assert!(rendered_load(&pool, "validation", 0, 5).await.unwrap_err().contains("local_crypto"));
     }
 
     #[test]
