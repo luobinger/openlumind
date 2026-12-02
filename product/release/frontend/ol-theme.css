@@ -1,0 +1,255 @@
+/* OpenLumind 主题覆盖 —— 强调色 #d97757 + 消息正文阅读层级。
+ *
+ * 为什么是这个文件：product/app/dist 是逆向解包的官方前端，直接改
+ * assets/*.css 会在下次 unpack_final.py 时静默丢失。这份表由
+ * prepare_dist.sh 拷进 dist/assets/ 并在 </head> 前挂 link，重跑脚本即恢复。
+ *
+ * 只做两件事：
+ *   1. 把官方蓝（--accent 及其配套）换成暖橘 #d97757，亮/暗两套都定义；
+ *   2. 拉开消息正文的字号、行高、段距、标题阶梯和代码配色。
+ * 不碰布局、交互和任何 JS 行为。
+ *
+ * 为什么要 :root:root 前缀：v2 皮肤（ui-font-*.css）用
+ * `:root[data-ui-mode=desktop][data-desk-skin=v2] .msg.assistant .msg__body>.agent-seg>h2`
+ * 这类 6 个类的选择器定义了标题字号，普通 `.msg__body h2` 压不过它。
+ * 实测：不加前缀时 h2 停在 16.5px（皮肤值），正文段落与代码配色能生效。
+ */
+
+/* ---------- 强调色体系 ---------- */
+
+/* 亮色：--accent 用于描边、下划线、图标；文字类（链接、内联代码）
+ * 用加深的 --ol-link / --ol-code-fg，因为 #d97757 在白底上对比度约 2.9:1，
+ * 13px 的链接字读不清。实底按钮用 --accent-solid（白字对比 4.7:1）。 */
+:root {
+  --accent: #d97757;
+  --accent-solid: #bc5a37;
+  --accent-on: #ffffff;
+  --accent-soft: rgba(217, 119, 87, 0.14);
+  --accent-2: #e0a35c;
+  --ol-heading: #1b1917;
+  --ol-link: #b04f2a;
+  --ol-code-fg: #a94b27;
+  --ol-code-bg: rgba(217, 119, 87, 0.12);
+}
+
+/* 暗色：#d97757 在 #0f0f10 上对比度约 5.4:1，可以直接当正文强调色；
+ * 代码文字再提亮一档，避免和代码块底混在一起。 */
+:root[data-theme="dark"] {
+  --accent: #d97757;
+  --accent-solid: #c4643f;
+  --accent-on: #1c110c;
+  --accent-soft: rgba(217, 119, 87, 0.18);
+  --accent-2: #e9b07a;
+  --ol-heading: #f2ede8;
+  --ol-link: #e9a583;
+  --ol-code-fg: #ecab8a;
+  --ol-code-bg: rgba(217, 119, 87, 0.16);
+}
+
+/* 官方把用户气泡的渐变终点写死成蓝色 #0a6fe0，只换 --accent 会留下蓝尾。 */
+.msg.user .msg__body {
+  background: linear-gradient(180deg, var(--accent), var(--accent-solid));
+}
+
+/* ---------- 消息正文：字号、行高 ---------- */
+
+/* 官方 assistant 是 13.5px / 1.7；v2 皮肤把 .agent-seg 提到 15px / 1.8，
+ * 但颜色只有 --text 的 88%，段距 14px、行内列表 5px。中文长文在这个组合下
+ * 仍然像一块灰砖。15px / 1.88 + 纯 --text 是这套字体的舒适区。 */
+:is(:root:root[data-ui-mode="desktop"][data-desk-skin="v2"], :root:root:not([data-ui-mode="desktop"])[data-ide-skin="v2"]) :is(.msg.assistant .msg__body > .agent-seg, .msg.assistant .msg__body > .agent-card-group > .agent-seg) {
+  font-size: 15px;
+  line-height: 1.88;
+  color: var(--text);
+}
+
+.msg.assistant .msg__body {
+  font-size: 15px;
+  line-height: 1.85;
+}
+
+.msg__body {
+  font-size: 14.5px;
+  line-height: 1.8;
+}
+
+/* 用户气泡保持略小：它多为短句，宽度又只有 88%。 */
+.msg.user .msg__body {
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+/* ---------- 段落与列表 ---------- */
+
+.msg__body p {
+  margin: 0 0 1.05em;
+}
+
+/* 皮肤只给 p:not(:last-child) 设 margin-bottom，段落之间 14px。 */
+:is(:root:root[data-ui-mode="desktop"][data-desk-skin="v2"], :root:root:not([data-ui-mode="desktop"])[data-ide-skin="v2"]) :is(.msg.assistant .msg__body > .agent-seg, .msg.assistant .msg__body > .agent-card-group > .agent-seg) > p:not(:last-child) {
+  margin-bottom: 1.08em;
+}
+
+.msg__body ul,
+.msg__body ol {
+  margin: 0 0 1.05em;
+  padding-left: 1.5em;
+}
+
+.msg__body li {
+  margin: 0.4em 0;
+}
+
+:is(:root:root[data-ui-mode="desktop"][data-desk-skin="v2"], :root:root:not([data-ui-mode="desktop"])[data-ide-skin="v2"]) :is(.msg.assistant .msg__body > .agent-seg, .msg.assistant .msg__body > .agent-card-group > .agent-seg) li {
+  margin: 0.45em 0;
+}
+
+/* 有序列表的编号给一点强调色，是"颜色分类"里最轻的一档。 */
+.msg__body ol > li::marker {
+  color: color-mix(in srgb, var(--accent) 62%, var(--text-dim));
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- 标题阶梯 ---------- */
+
+/* v2 皮肤的标题是 20/17.5/16（.agent-seg 内）、19/16.5/14.5（直接子元素），
+ * h2 和正文只差 2.5px，层级靠字号撑不起来。拉到 22/19/16.5，
+ * 再给 1.5 倍以上的上间距——标题之所以成段，一半靠上边距。 */
+.msg__body h1,
+.msg__body h2,
+.msg__body h3,
+.msg__body h4,
+.msg__body h5,
+.msg__body h6 {
+  color: var(--ol-heading);
+  letter-spacing: normal;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+:is(:root:root[data-ui-mode="desktop"][data-desk-skin="v2"], :root:root:not([data-ui-mode="desktop"])[data-ide-skin="v2"]) :is(.msg.assistant .msg__body > .agent-seg, .msg.assistant .msg__body > .agent-card-group > .agent-seg) > h1,
+:is(:root:root[data-ui-mode="desktop"][data-desk-skin="v2"], :root:root:not([data-ui-mode="desktop"])[data-ide-skin="v2"]) .msg.assistant .msg__body > h1,
+.msg__body h1 {
+  font-size: 22px;
+  margin: 30px 0 12px;
+}
+
+:is(:root:root[data-ui-mode="desktop"][data-desk-skin="v2"], :root:root:not([data-ui-mode="desktop"])[data-ide-skin="v2"]) :is(.msg.assistant .msg__body > .agent-seg, .msg.assistant .msg__body > .agent-card-group > .agent-seg) > h2,
+:is(:root:root[data-ui-mode="desktop"][data-desk-skin="v2"], :root:root:not([data-ui-mode="desktop"])[data-ide-skin="v2"]) .msg.assistant .msg__body > h2,
+.msg__body h2 {
+  font-size: 19px;
+  margin: 28px 0 10px;
+}
+
+:is(:root:root[data-ui-mode="desktop"][data-desk-skin="v2"], :root:root:not([data-ui-mode="desktop"])[data-ide-skin="v2"]) :is(.msg.assistant .msg__body > .agent-seg, .msg.assistant .msg__body > .agent-card-group > .agent-seg) > h3,
+:is(:root:root[data-ui-mode="desktop"][data-desk-skin="v2"], :root:root:not([data-ui-mode="desktop"])[data-ide-skin="v2"]) .msg.assistant .msg__body > h3,
+.msg__body h3 {
+  font-size: 16.5px;
+  margin: 22px 0 8px;
+}
+
+:is(:root:root[data-ui-mode="desktop"][data-desk-skin="v2"], :root:root:not([data-ui-mode="desktop"])[data-ide-skin="v2"]) :is(.msg.assistant .msg__body > .agent-seg, .msg.assistant .msg__body > .agent-card-group > .agent-seg) > h4,
+:is(:root:root[data-ui-mode="desktop"][data-desk-skin="v2"], :root:root:not([data-ui-mode="desktop"])[data-ide-skin="v2"]) .msg.assistant .msg__body > h4,
+.msg__body h4,
+.msg__body h5,
+.msg__body h6 {
+  color: var(--text-dim);
+  font-size: 14px;
+  margin: 20px 0 6px;
+}
+
+/* 皮肤给首个子元素清零 margin-top，特异性 6 类；上面 h2 的 9 类会把它压回去，
+ * 导致消息开头的标题顶出上边距。这里用同级更长的选择器再清零。 */
+:is(:root:root[data-ui-mode="desktop"][data-desk-skin="v2"], :root:root:not([data-ui-mode="desktop"])[data-ide-skin="v2"]) :is(.msg.assistant .msg__body > .agent-seg, .msg.assistant .msg__body > .agent-card-group > .agent-seg) > :first-child {
+  margin-top: 0;
+}
+
+/* ---------- 内联代码与代码块 ---------- */
+
+/* 官方是灰底 var(--hover)，一屏里出现七八个代码词时整段变成补丁布。
+ * 换成橘色淡底 + 加深字，代码词有了自己的颜色，但仍是从属。 */
+.msg__body code {
+  background: var(--ol-code-bg);
+  color: var(--ol-code-fg);
+  border-radius: 5px;
+  padding: 0.1em 0.42em;
+  font-size: 0.88em;
+}
+
+.msg__body pre {
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  margin: 1em 0;
+  padding: 12px 14px;
+  font-size: 12.5px;
+  line-height: 1.65;
+}
+
+.msg__body pre code {
+  background: none;
+  color: inherit;
+  padding: 0;
+  font-size: inherit;
+}
+
+/* ---------- 引用、表格、分隔线 ---------- */
+
+.msg__body blockquote {
+  margin: 1.1em 0 1.2em;
+  padding: 0.75em 1em 0.75em 1.25em;
+  font-size: 0.97em;
+}
+
+.msg__body blockquote p {
+  margin: 0.35em 0;
+}
+
+.msg__body table {
+  font-size: 13.5px;
+  line-height: 1.6;
+  margin: 1em 0;
+  border-collapse: collapse;
+}
+
+.msg__body th {
+  background: var(--panel-2);
+  color: var(--ol-heading);
+  font-weight: 600;
+}
+
+.msg__body th,
+.msg__body td {
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+}
+
+.msg__body hr {
+  border: none;
+  border-top: 1px solid var(--line);
+  margin: 1.6em 0;
+}
+
+/* ---------- 链接与粗体 ---------- */
+
+/* 正文里的链接走加深色，理由同内联代码：13px 的字要读得清。 */
+.msg__body a {
+  color: var(--ol-link);
+}
+
+/* 粗体提亮一档，在暗色下和正文拉开，又不至于像标题。 */
+.msg__body strong,
+.msg__body b {
+  color: var(--ol-heading);
+}
+
+/* 用户气泡在橘底上，代码和链接继续用白字系。 */
+.msg.user .msg__body code {
+  background: rgba(255, 255, 255, 0.22);
+  color: #fff;
+}
+
+.msg.user .msg__body a,
+.msg.user .msg__body strong,
+.msg.user .msg__body b {
+  color: #fff;
+}
