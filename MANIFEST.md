@@ -1,6 +1,6 @@
 # MANIFEST — 全量文件清单（自动生成，勿手改）
 
-> 生成 2026-12-02T09:03:19 · git 跟踪 **4159** 个文件 · 未跟踪/在办 **1** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
+> 生成 2026-12-02T09:26:29 · git 跟踪 **4159** 个文件 · 未跟踪/在办 **3** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
 
 
 ## A. 按目录分组（git 跟踪文件数 / 体量）
@@ -12,7 +12,7 @@
 | `design/README.md` | 1 | 10 KiB |
 | `design/architecture` | 11 | 71 KiB |
 | `design/casebook` | 279 | 4076 KiB |
-| `design/development` | 12 | 58 KiB |
+| `design/development` | 12 | 59 KiB |
 | `design/ops` | 3 | 16 KiB |
 | `design/reverse` | 29 | 134 KiB |
 | `design/status` | 35 | 7179 KiB |
@@ -21,13 +21,13 @@
 | `product/app` | 977 | 30086 KiB |
 | `product/docker` | 2 | 2 KiB |
 | `product/ide` | 1 | 36 KiB |
-| `product/local_brain_gateway` | 1116 | 9445 KiB |
+| `product/local_brain_gateway` | 1116 | 9448 KiB |
 | `product/logo` | 111 | 8603 KiB |
 | `product/openlumind_browser` | 11 | 44 KiB |
 | `product/openlumind_core` | 5 | 25 KiB |
 | `product/recon` | 816 | 119784 KiB |
 | `product/runtime` | 2 | 1 KiB |
-| `product/scripts` | 37 | 144 KiB |
+| `product/scripts` | 37 | 145 KiB |
 | `product/server` | 669 | 15412 KiB |
 | `reference` | 5 | 281560 KiB |
 | `（根目录文件）` | 9 | 338 KiB |
@@ -461,7 +461,7 @@
      4923  design/development/01_架构与职责边界.md
      6643  design/development/02_源码基线与构建运行.md
      6220  design/development/03_本地网关与模型控制面.md
-     4335  design/development/04_提示词工具知识注入.md
+     5061  design/development/04_提示词工具知识注入.md
      3858  design/development/05_客户端执行面与浏览器桥.md
      3911  design/development/06_测试守卫与验收.md
      2751  design/development/07_分支提交与交付流程.md
@@ -533,7 +533,7 @@
      1817  design/status/session_log_2026-12-02_快速迭代.md
      4385  design/status/session_log_2026-12-02_模型拉取与开场图.md
     10659  design/status/window_acceptance_2026-12-01.md
-    39882  design/status/复刻进度总览.md
+    39900  design/status/复刻进度总览.md
      2729  design/status/构建与运行状态.md
     41200  design/status/模块缺口_状态与验证.md
      5067  design/status/运行态V3验证.md
@@ -1537,7 +1537,7 @@
      1738  product/docker/local_brain/Dockerfile
     36602  product/ide/website/src/lib/mse.ts
      1451  product/local_brain_gateway/README.md
-    29324  product/local_brain_gateway/brain.py
+    30674  product/local_brain_gateway/brain.py
      5604  product/local_brain_gateway/bundled_skills/README.md
       768  product/local_brain_gateway/bundled_skills/adaptive/.mrdayone-skill.json
     11357  product/local_brain_gateway/bundled_skills/adaptive/LICENSE.txt
@@ -2636,7 +2636,7 @@
    225388  product/local_brain_gateway/legacy_resources/prompts/tools.json
      5642  product/local_brain_gateway/legacy_resources/prompts/truthfulness.txt
      4988  product/local_brain_gateway/legacy_resources/prompts/worker_system.txt
-     2149  product/local_brain_gateway/local_admin.py
+     2142  product/local_brain_gateway/local_admin.py
     14928  product/local_brain_gateway/local_api.py
      4680  product/local_brain_gateway/local_skills.py
      3335  product/local_brain_gateway/make_readable.py
@@ -2647,7 +2647,7 @@
      1175  product/local_brain_gateway/run_local.sh
      3192  product/local_brain_gateway/runtime.py
      2235  product/local_brain_gateway/smoke_local.py
-     8319  product/local_brain_gateway/test_brain.py
+    10173  product/local_brain_gateway/test_brain.py
      4348  product/local_brain_gateway/test_lc1.py
     18602  product/local_brain_gateway/zh_terms.json
      1819  product/local_brain_gateway/三步执行结果.md
@@ -2837,8 +2837,8 @@
     40372  product/recon/frontend_extract/layout-previews/ide-dark-zh-r1xpxnHp.webp
     46724  product/recon/frontend_extract/layout-previews/ide-light-en-Dt0vWMTC.webp
     45510  product/recon/frontend_extract/layout-previews/ide-light-zh-CFAJWdOk.webp
-     4978  product/recon/frontend_extract/ol_agentbar.js
-    42618  product/recon/frontend_extract/ol_bootstrap.js
+     4966  product/recon/frontend_extract/ol_agentbar.js
+    42629  product/recon/frontend_extract/ol_bootstrap.js
      2119  product/recon/frontend_extract/out/assets/1password-DWNrG8Cw.png
     10331  product/recon/frontend_extract/out/assets/Anthropicons-Variable-cvFTkbeX.woff2
       114  product/recon/frontend_extract/out/assets/FusionPixel12-Proportional-zh_hans.subset-CNbwLDhG.woff2
@@ -3623,7 +3623,7 @@
      4713  product/scripts/isolate_identity.py
      2193  product/scripts/modelctl.py
      3103  product/scripts/point_app_to_local.py
-     4934  product/scripts/prepare_dist.sh
+     5888  product/scripts/prepare_dist.sh
      4802  product/scripts/probe_cloud_content.py
      3410  product/scripts/probe_remote.py
      2666  product/scripts/prompt_v3_oracle/Cargo.lock
@@ -4325,4 +4325,6 @@
 
 ```
       128  .mrdayone/
+     3952  design/status/session_log_2026-12-02_技能清单注入.md
+    11856  product/recon/frontend_extract/superadmin-avatar.webp
 ```
