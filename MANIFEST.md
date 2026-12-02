@@ -1,6 +1,6 @@
 # MANIFEST — 全量文件清单（自动生成，勿手改）
 
-> 生成 2026-12-02T10:48:57 · git 跟踪 **4342** 个文件 · 未跟踪/在办 **1** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
+> 生成 2026-12-02T14:05:20 · git 跟踪 **4342** 个文件 · 未跟踪/在办 **3** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
 
 
 ## A. 按目录分组（git 跟踪文件数 / 体量）
@@ -12,13 +12,13 @@
 | `design/README.md` | 1 | 10 KiB |
 | `design/architecture` | 11 | 71 KiB |
 | `design/casebook` | 279 | 4076 KiB |
-| `design/development` | 12 | 59 KiB |
+| `design/development` | 12 | 61 KiB |
 | `design/ops` | 3 | 16 KiB |
 | `design/reverse` | 29 | 134 KiB |
 | `design/status` | 41 | 7222 KiB |
 | `product/.dockerignore` | 1 | 0 KiB |
 | `product/README.md` | 1 | 4 KiB |
-| `product/app` | 977 | 30086 KiB |
+| `product/app` | 977 | 30090 KiB |
 | `product/docker` | 2 | 2 KiB |
 | `product/ide` | 1 | 36 KiB |
 | `product/local_brain_gateway` | 1286 | 10755 KiB |
@@ -30,7 +30,7 @@
 | `product/scripts` | 37 | 145 KiB |
 | `product/server` | 669 | 15413 KiB |
 | `reference` | 5 | 281560 KiB |
-| `（根目录文件）` | 9 | 356 KiB |
+| `（根目录文件）` | 9 | 357 KiB |
 
 ## B. 按扩展名（git 跟踪）
 
@@ -139,7 +139,7 @@
 ### INDEX.md/  (1 files)
 
 ```
-    26496  INDEX.md
+    26912  INDEX.md
 ```
 
 ### MANIFEST.md/  (1 files)
@@ -467,7 +467,7 @@
      3858  design/development/05_客户端执行面与浏览器桥.md
      3911  design/development/06_测试守卫与验收.md
      2751  design/development/07_分支提交与交付流程.md
-     4142  design/development/08_安全边界与凭据.md
+     6537  design/development/08_安全边界与凭据.md
      4387  design/development/09_补丁迁移与开发路线.md
     11064  design/development/10_OpenLumind_1.0.md
      3036  design/development/11_开发期快速迭代_提案.md
@@ -541,7 +541,7 @@
      3952  design/status/session_log_2026-12-02_技能清单注入.md
      4385  design/status/session_log_2026-12-02_模型拉取与开场图.md
     10659  design/status/window_acceptance_2026-12-01.md
-    40019  design/status/复刻进度总览.md
+    40134  design/status/复刻进度总览.md
      2729  design/status/构建与运行状态.md
     41200  design/status/模块缺口_状态与验证.md
      5067  design/status/运行态V3验证.md
@@ -819,7 +819,7 @@
     17553  product/app/src-tauri/src/handoff.rs
      9873  product/app/src-tauri/src/human_input.rs
     17674  product/app/src-tauri/src/image_location.rs
-   281653  product/app/src-tauri/src/knowledge.rs
+   284822  product/app/src-tauri/src/knowledge.rs
     33366  product/app/src-tauri/src/lib.rs
     11634  product/app/src-tauri/src/lint.rs
      8192  product/app/src-tauri/src/local_brain.rs
@@ -1376,7 +1376,7 @@
      2086  product/app/test/role-note-must-not-displace-status-prefix.test.mjs
      9812  product/app/test/route-envelope.test.mjs
      7076  product/app/test/runtime-state-cache.test.mjs
-     9124  product/app/test/rust-agent-text.test.mjs
+     9622  product/app/test/rust-agent-text.test.mjs
      2718  product/app/test/search-augment.test.mjs
      8032  product/app/test/search-tools-routing.test.mjs
     17014  product/app/test/selection-drag.test.mjs
@@ -4510,4 +4510,6 @@
 
 ```
       128  .mrdayone/
+     7314  design/status/session_log_2026-12-02_GitHub凭据与会话断点.md
+     4560  product/app/test/github-repo-credentials.test.mjs
 ```
