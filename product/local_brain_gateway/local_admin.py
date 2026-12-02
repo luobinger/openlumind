@@ -20,10 +20,10 @@ if os.environ.get("OPENLUMIND_MANAGED_RUNTIME") == "1":
 ADMIN = {
     "id": "local-superadmin",
     "email": "admin@openlumind.local",
-    "name": "OpenLumind Super Admin",
-    "displayName": "OpenLumind Super Admin",
-    "first_name": "OpenLumind",
-    "last_name": "Super Admin",
+    "name": "openlumind",
+    "displayName": "openlumind",
+    "first_name": "openlumind",
+    "last_name": "",
     "language": "zh-CN",
     "role": "superadmin",
     "plan": "local",
@@ -52,7 +52,7 @@ ADMIN = {
     "last_login_at": None,
     "michael_compression": {"tier": "5m", "max_input_tokens": 5000000},
     "team": None,
-    "avatar": None,
+    "avatar": "/assets/superadmin-avatar.webp",
     "local": True,
 }
 

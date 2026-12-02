@@ -115,8 +115,9 @@
   var promptCache = null;
   var meCache = null;
   var LOCAL_ME = {
-    id: 'local-superadmin', email: 'local@openlumind', name: 'OpenLumind Super Admin',
-    displayName: 'OpenLumind Super Admin', first_name: 'OpenLumind', last_name: 'Super Admin',
+    id: 'local-superadmin', email: 'local@openlumind', name: 'openlumind',
+    displayName: 'openlumind', first_name: 'openlumind', last_name: '',
+    avatar: '/assets/superadmin-avatar.webp',
     language: 'zh-CN', role: 'superadmin', plan: 'local', member: true, premium: true,
     premium_unlocked: true, admin: true, isAdmin: true, is_super_admin: true, superAdmin: true,
     credits_cents: 0, free_points: 1000000, free_points_daily: 1000000,

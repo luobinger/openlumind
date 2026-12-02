@@ -46,7 +46,7 @@
   // paths; a stale settings dropdown used to keep showing "未登录" even after
   // /api/me returned a valid local admin.
   function forceLoginUI() {
-    var admin = 'OpenLumind Super Admin';
+    var admin = 'openlumind';
     var email = 'admin@openlumind.local';
     var name = document.querySelector('.settings-dropdown__name');
     if (name) {
