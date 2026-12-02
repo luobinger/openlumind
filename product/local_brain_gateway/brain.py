@@ -4,6 +4,7 @@ Includes: prompt_graph modules, tool injection policy, tool-description refill, 
 subagent persona, design blueprint + colour contract, context-only early return, knowledge RAG."""
 import os, json, pathlib, hashlib
 import knowledge as K
+import local_skills
 try:
     import prompt_graph_v3 as _PG3  # 0.14.31 v3 prompt-graph engine (opt-in, see _v3_enabled)
 except Exception:  # pragma: no cover
@@ -151,6 +152,27 @@ def allowed_static_tool(mode, name):
     if mode in ("plan","explorer","reviewer"): return name not in _RO_DENY
     if mode in ("agent","ui","subagent"): return name not in (_SUBAGENT_DENY if mode=="subagent" else set())
     return False
+
+# ---------- skill catalogue ----------
+# read_skill 的工具描述承诺「system prompt lists skills as name: description」；
+# 它一旦进了 144 工具表却没人兑现这句话，模型手里有工具却不知道能读哪个技能。
+# 清单只在装配时按当前目录生成：用户删掉技能即消失，不需要改代码或重启。
+_SKILL_DESC_CHARS = 160
+def skills_catalog_block():
+    try:
+        items = local_skills.list_skills()
+    except Exception:
+        return None
+    if not items:
+        return None
+    lines = ["--- available skills (name: description) — read the matching one with read_skill; do not guess names ---"]
+    for s in items:
+        name = str(s.get("name") or "").strip()
+        if not name:
+            continue
+        desc = " ".join(str(s.get("description") or "").split())[:_SKILL_DESC_CHARS]
+        lines.append(f"- {name}: {desc}" if desc else f"- {name}")
+    return "\n".join(lines) if len(lines) > 1 else None
 
 # ---------- prompt graph ----------
 DESIGN_FLAGS = {"design","design_implementation","design_scaffold","design_components","design_tokens",
@@ -398,6 +420,9 @@ def prepare_anthropic(body, headers):
     if mode == "subagent":
         role = subagent_role(headers, body)
         persona = _load("worker_system.txt" if role == "worker" else "subagent_system.txt")
+        cat = skills_catalog_block()
+        if cat:
+            persona = persona + "\n\n" + cat
         ex = body.get("system")
         body["system"] = (persona + ("\n\n" + ex if isinstance(ex,str) and ex.strip() else "")).strip()
     else:
@@ -414,6 +439,9 @@ def prepare_anthropic(body, headers):
         if os.environ.get("DESIGN_CHANNEL","1") != "0" and (sem & DESIGN_FLAGS):
             db = design_knowledge_block(first_req or user_req, full=("design_knowledge_full" in sem))
             if db: extra.append(db)
+        cat = skills_catalog_block()
+        if cat:
+            extra.append(cat)
         sys_txt = build_system(mode, sem, extra)
         ex = body.get("system")
         if sys_txt.strip():
@@ -445,6 +473,9 @@ def prepare(body, headers):
     if mode == "subagent":
         role = subagent_role(headers, body)
         persona = _load("worker_system.txt" if role == "worker" else "subagent_system.txt")
+        cat = skills_catalog_block()
+        if cat:
+            persona = (persona + "\n\n" + cat).strip()
         if persona.strip() and not (msgs and msgs[0].get("role") == "system" and (msgs[0].get("content") or "").strip()):
             msgs.insert(0, {"role": "system", "content": persona}); body["messages"] = msgs
         inject_static_tools(mode, tnames, body, _tbn, _pol)
@@ -477,6 +508,8 @@ def prepare(body, headers):
     if os.environ.get("DESIGN_CHANNEL","1") != "0" and (sem & DESIGN_FLAGS):
         db = design_knowledge_block(first_user_request(body) or latest_user_request(body), full=("design_knowledge_full" in sem))
         if db: extra.append(db)
+    cat = skills_catalog_block()
+    if cat: extra.append(cat)
 
     if _v3_enabled():
         try:
