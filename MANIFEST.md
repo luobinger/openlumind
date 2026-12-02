@@ -1,6 +1,6 @@
 # MANIFEST — 全量文件清单（自动生成，勿手改）
 
-> 生成 2026-12-02T16:07:20 · git 跟踪 **4352** 个文件 · 未跟踪/在办 **1** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
+> 生成 2026-12-02T18:18:58 · git 跟踪 **4352** 个文件 · 未跟踪/在办 **4** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
 
 
 ## A. 按目录分组（git 跟踪文件数 / 体量）
@@ -12,20 +12,20 @@
 | `design/README.md` | 1 | 10 KiB |
 | `design/architecture` | 11 | 71 KiB |
 | `design/casebook` | 279 | 4076 KiB |
-| `design/development` | 12 | 66 KiB |
+| `design/development` | 12 | 68 KiB |
 | `design/ops` | 3 | 16 KiB |
 | `design/reverse` | 29 | 134 KiB |
 | `design/status` | 44 | 7238 KiB |
 | `product/.dockerignore` | 1 | 0 KiB |
 | `product/README.md` | 1 | 4 KiB |
-| `product/app` | 978 | 30108 KiB |
+| `product/app` | 978 | 30111 KiB |
 | `product/docker` | 2 | 2 KiB |
 | `product/ide` | 1 | 36 KiB |
 | `product/local_brain_gateway` | 1286 | 10755 KiB |
 | `product/logo` | 111 | 8603 KiB |
 | `product/openlumind_browser` | 11 | 44 KiB |
 | `product/openlumind_core` | 5 | 25 KiB |
-| `product/recon` | 829 | 119864 KiB |
+| `product/recon` | 829 | 119865 KiB |
 | `product/runtime` | 2 | 1 KiB |
 | `product/scripts` | 37 | 148 KiB |
 | `product/server` | 669 | 15413 KiB |
@@ -139,7 +139,7 @@
 ### INDEX.md/  (1 files)
 
 ```
-    27271  INDEX.md
+    27822  INDEX.md
 ```
 
 ### MANIFEST.md/  (1 files)
@@ -464,7 +464,7 @@
      6643  design/development/02_源码基线与构建运行.md
      6220  design/development/03_本地网关与模型控制面.md
      5061  design/development/04_提示词工具知识注入.md
-     6178  design/development/05_客户端执行面与浏览器桥.md
+     8374  design/development/05_客户端执行面与浏览器桥.md
      5844  design/development/06_测试守卫与验收.md
      2751  design/development/07_分支提交与交付流程.md
      6537  design/development/08_安全边界与凭据.md
@@ -544,7 +544,7 @@
      3707  design/status/session_log_2026-12-02_整轮会话恢复.md
      4385  design/status/session_log_2026-12-02_模型拉取与开场图.md
     10659  design/status/window_acceptance_2026-12-01.md
-    40731  design/status/复刻进度总览.md
+    40842  design/status/复刻进度总览.md
      2729  design/status/构建与运行状态.md
     41200  design/status/模块缺口_状态与验证.md
      5067  design/status/运行态V3验证.md
@@ -823,7 +823,7 @@
      9873  product/app/src-tauri/src/human_input.rs
     17674  product/app/src-tauri/src/image_location.rs
    284822  product/app/src-tauri/src/knowledge.rs
-    33485  product/app/src-tauri/src/lib.rs
+    33530  product/app/src-tauri/src/lib.rs
     11634  product/app/src-tauri/src/lint.rs
      8192  product/app/src-tauri/src/local_brain.rs
      5907  product/app/src-tauri/src/local_crypto.rs
@@ -838,7 +838,7 @@
    130540  product/app/src-tauri/src/office_xlsx.rs
     15283  product/app/src-tauri/src/openlumind_agent.rs
      9522  product/app/src-tauri/src/openlumind_browser.rs
-     9033  product/app/src-tauri/src/openlumind_compat.rs
+    12217  product/app/src-tauri/src/openlumind_compat.rs
      5630  product/app/src-tauri/src/openlumind_ext.rs
      4520  product/app/src-tauri/src/openlumind_ext2.rs
      2888  product/app/src-tauri/src/openlumind_ext3.rs
@@ -3021,7 +3021,7 @@
     45510  product/recon/frontend_extract/layout-previews/ide-light-zh-CFAJWdOk.webp
      8794  product/recon/frontend_extract/ol-theme.css
      4966  product/recon/frontend_extract/ol_agentbar.js
-    42629  product/recon/frontend_extract/ol_bootstrap.js
+    44641  product/recon/frontend_extract/ol_bootstrap.js
      5216  product/recon/frontend_extract/ol_replay.js
      2119  product/recon/frontend_extract/out/assets/1password-DWNrG8Cw.png
     10331  product/recon/frontend_extract/out/assets/Anthropicons-Variable-cvFTkbeX.woff2
@@ -3818,7 +3818,7 @@
      4713  product/scripts/isolate_identity.py
      2193  product/scripts/modelctl.py
      3103  product/scripts/point_app_to_local.py
-     8878  product/scripts/prepare_dist.sh
+     9069  product/scripts/prepare_dist.sh
      4802  product/scripts/probe_cloud_content.py
      3410  product/scripts/probe_remote.py
      2666  product/scripts/prompt_v3_oracle/Cargo.lock
@@ -4520,4 +4520,7 @@
 
 ```
       128  .mrdayone/
+     5153  design/status/session_log_2026-12-02_对话链接与默认浏览器.md
+     3404  product/app/test/browser-chat-link-opener.test.mjs
+     4373  product/app/test/browser-page-wiring.test.mjs
 ```
