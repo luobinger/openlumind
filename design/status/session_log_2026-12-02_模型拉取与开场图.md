@@ -16,4 +16,6 @@
 
 `prepare_dist.sh` 现在在应用补丁时拷贝 12 张图，并在 `--check` 下逐字节核对，缺图会报错；本次在拷贝前实测 `--check` 报 `layout-picker: missing or changed preview ...`。发布组件在浏览器里加载后，三张卡片均从本地 `dist/assets` 解码为 1024×640。参考页只用来取原图，不改客户端来源口径。
 
-两处修复已打进 release 包并通过签名与资源校验；应用是否替换以用户当次决定为准。
+## 安装到应用目录（用户确认后执行）
+
+新版 release 包已通过用户确认替换到 `/Applications/OpenLumind.app`（`michael-ide` SHA-256 `1751de97…`）。安装后核对：bundle id `ai.openlumind`、签名 `Lumind Local Signing`、`codesign --verify --deep --strict` 通过；网关 `--check-resources` 返回 1345 文件 / 2046 知识块 / 142 工具；12 张预览图全部嵌入安装包的 `michael-ide`。从该路径启动后，进程 `65007` 在运行、`/health` 返回 `managed:true`、`status:ok`。旧版安装包里 0/12 张图，新版 12/12，两项修复同时生效。

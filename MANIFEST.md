@@ -1,6 +1,6 @@
 # MANIFEST — 全量文件清单（自动生成，勿手改）
 
-> 生成 2026-12-02T08:36:20 · git 跟踪 **4144** 个文件 · 未跟踪/在办 **5** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
+> 生成 2026-12-02T08:42:05 · git 跟踪 **4159** 个文件 · 未跟踪/在办 **1** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
 
 
 ## A. 按目录分组（git 跟踪文件数 / 体量）
@@ -15,7 +15,7 @@
 | `design/development` | 12 | 58 KiB |
 | `design/ops` | 3 | 16 KiB |
 | `design/reverse` | 29 | 134 KiB |
-| `design/status` | 34 | 7175 KiB |
+| `design/status` | 35 | 7178 KiB |
 | `product/.dockerignore` | 1 | 0 KiB |
 | `product/README.md` | 1 | 4 KiB |
 | `product/app` | 977 | 30086 KiB |
@@ -25,7 +25,7 @@
 | `product/logo` | 111 | 8603 KiB |
 | `product/openlumind_browser` | 11 | 44 KiB |
 | `product/openlumind_core` | 5 | 25 KiB |
-| `product/recon` | 802 | 119189 KiB |
+| `product/recon` | 816 | 119784 KiB |
 | `product/runtime` | 2 | 1 KiB |
 | `product/scripts` | 37 | 144 KiB |
 | `product/server` | 669 | 15412 KiB |
@@ -36,10 +36,10 @@
 
 | 扩展名 | 数量 |
 |---|---:|
-| `.md` | 1175 |
+| `.md` | 1176 |
 | `.js` | 570 |
-| `.py` | 335 |
-| `.mjs` | 284 |
+| `.py` | 336 |
+| `.mjs` | 285 |
 | `.json` | 226 |
 | `.png` | 202 |
 | `.rs` | 175 |
@@ -59,6 +59,7 @@
 | `.yml` | 28 |
 | `.jsx` | 17 |
 | `.conf` | 13 |
+| `.webp` | 12 |
 | `.jpg` | 10 |
 | `.xml` | 8 |
 | `.toml` | 6 |
@@ -142,7 +143,7 @@
 ### MANIFEST.md/  (1 files)
 
 ```
-   306172  MANIFEST.md
+   306439  MANIFEST.md
 ```
 
 ### PRODUCT.md/  (1 files)
@@ -163,7 +164,7 @@
       385  build_app.sh
 ```
 
-### design/  (369 files)
+### design/  (370 files)
 
 ```
     10248  design/README.md
@@ -530,6 +531,7 @@
      7821  design/status/session_log_2026-12-01_round2.md
      5170  design/status/session_log_2026-12-01_媒体与内存闸.md
      1817  design/status/session_log_2026-12-02_快速迭代.md
+     2808  design/status/session_log_2026-12-02_模型拉取与开场图.md
     10659  design/status/window_acceptance_2026-12-01.md
     39882  design/status/复刻进度总览.md
      2729  design/status/构建与运行状态.md
@@ -549,7 +551,7 @@
       262  openlumind.sh
 ```
 
-### product/  (3735 files)
+### product/  (3749 files)
 
 ```
       436  product/.dockerignore
@@ -2823,6 +2825,18 @@
      3402  product/recon/final2/final2.py
      2111  product/recon/final2/test_final2.py
      1314  product/recon/frontend_extract/README.md
+    22896  product/recon/frontend_extract/layout-previews/desktop-dark-en-UAdV9ZoZ.webp
+    22084  product/recon/frontend_extract/layout-previews/desktop-dark-zh-Bk6SIvox.webp
+    24992  product/recon/frontend_extract/layout-previews/desktop-light-en-DdEt69Sj.webp
+    23976  product/recon/frontend_extract/layout-previews/desktop-light-zh-DVzFeWfr.webp
+    84654  product/recon/frontend_extract/layout-previews/game-dark-en-3MTlILI6.webp
+    83456  product/recon/frontend_extract/layout-previews/game-dark-zh-CvLfmiy3.webp
+    84562  product/recon/frontend_extract/layout-previews/game-light-en-aEXfg9Qf.webp
+    83028  product/recon/frontend_extract/layout-previews/game-light-zh-DFkiHKbr.webp
+    41356  product/recon/frontend_extract/layout-previews/ide-dark-en-CHuR9C_z.webp
+    40372  product/recon/frontend_extract/layout-previews/ide-dark-zh-r1xpxnHp.webp
+    46724  product/recon/frontend_extract/layout-previews/ide-light-en-Dt0vWMTC.webp
+    45510  product/recon/frontend_extract/layout-previews/ide-light-zh-CFAJWdOk.webp
      4978  product/recon/frontend_extract/ol_agentbar.js
     42618  product/recon/frontend_extract/ol_bootstrap.js
      2119  product/recon/frontend_extract/out/assets/1password-DWNrG8Cw.png
@@ -3457,8 +3471,10 @@
     11127  product/recon/localapi2/test_local_api_shapes.py
      5373  product/recon/managed_bootstrap/bundle_store.cjs
      3525  product/recon/managed_bootstrap/patch_managed_models.py
+     1377  product/recon/managed_bootstrap/release_discovery.mjs
      1542  product/recon/managed_bootstrap/test_bundle_store.py
     12420  product/recon/managed_bootstrap/test_managed.cjs
+     4883  product/recon/managed_bootstrap/test_relay_discovery.py
      6660  product/recon/media2/media2.py
      3265  product/recon/media2/test_media2.py
      5384  product/recon/mirror2/mirror2.py
@@ -4309,8 +4325,4 @@
 
 ```
       128  .mrdayone/
-     2315  design/status/session_log_2026-12-02_模型拉取与开场图.md
-      448  product/recon/frontend_extract/layout-previews/
-     1377  product/recon/managed_bootstrap/release_discovery.mjs
-     4883  product/recon/managed_bootstrap/test_relay_discovery.py
 ```
