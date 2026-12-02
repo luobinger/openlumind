@@ -78,6 +78,8 @@ If a skill matches the task, you MUST call read_skill ... before answering ...
 
 改动后同一组问题重跑：注入层 10/10、fails=0、清单 71/71；单元测试 6b 六条全过（总 48 passed / 1 failed，那个 failed 是先前确认的 design 测试口径问题，与本轮无关）；决策层 DRY 10/10 注入在场；真实 3 次采样分布见上表。
 
+修复已打进正式包并验收：`install_app.sh build` 重新冻结侧车（sha256 `dca18d96…`），冻结侧车走真实 `/api/ide/assemble` 确认 MUST 行在场、docx 描述 408 字符完整含 `Triggers include`；`install_app.sh install` 装到 `~/Applications/OpenLumind.app`，从该路径启动后进程 88710、`/health` `managed:true`。
+
 ## 可复现命令
 
 ```bash
