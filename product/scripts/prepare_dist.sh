@@ -28,6 +28,24 @@ die() { printf '[prepare_dist] ERROR: %s\n' "$*" >&2; exit 1; }
 [ -d "$DIST/assets" ] || die "no $DIST/assets — extract the official frontend first (recon/frontend_extract/unpack_final.py)"
 command -v node >/dev/null || die "node not found (needed for node --check)"
 
+# 首次选布局时图片来自本地 /assets。只拷 JS 会在三张卡片上留下问号。
+"$PY" - "$DIST/assets" "$PATCHES/layout-previews" "$MODE" <<'PY'
+from pathlib import Path
+import re, sys, shutil
+assets, originals = map(Path, sys.argv[1:3])
+(picker,) = assets.glob('layout-picker-*.js')
+names = re.findall(r'/assets/([\w-]+\.webp)`', picker.read_text())
+variants = {f'{layout}-{theme}-{lang}' for layout in ('ide','desktop','game') for theme in ('light','dark') for lang in ('zh','en')}
+if len(names) != 12 or {n.rsplit('-', 1)[0] for n in names} != variants:
+    sys.exit('layout-picker: unexpected preview references')
+for name in names:
+    src, dest = originals / name, assets / name
+    if sys.argv[3] == 'apply':
+        shutil.copyfile(src, dest)
+    if not dest.is_file() or dest.read_bytes() != src.read_bytes():
+        sys.exit(f'layout-picker: missing or changed preview {name}')
+PY
+
 if [ "$MODE" = "apply" ]; then
   say "1/4 MSE exemption list"
   OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_mse_exempt.py"
