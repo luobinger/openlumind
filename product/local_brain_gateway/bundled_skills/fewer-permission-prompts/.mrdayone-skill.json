@@ -1,0 +1,16 @@
+{
+  "name": "fewer-permission-prompts",
+  "full": "mrdayone",
+  "repoFull": "mrdayone",
+  "owner": "mrdayone",
+  "branch": "local",
+  "commit": "local",
+  "dirPath": "fewer-permission-prompts",
+  "destName": "fewer-permission-prompts",
+  "url": "",
+  "license": "MIT",
+  "source": "bundled",
+  "catalogHint": "少弹审批：从项目脚本和最近会话里找常跑的只读命令，列一份允许规则给用户加，写入、删除、联网的一条不列——用户嫌审批太多时读",
+  "bundledHash": "1e16ddc3b48aa2683efce1092c5946c8bdb50e4766b49286784e9fca8b985e52",
+  "installedAt": 1795736507076
+}

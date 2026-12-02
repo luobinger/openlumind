@@ -1,0 +1,16 @@
+{
+  "name": "explain-usage",
+  "full": "mrdayone",
+  "repoFull": "mrdayone",
+  "owner": "mrdayone",
+  "branch": "local",
+  "commit": "local",
+  "dirPath": "explain-usage",
+  "destName": "explain-usage",
+  "url": "",
+  "license": "MIT",
+  "source": "bundled",
+  "catalogHint": "说清这个会话的上下文花在哪：各部分占多少、画一张图、白话建议下一步（重开、交接、少读）——用户问 token 去哪了、为什么变慢变贵时读",
+  "bundledHash": "cbc7a854d023b618ed5f852f6f41b7fe4490d1967ffbd35d6a961bf1050c5cb2",
+  "installedAt": 1795736507076
+}

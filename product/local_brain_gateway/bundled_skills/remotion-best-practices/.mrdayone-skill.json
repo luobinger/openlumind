@@ -1,0 +1,16 @@
+{
+  "name": "remotion-best-practices",
+  "full": "remotion-dev/skills",
+  "repoFull": "remotion-dev/skills",
+  "owner": "remotion-dev",
+  "branch": "039e8a2fc78b67efc228d5645367838b85818a1c",
+  "commit": "039e8a2fc78b67efc228d5645367838b85818a1c",
+  "dirPath": "remotion-best-practices",
+  "destName": "remotion-best-practices",
+  "url": "https://github.com/remotion-dev/skills/tree/039e8a2fc78b67efc228d5645367838b85818a1c/skills/remotion-best-practices",
+  "license": "LicenseRef-Remotion",
+  "source": "bundled",
+  "catalogHint": "Remotion 官方技能：用 React 代码做视频（讲解、产品宣传、数据动画、字幕、地图），开 Studio 预览、渲染 MP4；做视频时读",
+  "bundledHash": "980f60bb6d1ce817f0b650bfc31b8706ecfeb59ec15e03b70551c2d47e28466d",
+  "installedAt": 1795736507076
+}

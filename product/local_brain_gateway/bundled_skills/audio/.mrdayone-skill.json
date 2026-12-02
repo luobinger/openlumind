@@ -1,0 +1,16 @@
+{
+  "name": "audio",
+  "full": "local",
+  "repoFull": "local",
+  "owner": "local",
+  "branch": "local",
+  "commit": "local",
+  "dirPath": "audio",
+  "destName": "audio",
+  "url": "",
+  "license": "MIT",
+  "source": "bundled",
+  "catalogHint": "给游戏、视频、动画配音乐和音效：乐谱用真乐器音色（GM 音色库）渲成 WAV、混到该有的响度、对齐画面，按数字查响度削波静音；做带声音的东西前读",
+  "bundledHash": "289264d2f61139afa65e7457638d858be5d0f484ab3b23f5f5c1a201ad37579d",
+  "installedAt": 1795736507076
+}

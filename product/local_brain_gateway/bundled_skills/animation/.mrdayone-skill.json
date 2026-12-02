@@ -1,0 +1,16 @@
+{
+  "name": "animation",
+  "full": "local",
+  "repoFull": "local",
+  "owner": "local",
+  "branch": "local",
+  "commit": "local",
+  "dirPath": "animation",
+  "destName": "animation",
+  "url": "",
+  "license": "MIT",
+  "source": "bundled",
+  "catalogHint": "用代码做会动的东西：从零做宣传片、短视频（生成的图、照片也能做成像实拍一样动的片子）、网页动效、canvas、three.js、动图、Remotion、Blender 动画——动得像设计过、量每个镜头动没动",
+  "bundledHash": "a7d6a1686bcf17f8ebdf184838b6bb6777adecf3a8e915834df81e44847dfb28",
+  "installedAt": 1795736507076
+}
