@@ -1,6 +1,6 @@
 # MANIFEST — 全量文件清单（自动生成，勿手改）
 
-> 生成 2026-12-02T10:39:04 · git 跟踪 **4341** 个文件 · 未跟踪/在办 **2** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
+> 生成 2026-12-02T10:48:57 · git 跟踪 **4342** 个文件 · 未跟踪/在办 **1** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
 
 
 ## A. 按目录分组（git 跟踪文件数 / 体量）
@@ -15,7 +15,7 @@
 | `design/development` | 12 | 59 KiB |
 | `design/ops` | 3 | 16 KiB |
 | `design/reverse` | 29 | 134 KiB |
-| `design/status` | 40 | 7212 KiB |
+| `design/status` | 41 | 7222 KiB |
 | `product/.dockerignore` | 1 | 0 KiB |
 | `product/README.md` | 1 | 4 KiB |
 | `product/app` | 977 | 30086 KiB |
@@ -25,10 +25,10 @@
 | `product/logo` | 111 | 8603 KiB |
 | `product/openlumind_browser` | 11 | 44 KiB |
 | `product/openlumind_core` | 5 | 25 KiB |
-| `product/recon` | 823 | 119832 KiB |
+| `product/recon` | 823 | 119833 KiB |
 | `product/runtime` | 2 | 1 KiB |
 | `product/scripts` | 37 | 145 KiB |
-| `product/server` | 669 | 15412 KiB |
+| `product/server` | 669 | 15413 KiB |
 | `reference` | 5 | 281560 KiB |
 | `（根目录文件）` | 9 | 356 KiB |
 
@@ -36,7 +36,7 @@
 
 | 扩展名 | 数量 |
 |---|---:|
-| `.md` | 1290 |
+| `.md` | 1291 |
 | `.js` | 573 |
 | `.py` | 353 |
 | `.mjs` | 286 |
@@ -145,7 +145,7 @@
 ### MANIFEST.md/  (1 files)
 
 ```
-   326010  MANIFEST.md
+   326075  MANIFEST.md
 ```
 
 ### PRODUCT.md/  (1 files)
@@ -166,7 +166,7 @@
       385  build_app.sh
 ```
 
-### design/  (375 files)
+### design/  (376 files)
 
 ```
     10248  design/README.md
@@ -518,6 +518,7 @@
       171  design/status/evidence/decode_devices_tokens.txt
      2379  design/status/evidence/decode_devices_window.json
      2626  design/status/evidence/deployed_gateway_smoke_20261201.md
+    10106  design/status/evidence/prompt_body_diff_2026-12-02.md
      4825  design/status/evidence/prompt_structure_compare_2026-12-02.md
      8722  design/status/evidence/skill_decision_compare_2026-12-02.md
     10147  design/status/evidence/skill_increment_manifest.json
@@ -3695,7 +3696,7 @@
     22859  product/recon/official_site/urls.txt
     31950  product/recon/official_site/v0.14.31_spec.txt
      1948  product/recon/prompts_v3/test_assemble_keys.py
-     9368  product/recon/prompts_v3/test_prompt_graph_v3.py
+    10422  product/recon/prompts_v3/test_prompt_graph_v3.py
      1003  product/recon/prompts_v3/test_rust_oracle_parity.py
      3689  product/recon/prompts_v3/test_tools_v3.py
      2616  product/recon/protocol/content_length_frame.py
@@ -4376,7 +4377,7 @@
       789  product/server/prompts/model_notes@openai.txt
       809  product/server/prompts/model_notes@qwen.txt
       764  product/server/prompts/next_action.txt
-     2391  product/server/prompts/no_flattery.txt
+     2160  product/server/prompts/no_flattery.txt
      4769  product/server/prompts/plan.txt
     10176  product/server/prompts/prompt_graph.json
      2787  product/server/prompts/reasoning.txt
@@ -4393,7 +4394,7 @@
      1222  product/server/prompts/system_invariants.txt
       680  product/server/prompts/tool_batching.txt
    210010  product/server/prompts/tools.json
-     2003  product/server/prompts/truth_core.txt
+     2503  product/server/prompts/truth_core.txt
      1698  product/server/prompts/truth_sources.txt
      4932  product/server/prompts/ui_design_flow.txt
     14405  product/server/prompts/ui_design_guide.txt
@@ -4509,5 +4510,4 @@
 
 ```
       128  .mrdayone/
-     9879  design/status/evidence/prompt_body_diff_2026-12-02.md
 ```
