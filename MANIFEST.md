@@ -1,6 +1,6 @@
 # MANIFEST — 全量文件清单（自动生成，勿手改）
 
-> 生成 2026-12-02T09:26:29 · git 跟踪 **4159** 个文件 · 未跟踪/在办 **3** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
+> 生成 2026-12-02T09:48:58 · git 跟踪 **4161** 个文件 · 未跟踪/在办 **3** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
 
 
 ## A. 按目录分组（git 跟踪文件数 / 体量）
@@ -15,7 +15,7 @@
 | `design/development` | 12 | 59 KiB |
 | `design/ops` | 3 | 16 KiB |
 | `design/reverse` | 29 | 134 KiB |
-| `design/status` | 35 | 7179 KiB |
+| `design/status` | 36 | 7183 KiB |
 | `product/.dockerignore` | 1 | 0 KiB |
 | `product/README.md` | 1 | 4 KiB |
 | `product/app` | 977 | 30086 KiB |
@@ -25,7 +25,7 @@
 | `product/logo` | 111 | 8603 KiB |
 | `product/openlumind_browser` | 11 | 44 KiB |
 | `product/openlumind_core` | 5 | 25 KiB |
-| `product/recon` | 816 | 119784 KiB |
+| `product/recon` | 817 | 119796 KiB |
 | `product/runtime` | 2 | 1 KiB |
 | `product/scripts` | 37 | 145 KiB |
 | `product/server` | 669 | 15412 KiB |
@@ -36,7 +36,7 @@
 
 | 扩展名 | 数量 |
 |---|---:|
-| `.md` | 1176 |
+| `.md` | 1177 |
 | `.js` | 570 |
 | `.py` | 336 |
 | `.mjs` | 285 |
@@ -58,8 +58,8 @@
 | `.yaml` | 31 |
 | `.yml` | 28 |
 | `.jsx` | 17 |
+| `.webp` | 13 |
 | `.conf` | 13 |
-| `.webp` | 12 |
 | `.jpg` | 10 |
 | `.xml` | 8 |
 | `.toml` | 6 |
@@ -137,13 +137,13 @@
 ### INDEX.md/  (1 files)
 
 ```
-    26406  INDEX.md
+    26496  INDEX.md
 ```
 
 ### MANIFEST.md/  (1 files)
 
 ```
-   307431  MANIFEST.md
+   307566  MANIFEST.md
 ```
 
 ### PRODUCT.md/  (1 files)
@@ -164,7 +164,7 @@
       385  build_app.sh
 ```
 
-### design/  (370 files)
+### design/  (371 files)
 
 ```
     10248  design/README.md
@@ -531,9 +531,10 @@
      7821  design/status/session_log_2026-12-01_round2.md
      5170  design/status/session_log_2026-12-01_媒体与内存闸.md
      1817  design/status/session_log_2026-12-02_快速迭代.md
+     3952  design/status/session_log_2026-12-02_技能清单注入.md
      4385  design/status/session_log_2026-12-02_模型拉取与开场图.md
     10659  design/status/window_acceptance_2026-12-01.md
-    39900  design/status/复刻进度总览.md
+    40019  design/status/复刻进度总览.md
      2729  design/status/构建与运行状态.md
     41200  design/status/模块缺口_状态与验证.md
      5067  design/status/运行态V3验证.md
@@ -551,7 +552,7 @@
       262  openlumind.sh
 ```
 
-### product/  (3749 files)
+### product/  (3750 files)
 
 ```
       436  product/.dockerignore
@@ -1537,7 +1538,7 @@
      1738  product/docker/local_brain/Dockerfile
     36602  product/ide/website/src/lib/mse.ts
      1451  product/local_brain_gateway/README.md
-    30674  product/local_brain_gateway/brain.py
+    31397  product/local_brain_gateway/brain.py
      5604  product/local_brain_gateway/bundled_skills/README.md
       768  product/local_brain_gateway/bundled_skills/adaptive/.mrdayone-skill.json
     11357  product/local_brain_gateway/bundled_skills/adaptive/LICENSE.txt
@@ -3398,6 +3399,7 @@
      2601  product/recon/frontend_extract/patch_brand.py
      3754  product/recon/frontend_extract/patch_brand_table.py
       974  product/recon/frontend_extract/patch_mse_exempt.py
+    11856  product/recon/frontend_extract/superadmin-avatar.webp
      2148  product/recon/frontend_extract/test_agentbar.py
      2083  product/recon/frontend_extract/unpack_final.py
      2745  product/recon/frontend_extract/unpack_tauri.py
@@ -4325,6 +4327,6 @@
 
 ```
       128  .mrdayone/
-     3952  design/status/session_log_2026-12-02_技能清单注入.md
-    11856  product/recon/frontend_extract/superadmin-avatar.webp
+     8366  design/status/evidence/skill_decision_compare_2026-12-02.md
+      256  product/recon/skill_compare/
 ```
