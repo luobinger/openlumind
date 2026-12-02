@@ -224,6 +224,53 @@ async def _relay_model_list(request: Request):
     return JSONResponse({"error": "上游没有给出模型清单"}, status_code=502)
 
 
+@app.post("/api/byo/relay-fetch")
+async def relay_model_discovery(request: Request):
+    """设置页 tVe 读的是上游的 status/body；外层 200 不等于拿到了模型。"""
+    if not runtime.MANAGED:
+        raise HTTPException(403, "仅托管客户端可使用模型发现转发")
+    try:
+        spec = await request.json()
+        if not isinstance(spec, dict) or spec.get('method') != 'GET' or spec.get('body') is not None:
+            raise ValueError
+        base = httpx.URL(spec['base_url'])
+        target = httpx.URL(spec['url'])
+        if (base.scheme != 'https' or not base.host or base.userinfo or base.query or base.fragment
+                or target.userinfo or target.fragment):
+            raise ValueError
+        root = str(base).rstrip('/')
+        allowed = {root + '/models', root + '/v1/models'}
+        if target.copy_with(query=None) not in {httpx.URL(url) for url in allowed}:
+            # 客户端还会探测分组价目等可选接口；不把模型发现扩成通用代理。
+            return {'status': 404, 'body': ''}
+        if any(k not in {'client_version', 'limit', 'pageSize'} for k in target.params):
+            raise ValueError
+        incoming = spec.get('headers') or {}
+        if not isinstance(incoming, dict):
+            raise ValueError
+        headers = {k.lower(): v for k, v in incoming.items() if k.lower() in
+                   {'authorization', 'x-api-key', 'anthropic-version', 'x-goog-api-key', 'accept'}}
+        if any(not isinstance(v, str) or not v.isascii() or '\r' in v or '\n' in v
+               or (runtime.TOKEN and runtime.TOKEN in v) for v in headers.values()):
+            raise ValueError
+    except (KeyError, TypeError, ValueError, httpx.InvalidURL):
+        return {'status': 0, 'error': '模型列表请求或对接地址无效'}
+    try:
+        async with httpx.AsyncClient(timeout=20, follow_redirects=False,
+                                     trust_env=os.environ.get('GATEWAY_TRUST_ENV', '0') != '0') as client:
+            async with client.stream('GET', target, headers=headers) as upstream:
+                if not upstream.is_success:
+                    return {'status': upstream.status_code, 'body': ''}
+                data = bytearray()
+                async for chunk in upstream.aiter_bytes():
+                    if len(data) + len(chunk) > 2 * 1024 * 1024:
+                        return {'status': 0, 'error': '上游模型列表超过大小限制'}
+                    data.extend(chunk)
+                return {'status': upstream.status_code, 'body': data.decode('utf-8', errors='replace')}
+    except httpx.HTTPError as exc:
+        return {'status': 0, 'error': f'连接模型服务失败：{type(exc).__name__}'}
+
+
 @app.get("/v1/models")
 async def openai_models(request: Request):
     """OpenAI-compatible model discovery used by custom-model settings."""
@@ -470,7 +517,8 @@ class _CaptureMiddleware:
         if not self.path or scope["type"] != "http":
             return await self.app(scope, receive, send)
         path = scope.get("path", "")
-        if not self.all and path in ("/health",):
+        # 转发协议把供应商鉴权头放在 JSON 正文里，不能依赖正则识别各家的密钥形状。
+        if path == '/api/byo/relay-fetch' or (not self.all and path in ("/health",)):
             return await self.app(scope, receive, send)
         chunks, more = [], True
         while more:
