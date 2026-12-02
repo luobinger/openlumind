@@ -16,7 +16,7 @@
 
 （窗口拉回原本列在这一步，2026-12-01 21:2x 用户明确说「放弃坐标改动这个问题」，已从合同里去掉。）
 
-五步都过之前，`product/app/package.json` 的 `version` 保持 `0.14.7`。过了再改成 `1.0.0`。数字先改、发布链还是官方包，看起来像已经发过版。
+五步验收口径已于 2026-12-02 完成（第 2 步错误弹窗按用户决定免验，第 5 步只验退出与端口释放）。`product/app/package.json`、`src-tauri/tauri.conf.json` 与 Cargo workspace 版本均改为 `1.0.0`；release 包内 `CFBundleShortVersionString` 已核对为 `1.0.0`。发布链仍是当前 `product/app/dist` 加壳加随包网关。
 
 ## 源码
 
@@ -94,5 +94,5 @@
 1. 把本文打成标签 `openlumind-baseline`。运行时已经在 `5336954`，不再单独提交。
 2. `install_app.sh build` 打出的仍是现在这个包：`product/app/dist` 加壳加随包网关。不跑 `build_source_frontend.sh`。
 3. 按五步做进现在这个包的壳和网关，做完一步再做下一步。对照的就是 `~/Applications/OpenLumind.app`，不编 `product/app/src`，也不在界面打包文件上再打补丁。
-4. 五步都过，`version` 改为 `1.0.0`。默认安装仍是现在这条：`product/app/dist` + 壳 + 随包网关。
-5. 再把这条分支合进 `main`。
+4. 五步都过，`version` 改为 `1.0.0`（2026-12-02 已做）。默认安装仍是现在这条：`product/app/dist` + 壳 + 随包网关。
+5. 再把这条分支合进 `main`（`main` 是祖先，可快进）。

@@ -1,6 +1,6 @@
 # MANIFEST — 全量文件清单（自动生成，勿手改）
 
-> 生成 2026-12-02T08:42:05 · git 跟踪 **4159** 个文件 · 未跟踪/在办 **1** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
+> 生成 2026-12-02T08:53:26 · git 跟踪 **4159** 个文件 · 未跟踪/在办 **1** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
 
 
 ## A. 按目录分组（git 跟踪文件数 / 体量）
@@ -30,7 +30,7 @@
 | `product/scripts` | 37 | 144 KiB |
 | `product/server` | 669 | 15412 KiB |
 | `reference` | 5 | 281560 KiB |
-| `（根目录文件）` | 9 | 337 KiB |
+| `（根目录文件）` | 9 | 338 KiB |
 
 ## B. 按扩展名（git 跟踪）
 
@@ -143,7 +143,7 @@
 ### MANIFEST.md/  (1 files)
 
 ```
-   306439  MANIFEST.md
+   307431  MANIFEST.md
 ```
 
 ### PRODUCT.md/  (1 files)
@@ -467,7 +467,7 @@
      2751  design/development/07_分支提交与交付流程.md
      4142  design/development/08_安全边界与凭据.md
      4387  design/development/09_补丁迁移与开发路线.md
-    10818  design/development/10_OpenLumind_1.0.md
+    11064  design/development/10_OpenLumind_1.0.md
      3036  design/development/11_开发期快速迭代_提案.md
      4464  design/development/README.md
      5985  design/ops/OpenLumind本地化运行手册.md
@@ -531,7 +531,7 @@
      7821  design/status/session_log_2026-12-01_round2.md
      5170  design/status/session_log_2026-12-01_媒体与内存闸.md
      1817  design/status/session_log_2026-12-02_快速迭代.md
-     2808  design/status/session_log_2026-12-02_模型拉取与开场图.md
+     3078  design/status/session_log_2026-12-02_模型拉取与开场图.md
     10659  design/status/window_acceptance_2026-12-01.md
     39882  design/status/复刻进度总览.md
      2729  design/status/构建与运行状态.md
@@ -568,8 +568,8 @@
     12144  product/app/COMPLETE_IMPLEMENTATION_SUMMARY.md
     12517  product/app/COMPLETION_REPORT_FINAL.md
     10735  product/app/CROSS_DIR_AWARENESS_DIAGNOSIS.md
-   209627  product/app/Cargo.lock
-      551  product/app/Cargo.toml
+   209626  product/app/Cargo.lock
+      550  product/app/Cargo.toml
      7637  product/app/DEPLOYMENT_STATUS_JULY29.md
     16238  product/app/FINAL_COMPLETION_REPORT.md
      9895  product/app/FIND_FILES_REWRITE_DIAGNOSIS.md
@@ -680,7 +680,7 @@
      5866  product/app/opt/michael-ide-deploy/server/test_p0_fixes.sh
      2326  product/app/overlay.html
    287509  product/app/package-lock.json
-     2612  product/app/package.json
+     2611  product/app/package.json
    204007  product/app/pnpm-lock.yaml
        87  product/app/pnpm-workspace.yaml
     16000  product/app/project_analysis_report.md
@@ -854,7 +854,7 @@
     19998  product/app/src-tauri/src/ui_clone.rs
      7030  product/app/src-tauri/src/watcher.rs
     34034  product/app/src-tauri/src/web_scaffold.rs
-     3098  product/app/src-tauri/tauri.conf.json
+     3097  product/app/src-tauri/tauri.conf.json
        57  product/app/src-tauri/tauri.package.conf.json
       333  product/app/src-tauri/tauri.windows.conf.json
       946  product/app/src-tauri/templates/michael-design/index.html
