@@ -36,9 +36,32 @@ fn search_in(dir: &Path, query: String, limit: Option<i64>) -> Value {
     json!(hits)
 }
 
-// ---- browser_pane_tab(op,on,target,url): local pane state (actual CDP needs browser) ----
+// ---- browser_page(op,conv,label,id,own): per-conversation browser page handle ----
+// 0.14.31 前端点对话里的链接会走 _0x140448 -> invoke('browser_page',{op:'get',conv})，
+// 拿到一个非空句柄后才敢发 browser_pane_tab('navigate'|'new')。0.14.7 基线里没有这条
+// 命令，invoke 抛错被前端吞成 null，于是报「没拿到这个对话的浏览器页面」、链接打不开。
+// 这里给一个本地「页已就绪」标记。on 必须是 bool：前端 _0x23dedb 把 get 返回的 on
+// 直接塞进 browser_pane_tab 的 on 参数（Option<bool>），真机实测传字符串会报
+// `invalid args on ... invalid type: string ..., expected a boolean`。
+// 对话隔离靠前端每个会话自己的闭包 state (_0x578ec5)，不靠句柄值本身。
+#[tauri::command]
+pub fn browser_page(op: String, conv: Option<String>, label: Option<String>, id: Option<String>, own: Option<bool>) -> Value {
+    // Tauri 按参数名绑定前端 JSON 的键，不能为了消警告改成 _id/_own；显式读一次即可。
+    let (_id, _own) = (id, own);
+    let conv = conv.unwrap_or_default();
+    let label = label.unwrap_or_default();
+    match op.as_str() {
+        // _0x140448 要求 get 返回非空对象且不带 blocked，否则直接 throw。
+        "get" | "peek" => json!({"ok":true,"local":true,"on":true,"conv":conv,"label":label,"main":false}),
+        // release/busy/idle/hello 只用于前端状态同步，回 ok 即可。
+        "release" | "busy" | "idle" | "hello" => json!({"ok":true,"local":true,"op":op,"on":true}),
+        _ => json!({"ok":true,"local":true,"op":op,"on":true}),
+    }
+}
 #[tauri::command]
 pub fn browser_pane_tab(op: String, on: Option<bool>, target: Option<String>, url: Option<String>) -> Value {
+    // echo stub：真正的链接打开已改由 bootstrap 拦截、走 opener 在默认浏览器打开，
+    // 不再靠这套「AI 控制浏览器窗口」的镜像机制（它没有真实窗口，会一路要 mirror 命令）。
     json!({"ok":true,"local":true,"op":op,"on":on.unwrap_or(false),"target":target,"url":url})
 }
 #[tauri::command]
@@ -150,6 +173,27 @@ mod tests {
     #[test] fn pane_tab() {
         let v = browser_pane_tab("open".into(), Some(true), Some("t1".into()), None);
         assert_eq!(v["ok"], true); assert_eq!(v["op"], "open");
+    }
+    #[test]
+    fn browser_page_get_returns_a_bool_handle_so_chat_links_do_not_throw() {
+        // 前端 _0x140448 的三道门：返回非空、不带 blocked、on 非 null。
+        // 三道任一不成立就抛「没拿到这个对话的浏览器页面」，对话里的链接直接打不开。
+        let v = browser_page("get".into(), Some("conv-a".into()), None, None, None);
+        assert_eq!(v["ok"], true);
+        assert!(v.get("blocked").is_none(), "blocked must be absent: {}", v);
+        // 真机实测：on 传字符串给 browser_pane_tab 的 Option<bool> 会报 invalid type，
+        // 弹出「打不开：invalid args on ... expected a boolean」。必须是 bool。
+        assert_eq!(v["on"], true, "on 必须是 bool，和 browser_pane_tab 的参数类型一致: {}", v);
+
+        // peek 走的是另一条初始化路径：main=true 会让前端把句柄清空，等于没拿到页。
+        let peek = browser_page("peek".into(), Some("conv-a".into()), None, None, None);
+        assert_eq!(peek["main"], false);
+        assert_eq!(peek["on"], v["on"], "peek 与 get 必须指向同一个对话页");
+
+        // conv 原样回显，前端按它做会话内的状态缓存。
+        let other = browser_page("get".into(), Some("conv-b".into()), None, None, None);
+        assert_eq!(v["conv"], "conv-a");
+        assert_eq!(other["conv"], "conv-b");
     }
 }
 

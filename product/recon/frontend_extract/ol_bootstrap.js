@@ -41,6 +41,40 @@
   }
   function parsed(url) { try { return new URL(url, window.location.href); } catch (e) { return null; } }
   function local(url) { var u = parsed(url); return !!u && u.origin === LOCAL; }
+
+  // Chat 正文里的本机链接（http://127.0.0.1:PORT/ 之类）点开时，官方前端会走
+  // browser_page -> browser_pane_tab -> browser_mirror_start 一整串「控制真实浏览器
+  // 窗口再镜像进面板」的命令。OpenLumind 没有那个窗口，命令一路缺失，先是报
+  // 「打不开」，补齐后又冒出「面板接不上：browser_mirror_start not found」，无底洞。
+  // 本机服务本就该用系统默认浏览器打开（assistant 回复也是这么承诺的），
+  // 这里在捕获阶段拦下来直接交给 opener 插件的 open_url，一步到位。
+  // 只拦本机地址：mrday.one、openlumind://、法务页等应用内链接走原逻辑，不误伤。
+  // 没有 Tauri invoke（纯网页 preview）时不拦，链接行为不变。
+  (function installLocalLinkOpener() {
+    function invoke() {
+      var ti = window.__TAURI_INTERNALS__;
+      if (ti && typeof ti.invoke === 'function') return ti.invoke;
+      if (typeof window.__TAURI_INVOKE__ === 'function') return window.__TAURI_INVOKE__;
+      return null;
+    }
+    function isLoopback(u) {
+      return u && /^https?:$/.test(u.protocol) &&
+        /^(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])$/i.test(u.hostname);
+    }
+    document.addEventListener('click', function (e) {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+      if (!a) return;
+      var u = parsed(a.getAttribute('href'));
+      if (!isLoopback(u)) return;
+      var inv = invoke();
+      if (!inv) return; // 纯网页 preview：没有原生能力，交给前端原逻辑
+      e.preventDefault();
+      e.stopPropagation(); // 挡住前端 openLink 的那条 browser_pane 链
+      try { inv('plugin:opener|open_url', { url: u.href }); } catch (err) {}
+    }, true); // 捕获阶段，抢在前端 React/原生委托之前
+    window.__OL_LOCAL_LINK_OPENER__ = true;
+  })();
   function rewrite(url) {
     var u = parsed(url);
     if (u && /^(https?:|wss?:)$/.test(u.protocol) && /^(code|cn|direct)\.mrday\.one$/i.test(u.hostname)) {

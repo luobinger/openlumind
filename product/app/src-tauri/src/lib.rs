@@ -636,6 +636,7 @@ pub fn run() {
             openlumind_browser::olb_tabs_list,
             openlumind_browser::olb_status,
             openlumind_compat::browser_pane_tab,
+            openlumind_compat::browser_page,
             openlumind_compat::browser_user_status,
             openlumind_compat::browser_pdf,
             openlumind_compat::capture_screen,

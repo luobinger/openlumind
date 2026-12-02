@@ -142,6 +142,7 @@ node --check "$DIST/assets/ol_agentbar.js" || die "agentbar has a syntax error"
 #    配额兜底同理：localStorage 镜像里的 base64 顶满 5MB 后，会话历史写不进去。
 grep -q '__olMediaSlimmer' "$DIST/assets/ol_bootstrap.js" || die "bootstrap lacks the chat-media size guard (live snapshot will shed screenshots)"
 grep -q '__olQuotaGuard' "$DIST/assets/ol_bootstrap.js" || die "bootstrap lacks the localStorage quota guard (chat mirror fails when the quota fills)"
+grep -q '__OL_LOCAL_LINK_OPENER__' "$DIST/assets/ol_bootstrap.js" || die "bootstrap lacks the local-link opener hook (chat localhost links go down the browser_mirror rabbit hole without it)"
 # 5) theme overrides: present, identical to source, linked from index.html
 test -s "$PATCHES/ol-theme.css" || die "missing theme source: recon/frontend_extract/ol-theme.css"
 cmp -s "$PATCHES/ol-theme.css" "$DIST/assets/ol-theme.css" || die "dist theme differs from recon/frontend_extract/ol-theme.css"

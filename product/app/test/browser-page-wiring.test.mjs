@@ -1,0 +1,71 @@
+// browser_page 接线守卫：对话里的链接点下去要能拿到浏览器页句柄。
+//
+// 抓的真实缺陷（2026-12-02）：实际运行的 dist 在 _0x140448 里
+// `invoke('browser_page',{op:'get',conv})`，拿到空就抛「没拿到这个对话的浏览器页面」，
+// 对话里任何链接都点不开。命令名在混淆串表里（索引 0x6995），而 wiring.test.mjs 的
+// invoke→generate_handler 守卫只扫未混淆的 src/main.js —— 这一跳正好在它视野之外，
+// 所以全套测试全绿、线上照样点不开。
+//
+// 这里钉的是**连接**不是实现：dist 靠这个 get 的结果活、壳必须提供它、get 必须回句柄。
+// 删掉壳的注册，或把 get 改回空对象，这条就会红。
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const SRC_TAURI = join(HERE, "..", "src-tauri", "src");
+
+// 注释里可以引用旧写法；剥掉行注释再断言，避免「删了代码只在注释留一句」照样绿。
+const codeOnly = (src) => src.split("\n").map((l) => l.replace(/^\s*\/\/.*$/, "")).join("\n");
+
+function mainBundle() {
+  const assets = join(HERE, "..", "dist", "assets");
+  const main = readdirSync(assets).filter((f) => /^main-[A-Za-z0-9_-]+\.js$/.test(f));
+  assert.ok(main.length >= 1, "dist 里找不到 main-*.js——守卫失去落点");
+  // 串表在定义 _0x190a 的那个包里；只有一个时就是它。
+  for (const f of main) {
+    const s = readFileSync(join(assets, f), "utf8");
+    if (s.includes("_0x190a")) return s;
+  }
+  return readFileSync(join(assets, main[0]), "utf8");
+}
+
+test("对话链接依赖 browser_page.get，壳必须注册它并返回非空句柄", () => {
+  // 前端这一侧：报错串是运行时 throw 的 unicode 转义字面量，不是 i18n key。
+  // 它存在 == 前端仍靠 get 的结果决定要不要报错。
+  const bundle = mainBundle();
+  const errLiteral = "\\u6CA1\\u62FF\\u5230\\u8FD9\\u4E2A\\u5BF9\\u8BDD\\u7684\\u6D4F\\u89C8\\u5668\\u9875\\u9762";
+  assert.ok(bundle.includes(errLiteral),
+    "dist 里找不到「没拿到这个对话的浏览器页面」——前端不再依赖 get，本守卫该退役了");
+
+  // 壳这一侧：generate_handler! 必须注册 browser_page。
+  const lib = codeOnly(readFileSync(join(SRC_TAURI, "lib.rs"), "utf8"));
+  const handler = /generate_handler!\s*\[([\s\S]*?)\]/.exec(lib);
+  assert.ok(handler, "找不到 generate_handler!——守卫失去落点");
+  assert.match(handler[1], /\bbrowser_page\b/,
+    "前端要 browser_page，壳却没注册：对话里的链接会报「打不开」，且只有运行时看得出来");
+
+  // 返回形状这一侧：get/peek 分支必须给出 on 句柄、且不能带 blocked。
+  // get 回空对象会让前端 if(!r) 直接 throw，和没注册是同一种故障。
+  const compat = codeOnly(readFileSync(join(SRC_TAURI, "openlumind_compat.rs"), "utf8"));
+  const fn = /pub fn browser_page\([\s\S]*?\n\}/.exec(compat);
+  assert.ok(fn, "openlumind_compat.rs 里找不到 browser_page 实现");
+  assert.match(fn[0], /"get"\s*\|\s*"peek"/,
+    "browser_page.get/peek 分支没了——前端拿不到句柄");
+  // 只看 get/peek 这一支：其它分支也带 on，若在整个函数体里找，
+  // 把 get 改坏照样绿（实测变异没被抓住），守卫就成了摆设。
+  const arm = /"get"\s*\|\s*"peek"\s*=>\s*json!\(([^)]*)\)/.exec(fn[0]);
+  assert.ok(arm, "解析不到 get/peek 的返回表达式");
+  assert.match(arm[1], /"on"\s*:\s*true/,
+    "get 的 on 必须是布尔 true：前端把它传给 browser_pane_tab(Option<bool>)，传字符串会报 invalid args、链接打不开");
+  assert.doesNotMatch(arm[1], /"blocked"/,
+    "get 返回带了 blocked：前端会把它当错误文本抛出来");
+  assert.match(arm[1], /"main"\s*:\s*false/,
+    "get 返回 main=true：前端 _0x84b452 会把句柄清空，等于没拿到页");
+
+  // 第三层是官方「AI 控制真实浏览器窗口 + 镜像进面板」机制（browser_mirror_start 等），
+  // OpenLumind 没有那个窗口，不补这条无底洞。链接改由 bootstrap 拦截走 opener，见
+  // browser-chat-link-opener.test.mjs。
+});
