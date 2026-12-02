@@ -46,7 +46,12 @@ const BASELINE = {
   "browser.rs": 4,
   "capture.rs": 1,
   "git.rs": 1,
-  "knowledge.rs": 2,
+  // knowledge.rs: 2 → 4（2026-12-02）：github_get_json 的错误改走 github_error_text，
+  // 新增两条 403/429 的可行动文案（匿名配额如何配凭据 + 带 token 仍限流怎么办），
+  // 都带"停止换路子、不要派后台任务"的止损指令。这是工具直接返回给模型的文本，
+  // 按设计意图措辞应在网关——但这里要在错误源头阻止模型换路子，挪到网关会晚一跳。
+  // 记在 BASELINE 里锁住，不许再涨。
+  "knowledge.rs": 4,
   "protocol.rs": 1,
   "sysctl.rs": 3,
   "ui_clone.rs": 1,

@@ -1226,8 +1226,14 @@ pub async fn github_search(
 }
 
 /// 用户的 GitHub token。进程环境里有就用；桌面 App 从 Dock 启动时继承不到登录 shell 的 export，
-/// 再问一次登录 shell（process_util 那条探测，有 4 秒预算）。**只探一次**：探测要起一个登录 shell，
-/// 不能每次搜索都付。换 token 要重启 App。
+/// 再问一次登录 shell（process_util 那条探测，有 4 秒预算）；两处都没有，最后问一次 `gh auth token`。
+/// **只探一次**：三条路都收在 `OnceLock` 里，探测要起子进程，不能每次搜索都付。换 token 要重启 App。
+///
+/// 为什么加 gh 这条：本机用户是用 `gh auth login` 登录的，token 在 gh 自己的凭据库里，既不在
+/// 进程环境、也不在 shell 的 export 里。缺这一级时 `github_repo` 发出的是匿名请求，撞 GitHub
+/// 每 IP 每小时 60 次的匿名配额，报 `403 API rate limit exceeded`（2026-12-02 实测）。
+/// 失败必须安静：gh 没装、没登录、keychain 首次弹窗被拒，都当成"没拿到"，退回匿名——
+/// 匿名本来就是今天的行为，不能更糟，更不能把探测异常冒泡成工具错误。
 fn github_token() -> Option<String> {
     static CACHE: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
     CACHE
@@ -1239,12 +1245,40 @@ fn github_token() -> Option<String> {
             if let Some(t) = std::env::var("GITHUB_TOKEN").ok().and_then(clean) {
                 return Some(t);
             }
-            crate::process_util::login_shell_env()
+            if let Some(t) = crate::process_util::login_shell_env()
                 .get("GITHUB_TOKEN")
                 .cloned()
                 .and_then(clean)
+            {
+                return Some(t);
+            }
+            gh_auth_token().and_then(clean)
         })
         .clone()
+}
+
+/// 问 gh 自己拿 token：`gh auth token` 会读 gh 的 keychain 凭据库，那正是用户实际登录的地方。
+/// 用 `resolve_system_command` 而不是裸 `Command::new("gh")`：GUI 启动的 App PATH 是精简的，
+/// 而且裸调会按当前进程 PATH 找，找不到 gh 就静默失败。4 秒预算照 `probe_login_shell_env`
+/// 的做法放进独立线程——一个卡住的 gh（等 keychain 授权）不能把工具调用永久挂住。
+fn gh_auth_token() -> Option<String> {
+    use std::process::Command;
+    let gh = crate::process_util::resolve_system_command("gh");
+    if gh.is_empty() {
+        return None;
+    }
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let out = Command::new(&gh).arg("auth").arg("token").output();
+        let _ = tx.send(out.ok().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()));
+    });
+    let raw = rx.recv_timeout(std::time::Duration::from_secs(4)).ok().flatten()?;
+    // 只看 stdout、不读 stderr：stderr 可能带 keychain 的详情，不进任何日志或错误串。
+    if raw.trim().is_empty() {
+        None
+    } else {
+        Some(raw)
+    }
 }
 
 /// 把 GitHub 的错误回成模型能行动的一句话。原来是 `GitHub error: {body}`——body 是一整段 JSON，
@@ -1255,10 +1289,10 @@ fn github_error_text(code: u16, body: &str, authed: bool) -> String {
         .and_then(|v| v.get("message").and_then(Value::as_str).map(str::to_string))
         .unwrap_or_else(|| body.chars().take(200).collect());
     let hint = match code {
-        403 | 429 if authed => "（已带 token 仍被限流：等一分钟再试，或缩小查询范围）",
-        403 | 429 => "（匿名配额每分钟 10 次。在登录 shell 里 export GITHUB_TOKEN=<PAT> 后重启 App：配额到 30 次/分钟，code 搜索也才可用）",
+        403 | 429 if authed => "（已带 token 仍被限流：这是配额问题，换其他工具也读不到同一份数据——停止换路子、不要派后台任务重试，如实告诉用户稍后再试）",
+        403 | 429 => "（匿名配额已用尽：本机 gh 已登录时 App 会用 gh 的凭据；若仍匿名，可在登录 shell 里 export GITHUB_TOKEN=<PAT> 后重启 App。这是访问配额问题，换 deepwiki/网页/其他工具读不到同一份数据——停止换路子、不要派后台任务重试，如实告诉用户如何配置）",
         422 => "（GitHub 不接受这个查询：去掉特殊符号或过长的短语，search_type 用 repositories / code / issues 之一）",
-        401 => "（token 无效或已过期）",
+        401 => "（token 无效或已过期：重新 gh auth login，或更新 GITHUB_TOKEN 后重启 App；不要换路子重试）",
         _ => "",
     };
     format!("GitHub {code}: {message}{hint}")
@@ -1468,11 +1502,24 @@ async fn api_get_text(
         .map_err(|e| format!("{label} text: {e}"))
 }
 
+/// GitHub 的错误必须过 `github_error_text`：通用 `api_get_json` 把响应体原样拼进错误串，
+/// 403 时模型收到的是一整坨 JSON，既读不出"这是配额问题"，也不知道该怎么办，于是换路子、
+/// 派后台任务反复重试（2026-12-02 实测输入 token 堆到 26M）。这里自己发请求、自己映射错误，
+/// 不去改 `api_get_json`——它被 GitLab / Gitee / Codeberg 共用，改签名会牵连无关调用方。
 async fn github_get_json(c: &Client, url: &str) -> Result<Value, String> {
-    api_get_json(c, url, "GitHub", |req| {
-        github_auth_header(req.header("Accept", "application/vnd.github+json"))
-    })
-    .await
+    let authed = github_token().is_some();
+    let resp = github_auth_header(c.get(url).header("Accept", "application/vnd.github+json"))
+        .send()
+        .await
+        .map_err(|e| format!("GitHub: {e}"))?;
+    if !resp.status().is_success() {
+        let code = resp.status().as_u16();
+        let body = resp.text_capped().await.unwrap_or_default();
+        return Err(github_error_text(code, &body, authed));
+    }
+    resp.json_capped()
+        .await
+        .map_err(|e| format!("GitHub JSON: {e}"))
 }
 
 fn repo_reader_action(value: Option<String>) -> String {
