@@ -183,6 +183,22 @@ def test_real_graph_pullable_ids():
     assert ids == declared and ids, (ids, declared)
 
 
+def test_honesty_rules_have_one_canonical_home():
+    # 事故形状：同一条行为契约写在 truth_core 和 no_flattery 两处，改一处漏一处，
+    # 模型收到的两条副本一旦措辞分叉就不知道以哪条为准。真源只放 truth_core（图 core
+    # 里，所有模式都在场），no_flattery 只留一句指向；守卫钉住"只有一份完整规则"。
+    g, d = G.load_default_graph()
+    tc = open(os.path.join(d, "truth_core.txt"), encoding="utf-8").read()
+    nf = open(os.path.join(d, "no_flattery.txt"), encoding="utf-8").read()
+    for rule in ("Bad news goes first", "Partial work is not completion"):
+        assert rule in tc, rule  # canonical copy lives in the core module
+        assert rule not in nf, f"{rule} duplicated in no_flattery"
+    for mode in ("agent", "chat", "plan", "explorer", "reviewer"):
+        sys_txt, _ = G.build_system(g, mode, set(), None, d)
+        assert sys_txt.count("Bad news goes first") == 1, mode
+        assert sys_txt.count("Partial work is not completion") == 1, mode
+
+
 if __name__ == "__main__":
     fs = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     for f in fs:
