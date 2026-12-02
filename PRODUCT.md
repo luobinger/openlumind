@@ -4,4 +4,4 @@ OpenLumind 的正式桌面窗口是 `~/Applications/OpenLumind.app`。1.0 的核
 
 桌面壳负责本机能力和随包网关的生命周期，网关提供本地知识、工具和模型注册表。聊天的模型由用户在窗口里填地址与密钥，由客户端直连用户选定的云端模型；搜索和普通网页访问也由客户端自己出公网。
 
-发布入口是 `product/scripts/install_app.sh build`；正式界面由 `product/app/source-release` 源码编出，固定快照只留作历史基线、不进发布链。模型由用户在窗口里填，密钥只存本机；搜索和普通网页访问由客户端自己出公网。详细入口和迁移状态见 [INDEX.md](INDEX.md)。
+v1.0.0 基线是完整对齐 0.14.31、复刻完成度约 90% 的版本，界面和功能与图2一致。发布入口是 `product/scripts/install_app.sh build`：由 `prepare_dist.sh` 从固定快照 materialize 出完整前端 `product/app/dist`，再打进正式包；`source-release` 极简前端不进正式包。模型由用户在窗口里填，密钥只存本机；搜索和普通网页访问由客户端自己出公网。详细入口和基线状态见 [INDEX.md](INDEX.md)。

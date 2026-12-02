@@ -1,6 +1,6 @@
 # MANIFEST — 全量文件清单（自动生成，勿手改）
 
-> 生成 2026-12-03T07:27:11 · git 跟踪 **3445** 个文件 · 未跟踪/在办 **3** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
+> 生成 2026-12-03T07:57:07 · git 跟踪 **3452** 个文件 · 未跟踪/在办 **1** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
 
 
 ## A. 按目录分组（git 跟踪文件数 / 体量）
@@ -8,15 +8,16 @@
 | 目录 | 文件数 | 体积 |
 |---|---:|---:|
 | `.github` | 2 | 6 KiB |
+| `.mrdayone` | 6 | 37 KiB |
 | `.playwright-cli` | 24 | 18 KiB |
 | `design/README.md` | 1 | 1 KiB |
 | `design/architecture` | 11 | 71 KiB |
-| `design/development` | 12 | 70 KiB |
-| `design/ops` | 3 | 7 KiB |
-| `design/status` | 45 | 7244 KiB |
+| `design/development` | 12 | 71 KiB |
+| `design/ops` | 3 | 8 KiB |
+| `design/status` | 46 | 7255 KiB |
 | `product/.dockerignore` | 1 | 0 KiB |
 | `product/README.md` | 1 | 1 KiB |
-| `product/app` | 989 | 30138 KiB |
+| `product/app` | 989 | 30139 KiB |
 | `product/docker` | 2 | 1 KiB |
 | `product/ide` | 1 | 36 KiB |
 | `product/local_brain_gateway` | 1286 | 10755 KiB |
@@ -27,14 +28,14 @@
 | `product/runtime` | 2 | 1 KiB |
 | `product/scripts` | 30 | 129 KiB |
 | `product/server` | 669 | 15413 KiB |
-| `（根目录文件）` | 9 | 260 KiB |
+| `（根目录文件）` | 9 | 263 KiB |
 
 ## B. 按扩展名（git 跟踪）
 
 | 扩展名 | 数量 |
 |---|---:|
-| `.md` | 1120 |
-| `.py` | 336 |
+| `.md` | 1122 |
+| `.py` | 341 |
 | `.mjs` | 292 |
 | `.js` | 193 |
 | `.rs` | 176 |
@@ -100,6 +101,17 @@
      1340  .gitignore
 ```
 
+### .mrdayone/  (6 files)
+
+```
+     4674  .mrdayone/driver/browser-bridge-smoke.py
+     3773  .mrdayone/driver/model-discovery-preview.py
+     5064  .mrdayone/driver/source-chat-preview.py
+     6209  .mrdayone/driver/source-chat-smoke.py
+     3426  .mrdayone/driver/source-conversations-smoke.py
+    14996  .mrdayone/verify.md
+```
+
 ### .playwright-cli/  (24 files)
 
 ```
@@ -132,25 +144,25 @@
 ### INDEX.md/  (1 files)
 
 ```
-     2238  INDEX.md
+     2109  INDEX.md
 ```
 
 ### MANIFEST.md/  (1 files)
 
 ```
-   258668  MANIFEST.md
+   261773  MANIFEST.md
 ```
 
 ### PRODUCT.md/  (1 files)
 
 ```
-      944  PRODUCT.md
+     1090  PRODUCT.md
 ```
 
 ### README.md/  (1 files)
 
 ```
-     1336  README.md
+     1424  README.md
 ```
 
 ### build_app.sh/  (1 files)
@@ -159,10 +171,10 @@
       385  build_app.sh
 ```
 
-### design/  (72 files)
+### design/  (73 files)
 
 ```
-     1153  design/README.md
+     1093  design/README.md
     17281  design/architecture/OpenLumind客户端本地化与联网搜索执行方案.md
       780  design/architecture/OpenLumind浏览器桥.md
      6600  design/architecture/OpenLumind自定义模型模块设计.md
@@ -174,21 +186,21 @@
      7946  design/architecture/本地化客户端构建方案.md
      5373  design/architecture/知识检索注入+子代理提示词_实现方案.md
      2993  design/architecture/能做到多像_一致性边界.md
-     5148  design/development/01_架构与职责边界.md
-     7049  design/development/02_源码基线与构建运行.md
-     6676  design/development/03_本地网关与模型控制面.md
+     5383  design/development/01_架构与职责边界.md
+     7664  design/development/02_源码基线与构建运行.md
+     6631  design/development/03_本地网关与模型控制面.md
      5061  design/development/04_提示词工具知识注入.md
      8652  design/development/05_客户端执行面与浏览器桥.md
      5844  design/development/06_测试守卫与验收.md
      2751  design/development/07_分支提交与交付流程.md
      6547  design/development/08_安全边界与凭据.md
      4467  design/development/09_补丁迁移与开发路线.md
-    11811  design/development/10_OpenLumind_1.0.md
+    12004  design/development/10_OpenLumind_1.0.md
      3036  design/development/11_开发期快速迭代_提案.md
-     4410  design/development/README.md
-     2388  design/ops/OpenLumind本地化运行手册.md
-     2564  design/ops/交付说明_OpenLumind.md
-     2648  design/ops/发布与回滚清单.md
+     4723  design/development/README.md
+     2460  design/ops/OpenLumind本地化运行手册.md
+     2742  design/ops/交付说明_OpenLumind.md
+     2743  design/ops/发布与回滚清单.md
      2919  design/status/UI验收_20261201.md
      6286  design/status/evidence/agent_vs_project_prompt_skill_diff_2026-12-02.md
    541808  design/status/evidence/app_settings_20261201_round2.png
@@ -229,9 +241,10 @@
      3952  design/status/session_log_2026-12-02_技能清单注入.md
      3707  design/status/session_log_2026-12-02_整轮会话恢复.md
      4385  design/status/session_log_2026-12-02_模型拉取与开场图.md
+    10921  design/status/session_log_2026-12-02_独立构建与归档.md
     10659  design/status/window_acceptance_2026-12-01.md
-    42302  design/status/复刻进度总览.md
-     2704  design/status/构建与运行状态.md
+    42515  design/status/复刻进度总览.md
+     2873  design/status/构建与运行状态.md
     41200  design/status/模块缺口_状态与验证.md
      5067  design/status/运行态V3验证.md
 ```
@@ -1094,7 +1107,7 @@
     26742  product/app/test/skills.test.mjs
     10543  product/app/test/slash-menu.test.mjs
     17457  product/app/test/source-helper.test.mjs
-     6371  product/app/test/source-release-wiring.test.mjs
+     6422  product/app/test/source-release-wiring.test.mjs
     11425  product/app/test/stack-table.test.mjs
      8739  product/app/test/startup-and-input-latency.test.mjs
      5240  product/app/test/stop-when-done-and-drop-stale-plan.test.mjs
@@ -2906,7 +2919,7 @@
      3460  product/scripts/gen_manifest.py
      2709  product/scripts/gen_openlumind_extension.py
      2525  product/scripts/handoff_live_probe.py
-     8088  product/scripts/install_app.sh
+     7965  product/scripts/install_app.sh
       709  product/scripts/install_browser_bridge.py
      4713  product/scripts/isolate_identity.py
      2193  product/scripts/modelctl.py
@@ -3600,7 +3613,5 @@
 ## D. 未跟踪 / 在办（工作区存在但未版本化）
 
 ```
-      160  .mrdayone/
-    10921  design/status/session_log_2026-12-02_独立构建与归档.md
-     4217  design/status/session_log_2026-12-03_源码接管正式发布.md
+     3636  design/status/session_log_2026-12-03_界面基线校正.md
 ```
