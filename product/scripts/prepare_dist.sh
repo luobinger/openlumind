@@ -46,6 +46,15 @@ for name in names:
         sys.exit(f'layout-picker: missing or changed preview {name}')
 PY
 
+# 超级管理员的头像来自 /api/me 的 avatar 字段；前端按 /assets/superadmin-avatar.webp
+# 取它。只放在源码树、不拷进 dist 的话，打出来的包里账号下拉会退回首字母。
+SUPERADMIN_AVATAR="$PATCHES/superadmin-avatar.webp"
+[ -f "$SUPERADMIN_AVATAR" ] || die "missing superadmin avatar source: $SUPERADMIN_AVATAR"
+if [ "$MODE" = "apply" ]; then
+  cp "$SUPERADMIN_AVATAR" "$DIST/assets/superadmin-avatar.webp"
+fi
+cmp -s "$SUPERADMIN_AVATAR" "$DIST/assets/superadmin-avatar.webp" || die "dist superadmin avatar differs from source"
+
 if [ "$MODE" = "apply" ]; then
   say "1/4 MSE exemption list"
   OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_mse_exempt.py"
@@ -55,9 +64,11 @@ if [ "$MODE" = "apply" ]; then
   OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_brand_table.py" | tail -1
   say "managed model store"
   OPENLUMIND_DIST="$DIST" "$PY" "$ROOT/product/recon/managed_bootstrap/patch_managed_models.py"
-  say "4/4 bootstrap"
+  say "4/4 bootstrap + agentbar"
   cp "$PATCHES/ol_bootstrap.js" "$DIST/assets/ol_bootstrap.js"
+  cp "$PATCHES/ol_agentbar.js" "$DIST/assets/ol_agentbar.js"
   say "bootstrap copied ($(wc -c < "$DIST/assets/ol_bootstrap.js" | tr -d ' ') bytes)"
+  say "agentbar copied ($(wc -c < "$DIST/assets/ol_agentbar.js" | tr -d ' ') bytes)"
 fi
 
 say "verify"
@@ -70,9 +81,11 @@ grep -q 'e===\`/api/ide/assemble\`' "$I18N" || die "i18n chunk lacks the MSE exe
 OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_brand.py" --check >/dev/null || die "official brand still in dist text"
 # 3) brand in the obfuscator table
 OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_brand_table.py" --check >/dev/null || die "official brand still in the obfuscator string table"
-# 4) bootstrap: present, identical to source, parses
+# 4) bootstrap + agentbar: present, identical to source, parses
 cmp -s "$PATCHES/ol_bootstrap.js" "$DIST/assets/ol_bootstrap.js" || die "dist bootstrap differs from recon/frontend_extract/ol_bootstrap.js"
 node --check "$DIST/assets/ol_bootstrap.js" || die "bootstrap has a syntax error (this exact failure shipped once: H-0028)"
+cmp -s "$PATCHES/ol_agentbar.js" "$DIST/assets/ol_agentbar.js" || die "dist agentbar differs from recon/frontend_extract/ol_agentbar.js"
+node --check "$DIST/assets/ol_agentbar.js" || die "agentbar has a syntax error"
 # 6) 聊天媒体体积闸：大截图不压小，流式快照就会在 2MB 上限处把整张图换成
 #    「图片太大，重启后没有保留」，重启恢复后图永久丢失（2026-12-01 用户截图）。
 #    配额兜底同理：localStorage 镜像里的 base64 顶满 5MB 后，会话历史写不进去。
