@@ -1114,7 +1114,7 @@ impl RpcServer {
                     .ok_or_else(|| Error::Other(anyhow::anyhow!("Missing 'name'")))?;
                 let steps = params.get("steps").cloned().unwrap_or_else(|| serde_json::json!([]));
                 drop(agent);
-                let dir = recordings_dir();
+                let dir = recordings_dir()?;
                 std::fs::create_dir_all(&dir).ok();
                 let path = dir.join(format!("{}.json", sanitize_name(name)));
                 let doc = serde_json::json!({ "name": name, "steps": steps });
@@ -1125,7 +1125,7 @@ impl RpcServer {
             "recorder.list" => {
                 drop(agent);
                 let mut names = vec![];
-                if let Ok(rd) = std::fs::read_dir(recordings_dir()) {
+                if let Ok(rd) = std::fs::read_dir(recordings_dir()?) {
                     for e in rd.flatten() {
                         if let Some(n) = e.path().file_stem().and_then(|s| s.to_str()) { names.push(n.to_string()); }
                     }
@@ -1138,7 +1138,7 @@ impl RpcServer {
                 let steps: Vec<serde_json::Value> = if let Some(arr) = params.get("steps").and_then(|v| v.as_array()) {
                     arr.clone()
                 } else if let Some(name) = params.get("name").and_then(|v| v.as_str()) {
-                    let path = recordings_dir().join(format!("{}.json", sanitize_name(name)));
+                    let path = recordings_dir()?.join(format!("{}.json", sanitize_name(name)));
                     let data = std::fs::read_to_string(&path)
                         .map_err(|e| Error::Other(anyhow::anyhow!("load recording '{}' failed: {}", name, e)))?;
                     serde_json::from_str::<serde_json::Value>(&data).ok()
@@ -1646,10 +1646,9 @@ fn capture_json(
     v
 }
 
-/// 录制文件目录：~/.michael-automation/recordings/
-fn recordings_dir() -> std::path::PathBuf {
-    let home = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")).unwrap_or_else(|_| ".".into());
-    std::path::PathBuf::from(home).join(".michael-automation").join("recordings")
+/// 存、列、按名回放只认同一个 OpenLumind 目录，不探测旧产品录制。
+fn recordings_dir() -> std::io::Result<std::path::PathBuf> {
+    Ok(crate::profile_paths::automation_home()?.join("recordings"))
 }
 
 /// 清洗录制名为安全文件名（防路径穿越）。

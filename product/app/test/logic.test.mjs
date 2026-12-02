@@ -2274,6 +2274,9 @@ test("release infrastructure publishes signed updater artifacts through Michael'
       "local self-hosted build does not publish signed updater artifacts");
     assert.equal(TAURI_CONFIG.plugins.updater.endpoints[0], "https://openlumind.local/update");
     assert.ok(String(TAURI_CONFIG.plugins.updater.pubkey || "").length > 40);
+    assert.match(RELEASE_WORKFLOW, /^\s*run: bash product\/scripts\/install_app\.sh build --dmg$/m);
+    assert.doesNotMatch(RELEASE_WORKFLOW, /^\s*working-directory: product\/ide\b/m);
+    assert.match(RELEASE_WORKFLOW, /^\s*runs-on: macos-15$/m);
     return;
   }
   assert.equal(TAURI_CONFIG.bundle.createUpdaterArtifacts, true);
@@ -8295,7 +8298,7 @@ test("应用目录名只有一个真相——前后端、两个平台都指同�
    */
   assert.doesNotMatch(SRC, /\.michael-ide[\\/](npm-global|crash\.log|mcp\.json|skills)/,
     "前端还有地方指着旧的应用目录");
-  assert.match(SRC, /_michaelNpmPrefix = _isWin \? "%USERPROFILE%\\\\\.mrdayone\\\\npm-global" : "\$HOME\/\.mrdayone\/npm-global"/,
+  assert.match(SRC, /_michaelNpmPrefix = _isWin \? "%USERPROFILE%\\\\\.openlumind\\\\npm-global" : "\$HOME\/\.openlumind\/npm-global"/,
     "npm 全局前缀没跟上改名");
 
   const proc = readFileSync(join(HERE, "..", "src-tauri", "src", "process_util.rs"), "utf8");
@@ -8303,10 +8306,10 @@ test("应用目录名只有一个真相——前后端、两个平台都指同�
   assert.match(proc, /crate::mcp::app_dir_name\(\)/,
     "Windows 分支应当问同一个入口要目录名，而不是再写死一份");
 
-  // 唯一允许留旧名字的地方：搬迁用的那个常量。
-  const mcp = readFileSync(join(HERE, "..", "src-tauri", "src", "mcp.rs"), "utf8");
-  assert.match(mcp, /const LEGACY_APP_DIR_NAME: &str = "\.michael-ide";/,
-    "搬迁要认得老目录，这个常量不能删——删了老用户的东西就真的丢了");
+  // 旧工具数据不再自动搬迁；行为由 Rust 临时 HOME 回归覆盖。
+  const appDir = readFileSync(join(HERE, "..", "src-tauri", "src", "mcp.rs"), "utf8");
+  const nativeRoot = appDir.match(/const APP_DIR_NAME: &str = "([^"]+)";/)?.[1];
+  assert.equal(nativeRoot, ".openlumind", "npm 安装与 Rust 查找必须落在同一个私有根");
 });
 
 test("任务完成的提醒走系统通知，不在应用内弹卡片挡输入框", () => {

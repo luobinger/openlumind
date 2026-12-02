@@ -9,8 +9,6 @@ services:
     ports:
       - "127.0.0.1:8787:8787"
     environment:
-      PROMPTS_DIR: /app/prompts
-      KNOWLEDGE_DIR: /app/knowledge
       UPSTREAM_BASE: ${UPSTREAM_BASE:-http://host.docker.internal:3425/v1}
       UPSTREAM_KEY: ${UPSTREAM_KEY:-magpie}
       UPSTREAM_MODEL: ${UPSTREAM_MODEL:-grok/grok-4.7@500k}

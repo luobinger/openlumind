@@ -115,7 +115,10 @@ fn is_protected(path: &Path) -> bool {
         "session.json",
         ".mrdayone",
     ];
-    if NEVER.iter().any(|n| s.contains(n)) {
+    // 只认完整的目录名；应用标识 ai.openlumind 也会出现在可清理的缓存路径里。
+    if NEVER.iter().any(|n| s.contains(n))
+        || path.components().any(|part| part.as_os_str() == crate::mcp::app_dir_name())
+    {
         return true;
     }
     // Application Support 是数据目录，整个不参与清理。
@@ -495,6 +498,9 @@ mod tests {
         let skills = tmp.join("project/.mrdayone/skills");
         std::fs::create_dir_all(&skills).unwrap();
         made.push(skills);
+        let private = tmp.join(".openlumind/skills");
+        std::fs::create_dir_all(&private).unwrap();
+        made.push(private);
 
         let scope = CleanupScope { home: Some(tmp.clone()), identifier: "ai.openlumind" };
         for f in &made {

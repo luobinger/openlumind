@@ -10,7 +10,7 @@ def _read(path):
 
 def test_bootstrap_runs_before_main_and_rewrites_official_domains():
     idx = _read("app/dist/index.html")
-    boot = _read("recon/frontend_extract/ol_bootstrap.js")
+    boot = _read("release/frontend/ol_bootstrap.js")
     main = idx.find("/assets/main-")
     inject = idx.find("/assets/ol_bootstrap.js")
     assert 0 <= inject < main, "bootstrap must be injected before the main bundle"
@@ -35,7 +35,7 @@ def test_api_me_is_mse_exempt_so_custom_model_dialog_opens():
     fn = chunk[i:i+400]
     assert "`/api/me`" in fn, "gatewayFetch must send /api/me in plaintext (MSE exempt)"
     assert "`/api/ide/assemble`" in fn and "`/v1/models`" in fn, "prior exemptions must stay"
-    patch = _read("recon/frontend_extract/patch_mse_exempt.py")
+    patch = _read("release/frontend/patch_mse_exempt.py")
     assert "`||e===`/api/me`" in patch or "e===`/api/me`" in patch, \
         "repack script must re-apply the /api/me exemption on the next build"
 
@@ -48,8 +48,8 @@ def test_bootstrap_falls_back_for_api_me_so_custom_model_dialog_opens():
     """
     import subprocess
     # 新需求只允许精确本机 origin 兜底，旧 indexOf 会劫持外站同路径；验证真实调用而非钉住旧文本。
-    assert _read("recon/frontend_extract/ol_bootstrap.js") == _read("app/dist/assets/ol_bootstrap.js")
-    subprocess.run(["node", os.path.join(ROOT, "recon/managed_bootstrap/test_managed.cjs")], check=True)
+    assert _read("release/frontend/ol_bootstrap.js") == _read("app/dist/assets/ol_bootstrap.js")
+    subprocess.run(["node", os.path.join(ROOT, "release/managed_bootstrap/test_managed.cjs")], check=True)
 
 
 def test_gateway_full_prompts_and_local_skills():

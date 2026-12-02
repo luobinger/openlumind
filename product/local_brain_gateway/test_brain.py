@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-import os, sys, pathlib
-REPO = pathlib.Path(__file__).resolve().parent.parent / "sources" / "Devin-Desktop-0908" / "server"
-os.environ["PROMPTS_DIR"] = str(REPO / "prompts")
-os.environ["KNOWLEDGE_DIR"] = str(REPO / "knowledge")
+import os, sys
+os.environ.pop("PROMPTS_DIR", None)
+os.environ.pop("KNOWLEDGE_DIR", None)
 import brain, knowledge
 
 P = 0; F = 0
@@ -20,7 +19,7 @@ print("== 2. BM25 检索命中域 + 阈值 ==")
 for q, want in [("godot physics game loop","gaming"),
                 ("database selection postgres vs mysql","database"),
                 ("react hooks useEffect","web-frontend")]:
-    hits = idx.search(q, exclude="michael-design", top_k=3)
+    hits = idx.search(q, exclude=knowledge.GENERAL_EXCLUDE, top_k=3)
     ok(bool(hits) and hits[0]["domain"] == want and hits[0]["score"] >= 3.0,
        f"'{q}' -> {hits[0]['domain']} score={hits[0]['score']}")
 
@@ -110,7 +109,14 @@ out = brain.prepare(body, {"x-ide-mode":"agent","x-ide-semantic":"design"})
 sysc = out["messages"][0]["content"]
 ok("michael-design blueprint" in sysc, "design 任务注入 blueprint 块")
 ok("主蓝本" in sysc and "michael-design/" in sysc, "含主蓝本(michael-design)")
-ok("design_core" in sysc or "design_tokens" in sysc, "注入 design 模块(design_core/tokens)")
+# v3 has its own graph and does not emit the v2 module wrapper tags.
+# Check v2 against the bytes actually loaded by that mode without printing them.
+from unittest.mock import patch
+with patch.dict(os.environ, {"OPENLUMIND_PROMPT_GRAPH": "v2"}):
+    v2_system = brain.prepare({"messages": [{"role": "user", "content": "做个咖啡店官网"}]},
+                              {"x-ide-mode": "agent", "x-ide-semantic": "design"})["messages"][0]["content"]
+    ok("<design_core>" in v2_system and "<design_tokens>" in v2_system,
+       "v2 兼容装配确实注入设计模块")
 # 非 design 不应有设计块
 out2 = brain.prepare({"messages":[{"role":"user","content":"database selection postgres vs mysql"}]},
                      {"x-ide-mode":"agent","x-ide-semantic":"engineering"})

@@ -6,22 +6,17 @@ import os, json, pathlib, hashlib
 import knowledge as K
 import local_skills
 try:
-    import prompt_graph_v3 as _PG3  # 0.14.31 v3 prompt-graph engine (opt-in, see _v3_enabled)
+    import prompt_graph_v3 as _PG3  # 0.14.31 v3 prompt-graph engine
 except Exception:  # pragma: no cover
     _PG3 = None
 
 _HERE = pathlib.Path(__file__).resolve().parent
-# Keep full local snapshots working; a checkout without sources uses the MIT subset.
-_V2_ROOT = _HERE.parent / "sources" / "Devin-Desktop-0908" / "server"
-if not _V2_ROOT.is_dir():
-    _V2_ROOT = _HERE / "legacy_resources"
-_DEFAULT_PROMPTS = _V2_ROOT / "prompts"
-# 知识：优先用权威的 server 知识集（product/server/knowledge，26 域，含云端抓回、原先
-# 运行时没接的 mrdayone 手册 + office 模板目录）。只有该目录缺失（极简 checkout / MIT
-# 子集）时才退回 0908 快照或 legacy_resources —— 否则容器里 65 篇、仓库 69 篇、手册缺失
-# 三套口径并存，检索永远看不见后两者。
+# Match the frozen bundle's approved v2 inputs even if a developer has older snapshots nearby.
+_LEGACY_RESOURCES = _HERE / "legacy_resources"
+_DEFAULT_PROMPTS = _LEGACY_RESOURCES / "prompts"
+# 优先用和随包网关同源的完整知识集，避免旧语料使检索缺少手册及 office 模板。
 _SERVER_KNOWLEDGE = _HERE.parent / "server" / "knowledge"
-_DEFAULT_KNOWLEDGE = _SERVER_KNOWLEDGE if _SERVER_KNOWLEDGE.is_dir() else (_V2_ROOT / "knowledge")
+_DEFAULT_KNOWLEDGE = _SERVER_KNOWLEDGE if _SERVER_KNOWLEDGE.is_dir() else (_LEGACY_RESOURCES / "knowledge")
 PROMPTS_DIR = pathlib.Path(os.environ.get("PROMPTS_DIR", str(_DEFAULT_PROMPTS))).resolve()
 KNOWLEDGE_DIR = pathlib.Path(os.environ.get("KNOWLEDGE_DIR", str(_DEFAULT_KNOWLEDGE))).resolve()
 
@@ -43,10 +38,10 @@ for t in _TOOLS:
 VERSION = hashlib.sha256("".join(_load(n + ".txt") for n in PROMPT_NAMES).encode()).hexdigest()[:16]
 
 # ---------- v3 tool catalog (0.14.31 server/prompts/tools.json, 144) + prompts.rs policy ----------
-# The v2 path uses the 0908 tools.json (142). The v3 path must use the server's 144-tool
-# catalog and prompts.rs's exact allowed_static_tool policy (which deliberately does NOT
-# deny `automation`/`remote` in read-only modes, and DOES deny office_write/office_edit/
-# stop_demo/visual_explain). Kept separate so the default v2 path is untouched.
+# The v2 path uses the approved 0908 catalog (142). The v3 path uses the server's
+# 144-tool catalog and prompts.rs's exact allowed_static_tool policy (which deliberately
+# does NOT deny `automation`/`remote` in read-only modes, and DOES deny office_write/
+# office_edit/stop_demo/visual_explain).
 # v3 prompt/tools source: env override lets the frozen bundle point at its bundled
 # `prompts_v3/` (OPENLUMIND_PROMPTS_V3_DIR); dev falls back to product/server/prompts.
 _SERVER_PROMPTS = pathlib.Path(os.environ.get("OPENLUMIND_PROMPTS_V3_DIR") or (_HERE.parent / "server" / "prompts"))
@@ -86,10 +81,9 @@ def knowledge_index():
     if _KI is None: _KI = K.get(KNOWLEDGE_DIR)
     return _KI
 
-# ---------- v3 prompt-graph (0.14.31) opt-in ----------
-# OPENLUMIND_PROMPT_GRAPH=v3 switches system-prompt assembly to the v3 graph engine
-# (prompt_graph_v3.py, reads product/server/prompts). Default stays v2 so the running
-# product is unchanged until the v3 path is verified (Rust assemble_into as oracle).
+# ---------- v3 prompt-graph (0.14.31) ----------
+# The default v3 graph reads product/server/prompts in source mode; the legacy inputs
+# remain available when explicitly switching to v2 or when the v3 graph is unavailable.
 _V3_CACHE = {"loaded": False, "graph": None, "dir": None}
 def _v3_graph():
     if _PG3 is None: return None, None
@@ -466,7 +460,7 @@ def prepare(body, headers):
     mode = (headers.get("x-ide-mode") or "").strip() or "agent"
     sem = set(_names(headers.get("x-ide-semantic")))
     # Tool catalog + policy: v3 path uses the 0.14.31 server tools.json (144) + prompts.rs
-    # policy; default v2 keeps the 0908 catalog (142) + legacy policy.
+    # policy; v2 keeps the approved 0908 catalog (142) + legacy policy.
     _v3tools = _v3_enabled() and bool(TOOL_BY_NAME_V3)
     _tbn = TOOL_BY_NAME_V3 if _v3tools else TOOL_BY_NAME
     _pol = allowed_static_tool_v3 if _v3tools else allowed_static_tool

@@ -16,6 +16,9 @@
 // 就 throw，不会退化成「扫不到＝没泄漏」。
 import vm from "node:vm";
 
+// A small chunk may not reference assets at all. The build inserts this string into each table.
+export const BUNDLE_DECODE_CANARY = "openlumind-bundle-decode-check";
+
 const IDENT = String.raw`(?:_0x[0-9a-fA-F]+|[A-Za-z_$][\w$]*)`;
 
 // 从 `{` 起做配对扫描，跳过字符串/模板/正则里的花括号。
