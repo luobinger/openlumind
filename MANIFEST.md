@@ -1,6 +1,6 @@
 # MANIFEST — 全量文件清单（自动生成，勿手改）
 
-> 生成 2026-12-02T14:05:20 · git 跟踪 **4342** 个文件 · 未跟踪/在办 **3** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
+> 生成 2026-12-02T16:07:20 · git 跟踪 **4352** 个文件 · 未跟踪/在办 **1** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
 
 
 ## A. 按目录分组（git 跟踪文件数 / 体量）
@@ -12,34 +12,34 @@
 | `design/README.md` | 1 | 10 KiB |
 | `design/architecture` | 11 | 71 KiB |
 | `design/casebook` | 279 | 4076 KiB |
-| `design/development` | 12 | 61 KiB |
+| `design/development` | 12 | 66 KiB |
 | `design/ops` | 3 | 16 KiB |
 | `design/reverse` | 29 | 134 KiB |
-| `design/status` | 41 | 7222 KiB |
+| `design/status` | 44 | 7238 KiB |
 | `product/.dockerignore` | 1 | 0 KiB |
 | `product/README.md` | 1 | 4 KiB |
-| `product/app` | 977 | 30090 KiB |
+| `product/app` | 978 | 30108 KiB |
 | `product/docker` | 2 | 2 KiB |
 | `product/ide` | 1 | 36 KiB |
 | `product/local_brain_gateway` | 1286 | 10755 KiB |
 | `product/logo` | 111 | 8603 KiB |
 | `product/openlumind_browser` | 11 | 44 KiB |
 | `product/openlumind_core` | 5 | 25 KiB |
-| `product/recon` | 823 | 119833 KiB |
+| `product/recon` | 829 | 119864 KiB |
 | `product/runtime` | 2 | 1 KiB |
-| `product/scripts` | 37 | 145 KiB |
+| `product/scripts` | 37 | 148 KiB |
 | `product/server` | 669 | 15413 KiB |
 | `reference` | 5 | 281560 KiB |
-| `（根目录文件）` | 9 | 357 KiB |
+| `（根目录文件）` | 9 | 358 KiB |
 
 ## B. 按扩展名（git 跟踪）
 
 | 扩展名 | 数量 |
 |---|---:|
-| `.md` | 1291 |
-| `.js` | 573 |
-| `.py` | 353 |
-| `.mjs` | 286 |
+| `.md` | 1294 |
+| `.js` | 574 |
+| `.py` | 356 |
+| `.mjs` | 287 |
 | `.json` | 249 |
 | `.png` | 202 |
 | `.rs` | 175 |
@@ -50,7 +50,7 @@
 | `.sql` | 105 |
 | `.woff2` | 96 |
 | `(none)` | 85 |
-| `.css` | 52 |
+| `.css` | 53 |
 | `.sh` | 44 |
 | `.woff` | 40 |
 | `.ts` | 38 |
@@ -68,11 +68,11 @@
 | `.patch` | 4 |
 | `.ico` | 4 |
 | `.icns` | 3 |
+| `.cjs` | 3 |
 | `.example` | 3 |
 | `.jsonl` | 2 |
 | `.mirror` | 2 |
 | `.ps1` | 2 |
-| `.cjs` | 2 |
 | `.log` | 1 |
 | `.plist` | 1 |
 | `.rb` | 1 |
@@ -139,13 +139,13 @@
 ### INDEX.md/  (1 files)
 
 ```
-    26912  INDEX.md
+    27271  INDEX.md
 ```
 
 ### MANIFEST.md/  (1 files)
 
 ```
-   326075  MANIFEST.md
+   326711  MANIFEST.md
 ```
 
 ### PRODUCT.md/  (1 files)
@@ -166,7 +166,7 @@
       385  build_app.sh
 ```
 
-### design/  (376 files)
+### design/  (379 files)
 
 ```
     10248  design/README.md
@@ -464,8 +464,8 @@
      6643  design/development/02_源码基线与构建运行.md
      6220  design/development/03_本地网关与模型控制面.md
      5061  design/development/04_提示词工具知识注入.md
-     3858  design/development/05_客户端执行面与浏览器桥.md
-     3911  design/development/06_测试守卫与验收.md
+     6178  design/development/05_客户端执行面与浏览器桥.md
+     5844  design/development/06_测试守卫与验收.md
      2751  design/development/07_分支提交与交付流程.md
      6537  design/development/08_安全边界与凭据.md
      4387  design/development/09_补丁迁移与开发路线.md
@@ -537,11 +537,14 @@
      5050  design/status/session_log_2026-12-01_model_provisioning_and_mse_errors.md
      7821  design/status/session_log_2026-12-01_round2.md
      5170  design/status/session_log_2026-12-01_媒体与内存闸.md
+     7668  design/status/session_log_2026-12-02_GitHub凭据与会话断点.md
+     3633  design/status/session_log_2026-12-02_对话排版与强调色.md
      1817  design/status/session_log_2026-12-02_快速迭代.md
      3952  design/status/session_log_2026-12-02_技能清单注入.md
+     3707  design/status/session_log_2026-12-02_整轮会话恢复.md
      4385  design/status/session_log_2026-12-02_模型拉取与开场图.md
     10659  design/status/window_acceptance_2026-12-01.md
-    40134  design/status/复刻进度总览.md
+    40731  design/status/复刻进度总览.md
      2729  design/status/构建与运行状态.md
     41200  design/status/模块缺口_状态与验证.md
      5067  design/status/运行态V3验证.md
@@ -559,7 +562,7 @@
       262  openlumind.sh
 ```
 
-### product/  (3926 files)
+### product/  (3933 files)
 
 ```
       436  product/.dockerignore
@@ -807,7 +810,7 @@
     34082  product/app/src-tauri/src/capture.rs
     24999  product/app/src-tauri/src/cleanup.rs
      4167  product/app/src-tauri/src/content_length_frame.rs
-    83132  product/app/src-tauri/src/conversation_store.rs
+    97109  product/app/src-tauri/src/conversation_store.rs
     43763  product/app/src-tauri/src/db.rs
      9585  product/app/src-tauri/src/debug.rs
     26834  product/app/src-tauri/src/env_probe.rs
@@ -820,7 +823,7 @@
      9873  product/app/src-tauri/src/human_input.rs
     17674  product/app/src-tauri/src/image_location.rs
    284822  product/app/src-tauri/src/knowledge.rs
-    33366  product/app/src-tauri/src/lib.rs
+    33485  product/app/src-tauri/src/lib.rs
     11634  product/app/src-tauri/src/lint.rs
      8192  product/app/src-tauri/src/local_brain.rs
      5907  product/app/src-tauri/src/local_crypto.rs
@@ -1273,6 +1276,7 @@
      7284  product/app/test/gate-session.test.mjs
     29422  product/app/test/gate-tristate.test.mjs
      3898  product/app/test/gateway-inflight-not-rate-limit.test.mjs
+     4560  product/app/test/github-repo-credentials.test.mjs
      4725  product/app/test/growth-signals.test.mjs
      7534  product/app/test/harness-nudge-gate.test.mjs
      2739  product/app/test/harvested-subagent-report-must-reach-someone.test.mjs
@@ -3015,8 +3019,10 @@
     40372  product/recon/frontend_extract/layout-previews/ide-dark-zh-r1xpxnHp.webp
     46724  product/recon/frontend_extract/layout-previews/ide-light-en-Dt0vWMTC.webp
     45510  product/recon/frontend_extract/layout-previews/ide-light-zh-CFAJWdOk.webp
+     8794  product/recon/frontend_extract/ol-theme.css
      4966  product/recon/frontend_extract/ol_agentbar.js
     42629  product/recon/frontend_extract/ol_bootstrap.js
+     5216  product/recon/frontend_extract/ol_replay.js
      2119  product/recon/frontend_extract/out/assets/1password-DWNrG8Cw.png
     10331  product/recon/frontend_extract/out/assets/Anthropicons-Variable-cvFTkbeX.woff2
       114  product/recon/frontend_extract/out/assets/FusionPixel12-Proportional-zh_hans.subset-CNbwLDhG.woff2
@@ -3573,11 +3579,15 @@
      1487  product/recon/frontend_extract/out2/phantom-cursor.html
      2321  product/recon/frontend_extract/out2/session-popout.html
      1030  product/recon/frontend_extract/out2/teach-overlay.html
+     2461  product/recon/frontend_extract/patch_accent.py
      2601  product/recon/frontend_extract/patch_brand.py
      3754  product/recon/frontend_extract/patch_brand_table.py
       974  product/recon/frontend_extract/patch_mse_exempt.py
+     3861  product/recon/frontend_extract/patch_replay.py
     11856  product/recon/frontend_extract/superadmin-avatar.webp
      2148  product/recon/frontend_extract/test_agentbar.py
+     9132  product/recon/frontend_extract/test_replay.cjs
+     1831  product/recon/frontend_extract/test_replay_contract.py
      2083  product/recon/frontend_extract/unpack_final.py
      2745  product/recon/frontend_extract/unpack_tauri.py
      2760  product/recon/frontend_extract/unpack_v2.py
@@ -3808,7 +3818,7 @@
      4713  product/scripts/isolate_identity.py
      2193  product/scripts/modelctl.py
      3103  product/scripts/point_app_to_local.py
-     5888  product/scripts/prepare_dist.sh
+     8878  product/scripts/prepare_dist.sh
      4802  product/scripts/probe_cloud_content.py
      3410  product/scripts/probe_remote.py
      2666  product/scripts/prompt_v3_oracle/Cargo.lock
@@ -4510,6 +4520,4 @@
 
 ```
       128  .mrdayone/
-     7314  design/status/session_log_2026-12-02_GitHub凭据与会话断点.md
-     4560  product/app/test/github-repo-credentials.test.mjs
 ```

@@ -7,6 +7,8 @@
 
 ## 0. 30 秒速览
 
+- **2026-12-02 会话恢复修复**：[整轮会话恢复取证与验收](design/status/session_log_2026-12-02_整轮会话恢复.md)。实际 dist 的 rendered put/load 在壳缺失，重开退化成逐段回复；已补持久化、旧事件恢复及构建守卫，安装包重启验收通过。此前“根因待定/已排除壳”记录由本条纠正。
+
 - **项目**：OpenLumind。要看、要装的是 `~/Applications/OpenLumind.app`。开发改它这条线上的壳和网关，界面用现在这份 `product/app/dist`，不把 `product/app/src` 编进去。Mr. Day One 出大版本只用来挑值得借鉴的，写进这个包，不换它的安装包。1.0 范围以 [design/development/10_OpenLumind_1.0.md](design/development/10_OpenLumind_1.0.md) 为准。
 - **形态**：Tauri v2 桌面客户端（`product/app`）+ 本地「大脑」网关（`product/local_brain_gateway`，FastAPI，复刻云端 `assemble_into`）+ 逆向重建物与守卫测试（`product/recon`）。
 - **现状（覆盖度）**：125 个官方模块中 **V3=6 / V2=108 / V1=0 / CAP=11 / ???=0**，加权等价度 **85.8%**（矩阵由 `product/openlumind_core/recount.py` 从证据复算）。
