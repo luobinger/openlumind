@@ -21,3 +21,9 @@
 1.0 五步验收口径完成后，除已装包外又构建了一版正式 `1.0.0` release 包：三处版本均为 `1.0.0`，包内 `CFBundleShortVersionString` 同为 `1.0.0`，签名、网关资源和 12 张预览图全部通过；快进合并 `main` 前不替换当前安装。
 
 用户确认替换的上一版包在 `/Applications/OpenLumind.app`（`michael-ide` SHA-256 `1751de97…`）。安装后核对：bundle id `ai.openlumind`、签名 `Lumind Local Signing`、`codesign --verify --deep --strict` 通过；网关 `--check-resources` 返回 1345 文件 / 2046 知识块 / 142 工具；12 张预览图全部嵌入安装包的 `michael-ide`。从该路径启动后，进程 `65007` 在运行、`/health` 返回 `managed:true`、`status:ok`。旧版安装包里 0/12 张图，新版 12/12，两项修复同时生效。
+
+## 发布到 GitHub（独立快照）
+
+独立发布快照 `.mrdayone/outputs/openlumind-snapshot` 从 `d9aebd1` 更新到 `1.0.0` 并推送到 `https://github.com/luobinger/openlumind.git`。HTTPS 被本机代理拦（要用户名），改用 SSH remote `git@github.com:luobinger/openlumind.git`；远端 `main` 从 `4b81227` 快进到 `5d1166a`，只推快照自身两笔，不继承开发历史。快照是完全自包含的精简实现（网关 88 行改 135 行，非开发版 758 行的镜像），本次同步三处版本号、按快照风格移植的 `/api/byo/relay-fetch`（保留 HTTPS/路径白名单/令牌不透传/大小上限，不带捕获中间件）和 README 能力边界。
+
+用快照自身复验：`build_brain.py` 从快照源码构建出侧车（SHA-256 `be837a7c…`），`smoke_gateway.py` 全程通过（授权证明、401、空注册表、模型注册、JSON/SSE 转发、父进程关闭）；relay 五类安全边界（非 HTTPS、非模型路径、令牌透传、非 GET、无令牌 401）逐条通过。扫描快照 149 个受跟踪文件，`ai.rs:893` 的 "system prompt" 命中的是行为描述注释、不是提示词原文，属误报；提示词与工具目录本就返回空。本地开发仓库的 `main`/`feat` 合并在 `fbe3c78`，与快照是两条独立历史。

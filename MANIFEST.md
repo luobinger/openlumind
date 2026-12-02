@@ -1,6 +1,6 @@
 # MANIFEST — 全量文件清单（自动生成，勿手改）
 
-> 生成 2026-12-02T08:53:26 · git 跟踪 **4159** 个文件 · 未跟踪/在办 **1** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
+> 生成 2026-12-02T09:03:19 · git 跟踪 **4159** 个文件 · 未跟踪/在办 **1** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
 
 
 ## A. 按目录分组（git 跟踪文件数 / 体量）
@@ -15,7 +15,7 @@
 | `design/development` | 12 | 58 KiB |
 | `design/ops` | 3 | 16 KiB |
 | `design/reverse` | 29 | 134 KiB |
-| `design/status` | 35 | 7178 KiB |
+| `design/status` | 35 | 7179 KiB |
 | `product/.dockerignore` | 1 | 0 KiB |
 | `product/README.md` | 1 | 4 KiB |
 | `product/app` | 977 | 30086 KiB |
@@ -531,7 +531,7 @@
      7821  design/status/session_log_2026-12-01_round2.md
      5170  design/status/session_log_2026-12-01_媒体与内存闸.md
      1817  design/status/session_log_2026-12-02_快速迭代.md
-     3078  design/status/session_log_2026-12-02_模型拉取与开场图.md
+     4385  design/status/session_log_2026-12-02_模型拉取与开场图.md
     10659  design/status/window_acceptance_2026-12-01.md
     39882  design/status/复刻进度总览.md
      2729  design/status/构建与运行状态.md
