@@ -1,0 +1,199 @@
+{
+  "date": "2026-12-02",
+  "new_skills": [
+    {
+      "name": "algorithmic-art",
+      "status": "copied",
+      "files": 5,
+      "bytes": 60564,
+      "skill_md_sha": "3bc4092c0980"
+    },
+    {
+      "name": "animation",
+      "status": "copied",
+      "files": 7,
+      "bytes": 111951,
+      "skill_md_sha": "a579b4b8fd6a"
+    },
+    {
+      "name": "app-scripting",
+      "status": "copied",
+      "files": 11,
+      "bytes": 84316,
+      "skill_md_sha": "e10299788e8f"
+    },
+    {
+      "name": "audio",
+      "status": "copied",
+      "files": 5,
+      "bytes": 42554,
+      "skill_md_sha": "f207cdd4b8a4"
+    },
+    {
+      "name": "captae",
+      "status": "copied",
+      "files": 1,
+      "bytes": 9068,
+      "skill_md_sha": "f89eebca98db"
+    },
+    {
+      "name": "consolidate-memory",
+      "status": "copied",
+      "files": 3,
+      "bytes": 3131,
+      "skill_md_sha": "5e26807e9cd6"
+    },
+    {
+      "name": "evidence-gate",
+      "status": "copied",
+      "files": 3,
+      "bytes": 2776,
+      "skill_md_sha": "6d9540008d52"
+    },
+    {
+      "name": "explain-usage",
+      "status": "copied",
+      "files": 3,
+      "bytes": 2810,
+      "skill_md_sha": "e21267002341"
+    },
+    {
+      "name": "fewer-permission-prompts",
+      "status": "copied",
+      "files": 3,
+      "bytes": 3800,
+      "skill_md_sha": "7a830eb38fbd"
+    },
+    {
+      "name": "hooks",
+      "status": "copied",
+      "files": 3,
+      "bytes": 9003,
+      "skill_md_sha": "d3190dab04fe"
+    },
+    {
+      "name": "init",
+      "status": "copied",
+      "files": 3,
+      "bytes": 3332,
+      "skill_md_sha": "9238753f6505"
+    },
+    {
+      "name": "lesson-capture",
+      "status": "copied",
+      "files": 3,
+      "bytes": 3379,
+      "skill_md_sha": "7ad2c10b370e"
+    },
+    {
+      "name": "penetration-testing",
+      "status": "copied",
+      "files": 13,
+      "bytes": 565934,
+      "skill_md_sha": "38f65182529b"
+    },
+    {
+      "name": "remotion-best-practices",
+      "status": "copied",
+      "files": 90,
+      "bytes": 349503,
+      "skill_md_sha": "db0a72a3eb88"
+    },
+    {
+      "name": "reverse-engineering",
+      "status": "copied",
+      "files": 3,
+      "bytes": 12587,
+      "skill_md_sha": "5cd19c7fcb98"
+    },
+    {
+      "name": "security-review",
+      "status": "copied",
+      "files": 3,
+      "bytes": 4574,
+      "skill_md_sha": "578bf391bc86"
+    },
+    {
+      "name": "simplify",
+      "status": "copied",
+      "files": 3,
+      "bytes": 3806,
+      "skill_md_sha": "b9cef1eb2f3b"
+    },
+    {
+      "name": "slack-gif-creator",
+      "status": "copied",
+      "files": 8,
+      "bytes": 44474,
+      "skill_md_sha": "2efca615ce55"
+    }
+  ],
+  "appended_to_existing": [
+    {
+      "name": "blender",
+      "status": "appended",
+      "sha_before": "913c12ee2d16",
+      "sha_after": "5e41bf7f40ac",
+      "unique_lines": 35,
+      "unique_chars": 8011,
+      "sample": [
+        "description: Blender 5.2 for 3D models, animation and game assets through Blender's own tools (the official Blender Lab MCP, the server Claude's Blender connector runs) — works with no Blender window open (the IDE runs Blender in the background): build or fix a model step by step, look at it from four sides, animate it and look at the motion, look up the Blender 5 Python API; also convert to glb, decimate heavy meshes, and render an animated character into a 2D sprite sheet. Read before making, fixing or animating 3D models, or when a 2D game needs consistent animated characters.",
+        "# Blender",
+        "Reading this skill sets Blender up, all automatically: the IDE installs the official Blender 5.2 build the first time (Apple-silicon Mac, Linux and Windows — the portable build, no administrator rights; checked against the official SHA256), connects the **Blender tools** (Blender Lab's official MCP server), and installs the official add-on into the Blender(s) on this computer. The note at the top of this result says where `blender` is and where the tools act right now; you are notified when a background install finishes. Intel Macs have no Blender 5 build — say so and use the asset catalog instead.",
+        "**Where the tools act.** When the user has Blender open, the tools act on the scene in their window — the same as Claude's Blender connector. When they don't, the tools act on a Blender the IDE runs in the background: no window, but the scene stays between calls and every tool works except the screenshot ones. Every reply carries a `blender` field saying which one answered; if it changes mid-task, the scene you were working on is not the one in front of you — look before changing anything."
+      ]
+    },
+    {
+      "name": "docx",
+      "status": "appended",
+      "sha_before": "8017469ea95f",
+      "sha_after": "65712dacf3be",
+      "unique_lines": 3,
+      "unique_chars": 1954,
+      "sample": [
+        "description: \"Use this skill whenever the user wants to create, read, edit, or manipulate Word documents (.docx) or Word templates (.dotx). Triggers include: any mention of Microsoft Word Documents, such as 'Word doc', 'word document', '.docx', '.dotx', 'microsoft doc'. Also use when extracting or reorganizing content from .docx or .dotx files, inserting or replacing images in documents, find-and-replace in Word files, working with tracked changes or comments, or converting content into a polished Word document. If the user asks for a deliverable as a Word or .docx file (to download, email or print), use this skill. However, if they ask for a document, page, report, memo, or notes WITHOUT naming a file format and the session offers Claude's own dedicated document or page skill or connector, use that instead, even if they will email or print it. Do NOT use for PDFs, spreadsheets, Google Docs, or coding unrelated to document generation.\"",
+        "If you are about to make a new document and this session offers Claude's own docs (a Docs connector, docs skill or Docs artifact type), and the user has neither named Word/.docx/.dotx, asked for tracked changes, nor supplied a .docx/.dotx file to change or use as a template, make the document there instead. It exports to Word, PDF, Markdown or Google Docs, so needing a file to send, attach, upload, submit or print is no reason to make a Word file. A .docx/.dotx given only as source material does not count as supplied. This skill remains the right tool for producing, reading, editing, templating or converting Word files.",
+        "- **Headings:** style every level you use (`title`, `heading1`, `heading2`…) in `styles.default`: `heading1: { run: { font: \"Arial\", size: 32, bold: true }, paragraph: { spacing: { before: 240, after: 120 }, keepNext: true } }`. Every level needs its own font (even with a document default), `before` and `after` (even if 0) and `keepNext`: the built-in styles set none of them."
+      ]
+    },
+    {
+      "name": "pptx",
+      "status": "appended",
+      "sha_before": "a7ff03e2c85b",
+      "sha_after": "58a4829602d6",
+      "unique_lines": 37,
+      "unique_chars": 10405,
+      "sample": [
+        "description: \"Use this skill any time a .pptx or .potx file is involved in any way — as input, output, or both. This includes: creating slide decks, pitch decks, or presentations as PowerPoint (.pptx) files; reading, parsing, or extracting text from any .pptx or .potx file (even if the extracted content will be used elsewhere, like in an email, summary, or creating a different type of slide deck); editing, modifying, or updating existing presentations; combining or splitting slide files; working with templates (.potx), layouts, speaker notes, or comments. Trigger whenever the user asks for a PowerPoint or .pptx file, or references a .pptx or .potx filename, regardless of what they plan to do with the content afterward. However, when the user asks for a deck, slides, a slide deck, or a presentation without naming a file format, default to using a dedicated slide-deck artifact type or a separate slides skill if this session offers one; otherwise, use this skill.\"",
+        "If this session offers a dedicated slide-deck artifact type or a separate slides skill, and the user has neither asked for a PowerPoint/.pptx file nor supplied a .pptx/.potx file to edit, fill in, or convert, build the deck with that type or skill instead. A .pptx/.potx file given only as source material or as an example for a new deck (\"make another deck like this one\") does not count as supplied: read it with this skill, then build the new deck with that type or skill. This skill remains the right tool for producing .pptx files and for reading, editing, templating, or converting existing .pptx/.potx files.",
+        "| **Create** a new deck | Write a `pptxgenjs` script — see gotchas below — and build it as a [structured deck](#structured-decks) unless the user asks for a quick throwaway |",
+        "| **Read** content | `python scripts/slide_text.py deck.pptx` (one block per slide under `<!-- Slide number: N -->` markers); visual grid: `python scripts/thumbnail.py deck.pptx` |"
+      ]
+    },
+    {
+      "name": "threejs-game",
+      "status": "appended",
+      "sha_before": "d007be7a27e4",
+      "sha_after": "87c738fc5932",
+      "unique_lines": 1,
+      "unique_chars": 277,
+      "sample": [
+        "- Models and animations come as glTF/GLB: from the CC0 catalog (`lookup` source=game_assets — Quaternius and KayKit characters are rigged and animated), or modelled, rigged and animated in Blender (the `blender` skill) and exported as GLB. Not boxes standing in for characters."
+      ]
+    },
+    {
+      "name": "unreal",
+      "status": "appended",
+      "sha_before": "af5b30541581",
+      "sha_after": "822c82017120",
+      "unique_lines": 1,
+      "unique_chars": 254,
+      "sample": [
+        "- Photoscanned CC0 assets from `lookup` source=game_assets (Poly Haven models and textures, ambientCG materials) import into Unreal too (glTF / FBX); hero characters no library has are modelled in Blender (the `blender` skill) and imported as FBX / glTF."
+      ]
+    }
+  ],
+  "untouched": [
+    "ui-design"
+  ]
+}

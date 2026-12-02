@@ -1,6 +1,6 @@
 # MANIFEST — 全量文件清单（自动生成，勿手改）
 
-> 生成 2026-12-02T09:54:37 · git 跟踪 **4168** 个文件 · 未跟踪/在办 **1** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
+> 生成 2026-12-02T10:14:56 · git 跟踪 **4168** 个文件 · 未跟踪/在办 **21** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
 
 
 ## A. 按目录分组（git 跟踪文件数 / 体量）
@@ -21,7 +21,7 @@
 | `product/app` | 977 | 30086 KiB |
 | `product/docker` | 2 | 2 KiB |
 | `product/ide` | 1 | 36 KiB |
-| `product/local_brain_gateway` | 1116 | 9448 KiB |
+| `product/local_brain_gateway` | 1116 | 9469 KiB |
 | `product/logo` | 111 | 8603 KiB |
 | `product/openlumind_browser` | 11 | 44 KiB |
 | `product/openlumind_core` | 5 | 25 KiB |
@@ -30,7 +30,7 @@
 | `product/scripts` | 37 | 145 KiB |
 | `product/server` | 669 | 15412 KiB |
 | `reference` | 5 | 281560 KiB |
-| `（根目录文件）` | 9 | 338 KiB |
+| `（根目录文件）` | 9 | 339 KiB |
 
 ## B. 按扩展名（git 跟踪）
 
@@ -143,7 +143,7 @@
 ### MANIFEST.md/  (1 files)
 
 ```
-   307677  MANIFEST.md
+   308009  MANIFEST.md
 ```
 
 ### PRODUCT.md/  (1 files)
@@ -1570,7 +1570,7 @@
       137  product/local_brain_gateway/bundled_skills/ask-matt/agents/openai.yaml
       548  product/local_brain_gateway/bundled_skills/blender/.mrdayone-skill.json
      1065  product/local_brain_gateway/bundled_skills/blender/LICENSE
-     5171  product/local_brain_gateway/bundled_skills/blender/SKILL.md
+    13110  product/local_brain_gateway/bundled_skills/blender/SKILL.md
      4272  product/local_brain_gateway/bundled_skills/blender/scripts/_common.py
      1704  product/local_brain_gateway/bundled_skills/blender/scripts/export_glb.py
      1505  product/local_brain_gateway/bundled_skills/blender/scripts/inspect_model.py
@@ -1630,7 +1630,7 @@
      5254  product/local_brain_gateway/bundled_skills/display-glasses-with-jetpack-compose-glimmer/references/titlechip-source.md
       759  product/local_brain_gateway/bundled_skills/docx/.mrdayone-skill.json
      1467  product/local_brain_gateway/bundled_skills/docx/LICENSE.txt
-     6911  product/local_brain_gateway/bundled_skills/docx/SKILL.md
+     8344  product/local_brain_gateway/bundled_skills/docx/SKILL.md
         1  product/local_brain_gateway/bundled_skills/docx/scripts/__init__.py
      4051  product/local_brain_gateway/bundled_skills/docx/scripts/accept_changes.py
     14054  product/local_brain_gateway/bundled_skills/docx/scripts/comment.py
@@ -2105,7 +2105,7 @@
     17765  product/local_brain_gateway/bundled_skills/playwright-best-practices/testing-patterns/visual-regression.md
       715  product/local_brain_gateway/bundled_skills/pptx/.mrdayone-skill.json
      1467  product/local_brain_gateway/bundled_skills/pptx/LICENSE.txt
-    20796  product/local_brain_gateway/bundled_skills/pptx/SKILL.md
+    30750  product/local_brain_gateway/bundled_skills/pptx/SKILL.md
         0  product/local_brain_gateway/bundled_skills/pptx/scripts/__init__.py
     14537  product/local_brain_gateway/bundled_skills/pptx/scripts/add_slide.py
     10415  product/local_brain_gateway/bundled_skills/pptx/scripts/clean.py
@@ -2320,7 +2320,7 @@
       820  product/local_brain_gateway/bundled_skills/threejs-game/.mrdayone-skill.json
     11395  product/local_brain_gateway/bundled_skills/threejs-game/LICENSE
       883  product/local_brain_gateway/bundled_skills/threejs-game/NOTICE
-     1685  product/local_brain_gateway/bundled_skills/threejs-game/SKILL.md
+     2397  product/local_brain_gateway/bundled_skills/threejs-game/SKILL.md
      7133  product/local_brain_gateway/bundled_skills/threejs-game/references/threejs-gltf-loading/SKILL.md
      4580  product/local_brain_gateway/bundled_skills/threejs-game/references/threejs-gltf-loading/references/loaders-and-animation.md
      7289  product/local_brain_gateway/bundled_skills/threejs-game/references/threejs-materials-lighting/SKILL.md
@@ -2368,7 +2368,7 @@
       801  product/local_brain_gateway/bundled_skills/unreal/.mrdayone-skill.json
     11395  product/local_brain_gateway/bundled_skills/unreal/LICENSE
       883  product/local_brain_gateway/bundled_skills/unreal/NOTICE
-     4162  product/local_brain_gateway/bundled_skills/unreal/SKILL.md
+     4843  product/local_brain_gateway/bundled_skills/unreal/SKILL.md
       388  product/local_brain_gateway/bundled_skills/unreal/references/README.md
      6196  product/local_brain_gateway/bundled_skills/unreal/references/unreal-behavior-trees/SKILL.md
      3681  product/local_brain_gateway/bundled_skills/unreal/references/unreal-behavior-trees/references/custom-bttask.md
@@ -3569,7 +3569,7 @@
      2192  product/recon/skills2/SKILL_POLICY.md
     51209  product/recon/skills2/client_skill_manifest.json
      2751  product/recon/skills2/test_bundled_skills.py
-     3484  product/recon/skills2/test_skill_inventory.py
+     3659  product/recon/skills2/test_skill_inventory.py
      1098  product/recon/static_site/static_site.py
      1331  product/recon/static_site/test_static_site.py
      6159  product/recon/store2/store2.py
@@ -4334,4 +4334,24 @@
 
 ```
       128  .mrdayone/
+     6286  design/status/evidence/agent_vs_project_prompt_skill_diff_2026-12-02.md
+    10147  design/status/evidence/skill_increment_manifest.json
+      192  product/local_brain_gateway/bundled_skills/algorithmic-art/
+      192  product/local_brain_gateway/bundled_skills/animation/
+      256  product/local_brain_gateway/bundled_skills/app-scripting/
+      192  product/local_brain_gateway/bundled_skills/audio/
+       96  product/local_brain_gateway/bundled_skills/captae/
+      160  product/local_brain_gateway/bundled_skills/consolidate-memory/
+      160  product/local_brain_gateway/bundled_skills/evidence-gate/
+      160  product/local_brain_gateway/bundled_skills/explain-usage/
+      160  product/local_brain_gateway/bundled_skills/fewer-permission-prompts/
+      160  product/local_brain_gateway/bundled_skills/hooks/
+      160  product/local_brain_gateway/bundled_skills/init/
+      160  product/local_brain_gateway/bundled_skills/lesson-capture/
+      224  product/local_brain_gateway/bundled_skills/penetration-testing/
+      512  product/local_brain_gateway/bundled_skills/remotion-best-practices/
+      160  product/local_brain_gateway/bundled_skills/reverse-engineering/
+      160  product/local_brain_gateway/bundled_skills/security-review/
+      160  product/local_brain_gateway/bundled_skills/simplify/
+      224  product/local_brain_gateway/bundled_skills/slack-gif-creator/
 ```
