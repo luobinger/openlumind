@@ -67,6 +67,34 @@ ok("read_file" in names and "list_dir" in names, "x-ide-tools 注入 read_file/l
 rf = [t for t in out["tools"] if (t.get('function',t)).get('name')=='read_file'][0]
 ok(len((rf.get('function',rf).get('description') or ''))>50, "空描述 read_file 被回填完整描述")
 
+print("== 6b. 技能清单进 system prompt（read_skill 的契约） ==")
+# 这条断言钉的是「工具存在但没人把清单放进 system prompt」这个缺陷：read_skill
+# 的描述承诺清单在里面，模型缺了它只能猜技能名。断言走 prepare 的真实装配，
+# 而不是去查 brain.py 里有没有 import local_skills。
+cat = brain.skills_catalog_block()
+ok(cat is not None and "available skills" in cat, "技能目录块生成(name: description)")
+_live = brain.local_skills.list_skills()
+_names = [s["name"] for s in _live if s.get("name")]
+body = {"messages":[{"role":"user","content":"用 blender 做个模型"}]}
+out = brain.prepare(body, {"x-ide-mode":"agent"})
+sysc = out["messages"][0]["content"] or ""
+ok("available skills" in sysc, "agent system 含技能清单")
+ok(all(n in sysc for n in _names), f"system 列出全部 {len(_names)} 个已安装技能名")
+ab = brain.prepare_anthropic({"messages":[{"role":"user","content":"hi"}]}, {"x-ide-mode":"agent"})
+ok("available skills" in (ab.get("system") or ""), "anthropic system 含技能清单")
+# 空目录时不注入：把模块级目录指到空临时目录，防止以后有人把空清单也塞进去白占字节。
+import tempfile
+with tempfile.TemporaryDirectory() as empty:
+    old = brain.local_skills.BUNDLED_SKILLS_DIR, brain.local_skills.SKILLS_DIR
+    brain.local_skills.BUNDLED_SKILLS_DIR = empty
+    brain.local_skills.SKILLS_DIR = empty
+    try:
+        ok(brain.skills_catalog_block() is None, "空技能目录不生成目录块")
+        o = brain.prepare({"messages":[{"role":"user","content":"hi"}]}, {"x-ide-mode":"agent"})
+        ok("available skills" not in (o["messages"][0].get("content") or ""), "空技能目录时 system 不占字节")
+    finally:
+        brain.local_skills.BUNDLED_SKILLS_DIR, brain.local_skills.SKILLS_DIR = old
+
 print("== 7. zh_terms 中文扩展 ==")
 import knowledge as _K
 ok(_K.expand_query("玻璃拟态").find("glassmorphism")>=0, "expand: 玻璃拟态->glassmorphism")
