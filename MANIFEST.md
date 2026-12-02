@@ -1,6 +1,6 @@
 # MANIFEST — 全量文件清单（自动生成，勿手改）
 
-> 生成 2026-12-02T09:48:58 · git 跟踪 **4161** 个文件 · 未跟踪/在办 **3** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
+> 生成 2026-12-02T09:54:37 · git 跟踪 **4168** 个文件 · 未跟踪/在办 **1** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
 
 
 ## A. 按目录分组（git 跟踪文件数 / 体量）
@@ -15,7 +15,7 @@
 | `design/development` | 12 | 59 KiB |
 | `design/ops` | 3 | 16 KiB |
 | `design/reverse` | 29 | 134 KiB |
-| `design/status` | 36 | 7183 KiB |
+| `design/status` | 37 | 7192 KiB |
 | `product/.dockerignore` | 1 | 0 KiB |
 | `product/README.md` | 1 | 4 KiB |
 | `product/app` | 977 | 30086 KiB |
@@ -25,7 +25,7 @@
 | `product/logo` | 111 | 8603 KiB |
 | `product/openlumind_browser` | 11 | 44 KiB |
 | `product/openlumind_core` | 5 | 25 KiB |
-| `product/recon` | 817 | 119796 KiB |
+| `product/recon` | 823 | 119832 KiB |
 | `product/runtime` | 2 | 1 KiB |
 | `product/scripts` | 37 | 145 KiB |
 | `product/server` | 669 | 15412 KiB |
@@ -36,11 +36,11 @@
 
 | 扩展名 | 数量 |
 |---|---:|
-| `.md` | 1177 |
+| `.md` | 1178 |
 | `.js` | 570 |
-| `.py` | 336 |
+| `.py` | 339 |
 | `.mjs` | 285 |
-| `.json` | 226 |
+| `.json` | 229 |
 | `.png` | 202 |
 | `.rs` | 175 |
 | `.svg` | 168 |
@@ -143,7 +143,7 @@
 ### MANIFEST.md/  (1 files)
 
 ```
-   307566  MANIFEST.md
+   307677  MANIFEST.md
 ```
 
 ### PRODUCT.md/  (1 files)
@@ -164,7 +164,7 @@
       385  build_app.sh
 ```
 
-### design/  (371 files)
+### design/  (372 files)
 
 ```
     10248  design/README.md
@@ -515,6 +515,7 @@
       171  design/status/evidence/decode_devices_tokens.txt
      2379  design/status/evidence/decode_devices_window.json
      2626  design/status/evidence/deployed_gateway_smoke_20261201.md
+     8722  design/status/evidence/skill_decision_compare_2026-12-02.md
      2849  design/status/evidence/stream_local_model_20261201.txt
      6916  design/status/handoff_2026-11-30_OpenLumind.md
      3174  design/status/handoff_2026-11-30_goal85.md
@@ -552,7 +553,7 @@
       262  openlumind.sh
 ```
 
-### product/  (3750 files)
+### product/  (3756 files)
 
 ```
       436  product/.dockerignore
@@ -3559,6 +3560,12 @@
      2191  product/recon/secret_vault/test_secret_vault.py
      2443  product/recon/shell_env/shell_env.py
      2640  product/recon/shell_env/test_shell_env.py
+     9249  product/recon/skill_compare/compare_decisions.py
+     8895  product/recon/skill_compare/compare_skills.py
+     5425  product/recon/skill_compare/decision_compare_capture.json
+     2006  product/recon/skill_compare/sample_decisions.json
+     4733  product/recon/skill_compare/sample_decisions.py
+     6248  product/recon/skill_compare/skill_compare_capture.json
      2192  product/recon/skills2/SKILL_POLICY.md
     51209  product/recon/skills2/client_skill_manifest.json
      2751  product/recon/skills2/test_bundled_skills.py
@@ -4327,6 +4334,4 @@
 
 ```
       128  .mrdayone/
-     8366  design/status/evidence/skill_decision_compare_2026-12-02.md
-      256  product/recon/skill_compare/
 ```
