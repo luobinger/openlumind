@@ -19,10 +19,12 @@ if [ ! -d app/dist ]; then
 else
   EXCLUDE_DIRS="mse gap_v2batch clipboard secret_vault system_control browser_v3"
 fi
-EXCLUDE_FILES="recon/browser_ext/test_openlumind_native_host.py"
+# Historical evidence checks are archived separately from these product regressions.
+ARCHIVE_DIRS="cloudbaseline toolscatalog2 recount2"
+EXCLUDE_FILES="recon/browser_ext/test_openlumind_native_host.py recon/skills2/test_skill_inventory.py"
 
 included() {
-  case " $EXCLUDE_DIRS " in *" $1 "*) return 1 ;; esac
+  case " $EXCLUDE_DIRS $ARCHIVE_DIRS " in *" $1 "*) return 1 ;; esac
   return 0
 }
 
@@ -34,7 +36,10 @@ if [ "${1:-}" = "--list" ]; then
     included "$d" && echo "  recon/$d"
   done
   echo "excluded (need a live service): $EXCLUDE_DIRS"
+  echo "excluded archived evidence: $ARCHIVE_DIRS"
   echo "excluded file: $EXCLUDE_FILES"
+  echo '  openlumind_browser/test_native_host.py (isolated local protocol)'
+  if [ -d app/dist ]; then printf '%s\n' '  release/frontend' '  release/managed_bootstrap'; fi
   exit 0
 fi
 
@@ -53,7 +58,11 @@ while IFS= read -r f; do
   [ -z "$verdict" ] && verdict="(no verdict; rc=$rc)"
   printf "%-52s %s\n" "$f" "$verdict"
   tot=$((tot+n)); files=$((files+1))
-done < <(ls recon/*/test_*.py local_brain_gateway/test_lc1.py 2>/dev/null | sort)
+done < <(
+  ls recon/*/test_*.py local_brain_gateway/test_lc1.py local_brain_gateway/test_brain.py \
+    openlumind_browser/test_native_host.py 2>/dev/null
+  if [ -d app/dist ]; then ls release/*/test_*.py; fi
+)
 
 node_test=recon/browser_ext/mock_harness.mjs
 node_log=$(node "$node_test" 2>&1); node_rc=$?

@@ -13,7 +13,9 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
+from pathlib import Path
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))          # product/
@@ -70,6 +72,21 @@ def test_missing_bootstrap_is_repaired_by_apply():
     assert os.path.exists(boot), "apply did not restore the bootstrap"
 
 
+def test_missing_model_store_tag_fails_check():
+    """A shipped model can look saved while its managed store never ran."""
+    with tempfile.TemporaryDirectory(prefix="openlumind-model-store-test-") as tmp:
+        dist = Path(tmp) / "dist"
+        shutil.copytree(DIST, dist, symlinks=True)
+        index = dist / "index.html"
+        html = index.read_text(encoding="utf-8")
+        tag = '<script src="/assets/ol_model_store.js"></script>'
+        assert html.count(tag) == 1
+        index.write_text(html.replace(tag, "", 1), encoding="utf-8")
+        result = _run("--check", dist=dist)
+        assert result.returncode != 0
+        assert "published model store must load once before bootstrap" in result.stderr
+
+
 def test_broken_bootstrap_syntax_fails_check():
     """The 2026-11-30 incident: a parse error silently disabled the whole script."""
     dist = _copy_dist()
@@ -93,6 +110,33 @@ def test_unpatched_table_fails_check():
         fh.write("\n// Mr. Day One\n")
     r = _run("--check", dist=dist)
     assert r.returncode != 0, "prepared check accepted an asset carrying the brand"
+
+
+def test_custom_destination_cannot_replace_user_directory():
+    """A mistyped OPENLUMIND_DIST must not erase an existing non-build directory."""
+    with tempfile.TemporaryDirectory(prefix="openlumind-output-test-") as tmp:
+        sentinel = Path(tmp) / "keep.txt"
+        sentinel.write_text("keep")
+        result = _run(dist=tmp)
+        assert result.returncode != 0 and "nonempty unowned directory" in result.stderr
+        assert sentinel.read_text() == "keep"
+
+
+def test_failed_freeze_keeps_the_previous_snapshot():
+    """Rejecting an input symlink must not truncate the last valid release ZIP."""
+    with tempfile.TemporaryDirectory(prefix="openlumind-snapshot-test-") as tmp:
+        scratch = Path(tmp)
+        release = Path(ROOT) / "release"
+        module = scratch / "frontend_snapshot.py"
+        shutil.copy2(release / module.name, module)
+        for name in ("frontend-baseline.zip", "frontend-baseline.sha256"):
+            shutil.copy2(release / name, scratch / name)
+        fresh = scratch / "frontend"
+        subprocess.run([sys.executable, module, "materialize", fresh], check=True)
+        (fresh / "not-a-release-link").symlink_to("index.html")
+        result = subprocess.run([sys.executable, module, "freeze", fresh], capture_output=True, text=True)
+        assert result.returncode != 0 and "unexpected symbolic link" in result.stderr
+        subprocess.run([sys.executable, module, "materialize", scratch / "rebuilt"], check=True)
 
 
 if __name__ == "__main__":

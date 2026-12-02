@@ -191,21 +191,9 @@ fn with_extension_policy(
 fn profile_dir(profile: BrowserProfile) -> Result<std::path::PathBuf> {
     let dir = match profile {
         BrowserProfile::Isolated => std::env::temp_dir()
-            .join(format!("rust_automation_browser_{}", std::process::id())),
-        // 固定路径：跨进程、跨重启都是同一个，登录一次长期有效。
-        BrowserProfile::Session => {
-            // Windows 上没有 HOME，只有 USERPROFILE。原来硬回落到 "/tmp"，
-            // 在 Windows 上就成了当前盘根下的 C:\tmp——一个多半不存在、
-            // 也不属于这个用户的目录。于是"登录一次长期有效"这个承诺在 Windows 上
-            // 要么创建失败、要么每次落在别处，而回执照旧那么说。
-            let home = std::env::var("HOME")
-                .or_else(|_| std::env::var("USERPROFILE"))
-                .map(std::path::PathBuf::from)
-                // 两个都没有才退到系统临时目录——那是**平台正确**的临时目录，
-                // 不是写死的 /tmp。这时候会话不再跨重启，但至少能建出来。
-                .unwrap_or_else(|_| std::env::temp_dir());
-            home.join(".mrday-browser-session")
-        }
+            .join(format!("openlumind-automation-browser-{}", std::process::id())),
+        // 固定路径：跨进程、跨重启保留的是 OpenLumind 自己的登录态。
+        BrowserProfile::Session => crate::profile_paths::automation_home()?.join("browser-session"),
     };
     std::fs::create_dir_all(&dir)?;
     Ok(dir)
@@ -796,31 +784,79 @@ impl BrowserAutomation {
 #[cfg(test)]
 mod profile_tests {
     use super::{profile_dir, BrowserProfile};
+    use crate::{RpcRequest, RpcServer};
+    use serde_json::json;
+    use std::{env, fs, path::PathBuf, process};
 
-    /// 两种身份必须落到不同目录，而且持久那个不能在临时目录里。
-    ///
-    /// 这条守的是「登录一次长期有效」。持久 profile 一旦被指到 /tmp 或带上进程号，
-    /// 用户登录完关掉就没了——而失败方式是安静的：下次照样能起浏览器，只是又变回未登录，
-    /// 模型会以为"这网站需要登录"，其实是身份被丢了。
+    /// 改名若只接上其中一条路径，可能仍会打开旧登录态、列出旧录制，或保存后无法按名回放。
     #[test]
-    fn 两种身份落在不同目录且持久那个真的持久() {
-        let isolated = profile_dir(BrowserProfile::Isolated).expect("isolated");
-        let session = profile_dir(BrowserProfile::Session).expect("session");
-        assert_ne!(isolated, session, "两种身份不能共用目录");
+    fn automation_profiles_and_recordings_are_private() {
+        const CHECK_ROOT: &str = "OPENLUMIND_TEST_EXPECTED_AUTOMATION_HOME";
+        if let Some(root) = env::var_os(CHECK_ROOT) {
+            let root = PathBuf::from(root);
+            let isolated = profile_dir(BrowserProfile::Isolated).unwrap();
+            assert_eq!(
+                isolated,
+                env::temp_dir().join(format!("openlumind-automation-browser-{}", process::id()))
+            );
+            fs::remove_dir(&isolated).unwrap();
+            let session = profile_dir(BrowserProfile::Session).unwrap();
+            assert_eq!(session, root.join("browser-session"));
+            assert!(session.is_dir());
+            assert!(!session.join("old-profile").exists());
 
-        let tmp = std::env::temp_dir();
-        assert!(isolated.starts_with(&tmp), "隔离身份就该在临时目录里：{isolated:?}");
-        assert!(
-            !session.starts_with(&tmp),
-            "持久身份不能放临时目录，否则登录态随时会被清掉：{session:?}"
-        );
-        let s = session.to_string_lossy();
-        assert!(
-            !s.contains(&std::process::id().to_string()),
-            "持久身份的路径里不能有进程号，否则每次启动都是新身份：{s}"
-        );
-        // 同一种身份重复取必须是同一个目录
-        assert_eq!(session, profile_dir(BrowserProfile::Session).expect("session again"));
+            let server = RpcServer::new(0).unwrap();
+            let rpc = |method: &str, params| {
+                server.handle_request(RpcRequest {
+                    jsonrpc: "2.0".into(),
+                    method: method.into(),
+                    params,
+                    id: Some(json!(1)),
+                })
+            };
+            assert_eq!(
+                rpc("recorder.list", json!({})).result.unwrap(),
+                json!({"recordings": []})
+            );
+            assert!(rpc("recorder.replay", json!({"name": "old-recording"})).error.is_some());
+            let saved = rpc("recorder.save", json!({"name": "new-recording", "steps": []}))
+                .result.unwrap();
+            let expected = root.join("recordings/new-recording.json");
+            assert_eq!(saved["path"], expected.to_string_lossy().as_ref());
+            assert!(expected.is_file());
+            assert_eq!(
+                rpc("recorder.list", json!({})).result.unwrap(),
+                json!({"recordings": ["new-recording"]})
+            );
+            let replayed = rpc("recorder.replay", json!({"name": "new-recording"})).result.unwrap();
+            assert_eq!(replayed["replayed"], 0);
+            return;
+        }
+
+        // 子进程独占测试环境，不能改并行测试进程的 HOME，更不能接触真实用户目录。
+        let temp = env::temp_dir().join(format!("openlumind-automation-path-test-{}", process::id()));
+        let home = temp.join("home");
+        fs::create_dir_all(home.join(".mrday-browser-session/old-profile")).unwrap();
+        let old_recordings = home.join(".michael-automation/recordings");
+        fs::create_dir_all(&old_recordings).unwrap();
+        fs::write(old_recordings.join("old-recording.json"), br#"{"steps": []}"#).unwrap();
+
+        let exe = env::current_exe().unwrap();
+        let home_var = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+        let mut test = process::Command::new(exe);
+        test.args(["--exact", "browser::profile_tests::automation_profiles_and_recordings_are_private"])
+            .env(home_var, &home);
+        let default = test.env_remove("OPENLUMIND_AUTOMATION_HOME")
+            .env(CHECK_ROOT, home.join(".openlumind/automation")).output().unwrap();
+        let overridden = temp.join("overridden");
+        let override_result = test.env("OPENLUMIND_AUTOMATION_HOME", &overridden)
+            .env(CHECK_ROOT, &overridden).output().unwrap();
+        fs::remove_dir_all(&temp).unwrap();
+
+        for result in [default, override_result] {
+            let stdout = String::from_utf8_lossy(&result.stdout);
+            assert!(result.status.success() && stdout.contains("1 passed"), "{stdout}");
+        }
     }
 }
 

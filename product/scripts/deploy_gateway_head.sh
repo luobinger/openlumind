@@ -4,8 +4,7 @@
 #
 # Why a worktree: the Docker build context is ./product; building from the working
 # tree would include whatever is uncommitted (e.g. parallel in-progress edits). A
-# clean `git worktree` at HEAD builds exactly the committed code. `product/sources/`
-# is gitignored, so we copy just the two dirs the Dockerfile needs (prompts/knowledge).
+# clean `git worktree` at HEAD builds only committed code and its tracked gateway resources.
 #
 # What it does: backup current :latest → build :latest from HEAD worktree →
 #   recreate the compose service from that image (--no-build) → wait /health.
@@ -23,9 +22,6 @@ trap cleanup EXIT
 
 echo "[1/5] worktree @ HEAD ($(git rev-parse --short HEAD)) -> $WT"
 git worktree add --detach "$WT" HEAD >/dev/null
-mkdir -p "$WT/product/sources/Devin-Desktop-0908/server"
-cp -R product/sources/Devin-Desktop-0908/server/prompts   "$WT/product/sources/Devin-Desktop-0908/server/"
-cp -R product/sources/Devin-Desktop-0908/server/knowledge "$WT/product/sources/Devin-Desktop-0908/server/"
 
 echo "[2/5] backup current :latest"
 if docker image inspect openlumind-local-brain:latest >/dev/null 2>&1; then

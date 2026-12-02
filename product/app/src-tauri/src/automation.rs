@@ -190,8 +190,10 @@ async fn ensure_server() -> Result<(), String> {
                     .to_string()
             })?;
             let mut command = crate::process_util::command(bin.to_string_lossy().as_ref());
+            // 给随包侧车固定 OpenLumind 的目录，不继承从外层进程传入的侧车目录。
             command
                 .arg(PORT.to_string())
+                .env("OPENLUMIND_AUTOMATION_HOME", crate::mcp::app_dir()?.join("automation"))
                 .env("MICHAEL_AUTOMATION_TOKEN", AUTOMATION_TOKEN.as_str())
                 .env("PATH", crate::process_util::augmented_path(None));
             // 两套浏览器自动化必须用**同一个**浏览器。

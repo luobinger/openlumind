@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 import os, json, threading, time, socket, pathlib, sys
-REPO = pathlib.Path(__file__).resolve().parent.parent / "sources" / "Devin-Desktop-0908" / "server"
-os.environ["PROMPTS_DIR"] = str(REPO / "prompts")
-os.environ["KNOWLEDGE_DIR"] = str(REPO / "knowledge")
+os.environ.pop("PROMPTS_DIR", None)
+os.environ.pop("KNOWLEDGE_DIR", None)
 os.environ["UPSTREAM_BASE"] = "http://127.0.0.1:9911/v1"
 os.environ["UPSTREAM_KEY"] = "testkey"
 os.environ["UPSTREAM_MODEL"] = "mock-model"

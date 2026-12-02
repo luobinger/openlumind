@@ -4,6 +4,7 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import JavaScriptObfuscator from "javascript-obfuscator";
 import { stripToolIp } from "./build/strip-tool-ip.mjs";
+import { BUNDLE_DECODE_CANARY } from "./build/bundle-strings.mjs";
 import { stripToolGuidesPlugin } from "./build/strip-tool-guides-plugin.mjs";
 
 // Build-time IP strip: blank tool DESCRIPTION text in `_buildAgentToolSchemas` so the
@@ -73,6 +74,7 @@ const obfuscatorOptions = {
   stringArray: true,
   stringArrayEncoding: ["base64"],
   stringArrayThreshold: 0.75,
+  forceTransformStrings: [`^${BUNDLE_DECODE_CANARY}$`],
   // splitStrings OFF: it splits EVERY string literal into concatenated chunks —
   // including the emitted dynamic-import chunk paths (`import("assets/x.js")`) — which
   // turns them into computed specifiers the bundler can't resolve → dead app in Tauri.
@@ -145,7 +147,9 @@ function obfuscateAppChunks() {
         // dead app. Convert the STATIC (no ${…}) ones to plain strings first; then the
         // reservedStrings patterns (^\./ , \.js$) protect them through obfuscation.
         src = src.replace(/import\(`([^`$]+)`\)/g, 'import("$1")');
-        const out = JavaScriptObfuscator.obfuscate(src, obfuscatorOptions).getObfuscatedCode();
+        const out = JavaScriptObfuscator.obfuscate(
+          `${src}\n;void ${JSON.stringify(BUNDLE_DECODE_CANARY)};`, obfuscatorOptions,
+        ).getObfuscatedCode();
         if (!/_0x[0-9a-f]/.test(out)) {
           throw new Error(`[obfuscate] ${fileName}: obfuscation produced no markers — refusing to ship an unobfuscated bundle.`);
         }
@@ -304,7 +308,8 @@ export default defineConfig({
   },
   build: {
     target: "es2022",
-    outDir: "dist",
+    // Tauri embeds dist; only the release preparation script should write it.
+    outDir: "dist-src",
     emptyOutDir: true,
     // Monaco's core (editor.api) is an inherently large, unsplittable vendor
     // chunk (~2.3 MB). Size the threshold to clear it while still flagging any

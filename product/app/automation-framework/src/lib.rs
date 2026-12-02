@@ -37,6 +37,7 @@ pub mod recorder;
 pub mod agent;
 pub mod rpc;
 pub mod task;
+mod profile_paths;
 
 #[cfg(feature = "server")]
 pub mod http_server;

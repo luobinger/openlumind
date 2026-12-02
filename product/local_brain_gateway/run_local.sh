@@ -3,8 +3,8 @@
 set -eu
 cd "$(dirname "$0")"
 umask 077
-# brain.py selects checkout-relative prompts and the current product/server/knowledge;
-# leave PROMPTS_DIR and KNOWLEDGE_DIR unset unless the caller overrides them.
+# brain.py uses legacy_resources/prompts and prefers product/server/knowledge.
+# Leave PROMPTS_DIR and KNOWLEDGE_DIR unset unless the caller overrides them.
 export OPENLUMIND_APPDATA="${OPENLUMIND_APPDATA:-$HOME/Library/Application Support/ai.openlumind.dev}"
 export OPENLUMIND_SKILLS_DIR="${OPENLUMIND_SKILLS_DIR:-$OPENLUMIND_APPDATA/custom-skills}"
 export HOST=127.0.0.1

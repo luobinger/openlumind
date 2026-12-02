@@ -71346,7 +71346,7 @@ const _isWin = typeof navigator !== "undefined" && navigator.platform && navigat
 // 屏幕也没清。六个注入点共用这一个值。
 const _clearCmd = () => (_shellKind() === "cmd" ? "cls" : "clear");
 // 和后端 augmented_path 里那份必须是同一个目录，否则 npm 装到 A、找的时候查 B。
-const _michaelNpmPrefix = _isWin ? "%USERPROFILE%\\.mrdayone\\npm-global" : "$HOME/.mrdayone/npm-global";
+const _michaelNpmPrefix = _isWin ? "%USERPROFILE%\\.openlumind\\npm-global" : "$HOME/.openlumind/npm-global";
 const _nodeDebugAdapterBin = "js-debug-adapter-stdio";
 
 function dirname(path) {

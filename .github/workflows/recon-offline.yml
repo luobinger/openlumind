@@ -1,10 +1,7 @@
-name: recon offline suite
+name: OpenLumind offline checks
 
-# The 125-module reconstruction ships with a guard suite (product/recon). Most of
-# it is pure logic and must stay green on every push; the rest needs a live
-# gateway, a running app, Chrome's native-messaging manifest, Keychain or the
-# pasteboard, which CI cannot provide. `run_offline.sh` is the boundary, and it
-# prints that boundary whenever it runs.
+# Run local product checks without the historical evidence, model credentials,
+# a running desktop app, or browser and OS permissions.
 on:
   push:
     paths:
@@ -15,8 +12,12 @@ on:
       - "product/server/src/prompt_modules.rs"
       - "product/server/prompts/**"
       - "product/openlumind_browser/extension/background.js"
-      - "product/app/dist/assets/ol_bootstrap.js"
-      - "product/recon/frontend_extract/ol_bootstrap.js"
+      - "product/release/**"
+      - "product/app/src-tauri/**"
+      - "product/app/package.json"
+      - "product/app/pnpm-lock.yaml"
+      - "product/app/pnpm-workspace.yaml"
+      - "product/server/knowledge/**"
       - ".github/workflows/recon-offline.yml"
   pull_request:
   workflow_dispatch:
@@ -37,7 +38,13 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "26.13.0"
+
+      - name: Install locked desktop test dependencies
+        working-directory: product/app
+        run: |
+          npm install -g pnpm@12.15.0
+          pnpm install --frozen-lockfile
 
       - name: create gateway venv
         run: |
@@ -48,5 +55,8 @@ jobs:
       - name: build Rust prompt parity oracle
         run: cargo build --locked --release --manifest-path product/scripts/prompt_v3_oracle/Cargo.toml
 
-      - name: offline recon suite
+      - name: Prepare pinned OpenLumind frontend
+        run: bash product/scripts/prepare_dist.sh
+
+      - name: Offline product checks
         run: bash product/recon/run_offline.sh

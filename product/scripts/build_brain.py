@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""构建 macOS arm64 网关；资源 ZIP 可交给没有 product/sources 的 CI 重建。
+"""从校验过的仓库资源构建 macOS arm64 网关；也可导入或导出固定资源 ZIP。
 
 先安装 brain-build-requirements.txt；默认输出为 Tauri externalBin 的目标命名。
 """
@@ -21,7 +21,7 @@ import zipfile
 
 PRODUCT = Path(__file__).resolve().parents[1]
 GATEWAY = PRODUCT / "local_brain_gateway"
-WORK = PRODUCT / "recon" / "runtime_bundle" / ".build"
+WORK = PRODUCT / "app" / "target" / "brain-build"
 OUTPUT = PRODUCT / "app" / "src-tauri" / "binaries"
 NAME = "openlumind-brain-aarch64-apple-darwin"
 

@@ -25,7 +25,7 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))          # product/
-SRC = os.path.join(ROOT, "recon", "frontend_extract", "ol_bootstrap.js")
+SRC = os.path.join(ROOT, "release", "frontend", "ol_bootstrap.js")
 DIST = os.path.join(ROOT, "app", "dist", "assets", "ol_bootstrap.js")
 INDEX = os.path.join(ROOT, "app", "dist", "index.html")
 
@@ -69,6 +69,7 @@ const localStorage = {
   get length() { return store.size; },
 };
 const seenInvokes = [];
+if (scenario === 'legacy-probe') store.set('ol_probe', '1');
 if (scenario === 'quota') {
   // ~4.4 MB used of a 5 MiB quota: a big user blob + a stale telemetry queue
   store.set('michael-ide.chat-sessions.closed', 'x'.repeat(2100000));
@@ -134,6 +135,8 @@ vm.runInContext(src, win, { filename: 'ol_bootstrap.js' });
   const r = await win.__TAURI_INTERNALS__.invoke('http_request', { url: 'http://127.0.0.1:8787/api/desktop/worklog' });
   out.ok = r.ok;
   out.status = r.status;
+  out.probeActive = typeof win.__olProbeRec === 'function';
+  out.probeLog = localStorage.getItem('ol_probe_log');
   out.queue = localStorage.getItem('michael-ide.work-log.queue');
   out.samples = localStorage.getItem('michael-ide.net-samples');
   out.userBlob = (localStorage.getItem('michael-ide.chat-sessions.closed') || '').length;
@@ -169,6 +172,15 @@ def test_bootstrap_behaves_in_stubbed_webview():
     assert out["status"] == 201 and out["ok"] is True, out
 
 
+
+
+def test_legacy_probe_switch_no_longer_intercepts_runtime():
+    """An old local setting must not enable historical response recording."""
+    r = _run_harness('legacy-probe')
+    assert r.returncode == 0, r.stderr.strip()[:400]
+    out = json.loads(r.stdout.strip().splitlines()[-1])
+    assert out['status'] == 201 and out['ok'] is True
+    assert not out['probeActive'] and out['probeLog'] is None, 'legacy probe is still active'
 
 
 def test_window_title_rebranded_before_ipc():

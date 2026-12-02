@@ -5,7 +5,7 @@
       "32": "icons/32.png"
     },
     "default_popup": "popup.html",
-    "default_title": "Mr. Day One"
+    "default_title": "OpenLumind Browser"
   },
   "background": {
     "service_worker": "background.js"
