@@ -1,6 +1,6 @@
 # MANIFEST — 全量文件清单（自动生成，勿手改）
 
-> 生成 2026-12-01T19:46:55 · git 跟踪 **4140** 个文件 · 未跟踪/在办 **2** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
+> 生成 2026-12-02T08:36:20 · git 跟踪 **4144** 个文件 · 未跟踪/在办 **5** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
 
 
 ## A. 按目录分组（git 跟踪文件数 / 体量）
@@ -12,31 +12,31 @@
 | `design/README.md` | 1 | 10 KiB |
 | `design/architecture` | 11 | 71 KiB |
 | `design/casebook` | 279 | 4076 KiB |
-| `design/development` | 11 | 49 KiB |
+| `design/development` | 12 | 58 KiB |
 | `design/ops` | 3 | 16 KiB |
 | `design/reverse` | 29 | 134 KiB |
-| `design/status` | 31 | 7156 KiB |
+| `design/status` | 34 | 7175 KiB |
 | `product/.dockerignore` | 1 | 0 KiB |
 | `product/README.md` | 1 | 4 KiB |
-| `product/app` | 977 | 30083 KiB |
+| `product/app` | 977 | 30086 KiB |
 | `product/docker` | 2 | 2 KiB |
 | `product/ide` | 1 | 36 KiB |
-| `product/local_brain_gateway` | 1116 | 9442 KiB |
+| `product/local_brain_gateway` | 1116 | 9445 KiB |
 | `product/logo` | 111 | 8603 KiB |
 | `product/openlumind_browser` | 11 | 44 KiB |
 | `product/openlumind_core` | 5 | 25 KiB |
-| `product/recon` | 802 | 119183 KiB |
+| `product/recon` | 802 | 119189 KiB |
 | `product/runtime` | 2 | 1 KiB |
-| `product/scripts` | 37 | 136 KiB |
+| `product/scripts` | 37 | 144 KiB |
 | `product/server` | 669 | 15412 KiB |
 | `reference` | 5 | 281560 KiB |
-| `（根目录文件）` | 9 | 335 KiB |
+| `（根目录文件）` | 9 | 337 KiB |
 
 ## B. 按扩展名（git 跟踪）
 
 | 扩展名 | 数量 |
 |---|---:|
-| `.md` | 1171 |
+| `.md` | 1175 |
 | `.js` | 570 |
 | `.py` | 335 |
 | `.mjs` | 284 |
@@ -136,13 +136,13 @@
 ### INDEX.md/  (1 files)
 
 ```
-    24534  INDEX.md
+    26406  INDEX.md
 ```
 
 ### MANIFEST.md/  (1 files)
 
 ```
-   305906  MANIFEST.md
+   306172  MANIFEST.md
 ```
 
 ### PRODUCT.md/  (1 files)
@@ -163,10 +163,10 @@
       385  build_app.sh
 ```
 
-### design/  (365 files)
+### design/  (369 files)
 
 ```
-    10064  design/README.md
+    10248  design/README.md
     17281  design/architecture/OpenLumind客户端本地化与联网搜索执行方案.md
       780  design/architecture/OpenLumind浏览器桥.md
      6600  design/architecture/OpenLumind自定义模型模块设计.md
@@ -458,7 +458,7 @@
      3164  design/casebook/triage/snapshot.py
      8844  design/casebook/triage/snapshots/snap-0.14.31.json
      4923  design/development/01_架构与职责边界.md
-     6626  design/development/02_源码基线与构建运行.md
+     6643  design/development/02_源码基线与构建运行.md
      6220  design/development/03_本地网关与模型控制面.md
      4335  design/development/04_提示词工具知识注入.md
      3858  design/development/05_客户端执行面与浏览器桥.md
@@ -466,8 +466,9 @@
      2751  design/development/07_分支提交与交付流程.md
      4142  design/development/08_安全边界与凭据.md
      4387  design/development/09_补丁迁移与开发路线.md
-     4844  design/development/10_OpenLumind_1.0.md
-     4280  design/development/README.md
+    10818  design/development/10_OpenLumind_1.0.md
+     3036  design/development/11_开发期快速迭代_提案.md
+     4464  design/development/README.md
      5985  design/ops/OpenLumind本地化运行手册.md
      7382  design/ops/交付说明_OpenLumind.md
      3198  design/ops/发布与回滚清单.md
@@ -519,6 +520,7 @@
      7371  design/status/handoff_2026-12-01_local-client-runtime.md
      1651  design/status/handoff_逆向.md
     10884  design/status/session_log_2026-11-30_OpenLumind.md
+    10446  design/status/session_log_2026-12-01_1.0五步验收.md
     11571  design/status/session_log_2026-12-01_OpenLumind.md
     10832  design/status/session_log_2026-12-01_content_audit_to_rebuild.md
      7566  design/status/session_log_2026-12-01_defect_fixes.md
@@ -526,8 +528,10 @@
      6982  design/status/session_log_2026-12-01_knowledge_wiring.md
      5050  design/status/session_log_2026-12-01_model_provisioning_and_mse_errors.md
      7821  design/status/session_log_2026-12-01_round2.md
+     5170  design/status/session_log_2026-12-01_媒体与内存闸.md
+     1817  design/status/session_log_2026-12-02_快速迭代.md
     10659  design/status/window_acceptance_2026-12-01.md
-    37911  design/status/复刻进度总览.md
+    39882  design/status/复刻进度总览.md
      2729  design/status/构建与运行状态.md
     41200  design/status/模块缺口_状态与验证.md
      5067  design/status/运行态V3验证.md
@@ -791,7 +795,7 @@
     20469  product/app/src-tauri/src/automation.rs
    208598  product/app/src-tauri/src/browser.rs
     34082  product/app/src-tauri/src/capture.rs
-    21707  product/app/src-tauri/src/cleanup.rs
+    24999  product/app/src-tauri/src/cleanup.rs
      4167  product/app/src-tauri/src/content_length_frame.rs
     83132  product/app/src-tauri/src/conversation_store.rs
     43763  product/app/src-tauri/src/db.rs
@@ -806,7 +810,7 @@
      9873  product/app/src-tauri/src/human_input.rs
     17674  product/app/src-tauri/src/image_location.rs
    281653  product/app/src-tauri/src/knowledge.rs
-    33902  product/app/src-tauri/src/lib.rs
+    33366  product/app/src-tauri/src/lib.rs
     11634  product/app/src-tauri/src/lint.rs
      8192  product/app/src-tauri/src/local_brain.rs
      5907  product/app/src-tauri/src/local_crypto.rs
@@ -821,7 +825,7 @@
    130540  product/app/src-tauri/src/office_xlsx.rs
     15283  product/app/src-tauri/src/openlumind_agent.rs
      9522  product/app/src-tauri/src/openlumind_browser.rs
-     7924  product/app/src-tauri/src/openlumind_compat.rs
+     9033  product/app/src-tauri/src/openlumind_compat.rs
      5630  product/app/src-tauri/src/openlumind_ext.rs
      4520  product/app/src-tauri/src/openlumind_ext2.rs
      2888  product/app/src-tauri/src/openlumind_ext3.rs
@@ -2593,7 +2597,7 @@
      6367  product/local_brain_gateway/credentials.py
      4809  product/local_brain_gateway/e2e_test.py
      3803  product/local_brain_gateway/frozen_entry.py
-    33446  product/local_brain_gateway/gateway.py
+    36328  product/local_brain_gateway/gateway.py
      5567  product/local_brain_gateway/knowledge.py
     14284  product/local_brain_gateway/lc1.py
      6979  product/local_brain_gateway/lc1tool.py
@@ -2638,7 +2642,7 @@
      6289  product/local_brain_gateway/mse_server.py
     18064  product/local_brain_gateway/prompt_graph_v3.py
        43  product/local_brain_gateway/requirements.txt
-     1750  product/local_brain_gateway/run_local.sh
+     1175  product/local_brain_gateway/run_local.sh
      3192  product/local_brain_gateway/runtime.py
      2235  product/local_brain_gateway/smoke_local.py
      8319  product/local_brain_gateway/test_brain.py
@@ -2820,7 +2824,7 @@
      2111  product/recon/final2/test_final2.py
      1314  product/recon/frontend_extract/README.md
      4978  product/recon/frontend_extract/ol_agentbar.js
-    41850  product/recon/frontend_extract/ol_bootstrap.js
+    42618  product/recon/frontend_extract/ol_bootstrap.js
      2119  product/recon/frontend_extract/out/assets/1password-DWNrG8Cw.png
     10331  product/recon/frontend_extract/out/assets/Anthropicons-Variable-cvFTkbeX.woff2
       114  product/recon/frontend_extract/out/assets/FusionPixel12-Proportional-zh_hans.subset-CNbwLDhG.woff2
@@ -3451,10 +3455,10 @@
      3317  product/recon/knowledge2/test_knowledge_endpoint.py
      4299  product/recon/knowledge2/test_knowledge_wiring.py
     11127  product/recon/localapi2/test_local_api_shapes.py
-     4473  product/recon/managed_bootstrap/bundle_store.cjs
+     5373  product/recon/managed_bootstrap/bundle_store.cjs
      3525  product/recon/managed_bootstrap/patch_managed_models.py
-     1166  product/recon/managed_bootstrap/test_bundle_store.py
-    12068  product/recon/managed_bootstrap/test_managed.cjs
+     1542  product/recon/managed_bootstrap/test_bundle_store.py
+    12420  product/recon/managed_bootstrap/test_managed.cjs
      6660  product/recon/media2/media2.py
      3265  product/recon/media2/test_media2.py
      5384  product/recon/mirror2/mirror2.py
@@ -3532,7 +3536,7 @@
      5510  product/recon/runtime_auth/test_runtime_auth.py
        26  product/recon/runtime_bundle/.gitignore
      6845  product/recon/runtime_bundle/smoke_frozen.py
-     4891  product/recon/runtime_bundle/test_resources.py
+     8074  product/recon/runtime_bundle/test_resources.py
      3731  product/recon/secret_vault/secret_vault.py
      2191  product/recon/secret_vault/test_secret_vault.py
      2443  product/recon/shell_env/shell_env.py
@@ -3584,7 +3588,7 @@
      1410  product/scripts/browser_ctl.py
      6012  product/scripts/browser_v3_evidence.py
      4531  product/scripts/browser_v3_roundtrip.py
-    11053  product/scripts/build_brain.py
+    17160  product/scripts/build_brain.py
      2597  product/scripts/build_source_frontend.sh
      3415  product/scripts/chrome_ext_load.py
      6450  product/scripts/client_state.py
@@ -3598,12 +3602,12 @@
      2709  product/scripts/gen_openlumind_extension.py
      2525  product/scripts/handoff_live_probe.py
      5758  product/scripts/import_cloud_knowledge.py
-     3416  product/scripts/install_app.sh
+     4606  product/scripts/install_app.sh
      1909  product/scripts/install_browser_bridge.py
      4713  product/scripts/isolate_identity.py
      2193  product/scripts/modelctl.py
      3103  product/scripts/point_app_to_local.py
-     4025  product/scripts/prepare_dist.sh
+     4934  product/scripts/prepare_dist.sh
      4802  product/scripts/probe_cloud_content.py
      3410  product/scripts/probe_remote.py
      2666  product/scripts/prompt_v3_oracle/Cargo.lock
@@ -4305,5 +4309,8 @@
 
 ```
       128  .mrdayone/
-     5170  design/status/session_log_2026-12-01_媒体与内存闸.md
+     2315  design/status/session_log_2026-12-02_模型拉取与开场图.md
+      448  product/recon/frontend_extract/layout-previews/
+     1377  product/recon/managed_bootstrap/release_discovery.mjs
+     4883  product/recon/managed_bootstrap/test_relay_discovery.py
 ```
