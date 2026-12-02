@@ -25,23 +25,22 @@ function stripComments(code) {
 }
 
 const installScript = readFileSync(new URL("../scripts/install_app.sh", root), "utf8");
-const releaseConf = readFileSync(new URL("src-tauri/tauri.release-source.conf.json", root), "utf8");
 const code = stripComments(source);
 
-test("正式发布链从源码前端打包，不再 materialize 固定快照", () => {
+test("正式发布链使用完整前端基线，不被极简源码前端替换", () => {
   const build = installScript.match(/^  build\)\n([\s\S]*?)^    ;;\n/m);
   assert.ok(build, "找不到 install_app.sh 的 build 分支");
-  assert.match(build[1], /vite build --config source-release\/vite\.config\.js/,
-    "build 没有从 source-release 编前端，正式窗口会退回旧界面");
-  assert.doesNotMatch(build[1], /prepare_dist\.sh/,
-    "build 又调用了 prepare_dist，正式窗口会重新被固定快照接管");
-  assert.match(build[1], /tauri\.release-source\.conf\.json/,
-    "build 没用源码发布配置打包");
-  const conf = JSON.parse(releaseConf);
-  assert.match(conf.build.frontendDist, /dist-release-source/,
-    "发布配置的前端目录不是源码构建产物");
+  assert.match(build[1], /prepare_dist\.sh/,
+    "build 没有 materialize 完整前端，正式窗口会退回空壳或极简界面");
+  assert.doesNotMatch(build[1], /vite build --config source-release\/vite\.config\.js/,
+    "build 用了 source-release 极简前端，正式窗口会失去完整 IDE 界面（图1问题）");
+  assert.doesNotMatch(build[1], /tauri\.release-source\.conf\.json/,
+    "build 用了源码候选配置，正式窗口会失去完整前端");
+  assert.match(build[1], /tauri\.browser-bridge\.conf\.json/,
+    "build 没带浏览器桥配置，侧车和扩展资源会丢失");
+  const bridge = JSON.parse(readFileSync(new URL("src-tauri/tauri.browser-bridge.conf.json", root), "utf8"));
   for (const bin of ["automation-server", "openlumind-brain", "openlumind-browser-host"]) {
-    assert.ok(JSON.stringify(conf).includes(bin), `发布配置丢了侧车 ${bin}，浏览器桥或网关会缺失`);
+    assert.ok(JSON.stringify(bridge).includes(bin), `发布配置丢了侧车 ${bin}，浏览器桥或网关会缺失`);
   }
 });
 

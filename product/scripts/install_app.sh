@@ -72,10 +72,9 @@ case "${1:-verify}" in
       uv venv --managed-python --python 3.12 "$BUILD_ENV"
     fi
     uv pip sync --python "$BUILD_ENV/bin/python" "$ROOT/product/scripts/brain-build-requirements.txt"
-    # 正式窗口的前端来自维护中的源码（source-release），不再 materialize 固定快照。
-    # 源码先编到 dist-release-source；tauri.release-source.conf.json 的 frontendDist 指向它。
-    ( cd "$APP_DIR" && pnpm exec vite build --config source-release/vite.config.js )
-    node --check "$APP_DIR/dist-release-source/assets/"$(ls "$APP_DIR/dist-release-source/assets" | grep '^index-.*\.js$' | head -1)
+    # 正式基线是完整对齐 0.14.31 的前端（约 90% 复刻完成度）：prepare_dist 从固定快照
+    # 生成 app/dist 并接入维护模块，界面与图2一致。不要用 source-release 的极简前端替换它。
+    OPENLUMIND_PYTHON="$BUILD_ENV/bin/python" bash "$ROOT/product/scripts/prepare_dist.sh"
     ( cd "$ROOT" && "$BUILD_ENV/bin/python" "$ROOT/product/scripts/build_brain.py" )
 
     # The source crate has its own Cargo workspace; don't retain a prebuilt sidecar by accident.
@@ -98,11 +97,11 @@ case "${1:-verify}" in
          "$ROOT/product/openlumind_browser/native_host.py" )
     cp "$HOST_BUILD/dist/$HOST_NAME" "$APP_DIR/src-tauri/binaries/$HOST_NAME-$TRIPLE"
 
-    say "building (frontendDist = product/app/dist-release-source, bundles = $BUNDLES)"
+    say "building (frontendDist = product/app/dist, 完整前端基线)"
     ( cd "$APP_DIR"
       unset CARGO_BUILD_TARGET
       CI=true CARGO_TARGET_DIR="$APP_DIR/target" APPLE_SIGNING_IDENTITY="$EXPECT_AUTHORITY" \
-        pnpm tauri build --config src-tauri/tauri.release-source.conf.json --bundles "$BUNDLES" -- --locked )
+        pnpm tauri build --config src-tauri/tauri.browser-bridge.conf.json --bundles "$BUNDLES" -- --locked )
     for exe in michael-ide openlumind-brain automation-server openlumind-browser-host; do
       [ "$(lipo -archs "$BUNDLE/Contents/MacOS/$exe")" = arm64 ] || { say "$exe is not arm64"; exit 5; }
     done
