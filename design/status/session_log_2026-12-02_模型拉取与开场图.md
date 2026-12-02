@@ -18,4 +18,6 @@
 
 ## 安装到应用目录（用户确认后执行）
 
-新版 release 包已通过用户确认替换到 `/Applications/OpenLumind.app`（`michael-ide` SHA-256 `1751de97…`）。安装后核对：bundle id `ai.openlumind`、签名 `Lumind Local Signing`、`codesign --verify --deep --strict` 通过；网关 `--check-resources` 返回 1345 文件 / 2046 知识块 / 142 工具；12 张预览图全部嵌入安装包的 `michael-ide`。从该路径启动后，进程 `65007` 在运行、`/health` 返回 `managed:true`、`status:ok`。旧版安装包里 0/12 张图，新版 12/12，两项修复同时生效。
+1.0 五步验收口径完成后，除已装包外又构建了一版正式 `1.0.0` release 包：三处版本均为 `1.0.0`，包内 `CFBundleShortVersionString` 同为 `1.0.0`，签名、网关资源和 12 张预览图全部通过；快进合并 `main` 前不替换当前安装。
+
+用户确认替换的上一版包在 `/Applications/OpenLumind.app`（`michael-ide` SHA-256 `1751de97…`）。安装后核对：bundle id `ai.openlumind`、签名 `Lumind Local Signing`、`codesign --verify --deep --strict` 通过；网关 `--check-resources` 返回 1345 文件 / 2046 知识块 / 142 工具；12 张预览图全部嵌入安装包的 `michael-ide`。从该路径启动后，进程 `65007` 在运行、`/health` 返回 `managed:true`、`status:ok`。旧版安装包里 0/12 张图，新版 12/12，两项修复同时生效。
