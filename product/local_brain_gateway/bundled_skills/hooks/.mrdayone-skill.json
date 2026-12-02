@@ -1,0 +1,16 @@
+{
+  "name": "hooks",
+  "full": "mrdayone",
+  "repoFull": "mrdayone",
+  "owner": "mrdayone",
+  "branch": "local",
+  "commit": "local",
+  "dirPath": "hooks",
+  "destName": "hooks",
+  "url": "",
+  "license": "MIT",
+  "source": "bundled",
+  "catalogHint": "Git 钩子、webhook、事件驱动自动化：pre-commit / husky / lint-staged、CI/CD 钩子、webhook 开发与签名校验、ngrok 穿透、钩子调试——配钩子、搭或调 webhook 时读",
+  "bundledHash": "90e084577c7be7207338c37d051e11d6255d18a7b06ba3f086ffb0e6f64ce0e1",
+  "installedAt": 1795736507076
+}

@@ -1,0 +1,16 @@
+{
+  "name": "penetration-testing",
+  "full": "mrdayone",
+  "repoFull": "mrdayone",
+  "owner": "mrdayone",
+  "branch": "local",
+  "commit": "local",
+  "dirPath": "penetration-testing",
+  "destName": "penetration-testing",
+  "url": "",
+  "license": "MIT",
+  "source": "bundled",
+  "catalogHint": "渗透测试：自主攻击目标网站/API/服务，5 分钟内打第一个漏洞，不画全图直接绕，卡住换轴不问人——用户说渗透/pentest/安全测试/hack 时读",
+  "bundledHash": "d040fc8afa5a6240e2d605c345128d390e699adcbd405ebe82557c6e232537f2",
+  "installedAt": 1795736507076
+}

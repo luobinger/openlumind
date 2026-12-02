@@ -1,0 +1,16 @@
+{
+  "name": "app-scripting",
+  "full": "mrdayone",
+  "repoFull": "mrdayone",
+  "owner": "mrdayone",
+  "branch": "local",
+  "commit": "local",
+  "dirPath": "app-scripting",
+  "destName": "app-scripting",
+  "url": "",
+  "license": "MIT",
+  "source": "bundled",
+  "catalogHint": "操作电脑上的软件走它自己的门：SketchUp 等跑自带脚本（桥现成或照模板接）；百度网盘、飞书、QQ、VS Code 这类网页内核软件带调试端口重开、按页面元素操作——做超过几步点击的活前读",
+  "bundledHash": "148c4477881ff9e7f77c5378f8ca69c44b7de7ae2ace76ca731b081fdc9f761d",
+  "installedAt": 1795736507076
+}

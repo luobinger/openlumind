@@ -1,0 +1,16 @@
+{
+  "name": "simplify",
+  "full": "mrdayone",
+  "repoFull": "mrdayone",
+  "owner": "mrdayone",
+  "branch": "local",
+  "commit": "local",
+  "dirPath": "simplify",
+  "destName": "simplify",
+  "url": "",
+  "license": "MIT",
+  "source": "bundled",
+  "catalogHint": "简化刚改的代码：复用现成的、去重复和死代码、理顺流程、修看得见的低效，然后直接改——只管质量不找 bug；用户说简化、清理、收拾改动时读",
+  "bundledHash": "43c6ad1084f4eaa7e967e03c374f3073a5b3d0e713354ca091c5f8a82def9f75",
+  "installedAt": 1795736507076
+}

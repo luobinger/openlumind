@@ -1,0 +1,16 @@
+{
+  "name": "reverse-engineering",
+  "full": "mrdayone",
+  "repoFull": "mrdayone",
+  "owner": "mrdayone",
+  "branch": "local",
+  "commit": "local",
+  "dirPath": "reverse-engineering",
+  "destName": "reverse-engineering",
+  "url": "",
+  "license": "MIT",
+  "source": "bundled",
+  "catalogHint": "逆向工程与二进制分析：ELF / PE / Mach-O、动态库、固件、游戏和应用的资源包；先找为这个引擎或格式做的现成工具，再静态（反汇编、字符串、符号）、动态（跟踪、调试）——分析二进制、解包或反编译、看懂编译后的代码时读",
+  "bundledHash": "359c51929347a6bb31d6ca86a0651b4faebdbbcb04324e89b28db58611d5ec1f",
+  "installedAt": 1795736507076
+}

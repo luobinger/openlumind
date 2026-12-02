@@ -1,0 +1,16 @@
+{
+  "name": "evidence-gate",
+  "full": "mrdayone",
+  "repoFull": "mrdayone",
+  "owner": "mrdayone",
+  "branch": "local",
+  "commit": "local",
+  "dirPath": "evidence-gate",
+  "destName": "evidence-gate",
+  "url": "",
+  "license": "MIT",
+  "source": "bundled",
+  "catalogHint": "说「完成了、修好了、可以用了、已验证」之前读：没有这一轮亲眼看到的运行结果（退出码和输出、真实返回、截图）就不说完成——收尾、交付、回答「好了吗」时用",
+  "bundledHash": "c7306084e7d3de5a752a38d65beaf158075cb4ab5b4c28477a1bc4f2e2d9f10d",
+  "installedAt": 1795736507076
+}

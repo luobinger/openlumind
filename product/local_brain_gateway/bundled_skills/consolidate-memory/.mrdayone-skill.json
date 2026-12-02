@@ -1,0 +1,16 @@
+{
+  "name": "consolidate-memory",
+  "full": "mrdayone",
+  "repoFull": "mrdayone",
+  "owner": "mrdayone",
+  "branch": "local",
+  "commit": "local",
+  "dirPath": "consolidate-memory",
+  "destName": "consolidate-memory",
+  "url": "",
+  "license": "MIT",
+  "source": "bundled",
+  "catalogHint": "整理记忆：合并重复的、改掉或删掉过期的、重写 MEMORY.md 索引（个人 ~/.mrdayone/memory 和项目 .mrdayone）——用户说整理、清理、去重记忆时读",
+  "bundledHash": "02ee35abe8e6a848740b1774b94717da9a7dd09f9d8f92f0480ccf6a346731d2",
+  "installedAt": 1795736507076
+}
