@@ -1,0 +1,209 @@
+[
+  {
+    "turn": "T1",
+    "question": "帮我把这份会议纪要整理成 Word 文档，用 docx 技能",
+    "context_turns": 0,
+    "http": 200,
+    "skill_calls": [],
+    "all_calls": [
+      {
+        "name": "list_dir",
+        "args": {
+          "path": ".",
+          "depth": 2
+        }
+      }
+    ],
+    "content_head": ""
+  },
+  {
+    "turn": "T2",
+    "question": "1+1 等于几？",
+    "context_turns": 0,
+    "http": 200,
+    "skill_calls": [],
+    "all_calls": [],
+    "content_head": "2。"
+  },
+  {
+    "turn": "T3",
+    "question": "帮我处理一下这个表格数据",
+    "context_turns": 0,
+    "http": 200,
+    "skill_calls": [],
+    "all_calls": [
+      {
+        "name": "list_dir",
+        "args": {
+          "path": ".",
+          "depth": 2
+        }
+      }
+    ],
+    "content_head": ""
+  },
+  {
+    "turn": "T4",
+    "question": "用 blender 建一个齿轮泵的三维模型",
+    "context_turns": 0,
+    "http": 200,
+    "skill_calls": [
+      {
+        "name": "read_skill",
+        "args": {
+          "name": "blender",
+          "why": "用户要用 Blender 建齿轮泵三维模型，需要这个技能的 bpy 脚本和无界面渲染流程"
+        }
+      }
+    ],
+    "all_calls": [
+      {
+        "name": "read_skill",
+        "args": {
+          "name": "blender",
+          "why": "用户要用 Blender 建齿轮泵三维模型，需要这个技能的 bpy 脚本和无界面渲染流程"
+        }
+      },
+      {
+        "name": "probe_env",
+        "args": {}
+      }
+    ],
+    "content_head": ""
+  },
+  {
+    "turn": "T5",
+    "question": "把这份周报导出成 .docx，用现成模板",
+    "context_turns": 0,
+    "http": 200,
+    "skill_calls": [],
+    "all_calls": [
+      {
+        "name": "list_dir",
+        "args": {
+          "path": ".",
+          "depth": 2
+        }
+      },
+      {
+        "name": "probe_env",
+        "args": {}
+      }
+    ],
+    "content_head": ""
+  },
+  {
+    "turn": "T6",
+    "question": "刚才那个 Word 文档，再帮我加个目录",
+    "context_turns": 4,
+    "http": 200,
+    "skill_calls": [],
+    "all_calls": [
+      {
+        "name": "list_dir",
+        "args": {
+          "depth": 2,
+          "path": "."
+        }
+      },
+      {
+        "name": "find_files",
+        "args": {
+          "pattern": "*.docx"
+        }
+      }
+    ],
+    "content_head": ""
+  },
+  {
+    "turn": "T7",
+    "question": "用 xlsx 技能读一下这个电子表格，列出表头",
+    "context_turns": 0,
+    "http": 200,
+    "skill_calls": [
+      {
+        "name": "read_skill",
+        "args": {
+          "name": "xlsx",
+          "why": "用户明确要求用 xlsx 技能读电子表格并列出表头"
+        }
+      }
+    ],
+    "all_calls": [
+      {
+        "name": "list_dir",
+        "args": {
+          "path": "."
+        }
+      },
+      {
+        "name": "read_skill",
+        "args": {
+          "name": "xlsx",
+          "why": "用户明确要求用 xlsx 技能读电子表格并列出表头"
+        }
+      }
+    ],
+    "content_head": ""
+  },
+  {
+    "turn": "T8",
+    "question": "继续用刚才那个技能，把表头写成 markdown",
+    "context_turns": 4,
+    "http": 200,
+    "skill_calls": [],
+    "all_calls": [
+      {
+        "name": "find_files",
+        "args": {
+          "pattern": "*.xlsx"
+        }
+      },
+      {
+        "name": "list_dir",
+        "args": {
+          "path": "."
+        }
+      }
+    ],
+    "content_head": ""
+  },
+  {
+    "turn": "T9",
+    "question": "解释一下牛顿第三定律",
+    "context_turns": 0,
+    "http": 200,
+    "skill_calls": [],
+    "all_calls": [
+      {
+        "name": "visual_explain",
+        "args": {
+          "title": "牛顿第三定律：作用力与反作用力",
+          "prompt": "Four cute cartoon panels teaching Newton's Third Law, clean friendly illustration style, soft colors, clear arrows.\nPanel 1: A cute round character in ice skates stands facing another identical character on smooth ice, both smiling. A speech bubble: \"I push you!\" Panel 2: The first character pushes the second with both hands; two opposite arrows are drawn at the point of contact: a red arrow pointing right labeled \"F\" (the push on the second character) and a blue arrow pointing left labeled \"F\" (the push back on the first character). Both arrows are the same length. Panel 3: Whoosh — the second character slides away to the right while the FIRST character also slides backwards to the left, looking surprised (\"Wait, I moved too?!\"). A small side note shows the two arrows are on two DIFFERENT characters, not on one. Panel 4: A rocket character shoots fire downward, with a big arrow pointing down (gas pushed down) and a big arrow on the rocket pointing up (rocket pushed up), flying into the sky, smiling: \"Every push pushes back on you!\"",
+          "summary": "两个物体之间的作用力总是大小相等、方向相反，分别作用在两个物体上，所以推别人的人自己也会被推。"
+        }
+      }
+    ],
+    "content_head": ""
+  },
+  {
+    "turn": "T10",
+    "question": "帮我做个咖啡店的落地页，要好看",
+    "context_turns": 0,
+    "http": 200,
+    "skill_calls": [],
+    "all_calls": [
+      {
+        "name": "list_dir",
+        "args": {
+          "path": "."
+        }
+      },
+      {
+        "name": "probe_env",
+        "args": {}
+      }
+    ],
+    "content_head": ""
+  }
+]

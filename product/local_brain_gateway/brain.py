@@ -157,7 +157,10 @@ def allowed_static_tool(mode, name):
 # read_skill 的工具描述承诺「system prompt lists skills as name: description」；
 # 它一旦进了 144 工具表却没人兑现这句话，模型手里有工具却不知道能读哪个技能。
 # 清单只在装配时按当前目录生成：用户删掉技能即消失，不需要改代码或重启。
-_SKILL_DESC_CHARS = 160
+# 描述按源文件的 400 字符上限保留，不截到 160：docx/xlsx 的触发词
+# ("Triggers include: .docx, .xlsx…") 在 160 之后，截断会让只说 .docx、
+# 没点名技能的请求失去触发依据。体积账：71 条约 17k，仍远低于工具表 166k。
+_SKILL_DESC_CHARS = 400
 def skills_catalog_block():
     try:
         items = local_skills.list_skills()
@@ -165,14 +168,20 @@ def skills_catalog_block():
         return None
     if not items:
         return None
-    lines = ["--- available skills (name: description) — read the matching one with read_skill; do not guess names ---"]
+    # 与当前 agent 侧一致：清单常驻 + 强制先读再答，不只是"可以读"。
+    # 只有"read the matching one"的建议语气时，T5(只说 .docx 未点名技能)
+    # 和 T10(设计类靠描述判断)在真实模型上不触发；补上 MUST 后复测。
+    lines = [
+        "--- available skills (name: description) ---",
+        "If a skill matches the task, you MUST call read_skill to load its full instructions before answering — do not rely on this one-line summary, and do not guess skill names. Read only the matching one(s).",
+    ]
     for s in items:
         name = str(s.get("name") or "").strip()
         if not name:
             continue
         desc = " ".join(str(s.get("description") or "").split())[:_SKILL_DESC_CHARS]
         lines.append(f"- {name}: {desc}" if desc else f"- {name}")
-    return "\n".join(lines) if len(lines) > 1 else None
+    return "\n".join(lines) if len(lines) > 2 else None
 
 # ---------- prompt graph ----------
 DESIGN_FLAGS = {"design","design_implementation","design_scaffold","design_components","design_tokens",

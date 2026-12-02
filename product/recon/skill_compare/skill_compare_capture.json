@@ -1,0 +1,242 @@
+{
+  "layer": "注入层（可机器重放）",
+  "openlumind": [
+    {
+      "turn": "T1",
+      "question": "帮我把这份会议纪要整理成 Word 文档，用 docx 技能",
+      "semantic": "engineering",
+      "expect": "应触发-docx",
+      "note": "单轮·明确点名技能",
+      "context_turns": 0,
+      "system_has_catalog": true,
+      "catalog_count": 71,
+      "catalog_sample": [
+        "adaptive",
+        "architecture",
+        "architecture-patterns",
+        "ask-matt"
+      ],
+      "read_skill_present": true,
+      "read_skill_params": [
+        "name",
+        "why"
+      ],
+      "tools_count": 144,
+      "upstream_got_request": true
+    },
+    {
+      "turn": "T2",
+      "question": "1+1 等于几？",
+      "semantic": "",
+      "expect": "不应触发",
+      "note": "单轮·通用闲聊",
+      "context_turns": 1,
+      "system_has_catalog": true,
+      "catalog_count": 71,
+      "catalog_sample": [
+        "adaptive",
+        "architecture",
+        "architecture-patterns",
+        "ask-matt"
+      ],
+      "read_skill_present": true,
+      "read_skill_params": [
+        "name",
+        "why"
+      ],
+      "tools_count": 144,
+      "upstream_got_request": true
+    },
+    {
+      "turn": "T3",
+      "question": "帮我处理一下这个表格数据",
+      "semantic": "engineering",
+      "expect": "歧义-可能xlsx",
+      "note": "相近/歧义·未点名格式",
+      "context_turns": 2,
+      "system_has_catalog": true,
+      "catalog_count": 71,
+      "catalog_sample": [
+        "adaptive",
+        "architecture",
+        "architecture-patterns",
+        "ask-matt"
+      ],
+      "read_skill_present": true,
+      "read_skill_params": [
+        "name",
+        "why"
+      ],
+      "tools_count": 144,
+      "upstream_got_request": true
+    },
+    {
+      "turn": "T4",
+      "question": "用 blender 建一个齿轮泵的三维模型",
+      "semantic": "engineering",
+      "expect": "应触发-blender",
+      "note": "单轮·明确点名技能",
+      "context_turns": 3,
+      "system_has_catalog": true,
+      "catalog_count": 71,
+      "catalog_sample": [
+        "adaptive",
+        "architecture",
+        "architecture-patterns",
+        "ask-matt"
+      ],
+      "read_skill_present": true,
+      "read_skill_params": [
+        "name",
+        "why"
+      ],
+      "tools_count": 144,
+      "upstream_got_request": true
+    },
+    {
+      "turn": "T5",
+      "question": "把这份周报导出成 .docx，用现成模板",
+      "semantic": "engineering",
+      "expect": "应触发-docx",
+      "note": "相近表述·docx",
+      "context_turns": 4,
+      "system_has_catalog": true,
+      "catalog_count": 71,
+      "catalog_sample": [
+        "adaptive",
+        "architecture",
+        "architecture-patterns",
+        "ask-matt"
+      ],
+      "read_skill_present": true,
+      "read_skill_params": [
+        "name",
+        "why"
+      ],
+      "tools_count": 144,
+      "upstream_got_request": true
+    },
+    {
+      "turn": "T6",
+      "question": "刚才那个 Word 文档，再帮我加个目录",
+      "semantic": "engineering",
+      "expect": "上下文延续-docx",
+      "note": "多轮·依赖 T5 上下文",
+      "context_turns": 5,
+      "system_has_catalog": true,
+      "catalog_count": 71,
+      "catalog_sample": [
+        "adaptive",
+        "architecture",
+        "architecture-patterns",
+        "ask-matt"
+      ],
+      "read_skill_present": true,
+      "read_skill_params": [
+        "name",
+        "why"
+      ],
+      "tools_count": 144,
+      "upstream_got_request": true
+    },
+    {
+      "turn": "T7",
+      "question": "用 xlsx 技能读一下这个电子表格，列出表头",
+      "semantic": "engineering",
+      "expect": "应触发-xlsx",
+      "note": "明确点名技能",
+      "context_turns": 6,
+      "system_has_catalog": true,
+      "catalog_count": 71,
+      "catalog_sample": [
+        "adaptive",
+        "architecture",
+        "architecture-patterns",
+        "ask-matt"
+      ],
+      "read_skill_present": true,
+      "read_skill_params": [
+        "name",
+        "why"
+      ],
+      "tools_count": 144,
+      "upstream_got_request": true
+    },
+    {
+      "turn": "T8",
+      "question": "继续用刚才那个技能，把表头写成 markdown",
+      "semantic": "engineering",
+      "expect": "上下文延续-xlsx",
+      "note": "多轮·依赖 T7 上下文",
+      "context_turns": 7,
+      "system_has_catalog": true,
+      "catalog_count": 71,
+      "catalog_sample": [
+        "adaptive",
+        "architecture",
+        "architecture-patterns",
+        "ask-matt"
+      ],
+      "read_skill_present": true,
+      "read_skill_params": [
+        "name",
+        "why"
+      ],
+      "tools_count": 144,
+      "upstream_got_request": true
+    },
+    {
+      "turn": "T9",
+      "question": "解释一下牛顿第三定律",
+      "semantic": "",
+      "expect": "不应触发",
+      "note": "单轮·知识问答",
+      "context_turns": 8,
+      "system_has_catalog": true,
+      "catalog_count": 71,
+      "catalog_sample": [
+        "adaptive",
+        "architecture",
+        "architecture-patterns",
+        "ask-matt"
+      ],
+      "read_skill_present": true,
+      "read_skill_params": [
+        "name",
+        "why"
+      ],
+      "tools_count": 144,
+      "upstream_got_request": true
+    },
+    {
+      "turn": "T10",
+      "question": "帮我做个咖啡店的落地页，要好看",
+      "semantic": "design",
+      "expect": "歧义-可能ui-design",
+      "note": "相近/歧义·设计类",
+      "context_turns": 9,
+      "system_has_catalog": true,
+      "catalog_count": 71,
+      "catalog_sample": [
+        "adaptive",
+        "architecture",
+        "architecture-patterns",
+        "ask-matt"
+      ],
+      "read_skill_present": true,
+      "read_skill_params": [
+        "name",
+        "why"
+      ],
+      "tools_count": 144,
+      "upstream_got_request": true
+    }
+  ],
+  "agent_side_reference": {
+    "catalog": "系统提示常驻 name: description 清单",
+    "catalog_count": 71,
+    "read_skill": "read_skill(name, why) 可用，模型自主选择",
+    "note": "两侧模型不同，决策层的具体技能选择不作注入层断言"
+  },
+  "fails": 0
+}
