@@ -6,7 +6,7 @@ umask 077
 # brain.py uses legacy_resources/prompts and prefers product/server/knowledge.
 # Leave PROMPTS_DIR and KNOWLEDGE_DIR unset unless the caller overrides them.
 export OPENLUMIND_APPDATA="${OPENLUMIND_APPDATA:-$HOME/Library/Application Support/ai.openlumind.dev}"
-export OPENLUMIND_SKILLS_DIR="${OPENLUMIND_SKILLS_DIR:-$OPENLUMIND_APPDATA/custom-skills}"
+export OPENLUMIND_SKILLS_DIR="${OPENLUMIND_SKILLS_DIR:-$HOME/.openlumind/skills}"
 export HOST=127.0.0.1
 export UPSTREAM_BASE="${UPSTREAM_BASE:-http://127.0.0.1:3425/v1}"
 export UPSTREAM_KEY="${UPSTREAM_KEY:-magpie}"

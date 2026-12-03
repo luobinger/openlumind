@@ -16,9 +16,9 @@ APPDATA = os.path.expanduser("~/Library/Application Support/ai.openlumind")
 # 技能清单里**，模型看得见 save_skill、也确实写成功了，下一轮却读不到，表现成
 # 「装完无法使用」，而且没有任何报错。
 #
-# OPENLUMIND_SKILLS_DIR 仍然优先：frozen_entry.py 会把它设成 <appdata>/custom-skills，
-# run_local.sh 和 docker 镜像也各有自己的落点。把那三处一起改掉之前，这里尊重显式覆盖
-# ——否则等于用一次"修复"换掉三种部署方式的能力。
+# OPENLUMIND_SKILLS_DIR 仍然优先：frozen_entry.py 与 run_local.sh 现在都把它设成
+# ~/.openlumind/skills；显式覆盖留给 docker 镜像或开发者临时指到别处。
+# <appdata>/custom-skills 只作为旧安装的只读回退，不再写入。
 def _skills_dirs():
     primary = os.environ.get("OPENLUMIND_SKILLS_DIR") or os.path.join(
         os.path.expanduser("~"), ".openlumind", "skills")
