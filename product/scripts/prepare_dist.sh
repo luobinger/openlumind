@@ -70,6 +70,8 @@ if [ "$MODE" = "apply" ]; then
   OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_brand_table.py" | tail -1
   say "managed model store"
   OPENLUMIND_DIST="$DIST" "$PY" "$MANAGED/patch_managed_models.py"
+  say "skill fallback"
+  OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_skill_fallback.py"
   say "conversation replay contract"
   cp "$PATCHES/ol_replay.js" "$DIST/assets/ol_replay.js"
   OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_replay.py"
@@ -138,6 +140,7 @@ fi
 
 say "verify"
 OPENLUMIND_DIST="$DIST" "$PY" "$MANAGED/patch_managed_models.py" --check
+OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_skill_fallback.py" --check
 # 壳必须接住发布前端的整轮快照；只测旧 src 会漏掉重开后每段都带操作栏。
 OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_replay.py" --check
 cmp -s "$PATCHES/ol_replay.js" "$DIST/assets/ol_replay.js" || die "dist replay helper differs from source"
