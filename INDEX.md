@@ -14,10 +14,11 @@
 
 开发从现有安装包行为出发；v1.0.0 基线是完整对齐 0.14.31、复刻完成度约 90% 的版本。`product/app/src` 是旧 UI，`product/app/source-release` 是极简候选实现，都不覆盖当前窗口；正式前端由 `prepare_dist.sh` 从 `product/release` 固定快照生成。打包前先验证受影响的运行路径；正式 `build` 只写构建目录，安装和回滚分开执行。
 
-最近一轮的界面基线校正与发布链恢复见 [界面基线校正](design/status/session_log_2026-12-03_界面基线校正.md)：v1.0.0 是完整对齐 0.14.31、约 90% 复刻完成度的界面，极简 `source-release` 前端的接管已撤销。
+界面基线校正与发布链恢复见 [界面基线校正](design/status/session_log_2026-12-03_界面基线校正.md)：v1.0.0 是完整对齐 0.14.31、约 90% 复刻完成度的界面，极简 `source-release` 前端的接管已撤销。
 
-最新一轮 [提示词对齐与记忆补全](design/status/session_log_2026-12-03_提示词对齐与记忆补全.md)：提示层补上 writing / memory 与交付纪律，修复语义路由和下发工具表，说话风格统一到本地大脑一处。
+最近一轮 [全方位自审与修复](design/status/session_log_2026-12-03_全方位自审与修复.md)：`/health` 改报实际下发的工具表（144/142 双路实测）、上下文预算补齐 Responses 与 Anthropic 计量并加 413 硬线、技能库读写目录对齐（`local_skills` + `frozen_entry`）、`tool-catalog.js` 三处旧目录名、`writing.txt` 补回丢失的注释下限；`npm test` 从 16 红转 3965 全绿。
+此前的 [提示词对齐与记忆补全](design/status/session_log_2026-12-03_提示词对齐与记忆补全.md)：提示层补上 writing / memory 与交付纪律，修复语义路由和下发工具表，说话风格统一到本地大脑一处。
 
-最新一轮 [装包验收](design/status/session_log_2026-12-03_装包验收.md)：重建的完整基线包已覆盖安装到 `~/Applications/OpenLumind.app`，五步回归在第 2 步错误文案修复（读 `detail || error`）后重打包的 `c55c84b4…` 上全过；模型菜单 `undefined` 空行改为在启动脚本里纠正网关 `/api/models` 的字段，重打包到 `387a0182…` 后真窗口确认只剩 4 条。
+再往前是 [装包验收](design/status/session_log_2026-12-03_装包验收.md)：重建的完整基线包已覆盖安装到 `~/Applications/OpenLumind.app`，五步回归在第 2 步错误文案修复（读 `detail || error`）后重打包的 `c55c84b4…` 上全过；模型菜单 `undefined` 空行改为在启动脚本里纠正网关 `/api/models` 的字段，重打包到 `387a0182…` 后真窗口确认只剩 4 条。
 
 会话保留以前落盘的数据合同：[整轮恢复](design/status/session_log_2026-12-02_整轮会话恢复.md) 和 [对话本机链接](design/status/session_log_2026-12-02_对话链接与默认浏览器.md) 记录已装包验收。运行与架构资料入口见 [design/README.md](design/README.md)，工作区文件清单见 [MANIFEST.md](MANIFEST.md)。
