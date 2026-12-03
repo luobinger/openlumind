@@ -1,0 +1,15 @@
+{
+  "productName": "OpenLumind Source Check",
+  "identifier": "ai.openlumind.sourcecheck",
+  "build": {
+    "frontendDist": "../dist-release-source",
+    "beforeBuildCommand": "pnpm exec vite build --config source-release/vite.config.js"
+  },
+  "plugins": {
+    "deep-link": {
+      "desktop": {
+        "schemes": ["openlumind-source-check"]
+      }
+    }
+  }
+}

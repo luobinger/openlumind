@@ -1,1 +1,0 @@
-function e(e,t){let n=!1,r=!1;e.addEventListener(`pointerdown`,t=>{n=t.target===e,r=!1},!0),e.addEventListener(`pointerup`,t=>{r=t.target===e},!0),e.addEventListener(`click`,i=>{let a=i.target===e&&n&&r;n=r=!1,a&&t()})}export{e as t};

@@ -1,1 +1,0 @@
-import{n as e}from"./tauri-api-BkzrFnaI.js";export{e as resolveResource};

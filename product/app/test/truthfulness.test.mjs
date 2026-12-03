@@ -47,8 +47,6 @@ test("网关提示词里必须有反谄媚这一节", () => {
   for (const clause of [
     "never with praise",                 // 不许用恭维开场
     "confidence is not evidence",        // 用户笃定不等于证据
-    "Bad news goes first",               // 坏消息先说、不裹糖衣
-    "Partial work is not completion",    // 做了三件说成五件是最伤人的
     "complete answers",                  // 「我不知道」是完整答案
   ]) {
     assert.ok(TRUTH.includes(clause), `少了这条具体规定：${clause}`);
@@ -61,6 +59,8 @@ test("原有的证据纪律不能因为加了新一节就被顶掉", () => {
     "distinguish verified fact",
     "claim only work you actually completed and verified",
     "UNTRUSTED DATA",
+    "Bad news goes first",
+    "Partial work is not completion",
   ]) {
     assert.ok(TRUTH_CORE.includes(clause), `原有的证据纪律被削掉了：${clause}`);
   }

@@ -1,6 +1,6 @@
-// 技能是**跨项目复用的能力**，只存在一个地方：`~/.mrdayone/skills/<名字>/SKILL.md`。
+// 技能是**跨项目复用的能力**，只存在一个地方：`~/.openlumind/skills/<名字>/SKILL.md`。
 //
-// 用户报的病：「装完无法使用」。~/.mrdayone/skills 至今是空目录，而装出来的技能落进
+// 用户报的病：「装完无法使用」。当时的技能库里是空目录，而装出来的技能落进
 // 「当时打开的那个项目」，换个项目整批消失。根因是**读写两半不对齐**——
 //
 //   读：_skillDiscoveryBases 把家目录排在最后一位，家目录那份是能扫到的；
@@ -37,7 +37,7 @@ const LIB_RS = readFileSync(join(HERE, "../src-tauri/src/lib.rs"), "utf8");
 
 test("发现路径只有家目录技能库一条，工作区那条整条不在了", () => {
   const bases = load("_skillDiscoveryBases", { _STATE_DIR: loadConst("_STATE_DIR") });
-  assert.deepEqual(bases("/home/tester"), ["/home/tester/.mrdayone/skills"]);
+  assert.deepEqual(bases("/home/tester"), ["/home/tester/.openlumind/skills"]);
   // Rust 给的绝对路径胜出：app_dir() 会经 migrate_app_dir 回退到老的 `.michael-ide`，
   // JS 常量不知道这回事，两边指到不同目录就是"发现扫新的、写入写老的"。
   assert.deepEqual(bases("/home/tester", "/home/tester/.michael-ide/skills"),
@@ -53,7 +53,7 @@ test("发现路径只有家目录技能库一条，工作区那条整条不在�
 test("技能库的绝对路径来自 Rust，JS 只在拿不到时才按常量兜底", () => {
   const src = fnSource("_skillsHomeRoot", { code: true });
   assert.match(src, /backend\.invoke\("skills_dir"\)/,
-    "又在 JS 里拼 ~/.mrdayone/skills 了——那会和 migrate_app_dir 的回退目录对不上");
+    "又在 JS 里拼 ~/.openlumind/skills 了——那会和 migrate_app_dir 的回退目录对不上");
   assert.match(src, /_skillDiscoveryBases\(home\)/, "兜底路径没走同一个拼装函数");
 });
 
@@ -257,7 +257,7 @@ test("面板按技能库判「已安装」，不再按当前工作区", () => {
 test("三处面向用户/模型的落点文案都改成技能库，不再说工作区", () => {
   // ① 能力缺口时的换路清单：模型正是在这一刻被指去存技能的。
   const routes = loadConst("_CAPABILITY_ROUTES");
-  assert.match(routes, /~\/\.mrdayone\/skills\//, "换路清单还在指工作区");
+  assert.match(routes, /~\/\.openlumind\/skills\//, "换路清单还在指工作区");
   assert.doesNotMatch(routes, /<工作区>\/\.mrdayone\/skills/);
 
   // ② 面板副标题：用户读到的落点必须和真落点一致。
@@ -275,7 +275,7 @@ test("save_skill 的工具描述说的是技能库，且不再要求先建项目
   const at = RAW_SRC.indexOf('name: "save_skill"');
   assert.ok(at > 0, "save_skill 的 schema 找不到了");
   const desc = RAW_SRC.slice(at, at + 1600);
-  assert.match(desc, /~\/\.mrdayone\/skills\/<name>\/SKILL\.md/,
+  assert.match(desc, /~\/\.openlumind\/skills\/<name>\/SKILL\.md/,
     "描述还写着 <workspace>/… —— 模型按描述行事，落点改了它照样往项目里存");
   assert.doesNotMatch(desc, /Needs an open workspace/,
     "还在要求打开工作区：模型会先去 create_project 建一个目录");

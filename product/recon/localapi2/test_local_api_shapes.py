@@ -144,6 +144,13 @@ def test_captured_bodies_are_accepted_and_persisted():
         body = r.json()
         assert r.status_code == 200 and body["accepted"] == 1 and body["persisted"] is True, r.text
         assert _sink_lines(root, "netstats")[0]["samples"][0]["kind"] == "chat"
+        if os.name == "posix":
+            # 遥测里有工作区路径和请求摘要；默认 umask 会写成 0644。
+            import stat
+            sink_dir = os.path.join(root, "sink")
+            assert stat.S_IMODE(os.stat(sink_dir).st_mode) == 0o700, "sink 目录不是 0700"
+            assert stat.S_IMODE(os.stat(os.path.join(sink_dir, "worklog.jsonl")).st_mode) == 0o600, \
+                "遥测文件不是 0600"
 
         # /api/model-windows: {"w": {model: [tokens]}, "e": {model: [levels]}}
         r = c.get("/api/model-windows")
@@ -245,6 +252,19 @@ def test_sink_disabled_without_data_root():
         r = TestClient(app).post("/api/desktop/worklog", json=CAP_WORKLOG)
         body = r.json()
         assert r.status_code == 200 and body["persisted"] is False, r.text
+    finally:
+        _restore(old)
+
+
+def test_unknown_api_path_is_a_404_not_a_fake_success():
+    """拼错端点时不能回 200：兜底“成功”会让前端进入空状态，排障时没有线索。"""
+    app, old = _app()
+    try:
+        r = TestClient(app).get("/api/definitely-not-a-real-endpoint")
+        assert r.status_code == 404, f"未知端点返回 {r.status_code}，兜底又把错误吞了"
+        body = r.json()
+        assert body.get("ok") is False and body.get("unhandled") is True, body
+        assert body.get("local") is True, body
     finally:
         _restore(old)
 

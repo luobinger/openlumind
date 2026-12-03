@@ -83,8 +83,11 @@ test("转运层与网关判据没有漂：本文件模拟的那两道门就是�
   // ③ 生产日志里那四块，就是 graph 里的 agent.base——「画像空 = 只剩基础四块」得到复核。
   // system_invariants 是**指令层级**，2026-09-02 加的，排在每个模式的第一块：
   // 它是全系统唯一一条说明"几种指令谁大谁小"的排序，客户端任何文本都不该排到它前面。
+  // 2026-12-03：3bec769 把 memory 挂进 core（提交信息："memory 挂进 core 与 plan/explorer/reviewer"），
+  // 排在 agent_core 之后、truth_core 之前——先讲怎么做事，再讲记忆与事实，最后讲交付。
+  // 这不是漂移：memory.txt 存在，brain.py 的 _AGENT_PROMPT_KEYS 也列了它。
   assert.deepEqual(PROMPT_GRAPH.core,
-    ["system_invariants", "agent_core", "truth_core", "answer_core"]);
+    ["system_invariants", "agent_core", "memory", "truth_core", "answer_core"]);
   assert.deepEqual(engineeringModule.files, ["engineering_core"]);
 });
 

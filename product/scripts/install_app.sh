@@ -6,7 +6,7 @@
 # that silently ships a stale or unsigned build. This pins the sequence and
 # keeps a timestamped backup so a rollback is one `cp -R` away.
 #
-#   ./install_app.sh build     # pnpm tauri build --bundles app (release)
+#   ./install_app.sh build [--dmg] # release .app; optionally also produce a DMG
 #   ./install_app.sh dev       # signed debug bundle in the workspace, existing sidecars
 #   ./install_app.sh preview   # serve prepared dist on loopback (visual preview only)
 #   ./install_app.sh install   # backup current app, copy the new one, de-quarantine
@@ -19,28 +19,100 @@ APP_DIR="$ROOT/product/app"
 BUNDLE="$APP_DIR/target/release/bundle/macos/OpenLumind.app"
 DEST="$HOME/Applications/OpenLumind.app"
 EXPECT_ID="ai.openlumind"
-EXPECT_AUTHORITY="Lumind Local Signing"
+EXPECT_AUTHORITY="${OPENLUMIND_SIGNING_IDENTITY:-Lumind Local Signing}"
 
 say() { printf '[install_app] %s\n' "$*"; }
 
+verify_bundle() {
+    local bundle="$1" legacy="${2:-0}" id auth brain req
+    id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$bundle/Contents/Info.plist")"
+    say "bundle id: $id"
+    [ "$id" = "$EXPECT_ID" ] || { say "unexpected bundle id (want $EXPECT_ID)"; exit 3; }
+    auth="$(codesign -dvvv "$bundle" 2>&1 | sed -n 's/^Authority=//p' | sed -n '1p')"
+    say "authority: ${auth:-<unsigned>}"
+    [ "$auth" = "$EXPECT_AUTHORITY" ] || { say "unexpected signing authority (want $EXPECT_AUTHORITY)"; exit 4; }
+    codesign --verify --deep --strict "$bundle"
+    req="$(codesign -d -r- "$bundle" 2>&1 | sed -n 's/^#\{0,1\} *designated => //p')"
+    case "$req" in
+      ''|cdhash*) say "missing stable designated requirement: $req"; exit 4 ;;
+    esac
+    brain="$bundle/Contents/MacOS/openlumind-brain"
+    if [ "$legacy" != "1" ]; then
+      [ -x "$brain" ] || { say "bundled brain is missing"; exit 5; }
+      codesign --verify --strict "$brain"
+      "$brain" --check-resources
+      local host="$bundle/Contents/MacOS/openlumind-browser-host"
+      [ -x "$host" ] || { say "bundled browser host is missing"; exit 5; }
+      codesign --verify --strict "$host"
+      "$host" --check-extension
+    fi
+    codesign --verify --strict "$bundle/Contents/MacOS/automation-server"
+    say "binary sha256: $(shasum -a 256 "$bundle/Contents/MacOS/michael-ide" | cut -d' ' -f1)"
+}
+
 case "${1:-verify}" in
   build)
-    say "preparing release frontend and bundled brain"
-    bash "$ROOT/product/scripts/prepare_dist.sh"
-    BUILD_ENV="$ROOT/product/recon/runtime_bundle/.venv"
-    if [ ! -x "$BUILD_ENV/bin/python" ]; then
-      uv venv --python 3.12 "$BUILD_ENV"
+    case "$#:${2:-}" in
+      1:) BUNDLES=app ;;
+      2:--dmg) BUNDLES=app,dmg ;;
+      *) say "usage: $0 build [--dmg]"; exit 2 ;;
+    esac
+    if [ "$(uname -s)/$(uname -m)" != "Darwin/arm64" ]; then
+      say "this build requires native macOS arm64"
+      exit 2
     fi
-    uv pip install --python "$BUILD_ENV/bin/python" -r "$ROOT/product/scripts/brain-build-requirements.txt"
-    "$BUILD_ENV/bin/python" "$ROOT/product/scripts/build_brain.py"
-    say "building (frontendDist = product/app/dist)"
-    ( cd "$APP_DIR" && CI=true pnpm tauri build --bundles app )
+
+    # Only build hooks explicitly allowed by pnpm-workspace.yaml may run in CI.
+    ( cd "$APP_DIR" && CI=true pnpm install --frozen-lockfile )
+
+    # Keep release dependencies out of any running gateway's venv.
+    BUILD_ENV="$APP_DIR/target/brain-build/.venv"
+    if [ ! -x "$BUILD_ENV/bin/python" ]; then
+      mkdir -p "$(dirname "$BUILD_ENV")"
+      uv venv --managed-python --python 3.12 "$BUILD_ENV"
+    fi
+    uv pip sync --python "$BUILD_ENV/bin/python" "$ROOT/product/scripts/brain-build-requirements.txt"
+    # 正式基线是完整对齐 0.14.31 的前端（约 90% 复刻完成度）：prepare_dist 从固定快照
+    # 生成 app/dist 并接入维护模块，界面与图2一致。不要用 source-release 的极简前端替换它。
+    OPENLUMIND_PYTHON="$BUILD_ENV/bin/python" bash "$ROOT/product/scripts/prepare_dist.sh"
+    ( cd "$ROOT" && "$BUILD_ENV/bin/python" "$ROOT/product/scripts/build_brain.py" )
+
+    # The source crate has its own Cargo workspace; don't retain a prebuilt sidecar by accident.
+    TRIPLE=aarch64-apple-darwin
+    AUTOMATION_TARGET="$APP_DIR/target/automation-framework"
+    ( cd "$APP_DIR" && cargo build --manifest-path automation-framework/Cargo.toml --locked --release \
+         --features "system browser" --bin automation-server --target "$TRIPLE" --target-dir "$AUTOMATION_TARGET" )
+    SIDECAR="$AUTOMATION_TARGET/$TRIPLE/release/automation-server"
+    test "$(lipo -archs "$SIDECAR")" = arm64
+    cp "$SIDECAR" "$APP_DIR/src-tauri/binaries/automation-server-$TRIPLE"
+
+    # Freeze the stdlib-only host with the same locked Python environment as the brain.
+    # Chrome must be able to launch it without a checkout or a system Python.
+    HOST_NAME=openlumind-browser-host
+    HOST_BUILD="$APP_DIR/target/browser-host-build"
+    ( cd "$APP_DIR" && PYINSTALLER_CONFIG_DIR="$HOST_BUILD/cache" \
+         "$BUILD_ENV/bin/python" -m PyInstaller --noconfirm --onefile \
+         --name "$HOST_NAME" --target-arch arm64 --distpath "$HOST_BUILD/dist" \
+         --workpath "$HOST_BUILD/work" --specpath "$HOST_BUILD" \
+         "$ROOT/product/openlumind_browser/native_host.py" )
+    cp "$HOST_BUILD/dist/$HOST_NAME" "$APP_DIR/src-tauri/binaries/$HOST_NAME-$TRIPLE"
+
+    say "building (frontendDist = product/app/dist, 完整前端基线)"
+    ( cd "$APP_DIR"
+      unset CARGO_BUILD_TARGET
+      CI=true CARGO_TARGET_DIR="$APP_DIR/target" APPLE_SIGNING_IDENTITY="$EXPECT_AUTHORITY" \
+        pnpm tauri build --config src-tauri/tauri.browser-bridge.conf.json --bundles "$BUNDLES" -- --locked )
+    for exe in michael-ide openlumind-brain automation-server openlumind-browser-host; do
+      [ "$(lipo -archs "$BUNDLE/Contents/MacOS/$exe")" = arm64 ] || { say "$exe is not arm64"; exit 5; }
+    done
+    verify_bundle "$BUNDLE"
+    "$BUILD_ENV/bin/python" "$ROOT/product/openlumind_browser/test_bundled_host.py" "$BUNDLE"
     say "built: $BUNDLE"
     ;;
 
   dev)
     # 不复制进 Applications：旧 install 固定取 release，接在 debug 构建后会装回旧壳。
-    bash "$ROOT/product/scripts/prepare_dist.sh"
+    OPENLUMIND_DIST="$APP_DIR/dist" bash "$ROOT/product/scripts/prepare_dist.sh"
     ( cd "$APP_DIR" && CI=true pnpm tauri build --debug --bundles app --config '{"identifier":"ai.openlumind.dev","productName":"OpenLumind Dev"}' )
     DEV_BUNDLE="$APP_DIR/target/debug/bundle/macos/OpenLumind Dev.app"
     codesign --verify --deep --strict "$DEV_BUNDLE"
@@ -51,13 +123,14 @@ case "${1:-verify}" in
 
   preview)
     # 只看 dist。HTTP 页面没有托管令牌，不能代替在正式包上验证模型设置。
-    bash "$ROOT/product/scripts/prepare_dist.sh"
+    OPENLUMIND_DIST="$APP_DIR/dist" bash "$ROOT/product/scripts/prepare_dist.sh"
     say 'dist preview: http://127.0.0.1:5174/ (Ctrl-C to stop)'
     exec python3 -m http.server 5174 --bind 127.0.0.1 --directory "$APP_DIR/dist"
     ;;
 
   install)
     [ -d "$BUNDLE" ] || { say "no bundle at $BUNDLE (run: $0 build)"; exit 2; }
+    verify_bundle "$BUNDLE"
     if [ -d "$DEST" ]; then
       BAK="$DEST.bak-$(date +%Y%m%d-%H%M%S)"
       say "backup -> $BAK"
@@ -68,25 +141,12 @@ case "${1:-verify}" in
     cp -R "$BUNDLE" "$DEST"
     xattr -dr com.apple.quarantine "$DEST" 2>/dev/null || true
     "$0" verify
+    "$DEST/Contents/MacOS/openlumind-browser-host" --register
     ;;
 
   verify)
     [ -d "$DEST" ] || { say "not installed: $DEST"; exit 2; }
-    id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$DEST/Contents/Info.plist")"
-    say "bundle id: $id"
-    [ "$id" = "$EXPECT_ID" ] || { say "unexpected bundle id (want $EXPECT_ID)"; exit 3; }
-    auth="$(codesign -dvvv "$DEST" 2>&1 | sed -n 's/^Authority=//p' | head -1)"
-    say "authority: ${auth:-<unsigned>}"
-    [ "$auth" = "$EXPECT_AUTHORITY" ] || { say "unexpected signing authority"; exit 4; }
-    codesign --verify --deep --strict "$DEST"
-    BRAIN="$DEST/Contents/MacOS/openlumind-brain"
-    if [ "${OPENLUMIND_VERIFY_LEGACY:-0}" != "1" ]; then
-      [ -x "$BRAIN" ] || { say "bundled brain is missing"; exit 5; }
-      codesign --verify --strict "$BRAIN"
-      "$BRAIN" --check-resources
-    fi
-    codesign --verify --strict "$DEST/Contents/MacOS/automation-server"
-    say "binary sha256: $(shasum -a 256 "$DEST/Contents/MacOS/michael-ide" | cut -d' ' -f1)"
+    verify_bundle "$DEST" "${OPENLUMIND_VERIFY_LEGACY:-0}"
     say "ok"
     ;;
 
@@ -101,7 +161,7 @@ case "${1:-verify}" in
     ;;
 
   *)
-    say "usage: $0 {build|dev|preview|install|verify|rollback}"
+    say "usage: $0 {build [--dmg]|dev|preview|install|verify|rollback}"
     exit 2
     ;;
 esac

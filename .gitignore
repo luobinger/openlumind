@@ -20,6 +20,10 @@ design/casebook/cloud2/*.png
 *.key
 *.pem
 secrets*
+# 这两份是知识库正文（secret vault 的使用说明），不是凭据；被上面的通配误伤会导致
+# 干净 checkout / CI 打出的包少 2 个文件、10 个知识块。
+!product/server/knowledge/mrdayone/secrets.en.md
+!product/server/knowledge/mrdayone/secrets.zh.md
 # OpenLumind client build artifacts / heavy sidecars (regen on build)
 product/app/node_modules/
 product/app/src-tauri/target/
@@ -27,10 +31,12 @@ product/app/src-tauri/binaries/
 product/app/website/public/*
 !product/app/website/public/tools.json
 product/app/dist/
+product/app/dist-release-source/
 # 源码轨把官方界面挪到这里，只作回滚，不进 git
 product/app/dist-official-bundle/
 *.openlumind-bak-*
 product/app/target/
+product/app/automation-framework/target/
 product/recon/frontend_extract/out*/
 product/runtime/local_brain/custom-models.json
 

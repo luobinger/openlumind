@@ -429,3 +429,54 @@ test("save_skill 写出的 SKILL.md 能被真正的技能解析器读回来", ()
   // 所以"没声明"的正确形状是这个键根本不存在，而不是一个空数组。
   assert.equal(bareSkill.tools, undefined, "没声明却带出了工具约束键");
 });
+
+// 内置技能的正文必须够得着。
+//
+// 2026-12-03 实测：清单由网关 `skills_catalog_block()` 生成，89 条内置技能全在里面，
+// 模型看得见、也被要求「MUST call read_skill」；但 `read_skill` 只扫
+// `~/.openlumind/skills`（用户自己装的，实测为空），而 89 条正文封在网关的 PyInstaller
+// 包里（`bundled_skills/`，1228 个文件）。两边从来没有交集——每一条内置技能点开都是
+// 「没有名为 X 的技能」。装好的 .app 里也找不到任何 SKILL.md，客户端无从自己去捞。
+//
+// 这条守卫钉的是那根后补的线：客户端 miss 之后要去网关 `/api/skills/<name>` 要一次。
+// 只断言「存在一次 fetch」会绿在一个把结果丢掉、或者把用户技能顺序反过来的实现上，
+// 所以分开钉三件事：请求真的发出去、返回的正文真的被用上、用户技能仍然优先。
+test("read_skill 在本地技能库 miss 之后，回退到网关取内置技能正文", () => {
+  const src = RAW_SRC;
+  // 1. 真的发出了那个请求，并且用的是全项目统一的网关地址常量。
+  assert.match(src, /`\$\{MICHAEL_API\}\/api\/skills\/\$\{encodeURIComponent\(want\)\}`/,
+    "read_skill 没有回退到 /api/skills —— 内置技能正文仍然够不着");
+  // 2. 必须带凭据。管理模式下 RuntimeAuth 只放行 /health 与 /api/crypto/pubkey，
+  //    其余路径没 token 一律 401 且**先于路由**——不带的话这条路永远走不通，
+  //    而现象和「端点不存在」完全一样，光看 404/401 分辨不出来。
+  //    切片要落在**回退那段代码本身**上。不能用第一个 "/api/skills/"：注释里提到它的地方
+  //    更早，indexOf 会切到那里，断言于是永远绿——变异验证抓到的就是这个（去掉
+  //    Authorization 仍然绿）。以 fetch 调用为锚点，往两侧取。
+  const at = src.indexOf("`${MICHAEL_API}/api/skills/");
+  assert.ok(at > 0, "找不到回退请求本身");
+  const fallback = src.slice(at - 400, at + 700);
+  assert.match(fallback, /Authorization:\s*"Bearer "\s*\+\s*tok/,
+    "回退请求没带 Authorization —— 管理模式下必然 401，内置技能照样读不到");
+  assert.match(fallback, /michael_token/, "回退请求没有去取客户端自己的会话 token");
+  // 3. 返回的正文必须变成 hit.prompt，否则查了也白查（下一个分支仍然报「没有这个技能」）。
+  assert.match(fallback, /hit\s*=\s*\{[^}]*prompt:\s*j\.body/,
+    "取回来的正文没有装配成 hit.prompt —— 查了等于没查");
+  // 4. 用户技能优先：回退必须发生在 `if (!hit)` 里面，不能抢在本地查找之前。
+  const localFirst = src.indexOf("let hit = _findSkillByName(catalog, want)");
+  const remoteTry = src.indexOf("/api/skills/");
+  assert.ok(localFirst > 0 && remoteTry > localFirst,
+    "回退跑到了本地查找前面 —— 用户自己装的同名技能会被内置那份盖掉");
+});
+
+test("网关那个端点只按名字精确返回一条内置技能", () => {
+  const gw = readFileSync(join(HERE, "../../local_brain_gateway/gateway.py"), "utf8");
+  // 端点存在且挂在 /api/skills/<name>。
+  assert.match(gw, /@app\.get\("\/api\/skills\/\{name\}"\)/,
+    "网关没有 /api/skills/{name}：客户端的回退会一直 404，内置技能还是读不到");
+  // 只认 bundled_skills 下的那一条，不做模糊匹配——名字来自清单，写错该报错而不是猜。
+  assert.match(gw, /items\.get\(str\(name or ""\)\.strip\(\)\.lower\(\)\)/,
+    "按名字查找不是精确匹配 —— 会返回一条最像的，模型以为是它要的那条");
+  // 落点必须真的是 bundled_skills，不能是别处。
+  assert.match(gw, /Path\(local_skills\.BUNDLED_SKILLS_DIR\) \/ hit\["path"\]/,
+    "正文不是从 bundled_skills 取的 —— 端点会返回 404 或别的文件");
+});

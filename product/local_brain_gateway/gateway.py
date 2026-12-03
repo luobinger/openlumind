@@ -11,6 +11,7 @@ from fastapi.responses import StreamingResponse, JSONResponse
 import brain
 import local_api
 import local_admin
+import local_skills
 import models as model_registry
 import sys
 import asyncio
@@ -21,6 +22,7 @@ import protocol_nonstream as PN
 import mse_server
 import json
 import runtime
+from pathlib import Path
 
 UPSTREAM_BASE  = os.environ.get("UPSTREAM_BASE", "https://api.openai.com/v1").rstrip("/")
 UPSTREAM_KEY   = os.environ.get("UPSTREAM_KEY", "")
@@ -119,8 +121,10 @@ def _resolve_route(model_name, headers):
 
 @app.api_route("/health", methods=["GET", "HEAD"])
 def health(challenge: str = ""):
+    # tools 必须报真正会下发的那张表：v3 是 144 条，v2 是 142 条。以前固定报 v2，
+    # 拿它当资源口径验收会得到一个与模型实际所见不符的数字。
     return {"status": "ok", "gateway": "local-brain", "prompts": str(brain.PROMPTS_DIR),
-            "knowledge_chunks": len(brain.knowledge_index().docs), "tools": len(brain.TOOL_BY_NAME), "version": brain.VERSION,
+            "knowledge_chunks": len(brain.knowledge_index().docs), "tools": len(brain.active_tool_catalog()), "version": brain.VERSION,
             **runtime.identity(challenge)}
 
 @app.get("/api/crypto/pubkey")
@@ -288,12 +292,52 @@ async def openai_models_root(request: Request):
     return JSONResponse({"object": "list", "data": catalog_models_payload()})
 
 
+def _client_tools():
+    """Tool catalog handed to clients.
+
+    The v3 graph resolves prompts against the 144-tool server catalog
+    (load_guide / office_*); handing out the frozen v2 list left those tools
+    without their full descriptions on the client side.
+    """
+    if brain._v3_enabled() and brain.TOOL_BY_NAME_V3:
+        return list(brain.TOOL_BY_NAME_V3.values())
+    return brain._TOOLS
+
+
 @app.get("/api/ide-prompts")
 def ide_prompts(request: Request):
     # Local build: always return the FULL prompt/tool catalog. The cloud build
     # gates this on login/full=1, which made custom-model sessions fall back to
     # a simplified prompt with no task-planning / subagent tool descriptions.
-    return {"version": brain.VERSION, "prompts": {n: brain._load(n+".txt") for n in brain.PROMPT_NAMES}, "tools": brain._TOOLS}
+    return {"version": brain.VERSION, "prompts": brain.ide_prompts_map(), "tools": _client_tools()}
+
+
+@app.get("/api/skills/{name}")
+def skill_body(name: str):
+    """一条内置技能的正文。
+
+    客户端执行 read_skill 时只扫 ~/.openlumind/skills（用户自己装的），而 89 条内置
+    技能的正文封在网关的 PyInstaller 包里（bundled_skills/，1228 个文件）。两边从来没有
+    交集：清单里名字都在（网关自己的 skills_catalog_block 生成），点开却全是
+    「没有名为 X 的技能」。这个端点补的就是那一半——客户端查不到用户技能时来问这里。
+
+    只读、只按名字精确匹配、只返回 bundled_skills 下的一层目录。不做模糊匹配：名字
+    来自 system prompt 里那份清单，写错就该报错，而不是猜一个最像的。
+    """
+    items = {s["name"].lower(): s for s in local_skills.list_skills()}
+    hit = items.get(str(name or "").strip().lower())
+    if not hit:
+        raise HTTPException(404, f"没有名为「{name}」的技能")
+    path = Path(local_skills.BUNDLED_SKILLS_DIR) / hit["path"]
+    legacy = Path(local_skills._LEGACY_SKILLS_DIR) / hit["path"]
+    for candidate in (path, legacy):
+        try:
+            if candidate.is_file():
+                return {"name": hit["name"], "body": candidate.read_text(encoding="utf-8"),
+                        "path": str(candidate), "description": hit.get("description", "")}
+        except OSError:
+            continue
+    raise HTTPException(404, f"技能「{name}」的正文文件不存在")
 
 @app.post("/api/ide/assemble")
 async def ide_assemble(request: Request):
@@ -319,7 +363,7 @@ async def ide_assemble(request: Request):
     body["messages"] = [dict(m, x_ide_k=m.get("x_ide_k", idx)) for idx, m in enumerate(sent)]
     prepared = brain.prepare(body, h).get("messages", [])
     return {"messages": prepared, "version": brain.VERSION,
-            "tools": brain._TOOLS if h.get("x-ide-tools") else []}
+            "tools": _client_tools() if h.get("x-ide-tools") else []}
 
 
 @app.get("/api/me")
@@ -329,7 +373,11 @@ def me():
 @app.post("/v1/chat/completions")
 async def chat(request: Request):
     body = await request.json(); h = request.headers
-    body = brain.prepare(body, h)
+    try:
+        body = brain.enforce_context_budget(brain.prepare(body, h), "openai")
+    except ValueError as e:
+        # 预算是拒绝理由，不是 500：用户需要看到「哪一段太大」，而不是一句服务错误。
+        raise HTTPException(413, str(e)) from None
     requested = str(h.get("x-ide-byo-model") or body.get("model") or UPSTREAM_MODEL)
     if not runtime.MANAGED and requested.startswith("custom:"):
         requested = model_registry.active_model().get("name") or UPSTREAM_MODEL
@@ -414,7 +462,10 @@ async def chat(request: Request):
 @app.post("/v1/responses")
 async def responses(request: Request):
     body = await request.json(); h = request.headers
-    body = brain.prepare(body, h)
+    try:
+        body = brain.enforce_context_budget(brain.prepare_responses(body, h), "responses")
+    except ValueError as e:
+        raise HTTPException(413, str(e)) from None
     if runtime.MANAGED:
         wire, base, key, model = _resolve_route(str(body.get("model") or ""), h)
         body["model"] = model
@@ -432,7 +483,10 @@ async def responses(request: Request):
 @app.post("/v1/messages")
 async def messages(request: Request):
     body = await request.json(); h = request.headers
-    body = brain.prepare_anthropic(body, h)
+    try:
+        body = brain.enforce_context_budget(brain.prepare_anthropic(body, h), "anthropic")
+    except ValueError as e:
+        raise HTTPException(413, str(e)) from None
     if runtime.MANAGED:
         wire, base, key, model = _resolve_route(str(body.get("model") or ""), h)
         body["model"] = model

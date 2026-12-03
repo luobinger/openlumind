@@ -1,8 +1,8 @@
-"""Mr. Day One bridge for an app that embeds Python: the template.
+"""OpenLumind bridge for an app that embeds Python: the template.
 
 Copy it next to the app's other startup scripts (or ~/.mrdayone/app-bridges/<app>/), set APP, PORT and SCHEDULE below,
 add LOOK / SUMMARY if the app can render or describe its document, and have the app run it: from its startup-script
-folder, its Python console (exec(open(path).read())), or its command line. Same contract as every Mr. Day One bridge
+folder, its Python console (exec(open(path).read())), or its command line. Same contract as every OpenLumind bridge
 (app-scripting/SKILL.md):
 
   HTTP on 127.0.0.1:PORT only. Every request carries the header line stored in ~/.mrdayone/app-bridges/auth-header
@@ -27,7 +27,7 @@ through SCHEDULE:
   "houdini"  hou.ui.addEventLoopCallback.
   "rhino"    Rhino.RhinoApp.Idle (Rhino 8, Python 3).
 Only "inline" has been run end to end (Blender 5.2 in background mode, 2026-11-17); the others use each app's
-documented main-thread hook and have not been run by Mr. Day One: if one does nothing, check that app's docs before
+documented main-thread hook and have not been run by OpenLumind: if one does nothing, check that app's docs before
 blaming the code you send.
 """
 import ast

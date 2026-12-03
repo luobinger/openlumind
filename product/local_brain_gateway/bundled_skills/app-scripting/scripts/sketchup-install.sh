@@ -1,5 +1,5 @@
 #!/bin/bash
-# Mac: put the Mr. Day One bridge into every SketchUp on this computer, then say what is left before it answers.
+# Mac: put the OpenLumind bridge into every SketchUp on this computer, then say what is left before it answers.
 #
 #   bash sketchup-install.sh            install / update, report
 #   bash sketchup-install.sh --launch   also open SketchUp if it is not running and wait up to 90 s for the bridge

@@ -3,7 +3,7 @@
   "name": "Bracket Colorizer",
   "version": "1.0.0",
   "description": "Colorize matching brackets and parentheses with different colors for each nesting level.",
-  "author": "Mr. Day One",
+  "author": "OpenLumind",
   "main": "index.js",
   "permissions": ["editor"],
   "contributes": {

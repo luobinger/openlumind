@@ -1,26 +1,10 @@
 #!/usr/bin/env python3
-"""守卫：云端已抓取的知识必须真的进了运行时知识源 `product/server/knowledge`。
-
-钉的缺陷形状（这个仓库栽过多次的同一类）：「内容抓到了 / 文件存在，但运行时根本没加载」。
-具体三处历史缺口：
-  1) Dockerfile 只 COPY 了 0908 的 65 篇旧知识，仓库 server/knowledge 的 69 篇（多 4 篇
-     michael-design）没进镜像；
-  2) 云端 mrdayone 手册(120 主题)与 office 三域只在 design/casebook 里当证据，从没物化进
-     product，BM25 索引看不见；
-  3) backend-api 的 delivery-red-lines 主题 server/knowledge 缺、只散在 knowledge_misc。
-
-断言的是「连接」不是「实现」：**云端 knowledge 域清单里的每个域，都能在 server/knowledge
-找到目录，且被 KnowledgeIndex 索引到并能检索命中**。云端口径文件缺失时优雅跳过覆盖断言。
-
-变异验证（手动，见提交说明）：mv 掉 office-ppt/ 或 mrdayone/ → 本测试必红；还原 → 绿。
-"""
-import json
+"""守卫：随包知识目录里有内容却没有接进检索时，实际查询必须报错。"""
 import pathlib
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 KNOW = ROOT / "product" / "server" / "knowledge"
-CLOUD_DOMAINS = ROOT / "design" / "casebook" / "cloud2" / "knowledge_domains.json"
 sys.path.insert(0, str(ROOT / "product" / "local_brain_gateway"))
 import knowledge  # noqa: E402
 
@@ -38,25 +22,20 @@ def ok(cond, msg):
         print(f"  FAIL  {msg}")
 
 
-print("== 1. server/knowledge 目录存在 + 云端口径可读 ==")
+print("== 1. 产品知识目录与索引 ==")
 ok(KNOW.is_dir(), f"knowledge dir exists: {KNOW}")
-cloud = None
-if CLOUD_DOMAINS.is_file():
-    cloud = [d["domain"] for d in json.loads(CLOUD_DOMAINS.read_text(encoding="utf-8"))["domains"]]
-    ok(len(cloud) == 26, f"cloud domains parsed = {len(cloud)} (==26)")
-else:
-    print("  SKIP  云端口径文件缺失，跳过覆盖断言")
-
 idx = knowledge.KnowledgeIndex(str(KNOW))
-print("== 2. 索引域覆盖（云端每个域都必须在本地索引里）==")
-if cloud:
-    missing = [d for d in cloud if d not in idx.domains]
-    ok(not missing, f"每个云端域都被索引 (缺: {missing})")
+required = {"backend-api", "database", "michael-design", "mrdayone", "office-excel", "office-ppt", "office-word"}
+missing = sorted(required - set(idx.domains))
+ok(not missing, f"产品必需域都被索引 (缺: {missing})")
 ok(len(idx.domains) >= 26, f"indexed domains = {len(idx.domains)} (>=26)")
 
 print("== 3. 关键新域物化到位 ==")
-mrd = list((KNOW / "mrdayone").glob("*.md")) if (KNOW / "mrdayone").is_dir() else []
-ok(len(mrd) == 122, f"mrdayone docs = {len(mrd)} (==61 slug x en/zh =122)")
+# Pin both variants that the shipped lookup uses. Local-only files excluded by
+# Git do not count towards a checkout's product contract.
+for lang in ("zh", "en"):
+    path = KNOW / "mrdayone" / f"agent-modes.{lang}.md"
+    ok(path.is_file(), f"knowledge document exists: {path.name}")
 for dom in ("office-excel", "office-ppt", "office-word"):
     has = (KNOW / dom).is_dir() and any((KNOW / dom).glob("*.md"))
     ok(has, f"{dom} 目录 + md 存在")

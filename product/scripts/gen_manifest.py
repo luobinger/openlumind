@@ -16,7 +16,9 @@ def main() -> int:
     os.chdir(ROOT)
     # core.quotepath=false keeps non-ASCII / spaces unquoted so paths parse cleanly
     tracked = subprocess.check_output(
-        ["git", "-c", "core.quotepath=false", "ls-files"]).decode().splitlines()
+        ["git", "ls-files", "-z"]).decode().split("\0")
+    # The index still lists removed archive files until the user chooses to stage them.
+    tracked = [path for path in tracked if path and os.path.lexists(path)]
     untracked = []
     for l in subprocess.check_output(
             ["git", "-c", "core.quotepath=false", "status", "--porcelain"]).decode().splitlines():

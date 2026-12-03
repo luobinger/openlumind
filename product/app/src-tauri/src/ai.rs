@@ -114,7 +114,22 @@ async fn warm_gateway_transport_once(client: &reqwest::Client, url: &str) {
 
 /// 判断一个 base_url 是不是指向我们自己的网关。
 fn is_our_gateway(base_url: &str) -> bool {
-    base_url.contains("127.0.0.1:8787") || base_url.contains("mrday.one/v1")
+    // 以前用 `contains("127.0.0.1:8787")`：`https://evil.example/?x=127.0.0.1:8787`
+    // 也会被当成自家网关，进而走 MSE 密文分支。令牌不会被带走（local_brain::is_local
+    // 另做精确校验），但请求会被错误加密/发往非网关地址。按 URL 解析后比较 host/port/path。
+    let Ok(url) = url::Url::parse(base_url) else {
+        return false;
+    };
+    if !url.username().is_empty() || url.password().is_some() {
+        return false;
+    }
+    match (url.scheme(), url.host_str()) {
+        ("http", Some("127.0.0.1")) => url.port_or_known_default() == Some(8787),
+        ("https", Some("mrday.one")) => {
+            url.port_or_known_default() == Some(443) && url.path().starts_with("/v1")
+        }
+        _ => false,
+    }
 }
 
 /// Warm and retain the desktop AI client's own gateway connection. Frontend
@@ -5967,5 +5982,34 @@ mod ol_tests {
         let v = ai_protocols();
         assert!(!v.is_empty());
         assert!(v.iter().any(|p| p.get("id").and_then(|x| x.as_str()) == Some("openai")));
+    }
+}
+
+#[cfg(test)]
+mod gateway_url_tests {
+    use super::is_our_gateway;
+
+    #[test]
+    fn our_gateway_is_matched_by_host_port_and_path() {
+        assert!(is_our_gateway("http://127.0.0.1:8787"));
+        assert!(is_our_gateway("http://127.0.0.1:8787/v1"));
+        assert!(is_our_gateway("https://mrday.one/v1"));
+        assert!(is_our_gateway("https://mrday.one/v1/chat/completions"));
+    }
+
+    #[test]
+    fn lookalike_urls_are_not_our_gateway() {
+        // 子串匹配时代这三条都会命中，进而错误进入 MSE 分支。
+        for url in [
+            "https://evil.example/?x=127.0.0.1:8787",
+            "https://evil.example/127.0.0.1:8787/v1",
+            "https://mrday.one.evil.example/v1",
+            "http://127.0.0.1:9999",
+            "http://127.0.0.1:8787@evil.example/",
+            "https://user:pass@mrday.one/v1",
+            "https://mrday.one/v2",
+        ] {
+            assert!(!is_our_gateway(url), "误判为自家网关: {url}");
+        }
     }
 }

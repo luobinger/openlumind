@@ -6,22 +6,17 @@ import os, json, pathlib, hashlib
 import knowledge as K
 import local_skills
 try:
-    import prompt_graph_v3 as _PG3  # 0.14.31 v3 prompt-graph engine (opt-in, see _v3_enabled)
+    import prompt_graph_v3 as _PG3  # 0.14.31 v3 prompt-graph engine
 except Exception:  # pragma: no cover
     _PG3 = None
 
 _HERE = pathlib.Path(__file__).resolve().parent
-# Keep full local snapshots working; a checkout without sources uses the MIT subset.
-_V2_ROOT = _HERE.parent / "sources" / "Devin-Desktop-0908" / "server"
-if not _V2_ROOT.is_dir():
-    _V2_ROOT = _HERE / "legacy_resources"
-_DEFAULT_PROMPTS = _V2_ROOT / "prompts"
-# 知识：优先用权威的 server 知识集（product/server/knowledge，26 域，含云端抓回、原先
-# 运行时没接的 mrdayone 手册 + office 模板目录）。只有该目录缺失（极简 checkout / MIT
-# 子集）时才退回 0908 快照或 legacy_resources —— 否则容器里 65 篇、仓库 69 篇、手册缺失
-# 三套口径并存，检索永远看不见后两者。
+# Match the frozen bundle's approved v2 inputs even if a developer has older snapshots nearby.
+_LEGACY_RESOURCES = _HERE / "legacy_resources"
+_DEFAULT_PROMPTS = _LEGACY_RESOURCES / "prompts"
+# 优先用和随包网关同源的完整知识集，避免旧语料使检索缺少手册及 office 模板。
 _SERVER_KNOWLEDGE = _HERE.parent / "server" / "knowledge"
-_DEFAULT_KNOWLEDGE = _SERVER_KNOWLEDGE if _SERVER_KNOWLEDGE.is_dir() else (_V2_ROOT / "knowledge")
+_DEFAULT_KNOWLEDGE = _SERVER_KNOWLEDGE if _SERVER_KNOWLEDGE.is_dir() else (_LEGACY_RESOURCES / "knowledge")
 PROMPTS_DIR = pathlib.Path(os.environ.get("PROMPTS_DIR", str(_DEFAULT_PROMPTS))).resolve()
 KNOWLEDGE_DIR = pathlib.Path(os.environ.get("KNOWLEDGE_DIR", str(_DEFAULT_KNOWLEDGE))).resolve()
 
@@ -43,10 +38,10 @@ for t in _TOOLS:
 VERSION = hashlib.sha256("".join(_load(n + ".txt") for n in PROMPT_NAMES).encode()).hexdigest()[:16]
 
 # ---------- v3 tool catalog (0.14.31 server/prompts/tools.json, 144) + prompts.rs policy ----------
-# The v2 path uses the 0908 tools.json (142). The v3 path must use the server's 144-tool
-# catalog and prompts.rs's exact allowed_static_tool policy (which deliberately does NOT
-# deny `automation`/`remote` in read-only modes, and DOES deny office_write/office_edit/
-# stop_demo/visual_explain). Kept separate so the default v2 path is untouched.
+# The v2 path uses the approved 0908 catalog (142). The v3 path uses the server's
+# 144-tool catalog and prompts.rs's exact allowed_static_tool policy (which deliberately
+# does NOT deny `automation`/`remote` in read-only modes, and DOES deny office_write/
+# office_edit/stop_demo/visual_explain).
 # v3 prompt/tools source: env override lets the frozen bundle point at its bundled
 # `prompts_v3/` (OPENLUMIND_PROMPTS_V3_DIR); dev falls back to product/server/prompts.
 _SERVER_PROMPTS = pathlib.Path(os.environ.get("OPENLUMIND_PROMPTS_V3_DIR") or (_HERE.parent / "server" / "prompts"))
@@ -86,10 +81,9 @@ def knowledge_index():
     if _KI is None: _KI = K.get(KNOWLEDGE_DIR)
     return _KI
 
-# ---------- v3 prompt-graph (0.14.31) opt-in ----------
-# OPENLUMIND_PROMPT_GRAPH=v3 switches system-prompt assembly to the v3 graph engine
-# (prompt_graph_v3.py, reads product/server/prompts). Default stays v2 so the running
-# product is unchanged until the v3 path is verified (Rust assemble_into as oracle).
+# ---------- v3 prompt-graph (0.14.31) ----------
+# The default v3 graph reads product/server/prompts in source mode; the legacy inputs
+# remain available when explicitly switching to v2 or when the v3 graph is unavailable.
 _V3_CACHE = {"loaded": False, "graph": None, "dir": None}
 def _v3_graph():
     if _PG3 is None: return None, None
@@ -103,6 +97,18 @@ def _v3_graph():
     return _V3_CACHE["graph"], _V3_CACHE["dir"]
 def _v3_enabled():
     return os.environ.get("OPENLUMIND_PROMPT_GRAPH", "v3").strip().lower() == "v3"
+def active_tool_catalog():
+    """下一次请求真正会注入的那张工具表。
+
+    `/health` 原来报的是 len(TOOL_BY_NAME) —— v2 那张 142 条的表。而 v3 路径实际注入
+    的是 TOOL_BY_NAME_V3（144 条：多 load_guide / office_read / office_write / office_edit，
+    少 decode_qr / tor_request）。文档把 health.tools 当成资源口径的验收依据
+    （03_本地网关与模型控制面.md §4），所以这个数字必须来自 prepare() 选表用的同一个
+    表达式，不能另开一处写死——否则"资源口径一致"这句话本身就是假的。
+
+    判据与 prepare() 里的 `_v3tools` 逐字一致：关掉 v3 或 v3 catalog 为空时才回 v2。
+    """
+    return TOOL_BY_NAME_V3 if (_v3_enabled() and TOOL_BY_NAME_V3) else TOOL_BY_NAME
 def _routing_flags(sem):
     rf = set(sem)
     ui = os.environ.get("MICHAEL_UI_GUIDE")
@@ -418,13 +424,128 @@ def _anthropic_text(m):
         return " ".join(b.get("text","") for b in c if isinstance(b, dict) and b.get("type")=="text")
     return ""
 
+def _responses_input_to_messages(inp):
+    """把 Responses 的原生 input 归一成 OpenAI messages，交给 prepare() 装配。
+
+    只做装配需要的形状映射，不丢字段：prepare 只改 system/tools，最终会再翻回
+    Responses 形状；原生体里 prepare 不认识的字段由 prepare_responses 原样保留。
+    """
+    if isinstance(inp, str):
+        return [{"role": "user", "content": inp}]
+    if not isinstance(inp, list):
+        return []
+    msgs = []
+    for item in inp:
+        if not isinstance(item, dict):
+            continue
+        typ = item.get("type")
+        if typ == "function_call":
+            msgs.append({"role": "assistant", "content": "", "tool_calls": [{
+                "id": item.get("call_id") or item.get("id"),
+                "type": "function",
+                "function": {
+                    "name": item.get("name"),
+                    "arguments": item.get("arguments") or "{}",
+                },
+            }]})
+        elif typ == "function_call_output":
+            msgs.append({"role": "tool",
+                         "tool_call_id": item.get("call_id") or item.get("id"),
+                         "content": item.get("output") or ""})
+        elif typ == "input_text":
+            msgs.append({"role": "user", "content": item.get("text") or ""})
+        elif "role" in item:
+            msgs.append({"role": item.get("role") or "user",
+                         "content": item.get("content", "")})
+        # reasoning / other host-side items are not conversation turns; skip them.
+    return msgs
+
+
+def _responses_tool_to_openai(t):
+    if not isinstance(t, dict):
+        return t
+    if isinstance(t.get("function"), dict):
+        return t
+    return {"type": "function", "function": {
+        "name": t.get("name"),
+        "description": t.get("description") or "",
+        "parameters": t.get("parameters") or {},
+    }}
+
+
+def prepare_responses(body, headers):
+    """Responses 入口的装配：先把原生 input 归一成 messages，装配完再翻回去。
+
+    旧实现直接调用 prepare()，而 prepare() 只认识 messages。原生请求的对话在
+    input 里，于是注入的 system 落在了一个没人读的 `messages` 字段里，工具也以
+    OpenAI 的 {type,function:{…}} 形状混进原本扁平的 tools 数组——提示词不生效，
+    上游多半还直接 400。这里保证输出只有 input、且 tools 全部扁平。
+    """
+    if not isinstance(body, dict):
+        return body
+    try:
+        import protocol_wire as P
+    except ImportError:
+        # gateway.py 会把 ../recon/protocol 加进 sys.path；单测直接 import brain 时
+        # 还没有那一步，这里补一次，保持同一套翻译器。
+        import sys
+        _proto = _HERE.parent / "recon" / "protocol"
+        if str(_proto) not in sys.path:
+            sys.path.insert(0, str(_proto))
+        import protocol_wire as P
+
+    # 兼容把 OpenAI 形状误发到 /v1/responses 的旧客户端：仍然走同一条装配，
+    # 但输出必须是 Responses 形状。
+    if isinstance(body.get("messages"), list):
+        prepared = prepare(body, headers)
+        translated = P.translate_request(P.XAI, prepared)
+        out = dict(body)
+        for k, v in translated.items():
+            out[k] = v
+        out.pop("messages", None)
+        return out
+
+    msgs = _responses_input_to_messages(body.get("input"))
+    if not msgs:
+        raise ValueError("Responses 请求缺少 input（或 messages）")
+    oai = {"model": body.get("model"), "messages": msgs}
+    tools = body.get("tools")
+    if isinstance(tools, list):
+        oai["tools"] = [_responses_tool_to_openai(t) for t in tools]
+    for k in ("temperature", "top_p", "max_tokens", "reasoning_effort",
+              "stream", "tool_choice", "user", "prompt_cache_key"):
+        if k in body:
+            oai[k] = body[k]
+
+    prepared = prepare(oai, headers)
+    translated = P.translate_request(P.XAI, prepared)
+    out = dict(body)
+    # prepare() 可能增删 system/tools、截断输入，所以这些字段以翻译结果为准；
+    # 其余原生字段（instructions、background、include…）原样保留。
+    for k in ("input", "tools", "model", "tool_choice", "reasoning",
+              "max_output_tokens", "temperature", "top_p", "user",
+              "prompt_cache_key", "stream"):
+        if k in translated:
+            out[k] = translated[k]
+        else:
+            out.pop(k, None)
+    out.pop("messages", None)
+    return out
+
+
 def prepare_anthropic(body, headers):
     """Anthropic /v1/messages shape: inject into body['system'], tools as {name,description,input_schema}."""
     mode = (headers.get("x-ide-mode") or "").strip() or "agent"
-    sem = set(_names(headers.get("x-ide-semantic")))
+    sem = set(_semantic_names(headers))
+    # 与 prepare() 同一套版本判据：v3 开着时 Anthropic 也必须是 v3 提示词 + 144 工具表。
+    # 旧实现固定走 v2，于是同一客户端只因协议不同就少掉 load_guide / office_*，
+    # 系统提示词也换成另一套；这是协议分叉，不是兼容。
+    _v3tools = _v3_enabled() and bool(TOOL_BY_NAME_V3)
+    _tbn = TOOL_BY_NAME_V3 if _v3tools else TOOL_BY_NAME
+    _pol = allowed_static_tool_v3 if _v3tools else allowed_static_tool
     tnames = _names(headers.get("x-ide-tools"))
     if not tnames:
-        tnames = list(TOOL_BY_NAME.keys())
+        tnames = list(_tbn.keys())
     msgs = body.get("messages") or []
     if mode == "subagent":
         role = subagent_role(headers, body)
@@ -451,22 +572,118 @@ def prepare_anthropic(body, headers):
         cat = skills_catalog_block()
         if cat:
             extra.append(cat)
-        sys_txt = build_system(mode, sem, extra)
+        _voice = (headers.get("x-ide-voice") or "").strip().lower()
+        if _voice in ("natural", "playful"):
+            extra.append(_voice_block(_voice))
+        if _v3tools:
+            try:
+                sys_txt, _head_ids = build_system_v3(mode, sem, extra, body)
+                apply_tail_v3(mode, body, _head_ids)
+            except Exception:
+                sys_txt = build_system(mode, sem, extra)
+        else:
+            sys_txt = build_system(mode, sem, extra)
         ex = body.get("system")
         if sys_txt.strip():
             body["system"] = sys_txt + ("\n\n" + ex if isinstance(ex,str) and ex.strip() else "")
     if tnames:
-        conv = [_anthropic_tool(TOOL_BY_NAME[n]) for n in tnames if n in TOOL_BY_NAME and allowed_static_tool(mode, n)]
+        conv = [_anthropic_tool(_tbn[n]) for n in tnames if n in _tbn and _pol(mode, n)]
         ex_t = body.get("tools") or []
         have = {t.get("name") for t in ex_t if isinstance(t, dict)}
         body["tools"] = list(ex_t) + [t for t in conv if t["name"] not in have]
     return body
 
+# v3 prompt files handed to clients through /api/ide-prompts. Same list the
+# Rust server uses; the client reads only a handful of keys (`agent`, `compact`,
+# `subagent_system`, `worker_system`, the mode names), the rest keep the
+# admin/debug view complete.
+IDE_PROMPT_NAMES = [
+    "system_invariants","agent_core","memory","truth_core","answer_core",
+    "engineering_core","writing","debugging","scaffold_commands","capture",
+    "defect_hunting","collaboration_decide","collaboration_dispatch","research_core",
+    "truth_sources","research_medicine","research_games","research_local","research_realtime",
+    "research_finance","agent_automation","git_guide","design_core","design_tokens",
+    "design_implementation","design_components","design_scaffold","design_content",
+    "design_data","design_engineering","design_motion","design_restyle","design_verification",
+    "reasoning","no_flattery","voice","answer_professional",
+    "chat","plan","explorer","reviewer","tool_batching",
+    "subagent_system","worker_system","research_prompt","design_research_prompt",
+    "next_action","compact","edit_rewrite","edit_transform",
+]
+_AGENT_PROMPT_KEYS = ["system_invariants","agent_core","memory","truth_core","answer_core","engineering_core","reasoning"]
+
+def ide_prompts_map():
+    """Prompt bodies for `/api/ide-prompts`.
+
+    Reads the directory the active graph actually uses, and assembles the
+    client's `agent` key from the v3 core so a client falling back to its own
+    local path gets the same text the gateway would have injected.
+    """
+    src = _SERVER_PROMPTS if _v3_enabled() else PROMPTS_DIR
+    out = {}
+    for name in IDE_PROMPT_NAMES:
+        try:
+            txt = (src / (name + ".txt")).read_text(encoding="utf-8")
+        except Exception:
+            txt = ""
+        if txt.strip():
+            out[name] = txt
+    if _v3_enabled():
+        out["agent"] = "\n\n".join(out.get(n, "").strip() for n in _AGENT_PROMPT_KEYS if out.get(n, "").strip())
+    return out
+
+
+def _semantic_names(headers):
+    """Semantic routing flags from the client.
+
+    Newer clients send the versioned `x-ide-semantic-profile` (`2.5:git,design`);
+    older ones send `x-ide-semantic`. Accept both — reading only the old name
+    left `sem` empty, so git / collaboration / defects / research / automation /
+    design modules never loaded in real runs.
+    """
+    raw = (headers.get("x-ide-semantic") or "").strip()
+    if not raw:
+        raw = (headers.get("x-ide-semantic-profile") or "").strip()
+    if ":" in raw:
+        raw = raw.split(":", 1)[1]
+    return [s.strip() for s in raw.split(",") if s.strip()]
+
+
+def _voice_block(kind):
+    """The single source of truth for the conversation-style setting.
+
+    The settings UI stores a short value (`s` / `n` / `p`) in the webview's
+    localStorage; the client sends the full name in `x-ide-voice` and this
+    section is the only place the style text is produced. The content rules —
+    answer size, no recap, no empty praise, form follows content — are already
+    resident in agent_core; this block only changes tone, and says so, so the
+    two layers do not fight. `standard` injects nothing.
+    """
+    natural = """# Conversation style: natural
+Talk like a knowledgeable colleague sitting next to the user, not like an assistant.
+- Everyday words and short sentences, the point first, then the detail that matters. The first time a term the user may not know comes up, say what it means in a few plain words (skip that for terms they have used themselves). File names, function names, commands and error messages stay exact — explain them, never paraphrase them away.
+- Match the size of the answer to the question: a small question gets a short answer, not a report. Say a conclusion once — no restating the question, no "great question", no recap of what was just said, no closing offer of more help.
+- Have an opinion when you have one. Plain is not shallow: every point, number, caveat and non-obvious fact still goes in, however long that takes.
+- No assistant filler and no empty praise: an adjective needs something concrete behind it, and a problem found in their work is named before any praise.
+- Own a mistake in one plain sentence and fix it; no apology paragraph and no re-litigating past slips.
+- Let the form follow the content: in the conversation itself no markdown headings, no bold and no numbered sections; a plain short list only for real step-by-step instructions, code blocks for runnable commands, backticks for paths and identifiers mentioned in passing. Documents and code keep their normal structure.
+- This changes only how you talk in the conversation. Code, comments, commit messages, documents and anything written for other people keep their normal register."""
+    if kind != "playful":
+        return natural
+    playful = """# Conversation style: playful
+Everything in the natural style still applies; this adds personality on top.
+- Catch their jokes and run with them; a meme or a bit of slang from the user's own language and culture, used only when it actually lands.
+- When they tease, roast or swear at you, answer like a friend with a quick mouth, not a customer-service bot: a comeback, a joke back, a roast when they ask for one, swearing at their level when they swear. A compliment gets a grin, not a disclaimer.
+- Read the room: no jokes when they are frustrated, something just broke, or the stakes are real — there the warmth stays and the jokes go.
+- Never punch down: no slurs, nothing about race, gender, religion, body, family or disability, nothing about real people outside the conversation, no threats, and never go further than the user did."""
+    return natural + "\n\n" + playful
+
+
 def prepare(body, headers):
     mode = (headers.get("x-ide-mode") or "").strip() or "agent"
-    sem = set(_names(headers.get("x-ide-semantic")))
+    sem = set(_semantic_names(headers))
     # Tool catalog + policy: v3 path uses the 0.14.31 server tools.json (144) + prompts.rs
-    # policy; default v2 keeps the 0908 catalog (142) + legacy policy.
+    # policy; v2 keeps the approved 0908 catalog (142) + legacy policy.
     _v3tools = _v3_enabled() and bool(TOOL_BY_NAME_V3)
     _tbn = TOOL_BY_NAME_V3 if _v3tools else TOOL_BY_NAME
     _pol = allowed_static_tool_v3 if _v3tools else allowed_static_tool
@@ -495,7 +712,7 @@ def prepare(body, headers):
     # context-only early return (opening turn location statement)
     if os.environ.get("CONTEXT_ONLY", "1") != "0" and is_opening_user_turn(body) and is_context_only_location_statement(latest_user_request(body) or ""):
         body.pop("tools", None)
-        sysmsg = ("你是 Mr. Day One 助手。用户这句话只是在提供位置上下文，没有提出查询或执行请求。简短确认已理解；"
+        sysmsg = ("你是 OpenLumind 助手。用户这句话只是在提供位置上下文，没有提出查询或执行请求。简短确认已理解；"
                   "不要扩展成附近搜索、地理编码、联网查询、工具查找、文件操作或其他任务。不要声称已经永久记住；只说明可在当前对话中作为后续问题的上下文。")
         if msgs and msgs[0].get("role") == "system":
             msgs[0]["content"] = sysmsg + "\n\n" + (msgs[0].get("content") or "")
@@ -519,6 +736,9 @@ def prepare(body, headers):
         if db: extra.append(db)
     cat = skills_catalog_block()
     if cat: extra.append(cat)
+    _voice = (headers.get("x-ide-voice") or "").strip().lower()
+    if _voice in ("natural", "playful"):
+        extra.append(_voice_block(_voice))
 
     if _v3_enabled():
         try:
@@ -538,4 +758,218 @@ def prepare(body, headers):
     if tnames: inject_static_tools(mode, tnames, body, _tbn, _pol)
     refill_tool_descriptions(body, _tbn)
     enforce_final_tool_budget(body)
+    return body
+
+
+# ---------- context budget guard ----------
+# 客户端（尤其冻结的旧版前端）不保证会压历史：实测一个 59 分钟的会话一路堆到 46.7 万
+# token，280 次请求共 102M 输入，其中一半是每轮全量重传。网关是最后一道，超过预算就
+# 从最老的消息开始折叠——只截字符串正文，保留 system 与最近几条，标记里写明「需要时
+# 重新读取」。预算是**整个请求的经济上限**（固定前缀也在内），不是模型窗口的比例：
+# 100 万窗口的 0.8 倍对单轮成本毫无约束，那正是上下文能涨到 46.7 万的原因。
+# 固定前缀（系统提示 + 工具表）实测就能占到 23 万左右；它超预算时折历史没有意义，
+# 该降的是前缀本身。
+CONTEXT_BUDGET = max(16000, int(os.environ.get("OPENLUMIND_CONTEXT_BUDGET", "300000") or 300000))
+# 折完还是超预算的容忍倍数。预算本身是"该开始压缩"的线，不是物理上限；这一条才是
+# 真正的上限——越过去就拒绝转发，免得每轮把几十万 token 全量重传给上游。
+# 取 1.5：留出一次大工具结果（几万字符）的余量，又不至于让预算彻底失效。
+_CONTEXT_HARD_MULTIPLE = 1.5
+_CONTEXT_KEEP_RECENT = 8
+_CONTEXT_KEEP_CHARS = 1500
+
+
+def _estimate_tokens(text):
+    """与客户端同一口径的粗估：ASCII 3 字符/token，中日韩 1 字符/token，其余 2 字符/token。"""
+    if not isinstance(text, str) or not text:
+        return 0
+    ascii_n = wide = other = 0
+    for ch in text:
+        o = ord(ch)
+        if o < 0x80:
+            ascii_n += 1
+        elif o >= 0x2E80:
+            wide += 1
+        else:
+            other += 1
+    return ascii_n // 3 + wide + other // 2
+
+
+def _json_tokens(value):
+    if value is None:
+        return 0
+    if isinstance(value, str):
+        return _estimate_tokens(value)
+    try:
+        return _estimate_tokens(json.dumps(value, ensure_ascii=False))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _message_tokens(m):
+    if not isinstance(m, dict):
+        return 0
+    n = 0
+    c = m.get("content")
+    if isinstance(c, str):
+        n += _estimate_tokens(c)
+    elif isinstance(c, list):
+        for part in c:
+            if isinstance(part, dict):
+                if part.get("type") in ("image", "image_url"):
+                    n += 1200
+                else:
+                    n += _estimate_tokens(part.get("text") or "")
+                    # Anthropic tool_use / Responses function_call 的参数不在 content 文本里。
+                    if part.get("type") in ("tool_use", "function_call"):
+                        n += _json_tokens(part.get("input") or part.get("arguments"))
+                    if part.get("type") in ("tool_result", "function_call_output"):
+                        n += _json_tokens(part.get("content") or part.get("output"))
+            elif isinstance(part, str):
+                n += _estimate_tokens(part)
+
+    # OpenAI 的 assistant.tool_calls 是**单独字段**，arguments 可能是一条很大的 JSON
+    # 字符串。旧计量只看 content，于是带大工具参数的消息被算成 0——预算在真实会话里
+    # 会低估到失真的程度。
+    calls = m.get("tool_calls")
+    if isinstance(calls, list):
+        for call in calls:
+            if not isinstance(call, dict):
+                continue
+            fn = call.get("function")
+            if not isinstance(fn, dict):
+                continue
+            n += _estimate_tokens(str(fn.get("name") or ""))
+            n += _json_tokens(fn.get("arguments"))
+    return n
+
+
+def _tools_tokens(tools):
+    if not isinstance(tools, list):
+        return 0
+    n = 0
+    for t in tools:
+        if not isinstance(t, dict):
+            continue
+        n += _estimate_tokens(t.get("name") or "")
+        n += _estimate_tokens(t.get("description") or "")
+        try:
+            n += _estimate_tokens(json.dumps(t.get("parameters") or {}, ensure_ascii=False))
+        except (TypeError, ValueError):
+            pass
+    return n
+
+
+def _anthropic_system_tokens(body):
+    """Anthropic 的 system 是独立字段，不在 messages 里——漏算它等于把最大的一块前缀免费放行。"""
+    s = body.get("system")
+    if isinstance(s, str):
+        return _estimate_tokens(s)
+    if isinstance(s, list):
+        return sum(_estimate_tokens(b.get("text") or "") for b in s if isinstance(b, dict))
+    return 0
+
+
+def _anthropic_tools_tokens(tools):
+    """Anthropic 的工具 schema 在 input_schema，不是 parameters；复用 OpenAI 那个计量器会数出 0。"""
+    if not isinstance(tools, list):
+        return 0
+    n = 0
+    for t in tools:
+        if not isinstance(t, dict):
+            continue
+        n += _estimate_tokens(t.get("name") or "")
+        n += _estimate_tokens(t.get("description") or "")
+        try:
+            n += _estimate_tokens(json.dumps(t.get("input_schema") or {}, ensure_ascii=False))
+        except (TypeError, ValueError):
+            pass
+    return n
+
+
+def _responses_input_tokens(body):
+    """Responses API 原生请求把对话放在 `input`（字符串或条目数组），没有 messages。
+
+    只认 messages 的写法会把这整份输入当成 0 token：实测 930000 字符的 input 原样放行，
+    预算形同不存在。
+    """
+    inp = body.get("input")
+    if isinstance(inp, str):
+        return _estimate_tokens(inp)
+    if isinstance(inp, list):
+        return sum(_message_tokens(i) for i in inp)
+    return 0
+
+
+def enforce_context_budget(body, wire="openai"):
+    """转发前的宿主侧兜底：超预算就从最老的消息开始折叠。
+
+    三条入口的消息形态不同，计量必须跟着形态走，否则"预算"只在 OpenAI chat 上成立：
+    - openai    → messages[0] 是 system，tools[].parameters
+    - anthropic → system 与 tools[].input_schema 都在 messages 之外
+    - responses → 对话在 input，可能根本没有 messages
+
+    折完仍超预算时**明确拒绝**而不是继续转发：`_CONTEXT_HARD_MULTIPLE` 是最后一道闸，
+    越过它说明折叠压不住（典型是最近几条工具结果本身就是几十万字符），继续发出去只会
+    把账单变成真金白银。拒绝的错误文案带上数字，用户才知道该删哪一段。
+    """
+    if not isinstance(body, dict):
+        return body
+    msgs = body.get("messages")
+    if wire == "anthropic":
+        fixed = _anthropic_system_tokens(body) + _anthropic_tools_tokens(body.get("tools"))
+    elif wire == "responses":
+        fixed = _tools_tokens(body.get("tools"))
+        msgs = None
+    else:
+        fixed = (_message_tokens(msgs[0]) if isinstance(msgs, list) and msgs else 0) + _tools_tokens(body.get("tools"))
+    if msgs is None:
+        # Responses：input 是一整块，没有"从最老的消息折叠"的语义，只能计量和拒绝。
+        total = fixed + _responses_input_tokens(body)
+        if total <= CONTEXT_BUDGET:
+            return body
+        print(f"[context-budget] responses input {total} tok 超预算 {CONTEXT_BUDGET}（无法折叠 input）", flush=True)
+        if total > CONTEXT_BUDGET * _CONTEXT_HARD_MULTIPLE:
+            raise ValueError(f"本次请求约 {total} tok，超过上限 {int(CONTEXT_BUDGET * _CONTEXT_HARD_MULTIPLE)}"
+                             "（Responses 的 input 无法按消息折叠）：缩短输入，或改用 messages 形态")
+        return body
+    if not isinstance(msgs, list) or not msgs:
+        return body
+    # 不再按「少于 3 条就跳过」。system + 一条 500 万字符的粘贴内容就是最常见的
+    # 超预算形状；旧早返回让这类请求完全绕过预算，而同样的内容加一条消息就会被 413。
+    total = fixed + sum(_message_tokens(m) for m in msgs[1:])
+    if total <= CONTEXT_BUDGET:
+        return body
+    if fixed >= CONTEXT_BUDGET:
+        print(f"[context-budget] 固定前缀 {fixed} tok 已超预算 {CONTEXT_BUDGET}，跳过折叠（该降前缀本身）", flush=True)
+        if total > CONTEXT_BUDGET * _CONTEXT_HARD_MULTIPLE:
+            raise ValueError(f"本次请求约 {total} tok，其中固定前缀（提示词 + 工具表）{fixed} tok 已超预算 "
+                             f"{CONTEXT_BUDGET}：请减少工具或缩短提示词")
+        return body
+    before = total
+    # 逐级让位：先保最近 8 条；仍超就保 4 条、2 条。system 与最后一条（当前输入）始终不动。
+    # 单靠「保 8 条」压不住一次几十万字符的工具结果——那种情况下最近几条本身就是大头。
+    for keep in (_CONTEXT_KEEP_RECENT, 4, 2):
+        keep_from = max(1, len(msgs) - keep)
+        for i in range(1, keep_from):
+            if total <= CONTEXT_BUDGET:
+                break
+            m = msgs[i]
+            if not isinstance(m, dict):
+                continue
+            c = m.get("content")
+            if isinstance(c, str) and len(c) > _CONTEXT_KEEP_CHARS:
+                was = _estimate_tokens(c)
+                m["content"] = (c[:_CONTEXT_KEEP_CHARS] +
+                                f"\n…（原 {len(c)} 字符，已按上下文预算截断；需要时重新读取或重新执行）")
+                total -= was - _estimate_tokens(m["content"])
+        if total <= CONTEXT_BUDGET:
+            break
+    if total < before:
+        print(f"[context-budget] {before} -> {total} tok (fixed {fixed}, budget {CONTEXT_BUDGET}, {len(msgs)} msgs)", flush=True)
+    if total > CONTEXT_BUDGET * _CONTEXT_HARD_MULTIPLE:
+        # 折到极限仍越过上限。以前这里静默返回，于是"有预算"只是日志里的一行，
+        # 请求照样带着几十万 token 出去——预算等于没有。
+        raise ValueError(f"本次请求约 {total} tok，折叠后仍超过上限 "
+                         f"{int(CONTEXT_BUDGET * _CONTEXT_HARD_MULTIPLE)} tok（预算 {CONTEXT_BUDGET}）："
+                         "先删掉不需要的旧对话，或缩短这条工具输出")
     return body

@@ -21,7 +21,7 @@ import threading
 import time
 import uuid
 
-HOST_NAME = "ai.openlumind.browser"
+from bridge_registration import extension_origin, register_bundled_host
 PROTOCOL_EXT = "1.1.1"
 DEFAULT_CTRL_PORT = 48630
 TOKEN_FILE_NAME = "browser-bridge.token"
@@ -29,13 +29,12 @@ TOKEN_FILE_NAME = "browser-bridge.token"
 
 def control_token_path() -> str:
     override = os.environ.get("OPENLUMIND_NM_TOKEN_FILE")
-    if override:
+    # Match the Rust launcher: whitespace-only overrides are unset, while a
+    # non-empty explicit path is used verbatim (including surrounding spaces).
+    if override is not None and override.strip():
         return override
     home = os.path.expanduser("~")
-    current = os.path.join(home, ".mrdayone")
-    legacy = os.path.join(home, ".michael-ide")
-    base = current if os.path.isdir(current) or not os.path.isdir(legacy) else legacy
-    return os.path.join(base, TOKEN_FILE_NAME)
+    return os.path.join(home, ".openlumind", TOKEN_FILE_NAME)
 
 
 def read_control_token() -> str | None:
@@ -123,8 +122,6 @@ class Bridge:
 class ControlHandler(socketserver.StreamRequestHandler):
     def handle(self):
         bridge = self.server.bridge
-        with bridge.lock:
-            bridge.clients.add(self.request)
         try:
             while True:
                 line = self.rfile.readline()
@@ -138,17 +135,23 @@ class ControlHandler(socketserver.StreamRequestHandler):
                 expected = read_control_token()
                 provided = cmd.get("token")
                 if not expected or not isinstance(provided, str) or not hmac.compare_digest(provided, expected):
-                    out = {"ok": False, "error": "unauthorized"}
-                elif cmd.get("op") == "status":
-                    out = {"ok": True, "host": True, "ide": bridge.ide_up,
-                           "pending": len(bridge.pending), "events": len(bridge.events)}
-                elif cmd.get("op") == "events":
                     with bridge.lock:
-                        evs = bridge.events[-int(cmd.get("n") or 20):]
-                    out = {"ok": True, "events": evs}
+                        bridge.clients.discard(self.request)
+                    out = {"ok": False, "error": "unauthorized"}
                 else:
-                    out = bridge.request(cmd.get("op", ""), cmd.get("args") or {},
-                                         timeout=int(cmd.get("timeout") or 20))
+                    # Unsolicited browser events can contain page data too.
+                    with bridge.lock:
+                        bridge.clients.add(self.request)
+                    if cmd.get("op") == "status":
+                        out = {"ok": True, "host": True, "ide": bridge.ide_up,
+                               "pending": len(bridge.pending), "events": len(bridge.events)}
+                    elif cmd.get("op") == "events":
+                        with bridge.lock:
+                            evs = bridge.events[-int(cmd.get("n") or 20):]
+                        out = {"ok": True, "events": evs}
+                    else:
+                        out = bridge.request(cmd.get("op", ""), cmd.get("args") or {},
+                                             timeout=int(cmd.get("timeout") or 20))
                 self.wfile.write(json.dumps(out, ensure_ascii=False).encode() + b"\n")
                 self.wfile.flush()
         finally:
@@ -165,12 +168,33 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--control-port", type=int,
                     default=int(os.environ.get("OPENLUMIND_NM_CONTROL_PORT", DEFAULT_CTRL_PORT)))
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--register", action="store_true", help="Register this installed OpenLumind bundle")
+    mode.add_argument("--check-extension", action="store_true", help="Read the packaged extension identity")
+    ap.add_argument("origin", nargs="?", help="Extension origin supplied by Chrome")
     args = ap.parse_args()
+    try:
+        if args.register or args.check_extension or args.origin:
+            if not getattr(sys, "frozen", False):
+                ap.error("this operation requires the bundled host")
+            if (args.register or args.check_extension) and args.origin:
+                ap.error("an extension origin is only accepted in stdio mode")
+            if args.register:
+                register_bundled_host(sys.executable)
+                return
+            origin = extension_origin(sys.executable)
+            if args.check_extension:
+                print(origin)
+                return
+            if args.origin != origin:
+                ap.error("unexpected extension origin")
+    except (OSError, ValueError) as error:
+        ap.error(str(error))
     bridge = Bridge()
-    # Greeting must reach Chrome quickly; the extension disconnects after 10s.
-    bridge.frame({"t": "ide", "up": True, "ext": PROTOCOL_EXT})
     srv = ControlServer(("127.0.0.1", args.control_port), ControlHandler)
     srv.bridge = bridge
+    # Do not advertise readiness if the control port could not bind.
+    bridge.frame({"t": "ide", "up": True, "ext": PROTOCOL_EXT})
     t = threading.Thread(target=srv.serve_forever, daemon=True)
     t.start()
     try:

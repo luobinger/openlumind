@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>OpenLumind</title>
+  <script type="module" src="./main.js"></script>
+</head>
+<body>
+  <aside class="sidebar" id="sidebar" aria-label="会话">
+    <div class="sidebar-title" data-tauri-drag-region>OpenLumind</div>
+    <nav aria-label="全部会话">
+      <h2>全部会话</h2>
+      <ul id="sessions" class="sessions"></ul>
+      <p id="sessions-status" class="muted" role="status">正在读取会话…</p>
+      <button id="retry" type="button" hidden>重新读取</button>
+    </nav>
+  </aside>
+  <main class="workspace">
+    <header class="toolbar" data-tauri-drag-region>
+      <button id="sidebar-toggle" type="button" aria-controls="sidebar" aria-expanded="true">会话</button>
+      <h1 id="conversation-title">对话</h1>
+      <span id="model-label" class="muted model-label"></span>
+      <button id="new-session" type="button">新对话</button>
+      <button id="settings-toggle" type="button" aria-controls="settings" aria-expanded="false">模型</button>
+    </header>
+    <form id="settings" class="settings" hidden aria-label="模型设置">
+      <label>模型地址
+        <input id="base-url" type="url" required placeholder="https://api.example.com/v1" autocomplete="off">
+      </label>
+      <label>API Key
+        <input id="api-key" type="password" autocomplete="off">
+      </label>
+      <label>模型名
+        <input id="model-name" type="text" required autocomplete="off">
+      </label>
+      <label>协议
+        <select id="protocol">
+          <option value="openai">OpenAI 兼容</option>
+          <option value="anthropic">Anthropic</option>
+          <option value="xai_responses">xAI Responses</option>
+        </select>
+      </label>
+      <div class="settings-actions">
+        <button type="submit">保存</button>
+        <button id="settings-cancel" type="button">取消</button>
+        <span class="muted">密钥只存在本机应用数据里，不随会话上传。</span>
+      </div>
+    </form>
+    <section id="conversation" class="conversation" aria-label="消息" aria-live="polite">
+      <div class="thread">
+        <button id="older" type="button" hidden>加载更早的消息</button>
+        <p id="conversation-status" class="muted">选择一段会话查看消息。</p>
+        <ol id="messages" class="messages"></ol>
+      </div>
+    </section>
+    <form id="composer-form" class="composer">
+      <textarea id="composer" rows="1" placeholder="给模型发消息…" aria-label="消息内容"></textarea>
+      <button id="send" type="submit">发送</button>
+      <button id="stop" type="button" hidden>停止</button>
+    </form>
+  </main>
+</body>
+</html>

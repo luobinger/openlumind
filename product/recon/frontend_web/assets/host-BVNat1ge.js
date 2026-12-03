@@ -1,1 +1,0 @@
-var e={};function t(t){!t||typeof t!=`object`||Object.defineProperties(e,Object.getOwnPropertyDescriptors(t))}export{t as n,e as t};

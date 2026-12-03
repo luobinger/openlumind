@@ -568,7 +568,7 @@ fn select_push_remote(remotes: &[String]) -> Result<String, String> {
 }
 
 /// best-of-N 隔离：建一个 git worktree，让一个并行候选在独立工作树里改仓库、不碰主 checkout。
-/// 返回 worktree 的绝对路径。工作树放在 `<root>/.mrdayone/worktrees/<name>`，挂一条临时分支
+/// 返回 worktree 的绝对路径。工作树放在 `<root>/.openlumind/worktrees/<name>`，挂一条临时分支
 /// `michael/bon-<name>`（HEAD 派生）。同名残留先强制清掉。**撤销该候选 = git_worktree_remove。**
 /// 注意：worktree 不含被 gitignore 的依赖（如 node_modules）——上层若要在里面跑测试，需自行
 /// symlink/复用主仓库的依赖（前端 flow 已写明）。
@@ -586,7 +586,7 @@ pub fn git_worktree_add(root: String, name: String) -> Result<String, String> {
     if !inside.status.success() {
         return Err("不是 git 仓库——best-of-N 的并行隔离需要 git worktree；先 `git init` 或改用基于 checkpoint 的顺序尝试。".into());
     }
-    let abs = format!("{}/.mrdayone/worktrees/{}", root.trim_end_matches('/'), safe);
+    let abs = format!("{}/{}/{}", root.trim_end_matches('/'), BON_WORKTREE_DIR, safe);
     let branch = format!("michael/bon-{safe}");
 
     // 同名残留原来是这么"清掉"的：
@@ -704,7 +704,7 @@ pub fn git_show(root: String, rev: String, rel: Option<String>) -> Result<String
 }
 
 /// best-of-N 的候选工作树都建在这里（见 `git_worktree_add`）。remove 只允许动这个目录。
-const BON_WORKTREE_DIR: &str = ".mrdayone/worktrees";
+const BON_WORKTREE_DIR: &str = ".openlumind/worktrees";
 
 /// 把调用方给的 path 收敛成「**我们自己建的**那一个候选工作树」，否则拒绝。
 ///
@@ -713,7 +713,7 @@ const BON_WORKTREE_DIR: &str = ".mrdayone/worktrees";
 /// 「用户自己 `git worktree add ../feature-x` 挂的、里面有一天没提交的改动」的那棵树，
 /// 一句 --force 就没了 —— `--force` 的语义正是「有未提交改动也删」。
 ///
-/// add 那边只会建在 `{root}/.mrdayone/worktrees/{[A-Za-z0-9_-]+}`，所以 remove 的合法
+/// add 那边只会建在 `{root}/.openlumind/worktrees/{[A-Za-z0-9_-]+}`，所以 remove 的合法
 /// 输入集合就这么大。两边用同一条规则，不给它们漂开的机会。
 fn bon_worktree_path(root: &str, path: &str) -> Result<(String, String), String> {
     let seg = path
@@ -1579,7 +1579,7 @@ mod tests {
     #[test]
     fn worktree_remove_only_accepts_worktrees_this_tool_created() {
         let root = "/repo";
-        let good = format!("{root}/.mrdayone/worktrees/cand1");
+        let good = format!("{root}/.openlumind/worktrees/cand1");
 
         // add 那边建出来的形状：放行，并且末段原样带出去给分支名用。
         let (abs, safe) = super::bon_worktree_path(root, &good).expect("自己建的应当放行");
@@ -1593,10 +1593,10 @@ mod tests {
             "../feature-x",
             "/Users/someone/work/feature-x",
             "/repo/../feature-x",
-            "/repo/.mrdayone/worktrees/../../feature-x",
+            "/repo/.openlumind/worktrees/../../feature-x",
             "/repo/src",
             "",
-            "/repo/.mrdayone/worktrees/",
+            "/repo/.openlumind/worktrees/",
         ] {
             assert!(
                 super::bon_worktree_path(root, bad).is_err(),

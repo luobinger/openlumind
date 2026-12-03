@@ -1,67 +1,64 @@
 # MANIFEST — 全量文件清单（自动生成，勿手改）
 
-> 生成 2026-12-02T18:18:58 · git 跟踪 **4352** 个文件 · 未跟踪/在办 **4** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
+> 生成 2026-12-03T19:25:48 · git 跟踪 **3466** 个文件 · 未跟踪/在办 **0** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
 
 
 ## A. 按目录分组（git 跟踪文件数 / 体量）
 
 | 目录 | 文件数 | 体积 |
 |---|---:|---:|
-| `.github` | 2 | 19 KiB |
+| `.github` | 2 | 8 KiB |
+| `.mrdayone` | 6 | 37 KiB |
 | `.playwright-cli` | 24 | 18 KiB |
-| `design/README.md` | 1 | 10 KiB |
+| `design/README.md` | 1 | 1 KiB |
 | `design/architecture` | 11 | 71 KiB |
-| `design/casebook` | 279 | 4076 KiB |
-| `design/development` | 12 | 68 KiB |
-| `design/ops` | 3 | 16 KiB |
-| `design/reverse` | 29 | 134 KiB |
-| `design/status` | 44 | 7238 KiB |
+| `design/development` | 12 | 73 KiB |
+| `design/ops` | 3 | 8 KiB |
+| `design/status` | 51 | 7288 KiB |
 | `product/.dockerignore` | 1 | 0 KiB |
-| `product/README.md` | 1 | 4 KiB |
-| `product/app` | 978 | 30111 KiB |
-| `product/docker` | 2 | 2 KiB |
+| `product/README.md` | 1 | 1 KiB |
+| `product/app` | 990 | 30168 KiB |
+| `product/docker` | 2 | 1 KiB |
 | `product/ide` | 1 | 36 KiB |
-| `product/local_brain_gateway` | 1286 | 10755 KiB |
+| `product/local_brain_gateway` | 1286 | 10786 KiB |
 | `product/logo` | 111 | 8603 KiB |
-| `product/openlumind_browser` | 11 | 44 KiB |
-| `product/openlumind_core` | 5 | 25 KiB |
-| `product/recon` | 829 | 119865 KiB |
+| `product/openlumind_browser` | 13 | 53 KiB |
+| `product/recon` | 188 | 606 KiB |
+| `product/reference` | 3 | 1 KiB |
+| `product/release` | 47 | 18967 KiB |
 | `product/runtime` | 2 | 1 KiB |
-| `product/scripts` | 37 | 148 KiB |
-| `product/server` | 669 | 15413 KiB |
-| `reference` | 5 | 281560 KiB |
-| `（根目录文件）` | 9 | 358 KiB |
+| `product/scripts` | 32 | 135 KiB |
+| `product/server` | 670 | 15438 KiB |
+| `（根目录文件）` | 9 | 267 KiB |
 
 ## B. 按扩展名（git 跟踪）
 
 | 扩展名 | 数量 |
 |---|---:|
-| `.md` | 1294 |
-| `.js` | 574 |
-| `.py` | 356 |
-| `.mjs` | 287 |
-| `.json` | 249 |
-| `.png` | 202 |
-| `.rs` | 175 |
-| `.svg` | 168 |
+| `.md` | 1130 |
+| `.py` | 343 |
+| `.mjs` | 292 |
+| `.js` | 193 |
+| `.rs` | 177 |
+| `.png` | 153 |
+| `.json` | 149 |
+| `.svg` | 144 |
 | `.tsx` | 141 |
-| `.txt` | 119 |
 | `.xsd` | 117 |
+| `.txt` | 115 |
 | `.sql` | 105 |
-| `.woff2` | 96 |
 | `(none)` | 85 |
-| `.css` | 53 |
+| `.woff2` | 48 |
 | `.sh` | 44 |
-| `.woff` | 40 |
 | `.ts` | 38 |
-| `.html` | 33 |
 | `.yaml` | 31 |
 | `.yml` | 28 |
 | `.jsx` | 17 |
+| `.css` | 15 |
+| `.html` | 13 |
 | `.webp` | 13 |
 | `.conf` | 13 |
-| `.jpg` | 10 |
-| `.xml` | 8 |
+| `.xml` | 7 |
 | `.toml` | 6 |
 | `.sse` | 6 |
 | `.lock` | 4 |
@@ -70,26 +67,24 @@
 | `.icns` | 3 |
 | `.cjs` | 3 |
 | `.example` | 3 |
-| `.jsonl` | 2 |
 | `.mirror` | 2 |
 | `.ps1` | 2 |
+| `.jpg` | 2 |
+| `.ioc` | 2 |
 | `.log` | 1 |
 | `.plist` | 1 |
 | `.rb` | 1 |
 | `.pdf` | 1 |
+| `.sha256` | 1 |
+| `.zip` | 1 |
 | `.der` | 1 |
 | `.spec` | 1 |
 | `.swift` | 1 |
 | `.postgres` | 1 |
 | `.tsbuildinfo` | 1 |
-| `.pub` | 1 |
+| `.jsonl` | 1 |
 | `.service` | 1 |
 | `.timer` | 1 |
-| `.rpm` | 1 |
-| `.dmg` | 1 |
-| `.AppImage` | 1 |
-| `.deb` | 1 |
-| `.exe` | 1 |
 
 ## C. 全量清单（git 跟踪，路径 + 字节）
 
@@ -97,14 +92,25 @@
 ### .github/  (2 files)
 
 ```
-    18167  .github/workflows/ide-package.yml
-     1708  .github/workflows/recon-offline.yml
+     4498  .github/workflows/ide-package.yml
+     4145  .github/workflows/recon-offline.yml
 ```
 
 ### .gitignore/  (1 files)
 
 ```
-     1266  .gitignore
+     1625  .gitignore
+```
+
+### .mrdayone/  (6 files)
+
+```
+     4674  .mrdayone/driver/browser-bridge-smoke.py
+     3773  .mrdayone/driver/model-discovery-preview.py
+     5064  .mrdayone/driver/source-chat-preview.py
+     6209  .mrdayone/driver/source-chat-smoke.py
+     3426  .mrdayone/driver/source-conversations-smoke.py
+    14996  .mrdayone/verify.md
 ```
 
 ### .playwright-cli/  (24 files)
@@ -139,25 +145,25 @@
 ### INDEX.md/  (1 files)
 
 ```
-    27822  INDEX.md
+     3895  INDEX.md
 ```
 
 ### MANIFEST.md/  (1 files)
 
 ```
-   326711  MANIFEST.md
+   262974  MANIFEST.md
 ```
 
 ### PRODUCT.md/  (1 files)
 
 ```
-     2889  PRODUCT.md
+     1090  PRODUCT.md
 ```
 
 ### README.md/  (1 files)
 
 ```
-     6155  README.md
+     1424  README.md
 ```
 
 ### build_app.sh/  (1 files)
@@ -166,10 +172,10 @@
       385  build_app.sh
 ```
 
-### design/  (379 files)
+### design/  (78 files)
 
 ```
-    10248  design/README.md
+     1197  design/README.md
     17281  design/architecture/OpenLumind客户端本地化与联网搜索执行方案.md
       780  design/architecture/OpenLumind浏览器桥.md
      6600  design/architecture/OpenLumind自定义模型模块设计.md
@@ -181,329 +187,21 @@
      7946  design/architecture/本地化客户端构建方案.md
      5373  design/architecture/知识检索注入+子代理提示词_实现方案.md
      2993  design/architecture/能做到多像_一致性边界.md
-    13676  design/casebook/case.json
-      535  design/casebook/cloud/api_ide-prompts.json
-     4136  design/casebook/cloud/api_knowledge_domains.json
-    16323  design/casebook/cloud/api_knowledge_search.json
-    15039  design/casebook/cloud/api_me.json
-    19185  design/casebook/cloud/api_models.json
-       33  design/casebook/cloud2/agent_traces.json
-   237536  design/casebook/cloud2/api_ide_releases.json
-    17605  design/casebook/cloud2/api_rankings.json
-        0  design/casebook/cloud2/authz.json
-     5316  design/casebook/cloud2/builds_downloaded_2026-12-01.json
-     2197  design/casebook/cloud2/builds_inventory.json
-   448082  design/casebook/cloud2/changelog.json
-     1049  design/casebook/cloud2/crypto_pubkey.json
-       69  design/casebook/cloud2/desktop_status.json
-      786  design/casebook/cloud2/docs__account.json
-     1067  design/casebook/cloud2/docs__agent-modes.json
-      983  design/casebook/cloud2/docs__at-mentions.json
-      920  design/casebook/cloud2/docs__introduction.json
-      794  design/casebook/cloud2/docs__models.json
-     1197  design/casebook/cloud2/docs__quickstart.json
-      843  design/casebook/cloud2/docs__tools.json
-      957  design/casebook/cloud2/docs__troubleshooting.json
-      621  design/casebook/cloud2/docs_list.json
-      546  design/casebook/cloud2/fetch_build.sh
-      784  design/casebook/cloud2/ide_downloads.json
-       36  design/casebook/cloud2/ide_releases.json
-     5400  design/casebook/cloud2/ide_update.json
-     4136  design/casebook/cloud2/knowledge_domains.json
-    23192  design/casebook/cloud2/knowledge_search.json
-    19185  design/casebook/cloud2/models.json
-        0  design/casebook/cloud2/models_status.json
-     1988  design/casebook/cloud2/prices.json
-       36  design/casebook/cloud2/rankings.json
-     1513  design/casebook/cloud2/sessions.json
-     1122  design/casebook/cloud2/tools_catalog.json
-        2  design/casebook/cloud2/user_skills.json
-       33  design/casebook/cloud3/admin_skills.json
-        0  design/casebook/cloud3/authz.json
-     6210  design/casebook/cloud3/billing_catalog.json
-      451  design/casebook/cloud3/cloud_session_config.json
-    13894  design/casebook/cloud3/code_corpus_search.json
-    24175  design/casebook/cloud3/code_corpus_search_broad.json
-       33  design/casebook/cloud3/code_corpus_seed.json
-       33  design/casebook/cloud3/code_corpus_stats.json
-       48  design/casebook/cloud3/ide_key.json
-      535  design/casebook/cloud3/ide_prompts.json
-      535  design/casebook/cloud3/ide_prompts_full.json
-   237536  design/casebook/cloud3/ide_releases_auth.json
-      650  design/casebook/cloud3/integrations.json
-     4136  design/casebook/cloud3/knowledge_domains.json
-    17998  design/casebook/cloud3/knowledge_search_broad.json
-        0  design/casebook/cloud3/me_profile.json
-       11  design/casebook/cloud3/me_profile_post.json
-        0  design/casebook/cloud3/models_status.json
-       48  design/casebook/cloud3/oauth_providers.json
-    58138  design/casebook/cloud3/rankings_auth.json
-      165  design/casebook/cloud3/referral_me.json
-        2  design/casebook/cloud3/referral_referrals.json
-       70  design/casebook/cloud3/referral_settlements.json
-      123  design/casebook/cloud3/referral_withdrawals.json
-        2  design/casebook/cloud3/skills_self.json
-     1122  design/casebook/cloud3/tools_catalog.json
-    62322  design/casebook/cloud3/usage.json
-     6110  design/casebook/cloud_content/README.md
-      807  design/casebook/cloud_content/docs/en/account.md
-    15877  design/casebook/cloud_content/docs/en/agent-modes.md
-     9251  design/casebook/cloud_content/docs/en/api-keys.md
-     9837  design/casebook/cloud_content/docs/en/appearance.md
-    35173  design/casebook/cloud_content/docs/en/approvals.md
-    16843  design/casebook/cloud_content/docs/en/assistant.md
-     7214  design/casebook/cloud_content/docs/en/at-mentions.md
-    15759  design/casebook/cloud_content/docs/en/billing.md
-    24244  design/casebook/cloud_content/docs/en/browser.md
-     6491  design/casebook/cloud_content/docs/en/capture.md
-    28626  design/casebook/cloud_content/docs/en/computer-use.md
-    13825  design/casebook/cloud_content/docs/en/dashboard.md
-     5943  design/casebook/cloud_content/docs/en/data-pages.md
-     7917  design/casebook/cloud_content/docs/en/database.md
-     7877  design/casebook/cloud_content/docs/en/design-canvas.md
-     7086  design/casebook/cloud_content/docs/en/devices.md
-     8451  design/casebook/cloud_content/docs/en/editing.md
-    10525  design/casebook/cloud_content/docs/en/extensions.md
-    12186  design/casebook/cloud_content/docs/en/git.md
-    20288  design/casebook/cloud_content/docs/en/glossary.md
-     9295  design/casebook/cloud_content/docs/en/hooks.md
-    10683  design/casebook/cloud_content/docs/en/images.md
-    12745  design/casebook/cloud_content/docs/en/install.md
-     5369  design/casebook/cloud_content/docs/en/integrations.md
-     7363  design/casebook/cloud_content/docs/en/introduction.md
-     8622  design/casebook/cloud_content/docs/en/living-docs.md
-    13963  design/casebook/cloud_content/docs/en/mcp.md
-    17934  design/casebook/cloud_content/docs/en/memory.md
-    28989  design/casebook/cloud_content/docs/en/models.md
-    20163  design/casebook/cloud_content/docs/en/office-files.md
-    15161  design/casebook/cloud_content/docs/en/other-devices.md
-     2892  design/casebook/cloud_content/docs/en/personal-assistant.md
-     8484  design/casebook/cloud_content/docs/en/phone-simulator.md
-    18002  design/casebook/cloud_content/docs/en/preview.md
-    28492  design/casebook/cloud_content/docs/en/privacy.md
-    12097  design/casebook/cloud_content/docs/en/projects.md
-     6042  design/casebook/cloud_content/docs/en/quickstart.md
-     7291  design/casebook/cloud_content/docs/en/referral.md
-     9806  design/casebook/cloud_content/docs/en/run-output.md
-     8878  design/casebook/cloud_content/docs/en/scheduled-tasks.md
-     9709  design/casebook/cloud_content/docs/en/search-navigation.md
-     9606  design/casebook/cloud_content/docs/en/sessions.md
-    41781  design/casebook/cloud_content/docs/en/settings.md
-    11979  design/casebook/cloud_content/docs/en/shortcuts.md
-    11854  design/casebook/cloud_content/docs/en/sign-in.md
-     8339  design/casebook/cloud_content/docs/en/site-login.md
-     9230  design/casebook/cloud_content/docs/en/skeleton.md
-    18216  design/casebook/cloud_content/docs/en/skills.md
-    15063  design/casebook/cloud_content/docs/en/slides.md
-     3588  design/casebook/cloud_content/docs/en/social-posts.md
-    12001  design/casebook/cloud_content/docs/en/stop-steer-recover.md
-    13035  design/casebook/cloud_content/docs/en/task-center.md
-     3667  design/casebook/cloud_content/docs/en/teach.md
-     5844  design/casebook/cloud_content/docs/en/team-view.md
-    15275  design/casebook/cloud_content/docs/en/terminal.md
-    29306  design/casebook/cloud_content/docs/en/tools.md
-    14359  design/casebook/cloud_content/docs/en/tour.md
-    29310  design/casebook/cloud_content/docs/en/troubleshooting.md
-    25069  design/casebook/cloud_content/docs/en/watch-it-work.md
-     9958  design/casebook/cloud_content/docs/en/website.md
-    16078  design/casebook/cloud_content/docs/index.json
-      807  design/casebook/cloud_content/docs/zh-CN/account.md
-    13907  design/casebook/cloud_content/docs/zh-CN/agent-modes.md
-     8677  design/casebook/cloud_content/docs/zh-CN/api-keys.md
-     8961  design/casebook/cloud_content/docs/zh-CN/appearance.md
-    31690  design/casebook/cloud_content/docs/zh-CN/approvals.md
-    14657  design/casebook/cloud_content/docs/zh-CN/assistant.md
-     6690  design/casebook/cloud_content/docs/zh-CN/at-mentions.md
-    14374  design/casebook/cloud_content/docs/zh-CN/billing.md
-    22119  design/casebook/cloud_content/docs/zh-CN/browser.md
-     5609  design/casebook/cloud_content/docs/zh-CN/capture.md
-    25307  design/casebook/cloud_content/docs/zh-CN/computer-use.md
-    12604  design/casebook/cloud_content/docs/zh-CN/dashboard.md
-     5640  design/casebook/cloud_content/docs/zh-CN/data-pages.md
-     7215  design/casebook/cloud_content/docs/zh-CN/database.md
-     7021  design/casebook/cloud_content/docs/zh-CN/design-canvas.md
-     6773  design/casebook/cloud_content/docs/zh-CN/devices.md
-     8040  design/casebook/cloud_content/docs/zh-CN/editing.md
-     9592  design/casebook/cloud_content/docs/zh-CN/extensions.md
-    11373  design/casebook/cloud_content/docs/zh-CN/git.md
-    18230  design/casebook/cloud_content/docs/zh-CN/glossary.md
-     8638  design/casebook/cloud_content/docs/zh-CN/hooks.md
-     9117  design/casebook/cloud_content/docs/zh-CN/images.md
-    12035  design/casebook/cloud_content/docs/zh-CN/install.md
-     5091  design/casebook/cloud_content/docs/zh-CN/integrations.md
-     6954  design/casebook/cloud_content/docs/zh-CN/introduction.md
-     8059  design/casebook/cloud_content/docs/zh-CN/living-docs.md
-    12193  design/casebook/cloud_content/docs/zh-CN/mcp.md
-    16060  design/casebook/cloud_content/docs/zh-CN/memory.md
-    25149  design/casebook/cloud_content/docs/zh-CN/models.md
-    17753  design/casebook/cloud_content/docs/zh-CN/office-files.md
-    13030  design/casebook/cloud_content/docs/zh-CN/other-devices.md
-     2651  design/casebook/cloud_content/docs/zh-CN/personal-assistant.md
-     7600  design/casebook/cloud_content/docs/zh-CN/phone-simulator.md
-    16711  design/casebook/cloud_content/docs/zh-CN/preview.md
-    24824  design/casebook/cloud_content/docs/zh-CN/privacy.md
-    11538  design/casebook/cloud_content/docs/zh-CN/projects.md
-     5478  design/casebook/cloud_content/docs/zh-CN/quickstart.md
-     6413  design/casebook/cloud_content/docs/zh-CN/referral.md
-     9210  design/casebook/cloud_content/docs/zh-CN/run-output.md
-     8079  design/casebook/cloud_content/docs/zh-CN/scheduled-tasks.md
-     8973  design/casebook/cloud_content/docs/zh-CN/search-navigation.md
-     8866  design/casebook/cloud_content/docs/zh-CN/sessions.md
-    37662  design/casebook/cloud_content/docs/zh-CN/settings.md
-    11376  design/casebook/cloud_content/docs/zh-CN/shortcuts.md
-    10806  design/casebook/cloud_content/docs/zh-CN/sign-in.md
-     6993  design/casebook/cloud_content/docs/zh-CN/site-login.md
-     8228  design/casebook/cloud_content/docs/zh-CN/skeleton.md
-    16862  design/casebook/cloud_content/docs/zh-CN/skills.md
-    14016  design/casebook/cloud_content/docs/zh-CN/slides.md
-     3139  design/casebook/cloud_content/docs/zh-CN/social-posts.md
-    10517  design/casebook/cloud_content/docs/zh-CN/stop-steer-recover.md
-    11006  design/casebook/cloud_content/docs/zh-CN/task-center.md
-     3585  design/casebook/cloud_content/docs/zh-CN/teach.md
-     5360  design/casebook/cloud_content/docs/zh-CN/team-view.md
-    13692  design/casebook/cloud_content/docs/zh-CN/terminal.md
-    26516  design/casebook/cloud_content/docs/zh-CN/tools.md
-    12965  design/casebook/cloud_content/docs/zh-CN/tour.md
-    25682  design/casebook/cloud_content/docs/zh-CN/troubleshooting.md
-    22446  design/casebook/cloud_content/docs/zh-CN/watch-it-work.md
-     9166  design/casebook/cloud_content/docs/zh-CN/website.md
-   127149  design/casebook/cloud_content/knowledge_misc/chunks.json
-     3537  design/casebook/external_assets/README.md
-     9368  design/casebook/external_assets/docs/ANTI-HALLUCINATION_COMMIT_PLAN.md
-    35078  design/casebook/external_assets/docs/ANTI-HALLUCINATION_PROTOCOL.md
-     3039  design/casebook/external_assets/docs/FONTS.md
-     6203  design/casebook/external_assets/docs/MAINTAINABILITY.md
-     4154  design/casebook/external_assets/docs/capabilities.example.json
-    11078  design/casebook/external_assets/docs/extensions.md
-    11361  design/casebook/external_assets/docs/growth-system.md
-     1747  design/casebook/external_assets/docs/keyboard-shortcuts.md
-     9652  design/casebook/external_assets/docs/parked/executors.contract.mjs
-   129049  design/casebook/external_assets/knowledge/_zh_terms.json
-     7555  design/casebook/external_assets/knowledge/agent-architecture/agent-design-antipatterns.md
-     2656  design/casebook/external_assets/knowledge/builtin-skills/README.md
-     4413  design/casebook/external_assets/knowledge/builtin-skills/engineering-and-quality.md
-     2597  design/casebook/external_assets/knowledge/builtin-skills/native-ui-design.md
-     4013  design/casebook/external_assets/knowledge/builtin-skills/ui-design.md
-     2052  design/casebook/external_assets/knowledge/builtin-skills/workflow-authoring.md
-     9124  design/casebook/external_assets/knowledge/llm-gateway/protocol-translation-and-prompt-caching.md
-     2171  design/casebook/external_assets/knowledge/michale/README.md
-      426  design/casebook/external_assets/knowledge/michale/icons/activity.svg
-      346  design/casebook/external_assets/knowledge/michale/icons/arrow-up-right.svg
-      433  design/casebook/external_assets/knowledge/michale/icons/cloud-rain.svg
-      352  design/casebook/external_assets/knowledge/michale/icons/cloud.svg
-      430  design/casebook/external_assets/knowledge/michale/icons/compass.svg
-      571  design/casebook/external_assets/knowledge/michale/icons/cpu.svg
-      552  design/casebook/external_assets/knowledge/michale/icons/droplets.svg
-      408  design/casebook/external_assets/knowledge/michale/icons/globe.svg
-      435  design/casebook/external_assets/knowledge/michale/icons/image.svg
-      588  design/casebook/external_assets/knowledge/michale/icons/layers.svg
-      499  design/casebook/external_assets/knowledge/michale/icons/layout-grid.svg
-      755  design/casebook/external_assets/knowledge/michale/icons/palette.svg
-      351  design/casebook/external_assets/knowledge/michale/icons/search.svg
-      499  design/casebook/external_assets/knowledge/michale/icons/shield-check.svg
-      648  design/casebook/external_assets/knowledge/michale/icons/sparkles.svg
-      560  design/casebook/external_assets/knowledge/michale/icons/sun.svg
-      370  design/casebook/external_assets/knowledge/michale/icons/terminal.svg
-      349  design/casebook/external_assets/knowledge/michale/icons/thermometer.svg
-      384  design/casebook/external_assets/knowledge/michale/icons/trending-up.svg
-      375  design/casebook/external_assets/knowledge/michale/icons/user.svg
-      412  design/casebook/external_assets/knowledge/michale/icons/wind.svg
-      454  design/casebook/external_assets/knowledge/michale/icons/zap.svg
-   105951  design/casebook/external_assets/knowledge/michale/images/architecture-modern.jpg
-    29989  design/casebook/external_assets/knowledge/michale/images/avatar-female-1.jpg
-    13382  design/casebook/external_assets/knowledge/michale/images/avatar-female-2.jpg
-    14093  design/casebook/external_assets/knowledge/michale/images/avatar-male-1.jpg
-     7772  design/casebook/external_assets/knowledge/michale/images/avatar-male-2.jpg
-   266888  design/casebook/external_assets/knowledge/michale/images/nature-serene.jpg
-   101528  design/casebook/external_assets/knowledge/michale/images/technology-code.jpg
-   158990  design/casebook/external_assets/knowledge/michale/images/workspace-minimal.jpg
-    17370  design/casebook/external_assets/tools/eval/README.md
-    55304  design/casebook/external_assets/tools/eval/knowledge_eval.jsonl
-     6726  design/casebook/external_assets/tools/eval/run_eval.py
-    16005  design/casebook/external_assets/tools/kb_search.py
-     3311  design/casebook/extracted/skill_names.txt
-    30582  design/casebook/hypotheses.md
-     3807  design/casebook/notes/2026-11-30-openlumind-localization.md
-     5513  design/casebook/symbols.md
-    26471  design/casebook/timeline/port_backlog.json
-     2739  design/casebook/timeline/run_timeline.py
-      918  design/casebook/timeline/snap-v0.14.10.json
-      937  design/casebook/timeline/snap-v0.14.11.json
-     1077  design/casebook/timeline/snap-v0.14.12.json
-     1096  design/casebook/timeline/snap-v0.14.13.json
-     1113  design/casebook/timeline/snap-v0.14.14.json
-     1113  design/casebook/timeline/snap-v0.14.15.json
-     1131  design/casebook/timeline/snap-v0.14.16.json
-     1183  design/casebook/timeline/snap-v0.14.17.json
-     1263  design/casebook/timeline/snap-v0.14.18.json
-     1340  design/casebook/timeline/snap-v0.14.19.json
-     1340  design/casebook/timeline/snap-v0.14.20.json
-     1419  design/casebook/timeline/snap-v0.14.21.json
-     1429  design/casebook/timeline/snap-v0.14.22.json
-     1440  design/casebook/timeline/snap-v0.14.23.json
-     1457  design/casebook/timeline/snap-v0.14.24.json
-     1516  design/casebook/timeline/snap-v0.14.25.json
-     1607  design/casebook/timeline/snap-v0.14.26.json
-     1685  design/casebook/timeline/snap-v0.14.27.json
-     1775  design/casebook/timeline/snap-v0.14.28.json
-     1911  design/casebook/timeline/snap-v0.14.29.json
-     2056  design/casebook/timeline/snap-v0.14.30.json
-     2200  design/casebook/timeline/snap-v0.14.31.json
-      677  design/casebook/timeline/snap-v0.14.6.json
-      855  design/casebook/timeline/snap-v0.14.7.json
-      864  design/casebook/timeline/snap-v0.14.8.json
-      864  design/casebook/timeline/snap-v0.14.9.json
-      687  design/casebook/timeline/snap-v0.4.14.json
-     2750  design/casebook/timeline/snap_build.py
-    10021  design/casebook/timeline/timeline.json
-     5019  design/casebook/timeline/timeline.md
-     1758  design/casebook/triage/diff.py
-     3164  design/casebook/triage/snapshot.py
-     8844  design/casebook/triage/snapshots/snap-0.14.31.json
-     4923  design/development/01_架构与职责边界.md
-     6643  design/development/02_源码基线与构建运行.md
-     6220  design/development/03_本地网关与模型控制面.md
-     5061  design/development/04_提示词工具知识注入.md
-     8374  design/development/05_客户端执行面与浏览器桥.md
+     5383  design/development/01_架构与职责边界.md
+     7872  design/development/02_源码基线与构建运行.md
+     6664  design/development/03_本地网关与模型控制面.md
+     6369  design/development/04_提示词工具知识注入.md
+     8652  design/development/05_客户端执行面与浏览器桥.md
      5844  design/development/06_测试守卫与验收.md
      2751  design/development/07_分支提交与交付流程.md
-     6537  design/development/08_安全边界与凭据.md
-     4387  design/development/09_补丁迁移与开发路线.md
-    11064  design/development/10_OpenLumind_1.0.md
+     7193  design/development/08_安全边界与凭据.md
+     4467  design/development/09_补丁迁移与开发路线.md
+    12004  design/development/10_OpenLumind_1.0.md
      3036  design/development/11_开发期快速迭代_提案.md
-     4464  design/development/README.md
-     5985  design/ops/OpenLumind本地化运行手册.md
-     7382  design/ops/交付说明_OpenLumind.md
-     3198  design/ops/发布与回滚清单.md
-     3295  design/reverse/0.14.31_模块清单与0.14.7差分.md
-     8066  design/reverse/0.14.31复刻可行性评估.md
-     9311  design/reverse/MrDayOne-RE-report.md
-     7785  design/reverse/MrDayOne-vs-source-diff.md
-     9089  design/reverse/browser_ext_协议与重建.md
-     4756  design/reverse/gap_T1_purelogic_V1.md
-     3316  design/reverse/gap_T2_orchestration_V1.md
-     2618  design/reverse/gap_T2_purelogic_V1.md
-     4174  design/reverse/gap_modules_V0V1_inventory.md
-     2465  design/reverse/gateway_route_逆向.md
-     5519  design/reverse/lc1_逆向结论与local_crypto替换.md
-     1616  design/reverse/machine_status_disk_space_逆向.md
-     3781  design/reverse/providerMode_custom_验证结论.md
-     2509  design/reverse/secret_vault_逆向.md
-     1546  design/reverse/session_registry_逆向.md
-     8009  design/reverse/云端资产缺口_全路由对账.md
-     3777  design/reverse/云端资产获取_结果与用法.md
-     5477  design/reverse/会员与自定义模型对提示词注入的影响_结论.md
-     3999  design/reverse/加密强度评估_军规级.md
-     7066  design/reverse/四项收口_worklog队列_响应字段_标题_配额.md
-     6215  design/reverse/复刻作战地图.md
-     3122  design/reverse/客户端逆向_范围与工作计划.md
-     3149  design/reverse/当前客户端0.14.31_提示词路径核查.md
-     3817  design/reverse/技能与工具_本地vs云端_证据.md
-     3221  design/reverse/新增源码_0908_v0.4.14_评估.md
-     4801  design/reverse/端点面_客户端调用清单与兜底审计.md
-     8349  design/reverse/运行态契约_真实客户端抓包.md
-     1649  design/reverse/运行时数据字典_实测.md
-     4759  design/reverse/远端可拉取资产盘点.md
+     4736  design/development/README.md
+     2460  design/ops/OpenLumind本地化运行手册.md
+     2742  design/ops/交付说明_OpenLumind.md
+     2743  design/ops/发布与回滚清单.md
      2919  design/status/UI验收_20261201.md
      6286  design/status/evidence/agent_vs_project_prompt_skill_diff_2026-12-02.md
    541808  design/status/evidence/app_settings_20261201_round2.png
@@ -539,13 +237,20 @@
      5170  design/status/session_log_2026-12-01_媒体与内存闸.md
      7668  design/status/session_log_2026-12-02_GitHub凭据与会话断点.md
      3633  design/status/session_log_2026-12-02_对话排版与强调色.md
+     5153  design/status/session_log_2026-12-02_对话链接与默认浏览器.md
      1817  design/status/session_log_2026-12-02_快速迭代.md
      3952  design/status/session_log_2026-12-02_技能清单注入.md
      3707  design/status/session_log_2026-12-02_整轮会话恢复.md
      4385  design/status/session_log_2026-12-02_模型拉取与开场图.md
+    10921  design/status/session_log_2026-12-02_独立构建与归档.md
+     5758  design/status/session_log_2026-12-03_全方位自审与修复.md
+     6522  design/status/session_log_2026-12-03_审核修复.md
+     3584  design/status/session_log_2026-12-03_提示词对齐与记忆补全.md
+     3636  design/status/session_log_2026-12-03_界面基线校正.md
+     9771  design/status/session_log_2026-12-03_装包验收.md
     10659  design/status/window_acceptance_2026-12-01.md
-    40842  design/status/复刻进度总览.md
-     2729  design/status/构建与运行状态.md
+    42848  design/status/复刻进度总览.md
+     6940  design/status/构建与运行状态.md
     41200  design/status/模块缺口_状态与验证.md
      5067  design/status/运行态V3验证.md
 ```
@@ -553,7 +258,7 @@
 ### docker-compose.yml/  (1 files)
 
 ```
-     1109  docker-compose.yml
+     1041  docker-compose.yml
 ```
 
 ### openlumind.sh/  (1 files)
@@ -562,11 +267,11 @@
       262  openlumind.sh
 ```
 
-### product/  (3933 files)
+### product/  (3347 files)
 
 ```
-      436  product/.dockerignore
-     3844  product/README.md
+      383  product/.dockerignore
+      912  product/README.md
       365  product/app/.cargo/config.toml
       996  product/app/.claude/launch.json
        25  product/app/.gitignore
@@ -631,13 +336,13 @@
      3690  product/app/automation-framework/examples/verify_click_coords.rs
       700  product/app/automation-framework/showcase_recording.json
     44242  product/app/automation-framework/src/agent.rs
-      632  product/app/automation-framework/src/bin/automation-server.rs
-    41458  product/app/automation-framework/src/browser.rs
+      631  product/app/automation-framework/src/bin/automation-server.rs
+    42974  product/app/automation-framework/src/browser.rs
      3588  product/app/automation-framework/src/cdp_probe.rs
       931  product/app/automation-framework/src/error.rs
      9500  product/app/automation-framework/src/http_server.rs
      9873  product/app/automation-framework/src/human_input.rs
-     2578  product/app/automation-framework/src/lib.rs
+     2597  product/app/automation-framework/src/lib.rs
      3741  product/app/automation-framework/src/platform/desktop_element.rs
     15543  product/app/automation-framework/src/platform/macos.rs
     11586  product/app/automation-framework/src/platform/macos_accessibility.rs
@@ -647,8 +352,9 @@
     13245  product/app/automation-framework/src/platform/windows.rs
     54561  product/app/automation-framework/src/platform/windows_tree.rs
     11778  product/app/automation-framework/src/platform/windows_ui_automation.rs
+      790  product/app/automation-framework/src/profile_paths.rs
      5299  product/app/automation-framework/src/recorder.rs
-   119090  product/app/automation-framework/src/rpc.rs
+   119018  product/app/automation-framework/src/rpc.rs
     41223  product/app/automation-framework/src/system.rs
     11320  product/app/automation-framework/src/task.rs
      3316  product/app/automation-framework/src/tests/browser_tests.rs
@@ -658,7 +364,7 @@
      6954  product/app/automation-framework/src/tests/types_tests.rs
      3724  product/app/automation-framework/src/types.rs
     19571  product/app/automation-framework/src/vision.rs
-     6771  product/app/build/bundle-strings.mjs
+     6939  product/app/build/bundle-strings.mjs
      7540  product/app/build/html-to-jsx.mjs
      3607  product/app/build/strip-tool-guides-plugin.mjs
     11750  product/app/build/strip-tool-guides.mjs
@@ -667,11 +373,11 @@
      9368  product/app/docs/ANTI-HALLUCINATION_COMMIT_PLAN.md
     35080  product/app/docs/ANTI-HALLUCINATION_PROTOCOL.md
      6203  product/app/docs/MAINTAINABILITY.md
-     4154  product/app/docs/capabilities.example.json
+     4153  product/app/docs/capabilities.example.json
     11082  product/app/docs/extensions.md
     11362  product/app/docs/growth-system.md
      1748  product/app/docs/keyboard-shortcuts.md
-     9652  product/app/docs/parked/executors.contract.mjs
+     9651  product/app/docs/parked/executors.contract.mjs
      2304  product/app/fix-model-names.sh
     71060  product/app/gate/gate.html
        24  product/app/google-white-card-demo.canvas.status.json
@@ -693,7 +399,7 @@
    287509  product/app/package-lock.json
      2611  product/app/package.json
    204007  product/app/pnpm-lock.yaml
-       87  product/app/pnpm-workspace.yaml
+      128  product/app/pnpm-workspace.yaml
     16000  product/app/project_analysis_report.md
    275726  product/app/public/logo.png
     20109  product/app/remote-agent/michael-remote-agent.py
@@ -710,44 +416,48 @@
      9040  product/app/server-f15-commission.patch
     85928  product/app/server-hardening.patch
   1035191  product/app/server-remove-stale-copies.patch
+     2777  product/app/source-release/index.html
+    17299  product/app/source-release/main.js
+      358  product/app/source-release/vite.config.js
+     4726  product/app/source-release/workspace.css
      4568  product/app/src-tauri/Cargo.toml
      1599  product/app/src-tauri/Info.plist
     10087  product/app/src-tauri/build.rs
       887  product/app/src-tauri/capabilities/default.json
-      700  product/app/src-tauri/extensions/ai-assistant/extension.json
+      699  product/app/src-tauri/extensions/ai-assistant/extension.json
      3361  product/app/src-tauri/extensions/ai-assistant/index.js
-      473  product/app/src-tauri/extensions/bracket-colorizer/extension.json
+      472  product/app/src-tauri/extensions/bracket-colorizer/extension.json
      2259  product/app/src-tauri/extensions/bracket-colorizer/index.js
-      267  product/app/src-tauri/extensions/chinese-language-pack/extension.json
+      265  product/app/src-tauri/extensions/chinese-language-pack/extension.json
       184  product/app/src-tauri/extensions/chinese-language-pack/index.js
-      747  product/app/src-tauri/extensions/code-formatter/extension.json
+      746  product/app/src-tauri/extensions/code-formatter/extension.json
      3927  product/app/src-tauri/extensions/code-formatter/index.js
-      454  product/app/src-tauri/extensions/color-picker/extension.json
+      453  product/app/src-tauri/extensions/color-picker/extension.json
      1652  product/app/src-tauri/extensions/color-picker/index.js
-      430  product/app/src-tauri/extensions/docker-tools/extension.json
+      429  product/app/src-tauri/extensions/docker-tools/extension.json
       846  product/app/src-tauri/extensions/docker-tools/index.js
-      372  product/app/src-tauri/extensions/hanzi-counter/extension.json
+      371  product/app/src-tauri/extensions/hanzi-counter/extension.json
       689  product/app/src-tauri/extensions/hanzi-counter/index.js
-      354  product/app/src-tauri/extensions/insert-date/extension.json
-      382  product/app/src-tauri/extensions/insert-date/index.js
-      354  product/app/src-tauri/extensions/material-icons/extension.json
+      353  product/app/src-tauri/extensions/insert-date/extension.json
+      381  product/app/src-tauri/extensions/insert-date/index.js
+      353  product/app/src-tauri/extensions/material-icons/extension.json
       533  product/app/src-tauri/extensions/material-icons/index.js
-      350  product/app/src-tauri/extensions/polacode-screenshot/extension.json
+      349  product/app/src-tauri/extensions/polacode-screenshot/extension.json
       682  product/app/src-tauri/extensions/polacode-screenshot/index.js
-      345  product/app/src-tauri/extensions/project-manager/extension.json
+      344  product/app/src-tauri/extensions/project-manager/extension.json
       752  product/app/src-tauri/extensions/project-manager/index.js
-      432  product/app/src-tauri/extensions/spell-checker/extension.json
+      431  product/app/src-tauri/extensions/spell-checker/extension.json
      1661  product/app/src-tauri/extensions/spell-checker/index.js
-      337  product/app/src-tauri/extensions/svelte-language/extension.json
+      336  product/app/src-tauri/extensions/svelte-language/extension.json
       581  product/app/src-tauri/extensions/svelte-language/index.js
-      427  product/app/src-tauri/extensions/tailwind-intellisense/extension.json
+      426  product/app/src-tauri/extensions/tailwind-intellisense/extension.json
       920  product/app/src-tauri/extensions/tailwind-intellisense/index.js
-      521  product/app/src-tauri/extensions/todo-highlight/extension.json
+      520  product/app/src-tauri/extensions/todo-highlight/extension.json
      2684  product/app/src-tauri/extensions/todo-highlight/index.js
-      428  product/app/src-tauri/extensions/translate-helper/extension.json
+      427  product/app/src-tauri/extensions/translate-helper/extension.json
       916  product/app/src-tauri/extensions/translate-helper/index.js
-      360  product/app/src-tauri/extensions/word-count/extension.json
-      876  product/app/src-tauri/extensions/word-count/index.js
+      359  product/app/src-tauri/extensions/word-count/extension.json
+      875  product/app/src-tauri/extensions/word-count/index.js
     14792  product/app/src-tauri/icons/128x128.png
     40729  product/app/src-tauri/icons/128x128@2x.png
      1977  product/app/src-tauri/icons/32x32.png
@@ -801,16 +511,17 @@
      6897  product/app/src-tauri/icons/ios/AppIcon-76x76@2x.png
      7672  product/app/src-tauri/icons/ios/AppIcon-83.5x83.5@2x.png
    239993  product/app/src-tauri/icons/source-icon.png
-   137262  product/app/src-tauri/src/accessibility.rs
-   265219  product/app/src-tauri/src/ai.rs
+   137264  product/app/src-tauri/src/accessibility.rs
+   266921  product/app/src-tauri/src/ai.rs
     52372  product/app/src-tauri/src/archive.rs
     18704  product/app/src-tauri/src/auth.rs
-    20469  product/app/src-tauri/src/automation.rs
-   208598  product/app/src-tauri/src/browser.rs
+    20672  product/app/src-tauri/src/automation.rs
+   200348  product/app/src-tauri/src/browser.rs
     34082  product/app/src-tauri/src/capture.rs
-    24999  product/app/src-tauri/src/cleanup.rs
+    27398  product/app/src-tauri/src/cleanup.rs
      4167  product/app/src-tauri/src/content_length_frame.rs
-    97109  product/app/src-tauri/src/conversation_store.rs
+    97524  product/app/src-tauri/src/conversation_store.rs
+     7801  product/app/src-tauri/src/data_permissions.rs
     43763  product/app/src-tauri/src/db.rs
      9585  product/app/src-tauri/src/debug.rs
     26834  product/app/src-tauri/src/env_probe.rs
@@ -818,12 +529,12 @@
    176674  product/app/src-tauri/src/files.rs
     26816  product/app/src-tauri/src/game.rs
     36098  product/app/src-tauri/src/game_assets.rs
-   108872  product/app/src-tauri/src/git.rs
+   108885  product/app/src-tauri/src/git.rs
     17553  product/app/src-tauri/src/handoff.rs
      9873  product/app/src-tauri/src/human_input.rs
     17674  product/app/src-tauri/src/image_location.rs
    284822  product/app/src-tauri/src/knowledge.rs
-    33530  product/app/src-tauri/src/lib.rs
+    33815  product/app/src-tauri/src/lib.rs
     11634  product/app/src-tauri/src/lint.rs
      8192  product/app/src-tauri/src/local_brain.rs
      5907  product/app/src-tauri/src/local_crypto.rs
@@ -832,7 +543,7 @@
     77447  product/app/src-tauri/src/lsp.rs
       187  product/app/src-tauri/src/main.rs
      8549  product/app/src-tauri/src/marketplace.rs
-   235551  product/app/src-tauri/src/mcp.rs
+   234753  product/app/src-tauri/src/mcp.rs
     23369  product/app/src-tauri/src/mse.rs
     73779  product/app/src-tauri/src/net.rs
    130540  product/app/src-tauri/src/office_xlsx.rs
@@ -859,14 +570,17 @@
     11401  product/app/src-tauri/src/stream_draft.rs
     40355  product/app/src-tauri/src/sysctl.rs
     19198  product/app/src-tauri/src/tabular.rs
-    60761  product/app/src-tauri/src/tasks.rs
+    60846  product/app/src-tauri/src/tasks.rs
     25715  product/app/src-tauri/src/terminal.rs
      6448  product/app/src-tauri/src/test_env.rs
     19998  product/app/src-tauri/src/ui_clone.rs
      7030  product/app/src-tauri/src/watcher.rs
     34034  product/app/src-tauri/src/web_scaffold.rs
-     3097  product/app/src-tauri/tauri.conf.json
+      253  product/app/src-tauri/tauri.browser-bridge.conf.json
+     3036  product/app/src-tauri/tauri.conf.json
        57  product/app/src-tauri/tauri.package.conf.json
+      316  product/app/src-tauri/tauri.release-source.conf.json
+      363  product/app/src-tauri/tauri.source-check.conf.json
       333  product/app/src-tauri/tauri.windows.conf.json
       946  product/app/src-tauri/templates/michael-design/index.html
      1034  product/app/src-tauri/templates/michael-design/package.json
@@ -1005,7 +719,7 @@
      4723  product/app/src/agent/think-ledger.js
     34990  product/app/src/agent/thinking-profile.js
     16255  product/app/src/agent/tool-aliases.js
-   161740  product/app/src/agent/tool-catalog.js
+   161746  product/app/src/agent/tool-catalog.js
     24397  product/app/src/agent/tool-discovery.js
     25124  product/app/src/agent/tool-icons.js
      5042  product/app/src/agent/tool-ledger.js
@@ -1150,7 +864,7 @@
    161408  product/app/src/i18n.js
      4070  product/app/src/locales.js
    121380  product/app/src/lsp-client.js
-  5093964  product/app/src/main.js
+  5100597  product/app/src/main.js
     44564  product/app/src/markdown.js
      3009  product/app/src/monaco-nls.js
      7988  product/app/src/preview-bridge.js
@@ -1201,16 +915,18 @@
     14864  product/app/test/billing-panel.test.mjs
      5762  product/app/test/bm25-postings.test.mjs
      8951  product/app/test/brand-sprite.test.mjs
+      137  product/app/test/browser-chat-link-opener.test.mjs
      8313  product/app/test/browser-choice.test.mjs
      6064  product/app/test/browser-click-route.test.mjs
      5821  product/app/test/browser-delta.test.mjs
      9084  product/app/test/browser-link-card.test.mjs
+     4373  product/app/test/browser-page-wiring.test.mjs
      4634  product/app/test/browser-read-scripts.test.mjs
     17917  product/app/test/browser-task.test.mjs
     13577  product/app/test/browser-verify-candidate.test.mjs
      4741  product/app/test/browser-wall.test.mjs
     14167  product/app/test/build-signed.test.mjs
-    12271  product/app/test/bundle-ip-leak.test.mjs
+    12111  product/app/test/bundle-ip-leak.test.mjs
     12462  product/app/test/byo-gateway.test.mjs
     13109  product/app/test/cache-prefix.test.mjs
      6210  product/app/test/capabilities-panel.test.mjs
@@ -1274,7 +990,7 @@
     10044  product/app/test/flexible-facts.test.mjs
      4890  product/app/test/forgot-flow.test.mjs
      7284  product/app/test/gate-session.test.mjs
-    29422  product/app/test/gate-tristate.test.mjs
+    29628  product/app/test/gate-tristate.test.mjs
      3898  product/app/test/gateway-inflight-not-rate-limit.test.mjs
      4560  product/app/test/github-repo-credentials.test.mjs
      4725  product/app/test/growth-signals.test.mjs
@@ -1302,7 +1018,7 @@
     17097  product/app/test/live-turn-stats.test.mjs
     16882  product/app/test/live-turn-status.test.mjs
      9278  product/app/test/live-watch.test.mjs
-  2550099  product/app/test/logic.test.mjs
+  2552870  product/app/test/logic.test.mjs
   2355640  product/app/test/logic.test.mjs.mirror
     10886  product/app/test/loop-forced-continue.test.mjs
     11406  product/app/test/lsp-autostart.test.mjs
@@ -1356,8 +1072,8 @@
      5814  product/app/test/project-files-walk-parallel.test.mjs
      3883  product/app/test/project-hints-probe-in-parallel.test.mjs
     22927  product/app/test/project-lint.test.mjs
-    18399  product/app/test/prompt-conflicts.test.mjs
-    20205  product/app/test/prompt-coverage.test.mjs
+    18736  product/app/test/prompt-conflicts.test.mjs
+    20802  product/app/test/prompt-coverage.test.mjs
      2814  product/app/test/protocol-mismatch.test.mjs
      3569  product/app/test/provider-messages.test.mjs
      5578  product/app/test/question-boundary.test.mjs
@@ -1385,19 +1101,20 @@
      8032  product/app/test/search-tools-routing.test.mjs
     17014  product/app/test/selection-drag.test.mjs
      4921  product/app/test/semantic-profile-survives.test.mjs
-    13945  product/app/test/semantic-profile.test.mjs
+    14285  product/app/test/semantic-profile.test.mjs
      8370  product/app/test/session-picker.test.mjs
      4266  product/app/test/sidecar-freshness.test.mjs
-    29911  product/app/test/skill-catalog.test.mjs
+    33860  product/app/test/skill-catalog.test.mjs
      8342  product/app/test/skill-install-trace.test.mjs
      5584  product/app/test/skill-invoke.test.mjs
      3502  product/app/test/skill-pack.test.mjs
      6315  product/app/test/skill-slash-wiring.test.mjs
-    18266  product/app/test/skills-global.test.mjs
+    18272  product/app/test/skills-global.test.mjs
     31536  product/app/test/skills-market.test.mjs
     26742  product/app/test/skills.test.mjs
     10543  product/app/test/slash-menu.test.mjs
     17457  product/app/test/source-helper.test.mjs
+     6422  product/app/test/source-release-wiring.test.mjs
     11425  product/app/test/stack-table.test.mjs
      8739  product/app/test/startup-and-input-latency.test.mjs
      5240  product/app/test/stop-when-done-and-drop-stale-plan.test.mjs
@@ -1431,7 +1148,7 @@
     12013  product/app/test/tool-reach.test.mjs
      6702  product/app/test/tool-scheduler.test.mjs
      7540  product/app/test/tool-taxonomy.test.mjs
-    46918  product/app/test/truthfulness.test.mjs
+    46824  product/app/test/truthfulness.test.mjs
      9984  product/app/test/turn-pending.test.mjs
      3802  product/app/test/turn-result-cap-is-calibrated.test.mjs
      6207  product/app/test/ui-click-action-lists.test.mjs
@@ -1453,7 +1170,7 @@
     23903  product/app/test/write-facts.test.mjs
      4899  product/app/test/write-ledger-timing.test.mjs
      5295  product/app/test_growth_integration.mjs
-    19748  product/app/vite.config.js
+    20028  product/app/vite.config.js
       514  product/app/website/.gitignore
      1484  product/app/website/index.html
    118493  product/app/website/package-lock.json
@@ -1546,11 +1263,11 @@
       682  product/app/website/tsconfig.json
      1095  product/app/website/vite.config.ts
       135  product/docker/.dockerignore
-     1738  product/docker/local_brain/Dockerfile
+     1201  product/docker/local_brain/Dockerfile
     36602  product/ide/website/src/lib/mse.ts
      1451  product/local_brain_gateway/README.md
-    31397  product/local_brain_gateway/brain.py
-     5604  product/local_brain_gateway/bundled_skills/README.md
+    53013  product/local_brain_gateway/brain.py
+     5602  product/local_brain_gateway/bundled_skills/README.md
       768  product/local_brain_gateway/bundled_skills/adaptive/.mrdayone-skill.json
     11357  product/local_brain_gateway/bundled_skills/adaptive/LICENSE.txt
     12583  product/local_brain_gateway/bundled_skills/adaptive/SKILL.md
@@ -1579,15 +1296,15 @@
     21687  product/local_brain_gateway/bundled_skills/animation/scripts/video_check.py
       647  product/local_brain_gateway/bundled_skills/app-scripting/.mrdayone-skill.json
      1065  product/local_brain_gateway/bundled_skills/app-scripting/LICENSE
-    11434  product/local_brain_gateway/bundled_skills/app-scripting/SKILL.md
-     5905  product/local_brain_gateway/bundled_skills/app-scripting/apps/other-apps.md
+    11432  product/local_brain_gateway/bundled_skills/app-scripting/SKILL.md
+     5904  product/local_brain_gateway/bundled_skills/app-scripting/apps/other-apps.md
      6506  product/local_brain_gateway/bundled_skills/app-scripting/apps/sketchup.md
-    13349  product/local_brain_gateway/bundled_skills/app-scripting/bridges/python_bridge.py
-    18618  product/local_brain_gateway/bundled_skills/app-scripting/bridges/sketchup.rb
+    13346  product/local_brain_gateway/bundled_skills/app-scripting/bridges/python_bridge.py
+    18614  product/local_brain_gateway/bundled_skills/app-scripting/bridges/sketchup.rb
      8525  product/local_brain_gateway/bundled_skills/app-scripting/scripts/debug-relaunch.ps1
-     9195  product/local_brain_gateway/bundled_skills/app-scripting/scripts/debug-relaunch.sh
-     4991  product/local_brain_gateway/bundled_skills/app-scripting/scripts/sketchup-install.ps1
-     4081  product/local_brain_gateway/bundled_skills/app-scripting/scripts/sketchup-install.sh
+     9193  product/local_brain_gateway/bundled_skills/app-scripting/scripts/debug-relaunch.sh
+     4990  product/local_brain_gateway/bundled_skills/app-scripting/scripts/sketchup-install.ps1
+     4080  product/local_brain_gateway/bundled_skills/app-scripting/scripts/sketchup-install.sh
       810  product/local_brain_gateway/bundled_skills/architecture-patterns/.mrdayone-skill.json
      1068  product/local_brain_gateway/bundled_skills/architecture-patterns/LICENSE
      7942  product/local_brain_gateway/bundled_skills/architecture-patterns/SKILL.md
@@ -1609,12 +1326,12 @@
       548  product/local_brain_gateway/bundled_skills/blender/.mrdayone-skill.json
      1065  product/local_brain_gateway/bundled_skills/blender/LICENSE
     13110  product/local_brain_gateway/bundled_skills/blender/SKILL.md
-     4272  product/local_brain_gateway/bundled_skills/blender/scripts/_common.py
+     4271  product/local_brain_gateway/bundled_skills/blender/scripts/_common.py
      1704  product/local_brain_gateway/bundled_skills/blender/scripts/export_glb.py
      1505  product/local_brain_gateway/bundled_skills/blender/scripts/inspect_model.py
      1878  product/local_brain_gateway/bundled_skills/blender/scripts/render_preview.py
      3412  product/local_brain_gateway/bundled_skills/blender/scripts/sprite_sheet.py
-     9068  product/local_brain_gateway/bundled_skills/captae/SKILL.md
+     9067  product/local_brain_gateway/bundled_skills/captae/SKILL.md
       757  product/local_brain_gateway/bundled_skills/ci-cd-and-automation/.mrdayone-skill.json
      1068  product/local_brain_gateway/bundled_skills/ci-cd-and-automation/LICENSE
     11332  product/local_brain_gateway/bundled_skills/ci-cd-and-automation/SKILL.md
@@ -2525,7 +2242,7 @@
      4667  product/local_brain_gateway/bundled_skills/triage/OUT-OF-SCOPE.md
      6558  product/local_brain_gateway/bundled_skills/triage/SKILL.md
       135  product/local_brain_gateway/bundled_skills/triage/agents/openai.yaml
-     4170  product/local_brain_gateway/bundled_skills/ui-design/SKILL.md
+     4169  product/local_brain_gateway/bundled_skills/ui-design/SKILL.md
       817  product/local_brain_gateway/bundled_skills/unity/.mrdayone-skill.json
     11395  product/local_brain_gateway/bundled_skills/unity/LICENSE
       883  product/local_brain_gateway/bundled_skills/unity/NOTICE
@@ -2779,24 +2496,24 @@
     11231  product/local_brain_gateway/bundled_skills/xlsx/scripts/office/validators/redlining.py
     10670  product/local_brain_gateway/bundled_skills/xlsx/scripts/recalc.py
      6367  product/local_brain_gateway/credentials.py
-     4809  product/local_brain_gateway/e2e_test.py
-     3803  product/local_brain_gateway/frozen_entry.py
-    36328  product/local_brain_gateway/gateway.py
+     4977  product/local_brain_gateway/e2e_test.py
+     4152  product/local_brain_gateway/frozen_entry.py
+    38979  product/local_brain_gateway/gateway.py
      5567  product/local_brain_gateway/knowledge.py
     14284  product/local_brain_gateway/lc1.py
      6979  product/local_brain_gateway/lc1tool.py
      1065  product/local_brain_gateway/legacy_resources/LICENSE
-      868  product/local_brain_gateway/legacy_resources/README.md
+      966  product/local_brain_gateway/legacy_resources/README.md
      2864  product/local_brain_gateway/legacy_resources/SHA256SUMS
     43537  product/local_brain_gateway/legacy_resources/knowledge/database/schema-and-queries.md
     12911  product/local_brain_gateway/legacy_resources/knowledge/michael-design/enterprise-standard.md
      3342  product/local_brain_gateway/legacy_resources/prompts/agent_automation.txt
      2434  product/local_brain_gateway/legacy_resources/prompts/agent_collaboration.txt
-     6971  product/local_brain_gateway/legacy_resources/prompts/agent_core.txt
+     7277  product/local_brain_gateway/legacy_resources/prompts/agent_core.txt
     13736  product/local_brain_gateway/legacy_resources/prompts/agent_engineering.txt
      8064  product/local_brain_gateway/legacy_resources/prompts/agent_research.txt
      7694  product/local_brain_gateway/legacy_resources/prompts/answer_quality.txt
-     2008  product/local_brain_gateway/legacy_resources/prompts/chat.txt
+     2007  product/local_brain_gateway/legacy_resources/prompts/chat.txt
      9319  product/local_brain_gateway/legacy_resources/prompts/defect_hunting.txt
      3478  product/local_brain_gateway/legacy_resources/prompts/design_components.txt
      2225  product/local_brain_gateway/legacy_resources/prompts/design_content.txt
@@ -2808,28 +2525,28 @@
      1517  product/local_brain_gateway/legacy_resources/prompts/design_scaffold.txt
      5072  product/local_brain_gateway/legacy_resources/prompts/design_tokens.txt
      2230  product/local_brain_gateway/legacy_resources/prompts/design_verification.txt
-     2395  product/local_brain_gateway/legacy_resources/prompts/explorer.txt
+     2394  product/local_brain_gateway/legacy_resources/prompts/explorer.txt
      3630  product/local_brain_gateway/legacy_resources/prompts/git_guide.txt
-     4275  product/local_brain_gateway/legacy_resources/prompts/plan.txt
+     4274  product/local_brain_gateway/legacy_resources/prompts/plan.txt
      1303  product/local_brain_gateway/legacy_resources/prompts/prompt_graph.json
      2818  product/local_brain_gateway/legacy_resources/prompts/reasoning.txt
-     4239  product/local_brain_gateway/legacy_resources/prompts/reviewer.txt
+     4238  product/local_brain_gateway/legacy_resources/prompts/reviewer.txt
      4197  product/local_brain_gateway/legacy_resources/prompts/subagent_system.txt
-   225388  product/local_brain_gateway/legacy_resources/prompts/tools.json
+   225391  product/local_brain_gateway/legacy_resources/prompts/tools.json
      5642  product/local_brain_gateway/legacy_resources/prompts/truthfulness.txt
      4988  product/local_brain_gateway/legacy_resources/prompts/worker_system.txt
      2142  product/local_brain_gateway/local_admin.py
-    14928  product/local_brain_gateway/local_api.py
-     4680  product/local_brain_gateway/local_skills.py
+    15568  product/local_brain_gateway/local_api.py
+     6219  product/local_brain_gateway/local_skills.py
      3335  product/local_brain_gateway/make_readable.py
     12004  product/local_brain_gateway/models.py
      6289  product/local_brain_gateway/mse_server.py
     18064  product/local_brain_gateway/prompt_graph_v3.py
        43  product/local_brain_gateway/requirements.txt
-     1175  product/local_brain_gateway/run_local.sh
+     1158  product/local_brain_gateway/run_local.sh
      3192  product/local_brain_gateway/runtime.py
-     2235  product/local_brain_gateway/smoke_local.py
-    10173  product/local_brain_gateway/test_brain.py
+     1983  product/local_brain_gateway/smoke_local.py
+    14455  product/local_brain_gateway/test_brain.py
      4348  product/local_brain_gateway/test_lc1.py
     18602  product/local_brain_gateway/zh_terms.json
      1819  product/local_brain_gateway/三步执行结果.md
@@ -2945,25 +2662,21 @@
       341  product/logo/_source/pdf.sh
      2776  product/logo/_source/render.sh
      1868  product/logo/_source/wordmark.py
+     2145  product/openlumind_browser/bridge_registration.py
     11425  product/openlumind_browser/extension/background.js
     14792  product/openlumind_browser/extension/icons/128.png
       769  product/openlumind_browser/extension/icons/16.png
      1977  product/openlumind_browser/extension/icons/32.png
      3482  product/openlumind_browser/extension/icons/48.png
-     1103  product/openlumind_browser/extension/manifest.json
+     1110  product/openlumind_browser/extension/manifest.json
      1079  product/openlumind_browser/extension/popup.html
       979  product/openlumind_browser/extension/popup.js
-     6305  product/openlumind_browser/native_host.py
+     7720  product/openlumind_browser/native_host.py
       235  product/openlumind_browser/native_host_wrapper.sh
-     3116  product/openlumind_browser/test_native_host.py
-     7715  product/openlumind_core/CAPABILITY_MATRIX.md
-     4297  product/openlumind_core/capabilities.py
-     1036  product/openlumind_core/gen_matrix.py
-     1394  product/openlumind_core/official_modules.txt
-    11627  product/openlumind_core/recount.py
+     2620  product/openlumind_browser/test_bundled_host.py
+     5632  product/openlumind_browser/test_native_host.py
       897  product/recon/app_run/app_run.py
       673  product/recon/app_run/test_app_run.py
-   889324  product/recon/appui/2026-11-30_app_ui_window.png
      1162  product/recon/archive/archive_pathsafe.py
      1728  product/recon/archive/archive_sniff.py
      1237  product/recon/archive/test_archive_pathsafe.py
@@ -2972,10 +2685,9 @@
      2979  product/recon/assist2/test_assist2.py
      1287  product/recon/avatar_cache/avatar_cache.py
      1151  product/recon/avatar_cache/test_avatar_cache.py
-     8908  product/recon/bootstrap2/test_bootstrap.py
-     1591  product/recon/brand2/test_brand.py
-    10197  product/recon/browser_ext/mock_harness.mjs
-     5346  product/recon/browser_ext/nm_client.py
+    10948  product/recon/bootstrap2/test_bootstrap.py
+     1585  product/recon/brand2/test_brand.py
+     9657  product/recon/browser_ext/mock_harness.mjs
       455  product/recon/browser_ext/test_openlumind_native_host.py
      4957  product/recon/browser_v3/ready.py
      2105  product/recon/browser_v3/test_browser_v3.py
@@ -2985,7 +2697,6 @@
      6532  product/recon/capture2/test_capture_mw.py
      2598  product/recon/clipboard/clipboard_files.py
      1703  product/recon/clipboard/test_clipboard_files.py
-     3958  product/recon/cloudbaseline/test_baseline.py
      1938  product/recon/computer_lock2/computer_lock.py
      1667  product/recon/computer_lock2/test_computer_lock.py
      1453  product/recon/crash_log/crash_log.py
@@ -2998,7 +2709,7 @@
      4336  product/recon/deeplink2/test_deeplink2.py
      9379  product/recon/desktop2/desktop2.py
      4239  product/recon/desktop2/test_desktop2.py
-     3962  product/recon/dist2/test_prepare.py
+     6187  product/recon/dist2/test_prepare.py
      2309  product/recon/endpoints2/test_audit.py
      1277  product/recon/env_probe/env_probe.py
      1310  product/recon/env_probe/test_env_probe.py
@@ -3006,617 +2717,6 @@
      1721  product/recon/env_probe/workspace.py
      3402  product/recon/final2/final2.py
      2111  product/recon/final2/test_final2.py
-     1314  product/recon/frontend_extract/README.md
-    22896  product/recon/frontend_extract/layout-previews/desktop-dark-en-UAdV9ZoZ.webp
-    22084  product/recon/frontend_extract/layout-previews/desktop-dark-zh-Bk6SIvox.webp
-    24992  product/recon/frontend_extract/layout-previews/desktop-light-en-DdEt69Sj.webp
-    23976  product/recon/frontend_extract/layout-previews/desktop-light-zh-DVzFeWfr.webp
-    84654  product/recon/frontend_extract/layout-previews/game-dark-en-3MTlILI6.webp
-    83456  product/recon/frontend_extract/layout-previews/game-dark-zh-CvLfmiy3.webp
-    84562  product/recon/frontend_extract/layout-previews/game-light-en-aEXfg9Qf.webp
-    83028  product/recon/frontend_extract/layout-previews/game-light-zh-DFkiHKbr.webp
-    41356  product/recon/frontend_extract/layout-previews/ide-dark-en-CHuR9C_z.webp
-    40372  product/recon/frontend_extract/layout-previews/ide-dark-zh-r1xpxnHp.webp
-    46724  product/recon/frontend_extract/layout-previews/ide-light-en-Dt0vWMTC.webp
-    45510  product/recon/frontend_extract/layout-previews/ide-light-zh-CFAJWdOk.webp
-     8794  product/recon/frontend_extract/ol-theme.css
-     4966  product/recon/frontend_extract/ol_agentbar.js
-    44641  product/recon/frontend_extract/ol_bootstrap.js
-     5216  product/recon/frontend_extract/ol_replay.js
-     2119  product/recon/frontend_extract/out/assets/1password-DWNrG8Cw.png
-    10331  product/recon/frontend_extract/out/assets/Anthropicons-Variable-cvFTkbeX.woff2
-      114  product/recon/frontend_extract/out/assets/FusionPixel12-Proportional-zh_hans.subset-CNbwLDhG.woff2
-    93325  product/recon/frontend_extract/out/assets/KaTeX_AMS-Regular-BQhdFMY1.woff2
-     2698  product/recon/frontend_extract/out/assets/KaTeX_AMS-Regular-DMm9YOAa.woff
-       65  product/recon/frontend_extract/out/assets/KaTeX_Caligraphic-Bold-BEiXGLvX.woff
-      313  product/recon/frontend_extract/out/assets/KaTeX_Caligraphic-Bold-Dq_IR9rO.woff2
-    10588  product/recon/frontend_extract/out/assets/KaTeX_Caligraphic-Regular-CTRA-rTL.woff
-     5646  product/recon/frontend_extract/out/assets/KaTeX_Caligraphic-Regular-Di6jR-x-.woff2
-     1924  product/recon/frontend_extract/out/assets/KaTeX_Fraktur-Bold-BsDP51OF.woff
-   104765  product/recon/frontend_extract/out/assets/KaTeX_Fraktur-Bold-CL6g_b3V.woff2
-   360003  product/recon/frontend_extract/out/assets/KaTeX_Fraktur-Regular-CTYiF6lA.woff2
-    26272  product/recon/frontend_extract/out/assets/KaTeX_Fraktur-Regular-Dxdc4cR9.woff
-     8897  product/recon/frontend_extract/out/assets/KaTeX_Main-Bold-Cx986IdX.woff2
-     1688  product/recon/frontend_extract/out/assets/KaTeX_Main-Bold-Jm3AIy58.woff
-   792562  product/recon/frontend_extract/out/assets/KaTeX_Main-BoldItalic-DxDJ3AOS.woff2
-    12216  product/recon/frontend_extract/out/assets/KaTeX_Main-BoldItalic-SpSLRI95.woff
-    29912  product/recon/frontend_extract/out/assets/KaTeX_Main-Italic-BMLOBm91.woff
-  6895388  product/recon/frontend_extract/out/assets/KaTeX_Main-Italic-NWA7e6Wa.woff2
-   209088  product/recon/frontend_extract/out/assets/KaTeX_Main-Regular-B22Nviop.woff2
-       64  product/recon/frontend_extract/out/assets/KaTeX_Main-Regular-Dr94JaBh.woff
-      140  product/recon/frontend_extract/out/assets/KaTeX_Math-BoldItalic-CZnvNsCZ.woff2
-   466867  product/recon/frontend_extract/out/assets/KaTeX_Math-BoldItalic-iY-2wyZ7.woff
-    11913  product/recon/frontend_extract/out/assets/KaTeX_Math-Italic-DA0__PXp.woff
-     8840  product/recon/frontend_extract/out/assets/KaTeX_Math-Italic-t53AETM-.woff2
-   121972  product/recon/frontend_extract/out/assets/KaTeX_SansSerif-Bold-D1sUS0GD.woff2
-     5875  product/recon/frontend_extract/out/assets/KaTeX_SansSerif-Bold-DbIhKOiC.woff
-       79  product/recon/frontend_extract/out/assets/KaTeX_SansSerif-Italic-C3H0VqGB.woff2
-     4743  product/recon/frontend_extract/out/assets/KaTeX_SansSerif-Italic-DN2j7dab.woff
-   128071  product/recon/frontend_extract/out/assets/KaTeX_SansSerif-Regular-CS6fqUqJ.woff
-     4777  product/recon/frontend_extract/out/assets/KaTeX_SansSerif-Regular-DDBCnlJ7.woff2
-     3449  product/recon/frontend_extract/out/assets/KaTeX_Script-Regular-D3wIWfF6.woff2
-     5637  product/recon/frontend_extract/out/assets/KaTeX_Script-Regular-D5yQViql.woff
-     4420  product/recon/frontend_extract/out/assets/KaTeX_Size1-Regular-C195tn64.woff
-    20787  product/recon/frontend_extract/out/assets/KaTeX_Size1-Regular-mCD8mA8B.woff2
-     2481  product/recon/frontend_extract/out/assets/KaTeX_Size2-Regular-Dy4dx90m.woff2
-   509512  product/recon/frontend_extract/out/assets/KaTeX_Size2-Regular-oD1tc_U0.woff
-    22084  product/recon/frontend_extract/out/assets/KaTeX_Size3-Regular-CTq5MqoE.woff
-     2350  product/recon/frontend_extract/out/assets/KaTeX_Size4-Regular-BF-4gkZK.woff
- 14901475  product/recon/frontend_extract/out/assets/KaTeX_Size4-Regular-Dl5lxZxV.woff2
-      673  product/recon/frontend_extract/out/assets/KaTeX_Typewriter-Regular-C0xS9mPB.woff
-   152977  product/recon/frontend_extract/out/assets/KaTeX_Typewriter-Regular-CO6r4hn1.woff2
-     4332  product/recon/frontend_extract/out/assets/Newsreader-Italic-Variable-BjoqG60f.woff2
-     1975  product/recon/frontend_extract/out/assets/Newsreader-Variable-BzCngkkY.woff2
-     4270  product/recon/frontend_extract/out/assets/NotoSansSC-Variable.subset-C7OzVs3Y.woff2
-     4468  product/recon/frontend_extract/out/assets/__vite-browser-external-8Lh2pky1.js
-   129483  product/recon/frontend_extract/out/assets/_virtual_canvas-kit-ConQzVHt.js
-     1669  product/recon/frontend_extract/out/assets/abap-08VXUWAP.js
-       62  product/recon/frontend_extract/out/assets/addon-fit-BfbtVzq3.js
-       67  product/recon/frontend_extract/out/assets/addon-web-links-2__ClBu_.js
-   275726  product/recon/frontend_extract/out/assets/addon-webgl-Byl5anSg.js
-     3413  product/recon/frontend_extract/out/assets/airmail-0bUdIkOZ.png
-     4373  product/recon/frontend_extract/out/assets/apex-BWPQTe0t.js
-    23976  product/recon/frontend_extract/out/assets/app-CQ06crGr.css
-     1281  product/recon/frontend_extract/out/assets/azcli-Bc_sGQ0U.js
-    55559  product/recon/frontend_extract/out/assets/backdrop-dismiss-Jx10lWx1.js
-   197093  product/recon/frontend_extract/out/assets/bat-i0X4ZdIN.js
-     8114  product/recon/frontend_extract/out/assets/bicep-B5-_aFwp.js
-     7352  product/recon/frontend_extract/out/assets/cameligo-DMUM7wLl.js
-     2625  product/recon/frontend_extract/out/assets/charts-BOxWcg9X.js
-       73  product/recon/frontend_extract/out/assets/chat-opening-OobGvguF.js
-    45510  product/recon/frontend_extract/out/assets/clojure-Cm7r79vr.js
-    15343  product/recon/frontend_extract/out/assets/coffee-Ba7i2nA0.js
-     7743  product/recon/frontend_extract/out/assets/core-BszFI4jX.js
-   283940  product/recon/frontend_extract/out/assets/cpp-C7h46wYY.js
-      137  product/recon/frontend_extract/out/assets/csharp-BKxtCVv1.js
-       28  product/recon/frontend_extract/out/assets/csp-bTuwJoIa.js
-     1221  product/recon/frontend_extract/out/assets/css-DIMkf-bt.js
-    10116  product/recon/frontend_extract/out/assets/css.worker-CvXBzhp8.js
-     2722  product/recon/frontend_extract/out/assets/cssMode-CO_1Der-.js
-     5300  product/recon/frontend_extract/out/assets/cypher-CVaqCwHa.js
-  1055038  product/recon/frontend_extract/out/assets/dart-onAF5SnQ.js
-   239184  product/recon/frontend_extract/out/assets/dash-data-CVtMltgV.js
-     3364  product/recon/frontend_extract/out/assets/dash-frame-XksWmjLU.js
-     2639  product/recon/frontend_extract/out/assets/dash-frame-amqQDDX8.js
-  6895788  product/recon/frontend_extract/out/assets/db-icons-D4QvwmUm.js
-    31308  product/recon/frontend_extract/out/assets/deck-export-file-CvFoLTL8.js
-     3544  product/recon/frontend_extract/out/assets/deck-export-pptx-DaDRzgv0.js
-     2217  product/recon/frontend_extract/out/assets/deck-fonts-2bPRlL7p.js
-       92  product/recon/frontend_extract/out/assets/deck-format-D1FL5HEW.js
-     8217  product/recon/frontend_extract/out/assets/deck-icons-CVQK6V30.js
-    16440  product/recon/frontend_extract/out/assets/deck-print-D019p_7i.js
-     6496  product/recon/frontend_extract/out/assets/deck-render--thP6hLW.js
-     4117  product/recon/frontend_extract/out/assets/design-artboard-D-Y9nH64.js
-   409310  product/recon/frontend_extract/out/assets/discord-BhMb0ewa.png
-     3749  product/recon/frontend_extract/out/assets/dist-DXaIsweQ.js
-    21873  product/recon/frontend_extract/out/assets/dist-js-B1-OsS99.js
-  1417593  product/recon/frontend_extract/out/assets/dist-js-BJBi8eow.js
-  2120188  product/recon/frontend_extract/out/assets/dist-js-CMPCfkvw.js
-     6362  product/recon/frontend_extract/out/assets/dist-js-CYTmAru9.js
-     3271  product/recon/frontend_extract/out/assets/dist-js-D8V4yvT8.js
-     6908  product/recon/frontend_extract/out/assets/dist-js-TOp7-g6q.js
-    33516  product/recon/frontend_extract/out/assets/doc-export-80_wCJx9.js
-       62  product/recon/frontend_extract/out/assets/doc-format-_XoFuZmf.js
-    53580  product/recon/frontend_extract/out/assets/dockerfile-DZFCIeNp.js
-    20165  product/recon/frontend_extract/out/assets/dpi-B8HKYujV.js
-   280041  product/recon/frontend_extract/out/assets/drag-select-clamp-CT0QQgJa.js
-     1278  product/recon/frontend_extract/out/assets/ecl-D05T4iGw.js
-     5572  product/recon/frontend_extract/out/assets/editor-D_FpifaX.css
-    19584  product/recon/frontend_extract/out/assets/editor.api2-oVFZQbPP.js
-     1696  product/recon/frontend_extract/out/assets/editor.worker-Cn2oRESe.js
-   199170  product/recon/frontend_extract/out/assets/editorconfig-pGlPAdhs.svg
-     4483  product/recon/frontend_extract/out/assets/elixir-6RTg0lbw.js
-    27556  product/recon/frontend_extract/out/assets/enpass-ChPRYk8w.png
-    12228  product/recon/frontend_extract/out/assets/esm-BIcf9tVP.js
-   275726  product/recon/frontend_extract/out/assets/event-CYZDM72e.js
-      233  product/recon/frontend_extract/out/assets/exceljs.min-DiNQCEMC.js
-     2811  product/recon/frontend_extract/out/assets/feedback-dialog-B1wBnTc4.js
-   118165  product/recon/frontend_extract/out/assets/flow9-C5_-GSwl.js
-     5389  product/recon/frontend_extract/out/assets/freemarker2-C7EZXV8Z.js
-   518787  product/recon/frontend_extract/out/assets/fsharp-C8Ef5oNN.js
-     5667  product/recon/frontend_extract/out/assets/game-mode-D-6uc3ME.js
-     8091  product/recon/frontend_extract/out/assets/game-mode-R9iwrROP.css
-    18668  product/recon/frontend_extract/out/assets/go-C-y9NEjX.js
-     4210  product/recon/frontend_extract/out/assets/graphql-fmXr3nnJ.js
-    18748  product/recon/frontend_extract/out/assets/handlebars-CQSrEM6l.js
-     3750  product/recon/frontend_extract/out/assets/hcl-CpzslTdj.js
-    16988  product/recon/frontend_extract/out/assets/host-BVNat1ge.js
-    46418  product/recon/frontend_extract/out/assets/html-BIoa2fP6.js
-     2222  product/recon/frontend_extract/out/assets/html.worker-BO6WuOEO.js
-   215344  product/recon/frontend_extract/out/assets/htmlMode-o8MiokcE.js
-    46724  product/recon/frontend_extract/out/assets/i18n-Zx_10Oc8.js
-    30772  product/recon/frontend_extract/out/assets/i18n-data-CAKQc-ZQ.js
-     4623  product/recon/frontend_extract/out/assets/icons-D8yMjNpL.js
-     7364  product/recon/frontend_extract/out/assets/ini-sBoK_t0W.js
-   460450  product/recon/frontend_extract/out/assets/intro-film-CT2qf1KG.css
-    19412  product/recon/frontend_extract/out/assets/intro-film-lk1qaXqX.js
-     2651  product/recon/frontend_extract/out/assets/intro-prefs-m98EF-3Q.js
-    13296  product/recon/frontend_extract/out/assets/java-BEtHBSE6.js
-    51336  product/recon/frontend_extract/out/assets/javascript-BxvH1vlY.js
-     6260  product/recon/frontend_extract/out/assets/json.worker-BkJRGcCJ.js
-     3456  product/recon/frontend_extract/out/assets/jsonMode-DTMyw44I.js
-     1479  product/recon/frontend_extract/out/assets/jszip.min-Y4e1riBl.js
-     2367  product/recon/frontend_extract/out/assets/julia-Bri6UV-V.js
-    28087  product/recon/frontend_extract/out/assets/keepass-BW6gF7Nx.png
-     1487  product/recon/frontend_extract/out/assets/keepassxc-PLUXC0VK.png
-     5034  product/recon/frontend_extract/out/assets/keeweb-DbJmCX5d.png
-     4460  product/recon/frontend_extract/out/assets/keychain-access-BIqQTZCx.png
-      707  product/recon/frontend_extract/out/assets/kotlin-BOotOW0E.js
-    83456  product/recon/frontend_extract/out/assets/layout-pick-prefs-1KAPHe1D.js
-     3639  product/recon/frontend_extract/out/assets/layout-pick-prefs-BfNJ1EeF.js
-     1542  product/recon/frontend_extract/out/assets/layout-picker-DDCTQt5K.css
-    12028  product/recon/frontend_extract/out/assets/layout-picker-YKJ3oQwO.js
-     3296  product/recon/frontend_extract/out/assets/less-B9JPFI3C.js
-    63632  product/recon/frontend_extract/out/assets/lexon-CfSJPG6W.js
-    14255  product/recon/frontend_extract/out/assets/lib-DK3ddT6f.js
-    24992  product/recon/frontend_extract/out/assets/line-DvIFz4ez.png
-      331  product/recon/frontend_extract/out/assets/liquid-L9Na65fl.js
-     2288  product/recon/frontend_extract/out/assets/logo--SvC_18u.png
-       60  product/recon/frontend_extract/out/assets/lspLanguageFeatures-cMPCY-cj.js
-   146036  product/recon/frontend_extract/out/assets/lua-CsQS60Ue.js
-   329812  product/recon/frontend_extract/out/assets/m3-D-oSqn_W.js
-     2321  product/recon/frontend_extract/out/assets/mail-XxP-tFU4.png
-    11316  product/recon/frontend_extract/out/assets/main-B0nsugJ2.css
-     5468  product/recon/frontend_extract/out/assets/main-B4zOdoZu.css
-     4041  product/recon/frontend_extract/out/assets/main-C4r2zwBm.js
-      132  product/recon/frontend_extract/out/assets/main-DJf8tMan.js
-    29083  product/recon/frontend_extract/out/assets/manifest-C4_pSul1.js
-     1859  product/recon/frontend_extract/out/assets/markdown-Cimd5fb3.js
-    33580  product/recon/frontend_extract/out/assets/mascot-D8Akr6ce.js
-     6811  product/recon/frontend_extract/out/assets/mascot-out-BgncwzIS.js
-  2447353  product/recon/frontend_extract/out/assets/mascot-out-VGutQtKk.css
-   372697  product/recon/frontend_extract/out/assets/mdx-DERMYdGe.js
-    10367  product/recon/frontend_extract/out/assets/memory-center-model-q_HVHyYZ.js
-    14112  product/recon/frontend_extract/out/assets/menu-SBUHwgmN.js
-     5458  product/recon/frontend_extract/out/assets/messages-DiCzWdmk.png
-     9629  product/recon/frontend_extract/out/assets/mimestream-BH2GK9JW.png
-     5420  product/recon/frontend_extract/out/assets/mips-CIPQ_RoX.js
-     5441  product/recon/frontend_extract/out/assets/modulepreload-polyfill-Dezn_h7o.js
-   131939  product/recon/frontend_extract/out/assets/monaco.contribution-RrTgbuHz.js
-     4286  product/recon/frontend_extract/out/assets/motion-DbqCPFsC.js
-       64  product/recon/frontend_extract/out/assets/mount-memory-center-qtMA_fHu.js
-     4928  product/recon/frontend_extract/out/assets/msdax-DauUninz.js
-     4197  product/recon/frontend_extract/out/assets/mysql-SOo6toE5.js
-    10464  product/recon/frontend_extract/out/assets/nls.messages.de-DrZ8SDHN.js
-     8278  product/recon/frontend_extract/out/assets/nls.messages.es-NuphEog7.js
-     3032  product/recon/frontend_extract/out/assets/nls.messages.ja-DLYfns7b.js
-     1354  product/recon/frontend_extract/out/assets/nls.messages.ko-M6h4Lkvm.js
-    65144  product/recon/frontend_extract/out/assets/nls.messages.pt-br-YMTPjlIb.js
-     4715  product/recon/frontend_extract/out/assets/nls.messages.ru-DEZ_opLf.js
-    19676  product/recon/frontend_extract/out/assets/nls.messages.zh-cn-6DjRte7D.js
-    29408  product/recon/frontend_extract/out/assets/objective-c-FvmIjYaQ.js
-     7112  product/recon/frontend_extract/out/assets/outlook-BmaiFTgO.png
-     1084  product/recon/frontend_extract/out/assets/overlay-mascot-BT_dbJCK.css
-    19572  product/recon/frontend_extract/out/assets/overlay-mascot-BobeUatW.js
-     5301  product/recon/frontend_extract/out/assets/overlay-session-BjEmPv_e.css
-     9659  product/recon/frontend_extract/out/assets/overlay-session-Dq_w9wgm.js
-    69089  product/recon/frontend_extract/out/assets/overlay-teach-B1dULcz4.css
-    11690  product/recon/frontend_extract/out/assets/overlay-teach-DJO2ud79.js
-     3469  product/recon/frontend_extract/out/assets/package-CZlKYKMF.js
-     6285  product/recon/frontend_extract/out/assets/page-realm-Cg3A2xEQ.js
-    12368  product/recon/frontend_extract/out/assets/pascal-DrH0SRf2.js
-     4361  product/recon/frontend_extract/out/assets/pascaligo-D-ptJ9y-.js
-   102544  product/recon/frontend_extract/out/assets/passwords-DIh8hZ0B.png
-     4841  product/recon/frontend_extract/out/assets/path-DtNa5i-l.js
-      539  product/recon/frontend_extract/out/assets/pdf-DOxVKQsf.js
-     1728  product/recon/frontend_extract/out/assets/pdf.worker.min-_rqPKPq-.js
-     5208  product/recon/frontend_extract/out/assets/perl-oz_6vUea.js
-     4535  product/recon/frontend_extract/out/assets/pgsql-DTj74zXo.js
-   217513  product/recon/frontend_extract/out/assets/php-nr791fC2.js
-     5306  product/recon/frontend_extract/out/assets/pla-CopQ2nXW.js
-       61  product/recon/frontend_extract/out/assets/postiats-43DmfD33.js
-   202120  product/recon/frontend_extract/out/assets/powerquery-D3hlyOfw.js
-      698  product/recon/frontend_extract/out/assets/powershell-DmHpPYUd.js
-    28254  product/recon/frontend_extract/out/assets/pptxgen.es-B7EL4isJ.js
-     3057  product/recon/frontend_extract/out/assets/protobuf-C531GsRP.js
-     4656  product/recon/frontend_extract/out/assets/pug-Z5eAx3Zn.js
-    28076  product/recon/frontend_extract/out/assets/python-D8okgz0y.js
-     4595  product/recon/frontend_extract/out/assets/qsharp-DkqhCAOL.js
-     3745  product/recon/frontend_extract/out/assets/r-BwWrilGY.js
-     2102  product/recon/frontend_extract/out/assets/razor-D-1Nyf62.js
-    15992  product/recon/frontend_extract/out/assets/redis-ClamHrr6.js
-    84562  product/recon/frontend_extract/out/assets/redshift-DT7zqm-g.js
-     5980  product/recon/frontend_extract/out/assets/restructuredtext-BYgofb2h.js
-     5781  product/recon/frontend_extract/out/assets/rolldown-runtime-aKtaBQYM.js
-    24504  product/recon/frontend_extract/out/assets/ruby-DezsRK8O.js
-     5566  product/recon/frontend_extract/out/assets/rust-DdL9SqIa.js
-    15549  product/recon/frontend_extract/out/assets/sandbox.worker-BYn_49zn.js
-    84654  product/recon/frontend_extract/out/assets/sb-CcwsVR0C.js
-    32968  product/recon/frontend_extract/out/assets/scala-DHpiXF5c.js
-     6588  product/recon/frontend_extract/out/assets/scheme-BeGwcela.js
-     3041  product/recon/frontend_extract/out/assets/scss-gp-XZpBa.js
-       73  product/recon/frontend_extract/out/assets/settings-skeleton-B3hwwcAo.js
-     4750  product/recon/frontend_extract/out/assets/shell-CC2rA5mh.js
-    13208  product/recon/frontend_extract/out/assets/signal-DroRuupP.png
-     7716  product/recon/frontend_extract/out/assets/solidity-BEEn4gHE.js
-    19436  product/recon/frontend_extract/out/assets/sophia-CRfGWb83.js
-    16648  product/recon/frontend_extract/out/assets/spark-D-btjkmx.png
-    29802  product/recon/frontend_extract/out/assets/sparql-D_Lu-MrJ.js
-     6188  product/recon/frontend_extract/out/assets/sql-NEE52Syq.js
-     2325  product/recon/frontend_extract/out/assets/st-DbInun42.js
-    30952  product/recon/frontend_extract/out/assets/stage-DaPGGcVm.js
-    83028  product/recon/frontend_extract/out/assets/superhuman-3ThQ686-.png
-    82353  product/recon/frontend_extract/out/assets/swift-Bxkupp3x.js
-     2520  product/recon/frontend_extract/out/assets/systemverilog-Bz4Y3fRF.js
-       62  product/recon/frontend_extract/out/assets/tailwind-BWc2anPN.css
-     3931  product/recon/frontend_extract/out/assets/tailwind-Cvj956w4.js
-     8211  product/recon/frontend_extract/out/assets/tauri-api-BkzrFnaI.js
-     1030  product/recon/frontend_extract/out/assets/tcl-DISqw1ZD.js
-     4517  product/recon/frontend_extract/out/assets/teach-layout-BO9yWb7T.js
-     1990  product/recon/frontend_extract/out/assets/telegram-Dxyw2NH4.png
-   373785  product/recon/frontend_extract/out/assets/thunderbird-HohcZWDj.png
-     5032  product/recon/frontend_extract/out/assets/ts-overlay.worker-CyfYcqwg.js
-     2906  product/recon/frontend_extract/out/assets/ts.worker-B0J26iPs.js
-      234  product/recon/frontend_extract/out/assets/tsMode-DGScZhQR.js
-    12208  product/recon/frontend_extract/out/assets/twig-De2hgUGE.js
-    41356  product/recon/frontend_extract/out/assets/typescript-ImaBn3Uq.js
-     7588  product/recon/frontend_extract/out/assets/typescript-isKgMFYK.js
-     2836  product/recon/frontend_extract/out/assets/typespec-B8J7ngcE.js
-    11508  product/recon/frontend_extract/out/assets/ui-font-BS39uhN-.js
-     5145  product/recon/frontend_extract/out/assets/ui-font-CS94PJnG.css
-    17591  product/recon/frontend_extract/out/assets/ui-font-Cs7ppdRo.css
-     7656  product/recon/frontend_extract/out/assets/user-wait-JHFm-UYG.js
-    25324  product/recon/frontend_extract/out/assets/vb-DV3o63ZY.js
-    16028  product/recon/frontend_extract/out/assets/vendor-Cs8uQjqY.js
-     1982  product/recon/frontend_extract/out/assets/vendor-Ngnvt50Q.css
-    11348  product/recon/frontend_extract/out/assets/viber-By8d3DO9.png
-     9644  product/recon/frontend_extract/out/assets/visualize-file-D-nnUNrO.js
-     8475  product/recon/frontend_extract/out/assets/webviewWindow-BMiMACeA.js
-     3962  product/recon/frontend_extract/out/assets/wechat-XavWKSzS.png
-     6912  product/recon/frontend_extract/out/assets/wgsl-DpFanUEy.js
-     6950  product/recon/frontend_extract/out/assets/whatsapp-PTRv_JwK.png
-    10364  product/recon/frontend_extract/out/assets/window-CybpZZky.js
-  3558773  product/recon/frontend_extract/out/assets/workers-mJ8Nu743.js
-     2015  product/recon/frontend_extract/out/assets/xml-CT_bzup3.js
-    46692  product/recon/frontend_extract/out/assets/xml-safe-text-BN62ucMu.js
-    21922  product/recon/frontend_extract/out/assets/xterm-B1njb2Cr.css
-      103  product/recon/frontend_extract/out/assets/xterm-BvH86vce.js
-     5348  product/recon/frontend_extract/out/assets/xterm-CzlmlQ_P.js
-  3606697  product/recon/frontend_extract/out/assets/xterm-DajyIPvZ.js
-      960  product/recon/frontend_extract/out/assets/yaml-BfBtsRof.js
-     7182  product/recon/frontend_extract/out/index.html
-    30995  product/recon/frontend_extract/out/logo.png
-     3345  product/recon/frontend_extract/out/mascot-out.html
-       60  product/recon/frontend_extract/out/overlay.html
-    12316  product/recon/frontend_extract/out/phantom-cursor.html
-   149748  product/recon/frontend_extract/out/session-popout.html
-     4438  product/recon/frontend_extract/out/teach-overlay.html
-     6457  product/recon/frontend_extract/out2/assets/1password-DWNrG8Cw.png
-   102544  product/recon/frontend_extract/out2/assets/Anthropicons-Variable-cvFTkbeX.woff2
-   204988  product/recon/frontend_extract/out2/assets/FusionPixel12-Proportional-zh_hans.subset-CNbwLDhG.woff2
-    28076  product/recon/frontend_extract/out2/assets/KaTeX_AMS-Regular-BQhdFMY1.woff2
-    33516  product/recon/frontend_extract/out2/assets/KaTeX_AMS-Regular-DMm9YOAa.woff
-     7716  product/recon/frontend_extract/out2/assets/KaTeX_Caligraphic-Bold-BEiXGLvX.woff
-     6912  product/recon/frontend_extract/out2/assets/KaTeX_Caligraphic-Bold-Dq_IR9rO.woff2
-     7656  product/recon/frontend_extract/out2/assets/KaTeX_Caligraphic-Regular-CTRA-rTL.woff
-     6908  product/recon/frontend_extract/out2/assets/KaTeX_Caligraphic-Regular-Di6jR-x-.woff2
-    13296  product/recon/frontend_extract/out2/assets/KaTeX_Fraktur-Bold-BsDP51OF.woff
-    11348  product/recon/frontend_extract/out2/assets/KaTeX_Fraktur-Bold-CL6g_b3V.woff2
-    11316  product/recon/frontend_extract/out2/assets/KaTeX_Fraktur-Regular-CTYiF6lA.woff2
-    13208  product/recon/frontend_extract/out2/assets/KaTeX_Fraktur-Regular-Dxdc4cR9.woff
-    25324  product/recon/frontend_extract/out2/assets/KaTeX_Main-Bold-Cx986IdX.woff2
-    29912  product/recon/frontend_extract/out2/assets/KaTeX_Main-Bold-Jm3AIy58.woff
-    16780  product/recon/frontend_extract/out2/assets/KaTeX_Main-BoldItalic-DxDJ3AOS.woff2
-    19412  product/recon/frontend_extract/out2/assets/KaTeX_Main-BoldItalic-SpSLRI95.woff
-    19676  product/recon/frontend_extract/out2/assets/KaTeX_Main-Italic-BMLOBm91.woff
-    16988  product/recon/frontend_extract/out2/assets/KaTeX_Main-Italic-NWA7e6Wa.woff2
-    26272  product/recon/frontend_extract/out2/assets/KaTeX_Main-Regular-B22Nviop.woff2
-    30772  product/recon/frontend_extract/out2/assets/KaTeX_Main-Regular-Dr94JaBh.woff
-    16400  product/recon/frontend_extract/out2/assets/KaTeX_Math-BoldItalic-CZnvNsCZ.woff2
-    18668  product/recon/frontend_extract/out2/assets/KaTeX_Math-BoldItalic-iY-2wyZ7.woff
-    18748  product/recon/frontend_extract/out2/assets/KaTeX_Math-Italic-DA0__PXp.woff
-    16440  product/recon/frontend_extract/out2/assets/KaTeX_Math-Italic-t53AETM-.woff2
-    12216  product/recon/frontend_extract/out2/assets/KaTeX_SansSerif-Bold-D1sUS0GD.woff2
-    14408  product/recon/frontend_extract/out2/assets/KaTeX_SansSerif-Bold-DbIhKOiC.woff
-    12028  product/recon/frontend_extract/out2/assets/KaTeX_SansSerif-Italic-C3H0VqGB.woff2
-    14112  product/recon/frontend_extract/out2/assets/KaTeX_SansSerif-Italic-DN2j7dab.woff
-    12316  product/recon/frontend_extract/out2/assets/KaTeX_SansSerif-Regular-CS6fqUqJ.woff
-    10344  product/recon/frontend_extract/out2/assets/KaTeX_SansSerif-Regular-DDBCnlJ7.woff2
-     9644  product/recon/frontend_extract/out2/assets/KaTeX_Script-Regular-D3wIWfF6.woff2
-    10588  product/recon/frontend_extract/out2/assets/KaTeX_Script-Regular-D5yQViql.woff
-     6496  product/recon/frontend_extract/out2/assets/KaTeX_Size1-Regular-C195tn64.woff
-     5468  product/recon/frontend_extract/out2/assets/KaTeX_Size1-Regular-mCD8mA8B.woff2
-     5208  product/recon/frontend_extract/out2/assets/KaTeX_Size2-Regular-Dy4dx90m.woff2
-     6188  product/recon/frontend_extract/out2/assets/KaTeX_Size2-Regular-oD1tc_U0.woff
-     4420  product/recon/frontend_extract/out2/assets/KaTeX_Size3-Regular-CTq5MqoE.woff
-     5980  product/recon/frontend_extract/out2/assets/KaTeX_Size4-Regular-BF-4gkZK.woff
-     4928  product/recon/frontend_extract/out2/assets/KaTeX_Size4-Regular-Dl5lxZxV.woff2
-    16028  product/recon/frontend_extract/out2/assets/KaTeX_Typewriter-Regular-C0xS9mPB.woff
-    13568  product/recon/frontend_extract/out2/assets/KaTeX_Typewriter-Regular-CO6r4hn1.woff2
-   239184  product/recon/frontend_extract/out2/assets/Newsreader-Italic-Variable-BjoqG60f.woff2
-   215344  product/recon/frontend_extract/out2/assets/Newsreader-Variable-BzCngkkY.woff2
-  2120188  product/recon/frontend_extract/out2/assets/NotoSansSC-Variable.subset-C7OzVs3Y.woff2
-      103  product/recon/frontend_extract/out2/assets/__vite-browser-external-8Lh2pky1.js
-   792562  product/recon/frontend_extract/out2/assets/_virtual_canvas-kit-ConQzVHt.js
-    11690  product/recon/frontend_extract/out2/assets/abap-08VXUWAP.js
-       62  product/recon/frontend_extract/out2/assets/addon-fit-BfbtVzq3.js
-       67  product/recon/frontend_extract/out2/assets/addon-web-links-2__ClBu_.js
-       64  product/recon/frontend_extract/out2/assets/addon-webgl-Byl5anSg.js
-     5301  product/recon/frontend_extract/out2/assets/airmail-0bUdIkOZ.png
-     3469  product/recon/frontend_extract/out2/assets/apex-BWPQTe0t.js
-   509512  product/recon/frontend_extract/out2/assets/app-CQ06crGr.css
-      707  product/recon/frontend_extract/out2/assets/azcli-Bc_sGQ0U.js
-      234  product/recon/frontend_extract/out2/assets/backdrop-dismiss-Jx10lWx1.js
-     1696  product/recon/frontend_extract/out2/assets/bat-i0X4ZdIN.js
-     2367  product/recon/frontend_extract/out2/assets/bicep-B5-_aFwp.js
-     1975  product/recon/frontend_extract/out2/assets/cameligo-DMUM7wLl.js
-   720752  product/recon/frontend_extract/out2/assets/charts-BOxWcg9X.js
-    82353  product/recon/frontend_extract/out2/assets/chat-opening-OobGvguF.js
-     8211  product/recon/frontend_extract/out2/assets/clojure-Cm7r79vr.js
-     3364  product/recon/frontend_extract/out2/assets/coffee-Ba7i2nA0.js
-      331  product/recon/frontend_extract/out2/assets/core-BszFI4jX.js
-     4743  product/recon/frontend_extract/out2/assets/cpp-C7h46wYY.js
-     4117  product/recon/frontend_extract/out2/assets/csharp-BKxtCVv1.js
-     1278  product/recon/frontend_extract/out2/assets/csp-bTuwJoIa.js
-     4361  product/recon/frontend_extract/out2/assets/css-DIMkf-bt.js
-  1055038  product/recon/frontend_extract/out2/assets/css.worker-CvXBzhp8.js
-     2959  product/recon/frontend_extract/out2/assets/cssMode-CO_1Der-.js
-     3048  product/recon/frontend_extract/out2/assets/cypher-CVaqCwHa.js
-     3931  product/recon/frontend_extract/out2/assets/dart-onAF5SnQ.js
-     5646  product/recon/frontend_extract/out2/assets/dash-data-CVtMltgV.js
-   329812  product/recon/frontend_extract/out2/assets/dash-frame-XksWmjLU.js
-       92  product/recon/frontend_extract/out2/assets/dash-frame-amqQDDX8.js
-    17591  product/recon/frontend_extract/out2/assets/db-icons-D4QvwmUm.js
-    13526  product/recon/frontend_extract/out2/assets/deck-export-file-CvFoLTL8.js
-    20787  product/recon/frontend_extract/out2/assets/deck-export-pptx-DaDRzgv0.js
-     4041  product/recon/frontend_extract/out2/assets/deck-fonts-2bPRlL7p.js
-     6811  product/recon/frontend_extract/out2/assets/deck-format-D1FL5HEW.js
-   360003  product/recon/frontend_extract/out2/assets/deck-icons-CVQK6V30.js
-     1354  product/recon/frontend_extract/out2/assets/deck-print-D019p_7i.js
-    32333  product/recon/frontend_extract/out2/assets/deck-render--thP6hLW.js
-    21922  product/recon/frontend_extract/out2/assets/design-artboard-D-Y9nH64.js
-     4460  product/recon/frontend_extract/out2/assets/discord-BhMb0ewa.png
-     9629  product/recon/frontend_extract/out2/assets/dist-DXaIsweQ.js
-      137  product/recon/frontend_extract/out2/assets/dist-js-B1-OsS99.js
-      539  product/recon/frontend_extract/out2/assets/dist-js-BJBi8eow.js
-       64  product/recon/frontend_extract/out2/assets/dist-js-CMPCfkvw.js
-       61  product/recon/frontend_extract/out2/assets/dist-js-CYTmAru9.js
-      114  product/recon/frontend_extract/out2/assets/dist-js-D8V4yvT8.js
-       87  product/recon/frontend_extract/out2/assets/dist-js-TOp7-g6q.js
-    10367  product/recon/frontend_extract/out2/assets/doc-export-80_wCJx9.js
-     6362  product/recon/frontend_extract/out2/assets/doc-format-_XoFuZmf.js
-     1728  product/recon/frontend_extract/out2/assets/dockerfile-DZFCIeNp.js
-       73  product/recon/frontend_extract/out2/assets/dpi-B8HKYujV.js
-     5032  product/recon/frontend_extract/out2/assets/drag-select-clamp-CT0QQgJa.js
-     4623  product/recon/frontend_extract/out2/assets/ecl-D05T4iGw.js
-   146036  product/recon/frontend_extract/out2/assets/editor-D_FpifaX.css
-  3606697  product/recon/frontend_extract/out2/assets/editor.api2-oVFZQbPP.js
-   280041  product/recon/frontend_extract/out2/assets/editor.worker-Cn2oRESe.js
-     8091  product/recon/frontend_extract/out2/assets/editorconfig-pGlPAdhs.svg
-    10116  product/recon/frontend_extract/out2/assets/elixir-6RTg0lbw.js
-     4535  product/recon/frontend_extract/out2/assets/enpass-ChPRYk8w.png
-   202120  product/recon/frontend_extract/out2/assets/esm-BIcf9tVP.js
-      140  product/recon/frontend_extract/out2/assets/event-CYZDM72e.js
-       60  product/recon/frontend_extract/out2/assets/exceljs.min-DiNQCEMC.js
-     2698  product/recon/frontend_extract/out2/assets/feedback-dialog-B1wBnTc4.js
-     1669  product/recon/frontend_extract/out2/assets/flow9-C5_-GSwl.js
-    15549  product/recon/frontend_extract/out2/assets/freemarker2-C7EZXV8Z.js
-     2651  product/recon/frontend_extract/out2/assets/fsharp-C8Ef5oNN.js
-     2222  product/recon/frontend_extract/out2/assets/game-mode-D-6uc3ME.js
-    69089  product/recon/frontend_extract/out2/assets/game-mode-R9iwrROP.css
-     2350  product/recon/frontend_extract/out2/assets/go-C-y9NEjX.js
-     2119  product/recon/frontend_extract/out2/assets/graphql-fmXr3nnJ.js
-     6285  product/recon/frontend_extract/out2/assets/handlebars-CQSrEM6l.js
-     3449  product/recon/frontend_extract/out2/assets/hcl-CpzslTdj.js
-      132  product/recon/frontend_extract/out2/assets/host-BVNat1ge.js
-     4517  product/recon/frontend_extract/out2/assets/html-BIoa2fP6.js
-   726975  product/recon/frontend_extract/out2/assets/html.worker-BO6WuOEO.js
-     3413  product/recon/frontend_extract/out2/assets/htmlMode-o8MiokcE.js
-   987185  product/recon/frontend_extract/out2/assets/i18n-Zx_10Oc8.js
-  3558773  product/recon/frontend_extract/out2/assets/i18n-data-CAKQc-ZQ.js
-   518787  product/recon/frontend_extract/out2/assets/icons-D8yMjNpL.js
-      960  product/recon/frontend_extract/out2/assets/ini-sBoK_t0W.js
-    14255  product/recon/frontend_extract/out2/assets/intro-film-CT2qf1KG.css
-    55559  product/recon/frontend_extract/out2/assets/intro-film-lk1qaXqX.js
-    29408  product/recon/frontend_extract/out2/assets/intro-prefs-m98EF-3Q.js
-     2906  product/recon/frontend_extract/out2/assets/java-BEtHBSE6.js
-      673  product/recon/frontend_extract/out2/assets/javascript-BxvH1vlY.js
-   409310  product/recon/frontend_extract/out2/assets/json.worker-BkJRGcCJ.js
-    12208  product/recon/frontend_extract/out2/assets/jsonMode-DTMyw44I.js
-       60  product/recon/frontend_extract/out2/assets/jszip.min-Y4e1riBl.js
-     6588  product/recon/frontend_extract/out2/assets/julia-Bri6UV-V.js
-     5034  product/recon/frontend_extract/out2/assets/keepass-BW6gF7Nx.png
-     5875  product/recon/frontend_extract/out2/assets/keepassxc-PLUXC0VK.png
-     5572  product/recon/frontend_extract/out2/assets/keeweb-DbJmCX5d.png
-     5389  product/recon/frontend_extract/out2/assets/keychain-access-BIqQTZCx.png
-     3041  product/recon/frontend_extract/out2/assets/kotlin-BOotOW0E.js
-     1990  product/recon/frontend_extract/out2/assets/layout-pick-prefs-1KAPHe1D.js
-      361  product/recon/frontend_extract/out2/assets/layout-pick-prefs-BfNJ1EeF.js
-     4373  product/recon/frontend_extract/out2/assets/layout-picker-DDCTQt5K.css
-     4715  product/recon/frontend_extract/out2/assets/layout-picker-YKJ3oQwO.js
-     3749  product/recon/frontend_extract/out2/assets/less-B9JPFI3C.js
-     2288  product/recon/frontend_extract/out2/assets/lexon-CfSJPG6W.js
-   283940  product/recon/frontend_extract/out2/assets/lib-DK3ddT6f.js
-     4210  product/recon/frontend_extract/out2/assets/line-DvIFz4ez.png
-     3345  product/recon/frontend_extract/out2/assets/liquid-L9Na65fl.js
-   275726  product/recon/frontend_extract/out2/assets/logo--SvC_18u.png
-    28254  product/recon/frontend_extract/out2/assets/lspLanguageFeatures-cMPCY-cj.js
-     1982  product/recon/frontend_extract/out2/assets/lua-CsQS60Ue.js
-     2520  product/recon/frontend_extract/out2/assets/m3-D-oSqn_W.js
-     4402  product/recon/frontend_extract/out2/assets/mail-XxP-tFU4.png
-   209088  product/recon/frontend_extract/out2/assets/main-B0nsugJ2.css
-   152977  product/recon/frontend_extract/out2/assets/main-B4zOdoZu.css
-   118165  product/recon/frontend_extract/out2/assets/main-C4r2zwBm.js
- 14901475  product/recon/frontend_extract/out2/assets/main-DJf8tMan.js
-    29083  product/recon/frontend_extract/out2/assets/manifest-C4_pSul1.js
-     3639  product/recon/frontend_extract/out2/assets/markdown-Cimd5fb3.js
-    65144  product/recon/frontend_extract/out2/assets/mascot-D8Akr6ce.js
-     8475  product/recon/frontend_extract/out2/assets/mascot-out-BgncwzIS.js
-     1281  product/recon/frontend_extract/out2/assets/mascot-out-VGutQtKk.css
-     4332  product/recon/frontend_extract/out2/assets/mdx-DERMYdGe.js
-    28087  product/recon/frontend_extract/out2/assets/memory-center-model-q_HVHyYZ.js
-      233  product/recon/frontend_extract/out2/assets/menu-SBUHwgmN.js
-     4438  product/recon/frontend_extract/out2/assets/messages-DiCzWdmk.png
-     4197  product/recon/frontend_extract/out2/assets/mimestream-BH2GK9JW.png
-     2325  product/recon/frontend_extract/out2/assets/mips-CIPQ_RoX.js
-      698  product/recon/frontend_extract/out2/assets/modulepreload-polyfill-Dezn_h7o.js
-     4841  product/recon/frontend_extract/out2/assets/monaco.contribution-RrTgbuHz.js
-   199170  product/recon/frontend_extract/out2/assets/motion-DbqCPFsC.js
-   154988  product/recon/frontend_extract/out2/assets/mount-memory-center-qtMA_fHu.js
-     4270  product/recon/frontend_extract/out2/assets/msdax-DauUninz.js
-     9659  product/recon/frontend_extract/out2/assets/mysql-SOo6toE5.js
-   129329  product/recon/frontend_extract/out2/assets/nls.messages.de-DrZ8SDHN.js
-   129483  product/recon/frontend_extract/out2/assets/nls.messages.es-NuphEog7.js
-   149748  product/recon/frontend_extract/out2/assets/nls.messages.ja-DLYfns7b.js
-   128071  product/recon/frontend_extract/out2/assets/nls.messages.ko-M6h4Lkvm.js
-    10329  product/recon/frontend_extract/out2/assets/nls.messages.pt-br-YMTPjlIb.js
-   217513  product/recon/frontend_extract/out2/assets/nls.messages.ru-DEZ_opLf.js
-    93325  product/recon/frontend_extract/out2/assets/nls.messages.zh-cn-6DjRte7D.js
-     2102  product/recon/frontend_extract/out2/assets/objective-c-FvmIjYaQ.js
-     5145  product/recon/frontend_extract/out2/assets/outlook-BmaiFTgO.png
-     5458  product/recon/frontend_extract/out2/assets/overlay-mascot-BT_dbJCK.css
-    46692  product/recon/frontend_extract/out2/assets/overlay-mascot-BobeUatW.js
-     2015  product/recon/frontend_extract/out2/assets/overlay-session-BjEmPv_e.css
-     8278  product/recon/frontend_extract/out2/assets/overlay-session-Dq_w9wgm.js
-     3296  product/recon/frontend_extract/out2/assets/overlay-teach-B1dULcz4.css
-    10464  product/recon/frontend_extract/out2/assets/overlay-teach-DJO2ud79.js
-   136807  product/recon/frontend_extract/out2/assets/package-CZlKYKMF.js
-    20165  product/recon/frontend_extract/out2/assets/page-realm-Cg3A2xEQ.js
-     2639  product/recon/frontend_extract/out2/assets/pascal-DrH0SRf2.js
-     1859  product/recon/frontend_extract/out2/assets/pascaligo-D-ptJ9y-.js
-     5667  product/recon/frontend_extract/out2/assets/passwords-DIh8hZ0B.png
-       73  product/recon/frontend_extract/out2/assets/path-DtNa5i-l.js
-   373785  product/recon/frontend_extract/out2/assets/pdf-DOxVKQsf.js
-       65  product/recon/frontend_extract/out2/assets/pdf.worker.min-_rqPKPq-.js
-     7352  product/recon/frontend_extract/out2/assets/perl-oz_6vUea.js
-    11913  product/recon/frontend_extract/out2/assets/pgsql-DTj74zXo.js
-     7743  product/recon/frontend_extract/out2/assets/php-nr791fC2.js
-     1542  product/recon/frontend_extract/out2/assets/pla-CopQ2nXW.js
-     7364  product/recon/frontend_extract/out2/assets/postiats-43DmfD33.js
-    15343  product/recon/frontend_extract/out2/assets/powerquery-D3hlyOfw.js
-     3057  product/recon/frontend_extract/out2/assets/powershell-DmHpPYUd.js
-       62  product/recon/frontend_extract/out2/assets/pptxgen.es-B7EL4isJ.js
-     8897  product/recon/frontend_extract/out2/assets/protobuf-C531GsRP.js
-     4468  product/recon/frontend_extract/out2/assets/pug-Z5eAx3Zn.js
-     3456  product/recon/frontend_extract/out2/assets/python-D8okgz0y.js
-     2722  product/recon/frontend_extract/out2/assets/qsharp-DkqhCAOL.js
-     2836  product/recon/frontend_extract/out2/assets/r-BwWrilGY.js
-     8114  product/recon/frontend_extract/out2/assets/razor-D-1Nyf62.js
-     3032  product/recon/frontend_extract/out2/assets/redis-ClamHrr6.js
-    10331  product/recon/frontend_extract/out2/assets/redshift-DT7zqm-g.js
-     3750  product/recon/frontend_extract/out2/assets/restructuredtext-BYgofb2h.js
-     1084  product/recon/frontend_extract/out2/assets/rolldown-runtime-aKtaBQYM.js
-     8217  product/recon/frontend_extract/out2/assets/ruby-DezsRK8O.js
-     3661  product/recon/frontend_extract/out2/assets/rust-DdL9SqIa.js
-    46418  product/recon/frontend_extract/out2/assets/sandbox.worker-BYn_49zn.js
-     1688  product/recon/frontend_extract/out2/assets/sb-CcwsVR0C.js
-     7112  product/recon/frontend_extract/out2/assets/scala-DHpiXF5c.js
-     1626  product/recon/frontend_extract/out2/assets/scheme-BeGwcela.js
-     6260  product/recon/frontend_extract/out2/assets/scss-gp-XZpBa.js
-   372697  product/recon/frontend_extract/out2/assets/settings-skeleton-B3hwwcAo.js
-     2811  product/recon/frontend_extract/out2/assets/shell-CC2rA5mh.js
-     4750  product/recon/frontend_extract/out2/assets/signal-DroRuupP.png
-    15992  product/recon/frontend_extract/out2/assets/solidity-BEEn4gHE.js
-     2481  product/recon/frontend_extract/out2/assets/sophia-CRfGWb83.js
-     4777  product/recon/frontend_extract/out2/assets/spark-D-btjkmx.png
-     2217  product/recon/frontend_extract/out2/assets/sparql-D_Lu-MrJ.js
-     8840  product/recon/frontend_extract/out2/assets/sql-NEE52Syq.js
-     6950  product/recon/frontend_extract/out2/assets/st-DbInun42.js
-   460450  product/recon/frontend_extract/out2/assets/stage-DaPGGcVm.js
-     4286  product/recon/frontend_extract/out2/assets/superhuman-3ThQ686-.png
-     4483  product/recon/frontend_extract/out2/assets/swift-Bxkupp3x.js
-     6850  product/recon/frontend_extract/out2/assets/systemverilog-Bz4Y3fRF.js
-   197093  product/recon/frontend_extract/out2/assets/tailwind-BWc2anPN.css
-       97  product/recon/frontend_extract/out2/assets/tailwind-Cvj956w4.js
-    30995  product/recon/frontend_extract/out2/assets/tauri-api-BkzrFnaI.js
-     3271  product/recon/frontend_extract/out2/assets/tcl-DISqw1ZD.js
-     5441  product/recon/frontend_extract/out2/assets/teach-layout-BO9yWb7T.js
-     4595  product/recon/frontend_extract/out2/assets/telegram-Dxyw2NH4.png
-     5420  product/recon/frontend_extract/out2/assets/thunderbird-HohcZWDj.png
-  6895788  product/recon/frontend_extract/out2/assets/ts-overlay.worker-CyfYcqwg.js
-  6895388  product/recon/frontend_extract/out2/assets/ts.worker-B0J26iPs.js
-    21873  product/recon/frontend_extract/out2/assets/tsMode-DGScZhQR.js
-     5781  product/recon/frontend_extract/out2/assets/twig-De2hgUGE.js
-       79  product/recon/frontend_extract/out2/assets/typescript-ImaBn3Uq.js
-     4656  product/recon/frontend_extract/out2/assets/typescript-isKgMFYK.js
-     2625  product/recon/frontend_extract/out2/assets/typespec-B8J7ngcE.js
-     3745  product/recon/frontend_extract/out2/assets/ui-font-BS39uhN-.js
-     5348  product/recon/frontend_extract/out2/assets/ui-font-CS94PJnG.css
-   165279  product/recon/frontend_extract/out2/assets/ui-font-Cs7ppdRo.css
-   104765  product/recon/frontend_extract/out2/assets/user-wait-JHFm-UYG.js
-     5300  product/recon/frontend_extract/out2/assets/vb-DV3o63ZY.js
-  2447353  product/recon/frontend_extract/out2/assets/vendor-Cs8uQjqY.js
-    29802  product/recon/frontend_extract/out2/assets/vendor-Ngnvt50Q.css
-     5306  product/recon/frontend_extract/out2/assets/viber-By8d3DO9.png
-    30952  product/recon/frontend_extract/out2/assets/visualize-file-D-nnUNrO.js
-      140  product/recon/frontend_extract/out2/assets/webviewWindow-BMiMACeA.js
-     4304  product/recon/frontend_extract/out2/assets/wechat-XavWKSzS.png
-     7182  product/recon/frontend_extract/out2/assets/wgsl-DpFanUEy.js
-     5566  product/recon/frontend_extract/out2/assets/whatsapp-PTRv_JwK.png
-      500  product/recon/frontend_extract/out2/assets/window-CybpZZky.js
-     1221  product/recon/frontend_extract/out2/assets/workers-mJ8Nu743.js
-     1924  product/recon/frontend_extract/out2/assets/xml-CT_bzup3.js
-      313  product/recon/frontend_extract/out2/assets/xml-safe-text-BN62ucMu.js
-     3962  product/recon/frontend_extract/out2/assets/xterm-B1njb2Cr.css
-   466867  product/recon/frontend_extract/out2/assets/xterm-BvH86vce.js
-       62  product/recon/frontend_extract/out2/assets/xterm-CzlmlQ_P.js
-       28  product/recon/frontend_extract/out2/assets/xterm-DajyIPvZ.js
-     3544  product/recon/frontend_extract/out2/assets/yaml-BfBtsRof.js
-   131939  product/recon/frontend_extract/out2/index.html
-   275726  product/recon/frontend_extract/out2/logo.png
-     1479  product/recon/frontend_extract/out2/mascot-out.html
-     5637  product/recon/frontend_extract/out2/overlay.html
-     1487  product/recon/frontend_extract/out2/phantom-cursor.html
-     2321  product/recon/frontend_extract/out2/session-popout.html
-     1030  product/recon/frontend_extract/out2/teach-overlay.html
-     2461  product/recon/frontend_extract/patch_accent.py
-     2601  product/recon/frontend_extract/patch_brand.py
-     3754  product/recon/frontend_extract/patch_brand_table.py
-      974  product/recon/frontend_extract/patch_mse_exempt.py
-     3861  product/recon/frontend_extract/patch_replay.py
-    11856  product/recon/frontend_extract/superadmin-avatar.webp
-     2148  product/recon/frontend_extract/test_agentbar.py
-     9132  product/recon/frontend_extract/test_replay.cjs
-     1831  product/recon/frontend_extract/test_replay_contract.py
-     2083  product/recon/frontend_extract/unpack_final.py
-     2745  product/recon/frontend_extract/unpack_tauri.py
-     2760  product/recon/frontend_extract/unpack_v2.py
-     2231  product/recon/frontend_extract/unpack_v3.py
-     1215  product/recon/frontend_web/README.md
-   509516  product/recon/frontend_web/assets/app-qu4EGuf-.css
-    17591  product/recon/frontend_web/assets/db-icons-D4QvwmUm.js
-    69093  product/recon/frontend_web/assets/game-mode-Cp__sq56.css
-     2222  product/recon/frontend_web/assets/game-mode-CuCjwAFD.js
-      132  product/recon/frontend_web/assets/host-BVNat1ge.js
-   986924  product/recon/frontend_web/assets/i18n-B3Sg1UGz.js
-  3558331  product/recon/frontend_web/assets/i18n-data-C78u9b-r.js
-    29408  product/recon/frontend_web/assets/intro-prefs-WsNKWOHI.js
-     1990  product/recon/frontend_web/assets/layout-pick-prefs-1KAPHe1D.js
-   152977  product/recon/frontend_web/assets/main-B4zOdoZu.css
-   122755  product/recon/frontend_web/assets/main-DmNYA5uF.js
-      698  product/recon/frontend_web/assets/modulepreload-polyfill-Dezn_h7o.js
-   136807  product/recon/frontend_web/assets/package-BuDTc7Xf.js
-     1084  product/recon/frontend_web/assets/rolldown-runtime-aKtaBQYM.js
-   372697  product/recon/frontend_web/assets/settings-skeleton-Dyn2LKc_.js
-       97  product/recon/frontend_web/assets/tailwind-COZ8r97P.js
-   196340  product/recon/frontend_web/assets/tailwind-DAPVPrlE.css
-    30995  product/recon/frontend_web/assets/tauri-api-BkzrFnaI.js
-     5348  product/recon/frontend_web/assets/ui-font-CS94PJnG.css
-   165291  product/recon/frontend_web/assets/ui-font-CiiIEh35.css
-     3745  product/recon/frontend_web/assets/ui-font-DIb9go3X.js
-  2447357  product/recon/frontend_web/assets/vendor-Bun_X8bL.js
-    30038  product/recon/frontend_web/assets/vendor-Lo5dLxLr.css
-   131258  product/recon/frontend_web/index.html
      3392  product/recon/gap_t1/gap_t1.py
      1796  product/recon/gap_t1/test_gap_t1.py
      3097  product/recon/gap_t1b/gap_t1b.py
@@ -3636,7 +2736,7 @@
      3339  product/recon/gap_v2batch/test_gap_v2batch.py
      3555  product/recon/gap_v2batch/test_gateway_real.py
      7211  product/recon/gap_v2batch/test_gateway_upstream.py
-     5904  product/recon/gap_v2batch/test_local_auth.py
+     5888  product/recon/gap_v2batch/test_local_auth.py
      1857  product/recon/geometry/geometry.py
      1072  product/recon/geometry/test_geometry.py
       899  product/recon/git/git_log.py
@@ -3655,15 +2755,11 @@
      4117  product/recon/handoff/test_handoff.py
      2718  product/recon/human_input/human_input.py
      2002  product/recon/human_input/test_human_input.py
+     4083  product/recon/hygiene/test_repo_hygiene.py
      3317  product/recon/knowledge2/test_knowledge_endpoint.py
-     4299  product/recon/knowledge2/test_knowledge_wiring.py
-    11127  product/recon/localapi2/test_local_api_shapes.py
-     5373  product/recon/managed_bootstrap/bundle_store.cjs
-     3525  product/recon/managed_bootstrap/patch_managed_models.py
-     1377  product/recon/managed_bootstrap/release_discovery.mjs
-     1542  product/recon/managed_bootstrap/test_bundle_store.py
-    12420  product/recon/managed_bootstrap/test_managed.cjs
-     4883  product/recon/managed_bootstrap/test_relay_discovery.py
+     3107  product/recon/knowledge2/test_knowledge_wiring.py
+    12122  product/recon/localapi2/test_local_api_shapes.py
+     2807  product/recon/localapi2/test_resource_resolution.py
      6660  product/recon/media2/media2.py
      3265  product/recon/media2/test_media2.py
      5384  product/recon/mirror2/mirror2.py
@@ -3694,17 +2790,6 @@
      3373  product/recon/office/office_xlsx_style.py
      1573  product/recon/office/test_office_xlsx_refs.py
      1280  product/recon/office/test_office_xlsx_style.py
-    28665  product/recon/official_site/index.html
-   995353  product/recon/official_site/pages/en_changelog.html
-   135591  product/recon/official_site/pages/en_docs_agent_modes.html
-   103819  product/recon/official_site/pages/en_docs_api_keys.html
-   182091  product/recon/official_site/pages/en_docs_approvals.html
-   139829  product/recon/official_site/pages/en_docs_browser.html
-   139744  product/recon/official_site/pages/en_docs_introduction.html
-   149772  product/recon/official_site/pages/en_docs_models.html
-    80123  product/recon/official_site/sitemap.xml
-    22859  product/recon/official_site/urls.txt
-    31950  product/recon/official_site/v0.14.31_spec.txt
      1948  product/recon/prompts_v3/test_assemble_keys.py
     10422  product/recon/prompts_v3/test_prompt_graph_v3.py
      1003  product/recon/prompts_v3/test_rust_oracle_parity.py
@@ -3730,13 +2815,12 @@
     11762  product/recon/protocol/testdata/xai_responses_tool_call.sse
      2234  product/recon/proxy/proxy_util.py
      1727  product/recon/proxy/test_proxy_util.py
-     4802  product/recon/recount2/test_recount.py
      5718  product/recon/remote2/remote2.py
      2972  product/recon/remote2/test_remote2.py
      2143  product/recon/repos/repos.py
      2762  product/recon/repos/test_repos.py
-     1376  product/recon/run_all.sh
-     3175  product/recon/run_offline.sh
+     1771  product/recon/run_all.sh
+     3717  product/recon/run_offline.sh
      1468  product/recon/runtime_auth/mutation_check.py
      5510  product/recon/runtime_auth/test_runtime_auth.py
        26  product/recon/runtime_bundle/.gitignore
@@ -3746,16 +2830,7 @@
      2191  product/recon/secret_vault/test_secret_vault.py
      2443  product/recon/shell_env/shell_env.py
      2640  product/recon/shell_env/test_shell_env.py
-     9249  product/recon/skill_compare/compare_decisions.py
-     8895  product/recon/skill_compare/compare_skills.py
-     5425  product/recon/skill_compare/decision_compare_capture.json
-     2006  product/recon/skill_compare/sample_decisions.json
-     4733  product/recon/skill_compare/sample_decisions.py
-     6248  product/recon/skill_compare/skill_compare_capture.json
-     2192  product/recon/skills2/SKILL_POLICY.md
-    51209  product/recon/skills2/client_skill_manifest.json
      2751  product/recon/skills2/test_bundled_skills.py
-     3659  product/recon/skills2/test_skill_inventory.py
      1098  product/recon/static_site/static_site.py
      1331  product/recon/static_site/test_static_site.py
      6159  product/recon/store2/store2.py
@@ -3784,43 +2859,86 @@
      3510  product/recon/tabular/test_tabular.py
       887  product/recon/text_encoding/test_text_encoding.py
      1451  product/recon/text_encoding/text_encoding.py
-    14411  product/recon/toolscatalog2/catalog_reconciliation.json
-     3648  product/recon/toolscatalog2/test_catalog_coverage.py
      4585  product/recon/ui_clone2/test_ui_clone.py
     11024  product/recon/ui_clone2/ui_clone.py
      4328  product/recon/web_scaffold2/test_web_scaffold.py
      6577  product/recon/web_scaffold2/web_scaffold.py
+     1009  product/reference/security-ioc/README.md
+       95  product/reference/security-ioc/deploy_key.pub.ioc
+      236  product/reference/security-ioc/injected-authorized-keys.ioc
+       88  product/release/frontend-baseline.sha256
+ 18631922  product/release/frontend-baseline.zip
+    22896  product/release/frontend/layout-previews/desktop-dark-en-UAdV9ZoZ.webp
+    22084  product/release/frontend/layout-previews/desktop-dark-zh-Bk6SIvox.webp
+    24992  product/release/frontend/layout-previews/desktop-light-en-DdEt69Sj.webp
+    23976  product/release/frontend/layout-previews/desktop-light-zh-DVzFeWfr.webp
+    84654  product/release/frontend/layout-previews/game-dark-en-3MTlILI6.webp
+    83456  product/release/frontend/layout-previews/game-dark-zh-CvLfmiy3.webp
+    84562  product/release/frontend/layout-previews/game-light-en-aEXfg9Qf.webp
+    83028  product/release/frontend/layout-previews/game-light-zh-DFkiHKbr.webp
+    41356  product/release/frontend/layout-previews/ide-dark-en-CHuR9C_z.webp
+    40372  product/release/frontend/layout-previews/ide-dark-zh-r1xpxnHp.webp
+    46724  product/release/frontend/layout-previews/ide-light-en-Dt0vWMTC.webp
+    45510  product/release/frontend/layout-previews/ide-light-zh-CFAJWdOk.webp
+     8794  product/release/frontend/ol-theme.css
+     4966  product/release/frontend/ol_agentbar.js
+    23136  product/release/frontend/ol_bootstrap.js
+     3297  product/release/frontend/ol_chat_media.js
+     1792  product/release/frontend/ol_chat_storage.js
+     1425  product/release/frontend/ol_local_link_opener.js
+    20627  product/release/frontend/ol_model_dialog.js
+     4028  product/release/frontend/ol_model_discovery.js
+    12354  product/release/frontend/ol_model_store.js
+     5216  product/release/frontend/ol_replay.js
+      573  product/release/frontend/ol_user_paths.js
+     2461  product/release/frontend/patch_accent.py
+     2601  product/release/frontend/patch_brand.py
+     3754  product/release/frontend/patch_brand_table.py
+      974  product/release/frontend/patch_mse_exempt.py
+     3861  product/release/frontend/patch_replay.py
+     2971  product/release/frontend/patch_skill_fallback.py
+     3606  product/release/frontend/patch_user_paths.py
+    11856  product/release/frontend/superadmin-avatar.webp
+     2148  product/release/frontend/test_agentbar.py
+     3422  product/release/frontend/test_chat_media.mjs
+     3851  product/release/frontend/test_chat_storage.mjs
+     3280  product/release/frontend/test_local_link_opener.mjs
+     9132  product/release/frontend/test_replay.cjs
+     1906  product/release/frontend/test_replay_contract.py
+     3432  product/release/frontend/test_user_paths.py
+     5522  product/release/frontend_snapshot.py
+     6104  product/release/managed_bootstrap/bundle_store.cjs
+     6305  product/release/managed_bootstrap/patch_managed_models.py
+     1750  product/release/managed_bootstrap/release_discovery.mjs
+     2328  product/release/managed_bootstrap/test_bundle_store.py
+    14799  product/release/managed_bootstrap/test_managed.cjs
+     4303  product/release/managed_bootstrap/test_relay_discovery.py
       185  product/runtime/local_brain/mse_static_key.der
       355  product/runtime/local_brain/skills/local-offline/SKILL.md
      7352  product/scripts/audit_client_endpoints.py
-     2556  product/scripts/audit_client_skills.py
       741  product/scripts/brain-build-requirements.txt
      1347  product/scripts/brain.spec
      1410  product/scripts/browser_ctl.py
      6012  product/scripts/browser_v3_evidence.py
      4531  product/scripts/browser_v3_roundtrip.py
-    17160  product/scripts/build_brain.py
-     2597  product/scripts/build_source_frontend.sh
+    17163  product/scripts/build_brain.py
+     1321  product/scripts/build_source_frontend.sh
      3415  product/scripts/chrome_ext_load.py
+     3357  product/scripts/clean_app_backups.sh
      6450  product/scripts/client_state.py
-      390  product/scripts/cloud_content_baseline.json
      8814  product/scripts/decode_client_strings.py
-     2547  product/scripts/deploy_gateway_head.sh
+     2196  product/scripts/deploy_gateway_head.sh
      1324  product/scripts/docker_gateway.sh
-      546  product/scripts/fetch_build.sh
-     4894  product/scripts/fetch_mrday_docs.py
-     3322  product/scripts/gen_manifest.py
+     3460  product/scripts/gen_manifest.py
      2709  product/scripts/gen_openlumind_extension.py
      2525  product/scripts/handoff_live_probe.py
-     5758  product/scripts/import_cloud_knowledge.py
-     4606  product/scripts/install_app.sh
-     1909  product/scripts/install_browser_bridge.py
+     1943  product/scripts/install_and_clean.sh
+     7965  product/scripts/install_app.sh
+      709  product/scripts/install_browser_bridge.py
      4713  product/scripts/isolate_identity.py
      2193  product/scripts/modelctl.py
      3103  product/scripts/point_app_to_local.py
-     9069  product/scripts/prepare_dist.sh
-     4802  product/scripts/probe_cloud_content.py
-     3410  product/scripts/probe_remote.py
+    11509  product/scripts/prepare_dist.sh
      2666  product/scripts/prompt_v3_oracle/Cargo.lock
       145  product/scripts/prompt_v3_oracle/Cargo.toml
      5276  product/scripts/prompt_v3_oracle/crosscheck.py
@@ -4015,7 +3133,6 @@
      1886  product/server/admin-ui/tsconfig.tsbuildinfo
       594  product/server/admin-ui/vite.config.ts
      2793  product/server/backup.sh
-      236  product/server/bt.txt
     15378  product/server/console-login/index.html
      8698  product/server/console-login/login.js
     28085  product/server/console-login/mse.js
@@ -4025,7 +3142,6 @@
      3426  product/server/deploy-gate.sh
     12110  product/server/deploy-website.sh
     20136  product/server/deploy.sh
-       95  product/server/deploy_key.pub
      2427  product/server/docker-compose.test.yml
      7757  product/server/docker-compose.yml
      4123  product/server/docs/FIELD_ENCRYPTION.md
@@ -4161,6 +3277,8 @@
      8079  product/server/knowledge/mrdayone/scheduled-tasks.zh.md
      9709  product/server/knowledge/mrdayone/search-navigation.en.md
      8973  product/server/knowledge/mrdayone/search-navigation.zh.md
+    12561  product/server/knowledge/mrdayone/secrets.en.md
+    11013  product/server/knowledge/mrdayone/secrets.zh.md
      9606  product/server/knowledge/mrdayone/sessions.en.md
      8866  product/server/knowledge/mrdayone/sessions.zh.md
     41781  product/server/knowledge/mrdayone/settings.en.md
@@ -4350,14 +3468,14 @@
      5374  product/server/nginx/mrday-site.conf
      2204  product/server/pgbouncer-entrypoint.sh
      3550  product/server/prompts/README.md
-     4941  product/server/prompts/agent.txt
-     7047  product/server/prompts/agent_automation.txt
-     4755  product/server/prompts/agent_core.txt
-     2099  product/server/prompts/agent_lite.txt
-     1674  product/server/prompts/answer_core.txt
+     4940  product/server/prompts/agent.txt
+     7049  product/server/prompts/agent_automation.txt
+     7485  product/server/prompts/agent_core.txt
+     2098  product/server/prompts/agent_lite.txt
+     2076  product/server/prompts/answer_core.txt
      2716  product/server/prompts/answer_professional.txt
       600  product/server/prompts/capture.txt
-     2008  product/server/prompts/chat.txt
+     2007  product/server/prompts/chat.txt
       929  product/server/prompts/collaboration_decide.txt
      1647  product/server/prompts/collaboration_dispatch.txt
      1320  product/server/prompts/compact.txt
@@ -4379,8 +3497,9 @@
       133  product/server/prompts/edit_rewrite.txt
       233  product/server/prompts/edit_transform.txt
      4096  product/server/prompts/engineering_core.txt
-     2395  product/server/prompts/explorer.txt
+     2394  product/server/prompts/explorer.txt
      3943  product/server/prompts/git_guide.txt
+     1304  product/server/prompts/memory.txt
      1145  product/server/prompts/model_notes@deepseek.txt
      1004  product/server/prompts/model_notes@glm.txt
       706  product/server/prompts/model_notes@grok.txt
@@ -4388,8 +3507,8 @@
       809  product/server/prompts/model_notes@qwen.txt
       764  product/server/prompts/next_action.txt
      2160  product/server/prompts/no_flattery.txt
-     4769  product/server/prompts/plan.txt
-    10176  product/server/prompts/prompt_graph.json
+     4768  product/server/prompts/plan.txt
+    10216  product/server/prompts/prompt_graph.json
      2787  product/server/prompts/reasoning.txt
      5086  product/server/prompts/research_core.txt
       576  product/server/prompts/research_finance.txt
@@ -4398,19 +3517,19 @@
       626  product/server/prompts/research_medicine.txt
      2637  product/server/prompts/research_prompt.txt
       678  product/server/prompts/research_realtime.txt
-     4239  product/server/prompts/reviewer.txt
+     4238  product/server/prompts/reviewer.txt
       749  product/server/prompts/scaffold_commands.txt
      4197  product/server/prompts/subagent_system.txt
-     1222  product/server/prompts/system_invariants.txt
+     1539  product/server/prompts/system_invariants.txt
       680  product/server/prompts/tool_batching.txt
-   210010  product/server/prompts/tools.json
+   210016  product/server/prompts/tools.json
      2503  product/server/prompts/truth_core.txt
      1698  product/server/prompts/truth_sources.txt
      4932  product/server/prompts/ui_design_flow.txt
     14405  product/server/prompts/ui_design_guide.txt
      2596  product/server/prompts/voice.txt
      4988  product/server/prompts/worker_system.txt
-     3809  product/server/prompts/writing.txt
+     1421  product/server/prompts/writing.txt
      9628  product/server/rollout.sh
     30717  product/server/scripts/context-eval.mjs
     15619  product/server/scripts/sql-type-check.py
@@ -4463,7 +3582,7 @@
      9230  product/server/src/prompt_crypto.rs
     22398  product/server/src/prompt_modules.rs
     49823  product/server/src/prompt_shield.rs
-   458603  product/server/src/prompts.rs
+   458617  product/server/src/prompts.rs
     19404  product/server/src/rankings.rs
      4705  product/server/src/rate_guard.rs
     27086  product/server/src/realtime.rs
@@ -4500,16 +3619,6 @@
     36275  product/server/web-shared/mse.ts
 ```
 
-### reference/  (5 files)
-
-```
- 42422950  reference/installers/Mr.Day.One-0.14.31-1.x86_64.rpm
- 45409121  reference/installers/Mr.Day.One_0.14.31_aarch64.dmg
-118626808  reference/installers/Mr.Day.One_0.14.31_amd64.AppImage
- 42419860  reference/installers/Mr.Day.One_0.14.31_amd64.deb
- 39438691  reference/installers/Mr.Day.One_0.14.31_x64-setup.exe
-```
-
 ### run_app.sh/  (1 files)
 
 ```
@@ -4519,8 +3628,4 @@
 ## D. 未跟踪 / 在办（工作区存在但未版本化）
 
 ```
-      128  .mrdayone/
-     5153  design/status/session_log_2026-12-02_对话链接与默认浏览器.md
-     3404  product/app/test/browser-chat-link-opener.test.mjs
-     4373  product/app/test/browser-page-wiring.test.mjs
 ```
