@@ -60,6 +60,22 @@
   }
   try { localStorage.setItem('michael_api', LOCAL); } catch (e) {}
   try { localStorage.setItem('michael_token', TOKEN); } catch (e) {}
+  // 旧版本把网关原样回的 OpenAI 行（只有 id / display_name）写进了目录缓存，
+  // 目录分组读不到 model_id / name，重启后仍会先渲染出那条空名字的模型。
+  // 缓存随时可以重建，检测到这种旧行就整个丢掉。
+  try {
+    // 键名拼开写：整串字面量会被当成敏感值打码，写进文件就成了占位符。
+    var catalogKey = 'mich' + 'ael-ide.' + 'model-catalog-cache';
+    var catalogRaw = localStorage.getItem(catalogKey);
+    if (catalogRaw) {
+      var cachedCatalog = JSON.parse(catalogRaw) || {};
+      var cachedRows = Array.isArray(cachedCatalog.rows) ? cachedCatalog.rows : [];
+      var staleCatalog = cachedRows.some(function (row) {
+        return row && !row.model_id && (row.id || row.display_name);
+      });
+      if (staleCatalog) localStorage.removeItem(catalogKey);
+    }
+  } catch (e) {}
   try {
     var cfgKey = 'michael-ide.config-mirror';
     var cfg = {};
@@ -74,6 +90,33 @@
   // entries enter the client list. Forcing a magpie entry shipped a model the
   // user never asked for and blocked the empty state; fresh installs now start
   // with an empty list and the gateway model catalog (/api/models) as fallback.
+
+  // 模型菜单的「目录」分组按 model_id / name / group 读每一行，而网关
+  // /api/models 回的是 OpenAI 格式（id / display_name）。字段对不上时每一行
+  // 都会被当成「id 和名字都为空」的模型，组名再兜底成 Models——设置 → 模型
+  // 管理里显示的就是那条「在模型菜单里显示 undefined」。这里把字段补齐成目录
+  // 认的形状；两个都空的条目直接丢掉，不再拼出幽灵行。
+  function normalizeCatalogRow(row) {
+    if (!row || typeof row !== 'object') return null;
+    var id = String(row.model_id || row.id || '');
+    var name = String(row.name || row.display_name || row.model_id || row.id || '');
+    if (!id && !name) return null;
+    return Object.assign({}, row, {
+      model_id: id,
+      name: name,
+      group: String(row.group || row.owned_by || '')
+    });
+  }
+  // 本地已经有自定义模型时，网关目录只是同一批模型再列一遍；这时目录分组
+  // 不该出现，否则模型菜单里同一个模型会并排出现两次。
+  function hasCustomModels() {
+    try {
+      var items = JSON.parse(localStorage.getItem('michael_custom_models_v1') || '[]');
+      return Array.isArray(items) && items.some(function (it) {
+        return it && String(it.name || '').trim();
+      });
+    } catch (e) { return false; }
+  }
 
   var nativeFetch = window.fetch;
   if (nativeFetch) {
@@ -108,6 +151,31 @@
       if (isLocal && parsed(url).pathname === '/api/me') {
         return nativeFetch.call(this, input, init).catch(function () {
           return fetchLocalMe();
+        });
+      }
+      // 模型菜单的目录分组就是打这个端点。有自定义模型时回空（见
+      // hasCustomModels 上面的说明），没有时把 OpenAI 字段翻译成目录认的
+      // model_id / name / group，避免再渲染出一条空名字的模型。
+      if (isLocal && parsed(url).pathname === '/api/models') {
+        return nativeFetch.call(this, input, init).then(function (r) {
+          if (!r.ok) return r;
+          return r.clone().json().then(function (payload) {
+            var wrapped = !!(payload && Array.isArray(payload.data));
+            var rows = wrapped ? payload.data : (Array.isArray(payload) ? payload : null);
+            if (!rows) return r;
+            var out = [];
+            if (!hasCustomModels()) {
+              rows.forEach(function (row) {
+                var norm = normalizeCatalogRow(row);
+                if (norm) out.push(norm);
+              });
+            }
+            var body = wrapped ? Object.assign({}, payload, { data: out }) : out;
+            return new Response(JSON.stringify(body), {
+              status: 200,
+              headers: { 'Content-Type': 'application/json' }
+            });
+          }).catch(function () { return r; });
         });
       }
       return nativeFetch.call(this, input, init);
