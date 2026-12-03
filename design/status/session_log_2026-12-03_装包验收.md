@@ -1,0 +1,77 @@
+# 2026-12-03 重建包覆盖安装与五步回归
+
+## 结论
+
+把 2026-12-03 用修正后发布链重新打出的完整基线包从构建目录覆盖安装到
+`~/Applications/OpenLumind.app`，并按 1.0 五步回归。四步通过，第 2 步的「错误提示」
+一项没通过——拒绝本机网关地址这件事成立，但界面仍只显示「模型配置未保存 (400)」，
+没有带出网关的原因。
+
+- 安装包 `michael-ide` sha256 `0c650988071880dfb98e6402a0fdf02536b51f22038161573fc65df699ec2a2b`
+  （切换前回滚包是 `dfbf7ade…`），`install_app.sh verify` 通过，标识 `ai.openlumind`，
+  签名 `Lumind Local Signing`，随包资源 1515 文件 / 2046 知识块 / 142 工具。
+- 备份：`~/Applications/OpenLumind.app.bak-20261203-082821`。
+- 分支 `feat/local-client-runtime`，未合并 `main`。
+
+## 五步结果
+
+| # | 步骤 | 结果 | 证据 |
+|---|---|---|---|
+| 1 | 打开，壳拉起随包网关，`/health` 托管模式 | 通过 | 进程 `michael-ide 1291` + `openlumind-brain 1293/1294`；`/health`：`managed:true`、`runtime_protocol:1`、`knowledge_chunks:2046`、`tools:142`、`pid:1294` 持 8787 |
+| 2 | 设置里保存地址、密钥、模型名；拒 `127.0.0.1:8787` | 拒绝成立，提示不完整 | 自定义模型表单填 `http://127.0.0.1:8787/v1` 提交 → 界面弹「模型配置尚未保存：模型配置未保存 (400)。请保留当前输入并重试；不会自动提交。」；`custom-models.json` 仍是原来 4 条 workbuddy 模型，`test-gw` 没有写入 |
+| 3 | 流式对话，正文出现在窗口 | 通过 | 发「用一句话说明什么是齿轮」→ 2.2s 后正文「齿轮是一种带齿的轮子，通过齿与齿的啮合传递旋转运动和力，并把转速与扭矩按齿数比例转换。」渲染在窗口里 |
+| 4 | 搜索由客户端自己出公网，不走网关 | 通过 | 发「搜索一下今天上海的天气，给我来源链接」→ 依次调用 `live_environment`（Open-Meteo）、`联网搜索`（0 条结果）、`抓取 http://www.weather.com.cn/weather/101020100.shtml`（4.7 KB）；回答带中国天气网和 Open-Meteo 两个来源链接 |
+| 5 | 菜单退出后进程结束、8787 放开 | 通过 | 菜单「OpenLumind → 退出 OpenLumind」后 `pgrep` 无进程、`lsof -iTCP:8787` 无监听、`curl /health` 无响应 |
+
+## 第 2 步：错误文案为什么还是没带出来
+
+前端这次已经会读错误体了。`ol_model_store.js` 的 `request()` 在 `!r.ok` 时把
+响应体里的 `detail` 拼进错误：
+
+```js
+var detail = '';
+try { detail = JSON.parse(body).detail || ''; } catch (e) { detail = ''; }
+throw new Error('模型配置未保存 (' + r.status + ')' + (detail ? '：' + detail : ''));
+```
+
+但网关 upsert 路由回的是另一个字段名（`product/local_brain_gateway/local_api.py:107`）：
+
+```python
+except Exception as e:
+    return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
+```
+
+`detail` 永远为空，所以界面只剩状态码。网关里那句真实原因在
+`product/local_brain_gateway/models.py:171`（「请填写真实云端模型地址，不能使用本机网关地址」），
+前端拿不到。12-01 记录里写的「源码复现文案为……」指的就是这句网关源码文案，
+不是界面上看到的——当时没有区分这两件事，本轮把它分清了。
+
+修法（未做，等决定）：改 `product/release/frontend/ol_model_store.js`（`prepare_dist.sh`
+从这里 cp 进 `dist/assets/`，改 dist 会被下次构建覆盖），`var detail = ...` 一行同时读
+`error`：`JSON.parse(body).detail || JSON.parse(body).error || ''`。一个字段，不需要动网关，
+也不影响任何依赖 `error` 的调用方。改完要 `prepare_dist.sh` → `install_app.sh build` → `install`
+才能进包。
+
+## 模型菜单里的空行（未修）
+
+设置 → 模型管理 → 模型列表，以及底部模型下拉菜单里，「Models」下面都有一条空名字
+的开关项（AX 里读作「在模型菜单里显示 undefined」，开关是开的）。与 12-01 记录的是同一处，
+本轮确认仍然存在。它不影响五步，但用户点开模型菜单就会看到。
+
+## 验收手法与现场现象
+
+- 用 `app` 工具在后台操作窗口（`element_index` 点击、AX 读文本），只有下拉菜单
+  用了真实鼠标（`computer`）；每次真实输入后要把别的应用（Chrome）放回前台，
+  否则 `app` 的写操作会被 `USER_ACTIVE_IN_APP` 挡住，等约 10 秒再继续。
+- 窗口的 AX 树会周期性消失：read / batch 报 `WINDOW_NOT_FOUND`，几秒后重新
+  `windows` 又回来，窗口 id 不变。本轮至少出现三次，与 12-01 记录的「同一 pid
+  上页面重建、窗口短暂消失」是同一现象，触发者仍未查明。它不是本轮新引入的。
+- 截图偶尔滞后于 AX：设置页已经在 AX 里打开，`app screenshot` 仍返回对话页的旧帧。
+  判断界面状态以 `app read` 的文本为准。
+
+## 下一步
+
+1. 修错误文案的字段名（一行），重打一次包再验第 2 步——这是第 2 步唯一没过的点。
+2. 模型菜单的 undefined 空行，找到那条没名字的模型来源（候选：模型注册表里
+   `name` 为空的旧条目），决定是过滤还是补名字。
+3. 窗口 AX 树周期消失的触发者（老问题，未查明，不阻塞五步）。
