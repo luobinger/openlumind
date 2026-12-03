@@ -1,6 +1,6 @@
 # MANIFEST — 全量文件清单（自动生成，勿手改）
 
-> 生成 2026-12-03T19:07:23 · git 跟踪 **3464** 个文件 · 未跟踪/在办 **0** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
+> 生成 2026-12-03T19:07:49 · git 跟踪 **3464** 个文件 · 未跟踪/在办 **0** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
 
 
 ## A. 按目录分组（git 跟踪文件数 / 体量）
@@ -151,7 +151,7 @@
 ### MANIFEST.md/  (1 files)
 
 ```
-   262379  MANIFEST.md
+   262856  MANIFEST.md
 ```
 
 ### PRODUCT.md/  (1 files)
