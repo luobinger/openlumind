@@ -119,6 +119,29 @@
   }
 
   var nativeFetch = window.fetch;
+
+  // read_skill 的内置技能正文回退。清单由网关生成，89 条内置技能的正文封在
+  // PyInstaller 包里；客户端只扫 ~/.openlumind/skills。主 bundle 在本地 miss 后会调
+  // 这个钩子问网关要一次。用 nativeFetch，避免再走下面那层 fetch 包装造成递归。
+  if (nativeFetch) {
+    window.__OPENLUMIND_READ_SKILL__ = function (name) {
+      var url = LOCAL + '/api/skills/' + encodeURIComponent(String(name || ''));
+      var headers = {};
+      if (managed) headers['x-openlumind-token'] = TOKEN;
+      return nativeFetch(url, { cache: 'no-store', headers: headers }).then(function (r) {
+        if (!r.ok) return null;
+        return r.json().then(function (j) {
+          if (!j || typeof j.body !== 'string' || !j.body.trim()) return null;
+          return {
+            name: String(j.name || name),
+            prompt: j.body,
+            sourcePath: String(j.path || ''),
+            description: String(j.description || '')
+          };
+        });
+      }).catch(function () { return null; });
+    };
+  }
   if (nativeFetch) {
     window.fetch = function (input, init) {
       var url = typeof input === 'string' ? input : (input instanceof URL ? input.href : (input && input.url) || '');

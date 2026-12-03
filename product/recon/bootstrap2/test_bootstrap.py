@@ -69,6 +69,7 @@ const localStorage = {
   get length() { return store.size; },
 };
 const seenInvokes = [];
+const fetchCalls = [];
 if (scenario === 'legacy-probe') store.set('ol_probe', '1');
 if (scenario === 'quota') {
   // ~4.4 MB used of a 5 MiB quota: a big user blob + a stale telemetry queue
@@ -104,6 +105,7 @@ const win = {
   localStorage,
   location: { href: 'tauri://localhost/', search: '' },
   navigator: { language: 'zh-CN', languages: ['zh-CN'] },
+  alert: () => {},
   performance: { now: () => 0 },
   setTimeout: (f) => 0,
   clearTimeout() {},
@@ -114,11 +116,21 @@ const win = {
   Response: class { constructor(body, init) { this.body = body; this.status = (init || {}).status || 200; this.ok = this.status < 400; }
                      text() { return Promise.resolve(this.body); } json() { return Promise.resolve(JSON.parse(this.body)); }
                      clone() { return new this.constructor(this.body, { status: this.status }); } },
-  fetch: (url) => Promise.resolve(fakeResponse(JSON.stringify({ items: [], prompts: { p: 'x' }, tools: [] }))),
+  fetch: (url, init) => {
+    fetchCalls.push({ url: String(url), headers: (init && init.headers) || {} });
+    const body = String(url).includes('/api/skills/')
+      ? { name: 'docx', body: 'SKILL BODY', path: '/skills/docx/SKILL.md', description: 'd' }
+      : { items: [], prompts: { p: 'x' }, tools: [] };
+    return Promise.resolve(fakeResponse(JSON.stringify(body)));
+  },
   Request: class { constructor(u) { this.url = u; } },
 };
 win.window = win;
 win.globalThis = win;
+if (scenario === 'skill') {
+  win.__OPENLUMIND_RUNTIME__ = { managed: true, baseUrl: 'http://127.0.0.1:8787', token: 'TEST-TOKEN' };
+}
+win.__OL_INSTALL_MODEL_STORE__ = () => {};
 win.__TAURI_INTERNALS__ = { invoke: (cmd, args) => {
   seenInvokes.push({ cmd, args });
   return Promise.resolve({ status: 201, body: '{"ok":true}', headers: {} });
@@ -142,6 +154,8 @@ vm.runInContext(src, win, { filename: 'ol_bootstrap.js' });
   out.userBlob = (localStorage.getItem('michael-ide.chat-sessions.closed') || '').length;
   out.guard = localStorage.getItem('ol_quota_guard');
   out.queueAfter = localStorage.getItem('michael-ide.work-log.queue');
+  out.skill = await win.__OPENLUMIND_READ_SKILL__('docx');
+  out.skillCall = fetchCalls.find((c) => c.url.includes('/api/skills/')) || null;
   // 原生窗口标题走 IPC：验证品牌串在到达 Tauri 之前已被改写
   await win.__TAURI_INTERNALS__.invoke('plugin:window|set_title',
     { label: 'main', value: 'temp — Mr. Day One' });
@@ -172,6 +186,20 @@ def test_bootstrap_behaves_in_stubbed_webview():
     assert out["status"] == 201 and out["ok"] is True, out
 
 
+
+
+def test_skill_fallback_uses_gateway_and_runtime_token():
+    """read_skill 的正文回退：URL 编码、带 per-launch token、把 body 装成 prompt。"""
+    r = _run_harness("skill")
+    assert r.returncode == 0, r.stderr.strip()[:500]
+    out = json.loads(r.stdout.strip().splitlines()[-1])
+    assert out["skill"] and out["skill"]["prompt"] == "SKILL BODY", out.get("skill")
+    call = out["skillCall"] or {}
+    assert call.get("url", "").endswith("/api/skills/docx"), call
+    headers = call.get("headers") or {}
+    # Headers 在真实 webview 里是 Headers 实例；stub 里可能是普通对象。
+    token = headers.get("x-openlumind-token") if hasattr(headers, "get") else headers["x-openlumind-token"]
+    assert token == "TEST-TOKEN", f"回退请求没带运行时令牌: {headers!r}"
 
 
 def test_legacy_probe_switch_no_longer_intercepts_runtime():

@@ -61471,7 +61471,37 @@ async function _executeToolStepInner(step, call, root, run) {
       // 按名字取技能全文。目录在系统提示词里（_skillCatalogBlock），这里是"再读一层"。
       const want = String(call.name || "").trim();
       const catalog = [..._loadSkillsLocal(), ..._fileSkills].filter((s) => s && String(s.prompt || "").trim());
-      const hit = _findSkillByName(catalog, want);
+      let hit = _findSkillByName(catalog, want);
+      if (!hit) {
+        /*
+         * 内置技能不在用户技能目录里。
+         *
+         * 清单由网关的 skills_catalog_block() 生成，89 条内置技能全在里面；但正文都封在
+         * 网关的 PyInstaller 包里（bundled_skills/，1228 个文件），而 _fileSkills 只扫
+         * ~/.openlumind/skills——实测那个目录是空的。于是每一条内置技能点开都是
+         * 「没有名为 X 的技能」，而模型在提示词里明明看得见它。装完的包里也没有可读的
+         * SKILL.md，客户端无从自己去捞。
+         *
+         * 所以用户技能查不到时问网关要一次。用户技能仍然优先：只有 miss 才走这条路，
+         * 同名时本地那份照旧赢。
+         */
+        try {
+          // 必须带 token：管理模式下 runtime.RuntimeAuth 只放行 /health 与 /api/crypto/pubkey，
+          // 其余路径没凭据一律 401，而且**先于路由**——不带 token 的话这里永远拿不到正文，
+          // 表现和端点不存在一模一样。和 _loadRemotePrompts 取 /api/ide-prompts 是同一套凭据。
+          const tok = (() => { try { return localStorage.getItem("michael_token") || ""; } catch { return ""; } })();
+          const r = await fetch(`${MICHAEL_API}/api/skills/${encodeURIComponent(want)}`, {
+            cache: "no-store",
+            headers: tok ? { Authorization: "Bearer " + tok } : {},
+          });
+          if (r.ok) {
+            const j = await r.json();
+            if (j && typeof j.body === "string" && j.body.trim()) {
+              hit = { name: String(j.name || want), prompt: j.body, sourcePath: String(j.path || ""), description: String(j.description || "") };
+            }
+          }
+        } catch {}
+      }
       if (!hit) {
         if (typeof vp !== "undefined" && vp) {
           try { vp.innerHTML = _skillToolCardHtml(call, null, { missing: true, names: catalog.map((s) => s.name) }); } catch {}
@@ -61479,8 +61509,10 @@ async function _executeToolStepInner(step, call, root, run) {
         }
         res.className = "atc-result atc-result--err"; res.textContent = "没有这个技能";
         const names = catalog.map((s) => s.name).slice(0, 40).join("、");
+        // 用户技能目录和网关都问过了才报「没有」。只说「当前没有安装任何技能」会把
+        // 「网关那条路没走通」说成「一个技能都没有」——两件事不能用同一句话表达。
         return { type: "skill", path: want, ok: false, failure: { attempted: true, code: "skill_not_found" },
-          content: `[失败] 没有名为「${want}」的技能。${names ? `现有技能：${names}。请用清单里的准确名字。` : "当前没有安装任何技能。"}` };
+          content: `[失败] 没有名为「${want}」的技能（本地技能库与网关内置库都查过）。${names ? `本地现有技能：${names}。请用清单里的准确名字。` : "本地技能库为空；内置技能请用清单里的准确名字。"}` };
       }
       // 正文按上限截断而不是拒绝：一个 44k 字符的技能，读到前 24k 也远比读不到有用。
       const MAX = 24_000;
