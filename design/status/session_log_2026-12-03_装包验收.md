@@ -69,9 +69,30 @@ except Exception as e:
 - 截图偶尔滞后于 AX：设置页已经在 AX 里打开，`app screenshot` 仍返回对话页的旧帧。
   判断界面状态以 `app read` 的文本为准。
 
+## 第二轮：改字段名、重打包、复验第 2 步（已通过）
+
+改动落在 `product/release/frontend/ol_model_store.js`（`prepare_dist.sh` 从这里 cp 进
+`dist/assets/`，改 dist 会被下次构建覆盖）：
+
+```js
+try { var payload = JSON.parse(body) || {}; detail = payload.detail || payload.error || ''; } catch (e) { detail = ''; }
+```
+
+同时把上面那段注释改成说清两个来源（FastAPI 的 HTTPException 用 `detail`，
+`local_api.py` 的 upsert 路由自己回 `{"ok":false,"error":...}`）。
+
+- `prepare_dist.sh` OK，`dist/assets/ol_model_store.js` 与源文件 `cmp` 一致。
+- `install_app.sh build` 出新包，`michael-ide` sha256 `c55c84b4…`；`install` 覆盖安装
+  （备份 `OpenLumind.app.bak-20261203-084351`，里面是上一版 `0c650988…`），`verify` 通过。
+- 启动后第 2 步复验：填 `http://127.0.0.1:8787/v1` + 模型名 `test-model` 提交，弹窗和底部
+  状态条现在都是「模型配置未保存 (400)：请填写真实云端模型地址，不能使用本机网关地址」，
+  网关原文带出来了。`custom-models.json` 仍是原来 4 条 workbuddy 模型，`test-gw` 没写进去。
+
+注意：安装时沙箱两次拦下往 `~/Applications` 写备份目录（`Operation not permitted`），
+第二次重跑才放开；两次被拦都没留下半成品备份目录。
+
 ## 下一步
 
-1. 修错误文案的字段名（一行），重打一次包再验第 2 步——这是第 2 步唯一没过的点。
-2. 模型菜单的 undefined 空行，找到那条没名字的模型来源（候选：模型注册表里
+1. 模型菜单的 undefined 空行，找到那条没名字的模型来源（候选：模型注册表里
    `name` 为空的旧条目），决定是过滤还是补名字。
-3. 窗口 AX 树周期消失的触发者（老问题，未查明，不阻塞五步）。
+2. 窗口 AX 树周期消失的触发者（老问题，未查明，不阻塞五步）。

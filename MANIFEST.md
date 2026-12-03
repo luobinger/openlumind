@@ -144,7 +144,7 @@
 ### INDEX.md/  (1 files)
 
 ```
-     2667  INDEX.md
+     2685  INDEX.md
 ```
 
 ### MANIFEST.md/  (1 files)
@@ -243,10 +243,10 @@
      4385  design/status/session_log_2026-12-02_模型拉取与开场图.md
     10921  design/status/session_log_2026-12-02_独立构建与归档.md
      3636  design/status/session_log_2026-12-03_界面基线校正.md
-     5392  design/status/session_log_2026-12-03_装包验收.md
+     6634  design/status/session_log_2026-12-03_装包验收.md
     10659  design/status/window_acceptance_2026-12-01.md
-    42772  design/status/复刻进度总览.md
-     3686  design/status/构建与运行状态.md
+    42853  design/status/复刻进度总览.md
+     3779  design/status/构建与运行状态.md
     41200  design/status/模块缺口_状态与验证.md
      5067  design/status/运行态V3验证.md
 ```
@@ -2879,7 +2879,7 @@
      1425  product/release/frontend/ol_local_link_opener.js
     21252  product/release/frontend/ol_model_dialog.js
      4028  product/release/frontend/ol_model_discovery.js
-    12323  product/release/frontend/ol_model_store.js
+    12354  product/release/frontend/ol_model_store.js
      5216  product/release/frontend/ol_replay.js
       573  product/release/frontend/ol_user_paths.js
      2461  product/release/frontend/patch_accent.py
