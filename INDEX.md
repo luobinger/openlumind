@@ -16,6 +16,6 @@
 
 最近一轮的界面基线校正与发布链恢复见 [界面基线校正](design/status/session_log_2026-12-03_界面基线校正.md)：v1.0.0 是完整对齐 0.14.31、约 90% 复刻完成度的界面，极简 `source-release` 前端的接管已撤销。
 
-最新一轮 [装包验收](design/status/session_log_2026-12-03_装包验收.md)：重建的完整基线包 `0c650988…` 已覆盖安装到 `~/Applications/OpenLumind.app`，五步回归 4 过 1 部分过，剩「错误文案不带网关原因」与模型菜单 `undefined` 空行两项未修。
+最新一轮 [装包验收](design/status/session_log_2026-12-03_装包验收.md)：重建的完整基线包已覆盖安装到 `~/Applications/OpenLumind.app`，五步回归在第 2 步错误文案修复（读 `detail || error`）后重打包的 `c55c84b4…` 上全过；模型菜单 `undefined` 空行仍未修。
 
 会话保留以前落盘的数据合同：[整轮恢复](design/status/session_log_2026-12-02_整轮会话恢复.md) 和 [对话本机链接](design/status/session_log_2026-12-02_对话链接与默认浏览器.md) 记录已装包验收。运行与架构资料入口见 [design/README.md](design/README.md)，工作区文件清单见 [MANIFEST.md](MANIFEST.md)。
