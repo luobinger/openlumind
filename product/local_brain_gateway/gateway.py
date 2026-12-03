@@ -119,8 +119,10 @@ def _resolve_route(model_name, headers):
 
 @app.api_route("/health", methods=["GET", "HEAD"])
 def health(challenge: str = ""):
+    # tools 必须报真正会下发的那张表：v3 是 144 条，v2 是 142 条。以前固定报 v2，
+    # 拿它当资源口径验收会得到一个与模型实际所见不符的数字。
     return {"status": "ok", "gateway": "local-brain", "prompts": str(brain.PROMPTS_DIR),
-            "knowledge_chunks": len(brain.knowledge_index().docs), "tools": len(brain.TOOL_BY_NAME), "version": brain.VERSION,
+            "knowledge_chunks": len(brain.knowledge_index().docs), "tools": len(brain.active_tool_catalog()), "version": brain.VERSION,
             **runtime.identity(challenge)}
 
 @app.get("/api/crypto/pubkey")
@@ -341,7 +343,11 @@ def me():
 @app.post("/v1/chat/completions")
 async def chat(request: Request):
     body = await request.json(); h = request.headers
-    body = brain.prepare(body, h)
+    try:
+        body = brain.enforce_context_budget(brain.prepare(body, h), "openai")
+    except ValueError as e:
+        # 预算是拒绝理由，不是 500：用户需要看到「哪一段太大」，而不是一句服务错误。
+        raise HTTPException(413, str(e)) from None
     requested = str(h.get("x-ide-byo-model") or body.get("model") or UPSTREAM_MODEL)
     if not runtime.MANAGED and requested.startswith("custom:"):
         requested = model_registry.active_model().get("name") or UPSTREAM_MODEL
@@ -426,7 +432,10 @@ async def chat(request: Request):
 @app.post("/v1/responses")
 async def responses(request: Request):
     body = await request.json(); h = request.headers
-    body = brain.prepare(body, h)
+    try:
+        body = brain.enforce_context_budget(brain.prepare(body, h), "responses")
+    except ValueError as e:
+        raise HTTPException(413, str(e)) from None
     if runtime.MANAGED:
         wire, base, key, model = _resolve_route(str(body.get("model") or ""), h)
         body["model"] = model
@@ -444,7 +453,10 @@ async def responses(request: Request):
 @app.post("/v1/messages")
 async def messages(request: Request):
     body = await request.json(); h = request.headers
-    body = brain.prepare_anthropic(body, h)
+    try:
+        body = brain.enforce_context_budget(brain.prepare_anthropic(body, h), "anthropic")
+    except ValueError as e:
+        raise HTTPException(413, str(e)) from None
     if runtime.MANAGED:
         wire, base, key, model = _resolve_route(str(body.get("model") or ""), h)
         body["model"] = model

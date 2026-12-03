@@ -24361,14 +24361,27 @@ function _fallbackConversationSummary(messages) {
 
 function _compactHistoryIfNeeded(session, config = null) {
   const sess = session || _currentSession();
-  // 网关档位开启时必须保留原始消息序列。这里的 16K 本地摘要会改写/删除前缀内容，
-  // 让服务端永远无法积累到 1M/2M/5M，也会让刚签发的 covered 条数立即失效。
-  if (_gatewayHandlesCompression(config)) return;
   // Operate on the ACTUAL backing array — memory.recent for modern sessions,
   // sess.history for legacy. Previous version used assemble() which returns
   // a throwaway copy — splices were silently lost.
   const h = sess?.memory ? sess.memory.recent : (sess?.history || []);
   if (!h || h.length === 0) return;
+
+  const _ctxLimit = Math.max(0, Number(_modelContextLimit("")) || 0);
+  const MAX_HISTORY_TOKENS = Math.min(240000, Math.max(16000, Math.round(_ctxLimit * 0.6)));
+
+  // 网关档位开启时，常规压缩交给网关，为的是保留逐字稳定的前缀：本地摘要会改写前缀，
+  // 让服务端无法积累到 1M/2M/5M，刚签发的 covered 条数也会立即失效。
+  //
+  // 但网关的压缩线可能远高于客户端该背的量：100 万档的模型要涨到几十万才压，实测一个
+  // 59 分钟的会话一路堆到 46.7 万，280 次请求共 102M 输入，其中一半是每轮全量重传。
+  // 所以网关只接管「安全线以下」的细致压缩；一旦超过安全线，客户端必须兜底——代价是
+  // 前缀变更一次、网关的 covered 条数失效，但远小于继续带着几十万每轮重付。
+  if (_gatewayHandlesCompression(config)) {
+    const _nowTokens = h.reduce((sum, m) => sum + _estimateTokens(m.content), 0);
+    if (_nowTokens <= MAX_HISTORY_TOKENS) return;
+    console.warn(`[compact] 网关接管压缩，但上下文 ${_nowTokens} tok 已超本地安全线 ${MAX_HISTORY_TOKENS}，改由客户端兜底`);
+  }
 
   if (typeof _lexCompress === "function") {
     for (const m of h) {
@@ -24388,9 +24401,8 @@ function _compactHistoryIfNeeded(session, config = null) {
   // 取 0.6：高于 LLM 压缩的 0.5（让它先有机会按重要性压），低于逐请求机械裁剪的硬线 0.70
   // （那条是非破坏性的，只改这一次发出去的消息数组）。这一条是**破坏性**的，所以排最后。
   // 下限保持 16000，小窗口模型不会比原来更宽松；上限 24 万，免得关掉网关压缩时把几十万
-  // token 的历史一直堆在会话存储里。
-  const _ctxLimit = Math.max(0, Number(_modelContextLimit("")) || 0);
-  const MAX_HISTORY_TOKENS = Math.min(240000, Math.max(16000, Math.round(_ctxLimit * 0.6)));
+  // token 的历史一直堆在会话存储里。（_ctxLimit / MAX_HISTORY_TOKENS 已在函数开头算好——
+  // 网关分支也要拿它当安全线，所以上移，此处不再重复声明。）
   // 条数上限跟着 token 上限等比放大：不然 36 条这道闸永远先响，token 那条形同虚设。
   const MAX_MESSAGES = Math.min(400, Math.max(36, Math.round(36 * MAX_HISTORY_TOKENS / 16000)));
   const KEEP_RECENT = 8;

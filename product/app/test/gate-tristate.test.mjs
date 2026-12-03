@@ -266,7 +266,9 @@ test("默认完整交付、先读懂再动手、每一步先想", () => {
 // 补之前：记忆只活在 localStorage（key = michael-ide.kg:<root>）——**不在项目里**。用户看不见、
 // 改不动、换台机器就没了、清一次应用数据就丢，而里面存的恰恰是最不该丢的那些东西。
 test("项目记忆要落到项目里的文件，而不是只活在浏览器存储里", () => {
-  assert.match(SRC, /const _PROJECT_MEMORY_REL = "\.mrdayone\/memory\.md";/,
+  // 2026-12-03：目录已改名 .mrdayone → .openlumind（main.js:23123 _STATE_DIR），
+  // 这里跟着改；守着的是「记忆必须落到项目里的文件」，不是那个目录叫什么。
+  assert.match(SRC, /const _PROJECT_MEMORY_REL = "\.openlumind\/memory\.md";/,
     "项目记忆没有对应的文件——清一次应用数据就全丢了");
 
   // 分节沿用已有的 _kgClassify，不新造一套分类：两套分类必然漂。
