@@ -144,7 +144,7 @@
 ### INDEX.md/  (1 files)
 
 ```
-     2368  INDEX.md
+     2667  INDEX.md
 ```
 
 ### MANIFEST.md/  (1 files)
@@ -243,9 +243,10 @@
      4385  design/status/session_log_2026-12-02_模型拉取与开场图.md
     10921  design/status/session_log_2026-12-02_独立构建与归档.md
      3636  design/status/session_log_2026-12-03_界面基线校正.md
+     5392  design/status/session_log_2026-12-03_装包验收.md
     10659  design/status/window_acceptance_2026-12-01.md
-    42515  design/status/复刻进度总览.md
-     2873  design/status/构建与运行状态.md
+    42772  design/status/复刻进度总览.md
+     3686  design/status/构建与运行状态.md
     41200  design/status/模块缺口_状态与验证.md
      5067  design/status/运行态V3验证.md
 ```
