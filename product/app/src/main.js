@@ -13833,6 +13833,36 @@ function _byoViaGateway(custom) {
   return true;
 }
 
+/// 这个自定义条目的对接地址是不是**本机网关自己**？
+///
+/// 自定义条目允许把对接地址填成网关（本机默认 `http://127.0.0.1:8787`），真实上游
+/// 由网关的模型注册表按 upstreamBase 决定。它和直连第三方长得一模一样——都有
+/// `customModelId`——但请求物理上落在网关上：网关会按 `x-ide-mode` 装配系统提示词、
+/// 按 `x-ide-tools` 回填工具描述。
+///
+/// 只看 `customModelId` 会把这条请求判成“直连”：L0 关掉，客户端把整份提示词原样发出，
+/// 网关没收到 mode 又按 agent 装配一份前置。实测一条这样的请求 62,742 字符，
+/// `【指令层级】`、`# Core execution contract`、`# Delivery discipline` 各出现两次。
+///
+/// 只认“地址**是**网关”，不认“地址不是网关”：遗留直连配置在 `_aiConfigForRuntime`
+/// 里已被强制改指网关，前者判不出错；后者会把它们误判成自定义端点。
+function _isSelfGatewayBase(config) {
+  const raw = String((config && config.baseUrl) || "").trim();
+  if (!raw) return false;
+  let base, self;
+  try { base = new URL(raw); self = new URL(String(MICHAEL_API || "")); } catch { return false; }
+  if (!/^https?:$/.test(base.protocol) || !/^https?:$/.test(self.protocol)) return false;
+  // 协议也要一致：http:// 和 https:// 的默认端口不同，只比 host+port 会把
+  // 「http://网关域名」也认成网关，而那条线路未必真能落到网关上。
+  if (base.protocol !== self.protocol) return false;
+  // localhost / [::1] 和 127.0.0.1 是同一个网关。URL 会把默认端口规范化掉，直接比。
+  const host = (u) => {
+    const h = String(u.hostname || "").toLowerCase().replace(/^\[|\]$/g, "");
+    return (h === "localhost" || h === "::1") ? "127.0.0.1" : h;
+  };
+  return host(base) === host(self) && base.port === self.port;
+}
+
 function _isGatewayConfig(config) {
   // 自定义模型直连第三方端点：不是网关请求（L0 提示词注入 / ide-key 兜底都不适用）。
   // 注意用 customModelId 而不是遗留存储字段 customModel（那是个被 _configForStorage
@@ -13846,8 +13876,11 @@ function _isGatewayConfig(config) {
   // 单看 baseUrl **在结构上无法区分**。所以真要修后者，得在子智能体那条路上把线路标记
   // 保住，而不是在这里换判据。
   // 走网关代发的自定义端点**是**网关请求：L0 必须注入，那正是这条路存在的理由。
-  // 判据用 byoBase 而不是地址——理由同上面那段注释：按地址判会误伤遗留直连配置。
+  // 判据用 byoBase 而不是「地址不是网关」——理由同上面那段注释：按地址判会误伤遗留
+  // 直连配置。但反过来认「地址**是**本机网关」是安全的（见 _isSelfGatewayBase），
+  // 否则对接地址填成本机网关的自定义条目会少注入一份、客户端多发一份。
   if (config && config.byoBase) return true;
+  if (_isSelfGatewayBase(config)) return true;
   return !(config && config.customModelId);
 }
 
@@ -31034,15 +31067,18 @@ async function sendPrompt(text, attachments = [], readyConfig = null, opts = {})
           clientBlocks,
         );
       }
-      // `&& !byoBase`：代发是网关请求，档位得发；本地三层已因 byoBase 让位。
-      const _mcTierPlain = (requestConfig.customModelId && !requestConfig.byoBase) ? null : _compressionTier();
-      if (_mcTierPlain && !requestConfig.customModelId) {
+      // 判据必须和让位侧同一个：`_gatewayHandlesCompression` 认的是 `_isGatewayConfig`。
+      // 只看 customModelId 会漏掉两种**仍然是网关请求**的线路——代发（byoBase），以及
+      // 对接地址填成本机网关的自定义条目（_isSelfGatewayBase）。那两种线路上本地三层
+      // 已经让位，档位头再不发，就没有任何一层在压缩；而卡片上写着「长上下文压缩」。
+      const _mcTierPlain = _isGatewayConfig(requestConfig) ? _compressionTier() : null;
+      if (_mcTierPlain) {
         requestConfig.michaelCompression = _mcTierPlain;
         delete requestConfig.mcPrefix;
         delete requestConfig.mcPrefixCovered;
       }
       const _mcSourceMessagesPlain = providerMessages;
-      if (_mcTierPlain && !requestConfig.customModelId) {
+      if (_mcTierPlain) {
         providerMessages = _applyCompressionPrefix(providerMessages, requestConfig, sess);
       }
       const requestMessages = _enforceModelRequestBudget(providerMessages, providerTools);
@@ -45846,8 +45882,10 @@ async function _agentModelTurn({ config, messages, toolSchemas, toolRegistry = n
       let _l0Msgs = providerMessages, _l0Tools = toolSchemas;
       const _turnTime = _currentTimeContext();
       _turnConfig.ideTimezone = _turnTime.timeZone;
-      // 带上档位，网关会按会员套餐钳位后回传实际生效值。
-      const _mcTier = (_turnConfig.customModelId && !_turnConfig.byoBase) ? null : _compressionTier();
+      // 带上档位，网关会按会员套餐钳位后回传实际生效值。判据和让位侧同一个
+      // （_gatewayHandlesCompression → _isGatewayConfig），否则本机网关的自定义条目
+      // 会出现「本地让位、档位头又不发」。
+      const _mcTier = _isGatewayConfig(_turnConfig) ? _compressionTier() : null;
       if (_mcTier) _turnConfig.michaelCompression = _mcTier;
       _turnConfig.ideUtcOffsetMinutes = _turnTime.utcOffsetMinutes;
       _turnConfig.ideRegion = _ideRegionCode();
@@ -50810,7 +50848,9 @@ function _ipSafeRoute(config) {
   // 走网关代发的自定义端点：客户端手里**根本没有可发的东西** —— 提示词和工具描述
   // 全在网关，由它注入。这正是上面那段注释说的「正解」，所以这道止血闸对这条路让开：
   // 编排、收尾评审、意图画像那几条腿一并回来。
+  // 对接地址就是本机网关的自定义条目同理：请求落在网关上，不会进第三方的日志。
   if (config && config.byoBase) return true;
+  if (_isSelfGatewayBase(config)) return true;
   return !(config && config.customModelId);
 }
 

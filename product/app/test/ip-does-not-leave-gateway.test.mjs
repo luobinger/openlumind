@@ -12,24 +12,33 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { CODE as SRC, fnSource as extractFn, load } from "./helpers/source.mjs";
 
-const GATEWAY = { baseUrl: "https://code.mrday.one", apiKey: "tok", model: "grok-4.6" };
+const MICHAEL_API = "https://code.mrday.one";
+const GATEWAY = { baseUrl: MICHAEL_API, apiKey: "tok", model: "grok-4.6" };
 const CUSTOM = { baseUrl: "https://relay.example/v1", apiKey: "sk-x", model: "m",
                  customModelId: "custom:abc", protocol: "openai" };
+const ipSafe = () => load("_ipSafeRoute", {
+  MICHAEL_API,
+  _isSelfGatewayBase: load("_isSelfGatewayBase", { MICHAEL_API }),
+});
 
-test("判据是「对端是不是我们自己的网关」，不是协议、不是地址", () => {
-  const f = load("_ipSafeRoute", {});
+test("判据是「对端是不是我们自己的网关」：地址逐字就是网关时，有没有 customModelId 都算", () => {
+  const f = ipSafe();
   assert.equal(f(GATEWAY), true, "网关线路被判成不安全 —— 那会把自己的功能也砍掉");
   assert.equal(f(CUSTOM), false, "自定义端点被判成安全 —— 提示词会发到用户的服务器");
   assert.equal(f({ ...CUSTOM, protocol: "anthropic" }), false, "换个协议就绕过去了");
-  assert.equal(f({ ...CUSTOM, baseUrl: "https://code.mrday.one" }), false,
-    "地址伪装成网关就绕过去了 —— 判据必须是 customModelId，不是 baseUrl");
+  // 这条曾经断言 false。但请求真的落在网关上，剥掉提示词不会保护谁，只会让网关拿不到
+  // 模式/工具信息、再按缺省装配一份 —— 2026-12-03 提示词重复的事故就是它。
+  assert.equal(f({ ...CUSTOM, baseUrl: MICHAEL_API }), true,
+    "地址就是网关，请求没有离开网关");
+  assert.equal(f({ ...CUSTOM, baseUrl: "https://code.mrday.one.evil/v1" }), false,
+    "同前缀的伪造域名不能骗过地址判定");
   assert.equal(f(null), true, "拿不到配置时按网关算（保守：宁可少发一次，不要误伤自己的线路）");
 });
 
 test("三条认知腿在自定义端点上一个字都不发", async () => {
   const calls = [];
   const f = load("_cognitiveLegComplete", {
-    _ipSafeRoute: load("_ipSafeRoute", {}),
+    _ipSafeRoute: ipSafe(),
     cmProtocol: (p) => String(p || "openai"),
     _legBareCap: (_m, n) => n,
     _ideAuxValue: (k, n) => `${k}-c${n}`,

@@ -7672,7 +7672,12 @@ test("AI provider config is forced through the Michael gateway with no user rout
   assert.equal(chatUrl("https://api.openai.com/v1"), "https://api.openai.com/v1/chat/completions");
   assert.equal(chatUrl("https://api.openai.com/v1/chat/completions"), "https://api.openai.com/v1/chat/completions");
 
-  const isGateway = load("_isGatewayConfig", { AI_PROVIDER_GATEWAY, MICHAEL_API, _cleanAiBaseUrl: clean });
+  const isGateway = load("_isGatewayConfig", {
+    AI_PROVIDER_GATEWAY,
+    MICHAEL_API,
+    _cleanAiBaseUrl: clean,
+    _isSelfGatewayBase: load("_isSelfGatewayBase", { MICHAEL_API }),
+  });
   const baseDefault = {
     baseUrl: MICHAEL_API,
     apiKey: "",
@@ -29990,14 +29995,27 @@ test("拖动在每一种线路上都改到了东西——两条机制严格互�
   //
   // 两条腿**各自独立算**，不再假设「发送条件 == 让位条件」——那个假设正是上面那次
   // 漏掉的地方。独立算完再断言互补，才真的在验同源。
-  const gate = (tier, customModelId, byoBase) => {
-    const cfg = { ...(customModelId ? { customModelId } : {}), ...(byoBase ? { byoBase } : {}) };
+  // 【2026-12-03 补第六、七种情形】自定义条目的对接地址可能填成本机网关
+  // （`http://127.0.0.1:8787`）。它带 customModelId，但请求物理上落在网关上：
+  // `_isGatewayConfig` 现在认这条线路，让位侧因此照样让位。发送侧如果仍只看
+  // customModelId，就会重演上面那个空档 —— 本条测试的判据必须用同一个谓词算。
+  const GW = "http://127.0.0.1:8787";
+  const isGateway = load("_isGatewayConfig", {
+    MICHAEL_API: GW,
+    _isSelfGatewayBase: load("_isSelfGatewayBase", { MICHAEL_API: GW }),
+  });
+  const gate = (tier, customModelId, byoBase, baseUrl = "") => {
+    const cfg = {
+      ...(customModelId ? { customModelId } : {}),
+      ...(byoBase ? { byoBase } : {}),
+      ...(baseUrl ? { baseUrl } : {}),
+    };
     const handles = load("_gatewayHandlesCompression", {
       _compressionTier: () => tier,
-      _isGatewayConfig: load("_isGatewayConfig", {}),
+      _isGatewayConfig: isGateway,
     })(cfg);
-    // 发送侧的真实条件：(customModelId && !byoBase) ? null : _compressionTier()
-    const headerSent = !!(!(cfg.customModelId && !cfg.byoBase) && tier);
+    // 发送侧的真实条件：_isGatewayConfig(cfg) ? _compressionTier() : null
+    const headerSent = !!(isGateway(cfg) && tier);
     return { headerRead: headerSent, localTrim: !handles };
   };
   const BYO = "https://api.example.com/v1";
@@ -30008,23 +30026,25 @@ test("拖动在每一种线路上都改到了东西——两条机制严格互�
     [null, "custom:x", null, "非会员 · 自定义端点直连"],
     ["5m", "custom:x", BYO, "会员 · 远程端点走代发"],
     [null, "custom:x", BYO, "非会员 · 远程端点走代发"],
+    ["5m", "custom:x", null, "会员 · 自定义端点=本机网关", GW],
+    [null, "custom:x", null, "非会员 · 自定义端点=本机网关", GW],
   ];
-  for (const [tier, cm, byo, label] of CASES) {
-    const r = gate(tier, cm, byo);
+  for (const [tier, cm, byo, label, base] of CASES) {
+    const r = gate(tier, cm, byo, base);
     assert.ok(r.headerRead || r.localTrim,
       `${label}：两条路都不生效 —— 这类用户拖了确实什么都没变，就是所有者说的假修改`);
     assert.ok(!(r.headerRead && r.localTrim),
       `${label}：两条同时生效 —— 本地先裁一遍、网关再压一遍，前缀缓存全毁`);
   }
   // 具体是哪一条，也钉住。代发线路是网关请求，所以归网关。
-  assert.deepEqual(CASES.map(([t, c, b]) => (gate(t, c, b).headerRead ? "网关" : "本地")),
-    ["网关", "本地", "本地", "本地", "网关", "本地"]);
+  assert.deepEqual(CASES.map(([t, c, b, , base]) => (gate(t, c, b, base).headerRead ? "网关" : "本地")),
+    ["网关", "本地", "本地", "本地", "网关", "本地", "网关", "本地"]);
 
   // 发送侧那两处必须继续认 byoBase。它们在 8 万行的发送函数里跑不动，只能钉调用点；
   // 用整源正则、不按下标切窗口。
-  assert.equal((SRC.match(/customModelId && !\w+\.byoBase\) \? null : _compressionTier\(\)/g) || []).length, 2,
-    "档位头的发送条件不再认 byoBase —— 代发线路上本地让了位、头又没发，两层都不压，"
-    + "而卡片写着「长上下文压缩和内置模型一样」，那类请求上拖动是纯装饰");
+  assert.equal((SRC.match(/_isGatewayConfig\(\w+\) \? _compressionTier\(\) : null/g) || []).length, 2,
+    "档位头的发送条件不再用 _isGatewayConfig —— 代发/本机网关条目的 customModelId 是设了的，"
+    + "本地让了位、头又没发，两层都不压，而卡片写着「长上下文压缩和内置模型一样」");
   // 本地裁剪腿的让位条件同样是它。
   assert.match(extractFn("_trimMessagesIfHuge", { code: true }), /_gatewayHandlesCompression\(config\)/,
     "本地裁剪不再按同一个判据让位");

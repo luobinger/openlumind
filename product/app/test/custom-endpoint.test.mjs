@@ -371,12 +371,20 @@ test("自定义端点上 L0 必须关掉，否则工具只剩名字、schema 被
   // 工具就只有名字没有参数 —— 那才是真正的「工具用不了」。
   const l0 = extractFn("_l0On", { code: true });
   assert.match(l0, /_isGatewayConfig/, "L0 的判据不再是「是不是网关线路」");
-  // 线路判据现在要比对 MICHAEL_API，必须注入 —— 不注入的话它退化成「什么都不是网关」，
-  // 断言会以一种看不出来的方式变绿。
-  const isGw = load("_isGatewayConfig", { MICHAEL_API: "https://code.mrday.one" });
+  // 线路判据要拿 MICHAEL_API 比对「对接地址是不是网关自己」，必须注入 —— 不注入的话
+  // 它抛出被 _l0On 的 catch 吞掉，断言会以一种看不出来的方式变绿。
+  const MICHAEL_API = "https://code.mrday.one";
+  const isGw = load("_isGatewayConfig", {
+    MICHAEL_API,
+    _isSelfGatewayBase: load("_isSelfGatewayBase", { MICHAEL_API }),
+  });
   assert.equal(isGw({ customModelId: "custom:x", baseUrl: "https://relay/v1" }), false,
     "自定义配置被判成网关 —— L0 会开，工具 schema 被剥光，模型拿到一串没有参数的名字");
-  assert.equal(isGw({ baseUrl: "https://code.mrday.one" }), true, "网关配置必须仍然走 L0");
+  assert.equal(isGw({ baseUrl: MICHAEL_API }), true, "网关配置必须仍然走 L0");
+  assert.equal(isGw({ customModelId: "custom:x", baseUrl: MICHAEL_API }), true,
+    "地址就是网关，请求确实落在网关上；按 customModelId 判成直连会把整份提示词再发一份");
+  assert.equal(isGw({ customModelId: "custom:x", baseUrl: "https://code.mrday.one.evil/v1" }), false,
+    "同前缀的伪造域名不能骗过地址判定");
 });
 
 test("线路判据：网关线路必须仍然走 L0，自定义线路必须关掉", () => {
@@ -385,7 +393,13 @@ test("线路判据：网关线路必须仍然走 L0，自定义线路必须关�
   // 当场否掉：老版本遗留的直连配置（providerMode:"byok" + 第三方 baseUrl）运行时会被
   // 强制走网关，按地址判会把它们误判成自定义端点。遗留直连和「子智能体丢了
   // customModelId 但 baseUrl 仍是用户端点」这两种，单看 baseUrl 结构上无法区分。
-  const isGw = load("_isGatewayConfig", { MICHAEL_API: "https://code.mrday.one" });
+  // 所以判据仍是 customModelId 加上「对接地址**逐字就是**本机网关」这一条正面确认，
+  // 不做「地址不是网关 → 自定义」的反向推断。
+  const MICHAEL_API = "https://code.mrday.one";
+  const isGw = load("_isGatewayConfig", {
+    MICHAEL_API,
+    _isSelfGatewayBase: load("_isSelfGatewayBase", { MICHAEL_API }),
+  });
   assert.equal(isGw({ baseUrl: "https://code.mrday.one", apiKey: "t" }), true);
   assert.equal(isGw({ providerMode: "byok", baseUrl: "https://api.openai.com/v1" }), true,
     "遗留直连配置运行时被强制走网关，这里判成自定义会让 L0 关掉、把剥空的 schema 发给网关");

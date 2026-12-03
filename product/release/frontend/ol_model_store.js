@@ -119,9 +119,25 @@
         });
       },
       config: function (config, model) {
-        return Object.assign({}, config, { baseUrl: LOCAL, apiKey: TOKEN,
+        // 出货前端的 config 漏斗。这类条目的对接地址就是本机网关，请求物理上落在网关。
+        // 清掉 customModelId 才能让固定主 bundle 的线路判据认出这是网关请求、打开 L0；
+        // 网关靠请求里的模型名和注册表仍能找到真实上游，显示名和密钥一个字节不改。
+        // 只认「当前选中且地址确实是本机网关」的条目，其它自定义端点完全不变。
+        var selfGateway = false;
+        try {
+          var u = new URL(String(model.baseUrl || ''));
+          var l = new URL(LOCAL);
+          var host = function (x) {
+            var h = String(x.hostname || '').toLowerCase().replace(/^\[|\]$/g, '');
+            return (h === 'localhost' || h === '::1') ? '127.0.0.1' : h;
+          };
+          selfGateway = u.protocol === l.protocol && host(u) === host(l) && u.port === l.port;
+        } catch (e) { selfGateway = false; }
+        var cfg = Object.assign({}, config, { baseUrl: LOCAL, apiKey: TOKEN,
           model: model.id, customModelId: model.id, protocol: model.protocol || 'openai',
           viaGateway: false, byoBase: undefined, byoKey: undefined, proxy: undefined });
+        if (selfGateway) delete cfg.customModelId;
+        return cfg;
       },
       wrap: function (store, diskKey) {
         attached = true;

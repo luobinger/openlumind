@@ -166,6 +166,7 @@ OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_brand_table.py" --check >/dev/null
 # 4) bootstrap + agentbar: present, identical to source, parses
 cmp -s "$PATCHES/ol_model_store.js" "$DIST/assets/ol_model_store.js" || die "dist model store differs from source"
 node --check "$DIST/assets/ol_model_store.js"
+node --test "$PATCHES/test_self_gateway_l0.mjs"
 cmp -s "$PATCHES/ol_bootstrap.js" "$DIST/assets/ol_bootstrap.js" || die "dist bootstrap differs from release/frontend/ol_bootstrap.js"
 node --check "$DIST/assets/ol_bootstrap.js" || die "bootstrap has a syntax error (this exact failure shipped once: H-0028)"
 cmp -s "$PATCHES/ol_agentbar.js" "$DIST/assets/ol_agentbar.js" || die "dist agentbar differs from release/frontend/ol_agentbar.js"
