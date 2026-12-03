@@ -1,6 +1,6 @@
 # MANIFEST — 全量文件清单（自动生成，勿手改）
 
-> 生成 2026-12-03T19:07:49 · git 跟踪 **3464** 个文件 · 未跟踪/在办 **0** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
+> 生成 2026-12-03T19:25:48 · git 跟踪 **3466** 个文件 · 未跟踪/在办 **0** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
 
 
 ## A. 按目录分组（git 跟踪文件数 / 体量）
@@ -14,7 +14,7 @@
 | `design/architecture` | 11 | 71 KiB |
 | `design/development` | 12 | 73 KiB |
 | `design/ops` | 3 | 8 KiB |
-| `design/status` | 51 | 7284 KiB |
+| `design/status` | 51 | 7288 KiB |
 | `product/.dockerignore` | 1 | 0 KiB |
 | `product/README.md` | 1 | 1 KiB |
 | `product/app` | 990 | 30168 KiB |
@@ -28,14 +28,14 @@
 | `product/release` | 47 | 18967 KiB |
 | `product/runtime` | 2 | 1 KiB |
 | `product/scripts` | 32 | 135 KiB |
-| `product/server` | 668 | 15415 KiB |
-| `（根目录文件）` | 9 | 266 KiB |
+| `product/server` | 670 | 15438 KiB |
+| `（根目录文件）` | 9 | 267 KiB |
 
 ## B. 按扩展名（git 跟踪）
 
 | 扩展名 | 数量 |
 |---|---:|
-| `.md` | 1128 |
+| `.md` | 1130 |
 | `.py` | 343 |
 | `.mjs` | 292 |
 | `.js` | 193 |
@@ -99,7 +99,7 @@
 ### .gitignore/  (1 files)
 
 ```
-     1340  .gitignore
+     1625  .gitignore
 ```
 
 ### .mrdayone/  (6 files)
@@ -151,7 +151,7 @@
 ### MANIFEST.md/  (1 files)
 
 ```
-   262856  MANIFEST.md
+   262974  MANIFEST.md
 ```
 
 ### PRODUCT.md/  (1 files)
@@ -244,13 +244,13 @@
      4385  design/status/session_log_2026-12-02_模型拉取与开场图.md
     10921  design/status/session_log_2026-12-02_独立构建与归档.md
      5758  design/status/session_log_2026-12-03_全方位自审与修复.md
-     4440  design/status/session_log_2026-12-03_审核修复.md
+     6522  design/status/session_log_2026-12-03_审核修复.md
      3584  design/status/session_log_2026-12-03_提示词对齐与记忆补全.md
      3636  design/status/session_log_2026-12-03_界面基线校正.md
      9771  design/status/session_log_2026-12-03_装包验收.md
     10659  design/status/window_acceptance_2026-12-01.md
-    42838  design/status/复刻进度总览.md
-     5080  design/status/构建与运行状态.md
+    42848  design/status/复刻进度总览.md
+     6940  design/status/构建与运行状态.md
     41200  design/status/模块缺口_状态与验证.md
      5067  design/status/运行态V3验证.md
 ```
@@ -267,7 +267,7 @@
       262  openlumind.sh
 ```
 
-### product/  (3345 files)
+### product/  (3347 files)
 
 ```
       383  product/.dockerignore
@@ -3277,6 +3277,8 @@
      8079  product/server/knowledge/mrdayone/scheduled-tasks.zh.md
      9709  product/server/knowledge/mrdayone/search-navigation.en.md
      8973  product/server/knowledge/mrdayone/search-navigation.zh.md
+    12561  product/server/knowledge/mrdayone/secrets.en.md
+    11013  product/server/knowledge/mrdayone/secrets.zh.md
      9606  product/server/knowledge/mrdayone/sessions.en.md
      8866  product/server/knowledge/mrdayone/sessions.zh.md
     41781  product/server/knowledge/mrdayone/settings.en.md

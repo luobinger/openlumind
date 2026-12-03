@@ -2,7 +2,8 @@
 
 > 对应本轮全面审核报告（F-01…F-09）之后的一轮修复。
 > 工作区：`/Users/luobinger/projects/10.openlumind-audit-fixes`，分支 `fix/audit-findings`，
-> 基线 `acbad54`。所有改动先在 worktree 内验证，未推送、未重新打包覆盖已装应用。
+> 基线 `acbad54`。所有改动先在 worktree 内验证；随后按用户要求重新打包并覆盖安装，
+> 已做真窗口回归（见文末），未推送远端。
 
 ## 修复项与验证
 
@@ -38,7 +39,38 @@
 
 ## 未完成 / 边界
 
-- 已装 `~/Applications/OpenLumind.app`（`9caf5098…`）仍是修复前产物；本轮没有重新打包安装，也没有做真窗口点击级回归。
+- 已装 `~/Applications/OpenLumind.app` 已更新为 `e3ae7e2e…`，包含本轮全部修复；真窗口回归已完成，见下节。
 - 运行时令牌仍会被上游前端写进 `settings.json` 的 `ai-config`；目录 0700 + 文件 0600 已阻止同机其他用户读取，但彻底停止持久化需要改上游前端或重建基线，留待下一轮。
 - F-04 / F-05 的验证是协议形状与本地函数级测试，没有用真实 xAI / Anthropic 密钥发起付费调用。
 - F-10 的 55 条编译 warning 与死代码未清理。
+
+## 重新打包、安装与真窗口回归
+
+构建签名包并覆盖安装 `~/Applications/OpenLumind.app`，旧包备份为
+`OpenLumind.app.bak-20261203-191959`。
+
+- 首次构建只有 1514 文件 / 2036 知识块：`.gitignore` 的 `secrets*` 把
+  `mrdayone/secrets.en.md`、`secrets.zh.md` 排除在版本控制外，worktree 缺这两篇，打包资源
+  对不上。加精确例外并提交（`9df8126`）后重建，恢复 1516 文件 / 2046 块。这也说明此前
+  「main 树能构建」依赖了未入库文件，clean checkout 并不可复现。
+- 产物：`product/app/target/release/bundle/dmg/OpenLumind_1.0.0_aarch64.dmg`，64 MB，
+  sha256 前缀 `435339bba6859b4c6cc1…`。已装 `michael-ide` sha256
+  `e3ae7e2e6934003b113513ebc914bb9c0e4c1abaaf7db001d2a4c457089286b4`。
+
+装机后五步回归：
+
+1. 启动：`/health` 返回 `managed:true`、`runtime_protocol:1`、`tools:144`、
+   `knowledge_chunks:2046`；AppData 目录 `drwx------`，settings / session / conversations /
+   WAL / SHM / request-ledger / memory 均 `-rw-------`，`sink/`、`stream-drafts/` 为 0700，
+   新增 JSONL 为 0600。
+2. 对话：「用一句话说明什么是齿轮」5.9 s 返回，usage 77.0k / 41。
+3. 技能正文（F-02）：「请读取 docx 技能」显示「读取技能 docx 8298 字」，回答 Word 文档
+   能力；证明 `patch_skill_fallback.py` 的补丁进了真实出货包。
+4. 搜索出网：「搜索今天上海天气并给来源链接」抓取 `weather.com.cn` 4.7 KB，引用
+   weather.com.cn 与 Open-Meteo 链接，25 s，usage 172.5k / 526。
+5. 模型配置与退出：协议选项只剩 OpenAI 兼容 / Anthropic 协议 / xAI Responses；输入
+   `http://127.0.0.1:8787/v1` 被拒并显示完整错误，`custom-models.json` 仍为 5 条；菜单退出后
+   无 `michael-ide` / `openlumind-brain` 进程，8787 无监听。
+
+仍未覆盖：真实 xAI / Anthropic 付费调用；运行时令牌仍写入 0600 的 `settings.json`；
+F-10 编译 warning。未推送远端，未合入 `main`。
