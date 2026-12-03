@@ -1,4 +1,4 @@
-# Windows: put the Mr. Day One bridge into every SketchUp on this computer, then say what is left before it answers.
+# Windows: put the OpenLumind bridge into every SketchUp on this computer, then say what is left before it answers.
 #
 #   powershell -ExecutionPolicy Bypass -File sketchup-install.ps1           install / update, report
 #   powershell -ExecutionPolicy Bypass -File sketchup-install.ps1 -Launch   also open SketchUp if it is not running and

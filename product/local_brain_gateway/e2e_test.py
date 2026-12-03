@@ -6,6 +6,10 @@ os.environ["UPSTREAM_BASE"] = "http://127.0.0.1:9911/v1"
 os.environ["UPSTREAM_KEY"] = "testkey"
 os.environ["UPSTREAM_MODEL"] = "mock-model"
 os.environ["GATEWAY_TRUST_ENV"]="0"
+# Isolate the model registry: a real active model here outranks UPSTREAM_BASE and
+# would send the test request to a live upstream instead of the mock.
+os.environ["OPENLUMIND_MODELS_JSON"] = "/tmp/e2e_models_empty.json"
+open("/tmp/e2e_models_empty.json","w").write('{"items": [], "active": null}')
 for _k in ["HTTP_PROXY","HTTPS_PROXY","ALL_PROXY","http_proxy","https_proxy","all_proxy","NO_PROXY","no_proxy"]:
     os.environ.pop(_k,None)
 

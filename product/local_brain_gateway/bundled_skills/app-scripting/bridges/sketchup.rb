@@ -1,10 +1,10 @@
-# Mr. Day One bridge for SketchUp: lets the Mr. Day One agent run Ruby inside this SketchUp.
+# OpenLumind bridge for SketchUp: lets the OpenLumind agent run Ruby inside this SketchUp.
 #
 # Installed as Plugins/mrday_bridge.rb by app-scripting/scripts/sketchup-install.(sh|ps1), so SketchUp loads it when it
 # starts (if the extension loading policy lets an unsigned file load); `load "<that file>"` in the Ruby Console starts it
 # in a SketchUp that is already open. Loading it again restarts it with the new code; MrdayBridge.stop turns it off.
 #
-# Contract, the same for every Mr. Day One app bridge (app-scripting/SKILL.md):
+# Contract, the same for every OpenLumind app bridge (app-scripting/SKILL.md):
 #   HTTP on 127.0.0.1:47621 only. Every request carries the header line stored in ~/.mrdayone/app-bridges/auth-header
 #   (created here on first start, readable by this user only); curl sends it with -H @file so the token is never on a
 #   command line. Requests from a browser page (Origin / Sec-Fetch-*) or for another Host are refused.
@@ -254,7 +254,7 @@ module MrdayBridge
     def run(code, query)
       model = Sketchup.active_model
       undo = model && query['undo'] != '0'
-      label = query['name'].to_s.empty? ? 'Mr. Day One' : query['name']
+      label = query['name'].to_s.empty? ? 'OpenLumind' : query['name']
       out = StringIO.new
       old_out = $stdout
       old_err = $stderr

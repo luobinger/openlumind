@@ -1,11 +1,11 @@
 {
   "version": 3,
-  "core": ["system_invariants", "agent_core", "truth_core", "answer_core"],
+  "core": ["system_invariants", "agent_core", "memory", "truth_core", "answer_core"],
   "modes": {
     "chat": ["system_invariants", "chat", "truth_core", "truth_sources", "no_flattery", "answer_core", "voice"],
-    "plan": ["system_invariants", "plan", "tool_batching", "truth_core", "truth_sources", "no_flattery", "answer_core", "answer_professional"],
-    "explorer": ["system_invariants", "explorer", "tool_batching", "truth_core", "no_flattery", "answer_core", "answer_professional"],
-    "reviewer": ["system_invariants", "reviewer", "defect_hunting", "tool_batching", "truth_core", "no_flattery", "answer_core"]
+    "plan": ["system_invariants", "memory", "plan", "tool_batching", "truth_core", "truth_sources", "no_flattery", "answer_core", "answer_professional"],
+    "explorer": ["system_invariants", "memory", "explorer", "tool_batching", "truth_core", "no_flattery", "answer_core", "answer_professional"],
+    "reviewer": ["system_invariants", "memory", "reviewer", "defect_hunting", "tool_batching", "truth_core", "no_flattery", "answer_core"]
   },
   "modules": [
     {

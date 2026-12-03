@@ -3,7 +3,7 @@
   "name": "TODO Highlight",
   "version": "1.0.0",
   "description": "Highlights TODO, FIXME, HACK, BUG, and NOTE comments in your code with distinct colors.",
-  "author": "Mr. Day One",
+  "author": "OpenLumind",
   "main": "index.js",
   "permissions": ["editor"],
   "contributes": {

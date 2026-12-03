@@ -1480,7 +1480,7 @@ const REMOTE_HANDSHAKE_SECS: u64 = 180;
 /// 一份泄漏面。为了两个整数让每个 GUI 用户在第一次连 MCP 时多等最多 4 秒，绝大多数人还
 /// 根本没设过这两个变量，这笔账不划算。
 ///
-/// 也没有落到 `~/.mrdayone/mcp.json` 里：面板保存走的是"从投影重建整份文档"那条路
+/// 也没有落到 `~/.openlumind/mcp.json` 里：面板保存走的是"从投影重建整份文档"那条路
 /// （见 `save_user_config_at`），投影里没有的键会被静默删掉——用户在面板里改一次服务，
 /// 手写的超时就没了。真要做成配置项，得连读写投影一起改，不是加一个键的事。
 fn env_timeout_secs(name: &str) -> Option<u64> {
@@ -2412,7 +2412,7 @@ async fn pending_auth_at(key: SessionKey) -> Result<bool, String> {
 // 项目，你配好的服务、连同填进去的 API Key 全都不在了，得从头再配一遍；没打开文件夹的
 // 时候更是一个 MCP 都用不了。那不叫"能用"。
 //
-// 用户级配置放在 `~/.mrdayone/mcp.json`，配一次到处都在。这里必须走**独立的
+// 用户级配置放在 `~/.openlumind/mcp.json`，配一次到处都在。这里必须走**独立的
 // Tauri 命令**而不是复用 `write_text_file_if_unchanged`：那条路的
 // `require_inside_workspace(path, true)` 会明确拒绝"在 HOME 底下但不在已打开工作区
 // 里"的写入（正是它挡住了 ~/.ssh、~/.bashrc），不该为了这一个文件把那道墙挖开。
@@ -2599,7 +2599,7 @@ fn own_user_config(path: &std::path::Path) -> McpUserConfig {
     }
 }
 
-/// 用户级 MCP 配置：本 IDE 自己的 `~/.mrdayone/mcp.json`，**只有这一份**。
+/// 用户级 MCP 配置：本 IDE 自己的 `~/.openlumind/mcp.json`，**只有这一份**。
 ///
 /// 这里曾经还会去读 Claude Code / Cursor / Codex / Claude Desktop 的全局配置，把它们的
 /// 服务一并合进来。按用户要求去掉了：别的客户端的配置文件不是他的目录，不该在这个 IDE
@@ -2611,7 +2611,7 @@ pub fn mcp_user_config() -> Result<McpUserConfig, String> {
     Ok(own_user_config(&user_config_path()?))
 }
 
-/// 覆盖写 `~/.mrdayone/mcp.json`，返回它的绝对路径。
+/// 覆盖写 `~/.openlumind/mcp.json`，返回它的绝对路径。
 ///
 /// 权限收到 0600（目录 0700）：这个文件里会有 API Key。先写临时文件再 rename，
 /// 断电或者写到一半崩了不会留下半截 JSON 把所有 MCP 服务一起带走。
@@ -2685,7 +2685,7 @@ fn save_user_config_at(path: &std::path::Path, text: &str, force: bool) -> Resul
 // 「我一律用 pnpm」「回答用中文」「别写没要求的测试」这类跟着人走、不跟着项目走的要求，
 // 以前只能每个项目重写一遍，或者每轮对话重复一次。
 //
-// 放在 `~/.mrdayone/rules.md`，和 mcp.json 同一个目录。走独立命令而不是
+// 放在 `~/.openlumind/rules.md`，和 mcp.json 同一个目录。走独立命令而不是
 // write_text_file_if_unchanged 的理由和那边一样：那条路的 require_inside_workspace
 // 明确拒绝"在 HOME 底下但不在已打开工作区里"的写入，不该为一个文件把那道墙挖开。
 /// 用户自己写、每轮都要发给模型的两份文档。
@@ -2713,7 +2713,7 @@ fn user_doc_path(kind: &str) -> Result<std::path::PathBuf, String> {
 /// 这两份是"自带的"文档：用户从菜单点进去，是在编辑器里打开一个标签页，所以它必须是磁盘上
 /// 真实存在的文件，而不是一个概念。默认空白——内容全由用户自己写。
 ///
-/// 它们住在 `~/.mrdayone/` 而**不在 app 包里**，所以升级、重装、换版本都碰不到它们；
+/// 它们住在 `~/.openlumind/` 而**不在 app 包里**，所以升级、重装、换版本都碰不到它们；
 /// 用户写进去的东西不会被更新覆盖掉。
 #[tauri::command]
 pub fn user_rules_read(kind: Option<String>) -> Result<Value, String> {
@@ -2770,9 +2770,75 @@ fn write_user_doc(kind: &str, text: &str) -> Result<String, String> {
     Ok(path.to_string_lossy().into_owned())
 }
 
+// ── 个人记忆索引：每轮常驻的跨项目长期记忆 ──────────────────────────────────
+//
+// 全局记忆本身是按当前问题检索注入的（_kgRetrieveBlock）：这一轮没碰到它，它就不在
+// 上下文里。用户要的「常驻个人记忆索引」是另一件事——一句话一条，每轮都在，模型不必
+// 先检索就知道这个人是谁、在意什么、以前踩过什么坑。
+//
+// 放在 `~/.openlumind/memory/MEMORY.md`，和 rules.md 同一层：用户能直接打开改，
+// 升级、重装、换版本都碰不到它。写入走独立窄命令，理由和 rules.md 一样——HOME 底下
+// 的路径不交给通用写入那条路。
+const MAX_GLOBAL_MEMORY_BYTES: usize = 64 * 1024;
+
+fn global_memory_path() -> Result<std::path::PathBuf, String> {
+    Ok(app_dir()?.join("memory").join("MEMORY.md"))
+}
+
+/// 读个人记忆索引。文件不在就先建一个空的——它是编辑器里能打开的真实文件。
+#[tauri::command]
+pub fn global_memory_read() -> Result<Value, String> {
+    let path = global_memory_path()?;
+    if !path.exists() {
+        write_global_memory("")?;
+    }
+    let text = read_capped(&path).unwrap_or_default();
+    Ok(json!({ "path": path.to_string_lossy(), "text": text }))
+}
+
+/// 覆盖写索引。空内容等于留一个空文件（不是删除），和用户文档同一套约定。
+#[tauri::command]
+pub fn global_memory_save(text: String) -> Result<String, String> {
+    if text.len() > MAX_GLOBAL_MEMORY_BYTES {
+        return Err(format!(
+            "个人记忆索引太长（{} 字节，上限 {}）。这段内容每一轮对话都会发给模型。",
+            text.len(),
+            MAX_GLOBAL_MEMORY_BYTES
+        ));
+    }
+    write_global_memory(&text)
+}
+
+fn write_global_memory(text: &str) -> Result<String, String> {
+    let path = global_memory_path()?;
+    let dir = path
+        .parent()
+        .ok_or_else(|| "无法确定记忆目录".to_string())?
+        .to_path_buf();
+    std::fs::create_dir_all(&dir).map_err(|e| format!("无法创建 {}：{e}", dir.display()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
+    }
+    let temp = dir.join("MEMORY.md.tmp");
+    std::fs::write(&temp, text.as_bytes()).map_err(|e| format!("写入失败：{e}"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&temp, std::fs::Permissions::from_mode(0o600))
+            .map_err(|e| format!("无法收紧 {} 的权限：{e}", temp.display()))?;
+    }
+    std::fs::rename(&temp, &path).map_err(|e| {
+        let _ = std::fs::remove_file(&temp);
+        format!("无法保存 {}：{e}", path.display())
+    })?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
 // ── 用户级（跨项目）技能库 ────────────────────────────────────────────────────
 //
-// 技能是**跨项目复用的能力**，唯一的存放处是 `~/.mrdayone/skills/<名字>/`。项目里的
+// 技能是**跨项目复用的能力**，唯一的存放处是 `~/.openlumind/skills/<名字>/`。项目里的
 // `.mrdayone/` 装的是这个项目的记忆（memory.md），不装技能——同一个技能装进"当时打开的
 // 那个项目"，换个项目就整批消失，那正是用户报的"装完无法使用"。
 //
@@ -3539,7 +3605,7 @@ mod tests {
         assert!(ok.ends_with("scripts/build.py"), "{}", ok.display());
     }
 
-    /// 技能库整条往返：目录不存在时自己建、写进去、删掉。用户环境里 `~/.mrdayone/skills`
+    /// 技能库整条往返：目录不存在时自己建、写进去、删掉。用户环境里 `~/.openlumind/skills`
     /// 至今是空的（其实压根不存在），因为以前**没有任何入口往那儿写**——这条钉住入口在。
     #[test]
     fn the_skills_library_creates_its_own_directory_and_round_trips() {

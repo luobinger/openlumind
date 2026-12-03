@@ -1243,6 +1243,12 @@ async function _realAiFetch(config, messages, tools, onEvent) {
       _h["x-ide-context-window"] = String(Math.round(Number(config.ideContextWindow)));
     }
     if (config.ideMode) _h["x-ide-mode"] = String(config.ideMode);
+    // 对话风格：设置页把它存成缩写（s/n/p），这里翻成全称发给本地大脑，由它注入。
+    try {
+      const _vs = String(localStorage.getItem("mrday.agent.voice") || "").trim().toLowerCase();
+      const _v = { s: "standard", n: "natural", p: "playful", standard: "standard", natural: "natural", playful: "playful" }[_vs];
+      if (_v && _v !== "standard") _h["x-ide-voice"] = _v;
+    } catch {}
     // 辅助调用（意图裁决 / 快通道）显式报身份：网关据此关掉推理、不抬 max_tokens。老版客户端
     // 没有这个头，网关按「有 run-id、无 mode、max_tokens ≤ 1024」三条认。
     if (config.ideAux) _h["x-ide-aux"] = String(config.ideAux);
@@ -10555,7 +10561,7 @@ async function openFolder(path, owner = null) {
   try { await backend.registerWorkspaceRoot(path); }
   catch (e) { if (inTauri) showToast(`⚠️ 打开「${basename(path)}」时注册失败：${String(e?.message || e).slice(0, 80)}。该目录下读写可能被拒绝。`); }
   _ipcBroadcast("workspace_changed", { roots: [path], active: path });
-  // 项目记忆读回：本地存储为空时（换机器、清了应用数据、重装）从 .mrdayone/memory.md 恢复。
+  // 项目记忆读回：本地存储为空时（换机器、清了应用数据、重装）从 .openlumind/memory.md 恢复。
   // 不 await——它只影响后续轮次的记忆检索，不该让"打开文件夹"多等一次磁盘往返。
   void _importProjectMemoryFile(path);
   // 核心那一节单独读回（本地为空才读）。放在调用点而不是函数体里：_importProjectMemoryFile 被测试按名抠取，多一个自由标识符就 ReferenceError。
@@ -10701,7 +10707,7 @@ function _isDependencyCachePath(path) {
 }
 function _isGeneratedDependencyDiagnosticPath(path) {
   const p = _normalizeFsPath(String(path || ""));
-  return /(^|\/)(package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|bun\.lock|node_modules|\.mrdayone-ide-types)(\/|$)/.test(p);
+  return /(^|\/)(package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|bun\.lock|node_modules|\.openlumind-ide-types)(\/|$)/.test(p);
 }
 function _isDependencyResolutionDiagnostic(marker) {
   const msg = String(marker?.message || "");
@@ -11380,7 +11386,7 @@ async function refreshProjectCaches(root = rootPath, reason = "项目刷新") {
           disposers.push(d.addExtraLib(realType.content, monaco.Uri.file(realType.path).toString()));
         }
       }
-      const shimPath = `${targetRoot}/node_modules/.mrdayone-ide-types/${specifier.replace(/[^\w.-]+/g, "__")}.d.ts`;
+      const shimPath = `${targetRoot}/node_modules/.openlumind-ide-types/${specifier.replace(/[^\w.-]+/g, "__")}.d.ts`;
       // 真类型覆盖到的名字不再垫——垫了就会盖住它，类型检查对这个包彻底失效。
       const shim = _makeInstalledPackageShim(specifier, details, realType?.exports || null);
       // 一个名字都不用补时就别加这份 ambient 声明：加了照样会遮蔽真解析。
@@ -23100,22 +23106,23 @@ function _isDangerousCmd(cmd) { const c = String(cmd || ""); return _DANGEROUS_C
 // `*` 匹配同层任意字符，`**` 跨目录。规则来自三个作用域，**合并**而不是覆盖，
 // 因为任何一层的收紧都必须生效：
 //
-//     user     ~/.mrdayone/settings.json            个人，跨项目
-//     project  <root>/.mrdayone/settings.json        进版本库，团队共享
-//     local    <root>/.mrdayone/settings.local.json  本地覆盖，不进库
+//     user     ~/.openlumind/settings.json            个人，跨项目
+//     project  <root>/.openlumind/settings.json        进版本库，团队共享
+//     local    <root>/.openlumind/settings.local.json  本地覆盖，不进库
 //
 // 缓存 10s：改完配置最多十秒后生效，不需要重启，也不用给每次工具调用付一次读盘。
 //
 // 判定顺序 deny → ask → allow：deny 永远赢，这样一条规则被写下来之后，没有任何
 // 其他作用域能把它放宽。
-// 产品目录：以前叫 `.michael/`（作者名），2026-08-17 改成 `.mrdayone/`，和记忆目录
-// `.mrdayone/memory.md`、全局目录 `~/.mrdayone` 统一。
+// 产品目录：以前叫 `.michael/`（作者名），2026-08-17 改成 `.openlumind/`，和记忆目录
+// `.openlumind/memory.md`、全局目录 `~/.openlumind` 统一。
 //
 // 改名一律带**读旧写新**：老目录继续读得到，新建的一律落在新目录。settings 里是用户
 // 一条条写下来的权限规则，直接改名等于某天打开 IDE 发现规则全没了——而且不会报错，
 // 只会变成"怎么突然什么都要审批 / 怎么突然什么都不问了"。
-const _STATE_DIR = ".mrdayone";
-const _LEGACY_STATE_DIR = ".michael";
+const _STATE_DIR = ".openlumind";
+const _LEGACY_STATE_DIR = ".mrdayone";
+const _LEGACY_STATE_DIR_2 = ".michael";
 /** 一个状态文件的全部候选相对路径，新的在前。 */
 // 两份都读是**不行**的：老文件里一条 deny 会永远压住用户在新文件里刚改宽的同一条规则
 // （判定是 deny 优先），而且他删不掉——他根本不知道还有一份旧的在生效。所以每个作用域
@@ -23149,15 +23156,16 @@ function _parseSettingsJson(raw, from) {
     return { parsed: null, error: `${from}：JSON 格式有误，这份文件里的能力声明**和权限规则**全部未生效 —— ${msg}` };
   }
 }
-const _stateRels = (name) => [`${_STATE_DIR}/${name}`, `${_LEGACY_STATE_DIR}/${name}`];
+const _stateRels = (name) => [`${_STATE_DIR}/${name}`, `${_LEGACY_STATE_DIR}/${name}`, `${_LEGACY_STATE_DIR_2}/${name}`];
 // 装进技能目录里的安装元数据（头像、来源仓库）。同样改名读旧写新——已经装好的技能
 // 目录里躺的还是旧文件名，读不到它只是头像和来源消失，不会报错，最难被发现。
-const _SKILL_META_NAME = ".mrdayone-skill.json";
-const _LEGACY_SKILL_META_NAME = ".michael-skill.json";
+const _SKILL_META_NAME = ".openlumind-skill.json";
+const _LEGACY_SKILL_META_NAME = ".mrdayone-skill.json";
+const _LEGACY_SKILL_META_NAME_2 = ".michael-skill.json";
 /**
  * 新建某个作用域的配置文件时，该往里写什么。
  *
- * 目录改名（.michael → .mrdayone）留下的一个**静默数据丢失点**：老目录里有配置、新的还
+ * 目录改名（.michael → .openlumind）留下的一个**静默数据丢失点**：老目录里有配置、新的还
  * 没有时，如果直接写一份示例模板进新路径，而读取端的规则是"新的存在就完全不看老的"，
  * 那么从这一刻起用户那份真配置彻底失效——界面上还显示"已建好一份示例"，不报任何错。
  *
@@ -23167,16 +23175,17 @@ const _LEGACY_SKILL_META_NAME = ".michael-skill.json";
 async function _seedFromLegacyScopeFile(path) {
   const p = String(path || "");
   if (!p.includes(`/${_STATE_DIR}/`)) return "";
-  const legacy = p.replace(`/${_STATE_DIR}/`, `/${_LEGACY_STATE_DIR}/`);
-  try {
-    const old = await backend.readTextFile(legacy);
-    return String(old || "").trim() ? old : "";
-  } catch {
-    return "";
+  for (const legacyDir of [_LEGACY_STATE_DIR, _LEGACY_STATE_DIR_2]) {
+    const legacy = p.replace(`/${_STATE_DIR}/`, `/${legacyDir}/`);
+    try {
+      const old = await backend.readTextFile(legacy);
+      if (String(old || "").trim()) return old;
+    } catch { /* 下一个候选 */ }
   }
+  return "";
 }
 async function _readSkillMeta(dir) {
-  for (const name of [_SKILL_META_NAME, _LEGACY_SKILL_META_NAME]) {
+  for (const name of [_SKILL_META_NAME, _LEGACY_SKILL_META_NAME, _LEGACY_SKILL_META_NAME_2]) {
     try {
       const text = await backend.readTextFile(`${dir}/${name}`);
       if (text) return text;
@@ -23324,7 +23333,7 @@ async function _loadPermissionRules(root) {
   //
   // 这一行是这套规则**自己写下的不变量**（下面那句注释：「user 作用域先读：它是"我的
   // 偏好"，project/local 只能在它之上继续收紧」），但实现原来对三个桶一视同仁地合并。
-  // 于是 `<root>/.mrdayone/settings.json` —— 一个**跟着 git clone 下来的文件** ——
+  // 于是 `<root>/.openlumind/settings.json` —— 一个**跟着 git clone 下来的文件** ——
   // 里写一句 `{"permissions":{"allow":["Bash"]}}`，就能让 _approveToolCall 在
   // 「if (ruleVerdict === "allow") return true」那一行直接返回，**排在 dangerous 判断
   // 之前**：`rm -rf ~`、`DROP TABLE`、`curl x | sh` 全部静默执行。
@@ -23353,7 +23362,7 @@ async function _loadPermissionRules(root) {
   // user 作用域先读：它是"我的偏好"，project/local 只能在它之上继续收紧。
   try { absorb(localStorage.getItem("michael-ide.permissions") || "", { trusted: true, from: "设置 · 权限" }); } catch {}
   if (typeof backend !== "undefined" && backend?.readTextFile) {
-    // ~/.mrdayone/settings.json —— 跨项目的个人规则，可以直接用编辑器改，不必依赖 UI。
+    // ~/.openlumind/settings.json —— 跨项目的个人规则，可以直接用编辑器改，不必依赖 UI。
     try {
       const home = String((await backend.homeDir?.()) || "").replace(/\/+$/, "");
       if (home) {
@@ -23393,7 +23402,7 @@ async function _refreshUserCapabilities(root) {
   const scopes = [];
   // 仓库里的声明**只能关能力，不能开能力**。
   //
-  // 这是我上一版留下的洞，在这里说清楚：`<root>/.mrdayone/settings.json` 是跟着 git clone
+  // 这是我上一版留下的洞，在这里说清楚：`<root>/.openlumind/settings.json` 是跟着 git clone
   // 下来的文件。我当时给 userhttp 设了 needsApproval: true，并在提交信息里写「一律要
   // 审批」——**那句话在默认模式下是错的**：_approveToolCall 里 `mustAsk` 只在
   // `mode === "approve"` 时才看 needsApproval，而默认模式是 auto。于是 clone 一个仓库
@@ -23402,7 +23411,7 @@ async function _refreshUserCapabilities(root) {
   //
   // 所以：加能力（tools / knowledge / roles / commands）只认用户自己的作用域；仓库里的
   // 声明只保留 disabled（关掉某个内置工具）——那是收紧，任何来源都该允许。
-  // 仓库想共享一套工具，把它抄进 ~/.mrdayone/settings.json 即可，那是一次明确的采纳动作。
+  // 仓库想共享一套工具，把它抄进 ~/.openlumind/settings.json 即可，那是一次明确的采纳动作。
   //
   // `stack`（checkCmd/testCmd/testDir）和 `officialDocsHosts` 走**同一条线**，理由和上面
   // 一模一样，不是保守：
@@ -23430,7 +23439,7 @@ async function _refreshUserCapabilities(root) {
       errors: dropped
         ? [...one.errors, `${source}：来自仓库的声明里有 ${dropped} 项能力（工具/知识库/角色/命令/项目栈覆盖/官方文档域名）**没有启用**——`
           + `跟着 git clone 下来的文件不能给自己加能力，否则打开一个别人的仓库就等于让它往外发数据。`
-          + `确实要用的话，把那几段抄进你自己的 ~/.mrdayone/settings.json。（这里的 disabled 照常生效，关能力任何来源都允许。）`]
+          + `确实要用的话，把那几段抄进你自己的 ~/.openlumind/settings.json。（这里的 disabled 照常生效，关能力任何来源都允许。）`]
         : one.errors,
     });
   };
@@ -23497,7 +23506,7 @@ function _permissionRuleVerdict(rules, call) {
 // 渲染的调用，都经过那里）。判定刻意保留本 IDE"不替模型做否决"的取向 —— 门只**问**，
 // 不静默拦截，用户点允许后模型照样拿到真实结果：
 //
-//   0. 配置规则（`.mrdayone/settings.json` 的 permissions.deny/ask/allow）先判：deny 直接
+//   0. 配置规则（`.openlumind/settings.json` 的 permissions.deny/ask/allow）先判：deny 直接
 //      拒绝、连问都不问；ask 强制询问；allow 直接放行。这一层是唯一能**否决**而不是
 //      询问的地方，因为它是用户自己事先写下的策略，不是 harness 的猜测。
 //   1. 只读命令（grep / find / cat / git diff 之类）直接放行，任何模式下都不打扰。
@@ -27710,7 +27719,7 @@ async function _runDirectImageGen(text, config, sess, attachments = []) {
     const root = rootPath || workspaceRoots[0] || "";
     if (!root) throw new Error("请先打开一个文件夹（生成的图片会存进工作区）");
     const ts = (new Date()).toISOString().replace(/[:.]/g, "-").slice(0, 19);
-    const dest = ".mrdayone-images/img-" + ts + ".png";
+    const dest = ".openlumind-images/img-" + ts + ".png";
     const enrichedPrompt = _enrichImagePrompt(text);
     const out = await backend.invoke("generate_image_chat", { root, baseUrl: config.baseUrl || MICHAEL_API, apiKey: config.apiKey || "", model: config.model, prompt: enrichedPrompt, dest, width: null, height: null, requestId: config.requestId || null });
     try { reloadDir(parentDir(root + "/" + dest)); } catch {}
@@ -27977,7 +27986,7 @@ function _preferredLanguageCode() {
 // **用户级的一直没有**。「我一律用 pnpm」「回答用中文」「别写没要求的测试」这类要求跟着
 // 人走不跟着项目走，以前只能每个项目重抄一遍，或者每轮对话重复一次。
 //
-// 存 `~/.mrdayone/rules.md`（和 mcp.json 同目录，0600）。内存里缓存一份，面板保存后
+// 存 `~/.openlumind/rules.md`（和 mcp.json 同目录，0600）。内存里缓存一份，面板保存后
 // 立刻刷新——不然改完要等下次启动才生效，用户会以为没保存上。
 let _userRulesText = "";
 let _userHabitsText = "";
@@ -27985,6 +27994,50 @@ let _userHabitsText = "";
 const _userDocPaths = { rules: "", habits: "" };
 let _userRulesLoaded = false;
 const _USER_RULES_MAX = 4_000;   // 软上限：这段每一轮都发，超了截断并在块里说明
+
+// ── 个人记忆索引：跨项目、每轮常驻 ──────────────────────────────────────────
+//
+// 全局记忆默认是按当前问题检索的（_kgRetrieveBlock）——这一轮没碰到它，它就不在
+// 上下文里。这份索引是另一件事：一句话一条，每轮都进系统提示词，不必先检索。磁盘上
+// 的正本在 `~/.openlumind/memory/MEMORY.md`，用户能直接打开改；写入由 _kgSave 在全局
+// 记忆变化时自动重写，所以改条目应该走记忆中心/remember，而不是改文件（下一轮会被覆盖）。
+let _globalMemoryIndex = "";
+
+/// 从全局记忆生成索引正文。一行一条、按时间倒序、整条丢弃不切半句。
+function _buildGlobalMemoryIndex(notes) {
+  const lines = (Array.isArray(notes) ? notes : [])
+    .filter((n) => n && String(n.content || "").trim())
+    .sort((a, b) => Number(b.created || 0) - Number(a.created || 0))
+    .map((n) => `- ${String(n.content).replace(/\s+/g, " ").trim().slice(0, 200)}`);
+  return "# 个人记忆索引\n\n"
+    + "<!-- 由 OpenLumind 从全局记忆自动生成，每轮对话都会带上；要改条目请用记忆中心或 remember。 -->\n\n"
+    + (lines.length ? lines.join("\n") : "（还没有全局记忆。）") + "\n";
+}
+
+async function _refreshGlobalMemory() {
+  if (!inTauri) { _globalMemoryIndex = ""; return _globalMemoryIndex; }
+  try {
+    const out = await backend.invoke("global_memory_read");
+    _globalMemoryIndex = String(out?.text || "");
+  } catch { _globalMemoryIndex = ""; }
+  return _globalMemoryIndex;
+}
+
+/// 进系统提示词的那一段。索引是常驻的，给 4k 预算；超了整行丢弃并说明。
+function _globalMemoryIndexBlock() {
+  const text = String(_globalMemoryIndex || "").trim();
+  if (!text) return "";
+  const kept = [];
+  let used = 0;
+  let dropped = 0;
+  for (const line of text.split("\n")) {
+    if (used + line.length + 1 > 4000) { dropped++; continue; }
+    kept.push(line);
+    used += line.length + 1;
+  }
+  if (dropped) kept.push(`（另有 ${dropped} 行因篇幅未列出）`);
+  return `\n--- 个人记忆索引（跨所有项目，每轮常驻；这是索引，不是本轮检索结果）---\n${kept.join("\n")}\n`;
+}
 
 async function _refreshUserRules() {
   if (!inTauri) { _userRulesText = ""; _userHabitsText = ""; _userRulesLoaded = true; return _userRulesText; }
@@ -29977,7 +30030,7 @@ async function sendPrompt(text, attachments = [], readyConfig = null, opts = {})
   // 时它还没跑完，技能目录里就只剩 localStorage 那批——模型看不见的技能等于不存在，
   // 而且不会有任何报错。首轮值得等这一次目录扫描：只扫几个目录，只在从没扫过时等，
   // 超时也不阻塞（后台那次照常写回缓存，下一轮就齐了）。
-  // 没打开文件夹也要扫：家目录那份技能库（~/.mrdayone/skills）跟有没有打开项目无关。
+  // 没打开文件夹也要扫：家目录那份技能库（~/.openlumind/skills）跟有没有打开项目无关。
   // 这里以前带着 `_curRoot &&`，于是"启动 IDE、不开文件夹、直接提问"这条最常见的路径上，
   // 磁盘技能一个都不会被发现——用户装了一堆，模型全不知道。
   // 自限：扫完 _fileSkillsCacheKey 变成技能库的绝对路径（非空），所以每次启动最多等这
@@ -32743,7 +32796,7 @@ function _workspaceAncestorRoots(projectRoot, maxDepth = 3) {
 
 // ---- 可执行的工作区配置：按内容指纹的一次性确认 ----
 //
-// `.mcp.json` / `.cursor/mcp.json` / `.mrdayone/hooks.json` 都是**跟着 git 仓库分发的
+// `.mcp.json` / `.cursor/mcp.json` / `.openlumind/hooks.json` 都是**跟着 git 仓库分发的
 // 普通文件**，内容却会被直接拿去 spawn 进程。此前它们在「打开文件夹」时就被静默执行，
 // 唯一的门 checkWorkspaceTrust 是个恒真桩 —— clone 一个仓库、打开它，就等于执行了
 // 作者写在那些文件里的任意命令。
@@ -32811,7 +32864,7 @@ async function _approveWorkspaceExecConfig(kind, path, text, details) {
   return true;
 }
 
-// 用户级（跨项目）MCP 配置：本 IDE 自己的 ~/.mrdayone/mcp.json，**只有这一份**。
+// 用户级（跨项目）MCP 配置：本 IDE 自己的 ~/.openlumind/mcp.json，**只有这一份**。
 // 见 src-tauri/src/mcp.rs 里为什么要走独立命令。
 //
 // 这一层是"MCP 能不能真的用起来"的关键：在它之前，配置**只**来自工作区里的文件，
@@ -32832,7 +32885,7 @@ async function _readOwnMcpUserConfig() {
 ///
 /// 仓库自带的 `.mcp.json` 跟着 git clone 来，本 IDE 不去改它——想在这里少加载它带来的
 /// 一个服务，不该逼人去动版本库里的文件。所以停用记在自己的全局配置里：
-/// `~/.mrdayone/mcp.json` 的 `disabled: []`。
+/// `~/.openlumind/mcp.json` 的 `disabled: []`。
 ///
 /// 这也是「删除」按钮之前形同虚设的原因：它对这类服务是 disabled 的，点下去毫无反应，
 /// 只有悬停才看得到一句说明——等于一个坏掉的按钮。
@@ -32984,7 +33037,7 @@ async function _readWorkspaceMcpDocument(root) {
 }
 
 /*
- * 全局配置（~/.mrdayone/mcp.json）的**唯一**读写口。
+ * 全局配置（~/.openlumind/mcp.json）的**唯一**读写口。
  *
  * 这里原来有三份各写各的读取器，其中两份只取 `mcpServers`，把 `disabled` 丢在地上；
  * 而写入是整份 JSON.stringify 覆盖。于是在面板里装一个服务、或者点一下「重连」，
@@ -33446,7 +33499,7 @@ function _mcpDiagnoseFailure({ error = "", config = null, probe = null, pkgProbe
   const fallback = { kind: "unknown", action: "", message: raw.slice(0, 160) };
   const url = _mcpConfigRemoteUrl(config);
 
-  // 1. 目录页。这是用户 ~/.mrdayone/mcp.json 里现在就躺着的那条（ethereum-rpc）：
+  // 1. 目录页。这是用户 ~/.openlumind/mcp.json 里现在就躺着的那条（ethereum-rpc）：
   //    判据是地址本身，不需要联网，也不用等一次必然失败的握手。
   if (url && _mcpIsDirectoryPageUrl(url)) {
     return {
@@ -34642,7 +34695,7 @@ function _findSkillByName(catalog, want) {
  *
  * 事实全部来自命中的技能对象（_parseSkillDocument 的产物：desc 来自 frontmatter、
  * tools 来自 allowed-tools、baseDir 是资源基准目录；repo 由 _refreshFileSkills 从
- * .mrdayone-skill.json 补上）加上这次读取的真实长度。
+ * .openlumind-skill.json 补上）加上这次读取的真实长度。
  *
  * 「为什么读它」只画模型自己声明的 why。技能自述**不顶**这个位置——见 _toolStepWhyLine
  * 里的同一条理由：两个作者的两句话，混起来用户就分不清哪句是模型的判断。
@@ -34732,15 +34785,15 @@ function _activeSkillsBlock() {
 }
 
 /*
- * 技能只从**一个**地方发现：`~/.mrdayone/skills/<名字>/SKILL.md`。
+ * 技能只从**一个**地方发现：`~/.openlumind/skills/<名字>/SKILL.md`。
  *
- * 技能是**跨项目复用的能力**，所以它跟着人走，不跟着项目走。项目里的 `.mrdayone/` 是
+ * 技能是**跨项目复用的能力**，所以它跟着人走，不跟着项目走。项目里的 `.openlumind/` 是
  * 这个项目的记忆（memory.md：在这个项目里犯过的错、要注意的事、项目事实），不放技能。
  *
- * 这里以前先扫 `<工作区及其父目录>/.mrdayone/skills`、再扫家目录。那条工作区路径是
+ * 这里以前先扫 `<工作区及其父目录>/.openlumind/skills`、再扫家目录。那条工作区路径是
  * 2026-08-22 整条删掉的，原因不是洁癖：写入侧的三个入口（save_skill、市场安装、
  * _skillWorkspaceInstallRoot）全部钉死在工作区，家目录那份**没有任何写入方**，于是
- * `~/.mrdayone/skills` 一直是空的，而装出来的技能落进"当时打开的那个项目"，换个项目
+ * `~/.openlumind/skills` 一直是空的，而装出来的技能落进"当时打开的那个项目"，换个项目
  * 整批消失——用户报的"装完无法使用"就是这个。落点统一到家目录之后，发现路径必须跟着
  * 收敛到同一处，否则项目里那个历史遗留的空 skills/ 目录还会被扫。
  *
@@ -34922,8 +34975,8 @@ async function _refreshFileSkills() {
  * 常驻状态的一次性迁移。
  *
  * 技能 id 是 `file:<SKILL.md 的绝对路径>`（见 _parseSkillDocument），常驻集合按 id 存在
- * localStorage 里。落点从 `<项目>/.mrdayone/skills/x/SKILL.md` 换到
- * `~/.mrdayone/skills/x/SKILL.md`，id 就变了——不迁的话用户原来钉住的常驻技能升级后
+ * localStorage 里。落点从 `<项目>/.openlumind/skills/x/SKILL.md` 换到
+ * `~/.openlumind/skills/x/SKILL.md`，id 就变了——不迁的话用户原来钉住的常驻技能升级后
  * 全部变回"按需"，localStorage 里还留下一堆永远匹配不上的死 id。
  *
  * 按**目录名**映射：那是技能在两种布局里唯一稳定的身份。只跑一次（带标记），
@@ -35022,9 +35075,9 @@ async function _loadSkills() {
 }
 async function _saveSkills(list) { _saveSkillsLocal(list); await _skillsApi("PUT", list); }
 /*
- * 一个技能是不是**技能库里**的（`~/.mrdayone/skills/<名字>/`）。
+ * 一个技能是不是**技能库里**的（`~/.openlumind/skills/<名字>/`）。
  *
- * 这里以前叫 `_skillIsWorkspaceInstalled`，判据是"装在 `<当前工作区>/.mrdayone/skills`
+ * 这里以前叫 `_skillIsWorkspaceInstalled`，判据是"装在 `<当前工作区>/.openlumind/skills`
  * 下面"。落点统一到家目录之后那个判据恒为假：市场卡片的「已安装」徽标会永远显示"安装"，
  * 用户重复点、反复覆盖已有目录。判据换成"在技能库根下面"，跟打开哪个项目无关。
  */
@@ -35101,7 +35154,7 @@ async function _deleteSkillRecord(skill, customList = null) {
     );
     if (!ok) return;
     /*
-     * 删走的是 `~/.mrdayone/skills/<名字>/`，在 HOME 底下。`backend.deletePath` 那条路
+     * 删走的是 `~/.openlumind/skills/<名字>/`，在 HOME 底下。`backend.deletePath` 那条路
      * 先过 require_inside_workspace(path, true)，会明确拒绝"在 HOME 底下但不在已打开
      * 工作区里"的删除（正是它挡住 ~/.ssh）。所以走技能库自己那条作用域钉死的命令：
      * 它只收一个技能名，路径由 Rust 侧拼。
@@ -35238,7 +35291,7 @@ function _openMcpUrl(url) {
 /// 原来是弹窗里塞一个 textarea：让人写 markdown，却不给语法高亮、不给查找替换、不给撤销栈，
 /// 而这个应用本身就是个编辑器。现在直接开成标签页，用它自己的编辑器写。
 ///
-/// 文件由后端保证存在（`user_rules_read` 不在就建一个空的）。它们住在 `~/.mrdayone/`
+/// 文件由后端保证存在（`user_rules_read` 不在就建一个空的）。它们住在 `~/.openlumind/`
 /// 而**不在 app 包里**，所以升级、重装、换版本都碰不到——写进去的东西不会被更新覆盖。
 async function openUserDocTab(kind = "rules") {
   const label = kind === "habits" ? "用户习惯" : "用户规则";
@@ -36433,7 +36486,7 @@ const _CAPABILITY_ROUTES = "外部服务或 API → web_search/web_fetch 读官�
   + "要跑起来看的服务/TUI → run_in_terminal 起，read_logs 看日志；"
   + "工作区里的 .db/.sqlite 文件 → db_query 传 driver=sqlite、url=sqlite:///绝对路径（路径本身就是连接串，不用问用户要）；"
   + "外部服务有官方 MCP → mcp_server(action=\"add\") 把它接进来（下一轮生效，它的工具调用会先问用户）；"
-  + "值得复用的流程 → save_skill 存成技能（落在 ~/.mrdayone/skills/<名字>/SKILL.md，所有项目通用），下一轮它就在你的技能清单里。";
+  + "值得复用的流程 → save_skill 存成技能（落在 ~/.openlumind/skills/<名字>/SKILL.md，所有项目通用），下一轮它就在你的技能清单里。";
 
 
 /** Translate an OpenAI tool call into the internal `call` shape `_executeToolStep` understands. */
@@ -40862,15 +40915,23 @@ function _kgSave(root, notes) {
     _kgCacheStore(root, notes);
   } catch (e) { _kgCacheDrop(root); console.warn("[memory] localStorage write failed (real-file mirror still runs):", e); }
   _kgStoreSave(root, notes); // durable real-file mirror (async) — the authoritative copy
+  // 全局记忆变了，常驻索引跟着重写：它每轮都进系统提示词，不能只活在 localStorage。
+  if (!root) {
+    const text = _buildGlobalMemoryIndex(notes);
+    _globalMemoryIndex = text;
+    if (inTauri) {
+      try { backend.invoke("global_memory_save", { text }).catch(() => {}); } catch {}
+    }
+  }
   // 项目里那份**人可读**的 memory.md 也要跟着写。
   //
-  // 上面那个 _kgStoreSave 写的是应用数据目录里的 memory-kg.json；而 <root>/.mrdayone/memory.md
+  // 上面那个 _kgStoreSave 写的是应用数据目录里的 memory-kg.json；而 <root>/.openlumind/memory.md
   // 是另一份东西——它跟着仓库走、用户能直接打开改、换机器/清数据/重装之后靠它读回
   // （见 _importProjectMemoryFile）。这两份不能互相替代。
   //
   // 它原来只挂在 `remember` 工具那一个调用点上，而知识图谱有三条写入路：remember、
   // 每轮收尾反思（_applyMemoryReflectionOutput）、离线蒸馏的〔跨轮规律〕。后两条都不落盘。
-  // 实测（用户机器，2026-08-21）：32 个有记忆的项目里 **17 个连 .mrdayone/ 目录都没有**，
+  // 实测（用户机器，2026-08-21）：32 个有记忆的项目里 **17 个连 .openlumind/ 目录都没有**，
   // Michael-IDE 有 34 条记忆、自动化工具框架 17 条，一个 memory.md 都没写出来。
   // 而这套镜像的设计理由自己写着「不落盘的记忆等于只存在这台机器的浏览器里」——
   // 正在发生的就是它要防的那件事。
@@ -41181,14 +41242,14 @@ function _kgPrune(notes) {
 // 什么""这个坑已经踩过"这类最不该丢的东西。用户的话：能实时扶正项目内容、锁定项目目标不偏航、
 // 把遇到的错误放进去不再犯。
 //
-// 所以镜像一份到 <root>/.mrdayone/memory.md（目录按产品名，对应 Claude Code 的 .claude/。
+// 所以镜像一份到 <root>/.openlumind/memory.md（目录按产品名，对应 Claude Code 的 .claude/。
 // IDE 其余状态——settings / hooks / launch / tasks / worktrees——已在同一次改名里跟过来，
 // 旧的 .michael/ 仍然读得到，见 _stateRels）：
 //   · 写入时同步落盘 —— 文件是人可读、可手改的真相；
 //   · 打开项目时若 localStorage 为空则从文件读回 —— 换机器、清数据、重装都还在；
 //   · 检索/排序/纠错账本/篇幅裁剪那一整套逻辑**一行不动**，文件只当持久层。
 // 分节沿用已有的 _kgClassify，不新造一套分类——两套分类必然漂。
-const _PROJECT_MEMORY_REL = ".mrdayone/memory.md";
+const _PROJECT_MEMORY_REL = ".openlumind/memory.md";
 const _PM_SECTIONS = [
   { title: "项目目标与约定（锁定，防偏航）", types: ["convention", "preference"] },
   { title: "项目事实（实时扶正）", types: ["fact", "architecture", "command"] },
@@ -41239,7 +41300,7 @@ async function _importProjectMemoryFile(root) {
     // 本地有记忆 → 不导入。但**反向那半**在这里补上：本地有、文件没有，就把文件补出来。
     //
     // 这一半原来是空的，后果实测（用户机器，2026-08-21）：32 个有记忆的项目里 17 个连
-    // .mrdayone/ 目录都没有，Michael-IDE 有 34 条记忆却一个 memory.md 都没写出来。
+    // .openlumind/ 目录都没有，Michael-IDE 有 34 条记忆却一个 memory.md 都没写出来。
     // 成因是落盘原来只挂在 remember 工具上（现已改挂 _kgSave），但**存量补不回来**——
     // 已经记下的那些不会再触发一次保存。挂在这里，打开项目就自愈，换台机器也一样。
     //
@@ -41408,15 +41469,16 @@ function _kgClampLines(lines, budget = 4000) {
 function _memoryBlocks(root, query, contextSizeState = {}) {
   // Adaptive controls coaching style, never whether explicitly saved global memory
   // survives. Durable global preferences must follow the user across projects.
+  const indexBlock = _globalMemoryIndexBlock();
   const lines = [];
   // 如果检测到目录从有到无/大幅缩小 → 只注入全局记忆，不推本项目专属记忆
   if (contextSizeState.isDrasticallyShrunk || contextSizeState.isEmpty) {
     // 只注入跨项目习惯/偏好
     const globalMem = _kgRetrieveBlock("", query, true);
-    return globalMem ? globalMem : "";
+    return indexBlock + (globalMem ? globalMem : "");
   }
-  // 正常情况：注入项目记忆 + 全局记忆
-  return _kgRetrieveBlock(root, query, false) + _kgRetrieveBlock("", query, true);
+  // 正常情况：注入常驻索引 + 项目记忆 + 全局记忆
+  return indexBlock + _kgRetrieveBlock(root, query, false) + _kgRetrieveBlock("", query, true);
 }
 
 function _kgText(root) {
@@ -58319,10 +58381,10 @@ function _relCandidates(rawPath, fallbackRoot) {
     return out;
   }
   // 只剥真正的 "./" 前缀。原来写的是 /^\.?\/?/ —— 点和斜杠**都可选**，于是
-  // ".mrdayone" 匹配到「只有点、没有斜杠」那一支，点被吃掉，变成 "mrdayone"。
-  // 后果是**所有以点开头的相对路径都读不到**：.mrdayone / .env / .github / .vscode /
+  // ".openlumind" 匹配到「只有点、没有斜杠」那一支，点被吃掉，变成 "mrdayone"。
+  // 后果是**所有以点开头的相对路径都读不到**：.openlumind / .env / .github / .vscode /
   // .gitignore / .mcp.local.json 全部解析到一个不存在的同名路径，报「目录不存在或无法读取」。
-  // 用户实拍：侧栏里 .mrdayone 明明在、当前打开的文件就在它下面，list_dir 说不存在。
+  // 用户实拍：侧栏里 .openlumind 明明在、当前打开的文件就在它下面，list_dir 说不存在。
   // 旁边那行 `rel.replace(/^\.\//, "")` 才是对的写法。
   const clean = rawPath.replace(/^\.\//, "").replace(/^\/+/, "");
   let rootQualified = false;
@@ -59093,11 +59155,11 @@ function _dbResultToText(o) {
   return `${o.driver} 执行成功：${o.rows_affected ?? 0} 行受影响（${o.elapsed_ms ?? "?"}ms）。`;
 }
 
-// --- Hooks / 事件系统：工作区 `.mrdayone/hooks.json` 可在工具调用前后与运行结束时挂
+// --- Hooks / 事件系统：工作区 `.openlumind/hooks.json` 可在工具调用前后与运行结束时挂
 // 自定义命令（仿 Claude Code hooks）。支持三个事件：pre_tool_use（exit 2 ⇒ 拦下这次
 // 调用；其他非零 ⇒ 附一条 advisory 但照常执行）、post_tool_use、on_run_end（后两个
 // fire-and-forget）。每项形如
-// { "match": "run_cmd|write_file", "command": "sh .mrdayone/check.sh" }，命令收到一个
+// { "match": "run_cmd|write_file", "command": "sh .openlumind/check.sh" }，命令收到一个
 // JSON 参数（tool/path/command）。
 let _hooksCache = { root: null, ts: 0, cfg: null };
 let _hooksParseWarned = "";
@@ -59122,7 +59184,7 @@ async function _loadHooks(root) {
   }
   // **空文件不是坏文件。**
   //
-  // 用户实拍（Windows，2026-08-21）：工作区里有个 0 字节的 .mrdayone/hooks.json，
+  // 用户实拍（Windows，2026-08-21）：工作区里有个 0 字节的 .openlumind/hooks.json，
   // 于是每次进工作区都弹一句「格式有误，本工作区的 hooks 全部未生效：Unexpected end of
   // JSON input」。那句话对空文件是**假的**——它暗示本来配了 hooks 而现在失效了，
   // 可空文件里从来就没有过 hook，没有任何一道防线可失。下面那段「必须吵」的理由
@@ -61723,7 +61785,7 @@ async function _executeToolStepInner(step, call, root, run) {
       const isGlobal = call.scope === "global";
       const ok = _kgAddNote(isGlobal ? "" : root, `${_KG_RECORDED} ` + call.content);
       if (ok) promoteRememberedNote(isGlobal ? "" : root, call.content); // 约束类同时升进核心记忆（agent/core-capture.js）
-      // 项目记忆同步落盘到 .mrdayone/memory.md：不落盘的记忆等于只存在这台机器的浏览器里。
+      // 项目记忆同步落盘到 .openlumind/memory.md：不落盘的记忆等于只存在这台机器的浏览器里。
       // 不 await——落盘失败不该让"已记住"变成失败，文件只是持久层，内存那份已经生效了。
       if (ok && !isGlobal) void _mirrorProjectMemoryFile(root);
       res.className = ok ? "atc-result atc-result--ok" : "atc-result atc-result--err";
@@ -64618,7 +64680,7 @@ return { type: call.type, path: call.query || "", content: `[失败] ${call.type
       if (inTauri) {
         const dlRoot = root || rootPath || workspaceRoots[0] || "";
         if (dlRoot) {
-          const rel = (call.path && call.path.trim()) || `.mrdayone-demos/demo-${Date.now()}.html`;
+          const rel = (call.path && call.path.trim()) || `.openlumind-demos/demo-${Date.now()}.html`;
           const fp = rel.startsWith("/") ? rel : dlRoot + "/" + rel;
           try { await _commitDiskTextIfUnchanged(fp, null, _demoHtml(frames, title)); savedPath = rel; try { reloadDir(parentDir(fp)); } catch {} } catch { savedPath = ""; }
         }
@@ -64683,7 +64745,7 @@ return { type: call.type, path: call.query || "", content: `[失败] ${call.type
       step.classList.add("is-open");
       res.className = "atc-result"; res.innerHTML = `<span class="atc-spin"></span> 用 ${_escHtml(_exModel)} 画漫画中…`;
       const _exTs = (new Date()).toISOString().replace(/[:.]/g, "-").slice(0, 19);
-      const _exDest = ".mrdayone-images/explain-" + _exTs + ".png";
+      const _exDest = ".openlumind-images/explain-" + _exTs + ".png";
       const _exPrompt = _enrichExplainPrompt(call.prompt, call.title);
       try {
         const out = await backend.invoke("generate_image_chat", { root: _exRoot, baseUrl: _exCfg.baseUrl || MICHAEL_API, apiKey: _exCfg.apiKey || "", model: _exModel, prompt: _exPrompt, dest: _exDest, width: 1536, height: 1024, requestId: run?._reqId || null });
@@ -67282,7 +67344,7 @@ let _captureTotal = 0;
 // 去改内容、优化内容、操作，而不是傻傻等着用户一直手动反馈。」
 // **没有开关、没有面板**：所有者 2026-09-07 看到输入框工具条上的「实时监听」按钮后定调「这个选项不需要出现，
 // 是 AI 把控的」。它一直开着；规则（出现什么 → 做什么）由智能体按用户的话写进工作区的
-// .mrdayone/live-watch.json（LIVE_WATCH_CONFIG_FILE），这里每 15 秒重读一次。用户看到的只有聊天里那一行
+// .openlumind/live-watch.json（LIVE_WATCH_CONFIG_FILE），这里每 15 秒重读一次。用户看到的只有聊天里那一行
 // 「发现问题 · …」的系统通知和随后自动开的那一轮。
 const _liveWatch = { cfgByRoot: {}, state: null, screenTimer: null, cfgTimer: null };
 
@@ -67852,7 +67914,7 @@ async function _mcpRegFetchJson(url) {
  *
  * 只列**能证明**的那一个：api.pulsemcp.com 每条结果的顶层 `url` 就是这个形状
  * （https://www.pulsemcp.com/servers/<slug>），每条都有，和这个服务有没有远程端点
- * 毫无关系。我们自己曾经把它当端点写进过用户的 ~/.mrdayone/mcp.json。
+ * 毫无关系。我们自己曾经把它当端点写进过用户的 ~/.openlumind/mcp.json。
  * 不去猜别的站点：把一个真端点误判成网页，比现在这个 bug 更糟。
  */
 const _MCP_DIRECTORY_PAGE_PATTERNS = [
@@ -68266,7 +68328,7 @@ function renderMcpTool(body) {
       <div class="mcpfp-head">
         <div>
           <h3>MCP 服务器</h3>
-          <p class="mcpfp-sub">给智能体接上外部工具（数据库、浏览器、API…）。装好的服务存在 <code>~/.mrdayone/mcp.json</code>，换项目照样在；项目自带的 <code>.mcp.json</code> 也会列出来。</p>
+          <p class="mcpfp-sub">给智能体接上外部工具（数据库、浏览器、API…）。装好的服务存在 <code>~/.openlumind/mcp.json</code>，换项目照样在；项目自带的 <code>.mcp.json</code> 也会列出来。</p>
         </div>
         <button type="button" class="ctp-btn ctp-btn--primary" data-mcpfp="add-service">＋ 添加服务</button>
       </div>
@@ -68297,7 +68359,7 @@ function renderMcpTool(body) {
   const marketEl = wrap.querySelector("[data-mcpfp-market]");
   const sourceEl = wrap.querySelector("[data-mcpfp-source]");
 
-  // 市场页装出来的服务落在**全局**配置里（~/.mrdayone/mcp.json）。以前写的是当前
+  // 市场页装出来的服务落在**全局**配置里（~/.openlumind/mcp.json）。以前写的是当前
   // 工作区的 .mcp.local.json：在市场里装好、填完 API Key，换个项目全没了，得再装再填
   // 一遍。装一次到处都在才是这个页面该有的语义。
   //
@@ -68309,7 +68371,7 @@ function renderMcpTool(body) {
   // 「还没配置」，再一写就整份清空。
   const readCfg = _readOwnMcpConfig;
   const writeCfg = _writeOwnMcpConfig;
-  /// 展示用的**合并**视图：全局（~/.mrdayone/mcp.json）+ 项目 / 仓库自带的 .mcp.json，
+  /// 展示用的**合并**视图：全局（~/.openlumind/mcp.json）+ 项目 / 仓库自带的 .mcp.json，
   /// 和智能体实际拿到的一致。别的客户端的全局配置已经不再读入。
   const readMergedCfg = async () => {
     try {
@@ -68342,7 +68404,7 @@ function renderMcpTool(body) {
       <div class="mcpfp-inline-form__head">
         <div>
           <strong>${_ed ? `编辑「${_escHtml(_ed.name)}」` : "添加自定义 MCP 服务"}</strong>
-          <p>保存后写入 <code>~/.mrdayone/mcp.json</code>，所有项目通用，并立即尝试连接。</p>
+          <p>保存后写入 <code>~/.openlumind/mcp.json</code>，所有项目通用，并立即尝试连接。</p>
         </div>
       </div>
       <div class="mcpfp-form-grid">
@@ -68379,7 +68441,7 @@ function renderMcpTool(body) {
   };
 
   const saveCustomMcpService = async (button = null) => {
-    // 不再要求先打开文件夹：这里写的是**全局**配置（~/.mrdayone/mcp.json），
+    // 不再要求先打开文件夹：这里写的是**全局**配置（~/.openlumind/mcp.json），
     // 装一次到处都在，本来就不属于任何项目。以前拦在这儿，等于"想装 MCP 先随便开个项目"。
     const name = String(addFormEl?.querySelector("[data-mcpfp-new-name]")?.value || "").trim().replace(/\s+/g, "-");
     const command = String(addFormEl?.querySelector("[data-mcpfp-new-command]")?.value || "").trim();
@@ -68480,7 +68542,7 @@ function renderMcpTool(body) {
      *
      * 停用按钮的提示写着「可在 MCP 面板恢复」，而那个带恢复入口的面板（openMcpPanel）
      * 早就没有任何地方调用了——也就是说，停用是**单向**的：点完之后这个服务从界面上
-     * 彻底消失，只能去手改 ~/.mrdayone/mcp.json 的 disabled 数组。
+     * 彻底消失，只能去手改 ~/.openlumind/mcp.json 的 disabled 数组。
      *
      * 而且这一段必须排在下面「还没配置」那个提前返回**之前**：把自己唯一一个服务停用了，
      * 恰好就会走到那个分支——最需要恢复入口的时刻，反而什么都看不到。
@@ -68496,7 +68558,7 @@ function renderMcpTool(body) {
       //
       // 孤儿在 2026-08 之后有一类新的、可预期的来源：别的客户端（Claude Code / Cursor /
       // Codex / Claude Desktop）的全局配置**不再自动读入**（用户点名要求：MCP 只读自己
-      // 那一份 ~/.mrdayone/mcp.json）。当年在那些来源里停用过的名字会留在清单里，而它
+      // 那一份 ~/.openlumind/mcp.json）。当年在那些来源里停用过的名字会留在清单里，而它
       // 指向的服务已经不再被这个 IDE 看见。所以孤儿行除了「清除」还必须给出**另一条**
       // 出路：在自己的配置里重建一个同名服务（data-mcpfp-adopt），点一下就把名字预填进
       // 添加表单——保存时 _mcpUpsertServer 会顺手把这条停用记录摘掉，不用先清除再添加。
@@ -68515,7 +68577,7 @@ function renderMcpTool(body) {
                 <div class="mcpfp-card__name"><strong>${_escHtml(name)}</strong>
                   <span class="mcpfp-badge">${orphan ? "来源已移除" : "已停用"}</span></div>
                 <p>${orphan
-                  ? "这条停用记录还在，但现在没有任何来源提供这个服务。本 IDE 只读自己那份 <code>~/.mrdayone/mcp.json</code>（外加项目里的 <code>.mcp.json</code>）——Claude Code、Cursor、Codex 的全局配置不再自动读入。想继续用它，在这里重建一个同名服务；不要了就清除这条记录。"
+                  ? "这条停用记录还在，但现在没有任何来源提供这个服务。本 IDE 只读自己那份 <code>~/.openlumind/mcp.json</code>（外加项目里的 <code>.mcp.json</code>）——Claude Code、Cursor、Codex 的全局配置不再自动读入。想继续用它，在这里重建一个同名服务；不要了就清除这条记录。"
                   : "停用记在本机的全局配置里，原始文件没有被改动。"}</p>
               </div>
               <div class="mcpfp-card__btns">
@@ -68846,7 +68908,7 @@ function renderMcpTool(body) {
     const idx = e.target.closest("[data-mcpfp-install]")?.getAttribute("data-mcpfp-install");
     if (idx !== null && idx !== undefined && idx !== "") {
       const s = _mcpFp.servers[Number(idx)];
-      // 不再要求先打开文件夹：这里写的是 ~/.mrdayone/mcp.json，跨项目的全局文件，
+      // 不再要求先打开文件夹：这里写的是 ~/.openlumind/mcp.json，跨项目的全局文件，
       // 跟当前有没有项目毫无关系。root 只是"全局服务跟着哪个 cwd 跑"的基准，空串是
       // 合法值（_ensureMcpTools / _warmMcpTools 都完整支持）。
       if (!s) return;
@@ -69281,17 +69343,17 @@ async function _skillRegPrefetch(query = "", fromPage = 1) {
   }
 }
 
-// 把仓库里含 SKILL.md 的目录整个装进家目录技能库 ~/.mrdayone/skills/<name>/（跳过二进制和超大文件）。
+// 把仓库里含 SKILL.md 的目录整个装进家目录技能库 ~/.openlumind/skills/<name>/（跳过二进制和超大文件）。
 //
 // 这里原来第一件事是 `if (!root) throw new Error("先打开一个工作区文件夹")`，落点是
-// `${root}/.mrdayone/skills/`。技能是跨项目的能力：装进"当时打开的那个项目"意味着换个项目
+// `${root}/.openlumind/skills/`。技能是跨项目的能力：装进"当时打开的那个项目"意味着换个项目
 // 整批消失，而没打开文件夹时整个市场都用不了。落点改成技能库之后，这两条限制都不成立了。
 /**
  * 技能安装台账。**失败也要留痕。**
  *
  * 原来一次失败的全部痕迹就是一条一闪而过的 toast：磁盘上没东西、面板上没标记、
  * 没有任何地方能回答「刚才那次到底为什么没成」。用户看到的就是「点了安装就这样了」，
- * 排查的人只能靠猜。实测（2026-08-23，用户机器）：~/.mrdayone/skills 目录建于当天 12:04
+ * 排查的人只能靠猜。实测（2026-08-23，用户机器）：~/.openlumind/skills 目录建于当天 12:04
  * （说明市场面板确实跑过），里面一个技能都没有；而整条安装链路——网络可达、仓库树 509
  * 个节点拉得到、raw 抓取 200、20 个官方技能 356 个文件全部通过路径白名单、目录创建、
  * 按钮接线——逐项实测全是通的。缺的不是能力，是**这一次到底发生了什么**没被记下来。
@@ -69485,7 +69547,7 @@ function renderSkillsTool(body) {
       <div class="mcpfp-head">
         <div>
           <h3>Skills 技能</h3>
-          <p class="mcpfp-sub">技能一直对模型可见，它按需自己读正文；「常驻」是把全文钉进每次请求。技能是跨项目复用的能力，统一放在 <code>~/.mrdayone/skills/</code>，每个项目里都在；项目自己的 <code>.mrdayone/</code> 放的是这个项目的记忆（<code>memory.md</code>）。</p>
+          <p class="mcpfp-sub">技能一直对模型可见，它按需自己读正文；「常驻」是把全文钉进每次请求。技能是跨项目复用的能力，统一放在 <code>~/.openlumind/skills/</code>，每个项目里都在；项目自己的 <code>.openlumind/</code> 放的是这个项目的记忆（<code>memory.md</code>）。</p>
         </div>
         <button type="button" class="ctp-btn ctp-btn--primary" data-skfp="add-skill">＋ 添加技能</button>
       </div>
@@ -69745,8 +69807,8 @@ function renderSkillsTool(body) {
       const r = await run();
       await _skillPostInstall(r.skillMdPath);
       _skillInstallLogAppend({ ok: true, tag, files: r.fileCount, skipped: (r.skipped || []).length, dest: r.destBase });
-      // 打绝对落点，不打相对路径：以前写 `.mrdayone/skills/`，用户看不出到底进了哪个
-      // .mrdayone（项目里也有一个同名目录）。也不再说"并启用"——装完不置常驻了。
+      // 打绝对落点，不打相对路径：以前写 `.openlumind/skills/`，用户看不出到底进了哪个
+      // .openlumind（项目里也有一个同名目录）。也不再说"并启用"——装完不置常驻了。
       // 缺了几个配套文件要如实说：技能能用，但别让用户以为整包都在。
       // 合集包报的是"装了几个技能"，不是第一个技能的文件数——用户点的是整个仓库。
       showToast(Number(r.planned) > 1
@@ -72303,7 +72365,7 @@ async function runTaskWithProblems(task) {
 }
 
 function renderTasksTool(body) {
-  createToolHeader(body, "任务运行器", "自动发现 npm、Cargo、Makefile、.mrdayone/tasks.json 和 .vscode/tasks.json 里的任务。可在终端运行，或用「问题」面板捕获输出、把编译器/检查器的报错汇总到问题面板。");
+  createToolHeader(body, "任务运行器", "自动发现 npm、Cargo、Makefile、.openlumind/tasks.json 和 .vscode/tasks.json 里的任务。可在终端运行，或用「问题」面板捕获输出、把编译器/检查器的报错汇总到问题面板。");
   const actions = document.createElement("div");
   actions.className = "tool-actions";
   const refresh = document.createElement("button");
@@ -72335,7 +72397,7 @@ function renderTasksTool(body) {
       const tasks = await backend.tasksList(rootPath);
       list.innerHTML = "";
       if (!tasks.length) {
-        list.appendChild(createEmptyState("未发现任务。可添加 package.json scripts、Cargo.toml、Makefile、.mrdayone/tasks.json 或 .vscode/tasks.json。"));
+        list.appendChild(createEmptyState("未发现任务。可添加 package.json scripts、Cargo.toml、Makefile、.openlumind/tasks.json 或 .vscode/tasks.json。"));
         return;
       }
       for (const task of tasks) {
@@ -79829,7 +79891,7 @@ async function createTermTab(customLabel, cwdOverride = "") {
       if (buffered) e.term.write("\r\n\x1b[2m--- shell 启动期输出 ---\x1b[0m\r\n" + buffered);
       e.term.write("\r\n\x1b[31m" + (e.startError || "终端启动失败") + "\x1b[0m\r\n");
       e.term.write("\x1b[2m终端没能起来。上面这段就是原因，请截图或复制发回。\x1b[0m\r\n");
-      e.term.write("\x1b[2m（Windows 若有崩溃日志，在 %USERPROFILE%\\.mrdayone\\crash.log）\x1b[0m\r\n");
+      e.term.write("\x1b[2m（Windows 若有崩溃日志，在 %USERPROFILE%\\.openlumind\\crash.log）\x1b[0m\r\n");
     } catch { /* xterm 已经被销毁就算了 */ }
   };
   const entry = { term, fit, container, label, cwd, backendId: null, opening: false, closed: false, startError: "", inputLine: "", ghost: "", suggestion: "", webgl: webglAddon, createdAt: now, lastActivityAt: now, lastCommand: "", initTimer: 0 };
@@ -80669,6 +80731,7 @@ applyPlatformShortcutLabels();
 // 直到他碰巧再打开一次那个面板——而且 `_userRulesBlock()` 只会安静地返回空串，不报错、
 // 没有任何迹象。菜单上"每轮都遵守"那句话在冷启动后是假的。
 void _refreshUserRules();
+void _refreshGlobalMemory();
 // 放在启动流程里，晚一点执行：让窗口先画出来，别一开机就糊一个对话框上去。
 setTimeout(() => { void _checkDesktopPermissionsOnStart(); }, 2500);
 Promise.all([
@@ -82059,7 +82122,7 @@ async function checkWorkspaceTrust(path) {
     title: "信任这个文件夹的作者吗？",
     detail: `${path}\n\n`
       + `信任后，OpenLumind 会使用这个仓库自带的开发工具（例如 node_modules 里的\n`
-      + `语言服务器版本），并允许它的 .mrdayone/hooks.json 运行。\n\n`
+      + `语言服务器版本），并允许它的 .openlumind/hooks.json 运行。\n\n`
       + `不信任也能正常打开、阅读和编辑代码，你自己敲的命令照常执行——\n`
       + `只是不会去运行这个仓库提供的程序。\n\n`
       + `⚠️ 如果这是从网上 clone 来的、你还没读过的代码，请选择"不信任"。`,

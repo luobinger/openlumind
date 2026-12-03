@@ -1,4 +1,4 @@
-# Shared helpers for the Mr. Day One blender skill scripts (run inside `blender -b -P <script> -- <args>`).
+# Shared helpers for the OpenLumind blender skill scripts (run inside `blender -b -P <script> -- <args>`).
 import os
 import sys
 

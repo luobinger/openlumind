@@ -114,6 +114,7 @@ fn is_protected(path: &Path) -> bool {
         "settings.json",
         "session.json",
         ".mrdayone",
+        ".openlumind",
     ];
     // 只认完整的目录名；应用标识 ai.openlumind 也会出现在可清理的缓存路径里。
     if NEVER.iter().any(|n| s.contains(n))

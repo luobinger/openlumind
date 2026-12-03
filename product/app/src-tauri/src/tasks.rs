@@ -364,8 +364,9 @@ fn add_configured_tasks(root: &Path, rel: &str, source: &str, out: &mut Vec<Task
 
 fn discover_tasks(root: &Path) -> Vec<TaskDefinition> {
     let mut out = Vec::new();
-    // 目录改名（.michael → .mrdayone）后两处都发现：任务清单是**加法**，不像权限规则那样
+    // 目录改名（.mrdayone → .openlumind）后两处都发现：任务清单是**加法**，不像权限规则那样
     // 有"旧的压住新的"的风险，所以不做二选一——旧文件里的任务不会因为改名就从面板消失。
+    add_configured_tasks(root, ".openlumind/tasks.json", "OpenLumind", &mut out);
     add_configured_tasks(root, ".mrdayone/tasks.json", "OpenLumind", &mut out);
     add_configured_tasks(root, ".michael/tasks.json", "OpenLumind", &mut out);
     add_configured_tasks(root, ".vscode/tasks.json", "VS Code", &mut out);
