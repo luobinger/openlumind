@@ -36,11 +36,23 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "26.13.0"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
       - name: Install locked desktop test dependencies
         working-directory: product/app
         run: |
           npm install -g pnpm@12.15.0
           pnpm install --frozen-lockfile
+      - name: Create gateway venv
+        run: |
+          python3 -m venv product/local_brain_gateway/.venv
+          product/local_brain_gateway/.venv/bin/pip install --quiet --disable-pip-version-check \
+            -r product/local_brain_gateway/requirements.txt
+      - name: Prepare pinned frontend
+        # browser-page-wiring 等守卫读的是真实出货 dist；干净 checkout 没有
+        # app/dist，不先 materialize 就会在 readdirSync 上失败。
+        run: bash product/scripts/prepare_dist.sh
       - name: Node tests
         working-directory: product/app
         run: npm test
@@ -67,11 +79,15 @@ jobs:
           cargo build --manifest-path product/app/automation-framework/Cargo.toml \
             --locked --release --features "system browser" --bin automation-server \
             --target aarch64-apple-darwin --target-dir "$target"
+          # binaries/ 是 gitignored 的运行产物目录，干净 checkout 不存在。
+          mkdir -p product/app/src-tauri/binaries
           cp "$target/aarch64-apple-darwin/release/automation-server" \
             product/app/src-tauri/binaries/automation-server-aarch64-apple-darwin
       - name: Placeholder brain sidecar
         # cargo test 只验证 externalBin 存在；这里从不启动它，真实大脑由打包流程构建。
-        run: ": > product/app/src-tauri/binaries/openlumind-brain-aarch64-apple-darwin"
+        run: |
+          mkdir -p product/app/src-tauri/binaries
+          : > product/app/src-tauri/binaries/openlumind-brain-aarch64-apple-darwin
       - name: Rust library tests
         working-directory: product/app/src-tauri
         run: cargo test --locked --lib
