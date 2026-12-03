@@ -149,11 +149,79 @@ ok(after <= brain.MAX_FINAL_TOOLS_PER_REQUEST, f"工具数上限 {after}<={brain
 names=[(t.get('function',t)).get('name') for t in big["tools"]]
 ok(len(names)==len(set(names)), "工具按名去重")
 
+print("== 9.4 上下文预算：短对话不能绕过 ==")
+def _budget_rejects(msgs):
+    try:
+        brain.enforce_context_budget({"messages": msgs}, "openai")
+        return False
+    except ValueError:
+        return True
+
+_huge = "x" * 5_000_000
+ok(_budget_rejects([{"role": "system", "content": "s"},
+                    {"role": "user", "content": _huge}]),
+   "两条消息的 500 万字符请求被预算拒绝")
+ok(_budget_rejects([{"role": "user", "content": _huge}]),
+   "一条消息的 500 万字符请求被预算拒绝")
+ok(not _budget_rejects([{"role": "user", "content": "hi"}]),
+   "正常短请求不被预算误拒")
+_tc = {"role": "assistant", "content": "",
+       "tool_calls": [{"function": {"name": "x", "arguments": "y" * 300_000}}]}
+ok(brain._message_tokens(_tc) > 90_000,
+   f"tool_calls arguments 计入预算（{brain._message_tokens(_tc)} tok）")
+
 print("== 10. Anthropic /v1/messages 形态 ==")
 ab = {"messages":[{"role":"user","content":"database selection postgres vs mysql"}], "system":"(client-existing)"}
 ao = brain.prepare_anthropic(ab, {"x-ide-mode":"agent","x-ide-semantic":"engineering","x-ide-tools":"read_file"})
 ok("平台知识库" in ao.get("system","") and "(client-existing)" in ao["system"], "anthropic: system 注入知识块并保留原有")
 ok(any(t.get("name")=="read_file" and "input_schema" in t for t in ao.get("tools",[])), "anthropic: 工具转 {name,input_schema}")
+_av3 = brain.prepare_anthropic(
+    {"messages": [{"role": "user", "content": "hi"}]},
+    {"x-ide-mode": "agent", "x-ide-tools": "load_guide,office_read,read_file"})
+_v3names = [t.get("name") for t in _av3.get("tools", [])]
+ok("load_guide" in _v3names and "office_read" in _v3names,
+   "anthropic v3: 注入 load_guide / office_read（旧实现固定 v2 会漏掉）")
+ok("agent_core" not in (_av3.get("system") or "")[:80],
+   "anthropic v3: system 不是 v2 的 <agent_core> 包装")
+from unittest.mock import patch as _patch
+with _patch.dict(os.environ, {"OPENLUMIND_PROMPT_GRAPH": "v2"}):
+    _av2 = brain.prepare_anthropic(
+        {"messages": [{"role": "user", "content": "hi"}]},
+        {"x-ide-mode": "agent", "x-ide-tools": "load_guide,read_file"})
+    _v2names = [t.get("name") for t in _av2.get("tools", [])]
+    ok("load_guide" not in _v2names and "read_file" in _v2names,
+       "anthropic v2 开关仍返回 v2 工具表（回退路径没被破坏）")
+
+print("== 10.5 Responses 装配 ==")
+rb = {"model": "grok-4", "instructions": "keep-me",
+      "input": [{"role": "user", "content": "hi"}],
+      "tools": [{"type": "function", "name": "read_file", "description": "",
+                 "parameters": {"type": "object", "properties": {}}}]}
+ro = brain.prepare_responses(rb, {"x-ide-mode": "agent", "x-ide-tools": "read_file,load_guide"})
+ok("messages" not in ro, "Responses 输出没有多余的 messages 字段")
+ok(ro.get("instructions") == "keep-me", "Responses 原生 instructions 未被丢掉")
+ok(ro["input"][0].get("role") == "system" and len(str(ro["input"][0].get("content") or "")) > 10000,
+   "system 提示词进入 input 首条（不是 messages）")
+ok(any(it.get("role") == "user" and it.get("content") == "hi" for it in ro["input"]),
+   "原始 user 输入仍在 input 里")
+_tools = ro.get("tools") or []
+ok(_tools and all("function" not in t for t in _tools), "Responses 工具全部扁平")
+_names = [t.get("name") for t in _tools]
+ok("read_file" in _names and "load_guide" in _names, "v3 独有工具 load_guide 被注入 Responses")
+rs = brain.prepare_responses({"model": "grok", "input": "hello"}, {"x-ide-mode": "agent", "x-ide-tools": "read_file"})
+ok(any(it.get("role") == "user" and it.get("content") == "hello" for it in rs["input"]),
+   "字符串 input 被归一成 user 条目")
+rc = brain.prepare_responses({"model": "grok", "input": [
+    {"role": "user", "content": "run"},
+    {"type": "function_call", "call_id": "c1", "name": "read_file", "arguments": "{}"},
+    {"type": "function_call_output", "call_id": "c1", "output": "ok"},
+]}, {"x-ide-mode": "agent", "x-ide-tools": "read_file"})
+ok(any(it.get("type") == "function_call" for it in rc["input"]) and
+   any(it.get("type") == "function_call_output" for it in rc["input"]),
+   "Responses 工具调用/结果往返不丢")
+_gw = open(os.path.join(os.path.dirname(__file__), "gateway.py"), encoding="utf-8").read()
+ok("brain.prepare_responses(body, h)" in _gw,
+   "/v1/responses 路由调用专属装配，而不是只认 messages 的 prepare")
 
 print(f"\n==== RESULT: {P} passed, {F} failed ====")
 sys.exit(0 if F==0 else 1)

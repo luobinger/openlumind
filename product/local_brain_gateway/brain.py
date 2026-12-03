@@ -424,13 +424,128 @@ def _anthropic_text(m):
         return " ".join(b.get("text","") for b in c if isinstance(b, dict) and b.get("type")=="text")
     return ""
 
+def _responses_input_to_messages(inp):
+    """把 Responses 的原生 input 归一成 OpenAI messages，交给 prepare() 装配。
+
+    只做装配需要的形状映射，不丢字段：prepare 只改 system/tools，最终会再翻回
+    Responses 形状；原生体里 prepare 不认识的字段由 prepare_responses 原样保留。
+    """
+    if isinstance(inp, str):
+        return [{"role": "user", "content": inp}]
+    if not isinstance(inp, list):
+        return []
+    msgs = []
+    for item in inp:
+        if not isinstance(item, dict):
+            continue
+        typ = item.get("type")
+        if typ == "function_call":
+            msgs.append({"role": "assistant", "content": "", "tool_calls": [{
+                "id": item.get("call_id") or item.get("id"),
+                "type": "function",
+                "function": {
+                    "name": item.get("name"),
+                    "arguments": item.get("arguments") or "{}",
+                },
+            }]})
+        elif typ == "function_call_output":
+            msgs.append({"role": "tool",
+                         "tool_call_id": item.get("call_id") or item.get("id"),
+                         "content": item.get("output") or ""})
+        elif typ == "input_text":
+            msgs.append({"role": "user", "content": item.get("text") or ""})
+        elif "role" in item:
+            msgs.append({"role": item.get("role") or "user",
+                         "content": item.get("content", "")})
+        # reasoning / other host-side items are not conversation turns; skip them.
+    return msgs
+
+
+def _responses_tool_to_openai(t):
+    if not isinstance(t, dict):
+        return t
+    if isinstance(t.get("function"), dict):
+        return t
+    return {"type": "function", "function": {
+        "name": t.get("name"),
+        "description": t.get("description") or "",
+        "parameters": t.get("parameters") or {},
+    }}
+
+
+def prepare_responses(body, headers):
+    """Responses 入口的装配：先把原生 input 归一成 messages，装配完再翻回去。
+
+    旧实现直接调用 prepare()，而 prepare() 只认识 messages。原生请求的对话在
+    input 里，于是注入的 system 落在了一个没人读的 `messages` 字段里，工具也以
+    OpenAI 的 {type,function:{…}} 形状混进原本扁平的 tools 数组——提示词不生效，
+    上游多半还直接 400。这里保证输出只有 input、且 tools 全部扁平。
+    """
+    if not isinstance(body, dict):
+        return body
+    try:
+        import protocol_wire as P
+    except ImportError:
+        # gateway.py 会把 ../recon/protocol 加进 sys.path；单测直接 import brain 时
+        # 还没有那一步，这里补一次，保持同一套翻译器。
+        import sys
+        _proto = _HERE.parent / "recon" / "protocol"
+        if str(_proto) not in sys.path:
+            sys.path.insert(0, str(_proto))
+        import protocol_wire as P
+
+    # 兼容把 OpenAI 形状误发到 /v1/responses 的旧客户端：仍然走同一条装配，
+    # 但输出必须是 Responses 形状。
+    if isinstance(body.get("messages"), list):
+        prepared = prepare(body, headers)
+        translated = P.translate_request(P.XAI, prepared)
+        out = dict(body)
+        for k, v in translated.items():
+            out[k] = v
+        out.pop("messages", None)
+        return out
+
+    msgs = _responses_input_to_messages(body.get("input"))
+    if not msgs:
+        raise ValueError("Responses 请求缺少 input（或 messages）")
+    oai = {"model": body.get("model"), "messages": msgs}
+    tools = body.get("tools")
+    if isinstance(tools, list):
+        oai["tools"] = [_responses_tool_to_openai(t) for t in tools]
+    for k in ("temperature", "top_p", "max_tokens", "reasoning_effort",
+              "stream", "tool_choice", "user", "prompt_cache_key"):
+        if k in body:
+            oai[k] = body[k]
+
+    prepared = prepare(oai, headers)
+    translated = P.translate_request(P.XAI, prepared)
+    out = dict(body)
+    # prepare() 可能增删 system/tools、截断输入，所以这些字段以翻译结果为准；
+    # 其余原生字段（instructions、background、include…）原样保留。
+    for k in ("input", "tools", "model", "tool_choice", "reasoning",
+              "max_output_tokens", "temperature", "top_p", "user",
+              "prompt_cache_key", "stream"):
+        if k in translated:
+            out[k] = translated[k]
+        else:
+            out.pop(k, None)
+    out.pop("messages", None)
+    return out
+
+
 def prepare_anthropic(body, headers):
     """Anthropic /v1/messages shape: inject into body['system'], tools as {name,description,input_schema}."""
     mode = (headers.get("x-ide-mode") or "").strip() or "agent"
     sem = set(_semantic_names(headers))
+    # 与 prepare() 同一套版本判据：v3 开着时 Anthropic 也必须是 v3 提示词 + 144 工具表。
+    # 旧实现固定走 v2，于是同一客户端只因协议不同就少掉 load_guide / office_*，
+    # 系统提示词也换成另一套；这是协议分叉，不是兼容。
+    _v3tools = _v3_enabled() and bool(TOOL_BY_NAME_V3)
+    _tbn = TOOL_BY_NAME_V3 if _v3tools else TOOL_BY_NAME
+    _pol = allowed_static_tool_v3 if _v3tools else allowed_static_tool
     tnames = _names(headers.get("x-ide-tools"))
     if not tnames:
-        tnames = list(TOOL_BY_NAME.keys())
+        tnames = list(_tbn.keys())
     msgs = body.get("messages") or []
     if mode == "subagent":
         role = subagent_role(headers, body)
@@ -460,12 +575,19 @@ def prepare_anthropic(body, headers):
         _voice = (headers.get("x-ide-voice") or "").strip().lower()
         if _voice in ("natural", "playful"):
             extra.append(_voice_block(_voice))
-        sys_txt = build_system(mode, sem, extra)
+        if _v3tools:
+            try:
+                sys_txt, _head_ids = build_system_v3(mode, sem, extra, body)
+                apply_tail_v3(mode, body, _head_ids)
+            except Exception:
+                sys_txt = build_system(mode, sem, extra)
+        else:
+            sys_txt = build_system(mode, sem, extra)
         ex = body.get("system")
         if sys_txt.strip():
             body["system"] = sys_txt + ("\n\n" + ex if isinstance(ex,str) and ex.strip() else "")
     if tnames:
-        conv = [_anthropic_tool(TOOL_BY_NAME[n]) for n in tnames if n in TOOL_BY_NAME and allowed_static_tool(mode, n)]
+        conv = [_anthropic_tool(_tbn[n]) for n in tnames if n in _tbn and _pol(mode, n)]
         ex_t = body.get("tools") or []
         have = {t.get("name") for t in ex_t if isinstance(t, dict)}
         body["tools"] = list(ex_t) + [t for t in conv if t["name"] not in have]
@@ -672,24 +794,53 @@ def _estimate_tokens(text):
     return ascii_n // 3 + wide + other // 2
 
 
+def _json_tokens(value):
+    if value is None:
+        return 0
+    if isinstance(value, str):
+        return _estimate_tokens(value)
+    try:
+        return _estimate_tokens(json.dumps(value, ensure_ascii=False))
+    except (TypeError, ValueError):
+        return 0
+
+
 def _message_tokens(m):
     if not isinstance(m, dict):
         return 0
+    n = 0
     c = m.get("content")
     if isinstance(c, str):
-        return _estimate_tokens(c)
-    if isinstance(c, list):
-        n = 0
+        n += _estimate_tokens(c)
+    elif isinstance(c, list):
         for part in c:
             if isinstance(part, dict):
                 if part.get("type") in ("image", "image_url"):
                     n += 1200
                 else:
                     n += _estimate_tokens(part.get("text") or "")
+                    # Anthropic tool_use / Responses function_call 的参数不在 content 文本里。
+                    if part.get("type") in ("tool_use", "function_call"):
+                        n += _json_tokens(part.get("input") or part.get("arguments"))
+                    if part.get("type") in ("tool_result", "function_call_output"):
+                        n += _json_tokens(part.get("content") or part.get("output"))
             elif isinstance(part, str):
                 n += _estimate_tokens(part)
-        return n
-    return 0
+
+    # OpenAI 的 assistant.tool_calls 是**单独字段**，arguments 可能是一条很大的 JSON
+    # 字符串。旧计量只看 content，于是带大工具参数的消息被算成 0——预算在真实会话里
+    # 会低估到失真的程度。
+    calls = m.get("tool_calls")
+    if isinstance(calls, list):
+        for call in calls:
+            if not isinstance(call, dict):
+                continue
+            fn = call.get("function")
+            if not isinstance(fn, dict):
+                continue
+            n += _estimate_tokens(str(fn.get("name") or ""))
+            n += _json_tokens(fn.get("arguments"))
+    return n
 
 
 def _tools_tokens(tools):
@@ -781,8 +932,10 @@ def enforce_context_budget(body, wire="openai"):
             raise ValueError(f"本次请求约 {total} tok，超过上限 {int(CONTEXT_BUDGET * _CONTEXT_HARD_MULTIPLE)}"
                              "（Responses 的 input 无法按消息折叠）：缩短输入，或改用 messages 形态")
         return body
-    if not isinstance(msgs, list) or len(msgs) < 3:
+    if not isinstance(msgs, list) or not msgs:
         return body
+    # 不再按「少于 3 条就跳过」。system + 一条 500 万字符的粘贴内容就是最常见的
+    # 超预算形状；旧早返回让这类请求完全绕过预算，而同样的内容加一条消息就会被 413。
     total = fixed + sum(_message_tokens(m) for m in msgs[1:])
     if total <= CONTEXT_BUDGET:
         return body
