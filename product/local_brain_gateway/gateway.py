@@ -11,6 +11,7 @@ from fastapi.responses import StreamingResponse, JSONResponse
 import brain
 import local_api
 import local_admin
+import local_skills
 import models as model_registry
 import sys
 import asyncio
@@ -21,6 +22,7 @@ import protocol_nonstream as PN
 import mse_server
 import json
 import runtime
+from pathlib import Path
 
 UPSTREAM_BASE  = os.environ.get("UPSTREAM_BASE", "https://api.openai.com/v1").rstrip("/")
 UPSTREAM_KEY   = os.environ.get("UPSTREAM_KEY", "")
@@ -308,6 +310,34 @@ def ide_prompts(request: Request):
     # gates this on login/full=1, which made custom-model sessions fall back to
     # a simplified prompt with no task-planning / subagent tool descriptions.
     return {"version": brain.VERSION, "prompts": brain.ide_prompts_map(), "tools": _client_tools()}
+
+
+@app.get("/api/skills/{name}")
+def skill_body(name: str):
+    """一条内置技能的正文。
+
+    客户端执行 read_skill 时只扫 ~/.openlumind/skills（用户自己装的），而 89 条内置
+    技能的正文封在网关的 PyInstaller 包里（bundled_skills/，1228 个文件）。两边从来没有
+    交集：清单里名字都在（网关自己的 skills_catalog_block 生成），点开却全是
+    「没有名为 X 的技能」。这个端点补的就是那一半——客户端查不到用户技能时来问这里。
+
+    只读、只按名字精确匹配、只返回 bundled_skills 下的一层目录。不做模糊匹配：名字
+    来自 system prompt 里那份清单，写错就该报错，而不是猜一个最像的。
+    """
+    items = {s["name"].lower(): s for s in local_skills.list_skills()}
+    hit = items.get(str(name or "").strip().lower())
+    if not hit:
+        raise HTTPException(404, f"没有名为「{name}」的技能")
+    path = Path(local_skills.BUNDLED_SKILLS_DIR) / hit["path"]
+    legacy = Path(local_skills._LEGACY_SKILLS_DIR) / hit["path"]
+    for candidate in (path, legacy):
+        try:
+            if candidate.is_file():
+                return {"name": hit["name"], "body": candidate.read_text(encoding="utf-8"),
+                        "path": str(candidate), "description": hit.get("description", "")}
+        except OSError:
+            continue
+    raise HTTPException(404, f"技能「{name}」的正文文件不存在")
 
 @app.post("/api/ide/assemble")
 async def ide_assemble(request: Request):
