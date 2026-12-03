@@ -21,11 +21,64 @@ on:
       - ".github/workflows/recon-offline.yml"
   pull_request:
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
 
 jobs:
+  # Node 测试是产品行为的主体（3967 条），以前只在开发者本机跑。
+  desktop-tests:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26.13.0"
+      - name: Install locked desktop test dependencies
+        working-directory: product/app
+        run: |
+          npm install -g pnpm@12.15.0
+          pnpm install --frozen-lockfile
+      - name: Node tests
+        working-directory: product/app
+        run: npm test
+      - name: Tool catalog drift
+        working-directory: product/app
+        run: node build/sync-tools-json.mjs --check
+
+  # Rust 单测是清理器、权限、协议这些边界的第一道闸。不跑它，F-01 那种
+  # 「单测已经抓住、却因为门禁缺失进分支」的回归就会重演。
+  rust-tests:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4
+        with:
+          toolchain: "1.100.1"
+          targets: aarch64-apple-darwin
+      - name: Build automation sidecar
+        # build.rs 会验证随包 sidecar 带鉴权；这里构建真实产物，不用占位文件。
+        run: |
+          set -euo pipefail
+          target="$RUNNER_TEMP/automation"
+          cargo build --manifest-path product/app/automation-framework/Cargo.toml \
+            --locked --release --features "system browser" --bin automation-server \
+            --target aarch64-apple-darwin --target-dir "$target"
+          cp "$target/aarch64-apple-darwin/release/automation-server" \
+            product/app/src-tauri/binaries/automation-server-aarch64-apple-darwin
+      - name: Placeholder brain sidecar
+        # cargo test 只验证 externalBin 存在；这里从不启动它，真实大脑由打包流程构建。
+        run: ": > product/app/src-tauri/binaries/openlumind-brain-aarch64-apple-darwin"
+      - name: Rust library tests
+        working-directory: product/app/src-tauri
+        run: cargo test --locked --lib
+      - name: Rust check
+        working-directory: product/app/src-tauri
+        run: cargo check --locked
+
   offline:
     runs-on: macos-latest
     timeout-minutes: 20

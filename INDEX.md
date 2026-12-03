@@ -16,8 +16,9 @@
 
 界面基线校正与发布链恢复见 [界面基线校正](design/status/session_log_2026-12-03_界面基线校正.md)：v1.0.0 是完整对齐 0.14.31、约 90% 复刻完成度的界面，极简 `source-release` 前端的接管已撤销。
 
-最近一轮 [全方位自审与修复](design/status/session_log_2026-12-03_全方位自审与修复.md)：`/health` 改报实际下发的工具表（144/142 双路实测）、上下文预算补齐 Responses 与 Anthropic 计量并加 413 硬线、技能库读写目录对齐（`local_skills` + `frozen_entry`）、`tool-catalog.js` 三处旧目录名、`writing.txt` 补回丢失的注释下限；`npm test` 从 16 红转 3965 全绿。
-此前的 [提示词对齐与记忆补全](design/status/session_log_2026-12-03_提示词对齐与记忆补全.md)：提示层补上 writing / memory 与交付纪律，修复语义路由和下发工具表，说话风格统一到本地大脑一处。
+最近一轮 [审核修复](design/status/session_log_2026-12-03_审核修复.md)：修掉 F-01 清理保护误判、F-03 两条消息绕过上下文预算、F-04 xAI Responses 形状错误、F-02 技能正文不进产物、F-05 Anthropic 与 v3 分叉、F-06 AppData 权限、F-07 外部 authorized_keys 脚本、F-08 网关 URL 子串误判，并把 Node / Rust 测试纳入 CI 与打包门禁；`npm test` 3966 通过 / 1 跳过，离线 432、Rust 681 全绿。
+此前的 [全方位自审与修复](design/status/session_log_2026-12-03_全方位自审与修复.md)：`/health` 改报实际下发的工具表（144/142 双路实测）、上下文预算补齐 Responses 与 Anthropic 计量并加 413 硬线、技能库读写目录对齐（`local_skills` + `frozen_entry`）、`tool-catalog.js` 三处旧目录名、`writing.txt` 补回丢失的注释下限。
+更早的 [提示词对齐与记忆补全](design/status/session_log_2026-12-03_提示词对齐与记忆补全.md)：提示层补上 writing / memory 与交付纪律，修复语义路由和下发工具表，说话风格统一到本地大脑一处。
 
 再往前是 [装包验收](design/status/session_log_2026-12-03_装包验收.md)：重建的完整基线包已覆盖安装到 `~/Applications/OpenLumind.app`，五步回归在第 2 步错误文案修复（读 `detail || error`）后重打包的 `c55c84b4…` 上全过；模型菜单 `undefined` 空行改为在启动脚本里纠正网关 `/api/models` 的字段，重打包到 `387a0182…` 后真窗口确认只剩 4 条。
 
