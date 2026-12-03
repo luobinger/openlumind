@@ -17,6 +17,7 @@ mod cleanup;
 mod capture;
 mod content_length_frame;
 mod conversation_store;
+mod data_permissions;
 mod db;
 mod debug;
 mod env_probe;
@@ -211,6 +212,20 @@ pub fn run() {
                 use tauri::Manager;
                 if let Some(w) = app.get_webview_window("main") {
                     w.open_devtools();
+                }
+            }
+
+            // 先收紧数据根再启动任何会往里写文件的组件（网关、会话库、前端 store）。
+            // 已装用户的旧版本留下的是 0755/0644，这一行就是那次迁移。
+            {
+                use tauri::Manager;
+                if let Ok(data_dir) = app.path().app_data_dir() {
+                    if let Err(error) = std::fs::create_dir_all(&data_dir) {
+                        eprintln!("data dir create failed: {error}");
+                    }
+                    if let Err(error) = data_permissions::secure(&data_dir) {
+                        eprintln!("data dir permissions not tightened: {error}");
+                    }
                 }
             }
 

@@ -2272,7 +2272,9 @@ test("release infrastructure publishes signed updater artifacts through Michael'
   if (TAURI_CONFIG.productName === "OpenLumind") {
     assert.equal(TAURI_CONFIG.bundle.createUpdaterArtifacts, false,
       "local self-hosted build does not publish signed updater artifacts");
-    assert.equal(TAURI_CONFIG.plugins.updater.endpoints[0], "https://openlumind.local/update");
+    // 本地自托管构建没有更新服务：保留一个不可解析的占位端点只会让每次启动
+    // 都去 DNS 解析 openlumind.local，然后安静失败。端点置空，更新走 install_app.sh。
+    assert.deepEqual(TAURI_CONFIG.plugins.updater.endpoints, []);
     assert.ok(String(TAURI_CONFIG.plugins.updater.pubkey || "").length > 40);
     assert.match(RELEASE_WORKFLOW, /^\s*run: bash product\/scripts\/install_app\.sh build --dmg$/m);
     assert.doesNotMatch(RELEASE_WORKFLOW, /^\s*working-directory: product\/ide\b/m);
