@@ -222,17 +222,20 @@ test("项目摸底子体拿到可执行的判据和输出模板", () => {
 
 test("网关的注释策略是「写为什么」，不是「默认别写」", () => {
   const e = P("writing");   // 注释策略随「第一次写文件」那份指南到，agent_engineering 已拆开
-  assert.doesNotMatch(e, /Do not write comments by default/,
+  // 2026-12-03：这份指南从英文长版改写成了中文短版（3bec769）。原来断言的是英文原句，
+  // 于是改名之后它一直红着——而它本该守的是**规则在不在**，不是规则用哪种语言写。
+  // 所以这里按中文现文断言；下面每一条都对应一个真实的失败形态，不是措辞洁癖。
+  assert.doesNotMatch(e, /Do not write comments by default|默认不写注释|不要写注释/,
     "「默认别写注释」回来了——用户报的就是这条的直接后果");
-  assert.match(e, /Every non-trivial function, class, and module gets a short doc comment/,
+  assert.match(e, /非平凡函数、类、模块给一句用途/,
     "文档注释的下限没了，回到「看心情写」");
   // 质量那半条必须留下：翻转默认值不等于要噪音注释。
-  assert.match(e, /do not restate what the next line does/,
+  assert.match(e, /不在行尾复述下一行/,
     "复述下一行的禁令被顺手删了——那会换来一堆噪音注释");
-  assert.match(e, /heading-style/, "标题式注释的禁令被顺手删了");
-  // 真正的漏洞是新文件：原文最后一句「密度跟随所在文件的既有风格」在新项目里没有落点，
+  assert.match(e, /不写「本段负责 X」式/, "标题式注释的禁令被顺手删了");
+  // 真正的漏洞是新文件：只说「跟随所在文件的既有风格」在新项目里没有落点，
   // 于是默认那半句赢。改法必须把这个洞点名堵上。
-  assert.match(e, /In a new file there is no existing style to follow/,
+  assert.match(e, /新文件没有既有风格可循/,
     "新文件那个洞没堵——那正是「新项目一条注释都没有」的成因");
 });
 

@@ -56,7 +56,10 @@ def configure_environment(root: Path) -> None:
         "OPENLUMIND_BUNDLED_SKILLS_DIR": str(root / "bundled_skills"),
         "OPENLUMIND_MODELS_JSON": str(Path(appdata) / "custom-models.json"),
         "OPENLUMIND_MSE_KEY_PATH": str(Path(appdata) / "mse_static_key.der"),
-        "OPENLUMIND_SKILLS_DIR": str(Path(appdata) / "custom-skills"),
+        # 技能库必须和桌面壳的 skills_root()（~/.openlumind/skills）是同一个目录：
+        # save_skill 由 Rust 写那边，网关从这里读。以前指到 <appdata>/custom-skills，
+        # 两边不是一处的直接结果是「保存成功、下一轮清单里没有」，且没有任何报错。
+        "OPENLUMIND_SKILLS_DIR": str(Path(os.path.expanduser("~")) / ".openlumind" / "skills"),
         "HOST": "127.0.0.1",
         "GATEWAY_TRUST_ENV": "0",
     })

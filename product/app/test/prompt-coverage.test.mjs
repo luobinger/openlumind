@@ -155,8 +155,12 @@ test("每个提示词文件都必须运行时到得了模型，否则要写明�
 // 哈希变了要么是你改错了地方（改活版本），要么是你刻意改这份死副本并已经把内容同步到活版本
 // （那就连同这里的哈希一起更新，并在提交信息里写明同步到了哪儿）。
 const RETIRED_SHA = {
-  agent: ["564a0a807060908b", "ide/src/main.js 的 _AI_MODE_PROMPTS.agent（已被 agent_core + reasoning + 条件模块取代）"],
-  agent_lite: ["2da999202b2c34c3", "无活版本，已被 agent_core 取代"],
+  // 2026-12-03 刻意同步：3bec769 把品牌从 "Mr. Day One" 改成 "OpenLumind"，
+  // 活版本 agent_core.txt 第一行同步改了（"You are OpenLumind's autonomous execution agent"），
+  // 这份死副本一起跟上，免得哪天它被复活时带回旧品牌。真正上线的是 agent_core.txt。
+  agent: ["ec92a864776b917f", "ide/src/main.js 的 _AI_MODE_PROMPTS.agent（已被 agent_core + reasoning + 条件模块取代）"],
+  // 同一批品牌同步（3bec769）：agent_lite 也随 agent_core 改了 "Mr. Day One" → "OpenLumind"。
+  agent_lite: ["d329bd270dc049a7", "无活版本，已被 agent_core 取代"],
   design_system: ["d50756e1f4ca2d37", "冻结的回滚样本，永不注入"],
   ui_design_flow: ["06a746e754d4eb58", "已被 design_core / design_tokens / design_components 取代"],
   // 2026-08-30 刻意同步：活版本（design_content.txt）的桌面生图尺寸从 1792x1024 改成
@@ -173,7 +177,9 @@ const RETIRED_SHA = {
   // 「you do not have the browser tool」已改成「按角色给」，这份死副本一起跟上，
   // 免得哪天它被复活时带回一句假话。真正上线的是活版本那一处。
   subagent_system: ["d711c5bd53aa0d2f", "ide/src/main.js 的 _SUBAGENT_SYSTEM"],
-  worker_system: ["ac8a85c2d1d0b4d3", "ide/src/main.js 的 _WORKER_SYSTEM"],
+  // 同一批品牌同步（3bec769）：worker_system 第一行 "Mr. Day One \"worker sub-agent\"" → "OpenLumind"；
+  // 活版本是 _WORKER_SYSTEM，已同步。
+  worker_system: ["1b6ec3e75b6c1bc2", "ide/src/main.js 的 _WORKER_SYSTEM"],
 };
 
 test("死副本被改动时要当场变红——改了它不等于上线", () => {

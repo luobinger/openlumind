@@ -97,6 +97,18 @@ def _v3_graph():
     return _V3_CACHE["graph"], _V3_CACHE["dir"]
 def _v3_enabled():
     return os.environ.get("OPENLUMIND_PROMPT_GRAPH", "v3").strip().lower() == "v3"
+def active_tool_catalog():
+    """下一次请求真正会注入的那张工具表。
+
+    `/health` 原来报的是 len(TOOL_BY_NAME) —— v2 那张 142 条的表。而 v3 路径实际注入
+    的是 TOOL_BY_NAME_V3（144 条：多 load_guide / office_read / office_write / office_edit，
+    少 decode_qr / tor_request）。文档把 health.tools 当成资源口径的验收依据
+    （03_本地网关与模型控制面.md §4），所以这个数字必须来自 prepare() 选表用的同一个
+    表达式，不能另开一处写死——否则"资源口径一致"这句话本身就是假的。
+
+    判据与 prepare() 里的 `_v3tools` 逐字一致：关掉 v3 或 v3 catalog 为空时才回 v2。
+    """
+    return TOOL_BY_NAME_V3 if (_v3_enabled() and TOOL_BY_NAME_V3) else TOOL_BY_NAME
 def _routing_flags(sem):
     rf = set(sem)
     ui = os.environ.get("MICHAEL_UI_GUIDE")
@@ -624,4 +636,187 @@ def prepare(body, headers):
     if tnames: inject_static_tools(mode, tnames, body, _tbn, _pol)
     refill_tool_descriptions(body, _tbn)
     enforce_final_tool_budget(body)
+    return body
+
+
+# ---------- context budget guard ----------
+# 客户端（尤其冻结的旧版前端）不保证会压历史：实测一个 59 分钟的会话一路堆到 46.7 万
+# token，280 次请求共 102M 输入，其中一半是每轮全量重传。网关是最后一道，超过预算就
+# 从最老的消息开始折叠——只截字符串正文，保留 system 与最近几条，标记里写明「需要时
+# 重新读取」。预算是**整个请求的经济上限**（固定前缀也在内），不是模型窗口的比例：
+# 100 万窗口的 0.8 倍对单轮成本毫无约束，那正是上下文能涨到 46.7 万的原因。
+# 固定前缀（系统提示 + 工具表）实测就能占到 23 万左右；它超预算时折历史没有意义，
+# 该降的是前缀本身。
+CONTEXT_BUDGET = max(16000, int(os.environ.get("OPENLUMIND_CONTEXT_BUDGET", "300000") or 300000))
+# 折完还是超预算的容忍倍数。预算本身是"该开始压缩"的线，不是物理上限；这一条才是
+# 真正的上限——越过去就拒绝转发，免得每轮把几十万 token 全量重传给上游。
+# 取 1.5：留出一次大工具结果（几万字符）的余量，又不至于让预算彻底失效。
+_CONTEXT_HARD_MULTIPLE = 1.5
+_CONTEXT_KEEP_RECENT = 8
+_CONTEXT_KEEP_CHARS = 1500
+
+
+def _estimate_tokens(text):
+    """与客户端同一口径的粗估：ASCII 3 字符/token，中日韩 1 字符/token，其余 2 字符/token。"""
+    if not isinstance(text, str) or not text:
+        return 0
+    ascii_n = wide = other = 0
+    for ch in text:
+        o = ord(ch)
+        if o < 0x80:
+            ascii_n += 1
+        elif o >= 0x2E80:
+            wide += 1
+        else:
+            other += 1
+    return ascii_n // 3 + wide + other // 2
+
+
+def _message_tokens(m):
+    if not isinstance(m, dict):
+        return 0
+    c = m.get("content")
+    if isinstance(c, str):
+        return _estimate_tokens(c)
+    if isinstance(c, list):
+        n = 0
+        for part in c:
+            if isinstance(part, dict):
+                if part.get("type") in ("image", "image_url"):
+                    n += 1200
+                else:
+                    n += _estimate_tokens(part.get("text") or "")
+            elif isinstance(part, str):
+                n += _estimate_tokens(part)
+        return n
+    return 0
+
+
+def _tools_tokens(tools):
+    if not isinstance(tools, list):
+        return 0
+    n = 0
+    for t in tools:
+        if not isinstance(t, dict):
+            continue
+        n += _estimate_tokens(t.get("name") or "")
+        n += _estimate_tokens(t.get("description") or "")
+        try:
+            n += _estimate_tokens(json.dumps(t.get("parameters") or {}, ensure_ascii=False))
+        except (TypeError, ValueError):
+            pass
+    return n
+
+
+def _anthropic_system_tokens(body):
+    """Anthropic 的 system 是独立字段，不在 messages 里——漏算它等于把最大的一块前缀免费放行。"""
+    s = body.get("system")
+    if isinstance(s, str):
+        return _estimate_tokens(s)
+    if isinstance(s, list):
+        return sum(_estimate_tokens(b.get("text") or "") for b in s if isinstance(b, dict))
+    return 0
+
+
+def _anthropic_tools_tokens(tools):
+    """Anthropic 的工具 schema 在 input_schema，不是 parameters；复用 OpenAI 那个计量器会数出 0。"""
+    if not isinstance(tools, list):
+        return 0
+    n = 0
+    for t in tools:
+        if not isinstance(t, dict):
+            continue
+        n += _estimate_tokens(t.get("name") or "")
+        n += _estimate_tokens(t.get("description") or "")
+        try:
+            n += _estimate_tokens(json.dumps(t.get("input_schema") or {}, ensure_ascii=False))
+        except (TypeError, ValueError):
+            pass
+    return n
+
+
+def _responses_input_tokens(body):
+    """Responses API 原生请求把对话放在 `input`（字符串或条目数组），没有 messages。
+
+    只认 messages 的写法会把这整份输入当成 0 token：实测 930000 字符的 input 原样放行，
+    预算形同不存在。
+    """
+    inp = body.get("input")
+    if isinstance(inp, str):
+        return _estimate_tokens(inp)
+    if isinstance(inp, list):
+        return sum(_message_tokens(i) for i in inp)
+    return 0
+
+
+def enforce_context_budget(body, wire="openai"):
+    """转发前的宿主侧兜底：超预算就从最老的消息开始折叠。
+
+    三条入口的消息形态不同，计量必须跟着形态走，否则"预算"只在 OpenAI chat 上成立：
+    - openai    → messages[0] 是 system，tools[].parameters
+    - anthropic → system 与 tools[].input_schema 都在 messages 之外
+    - responses → 对话在 input，可能根本没有 messages
+
+    折完仍超预算时**明确拒绝**而不是继续转发：`_CONTEXT_HARD_MULTIPLE` 是最后一道闸，
+    越过它说明折叠压不住（典型是最近几条工具结果本身就是几十万字符），继续发出去只会
+    把账单变成真金白银。拒绝的错误文案带上数字，用户才知道该删哪一段。
+    """
+    if not isinstance(body, dict):
+        return body
+    msgs = body.get("messages")
+    if wire == "anthropic":
+        fixed = _anthropic_system_tokens(body) + _anthropic_tools_tokens(body.get("tools"))
+    elif wire == "responses":
+        fixed = _tools_tokens(body.get("tools"))
+        msgs = None
+    else:
+        fixed = (_message_tokens(msgs[0]) if isinstance(msgs, list) and msgs else 0) + _tools_tokens(body.get("tools"))
+    if msgs is None:
+        # Responses：input 是一整块，没有"从最老的消息折叠"的语义，只能计量和拒绝。
+        total = fixed + _responses_input_tokens(body)
+        if total <= CONTEXT_BUDGET:
+            return body
+        print(f"[context-budget] responses input {total} tok 超预算 {CONTEXT_BUDGET}（无法折叠 input）", flush=True)
+        if total > CONTEXT_BUDGET * _CONTEXT_HARD_MULTIPLE:
+            raise ValueError(f"本次请求约 {total} tok，超过上限 {int(CONTEXT_BUDGET * _CONTEXT_HARD_MULTIPLE)}"
+                             "（Responses 的 input 无法按消息折叠）：缩短输入，或改用 messages 形态")
+        return body
+    if not isinstance(msgs, list) or len(msgs) < 3:
+        return body
+    total = fixed + sum(_message_tokens(m) for m in msgs[1:])
+    if total <= CONTEXT_BUDGET:
+        return body
+    if fixed >= CONTEXT_BUDGET:
+        print(f"[context-budget] 固定前缀 {fixed} tok 已超预算 {CONTEXT_BUDGET}，跳过折叠（该降前缀本身）", flush=True)
+        if total > CONTEXT_BUDGET * _CONTEXT_HARD_MULTIPLE:
+            raise ValueError(f"本次请求约 {total} tok，其中固定前缀（提示词 + 工具表）{fixed} tok 已超预算 "
+                             f"{CONTEXT_BUDGET}：请减少工具或缩短提示词")
+        return body
+    before = total
+    # 逐级让位：先保最近 8 条；仍超就保 4 条、2 条。system 与最后一条（当前输入）始终不动。
+    # 单靠「保 8 条」压不住一次几十万字符的工具结果——那种情况下最近几条本身就是大头。
+    for keep in (_CONTEXT_KEEP_RECENT, 4, 2):
+        keep_from = max(1, len(msgs) - keep)
+        for i in range(1, keep_from):
+            if total <= CONTEXT_BUDGET:
+                break
+            m = msgs[i]
+            if not isinstance(m, dict):
+                continue
+            c = m.get("content")
+            if isinstance(c, str) and len(c) > _CONTEXT_KEEP_CHARS:
+                was = _estimate_tokens(c)
+                m["content"] = (c[:_CONTEXT_KEEP_CHARS] +
+                                f"\n…（原 {len(c)} 字符，已按上下文预算截断；需要时重新读取或重新执行）")
+                total -= was - _estimate_tokens(m["content"])
+        if total <= CONTEXT_BUDGET:
+            break
+    if total < before:
+        print(f"[context-budget] {before} -> {total} tok (fixed {fixed}, budget {CONTEXT_BUDGET}, {len(msgs)} msgs)", flush=True)
+    if total > CONTEXT_BUDGET * _CONTEXT_HARD_MULTIPLE:
+        # 折到极限仍越过上限。以前这里静默返回，于是"有预算"只是日志里的一行，
+        # 请求照样带着几十万 token 出去——预算等于没有。
+        raise ValueError(f"本次请求约 {total} tok，折叠后仍超过上限 "
+                         f"{int(CONTEXT_BUDGET * _CONTEXT_HARD_MULTIPLE)} tok（预算 {CONTEXT_BUDGET}）："
+                         "先删掉不需要的旧对话，或缩短这条工具输出")
     return body

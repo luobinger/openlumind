@@ -9,7 +9,24 @@ import re
 from pathlib import Path
 
 APPDATA = os.path.expanduser("~/Library/Application Support/ai.openlumind")
-SKILLS_DIR = os.environ.get("OPENLUMIND_SKILLS_DIR", os.path.join(APPDATA, "custom-skills"))
+# 技能库的落点必须和 Rust 的 skills_root() 是同一个目录：mcp.rs 里 skills_root() =
+# app_dir()/skills，而 app_dir() = ~/.openlumind（APP_DIR_NAME）。这里以前读
+# Application Support/ai.openlumind/custom-skills —— 实测本机上那个目录从来不存在，
+# 而 ~/.openlumind/skills 存在且为空。于是 save_skill 写进去的东西**永远不会出现在
+# 技能清单里**，模型看得见 save_skill、也确实写成功了，下一轮却读不到，表现成
+# 「装完无法使用」，而且没有任何报错。
+#
+# OPENLUMIND_SKILLS_DIR 仍然优先：frozen_entry.py 会把它设成 <appdata>/custom-skills，
+# run_local.sh 和 docker 镜像也各有自己的落点。把那三处一起改掉之前，这里尊重显式覆盖
+# ——否则等于用一次"修复"换掉三种部署方式的能力。
+def _skills_dirs():
+    primary = os.environ.get("OPENLUMIND_SKILLS_DIR") or os.path.join(
+        os.path.expanduser("~"), ".openlumind", "skills")
+    legacy = os.path.join(APPDATA, "custom-skills")
+    return primary, legacy
+
+
+SKILLS_DIR, _LEGACY_SKILLS_DIR = _skills_dirs()
 # Bundled skill catalog shipped with the product (Mr. Day One 71 skill packs). Scanned
 # one level deep only (<skill>/SKILL.md) so nested reference/agent SKILL.md files don't
 # inflate the published list. User skills (below) override bundled ones by name.
@@ -91,10 +108,18 @@ def _collect(root, deep, prefix):
 
 
 def list_skills():
-    """Bundled catalog + the user's own skills (user overrides bundled by name)."""
+    """Bundled catalog + the user's own skills (user overrides bundled by name).
+
+    用户技能读两处：现落点 `~/.openlumind/skills`（Rust 的 save_skill 写这里），
+    以及早先的 `Application Support/ai.openlumind/custom-skills`（只读回退）。
+    后者先读、前者后读，同名时现落点赢——旧位置只是不让历史技能凭空消失，
+    新写的一律进现落点，所以下一次保存就完成迁移，不需要单独的迁移步骤。
+    """
     merged = {}
     for s in _collect(BUNDLED_SKILLS_DIR, deep=False, prefix="bundled"):
         merged.setdefault(s["name"].lower(), s)
+    for s in _collect(_LEGACY_SKILLS_DIR, deep=True, prefix="user-legacy"):
+        merged[s["name"].lower()] = s
     for s in _collect(SKILLS_DIR, deep=True, prefix="user"):
         merged[s["name"].lower()] = s          # user wins on name collision
     return sorted(merged.values(), key=lambda x: x["name"])

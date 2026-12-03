@@ -3042,15 +3042,19 @@ test("deny beats ask beats allow, so no scope can loosen another's restriction",
 // 再也看不见真实定义变了。
 function _permScopeFilesFromSource() {
   const rels = SRC.match(/const _stateRels = [^\n]*\n/)[0];
-  const dirs = SRC.match(/const _STATE_DIR = "[^"]*";\nconst _LEGACY_STATE_DIR = "[^"]*";/)[0];
+  // 2026-12-03：目录改了两轮（.michael → .mrdayone → .openlumind），常量也从两个变成三个。
+  // 原来这条正则只抓 `_STATE_DIR` 和 `_LEGACY_STATE_DIR` 两行，第三个 `_LEGACY_STATE_DIR_2`
+  // 没进 eval 作用域，_stateRels 一调就 ReferenceError——**在任何断言执行之前就炸**。
+  // 抓到那一整段连续定义，以后再加一段也不用改这里。
+  const dirs = SRC.match(/const _STATE_DIR = "[^"]*";\n(?:const _LEGACY_STATE_DIR(?:_\d+)? = "[^"]*";\n?)+/)[0];
   const arr = SRC.match(/const _PERM_SCOPE_FILES = (\[[\s\S]*?\n\]);/)[1];
   return new Function(`${dirs}\n${rels}\nreturn ${arr};`)();
 }
 
 test("权限作用域：收紧处处合并，放宽只认用户自己的", async () => {
   const files = {
-    "/repo/.mrdayone/settings.json": JSON.stringify({ permissions: { deny: ["Read(./.env)"], allow: ["Bash(npm test)"] } }),
-    "/repo/.mrdayone/settings.local.json": JSON.stringify({ permissions: { allow: ["Bash(npm run build)"] } }),
+    "/repo/.openlumind/settings.json": JSON.stringify({ permissions: { deny: ["Read(./.env)"], allow: ["Bash(npm test)"] } }),
+    "/repo/.openlumind/settings.local.json": JSON.stringify({ permissions: { allow: ["Bash(npm run build)"] } }),
   };
   const fileBackend = (map) => ({ readTextFile: async (p) => { if (map[p]) return map[p]; throw new Error("no file"); } });
   const rules = await load("_loadPermissionRules", {
@@ -3155,24 +3159,27 @@ test("在新目录里第一次建配置文件时，老配置被搬过来，而�
   // 改名带来的第二个静默丢失点，比第一个更隐蔽：读取端是"新的存在就完全不看老的"，
   // 所以只要有任何东西往新路径写了一个字节，老配置当场失效。设置面板的「新建」按钮
   // 原来就会往那儿写一份示例模板——界面显示"已建好一份示例"，用户以为自己什么都没丢。
-  const dirs = SRC.match(/const _STATE_DIR = "[^"]*";\nconst _LEGACY_STATE_DIR = "[^"]*";/)[0];
-  const seed = (files) => new Function("_STATE_DIR", "_LEGACY_STATE_DIR", "backend",
+  const dirs = SRC.match(/const _STATE_DIR = "[^"]*";\n(?:const _LEGACY_STATE_DIR(?:_\d+)? = "[^"]*";\n?)+/)[0];
+  // 三个常量一起进作用域：_seedFromLegacyScopeFile 现在按 [_LEGACY_STATE_DIR, _LEGACY_STATE_DIR_2]
+  // 逐个回退，少注一个就在调用时 ReferenceError（改名前只有两个，所以当年够用）。
+  const seed = (files) => new Function("_STATE_DIR", "_LEGACY_STATE_DIR", "_LEGACY_STATE_DIR_2", "backend",
     `${extractFn("_seedFromLegacyScopeFile")}\n;return _seedFromLegacyScopeFile;`,
   )(
     new Function(`${dirs}\nreturn _STATE_DIR;`)(),
     new Function(`${dirs}\nreturn _LEGACY_STATE_DIR;`)(),
+    new Function(`${dirs}\nreturn _LEGACY_STATE_DIR_2;`)(),
     { readTextFile: async (p) => { if (files[p]) return files[p]; throw new Error("no file"); } },
   );
 
   const mine = JSON.stringify({ permissions: { deny: ["Bash(rm *)"] } });
   assert.equal(
-    await seed({ "/repo/.michael/settings.json": mine })("/repo/.mrdayone/settings.json"),
+    await seed({ "/repo/.michael/settings.json": mine })("/repo/.openlumind/settings.json"),
     mine,
     "老配置没被搬过来——面板会往新路径写示例，用户那份真配置从此静默失效");
   // 老的没有 / 是空文件 → 让调用方照常写示例。
-  assert.equal(await seed({})("/repo/.mrdayone/settings.json"), "");
+  assert.equal(await seed({})("/repo/.openlumind/settings.json"), "");
   assert.equal(
-    await seed({ "/repo/.michael/settings.json": "   \n " })("/repo/.mrdayone/settings.json"), "");
+    await seed({ "/repo/.michael/settings.json": "   \n " })("/repo/.openlumind/settings.json"), "");
   // 不在新目录下的路径直接不管。少了这道判断，替换是空操作 → 它会去读**同一个路径**，
   // 于是"从自己身上搬配置"，把一份本该新建的文件变成复制品。
   assert.equal(await seed({ "/repo/.vscode/settings.json": mine })("/repo/.vscode/settings.json"), "",
@@ -3213,7 +3220,7 @@ test("目录从 .michael/ 改名到 .mrdayone/：老配置照样生效，新的�
   //    不知道还有一份旧的在生效，删都不知道删哪。
   const both = await load3({
     "/repo/.michael/settings.json": JSON.stringify({ permissions: { deny: ["Bash(npm test)"] } }),
-    "/repo/.mrdayone/settings.json": JSON.stringify({ permissions: { deny: ["Read(./.env)"] } }),
+    "/repo/.openlumind/settings.json": JSON.stringify({ permissions: { deny: ["Read(./.env)"] } }),
   });
   assert.deepEqual(both.deny, ["Read(./.env)"],
     "新旧两份被合并了——老文件里的 deny 会变成删不掉的幽灵规则");
@@ -3986,6 +3993,10 @@ test("adaptive profile is persisted and injected into model context", () => {
     "Adaptive prompt should treat corrections as learning signals");
   const memoryBlocks = load("_memoryBlocks", {
     _kgRetrieveBlock: (root, _query, global) => global ? "[global]" : `[project:${root}]`,
+    // 2026-12-03（3bec769）加了常驻个人记忆索引：_memoryBlocks 现在先拼
+    // _globalMemoryIndexBlock() 再拼两段检索块。这里给空串，保持原来那条断言的
+    // 落点（"全局偏好不随自适应开关消失"），索引块本身由它的守护自己测。
+    _globalMemoryIndexBlock: () => "",
   });
   assert.equal(memoryBlocks("/repo", "website"), "[project:/repo][global]",
     "saved global user preferences must survive when Adaptive coaching is disabled");
@@ -8859,7 +8870,7 @@ test("standard SKILL.md frontmatter is parsed with a stable source identity", ()
   // 技能只从**一个**位置发现：家目录技能库 `~/.mrdayone/skills`。这条以前钉的是
   // `${root}/${_STATE_DIR}/skills`（工作区那份）——2026-08-22 那条路整条删了：技能是
   // 跨项目复用的能力，装进"当时打开的那个项目"意味着换个项目整批消失。
-  assert.match(SRC, /const _STATE_DIR = "\.mrdayone";/);
+  assert.match(SRC, /const _STATE_DIR = "\.openlumind";/);
   assert.doesNotMatch(extractFn("_skillDiscoveryBases", { code: true }), /\$\{root\}/,
     "发现路径又回到工作区了——那正是「装完无法使用」的来源");
 });
@@ -8870,14 +8881,14 @@ test("standard SKILL.md frontmatter is parsed with a stable source identity", ()
 test("家目录技能库的 SKILL.md 能被真的读出来", async () => {
   const parse = _parseSkillDoc;
   const backend = {
-    invoke: async (cmd) => (cmd === "skills_dir" ? "/home/tester/.mrdayone/skills" : ""),
+    invoke: async (cmd) => (cmd === "skills_dir" ? "/home/tester/.openlumind/skills" : ""),
     homeDir: async () => "/home/tester",
     readTextFile: async (path) => {
-      if (path === "/home/tester/.mrdayone/skills/release/SKILL.md") return "---\nname: Release\ndescription: Verify releases\n---\nRun tests.";
+      if (path === "/home/tester/.openlumind/skills/release/SKILL.md") return "---\nname: Release\ndescription: Verify releases\n---\nRun tests.";
       throw new Error("missing");
     },
     readDir: async (path) => {
-      if (path === "/home/tester/.mrdayone/skills") return [{ name: "release", path: "/home/tester/.mrdayone/skills/release", is_dir: true }];
+      if (path === "/home/tester/.openlumind/skills") return [{ name: "release", path: "/home/tester/.openlumind/skills/release", is_dir: true }];
       return [];
     },
   };
@@ -8888,7 +8899,7 @@ test("家目录技能库的 SKILL.md 能被真的读出来", async () => {
     _fileSkillsCacheKey: "",
     _fileSkillsLoadedAt: 0,
     _parseSkillDocument: parse,
-    _skillsHomeRoot: async () => "/home/tester/.mrdayone/skills",
+    _skillsHomeRoot: async () => "/home/tester/.openlumind/skills",
     _migrateActiveSkillIdsToHome: () => {},
     _skillDiscoveryBases: load("_skillDiscoveryBases", { _STATE_DIR: loadConst("_STATE_DIR") }),
     _activeSkillIds: new Set(),
@@ -8898,7 +8909,7 @@ test("家目录技能库的 SKILL.md 能被真的读出来", async () => {
   const found = await refresh();
   assert.equal(found.length, 1);
   assert.equal(found[0].name, "Release");
-  assert.equal(found[0].sourcePath, "/home/tester/.mrdayone/skills/release/SKILL.md");
+  assert.equal(found[0].sourcePath, "/home/tester/.openlumind/skills/release/SKILL.md");
 });
 
 test("技能只从家目录技能库发现：工作区和别的工具的目录一个都不算", () => {
@@ -8913,7 +8924,7 @@ test("技能只从家目录技能库发现：工作区和别的工具的目录�
    * 目录还会被扫，同名技能又会出现"哪一份生效看运气"。
    */
   const home = bases("/home/tester");
-  assert.deepEqual(home, ["/home/tester/.mrdayone/skills"]);
+  assert.deepEqual(home, ["/home/tester/.openlumind/skills"]);
   // 传了工作区路径也不该冒出工作区的目录——发现路径的入参里根本没有 projectRoot 了。
   assert.ok(!bases("/home/tester", "").some((b) => b.includes("/repo")), bases("/home/tester", "").join(" "));
   // Rust 侧给的绝对路径优先（app_dir 会回退到老的 .michael-ide，JS 常量不知道这回事）。
@@ -17116,7 +17127,7 @@ test("MCP and Skills settings cards expose live state and real deletion cleanup"
    * "是不是技能库里的"，跟打开哪个项目无关。
    */
   assert.match(SRC, /function _skillIsLibraryInstalled\(skill, skillsRoot\)/);
-  assert.match(SRC, /const _STATE_DIR = "\.mrdayone";/);
+  assert.match(SRC, /const _STATE_DIR = "\.openlumind";/);
   assert.doesNotMatch(SRC, /function _skillWorkspaceInstallRoot/,
     "工作区安装根又回来了——那正是「换个项目技能整批消失」的来源");
   assert.doesNotMatch(SRC, /\.claude\/skills/,
@@ -18643,8 +18654,18 @@ test("gateway compression makes the local LLM compaction stand down", () => {
       "兜底剥离改了 transcript，就必须作废前缀，否则 covered 会错位");
     assert.match(body, /return;/, "兜底之后仍然要提前返回，不能继续走本地裁剪");
   }
-  assert.match(SRC, /function _compactHistoryIfNeeded\(session, config = null\)[\s\S]{0,400}if \(_gatewayHandlesCompression\(config\)\) return;/,
-    "跨轮历史也不能再被 16K 本地阈值提前改写，且判据要认线路");
+  // 2026-12-03：判据从「网关接管就整条 return」改成「网关接管 + 未超本地安全线才 return」。
+  // 原写法在 100 万档模型上从未收缩：实测一个 59 分钟会话堆到 46.7 万 token、280 次请求
+  // 共 102M 输入，其中一半是每轮全量重传。所以这里守的是新契约的两半，缺一不可：
+  //   ① 安全线以下仍然完全让位（保住逐字稳定的前缀，covered 才不会立刻失效）；
+  //   ② 越过安全线必须客户端兜底，而不是继续带着几十万 token 每轮重付。
+  // 只断言 ① 的旧版本会把这个 bug 放回去而保持全绿——那正是要防的。
+  assert.match(SRC, /function _compactHistoryIfNeeded\(session, config = null\)[\s\S]{0,900}if \(_gatewayHandlesCompression\(config\)\) \{[\s\S]{0,320}if \(_nowTokens <= MAX_HISTORY_TOKENS\) return;/,
+    "跨轮历史的网关分支变了：安全线以下必须整条让位，且判据要认线路");
+  assert.match(SRC, /if \(_gatewayHandlesCompression\(config\)\) \{[\s\S]{0,600}MAX_HISTORY_TOKENS/,
+    "网关接管时不再检查本地安全线——超过几十万 token 也照样每轮全量重传");
+  assert.match(SRC, /const MAX_HISTORY_TOKENS = Math\.min\(240000, Math\.max\(16000, Math\.round\(_ctxLimit \* 0\.6\)\)\)/,
+    "安全线的算法变了：上限 24 万、下限 16000、取窗口 0.6 这三条是实测定的");
   // 调用方必须真的把 config 传进去，否则参数加了等于没加（默认 null → _isGatewayConfig(null)
   // 返回 true → 退回只看档位的老行为，而且是**静默**退回）。
   assert.match(SRC, /_compactHistoryIfNeeded\(sess, config\);/,
