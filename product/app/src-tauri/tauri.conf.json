@@ -73,7 +73,7 @@
     "category": "DeveloperTool",
     "copyright": "Copyright (c) 2026 OpenLumind",
     "shortDescription": "OpenLumind — a local, fully self-hosted AI code editor.",
-    "longDescription": "OpenLumind: a local replica of Mr. Day One — same UX, local brain, custom model."
+    "longDescription": "OpenLumind: a local-first AI IDE with a local brain and custom models."
   },
   "plugins": {
     "macos-fps": {},

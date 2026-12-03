@@ -103,11 +103,11 @@ quit_app() {
   local who="application \"$APP\""
   [ -n "$BID" ] && who="application id \"$BID\""
   # The quit Apple Event is Cmd-Q: the app saves or asks about unsaved work itself. macOS asks the user once whether
-  # Mr. Day One may send it (Automation permission); a "no" comes back as error -1743.
+  # OpenLumind may send it (Automation permission); a "no" comes back as error -1743.
   said="$(osascript -e "with timeout of 15 seconds" -e "tell $who to quit" -e "end timeout" 2>&1 >/dev/null)"
   case "$said" in
     *-1743*|*"Not authorized"*|*"not allowed"*)
-      echo "macOS did not let Mr. Day One ask $(basename "$APP" .app) to quit (Automation permission, System Settings > Privacy & Security > Automation)."
+      echo "macOS did not let OpenLumind ask $(basename "$APP" .app) to quit (Automation permission, System Settings > Privacy & Security > Automation)."
       echo "Quit it from its own menu with the app tool, or ask the user to, then run this again."
       exit 5 ;;
   esac

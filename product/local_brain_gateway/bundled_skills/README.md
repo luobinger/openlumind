@@ -1,11 +1,11 @@
 <!--
-  Mr. Day One 技能系统全景索引 (Complete Skills Catalog)
+  OpenLumind 技能系统全景索引 (Complete Skills Catalog)
   解决问题：将系统支持的全部 71 项专业工程技能标准与规范文档集中归集到本地桌面，供学习研读。
   体系角色：作为桌面 all-skills/ 目录的全局索引，按领域系统分类呈现每个技能的定位与应用场景。
   执行原则：每个技能包遵循 SOP 结构，在特定任务场景触发时由 read_skill 按需动态注入上下文。
 -->
 
-# Mr. Day One 技能系统全量清单 (All 71 Skills)
+# OpenLumind 技能系统全量清单 (All 71 Skills)
 
 本目录为当前系统中支持的全部 **71 项** 垂直领域专业工程技能包。每个子目录均包含核心规范文档 `SKILL.md`，您可以在本地任意查阅、比对与学习。
 

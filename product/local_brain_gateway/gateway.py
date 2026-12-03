@@ -288,12 +288,24 @@ async def openai_models_root(request: Request):
     return JSONResponse({"object": "list", "data": catalog_models_payload()})
 
 
+def _client_tools():
+    """Tool catalog handed to clients.
+
+    The v3 graph resolves prompts against the 144-tool server catalog
+    (load_guide / office_*); handing out the frozen v2 list left those tools
+    without their full descriptions on the client side.
+    """
+    if brain._v3_enabled() and brain.TOOL_BY_NAME_V3:
+        return list(brain.TOOL_BY_NAME_V3.values())
+    return brain._TOOLS
+
+
 @app.get("/api/ide-prompts")
 def ide_prompts(request: Request):
     # Local build: always return the FULL prompt/tool catalog. The cloud build
     # gates this on login/full=1, which made custom-model sessions fall back to
     # a simplified prompt with no task-planning / subagent tool descriptions.
-    return {"version": brain.VERSION, "prompts": {n: brain._load(n+".txt") for n in brain.PROMPT_NAMES}, "tools": brain._TOOLS}
+    return {"version": brain.VERSION, "prompts": brain.ide_prompts_map(), "tools": _client_tools()}
 
 @app.post("/api/ide/assemble")
 async def ide_assemble(request: Request):
@@ -319,7 +331,7 @@ async def ide_assemble(request: Request):
     body["messages"] = [dict(m, x_ide_k=m.get("x_ide_k", idx)) for idx, m in enumerate(sent)]
     prepared = brain.prepare(body, h).get("messages", [])
     return {"messages": prepared, "version": brain.VERSION,
-            "tools": brain._TOOLS if h.get("x-ide-tools") else []}
+            "tools": _client_tools() if h.get("x-ide-tools") else []}
 
 
 @app.get("/api/me")

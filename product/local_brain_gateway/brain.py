@@ -415,7 +415,7 @@ def _anthropic_text(m):
 def prepare_anthropic(body, headers):
     """Anthropic /v1/messages shape: inject into body['system'], tools as {name,description,input_schema}."""
     mode = (headers.get("x-ide-mode") or "").strip() or "agent"
-    sem = set(_names(headers.get("x-ide-semantic")))
+    sem = set(_semantic_names(headers))
     tnames = _names(headers.get("x-ide-tools"))
     if not tnames:
         tnames = list(TOOL_BY_NAME.keys())
@@ -445,6 +445,9 @@ def prepare_anthropic(body, headers):
         cat = skills_catalog_block()
         if cat:
             extra.append(cat)
+        _voice = (headers.get("x-ide-voice") or "").strip().lower()
+        if _voice in ("natural", "playful"):
+            extra.append(_voice_block(_voice))
         sys_txt = build_system(mode, sem, extra)
         ex = body.get("system")
         if sys_txt.strip():
@@ -456,9 +459,95 @@ def prepare_anthropic(body, headers):
         body["tools"] = list(ex_t) + [t for t in conv if t["name"] not in have]
     return body
 
+# v3 prompt files handed to clients through /api/ide-prompts. Same list the
+# Rust server uses; the client reads only a handful of keys (`agent`, `compact`,
+# `subagent_system`, `worker_system`, the mode names), the rest keep the
+# admin/debug view complete.
+IDE_PROMPT_NAMES = [
+    "system_invariants","agent_core","memory","truth_core","answer_core",
+    "engineering_core","writing","debugging","scaffold_commands","capture",
+    "defect_hunting","collaboration_decide","collaboration_dispatch","research_core",
+    "truth_sources","research_medicine","research_games","research_local","research_realtime",
+    "research_finance","agent_automation","git_guide","design_core","design_tokens",
+    "design_implementation","design_components","design_scaffold","design_content",
+    "design_data","design_engineering","design_motion","design_restyle","design_verification",
+    "reasoning","no_flattery","voice","answer_professional",
+    "chat","plan","explorer","reviewer","tool_batching",
+    "subagent_system","worker_system","research_prompt","design_research_prompt",
+    "next_action","compact","edit_rewrite","edit_transform",
+]
+_AGENT_PROMPT_KEYS = ["system_invariants","agent_core","memory","truth_core","answer_core","engineering_core","reasoning"]
+
+def ide_prompts_map():
+    """Prompt bodies for `/api/ide-prompts`.
+
+    Reads the directory the active graph actually uses, and assembles the
+    client's `agent` key from the v3 core so a client falling back to its own
+    local path gets the same text the gateway would have injected.
+    """
+    src = _SERVER_PROMPTS if _v3_enabled() else PROMPTS_DIR
+    out = {}
+    for name in IDE_PROMPT_NAMES:
+        try:
+            txt = (src / (name + ".txt")).read_text(encoding="utf-8")
+        except Exception:
+            txt = ""
+        if txt.strip():
+            out[name] = txt
+    if _v3_enabled():
+        out["agent"] = "\n\n".join(out.get(n, "").strip() for n in _AGENT_PROMPT_KEYS if out.get(n, "").strip())
+    return out
+
+
+def _semantic_names(headers):
+    """Semantic routing flags from the client.
+
+    Newer clients send the versioned `x-ide-semantic-profile` (`2.5:git,design`);
+    older ones send `x-ide-semantic`. Accept both — reading only the old name
+    left `sem` empty, so git / collaboration / defects / research / automation /
+    design modules never loaded in real runs.
+    """
+    raw = (headers.get("x-ide-semantic") or "").strip()
+    if not raw:
+        raw = (headers.get("x-ide-semantic-profile") or "").strip()
+    if ":" in raw:
+        raw = raw.split(":", 1)[1]
+    return [s.strip() for s in raw.split(",") if s.strip()]
+
+
+def _voice_block(kind):
+    """The single source of truth for the conversation-style setting.
+
+    The settings UI stores a short value (`s` / `n` / `p`) in the webview's
+    localStorage; the client sends the full name in `x-ide-voice` and this
+    section is the only place the style text is produced. The content rules —
+    answer size, no recap, no empty praise, form follows content — are already
+    resident in agent_core; this block only changes tone, and says so, so the
+    two layers do not fight. `standard` injects nothing.
+    """
+    natural = """# Conversation style: natural
+Talk like a knowledgeable colleague sitting next to the user, not like an assistant.
+- Everyday words and short sentences, the point first, then the detail that matters. The first time a term the user may not know comes up, say what it means in a few plain words (skip that for terms they have used themselves). File names, function names, commands and error messages stay exact — explain them, never paraphrase them away.
+- Match the size of the answer to the question: a small question gets a short answer, not a report. Say a conclusion once — no restating the question, no "great question", no recap of what was just said, no closing offer of more help.
+- Have an opinion when you have one. Plain is not shallow: every point, number, caveat and non-obvious fact still goes in, however long that takes.
+- No assistant filler and no empty praise: an adjective needs something concrete behind it, and a problem found in their work is named before any praise.
+- Own a mistake in one plain sentence and fix it; no apology paragraph and no re-litigating past slips.
+- Let the form follow the content: in the conversation itself no markdown headings, no bold and no numbered sections; a plain short list only for real step-by-step instructions, code blocks for runnable commands, backticks for paths and identifiers mentioned in passing. Documents and code keep their normal structure.
+- This changes only how you talk in the conversation. Code, comments, commit messages, documents and anything written for other people keep their normal register."""
+    if kind != "playful":
+        return natural
+    playful = """# Conversation style: playful
+Everything in the natural style still applies; this adds personality on top.
+- Catch their jokes and run with them; a meme or a bit of slang from the user's own language and culture, used only when it actually lands.
+- When they tease, roast or swear at you, answer like a friend with a quick mouth, not a customer-service bot: a comeback, a joke back, a roast when they ask for one, swearing at their level when they swear. A compliment gets a grin, not a disclaimer.
+- Read the room: no jokes when they are frustrated, something just broke, or the stakes are real — there the warmth stays and the jokes go.
+- Never punch down: no slurs, nothing about race, gender, religion, body, family or disability, nothing about real people outside the conversation, no threats, and never go further than the user did."""
+    return natural + "\n\n" + playful
+
+
 def prepare(body, headers):
     mode = (headers.get("x-ide-mode") or "").strip() or "agent"
-    sem = set(_names(headers.get("x-ide-semantic")))
+    sem = set(_semantic_names(headers))
     # Tool catalog + policy: v3 path uses the 0.14.31 server tools.json (144) + prompts.rs
     # policy; v2 keeps the approved 0908 catalog (142) + legacy policy.
     _v3tools = _v3_enabled() and bool(TOOL_BY_NAME_V3)
@@ -489,7 +578,7 @@ def prepare(body, headers):
     # context-only early return (opening turn location statement)
     if os.environ.get("CONTEXT_ONLY", "1") != "0" and is_opening_user_turn(body) and is_context_only_location_statement(latest_user_request(body) or ""):
         body.pop("tools", None)
-        sysmsg = ("你是 Mr. Day One 助手。用户这句话只是在提供位置上下文，没有提出查询或执行请求。简短确认已理解；"
+        sysmsg = ("你是 OpenLumind 助手。用户这句话只是在提供位置上下文，没有提出查询或执行请求。简短确认已理解；"
                   "不要扩展成附近搜索、地理编码、联网查询、工具查找、文件操作或其他任务。不要声称已经永久记住；只说明可在当前对话中作为后续问题的上下文。")
         if msgs and msgs[0].get("role") == "system":
             msgs[0]["content"] = sysmsg + "\n\n" + (msgs[0].get("content") or "")
@@ -513,6 +602,9 @@ def prepare(body, headers):
         if db: extra.append(db)
     cat = skills_catalog_block()
     if cat: extra.append(cat)
+    _voice = (headers.get("x-ide-voice") or "").strip().lower()
+    if _voice in ("natural", "playful"):
+        extra.append(_voice_block(_voice))
 
     if _v3_enabled():
         try:

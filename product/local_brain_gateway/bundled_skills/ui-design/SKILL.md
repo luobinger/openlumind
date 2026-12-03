@@ -1,7 +1,7 @@
 ---
 name: ui-design
 description: >-
-  Mr. Day One 网页界面设计规范体系：涵盖网站、落地页、仪表盘、表单、组件系统、排版字阶、三档嵌套留白网格与配色决策规范。
+  OpenLumind 网页界面设计规范体系：涵盖网站、落地页、仪表盘、表单、组件系统、排版字阶、三档嵌套留白网格与配色决策规范。
 metadata:
   category: design
   version: "1.0.0"

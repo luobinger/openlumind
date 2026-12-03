@@ -33,7 +33,7 @@
  *    - 注入 `refreshFileTree`，而真实代码走的是 `_clearRunEmptyRoot` + `refreshProjectCaches`。
  *    - `assert.match(out.content, /OKLCH/)`——真实返回串里没有 OKLCH 这个词。
  *    另外第 86 行钉的是**改名前**的产品名 `只能在 Michael IDE 桌面 App`，而 main.js 在
- *    commit f0696cf（2026-08-11）已经改成 `Mr. Day One`。满足它等于把改名单点回滚。
+ *    commit f0696cf（2026-08-11）已经改成 `OpenLumind`。满足它等于把改名单点回滚。
  *
  * ## 还有一层结构问题
  * `current_time` / `system` / `game_scaffold` / `web_scaffold` 和 7 个素材工具都不是独立函数，

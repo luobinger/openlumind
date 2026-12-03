@@ -2469,7 +2469,7 @@
         "properties": {
           "path": {
             "type": "string",
-            "description": "Optional; where to save the HTML (relative to the workspace root); default .mrdayone-demos/demo-<timestamp>.html"
+            "description": "Optional; where to save the HTML (relative to the workspace root); default .openlumind-demos/demo-<timestamp>.html"
           }
         }
       }
@@ -4337,7 +4337,7 @@
     "type": "function",
     "function": {
       "name": "save_skill",
-      "description": "Save a procedure as a reusable skill at ~/.mrdayone/skills/<name>/SKILL.md — the library this IDE scans; read_skill can fetch it immediately and it appears in your skills catalogue from the next turn. Skills are GLOBAL: available in every project, and no workspace needs to be open. For something you had to figure out and will need again — a build/deploy sequence, an API reverse-engineered from docs, a file format you wrote a parser for, a workaround with a non-obvious gotcha: write the ordered steps, the real commands and the traps, for a future run with none of your current context. Findings about only this task, notes for the user, or your reply do not belong here; something true only of THIS project (its stack, its conventions, a trap you hit here) belongs in remember; a one-off script goes into the repo with write_file.",
+      "description": "Save a procedure as a reusable skill at ~/.openlumind/skills/<name>/SKILL.md — the library this IDE scans; read_skill can fetch it immediately and it appears in your skills catalogue from the next turn. Skills are GLOBAL: available in every project, and no workspace needs to be open. For something you had to figure out and will need again — a build/deploy sequence, an API reverse-engineered from docs, a file format you wrote a parser for, a workaround with a non-obvious gotcha: write the ordered steps, the real commands and the traps, for a future run with none of your current context. Findings about only this task, notes for the user, or your reply do not belong here; something true only of THIS project (its stack, its conventions, a trap you hit here) belongs in remember; a one-off script goes into the repo with write_file.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -4378,7 +4378,7 @@
     "type": "function",
     "function": {
       "name": "mcp_server",
-      "description": "Inspect and manage the user's own MCP servers (`~/.mrdayone/mcp.json`). `list` reports what is configured, what is disabled and how each was added — read-only, no authorization. `add` registers a new server (command + args, or url for a remote one); its tools join your registry on the next run. `remove` / `disable` / `enable` change ONLY the user's own config — a server that arrived with the repository is never touched. Reach for this when the capability you need exists as a published MCP server and nothing in your registry covers it: add it, then tell the user what you added, that it lands next run, and that its tool calls will ask for confirmation. Servers you add are written with approve:\"ask\" — an MCP server is an arbitrary command line, so the user is asked before each of its tool calls. 【vs alternatives】For a one-off HTTP API just use http_request; to look for a capability that may already be registered use search_tools.",
+      "description": "Inspect and manage the user's own MCP servers (`~/.openlumind/mcp.json`). `list` reports what is configured, what is disabled and how each was added — read-only, no authorization. `add` registers a new server (command + args, or url for a remote one); its tools join your registry on the next run. `remove` / `disable` / `enable` change ONLY the user's own config — a server that arrived with the repository is never touched. Reach for this when the capability you need exists as a published MCP server and nothing in your registry covers it: add it, then tell the user what you added, that it lands next run, and that its tool calls will ask for confirmation. Servers you add are written with approve:\"ask\" — an MCP server is an arbitrary command line, so the user is asked before each of its tool calls. 【vs alternatives】For a one-off HTTP API just use http_request; to look for a capability that may already be registered use search_tools.",
       "parameters": {
         "type": "object",
         "properties": {
