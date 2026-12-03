@@ -1,0 +1,12 @@
+{
+  "bundle": {
+    "externalBin": [
+      "binaries/automation-server",
+      "binaries/openlumind-brain",
+      "binaries/openlumind-browser-host"
+    ],
+    "resources": {
+      "../../openlumind_browser/extension/": "browser-extension/"
+    }
+  }
+}

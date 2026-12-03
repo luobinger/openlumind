@@ -1,4 +1,4 @@
-// Insert Date — a sample Mr. Day One extension.
+// Insert Date — a sample OpenLumind extension.
 //
 // Demonstrates: registering a command and writing to the active editor through
 // the sandboxed `ide` API.

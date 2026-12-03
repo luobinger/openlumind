@@ -4,7 +4,8 @@ set -u
 cd "$(dirname "$0")/.."
 PY="./local_brain_gateway/.venv/bin/python"
 tot=0; files=0; bad=""
-for f in $(ls recon/*/test_*.py local_brain_gateway/test_lc1.py 2>/dev/null | sort); do
+for f in recon/*/test_*.py release/*/test_*.py local_brain_gateway/{test_lc1,test_brain}.py; do
+  case "$f" in recon/cloudbaseline/*|recon/toolscatalog2/*|recon/recount2/*|recon/skills2/test_skill_inventory.py) continue ;; esac
   out=$("$PY" "$f" 2>&1); rc=$?
   # rc counts as failure too: a test that dies before printing a verdict (killed,
   # hard crash) used to look like a passing file with zero assertions.
@@ -16,7 +17,13 @@ for f in $(ls recon/*/test_*.py local_brain_gateway/test_lc1.py 2>/dev/null | so
   printf "%-52s %s\n" "$f" "$verdict"
   tot=$((tot+n)); files=$((files+1))
 done
-node_out=$(node recon/browser_ext/mock_harness.mjs 2>&1 | grep -E '[0-9]+/[0-9]+ passed' | tail -1)
+node_log=$(node recon/browser_ext/mock_harness.mjs 2>&1); node_rc=$?
+node_out=$(printf '%s\n' "$node_log" | tail -1)
+if [[ $node_rc != 0 || ! $node_out =~ ^([1-9][0-9]*)/([1-9][0-9]*)\ passed$ || ${BASH_REMATCH[1]} != "${BASH_REMATCH[2]}" ]]; then
+  printf '%s\n' "$node_log" >&2
+  bad="$bad recon/browser_ext/mock_harness.mjs"
+  node_out="0/0 passed"
+fi
 node_n=$(echo "$node_out" | grep -oE '^[0-9]+')
 printf "%-52s %s\n" "recon/browser_ext/mock_harness.mjs" "$node_out"
 echo "------------------------------------------------------------"

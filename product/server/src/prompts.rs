@@ -4637,6 +4637,7 @@ const PROMPT_NAMES: &[&str] = &[
     // 必须（agent core）
     "system_invariants",
     "agent_core",
+    "memory",
     "truth_core",
     "answer_core",
     // 按需模块

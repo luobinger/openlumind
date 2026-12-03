@@ -5,7 +5,7 @@ description: 用户给了视频、音频或图片链接，或要下载、转格�
 
 # Captae
 
-本机媒体工具，文件都在用户自己的磁盘上。Mr. Day One 里通过 MCP 服务 `captae` 调用，二进制是 `/Applications/Captae.app/Contents/MacOS/captae`（不在 PATH 上），启动参数是 `mcp --stdio`。桌面应用开着时，请求交给应用，用户能在窗口里看进度；没开时由命令行进程自己做。
+本机媒体工具，文件都在用户自己的磁盘上。OpenLumind 里通过 MCP 服务 `captae` 调用，二进制是 `/Applications/Captae.app/Contents/MacOS/captae`（不在 PATH 上），启动参数是 `mcp --stdio`。桌面应用开着时，请求交给应用，用户能在窗口里看进度；没开时由命令行进程自己做。
 
 工具名要带前缀（说明里的短名对应关系）：
 

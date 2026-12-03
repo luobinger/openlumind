@@ -35,7 +35,7 @@ Starting points, not guarantees: versions and editions move these around, and on
 - **Inkscape**: `inkscape --actions="..." file.svg` from the command line; Python extensions inside.
 
 ## Office and documents
-- **Word, Excel, PowerPoint**: to make or change files, the `docx` / `xlsx` / `pptx` skills; for the document open on screen, Mr. Day One's Office add-in. Mac AppleScript dictionaries and Windows COM (`New-Object -ComObject Excel.Application`) also work.
+- **Word, Excel, PowerPoint**: to make or change files, the `docx` / `xlsx` / `pptx` skills; for the document open on screen, OpenLumind's Office add-in. Mac AppleScript dictionaries and Windows COM (`New-Object -ComObject Excel.Application`) also work.
 - **Keynote, Numbers, Pages, Finder, Mail, Calendar**: AppleScript / JXA with rich dictionaries (`app` tool, action `script`).
 - **LibreOffice**: Basic and Python; `soffice --headless --convert-to ...` for files; UNO for a running office (`soffice --accept="socket,host=127.0.0.1,port=2002;urp;"`).
 - **WPS Office**: JavaScript macros (JSA) inside; no documented door outside: the screen, or work on the files with the docx / xlsx / pptx skills.

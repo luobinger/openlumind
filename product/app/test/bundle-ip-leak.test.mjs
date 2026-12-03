@@ -19,12 +19,12 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { dirname, join } from "node:path";
-import { extractBundleStrings } from "../build/bundle-strings.mjs";
+import { extractBundleStrings, BUNDLE_DECODE_CANARY } from "../build/bundle-strings.mjs";
 import { ALLOWED_REGIONS } from "../build/strip-tool-guides.mjs";
 import { fnSource } from "./helpers/source.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const DIST = join(HERE, "../dist/assets");
+const DIST = join(HERE, "../dist-src/assets");
 // 发布流水线必须置位。缺了它，「dist 不在就跳过」会把这条测试变成一条**恒绿**的门。
 //
 // **只认显式标志，不认裸的 CI=true。** 这条流水线的顺序是「先跑测试、再构建」
@@ -84,19 +84,15 @@ async function probesFromSource() {
   return probes;
 }
 
-test("发布产物里不许出现面向模型的散文（判据在解码后的字符串表上）", async () => {
-  // OpenLumind ships the byte-exact frontend extracted from the released mdo
-  // bundle, not a fresh build of this source tree. This extractor understands
-  // the string-array shape produced by this repo's obfuscator config; the
-  // released bundle uses a different shape, so the canary would fail before
-  // any probe was checked. Skip only for that explicitly-marked artifact.
-  if (existsSync(join(HERE, "..", "dist", ".openlumind-extracted"))) return;
+test("Vite 源码构建不许带面向模型的散文（判据在解码后的字符串表上）", async (t) => {
+  // Scan the Vite artifact only; the formal frontend is prepared separately.
+  // A clean checkout can lack a preview, but an explicit artifact check cannot.
   const chunks = appChunks();
   if (!chunks.length) {
     assert.ok(!REQUIRED,
-      "dist/assets 里没有 main-*/overlay-* 产物，这条泄漏检查一次都没跑。"
+      "dist-src/assets 里没有 main-*/overlay-* 产物，这条泄漏检查一次都没跑。"
       + "发布路径上「没跑」不等于「通过」——先 npm run build 再跑。");
-    return; // 本地开发树里没构建过，如实跳过
+    return t.skip("还没有生成 Vite 预览产物 dist-src");
   }
   const probes = await probesFromSource();
   assert.ok(probes.size > 300,
@@ -111,8 +107,9 @@ test("发布产物里不许出现面向模型的散文（判据在解码后的�
     const src = readFileSync(file, "utf8");
     // canary：一段**必然**在包里的文本。抽取器看不见它 = 抽取器坏了，直接 throw，
     // 而不是安静地返回空表让这条测试变成恒绿。
-    const { strings, diag } = extractBundleStrings(src, { canary: "assets/" });
+    const { strings, diag } = extractBundleStrings(src, { canary: BUNDLE_DECODE_CANARY });
     const table = new Set(strings);
+    assert.ok(table.has(BUNDLE_DECODE_CANARY), `${file}: 阳性对照必须来自字符串表`);
     const joined = strings.join(" ");
     for (const [text, where] of probes) {
       if (table.has(text) || joined.includes(text) || src.includes(text)) {

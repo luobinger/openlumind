@@ -14,8 +14,6 @@ def _free_port():
 def main():
     port = _free_port()
     env = dict(os.environ)
-    env.setdefault("PROMPTS_DIR", os.path.expanduser("~/projects/10.openlumind/sources/Devin-Desktop-0908/server/prompts"))
-    env.setdefault("KNOWLEDGE_DIR", os.path.expanduser("~/projects/10.openlumind/sources/Devin-Desktop-0908/server/knowledge"))
     env.setdefault("UPSTREAM_BASE", "http://127.0.0.1:3425/v1")
     env.setdefault("UPSTREAM_KEY", "magpie")
     env.setdefault("UPSTREAM_MODEL", "grok/grok-4.7@500k")

@@ -105,21 +105,35 @@ fn days_since_modified(path: &Path) -> f64 {
 /// 这里面装的是不可重建的用户资产：聊天记录、跨项目记忆、网关凭据、
 /// 以及 settings.json 里那份「哪些项目被信任过」的安全决定。
 fn is_protected(path: &Path) -> bool {
-    let s = path.to_string_lossy();
-    const NEVER: &[&str] = &[
+    // 文件名按**完整一段**匹配，目录也按**完整一段**匹配。这里曾经用
+    // `s.contains(".openlumind")` 判断，应用标识 `ai.openlumind` 本身包含这个子串，
+    // 于是 `~/Library/Caches/ai.openlumind/**` 整棵树都被当成用户数据拒绝移动——
+    // 清理器对缓存类项目整体失效。路径里出现一个名字，和路径的某一段等于这个名字，
+    // 是两件事；保护判断只能认后者。
+    const NEVER_FILES: &[&str] = &[
         "conversations.sqlite3",
         "memory-episodes.json",
         "memory-kg.json",
         "memory-workflows.json",
         "settings.json",
         "session.json",
-        ".mrdayone",
     ];
-    if NEVER.iter().any(|n| s.contains(n)) {
+    const NEVER_DIRS: &[&str] = &[".mrdayone", ".openlumind"];
+
+    let protected_component = path.components().any(|part| {
+        let name = part.as_os_str().to_string_lossy();
+        NEVER_DIRS.iter().any(|d| name == *d)
+            || name == crate::mcp::app_dir_name()
+            // 文件名带 `-wal` / `-shm` / `.bak` 之类的同族文件也要保护；
+            // starts_with 只会多保护，不会把 `ai.openlumind` 这类目录误伤。
+            || NEVER_FILES.iter().any(|f| name.starts_with(f))
+    });
+    if protected_component {
         return true;
     }
     // Application Support 是数据目录，整个不参与清理。
     // 例外是它下面那个隔离区（清理器自己造的），见 quarantine_root。
+    let s = path.to_string_lossy();
     if s.contains("Application Support") && !s.contains("_cleanup-quarantine") {
         return true;
     }
@@ -495,6 +509,9 @@ mod tests {
         let skills = tmp.join("project/.mrdayone/skills");
         std::fs::create_dir_all(&skills).unwrap();
         made.push(skills);
+        let private = tmp.join(".openlumind/skills");
+        std::fs::create_dir_all(&private).unwrap();
+        made.push(private);
 
         let scope = CleanupScope { home: Some(tmp.clone()), identifier: "ai.openlumind" };
         for f in &made {
@@ -516,6 +533,30 @@ mod tests {
             "/Users/x/Library/WebKit/ai.openlumind/WebsiteData/Default/abc123",
         ] {
             assert!(!is_protected(Path::new(p)), "{p} 被误判成受保护，清理器会清不动");
+        }
+    }
+
+    #[test]
+    fn protection_matches_path_components_not_substrings() {
+        // 攻击面 1：应用标识 ai.openlumind 里含 .openlumind，不能因此把整棵缓存树关死。
+        // 攻击面 2：普通的非受保护文件名里含 settings.json 字样，也不能被 starts_with
+        //           之外的包含判断误伤。
+        assert!(!is_protected(Path::new(
+            "/Users/x/Library/Caches/ai.openlumind/WebKit/NetworkCache"
+        )));
+        assert!(!is_protected(Path::new("/Users/x/not-settings.json")));
+        assert!(!is_protected(Path::new("/Users/x/the-session.json.backup")));
+
+        // 真正的用户资产仍然必须被认出来，包括 SQLite 的伴生文件和备份形态。
+        for p in [
+            "/Users/x/.openlumind/skills",
+            "/Users/x/.mrdayone/settings.json",
+            "/Users/x/Library/Application Support/ai.openlumind/settings.json",
+            "/Users/x/Library/Application Support/ai.openlumind/settings.json.bak",
+            "/Users/x/Library/Application Support/ai.openlumind/conversations.sqlite3-wal",
+            "/Users/x/Library/Application Support/ai.openlumind/memory-kg.json",
+        ] {
+            assert!(is_protected(Path::new(p)), "{p} 应该受保护却没有");
         }
     }
 

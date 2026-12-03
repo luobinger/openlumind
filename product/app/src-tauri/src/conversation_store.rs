@@ -290,6 +290,11 @@ async fn pool(app: &AppHandle) -> Result<SqlitePool, String> {
         .map_err(|error| format!("conversation database open failed: {error}"))?;
 
     setup_schema(&pool).await?;
+    // WAL 模式会在连接时新建 -wal/-shm；umask 022 下它们是 0644。
+    // 数据根已经 0700，这里再把库文件本身收紧，备份/拷贝出去时也不带走可读历史。
+    crate::data_permissions::secure_file(&database);
+    crate::data_permissions::secure_file(&dir.join("conversations.sqlite3-wal"));
+    crate::data_permissions::secure_file(&dir.join("conversations.sqlite3-shm"));
     *guard = Some(pool.clone());
     Ok(pool)
 }

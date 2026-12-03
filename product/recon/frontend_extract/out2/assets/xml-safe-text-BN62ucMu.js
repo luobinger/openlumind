@@ -1,1 +1,0 @@
-function e(e){return String(e??``).replace(/[\u000B\u000C]/g,` `).replace(/[\u0000-\u0008\u000E-\u001F\uFFFE\uFFFF]/g,``).replace(/[\uD800-\uDFFF]/g,(e,t,n)=>{if(e.charCodeAt(0)<=56319){let r=n.charCodeAt(t+1);return r>=56320&&r<=57343?e:``}let r=n.charCodeAt(t-1);return r>=55296&&r<=56319?e:``})}export{e as t};

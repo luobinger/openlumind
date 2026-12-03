@@ -1,21 +1,13 @@
 #!/usr/bin/env node
 /**
  * Run the shipped OpenLumind extension against mock chrome.*. This exercises the
- * hello/ide/req/res/ev protocol, not an installed browser or the official binary.
- * To verify the original separately, pass its archived v1.0.0 background.js.
+ * hello/ide/req/res/ev protocol without a running browser.
  */
 import fs from "node:fs";
 import vm from "node:vm";
-import { createHash } from "node:crypto";
 
-const sample = process.argv[2];
-const source = fs.readFileSync(sample ?? new URL("../../openlumind_browser/extension/background.js", import.meta.url));
-if (sample && createHash("sha256").update(source).digest("hex") !==
-    "d8608d95d0a2379f5abf0d011cd4e735b2a9df710786caa0f0e64da9e339a10c") {
-  throw new Error("not the recorded Mr. Day One 1.0.0 background.js");
-}
-const groupTitle = sample ? "Mr. Day One" : "OpenLumind";
-if (!sample) console.log("SKIP official extension: archived Mr. Day One sample not supplied; testing OpenLumind");
+const source = fs.readFileSync(new URL("../../openlumind_browser/extension/background.js", import.meta.url));
+const groupTitle = "OpenLumind";
 
 // ---- fake port (native messaging) ----
 const sent = [];

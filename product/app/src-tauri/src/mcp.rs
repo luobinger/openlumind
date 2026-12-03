@@ -1480,7 +1480,7 @@ const REMOTE_HANDSHAKE_SECS: u64 = 180;
 /// 一份泄漏面。为了两个整数让每个 GUI 用户在第一次连 MCP 时多等最多 4 秒，绝大多数人还
 /// 根本没设过这两个变量，这笔账不划算。
 ///
-/// 也没有落到 `~/.mrdayone/mcp.json` 里：面板保存走的是"从投影重建整份文档"那条路
+/// 也没有落到 `~/.openlumind/mcp.json` 里：面板保存走的是"从投影重建整份文档"那条路
 /// （见 `save_user_config_at`），投影里没有的键会被静默删掉——用户在面板里改一次服务，
 /// 手写的超时就没了。真要做成配置项，得连读写投影一起改，不是加一个键的事。
 fn env_timeout_secs(name: &str) -> Option<u64> {
@@ -2412,7 +2412,7 @@ async fn pending_auth_at(key: SessionKey) -> Result<bool, String> {
 // 项目，你配好的服务、连同填进去的 API Key 全都不在了，得从头再配一遍；没打开文件夹的
 // 时候更是一个 MCP 都用不了。那不叫"能用"。
 //
-// 用户级配置放在 `~/.mrdayone/mcp.json`，配一次到处都在。这里必须走**独立的
+// 用户级配置放在 `~/.openlumind/mcp.json`，配一次到处都在。这里必须走**独立的
 // Tauri 命令**而不是复用 `write_text_file_if_unchanged`：那条路的
 // `require_inside_workspace(path, true)` 会明确拒绝"在 HOME 底下但不在已打开工作区
 // 里"的写入（正是它挡住了 ~/.ssh、~/.bashrc），不该为了这一个文件把那道墙挖开。
@@ -2431,40 +2431,12 @@ async fn pending_auth_at(key: SessionKey) -> Result<bool, String> {
 // `servers_subtree` 因此仍然保留：这份文件是用户手写的，可能长得很大，也可能在
 // `mcpServers` 之外挂着别的东西——**在 Rust 侧就只摘 mcpServers 子树**交给前端，其余内容
 // 一个字节都不进渲染进程，也顺便绕开了 read_text_file 的 5 MB 上限。
-/// 应用自己的家目录：`~/.mrdayone`。
-///
-/// 以前叫 `.michael-ide`。改名带**一次性搬迁**：这个目录里不只有 mcp.json，还有浏览器
-/// 的独立 profile（里面是登录态）、OCR 辅助程序、崩溃日志、用户规则和习惯。直接改常量
-/// 会让这些东西一夜之间"消失"——用户看到的是浏览器要重新登录、规则清空、配好的 MCP 服务
-/// 不见了，而磁盘上其实都还在，只是没人再去那儿找。
-///
-/// 搬迁用 `rename`：同一个家目录下是原子的，不会出现搬到一半两边各有一半的状态。搬不动
-/// （权限、跨卷、或者新目录已经存在）就继续用老目录——**绝不两边都写**，那才是真的丢数据。
-///
-/// 故意**不缓存**。缓存只省得下两次 `is_dir()`（搬迁完成后新目录就在，第一次判断即返回），
-/// 却会把第一次看到的 HOME 钉死在进程里——测试改了 HOME 之后拿到的还是旧答案，于是
-/// "只读自己那份配置"那条守卫会因为读错目录而假红。省两次 stat 不值这个代价。
+/// 用户级配置只属于 OpenLumind。旧目录里的 MCP 命令和浏览器登录态不能自动归入本产品。
 pub(crate) fn app_dir() -> Result<std::path::PathBuf, String> {
-    Ok(migrate_app_dir(&home_dir()?))
+    Ok(home_dir()?.join(APP_DIR_NAME))
 }
 
-/// 决定用哪个目录，顺便把老目录搬过来。抽成函数是为了**能对着它验**——`app_dir` 带
-/// `OnceLock`，一个进程只算一次，测试没法在它身上试第二种情形。
-fn migrate_app_dir(home: &std::path::Path) -> std::path::PathBuf {
-    let current = home.join(APP_DIR_NAME);
-    if current.is_dir() {
-        return current;
-    }
-    let legacy = home.join(LEGACY_APP_DIR_NAME);
-    if legacy.is_dir() {
-        // 同一个家目录下 rename 是原子的：不会出现搬到一半、两边各有一半的状态。
-        // 搬不动（权限、跨卷）就继续用老的——绝不两边都写，那才是真的丢数据。
-        return if std::fs::rename(&legacy, &current).is_ok() { current } else { legacy };
-    }
-    current
-}
-
-const APP_DIR_NAME: &str = ".mrdayone";
+const APP_DIR_NAME: &str = ".openlumind";
 
 /// 给别的模块用：它们要在同一个应用目录下开自己的子目录（OCR 辅助程序、浏览器 profile），
 /// 但不该各自硬编码名字——上一次改名就是这么漏的。
@@ -2521,13 +2493,9 @@ pub fn restrict_to_current_user(path: &std::path::Path, dir: bool) -> Result<(),
     }
 }
 
-pub fn app_dir_name() -> &'static str {
-    app_dir()
-        .ok()
-        .and_then(|dir| dir.file_name().and_then(|n| n.to_str()).map(|n| if n == APP_DIR_NAME { APP_DIR_NAME } else { LEGACY_APP_DIR_NAME }))
-        .unwrap_or(APP_DIR_NAME)
+pub const fn app_dir_name() -> &'static str {
+    APP_DIR_NAME
 }
-const LEGACY_APP_DIR_NAME: &str = ".michael-ide";
 const USER_CONFIG_FILE: &str = "mcp.json";
 /// 这份文件是用户手写的，堆积到几十兆也不该让读取本身变成拒绝服务。上限保留得很宽：
 /// 收窄它等于在用户的配置长大之后突然"所有 MCP 都不见了"。
@@ -2631,7 +2599,7 @@ fn own_user_config(path: &std::path::Path) -> McpUserConfig {
     }
 }
 
-/// 用户级 MCP 配置：本 IDE 自己的 `~/.mrdayone/mcp.json`，**只有这一份**。
+/// 用户级 MCP 配置：本 IDE 自己的 `~/.openlumind/mcp.json`，**只有这一份**。
 ///
 /// 这里曾经还会去读 Claude Code / Cursor / Codex / Claude Desktop 的全局配置，把它们的
 /// 服务一并合进来。按用户要求去掉了：别的客户端的配置文件不是他的目录，不该在这个 IDE
@@ -2643,7 +2611,7 @@ pub fn mcp_user_config() -> Result<McpUserConfig, String> {
     Ok(own_user_config(&user_config_path()?))
 }
 
-/// 覆盖写 `~/.mrdayone/mcp.json`，返回它的绝对路径。
+/// 覆盖写 `~/.openlumind/mcp.json`，返回它的绝对路径。
 ///
 /// 权限收到 0600（目录 0700）：这个文件里会有 API Key。先写临时文件再 rename，
 /// 断电或者写到一半崩了不会留下半截 JSON 把所有 MCP 服务一起带走。
@@ -2717,7 +2685,7 @@ fn save_user_config_at(path: &std::path::Path, text: &str, force: bool) -> Resul
 // 「我一律用 pnpm」「回答用中文」「别写没要求的测试」这类跟着人走、不跟着项目走的要求，
 // 以前只能每个项目重写一遍，或者每轮对话重复一次。
 //
-// 放在 `~/.mrdayone/rules.md`，和 mcp.json 同一个目录。走独立命令而不是
+// 放在 `~/.openlumind/rules.md`，和 mcp.json 同一个目录。走独立命令而不是
 // write_text_file_if_unchanged 的理由和那边一样：那条路的 require_inside_workspace
 // 明确拒绝"在 HOME 底下但不在已打开工作区里"的写入，不该为一个文件把那道墙挖开。
 /// 用户自己写、每轮都要发给模型的两份文档。
@@ -2745,7 +2713,7 @@ fn user_doc_path(kind: &str) -> Result<std::path::PathBuf, String> {
 /// 这两份是"自带的"文档：用户从菜单点进去，是在编辑器里打开一个标签页，所以它必须是磁盘上
 /// 真实存在的文件，而不是一个概念。默认空白——内容全由用户自己写。
 ///
-/// 它们住在 `~/.mrdayone/` 而**不在 app 包里**，所以升级、重装、换版本都碰不到它们；
+/// 它们住在 `~/.openlumind/` 而**不在 app 包里**，所以升级、重装、换版本都碰不到它们；
 /// 用户写进去的东西不会被更新覆盖掉。
 #[tauri::command]
 pub fn user_rules_read(kind: Option<String>) -> Result<Value, String> {
@@ -2802,9 +2770,75 @@ fn write_user_doc(kind: &str, text: &str) -> Result<String, String> {
     Ok(path.to_string_lossy().into_owned())
 }
 
+// ── 个人记忆索引：每轮常驻的跨项目长期记忆 ──────────────────────────────────
+//
+// 全局记忆本身是按当前问题检索注入的（_kgRetrieveBlock）：这一轮没碰到它，它就不在
+// 上下文里。用户要的「常驻个人记忆索引」是另一件事——一句话一条，每轮都在，模型不必
+// 先检索就知道这个人是谁、在意什么、以前踩过什么坑。
+//
+// 放在 `~/.openlumind/memory/MEMORY.md`，和 rules.md 同一层：用户能直接打开改，
+// 升级、重装、换版本都碰不到它。写入走独立窄命令，理由和 rules.md 一样——HOME 底下
+// 的路径不交给通用写入那条路。
+const MAX_GLOBAL_MEMORY_BYTES: usize = 64 * 1024;
+
+fn global_memory_path() -> Result<std::path::PathBuf, String> {
+    Ok(app_dir()?.join("memory").join("MEMORY.md"))
+}
+
+/// 读个人记忆索引。文件不在就先建一个空的——它是编辑器里能打开的真实文件。
+#[tauri::command]
+pub fn global_memory_read() -> Result<Value, String> {
+    let path = global_memory_path()?;
+    if !path.exists() {
+        write_global_memory("")?;
+    }
+    let text = read_capped(&path).unwrap_or_default();
+    Ok(json!({ "path": path.to_string_lossy(), "text": text }))
+}
+
+/// 覆盖写索引。空内容等于留一个空文件（不是删除），和用户文档同一套约定。
+#[tauri::command]
+pub fn global_memory_save(text: String) -> Result<String, String> {
+    if text.len() > MAX_GLOBAL_MEMORY_BYTES {
+        return Err(format!(
+            "个人记忆索引太长（{} 字节，上限 {}）。这段内容每一轮对话都会发给模型。",
+            text.len(),
+            MAX_GLOBAL_MEMORY_BYTES
+        ));
+    }
+    write_global_memory(&text)
+}
+
+fn write_global_memory(text: &str) -> Result<String, String> {
+    let path = global_memory_path()?;
+    let dir = path
+        .parent()
+        .ok_or_else(|| "无法确定记忆目录".to_string())?
+        .to_path_buf();
+    std::fs::create_dir_all(&dir).map_err(|e| format!("无法创建 {}：{e}", dir.display()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
+    }
+    let temp = dir.join("MEMORY.md.tmp");
+    std::fs::write(&temp, text.as_bytes()).map_err(|e| format!("写入失败：{e}"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&temp, std::fs::Permissions::from_mode(0o600))
+            .map_err(|e| format!("无法收紧 {} 的权限：{e}", temp.display()))?;
+    }
+    std::fs::rename(&temp, &path).map_err(|e| {
+        let _ = std::fs::remove_file(&temp);
+        format!("无法保存 {}：{e}", path.display())
+    })?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
 // ── 用户级（跨项目）技能库 ────────────────────────────────────────────────────
 //
-// 技能是**跨项目复用的能力**，唯一的存放处是 `~/.mrdayone/skills/<名字>/`。项目里的
+// 技能是**跨项目复用的能力**，唯一的存放处是 `~/.openlumind/skills/<名字>/`。项目里的
 // `.mrdayone/` 装的是这个项目的记忆（memory.md），不装技能——同一个技能装进"当时打开的
 // 那个项目"，换个项目就整批消失，那正是用户报的"装完无法使用"。
 //
@@ -2886,8 +2920,7 @@ fn skill_file_path(root: &std::path::Path, name: &str, rel: &str) -> Result<std:
 
 /// 技能库的绝对路径，顺手把目录建出来。前端拿它做**发现路径**和落点显示。
 ///
-/// 走这条而不是在 JS 里拼 `~/.mrdayone/skills`：`app_dir()` 会经 `migrate_app_dir` 回退到
-/// 老的 `.michael-ide`，JS 侧的常量不知道这回事，两边会指到不同目录。
+/// 由 Rust 返回绝对路径，避免前端和原生技能读写各自拼出不同的目录。
 #[tauri::command]
 pub fn skills_dir() -> Result<String, String> {
     let root = skills_root()?;
@@ -3412,48 +3445,19 @@ mod tests {
         }
     }
 
-    /// 改名要带搬迁，否则用户的东西会"消失"。
-    ///
-    /// `~/.michael-ide` 里不只有 mcp.json：还有浏览器的独立 profile（登录态就在里面）、
-    /// OCR 辅助程序、崩溃日志、规则和习惯。只改常量不搬迁的话，这些东西一夜之间全没了
-    /// ——磁盘上其实还在，只是没人再去那儿找，而用户看到的是"浏览器要重新登录、规则被
-    /// 清空、配好的 MCP 服务不见了"。
+    /// 首次运行也不能将旧工具的共享目录收进自己的配置根。
     #[test]
-    fn renaming_the_app_directory_carries_everything_over() {
-        let _serial = EnvGuard::serial();
-        let home = std::env::temp_dir().join(format!("michael-appdir-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&home);
-        let legacy = home.join(LEGACY_APP_DIR_NAME);
-        std::fs::create_dir_all(legacy.join("browser-profile")).unwrap();
-        std::fs::write(legacy.join("mcp.json"), r#"{"mcpServers":{"我的":{"command":"x"}}}"#).unwrap();
-        std::fs::write(legacy.join("browser-profile").join("Cookies"), "登录态").unwrap();
-        std::fs::write(legacy.join("rules.md"), "我的规则").unwrap();
-
-        // app_dir 带 OnceLock，一个进程只算一次——所以这里直接验搬迁那段逻辑本身，
-        // 用同一份实现（migrate_app_dir），而不是照抄一遍到测试里。
-        let moved = migrate_app_dir(&home);
-        assert_eq!(moved, home.join(APP_DIR_NAME), "没搬到新目录");
-        assert!(!legacy.exists(), "老目录还在，会变成两份各写各的");
-        assert_eq!(std::fs::read_to_string(moved.join("mcp.json")).unwrap(),
-                   r#"{"mcpServers":{"我的":{"command":"x"}}}"#);
-        assert_eq!(std::fs::read_to_string(moved.join("browser-profile").join("Cookies")).unwrap(),
-                   "登录态", "浏览器 profile 没跟过来 = 用户要重新登录一遍");
-        assert_eq!(std::fs::read_to_string(moved.join("rules.md")).unwrap(), "我的规则");
-
-        // 新目录已经在了就不动老的——两边都写才是真的丢数据。
+    fn first_run_leaves_legacy_user_directory_alone() {
+        let mut env = EnvGuard::serial();
+        let home = std::env::temp_dir().join(format!("openlumind-appdir-{}", uuid::Uuid::new_v4()));
+        let legacy = home.join(".michael-ide");
         std::fs::create_dir_all(&legacy).unwrap();
-        std::fs::write(legacy.join("mcp.json"), "老的").unwrap();
-        assert_eq!(migrate_app_dir(&home), home.join(APP_DIR_NAME));
-        assert!(legacy.exists(), "新目录已存在时不该再去动老目录");
-        assert_eq!(std::fs::read_to_string(moved.join("mcp.json")).unwrap(),
-                   r#"{"mcpServers":{"我的":{"command":"x"}}}"#, "新目录被老的盖掉了");
-
-        // 全新用户：两个都没有，直接用新名字。
-        let fresh = std::env::temp_dir().join(format!("michael-appdir-fresh-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&fresh);
-        assert_eq!(migrate_app_dir(&fresh), fresh.join(APP_DIR_NAME));
-        let _ = std::fs::remove_dir_all(&home);
-        let _ = std::fs::remove_dir_all(&fresh);
+        std::fs::write(legacy.join("rules.md"), "old rules").unwrap();
+        env.put("HOME", Some(home.to_str().unwrap()));
+        assert_eq!(app_dir().unwrap(), home.join(".openlumind"));
+        assert!(!home.join(".mrdayone").exists());
+        assert_eq!(std::fs::read_to_string(legacy.join("rules.md")).unwrap(), "old rules");
+        std::fs::remove_dir_all(&home).unwrap();
     }
 
     /// 用户级配置**只有自己那一份**。
@@ -3473,7 +3477,11 @@ mod tests {
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(&path, body).unwrap();
         };
-        write(".michael-ide/mcp.json", r#"{"mcpServers":{"我自己的":{"command":"mine"}}}"#);
+        write(".openlumind/mcp.json", r#"{"mcpServers":{"我自己的":{"command":"mine"}}}"#);
+        let shared = r#"{"mcpServers":{"共享目录":{"command":"shared"}}}"#;
+        let legacy = r#"{"mcpServers":{"旧目录":{"command":"legacy"}}}"#;
+        write(".mrdayone/mcp.json", shared);
+        write(".michael-ide/mcp.json", legacy);
         // 别的客户端各写一份，连 Claude Code 的 local 作用域（projects["<cwd>"]）也写上。
         write(
             ".claude.json",
@@ -3499,6 +3507,9 @@ mod tests {
             .keys()
             .collect();
         assert_eq!(names, vec!["我自己的"], "混进了别的客户端的服务：{names:?}");
+        assert_eq!(std::path::Path::new(&config.path), home.join(".openlumind/mcp.json"));
+        assert_eq!(std::fs::read_to_string(home.join(".mrdayone/mcp.json")).unwrap(), shared);
+        assert_eq!(std::fs::read_to_string(home.join(".michael-ide/mcp.json")).unwrap(), legacy);
         // 整份返回值里也不该出现它们的任何痕迹（路径、服务名都算）。
         let dumped = serde_json::to_string(&config.servers).unwrap() + &config.path;
         for leaked in ["claude-全局", "claude-项目", "cursor-的", "codex-的", "桌面版的", ".cursor", ".codex", ".claude"] {
@@ -3594,7 +3605,7 @@ mod tests {
         assert!(ok.ends_with("scripts/build.py"), "{}", ok.display());
     }
 
-    /// 技能库整条往返：目录不存在时自己建、写进去、删掉。用户环境里 `~/.mrdayone/skills`
+    /// 技能库整条往返：目录不存在时自己建、写进去、删掉。用户环境里 `~/.openlumind/skills`
     /// 至今是空的（其实压根不存在），因为以前**没有任何入口往那儿写**——这条钉住入口在。
     #[test]
     fn the_skills_library_creates_its_own_directory_and_round_trips() {

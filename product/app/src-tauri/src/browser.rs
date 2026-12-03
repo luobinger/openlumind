@@ -532,7 +532,7 @@ fn is_browser_running(process_name: &str) -> bool {
     let Ok(out) = std::process::Command::new("ps").args(["-Ao", "args="]).output() else {
         return false;
     };
-    let Ok(re) = regex::Regex::new(ORPHAN_PROFILE_PATTERN) else {
+    let Ok(re) = regex::Regex::new(AUTOMATION_PROFILE_PATTERN) else {
         return false;
     };
     String::from_utf8_lossy(&out.stdout).lines().any(|line| {
@@ -565,7 +565,7 @@ fn is_browser_running(process_name: &str) -> bool {
         // 查不到就返回 false，和 macOS 那支同一条原则：宁可少说一句，也不说错。
         return false;
     };
-    let Ok(re) = regex::Regex::new(ORPHAN_PROFILE_PATTERN) else {
+    let Ok(re) = regex::Regex::new(AUTOMATION_PROFILE_PATTERN) else {
         return false;
     };
     // process_name 在 macOS 上是 "Google Chrome" 这种展示名，Windows 上命令行里
@@ -612,7 +612,7 @@ fn real_profile_dir(_kind_id: &str) -> Option<std::path::PathBuf> {
     None
 }
 
-/// 每个浏览器自己的独立配置目录名（在 `~/.mrdayone/` 下）。
+/// 每个浏览器自己的独立配置目录名（在 `~/.openlumind/` 下）。
 ///
 /// **不能共用一个目录**：Chrome 和 Edge 的 profile 格式并不互通，同一个目录轮流被两个
 /// 浏览器打开会把它写坏，代价是里面攒的全部登录态一起没。
@@ -714,7 +714,7 @@ fn launch() -> Result<Session, String> {
     // 而恶意网页只要能让自动化访问它，就能顺着这份登录态操作你已登录的任何站点。
     //
     // 现在改成显式开关 `MICHAEL_BROWSER_USE_REAL_PROFILE=1`。能力完整保留，只是要你自己
-    // 点头；不设时一律用 ~/.mrdayone/browser-profile 这份独立 profile。
+    // 点头；不设时一律用 ~/.openlumind/browser-profile 这份独立 profile。
     let use_real_profile = std::env::var("MICHAEL_BROWSER_USE_REAL_PROFILE")
         .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
         .unwrap_or(false);
@@ -799,7 +799,7 @@ fn launch() -> Result<Session, String> {
         format!(
             "自动化用的是 **{}**，是新起的一个实例（Dock 里多出来的那个图标就是它）。\
 原因：先扫了 9222-9229 调试端口没找到可接管的实例——{why}。\
-它用的是独立配置 ~/.mrdayone/{profile_name}：全新、没登录过，\
+它用的是独立配置 ~/.openlumind/{profile_name}：全新、没登录过，\
 所以像 Google 这类站点更容易弹人机验证。\
 **在这个窗口里登录一次会被记住**，下次直接就是登录态——这是让它少弹验证的正路。\
 {tell_apart}",
@@ -934,7 +934,7 @@ fn launch() -> Result<Session, String> {
             // automation browser ALWAYS launches instead of dying on "个人资料出了点问题". We only lose
             // this run's saved cookies, never the agent's ability to drive the browser.
             let fresh =
-                std::env::temp_dir().join(format!("michael-ide-browser-{}", std::process::id()));
+                std::env::temp_dir().join(format!("openlumind-browser-{}", std::process::id()));
             let _ = std::fs::create_dir_all(&fresh);
             let opts2 = LaunchOptionsBuilder::default()
                 .path(Some(std::path::PathBuf::from(&path)))
@@ -998,7 +998,7 @@ fn discover_debuggable_browsers() -> Vec<LiveBrowser> {
     let Ok(out) = std::process::Command::new("ps").args(["-Ao", "pid=,args="]).output() else {
         return Vec::new();
     };
-    let ours_re = regex::Regex::new(ORPHAN_PROFILE_PATTERN).ok();
+    let ours_re = regex::Regex::new(AUTOMATION_PROFILE_PATTERN).ok();
     let mut found = Vec::new();
     for line in String::from_utf8_lossy(&out.stdout).lines() {
         let line = line.trim_start();
@@ -1043,7 +1043,7 @@ fn discover_debuggable_browsers() -> Vec<LiveBrowser> {
     else {
         return Vec::new();
     };
-    let ours_re = regex::Regex::new(ORPHAN_PROFILE_PATTERN).ok();
+    let ours_re = regex::Regex::new(AUTOMATION_PROFILE_PATTERN).ok();
     let mut found = Vec::new();
     for line in String::from_utf8_lossy(&out.stdout).lines() {
         let line = line.trim();
@@ -3155,125 +3155,12 @@ pub fn close_all() {
     }
 }
 
-/// 认「这个浏览器进程是我们造的」的判据：命令行里出现我们自己造的 profile 目录。
-///
-/// 每一条都独特到不可能撞上用户自己的浏览器——他的 profile 在
-/// `~/Library/Application Support/Google/Chrome`（macOS）/ `%LOCALAPPDATA%\Google\Chrome`
-/// （Windows）下，不含这里任何一个词。杀进程的判据宁可漏，不可错。
-const ORPHAN_PROFILE_PATTERN: &str = concat!(
-    "rust-headless-chrome-profile",          // headless_chrome 老版本的临时名
-    "|michael-ide-browser",                  // browser.rs 的兜底临时 profile
-    // 两处都不能写死：**分隔符**在 Windows 命令行里是反斜杠（`C:\Users\x\.mrdayone\browser-profile`），
-    // **目录名**在老用户那儿是 legacy 的 `.michael-ide`（app_dir_name() 会返回它）。
-    // 匹配不上的后果有三个，而且都是「响亮地说假话」：孤儿浏览器杀不掉（下次启动
-    // SingletonLock 全线冲突）；is_browser_running 剔不掉自己的实例，用户一个浏览器
-    // 都没开却被告知「你确实开着 Chrome」；discover 会优先去接管自己的孤儿。
-    // 注意 legacy 名让**老 macOS 用户今天也已经中招**，不只是 Windows。
-    "|\\.(mrdayone|michael-ide)[/\\\\]browser-profile", // 持久 profile（主力，含 -edge/-brave/-chromium）
-    "|rust_automation_browser_",             // automation-framework 的临时 profile
-    "|\\.mrday-browser-session",              // automation-framework 的持久 profile
+/// 只用于识别本应用的自动化实例，进程回收仍按启动时持有的句柄进行。
+const AUTOMATION_PROFILE_PATTERN: &str = concat!(
+    r#"--user-data-dir=[^\r\n]*[\\/]\.openlumind[\\/]browser-profile(?:-(?:edge|brave|chromium))?(?:[\s"]|$)"#,
+    r#"|--user-data-dir=[^\r\n]*[\\/]\.openlumind[\\/]automation[\\/]browser-session(?:[\s"]|$)"#,
+    r#"|--user-data-dir=[^\r\n]*[\\/]openlumind-(?:automation-)?browser-[0-9]+(?:[\s"]|$)"#,
 );
-
-/// Kill orphaned Chrome processes from previous IDE sessions.
-/// headless_chrome spawns a process tree (main + GPU + renderer + utility); if the IDE
-/// crashes or the webview reloads without dropping the Session, the children become
-/// permanent zombies. We sweep for any Chrome whose profile dir matches our temp/persistent
-/// patterns and was NOT launched by the current process.
-pub fn kill_orphaned_browsers() {
-    std::thread::spawn(|| {
-        #[cfg(not(windows))]
-        {
-            let my_pid = std::process::id().to_string();
-            // 匹配模式必须覆盖**我们实际会造出来的每一种** profile 目录，否则清理是空转。
-            //
-            // 原来只有两条：`rust-headless-chrome-profile`（headless_chrome 老版本的临时名，
-            // 现在这条路径压根不产生它）和 `michael-ide-browser`（只对得上 browser.rs:570
-            // 那个兜底临时 profile）。真正天天在用的三种一条都没覆盖：
-            //   · ~/.mrdayone/browser-profile[-edge|-brave|-chromium]  ← 持久 profile，主力
-            //   · <tmp>/rust_automation_browser_<pid>                 ← automation-framework
-            //   · ~/.mrday-browser-session                            ← automation-framework 持久
-            // 于是孤儿从来没被清掉过。实测这台机器上挂着两个，分别跑了 1 天和 5 天——
-            // 每一个都是 Dock 里一个多出来的图标，也是用户说"老是弹自己那个浏览器"的一部分。
-            //
-            // 每一条都带着足够独特的路径片段（.mrdayone/ 、rust_automation_browser_、
-            // .mrday-browser-session），不可能撞上用户自己的 Chrome——他的 profile 在
-            // ~/Library/Application Support/Google/Chrome 下，不含这里任何一个词。
-            let out = match std::process::Command::new("pgrep")
-                .args(["-f", ORPHAN_PROFILE_PATTERN])
-                .output()
-            {
-                Ok(o) => o,
-                Err(_) => return,
-            };
-            let pids: Vec<&str> = std::str::from_utf8(&out.stdout)
-                .unwrap_or("")
-                .lines()
-                .filter(|p| !p.is_empty() && *p != my_pid)
-                .collect();
-            for pid in &pids {
-                let _ = std::process::Command::new("kill")
-                    .args(["-9", pid])
-                    .output();
-            }
-            if !pids.is_empty() {
-                crate::elog!(
-                    "[browser] killed {} orphaned Chrome process(es)",
-                    pids.len()
-                );
-            }
-        }
-        #[cfg(windows)]
-        {
-            // 判据必须是 **profile 目录**，不是窗口标题。
-            //
-            // 原来是 `taskkill /FI "WINDOWTITLE eq rust-headless*"`，两处都不成立：
-            //  · 我们起的实例窗口标题是页面标题，不叫 rust-headless；
-            //  · headless 实例根本没有窗口，而 taskkill 的 WINDOWTITLE 过滤器
-            //    对无窗口进程永远不匹配。
-            // 于是这段清理是**恒空转**的：孤儿一个都没杀过，它们继续占着 profile
-            // 目录，下一次启动全线失败——而日志里看不出任何异常。
-            //
-            // 换成和非 Windows 那支同一条判据（ORPHAN_PROFILE_PATTERN 匹配完整命令行），
-            // 先用 CIM 找出 pid，再按 pid 杀。同时改走 process_util::command：
-            // 直接 std::process::Command 起 taskkill 会在 Windows 上闪一个黑窗，
-            // 仓库里专门写了静默 spawn 助手就是为了这个。
-            let my_pid = std::process::id();
-            let out = match crate::process_util::command("powershell")
-                .args([
-                    "-NoProfile",
-                    "-NonInteractive",
-                    "-Command",
-                    "Get-CimInstance Win32_Process -Filter \"Name='chrome.exe' or Name='msedge.exe' or Name='brave.exe' or Name='chromium.exe'\" | ForEach-Object { \"$($_.ProcessId) $($_.CommandLine)\" }",
-                ])
-                .output()
-            {
-                Ok(o) => o,
-                Err(_) => return,
-            };
-            let Ok(re) = regex::Regex::new(ORPHAN_PROFILE_PATTERN) else {
-                return;
-            };
-            let mut killed = 0usize;
-            for line in String::from_utf8_lossy(&out.stdout).lines() {
-                let line = line.trim();
-                let Some((pid_str, args)) = line.split_once(' ') else { continue };
-                let Ok(pid) = pid_str.parse::<u32>() else { continue };
-                if pid == my_pid || !re.is_match(args) {
-                    continue;
-                }
-                // /T 连子进程一起收：Chromium 的渲染/GPU 进程是主进程的子进程，
-                // 只杀主进程会留下一地孤儿孙子。
-                let _ = crate::process_util::command("taskkill")
-                    .args(["/F", "/T", "/PID", &pid.to_string()])
-                    .output();
-                killed += 1;
-            }
-            if killed > 0 {
-                crate::elog!("[browser] killed {} orphaned browser process(es)", killed);
-            }
-        }
-    });
-}
 
 #[cfg(test)]
 mod tests {
@@ -3295,18 +3182,6 @@ mod tests {
             .collect::<Vec<_>>()
             .join("\n");
 
-        // ① 孤儿清理的判据是 profile 目录（和非 Windows 那支同一条），不是窗口标题。
-        let title_filter = format!("WINDOWTITLE {} rust-headless", "eq");
-        assert!(
-            !src.contains(&title_filter),
-            "Windows 孤儿清理还在按窗口标题过滤——headless 实例没有窗口，这条永远不匹配"
-        );
-        assert!(
-            src.contains("taskkill") && src.contains("/PID"),
-            "孤儿清理应该按 CIM 查出来的 pid 杀，而不是按镜像名整片杀"
-        );
-
-        // ② is_browser_running 在 Windows 上不再是恒 false 的桩。
         let stub = format!("fn is_browser_running(_process_name: &str) -> bool {{\n    {}\n}}", "false");
         assert_eq!(
             src.matches(&stub).count(),
@@ -3318,11 +3193,7 @@ mod tests {
             "Windows 上 is_browser_running 应该是真实现（实名参数），不是下划线桩"
         );
 
-        // ③ 两处都要走静默 spawn 助手，否则 Windows 上每次清理闪一个黑窗。
-        assert!(
-            !src.contains("std::process::Command::new(\"taskkill\")"),
-            "taskkill 绕过了仓库的静默 spawn 助手，会在 Windows 上闪黑窗"
-        );
+
     }
 
     // 一篇长文，用来喂「正文足够长 → 弱信号不算数」那条规则。
@@ -3449,31 +3320,25 @@ mod tests {
             }
         }
 
-        // 孤儿清理的判据要覆盖**每一种**我们会造出来的 profile 目录，
-        // 又绝不能匹配用户自己的浏览器——这是个 kill -9 的判据，错一次就是杀掉用户的窗口。
-        {
-            let pat = ORPHAN_PROFILE_PATTERN;
-            let re = regex::Regex::new(pat).expect("孤儿判据不是合法正则");
-            // 我们自己造的，每一种都必须认得
-            for ours in [
-                "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome --user-data-dir=/Users/x/.mrdayone/browser-profile",
-                "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome --user-data-dir=/Users/x/.mrdayone/browser-profile-edge",
-                "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome --user-data-dir=/var/folders/T/rust_automation_browser_2811",
-                "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome --user-data-dir=/Users/x/.mrday-browser-session",
-                "/tmp/michael-ide-browser-123",
-                "/tmp/rust-headless-chrome-profile-abc",
-            ] {
-                assert!(re.is_match(ours), "认不出自己造的 profile：{ours}");
-            }
-            // 用户自己的，一个都不许匹配
-            for theirs in [
-                "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-                "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome --user-data-dir=/Users/x/Library/Application Support/Google/Chrome",
-                "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome --profile-directory=Default",
-                "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
-            ] {
-                assert!(!re.is_match(theirs), "会误杀用户自己的浏览器：{theirs}");
-            }
+        // 运行状态检查只过滤本产品的自动化窗口，旧工具的实例仍视为外部浏览器。
+        let re = regex::Regex::new(AUTOMATION_PROFILE_PATTERN).unwrap();
+        for dir in [
+            "/Users/x/.openlumind/browser-profile",
+            "/Users/x/.openlumind/browser-profile-edge",
+            "/Users/x/.openlumind/automation/browser-session",
+            "/var/folders/T/openlumind-automation-browser-2811",
+            "/tmp/openlumind-browser-123",
+        ] {
+            assert!(re.is_match(&format!("chrome --user-data-dir={dir}")), "{dir}");
+        }
+        for dir in [
+            "/Users/x/.mrdayone/browser-profile",
+            "/Users/x/.michael-ide/browser-profile",
+            "/Users/x/.mrday-browser-session",
+            "/Users/x/Library/Application Support/Google/Chrome",
+            "/tmp/rust_automation_browser_2811",
+        ] {
+            assert!(!re.is_match(&format!("chrome --user-data-dir={dir}")), "{dir}");
         }
         assert_eq!(profile_dir_name("chrome"), "browser-profile");
         assert_eq!(profile_dir_name("edge"), "browser-profile-edge");

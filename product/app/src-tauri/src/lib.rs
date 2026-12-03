@@ -17,6 +17,7 @@ mod cleanup;
 mod capture;
 mod content_length_frame;
 mod conversation_store;
+mod data_permissions;
 mod db;
 mod debug;
 mod env_probe;
@@ -108,22 +109,13 @@ fn tracing_ignore_multiwindow() {
 
 /// Entry point shared by the binary and (potentially) mobile targets.
 /// Crash reporting: append every Rust panic (message + location + backtrace + timestamp)
-/// to `~/.mrdayone/crash.log`, so a crash on a user's machine leaves a trace we can ask
+/// to `~/.openlumind/crash.log`, so a crash on a user's machine leaves a trace we can ask
 /// them for — instead of the window just vanishing with nothing to go on. Chains the
 /// previous hook so normal panic printing still happens.
 fn install_panic_logger() {
     let prev = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
-        if let Ok(home) = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")) {
-            // 和 mcp.rs::app_dir 一致：新目录优先，只有它不存在而老目录在时才退回老的。
-            // 这里**不做搬迁**——panic hook 跑在最早期，此刻做文件系统改动风险太高；
-            // 搬迁交给 app_dir 那一次，这里只负责把日志写到正确的那一个。
-            let base = std::path::PathBuf::from(home);
-            let dir = if base.join(".mrdayone").is_dir() || !base.join(".michael-ide").is_dir() {
-                base.join(".mrdayone")
-            } else {
-                base.join(".michael-ide")
-            };
+        if let Ok(dir) = mcp::app_dir() {
             let _ = std::fs::create_dir_all(&dir);
             let ts = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -153,7 +145,7 @@ fn install_panic_logger() {
                 if let Ok(mut f) = std::fs::OpenOptions::new()
                     .create(true)
                     .append(true)
-                    .open(logs.join("michael-ide-panic.log"))
+                    .open(logs.join("openlumind-panic.log"))
                 {
                     let _ = f.write_all(msg.as_bytes());
                 }
@@ -180,7 +172,8 @@ fn signin_nonce(url: url::Url) -> Option<String> {
 
 pub fn run() {
     install_panic_logger();
-    browser::kill_orphaned_browsers();
+    // Startup has no owned child handles yet. Matching a profile name across all
+    // processes can terminate a different app or a separate OpenLumind instance.
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
@@ -219,6 +212,20 @@ pub fn run() {
                 use tauri::Manager;
                 if let Some(w) = app.get_webview_window("main") {
                     w.open_devtools();
+                }
+            }
+
+            // 先收紧数据根再启动任何会往里写文件的组件（网关、会话库、前端 store）。
+            // 已装用户的旧版本留下的是 0755/0644，这一行就是那次迁移。
+            {
+                use tauri::Manager;
+                if let Ok(data_dir) = app.path().app_data_dir() {
+                    if let Err(error) = std::fs::create_dir_all(&data_dir) {
+                        eprintln!("data dir create failed: {error}");
+                    }
+                    if let Err(error) = data_permissions::secure(&data_dir) {
+                        eprintln!("data dir permissions not tightened: {error}");
+                    }
                 }
             }
 
@@ -435,7 +442,9 @@ pub fn run() {
             mcp::mcp_save_user_config,
             mcp::user_rules_read,
             mcp::user_rules_save,
-            // 跨项目技能库（~/.mrdayone/skills）。走独立命令而不是 write_text_file：
+            mcp::global_memory_read,
+            mcp::global_memory_save,
+            // 跨项目技能库（~/.openlumind/skills）。走独立命令而不是 write_text_file：
             // 那条路的 require_inside_workspace 明确拒绝 HOME 底下的写入。
             mcp::skills_dir,
             mcp::skills_write_file,

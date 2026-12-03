@@ -48,11 +48,19 @@ def _sink(name, payload) -> bool:
         return False
     try:
         out_dir = os.path.join(root, "sink")
-        os.makedirs(out_dir, exist_ok=True)
+        os.makedirs(out_dir, mode=0o700, exist_ok=True)
+        path = os.path.join(out_dir, name + ".jsonl")
         line = json.dumps({"ts": int(time.time() * 1000), **payload}, ensure_ascii=False)
         with _SINK_LOCK:
-            with open(os.path.join(out_dir, name + ".jsonl"), "a", encoding="utf-8") as fh:
+            # 默认 umask 会给出 0644；遥测里有工作区路径和请求摘要，按 0600 落盘。
+            # 文件已存在时 os.open 不会改它的权限，启动时的 data_permissions 负责迁移。
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+            with os.fdopen(fd, "a", encoding="utf-8") as fh:
                 fh.write(line + "\n")
+        try:
+            os.chmod(out_dir, 0o700)
+        except OSError:
+            pass
         return True
     except Exception:
         return False
@@ -332,11 +340,14 @@ def install(app):
 
     app.include_router(r)
 
-    # ---- catch-all: any other /api/* returns an empty local object (no 404 storms) ----
-    _HANDLED = {"models", "ide-prompts", "me/profile", "ide/assemble"}
+    # ---- catch-all: unknown /api/* is a 404, not a fake success ----
+    # 以前这里对任何未命中的路径回 {"ok":true}：拼错的端点、后端缺的路由都会让前端
+    # 进入“成功但空”的状态，排障时看不到任何错误。现在显式 404，并带上 unhandled
+    # 标记与本机日志；确有必要的新端点必须加显式处理器，而不是靠兜底返回骗过客户端。
     @app.api_route("/api/{path:path}", methods=["GET", "POST", "PUT", "DELETE", "PATCH"])
     async def api_catchall(path: str, request: Request):
-        # Let gateway.py's specific routes win even though this router is installed first.
-        if path.strip("/") in _HANDLED:
-            return JSONResponse({"ok": True, "local": True, "passthrough": path})
-        return JSONResponse({"ok": True, "local": True})
+        print(f"[local_api] unhandled {request.method} /api/{path}", flush=True)
+        return JSONResponse(
+            {"ok": False, "local": True, "unhandled": True, "path": path},
+            status_code=404,
+        )

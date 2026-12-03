@@ -12,7 +12,7 @@ Pass absolute paths everywhere (the bridges run inside other programs, whose wor
 ## Which door the app has
 Take the first that exists:
 1. **A bridge in this skill**: SketchUp (next section).
-2. **Its own tools in Mr. Day One**: Blender, read the `blender` skill (official Blender tools); Godot, Unity, Unreal, their skills.
+2. **Its own tools in OpenLumind**: Blender, read the `blender` skill (official Blender tools); Godot, Unity, Unreal, their skills.
 3. **A door from outside**: AppleScript / JXA on Mac (`app` tool, action `script`) for Office, Keynote, Numbers, Pages, Finder, and Photoshop / Illustrator / InDesign through `do javascript`; COM from Windows PowerShell; a command line (`blender -b -P`, `FreeCADCmd`, `soffice --headless`, `inkscape --actions`, `kicad-cli`). `${CLAUDE_SKILL_DIR}/apps/other-apps.md` lists what each common app has.
 4. **Built on a web engine** (Electron, CEF, WebView2, Qt WebEngine: most chat, cloud-drive, note and editor apps made in the last ten years): reopen it with a debugging port and attach the browser tool ("Apps built on a web engine" below). Its windows are web pages then: read the text, click a button by what it is.
 5. **A language inside, no door outside** (Rhino, Maya, Houdini, Cinema 4D, FreeCAD or KiCad with their windows open, ...): open one with a bridge from `${CLAUDE_SKILL_DIR}/bridges/python_bridge.py` ("Another app" below).
@@ -34,7 +34,7 @@ Desktop SketchUp (Pro / Studio, Mac or Windows) runs Ruby. SketchUp for Web and 
    ```
    Windows PowerShell: `curl.exe -sS --fail-with-body -H "@$HOME\.mrdayone\app-bridges\auth-header" --data-binary "@step.rb" http://127.0.0.1:47621/run` (`curl.exe`: plain `curl` there is PowerShell's own command). A curl too old to know `--fail-with-body` (early Windows 10): leave that flag out and read `ok` in the reply instead of the exit code.
    The reply is JSON: `value` (inspect of the last expression), `json` (the same as data when it is data), `out` (what `puts` printed). A step that raises exits non-zero with `error` and `at` (the line in your code), and **nothing it did stays in the model** (`rolled_back: true`): fix it and send it again. Variables and methods you define stay for the next call. Shortcuts: `model`, `ents` (the active entities: inside the group the user has open, if any), `sel`.
-   Each call is one Undo step for the user, labelled "Mr. Day One" (`?name=Walls` labels it). Send steps that open or save files with `?undo=0`.
+   Each call is one Undo step for the user, labelled "OpenLumind" (`?name=Walls` labels it). Send steps that open or save files with `?undo=0`.
 4. **Look every few steps**:
    ```bash
    curl -sS --fail-with-body -H @"$HOME/.mrdayone/app-bridges/auth-header" --data-binary '{"out":"/abs/folder/.preview/house.png","views":"iso,front,top"}' http://127.0.0.1:47621/look

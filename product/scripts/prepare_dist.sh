@@ -1,33 +1,37 @@
 #!/usr/bin/env bash
-# Make `product/app/dist` buildable: apply every patch the shipped client needs,
-# then verify each one. This exists because `app/dist` is gitignored: the patched
-# state lives only on disk, and forgetting one script (the brand string lives in
-# the obfuscator's string table, not in the i18n pack) silently ships a regression.
+# Restore the pinned frontend before packaging, then apply and check the
+# OpenLumind integrations. app/dist is generated; a release must not depend on
+# a previous local build or on files in the historical archive.
 #
 #   product/scripts/prepare_dist.sh            # apply + verify
 #   product/scripts/prepare_dist.sh --check    # verify only (CI / pre-commit)
-#   OPENLUMIND_DIST=/tmp/dist product/scripts/prepare_dist.sh   # any copy
+#   OPENLUMIND_DIST=/path/to/dist product/scripts/prepare_dist.sh   # explicit test output
 #
 # Steps (all idempotent):
 #   1. MSE exemption list  — /api/ide/assemble, /v1/models, /api/models, /api/me
 #   2. brand, text level   — index.html + every dist html + every dist asset js
 #   3. brand, string table — obfuscator array (custom base64), e.g. " — Mr. Day One"
-#   4. bootstrap           — copy recon/frontend_extract/ol_bootstrap.js into assets/
+#   4. bootstrap           — copy release/frontend/ol_bootstrap.js into assets/
 #   5. theme overrides     — copy ol-theme.css into assets/ and link it from index.html
 #   6. accent sweep        — replace hardcoded #1a73e8 with var(--accent) in dist css
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 DIST="${OPENLUMIND_DIST:-$ROOT/product/app/dist}"
-PY="$ROOT/product/local_brain_gateway/.venv/bin/python"
-PATCHES="$ROOT/product/recon/frontend_extract"
+PY="${OPENLUMIND_PYTHON:-$ROOT/product/local_brain_gateway/.venv/bin/python}"
+RELEASE="$ROOT/product/release"
+PATCHES="$RELEASE/frontend"
+MANAGED="$RELEASE/managed_bootstrap"
 MODE="apply"
 [ "${1:-}" = "--check" ] && MODE="check"
 
 say() { printf '[prepare_dist] %s\n' "$*"; }
 die() { printf '[prepare_dist] ERROR: %s\n' "$*" >&2; exit 1; }
 
-[ -d "$DIST/assets" ] || die "no $DIST/assets — extract the official frontend first (recon/frontend_extract/unpack_final.py)"
+if [ "$MODE" = "apply" ]; then
+  "$PY" "$RELEASE/frontend_snapshot.py" materialize "$DIST"
+fi
+[ -d "$DIST/assets" ] || die "no $DIST/assets — prepare the OpenLumind release frontend first"
 command -v node >/dev/null || die "node not found (needed for node --check)"
 
 # 首次选布局时图片来自本地 /assets。只拷 JS 会在三张卡片上留下问号。
@@ -65,7 +69,9 @@ if [ "$MODE" = "apply" ]; then
   say "3/4 brand (obfuscator string table)"
   OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_brand_table.py" | tail -1
   say "managed model store"
-  OPENLUMIND_DIST="$DIST" "$PY" "$ROOT/product/recon/managed_bootstrap/patch_managed_models.py"
+  OPENLUMIND_DIST="$DIST" "$PY" "$MANAGED/patch_managed_models.py"
+  say "skill fallback"
+  OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_skill_fallback.py"
   say "conversation replay contract"
   cp "$PATCHES/ol_replay.js" "$DIST/assets/ol_replay.js"
   OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_replay.py"
@@ -81,8 +87,32 @@ if link not in html:
     p.write_text(html.replace('<head>', '<head>\n' + link, 1))
 PY
   say "4/5 bootstrap + agentbar"
+  cp "$PATCHES/ol_model_store.js" "$DIST/assets/ol_model_store.js"
+  cp "$PATCHES/ol_local_link_opener.js" "$DIST/assets/ol_local_link_opener.js"
+  cp "$PATCHES/ol_chat_storage.js" "$DIST/assets/ol_chat_storage.js"
+  cp "$PATCHES/ol_chat_media.js" "$DIST/assets/ol_chat_media.js"
   cp "$PATCHES/ol_bootstrap.js" "$DIST/assets/ol_bootstrap.js"
+  "$PY" - "$DIST/index.html" <<'PY'
+from pathlib import Path
+import sys
+p = Path(sys.argv[1])
+html = p.read_text()
+bootstrap = '<script src="/assets/ol_bootstrap.js"></script>'
+store = '<script src="/assets/ol_model_store.js"></script>'
+opener = '<script src="/assets/ol_local_link_opener.js"></script>'
+chat_storage = '<script src="/assets/ol_chat_storage.js"></script>'
+chat_media = '<script src="/assets/ol_chat_media.js"></script>'
+if html.count(bootstrap) != 1:
+    sys.exit('missing or duplicate bootstrap script')
+missing = [tag for tag in (store, opener, chat_storage, chat_media) if tag not in html]
+if missing:
+    p.write_text(html.replace(bootstrap, '\n    '.join([*missing, bootstrap]), 1))
+PY
   cp "$PATCHES/ol_agentbar.js" "$DIST/assets/ol_agentbar.js"
+  cp "$PATCHES/ol_model_dialog.js" "$DIST/assets/ol_model_dialog.js"
+  cp "$PATCHES/ol_model_discovery.js" "$DIST/assets/ol_model_discovery.js"
+  cp "$PATCHES/ol_user_paths.js" "$DIST/assets/ol_user_paths.js"
+  OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_user_paths.py"
 
   # 5) 强调色与正文排版的覆盖表。官方 CSS 是压缩产物、重新解包就回到蓝色，
   #    所以源码树里只留这一份可读的 ol-theme.css；link 必须排在 </head> 之前，
@@ -109,13 +139,14 @@ PY
 fi
 
 say "verify"
-OPENLUMIND_DIST="$DIST" "$PY" "$ROOT/product/recon/managed_bootstrap/patch_managed_models.py" --check
+OPENLUMIND_DIST="$DIST" "$PY" "$MANAGED/patch_managed_models.py" --check
+OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_skill_fallback.py" --check
 # 壳必须接住发布前端的整轮快照；只测旧 src 会漏掉重开后每段都带操作栏。
 OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_replay.py" --check
 cmp -s "$PATCHES/ol_replay.js" "$DIST/assets/ol_replay.js" || die "dist replay helper differs from source"
 node --check "$DIST/assets/ol_replay.js"
 node "$PATCHES/test_replay.cjs"
-"$PY" "$PATCHES/test_replay_contract.py"
+OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/test_replay_contract.py"
 "$PY" - "$DIST/index.html" <<'PY'
 from pathlib import Path
 import sys
@@ -133,19 +164,33 @@ OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_brand.py" --check >/dev/null || di
 # 3) brand in the obfuscator table
 OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_brand_table.py" --check >/dev/null || die "official brand still in the obfuscator string table"
 # 4) bootstrap + agentbar: present, identical to source, parses
-cmp -s "$PATCHES/ol_bootstrap.js" "$DIST/assets/ol_bootstrap.js" || die "dist bootstrap differs from recon/frontend_extract/ol_bootstrap.js"
+cmp -s "$PATCHES/ol_model_store.js" "$DIST/assets/ol_model_store.js" || die "dist model store differs from source"
+node --check "$DIST/assets/ol_model_store.js"
+cmp -s "$PATCHES/ol_bootstrap.js" "$DIST/assets/ol_bootstrap.js" || die "dist bootstrap differs from release/frontend/ol_bootstrap.js"
 node --check "$DIST/assets/ol_bootstrap.js" || die "bootstrap has a syntax error (this exact failure shipped once: H-0028)"
-cmp -s "$PATCHES/ol_agentbar.js" "$DIST/assets/ol_agentbar.js" || die "dist agentbar differs from recon/frontend_extract/ol_agentbar.js"
+cmp -s "$PATCHES/ol_agentbar.js" "$DIST/assets/ol_agentbar.js" || die "dist agentbar differs from release/frontend/ol_agentbar.js"
 node --check "$DIST/assets/ol_agentbar.js" || die "agentbar has a syntax error"
+cmp -s "$PATCHES/ol_model_dialog.js" "$DIST/assets/ol_model_dialog.js" || die "model manager template differs from source"
+node --input-type=module --check < "$DIST/assets/ol_model_dialog.js" || die "model manager source has a syntax error"
+OPENLUMIND_DIST="$DIST" node "$MANAGED/test_managed.cjs"
+OPENLUMIND_DIST="$DIST" "$PY" "$MANAGED/test_bundle_store.py"
+cmp -s "$PATCHES/ol_model_discovery.js" "$DIST/assets/ol_model_discovery.js" || die "dist model discovery differs from source"
+OPENLUMIND_DIST="$DIST" "$PY" "$MANAGED/test_relay_discovery.py"
+cmp -s "$PATCHES/ol_user_paths.js" "$DIST/assets/ol_user_paths.js" || die "dist user paths differ from source"
+OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_user_paths.py" --check
+OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/test_user_paths.py"
 # 6) 聊天媒体体积闸：大截图不压小，流式快照就会在 2MB 上限处把整张图换成
 #    「图片太大，重启后没有保留」，重启恢复后图永久丢失（2026-12-01 用户截图）。
 #    配额兜底同理：localStorage 镜像里的 base64 顶满 5MB 后，会话历史写不进去。
-grep -q '__olMediaSlimmer' "$DIST/assets/ol_bootstrap.js" || die "bootstrap lacks the chat-media size guard (live snapshot will shed screenshots)"
-grep -q '__olQuotaGuard' "$DIST/assets/ol_bootstrap.js" || die "bootstrap lacks the localStorage quota guard (chat mirror fails when the quota fills)"
-grep -q '__OL_LOCAL_LINK_OPENER__' "$DIST/assets/ol_bootstrap.js" || die "bootstrap lacks the local-link opener hook (chat localhost links go down the browser_mirror rabbit hole without it)"
+cmp -s "$PATCHES/ol_chat_media.js" "$DIST/assets/ol_chat_media.js" || die "dist chat media differs from source"
+OPENLUMIND_DIST="$DIST" node --test "$PATCHES/test_chat_media.mjs"
+cmp -s "$PATCHES/ol_chat_storage.js" "$DIST/assets/ol_chat_storage.js" || die "dist chat storage guard differs from source"
+OPENLUMIND_DIST="$DIST" node --test "$PATCHES/test_chat_storage.mjs"
+cmp -s "$PATCHES/ol_local_link_opener.js" "$DIST/assets/ol_local_link_opener.js" || die "dist local-link opener differs from source"
+OPENLUMIND_DIST="$DIST" node --test "$PATCHES/test_local_link_opener.mjs"
 # 5) theme overrides: present, identical to source, linked from index.html
-test -s "$PATCHES/ol-theme.css" || die "missing theme source: recon/frontend_extract/ol-theme.css"
-cmp -s "$PATCHES/ol-theme.css" "$DIST/assets/ol-theme.css" || die "dist theme differs from recon/frontend_extract/ol-theme.css"
+test -s "$PATCHES/ol-theme.css" || die "missing theme source: release/frontend/ol-theme.css"
+cmp -s "$PATCHES/ol-theme.css" "$DIST/assets/ol-theme.css" || die "dist theme differs from release/frontend/ol-theme.css"
 grep -q '/assets/ol-theme.css' "$DIST/index.html" || die "index.html does not load the theme overrides"
 # 6) accent sweep: no hardcoded info-blue left in dist css
 "$PY" "$PATCHES/patch_accent.py" "$DIST/assets" --check >/dev/null || die "hardcoded #1a73e8 left in dist css (accent not unified)"

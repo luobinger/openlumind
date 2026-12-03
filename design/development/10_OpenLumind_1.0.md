@@ -1,12 +1,20 @@
 # 10 OpenLumind 1.0
 
-2026-12-01 定的执行合同。01 到 09 仍是背景：架构、两条构建链、网关、补丁清单都以那些文档为准。和本文冲突时，1.0 的范围、版本号和「先对齐官方再开发」以本文为准。09 的补丁迁移机制继续用，目标收成下面这五步，不再把 125 个模块补齐当成入场条件。
+v1.0.0 基线是完整对齐 0.14.31、复刻完成度约 90% 的版本，界面和功能与图2一致。这不是"五步最小可用"版本——那套极简 `source-release` 前端曾短暂接管正式发布、导致界面退化，已撤销。开发、构建、验收都以这份完整基线为准，旧参考和上游仍不作日常对照。
 
-## 1.0 是终点，不是今天
+## 2026-12-03 界面基线校正
 
-今天能打开的包是基线，不是 1.0。界面是现在这份 `product/app/dist`，发布走 `install_app.sh`。五步还没在这个窗口里做完，所以版本号先不动。
+正式窗口 `~/Applications/OpenLumind.app` 在 2026-12-03 曾因极简 `source-release` 前端接管而退化成图1的简洁聊天界面。用户确认这不是 v1.0.0 基线。已回滚到切换前的完整版本（`michael-ide` sha `dfbf7ade…`，含 layout-picker / ol_bootstrap / ol_agentbar，界面与图2一致），并把发布链改回 `prepare_dist.sh` 从固定快照生成完整前端：
 
-1.0 完成是指下面五步都在现在这个包里做到。现在这个包就是 `~/Applications/OpenLumind.app`，界面是 `product/app/dist`，不是 `product/app/src` 编出来的旧窗口：
+- `install_app.sh build`：调 `prepare_dist.sh` 产出 `app/dist`，用默认 `tauri.conf.json` + `tauri.browser-bridge.conf.json` 打包；不得用 `source-release` 极简前端或 `tauri.release-source.conf.json`。
+- 守卫 `source-release-wiring.test.mjs` 钉住"正式链用完整前端、不得被极简前端替换"，变异验证已过。
+- 重新构建的包验证：完整前端特征齐全、极简特征为零、四个可执行文件齐、签名 `Lumind Local Signing`、标识 `ai.openlumind`。
+
+`source-release` 保留为极简候选实现和测试载体，不进正式包。模型设置：正式完整前端沿用网关代发的模型注册表（原 4 条 workbuddy 模型），与极简候选的 localStorage 直连配置不通用。
+
+## 1.0 基线是什么
+
+v1.0.0 是完整对齐 0.14.31、复刻完成度约 90% 的版本，界面与图2一致——不是五步最小可用版本。下面五步是这套完整基线必须做到的核心流程，在 `~/Applications/OpenLumind.app` 上验收；界面由固定快照经 `prepare_dist.sh` 生成，不是 `source-release` 极简前端，也不是 `product/app/src` 旧窗口：
 
 1. 打开应用，壳拉起随包网关，`/health` 是托管模式。
 2. 设置里能保存一组云端地址、密钥和模型名。密钥不回显，地址不能填 `127.0.0.1:8787`。
@@ -16,7 +24,7 @@
 
 （窗口拉回原本列在这一步，2026-12-01 21:2x 用户明确说「放弃坐标改动这个问题」，已从合同里去掉。）
 
-五步验收口径已于 2026-12-02 完成（第 2 步错误弹窗按用户决定免验，第 5 步只验退出与端口释放）。`product/app/package.json`、`src-tauri/tauri.conf.json` 与 Cargo workspace 版本均改为 `1.0.0`；release 包内 `CFBundleShortVersionString` 已核对为 `1.0.0`。发布链仍是当前 `product/app/dist` 加壳加随包网关。
+五步在完整基线包上验收通过（第 2 步错误弹窗按用户决定免验，第 5 步只验退出与端口释放）。`product/app/package.json`、`src-tauri/tauri.conf.json` 与 Cargo workspace 版本均为 `1.0.0`；release 包内 `CFBundleShortVersionString` 已核对为 `1.0.0`。发布链为固定快照完整前端（`prepare_dist.sh`）加壳加随包网关。
 
 ## 源码
 
@@ -24,36 +32,32 @@
 
 | 块 | 路径 |
 |---|---|
-| 界面 | `product/app/dist`（现在这份，不编 `product/app/src`） |
+| 界面 | `product/app/dist`，由 `prepare_dist.sh` 从 `product/release` 固定快照生成（完整 v1.0.0 基线） |
 | 壳 | `product/app/src-tauri` |
 | 大脑 | `product/local_brain_gateway` |
 | 提示词、知识、技能 | `product/server` |
 
-`product/app/src` 是旧界面源码。留在仓库里，退出默认打包，不删。要打开的界面是已经在 `product/app/dist` 里的这份。
+`product/app/src` 是旧界面源码，`product/app/source-release` 是极简候选实现，两者都留在仓库里承载历史测试，退出默认打包、不删。要打开的界面是 `prepare_dist.sh` 打出的完整前端。
 
 工作区继续开在仓库根 `/Users/luobinger/projects/10.openlumind`。不新建项目目录，不把窗口切进 `product/`。构建入口和 `docker-compose.yml` 都在根上。
 
 ## 基线
 
-分支留在 `feat/local-client-runtime`。写本文时，这次提交之前的代码尖端是 `5336954`，`main` 也指着它。早先交接说 main 落后、工作区里还有没提交的运行时，已经不对：随包网关和本地运行时在 `5336954` 里。
+分支留在 `feat/local-client-runtime`，不合并 `main`（用户明确要求）。开发历史只留本地，不推远端；对外发布走独立快照。
 
-基线是打在包含本文这次提交上的标签 `openlumind-baseline`。不把「当前工作区」当成基线。`reference/` 里的原件不进这次提交。装好的 `~/Applications/OpenLumind.app` 就是现在要看的版本，不是回滚包。五步做完再把这条分支合进 `main`。
+当前工作区的 git 尖端以 `git log` 为准；不要沿用旧文档里写死的提交号。装好的 `~/Applications/OpenLumind.app` 是 v1.0.0 完整基线（当前为切换前回滚的完整包 `michael-ide` sha `dfbf7ade…`，界面与图2一致）；`product/app/target/release/bundle/macos/OpenLumind.app` 是 2026-12-03 用修正后的 `install_app.sh build` 重新打的完整基线包，未覆盖安装。两者界面与功能一致。
 
 ## 怎么打这个包
 
-要打开的包走 `install_app.sh`：现在这份 `product/app/dist` 加已经打上的补丁，再加壳和随包网关。这条是默认打包。不再往这条上加新的界面补丁；新行为写进壳和网关。
+要打开的包走 `install_app.sh build`：`prepare_dist.sh` 从固定快照 `product/release/frontend-baseline.zip` 生成完整前端 `app/dist`，再加壳和随包网关。不得改用极简 `source-release` 前端。
 
-`build_source_frontend.sh` 和根上的 `build_app.sh` 编的是 `product/app/src`，打出来是旧界面。不跑，也不打开它们的产物。官方打包文件、`reference/` 里的原件先留着，不删。删了现在这份界面就编不回这个包。
-
-## 官方新版本
-
-以后按 OpenLumind 自己的路线改现在这个包。Mr. Day One 出大版本时可以逆向，只为看哪些行为值得借鉴，再用我们自己的壳和网关写进 `~/Applications/OpenLumind.app` 这条线。不把它的新安装包换进来，不刷它的模块名单，也不为了跟着它改已经定过的边界。
+`product/app/src` 是另一套旧窗口，不能拿它的构建替换当前应用。历史原件移出工作区后只存档，任何正常构建和运行都不读取它们。
 
 ## 明确不做
 
 - 不把官方二进制里的 125 个模块补进壳里当完工条件。壳里现在没有、产品又用不到的模块留在 `product/recon`。用到某一个，再写进壳，并且接到界面上。
 - 不做移动端、支付、钱包、邮件。
-- 不追求和官方 0.14.31 的全部界面一致。也不把旧界面源码编出来当现在这个窗口。
+- 不把旧界面源码 `product/app/src` 或极简 `source-release` 编出来当现在这个窗口；正式界面是完整对齐 0.14.31 的 v1.0.0 基线。
 - 不把仓库里的旧产品名、旧包名从 `reference/`、`design/` 的记录、许可证、git 历史和官方打包文件里抹掉。那些是来历。用户看得见的新界面、新安装包名、新写的文档用 OpenLumind。可执行文件名和 `package.json` 的包名仍是旧的。改名单独做，不夹在这五步里，也不做一次全库替换。
 
 ## 五步状态
@@ -92,7 +96,7 @@
 ## 顺序
 
 1. 把本文打成标签 `openlumind-baseline`。运行时已经在 `5336954`，不再单独提交。
-2. `install_app.sh build` 打出的仍是现在这个包：`product/app/dist` 加壳加随包网关。不跑 `build_source_frontend.sh`。
+2. `install_app.sh build` 打出源码前端加壳加随包网关的包。不跑 `build_source_frontend.sh`（旧界面预览）。
 3. 按五步做进现在这个包的壳和网关，做完一步再做下一步。对照的就是 `~/Applications/OpenLumind.app`，不编 `product/app/src`，也不在界面打包文件上再打补丁。
-4. 五步都过，`version` 改为 `1.0.0`（2026-12-02 已做）。默认安装仍是现在这条：`product/app/dist` + 壳 + 随包网关。
+4. 五步都过，`version` 为 `1.0.0`（2026-12-02 已改）。默认安装为 `source-release` 源码前端 + 壳 + 随包网关。
 5. 再把这条分支合进 `main`（`main` 是祖先，可快进）。

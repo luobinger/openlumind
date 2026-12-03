@@ -13,7 +13,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))          # product/
-PATCH = os.path.join(ROOT, "recon", "frontend_extract", "patch_brand.py")
+PATCH = os.path.join(ROOT, "release", "frontend", "patch_brand.py")
 DIST = os.path.join(ROOT, "app", "dist")
 
 

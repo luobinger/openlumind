@@ -1,6 +1,6 @@
 {
   "_说明": [
-    "把这份文件的内容合并进下面任一处，Mr. Day One 就会自动认到（10 秒内生效，不用重启）：",
+    "把这份文件的内容合并进下面任一处，OpenLumind 就会自动认到（10 秒内生效，不用重启）：",
     "  ~/.mrdayone/settings.json             —— 你个人的，所有项目都有",
     "  <项目>/.mrdayone/settings.json        —— 跟着仓库走，团队共享",
     "  <项目>/.mrdayone/settings.local.json  —— 只属于你，别提交",
