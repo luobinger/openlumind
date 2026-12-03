@@ -1,6 +1,6 @@
 # MANIFEST — 全量文件清单（自动生成，勿手改）
 
-> 生成 2026-12-03T07:57:07 · git 跟踪 **3452** 个文件 · 未跟踪/在办 **1** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
+> 生成 2026-12-03T08:17:21 · git 跟踪 **3453** 个文件 · 未跟踪/在办 **0** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
 
 
 ## A. 按目录分组（git 跟踪文件数 / 体量）
@@ -14,7 +14,7 @@
 | `design/architecture` | 11 | 71 KiB |
 | `design/development` | 12 | 71 KiB |
 | `design/ops` | 3 | 8 KiB |
-| `design/status` | 46 | 7255 KiB |
+| `design/status` | 47 | 7259 KiB |
 | `product/.dockerignore` | 1 | 0 KiB |
 | `product/README.md` | 1 | 1 KiB |
 | `product/app` | 989 | 30139 KiB |
@@ -28,13 +28,13 @@
 | `product/runtime` | 2 | 1 KiB |
 | `product/scripts` | 30 | 129 KiB |
 | `product/server` | 669 | 15413 KiB |
-| `（根目录文件）` | 9 | 263 KiB |
+| `（根目录文件）` | 9 | 264 KiB |
 
 ## B. 按扩展名（git 跟踪）
 
 | 扩展名 | 数量 |
 |---|---:|
-| `.md` | 1122 |
+| `.md` | 1123 |
 | `.py` | 341 |
 | `.mjs` | 292 |
 | `.js` | 193 |
@@ -144,13 +144,13 @@
 ### INDEX.md/  (1 files)
 
 ```
-     2109  INDEX.md
+     2368  INDEX.md
 ```
 
 ### MANIFEST.md/  (1 files)
 
 ```
-   261773  MANIFEST.md
+   262112  MANIFEST.md
 ```
 
 ### PRODUCT.md/  (1 files)
@@ -171,10 +171,10 @@
       385  build_app.sh
 ```
 
-### design/  (73 files)
+### design/  (74 files)
 
 ```
-     1093  design/README.md
+     1185  design/README.md
     17281  design/architecture/OpenLumind客户端本地化与联网搜索执行方案.md
       780  design/architecture/OpenLumind浏览器桥.md
      6600  design/architecture/OpenLumind自定义模型模块设计.md
@@ -242,6 +242,7 @@
      3707  design/status/session_log_2026-12-02_整轮会话恢复.md
      4385  design/status/session_log_2026-12-02_模型拉取与开场图.md
     10921  design/status/session_log_2026-12-02_独立构建与归档.md
+     3636  design/status/session_log_2026-12-03_界面基线校正.md
     10659  design/status/window_acceptance_2026-12-01.md
     42515  design/status/复刻进度总览.md
      2873  design/status/构建与运行状态.md
@@ -3613,5 +3614,4 @@
 ## D. 未跟踪 / 在办（工作区存在但未版本化）
 
 ```
-     3636  design/status/session_log_2026-12-03_界面基线校正.md
 ```

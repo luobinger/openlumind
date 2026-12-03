@@ -14,4 +14,6 @@
 
 开发从现有安装包行为出发；v1.0.0 基线是完整对齐 0.14.31、复刻完成度约 90% 的版本。`product/app/src` 是旧 UI，`product/app/source-release` 是极简候选实现，都不覆盖当前窗口；正式前端由 `prepare_dist.sh` 从 `product/release` 固定快照生成。打包前先验证受影响的运行路径；正式 `build` 只写构建目录，安装和回滚分开执行。
 
+最近一轮的界面基线校正与发布链恢复见 [界面基线校正](design/status/session_log_2026-12-03_界面基线校正.md)：v1.0.0 是完整对齐 0.14.31、约 90% 复刻完成度的界面，极简 `source-release` 前端的接管已撤销。
+
 会话保留以前落盘的数据合同：[整轮恢复](design/status/session_log_2026-12-02_整轮会话恢复.md) 和 [对话本机链接](design/status/session_log_2026-12-02_对话链接与默认浏览器.md) 记录已装包验收。运行与架构资料入口见 [design/README.md](design/README.md)，工作区文件清单见 [MANIFEST.md](MANIFEST.md)。
