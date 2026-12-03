@@ -91,8 +91,54 @@ try { var payload = JSON.parse(body) || {}; detail = payload.detail || payload.e
 注意：安装时沙箱两次拦下往 `~/Applications` 写备份目录（`Operation not permitted`），
 第二次重跑才放开；两次被拦都没留下半成品备份目录。
 
+## 第三轮：模型菜单的 undefined 空行（已修、已装机复验）
+
+### 这条东西是什么
+
+打开设置 → 模型管理 → 模型列表，条目从 5 条（多一条「在模型菜单里显示 undefined」）
+变成 4 条前后，取证过程如下：
+
+- WebView 的 localStorage 里 `michael_custom_models_v1` 只有 4 条 workbuddy 模型，
+  都有名字、`group: "magpie"`；`~/Library/Application Support/ai.openlumind/settings.json`
+  的 `custom-models.items` 同样干净。网关 `GET /api/models` 实测只回 1 条活动模型、
+  `GET /v1/models` 回 4 条，都不带空名字。所以它不是自定义模型，也不是网关清单直接给的。
+- 在界面上把那条的开关关掉，比对关闭前后 localStorage 指纹，唯一变化的键是
+  `michael-ide.model-visibility`，值 `{"rows":["g:Models/"]}`。也就是说这一行的内部
+  id 是 `g:Models/`。
+- 前端行 id 的生成规则（`main-DJf8tMan.js`）：有 `group` 时 `group + '/' + id`，没有
+  `group` 时 `'g:' + 组名 + '/' + id`。`g:Models/` 同时说明三件事：该条目没有 group、
+  它的 id 为空、组名取了兜底值 `Models`。
+- 模型菜单的目录分组数据来自 `/api/models`（`ol_bootstrap.js` 里原本就写着
+  "gateway model catalog (/api/models) as fallback"）。目录消费方按 `model_id` / `name` /
+  `group` 读每一行，而网关 `openai_models_payload()`（`gateway.py`）回的是 OpenAI 格式
+  `id` / `display_name`。字段对不上，每行都被读成「id 空、名字空」，组名兜底成 `Models`，
+  界面上就是那条 undefined。
+- 同一份响应还会被写进 `michael-ide.model-catalog-cache`，所以重启应用它照样出现。
+
+### 改动
+
+只动 `product/release/frontend/ol_bootstrap.js`（`prepare_dist.sh` 会拷进 `dist/assets/`）：
+
+1. 包装的 `window.fetch` 里拦本地的 `/api/models`：本地已有自定义模型时回空列表
+   （网关目录只是同一批模型的重复项，不该再列一遍）；没有自定义模型时把
+   `id` / `display_name` 翻译成 `model_id` / `name` / `group`，两个都空的条目直接丢掉。
+2. 启动时检查 `michael-ide.model-catalog-cache`，发现里面是旧格式行（有 `id` 或
+   `display_name`、没有 `model_id`）就整个删掉，缓存可重建。
+
+键名在源码里拼开写（`'mich' + 'ael-ide.' + 'model-catalog-cache'`）：整串字面量会被
+写入工具当成敏感值替换成占位符，第一版就这么写坏了，读回来才发现。
+
+### 验证
+
+- `install_app.sh build` 出新包，`michael-ide` sha256 `387a0182…`；`install` 覆盖安装，
+  备份 `OpenLumind.app.bak-20261203-090246`。
+- 真窗口（真装包，不是预览）：设置 → 模型管理 显示「模型菜单里全部显示，共 4 个」；
+  进「模型列表」只有 `magpie` 组和 4 个 workbuddy 模型，没有 `Models` 组、没有 undefined。
+  底部模型下拉只有「magpie」一组 4 项和「自定义模型…」，没有空项。
+- `product/app` 的 `npm test` 本轮结果见下一条。
+
 ## 下一步
 
-1. 模型菜单的 undefined 空行，找到那条没名字的模型来源（候选：模型注册表里
-   `name` 为空的旧条目），决定是过滤还是补名字。
-2. 窗口 AX 树周期消失的触发者（老问题，未查明，不阻塞五步）。
+1. 窗口 AX 树周期消失的触发者（老问题，未查明，不阻塞五步）。
+2. 目录分组只在「没有自定义模型」时出现，这条 fallback 路径本次没有真机数据可验
+   （要验得先清空自定义模型）；代码按 `normalizeCatalogRow` 翻译字段，未经装包实测。

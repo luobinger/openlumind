@@ -1,6 +1,6 @@
 # MANIFEST — 全量文件清单（自动生成，勿手改）
 
-> 生成 2026-12-03T08:17:21 · git 跟踪 **3453** 个文件 · 未跟踪/在办 **0** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
+> 生成 2026-12-03T09:09:55 · git 跟踪 **3454** 个文件 · 未跟踪/在办 **0** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
 
 
 ## A. 按目录分组（git 跟踪文件数 / 体量）
@@ -14,7 +14,7 @@
 | `design/architecture` | 11 | 71 KiB |
 | `design/development` | 12 | 71 KiB |
 | `design/ops` | 3 | 8 KiB |
-| `design/status` | 47 | 7259 KiB |
+| `design/status` | 48 | 7271 KiB |
 | `product/.dockerignore` | 1 | 0 KiB |
 | `product/README.md` | 1 | 1 KiB |
 | `product/app` | 989 | 30139 KiB |
@@ -24,7 +24,7 @@
 | `product/logo` | 111 | 8603 KiB |
 | `product/openlumind_browser` | 13 | 53 KiB |
 | `product/recon` | 187 | 599 KiB |
-| `product/release` | 46 | 18960 KiB |
+| `product/release` | 46 | 18964 KiB |
 | `product/runtime` | 2 | 1 KiB |
 | `product/scripts` | 30 | 129 KiB |
 | `product/server` | 669 | 15413 KiB |
@@ -34,7 +34,7 @@
 
 | 扩展名 | 数量 |
 |---|---:|
-| `.md` | 1123 |
+| `.md` | 1124 |
 | `.py` | 341 |
 | `.mjs` | 292 |
 | `.js` | 193 |
@@ -144,13 +144,13 @@
 ### INDEX.md/  (1 files)
 
 ```
-     2685  INDEX.md
+     2796  INDEX.md
 ```
 
 ### MANIFEST.md/  (1 files)
 
 ```
-   262112  MANIFEST.md
+   262176  MANIFEST.md
 ```
 
 ### PRODUCT.md/  (1 files)
@@ -171,7 +171,7 @@
       385  build_app.sh
 ```
 
-### design/  (74 files)
+### design/  (75 files)
 
 ```
      1185  design/README.md
@@ -243,10 +243,10 @@
      4385  design/status/session_log_2026-12-02_模型拉取与开场图.md
     10921  design/status/session_log_2026-12-02_独立构建与归档.md
      3636  design/status/session_log_2026-12-03_界面基线校正.md
-     6634  design/status/session_log_2026-12-03_装包验收.md
+     9771  design/status/session_log_2026-12-03_装包验收.md
     10659  design/status/window_acceptance_2026-12-01.md
-    42853  design/status/复刻进度总览.md
-     3779  design/status/构建与运行状态.md
+    43005  design/status/复刻进度总览.md
+     4602  design/status/构建与运行状态.md
     41200  design/status/模块缺口_状态与验证.md
      5067  design/status/运行态V3验证.md
 ```
@@ -2873,7 +2873,7 @@
     45510  product/release/frontend/layout-previews/ide-light-zh-CFAJWdOk.webp
      8794  product/release/frontend/ol-theme.css
      4966  product/release/frontend/ol_agentbar.js
-    18575  product/release/frontend/ol_bootstrap.js
+    22064  product/release/frontend/ol_bootstrap.js
      3297  product/release/frontend/ol_chat_media.js
      1792  product/release/frontend/ol_chat_storage.js
      1425  product/release/frontend/ol_local_link_opener.js
