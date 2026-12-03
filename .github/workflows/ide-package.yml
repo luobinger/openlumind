@@ -19,7 +19,12 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  checks:
+    # 打包前先过 Node / Rust / offline 三组门禁；失败时不出安装包。
+    uses: ./.github/workflows/recon-offline.yml
+
   package:
+    needs: checks
     # PyInstaller freezes the bundled gateway natively; Intel and Windows are not release targets.
     runs-on: macos-15
     timeout-minutes: 120
