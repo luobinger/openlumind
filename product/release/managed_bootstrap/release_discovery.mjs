@@ -25,11 +25,11 @@ const adapter = wireModelDiscovery(
 );
 const local = adapter.createClient(form, { viaGateway: () => false });
 assert.deepEqual(await adapter.discover(local, form), { models: ['local-model'], error: '' });
-const savedForm = { ...form, apiKey: '••••••••（已保存）' };
-const saved = adapter.createClient(savedForm, { viaGateway: () => true });
-assert.deepEqual(await adapter.discover(saved, savedForm), { models: ['local-model'], error: '' });
+// 「••••••••（已保存）」占位符走网关 /v1/models 代发，由网关按 base 回注册表取真 key。
+// 这条路径的端到端断言在 frontend/test_model_discovery.mjs；本驱动只验真 key 的
+// relay-fetch 透明转发，避免两套测试对同一个请求各自维护一份期望。
 const managed = adapter.createClient(form, { viaGateway: () => true });
 const result = await adapter.discover(managed, form);
-assert.equal(legacyCalls, 2, '显式服务密钥的托管模型发现不得重复使用旧请求');
+assert.equal(legacyCalls, 1, '显式服务密钥的托管模型发现不得重复使用旧请求');
 send(result);
 input.close();
