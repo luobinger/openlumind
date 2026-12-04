@@ -105,6 +105,43 @@ async function isOurs(tab) {
   return !!(g && g.title === GROUP_TITLE);
 }
 
+async function requireOurs(tabId) {
+  const tab = await chrome.tabs.get(tabId);
+  if (!(await isOurs(tab))) throw new Error(`tab ${tabId} is not in the ${GROUP_TITLE} group`);
+  return tab;
+}
+
+function validateUrl(url, allowEmpty = false) {
+  if (url === undefined || url === null || url === "") {
+    if (allowEmpty) return "about:blank";
+    throw new Error("invalid url");
+  }
+  if (typeof url !== "string") throw new Error("invalid url");
+  if (url === "about:blank") return url;
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch (_) {
+    throw new Error(`invalid url: ${url}`);
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error(`disallowed url scheme: ${parsed.protocol}`);
+  }
+  return url;
+}
+
+const BLOCKED_CDP_METHODS = new Set([
+  "Network.getAllCookies",
+  "Storage.getCookies",
+]);
+
+function assertAllowedCdpMethod(method) {
+  if (typeof method !== "string" || !method) throw new Error("invalid CDP method");
+  if (BLOCKED_CDP_METHODS.has(method) || method.startsWith("Browser.")) {
+    throw new Error(`blocked CDP method: ${method}`);
+  }
+}
+
 async function ourGroupIn(windowId) {
   const groups = await chrome.tabGroups.query({ windowId, title: GROUP_TITLE });
   return groups.length ? groups[0].id : null;
@@ -162,14 +199,15 @@ const OPS = {
     return { ...summary(t), ours: await isOurs(t) };
   },
   async "tabs.create"({ url, active }) {
+    const safeUrl = validateUrl(url, true);
     const windowId = await focusedWindowId();
     let tab;
     if (windowId === null) {
       // 进程开着、窗口全关了（mac 上常见）：开一个窗口。
-      const w = await chrome.windows.create({ url: url || "about:blank", focused: active !== false });
+      const w = await chrome.windows.create({ url: safeUrl, focused: active !== false });
       tab = w.tabs[0];
     } else {
-      tab = await chrome.tabs.create({ url: url || "about:blank", active: active !== false, windowId });
+      tab = await chrome.tabs.create({ url: safeUrl, active: active !== false, windowId });
     }
     await intoGroup(tab);
     return summary(await chrome.tabs.get(tab.id));
@@ -181,8 +219,10 @@ const OPS = {
   },
   // 浏览器自己的页面（新标签页、设置页）挂不上调试接口：先让它离开那一页（通常去 about:blank），再挂。
   async "tabs.navigate"({ tabId, url }) {
-    await chrome.tabs.update(tabId, { url });
-    const t = await waitForTab(tabId, (x) => (x.url || "") === url || (x.pendingUrl || "") === url, 10000);
+    await requireOurs(tabId);
+    const safeUrl = validateUrl(url, false);
+    await chrome.tabs.update(tabId, { url: safeUrl });
+    const t = await waitForTab(tabId, (x) => (x.url || "") === safeUrl || (x.pendingUrl || "") === safeUrl, 10000);
     return t ? summary(t) : { id: tabId, timedOut: true };
   },
   async "tabs.activate"({ tabId }) {
@@ -191,10 +231,12 @@ const OPS = {
     return summary(tab);
   },
   async "tabs.close"({ tabId }) {
+    await requireOurs(tabId);
     await chrome.tabs.remove(tabId);
     return { closed: tabId };
   },
   async "dbg.attach"({ tabId }) {
+    await requireOurs(tabId);
     if (!attached.has(tabId)) {
       try {
         await chrome.debugger.attach({ tabId }, "1.3");
@@ -217,6 +259,8 @@ const OPS = {
     return { detached: tabId };
   },
   async "dbg.send"({ tabId, method, params }) {
+    await requireOurs(tabId);
+    assertAllowedCdpMethod(method);
     return await chrome.debugger.sendCommand({ tabId }, method, params || {});
   },
 };

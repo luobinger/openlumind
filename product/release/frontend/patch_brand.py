@@ -40,7 +40,7 @@ def main(argv=None) -> int:
     for path in TARGETS:
         if not os.path.exists(path):
             continue
-        with open(path, encoding="utf-8", errors="ignore") as fh:
+        with open(path, encoding="utf-8") as fh:
             s = fh.read()
         hits = s.count(BRAND)
         if not hits:

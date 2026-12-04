@@ -61,7 +61,16 @@ def main():
                 f.write(decoy * 16 + "\n")
         run_roundtrip(None, token, home=home)
         run_roundtrip(None, token, home=home, token_override="   ")
-        print("Native host credential paths: 3/3 passed")
+        # Unfrozen origin check: valid sibling manifest origin succeeds, wrong origin fails.
+        sys.path.insert(0, os.path.dirname(HOST))
+        from bridge_registration import extension_origin
+        valid_origin = extension_origin(None)
+        run_roundtrip(token_file, token, command=[sys.executable, HOST, valid_origin])
+        bad_origin = "chrome-extension://" + "a" * 32 + "/"
+        refused = subprocess.run([sys.executable, HOST, bad_origin],
+                                 capture_output=True, timeout=10)
+        assert refused.returncode == 2 and b"unexpected extension origin" in refused.stderr, refused
+        print("Native host credential paths & origin checks: 4/4 passed")
         return 0
 
 
@@ -120,9 +129,41 @@ def exercise_protocol(p, port, token):
                    "result": {"focusedWindowId": 1, "tabs": [{"id": 7, "url": "https://example.com"}]}})
     out = json.loads(f.readline().decode())
     assert out["ok"] and out["result"]["tabs"][0]["id"] == 7, out
+
+    # Non-dict JSON and invalid numeric args return errors without killing the connection.
+    f.write(b"[]\n"); f.flush()
+    bad_obj = json.loads(f.readline().decode())
+    assert bad_obj.get("ok") is False, bad_obj
+    f.write(json.dumps({"op": "events", "n": "bad", "token": token}).encode() + b"\n"); f.flush()
+    bad_n = json.loads(f.readline().decode())
+    assert bad_n.get("ok") is False, bad_n
+    f.write(json.dumps({"op": "tabs.list", "timeout": "bad", "token": token}).encode() + b"\n"); f.flush()
+    bad_to = json.loads(f.readline().decode())
+    assert bad_to.get("ok") is False, bad_to
+
+    # Subscribe on a separate socket; RPC socket must NOT receive unsolicited events.
+    sub_s = socket.create_connection(("127.0.0.1", port), timeout=3)
+    sub_f = sub_s.makefile("rwb")
+    sub_f.write(json.dumps({"op": "subscribe", "token": token}).encode() + b"\n"); sub_f.flush()
+    sub_ack = json.loads(sub_f.readline().decode())
+    assert sub_ack.get("ok") is True and sub_ack.get("subscribed") is True, sub_ack
+
     event = {"t": "ev", "method": "tabs.onUpdated", "tabId": 7}
     send_frame(p, event)
-    assert json.loads(f.readline()) == event
+    assert json.loads(sub_f.readline().decode()) == event
+
+    # RPC socket receives its own status response cleanly, not the event.
+    f.write(json.dumps({"op": "status", "token": token}).encode() + b"\n"); f.flush()
+    status_out = json.loads(f.readline().decode())
+    assert status_out.get("ok") is True and status_out.get("host") is True and status_out.get("events", 0) >= 1, status_out
+
+    # events op works with deque backing and clamps n.
+    f.write(json.dumps({"op": "events", "n": 99999, "token": token}).encode() + b"\n"); f.flush()
+    evs_out = json.loads(f.readline().decode())
+    assert evs_out.get("ok") is True and evs_out.get("events") == [event], evs_out
+
+    sub_f.close()
+    sub_s.close()
     f.close()
     s.close()
     print("PASS native host greeting/hello/control/ops roundtrip")
