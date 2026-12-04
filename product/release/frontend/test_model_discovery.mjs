@@ -26,40 +26,59 @@ const form = {
   protocol: 'openai',
 };
 
-function setup(key, upstream = null) {
+function setup(key, upstream = null, overrides = {}) {
   const calls = [];
   const client = () => {};
+  const targetForm = { ...form, ...overrides, apiKey: key };
+  const viaGateway = overrides.viaGateway ?? (() => true);
   const wire = wireModelDiscovery(
     () => client,
     () => ({ models: ['legacy'], error: '' }),
     runtime,
     (url, init) => {
+      // 用真实 Fetch Headers 校验所有请求头必须是 ISO-8859-1 ByteString（否则真机 fetch 会抛 TypeError）。
+      new Headers(init.headers);
       calls.push({ url, init });
       const payload = upstream === null
         // 占位符走 /v1/models：网关直接回 OpenAI 形状。
         ? { object: 'list', data: [{ id: 'workbuddy/deepseek-v4.1-flash' }] }
         // 真 key 走 /api/byo/relay-fetch：网关回 {status, body} 信封。
         : { status: 200, body: JSON.stringify({ data: [{ id: 'workbuddy/deepseek-v4.1-flash' }] }) };
-      return Promise.resolve({ ok: true, json: async () => payload });
+      return Promise.resolve({ ok: true, status: 200, json: async () => payload });
     },
   );
-  return { calls, client, wire, wired: wire.createClient({ ...form, apiKey: key }, { viaGateway: () => true }) };
+  return { calls, client, wire, targetForm, wired: wire.createClient(targetForm, { viaGateway }) };
 }
 
-test('占位符不进上游 Authorization，改走网关 /v1/models 让网关取真 key', async () => {
-  const { calls, client, wire, wired } = setup(form.apiKey);
+test('占位符不进上游 Authorization，改走网关 /v1/models 且请求头为纯 ASCII', async () => {
+  const { calls, client, wire, targetForm, wired } = setup(form.apiKey);
   assert.equal(wired, client, 'createClient 必须返回原始 client');
-  const result = await wire.discover(wired, form);
+  const result = await wire.discover(wired, targetForm);
   assert.deepEqual(result.models, ['workbuddy/deepseek-v4.1-flash']);
   assert.equal(result.error, '');
   assert.equal(calls.length, 1);
   const call = calls[0];
   assert.equal(new URL(call.url).pathname, '/v1/models', '占位符不能走 relay-fetch（它有 ASCII 头校验）');
   assert.equal(call.init.headers['x-ide-byo-base'], form.baseUrl, '网关按 base 回注册表取真 key');
-  assert.equal(call.init.headers['x-ide-byo-key'], form.apiKey);
+  assert.equal(call.init.headers['x-ide-byo-key'], '****', '请求头必须传纯 ASCII 占位标记，避免浏览器 Fetch 抛 ByteString TypeError');
   // 发往网关的 Authorization 是本机登录令牌，不含占位符本体。
   assert.equal(call.init.headers.Authorization, 'Bearer local-token');
   assert.ok(!JSON.stringify(call.init).includes('Bearer ' + form.apiKey), '占位符绝不能出现在 Bearer 值里');
+});
+
+test('本机 HTTP 上游（viaGateway=false）的已保存占位符同样走网关 /v1/models 取真 key', async () => {
+  const localBase = 'http://127.0.0.1:3425/v1';
+  const { calls, wire, targetForm, wired } = setup(form.apiKey, null, {
+    baseUrl: localBase,
+    viaGateway: () => false,
+  });
+  const result = await wire.discover(wired, targetForm);
+  assert.deepEqual(result.models, ['workbuddy/deepseek-v4.1-flash']);
+  assert.equal(result.error, '');
+  assert.equal(calls.length, 1);
+  assert.equal(new URL(calls[0].url).pathname, '/v1/models');
+  assert.equal(calls[0].init.headers['x-ide-byo-base'], localBase);
+  assert.equal(calls[0].init.headers['x-ide-byo-key'], '****');
 });
 
 test('真 key 仍走 relay-fetch 透明转发，headers 带真实 Bearer', async () => {

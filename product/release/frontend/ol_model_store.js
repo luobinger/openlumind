@@ -13,6 +13,7 @@
     var pending = null, last = null, busy = false, errorNotified = false;
     var attached = false, legacyPending = false;
     var savedKey = '••••••••（已保存）';
+    var confirmed = [];
     window.addEventListener('openlumind:model-sync-error', function (event) {
       if (errorNotified) return;
       errorNotified = true;
@@ -63,6 +64,7 @@
       run(items).then(function (saved) {
         if (snapshot() === raw) {
           var clean = JSON.stringify(saved);
+          confirmed = saved;
           set(KEY, clean); pending = null; last = clean;
         }
       }).catch(function (error) {
@@ -114,8 +116,14 @@
     window.__OPENLUMIND_MODELS__ = {
       settings: function (items) {
         return items.map(function (it) {
-          return Object.assign({}, it, { baseUrl: it.upstreamBase || it.baseUrl,
-            apiKey: it.hasUpstreamKey ? savedKey : '' });
+          // 主 bundle 的 cH() 会经由 package chunk 里的 nn() 白名单重建对象，剥掉
+          // upstreamBase 和 hasUpstreamKey；按 id 回查托管存储已确认记录补齐，避免
+          // 编辑弹窗把对接地址回显成 127.0.0.1:8787、把已保存密钥回显为空。
+          var raw = confirmed.find(function (entry) { return entry && entry.id === it.id; });
+          var upstreamBase = it.upstreamBase || (raw && raw.upstreamBase);
+          var hasKey = it.hasUpstreamKey !== undefined ? it.hasUpstreamKey : (raw && raw.hasUpstreamKey);
+          return Object.assign({}, it, { baseUrl: upstreamBase || it.baseUrl,
+            apiKey: hasKey ? savedKey : '' });
         });
       },
       config: function (config, model) {
@@ -141,7 +149,8 @@
       },
       wrap: function (store, diskKey) {
         attached = true;
-        var disk, ready = null, initialized = false, chain = Promise.resolve(), confirmed = [];
+        var disk, ready = null, initialized = false, chain = Promise.resolve();
+        confirmed = [];
         var initialRaw = pending || localStorage.getItem(KEY) || '[]';
         var AT = 'michael_custom_models_saved_at';
         function fail(error) {

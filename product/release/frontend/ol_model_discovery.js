@@ -13,6 +13,19 @@ function modelBase(value) {
   return null;
 }
 
+/** 占位符代发接受 HTTP/HTTPS 上游基址（本地/内网服务也是 http://），禁止携带凭据或参数。 */
+function savedKeyBase(value) {
+  try {
+    const url = new URL(value);
+    if ((url.protocol === 'https:' || url.protocol === 'http:') && !url.username && !url.password && !url.search && !url.hash) {
+      return url.href.replace(/\/+$/, '');
+    }
+  } catch {
+    // 地址校验失败时由调用方显示表单提示。
+  }
+  return null;
+}
+
 /**
  * 密钥框里是不是「••••••••（已保存）」这类回显占位符。
  *
@@ -72,20 +85,31 @@ export async function discoverModels({ baseUrl, apiKey }, fetchRelay) {
 }
 
 /** 占位符专用：走网关 /v1/models，网关按 x-ide-byo-base 回注册表取真 key 代发。 */
-async function discoverWithSavedKey({ baseUrl, apiKey }, fetchRelay) {
-  const base = modelBase(baseUrl);
-  if (!base) return { models: [], error: '请填写有效的 HTTPS 模型服务地址' };
+async function discoverWithSavedKey({ baseUrl }, fetchRelay) {
+  const base = savedKeyBase(baseUrl);
+  if (!base) return { models: [], error: '请填写有效的 HTTP(S) 模型服务地址' };
   try {
     const response = await fetchRelay('/v1/models', {
       method: 'GET',
       headers: {
         Accept: 'application/json',
-        // 网关 _probe_key 用 base 精确匹配注册表，key 只用来识别「回显占位符」。
+        // 网关 _probe_key 用 base 精确匹配注册表；Fetch Headers 只接受 ISO-8859-1 ByteString，
+        // 绝不能把含圆点/中文的「••••••••（已保存）」塞进请求头，传纯 ASCII 的 **** 即可触发网关查库。
         'x-ide-byo-base': base,
-        'x-ide-byo-key': apiKey,
+        'x-ide-byo-key': '****',
       },
     });
-    if (!response.ok) return { models: [], error: `本地网关未能拉取模型（HTTP ${response.status}）` };
+    if (response.status === 401 || response.status === 403) {
+      return { models: [], error: '密钥不对，或这个密钥没有列模型的权限', keyRejected: true };
+    }
+    if (!response.ok) {
+      let detail = '';
+      try {
+        const errPayload = await response.json();
+        detail = typeof errPayload?.error === 'string' ? errPayload.error : '';
+      } catch {}
+      return { models: [], error: detail || `本地网关未能拉取模型（HTTP ${response.status}）` };
+    }
     const payload = await response.json();
     const rows = Array.isArray(payload?.data) ? payload.data : [];
     const models = [...new Set(rows.map(row => typeof row?.id === 'string' ? row.id.trim() : '').filter(Boolean))];
@@ -105,16 +129,18 @@ export function wireModelDiscovery(createLegacyClient, legacyDiscover, runtime, 
     createClient(form, options) {
       const client = createLegacyClient(form, options);
       const key = typeof form?.apiKey === 'string' ? form.apiKey.trim() : '';
-      const eligible = localGateway && typeof client === 'function' && form?.protocol === 'openai' &&
-        modelBase(form.baseUrl) && !key.includes(runtime.token) &&
-        typeof options?.viaGateway === 'function' && options.viaGateway(form);
-      if (eligible && isMaskedKey(key)) {
-        // 占位符不是凭据，不能用它发请求；但编辑已保存模型时它就是密钥框里唯一的值。
-        // 记下这一情形，discover 时改走网关代发并由网关回注册表取真 key。
-        managedForms.set(client, { baseUrl: form.baseUrl, apiKey: key, masked: true });
-      } else if (eligible && /^[\x20-\x7e]+$/.test(key)) {
-        // 真 key 才走 relay-fetch 透明转发（该路由只接受 ASCII 请求头）。
-        managedForms.set(client, { baseUrl: form.baseUrl, apiKey: key });
+      if (localGateway && typeof client === 'function' && !key.includes(runtime.token)) {
+        if (isMaskedKey(key) && savedKeyBase(form?.baseUrl)) {
+          // 占位符不是凭据：编辑已保存模型时真密钥只在网关 0600 库里，无论上游是
+          // http:// 本机/内网（viaGateway=false）还是 https:// 远程中转，客户端都不可能
+          // 拿着占位符直连，统一改走本机网关 /v1/models 取真 key 代发。
+          managedForms.set(client, { baseUrl: form.baseUrl, apiKey: key, masked: true });
+        } else if (form?.protocol === 'openai' && modelBase(form.baseUrl) &&
+            typeof options?.viaGateway === 'function' && options.viaGateway(form) &&
+            /^[\x20-\x7e]+$/.test(key)) {
+          // 真 key 且经服务器转发时走 relay-fetch 透明转发（该路由只接受 ASCII 请求头）。
+          managedForms.set(client, { baseUrl: form.baseUrl, apiKey: key });
+        }
       }
       return client;
     },

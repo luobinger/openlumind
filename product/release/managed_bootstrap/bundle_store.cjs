@@ -48,6 +48,12 @@ async function scenario(modelCode = modelSource, init = parts.init, storeCode = 
   const view = h.win.__OPENLUMIND_MODELS__.settings([item])[0];
   assert.equal(view.baseUrl, model.baseUrl);
   assert.match(view.apiKey, /已保存/);
+  // 真实主 bundle 的 cH() 会把 upstreamBase/hasUpstreamKey 剥掉再交给 settings()；
+  // 必须仍能按 id 还原出真实上游地址与占位符，否则编辑弹窗会回显成 127.0.0.1:8787 且密钥变空。
+  const stripped = { id: item.id, name: item.name, group: item.group, baseUrl: item.baseUrl, apiKey: item.apiKey, protocol: item.protocol };
+  const strippedView = h.win.__OPENLUMIND_MODELS__.settings([stripped])[0];
+  assert.equal(strippedView.baseUrl, model.baseUrl, 'cH() 剥离扩展字段后 settings() 丢失了真实 upstreamBase');
+  assert.match(strippedView.apiKey, /已保存/, 'cH() 剥离扩展字段后 settings() 丢失了已保存密钥占位符');
   const posts = h.calls.filter(c=>c.init.method==='POST').length;
   await context.store.save([{...view, name:'renamed'}]);
   assert.equal(h.calls.filter(c=>c.init.method==='POST').length, posts + 1);

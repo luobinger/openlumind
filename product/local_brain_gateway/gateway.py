@@ -250,21 +250,30 @@ async def _relay_model_list(request: Request):
     key = _probe_key(base, headers.get("x-ide-byo-key") or "")
     if not key:
         return JSONResponse({"error": "这个地址没有可用密钥，请先在「接口」里填写"}, status_code=400)
-    url = base + "/models"
+    targets = [base + "/models"]
+    if not urlsplit(base).path.rstrip("/").endswith("/v1"):
+        targets.append(base + "/v1/models")
+    status_code = 0
+    media_type = "application/json"
+    raw_bytes = b""
     try:
         async with httpx.AsyncClient(timeout=20, follow_redirects=False,
                                      trust_env=os.environ.get("GATEWAY_TRUST_ENV", "0") != "0") as client:
-            async with client.stream("GET", url, headers={"Authorization": f"Bearer {key}", "Accept": "application/json"}) as r:
-                status_code = r.status_code
-                media_type = r.headers.get("content-type") or "application/json"
-                data = bytearray()
-                async for chunk in r.aiter_bytes():
-                    if len(data) + len(chunk) > _MAX_MODEL_LIST_BYTES:
-                        return JSONResponse({"error": "上游模型列表超过大小限制"}, status_code=502)
-                    data.extend(chunk)
+            for idx, url in enumerate(targets):
+                async with client.stream("GET", url, headers={"Authorization": f"Bearer {key}", "Accept": "application/json"}) as r:
+                    status_code = r.status_code
+                    media_type = r.headers.get("content-type") or "application/json"
+                    if status_code == 404 and idx + 1 < len(targets):
+                        continue
+                    data = bytearray()
+                    async for chunk in r.aiter_bytes():
+                        if len(data) + len(chunk) > _MAX_MODEL_LIST_BYTES:
+                            return JSONResponse({"error": "上游模型列表超过大小限制"}, status_code=502)
+                        data.extend(chunk)
+                    raw_bytes = bytes(data)
+                    break
     except httpx.HTTPError as e:
         return JSONResponse({"error": f"连不上上游：{type(e).__name__}"}, status_code=502)
-    raw_bytes = bytes(data)
     if status_code >= 400:
         # 原样转回状态码与正文：401/403 时界面要能提示「密钥不对」，而不是笼统的连不上。
         return Response(content=raw_bytes, status_code=status_code, media_type=media_type)
@@ -429,9 +438,11 @@ async def ide_assemble(request: Request):
     # v3 可以在工具结果后插入指南；只有装配前才知道哪些是原消息。
     sent = [m for m in messages if isinstance(m, dict)]
     body["messages"] = [dict(m, x_ide_k=m.get("x_ide_k", idx)) for idx, m in enumerate(sent)]
-    prepared = brain.prepare(body, h).get("messages", [])
-    return {"messages": prepared, "version": brain.VERSION,
-            "tools": _client_tools() if h.get("x-ide-tools") else []}
+    prepared_body = brain.prepare(body, h)
+    # 只返回本次 x-ide-tools 实际请求并经策略过滤/补全描述后的工具子集，而不是无脑倾倒
+    # 全部 144 个工具（约 164 KB ≈ 5 万 token）；未带 x-ide-tools 时仍返回空数组。
+    return {"messages": prepared_body.get("messages", []), "version": brain.VERSION,
+            "tools": prepared_body.get("tools", []) if h.get("x-ide-tools") else []}
 
 
 async def _read_json_object(request: Request) -> dict:

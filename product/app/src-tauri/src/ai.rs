@@ -3356,6 +3356,25 @@ mod stream_timeout_tests {
         assert_eq!(usage["thinking_chars"], 22);
     }
 
+    #[tokio::test]
+    async fn openai_relay_with_both_prompt_tokens_and_cache_read_does_not_double_count() {
+        let body = concat!(
+            "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\n",
+            "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":226552,\"completion_tokens\":42,",
+            "\"prompt_tokens_details\":{\"cached_tokens\":225024},",
+            "\"cache_read_input_tokens\":225024}}\n\n",
+            "data: [DONE]\n\n",
+        )
+        .as_bytes()
+        .to_vec();
+        let (result, events) = run_raw_sse_body(body).await;
+        assert!(result.is_ok(), "unexpected error: {result:?}");
+        let usage = first_event_of_kind(&events, "usage");
+        assert_eq!(usage["prompt_tokens"], 226552);
+        assert_eq!(usage["cached_tokens"], 225024);
+        assert_eq!(usage["completion_tokens"], 42);
+    }
+
     /// 铁律：**没有协议字段的存量自定义模型，行为逐字不变。**
     /// 同一段 OpenAI SSE，三种 protocol 取值（缺省 / "openai" / 一个无意义的字符串）
     /// 必须产生完全相同的一串前端事件。
@@ -3924,7 +3943,18 @@ async fn ai_chat_inner(
                     // OpenAI/DeepSeek: `prompt_tokens` already INCLUDES cached tokens.
                     // Anthropic: `input_tokens` EXCLUDES cached (reported separately),
                     // so add them — otherwise `cached / prompt` reads as >100%.
-                    let prompt = if cache_read.is_some() {
+                    // 注意：部分 OpenAI 兼容中转（如 workbuddy / new-api）返回 OpenAI
+                    // `prompt_tokens`（已含缓存）+ `prompt_tokens_details.cached_tokens` 时
+                    // 还会顺带附带 `cache_read_input_tokens`。若仅判断 `cache_read.is_some()`
+                    // 会把缓存重复相加一次，导致消耗读数翻倍、缓存命中率被腰斩（99% → 49.5%）。
+                    let is_openai_cached = usage["prompt_tokens_details"]["cached_tokens"]
+                        .as_u64()
+                        .is_some()
+                        || usage["prompt_cache_hit_tokens"].as_u64().is_some();
+                    let is_anthropic_usage = cache_read.is_some()
+                        && !is_openai_cached
+                        && (usage["input_tokens"].as_u64().is_some() || prompt_raw < cached);
+                    let prompt = if is_anthropic_usage {
                         prompt_raw + cached + cache_creation
                     } else {
                         prompt_raw

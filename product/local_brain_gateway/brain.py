@@ -268,6 +268,49 @@ def _client_listed_skill_names(text):
     return listed
 
 
+_ASSEMBLED_MARKERS_CACHE = None
+
+
+def _assembled_markers():
+    """网关自己装配出的 system 首行指纹，用于识别已走过 /api/ide/assemble 的请求。"""
+    global _ASSEMBLED_MARKERS_CACHE
+    if _ASSEMBLED_MARKERS_CACHE is not None:
+        return _ASSEMBLED_MARKERS_CACHE
+    markers = [
+        "<agent_core>", "<chat>", "<plan>", "<explorer>", "<reviewer>",
+        "你是 OpenLumind 助手。用户这句话只是在提供位置上下文",
+    ]
+    for name in ("system_invariants", "chat", "plan", "explorer", "reviewer", "subagent_system", "worker_system"):
+        txt = _load_persona(name + ".txt") or _load(name + ".txt")
+        for line in (txt or "").splitlines():
+            s = line.strip()
+            if len(s) >= 12:
+                markers.append(s)
+                break
+    _ASSEMBLED_MARKERS_CACHE = tuple(dict.fromkeys(markers))
+    return _ASSEMBLED_MARKERS_CACHE
+
+
+def _is_already_assembled(body, headers, wire="openai"):
+    """识别已由 /api/ide/assemble 装配过的请求，防止 /v1/chat/completions 二次重复装配。
+
+    0.14.31 客户端在 localAssemble 路径下会先 POST /api/ide/assemble（带 x-ide-mode /
+    x-ide-tools），拿到完整 system + tools 后，再通过 X_e 剥掉所有 x-ide-* 头把请求发往
+    /v1/chat/completions。若 /v1/chat/completions 再跑一遍 brain.prepare()，会把 37KB
+    v3 提示词和 89 条技能清单整份再前置一遍、并把 144 个工具全量盖进去，每轮平白多花
+    ~5 万 token。
+    """
+    has_mode = bool((headers.get("x-ide-mode") or "").strip())
+    has_tools_hdr = bool((headers.get("x-ide-tools") or "").strip())
+    has_sem = bool(_semantic_names(headers))
+    if has_mode or has_tools_hdr or has_sem:
+        return False
+    head = _existing_system_text(body, wire).lstrip()[:512]
+    if not head:
+        return False
+    return any(head.startswith(m) for m in _assembled_markers())
+
+
 def _is_aux_request(body, headers, wire="openai"):
     """识别 IDE 辅助调用（意图裁决、风险审查、选区改代码 edit_transform、符号翻译等）。
 
@@ -275,6 +318,8 @@ def _is_aux_request(body, headers, wire="openai"):
     89 条技能清单和 144 个工具。
     """
     if (headers.get("x-ide-aux") or "").strip():
+        return True
+    if _is_already_assembled(body, headers, wire=wire):
         return True
     has_mode = bool((headers.get("x-ide-mode") or "").strip())
     has_tools_hdr = bool((headers.get("x-ide-tools") or "").strip())
@@ -343,7 +388,16 @@ def build_system(mode, sem, extra_blocks=None):
 
 # ---------- tools ----------
 def _names(header_val):
-    return [s.strip() for s in (header_val or "").split(",") if s.strip()]
+    out, seen = [], set()
+    for raw in (header_val or "").split(","):
+        s = raw.strip()
+        if not s:
+            continue
+        base = s.split("@", 1)[0].strip()
+        if base and base not in seen:
+            seen.add(base)
+            out.append(base)
+    return out
 
 def inject_static_tools(mode, names, body, tool_by_name=None, policy=None):
     tbn = tool_by_name if tool_by_name is not None else TOOL_BY_NAME
@@ -389,10 +443,63 @@ def _msg_text(m):
     if isinstance(c, list): return " ".join(p.get("text","") for p in c if isinstance(p, dict))
     return None
 
-def latest_user_request(body):
-    for m in reversed(body.get("messages") or []):
-        if m.get("role") == "user": return _msg_text(m)
+_TAIL_KNOWLEDGE_PREFIX = "--- 平台知识库"
+
+
+def _is_harness_user_msg(m):
+    if not isinstance(m, dict) or m.get("role") != "user":
+        return False
+    txt = (_msg_text(m) or "").lstrip()
+    if txt.startswith(_TAIL_KNOWLEDGE_PREFIX):
+        return True
+    if _PG3 is not None and txt.startswith(_PG3.TAIL_GUIDE_PREFIX):
+        return True
+    return False
+
+
+def _last_real_user_index(msgs):
+    for i in range(len(msgs) - 1, -1, -1):
+        m = msgs[i]
+        if isinstance(m, dict) and m.get("role") == "user" and not _is_harness_user_msg(m):
+            return i
     return None
+
+
+def _inject_knowledge_tail(body, kb, wire="openai"):
+    """把每轮随最新问题变化的 AUTO_KNOWLEDGE 注入尾部（最新 user 消息处），不改写 system。
+
+    以前把 kb 塞进 extra 拼到 messages[0]（system prompt）里：用户每发一句新话，
+    latest_user_request 变化 → kb 变化 → messages[0] 逐字节变化（diverged=0），直接击穿
+    整段历史对话的 KV 缓存。改到尾部注入后，messages[0] 及之前所有历史轮次跨轮逐字节稳定，
+    同轮内的多次工具循环位置也完全不变，大幅提升 Prompt Cache 命中率。
+    """
+    if not kb or not isinstance(body, dict):
+        return
+    msgs = body.get("messages")
+    if not isinstance(msgs, list) or not msgs:
+        return
+    idx = _last_real_user_index(msgs)
+    if idx is None:
+        return
+    if wire == "anthropic":
+        target = msgs[idx]
+        c = target.get("content")
+        if isinstance(c, list):
+            target["content"] = [{"type": "text", "text": kb}] + list(c)
+        elif isinstance(c, str):
+            target["content"] = [{"type": "text", "text": kb}, {"type": "text", "text": c}]
+        else:
+            target["content"] = [{"type": "text", "text": kb}]
+    else:
+        # 不带 x_ide_k，与 apply_tail_v3 一致：客户端 lve() 会原样保留在最新 user 消息之前。
+        msgs.insert(idx, {"role": "user", "content": kb})
+    body["messages"] = msgs
+
+
+def latest_user_request(body):
+    msgs = body.get("messages") or []
+    idx = _last_real_user_index(msgs)
+    return _msg_text(msgs[idx]) if idx is not None else None
 
 def first_user_request(body):
     for m in body.get("messages") or []:
@@ -710,16 +817,16 @@ def prepare_anthropic(body, headers):
             if persona.strip():
                 body["system"] = persona.strip()
     else:
-        user_req = next((_anthropic_text(m) for m in reversed(msgs) if m.get("role")=="user"), None)
-        first_req = next((_anthropic_text(m) for m in msgs if m.get("role")=="user"), None)
+        user_req = latest_user_request(body)
+        first_req = next((_anthropic_text(m) for m in msgs if m.get("role")=="user" and not _is_harness_user_msg(m)), None)
         extra = []
+        kb = None
         domain = None
         for f in sem:
             d = f.split(":",1)[1] if f.startswith("domain:") else (f if f in knowledge_index().domains else None)
             if d and d in knowledge_index().domains: domain = d; break
         if os.environ.get("AUTO_KNOWLEDGE","1") != "0" and mode in ("agent","plan","reviewer"):
             kb = knowledge_index().block_for(mode, user_req, domain)
-            if kb: extra.append(kb)
         if os.environ.get("DESIGN_CHANNEL","1") != "0" and (sem & DESIGN_FLAGS):
             db = design_knowledge_block(first_req or user_req, full=("design_knowledge_full" in sem))
             if db: extra.append(db)
@@ -738,6 +845,8 @@ def prepare_anthropic(body, headers):
                 sys_txt = build_system(mode, sem, extra)
         else:
             sys_txt = build_system(mode, sem, extra)
+        if kb:
+            _inject_knowledge_tail(body, kb, wire="anthropic")
         ex = body.get("system")
         if sys_txt.strip():
             if isinstance(ex, list):
@@ -890,14 +999,14 @@ def prepare(body, headers):
         return body
 
     extra = []
-    # knowledge RAG (excludes michael-design)
+    kb = None
+    # knowledge RAG (excludes michael-design) — 延后到尾部注入，保持 messages[0] 跨轮稳定
     domain = None
     for f in sem:
         d = f.split(":",1)[1] if f.startswith("domain:") else (f if f in knowledge_index().domains else None)
         if d and d in knowledge_index().domains: domain = d; break
     if os.environ.get("AUTO_KNOWLEDGE","1") != "0" and mode in ("agent","plan","reviewer"):
         kb = knowledge_index().block_for(mode, latest_user_request(body), domain)
-        if kb: extra.append(kb)
     # design channel
     if os.environ.get("DESIGN_CHANNEL","1") != "0" and (sem & DESIGN_FLAGS):
         db = design_knowledge_block(first_user_request(body) or latest_user_request(body), full=("design_knowledge_full" in sem))
@@ -924,6 +1033,8 @@ def prepare(body, headers):
         body["messages"] = msgs
     if _v3_enabled():
         apply_tail_v3(mode, body, _head_ids)
+    if kb:
+        _inject_knowledge_tail(body, kb, wire="openai")
     if tnames: inject_static_tools(mode, tnames, body, _tbn, _pol)
     refill_tool_descriptions(body, _tbn)
     enforce_final_tool_budget(body)
@@ -938,7 +1049,7 @@ def prepare(body, headers):
 # 100 万窗口的 0.8 倍对单轮成本毫无约束，那正是上下文能涨到 46.7 万的原因。
 # 固定前缀（系统提示 + 工具表）实测就能占到 23 万左右；它超预算时折历史没有意义，
 # 该降的是前缀本身。
-CONTEXT_BUDGET = max(16000, int(os.environ.get("OPENLUMIND_CONTEXT_BUDGET", "300000") or 300000))
+CONTEXT_BUDGET = max(16000, int(os.environ.get("OPENLUMIND_CONTEXT_BUDGET", "150000") or 150000))
 # 折完还是超预算的容忍倍数。预算本身是"该开始压缩"的线，不是物理上限；这一条才是
 # 真正的上限——越过去就拒绝转发，免得每轮把几十万 token 全量重传给上游。
 # 取 1.5：留出一次大工具结果（几万字符）的余量，又不至于让预算彻底失效。
