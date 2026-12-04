@@ -16,7 +16,8 @@
 
 界面基线校正与发布链恢复见 [界面基线校正](design/status/session_log_2026-12-03_界面基线校正.md)：v1.0.0 是完整对齐 0.14.31、约 90% 复刻完成度的界面，极简 `source-release` 前端的接管已撤销。
 
-最近一轮 [关闭主窗口隐藏到后台](design/status/session_log_2026-12-04_关闭到后台.md)：macOS 主窗口关闭改为 `prevent_close + hide`，Dock 点击恢复，Cmd+Q / 菜单退出才真正结束；副窗口仍销毁并回收 MCP 子进程。第一版漏了 `core:window:allow-hide`，关闭时弹 ACL 错误，已补权限并重打包；`npm test` 3973 通过 / 1 跳过，已装 `8721a64e…`。代码已合入 `main`（代码尖端 `5b7365d`；文档尖端以 `git log` 为准）。
+最近一轮 [全面审核修复与提示词去重](design/status/session_log_2026-12-04_全面审核修复与提示词去重.md)：完成桌面壳安全/生命周期加固（`openlumind_compat` 工作区校验、`ol_copy_image` 防注入、`files.rs` 悬空软链与敏感根目录黑名单、`assetProtocol` 移除 `$APPDATA/**`、`SqliteConnectOptions`、异步 IPC、原子 `0600` 主密钥）、本地大脑网关加固（CORS 白名单、`_probe_key`/SSRF/自环/MSE 先验签、`enforce_context_budget` 4 处修补、`build_brain` 校验 v3/技能并统一 `tools: 144`）、浏览器桥与发布脚本/CI 加固，以及跨模式提示词与技能去重（Agent/Plan/Subagent 按名去重、Chat 禁注 89 技能、IDE 辅助调用透传、`agent_core` 去重）；`npm test` 3974/3974、`cargo test` 688/0/19、离线 97 文件 / 435 项全绿，`install_app.sh build/install/verify` 已装 `170d0067…` 并清理旧备份与缓存。
+此前一轮 [关闭主窗口隐藏到后台](design/status/session_log_2026-12-04_关闭到后台.md)：macOS 主窗口关闭改为 `prevent_close + hide`，Dock 点击恢复，Cmd+Q / 菜单退出才真正结束；副窗口仍销毁并回收 MCP 子进程。第一版漏了 `core:window:allow-hide`，关闭时弹 ACL 错误，已补权限并重打包；`npm test` 3973 通过 / 1 跳过，已装 `8721a64e…`。代码已合入 `main`（代码尖端 `5b7365d`；文档尖端以 `git log` 为准）。
 此前一轮 [审核修复](design/status/session_log_2026-12-03_审核修复.md)：修掉 F-01 清理保护误判、F-03 两条消息绕过上下文预算、F-04 xAI Responses 形状错误、F-02 技能正文不进产物、F-05 Anthropic 与 v3 分叉、F-06 AppData 权限、F-07 外部 authorized_keys 脚本、F-08 网关 URL 子串误判，并把 Node / Rust 测试纳入 CI 与打包门禁；`npm test` 3966 通过 / 1 跳过，离线 432、Rust 681 全绿。
 更早的 [全方位自审与修复](design/status/session_log_2026-12-03_全方位自审与修复.md)：`/health` 改报实际下发的工具表（144/142 双路实测）、上下文预算补齐 Responses 与 Anthropic 计量并加 413 硬线、技能库读写目录对齐（`local_skills` + `frozen_entry`）、`tool-catalog.js` 三处旧目录名、`writing.txt` 补回丢失的注释下限。
 再早的 [提示词对齐与记忆补全](design/status/session_log_2026-12-03_提示词对齐与记忆补全.md)：提示层补上 writing / memory 与交付纪律，修复语义路由和下发工具表，说话风格统一到本地大脑一处。
