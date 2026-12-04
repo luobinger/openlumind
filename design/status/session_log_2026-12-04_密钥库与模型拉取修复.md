@@ -69,4 +69,15 @@
 | `release/frontend/test_model_discovery.mjs` | 3/3 通过，变异验证有效 |
 | `prepare_dist.sh`（apply + `--check`） | 全补丁链与既有回归 PASS |
 
-打包与装包结果见文末。
+## 四、打包与装包
+
+- `bash product/scripts/install_app.sh build`：成功，`bundle id ai.openlumind`、
+  签名 `Lumind Local Signing`，随包资源 `{bundled_skills:89, files:1516,
+  knowledge_chunks:2046, resource_version:44514b5e…, tools:144, tools_v2:142}`。
+- `install_app.sh install` + `verify`：已覆盖安装到 `~/Applications/OpenLumind.app`，
+  `michael-ide` SHA-256 `27341f7fc3d448a79c14a1e847d376feb0544402cde9c331f2bc67a8534ad427`。
+  回滚点 `OpenLumind.app.bak-20261204-173333` 保留，未擅自删除。
+- 装包内核验：二进制已含 `secret_vault_{set,list,delete,note,scrub}` 五个命令；
+  `dist/assets/ol_model_discovery.js` 含 `isMaskedKey` 与 `x-ide-byo-base` 分支。
+- 真窗口启动：进程 PID 35515 运行，`/health` 返回 `status:ok`、`managed:true`、
+  `knowledge_chunks:2046`、`tools:144`。
