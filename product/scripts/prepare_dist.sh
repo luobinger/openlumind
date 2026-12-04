@@ -75,6 +75,10 @@ if [ "$MODE" = "apply" ]; then
   say "conversation replay contract"
   cp "$PATCHES/ol_replay.js" "$DIST/assets/ol_replay.js"
   OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_replay.py"
+  # 主窗口关闭=隐藏到后台。前端自己的 onCloseRequested 会主动 destroy，
+  # 只拦 Rust 的 CloseRequested 拦不住它，所以这条必须跟着前端快照一起打。
+  say "close to background"
+  OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_close_to_background.py"
   "$PY" - "$DIST/index.html" <<'PY'
 from pathlib import Path
 import sys
@@ -147,6 +151,10 @@ cmp -s "$PATCHES/ol_replay.js" "$DIST/assets/ol_replay.js" || die "dist replay h
 node --check "$DIST/assets/ol_replay.js"
 node "$PATCHES/test_replay.cjs"
 OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/test_replay_contract.py"
+# 关闭回调和 Rust 壳必须同时成立：只改前端会留下「点关闭仍退出」，只改壳
+# 会被前端自己的 destroy 绕过。
+OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_close_to_background.py" --check
+OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/test_close_to_background.py"
 "$PY" - "$DIST/index.html" <<'PY'
 from pathlib import Path
 import sys
