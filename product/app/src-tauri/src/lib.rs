@@ -59,6 +59,7 @@ mod public_data;
 #[macro_use]
 mod safelog;
 mod sandbox;
+mod secret_vault;
 mod shell_env;
 mod sysctl;
 mod tasks;
@@ -698,6 +699,11 @@ pub fn run() {
             openlumind_compat::conversation_search,
             openlumind_ext7::ol7_schedule,
             openlumind_ext7::ol7_tick,
+            secret_vault::secret_vault_list,
+            secret_vault::secret_vault_set,
+            secret_vault::secret_vault_note,
+            secret_vault::secret_vault_delete,
+            secret_vault::secret_vault_scrub,
         ])
         .build(tauri::generate_context!())
         .expect("error while building OpenLumind")
