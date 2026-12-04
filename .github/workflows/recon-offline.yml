@@ -7,16 +7,12 @@ on:
     paths:
       - "product/recon/**"
       - "product/local_brain_gateway/**"
-      - "product/scripts/prepare_dist.sh"
-      - "product/scripts/prompt_v3_oracle/**"
+      - "product/scripts/**"
       - "product/server/src/prompt_modules.rs"
       - "product/server/prompts/**"
-      - "product/openlumind_browser/extension/background.js"
+      - "product/openlumind_browser/**"
       - "product/release/**"
-      - "product/app/src-tauri/**"
-      - "product/app/package.json"
-      - "product/app/pnpm-lock.yaml"
-      - "product/app/pnpm-workspace.yaml"
+      - "product/app/**"
       - "product/server/knowledge/**"
       - ".github/workflows/recon-offline.yml"
   pull_request:
@@ -33,6 +29,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: "26.13.0"
@@ -67,6 +65,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4
         with:
           toolchain: "1.100.1"
@@ -100,6 +100,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-python@v5
         with:
@@ -126,6 +128,12 @@ jobs:
 
       - name: Prepare pinned OpenLumind frontend
         run: bash product/scripts/prepare_dist.sh
+
+      - name: Verify pinned OpenLumind frontend
+        run: bash product/scripts/prepare_dist.sh --check
+
+      - name: Check legacy brain build inputs
+        run: python3 product/scripts/build_brain.py --check-legacy-inputs
 
       - name: Offline product checks
         run: bash product/recon/run_offline.sh

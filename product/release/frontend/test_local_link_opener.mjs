@@ -52,7 +52,7 @@ test('本机服务链接由系统浏览器打开，普通链接、组合键和�
     assert.deepEqual(app.calls.at(-1), ['plugin:opener|open_url', url]);
   }
   const count = app.calls.length;
-  for (const url of ['https://example.com/', 'https://localhost.example.com/', 'openlumind://settings', 'http://[invalid', null]) {
+  for (const url of ['https://example.com/', 'https://localhost.example.com/', 'openlumind://settings', 'http://[invalid', '/relative/path', '//127.0.0.1:8123/', null]) {
     assert.deepEqual(app.click(url), [false, false]);
   }
   for (const options of [{ button: 1 }, { metaKey: true }, { ctrlKey: true }, { defaultPrevented: true }]) {

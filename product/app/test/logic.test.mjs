@@ -27917,7 +27917,7 @@ test("退出 App 时浏览器也要收——这张单子上原来只差它一个
   const branch = exitBranch.slice(0, end);
   // 终端 / LSP / 调试适配器 / 代理 / MCP / 自动化服务都在这条分支里收，唯独浏览器不在，
   // 于是退出 App 之后无头 Chrome 的整棵进程树还活着——而它是这堆里最重的一个。
-  for (const call of ["reset_all()", "stop_all()", "proxy::stop_all", "automation::stop()"]) {
+  for (const call of ["reset_all_blocking(", "stop_all()", "proxy::stop_all", "automation::stop()"]) {
     assert.ok(branch.includes(call), `退出分支少了 ${call}`);
   }
   assert.match(branch, /browser::close_all_blocking\(/, "退出时不收浏览器");

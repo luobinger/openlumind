@@ -229,9 +229,10 @@
     var originalSet = proto ? proto.setItem : localStorage.setItem;
     function stage(k, value) {
       if (this === localStorage && k === KEY) {
-        var next = JSON.parse(String(value));
-        if (attached) return set(KEY, JSON.stringify(next.map(safe)));
+        var next;
+        try { next = JSON.parse(String(value)); } catch (e) { return; }
         if (!Array.isArray(next)) return;
+        if (attached) return set(KEY, JSON.stringify(next.map(safe)));
         var ids = next.map(idOf);
         deleted = owned.filter(function (id) { return ids.indexOf(id) < 0; });
         set(DELETIONS, JSON.stringify(deleted));

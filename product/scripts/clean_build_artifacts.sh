@@ -65,9 +65,31 @@ echo "=== 构建中间文件 ==="
 BRAIN_STAGE="$TARGET/brain-build"
 if [ -d "$BRAIN_STAGE" ]; then
   while IFS= read -r d; do
-    remove_path "$d"
-  done < <(find "$BRAIN_STAGE" -mindepth 1 -maxdepth 1 -type d \
-            -name '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]*' 2>/dev/null)
+    base="$(basename "$d")"
+    if [[ "$base" =~ ^[0-9a-f]{64}$ ]]; then
+      remove_path "$d"
+    fi
+  done < <(find "$BRAIN_STAGE" -mindepth 1 -maxdepth 1 -type d 2>/dev/null)
+  if python3 - "$BRAIN_STAGE/freeze.lock" <<'PY'
+import fcntl, os, sys
+lock_path = sys.argv[1]
+if not os.path.exists(lock_path):
+    sys.exit(0)
+with open(lock_path, "a+") as f:
+    try:
+        fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        fcntl.flock(f.fileno(), fcntl.LOCK_UN)
+        sys.exit(0)
+    except BlockingIOError:
+        sys.exit(1)
+PY
+  then
+    while IFS= read -r d; do
+      remove_path "$d"
+    done < <(find "$BRAIN_STAGE" -mindepth 1 -maxdepth 1 -type d -name 'tmp*' 2>/dev/null)
+  else
+    say "skipping tmp* cleanup: freeze.lock is held by an active build"
+  fi
 fi
 
 # browser host：PyInstaller 的 work/cache/dist 与历史遗留的 chrome-for-testing

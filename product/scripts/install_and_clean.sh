@@ -25,7 +25,11 @@ BUNDLE=product/app/target/release/bundle/macos/OpenLumind.app
 [ -d "$BUNDLE" ] || { echo "没有构建产物：$BUNDLE" >&2; exit 2; }
 echo "  存在：$BUNDLE"
 shasum -a 256 "$BUNDLE/Contents/MacOS/michael-ide" | sed 's/^/  新包 sha256: /'
-shasum -a 256 "$HOME/Applications/OpenLumind.app/Contents/MacOS/michael-ide" 2>/dev/null | sed 's/^/  当前已装  : /'
+if [ -f "$HOME/Applications/OpenLumind.app/Contents/MacOS/michael-ide" ]; then
+  shasum -a 256 "$HOME/Applications/OpenLumind.app/Contents/MacOS/michael-ide" | sed 's/^/  当前已装  : /'
+else
+  echo "  当前已装  : （未安装）"
+fi
 
 echo
 echo "=== 安装 ==="

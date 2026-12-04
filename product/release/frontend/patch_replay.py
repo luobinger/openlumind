@@ -23,6 +23,7 @@ async function qVn(session, from, to, page) {
           modelId: message.model || '', feedback: message.feedback || '', settled: true,
           sentAt: message._ideMeta?.sentAt, imported: message._ideMeta?.imported
         });
+      if (!body) return null;
       if (message.reasoning && typeof message.reasoning === 'string') {
         const card = document.createElement('div');
         card.className = 'think-card';
@@ -42,12 +43,17 @@ async function qVn(session, from, to, page) {
 '''
 
 
+PREV_WRAPPER = WRAPPER.replace('\n      if (!body) return null;\n', '\n')
+
+
 def patch(source: str) -> str:
     """接到 qVn 的原调用点；已打过补丁时验证完整内容而非只看标记。"""
     if MARK in source:
-        if source.count(WRAPPER) != 1 or source.count(RENAMED) != 1:
-            raise ValueError('replay patch incomplete or modified')
-        return source
+        if source.count(WRAPPER) == 1 and source.count(RENAMED) == 1:
+            return source
+        if source.count(PREV_WRAPPER) == 1 and source.count(RENAMED) == 1:
+            return source.replace(PREV_WRAPPER, WRAPPER, 1)
+        raise ValueError('replay patch incomplete or modified')
     if source.count(ANCHOR) != 1:
         raise ValueError('expected one released qVn restore boundary')
     return source.replace(ANCHOR, WRAPPER + RENAMED, 1)

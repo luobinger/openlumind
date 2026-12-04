@@ -10,9 +10,11 @@
   }
 
   function localHttpUrl(href) {
-    if (!href) return null;
+    if (typeof href !== 'string') return null;
+    var raw = href.trim();
+    if (!/^https?:\/\//i.test(raw)) return null;
     try {
-      var url = new URL(href, window.location.href);
+      var url = new URL(raw);
       return /^https?:$/.test(url.protocol) &&
         /^(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])$/i.test(url.hostname) ? url : null;
     } catch (e) {

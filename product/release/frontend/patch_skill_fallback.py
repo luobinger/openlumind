@@ -34,10 +34,11 @@ MARKER = "window.__OPENLUMIND_READ_SKILL__"
 
 
 def main() -> int:
-    dist = Path(os.environ.get("OPENLUMIND_DIST", "")).resolve()
-    if not dist:
+    raw = os.environ.get("OPENLUMIND_DIST", "").strip()
+    if not raw:
         print("OPENLUMIND_DIST is required", file=sys.stderr)
         return 2
+    dist = Path(raw).resolve()
     files = [Path(p) for p in glob.glob(str(dist / "assets" / "main-*.js"))]
     if not files:
         print("no assets/main-*.js found", file=sys.stderr)

@@ -22,15 +22,17 @@
     while (start > 0) {
       const a = Math.max(0, start - 128);
       const previous = await load(a, start);
+      if (!previous || previous.length === 0) break;
       events = previous.concat(events);
-      start = a;
+      start = start - previous.length;
       if (previous.some(boundary)) break;
     }
     while (end < total && !realUser(events[events.length - 1]) && !finished(events[events.length - 1])) {
       const b = Math.min(total, end + 128);
       const next = await load(end, b);
+      if (!next || next.length === 0) break;
       events = events.concat(next);
-      end = b;
+      end = end + next.length;
       if (next.some(m => realUser(m) || finished(m))) break;
     }
     let group = [];
@@ -57,7 +59,7 @@
   function emit(entries, map, from, to, render) {
     const assistants = entries.filter(entry => entry.message.role === 'assistant');
     const anchor = assistants[assistants.length - 1].seq;
-    const first = assistants[0].seq;
+    const first = entries[0].seq;
     const last = entries[entries.length - 1].seq;
     if (anchor < from || anchor >= to) {
       for (const {seq} of entries) if (seq >= from && seq < to) map.set(seq, {skip: true});

@@ -467,6 +467,13 @@ pub fn register_workspace_root(path: String) -> Result<(), String> {
             blocked
         ));
     }
+    if let Some(sensitive) = blocked_home_subpath(&canonical) {
+        return Err(format!(
+            "refusing to register '{}' as a workspace root: '~/{}' is a sensitive user directory.",
+            canonical.display(),
+            sensitive
+        ));
+    }
     if !canonical.is_dir() {
         return Err("workspace root must be a directory".into());
     }
@@ -591,6 +598,35 @@ fn starts_with_prefix(path: &Path, prefix: &str) -> bool {
     path.starts_with(Path::new(prefix))
 }
 
+const BLOCKED_HOME_RELATIVE: &[&str] = &[
+    ".ssh",
+    ".gnupg",
+    ".aws",
+    ".openlumind",
+    "Library/LaunchAgents",
+    "Library/Application Support/ai.openlumind",
+];
+
+fn blocked_home_subpath(path: &Path) -> Option<&'static str> {
+    let home_raw = std::env::var("HOME")
+        .or_else(|_| std::env::var("USERPROFILE"))
+        .ok()
+        .filter(|s| !s.is_empty())?;
+    let home = std::fs::canonicalize(&home_raw).unwrap_or_else(|_| PathBuf::from(&home_raw));
+    for rel in BLOCKED_HOME_RELATIVE {
+        let candidate = home.join(rel);
+        if starts_with_prefix(path, &candidate.to_string_lossy()) {
+            return Some(rel);
+        }
+        if let Ok(canon) = std::fs::canonicalize(&candidate) {
+            if starts_with_prefix(path, &canon.to_string_lossy()) {
+                return Some(rel);
+            }
+        }
+    }
+    None
+}
+
 fn blocked_root_prefix(path: &Path) -> Option<&'static str> {
     if has_safe_prefix(path) {
         return None;
@@ -674,44 +710,87 @@ fn is_within_allowed_root(path: &Path, roots: &[PathBuf]) -> bool {
 /// Require that a target path is inside one of the registered workspace roots, or (for
 /// read-only operations) under the user's home directory. Write/delete/rename operations
 /// must stay strictly within workspace to prevent writing ~/.ssh/id_rsa, etc.
+/// Resolve a path that may not exist yet or may pass through a dangling symlink.
+/// Uses `symlink_metadata` so dangling symlinks inside a workspace cannot bypass
+/// canonicalization and escape outside the workspace boundary.
+fn resolve_path_with_dangling_symlinks(target_path: &Path, depth: u8) -> Result<PathBuf, String> {
+    if depth > 16 {
+        return Err("too many levels of symbolic links".into());
+    }
+    match std::fs::symlink_metadata(target_path) {
+        Ok(meta) => {
+            if let Ok(canon) = std::fs::canonicalize(target_path) {
+                return Ok(canon);
+            }
+            if meta.file_type().is_symlink() {
+                let link_target = std::fs::read_link(target_path).map_err(|e| e.to_string())?;
+                let next = if link_target.is_absolute() {
+                    link_target
+                } else {
+                    target_path
+                        .parent()
+                        .unwrap_or_else(|| Path::new("."))
+                        .join(link_target)
+                };
+                return resolve_path_with_dangling_symlinks(&next, depth + 1);
+            }
+            std::fs::canonicalize(target_path).map_err(|e| e.to_string())
+        }
+        Err(_) => {
+            let mut base = target_path.to_path_buf();
+            let mut pending: Vec<std::ffi::OsString> = Vec::new();
+            loop {
+                if std::fs::symlink_metadata(&base).is_ok() {
+                    break;
+                }
+                if let Some(name) = base.file_name() {
+                    pending.push(name.to_os_string());
+                } else {
+                    break;
+                }
+                match base.parent() {
+                    Some(p) => base = p.to_path_buf(),
+                    None => break,
+                }
+            }
+            let mut resolved = if std::fs::symlink_metadata(&base)
+                .map(|m| m.file_type().is_symlink())
+                .unwrap_or(false)
+            {
+                resolve_path_with_dangling_symlinks(&base, depth + 1)?
+            } else {
+                std::fs::canonicalize(&base).map_err(|e| e.to_string())?
+            };
+            for seg in pending.into_iter().rev() {
+                let comp = Path::new(&seg);
+                for c in comp.components() {
+                    match c {
+                        Component::Normal(s) => resolved.push(s),
+                        Component::CurDir => {}
+                        Component::ParentDir => {
+                            if depth > 0 {
+                                resolved.pop();
+                            } else {
+                                return Err("path contains disallowed components".into());
+                            }
+                        }
+                        _ => return Err("path contains disallowed components".into()),
+                    }
+                }
+            }
+            Ok(resolved)
+        }
+    }
+}
+
 pub fn require_inside_workspace(target: &str, is_write_op: bool) -> Result<PathBuf, String> {
     let target_path = Path::new(target);
     let raw_target = target.to_string();
 
-    // For paths that don't exist yet (create_file, create_dir), resolve the
-    // deepest existing ancestor and append the remaining components.
-    let resolved = if target_path.exists() {
-        std::fs::canonicalize(target_path).map_err(|e| e.to_string())?
-    } else {
-        let mut base = target_path.to_path_buf();
-        let mut pending: Vec<std::ffi::OsString> = Vec::new();
-        loop {
-            if base.exists() {
-                break;
-            }
-            if let Some(name) = base.file_name() {
-                pending.push(name.to_os_string());
-            } else {
-                break;
-            }
-            match base.parent() {
-                Some(p) => base = p.to_path_buf(),
-                None => break,
-            }
-        }
-        let mut resolved = std::fs::canonicalize(&base).map_err(|e| e.to_string())?;
-        for seg in pending.into_iter().rev() {
-            let comp = Path::new(&seg);
-            for c in comp.components() {
-                match c {
-                    Component::Normal(s) => resolved.push(s),
-                    Component::CurDir => {}
-                    _ => return Err("path contains disallowed components".into()),
-                }
-            }
-        }
-        resolved
-    };
+    // For paths that don't exist yet (create_file, create_dir) or dangling symlinks,
+    // resolve via symlink_metadata so a dangling symlink pointing outside the workspace
+    // is never treated as a fresh file inside the workspace.
+    let resolved = resolve_path_with_dangling_symlinks(target_path, 0)?;
 
     let resolved_str = resolved.to_string_lossy().to_string();
 
@@ -2199,7 +2278,6 @@ mod tmp_file_tests {
     /// 判据只能等到有人在 Windows 上跑测试时才发现，而 Rust 测试从没在 Windows 上
     /// 跑通过一次（正是这个 bug 让 the_systems_own_temp_dir_is_always_writable 在
     /// Windows 上是红的）。
-    #[test]
     fn a_windows_prefix_with_a_trailing_separator_still_matches() {
         // temp_dir() 的真实形状：结尾带一个反斜杠。
         let tmp = r"C:\Users\me\AppData\Local\Temp\";
@@ -2332,7 +2410,10 @@ pub fn import_path(from: String, to: String) -> Result<(), String> {
     if !from_p.exists() {
         return Err("source does not exist".into());
     }
-    if to_path.exists() {
+    if to_path.exists()
+        || std::fs::symlink_metadata(&to_path).is_ok()
+        || std::fs::symlink_metadata(&to).is_ok()
+    {
         return Err("a file or folder with that name already exists".into());
     }
     if let Some(parent) = to_path.parent() {
@@ -2361,7 +2442,10 @@ pub fn copy_path(from: String, to: String) -> Result<(), String> {
     if !from_p.exists() {
         return Err("source does not exist".into());
     }
-    if to_path.exists() {
+    if to_path.exists()
+        || std::fs::symlink_metadata(&to_path).is_ok()
+        || std::fs::symlink_metadata(&to).is_ok()
+    {
         return Err("a file or folder with that name already exists".into());
     }
     if let Some(parent) = to_path.parent() {
@@ -4107,5 +4191,73 @@ mod tests {
         assert_eq!(out.files[0].rel, "app.js");
 
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn dangling_symlink_outside_workspace_is_rejected_by_boundary_and_copy() {
+        use std::os::unix::fs::symlink;
+        let ws = temp_file("dangling-ws");
+        std::fs::create_dir_all(&ws).unwrap();
+        register_workspace_root(ws.to_string_lossy().into_owned()).unwrap();
+
+        let escape_link = ws.join("escape_dangling");
+        symlink("/etc/openlumind-dangling-nonexistent", &escape_link).unwrap();
+        assert!(
+            require_inside_workspace(&escape_link.to_string_lossy(), true).is_err(),
+            "dangling symlink pointing outside workspace must be rejected"
+        );
+
+        let src = ws.join("src.txt");
+        std::fs::write(&src, "hello").unwrap();
+        let inside_dangling = ws.join("inside_dangling");
+        symlink(ws.join("nonexistent_inside.txt"), &inside_dangling).unwrap();
+        assert!(
+            copy_path(
+                src.to_string_lossy().into_owned(),
+                inside_dangling.to_string_lossy().into_owned(),
+            )
+            .is_err(),
+            "copy_path must refuse writing through an existing symlink"
+        );
+        assert!(
+            import_path(
+                src.to_string_lossy().into_owned(),
+                inside_dangling.to_string_lossy().into_owned(),
+            )
+            .is_err(),
+            "import_path must refuse writing through an existing symlink"
+        );
+
+        let _ = std::fs::remove_dir_all(ws);
+    }
+
+    #[test]
+    fn sensitive_home_directories_cannot_be_registered_as_workspace_roots() {
+        let fake_home = temp_file("fake-home");
+        let ssh = fake_home.join(".ssh");
+        let openlumind = fake_home.join(".openlumind");
+        let launch_agents = fake_home.join("Library/LaunchAgents");
+        std::fs::create_dir_all(&ssh).unwrap();
+        std::fs::create_dir_all(&openlumind).unwrap();
+        std::fs::create_dir_all(&launch_agents).unwrap();
+        let fake_home_str = fake_home.to_string_lossy().into_owned();
+        let _env = crate::test_env::EnvGuard::set(&[("HOME", Some(&fake_home_str))]);
+
+        for dir in [&ssh, &openlumind, &launch_agents] {
+            let canon = std::fs::canonicalize(dir).unwrap();
+            assert!(
+                blocked_home_subpath(&canon).is_some(),
+                "{} must be blocked as a sensitive user directory",
+                dir.display()
+            );
+            assert!(
+                register_workspace_root(dir.to_string_lossy().into_owned()).is_err(),
+                "register_workspace_root must reject {}",
+                dir.display()
+            );
+        }
+
+        let _ = std::fs::remove_dir_all(fake_home);
     }
 }

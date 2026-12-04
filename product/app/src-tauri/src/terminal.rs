@@ -66,6 +66,23 @@ impl TerminalState {
             std::thread::spawn(move || drop(drained));
         }
     }
+
+    /// Kill every shell and wait up to `timeout` for cleanup to finish before process exit.
+    pub fn reset_all_blocking(&self, timeout: std::time::Duration) {
+        let drained: Vec<Term> = match self.inner.lock() {
+            Ok(mut inner) => std::mem::take(&mut inner.terms).into_values().collect(),
+            Err(_) => return,
+        };
+        if drained.is_empty() {
+            return;
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            drop(drained);
+            let _ = tx.send(());
+        });
+        let _ = rx.recv_timeout(timeout);
+    }
 }
 
 #[derive(Default)]

@@ -5,10 +5,12 @@
 //! Why a separate module: browser.rs drives chromiumoxide (a second browser);
 //! this module drives the user's already-logged-in Chrome without touching it.
 use serde_json::{json, Value};
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+
+const MAX_RESPONSE_BYTES: u64 = 16 * 1024 * 1024;
 
 fn control_port() -> u16 {
     std::env::var("OPENLUMIND_NM_CONTROL_PORT")
@@ -89,9 +91,12 @@ pub fn call(op: &str, args: Value, timeout_sec: u64) -> Result<Value, String> {
     let req = json!({"op": op, "args": args, "token": token});
     stream.write_all(req.to_string().as_bytes()).and_then(|_| stream.write_all(b"\n"))
         .and_then(|_| stream.flush()).map_err(|e| e.to_string())?;
-    let mut reader = BufReader::new(stream);
+    let mut reader = BufReader::new(stream.take(MAX_RESPONSE_BYTES + 1));
     let mut line = String::new();
-    reader.read_line(&mut line).map_err(|e| e.to_string())?;
+    let n = reader.read_line(&mut line).map_err(|e| e.to_string())?;
+    if n as u64 > MAX_RESPONSE_BYTES {
+        return Err(format!("bridge response exceeded {} bytes", MAX_RESPONSE_BYTES));
+    }
     let v: Value = serde_json::from_str(line.trim()).map_err(|e| e.to_string())?;
     if v.get("ok").and_then(Value::as_bool) == Some(true) {
         Ok(v.get("result").cloned().unwrap_or(Value::Null))
@@ -100,52 +105,58 @@ pub fn call(op: &str, args: Value, timeout_sec: u64) -> Result<Value, String> {
     }
 }
 
-#[tauri::command]
-pub fn olb_status() -> Result<Value, String> { call("status", json!({}), 5) }
-
-#[tauri::command]
-pub fn olb_tabs_list() -> Result<Value, String> { call("tabs.list", json!({}), 20) }
-
-#[tauri::command]
-pub fn olb_tabs_create(url: Option<String>, active: Option<bool>) -> Result<Value, String> {
-    call("tabs.create", json!({"url": url, "active": active.unwrap_or(true)}), 20)
+async fn call_async(op: &'static str, args: Value, timeout_sec: u64) -> Result<Value, String> {
+    tokio::task::spawn_blocking(move || call(op, args, timeout_sec))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-pub fn olb_tabs_navigate(tab_id: i64, url: String) -> Result<Value, String> {
-    call("tabs.navigate", json!({"tabId": tab_id, "url": url}), 20)
+pub async fn olb_status() -> Result<Value, String> { call_async("status", json!({}), 5).await }
+
+#[tauri::command]
+pub async fn olb_tabs_list() -> Result<Value, String> { call_async("tabs.list", json!({}), 20).await }
+
+#[tauri::command]
+pub async fn olb_tabs_create(url: Option<String>, active: Option<bool>) -> Result<Value, String> {
+    call_async("tabs.create", json!({"url": url, "active": active.unwrap_or(true)}), 20).await
 }
 
 #[tauri::command]
-pub fn olb_tabs_activate(tab_id: i64) -> Result<Value, String> {
-    call("tabs.activate", json!({"tabId": tab_id}), 20)
+pub async fn olb_tabs_navigate(tab_id: i64, url: String) -> Result<Value, String> {
+    call_async("tabs.navigate", json!({"tabId": tab_id, "url": url}), 20).await
 }
 
 #[tauri::command]
-pub fn olb_tabs_close(tab_id: i64) -> Result<Value, String> {
-    call("tabs.close", json!({"tabId": tab_id}), 20)
+pub async fn olb_tabs_activate(tab_id: i64) -> Result<Value, String> {
+    call_async("tabs.activate", json!({"tabId": tab_id}), 20).await
 }
 
 #[tauri::command]
-pub fn olb_dbg_attach(tab_id: i64) -> Result<Value, String> {
-    call("dbg.attach", json!({"tabId": tab_id}), 20)
+pub async fn olb_tabs_close(tab_id: i64) -> Result<Value, String> {
+    call_async("tabs.close", json!({"tabId": tab_id}), 20).await
 }
 
 #[tauri::command]
-pub fn olb_dbg_detach(tab_id: i64) -> Result<Value, String> {
-    call("dbg.detach", json!({"tabId": tab_id}), 20)
+pub async fn olb_dbg_attach(tab_id: i64) -> Result<Value, String> {
+    call_async("dbg.attach", json!({"tabId": tab_id}), 20).await
 }
 
 #[tauri::command]
-pub fn olb_dbg_send(tab_id: i64, method: String, params: Option<Value>) -> Result<Value, String> {
-    call("dbg.send", json!({"tabId": tab_id, "method": method, "params": params.unwrap_or(json!({}))}), 60)
+pub async fn olb_dbg_detach(tab_id: i64) -> Result<Value, String> {
+    call_async("dbg.detach", json!({"tabId": tab_id}), 20).await
+}
+
+#[tauri::command]
+pub async fn olb_dbg_send(tab_id: i64, method: String, params: Option<Value>) -> Result<Value, String> {
+    call_async("dbg.send", json!({"tabId": tab_id, "method": method, "params": params.unwrap_or(json!({}))}), 60).await
 }
 
 /// Convenience: evaluate JS in a tab via the user's browser CDP.
 #[tauri::command]
-pub fn olb_eval(tab_id: i64, expression: String) -> Result<Value, String> {
-    call("dbg.send", json!({"tabId": tab_id, "method": "Runtime.evaluate",
-                            "params": {"expression": expression, "returnByValue": true}}), 60)
+pub async fn olb_eval(tab_id: i64, expression: String) -> Result<Value, String> {
+    call_async("dbg.send", json!({"tabId": tab_id, "method": "Runtime.evaluate",
+                            "params": {"expression": expression, "returnByValue": true}}), 60).await
 }
 
 #[cfg(test)]

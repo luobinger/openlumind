@@ -30,7 +30,6 @@
         "enable": true,
         "scope": [
           "$RESOURCE/**",
-          "$APPDATA/**",
           "$TEMP/**"
         ]
       },

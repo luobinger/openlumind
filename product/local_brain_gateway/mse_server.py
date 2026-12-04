@@ -21,6 +21,7 @@ import json
 import os
 import threading
 import time
+import uuid
 
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -59,6 +60,7 @@ _KEY = None
 _CACHE = {}
 _LOCK = threading.Lock()
 MAX_SKEW_MS = 5 * 60 * 1000
+MAX_REPLAY_CACHE = 10_000
 SESSION_TTL = 1800
 
 
@@ -70,13 +72,24 @@ def _load_or_create_key():
         if _KEY is not None:
             return _KEY
         if os.path.exists(KEY_PATH):
-            der = open(KEY_PATH, "rb").read()
+            with open(KEY_PATH, "rb") as fh:
+                der = fh.read()
         else:
             key = ec.generate_private_key(ec.SECP384R1())
             der = key.private_bytes(Encoding.DER, PrivateFormat.PKCS8, NoEncryption())
-            os.makedirs(APPDATA, exist_ok=True)
-            open(KEY_PATH, "wb").write(der)
-            os.chmod(KEY_PATH, 0o600)
+            key_dir = os.path.dirname(os.path.abspath(KEY_PATH))
+            os.makedirs(key_dir, mode=0o700, exist_ok=True)
+            tmp = KEY_PATH + "." + uuid.uuid4().hex + ".tmp"
+            try:
+                fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                with os.fdopen(fd, "wb") as fh:
+                    fh.write(der)
+                    fh.flush()
+                    os.fsync(fh.fileno())
+                os.replace(tmp, KEY_PATH)
+            finally:
+                if os.path.exists(tmp):
+                    os.unlink(tmp)
         priv = load_der_private_key(der, None)
         spki = priv.public_key().public_bytes(Encoding.DER, PublicFormat.SubjectPublicKeyInfo)
         _KEY = {"priv": priv, "spki": spki, "kid": kid_of(spki), "pub": b64u(spki)}
@@ -117,6 +130,8 @@ def replay_guard(sid: str, seq: int):
                 _CACHE.pop(old, None)
         if key in _CACHE:
             raise ValueError("MSE: replay")
+        while len(_CACHE) >= MAX_REPLAY_CACHE:
+            _CACHE.pop(next(iter(_CACHE)))
         _CACHE[key] = now
 
 
@@ -142,8 +157,8 @@ def unseal_request(headers, body: bytes, method: str, path: str):
     if abs(now_ms() - ts) > MAX_SKEW_MS:
         raise ValueError("MSE: timestamp skew")
     k_c2s, k_s2c = derive(kid, epk, sid)
-    replay_guard(sid, seq)
     plaintext = open_(k_c2s, aad_req(sid, seq, ts, method, path), _decode_header_envelope(headers, body))
+    replay_guard(sid, seq)
     inner = json.loads(plaintext.decode("utf-8"))
     return inner, {"sid": sid, "seq": seq, "k_s2c": k_s2c, "path": path,
                    "seal_stream": h.get("x-mse-stream") != "0"}

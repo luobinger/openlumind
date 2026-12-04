@@ -44,6 +44,14 @@ def oai_to_xai_responses(body: dict) -> dict:
             continue
         if role == "assistant":
             txt = m.get("content")
+            if isinstance(txt, list):
+                parts = []
+                for p in txt:
+                    if isinstance(p, str):
+                        parts.append(p)
+                    elif isinstance(p, dict) and isinstance(p.get("text"), str):
+                        parts.append(p["text"])
+                txt = "".join(parts)
             if isinstance(txt, str) and txt:
                 inp.append({"role": "assistant", "content": txt})
             for c in (m.get("tool_calls") or []):

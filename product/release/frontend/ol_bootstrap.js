@@ -54,7 +54,11 @@
     if (isLocal && managed) h.set('x-openlumind-token', TOKEN);
     if (!isLocal && managed) {
       h.delete('x-openlumind-token');
-      if (h.get('authorization') === 'Bearer ' + TOKEN) h.delete('authorization');
+      var drop = [];
+      h.forEach(function (v, k) {
+        if (k !== 'x-openlumind-token' && v && String(v).indexOf(TOKEN) >= 0) drop.push(k);
+      });
+      drop.forEach(function (k) { h.delete(k); });
     }
     return h;
   }
@@ -227,7 +231,10 @@
   function fetchLocalPrompts() {
     if (promptCache) return Promise.resolve(promptCache.clone());
     return nativeFetch(LOCAL + '/api/ide-prompts', { redirect: 'error', headers: authHeaders({ Authorization: 'Bearer ' + TOKEN }, true) })
-      .then(function (r) { return r.json(); })
+      .then(function (r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      })
       .then(function (j) {
         promptCache = new Response(JSON.stringify(j), {
           status: 200,

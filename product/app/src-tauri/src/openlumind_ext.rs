@@ -95,10 +95,17 @@ pub fn ol_pick_language(available: Vec<String>, preferred: String) -> String { p
 
 #[tauri::command]
 pub fn ol_copy_image(path: String) -> Result<bool, String> {
-    if !std::path::Path::new(&path).exists() { return Ok(false); }
-    let script = format!(r#"set the clipboard to (read (POSIX file "{}") as «class PNGf»)"#, path.replace('"', "\\\""));
-    std::process::Command::new("osascript").arg("-e").arg(script).status()
-        .map(|s| s.success()).map_err(|e| e.to_string())
+    let resolved = crate::files::require_inside_workspace(&path, false)?;
+    if !resolved.exists() { return Ok(false); }
+    const SCRIPT: &str = "on run argv\n  set the clipboard to (read (POSIX file (item 1 of argv)) as «class PNGf»)\nend run";
+    std::process::Command::new("osascript")
+        .arg("-e")
+        .arg(SCRIPT)
+        .arg("--")
+        .arg(&resolved)
+        .status()
+        .map(|s| s.success())
+        .map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
@@ -139,5 +146,10 @@ mod tests {
         assert_eq!(normalize_lang("ZH_cn"), "zh-CN");
         assert_eq!(pick_language(&["en-US".into(), "zh-CN".into()], "zh"), "zh-CN");
         assert_eq!(pick_language(&["en-US".into(), "ja-JP".into()], "fr"), "en-US");
+    }
+
+    #[test]
+    fn copy_image_rejects_paths_outside_workspace() {
+        assert!(ol_copy_image("/etc/passwd".into()).is_err());
     }
 }

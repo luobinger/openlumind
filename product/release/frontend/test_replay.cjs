@@ -141,3 +141,18 @@ test('a held message keeps its own trailing tool result', async () => {
   assert.ok(map.get(1).node.textContent.includes('completed result'));
   assert.ok(!map.get(3).node.textContent.includes('completed result'));
 });
+test('empty or short pagination pages terminate cleanly without seq drift', async () => {
+  const map = await recover({
+    session: {}, from: 10, to: 11, page: [final('only')], existing: null, total: 20,
+    load: async () => [],
+    render,
+  });
+  assert.equal(nodes(map).length, 1);
+  assert.ok(map.get(10).node.textContent.includes('only'));
+});
+test('leading tool entry is included in [first, last] range', async () => {
+  const map = await replay([result('orphan', 'stray output'), final('answer')]);
+  assert.equal(nodes(map).length, 1);
+  assert.equal(map.get(1).first, 0);
+  assert.equal(map.get(1).last, 1);
+});

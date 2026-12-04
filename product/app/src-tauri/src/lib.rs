@@ -275,6 +275,10 @@ pub fn run() {
                             continue;
                         };
                         if let Some(w) = handle.get_webview_window("main") {
+                            #[cfg(target_os = "macos")]
+                            let _ = handle.show();
+                            let _ = w.unminimize();
+                            let _ = w.show();
                             let _ = w.set_focus();
                             let _ = w.emit("michael://handoff-signin", nonce);
                         }
@@ -717,7 +721,7 @@ pub fn run() {
                     std::thread::spawn(move || {
                         std::thread::sleep(std::time::Duration::from_secs(3));
                         use tauri::Manager;
-                        h.state::<terminal::TerminalState>().reset_all();
+                        h.state::<terminal::TerminalState>().reset_all_blocking(std::time::Duration::from_secs(2));
                         h.state::<lsp::LspManager>().stop_all();
                         h.state::<debug::DebugManager>().stop_all();
                         proxy::stop_all(&h.state::<proxy::ProxyState>());
@@ -746,7 +750,7 @@ pub fn run() {
                 // Normal exit (last window closed, or the safety timer above fired).
                 tauri::RunEvent::Exit => {
                     use tauri::Manager;
-                    handle.state::<terminal::TerminalState>().reset_all();
+                    handle.state::<terminal::TerminalState>().reset_all_blocking(std::time::Duration::from_secs(2));
                     handle.state::<lsp::LspManager>().stop_all();
                     handle.state::<debug::DebugManager>().stop_all();
                     proxy::stop_all(&handle.state::<proxy::ProxyState>());
@@ -828,5 +832,21 @@ mod tests {
     #[test]
     fn devtools_stay_closed_on_startup() {
         assert!(!should_open_devtools_on_startup());
+    }
+
+    #[test]
+    fn asset_protocol_scope_does_not_expose_appdata_or_home() {
+        let conf: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let scope = conf["app"]["security"]["assetProtocol"]["scope"]
+            .as_array()
+            .expect("assetProtocol.scope array");
+        for entry in scope {
+            let s = entry.as_str().unwrap_or_default();
+            assert!(!s.contains("$APPDATA"), "assetProtocol must not expose $APPDATA: {s}");
+            assert!(!s.contains("$HOME"), "assetProtocol must not expose $HOME: {s}");
+            assert_ne!(s, "**");
+            assert_ne!(s, "/**");
+        }
     }
 }

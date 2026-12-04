@@ -54,7 +54,13 @@ fn executable() -> Result<PathBuf, String> {
 /// 启动前只做端口占用探测；令牌不会发送给已有监听者。就绪使用随机挑战验证子进程身份。
 pub fn start(app: &tauri::AppHandle) -> Result<(), String> {
     if !managed() { return Ok(()); }
+    if STOPPING.load(Ordering::SeqCst) {
+        return Err("应用正在退出，跳过启动本地大脑".into());
+    }
     let mut slot = CHILD.lock().map_err(|_| "本地大脑状态锁异常")?;
+    if STOPPING.load(Ordering::SeqCst) {
+        return Err("应用正在退出，跳过启动本地大脑".into());
+    }
     if slot.is_some() { return Ok(()); }
     let probe = std::net::TcpListener::bind("127.0.0.1:8787")
         .map_err(|_| "端口 8787 已被占用，请先关闭旧本地网关；应用不会终止或复用未知进程".to_string())?;
@@ -79,6 +85,9 @@ pub fn start(app: &tauri::AppHandle) -> Result<(), String> {
         let proof = format!("{:x}", Sha256::digest(format!("{}:{challenge}", token()).as_bytes()));
         let deadline = Instant::now() + Duration::from_secs(30);
         while Instant::now() < deadline {
+            if STOPPING.load(Ordering::SeqCst) {
+                return Err("应用正在退出，中止本地大脑启动".into());
+            }
             if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
                 return Err(format!("本地大脑提前退出（{status}），请检查安装包资源"));
             }
