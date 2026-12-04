@@ -1,0 +1,86 @@
+// 已保存模型的密钥框是「••••••••（已保存）」占位符，不是真 key。
+// 编辑后点「拉取模型」曾把它当 Bearer 发给上游 → 401「密钥不对」，用户只能
+// 删掉整条重建。网关 _probe_key 能按 base 回注册表取真 key，但这条路径绕开了它。
+// 本测试钉住：占位符走网关 /v1/models 代发，真 key 仍走 relay-fetch 透明转发。
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+const name = 'ol_model_discovery.js';
+const dist = process.env.OPENLUMIND_DIST;
+const code = readFileSync(dist ? join(dist, 'assets', name) : new URL(name, import.meta.url), 'utf8');
+const moduleUrl = dist
+  ? new URL('file://' + join(dist, 'assets', name))
+  : new URL(name, import.meta.url);
+const { discoverModels, wireModelDiscovery } = await import(moduleUrl.href);
+
+const runtime = {
+  managed: true,
+  baseUrl: 'http://127.0.0.1:8787',
+  token: 'local-token',
+};
+const form = {
+  apiKey: '••••••••（已保存）',
+  baseUrl: 'https://relay.example.com/v1',
+  protocol: 'openai',
+};
+
+function setup(key, upstream = null) {
+  const calls = [];
+  const client = () => {};
+  const wire = wireModelDiscovery(
+    () => client,
+    () => ({ models: ['legacy'], error: '' }),
+    runtime,
+    (url, init) => {
+      calls.push({ url, init });
+      const payload = upstream === null
+        // 占位符走 /v1/models：网关直接回 OpenAI 形状。
+        ? { object: 'list', data: [{ id: 'workbuddy/deepseek-v4.1-flash' }] }
+        // 真 key 走 /api/byo/relay-fetch：网关回 {status, body} 信封。
+        : { status: 200, body: JSON.stringify({ data: [{ id: 'workbuddy/deepseek-v4.1-flash' }] }) };
+      return Promise.resolve({ ok: true, json: async () => payload });
+    },
+  );
+  return { calls, client, wire, wired: wire.createClient({ ...form, apiKey: key }, { viaGateway: () => true }) };
+}
+
+test('占位符不进上游 Authorization，改走网关 /v1/models 让网关取真 key', async () => {
+  const { calls, client, wire, wired } = setup(form.apiKey);
+  assert.equal(wired, client, 'createClient 必须返回原始 client');
+  const result = await wire.discover(wired, form);
+  assert.deepEqual(result.models, ['workbuddy/deepseek-v4.1-flash']);
+  assert.equal(result.error, '');
+  assert.equal(calls.length, 1);
+  const call = calls[0];
+  assert.equal(new URL(call.url).pathname, '/v1/models', '占位符不能走 relay-fetch（它有 ASCII 头校验）');
+  assert.equal(call.init.headers['x-ide-byo-base'], form.baseUrl, '网关按 base 回注册表取真 key');
+  assert.equal(call.init.headers['x-ide-byo-key'], form.apiKey);
+  // 发往网关的 Authorization 是本机登录令牌，不含占位符本体。
+  assert.equal(call.init.headers.Authorization, 'Bearer local-token');
+  assert.ok(!JSON.stringify(call.init).includes('Bearer ' + form.apiKey), '占位符绝不能出现在 Bearer 值里');
+});
+
+test('真 key 仍走 relay-fetch 透明转发，headers 带真实 Bearer', async () => {
+  const key = 'sk-real-key';
+  const { calls, client, wire, wired } = setup(key, 'relay');
+  const result = await wire.discover(wired, form);
+  assert.deepEqual(result.models, ['workbuddy/deepseek-v4.1-flash']);
+  assert.equal(calls.length, 1);
+  assert.equal(new URL(calls[0].url).pathname, '/api/byo/relay-fetch', '真 key 的转发路径被改掉了');
+  const body = JSON.parse(calls[0].init.body);
+  assert.equal(body.headers.Authorization, 'Bearer ' + key);
+});
+
+test('非托管/非网关端点的输入不接管，保持原有直连', async () => {
+  const localWire = wireModelDiscovery(
+    () => () => {},
+    () => ({ models: ['legacy'], error: '' }),
+    { managed: false },
+    () => Promise.resolve({ ok: true, json: async () => ({}) }),
+  );
+  const client = localWire.createClient(form, { viaGateway: () => true });
+  const result = await localWire.discover(client, form);
+  assert.deepEqual(result.models, ['legacy'], '不该接管时仍走老路径');
+});
