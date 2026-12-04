@@ -1,13 +1,13 @@
 # MANIFEST — 全量文件清单（自动生成，勿手改）
 
-> 生成 2026-12-03T19:25:48 · git 跟踪 **3466** 个文件 · 未跟踪/在办 **0** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
+> 生成 2026-12-04T08:37:03 · git 跟踪 **3471** 个文件 · 未跟踪/在办 **0** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
 
 
 ## A. 按目录分组（git 跟踪文件数 / 体量）
 
 | 目录 | 文件数 | 体积 |
 |---|---:|---:|
-| `.github` | 2 | 8 KiB |
+| `.github` | 2 | 9 KiB |
 | `.mrdayone` | 6 | 37 KiB |
 | `.playwright-cli` | 24 | 18 KiB |
 | `design/README.md` | 1 | 1 KiB |
@@ -17,7 +17,7 @@
 | `design/status` | 51 | 7288 KiB |
 | `product/.dockerignore` | 1 | 0 KiB |
 | `product/README.md` | 1 | 1 KiB |
-| `product/app` | 990 | 30168 KiB |
+| `product/app` | 991 | 30182 KiB |
 | `product/docker` | 2 | 1 KiB |
 | `product/ide` | 1 | 36 KiB |
 | `product/local_brain_gateway` | 1286 | 10786 KiB |
@@ -25,9 +25,9 @@
 | `product/openlumind_browser` | 13 | 53 KiB |
 | `product/recon` | 188 | 606 KiB |
 | `product/reference` | 3 | 1 KiB |
-| `product/release` | 47 | 18967 KiB |
+| `product/release` | 50 | 18976 KiB |
 | `product/runtime` | 2 | 1 KiB |
-| `product/scripts` | 32 | 135 KiB |
+| `product/scripts` | 33 | 141 KiB |
 | `product/server` | 670 | 15438 KiB |
 | `（根目录文件）` | 9 | 267 KiB |
 
@@ -36,8 +36,8 @@
 | 扩展名 | 数量 |
 |---|---:|
 | `.md` | 1130 |
-| `.py` | 343 |
-| `.mjs` | 292 |
+| `.py` | 345 |
+| `.mjs` | 294 |
 | `.js` | 193 |
 | `.rs` | 177 |
 | `.png` | 153 |
@@ -49,7 +49,7 @@
 | `.sql` | 105 |
 | `(none)` | 85 |
 | `.woff2` | 48 |
-| `.sh` | 44 |
+| `.sh` | 45 |
 | `.ts` | 38 |
 | `.yaml` | 31 |
 | `.yml` | 28 |
@@ -93,7 +93,7 @@
 
 ```
      4498  .github/workflows/ide-package.yml
-     4145  .github/workflows/recon-offline.yml
+     4951  .github/workflows/recon-offline.yml
 ```
 
 ### .gitignore/  (1 files)
@@ -267,7 +267,7 @@
       262  openlumind.sh
 ```
 
-### product/  (3347 files)
+### product/  (3352 files)
 
 ```
       383  product/.dockerignore
@@ -534,7 +534,7 @@
      9873  product/app/src-tauri/src/human_input.rs
     17674  product/app/src-tauri/src/image_location.rs
    284822  product/app/src-tauri/src/knowledge.rs
-    33815  product/app/src-tauri/src/lib.rs
+    35746  product/app/src-tauri/src/lib.rs
     11634  product/app/src-tauri/src/lint.rs
      8192  product/app/src-tauri/src/local_brain.rs
      5907  product/app/src-tauri/src/local_crypto.rs
@@ -864,7 +864,7 @@
    161408  product/app/src/i18n.js
      4070  product/app/src/locales.js
    121380  product/app/src/lsp-client.js
-  5100597  product/app/src/main.js
+  5103388  product/app/src/main.js
     44564  product/app/src/markdown.js
      3009  product/app/src/monaco-nls.js
      7988  product/app/src/preview-bridge.js
@@ -949,7 +949,7 @@
     19843  product/app/test/control-glow.test.mjs
      2367  product/app/test/core-capture.test.mjs
      8553  product/app/test/core-memory.test.mjs
-    30648  product/app/test/custom-endpoint.test.mjs
+    31409  product/app/test/custom-endpoint.test.mjs
      7258  product/app/test/custom-model-dialog.test.mjs
      6279  product/app/test/dap-client.test.mjs
     23321  product/app/test/db-workbench-modules.test.mjs
@@ -1004,7 +1004,7 @@
     27375  product/app/test/intent-timing.test.mjs
      5737  product/app/test/interleaved-diag-wait.test.mjs
      7461  product/app/test/interrupt-transcript.test.mjs
-     3903  product/app/test/ip-does-not-leave-gateway.test.mjs
+     4378  product/app/test/ip-does-not-leave-gateway.test.mjs
     10761  product/app/test/kg-memory-rework.test.mjs
     19931  product/app/test/knowledge-preflight-card.test.mjs
     36039  product/app/test/knowledge-routing.test.mjs
@@ -1018,7 +1018,7 @@
     17097  product/app/test/live-turn-stats.test.mjs
     16882  product/app/test/live-turn-status.test.mjs
      9278  product/app/test/live-watch.test.mjs
-  2552870  product/app/test/logic.test.mjs
+  2553782  product/app/test/logic.test.mjs
   2355640  product/app/test/logic.test.mjs.mirror
     10886  product/app/test/loop-forced-continue.test.mjs
     11406  product/app/test/lsp-autostart.test.mjs
@@ -1100,6 +1100,7 @@
      2718  product/app/test/search-augment.test.mjs
      8032  product/app/test/search-tools-routing.test.mjs
     17014  product/app/test/selection-drag.test.mjs
+     5486  product/app/test/self-gateway-l0.test.mjs
      4921  product/app/test/semantic-profile-survives.test.mjs
     14285  product/app/test/semantic-profile.test.mjs
      8370  product/app/test/session-picker.test.mjs
@@ -1114,7 +1115,7 @@
     26742  product/app/test/skills.test.mjs
     10543  product/app/test/slash-menu.test.mjs
     17457  product/app/test/source-helper.test.mjs
-     6422  product/app/test/source-release-wiring.test.mjs
+     7972  product/app/test/source-release-wiring.test.mjs
     11425  product/app/test/stack-table.test.mjs
      8739  product/app/test/startup-and-input-latency.test.mjs
      5240  product/app/test/stop-when-done-and-drop-stale-plan.test.mjs
@@ -2888,12 +2889,13 @@
      1425  product/release/frontend/ol_local_link_opener.js
     20627  product/release/frontend/ol_model_dialog.js
      4028  product/release/frontend/ol_model_discovery.js
-    12354  product/release/frontend/ol_model_store.js
+    13380  product/release/frontend/ol_model_store.js
      5216  product/release/frontend/ol_replay.js
       573  product/release/frontend/ol_user_paths.js
      2461  product/release/frontend/patch_accent.py
      2601  product/release/frontend/patch_brand.py
      3754  product/release/frontend/patch_brand_table.py
+     4001  product/release/frontend/patch_close_to_background.py
       974  product/release/frontend/patch_mse_exempt.py
      3861  product/release/frontend/patch_replay.py
      2971  product/release/frontend/patch_skill_fallback.py
@@ -2902,9 +2904,11 @@
      2148  product/release/frontend/test_agentbar.py
      3422  product/release/frontend/test_chat_media.mjs
      3851  product/release/frontend/test_chat_storage.mjs
+     2994  product/release/frontend/test_close_to_background.py
      3280  product/release/frontend/test_local_link_opener.mjs
      9132  product/release/frontend/test_replay.cjs
      1906  product/release/frontend/test_replay_contract.py
+      979  product/release/frontend/test_self_gateway_l0.mjs
      3432  product/release/frontend/test_user_paths.py
      5522  product/release/frontend_snapshot.py
      6104  product/release/managed_bootstrap/bundle_store.cjs
@@ -2925,6 +2929,7 @@
      1321  product/scripts/build_source_frontend.sh
      3415  product/scripts/chrome_ext_load.py
      3357  product/scripts/clean_app_backups.sh
+     4560  product/scripts/clean_build_artifacts.sh
      6450  product/scripts/client_state.py
      8814  product/scripts/decode_client_strings.py
      2196  product/scripts/deploy_gateway_head.sh
@@ -2933,12 +2938,12 @@
      2709  product/scripts/gen_openlumind_extension.py
      2525  product/scripts/handoff_live_probe.py
      1943  product/scripts/install_and_clean.sh
-     7965  product/scripts/install_app.sh
+     8891  product/scripts/install_app.sh
       709  product/scripts/install_browser_bridge.py
      4713  product/scripts/isolate_identity.py
      2193  product/scripts/modelctl.py
      3103  product/scripts/point_app_to_local.py
-    11509  product/scripts/prepare_dist.sh
+    12142  product/scripts/prepare_dist.sh
      2666  product/scripts/prompt_v3_oracle/Cargo.lock
       145  product/scripts/prompt_v3_oracle/Cargo.toml
      5276  product/scripts/prompt_v3_oracle/crosscheck.py

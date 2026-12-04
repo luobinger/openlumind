@@ -313,9 +313,26 @@ pub fn run() {
         // 堆着一串没人用的进程。`cleanup_stale` 补不了这个洞——它是按进程收尸的，多窗口时会
         // 把别的窗口正在用的一起杀掉，所以那边多窗口直接跳过（见上面的说明）。MCP 会话现在
         // 按 (窗口, 根目录, 服务名) 分区，只有这里能做到「只收这一个窗口的」。
+        // 主窗口关闭 = 收到后台，不是退出。
+        //
+        // Tauri 的默认语义是「最后一个窗口销毁 → ExitRequested」，下面 run() 里的
+        // 处理又只给前端 3 秒落盘就 process::exit(0)。所以 macOS 上点一下红绿灯，
+        // App 就直接没了。这里拦住主窗口的 CloseRequested 并 hide：窗口、WebView、
+        // 终端、LSP、MCP 子进程都还活着，再打开不用重建；真正的退出只剩菜单 Quit
+        // 和 Cmd+Q。
+        //
+        // 只拦 main：副窗口关掉就该销毁，Destroyed 分支要按窗口收它的 MCP 子进程，
+        // 否则关副窗口会留下没人用的 node / uvx。只在 macOS 生效：Windows/Linux
+        // 没有托盘，隐藏后用户没有任何入口能把窗口拿回来。
         .on_window_event(|window, event| {
-            if let tauri::WindowEvent::Destroyed = event {
-                mcp::stop_window(window.label());
+            match event {
+                #[cfg(target_os = "macos")]
+                tauri::WindowEvent::CloseRequested { api, .. } if window.label() == "main" => {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+                tauri::WindowEvent::Destroyed => mcp::stop_window(window.label()),
+                _ => {}
             }
         })
         .manage(terminal::TerminalState::default())
@@ -710,6 +727,21 @@ pub fn run() {
                         browser::close_all_blocking(std::time::Duration::from_secs(3));
                         std::process::exit(0);
                     });
+                }
+                // 点击 Dock 图标：把藏在后台的主窗口拿回来。
+                //
+                // hide() 之后 macOS 不会自己重建窗口；不接 Reopen，用户关一次窗口
+                // 就只能 Cmd+Q 了。handle.show() 顺带处理 Cmd+H 隐藏整个应用的情况，
+                // unminimize 处理窗口是最小化而不是隐藏的情况。
+                #[cfg(target_os = "macos")]
+                tauri::RunEvent::Reopen { .. } => {
+                    use tauri::Manager;
+                    let _ = handle.show();
+                    if let Some(window) = handle.get_webview_window("main") {
+                        let _ = window.unminimize();
+                        let _ = window.show();
+                        let _ = window.set_focus();
+                    }
                 }
                 // Normal exit (last window closed, or the safety timer above fired).
                 tauri::RunEvent::Exit => {
