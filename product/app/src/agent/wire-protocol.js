@@ -119,6 +119,19 @@ export function cmModelsUrl(base, protocol) {
   return `${normalized}/models`;
 }
 
+/**
+ * 密钥框里是不是回显占位符，不是真 key。
+ *
+ * 编辑已保存的自定义模型时，ol_model_store 把 apiKey 换成
+ * 「••••••••（已保存）」——真密钥只在网关 0600 库里，前端拿不到。把这种串塞进
+ * Authorization: Bearer 发给上游必然 401，界面报「密钥不对」，用户只能删掉整条
+ * 重建。判据和网关 gateway.py 的 _masked_key 对齐：真 key 都是 ASCII，占位符含
+ * 圆点/中文括号，天然不是 ASCII。
+ */
+export function cmKeyIsMasked(key) {
+  return /[^\x00-\x7F]/.test(String(key || ""));
+}
+
 /** 列模型的鉴权头。空密钥不发头 —— 本机 Ollama / LM Studio 没有密钥。 */
 export function cmModelsHeaders(key, protocol) {
   const k = String(key || "").trim();
