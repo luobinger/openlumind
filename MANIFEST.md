@@ -1,6 +1,6 @@
 # MANIFEST — 全量文件清单（自动生成，勿手改）
 
-> 生成 2026-12-04T08:37:03 · git 跟踪 **3471** 个文件 · 未跟踪/在办 **0** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
+> 生成 2026-12-04T08:46:29 · git 跟踪 **3471** 个文件 · 未跟踪/在办 **0** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
 
 
 ## A. 按目录分组（git 跟踪文件数 / 体量）
@@ -25,7 +25,7 @@
 | `product/openlumind_browser` | 13 | 53 KiB |
 | `product/recon` | 188 | 606 KiB |
 | `product/reference` | 3 | 1 KiB |
-| `product/release` | 50 | 18976 KiB |
+| `product/release` | 50 | 18977 KiB |
 | `product/runtime` | 2 | 1 KiB |
 | `product/scripts` | 33 | 141 KiB |
 | `product/server` | 670 | 15438 KiB |
@@ -151,7 +151,7 @@
 ### MANIFEST.md/  (1 files)
 
 ```
-   262974  MANIFEST.md
+   263269  MANIFEST.md
 ```
 
 ### PRODUCT.md/  (1 files)
@@ -423,7 +423,7 @@
      4568  product/app/src-tauri/Cargo.toml
      1599  product/app/src-tauri/Info.plist
     10087  product/app/src-tauri/build.rs
-      887  product/app/src-tauri/capabilities/default.json
+      917  product/app/src-tauri/capabilities/default.json
       699  product/app/src-tauri/extensions/ai-assistant/extension.json
      3361  product/app/src-tauri/extensions/ai-assistant/index.js
       472  product/app/src-tauri/extensions/bracket-colorizer/extension.json
@@ -2904,7 +2904,7 @@
      2148  product/release/frontend/test_agentbar.py
      3422  product/release/frontend/test_chat_media.mjs
      3851  product/release/frontend/test_chat_storage.mjs
-     2994  product/release/frontend/test_close_to_background.py
+     4121  product/release/frontend/test_close_to_background.py
      3280  product/release/frontend/test_local_link_opener.mjs
      9132  product/release/frontend/test_replay.cjs
      1906  product/release/frontend/test_replay_contract.py

@@ -1,4 +1,5 @@
 """关闭到后台的发布契约：主窗口隐藏，副窗口/非 macOS 仍销毁，Dock 能叫回窗口。"""
+import json
 import os
 import re
 import unittest
@@ -7,6 +8,7 @@ from pathlib import Path
 from patch_close_to_background import ANCHOR, PATCHED, patch
 
 ROOT = Path(__file__).resolve().parents[3]
+CAPABILITIES = ROOT / 'product/app/src-tauri/capabilities/default.json'
 
 CLOSE_ARM = 'tauri::WindowEvent::CloseRequested { api, .. } if window.label() == "main"'
 REOPEN_ARM = 'tauri::RunEvent::Reopen'
@@ -20,6 +22,16 @@ def check_shell(source: str) -> None:
         raise ValueError('main window close must prevent destroy and hide')
     if REOPEN_ARM not in code or 'get_webview_window("main")' not in code:
         raise ValueError('dock reopen must bring the main window back')
+
+
+def check_capabilities(source: str) -> None:
+    """前端补丁调的是 plugin:window|hide；ACL 不放开就只剩 Rust 在隐藏，
+    WebView 侧每次关闭都弹一条 Unhandled: Command ... not allowed by ACL。"""
+    data = json.loads(source)
+    if 'main' not in data.get('windows', []):
+        raise ValueError('window hide capability must cover the main window')
+    if 'core:window:allow-hide' not in data.get('permissions', []):
+        raise ValueError('frontend close path calls hide; capabilities must allow it')
 
 
 class CloseToBackgroundTests(unittest.TestCase):
@@ -58,6 +70,15 @@ class CloseToBackgroundTests(unittest.TestCase):
             check_shell(source.replace(CLOSE_ARM, 'tauri::WindowEvent::Destroyed'))
         with self.assertRaisesRegex(ValueError, 'reopen'):
             check_shell(source.replace(REOPEN_ARM, 'tauri::RunEvent::ExitRequested'))
+
+    def test_window_hide_capability_guard(self):
+        """hide 的 ACL 项一掉，关闭时前端就会弹 ACL 错误；变异必须让它红。"""
+        source = CAPABILITIES.read_text()
+        check_capabilities(source)
+        with self.assertRaisesRegex(ValueError, 'allow it'):
+            check_capabilities(source.replace('    "core:window:allow-hide",\n', ''))
+        with self.assertRaisesRegex(ValueError, 'main window'):
+            check_capabilities(source.replace('    "main",\n', ''))
 
 
 if __name__ == '__main__':
