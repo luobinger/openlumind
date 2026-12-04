@@ -15052,9 +15052,22 @@ function _setMichaelUserProfile(user, compressionVerified = true) {
   // 都会同时把它带新——客户端不再自己存一份 663。
   _setCreditDenominator(_michaelUser?.raw_cents_per_credit_usd);
   if (compressionVerified) _persistMichaelCompressionCapability(_michaelUser);
+  // 外部压缩（服务端 mc_prefix）只在「这一会话真的走网关」时才接管本地压缩。
+  //
+  // 原来这里只看会员档位就把**所有**会话一起打开。自定义直连那条路上服务端根本收不到
+  // 压缩头（`_readyAiConfig` 按线路让位），于是两端都不压缩：本地 `push()` 在
+  // conversation-memory.js:404 直接 return，历史无限攒进 recent。线上实测一个 58 轮的
+  // run messages 从 417 涨到 547（recent 上限本该是 100），每轮把 30 万 token 按全价重发。
+  //
+  // 更隐蔽的是时序：直连路径会 `void refreshMichaelUser(false)`，账号回包时已经过了
+  // 发送口的 `setExternalCompression(_gatewayHandlesCompression(config))`，把正确的
+  // 「关」又覆盖回「开」。所以这里按会话自己的线路判，而不是按全局会员身份。
+  // 没有 _lastAiConfig 的会话（还没发过消息）保持本地压缩：让位必须是显式决定。
   try {
-    const enabled = !!_compressionTier();
-    for (const session of _chatSessions || []) session?.memory?.setExternalCompression?.(enabled);
+    for (const session of _chatSessions || []) {
+      if (!session?._lastAiConfig) continue;
+      session.memory?.setExternalCompression?.(_gatewayHandlesCompression(session._lastAiConfig));
+    }
   } catch {}
   try { _refreshContextMeterFromDraft({ force: true }); } catch {}
   try { _applyAccountLanguage(_michaelUser?.language); } catch {}
@@ -29607,11 +29620,19 @@ async function sendPrompt(text, attachments = [], readyConfig = null, opts = {})
   // Bind this whole turn to ONE session, captured now — so even if the user
   // switches tabs mid-run, messages/history/state land on the right tab.
   const sess = _currentSession();
+  // 线路判据先算一次并写进会话：下面 _ensureSessionTranscript 是 await，期间账号回包
+  // 会调 _setMichaelUserProfile，它按会话自己的 _lastAiConfig 判外部压缩（见该函数）。
+  // 提前写是为了让账号回包看到**本轮**线路而不是上一轮的。await 前后再各设一次开关，
+  // 堵住「回包在 await 期间把开关改成相反值」这个窗口。
+  const _externalCompressionThisTurn = _gatewayHandlesCompression(config);
+  // 提前记下本轮线路，账号回包按它判才不会用上一轮的线路覆盖本轮。
+  try { sess._lastAiConfig = config; } catch {}
+  try { sess?.memory?.setExternalCompression?.(_externalCompressionThisTurn); } catch {}
   if (!(await _ensureSessionTranscript(sess))) {
     showToast("对话历史未能从本地数据库恢复，本轮不会以不完整上下文继续执行");
     return;
   }
-  try { sess?.memory?.setExternalCompression?.(_gatewayHandlesCompression(config)); } catch {}
+  try { sess?.memory?.setExternalCompression?.(_externalCompressionThisTurn); } catch {}
   /*
    * 标签页标题取自这一轮的第一句话，不再是 `Chat 1 / Chat 2 / Chat 3`
    *（用户：「要弄成 cursor 那种 tab 标题的」）。

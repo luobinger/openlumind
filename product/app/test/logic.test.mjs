@@ -18677,8 +18677,12 @@ test("gateway compression makes the local LLM compaction stand down", () => {
   // 返回 true → 退回只看档位的老行为，而且是**静默**退回）。
   assert.match(SRC, /_compactHistoryIfNeeded\(sess, config\);/,
     "调用点没传 config —— 参数加了等于没加，且会静默退回老行为");
-  assert.match(SRC, /setExternalCompression\?\.\(_gatewayHandlesCompression\(config\)\)/,
-    "记忆层那道机械网的开关还是只看档位");
+  // 2026-12-04：判据先算一次存在 _externalCompressionThisTurn，await 前后各设一次——
+  // 账号回包可能在这段 await 里按上一轮线路把开关改掉（见 external-compression-handoff.test.mjs）。
+  assert.match(SRC, /const _externalCompressionThisTurn = _gatewayHandlesCompression\(config\)/,
+    "记忆层那道机械网的开关还是只看档位，或没有先算本轮线路判据");
+  assert.match(SRC, /setExternalCompression\?\.\(_externalCompressionThisTurn\)/,
+    "发送口没有用本轮线路判据设外部压缩开关");
   // Additive, matching the gateway's capacity_for_native (server/src/compression.rs): the tier is
   // granted ON TOP of the model's own window. Taking the larger of the two contradicted the
   // buttons, which have always been priced additively.
