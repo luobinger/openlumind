@@ -33,9 +33,12 @@ pub fn bidi_parse_response(msg: &Value) -> Value {
 }
 
 // ---- safari: safari_remote_automation AppleScript ----
-pub fn safari_open(url: &str) -> String { format!("tell application \"Safari\"\n  activate\n  open location \"{}\"\nend tell", url.replace('"', "\\\"")) }
+fn escape_applescript(s: &str) -> String {
+    s.replace('\\', "\\\\").replace('"', "\\\"")
+}
+pub fn safari_open(url: &str) -> String { format!("tell application \"Safari\"\n  activate\n  open location \"{}\"\nend tell", escape_applescript(url)) }
 pub fn safari_get_url() -> String { "tell application \"Safari\" to return URL of front document".to_string() }
-pub fn safari_run_js(js: &str) -> String { format!("tell application \"Safari\" to do JavaScript \"{}\" in front document", js.replace('"', "\\\"")) }
+pub fn safari_run_js(js: &str) -> String { format!("tell application \"Safari\" to do JavaScript \"{}\" in front document", escape_applescript(js)) }
 
 // ---- computer_lock ----
 pub fn lock_command() -> Vec<String> { vec!["pmset".into(), "displaysleepnow".into()] }
@@ -75,6 +78,11 @@ mod tests {
     #[test] fn safari() {
         assert!(safari_open("https://a/b").contains("open location \"https://a/b\""));
         assert!(safari_run_js("1+1").contains("do JavaScript"));
+        // Backslash before quote must be escaped first so it cannot break out of AppleScript string.
+        let open_escaped = safari_open(r#"https://a\" & do shell script "id""#);
+        assert!(open_escaped.contains(r#"https://a\\\" & do shell script \"id\""#));
+        let js_escaped = safari_run_js(r#"a\"b"#);
+        assert!(js_escaped.contains(r#"a\\\"b"#));
     }
     #[test] fn lock() {
         assert_eq!(lock_command(), vec!["pmset".to_string(),"displaysleepnow".to_string()]);

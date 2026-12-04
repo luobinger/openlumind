@@ -1,10 +1,10 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use sqlx::sqlite::SqlitePoolOptions;
+use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
 use sqlx::{Row, Sqlite, SqlitePool, Transaction};
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Manager};
 use tokio::sync::Mutex;
 
@@ -282,10 +282,16 @@ async fn pool(app: &AppHandle) -> Result<SqlitePool, String> {
     std::fs::create_dir_all(&dir)
         .map_err(|error| format!("cannot create conversation storage directory: {error}"))?;
     let database = dir.join("conversations.sqlite3");
-    let url = format!("sqlite://{}?mode=rwc", database.to_string_lossy());
+    let opts = SqliteConnectOptions::new()
+        .filename(&database)
+        .create_if_missing(true)
+        .journal_mode(SqliteJournalMode::Wal)
+        .synchronous(SqliteSynchronous::Full)
+        .foreign_keys(true)
+        .busy_timeout(Duration::from_secs(10));
     let pool = SqlitePoolOptions::new()
         .max_connections(1)
-        .connect(&url)
+        .connect_with(opts)
         .await
         .map_err(|error| format!("conversation database open failed: {error}"))?;
 
@@ -301,10 +307,6 @@ async fn pool(app: &AppHandle) -> Result<SqlitePool, String> {
 
 async fn setup_schema(pool: &SqlitePool) -> Result<(), String> {
     for statement in [
-        "PRAGMA journal_mode = WAL",
-        "PRAGMA synchronous = FULL",
-        "PRAGMA foreign_keys = ON",
-        "PRAGMA busy_timeout = 10000",
         "CREATE TABLE IF NOT EXISTS conversation_state (scope TEXT PRIMARY KEY, revision INTEGER NOT NULL, payload TEXT NOT NULL, checksum TEXT NOT NULL, byte_len INTEGER NOT NULL, updated_at INTEGER NOT NULL)",
         "CREATE TABLE IF NOT EXISTS conversation_state_history (scope TEXT NOT NULL, revision INTEGER NOT NULL, payload TEXT NOT NULL, checksum TEXT NOT NULL, byte_len INTEGER NOT NULL, saved_at INTEGER NOT NULL, PRIMARY KEY (scope, revision))",
         "CREATE TABLE IF NOT EXISTS conversation_sessions (session_id TEXT PRIMARY KEY, session_json TEXT NOT NULL, is_closed INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL)",
@@ -1893,9 +1895,13 @@ mod tests {
     use super::*;
 
     async fn test_pool() -> SqlitePool {
+        let opts = SqliteConnectOptions::new()
+            .in_memory(true)
+            .foreign_keys(true)
+            .busy_timeout(Duration::from_secs(10));
         let pool = SqlitePoolOptions::new()
             .max_connections(1)
-            .connect("sqlite::memory:")
+            .connect_with(opts)
             .await
             .unwrap();
         setup_schema(&pool).await.unwrap();

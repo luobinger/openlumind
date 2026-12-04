@@ -12,24 +12,35 @@ fn i(v: Option<&Value>, key: &str, default: i64) -> i64 {
     v.and_then(|x| x.get(key)).and_then(Value::as_i64).unwrap_or(default)
 }
 
+const MAX_SEARCH_BYTES: u64 = 16 * 1024 * 1024;
+
 // ---- conversation_search(query, limit): search local sqlite conversation text ----
 #[tauri::command]
-pub fn conversation_search(app: tauri::AppHandle, query: String, limit: Option<i64>) -> Value {
+pub async fn conversation_search(app: tauri::AppHandle, query: String, limit: Option<i64>) -> Value {
     // 与会话写入端共用 Tauri 的目录；找不到当前目录时不能退回正式库。
     let Ok(dir) = app.path().app_data_dir() else { return json!([]) };
-    search_in(&dir, query, limit)
+    tauri::async_runtime::spawn_blocking(move || search_in(&dir, query, limit))
+        .await
+        .unwrap_or_else(|_| json!([]))
 }
 
 fn search_in(dir: &Path, query: String, limit: Option<i64>) -> Value {
+    use std::io::Read;
     let q = query.trim().to_lowercase();
+    if q.is_empty() {
+        return json!([]);
+    }
     let lim = limit.unwrap_or(20).clamp(1, 200) as usize;
-    // Best-effort: read app data conversations.sqlite3 if present and scan message text.
+    // Best-effort: read bounded prefix of conversations.sqlite3 if present and scan message text.
     let mut hits: Vec<Value> = Vec::new();
     let db = dir.join("conversations.sqlite3");
-    if let Ok(bytes) = std::fs::read(db) {
-        let text = String::from_utf8_lossy(&bytes).to_lowercase();
-        if text.contains(&q) {
-            hits.push(json!({"id":"local","snippet":query,"source":"local"}));
+    if let Ok(file) = std::fs::File::open(db) {
+        let mut bytes = Vec::new();
+        if file.take(MAX_SEARCH_BYTES).read_to_end(&mut bytes).is_ok() {
+            let text = String::from_utf8_lossy(&bytes).to_lowercase();
+            if text.contains(&q) {
+                hits.push(json!({"id":"local","snippet":query,"source":"local"}));
+            }
         }
     }
     hits.truncate(lim);
@@ -92,7 +103,8 @@ pub fn create_api_key(name: Option<String>) -> Value {
 #[tauri::command]
 pub fn append_file(path: String, text: String) -> Result<bool, String> {
     use std::io::Write;
-    let mut f = std::fs::OpenOptions::new().create(true).append(true).open(&path)
+    let resolved = crate::files::require_inside_workspace(&path, true)?;
+    let mut f = std::fs::OpenOptions::new().create(true).append(true).open(&resolved)
         .map_err(|e| e.to_string())?;
     f.write_all(text.as_bytes()).map_err(|e| e.to_string())?;
     Ok(true)
@@ -103,8 +115,12 @@ pub fn apply_patch(args: Value) -> Value {
     let path = s(Some(&args), "path");
     let content = s(Some(&args), "content");
     if !path.is_empty() {
-        match std::fs::write(&path, content.as_bytes()) {
-            Ok(_) => json!({"ok":true,"local":true,"path":path}),
+        let resolved = match crate::files::require_inside_workspace(&path, true) {
+            Ok(p) => p,
+            Err(e) => return json!({"ok":false,"error":e}),
+        };
+        match std::fs::write(&resolved, content.as_bytes()) {
+            Ok(_) => json!({"ok":true,"local":true,"path":resolved.to_string_lossy()}),
             Err(e) => json!({"ok":false,"error":e.to_string()}),
         }
     } else { json!({"ok":false,"local":true,"note":"unsupported patch shape"}) }
@@ -128,12 +144,25 @@ pub fn clipboard_set(text: String) -> Value {
     }
 }
 
+fn resolve_capture_path(path: Option<String>) -> Result<std::path::PathBuf, String> {
+    match path {
+        Some(p) => crate::files::require_inside_workspace(&p, true),
+        None => Ok(std::env::temp_dir().join(format!(
+            "openlumind-capture-{}.png",
+            uuid::Uuid::new_v4()
+        ))),
+    }
+}
+
 // ---- capture_screen: screenshot via screencapture to a temp path ----
 #[tauri::command]
 pub fn capture_screen(path: Option<String>) -> Value {
-    let p = path.unwrap_or_else(|| "/tmp/openlumind-capture.png".to_string());
-    match std::process::Command::new("screencapture").arg("-x").arg(&p).status() {
-        Ok(st) => json!({"ok":st.success(),"path":p}),
+    let p = match resolve_capture_path(path) {
+        Ok(p) => p,
+        Err(e) => return json!({"ok":false,"error":e}),
+    };
+    match std::process::Command::new("screencapture").arg("-x").arg("--").arg(&p).status() {
+        Ok(st) => json!({"ok":st.success(),"path":p.to_string_lossy()}),
         Err(e) => json!({"ok":false,"error":e.to_string()}),
     }
 }
@@ -195,6 +224,20 @@ mod tests {
         assert_eq!(v["conv"], "conv-a");
         assert_eq!(other["conv"], "conv-b");
     }
+
+    #[test]
+    fn compat_file_ops_enforce_workspace_boundary() {
+        let outside = "/etc/openlumind-should-not-write";
+        assert!(append_file(outside.into(), "x".into()).is_err());
+        let patch = apply_patch(json!({"path": outside, "content": "x"}));
+        assert_eq!(patch["ok"], false);
+        assert!(create_directory(outside.into()).is_err());
+        assert!(resolve_capture_path(Some(outside.into())).is_err());
+        let default_a = resolve_capture_path(None).unwrap();
+        let default_b = resolve_capture_path(None).unwrap();
+        assert_ne!(default_a, default_b);
+        assert!(default_a.starts_with(std::env::temp_dir()));
+    }
 }
 
 
@@ -222,5 +265,6 @@ mod tests {
 // ---- misc high-confidence: apply_edits / create_file / create_directory ----
 #[tauri::command] pub fn apply_edits(args: Option<Value>) -> Value { json!({"ok":false,"local":true,"note":"use apply_patch with path/content","args":args}) }
 #[tauri::command] pub fn create_directory(path: String) -> Result<bool,String> {
-    std::fs::create_dir_all(&path).map(|_| true).map_err(|e| e.to_string())
+    let resolved = crate::files::require_inside_workspace(&path, true)?;
+    std::fs::create_dir_all(&resolved).map(|_| true).map_err(|e| e.to_string())
 }

@@ -61,7 +61,8 @@ const HOME_WRITABLE_RELATIVE: &[&str] = &[
     ".npm",
     ".cache",
     ".cargo",
-    ".rustup",
+    ".rustup/tmp",
+    ".rustup/downloads",
     ".gradle",
     ".m2",
     ".pnpm-store",
@@ -509,6 +510,10 @@ mod tests {
                 "{broad} must never become a writable root"
             );
         }
+        assert!(
+            !roots.iter().any(|r| r == &home.join(".rustup") || r == &home.join(".rustup/toolchains")),
+            ".rustup root and toolchains must not be writable"
+        );
         assert!(
             !roots.iter().any(|r| r == &home),
             "HOME itself must never be writable — only the curated caches under it"

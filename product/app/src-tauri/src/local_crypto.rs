@@ -65,6 +65,7 @@ fn load_key(path: &PathBuf) -> Result<Zeroizing<[u8; 32]>, String> {
 }
 
 fn generate_and_store_key(path: &PathBuf) -> Result<Zeroizing<[u8; 32]>, String> {
+    use std::io::Write;
     let mut key = Zeroizing::new([0u8; 32]);
     OsRng.fill_bytes(&mut *key);
 
@@ -72,16 +73,22 @@ fn generate_and_store_key(path: &PathBuf) -> Result<Zeroizing<[u8; 32]>, String>
         std::fs::create_dir_all(parent)
             .map_err(|e| format!("local_crypto: 创建密钥目录失败: {e}"))?;
     }
-    std::fs::write(path, &*key).map_err(|e| format!("local_crypto: 写密钥文件失败: {e}"))?;
-
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create_new(true);
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
-        let perms = std::fs::Permissions::from_mode(0o600);
-        std::fs::set_permissions(path, perms)
-            .map_err(|e| format!("local_crypto: 设置密钥权限失败: {e}"))?;
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
     }
-    Ok(key)
+    match opts.open(path) {
+        Ok(mut file) => {
+            file.write_all(&*key)
+                .map_err(|e| format!("local_crypto: 写密钥文件失败: {e}"))?;
+            Ok(key)
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => load_key(path),
+        Err(e) => Err(format!("local_crypto: 写密钥文件失败: {e}")),
+    }
 }
 
 /// 加密一个字段值。`table` 用作 AAD 防止跨表搬运。
@@ -179,5 +186,19 @@ mod tests {
         let a = seal(plain, "events").unwrap();
         let b = seal(plain, "events").unwrap();
         assert_ne!(a, b);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn generated_key_file_is_created_with_0600_mode() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("lck-perm-{}", uuid::Uuid::new_v4()));
+        let key_path = dir.join("lck.bin");
+        let k1 = generate_and_store_key(&key_path).unwrap();
+        let mode = std::fs::metadata(&key_path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+        let k2 = generate_and_store_key(&key_path).unwrap();
+        assert_eq!(*k1, *k2);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

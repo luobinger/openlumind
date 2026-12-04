@@ -22,6 +22,7 @@
 use serde_json::json;
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddrV4, TcpListener, TcpStream};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 use tauri::command;
@@ -44,6 +45,16 @@ const DEV_ORIGINS: &[&str] = &[];
 
 /// Requests are tiny and fixed-shape; anything larger is not one of ours.
 const MAX_REQUEST_BYTES: usize = 8192;
+const MAX_CONCURRENT_CONNS: usize = 16;
+
+static ACTIVE_CONNS: AtomicUsize = AtomicUsize::new(0);
+
+struct ConnGuard;
+impl Drop for ConnGuard {
+    fn drop(&mut self) {
+        ACTIVE_CONNS.fetch_sub(1, Ordering::AcqRel);
+    }
+}
 
 struct Session {
     token: String,
@@ -93,9 +104,23 @@ fn serve(listener: TcpListener) {
     std::thread::spawn(move || {
         for stream in listener.incoming() {
             let Ok(stream) = stream else { continue };
-            // One thread per connection: a client that opens a socket and then stalls
-            // must not hold the accept loop hostage until its timeout expires.
-            std::thread::spawn(move || handle(stream));
+            let admitted = ACTIVE_CONNS.try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+                if n < MAX_CONCURRENT_CONNS {
+                    Some(n + 1)
+                } else {
+                    None
+                }
+            });
+            if admitted.is_err() {
+                drop(stream);
+                continue;
+            }
+            // One thread per connection (bounded to MAX_CONCURRENT_CONNS): a client that
+            // opens a socket and then stalls must not hold the accept loop hostage.
+            std::thread::spawn(move || {
+                let _guard = ConnGuard;
+                handle(stream);
+            });
         }
     });
 }

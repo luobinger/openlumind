@@ -53,6 +53,9 @@ fn addr_blocked(ip: IpAddr) -> bool {
             v4.is_link_local() || v4.is_broadcast() || v4.is_multicast() || v4.is_unspecified()
         }
         IpAddr::V6(v6) => {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                return addr_blocked(IpAddr::V4(v4));
+            }
             let s = v6.segments();
             v6.is_multicast() || v6.is_unspecified() || (s[0] & 0xffc0) == 0xfe80
         }
@@ -471,6 +474,7 @@ pub async fn download_file(root: String, url: String, dest: String) -> Result<St
     refuse_existing_download_target(&target)?;
 
     let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(120))
         .build()
         .map_err(|e| e.to_string())?;
@@ -1826,5 +1830,15 @@ mod image_billing_tests {
     #[test]
     fn display_keeps_the_message() {
         assert_eq!(ImageAttemptError::route("x").to_string(), "x");
+    }
+
+    #[test]
+    fn ipv4_mapped_ipv6_metadata_and_download_redirects_are_blocked() {
+        let mapped_meta: std::net::IpAddr = "::ffff:169.254.169.254".parse().unwrap();
+        assert!(super::addr_blocked(mapped_meta));
+        let mapped_unspec: std::net::IpAddr = "::ffff:0.0.0.0".parse().unwrap();
+        assert!(super::addr_blocked(mapped_unspec));
+        let mapped_public: std::net::IpAddr = "::ffff:93.184.216.34".parse().unwrap();
+        assert!(!super::addr_blocked(mapped_public));
     }
 }
