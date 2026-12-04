@@ -108,6 +108,13 @@ case "${1:-verify}" in
     verify_bundle "$BUNDLE"
     "$BUILD_ENV/bin/python" "$ROOT/product/openlumind_browser/test_bundled_host.py" "$BUNDLE"
     say "built: $BUNDLE"
+    # 打包完成后立刻回收一次性中间文件（brain stage / PyInstaller work /
+    # automation cargo target / debug bundle）。保留 .app 产物、dist、侧车和
+    # brain 复用凭据，所以下一次 build/install 不受影响。
+    # 清理失败只警告：包已经验证通过，不能因为删临时文件失败把一次成功打包报红。
+    if ! bash "$ROOT/product/scripts/clean_build_artifacts.sh" --yes; then
+      say "WARNING: build artifact cleanup failed; run clean_build_artifacts.sh manually"
+    fi
     ;;
 
   dev)
@@ -142,6 +149,11 @@ case "${1:-verify}" in
     xattr -dr com.apple.quarantine "$DEST" 2>/dev/null || true
     "$0" verify
     "$DEST/Contents/MacOS/openlumind-browser-host" --register
+    # install 刚生成一份备份作为回滚点；clean 默认保留最新一份，正好留它，
+    # 只回收更早的备份和 build 遗留的中间文件。清理失败只警告，不改变安装结果。
+    if ! bash "$ROOT/product/scripts/clean_build_artifacts.sh" --yes; then
+      say "WARNING: post-install cleanup failed; run clean_build_artifacts.sh manually"
+    fi
     ;;
 
   verify)

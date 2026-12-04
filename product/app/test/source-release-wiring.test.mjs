@@ -94,3 +94,27 @@ test("候选窗口不引用固定快照、旧预览产物或官方云地址", ()
     assert.match(markup, new RegExp(`id="${id}"`), `页面缺少 #${id}，交互部件接不上`);
   }
 });
+
+// 打包完成后必须回收中间文件。
+//
+// 真实事故：一次 build 在 target/ 下堆出 21G 中间目录，install 每次又在
+// ~/Applications 留 85MB 备份，没有任何步骤回收。守卫钉的是「build 和 install
+// 都真的调用了清理」——只写一个 clean_build_artifacts.sh 放在那里没人调用，
+// 和没有清理脚本是一样的（这个仓库反复栽在"代码在但没接上"）。
+// 同时钉清理脚本本身不碰产物和回滚点，免得"清中间文件"变成"清掉刚打的包"。
+test("打包和安装结束后都会自动清理中间文件", () => {
+  const cleaner = readFileSync(new URL("../scripts/clean_build_artifacts.sh", root), "utf8");
+  for (const branch of ["build", "install"]) {
+    const m = installScript.match(new RegExp(`^  ${branch}\\)\\n([\\s\\S]*?)^    ;;\\n`, "m"));
+    assert.ok(m, `找不到 install_app.sh 的 ${branch} 分支`);
+    assert.match(m[1], /clean_build_artifacts\.sh/,
+      `${branch} 没有调用清理脚本：中间文件会一直堆着`);
+    assert.match(m[1], /clean_build_artifacts\.sh[^\n]*--yes/,
+      `${branch} 调用清理没带 --yes：默认试运行什么都不会删`);
+  }
+  // 清理脚本必须保留刚打好的产物和回滚点，否则"清理"会把下一次 install 的输入删掉。
+  assert.match(cleaner, /release\/bundle\/macos\/OpenLumind\.app/,
+    "清理脚本没有避开打包产物 .app");
+  assert.match(cleaner, /keeping rollback point/,
+    "清理脚本没有保留最新一份备份作回滚点");
+});
