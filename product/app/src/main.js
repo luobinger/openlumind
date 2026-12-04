@@ -14262,7 +14262,7 @@ const _CUSTOM_MODEL_PREFIX = "custom:";
 
 // 上游线协议：取值、归一化、界面文案。取值必须是 Rust 侧 crate::protocol::PROTOCOLS 的
 // 逐字子集 —— 对不上时不会报错，只会静默退回 openai 打错端点。
-import { CM_PROTOCOLS, CM_PROTOCOL_DEFAULT, CM_PROTOCOL_UI, cmProtocol, normalizeCustomModel, cmModelsUrl, cmModelsHeaders, cmParseModels, protocolMismatchHint } from "./agent/wire-protocol.js";
+import { CM_PROTOCOLS, CM_PROTOCOL_DEFAULT, CM_PROTOCOL_UI, cmProtocol, normalizeCustomModel, cmModelsUrl, cmModelsHeaders, cmKeyIsMasked, cmParseModels, protocolMismatchHint } from "./agent/wire-protocol.js";
 // 协议缺口清单只从 Rust 拉一次（见 syncProto 上方说明）。
 let _protoGapsSynced = false;
 
@@ -16161,9 +16161,32 @@ async function showCustomModelsDialog() {
       const was = pullBtn.textContent;
       pullBtn.textContent = "拉取中…";
       try {
-        const r = await backend.invoke("http_request", {
-          method: "GET", url, headers: cmModelsHeaders(inKey.value, readProto()), body: null, timeoutSecs: 20,
-        });
+        const typedKey = inKey.value.trim();
+        // 编辑已保存的模型时，密钥框里是 ol_model_store 塞进来的占位符
+        // 「••••••••（已保存）」——真密钥只存在网关 0600 库里，前端拿不到。
+        // 把这个占位符原样塞进 Authorization: Bearer 发给上游必然 401，界面就报
+        // 「密钥不对」，用户只能删掉整条重建、重新贴一次 key。网关的
+        // _relay_model_list/_probe_key 本来就认识这种占位符并按 upstreamBase 回注册表
+        // 取真 key 代发，只是这条拉取路径以前直接直连、绕开了它。改走网关即可。
+        // 判据抽成纯函数，和网关 _masked_key 共用同一个口径。
+        const masked = cmKeyIsMasked(typedKey);
+        let r;
+        if (masked) {
+          const gw = MICHAEL_API;
+          const token = localStorage.getItem("michael_token") || "";
+          const headers = {
+            Accept: "application/json",
+            "x-ide-byo-base": inBase.value.trim(),
+            "x-ide-byo-key": typedKey,
+          };
+          if (token) headers.Authorization = "Bearer " + token;
+          const resp = await fetch(gw + "/v1/models", { headers, cache: "no-store" });
+          r = { status: resp.status, body: await resp.text() };
+        } else {
+          r = await backend.invoke("http_request", {
+            method: "GET", url, headers: cmModelsHeaders(typedKey, readProto()), body: null, timeoutSecs: 20,
+          });
+        }
         const status = Number(r?.status) || 0;
         if (status === 401 || status === 403) throw new Error("密钥不对，或这个密钥没有列模型的权限");
         if (status >= 400) throw new Error(`端点返回 ${status}`);
