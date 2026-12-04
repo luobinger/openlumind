@@ -5,6 +5,7 @@ seed and env-routing behaviour; managed mode never seeds a model or upstream.
 """
 from __future__ import annotations
 import copy
+import ipaddress
 import json
 import os
 import threading
@@ -35,9 +36,40 @@ def _local_base() -> str:
     return "http://127.0.0.1:" + os.environ.get("PORT", "8787")
 
 
-def _is_gateway(base: str) -> bool:
-    parts = urlsplit(base)
-    return parts.hostname in {"127.0.0.1", "localhost", "::1"} and parts.port == int(os.environ.get("PORT", "8787"))
+def _is_loopback_host(host: str) -> bool:
+    if host in {"localhost", "localhost.", "0.0.0.0"}:
+        return True
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    if ip.is_loopback or ip.is_unspecified:
+        return True
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        return ip.ipv4_mapped.is_loopback or ip.ipv4_mapped.is_unspecified
+    return False
+
+
+def is_gateway_url(base: str) -> bool:
+    try:
+        parts = urlsplit(str(base or "").strip())
+        port = parts.port
+    except ValueError:
+        return False
+    if parts.scheme not in {"http", "https"} or not parts.hostname:
+        return False
+    if not _is_loopback_host(parts.hostname.strip().lower()):
+        return False
+    if port is None:
+        port = 80 if parts.scheme == "http" else 443
+    try:
+        gw_port = int(os.environ.get("PORT", "8787"))
+    except ValueError:
+        gw_port = 8787
+    return port == gw_port
+
+
+_is_gateway = is_gateway_url
 
 
 def _upstream_base(base: str) -> str:

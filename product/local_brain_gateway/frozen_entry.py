@@ -26,9 +26,15 @@ def validate_resources(root: Path, expected_digest: str) -> dict:
     required = {"prompts/tools.json", "prompts/prompt_graph.json", "zh_terms.json", "LICENSE"}
     if not required.issubset(files) or not any(p.startswith("knowledge/") for p in files):
         raise ResourceError("resource manifest lacks required prompts/knowledge/license")
+    if any(p.startswith("prompts_v3/") for p in files):
+        if not {"prompts_v3/tools.json", "prompts_v3/prompt_graph.json"}.issubset(files):
+            raise ResourceError("resource manifest lacks required prompts_v3 files")
+    if any(p.startswith("bundled_skills/") for p in files) or manifest.get("stats", {}).get("bundled_skills", 0) > 0:
+        if not any(p.startswith("bundled_skills/") and p.endswith("/SKILL.md") for p in files):
+            raise ResourceError("resource manifest lacks required bundled_skills")
     for name, digest in files.items():
         path = root / name
-        if path.is_absolute() and not path.resolve().is_relative_to(root.resolve()):
+        if not path.resolve().is_relative_to(root.resolve()):
             raise ResourceError(f"invalid resource path: {name}")
         try:
             actual = hashlib.sha256(path.read_bytes()).hexdigest()

@@ -2,7 +2,7 @@
 """Prompt-assembly logic (no web deps) — faithful subset of server/prompts.rs assemble_into.
 Includes: prompt_graph modules, tool injection policy, tool-description refill, tool budget,
 subagent persona, design blueprint + colour contract, context-only early return, knowledge RAG."""
-import os, json, pathlib, hashlib
+import os, sys, json, pathlib, hashlib, threading, re
 import knowledge as K
 import local_skills
 try:
@@ -28,6 +28,16 @@ PROMPT_NAMES = ["agent_core","reasoning","agent_engineering","defect_hunting","a
 def _load(name, default=""):
     try: return (PROMPTS_DIR / name).read_text(encoding="utf-8")
     except Exception: return default
+
+def _load_persona(name):
+    if _v3_enabled():
+        try:
+            txt = (_SERVER_PROMPTS / name).read_text(encoding="utf-8")
+            if txt.strip():
+                return txt
+        except Exception:
+            pass
+    return _load(name)
 
 GRAPH = json.loads(_load("prompt_graph.json", '{"modes":{},"agent":{},"design":{}}') or "{}")
 _TOOLS = json.loads(_load("tools.json", "[]") or "[]")
@@ -85,15 +95,20 @@ def knowledge_index():
 # The default v3 graph reads product/server/prompts in source mode; the legacy inputs
 # remain available when explicitly switching to v2 or when the v3 graph is unavailable.
 _V3_CACHE = {"loaded": False, "graph": None, "dir": None}
+_V3_LOCK = threading.Lock()
 def _v3_graph():
     if _PG3 is None: return None, None
     if not _V3_CACHE["loaded"]:
-        _V3_CACHE["loaded"] = True
-        try:
-            g, d = _PG3.load_default_graph()
-            _V3_CACHE["graph"], _V3_CACHE["dir"] = g, d
-        except Exception:
-            _V3_CACHE["graph"] = None
+        with _V3_LOCK:
+            if not _V3_CACHE["loaded"]:
+                try:
+                    g, d = _PG3.load_default_graph()
+                    _V3_CACHE["graph"], _V3_CACHE["dir"] = g, d
+                except Exception as exc:
+                    _V3_CACHE["graph"], _V3_CACHE["dir"] = None, None
+                    print(f"[brain] v3 prompt graph load failed: {exc}", file=sys.stderr, flush=True)
+                finally:
+                    _V3_CACHE["loaded"] = True
     return _V3_CACHE["graph"], _V3_CACHE["dir"]
 def _v3_enabled():
     return os.environ.get("OPENLUMIND_PROMPT_GRAPH", "v3").strip().lower() == "v3"
@@ -125,7 +140,7 @@ def build_system_v3(mode, sem, extra, body):
         if b: txt = (txt + "\n\n" + b).strip()
     head_ids = {m["id"] for m in _PG3.head_modules(g, mode, _routing_flags(sem))}
     return txt, head_ids
-def apply_tail_v3(mode, body, head_ids):
+def apply_tail_v3(mode, body, head_ids, wire="openai"):
     g, d = _v3_graph()
     if g is None or head_ids is None or mode == "chat": return
     try:
@@ -135,7 +150,25 @@ def apply_tail_v3(mode, body, head_ids):
         fam = _PG3.prompt_family(body.get("model") if isinstance(body, dict) else None)
         inserts = [(pl.anchor, _PG3.compose_tail_message(g, pl, fam, d)) for pl in plans]
         for anchor, content in reversed(inserts):
-            msgs.insert(min(anchor, len(msgs)), {"role": "user", "content": content})
+            idx = min(anchor, len(msgs))
+            if wire == "anthropic" and idx > 0 and isinstance(msgs[idx - 1], dict) and msgs[idx - 1].get("role") == "user":
+                prev_c = msgs[idx - 1].get("content")
+                if isinstance(prev_c, list):
+                    msgs[idx - 1]["content"] = list(prev_c) + [{"type": "text", "text": content}]
+                elif isinstance(prev_c, str):
+                    msgs[idx - 1]["content"] = [{"type": "text", "text": prev_c}, {"type": "text", "text": content}]
+                else:
+                    msgs[idx - 1]["content"] = [{"type": "text", "text": content}]
+            elif wire == "anthropic" and idx < len(msgs) and isinstance(msgs[idx], dict) and msgs[idx].get("role") == "user":
+                next_c = msgs[idx].get("content")
+                if isinstance(next_c, list):
+                    msgs[idx]["content"] = [{"type": "text", "text": content}] + list(next_c)
+                elif isinstance(next_c, str):
+                    msgs[idx]["content"] = [{"type": "text", "text": content}, {"type": "text", "text": next_c}]
+                else:
+                    msgs[idx]["content"] = [{"type": "text", "text": content}]
+            else:
+                msgs.insert(idx, {"role": "user", "content": content})
         body["messages"] = msgs
     except Exception:
         pass
@@ -167,23 +200,116 @@ def allowed_static_tool(mode, name):
 # ("Triggers include: .docx, .xlsx…") 在 160 之后，截断会让只说 .docx、
 # 没点名技能的请求失去触发依据。体积账：71 条约 17k，仍远低于工具表 166k。
 _SKILL_DESC_CHARS = 400
-def skills_catalog_block():
+_SKILL_NAME_NORM_RE = re.compile(r"[\s_/-]+")
+_SKILL_SECTION_HEADS = ("# 可用技能", "# 常驻技能", "--- available skills")
+
+
+def _norm_skill_name(name):
+    return _SKILL_NAME_NORM_RE.sub("", str(name or "").strip().lower())
+
+
+def _existing_system_text(body, wire="openai"):
+    if not isinstance(body, dict):
+        return ""
+    if wire == "anthropic":
+        ex = body.get("system")
+        if isinstance(ex, str):
+            return ex
+        if isinstance(ex, list):
+            return "\n".join(b.get("text") or "" for b in ex if isinstance(b, dict) and b.get("type") == "text")
+        return ""
+    msgs = body.get("messages") or []
+    if msgs and isinstance(msgs[0], dict) and msgs[0].get("role") == "system":
+        c = msgs[0].get("content")
+        if isinstance(c, str):
+            return c
+        if isinstance(c, list):
+            return "\n".join(p.get("text") or "" for p in c if isinstance(p, dict) and p.get("type") == "text")
+    return ""
+
+
+def _client_listed_skill_names(text):
+    """提取客户端 system 文本里已列出的技能名（归一化口径与前端 _findSkillByName 一致）。
+
+    前端在 L0 下会通过 PJn 保留 `# 可用技能` / `# 常驻技能`（含内置 ui-design / simplify
+    及 ~/.openlumind/skills 用户技能）。网关装配时排除这些同名条目，避免同一技能在系统提示词里
+    中英文出现两遍或描述打架。
+    """
+    if not isinstance(text, str) or not text:
+        return set()
+    listed = set()
+    in_section = False
+    for raw in text.splitlines():
+        line = raw.strip()
+        low = line.lower()
+        if any(low.startswith(h) for h in _SKILL_SECTION_HEADS):
+            in_section = True
+            continue
+        if in_section:
+            if (line.startswith("# ") and not any(low.startswith(h) for h in _SKILL_SECTION_HEADS)) or (
+                line.startswith("--- ") and not low.startswith("--- available skills")
+            ):
+                in_section = False
+                continue
+            if line.startswith("- "):
+                rest = line[2:].strip()
+                # 支持 "- name：desc"、"- name: desc"、"- name（常驻）"、"- name（常驻）：desc"
+                m = re.match(r"^([^:：（）()]+)", rest)
+                if m:
+                    key = _norm_skill_name(m.group(1))
+                    if key:
+                        listed.add(key)
+            elif line.startswith("## 技能"):
+                m = re.match(r"^##\s*技能\s*\d+\s*[：:]\s*(.+)$", line)
+                if m:
+                    key = _norm_skill_name(m.group(1))
+                    if key:
+                        listed.add(key)
+    return listed
+
+
+def _is_aux_request(body, headers, wire="openai"):
+    """识别 IDE 辅助调用（意图裁决、风险审查、选区改代码 edit_transform、符号翻译等）。
+
+    这类请求自带专用 system 提示词，不应被当成默认 agent 会话强行前置 40k+ Agent 提示词、
+    89 条技能清单和 144 个工具。
+    """
+    if (headers.get("x-ide-aux") or "").strip():
+        return True
+    has_mode = bool((headers.get("x-ide-mode") or "").strip())
+    has_tools_hdr = bool((headers.get("x-ide-tools") or "").strip())
+    has_sem = bool(_semantic_names(headers))
+    if not has_mode and not has_tools_hdr and not has_sem:
+        ex_sys = _existing_system_text(body, wire).strip()
+        has_body_tools = bool(body.get("tools")) if isinstance(body, dict) else False
+        if ex_sys and not has_body_tools:
+            return True
+    return False
+
+
+def skills_catalog_block(exclude_names=None):
     try:
         items = local_skills.list_skills()
     except Exception:
         return None
     if not items:
         return None
+    excluded = {_norm_skill_name(n) for n in (exclude_names or ()) if n}
     # 与当前 agent 侧一致：清单常驻 + 强制先读再答，不只是"可以读"。
     # 只有"read the matching one"的建议语气时，T5(只说 .docx 未点名技能)
     # 和 T10(设计类靠描述判断)在真实模型上不触发；补上 MUST 后复测。
+    header = (
+        "--- available skills (additional built-in; name: description) ---"
+        if excluded else
+        "--- available skills (name: description) ---"
+    )
     lines = [
-        "--- available skills (name: description) ---",
+        header,
         "If a skill matches the task, you MUST call read_skill to load its full instructions before answering — do not rely on this one-line summary, and do not guess skill names. Read only the matching one(s).",
     ]
     for s in items:
         name = str(s.get("name") or "").strip()
-        if not name:
+        if not name or _norm_skill_name(name) in excluded:
             continue
         desc = " ".join(str(s.get("description") or "").split())[:_SKILL_DESC_CHARS]
         lines.append(f"- {name}: {desc}" if desc else f"- {name}")
@@ -483,6 +609,8 @@ def prepare_responses(body, headers):
     """
     if not isinstance(body, dict):
         return body
+    if (headers.get("x-ide-aux") or "").strip():
+        return body
     try:
         import protocol_wire as P
     except ImportError:
@@ -512,10 +640,14 @@ def prepare_responses(body, headers):
     tools = body.get("tools")
     if isinstance(tools, list):
         oai["tools"] = [_responses_tool_to_openai(t) for t in tools]
-    for k in ("temperature", "top_p", "max_tokens", "reasoning_effort",
+    for k in ("temperature", "top_p", "max_tokens", "max_output_tokens", "reasoning_effort",
               "stream", "tool_choice", "user", "prompt_cache_key"):
         if k in body:
             oai[k] = body[k]
+    if "reasoning_effort" not in oai and isinstance(body.get("reasoning"), dict):
+        eff = body["reasoning"].get("effort")
+        if isinstance(eff, str) and eff.strip():
+            oai["reasoning_effort"] = eff
 
     prepared = prepare(oai, headers)
     translated = P.translate_request(P.XAI, prepared)
@@ -526,7 +658,14 @@ def prepare_responses(body, headers):
               "max_output_tokens", "temperature", "top_p", "user",
               "prompt_cache_key", "stream"):
         if k in translated:
-            out[k] = translated[k]
+            if k == "reasoning" and isinstance(body.get("reasoning"), dict) and isinstance(translated[k], dict):
+                merged_r = dict(body["reasoning"])
+                merged_r.update(translated[k])
+                out[k] = merged_r
+            else:
+                out[k] = translated[k]
+        elif k in ("reasoning", "max_output_tokens") and k in body:
+            out[k] = body[k]
         else:
             out.pop(k, None)
     out.pop("messages", None)
@@ -535,6 +674,8 @@ def prepare_responses(body, headers):
 
 def prepare_anthropic(body, headers):
     """Anthropic /v1/messages shape: inject into body['system'], tools as {name,description,input_schema}."""
+    if _is_aux_request(body, headers, wire="anthropic"):
+        return body
     mode = (headers.get("x-ide-mode") or "").strip() or "agent"
     sem = set(_semantic_names(headers))
     # 与 prepare() 同一套版本判据：v3 开着时 Anthropic 也必须是 v3 提示词 + 144 工具表。
@@ -547,14 +688,27 @@ def prepare_anthropic(body, headers):
     if not tnames:
         tnames = list(_tbn.keys())
     msgs = body.get("messages") or []
+    existing_sys = _existing_system_text(body, wire="anthropic")
+    client_skills = _client_listed_skill_names(existing_sys)
+    allow_skill_cat = _pol(mode, "read_skill")
     if mode == "subagent":
-        role = subagent_role(headers, body)
-        persona = _load("worker_system.txt" if role == "worker" else "subagent_system.txt")
-        cat = skills_catalog_block()
-        if cat:
-            persona = persona + "\n\n" + cat
-        ex = body.get("system")
-        body["system"] = (persona + ("\n\n" + ex if isinstance(ex,str) and ex.strip() else "")).strip()
+        cat = skills_catalog_block(exclude_names=client_skills) if allow_skill_cat else None
+        if existing_sys.strip():
+            # 客户端已传完整子智能体人格时不再前置 persona（与 OpenAI 路径一致），
+            # 仅补充未在客户端清单里出现的内置技能。
+            if cat:
+                ex = body.get("system")
+                if isinstance(ex, list):
+                    body["system"] = list(ex) + [{"type": "text", "text": cat}]
+                else:
+                    body["system"] = (existing_sys + "\n\n" + cat).strip()
+        else:
+            role = subagent_role(headers, body)
+            persona = _load_persona("worker_system.txt" if role == "worker" else "subagent_system.txt")
+            if cat:
+                persona = (persona + "\n\n" + cat).strip()
+            if persona.strip():
+                body["system"] = persona.strip()
     else:
         user_req = next((_anthropic_text(m) for m in reversed(msgs) if m.get("role")=="user"), None)
         first_req = next((_anthropic_text(m) for m in msgs if m.get("role")=="user"), None)
@@ -569,28 +723,33 @@ def prepare_anthropic(body, headers):
         if os.environ.get("DESIGN_CHANNEL","1") != "0" and (sem & DESIGN_FLAGS):
             db = design_knowledge_block(first_req or user_req, full=("design_knowledge_full" in sem))
             if db: extra.append(db)
-        cat = skills_catalog_block()
-        if cat:
-            extra.append(cat)
+        if allow_skill_cat:
+            cat = skills_catalog_block(exclude_names=client_skills)
+            if cat:
+                extra.append(cat)
         _voice = (headers.get("x-ide-voice") or "").strip().lower()
         if _voice in ("natural", "playful"):
             extra.append(_voice_block(_voice))
         if _v3tools:
             try:
                 sys_txt, _head_ids = build_system_v3(mode, sem, extra, body)
-                apply_tail_v3(mode, body, _head_ids)
+                apply_tail_v3(mode, body, _head_ids, wire="anthropic")
             except Exception:
                 sys_txt = build_system(mode, sem, extra)
         else:
             sys_txt = build_system(mode, sem, extra)
         ex = body.get("system")
         if sys_txt.strip():
-            body["system"] = sys_txt + ("\n\n" + ex if isinstance(ex,str) and ex.strip() else "")
+            if isinstance(ex, list):
+                body["system"] = [{"type": "text", "text": sys_txt}] + list(ex)
+            else:
+                body["system"] = sys_txt + ("\n\n" + ex if isinstance(ex,str) and ex.strip() else "")
     if tnames:
         conv = [_anthropic_tool(_tbn[n]) for n in tnames if n in _tbn and _pol(mode, n)]
         ex_t = body.get("tools") or []
         have = {t.get("name") for t in ex_t if isinstance(t, dict)}
         body["tools"] = list(ex_t) + [t for t in conv if t["name"] not in have]
+    enforce_final_tool_budget(body)
     return body
 
 # v3 prompt files handed to clients through /api/ide-prompts. Same list the
@@ -680,6 +839,8 @@ Everything in the natural style still applies; this adds personality on top.
 
 
 def prepare(body, headers):
+    if _is_aux_request(body, headers, wire="openai"):
+        return body
     mode = (headers.get("x-ide-mode") or "").strip() or "agent"
     sem = set(_semantic_names(headers))
     # Tool catalog + policy: v3 path uses the 0.14.31 server tools.json (144) + prompts.rs
@@ -695,15 +856,22 @@ def prepare(body, headers):
     if not tnames:
         tnames = list(_tbn.keys())
     msgs = body.get("messages") or []
+    existing_sys = _existing_system_text(body, wire="openai")
+    client_skills = _client_listed_skill_names(existing_sys)
+    allow_skill_cat = _pol(mode, "read_skill")
 
     if mode == "subagent":
-        role = subagent_role(headers, body)
-        persona = _load("worker_system.txt" if role == "worker" else "subagent_system.txt")
-        cat = skills_catalog_block()
-        if cat:
-            persona = (persona + "\n\n" + cat).strip()
-        if persona.strip() and not (msgs and msgs[0].get("role") == "system" and (msgs[0].get("content") or "").strip()):
-            msgs.insert(0, {"role": "system", "content": persona}); body["messages"] = msgs
+        cat = skills_catalog_block(exclude_names=client_skills) if allow_skill_cat else None
+        if existing_sys.strip():
+            if cat and msgs and isinstance(msgs[0], dict) and msgs[0].get("role") == "system" and isinstance(msgs[0].get("content"), str):
+                msgs[0]["content"] = (msgs[0]["content"] + "\n\n" + cat).strip()
+        else:
+            role = subagent_role(headers, body)
+            persona = _load_persona("worker_system.txt" if role == "worker" else "subagent_system.txt")
+            if cat:
+                persona = (persona + "\n\n" + cat).strip()
+            if persona.strip():
+                msgs.insert(0, {"role": "system", "content": persona}); body["messages"] = msgs
         inject_static_tools(mode, tnames, body, _tbn, _pol)
         refill_tool_descriptions(body, _tbn)
         enforce_final_tool_budget(body)
@@ -734,8 +902,9 @@ def prepare(body, headers):
     if os.environ.get("DESIGN_CHANNEL","1") != "0" and (sem & DESIGN_FLAGS):
         db = design_knowledge_block(first_user_request(body) or latest_user_request(body), full=("design_knowledge_full" in sem))
         if db: extra.append(db)
-    cat = skills_catalog_block()
-    if cat: extra.append(cat)
+    if allow_skill_cat:
+        cat = skills_catalog_block(exclude_names=client_skills)
+        if cat: extra.append(cat)
     _voice = (headers.get("x-ide-voice") or "").strip().lower()
     if _voice in ("natural", "playful"):
         extra.append(_voice_block(_voice))
@@ -827,6 +996,16 @@ def _message_tokens(m):
             elif isinstance(part, str):
                 n += _estimate_tokens(part)
 
+    # Top-level Responses items (function_call / function_call_output / input_text / output_text)
+    typ = m.get("type")
+    if typ == "function_call":
+        n += _estimate_tokens(str(m.get("name") or ""))
+        n += _json_tokens(m.get("arguments"))
+    elif typ == "function_call_output":
+        n += _json_tokens(m.get("output"))
+    elif typ in ("input_text", "output_text"):
+        n += _estimate_tokens(str(m.get("text") or ""))
+
     # OpenAI 的 assistant.tool_calls 是**单独字段**，arguments 可能是一条很大的 JSON
     # 字符串。旧计量只看 content，于是带大工具参数的消息被算成 0——预算在真实会话里
     # 会低估到失真的程度。
@@ -850,10 +1029,11 @@ def _tools_tokens(tools):
     for t in tools:
         if not isinstance(t, dict):
             continue
-        n += _estimate_tokens(t.get("name") or "")
-        n += _estimate_tokens(t.get("description") or "")
+        fn = t.get("function") if isinstance(t.get("function"), dict) else t
+        n += _estimate_tokens(fn.get("name") or "")
+        n += _estimate_tokens(fn.get("description") or "")
         try:
-            n += _estimate_tokens(json.dumps(t.get("parameters") or {}, ensure_ascii=False))
+            n += _estimate_tokens(json.dumps(fn.get("parameters") or fn.get("input_schema") or {}, ensure_ascii=False))
         except (TypeError, ValueError):
             pass
     return n
@@ -915,13 +1095,17 @@ def enforce_context_budget(body, wire="openai"):
     if not isinstance(body, dict):
         return body
     msgs = body.get("messages")
+    start_idx = 0
     if wire == "anthropic":
         fixed = _anthropic_system_tokens(body) + _anthropic_tools_tokens(body.get("tools"))
+        start_idx = 0
     elif wire == "responses":
-        fixed = _tools_tokens(body.get("tools"))
+        fixed = _estimate_tokens(body.get("instructions") or "") + _tools_tokens(body.get("tools"))
         msgs = None
     else:
-        fixed = (_message_tokens(msgs[0]) if isinstance(msgs, list) and msgs else 0) + _tools_tokens(body.get("tools"))
+        has_sys = isinstance(msgs, list) and bool(msgs) and isinstance(msgs[0], dict) and msgs[0].get("role") == "system"
+        start_idx = 1 if has_sys else 0
+        fixed = (_message_tokens(msgs[0]) if has_sys else 0) + _tools_tokens(body.get("tools"))
     if msgs is None:
         # Responses：input 是一整块，没有"从最老的消息折叠"的语义，只能计量和拒绝。
         total = fixed + _responses_input_tokens(body)
@@ -936,7 +1120,7 @@ def enforce_context_budget(body, wire="openai"):
         return body
     # 不再按「少于 3 条就跳过」。system + 一条 500 万字符的粘贴内容就是最常见的
     # 超预算形状；旧早返回让这类请求完全绕过预算，而同样的内容加一条消息就会被 413。
-    total = fixed + sum(_message_tokens(m) for m in msgs[1:])
+    total = fixed + sum(_message_tokens(m) for m in msgs[start_idx:])
     if total <= CONTEXT_BUDGET:
         return body
     if fixed >= CONTEXT_BUDGET:
@@ -949,8 +1133,8 @@ def enforce_context_budget(body, wire="openai"):
     # 逐级让位：先保最近 8 条；仍超就保 4 条、2 条。system 与最后一条（当前输入）始终不动。
     # 单靠「保 8 条」压不住一次几十万字符的工具结果——那种情况下最近几条本身就是大头。
     for keep in (_CONTEXT_KEEP_RECENT, 4, 2):
-        keep_from = max(1, len(msgs) - keep)
-        for i in range(1, keep_from):
+        keep_from = max(start_idx, len(msgs) - keep)
+        for i in range(start_idx, keep_from):
             if total <= CONTEXT_BUDGET:
                 break
             m = msgs[i]
@@ -962,6 +1146,19 @@ def enforce_context_budget(body, wire="openai"):
                 m["content"] = (c[:_CONTEXT_KEEP_CHARS] +
                                 f"\n…（原 {len(c)} 字符，已按上下文预算截断；需要时重新读取或重新执行）")
                 total -= was - _estimate_tokens(m["content"])
+            elif isinstance(c, list):
+                for part in c:
+                    if total <= CONTEXT_BUDGET:
+                        break
+                    if not isinstance(part, dict):
+                        continue
+                    for field in ("text", "content"):
+                        val = part.get(field)
+                        if isinstance(val, str) and len(val) > _CONTEXT_KEEP_CHARS:
+                            was = _estimate_tokens(val)
+                            part[field] = (val[:_CONTEXT_KEEP_CHARS] +
+                                           f"\n…（原 {len(val)} 字符，已按上下文预算截断；需要时重新读取或重新执行）")
+                            total -= was - _estimate_tokens(part[field])
         if total <= CONTEXT_BUDGET:
             break
     if total < before:

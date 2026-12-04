@@ -120,6 +120,26 @@ def validate_inputs(files: dict[str, bytes]) -> None:
     for name in required:
         if not files[name].strip():
             raise ValueError(f"empty required resource: {name}")
+    if any(n.startswith("prompts_v3/") for n in files):
+        for req_v3 in ("prompts_v3/tools.json", "prompts_v3/prompt_graph.json"):
+            if not files.get(req_v3, b"").strip():
+                raise ValueError(f"missing required v3 resource: {req_v3}")
+        if not json.loads(files["prompts_v3/tools.json"]):
+            raise ValueError("empty prompts_v3/tools.json")
+        v3_graph = json.loads(files["prompts_v3/prompt_graph.json"])
+        v3_refs = list(v3_graph.get("core") or [])
+        for mode_mods in (v3_graph.get("modes") or {}).values():
+            v3_refs.extend(mode_mods)
+        for mod in (v3_graph.get("modules") or []):
+            if isinstance(mod, dict):
+                v3_refs.extend(mod.get("files") or [])
+        for name in sorted(set(v3_refs)):
+            if not files.get(f"prompts_v3/{name}.txt", b"").strip():
+                raise ValueError(f"missing v3 graph resource: prompts_v3/{name}.txt")
+    if any(n.startswith("bundled_skills/") for n in files):
+        if not any(n.startswith("bundled_skills/") and n.count("/") == 2 and n.endswith("/SKILL.md") and b.strip()
+                   for n, b in files.items()):
+            raise ValueError("empty bundled_skills")
 
 
 def make_manifest(files: dict[str, bytes]) -> bytes:
@@ -129,13 +149,16 @@ def make_manifest(files: dict[str, bytes]) -> bytes:
                  for name, raw in files.items() if name.startswith("knowledge/"))
     hashes = {name: digest(raw) for name, raw in sorted(files.items())}
     version = digest(json.dumps(hashes, sort_keys=True).encode())
+    tools_v2 = len(json.loads(files["prompts/tools.json"]))
+    tools = len(json.loads(files["prompts_v3/tools.json"])) if "prompts_v3/tools.json" in files else tools_v2
+    bundled_skills = sum(1 for n in files if n.startswith("bundled_skills/") and n.count("/") == 2 and n.endswith("/SKILL.md"))
     manifest = {
         "schema": 1, "version": version,
         "source": "prompts: Devin-Desktop-0908/server + 0.14.31 v3 (server/prompts); knowledge: product/server/knowledge (26 domains); gateway zh_terms.json",
         "license": "MIT; original copyright and terms included in LICENSE",
         "files": hashes,
         "stats": {"resource_version": version, "files": len(files),
-                  "tools": len(json.loads(files["prompts/tools.json"])),
+                  "tools": tools, "tools_v2": tools_v2, "bundled_skills": bundled_skills,
                   "knowledge_chunks": chunks},
     }
     return (json.dumps(manifest, ensure_ascii=False, sort_keys=True, indent=2) + "\n").encode()

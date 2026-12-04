@@ -4,7 +4,13 @@
 Env: PROMPTS_DIR, KNOWLEDGE_DIR, UPSTREAM_BASE, UPSTREAM_KEY, UPSTREAM_MODEL, PORT.
 Run: python gateway.py   -> http://127.0.0.1:8787 ; client base_url = http://127.0.0.1:8787/v1
 """
+import gzip
+import io
+import ipaddress
 import os
+import re
+import threading
+from urllib.parse import urlsplit
 import httpx
 from fastapi import FastAPI, Request, Response, HTTPException
 from fastapi.responses import StreamingResponse, JSONResponse
@@ -35,7 +41,12 @@ HOST = os.environ.get("HOST", "127.0.0.1")
 app = FastAPI()
 
 from fastapi.middleware.cors import CORSMiddleware
-app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=False, allow_methods=["*"], allow_headers=["*"])
+_ALLOWED_ORIGIN_REGEX = r"^(tauri://localhost|https?://(tauri\.localhost|localhost|127\.0\.0\.1|\[::1\])(:\d+)?)$"
+_ALLOWED_ORIGIN_RE = re.compile(_ALLOWED_ORIGIN_REGEX)
+_MAX_BODY_BYTES = 32 * 1024 * 1024
+_MAX_MODEL_LIST_BYTES = 2 * 1024 * 1024
+_UPSTREAM_TIMEOUT = httpx.Timeout(connect=15.0, read=None, write=30.0, pool=10.0)
+app.add_middleware(CORSMiddleware, allow_origin_regex=_ALLOWED_ORIGIN_REGEX, allow_credentials=False, allow_methods=["*"], allow_headers=["*"])
 
 
 # MSE is installed as a pure ASGI middleware at the bottom of this file. It
@@ -84,7 +95,7 @@ def _resolve_route(model_name, headers):
         base = headers["x-ide-byo-base"].rstrip("/")
         if base.endswith("/models"):
             base = base[: -len("/models")]
-        if base and base != _self_base():
+        if base and not model_registry.is_gateway_url(base):
             key = _probe_key(base, headers.get("x-ide-byo-key") or "")
             if key:
                 proto = headers.get("x-ide-byo-proto") or "openai"
@@ -110,7 +121,7 @@ def _resolve_route(model_name, headers):
     # its own upstream — that is an infinite self-forward (gateway→gateway→…)
     # and would also hijack every gateway-native seed entry. Env fallback covers
     # those; real relays carry a different host and pass through unchanged.
-    if base == _self_base():
+    if model_registry.is_gateway_url(base):
         return wire, UPSTREAM_BASE.rstrip("/"), UPSTREAM_KEY, upstream_model
     base = _alias_loopback(base)
     try:
@@ -180,7 +191,35 @@ def _probe_key(base: str, byo_key: str) -> str:
                 return model_registry.resolve_upstream_key(item)
     except Exception:
         pass
-    return UPSTREAM_KEY
+    return ""
+
+
+def _is_blocked_metadata_host(host: str) -> bool:
+    h = (host or "").strip().lower()
+    if h == "169.254.169.254":
+        return True
+    try:
+        ip = ipaddress.ip_address(h)
+    except ValueError:
+        return False
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    return str(ip) in {"169.254.169.254", "fd00:ec2::254"} or (isinstance(ip, ipaddress.IPv4Address) and ip.is_link_local)
+
+
+def _validate_byo_base(base: str) -> str:
+    try:
+        parts = urlsplit(base)
+        port = parts.port
+    except ValueError:
+        raise ValueError("上游地址无效") from None
+    if parts.scheme not in {"http", "https"} or not parts.hostname or port == 0:
+        raise ValueError("上游地址必须是合法的 HTTP(S) URL")
+    if parts.username is not None or parts.password is not None or parts.query or parts.fragment:
+        raise ValueError("上游地址不能包含账号、查询参数或片段")
+    if _is_blocked_metadata_host(parts.hostname):
+        raise ValueError("禁止访问云元数据地址")
+    return base.rstrip("/")
 
 
 @app.get("/api/models")
@@ -196,12 +235,16 @@ async def _relay_model_list(request: Request):
     当前选中的那一条，客户端拿不到清单，界面上就成了「网关没问到这家」。
     """
     headers = request.headers
-    base = (headers.get("x-ide-byo-base") or "").rstrip("/")
+    base = (headers.get("x-ide-byo-base") or "").strip().rstrip("/")
     if not base:
         return None
     if base.endswith("/models"):
         base = base[: -len("/models")]
-    if base == _self_base():
+    try:
+        base = _validate_byo_base(base)
+    except ValueError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    if model_registry.is_gateway_url(base):
         # 地址填的就是网关本身：再问一次就是自己转发给自己，直接回本地清单。
         return None
     key = _probe_key(base, headers.get("x-ide-byo-key") or "")
@@ -209,16 +252,24 @@ async def _relay_model_list(request: Request):
         return JSONResponse({"error": "这个地址没有可用密钥，请先在「接口」里填写"}, status_code=400)
     url = base + "/models"
     try:
-        async with httpx.AsyncClient(timeout=20, trust_env=os.environ.get("GATEWAY_TRUST_ENV", "0") != "0") as client:
-            r = await client.get(url, headers={"Authorization": f"Bearer {key}", "Accept": "application/json"})
+        async with httpx.AsyncClient(timeout=20, follow_redirects=False,
+                                     trust_env=os.environ.get("GATEWAY_TRUST_ENV", "0") != "0") as client:
+            async with client.stream("GET", url, headers={"Authorization": f"Bearer {key}", "Accept": "application/json"}) as r:
+                status_code = r.status_code
+                media_type = r.headers.get("content-type") or "application/json"
+                data = bytearray()
+                async for chunk in r.aiter_bytes():
+                    if len(data) + len(chunk) > _MAX_MODEL_LIST_BYTES:
+                        return JSONResponse({"error": "上游模型列表超过大小限制"}, status_code=502)
+                    data.extend(chunk)
     except httpx.HTTPError as e:
         return JSONResponse({"error": f"连不上上游：{type(e).__name__}"}, status_code=502)
-    if r.status_code >= 400:
+    raw_bytes = bytes(data)
+    if status_code >= 400:
         # 原样转回状态码与正文：401/403 时界面要能提示「密钥不对」，而不是笼统的连不上。
-        return Response(content=r.content, status_code=r.status_code,
-                        media_type=r.headers.get("content-type") or "application/json")
+        return Response(content=raw_bytes, status_code=status_code, media_type=media_type)
     try:
-        payload = r.json()
+        payload = json.loads(raw_bytes.decode("utf-8"))
     except Exception:
         return JSONResponse({"error": "上游回来的不是 JSON"}, status_code=502)
     if isinstance(payload, dict) and isinstance(payload.get("data"), list):
@@ -328,15 +379,24 @@ def skill_body(name: str):
     hit = items.get(str(name or "").strip().lower())
     if not hit:
         raise HTTPException(404, f"没有名为「{name}」的技能")
-    path = Path(local_skills.BUNDLED_SKILLS_DIR) / hit["path"]
-    legacy = Path(local_skills._LEGACY_SKILLS_DIR) / hit["path"]
-    for candidate in (path, legacy):
-        try:
-            if candidate.is_file():
-                return {"name": hit["name"], "body": candidate.read_text(encoding="utf-8"),
-                        "path": str(candidate), "description": hit.get("description", "")}
-        except OSError:
-            continue
+    roots = {
+        "user": local_skills.SKILLS_DIR,
+        "user-legacy": local_skills._LEGACY_SKILLS_DIR,
+        "bundled": local_skills.BUNDLED_SKILLS_DIR,
+    }
+    root_str = roots.get(hit.get("source"))
+    if not root_str:
+        raise HTTPException(404, f"技能「{name}」的来源无效")
+    root = Path(root_str).resolve()
+    candidate = (root / str(hit.get("path") or "")).resolve()
+    if not candidate.is_relative_to(root):
+        raise HTTPException(403, "非法的技能路径")
+    try:
+        if candidate.is_file():
+            return {"name": hit["name"], "body": candidate.read_text(encoding="utf-8"),
+                    "path": str(candidate), "description": hit.get("description", "")}
+    except OSError:
+        pass
     raise HTTPException(404, f"技能「{name}」的正文文件不存在")
 
 @app.post("/api/ide/assemble")
@@ -351,9 +411,17 @@ async def ide_assemble(request: Request):
     # 0.14.31 forwards Content-Encoding:gzip inside the MSE header set even when
     # the inner body is plain JSON (e.g. "{}"). Trust the bytes, not the header.
     if raw[:2] == b"\x1f\x8b":
-        import gzip
-        raw = gzip.decompress(raw)
-    body = json.loads(raw.decode("utf-8"))
+        try:
+            with gzip.GzipFile(fileobj=io.BytesIO(raw)) as gz:
+                raw = gz.read(_MAX_BODY_BYTES + 1)
+        except Exception:
+            return JSONResponse({"error": "invalid gzip payload"}, status_code=400)
+        if len(raw) > _MAX_BODY_BYTES:
+            return JSONResponse({"error": "request body too large"}, status_code=413)
+    try:
+        body = json.loads(raw.decode("utf-8"))
+    except Exception:
+        return JSONResponse({"error": "invalid json payload"}, status_code=400)
     h = request.headers
     messages = body.get("messages") if isinstance(body, dict) else None
     if not isinstance(messages, list):
@@ -366,13 +434,19 @@ async def ide_assemble(request: Request):
             "tools": _client_tools() if h.get("x-ide-tools") else []}
 
 
-@app.get("/api/me")
-def me():
-    return local_admin.ADMIN
+async def _read_json_object(request: Request) -> dict:
+    try:
+        body = await request.json()
+    except Exception:
+        raise HTTPException(400, "请求体不是合法 JSON") from None
+    if not isinstance(body, dict):
+        raise HTTPException(400, "请求体必须是 JSON 对象")
+    return body
+
 
 @app.post("/v1/chat/completions")
 async def chat(request: Request):
-    body = await request.json(); h = request.headers
+    body = await _read_json_object(request); h = request.headers
     try:
         body = brain.enforce_context_budget(brain.prepare(body, h), "openai")
     except ValueError as e:
@@ -400,10 +474,15 @@ async def chat(request: Request):
         for k, v in P.extra_auth_headers(wire, key):
             auth[k] = v
     stream = bool(body.get("stream"))
-    client = httpx.AsyncClient(timeout=None, trust_env=os.environ.get('GATEWAY_TRUST_ENV','0')!='0')
+    client = httpx.AsyncClient(timeout=_UPSTREAM_TIMEOUT, trust_env=os.environ.get('GATEWAY_TRUST_ENV','0')!='0')
     req = client.build_request("POST", url, json=body, headers=auth)
     if not stream:
-        r = await client.send(req); await client.aclose()
+        try:
+            r = await client.send(req)
+        except httpx.HTTPError:
+            raise HTTPException(502, "模型服务连接失败，请检查 API 地址和网络") from None
+        finally:
+            await client.aclose()
         if wire != P.OPENAI and r.status_code == 200:
             try:
                 decoded = PN.decode_response(wire, r.json(), requested)
@@ -449,10 +528,22 @@ async def chat(request: Request):
                         try:
                             ev = json.loads(data)
                         except Exception: continue
-                        for out in decoder.push_event(ev):
+                        try:
+                            outs = decoder.push_event(ev)
+                        except ValueError as e:
+                            yield f"data: {json.dumps({'error': {'message': str(e), 'type': 'upstream_stream_error'}}, ensure_ascii=False)}\n\n".encode()
+                            yield b"data: [DONE]\n\n"
+                            return
+                        for out in outs:
                             yield f"data: {json.dumps(out, ensure_ascii=False)}\n\n".encode()
             if not decoder.complete:
-                for out in decoder._finish():
+                try:
+                    outs = decoder._finish()
+                except ValueError as e:
+                    yield f"data: {json.dumps({'error': {'message': str(e), 'type': 'upstream_stream_error'}}, ensure_ascii=False)}\n\n".encode()
+                    yield b"data: [DONE]\n\n"
+                    return
+                for out in outs:
                     yield f"data: {json.dumps(out, ensure_ascii=False)}\n\n".encode()
             yield b"data: [DONE]\n\n"
         finally:
@@ -461,7 +552,7 @@ async def chat(request: Request):
 
 @app.post("/v1/responses")
 async def responses(request: Request):
-    body = await request.json(); h = request.headers
+    body = await _read_json_object(request); h = request.headers
     try:
         body = brain.enforce_context_budget(brain.prepare_responses(body, h), "responses")
     except ValueError as e:
@@ -474,7 +565,9 @@ async def responses(request: Request):
             raise HTTPException(400, "请求协议与模型配置不一致，请检查模型协议设置")
     else:
         base, key = _upstream(h)
-    client = httpx.AsyncClient(timeout=None, trust_env=os.environ.get('GATEWAY_TRUST_ENV','0')!='0')
+    if not key:
+        raise HTTPException(400, f"模型「{body.get('model') or ''}」没有可用的密钥：先在「模型」里给它填一个 API Key")
+    client = httpx.AsyncClient(timeout=_UPSTREAM_TIMEOUT, trust_env=os.environ.get('GATEWAY_TRUST_ENV','0')!='0')
     req = client.build_request("POST", P.endpoint_url(P.XAI, base), json=body,
         headers={"Authorization": f"Bearer {key}", "Content-Type":"application/json"})
     return await _relay_native(client, req, bool(body.get("stream")))
@@ -482,7 +575,7 @@ async def responses(request: Request):
 
 @app.post("/v1/messages")
 async def messages(request: Request):
-    body = await request.json(); h = request.headers
+    body = await _read_json_object(request); h = request.headers
     try:
         body = brain.enforce_context_budget(brain.prepare_anthropic(body, h), "anthropic")
     except ValueError as e:
@@ -495,7 +588,9 @@ async def messages(request: Request):
             raise HTTPException(400, "请求协议与模型配置不一致，请检查模型协议设置")
     else:
         base, key = _upstream(h)
-    client = httpx.AsyncClient(timeout=None, trust_env=os.environ.get('GATEWAY_TRUST_ENV','0')!='0')
+    if not key:
+        raise HTTPException(400, f"模型「{body.get('model') or ''}」没有可用的密钥：先在「模型」里给它填一个 API Key")
+    client = httpx.AsyncClient(timeout=_UPSTREAM_TIMEOUT, trust_env=os.environ.get('GATEWAY_TRUST_ENV','0')!='0')
     req = client.build_request("POST", P.endpoint_url(P.ANTHROPIC, base), json=body,
         headers={"x-api-key": key, "anthropic-version": "2023-06-01", "Content-Type": "application/json"})
     return await _relay_native(client, req, bool(body.get("stream")))
@@ -549,20 +644,23 @@ class _CaptureMiddleware:
         target = os.environ.get("OPENLUMIND_CAPTURE", "").strip()
         self.path = "" if not target else ("/data/capture.jsonl" if target == "1" else target)
         self.all = os.environ.get("OPENLUMIND_CAPTURE_ALL", "") not in ("", "0")
+        self._lock = threading.Lock()
 
     def _write(self, record):
         try:
-            with open(self.path, "a", encoding="utf-8") as fh:
-                fh.write(json.dumps(record, ensure_ascii=False) + "\n")
+            line = json.dumps(record, ensure_ascii=False) + "\n"
+            with self._lock:
+                fd = os.open(self.path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+                with os.fdopen(fd, "a", encoding="utf-8") as fh:
+                    fh.write(line)
         except Exception:
             pass  # capture must never break a request
 
     @classmethod
     def _scrub(cls, text):
-        import re
         # JSON named secrets first (they carry the semantic), then bare tokens
         # ("sk-live-…", "xai-…", "gsk_…") that leak through headers or prose.
-        text = re.sub(r'"?(apiKey|upstreamKey|token|secret)"?\s*[:=]\s*"[^"]*"',
+        text = re.sub(r'"?(apiKey|api_key|upstreamKey|token|secret)"?\s*[:=]\s*"[^"]*"',
                       r'"\1":"<redacted>"', text)
         text = re.sub(r"\b(?:sk|xai|gsk|pk|api)[-_][A-Za-z0-9_-]{6,}", "<key>", text)
         return text
@@ -574,12 +672,21 @@ class _CaptureMiddleware:
         # 转发协议把供应商鉴权头放在 JSON 正文里，不能依赖正则识别各家的密钥形状。
         if path == '/api/byo/relay-fetch' or (not self.all and path in ("/health",)):
             return await self.app(scope, receive, send)
-        chunks, more = [], True
+        chunks, total_len, more = [], 0, True
         while more:
             msg = await receive()
             if msg["type"] == "http.disconnect":
                 return
-            chunks.append(msg.get("body", b""))
+            chunk = msg.get("body", b"")
+            total_len += len(chunk)
+            if total_len > _MAX_BODY_BYTES:
+                err_body = json.dumps({"error": "request body too large"}).encode()
+                await send({"type": "http.response.start", "status": 413,
+                            "headers": [(b"content-type", b"application/json"),
+                                        (b"content-length", str(len(err_body)).encode())]})
+                await send({"type": "http.response.body", "body": err_body})
+                return
+            chunks.append(chunk)
             more = msg.get("more_body", False)
         body = b"".join(chunks)
         state = {"status": 0, "ctype": ""}
@@ -589,7 +696,7 @@ class _CaptureMiddleware:
                 state["status"] = message.get("status", 0)
                 for k, v in message.get("headers", []):
                     if k.lower() == b"content-type":
-                        state["ctype"] = v.decode(errors="replace")
+                        state["ctype"] = v.decode("latin-1")
             await send(message)
 
         replayed = False
@@ -615,7 +722,7 @@ class _CaptureMiddleware:
         try:
             await self.app(scope, replay, send_wrapper)
         finally:
-            incoming = {k.decode().lower(): v.decode(errors="replace")
+            incoming = {k.decode("latin-1").lower(): v.decode("latin-1")
                         for k, v in scope.get("headers", [])}
             heads = {k: incoming[k] for k in self.KEEP_HEADERS if k in incoming}
             heads.update({k: "<redacted>" for k in self.REDACT_HEADERS if k in incoming})
@@ -639,15 +746,18 @@ class _CaptureMiddleware:
 # MSE 中间件在 CORSMiddleware 之外自己写响应头；WKWebView 里 tauri://localhost 是
 # 一个真实的 origin，缺 ACAO 时 fetch 直接 reject 成 "Load failed"（实测：服务端
 # 明明 200，客户端四个遥测请求全挂 → worklog 队列因此永远不提交）。所有经 MSE 出的
-# 响应都必须自带 CORS 头。
-MSE_CORS_HEADERS = [
-    (b"access-control-allow-origin", b"*"),
-    (b"access-control-allow-methods", b"GET, POST, PUT, DELETE, PATCH, OPTIONS"),
-    (b"access-control-allow-headers", b"*"),
-    (b"access-control-expose-headers", b"*"),
-    (b"access-control-allow-private-network", b"true"),
-    (b"vary", b"origin"),
-]
+# 响应都必须自带 CORS 头，但仅限本机/Tauri 来源，绝不放行任意网页。
+def _mse_cors_headers(origin: str = "") -> list[tuple[bytes, bytes]]:
+    out = [(b"vary", b"origin")]
+    if origin and _ALLOWED_ORIGIN_RE.match(origin):
+        out.extend([
+            (b"access-control-allow-origin", origin.encode("latin-1")),
+            (b"access-control-allow-methods", b"GET, POST, PUT, DELETE, PATCH, OPTIONS"),
+            (b"access-control-allow-headers", b"*"),
+            (b"access-control-expose-headers", b"*"),
+            (b"access-control-allow-private-network", b"true"),
+        ])
+    return out
 
 
 class _MSEMiddleware:
@@ -658,18 +768,29 @@ class _MSEMiddleware:
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
-        headers = {k.decode().lower(): v.decode() for k, v in scope.get("headers", [])}
+        headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers", [])}
         if "x-mse-sid" not in headers:
             return await self.app(scope, receive, send)
+        cors_headers = _mse_cors_headers(headers.get("origin", ""))
 
         # collect raw request body
         chunks = []
+        total_len = 0
         more = True
         while more:
             msg = await receive()
             if msg["type"] == "http.disconnect":
                 return
-            chunks.append(msg.get("body", b""))
+            chunk = msg.get("body", b"")
+            total_len += len(chunk)
+            if total_len > _MAX_BODY_BYTES:
+                err_body = json.dumps({"error": "request body too large"}).encode()
+                await send({"type": "http.response.start", "status": 413,
+                            "headers": [(b"content-type", b"application/json"),
+                                        (b"content-length", str(len(err_body)).encode())] + cors_headers})
+                await send({"type": "http.response.body", "body": err_body})
+                return
+            chunks.append(chunk)
             more = msg.get("more_body", False)
         raw = b"".join(chunks)
         path = scope.get("path", "")
@@ -680,14 +801,14 @@ class _MSEMiddleware:
             body = json.dumps({"error": "mse", "detail": str(e)}).encode()
             await send({"type": "http.response.start", "status": 400,
                         "headers": [(b"content-type", b"application/json"),
-                                    (b"content-length", str(len(body)).encode())]})
+                                    (b"content-length", str(len(body)).encode())] + cors_headers})
             await send({"type": "http.response.body", "body": body})
             return
 
         new_headers = [(k, v) for k, v in scope.get("headers", [])
                        if k.lower() not in (b"content-length", b"content-type")]
         for name, value in (inner.get("h") or {}).items():
-            new_headers.append((name.lower().encode(), str(value).encode()))
+            new_headers.append((name.lower().encode("latin-1"), str(value).encode("latin-1")))
         body = json.dumps(inner.get("b") if inner.get("b") is not None else {}, ensure_ascii=False).encode()
         new_headers.append((b"content-type", b"application/json"))
         new_headers.append((b"content-length", str(len(body)).encode()))
@@ -710,6 +831,7 @@ class _MSEMiddleware:
         response_chunks = []
         start_msg = None
         sse_started = False
+        seal_stream = bool(ctx.get("seal_stream", True))
         sse_frame = 0
         sse_buf = b""
         def split_event(buf):
@@ -729,17 +851,21 @@ class _MSEMiddleware:
             nonlocal start_msg, sse_started, sse_buf
             if message["type"] == "http.response.start":
                 start_msg = message
-                rh = {k.decode().lower(): v.decode() for k, v in message.get("headers", [])}
+                rh = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in message.get("headers", [])}
                 if rh.get("content-type", "").startswith("text/event-stream"):
                     out_headers = [(b"content-type", b"text/event-stream"),
-                                   (b"x-mse-stream", b"1"),
-                                   (b"x-mse-sid", ctx["sid"].encode()),
-                                   (b"x-mse-seq", str(ctx["seq"]).encode())] + MSE_CORS_HEADERS
+                                   (b"x-mse-stream", b"1" if seal_stream else b"0"),
+                                   (b"x-mse-sid", ctx["sid"].encode("latin-1")),
+                                   (b"x-mse-seq", str(ctx["seq"]).encode("latin-1"))] + cors_headers
                     await send({"type": "http.response.start", "status": message.get("status", 200), "headers": out_headers})
                     sse_started = True
             elif message["type"] == "http.response.body":
                 chunk = message.get("body", b"")
                 if sse_started:
+                    if not seal_stream:
+                        if chunk:
+                            await send({"type": "http.response.body", "body": chunk, "more_body": True})
+                        return
                     sse_buf += chunk
                     while True:
                         cut = split_event(sse_buf)
@@ -752,11 +878,14 @@ class _MSEMiddleware:
         if start_msg is None:
             return
         if sse_started:
+            if not seal_stream:
+                await send({"type": "http.response.body", "body": b"", "more_body": False})
+                return
             if sse_buf:
                 await emit_sse_block(sse_buf)
             await send({"type": "http.response.body", "body": mse_server.seal_sse_eos(ctx, sse_frame), "more_body": False})
             return
-        response_headers = {k.decode().lower(): v.decode() for k, v in start_msg.get("headers", [])}
+        response_headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in start_msg.get("headers", [])}
         ct = response_headers.get("content-type", "")
         status = start_msg.get("status", 200)
         resp_body = b"".join(response_chunks)
@@ -769,17 +898,17 @@ class _MSEMiddleware:
         # 客户端读错误体走的是 read_ai_error_body（from_utf8_lossy，不解密），所以错误
         # 体必须是明文；错误文案里没有密钥，不封也不泄露。
         if status >= 400:
-            out_headers = [(b"content-type", (ct or "application/json").encode()),
+            out_headers = [(b"content-type", (ct or "application/json").encode("latin-1")),
                            (b"cache-control", b"no-store"),
-                           (b"content-length", str(len(resp_body)).encode())] + MSE_CORS_HEADERS
+                           (b"content-length", str(len(resp_body)).encode("latin-1"))] + cors_headers
             await send({"type": "http.response.start", "status": status, "headers": out_headers})
             await send({"type": "http.response.body", "body": resp_body})
             return
         status, media, sealed, extra = mse_server.seal_response(ctx, status, ct, resp_body)
-        out_headers = [(b"content-type", media.encode()),
-                       (b"cache-control", b"no-store")] + MSE_CORS_HEADERS
+        out_headers = [(b"content-type", media.encode("latin-1")),
+                       (b"cache-control", b"no-store")] + cors_headers
         for k, v in extra.items():
-            out_headers.append((k.encode(), str(v).encode()))
+            out_headers.append((k.encode("latin-1"), str(v).encode("latin-1")))
         await send({"type": "http.response.start", "status": status, "headers": out_headers})
         await send({"type": "http.response.body", "body": sealed})
 

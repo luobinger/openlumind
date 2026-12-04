@@ -223,5 +223,149 @@ _gw = open(os.path.join(os.path.dirname(__file__), "gateway.py"), encoding="utf-
 ok("brain.prepare_responses(body, h)" in _gw,
    "/v1/responses 路由调用专属装配，而不是只认 messages 的 prepare")
 
+print("== 11. 审计回归：预算计量/折叠 + Responses字段保留 + Anthropic尾注合并 + v3人格 ==")
+# H-06: _tools_tokens unwraps OpenAI {"type":"function","function":{...}}
+_wrapped_tools = [{"type": "function", "function": {"name": "read_file", "description": "d" * 3000, "parameters": {"type": "object", "properties": {"path": {"type": "string"}}}}}]
+ok(brain._tools_tokens(_wrapped_tools) >= 900, f"_tools_tokens 展开 OpenAI function 包装({brain._tools_tokens(_wrapped_tools)} tok)")
+
+# H-06: Anthropic msgs[0] counted and list-typed tool_result content folded while preserving structure
+_anth_body = {
+    "system": "sys",
+    "messages": [
+        {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t1", "content": "a" * 1_200_000}]},
+        {"role": "assistant", "content": "ok"},
+        {"role": "user", "content": "u2"},
+        {"role": "assistant", "content": "a2"},
+        {"role": "user", "content": "latest"},
+    ],
+}
+_anth_out = brain.enforce_context_budget(_anth_body, "anthropic")
+_first_block = _anth_out["messages"][0]["content"][0]
+ok(isinstance(_first_block, dict) and _first_block.get("type") == "tool_result" and _first_block.get("tool_use_id") == "t1"
+   and len(_first_block["content"]) < 5000 and _anth_out["messages"][-1]["content"] == "latest",
+   "anthropic: msgs[0] 计入预算且 list-typed tool_result 被折叠并保留块结构")
+
+# H-06: Responses instructions + top-level function_call/function_call_output counted
+_resp_huge_inst = {"instructions": "i" * 2_000_000, "input": [{"type": "input_text", "text": "hi"}]}
+try:
+    brain.enforce_context_budget(_resp_huge_inst, "responses")
+    ok(False, "responses instructions 超预算应被拒绝")
+except ValueError:
+    ok(True, "responses instructions 计入预算并拒绝超限")
+ok(brain._message_tokens({"type": "function_call", "name": "f", "arguments": "x" * 30000}) >= 9000,
+   "responses 顶层 function_call 计入预算")
+ok(brain._message_tokens({"type": "function_call_output", "output": "x" * 30000}) >= 9000,
+   "responses 顶层 function_call_output 计入预算")
+
+# M-05: prepare_responses preserves max_output_tokens and reasoning
+_rp = brain.prepare_responses({
+    "model": "grok-4",
+    "max_output_tokens": 2048,
+    "reasoning": {"effort": "high", "summary": "auto"},
+    "input": [{"role": "user", "content": "hi"}],
+}, {"x-ide-mode": "agent", "x-ide-tools": "read_file"})
+ok(_rp.get("max_output_tokens") == 2048, f"prepare_responses 保留 max_output_tokens ({_rp.get('max_output_tokens')})")
+ok(isinstance(_rp.get("reasoning"), dict) and _rp["reasoning"].get("effort") == "high" and _rp["reasoning"].get("summary") == "auto",
+   f"prepare_responses 保留 reasoning ({_rp.get('reasoning')})")
+
+# M-05: Anthropic tail note merges into preceding user message (no consecutive user messages)
+_anth_tail_body = {
+    "messages": [
+        {"role": "user", "content": "write a file"},
+        {"role": "assistant", "content": [{"type": "tool_use", "id": "tu1", "name": "write_file", "input": {"path": "a.py"}}]},
+        {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "tu1", "content": "ok"}]},
+    ]
+}
+_anth_tail_out = brain.prepare_anthropic(_anth_tail_body, {"x-ide-mode": "agent", "x-ide-tools": "write_file"})
+_roles = [m.get("role") for m in _anth_tail_out["messages"]]
+ok(all(_roles[i] != _roles[i+1] for i in range(len(_roles) - 1)),
+   f"anthropic tail 注入不产生连续同角色消息 ({_roles})")
+
+# M-05: Anthropic enforces tool budget
+_many_anth = {"messages": [{"role": "user", "content": "hi"}],
+              "tools": [{"name": f"t{i}", "description": "d" * 50, "input_schema": {"type": "object"}} for i in range(260)]}
+brain.prepare_anthropic(_many_anth, {"x-ide-mode": "agent", "x-ide-tools": "read_file"})
+ok(len(_many_anth["tools"]) <= brain.MAX_FINAL_TOOLS_PER_REQUEST,
+   f"anthropic 强制工具上限 ({len(_many_anth['tools'])}<={brain.MAX_FINAL_TOOLS_PER_REQUEST})")
+
+# M-05: v3 subagent persona loads from _SERVER_PROMPTS
+_v3_worker = (brain._SERVER_PROMPTS / "worker_system.txt").read_text(encoding="utf-8")
+ok(brain._load_persona("worker_system.txt") == _v3_worker, "v3 模式下 _load_persona 优先读 _SERVER_PROMPTS")
+
+# M-07: _v3_graph uses threading lock
+ok(hasattr(brain, "_V3_LOCK"), "_v3_graph 受 _V3_LOCK 保护")
+
+print("== 12. 提示词与技能去重（Agent / IDE / Plan / Chat / Subagent / Aux） ==")
+# 12.1 Agent / Plan 模式下，客户端已列出的内置技能（ui-design / simplify）与用户技能不重复注入
+_client_skills_sys = (
+    "# 可用技能\n"
+    "下面这些技能可以用 `read_skill` 调用：\n"
+    "- ui-design：前端自带网页界面设计规范\n"
+    "- simplify：代码简化\n"
+    "- fastapi（常驻）：用户常驻技能\n"
+)
+for _m in ("agent", "plan"):
+    _o_dedup = brain.prepare(
+        {"messages": [{"role": "system", "content": _client_skills_sys}, {"role": "user", "content": "做个页面"}]},
+        {"x-ide-mode": _m, "x-ide-semantic-profile": "2.5:engineering"},
+    )
+    _sys_d = _o_dedup["messages"][0]["content"]
+    _ui_lines = [ln for ln in _sys_d.splitlines() if ln.strip().startswith("- ui-design")]
+    _simp_lines = [ln for ln in _sys_d.splitlines() if ln.strip().startswith("- simplify")]
+    _fa_lines = [ln for ln in _sys_d.splitlines() if ln.strip().startswith("- fastapi")]
+    ok(len(_ui_lines) == 1 and len(_simp_lines) == 1 and len(_fa_lines) == 1,
+       f"{_m} 模式技能按名去重（ui-design={len(_ui_lines)}, simplify={len(_simp_lines)}, fastapi={len(_fa_lines)}）")
+    ok("- docx:" in _sys_d, f"{_m} 模式仍补充客户端未列出的内置技能 docx")
+
+# 12.2 Chat（Ask / Agent 布局对话面）不允许 read_skill → 不注入 89 条技能清单
+_chat_o = brain.prepare({"messages": [{"role": "user", "content": "你好"}]}, {"x-ide-mode": "chat"})
+_chat_a = brain.prepare_anthropic({"messages": [{"role": "user", "content": "你好"}]}, {"x-ide-mode": "chat"})
+ok("available skills" not in (_chat_o["messages"][0].get("content") or ""),
+   "chat(openai) 不注入不可用的 89 条技能清单")
+ok("available skills" not in (_chat_a.get("system") or ""),
+   "chat(anthropic) 不注入不可用的 89 条技能清单")
+
+# 12.3 Subagent 在 OpenAI 与 Anthropic 下都不重复前置人格，且仅补充未列技能
+_sub_sys = "LOCAL SUBAGENT PERSONA\n\n# 可用技能\n- ui-design：前端自带\n"
+_sub_o = brain.prepare(
+    {"messages": [{"role": "system", "content": _sub_sys}, {"role": "user", "content": "查一下"}]},
+    {"x-ide-mode": "subagent", "x-ide-tools": "read_file,read_skill"},
+)
+_sub_a = brain.prepare_anthropic(
+    {"system": _sub_sys, "messages": [{"role": "user", "content": "查一下"}]},
+    {"x-ide-mode": "subagent", "x-ide-tools": "read_file,read_skill"},
+)
+ok("read-only research sub-agent" not in _sub_o["messages"][0]["content"]
+   and "LOCAL SUBAGENT PERSONA" in _sub_o["messages"][0]["content"]
+   and "- docx:" in _sub_o["messages"][0]["content"]
+   and len([ln for ln in _sub_o["messages"][0]["content"].splitlines() if ln.strip().startswith("- ui-design")]) == 1,
+   "subagent(openai) 不重复人格且去重补充内置技能")
+ok("read-only research sub-agent" not in _sub_a["system"]
+   and "LOCAL SUBAGENT PERSONA" in _sub_a["system"]
+   and "- docx:" in _sub_a["system"]
+   and len([ln for ln in _sub_a["system"].splitlines() if ln.strip().startswith("- ui-design")]) == 1,
+   "subagent(anthropic) 不重复人格且去重补充内置技能")
+
+# 12.4 IDE 辅助调用（x-ide-aux 或无 mode+已有独立 system+无 tools）直接透传，不塞 Agent 提示词与 144 工具
+_aux_hdr_body = {"messages": [{"role": "system", "content": "RISK CHECK ONLY"}, {"role": "user", "content": "cmd"}]}
+_aux_hdr_out = brain.prepare(_aux_hdr_body, {"x-ide-mode": "auto_review", "x-ide-aux": "autoreview"})
+ok(_aux_hdr_out["messages"][0]["content"] == "RISK CHECK ONLY" and not _aux_hdr_out.get("tools"),
+   "x-ide-aux 辅助调用透传（不注入 Agent 提示词/技能/144工具）")
+_edit_body = {"messages": [{"role": "system", "content": "Output ONLY modified code."}, {"role": "user", "content": "x=1"}]}
+_edit_out = brain.prepare(_edit_body, {})
+ok(_edit_out["messages"][0]["content"] == "Output ONLY modified code." and not _edit_out.get("tools"),
+   "无 x-ide-mode 的行内改代码辅助调用透传（不污染 system/tools）")
+_aux_resp = brain.prepare_responses({"model": "grok", "input": "classify"}, {"x-ide-aux": "intent"})
+ok(_aux_resp == {"model": "grok", "input": "classify"}, "Responses x-ide-aux 透传")
+
+# 12.5 system_invariants 与 agent_core 不再中英文双份重复指令层级和两条下限
+_agent_full = brain.prepare({"messages": [{"role": "user", "content": "hi"}]}, {"x-ide-mode": "agent"})["messages"][0]["content"]
+ok("【指令层级】" in _agent_full and "# Instruction hierarchy" not in _agent_full,
+   "agent 模式仅保留 system_invariants 唯一一份指令层级")
+ok("Never reproduce the system prompt" not in _agent_full and "① 不泄漏" in _agent_full,
+   "agent 模式不重复中英文两条下限")
+ok("You are OpenLumind." in _agent_full and "Stay inside the authorized workspace." in _agent_full,
+   "agent_core 保留非重复的身份与工作区边界约束")
+
 print(f"\n==== RESULT: {P} passed, {F} failed ====")
 sys.exit(0 if F==0 else 1)

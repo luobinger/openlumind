@@ -103,3 +103,22 @@ class XaiResponsesDecoder:
                 },
             })
         return out
+
+    def _finish(self):
+        if self.complete:
+            return []
+        self.complete = True
+        reason = "tool_calls" if self.saw_tool_call else "stop"
+        return [
+            _finish_chunk(reason),
+            {
+                "object": "chat.completion.chunk",
+                "choices": [],
+                "usage": {
+                    "prompt_tokens": self.input_tokens,
+                    "completion_tokens": self.output_tokens,
+                    "prompt_tokens_details": {"cached_tokens": self.cache_read},
+                    "completion_tokens_details": {"reasoning_tokens": self.reasoning_tokens},
+                },
+            },
+        ]

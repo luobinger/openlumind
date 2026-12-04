@@ -8,7 +8,7 @@ import os
 import re
 from pathlib import Path
 
-APPDATA = os.path.expanduser("~/Library/Application Support/ai.openlumind")
+APPDATA = os.environ.get("OPENLUMIND_APPDATA") or os.path.expanduser("~/Library/Application Support/ai.openlumind")
 # 技能库的落点必须和 Rust 的 skills_root() 是同一个目录：mcp.rs 里 skills_root() =
 # app_dir()/skills，而 app_dir() = ~/.openlumind（APP_DIR_NAME）。这里以前读
 # Application Support/ai.openlumind/custom-skills —— 实测本机上那个目录从来不存在，
@@ -90,10 +90,11 @@ def parse_skill(text: str, path: str):
 
 def _parse(path, rel, prefix):
     try:
-        s = parse_skill(open(path, encoding="utf-8").read(), rel)
+        with open(path, encoding="utf-8") as fh:
+            s = parse_skill(fh.read(), rel)
     except Exception as e:
         return {"id": f"{prefix}:{rel}", "name": "unreadable", "description": str(e)[:200],
-                "allowedTools": [], "path": path, "bodyChars": 0, "source": prefix}
+                "allowedTools": [], "path": rel, "bodyChars": 0, "source": prefix}
     s["id"] = f"{prefix}:{rel}"
     s["source"] = prefix
     return s

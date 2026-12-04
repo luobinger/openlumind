@@ -23,6 +23,7 @@ import threading
 import time
 
 _SINK_LOCK = threading.Lock()
+_MAX_SINK_BYTES = 10 * 1024 * 1024
 
 
 async def _json(req):
@@ -52,6 +53,11 @@ def _sink(name, payload) -> bool:
         path = os.path.join(out_dir, name + ".jsonl")
         line = json.dumps({"ts": int(time.time() * 1000), **payload}, ensure_ascii=False)
         with _SINK_LOCK:
+            try:
+                if os.path.exists(path) and os.path.getsize(path) >= _MAX_SINK_BYTES:
+                    os.replace(path, path + ".1")
+            except OSError:
+                pass
             # 默认 umask 会给出 0644；遥测里有工作区路径和请求摘要，按 0600 落盘。
             # 文件已存在时 os.open 不会改它的权限，启动时的 data_permissions 负责迁移。
             fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
@@ -131,15 +137,21 @@ def install(app):
 
     @r.delete("/api/custom-models/{model_id:path}")
     async def custom_models_delete(model_id: str):
-        model_registry.remove_model(model_id)
-        return {"ok": True, "data": model_registry.redacted_list()}
+        try:
+            model_registry.remove_model(model_id)
+            return {"ok": True, "data": model_registry.redacted_list()}
+        except ValueError as e:
+            return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
+        except Exception as e:
+            return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
 
     # ---- provider key (expose local upstream key/base to client if asked) ----
     @r.get("/api/ide-key")
     def ide_key():
         m = model_registry.redact(model_registry.active_model())
+        port = os.environ.get("PORT", "8787")
         return {"key": m.get("apiKey"),
-                "base": "http://127.0.0.1:8787" if os.environ.get("OPENLUMIND_MANAGED_RUNTIME") == "1" else os.environ.get("UPSTREAM_BASE", ""),
+                "base": f"http://127.0.0.1:{port}" if os.environ.get("OPENLUMIND_MANAGED_RUNTIME") == "1" else os.environ.get("UPSTREAM_BASE", ""),
                 "model": m.get("name", ""), "local": True}
 
     # ---- usage / billing (all zero; no payment) ----
