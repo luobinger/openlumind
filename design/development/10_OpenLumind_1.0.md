@@ -43,9 +43,9 @@ v1.0.0 是完整对齐 0.14.31、复刻完成度约 90% 的版本，界面与图
 
 ## 基线
 
-分支留在 `feat/local-client-runtime`，不合并 `main`（用户明确要求）。开发历史只留本地，不推远端；对外发布走独立快照。
+交付基线是 `main`，开发线 `dev` 已快进合入并推送到 `origin/main`；2026-12-04 起本地 `main` / `dev` / 两个远端分支尖端同为 `5b7365d`。旧的「留在 `feat/local-client-runtime` 不合并 main」已作废，那是 2026-12-01 的阶段性要求。
 
-当前工作区的 git 尖端以 `git log` 为准；不要沿用旧文档里写死的提交号。装好的 `~/Applications/OpenLumind.app` 是 v1.0.0 完整基线（当前为切换前回滚的完整包 `michael-ide` sha `dfbf7ade…`，界面与图2一致）；`product/app/target/release/bundle/macos/OpenLumind.app` 是 2026-12-03 用修正后的 `install_app.sh build` 重新打的完整基线包，未覆盖安装。两者界面与功能一致。
+当前工作区的 git 尖端以 `git log` 为准；不要沿用旧文档里写死的提交号。装好的 `~/Applications/OpenLumind.app` 是 v1.0.0 完整基线（最新 `michael-ide` sha `8721a64e…`，含关闭主窗口隐藏到后台与 ACL 修复，界面与图2一致），与 `main` 尖端同源。更早的 `dfbf7ade…` 是 2026-12-03 界面基线校正时的回滚包，已不再是在用版本。
 
 ## 怎么打这个包
 
@@ -96,7 +96,7 @@ v1.0.0 是完整对齐 0.14.31、复刻完成度约 90% 的版本，界面与图
 ## 顺序
 
 1. 把本文打成标签 `openlumind-baseline`。运行时已经在 `5336954`，不再单独提交。
-2. `install_app.sh build` 打出源码前端加壳加随包网关的包。不跑 `build_source_frontend.sh`（旧界面预览）。
+2. `install_app.sh build` 从固定快照打出完整前端 + 壳 + 随包网关的包。不跑 `build_source_frontend.sh`（旧界面预览），不用 `source-release` 极简前端替换正式包。
 3. 按五步做进现在这个包的壳和网关，做完一步再做下一步。对照的就是 `~/Applications/OpenLumind.app`，不编 `product/app/src`，也不在界面打包文件上再打补丁。
-4. 五步都过，`version` 为 `1.0.0`（2026-12-02 已改）。默认安装为 `source-release` 源码前端 + 壳 + 随包网关。
-5. 再把这条分支合进 `main`（`main` 是祖先，可快进）。
+4. 五步都过，`version` 为 `1.0.0`（2026-12-02 已改）。
+5. 再把这条分支合进 `main`（`main` 是祖先，可快进）。**此步已于 2026-12-04 完成**：`dev` 快进合入 `main` 并推送 `origin/main` / `origin/dev`，同为 `5b7365d`；已装包与 `main` 同源。

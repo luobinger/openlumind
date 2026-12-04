@@ -1,6 +1,6 @@
 # MANIFEST — 全量文件清单（自动生成，勿手改）
 
-> 生成 2026-12-04T08:46:29 · git 跟踪 **3471** 个文件 · 未跟踪/在办 **0** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
+> 生成 2026-12-04T10:08:41 · git 跟踪 **3471** 个文件 · 未跟踪/在办 **1** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
 
 
 ## A. 按目录分组（git 跟踪文件数 / 体量）
@@ -12,9 +12,9 @@
 | `.playwright-cli` | 24 | 18 KiB |
 | `design/README.md` | 1 | 1 KiB |
 | `design/architecture` | 11 | 71 KiB |
-| `design/development` | 12 | 73 KiB |
+| `design/development` | 12 | 74 KiB |
 | `design/ops` | 3 | 8 KiB |
-| `design/status` | 51 | 7288 KiB |
+| `design/status` | 51 | 7291 KiB |
 | `product/.dockerignore` | 1 | 0 KiB |
 | `product/README.md` | 1 | 1 KiB |
 | `product/app` | 991 | 30182 KiB |
@@ -145,7 +145,7 @@
 ### INDEX.md/  (1 files)
 
 ```
-     3895  INDEX.md
+     4393  INDEX.md
 ```
 
 ### MANIFEST.md/  (1 files)
@@ -175,7 +175,7 @@
 ### design/  (78 files)
 
 ```
-     1197  design/README.md
+     1194  design/README.md
     17281  design/architecture/OpenLumind客户端本地化与联网搜索执行方案.md
       780  design/architecture/OpenLumind浏览器桥.md
      6600  design/architecture/OpenLumind自定义模型模块设计.md
@@ -192,11 +192,11 @@
      6664  design/development/03_本地网关与模型控制面.md
      6369  design/development/04_提示词工具知识注入.md
      8652  design/development/05_客户端执行面与浏览器桥.md
-     5844  design/development/06_测试守卫与验收.md
+     6038  design/development/06_测试守卫与验收.md
      2751  design/development/07_分支提交与交付流程.md
      7193  design/development/08_安全边界与凭据.md
      4467  design/development/09_补丁迁移与开发路线.md
-    12004  design/development/10_OpenLumind_1.0.md
+    12235  design/development/10_OpenLumind_1.0.md
      3036  design/development/11_开发期快速迭代_提案.md
      4736  design/development/README.md
      2460  design/ops/OpenLumind本地化运行手册.md
@@ -249,8 +249,8 @@
      3636  design/status/session_log_2026-12-03_界面基线校正.md
      9771  design/status/session_log_2026-12-03_装包验收.md
     10659  design/status/window_acceptance_2026-12-01.md
-    42848  design/status/复刻进度总览.md
-     6940  design/status/构建与运行状态.md
+    43061  design/status/复刻进度总览.md
+     9422  design/status/构建与运行状态.md
     41200  design/status/模块缺口_状态与验证.md
      5067  design/status/运行态V3验证.md
 ```
@@ -3633,4 +3633,5 @@
 ## D. 未跟踪 / 在办（工作区存在但未版本化）
 
 ```
+     7034  design/status/session_log_2026-12-04_关闭到后台.md
 ```
