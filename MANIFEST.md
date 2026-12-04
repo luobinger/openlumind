@@ -1,6 +1,6 @@
 # MANIFEST — 全量文件清单（自动生成，勿手改）
 
-> 生成 2026-12-04T10:08:41 · git 跟踪 **3471** 个文件 · 未跟踪/在办 **1** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
+> 生成 2026-12-04T10:10:23 · git 跟踪 **3472** 个文件 · 未跟踪/在办 **0** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
 
 
 ## A. 按目录分组（git 跟踪文件数 / 体量）
@@ -14,7 +14,7 @@
 | `design/architecture` | 11 | 71 KiB |
 | `design/development` | 12 | 74 KiB |
 | `design/ops` | 3 | 8 KiB |
-| `design/status` | 51 | 7291 KiB |
+| `design/status` | 52 | 7298 KiB |
 | `product/.dockerignore` | 1 | 0 KiB |
 | `product/README.md` | 1 | 1 KiB |
 | `product/app` | 991 | 30182 KiB |
@@ -35,7 +35,7 @@
 
 | 扩展名 | 数量 |
 |---|---:|
-| `.md` | 1130 |
+| `.md` | 1131 |
 | `.py` | 345 |
 | `.mjs` | 294 |
 | `.js` | 193 |
@@ -145,13 +145,13 @@
 ### INDEX.md/  (1 files)
 
 ```
-     4393  INDEX.md
+     4425  INDEX.md
 ```
 
 ### MANIFEST.md/  (1 files)
 
 ```
-   263269  MANIFEST.md
+   263336  MANIFEST.md
 ```
 
 ### PRODUCT.md/  (1 files)
@@ -172,7 +172,7 @@
       385  build_app.sh
 ```
 
-### design/  (78 files)
+### design/  (79 files)
 
 ```
      1194  design/README.md
@@ -196,7 +196,7 @@
      2751  design/development/07_分支提交与交付流程.md
      7193  design/development/08_安全边界与凭据.md
      4467  design/development/09_补丁迁移与开发路线.md
-    12235  design/development/10_OpenLumind_1.0.md
+    12379  design/development/10_OpenLumind_1.0.md
      3036  design/development/11_开发期快速迭代_提案.md
      4736  design/development/README.md
      2460  design/ops/OpenLumind本地化运行手册.md
@@ -248,9 +248,10 @@
      3584  design/status/session_log_2026-12-03_提示词对齐与记忆补全.md
      3636  design/status/session_log_2026-12-03_界面基线校正.md
      9771  design/status/session_log_2026-12-03_装包验收.md
+     7077  design/status/session_log_2026-12-04_关闭到后台.md
     10659  design/status/window_acceptance_2026-12-01.md
-    43061  design/status/复刻进度总览.md
-     9422  design/status/构建与运行状态.md
+    43111  design/status/复刻进度总览.md
+     9539  design/status/构建与运行状态.md
     41200  design/status/模块缺口_状态与验证.md
      5067  design/status/运行态V3验证.md
 ```
@@ -3633,5 +3634,4 @@
 ## D. 未跟踪 / 在办（工作区存在但未版本化）
 
 ```
-     7034  design/status/session_log_2026-12-04_关闭到后台.md
 ```

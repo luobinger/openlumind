@@ -16,7 +16,7 @@
 
 界面基线校正与发布链恢复见 [界面基线校正](design/status/session_log_2026-12-03_界面基线校正.md)：v1.0.0 是完整对齐 0.14.31、约 90% 复刻完成度的界面，极简 `source-release` 前端的接管已撤销。
 
-最近一轮 [关闭主窗口隐藏到后台](design/status/session_log_2026-12-04_关闭到后台.md)：macOS 主窗口关闭改为 `prevent_close + hide`，Dock 点击恢复，Cmd+Q / 菜单退出才真正结束；副窗口仍销毁并回收 MCP 子进程。第一版漏了 `core:window:allow-hide`，关闭时弹 ACL 错误，已补权限并重打包；`npm test` 3973 通过 / 1 跳过，已装 `8721a64e…`。代码与文档已合入 `main`（`5b7365d`，本地与 `origin/main` 一致）。
+最近一轮 [关闭主窗口隐藏到后台](design/status/session_log_2026-12-04_关闭到后台.md)：macOS 主窗口关闭改为 `prevent_close + hide`，Dock 点击恢复，Cmd+Q / 菜单退出才真正结束；副窗口仍销毁并回收 MCP 子进程。第一版漏了 `core:window:allow-hide`，关闭时弹 ACL 错误，已补权限并重打包；`npm test` 3973 通过 / 1 跳过，已装 `8721a64e…`。代码已合入 `main`（代码尖端 `5b7365d`，文档同步提交后 `main` / `origin/main` 为 `2b96c59`）。
 此前一轮 [审核修复](design/status/session_log_2026-12-03_审核修复.md)：修掉 F-01 清理保护误判、F-03 两条消息绕过上下文预算、F-04 xAI Responses 形状错误、F-02 技能正文不进产物、F-05 Anthropic 与 v3 分叉、F-06 AppData 权限、F-07 外部 authorized_keys 脚本、F-08 网关 URL 子串误判，并把 Node / Rust 测试纳入 CI 与打包门禁；`npm test` 3966 通过 / 1 跳过，离线 432、Rust 681 全绿。
 更早的 [全方位自审与修复](design/status/session_log_2026-12-03_全方位自审与修复.md)：`/health` 改报实际下发的工具表（144/142 双路实测）、上下文预算补齐 Responses 与 Anthropic 计量并加 413 硬线、技能库读写目录对齐（`local_skills` + `frozen_entry`）、`tool-catalog.js` 三处旧目录名、`writing.txt` 补回丢失的注释下限。
 再早的 [提示词对齐与记忆补全](design/status/session_log_2026-12-03_提示词对齐与记忆补全.md)：提示层补上 writing / memory 与交付纪律，修复语义路由和下发工具表，说话风格统一到本地大脑一处。
