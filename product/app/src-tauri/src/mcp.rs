@@ -4075,7 +4075,7 @@ mod tests {
         assert_eq!(discovery.resource_templates.len(), 1);
         assert_eq!(discovery.prompts.len(), 1);
         assert!(discovery.capabilities.get("resources").is_some());
-        assert_eq!(discovery.server_info["name"], "michael-ide-test-fixture");
+        assert_eq!(discovery.server_info["name"], "lumind-ide-test-fixture");
 
         let result = mcp_call_full(
             session_name.clone(),

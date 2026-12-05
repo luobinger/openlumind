@@ -1,0 +1,557 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>第 01 章 看懂整台机器 · OpenLumind 交互课堂</title>
+  <meta name="description" content="从一条消息出发，理解 OpenLumind 的界面、桌面壳、本地网关、模型与本机工具如何协作，以及源码、资源、产物和用户数据的边界。">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/course.css">
+</head>
+<body data-chapter="01">
+<a class="skip" href="#main">跳到正文</a>
+<header id="topbar"></header>
+
+<div class="layout">
+  <aside id="sidebar" class="sidebar" aria-label="课程导航"></aside>
+
+  <main id="main">
+    <header class="hero">
+      <div>
+        <p class="eyebrow">第 01 章 · 总览</p>
+        <h1>按下发送之后，<br><span>发生了什么？</span></h1>
+        <p class="lede">
+          从一句“读一下 README，解释项目架构”出发，跟着消息穿过界面、桌面壳、本地网关和模型。
+          先看清每个角色的职责与边界，后面的章节再逐层拆开它们的实现。
+        </p>
+        <div class="hero-meta">
+          <span class="pill">约 35 分钟</span>
+          <span class="pill calc">5 个浏览器内实验</span>
+          <span class="pill real">1 个真实环境实验</span>
+          <span class="pill plain">先修：会读简单 JSON</span>
+        </div>
+      </div>
+      <div class="cover" data-cover="orbit" aria-hidden="true"></div>
+    </header>
+
+    <div class="objectives">
+      <section class="panel pad" aria-labelledby="goal-title">
+        <h4 id="goal-title">学完这一章，你能够</h4>
+        <ul>
+          <li>说出五个角色各自的职责，以及它们之间是哪一种连接：IPC、本机 HTTP，还是对外的 HTTPS。</li>
+          <li>按顺序复述一次带工具调用的请求经过了哪些环节，谁真正碰到了磁盘。</li>
+          <li>解释模型“看见”的上下文由什么组成，为什么每轮变化的知识要放在靠后的位置。</li>
+          <li>说明桌面壳怎样确认 8787 端口上是自己拉起的网关，而不是别的进程。</li>
+          <li>分清源码、随包资源、构建产物和用户数据分别住在哪里。</li>
+        </ul>
+      </section>
+      <section class="panel pad prereq" aria-labelledby="pre-title">
+        <h4 id="pre-title">开始之前</h4>
+        <p>不需要 API Key。页面里的模型回复、日志和请求体都是<strong>教学样例</strong>，在浏览器内生成，不会访问你的项目、密钥或会话库，也不会发起真实的模型请求。</p>
+        <p>每个实验都标了性质：<span class="pill sim">模拟演示</span> 按真实机制推演；<span class="pill calc">浏览器内实际计算</span> 结果由代码当场算出；<span class="pill real">真实环境实验</span> 需要你在自己的终端里执行。</p>
+      </section>
+    </div>
+
+    <!-- 01 -->
+    <section class="section" id="roles" data-title="一个窗口，五个角色">
+      <div class="section-head">
+        <span class="section-no">01</span>
+        <div>
+          <h2>一个窗口，五个角色</h2>
+          <p>先分清职责，再阅读代码。你看到的是一个应用窗口，背后却是好几个进程。</p>
+        </div>
+      </div>
+      <p>
+        “显示内容”“操作文件”“组织模型的上下文”和“生成回答”是四种不同的工作。
+        OpenLumind 把它们分给了不同的组件。把职责混在一起看，是读这个项目时最容易迷路的地方。
+      </p>
+      <div class="grid3">
+        <div class="panel concept">
+          <div class="symbol" data-icon="window"></div>
+          <h3>界面：表达意图与呈现状态</h3>
+          <p>收集输入、渲染回复、管理交互状态，并调度模型的工具调用。它运行在 WebView 里，本身碰不到文件系统。</p>
+        </div>
+        <div class="panel concept tone-blue">
+          <div class="symbol" data-icon="cpu"></div>
+          <h3>桌面壳：接触本机的执行面</h3>
+          <p>Rust + Tauri。提供文件、终端、Git、MCP、会话存储等能力，也负责随包进程的拉起、监管与回收。</p>
+        </div>
+        <div class="panel concept tone-violet">
+          <div class="symbol" data-icon="route"></div>
+          <h3>本地网关：组织请求的控制面</h3>
+          <p>Python + FastAPI，监听 127.0.0.1:8787。负责提示词装配、模型路由、协议转换与流式转发。</p>
+        </div>
+      </div>
+      <div class="grid2" style="margin-top:14px">
+        <div class="panel concept tone-amber">
+          <div class="symbol" data-icon="spark"></div>
+          <h3>模型服务：生成文本与工具调用</h3>
+          <p>由你配置的 HTTP API。模型可以提出“调用 read_file”这样的结构化请求，但不会因此获得你的磁盘。</p>
+        </div>
+        <div class="panel concept tone-red">
+          <div class="symbol" data-icon="database"></div>
+          <h3>本机工具与存储：让工作真正发生</h3>
+          <p>文件、终端、浏览器等能力由桌面壳执行；会话、模型配置分别落在应用数据目录里。</p>
+        </div>
+      </div>
+
+      <figure class="figure is-card">
+        <div class="figure-body" id="procFig"></div>
+        <figcaption class="figure-cap">
+          <p class="figure-title">图 1-1 · 一个应用包，多个进程</p>
+          点击任一角色，查看它的职责、技术与边界。虚线框内是随应用一起发布、在你的机器上运行的进程；模型服务在应用之外。
+        </figcaption>
+      </figure>
+      <div id="procDetail" class="callout" aria-live="polite"></div>
+
+      <details class="fold">
+        <summary>为什么同时使用 JavaScript、Rust 和 Python？</summary>
+        <p>
+          浏览器技术擅长做界面；Rust + Tauri 连接操作系统、本机能力和桌面生命周期；Python 网关承接 HTTP、模型协议和提示词装配。
+          代价是多出几条通信边界（IPC、本机 HTTP、进程监管），每一条都需要鉴权、超时和错误传播。
+          多语言是否值得，要看这些边界是否清楚、能否被验证——这门课后面每一章几乎都在回答这个问题。
+        </p>
+      </details>
+    </section>
+
+    <!-- 02 -->
+    <section class="section" id="journey" data-title="一条消息的旅程">
+      <div class="section-head">
+        <span class="section-no">02</span>
+        <div>
+          <h2>一条消息的旅程</h2>
+          <p>用“下一步”推着数据走。右侧面板显示每一步携带的数据，以及它在源码里的落点。</p>
+        </div>
+      </div>
+
+      <div id="predictJourney"></div>
+
+      <div class="lab">
+        <div class="lab-head">
+          <span class="lab-title"><span class="idx">1</span>跟着消息走一遍</span>
+          <span class="spacer"></span>
+          <select id="scenario" aria-label="选择消息场景">
+            <option value="tool">场景：读取 README 后回答</option>
+            <option value="direct">场景：直接回答一个概念问题</option>
+          </select>
+          <span class="pill sim">模拟演示</span>
+        </div>
+        <div class="figure-body" id="archFig" style="border-bottom:1px solid var(--line-soft)"></div>
+        <div id="journeyStepper"></div>
+      </div>
+
+      <div class="callout warn">
+        <strong class="title">一次工具调用，通常意味着再请求一次模型</strong>
+        <p>
+          第一轮模型说“我要读取文件”。客户端读完文件后，把结果作为工具消息放回对话，再请求模型生成答案。
+          模型返回工具名，不等于文件被读取；真正碰磁盘的是客户端的执行链。
+        </p>
+      </div>
+    </section>
+
+    <!-- 03 -->
+    <section class="section" id="startup" data-title="应用启动时发生了什么">
+      <div class="section-head">
+        <span class="section-no">03</span>
+        <div>
+          <h2>应用启动时发生了什么</h2>
+          <p>窗口出现之前，桌面壳已经做了一串决定性的事情。顺序本身就是设计。</p>
+        </div>
+      </div>
+      <p>
+        OpenLumind 的主窗口并不是一启动就创建的。桌面壳先收紧数据目录权限、拉起随包网关、
+        确认端口上的进程确实是自己的网关，然后才创建窗口。这样界面脚本第一次发请求时，网关已经就绪。
+      </p>
+      <figure class="figure is-card">
+        <div class="figure-body" id="bootFig"></div>
+        <figcaption class="figure-cap">
+          <p class="figure-title">图 1-2 · <code>lib.rs</code> 中 <code>run()</code> 的启动顺序</p>
+          点击阶段查看说明。顺序依据提交 1dcc582 的 <code>product/app/src-tauri/src/lib.rs:203-302</code>。
+        </figcaption>
+      </figure>
+      <div id="bootDetail" class="callout" aria-live="polite"></div>
+
+      <div class="lab">
+        <div class="lab-head">
+          <span class="lab-title"><span class="idx">2</span>亲手算一次握手证明</span>
+          <span class="spacer"></span>
+          <span class="pill calc">浏览器内实际计算</span>
+        </div>
+        <div class="lab-body">
+          <p class="muted" style="font-size:13.5px">
+            桌面壳拉起网关后，会向 <code>/health?challenge=…</code> 发一个随机的挑战；
+            网关必须回答 <code>sha256(令牌 + ":" + 挑战)</code>。端口上如果坐着一个不知道令牌的进程，它算不出这个值。
+            下面用浏览器自带的 SHA-256 算一遍（令牌是示例值）。
+          </p>
+          <div class="grid2">
+            <label class="field-label">运行时令牌（示例）
+              <input class="text-input" id="hsToken" type="text" style="width:100%" value="demo-runtime-token-0123456789abcdef" spellcheck="false">
+            </label>
+            <label class="field-label">挑战（36 位 UUID）
+              <input class="text-input" id="hsChallenge" type="text" style="width:100%" value="3f2a9c1e-7b4d-4e8a-9c06-5d1b2a7e4f90" spellcheck="false">
+            </label>
+          </div>
+          <div class="lab-controls" style="margin:14px -20px -20px; border-radius:0 0 var(--radius) var(--radius)">
+            <button class="btn primary" id="hsRun" type="button">计算证明</button>
+            <button class="btn" id="hsTamper" type="button">把令牌改掉一个字符</button>
+            <span class="spacer"></span>
+            <span class="small muted">修改输入后可重新计算</span>
+          </div>
+          <div class="code-inline" style="margin-top:16px"><pre id="hsOut">等待计算…</pre></div>
+          <p class="lab-note" id="hsNote"></p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 04 -->
+    <section class="section" id="assembly" data-title="模型真正看见的上下文">
+      <div class="section-head">
+        <span class="section-no">04</span>
+        <div>
+          <h2>模型真正看见的上下文</h2>
+          <p>你输入的那句话只是其中一部分。模式、语义标志和工具定义都会改变请求。</p>
+        </div>
+      </div>
+      <p>
+        把装配理解成“出发前整理资料”：基础规则常驻，任务指南按条件加入，工具定义告诉模型有哪些能力可以<em>请求</em>。
+        真实的 v3 提示词图是一张带条件的模块图，这里只展示模式核心列表和三个条件模块，完整规则在第 06 章。
+      </p>
+      <div class="lab">
+        <div class="lab-head">
+          <span class="lab-title"><span class="idx">3</span>简化提示词装配</span>
+          <span class="spacer"></span>
+          <span class="pill sim">模拟演示</span>
+        </div>
+        <div class="lab-body grid2">
+          <div>
+            <span class="field-label">先选择工作模式</span>
+            <div class="segmented" id="modeButtons" role="group" aria-label="工作模式">
+              <button type="button" data-mode="agent" aria-pressed="true">Agent</button>
+              <button type="button" data-mode="plan" aria-pressed="false">Plan</button>
+              <button type="button" data-mode="chat" aria-pressed="false">Chat</button>
+            </div>
+            <span class="field-label" style="margin-top:22px">再勾选本任务的语义标志</span>
+            <div class="check-row">
+              <label><input type="checkbox" id="flagEngineering" checked> 工程任务</label>
+              <label><input type="checkbox" id="flagDebug"> 调试</label>
+              <label><input type="checkbox" id="flagDesign"> 设计</label>
+              <label><input type="checkbox" id="flagResearch"> 调研</label>
+            </div>
+            <p class="lab-note">
+              模块名取自真实的 <code>prompt_graph.json</code>（v3）。这里只演示 head 类条件的最简情形；
+              真实图还包含 <code>requires</code>、<code>not_flags</code>、工具触发的 tail 模块和按需 pull 的指南。
+            </p>
+            <div class="callout" id="modeExplanation" style="font-size:12.5px; margin-bottom:0"></div>
+          </div>
+          <div>
+            <div class="slider-label"><strong>送入系统提示词的模块</strong><output id="moduleCount"></output></div>
+            <div class="module-stack" id="moduleStack" aria-live="polite"></div>
+          </div>
+        </div>
+      </div>
+      <details class="fold">
+        <summary>head、tail 和 pull 分别是什么？</summary>
+        <p>
+          head 根据本轮模式与语义条件选择系统提示词模块；tail 根据对话里已经出现的工具调用与结果，在历史中的相应位置补入指南；
+          pull 允许模型通过 <code>load_guide</code> 按需读取某篇指南。它们是三种装配策略，不是三种模型，也不是三个后台进程。
+        </p>
+      </details>
+      <details class="fold">
+        <summary>技能清单与技能正文有什么区别？</summary>
+        <p>
+          清单相当于目录，只有名字和描述；正文才是完整的操作要求。这个项目出过“模型看得见技能名，却读不到正文”的问题：
+          清单由网关生成，客户端却只查自己的技能目录。现在的做法是本地找不到时，向网关请求随包技能的正文。
+        </p>
+      </details>
+    </section>
+
+    <!-- 05 -->
+    <section class="section" id="stream" data-title="流式文本为什么会乱码">
+      <div class="section-head">
+        <span class="section-no">05</span>
+        <div>
+          <h2>一段文字，为什么会变成乱码？</h2>
+          <p>网络数据块的边界，不一定等于字符边界，也不等于事件边界。</p>
+        </div>
+      </div>
+      <p>
+        “流式”意味着数据分块到达。一个汉字通常占三个 UTF-8 字节，可能被拆进两个数据块。
+        如果每个块都被当成独立文本解码，就会得到替换字符 <code>�</code>。
+        流式解码器会暂存未完成的字节，等下一块到齐再解码。
+      </p>
+      <div id="predictStream"></div>
+      <div class="lab">
+        <div class="lab-head">
+          <span class="lab-title"><span class="idx">4</span>实际分块解码一遍</span>
+          <span class="spacer"></span>
+          <span class="pill calc">浏览器内实际计算</span>
+        </div>
+        <div class="lab-body">
+          <label class="slider-label" for="chunkSize">
+            <span>每个网络块的字节数</span><output id="chunkSizeLabel">7 bytes</output>
+          </label>
+          <input id="chunkSize" type="range" min="1" max="32" value="7">
+          <div class="log-box" style="margin:14px 0"><pre id="bytePreview"></pre></div>
+          <div class="grid2">
+            <div>
+              <h4>逐块独立解码</h4>
+              <div class="out-box bad" id="badDecode"></div>
+            </div>
+            <div>
+              <h4>保留跨块状态的流式解码</h4>
+              <div class="out-box good" id="goodDecode"></div>
+            </div>
+          </div>
+          <p class="lab-note" id="decodeNote"></p>
+        </div>
+      </div>
+      <div class="callout note">
+        <strong class="title">字符解码正确之后，还要解析事件</strong>
+        <p>
+          SSE 用空行分隔事件，一个事件同样可能跨越多个网络块。正确的实现要先把字节连续地变成文本，
+          再把文本切成完整的事件，最后才解析事件里的 JSON。网关对 OpenAI 线路的流是按原始字节直接透传的，
+          所以这条解码链在客户端 Rust 侧也有一份。
+        </p>
+      </div>
+    </section>
+
+    <!-- 06 -->
+    <section class="section" id="budget" data-title="Token 与缓存">
+      <div class="section-head">
+        <span class="section-no">06</span>
+        <div>
+          <h2>上下文既是记忆，也是成本</h2>
+          <p>工具定义、系统规则、对话历史和当前输入，都在争同一份预算。</p>
+        </div>
+      </div>
+      <p>
+        多轮 Agent 会不断把历史发给模型。哪怕每次只多一句话，输入量也会持续增长。
+        缓存能复用相同的前缀，但只要靠前的内容变了，后面即使一字不差，也不再属于原来的前缀。
+      </p>
+      <div class="grid2">
+        <div class="panel pad">
+          <span class="pill calc">实验 5a · 估算，不是账单</span>
+          <h3 style="margin-top:12px">调整上下文体积</h3>
+          <p class="small muted">
+            本例固定使用 14,000 Token 的基础提示词、每个工具 340 Token、当前输入 6,000 Token。
+            这些是可计算的教学常量，不是实测值，也不代表任何供应商的计价。
+          </p>
+          <label class="slider-label" for="toolCount"><span>本轮携带的工具数量</span><output id="toolCountLabel"></output></label>
+          <input id="toolCount" type="range" min="0" max="144" value="33">
+          <label class="slider-label" for="historyTokens" style="margin-top:18px"><span>对话历史 Token</span><output id="historyLabel"></output></label>
+          <input id="historyTokens" type="range" min="0" max="240000" step="5000" value="60000">
+          <div class="metric" id="totalTokens"></div>
+          <small>本次请求的估算输入 Token</small>
+          <div class="meter" aria-hidden="true">
+            <i class="seg" id="segFixed" style="background:#0f9678"></i><i class="seg" id="segTools" style="background:#7cc4ad"></i>
+            <i class="seg" id="segHistory" style="background:#dcaf6b"></i><i class="seg" id="segLatest" style="background:#7fa6c9"></i>
+          </div>
+          <div class="legend">
+            <span style="--c:#0f9678">基础规则</span><span style="--c:#7cc4ad">工具定义</span>
+            <span style="--c:#dcaf6b">历史消息</span><span style="--c:#7fa6c9">当前输入</span>
+          </div>
+          <div class="state-box" id="budgetState" role="status"></div>
+        </div>
+        <div class="panel pad">
+          <span class="pill sim">实验 5b · 前缀结构</span>
+          <h3 style="margin-top:12px">把每轮变化的知识放在哪里？</h3>
+          <p class="small muted">
+            假设本轮检索到的知识每轮都不同，比较它放在 system 内部和放在最新消息附近的差别。
+            这里只可视化“相同前缀”的结构，不预测供应商的实际命中率。
+          </p>
+          <div class="segmented" id="cacheButtons" role="group" aria-label="动态知识的位置" style="margin-bottom:14px">
+            <button type="button" data-cache="tail" aria-pressed="true">最新消息附近</button>
+            <button type="button" data-cache="system" aria-pressed="false">system 内部</button>
+          </div>
+          <div class="meter" aria-hidden="true" style="height:26px">
+            <i id="cacheSame" style="background:#0f9678"></i><i id="cacheRest" style="background:#dcaf6b; flex:1"></i>
+          </div>
+          <div class="legend">
+            <span style="--c:#0f9678">仍然相同的前缀</span><span style="--c:#dcaf6b">从变化处开始的后缀</span>
+          </div>
+          <div class="callout" id="cacheExplanation" style="font-size:12.5px; margin-bottom:0"></div>
+        </div>
+      </div>
+      <div class="grid2" style="margin-top:16px">
+        <div class="stat">
+          <small>OpenAI 形态：输入 226,552，其中缓存 225,024</small>
+          <div class="big">99.3%</div>
+          <small>按“包含缓存的总输入”计算（<code>prompt_tokens</code> 已含缓存）</small>
+        </div>
+        <div class="stat amber">
+          <small>同一份用量，错误地再加一次缓存</small>
+          <div class="big">49.8%</div>
+          <small>读数变差了，但请求没有任何变化——这是统计口径问题</small>
+        </div>
+      </div>
+      <p class="small muted" style="margin-top:14px">
+        当前基线：客户端默认自动压缩上限为 128,000，网关默认预算为 150,000，折叠后仍超过 225,000 则拒绝转发。
+        客户端的压缩上限与实际触发时点不是同一个数字，显式配置也会影响行为。
+      </p>
+    </section>
+
+    <!-- 07 -->
+    <section class="section" id="storage" data-title="窗口关掉以后，数据在哪里">
+      <div class="section-head">
+        <span class="section-no">07</span>
+        <div>
+          <h2>窗口关掉以后，数据在哪里？</h2>
+          <p>进程里的状态、磁盘上的记录、重启后恢复出来的界面，是三件不同的事。</p>
+        </div>
+      </div>
+      <div class="panel grid2">
+        <figure class="storage-figure">
+          <svg viewBox="0 0 460 340" role="img" aria-label="从界面状态到会话存储与重启恢复的关系">
+            <defs>
+              <marker id="storageArrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
+                <path d="M0 0L7 3.5L0 7" fill="none" stroke="#71937c" stroke-width="1.3"/>
+              </marker>
+            </defs>
+            <rect x="56" y="17" width="347" height="70" rx="13" fill="#fff" stroke="#c6d8c8"/>
+            <text x="78" y="44" fill="#0c1a16" font-size="15" font-weight="700">当前界面与临时状态</text>
+            <text x="78" y="67" fill="#506660" font-size="11">正在流式显示的文本、展开状态、操作栏</text>
+            <path d="M229 88V119" stroke="#71937c" fill="none" marker-end="url(#storageArrow)"/>
+            <rect x="19" y="124" width="200" height="84" rx="12" fill="#e3f4ee" stroke="#bfe0d0"/>
+            <text x="36" y="152" fill="#063d31" font-size="13" font-weight="700">原始会话事件</text>
+            <text x="36" y="175" fill="#506660" font-size="11">用户消息 · 工具调用 · 结果</text>
+            <text x="36" y="193" fill="#506660" font-size="11">序号 · 分段 · 大内容分块</text>
+            <rect x="239" y="124" width="201" height="84" rx="12" fill="#fbf1de" stroke="#e1ccb0"/>
+            <text x="256" y="152" fill="#7a4a10" font-size="13" font-weight="700">整轮渲染快照</text>
+            <text x="256" y="175" fill="#8a775f" font-size="11">已渲染 HTML · 覆盖序号</text>
+            <text x="256" y="193" fill="#8a775f" font-size="11">校验和 · 加密字段</text>
+            <path d="M118 209V245H229V264M340 209V245H229" stroke="#71937c" fill="none" marker-end="url(#storageArrow)"/>
+            <rect x="56" y="269" width="347" height="56" rx="12" fill="#fff" stroke="#c6d8c8"/>
+            <text x="78" y="293" fill="#0c1a16" font-size="13" font-weight="700">重启恢复</text>
+            <text x="78" y="313" fill="#506660" font-size="11">优先使用有效快照；旧会话可由真实事件重建</text>
+          </svg>
+          <figcaption class="fig-cap">图 1-3 · 会话持久化既要保住内容，也要保住“回合结构”</figcaption>
+        </figure>
+        <div class="pad">
+          <h3>“能读到文字”还不够</h3>
+          <p class="small muted">
+            如果重启以后，每一段中间回复都变成独立一轮，或者工具结果消失，数据可能仍然在，
+            只是恢复逻辑没有保住原来的回合结构。
+          </p>
+          <details class="fold" open>
+            <summary>模型密钥与用户密钥库是两套机制</summary>
+            <p>模型凭据保存在网关的 0600 本地文件里，模型注册表只保存引用。用户自己的密钥库由 Rust 写入系统 Keychain，备注与索引另存。</p>
+          </details>
+          <details class="fold">
+            <summary><code>lc1:</code> 保护了什么？</summary>
+            <p>它是 AES-256-GCM 的字段加密封装，不代表整个 SQLite 文件都被加密。主密钥保存在本机的一个 0600 文件里；它不能自动构成对同一用户下恶意进程的强隔离。</p>
+          </details>
+          <details class="fold">
+            <summary>macOS 上关闭窗口等于退出吗？</summary>
+            <p>当前主窗口关闭会隐藏到后台，进程与会话仍然存在，从 Dock 可以恢复。Cmd+Q 或菜单退出才进入真正的退出与子进程回收流程；副窗口有自己的销毁与 MCP 清理语义。</p>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- 08 -->
+    <section class="section" id="map" data-title="源码、资源与产物地图">
+      <div class="section-head">
+        <span class="section-no">08</span>
+        <div>
+          <h2>源码、资源与产物地图</h2>
+          <p>仓库里同时有正式代码、旧实现、候选方案和历史资料。先知道什么进安装包，什么不进。</p>
+        </div>
+      </div>
+      <div class="source-list">
+        <div class="source-row"><span class="n">包内</span><div><strong><code>product/app/src-tauri/</code> · Rust 桌面壳</strong>窗口、IPC 命令、随包进程监管、会话存储、加密。crate 名 <code>michael-ide</code>。</div></div>
+        <div class="source-row"><span class="n">包内</span><div><strong><code>product/app/dist/</code> · 正式前端产物</strong>由固定快照加维护模块生成，不是从 <code>src/</code> 构建出来的。</div></div>
+        <div class="source-row"><span class="n">包内</span><div><strong><code>product/local_brain_gateway/</code> · 本地网关</strong>Python 源码，构建时冻结为随包可执行文件 <code>openlumind-brain</code>。</div></div>
+        <div class="source-row"><span class="n">包内</span><div><strong><code>product/server/prompts/</code> 与 <code>knowledge/</code></strong>提示词图、工具表和知识库，作为资源随网关打包。该目录的其余部分是旧云端后台，不进包。</div></div>
+        <div class="source-row"><span class="n">包内</span><div><strong><code>product/openlumind_browser/</code>、<code>product/app/automation-framework/</code></strong>浏览器桥的 host、扩展，以及自动化服务进程。</div></div>
+        <div class="source-row"><span class="n">构建期</span><div><strong><code>product/release/</code>、<code>product/scripts/</code></strong>前端维护模块、锚点补丁，以及构建、安装、验证、回滚脚本。</div></div>
+        <div class="source-row"><span class="n">不进包</span><div><strong><code>product/app/src/</code>、<code>source-release/</code>、<code>product/app/website/</code></strong>旧版 IDE 源码、极简聊天候选界面和旧营销站，都不是当前正式前端的构建输入。</div></div>
+        <div class="source-row"><span class="n">不进包</span><div><strong><code>product/server/</code> 的其余部分</strong>Rust 云端服务、管理后台、迁移 SQL 等，属于上游遗留代码。</div></div>
+        <div class="source-row"><span class="n">运行后</span><div><strong>应用数据目录与 <code>~/.openlumind/</code></strong>会话库、模型注册表、凭据文件在运行时产生，不在仓库里。</div></div>
+      </div>
+
+      <div class="lab">
+        <div class="lab-head">
+          <span class="lab-title"><span class="idx">6</span>数一数这台机器的零件</span>
+          <span class="spacer"></span>
+          <span class="pill real">真实环境实验</span>
+        </div>
+        <div class="lab-body" id="realLab"></div>
+      </div>
+    </section>
+
+    <!-- 09 -->
+    <section class="section" id="exercise" data-title="检验你的理解">
+      <div class="section-head">
+        <span class="section-no">09</span>
+        <div>
+          <h2>现在，换你来判断</h2>
+          <p>三道题检查执行边界、缓存机制和发布链，再加一个真实的故障。</p>
+        </div>
+      </div>
+      <div class="panel pad" id="quiz1"></div>
+
+      <h3 style="margin-top:28px">诊断：保存模型时为什么被拒绝？</h3>
+      <div class="panel pad" id="diag1"></div>
+    </section>
+
+    <!-- 10 -->
+    <section class="section" id="reference" data-title="术语与源码导读">
+      <div class="section-head">
+        <span class="section-no">10</span>
+        <div>
+          <h2>术语与源码导读</h2>
+          <p>先把概念落到名字上，再带着问题去读对应的入口。</p>
+        </div>
+      </div>
+      <label class="field-label" for="termSearch">搜索本章术语</label>
+      <input class="search-field" id="termSearch" type="search" placeholder="例如：IPC、SSE、网关、缓存、令牌……">
+      <div class="glossary" id="glossaryMount"></div>
+      <p class="status-line" id="termCount" role="status"></p>
+
+      <h3 style="margin-top:30px">建议的源码阅读顺序</h3>
+      <div class="source-list">
+        <div class="source-row"><span class="n">①</span><div><strong>桌面启动与窗口创建的时机</strong><code>product/app/src-tauri/src/lib.rs → run()</code>（203–302 行是启动主体）</div></div>
+        <div class="source-row"><span class="n">②</span><div><strong>随包网关的身份、启动与监管</strong><code>product/app/src-tauri/src/local_brain.rs → start() / supervise() / stop()</code></div></div>
+        <div class="source-row"><span class="n">③</span><div><strong>Rust 侧的模型请求与流式事件</strong><code>product/app/src-tauri/src/ai.rs → ai_chat_inner() / post_chat_once()</code></div></div>
+        <div class="source-row"><span class="n">④</span><div><strong>网关接收、装配、路由与转发</strong><code>product/local_brain_gateway/gateway.py → chat()（458）/ _resolve_route()（83）</code></div></div>
+        <div class="source-row"><span class="n">⑤</span><div><strong>提示词装配与预算</strong><code>product/local_brain_gateway/brain.py → prepare()（950）/ enforce_context_budget()（1194）</code></div></div>
+        <div class="source-row"><span class="n">⑥</span><div><strong>文件访问边界与会话恢复</strong><code>product/app/src-tauri/src/files.rs → require_inside_workspace()</code><br><code>product/app/src-tauri/src/conversation_store.rs</code> 与 <code>product/release/frontend/ol_replay.js → recover()</code></div></div>
+        <div class="source-row"><span class="n">⑦</span><div><strong>当前正式前端如何生成</strong><code>product/scripts/prepare_dist.sh</code>、<code>product/release/frontend/</code> 与 <code>product/release/managed_bootstrap/</code></div></div>
+      </div>
+
+      <h3 style="margin-top:30px">读两段真实代码</h3>
+      <div id="codeGatewayStream"></div>
+      <div id="codeRuntimeAuth" style="margin-top:18px"></div>
+
+      <div class="callout warn">
+        <strong class="title">阅读时区分“定义存在”和“行为已经实现”</strong>
+        <p>
+          仓库里同时有正式代码、旧界面、候选实现、兼容桩和历史资料。一个工具出现在目录里，
+          并不能单独证明它已经连到界面并完成真实执行。要继续追踪调用方、命令注册、实际实现和运行证据。
+        </p>
+      </div>
+    </section>
+
+    <div class="chapter-end">
+      <div>
+        <h3>这一章的三个关键判断</h3>
+        <p>谁决定模型看见什么？谁真正接触本机？哪些状态必须跨越一次退出保留下来？试着不看图，再解释一遍。</p>
+      </div>
+      <button class="btn" id="markDone" type="button" aria-pressed="false">标记本章已学完</button>
+    </div>
+    <p class="status-line" id="progressStatus" role="status"></p>
+    <nav class="pager" id="pager" aria-label="上一章与下一章"></nav>
+    <footer class="page-foot">
+      OpenLumind 交互课堂 · 内容基线 1dcc582 · 本章实验全部在浏览器内完成，不包含真实密钥，不执行本机工具或模型请求。
+      学习标记只保存在当前浏览器。
+    </footer>
+  </main>
+</div>
+
+<script src="assets/course-data.js"></script>
+<script src="assets/fig.js"></script>
+<script src="assets/course.js"></script>
+<script src="assets/ch01.js"></script>
+</body>
+</html>

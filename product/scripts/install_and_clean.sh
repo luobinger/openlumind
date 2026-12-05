@@ -24,9 +24,11 @@ echo "=== 构建产物 ==="
 BUNDLE=product/app/target/release/bundle/macos/OpenLumind.app
 [ -d "$BUNDLE" ] || { echo "没有构建产物：$BUNDLE" >&2; exit 2; }
 echo "  存在：$BUNDLE"
-shasum -a 256 "$BUNDLE/Contents/MacOS/michael-ide" | sed 's/^/  新包 sha256: /'
-if [ -f "$HOME/Applications/OpenLumind.app/Contents/MacOS/michael-ide" ]; then
-  shasum -a 256 "$HOME/Applications/OpenLumind.app/Contents/MacOS/michael-ide" | sed 's/^/  当前已装  : /'
+shasum -a 256 "$BUNDLE/Contents/MacOS/lumind-ide" | sed 's/^/  新包 sha256: /'
+if [ -f "$HOME/Applications/OpenLumind.app/Contents/MacOS/lumind-ide" ]; then
+  shasum -a 256 "$HOME/Applications/OpenLumind.app/Contents/MacOS/lumind-ide" | sed 's/^/  当前已装  : /'
+elif [ -f "$HOME/Applications/OpenLumind.app/Contents/MacOS/michael-ide" ]; then
+  shasum -a 256 "$HOME/Applications/OpenLumind.app/Contents/MacOS/michael-ide" | sed 's/^/  当前已装(旧名): /'
 else
   echo "  当前已装  : （未安装）"
 fi
@@ -37,7 +39,7 @@ bash product/scripts/install_app.sh install
 
 echo
 echo "=== 安装后核对 ==="
-shasum -a 256 "$HOME/Applications/OpenLumind.app/Contents/MacOS/michael-ide" | sed 's/^/  已装 sha256: /'
+shasum -a 256 "$HOME/Applications/OpenLumind.app/Contents/MacOS/lumind-ide" | sed 's/^/  已装 sha256: /'
 
 echo
 if [ "$CLEAN_BACKUPS" -eq 1 ]; then

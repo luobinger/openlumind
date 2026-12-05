@@ -1,0 +1,355 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>第 02 章 建立工程地基 · OpenLumind 交互课堂</title>
+  <meta name="description" content="OpenLumind 的仓库布局、四套工具链的版本锁定、进程线程与异步的分工，以及开发与正式运行几种模式的区别。">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/course.css">
+</head>
+<body data-chapter="02">
+<a class="skip" href="#main">跳到正文</a>
+<header id="topbar"></header>
+
+<div class="layout">
+  <aside id="sidebar" class="sidebar" aria-label="课程导航"></aside>
+
+  <main id="main">
+    <header class="hero">
+      <div>
+        <p class="eyebrow">第 02 章 · 工程</p>
+        <h1>先有地基，<br><span>再有房间</span></h1>
+        <p class="lede">
+          三种语言、四套工具链、六十多个 Rust 模块挤在同一个仓库里。
+          这一章讲清仓库布局、版本锁定、进程与异步的分工，以及怎样用开发模式做实验而不碰已安装的应用。
+        </p>
+        <div class="hero-meta">
+          <span class="pill">约 30 分钟</span>
+          <span class="pill calc">2 个浏览器内实验</span>
+          <span class="pill real">1 个真实环境实验</span>
+          <span class="pill plain">先修：第 01 章</span>
+        </div>
+      </div>
+      <div class="cover" data-cover="strata" aria-hidden="true"></div>
+    </header>
+
+    <div class="objectives">
+      <section class="panel pad" aria-labelledby="goal-title">
+        <h4 id="goal-title">学完这一章，你能够</h4>
+        <ul>
+          <li>说出安装包里的每一块分别来自仓库的哪个目录。</li>
+          <li>解释 pnpm、uv、cargo 各自用什么文件锁定版本，为什么构建命令都带“冻结”开关。</li>
+          <li>区分进程、线程和异步任务在这个项目里的具体用法。</li>
+          <li>用开发模式搭一个实验环境，并保证它不影响已经安装的应用。</li>
+        </ul>
+      </section>
+      <section class="panel pad prereq" aria-labelledby="pre-title">
+        <h4 id="pre-title">开始之前</h4>
+        <p>浏览器内的实验不需要任何安装。真实环境实验需要仓库、Node、pnpm、uv、Rust 与 Python 3.12，并且全部使用<strong>开发用的标识与数据目录</strong>。</p>
+        <p>本章行号以提交 1dcc582 为准。如果你本地有未提交的改动，行数和行号可能略有出入。</p>
+      </section>
+    </div>
+
+    <!-- 01 -->
+    <section class="section" id="map" data-title="安装包里的东西从哪里来">
+      <div class="section-head">
+        <span class="section-no">01</span>
+        <div>
+          <h2>安装包里的东西从哪里来</h2>
+          <p>读仓库先分清三类目录：正在生效的、只在构建期用到的、历史遗留的。</p>
+        </div>
+      </div>
+      <p>
+        直接从仓库根目录开始逐层读，很快就会迷路：同一个 <code>product/app</code> 下面，既有正式的 Rust 壳，
+       也有不再是构建输入的旧前端，还有几十份历史分析报告。更可靠的办法是<strong>从产物倒推</strong>：
+       先问“OpenLumind.app 里面有什么”，再去找每一块的来源。
+      </p>
+      <figure class="figure is-card">
+        <div class="figure-body" id="pkgFig"></div>
+        <figcaption class="figure-cap">
+          <p class="figure-title">图 2-1 · 应用包的组成与各自的来源</p>
+          点击任一方块，查看它从哪个目录来、由哪一步生成。箭头表示“进入”的方向。
+        </figcaption>
+      </figure>
+      <div id="pkgDetail" class="callout" aria-live="polite"></div>
+      <div class="callout warn">
+        <strong class="title">“在仓库里”不等于“在安装包里”</strong>
+        <p>
+          <code>product/app/src</code> 有 290 个文件、<code>main.js</code> 一份就有八万多行，但正式前端并不是从它构建的；
+          <code>product/server</code> 有六百多个文件，进包的只有 <code>prompts/</code> 和 <code>knowledge/</code> 两个目录。
+          判断一段代码是否生效，要顺着构建脚本追到产物，而不是看它体积大不大。
+        </p>
+      </div>
+      <details class="fold">
+        <summary>product/app 下那些大写命名的 Markdown 是什么？</summary>
+        <p>
+          多数是历史阶段的审查与修复报告（例如各种 <code>*_DIAGNOSIS.md</code>、<code>*_SUMMARY.md</code>）。它们记录了当时的推理，
+          但不是现行规范。现行规则看 <code>product/app/AGENTS.md</code> 和 <code>design/development/</code>。
+        </p>
+      </details>
+    </section>
+
+    <!-- 02 -->
+    <section class="section" id="lock" data-title="四套工具链与版本锁定">
+      <div class="section-head">
+        <span class="section-no">02</span>
+        <div>
+          <h2>四套工具链，一份确定性的版本表</h2>
+          <p>三种语言各有各的依赖管理。它们共同的目标是：同一份提交，在任何机器上装出同样的东西。</p>
+        </div>
+      </div>
+      <div class="source-list">
+        <div class="source-row"><span class="n">JS</span><div><strong>Node.js 26.13.0 · pnpm 12.15.0</strong>锁文件 <code>product/app/pnpm-lock.yaml</code>；安装命令 <code>pnpm install --frozen-lockfile</code>，锁文件与 package.json 不一致时直接失败。</div></div>
+        <div class="source-row"><span class="n">Py</span><div><strong>Python 3.12 · uv 0.12.3</strong>构建用 <code>product/scripts/brain-build-requirements.txt</code>，每个包都钉死版本；<code>uv pip sync</code> 让环境与清单完全一致，多卸少装。PyInstaller 6.22.3 也在其中。</div></div>
+        <div class="source-row"><span class="n">Rs</span><div><strong>Rust 1.100.1 · 目标 aarch64-apple-darwin</strong>锁文件 <code>product/app/Cargo.lock</code> 与 <code>automation-framework/Cargo.lock</code>；构建和测试都带 <code>--locked</code>。</div></div>
+        <div class="source-row"><span class="n">Dev</span><div><strong>源码运行网关用的 <code>requirements.txt</code></strong>只有五个包名，没有版本：cryptography、fastapi、httpx、uvicorn、keyring。适合开发调试，不适合发布。</div></div>
+      </div>
+      <div id="codeLock" style="margin-top:18px"></div>
+
+      <div class="lab">
+        <div class="lab-head">
+          <span class="lab-title"><span class="idx">1</span>锁定哨兵</span>
+          <span class="spacer"></span>
+          <span class="pill sim">模拟演示</span>
+        </div>
+        <div class="lab-body">
+          <p class="muted" style="font-size:13.5px">
+            假设三位同事各自改了一点东西，然后直接去构建。勾选每种改动，看看哪道闸会拦住它。
+            输出是按工具行为写的示意，不是逐字的错误信息。
+          </p>
+          <div class="check-row" id="lockToggles" style="margin-bottom:16px">
+            <label><input type="checkbox" data-case="js"> 甲：把 package.json 里一个依赖升了版本，没有更新 pnpm-lock.yaml</label>
+            <label><input type="checkbox" data-case="rs"> 乙：在 Cargo.toml 里加了一个依赖，没有更新 Cargo.lock</label>
+            <label><input type="checkbox" data-case="py"> 丙：在 brain-build-requirements.txt 里把 fastapi 改成了 <code>&gt;=0.165.0</code></label>
+            <label><input type="checkbox" data-case="ci"> 丁：什么都没改，只是在自己的旧电脑上用 Node 20 跑构建</label>
+          </div>
+          <div class="grid2">
+            <div>
+              <div class="field-label">构建会走到哪一步</div>
+              <div class="log-box" id="lockLog" style="max-height:none"></div>
+            </div>
+            <div>
+              <div class="field-label">发生了什么</div>
+              <div id="lockExplain" class="stack"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="callout note">
+        <strong class="title">为什么这么较真？</strong>
+        <p>
+          这个项目的测试里有一条守卫，专门检查正式构建走的是 <code>prepare_dist.sh</code>、带的是浏览器桥配置；
+          构建脚本在装依赖时也一律使用冻结模式。原因写在 <code>run-tests.mjs</code> 的注释里：
+          当“全绿”可能来自收集判据被改坏时，绿灯本身没有意义。锁文件同理——它是让“我这台机器上能跑”变成可验证事实的最便宜手段。
+        </p>
+      </div>
+    </section>
+
+    <!-- 03 -->
+    <section class="section" id="async" data-title="进程、线程与异步">
+      <div class="section-head">
+        <span class="section-no">03</span>
+        <div>
+          <h2>进程、线程与异步</h2>
+          <p>三个词经常被混着说。放到这个项目里，它们各自有非常具体的落点。</p>
+        </div>
+      </div>
+      <div class="grid3">
+        <div class="panel concept">
+          <div class="symbol" data-icon="window"></div>
+          <h3>事件循环：界面里的 JS</h3>
+          <p>WebView 的脚本跑在单线程事件循环上。一段同步代码占住线程，界面就停止绘制。流式回复靠 Tauri Channel 一段段送回来，每段之间界面都能喘口气。</p>
+        </div>
+        <div class="panel concept tone-blue">
+          <div class="symbol" data-icon="cpu"></div>
+          <h3>异步任务与阻塞线程池：Rust</h3>
+          <p>Tauri 的异步运行时承载命令。真正会卡住的调用（例如 DNS 解析）被放进 <code>spawn_blocking</code>，外面再套一个 5 秒超时，异步任务本身不会被拖住。</p>
+        </div>
+        <div class="panel concept tone-violet">
+          <div class="symbol" data-icon="route"></div>
+          <h3>asyncio 与看护线程：Python 网关</h3>
+          <p>uvicorn 在事件循环上并发处理请求，上游连接用 <code>httpx.AsyncClient</code>。另有一条后台线程读 stdin：父进程一关管道，它就把 <code>should_exit</code> 置为真。</p>
+        </div>
+      </div>
+      <figure class="figure is-card">
+        <div class="figure-body" id="fetchSeq"></div>
+        <figcaption class="figure-cap">
+          <p class="figure-title">图 2-2 · 一次 <code>web_fetch</code> 里，谁在等谁</p>
+          点击任一行查看说明。依据 <code>ai.rs</code> 中的 <code>web_fetch</code> 与 <code>ip_fetch_allowed</code>（提交 1dcc582）。
+        </figcaption>
+      </figure>
+      <div id="fetchDetail" class="callout" aria-live="polite"></div>
+
+      <div id="predictLoop"></div>
+      <div class="lab">
+        <div class="lab-head">
+          <span class="lab-title"><span class="idx">2</span>亲手卡住一次事件循环</span>
+          <span class="spacer"></span>
+          <span class="pill calc">浏览器内实际计算</span>
+        </div>
+        <div class="lab-body">
+          <div class="grid2">
+            <div>
+              <p class="muted" style="font-size:13.5px">
+                下面有一个每帧都在跳动的计数器。分别点两个按钮：一个用同步忙等占住线程 700 毫秒，
+                一个用异步等待 700 毫秒。观察计数器在哪一种情况下停住。
+              </p>
+              <div class="segmented" role="group" aria-label="阻塞方式">
+                <button type="button" id="loopSync">同步忙等 700 毫秒</button>
+                <button type="button" id="loopAsync" aria-pressed="true">异步等待 700 毫秒</button>
+              </div>
+            </div>
+            <div class="stat">
+              <small>帧计数（每帧 +1）</small>
+              <div class="big mono" id="loopFrames">0</div>
+              <small id="loopStatus">运行中</small>
+            </div>
+          </div>
+          <div class="meter" aria-hidden="true" style="margin-top:18px">
+            <i id="loopBar" style="background:#0f9678; width:0%; transition:none"></i>
+          </div>
+          <div class="log-box" id="loopLog" style="margin-top:14px; max-height:none">点击按钮开始。</div>
+          <p class="lab-note" id="loopNote"></p>
+        </div>
+      </div>
+      <details class="fold">
+        <summary>“线程”在这个项目里的几个具体用法</summary>
+        <p>
+          <code>local_brain::supervise</code> 起一条线程，每秒 <code>try_wait</code> 一次子进程；退出流程里另起一条线程睡 3 秒，
+          给前端留出保存的时间，再依次回收终端、LSP、MCP 和网关；网关的 <code>watch_parent</code> 是 Python 侧的看护线程。
+          它们都很短、很专一：只做一件事，不与事件循环共享可变状态。
+        </p>
+      </details>
+    </section>
+
+    <!-- 04 -->
+    <section class="section" id="modes" data-title="开发、预览与正式运行">
+      <div class="section-head">
+        <span class="section-no">04</span>
+        <div>
+          <h2>开发、预览与正式运行</h2>
+          <p>同一个仓库可以变出四种“跑起来的方式”。它们的标识、数据目录和网关来源各不相同。</p>
+        </div>
+      </div>
+      <figure class="figure is-card">
+        <div class="figure-body" id="devFig"></div>
+        <figcaption class="figure-cap">
+          <p class="figure-title">图 2-3 · <code>install_app.sh dev</code> 的四个步骤</p>
+          产出是一个 debug 构建的 <code>OpenLumind Dev.app</code>，留在构建目录里，不复制进 Applications。点击阶段查看说明。
+        </figcaption>
+      </figure>
+      <div id="devDetail" class="callout" aria-live="polite"></div>
+
+      <div class="source-list">
+        <div class="source-row"><span class="n">正式</span><div><strong><code>install_app.sh install</code></strong>release 构建，标识 <code>ai.openlumind</code>，数据目录 <code>~/Library/Application Support/ai.openlumind</code>，随包网关以托管方式运行。</div></div>
+        <div class="source-row"><span class="n">开发</span><div><strong><code>install_app.sh dev</code></strong>debug 构建，标识 <code>ai.openlumind.dev</code>，名称 <code>OpenLumind Dev</code>。与正式版各自独立的数据目录，可以同时安装。</div></div>
+        <div class="source-row"><span class="n">预览</span><div><strong><code>install_app.sh preview</code></strong>只把 <code>dist</code> 用 HTTP 服务起来（127.0.0.1:5174）。脚本注释提醒：HTTP 页面没有托管令牌，不能代替在正式包上验证模型设置。</div></div>
+        <div class="source-row"><span class="n">源码</span><div><strong><code>./openlumind.sh</code></strong>在当前终端前台运行 Python 源码网关，数据目录默认是 <code>ai.openlumind.dev</code>。它是<strong>非托管</strong>模式：不要求运行时令牌。</div></div>
+        <div class="source-row"><span class="n">热更新</span><div><strong><code>./run_app.sh</code></strong>在 <code>product/app</code> 下执行 <code>pnpm tauri dev</code>，界面来自 <code>localhost:5174</code> 的开发服务器；脚本注释要求在另一个终端先启动本地网关。</div></div>
+      </div>
+
+      <div class="grid2" style="margin-top:16px">
+        <div class="panel concept">
+          <div class="symbol" data-icon="lock"></div>
+          <h3>托管模式（managed）</h3>
+          <p>桌面壳自己拉起网关，生成运行时令牌，注入 <code>window.__OPENLUMIND_RUNTIME__</code>。网关侧的 RuntimeAuth 只在托管时生效。</p>
+        </div>
+        <div class="panel concept tone-amber">
+          <div class="symbol" data-icon="globe"></div>
+          <h3>非托管模式</h3>
+          <p>网关独立运行，上游由环境变量 <code>UPSTREAM_BASE / KEY / MODEL</code> 指定。把 <code>OPENLUMIND_EXTERNAL_GATEWAY</code> 设为 1 时，桌面壳按非托管方式工作。</p>
+        </div>
+      </div>
+      <details class="fold">
+        <summary>为什么开发构建也要签名？</summary>
+        <p>
+          <code>product/app/.cargo/config.toml</code> 给 mac 目标指定了一个自定义链接脚本 <code>scripts/dev-linker.sh</code>：
+          每次链接完自动用本机固定证书签名。这样辅助功能、屏幕录制这类按签名身份授权的权限，在重新编译之后仍然有效。
+        </p>
+      </details>
+    </section>
+
+    <!-- 05 -->
+    <section class="section" id="lab" data-title="搭一个隔离的实验环境">
+      <div class="section-head">
+        <span class="section-no">05</span>
+        <div>
+          <h2>搭一个隔离的实验环境</h2>
+          <p>目标是：改源码、看效果，但不影响已安装的应用和它的数据。</p>
+        </div>
+      </div>
+      <div class="lab">
+        <div class="lab-head">
+          <span class="lab-title"><span class="idx">3</span>对齐工具链，另起一个源码网关</span>
+          <span class="spacer"></span>
+          <span class="pill real">真实环境实验</span>
+        </div>
+        <div class="lab-body" id="realLab2"></div>
+      </div>
+    </section>
+
+    <!-- 06 -->
+    <section class="section" id="exercise" data-title="检验你的理解">
+      <div class="section-head">
+        <span class="section-no">06</span>
+        <div>
+          <h2>检验你的理解</h2>
+          <p>四道题，外加一个启动源码网关时最常见的故障。</p>
+        </div>
+      </div>
+      <div class="panel pad" id="quiz2"></div>
+      <h3 style="margin-top:28px">诊断：源码网关为什么一启动就退出？</h3>
+      <div class="panel pad" id="diag2"></div>
+    </section>
+
+    <!-- 07 -->
+    <section class="section" id="reference" data-title="术语与源码导读">
+      <div class="section-head">
+        <span class="section-no">07</span>
+        <div>
+          <h2>术语与源码导读</h2>
+          <p>最后读一遍启动源码网关的脚本：23 行，每一行都是一个决定。</p>
+        </div>
+      </div>
+      <div id="codeRunLocal"></div>
+
+      <h3 style="margin-top:30px">本章涉及的文件</h3>
+      <div class="source-list">
+        <div class="source-row"><span class="n">①</span><div><strong>构建、安装、验证、回滚的总入口</strong><code>product/scripts/install_app.sh</code>（dev 120–129 行，preview 131–136 行）</div></div>
+        <div class="source-row"><span class="n">②</span><div><strong>前端发布链</strong><code>product/scripts/prepare_dist.sh</code>、<code>product/release/frontend_snapshot.py</code></div></div>
+        <div class="source-row"><span class="n">③</span><div><strong>源码网关启动脚本</strong><code>product/local_brain_gateway/run_local.sh</code>、<code>openlumind.sh</code>、<code>run_app.sh</code></div></div>
+        <div class="source-row"><span class="n">④</span><div><strong>依赖锁定</strong><code>product/app/pnpm-lock.yaml</code>、<code>product/app/Cargo.lock</code>、<code>product/scripts/brain-build-requirements.txt</code></div></div>
+        <div class="source-row"><span class="n">⑤</span><div><strong>持续集成里的工具链版本</strong><code>.github/workflows/recon-offline.yml</code>、<code>.github/workflows/ide-package.yml</code></div></div>
+        <div class="source-row"><span class="n">⑥</span><div><strong>开发版自动签名</strong><code>product/app/.cargo/config.toml</code>、<code>product/app/scripts/dev-linker.sh</code></div></div>
+      </div>
+
+      <h3 style="margin-top:30px">本章术语</h3>
+      <label class="field-label" for="termSearch">搜索术语</label>
+      <input class="search-field" id="termSearch" type="search" placeholder="例如：锁文件、托管、spawn_blocking……">
+      <div class="glossary" id="glossaryMount"></div>
+      <p class="status-line" id="termCount" role="status"></p>
+    </section>
+
+    <div class="chapter-end">
+      <div>
+        <h3>这一章的三个判断</h3>
+        <p>这段代码会进安装包吗？这次构建的依赖是确定的吗？我的实验会和已安装的应用抢同一个端口或数据目录吗？三个问题都能答对，再往下走。</p>
+      </div>
+      <button class="btn" id="markDone" type="button" aria-pressed="false">标记本章已学完</button>
+    </div>
+    <p class="status-line" id="progressStatus" role="status"></p>
+    <nav class="pager" id="pager" aria-label="上一章与下一章"></nav>
+    <footer class="page-foot">
+      OpenLumind 交互课堂 · 内容基线 1dcc582 · 本章的“参考输出”若标为实际输出，是在 2026-12-05 的一台 Apple 芯片 Mac 上记录的；其余为按源码推断的形态。
+    </footer>
+  </main>
+</div>
+
+<script src="assets/course-data.js"></script>
+<script src="assets/fig.js"></script>
+<script src="assets/course.js"></script>
+<script src="assets/ch02.js"></script>
+</body>
+</html>

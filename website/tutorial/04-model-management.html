@@ -1,0 +1,478 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>第 04 章 做出模型管理 · OpenLumind 交互课堂</title>
+  <meta name="description" content="OpenLumind 的模型注册表、凭据库、保存校验、界面与注册表的对账，以及“拉取模型”的两条路径。">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/course.css">
+</head>
+<body data-chapter="04">
+<a class="skip" href="#main">跳到正文</a>
+<header id="topbar"></header>
+
+<div class="layout">
+  <aside id="sidebar" class="sidebar" aria-label="课程导航"></aside>
+
+  <main id="main">
+    <header class="hero">
+      <div>
+        <p class="eyebrow">第 04 章 · 模型管理</p>
+        <h1>一条模型配置，<br><span>分三处保存</span></h1>
+        <p class="lede">
+          用户只想填一个地址和一把密钥。工程上要回答的却是：地址怎样才算合法、密钥放在哪里、
+          界面和网关怎样对账、“拉取模型”时密钥怎样不出本机。这一章把 models.py 与凭据库逐段读透，再用源码网关实际跑一遍。
+        </p>
+        <div class="hero-meta">
+          <span class="pill">约 40 分钟</span>
+          <span class="pill calc">2 个浏览器内计算</span>
+          <span class="pill sim">3 个规则演示</span>
+          <span class="pill real">1 个真实环境实验</span>
+        </div>
+      </div>
+      <div class="cover" data-cover="vault" aria-hidden="true"></div>
+    </header>
+
+    <div class="objectives">
+      <section class="panel pad" aria-labelledby="goal-title">
+        <h4 id="goal-title">学完这一章，你能够</h4>
+        <ul>
+          <li>说出一条模型条目里每个字段的去向，以及哪些字段永远不会回显给界面。</li>
+          <li>解释 <code>credentialRef → model-credentials.json</code> 这条链，以及“先存密钥、再写注册表、最后回收旧引用”的顺序为什么不能换。</li>
+          <li>对着 <code>_update_unlocked</code> 的报错文案，反推出每一条校验规则。</li>
+          <li>画出“拉取模型”的两条路径：真密钥与回显占位符分别怎样到达上游。</li>
+        </ul>
+      </section>
+      <section class="panel pad prereq" aria-labelledby="pre-title">
+        <h4 id="pre-title">开始之前</h4>
+        <p>浏览器内的实验不需要安装。真实环境实验沿用第 02 章的源码网关环境，<strong>不需要模型，也不产生任何费用</strong>。</p>
+        <p>本章代码与行号以提交 1dcc582 的 <code>product/local_brain_gateway/models.py</code>、<code>credentials.py</code>、<code>local_api.py</code> 为准。标注“实际输出”的内容，是 2026-12-05 在一台 Apple 芯片 Mac 上跑源码网关记录的。</p>
+      </section>
+    </div>
+
+    <!-- 01 -->
+    <section class="section" id="entry" data-title="一张模型条目里有什么">
+      <div class="section-head">
+        <span class="section-no">01</span>
+        <div>
+          <h2>同一个“保存”，写下三张纸</h2>
+          <p>设置页上只有一个表单，但保存动作会落到三个地方，而且每处看到的内容都不一样。</p>
+        </div>
+      </div>
+      <figure class="figure is-card">
+        <div class="figure-body" id="entryFig"></div>
+        <figcaption class="figure-cap">
+          <p class="figure-title">图 4-1 · 托管模式下，一次保存涉及的三个位置</p>
+          点击任一节点查看它存了什么、没存什么。
+        </figcaption>
+      </figure>
+      <div id="entryDetail" class="callout" aria-live="polite"></div>
+
+      <div class="source-list">
+        <div class="source-row"><span class="n">身份</span><div><strong><code>id</code>、<code>group</code>、<code>name</code></strong><code>id</code> 必填，不带 <code>custom:</code> 前缀时自动补上；<code>group</code> 默认“自定义模型”，<code>name</code> 缺省等于 <code>id</code>。界面发给网关的 <code>model</code> 字段用的是 <code>name</code>。</div></div>
+        <div class="source-row"><span class="n">地址</span><div><strong><code>baseUrl</code> 与 <code>upstreamBase</code></strong><code>baseUrl</code> 一律被改写成网关自己的地址（<code>_local_base()</code>，即 <code>http://127.0.0.1:8787</code>）；真正的云端地址放在 <code>upstreamBase</code>。请求先到网关，再由网关转发。</div></div>
+        <div class="source-row"><span class="n">线路</span><div><strong><code>protocol</code>、<code>upstreamModel</code>、<code>reportedContext</code></strong>线路取 <code>openai</code> / <code>anthropic</code> / <code>xai_responses</code>；<code>upstreamModel</code> 是发给上游的模型名；<code>reportedContext</code> 是界面上报的上下文窗口，必须是正整数，默认 200000。</div></div>
+        <div class="source-row"><span class="n">密钥</span><div><strong><code>credentialRef</code>，或者明文的 <code>upstreamKey</code></strong>托管模式只存一个引用 <code>model:&lt;uuid4&gt;</code>；非托管模式直接把 <code>upstreamKey</code> 写进同一个 JSON。两种模式都不会把云端密钥回显给界面。</div></div>
+      </div>
+
+      <div class="lab">
+        <div class="lab-head">
+          <span class="lab-title"><span class="idx">1</span>保存一条模型：三张纸各写了什么</span>
+          <span class="spacer"></span>
+          <span class="pill sim">模拟演示 · 规则与 models.py 等价</span>
+        </div>
+        <div class="lab-body">
+          <p class="muted" style="font-size:13.5px">
+            左边是界面发给 <code>POST /api/custom-models</code> 的请求体，右边是保存之后三个位置里的内容。改一改字段，看校验在哪里拦下它。
+            这里的密钥是一串演示用的假值，不会发往任何地方。
+          </p>
+          <div class="segmented" role="group" aria-label="运行模式" style="margin-bottom:14px">
+            <button type="button" data-mode4="managed" aria-pressed="true">托管模式（随包应用）</button>
+            <button type="button" data-mode4="external" aria-pressed="false">非托管模式（源码运行）</button>
+          </div>
+          <div class="grid2">
+            <div class="stack">
+              <div class="grid2" style="gap:10px">
+                <label class="field-label">id
+                  <input id="mId" class="text-input" type="text" style="width:100%" value="demo" spellcheck="false">
+                </label>
+                <label class="field-label">name
+                  <input id="mName" class="text-input" type="text" style="width:100%" value="Demo" spellcheck="false">
+                </label>
+              </div>
+              <label class="field-label"><code>upstreamBase</code> · 真实的云端地址
+                <input id="mBase" class="text-input" type="text" style="width:100%" value="https://api.example.com/v1" spellcheck="false">
+              </label>
+              <div class="grid2" style="gap:10px">
+                <label class="field-label">protocol
+                  <select id="mProto" class="text-input" style="width:100%">
+                    <option value="openai">openai</option>
+                    <option value="anthropic">anthropic</option>
+                    <option value="xai">xai（会被改写成 xai_responses）</option>
+                    <option value="xai_responses">xai_responses</option>
+                    <option value="responses">responses（不在允许列表里）</option>
+                  </select>
+                </label>
+                <label class="field-label">reportedContext
+                  <input id="mCtx" class="text-input" type="text" style="width:100%" value="128000" spellcheck="false">
+                </label>
+              </div>
+              <div class="grid2" style="gap:10px">
+                <label class="field-label">upstreamModel
+                  <input id="mModel" class="text-input" type="text" style="width:100%" value="demo-large" spellcheck="false">
+                </label>
+                <label class="field-label">upstreamKey
+                  <input id="mKey" class="text-input" type="text" style="width:100%" value="sk-demo-not-a-real-key" spellcheck="false">
+                </label>
+              </div>
+              <label class="check-row"><input id="mClear" type="checkbox"> <code>clearUpstreamKey</code>：清空密钥</label>
+              <label class="check-row"><input id="mOld" type="checkbox"> 注册表里已有同 id 的条目（带着旧密钥）</label>
+              <p class="lab-note">请求体里的 <code>baseUrl</code> 固定是网关地址 <code id="mLocal">http://127.0.0.1:8787</code>，不随上面的输入变化。</p>
+            </div>
+            <div class="stack" id="mOut"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 02 -->
+    <section class="section" id="validate" data-title="保存前的校验">
+      <div class="section-head">
+        <span class="section-no">02</span>
+        <div>
+          <h2>先把脏数据挡在门外</h2>
+          <p><code>_update_unlocked</code> 是一条直线：每一步要么把字段规范化，要么抛出一个带中文说明的 <code>ValueError</code>。</p>
+        </div>
+      </div>
+
+      <p>
+        读这段代码时留意两件事。<strong>第一，报错文案是给用户看的</strong>：<code>local_api</code> 把异常原样放进
+        <code>{"ok": false, "error": …}</code> 返回，界面再显示出来，所以文案必须说清楚该改哪里。
+        <strong>第二，地址有两道校验</strong>：<code>_upstream_base</code> 管“是不是一个干净的 HTTP(S) 地址”，
+        <code>is_gateway_url</code> 管“它是不是网关自己”。后者专门防自转发：条目的上游如果就是网关，请求会在网关内部无限循环。
+      </p>
+
+      <div id="codeValidate"></div>
+
+      <div class="callout warn">
+        <strong class="title">托管模式比源码模式严格</strong>
+        <p>对比 202–210 行：只有 <code>managed()</code> 为真时，“上游是网关地址”和“协议不支持”才会报错；源码运行时它们被悄悄放行或退回 <code>openai</code>。
+        这是刻意的——开发时允许拿本机的假模型当上游，装成应用后则必须指向真实的云端地址。</p>
+      </div>
+
+      <div class="grid3">
+        <div class="concept tone-red"><strong>自转发</strong><p>上游地址填成网关自己。保存校验与 <code>_resolve_route</code> 里各有一道防线（见第 03 章）。</p></div>
+        <div class="concept tone-amber"><strong>URL 内嵌密钥</strong><p><code>https://user:pass@host</code> 或 <code>?key=…</code> 都会被拒绝，因为地址会回显到设置页。</p></div>
+        <div class="concept tone-violet"><strong>运行时令牌</strong><p>托管模式下，如果提交的“密钥”恰好等于网关的运行时令牌，会被当成空值（233–234 行），不会存进凭据库。</p></div>
+      </div>
+    </section>
+
+    <!-- 03 -->
+    <section class="section" id="vault" data-title="密钥进了哪个抽屉">
+      <div class="section-head">
+        <span class="section-no">03</span>
+        <div>
+          <h2>凭据库：一张 0600 的 JSON 表</h2>
+          <p>云端密钥不进注册表，而是以 <code>model:&lt;uuid4&gt;</code> 为键，单独存进 <code>model-credentials.json</code>。</p>
+        </div>
+      </div>
+
+      <div class="callout analogy">
+        <strong class="title">为什么不用系统钥匙串</strong>
+        <p>credentials.py 开头的注释讲了一次真实的失败：网关是 PyInstaller onefile 打包的，每次启动都会把自己解包到一个路径不同的临时目录，而 macOS 钥匙串的“始终允许”认的是二进制身份。结果是<strong>每发一次对话请求弹一次授权窗</strong>。
+        改用同用户、0600 权限的本地文件后，安全边界不变（本机同用户的进程本来就能读），但再也没有弹窗。</p>
+      </div>
+
+      <div id="codeVault"></div>
+
+      <div class="lab">
+        <div class="lab-head">
+          <span class="lab-title"><span class="idx">2</span>提交顺序模拟器</span>
+          <span class="spacer"></span>
+          <span class="pill sim">模拟演示 · 托管模式，编辑已有条目并换一把新密钥</span>
+        </div>
+        <div class="lab-body">
+          <p class="muted" style="font-size:13.5px">
+            <code>_commit_model</code> 要同时改两个文件。选一个出错的步骤，看三个位置各自停在了什么状态。
+          </p>
+          <label class="field-label">故障注入
+            <select id="faultAt" class="text-input" style="max-width:420px">
+              <option value="none">不出错（正常路径）</option>
+              <option value="store">第 1 步：写入新密钥失败</option>
+              <option value="save">第 2 步：写注册表 JSON 失败</option>
+              <option value="remove">第 3 步：删除旧密钥失败</option>
+            </select>
+          </label>
+          <div class="grid2" style="margin-top:14px">
+            <div>
+              <div class="field-label">操作序列</div>
+              <div class="log-box" id="faultLog"></div>
+            </div>
+            <div class="stack" id="faultState"></div>
+          </div>
+          <p class="lab-note" id="faultNote"></p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 04 -->
+    <section class="section" id="sync" data-title="界面与注册表怎样对账">
+      <div class="section-head">
+        <span class="section-no">04</span>
+        <div>
+          <h2>密钥只在内存里停留一瞬</h2>
+          <p><code>ol_model_store.js</code> 接管了设置页的保存：先等网关确认，再把脱敏后的结果写回浏览器。</p>
+        </div>
+      </div>
+
+      <figure class="figure is-card">
+        <div class="figure-body" id="syncSeq"></div>
+        <figcaption class="figure-cap">
+          <p class="figure-title">图 4-2 · 托管模式下保存一条模型的时序</p>
+          点击任一步查看细节。虚线是返回值。
+        </figcaption>
+      </figure>
+      <div id="syncDetail" class="callout" aria-live="polite"></div>
+
+      <div class="grid2">
+        <div class="callout note">
+          <strong class="title">浏览器里永不保存云端密钥</strong>
+          <p><code>safe()</code> 只放行 <code>id / name / group / baseUrl / apiKey(=运行时令牌) / protocol</code> 以及几个路由字段。
+          写进 <code>localStorage</code> 和磁盘镜像的，永远是网关确认过的这份脱敏结果。</p>
+        </div>
+        <div class="callout note">
+          <strong class="title">失败时不许“假装成功”</strong>
+          <p>网关返回 400 时 <code>request()</code> 抛错，表单处理函数里的成功提示、表单重置都不会执行。
+          明文密钥只留在内存里，每 3 秒自动重试一次；关掉窗口就没了，所以要提醒用户“请勿关闭窗口”。</p>
+        </div>
+      </div>
+
+      <div class="lab">
+        <div class="lab-head">
+          <span class="lab-title"><span class="idx">3</span>错误文案从哪来</span>
+          <span class="spacer"></span>
+          <span class="pill calc">浏览器内实际计算</span>
+        </div>
+        <div class="lab-body">
+          <p class="muted" style="font-size:13.5px">
+            网关的错误有两个来源：FastAPI 的 <code>HTTPException</code> 把原因放在 <code>detail</code>，<code>local_api.py</code> 的 upsert 路由自己捕获异常后回的是
+            <code>{"ok": false, "error": …}</code>。下面用两段真实的响应体，分别按“旧写法”和“现在的写法”提取文案。
+          </p>
+          <div class="segmented" role="group" aria-label="示例响应体">
+            <button type="button" data-body4="0" aria-pressed="true">upsert 路由的 400</button>
+            <button type="button" data-body4="1" aria-pressed="false">HTTPException 的 400</button>
+          </div>
+          <div class="grid2" style="margin-top:12px">
+            <div>
+              <div class="field-label">响应体</div>
+              <div class="code-inline"><pre><code id="errBody"></code></pre></div>
+            </div>
+            <div class="stack" id="errOut"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 05 -->
+    <section class="section" id="discover" data-title="拉取模型是怎么工作的">
+      <div class="section-head">
+        <span class="section-no">05</span>
+        <div>
+          <h2>密钥框里可能只是一串圆点</h2>
+          <p>编辑已保存的模型时，界面上的密钥框显示的是占位符 <code>••••••••（已保存）</code>。网关得认出它，并且回注册表取真密钥。</p>
+        </div>
+      </div>
+
+      <div class="source-list">
+        <div class="source-row"><span class="n">识别</span><div><strong><code>_masked_key()</code></strong>空串、含 <code>•</code> 或 <code>****</code>、含“已保存”，或者干脆不是 ASCII——都算占位符。请求头按 latin-1 解码，占位符到这里已经变成乱码，所以“含非 ASCII 字符”本身就是回显的标志。</div></div>
+        <div class="source-row"><span class="n">回查</span><div><strong><code>_probe_key(base, byo_key)</code></strong>是真密钥就原样用；是占位符就按地址（去掉末尾斜杠）在注册表里精确匹配，命中则 <code>resolve_upstream_key</code>。匹配不到返回空串，随后变成 400。</div></div>
+        <div class="source-row"><span class="n">两个目标</span><div><strong>先 <code>{base}/models</code>，404 再试 <code>{base}/v1/models</code></strong>只有 base 的路径不以 <code>/v1</code> 结尾时才有第二个目标。上游状态码 ≥ 400 原样透传，这样 401/403 时界面才能提示“密钥不对”。</div></div>
+        <div class="source-row"><span class="n">客户端</span><div><strong><code>discoverWithSavedKey</code></strong>发 <code>GET /v1/models</code>，带 <code>x-ide-byo-base</code> 和纯 ASCII 的 <code>x-ide-byo-key: ****</code>。Fetch 的请求头只接受 ISO-8859-1，绝不能把带圆点和中文括号的占位符塞进去。</div></div>
+        <div class="source-row"><span class="n">另一条</span><div><strong><code>POST /api/byo/relay-fetch</code></strong>密钥框里是真密钥（可打印 ASCII）且选择“经服务器转发”时走这条：网关只允许 <code>{root}/models</code> 与 <code>{root}/v1/models</code> 两个目标，请求头只放行 5 个，且值里不能含运行时令牌。</div></div>
+      </div>
+
+      <div class="lab">
+        <div class="lab-head">
+          <span class="lab-title"><span class="idx">4</span>拉取模型走哪条路</span>
+          <span class="spacer"></span>
+          <span class="pill sim">模拟演示 · 规则与源码等价</span>
+        </div>
+        <div class="lab-body">
+          <div class="grid2">
+            <div class="stack">
+              <label class="field-label">密钥框里的内容
+                <select id="dKey" class="text-input" style="width:100%">
+                  <option value="masked">••••••••（已保存）</option>
+                  <option value="real">sk-demo-not-a-real-key（真密钥）</option>
+                  <option value="empty">（空）</option>
+                </select>
+              </label>
+              <label class="field-label">对接地址
+                <select id="dBase" class="text-input" style="width:100%">
+                  <option value="cloud">https://api.example.com/v1</option>
+                  <option value="root">https://api.example.com（厂商根，不带 /v1）</option>
+                  <option value="gw">http://127.0.0.1:8787（网关自己）</option>
+                  <option value="bad">ftp://api.example.com/v1</option>
+                </select>
+              </label>
+              <label class="field-label">注册表里有没有同地址的条目
+                <select id="dReg" class="text-input" style="width:100%">
+                  <option value="yes">有</option>
+                  <option value="no">没有</option>
+                </select>
+              </label>
+              <label class="field-label">上游的反应
+                <select id="dUp" class="text-input" style="width:100%">
+                  <option value="200">200，返回清单</option>
+                  <option value="401">401，密钥不对</option>
+                  <option value="404">/models 给 404</option>
+                  <option value="down">连不上</option>
+                </select>
+              </label>
+            </div>
+            <div>
+              <div class="field-label">判定过程</div>
+              <div class="log-box" id="dLog" style="min-height:220px"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 06 -->
+    <section class="section" id="url" data-title="地址归一化与三种线路">
+      <div class="section-head">
+        <span class="section-no">06</span>
+        <div>
+          <h2>用户粘的地址千奇百怪</h2>
+          <p>厂商根、带 <code>/v1</code> 的 base、某个协议的完整端点——<code>endpoint_url</code> 要把它们都拼成正确的请求地址。</p>
+        </div>
+      </div>
+
+      <div id="codeUrl"></div>
+
+      <div class="callout warn">
+        <strong class="title">注释里记着的那次故障</strong>
+        <p>用户粘了 <code>https://x.com/v1/chat/completions</code>，又把协议选成 anthropic。直接往后拼会得到
+        <code>.../chat/completions/v1/messages</code>，而报错是上游给的 404，看着像地址填错了。
+        修正办法就是 128–132 行：先把三种端点后缀剥掉，再拼上目标协议自己的路径。</p>
+      </div>
+
+      <div class="lab">
+        <div class="lab-head">
+          <span class="lab-title"><span class="idx">5</span>地址归一化计算器</span>
+          <span class="spacer"></span>
+          <span class="pill calc">浏览器内实际计算</span>
+        </div>
+        <div class="lab-body">
+          <p class="muted" style="font-size:13.5px">
+            下面是 <code>protocol.rs::endpoint_url</code> 的逐行移植（Rust → JavaScript），外加 <code>extra_auth_headers</code> 的三个 Anthropic 请求头。
+          </p>
+          <div class="grid2" style="gap:10px">
+            <label class="field-label">线路
+              <select id="uWire" class="text-input" style="width:100%">
+                <option value="openai">openai · Chat Completions</option>
+                <option value="anthropic">anthropic · Messages</option>
+                <option value="xai_responses">xai_responses · Responses</option>
+              </select>
+            </label>
+            <label class="field-label">用户填的地址
+              <input id="uBase" class="text-input" type="text" style="width:100%" value="https://x.com/v1/chat/completions" list="uPresets" spellcheck="false">
+              <datalist id="uPresets">
+                <option value="https://api.anthropic.com"></option>
+                <option value="https://api.openai.com/v1"></option>
+                <option value="https://x.com/v1/chat/completions"></option>
+                <option value="https://a.example/v1/responses"></option>
+                <option value="https://a.example/v1/messages/"></option>
+                <option value="api.example.com"></option>
+              </datalist>
+            </label>
+          </div>
+          <div class="grid2" style="margin-top:14px">
+            <div>
+              <div class="field-label">实际请求的端点</div>
+              <div id="uOut" class="state-box" aria-live="polite"></div>
+            </div>
+            <div>
+              <div class="field-label">Bearer 之外额外发送的请求头</div>
+              <div class="log-box" id="uHeaders"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 07 -->
+    <section class="section" id="real" data-title="真实环境实验：注册表的增删改查">
+      <div class="section-head">
+        <span class="section-no">07</span>
+        <div>
+          <h2>亲手跑一遍</h2>
+          <p>用源码网关加一个临时数据目录，把注册表的增、查、改、删各走一遍，并看一眼磁盘上的文件。</p>
+        </div>
+      </div>
+      <div id="realLab4"></div>
+    </section>
+
+    <!-- 08 -->
+    <section class="section" id="exercise" data-title="检验你的理解">
+      <div class="section-head">
+        <span class="section-no">08</span>
+        <div>
+          <h2>检验你的理解</h2>
+          <p>先猜，再点开看解释。</p>
+        </div>
+      </div>
+      <div id="predict4"></div>
+      <div id="quiz4"></div>
+      <div id="diag4"></div>
+    </section>
+
+    <!-- 09 -->
+    <section class="section" id="reference" data-title="术语与源码导读">
+      <div class="section-head">
+        <span class="section-no">09</span>
+        <div>
+          <h2>术语与源码导读</h2>
+          <p>想继续深入，按这个顺序读。</p>
+        </div>
+      </div>
+      <div class="source-list">
+        <div class="source-row"><span class="n">①</span><div><strong>注册表：读写、校验、迁移</strong><code>product/local_brain_gateway/models.py → _update_unlocked()（184）、_commit_model()（230）、remove_model()（290）、_migrate()（143）</code></div></div>
+        <div class="source-row"><span class="n">②</span><div><strong>凭据库与引用解析</strong><code>product/local_brain_gateway/credentials.py → FileVault（49）；models.py → resolve_upstream_key()（330）、redact()（339）</code></div></div>
+        <div class="source-row"><span class="n">③</span><div><strong>本地接口</strong><code>product/local_brain_gateway/local_api.py → 117–146（列表、upsert、active、删除）</code></div></div>
+        <div class="source-row"><span class="n">④</span><div><strong>模型清单与拉取</strong><code>gateway.py → catalog_models_payload()（155）、_masked_key()（174）、_probe_key()（184）、_relay_model_list()（230）、/api/byo/relay-fetch（291）</code></div></div>
+        <div class="source-row"><span class="n">⑤</span><div><strong>客户端这一侧</strong><code>product/release/frontend/ol_model_store.js（整份文件）；ol_model_discovery.js → isMaskedKey()（37）、discoverWithSavedKey()（88）、wireModelDiscovery()（123）</code></div></div>
+        <div class="source-row"><span class="n">⑥</span><div><strong>线路与地址</strong><code>product/app/src-tauri/src/protocol.rs → Wire（37）、endpoint_url()（110）、extra_auth_headers()（149）</code></div></div>
+      </div>
+
+      <h3 style="margin-top:30px">本章术语</h3>
+      <label class="field-label" for="termSearch">搜索术语</label>
+      <input class="search-field" id="termSearch" type="search" placeholder="例如：注册表、凭据库、自转发、占位符……">
+      <div class="glossary" id="glossaryMount"></div>
+      <p class="status-line" id="termCount" role="status"></p>
+    </section>
+
+    <div class="chapter-end">
+      <div>
+        <h3>这一章的三个判断</h3>
+        <p>这把密钥现在在哪里？注册表写下去之前还是之后？界面拿到的回显里有没有它？能对着 <code>_commit_model</code> 逐行回答这三个问题，模型管理这一层就吃透了。</p>
+      </div>
+      <button class="btn" id="markDone" type="button" aria-pressed="false">标记本章已学完</button>
+    </div>
+    <p class="status-line" id="progressStatus" role="status"></p>
+    <nav class="pager" id="pager" aria-label="上一章与下一章"></nav>
+    <footer class="page-foot">
+      OpenLumind 交互课堂 · 内容基线 1dcc582 · 本章的真实环境实验不调用任何模型；页面里出现的密钥都是演示用的假值。
+    </footer>
+  </main>
+</div>
+
+<script src="assets/course-data.js"></script>
+<script src="assets/fig.js"></script>
+<script src="assets/course.js"></script>
+<script src="assets/ch04.js"></script>
+</body>
+</html>

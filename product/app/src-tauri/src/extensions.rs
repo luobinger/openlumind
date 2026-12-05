@@ -506,7 +506,7 @@ mod tests {
                 .unwrap()
                 .as_nanos();
             let path = std::env::temp_dir().join(format!(
-                "michael-ide-extension-install-{}-{suffix}",
+                "lumind-ide-extension-install-{}-{suffix}",
                 std::process::id()
             ));
             fs::create_dir_all(&path).unwrap();

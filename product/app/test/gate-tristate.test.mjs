@@ -263,7 +263,7 @@ test("默认完整交付、先读懂再动手、每一步先想", () => {
 // 也能把遇到的错误放进去保持自己不会再犯。"
 //
 // 目录按产品名 .mrdayone/（对应 Claude Code 的 .claude/）。
-// 补之前：记忆只活在 localStorage（key = michael-ide.kg:<root>）——**不在项目里**。用户看不见、
+// 补之前：记忆只活在 localStorage（key = lumind-ide.kg:<root>）——**不在项目里**。用户看不见、
 // 改不动、换台机器就没了、清一次应用数据就丢，而里面存的恰恰是最不该丢的那些东西。
 test("项目记忆要落到项目里的文件，而不是只活在浏览器存储里", () => {
   // 2026-12-03：目录已改名 .mrdayone → .openlumind（main.js:23123 _STATE_DIR），

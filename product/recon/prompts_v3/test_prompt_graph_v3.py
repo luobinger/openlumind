@@ -133,6 +133,17 @@ def test_derived_defect_classes_writing_ported():
         raise AssertionError("unknown derived must raise")
     except G.DerivedUnsupported:
         pass
+    bad_graph = {
+        "version": 3,
+        "core": ["core"],
+        "modes": {"chat": ["c"], "plan": ["p"], "explorer": ["e"], "reviewer": ["r"]},
+        "modules": [{"id": "bad_derived", "derived": "no_such_source", "head": {"flags": ["x"]}}],
+    }
+    try:
+        G.validate(bad_graph)
+        raise AssertionError("validate must reject unsupported derived id")
+    except G.GraphError:
+        pass
 
 
 def test_real_graph_build_defects_write_includes_derived():

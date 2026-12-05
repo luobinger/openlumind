@@ -115,7 +115,7 @@ test("反显（ESC[7m）会交换前景背景", () => {
 
 test("真实的 cargo/pytest 片段整段渲染得出来", () => {
   const real =
-    `${E}[0m${E}[1m${E}[32m   Compiling${E}[0m michael-ide v0.3.94\n` +
+    `${E}[0m${E}[1m${E}[32m   Compiling${E}[0m lumind-ide v0.3.94\n` +
     `${E}[0m${E}[1m${E}[33mwarning${E}[0m${E}[0m${E}[1m: unused variable\n` +
     `${E}[0m${E}[1m${E}[31merror${E}[0m: 1 个错误\n`;
   const text = ansiToText(real);

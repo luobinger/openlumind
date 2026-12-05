@@ -47,7 +47,13 @@ verify_bundle() {
       "$host" --check-extension
     fi
     codesign --verify --strict "$bundle/Contents/MacOS/automation-server"
-    say "binary sha256: $(shasum -a 256 "$bundle/Contents/MacOS/michael-ide" | cut -d' ' -f1)"
+    local main_bin="$bundle/Contents/MacOS/lumind-ide"
+    if [ ! -x "$main_bin" ] && [ -x "$bundle/Contents/MacOS/michael-ide" ]; then
+      main_bin="$bundle/Contents/MacOS/michael-ide"
+      say "note: verifying pre-rename binary name ($(basename "$main_bin"))"
+    fi
+    [ -x "$main_bin" ] || { say "main binary lumind-ide is missing"; exit 5; }
+    say "binary sha256: $(shasum -a 256 "$main_bin" | cut -d' ' -f1)"
 }
 
 case "${1:-verify}" in
@@ -102,7 +108,7 @@ case "${1:-verify}" in
       unset CARGO_BUILD_TARGET
       CI=true CARGO_TARGET_DIR="$APP_DIR/target" APPLE_SIGNING_IDENTITY="$EXPECT_AUTHORITY" \
         pnpm tauri build --config src-tauri/tauri.browser-bridge.conf.json --bundles "$BUNDLES" -- --locked )
-    for exe in michael-ide openlumind-brain automation-server openlumind-browser-host; do
+    for exe in lumind-ide openlumind-brain automation-server openlumind-browser-host; do
       [ "$(lipo -archs "$BUNDLE/Contents/MacOS/$exe")" = arm64 ] || { say "$exe is not arm64"; exit 5; }
     done
     verify_bundle "$BUNDLE"

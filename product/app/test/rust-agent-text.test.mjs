@@ -1,13 +1,13 @@
 // Rust 侧也在往包里放「面向模型的文本」，而 JS 那套剥离和扫描一个字都够不着它。
 //
-// 实测（target/release/bundle/macos/Mr. Day One.app/Contents/MacOS/michael-ide，30.9 MB）：
+// 实测（target/release/bundle/macos/Mr. Day One.app/Contents/MacOS/lumind-ide，30.9 MB）：
 //   '已铺好'                       2 次      ← web_scaffold.rs 的脚手架说明
 //   '【直接用这些原件，不要重造】'    1 次
 //   '谷歌 Material 3 预设'          1 次
 //   汉字字符总数                22872 个
 //
 // **`strings` 查不到它们**：默认只输出 ASCII 序列，UTF-8 的中文被整段跳过。实测
-//   strings michael-ide | grep -c '已铺好'                        → 0
+//   strings lumind-ide | grep -c '已铺好'                        → 0
 //   python3 -c "open(p,'rb').read().count('已铺好'.encode())"      → 2
 // 任何「strings 扫了一遍没中文，干净」的结论都是假的。这条测试按**字节**查。
 //
@@ -134,9 +134,9 @@ test("普查器本身没坏（不许量出 0 条还报通过）", () => {
 
 test("发布二进制里按字节核对（strings 查不到中文，必须按字节查）", () => {
   const candidates = [
-    "target/release/bundle/macos/Mr. Day One.app/Contents/MacOS/michael-ide",
-    "target/aarch64-apple-darwin/release/bundle/macos/Mr. Day One.app/Contents/MacOS/michael-ide",
-    "src-tauri/target/release/michael-ide",
+    "target/release/bundle/macos/Mr. Day One.app/Contents/MacOS/lumind-ide",
+    "target/aarch64-apple-darwin/release/bundle/macos/Mr. Day One.app/Contents/MacOS/lumind-ide",
+    "src-tauri/target/release/lumind-ide",
   ].map((p) => join(ROOT, p)).filter((p) => existsSync(p));
 
   if (!candidates.length) {

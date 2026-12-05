@@ -13,6 +13,7 @@
     var pending = null, last = null, busy = false, errorNotified = false;
     var attached = false, legacyPending = false;
     var savedKey = '••••••••（已保存）';
+    var storedToken = 'openlumind-managed-session';
     var confirmed = [];
     window.addEventListener('openlumind:model-sync-error', function (event) {
       if (errorNotified) return;
@@ -28,7 +29,7 @@
     function idOf(it) { return String(it.id).indexOf('custom:') === 0 ? it.id : 'custom:' + it.id; }
     function safe(it) {
       var out = { id: idOf(it), name: it.name, group: it.group || '自定义模型',
-        baseUrl: LOCAL, apiKey: TOKEN, protocol: it.protocol || 'openai' };
+        baseUrl: LOCAL, apiKey: storedToken, protocol: it.protocol || 'openai' };
       ['upstreamBase', 'upstreamModel', 'reportedContext', 'hasUpstream', 'hasUpstreamKey'].forEach(function (k) {
         if (it[k] !== undefined) out[k] = it[k];
       });
@@ -90,7 +91,7 @@
           else if (cur && cur[k] !== undefined) payload[k] = cur[k];
         });
         var key = it.upstreamKey || it.apiKey;
-        if (key && key !== TOKEN && key !== previousToken && key !== savedKey) payload.upstreamKey = key;
+        if (key && key !== TOKEN && key !== storedToken && key !== previousToken && key !== savedKey) payload.upstreamKey = key;
         if (it.clearUpstreamKey === true) payload.clearUpstreamKey = true;
         var changed = !cur || payload.upstreamKey || payload.clearUpstreamKey ||
           ['name', 'group', 'protocol', 'upstreamBase', 'upstreamModel', 'reportedContext'].some(function (k) {

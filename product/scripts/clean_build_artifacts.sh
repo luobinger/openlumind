@@ -39,16 +39,18 @@ done
 say() { printf '[clean_build] %s\n' "$*"; }
 
 removed_kb=0
+failed_paths=()
 remove_path() {
   local p="$1" size
   [ -e "$p" ] || return 0
   size=$(du -sk "$p" 2>/dev/null | cut -f1 | tr -d ' ' || echo 0)
   if [ "$YES" -eq 1 ]; then
     chmod -R u+w "$p" 2>/dev/null || true
-    rm -rf "$p"
+    rm -rf "$p" 2>/dev/null || true
     if [ -e "$p" ]; then
       say "FAILED to remove $p" >&2
-      return 1
+      failed_paths+=("$p")
+      return 0
     fi
     removed_kb=$((removed_kb + size))
     say "removed $p ($((size / 1024)) MB)"
@@ -137,6 +139,13 @@ fi
 
 echo
 if [ "$YES" -eq 1 ]; then
+  if [ "${#failed_paths[@]}" -gt 0 ]; then
+    say "done with ${#failed_paths[@]} failure(s); reclaimed ~$((removed_kb / 1024)) MB" >&2
+    for fp in "${failed_paths[@]}"; do
+      say "  failed: $fp" >&2
+    done
+    exit 1
+  fi
   say "done; reclaimed ~$((removed_kb / 1024)) MB"
 else
   say "dry-run only; nothing removed. Rerun with --yes to actually clean."

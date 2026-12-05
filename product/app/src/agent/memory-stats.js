@@ -14,7 +14,7 @@
 //   retrieve.wf.hit / retrieve.wf.empty              工作流命中 / 没有
 //   render.core                                      核心块非空渲染次数
 
-export const MEMORY_STATS_KEY = "michael-ide.memory-stats";
+export const MEMORY_STATS_KEY = "lumind-ide.memory-stats";
 let _storage = null;
 let _cache = null;
 

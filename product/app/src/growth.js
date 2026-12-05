@@ -23,7 +23,7 @@
 // entry point is wrapped so a bug here can never break the chat hot-path.
 // ---------------------------------------------------------------------------
 
-const STORE_KEY = "michael-ide.learner-model.v1";
+const STORE_KEY = "lumind-ide.learner-model.v1";
 
 // The skill graph. Each skill is fed by real, captured behavioural signals
 // (see applyEvent below) — no padded/dead bars. These feed the Open Learner Model

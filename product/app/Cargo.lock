@@ -3539,7 +3539,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "michael-ide"
+name = "lumind-ide"
 version = "1.0.0"
 dependencies = [
  "aes-gcm",

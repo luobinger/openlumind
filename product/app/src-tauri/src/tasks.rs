@@ -1066,7 +1066,7 @@ mod tests {
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let dir = std::env::temp_dir().join(format!("michael-ide-{name}-{suffix}"));
+        let dir = std::env::temp_dir().join(format!("lumind-ide-{name}-{suffix}"));
         std::fs::create_dir_all(&dir).unwrap();
         dir
     }
@@ -1168,13 +1168,13 @@ mod tests {
         let root = temp_root("capture");
         let result = task_run_capture_inner(
             root.to_string_lossy().to_string(),
-            "echo michael-ide".into(),
+            "echo lumind-ide".into(),
             None,
             true, None, None,
         )
         .expect("task should run");
         assert_eq!(result.code, 0);
-        assert!(result.combined.contains("michael-ide"));
+        assert!(result.combined.contains("lumind-ide"));
         assert!(!result.sandbox_denied);
         let _ = std::fs::remove_dir_all(root);
     }
@@ -1247,7 +1247,7 @@ mod tests {
     #[test]
     fn capture_rejects_bad_dir() {
         let err = task_run_capture_inner(
-            "/nonexistent-michael-ide-dir-xyz".into(),
+            "/nonexistent-lumind-ide-dir-xyz".into(),
             "echo hi".into(),
             None,
             true, None, None,

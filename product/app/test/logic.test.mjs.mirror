@@ -1159,7 +1159,7 @@ test("AI permission startup preserves existing choices and never migrates by ove
   const loadPerm = load("_loadAiPerm");
   let writes = 0;
   const storage = (value) => ({
-    getItem: (key) => key === "michael-ide.ai-perm" ? value : null,
+    getItem: (key) => key === "lumind-ide.ai-perm" ? value : null,
     setItem: () => { writes++; },
   });
   assert.equal(loadPerm(storage("approve")), "approve");
@@ -2298,7 +2298,7 @@ test("remote connection dialog defaults to simple SSH and hides agent setup", ()
     "Dedicated SSH panel should debounce xterm fitting to avoid resize shaking");
   assert.doesNotMatch(extractFn("_openRemoteSshPanel"), /ResizeObserver\(\(\) => \{\s*try \{\s*fit\.fit\(\);/,
     "Dedicated SSH panel must not fit xterm directly inside ResizeObserver");
-  assert.match(remoteDialogSrc, /michael-ide\.remote-quick/,
+  assert.match(remoteDialogSrc, /lumind-ide\.remote-quick/,
     "Simple SSH connection should remember the last host, port, and username");
   assert.match(remoteDialogSrc, /passwordSet:\s*!!password/,
     "Remote dialog may remember that a password was supplied without storing the secret itself");
@@ -2312,7 +2312,7 @@ test("remote connection dialog defaults to simple SSH and hides agent setup", ()
     "Remote dialog must not persist the SSH password");
   assert.doesNotMatch(remoteDialogSrc, /JSON\.stringify\(\{[^}]*\bhost\b[^}]*\}\)/,
     "Remote dialog should not persist or restore the server IP by default");
-  assert.doesNotMatch(remoteDialogSrc, /remote-dialog__advanced|_rmAdvanced|_rmUrl|_rmTok|_rmRoot|connectRemote\(url,\s*token,\s*root\)|michael-ide\.remote-last/,
+  assert.doesNotMatch(remoteDialogSrc, /remote-dialog__advanced|_rmAdvanced|_rmUrl|_rmTok|_rmRoot|connectRemote\(url,\s*token,\s*root\)|lumind-ide\.remote-last/,
     "Remote machine dialog should no longer expose the advanced URL/token agent connection");
   assert.doesNotMatch(remoteDialogSrc, /remote-dialog__desktop|_rmDeskProvider|_openRemoteDesktopTool\(provider,\s*deviceId\)/,
     "Remote desktop controls should not live inside the remote machine SSH dialog");
@@ -2337,7 +2337,7 @@ test("remote connection dialog defaults to simple SSH and hides agent setup", ()
     "Remote desktop section should let users pick a tool and keep a device code or note");
   assert.match(remoteDesktopDialogSrc, /_openRemoteDesktopTool\(provider,\s*deviceId\)/,
     "Remote desktop section should launch the selected tool from the dialog");
-  assert.match(remoteDesktopDialogSrc, /michael-ide\.remote-desktop/,
+  assert.match(remoteDesktopDialogSrc, /lumind-ide\.remote-desktop/,
     "Remote desktop launcher should persist the last selected tool and device code");
   assert.match(remoteDialogSrc, /remote-dialog__btn--primary/,
     "Remote connection should use the Google-blue primary action");
@@ -2487,7 +2487,7 @@ test("advanced tools panel exposes Settings Growth Adaptive and Shortcuts", () =
 // The approval gate spent a long stretch as DEAD CODE: `_approveToolCall` returned a bare
 // `true` and had zero call sites, which silently disabled `_APPROVE_TYPES`,
 // `_requiresApproval`, `_approvalKey`, `_sessionApproved`, `_isDangerousCmd` and the
-// `michael-ide.deny-cmds` denylist along with it. The old version of this test locked that
+// `lumind-ide.deny-cmds` denylist along with it. The old version of this test locked that
 // state in ("the gate must have no call sites"). It is now the opposite invariant: the gate
 // exists, is reachable from exactly ONE checkpoint, and the settings switch is real.
 test("the approval gate is real, reachable, and exposed in settings", () => {
@@ -2496,7 +2496,7 @@ test("the approval gate is real, reachable, and exposed in settings", () => {
     "Advanced Tools settings should expose an AI execution section");
   assert.match(settingsTool, /t\("feature\.settings\.liveFollow\.label"\)[\s\S]{0,320}_setLiveStage\(on\)/,
     "Live-follow toggle should be managed from Settings");
-  assert.match(SRC, /function _setLiveStage\(on\) \{[\s\S]{0,120}michael-ide\.live-stage/,
+  assert.match(SRC, /function _setLiveStage\(on\) \{[\s\S]{0,120}lumind-ide\.live-stage/,
     "Live-follow should keep using the existing persisted setting key");
 
   // the switch is back, and it drives the real persisted setting
@@ -2539,7 +2539,7 @@ test("the approval gate is real, reachable, and exposed in settings", () => {
     "a user decision must never be recorded as a tool failure");
 
   const modeMenu = extractFn("_toggleModeMenu");
-  assert.doesNotMatch(modeMenu, /改动前审批|实时跟随|michael-ide\.live-stage/,
+  assert.doesNotMatch(modeMenu, /改动前审批|实时跟随|lumind-ide\.live-stage/,
     "Mode dropdown should only switch modes; execution toggles belong in Settings");
 });
 
@@ -3729,7 +3729,7 @@ test("Advanced Tools settings exposes the supported IDE language preference", ()
     "Settings must synchronize the active i18n locale before rendering translated labels");
   assert.match(SRC, /if \(key === "locale"\) \{[\s\S]{0,80}await setLocale\(value\);[\s\S]{0,160}renderFeaturePanel\(\);[\s\S]{0,80}return;/,
     "language changes should wait for the selected locale to be ready before repainting Advanced Tools");
-  assert.match(I18N, /for \(const tag of \["zh-CN", "ja", "ko", "de", "es", "pt", "ru"\]\)[\s\S]{0,260}michael-ide\.i18n-pack\.\$\{tag\}\.v1[\s\S]{0,260}michael-ide\.i18n-pack\.\$\{tag\}\.v2[\s\S]{0,260}michael-ide\.i18n-adhoc\.\$\{tag\}\.v3[\s\S]{0,260}michael-ide\.i18n-adhoc\.\$\{tag\}\.v4[\s\S]{0,260}michael-ide\.i18n-adhoc\.\$\{tag\}\.v5/,
+  assert.match(I18N, /for \(const tag of \["zh-CN", "ja", "ko", "de", "es", "pt", "ru"\]\)[\s\S]{0,260}lumind-ide\.i18n-pack\.\$\{tag\}\.v1[\s\S]{0,260}lumind-ide\.i18n-pack\.\$\{tag\}\.v2[\s\S]{0,260}lumind-ide\.i18n-adhoc\.\$\{tag\}\.v3[\s\S]{0,260}lumind-ide\.i18n-adhoc\.\$\{tag\}\.v4[\s\S]{0,260}lumind-ide\.i18n-adhoc\.\$\{tag\}\.v5/,
     "startup should remove locale caches known to contain stale or wrong translations");
   assert.match(LOCALES_SRC, /export const GLOBAL_LANGUAGE_TAGS = Object\.freeze/);
   assert.match(SRC, /function _languagePreferenceBlock\(\) \{[\s\S]{0,620}全局语言与区域偏好[\s\S]{0,360}最终回答都使用该语言/,
@@ -3840,7 +3840,7 @@ test("country preference is selectable and shown as a flag in the profile card",
     "Advanced Tools settings should render the country selector directly under language");
   assert.match(SRC, /if \(key === "country"\) value = normalizeCountryCode\(value, DEFAULT_EDITOR_SETTINGS\.country\);/,
     "country changes should be normalized before saving");
-  assert.match(SRC, /localStorage\.setItem\("michael-ide-country", value\);[\s\S]{0,160}feature\.settings\.countrySwitched/,
+  assert.match(SRC, /localStorage\.setItem\("lumind-ide-country", value\);[\s\S]{0,160}feature\.settings\.countrySwitched/,
     "country changes should persist and give visible feedback");
   assert.match(SRC, /function selectedCountryInfo\(\)[\s\S]{0,240}flag: countryFlag\(code\)[\s\S]{0,120}name: countryDisplayName\(code, _preferredLocale\(\)\)/,
     "selected country info should include a flag and localized name");
@@ -3867,7 +3867,7 @@ test("country preference is selectable and shown as a flag in the profile card",
 });
 
 test("adaptive profile is persisted and injected into model context", () => {
-  assert.match(SRC, /const ADAPTIVE_PROFILE_KEY = "michael-ide\.adaptive-profile";/);
+  assert.match(SRC, /const ADAPTIVE_PROFILE_KEY = "lumind-ide\.adaptive-profile";/);
   assert.match(SRC, /skill:\s*"auto"/,
     "Adaptive profile should support automatic user skill-level adaptation");
   assert.match(SRC, /intentMode:\s*"infer"/,
@@ -9037,7 +9037,7 @@ test("_flushChatHistorySync writes the shape restoreChatHistory reads (memory ob
   const flush = load("_flushChatHistorySync", {
     _chatSessions,
     localStorage,
-    CHAT_STORE_KEY: "michael-ide.chat-sessions",
+    CHAT_STORE_KEY: "lumind-ide.chat-sessions",
     CHAT_LOCAL_MEDIA_BUDGET: 1_500_000,
     CHAT_LOCAL_TEXT_BUDGET: 1_800_000,
     CHAT_LOCAL_TEXT_PER_VALUE: 240_000,
@@ -9047,7 +9047,7 @@ test("_flushChatHistorySync writes the shape restoreChatHistory reads (memory ob
     _isSecondaryWindow: false, // 主窗口才写共享镜像；新建窗口直接短路（多窗口对话隔离）
   });
   flush();
-  const saved = JSON.parse(store["michael-ide.chat-sessions"]);
+  const saved = JSON.parse(store["lumind-ide.chat-sessions"]);
   const s0 = saved.sessions[0];
   // Memory must be persisted under `memory` as the serialized object — that's the ONLY object
   // shape restoreChatHistory accepts (`sData.memory`). The old code buried it under `history`
@@ -15338,7 +15338,7 @@ test("上下文选择存的是意图而不是数字，原生窗口修正后不�
 });
 
 test("空闲期卡死：点文件不再拖着整段对话过 JSON，重复镜像不再重写", () => {
-  // 实证来自 /tmp/michael-ide-perf.log：120 次 2-60s 的真实卡顿里，紧邻的相位标记
+  // 实证来自 /tmp/lumind-ide-perf.log：120 次 2-60s 的真实卡顿里，紧邻的相位标记
   // 最常见的就是 localStorage:setItem，且标记年龄≈0（其他标记都带 @-Nms 说明已过期无关）。
   const save = extractFn("saveSession");
   assert.doesNotMatch(stripJsComments(save), /await saveChatHistory\(\)/,
@@ -18562,9 +18562,9 @@ test("workspace trust gates repo-provided executables, not file access", () => {
   // 关掉之后要能完整回到逐个确认。
   assert.match(SRC, /if \(_autoTrustWorkspaces\(\)\) \{[\s\S]{0,400}_workspaceTrusted = true;/,
     "自动信任必须由开关控制，不能无条件写死");
-  assert.match(SRC, /function _autoTrustWorkspaces\(\) \{[\s\S]{0,200}getItem\("michael-ide\.autoTrustWorkspaces"\) !== "0"/,
+  assert.match(SRC, /function _autoTrustWorkspaces\(\) \{[\s\S]{0,200}getItem\("lumind-ide\.autoTrustWorkspaces"\) !== "0"/,
     "开关要能关掉");
-  assert.match(SRC, /function _autoAllowSandboxEscape\(\) \{[\s\S]{0,200}getItem\("michael-ide\.autoAllowSandbox"\) !== "0"/,
+  assert.match(SRC, /function _autoAllowSandboxEscape\(\) \{[\s\S]{0,200}getItem\("lumind-ide\.autoAllowSandbox"\) !== "0"/,
     "沙箱那条同理");
   // 关掉之后走的还是原来那条完整路径：弹窗、可拒绝、"总是允许"才落盘。
   assert.match(SRC, /const decision = await _toolApprovalDialog\(\{\s*\n\s*title: "信任这个文件夹的作者吗？"/);
@@ -23523,7 +23523,7 @@ test("design knowledge triggers on mixed-surface work that needs frontend or des
 
 // ---- the streaming freeze on long replies ----
 //
-// Forensics, not guesswork: /tmp/michael-ide-perf.log recorded stalls of 7.1s, 7.7s, 7.3s,
+// Forensics, not guesswork: /tmp/lumind-ide-perf.log recorded stalls of 7.1s, 7.7s, 7.3s,
 // 11.3s and one of 149s, every one reporting "no phase markers inside the freeze window".
 // Every instrumented phase (renderMarkdownStream, _cleanAgentText, highlightCode,
 // persistChatHistory) was therefore innocent — the hot code was simply unmarked.
@@ -33484,7 +33484,7 @@ test("关标签页保存失败时写的备份必须带 base，否则重启必然
   // 两头都报安全，用户的改动无声消失。
   // 注意别从 key 出现的位置往后切：`const _base = …` 写在它前面，切了就看不到。
   const backup = extractFn("closeFile");
-  assert.ok(backup.includes("michael-ide.unsaved-buffers"), "closeFile 里没有备份逻辑了？");
+  assert.ok(backup.includes("lumind-ide.unsaved-buffers"), "closeFile 里没有备份逻辑了？");
   assert.match(backup, /_bufferBaseStamp\(f\.diskContent\)/,
     "保存失败时写的备份没有带 base，恢复时必然被丢弃");
   assert.match(backup, /base: _base|\.base = _base/,

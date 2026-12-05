@@ -2286,7 +2286,7 @@ async function ensureLocalePack(locale) {
   if (firstParty && !Object.keys(entries).length) return false;
   if (!firstParty && translations[tag] && localePackIsComplete(tag)) return false;
   if (!firstParty && translations[base] && localePackIsComplete(base)) return false;
-  const cacheKey = `michael-ide.i18n-pack.${tag}.${I18N_PACK_CACHE_VERSION}`;
+  const cacheKey = `lumind-ide.i18n-pack.${tag}.${I18N_PACK_CACHE_VERSION}`;
   try {
     const cached = localStorage.getItem(cacheKey);
     if (cached) {
@@ -2334,7 +2334,7 @@ export function setLocale(locale) {
   const next = coerceSupportedLocale(locale);
   const changed = next !== currentLocale;
   currentLocale = next;
-  localStorage.setItem("michael-ide-locale", currentLocale);
+  localStorage.setItem("lumind-ide-locale", currentLocale);
   try { document.documentElement.lang = currentLocale; } catch {}
   if (changed && hasLocaleDictionary(currentLocale)) notifyLocaleListeners(currentLocale);
   const ready = ensureLocalePack(currentLocale).then((loaded) => {
@@ -2557,7 +2557,7 @@ function textAlreadyInLocale(text, locale) {
 }
 
 function adhocCacheKey(locale) {
-  return `michael-ide.i18n-adhoc.${coerceSupportedLocale(locale)}.${ADHOC_I18N_CACHE_VERSION}`;
+  return `lumind-ide.i18n-adhoc.${coerceSupportedLocale(locale)}.${ADHOC_I18N_CACHE_VERSION}`;
 }
 
 function getAdhocCache(locale) {
@@ -2966,18 +2966,18 @@ export function initLocale() {
     return;
   }
   _localeInitDone = true;
-  const saved = localStorage.getItem("michael-ide-locale");
+  const saved = localStorage.getItem("lumind-ide-locale");
   currentLocale = coerceSupportedLocale(saved || systemPreferredLocale());
   if (saved !== currentLocale) {
-    try { localStorage.setItem("michael-ide-locale", currentLocale); } catch {}
+    try { localStorage.setItem("lumind-ide-locale", currentLocale); } catch {}
   }
   try {
     for (const tag of ["zh-CN", "ja", "ko", "de", "es", "pt", "ru"]) {
-      localStorage.removeItem(`michael-ide.i18n-pack.${tag}.v1`);
-      localStorage.removeItem(`michael-ide.i18n-pack.${tag}.v2`);
-      localStorage.removeItem(`michael-ide.i18n-adhoc.${tag}.v3`);
-      localStorage.removeItem(`michael-ide.i18n-adhoc.${tag}.v4`);
-      localStorage.removeItem(`michael-ide.i18n-adhoc.${tag}.v5`); // poisoned: hallucinated model-id "translations"
+      localStorage.removeItem(`lumind-ide.i18n-pack.${tag}.v1`);
+      localStorage.removeItem(`lumind-ide.i18n-pack.${tag}.v2`);
+      localStorage.removeItem(`lumind-ide.i18n-adhoc.${tag}.v3`);
+      localStorage.removeItem(`lumind-ide.i18n-adhoc.${tag}.v4`);
+      localStorage.removeItem(`lumind-ide.i18n-adhoc.${tag}.v5`); // poisoned: hallucinated model-id "translations"
     }
   } catch {}
   try { document.documentElement.lang = currentLocale; } catch {}

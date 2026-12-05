@@ -1444,7 +1444,7 @@ mod img_tests {
 
     fn test_directory(name: &str) -> PathBuf {
         let directory =
-            std::env::temp_dir().join(format!("michael-ide-net-{name}-{}", uuid::Uuid::new_v4()));
+            std::env::temp_dir().join(format!("lumind-ide-net-{name}-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&directory).unwrap();
         directory
     }

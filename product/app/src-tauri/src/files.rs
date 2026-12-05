@@ -1081,7 +1081,7 @@ fn friendly_write_error(op: &str, path: &str, e: &std::io::Error) -> String {
         // ——在 std 里映射成 Uncategorized，于是模型看到的是一句
         // 「写入失败：a.txt（uncategorized）」：没有原因，也没有下一步。
         // 打 e 本身才会带上系统那句「另一个程序正在使用此文件」和错误号。
-        kind => {
+        _kind => {
             let raw = e.to_string();
             let locked = cfg!(windows)
                 && matches!(e.raw_os_error(), Some(32) | Some(33));
@@ -3415,7 +3415,7 @@ mod tests {
 
     fn temp_file(name: &str) -> PathBuf {
         std::env::temp_dir().join(format!(
-            "michael-ide-{name}-{}-{}",
+            "lumind-ide-{name}-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)

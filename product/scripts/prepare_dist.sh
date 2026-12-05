@@ -182,10 +182,10 @@ if positions != sorted(positions) or positions[-1] > module_pos:
 if html.index(agentbar) < module_pos:
     sys.exit('ol_agentbar.js must load after the frontend module')
 PY
-# 1) MSE exemptions present in the shipped i18n chunk
-I18N="$DIST/assets/i18n-Zx_10Oc8.js"
-[ -f "$I18N" ] || die "missing $(basename "$I18N")"
-grep -Fq 'e===`/api/ide/assemble`' "$I18N" || die "i18n chunk lacks the MSE exemption patch"
+# 1) MSE exemptions present in the shipped i18n chunk (single-source discovery)
+OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_mse_exempt.py" --check
+# 1b) IPC command parity between shipped dist and Rust lib.rs generate_handler!
+OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/test_ipc_command_parity.py" >/dev/null || die "dist invokes unregistered Rust IPC commands"
 # 2) brand text
 OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_brand.py" --check >/dev/null || die "official brand still in dist text"
 # 3) brand in the obfuscator table

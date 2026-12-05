@@ -5,9 +5,9 @@
  */
 export function seedIdePreferences() {
   try {
-    localStorage.setItem("michael-ide-locale", "en");
+    localStorage.setItem("lumind-ide-locale", "en");
     localStorage.setItem(
-      "michael-ide.theme",
+      "lumind-ide.theme",
       document.documentElement.classList.contains("dark") ? "dark" : "light",
     );
   } catch {

@@ -1,0 +1,415 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>第 03 章 从零实现模型网关 · OpenLumind 交互课堂</title>
+  <meta name="description" content="OpenLumind 本地网关的中间件栈、运行时鉴权、一次对话请求的流水线、路由优先级、流式转发、三种线路协议与错误传播。">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/course.css">
+</head>
+<body data-chapter="03">
+<a class="skip" href="#main">跳到正文</a>
+<header id="topbar"></header>
+
+<div class="layout">
+  <aside id="sidebar" class="sidebar" aria-label="课程导航"></aside>
+
+  <main id="main">
+    <header class="hero">
+      <div>
+        <p class="eyebrow">第 03 章 · 网关</p>
+        <h1>请求进门之后，<br><span>先过四道关</span></h1>
+        <p class="lede">
+          网关是整个项目里最薄、也最关键的一层：它不生成文字，却决定模型看见什么、请求去哪里、流怎样回来。
+          这一章从一个自己写的假模型开始，把鉴权、路由、流式转发和错误传播逐个讲透。
+        </p>
+        <div class="hero-meta">
+          <span class="pill">约 45 分钟</span>
+          <span class="pill calc">3 个浏览器内实验</span>
+          <span class="pill sim">2 个规则演示</span>
+          <span class="pill real">1 个真实环境实验</span>
+        </div>
+      </div>
+      <div class="cover" data-cover="stream" aria-hidden="true"></div>
+    </header>
+
+    <div class="objectives">
+      <section class="panel pad" aria-labelledby="goal-title">
+        <h4 id="goal-title">学完这一章，你能够</h4>
+        <ul>
+          <li>画出一次 <code>/v1/chat/completions</code> 请求在网关内的完整路径，并说出每一步失败时的状态码。</li>
+          <li>解释 <code>_resolve_route</code> 的优先级：BYO 请求头、注册表、环境变量谁先谁后。</li>
+          <li>说明 SSE 流在三种线路下分别怎样转发，以及“响应体什么时候结束”的三种答案。</li>
+          <li>独立搭一个假模型加源码网关的组合，在不接触真实模型服务的情况下观察网关行为。</li>
+        </ul>
+      </section>
+      <section class="panel pad prereq" aria-labelledby="pre-title">
+        <h4 id="pre-title">开始之前</h4>
+        <p>浏览器内的实验不需要安装。真实环境实验需要第 02 章搭好的源码网关环境；它用一个几十行的假模型服务代替真实模型，<strong>全程不产生任何模型费用</strong>。</p>
+        <p>本章代码与行号以提交 1dcc582 的 <code>product/local_brain_gateway/gateway.py</code> 为准。标注“实际输出”的内容，是 2026-12-05 在一台 Apple 芯片 Mac 上跑源码网关记录的。</p>
+      </section>
+    </div>
+
+    <!-- 01 -->
+    <section class="section" id="stack" data-title="中间件栈与路由表">
+      <div class="section-head">
+        <span class="section-no">01</span>
+        <div>
+          <h2>请求先过哪几道门</h2>
+          <p>网关是一个 FastAPI 应用。路由之前还叠着几层中间件，顺序是刻意安排的。</p>
+        </div>
+      </div>
+      <figure class="figure is-card">
+        <div class="figure-body" id="stackFig"></div>
+        <figcaption class="figure-cap">
+          <p class="figure-title">图 3-1 · 中间件栈，从外到内</p>
+          请求按从左到右的顺序穿过每一层；响应按相反的顺序返回。点击任一层查看说明。
+        </figcaption>
+      </figure>
+      <div id="stackDetail" class="callout" aria-live="polite"></div>
+
+      <div class="source-list">
+        <div class="source-row"><span class="n">探活</span><div><strong><code>GET /health</code>、<code>GET /api/crypto/pubkey</code></strong>仅这两个只读端点免令牌。前者带 <code>challenge</code> 时返回握手证明。</div></div>
+        <div class="source-row"><span class="n">模型</span><div><strong><code>GET /api/models</code>、<code>GET /v1/models</code> 与 <code>/models</code>、<code>POST /api/byo/relay-fetch</code></strong>模型清单与“拉取模型”的代理。</div></div>
+        <div class="source-row"><span class="n">装配</span><div><strong><code>GET /api/ide-prompts</code>、<code>POST /api/ide/assemble</code>、<code>GET /api/skills/{name}</code></strong>提示词、工具表、装配接口与技能正文。</div></div>
+        <div class="source-row"><span class="n">对话</span><div><strong><code>POST /v1/chat/completions</code>、<code>/v1/responses</code>、<code>/v1/messages</code></strong>三种线路协议的入口，本章的主角。</div></div>
+        <div class="source-row"><span class="n">本地</span><div><strong><code>/api/*</code> 的其余部分</strong>由 <code>local_api.install</code> 最后挂载：自定义模型、知识检索、心跳、回执落盘，以及兜底的 404。</div></div>
+      </div>
+
+      <div class="lab">
+        <div class="lab-head">
+          <span class="lab-title"><span class="idx">1</span>让一个请求去闯关</span>
+          <span class="spacer"></span>
+          <span class="pill sim">模拟演示 · 规则与源码等价</span>
+        </div>
+        <div class="lab-body">
+          <p class="muted" style="font-size:13.5px">
+            改一改下面的请求，看它在哪一道门被放行或拦下。判定逻辑是 <code>runtime.py</code> 里 <code>RuntimeAuth</code> 的等价实现；
+            示例令牌是 <code>demo-runtime-token-0123456789abcdef</code>。
+          </p>
+          <div class="grid2">
+            <div class="stack">
+              <div class="segmented" role="group" aria-label="运行方式">
+                <button type="button" data-gate-mode="managed" aria-pressed="true">托管模式</button>
+                <button type="button" data-gate-mode="external" aria-pressed="false">非托管模式</button>
+              </div>
+              <div class="grid2" style="gap:10px">
+                <label class="field-label">方法
+                  <select id="gateMethod" class="text-input" style="width:100%">
+                    <option>GET</option><option selected>POST</option><option>OPTIONS</option><option>HEAD</option>
+                  </select>
+                </label>
+                <label class="field-label">路径
+                  <input id="gatePath" class="text-input" type="text" style="width:100%" value="/v1/chat/completions" spellcheck="false">
+                </label>
+              </div>
+              <label class="field-label">请求头 <code>x-openlumind-token</code>
+                <input id="gateToken" class="text-input" type="text" style="width:100%" value="demo-runtime-token-0123456789abcdef" spellcheck="false">
+              </label>
+              <label class="field-label"><code>Authorization</code>
+                <input id="gateBearer" class="text-input" type="text" style="width:100%" placeholder="留空，或填 Bearer …" spellcheck="false">
+              </label>
+            </div>
+            <div>
+              <div class="field-label">每一道门的判定</div>
+              <div class="log-box" id="gateLog" style="max-height:none"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 02 -->
+    <section class="section" id="pipeline" data-title="一次对话请求的流水线">
+      <div class="section-head">
+        <span class="section-no">02</span>
+        <div>
+          <h2>一次对话请求的流水线</h2>
+          <p><code>chat()</code> 函数不到一百行，却是整个项目的咽喉。用“下一步”推着请求体走一遍。</p>
+        </div>
+      </div>
+      <div id="predictPipe"></div>
+      <div class="lab">
+        <div class="lab-head">
+          <span class="lab-title"><span class="idx">2</span>跟着请求体走一遍 chat()</span>
+          <span class="spacer"></span>
+          <span class="pill sim">模拟演示</span>
+        </div>
+        <div class="figure-body" id="pipeFig" style="border-bottom:1px solid var(--line-soft)"></div>
+        <div id="pipeStepper"></div>
+      </div>
+      <div id="codeRoute" style="margin-top:18px"></div>
+    </section>
+
+    <!-- 03 -->
+    <section class="section" id="route" data-title="路由判定器">
+      <div class="section-head">
+        <span class="section-no">03</span>
+        <div>
+          <h2>路由判定器：请求该去哪里</h2>
+          <p>同一个显示名背后，可能是注册表里的条目、界面刚填的地址，或者一组环境变量。</p>
+        </div>
+      </div>
+      <p>
+        <code>_resolve_route</code> 返回四元组 <code>(wire, base, key, upstream_model)</code>：线路协议、上游地址、密钥、真正的模型名。
+        显示名与上游模型名是两回事——同一个中转站可能用两种线路提供同一个模型，中转站也常常给模型改名。
+      </p>
+      <div class="lab">
+        <div class="lab-head">
+          <span class="lab-title"><span class="idx">3</span>组合出一条路由</span>
+          <span class="spacer"></span>
+          <span class="pill sim">模拟演示 · 规则与源码等价</span>
+        </div>
+        <div class="lab-body grid2">
+          <div class="stack">
+            <div class="segmented" role="group" aria-label="运行方式">
+              <button type="button" data-route-mode="managed" aria-pressed="true">托管模式</button>
+              <button type="button" data-route-mode="external" aria-pressed="false">非托管模式</button>
+            </div>
+            <span class="field-label" style="margin-top:6px">请求带来的信息</span>
+            <div class="check-row">
+              <label><input type="checkbox" id="routeByo"> 带 <code>x-ide-byo-base</code></label>
+              <label><input type="checkbox" id="routeByoSelf"> 该地址就是网关自己</label>
+              <label><input type="checkbox" id="routeByoKey" checked> 能探测到密钥</label>
+            </div>
+            <span class="field-label" style="margin-top:14px">注册表的情况</span>
+            <div class="segmented" role="group" aria-label="匹配到几条">
+              <button type="button" data-route-matches="0" aria-pressed="false">0 条</button>
+              <button type="button" data-route-matches="1" aria-pressed="true">恰好 1 条</button>
+              <button type="button" data-route-matches="2" aria-pressed="false">2 条同名</button>
+            </div>
+            <div class="check-row" style="margin-top:12px">
+              <label><input type="checkbox" id="routeNoBase"> 条目缺 <code>upstreamBase</code></label>
+              <label><input type="checkbox" id="routeVault"> 密钥库读取失败</label>
+            </div>
+          </div>
+          <div>
+            <div class="field-label">判定过程</div>
+            <div class="log-box" id="routeLog" style="max-height:none"></div>
+          </div>
+        </div>
+      </div>
+      <div class="callout warn">
+        <strong class="title">自转发是最隐蔽的一种配置错误</strong>
+        <p>
+          托管模式下，模型条目的 <code>baseUrl</code> 恒为网关自己，真正的上游在 <code>upstreamBase</code>。
+          如果有人把对接地址也填成了网关，请求就会“网关转发给网关”无限循环。代码里有三道防线：
+          保存条目时校验拒绝、<code>_resolve_route</code> 里退回环境变量、BYO 分支里显式跳过。
+        </p>
+      </div>
+    </section>
+
+    <!-- 04 -->
+    <section class="section" id="stream" data-title="流式转发">
+      <div class="section-head">
+        <span class="section-no">04</span>
+        <div>
+          <h2>流式转发：块、事件与结束</h2>
+          <p>对 OpenAI 线路，网关一个字节都不改。对其他线路，它要把事件切出来、翻译完再发出去。</p>
+        </div>
+      </div>
+      <figure class="figure is-card">
+        <div class="figure-body" id="sseSeq"></div>
+        <figcaption class="figure-cap">
+          <p class="figure-title">图 3-2 · 一次流式响应的往返</p>
+          点击任一行查看说明。依据 <code>gateway.py</code> 的 <code>chat() → gen()</code>（提交 1dcc582）。
+        </figcaption>
+      </figure>
+      <div id="sseDetail" class="callout" aria-live="polite"></div>
+
+      <div class="lab">
+        <div class="lab-head">
+          <span class="lab-title"><span class="idx">4</span>把一段 SSE 流按任意大小切块</span>
+          <span class="spacer"></span>
+          <span class="pill calc">浏览器内实际计算</span>
+        </div>
+        <div class="lab-body">
+          <p class="muted" style="font-size:13.5px">
+            下面是假模型发回的一段原始 SSE 文本。拖动滑块改变每个网络块的字节数，
+            看缓冲区怎样跨块累积，直到空行出现才切出一个完整事件。
+          </p>
+          <label class="slider-label" for="sseSize"><span>每个网络块的字节数</span><output id="sseSizeLabel"></output></label>
+          <input id="sseSize" type="range" min="1" max="48" value="7">
+          <div class="grid2" style="margin-top:14px">
+            <div>
+              <div class="field-label">到达的块（经过缓冲区）</div>
+              <div class="log-box" id="sseChunks" style="max-height:260px"></div>
+            </div>
+            <div>
+              <div class="field-label">切出的完整事件 → 解析出的 JSON</div>
+              <div class="log-box" id="sseEvents" style="max-height:260px"></div>
+            </div>
+          </div>
+          <p class="lab-note" id="sseNote"></p>
+        </div>
+      </div>
+
+      <div class="grid3">
+        <div class="panel concept">
+          <div class="symbol" data-icon="hash"></div>
+          <h3>Content-Length</h3>
+          <p>响应头声明总长度，读满即止。流式回复事先不知道长度，用不上。</p>
+        </div>
+        <div class="panel concept tone-blue">
+          <div class="symbol" data-icon="layers"></div>
+          <h3>分块传输编码</h3>
+          <p>每个块自带长度，最后发一个零长度块表示结束。HTTP/1.1 服务器的常见做法。</p>
+        </div>
+        <div class="panel concept tone-amber">
+          <div class="symbol" data-icon="plug"></div>
+          <h3>关闭连接</h3>
+          <p>没有长度声明时，连接关闭就是结束信号。<code>read</code> 超时在网关里没有上限，所以服务器不关、客户端就一直等。</p>
+        </div>
+      </div>
+      <div class="callout note">
+        <strong class="title">一次真实环境里的教训</strong>
+        <p>
+          写这一章时，我给假模型服务用了 HTTP/1.1 长连接，流式响应既没有分块编码也没有关闭连接。
+          结果：<code>[DONE]</code> 早就发出去了，网关的 <code>gen()</code> 却一直等不到上游结束，
+          curl 直到 10 秒超时才返回。给流式响应加上 <code>Connection: close</code> 之后，同一段三词回复 0.645 秒就正常收尾。
+          流式服务器的“结束信号”不是细节，而是协议的一部分。
+        </p>
+      </div>
+    </section>
+
+    <!-- 05 -->
+    <section class="section" id="protocol" data-title="三种线路协议">
+      <div class="section-head">
+        <span class="section-no">05</span>
+        <div>
+          <h2>三种线路协议</h2>
+          <p>客户端只会说 OpenAI 的 Chat Completions。网关负责让它与说别的方言的模型服务对话。</p>
+        </div>
+      </div>
+      <div class="source-list">
+        <div class="source-row"><span class="n">OA</span><div><strong>OpenAI Chat Completions</strong>端点 <code>/v1/chat/completions</code>，<code>Authorization: Bearer</code>。请求与响应都不需要翻译，流按原始字节透传。</div></div>
+        <div class="source-row"><span class="n">AN</span><div><strong>Anthropic Messages</strong>端点 <code>/v1/messages</code>，<code>x-api-key</code> 加 <code>anthropic-version</code>。系统提示词单独放，工具用 <code>input_schema</code>，必须给 <code>max_tokens</code>。</div></div>
+        <div class="source-row"><span class="n">XR</span><div><strong>OpenAI Responses（代码里叫 xai）</strong>端点 <code>/v1/responses</code>。注册表条目可以把这条线路伪装成 Chat Completions；原生入口在托管模式下要求线路一致，否则 400。</div></div>
+      </div>
+      <div class="lab">
+        <div class="lab-head">
+          <span class="lab-title"><span class="idx">5</span>协议翻译工作台</span>
+          <span class="spacer"></span>
+          <span class="pill calc">浏览器内实际计算 · 简化实现</span>
+        </div>
+        <div class="lab-body">
+          <p class="muted" style="font-size:13.5px">
+            左边是一段带工具调用的 OpenAI 形态请求；右边是它翻译成 Anthropic 形态后的样子，下面则是一段 Anthropic 流被解码回 OpenAI 增量。
+            这里的实现只覆盖最常见的字段，用来说明映射关系；网关真实的翻译与解码在 <code>recon/protocol/</code>，处理了更多边界。
+          </p>
+          <div id="protoTabs"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 06 -->
+    <section class="section" id="errors" data-title="错误、超时与取消">
+      <div class="section-head">
+        <span class="section-no">06</span>
+        <div>
+          <h2>错误、超时与取消</h2>
+          <p>网关自己的错误都说人话；上游的错误原样透传；两者都不做加密封装。</p>
+        </div>
+      </div>
+      <div class="source-list">
+        <div class="source-row"><span class="n">400</span><div><strong>请求体不是 JSON 对象</strong><code>{"detail":"请求体不是合法 JSON"}</code>（实际输出）</div></div>
+        <div class="source-row"><span class="n">400</span><div><strong>模型找不到、名称重复或缺对接地址</strong>“尚未配置云端模型，请在设置中添加模型 API”“模型配置不存在或名称重复，请重新选择模型”</div></div>
+        <div class="source-row"><span class="n">400</span><div><strong>没有可用密钥</strong>“模型「…」没有可用的密钥：先在「模型」里给它填一个 API Key”。源码注释解释了原因：空密钥会让 HTTP 客户端抛出一个与问题无关的异常。</div></div>
+        <div class="source-row"><span class="n">413</span><div><strong>预算折叠后仍然超限</strong><code>{"detail":"本次请求约 333333 tok，其中固定前缀（提示词 + 工具表）333333 tok 已超预算 150000：请减少工具或缩短提示词"}</code>（实际输出）</div></div>
+        <div class="source-row"><span class="n">502</span><div><strong>连不上上游</strong><code>{"detail":"模型服务连接失败，请检查 API 地址和网络"}</code>（实际输出）</div></div>
+        <div class="source-row"><span class="n">503</span><div><strong>读不到模型密钥</strong>“无法读取模型密钥，请重新设置模型密钥”。凭据文件损坏时不会被静默当成“没有密钥”。</div></div>
+        <div class="source-row"><span class="n">透传</span><div><strong>上游返回 4xx / 5xx</strong>状态码、正文、content-type 原样交给客户端，网关不改写也不重试。</div></div>
+        <div class="source-row"><span class="n">超时</span><div><strong><code>_UPSTREAM_TIMEOUT</code></strong>连接 15 秒、读无上限、写 30 秒、连接池 10 秒。对话请求不重试；只有模型列表在 404 时改试另一个路径。</div></div>
+      </div>
+      <div id="codeSeal" style="margin-top:18px"></div>
+      <div class="callout">
+        <strong class="title">取消是怎样传到上游的</strong>
+        <p>
+          网关没有显式的“取消”接口。客户端断开连接后，Starlette 会取消这个流式响应的任务，
+          <code>gen()</code> 里的 <code>finally</code> 随之执行，关闭上游响应与客户端。所以每一行 <code>yield</code> 之前的资源都必须在
+          <code>finally</code> 里释放——这是流式转发里最容易被忽略的一处正确性。
+        </p>
+      </div>
+    </section>
+
+    <!-- 07 -->
+    <section class="section" id="real" data-title="真实环境实验：假模型加源码网关">
+      <div class="section-head">
+        <span class="section-no">07</span>
+        <div>
+          <h2>真实环境实验：假模型加源码网关</h2>
+          <p>不用任何真实的模型服务，也能看见网关的全部行为。</p>
+        </div>
+      </div>
+      <div class="lab">
+        <div class="lab-head">
+          <span class="lab-title"><span class="idx">6</span>把网关接到一个自己写的假模型上</span>
+          <span class="spacer"></span>
+          <span class="pill real">真实环境实验</span>
+        </div>
+        <div class="lab-body" id="realLab3"></div>
+      </div>
+    </section>
+
+    <!-- 08 -->
+    <section class="section" id="exercise" data-title="检验你的理解">
+      <div class="section-head">
+        <span class="section-no">08</span>
+        <div>
+          <h2>检验你的理解</h2>
+          <p>四道题，外加一个曾经真实出现过的故障。</p>
+        </div>
+      </div>
+      <div class="panel pad" id="quiz3"></div>
+      <h3 style="margin-top:28px">诊断：一句“编码错误”背后的真相</h3>
+      <div class="panel pad" id="diag3"></div>
+    </section>
+
+    <!-- 09 -->
+    <section class="section" id="reference" data-title="术语与源码导读">
+      <div class="section-head">
+        <span class="section-no">09</span>
+        <div>
+          <h2>术语与源码导读</h2>
+          <p>想继续深入，按这个顺序读。</p>
+        </div>
+      </div>
+      <div class="source-list">
+        <div class="source-row"><span class="n">①</span><div><strong>应用骨架与中间件栈</strong><code>product/local_brain_gateway/gateway.py → serve()（931）、_MSEMiddleware（774）、_CaptureMiddleware（637）</code></div></div>
+        <div class="source-row"><span class="n">②</span><div><strong>运行时鉴权</strong><code>product/local_brain_gateway/runtime.py → RuntimeAuth（26）、identity()（18）、watch_parent（55）</code></div></div>
+        <div class="source-row"><span class="n">③</span><div><strong>对话入口与路由</strong><code>gateway.py → chat()（458）、_resolve_route()（83）、/v1/responses（564）、/v1/messages（587）</code></div></div>
+        <div class="source-row"><span class="n">④</span><div><strong>协议翻译与解码</strong><code>product/recon/protocol/protocol_wire.py → endpoint_url（30）、translate_request；protocol_anthropic_decoder.py → push_event、_finish</code></div></div>
+        <div class="source-row"><span class="n">⑤</span><div><strong>冻结后的入口</strong><code>product/local_brain_gateway/frozen_entry.py → serve()</code>：读取环境变量、校验运行环境、调用 <code>gateway.serve</code>。</div></div>
+        <div class="source-row"><span class="n">⑥</span><div><strong>客户端这一侧</strong><code>product/app/src-tauri/src/ai.rs → ai_chat_inner()（SSE 行解析 3794–3815）、post_chat_once()（1114）</code></div></div>
+      </div>
+
+      <h3 style="margin-top:30px">本章术语</h3>
+      <label class="field-label" for="termSearch">搜索术语</label>
+      <input class="search-field" id="termSearch" type="search" placeholder="例如：SSE、中间件、路由、BYO……">
+      <div class="glossary" id="glossaryMount"></div>
+      <p class="status-line" id="termCount" role="status"></p>
+    </section>
+
+    <div class="chapter-end">
+      <div>
+        <h3>这一章的三个判断</h3>
+        <p>这个请求带令牌了吗？它要去哪个上游、用哪条线路？流什么时候算结束？能对着 <code>chat()</code> 逐行回答这三个问题，网关这一层就吃透了。</p>
+      </div>
+      <button class="btn" id="markDone" type="button" aria-pressed="false">标记本章已学完</button>
+    </div>
+    <p class="status-line" id="progressStatus" role="status"></p>
+    <nav class="pager" id="pager" aria-label="上一章与下一章"></nav>
+    <footer class="page-foot">
+      OpenLumind 交互课堂 · 内容基线 1dcc582 · 本章的真实环境实验不调用任何真实模型；假模型只回显你发去的最后一句。
+    </footer>
+  </main>
+</div>
+
+<script src="assets/course-data.js"></script>
+<script src="assets/fig.js"></script>
+<script src="assets/course.js"></script>
+<script src="assets/ch03.js"></script>
+</body>
+</html>

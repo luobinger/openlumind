@@ -423,5 +423,43 @@ ok(len(_asm_resp.get("tools") or []) == 2,
 ok(brain.CONTEXT_BUDGET == 150000 or bool(os.environ.get("OPENLUMIND_CONTEXT_BUDGET")),
    f"默认 CONTEXT_BUDGET 已收紧至 150000（实得 {brain.CONTEXT_BUDGET}）")
 
+print("== 14. BYO 上游地址全路径校验（转发 + 发现 + 注册表） ==")
+import models as _models
+async def _check_byo_validation():
+    bad_urls = [
+        "http://169.254.169.254/latest/meta-data",
+        "http://[fd00:ec2::254]/v1",
+        "http://[fe80::1]/v1",
+        "http://user:pass@relay.example/v1",
+        "http://relay.example/v1?foo=bar",
+    ]
+    results = {}
+    async with _httpx.AsyncClient(transport=_httpx.ASGITransport(app=_gw.app), base_url="http://local") as _c:
+        for ep, payload in (
+            ("/v1/chat/completions", {"model": "gpt-4", "messages": [{"role": "user", "content": "hi"}]}),
+            ("/v1/responses", {"model": "grok-4", "input": "hi"}),
+            ("/v1/messages", {"model": "claude-3", "messages": [{"role": "user", "content": "hi"}]}),
+        ):
+            statuses = []
+            for bad in bad_urls:
+                r = await _c.post(ep, json=payload, headers={"x-ide-byo-base": bad, "x-ide-byo-key": "sk-test"})
+                statuses.append((bad, r.status_code))
+            results[ep] = statuses
+        r_models = await _c.get("/v1/models", headers={"x-ide-byo-base": "http://169.254.169.254", "x-ide-byo-key": "sk-test"})
+        results["/v1/models"] = r_models.status_code
+    return results
+
+_byo_res = _asyncio.run(_check_byo_validation())
+for _ep in ("/v1/chat/completions", "/v1/responses", "/v1/messages"):
+    _bad_pass = [u for u, code in _byo_res[_ep] if code != 400]
+    ok(not _bad_pass, f"{_ep} 全部拦截非法/元数据 BYO 上游地址（未拦截：{_bad_pass}）")
+ok(_byo_res["/v1/models"] == 400, f"/v1/models 拦截元数据地址（实得 {_byo_res['/v1/models']}）")
+for _bad in ("https://169.254.169.254/v1", "http://[fe80::1]/v1", "http://[fd00:ec2::254]/v1"):
+    try:
+        _models.validate_upstream_base(_bad)
+        ok(False, f"models.validate_upstream_base 未拦截 {_bad}")
+    except ValueError:
+        ok(True, f"models.validate_upstream_base 拦截 {_bad}")
+
 print(f"\n==== RESULT: {P} passed, {F} failed ====")
 sys.exit(0 if F==0 else 1)

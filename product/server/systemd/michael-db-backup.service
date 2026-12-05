@@ -5,8 +5,8 @@ After=docker.service
 
 [Service]
 Type=oneshot
-WorkingDirectory=/opt/michael-ide-deploy/server
-ExecStart=/opt/michael-ide-deploy/server/backup.sh
+WorkingDirectory=/opt/lumind-ide-deploy/server
+ExecStart=/opt/lumind-ide-deploy/server/backup.sh
 UMask=0077
 Nice=10
 IOSchedulingClass=idle

@@ -11,6 +11,7 @@ const executable = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/
 const KEY = 'michael_custom_models_v1';
 const LOCAL = 'http://127.0.0.1:8787';
 const TOKEN = 'runtime-test-token';
+const STORED_TOKEN = 'openlumind-managed-session';
 const settle = async () => { for (let i = 0; i < 12; i++) await new Promise(setImmediate); };
 function boot({ code = source, modelCode = modelSource, store = new Map(), registry = new Map(), managed = true } = {}) {
   const calls = [], ipc = [], intervals = [], writes = [], errors = [], alerts = [], listeners = {};
@@ -40,7 +41,7 @@ function boot({ code = source, modelCode = modelSource, store = new Map(), regis
           return response({ detail: '请填写真实云端模型地址，不能使用本机网关地址' }, 400);
         }
         const previous = registry.get(body.id) || {};
-        const model = { ...previous, ...body, apiKey: TOKEN, baseUrl: LOCAL,
+        const model = { ...previous, ...body, apiKey: STORED_TOKEN, baseUrl: LOCAL,
           hasUpstream: !!body.upstreamBase, hasUpstreamKey: !!body.upstreamKey || previous.hasUpstreamKey };
         delete model.upstreamKey;
         registry.set(body.id, model);
@@ -80,8 +81,13 @@ function boot({ code = source, modelCode = modelSource, store = new Map(), regis
     tick: async () => { intervals.forEach(f => f()); await settle(); } };
 }
 async function transport(code = source) {
-  const h = boot({ code }); await settle();
-  assert.equal(h.store.get('michael_token'), TOKEN);
+  const h = boot({ code, store: new Map([['michael_token', 'stale-persisted-token']]) }); await settle();
+  assert.equal(h.store.get('michael_token'), STORED_TOKEN);
+  assert.ok(!JSON.stringify([...h.store]).includes(TOKEN), 'runtime token must never be persisted to localStorage');
+  assert.ok(!JSON.stringify(h.writes).includes(TOKEN), 'runtime token must never be written to localStorage');
+  const mirror = JSON.parse(h.store.get('michael-ide.config-mirror') || '{}');
+  assert.equal(mirror.apiKey, STORED_TOKEN);
+  assert.equal(mirror.gatewayApiKey, STORED_TOKEN);
   const subscription = h.ipc.find(c => c.cmd === 'plugin:event|listen');
   assert.equal(subscription.args.event, 'openlumind-runtime-error');
   assert.equal(subscription.args.target.kind, 'Any');
@@ -175,7 +181,8 @@ async function models(code = source) {
   assert.ok(!JSON.stringify(h.writes).includes('cloud-secret'), 'cloud key reached persistent storage');
   h.state.failPost = false; await h.tick();
   let saved = JSON.parse(h.store.get(KEY))[0];
-  assert.equal(saved.baseUrl, LOCAL); assert.equal(saved.apiKey, TOKEN);
+  assert.equal(saved.baseUrl, LOCAL); assert.equal(saved.apiKey, STORED_TOKEN);
+  assert.ok(!JSON.stringify([...h.store]).includes(TOKEN), 'runtime token must not be persisted in custom model store');
   assert.equal(saved.upstreamBase, model.baseUrl);
   assert.equal(saved.hasUpstreamKey, true);
   const posts = () => h.calls.filter(c => c.init.method === 'POST');
@@ -206,7 +213,7 @@ async function models(code = source) {
   saved = { ...saved, apiKey: 'old-runtime-token' };
   const restart = boot({ code, store: new Map([[KEY, JSON.stringify([saved])], ['michael_token', saved.apiKey]]), registry: new Map([[saved.id, saved]]) });
   await settle();
-  assert.equal(JSON.parse(restart.store.get(KEY))[0].apiKey, TOKEN);
+  assert.equal(JSON.parse(restart.store.get(KEY))[0].apiKey, STORED_TOKEN);
   assert.ok(!restart.calls.some(c => c.init.body?.includes('old-runtime-token')));
   const migration = boot({ code, store: new Map([[KEY, JSON.stringify([model])]]) });
   await settle();
@@ -240,5 +247,5 @@ async function main() {
     console.log('KILLED', before);
   }
 }
-module.exports = { boot, settle, KEY, LOCAL, TOKEN, modelSource };
+module.exports = { boot, settle, KEY, LOCAL, TOKEN, STORED_TOKEN, modelSource };
 if (require.main === module) main().catch(e => { console.error(e); process.exitCode = 1; });

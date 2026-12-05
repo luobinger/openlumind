@@ -1,6 +1,6 @@
 #!/bin/bash
 # cargo 的链接器包装（.cargo/config.toml 里 linker 指到这里）：照常链接，链接完若产物是**开发版
-# michael-ide 主程序**，就用本机那张固定证书再签一遍。
+# lumind-ide 主程序**，就用本机那张固定证书再签一遍。
 #
 # 为什么要这么做：macOS 的隐私授权（辅助功能 / 屏幕录制 / 自动化）按**代码签名要求**认应用。
 # 链接器给开发版打的是 ad-hoc 签名，要求写死成这一份二进制的 cdhash——每重编一次 cdhash 就变，
@@ -33,7 +33,7 @@ fi
 cc "$@"
 
 case "$(basename "$out")" in
-  michael_ide-*|michael-ide) ;;
+  lumind_ide-*|lumind-ide) ;;
   *) exit 0 ;;
 esac
 case "$out" in *.dylib|*.so|*.rlib|*.a|*.o) exit 0 ;; esac

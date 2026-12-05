@@ -1,0 +1,370 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>第 05 章 给聊天加入行动 · OpenLumind 交互课堂</title>
+  <meta name="description" content="OpenLumind 的工具清单、工具筛选策略、一次工具调用的往返、Agent 循环的停止条件与执行落地。">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/course.css">
+</head>
+<body data-chapter="05">
+<a class="skip" href="#main">跳到正文</a>
+<header id="topbar"></header>
+
+<div class="layout">
+  <aside id="sidebar" class="sidebar" aria-label="课程导航"></aside>
+
+  <main id="main">
+    <header class="hero">
+      <div>
+        <p class="eyebrow">第 05 章 · 工具与 Agent 循环</p>
+        <h1>模型只会说话，<br><span>行动靠别人代劳</span></h1>
+        <p class="lede">
+          大模型本身读不到硬盘，也跑不了命令。所谓“Agent 能干活”，是模型输出一段结构化的调用请求，
+          由外面的程序替它执行、再把结果塞回对话。这一章把这条回路从头到尾走一遍。
+        </p>
+        <div class="hero-meta">
+          <span class="pill">约 45 分钟</span>
+          <span class="pill calc">2 个浏览器内计算</span>
+          <span class="pill sim">2 个规则演示</span>
+          <span class="pill real">1 个真实环境实验</span>
+        </div>
+      </div>
+      <div class="cover" data-cover="loop" aria-hidden="true"></div>
+    </header>
+
+    <div class="objectives">
+      <section class="panel pad" aria-labelledby="goal-title">
+        <h4 id="goal-title">学完这一章，你能够</h4>
+        <ul>
+          <li>读懂 <code>tools.json</code> 里的一条工具定义，说出 name、description、parameters 各自的作用。</li>
+          <li>解释 <code>x-ide-tools</code> 请求头怎样被解析、按模式过滤、补全描述并做预算。</li>
+          <li>画出一次工具调用的往返，并说明流式传输下工具参数是怎样拼起来的。</li>
+          <li>说出 Agent 循环的几个停止条件，以及“不设步数上限”之后靠什么防止无限空转。</li>
+        </ul>
+      </section>
+      <section class="panel pad prereq" aria-labelledby="pre-title">
+        <h4 id="pre-title">开始之前</h4>
+        <p>建议先读完第 03 章：本章的装配接口和流式转发都建立在那里。真实环境实验沿用第 02 章的源码网关环境，<strong>不需要模型</strong>。</p>
+        <p>本章代码与行号以提交 1dcc582 为准，涉及 <code>product/server/prompts/tools.json</code>、<code>product/local_brain_gateway/brain.py</code> 与
+          <code>product/app/src/main.js</code>。最后这个文件是出货前端对应的可读源码，共 82,662 行。</p>
+      </section>
+    </div>
+
+    <!-- 01 -->
+    <section class="section" id="contract" data-title="工具是一份说明书">
+      <div class="section-head">
+        <span class="section-no">01</span>
+        <div>
+          <h2>每条工具都是一张 JSON 卡片</h2>
+          <p>模型没见过你的函数。它看到的只是一段文字：名字、说明，以及参数的结构。</p>
+        </div>
+      </div>
+
+      <p>
+        OpenAI 把这种做法叫 <em>function calling</em>：请求体里带一个 <code>tools</code> 数组，每一项是一张“函数卡片”。
+        模型如果决定调用，就在回复里输出 <code>tool_calls</code>，参数以 <strong>JSON 字符串</strong> 的形式给出；
+        客户端解析、执行，再把结果作为一条 <code>role: "tool"</code> 的消息追加进对话。模型的 API 本身并不执行任何东西。
+      </p>
+
+      <div class="grid3">
+        <div class="stat">
+          <small>v3 清单里的工具条数</small>
+          <div class="big">144</div>
+        </div>
+        <div class="stat">
+          <small>整张清单的 UTF-8 字节数（紧凑 JSON 数组）</small>
+          <div class="big">160,069</div>
+        </div>
+        <div class="stat">
+          <small>参数最多的一条是 browser</small>
+          <div class="big">62 <span style="font-size:14px">个参数</span></div>
+        </div>
+      </div>
+      <p class="muted" style="font-size:13px">这三个数取自提交 1dcc582 的 tools.json。gateway.py 的注释里给的口径是“约 164 KB ≈ 5 万 token”，那是按 Python 默认分隔符统计的。</p>
+
+      <div class="lab">
+        <div class="lab-head">
+          <span class="lab-title"><span class="idx">1</span>说明书观察台</span>
+          <span class="spacer"></span>
+          <span class="pill calc">浏览器内实际计算</span>
+        </div>
+        <div class="lab-body">
+          <p class="muted" style="font-size:13.5px">
+            下面是从 tools.json 原样取出的五个条目。右侧的数字是用 <code>JSON.stringify</code> 和第 01 章的估算规则当场算出来的。
+            token 数只是<strong>估算</strong>，不是任何账单。
+          </p>
+          <label class="field-label">选一条工具
+            <select id="schemaTool" class="text-input" style="max-width:360px">
+              <option value="read_file">read_file</option>
+              <option value="git_pull">git_pull</option>
+              <option value="run_cmd">run_cmd</option>
+              <option value="ask_user">ask_user</option>
+              <option value="update_plan">update_plan</option>
+            </select>
+          </label>
+          <div class="grid2" style="margin-top:12px">
+            <div class="code-inline" id="schemaOut"></div>
+            <div class="stack" id="schemaStat"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 02 -->
+    <section class="section" id="select" data-title="带哪些工具上车">
+      <div class="section-head">
+        <span class="section-no">02</span>
+        <div>
+          <h2>清单很大，所以每次只带一部分</h2>
+          <p>整张清单约 160 KB。客户端用 <code>x-ide-tools</code> 告诉网关这一轮需要哪些，网关再做四道处理。</p>
+        </div>
+      </div>
+
+      <figure class="figure is-card">
+        <div class="figure-body" id="selectFig"></div>
+        <figcaption class="figure-cap">
+          <p class="figure-title">图 5-1 · 从请求头到最终的 tools 数组</p>
+          点击任一层查看细节。
+        </figcaption>
+      </figure>
+      <div id="selectDetail" class="callout" aria-live="polite"></div>
+
+      <div id="codeNames"></div>
+      <div id="codeBudget"></div>
+
+      <div class="lab">
+        <div class="lab-head">
+          <span class="lab-title"><span class="idx">2</span>工具筛选器</span>
+          <span class="spacer"></span>
+          <span class="pill sim">模拟演示 · 名称与策略按源码规则，字节数取自真实清单</span>
+        </div>
+        <div class="lab-body">
+          <div class="grid2" style="gap:10px">
+            <label class="field-label"><code>x-ide-mode</code>
+              <select id="selMode" class="text-input" style="width:100%">
+                <option value="agent">agent</option>
+                <option value="chat">chat</option>
+                <option value="plan">plan</option>
+                <option value="explorer">explorer</option>
+                <option value="reviewer">reviewer</option>
+                <option value="subagent">subagent</option>
+              </select>
+            </label>
+            <label class="field-label"><code>x-ide-tools</code>
+              <input id="selTools" class="text-input" type="text" style="width:100%" value="read_file@media, run_cmd, no_such_tool, run_cmd, write_file" spellcheck="false">
+            </label>
+          </div>
+          <p class="muted" style="font-size:13px;margin-top:12px">请求体里已经带的工具（可选，逗号分隔）：
+            <input id="selExisting" class="text-input" type="text" style="max-width:320px" placeholder="例如：mcp__weather__now" spellcheck="false">
+          </p>
+          <div class="field-label" style="margin-top:12px">处理过程</div>
+          <div class="log-box" id="selLog" style="min-height:200px"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 03 -->
+    <section class="section" id="roundtrip" data-title="一次工具调用的往返">
+      <div class="section-head">
+        <span class="section-no">03</span>
+        <div>
+          <h2>模型开口，程序动手</h2>
+          <p>把装配、推理、执行、回填连起来，就是一个最小的 Agent 循环。</p>
+        </div>
+      </div>
+
+      <figure class="figure is-card">
+        <div class="figure-body" id="loopFig"></div>
+        <figcaption class="figure-cap">
+          <p class="figure-title">图 5-2 · Agent 循环的一圈</p>
+          点击任一节点查看它做了什么。
+        </figcaption>
+      </figure>
+      <div id="loopDetail" class="callout" aria-live="polite"></div>
+
+      <div class="callout note">
+        <strong class="title">“已装配”是靠指纹认出来的</strong>
+        <p>客户端先调装配接口，拿到完整的 system 和 tools，再把所有 <code>x-ide-*</code> 头剥掉去发对话请求。网关在
+        <code>_is_already_assembled()</code> 里检查 system 的前 512 个字符：以 <code>【指令层级】…</code> 这类首行开头的，就是自己装配过的，
+        不再重复前置 37 KB 提示词和 89 条技能清单。</p>
+      </div>
+
+      <div class="lab">
+        <div class="lab-head">
+          <span class="lab-title"><span class="idx">3</span>流式工具参数拼接</span>
+          <span class="spacer"></span>
+          <span class="pill calc">浏览器内实际计算</span>
+        </div>
+        <div class="lab-body">
+          <p class="muted" style="font-size:13.5px">
+            工具参数不是一次给全的。模型一边生成，一边把 JSON 切成片段随增量发来，客户端按 <code>index</code> 归位、首尾相接。
+            拖动滑块看每一步累积到什么程度。
+          </p>
+          <label class="slider-label"><span>处理到第几个事件</span><output id="tcK"></output></label>
+          <input id="tcRange" type="range" min="0" max="7" value="7">
+          <label class="check-row" style="margin-top:8px"><input id="tcCut" type="checkbox"> 模拟半路断流：流在第 4 个事件之后就结束了</label>
+          <div class="grid2" style="margin-top:14px">
+            <div>
+              <div class="field-label">收到的事件</div>
+              <div class="log-box" id="tcLog" style="min-height:220px"></div>
+            </div>
+            <div class="stack" id="tcState"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 04 -->
+    <section class="section" id="limits" data-title="循环什么时候停">
+      <div class="section-head">
+        <span class="section-no">04</span>
+        <div>
+          <h2>没有步数上限，但有“空转”上限</h2>
+          <p>早期版本给循环设过步数预算。后来拆掉了：一个正当的长任务可能需要几十步，一刀切会把它们砍断。</p>
+        </div>
+      </div>
+
+      <div id="codeLoopBudget"></div>
+
+      <p>
+        拆掉步数上限之后，循环里<strong>唯一一条由程序主动叫停的路径</strong>就是空转断路器。它的度量不是“转了几轮”，而是“这几轮里有没有进展”：
+        改了文件、跑了命令、产生了外部副作用，算产出；读到或搜到了新东西，算证据。任意一样有进展，计数就清零。
+      </p>
+
+      <div id="codeIdle"></div>
+
+      <div class="source-list">
+        <div class="source-row"><span class="n">阈值</span><div><strong><code>_idleIterLimit()</code></strong>读设置里的 <code>agentIdleLimit</code>：没填是 12，填 0 表示关掉，其余取不小于 2 的整数（main.js 第 45210–45216 行）。</div></div>
+        <div class="source-row"><span class="n">其余出口</span><div><strong>模型自己不再调用工具、用户按停、token 预算超限</strong><code>budget</code> 只在设了 token 预算时才作为收尾钳位（当前轮次 + 3）。</div></div>
+        <div class="source-row"><span class="n">提问</span><div><strong><code>ask_user</code> 也有上限</strong>模型反复“反问用户却不干活”这条路，过去能绕过所有兜底；现在用 <code>ASK_PUSHBACK_LIMIT = 2</code> 封住。</div></div>
+        <div class="source-row"><span class="n">子智能体</span><div><strong><code>SUB_MAX</code></strong>可写的 worker 固定 28 轮，只读子体按角色给，默认 20、最多 40；另有墙钟上限。</div></div>
+      </div>
+
+      <div class="lab">
+        <div class="lab-head">
+          <span class="lab-title"><span class="idx">4</span>空转断路器</span>
+          <span class="spacer"></span>
+          <span class="pill sim">模拟演示 · 规则取自 main.js 第 56447–56453 行</span>
+        </div>
+        <div class="lab-body">
+          <p class="muted" style="font-size:13.5px">
+            每点一次按钮代表模型跑完一轮。试着让任务“有进展地跑很多轮”，再试试一直空转。
+          </p>
+          <div class="segmented" role="group" aria-label="这一轮做了什么">
+            <button type="button" data-idle="output">有产出（改文件 / 跑命令）</button>
+            <button type="button" data-idle="evidence">只有新证据（读到 / 搜到）</button>
+            <button type="button" data-idle="idle">空转（重复读同一批文件）</button>
+          </div>
+          <div class="grid2" style="margin-top:14px">
+            <div>
+              <div class="field-label">每一轮</div>
+              <div class="log-box" id="idleLog" style="min-height:200px"></div>
+            </div>
+            <div class="stack" id="idleState"></div>
+          </div>
+          <button class="btn sm" id="idleReset" type="button" style="margin-top:12px">重新开始</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 05 -->
+    <section class="section" id="execute" data-title="从调用到落地">
+      <div class="section-head">
+        <span class="section-no">05</span>
+        <div>
+          <h2>名字要先翻译，权限只查一处</h2>
+          <p>模型给出的工具名不一定规范，参数也不一定干净。真正执行之前还有两道处理。</p>
+        </div>
+      </div>
+
+      <div class="source-list">
+        <div class="source-row"><span class="n">翻译</span><div><strong><code>_mapToolCall()</code></strong>弱模型常把 <code>run_cmd</code> 写成 <code>bash</code>，或者拼错。不在已知清单里的名字先过一遍 <code>_canonicalToolName()</code>；已退役的搜索工具转给聚合器；外部 MCP 工具按 <code>mcp__&lt;server&gt;__&lt;tool&gt;</code> 精确路由。</div></div>
+        <div class="source-row"><span class="n">参数</span><div><strong>字符串化，但数组不拍平</strong>路径类的参数统一转成字符串，注释里记着一次事故：<code>path</code> 在 <code>system</code> 工具里其实是数组（菜单层级），当年被拍成 <code>"File,New Folder"</code>，两层以上的菜单就再也点不中。</div></div>
+        <div class="source-row"><span class="n">权限</span><div><strong><code>_approveToolCall()</code> 是唯一权限检查点</strong>主循环、内联渲染、子智能体都经过 <code>_executeToolStep()</code>，所以授权判定只需要插在这一个地方。被用户拒绝是用户的决定，不计入“连续 3 次失败”的硬封锁。</div></div>
+        <div class="source-row"><span class="n">接管</span><div><strong><code>guardInvoke()</code></strong>随包的 <code>ol_bootstrap.js</code> 包住了 Tauri 的 <code>invoke</code>：<code>ai_chat</code> 一类的调用如果带着旧的云端地址或过期口令，就地改写成网关地址；拿网关口令去直连外部模型服务会被直接拒绝。</div></div>
+        <div class="source-row"><span class="n">技能</span><div><strong><code>__OPENLUMIND_READ_SKILL__</code></strong>89 条内置技能的正文封在网关的安装包里，客户端本地找不到时，通过这个钩子向 <code>GET /api/skills/{name}</code> 要一次。</div></div>
+      </div>
+
+      <div class="callout warn">
+        <strong class="title">这些代码在哪</strong>
+        <p><code>main.js</code> 属于出货前端对应的可读源码，并不直接参与打包：官方安装包用的是一份固定快照（见第 09 章）。读它是为了理解行为；要改行为，得走第 09 章的补丁流程。</p>
+      </div>
+    </section>
+
+    <!-- 06 -->
+    <section class="section" id="real" data-title="真实环境实验：看装配接口返回的工具表">
+      <div class="section-head">
+        <span class="section-no">06</span>
+        <div>
+          <h2>亲手验证四道处理</h2>
+          <p>同一份请求体，换请求头，看装配接口返回的工具表怎样变化。</p>
+        </div>
+      </div>
+      <div id="realLab5"></div>
+    </section>
+
+    <!-- 07 -->
+    <section class="section" id="exercise" data-title="检验你的理解">
+      <div class="section-head">
+        <span class="section-no">07</span>
+        <div>
+          <h2>检验你的理解</h2>
+          <p>先猜，再点开看解释。</p>
+        </div>
+      </div>
+      <div id="predict5"></div>
+      <div id="quiz5"></div>
+      <div id="diag5"></div>
+    </section>
+
+    <!-- 08 -->
+    <section class="section" id="reference" data-title="术语与源码导读">
+      <div class="section-head">
+        <span class="section-no">08</span>
+        <div>
+          <h2>术语与源码导读</h2>
+          <p>想继续深入，按这个顺序读。</p>
+        </div>
+      </div>
+      <div class="source-list">
+        <div class="source-row"><span class="n">①</span><div><strong>工具清单</strong><code>product/server/prompts/tools.json（144 条）；网关侧的读取在 brain.py 的 TOOL_BY_NAME_V3（68）</code></div></div>
+        <div class="source-row"><span class="n">②</span><div><strong>解析、策略、预算</strong><code>product/local_brain_gateway/brain.py → allowed_static_tool_v3()（82）、_names()（390）、inject_static_tools()（402）、refill_tool_descriptions()（411）、enforce_final_tool_budget()（423）</code></div></div>
+        <div class="source-row"><span class="n">③</span><div><strong>装配入口</strong><code>gateway.py → /api/ide/assemble（411）、_is_already_assembled()（brain.py 294）</code></div></div>
+        <div class="source-row"><span class="n">④</span><div><strong>客户端循环</strong><code>product/app/src/main.js → _runAgenticLoop()（51834）、_idleIterLimit()（45210）、空转断路器（56432–56455）、_mapToolCall()（37346）、_executeToolStep()（66166）、_runSubAgent()（47590）</code></div></div>
+        <div class="source-row"><span class="n">⑤</span><div><strong>请求头从哪来</strong><code>main.js → _realAiFetch()（1187，x-ide-* 头在 1245–1266）；_selectInitialTools()（36338）</code></div></div>
+        <div class="source-row"><span class="n">⑥</span><div><strong>随包脚本的接管</strong><code>product/release/frontend/ol_bootstrap.js → __OPENLUMIND_READ_SKILL__（131）、guardInvoke()（335）</code></div></div>
+      </div>
+
+      <h3 style="margin-top:30px">本章术语</h3>
+      <label class="field-label" for="termSearch">搜索术语</label>
+      <input class="search-field" id="termSearch" type="search" placeholder="例如：tool_calls、JSON Schema、空转、权限检查点……">
+      <div class="glossary" id="glossaryMount"></div>
+      <p class="status-line" id="termCount" role="status"></p>
+    </section>
+
+    <div class="chapter-end">
+      <div>
+        <h3>这一章的三个判断</h3>
+        <p>这一轮模型看到了哪些工具的说明书？它给出的调用请求被怎样过滤和校验？循环为什么还在继续、或者为什么停了？能对着 <code>brain.prepare()</code> 和 <code>_runAgenticLoop()</code> 回答这三个问题，Agent 循环就吃透了。</p>
+      </div>
+      <button class="btn" id="markDone" type="button" aria-pressed="false">标记本章已学完</button>
+    </div>
+    <p class="status-line" id="progressStatus" role="status"></p>
+    <nav class="pager" id="pager" aria-label="上一章与下一章"></nav>
+    <footer class="page-foot">
+      OpenLumind 交互课堂 · 内容基线 1dcc582 · 本章的真实环境实验不调用任何模型；页面上的 token 数都是估算。
+    </footer>
+  </main>
+</div>
+
+<script src="assets/course-data.js"></script>
+<script src="assets/fig.js"></script>
+<script src="assets/course.js"></script>
+<script src="assets/tool-catalog.js"></script>
+<script src="assets/tool-samples.js"></script>
+<script src="assets/ch05.js"></script>
+</body>
+</html>

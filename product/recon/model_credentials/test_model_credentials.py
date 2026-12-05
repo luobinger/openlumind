@@ -100,7 +100,8 @@ class RegistryTests(unittest.TestCase):
     def test_renderer_roundtrip_does_not_replace_upstream_secret(self):
         before = self.add()
         public = models.redacted_list()["items"][0]
-        self.assertEqual(public["apiKey"], "test-local-session")
+        self.assertEqual(public["apiKey"], models.MANAGED_SESSION_PLACEHOLDER)
+        self.assertNotIn("test-local-session", json.dumps(public))
         self.assertTrue(public["hasUpstreamKey"])
         self.assertNotIn("credentialRef", public)
         self.assertNotIn("test-cloud-secret", json.dumps(public))
@@ -249,7 +250,8 @@ class RegistryTests(unittest.TestCase):
                 self.assertEqual(response.status_code, 200)
                 self.assertNotIn("http-secret", response.text)
                 model = response.json()["model"]
-                self.assertEqual(model["apiKey"], "test-local-session")
+                self.assertEqual(model["apiKey"], models.MANAGED_SESSION_PLACEHOLDER)
+                self.assertNotIn("test-local-session", response.text)
                 model["name"] = "changed"
                 self.assertEqual((await client.post("/api/custom-models", json=model)).status_code, 200)
                 saved = models.find_by_name("changed")

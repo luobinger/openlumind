@@ -17,6 +17,7 @@ import credentials
 APPDATA = os.environ.get("OPENLUMIND_APPDATA", os.path.expanduser("~/Library/Application Support/ai.openlumind"))
 STORE = os.environ.get("OPENLUMIND_MODELS_JSON", os.path.join(APPDATA, "custom-models.json"))
 PROVIDERS = {"openai", "anthropic", "xai", "xai_responses"}
+MANAGED_SESSION_PLACEHOLDER = "openlumind-managed-session"
 _LOCK = threading.RLock()
 
 DEFAULT_MODEL = {
@@ -72,17 +73,50 @@ def is_gateway_url(base: str) -> bool:
 _is_gateway = is_gateway_url
 
 
-def _upstream_base(base: str) -> str:
-    """拒绝 URL 内嵌密钥：地址会回显设置页，不能含 userinfo/query。"""
+def is_blocked_metadata_host(host: str) -> bool:
+    """拦截云元数据地址及 IPv4/IPv6 link-local（如 169.254.169.254、fd00:ec2::254、fe80::/10）。"""
+    h = (host or "").strip().lower().rstrip(".")
+    if h == "169.254.169.254":
+        return True
     try:
-        parts = urlsplit(base)
-        if parts.scheme not in {"http", "https"} or not parts.hostname or parts.port == 0:
-            raise ValueError
-        if parts.username is not None or parts.password is not None or parts.query or parts.fragment:
-            raise ValueError
+        ip = ipaddress.ip_address(h)
     except ValueError:
-        raise ValueError("上游地址必须是无账号、查询参数或片段的 HTTP(S) URL") from None
-    return base.rstrip("/")
+        return False
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    return str(ip) in {"169.254.169.254", "fd00:ec2::254"} or ip.is_link_local
+
+
+def validate_upstream_base(
+    base: str,
+    *,
+    https_only: bool = False,
+    strip_models_suffix: bool = False,
+) -> str:
+    """校验并规范化上游基址：禁止内嵌凭据/查询/片段与云元数据/链路本地地址。"""
+    cleaned = str(base or "").strip().rstrip("/")
+    if strip_models_suffix and cleaned.endswith("/models"):
+        cleaned = cleaned[: -len("/models")].rstrip("/")
+    try:
+        parts = urlsplit(cleaned)
+        port = parts.port
+    except ValueError:
+        raise ValueError("上游地址无效") from None
+    allowed_schemes = {"https"} if https_only else {"http", "https"}
+    if parts.scheme not in allowed_schemes or not parts.hostname or port == 0:
+        raise ValueError(
+            "上游地址必须是合法的 HTTPS URL" if https_only else "上游地址必须是合法的 HTTP(S) URL"
+        )
+    if parts.username is not None or parts.password is not None or parts.query or parts.fragment:
+        raise ValueError("上游地址不能包含账号、查询参数或片段")
+    if is_blocked_metadata_host(parts.hostname):
+        raise ValueError("禁止访问云元数据地址")
+    return cleaned.rstrip("/")
+
+
+def _upstream_base(base: str) -> str:
+    """拒绝 URL 内嵌密钥与云元数据地址：地址会回显设置页，不能含 userinfo/query。"""
+    return validate_upstream_base(base)
 
 
 def _empty() -> dict:
@@ -230,7 +264,7 @@ def _update_unlocked(model: dict) -> dict:
 def _commit_model(data, old, item, model):
     """先准备新凭据，再提交 JSON，最后回收旧引用；未填密钥保持原值。"""
     secret = str(model.get("upstreamKey") or model.get("apiKey") or "").strip()
-    if managed() and secret == os.environ.get("OPENLUMIND_RUNTIME_TOKEN", ""):
+    if managed() and secret in {os.environ.get("OPENLUMIND_RUNTIME_TOKEN", ""), MANAGED_SESSION_PLACEHOLDER}:
         secret = ""
     clear = model.get("clearUpstreamKey") is True
     if clear and secret:
@@ -342,7 +376,7 @@ def redact(item: dict) -> dict:
     if not managed():
         hidden.add("upstreamBase")  # Old developer UI contract.
     out = {key: value for key, value in item.items() if key not in hidden}
-    out["apiKey"] = os.environ.get("OPENLUMIND_RUNTIME_TOKEN", "") if managed() else ""
+    out["apiKey"] = MANAGED_SESSION_PLACEHOLDER if managed() else ""
     out["hasUpstream"] = bool(item.get("upstreamBase"))
     out["hasUpstreamKey"] = bool(item.get("credentialRef") or item.get("upstreamKey"))
     return out

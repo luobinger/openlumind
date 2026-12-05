@@ -9,14 +9,18 @@
 | 客户端发布界面 | `product/scripts/prepare_dist.sh` 从固定快照 materialize 出 `product/app/dist`，由默认 `tauri.conf.json` + `tauri.browser-bridge.conf.json` 打进正式包 |
 | 网关、模型配置和运行资源 | [`product/local_brain_gateway`](product/local_brain_gateway)、[`product/server/knowledge`](product/server/knowledge) |
 | 浏览器扩展与宿主 | [`product/openlumind_browser`](product/openlumind_browser) |
+| 官网（新版 OpenLumind） | [`website/`](website/)（`openlumind-website`；`product/app/website/` 为历史测试夹具，不对外发布） |
 | 产品检查 | [`product/recon/run_offline.sh`](product/recon/run_offline.sh)、`product/app` 的 `npm test` |
+| 状态单一事实源 | [`design/status/current.json`](design/status/current.json)、[`design/status/构建与运行状态.md`](design/status/构建与运行状态.md) |
 | 发布工作流 | [Apple Silicon 打包](.github/workflows/ide-package.yml)、[离线检查](.github/workflows/recon-offline.yml) |
 
-开发从现有安装包行为出发；v1.0.0 基线是完整对齐 0.14.31、复刻完成度约 90% 的版本。`product/app/src` 是旧 UI，`product/app/source-release` 是极简候选实现，都不覆盖当前窗口；正式前端由 `prepare_dist.sh` 从 `product/release` 固定快照生成。打包前先验证受影响的运行路径；正式 `build` 只写构建目录，安装和回滚分开执行。
+开发从现有安装包行为出发；v1.0.0 基线是完整对齐 0.14.31、复刻完成度约 90% 的版本。主桌面 crate / 二进制已更名为 `lumind-ide` 并已覆盖安装。`product/app/src` 是旧 UI，`product/app/source-release` 是极简候选实现，都不覆盖当前窗口；正式前端由 `prepare_dist.sh` 从 `product/release` 固定快照生成。打包前先验证受影响的运行路径；正式 `build` 只写构建目录，安装和回滚分开执行。
 
 界面基线校正与发布链恢复见 [界面基线校正](design/status/session_log_2026-12-03_界面基线校正.md)：v1.0.0 是完整对齐 0.14.31、约 90% 复刻完成度的界面，极简 `source-release` 前端的接管已撤销。
 
-最近一轮 [修复删除对话失败](design/status/session_log_2026-12-05_修复删除对话失败.md)：点击删除对话失败并提示没删掉（「移除」正常），根因是 0.14.31 前端调用的 `conversation_session_delete` 与 `conversation_deleted_sessions` 在 Rust 后端未实现/未注册，而「移除」仅改 `localStorage`。在 `conversation_store.rs` 新增墓碑表与这两个 Tauri 命令（事务内级联删除 5 张会话表、清理快照与备份并修正 `activeIdx`、阻断并发写回与旧镜像复活），在 `lib.rs` 注册并补充单测；`npm test` 3979/3979、`cargo test --lib` 695/0/19、离线 97 文件 / 435 项全绿，`install_app.sh build/install/verify` 已装 `1bd05002…`。
+最近一轮 [源码审计整改与 lumind-ide 更名](design/status/session_log_2026-12-05_源码审计整改与更名.md)：完成 2026-12-05 源码审计全量核实与整改（BYO 上游地址全路径校验、运行时令牌停落盘占位符隔离、IPC 命令面差集守卫、官网治理与 CI 门禁、单一状态事实源 `current.json` 与模型口径统一、CI Action SHA 固定化、退出轮询与端口竞态诊断加固、MSE 单源发现、清理脚本容错与 `prompt_graph_v3` derived 校验），并完成 `michael-ide` → `lumind-ide` 更名；`npm test` 3979/3979、`cargo test --locked --lib` 695/0/19、离线 99 文件 / 441 项全绿、`website/` 构建通过，`install_app.sh build/install/verify` 已装 `lumind-ide` `6944c90a…`。
+
+此前一轮 [修复删除对话失败](design/status/session_log_2026-12-05_修复删除对话失败.md)：点击删除对话失败并提示没删掉（「移除」正常），根因是 0.14.31 前端调用的 `conversation_session_delete` 与 `conversation_deleted_sessions` 在 Rust 后端未实现/未注册，而「移除」仅改 `localStorage`。在 `conversation_store.rs` 新增墓碑表与这两个 Tauri 命令（事务内级联删除 5 张会话表、清理快照与备份并修正 `activeIdx`、阻断并发写回与旧镜像复活），在 `lib.rs` 注册并补充单测；`npm test` 3979/3979、`cargo test --lib` 695/0/19、离线 97 文件 / 435 项全绿，`install_app.sh build/install/verify` 已装 `1bd05002…`。
 
 此前一轮 [密钥库与模型拉取修复](design/status/session_log_2026-12-04_密钥库与模型拉取修复.md)：存密钥报「Command secret_vault_set not found」是前端调用了从未注册的 5 个 Tauri 命令，被 `hc()` 错误映射成钥匙串故障；新增 `secret_vault.rs` 补齐命令（Keychain 存值 + 0600 索引存备注 + 打码输出）。编辑已有自定义模型后拉取报「密钥不对」是密钥框回填了 `••••••••（已保存）` 占位符被当 Bearer 发出去；打包源 `ol_model_discovery.js` 改为占位符走网关 `/v1/models`、由 `_probe_key` 回注册表取真 key 代发。全量验证后打包装包，见日志。
 

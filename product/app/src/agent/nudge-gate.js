@@ -1,6 +1,6 @@
 // harness 提醒总闸的豁免名单。
 //
-// 那道开关（localStorage 的 michael-ide.harness-nudges）量的是「harness 的**劝诫**
+// 那道开关（localStorage 的 lumind-ide.harness-nudges）量的是「harness 的**劝诫**
 // 有没有用」——它只该挡劝诫。下面这些不是劝诫，关掉它们会把别的机制一起打断，
 // A/B 量到的就不再是开关自己：
 //

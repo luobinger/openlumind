@@ -4,7 +4,7 @@
 
 OpenLumind 是 macOS 桌面应用，正式窗口 `~/Applications/OpenLumind.app`，版本 `1.0.0`，标识 `ai.openlumind`，签名 `Lumind Local Signing`。1.0 的五步是打开、填模型、对话、搜索、退出；移动端、支付、钱包、邮件不在范围内。
 
-模型由用户在窗口里填地址、密钥和模型名，客户端直连该模型；密钥只存本机。搜索和网页访问由客户端本机命令出公网，不经网关。会话和消息落本机 AppData 的 `conversations.sqlite3`，重启可恢复。
+用户在应用模型设置里填写云端模型地址、密钥与模型名，托管存储将其同步到本地网关注册表（密钥存于本机 `0600` 文件保险库 `model-credentials.json`，不写进 `localStorage`）；聊天请求经本地网关（`127.0.0.1:8787`）代发至用户选定的云端模型。搜索和网页访问由客户端本机命令出公网，不经网关。会话和消息落本机 AppData 的 `conversations.sqlite3`，重启可恢复。
 
 ## 组成
 
@@ -38,4 +38,4 @@ bash product/recon/run_offline.sh
 cd product/app && npm test
 ```
 
-当前基线（2026-12-03）：守卫 7/7、`npm test` 3965/3965、离线 428 ALL GREEN。详细状态见 [构建与运行状态](../status/构建与运行状态.md)，发布链契约见 [开发手册 02](../development/02_源码基线与构建运行.md)；极简前端接管导致界面退化、已回滚到完整基线的经过见 [界面基线校正](../status/session_log_2026-12-03_界面基线校正.md)。
+当前交付基线与最新校验数字以单一事实源 [current.json](../status/current.json) 和 [构建与运行状态](../status/构建与运行状态.md) 为准（历史快照不再在本页重复硬编码）。发布链契约见 [开发手册 02](../development/02_源码基线与构建运行.md)；极简前端接管导致界面退化、已回滚到完整基线的经过见 [界面基线校正](../status/session_log_2026-12-03_界面基线校正.md)。

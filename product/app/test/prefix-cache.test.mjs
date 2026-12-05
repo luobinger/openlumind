@@ -451,7 +451,7 @@ test("an unlinked integration offers to connect rather than showing nothing", ()
   // 网关还没回话时不能先说「未连接」—— 那一闪读起来像是连接掉了。
   assert.match(SRC, /_atRepoState\[kind\] === "unknown" && !token/,
     "an unresolved state must render as loading, not as disconnected");
-  assert.match(SRC, /localStorage\.setItem\(`michael-ide\.\$\{kind\}-token`/,
+  assert.match(SRC, /localStorage\.setItem\(`lumind-ide\.\$\{kind\}-token`/,
     "the token is stored locally, like the Figma one");
   // The chip serialiser and the caret arithmetic must share one definition of a chip's text.
   assert.equal((SRC.match(/_chipText\(c\)/g) || []).length, 2,

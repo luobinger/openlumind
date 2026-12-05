@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const fs = require('node:fs');
-const { boot, KEY, LOCAL, TOKEN, modelSource } = require('./test_managed.cjs');
+const { boot, KEY, LOCAL, TOKEN, STORED_TOKEN, modelSource } = require('./test_managed.cjs');
 const parts = JSON.parse(fs.readFileSync(0, 'utf8'));
 const model = { id: 'custom:one', name: 'same-name', baseUrl: 'https://relay.example/v1', apiKey: 'fixture-cloud-key' };
 async function scenario(modelCode = modelSource, init = parts.init, storeCode = parts.store) {
@@ -42,9 +42,11 @@ async function scenario(modelCode = modelSource, init = parts.init, storeCode = 
   assert.equal(refreshes, 1, 'the confirmed save did not refresh the model menu');
   const item = context.store.read()[0];
   assert.equal(item.baseUrl, LOCAL);
-  assert.equal(item.apiKey, TOKEN);
+  assert.equal(item.apiKey, STORED_TOKEN);
   assert.ok(!JSON.stringify([...h.store]).includes(model.apiKey));
   assert.ok(!JSON.stringify(diskWrites).includes(model.apiKey));
+  assert.ok(!JSON.stringify([...h.store]).includes(TOKEN), 'runtime token must not reach localStorage');
+  assert.ok(!JSON.stringify(diskWrites).includes(TOKEN), 'runtime token must not reach disk settings store');
   const view = h.win.__OPENLUMIND_MODELS__.settings([item])[0];
   assert.equal(view.baseUrl, model.baseUrl);
   assert.match(view.apiKey, /已保存/);

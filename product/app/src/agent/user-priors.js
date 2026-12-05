@@ -32,16 +32,16 @@
 // · **注入依赖要传惰性引用。** 调用方 configure 的时机远早于 _taskSim 那批函数的定义处，
 //   传裸函数名是 TDZ。
 //
-// 用户作用域和项目作用域**物理隔离**：这里的键不带 root（抄 michael-ide.model-caps 的形状，
+// 用户作用域和项目作用域**物理隔离**：这里的键不带 root（抄 lumind-ide.model-caps 的形状，
 // 那是「这台机器上的事实」）；项目规律仍走现有 KG 的〔跨轮规律〕，两条腿不同的键、不同的
 // 归纳提示词、不同的注入点、不同的读者。项目规律永远不进裁决（它对「用户想干什么」零信息），
 // 用户规律永远不进主上下文（塞给主模型只会让它去揣摩用户而不是干活）。
 
-export const SIGNALS_KEY = "michael-ide.user-signals";
-export const PRIORS_KEY = "michael-ide.user-priors";
-export const PRIORS_ARCHIVE_KEY = "michael-ide.user-priors-archive";
-export const PRIORS_MODE_KEY = "michael-ide.user-priors-mode";
-export const DISTILL_MARK_KEY = "michael-ide.user-distill-at";
+export const SIGNALS_KEY = "lumind-ide.user-signals";
+export const PRIORS_KEY = "lumind-ide.user-priors";
+export const PRIORS_ARCHIVE_KEY = "lumind-ide.user-priors-archive";
+export const PRIORS_MODE_KEY = "lumind-ide.user-priors-mode";
+export const DISTILL_MARK_KEY = "lumind-ide.user-distill-at";
 
 /** 结论只能落在这几个字段上。落不进白名单的条目直接丢——这道结构闸比「禁止空话」
  *  那句提示词硬得多：空话写不出合法的 field。 */

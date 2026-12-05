@@ -53,7 +53,7 @@ test("读状态和写状态是两个命令，不能拿 setter 去读", () => {
 test("选择要落盘并在启动时回灌，不然重启一次就变回去了", () => {
   // 后端的偏好是进程内 static，不落盘。只写后端的话，用户选了 Edge、
   // 重启一次又悄悄回到 Chrome —— 一个只在下次启动才出现的 bug。
-  assert.match(SRC, /_BROWSER_PREF_KEY = "michael-ide\.browser\.pref\.v1"/);
+  assert.match(SRC, /_BROWSER_PREF_KEY = "lumind-ide\.browser\.pref\.v1"/);
   assert.match(SRC, /localStorage\.setItem\(_BROWSER_PREF_KEY/);
   assert.match(SRC, /_restoreBrowserPref\(\)/, "启动时必须回灌");
 });

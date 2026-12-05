@@ -1,14 +1,14 @@
 [package]
-name = "michael-ide"
+name = "lumind-ide"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 authors.workspace = true
-description = "Michael IDE: a macOS-style code editor with an AI assistant sidebar."
-default-run = "michael-ide"
+description = "Lumind IDE: a macOS-style code editor with an AI assistant sidebar."
+default-run = "lumind-ide"
 
 [lib]
-name = "michael_ide_lib"
+name = "lumind_ide_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

@@ -6,7 +6,7 @@ umask 077
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 COMPOSE_DIR="${COMPOSE_DIR:-$SCRIPT_DIR}"
 COMPOSE_PROJECT="${COMPOSE_PROJECT:-server}"
-BACKUP_ROOT="${BACKUP_ROOT:-/var/backups/michael-ide}"
+BACKUP_ROOT="${BACKUP_ROOT:-/var/backups/lumind-ide}"
 RETENTION_DAYS="${RETENTION_DAYS:-14}"
 SITE_ROOT="${SITE_ROOT:-/var/www/michael-sites}"
 
@@ -30,7 +30,7 @@ cd "$COMPOSE_DIR"
 # 它是按需从各语言的包registry抓回来的 API 表面缓存（见 code_corpus.rs 顶部），丢了会自己
 # 长回来——而它占了整个库 3,594MB 里的 3,509MB，97.6%。2026-08-22 实测的后果：
 # 语料灌满之后单份 dump 从 13-24MB 涨到 275MB，而 deploy.sh 每次部署都先跑一遍这个脚本
-# （近几天 16-29 次/天），/var/backups/michael-ide 已经 230 份 9.2GB，按这个速度约 12 天
+# （近几天 16-29 次/天），/var/backups/lumind-ide 已经 230 份 9.2GB，按这个速度约 12 天
 # 把剩下的 52GB 吃光。磁盘满之后 `up --build` 会失败而旧容器继续 healthy，部署看起来是
 # 成功的（docs/OPERATIONS.md「踩过的坑」记着这一幕）。排除之后单份回到 ~20MB / 十秒内，
 # 异地副本也才谈得上。

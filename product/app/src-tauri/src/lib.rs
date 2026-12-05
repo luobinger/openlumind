@@ -727,8 +727,22 @@ pub fn run() {
                     let _ = handle.emit("app-will-exit", ());
                     let h = handle.clone();
                     std::thread::spawn(move || {
-                        std::thread::sleep(std::time::Duration::from_secs(3));
                         use tauri::Manager;
+                        // 前端监听 app-will-exit 后会同步落盘并调用 getCurrentWindow().destroy()。
+                        // 轮询等待全部窗口关闭后再清理，既能提前完成退出，也能在 3 秒兜底超时时显式告警。
+                        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+                        while std::time::Instant::now() < deadline {
+                            if h.webview_windows().is_empty() {
+                                break;
+                            }
+                            std::thread::sleep(std::time::Duration::from_millis(50));
+                        }
+                        let remaining = h.webview_windows().len();
+                        if remaining > 0 {
+                            eprintln!(
+                                "[exit] timed out after 3s with {remaining} window(s) still open; forcing teardown"
+                            );
+                        }
                         h.state::<terminal::TerminalState>().reset_all_blocking(std::time::Duration::from_secs(2));
                         h.state::<lsp::LspManager>().stop_all();
                         h.state::<debug::DebugManager>().stop_all();

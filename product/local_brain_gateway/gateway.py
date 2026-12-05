@@ -53,7 +53,17 @@ app.add_middleware(CORSMiddleware, allow_origin_regex=_ALLOWED_ORIGIN_REGEX, all
 # must wrap CORS and read the raw body before any BaseHTTPMiddleware re-encodes it.
 
 def _upstream(headers):
-    return (headers.get("x-ide-byo-base") or UPSTREAM_BASE).rstrip("/"), (headers.get("x-ide-byo-key") or UPSTREAM_KEY)
+    raw_base = (headers.get("x-ide-byo-base") or "").strip()
+    if raw_base:
+        try:
+            base = _validate_byo_base(raw_base, strip_models_suffix=True)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from None
+        if model_registry.is_gateway_url(base):
+            raise HTTPException(400, "不能将本机网关设为上游地址")
+    else:
+        base = UPSTREAM_BASE.rstrip("/")
+    return base, (headers.get("x-ide-byo-key") or UPSTREAM_KEY)
 
 
 def _self_base() -> str:
@@ -92,9 +102,10 @@ def _resolve_route(model_name, headers):
     if headers.get("x-ide-byo-base"):
         # 设置页往里填地址时会先「测试调用」，这时模型还没落进注册表；界面带的
         # 就是刚填的地址与密钥，网关得能直接用。地址填成网关自己则跳过（自转发）。
-        base = headers["x-ide-byo-base"].rstrip("/")
-        if base.endswith("/models"):
-            base = base[: -len("/models")]
+        try:
+            base = _validate_byo_base(headers["x-ide-byo-base"], strip_models_suffix=True)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from None
         if base and not model_registry.is_gateway_url(base):
             key = _probe_key(base, headers.get("x-ide-byo-key") or "")
             if key:
@@ -195,31 +206,13 @@ def _probe_key(base: str, byo_key: str) -> str:
 
 
 def _is_blocked_metadata_host(host: str) -> bool:
-    h = (host or "").strip().lower()
-    if h == "169.254.169.254":
-        return True
-    try:
-        ip = ipaddress.ip_address(h)
-    except ValueError:
-        return False
-    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
-        ip = ip.ipv4_mapped
-    return str(ip) in {"169.254.169.254", "fd00:ec2::254"} or (isinstance(ip, ipaddress.IPv4Address) and ip.is_link_local)
+    return model_registry.is_blocked_metadata_host(host)
 
 
-def _validate_byo_base(base: str) -> str:
-    try:
-        parts = urlsplit(base)
-        port = parts.port
-    except ValueError:
-        raise ValueError("上游地址无效") from None
-    if parts.scheme not in {"http", "https"} or not parts.hostname or port == 0:
-        raise ValueError("上游地址必须是合法的 HTTP(S) URL")
-    if parts.username is not None or parts.password is not None or parts.query or parts.fragment:
-        raise ValueError("上游地址不能包含账号、查询参数或片段")
-    if _is_blocked_metadata_host(parts.hostname):
-        raise ValueError("禁止访问云元数据地址")
-    return base.rstrip("/")
+def _validate_byo_base(base: str, *, https_only: bool = False, strip_models_suffix: bool = False) -> str:
+    return model_registry.validate_upstream_base(
+        base, https_only=https_only, strip_models_suffix=strip_models_suffix
+    )
 
 
 @app.get("/api/models")
@@ -235,13 +228,11 @@ async def _relay_model_list(request: Request):
     当前选中的那一条，客户端拿不到清单，界面上就成了「网关没问到这家」。
     """
     headers = request.headers
-    base = (headers.get("x-ide-byo-base") or "").strip().rstrip("/")
+    base = (headers.get("x-ide-byo-base") or "").strip()
     if not base:
         return None
-    if base.endswith("/models"):
-        base = base[: -len("/models")]
     try:
-        base = _validate_byo_base(base)
+        base = _validate_byo_base(base, strip_models_suffix=True)
     except ValueError as e:
         return JSONResponse({"error": str(e)}, status_code=400)
     if model_registry.is_gateway_url(base):
@@ -297,12 +288,12 @@ async def relay_model_discovery(request: Request):
         spec = await request.json()
         if not isinstance(spec, dict) or spec.get('method') != 'GET' or spec.get('body') is not None:
             raise ValueError
-        base = httpx.URL(spec['base_url'])
-        target = httpx.URL(spec['url'])
-        if (base.scheme != 'https' or not base.host or base.userinfo or base.query or base.fragment
-                or target.userinfo or target.fragment):
+        root = _validate_byo_base(spec['base_url'], https_only=True)
+        if model_registry.is_gateway_url(root):
             raise ValueError
-        root = str(base).rstrip('/')
+        target = httpx.URL(spec['url'])
+        if target.userinfo or target.fragment:
+            raise ValueError
         allowed = {root + '/models', root + '/v1/models'}
         if target.copy_with(query=None) not in {httpx.URL(url) for url in allowed}:
             # 客户端还会探测分组价目等可选接口；不把模型发现扩成通用代理。

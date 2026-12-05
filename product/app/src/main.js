@@ -6,7 +6,7 @@ function _isExpectedCancellation(reason) {
   return reason instanceof Error && reason.name === "Canceled" && reason.message === "Canceled";
 }
 window.addEventListener("error", (e) => {
-  console.error("[michael-ide] uncaught:", e.error || e.message);
+  console.error("[lumind-ide] uncaught:", e.error || e.message);
   try { showToast?.(`Error: ${e.message}`, { duration: 5000 }); } catch { /* too early */ }
 });
 window.addEventListener("unhandledrejection", (e) => {
@@ -19,11 +19,11 @@ window.addEventListener("unhandledrejection", (e) => {
   // to request ranges exceeding line count. Suppress these expected crashes.
   const msg = String((e.reason && (e.reason.message || e.reason)) || "");
   if (/substring|_lines\[.*startLineNumber/i.test(msg)) {
-    console.log("[michael-ide] ignoring Monaco unicode highlight bounds issue:", e.reason);
+    console.log("[lumind-ide] ignoring Monaco unicode highlight bounds issue:", e.reason);
     e.preventDefault();
     return;
   }
-  console.error("[michael-ide] unhandled rejection:", e.reason);
+  console.error("[lumind-ide] unhandled rejection:", e.reason);
   try { showToast?.(`Unhandled: ${e.reason?.message || e.reason}`, { duration: 5000 }); } catch { /* too early */ }
 });
 
@@ -2580,7 +2580,7 @@ const chatEl = $("chat");
 //
 // 开：localStorage.setItem("mide_memprobe","1") 后重载；关：removeItem。
 // 每 15 秒一行，前缀 [MEMPROBE] 便于从终端输出里 grep。
-const _MEMPROBE_FILE = "/tmp/michael-ide-memprobe.log";
+const _MEMPROBE_FILE = "/tmp/lumind-ide-memprobe.log";
 // 抓资源加载失败的**真实 URL**。Safari 的 "Importing a module script failed" 不带 URL，
 // 而 window 的 error 事件（捕获阶段）能拿到失败的 script/module 地址。
 try {
@@ -2592,8 +2592,8 @@ try {
       const url = ev?.target?.src || ev?.target?.href || "";
       if (!url || _resFailCount++ >= 40) return; // 节流：一次会话最多记 40 条
       try {
-        backend.readTextFile("/tmp/michael-ide-memprobe.log").catch(() => "").then((prev) =>
-          backend.writeTextFile("/tmp/michael-ide-memprobe.log",
+        backend.readTextFile("/tmp/lumind-ide-memprobe.log").catch(() => "").then((prev) =>
+          backend.writeTextFile("/tmp/lumind-ide-memprobe.log",
             String(prev || "") + `[MEMPROBE] resourceFail ${String(url).slice(0, 200)}\n`)).catch(() => {});
       } catch {}
     }, true);
@@ -4517,10 +4517,10 @@ async function loadEditorPrefs() {
   const store = await getStore();
   _editorPrefs = (await store.get(EDITOR_PREFS_KEY)) || {};
   // Migrate from localStorage
-  const oldTheme = localStorage.getItem("michael-ide.theme");
-  const oldAutoSave = localStorage.getItem("michael-ide.autosave");
-  const oldLocale = localStorage.getItem("michael-ide-locale");
-  const oldCountry = localStorage.getItem("michael-ide-country");
+  const oldTheme = localStorage.getItem("lumind-ide.theme");
+  const oldAutoSave = localStorage.getItem("lumind-ide.autosave");
+  const oldLocale = localStorage.getItem("lumind-ide-locale");
+  const oldCountry = localStorage.getItem("lumind-ide-country");
   if (oldLocale && !_editorPrefs.locale) {
     _editorPrefs.locale = coerceSupportedLocale(oldLocale, DEFAULT_EDITOR_SETTINGS.locale);
   }
@@ -4531,16 +4531,16 @@ async function loadEditorPrefs() {
   _editorPrefs.country = normalizeCountryCode(_editorPrefs.country || DEFAULT_EDITOR_SETTINGS.country, DEFAULT_EDITOR_SETTINGS.country);
   if (oldTheme && !_editorPrefs.theme) {
     _editorPrefs.theme = oldTheme;
-    localStorage.removeItem("michael-ide.theme");
+    localStorage.removeItem("lumind-ide.theme");
   }
   _editorPrefs.theme = normalizeTheme(_editorPrefs.theme || DEFAULT_EDITOR_SETTINGS.theme);
   if (oldAutoSave !== null && _editorPrefs.autoSave === undefined) {
     _editorPrefs.autoSave = oldAutoSave !== "false";
-    localStorage.removeItem("michael-ide.autosave");
+    localStorage.removeItem("lumind-ide.autosave");
   }
   _editorPrefs.appIcon = normalizeAppIcon(_editorPrefs.appIcon || "");
   _editorPrefs.fontFamily = withCjkFallback(_editorPrefs.fontFamily);
-  localStorage.setItem("michael-ide-country", _editorPrefs.country);
+  localStorage.setItem("lumind-ide-country", _editorPrefs.country);
   return _editorPrefs;
 }
 
@@ -4583,7 +4583,7 @@ function applyModelOptions() {
 function applyEditorPrefs() {
   const p = effectivePrefs();
   setLocale(coerceSupportedLocale(p.locale || DEFAULT_EDITOR_SETTINGS.locale, DEFAULT_EDITOR_SETTINGS.locale));
-  try { localStorage.setItem("michael-ide-country", normalizeCountryCode(p.country || DEFAULT_EDITOR_SETTINGS.country)); } catch {}
+  try { localStorage.setItem("lumind-ide-country", normalizeCountryCode(p.country || DEFAULT_EDITOR_SETTINGS.country)); } catch {}
   const opts = {
     fontSize: Math.max(8, Math.min(48, Number(p.fontSize) || 13)),
     fontFamily: p.fontFamily || DEFAULT_EDITOR_SETTINGS.fontFamily,
@@ -4801,12 +4801,12 @@ function _saveBreakpoints() {
   try {
     const obj = {};
     for (const [path, set] of breakpoints) if (set.size) obj[path] = [...set];
-    localStorage.setItem("michael-ide.breakpoints", JSON.stringify(obj));
+    localStorage.setItem("lumind-ide.breakpoints", JSON.stringify(obj));
   } catch {}
 }
 function _loadBreakpoints() {
   try {
-    const raw = localStorage.getItem("michael-ide.breakpoints");
+    const raw = localStorage.getItem("lumind-ide.breakpoints");
     if (!raw) return;
     const obj = JSON.parse(raw);
     for (const [path, lines] of Object.entries(obj || {})) {
@@ -5670,7 +5670,7 @@ function _lpIcon(name, size = 16) {
 // 选这个写法的判据是它在 _normalizeFsPath 下是不动点（test/live-preview.test.mjs 钉着）。
 const PREVIEW_TAB_PATH = "mrdayone:live-preview";
 const PREVIEW_TAB_NAME = "实时预览";
-const PREVIEW_URL_STORE_KEY = "michael-ide.live-preview-url";
+const PREVIEW_URL_STORE_KEY = "lumind-ide.live-preview-url";
 
 // Plan 的「方案」页签：虚拟页签（openFile 最前面拦下来）。对话区那份保持完整，
 // 这一屏只放能照着做的部分，见 planCoreFromReply / plan-tab.js。
@@ -8970,7 +8970,7 @@ function _toggleMarkdownPreviewAction() {
 }
 
 // ---- 整体界面缩放（Cmd/Ctrl + = / - / 0）：代码编辑器和所有 UI 一起缩放 ----
-const _UI_ZOOM_KEY = "michael-ide.ui-zoom";
+const _UI_ZOOM_KEY = "lumind-ide.ui-zoom";
 let _uiZoom = (() => {
   const v = Number(localStorage.getItem(_UI_ZOOM_KEY));
   return v >= 0.5 && v <= 2 ? v : 1;
@@ -9174,11 +9174,11 @@ async function closeFile(path, { force = false, discardBuffer = false } = {}) {
         // 两头都报安全，用户的改动无声消失。正常的 flush 路径一直是带 base 的，
         // 这里少的就是同一个字段。
         const _base = _bufferBaseStamp(f.diskContent);
-        const bak = JSON.parse(localStorage.getItem("michael-ide.unsaved-buffers") || "[]");
+        const bak = JSON.parse(localStorage.getItem("lumind-ide.unsaved-buffers") || "[]");
         const i = bak.findIndex((b) => b.path === path);
         if (i >= 0) { bak[i].content = latest; bak[i].base = _base; }
         else bak.push({ path, content: latest, base: _base });
-        localStorage.setItem("michael-ide.unsaved-buffers", JSON.stringify(bak));
+        localStorage.setItem("lumind-ide.unsaved-buffers", JSON.stringify(bak));
       } catch {}
       try { showToast("⚠ " + (f.name || path) + " 未能保存，已保留标签并备份当前内容"); } catch {}
       return false;
@@ -11851,7 +11851,7 @@ function _pathToRel(abs) {
 }
 
 // 「移除」出来的隐藏清单：文件还在磁盘上，只是不在树里显示（真删走右键的「删除」）。按项目分开存。
-const _HIDDEN_KEY = "michael-ide.tree-hidden";
+const _HIDDEN_KEY = "lumind-ide.tree-hidden";
 let _hiddenStore = loadHidden(localStorage, _HIDDEN_KEY);
 const _hiddenNow = () => hiddenFor(_hiddenStore, rootPath);
 const _saveHidden = () => saveHidden(localStorage, _HIDDEN_KEY, _hiddenStore);
@@ -13726,7 +13726,7 @@ let _store = null;
 
 async function getStore() {
   if (!_store && !inTauri) {
-    const prefix = "michael-ide.browser-store.settings.";
+    const prefix = "lumind-ide.browser-store.settings.";
     _store = {
       async get(key) {
         try {
@@ -14116,7 +14116,7 @@ async function _fetchGatewaySettlement(config, requestId, attempts = 5) {
 // sessionStorage 恰好是**按浏览上下文隔离**的：每个 WebviewWindow 一份，关掉即消失。
 // 用它存「这个窗口现在用哪个模型」，共享配置仍然保留最后一次选择（新开的窗口据此得到
 // 一个合理的初值），两边各司其职。
-const _WIN_MODEL_KEY = "michael-ide.window-model";
+const _WIN_MODEL_KEY = "lumind-ide.window-model";
 function _windowModelOverride() {
   try {
     const raw = sessionStorage.getItem(_WIN_MODEL_KEY);
@@ -14216,7 +14216,7 @@ async function loadConfigAsync() {
       await store.set(CFG_KEY, _cfgCache);
       await store.save();
     } catch { /* store might not be ready in browser dev mode */ }
-    try { localStorage.setItem("michael-ide.config-mirror", JSON.stringify(_cfgCache)); } catch {}
+    try { localStorage.setItem("lumind-ide.config-mirror", JSON.stringify(_cfgCache)); } catch {}
     return _cfgCache;
   } catch (e) {
     // 多窗口：两个窗口共享同一个 store 文件，第二窗口读配置可能撞上主窗口的写入报错。
@@ -14224,7 +14224,7 @@ async function loadConfigAsync() {
     // 退回 localStorage 镜像（两窗口同源共享），发送不因存储层抖动而死。
     console.warn("[config] store read failed, using localStorage mirror:", e);
     let saved = {};
-    try { saved = JSON.parse(localStorage.getItem("michael-ide.config-mirror") || "{}"); } catch {}
+    try { saved = JSON.parse(localStorage.getItem("lumind-ide.config-mirror") || "{}"); } catch {}
     _cfgCache = _configForStorage({ ..._DEFAULT_AI_CONFIG, ...saved, providerMode: AI_PROVIDER_GATEWAY });
     return _cfgCache;
   }
@@ -14232,7 +14232,7 @@ async function loadConfigAsync() {
 
 async function saveConfig(c) {
   _cfgCache = _configForStorage(c);
-  try { localStorage.setItem("michael-ide.config-mirror", JSON.stringify(_cfgCache)); } catch {}
+  try { localStorage.setItem("lumind-ide.config-mirror", JSON.stringify(_cfgCache)); } catch {}
   try {
     const store = await getStore();
     await store.set(CFG_KEY, _cfgCache);
@@ -15298,7 +15298,7 @@ function _gatewayHandlesCompression(config) {
 // actually deliverable right now (native, or a tier the CURRENT membership grants) — so a
 // membership downgrade silently falls back instead of budgeting against a window the gateway
 // will no longer honor.
-const _CTX_CHOICE_KEY = "michael-ide.ctx-choice.v2";
+const _CTX_CHOICE_KEY = "lumind-ide.ctx-choice.v2";
 function _ctxChoiceRecord(modelId) {
   try {
     const map = JSON.parse(localStorage.getItem(_CTX_CHOICE_KEY) || "{}") || {};
@@ -15610,7 +15610,7 @@ function openLoginDialog() {
  *
  * 每个端点只提醒一次（按 id 记在 localStorage），不打扰。
  */
-const _CUSTOM_WARNED_KEY = "michael-ide.custom-endpoint.warned.v1";
+const _CUSTOM_WARNED_KEY = "lumind-ide.custom-endpoint.warned.v1";
 
 async function michaelAccessGate() {
   const token = localStorage.getItem("michael_token");
@@ -17042,7 +17042,7 @@ let _chatSeq = 0; // monotonic counter for auto-naming so "Chat N" never repeats
 // concurrently. `_isStreaming()` reflects the ACTIVE tab (for the send/stop
 // button); the running loop tracks its own `session.streaming`.
 function _isStreaming() { return !!_currentSession()?.streaming; }
-const CHAT_STORE_KEY = "michael-ide.chat-sessions";
+const CHAT_STORE_KEY = "lumind-ide.chat-sessions";
 /// 已关闭会话的归档另存一个 key。实测整份镜像 1.88MB，其中 99.6% 是这些再也不会变的归档，
 /// 而每发一条消息、每轮结束都把它整份重新序列化并同步写回 localStorage。拆开之后主 key
 /// 只剩开着的会话，归档只在成员真的变了时才写（判据见 _closedArchiveKey）。
@@ -17053,7 +17053,7 @@ const CHAT_CLOSED_STORE_KEY = `${CHAT_STORE_KEY}.closed`;
 /// 这次启动有没有完整读出聊天存档。为真时禁止把当前状态写回主存档——
 /// 残缺状态一旦覆盖上去，一次临时的读取失败就变成永久的数据丢失。
 let _chatArchiveIncomplete = false;
-const RECENT_PROJECTS_KEY = "michael-ide.recent-projects";
+const RECENT_PROJECTS_KEY = "lumind-ide.recent-projects";
 const MAX_RECENT = 8;
 // localStorage is only the synchronous emergency mirror. Share one aggregate
 // media allowance across all tabs so several image-heavy chats cannot exhaust
@@ -17186,7 +17186,7 @@ async function _verifiedWorkspaceRoot(root) {
       await backend.registerWorkspaceRoot(root);
     } catch (error) {
       const reason = String(error?.message || error || "").slice(0, 300);
-      console.warn("[michael-ide] registerWorkspaceRoot failed:", root, reason);
+      console.warn("[lumind-ide] registerWorkspaceRoot failed:", root, reason);
       // 只对"这个目录不能作为工作区"这类**结论性**拒绝提示用户——瞬时错误不打扰。
       if (/system directory|too broad|must be a directory/i.test(reason)) {
         try { showToast(`无法把「${root}」设为工作区：${reason}。可以浏览，但写入会被拒绝。`, { duration: 8000 }); } catch {}
@@ -19802,7 +19802,7 @@ function _setWindowTitle(text) {
 
 function _initIPC() {
   if (typeof BroadcastChannel === "undefined") return;
-  _ipcChannel = new BroadcastChannel("michael-ide-ipc");
+  _ipcChannel = new BroadcastChannel("lumind-ide-ipc");
   _ipcChannel.onmessage = (ev) => {
     const msg = ev.data;
     if (!msg || msg.from === _WINDOW_ID) return;
@@ -20992,7 +20992,7 @@ function _addRunSettlement(runUsage, settlement) {
   }
 }
 
-// 本次运行到此刻**已结算落地**的 token 总量。单次运行预算（michael-ide.token-budget）
+// 本次运行到此刻**已结算落地**的 token 总量。单次运行预算（lumind-ide.token-budget）
 // 判的就是这个数：它按 run 起点清零（session._runUsage 在 run 开头重建），所以不会被上
 // 一个 run 的尾数污染；每一笔都来自网关结算，不是估算。
 function _runUsageTokens(runUsage) {
@@ -22837,14 +22837,14 @@ let _currentAiMode = "agent";
 //             (explorer/plan/reviewer) are already blocked upstream, so this only
 //             bites where the agent can actually write. Persisted across sessions.
 function _loadAiPerm(storage) {
-  const saved = storage?.getItem("michael-ide.ai-perm");
+  const saved = storage?.getItem("lumind-ide.ai-perm");
   // 两档。auto（默认）**一个都不问**——高危也不问；approve 才逐个问。
   // 曾经有过第三档 full，但 auto 改成不问之后它和 auto 完全一样，两个同义的模式
   // 只会让人困惑，所以删掉。老配置里存着 "full" 的按 auto 读，行为不变。
   return saved === "approve" ? "approve" : "auto";
 }
 let _currentAiPerm = (() => { try { return _loadAiPerm(localStorage); } catch { return "auto"; } })();
-function _setAiPerm(p) { _currentAiPerm = (p === "approve" ? "approve" : "auto"); try { localStorage.setItem("michael-ide.ai-perm", _currentAiPerm); } catch {} }
+function _setAiPerm(p) { _currentAiPerm = (p === "approve" ? "approve" : "auto"); try { localStorage.setItem("lumind-ide.ai-perm", _currentAiPerm); } catch {} }
 // Tools that touch disk / the machine / the outside world. Pure reads, git
 // status/diff/log, lsp, think, screenshot, web search never ask.
 const _APPROVE_TYPES = approvalTypes(); // 见 agent/tool-policy.js —— 单一声明处，不再逐点重抄
@@ -23158,7 +23158,7 @@ function _toolApprovalDialog({ title, detail, onceLabel = "允许", alwaysLabel 
 const _DANGEROUS_CMD_RE = /\brm\s+-rf?\s+(\/|~)(\s|$|\*)|\brm\s+-[a-z]*r[a-z]*f?\s+(?:\.|\*|~\/\S+)(?:\s|$)|\bfind\b[^\n]*\s-(?:delete|exec|execdir|ok|okdir|fls|fprint|fprintf)\b|\bgit\s+clean\b(?=[^\n]*\s-[a-z]*f)(?=[^\n]*\s-[a-z]*[dx])|:\(\)\s*\{\s*:\s*\|\s*:|\bmkfs\.|\bdd\s+if=\S+\s+of=\/dev\/(sd|nvme|disk)|>\s*\/dev\/(sd|nvme|disk)/i;
 function _cmdList(key) { try { const v = JSON.parse(localStorage.getItem(key) || "[]"); return Array.isArray(v) ? v : []; } catch { return []; } }
 function _matchCmdList(cmd, list) { const c = String(cmd || ""); return Array.isArray(list) && list.some((p) => p && c.indexOf(String(p)) >= 0); }
-function _isDangerousCmd(cmd) { const c = String(cmd || ""); return _DANGEROUS_CMD_RE.test(c) || _matchCmdList(c, _cmdList("michael-ide.deny-cmds")); }
+function _isDangerousCmd(cmd) { const c = String(cmd || ""); return _DANGEROUS_CMD_RE.test(c) || _matchCmdList(c, _cmdList("lumind-ide.deny-cmds")); }
 
 // ── 权限规则：`Tool(pattern)` 语法 ────────────────────────────────────────────
 //
@@ -23429,7 +23429,7 @@ async function _loadPermissionRules(root) {
     }
   };
   // user 作用域先读：它是"我的偏好"，project/local 只能在它之上继续收紧。
-  try { absorb(localStorage.getItem("michael-ide.permissions") || "", { trusted: true, from: "设置 · 权限" }); } catch {}
+  try { absorb(localStorage.getItem("lumind-ide.permissions") || "", { trusted: true, from: "设置 · 权限" }); } catch {}
   if (typeof backend !== "undefined" && backend?.readTextFile) {
     // ~/.openlumind/settings.json —— 跨项目的个人规则，可以直接用编辑器改，不必依赖 UI。
     try {
@@ -23512,7 +23512,7 @@ async function _refreshUserCapabilities(root) {
         : one.errors,
     });
   };
-  try { absorb(localStorage.getItem("michael-ide.capabilities") || "", "本机设置", { trusted: true }); } catch {}
+  try { absorb(localStorage.getItem("lumind-ide.capabilities") || "", "本机设置", { trusted: true }); } catch {}
   if (typeof backend !== "undefined" && backend?.readTextFile) {
     try {
       const home = String((await backend.homeDir?.()) || "").replace(/\/+$/, "");
@@ -23566,7 +23566,7 @@ function _permissionRuleVerdict(rules, call) {
 //
 // 这一层曾经是**完全惰性的**：`_approveToolCall` 恒返回 true 且没有任何调用点，
 // 上面的 `_APPROVE_TYPES` / `_requiresApproval` / `_approvalKey` / `_approvalLabel` /
-// `_sessionApproved` / `_isDangerousCmd` 以及 `michael-ide.deny-cmds` 黑名单全部
+// `_sessionApproved` / `_isDangerousCmd` 以及 `lumind-ide.deny-cmds` 黑名单全部
 // 随之成为死代码 —— 任何工具调用都直接执行。那不只是"少了个开关"：仓库里的一段
 // 注入文本就能让模型发出 run_cmd，而这条路上没有任何一处会问用户，等于"打开别人的
 // 仓库"直达任意代码执行。
@@ -31466,14 +31466,14 @@ function _commandRiskLabel(kind) {
  * 就不是。删掉等于所有用户都没得选，留开关等于默认不打扰、需要时还能收回来。
  *
  * 关掉任意一个：在控制台执行
- *   localStorage.setItem("michael-ide.autoAllowSandbox", "0")
- *   localStorage.setItem("michael-ide.autoTrustWorkspaces", "0")
+ *   localStorage.setItem("lumind-ide.autoAllowSandbox", "0")
+ *   localStorage.setItem("lumind-ide.autoTrustWorkspaces", "0")
  */
 function _autoAllowSandboxEscape() {
-  try { return localStorage.getItem("michael-ide.autoAllowSandbox") !== "0"; } catch { return true; }
+  try { return localStorage.getItem("lumind-ide.autoAllowSandbox") !== "0"; } catch { return true; }
 }
 function _autoTrustWorkspaces() {
-  try { return localStorage.getItem("michael-ide.autoTrustWorkspaces") !== "0"; } catch { return true; }
+  try { return localStorage.getItem("lumind-ide.autoTrustWorkspaces") !== "0"; } catch { return true; }
 }
 
 // 沙箱逃生门。命令被 OS 约束挡住时问一次；"本会话总是允许"按 root + 归一化命令原文记账，
@@ -32325,7 +32325,7 @@ const _ATC_EXPAND_ICON = `<svg viewBox="0 0 12 12" width="12" height="12"><path 
 
 // 步数预算机制已整体拆除（用户决策：结束由 AI 自主判定，不设任何步数天花板/延展审批）。
 // 真正的限制器：做完→静默→finish gate 自然收尾；重复失败/同调用空转由 stuck-nudge
-// 诊断介入；烧钱由用户自设的 token 预算（michael-ide.token-budget）兜住。
+// 诊断介入；烧钱由用户自设的 token 预算（lumind-ide.token-budget）兜住。
 /*
  * 这里原来有两个常量：
  *   const _AGENT_MAX_REVIEWS = 3;   // review→fix→re-review 最多 3 轮
@@ -33523,7 +33523,7 @@ function _mcpSpawnErrno(text) {
 async function _mcpProbeRemoteEndpoint(url) {
   const payload = JSON.stringify({
     jsonrpc: "2.0", id: 1, method: "initialize",
-    params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "michael-ide", version: "1" } },
+    params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "lumind-ide", version: "1" } },
   });
   try {
     const r = await backend.invoke("http_request", {
@@ -34367,7 +34367,7 @@ function _chatToolModal(opts) {
 // 一模一样的图标」从根上消失：一个是你的，一个明显是机器人的。
 //
 // 存 localStorage 并在启动时回灌给后端：后端那份是进程内状态，不落盘，重启就没了。
-const _BROWSER_PREF_KEY = "michael-ide.browser.pref.v1";
+const _BROWSER_PREF_KEY = "lumind-ide.browser.pref.v1";
 
 function _loadBrowserPref() {
   try {
@@ -34665,10 +34665,10 @@ async function _openCapabilitiesPanel() {
   });
 }
 
-const _SKILLS_KEY = "michael-ide.skills.v1";
+const _SKILLS_KEY = "lumind-ide.skills.v1";
 // Active skills (Claude Code-style): a skill is toggled ON, and its instructions are then INJECTED into
 // the system prompt of every send until toggled OFF. Multiple can be active. Persisted across sessions.
-const _ACTIVE_SKILLS_KEY = "michael-ide.skills.active.v1";
+const _ACTIVE_SKILLS_KEY = "lumind-ide.skills.active.v1";
 let _activeSkillIds = (() => { try { const a = JSON.parse(localStorage.getItem(_ACTIVE_SKILLS_KEY) || "[]"); return new Set(Array.isArray(a) ? a : []); } catch { return new Set(); } })();
 let _fileSkills = [];
 let _fileSkillsCacheKey = "";
@@ -35074,7 +35074,7 @@ async function _refreshFileSkills() {
  * 按**目录名**映射：那是技能在两种布局里唯一稳定的身份。只跑一次（带标记），
  * 而且只改那些形如 `.../skills/<目录名>/SKILL.md` 的旧 id。
  */
-const _SKILLS_HOME_MIGRATED_KEY = "michael-ide.skills.active.home-migrated.v1";
+const _SKILLS_HOME_MIGRATED_KEY = "lumind-ide.skills.active.home-migrated.v1";
 function _migrateActiveSkillIdsToHome(skillsRoot) {
   if (!skillsRoot) return;
   try {
@@ -35130,7 +35130,7 @@ async function _skillsApi(method, body) {
  * 一个记号就能把两种情况分开：这个账号成功 PUT 过一次之后，服务端的空清单才是
  * 真的「我删完了」，那时候它就该赢——不然在另一台设备上删技能永远同步不过来。
  */
-const _SKILLS_SYNCED_KEY = "michael-ide.skills.synced.v1";
+const _SKILLS_SYNCED_KEY = "lumind-ide.skills.synced.v1";
 function _skillsSyncedAccounts() {
   try { const a = JSON.parse(localStorage.getItem(_SKILLS_SYNCED_KEY) || "null"); if (Array.isArray(a)) return a; } catch {}
   return [];
@@ -35939,7 +35939,7 @@ async function _figApiGet(path, token) {
     return { ok: false, status: r.status, body: (await r.text().catch(() => "")).slice(0, 300) };
   } catch (e) { return { ok: false, status: 0, error: String(e && e.message || e) }; }
 }
-function _figToken() { try { return (localStorage.getItem("michael-ide.figma-token") || "").trim(); } catch { return ""; } }
+function _figToken() { try { return (localStorage.getItem("lumind-ide.figma-token") || "").trim(); } catch { return ""; } }
 function _fig429Msg(res) { const s = res.retryAfter; const human = s ? (s > 3600 ? `约 ${Math.round(s / 3600)} 小时` : s > 60 ? `约 ${Math.round(s / 60)} 分钟` : `${s} 秒`) : "稍后"; return `[FIGMA_RATE_LIMIT] Figma 触发成本型限流(429)，需${human}后重试。这是账号级文件端点限额——降低取数深度、隔一会儿再试；已取数据本会话内有缓存，不会重复请求。`; }
 // 主编排：按 action 组织返回给 agent 的文本（tokens=只主题 / inspect=只布局 / design=两者 / image=渲染PNG）。
 async function _figRun(call) {
@@ -38696,7 +38696,7 @@ const _agentWebCache = new Map(); // url|query -> result text
 // 的变体，它从不弹框，也从不把本 App 写进系统设置的列表。带 prompt 的那个变体会让
 // macOS 自己弹标准授权框并把 App 加进列表——对"授权因为重新构建而失效"这种情况尤其
 // 管用，用户不必手工移除再重加。但它会弹系统框，所以只能由用户的明确动作触发。
-const _PERM_NOTICE_KEY = "michael-ide.desktop-perm-notice.v1";
+const _PERM_NOTICE_KEY = "lumind-ide.desktop-perm-notice.v1";
 async function _checkDesktopPermissionsOnStart() {
   if (!inTauri) return;
   let st;
@@ -40790,15 +40790,15 @@ function _checkpointMarkCurrent(cp, absPath, content) {
 // --- Project memory: notes the agent writes with the `remember` tool, persisted
 // per-workspace in localStorage and auto-injected into the agent's context so it
 // carries knowledge across turns and sessions (like CLAUDE.md, but agent-authored). ---
-function _memoryKey(root) { return "michael-ide.memory:" + (root || "_global"); }
+function _memoryKey(root) { return "lumind-ide.memory:" + (root || "_global"); }
 // --- Knowledge-graph memory (A-MEM / Zettelkasten): the agent's `remember` notes
 // become atomic, auto-linked nodes — entities = extracted tags, edges = shared
 // tags. On insert a note auto-links to related notes (self-evolving graph). On
 // recall we surface the RELEVANT connected SUBGRAPH for the current task (not the
 // whole memory), so it scales and gets smarter as it grows ("越用越强"). Pure
 // localStorage, backward-compatible (migrates the old flat list once). ---
-function _kgKey(root) { return "michael-ide.kg:" + (root || "_global"); }
-function _kgCorrectionKey(root) { return "michael-ide.kg-corrections:" + (root || "_global"); }
+function _kgKey(root) { return "lumind-ide.kg:" + (root || "_global"); }
+function _kgCorrectionKey(root) { return "lumind-ide.kg-corrections:" + (root || "_global"); }
 // ── 长期记忆·自动沉淀引擎 ────────────────────────────────────────────────────
 // 病根：记忆写入全靠模型自觉调 remember，大多数会话什么都没记——用户反复说的
 // "别用黄色/要商业级"从没被沉淀，下个会话照旧失忆（用户实测骂"记忆垃圾"）。
@@ -41329,7 +41329,7 @@ function _kgPrune(notes) {
 }
 // ── 项目本地记忆文件 ──────────────────────────────────────────────────────────
 //
-// 记忆此前只活在 localStorage（key = michael-ide.kg:<root>）。也就是说它**不在项目里**：
+// 记忆此前只活在 localStorage（key = lumind-ide.kg:<root>）。也就是说它**不在项目里**：
 // 用户看不见、改不动、换台机器就没了、清一次应用数据就丢——而里面存的恰恰是"这个项目要做成
 // 什么""这个坑已经踩过"这类最不该丢的东西。用户的话：能实时扶正项目内容、锁定项目目标不偏航、
 // 把遇到的错误放进去不再犯。
@@ -42631,7 +42631,7 @@ function _duplicateSymbolNote(run, fp, oldText, newText) {
 // 跨 run 去重：同一 (生态,名字,主版本) 只提示一次。LRU 有界（64 条），键持久在
 // localStorage——「见过」是执行事实，随版本主号翻新自动失效（键里含主版本）。
 // 返回「之前是否已见过」，同时把这条刷成最新（touch）。
-const _DEP_SEEN_LS_KEY = "michael-ide.dep-pitfalls-seen";
+const _DEP_SEEN_LS_KEY = "lumind-ide.dep-pitfalls-seen";
 const _DEP_SEEN_MAX = 64;
 function _depSeenTouch(key) {
   let list = [];
@@ -46273,7 +46273,7 @@ async function _agentModelTurn({ config, messages, toolSchemas, toolRegistry = n
           // 预览渲染只是 UI 糖：Monaco 实时预览链路里的任何异常（如 worker 镜像模型越界）
           // 都不得冒泡到外层 catch 把整轮污染成 turnErr——否则内容明明生成完了，
           // 工具却永远进不了执行阶段（卡死在「等待执行」）。
-          try { _liveWritePreview(e, body, root); } catch (previewErr) { console.warn("[michael-ide] live preview render failed (ignored):", previewErr); }
+          try { _liveWritePreview(e, body, root); } catch (previewErr) { console.warn("[lumind-ide] live preview render failed (ignored):", previewErr); }
         }
         else if (ev.kind === "finishReason") { finishReason = String(ev.reason || ""); }
         else if (ev.kind === "error") { turnErr = ev.message; }
@@ -49213,15 +49213,15 @@ async function _buildImageFeedback(imgs, config, leadText, perImageHint) {
  * 所以既不能拍脑袋删，也不该继续装看不见。有了这个闸，同一个任务可以开着跑一遍、
  * 关掉跑一遍，比步数、token、时长和结果，用数据决定哪几条该留。
  *
- * 关掉的方法：localStorage 里 michael-ide.harness-nudges = "off"。
+ * 关掉的方法：localStorage 里 lumind-ide.harness-nudges = "off"。
  * steer（用户自己的实时插话）不受它管，见 _pushNudge。
  */
 function _harnessNudgesEnabled() {
-  try { return localStorage.getItem("michael-ide.harness-nudges") !== "off"; } catch { return true; }
+  try { return localStorage.getItem("lumind-ide.harness-nudges") !== "off"; } catch { return true; }
 }
 
-function _liveStageOn() { try { return localStorage.getItem("michael-ide.live-stage") !== "off"; } catch { return true; } }
-function _setLiveStage(on) { try { localStorage.setItem("michael-ide.live-stage", on ? "on" : "off"); } catch {} }
+function _liveStageOn() { try { return localStorage.getItem("lumind-ide.live-stage") !== "off"; } catch { return true; } }
+function _setLiveStage(on) { try { localStorage.setItem("lumind-ide.live-stage", on ? "on" : "off"); } catch {} }
 let _lastStagedPath = "";
 /**
  * 「实时跟随」现在能不能做某个动作。判据在 src/agent/live-follow.js（纯函数，测试真跑）。
@@ -50020,7 +50020,7 @@ ${greenfieldRule}
 // ============================================================================
 const _EPISODE_STORE = "memory-episodes.json";
 const _EP_STOP = new Set(["the","a","an","to","of","in","on","for","and","or","is","it","this","that","with","my","me","please","help","我","你","的","了","把","给","帮","一下","一个","这个","那个","请","让","和","与","怎么","如何","需要","想","要","现在","然后","看看","就是","可以"]);
-function _epKey(root) { return "michael-ide.episodes:" + (root || "_global"); }
+function _epKey(root) { return "lumind-ide.episodes:" + (root || "_global"); }
 function _epLoad(root) { try { return JSON.parse(localStorage.getItem(_epKey(root)) || "[]") || []; } catch { return []; } }
 // 滚出热区的 episode 不再直接丢掉，先进档案。
 //
@@ -50028,7 +50028,7 @@ function _epLoad(root) { try { return JSON.parse(localStorage.getItem(_epKey(roo
 // 必失败，用 node 一次就过」）——它们在单轮里是噪声，在两百轮里才是信号。热区只有 120 条、
 // 超了就扔，结构上就看不见这一层。档案是离线通道的原料。
 const _EP_ARCHIVE_CAP = 2000;
-function _epArchiveKey(root) { return "michael-ide.ep-archive:" + (root || "_global"); }
+function _epArchiveKey(root) { return "lumind-ide.ep-archive:" + (root || "_global"); }
 function _epArchiveLoad(root) {
   try { return JSON.parse(localStorage.getItem(_epArchiveKey(root)) || "[]") || []; } catch { return []; }
 }
@@ -50140,7 +50140,7 @@ function _reworkRate(root, n = 30) {
 //   · **只写事实**：每条结论必须带「几次里出现过几次」，禁止「建议加强测试」这类空话——
 //     形容词对模型基本无效，能用的是「这个项目最近 12 次改 router 里有 9 次没跟着改测试」。
 const _DISTILL_EVERY = 40;
-function _distillMarkKey(root) { return "michael-ide.ep-distill-at:" + (root || "_global"); }
+function _distillMarkKey(root) { return "lumind-ide.ep-distill-at:" + (root || "_global"); }
 // 一次喂 240 条，这个规模的分析在原生推理模型上**产不出任何东西**。
 //
 // 实测（牛来 / stealth/ox-alpha，2026-08-21，真实提示词 + 真实情节）：
@@ -50235,7 +50235,7 @@ async function _offlineDistillIfDue(root, config) {
 /**
  * 用户先验的离线归纳。和项目腿三点不同，每一点都是刻意的：
  *
- *  · **不带 root**：这是「这个人怎么表达」，换个仓库照样成立。抄 michael-ide.model-caps
+ *  · **不带 root**：这是「这个人怎么表达」，换个仓库照样成立。抄 lumind-ide.model-caps
  *    那种机器级键的形状。
  *  · **喂统计不喂流水**：两块各 ≤20 行，一块是判错样本、一块是判错率高的格子。
  *    模型只负责把「6 次里 4 次返工」翻译成下次能照做的一句话，**不负责发现规律**——
@@ -50285,7 +50285,7 @@ async function _distillUserPriorsIfDue(config) {
       const all = [];
       for (let i = 0; i < localStorage.length; i++) {
         const k = localStorage.key(i);
-        if (k && k.startsWith("michael-ide.episodes:")) {
+        if (k && k.startsWith("lumind-ide.episodes:")) {
           try { all.push(...(JSON.parse(localStorage.getItem(k) || "[]") || [])); } catch {}
         }
       }
@@ -50595,7 +50595,7 @@ async function _recordEpisode(run, task, root, outcome, config, session = null) 
 // past successful ones, induce/refine a named workflow {name, when, steps}; retrieve
 // the matching workflow at task start as a proven recipe. Proven to lift completion. --
 const _WORKFLOW_STORE = "memory-workflows.json";
-function _wfKey(root) { return "michael-ide.workflows:" + (root || "_global"); }
+function _wfKey(root) { return "lumind-ide.workflows:" + (root || "_global"); }
 function _wfLoad(root) { try { return JSON.parse(localStorage.getItem(_wfKey(root)) || "[]") || []; } catch { return []; } }
 function _wfSave(root, wfs) {
   wfs = wfPrune(wfs, 40); // 近义合并 + 按命中淘汰（agent/workflow-memory.js）
@@ -51255,7 +51255,7 @@ function _buildScenarioSignature(profile) {
 // 聚合之后每对 (sig, tool) 只占一条小记录：一个工具的历史不会因为别的工具忙而被挤掉，
 // 而计数是累加的（"这个工具在这类场景 45✓/3✗"），比 200 条原始事件能承载的多得多。
 // 判据本身一个字没改：仍然是"最近 3 次是不是全失败"，所以每条记录留最近 5 次成败。
-const _TOOL_EXP_KEY = "michael-ide.tool-experience";
+const _TOOL_EXP_KEY = "lumind-ide.tool-experience";
 const _TOOL_EXP_MAX_ENTRIES = 600;   // (sig, tool) 对；每条约 80 字节
 const _TOOL_EXP_RECENT = 5;          // 判"最近 3 次全失败"只需要 3，留 5 是余量
 
@@ -51415,7 +51415,7 @@ function _validateToolOrchestration(tools, toolRegistry, profile) {
 // 存 localStorage（_epLoad 同一抽屉），但用全局键：模型能力是这台机器上的事实，与工作区
 // 无关——不复用 root 路径参数（那个参数在 _recordEpisode 上踩过传错的坑）。
 // 只在调用真的抵达模型并返回时记账：网络层抛异常不进账，那不是模型的能力问题。
-const _MODEL_CAP_KEY = "michael-ide.model-caps";
+const _MODEL_CAP_KEY = "lumind-ide.model-caps";
 const _MODEL_CAP_RING = 20;       // 每桶保留最近 N 条回执
 const _MODEL_CAP_MIN_SAMPLES = 4; // 大表回执不足这个数就仍用名称初值
 function _modelCapLoad() { try { return JSON.parse(localStorage.getItem(_MODEL_CAP_KEY) || "{}") || {}; } catch { return {}; } }
@@ -52346,7 +52346,7 @@ async function _runAgenticLoop({ config: _rawConfig, messages, root, memoryRoot 
   const _nudges = createNudgeManager({
     messages, run, orchNote: _ORCH_NOTE, isEnabled: _harnessNudgesEnabled, exempt: _NUDGE_GATE_EXEMPT,
     floor: () => _nudgeTurnFloor,
-    readCap: () => { let cap = 0; try { cap = parseInt(localStorage.getItem("michael-ide.token-budget") || "0", 10) || 0; } catch { cap = 0; } return cap > 0 ? cap : 0; },
+    readCap: () => { let cap = 0; try { cap = parseInt(localStorage.getItem("lumind-ide.token-budget") || "0", 10) || 0; } catch { cap = 0; } return cap > 0 ? cap : 0; },
     usageTokens: () => _runUsageTokens(session._runUsage),
     billingTasks: () => run._billingTasks,
   });
@@ -53376,7 +53376,7 @@ async function _runAgenticLoop({ config: _rawConfig, messages, root, memoryRoot 
       // 位置本来就对：队列在下一次迭代的开头被抽干，而工具结果是在上一次迭代的末尾推进去的
       // —— 插话消息正好落在这批工具结果的后面，就是「随结果一起」。
       // Per-run token 预算控制：用户可在设置里给单次运行设 token 上限
-      // （localStorage "michael-ide.token-budget"，0/未设 = 不限）。超限后不再硬扩步数，
+      // （localStorage "lumind-ide.token-budget"，0/未设 = 不限）。超限后不再硬扩步数，
       // 只给模型留收尾轮，把已做的如实交代——预算烧穿前有序着陆而不是无感烧钱。
       // 用量不在这里现读（结算还在飞），只累计**已落地**的账并消费结算回调置下的标记。
       _hookSettlementTasks();
@@ -57399,7 +57399,7 @@ function _ensureLiveEditorWritePreview(entry, root) {
   return entry._editorPreviewPromise;
 }
 
-const _WPDIAG_FILE = "/tmp/michael-ide-writepreview.log";
+const _WPDIAG_FILE = "/tmp/lumind-ide-writepreview.log";
 let _wpDiagLast = "";
 let _memProbeSelfTested = false;
 /// 写入预览诊断：只在 dev 下记录，且只在**状态变化**时写一行，避免每帧一条。
@@ -57409,8 +57409,8 @@ let _memProbeSelfTested = false;
 /// 但实际编辑器里就是不出内容。再猜下去只是浪费时间 —— 让它自己报是哪一步断的。
 // 卡死取证哨兵：主线程冻结不猜原因——心跳间隔被撑大 = 刚发生过长任务，恢复后立刻把
 // 冻结时长 + 冻结窗口内启动过的相位（哪段重活在跑）+ DOM 规模 dump 到
-// /tmp/michael-ide-perf.log。只在 DEV 开；相位标记本身 O(1)，零成本。
-const _PERF_LOG_FILE = "/tmp/michael-ide-perf.log";
+// /tmp/lumind-ide-perf.log。只在 DEV 开；相位标记本身 O(1)，零成本。
+const _PERF_LOG_FILE = "/tmp/lumind-ide-perf.log";
 const _perfPhases = []; // ring: {name, t}
 function _perfPhase(name) {
   try {
@@ -57431,7 +57431,7 @@ try { window.__midePerfPhase = _perfPhase; } catch {}
   // 判据放在 localStorage 而不是环境变量：用户自己就能开，不用重新打一版。
   // 常态是关的 —— 它有一个 1 秒心跳定时器和一个 longtask 观察器，不该让所有人白付。
   let _flagOn = false;
-  try { _flagOn = localStorage.getItem("michael-ide.perf-sentinel") === "1"; } catch {}
+  try { _flagOn = localStorage.getItem("lumind-ide.perf-sentinel") === "1"; } catch {}
   if (_devOn || _flagOn) {
     // STALL/SLEEP/LONGTASK 共用一个有界、单飞的落盘通道。旧实现每条记录都并发
     // read-whole-file + write-whole-file；主线程刚从卡顿恢复时会同时积压多轮 IPC，
@@ -66785,10 +66785,10 @@ function _initCodeHostTokenFields() {
   for (const kind of ["github", "gitlab"]) {
     const input = $(`${kind}TokenInput`);
     if (!input) continue;
-    try { input.value = localStorage.getItem(`michael-ide.${kind}-token`) || ""; } catch {}
+    try { input.value = localStorage.getItem(`lumind-ide.${kind}-token`) || ""; } catch {}
     if (_codeHostFieldsBound) continue;
     const save = () => {
-      try { localStorage.setItem(`michael-ide.${kind}-token`, input.value.trim()); } catch {}
+      try { localStorage.setItem(`lumind-ide.${kind}-token`, input.value.trim()); } catch {}
       _atRepoCache[kind] = []; // a new token means the cached list is somebody else's
     };
     input.addEventListener("change", save);
@@ -66801,7 +66801,7 @@ function _initCodeHostTokenFields() {
 /**
  * 单次运行 token 预算的**写入端**。
  *
- * 机制一直都在（_readTokenCap 读 michael-ide.token-budget，超限后不再硬扩步数并在收尾
+ * 机制一直都在（_readTokenCap 读 lumind-ide.token-budget，超限后不再硬扩步数并在收尾
  * 提醒），而且它是整个智能体循环唯一的数值天花板——但那个键全仓只有 getItem、没有任何
  * setItem，也没有任何界面能填，于是 cap 恒为 0（=不限），而代码里两处注释写着
  * 「烧钱由用户自设的 token 预算兜住」。读写两头这才接上。
@@ -66812,7 +66812,7 @@ function _initTokenBudgetField() {
   const input = $("tokenBudgetInput");
   if (!input) return;
   try {
-    const cur = parseInt(localStorage.getItem("michael-ide.token-budget") || "0", 10) || 0;
+    const cur = parseInt(localStorage.getItem("lumind-ide.token-budget") || "0", 10) || 0;
     input.value = cur > 0 ? String(cur) : "";
   } catch {}
   if (_tokenBudgetBound) return;
@@ -66820,7 +66820,7 @@ function _initTokenBudgetField() {
   const save = () => {
     // 负数 / 非数字 / 0 一律当"不限"，写回空串而不是留个脏值。
     const n = Math.max(0, Math.floor(Number(input.value) || 0));
-    try { localStorage.setItem("michael-ide.token-budget", n > 0 ? String(n) : ""); } catch {}
+    try { localStorage.setItem("lumind-ide.token-budget", n > 0 ? String(n) : ""); } catch {}
     input.value = n > 0 ? String(n) : "";
   };
   input.addEventListener("change", save);
@@ -66831,9 +66831,9 @@ function _initTokenBudgetField() {
 let _figFieldBound = false;
 function _initFigmaTokenField() {
   const input = $("figmaTokenInput"); if (!input) return;
-  try { input.value = localStorage.getItem("michael-ide.figma-token") || ""; } catch {}
+  try { input.value = localStorage.getItem("lumind-ide.figma-token") || ""; } catch {}
   if (_figFieldBound) return; _figFieldBound = true;
-  const save = () => { try { localStorage.setItem("michael-ide.figma-token", input.value.trim()); } catch {} };
+  const save = () => { try { localStorage.setItem("lumind-ide.figma-token", input.value.trim()); } catch {} };
   input.addEventListener("change", save);
   input.addEventListener("blur", save);
   const testBtn = $("figmaTokenTest"), hint = $("figmaTokenHint");
@@ -68148,7 +68148,7 @@ function _mcpRegNormalizeOfficial(entry) {
 
 // 热门 MCP 清单：PulseMCP（带 GitHub star，可按热度排）为主，官方注册表兜底；
 // localStorage 缓存 6 小时 → 每次打开都是新鲜的主流清单，无需手动维护。
-const _MCP_REG_CACHE_KEY = "michael-ide.mcp-registry.v3";
+const _MCP_REG_CACHE_KEY = "lumind-ide.mcp-registry.v3";
 const _MCP_REG_PAGE_SIZE = 30;
 const _MCP_REG_PREFETCH = 2; // 每次落页后，后台向后预取的页数
 // 官方注册表是游标分页：记录「第 N 页的起始游标」；PulseMCP 用 offset。
@@ -69123,7 +69123,7 @@ async function _skillFetchText(url) {
 }
 
 // 官方技能清单：拉 anthropics/skills 仓库树，找出所有带 SKILL.md 的目录；6 小时缓存。
-const _SKILL_OFFICIAL_KEY = "michael-ide.skill-official.v1";
+const _SKILL_OFFICIAL_KEY = "lumind-ide.skill-official.v1";
 async function _skillOfficialList(force = false) {
   if (!force) {
     try {
@@ -69161,7 +69161,7 @@ async function _skillOfficialList(force = false) {
  *   "unknown" 还没验（额度不够 / 还没轮到）→ 如实说没验，按钮是「检查并安装」
  * 三态都留在列表里。悄悄把装不了的丢掉，用户搜一个名字搜不到，只会以为市场坏了。
  */
-const _SKILL_VERDICT_KEY = "michael-ide.skill-verdicts.v1";
+const _SKILL_VERDICT_KEY = "lumind-ide.skill-verdicts.v1";
 // "yes" 稳定（技能包不会突然不是技能包），"no" 存得短一点：仓库随时可能补上 SKILL.md。
 const _SKILL_VERDICT_TTL = { yes: 7 * 24 * 3600_000, no: 24 * 3600_000 };
 const _skillVerdicts = new Map(); // "owner/repo@branch" -> {v, dir, ts}
@@ -69372,7 +69372,7 @@ function _skillMarketErrorHtml(error, { retryAt = 0, now = Date.now() } = {}) {
 }
 
 // 社区技能：GitHub 仓库搜索（按 star 热度 + page 分页），页缓存 + 在途去重 + 预取，绝不重复请求。
-const _SKILL_REG_CACHE_KEY = "michael-ide.skill-registry.v1";
+const _SKILL_REG_CACHE_KEY = "lumind-ide.skill-registry.v1";
 const _SKILL_REG_PAGE_SIZE = 30;
 const _SKILL_REG_PREFETCH = 2;
 const _skillRegPageCache = new Map();
@@ -69488,7 +69488,7 @@ async function _skillRegPrefetch(query = "", fromPage = 1) {
  *
  * 只记结果与原因，不记文件正文。上限 30 条，够回答「最近几次装了什么、为什么没成」。
  */
-const _SKILL_INSTALL_LOG_KEY = "michael-ide.skill-install-log";
+const _SKILL_INSTALL_LOG_KEY = "lumind-ide.skill-install-log";
 const _SKILL_INSTALL_LOG_MAX = 30;
 
 function _skillInstallLogAppend(entry) {
@@ -70215,7 +70215,7 @@ function renderGrowthTool(body) {
   });
 }
 
-const ADAPTIVE_PROFILE_KEY = "michael-ide.adaptive-profile";
+const ADAPTIVE_PROFILE_KEY = "lumind-ide.adaptive-profile";
 const DEFAULT_ADAPTIVE_PROFILE = {
   enabled: true,
   tone: "direct",
@@ -70487,7 +70487,7 @@ async function updateEditorPreference(key, value, { rerender = false } = {}) {
     return;
   }
   if (key === "country") {
-    try { localStorage.setItem("michael-ide-country", value); } catch {}
+    try { localStorage.setItem("lumind-ide-country", value); } catch {}
     showToast(t("feature.settings.countrySwitched", { country: countryOptionLabel(value, getLocale()) }));
     if (document.querySelector(".pf-ov")) { try { showProfile(); } catch {} }
     return;
@@ -71555,15 +71555,15 @@ function _tmpRunOutputPath(name, suffix = "") {
    * 判据是**真实的 shell**，不是操作系统（同 _shellKind 附近那段原则）。
    *
    * `%TEMP%` 是 cmd 的展开语法，而 Windows 上 shell_env 优先挑 Git Bash。bash 不认它，
-   * 加上反斜杠在 Windows 上是目录分隔符，于是 `-o "%TEMP%\michael-ide-a"` 变成一个
-   * **相对路径** `<cwd>/%TEMP%\michael-ide-a`——那个父目录不存在，rustc/fpc 也不会
+   * 加上反斜杠在 Windows 上是目录分隔符，于是 `-o "%TEMP%\lumind-ide-a"` 变成一个
+   * **相对路径** `<cwd>/%TEMP%\lumind-ide-a`——那个父目录不存在，rustc/fpc 也不会
    * 自己建，编译当场失败、`&&` 短路，后半段根本不执行。所以症状不是「跑出个怪东西」，
    * 是「按运行没反应，只有一句编译错」。
    *
    * Git Bash 有 /tmp（MSYS 映射），所以 posix 那一支两个平台都成立。
    */
-  if (_shellKind() === "cmd") return `%TEMP%\\michael-ide-${stem}${suffix}`;
-  return `/tmp/michael-ide-${stem}${suffix}`;
+  if (_shellKind() === "cmd") return `%TEMP%\\lumind-ide-${stem}${suffix}`;
+  return `/tmp/lumind-ide-${stem}${suffix}`;
 }
 
 function runCommandForFile(path) {
@@ -74776,7 +74776,7 @@ function _confirmDialog(title, body, confirmLabel, danger) {
  * 启动时静默清掉「已经被更高版本取代」的本地存储键。
  *
  * **判据不是「看起来像缓存」，也不是键名白名单，而是「同一个基名存在更高版本」。**
- * 这一点很关键：按名字猜的话，`michael_token`（登录凭据）、`michael-ide.chat-sessions`
+ * 这一点很关键：按名字猜的话，`michael_token`（登录凭据）、`lumind-ide.chat-sessions`
  * （聊天镜像）这种都会被误伤；而「有更高版本的同名键」是**结构性证据**——写新版本的
  * 那段代码已经在用新的了，旧的那个再没人读。
  *
@@ -74812,7 +74812,7 @@ function _sweepSupersededStorage() {
       try { localStorage.removeItem(key); } catch { /* 单条失败不影响其余 */ }
     }
     // 记一条水位线：它是这套机制唯一自己写、且自己永远不清的键。
-    try { localStorage.setItem("michael-ide.cleaner.last-run-version", String(appPackage?.version || "")); } catch {}
+    try { localStorage.setItem("lumind-ide.cleaner.last-run-version", String(appPackage?.version || "")); } catch {}
   } catch { /* 存储被禁用/配额满：清扫是锦上添花，绝不能因此挡住启动 */ }
   if (removed.length) console.info("[cleaner] 清掉已被取代的存储键:", removed);
   return removed;
@@ -76338,13 +76338,13 @@ function _openIntegrationSettings(kind) {
 }
 
 function _atIntegrationToken(kind) {
-  try { return (localStorage.getItem(`michael-ide.${kind}-token`) || "").trim(); } catch { return ""; }
+  try { return (localStorage.getItem(`lumind-ide.${kind}-token`) || "").trim(); } catch { return ""; }
 }
 
 /*
  * 代码托管的连接状态有**两个**来源，这里以前只认其中一个。
  *
- * 一个是本地粘贴的 PAT（`michael-ide.<kind>-token`）；另一个是用户在网页后台点「连接」走
+ * 一个是本地粘贴的 PAT（`lumind-ide.<kind>-token`）；另一个是用户在网页后台点「连接」走
  * OAuth 授权、令牌存在服务端的那种。后者才是现在推荐的路径，而这个菜单只查前者 —— 于是
  * 后台明明显示「已连接 fendoushaonian」，IDE 里 @github 还在让人去粘贴令牌。
  *
@@ -77222,7 +77222,7 @@ async function _copyRemoteDesktopCode(code) {
 async function _openRemoteDesktopTool(provider, deviceId = "") {
   const tool = _remoteDesktopTool(provider);
   const code = String(deviceId || "").trim();
-  try { localStorage.setItem("michael-ide.remote-desktop", JSON.stringify({ provider: tool.id, deviceId: code })); } catch {}
+  try { localStorage.setItem("lumind-ide.remote-desktop", JSON.stringify({ provider: tool.id, deviceId: code })); } catch {}
   if (code) {
     try { await _copyRemoteDesktopCode(code); } catch {}
   }
@@ -77232,7 +77232,7 @@ async function _openRemoteDesktopTool(provider, deviceId = "") {
 
 function openRemoteDesktopDialog() {
   let desktop = {};
-  try { desktop = JSON.parse(localStorage.getItem("michael-ide.remote-desktop") || "{}"); } catch {}
+  try { desktop = JSON.parse(localStorage.getItem("lumind-ide.remote-desktop") || "{}"); } catch {}
   const desktopTool = _remoteDesktopTool(desktop.provider);
   const desktopOptions = REMOTE_DESKTOP_TOOLS.map((tool) =>
     `<option value="${_escAttr(tool.id)}"${tool.id === desktopTool.id ? " selected" : ""}>${_escHtml(tool.name)}</option>`
@@ -77355,7 +77355,7 @@ function openRemoteDesktopDialog() {
 function openRemoteDialog() {
   const connected = typeof _remote !== "undefined" && _remote && _remote.active;
   let quick = {};
-  try { quick = JSON.parse(localStorage.getItem("michael-ide.remote-quick") || "{}"); } catch {}
+  try { quick = JSON.parse(localStorage.getItem("lumind-ide.remote-quick") || "{}"); } catch {}
   const existing = document.querySelector(".remote-dialog-overlay");
   if (existing) {
     const closeBtn = existing.querySelector("._rmX");
@@ -77446,7 +77446,7 @@ function openRemoteDialog() {
     const b = modal.querySelector("._rmConn"); b.disabled = true; b.textContent = "打开中…";
     try {
       if (!host) throw new Error("请填写服务器 IP。");
-      try { localStorage.setItem("michael-ide.remote-quick", JSON.stringify({ port, user, passwordSet: !!password })); } catch {}
+      try { localStorage.setItem("lumind-ide.remote-quick", JSON.stringify({ port, user, passwordSet: !!password })); } catch {}
       await _openRemoteSshTerminal({ host, port, user }, "", password);
       try { showToast("已打开 SSH 终端：" + _remoteSshTargetLabel({ host, user })); } catch {}
       close();
@@ -78875,7 +78875,7 @@ async function showNewProjectDialog() {
   document.querySelector(".new-project-overlay")?.remove();
 
   // 创建位置：记住上次选的父目录；首次默认 ~/Desktop（用户现有项目都在桌面）。
-  let _newProjectParentDir = localStorage.getItem("michael-ide.new-project-dir") || "";
+  let _newProjectParentDir = localStorage.getItem("lumind-ide.new-project-dir") || "";
   if (!_newProjectParentDir) {
     try { _newProjectParentDir = ((await backend.homeDir()) || "").replace(/\/+$/, "") + "/Desktop"; } catch { _newProjectParentDir = "~"; }
   }
@@ -78932,7 +78932,7 @@ async function showNewProjectDialog() {
       const picked = await backend.pickFolder();
       if (picked && typeof picked === "string") {
         _newProjectParentDir = picked;
-        try { localStorage.setItem("michael-ide.new-project-dir", picked); } catch {}
+        try { localStorage.setItem("lumind-ide.new-project-dir", picked); } catch {}
         _syncLoc();
       }
     } catch {}
@@ -80929,7 +80929,7 @@ function renderRecentProjects(list) {
 loadRecentProjects();
 
 // ---- session persistence ----
-const SESSION_STORE_KEY = "michael-ide.session";
+const SESSION_STORE_KEY = "lumind-ide.session";
 
 // Quota-aware localStorage write: on a QuotaExceededError, evict large non-critical
 // keys (recordings / episodes / caches) and retry once; if still failing, warn the user
@@ -80988,12 +80988,12 @@ function _flushDirtyBuffersSync() {
     // 其他窗口写进去的一律原样保留。
     let merged = [];
     try {
-      const prev = JSON.parse(localStorage.getItem("michael-ide.unsaved-buffers") || "[]");
+      const prev = JSON.parse(localStorage.getItem("lumind-ide.unsaved-buffers") || "[]");
       if (Array.isArray(prev)) merged = prev.filter((u) => u && u.path && !openFiles.has(u.path));
     } catch { merged = []; }
     merged = merged.concat(dirty);
-    if (merged.length) _lsSafeSet("michael-ide.unsaved-buffers", JSON.stringify(merged));
-    else localStorage.removeItem("michael-ide.unsaved-buffers");
+    if (merged.length) _lsSafeSet("lumind-ide.unsaved-buffers", JSON.stringify(merged));
+    else localStorage.removeItem("lumind-ide.unsaved-buffers");
   } catch { /* quota / disabled */ }
 }
 
@@ -81005,7 +81005,7 @@ function _flushSessionSync() {
   try {
     const tabs = [];
     for (const [path, f] of openFiles) tabs.push({ path, name: f.name, pinned: pinnedTabs.has(path) });
-    localStorage.setItem("michael-ide.session-mirror", JSON.stringify({ workspaceRoots: [...workspaceRoots], rootPath, activePath, tabs, savedAt: Date.now() }));
+    localStorage.setItem("lumind-ide.session-mirror", JSON.stringify({ workspaceRoots: [...workspaceRoots], rootPath, activePath, tabs, savedAt: Date.now() }));
   } catch { /* quota / disabled */ }
 }
 
@@ -81037,7 +81037,7 @@ async function saveSession() {
   // state; the transcript is a different concern with a different trigger (chat mutations).
   // Coupling them meant every explorer file click and every tab switch scheduled a full
   // serialise-and-write of the whole conversation ~1.1s later — landing exactly as the user
-  // started scrolling. /tmp/michael-ide-perf.log: localStorage:setItem precedes more of the
+  // started scrolling. /tmp/lumind-ide-perf.log: localStorage:setItem precedes more of the
   // >=300ms frame gaps than any other phase, marker age ~0.
 }
 
@@ -81264,7 +81264,7 @@ async function restoreSession() {
     const store = await loadStore("session.json");
     let storeSession = await store.get(SESSION_STORE_KEY);
     let mirrorSession = null;
-    try { const raw = localStorage.getItem("michael-ide.session-mirror"); if (raw) mirrorSession = JSON.parse(raw); } catch {}
+    try { const raw = localStorage.getItem("lumind-ide.session-mirror"); if (raw) mirrorSession = JSON.parse(raw); } catch {}
     let session;
     if (storeSession && mirrorSession) {
       session = (mirrorSession.savedAt || 0) > (storeSession.savedAt || 0) ? mirrorSession : storeSession;
@@ -81322,7 +81322,7 @@ async function restoreSession() {
     // left behind (beforeunload wrote it synchronously). Restores edits the 800ms
     // autosave hadn't flushed yet, re-marking those tabs dirty so they get saved.
     try {
-      const raw = localStorage.getItem("michael-ide.unsaved-buffers");
+      const raw = localStorage.getItem("lumind-ide.unsaved-buffers");
       if (raw) {
         const list = JSON.parse(raw);
         let recovered = 0;
@@ -81384,8 +81384,8 @@ async function restoreSession() {
             .map((u) => u.path),
         );
         const left = (Array.isArray(list) ? list : []).filter((u) => u && u.path && !applied.has(u.path));
-        if (left.length) _lsSafeSet("michael-ide.unsaved-buffers", JSON.stringify(left));
-        else localStorage.removeItem("michael-ide.unsaved-buffers");
+        if (left.length) _lsSafeSet("lumind-ide.unsaved-buffers", JSON.stringify(left));
+        else localStorage.removeItem("lumind-ide.unsaved-buffers");
         if (recovered) showToast(`已恢复 ${recovered} 个未保存的改动`);
       }
     } catch {}

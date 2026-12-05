@@ -1,0 +1,23 @@
+{
+  "version": "1.0.0",
+  "baseline": "v1.0.0 (aligned to 0.14.31, ~90% parity)",
+  "binary_name": "lumind-ide",
+  "installed_app_path": "~/Applications/OpenLumind.app",
+  "installed_binary_name": "lumind-ide",
+  "installed_sha256": "6944c90a03c2218fd1ed8c6f6db4895248f9d6ccbd99362dde41dd718c7e2f45",
+  "installed_sha256_short": "6944c90a…",
+  "installed_date": "2026-12-05",
+  "rollback_backup": "OpenLumind.app.bak-20261205-091914",
+  "latest_session_log": "design/status/session_log_2026-12-05_源码审计整改与更名.md",
+  "latest_session_title": "源码审计整改与 lumind-ide 更名",
+  "tests": {
+    "npm_test_passed": 3979,
+    "npm_test_failed": 0,
+    "cargo_test_lib_passed": 695,
+    "cargo_test_lib_failed": 0,
+    "cargo_test_lib_ignored": 19,
+    "rust_lib_warnings": 49,
+    "offline_files": 99,
+    "offline_assertions": 441
+  }
+}

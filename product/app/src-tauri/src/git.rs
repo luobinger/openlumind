@@ -1618,7 +1618,7 @@ mod tests {
                 .unwrap()
                 .as_nanos();
             let path = std::env::temp_dir().join(format!(
-                "michael-ide-git-roundtrip-{}-{suffix}",
+                "lumind-ide-git-roundtrip-{}-{suffix}",
                 std::process::id()
             ));
             fs::create_dir_all(&path).unwrap();
