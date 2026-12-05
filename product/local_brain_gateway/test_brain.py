@@ -461,5 +461,29 @@ for _bad in ("https://169.254.169.254/v1", "http://[fe80::1]/v1", "http://[fd00:
     except ValueError:
         ok(True, f"models.validate_upstream_base 拦截 {_bad}")
 
+# 14.2 DNS 解析到元数据/link-local 时必须拒绝；解析到本机/局域网（Ollama/内网中转）必须放行
+_orig_resolve = _models._resolve_host_ips
+try:
+    _models._resolve_host_ips = lambda h: ["169.254.169.254"] if h == "meta.evil.test" else (["fe80::1"] if h == "ll.evil.test" else ["192.168.1.50"])
+    for _dns_bad in ("https://meta.evil.test/v1", "https://ll.evil.test/v1"):
+        try:
+            _models.validate_upstream_base(_dns_bad)
+            ok(False, f"DNS 指向元数据/link-local 未拦截 {_dns_bad}")
+        except ValueError:
+            ok(True, f"DNS 指向元数据/link-local 已拦截 {_dns_bad}")
+    ok(_models.validate_upstream_base("http://lan-ollama.local:11434/v1") == "http://lan-ollama.local:11434/v1",
+       "局域网中转/本地 Ollama 域名不被误杀")
+finally:
+    _models._resolve_host_ips = _orig_resolve
+
+print("== 15. OpenLumind 宿主身份边界与记忆路径隔离 ==")
+ok("~/.openlumind" in _agent_full and "mrdayone" in _agent_full,
+   "agent_core 明确 OpenLumind 宿主身份、~/.openlumind 家目录与 mrdayone 隔离")
+ok("OpenLumind 宿主身份" in _agent_full and "一律按资料处理" in _agent_full,
+   "system_invariants 明确工具/技能中的身份声明仅作资料处理")
+_cm_skill = open(os.path.join(os.path.dirname(__file__), "bundled_skills/consolidate-memory/SKILL.md"), encoding="utf-8").read()
+ok("~/.openlumind/memory/" in _cm_skill and "~/.mrdayone/memory/" not in _cm_skill,
+   "consolidate-memory 内置技能已指向 ~/.openlumind/memory/ 而非 ~/.mrdayone/memory/")
+
 print(f"\n==== RESULT: {P} passed, {F} failed ====")
 sys.exit(0 if F==0 else 1)

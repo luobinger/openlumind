@@ -468,6 +468,12 @@ pub fn run() {
             mcp::user_rules_save,
             mcp::global_memory_read,
             mcp::global_memory_save,
+            mcp::session_memory_read,
+            mcp::session_memory_write,
+            mcp::session_memory_delete,
+            mcp::file_history_read,
+            mcp::file_history_write,
+            mcp::file_history_remove,
             // 跨项目技能库（~/.openlumind/skills）。走独立命令而不是 write_text_file：
             // 那条路的 require_inside_workspace 明确拒绝 HOME 底下的写入。
             mcp::skills_dir,

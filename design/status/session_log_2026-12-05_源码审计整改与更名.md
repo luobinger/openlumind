@@ -51,3 +51,11 @@
 - **现象**：长纯文本对话累积使 `michael-ide.chat-sessions`（2.49 MB）+ `michael-ide.chat-sessions.closed`（2.24 MB）逼近 WKWebView 5 MiB 上限，仅剥离 base64 大图仍触发 `QuotaExceededError` 并弹出「浏览器本地存储已满」。
 - **升级**：`product/release/frontend/ol_chat_storage.js` 新增三级降级（1. 剥离超长 base64 截图；2. 写活跃会话触顶时先释出已落 SQLite 主库的 `chat-sessions.closed` 镜像；3. 剥离非活跃/已关闭会话的 `memory`/`fileHistory`/`ctxFloor` 派生缓存或按时间裁剪并修正 `activeIdx`）；`test_chat_storage.mjs` 扩充至 5/5 全过。
 - **重打包与装包**：`install_app.sh build && install && verify` 通过，新主二进制 `lumind-ide` SHA-256 `799295aedce7afcb27514422f34d462309a27c16029147b90492179a5b480828`（`799295ae…`），回滚点 `OpenLumind.app.bak-20261205-093214`。
+
+## 五、追加：亮/暗双模式皮肤壁纸透出、宿主身份边界、6 条记忆/历史 IPC 与 DNS 元数据守卫
+
+- **亮/暗皮肤壁纸透出（`ol-theme.css`）**：针对 `:root[data-skin="on"]` 消除 Desktop/IDE v2 2～3 层半透明底叠加及暗色硬编码 100% 实底（`--ide-page`、`.composer`、`.composer__box`、`.code-card`、非 v2 `.think-card`），保持 62% 可读性护栏并消除左右割裂。
+- **宿主身份与隔离边界**：在 `product/server/prompts/agent_core.txt`、`system_invariants.txt` 明确 OpenLumind 宿主身份与 `~/.openlumind` 家目录、与 `mdo` 彻底隔离、资料/工具输出不覆盖身份；同步修正内置技能 `consolidate-memory` 路径至 `~/.openlumind/memory/`。
+- **补齐 6 条 0.14.31 Rust IPC 命令（`mcp.rs`、`lib.rs`）**：实现并注册 `session_memory_{read,write,delete}`（落 `~/.openlumind/memory/sessions/`）与 `file_history_{read,write,remove}`（落 `~/.openlumind/file-history/`），全部 0700/0600 原子落盘并防路径穿越；`test_ipc_command_parity.py` 剩余未实现白名单由 17 条降至 11 条。
+- **BYO DNS 校验加固（`models.py`、`test_brain.py`）**：拦截 DNS 解析到云元数据或 IPv4/IPv6 link-local 的域名，放行本机回环与局域网中转（不误杀 Ollama/内网模型）。
+- **验证与装包**：`cargo test --locked --lib` 696/0/19、`npm test` 3979/3979、`prepare_dist.sh --check` OK、离线 99 文件 / 441 项 ALL GREEN；`install_app.sh build && install && verify` 已装 `lumind-ide` SHA-256 `1c94c0e23239491065ba22ee076e1806b8d708b5f2e865db54e01428f7005123`（`1c94c0e2…`），回滚点 `OpenLumind.app.bak-20261205-102603`。

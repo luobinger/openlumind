@@ -1,6 +1,6 @@
 # MANIFEST — 全量文件清单（自动生成，勿手改）
 
-> 生成 2026-12-05T09:32:56 · git 跟踪 **3548** 个文件 · 未跟踪/在办 **0** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
+> 生成 2026-12-05T10:26:55 · git 跟踪 **3549** 个文件 · 未跟踪/在办 **5** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
 
 
 ## A. 按目录分组（git 跟踪文件数 / 体量）
@@ -14,29 +14,29 @@
 | `design/architecture` | 11 | 71 KiB |
 | `design/development` | 12 | 74 KiB |
 | `design/ops` | 3 | 8 KiB |
-| `design/status` | 59 | 7355 KiB |
+| `design/status` | 60 | 7368 KiB |
 | `product/.dockerignore` | 1 | 0 KiB |
 | `product/README.md` | 1 | 1 KiB |
-| `product/app` | 993 | 30237 KiB |
+| `product/app` | 993 | 30246 KiB |
 | `product/docker` | 2 | 1 KiB |
 | `product/ide` | 1 | 36 KiB |
-| `product/local_brain_gateway` | 1286 | 10825 KiB |
+| `product/local_brain_gateway` | 1286 | 10828 KiB |
 | `product/logo` | 111 | 8603 KiB |
 | `product/openlumind_browser` | 13 | 59 KiB |
 | `product/recon` | 190 | 630 KiB |
 | `product/reference` | 3 | 1 KiB |
-| `product/release` | 52 | 19007 KiB |
+| `product/release` | 52 | 19011 KiB |
 | `product/runtime` | 2 | 1 KiB |
 | `product/scripts` | 33 | 146 KiB |
 | `product/server` | 670 | 15437 KiB |
-| `website` | 63 | 5227 KiB |
+| `website` | 63 | 5237 KiB |
 | `（根目录文件）` | 9 | 275 KiB |
 
 ## B. 按扩展名（git 跟踪）
 
 | 扩展名 | 数量 |
 |---|---:|
-| `.md` | 1140 |
+| `.md` | 1141 |
 | `.py` | 348 |
 | `.mjs` | 296 |
 | `.js` | 209 |
@@ -146,13 +146,13 @@
 ### INDEX.md/  (1 files)
 
 ```
-     7985  INDEX.md
+     8107  INDEX.md
 ```
 
 ### MANIFEST.md/  (1 files)
 
 ```
-   266749  MANIFEST.md
+   267094  MANIFEST.md
 ```
 
 ### PRODUCT.md/  (1 files)
@@ -173,7 +173,7 @@
       385  build_app.sh
 ```
 
-### design/  (86 files)
+### design/  (87 files)
 
 ```
      1317  design/README.md
@@ -197,7 +197,7 @@
      2751  design/development/07_分支提交与交付流程.md
      7193  design/development/08_安全边界与凭据.md
      4467  design/development/09_补丁迁移与开发路线.md
-    12346  design/development/10_OpenLumind_1.0.md
+    12362  design/development/10_OpenLumind_1.0.md
      3036  design/development/11_开发期快速迭代_提案.md
      4736  design/development/README.md
      2540  design/ops/OpenLumind本地化运行手册.md
@@ -255,13 +255,14 @@
      5190  design/status/session_log_2026-12-04_密钥库与模型拉取修复.md
      6734  design/status/session_log_2026-12-04_编辑模型回显与Token缓存优化.md
      5722  design/status/session_log_2026-12-05_修复删除对话失败.md
-     6447  design/status/session_log_2026-12-05_源码审计整改与更名.md
+     8140  design/status/session_log_2026-12-05_源码审计整改与更名.md
     10659  design/status/window_acceptance_2026-12-01.md
-    43594  design/status/复刻进度总览.md
+    43677  design/status/复刻进度总览.md
     26066  design/status/改进建议_2026-12-05_源码审计.md
-     9564  design/status/构建与运行状态.md
+     9520  design/status/构建与运行状态.md
     41200  design/status/模块缺口_状态与验证.md
      5067  design/status/运行态V3验证.md
+    12541  design/status/问题报告_软件皮肤壁纸透出_2026-12-05.md
 ```
 
 ### docker-compose.yml/  (1 files)
@@ -543,7 +544,7 @@
      9873  product/app/src-tauri/src/human_input.rs
     17674  product/app/src-tauri/src/image_location.rs
    284822  product/app/src-tauri/src/knowledge.rs
-    38008  product/app/src-tauri/src/lib.rs
+    38236  product/app/src-tauri/src/lib.rs
     11634  product/app/src-tauri/src/lint.rs
     10397  product/app/src-tauri/src/local_brain.rs
      6703  product/app/src-tauri/src/local_crypto.rs
@@ -552,7 +553,7 @@
     77447  product/app/src-tauri/src/lsp.rs
       186  product/app/src-tauri/src/main.rs
      8549  product/app/src-tauri/src/marketplace.rs
-   234752  product/app/src-tauri/src/mcp.rs
+   243658  product/app/src-tauri/src/mcp.rs
     23369  product/app/src-tauri/src/mse.rs
     74454  product/app/src-tauri/src/net.rs
    130540  product/app/src-tauri/src/office_xlsx.rs
@@ -1357,9 +1358,9 @@
      1068  product/local_brain_gateway/bundled_skills/codebase-design/LICENSE
      6446  product/local_brain_gateway/bundled_skills/codebase-design/SKILL.md
       102  product/local_brain_gateway/bundled_skills/codebase-design/agents/openai.yaml
-      597  product/local_brain_gateway/bundled_skills/consolidate-memory/.mrdayone-skill.json
+      601  product/local_brain_gateway/bundled_skills/consolidate-memory/.mrdayone-skill.json
      1065  product/local_brain_gateway/bundled_skills/consolidate-memory/LICENSE
-     1469  product/local_brain_gateway/bundled_skills/consolidate-memory/SKILL.md
+     1477  product/local_brain_gateway/bundled_skills/consolidate-memory/SKILL.md
       778  product/local_brain_gateway/bundled_skills/diagnosing-bugs/.mrdayone-skill.json
      1068  product/local_brain_gateway/bundled_skills/diagnosing-bugs/LICENSE
      8530  product/local_brain_gateway/bundled_skills/diagnosing-bugs/SKILL.md
@@ -2551,14 +2552,14 @@
     16100  product/local_brain_gateway/local_api.py
      6285  product/local_brain_gateway/local_skills.py
      3335  product/local_brain_gateway/make_readable.py
-    14272  product/local_brain_gateway/models.py
+    15177  product/local_brain_gateway/models.py
      6893  product/local_brain_gateway/mse_server.py
     18294  product/local_brain_gateway/prompt_graph_v3.py
        43  product/local_brain_gateway/requirements.txt
      1158  product/local_brain_gateway/run_local.sh
      3481  product/local_brain_gateway/runtime.py
      1983  product/local_brain_gateway/smoke_local.py
-    29113  product/local_brain_gateway/test_brain.py
+    30693  product/local_brain_gateway/test_brain.py
      4348  product/local_brain_gateway/test_lc1.py
     18602  product/local_brain_gateway/zh_terms.json
      1819  product/local_brain_gateway/三步执行结果.md
@@ -2894,7 +2895,7 @@
     40372  product/release/frontend/layout-previews/ide-dark-zh-r1xpxnHp.webp
     46724  product/release/frontend/layout-previews/ide-light-en-Dt0vWMTC.webp
     45510  product/release/frontend/layout-previews/ide-light-zh-CFAJWdOk.webp
-     8794  product/release/frontend/ol-theme.css
+    13606  product/release/frontend/ol-theme.css
      4750  product/release/frontend/ol_agentbar.js
     23763  product/release/frontend/ol_bootstrap.js
      3297  product/release/frontend/ol_chat_media.js
@@ -2918,7 +2919,7 @@
      3422  product/release/frontend/test_chat_media.mjs
      7611  product/release/frontend/test_chat_storage.mjs
      4121  product/release/frontend/test_close_to_background.py
-     7207  product/release/frontend/test_ipc_command_parity.py
+     6973  product/release/frontend/test_ipc_command_parity.py
      3319  product/release/frontend/test_local_link_opener.mjs
      5193  product/release/frontend/test_model_discovery.mjs
      9755  product/release/frontend/test_replay.cjs
@@ -3490,7 +3491,7 @@
      3550  product/server/prompts/README.md
      4940  product/server/prompts/agent.txt
      7049  product/server/prompts/agent_automation.txt
-     6674  product/server/prompts/agent_core.txt
+     6953  product/server/prompts/agent_core.txt
      2098  product/server/prompts/agent_lite.txt
      2076  product/server/prompts/answer_core.txt
      2716  product/server/prompts/answer_professional.txt
@@ -3540,7 +3541,7 @@
      4238  product/server/prompts/reviewer.txt
       749  product/server/prompts/scaffold_commands.txt
      4197  product/server/prompts/subagent_system.txt
-     1539  product/server/prompts/system_invariants.txt
+     1694  product/server/prompts/system_invariants.txt
       680  product/server/prompts/tool_batching.txt
    210016  product/server/prompts/tools.json
      2503  product/server/prompts/truth_core.txt
@@ -3652,7 +3653,7 @@
      1308  website/index.html
     87242  website/package-lock.json
       645  website/package.json
-     7985  website/public/INDEX.md
+     8107  website/public/INDEX.md
      1280  website/public/PRODUCT.md
     19591  website/public/apple-touch-icon.png
      1317  website/public/design/README.md
@@ -3698,9 +3699,9 @@
     49892  website/tutorial/assets/ch04.js
     37112  website/tutorial/assets/ch05.js
     51920  website/tutorial/assets/ch06.js
-    19614  website/tutorial/assets/course-data.js
-    44132  website/tutorial/assets/course.css
-    48443  website/tutorial/assets/course.js
+    27304  website/tutorial/assets/course-data.js
+    45011  website/tutorial/assets/course.css
+    49512  website/tutorial/assets/course.js
     32779  website/tutorial/assets/fig.js
      9624  website/tutorial/assets/ipc-commands.js
      5510  website/tutorial/assets/knowledge-mini.js
@@ -3716,4 +3717,9 @@
 ## D. 未跟踪 / 在办（工作区存在但未版本化）
 
 ```
+      320  reverse-engineering/
+    26155  website/tutorial/07-desktop-ide.html
+    25891  website/tutorial/08-data-safety.html
+    48339  website/tutorial/assets/ch07.js
+    56556  website/tutorial/assets/ch08.js
 ```

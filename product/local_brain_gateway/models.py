@@ -8,6 +8,7 @@ import copy
 import ipaddress
 import json
 import os
+import socket
 import threading
 import uuid
 from urllib.parse import urlsplit
@@ -87,13 +88,35 @@ def is_blocked_metadata_host(host: str) -> bool:
     return str(ip) in {"169.254.169.254", "fd00:ec2::254"} or ip.is_link_local
 
 
+def _resolve_host_ips(host: str) -> list[str]:
+    """解析非字面量域名对应的 IP 列表，用于拦 DNS 指向元数据/link-local；离线不可解析时返回空。"""
+    h = (host or "").strip().lower().rstrip(".")
+    if not h or h == "localhost":
+        return []
+    try:
+        ipaddress.ip_address(h)
+        return []
+    except ValueError:
+        pass
+    try:
+        infos = socket.getaddrinfo(h, None, type=socket.SOCK_STREAM)
+    except OSError:
+        return []
+    ips: list[str] = []
+    for info in infos:
+        addr = info[4][0] if info and len(info) > 4 and info[4] else ""
+        if addr and addr not in ips:
+            ips.append(addr)
+    return ips
+
+
 def validate_upstream_base(
     base: str,
     *,
     https_only: bool = False,
     strip_models_suffix: bool = False,
 ) -> str:
-    """校验并规范化上游基址：禁止内嵌凭据/查询/片段与云元数据/链路本地地址。"""
+    """校验并规范化上游基址：禁止内嵌凭据/查询/片段与云元数据/链路本地地址（含 DNS 解析目标）。"""
     cleaned = str(base or "").strip().rstrip("/")
     if strip_models_suffix and cleaned.endswith("/models"):
         cleaned = cleaned[: -len("/models")].rstrip("/")
@@ -111,6 +134,9 @@ def validate_upstream_base(
         raise ValueError("上游地址不能包含账号、查询参数或片段")
     if is_blocked_metadata_host(parts.hostname):
         raise ValueError("禁止访问云元数据地址")
+    for resolved_ip in _resolve_host_ips(parts.hostname):
+        if is_blocked_metadata_host(resolved_ip):
+            raise ValueError("禁止访问云元数据地址")
     return cleaned.rstrip("/")
 
 

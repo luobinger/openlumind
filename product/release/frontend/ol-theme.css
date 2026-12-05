@@ -4,9 +4,12 @@
  * assets/*.css 会在下次 unpack_final.py 时静默丢失。这份表由
  * prepare_dist.sh 拷进 dist/assets/ 并在 </head> 前挂 link，重跑脚本即恢复。
  *
- * 只做两件事：
+ * 只做三件事：
  *   1. 把官方蓝（--accent 及其配套）换成暖橘 #d97757，亮/暗两套都定义；
- *   2. 拉开消息正文的字号、行高、段距、标题阶梯和代码配色。
+ *   2. 拉开消息正文的字号、行高、段距、标题阶梯和代码配色；
+ *   3. 开启自定义软件皮肤（[data-skin="on"]）时消除嵌套面板 2～3 层半透明底叠加
+ *      与暗色硬编码实底（.composer / .composer__box / .code-card / --ide-page），
+ *      让亮色与暗色下左右区域统一透出单层壁纸、同时守住 62% 正文可读性护栏。
  * 不碰布局、交互和任何 JS 行为。
  *
  * 为什么要 :root:root 前缀：v2 皮肤（ui-font-*.css）用
@@ -252,4 +255,97 @@
 .msg.user .msg__body strong,
 .msg.user .msg__body b {
   color: #fff;
+}
+
+/* ---------- 自定义软件皮肤：消除多层叠加，统一亮/暗双模式透出 ---------- */
+
+/* 为什么必须改这里（不改会出什么事）：
+ *   1. Desktop v2 下 .layout（--desk-page）+ .panel.assistant（--desk-page）
+ *      + .panel.assistant:before（--panel-solid，仅盖中间聊天区）把 62% 半透明底
+ *      叠了 2～3 遍：左侧栏实效不透明度 ~86%（壁纸仅透 14%），中间聊天区 ~95%
+ *      （壁纸仅透 5.3%），造成明显的「左透右白」割裂。
+ *   2. IDE v2 暗色下 --ide-page 用 color-mix(#000 38%, var(--bg)) 混入实心黑，
+ *      把单层透明度抬到 76.4%，再叠 .layout 后达 94.4%。
+ *   3. 暗色基础表把 .composer（#18181b）、.composer__box（#101011）、
+ *      .code-card（#0c0c0f）和非 v2 .think-card 写死为 100% 实底，开皮肤后在壁纸上
+ *      形成生硬黑块/白块。
+ *
+ * 原则：全部规则严格限定在 :root[data-skin="on"]，未开皮肤零影响；不破坏
+ * 62% 的 --skin-panel-a 可读性底线，只把「多层重复铺底」和「硬编码实底」收成单层。 */
+
+/* 1) 修正 --desk-page / --ide-page 的 alpha 膨胀：先混色再乘 --skin-panel-a */
+:root:root[data-skin="on"][data-ui-mode="desktop"][data-desk-skin="v2"]:not([data-theme="dark"]) {
+  --desk-page: color-mix(in srgb, color-mix(in srgb, var(--text) 2%, var(--editor-bg-opaque)) var(--skin-panel-a), transparent);
+}
+
+:root:root[data-skin="on"]:not([data-ui-mode="desktop"])[data-ide-skin="v2"]:not([data-theme="dark"]) {
+  --ide-page: color-mix(in srgb, color-mix(in srgb, var(--text) 2.5%, var(--editor-bg-opaque)) var(--skin-panel-a), transparent);
+}
+
+:root:root[data-skin="on"]:not([data-ui-mode="desktop"])[data-ide-skin="v2"][data-theme="dark"] {
+  --ide-page: color-mix(in srgb, color-mix(in srgb, #000 38%, var(--bg-opaque)) var(--skin-panel-a), transparent);
+}
+
+/* 2) 消除外层容器重复铺底：.layout 透明，让每个子区域只画 1 层背景 */
+:root:root[data-skin="on"] .layout {
+  background: transparent;
+}
+
+/* Desktop v2（亮/暗通用）：.panel.assistant 透明，由左侧 .desk-side 与中间 :before 各自独立画 1 层 */
+:root:root[data-skin="on"][data-ui-mode="desktop"][data-desk-skin="v2"] .layout .panel.assistant {
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+:root:root[data-skin="on"][data-ui-mode="desktop"][data-desk-skin="v2"] .panel.assistant > .desk-side {
+  background: var(--desk-page);
+  -webkit-backdrop-filter: var(--skin-blur);
+  backdrop-filter: var(--skin-blur);
+}
+
+:root:root[data-skin="on"][data-ui-mode="desktop"][data-desk-skin="v2"] .panel.assistant:before {
+  background: var(--panel-solid);
+  -webkit-backdrop-filter: var(--skin-blur);
+  backdrop-filter: var(--skin-blur);
+}
+
+/* IDE v2（亮/暗通用）：右上浮动面板头不再在 .panel.assistant 之上二次叠底 */
+:root:root[data-skin="on"]:not([data-ui-mode="desktop"])[data-ide-skin="v2"] .panel.assistant > .panel__head--assistant {
+  background: transparent;
+}
+
+/* 3) 输入区域（亮/暗分治）：.composer 外框透明不二次叠底，.composer__box 改为磨砂半透 */
+:root:root[data-skin="on"] .panel.assistant > .composer {
+  background: transparent;
+}
+
+:root:root[data-skin="on"]:not([data-theme="dark"]) .composer__box {
+  background: color-mix(in srgb, var(--editor-bg-opaque) 72%, transparent);
+  border-color: color-mix(in srgb, var(--text) 14%, transparent);
+}
+
+:root:root[data-skin="on"][data-theme="dark"] .composer__box {
+  background: color-mix(in srgb, #101011 72%, transparent);
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+/* 4) 非 v2 皮肤下的思考卡片兜底（v2 已设为 background: 0 0，不覆写 v2） */
+:root:root[data-skin="on"]:not([data-desk-skin="v2"]):not([data-ide-skin="v2"]) .think-card {
+  background: var(--panel-2);
+  border-color: var(--line);
+}
+
+/* 5) 代码卡片（亮/暗分治）：保留 82% 高可读底色并消除暗色 100% 实心黑块，body 不再二次叠底 */
+:root:root[data-skin="on"]:not([data-theme="dark"]) .code-card:not(.code-card--plain) {
+  background: color-mix(in srgb, var(--editor-bg-opaque) 82%, transparent);
+}
+
+:root:root[data-skin="on"][data-theme="dark"] .code-card:not(.code-card--plain) {
+  background: color-mix(in srgb, #0c0c0f 82%, transparent);
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+:root:root[data-skin="on"] .code-card:not(.code-card--plain) .code-card__body {
+  background: transparent;
 }

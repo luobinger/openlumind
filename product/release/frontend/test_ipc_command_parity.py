@@ -55,12 +55,6 @@ KNOWN_UNIMPLEMENTED_01431 = {
     "conversation_window_snapshot_load": "deferred 0.14.31 multi-window snapshot management",
     "conversation_window_snapshot_save": "deferred 0.14.31 multi-window snapshot management",
     "conversation_windows_release": "deferred 0.14.31 multi-window snapshot management",
-    "file_history_read": "deferred 0.14.31 file history timeline",
-    "file_history_remove": "isolated try/catch in deleteSessions; deferred file history",
-    "file_history_write": "deferred 0.14.31 file history timeline",
-    "session_memory_delete": "isolated try/catch in deleteSessions; deferred session memory",
-    "session_memory_read": "deferred 0.14.31 session memory",
-    "session_memory_write": "deferred 0.14.31 session memory",
     "session_registry_awake": "deferred 0.14.31 multi-window session registry",
     "session_registry_beat": "deferred 0.14.31 multi-window session registry",
     "session_registry_list": "deferred 0.14.31 multi-window session registry",
@@ -122,6 +116,12 @@ class IpcCommandParityTests(unittest.TestCase):
             "conversation_deleted_sessions",
             "secret_vault_set",
             "secret_vault_list",
+            "session_memory_read",
+            "session_memory_write",
+            "session_memory_delete",
+            "file_history_read",
+            "file_history_write",
+            "file_history_remove",
         ):
             self.assertIn(cmd, self.dist_cmds, f"extractor missed {cmd} from dist")
             self.assertIn(cmd, self.handlers, f"{cmd} missing from lib.rs generate_handler!")
