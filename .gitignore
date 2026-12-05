@@ -10,8 +10,8 @@ product/sources/
 # 两棵官方参考源码树：只作逆向与对照的样本，不进仓库（installers 同样只留本地）
 reference/Devin-Desktop-0908/
 reference/open-vetta/
-# IDE 会话产出（verify.md 是给接手的 agent 看的，保留可跟踪）
-.mrdayone/outputs/
+# 禁止外部工具遗留的 .mrdayone 目录入库
+.mrdayone/
 # 逆向产物（可按需保留）
 design/casebook/timeline/dmg/
 design/casebook/cloud2/*.png
@@ -48,3 +48,5 @@ product/runtime/local_brain/sink/
 
 # prompt-graph oracle build artifacts
 product/scripts/prompt_v3_oracle/target/
+
+.zcode-site/
