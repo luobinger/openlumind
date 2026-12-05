@@ -106,6 +106,13 @@ pub struct ConversationTranscriptTruncate {
     pub removed: u64,
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConversationSessionDelete {
+    pub session_id: String,
+    pub deleted: bool,
+}
+
 fn now_millis() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -310,6 +317,7 @@ async fn setup_schema(pool: &SqlitePool) -> Result<(), String> {
         "CREATE TABLE IF NOT EXISTS conversation_state (scope TEXT PRIMARY KEY, revision INTEGER NOT NULL, payload TEXT NOT NULL, checksum TEXT NOT NULL, byte_len INTEGER NOT NULL, updated_at INTEGER NOT NULL)",
         "CREATE TABLE IF NOT EXISTS conversation_state_history (scope TEXT NOT NULL, revision INTEGER NOT NULL, payload TEXT NOT NULL, checksum TEXT NOT NULL, byte_len INTEGER NOT NULL, saved_at INTEGER NOT NULL, PRIMARY KEY (scope, revision))",
         "CREATE TABLE IF NOT EXISTS conversation_sessions (session_id TEXT PRIMARY KEY, session_json TEXT NOT NULL, is_closed INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL)",
+        "CREATE TABLE IF NOT EXISTS conversation_deleted_sessions (session_id TEXT PRIMARY KEY, deleted_at INTEGER NOT NULL)",
         "CREATE TABLE IF NOT EXISTS conversation_transcript_segments (session_id TEXT NOT NULL, segment_no INTEGER NOT NULL, start_sequence INTEGER NOT NULL, end_sequence INTEGER NOT NULL, event_count INTEGER NOT NULL, byte_len INTEGER NOT NULL, sealed INTEGER NOT NULL DEFAULT 0, checksum TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY (session_id, segment_no), FOREIGN KEY(session_id) REFERENCES conversation_sessions(session_id) ON DELETE CASCADE)",
         "CREATE TABLE IF NOT EXISTS conversation_transcript_events (session_id TEXT NOT NULL, sequence INTEGER NOT NULL, segment_no INTEGER NOT NULL, payload TEXT NOT NULL, checksum TEXT NOT NULL, byte_len INTEGER NOT NULL, large_content INTEGER NOT NULL DEFAULT 0, content_len INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, PRIMARY KEY (session_id, sequence), FOREIGN KEY(session_id) REFERENCES conversation_sessions(session_id) ON DELETE CASCADE)",
         "CREATE TABLE IF NOT EXISTS conversation_transcript_content_chunks (session_id TEXT NOT NULL, sequence INTEGER NOT NULL, chunk_no INTEGER NOT NULL, content TEXT NOT NULL, checksum TEXT NOT NULL, byte_len INTEGER NOT NULL, PRIMARY KEY (session_id, sequence, chunk_no), FOREIGN KEY(session_id, sequence) REFERENCES conversation_transcript_events(session_id, sequence) ON DELETE CASCADE)",
@@ -830,6 +838,7 @@ async fn reconcile_snapshot_array(
 }
 
 async fn migrate_legacy_transcripts(pool: &SqlitePool, snapshot: &Value) -> Result<(), String> {
+    let deleted: HashSet<String> = deleted_session_ids(pool).await?.into_iter().collect();
     let mut migrations = Vec::new();
     for (key, is_closed) in [("sessions", false), ("closedSessions", true)] {
         for session in snapshot
@@ -838,6 +847,11 @@ async fn migrate_legacy_transcripts(pool: &SqlitePool, snapshot: &Value) -> Resu
             .into_iter()
             .flatten()
         {
+            if let Ok(id) = session_id(session) {
+                if deleted.contains(&id) {
+                    continue;
+                }
+            }
             let has_checkpoint = session
                 .get("memory")
                 .and_then(|memory| memory.get("transcriptCheckpoint"))
@@ -1346,6 +1360,8 @@ fn externalize_transcript_metadata(
 // the active tab (or when a tab is opened), so one huge archived chat cannot make
 // every IDE launch decode every other conversation as well.
 async fn hydrate_snapshot(pool: &SqlitePool, snapshot: &mut Value) -> Result<(), String> {
+    let deleted: HashSet<String> = deleted_session_ids(pool).await?.into_iter().collect();
+    scrub_deleted_sessions_from_snapshot(snapshot, &deleted);
     let lengths = transcript_lengths(pool).await?;
     let mut present = HashSet::new();
     for key in ["sessions", "closedSessions"] {
@@ -1390,7 +1406,7 @@ async fn hydrate_snapshot(pool: &SqlitePool, snapshot: &mut Value) -> Result<(),
             break;
         }
         let id: String = row.get("session_id");
-        if present.contains(&id) {
+        if present.contains(&id) || deleted.contains(&id) {
             continue;
         }
         let mut session: Value = serde_json::from_str(&open_field(&row.get::<String, _>("session_json"), "sessions"))
@@ -1448,6 +1464,16 @@ pub async fn conversation_transcript_append(
         .begin()
         .await
         .map_err(|error| format!("conversation event transaction start failed: {error}"))?;
+    if is_session_deleted_tx(&mut tx, &id).await? {
+        tx.commit()
+            .await
+            .map_err(|error| format!("conversation event transaction commit failed: {error}"))?;
+        return Ok(ConversationTranscriptAppend {
+            session_id: id,
+            sequence,
+            segment: 0,
+        });
+    }
     upsert_session_tx(&mut tx, &session, session.get("closedAt").is_some(), now).await?;
     let segment = insert_event_tx(&mut tx, &id, sequence, &message, now).await?;
     tx.commit()
@@ -1681,6 +1707,228 @@ pub async fn conversation_session_load(
     Ok(Some(value))
 }
 
+fn validate_session_id(session_id: &str) -> Result<&str, String> {
+    let id = session_id.trim();
+    if id.is_empty() || id.len() > 160 {
+        return Err("conversation session id is invalid".to_string());
+    }
+    Ok(id)
+}
+
+async fn deleted_session_ids(pool: &SqlitePool) -> Result<Vec<String>, String> {
+    let rows = sqlx::query(
+        "SELECT session_id FROM conversation_deleted_sessions ORDER BY deleted_at DESC, session_id ASC",
+    )
+    .fetch_all(pool)
+    .await
+    .map_err(|error| format!("conversation deleted sessions load failed: {error}"))?;
+    Ok(rows
+        .into_iter()
+        .map(|row| row.get::<String, _>("session_id"))
+        .collect())
+}
+
+async fn deleted_session_set_tx(
+    tx: &mut Transaction<'_, Sqlite>,
+) -> Result<HashSet<String>, String> {
+    let rows = sqlx::query("SELECT session_id FROM conversation_deleted_sessions")
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(|error| format!("conversation deleted sessions read failed: {error}"))?;
+    Ok(rows
+        .into_iter()
+        .map(|row| row.get::<String, _>("session_id"))
+        .collect())
+}
+
+async fn is_session_deleted_tx(
+    tx: &mut Transaction<'_, Sqlite>,
+    id: &str,
+) -> Result<bool, String> {
+    let exists = sqlx::query_scalar::<_, i64>(
+        "SELECT 1 FROM conversation_deleted_sessions WHERE session_id = ? LIMIT 1",
+    )
+    .bind(id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(|error| format!("conversation deleted session check failed: {error}"))?
+    .is_some();
+    Ok(exists)
+}
+
+fn scrub_deleted_sessions_from_snapshot(snapshot: &mut Value, deleted: &HashSet<String>) -> bool {
+    if deleted.is_empty() {
+        return false;
+    }
+    let Some(object) = snapshot.as_object_mut() else {
+        return false;
+    };
+    let is_deleted_entry = |entry: &Value| {
+        entry
+            .get("id")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .is_some_and(|id| deleted.contains(id))
+    };
+    let mut changed = false;
+    let active_idx = object
+        .get("activeIdx")
+        .and_then(Value::as_i64)
+        .unwrap_or(0);
+    if let Some(sessions) = object.get_mut("sessions").and_then(Value::as_array_mut) {
+        let before = sessions.len();
+        let active_usize = usize::try_from(active_idx.max(0)).unwrap_or(0).min(before);
+        let removed_before_active = sessions[..active_usize]
+            .iter()
+            .filter(|entry| is_deleted_entry(entry))
+            .count();
+        sessions.retain(|entry| !is_deleted_entry(entry));
+        if sessions.len() != before {
+            changed = true;
+            let new_len = sessions.len();
+            let adjusted = if new_len == 0 {
+                0_i64
+            } else {
+                let shifted = active_idx.saturating_sub(checked_i64(removed_before_active));
+                shifted.clamp(0, checked_i64(new_len - 1))
+            };
+            object.insert("activeIdx".to_string(), Value::from(adjusted));
+        }
+    }
+    if let Some(closed) = object.get_mut("closedSessions").and_then(Value::as_array_mut) {
+        let before = closed.len();
+        closed.retain(|entry| !is_deleted_entry(entry));
+        if closed.len() != before {
+            changed = true;
+        }
+    }
+    changed
+}
+
+async fn scrub_deleted_session_from_snapshots_tx(
+    tx: &mut Transaction<'_, Sqlite>,
+    id: &str,
+) -> Result<(), String> {
+    let mut target = HashSet::with_capacity(1);
+    target.insert(id.to_string());
+
+    let states = sqlx::query("SELECT scope, payload, checksum FROM conversation_state")
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(|error| format!("conversation state scrub read failed: {error}"))?;
+    for row in states {
+        let scope: String = row.get("scope");
+        let Some(mut snapshot) = decode_snapshot(row.get("payload"), row.get("checksum")) else {
+            continue;
+        };
+        if !scrub_deleted_sessions_from_snapshot(&mut snapshot, &target) {
+            continue;
+        }
+        let plain = serde_json::to_string(&snapshot)
+            .map_err(|error| format!("conversation state scrub serialization failed: {error}"))?;
+        let digest = checksum(&plain);
+        let bytes = checked_i64(plain.len());
+        let sealed = seal_field(&plain, "state");
+        sqlx::query(
+            "UPDATE conversation_state SET payload = ?, checksum = ?, byte_len = ? WHERE scope = ?",
+        )
+        .bind(&sealed)
+        .bind(&digest)
+        .bind(bytes)
+        .bind(&scope)
+        .execute(&mut **tx)
+        .await
+        .map_err(|error| format!("conversation state scrub write failed: {error}"))?;
+    }
+
+    let backups =
+        sqlx::query("SELECT scope, revision, payload, checksum FROM conversation_state_history")
+            .fetch_all(&mut **tx)
+            .await
+            .map_err(|error| format!("conversation backup scrub read failed: {error}"))?;
+    for row in backups {
+        let scope: String = row.get("scope");
+        let revision: i64 = row.get("revision");
+        let Some(mut snapshot) = decode_snapshot(row.get("payload"), row.get("checksum")) else {
+            continue;
+        };
+        if !scrub_deleted_sessions_from_snapshot(&mut snapshot, &target) {
+            continue;
+        }
+        let plain = serde_json::to_string(&snapshot)
+            .map_err(|error| format!("conversation backup scrub serialization failed: {error}"))?;
+        let digest = checksum(&plain);
+        let bytes = checked_i64(plain.len());
+        let sealed = seal_field(&plain, "state");
+        sqlx::query(
+            "UPDATE conversation_state_history SET payload = ?, checksum = ?, byte_len = ? WHERE scope = ? AND revision = ?",
+        )
+        .bind(&sealed)
+        .bind(&digest)
+        .bind(bytes)
+        .bind(&scope)
+        .bind(revision)
+        .execute(&mut **tx)
+        .await
+        .map_err(|error| format!("conversation backup scrub write failed: {error}"))?;
+    }
+    Ok(())
+}
+
+async fn delete_session(
+    pool: &SqlitePool,
+    session_id: &str,
+) -> Result<ConversationSessionDelete, String> {
+    let id = validate_session_id(session_id)?;
+    let now = now_millis();
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|error| format!("conversation delete transaction start failed: {error}"))?;
+    sqlx::query(
+        "INSERT INTO conversation_deleted_sessions (session_id, deleted_at) VALUES (?, ?) ON CONFLICT(session_id) DO UPDATE SET deleted_at = excluded.deleted_at",
+    )
+    .bind(id)
+    .bind(now)
+    .execute(&mut *tx)
+    .await
+    .map_err(|error| format!("conversation delete tombstone write failed: {error}"))?;
+    let removed = sqlx::query("DELETE FROM conversation_sessions WHERE session_id = ?")
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|error| format!("conversation session delete failed: {error}"))?
+        .rows_affected()
+        > 0;
+    scrub_deleted_session_from_snapshots_tx(&mut tx, id).await?;
+    tx.commit()
+        .await
+        .map_err(|error| format!("conversation delete transaction commit failed: {error}"))?;
+    Ok(ConversationSessionDelete {
+        session_id: id.to_string(),
+        deleted: removed,
+    })
+}
+
+/// 永久删除单个会话：级联删除转录/分段/大块/渲染快照，写入墓碑并清理持久化快照中的残留。
+#[tauri::command]
+pub async fn conversation_session_delete(
+    app: AppHandle,
+    session_id: String,
+) -> Result<ConversationSessionDelete, String> {
+    let pool = pool(&app).await?;
+    let result = delete_session(&pool, &session_id).await?;
+    let _ = crate::stream_draft::stream_draft_clear(app, result.session_id.clone());
+    Ok(result)
+}
+
+/// 返回已删除会话的墓碑 ID 列表，供前端启动恢复时过滤旧镜像，避免已删对话复活。
+#[tauri::command]
+pub async fn conversation_deleted_sessions(app: AppHandle) -> Result<Vec<String>, String> {
+    let pool = pool(&app).await?;
+    deleted_session_ids(&pool).await
+}
+
 #[tauri::command]
 pub async fn conversation_snapshot_save(
     app: AppHandle,
@@ -1692,6 +1940,8 @@ pub async fn conversation_snapshot_save(
         .begin()
         .await
         .map_err(|error| format!("conversation transaction start failed: {error}"))?;
+    let deleted = deleted_session_set_tx(&mut tx).await?;
+    scrub_deleted_sessions_from_snapshot(&mut snapshot, &deleted);
     reconcile_snapshot_array(&mut tx, &mut snapshot, "sessions", false, now).await?;
     reconcile_snapshot_array(&mut tx, &mut snapshot, "closedSessions", true, now).await?;
     snapshot
@@ -2318,5 +2568,180 @@ mod tests {
             "keep"
         );
         assert!(session_transcript(&pool, "dormant").await.is_err());
+    }
+
+    #[test]
+    fn delete_commands_are_registered_in_the_app_handler() {
+        let source = include_str!("lib.rs");
+        let comments = regex::Regex::new(r"(?s)/\*.*?\*/|//[^\n]*").unwrap();
+        let code = comments.replace_all(source, "");
+        let handler = code
+            .split(".invoke_handler(tauri::generate_handler![")
+            .nth(1)
+            .unwrap()
+            .split("])")
+            .next()
+            .unwrap();
+        for command in ["conversation_session_delete", "conversation_deleted_sessions"] {
+            assert!(
+                handler.contains(&format!("conversation_store::{command},")),
+                "missing command: {command}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn delete_session_cascades_scrubs_snapshots_and_prevents_resurrection() {
+        rendered_test_dir();
+        let pool = test_pool().await;
+
+        // 1. Seed two sessions: one with large chunked content + rendered cache, one survivor.
+        let giant_content = "x".repeat(INLINE_EVENT_CONTENT_BYTES + 1024);
+        let mut tx = pool.begin().await.unwrap();
+        upsert_session_tx(
+            &mut tx,
+            &json!({"id": "victim", "name": "to-delete", "memory": {}}),
+            false,
+            10,
+        )
+        .await
+        .unwrap();
+        upsert_session_tx(
+            &mut tx,
+            &json!({"id": "survivor", "name": "keep-me", "memory": {}}),
+            false,
+            20,
+        )
+        .await
+        .unwrap();
+        insert_event_tx(
+            &mut tx,
+            "victim",
+            0,
+            &json!({"role": "user", "content": giant_content}),
+            10,
+        )
+        .await
+        .unwrap();
+        insert_event_tx(
+            &mut tx,
+            "survivor",
+            0,
+            &json!({"role": "user", "content": "still here"}),
+            20,
+        )
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        rendered_put(&pool, "victim", rendered_fixture(0, 0)).await.unwrap();
+        rendered_put(&pool, "survivor", rendered_fixture(0, 0)).await.unwrap();
+
+        // Write both current snapshot and backup history containing the victim session.
+        let snap = json!({
+            "version": 3,
+            "activeIdx": 1,
+            "sessions": [
+                {"id": "victim", "name": "to-delete", "memory": {}},
+                {"id": "survivor", "name": "keep-me", "memory": {}}
+            ],
+            "closedSessions": [
+                {"id": "victim", "name": "to-delete", "memory": {}}
+            ]
+        });
+        let plain = serde_json::to_string(&snap).unwrap();
+        let digest = checksum(&plain);
+        let sealed = seal_field(&plain, "state");
+        sqlx::query(
+            "INSERT INTO conversation_state (scope, revision, payload, checksum, byte_len, updated_at) VALUES ('main', 2, ?, ?, ?, 20)",
+        )
+        .bind(&sealed)
+        .bind(&digest)
+        .bind(checked_i64(plain.len()))
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO conversation_state_history (scope, revision, payload, checksum, byte_len, saved_at) VALUES ('main', 1, ?, ?, ?, 10)",
+        )
+        .bind(&sealed)
+        .bind(&digest)
+        .bind(checked_i64(plain.len()))
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        // 2. Reject invalid ids.
+        assert!(delete_session(&pool, "").await.is_err());
+        assert!(delete_session(&pool, "   ").await.is_err());
+
+        // 3. Delete victim and verify cascade + tombstone + snapshot scrubbing.
+        let res = delete_session(&pool, "victim").await.unwrap();
+        assert_eq!(res.session_id, "victim");
+        assert!(res.deleted);
+
+        // Idempotent second delete succeeds with deleted = false.
+        let res2 = delete_session(&pool, "victim").await.unwrap();
+        assert!(!res2.deleted);
+
+        assert_eq!(deleted_session_ids(&pool).await.unwrap(), vec!["victim"]);
+
+        for (table, sql) in [
+            ("conversation_sessions", "SELECT COUNT(*) FROM conversation_sessions WHERE session_id = 'victim'"),
+            ("conversation_transcript_segments", "SELECT COUNT(*) FROM conversation_transcript_segments WHERE session_id = 'victim'"),
+            ("conversation_transcript_events", "SELECT COUNT(*) FROM conversation_transcript_events WHERE session_id = 'victim'"),
+            ("conversation_transcript_content_chunks", "SELECT COUNT(*) FROM conversation_transcript_content_chunks WHERE session_id = 'victim'"),
+            ("conversation_rendered", "SELECT COUNT(*) FROM conversation_rendered WHERE session_id = 'victim'"),
+        ] {
+            let victim_count: i64 = sqlx::query_scalar(sql)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+            assert_eq!(victim_count, 0, "{table} must be cleared for deleted session");
+        }
+        let survivor_events: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM conversation_transcript_events WHERE session_id = 'survivor'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(survivor_events, 1, "survivor session must remain intact");
+
+        // Snapshot & backup history must both be scrubbed and activeIdx shifted from 1 -> 0.
+        let state_row = sqlx::query("SELECT payload, checksum FROM conversation_state WHERE scope = 'main'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        let scrubbed = decode_snapshot(state_row.get("payload"), state_row.get("checksum")).unwrap();
+        assert_eq!(scrubbed["activeIdx"], 0);
+        assert_eq!(scrubbed["sessions"].as_array().unwrap().len(), 1);
+        assert_eq!(scrubbed["sessions"][0]["id"], "survivor");
+        assert!(scrubbed["closedSessions"].as_array().unwrap().is_empty());
+
+        let hist_row = sqlx::query(
+            "SELECT payload, checksum FROM conversation_state_history WHERE scope = 'main' AND revision = 1",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        let scrubbed_hist =
+            decode_snapshot(hist_row.get("payload"), hist_row.get("checksum")).unwrap();
+        assert_eq!(scrubbed_hist["sessions"].as_array().unwrap().len(), 1);
+        assert_eq!(scrubbed_hist["sessions"][0]["id"], "survivor");
+        assert!(scrubbed_hist["closedSessions"].as_array().unwrap().is_empty());
+
+        // 4. Stale snapshot hydration must strip tombstoned sessions instead of resurrecting them.
+        let mut stale = json!({
+            "activeIdx": 1,
+            "sessions": [
+                {"id": "victim", "memory": {}},
+                {"id": "survivor", "memory": {}}
+            ],
+            "closedSessions": [{"id": "victim", "memory": {}}]
+        });
+        hydrate_snapshot(&pool, &mut stale).await.unwrap();
+        assert_eq!(stale["activeIdx"], 0);
+        assert_eq!(stale["sessions"].as_array().unwrap().len(), 1);
+        assert_eq!(stale["sessions"][0]["id"], "survivor");
+        assert!(stale["closedSessions"].as_array().unwrap().is_empty());
     }
 }

@@ -383,6 +383,8 @@ pub fn run() {
             conversation_store::conversation_snapshot_load,
             conversation_store::conversation_sessions_index,
             conversation_store::conversation_session_load,
+            conversation_store::conversation_session_delete,
+            conversation_store::conversation_deleted_sessions,
             conversation_store::conversation_transcript_append,
             conversation_store::conversation_transcript_load,
             conversation_store::conversation_transcript_window,
