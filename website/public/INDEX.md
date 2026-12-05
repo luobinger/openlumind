@@ -24,7 +24,7 @@
 
 ## 当前基线与最新里程碑
 
-- **产品基线**：v1.0.0（完整对齐 0.14.31 客户端技术架构，二进制 `lumind-ide`，bundle id `ai.openlumind`）；实时已装包 SHA、回滚点、测试通过数与源码差集统一以单一事实源 [`design/status/current.json`](design/status/current.json) 与 [`design/status/HANDOFF.md`](design/status/HANDOFF.md) 为准。
+- **产品基线**：**v1.1.0**（基于完整对齐 0.14.31 的 v1.0.0 基线，二进制 `lumind-ide`，bundle id `ai.openlumind`）；实时已装包 SHA、回滚点、测试通过数与源码差集统一以单一事实源 [`design/status/current.json`](design/status/current.json) 与 [`design/status/HANDOFF.md`](design/status/HANDOFF.md) 为准。
 - **最新里程碑**：
   - [交接清单闭环：统一 SSRF 防护、严格 Schema/ReDoS、DocAgent 与丢钥检测修复](design/status/session_log_2026-12-05_交接清单SSRF与DocAgent补齐.md)（含 `net_guard.rs` 分级 SSRF + resolve-then-pin、网关严格 Schema 未知字段拒收与 ReDoS 防护、跨会话记忆实测与 materialized `dist` 直验、DocAgent 五智能体流水线与全仓覆盖率基线、`conversations.sqlite3` 丢钥检测修复，以及原生子 `WKWebView` 内置浏览器 `embedded_browser.rs` + 双模外开）。
   - [0.14.31 全量技术对齐与客户端 IPC 补齐](design/status/session_log_2026-12-05_0.14.31全量技术对齐与IPC补齐.md)（记忆系统与核心区/Lockdown OS 沙箱、287/287 范围内客户端 IPC 全量补齐、MSE1 `eph` ECDSA P-384 双向认证、87 工具合并目录与 `x-ide-loadable`、`automation-server` 隐私遮罩与 `app.*`/`screen.*` RPC 及品牌/钥匙串隔离）。

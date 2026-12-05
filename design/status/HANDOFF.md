@@ -6,9 +6,9 @@
 
 | 维度 | 当前真相 | 说明 |
 | :--- | :--- | :--- |
-| **当前分支** | `dev`（本地领先 `origin/dev` 与 `origin/main`） | `origin/dev` 停在 `19b49ac`，`origin/main` 停在 `0edd49d`；后续改动均已在本地 `dev` 提交 |
-| **已装应用（`~/Applications/OpenLumind.app`）** | `lumind-ide` `704c60fe…`（回滚点 `OpenLumind.app.bak-20261205-201831`） | 已含：SSRF `net_guard.rs`、网关严格 Schema/ReDoS、DocAgent、`conversations.sqlite3` 丢钥检测修复 |
-| **源码领先于已装包的未打包改动** | Commit `f041921` 起：**原生子 `WKWebView` 内置浏览器（`embedded_browser.rs` + `ol_local_link_opener.js` 双模外开）** + `::1` 修复 + 文档架构升级 | **按用户明确红线，未经其当轮明确指令禁止重装应用**，因此当前安装的 `OpenLumind.app` 暂不含 `embedded_browser` |
+| **当前分支与远端同步** | `dev` 与 `origin/dev` 同步；`main` 与 `origin/main` 已按发布快照同步到同一树（`v1.1.0`） | 无待推送提交 |
+| **已装应用（`~/Applications/OpenLumind.app`）** | 版本 **`1.1.0`**，`lumind-ide` **`3fa90164…`**（回滚点 `OpenLumind.app.bak-20261205-212046`） | 已重打包覆盖安装并完成启动与 `/health`（`tools: 144`, `knowledge_chunks: 2046`, `managed: true`）验证 |
+| **源码 vs 已装包差集** | **无差集（已对齐）** | 已装包已完整包含：统一 SSRF `net_guard.rs`、网关严格 Schema/ReDoS、DocAgent、`conversations.sqlite3` 丢钥检测修复，以及原生子 `WKWebView` 内置浏览器与双模外开 |
 | **工作区本地非提交目录/文件（勿删勿提交）** | `reverse-engineering/`（~252 MB）、`.zcode-site.json`、`website/tutorial/*` | 属于用户本地保留或其它并行通道产出，严禁纳入 `git commit` 或覆盖清理 |
 
 ## 2. 新 Agent 接手标准动作（3 步）
@@ -20,10 +20,10 @@
    - `product/app/source-release/` 不进正式包。
 3. **收尾与交接闭环**：
    - 运行与改动面匹配的验证：`npm test`、`cargo test --locked --lib`、`bash product/recon/run_offline.sh`。
-   - 同步更新 `design/status/current.json`、本文件 `HANDOFF.md` 与最新里程碑日志；若有临时报告/旧日志，顺手 `git mv` 进 `design/archive/`。
+   - 同步更新 `design/status/current.json`、本文件 `HANDOFF.md` 与最新里程碑日志（`status/` 最多保留最近 2 份 `session_log_*.md`，超限顺手 `git mv` 进 `design/archive/sessions/`）。
    - **只有用户当轮明确下达指令**，才可执行 `install_app.sh install`、`git push` 或修改 `~/.openlumind/`（`~/.lumind` 与 `~/.mrdayone/` 为只读禁区）。
 
-## 3. 待用户指令动作（Blocked Until Explicit User Instruction）
+## 3. 待用户指令或后续长线动作
 
-- [ ] 重新打包并安装 `~/Applications/OpenLumind.app`（使 `embedded_browser` 原生子 `WKWebView` 在真窗口生效：`bash product/scripts/install_app.sh build && install && verify`）。
-- [ ] 将 `dev` 最新提交推送到 `origin/dev` 并按发布快照同步到 `origin/main`。
+- [ ] 真窗口人工交互抽检（点击真实对话内公网链接在右侧子 `WKWebView` 内打开 + `⌘+Click` 跳系统默认 Chrome）。
+- [ ] 全仓存量公开函数文档覆盖率提升（`doc_coverage_baseline.md` 当前基线 58.9%，随后续改到对应模块时按 DocAgent 流水线逐步提升）。

@@ -39,9 +39,11 @@
 - `bash product/scripts/prepare_dist.sh`：**OK — dist buildable**（含 `test_local_link_opener.mjs` 3/3、`test_ipc_command_parity.py` 4/4）
 - `bash product/recon/run_offline.sh`：**102 files / 432 python assertions + 19 node = 451 ALL GREEN**
 - `test_schema_and_redos.py`（3/3）与 `test_gateway_security.py`（12/12）全部通过
-- **已装应用状态（重要）**：
-  - 上半轮（1–5 项）已通过 `install_app.sh build && install && verify` 安装至 `~/Applications/OpenLumind.app`：
-    - 主二进制 `lumind-ide` SHA-256：`704c60fee2e1bf31f7df92608eb6a7d9f61db89482d0f5e0340de4c159d0d00f`（`704c60fe…`）
-    - 内嵌网关 `openlumind-brain --check-resources`：`{"bundled_skills": 89, "files": 1517, "knowledge_chunks": 2046, "resource_version": "029e8b7de440b82de50898079b6a5b187f3256fd18658df3e2f3c7edfea15ae1", "tools": 144, "tools_v2": 142}`
-    - 回滚点：`OpenLumind.app.bak-20261205-201831`
-  - **第 6 项（内置浏览器原生子 `WKWebView` 与双模外开）按用户明确要求暂未重装 `~/Applications/OpenLumind.app`**，改动已通过全量回归并提交源码仓库，待用户明确下达重装指令后再重新打包安装生效。
+- **已装应用状态（v1.1.0 全量发布与直验）**：
+  - 按用户明确指令将版本升至 **`1.1.0`**（`package.json`、`tauri.conf.json`、`Cargo.toml`、`Cargo.lock` 同步，通过 `validate-release-version.mjs`），并重新执行 `bash product/scripts/install_app.sh build && install && verify` 覆盖安装 `~/Applications/OpenLumind.app`：
+    - `CFBundleShortVersionString`：`1.1.0`、`CFBundleIdentifier`：`ai.openlumind`
+    - 主二进制 `lumind-ide` SHA-256：`3fa90164d0694170a40c92bf7d7a2cadcf42186750603752210644163298661c`（`3fa90164…`，前包 `704c60fe…`）
+    - 二进制与发布前端直验：命中 `embedded_browser_sync_bounds` / `ol-browser-pane` / `OpenLumind-Agent/1.0`，`test_local_link_opener.mjs` 3/3、`test_dist_identity_and_memory.py` 2/2、`test_ipc_command_parity.py` 4/4
+    - 内嵌网关 `--check-resources`：`{"bundled_skills": 89, "files": 1517, "knowledge_chunks": 2046, "resource_version": "029e8b7de440b82de50898079b6a5b187f3256fd18658df3e2f3c7edfea15ae1", "tools": 144, "tools_v2": 142}`
+    - 真包启动冒烟：启动 `~/Applications/OpenLumind.app` 成功拉起主窗口（`lumind-ide, 1`），`http://127.0.0.1:8787/health` 返回 `{"status":"ok","gateway":"local-brain",...,"knowledge_chunks":2046,"tools":144,"managed":true,"runtime_protocol":1}`，退出后 8787 干净释放
+    - 回滚点：`OpenLumind.app.bak-20261205-212046`

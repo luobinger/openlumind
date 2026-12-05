@@ -1,6 +1,6 @@
 # MANIFEST — 全量文件清单（自动生成，勿手改）
 
-> 生成 2026-12-05T21:12:12 · git 跟踪 **3584** 个文件 · 未跟踪/在办 **12** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
+> 生成 2026-12-05T21:24:32 · git 跟踪 **3584** 个文件 · 未跟踪/在办 **12** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
 
 
 ## A. 按目录分组（git 跟踪文件数 / 体量）
@@ -15,7 +15,7 @@
 | `design/decisions` | 5 | 9 KiB |
 | `design/development` | 11 | 77 KiB |
 | `design/ops` | 4 | 9 KiB |
-| `design/status` | 8 | 29 KiB |
+| `design/status` | 8 | 30 KiB |
 | `product/.dockerignore` | 1 | 0 KiB |
 | `product/README.md` | 1 | 1 KiB |
 | `product/app` | 964 | 29893 KiB |
@@ -149,7 +149,7 @@
 ### INDEX.md/  (1 files)
 
 ```
-     4548  INDEX.md
+     4554  INDEX.md
 ```
 
 ### MANIFEST.md/  (1 files)
@@ -314,14 +314,14 @@
       703  design/ops/README.md
      3102  design/ops/交付说明_OpenLumind.md
      3055  design/ops/发布与回滚清单.md
-     2970  design/status/HANDOFF.md
+     2919  design/status/HANDOFF.md
      1126  design/status/README.md
-     1049  design/status/current.json
+     1065  design/status/current.json
       930  design/status/doc_coverage_baseline.md
      5513  design/status/session_log_2026-12-05_0.14.31全量技术对齐与IPC补齐.md
-     7370  design/status/session_log_2026-12-05_交接清单SSRF与DocAgent补齐.md
+     7927  design/status/session_log_2026-12-05_交接清单SSRF与DocAgent补齐.md
      1160  design/status/复刻进度总览.md
-     9795  design/status/构建与运行状态.md
+    10059  design/status/构建与运行状态.md
 ```
 
 ### docker-compose.yml/  (1 files)
@@ -3695,7 +3695,7 @@
      1308  website/index.html
     87242  website/package-lock.json
       645  website/package.json
-     4548  website/public/INDEX.md
+     4554  website/public/INDEX.md
      1280  website/public/PRODUCT.md
     19591  website/public/apple-touch-icon.png
      1931  website/public/design/README.md
