@@ -23,7 +23,8 @@
    - 同步更新 `design/status/current.json`、本文件 `HANDOFF.md` 与最新里程碑日志（`status/` 最多保留最近 2 份 `session_log_*.md`，超限顺手 `git mv` 进 `design/archive/sessions/`）。
    - **只有用户当轮明确下达指令**，才可执行 `install_app.sh install`、`git push` 或修改 `~/.openlumind/`（`~/.lumind` 与 `~/.mrdayone/` 为只读禁区）。
 
-## 3. 待用户指令或后续长线动作
+## 3. 明日计划与待用户指令动作
 
+- [ ] **明日核心开发任务 — 调研前置行为（Research-before-Action）落地**：设计草案已归位到 [design/architecture/agent-research-before-action.md](../architecture/agent-research-before-action.md)（`status: draft`）。动手前须与用户拍板第 6 节 4 个开放问题，同时第 4 节「实现现状」需对齐两项最新事实（`product/tools/doc_agent/` 独立流水线已落地、`MICHAEL_DESIGN_TRIGGER_DIAGNOSIS.md` 已归档至 `design/archive/upstream_michael_docs/`）；净新增为 3.2 调研三问门控、3.4.1 子代理成本隔离、3.5 反模式防御规则及行为验收测试，完成后将该文档转为 `active` 并补充 `ADR-005`。
 - [ ] 真窗口人工交互抽检（点击真实对话内公网链接在右侧子 `WKWebView` 内打开 + `⌘+Click` 跳系统默认 Chrome）。
 - [ ] 全仓存量公开函数文档覆盖率提升（`doc_coverage_baseline.md` 当前基线 58.9%，随后续改到对应模块时按 DocAgent 流水线逐步提升）。

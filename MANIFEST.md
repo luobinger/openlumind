@@ -1,6 +1,6 @@
 # MANIFEST — 全量文件清单（自动生成，勿手改）
 
-> 生成 2026-12-05T21:24:32 · git 跟踪 **3584** 个文件 · 未跟踪/在办 **12** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
+> 生成 2026-12-05T21:35:00 · git 跟踪 **3585** 个文件 · 未跟踪/在办 **12** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
 
 
 ## A. 按目录分组（git 跟踪文件数 / 体量）
@@ -10,12 +10,12 @@
 | `.github` | 2 | 10 KiB |
 | `.playwright-cli` | 24 | 18 KiB |
 | `design/README.md` | 1 | 2 KiB |
-| `design/architecture` | 3 | 5 KiB |
+| `design/architecture` | 4 | 19 KiB |
 | `design/archive` | 111 | 8070 KiB |
 | `design/decisions` | 5 | 9 KiB |
 | `design/development` | 11 | 77 KiB |
 | `design/ops` | 4 | 9 KiB |
-| `design/status` | 8 | 30 KiB |
+| `design/status` | 8 | 31 KiB |
 | `product/.dockerignore` | 1 | 0 KiB |
 | `product/README.md` | 1 | 1 KiB |
 | `product/app` | 964 | 29893 KiB |
@@ -38,7 +38,7 @@
 
 | 扩展名 | 数量 |
 |---|---:|
-| `.md` | 1161 |
+| `.md` | 1162 |
 | `.py` | 350 |
 | `.mjs` | 297 |
 | `.js` | 209 |
@@ -176,13 +176,14 @@
       385  build_app.sh
 ```
 
-### design/  (143 files)
+### design/  (144 files)
 
 ```
      1931  design/README.md
       887  design/architecture/OpenLumind浏览器桥.md
      2995  design/architecture/OpenLumind自定义模型模块设计.md
-      766  design/architecture/README.md
+     1114  design/architecture/README.md
+    14144  design/architecture/agent-research-before-action.md
      1894  design/archive/README.md
      3036  design/archive/architecture_legacy/11_开发期快速迭代_提案.md
     17281  design/archive/architecture_legacy/OpenLumind客户端本地化与联网搜索执行方案.md
@@ -314,7 +315,7 @@
       703  design/ops/README.md
      3102  design/ops/交付说明_OpenLumind.md
      3055  design/ops/发布与回滚清单.md
-     2919  design/status/HANDOFF.md
+     3611  design/status/HANDOFF.md
      1126  design/status/README.md
      1065  design/status/current.json
       930  design/status/doc_coverage_baseline.md
@@ -2797,7 +2798,7 @@
      4117  product/recon/handoff/test_handoff.py
      2718  product/recon/human_input/human_input.py
      2002  product/recon/human_input/test_human_input.py
-     5929  product/recon/hygiene/test_doc_links.py
+     5919  product/recon/hygiene/test_doc_links.py
      4083  product/recon/hygiene/test_repo_hygiene.py
      6492  product/recon/hygiene/test_status_consistency.py
      3317  product/recon/knowledge2/test_knowledge_endpoint.py

@@ -50,7 +50,7 @@ def iter_active_docs(root: pathlib.Path = ROOT) -> list[pathlib.Path]:
 def iter_frontmatter_targets(root: pathlib.Path = ROOT) -> list[pathlib.Path]:
     targets: list[pathlib.Path] = []
     for rel_dir, pattern in (
-        ("design/architecture", "OpenLumind*.md"),
+        ("design/architecture", "*.md"),
         ("design/decisions", "ADR-*.md"),
         ("design/development", "[0-9][0-9]_*.md"),
         ("design/ops", "*.md"),
