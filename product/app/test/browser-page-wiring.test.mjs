@@ -65,7 +65,27 @@ test("对话链接依赖 browser_page.get，壳必须注册它并返回非空句
   assert.match(arm[1], /"main"\s*:\s*false/,
     "get 返回 main=true：前端 _0x84b452 会把句柄清空，等于没拿到页");
 
-  // 第三层是官方「AI 控制真实浏览器窗口 + 镜像进面板」机制（browser_mirror_start 等），
-  // OpenLumind 没有那个窗口，不补这条无底洞。链接改由 bootstrap 拦截走 opener，见
-  // browser-chat-link-opener.test.mjs。
+  // 嵌入式原生子 WKWebView 接线守卫：确保 browser_pane_tab / browser_pane_tabs /
+  // browser_mirror_{start,stop,input} / embedded_browser_sync_bounds 全部注册并连通，
+  // 防止回退到空 echo stub 导致点击上下文链接停在「运行一个服务来预览你的应用」。
+  for (const cmd of [
+    "browser_pane_tab",
+    "browser_pane_tabs",
+    "browser_mirror_start",
+    "browser_mirror_stop",
+    "browser_mirror_input",
+    "embedded_browser_sync_bounds",
+  ]) {
+    assert.match(handler[1], new RegExp(`\\b${cmd}\\b`), `lib.rs 缺少嵌入式浏览器命令注册: ${cmd}`);
+  }
+  assert.match(
+    compat,
+    /crate::embedded_browser::handle_tab_op/,
+    "openlumind_compat.rs 的 browser_pane_tab 必须委托给 embedded_browser::handle_tab_op，不能退回空 stub",
+  );
+  const parity = codeOnly(readFileSync(join(SRC_TAURI, "browser_parity.rs"), "utf8"));
+  assert.match(parity, /crate::embedded_browser::tabs_snapshot/, "browser_pane_tabs 必须返回 embedded_browser::tabs_snapshot");
+  assert.match(parity, /crate::embedded_browser::on_mirror_start/, "browser_mirror_start 必须委托 embedded_browser::on_mirror_start");
+  assert.match(parity, /crate::embedded_browser::on_mirror_stop/, "browser_mirror_stop 必须委托 embedded_browser::on_mirror_stop");
+  assert.match(parity, /crate::embedded_browser::on_mirror_nav/, "browser_mirror_input 必须转发工具栏导航到 embedded_browser::on_mirror_nav");
 });

@@ -424,7 +424,7 @@ function seed() {
   });
   // download 落的是工作区文件，只读模式同样要挡（和 GENERATOR 同一个理由）。
   defineTool("download", { mutatesWorkspace: true, needsApproval: true, readOnlyModeBlocked: true, readOnlyBlockedVerb: "下载文件到工作区" });
-  // create_project 一直没有声明：它会在用户主目录下真的建出 ~/MrDayOne/<name>，
+  // create_project 一直没有声明：它会在用户主目录下真的建出 ~/OpenLumind/<name>，
   // 并把左侧文件树整个切到那个新目录——只读模式里也能干，"改动前审批"也不弹。
   // 用户原来打开的项目就这么被顶掉，而模式标签一直写着「只读」。
   defineTool("createproject", { mutatesWorkspace: true, needsApproval: true, readOnlyModeBlocked: true, readOnlyBlockedVerb: "新建项目目录" });
@@ -438,11 +438,12 @@ function seed() {
   // 判据和上面每一条一样：策略表只枚举**已登记**的类型，没登记 = 三道门全默认 =
   // 不审批、只读不拦、mutatesWorkspace 恒 false。这批是逐个打开执行分支核出来的。
   //
-  // remember → memory：写 <root>/.mrdayone/memory.md。落在 IDE 自己的目录里，按 worktree
-  //   的先例不弹审批（每记一条弹一次框没法用），但只读模式不许留下持久化写入（saveskill 的先例）。
+  // remember → memory：写 <root>/.openlumind/memory.md（全局记忆写 ~/.openlumind/memory/MEMORY.md）。
+  //   落在 IDE 自己的目录里，按 worktree 的先例不弹审批（每记一条弹一次框没法用），
+  //   但只读模式不许留下持久化写入（saveskill 的先例）。
   defineTool("memory", { readOnlyModeBlocked: true, readOnlyBlockedVerb: "写项目记忆文件" });
   // visual_explain → explain：和 genimage 走同一个 generate_image_chat 后端，把 png 落到
-  //   <root>/.mrdayone-images/。同一个动作，隔壁登记了它没登记。
+  //   <root>/.openlumind-images/。同一个动作，隔壁登记了它没登记。
   defineTool("explain", { ...GENERATOR, readOnlyBlockedVerb: "生成讲解图片并写进工作区" });
   // stop_demo → demostop：把录制结果写成 HTML，路径由模型给（允许绝对路径，create-only）。
   defineTool("demostop", { mutatesWorkspace: true, needsApproval: true, readOnlyModeBlocked: true, readOnlyBlockedVerb: "把演示录像写成文件" });

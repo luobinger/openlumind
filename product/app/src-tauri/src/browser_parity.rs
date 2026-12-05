@@ -130,7 +130,7 @@ pub async fn browser_pane_tabs(on: Option<Value>) -> Result<Value, String> {
             }
         }
     }
-    Ok(json!({ "open": false, "tabs": [] }))
+    Ok(crate::embedded_browser::tabs_snapshot())
 }
 
 /// Perform an explicit user-browser action (e.g. open URL or read active tab metadata)
@@ -191,13 +191,14 @@ pub async fn browser_study_page(url: String, shots: Option<usize>) -> Result<Val
     if is_url_blocked(&trimmed) {
         return Err(format!("站点在禁止访问名单中：{trimmed}"));
     }
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(15))
-        .user_agent("OpenLumind/1.0")
-        .build()
-        .map_err(|e| e.to_string())?;
+    let validated = crate::net_guard::resolve_and_validate(
+        &trimmed,
+        crate::net_guard::EgressPolicy::PublicOnly,
+    )
+    .await?;
+    let client = crate::net_guard::build_pinned_client(&validated, std::time::Duration::from_secs(15))?;
     let resp = client
-        .get(&trimmed)
+        .get(validated.url)
         .send()
         .await
         .map_err(|e| format!("fetch failed: {e}"))?;
@@ -236,40 +237,50 @@ pub async fn browser_study_page(url: String, shots: Option<usize>) -> Result<Val
 
 #[tauri::command(async)]
 pub fn browser_mirror_available(on: Option<Value>) -> bool {
-    on.as_ref()
+    if let Some(port) = on
+        .as_ref()
         .and_then(|v| v.get("port").and_then(Value::as_u64))
-        .map(|p| crate::files::local_port_in_use(p as u16))
-        .unwrap_or(false)
+    {
+        return crate::files::local_port_in_use(port as u16);
+    }
+    true
 }
 
 #[tauri::command(async)]
 pub fn browser_mirror_start(
+    app: tauri::AppHandle,
     on: Option<Value>,
     _width: Option<u32>,
     _height: Option<u32>,
+    _max_width: Option<u32>,
+    _max_height: Option<u32>,
+    _pane: Option<Value>,
     _preset: Option<String>,
 ) -> Result<Value, String> {
     let token = MIRROR_SEQ.fetch_add(1, Ordering::Relaxed);
+    let resp = crate::embedded_browser::on_mirror_start(&app, token)?;
     let target = on
         .as_ref()
         .and_then(|v| v.get("target").and_then(Value::as_str))
+        .or_else(|| resp.get("target").and_then(Value::as_str))
         .unwrap_or("default")
         .to_string();
     if let Ok(mut g) = MIRROR_ACTIVE.lock() {
         *g = Some(MirrorSession {
             token,
-            target: target.clone(),
+            target,
             console_logs: Vec::new(),
         });
     }
-    Ok(json!({ "token": token, "target": target, "active": true }))
+    Ok(resp)
 }
 
 #[tauri::command(async)]
-pub fn browser_mirror_stop() -> Result<bool, String> {
+pub fn browser_mirror_stop(app: tauri::AppHandle) -> Result<bool, String> {
     if let Ok(mut g) = MIRROR_ACTIVE.lock() {
         *g = None;
     }
+    crate::embedded_browser::on_mirror_stop(&app);
     Ok(true)
 }
 
@@ -285,14 +296,25 @@ pub fn browser_mirror_window(token: u64, action: String) -> Result<bool, String>
 }
 
 #[tauri::command(async)]
-pub fn browser_mirror_input(token: u64, input: Value) -> Result<bool, String> {
+pub fn browser_mirror_input(
+    app: tauri::AppHandle,
+    token: u64,
+    input: Value,
+) -> Result<bool, String> {
     let active = MIRROR_ACTIVE
         .lock()
         .ok()
         .and_then(|g| g.as_ref().map(|s| s.token == token))
         .unwrap_or(false);
-    let _ = input;
-    Ok(active)
+    if !active {
+        return Ok(false);
+    }
+    if input.get("kind").and_then(Value::as_str) == Some("nav") {
+        if let Some(act) = input.get("action").and_then(Value::as_str) {
+            return crate::embedded_browser::on_mirror_nav(&app, act);
+        }
+    }
+    Ok(true)
 }
 
 #[tauri::command(async)]

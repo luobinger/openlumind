@@ -10,7 +10,7 @@
 //! legitimate agent use and are the classic SSRF target.
 
 use std::collections::HashMap;
-use std::net::{IpAddr, ToSocketAddrs};
+use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -20,7 +20,6 @@ use tokio::io::AsyncWriteExt;
 
 const MAX_BODY: usize = 5 * 1024 * 1024; // cap on the response body we buffer
 const MAX_DOWNLOAD: usize = 200 * 1024 * 1024; // cap on a downloaded file
-const DNS_RESOLUTION_TIMEOUT: Duration = Duration::from_secs(5);
 // Generated images are sent back through IPC as data URLs. Keep their raw size
 // aligned with the file-to-data-URL tool rather than allowing a 200 MiB image to
 // turn into a roughly 267 MiB renderer payload.
@@ -44,56 +43,19 @@ pub struct HttpResponse {
     body_encoding: String,
 }
 
-/// Block only the SSRF-only targets (link-local / cloud-metadata, multicast,
-/// broadcast, unspecified). Loopback + private are allowed on purpose so the
-/// agent can hit its own dev server and LAN services.
+/// Block SSRF targets (cloud metadata, link-local, multicast, broadcast, unspecified,
+/// and non-loopback RFC 1918 private LAN). Loopback (`127/8`, `::1`) is allowed only for
+/// `http_request` so the agent can test local dev servers.
 fn addr_blocked(ip: IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(v4) => {
-            v4.is_link_local() || v4.is_broadcast() || v4.is_multicast() || v4.is_unspecified()
-        }
-        IpAddr::V6(v6) => {
-            if let Some(v4) = v6.to_ipv4_mapped() {
-                return addr_blocked(IpAddr::V4(v4));
-            }
-            let s = v6.segments();
-            v6.is_multicast() || v6.is_unspecified() || (s[0] & 0xffc0) == 0xfe80
-        }
-    }
+    crate::net_guard::ip_blocked(ip, crate::net_guard::EgressPolicy::AllowLoopback)
 }
 
-/// Validate a URL for both tools: http/https only, host resolvable, and no
-/// resolved address is a blocked (link-local/metadata) one.
+/// Validate a URL for `http_request` (allows loopback for local dev servers; blocks LAN & metadata)
+/// and return resolved addresses for IP pinning.
 async fn validate(url: &str) -> Result<reqwest::Url, String> {
-    let parsed = reqwest::Url::parse(url.trim()).map_err(|_| "无效的 URL".to_string())?;
-    match parsed.scheme() {
-        "http" | "https" => {}
-        _ => return Err("只允许 http/https 链接".into()),
-    }
-    let host = parsed.host_str().ok_or("URL 缺少主机名")?.to_string();
-    let port = parsed.port_or_known_default().unwrap_or(80);
-    // `ToSocketAddrs` uses the platform's blocking resolver. Running it directly
-    // in a Tauri async command can pin a runtime worker behind a stalled DNS
-    // lookup, so isolate it and put an IPC-visible deadline around the wait.
-    let lookup = tauri::async_runtime::spawn_blocking(move || {
-        (host.as_str(), port)
-            .to_socket_addrs()
-            .map(|addrs| addrs.collect::<Vec<_>>())
-            .map_err(|error| format!("DNS 解析失败: {error}"))
-    });
-    let lookup = tokio::time::timeout(DNS_RESOLUTION_TIMEOUT, lookup)
+    crate::net_guard::resolve_and_validate(url, crate::net_guard::EgressPolicy::AllowLoopback)
         .await
-        .map_err(|_| format!("DNS 解析超时（{} 秒）", DNS_RESOLUTION_TIMEOUT.as_secs()))?;
-    let addrs = lookup.map_err(|error| format!("DNS 解析任务失败: {error}"))??;
-    if addrs.is_empty() {
-        return Err("无法解析主机".into());
-    }
-    for a in &addrs {
-        if addr_blocked(a.ip()) {
-            return Err("拒绝访问链路本地/云元数据地址(如 169.254.169.254)".into());
-        }
-    }
-    Ok(parsed)
+        .map(|t| t.url)
 }
 
 async fn response_bytes_limited(
@@ -344,22 +306,22 @@ pub async fn http_request(
     body: Option<String>,
     timeout_secs: Option<u64>,
 ) -> Result<HttpResponse, String> {
-    let parsed = validate(&url).await?;
+    let target = crate::net_guard::resolve_and_validate(
+        &url,
+        crate::net_guard::EgressPolicy::AllowLoopback,
+    )
+    .await?;
     let m = method.trim().to_uppercase();
     let method = reqwest::Method::from_bytes(m.as_bytes())
         .map_err(|_| format!("不支持的 HTTP 方法: {m}"))?;
     let to = timeout_secs.unwrap_or(30).clamp(1, 120);
 
-    let client = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .timeout(Duration::from_secs(to))
-        .build()
-        .map_err(|e| e.to_string())?;
+    let client = crate::net_guard::build_pinned_client(&target, Duration::from_secs(to))?;
 
-    let request_url = parsed.clone();
+    let request_url = target.url.clone();
     let mut req = client
-        .request(method, parsed)
-        .header(reqwest::header::USER_AGENT, "Michael-IDE-Agent/1.0");
+        .request(method, target.url)
+        .header(reqwest::header::USER_AGENT, "OpenLumind-Agent/1.0");
     if let Some(hs) = headers {
         for (k, v) in hs {
             req = req.header(k, v);
@@ -467,20 +429,20 @@ fn resolve_download_target(root: &str, dest: &str) -> Result<std::path::PathBuf,
 /// `root` (or absolute) and MUST stay inside `root`. Bounded to 200 MB.
 #[tauri::command]
 pub async fn download_file(root: String, url: String, dest: String) -> Result<String, String> {
-    let parsed = validate(&url).await?;
+    let validated = crate::net_guard::resolve_and_validate(
+        &url,
+        crate::net_guard::EgressPolicy::PublicOnly,
+    )
+    .await?;
 
     let target = resolve_download_target(&root, &dest)?;
 
     refuse_existing_download_target(&target)?;
 
-    let client = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .timeout(Duration::from_secs(120))
-        .build()
-        .map_err(|e| e.to_string())?;
+    let client = crate::net_guard::build_pinned_client(&validated, Duration::from_secs(120))?;
     let resp = client
-        .get(parsed)
-        .header(reqwest::header::USER_AGENT, "Michael-IDE-Agent/1.0")
+        .get(validated.url)
+        .header(reqwest::header::USER_AGENT, "OpenLumind-Agent/1.0")
         .send()
         .await
         .map_err(|e| e.to_string())?;
@@ -516,13 +478,16 @@ pub async fn generate_image_chat(
         return Err("缺少图像模型名".into());
     }
     let b = base_url.trim().trim_end_matches('/');
-    if !(b.starts_with("http://") || b.starts_with("https://")) {
-        return Err("图像模型 base_url 无效".into());
-    }
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(180))
-        .build()
-        .map_err(|e| e.to_string())?;
+    let validated = crate::net_guard::resolve_and_validate(
+        b,
+        crate::net_guard::EgressPolicy::AllowLoopback,
+    )
+    .await
+    .map_err(|e| format!("图像模型 base_url 被安全策略拒绝: {e}"))?;
+    let client = crate::net_guard::build_pinned_client(
+        &validated,
+        Duration::from_secs(180),
+    )?;
 
     let size_str = image_size_for_model(&model, width, height);
 

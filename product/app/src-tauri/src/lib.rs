@@ -42,9 +42,11 @@ mod lint;
 mod lsp;
 mod marketplace;
 mod mcp;
+mod embedded_browser;
 mod media_tools;
 mod mse;
 mod net;
+mod net_guard;
 mod office_xlsx;
 mod openlumind_ext;
 mod openlumind_ext2;
@@ -819,6 +821,7 @@ pub fn run() {
             browser_parity::browser_firefox_act,
             browser_parity::browser_firefox_close,
             browser_parity::browser_safari_attach,
+            embedded_browser::embedded_browser_sync_bounds,
             // 0.14.31 client parity: Media / Pack / Skills / Preview / Utility
             media_tools::skills_fetch_file,
             media_tools::mdo_pack,
