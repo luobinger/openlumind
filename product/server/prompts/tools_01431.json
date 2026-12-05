@@ -1,0 +1,5615 @@
+[
+  {
+    "type": "function",
+    "function": {
+      "name": "agent_config",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "list",
+              "add",
+              "remove",
+              "disable",
+              "enable"
+            ],
+            "description": ""
+          },
+          "plugin": {
+            "type": "string",
+            "description": ""
+          },
+          "description": {
+            "type": "string",
+            "description": ""
+          },
+          "engineers": {
+            "type": "array",
+            "description": "",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": ""
+                },
+                "description": {
+                  "type": "string",
+                  "description": ""
+                },
+                "prompt": {
+                  "type": "string",
+                  "description": ""
+                },
+                "tools": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": ""
+                },
+                "model": {
+                  "type": "string",
+                  "description": ""
+                },
+                "max_turns": {
+                  "type": "integer",
+                  "description": ""
+                }
+              },
+              "required": [
+                "name",
+                "description",
+                "prompt"
+              ]
+            }
+          },
+          "hooks": {
+            "type": "array",
+            "description": "",
+            "items": {
+              "type": "object",
+              "properties": {
+                "event": {
+                  "type": "string",
+                  "enum": [
+                    "PreToolUse",
+                    "PostToolUse",
+                    "PostToolUseFailure",
+                    "PostToolBatch",
+                    "Notification",
+                    "UserPromptSubmit",
+                    "UserPromptExpansion",
+                    "SessionStart",
+                    "SessionEnd",
+                    "Stop",
+                    "StopFailure",
+                    "SubagentStart",
+                    "SubagentStop",
+                    "PreCompact",
+                    "PostCompact",
+                    "PreModelSwitch",
+                    "PostModelSwitch",
+                    "PermissionRequest",
+                    "PermissionDenied",
+                    "Setup",
+                    "TeammateIdle",
+                    "TaskCreated",
+                    "TaskCompleted",
+                    "Elicitation",
+                    "ElicitationResult",
+                    "ConfigChange",
+                    "WorktreeCreate",
+                    "WorktreeRemove",
+                    "InstructionsLoaded",
+                    "CwdChanged",
+                    "FileChanged",
+                    "DirectoryAdded",
+                    "MessageDisplay"
+                  ],
+                  "description": ""
+                },
+                "matcher": {
+                  "type": "string",
+                  "description": ""
+                },
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "command",
+                    "prompt",
+                    "agent"
+                  ],
+                  "description": ""
+                },
+                "command": {
+                  "type": "string",
+                  "description": ""
+                },
+                "prompt": {
+                  "type": "string",
+                  "description": ""
+                },
+                "timeout": {
+                  "type": "integer",
+                  "description": ""
+                }
+              },
+              "required": [
+                "event"
+              ]
+            }
+          },
+          "commands": {
+            "type": "array",
+            "description": "",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": ""
+                },
+                "description": {
+                  "type": "string",
+                  "description": ""
+                },
+                "prompt": {
+                  "type": "string",
+                  "description": ""
+                },
+                "argument_hint": {
+                  "type": "string",
+                  "description": ""
+                }
+              },
+              "required": [
+                "name",
+                "prompt"
+              ]
+            }
+          },
+          "key": {
+            "type": "string",
+            "description": ""
+          }
+        },
+        "required": [
+          "action"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "api_keys",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "create",
+              "list",
+              "update",
+              "revoke"
+            ],
+            "description": ""
+          },
+          "name": {
+            "type": "string",
+            "description": ""
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "models",
+                "media",
+                "search",
+                "account",
+                "agent",
+                "sessions"
+              ]
+            },
+            "description": ""
+          },
+          "monthly_cap_yuan": {
+            "type": "number",
+            "minimum": 0,
+            "description": ""
+          },
+          "remove_monthly_cap": {
+            "type": "boolean",
+            "description": ""
+          },
+          "key_id": {
+            "type": "string",
+            "description": ""
+          },
+          "save_to": {
+            "type": "string",
+            "description": ""
+          }
+        },
+        "required": [
+          "action"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "app",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "open",
+              "apps",
+              "windows",
+              "screenshot",
+              "read",
+              "find",
+              "menus",
+              "click",
+              "type",
+              "key",
+              "scroll",
+              "drag",
+              "focus",
+              "perform",
+              "menu",
+              "script",
+              "zoom",
+              "batch",
+              "bring_to_current_space",
+              "login"
+            ],
+            "description": ""
+          },
+          "app": {
+            "type": "string",
+            "description": ""
+          },
+          "file": {
+            "type": "string",
+            "description": ""
+          },
+          "script": {
+            "type": "string",
+            "description": ""
+          },
+          "window_id": {
+            "type": "integer",
+            "description": ""
+          },
+          "coordinate": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": ""
+          },
+          "element_index": {
+            "type": "integer",
+            "minimum": 0,
+            "description": ""
+          },
+          "target": {
+            "type": "string",
+            "enum": [
+              "focused"
+            ],
+            "description": ""
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3,
+            "description": ""
+          },
+          "text": {
+            "type": "string",
+            "description": ""
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "insert",
+              "replace"
+            ],
+            "description": ""
+          },
+          "overwrite_existing": {
+            "type": "boolean",
+            "description": ""
+          },
+          "reenter": {
+            "type": "boolean",
+            "description": ""
+          },
+          "submit": {
+            "type": "boolean",
+            "description": ""
+          },
+          "combo": {
+            "type": "string",
+            "description": ""
+          },
+          "dy": {
+            "type": "number",
+            "description": ""
+          },
+          "path": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 2,
+                  "maxItems": 2
+                }
+              ]
+            },
+            "description": ""
+          },
+          "list": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": ""
+          },
+          "role": {
+            "type": "string",
+            "description": ""
+          },
+          "title_contains": {
+            "type": "string",
+            "description": ""
+          },
+          "op": {
+            "type": "string",
+            "enum": [
+              "press",
+              "confirm",
+              "cancel",
+              "pick",
+              "open",
+              "increment",
+              "decrement",
+              "show_menu",
+              "raise",
+              "toggle",
+              "select",
+              "deselect",
+              "expand",
+              "collapse",
+              "set_value"
+            ],
+            "description": ""
+          },
+          "value": {
+            "description": ""
+          },
+          "max_chars": {
+            "type": "integer",
+            "description": ""
+          },
+          "region": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 4,
+            "maxItems": 4,
+            "description": ""
+          },
+          "scale": {
+            "type": "number",
+            "minimum": 0.1,
+            "maximum": 1,
+            "description": ""
+          },
+          "observe": {
+            "type": "boolean",
+            "description": ""
+          },
+          "actions": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 30,
+            "items": {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "type": "string",
+                  "enum": [
+                    "click",
+                    "type",
+                    "key",
+                    "scroll",
+                    "focus",
+                    "drag",
+                    "perform",
+                    "screenshot",
+                    "zoom"
+                  ]
+                },
+                "coordinate": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 2,
+                  "maxItems": 2
+                },
+                "element_index": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "target": {
+                  "type": "string",
+                  "enum": [
+                    "focused"
+                  ]
+                },
+                "count": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 3
+                },
+                "text": {
+                  "type": "string"
+                },
+                "mode": {
+                  "type": "string",
+                  "enum": [
+                    "insert",
+                    "replace"
+                  ]
+                },
+                "overwrite_existing": {
+                  "type": "boolean"
+                },
+                "combo": {
+                  "type": "string"
+                },
+                "dy": {
+                  "type": "number"
+                },
+                "path": {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "number"
+                        },
+                        "minItems": 2,
+                        "maxItems": 2
+                      }
+                    ]
+                  }
+                },
+                "region": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 4,
+                  "maxItems": 4
+                },
+                "op": {
+                  "type": "string",
+                  "enum": [
+                    "press",
+                    "confirm",
+                    "cancel",
+                    "pick",
+                    "open",
+                    "increment",
+                    "decrement",
+                    "show_menu",
+                    "raise",
+                    "toggle",
+                    "select",
+                    "deselect",
+                    "expand",
+                    "collapse",
+                    "set_value"
+                  ]
+                },
+                "value": {},
+                "scale": {
+                  "type": "number",
+                  "minimum": 0.1,
+                  "maximum": 1
+                }
+              },
+              "required": [
+                "action"
+              ]
+            },
+            "description": ""
+          }
+        },
+        "required": [
+          "action"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "ask_user",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "questions": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 4,
+            "description": "",
+            "items": {
+              "type": "object",
+              "properties": {
+                "question": {
+                  "type": "string",
+                  "description": ""
+                },
+                "header": {
+                  "type": "string",
+                  "description": ""
+                },
+                "options": {
+                  "type": "array",
+                  "minItems": 2,
+                  "maxItems": 4,
+                  "description": "",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "label": {
+                        "type": "string",
+                        "description": ""
+                      },
+                      "description": {
+                        "type": "string",
+                        "description": ""
+                      },
+                      "preview": {
+                        "type": "string",
+                        "description": ""
+                      }
+                    },
+                    "required": [
+                      "label",
+                      "description"
+                    ]
+                  }
+                },
+                "multiSelect": {
+                  "type": "boolean",
+                  "default": false,
+                  "description": ""
+                }
+              },
+              "required": [
+                "question",
+                "header",
+                "options",
+                "multiSelect"
+              ]
+            }
+          },
+          "watch": {
+            "type": "object",
+            "description": "",
+            "properties": {
+              "on": {
+                "type": "integer",
+                "description": ""
+              },
+              "app": {
+                "type": "string",
+                "description": ""
+              },
+              "url": {
+                "type": "string",
+                "description": ""
+              },
+              "leave": {
+                "type": "string",
+                "description": ""
+              },
+              "text": {
+                "type": "string",
+                "description": ""
+              },
+              "gone": {
+                "type": "string",
+                "description": ""
+              },
+              "command": {
+                "type": "string",
+                "description": ""
+              }
+            }
+          }
+        },
+        "required": []
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "bash",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "about": {
+            "type": "string",
+            "description": "One sentence shown to the user: what this call is for."
+          },
+          "command": {
+            "type": "string"
+          },
+          "background": {
+            "type": "boolean",
+            "description": ""
+          },
+          "name": {
+            "type": "string",
+            "description": ""
+          },
+          "purpose": {
+            "type": "string",
+            "enum": [
+              "explore",
+              "verify",
+              "install",
+              "mutate",
+              "scaffold",
+              "run"
+            ],
+            "description": ""
+          },
+          "timeout_secs": {
+            "type": "integer",
+            "description": ""
+          }
+        },
+        "required": [
+          "command"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "browser",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "mytabs",
+              "open",
+              "attach",
+              "navigate",
+              "observe",
+              "viewport",
+              "click",
+              "dblclick",
+              "rightclick",
+              "longpress",
+              "type",
+              "clear",
+              "append",
+              "autofill",
+              "fill",
+              "login",
+              "hover",
+              "drag",
+              "slide",
+              "swipe",
+              "wheel",
+              "toggle",
+              "uncheck",
+              "select",
+              "focus",
+              "blur",
+              "press",
+              "scroll",
+              "wait",
+              "eval",
+              "screenshot",
+              "design",
+              "network",
+              "inspect",
+              "nodes",
+              "read",
+              "find",
+              "assert",
+              "check",
+              "batch",
+              "upload",
+              "cookies",
+              "storage",
+              "close",
+              "task",
+              "back",
+              "forward",
+              "reload",
+              "tab"
+            ],
+            "description": ""
+          },
+          "port": {
+            "type": "integer",
+            "description": ""
+          },
+          "app": {
+            "type": "string",
+            "description": ""
+          },
+          "pid": {
+            "type": "integer",
+            "description": ""
+          },
+          "url": {
+            "type": "string",
+            "description": ""
+          },
+          "width": {
+            "type": "integer",
+            "description": ""
+          },
+          "height": {
+            "type": "integer",
+            "description": ""
+          },
+          "mobile": {
+            "type": "boolean",
+            "description": ""
+          },
+          "device_scale_factor": {
+            "type": "number",
+            "description": ""
+          },
+          "fresh": {
+            "type": "boolean",
+            "description": ""
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "headed",
+              "isolated"
+            ],
+            "description": ""
+          },
+          "force": {
+            "type": "boolean",
+            "description": ""
+          },
+          "paths": {
+            "type": "array",
+            "description": "",
+            "items": {
+              "type": "string"
+            }
+          },
+          "fields": {
+            "type": "object",
+            "description": ""
+          },
+          "submit": {
+            "type": "boolean",
+            "description": ""
+          },
+          "code": {
+            "type": "boolean",
+            "description": ""
+          },
+          "reenter": {
+            "type": "boolean",
+            "description": ""
+          },
+          "submitText": {
+            "type": "string",
+            "description": ""
+          },
+          "steps": {
+            "type": "array",
+            "description": "",
+            "items": {
+              "type": "object"
+            }
+          },
+          "snapshot": {
+            "type": "boolean",
+            "description": ""
+          },
+          "node": {
+            "type": "integer",
+            "description": ""
+          },
+          "index": {
+            "type": "integer",
+            "description": ""
+          },
+          "selector": {
+            "type": "string",
+            "description": ""
+          },
+          "target": {
+            "type": "string",
+            "description": ""
+          },
+          "role": {
+            "type": "string",
+            "description": ""
+          },
+          "text": {
+            "type": "string",
+            "description": ""
+          },
+          "key": {
+            "type": "string",
+            "description": ""
+          },
+          "amount": {
+            "type": "integer",
+            "description": ""
+          },
+          "ms": {
+            "type": "integer",
+            "description": ""
+          },
+          "script": {
+            "type": "string",
+            "description": ""
+          },
+          "goal": {
+            "type": "string",
+            "description": ""
+          },
+          "max_steps": {
+            "type": "integer",
+            "description": ""
+          },
+          "op": {
+            "type": "string",
+            "enum": [
+              "list",
+              "new",
+              "switch",
+              "close"
+            ],
+            "description": ""
+          },
+          "offset": {
+            "type": "integer",
+            "description": ""
+          },
+          "max_chars": {
+            "type": "integer",
+            "description": ""
+          },
+          "pattern": {
+            "type": "string",
+            "description": ""
+          },
+          "limit": {
+            "type": "integer",
+            "description": ""
+          },
+          "tab": {
+            "type": "integer",
+            "description": ""
+          }
+        },
+        "required": []
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "capture",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "computer",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "screenshot",
+              "zoom",
+              "left_click",
+              "right_click",
+              "middle_click",
+              "double_click",
+              "triple_click",
+              "left_click_drag",
+              "mouse_move",
+              "left_mouse_down",
+              "left_mouse_up",
+              "cursor_position",
+              "scroll",
+              "type",
+              "key",
+              "hold_key",
+              "wait",
+              "paste",
+              "window_activate",
+              "clipboard_get",
+              "clipboard_set",
+              "wait_for",
+              "screen_displays",
+              "batch",
+              "remember",
+              "routine"
+            ],
+            "description": ""
+          },
+          "coordinate": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": ""
+          },
+          "start_coordinate": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": ""
+          },
+          "text": {
+            "type": "string",
+            "description": ""
+          },
+          "scroll_direction": {
+            "type": "string",
+            "enum": [
+              "up",
+              "down",
+              "left",
+              "right"
+            ]
+          },
+          "scroll_amount": {
+            "type": "integer",
+            "description": ""
+          },
+          "duration": {
+            "type": "number",
+            "minimum": 0,
+            "description": ""
+          },
+          "region": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 4,
+            "maxItems": 4,
+            "description": ""
+          },
+          "repeat": {
+            "type": "integer",
+            "description": ""
+          },
+          "title": {
+            "type": "string",
+            "description": ""
+          },
+          "pid": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647,
+            "description": ""
+          },
+          "role": {
+            "type": "string",
+            "description": ""
+          },
+          "id": {
+            "type": "string",
+            "description": ""
+          },
+          "interval_ms": {
+            "type": "integer",
+            "minimum": 50,
+            "maximum": 5000,
+            "description": ""
+          },
+          "observe": {
+            "type": "boolean",
+            "description": ""
+          },
+          "gone": {
+            "type": "boolean",
+            "description": ""
+          },
+          "display_id": {
+            "type": "integer",
+            "minimum": 0,
+            "description": ""
+          },
+          "max_age_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 300000,
+            "description": ""
+          },
+          "expect": {
+            "type": "object",
+            "description": "",
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "role": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "gone": {
+                "type": "boolean"
+              },
+              "pid": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "title": {
+                "type": "string"
+              },
+              "duration": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 30
+              }
+            },
+            "additionalProperties": false
+          },
+          "max_side": {
+            "type": "integer",
+            "description": ""
+          },
+          "actions": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 50,
+            "items": {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "type": "string",
+                  "enum": [
+                    "screenshot",
+                    "zoom",
+                    "left_click",
+                    "right_click",
+                    "middle_click",
+                    "double_click",
+                    "triple_click",
+                    "left_click_drag",
+                    "mouse_move",
+                    "left_mouse_down",
+                    "left_mouse_up",
+                    "cursor_position",
+                    "scroll",
+                    "type",
+                    "key",
+                    "hold_key",
+                    "wait",
+                    "paste",
+                    "window_activate"
+                  ]
+                },
+                "title": {
+                  "type": "string"
+                },
+                "coordinate": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 2,
+                  "maxItems": 2
+                },
+                "start_coordinate": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 2,
+                  "maxItems": 2
+                },
+                "text": {
+                  "type": "string"
+                },
+                "scroll_direction": {
+                  "type": "string",
+                  "enum": [
+                    "up",
+                    "down",
+                    "left",
+                    "right"
+                  ]
+                },
+                "scroll_amount": {
+                  "type": "integer"
+                },
+                "duration": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "region": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 4,
+                  "maxItems": 4
+                },
+                "repeat": {
+                  "type": "integer"
+                },
+                "max_side": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "action"
+              ]
+            },
+            "description": ""
+          },
+          "images": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 4,
+              "maxItems": 4
+            },
+            "description": ""
+          },
+          "rules": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 30,
+            "items": {
+              "type": "object",
+              "properties": {
+                "when": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "image": {
+                          "type": "string"
+                        },
+                        "gone": {
+                          "type": "boolean"
+                        },
+                        "within": {
+                          "type": "array",
+                          "items": {
+                            "type": "number"
+                          },
+                          "minItems": 4,
+                          "maxItems": 4
+                        },
+                        "score": {
+                          "type": "number",
+                          "minimum": 0.5,
+                          "maximum": 0.999
+                        },
+                        "color_tolerance": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 255
+                        },
+                        "pixel": {
+                          "type": "array",
+                          "items": {
+                            "type": "number"
+                          },
+                          "minItems": 2,
+                          "maxItems": 2
+                        },
+                        "color": {
+                          "type": "string"
+                        },
+                        "tolerance": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 255
+                        }
+                      }
+                    },
+                    {
+                      "type": "array",
+                      "minItems": 1,
+                      "maxItems": 6,
+                      "items": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "object"
+                          }
+                        ]
+                      }
+                    }
+                  ],
+                  "description": ""
+                },
+                "do": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "click",
+                        "stop"
+                      ]
+                    },
+                    {
+                      "type": "array",
+                      "minItems": 1,
+                      "maxItems": 20,
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "action": {
+                            "type": "string",
+                            "enum": [
+                              "left_click",
+                              "right_click",
+                              "middle_click",
+                              "double_click",
+                              "triple_click",
+                              "mouse_move",
+                              "scroll",
+                              "left_click_drag",
+                              "left_mouse_down",
+                              "left_mouse_up",
+                              "key",
+                              "hold_key",
+                              "type",
+                              "paste",
+                              "wait"
+                            ]
+                          },
+                          "coordinate": {
+                            "type": "array",
+                            "items": {
+                              "type": "number"
+                            },
+                            "minItems": 2,
+                            "maxItems": 2
+                          },
+                          "start_coordinate": {
+                            "type": "array",
+                            "items": {
+                              "type": "number"
+                            },
+                            "minItems": 2,
+                            "maxItems": 2
+                          },
+                          "offset": {
+                            "type": "array",
+                            "items": {
+                              "type": "number"
+                            },
+                            "minItems": 2,
+                            "maxItems": 2
+                          },
+                          "text": {
+                            "type": "string"
+                          },
+                          "scroll_direction": {
+                            "type": "string",
+                            "enum": [
+                              "up",
+                              "down",
+                              "left",
+                              "right"
+                            ]
+                          },
+                          "scroll_amount": {
+                            "type": "integer"
+                          },
+                          "duration": {
+                            "type": "number",
+                            "minimum": 0
+                          },
+                          "repeat": {
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "action"
+                        ]
+                      }
+                    }
+                  ],
+                  "description": ""
+                },
+                "label": {
+                  "type": "string"
+                },
+                "times": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "stop_after": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "cooldown": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "when",
+                "do"
+              ]
+            },
+            "description": ""
+          },
+          "max_minutes": {
+            "type": "number",
+            "minimum": 0.1,
+            "maximum": 480,
+            "description": ""
+          },
+          "idle_seconds": {
+            "type": "number",
+            "minimum": 3,
+            "maximum": 1800,
+            "description": ""
+          },
+          "settle_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000,
+            "description": ""
+          }
+        },
+        "required": [
+          "action"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "create_project",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "db_query",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "driver": {
+            "type": "string",
+            "enum": [
+              "mysql",
+              "mariadb",
+              "postgres",
+              "sqlite",
+              "mssql",
+              "mongodb",
+              "redis",
+              "clickhouse",
+              "elastic"
+            ],
+            "description": ""
+          },
+          "url": {
+            "type": "string",
+            "description": ""
+          },
+          "query": {
+            "type": "string",
+            "description": ""
+          },
+          "limit": {
+            "type": "integer",
+            "description": ""
+          }
+        },
+        "required": [
+          "driver",
+          "url",
+          "query"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "debug_control",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "status",
+              "await_stop",
+              "evaluate",
+              "continue",
+              "set_breakpoints",
+              "clear_breakpoints",
+              "step",
+              "pause",
+              "variables"
+            ],
+            "description": ""
+          },
+          "expression": {
+            "type": "string",
+            "description": ""
+          },
+          "timeout_ms": {
+            "type": "integer",
+            "minimum": 1000,
+            "maximum": 300000,
+            "description": ""
+          },
+          "path": {
+            "type": "string",
+            "description": ""
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": ""
+          },
+          "condition": {
+            "type": "string",
+            "description": ""
+          },
+          "replace": {
+            "type": "boolean",
+            "description": ""
+          },
+          "granularity": {
+            "type": "string",
+            "enum": [
+              "over",
+              "into",
+              "out"
+            ],
+            "description": ""
+          },
+          "frame": {
+            "type": "integer",
+            "minimum": 0,
+            "description": ""
+          }
+        },
+        "required": [
+          "action"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "design",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "developer_community_search",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "description": ""
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "all",
+              "code",
+              "forums",
+              "chinese",
+              "articles"
+            ],
+            "description": ""
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "github",
+                "github_discussions",
+                "github_trending",
+                "stackoverflow",
+                "hackernews",
+                "devto",
+                "juejin",
+                "v2ex",
+                "segmentfault",
+                "rust_users",
+                "python_discussions",
+                "swift_forums",
+                "kotlin_discussions",
+                "gitlab",
+                "gitee",
+                "codeberg",
+                "sourcegraph",
+                "infoq"
+              ]
+            },
+            "description": ""
+          },
+          "max_per_source": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5,
+            "description": ""
+          }
+        },
+        "required": [
+          "query"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "devices",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "list",
+              "status",
+              "run",
+              "task",
+              "task_status",
+              "task_stop",
+              "pull",
+              "push",
+              "projects",
+              "sync",
+              "fetch",
+              "handoff",
+              "collect",
+              "activity",
+              "wake",
+              "copy_setup",
+              "inventory"
+            ],
+            "description": ""
+          },
+          "device": {
+            "type": "string",
+            "description": ""
+          },
+          "what": {
+            "type": "string",
+            "enum": [
+              "overview",
+              "processes",
+              "ports",
+              "devices",
+              "software",
+              "network"
+            ],
+            "description": ""
+          },
+          "tool": {
+            "type": "string",
+            "description": ""
+          },
+          "args": {
+            "type": "object",
+            "description": ""
+          },
+          "root": {
+            "type": "string",
+            "description": ""
+          },
+          "text": {
+            "type": "string",
+            "description": ""
+          },
+          "title": {
+            "type": "string",
+            "description": ""
+          },
+          "folder": {
+            "type": "string",
+            "description": ""
+          },
+          "project": {
+            "type": "string",
+            "description": ""
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "to",
+              "from"
+            ],
+            "description": ""
+          },
+          "parts": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "memory",
+                "rules",
+                "skills"
+              ]
+            },
+            "description": ""
+          },
+          "allow_public": {
+            "type": "boolean",
+            "description": ""
+          },
+          "continue": {
+            "type": "boolean",
+            "description": ""
+          },
+          "without_project": {
+            "type": "boolean",
+            "description": ""
+          },
+          "task": {
+            "type": "string",
+            "description": ""
+          },
+          "after": {
+            "type": "number",
+            "description": ""
+          },
+          "wait": {
+            "type": "number",
+            "description": ""
+          },
+          "path": {
+            "type": "string",
+            "description": ""
+          },
+          "to": {
+            "type": "string",
+            "description": ""
+          }
+        },
+        "required": []
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "download_file",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": ""
+          },
+          "dest": {
+            "type": "string",
+            "description": ""
+          },
+          "unpack": {
+            "type": "boolean",
+            "description": ""
+          }
+        },
+        "required": [
+          "url",
+          "dest"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "edit_file",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "about": {
+            "type": "string",
+            "description": "One sentence shown to the user: what this call is for."
+          },
+          "path": {
+            "type": "string",
+            "description": ""
+          },
+          "old_string": {
+            "type": "string",
+            "description": ""
+          },
+          "new_string": {
+            "type": "string"
+          },
+          "replace_all": {
+            "type": "boolean",
+            "description": ""
+          }
+        },
+        "required": [
+          "path",
+          "old_string",
+          "new_string"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "enter_plan_mode",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "enter_worktree",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": ""
+          },
+          "path": {
+            "type": "string",
+            "description": ""
+          }
+        },
+        "required": []
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "exit_ask_mode",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "summary": {
+            "type": "string",
+            "description": ""
+          }
+        },
+        "required": [
+          "summary"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "exit_plan_mode",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "summary": {
+            "type": "string",
+            "description": ""
+          }
+        }
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "exit_worktree",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "keep",
+              "remove"
+            ],
+            "description": ""
+          },
+          "discard_changes": {
+            "type": "boolean",
+            "description": ""
+          }
+        },
+        "required": [
+          "action"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "find_files",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "about": {
+            "type": "string",
+            "description": "One sentence shown to the user: what this call is for."
+          },
+          "pattern": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer",
+            "description": ""
+          }
+        },
+        "required": [
+          "pattern"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "find_symbol",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": ""
+          },
+          "kind": {
+            "type": "string",
+            "description": ""
+          },
+          "limit": {
+            "type": "integer",
+            "description": ""
+          }
+        },
+        "required": [
+          "name"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "fs",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "generate",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "gh",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "git",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "hand_off_to_session",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": ""
+          },
+          "remaining_plan": {
+            "type": "string",
+            "description": ""
+          }
+        },
+        "required": [
+          "title",
+          "remaining_plan"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "http_request",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "method": {
+            "type": "string",
+            "description": ""
+          },
+          "url": {
+            "type": "string",
+            "description": ""
+          },
+          "headers": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "cookie": {
+            "type": "string",
+            "description": ""
+          },
+          "cookies": {
+            "description": "",
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              }
+            ]
+          },
+          "session": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "browser",
+              "none"
+            ],
+            "description": ""
+          },
+          "body": {
+            "description": ""
+          },
+          "timeout_secs": {
+            "type": "integer",
+            "description": ""
+          }
+        },
+        "required": [
+          "url"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "knowledge_search",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": ""
+          },
+          "domain": {
+            "type": "string",
+            "description": ""
+          },
+          "top_k": {
+            "type": "integer",
+            "description": ""
+          }
+        },
+        "required": [
+          "query"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "list_agents",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "list_dir",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "about": {
+            "type": "string",
+            "description": "One sentence shown to the user: what this call is for."
+          },
+          "path": {
+            "type": "string",
+            "description": ""
+          },
+          "depth": {
+            "type": "integer",
+            "description": ""
+          }
+        },
+        "required": [
+          "path"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "live",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "load_guide",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": ""
+          }
+        },
+        "required": [
+          "id"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "lookup",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "lsp",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "machine",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "overview",
+              "processes",
+              "ports",
+              "devices",
+              "software",
+              "network"
+            ],
+            "description": ""
+          }
+        },
+        "required": []
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "mark_chapter",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": ""
+          },
+          "summary": {
+            "type": "string",
+            "description": ""
+          }
+        },
+        "required": []
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "mcp_server",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "list",
+              "search",
+              "add",
+              "remove",
+              "enable",
+              "disable"
+            ],
+            "description": ""
+          },
+          "query": {
+            "type": "string",
+            "description": ""
+          },
+          "name": {
+            "type": "string",
+            "description": ""
+          },
+          "command": {
+            "type": "string",
+            "description": ""
+          },
+          "args": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": ""
+          },
+          "env": {
+            "type": "object",
+            "description": ""
+          },
+          "url": {
+            "type": "string",
+            "description": ""
+          },
+          "why": {
+            "type": "string",
+            "description": ""
+          }
+        },
+        "required": [
+          "action",
+          "why"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "mobile",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "devices",
+              "boot",
+              "pair",
+              "install",
+              "launch",
+              "screenshot",
+              "find",
+              "wait_for",
+              "tap",
+              "swipe",
+              "type",
+              "key",
+              "logs",
+              "open_url",
+              "shutdown",
+              "batch",
+              "album"
+            ],
+            "description": ""
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "browser",
+              "screen"
+            ],
+            "description": ""
+          },
+          "platform": {
+            "type": "string",
+            "enum": [
+              "android",
+              "ios"
+            ],
+            "description": ""
+          },
+          "device": {
+            "type": "string",
+            "description": ""
+          },
+          "avd": {
+            "type": "string",
+            "description": ""
+          },
+          "timeout": {
+            "type": "integer",
+            "minimum": 30,
+            "maximum": 600,
+            "description": ""
+          },
+          "address": {
+            "type": "string",
+            "description": ""
+          },
+          "code": {
+            "type": "string",
+            "description": ""
+          },
+          "connect_address": {
+            "type": "string",
+            "description": ""
+          },
+          "apk": {
+            "type": "string",
+            "description": ""
+          },
+          "app": {
+            "type": "string",
+            "description": ""
+          },
+          "package": {
+            "type": "string",
+            "description": ""
+          },
+          "activity": {
+            "type": "string",
+            "description": ""
+          },
+          "restart": {
+            "type": "boolean",
+            "description": ""
+          },
+          "url": {
+            "type": "string",
+            "description": ""
+          },
+          "coordinate": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": ""
+          },
+          "element_index": {
+            "type": "integer",
+            "minimum": 1,
+            "description": ""
+          },
+          "duration_ms": {
+            "type": "integer",
+            "minimum": 50,
+            "maximum": 10000,
+            "description": ""
+          },
+          "path": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": ""
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "up",
+              "down",
+              "left",
+              "right"
+            ],
+            "description": ""
+          },
+          "text": {
+            "type": "string",
+            "description": ""
+          },
+          "combo": {
+            "type": "string",
+            "description": ""
+          },
+          "repeat": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": ""
+          },
+          "duration": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 30,
+            "description": ""
+          },
+          "gone": {
+            "type": "boolean",
+            "description": ""
+          },
+          "observe": {
+            "type": "boolean",
+            "description": ""
+          },
+          "role": {
+            "type": "string",
+            "description": ""
+          },
+          "title_contains": {
+            "type": "string",
+            "description": ""
+          },
+          "resource_id": {
+            "type": "string",
+            "description": ""
+          },
+          "scale": {
+            "type": "number",
+            "minimum": 0.1,
+            "maximum": 1,
+            "description": ""
+          },
+          "level": {
+            "type": "string",
+            "enum": [
+              "V",
+              "D",
+              "I",
+              "W",
+              "E",
+              "F"
+            ],
+            "description": ""
+          },
+          "lines": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000,
+            "description": ""
+          },
+          "contains": {
+            "type": "string",
+            "description": ""
+          },
+          "buffer": {
+            "type": "string",
+            "enum": [
+              "main",
+              "crash"
+            ],
+            "description": ""
+          },
+          "actions": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 30,
+            "items": {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "type": "string",
+                  "enum": [
+                    "tap",
+                    "swipe",
+                    "type",
+                    "key",
+                    "wait",
+                    "wait_for",
+                    "screenshot",
+                    "find",
+                    "launch",
+                    "open_url",
+                    "logs"
+                  ]
+                },
+                "coordinate": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 2,
+                  "maxItems": 2
+                },
+                "element_index": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "duration_ms": {
+                  "type": "integer",
+                  "minimum": 50,
+                  "maximum": 10000
+                },
+                "path": {
+                  "type": "array",
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 2,
+                    "maxItems": 2
+                  },
+                  "minItems": 2,
+                  "maxItems": 2
+                },
+                "direction": {
+                  "type": "string",
+                  "enum": [
+                    "up",
+                    "down",
+                    "left",
+                    "right"
+                  ]
+                },
+                "text": {
+                  "type": "string"
+                },
+                "combo": {
+                  "type": "string"
+                },
+                "repeat": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100
+                },
+                "duration": {
+                  "type": "number",
+                  "minimum": 0.1,
+                  "maximum": 30
+                },
+                "gone": {
+                  "type": "boolean"
+                },
+                "package": {
+                  "type": "string"
+                },
+                "activity": {
+                  "type": "string"
+                },
+                "restart": {
+                  "type": "boolean"
+                },
+                "url": {
+                  "type": "string"
+                },
+                "scale": {
+                  "type": "number",
+                  "minimum": 0.1,
+                  "maximum": 1
+                },
+                "role": {
+                  "type": "string"
+                },
+                "title_contains": {
+                  "type": "string"
+                },
+                "resource_id": {
+                  "type": "string"
+                },
+                "level": {
+                  "type": "string",
+                  "enum": [
+                    "V",
+                    "D",
+                    "I",
+                    "W",
+                    "E",
+                    "F"
+                  ]
+                },
+                "lines": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1000
+                },
+                "contains": {
+                  "type": "string"
+                },
+                "buffer": {
+                  "type": "string",
+                  "enum": [
+                    "main",
+                    "crash"
+                  ]
+                }
+              },
+              "required": [
+                "action"
+              ]
+            },
+            "description": ""
+          }
+        },
+        "required": [
+          "action"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "multi_edit",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "about": {
+            "type": "string",
+            "description": "One sentence shown to the user: what this call is for."
+          },
+          "path": {
+            "type": "string",
+            "description": ""
+          },
+          "edits": {
+            "type": "array",
+            "description": "",
+            "items": {
+              "type": "object",
+              "properties": {
+                "old_string": {
+                  "type": "string"
+                },
+                "new_string": {
+                  "type": "string"
+                },
+                "replace_all": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "old_string",
+                "new_string"
+              ]
+            }
+          }
+        },
+        "required": [
+          "path",
+          "edits"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "notebook_edit",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "notebook_path": {
+            "type": "string",
+            "description": ""
+          },
+          "cell_id": {
+            "type": "string",
+            "description": ""
+          },
+          "cell_index": {
+            "type": "integer",
+            "minimum": 0,
+            "description": ""
+          },
+          "new_source": {
+            "type": "string",
+            "description": ""
+          },
+          "cell_type": {
+            "type": "string",
+            "enum": [
+              "code",
+              "markdown"
+            ],
+            "description": ""
+          },
+          "edit_mode": {
+            "type": "string",
+            "enum": [
+              "replace",
+              "insert",
+              "delete"
+            ],
+            "description": ""
+          }
+        },
+        "required": []
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "package_search",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": ""
+          },
+          "ecosystem": {
+            "type": "string",
+            "enum": [
+              "npm",
+              "pypi",
+              "crates",
+              "huggingface",
+              "dart",
+              "conda",
+              "cocoapods",
+              "hex",
+              "maven",
+              "nuget",
+              "packagist",
+              "rubygems",
+              "homebrew",
+              "dockerhub",
+              "cdnjs"
+            ],
+            "description": ""
+          },
+          "max_results": {
+            "type": "integer",
+            "description": ""
+          }
+        },
+        "required": [
+          "query"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "package_source",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "package": {
+            "type": "string",
+            "description": ""
+          },
+          "symbol": {
+            "type": "string",
+            "description": ""
+          },
+          "root": {
+            "type": "string",
+            "description": ""
+          }
+        },
+        "required": [
+          "package"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "plugin",
+      "description": "Build and manage the user's plugins, all listed in Settings > 插件. A plugin is one folder ~/.mrdayone/assemblies/<id>/ (package.json is its definition, next to its panel HTML and scripts) holding up to five parts: tools the AI can call (part=tools: HTTP APIs, local knowledge folders, a reusable workflow, MCP servers), panels (part=panel), timers (part=timer), click bindings on a component the user selected (action=bind) and changes to the IDE's own parts (action=override). Give every part of one feature the same id so they stay one plugin; a second panel, timer or click binding in it uses id=<plugin>:<name> (e.g. fxrate:status), and bind puts a new click binding into the plugin whose tool it calls (give id=<plugin> to choose another). The user may edit the folder directly, so look first: action=list shows every plugin with each part's id and revision; action=inspect with id returns all its definitions. Do not read or write the current workspace for plugin work: adapters, scripts and panels go into the plugin's folder through this tool's files/read_file/write_file/append_file/remove_file. Distinguish doing a task once from installing a capability. HTTP and knowledge tools register immediately; a workflow returns reusable instructions; mcpServers registers MCP adapters. Panels: built-in blocks (text/metric/table/form/action) cover common controls; custom blocks run your HTML/CSS/JS in an isolated frame that already carries the IDE theme, styles and the ide.* API (see blocks.html). Saving a panel test-runs its read-only bindings the way the panel calls them and returns a screenshot of it rendered with that data; look at it before telling the user it is done. The IDE's own parts are editable too: action=parts lists their stable names (composer.send, chat.header, statusbar …), current interface changes and IDE commands; action=override hides, relabels, restyles or moves parts (or a component the user selected); surface=part places a panel right beside or inside a part. Bindings may call IDE commands (ide__<id>, from action=parts) on user clicks. Timers: once_at for one time, every_minutes for an interval, daily_at (+ days) for fixed clock times such as every weekday at 18:00; steps run ordered tool calls with conditions, binding+condition+notification is a conditional reminder, and open-ended future agent work belongs to schedule. Timers run while the IDE is running; nothing wakes the computer. Infer scope (global or project) from the user's description; ask_user for unclear goals, targets, credentials or times. Use ${ENV_NAME} for credentials. Plugins that came with the project (<project>/.mrdayone/assemblies/) are read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "list",
+              "inspect",
+              "save",
+              "check",
+              "enable",
+              "disable",
+              "remove",
+              "reset",
+              "surfaces",
+              "parts",
+              "override",
+              "bindings",
+              "bind",
+              "unbind",
+              "files",
+              "read_file",
+              "write_file",
+              "append_file",
+              "remove_file"
+            ],
+            "description": "list / inspect look (without part they cover whole plugins). save stores one part: part=tools the manifest, part=panel the complete interface blocks, part=timer the schedule and steps. check tests a tools part's dependencies and connections, not the business result. enable / disable / remove / reset act on one part (give part and expected_revision); remove and reset never hard-delete the folder's files. bindings / bind / unbind manage click bindings; parts lists the IDE's own parts, interface changes and IDE commands; override stores the complete list of interface changes for one id (empty overrides with expected_revision removes them); surfaces says where a panel can go. files / read_file inspect the plugin's folder; write_file persists a complete file; append_file adds one chunk to the end (use it when the content is too long for one call: write the head, then append the rest); remove_file deletes only that file. A written file registers nothing by itself: follow with save or bind and verify real execution."
+          },
+          "part": {
+            "type": "string",
+            "enum": [
+              "tools",
+              "panel",
+              "timer"
+            ],
+            "description": "Which part of the plugin: tools (manifest: HTTP tools, knowledge, workflow, MCP servers), panel (blocks, surface), timer (once_at / every_minutes / daily_at, steps, notification). Required for enable, disable, remove and reset, and for save when the fields do not already make it clear. Not used by bind / unbind / bindings / override / parts / surfaces or the file actions; list and inspect without it cover whole plugins."
+          },
+          "path": {
+            "type": "string",
+            "description": "For file actions: relative path inside this plugin's own folder (one folder per plugin id, package.json is its definition), e.g. panel.html or scripts/weather.mjs, or an absolute path previously returned for the same id. Never list_dir/read_file/write_file the current workspace and never invent a home directory. files returns the actual folder; write_file returns the actual absolute path for MCP args or commands."
+          },
+          "content": {
+            "type": "string",
+            "description": "For write_file: complete UTF-8 file contents, up to 2 MiB. An empty string intentionally clears the file. A new file does nothing by itself: follow with the corresponding save/bind action and verify real execution. The result says when a write changed a saved configuration (package.json, or a panel file a panel already uses)."
+          },
+          "icon": {
+            "type": "string",
+            "description": "For save: optional icon for the whole plugin, shown in Settings > 插件. Use the brand of the main service it calls (e.g. github, npm, google, youtube, notion, steam, openai, deepseek), otherwise the closest symbol: calendar, clock, alarm, bell, chart, trend, mail, chat, code, terminal, search, book, image, map, money, cloud, sun, temperature, star, heart, lightning, database, lock, key, user, file, folder, link, git, camera, gift, note, table, idea, home, globe, bug, tool, palette, activity, goal, tasks. Empty string removes it."
+          },
+          "expected_hash": {
+            "type": "string",
+            "description": "For updating/removing existing managed files: hash from read_file. New files omit it. Changed files require rereading; never silently overwrite another edit. After changing a running MCP adapter, save its tools part (part=tools) with expected_revision to reconnect it."
+          },
+          "id": {
+            "type": "string",
+            "description": "Plugin id: stable lowercase, 2-20 characters (letters, digits, - or _), the same for every part of one feature; a second panel, timer or click binding in the plugin uses <plugin>:<name>. Required except list, reset, surfaces and parts."
+          },
+          "name": {
+            "type": "string",
+            "description": "For save: user-facing name of this part (the tool set, panel or timer)."
+          },
+          "description": {
+            "type": "string",
+            "description": "For save: what it does and when to use it."
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "global",
+              "project"
+            ],
+            "description": "Required for save; infer from the user's actual description, ask_user if ambiguous. project binds to this conversation's project; a reminder without tool steps defaults to global."
+          },
+          "scopeReason": {
+            "type": "string",
+            "description": "For save: which user requirement establishes the scope and the wish to keep it."
+          },
+          "expected_revision": {
+            "type": "string",
+            "description": "Revision of that part from list / inspect; required when updating, enabling, disabling or removing an existing part."
+          },
+          "manifest": {
+            "type": "object",
+            "description": "For part=tools: the tools the AI gets from this plugin.",
+            "additionalProperties": false,
+            "properties": {
+              "tools": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "description": {
+                      "type": "string"
+                    },
+                    "readOnly": {
+                      "type": "boolean"
+                    },
+                    "parameters": {
+                      "type": "object",
+                      "description": "Parameter map: {query:{type:'string',description:'Search term',required:true}}. Scalar string/number/integer/boolean types."
+                    },
+                    "http": {
+                      "type": "object",
+                      "properties": {
+                        "url": {
+                          "type": "string",
+                          "description": "http(s) URL; {param} is URL-encoded, ${ENV} is expanded."
+                        },
+                        "method": {
+                          "type": "string",
+                          "enum": [
+                            "GET",
+                            "HEAD",
+                            "POST",
+                            "PUT",
+                            "PATCH",
+                            "DELETE"
+                          ]
+                        },
+                        "headers": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "string"
+                          }
+                        },
+                        "body": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "url"
+                      ]
+                    },
+                    "response": {
+                      "type": "object",
+                      "description": "Trim the JSON reply before panels and conversations see it: path keeps one part (specials.items), fields keeps these keys in each item or in the object (dot paths reach deeper, e.g. price.final), limit keeps at most this many array items. A path that does not match makes the call fail with the reason, so fix the declaration rather than guess. Leave it out for small replies.",
+                      "properties": {
+                        "path": {
+                          "type": "string"
+                        },
+                        "fields": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "limit": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 1000
+                        }
+                      }
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "description",
+                    "http"
+                  ]
+                }
+              },
+              "knowledge": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "description": {
+                      "type": "string"
+                    },
+                    "path": {
+                      "type": "string",
+                      "description": "Confirmed absolute local directory."
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "description",
+                    "path"
+                  ]
+                }
+              },
+              "workflow": {
+                "type": "object",
+                "properties": {
+                  "instructions": {
+                    "type": "string",
+                    "description": "Complete reusable steps, real commands/paths, dependencies, expected outputs and verification. No assumed credentials."
+                  },
+                  "requires": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Real registered tool names required by the workflow."
+                  }
+                },
+                "required": [
+                  "instructions"
+                ]
+              },
+              "mcpServers": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "object",
+                  "properties": {
+                    "command": {
+                      "type": "string"
+                    },
+                    "args": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "url": {
+                      "type": "string"
+                    },
+                    "env": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    },
+                    "headers": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                },
+                "description": "Named MCP servers. command+args OR url. Use verified published packages or a custom adapter you have implemented. Calls retain normal MCP permissions."
+              }
+            }
+          },
+          "target_id": {
+            "type": "string",
+            "description": "Skeleton selection id from current or same-conversation prior @component context. Answer purpose questions from the provided name, purpose and location in natural language without reading IDE source. Event detection is partial: empty events do not prove no behavior, and no custom binding does not mean an empty slot. Unknown purpose requires clarification, not invention. Only explicit modification requests use bind; do not ask whether to delete the component. Inspect bindings for its revision. Create missing capabilities first. unbind restores native behavior. On save with surface=selector, it places the interface in that component's container."
+          },
+          "event": {
+            "type": "string",
+            "enum": [
+              "click",
+              "dblclick",
+              "change",
+              "submit"
+            ],
+            "description": "For bind; default click."
+          },
+          "binding": {
+            "type": "object",
+            "description": "For bind: what the click runs. For part=timer with condition and notification: the read-only tool a reminder checks, with complete verified arguments.",
+            "properties": {
+              "tool": {
+                "type": "string",
+                "description": "Registered tool name, or an IDE command ide__<id> from action=parts (runs only on user clicks)."
+              },
+              "args": {
+                "type": "object",
+                "description": "Actual registered tool arguments. {$input:'value'} uses the selected control value, {$input:'fields.name'} uses a form field; passwords excluded. {$time:'iso'} supplies current time."
+              }
+            },
+            "required": [
+              "tool",
+              "args"
+            ]
+          },
+          "keep_original": {
+            "type": "boolean",
+            "description": "Required for bind. true: the component still does what it did, then the binding runs (the user is adding something to the click). false: its own action stops and only the binding runs (the user wants it to do something else). If the request doesn't say and losing the original action would surprise the user (a notification bell that no longer opens notifications), ask_user. Tell the user which one you chose."
+          },
+          "show": {
+            "type": "string",
+            "description": "For bind: the one line the user sees after clicking, with {path} placeholders filled from the tool result (dot path, array index first: '1 美元 = {0.rate} 人民币（{0.date}）'). Write it in the user's language. bind test-runs read-only bindings and returns preview.shows (or preview.error with the result outline): read it before saying it works. Without show the result's fields are listed plainly."
+          },
+          "surface": {
+            "type": "string",
+            "enum": [
+              "tab",
+              "page",
+              "workspace",
+              "chat",
+              "settings",
+              "appearance",
+              "plugins",
+              "growth",
+              "adaptive",
+              "assembly",
+              "assembly_ui",
+              "skeleton",
+              "assembly_tasks",
+              "shortcuts",
+              "mcp",
+              "skills",
+              "selector",
+              "part"
+            ],
+            "description": "For part=panel: where it goes. tab = an editor tab beside open files, opened on first save; a settings page name (settings, plugins, mcp …) puts it at the bottom of that page (assembly, assembly_ui, skeleton, assembly_tasks are old names of plugins; growth, adaptive of the personalization page); part = right beside or inside one IDE part (target + position), with no title or frame, for a button or a line of text. action=surfaces says where each one is."
+          },
+          "target": {
+            "type": "string",
+            "description": "For surface=part: a part name from action=parts (or give target_id). For surface=selector: an exact existing DOM selector from surfaces.targets, or give target_id instead to place it beside the component the user selected. Adds an owned section without replacing native contents."
+          },
+          "position": {
+            "type": "string",
+            "enum": [
+              "before",
+              "after",
+              "start",
+              "end"
+            ],
+            "description": "For surface=part: before/after the part in the same row, or start/end inside it. Default after."
+          },
+          "overrides": {
+            "type": "array",
+            "maxItems": 64,
+            "description": "For action=override: the complete list of changes for this assembly id (replaces the previous list). Each names one place and what to change.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "part": {
+                  "type": "string",
+                  "description": "Stable part name from action=parts."
+                },
+                "target_id": {
+                  "type": "string",
+                  "description": "Instead of part: the component the user selected (@component)."
+                },
+                "hide": {
+                  "type": "boolean"
+                },
+                "text": {
+                  "type": "string",
+                  "description": "Replace the visible label (placeholder for inputs)."
+                },
+                "style": {
+                  "type": "object",
+                  "description": "CSS property → value, e.g. {\"background\":\"#e11d48\",\"font-size\":\"15px\"}. Allowed: color, background, border, border-radius, box-shadow, font-size, font-weight, opacity, padding, margin, gap, width, height, min/max sizes, order, flex, alignment. No url()."
+                },
+                "css": {
+                  "type": "string",
+                  "description": "Extra declarations for this element only (\"letter-spacing: .02em; gap: 4px\"); no braces, @ rules, url() or comments."
+                },
+                "move": {
+                  "type": "object",
+                  "description": "{before: part} or {after: part}: move it next to another part."
+                }
+              }
+            }
+          },
+          "shortcut": {
+            "type": "string",
+            "description": "For part=panel: optional key that opens it, e.g. mod+8 (mod = ⌘ on macOS, Ctrl elsewhere). Rejected if an IDE shortcut already uses it."
+          },
+          "blocks": {
+            "type": "array",
+            "description": "For part=panel: the complete list of blocks; save replaces the whole panel.",
+            "minItems": 1,
+            "maxItems": 32,
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "text",
+                    "metric",
+                    "table",
+                    "form",
+                    "action",
+                    "custom"
+                  ]
+                },
+                "title": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "binding": {
+                  "type": "object",
+                  "properties": {
+                    "tool": {
+                      "type": "string",
+                      "description": "Exact registered tool name."
+                    },
+                    "args": {
+                      "type": "object",
+                      "description": "Tool args. Nested {$input:'field_name'} substitutes a form value; {$time:'iso'} or {$time:'epoch_ms'} supplies execution time. datetime-local inputs produce ISO timestamps. No string interpolation."
+                    }
+                  },
+                  "required": [
+                    "tool",
+                    "args"
+                  ]
+                },
+                "path": {
+                  "type": "string",
+                  "description": "Dot path in actual result JSON; empty selects all. HTTP exposes response body; MCP exposes structuredContent when available. Missing fields are errors."
+                },
+                "columns": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "label": {
+                        "type": "string"
+                      },
+                      "path": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "label",
+                      "path"
+                    ]
+                  }
+                },
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "label": {
+                        "type": "string"
+                      },
+                      "type": {
+                        "type": "string",
+                        "enum": [
+                          "text",
+                          "number",
+                          "date",
+                          "datetime-local",
+                          "checkbox",
+                          "select"
+                        ]
+                      },
+                      "required": {
+                        "type": "boolean"
+                      },
+                      "value": {},
+                      "options": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "type"
+                    ]
+                  }
+                },
+                "html": {
+                  "type": "string",
+                  "description": "For custom: the panel markup with inline <style>/<script> (body content; a full document also works), up to 150000 characters. The frame already looks like the IDE: theme variables --ide-bg, --ide-surface, --ide-text, --ide-dim, --ide-line, --ide-accent, --ide-primary/--ide-primary-fg, --ide-good, --ide-bad, --ide-radius, --ide-font, --ide-mono follow light/dark by themselves; headings, buttons (.primary, .ghost), inputs, tables are styled; classes .row .stack .grid .card (.body inside) .cover .badge (.accent/.good/.bad) .metric .tabs .list/.item .empty .error .skeleton .muted .num. Build with these and write CSS only for what is specific to this panel; a panel is usually a few thousand characters. API, all returning Promises: ide.call(name,args) resolves to the tool's data (HTTP JSON already parsed) and rejects with the reason; ide.state.get()/set(value) keeps UI state; ide.time() gives {iso,epoch_ms,timezone}; ide.open(url) opens an http(s) link in the browser, and plain <a href> clicks do the same; ide.copy(text); ide.toast(message). No imports or fetch. Show loading and errors. In an editor tab the panel fills the tab and scrolls itself. Give controls visible names or aria-label/data-skeleton-label; stable ids/data-skeleton-key keep skeleton bindings attached after reopening. For a long panel send htmlFile instead of this field."
+                },
+                "htmlFile": {
+                  "type": "string",
+                  "description": "For custom, as an alternative to html: the name of a file in this assembly's folder that holds the whole panel. A large inline html gets cut off mid-argument when the turn hits its token limit and the entire call is discarded, so write the panel first in several append_file calls (action=append_file, the same id, path=panel.html) and then point htmlFile at that file. Send html or htmlFile, never both."
+                },
+                "height": {
+                  "type": "number",
+                  "minimum": 120,
+                  "maximum": 1200,
+                  "description": "Height in px where the panel sits inside another view; an editor tab ignores it and fills the tab."
+                },
+                "bindings": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "object",
+                    "properties": {
+                      "tool": {
+                        "type": "string"
+                      },
+                      "args": {
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "tool",
+                      "args"
+                    ]
+                  },
+                  "description": "For custom: named bindings by tool name. ide.call(name,args) merges runtime args over the declared defaults."
+                }
+              },
+              "required": [
+                "id",
+                "type"
+              ]
+            }
+          },
+          "once_at": {
+            "type": "string",
+            "description": "For part=timer, one time: future ISO timestamp with timezone. Exclusive with every_minutes."
+          },
+          "every_minutes": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 525600,
+            "description": "For part=timer: repeat interval in minutes."
+          },
+          "daily_at": {
+            "type": "string",
+            "description": "For part=timer: local clock time HH:MM (24h) for calendar recurrence; exclusive with once_at and every_minutes."
+          },
+          "days": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 6
+            },
+            "description": "With daily_at: weekdays 0=Sunday … 6=Saturday, e.g. [1,2,3,4,5] for weekdays; omit for every day."
+          },
+          "grace_minutes": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 1440,
+            "description": "How late execution remains useful; default 60 minutes."
+          },
+          "condition": {
+            "type": "object",
+            "description": "For part=timer with binding: remind only when this holds for the tool result.",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "op": {
+                "type": "string",
+                "enum": [
+                  "eq",
+                  "ne",
+                  "gt",
+                  "gte",
+                  "lt",
+                  "lte",
+                  "includes"
+                ]
+              },
+              "value": {}
+            },
+            "required": [
+              "path",
+              "op",
+              "value"
+            ]
+          },
+          "steps": {
+            "type": "array",
+            "description": "For part=timer: ordered real tool calls; normal permissions apply and approval-required steps stop when nobody is there.",
+            "minItems": 1,
+            "maxItems": 32,
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "binding": {
+                  "type": "object",
+                  "properties": {
+                    "tool": {
+                      "type": "string"
+                    },
+                    "args": {
+                      "type": "object",
+                      "description": "{$result:'step_id.field'} uses a previous step's JSON, {$time:'iso'} supplies execution time."
+                    }
+                  },
+                  "required": [
+                    "tool",
+                    "args"
+                  ]
+                },
+                "when": {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "type": "string",
+                      "description": "Path in previous step results, beginning with step id."
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "eq",
+                        "ne",
+                        "gt",
+                        "gte",
+                        "lt",
+                        "lte",
+                        "includes"
+                      ]
+                    },
+                    "value": {}
+                  },
+                  "required": [
+                    "path",
+                    "op",
+                    "value"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "binding"
+              ]
+            }
+          },
+          "notification": {
+            "type": "object",
+            "description": "For part=timer: what the reminder says.",
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "sound": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "title",
+              "message"
+            ]
+          },
+          "confirm_reset": {
+            "type": "boolean",
+            "description": "For reset: only true when the user explicitly asks to reset every part of that kind."
+          },
+          "why": {
+            "type": "string",
+            "description": "Reason for this action, in the user's language."
+          }
+        },
+        "required": [
+          "action"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "preview",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "start",
+              "check",
+              "logs",
+              "stop",
+              "list"
+            ],
+            "description": ""
+          },
+          "name": {
+            "type": "string",
+            "description": ""
+          },
+          "command": {
+            "type": "string",
+            "description": ""
+          },
+          "port": {
+            "type": "integer",
+            "description": ""
+          },
+          "cwd": {
+            "type": "string",
+            "description": ""
+          },
+          "url": {
+            "type": "string",
+            "description": ""
+          },
+          "path": {
+            "type": "string",
+            "description": ""
+          },
+          "level": {
+            "type": "string",
+            "enum": [
+              "all",
+              "error"
+            ],
+            "description": ""
+          },
+          "search": {
+            "type": "string",
+            "description": ""
+          },
+          "lines": {
+            "type": "integer",
+            "description": ""
+          }
+        },
+        "required": []
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "propose_goal",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "condition": {
+            "type": "string",
+            "description": ""
+          },
+          "ask_user": {
+            "type": "boolean",
+            "description": ""
+          }
+        },
+        "required": [
+          "condition"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "push_notification",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string",
+            "description": ""
+          },
+          "title": {
+            "type": "string",
+            "description": ""
+          }
+        },
+        "required": []
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "pwsh",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "about": {
+            "type": "string",
+            "description": "One sentence shown to the user: what this call is for."
+          },
+          "command": {
+            "type": "string"
+          },
+          "background": {
+            "type": "boolean",
+            "description": ""
+          },
+          "name": {
+            "type": "string",
+            "description": ""
+          },
+          "purpose": {
+            "type": "string",
+            "enum": [
+              "explore",
+              "verify",
+              "install",
+              "mutate",
+              "scaffold",
+              "run"
+            ],
+            "description": ""
+          },
+          "timeout_secs": {
+            "type": "integer",
+            "description": ""
+          }
+        },
+        "required": [
+          "command"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "read_file",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "about": {
+            "type": "string",
+            "description": "One sentence shown to the user: what this call is for."
+          },
+          "path": {
+            "type": "string",
+            "description": ""
+          },
+          "offset": {
+            "type": "integer",
+            "description": ""
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "pages": {
+            "type": "string",
+            "description": ""
+          }
+        },
+        "required": [
+          "path"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "read_skill",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": ""
+          },
+          "args": {
+            "type": "string",
+            "description": ""
+          }
+        },
+        "required": [
+          "name"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "relay",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "connect",
+              "token",
+              "list",
+              "pay",
+              "withdraw",
+              "pause",
+              "resume",
+              "remove",
+              "payee"
+            ],
+            "description": ""
+          },
+          "relay_base_url": {
+            "type": "string",
+            "description": ""
+          },
+          "name": {
+            "type": "string",
+            "description": ""
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "one-api",
+              "new-api",
+              "sub2api"
+            ],
+            "description": ""
+          },
+          "app_id": {
+            "type": "string",
+            "description": ""
+          },
+          "pay_self": {
+            "type": "boolean",
+            "description": ""
+          },
+          "pay_url": {
+            "type": "string",
+            "description": ""
+          },
+          "amount_yuan": {
+            "type": "number",
+            "minimum": 0,
+            "description": ""
+          },
+          "payee_method": {
+            "type": "string",
+            "enum": [
+              "wechat",
+              "alipay",
+              "bank"
+            ],
+            "description": ""
+          },
+          "qr_path": {
+            "type": "string",
+            "description": ""
+          }
+        },
+        "required": [
+          "action"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "remote",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "connect",
+              "disconnect",
+              "status"
+            ],
+            "description": ""
+          },
+          "url": {
+            "type": "string",
+            "description": ""
+          },
+          "token": {
+            "type": "string",
+            "description": ""
+          },
+          "root": {
+            "type": "string",
+            "description": ""
+          }
+        },
+        "required": [
+          "action"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "repo",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "report_findings",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "findings": {
+            "type": "array",
+            "maxItems": 40,
+            "description": "",
+            "items": {
+              "type": "object",
+              "properties": {
+                "file": {
+                  "type": "string",
+                  "description": ""
+                },
+                "line": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "description": ""
+                },
+                "severity": {
+                  "type": "string",
+                  "enum": [
+                    "high",
+                    "medium",
+                    "low"
+                  ],
+                  "description": ""
+                },
+                "category": {
+                  "type": "string",
+                  "description": ""
+                },
+                "summary": {
+                  "type": "string",
+                  "description": ""
+                },
+                "failure_scenario": {
+                  "type": "string",
+                  "description": ""
+                },
+                "detail": {
+                  "type": "string",
+                  "description": ""
+                }
+              },
+              "required": [
+                "file",
+                "severity",
+                "summary"
+              ]
+            }
+          },
+          "title": {
+            "type": "string",
+            "description": ""
+          }
+        },
+        "required": [
+          "findings"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "run_subagent",
+      "description": "Dispatch a read-only specialist that investigates in its own context and reports back. A fresh agent costs more than it looks: it knows only what you put in the prompt, you see only the summary it sends back, its mistakes come back in the same confident register as its findings, and an agent handed your hypothesis tends to return it confirmed; several at once spend tokens in a burst the user didn't ask for. Reach for it when answering would mean reading across several files or modules, or when independent questions can run side by side (tasks): it does the reading, you keep the conclusion instead of the file dumps. When NOT to use: do the work yourself when it is a handful of tool calls or a lookup whose target you already know — a single-fact lookup where you already know the file, symbol or value, a look at a few files, a check you could run inline — read or search it yourself. When in doubt, don't spawn. Before delegating, decide what you do yourself right now: work your very next step depends on stays with you; hand off side work that can run meanwhile. Once you delegate something, do not also do it yourself. Hand off verification only when it can run alongside your work and is likely to catch a concrete risk. It runs in the background by default: carry on with work that does not overlap with it and its report arrives when it finishes — if you finish your reply first, the turn waits for it and hands you the report. Pass wait=true only when your very next step depends on the result and nothing else could usefully happen meanwhile. Do not send one agent to check on another, and never predict or invent a report that has not arrived. Sub-agents can't see your conversation: the prompt must be self-contained, and once findings come back, synthesize them yourself — the follow-up names the file paths, lines and the change, never \"based on your findings\". Every agent you dispatch is on this session's team: name gives it an address; while it runs it can message you (arriving as <agent-message>) and the other agents with send_message, and you can message it the same way (send_message to=<its id or name>) — it sees that at its next step. To follow up with the same one after it reports — it keeps everything it read and concluded — send it a message, or dispatch again with to=<that id> and the follow-up as prompt; spawn a fresh one instead when its context would anchor the follow-up (checking work, retrying after a wrong approach, an unrelated question). The report is evidence: relay what matters, integrate it, and run the final build or tests yourself. In staged_roles, settle one open contract with the relevant read-only roles before implementation. run_worker changes files. The user can add engineers of their own as Markdown files in ~/.mrdayone/agents/<name>.md — front matter name, description (what it is for and when to dispatch it), optional tools, model and maxTurns; the body is its working instructions. When the user asks for a new kind of engineer, write that file; it can be dispatched by name from the next message on.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "description": {
+            "type": "string",
+            "description": "3–6 words."
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "architect",
+              "product",
+              "research",
+              "frontend",
+              "backend",
+              "database",
+              "security",
+              "test",
+              "devops",
+              "design",
+              "docs",
+              "reviewer",
+              "debugger",
+              "verifier"
+            ],
+            "description": "Who does it — pick by what the task needs: architect (module boundaries, contracts, how to split a change); product (user goals, business rules, acceptance criteria); research (evidence from code, docs and the web); frontend (UI code; can open pages in the browser); backend (APIs and services; can query the database); database (schema, queries, migrations; can query); security (trust boundaries, auth, injection; can read captured traffic); test (writes and runs tests — hand it the requirements or checklist rather than your code, so its tests do not inherit your mistakes; can open pages); devops (build, CI, deploy, environment); design (visual and UX decisions; can open pages and compare screenshots); docs (documentation); reviewer (checks finished work against the request in a fresh context: starts it, opens every page, runs the checks, and reports only unmet requirements and bugs it reproduced — once a build of several features or a large change is finished, send one when you want a read that isn't anchored on yours, with the request or checklist and how to start the work, not your conclusion; re-checking the fixes for what it found fits in your own loop, so do that yourself instead of sending another); debugger (takes over a bug that survived your fixes, in a fresh context: reproduces it, separates the candidate causes, fixes the cause and re-runs the reproduction — hand it the symptom, the reproduction and what you already ruled out; several in one call can each chase a different hypothesis; can open pages and query the database); verifier (walks a UI running on this machine through a list of states in a browser window of its own: it opens the page, clicks, types, fills, selects, presses keys and runs batches there, switches the viewport or color scheme and mocks a request to bring up an error state — local addresses only (localhost, 127.0.0.1, files in the workspace, the dev server this task started), no page scripts (eval), uploads, cookies or storage, nothing outside its own window, no file changes — and reports one line per state, PASS, FAIL or BLOCKED (could not be checked), each with the path of a screenshot you can view_image; hand it the local URL of the app, already running, and each state with what should be on screen. A state or two, or one look at a page, you check yourself; it is worth a fresh agent only when many states each take several interactions to reach — filters, empty, loading and error states, dialogs, breakpoints, dark mode)."
+          },
+          "model": {
+            "type": "string",
+            "description": "Only a model id the user named for this task; omit = your own."
+          },
+          "prompt": {
+            "type": "string",
+            "description": "The complete, self-contained read-only task: what to check, what to deliver, the paths or symbols involved."
+          },
+          "tasks": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 4,
+            "description": "Up to 4 {role, task} subtasks merged into one report. They run concurrently only at the top level while the 4 shared slots are free; a sub-agent that dispatches its own tasks runs them one after another, so budget its timeout accordingly.",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "task": {
+                      "type": "string"
+                    },
+                    "role": {
+                      "type": "string",
+                      "enum": [
+                        "architect",
+                        "product",
+                        "research",
+                        "frontend",
+                        "backend",
+                        "database",
+                        "security",
+                        "test",
+                        "devops",
+                        "design",
+                        "docs",
+                        "reviewer",
+                        "debugger"
+                      ]
+                    },
+                    "model": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "task"
+                  ]
+                }
+              ]
+            }
+          },
+          "wait": {
+            "type": "boolean",
+            "description": "false (default) = runs in the background, its report arrives when it finishes; true = wait for it here, only when your next step depends on it."
+          },
+          "to": {
+            "type": "string",
+            "description": "The id or name of a sub-agent you dispatched earlier in this conversation (its report names it): continue that one with its own context instead of starting a fresh one; prompt is the follow-up."
+          },
+          "fork": {
+            "type": "boolean",
+            "description": "true = fork yourself: it starts with this whole conversation — everything you have read and decided so far — and runs on your model (role and model are ignored), instead of a fresh agent that only has your prompt. Use it when a brief would have to retell a lot of what is already here; prompt is then just the directive. It does the work itself and cannot dispatch further agents. Not with to or tasks."
+          },
+          "name": {
+            "type": "string",
+            "description": "A name to address this agent by — send_message to=<name> while it runs and after it reports. Letters, digits, _ and -, starting with a letter or digit; not main, team-lead or user."
+          }
+        },
+        "required": [
+          "description"
+        ],
+        "anyOf": [
+          {
+            "required": [
+              "prompt"
+            ]
+          },
+          {
+            "required": [
+              "tasks"
+            ]
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "run_worker",
+      "description": "Launch a writing sub-agent that carries out one self-contained implementation task in its own context and reports back — the sub-agent that changes files. Reach for it when a piece of work is separable (its own files, a clear deliverable) and doing it here would flood your context, or when independent pieces can be built side by side. Give it a complete, self-contained prompt — it can't see your conversation: the goal, the files it owns, what it must not touch, how to check its work. It runs in the background by default: keep the piece your very next step depends on for yourself, work on what does not overlap while it runs, and its report arrives when it finishes — if you finish your reply first, the turn waits for it and hands you the report. Pass wait=true only when your very next step depends on its result and nothing else could usefully happen meanwhile. Once a piece is delegated, do not also build it yourself, and do not send one agent to check on another. scope lists the paths it may change (omit for the whole workspace); a write outside its scope is refused. Agents writing in the same checkout can overwrite each other's work: give parallel writers their own files — shared types, schemas, route entry points, lock files and generated artifacts have one owner — or dispatch each with isolation=\"worktree\". isolation=\"worktree\" gives it its own git worktree, a copy of the workspace as it is right now (uncommitted changes included); when it finishes the worktree is removed and anything it changed is kept on a branch — the report lists the files and the command that brings them into the workspace. Every worker is on this session's team: name gives it an address; while it runs it can message you (arriving as <agent-message>) and the other agents with send_message, and you can message it the same way (send_message to=<its id or name>) — it sees that at its next step. To follow up with the same worker after it reports — it keeps its context and its worktree — send it a message, or dispatch again with to=<that id> and the follow-up as prompt; to check what it wrote, send a fresh agent instead. Its report says what it meant to do, not necessarily what it did: look at the actual changes before you tell the user the work is done. The report is not shown to the user: relay what matters, and run the final build or tests yourself.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "description": {
+            "type": "string",
+            "description": "Short description of this subtask (3-6 words)"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "frontend",
+              "backend",
+              "database",
+              "security",
+              "test",
+              "devops",
+              "design",
+              "docs",
+              "debugger"
+            ],
+            "description": "The writing specialist (frontend, backend, database, security, test, devops, design, docs or debugger — the one to hand a bug that survived your fixes); architect/product/research/reviewer may not be used as a writing worker."
+          },
+          "model": {
+            "type": "string",
+            "description": "Only a model id the user named for this task; omit = your own."
+          },
+          "prompt": {
+            "type": "string",
+            "description": "The complete, self-contained implementation statement: the settled contract, the target files, what must not change, and a short verification command."
+          },
+          "scope": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Relative paths it may change; omit for the whole workspace. Workers running side by side must not overlap."
+          },
+          "isolation": {
+            "type": "string",
+            "enum": [
+              "worktree"
+            ],
+            "description": "worktree = do the work in its own git worktree (the project must be a git repository); removed afterwards if nothing changed."
+          },
+          "to": {
+            "type": "string",
+            "description": "The id or name of a sub-agent you dispatched earlier in this conversation (its report names it): continue that one with its own context instead of starting a fresh one; prompt is the follow-up."
+          },
+          "fork": {
+            "type": "boolean",
+            "description": "true = fork yourself as the writer: it starts with this whole conversation — everything you have read and decided so far — and runs on your model (role and model are ignored), instead of a fresh worker that only has your prompt. Use it when a brief would have to retell a lot of what is already here; prompt is then just the directive, scope and isolation still apply. It does the work itself and cannot dispatch further agents. Not with to."
+          },
+          "wait": {
+            "type": "boolean",
+            "description": "false (default) = runs in the background, its report arrives when it finishes; true = wait for it here, only when your next step depends on it."
+          },
+          "name": {
+            "type": "string",
+            "description": "A name to address this worker by — send_message to=<name> while it runs and after it reports. Letters, digits, _ and -, starting with a letter or digit; not main, team-lead or user."
+          }
+        },
+        "required": [
+          "prompt"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "save_skill",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": ""
+          },
+          "description": {
+            "type": "string",
+            "description": ""
+          },
+          "body": {
+            "type": "string",
+            "description": ""
+          },
+          "allowed_tools": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": ""
+          },
+          "why": {
+            "type": "string",
+            "description": ""
+          }
+        },
+        "required": [
+          "name",
+          "description",
+          "body",
+          "why"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "scaffold",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "schedule",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "add",
+              "update",
+              "list",
+              "remove",
+              "run",
+              "runs"
+            ],
+            "description": ""
+          },
+          "prompt": {
+            "type": "string",
+            "description": ""
+          },
+          "title": {
+            "type": "string",
+            "description": ""
+          },
+          "cron": {
+            "type": "string",
+            "description": ""
+          },
+          "fire_at": {
+            "type": "string",
+            "description": ""
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": ""
+          },
+          "notify_on_completion": {
+            "type": "boolean",
+            "description": ""
+          },
+          "device": {
+            "type": "string",
+            "description": ""
+          },
+          "folder": {
+            "type": "string",
+            "description": ""
+          },
+          "watch": {
+            "type": "object",
+            "description": "",
+            "properties": {
+              "folder": {
+                "type": "string"
+              },
+              "pattern": {
+                "type": "string"
+              },
+              "url": {
+                "type": "string"
+              },
+              "contains": {
+                "type": "string"
+              },
+              "repo": {
+                "type": "string"
+              },
+              "events": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "issues",
+                    "reviews",
+                    "ci"
+                  ]
+                }
+              },
+              "every_minutes": {
+                "type": "integer"
+              }
+            }
+          },
+          "permission": {
+            "type": "string",
+            "enum": [
+              "ask",
+              "auto"
+            ],
+            "description": ""
+          },
+          "id": {
+            "type": "integer",
+            "description": ""
+          }
+        },
+        "required": [
+          "action"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "screenshot",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": ""
+          },
+          "width": {
+            "type": "integer",
+            "description": ""
+          },
+          "height": {
+            "type": "integer",
+            "description": ""
+          },
+          "frames": {
+            "type": "integer",
+            "description": ""
+          },
+          "duration_ms": {
+            "type": "integer",
+            "description": ""
+          },
+          "layout": {
+            "type": "string",
+            "enum": [
+              "grid",
+              "row",
+              "column"
+            ],
+            "description": ""
+          },
+          "crop": {
+            "type": "string",
+            "enum": [
+              "motion",
+              "full"
+            ],
+            "description": ""
+          },
+          "appearance": {
+            "type": "string",
+            "enum": [
+              "light",
+              "dark",
+              "both"
+            ],
+            "description": ""
+          },
+          "compare": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "url": {
+                  "type": "string",
+                  "description": ""
+                },
+                "label": {
+                  "type": "string",
+                  "description": ""
+                },
+                "note": {
+                  "type": "string",
+                  "description": ""
+                }
+              },
+              "required": [
+                "url"
+              ]
+            },
+            "description": ""
+          },
+          "sizes": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": ""
+          },
+          "columns": {
+            "type": "integer",
+            "description": ""
+          },
+          "out": {
+            "type": "string",
+            "description": ""
+          }
+        },
+        "required": []
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "search",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "about": {
+            "type": "string",
+            "description": "One sentence shown to the user: what this call is for."
+          },
+          "query": {
+            "type": "string",
+            "description": ""
+          },
+          "path": {
+            "type": "string",
+            "description": ""
+          },
+          "glob": {
+            "type": "string",
+            "description": ""
+          },
+          "output_mode": {
+            "type": "string",
+            "enum": [
+              "files_with_matches",
+              "content",
+              "count"
+            ],
+            "description": ""
+          },
+          "context": {
+            "type": "integer",
+            "description": ""
+          },
+          "head_limit": {
+            "type": "integer",
+            "description": ""
+          },
+          "offset": {
+            "type": "integer",
+            "description": ""
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "literal",
+              "regex",
+              "semantic"
+            ]
+          },
+          "case_sensitive": {
+            "type": "boolean",
+            "description": ""
+          }
+        },
+        "required": [
+          "query"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "search_tools",
+      "description": "按需装载当前支持的工具。传精确工具名把同一类还没装的一起带上；也可以传分类名整组装载：planning（规划）、file_io（文件）、code_editing（编辑）、search（检索/符号）、execution（命令/终端/部署/诊断）、version_control（Git/PR）、research（联网调研）、networking（HTTP/抓包）、ui_automation（浏览器）、desktop_automation（桌面）、creative（设计/视觉/素材/文档）、data_layer（数据/实时）、orchestration（多智能体）、interaction（交互/记忆）；中文类名也认。自然语言本地检索，不另发模型。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "要查找的能力或要完成的工作"
+          }
+        },
+        "required": [
+          "query"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "send_message",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "to": {
+            "type": "string",
+            "description": ""
+          },
+          "message": {
+            "type": "string",
+            "description": ""
+          },
+          "notify_when_idle": {
+            "type": "boolean",
+            "description": ""
+          },
+          "summary": {
+            "type": "string",
+            "description": ""
+          }
+        },
+        "required": [
+          "to"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "send_user_file",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "maxItems": 10,
+            "description": ""
+          },
+          "caption": {
+            "type": "string",
+            "description": ""
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "normal",
+              "proactive"
+            ]
+          },
+          "display": {
+            "type": "string",
+            "enum": [
+              "render",
+              "attach"
+            ]
+          }
+        },
+        "required": [
+          "files",
+          "status"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "session_view",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "open",
+              "close_split",
+              "layout",
+              "sidebar"
+            ],
+            "description": ""
+          },
+          "session_id": {
+            "type": "string",
+            "description": ""
+          },
+          "target": {
+            "type": "string",
+            "enum": [
+              "split",
+              "window",
+              "focus"
+            ],
+            "description": ""
+          },
+          "collapsed": {
+            "type": "boolean",
+            "description": ""
+          }
+        },
+        "required": [
+          "action"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "sessions",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "search",
+              "read",
+              "events",
+              "get",
+              "usage",
+              "stop",
+              "model",
+              "effort",
+              "permission",
+              "rename",
+              "archive",
+              "unarchive",
+              "delete",
+              "detach"
+            ],
+            "description": ""
+          },
+          "query": {
+            "type": "string",
+            "description": ""
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50,
+            "description": ""
+          },
+          "session_id": {
+            "type": "string",
+            "description": ""
+          },
+          "session_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 25,
+            "description": ""
+          },
+          "index": {
+            "type": "integer",
+            "minimum": 0,
+            "description": ""
+          },
+          "title": {
+            "type": "string",
+            "description": ""
+          },
+          "model": {
+            "type": "string",
+            "description": ""
+          },
+          "effort": {
+            "type": "string",
+            "enum": [
+              "off",
+              "minimal",
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "description": ""
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "plan",
+              "default",
+              "auto"
+            ],
+            "description": ""
+          },
+          "reason": {
+            "type": "string",
+            "description": ""
+          }
+        },
+        "required": []
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "smart_routing",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "list",
+              "add_card",
+              "create",
+              "remove_card"
+            ],
+            "description": ""
+          },
+          "name": {
+            "type": "string",
+            "description": ""
+          },
+          "description": {
+            "type": "string",
+            "description": ""
+          },
+          "primary": {
+            "type": "object",
+            "description": "",
+            "properties": {
+              "model": {
+                "type": "string",
+                "description": ""
+              },
+              "hint": {
+                "type": "string",
+                "description": ""
+              }
+            }
+          },
+          "rules": {
+            "type": "array",
+            "description": "",
+            "items": {
+              "type": "object",
+              "properties": {
+                "when": {
+                  "type": "string",
+                  "enum": [
+                    "complex",
+                    "simple",
+                    "plan",
+                    "agent",
+                    "chat",
+                    "image",
+                    "long"
+                  ],
+                  "description": ""
+                },
+                "model": {
+                  "type": "string",
+                  "description": ""
+                },
+                "hint": {
+                  "type": "string",
+                  "description": ""
+                }
+              },
+              "required": [
+                "when"
+              ]
+            }
+          },
+          "fallback": {
+            "type": "array",
+            "description": "",
+            "items": {
+              "type": "object",
+              "properties": {
+                "model": {
+                  "type": "string",
+                  "description": ""
+                },
+                "hint": {
+                  "type": "string",
+                  "description": ""
+                }
+              }
+            }
+          },
+          "subagent": {
+            "type": "object",
+            "description": "",
+            "properties": {
+              "model": {
+                "type": "string",
+                "description": ""
+              },
+              "hint": {
+                "type": "string",
+                "description": ""
+              }
+            }
+          },
+          "id": {
+            "type": "string",
+            "description": ""
+          }
+        },
+        "required": [
+          "action"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "start_session",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "start",
+              "dismiss"
+            ],
+            "description": ""
+          },
+          "initiation": {
+            "type": "string",
+            "enum": [
+              "user_asked",
+              "own_initiative",
+              "offer"
+            ],
+            "description": ""
+          },
+          "proposal_id": {
+            "type": "string",
+            "description": ""
+          },
+          "title": {
+            "type": "string",
+            "description": ""
+          },
+          "prompt": {
+            "type": "string",
+            "description": ""
+          },
+          "context": {
+            "type": "string",
+            "enum": [
+              "fresh",
+              "fork"
+            ],
+            "description": ""
+          },
+          "background": {
+            "type": "string",
+            "description": ""
+          },
+          "name": {
+            "type": "string",
+            "description": ""
+          },
+          "use_worktree": {
+            "type": "boolean",
+            "description": ""
+          },
+          "model": {
+            "type": "string",
+            "description": ""
+          },
+          "cwd": {
+            "type": "string",
+            "description": ""
+          },
+          "wake_when_done": {
+            "type": "boolean",
+            "description": ""
+          },
+          "effort": {
+            "type": "string",
+            "enum": [
+              "off",
+              "minimal",
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "description": ""
+          },
+          "permission_mode": {
+            "type": "string",
+            "enum": [
+              "plan",
+              "default",
+              "auto"
+            ],
+            "description": ""
+          },
+          "branch_name": {
+            "type": "string",
+            "description": ""
+          },
+          "source_branch": {
+            "type": "string",
+            "description": ""
+          },
+          "task_id": {
+            "type": "string",
+            "description": ""
+          },
+          "reason": {
+            "type": "string",
+            "description": ""
+          }
+        },
+        "required": []
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "suggest_skills",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "keywords": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 8,
+            "description": ""
+          },
+          "context_label": {
+            "type": "string",
+            "description": ""
+          },
+          "trigger": {
+            "type": "string",
+            "enum": [
+              "proactive",
+              "user_asked"
+            ],
+            "description": ""
+          }
+        },
+        "required": []
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "sync_with_base_branch",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "base": {
+            "type": "string",
+            "description": ""
+          },
+          "abort": {
+            "type": "boolean",
+            "description": ""
+          }
+        },
+        "required": []
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "task_create",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "subject": {
+            "type": "string",
+            "description": ""
+          },
+          "description": {
+            "type": "string",
+            "description": ""
+          },
+          "activeForm": {
+            "type": "string",
+            "description": ""
+          },
+          "metadata": {
+            "type": "object",
+            "description": ""
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "first_task",
+              "continuation",
+              "new_task"
+            ],
+            "description": ""
+          }
+        },
+        "required": [
+          "subject",
+          "description"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "task_get",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "taskId": {
+            "type": "string",
+            "description": ""
+          }
+        },
+        "required": [
+          "taskId"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "task_list",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "task_update",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "taskId": {
+            "type": "string",
+            "description": ""
+          },
+          "subject": {
+            "type": "string",
+            "description": ""
+          },
+          "description": {
+            "type": "string",
+            "description": ""
+          },
+          "activeForm": {
+            "type": "string",
+            "description": ""
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "in_progress",
+              "completed",
+              "deleted"
+            ],
+            "description": ""
+          },
+          "addBlocks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": ""
+          },
+          "addBlockedBy": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": ""
+          },
+          "owner": {
+            "type": "string",
+            "description": ""
+          },
+          "metadata": {
+            "type": "object",
+            "description": ""
+          }
+        },
+        "required": [
+          "taskId"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "teach",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "apps": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string"
+            },
+            "description": ""
+          },
+          "reason": {
+            "type": "string",
+            "description": ""
+          },
+          "steps": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 20,
+            "description": "",
+            "items": {
+              "type": "object",
+              "properties": {
+                "explanation": {
+                  "type": "string",
+                  "description": ""
+                },
+                "next_preview": {
+                  "type": "string",
+                  "description": ""
+                },
+                "anchor": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "description": ""
+                },
+                "actions": {
+                  "type": "array",
+                  "maxItems": 50,
+                  "description": "",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "screenshot",
+                          "zoom",
+                          "left_click",
+                          "right_click",
+                          "middle_click",
+                          "double_click",
+                          "triple_click",
+                          "left_click_drag",
+                          "mouse_move",
+                          "left_mouse_down",
+                          "left_mouse_up",
+                          "cursor_position",
+                          "scroll",
+                          "type",
+                          "key",
+                          "hold_key",
+                          "wait",
+                          "paste"
+                        ],
+                        "description": ""
+                      },
+                      "coordinate": {
+                        "type": "array",
+                        "items": {
+                          "type": "number"
+                        },
+                        "minItems": 2,
+                        "maxItems": 2
+                      },
+                      "start_coordinate": {
+                        "type": "array",
+                        "items": {
+                          "type": "number"
+                        },
+                        "minItems": 2,
+                        "maxItems": 2
+                      },
+                      "text": {
+                        "type": "string"
+                      },
+                      "scroll_direction": {
+                        "type": "string",
+                        "enum": [
+                          "up",
+                          "down",
+                          "left",
+                          "right"
+                        ]
+                      },
+                      "scroll_amount": {
+                        "type": "integer"
+                      },
+                      "duration": {
+                        "type": "number",
+                        "minimum": 0
+                      },
+                      "region": {
+                        "type": "array",
+                        "items": {
+                          "type": "number"
+                        },
+                        "minItems": 4,
+                        "maxItems": 4
+                      },
+                      "repeat": {
+                        "type": "integer"
+                      },
+                      "max_side": {
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "action"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "explanation",
+                "actions"
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "terminal",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "test_flow",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "save",
+              "list",
+              "show",
+              "run",
+              "run_all",
+              "baseline",
+              "remove"
+            ],
+            "description": ""
+          },
+          "name": {
+            "type": "string",
+            "description": ""
+          },
+          "steps": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 200,
+            "items": {
+              "type": "object"
+            },
+            "description": ""
+          },
+          "description": {
+            "type": "string",
+            "description": ""
+          },
+          "app": {
+            "type": "string",
+            "description": ""
+          },
+          "device": {
+            "type": "string",
+            "description": ""
+          },
+          "overwrite": {
+            "type": "boolean",
+            "description": ""
+          },
+          "dir": {
+            "type": "string",
+            "description": ""
+          },
+          "step": {
+            "type": "integer",
+            "minimum": 1,
+            "description": ""
+          },
+          "gif": {
+            "type": "boolean",
+            "description": ""
+          }
+        },
+        "required": [
+          "action"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "update_plan",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "steps": {
+            "type": "array",
+            "description": "",
+            "items": {
+              "type": "object",
+              "properties": {
+                "content": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "pending",
+                    "in_progress",
+                    "completed"
+                  ]
+                },
+                "activeForm": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "session": {
+                  "type": "string",
+                  "description": ""
+                }
+              },
+              "required": [
+                "content",
+                "status",
+                "activeForm"
+              ]
+            }
+          },
+          "plan_mode": {
+            "type": "boolean",
+            "description": ""
+          },
+          "advance": {
+            "type": "boolean",
+            "description": ""
+          },
+          "done": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": ""
+          },
+          "start": {
+            "type": "integer",
+            "minimum": 1,
+            "description": ""
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "first_task",
+              "continuation",
+              "new_task"
+            ],
+            "description": ""
+          }
+        },
+        "required": []
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "view_image",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": ""
+          }
+        },
+        "required": [
+          "path"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "visualize",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "svg",
+              "html"
+            ],
+            "description": ""
+          },
+          "code": {
+            "type": "string",
+            "description": ""
+          },
+          "title": {
+            "type": "string",
+            "description": ""
+          },
+          "height": {
+            "type": "integer",
+            "minimum": 120,
+            "maximum": 1600,
+            "description": ""
+          }
+        },
+        "required": [
+          "kind",
+          "code",
+          "title"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "web_fetch",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": ""
+          },
+          "prompt": {
+            "type": "string",
+            "description": ""
+          }
+        },
+        "required": [
+          "url"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "web_search",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": ""
+          }
+        },
+        "required": [
+          "query"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "workflow",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "script": {
+            "type": "string",
+            "description": ""
+          },
+          "args": {
+            "description": ""
+          }
+        },
+        "required": [
+          "script"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "worktree",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "wrap_up",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "recap": {
+            "type": "string",
+            "description": ""
+          },
+          "ask": {
+            "type": "string",
+            "description": ""
+          },
+          "buttons": {
+            "type": "array",
+            "maxItems": 2,
+            "items": {
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": "string",
+                  "description": ""
+                },
+                "message": {
+                  "type": "string",
+                  "description": ""
+                }
+              },
+              "required": [
+                "label"
+              ]
+            },
+            "description": ""
+          },
+          "blocked": {
+            "type": "boolean",
+            "description": ""
+          }
+        },
+        "required": [
+          "recap"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "write_file",
+      "description": "",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "about": {
+            "type": "string",
+            "description": "One sentence shown to the user: what this call is for."
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "description": ""
+          },
+          "content": {
+            "type": "string",
+            "minLength": 1,
+            "description": ""
+          }
+        },
+        "required": [
+          "path",
+          "content"
+        ],
+        "additionalProperties": false
+      }
+    }
+  }
+]

@@ -15,6 +15,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64U;
 use base64::Engine;
 use hkdf::Hkdf;
 use p384::ecdh::diffie_hellman;
+use p384::ecdsa::{signature::Verifier, Signature, VerifyingKey};
 use p384::elliptic_curve::rand_core::{OsRng as CryptoOsRng, RngCore as CryptoRngCore};
 use p384::pkcs8::{DecodePublicKey, EncodePublicKey};
 use p384::{PublicKey, SecretKey};
@@ -127,6 +128,45 @@ struct EphKey {
     id: String,
     #[serde(rename = "pub")]
     pub_key: String,
+    #[serde(default)]
+    exp: Option<i64>,
+    #[serde(default)]
+    sig: Option<String>,
+}
+
+fn kid_of(spki: &[u8]) -> String {
+    let digest = Sha384::digest(spki);
+    B64U.encode(digest).chars().take(24).collect()
+}
+
+/// 校验证书化临时公钥（MSE-EPH-v1）：
+/// - `kid_of(eph_spki) == eph.id`
+/// - `eph.exp > now_ms`
+/// - 使用服务端静态公钥验证 ECDSA P-384 / SHA-384 签名：
+///   `"MSE-EPH-v1" || 0x00 || eph_spki(DER) || int64_be(exp)`
+fn verify_eph_key(static_spki: &[u8], eph: &EphKey, now_ms: i64) -> Option<Vec<u8>> {
+    let exp = eph.exp?;
+    if exp <= now_ms {
+        return None;
+    }
+    let sig_b64 = eph.sig.as_deref()?;
+    let eph_spki = B64U.decode(&eph.pub_key).ok()?;
+    if kid_of(&eph_spki) != eph.id {
+        return None;
+    }
+    let sig_bytes = B64U.decode(sig_b64).ok()?;
+    let signature = Signature::from_slice(&sig_bytes)
+        .or_else(|_| Signature::from_der(&sig_bytes))
+        .ok()?;
+    let static_pk = PublicKey::from_public_key_der(static_spki).ok()?;
+    let verifying_key = VerifyingKey::from(&static_pk);
+    let mut msg = Vec::with_capacity(11 + eph_spki.len() + 8);
+    msg.extend_from_slice(b"MSE-EPH-v1");
+    msg.push(0x00);
+    msg.extend_from_slice(&eph_spki);
+    msg.extend_from_slice(&exp.to_be_bytes());
+    verifying_key.verify(&msg, &signature).ok()?;
+    Some(eph_spki)
 }
 
 /// 封好的请求内层 JSON。
@@ -182,17 +222,6 @@ impl MseClient {
             .map_err(|e| format!("MSE pubkey parse: {e}"))?;
 
         // pin 校验：如果客户端钉了 kid，对面必须是其中之一。
-        let target_kid;
-        let target_pub_b64;
-
-        if let Some(eph) = &pk.eph {
-            target_kid = &eph.id;
-            target_pub_b64 = &eph.pub_key;
-        } else {
-            target_kid = &pk.kid;
-            target_pub_b64 = &pk.pub_key;
-        }
-
         if !self.pinned_kids.is_empty() && !self.pinned_kids.contains(&pk.kid) {
             return Err(format!(
                 "MSE: 服务端 kid {} 不在 pin 列表里",
@@ -200,9 +229,23 @@ impl MseClient {
             ));
         }
 
-        let server_pub_der = B64U
-            .decode(target_pub_b64)
+        let static_pub_der = B64U
+            .decode(&pk.pub_key)
             .map_err(|_| "MSE: 服务端公钥 base64url 不合法")?;
+        if kid_of(&static_pub_der) != pk.kid {
+            return Err("MSE: 服务端 kid 与公钥指纹不匹配".into());
+        }
+
+        let now_ms = unix_millis();
+        let ref_ms = pk.server_time.unwrap_or(now_ms);
+        let (target_kid, server_pub_der) = match pk
+            .eph
+            .as_ref()
+            .and_then(|eph| verify_eph_key(&static_pub_der, eph, ref_ms).map(|der| (&eph.id, der)))
+        {
+            Some((eph_id, eph_der)) => (eph_id.clone(), eph_der),
+            None => (pk.kid.clone(), static_pub_der),
+        };
         let server_pub = PublicKey::from_public_key_der(&server_pub_der)
             .map_err(|_| "MSE: 服务端公钥不是合法 P-384 SPKI")?;
 
@@ -228,18 +271,17 @@ impl MseClient {
         let hk = Hkdf::<Sha384>::new(None, &z);
         let mut k_c2s = [0u8; 32];
         let mut k_s2c = [0u8; 32];
-        hk.expand(&info_for("c2s", target_kid, &tx), &mut k_c2s)
+        hk.expand(&info_for("c2s", &target_kid, &tx), &mut k_c2s)
             .map_err(|_| "MSE: HKDF c2s 失败")?;
-        hk.expand(&info_for("s2c", target_kid, &tx), &mut k_s2c)
+        hk.expand(&info_for("s2c", &target_kid, &tx), &mut k_s2c)
             .map_err(|_| "MSE: HKDF s2c 失败")?;
         z.zeroize();
 
-        let now_ms = unix_millis();
         let server_time_offset = pk.server_time.unwrap_or(now_ms) - now_ms;
         let ttl = pk.session_ttl.unwrap_or(1800);
 
         let session = Session {
-            kid: target_kid.clone(),
+            kid: target_kid,
             sid,
             epk_b64u,
             k_c2s,
@@ -651,5 +693,57 @@ mod tests {
     fn eos_detection() {
         assert!(MseClient::is_eos(b"{\"__mse_eos\":true}"));
         assert!(!MseClient::is_eos(b"{\"content\":\"hello\"}"));
+    }
+
+    #[test]
+    fn eph_signature_verification_accepts_valid_and_rejects_forged_or_expired() {
+        use p384::ecdsa::{signature::Signer, SigningKey};
+
+        let static_sk = SigningKey::random(&mut CryptoOsRng);
+        let static_spki = PublicKey::from(static_sk.verifying_key())
+            .to_public_key_der()
+            .unwrap()
+            .as_bytes()
+            .to_vec();
+
+        let eph_sk = SecretKey::random(&mut CryptoOsRng);
+        let eph_spki = eph_sk
+            .public_key()
+            .to_public_key_der()
+            .unwrap()
+            .as_bytes()
+            .to_vec();
+        let eph_id = kid_of(&eph_spki);
+        let now_ms: i64 = 1_800_000_000_000;
+        let exp: i64 = now_ms + 600_000;
+
+        let mut msg = Vec::new();
+        msg.extend_from_slice(b"MSE-EPH-v1");
+        msg.push(0x00);
+        msg.extend_from_slice(&eph_spki);
+        msg.extend_from_slice(&exp.to_be_bytes());
+        let sig: Signature = static_sk.sign(&msg);
+
+        let valid = EphKey {
+            id: eph_id.clone(),
+            pub_key: B64U.encode(&eph_spki),
+            exp: Some(exp),
+            sig: Some(B64U.encode(sig.to_bytes())),
+        };
+        assert_eq!(verify_eph_key(&static_spki, &valid, now_ms), Some(eph_spki.clone()));
+
+        // 过期必须拒
+        assert!(verify_eph_key(&static_spki, &valid, exp).is_none());
+
+        // 篡改签名必须拒
+        let mut bad_bytes = sig.to_bytes();
+        bad_bytes[0] ^= 0xff;
+        let forged = EphKey {
+            id: eph_id,
+            pub_key: B64U.encode(&eph_spki),
+            exp: Some(exp),
+            sig: Some(B64U.encode(bad_bytes)),
+        };
+        assert!(verify_eph_key(&static_spki, &forged, now_ms).is_none());
     }
 }

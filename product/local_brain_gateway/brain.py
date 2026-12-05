@@ -66,19 +66,27 @@ def _load_tools_map(path):
         if n: m[n] = t
     return m
 TOOL_BY_NAME_V3 = _load_tools_map(_SERVER_PROMPTS / "tools.json")
+# 0.14.31 consolidated 87-tool catalog fallback (bash/pwsh/fs/git/gh/terminal/lsp/lookup/repo/generate/app/search_tools/...)
+# Kept separate from TOOL_BY_NAME_V3 (144) so /health and v3 baseline contracts remain unchanged while
+# all 0.14.31 consolidated tool names resolve cleanly in inject_static_tools / refill_tool_descriptions.
+TOOL_BY_NAME_01431 = _load_tools_map(_SERVER_PROMPTS / "tools_01431.json")
+TOOL_LOOKUP_V3 = {**TOOL_BY_NAME_01431, **TOOL_BY_NAME_V3}
 _CHAT_ALLOW_V3 = {"web_search","web_fetch","knowledge_search","wiki_search","arxiv_search","crossref_search",
   "openalex_search","pubmed_search","pubchem_search","clinical_trials_search","steam_search","local_discovery",
-  "live_environment","ask_user"}
+  "live_environment","ask_user","lookup","search_tools"}
 _RO_DENY_V3 = {"write_file","edit_file","multi_edit","delete_path","move_path","run_worker","create_dir","copy_path",
   "format_file","run_cmd","run_in_terminal","deploy_site","git_commit","git_branch","git_push","git_clone","git_pull",
   "git_stash","git_stash_pop","gh_pr_create","gh_pr_reply","generate_wiki","game_scaffold","web_scaffold",
   "generate_image","generate_3d","generate_sound","generate_music","generate_voice","auto_rig","generate_motion",
   "generate_texture","download_file","download_asset","computer","stop_demo","visual_explain","save_skill","learn_design",
-  "office_write","office_edit","ui_click","db_query","create_project","docker_compose_up","capture_replay","capture_start"}
+  "office_write","office_edit","ui_click","db_query","create_project","docker_compose_up","capture_replay","capture_start",
+  # 0.14.31 consolidated mutating tools denied in read-only modes (plan / explorer / reviewer)
+  "bash","pwsh","fs","terminal","generate","app","mobile","plugin","enter_worktree","exit_worktree"}
 # note: `automation` and `remote` are intentionally NOT denied in read-only modes (client
 # judges them per-call; denying wholesale hid their usable half) — matches prompts.rs.
 _SUBAGENT_DENY_V3 = {"deploy_site","git_commit","git_push","git_branch","git_clone","git_pull","git_stash",
-  "git_stash_pop","gh_pr_create","gh_pr_reply","remote","automation","ui_click","worktree","delete_path","move_path"}
+  "git_stash_pop","gh_pr_create","gh_pr_reply","remote","automation","ui_click","worktree","delete_path","move_path",
+  "enter_worktree","exit_worktree","mobile","plugin"}
 def allowed_static_tool_v3(mode, name):
     if mode == "chat": return name in _CHAT_ALLOW_V3
     if mode in ("plan","explorer","reviewer"): return name not in _RO_DENY_V3
@@ -398,6 +406,23 @@ def _names(header_val):
             seen.add(base)
             out.append(base)
     return out
+
+def _loadable_names(headers):
+    """Parse 0.14.31 `x-ide-loadable` deferred tool names (loaded on demand via `search_tools`)."""
+    return _names(headers.get("x-ide-loadable"))
+
+
+def _loadable_hint_block(mode, loadable, tool_by_name, policy):
+    allowed = [n for n in loadable if n in tool_by_name and policy(mode, n)]
+    if not allowed:
+        return None
+    return (
+        "<loadable_tools>\n"
+        "以下扩展工具处于延迟加载状态；需要时先调用 search_tools 按名称或关键词检索后再使用：\n"
+        + ", ".join(allowed)
+        + "\n</loadable_tools>"
+    )
+
 
 def inject_static_tools(mode, names, body, tool_by_name=None, policy=None):
     tbn = tool_by_name if tool_by_name is not None else TOOL_BY_NAME
@@ -789,11 +814,12 @@ def prepare_anthropic(body, headers):
     # 旧实现固定走 v2，于是同一客户端只因协议不同就少掉 load_guide / office_*，
     # 系统提示词也换成另一套；这是协议分叉，不是兼容。
     _v3tools = _v3_enabled() and bool(TOOL_BY_NAME_V3)
-    _tbn = TOOL_BY_NAME_V3 if _v3tools else TOOL_BY_NAME
+    _tbn = TOOL_LOOKUP_V3 if _v3tools else TOOL_BY_NAME
     _pol = allowed_static_tool_v3 if _v3tools else allowed_static_tool
     tnames = _names(headers.get("x-ide-tools"))
+    loadable = _loadable_names(headers)
     if not tnames:
-        tnames = list(_tbn.keys())
+        tnames = list((TOOL_BY_NAME_V3 if _v3tools else TOOL_BY_NAME).keys())
     msgs = body.get("messages") or []
     existing_sys = _existing_system_text(body, wire="anthropic")
     client_skills = _client_listed_skill_names(existing_sys)
@@ -834,6 +860,10 @@ def prepare_anthropic(body, headers):
             cat = skills_catalog_block(exclude_names=client_skills)
             if cat:
                 extra.append(cat)
+        if loadable:
+            lh = _loadable_hint_block(mode, loadable, _tbn, _pol)
+            if lh:
+                extra.append(lh)
         _voice = (headers.get("x-ide-voice") or "").strip().lower()
         if _voice in ("natural", "playful"):
             extra.append(_voice_block(_voice))
@@ -955,15 +985,16 @@ def prepare(body, headers):
     # Tool catalog + policy: v3 path uses the 0.14.31 server tools.json (144) + prompts.rs
     # policy; v2 keeps the approved 0908 catalog (142) + legacy policy.
     _v3tools = _v3_enabled() and bool(TOOL_BY_NAME_V3)
-    _tbn = TOOL_BY_NAME_V3 if _v3tools else TOOL_BY_NAME
+    _tbn = TOOL_LOOKUP_V3 if _v3tools else TOOL_BY_NAME
     _pol = allowed_static_tool_v3 if _v3tools else allowed_static_tool
     tnames = _names(headers.get("x-ide-tools"))
+    loadable = _loadable_names(headers)
     # LOCAL FULL-BRAIN: when the client is a custom-model / unauthenticated
     # session it may omit x-ide-tools. Do not fall back to a thin prompt —
     # inject the complete local tool catalog so task planning, subagents and
     # all descriptions remain available.
     if not tnames:
-        tnames = list(_tbn.keys())
+        tnames = list((TOOL_BY_NAME_V3 if _v3tools else TOOL_BY_NAME).keys())
     msgs = body.get("messages") or []
     existing_sys = _existing_system_text(body, wire="openai")
     client_skills = _client_listed_skill_names(existing_sys)
@@ -1014,6 +1045,9 @@ def prepare(body, headers):
     if allow_skill_cat:
         cat = skills_catalog_block(exclude_names=client_skills)
         if cat: extra.append(cat)
+    if loadable:
+        lh = _loadable_hint_block(mode, loadable, _tbn, _pol)
+        if lh: extra.append(lh)
     _voice = (headers.get("x-ide-voice") or "").strip().lower()
     if _voice in ("natural", "playful"):
         extra.append(_voice_block(_voice))

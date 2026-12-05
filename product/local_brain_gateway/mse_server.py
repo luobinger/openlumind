@@ -19,6 +19,7 @@ import base64
 import hashlib
 import json
 import os
+import struct
 import threading
 import time
 import uuid
@@ -57,11 +58,15 @@ def now_ms() -> int:
 APPDATA = os.environ.get("OPENLUMIND_APPDATA", os.path.expanduser("~/Library/Application Support/ai.openlumind"))
 KEY_PATH = os.environ.get("OPENLUMIND_MSE_KEY_PATH", os.path.join(APPDATA, "mse_static_key.der"))
 _KEY = None
+_EPH = None
+_PREV_EPH = None
 _CACHE = {}
 _LOCK = threading.Lock()
 MAX_SKEW_MS = 5 * 60 * 1000
 MAX_REPLAY_CACHE = 10_000
 SESSION_TTL = 1800
+EPH_TTL_MS = 3600 * 1000
+EPH_REFRESH_MARGIN_MS = 10 * 60 * 1000
 
 
 def _load_or_create_key():
@@ -96,18 +101,70 @@ def _load_or_create_key():
         return _KEY
 
 
+def _sign_eph(static_priv, eph_spki: bytes, exp_ms: int) -> str:
+    msg = b"MSE-EPH-v1\x00" + eph_spki + struct.pack(">q", exp_ms)
+    sig_der = static_priv.sign(msg, ec.ECDSA(hashes.SHA384()))
+    return b64u(sig_der)
+
+
+def _current_eph(static_key: dict) -> dict:
+    """Return a valid rotating P-384 ephemeral key certified by the static key."""
+    global _EPH, _PREV_EPH
+    now = now_ms()
+    with _LOCK:
+        if _EPH is not None and _EPH["exp"] - now > EPH_REFRESH_MARGIN_MS:
+            return _EPH
+        eph_priv = ec.generate_private_key(ec.SECP384R1())
+        eph_spki = eph_priv.public_key().public_bytes(Encoding.DER, PublicFormat.SubjectPublicKeyInfo)
+        exp_ms = now + EPH_TTL_MS
+        fresh = {
+            "priv": eph_priv,
+            "spki": eph_spki,
+            "kid": kid_of(eph_spki),
+            "pub": b64u(eph_spki),
+            "exp": exp_ms,
+            "sig": _sign_eph(static_key["priv"], eph_spki, exp_ms),
+        }
+        if _EPH is not None:
+            _PREV_EPH = _EPH
+        _EPH = fresh
+        return _EPH
+
+
 def pubkey_json() -> dict:
     k = _load_or_create_key()
-    # Only the static key is advertised. The Rust client accepts this path (no `eph`).
-    return {"v": 1, "suite": "MSE1-P384-HKDF-SHA384-AES256GCM",
-            "kid": k["kid"], "pub": k["pub"], "mode": "on",
-            "session_ttl": SESSION_TTL, "max_skew_ms": MAX_SKEW_MS,
-            "server_time": now_ms()}
+    e = _current_eph(k)
+    return {
+        "v": 1,
+        "suite": "MSE1-P384-HKDF-SHA384-AES256GCM",
+        "kid": k["kid"],
+        "pub": k["pub"],
+        "eph": {
+            "id": e["kid"],
+            "pub": e["pub"],
+            "exp": e["exp"],
+            "sig": e["sig"],
+        },
+        "mode": "on",
+        "session_ttl": SESSION_TTL,
+        "max_skew_ms": MAX_SKEW_MS,
+        "server_time": now_ms(),
+    }
+
+
+def _resolve_server_key(kid: str) -> dict | None:
+    k = _load_or_create_key()
+    with _LOCK:
+        candidates = [_EPH, _PREV_EPH, k]
+    for cand in candidates:
+        if cand is not None and cand["kid"] == kid:
+            return cand
+    return None
 
 
 def derive(kid: str, epk_spki: bytes, sid: str):
-    k = _load_or_create_key()
-    if kid != k["kid"]:
+    k = _resolve_server_key(kid)
+    if k is None:
         raise ValueError("MSE: unknown kid")
     if sid != sid_of(epk_spki):
         raise ValueError("MSE: sid does not match epk")

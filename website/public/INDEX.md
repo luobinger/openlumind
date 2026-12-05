@@ -18,7 +18,7 @@
 
 界面基线校正与发布链恢复见 [界面基线校正](design/status/session_log_2026-12-03_界面基线校正.md)：v1.0.0 是完整对齐 0.14.31、约 90% 复刻完成度的界面，极简 `source-release` 前端的接管已撤销。
 
-最近一轮 [源码审计整改与 lumind-ide 更名](design/status/session_log_2026-12-05_源码审计整改与更名.md)：完成 2026-12-05 源码审计全量核实与整改（BYO 全路径含 DNS 校验、运行时令牌停落盘占位符隔离、IPC 命令面差集守卫、官网治理与 CI 门禁、单一状态事实源 `current.json` 与模型口径统一、CI Action SHA 固定化、退出轮询与端口竞态诊断加固、MSE 单源发现、清理脚本容错、`prompt_graph_v3` derived 校验）、`michael-ide` → `lumind-ide` 更名、`ol_chat_storage.js` 分级配额护栏升级、亮/暗双模式皮肤透出、宿主身份边界及 6 条记忆/文件历史 IPC 命令（`session_memory_*`、`file_history_*`）；`npm test` 3979/3979、`cargo test --locked --lib` 696/0/19、离线 99 文件 / 441 项全绿、`website/` 构建通过，`install_app.sh build/install/verify` 已装 `lumind-ide` `1c94c0e2…`。
+最近一轮 [0.14.31 全量技术对齐与客户端 IPC 补齐](design/status/session_log_2026-12-05_0.14.31全量技术对齐与IPC补齐.md)：完成记忆系统与核心区/Lockdown OS 沙箱、91 条 0.14.31 客户端技术 IPC 全量补齐（范围内 287/287，总注册 474 条，并入 `test_ipc_command_parity.py` 守卫）、MSE1 `eph` ECDSA P-384 双向认证、本地网关 0.14.31 87 工具合并目录与 `x-ide-loadable` 支持、`automation-server` 隐私遮罩与 `app.*`/`screen.{ocr,pixels,template}` RPC 以及品牌/钥匙串隔离；`npm test` 3979/3979、`cargo test --locked --lib` 715/0/19、`automation-framework` 94/0/13、离线 99 文件 / 441 项全绿，`install_app.sh build/install/verify` 已装 `lumind-ide` `89e1237c…`（上一包 `1c94c0e2…`）。
 
 此前一轮 [修复删除对话失败](design/status/session_log_2026-12-05_修复删除对话失败.md)：点击删除对话失败并提示没删掉（「移除」正常），根因是 0.14.31 前端调用的 `conversation_session_delete` 与 `conversation_deleted_sessions` 在 Rust 后端未实现/未注册，而「移除」仅改 `localStorage`。在 `conversation_store.rs` 新增墓碑表与这两个 Tauri 命令（事务内级联删除 5 张会话表、清理快照与备份并修正 `activeIdx`、阻断并发写回与旧镜像复活），在 `lib.rs` 注册并补充单测；`npm test` 3979/3979、`cargo test --lib` 695/0/19、离线 97 文件 / 435 项全绿，`install_app.sh build/install/verify` 已装 `1bd05002…`。
 

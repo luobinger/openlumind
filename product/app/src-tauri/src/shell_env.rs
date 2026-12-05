@@ -359,6 +359,60 @@ pub fn shell_plan() -> ShellPlan {
     plan()
 }
 
+/// Multi-shell capabilities advertised to the frontend (0.14.31 `bash` / `pwsh` tool gating).
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct ShellCapabilities {
+    pub default: ShellPlan,
+    pub bash: Option<ShellPlan>,
+    pub pwsh: Option<ShellPlan>,
+}
+
+fn probe_pwsh() -> Option<ShellPlan> {
+    let candidates: &[&str] = if cfg!(windows) {
+        &["pwsh.exe", "powershell.exe"]
+    } else {
+        &["pwsh"]
+    };
+    for cand in candidates {
+        let resolved = crate::process_util::resolve_system_command(cand);
+        let ok = crate::process_util::command(&resolved)
+            .args(["-NoLogo", "-NoProfile", "-Command", "exit 0"])
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false);
+        if ok {
+            return Some(ShellPlan {
+                label: shell_label(&resolved),
+                program: resolved,
+                oneshot: vec!["-NoLogo".into(), "-NoProfile".into(), "-Command".into()],
+                interactive: vec!["-NoLogo".into()],
+                kind: "pwsh".into(),
+            });
+        }
+    }
+    None
+}
+
+pub fn capabilities() -> ShellCapabilities {
+    let default = plan();
+    let bash = if default.kind == "posix" {
+        Some(default.clone())
+    } else {
+        None
+    };
+    let pwsh = probe_pwsh();
+    ShellCapabilities {
+        default,
+        bash,
+        pwsh,
+    }
+}
+
+#[tauri::command(async)]
+pub fn shell_capabilities() -> ShellCapabilities {
+    capabilities()
+}
+
 #[cfg(test)]
 mod one_shell_decision {
     /// 「用哪个解释器」这个决定**只许有一处**。

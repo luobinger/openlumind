@@ -440,11 +440,23 @@ fn task_shell() -> String {
 /// 结果也照样写进转录）。现在前端按停时对每个在飞的 capture 调 `task_cancel_capture`，
 /// 轮询循环下一拍（≤40ms）看到标志就 `terminate_task_tree`，把中止前的输出如实带回去。
 type CancelFlag = std::sync::Arc<std::sync::atomic::AtomicBool>;
-static CAPTURE_CANCEL: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<u64, CancelFlag>>> =
+#[derive(Clone)]
+struct CaptureEntry {
+    flag: CancelFlag,
+    started_ms: u64,
+}
+static CAPTURE_CANCEL: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<u64, CaptureEntry>>> =
     std::sync::OnceLock::new();
 
-fn capture_cancel_map() -> &'static std::sync::Mutex<std::collections::HashMap<u64, CancelFlag>> {
+fn capture_cancel_map() -> &'static std::sync::Mutex<std::collections::HashMap<u64, CaptureEntry>> {
     CAPTURE_CANCEL.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+fn now_unix_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
 }
 
 /// 登记一个 capture 的取消标志；Drop 时注销——所有返回路径（含 `?` 早退）都会清掉，
@@ -459,7 +471,13 @@ impl CaptureRegistration {
         let flag: CancelFlag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         if let Some(id) = id {
             if let Ok(mut m) = capture_cancel_map().lock() {
-                m.insert(id, flag.clone());
+                m.insert(
+                    id,
+                    CaptureEntry {
+                        flag: flag.clone(),
+                        started_ms: now_unix_ms(),
+                    },
+                );
             }
         }
         Self { id, flag }
@@ -486,14 +504,31 @@ impl Drop for CaptureRegistration {
 pub fn task_cancel_capture(capture_id: u64) -> bool {
     match capture_cancel_map().lock() {
         Ok(m) => match m.get(&capture_id) {
-            Some(flag) => {
-                flag.store(true, std::sync::atomic::Ordering::Relaxed);
+            Some(entry) => {
+                entry.flag.store(true, std::sync::atomic::Ordering::Relaxed);
                 true
             }
             None => false,
         },
         Err(_) => false,
     }
+}
+
+/// Cancel all in-flight captures started at or before `through` (Unix ms timestamp).
+/// Called by the frontend on reload to kill orphaned captures from the previous webview instance.
+#[tauri::command]
+pub fn task_cancel_stale_captures(through: u64) -> usize {
+    let Ok(m) = capture_cancel_map().lock() else {
+        return 0;
+    };
+    let mut cancelled = 0usize;
+    for (&id, entry) in m.iter() {
+        if entry.started_ms <= through || id <= through {
+            entry.flag.store(true, std::sync::atomic::Ordering::Relaxed);
+            cancelled += 1;
+        }
+    }
+    cancelled
 }
 
 /// Run a discovered task to completion and capture stdout/stderr so the
@@ -512,6 +547,8 @@ pub async fn task_run_capture(
     timeout_secs: Option<u64>,
     sandbox: Option<bool>,
     capture_id: Option<u64>,
+    no_network: Option<bool>,
+    core_deny: Option<Vec<String>>,
 ) -> Result<TaskRunResult, String> {
     // Run the blocking spawn + wait loop on the blocking pool, NOT the Tauri
     // event-loop thread. A sync command here blocks that thread for the command's
@@ -519,8 +556,26 @@ pub async fn task_run_capture(
     // of "调用终端容易卡死一会". spawn_blocking keeps the UI responsive throughout.
     // 只有带 capture_id 的调用（智能体的 run_cmd）才逐块发实时输出；IDE 内部探针不发。
     let live = capture_id.map(|id| CaptureLive { app, id });
+    let opts = crate::sandbox::SandboxOptions {
+        no_network: no_network.unwrap_or(false),
+        core_deny: core_deny
+            .unwrap_or_default()
+            .into_iter()
+            .map(|p| p.trim().to_string())
+            .filter(|p| !p.is_empty())
+            .map(PathBuf::from)
+            .collect(),
+    };
     tauri::async_runtime::spawn_blocking(move || {
-        task_run_capture_inner(cwd, command, timeout_secs, sandbox.unwrap_or(true), capture_id, live)
+        task_run_capture_inner_with_opts(
+            cwd,
+            command,
+            timeout_secs,
+            sandbox.unwrap_or(true),
+            capture_id,
+            live,
+            opts,
+        )
     })
     .await
     .map_err(|e| format!("task thread join failed: {e}"))?
@@ -609,6 +664,7 @@ fn read_capped_live<R: std::io::Read>(
     }
 }
 
+#[allow(dead_code)]
 fn task_run_capture_inner(
     cwd: String,
     command: String,
@@ -616,6 +672,26 @@ fn task_run_capture_inner(
     sandbox: bool,
     capture_id: Option<u64>,
     live: Option<CaptureLive>,
+) -> Result<TaskRunResult, String> {
+    task_run_capture_inner_with_opts(
+        cwd,
+        command,
+        timeout_secs,
+        sandbox,
+        capture_id,
+        live,
+        crate::sandbox::SandboxOptions::default(),
+    )
+}
+
+fn task_run_capture_inner_with_opts(
+    cwd: String,
+    command: String,
+    timeout_secs: Option<u64>,
+    sandbox: bool,
+    capture_id: Option<u64>,
+    live: Option<CaptureLive>,
+    sandbox_opts: crate::sandbox::SandboxOptions,
 ) -> Result<TaskRunResult, String> {
     // 先登记再做任何检查：从这一刻起用户按停就能按到，哪怕命令还没起来。
     let registration = CaptureRegistration::new(capture_id);
@@ -701,11 +777,19 @@ fn task_run_capture_inner(
         // this behaves exactly as it did before the sandbox existed — degrade to unconfined,
         // never to "command refused".
         let shell = task_shell();
-        let plan = if sandbox {
-            crate::sandbox::wrap(&shell, &["-lc"], &command, &dir, &[])
+        let must_confine = sandbox_opts.no_network || !sandbox_opts.core_deny.is_empty();
+        let plan = if sandbox || must_confine {
+            crate::sandbox::wrap_with_options(&shell, &["-lc"], &command, &dir, &[], &sandbox_opts)
         } else {
             None
         };
+        if must_confine && plan.is_none() {
+            return Err(if sandbox_opts.no_network {
+                "当前环境无法启用网络隔离沙箱，Lockdown 模式下已拒绝执行该命令（fail-closed）".into()
+            } else {
+                "当前环境无法启用核心区隔离沙箱，已拒绝执行该命令以防核心区内容外泄".into()
+            });
+        }
         let kind = plan.as_ref().map(|p| p.kind).unwrap_or("none");
         let mut c = match &plan {
             Some(p) => {

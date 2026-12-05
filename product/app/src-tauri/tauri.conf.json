@@ -78,7 +78,7 @@
     "macos-fps": {},
     "updater": {
       "endpoints": [],
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDk5QjAyOUI0QUYxRTA1RjkKUldUNUJSNnZ0Q213bWNhMkRoYVdWaTZRMVFub2YweFcvNHNmQzhTUVhrZVJUWVNHWkxPMlB1eUQK",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IE9wZW5MdW1pbmQgbG9jYWwgYnVpbGQgKHVwZGF0ZXIgZGlzYWJsZWQpIDM4NTJENUFBQzlGQ0U0REMKUldUYzVQekpxdFZTT056ay9NbXExVkk0dW5FbnFpcSs3K1NQNXRsT1FhNXRCODhYQjN2UG5ybjQK",
       "windows": {
         "installMode": "passive"
       }

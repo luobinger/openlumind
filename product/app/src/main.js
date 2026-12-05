@@ -4378,21 +4378,43 @@ async function appSkinFromFile(file) {
  * 状态全部落在根元素：一个 data-skin 开关 + 两个自定义属性。样式那边只认这三样，
  * 于是"皮肤生效"这件事在 CSS 里是一处判断，不需要在每个面板上各挂一份。
  */
+let _cvFlushRaf = 0;
+let _skinDirty = false;
+function _flushContentVisibility() {
+  const b = document.body;
+  if (!b || (!b.classList.contains("cv-safe") && !_cvFlushRaf)) return;
+  b.classList.remove("cv-safe");
+  void b.offsetHeight;
+  cancelAnimationFrame(_cvFlushRaf);
+  _cvFlushRaf = requestAnimationFrame(() => {
+    _cvFlushRaf = 0;
+    b.classList.add("cv-safe");
+  });
+}
+
 function applyAppSkin(value = effectivePrefs().appSkin, opacity = effectivePrefs().appSkinOpacity) {
   const root = document.documentElement;
+  const prevSkin = root.getAttribute("data-skin") || "";
+  const prevImg = root.style.getPropertyValue("--skin-img");
   const src = normalizeAppSkin(value);
   const a = clampSkinOpacity(opacity);
   if (!src) {
     root.removeAttribute("data-skin");
     root.style.removeProperty("--skin-img");
     root.style.removeProperty("--skin-panel-a");
-    return;
+  } else {
+    root.style.setProperty("--skin-img", `url("${src}")`);
+    // 只有这一个派生值，由 src/agent/app-skin.js 算（那儿有可读性下限，且能被测试真跑）。
+    // 底图本身永远画满：浓度控制的是面板让出多少，让出多少就看见多少。
+    root.style.setProperty("--skin-panel-a", `${(skinPanelAlpha(a) * 100).toFixed(2)}%`);
+    root.setAttribute("data-skin", "on");
   }
-  root.style.setProperty("--skin-img", `url("${src}")`);
-  // 只有这一个派生值，由 src/agent/app-skin.js 算（那儿有可读性下限，且能被测试真跑）。
-  // 底图本身永远画满：浓度控制的是面板让出多少，让出多少就看见多少。
-  root.style.setProperty("--skin-panel-a", `${(skinPanelAlpha(a) * 100).toFixed(2)}%`);
-  root.setAttribute("data-skin", "on");
+  const nextSkin = root.getAttribute("data-skin") || "";
+  const nextImg = root.style.getPropertyValue("--skin-img");
+  if (prevSkin !== nextSkin || prevImg !== nextImg) {
+    _skinDirty = true;
+    _flushContentVisibility();
+  }
 }
 
 function setAppIconSource(img, src = appIconSrc()) {
@@ -70112,6 +70134,10 @@ function openFeaturePanel(tab = activeFeatureTab) {
 
 function closeFeaturePanel() {
   featureOverlay.hidden = true;
+  if (_skinDirty) {
+    _skinDirty = false;
+    _flushContentVisibility();
+  }
 }
 
 function renderFeaturePanel() {
@@ -70471,6 +70497,7 @@ async function updateEditorPreference(key, value, { rerender = false } = {}) {
   }
   if (key === "appSkin" || key === "appSkinOpacity") {
     // 两个键改哪一个都要整体重算：浓度决定面板透到什么程度，图决定有没有东西可透。
+    if (key === "appSkinOpacity") _skinDirty = true;
     applyAppSkin(_editorPrefs.appSkin, _editorPrefs.appSkinOpacity);
     if (rerender) renderFeaturePanel();
     return;

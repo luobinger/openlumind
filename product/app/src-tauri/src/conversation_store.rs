@@ -58,6 +58,7 @@ pub struct ConversationSnapshotSave {
     pub revision: i64,
     pub unchanged: bool,
     pub bytes: usize,
+    pub deferred: bool,
 }
 
 #[derive(Serialize)]
@@ -66,6 +67,31 @@ pub struct ConversationTranscriptAppend {
     pub session_id: String,
     pub sequence: i64,
     pub segment: i64,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConversationTranscriptEventInput {
+    pub message: Value,
+    pub sequence: i64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConversationTranscriptAppendBatch {
+    pub session_id: String,
+    pub appended: usize,
+    pub last_sequence: i64,
+    pub segment: i64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConversationSessionFork {
+    pub source_id: String,
+    pub session_id: String,
+    pub copied_events: i64,
+    pub copied_rendered: i64,
 }
 
 #[derive(Serialize)]
@@ -1486,6 +1512,256 @@ pub async fn conversation_transcript_append(
     })
 }
 
+async fn append_transcript_batch(
+    pool: &SqlitePool,
+    session: &Value,
+    events: &[ConversationTranscriptEventInput],
+) -> Result<ConversationTranscriptAppendBatch, String> {
+    let id = session_id(session)?;
+    for event in events {
+        if event.sequence < 0 {
+            return Err("conversation event sequence must be non-negative".to_string());
+        }
+    }
+    if events.is_empty() {
+        return Ok(ConversationTranscriptAppendBatch {
+            session_id: id,
+            appended: 0,
+            last_sequence: -1,
+            segment: 0,
+        });
+    }
+    let now = now_millis();
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|error| format!("conversation batch event transaction start failed: {error}"))?;
+    if is_session_deleted_tx(&mut tx, &id).await? {
+        tx.commit()
+            .await
+            .map_err(|error| format!("conversation batch event transaction commit failed: {error}"))?;
+        return Ok(ConversationTranscriptAppendBatch {
+            session_id: id,
+            appended: 0,
+            last_sequence: -1,
+            segment: 0,
+        });
+    }
+    upsert_session_tx(&mut tx, session, session.get("closedAt").is_some(), now).await?;
+    let mut last_sequence = -1_i64;
+    let mut last_segment = 0_i64;
+    for event in events {
+        last_segment = insert_event_tx(&mut tx, &id, event.sequence, &event.message, now).await?;
+        last_sequence = event.sequence;
+    }
+    tx.commit()
+        .await
+        .map_err(|error| format!("conversation batch event transaction commit failed: {error}"))?;
+    Ok(ConversationTranscriptAppendBatch {
+        session_id: id,
+        appended: events.len(),
+        last_sequence,
+        segment: last_segment,
+    })
+}
+
+#[tauri::command]
+pub async fn conversation_transcript_append_batch(
+    app: AppHandle,
+    session: Value,
+    events: Vec<ConversationTranscriptEventInput>,
+) -> Result<ConversationTranscriptAppendBatch, String> {
+    let pool = pool(&app).await?;
+    append_transcript_batch(&pool, &session, &events).await
+}
+
+async fn fork_session(
+    pool: &SqlitePool,
+    source_id: &str,
+    session: &Value,
+) -> Result<ConversationSessionFork, String> {
+    let src = validate_session_id(source_id)?.to_string();
+    let dst = session_id(session)?;
+    if src == dst {
+        return Err("conversation fork target must differ from source".to_string());
+    }
+    let now = now_millis();
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|error| format!("conversation fork transaction start failed: {error}"))?;
+    if is_session_deleted_tx(&mut tx, &dst).await? {
+        return Err(format!("conversation fork target {dst} is deleted"));
+    }
+    let is_closed = session.get("closedAt").is_some();
+    upsert_session_tx(&mut tx, session, is_closed, now).await?;
+
+    // Clear any prior rows on dst so retries stay idempotent.
+    sqlx::query("DELETE FROM conversation_rendered WHERE session_id = ?")
+        .bind(&dst)
+        .execute(&mut *tx)
+        .await
+        .map_err(|error| format!("conversation fork rendered cleanup failed: {error}"))?;
+    sqlx::query("DELETE FROM conversation_transcript_content_chunks WHERE session_id = ?")
+        .bind(&dst)
+        .execute(&mut *tx)
+        .await
+        .map_err(|error| format!("conversation fork chunk cleanup failed: {error}"))?;
+    sqlx::query("DELETE FROM conversation_transcript_events WHERE session_id = ?")
+        .bind(&dst)
+        .execute(&mut *tx)
+        .await
+        .map_err(|error| format!("conversation fork event cleanup failed: {error}"))?;
+    sqlx::query("DELETE FROM conversation_transcript_segments WHERE session_id = ?")
+        .bind(&dst)
+        .execute(&mut *tx)
+        .await
+        .map_err(|error| format!("conversation fork segment cleanup failed: {error}"))?;
+
+    let source_count = sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*) FROM conversation_transcript_events WHERE session_id = ?",
+    )
+    .bind(&src)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(|error| format!("conversation fork source count failed: {error}"))?;
+
+    let requested_checkpoint = session
+        .get("memory")
+        .and_then(|memory| memory.get("transcriptCheckpoint"))
+        .and_then(Value::as_i64);
+    let cutoff = requested_checkpoint.filter(|&cp| cp > 0 && cp < source_count);
+
+    sqlx::query(
+        "INSERT INTO conversation_transcript_segments (session_id, segment_no, start_sequence, end_sequence, event_count, byte_len, sealed, checksum, created_at, updated_at) \
+         SELECT ?, segment_no, start_sequence, end_sequence, event_count, byte_len, sealed, checksum, ?, ? \
+         FROM conversation_transcript_segments WHERE session_id = ?",
+    )
+    .bind(&dst)
+    .bind(now)
+    .bind(now)
+    .bind(&src)
+    .execute(&mut *tx)
+    .await
+    .map_err(|error| format!("conversation fork segment copy failed: {error}"))?;
+
+    let copied_events = if let Some(limit) = cutoff {
+        let affected = sqlx::query(
+            "INSERT INTO conversation_transcript_events (session_id, sequence, segment_no, payload, checksum, byte_len, large_content, content_len, created_at) \
+             SELECT ?, sequence, segment_no, payload, checksum, byte_len, large_content, content_len, created_at \
+             FROM conversation_transcript_events WHERE session_id = ? AND sequence < ?",
+        )
+        .bind(&dst)
+        .bind(&src)
+        .bind(limit)
+        .execute(&mut *tx)
+        .await
+        .map_err(|error| format!("conversation fork event copy failed: {error}"))?
+        .rows_affected();
+        sqlx::query(
+            "INSERT INTO conversation_transcript_content_chunks (session_id, sequence, chunk_no, content, checksum, byte_len) \
+             SELECT ?, sequence, chunk_no, content, checksum, byte_len \
+             FROM conversation_transcript_content_chunks WHERE session_id = ? AND sequence < ?",
+        )
+        .bind(&dst)
+        .bind(&src)
+        .bind(limit)
+        .execute(&mut *tx)
+        .await
+        .map_err(|error| format!("conversation fork chunk copy failed: {error}"))?;
+        affected
+    } else {
+        let affected = sqlx::query(
+            "INSERT INTO conversation_transcript_events (session_id, sequence, segment_no, payload, checksum, byte_len, large_content, content_len, created_at) \
+             SELECT ?, sequence, segment_no, payload, checksum, byte_len, large_content, content_len, created_at \
+             FROM conversation_transcript_events WHERE session_id = ?",
+        )
+        .bind(&dst)
+        .bind(&src)
+        .execute(&mut *tx)
+        .await
+        .map_err(|error| format!("conversation fork event copy failed: {error}"))?
+        .rows_affected();
+        sqlx::query(
+            "INSERT INTO conversation_transcript_content_chunks (session_id, sequence, chunk_no, content, checksum, byte_len) \
+             SELECT ?, sequence, chunk_no, content, checksum, byte_len \
+             FROM conversation_transcript_content_chunks WHERE session_id = ?",
+        )
+        .bind(&dst)
+        .bind(&src)
+        .execute(&mut *tx)
+        .await
+        .map_err(|error| format!("conversation fork chunk copy failed: {error}"))?;
+        affected
+    };
+
+    let copied_rendered = if let Some(limit) = cutoff {
+        sqlx::query(
+            "INSERT INTO conversation_rendered (session_id, first_sequence, last_sequence, payload, checksum, byte_len, updated_at) \
+             SELECT ?, first_sequence, last_sequence, payload, checksum, byte_len, ? \
+             FROM conversation_rendered WHERE session_id = ? AND last_sequence < ?",
+        )
+        .bind(&dst)
+        .bind(now)
+        .bind(&src)
+        .bind(limit)
+        .execute(&mut *tx)
+        .await
+        .map_err(|error| format!("conversation fork rendered copy failed: {error}"))?
+        .rows_affected()
+    } else {
+        sqlx::query(
+            "INSERT INTO conversation_rendered (session_id, first_sequence, last_sequence, payload, checksum, byte_len, updated_at) \
+             SELECT ?, first_sequence, last_sequence, payload, checksum, byte_len, ? \
+             FROM conversation_rendered WHERE session_id = ?",
+        )
+        .bind(&dst)
+        .bind(now)
+        .bind(&src)
+        .execute(&mut *tx)
+        .await
+        .map_err(|error| format!("conversation fork rendered copy failed: {error}"))?
+        .rows_affected()
+    };
+
+    if cutoff.is_some() || copied_events == 0 {
+        refresh_segments_after_truncate_tx(&mut tx, &dst, now).await?;
+    }
+
+    let copied_events_i64 = i64::try_from(copied_events).unwrap_or(i64::MAX);
+    let copied_rendered_i64 = i64::try_from(copied_rendered).unwrap_or(i64::MAX);
+    let mut updated_session = session.clone();
+    if let Ok(memory) = memory_mut(&mut updated_session) {
+        memory.insert("transcript".to_string(), Value::Array(Vec::new()));
+        memory.insert(
+            "transcriptCheckpoint".to_string(),
+            Value::from(copied_events_i64),
+        );
+    }
+    upsert_session_tx(&mut tx, &updated_session, is_closed, now).await?;
+
+    tx.commit()
+        .await
+        .map_err(|error| format!("conversation fork transaction commit failed: {error}"))?;
+
+    Ok(ConversationSessionFork {
+        source_id: src,
+        session_id: dst,
+        copied_events: copied_events_i64,
+        copied_rendered: copied_rendered_i64,
+    })
+}
+
+#[tauri::command]
+pub async fn conversation_session_fork(
+    app: AppHandle,
+    source_id: String,
+    session: Value,
+) -> Result<ConversationSessionFork, String> {
+    let pool = pool(&app).await?;
+    fork_session(&pool, &source_id, &session).await
+}
+
 #[tauri::command]
 pub async fn conversation_transcript_load(
     app: AppHandle,
@@ -1929,12 +2205,47 @@ pub async fn conversation_deleted_sessions(app: AppHandle) -> Result<Vec<String>
     deleted_session_ids(&pool).await
 }
 
-#[tauri::command]
-pub async fn conversation_snapshot_save(
-    app: AppHandle,
+fn window_scope(label: &str) -> Result<String, String> {
+    let trimmed = label.trim();
+    if trimmed.is_empty()
+        || trimmed.len() > 120
+        || !trimmed
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | ':'))
+    {
+        return Err("conversation window label is invalid".to_string());
+    }
+    Ok(format!("window:{trimmed}"))
+}
+
+async fn hydrate_window_snapshot(pool: &SqlitePool, snapshot: &mut Value) -> Result<(), String> {
+    let deleted: HashSet<String> = deleted_session_ids(pool).await?.into_iter().collect();
+    scrub_deleted_sessions_from_snapshot(snapshot, &deleted);
+    let lengths = transcript_lengths(pool).await?;
+    for key in ["sessions", "closedSessions"] {
+        if let Some(entries) = snapshot.get_mut(key).and_then(Value::as_array_mut) {
+            for session in entries {
+                externalize_transcript_metadata(session, &lengths)?;
+            }
+        }
+    }
+    let object = snapshot
+        .as_object_mut()
+        .ok_or_else(|| "conversation snapshot must be an object".to_string())?;
+    object
+        .entry("sessions")
+        .or_insert_with(|| Value::Array(Vec::new()));
+    object
+        .entry("closedSessions")
+        .or_insert_with(|| Value::Array(Vec::new()));
+    Ok(())
+}
+
+async fn save_snapshot_for_scope(
+    pool: &SqlitePool,
+    scope: &str,
     mut snapshot: Value,
 ) -> Result<ConversationSnapshotSave, String> {
-    let pool = pool(&app).await?;
     let now = now_millis();
     let mut tx = pool
         .begin()
@@ -1956,7 +2267,7 @@ pub async fn conversation_snapshot_save(
     let current = sqlx::query(
         "SELECT revision, payload, checksum, byte_len FROM conversation_state WHERE scope = ?",
     )
-    .bind(SNAPSHOT_SCOPE)
+    .bind(scope)
     .fetch_optional(&mut *tx)
     .await
     .map_err(|error| format!("conversation snapshot read failed: {error}"))?;
@@ -1970,6 +2281,7 @@ pub async fn conversation_snapshot_save(
                 revision,
                 unchanged: true,
                 bytes,
+                deferred: false,
             });
         }
     }
@@ -1984,16 +2296,16 @@ pub async fn conversation_snapshot_save(
     let revision = previous.as_ref().map(|entry| entry.0 + 1).unwrap_or(1);
     if let Some((old_revision, old_payload, old_checksum, old_bytes)) = previous {
         sqlx::query("INSERT INTO conversation_state_history (scope, revision, payload, checksum, byte_len, saved_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (scope, revision) DO NOTHING")
-            .bind(SNAPSHOT_SCOPE).bind(old_revision).bind(old_payload).bind(old_checksum).bind(old_bytes).bind(now)
+            .bind(scope).bind(old_revision).bind(old_payload).bind(old_checksum).bind(old_bytes).bind(now)
             .execute(&mut *tx).await
             .map_err(|error| format!("conversation backup write failed: {error}"))?;
     }
     sqlx::query("INSERT INTO conversation_state (scope, revision, payload, checksum, byte_len, updated_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(scope) DO UPDATE SET revision = excluded.revision, payload = excluded.payload, checksum = excluded.checksum, byte_len = excluded.byte_len, updated_at = excluded.updated_at")
-        .bind(SNAPSHOT_SCOPE).bind(revision).bind(&payload).bind(&digest).bind(checked_i64(bytes)).bind(now)
+        .bind(scope).bind(revision).bind(&payload).bind(&digest).bind(checked_i64(bytes)).bind(now)
         .execute(&mut *tx).await
         .map_err(|error| format!("conversation snapshot write failed: {error}"))?;
     sqlx::query("DELETE FROM conversation_state_history WHERE scope = ? AND revision NOT IN (SELECT revision FROM conversation_state_history WHERE scope = ? ORDER BY revision DESC LIMIT ?)")
-        .bind(SNAPSHOT_SCOPE).bind(SNAPSHOT_SCOPE).bind(HISTORY_REVISIONS)
+        .bind(scope).bind(scope).bind(HISTORY_REVISIONS)
         .execute(&mut *tx).await
         .map_err(|error| format!("conversation backup cleanup failed: {error}"))?;
     tx.commit()
@@ -2003,19 +2315,19 @@ pub async fn conversation_snapshot_save(
         revision,
         unchanged: false,
         bytes,
+        deferred: false,
     })
 }
 
-#[tauri::command]
-pub async fn conversation_snapshot_load(
-    app: AppHandle,
-) -> Result<Option<ConversationSnapshot>, String> {
-    let pool = pool(&app).await?;
+async fn load_raw_snapshot_for_scope(
+    pool: &SqlitePool,
+    scope: &str,
+) -> Result<Option<(i64, Value, bool, i64)>, String> {
     let primary = sqlx::query(
         "SELECT revision, payload, checksum, updated_at FROM conversation_state WHERE scope = ?",
     )
-    .bind(SNAPSHOT_SCOPE)
-    .fetch_optional(&pool)
+    .bind(scope)
+    .fetch_optional(pool)
     .await
     .map_err(|error| format!("conversation snapshot load failed: {error}"))?;
     let mut selected = primary.and_then(|row| {
@@ -2026,7 +2338,9 @@ pub async fn conversation_snapshot_load(
     });
     if selected.is_none() {
         let backups = sqlx::query("SELECT revision, payload, checksum, saved_at FROM conversation_state_history WHERE scope = ? ORDER BY revision DESC")
-            .bind(SNAPSHOT_SCOPE).fetch_all(&pool).await
+            .bind(scope)
+            .fetch_all(pool)
+            .await
             .map_err(|error| format!("conversation backup load failed: {error}"))?;
         selected = backups.into_iter().find_map(|row| {
             let revision: i64 = row.get("revision");
@@ -2035,6 +2349,76 @@ pub async fn conversation_snapshot_load(
                 .map(|snapshot| (revision, snapshot, true, saved_at))
         });
     }
+    Ok(selected)
+}
+
+async fn load_window_snapshot_for_scope(
+    pool: &SqlitePool,
+    scope: &str,
+) -> Result<Option<ConversationSnapshot>, String> {
+    let Some((revision, mut snapshot, recovered_from_backup, updated_at)) =
+        load_raw_snapshot_for_scope(pool, scope).await?
+    else {
+        return Ok(None);
+    };
+    migrate_legacy_transcripts(pool, &snapshot).await?;
+    hydrate_window_snapshot(pool, &mut snapshot).await?;
+    let has_chats = snapshot
+        .get("sessions")
+        .and_then(Value::as_array)
+        .is_some_and(|items| !items.is_empty())
+        || snapshot
+            .get("closedSessions")
+            .and_then(Value::as_array)
+            .is_some_and(|items| !items.is_empty());
+    if !has_chats {
+        return Ok(None);
+    }
+    Ok(Some(ConversationSnapshot {
+        revision,
+        snapshot,
+        recovered_from_backup,
+        updated_at,
+    }))
+}
+
+async fn delete_scope_snapshots(pool: &SqlitePool, scope: &str) -> Result<(), String> {
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|error| format!("conversation window forget transaction start failed: {error}"))?;
+    sqlx::query("DELETE FROM conversation_state WHERE scope = ?")
+        .bind(scope)
+        .execute(&mut *tx)
+        .await
+        .map_err(|error| format!("conversation window snapshot delete failed: {error}"))?;
+    sqlx::query("DELETE FROM conversation_state_history WHERE scope = ?")
+        .bind(scope)
+        .execute(&mut *tx)
+        .await
+        .map_err(|error| format!("conversation window backup delete failed: {error}"))?;
+    tx.commit()
+        .await
+        .map_err(|error| format!("conversation window forget transaction commit failed: {error}"))?;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn conversation_snapshot_save(
+    app: AppHandle,
+    snapshot: Value,
+    #[allow(unused_variables)] immediate: Option<bool>,
+) -> Result<ConversationSnapshotSave, String> {
+    let pool = pool(&app).await?;
+    save_snapshot_for_scope(&pool, SNAPSHOT_SCOPE, snapshot).await
+}
+
+#[tauri::command]
+pub async fn conversation_snapshot_load(
+    app: AppHandle,
+) -> Result<Option<ConversationSnapshot>, String> {
+    let pool = pool(&app).await?;
+    let selected = load_raw_snapshot_for_scope(&pool, SNAPSHOT_SCOPE).await?;
     let (revision, mut snapshot, recovered_from_backup, updated_at) = selected.unwrap_or((
         0,
         json!({"version": 3, "sessions": [], "closedSessions": [], "activeIdx": 0}),
@@ -2060,6 +2444,63 @@ pub async fn conversation_snapshot_load(
         recovered_from_backup,
         updated_at,
     }))
+}
+
+#[tauri::command]
+pub async fn conversation_window_snapshot_save(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    snapshot: Value,
+    #[allow(unused_variables)] immediate: Option<bool>,
+) -> Result<ConversationSnapshotSave, String> {
+    let scope = window_scope(window.label())?;
+    let pool = pool(&app).await?;
+    save_snapshot_for_scope(&pool, &scope, snapshot).await
+}
+
+#[tauri::command]
+pub async fn conversation_window_snapshot_load(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+) -> Result<Option<ConversationSnapshot>, String> {
+    let scope = window_scope(window.label())?;
+    let pool = pool(&app).await?;
+    load_window_snapshot_for_scope(&pool, &scope).await
+}
+
+#[tauri::command]
+pub async fn conversation_window_forget(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+) -> Result<(), String> {
+    let scope = window_scope(window.label())?;
+    let pool = pool(&app).await?;
+    delete_scope_snapshots(&pool, &scope).await
+}
+
+#[tauri::command]
+pub async fn conversation_windows_release(
+    app: AppHandle,
+    labels: Vec<String>,
+) -> Result<Vec<String>, String> {
+    let pool = pool(&app).await?;
+    let mut released = Vec::new();
+    let mut seen = HashSet::new();
+    for raw in labels {
+        let label = raw.trim();
+        if label.is_empty() || !seen.insert(label.to_string()) {
+            continue;
+        }
+        let Ok(scope) = window_scope(label) else {
+            continue;
+        };
+        if app.get_webview_window(label).is_some() {
+            continue;
+        }
+        delete_scope_snapshots(&pool, &scope).await?;
+        released.push(label.to_string());
+    }
+    Ok(released)
 }
 
 #[cfg(test)]
@@ -2743,5 +3184,248 @@ mod tests {
         assert_eq!(stale["sessions"].as_array().unwrap().len(), 1);
         assert_eq!(stale["sessions"][0]["id"], "survivor");
         assert!(stale["closedSessions"].as_array().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn append_transcript_batch_appends_atomically_and_skips_deleted_sessions() {
+        let pool = test_pool().await;
+        let session = json!({"id": "batch-1", "name": "Batch", "memory": {}});
+
+        let empty = append_transcript_batch(&pool, &session, &[]).await.unwrap();
+        assert_eq!(empty.appended, 0);
+        assert_eq!(empty.last_sequence, -1);
+
+        let neg_err = append_transcript_batch(
+            &pool,
+            &session,
+            &[ConversationTranscriptEventInput {
+                message: json!({"role": "user", "content": "bad"}),
+                sequence: -1,
+            }],
+        )
+        .await;
+        assert!(neg_err.is_err());
+
+        let big = "a".repeat(INLINE_EVENT_CONTENT_BYTES + 1024);
+        let res = append_transcript_batch(
+            &pool,
+            &session,
+            &[
+                ConversationTranscriptEventInput {
+                    message: json!({"role": "user", "content": "hello"}),
+                    sequence: 0,
+                },
+                ConversationTranscriptEventInput {
+                    message: json!({"role": "assistant", "content": big}),
+                    sequence: 1,
+                },
+            ],
+        )
+        .await
+        .unwrap();
+        assert_eq!(res.session_id, "batch-1");
+        assert_eq!(res.appended, 2);
+        assert_eq!(res.last_sequence, 1);
+
+        let loaded = session_transcript(&pool, "batch-1").await.unwrap();
+        assert_eq!(loaded.len(), 2);
+        assert_eq!(loaded[0]["content"], "hello");
+        assert_eq!(
+            loaded[1]["content"].as_str().unwrap().len(),
+            INLINE_EVENT_CONTENT_BYTES + 1024
+        );
+
+        // Tombstoned session must silently skip batch append without resurrecting rows.
+        delete_session(&pool, "batch-1").await.unwrap();
+        let skipped = append_transcript_batch(
+            &pool,
+            &session,
+            &[ConversationTranscriptEventInput {
+                message: json!({"role": "user", "content": "ghost"}),
+                sequence: 0,
+            }],
+        )
+        .await
+        .unwrap();
+        assert_eq!(skipped.appended, 0);
+        assert!(session_transcript(&pool, "batch-1").await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn fork_session_copies_full_and_checkpoint_bounded_history_with_chunks_and_rendered() {
+        let pool = test_pool().await;
+        let src_session = json!({"id": "src-1", "name": "Source", "memory": {}});
+        let big = "x".repeat(INLINE_EVENT_CONTENT_BYTES + 2048);
+
+        append_transcript_batch(
+            &pool,
+            &src_session,
+            &[
+                ConversationTranscriptEventInput {
+                    message: json!({"role": "user", "content": "turn 0"}),
+                    sequence: 0,
+                },
+                ConversationTranscriptEventInput {
+                    message: json!({"role": "assistant", "content": big}),
+                    sequence: 1,
+                },
+                ConversationTranscriptEventInput {
+                    message: json!({"role": "user", "content": "turn 2"}),
+                    sequence: 2,
+                },
+                ConversationTranscriptEventInput {
+                    message: json!({"role": "assistant", "content": "turn 3"}),
+                    sequence: 3,
+                },
+            ],
+        )
+        .await
+        .unwrap();
+
+        // Insert rendered snapshots directly (without requiring keychain in headless tests).
+        for (first, last, html) in [(0_i64, 1_i64, "<p>r0</p>"), (2_i64, 3_i64, "<p>r1</p>")] {
+            sqlx::query(
+                "INSERT INTO conversation_rendered (session_id, first_sequence, last_sequence, payload, checksum, byte_len, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            )
+            .bind("src-1")
+            .bind(first)
+            .bind(last)
+            .bind(html)
+            .bind(checksum(html))
+            .bind(checked_i64(html.len()))
+            .bind(now_millis())
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+
+        // Self-fork is rejected.
+        assert!(fork_session(&pool, "src-1", &src_session).await.is_err());
+
+        // 1. Full fork (no checkpoint cap).
+        let full_target = json!({"id": "fork-full", "name": "Fork Full", "memory": {}});
+        let full_res = fork_session(&pool, "src-1", &full_target).await.unwrap();
+        assert_eq!(full_res.source_id, "src-1");
+        assert_eq!(full_res.session_id, "fork-full");
+        assert_eq!(full_res.copied_events, 4);
+        assert_eq!(full_res.copied_rendered, 2);
+
+        let forked_msgs = session_transcript(&pool, "fork-full").await.unwrap();
+        assert_eq!(forked_msgs.len(), 4);
+        assert_eq!(
+            forked_msgs[1]["content"].as_str().unwrap().len(),
+            INLINE_EVENT_CONTENT_BYTES + 2048
+        );
+        assert_eq!(forked_msgs[3]["content"], "turn 3");
+
+        // Appending to fork does not mutate source.
+        append_transcript_batch(
+            &pool,
+            &full_target,
+            &[ConversationTranscriptEventInput {
+                message: json!({"role": "user", "content": "diverged"}),
+                sequence: 4,
+            }],
+        )
+        .await
+        .unwrap();
+        assert_eq!(session_transcript(&pool, "src-1").await.unwrap().len(), 4);
+        assert_eq!(session_transcript(&pool, "fork-full").await.unwrap().len(), 5);
+
+        // 2. Checkpoint-bounded fork (first 2 events only).
+        let partial_target = json!({
+            "id": "fork-part",
+            "name": "Fork Partial",
+            "memory": {"transcriptCheckpoint": 2}
+        });
+        let part_res = fork_session(&pool, "src-1", &partial_target).await.unwrap();
+        assert_eq!(part_res.copied_events, 2);
+        assert_eq!(part_res.copied_rendered, 1);
+
+        let partial_msgs = session_transcript(&pool, "fork-part").await.unwrap();
+        assert_eq!(partial_msgs.len(), 2);
+        assert_eq!(partial_msgs[0]["content"], "turn 0");
+        assert_eq!(
+            partial_msgs[1]["content"].as_str().unwrap().len(),
+            INLINE_EVENT_CONTENT_BYTES + 2048
+        );
+
+        // 3. Deleted target is rejected.
+        delete_session(&pool, "deleted-dst").await.unwrap();
+        let del_target = json!({"id": "deleted-dst", "name": "Dead", "memory": {}});
+        assert!(fork_session(&pool, "src-1", &del_target).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn window_scoped_snapshots_isolate_secondary_windows_from_main() {
+        let pool = test_pool().await;
+        assert!(window_scope("").is_err());
+        assert!(window_scope("../bad").is_err());
+        assert_eq!(window_scope("win-2").unwrap(), "window:win-2");
+
+        let main_snap = json!({
+            "activeIdx": 0,
+            "sessions": [{"id": "main-chat", "name": "Main", "memory": {"transcript": [{"role": "user", "content": "m0"}]}}],
+            "closedSessions": [{"id": "global-closed", "name": "Closed", "closedAt": 100, "memory": {}}]
+        });
+        let main_save = save_snapshot_for_scope(&pool, SNAPSHOT_SCOPE, main_snap)
+            .await
+            .unwrap();
+        assert_eq!(main_save.revision, 1);
+        assert!(!main_save.deferred);
+        assert!(!main_save.unchanged);
+
+        let win_scope = window_scope("win-2").unwrap();
+        assert!(load_window_snapshot_for_scope(&pool, &win_scope)
+            .await
+            .unwrap()
+            .is_none());
+
+        let win_snap = json!({
+            "activeIdx": 0,
+            "sessions": [{"id": "win-chat", "name": "Secondary", "memory": {"transcript": [{"role": "user", "content": "w0"}]}}],
+            "closedSessions": []
+        });
+        let win_save = save_snapshot_for_scope(&pool, &win_scope, win_snap.clone())
+            .await
+            .unwrap();
+        assert_eq!(win_save.revision, 1);
+        assert!(!win_save.deferred);
+
+        // Unchanged save bumps nothing.
+        let win_same = save_snapshot_for_scope(&pool, &win_scope, win_snap)
+            .await
+            .unwrap();
+        assert!(win_same.unchanged);
+        assert_eq!(win_same.revision, 1);
+
+        // Secondary window load restores ONLY its own tabs (does not backfill global closed sessions).
+        let loaded = load_window_snapshot_for_scope(&pool, &win_scope)
+            .await
+            .unwrap()
+            .expect("secondary window snapshot exists");
+        assert_eq!(loaded.snapshot["sessions"].as_array().unwrap().len(), 1);
+        assert_eq!(loaded.snapshot["sessions"][0]["id"], "win-chat");
+        assert_eq!(
+            loaded.snapshot["sessions"][0]["memory"]["transcriptCheckpoint"],
+            1
+        );
+        assert!(loaded.snapshot["closedSessions"]
+            .as_array()
+            .unwrap()
+            .is_empty());
+
+        // Forgetting secondary window deletes its scope without touching main or session history.
+        delete_scope_snapshots(&pool, &win_scope).await.unwrap();
+        assert!(load_window_snapshot_for_scope(&pool, &win_scope)
+            .await
+            .unwrap()
+            .is_none());
+        assert!(load_raw_snapshot_for_scope(&pool, SNAPSHOT_SCOPE)
+            .await
+            .unwrap()
+            .is_some());
+        let win_history = session_transcript(&pool, "win-chat").await.unwrap();
+        assert_eq!(win_history.len(), 1);
     }
 }

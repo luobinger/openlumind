@@ -41,26 +41,96 @@ GUARDED_PREFIXES = (
     "file_history_",
     "session_memory_",
     "session_registry_",
+    "personal_memory_",
+    "auto_memory_",
+    "model_records_place_",
+    "path_mtimes",
+    "core_zone_",
+    "sandbox_available",
+    "term_adopt",
+    "term_attach",
+    "term_cwd",
+    "term_flow",
+    "term_foreground_ids",
+    "term_retag",
+    "term_revive_take",
+    "shell_capabilities",
+    "task_cancel_stale_captures",
+    "git_worktree_",
+    "git_toplevel",
+    "git_stage_paths",
+    "git_commit_paths",
+    "git_fetch_incoming",
+    "git_archaeology",
+    "git_kept_worktrees",
+    "trash_path",
+    "restore_trashed",
+    "find_files_scan",
+    "grant_read_path",
+    "text_file_encoding",
+    "clipboard_file_paths",
+    "local_port_in_use",
+    "local_crypto_key_lost",
+    "confidential_set_mode",
+    "confidential_set_company_hosts",
+    "confidential_verify",
+    "lsp_server_status",
+    "lsp_install",
+    "ssh_config_read",
+    "ssh_key_files",
+    "ssh_open",
+    "ssh_probe",
+    "ssh_secret_",
+    "login_fill_",
+    "login_mailbox_",
+    "login_vault_",
+    "browser_mirror_",
+    "browser_firefox_",
+    "browser_safari_",
+    "browser_set_blocked_sites",
+    "browser_permissions",
+    "browser_close_session",
+    "browser_pane_tabs",
+    "browser_user_act",
+    "browser_study_page",
+    "deep_link_",
+    "gateway_route",
+    "open_privacy_settings",
+    "teach_self_pid",
+    "system_installed_apps",
+    "system_run_applescript",
+    "skills_fetch_file",
+    "mdo_pack",
+    "mdo_unpack",
+    "software_inventory",
+    "run_ffmpeg",
+    "transform_image",
+    "static_site_open",
+    "test_report_open",
+    "allow_media_preview",
+    "avatar_cache_",
+    "deck_print_pdf",
+    "deck_snapshot_png",
+    "design_export_png",
+    "assembly_frame_capture",
+    "office_preview",
+    "webview_snapshot",
+    "workflow_frame_",
+    "music_now",
+    "photo_search",
 )
+
+# Non-IPC string literals in main.js that share a guarded prefix.
+NON_IPC_STRINGS = frozenset({
+    "lsp_install_prompted_v2",
+})
 _CMD_RE = re.compile(r"^[a-z][a-z0-9]*(?:_[a-z0-9]+)+$")
 
-# 0.14.31 frontend commands explicitly audited on 2026-12-05 as not yet implemented
-# in Rust. Each call site in the bundle is isolated behind try/catch or belongs to
-# deferred multi-window / history features. Implementing any command below requires
-# removing it from this dict (enforced by test_no_stale_allowlist_entries).
-KNOWN_UNIMPLEMENTED_01431 = {
-    "conversation_session_fork": "deferred 0.14.31 fork feature",
-    "conversation_transcript_append_batch": "deferred 0.14.31 batch append optimization",
-    "conversation_window_forget": "deferred 0.14.31 multi-window snapshot management",
-    "conversation_window_snapshot_load": "deferred 0.14.31 multi-window snapshot management",
-    "conversation_window_snapshot_save": "deferred 0.14.31 multi-window snapshot management",
-    "conversation_windows_release": "deferred 0.14.31 multi-window snapshot management",
-    "session_registry_awake": "deferred 0.14.31 multi-window session registry",
-    "session_registry_beat": "deferred 0.14.31 multi-window session registry",
-    "session_registry_list": "deferred 0.14.31 multi-window session registry",
-    "session_registry_put": "deferred 0.14.31 multi-window session registry",
-    "session_registry_remove": "deferred 0.14.31 multi-window session registry",
-}
+# 0.14.31 frontend commands explicitly audited as not yet implemented in Rust.
+# All 17 originally audited commands (session_memory_*, file_history_*,
+# conversation_session_fork / transcript_append_batch / window_*, and
+# session_registry_*) are now implemented and registered in lib.rs.
+KNOWN_UNIMPLEMENTED_01431: dict[str, str] = {}
 
 
 def parse_rust_handlers(lib_rs_text: str) -> set[str]:
@@ -95,7 +165,7 @@ def extract_dist_commands(dist_dir: pathlib.Path) -> set[str]:
                     continue
                 if _CMD_RE.match(cand) and cand.startswith(GUARDED_PREFIXES):
                     found.add(cand)
-    return found
+    return found - NON_IPC_STRINGS
 
 
 def find_parity_gaps(dist_cmds: set[str], handlers: set[str]) -> tuple[list[str], list[str]]:
@@ -113,12 +183,31 @@ class IpcCommandParityTests(unittest.TestCase):
     def test_dist_contains_expected_critical_commands(self) -> None:
         for cmd in (
             "conversation_session_delete",
+            "conversation_session_fork",
             "conversation_deleted_sessions",
+            "conversation_transcript_append_batch",
+            "conversation_window_snapshot_save",
+            "conversation_window_snapshot_load",
+            "conversation_window_forget",
+            "conversation_windows_release",
+            "session_registry_put",
+            "session_registry_beat",
+            "session_registry_remove",
+            "session_registry_list",
+            "session_registry_awake",
             "secret_vault_set",
             "secret_vault_list",
             "session_memory_read",
             "session_memory_write",
             "session_memory_delete",
+            "personal_memory_dir",
+            "auto_memory_dir",
+            "model_records_place_memories",
+            "path_mtimes",
+            "core_zone_realpath",
+            "core_zone_sync",
+            "core_zone_absorb",
+            "sandbox_available",
             "file_history_read",
             "file_history_write",
             "file_history_remove",
@@ -143,7 +232,17 @@ class IpcCommandParityTests(unittest.TestCase):
         )
 
     def test_mutation_dropping_registered_command_is_caught(self) -> None:
-        for critical in ("conversation_session_delete", "secret_vault_set"):
+        for critical in (
+            "conversation_session_delete",
+            "conversation_session_fork",
+            "session_registry_put",
+            "secret_vault_set",
+            "personal_memory_dir",
+            "auto_memory_dir",
+            "path_mtimes",
+            "core_zone_sync",
+            "sandbox_available",
+        ):
             mutated = set(self.handlers) - {critical}
             unexpected, _ = find_parity_gaps(self.dist_cmds, mutated)
             self.assertIn(critical, unexpected, f"mutation removing {critical} survived!")

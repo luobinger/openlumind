@@ -1568,6 +1568,654 @@ pub fn git_pull(root: String) -> Result<String, String> {
     }
 }
 
+/// Return the canonical repository top-level directory for `root`.
+#[tauri::command(async)]
+pub fn git_toplevel(root: String) -> Result<String, String> {
+    require_git_root(&root, false)?;
+    let top = repo_top_level(&root)?;
+    Ok(top.to_string_lossy().into_owned())
+}
+
+/// Stage multiple paths in a single git invocation.
+#[tauri::command(async)]
+pub fn git_stage_paths(root: String, rels: Vec<String>) -> Result<(), String> {
+    require_git_root(&root, true)?;
+    let clean: Vec<String> = rels
+        .into_iter()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty() && !s.contains(".."))
+        .collect();
+    if clean.is_empty() {
+        return Ok(());
+    }
+    let mut args: Vec<&str> = vec!["add", "--"];
+    for r in &clean {
+        args.push(r.as_str());
+    }
+    run_git_checked(&root, &args).map(|_| ())
+}
+
+/// Stage and commit ONLY the specified paths without sweeping unrelated staged changes.
+#[tauri::command(async)]
+pub fn git_commit_paths(
+    root: String,
+    message: String,
+    rels: Vec<String>,
+) -> Result<String, String> {
+    require_git_root(&root, true)?;
+    let msg = message.trim();
+    if msg.is_empty() {
+        return Err("Commit message is empty.".into());
+    }
+    let clean: Vec<String> = rels
+        .into_iter()
+        .map(|s| s.trim().trim_end_matches('/').to_string())
+        .filter(|s| !s.is_empty() && !s.contains(".."))
+        .collect();
+    if clean.is_empty() {
+        return Err("没有要提交的文件".into());
+    }
+    // Ensure untracked paths in `rels` are known to the index (intent-to-add for untracked,
+    // or git add -- for all named paths, then commit --only -- <rels>).
+    let mut add_args: Vec<&str> = vec!["add", "--"];
+    for r in &clean {
+        add_args.push(r.as_str());
+    }
+    run_git_checked(&root, &add_args)?;
+
+    let mut commit_args: Vec<&str> = vec!["commit", "-m", msg, "--only", "--"];
+    for r in &clean {
+        commit_args.push(r.as_str());
+    }
+    let out = run_git(&root, &commit_args)?;
+    if !out.status.success() {
+        let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        return Err(git_failure_text(&stdout, &stderr, "git commit failed"));
+    }
+    run_git_checked(&root, &["log", "-1", "--pretty=%h %s"])
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitIncoming {
+    pub upstream: String,
+    pub behind: usize,
+    pub ahead: usize,
+    pub commits: Vec<GitLogEntry>,
+}
+
+/// Fetch upstream and report incoming commits (`HEAD..@{upstream}`).
+#[tauri::command(async)]
+pub fn git_fetch_incoming(root: String) -> Result<GitIncoming, String> {
+    require_git_root(&root, false)?;
+    let up = run_git(
+        &root,
+        &[
+            "rev-parse",
+            "--abbrev-ref",
+            "--symbolic-full-name",
+            "@{upstream}",
+        ],
+    )?;
+    if !up.status.success() {
+        return Err("no upstream".into());
+    }
+    let upstream = String::from_utf8_lossy(&up.stdout).trim().to_string();
+    if upstream.is_empty() {
+        return Err("no upstream".into());
+    }
+    let _ = run_git(&root, &["fetch", "--quiet"]);
+    let counts = run_git(&root, &["rev-list", "--left-right", "--count", "HEAD...@{upstream}"])?;
+    let (ahead, behind) = if counts.status.success() {
+        let s = String::from_utf8_lossy(&counts.stdout);
+        let mut parts = s.split_whitespace();
+        let a = parts.next().and_then(|v| v.parse().ok()).unwrap_or(0);
+        let b = parts.next().and_then(|v| v.parse().ok()).unwrap_or(0);
+        (a, b)
+    } else {
+        (0, 0)
+    };
+    let format = "%H%n%h%n%an%n%ar%n%s%n%P%n%D";
+    let log_out = run_git(
+        &root,
+        &[
+            "log",
+            "HEAD..@{upstream}",
+            "-30",
+            &format!("--format={format}"),
+        ],
+    )?;
+    let commits = if log_out.status.success() {
+        parse_log_entries(&String::from_utf8_lossy(&log_out.stdout))
+    } else {
+        Vec::new()
+    };
+    Ok(GitIncoming {
+        upstream,
+        behind,
+        ahead,
+        commits,
+    })
+}
+
+#[derive(Serialize)]
+pub struct GitArchaeologyCommit {
+    pub hash: String,
+    pub short_hash: String,
+    pub author: String,
+    pub date: String,
+    pub message: String,
+}
+
+#[derive(Serialize)]
+pub struct GitArchaeologyHot {
+    pub path: String,
+    pub count: usize,
+}
+
+#[derive(Serialize)]
+pub struct GitArchaeology {
+    pub total: usize,
+    pub root: Option<GitArchaeologyCommit>,
+    pub oldest: Option<GitArchaeologyCommit>,
+    pub deleted: Vec<String>,
+    pub demolition: Option<GitArchaeologyCommit>,
+    pub hot: Vec<GitArchaeologyHot>,
+}
+
+/// Summarize repository history archaeology (total commits, root/oldest commit,
+/// recently deleted paths, and hottest files).
+#[tauri::command(async)]
+pub fn git_archaeology(root: String) -> Result<GitArchaeology, String> {
+    require_git_root(&root, false)?;
+    let total = run_git(&root, &["rev-list", "--count", "HEAD"])
+        .ok()
+        .filter(|o| o.status.success())
+        .and_then(|o| String::from_utf8_lossy(&o.stdout).trim().parse::<usize>().ok())
+        .unwrap_or(0);
+
+    let parse_one = |args: &[&str]| -> Option<GitArchaeologyCommit> {
+        let out = run_git(&root, args).ok()?;
+        if !out.status.success() {
+            return None;
+        }
+        let s = String::from_utf8_lossy(&out.stdout);
+        let lines: Vec<&str> = s.lines().collect();
+        if lines.len() < 5 {
+            return None;
+        }
+        Some(GitArchaeologyCommit {
+            hash: lines[0].to_string(),
+            short_hash: lines[1].to_string(),
+            author: lines[2].to_string(),
+            date: lines[3].to_string(),
+            message: lines[4].to_string(),
+        })
+    };
+
+    let root_commit = parse_one(&[
+        "rev-list",
+        "--max-parents=0",
+        "HEAD",
+        "-1",
+        "--format=%H%n%h%n%an%n%ar%n%s",
+    ])
+    .or_else(|| {
+        let h = run_git(&root, &["rev-list", "--max-parents=0", "HEAD"]).ok()?;
+        let first = String::from_utf8_lossy(&h.stdout).lines().next()?.trim().to_string();
+        if first.is_empty() {
+            return None;
+        }
+        parse_one(&["show", "-s", "--format=%H%n%h%n%an%n%ar%n%s", &first])
+    });
+
+    let deleted: Vec<String> = run_git(
+        &root,
+        &[
+            "log",
+            "-n",
+            "50",
+            "--diff-filter=D",
+            "--summary",
+            "--name-only",
+            "--pretty=format:",
+        ],
+    )
+    .ok()
+    .filter(|o| o.status.success())
+    .map(|o| {
+        let mut seen = std::collections::HashSet::new();
+        String::from_utf8_lossy(&o.stdout)
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty() && !l.starts_with("delete mode "))
+            .filter(|l| seen.insert(l.to_string()))
+            .take(20)
+            .map(str::to_string)
+            .collect()
+    })
+    .unwrap_or_default();
+
+    let mut freq: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    if let Ok(o) = run_git(&root, &["log", "-n", "200", "--name-only", "--pretty=format:"]) {
+        if o.status.success() {
+            for line in String::from_utf8_lossy(&o.stdout).lines() {
+                let p = line.trim();
+                if !p.is_empty() {
+                    *freq.entry(p.to_string()).or_insert(0) += 1;
+                }
+            }
+        }
+    }
+    let mut hot: Vec<GitArchaeologyHot> = freq
+        .into_iter()
+        .map(|(path, count)| GitArchaeologyHot { path, count })
+        .collect();
+    hot.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.path.cmp(&b.path)));
+    hot.truncate(12);
+
+    Ok(GitArchaeology {
+        total,
+        root: root_commit,
+        oldest: None,
+        deleted,
+        demolition: None,
+        hot,
+    })
+}
+
+#[derive(Serialize)]
+pub struct WorktreeOpenResult {
+    pub path: String,
+    pub name: String,
+    pub branch: String,
+    pub base: String,
+    pub prefix: String,
+    pub top: String,
+    pub carried: usize,
+    pub skipped: Vec<String>,
+}
+
+#[derive(Serialize)]
+pub struct WorktreeInfo {
+    pub branch: String,
+    pub base: String,
+    pub top: String,
+    pub prefix: String,
+}
+
+#[derive(Serialize)]
+pub struct WorktreeFinishResult {
+    pub branch: String,
+    pub base: String,
+    pub files: Vec<String>,
+    pub total: usize,
+    pub gone: bool,
+    pub byproducts: usize,
+}
+
+#[derive(Serialize)]
+pub struct KeptWorktree {
+    pub path: String,
+    pub name: String,
+    pub branch: String,
+    pub kind: String,
+    pub locked: bool,
+    pub uncommitted: usize,
+    pub ahead: usize,
+    pub bytes: u64,
+    pub bytes_capped: bool,
+}
+
+fn dir_size_capped(root: &Path, max_files: usize) -> (u64, bool) {
+    let mut total = 0u64;
+    let mut count = 0usize;
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(rd) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in rd.flatten() {
+            count += 1;
+            if count > max_files {
+                return (total, true);
+            }
+            let p = entry.path();
+            if let Ok(meta) = std::fs::symlink_metadata(&p) {
+                if meta.file_type().is_symlink() {
+                    continue;
+                }
+                if meta.is_dir() {
+                    stack.push(p);
+                } else {
+                    total = total.saturating_add(meta.len());
+                }
+            }
+        }
+    }
+    (total, false)
+}
+
+fn worktree_prefix_for(root: &str, top: &Path) -> String {
+    let root_canon = std::fs::canonicalize(root).unwrap_or_else(|_| PathBuf::from(root));
+    let top_canon = std::fs::canonicalize(top).unwrap_or_else(|_| top.to_path_buf());
+    root_canon
+        .strip_prefix(&top_canon)
+        .ok()
+        .map(|p| p.to_string_lossy().replace('\\', "/"))
+        .unwrap_or_default()
+}
+
+fn safe_worktree_slug(name: &str) -> Result<String, String> {
+    let safe: String = name
+        .trim()
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    let safe = safe.trim_matches('-').to_string();
+    if safe.is_empty() {
+        return Err("invalid worktree name".into());
+    }
+    Ok(safe)
+}
+
+/// Open (create or reuse) an isolated git worktree under `<top>/.openlumind/worktrees/<name>`.
+#[tauri::command(async)]
+pub fn git_worktree_open(
+    root: String,
+    name: String,
+    base: Option<String>,
+) -> Result<WorktreeOpenResult, String> {
+    require_git_root(&root, true)?;
+    let safe = safe_worktree_slug(&name)?;
+    let top = repo_top_level(&root)?;
+    let top_str = top.to_string_lossy().into_owned();
+    let prefix = worktree_prefix_for(&root, &top);
+    let base_ref = base
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| {
+            run_git(&top_str, &["rev-parse", "--abbrev-ref", "HEAD"])
+                .ok()
+                .filter(|o| o.status.success())
+                .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+                .filter(|s| !s.is_empty() && s != "HEAD")
+                .unwrap_or_else(|| "HEAD".into())
+        });
+
+    let abs = format!("{}/{}/{}", top_str.trim_end_matches('/'), BON_WORKTREE_DIR, safe);
+    let branch = format!("michael/bon-{safe}");
+    let _ = run_git(&top_str, &["worktree", "prune"]);
+
+    if !Path::new(&abs).exists() {
+        if let Some(parent) = Path::new(&abs).parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let branch_exists = run_git(
+            &top_str,
+            &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{branch}")],
+        )
+        .map(|o| o.status.success())
+        .unwrap_or(false);
+        if branch_exists {
+            run_git_checked(&top_str, &["worktree", "add", &abs, &branch])?;
+        } else {
+            run_git_checked(&top_str, &["worktree", "add", "-b", &branch, &abs, &base_ref])?;
+        }
+    }
+    let _ = crate::files::register_workspace_root(abs.clone());
+    Ok(WorktreeOpenResult {
+        path: abs,
+        name: safe,
+        branch,
+        base: base_ref,
+        prefix,
+        top: top_str,
+        carried: 0,
+        skipped: Vec::new(),
+    })
+}
+
+/// Reopen an existing worktree or branch by name.
+#[tauri::command(async)]
+pub fn git_worktree_reopen(root: String, name: String) -> Result<WorktreeOpenResult, String> {
+    require_git_root(&root, true)?;
+    let safe = safe_worktree_slug(&name)?;
+    let top = repo_top_level(&root)?;
+    let top_str = top.to_string_lossy().into_owned();
+    let abs = format!("{}/{}/{}", top_str.trim_end_matches('/'), BON_WORKTREE_DIR, safe);
+    let branch = format!("michael/bon-{safe}");
+    let branch_exists = run_git(
+        &top_str,
+        &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{branch}")],
+    )
+    .map(|o| o.status.success())
+    .unwrap_or(false);
+    if !Path::new(&abs).exists() && !branch_exists {
+        return Err(format!("找不到可重开的工作树或分支：{name}"));
+    }
+    git_worktree_open(root, safe, None)
+}
+
+/// Inspect branch, base, repo top, and relative prefix for an active worktree.
+#[tauri::command(async)]
+pub fn git_worktree_info(root: String, path: String) -> Result<WorktreeInfo, String> {
+    require_git_root(&root, false)?;
+    let top = repo_top_level(&root)?;
+    let top_str = top.to_string_lossy().into_owned();
+    let prefix = worktree_prefix_for(&root, &top);
+    let branch = run_git(&path, &["rev-parse", "--abbrev-ref", "HEAD"])
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_default();
+    let base = run_git(&top_str, &["rev-parse", "--abbrev-ref", "HEAD"])
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_else(|| "HEAD".into());
+    Ok(WorktreeInfo {
+        branch,
+        base,
+        top: top_str,
+        prefix,
+    })
+}
+
+/// Finish an isolated worktree: optionally commit changes, collect changed files, and remove if `!keep`.
+#[tauri::command(async)]
+pub fn git_worktree_finish(
+    root: String,
+    path: String,
+    message: Option<String>,
+    keep: Option<bool>,
+) -> Result<WorktreeFinishResult, String> {
+    require_git_root(&root, true)?;
+    let top = repo_top_level(&root)?;
+    let top_str = top.to_string_lossy().into_owned();
+    let (abs, safe) = bon_worktree_path(&top_str, &path)?;
+    let branch = run_git(&abs, &["rev-parse", "--abbrev-ref", "HEAD"])
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_else(|| format!("michael/bon-{safe}"));
+    let base = run_git(&top_str, &["rev-parse", "--abbrev-ref", "HEAD"])
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_else(|| "HEAD".into());
+
+    let status_out = run_git(&abs, &["-c", "core.quotepath=false", "status", "--porcelain"])
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+        .unwrap_or_default();
+    let mut files: Vec<String> = status_out
+        .lines()
+        .filter(|l| l.len() > 3)
+        .map(|l| unquote_git_path(l[3..].trim()))
+        .collect();
+
+    if let Some(msg) = message.as_deref().map(str::trim).filter(|m| !m.is_empty()) {
+        if !files.is_empty() {
+            let _ = run_git(&abs, &["add", "-A"]);
+            let _ = run_git(&abs, &["commit", "-m", msg]);
+        }
+    }
+
+    if let Ok(diff_out) = run_git(
+        &abs,
+        &["-c", "core.quotepath=false", "diff", "--name-only", &format!("{base}...HEAD")],
+    ) {
+        if diff_out.status.success() {
+            for line in String::from_utf8_lossy(&diff_out.stdout).lines() {
+                let p = unquote_git_path(line.trim());
+                if !p.is_empty() && !files.contains(&p) {
+                    files.push(p);
+                }
+            }
+        }
+    }
+    let total = files.len();
+    let keep_wt = keep.unwrap_or(false);
+    let mut gone = false;
+    if !keep_wt {
+        if run_git(&top_str, &["worktree", "remove", "--force", &abs])
+            .map(|o| o.status.success())
+            .unwrap_or(false)
+        {
+            let _ = run_git(&top_str, &["branch", "-D", &format!("michael/bon-{safe}")]);
+            gone = true;
+        }
+    }
+    Ok(WorktreeFinishResult {
+        branch,
+        base,
+        files,
+        total,
+        gone,
+        byproducts: 0,
+    })
+}
+
+/// List stale worktree paths under `<top>/.openlumind/worktrees` (clean and older than 24h).
+#[tauri::command(async)]
+pub fn git_worktree_stale(root: String) -> Result<Vec<String>, String> {
+    require_git_root(&root, false)?;
+    let top = repo_top_level(&root)?;
+    let wt_dir = top.join(BON_WORKTREE_DIR);
+    if !wt_dir.is_dir() {
+        return Ok(Vec::new());
+    }
+    let now = std::time::SystemTime::now();
+    let stale_age = std::time::Duration::from_secs(24 * 3600);
+    let mut stale = Vec::new();
+    if let Ok(entries) = std::fs::read_dir(&wt_dir) {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if !p.is_dir() {
+                continue;
+            }
+            let modified_old = entry
+                .metadata()
+                .ok()
+                .and_then(|m| m.modified().ok())
+                .and_then(|t| now.duration_since(t).ok())
+                .map(|age| age >= stale_age)
+                .unwrap_or(false);
+            if !modified_old {
+                continue;
+            }
+            let p_str = p.to_string_lossy().into_owned();
+            let clean = run_git(&p_str, &["status", "--porcelain"])
+                .ok()
+                .map(|o| o.status.success() && o.stdout.is_empty())
+                .unwrap_or(false);
+            if clean {
+                stale.push(p_str);
+            }
+        }
+    }
+    Ok(stale)
+}
+
+/// List kept worktrees under `<top>/.openlumind/worktrees` with dirty/ahead/size metadata.
+#[tauri::command(async)]
+pub fn git_kept_worktrees(root: String) -> Result<Vec<KeptWorktree>, String> {
+    require_git_root(&root, false)?;
+    let top = repo_top_level(&root)?;
+    let top_str = top.to_string_lossy().into_owned();
+    let wt_dir = top.join(BON_WORKTREE_DIR);
+    if !wt_dir.is_dir() {
+        return Ok(Vec::new());
+    }
+    let main_branch = run_git(&top_str, &["rev-parse", "--abbrev-ref", "HEAD"])
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .filter(|s| !s.is_empty() && s != "HEAD")
+        .unwrap_or_else(|| "HEAD".into());
+    let mut out = Vec::new();
+    if let Ok(entries) = std::fs::read_dir(&wt_dir) {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if !p.is_dir() {
+                continue;
+            }
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let p_str = p.to_string_lossy().into_owned();
+            let branch = run_git(&p_str, &["rev-parse", "--abbrev-ref", "HEAD"])
+                .ok()
+                .filter(|o| o.status.success())
+                .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+                .unwrap_or_default();
+            let uncommitted = run_git(&p_str, &["status", "--porcelain"])
+                .ok()
+                .filter(|o| o.status.success())
+                .map(|o| {
+                    String::from_utf8_lossy(&o.stdout)
+                        .lines()
+                        .filter(|l| !l.trim().is_empty())
+                        .count()
+                })
+                .unwrap_or(0);
+            let ahead = run_git(&p_str, &["rev-list", "--count", &format!("{main_branch}..HEAD")])
+                .ok()
+                .filter(|o| o.status.success())
+                .and_then(|o| String::from_utf8_lossy(&o.stdout).trim().parse().ok())
+                .unwrap_or(0);
+            let (bytes, bytes_capped) = dir_size_capped(&p, 5000);
+            let kind = if name.starts_with("cand") {
+                "candidate"
+            } else {
+                "isolated"
+            };
+            out.push(KeptWorktree {
+                path: p_str,
+                name,
+                branch,
+                kind: kind.into(),
+                locked: false,
+                uncommitted,
+                ahead,
+                bytes,
+                bytes_capped,
+            });
+        }
+    }
+    out.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     /// `--force` 只许落在本工具自己建的候选工作树上。

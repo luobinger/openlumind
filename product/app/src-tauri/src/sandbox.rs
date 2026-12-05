@@ -52,6 +52,15 @@ pub struct SandboxPlan {
     pub kind: &'static str,
 }
 
+/// 沙箱附加隔离策略：Lockdown 断网与 Core-Zone 内核级禁读写路径。
+#[derive(Debug, Clone, Default)]
+pub struct SandboxOptions {
+    /// Lockdown 模式：禁止命令及子进程访问外部网络（fail-closed 由调用方保证）。
+    pub no_network: bool,
+    /// 核心区禁读写路径列表：在内核层同时拒绝 `file-read*` 与 `file-write*`。
+    pub core_deny: Vec<PathBuf>,
+}
+
 /// Directories every sandboxed command may write to regardless of workspace, because the
 /// dominant toolchains are unusable without them (`npm install` fails outright on a read-only
 /// `~/.npm`). These are caches and build artifacts: poisoning one is a real but far lower
@@ -211,6 +220,10 @@ fn escape_sbpl(path: &Path) -> String {
 /// confinement — process exec, mach lookups, signals and reads all stay untouched, which is
 /// what lets real toolchains run inside it.
 fn seatbelt_profile(writable: &[PathBuf]) -> String {
+    seatbelt_profile_with_options(writable, &SandboxOptions::default())
+}
+
+fn seatbelt_profile_with_options(writable: &[PathBuf], opts: &SandboxOptions) -> String {
     let mut profile = String::from("(version 1)\n(allow default)\n(deny file-write*)\n(allow file-write*\n");
     for root in writable {
         profile.push_str(&format!("  (subpath \"{}\")\n", escape_sbpl(root)));
@@ -246,6 +259,23 @@ fn seatbelt_profile(writable: &[PathBuf]) -> String {
             // covers the single-file ones (~/.cargo/config.toml) and the creation of a
             // directory entry at exactly that name. Emitting both means the list does not
             // have to know which of the two each path is.
+            profile.push_str(&format!("  (subpath \"{p}\")\n  (literal \"{p}\")\n"));
+        }
+        profile.push_str(")\n");
+    }
+    // Lockdown 断网：拒绝所有外网出站/入站，仅保留本机回环与 Unix socket 以防本地工具链崩坏。
+    if opts.no_network {
+        profile.push_str("(deny network*)\n");
+        profile.push_str("(allow network-outbound (remote ip \"localhost:*\") (remote unix-socket))\n");
+        profile.push_str("(allow network-inbound (local ip \"localhost:*\"))\n");
+        profile.push_str("(allow network-bind (local ip \"localhost:*\"))\n");
+        profile.push_str("(allow system-socket)\n");
+    }
+    // Core-Zone 内核级禁读写：放在 profile 最末尾（last-match-wins），连同工作区内的核心区路径一并封死。
+    if !opts.core_deny.is_empty() {
+        profile.push_str("(deny file-read* file-write*\n");
+        for target in &opts.core_deny {
+            let p = escape_sbpl(&real(target));
             profile.push_str(&format!("  (subpath \"{p}\")\n  (literal \"{p}\")\n"));
         }
         profile.push_str(")\n");
@@ -299,6 +329,11 @@ pub fn available() -> bool {
     }
 }
 
+#[tauri::command]
+pub fn sandbox_available() -> bool {
+    available()
+}
+
 // NOTE: there is deliberately no `mechanism()` accessor here. Callers that need to report the
 // confinement in effect read `Plan::kind` off the plan they actually ran (see `tasks.rs`), which
 // is what happened rather than what is merely available — the two differ whenever a caller passes
@@ -315,6 +350,24 @@ pub fn wrap(
     workspace: &Path,
     extra_writable: &[PathBuf],
 ) -> Option<SandboxPlan> {
+    wrap_with_options(
+        shell,
+        shell_args,
+        command,
+        workspace,
+        extra_writable,
+        &SandboxOptions::default(),
+    )
+}
+
+pub fn wrap_with_options(
+    shell: &str,
+    shell_args: &[&str],
+    command: &str,
+    workspace: &Path,
+    extra_writable: &[PathBuf],
+    opts: &SandboxOptions,
+) -> Option<SandboxPlan> {
     if !available() {
         return None;
     }
@@ -329,7 +382,7 @@ pub fn wrap(
 
     #[cfg(target_os = "macos")]
     {
-        let profile = seatbelt_profile(&writable);
+        let profile = seatbelt_profile_with_options(&writable, opts);
         let mut args = vec!["-p".to_string(), profile, shell.to_string()];
         args.extend(shell_args.iter().map(|s| s.to_string()));
         args.push(command.to_string());
@@ -347,6 +400,9 @@ pub fn wrap(
             "--dev".into(), "/dev".into(),
             "--proc".into(), "/proc".into(),
         ];
+        if opts.no_network {
+            args.push("--unshare-net".into());
+        }
         for root in &writable {
             // Bind only what exists: bwrap aborts on a missing source, which would turn one
             // absent cache directory into "no commands run at all".
@@ -368,6 +424,17 @@ pub fn wrap(
                 args.push(p);
             }
         }
+        for target in &opts.core_deny {
+            let resolved = real(target);
+            if resolved.is_dir() {
+                args.push("--tmpfs".into());
+                args.push(resolved.to_string_lossy().to_string());
+            } else if resolved.is_file() {
+                args.push("--ro-bind".into());
+                args.push("/dev/null".into());
+                args.push(resolved.to_string_lossy().to_string());
+            }
+        }
         args.push("--chdir".into());
         args.push(ws.to_string_lossy().to_string());
         args.push("--".into());
@@ -379,7 +446,7 @@ pub fn wrap(
 
     #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     {
-        let _ = (shell, shell_args, command, writable);
+        let _ = (shell, shell_args, command, writable, opts);
         None
     }
 }
@@ -394,6 +461,8 @@ pub fn looks_like_denial(output: &str) -> bool {
     o.contains("operation not permitted")
         || o.contains("sandbox-exec")
         || o.contains("deny file-write")
+        || o.contains("deny file-read")
+        || o.contains("network-outbound")
         || o.contains("bwrap:")
         || o.contains("read-only file system")
 }
@@ -585,5 +654,21 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&ws);
         let _ = std::fs::remove_file(&outside);
+    }
+
+    #[test]
+    fn seatbelt_profile_emits_no_network_and_trailing_core_deny() {
+        let opts = SandboxOptions {
+            no_network: true,
+            core_deny: vec![PathBuf::from("/Users/t/proj/secret")],
+        };
+        let profile = seatbelt_profile_with_options(&[PathBuf::from("/Users/t/proj")], &opts);
+        assert!(profile.contains("(deny network*)"));
+        assert!(profile.contains("(allow network-outbound (remote ip \"localhost:*\") (remote unix-socket))"));
+        let allow_at = profile.find("(allow file-write*").unwrap();
+        let core_at = profile.rfind("(deny file-read* file-write*").unwrap();
+        assert!(core_at > allow_at, "coreDeny 必须在最后生效（last-match-wins）");
+        assert!(profile[core_at..].contains("(subpath \"/Users/t/proj/secret\")"));
+        assert!(profile[core_at..].contains("(literal \"/Users/t/proj/secret\")"));
     }
 }

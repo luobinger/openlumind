@@ -13,10 +13,13 @@ mod ai;
 mod auth;
 mod automation;
 mod browser;
+mod browser_parity;
 mod cleanup;
 mod capture;
+mod confidential;
 mod content_length_frame;
 mod conversation_store;
+mod core_zone;
 mod data_permissions;
 mod db;
 mod debug;
@@ -34,10 +37,12 @@ mod local_crypto;
 mod local_brain;
 mod local_discovery;
 mod location;
+mod login_vault;
 mod lint;
 mod lsp;
 mod marketplace;
 mod mcp;
+mod media_tools;
 mod mse;
 mod net;
 mod office_xlsx;
@@ -60,7 +65,9 @@ mod public_data;
 mod safelog;
 mod sandbox;
 mod secret_vault;
+mod session_registry;
 mod shell_env;
+mod ssh;
 mod sysctl;
 mod tasks;
 mod terminal;
@@ -272,6 +279,7 @@ pub fn run() {
                 let handle = app.handle().clone();
                 app.deep_link().on_open_url(move |event| {
                     for url in event.urls() {
+                        confidential::enqueue_deep_link(url.as_str());
                         let Some(nonce) = signin_nonce(url) else {
                             continue;
                         };
@@ -336,7 +344,10 @@ pub fn run() {
                     api.prevent_close();
                     let _ = window.hide();
                 }
-                tauri::WindowEvent::Destroyed => mcp::stop_window(window.label()),
+                tauri::WindowEvent::Destroyed => {
+                    mcp::stop_window(window.label());
+                    session_registry::remove_window(window.label());
+                }
                 _ => {}
             }
         })
@@ -373,6 +384,7 @@ pub fn run() {
             files::rename_path,
             files::copy_path,
             files::path_kinds,
+            files::path_mtimes,
             files::import_path,
             files::delete_path,
             files::search_in_project,
@@ -381,17 +393,28 @@ pub fn run() {
             files::replace_in_project,
             conversation_store::conversation_snapshot_save,
             conversation_store::conversation_snapshot_load,
+            conversation_store::conversation_window_snapshot_save,
+            conversation_store::conversation_window_snapshot_load,
+            conversation_store::conversation_window_forget,
+            conversation_store::conversation_windows_release,
             conversation_store::conversation_sessions_index,
             conversation_store::conversation_session_load,
             conversation_store::conversation_session_delete,
+            conversation_store::conversation_session_fork,
             conversation_store::conversation_deleted_sessions,
             conversation_store::conversation_transcript_append,
+            conversation_store::conversation_transcript_append_batch,
             conversation_store::conversation_transcript_load,
             conversation_store::conversation_transcript_window,
             conversation_store::conversation_transcript_content_slice,
             conversation_store::conversation_transcript_truncate,
             conversation_store::conversation_rendered_put,
             conversation_store::conversation_rendered_load,
+            session_registry::session_registry_put,
+            session_registry::session_registry_beat,
+            session_registry::session_registry_remove,
+            session_registry::session_registry_list,
+            session_registry::session_registry_awake,
             stream_draft::stream_draft_append,
             stream_draft::stream_draft_read_all,
             stream_draft::stream_draft_snapshot,
@@ -468,6 +491,9 @@ pub fn run() {
             mcp::user_rules_save,
             mcp::global_memory_read,
             mcp::global_memory_save,
+            mcp::personal_memory_dir,
+            mcp::auto_memory_dir,
+            mcp::model_records_place_memories,
             mcp::session_memory_read,
             mcp::session_memory_write,
             mcp::session_memory_delete,
@@ -548,6 +574,10 @@ pub fn run() {
             tasks::tasks_list,
             tasks::task_run_capture,
             tasks::task_cancel_capture,
+            sandbox::sandbox_available,
+            core_zone::core_zone_realpath,
+            core_zone::core_zone_sync,
+            core_zone::core_zone_absorb,
             watcher::fs_watch,
             watcher::fs_unwatch,
             handoff::handoff_set_session,
@@ -712,6 +742,105 @@ pub fn run() {
             secret_vault::secret_vault_note,
             secret_vault::secret_vault_delete,
             secret_vault::secret_vault_scrub,
+            // 0.14.31 client parity: Terminal / Shell / Tasks
+            terminal::term_adopt,
+            terminal::term_attach,
+            terminal::term_cwd,
+            terminal::term_flow,
+            terminal::term_foreground_ids,
+            terminal::term_retag,
+            terminal::term_revive_take,
+            shell_env::shell_capabilities,
+            tasks::task_cancel_stale_captures,
+            // 0.14.31 client parity: Git & Worktrees
+            git::git_toplevel,
+            git::git_stage_paths,
+            git::git_commit_paths,
+            git::git_fetch_incoming,
+            git::git_archaeology,
+            git::git_kept_worktrees,
+            git::git_worktree_info,
+            git::git_worktree_open,
+            git::git_worktree_reopen,
+            git::git_worktree_finish,
+            git::git_worktree_stale,
+            // 0.14.31 client parity: Files / Trash / Local Port
+            files::trash_path,
+            files::restore_trashed,
+            files::find_files_scan,
+            files::grant_read_path,
+            files::text_file_encoding,
+            files::clipboard_file_paths,
+            files::local_port_in_use,
+            // 0.14.31 client parity: Crypto / Confidential / LSP / System / Deep-link
+            local_crypto::local_crypto_key_lost,
+            confidential::confidential_set_mode,
+            confidential::confidential_set_company_hosts,
+            confidential::confidential_verify,
+            confidential::gateway_route,
+            confidential::deep_link_focus,
+            confidential::deep_link_take,
+            confidential::open_privacy_settings,
+            confidential::teach_self_pid,
+            confidential::system_installed_apps,
+            confidential::system_run_applescript,
+            lsp::lsp_server_status,
+            lsp::lsp_install,
+            // 0.14.31 client parity: SSH
+            ssh::ssh_config_read,
+            ssh::ssh_key_files,
+            ssh::ssh_probe,
+            ssh::ssh_open,
+            ssh::ssh_secret_set,
+            ssh::ssh_secret_delete,
+            ssh::ssh_secret_type,
+            // 0.14.31 client parity: Login Vault
+            login_vault::login_vault_status,
+            login_vault::login_vault_set_totp,
+            login_vault::login_mailbox_status,
+            login_vault::login_mailbox_set,
+            login_vault::login_fill_app,
+            login_vault::login_fill_browser,
+            login_vault::login_fill_code_browser,
+            // 0.14.31 client parity: Browser Bridge
+            browser_parity::browser_set_blocked_sites,
+            browser_parity::browser_permissions,
+            browser_parity::browser_close_session,
+            browser_parity::browser_pane_tabs,
+            browser_parity::browser_user_act,
+            browser_parity::browser_study_page,
+            browser_parity::browser_mirror_available,
+            browser_parity::browser_mirror_start,
+            browser_parity::browser_mirror_stop,
+            browser_parity::browser_mirror_window,
+            browser_parity::browser_mirror_input,
+            browser_parity::browser_mirror_console,
+            browser_parity::browser_firefox_attach,
+            browser_parity::browser_firefox_act,
+            browser_parity::browser_firefox_close,
+            browser_parity::browser_safari_attach,
+            // 0.14.31 client parity: Media / Pack / Skills / Preview / Utility
+            media_tools::skills_fetch_file,
+            media_tools::mdo_pack,
+            media_tools::mdo_unpack,
+            media_tools::software_inventory,
+            media_tools::run_ffmpeg,
+            media_tools::transform_image,
+            media_tools::static_site_open,
+            media_tools::test_report_open,
+            media_tools::allow_media_preview,
+            media_tools::avatar_cache_list,
+            media_tools::avatar_cache_fetch,
+            media_tools::deck_print_pdf,
+            media_tools::deck_snapshot_png,
+            media_tools::design_export_png,
+            media_tools::assembly_frame_capture,
+            media_tools::office_preview,
+            media_tools::webview_snapshot,
+            media_tools::workflow_frame_open,
+            media_tools::workflow_frame_close,
+            media_tools::music_now,
+            media_tools::photo_search,
         ])
         .build(tauri::generate_context!())
         .expect("error while building OpenLumind")

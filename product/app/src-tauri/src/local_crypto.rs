@@ -24,6 +24,7 @@ use aes_gcm::aead::rand_core::{OsRng, RngCore};
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64U;
 use base64::Engine;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 use zeroize::Zeroizing;
 
@@ -31,16 +32,28 @@ const PREFIX: &str = "lc1:";
 const NONCE_LEN: usize = 12;
 
 static KEY: OnceLock<Zeroizing<[u8; 32]>> = OnceLock::new();
+static KEY_LOST: AtomicBool = AtomicBool::new(false);
 
 pub fn init(app_data_dir: &std::path::Path) -> Result<(), String> {
     let key_path = app_data_dir.join("lck.bin");
     let key = if key_path.exists() {
         load_key(&key_path)?
     } else {
+        // If an encrypted conversations DB already existed while lck.bin is missing,
+        // flag key loss so the UI can warn the user instead of silently failing to decrypt.
+        if app_data_dir.join("conversations.db").exists() {
+            KEY_LOST.store(true, Ordering::Relaxed);
+        }
         generate_and_store_key(&key_path)?
     };
     let _ = KEY.set(key);
     Ok(())
+}
+
+/// Report whether `lck.bin` was missing on startup despite an existing local database.
+#[tauri::command]
+pub fn local_crypto_key_lost() -> bool {
+    KEY_LOST.load(Ordering::Relaxed)
 }
 
 pub fn enabled() -> bool {

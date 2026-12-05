@@ -18,7 +18,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-const SERVICE: &str = "Mr. Day One 密钥库";
+const SERVICE: &str = "OpenLumind 密钥库";
 const INDEX_FILE: &str = "secret_vault_index.json";
 
 /// 系统变量不能当密钥名：前端会把名字注入命令环境，覆盖它们会破坏 shell。
@@ -151,6 +151,21 @@ fn keychain_get(name: &str) -> Result<Option<String>, String> {
     Err(err("SECRET_VAULT_KEYCHAIN", &first_line(&stderr)))
 }
 
+/// Resolve named secrets from the vault for direct child-process environment injection
+/// (values never traverse the frontend or LLM context).
+pub(crate) fn resolve_for_spawn(names: &[String]) -> Result<Vec<(String, String)>, String> {
+    let mut out = Vec::new();
+    for name in names {
+        if !valid_name(name) {
+            continue;
+        }
+        if let Ok(Some(val)) = keychain_get(name) {
+            out.push((name.clone(), val));
+        }
+    }
+    Ok(out)
+}
+
 fn keychain_delete(name: &str) -> Result<bool, String> {
     let (status, _, stderr) =
         sec(&["delete-generic-password", "-s", SERVICE, "-a", name])?;
@@ -172,13 +187,37 @@ fn note_of(entry: Option<&Value>) -> String {
         .to_string()
 }
 
+fn hint_of_value(value: &str) -> String {
+    let chars: Vec<char> = value.chars().collect();
+    if chars.len() < 8 {
+        return "••••".to_string();
+    }
+    let head: String = chars.iter().take(3).collect();
+    let tail: String = chars.iter().skip(chars.len() - 2).collect();
+    format!("{head}…{tail}")
+}
+
+fn hint_of(entry: Option<&Value>) -> String {
+    entry
+        .and_then(|v| v.get("hint"))
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string()
+}
+
 #[tauri::command]
 pub fn secret_vault_list(app: tauri::AppHandle) -> Result<Value, String> {
     let path = index_path(&app)?;
     let index = load_index(&path)?;
     let items: Vec<Value> = index
         .iter()
-        .map(|(name, entry)| json!({"name": name, "note": note_of(Some(entry))}))
+        .map(|(name, entry)| {
+            json!({
+                "name": name,
+                "note": note_of(Some(entry)),
+                "hint": hint_of(Some(entry)),
+            })
+        })
         .collect();
     Ok(json!({"items": items, "armed": !items.is_empty()}))
 }
@@ -215,6 +254,7 @@ pub fn secret_vault_set(
     } else {
         obj.insert("note".into(), json!(note));
     }
+    obj.insert("hint".into(), json!(hint_of_value(&value)));
     index.insert(name.clone(), entry);
 
     // 先提交索引再写钥匙串：钥匙串失败时可以用快照回滚，不会留下无索引的孤儿条目。
@@ -342,5 +382,13 @@ mod tests {
         let e = err("SECRET_VAULT_KEYCHAIN", "boom");
         assert_eq!(e, "SECRET_VAULT_KEYCHAIN: boom");
         assert!(e.starts_with("SECRET_VAULT_KEYCHAIN"));
+    }
+
+    #[test]
+    fn keychain_service_is_isolated_from_upstream_brand_and_hints_are_safe() {
+        assert_eq!(SERVICE, "OpenLumind 密钥库");
+        assert!(!SERVICE.contains("Mr. Day One"));
+        assert_eq!(hint_of_value("short"), "••••");
+        assert_eq!(hint_of_value("sk-1234567890ab"), "sk-…ab");
     }
 }

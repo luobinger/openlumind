@@ -519,9 +519,18 @@ impl RpcServer {
                 // 整屏时 macOS 抓主屏（原点 0,0，按主屏算）；Windows 抓整个虚拟桌面，原点可能是负数，
                 // 必须把实际覆盖的矩形交给 prepare，否则副屏上量到的坐标全错。
                 let covered = region.or_else(crate::system::full_capture_rect);
-                let prepared = crate::vision::prepare(&png, max_side, covered, screen).map_err(Error::System)?;
+                let mut prepared = crate::vision::prepare(&png, max_side, covered, screen).map_err(Error::System)?;
+                let mask_rects: Vec<crate::vision::WinRect> = crate::privacy::visible_private_windows()
+                    .into_iter()
+                    .map(|pw| pw.rect)
+                    .collect();
+                let masked = crate::vision::mask_private_rects(&mut prepared.image, &prepared.geometry, &mask_rects);
                 let out = crate::vision::encode_png(&prepared.image).map_err(Error::System)?;
-                Ok(capture_json(&prepared.geometry, &out, region, None))
+                let mut v = capture_json(&prepared.geometry, &out, region, None);
+                if masked > 0 {
+                    v["privacy_masked"] = serde_json::json!(masked);
+                }
+                Ok(v)
             }
             // Set-of-Marks：可访问性树 + 截图叠在一起。编号 = read_screen 的 ref（下标 + 1），
             // 快照同时装好句柄表，所以模型认出 ⑦ 就能直接 screen.act ref:7。
@@ -572,6 +581,11 @@ impl RpcServer {
                 let screen = crate::system::main_display_points()
                     .ok_or_else(|| Error::System("读不到主屏尺寸".into()))?;
                 let mut prepared = crate::vision::prepare(&png, max_side, crate::system::full_capture_rect(), screen).map_err(Error::System)?;
+                let mask_rects: Vec<crate::vision::WinRect> = crate::privacy::visible_private_windows()
+                    .into_iter()
+                    .map(|pw| pw.rect)
+                    .collect();
+                let masked = crate::vision::mask_private_rects(&mut prepared.image, &prepared.geometry, &mask_rects);
                 // 只给**可交互的叶子控件**画框。容器（Window / SplitGroup / ScrollArea / Outline /
                 // Table / Toolbar…）和静态文本一律不画：它们不是点击目标，画上只会盖住真正的控件；
                 // 单元格（Cell）也不画——它总在一个 Row 里，Row 才是被选中的那一级。
@@ -602,6 +616,9 @@ impl RpcServer {
                 crate::vision::draw_marks(&mut prepared.image, &marks);
                 let out = crate::vision::encode_png(&prepared.image).map_err(Error::System)?;
                 let mut v = capture_json(&prepared.geometry, &out, None, Some(marks.len()));
+                if masked > 0 {
+                    v["privacy_masked"] = serde_json::json!(masked);
+                }
                 v["image"] = v["data_url"].take();
                 v["marks_hidden"] = serde_json::json!(hidden);
                 // 排查遮挡判断用：把参与判断的窗口栈（前→后）原样交出去。
@@ -740,9 +757,295 @@ impl RpcServer {
                         "note": "These are text observations, not accessibility refs: click them through computer coordinates (mouse.click at the box centre).",
                     }));
                 }
-                #[cfg(not(target_os = "windows"))]
+                #[cfg(target_os = "macos")]
                 {
-                    Err(Error::Other(anyhow::anyhow!("screen.ocr 只在 Windows 上实现；macOS 用 read_screen ocr=true（Apple Vision）")))
+                    let num = |k: &str| params.get(k).and_then(|v| v.as_f64()).map(|n| n as i32);
+                    let region = match (num("x"), num("y"), num("width"), num("height")) {
+                        (Some(x), Some(y), Some(w), Some(h)) => Some((x, y, w, h)),
+                        (None, None, None, None) => None,
+                        _ => return Err(Error::System("区域要同时给 x/y/width/height 四个参数".into())),
+                    };
+                    let t0 = std::time::Instant::now();
+                    let png = crate::system::capture_screen_png(region)?;
+                    let tmp = std::env::temp_dir().join(format!("ol-ocr-{}.png", std::process::id()));
+                    std::fs::write(&tmp, &png).map_err(|e| Error::System(e.to_string()))?;
+                    let swift_code = r#"
+import Foundation
+import Vision
+import AppKit
+let url = URL(fileURLWithPath: CommandLine.arguments[1])
+guard let img = NSImage(contentsOf: url), let cg = img.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+    print("[]"); exit(0)
+}
+let req = VNRecognizeTextRequest()
+req.recognitionLevel = .accurate
+req.recognitionLanguages = ["zh-Hans", "en-US"]
+let handler = VNImageRequestHandler(cgImage: cg, options: [:])
+try? handler.perform([req])
+var out: [[String: Any]] = []
+for obs in req.results ?? [] {
+    if let top = obs.topCandidates(1).first {
+        let b = obs.boundingBox
+        out.append(["text": top.string, "confidence": top.confidence, "x": b.origin.x, "y": 1.0 - b.origin.y - b.size.height, "w": b.size.width, "h": b.size.height])
+    }
+}
+if let data = try? JSONSerialization.data(withJSONObject: out), let s = String(data: data, encoding: .utf8) {
+    print(s)
+} else {
+    print("[]")
+}
+"#;
+                    let out = std::process::Command::new("swift")
+                        .args(["-", tmp.to_string_lossy().as_ref()])
+                        .stdin(std::process::Stdio::piped())
+                        .stdout(std::process::Stdio::piped())
+                        .stderr(std::process::Stdio::piped())
+                        .spawn()
+                        .and_then(|mut child| {
+                            if let Some(mut stdin) = child.stdin.take() {
+                                use std::io::Write;
+                                let _ = stdin.write_all(swift_code.as_bytes());
+                            }
+                            child.wait_with_output()
+                        });
+                    let _ = std::fs::remove_file(&tmp);
+                    let boxes: serde_json::Value = out
+                        .ok()
+                        .filter(|o| o.status.success())
+                        .and_then(|o| serde_json::from_slice(&o.stdout).ok())
+                        .unwrap_or_else(|| serde_json::json!([]));
+                    let count = boxes.as_array().map(|a| a.len()).unwrap_or(0);
+                    return Ok(serde_json::json!({
+                        "boxes": boxes,
+                        "count": count,
+                        "took_ms": t0.elapsed().as_millis() as u64,
+                    }));
+                }
+                #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+                {
+                    Err(Error::Other(anyhow::anyhow!("screen.ocr 仅支持 macOS 与 Windows")))
+                }
+            }
+            "privacy.check" => {
+                let app = params.get("app").and_then(|v| v.as_str());
+                let pid = params.get("pid").and_then(|v| v.as_i64()).map(|p| p as i32);
+                Ok(crate::privacy::check_target(app, pid))
+            }
+            "app.windows" => {
+                let filter_pid = if params.get("pid").is_some() || params.get("app").is_some() {
+                    Some(Self::resolve_ax_pid(&params)?)
+                } else {
+                    None
+                };
+                let stack = crate::system::window_stack();
+                let titles = crate::system::window_titles();
+                let rows: Vec<serde_json::Value> = stack
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, w)| filter_pid.map(|p| w.pid == p).unwrap_or(true))
+                    .map(|(z, w)| {
+                        let app_name = crate::platform::tree::name_of(w.pid).unwrap_or_default();
+                        let title = titles
+                            .iter()
+                            .find(|t| t.pid == w.pid)
+                            .map(|t| t.title.clone())
+                            .unwrap_or_default();
+                        let private_cat = crate::privacy::classify_app(&app_name, "");
+                        serde_json::json!({
+                            "z": z,
+                            "pid": w.pid,
+                            "app": app_name,
+                            "title": title,
+                            "x": w.x,
+                            "y": w.y,
+                            "width": w.w,
+                            "height": w.h,
+                            "private": private_cat.is_some(),
+                            "privacy_category": private_cat,
+                        })
+                    })
+                    .collect();
+                Ok(serde_json::json!({ "windows": rows, "count": rows.len() }))
+            }
+            "app.capture" => {
+                let pid = Self::resolve_ax_pid(&params)?;
+                let app_name = crate::platform::tree::name_of(pid).unwrap_or_default();
+                if let Some(cat) = crate::privacy::classify_app(&app_name, "") {
+                    return Err(Error::System(format!("拒绝截取受隐私保护的应用（{cat}）：{app_name}")));
+                }
+                let stack = crate::system::window_stack();
+                let win = stack
+                    .iter()
+                    .find(|w| w.pid == pid && w.w > 1.0 && w.h > 1.0)
+                    .ok_or_else(|| Error::ElementNotFound(format!("应用 {app_name} (pid={pid}) 当前没有可见窗口")))?;
+                let region = (
+                    win.x.round() as i32,
+                    win.y.round() as i32,
+                    win.w.round() as i32,
+                    win.h.round() as i32,
+                );
+                let max_side = capture_max_side(&params);
+                let png = crate::system::capture_screen_png(Some(region))?;
+                let screen = crate::system::main_display_points()
+                    .ok_or_else(|| Error::System("读不到主屏尺寸".into()))?;
+                let mut prepared = crate::vision::prepare(&png, max_side, Some(region), screen).map_err(Error::System)?;
+                let mask_rects: Vec<crate::vision::WinRect> = crate::privacy::visible_private_windows()
+                    .into_iter()
+                    .map(|pw| pw.rect)
+                    .collect();
+                let masked = crate::vision::mask_private_rects(&mut prepared.image, &prepared.geometry, &mask_rects);
+                let out = crate::vision::encode_png(&prepared.image).map_err(Error::System)?;
+                let mut v = capture_json(&prepared.geometry, &out, Some(region), None);
+                v["pid"] = serde_json::json!(pid);
+                v["app"] = serde_json::json!(app_name);
+                if masked > 0 {
+                    v["privacy_masked"] = serde_json::json!(masked);
+                }
+                Ok(v)
+            }
+            "app.find" => {
+                let pid = Self::resolve_ax_pid(&params)?;
+                let app_name = crate::platform::tree::name_of(pid).unwrap_or_default();
+                if let Some(cat) = crate::privacy::classify_app(&app_name, "") {
+                    return Err(Error::System(format!("拒绝读取受隐私保护的应用（{cat}）：{app_name}")));
+                }
+                let text = params.get("text").and_then(|v| v.as_str()).map(|s| s.to_lowercase());
+                let role = params.get("role").and_then(|v| v.as_str()).map(|s| s.to_lowercase());
+                let cap = params.get("cap").and_then(|v| v.as_u64()).unwrap_or(600) as usize;
+                let (nodes, _) = crate::platform::tree::snapshot(pid, cap);
+                let matches: Vec<serde_json::Value> = nodes
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, n)| {
+                        role.as_ref().map(|r| n.role.to_lowercase() == *r).unwrap_or(true)
+                            && text.as_ref().map(|t| {
+                                n.text.to_lowercase().contains(t.as_str())
+                                    || n.value.to_lowercase().contains(t.as_str())
+                            }).unwrap_or(true)
+                    })
+                    .take(50)
+                    .map(|(i, n)| serde_json::json!({
+                        "ref": i + 1,
+                        "role": n.role,
+                        "text": n.text,
+                        "value": n.value,
+                        "x": n.x,
+                        "y": n.y,
+                        "w": n.w,
+                        "h": n.h,
+                    }))
+                    .collect();
+                Ok(serde_json::json!({
+                    "pid": pid,
+                    "app": app_name,
+                    "matches": matches,
+                    "count": matches.len(),
+                }))
+            }
+            "app.menu" => {
+                let pid = Self::resolve_ax_pid(&params)?;
+                let app_name = crate::platform::tree::name_of(pid).unwrap_or_default();
+                if let Some(cat) = crate::privacy::classify_app(&app_name, "") {
+                    return Err(Error::System(format!("拒绝操作受隐私保护的应用（{cat}）：{app_name}")));
+                }
+                #[cfg(target_os = "macos")]
+                {
+                    let path: Vec<String> = params
+                        .get("path")
+                        .and_then(|v| v.as_array())
+                        .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect())
+                        .unwrap_or_default();
+                    let escaped_app = app_name.replace('\\', "\\\\").replace('"', "\\\"");
+                    let script = if path.len() >= 2 {
+                        let m0 = path[0].replace('"', "\\\"");
+                        let m1 = path[1].replace('"', "\\\"");
+                        format!(
+                            "tell application \"System Events\" to tell process \"{escaped_app}\" to click menu item \"{m1}\" of menu 1 of menu bar item \"{m0}\" of menu bar 1"
+                        )
+                    } else {
+                        format!(
+                            "tell application \"System Events\" to tell process \"{escaped_app}\" to get name of every menu bar item of menu bar 1"
+                        )
+                    };
+                    let out = std::process::Command::new("osascript")
+                        .args(["-e", &script])
+                        .output()
+                        .map_err(|e| Error::System(e.to_string()))?;
+                    if !out.status.success() {
+                        return Err(Error::System(String::from_utf8_lossy(&out.stderr).trim().to_string()));
+                    }
+                    return Ok(serde_json::json!({
+                        "status": "ok",
+                        "app": app_name,
+                        "output": String::from_utf8_lossy(&out.stdout).trim(),
+                    }));
+                }
+                #[cfg(not(target_os = "macos"))]
+                {
+                    Err(Error::System("app.menu 仅在 macOS 上支持".into()))
+                }
+            }
+            "app.bring_to_current_space" => {
+                let pid = Self::resolve_ax_pid(&params)?;
+                let app_name = crate::platform::tree::name_of(pid).unwrap_or_default();
+                #[cfg(target_os = "macos")]
+                {
+                    let escaped = app_name.replace('\\', "\\\\").replace('"', "\\\"");
+                    let _ = std::process::Command::new("osascript")
+                        .args(["-e", &format!("tell application \"{escaped}\" to activate")])
+                        .status();
+                }
+                Ok(serde_json::json!({ "status": "ok", "pid": pid, "app": app_name }))
+            }
+            "screen.pixels" => {
+                let x = params.get("x").and_then(|v| v.as_f64()).ok_or_else(|| Error::System("Missing 'x'".into()))? as i32;
+                let y = params.get("y").and_then(|v| v.as_f64()).ok_or_else(|| Error::System("Missing 'y'".into()))? as i32;
+                let w = params.get("width").and_then(|v| v.as_u64()).unwrap_or(1).clamp(1, 64) as i32;
+                let h = params.get("height").and_then(|v| v.as_u64()).unwrap_or(1).clamp(1, 64) as i32;
+                let png = crate::system::capture_screen_png(Some((x, y, w, h)))?;
+                let img = image::load_from_memory(&png).map_err(|e| Error::System(e.to_string()))?.to_rgba8();
+                let center = crate::vision::sample_pixel(&img, img.width() / 2, img.height() / 2).unwrap_or([0, 0, 0, 255]);
+                Ok(serde_json::json!({
+                    "x": x, "y": y, "width": img.width(), "height": img.height(),
+                    "rgba": center,
+                    "hex": format!("#{:02x}{:02x}{:02x}", center[0], center[1], center[2]),
+                }))
+            }
+            "screen.template" => {
+                let b64 = params
+                    .get("template")
+                    .or_else(|| params.get("image"))
+                    .and_then(|v| v.as_str())
+                    .ok_or_else(|| Error::System("Missing 'template' base64 PNG".into()))?;
+                let raw_b64 = b64.split_once(",").map(|(_, r)| r).unwrap_or(b64);
+                let needle_bytes = decode_base64_simple(raw_b64).map_err(Error::System)?;
+                let needle = image::load_from_memory(&needle_bytes)
+                    .map_err(|e| Error::System(format!("模板图解码失败：{e}")))?
+                    .to_rgba8();
+                let min_score = params.get("min_score").and_then(|v| v.as_f64()).unwrap_or(0.85);
+                let png = crate::system::capture_screen_png(None)?;
+                let screen = crate::system::main_display_points()
+                    .ok_or_else(|| Error::System("读不到主屏尺寸".into()))?;
+                let prepared = crate::vision::prepare(&png, 0, crate::system::full_capture_rect(), screen)
+                    .map_err(Error::System)?;
+                match crate::vision::match_template(&prepared.image, &needle, min_score) {
+                    Some((mx, my, score)) => {
+                        let (pt_x, pt_y) = prepared.geometry.to_points(
+                            mx as f64 + needle.width() as f64 / 2.0,
+                            my as f64 + needle.height() as f64 / 2.0,
+                        );
+                        Ok(serde_json::json!({
+                            "found": true,
+                            "x": pt_x.round() as i32,
+                            "y": pt_y.round() as i32,
+                            "pixel_x": mx,
+                            "pixel_y": my,
+                            "width": needle.width(),
+                            "height": needle.height(),
+                            "score": score,
+                        }))
+                    }
+                    None => Ok(serde_json::json!({ "found": false })),
                 }
             }
             _ => unreachable!("screen_method 只处理 needs_no_agent 里列出的方法"),
@@ -772,7 +1075,13 @@ impl RpcServer {
         // 分流放在拿锁之前。走到这里的 screen.* 只可能来自 recorder.replay 的
         // re-dispatch（正常路径在 accept 那一层就被挪走了）。详见 screen_method 上面那段。
         #[cfg(all(feature = "system", any(target_os = "macos", target_os = "windows")))]
-        if matches!(method, "screen.elements" | "screen.probe" | "screen.act" | "screen.capture" | "screen.marked" | "app.resolve" | "screen.wait" | "screen.ocr") {
+        if matches!(
+            method,
+            "screen.elements" | "screen.probe" | "screen.act" | "screen.capture"
+                | "screen.marked" | "app.resolve" | "screen.wait" | "screen.ocr"
+                | "privacy.check" | "app.windows" | "app.capture" | "app.find"
+                | "app.menu" | "app.bring_to_current_space" | "screen.pixels" | "screen.template"
+        ) {
             return Self::screen_method(method, params);
         }
         let mut agent = self.agent.lock().unwrap();
@@ -1308,6 +1617,81 @@ impl RpcServer {
                     .ok_or_else(|| Error::Other(anyhow::anyhow!("Missing 'text' parameter")))?;
                 focus_bracketed(agent, |a| a.quick_paste(text))
             }
+            #[cfg(all(feature = "system", any(target_os = "macos", target_os = "windows")))]
+            "app.click" => {
+                let pid = Self::resolve_ax_pid(&params)?;
+                let app_name = crate::platform::tree::name_of(pid).unwrap_or_default();
+                if let Some(cat) = crate::privacy::classify_app(&app_name, "") {
+                    return Err(Error::System(format!("拒绝点击受隐私保护的应用（{cat}）：{app_name}")));
+                }
+                if let Some(r) = params.get("ref").and_then(|v| v.as_u64()) {
+                    drop(agent);
+                    return crate::platform::tree::act(r as u32, "press", None, Some(pid))
+                        .map_err(|e| Error::Other(anyhow::anyhow!(e)));
+                }
+                let stack = crate::system::window_stack();
+                let win = stack
+                    .iter()
+                    .find(|w| w.pid == pid && w.w > 1.0 && w.h > 1.0)
+                    .ok_or_else(|| Error::ElementNotFound(format!("应用 {app_name} 没有可见窗口")))?;
+                let x = params.get("x").and_then(|v| v.as_f64()).unwrap_or(win.w / 2.0);
+                let y = params.get("y").and_then(|v| v.as_f64()).unwrap_or(win.h / 2.0);
+                let abs_x = (win.x + x).round() as i32;
+                let abs_y = (win.y + y).round() as i32;
+                let button = params.get("button").and_then(|v| v.as_str()).map(str::to_string);
+                focus_bracketed(agent, |a| {
+                    a.mouse_move(abs_x, abs_y)?;
+                    a.mouse_click(button.as_deref())
+                })
+            }
+            #[cfg(all(feature = "system", any(target_os = "macos", target_os = "windows")))]
+            "app.type" => {
+                let pid = Self::resolve_ax_pid(&params)?;
+                let app_name = crate::platform::tree::name_of(pid).unwrap_or_default();
+                if let Some(cat) = crate::privacy::classify_app(&app_name, "") {
+                    return Err(Error::System(format!("拒绝向受隐私保护的应用输入（{cat}）：{app_name}")));
+                }
+                let text = params
+                    .get("text")
+                    .and_then(|v| v.as_str())
+                    .ok_or_else(|| Error::Other(anyhow::anyhow!("Missing 'text' parameter")))?
+                    .to_string();
+                if let Some(r) = params.get("ref").and_then(|v| v.as_u64()) {
+                    drop(agent);
+                    return crate::platform::tree::act(r as u32, "set_value", Some(&text), Some(pid))
+                        .map_err(|e| Error::Other(anyhow::anyhow!(e)));
+                }
+                focus_bracketed(agent, |a| a.keyboard_type(&text))
+            }
+            #[cfg(all(feature = "system", any(target_os = "macos", target_os = "windows")))]
+            "app.scroll" => {
+                let pid = Self::resolve_ax_pid(&params)?;
+                let app_name = crate::platform::tree::name_of(pid).unwrap_or_default();
+                if let Some(cat) = crate::privacy::classify_app(&app_name, "") {
+                    return Err(Error::System(format!("拒绝滚动受隐私保护的应用（{cat}）：{app_name}")));
+                }
+                let dx = params.get("delta_x").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+                let dy = params.get("delta_y").and_then(|v| v.as_i64()).unwrap_or(-3) as i32;
+                focus_bracketed(agent, |a| a.mouse_scroll(dx, dy))
+            }
+            #[cfg(all(feature = "system", any(target_os = "macos", target_os = "windows")))]
+            "app.drag" => {
+                let pid = Self::resolve_ax_pid(&params)?;
+                let app_name = crate::platform::tree::name_of(pid).unwrap_or_default();
+                if let Some(cat) = crate::privacy::classify_app(&app_name, "") {
+                    return Err(Error::System(format!("拒绝在受隐私保护的应用中拖拽（{cat}）：{app_name}")));
+                }
+                let stack = crate::system::window_stack();
+                let win = stack
+                    .iter()
+                    .find(|w| w.pid == pid && w.w > 1.0 && w.h > 1.0)
+                    .ok_or_else(|| Error::ElementNotFound(format!("应用 {app_name} 没有可见窗口")))?;
+                let x1 = (win.x + params.get("from_x").and_then(|v| v.as_f64()).unwrap_or(0.0)).round() as i32;
+                let y1 = (win.y + params.get("from_y").and_then(|v| v.as_f64()).unwrap_or(0.0)).round() as i32;
+                let x2 = (win.x + params.get("to_x").and_then(|v| v.as_f64()).unwrap_or(0.0)).round() as i32;
+                let y2 = (win.y + params.get("to_y").and_then(|v| v.as_f64()).unwrap_or(0.0)).round() as i32;
+                focus_bracketed(agent, |a| a.mouse_drag(x1, y1, x2, y2))
+            }
             _ => Err(Error::Other(anyhow::anyhow!("Unknown method: {}", method))),
         }
     }
@@ -1599,12 +1983,43 @@ impl Job {
                 Some("screen.elements") | Some("screen.probe") | Some("screen.act")
                     | Some("screen.capture") | Some("screen.marked") | Some("app.resolve")
                     | Some("screen.wait") | Some("screen.ocr")
+                    | Some("privacy.check") | Some("app.windows") | Some("app.capture")
+                    | Some("app.find") | Some("app.menu") | Some("app.bring_to_current_space")
+                    | Some("screen.pixels") | Some("screen.template")
             ) {
                 return true;
             }
         }
         false
     }
+}
+
+/// Minimal standard Base64 decoder (avoids adding a new dependency to Cargo.lock).
+#[cfg(all(feature = "system", any(target_os = "macos", target_os = "windows")))]
+fn decode_base64_simple(input: &str) -> std::result::Result<Vec<u8>, String> {
+    let mut out = Vec::with_capacity(input.len() * 3 / 4);
+    let mut buf = 0u32;
+    let mut bits = 0u32;
+    for b in input.bytes() {
+        if b.is_ascii_whitespace() || b == b'=' {
+            continue;
+        }
+        let v = match b {
+            b'A'..=b'Z' => (b - b'A') as u32,
+            b'a'..=b'z' => (b - b'a' + 26) as u32,
+            b'0'..=b'9' => (b - b'0' + 52) as u32,
+            b'+' | b'-' => 62,
+            b'/' | b'_' => 63,
+            _ => return Err(format!("invalid base64 byte: {b}")),
+        };
+        buf = (buf << 6) | v;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push(((buf >> bits) & 0xFF) as u8);
+        }
+    }
+    Ok(out)
 }
 
 /// 截图最长边。`raw:true` 或 `max_side:0` = 原图（要真实像素做 OCR/取证时用）；默认 1280。
