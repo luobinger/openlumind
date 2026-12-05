@@ -1,6 +1,6 @@
 # MANIFEST — 全量文件清单（自动生成，勿手改）
 
-> 生成 2026-12-05T21:01:37 · git 跟踪 **3584** 个文件 · 未跟踪/在办 **12** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
+> 生成 2026-12-05T21:12:12 · git 跟踪 **3584** 个文件 · 未跟踪/在办 **12** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
 
 
 ## A. 按目录分组（git 跟踪文件数 / 体量）
@@ -13,9 +13,9 @@
 | `design/architecture` | 3 | 5 KiB |
 | `design/archive` | 111 | 8070 KiB |
 | `design/decisions` | 5 | 9 KiB |
-| `design/development` | 11 | 75 KiB |
+| `design/development` | 11 | 77 KiB |
 | `design/ops` | 4 | 9 KiB |
-| `design/status` | 8 | 30 KiB |
+| `design/status` | 8 | 29 KiB |
 | `product/.dockerignore` | 1 | 0 KiB |
 | `product/README.md` | 1 | 1 KiB |
 | `product/app` | 964 | 29893 KiB |
@@ -24,14 +24,14 @@
 | `product/local_brain_gateway` | 1284 | 10829 KiB |
 | `product/logo` | 111 | 8603 KiB |
 | `product/openlumind_browser` | 13 | 59 KiB |
-| `product/recon` | 193 | 645 KiB |
+| `product/recon` | 193 | 648 KiB |
 | `product/reference` | 3 | 1 KiB |
 | `product/release` | 53 | 19027 KiB |
 | `product/runtime` | 2 | 1 KiB |
 | `product/scripts` | 33 | 146 KiB |
 | `product/server` | 671 | 15595 KiB |
 | `product/tools` | 9 | 32 KiB |
-| `website` | 63 | 5242 KiB |
+| `website` | 63 | 5241 KiB |
 | `（根目录文件）` | 11 | 281 KiB |
 
 ## B. 按扩展名（git 跟踪）
@@ -149,13 +149,13 @@
 ### INDEX.md/  (1 files)
 
 ```
-     4825  INDEX.md
+     4548  INDEX.md
 ```
 
 ### MANIFEST.md/  (1 files)
 
 ```
-   270699  MANIFEST.md
+   271345  MANIFEST.md
 ```
 
 ### PRODUCT.md/  (1 files)
@@ -179,7 +179,7 @@
 ### design/  (143 files)
 
 ```
-     1911  design/README.md
+     1931  design/README.md
       887  design/architecture/OpenLumind浏览器桥.md
      2995  design/architecture/OpenLumind自定义模型模块设计.md
       766  design/architecture/README.md
@@ -305,11 +305,11 @@
      6471  design/development/04_提示词工具知识注入.md
     11518  design/development/05_客户端执行面与浏览器桥.md
      6142  design/development/06_测试守卫与验收.md
-     2847  design/development/07_分支提交与交付流程.md
+     3922  design/development/07_分支提交与交付流程.md
      7511  design/development/08_安全边界与凭据.md
      4641  design/development/09_补丁迁移与开发路线.md
-    12547  design/development/10_OpenLumind_1.0.md
-     4929  design/development/README.md
+    12422  design/development/10_OpenLumind_1.0.md
+     5525  design/development/README.md
      2636  design/ops/OpenLumind本地化运行手册.md
       703  design/ops/README.md
      3102  design/ops/交付说明_OpenLumind.md
@@ -320,7 +320,7 @@
       930  design/status/doc_coverage_baseline.md
      5513  design/status/session_log_2026-12-05_0.14.31全量技术对齐与IPC补齐.md
      7370  design/status/session_log_2026-12-05_交接清单SSRF与DocAgent补齐.md
-     1507  design/status/复刻进度总览.md
+     1160  design/status/复刻进度总览.md
      9795  design/status/构建与运行状态.md
 ```
 
@@ -2797,9 +2797,9 @@
      4117  product/recon/handoff/test_handoff.py
      2718  product/recon/human_input/human_input.py
      2002  product/recon/human_input/test_human_input.py
-     5542  product/recon/hygiene/test_doc_links.py
+     5929  product/recon/hygiene/test_doc_links.py
      4083  product/recon/hygiene/test_repo_hygiene.py
-     3956  product/recon/hygiene/test_status_consistency.py
+     6492  product/recon/hygiene/test_status_consistency.py
      3317  product/recon/knowledge2/test_knowledge_endpoint.py
      3107  product/recon/knowledge2/test_knowledge_wiring.py
     12122  product/recon/localapi2/test_local_api_shapes.py
@@ -3695,10 +3695,10 @@
      1308  website/index.html
     87242  website/package-lock.json
       645  website/package.json
-     4825  website/public/INDEX.md
+     4548  website/public/INDEX.md
      1280  website/public/PRODUCT.md
     19591  website/public/apple-touch-icon.png
-     1911  website/public/design/README.md
+     1931  website/public/design/README.md
      1430  website/public/favicon-32.png
      3803  website/public/favicon.svg
   1544354  website/public/hero-atmosphere.png

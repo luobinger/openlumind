@@ -121,6 +121,14 @@ class ActiveDocLinksTests(unittest.TestCase):
         rgignore = (ROOT / ".rgignore").read_text(encoding="utf-8")
         self.assertIn("design/archive/", rgignore, ".rgignore must shield design/archive/")
 
+        # Anti-bloat guard: design/status/ retains only recent milestone logs (max 3; archive older)
+        active_logs = list((ROOT / "design/status").glob("session_log_*.md"))
+        self.assertLessEqual(
+            len(active_logs),
+            3,
+            f"design/status/ has {len(active_logs)} session logs (max 3); git mv older ones to design/archive/sessions/",
+        )
+
         fm_targets = iter_frontmatter_targets(ROOT)
         self.assertGreaterEqual(len(fm_targets), 16)
         issues: list[str] = []

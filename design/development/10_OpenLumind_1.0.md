@@ -51,7 +51,7 @@ v1.0.0 是完整对齐 0.14.31、复刻完成度约 90% 的版本，界面与图
 
 交付基线是 `main`，开发线 `dev` 已快进合入并推送到 `origin/main`；2026-12-04 的代码尖端为 `5b7365d`，`dev` / `origin/dev` 停在此处，`main` / `origin/main` 另含文档同步提交，尖端以 `git log` 为准。旧的「留在 `feat/local-client-runtime` 不合并 main」已作废，那是 2026-12-01 的阶段性要求。
 
-当前工作区的 git 尖端以 `git log` 为准；当前已装版本与测试数字统一以单一事实源 [current.json](../status/current.json) 为准（当前已装 `lumind-ide` `704c60fe…`，见 [交接清单闭环：统一 SSRF 防护、严格 Schema/ReDoS、DocAgent 与丢钥检测修复](../status/session_log_2026-12-05_交接清单SSRF与DocAgent补齐.md)）。更早的 `89e1237c…`、`1c94c0e2…`、`799295ae…`、`6944c90a…`、`1bd05002…`、`8721a64e…`、`dfbf7ade…` 均已是历史版本。
+当前工作区的 git 尖端以 `git log` 为准；当前已装版本、二进制 SHA 与测试数字统一以单一事实源 [current.json](../status/current.json) 及 [HANDOFF.md](../status/HANDOFF.md) 为准，详情见 [构建与运行状态](../status/构建与运行状态.md)。更早的历史版本记录见 [sessions 归档](../archive/sessions/)。
 
 ## 怎么打这个包
 
@@ -68,7 +68,7 @@ v1.0.0 是完整对齐 0.14.31、复刻完成度约 90% 的版本，界面与图
 
 ## 五步状态（历史基线验收记录）
 
-> 当前已装包哈希与最新测试数字以 [current.json](../status/current.json) 为准（已装 `lumind-ide` `704c60fe…`）。下表保留 2026-12-01 首次在完整基线包上做五步真窗口验收的原始证据记录（当时包 sha256 `3dd46b45…`、随包 `openlumind-brain` sha256 `3e09120e…`）。
+> 当前已装包哈希与最新测试数字统一以 [current.json](../status/current.json) 与 [构建与运行状态](../status/构建与运行状态.md) 为准。下表保留 2026-12-01 首次在完整基线包上做五步真窗口验收的原始证据记录（当时历史包 sha256 `3dd46b45…`、随包 `openlumind-brain` sha256 `3e09120e…`）。
 
 | # | 步骤 | 状态 | 证据 |
 |---|---|---|---|

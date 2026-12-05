@@ -39,10 +39,9 @@
 
 ## 文档维护
 
-- 架构/职责变化：更新 01、03、04、05。
+- 架构/职责变化：更新 01、03、04、05；涉及重大取舍或推翻既有方案时，在 [decisions/](../decisions/README.md) 新增/更新 `ADR-*.md` 并标明 `Supersedes`。
 - 构建/发布链变化：更新 02，并同步 `design/status/构建与运行状态.md`。
-- 测试入口/守卫变化：更新 06。
-- 分支/交付规则变化：更新 07。
-- 安全边界变化：更新 08，不夸大防护能力。
-- 1.0 范围、五步完成情况与当前基线：更新 10 和 `design/status/构建与运行状态.md`。
-- 每轮收尾：写 `design/status/session_log_<日期>_<主题>.md`，更新 `INDEX.md` 与 `复刻进度总览.md` 入口，重跑 MANIFEST，按主题提交。
+- 测试入口/守卫变化：更新 06；安全边界变化更新 08（不夸大防护能力）；分支/交付规则更新 07。
+- **状态单一事实源（SSOT）与每轮收尾**：
+  - 所有易变状态（版本、已装包 SHA、回滚点、最新测试数）只在 [current.json](../status/current.json)、[HANDOFF.md](../status/HANDOFF.md)、[构建与运行状态.md](../status/构建与运行状态.md) 与当轮 `session_log_<日期>_<主题>.md` 中维护；`INDEX.md`、`design/README.md`、`复刻进度总览.md` 与 `10_OpenLumind_1.0.md` 统一指向单一事实源，**不重复手写易变短哈希**。
+  - **防 `status/` 膨胀硬规则**：`design/status/` 最多保留最近 **2** 份主里程碑 `session_log_*.md`；写入新里程碑时必须把更早日志 `git mv` 进 `design/archive/sessions/`，并同步刷新 `HANDOFF.md` 与 `MANIFEST.md`。

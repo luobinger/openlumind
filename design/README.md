@@ -1,6 +1,8 @@
 # OpenLumind 设计与交付
 
-当前产品范围见 [1.0 合同](development/10_OpenLumind_1.0.md)，开发与发布入口见 [仓库索引](../INDEX.md)，单一状态事实源见 [current.json](status/current.json)，当前构建与运行状态见 [构建与运行状态](status/构建与运行状态.md)，最近一轮见 [交接清单闭环：统一 SSRF 防护、严格 Schema/ReDoS、DocAgent 与丢钥检测修复](status/session_log_2026-12-05_交接清单SSRF与DocAgent补齐.md)（已装 `lumind-ide` `704c60fe…`）。
+当前产品范围见 [1.0 合同](development/10_OpenLumind_1.0.md)，开发与发布入口见 [仓库索引](../INDEX.md)，单一状态事实源见 [current.json](status/current.json)，即时交接看板与已装包/源码差集见 [HANDOFF.md](status/HANDOFF.md)，详细构建与运行基线见 [构建与运行状态](status/构建与运行状态.md)。
+
+> 已装包 SHA、回滚点与最新测试数统一维护在 [current.json](status/current.json) 与 `status/` 下，本入口页不重复手写易变数值。
 
 ## 现行专题与开发手册
 
