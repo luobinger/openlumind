@@ -70,10 +70,14 @@ pub fn browser_page(op: String, conv: Option<String>, label: Option<String>, id:
     }
 }
 #[tauri::command]
-pub fn browser_pane_tab(op: String, on: Option<bool>, target: Option<String>, url: Option<String>) -> Value {
-    // echo stub：真正的链接打开已改由 bootstrap 拦截、走 opener 在默认浏览器打开，
-    // 不再靠这套「AI 控制浏览器窗口」的镜像机制（它没有真实窗口，会一路要 mirror 命令）。
-    json!({"ok":true,"local":true,"op":op,"on":on.unwrap_or(false),"target":target,"url":url})
+pub async fn browser_pane_tab(
+    app: tauri::AppHandle,
+    op: String,
+    on: Option<bool>,
+    target: Option<String>,
+    url: Option<String>,
+) -> Result<Value, String> {
+    crate::embedded_browser::handle_tab_op(&app, &op, on, target, url).await
 }
 #[tauri::command]
 pub fn browser_user_status() -> Value { json!({"available":false,"local":true,"note":"browser runtime not attached"}) }
@@ -200,8 +204,11 @@ mod tests {
         assert_eq!(v["balance"], "0"); assert_eq!(v["local"], true);
     }
     #[test] fn pane_tab() {
-        let v = browser_pane_tab("open".into(), Some(true), Some("t1".into()), None);
-        assert_eq!(v["ok"], true); assert_eq!(v["op"], "open");
+        let mut store = crate::embedded_browser::BrowserPaneStore::default();
+        let act = store.apply_op("open", Some("t1"), Some("https://example.com/".into())).unwrap();
+        assert_eq!(act, crate::embedded_browser::WebviewAction::Navigate("https://example.com/".into()));
+        let snap = store.snapshot();
+        assert_eq!(snap["open"], true);
     }
     #[test]
     fn browser_page_get_returns_a_bool_handle_so_chat_links_do_not_throw() {

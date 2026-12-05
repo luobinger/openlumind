@@ -1,3 +1,9 @@
+---
+status: active
+verified_at: 2026-12-05
+source_of_truth: product/scripts/install_app.sh
+---
+
 # OpenLumind 运行手册（v1.0.0）
 
 ## 启动与退出

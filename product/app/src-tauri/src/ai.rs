@@ -4217,34 +4217,11 @@ async fn ai_chat_inner(
     }
 }
 
-/// SSRF policy for this single-user, on-device dev IDE. The user explicitly wants
-/// to fetch their own intranet / localhost dev servers, so loopback and private
-/// LAN are ALLOWED (matches the `net.rs` http_request tool). What stays blocked is
-/// what's never a legitimate fetch target and is the real danger: link-local
-/// (169.254/16 and fe80::/10 — i.e. the cloud-metadata 169.254.169.254 endpoint),
-/// plus unspecified / multicast / broadcast / documentation junk.
+/// SSRF policy for `web_fetch`: delegates directly to the unified `net_guard`
+/// module with `EgressPolicy::PublicOnly` (blocks cloud metadata 169.254/16,
+/// loopback, RFC 1918 private LAN, CGNAT, ULA, IPv4-mapped IPv6, multicast, etc.).
 fn ip_fetch_allowed(ip: std::net::IpAddr) -> bool {
-    match ip {
-        std::net::IpAddr::V4(v4) => {
-            let o = v4.octets();
-            !(v4.is_link_local()        // 169.254/16 — blocks cloud metadata
-                || v4.is_broadcast()
-                || v4.is_unspecified()
-                || v4.is_documentation()
-                || v4.is_multicast()
-                || o[0] == 0)
-        }
-        std::net::IpAddr::V6(v6) => {
-            if let Some(v4) = v6.to_ipv4_mapped() {
-                return ip_fetch_allowed(std::net::IpAddr::V4(v4));
-            }
-            let s = v6.segments();
-            !(v6.is_unspecified()
-                || v6.is_multicast()
-                // link-local fe80::/10
-                || (s[0] & 0xffc0) == 0xfe80)
-        }
-    }
+    !crate::net_guard::ip_blocked(ip, crate::net_guard::EgressPolicy::PublicOnly)
 }
 
 fn utf8_len(b: u8) -> usize {
@@ -4408,113 +4385,71 @@ fn html_to_article_text(html: &str) -> String {
     lines.join("\n")
 }
 
-/// Fetch a public web page for the agent. Guards against SSRF (public IPs only,
-/// redirects are followed but **re-validated on every hop**), bounds time/size, and returns readable text.
+/// Fetch a public web page for the agent. Guards against SSRF via the unified
+/// `net_guard` (public IPs only, DNS resolved + pinned per hop, up to 5 hops),
+/// bounds time/size, and returns readable text.
 #[tauri::command]
 pub async fn web_fetch(url: String) -> Result<String, String> {
-    use std::net::ToSocketAddrs;
+    const MAX_REDIRECT_HOPS: usize = 5;
+    let mut current_url = url.trim().to_string();
+    let mut final_resp: Option<reqwest::Response> = None;
 
-    let parsed = reqwest::Url::parse(url.trim()).map_err(|_| "无效的 URL".to_string())?;
-    match parsed.scheme() {
-        "http" | "https" => {}
-        _ => return Err("只允许 http/https 链接".into()),
-    }
-    let host = parsed.host_str().ok_or("URL 缺少主机名")?.to_string();
-    let port = parsed.port_or_known_default().unwrap_or(80);
+    // 每一跳都走统一 net_guard::resolve_and_validate (PublicOnly) + build_pinned_client
+    // （Policy::none + resolve_to_addrs 钉死该跳已校验 IP + no_proxy），彻底消除
+    // 重定向 SSRF 与两阶段 DNS rebinding 窗口。
+    for hop in 0..=MAX_REDIRECT_HOPS {
+        let target = crate::net_guard::resolve_and_validate(
+            &current_url,
+            crate::net_guard::EgressPolicy::PublicOnly,
+        )
+        .await?;
+        let client = crate::net_guard::build_pinned_client(
+            &target,
+            std::time::Duration::from_secs(15),
+        )?;
 
-    // Resolve and require every resolved address to be public (SSRF guard). getaddrinfo is
-    // BLOCKING — on Windows a degraded network makes it serially probe DNS→LLMNR→NetBIOS and
-    // block 10-30s+, which (run directly on a Tokio worker) freezes that thread and can starve
-    // the whole IPC/UI ("联网搜索卡死"). Run it on a blocking thread with a hard 5s cap so a
-    // wedged resolver can never freeze the app.
-    let host_c = host.clone();
-    let addrs: Vec<std::net::SocketAddr> = tokio::time::timeout(
-        std::time::Duration::from_secs(5),
-        tokio::task::spawn_blocking(move || {
-            (host_c.as_str(), port)
-                .to_socket_addrs()
-                .map(|it| it.collect::<Vec<_>>())
-        }),
-    )
-    .await
-    .map_err(|_| "DNS 解析超时（网络异常，请重试）".to_string())?
-    .map_err(|_| "DNS 解析任务失败".to_string())?
-    .map_err(|e| format!("DNS 解析失败: {e}"))?;
-    if addrs.is_empty() {
-        return Err("无法解析主机".into());
-    }
-    for a in &addrs {
-        if !ip_fetch_allowed(a.ip()) {
-            return Err("拒绝访问该地址（link-local / 元数据 / 多播等）".into());
-        }
-    }
+        let r = client
+            .get(target.url.clone())
+            .header(reqwest::header::USER_AGENT, "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36")
+            .header(reqwest::header::ACCEPT, "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8")
+            .header(reqwest::header::ACCEPT_LANGUAGE, "zh-CN,zh;q=0.9,en;q=0.8")
+            // **不要手设 Accept-Encoding。**
+            //
+            // 这里原来声明 "gzip, deflate, br"，而 Cargo.toml 里 reqwest 的特性集只有 gzip ——
+            // 没有 brotli、没有 deflate。更要命的是：**手设这个 header 会关掉 reqwest 的自动解压**
+            // （它只对自己加的那个头负责）。于是 Cloudflare 那类默认用 br 的站点，抓回来的是
+            // 原始压缩字节 —— 模型拿到一段乱码，而不是正文。
+            // 交给 reqwest 自己加：它会按已编译进来的特性声明（gzip），并透明解压。
+            .header("Sec-Fetch-Dest", "document")
+            .header("Sec-Fetch-Mode", "navigate")
+            .header("Sec-Fetch-Site", "none")
+            .header("Sec-Fetch-User", "?1")
+            .header("Upgrade-Insecure-Requests", "1")
+            .header("Cache-Control", "max-age=0")
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
 
-    // 重定向必须**逐跳重新校验**，否则上面那圈 IP 检查等于没做。
-    //
-    // 原来是 `Policy::limited(5)`——只在**第一个** URL 上校验过 IP，之后 5 跳全部放行。
-    // 攻击者页面回一个 302 指向 169.254.169.254（云元数据端点），web_fetch 就直接跟过去，
-    // 整道检查形同虚设。这个文件上面的注释写的是「no redirects」，和代码已经对不上了；
-    // 而同类的 net.rs 用的是 `Policy::none()`，注释还专门写着「3xx 不能把我们弹到内网」。
-    //
-    // 但不能简单关掉：web_fetch 抓的是真实网页，短链和 http→https 跳转太常见，
-    // 一关就大面积失效。所以用自定义策略——每一跳都把目标主机解析一遍，
-    // 解析出来的任何一个地址不合格就当场掐断。
-    let client = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::custom(|attempt| {
-            if attempt.previous().len() >= 5 {
-                return attempt.error("too many redirects");
-            }
-            let Some(host) = attempt.url().host_str() else {
-                return attempt.stop();
+        if r.status().is_redirection() {
+            let Some(loc) = r.headers().get(reqwest::header::LOCATION).and_then(|v| v.to_str().ok()) else {
+                final_resp = Some(r);
+                break;
             };
-            // 重定向发生在 reqwest 的同步回调里，做不了异步 DNS；这里用阻塞解析。
-            // 代价是一次重定向多一次同步查询（本地缓存命中时几乎为零），
-            // 换来的是"每一跳都校验"——这个交换在安全上是必须的。
-            let port = attempt.url().port_or_known_default().unwrap_or(80);
-            match (host, port).to_socket_addrs() {
-                Ok(addrs) => {
-                    let mut any = false;
-                    for a in addrs {
-                        any = true;
-                        if !ip_fetch_allowed(a.ip()) {
-                            return attempt.error("redirect target is link-local / metadata / multicast");
-                        }
-                    }
-                    // 一个都解析不出来时不放行：宁可失败，也不跟一个没验过的地址。
-                    if !any {
-                        return attempt.error("redirect target did not resolve");
-                    }
-                    attempt.follow()
-                }
-                Err(_) => attempt.error("redirect target did not resolve"),
+            if hop >= MAX_REDIRECT_HOPS {
+                return Err("重定向次数过多（超过 5 跳上限）".into());
             }
-        }))
-        .connect_timeout(std::time::Duration::from_secs(6))
-        .timeout(std::time::Duration::from_secs(15))
-        .build()
-        .map_err(|e| e.to_string())?;
+            let next_url = target
+                .url
+                .join(loc.trim())
+                .map_err(|_| "重定向目标 URL 无效".to_string())?;
+            current_url = next_url.to_string();
+            continue;
+        }
+        final_resp = Some(r);
+        break;
+    }
 
-    let resp = client
-        .get(parsed)
-        .header(reqwest::header::USER_AGENT, "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36")
-        .header(reqwest::header::ACCEPT, "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8")
-        .header(reqwest::header::ACCEPT_LANGUAGE, "zh-CN,zh;q=0.9,en;q=0.8")
-        // **不要手设 Accept-Encoding。**
-        //
-        // 这里原来声明 "gzip, deflate, br"，而 Cargo.toml 里 reqwest 的特性集只有 gzip ——
-        // 没有 brotli、没有 deflate。更要命的是：**手设这个 header 会关掉 reqwest 的自动解压**
-        // （它只对自己加的那个头负责）。于是 Cloudflare 那类默认用 br 的站点，抓回来的是
-        // 原始压缩字节 —— 模型拿到一段乱码，而不是正文。
-        // 交给 reqwest 自己加：它会按已编译进来的特性声明（gzip），并透明解压。
-        .header("Sec-Fetch-Dest", "document")
-        .header("Sec-Fetch-Mode", "navigate")
-        .header("Sec-Fetch-Site", "none")
-        .header("Sec-Fetch-User", "?1")
-        .header("Upgrade-Insecure-Requests", "1")
-        .header("Cache-Control", "max-age=0")
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
+    let resp = final_resp.ok_or_else(|| "未收到响应".to_string())?;
 
     let status = resp.status();
     let code = status.as_u16();
@@ -5647,13 +5582,17 @@ mod article_text_tests {
 mod web_fetch_redirect_tests {
     use super::ip_fetch_allowed;
 
-    /// 云元数据端点（169.254.169.254）是 SSRF 的经典目标：AWS/GCP/Azure 上一个 GET
-    /// 就能拿到实例凭据。这条守的是判据本身。
+    /// 云元数据端点（169.254.169.254）、回环与 RFC 1918 私网是 SSRF 的经典目标。
+    /// 这条守的是统一 net_guard(PublicOnly) 判据本身。
     #[test]
     fn the_cloud_metadata_endpoint_is_refused() {
         for bad in [
             "169.254.169.254", // 云元数据
             "169.254.1.1",     // link-local 其余部分
+            "127.0.0.1",       // 回环
+            "10.0.0.1",        // RFC1918 A 类
+            "172.16.0.1",      // RFC1918 B 类
+            "192.168.1.1",     // RFC1918 C 类
             "0.0.0.0",         // Linux 上连它就是连本机
             "255.255.255.255", // 广播
             "224.0.0.1",       // 多播
@@ -5666,9 +5605,11 @@ mod web_fetch_redirect_tests {
             let ip: std::net::IpAddr = good.parse().unwrap();
             assert!(ip_fetch_allowed(ip), "{good} 是正常公网地址，不该被拒");
         }
-        // IPv6 的 link-local 同样是元数据入口（fe80::/10）
-        let v6: std::net::IpAddr = "fe80::1".parse().unwrap();
-        assert!(!ip_fetch_allowed(v6));
+        // IPv6 的 link-local 与回环同样被拒（fe80::/10, ::1, fd00:ec2::254）
+        for bad_v6 in ["fe80::1", "::1", "fd00:ec2::254"] {
+            let v6: std::net::IpAddr = bad_v6.parse().unwrap();
+            assert!(!ip_fetch_allowed(v6), "{bad_v6} 应当被拒绝");
+        }
         // IPv4-mapped IPv6 addresses must go through the same IPv4 checks
         let v6_mapped_meta: std::net::IpAddr = "::ffff:169.254.169.254".parse().unwrap();
         assert!(!ip_fetch_allowed(v6_mapped_meta));
@@ -5683,36 +5624,30 @@ mod web_fetch_redirect_tests {
         assert!(!args.iter().any(|a| a == "--no-sandbox"));
     }
 
-    /// 真正的洞不在判据，在**只校验第一跳**。
+    /// 真正的洞不在判据，在**只校验第一跳**和**没 pin IP 的 DNS rebinding**。
     #[test]
     fn redirects_are_revalidated_on_every_hop_not_just_the_first() {
         let raw = include_str!("ai.rs");
-        // 剥注释再断言：修复的说明里原样引用了旧写法（Policy::limited），
-        // 不剥的话断言匹配的是注释而不是代码。这个坑本轮已经踩过五次。
         let src: String = raw
             .lines()
             .filter(|l| !l.trim_start().starts_with("//"))
             .collect::<Vec<_>>()
             .join("\n");
         let src = src.as_str();
-        // 原来只在第一个 URL 校验过 IP，之后 5 跳全部放行。攻击者页面回一个 302
-        // 指向云元数据端点，整道检查就形同虚设。
-        // 拼出来找，不要写成字面量——include_str! 读的是**整个文件**（含本测试模块），
-        // 断言自己的字符串字面量会匹配它自己。剥注释救不了这一层，因为它是代码。
         let banned = format!("redirect(reqwest::redirect::Policy::{}(5))", "limited");
         assert!(!src.contains(&banned), "又变回只校验第一跳了");
-        assert!(src.contains("Policy::custom(|attempt|"), "重定向必须走自定义策略");
-        // 策略里必须真的调判据，而不是只数跳数
-        let policy_start = src.find("Policy::custom(|attempt|").unwrap();
-        let policy = &src[policy_start..policy_start + 1600];
-        assert!(policy.contains("ip_fetch_allowed(a.ip())"), "每一跳都要过 IP 判据");
-        assert!(policy.contains("attempt.previous().len() >= 5"), "跳数上限不能丢");
-        // 解析不出地址时**不能**放行——宁可失败也别跟一个没验过的地址
+        let fn_start = src.find("pub async fn web_fetch(").unwrap();
+        let body = &src[fn_start..fn_start + 2600];
         assert!(
-            policy.contains("redirect target did not resolve"),
-            "解析失败必须掐断，不能默认 follow"
+            body.contains("crate::net_guard::resolve_and_validate")
+                && body.contains("EgressPolicy::PublicOnly"),
+            "web_fetch 每一跳必须走统一 net_guard::resolve_and_validate(PublicOnly)"
         );
-        // 注释和代码要对得上：原来写着 "no redirects" 而代码在跟 5 跳（这条对**原文**判断）
+        assert!(
+            body.contains("crate::net_guard::build_pinned_client"),
+            "web_fetch 每一跳必须使用 build_pinned_client 钉死解析后的 IP"
+        );
+        assert!(body.contains("MAX_REDIRECT_HOPS"), "跳数上限不能丢");
         let stale_doc = format!("/// no {}), bounds time/size", "redirects");
         assert!(!raw.contains(&stale_doc), "注释还在说不跟重定向");
     }

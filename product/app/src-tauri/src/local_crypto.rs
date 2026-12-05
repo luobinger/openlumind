@@ -30,9 +30,19 @@ use zeroize::Zeroizing;
 
 const PREFIX: &str = "lc1:";
 const NONCE_LEN: usize = 12;
+const CONVERSATION_DB_FILENAMES: &[&str] = &["conversations.sqlite3", "conversations.db"];
 
 static KEY: OnceLock<Zeroizing<[u8; 32]>> = OnceLock::new();
 static KEY_LOST: AtomicBool = AtomicBool::new(false);
+
+/// Return true if an existing conversation database file is present in `app_data_dir`.
+/// Checks the current `conversations.sqlite3` (used by `conversation_store.rs`) as well
+/// as the legacy `conversations.db` filename.
+fn has_existing_conversation_db(app_data_dir: &std::path::Path) -> bool {
+    CONVERSATION_DB_FILENAMES
+        .iter()
+        .any(|name| app_data_dir.join(name).exists())
+}
 
 pub fn init(app_data_dir: &std::path::Path) -> Result<(), String> {
     let key_path = app_data_dir.join("lck.bin");
@@ -41,7 +51,7 @@ pub fn init(app_data_dir: &std::path::Path) -> Result<(), String> {
     } else {
         // If an encrypted conversations DB already existed while lck.bin is missing,
         // flag key loss so the UI can warn the user instead of silently failing to decrypt.
-        if app_data_dir.join("conversations.db").exists() {
+        if has_existing_conversation_db(app_data_dir) {
             KEY_LOST.store(true, Ordering::Relaxed);
         }
         generate_and_store_key(&key_path)?
@@ -213,5 +223,33 @@ mod tests {
         let k2 = generate_and_store_key(&key_path).unwrap();
         assert_eq!(*k1, *k2);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn key_loss_detection_matches_conversations_sqlite3_and_legacy_db() {
+        let base = std::env::temp_dir().join(format!("lck-db-check-{}", uuid::Uuid::new_v4()));
+        let empty_dir = base.join("empty");
+        let sqlite3_dir = base.join("sqlite3");
+        let legacy_dir = base.join("legacy");
+        std::fs::create_dir_all(&empty_dir).unwrap();
+        std::fs::create_dir_all(&sqlite3_dir).unwrap();
+        std::fs::create_dir_all(&legacy_dir).unwrap();
+
+        assert!(!has_existing_conversation_db(&empty_dir));
+
+        std::fs::write(sqlite3_dir.join("conversations.sqlite3"), b"SQLite format 3\0").unwrap();
+        assert!(has_existing_conversation_db(&sqlite3_dir));
+
+        std::fs::write(legacy_dir.join("conversations.db"), b"SQLite format 3\0").unwrap();
+        assert!(has_existing_conversation_db(&legacy_dir));
+
+        // End-to-end check on init() with missing lck.bin + existing conversations.sqlite3
+        KEY_LOST.store(false, Ordering::Relaxed);
+        init(&sqlite3_dir).unwrap();
+        assert!(local_crypto_key_lost(), "missing lck.bin alongside conversations.sqlite3 must set KEY_LOST");
+        assert!(sqlite3_dir.join("lck.bin").exists());
+        KEY_LOST.store(false, Ordering::Relaxed);
+
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

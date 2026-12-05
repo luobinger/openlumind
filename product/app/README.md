@@ -1,59 +1,40 @@
-# Michael IDE
+# OpenLumind Desktop App (`product/app`)
 
-A native-feeling, macOS-style code editor with a built-in AI assistant sidebar — built with **Rust + Tauri** and the **Monaco** editor (the engine behind VS Code). Open a folder, edit files across tabs, and ask a centrally managed model about the code you have open.
+OpenLumind 桌面应用工程目录（Tauri v2 + Rust 壳 + 发布前端打包输入 + 历史前端源码回归测试）。
 
-> Companion to [Devin Desktop](https://github.com/fendoushaonian/Devin-Desktop). Devin Desktop securely exposes a folder to cloud agents; Michael IDE is a local editor you use directly.
+> 仓库总入口请见根级 [INDEX.md](../../INDEX.md)，单一状态事实源请见 [current.json](../../design/status/current.json)。
 
-## Features
+## 目录职责（避免误改错地方）
 
-- **Three-pane layout** — file explorer, tabbed Monaco editor, AI assistant.
-- **Apple-style UI** — frosted titlebar, light/dark, SVG icons, native traffic-light window controls (overlay title bar).
-- **Real editing** — syntax highlighting for many languages, dirty-state tabs, `⌘S` to save.
-- **AI assistant** — streaming chat that automatically includes the open file (and any selection) as context.
-- **Managed model gateway** — sign in once, choose an enabled model, and use centrally managed provider credentials and billing.
-- **Extensions** — a lightweight, sandboxed extension system. Extensions add commands, command-palette entries, and status-bar items, and (with permission) read/write the editor and workspace. See [Writing a Michael IDE extension](docs/extensions.md).
+- `src-tauri/`：正式桌面壳（Rust / Tauri v2，crate 与二进制名均为 `lumind-ide`，bundle id 为 `ai.openlumind`），负责本机文件系统、终端、MCP、会话加密落盘、统一出网守卫（`net_guard.rs`）、原生内置浏览器子 `WKWebView`（`embedded_browser.rs`）及随包本地网关生命周期管理。
+- `automation-framework/`：独立桌面/浏览器自动化框架 crate（`automation-server` 隐私遮罩与本地 RPC）。
+- `dist/`：由 `bash product/scripts/prepare_dist.sh` 从 `product/release/frontend-baseline.zip` 与 `product/release/frontend/` 补丁模块生成的**正式打包前端**（不手工直接编辑）。
+- `src/` + `test/`：历史源码与前端契约/回归测试套件（`npm test` 跑全量 3,980+ 条测试）；改发布界面行为时应修改 `product/release/frontend/` 与 `src-tauri/`，不能只改 `src/`。
+- `source-release/`：极简源码前端候选实现，**不进入正式发布包**。
+- `AGENT_LOOP_REBUILD.md`：保留于此供 `test/prefix-cache.test.mjs` 做文档-代码一致性守卫；其余上游历史诊断/审计报告已归档至 `design/archive/upstream_michael_docs/`。
 
-## Architecture
-
-```
-┌── frontend (Vite + Monaco) ────────────────────────────┐
-│  file tree │ tabbed editor │ AI chat (streaming)        │
-└───────────────────────┬────────────────────────────────┘
-                        │ Tauri IPC (invoke / Channel)
-┌───────────────────────▼────────────────────────────────┐
-│  src-tauri (Rust)                                       │
-│   files.rs : read_dir / read_text_file / write_text_file│
-│   ai.rs    : ai_chat → OpenAI-compatible SSE streaming  │
-└─────────────────────────────────────────────────────────┘
-```
-
-The Rust side streams requests to the Michael gateway over HTTPS and returns tokens to the UI over a Tauri `Channel`.
-
-## Develop
+## 常用验证命令
 
 ```bash
-npm install
-npm run tauri dev      # native app (requires macOS for the full experience)
-npm run dev            # browser preview with a mock backend
+# 前端回归测试
+cd product/app && npm test
+
+# Rust 桌面壳测试
+cd product/app/src-tauri && cargo test --locked --lib
+
+# 自动化框架测试
+cd product/app/automation-framework && cargo test --locked --lib
+
+# 重新生成并验证正式前端 dist（不重装应用）
+bash product/scripts/prepare_dist.sh
+
+# 仅构建包 / 验证已装包（需要用户明确指令才执行 install）
+bash product/scripts/install_app.sh build
+bash product/scripts/install_app.sh verify
 ```
 
-`npm run dev` runs the UI in a plain browser with a mock filesystem and a mock AI echo, so the interface can be previewed without building the native shell.
+## 关键约定
 
-## Configure the assistant
-
-Sign in, then use the model picker in the chat composer. The desktop app connects
-to `https://code.mrday.one`; `localStorage.michael_api` remains available only as
-a development override.
-
-Authentication tokens are stored locally and sent only to the Michael gateway.
-
-## Extensions
-
-Open the **Extensions** panel (puzzle icon in the title bar) to install bundled
-samples or install your own from a `.zip`. Extensions run in a per-extension Web
-Worker sandbox and only get the capabilities their manifest declares. To build
-one, see **[Writing a Michael IDE extension](docs/extensions.md)**.
-
-## License
-
-MIT
+- 桌面版采用**随包本地大脑网关**（`127.0.0.1:8787`，`openlumind-brain`），所有模型配置写入本机 `0600` 文件保险库，**绝不连接旧上游 `code.mrday.one`**。
+- 运行时用户目录隔离在 `~/.openlumind` 与 `~/Library/Application Support/ai.openlumind`。
+- 更多编码规范与测试守卫原则见 [AGENTS.md](AGENTS.md) 与 [开发文档集](../../design/development/README.md)。

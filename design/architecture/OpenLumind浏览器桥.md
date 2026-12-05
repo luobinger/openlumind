@@ -1,3 +1,9 @@
+---
+status: active
+verified_at: 2026-12-05
+source_of_truth: product/openlumind_browser/native_host.py
+---
+
 # OpenLumind 独立浏览器桥
 
 - 源：`product/openlumind_browser/extension/`（从 mdo MV3 扩展结构复刻，patch HOST/GROUP_TITLE/品牌）。

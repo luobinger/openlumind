@@ -57,12 +57,14 @@
 - 只把文件拷进运行环境（`docker cp` 之类）而不改源码树，下次重建就会静默回滚，且不报错。
 - 手工构建的二进制迟早会和源码脱节。安全相关的闸要放在构建期，不要依赖手工产物。
 
-## 七、动手前后
+## 七、动手前后与权威入口
 
-- 跑 `npm test`（全量，约 1500 条）。
-- 改了 Rust 侧跑 `cargo check`。
-- 改了官网跑一次 `website/` 的构建——它有一步会从 `src/main.js` 里抽真实工具目录，
-  main.js 动了这一步会先炸。
+- 权威入口先看根级 [INDEX.md](../../INDEX.md) 与单一状态事实源 [current.json](../../design/status/current.json)；`design/archive/` 内均为历史归档，**禁止**当作当前架构或待办依据。
+- 跑 `npm test`（`product/app` 全量，当前约 3,980+ 条）。
+- 改了 Rust 侧跑 `cd product/app/src-tauri && cargo test --locked --lib`。
+- 改了发布前端桥接层（`product/release/frontend/`）跑 `bash product/scripts/prepare_dist.sh` 与 `bash product/recon/run_offline.sh`。
+- 正式官网在仓库根 `website/`（`product/app/website/` 仅作历史测试夹具）。
+- **禁止未经用户明确指令自动执行 `install_app.sh install` 重装 `~/Applications/OpenLumind.app`**。
 
 ## 说话黑名单
 

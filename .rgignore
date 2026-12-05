@@ -1,0 +1,7 @@
+# Skip historical archive and reverse-engineering reference artifacts during default code/doc search.
+# Explicitly pass `--no-ignore` or target paths when auditing historical context.
+design/archive/
+reverse-engineering/
+product/app/dist/
+product/app/target/
+product/app/node_modules/

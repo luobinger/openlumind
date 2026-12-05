@@ -74,7 +74,7 @@ export function stripAnsi(s) {
 const TERMINAL_PATTERNS = [
   ["python-traceback", /Traceback \(most recent call last\)/],
   ["node-unhandled", /Unhandled(?:Promise)?Rejection|Unhandled promise rejection|uncaughtException|UnhandledPromiseRejectionWarning/],
-  ["js-error", /(?:^|\n)\s*(?:Uncaught )?(?:TypeError|ReferenceError|SyntaxError|RangeError|AssertionError|Error)(?: \[[A-Z_]+\])?: .+(?:\n\s+at .+){1,}/],
+  ["js-error", /(?:^|\n)[ \t]*(?:Uncaught )?(?:TypeError|ReferenceError|SyntaxError|RangeError|AssertionError|Error)(?: \[[A-Z_]+\])?: [^\n]+(?:\n[ \t]+at [^\n]+){1,4}/],
   ["rust-panic", /thread '[^']*' panicked at|panicked at '|error\[E\d{4}\]/],
   ["java-exception", /Exception in thread|(?:^|\n)\s*(?:[a-zA-Z_$][\w$]*\.)+[A-Z]\w*(?:Exception|Error): |Caused by: /],
   ["go-panic", /(?:^|\n)panic: |goroutine \d+ \[running\]/],
@@ -94,7 +94,8 @@ const TERMINAL_NOISE = /(?:^|\n)[^\n]*(?:warning|deprecat|npm WARN|ExperimentalW
  * 只看新段：老输出早就报过了，重扫会让同一个栈在每次刷屏时反复触发。
  */
 export function detectTerminalError(chunk, { minIndex = 0 } = {}) {
-  const full = stripAnsi(chunk).replace(TERMINAL_NOISE, "\n");
+  const bounded = String(chunk || "").slice(-131072);
+  const full = stripAnsi(bounded).replace(TERMINAL_NOISE, "\n");
   if (!full.trim()) return { hit: false, pattern: "", excerpt: "", index: -1 };
   // 调用方把「新到的这一段」拼在旧尾巴后面一起判（栈可能跨两次 PTY 回调），但命中必须落在新段里：
   // 老输出早报过了，每来一个字节都重扫旧栈会让同一个错误反复触发。从新段所在行的行首切开再找。

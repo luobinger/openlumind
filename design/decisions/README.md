@@ -1,0 +1,16 @@
+# 架构决策记录（ADR — Architecture Decision Records）
+
+本目录记录 OpenLumind 关键架构取舍的背景、方案对比、最终决策与边界约束，避免后续开发者或 AI Agent 重复踩坑或推翻既有权衡。
+
+> 规则：
+> - 新决策沿用 `ADR-NNN_<kebab-case>.md` 命名，并在 Frontmatter 中注明 `status: active` 与 `source_of_truth`。
+> - 若未来新决策推翻旧决策，**不直接删旧历史**，而是新建 ADR 并标注 `Supersedes: ADR-NNN`，同时将旧 ADR 头部改为 `status: superseded` 或迁入 `design/archive/`。
+
+## 现行决策目录
+
+| 编号 | 决策主题 | 状态 | 核心结论 |
+| :--- | :--- | :--- | :--- |
+| [ADR-001](ADR-001_ssrf-tiered-egress-policy.md) | 客户端分级出网 SSRF 与 IP Pinning | active | `PublicOnly` 严封回环/私网/元数据；`AllowLoopback` 仅放行 `127/8` 与 `::1` 给本地服务，全链路先解析后 pin IP 并禁代理绕过 |
+| [ADR-002](ADR-002_native-wkwebview-embedded-browser.md) | 原生子 WKWebView 内置浏览 + 双模外开 | active | 右侧面板挂载 `Window::add_child` 原生子 `WKWebView` 渲染，左键面板打开，`⌘+Click`/中键/`[↗]` 跳默认 Chrome（`Supersedes` 原镜像与纯外开单模方案） |
+| [ADR-003](ADR-003_local-credential-vault-over-keychain.md) | 本机 0600 凭据库替代系统钥匙串 | active | PyInstaller onefile 每次解包进临时 `_MEIxxxx/` 导致钥匙串 ACL 失效；上游密钥统一存 `0600` 原子文件 `model-credentials.json` |
+| [ADR-004](ADR-004_decoupled-doc-agent-and-lifecycle.md) | DocAgent 解耦流水线与四层文档生命周期 | active | 保持 `reviewer.txt` 低噪声（只报正确性/安全/性能），将 5 阶段 DocAgent 与文档同步门禁独立于 `product/tools/doc_agent/` |

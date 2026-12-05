@@ -60,16 +60,13 @@ pub async fn skills_fetch_file(
         return Err("invalid skill name".into());
     }
     let safe_rel = validate_safe_rel_path(&rel)?;
-    let parsed = url::Url::parse(url.trim()).map_err(|e| format!("invalid url: {e}"))?;
-    if !matches!(parsed.scheme(), "http" | "https") {
-        return Err("skills_fetch_file only supports http(s) URLs".into());
-    }
-
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(30))
-        .build()
-        .map_err(|e| e.to_string())?;
-    let mut req = client.get(parsed);
+    let validated = crate::net_guard::resolve_and_validate(
+        &url,
+        crate::net_guard::EgressPolicy::PublicOnly,
+    )
+    .await?;
+    let client = crate::net_guard::build_pinned_client(&validated, std::time::Duration::from_secs(30))?;
+    let mut req = client.get(validated.url);
     if let Some(hdrs) = headers {
         for (k, v) in hdrs {
             req = req.header(&k, &v);
@@ -472,20 +469,18 @@ pub fn avatar_cache_list() -> Result<Vec<String>, String> {
 #[tauri::command]
 pub async fn avatar_cache_fetch(url: String) -> Result<String, String> {
     use sha2::{Digest, Sha256};
-    let parsed = url::Url::parse(url.trim()).map_err(|e| format!("invalid url: {e}"))?;
-    if !matches!(parsed.scheme(), "http" | "https") {
-        return Err("avatar_cache_fetch requires http(s) URL".into());
-    }
+    let validated = crate::net_guard::resolve_and_validate(
+        &url,
+        crate::net_guard::EgressPolicy::PublicOnly,
+    )
+    .await?;
     let hash = format!("{:x}", Sha256::digest(url.trim().as_bytes()));
     let dest = avatar_cache_dir()?.join(format!("{}.img", &hash[..24]));
     if dest.is_file() {
         return Ok(dest.to_string_lossy().into_owned());
     }
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(10))
-        .build()
-        .map_err(|e| e.to_string())?;
-    let resp = client.get(parsed).send().await.map_err(|e| e.to_string())?;
+    let client = crate::net_guard::build_pinned_client(&validated, std::time::Duration::from_secs(10))?;
+    let resp = client.get(validated.url).send().await.map_err(|e| e.to_string())?;
     if !resp.status().is_success() {
         return Err(format!("HTTP {}", resp.status().as_u16()));
     }
@@ -778,12 +773,13 @@ pub async fn photo_search(
         "https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrlimit={limit}&gsrsearch={}&prop=imageinfo&iiprop=url|size|extmetadata&iiurlwidth=1200&format=json",
         url::form_urlencoded::byte_serialize(q.as_bytes()).collect::<String>()
     );
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(10))
-        .user_agent("OpenLumind/1.0")
-        .build()
-        .map_err(|e| e.to_string())?;
-    let resp = client.get(&api).send().await.map_err(|e| e.to_string())?;
+    let validated = crate::net_guard::resolve_and_validate(
+        &api,
+        crate::net_guard::EgressPolicy::PublicOnly,
+    )
+    .await?;
+    let client = crate::net_guard::build_pinned_client(&validated, std::time::Duration::from_secs(10))?;
+    let resp = client.get(validated.url).send().await.map_err(|e| e.to_string())?;
     let data: Value = resp.json().await.map_err(|e| e.to_string())?;
     let mut items = Vec::new();
     if let Some(pages) = data

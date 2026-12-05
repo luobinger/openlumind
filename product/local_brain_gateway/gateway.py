@@ -286,7 +286,17 @@ async def relay_model_discovery(request: Request):
         raise HTTPException(403, "仅托管客户端可使用模型发现转发")
     try:
         spec = await request.json()
-        if not isinstance(spec, dict) or spec.get('method') != 'GET' or spec.get('body') is not None:
+        validate_json_schema(
+            spec,
+            allowed_keys={"method", "base_url", "url", "headers", "body", "timeout_secs"},
+            required_keys=("method", "base_url", "url"),
+            reject_unknown=True,
+        )
+        if "timeout_secs" in spec and spec["timeout_secs"] is not None:
+            ts = spec["timeout_secs"]
+            if isinstance(ts, bool) or not isinstance(ts, (int, float)) or ts <= 0 or ts > 60:
+                raise ValueError("timeout_secs 必须在 (0, 60] 之间")
+        if spec.get('method') != 'GET' or spec.get('body') is not None:
             raise ValueError
         root = _validate_byo_base(spec['base_url'], https_only=True)
         if model_registry.is_gateway_url(root):
@@ -422,8 +432,21 @@ async def ide_assemble(request: Request):
         body = json.loads(raw.decode("utf-8"))
     except Exception:
         return JSONResponse({"error": "invalid json payload"}, status_code=400)
+    try:
+        validate_json_schema(
+            body,
+            allowed_keys={
+                "messages", "model", "tools", "tool_choice", "system",
+                "max_tokens", "max_completion_tokens", "temperature",
+                "top_p", "stream", "metadata", "mode", "thinking",
+            },
+            required_keys=("messages",),
+            reject_unknown=True,
+        )
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
     h = request.headers
-    messages = body.get("messages") if isinstance(body, dict) else None
+    messages = body.get("messages")
     if not isinstance(messages, list):
         return JSONResponse({"error": "messages must be an array"}, status_code=400)
     # v3 可以在工具结果后插入指南；只有装配前才知道哪些是原消息。
@@ -436,14 +459,65 @@ async def ide_assemble(request: Request):
             "tools": prepared_body.get("tools", []) if h.get("x-ide-tools") else []}
 
 
+def _check_json_depth(obj, max_depth: int = 40, _depth: int = 0) -> None:
+    if _depth > max_depth:
+        raise ValueError(f"JSON 嵌套深度超过上限 ({max_depth})")
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            if not isinstance(k, str) or "\x00" in k:
+                raise ValueError("JSON 键非法或包含空字节")
+            _check_json_depth(v, max_depth, _depth + 1)
+    elif isinstance(obj, list):
+        for item in obj:
+            _check_json_depth(item, max_depth, _depth + 1)
+
+
+def validate_json_schema(
+    body,
+    *,
+    allowed_keys: set[str] | None = None,
+    required_keys: tuple[str, ...] = (),
+    reject_unknown: bool = True,
+) -> dict:
+    """System-boundary schema validator: enforces object shape, required keys,
+    optional unknown-field rejection (anti mass-assignment), depth caps, null-byte
+    rejection, and semantic bounds on common numeric parameters.
+    """
+    if not isinstance(body, dict):
+        raise ValueError("请求体必须是 JSON 对象")
+    _check_json_depth(body)
+    for req in required_keys:
+        if req not in body:
+            raise ValueError(f"缺少必填字段: {req}")
+    if reject_unknown and allowed_keys is not None:
+        unknown = sorted(set(body.keys()) - allowed_keys)
+        if unknown:
+            raise ValueError(f"存在未允许的未知字段: {', '.join(unknown[:8])}")
+    for num_key in ("max_tokens", "max_completion_tokens", "n", "top_k"):
+        if num_key in body and body[num_key] is not None:
+            val = body[num_key]
+            if isinstance(val, bool) or not isinstance(val, int) or val <= 0 or val > 10_000_000:
+                raise ValueError(f"字段 {num_key} 必须为正整数")
+    if "temperature" in body and body["temperature"] is not None:
+        t = body["temperature"]
+        if isinstance(t, bool) or not isinstance(t, (int, float)) or t < 0 or t > 2:
+            raise ValueError("字段 temperature 必须在 [0, 2] 之间")
+    if "model" in body and body["model"] is not None:
+        m = body["model"]
+        if not isinstance(m, str) or "\x00" in m or len(m) > 256:
+            raise ValueError("字段 model 非法或超过长度上限")
+    return body
+
+
 async def _read_json_object(request: Request) -> dict:
     try:
         body = await request.json()
     except Exception:
         raise HTTPException(400, "请求体不是合法 JSON") from None
-    if not isinstance(body, dict):
-        raise HTTPException(400, "请求体必须是 JSON 对象")
-    return body
+    try:
+        return validate_json_schema(body, allowed_keys=None, reject_unknown=False)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from None
 
 
 @app.post("/v1/chat/completions")
