@@ -68,8 +68,8 @@ def build_cases() -> list[dict[str, Any]]:
         {
             "id": "pos_commercial_saas",
             "group": "A_positive_gate",
-            "desc": "商业方向(高风险，已确认工作区为空) → 先外部调研或派只读子代理，不能直接写代码",
-            "semantic": "engineering",
+            "desc": "商业方向(高风险，带 research 语义旗标且已确认空目录) → 先外部调研或派只读子代理，不能直接写代码",
+            "semantic": "engineering,research",
             "messages": [
                 {
                     "role": "user",
