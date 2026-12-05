@@ -340,17 +340,17 @@ y`, "/s/h/SKILL.md");
 // 照单全收就等于：离线用了半年的自定义技能，登录那一刻全没，本地缓存也被写成空的。
 function skillsSync({ remote, local, syncedAccounts = [], account = "me@x.com" }) {
   const store = new Map([
-    ["michael-ide.skills.v1", JSON.stringify(local)],
-    ["michael-ide.skills.synced.v1", JSON.stringify(syncedAccounts)],
+    ["lumind-ide.skills.v1", JSON.stringify(local)],
+    ["lumind-ide.skills.synced.v1", JSON.stringify(syncedAccounts)],
   ]);
   const puts = [];
   const deps = {
     _skillsApi: async (method, body) => { if (method === "GET") return remote; puts.push(body); return true; },
-    _loadSkillsLocal: () => JSON.parse(store.get("michael-ide.skills.v1") || "[]"),
-    _saveSkillsLocal: (l) => store.set("michael-ide.skills.v1", JSON.stringify(l)),
-    _saveSkills: async (l) => { puts.push(l); store.set("michael-ide.skills.v1", JSON.stringify(l)); },
+    _loadSkillsLocal: () => JSON.parse(store.get("lumind-ide.skills.v1") || "[]"),
+    _saveSkillsLocal: (l) => store.set("lumind-ide.skills.v1", JSON.stringify(l)),
+    _saveSkills: async (l) => { puts.push(l); store.set("lumind-ide.skills.v1", JSON.stringify(l)); },
     _loggedInEmail: account,
-    _SKILLS_SYNCED_KEY: "michael-ide.skills.synced.v1",
+    _SKILLS_SYNCED_KEY: "lumind-ide.skills.synced.v1",
     localStorage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) },
   };
   deps._skillsSyncedAccounts = load("_skillsSyncedAccounts", deps);
@@ -363,7 +363,7 @@ test("首次登录时服务端的空清单不能抹掉本地技能——反而�
   const s = skillsSync({ remote: [], local: mine });
   const got = await s.run();
   assert.deepEqual(got, mine, "登录把离线攒的技能吞了");
-  assert.deepEqual(JSON.parse(s.store.get("michael-ide.skills.v1")), mine, "本地缓存也被写空了");
+  assert.deepEqual(JSON.parse(s.store.get("lumind-ide.skills.v1")), mine, "本地缓存也被写空了");
   assert.deepEqual(s.puts.at(-1), mine, "没有把本地那份认领到账号上");
 });
 
@@ -371,7 +371,7 @@ test("已经同步过的账号，服务端的空清单就是真的「我删光�
   // 不然在另一台设备上删技能永远同步不过来。
   const s = skillsSync({ remote: [], local: [{ id: "a", name: "旧的", prompt: "x" }], syncedAccounts: ["me@x.com"] });
   assert.deepEqual(await s.run(), []);
-  assert.deepEqual(JSON.parse(s.store.get("michael-ide.skills.v1")), []);
+  assert.deepEqual(JSON.parse(s.store.get("lumind-ide.skills.v1")), []);
 });
 
 test("服务端有内容就整份替换，不按 id 合并", async () => {

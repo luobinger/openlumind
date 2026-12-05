@@ -99,7 +99,7 @@ input.on("line", (line) => {
       // 客户端拿到一个不认的版本时是当场停下来说清楚，还是揣着往下走。
       protocolVersion: process.env.MCP_FIXTURE_PROTOCOL_VERSION || "2025-06-18",
       capabilities,
-      serverInfo: { name: "michael-ide-test-fixture", version: "1.0.0" },
+      serverInfo: { name: "lumind-ide-test-fixture", version: "1.0.0" },
     });
     return;
   }

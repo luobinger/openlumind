@@ -19,6 +19,19 @@ DISCOVERY_ENTRY = (
     "__olLegacyModelClient,__olLegacyModelDiscovery,window.__OPENLUMIND_RUNTIME__,window.fetch.bind(window));\n"
 )
 DISCOVERY_BINDINGS = (('nVe', '__olLegacyModelClient'), ('SVe', '__olLegacyModelDiscovery'))
+COMPACT_CEILING_OLD = (
+    "return typeof _0x35cae0=='number'?Math[_0x42128d(0x3914)](_0x18f390,_0x35cae0):"
+    "_0x465056===!(0x4*-0x58b+0x10b2+0x57a)?_0x18f390:"
+    "Math[_0x42128d(0x436d)](_0x18f390>=-0x53a16*0x2+-0x75ed2+0x21153e?"
+    "Math[_0x42128d(0x3914)](_0x18f390,Y6t):_0x18f390,aP(_0x465056));"
+)
+# 默认自动压缩上限收紧到 128k（触发点约 108k、后台预压缩约 96k），避免 1M 窗口模型
+# 一路攒到 50 万～98 万 token 都不压缩；用户手动指定的数字上限仍完全尊重。
+COMPACT_CEILING_NEW = (
+    "/*openlumind-compact-ceiling-v1*/return typeof _0x35cae0=='number'?"
+    "Math[_0x42128d(0x3914)](_0x18f390,_0x35cae0):"
+    "Math[_0x42128d(0x3914)](_0x18f390,128000);"
+)
 
 
 def patch(source: str) -> str:
@@ -87,6 +100,16 @@ def wire_model_discovery(source: str) -> str:
     return source if count else DISCOVERY_ENTRY + source
 
 
+def wire_compact_ceiling(source: str) -> str:
+    """将 1M 大窗口模型的默认自动摘要压缩上限从 500k/1M 收紧到 128k（显式数字设置不变）。"""
+    counts = (source.count(COMPACT_CEILING_OLD), source.count(COMPACT_CEILING_NEW))
+    if counts == (0, 1):
+        return source
+    if counts != (1, 0):
+        raise ValueError('expected exactly one auto-compact ceiling expression in cP')
+    return source.replace(COMPACT_CEILING_OLD, COMPACT_CEILING_NEW, 1)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--check', action='store_true')
@@ -97,7 +120,7 @@ def main():
         raise SystemExit('expected one 0.14.31 main bundle')
     path = candidates[0]
     source = path.read_text()
-    result = wire_model_discovery(wire_model_dialog(patch(source)))
+    result = wire_compact_ceiling(wire_model_discovery(wire_model_dialog(patch(source))))
     if args.check:
         if source != result or MARK not in source:
             raise SystemExit('managed model patch or model manager source entry missing')

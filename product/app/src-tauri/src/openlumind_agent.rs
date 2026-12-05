@@ -35,7 +35,9 @@ impl AgentRuntime {
         last_report:None, reports:vec![], questions:vec![], turn_history:vec![] } }
 }
 static RT: Mutex<Option<AgentRuntime>> = Mutex::new(None);
-fn rt() -> std::sync::MutexGuard<'static, Option<AgentRuntime>> { RT.lock().unwrap() }
+fn rt() -> std::sync::MutexGuard<'static, Option<AgentRuntime>> {
+    RT.lock().unwrap_or_else(|e| e.into_inner())
+}
 fn ensure<'a>(r: &'a mut std::sync::MutexGuard<'static, Option<AgentRuntime>>) -> &'a mut AgentRuntime {
     r.get_or_insert_with(AgentRuntime::new)
 }
@@ -232,7 +234,7 @@ fn sse_answer(text: &str) -> (String, Option<Value>) {
 }
 
 #[tauri::command]
-pub fn ol8_agent_run_turn() -> Value {
+pub async fn ol8_agent_run_turn() -> Value {
     let snapshot = {
         let mut g = rt();
         let a = ensure(&mut g);
@@ -244,26 +246,30 @@ pub fn ol8_agent_run_turn() -> Value {
     if snapshot.0.trim().is_empty() {
         return json!({"ok":false,"state":"running","note":"no job set; refusing to change code without a job"});
     }
-    let client = match reqwest::blocking::Client::builder()
+    let client = match reqwest::Client::builder()
         .timeout(Duration::from_secs(120)).no_proxy().build() {
         Ok(c) => c,
         Err(e) => return json!({"ok":false,"error":format!("client: {e}")}),
     };
     let url = format!("{}/chat/completions", gateway_base().trim_end_matches('/'));
     let payload = build_agent_payload(&snapshot.0, &snapshot.1, &agent_model());
-    let resp = client.post(&url).json(&payload).send();
+    let resp = crate::local_brain::authorize(client.post(&url), &url)
+        .json(&payload)
+        .send()
+        .await;
     let resp = match resp {
         Ok(r) => r,
         Err(e) => return json!({"ok":false,"error":format!("gateway: {e}"),"url":url}),
     };
     let status = resp.status();
-    let raw = match resp.text() {
+    let raw = match resp.text().await {
         Ok(t) => t,
         Err(e) => return json!({"ok":false,"status":status.as_u16(),"error":format!("body: {e}")}),
     };
     let (answer, usage) = sse_answer(&raw);
     if answer.trim().is_empty() {
-        return json!({"ok":false,"status":status.as_u16(),"note":"empty model answer","raw_head":&raw[..raw.len().min(200)]});
+        let raw_head: String = raw.chars().take(200).collect();
+        return json!({"ok":false,"status":status.as_u16(),"note":"empty model answer","raw_head":raw_head});
     }
     let (claimed, evidence) = progress_from_turn(&answer);
     let progress = ol8_agent_progress(claimed, evidence);

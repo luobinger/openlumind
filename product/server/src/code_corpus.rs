@@ -114,7 +114,7 @@ impl Entry {
 fn http() -> Result<reqwest::Client> {
     reqwest::Client::builder()
         .timeout(HTTP_TIMEOUT)
-        .user_agent("michael-ide-code-corpus/1.0")
+        .user_agent("lumind-ide-code-corpus/1.0")
         .build()
         .context("build http client")
 }
@@ -1357,7 +1357,7 @@ pub async fn ingest_doc_source(
     // 而台账里记成「read docs tarball」，看着像网络抖动。
     let client = reqwest::Client::builder()
         .timeout(DOC_HTTP_TIMEOUT)
-        .user_agent("michael-ide-code-corpus/1.0")
+        .user_agent("lumind-ide-code-corpus/1.0")
         .build()
         .context("build docs http client")?;
     // 流式解包：内存占用由通道容量决定，和仓库大小无关。

@@ -37,7 +37,7 @@ const MONACO_TAG = { "zh-CN": "zh-cn", ja: "ja", ko: "ko", de: "de", es: "es", p
  */
 export function monacoNlsLocale(storage = globalThis.localStorage) {
   let saved = "";
-  try { saved = storage?.getItem?.("michael-ide-locale") || ""; } catch { saved = ""; }
+  try { saved = storage?.getItem?.("lumind-ide-locale") || ""; } catch { saved = ""; }
   return coerceSupportedLocale(saved || systemPreferredLocale());
 }
 

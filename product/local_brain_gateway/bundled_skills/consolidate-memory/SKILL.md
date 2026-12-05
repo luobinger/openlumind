@@ -1,11 +1,11 @@
 ---
 name: consolidate-memory
-description: "Tidy up memory: merge duplicate memories, fix or remove facts that are no longer true, and rebuild the MEMORY.md index so each memory has one line. Covers personal memory (~/.mrdayone/memory/) and this project's memory (.mrdayone/). Use when the user asks to clean up, consolidate, deduplicate or review memories."
+description: "Tidy up memory: merge duplicate memories, fix or remove facts that are no longer true, and rebuild the MEMORY.md index so each memory has one line. Covers personal memory (~/.openlumind/memory/) and this project's memory (.openlumind/). Use when the user asks to clean up, consolidate, deduplicate or review memories."
 ---
 
 # Consolidate memory
 
-Memory lives in two folders, each with a MEMORY.md index: personal memory in `~/.mrdayone/memory/` and this project's memory in `.mrdayone/` at the project root.
+Memory lives in two folders, each with a MEMORY.md index: personal memory in `~/.openlumind/memory/` and this project's memory in `.openlumind/` at the project root.
 
 1. **Read everything first**: the index, every memory file it links, and any file in the folder the index doesn't mention.
 2. **Decide for each memory:**

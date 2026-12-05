@@ -3,6 +3,7 @@ FROM python:3.12-slim
 ENV PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     GATEWAY_TRUST_ENV=0 \
+    HOST=0.0.0.0 \
     PORT=8787 \
     OPENLUMIND_APPDATA=/data \
     OPENLUMIND_SKILLS_DIR=/data/skills
@@ -24,7 +25,11 @@ COPY recon/protocol/protocol_wire.py recon/protocol/protocol_anthropic.py \
 COPY server/prompts /app/server/prompts
 COPY server/knowledge /app/server/knowledge
 
-RUN mkdir -p /data/skills && chmod -R a+rwX /data
+RUN useradd --system --uid 10001 --no-create-home openlumind \
+    && mkdir -p /data/skills \
+    && chown -R openlumind:openlumind /data \
+    && chmod 0700 /data /data/skills
+USER openlumind
 WORKDIR /app/local_brain_gateway
 EXPOSE 8787
 CMD ["python", "gateway.py"]

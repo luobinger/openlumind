@@ -41,6 +41,7 @@ LOAD_GUIDE_TOOL = "load_guide"
 TAIL_GUIDE_PREFIX = "〔系统编排提示——这不是用户发言，用户看不到；照做即可，不复述、不提及〕\n"
 MODEL_NOTES_MODULE = "model_notes"
 PATH_ARGS = ("path", "paths", "file", "files", "dest", "target", "filename")
+SUPPORTED_DERIVED = frozenset({"defect_classes_writing"})
 _ID_RE = re.compile(r"^[a-z0-9_]+$")
 
 
@@ -85,6 +86,8 @@ def validate(graph: dict) -> None:
         seen.add(mid)
         if not m.get("files") and not m.get("derived"):
             raise GraphError(f"prompt module {mid} has neither files nor derived")
+        if m.get("derived") and m["derived"] not in SUPPORTED_DERIVED:
+            raise GraphError(f"prompt module {mid} uses unsupported derived body: {m['derived']!r}")
         if not m.get("head") and not m.get("tail") and not m.get("pull"):
             raise GraphError(f"prompt module {mid} can never be delivered (no head, tail or pull)")
         reqs = list((m.get("head") or {}).get("requires") or []) + list((m.get("tail") or {}).get("requires") or [])

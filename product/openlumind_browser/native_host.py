@@ -9,6 +9,7 @@ It never touches the mdo host ai.mrdayone.browser or its extension.
 """
 from __future__ import annotations
 import argparse
+import collections
 import hmac
 import json
 import os
@@ -51,12 +52,12 @@ def read_control_token() -> str | None:
 class Bridge:
     def __init__(self):
         self.pending = {}
-        self.clients = set()
+        self.clients = {}
         self.lock = threading.Lock()
         self.stdout_lock = threading.Lock()
         self.seq = 0
         self.ide_up = True
-        self.events = []
+        self.events = collections.deque(maxlen=1000)
 
     def frame(self, obj):
         data = json.dumps(obj, ensure_ascii=False).encode("utf-8")
@@ -93,13 +94,21 @@ class Bridge:
                 if waiter:
                     waiter.put(result)
             else:
+                payload = json.dumps(msg, ensure_ascii=False).encode("utf-8") + b"\n"
                 with self.lock:
                     self.events.append(msg)
-                    for c in list(self.clients):
-                        try:
-                            c.sendall(json.dumps(msg, ensure_ascii=False).encode() + b"\n")
-                        except Exception:
-                            self.clients.discard(c)
+                    subscribers = list(self.clients.items())
+                dead = []
+                for sock, sock_lock in subscribers:
+                    try:
+                        with sock_lock:
+                            sock.sendall(payload)
+                    except Exception:
+                        dead.append(sock)
+                if dead:
+                    with self.lock:
+                        for sock in dead:
+                            self.clients.pop(sock, None)
             return
         if t == "hello":
             self.frame({"t": "ide", "up": self.ide_up, "ext": PROTOCOL_EXT})
@@ -119,49 +128,115 @@ class Bridge:
             return {"ok": False, "error": "timeout"}
 
 
+MAX_LINE_BYTES = 1024 * 1024
+CLIENT_TIMEOUT_SECONDS = 30
+MAX_CLIENTS = 32
+
+
+def _parse_clamped_int(value, default, low, high):
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        raise ValueError("boolean is not a valid integer")
+    n = int(value)
+    return max(low, min(high, n))
+
+
 class ControlHandler(socketserver.StreamRequestHandler):
     def handle(self):
+        if not self.server.client_sem.acquire(blocking=False):
+            try:
+                self.request.sendall(b'{"ok": false, "error": "too many clients"}\n')
+            except Exception:
+                pass
+            return
         bridge = self.server.bridge
+        write_lock = threading.Lock()
+        subscribed = False
+
+        def send_json(obj):
+            data = json.dumps(obj, ensure_ascii=False).encode("utf-8") + b"\n"
+            with write_lock:
+                self.request.sendall(data)
+
         try:
+            self.request.settimeout(CLIENT_TIMEOUT_SECONDS)
             while True:
-                line = self.rfile.readline()
+                try:
+                    line = self.rfile.readline(MAX_LINE_BYTES + 1)
+                except (TimeoutError, socket.timeout):
+                    if subscribed:
+                        continue
+                    break
                 if not line:
+                    break
+                if len(line) > MAX_LINE_BYTES:
+                    send_json({"ok": False, "error": "request too large"})
                     break
                 try:
                     cmd = json.loads(line.decode("utf-8"))
                 except Exception as e:
-                    self.wfile.write(json.dumps({"ok": False, "error": str(e)}).encode() + b"\n")
+                    send_json({"ok": False, "error": str(e)})
+                    continue
+                if not isinstance(cmd, dict):
+                    send_json({"ok": False, "error": "invalid request: expected JSON object"})
                     continue
                 expected = read_control_token()
                 provided = cmd.get("token")
                 if not expected or not isinstance(provided, str) or not hmac.compare_digest(provided, expected):
+                    subscribed = False
                     with bridge.lock:
-                        bridge.clients.discard(self.request)
+                        bridge.clients.pop(self.request, None)
                     out = {"ok": False, "error": "unauthorized"}
                 else:
-                    # Unsolicited browser events can contain page data too.
-                    with bridge.lock:
-                        bridge.clients.add(self.request)
-                    if cmd.get("op") == "status":
-                        out = {"ok": True, "host": True, "ide": bridge.ide_up,
-                               "pending": len(bridge.pending), "events": len(bridge.events)}
-                    elif cmd.get("op") == "events":
+                    op = cmd.get("op")
+                    if op == "subscribe":
                         with bridge.lock:
-                            evs = bridge.events[-int(cmd.get("n") or 20):]
+                            bridge.clients[self.request] = write_lock
+                        subscribed = True
+                        out = {"ok": True, "subscribed": True}
+                    elif op == "status":
+                        with bridge.lock:
+                            out = {"ok": True, "host": True, "ide": bridge.ide_up,
+                                   "pending": len(bridge.pending), "events": len(bridge.events)}
+                    elif op == "events":
+                        try:
+                            n = _parse_clamped_int(cmd.get("n"), 20, 1, 1000)
+                        except (TypeError, ValueError):
+                            send_json({"ok": False, "error": "invalid n"})
+                            continue
+                        with bridge.lock:
+                            evs = list(bridge.events)[-n:]
                         out = {"ok": True, "events": evs}
+                    elif not isinstance(op, str) or not op:
+                        out = {"ok": False, "error": "invalid op"}
                     else:
-                        out = bridge.request(cmd.get("op", ""), cmd.get("args") or {},
-                                             timeout=int(cmd.get("timeout") or 20))
-                self.wfile.write(json.dumps(out, ensure_ascii=False).encode() + b"\n")
-                self.wfile.flush()
+                        args = cmd.get("args")
+                        if args is None:
+                            args = {}
+                        elif not isinstance(args, dict):
+                            send_json({"ok": False, "error": "invalid args"})
+                            continue
+                        try:
+                            timeout = _parse_clamped_int(cmd.get("timeout"), 20, 1, 120)
+                        except (TypeError, ValueError):
+                            send_json({"ok": False, "error": "invalid timeout"})
+                            continue
+                        out = bridge.request(op, args, timeout=timeout)
+                send_json(out)
         finally:
             with bridge.lock:
-                bridge.clients.discard(self.request)
+                bridge.clients.pop(self.request, None)
+            self.server.client_sem.release()
 
 
 class ControlServer(socketserver.ThreadingTCPServer):
     allow_reuse_address = True
     daemon_threads = True
+
+    def __init__(self, *args, **kwargs):
+        self.client_sem = threading.BoundedSemaphore(MAX_CLIENTS)
+        super().__init__(*args, **kwargs)
 
 
 def main():
@@ -174,18 +249,18 @@ def main():
     ap.add_argument("origin", nargs="?", help="Extension origin supplied by Chrome")
     args = ap.parse_args()
     try:
-        if args.register or args.check_extension or args.origin:
+        if args.register or args.check_extension:
             if not getattr(sys, "frozen", False):
                 ap.error("this operation requires the bundled host")
-            if (args.register or args.check_extension) and args.origin:
+            if args.origin:
                 ap.error("an extension origin is only accepted in stdio mode")
             if args.register:
                 register_bundled_host(sys.executable)
                 return
-            origin = extension_origin(sys.executable)
-            if args.check_extension:
-                print(origin)
-                return
+            print(extension_origin(sys.executable))
+            return
+        if args.origin:
+            origin = extension_origin(sys.executable if getattr(sys, "frozen", False) else None)
             if args.origin != origin:
                 ap.error("unexpected extension origin")
     except (OSError, ValueError) as error:

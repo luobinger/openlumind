@@ -2814,7 +2814,6 @@ mod stream_timeout_tests {
 
     #[test]
     /// 断流的真实原因必须跟到用户眼前，而且不能带出地址和密钥。
-    #[test]
     fn a_stream_break_says_what_actually_broke() {
         struct E(String);
         impl std::fmt::Display for E {
@@ -2846,6 +2845,7 @@ mod stream_timeout_tests {
         assert!(long.chars().count() < 220, "没截断：{} 字", long.chars().count());
     }
 
+    #[test]
     fn finish_reasons_are_normalized_onto_one_vocabulary() {
         // Anthropic native -> OpenAI spelling
         assert_eq!(normalize_finish_reason("max_tokens"), "length");
@@ -3354,6 +3354,25 @@ mod stream_timeout_tests {
         // 唯一真实可核对的思考量，不拿它冒充 token。
         assert_eq!(usage["reasoning_tokens"], 0);
         assert_eq!(usage["thinking_chars"], 22);
+    }
+
+    #[tokio::test]
+    async fn openai_relay_with_both_prompt_tokens_and_cache_read_does_not_double_count() {
+        let body = concat!(
+            "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\n",
+            "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":226552,\"completion_tokens\":42,",
+            "\"prompt_tokens_details\":{\"cached_tokens\":225024},",
+            "\"cache_read_input_tokens\":225024}}\n\n",
+            "data: [DONE]\n\n",
+        )
+        .as_bytes()
+        .to_vec();
+        let (result, events) = run_raw_sse_body(body).await;
+        assert!(result.is_ok(), "unexpected error: {result:?}");
+        let usage = first_event_of_kind(&events, "usage");
+        assert_eq!(usage["prompt_tokens"], 226552);
+        assert_eq!(usage["cached_tokens"], 225024);
+        assert_eq!(usage["completion_tokens"], 42);
     }
 
     /// 铁律：**没有协议字段的存量自定义模型，行为逐字不变。**
@@ -3924,7 +3943,18 @@ async fn ai_chat_inner(
                     // OpenAI/DeepSeek: `prompt_tokens` already INCLUDES cached tokens.
                     // Anthropic: `input_tokens` EXCLUDES cached (reported separately),
                     // so add them — otherwise `cached / prompt` reads as >100%.
-                    let prompt = if cache_read.is_some() {
+                    // 注意：部分 OpenAI 兼容中转（如 workbuddy / new-api）返回 OpenAI
+                    // `prompt_tokens`（已含缓存）+ `prompt_tokens_details.cached_tokens` 时
+                    // 还会顺带附带 `cache_read_input_tokens`。若仅判断 `cache_read.is_some()`
+                    // 会把缓存重复相加一次，导致消耗读数翻倍、缓存命中率被腰斩（99% → 49.5%）。
+                    let is_openai_cached = usage["prompt_tokens_details"]["cached_tokens"]
+                        .as_u64()
+                        .is_some()
+                        || usage["prompt_cache_hit_tokens"].as_u64().is_some();
+                    let is_anthropic_usage = cache_read.is_some()
+                        && !is_openai_cached
+                        && (usage["input_tokens"].as_u64().is_some() || prompt_raw < cached);
+                    let prompt = if is_anthropic_usage {
                         prompt_raw + cached + cache_creation
                     } else {
                         prompt_raw
@@ -4205,6 +4235,9 @@ fn ip_fetch_allowed(ip: std::net::IpAddr) -> bool {
                 || o[0] == 0)
         }
         std::net::IpAddr::V6(v6) => {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                return ip_fetch_allowed(std::net::IpAddr::V4(v4));
+            }
             let s = v6.segments();
             !(v6.is_unspecified()
                 || v6.is_multicast()
@@ -4493,10 +4526,10 @@ pub async fn web_fetch(url: String) -> Result<String, String> {
             let url_str = url.trim().to_string();
             let rendered = tokio::time::timeout(
                 std::time::Duration::from_secs(16),
-                tauri::async_runtime::spawn_blocking(move || render_dom(&browser, &url_str)),
+                render_dom(&browser, &url_str),
             )
             .await;
-            if let Ok(Ok(Some(html))) = rendered {
+            if let Ok(Some(html)) = rendered {
                 let text = html_to_article_text(&html);
                 if text.len() > 100 {
                     return {
@@ -5311,10 +5344,10 @@ pub(crate) async fn browser_render_search(q: &str) -> Vec<(String, String, Strin
         let url2 = url.clone();
         let rendered = tokio::time::timeout(
             std::time::Duration::from_secs(14), // was 28s ×2 targets = up to 56s; keep the fallback snappy
-            tauri::async_runtime::spawn_blocking(move || render_dom(&browser2, &url2)),
+            render_dom(&browser2, &url2),
         )
         .await;
-        if let Ok(Ok(Some(html))) = rendered {
+        if let Ok(Some(html)) = rendered {
             let r = if kind == 0 {
                 parse_bing(&html)
             } else {
@@ -5328,26 +5361,36 @@ pub(crate) async fn browser_render_search(q: &str) -> Vec<(String, String, Strin
     Vec::new()
 }
 
+fn headless_browser_args(url: &str) -> Vec<String> {
+    let mut args: Vec<String> = vec![
+        "--headless=new".into(),
+        "--disable-gpu".into(),
+        "--no-first-run".into(),
+        "--disable-extensions".into(),
+        "--disable-background-networking".into(),
+        "--user-agent=Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36".into(),
+        "--virtual-time-budget=9000".into(),
+        "--dump-dom".into(),
+    ];
+    #[cfg(target_os = "linux")]
+    {
+        if unsafe { libc::geteuid() == 0 } {
+            args.push("--no-sandbox".into());
+        }
+    }
+    args.push(url.to_string());
+    args
+}
+
 /// Render `url` in headless Chrome and return its fully-rendered DOM (stdout of
-/// `--dump-dom`). Chrome exits on its own after `--virtual-time-budget`, so this
-/// doesn't hang; the caller still wraps it in a timeout as a backstop.
-fn render_dom(browser: &str, url: &str) -> Option<String> {
-    let out = crate::process_util::command(browser)
-        .args([
-            "--headless=new",
-            "--disable-gpu",
-            "--no-sandbox",
-            "--no-first-run",
-            "--disable-extensions",
-            "--disable-background-networking",
-            "--user-agent=Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-            "--virtual-time-budget=9000",
-            "--dump-dom",
-            url,
-        ])
+/// `--dump-dom`). Uses `tokio::process::Command` with `kill_on_drop(true)` so a
+/// timeout immediately kills the child browser process instead of leaking it.
+async fn render_dom(browser: &str, url: &str) -> Option<String> {
+    let mut cmd = tokio::process::Command::from(crate::process_util::command(browser));
+    cmd.args(headless_browser_args(url))
         .stderr(std::process::Stdio::null())
-        .output()
-        .ok()?;
+        .kill_on_drop(true);
+    let out = cmd.output().await.ok()?;
     if out.stdout.is_empty() {
         return None;
     }
@@ -5626,6 +5669,18 @@ mod web_fetch_redirect_tests {
         // IPv6 的 link-local 同样是元数据入口（fe80::/10）
         let v6: std::net::IpAddr = "fe80::1".parse().unwrap();
         assert!(!ip_fetch_allowed(v6));
+        // IPv4-mapped IPv6 addresses must go through the same IPv4 checks
+        let v6_mapped_meta: std::net::IpAddr = "::ffff:169.254.169.254".parse().unwrap();
+        assert!(!ip_fetch_allowed(v6_mapped_meta));
+        let v6_mapped_public: std::net::IpAddr = "::ffff:93.184.216.34".parse().unwrap();
+        assert!(ip_fetch_allowed(v6_mapped_public));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn headless_browser_does_not_disable_sandbox_on_macos() {
+        let args = super::headless_browser_args("https://example.com");
+        assert!(!args.iter().any(|a| a == "--no-sandbox"));
     }
 
     /// 真正的洞不在判据，在**只校验第一跳**。

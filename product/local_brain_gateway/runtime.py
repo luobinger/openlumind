@@ -44,8 +44,11 @@ class RuntimeAuth:
         if TOKEN and hmac.compare_digest(supplied, TOKEN):
             return await self.app(scope, receive, send)
         body = json.dumps({"error": "local_runtime_unauthorized"}).encode()
-        await send({"type": "http.response.start", "status": 401, "headers": [
-            (b"content-type", b"application/json"), (b"access-control-allow-origin", b"*")]})
+        origin = headers.get(b"origin", b"").decode("latin-1")
+        out_headers = [(b"content-type", b"application/json"), (b"vary", b"origin")]
+        if origin and re.fullmatch(r"tauri://localhost|https?://(tauri\.localhost|localhost|127\.0\.0\.1|\[::1\])(:\d+)?", origin):
+            out_headers.append((b"access-control-allow-origin", origin.encode("latin-1")))
+        await send({"type": "http.response.start", "status": 401, "headers": out_headers})
         await send({"type": "http.response.body", "body": body})
 
 

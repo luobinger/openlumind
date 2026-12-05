@@ -319,8 +319,8 @@ test("预算判定挂在结算落地那一刻，下一轮开头消费标记—�
   const noCap = createNudgeManager({ messages: [], run: run2, orchNote: "", floor: () => 0, readCap: () => 0, usageTokens: () => 99999 });
   noCap.noteTokenCapOnSettlement();
   assert.equal(run2._tokenCapPending, undefined, "零上限 = 不限");
-  // 预算从 localStorage 的 michael-ide.token-budget 读，坏值/缺省按 0——接线在主循环建管理器那一处。
-  assert.match(SRC, /readCap: \(\) => \{[^\n]*michael-ide\.token-budget/, "预算键没接进管理器");
+  // 预算从 localStorage 的 lumind-ide.token-budget 读，坏值/缺省按 0——接线在主循环建管理器那一处。
+  assert.match(SRC, /readCap: \(\) => \{[^\n]*lumind-ide\.token-budget/, "预算键没接进管理器");
 });
 
 test("结算任务每条只挂一次钩子，落地即判——异常也不许把主循环带下去", async () => {

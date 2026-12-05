@@ -47,7 +47,7 @@ export function configureCoreMemory(deps = {}) {
   if (typeof deps.stat === "function") _stat = deps.stat;
 }
 
-export function coreKey(scope) { return "michael-ide.core:" + (scope || "_global"); }
+export function coreKey(scope) { return "lumind-ide.core:" + (scope || "_global"); }
 function limitsFor(scope) { return scope ? CORE_LIMITS.project : CORE_LIMITS.user; }
 function bump(key) { try { if (_stat) _stat(key); } catch {} }
 

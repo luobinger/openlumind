@@ -5,12 +5,12 @@
 //! frontend (xterm.js) sends keystrokes back via [`term_write`] and window
 //! resizes via [`term_resize`].
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::io::{Read, Write};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 
 use portable_pty::{native_pty_system, CommandBuilder, MasterPty, PtySize};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
 use tauri::State;
 
@@ -25,11 +25,49 @@ pub enum TermEvent {
     Exit,
 }
 
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct AdoptedTerm {
+    pub id: u32,
+    pub label: String,
+    pub cwd: String,
+    pub cols: u16,
+    pub rows: u16,
+    pub meta: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviveTerm {
+    pub label: String,
+    pub cwd: String,
+    pub content: String,
+    pub saved_at: u64,
+    pub meta: Option<String>,
+}
+
+#[derive(Deserialize, Clone, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct TermSecretEnv {
+    #[serde(default)]
+    pub names: Vec<String>,
+}
+
 struct Term {
     master: Box<dyn MasterPty + Send>,
     writer: Box<dyn Write + Send>,
     child: Box<dyn portable_pty::Child + Send + Sync>,
+    label: String,
+    cwd: String,
+    cols: u16,
+    rows: u16,
+    meta: Option<String>,
+    channel: Arc<Mutex<Option<Channel<TermEvent>>>>,
+    paused: Arc<(Mutex<bool>, Condvar)>,
+    scrollback: Arc<Mutex<VecDeque<u8>>>,
 }
+
+const MAX_SCROLLBACK_BYTES: usize = 64 * 1024;
 
 // Kill the shell whenever a Term is dropped — so clearing the table (on reload /
 // app exit) reaps the child process and its reader thread (which exits on EOF),
@@ -66,12 +104,30 @@ impl TerminalState {
             std::thread::spawn(move || drop(drained));
         }
     }
+
+    /// Kill every shell and wait up to `timeout` for cleanup to finish before process exit.
+    pub fn reset_all_blocking(&self, timeout: std::time::Duration) {
+        let drained: Vec<Term> = match self.inner.lock() {
+            Ok(mut inner) => std::mem::take(&mut inner.terms).into_values().collect(),
+            Err(_) => return,
+        };
+        if drained.is_empty() {
+            return;
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            drop(drained);
+            let _ = tx.send(());
+        });
+        let _ = rx.recv_timeout(timeout);
+    }
 }
 
 #[derive(Default)]
 struct Inner {
     next_id: u32,
     terms: HashMap<u32, Term>,
+    revive: Vec<ReviveTerm>,
 }
 
 /// 终端用哪个解释器——**和 run_cmd 走同一份决定**。
@@ -90,24 +146,37 @@ fn shell_plan_for_pty() -> crate::shell_env::ShellPlan {
 /// Spawn a new shell in a PTY and start streaming its output to `on_event`.
 /// Returns an id used by the other `term_*` commands.
 #[tauri::command(async)]
+#[allow(clippy::too_many_arguments)]
 pub fn term_open(
     state: State<TerminalState>,
     cwd: Option<String>,
     cols: u16,
     rows: u16,
+    label: Option<String>,
+    meta: Option<String>,
+    shell: Option<String>,
+    secret_env: Option<TermSecretEnv>,
+    coalesce_ms: Option<u64>,
     on_event: Channel<TermEvent>,
 ) -> Result<u32, String> {
     let pty_system = native_pty_system();
+    let cols = cols.max(1);
+    let rows = rows.max(1);
     let pair = pty_system
         .openpty(PtySize {
-            rows: rows.max(1),
-            cols: cols.max(1),
+            rows,
+            cols,
             pixel_width: 0,
             pixel_height: 0,
         })
         .map_err(|e| e.to_string())?;
 
-    let _plan = shell_plan_for_pty();
+    let caps = crate::shell_env::capabilities();
+    let _plan = match shell.as_deref() {
+        Some("pwsh") => caps.pwsh.unwrap_or_else(shell_plan_for_pty),
+        Some("bash") => caps.bash.unwrap_or_else(shell_plan_for_pty),
+        _ => shell_plan_for_pty(),
+    };
     let mut cmd = CommandBuilder::new(_plan.program.clone());
     // 交互式参数（cmd.exe 的 /K、bash 的 -i 之类）。**下面那段 UTF-8 处理不要再加一次**
     // ——`interactive` 对 cmd 就是 `["/K"]`，重复之后 argv 变成
@@ -145,6 +214,7 @@ pub fn term_open(
             cmd.arg("chcp 65001>nul");
         }
     }
+    let initial_cwd = cwd.clone().unwrap_or_default();
     if let Some(dir) = cwd.filter(|d| !d.is_empty()) {
         cmd.cwd(&dir);
         // Full toolchain PATH (a Finder-launched app inherits a minimal PATH) + auto-activate a
@@ -194,13 +264,29 @@ pub fn term_open(
         cmd.env("PROMPT_EOL_MARK", "");
     }
 
+    if let Some(se) = secret_env {
+        if !se.names.is_empty() {
+            if let Ok(resolved) = crate::secret_vault::resolve_for_spawn(&se.names) {
+                for (k, v) in resolved {
+                    cmd.env(k, v);
+                }
+            }
+        }
+    }
+
     let child = pair.slave.spawn_command(cmd).map_err(|e| e.to_string())?;
-    // The slave handle is no longer needed once the child owns it; dropping it
-    // lets the master observe EOF when the shell exits.
     drop(pair.slave);
 
     let mut reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
     let writer = pair.master.take_writer().map_err(|e| e.to_string())?;
+
+    let channel_slot: Arc<Mutex<Option<Channel<TermEvent>>>> = Arc::new(Mutex::new(Some(on_event)));
+    let paused_ctrl: Arc<(Mutex<bool>, Condvar)> = Arc::new((Mutex::new(false), Condvar::new()));
+    let scrollback: Arc<Mutex<VecDeque<u8>>> = Arc::new(Mutex::new(VecDeque::new()));
+    let channel_for_reader = channel_slot.clone();
+    let paused_for_reader = paused_ctrl.clone();
+    let scrollback_for_reader = scrollback.clone();
+    let coalesce = coalesce_ms.unwrap_or(0).min(50);
 
     let terms_for_reader = state.inner.clone();
     let id = {
@@ -213,6 +299,14 @@ pub fn term_open(
                 master: pair.master,
                 writer,
                 child,
+                label: label.unwrap_or_default(),
+                cwd: initial_cwd,
+                cols,
+                rows,
+                meta,
+                channel: channel_slot,
+                paused: paused_ctrl,
+                scrollback,
             },
         );
         id
@@ -235,13 +329,36 @@ pub fn term_open(
         let mut carry: Vec<u8> = Vec::new();
         let mut pending = String::new();
         const MAX_BATCH: usize = 48 * 1024;
+        let emit_event = |ev: TermEvent| -> bool {
+            let guard = channel_for_reader.lock().ok();
+            if let Some(Some(ch)) = guard.as_ref().map(|g| g.as_ref()) {
+                ch.send(ev).is_ok()
+            } else {
+                true
+            }
+        };
         loop {
+            {
+                let (lock, cvar) = &*paused_for_reader;
+                if let Ok(mut p) = lock.lock() {
+                    while *p {
+                        p = match cvar.wait(p) {
+                            Ok(g) => g,
+                            Err(_) => break,
+                        };
+                    }
+                }
+            }
             match reader.read(&mut buf) {
                 Ok(0) => break,
                 Ok(n) => {
+                    if let Ok(mut sb) = scrollback_for_reader.lock() {
+                        sb.extend(&buf[..n]);
+                        while sb.len() > MAX_SCROLLBACK_BYTES {
+                            sb.pop_front();
+                        }
+                    }
                     carry.extend_from_slice(&buf[..n]);
-                    // Decode every complete UTF-8 char now; keep only an incomplete
-                    // trailing char (if any) in `carry` for the next read.
                     loop {
                         match std::str::from_utf8(&carry) {
                             Ok(s) => {
@@ -252,16 +369,13 @@ pub fn term_open(
                             Err(e) => {
                                 let good = e.valid_up_to();
                                 if good > 0 {
-                                    // `good` bytes are valid UTF-8 → no replacement chars.
                                     pending.push_str(&String::from_utf8_lossy(&carry[..good]));
                                 }
                                 match e.error_len() {
-                                    // Incomplete char at the end → wait for more bytes.
                                     None => {
                                         carry.drain(..good);
                                         break;
                                     }
-                                    // Genuinely invalid bytes → emit one replacement, skip them.
                                     Some(bad) => {
                                         pending.push('\u{FFFD}');
                                         carry.drain(..good + bad);
@@ -271,36 +385,31 @@ pub fn term_open(
                         }
                     }
                     let bursting = n == buf.len();
-                    if (!bursting || pending.len() >= MAX_BATCH)
-                        && !pending.is_empty()
-                        && on_event
-                            .send(TermEvent::Data {
-                                data: std::mem::take(&mut pending),
-                            })
-                            .is_err()
-                    {
-                        return;
+                    if (!bursting || pending.len() >= MAX_BATCH) && !pending.is_empty() {
+                        if coalesce > 0 && !bursting && pending.len() < 4096 {
+                            std::thread::sleep(std::time::Duration::from_millis(coalesce));
+                        }
+                        if !emit_event(TermEvent::Data {
+                            data: std::mem::take(&mut pending),
+                        }) {
+                            if let Ok(mut g) = channel_for_reader.lock() {
+                                *g = None;
+                            }
+                        }
                     }
                 }
                 Err(_) => break,
             }
         }
         if !pending.is_empty() {
-            let _ = on_event.send(TermEvent::Data { data: pending });
+            let _ = emit_event(TermEvent::Data { data: pending });
         }
         if !carry.is_empty() {
-            // Flush any leftover tail (a truncated char at EOF) lossily.
-            let _ = on_event.send(TermEvent::Data {
+            let _ = emit_event(TermEvent::Data {
                 data: String::from_utf8_lossy(&carry).into_owned(),
             });
         }
-        let _ = on_event.send(TermEvent::Exit);
-        // shell 已经结束：摘掉条目，让 Term::drop 回收子进程（避免僵尸）和 PTY 主端 fd。
-        // 前端收到 Exit 只是把页签标成"已退出"，Rust 侧的资源必须在这里自己释放。
-        // Never run Term::drop while holding the table lock: Drop performs a
-        // blocking child.wait(), and every UI terminal command needs this lock.
-        // A slow shell shutdown used to make term_write/resize/close block the
-        // Tauri event thread until the child finally exited.
+        let _ = emit_event(TermEvent::Exit);
         let finished = terms_for_reader
             .lock()
             .ok()
@@ -330,12 +439,14 @@ pub fn term_resize(
     cols: u16,
     rows: u16,
 ) -> Result<(), String> {
-    let inner = state.inner.lock().map_err(|_| "terminal state poisoned")?;
-    let term = inner.terms.get(&id).ok_or("no such terminal")?;
+    let mut inner = state.inner.lock().map_err(|_| "terminal state poisoned")?;
+    let term = inner.terms.get_mut(&id).ok_or("no such terminal")?;
+    term.cols = cols.max(1);
+    term.rows = rows.max(1);
     term.master
         .resize(PtySize {
-            rows: rows.max(1),
-            cols: cols.max(1),
+            rows: term.rows,
+            cols: term.cols,
             pixel_width: 0,
             pixel_height: 0,
         })
@@ -350,12 +461,335 @@ pub fn term_close(state: State<TerminalState>, id: u32) -> Result<(), String> {
         inner.terms.remove(&id)
     };
     if let Some(mut term) = removed {
+        let (lock, cvar) = &*term.paused;
+        if let Ok(mut p) = lock.lock() {
+            *p = false;
+            cvar.notify_all();
+        }
         let _ = term.child.kill();
-        // Term::drop waits for the child, but the table is already unlocked and
-        // this command is dispatched away from the Tauri event thread.
         drop(term);
     }
     Ok(())
+}
+
+/// List live PTY sessions that can be adopted after a webview reload.
+#[tauri::command(async)]
+pub fn term_adopt(state: State<TerminalState>) -> Vec<AdoptedTerm> {
+    let mut out: Vec<AdoptedTerm> = match state.inner.lock() {
+        Ok(inner) => inner
+            .terms
+            .iter()
+            .map(|(id, t)| AdoptedTerm {
+                id: *id,
+                label: t.label.clone(),
+                cwd: query_process_cwd(t.child.process_id()).unwrap_or_else(|| t.cwd.clone()),
+                cols: t.cols,
+                rows: t.rows,
+                meta: t.meta.clone(),
+            })
+            .collect(),
+        Err(_) => Vec::new(),
+    };
+    out.sort_by_key(|t| t.id);
+    out
+}
+
+/// Rebind an event channel to an existing live terminal session and replay recent scrollback.
+#[tauri::command(async)]
+pub fn term_attach(
+    state: State<TerminalState>,
+    id: u32,
+    on_event: Channel<TermEvent>,
+) -> Result<(), String> {
+    let (channel_slot, paused_ctrl, scrollback) = {
+        let inner = state.inner.lock().map_err(|_| "terminal state poisoned")?;
+        let term = inner.terms.get(&id).ok_or("no such terminal")?;
+        (
+            term.channel.clone(),
+            term.paused.clone(),
+            term.scrollback.clone(),
+        )
+    };
+    let replay = {
+        let sb = scrollback.lock().map_err(|_| "scrollback poisoned")?;
+        if sb.is_empty() {
+            None
+        } else {
+            let bytes: Vec<u8> = sb.iter().copied().collect();
+            Some(String::from_utf8_lossy(&bytes).into_owned())
+        }
+    };
+    {
+        let mut ch = channel_slot.lock().map_err(|_| "channel lock poisoned")?;
+        *ch = Some(on_event.clone());
+    }
+    if let Some(data) = replay {
+        let _ = on_event.send(TermEvent::Data { data });
+    }
+    let (lock, cvar) = &*paused_ctrl;
+    if let Ok(mut p) = lock.lock() {
+        *p = false;
+        cvar.notify_all();
+    }
+    Ok(())
+}
+
+/// Pause or resume reading from a PTY (backpressure flow control).
+#[tauri::command(async)]
+pub fn term_flow(state: State<TerminalState>, id: u32, paused: bool) -> Result<(), String> {
+    let paused_ctrl = {
+        let inner = state.inner.lock().map_err(|_| "terminal state poisoned")?;
+        let term = inner.terms.get(&id).ok_or("no such terminal")?;
+        term.paused.clone()
+    };
+    let (lock, cvar) = &*paused_ctrl;
+    let mut p = lock.lock().map_err(|_| "flow lock poisoned")?;
+    *p = paused;
+    if !paused {
+        cvar.notify_all();
+    }
+    Ok(())
+}
+
+/// Update label and metadata of a live terminal session.
+#[tauri::command(async)]
+pub fn term_retag(
+    state: State<TerminalState>,
+    id: u32,
+    label: String,
+    meta: Option<String>,
+) -> Result<(), String> {
+    let mut inner = state.inner.lock().map_err(|_| "terminal state poisoned")?;
+    let term = inner.terms.get_mut(&id).ok_or("no such terminal")?;
+    term.label = label;
+    term.meta = meta;
+    Ok(())
+}
+
+/// Take and clear saved terminal revival entries (used on cold start when no live PTYs exist).
+#[tauri::command(async)]
+pub fn term_revive_take(state: State<TerminalState>) -> Vec<ReviveTerm> {
+    if let Ok(mut inner) = state.inner.lock() {
+        if !inner.revive.is_empty() {
+            return std::mem::take(&mut inner.revive);
+        }
+    }
+    Vec::new()
+}
+
+/// Return live working directory for a terminal session.
+#[tauri::command(async)]
+pub fn term_cwd(state: State<TerminalState>, id: u32) -> Result<Option<String>, String> {
+    let (pid, fallback) = {
+        let inner = state.inner.lock().map_err(|_| "terminal state poisoned")?;
+        let term = inner.terms.get(&id).ok_or("no such terminal")?;
+        (term.child.process_id(), term.cwd.clone())
+    };
+    if let Some(live) = query_process_cwd(pid) {
+        return Ok(Some(live));
+    }
+    Ok(if fallback.is_empty() { None } else { Some(fallback) })
+}
+
+fn query_process_cwd(pid: Option<u32>) -> Option<String> {
+    let pid = pid?;
+    #[cfg(target_os = "linux")]
+    {
+        std::fs::read_link(format!("/proc/{pid}/cwd"))
+            .ok()
+            .map(|p| p.to_string_lossy().into_owned())
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let out = crate::process_util::command("lsof")
+            .args(["-a", "-d", "cwd", "-Fn", "-p", &pid.to_string()])
+            .output()
+            .ok()?;
+        if !out.status.success() {
+            return None;
+        }
+        String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .find_map(|l| l.strip_prefix('n'))
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    {
+        let _ = pid;
+        None
+    }
+}
+
+/// Alias / foreground-active terminal IDs (same PTY foreground pgrp signal as `term_running_ids`).
+#[tauri::command(async)]
+pub fn term_foreground_ids(state: State<TerminalState>) -> Option<Vec<u32>> {
+    term_running_ids(state)
+}
+
+/// Spawn an arbitrary program + argv in a managed PTY (used by `ssh_open`).
+pub(crate) fn spawn_custom_pty(
+    state: &TerminalState,
+    program: &str,
+    args: &[String],
+    cwd: Option<String>,
+    cols: u16,
+    rows: u16,
+    label: Option<String>,
+    meta: Option<String>,
+    on_event: Channel<TermEvent>,
+) -> Result<u32, String> {
+    let pty_system = native_pty_system();
+    let cols = cols.max(1);
+    let rows = rows.max(1);
+    let pair = pty_system
+        .openpty(PtySize {
+            rows,
+            cols,
+            pixel_width: 0,
+            pixel_height: 0,
+        })
+        .map_err(|e| e.to_string())?;
+
+    let mut cmd = CommandBuilder::new(program);
+    for a in args {
+        cmd.arg(a);
+    }
+    let initial_cwd = cwd.clone().unwrap_or_default();
+    if let Some(dir) = cwd.filter(|d| !d.is_empty()) {
+        cmd.cwd(&dir);
+    }
+    cmd.env("TERM", "xterm-256color");
+    cmd.env("PATH", crate::process_util::augmented_path(None));
+    for (k, v) in crate::process_util::utf8_locale_env() {
+        cmd.env(k, v);
+    }
+
+    let child = pair.slave.spawn_command(cmd).map_err(|e| e.to_string())?;
+    drop(pair.slave);
+    let mut reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
+    let writer = pair.master.take_writer().map_err(|e| e.to_string())?;
+
+    let channel_slot: Arc<Mutex<Option<Channel<TermEvent>>>> = Arc::new(Mutex::new(Some(on_event)));
+    let paused_ctrl: Arc<(Mutex<bool>, Condvar)> = Arc::new((Mutex::new(false), Condvar::new()));
+    let scrollback: Arc<Mutex<VecDeque<u8>>> = Arc::new(Mutex::new(VecDeque::new()));
+    let channel_for_reader = channel_slot.clone();
+    let paused_for_reader = paused_ctrl.clone();
+    let scrollback_for_reader = scrollback.clone();
+    let terms_for_reader = state.inner.clone();
+
+    let id = {
+        let mut inner = state.inner.lock().map_err(|_| "terminal state poisoned")?;
+        let id = inner.next_id;
+        inner.next_id += 1;
+        inner.terms.insert(
+            id,
+            Term {
+                master: pair.master,
+                writer,
+                child,
+                label: label.unwrap_or_default(),
+                cwd: initial_cwd,
+                cols,
+                rows,
+                meta,
+                channel: channel_slot,
+                paused: paused_ctrl,
+                scrollback,
+            },
+        );
+        id
+    };
+
+    std::thread::spawn(move || {
+        let mut buf = [0u8; 8192];
+        let mut carry: Vec<u8> = Vec::new();
+        let emit_event = |ev: TermEvent| -> bool {
+            let guard = channel_for_reader.lock().ok();
+            if let Some(Some(ch)) = guard.as_ref().map(|g| g.as_ref()) {
+                ch.send(ev).is_ok()
+            } else {
+                true
+            }
+        };
+        loop {
+            {
+                let (lock, cvar) = &*paused_for_reader;
+                if let Ok(mut p) = lock.lock() {
+                    while *p {
+                        p = match cvar.wait(p) {
+                            Ok(g) => g,
+                            Err(_) => break,
+                        };
+                    }
+                }
+            }
+            match reader.read(&mut buf) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => {
+                    if let Ok(mut sb) = scrollback_for_reader.lock() {
+                        sb.extend(&buf[..n]);
+                        while sb.len() > MAX_SCROLLBACK_BYTES {
+                            sb.pop_front();
+                        }
+                    }
+                    carry.extend_from_slice(&buf[..n]);
+                    let mut out = String::new();
+                    loop {
+                        match std::str::from_utf8(&carry) {
+                            Ok(s) => {
+                                out.push_str(s);
+                                carry.clear();
+                                break;
+                            }
+                            Err(e) => {
+                                let good = e.valid_up_to();
+                                if good > 0 {
+                                    out.push_str(&String::from_utf8_lossy(&carry[..good]));
+                                }
+                                match e.error_len() {
+                                    None => {
+                                        carry.drain(..good);
+                                        break;
+                                    }
+                                    Some(bad) => {
+                                        out.push('\u{FFFD}');
+                                        carry.drain(..good + bad);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if !out.is_empty() && !emit_event(TermEvent::Data { data: out }) {
+                        if let Ok(mut g) = channel_for_reader.lock() {
+                            *g = None;
+                        }
+                    }
+                }
+            }
+        }
+        if !carry.is_empty() {
+            let _ = emit_event(TermEvent::Data {
+                data: String::from_utf8_lossy(&carry).into_owned(),
+            });
+        }
+        let _ = emit_event(TermEvent::Exit);
+        let finished = terms_for_reader
+            .lock()
+            .ok()
+            .and_then(|mut inner| inner.terms.remove(&id));
+        drop(finished);
+    });
+
+    Ok(id)
+}
+
+/// Write raw bytes directly into a live PTY without passing through frontend JS (used by `ssh_secret_type`).
+pub(crate) fn write_bytes_direct(state: &TerminalState, id: u32, bytes: &[u8]) -> Result<(), String> {
+    let mut inner = state.inner.lock().map_err(|_| "terminal state poisoned")?;
+    let term = inner.terms.get_mut(&id).ok_or("no such terminal")?;
+    term.writer.write_all(bytes).map_err(|e| e.to_string())?;
+    term.writer.flush().map_err(|e| e.to_string())
 }
 
 /// List every executable found on the user's `$PATH` (deduped, sorted).

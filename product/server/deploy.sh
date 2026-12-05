@@ -22,14 +22,14 @@ SERVER_KEY="${SERVER_KEY:-}"
 TARGET="${TARGET:-prod}"
 case "$TARGET" in
   prod)
-    REMOTE_DIR="${REMOTE_DIR:-/opt/michael-ide-deploy/server}"
+    REMOTE_DIR="${REMOTE_DIR:-/opt/lumind-ide-deploy/server}"
     COMPOSE_PROJECT="server"
     COMPOSE_FILES="-f docker-compose.yml"
     ENV_FILE=".env"
     HEALTH_PORT="8080"
     ;;
   test)
-    REMOTE_DIR="${REMOTE_DIR:-/opt/michael-ide-deploy/server-test}"
+    REMOTE_DIR="${REMOTE_DIR:-/opt/lumind-ide-deploy/server-test}"
     COMPOSE_PROJECT="server-test"
     COMPOSE_FILES="-f docker-compose.yml -f docker-compose.test.yml"
     ENV_FILE=".env.test"
@@ -44,7 +44,7 @@ echo "部署目标：${TARGET}（项目 ${COMPOSE_PROJECT}，端口 ${HEALTH_POR
 REMOTE="${SERVER_USER}@${SERVER_HOST}"
 REMOTE_Q="$(printf '%q' "$REMOTE_DIR")"
 # 锁按目标分开：测试环境的一次构建不该把生产的发布挡在门外。
-REMOTE_LOCK="${REMOTE_LOCK:-/var/lock/michael-ide-deploy-${TARGET}.lock}"
+REMOTE_LOCK="${REMOTE_LOCK:-/var/lock/lumind-ide-deploy-${TARGET}.lock}"
 REMOTE_LOCK_Q="$(printf '%q' "$REMOTE_LOCK")"
 DEPLOY_LOCK_TIMEOUT_SECS="${DEPLOY_LOCK_TIMEOUT_SECS:-900}"
 

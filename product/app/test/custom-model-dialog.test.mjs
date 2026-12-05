@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { CODE } from "./helpers/source.mjs";
-import { cmModelsUrl, cmModelsHeaders, cmParseModels } from "../src/agent/wire-protocol.js";
+import { cmModelsUrl, cmModelsHeaders, cmKeyIsMasked, cmParseModels } from "../src/agent/wire-protocol.js";
 
 const CSS = readFileSync(new URL("../src/styles/custom-models.css", import.meta.url), "utf8");
 const dialog = () => {
@@ -38,6 +38,28 @@ test("鉴权头双发（Bearer + x-api-key + anthropic-version），空密钥不
   const empty = cmModelsHeaders("  ", "openai");
   assert.ok(!("Authorization" in empty), "空密钥还发 Bearer，本机服务会 401");
   assert.ok(!("x-api-key" in empty), "空密钥还发 x-api-key，本机服务会 401");
+});
+
+test("回显占位符必须判成假密钥——编辑已保存模型时不能把它当 Bearer 发出去", () => {
+  // 真实事故：ol_model_store 把已保存模型的 apiKey 换成「••••••••（已保存）」，
+  // 编辑时回填进密钥框，拉取模型原样塞进 Authorization 直连上游 → 401「密钥不对」，
+  // 用户只能删掉整条重建。网关 _masked_key 用「非 ASCII」判据，这里必须一致。
+  assert.equal(cmKeyIsMasked("••••••••（已保存）"), true);
+  assert.equal(cmKeyIsMasked("****"), false, "纯 ASCII 掩码不是这套占位符");
+  for (const real of ["sk-abc123", "Bearer-xyz", "x-api-key-plain", "  sk-live-9f8e7  "]) {
+    assert.equal(cmKeyIsMasked(real), false, `${real} 是可能的真 key，不该判成占位符`);
+  }
+  assert.equal(cmKeyIsMasked(""), false);
+  assert.equal(cmKeyIsMasked(null), false);
+});
+
+test("拉取模型：占位符走网关代发，真 key 才直连上游", () => {
+  // 钉「连接」而不是实现：占位符分支必须真的请求网关的 /v1/models 并带
+  // x-ide-byo-base/key（网关据此回注册表取真 key），直连分支必须还在。
+  assert.match(CODE, /cmKeyIsMasked\(typedKey\)/, "拉取路径没判占位符");
+  assert.match(CODE, /fetch\(gw \+ "\/v1\/models"/, "占位符没走网关代发");
+  assert.match(CODE, /"x-ide-byo-base": inBase\.value\.trim\(\)/, "没带上游地址，网关按它查真 key");
+  assert.match(CODE, /backend\.invoke\("http_request"/, "真 key 的直连分支被删了");
 });
 
 test("各家返回形状都认得，认不出时返回空而不是猜", () => {

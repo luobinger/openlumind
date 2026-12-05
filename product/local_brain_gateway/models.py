@@ -5,8 +5,10 @@ seed and env-routing behaviour; managed mode never seeds a model or upstream.
 """
 from __future__ import annotations
 import copy
+import ipaddress
 import json
 import os
+import socket
 import threading
 import uuid
 from urllib.parse import urlsplit
@@ -16,6 +18,7 @@ import credentials
 APPDATA = os.environ.get("OPENLUMIND_APPDATA", os.path.expanduser("~/Library/Application Support/ai.openlumind"))
 STORE = os.environ.get("OPENLUMIND_MODELS_JSON", os.path.join(APPDATA, "custom-models.json"))
 PROVIDERS = {"openai", "anthropic", "xai", "xai_responses"}
+MANAGED_SESSION_PLACEHOLDER = "openlumind-managed-session"
 _LOCK = threading.RLock()
 
 DEFAULT_MODEL = {
@@ -35,22 +38,111 @@ def _local_base() -> str:
     return "http://127.0.0.1:" + os.environ.get("PORT", "8787")
 
 
-def _is_gateway(base: str) -> bool:
-    parts = urlsplit(base)
-    return parts.hostname in {"127.0.0.1", "localhost", "::1"} and parts.port == int(os.environ.get("PORT", "8787"))
+def _is_loopback_host(host: str) -> bool:
+    if host in {"localhost", "localhost.", "0.0.0.0"}:
+        return True
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    if ip.is_loopback or ip.is_unspecified:
+        return True
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        return ip.ipv4_mapped.is_loopback or ip.ipv4_mapped.is_unspecified
+    return False
+
+
+def is_gateway_url(base: str) -> bool:
+    try:
+        parts = urlsplit(str(base or "").strip())
+        port = parts.port
+    except ValueError:
+        return False
+    if parts.scheme not in {"http", "https"} or not parts.hostname:
+        return False
+    if not _is_loopback_host(parts.hostname.strip().lower()):
+        return False
+    if port is None:
+        port = 80 if parts.scheme == "http" else 443
+    try:
+        gw_port = int(os.environ.get("PORT", "8787"))
+    except ValueError:
+        gw_port = 8787
+    return port == gw_port
+
+
+_is_gateway = is_gateway_url
+
+
+def is_blocked_metadata_host(host: str) -> bool:
+    """拦截云元数据地址及 IPv4/IPv6 link-local（如 169.254.169.254、fd00:ec2::254、fe80::/10）。"""
+    h = (host or "").strip().lower().rstrip(".")
+    if h == "169.254.169.254":
+        return True
+    try:
+        ip = ipaddress.ip_address(h)
+    except ValueError:
+        return False
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    return str(ip) in {"169.254.169.254", "fd00:ec2::254"} or ip.is_link_local
+
+
+def _resolve_host_ips(host: str) -> list[str]:
+    """解析非字面量域名对应的 IP 列表，用于拦 DNS 指向元数据/link-local；离线不可解析时返回空。"""
+    h = (host or "").strip().lower().rstrip(".")
+    if not h or h == "localhost":
+        return []
+    try:
+        ipaddress.ip_address(h)
+        return []
+    except ValueError:
+        pass
+    try:
+        infos = socket.getaddrinfo(h, None, type=socket.SOCK_STREAM)
+    except OSError:
+        return []
+    ips: list[str] = []
+    for info in infos:
+        addr = info[4][0] if info and len(info) > 4 and info[4] else ""
+        if addr and addr not in ips:
+            ips.append(addr)
+    return ips
+
+
+def validate_upstream_base(
+    base: str,
+    *,
+    https_only: bool = False,
+    strip_models_suffix: bool = False,
+) -> str:
+    """校验并规范化上游基址：禁止内嵌凭据/查询/片段与云元数据/链路本地地址（含 DNS 解析目标）。"""
+    cleaned = str(base or "").strip().rstrip("/")
+    if strip_models_suffix and cleaned.endswith("/models"):
+        cleaned = cleaned[: -len("/models")].rstrip("/")
+    try:
+        parts = urlsplit(cleaned)
+        port = parts.port
+    except ValueError:
+        raise ValueError("上游地址无效") from None
+    allowed_schemes = {"https"} if https_only else {"http", "https"}
+    if parts.scheme not in allowed_schemes or not parts.hostname or port == 0:
+        raise ValueError(
+            "上游地址必须是合法的 HTTPS URL" if https_only else "上游地址必须是合法的 HTTP(S) URL"
+        )
+    if parts.username is not None or parts.password is not None or parts.query or parts.fragment:
+        raise ValueError("上游地址不能包含账号、查询参数或片段")
+    if is_blocked_metadata_host(parts.hostname):
+        raise ValueError("禁止访问云元数据地址")
+    for resolved_ip in _resolve_host_ips(parts.hostname):
+        if is_blocked_metadata_host(resolved_ip):
+            raise ValueError("禁止访问云元数据地址")
+    return cleaned.rstrip("/")
 
 
 def _upstream_base(base: str) -> str:
-    """拒绝 URL 内嵌密钥：地址会回显设置页，不能含 userinfo/query。"""
-    try:
-        parts = urlsplit(base)
-        if parts.scheme not in {"http", "https"} or not parts.hostname or parts.port == 0:
-            raise ValueError
-        if parts.username is not None or parts.password is not None or parts.query or parts.fragment:
-            raise ValueError
-    except ValueError:
-        raise ValueError("上游地址必须是无账号、查询参数或片段的 HTTP(S) URL") from None
-    return base.rstrip("/")
+    """拒绝 URL 内嵌密钥与云元数据地址：地址会回显设置页，不能含 userinfo/query。"""
+    return validate_upstream_base(base)
 
 
 def _empty() -> dict:
@@ -198,7 +290,7 @@ def _update_unlocked(model: dict) -> dict:
 def _commit_model(data, old, item, model):
     """先准备新凭据，再提交 JSON，最后回收旧引用；未填密钥保持原值。"""
     secret = str(model.get("upstreamKey") or model.get("apiKey") or "").strip()
-    if managed() and secret == os.environ.get("OPENLUMIND_RUNTIME_TOKEN", ""):
+    if managed() and secret in {os.environ.get("OPENLUMIND_RUNTIME_TOKEN", ""), MANAGED_SESSION_PLACEHOLDER}:
         secret = ""
     clear = model.get("clearUpstreamKey") is True
     if clear and secret:
@@ -310,7 +402,7 @@ def redact(item: dict) -> dict:
     if not managed():
         hidden.add("upstreamBase")  # Old developer UI contract.
     out = {key: value for key, value in item.items() if key not in hidden}
-    out["apiKey"] = os.environ.get("OPENLUMIND_RUNTIME_TOKEN", "") if managed() else ""
+    out["apiKey"] = MANAGED_SESSION_PLACEHOLDER if managed() else ""
     out["hasUpstream"] = bool(item.get("upstreamBase"))
     out["hasUpstreamKey"] = bool(item.get("credentialRef") or item.get("upstreamKey"))
     return out

@@ -168,6 +168,124 @@ pub fn draw_marks(img: &mut RgbaImage, marks: &[MarkPx]) {
     }
 }
 
+/// Redact privacy-sensitive window rects on a screenshot with opaque dark charcoal boxes.
+/// Returns the number of rects that intersected the image and were masked.
+pub fn mask_private_rects(img: &mut RgbaImage, geometry: &Geometry, rects: &[WinRect]) -> usize {
+    const MASK_FILL: Rgba<u8> = Rgba([24, 24, 28, 255]);
+    const MASK_BORDER: Rgba<u8> = Rgba([90, 90, 102, 255]);
+    let (iw, ih) = img.dimensions();
+    let mut masked = 0usize;
+    for r in rects {
+        if r.w <= 0.0 || r.h <= 0.0 {
+            continue;
+        }
+        let (x0f, y0f) = geometry.to_image_px(r.x, r.y);
+        let (x1f, y1f) = geometry.to_image_px(r.x + r.w, r.y + r.h);
+        let x0 = (x0f.floor() as i64).clamp(0, iw as i64);
+        let y0 = (y0f.floor() as i64).clamp(0, ih as i64);
+        let x1 = (x1f.ceil() as i64).clamp(0, iw as i64);
+        let y1 = (y1f.ceil() as i64).clamp(0, ih as i64);
+        if x1 <= x0 || y1 <= y0 {
+            continue;
+        }
+        fill_rect(img, x0, y0, x1 - x0, y1 - y0, MASK_FILL);
+        fill_rect(img, x0, y0, x1 - x0, 2.min(y1 - y0), MASK_BORDER);
+        fill_rect(img, x0, (y1 - 2).max(y0), x1 - x0, 2.min(y1 - y0), MASK_BORDER);
+        masked += 1;
+    }
+    masked
+}
+
+/// Sample a single RGBA pixel from an image.
+pub fn sample_pixel(img: &RgbaImage, x: u32, y: u32) -> Option<[u8; 4]> {
+    let (w, h) = img.dimensions();
+    if x < w && y < h {
+        Some(img.get_pixel(x, y).0)
+    } else {
+        None
+    }
+}
+
+/// Fast grayscale SAD (Sum of Absolute Differences) template matching.
+/// Returns `(x, y, score_0_to_1)` of the best match above `min_score`.
+pub fn match_template(
+    haystack: &RgbaImage,
+    needle: &RgbaImage,
+    min_score: f64,
+) -> Option<(u32, u32, f64)> {
+    let (hw, hh) = haystack.dimensions();
+    let (nw, nh) = needle.dimensions();
+    if nw == 0 || nh == 0 || nw > hw || nh > hh {
+        return None;
+    }
+    let to_luma = |img: &RgbaImage| -> Vec<u8> {
+        img.pixels()
+            .map(|p| ((77u32 * p[0] as u32 + 150u32 * p[1] as u32 + 29u32 * p[2] as u32) >> 8) as u8)
+            .collect()
+    };
+    let h_gray = to_luma(haystack);
+    let n_gray = to_luma(needle);
+    let stride = if nw * nh > 4096 { 4usize } else { 2usize };
+    let sample_stride = if nw * nh > 2048 { 2usize } else { 1usize };
+
+    let eval_at = |ox: u32, oy: u32, step: usize| -> f64 {
+        let mut sad = 0u64;
+        let mut count = 0u64;
+        let mut ny = 0u32;
+        while ny < nh {
+            let h_row = ((oy + ny) as usize) * (hw as usize);
+            let n_row = (ny as usize) * (nw as usize);
+            let mut nx = 0u32;
+            while nx < nw {
+                let a = h_gray[h_row + (ox + nx) as usize] as i32;
+                let b = n_gray[n_row + nx as usize] as i32;
+                sad += (a - b).unsigned_abs() as u64;
+                count += 1;
+                nx += step as u32;
+            }
+            ny += step as u32;
+        }
+        if count == 0 {
+            return 0.0;
+        }
+        1.0 - (sad as f64 / (count as f64 * 255.0))
+    };
+
+    // Coarse pass
+    let mut best = (0u32, 0u32, -1.0f64);
+    let mut y = 0u32;
+    while y <= hh - nh {
+        let mut x = 0u32;
+        while x <= hw - nw {
+            let s = eval_at(x, y, sample_stride);
+            if s > best.2 {
+                best = (x, y, s);
+            }
+            x += stride as u32;
+        }
+        y += stride as u32;
+    }
+    // Fine refinement pass around coarse optimum
+    let x_lo = best.0.saturating_sub(stride as u32);
+    let x_hi = (best.0 + stride as u32).min(hw - nw);
+    let y_lo = best.1.saturating_sub(stride as u32);
+    let y_hi = (best.1 + stride as u32).min(hh - nh);
+    let mut refined = (best.0, best.1, -1.0f64);
+    for ry in y_lo..=y_hi {
+        for rx in x_lo..=x_hi {
+            let s = eval_at(rx, ry, 1);
+            if s > refined.2 {
+                refined = (rx, ry, s);
+            }
+        }
+    }
+    if refined.2 >= min_score {
+        Some(refined)
+    } else {
+        None
+    }
+}
+
 fn put(img: &mut RgbaImage, x: i64, y: i64, c: Rgba<u8>) {
     if x < 0 || y < 0 {
         return;

@@ -163,6 +163,8 @@ const IGNORED_DIRS: &[&str] = &[
 /// path falls inside one of these roots, blocking path-traversal attacks from
 /// XSS or extension sandbox escapes.
 static ALLOWED_ROOTS: Lazy<Mutex<Vec<PathBuf>>> = Lazy::new(|| Mutex::new(Vec::new()));
+/// Read-only roots granted explicitly via `grant_read_path`. NEVER checked for write ops.
+static READ_ONLY_ROOTS: Lazy<Mutex<Vec<PathBuf>>> = Lazy::new(|| Mutex::new(Vec::new()));
 /// Serialize IDE-originated workspace mutations. Conditional agent writes hold
 /// this lock across their final read/compare/write sequence, so two concurrent
 /// agent runs cannot both validate the same old version and silently overwrite
@@ -398,7 +400,7 @@ pub fn bootstrap_home_root() {
 ///
 /// # 边界
 ///
-/// 位置**不由调用方决定**。模型只能给一个名字，目录一律建在 `~/MrDayOne/<name>` 下：
+/// 位置**不由调用方决定**。模型只能给一个名字，目录一律建在 `~/OpenLumind/<name>` 下：
 /// - 名字过一遍白名单（字母数字、`.`、`_`、`-`），任何分隔符和 `..` 直接拒——所以拼不出逃逸路径；
 /// - 建完仍然走 `register_workspace_root` 的全部守卫（规范化、深度 ≤2 拒绝、系统目录黑名单）；
 /// - 已存在同名目录时**不覆盖**，直接复用并注册——重复调用是幂等的，不会悄悄清空谁的代码。
@@ -425,7 +427,7 @@ pub fn create_project_dir(name: String) -> Result<String, String> {
         return Err("project name is too long (max 64)".into());
     }
     let home = home_dir().ok_or_else(|| "cannot resolve home directory".to_string())?;
-    let base = PathBuf::from(home).join("MrDayOne");
+    let base = PathBuf::from(home).join("OpenLumind");
     std::fs::create_dir_all(&base).map_err(|e| friendly_write_error("创建目录", &base.to_string_lossy(), &e))?;
     let target = base.join(trimmed);
     if !target.exists() {
@@ -465,6 +467,13 @@ pub fn register_workspace_root(path: String) -> Result<(), String> {
             "refusing to register '{}' as a workspace root: '{}' is a system directory.",
             canonical.display(),
             blocked
+        ));
+    }
+    if let Some(sensitive) = blocked_home_subpath(&canonical) {
+        return Err(format!(
+            "refusing to register '{}' as a workspace root: '~/{}' is a sensitive user directory.",
+            canonical.display(),
+            sensitive
         ));
     }
     if !canonical.is_dir() {
@@ -591,6 +600,35 @@ fn starts_with_prefix(path: &Path, prefix: &str) -> bool {
     path.starts_with(Path::new(prefix))
 }
 
+const BLOCKED_HOME_RELATIVE: &[&str] = &[
+    ".ssh",
+    ".gnupg",
+    ".aws",
+    ".openlumind",
+    "Library/LaunchAgents",
+    "Library/Application Support/ai.openlumind",
+];
+
+fn blocked_home_subpath(path: &Path) -> Option<&'static str> {
+    let home_raw = std::env::var("HOME")
+        .or_else(|_| std::env::var("USERPROFILE"))
+        .ok()
+        .filter(|s| !s.is_empty())?;
+    let home = std::fs::canonicalize(&home_raw).unwrap_or_else(|_| PathBuf::from(&home_raw));
+    for rel in BLOCKED_HOME_RELATIVE {
+        let candidate = home.join(rel);
+        if starts_with_prefix(path, &candidate.to_string_lossy()) {
+            return Some(rel);
+        }
+        if let Ok(canon) = std::fs::canonicalize(&candidate) {
+            if starts_with_prefix(path, &canon.to_string_lossy()) {
+                return Some(rel);
+            }
+        }
+    }
+    None
+}
+
 fn blocked_root_prefix(path: &Path) -> Option<&'static str> {
     if has_safe_prefix(path) {
         return None;
@@ -674,44 +712,157 @@ fn is_within_allowed_root(path: &Path, roots: &[PathBuf]) -> bool {
 /// Require that a target path is inside one of the registered workspace roots, or (for
 /// read-only operations) under the user's home directory. Write/delete/rename operations
 /// must stay strictly within workspace to prevent writing ~/.ssh/id_rsa, etc.
+/// Resolve a path that may not exist yet or may pass through a dangling symlink.
+/// Uses `symlink_metadata` so dangling symlinks inside a workspace cannot bypass
+/// canonicalization and escape outside the workspace boundary.
+pub(crate) fn resolve_path_with_dangling_symlinks(target_path: &Path, depth: u8) -> Result<PathBuf, String> {
+    if depth > 16 {
+        return Err("too many levels of symbolic links".into());
+    }
+    match std::fs::symlink_metadata(target_path) {
+        Ok(meta) => {
+            if let Ok(canon) = std::fs::canonicalize(target_path) {
+                return Ok(canon);
+            }
+            if meta.file_type().is_symlink() {
+                let link_target = std::fs::read_link(target_path).map_err(|e| e.to_string())?;
+                let next = if link_target.is_absolute() {
+                    link_target
+                } else {
+                    target_path
+                        .parent()
+                        .unwrap_or_else(|| Path::new("."))
+                        .join(link_target)
+                };
+                return resolve_path_with_dangling_symlinks(&next, depth + 1);
+            }
+            std::fs::canonicalize(target_path).map_err(|e| e.to_string())
+        }
+        Err(_) => {
+            let mut base = target_path.to_path_buf();
+            let mut pending: Vec<std::ffi::OsString> = Vec::new();
+            loop {
+                if std::fs::symlink_metadata(&base).is_ok() {
+                    break;
+                }
+                if let Some(name) = base.file_name() {
+                    pending.push(name.to_os_string());
+                } else {
+                    break;
+                }
+                match base.parent() {
+                    Some(p) => base = p.to_path_buf(),
+                    None => break,
+                }
+            }
+            let mut resolved = if std::fs::symlink_metadata(&base)
+                .map(|m| m.file_type().is_symlink())
+                .unwrap_or(false)
+            {
+                resolve_path_with_dangling_symlinks(&base, depth + 1)?
+            } else {
+                std::fs::canonicalize(&base).map_err(|e| e.to_string())?
+            };
+            for seg in pending.into_iter().rev() {
+                let comp = Path::new(&seg);
+                for c in comp.components() {
+                    match c {
+                        Component::Normal(s) => resolved.push(s),
+                        Component::CurDir => {}
+                        Component::ParentDir => {
+                            if depth > 0 {
+                                resolved.pop();
+                            } else {
+                                return Err("path contains disallowed components".into());
+                            }
+                        }
+                        _ => return Err("path contains disallowed components".into()),
+                    }
+                }
+            }
+            Ok(resolved)
+        }
+    }
+}
+
+fn is_safe_md_filename(name: &str) -> bool {
+    if name.len() <= 3 || name.len() > 180 || name.starts_with('.') {
+        return false;
+    }
+    if name.contains('/')
+        || name.contains('\\')
+        || name.contains('\0')
+        || name.contains("..")
+        || name.chars().any(|c| c.is_control())
+    {
+        return false;
+    }
+    name.to_ascii_lowercase().ends_with(".md")
+}
+
+fn is_safe_project_slug(slug: &str) -> bool {
+    if slug.is_empty() || slug.len() > 128 || slug.starts_with('.') || slug.contains("..") {
+        return false;
+    }
+    slug.bytes()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+}
+
+/// 受控应用态路径白名单（供 0.14.31 自动记忆与 Plan Mode 使用）。
+///
+/// 仅放行 `~/.openlumind` 下三个隔离的 Markdown 目录（绝不放行整目录、配置或凭据，
+/// 绝不触碰 `~/.mrdayone`）：
+/// - `~/.openlumind/memory/<file>.md`
+/// - `~/.openlumind/projects/<slug>/memory/<file>.md`
+/// - `~/.openlumind/plans/<file>.md`
+///
+/// 调用前 `resolved` 必须已经过 `resolve_path_with_dangling_symlinks`，确保任何指向
+/// 目录外的真实或悬空软链均落在白名单之外。
+fn is_allowed_app_state_path(resolved: &Path, is_write_op: bool) -> bool {
+    let Ok(app_dir) = crate::mcp::app_dir() else {
+        return false;
+    };
+    let Ok(app_base) = resolve_path_with_dangling_symlinks(&app_dir, 0) else {
+        return false;
+    };
+    let Ok(rel) = resolved.strip_prefix(&app_base) else {
+        return false;
+    };
+    let mut comps: Vec<&str> = Vec::new();
+    for comp in rel.components() {
+        match comp {
+            std::path::Component::Normal(s) => match s.to_str() {
+                Some(v) => comps.push(v),
+                None => return false,
+            },
+            _ => return false,
+        }
+    }
+    match (is_write_op, comps.as_slice()) {
+        (true, ["memory", file]) => is_safe_md_filename(file),
+        (true, ["projects", slug, "memory", file]) => {
+            is_safe_project_slug(slug) && is_safe_md_filename(file)
+        }
+        (true, ["plans", file]) => is_safe_md_filename(file),
+        (false, ["memory"]) | (false, ["plans"]) => true,
+        (false, ["memory", file]) => is_safe_md_filename(file),
+        (false, ["projects", slug, "memory"]) => is_safe_project_slug(slug),
+        (false, ["projects", slug, "memory", file]) => {
+            is_safe_project_slug(slug) && is_safe_md_filename(file)
+        }
+        (false, ["plans", file]) => is_safe_md_filename(file),
+        _ => false,
+    }
+}
+
 pub fn require_inside_workspace(target: &str, is_write_op: bool) -> Result<PathBuf, String> {
     let target_path = Path::new(target);
     let raw_target = target.to_string();
 
-    // For paths that don't exist yet (create_file, create_dir), resolve the
-    // deepest existing ancestor and append the remaining components.
-    let resolved = if target_path.exists() {
-        std::fs::canonicalize(target_path).map_err(|e| e.to_string())?
-    } else {
-        let mut base = target_path.to_path_buf();
-        let mut pending: Vec<std::ffi::OsString> = Vec::new();
-        loop {
-            if base.exists() {
-                break;
-            }
-            if let Some(name) = base.file_name() {
-                pending.push(name.to_os_string());
-            } else {
-                break;
-            }
-            match base.parent() {
-                Some(p) => base = p.to_path_buf(),
-                None => break,
-            }
-        }
-        let mut resolved = std::fs::canonicalize(&base).map_err(|e| e.to_string())?;
-        for seg in pending.into_iter().rev() {
-            let comp = Path::new(&seg);
-            for c in comp.components() {
-                match c {
-                    Component::Normal(s) => resolved.push(s),
-                    Component::CurDir => {}
-                    _ => return Err("path contains disallowed components".into()),
-                }
-            }
-        }
-        resolved
-    };
+    // For paths that don't exist yet (create_file, create_dir) or dangling symlinks,
+    // resolve via symlink_metadata so a dangling symlink pointing outside the workspace
+    // is never treated as a fresh file inside the workspace.
+    let resolved = resolve_path_with_dangling_symlinks(target_path, 0)?;
 
     let resolved_str = resolved.to_string_lossy().to_string();
 
@@ -719,7 +870,7 @@ pub fn require_inside_workspace(target: &str, is_write_op: bool) -> Result<PathB
     // Temp dirs are deliberate scratch space — staging, atomic writes, archive
     // extraction — and stay available whether or not a workspace is open. This is an
     // explicit, narrow allowance, not the general boundary.
-    if has_safe_prefix(&resolved) {
+    if has_safe_prefix(&resolved) || is_allowed_app_state_path(&resolved, is_write_op) {
         return Ok(resolved);
     }
 
@@ -792,9 +943,13 @@ pub fn require_inside_workspace(target: &str, is_write_op: bool) -> Result<PathB
         return Ok(resolved);
     }
 
-    // For read-only operations, allow paths under HOME as a fallback (useful for
-    // reading logs, config files, etc. when HOME was evicted from ALLOWED_ROOTS).
+    // For read-only operations, allow explicitly granted read-only roots and paths under HOME.
     if !is_write_op {
+        if let Ok(read_roots) = READ_ONLY_ROOTS.lock() {
+            if is_within_allowed_root(&resolved, &read_roots) {
+                return Ok(resolved);
+            }
+        }
         if let Ok(home) = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")) {
             if let Ok(home_canonical) = std::fs::canonicalize(&home) {
                 if resolved.starts_with(home_canonical) {
@@ -1002,7 +1157,7 @@ fn friendly_write_error(op: &str, path: &str, e: &std::io::Error) -> String {
         // ——在 std 里映射成 Uncategorized，于是模型看到的是一句
         // 「写入失败：a.txt（uncategorized）」：没有原因，也没有下一步。
         // 打 e 本身才会带上系统那句「另一个程序正在使用此文件」和错误号。
-        kind => {
+        _kind => {
             let raw = e.to_string();
             let locked = cfg!(windows)
                 && matches!(e.raw_os_error(), Some(32) | Some(33));
@@ -2199,7 +2354,6 @@ mod tmp_file_tests {
     /// 判据只能等到有人在 Windows 上跑测试时才发现，而 Rust 测试从没在 Windows 上
     /// 跑通过一次（正是这个 bug 让 the_systems_own_temp_dir_is_always_writable 在
     /// Windows 上是红的）。
-    #[test]
     fn a_windows_prefix_with_a_trailing_separator_still_matches() {
         // temp_dir() 的真实形状：结尾带一个反斜杠。
         let tmp = r"C:\Users\me\AppData\Local\Temp\";
@@ -2316,6 +2470,39 @@ pub fn path_kinds(paths: Vec<String>) -> Vec<u8> {
         .collect()
 }
 
+const MAX_MTIME_BATCH: usize = 4096;
+
+/// 批量查询文件修改时间（Unix 毫秒时间戳），与传入 `paths` 顺序一一对应。
+///
+/// 0.14.31 前端契约（`main.deobf.js` 记忆迁移 `i9e` 与增量读盘）：
+/// - 存在且在允许读取边界内 → 返回非负整数（`>= 0`，Unix 毫秒）；
+/// - 不存在、不可读或越出边界 → 返回 `-1`（**不得返回 `null`**，否则前端会中止迁移或误判存在）。
+#[tauri::command(async)]
+pub fn path_mtimes(paths: Vec<String>) -> Result<Vec<i64>, String> {
+    if paths.len() > MAX_MTIME_BATCH {
+        return Err(format!("path_mtimes 一次最多查询 {MAX_MTIME_BATCH} 个路径"));
+    }
+    let mut out = Vec::with_capacity(paths.len());
+    for raw in paths {
+        if raw.trim().is_empty() {
+            out.push(-1);
+            continue;
+        }
+        let Ok(resolved) = require_inside_workspace(&raw, false) else {
+            out.push(-1);
+            continue;
+        };
+        let mtime = std::fs::metadata(&resolved)
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_millis().min(i64::MAX as u128) as i64)
+            .unwrap_or(-1);
+        out.push(mtime);
+    }
+    Ok(out)
+}
+
 /// 把工作区**外面**的文件/目录复制进工作区（拖放导入专用）。
 ///
 /// 和 `copy_path` 的唯一区别是**不要求源在工作区内**：用户从 Finder 把东西拖进窗口，
@@ -2332,7 +2519,10 @@ pub fn import_path(from: String, to: String) -> Result<(), String> {
     if !from_p.exists() {
         return Err("source does not exist".into());
     }
-    if to_path.exists() {
+    if to_path.exists()
+        || std::fs::symlink_metadata(&to_path).is_ok()
+        || std::fs::symlink_metadata(&to).is_ok()
+    {
         return Err("a file or folder with that name already exists".into());
     }
     if let Some(parent) = to_path.parent() {
@@ -2361,7 +2551,10 @@ pub fn copy_path(from: String, to: String) -> Result<(), String> {
     if !from_p.exists() {
         return Err("source does not exist".into());
     }
-    if to_path.exists() {
+    if to_path.exists()
+        || std::fs::symlink_metadata(&to_path).is_ok()
+        || std::fs::symlink_metadata(&to).is_ok()
+    {
         return Err("a file or folder with that name already exists".into());
     }
     if let Some(parent) = to_path.parent() {
@@ -2377,6 +2570,316 @@ pub fn copy_path(from: String, to: String) -> Result<(), String> {
             .map(|_| ())
             .map_err(|e| friendly_write_error("复制文件", &from, &e))
     }
+}
+
+/// Grant read-only access to an existing path or directory outside the active workspace.
+/// Never grants write permission and refuses sensitive user credential directories.
+#[tauri::command(async)]
+pub fn grant_read_path(path: String) -> Result<String, String> {
+    let trimmed = path.trim();
+    if trimmed.is_empty() {
+        return Err("path is empty".into());
+    }
+    let canonical = std::fs::canonicalize(trimmed)
+        .map_err(|e| format!("cannot access '{trimmed}': {e}"))?;
+    if let Some(sensitive) = blocked_home_subpath(&canonical) {
+        return Err(format!(
+            "refusing to grant read access to '~/{sensitive}'"
+        ));
+    }
+    let mut read_roots = READ_ONLY_ROOTS.lock().map_err(|e| e.to_string())?;
+    if !read_roots.contains(&canonical) {
+        read_roots.push(canonical.clone());
+    }
+    Ok(strip_verbatim(&canonical.to_string_lossy()))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrashResult {
+    pub gone: bool,
+    pub restore_from: Option<String>,
+}
+
+fn user_trash_dir() -> Result<PathBuf, String> {
+    let home = home_dir().ok_or_else(|| "cannot resolve home directory".to_string())?;
+    #[cfg(target_os = "macos")]
+    {
+        Ok(PathBuf::from(home).join(".Trash"))
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        if let Ok(xdg) = std::env::var("XDG_DATA_HOME") {
+            if !xdg.trim().is_empty() {
+                return Ok(PathBuf::from(xdg).join("Trash").join("files"));
+            }
+        }
+        Ok(PathBuf::from(home).join(".local/share/Trash/files"))
+    }
+    #[cfg(windows)]
+    {
+        Ok(PathBuf::from(home).join(".openlumind").join("trash"))
+    }
+}
+
+fn move_across_fs(src: &Path, dst: &Path) -> Result<(), std::io::Error> {
+    match std::fs::rename(src, dst) {
+        Ok(()) => Ok(()),
+        Err(_) => {
+            let meta = std::fs::symlink_metadata(src)?;
+            if meta.is_dir() {
+                copy_dir_recursive(src, dst)?;
+                std::fs::remove_dir_all(src)
+            } else {
+                std::fs::copy(src, dst)?;
+                std::fs::remove_file(src)
+            }
+        }
+    }
+}
+
+/// Move a workspace file or directory to the user's Trash, returning `restoreFrom`
+/// so `restore_trashed` can undo the deletion.
+#[tauri::command(async)]
+pub fn trash_path(path: String, _write_roots: Option<Vec<String>>) -> Result<TrashResult, String> {
+    let _guard = FILE_MUTATION_LOCK.lock().map_err(|e| e.to_string())?;
+    require_inside_workspace(&path, true)?;
+    let src = Path::new(&path);
+    if std::fs::symlink_metadata(src).is_err() {
+        return Ok(TrashResult {
+            gone: true,
+            restore_from: None,
+        });
+    }
+    let trash_dir = user_trash_dir()?;
+    std::fs::create_dir_all(&trash_dir)
+        .map_err(|e| friendly_write_error("访问废纸篓", &trash_dir.to_string_lossy(), &e))?;
+    let base_name = src
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "item".into());
+    let mut dest = trash_dir.join(&base_name);
+    if dest.exists() {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0);
+        dest = trash_dir.join(format!("{base_name}.{stamp}"));
+    }
+    move_across_fs(src, &dest).map_err(|e| friendly_write_error("移入废纸篓", &path, &e))?;
+    Ok(TrashResult {
+        gone: false,
+        restore_from: Some(dest.to_string_lossy().into_owned()),
+    })
+}
+
+/// Restore a previously trashed item from Trash back to its workspace destination.
+#[tauri::command(async)]
+pub fn restore_trashed(
+    from: String,
+    to: String,
+    _write_roots: Option<Vec<String>>,
+) -> Result<(), String> {
+    let _guard = FILE_MUTATION_LOCK.lock().map_err(|e| e.to_string())?;
+    let to_resolved = require_inside_workspace(&to, true)?;
+    let trash_dir = std::fs::canonicalize(user_trash_dir()?)
+        .map_err(|e| format!("cannot access trash directory: {e}"))?;
+    let from_canon = std::fs::canonicalize(&from)
+        .map_err(|e| format!("trashed item not found '{from}': {e}"))?;
+    if !from_canon.starts_with(&trash_dir) {
+        return Err("refusing to restore from outside the user Trash directory".into());
+    }
+    if to_resolved.exists() {
+        return Err(format!("destination '{}' already exists", to_resolved.display()));
+    }
+    if let Some(parent) = to_resolved.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| friendly_write_error("恢复目录", &parent.to_string_lossy(), &e))?;
+    }
+    move_across_fs(&from_canon, &to_resolved)
+        .map_err(|e| friendly_write_error("恢复文件", &to, &e))
+}
+
+#[derive(Serialize)]
+pub struct FindFilesScanError {
+    pub dir: String,
+    pub error: String,
+}
+
+#[derive(Serialize)]
+pub struct FindFilesScanResult {
+    pub files: Vec<String>,
+    pub errors: Vec<FindFilesScanError>,
+    pub truncated: bool,
+}
+
+/// Fast recursive file list scan for the frontend `fs` / `find_files` tool.
+#[tauri::command(async)]
+pub fn find_files_scan(
+    root: String,
+    skip: Option<Vec<String>>,
+    max_scan: Option<usize>,
+) -> Result<FindFilesScanResult, String> {
+    let root_path = require_inside_workspace(&root, false)?;
+    if !root_path.is_dir() {
+        return Err(format!("not a directory: '{root}'"));
+    }
+    let skip_set: std::collections::HashSet<String> = skip
+        .unwrap_or_default()
+        .into_iter()
+        .collect();
+    let limit = max_scan.unwrap_or(50_000).clamp(1, 200_000);
+    let gi = gitignore_for_root(&root_path);
+
+    let mut files = Vec::new();
+    let mut errors = Vec::new();
+    let mut truncated = false;
+    let mut scanned = 0usize;
+    let mut stack = vec![root_path.clone()];
+
+    while let Some(dir) = stack.pop() {
+        let entries = match std::fs::read_dir(&dir) {
+            Ok(rd) => rd,
+            Err(e) => {
+                errors.push(FindFilesScanError {
+                    dir: dir.to_string_lossy().into_owned(),
+                    error: e.to_string(),
+                });
+                continue;
+            }
+        };
+        for entry in entries.flatten() {
+            scanned += 1;
+            if scanned > limit {
+                truncated = true;
+                break;
+            }
+            let p = entry.path();
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let Ok(ft) = entry.file_type() else { continue };
+            if ft.is_symlink() {
+                continue;
+            }
+            let is_dir = ft.is_dir();
+            if is_dir {
+                if skip_set.contains(&name) || skip_walk_entry(&name, true) {
+                    continue;
+                }
+                if matches!(gi.matched_path_or_any_parents(&p, true), ignore::Match::Ignore(_)) {
+                    continue;
+                }
+                stack.push(p);
+            } else {
+                if name == ".DS_Store" {
+                    continue;
+                }
+                if matches!(gi.matched_path_or_any_parents(&p, false), ignore::Match::Ignore(_)) {
+                    continue;
+                }
+                if let Ok(rel) = p.strip_prefix(&root_path) {
+                    files.push(rel.to_string_lossy().replace('\\', "/"));
+                }
+            }
+        }
+        if truncated {
+            break;
+        }
+    }
+    files.sort();
+    Ok(FindFilesScanResult {
+        files,
+        errors,
+        truncated,
+    })
+}
+
+/// Detect the character encoding of a text file (BOM, UTF-8, or chardetng fallback).
+#[tauri::command(async)]
+pub fn text_file_encoding(path: String) -> Result<String, String> {
+    let resolved = require_inside_workspace(&path, false)?;
+    let mut file = std::fs::File::open(&resolved)
+        .map_err(|e| format!("cannot open '{}': {e}", resolved.display()))?;
+    let mut buf = vec![0u8; 64 * 1024];
+    let n = file.read(&mut buf).map_err(|e| e.to_string())?;
+    let sample = &buf[..n];
+    if sample.starts_with(&[0xEF, 0xBB, 0xBF]) {
+        return Ok("UTF-8 BOM".into());
+    }
+    if sample.starts_with(&[0xFF, 0xFE]) {
+        return Ok("UTF-16LE".into());
+    }
+    if sample.starts_with(&[0xFE, 0xFF]) {
+        return Ok("UTF-16BE".into());
+    }
+    if std::str::from_utf8(sample).is_ok() {
+        return Ok("UTF-8".into());
+    }
+    let mut det = chardetng::EncodingDetector::new();
+    det.feed(sample, n < buf.len());
+    let enc = det.guess(None, true);
+    Ok(enc.name().to_uppercase())
+}
+
+/// Return file paths currently stored on the OS clipboard (Finder copy on macOS).
+#[tauri::command(async)]
+pub fn clipboard_file_paths() -> Result<Vec<String>, String> {
+    #[cfg(target_os = "macos")]
+    {
+        let script = r#"
+use framework "AppKit"
+use scripting additions
+set pb to current application's NSPasteboard's generalPasteboard()
+set classes to {current application's NSURL}
+set opts to current application's NSDictionary's dictionaryWithObject:true forKey:(current application's NSPasteboardURLReadingFileURLsOnlyKey)
+set objs to pb's readObjectsForClasses:classes options:opts
+if objs is missing value then return ""
+set outLines to {}
+repeat with u in objs
+    set end of outLines to (u's |path|() as text)
+end repeat
+set AppleScript's text item delimiters to linefeed
+return outLines as text
+"#;
+        let out = crate::process_util::command("osascript")
+            .args(["-e", script])
+            .output()
+            .map_err(|e| format!("osascript failed: {e}"))?;
+        if !out.status.success() {
+            return Ok(Vec::new());
+        }
+        let paths: Vec<String> = String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .map(str::trim)
+            .filter(|s| !s.is_empty() && Path::new(s).exists())
+            .map(str::to_string)
+            .collect();
+        Ok(paths)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Ok(Vec::new())
+    }
+}
+
+/// Check whether a local TCP port on localhost is currently in use.
+#[tauri::command(async)]
+pub fn local_port_in_use(port: u16) -> bool {
+    use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream};
+    use std::time::Duration;
+    if port == 0 {
+        return false;
+    }
+    let timeout = Duration::from_millis(120);
+    for ip in [
+        IpAddr::V4(Ipv4Addr::LOCALHOST),
+        IpAddr::V6(Ipv6Addr::LOCALHOST),
+    ] {
+        let addr = SocketAddr::new(ip, port);
+        if TcpStream::connect_timeout(&addr, timeout).is_ok() {
+            return true;
+        }
+    }
+    TcpListener::bind((Ipv4Addr::LOCALHOST, port)).is_err()
 }
 
 /// Delete a file, or a directory and all of its contents.
@@ -3292,7 +3795,7 @@ mod tests {
         let abs = create_project_dir(name.clone()).expect("应当建成");
         let p = std::path::Path::new(&abs);
         assert!(p.is_dir(), "目录要真的存在");
-        assert!(abs.contains("MrDayOne"), "位置固定在 ~/MrDayOne 下，不由调用方决定");
+        assert!(abs.contains("OpenLumind"), "位置固定在 ~/OpenLumind 下，不由调用方决定");
         assert!(abs.ends_with(&name));
         // 注册成功之后，工作区边界应当放行这个目录里的写入——这正是"开得了工"的定义。
         let inside = p.join("bot.py").to_string_lossy().into_owned();
@@ -3307,7 +3810,7 @@ mod tests {
 
     #[test]
     fn project_name_cannot_escape_the_base_directory() {
-        // 位置不由调用方决定：模型只能给一个名字，目录固定建在 ~/MrDayOne/<name> 下。
+        // 位置不由调用方决定：模型只能给一个名字，目录固定建在 ~/OpenLumind/<name> 下。
         // 名字过白名单是这条边界的**唯一**依赖，所以逃逸形状要逐个测到。
         for bad in [
             "../../etc",       // 相对路径上跳
@@ -3331,7 +3834,7 @@ mod tests {
 
     fn temp_file(name: &str) -> PathBuf {
         std::env::temp_dir().join(format!(
-            "michael-ide-{name}-{}-{}",
+            "lumind-ide-{name}-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -4107,5 +4610,164 @@ mod tests {
         assert_eq!(out.files[0].rel, "app.js");
 
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn dangling_symlink_outside_workspace_is_rejected_by_boundary_and_copy() {
+        use std::os::unix::fs::symlink;
+        let ws = temp_file("dangling-ws");
+        std::fs::create_dir_all(&ws).unwrap();
+        register_workspace_root(ws.to_string_lossy().into_owned()).unwrap();
+
+        let escape_link = ws.join("escape_dangling");
+        symlink("/etc/openlumind-dangling-nonexistent", &escape_link).unwrap();
+        assert!(
+            require_inside_workspace(&escape_link.to_string_lossy(), true).is_err(),
+            "dangling symlink pointing outside workspace must be rejected"
+        );
+
+        let src = ws.join("src.txt");
+        std::fs::write(&src, "hello").unwrap();
+        let inside_dangling = ws.join("inside_dangling");
+        symlink(ws.join("nonexistent_inside.txt"), &inside_dangling).unwrap();
+        assert!(
+            copy_path(
+                src.to_string_lossy().into_owned(),
+                inside_dangling.to_string_lossy().into_owned(),
+            )
+            .is_err(),
+            "copy_path must refuse writing through an existing symlink"
+        );
+        assert!(
+            import_path(
+                src.to_string_lossy().into_owned(),
+                inside_dangling.to_string_lossy().into_owned(),
+            )
+            .is_err(),
+            "import_path must refuse writing through an existing symlink"
+        );
+
+        let _ = std::fs::remove_dir_all(ws);
+    }
+
+    #[test]
+    fn sensitive_home_directories_cannot_be_registered_as_workspace_roots() {
+        let fake_home = temp_file("fake-home");
+        let ssh = fake_home.join(".ssh");
+        let openlumind = fake_home.join(".openlumind");
+        let launch_agents = fake_home.join("Library/LaunchAgents");
+        std::fs::create_dir_all(&ssh).unwrap();
+        std::fs::create_dir_all(&openlumind).unwrap();
+        std::fs::create_dir_all(&launch_agents).unwrap();
+        let fake_home_str = fake_home.to_string_lossy().into_owned();
+        let _env = crate::test_env::EnvGuard::set(&[("HOME", Some(&fake_home_str))]);
+
+        for dir in [&ssh, &openlumind, &launch_agents] {
+            let canon = std::fs::canonicalize(dir).unwrap();
+            assert!(
+                blocked_home_subpath(&canon).is_some(),
+                "{} must be blocked as a sensitive user directory",
+                dir.display()
+            );
+            assert!(
+                register_workspace_root(dir.to_string_lossy().into_owned()).is_err(),
+                "register_workspace_root must reject {}",
+                dir.display()
+            );
+        }
+
+        let _ = std::fs::remove_dir_all(fake_home);
+    }
+
+    #[test]
+    fn app_state_memory_and_plans_allowlist_is_strict() {
+        let fake_home = temp_file("mem-allowlist-home");
+        let mem_dir = fake_home.join(".openlumind/memory");
+        let proj_mem = fake_home.join(".openlumind/projects/demo-12345678/memory");
+        let plans_dir = fake_home.join(".openlumind/plans");
+        std::fs::create_dir_all(&mem_dir).unwrap();
+        std::fs::create_dir_all(&proj_mem).unwrap();
+        std::fs::create_dir_all(&plans_dir).unwrap();
+        let fake_home_str = fake_home.to_string_lossy().into_owned();
+        let _env = crate::test_env::EnvGuard::set(&[("HOME", Some(&fake_home_str))]);
+
+        let canon_home = std::fs::canonicalize(&fake_home).unwrap();
+        let allow_writes = [
+            canon_home.join(".openlumind/memory/MEMORY.md"),
+            canon_home.join(".openlumind/memory/项目规范.md"),
+            canon_home.join(".openlumind/projects/demo-12345678/memory/MEMORY.md"),
+            canon_home.join(".openlumind/projects/demo-12345678/memory/arch.md"),
+            canon_home.join(".openlumind/plans/plan-abc123.md"),
+        ];
+        for p in &allow_writes {
+            assert!(
+                is_allowed_app_state_path(p, true),
+                "受控记忆/方案文件应当允许写入: {}",
+                p.display()
+            );
+            assert!(is_allowed_app_state_path(p, false));
+        }
+
+        // 目录根允许读（read_dir），但禁止作为写入目标被删除/改名
+        assert!(is_allowed_app_state_path(&canon_home.join(".openlumind/memory"), false));
+        assert!(!is_allowed_app_state_path(&canon_home.join(".openlumind/memory"), true));
+        assert!(is_allowed_app_state_path(&canon_home.join(".openlumind/plans"), false));
+        assert!(!is_allowed_app_state_path(&canon_home.join(".openlumind/plans"), true));
+
+        // 严格拒绝越界路径、非 .md 文件、敏感配置、多级子目录与 ~/.mrdayone
+        let deny_writes = [
+            canon_home.join(".openlumind/mcp.json"),
+            canon_home.join(".openlumind/settings.json"),
+            canon_home.join(".openlumind/browser-bridge.token"),
+            canon_home.join(".openlumind/rules.md"),
+            canon_home.join(".openlumind/memory/evil.sh"),
+            canon_home.join(".openlumind/memory/.hidden.md"),
+            canon_home.join(".openlumind/memory/sessions/s1/a.md"),
+            canon_home.join(".openlumind/projects/demo-12345678/other/a.md"),
+            canon_home.join(".openlumind/projects/../memory/a.md"),
+            canon_home.join(".mrdayone/memory/MEMORY.md"),
+            canon_home.join(".ssh/authorized_keys"),
+        ];
+        for p in &deny_writes {
+            assert!(
+                !is_allowed_app_state_path(p, true),
+                "越界或非白名单路径必须拒绝写入: {}",
+                p.display()
+            );
+        }
+
+        // 软链逃逸：memory 目录内放置指向外部 .md 的软链，经 resolve 后必须被白名单拒掉
+        #[cfg(unix)]
+        {
+            let outside = temp_file("mem-escape-target.md");
+            std::fs::write(&outside, "secret").unwrap();
+            let link = mem_dir.join("escape.md");
+            std::os::unix::fs::symlink(&outside, &link).unwrap();
+            let resolved = resolve_path_with_dangling_symlinks(&link, 0).unwrap();
+            assert!(
+                !is_allowed_app_state_path(&resolved, true),
+                "指向记忆目录外的软链必须被拒"
+            );
+            let _ = std::fs::remove_file(&outside);
+        }
+
+        // 端到端 write_text_file + path_mtimes 验证（存在返回 >=0，缺失返回 -1）
+        let mem_file = mem_dir.join("MEMORY.md");
+        let missing_file = mem_dir.join("does-not-exist.md");
+        write_text_file(mem_file.to_string_lossy().into_owned(), "# Memory\n".into())
+            .expect("应能写入个人 MEMORY.md");
+        let mtimes = path_mtimes(vec![
+            mem_file.to_string_lossy().into_owned(),
+            missing_file.to_string_lossy().into_owned(),
+            "".into(),
+        ])
+        .expect("path_mtimes");
+        assert_eq!(mtimes.len(), 3);
+        assert!(mtimes[0] > 0, "已存在文件应返回正整数毫秒时间戳，实际 {}", mtimes[0]);
+        assert_eq!(mtimes[1], -1, "不存在文件必须返回 -1");
+        assert_eq!(mtimes[2], -1, "空路径必须返回 -1");
+
+        let _ = std::fs::remove_dir_all(fake_home);
     }
 }

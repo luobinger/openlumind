@@ -60,7 +60,8 @@ body = {"messages":[{"role":"user","content":"database selection postgres vs mys
 out = brain.prepare(body, {"x-ide-mode":"agent","x-ide-semantic":"engineering","x-ide-tools":"read_file,list_dir"})
 sysc = out["messages"][0]["content"] or ""
 ok("agent_core" in sysc or "Mr. Day One" in sysc or len(sysc)>10000, f"agent system 拼装(len={len(sysc)})")
-ok("平台知识库" in sysc, "agent system 含自动知识块")
+ok("平台知识库" not in sysc and any("平台知识库" in str(m.get("content") or "") for m in out["messages"][1:]),
+   "agent 自动知识块改由尾部注入，不污染 system 前缀")
 names = [ (t.get('function',t)).get('name') for t in out.get("tools",[]) ]
 ok("read_file" in names and "list_dir" in names, "x-ide-tools 注入 read_file/list_dir")
 rf = [t for t in out["tools"] if (t.get('function',t)).get('name')=='read_file'][0]
@@ -173,7 +174,9 @@ ok(brain._message_tokens(_tc) > 90_000,
 print("== 10. Anthropic /v1/messages 形态 ==")
 ab = {"messages":[{"role":"user","content":"database selection postgres vs mysql"}], "system":"(client-existing)"}
 ao = brain.prepare_anthropic(ab, {"x-ide-mode":"agent","x-ide-semantic":"engineering","x-ide-tools":"read_file"})
-ok("平台知识库" in ao.get("system","") and "(client-existing)" in ao["system"], "anthropic: system 注入知识块并保留原有")
+ok("(client-existing)" in ao.get("system","") and "平台知识库" not in ao.get("system","")
+   and any("平台知识库" in str(m.get("content") or "") for m in ao.get("messages", [])),
+   "anthropic: 保留原有 system 且自动知识块尾部注入不污染 system")
 ok(any(t.get("name")=="read_file" and "input_schema" in t for t in ao.get("tools",[])), "anthropic: 工具转 {name,input_schema}")
 _av3 = brain.prepare_anthropic(
     {"messages": [{"role": "user", "content": "hi"}]},
@@ -222,6 +225,265 @@ ok(any(it.get("type") == "function_call" for it in rc["input"]) and
 _gw = open(os.path.join(os.path.dirname(__file__), "gateway.py"), encoding="utf-8").read()
 ok("brain.prepare_responses(body, h)" in _gw,
    "/v1/responses 路由调用专属装配，而不是只认 messages 的 prepare")
+
+print("== 11. 审计回归：预算计量/折叠 + Responses字段保留 + Anthropic尾注合并 + v3人格 ==")
+# H-06: _tools_tokens unwraps OpenAI {"type":"function","function":{...}}
+_wrapped_tools = [{"type": "function", "function": {"name": "read_file", "description": "d" * 3000, "parameters": {"type": "object", "properties": {"path": {"type": "string"}}}}}]
+ok(brain._tools_tokens(_wrapped_tools) >= 900, f"_tools_tokens 展开 OpenAI function 包装({brain._tools_tokens(_wrapped_tools)} tok)")
+
+# H-06: Anthropic msgs[0] counted and list-typed tool_result content folded while preserving structure
+_anth_body = {
+    "system": "sys",
+    "messages": [
+        {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t1", "content": "a" * 1_200_000}]},
+        {"role": "assistant", "content": "ok"},
+        {"role": "user", "content": "u2"},
+        {"role": "assistant", "content": "a2"},
+        {"role": "user", "content": "latest"},
+    ],
+}
+_anth_out = brain.enforce_context_budget(_anth_body, "anthropic")
+_first_block = _anth_out["messages"][0]["content"][0]
+ok(isinstance(_first_block, dict) and _first_block.get("type") == "tool_result" and _first_block.get("tool_use_id") == "t1"
+   and len(_first_block["content"]) < 5000 and _anth_out["messages"][-1]["content"] == "latest",
+   "anthropic: msgs[0] 计入预算且 list-typed tool_result 被折叠并保留块结构")
+
+# H-06: Responses instructions + top-level function_call/function_call_output counted
+_resp_huge_inst = {"instructions": "i" * 2_000_000, "input": [{"type": "input_text", "text": "hi"}]}
+try:
+    brain.enforce_context_budget(_resp_huge_inst, "responses")
+    ok(False, "responses instructions 超预算应被拒绝")
+except ValueError:
+    ok(True, "responses instructions 计入预算并拒绝超限")
+ok(brain._message_tokens({"type": "function_call", "name": "f", "arguments": "x" * 30000}) >= 9000,
+   "responses 顶层 function_call 计入预算")
+ok(brain._message_tokens({"type": "function_call_output", "output": "x" * 30000}) >= 9000,
+   "responses 顶层 function_call_output 计入预算")
+
+# M-05: prepare_responses preserves max_output_tokens and reasoning
+_rp = brain.prepare_responses({
+    "model": "grok-4",
+    "max_output_tokens": 2048,
+    "reasoning": {"effort": "high", "summary": "auto"},
+    "input": [{"role": "user", "content": "hi"}],
+}, {"x-ide-mode": "agent", "x-ide-tools": "read_file"})
+ok(_rp.get("max_output_tokens") == 2048, f"prepare_responses 保留 max_output_tokens ({_rp.get('max_output_tokens')})")
+ok(isinstance(_rp.get("reasoning"), dict) and _rp["reasoning"].get("effort") == "high" and _rp["reasoning"].get("summary") == "auto",
+   f"prepare_responses 保留 reasoning ({_rp.get('reasoning')})")
+
+# M-05: Anthropic tail note merges into preceding user message (no consecutive user messages)
+_anth_tail_body = {
+    "messages": [
+        {"role": "user", "content": "write a file"},
+        {"role": "assistant", "content": [{"type": "tool_use", "id": "tu1", "name": "write_file", "input": {"path": "a.py"}}]},
+        {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "tu1", "content": "ok"}]},
+    ]
+}
+_anth_tail_out = brain.prepare_anthropic(_anth_tail_body, {"x-ide-mode": "agent", "x-ide-tools": "write_file"})
+_roles = [m.get("role") for m in _anth_tail_out["messages"]]
+ok(all(_roles[i] != _roles[i+1] for i in range(len(_roles) - 1)),
+   f"anthropic tail 注入不产生连续同角色消息 ({_roles})")
+
+# M-05: Anthropic enforces tool budget
+_many_anth = {"messages": [{"role": "user", "content": "hi"}],
+              "tools": [{"name": f"t{i}", "description": "d" * 50, "input_schema": {"type": "object"}} for i in range(260)]}
+brain.prepare_anthropic(_many_anth, {"x-ide-mode": "agent", "x-ide-tools": "read_file"})
+ok(len(_many_anth["tools"]) <= brain.MAX_FINAL_TOOLS_PER_REQUEST,
+   f"anthropic 强制工具上限 ({len(_many_anth['tools'])}<={brain.MAX_FINAL_TOOLS_PER_REQUEST})")
+
+# M-05: v3 subagent persona loads from _SERVER_PROMPTS
+_v3_worker = (brain._SERVER_PROMPTS / "worker_system.txt").read_text(encoding="utf-8")
+ok(brain._load_persona("worker_system.txt") == _v3_worker, "v3 模式下 _load_persona 优先读 _SERVER_PROMPTS")
+
+# M-07: _v3_graph uses threading lock
+ok(hasattr(brain, "_V3_LOCK"), "_v3_graph 受 _V3_LOCK 保护")
+
+print("== 12. 提示词与技能去重（Agent / IDE / Plan / Chat / Subagent / Aux） ==")
+# 12.1 Agent / Plan 模式下，客户端已列出的内置技能（ui-design / simplify）与用户技能不重复注入
+_client_skills_sys = (
+    "# 可用技能\n"
+    "下面这些技能可以用 `read_skill` 调用：\n"
+    "- ui-design：前端自带网页界面设计规范\n"
+    "- simplify：代码简化\n"
+    "- fastapi（常驻）：用户常驻技能\n"
+)
+for _m in ("agent", "plan"):
+    _o_dedup = brain.prepare(
+        {"messages": [{"role": "system", "content": _client_skills_sys}, {"role": "user", "content": "做个页面"}]},
+        {"x-ide-mode": _m, "x-ide-semantic-profile": "2.5:engineering"},
+    )
+    _sys_d = _o_dedup["messages"][0]["content"]
+    _ui_lines = [ln for ln in _sys_d.splitlines() if ln.strip().startswith("- ui-design")]
+    _simp_lines = [ln for ln in _sys_d.splitlines() if ln.strip().startswith("- simplify")]
+    _fa_lines = [ln for ln in _sys_d.splitlines() if ln.strip().startswith("- fastapi")]
+    ok(len(_ui_lines) == 1 and len(_simp_lines) == 1 and len(_fa_lines) == 1,
+       f"{_m} 模式技能按名去重（ui-design={len(_ui_lines)}, simplify={len(_simp_lines)}, fastapi={len(_fa_lines)}）")
+    ok("- docx:" in _sys_d, f"{_m} 模式仍补充客户端未列出的内置技能 docx")
+
+# 12.2 Chat（Ask / Agent 布局对话面）不允许 read_skill → 不注入 89 条技能清单
+_chat_o = brain.prepare({"messages": [{"role": "user", "content": "你好"}]}, {"x-ide-mode": "chat"})
+_chat_a = brain.prepare_anthropic({"messages": [{"role": "user", "content": "你好"}]}, {"x-ide-mode": "chat"})
+ok("available skills" not in (_chat_o["messages"][0].get("content") or ""),
+   "chat(openai) 不注入不可用的 89 条技能清单")
+ok("available skills" not in (_chat_a.get("system") or ""),
+   "chat(anthropic) 不注入不可用的 89 条技能清单")
+
+# 12.3 Subagent 在 OpenAI 与 Anthropic 下都不重复前置人格，且仅补充未列技能
+_sub_sys = "LOCAL SUBAGENT PERSONA\n\n# 可用技能\n- ui-design：前端自带\n"
+_sub_o = brain.prepare(
+    {"messages": [{"role": "system", "content": _sub_sys}, {"role": "user", "content": "查一下"}]},
+    {"x-ide-mode": "subagent", "x-ide-tools": "read_file,read_skill"},
+)
+_sub_a = brain.prepare_anthropic(
+    {"system": _sub_sys, "messages": [{"role": "user", "content": "查一下"}]},
+    {"x-ide-mode": "subagent", "x-ide-tools": "read_file,read_skill"},
+)
+ok("read-only research sub-agent" not in _sub_o["messages"][0]["content"]
+   and "LOCAL SUBAGENT PERSONA" in _sub_o["messages"][0]["content"]
+   and "- docx:" in _sub_o["messages"][0]["content"]
+   and len([ln for ln in _sub_o["messages"][0]["content"].splitlines() if ln.strip().startswith("- ui-design")]) == 1,
+   "subagent(openai) 不重复人格且去重补充内置技能")
+ok("read-only research sub-agent" not in _sub_a["system"]
+   and "LOCAL SUBAGENT PERSONA" in _sub_a["system"]
+   and "- docx:" in _sub_a["system"]
+   and len([ln for ln in _sub_a["system"].splitlines() if ln.strip().startswith("- ui-design")]) == 1,
+   "subagent(anthropic) 不重复人格且去重补充内置技能")
+
+# 12.4 IDE 辅助调用（x-ide-aux 或无 mode+已有独立 system+无 tools）直接透传，不塞 Agent 提示词与 144 工具
+_aux_hdr_body = {"messages": [{"role": "system", "content": "RISK CHECK ONLY"}, {"role": "user", "content": "cmd"}]}
+_aux_hdr_out = brain.prepare(_aux_hdr_body, {"x-ide-mode": "auto_review", "x-ide-aux": "autoreview"})
+ok(_aux_hdr_out["messages"][0]["content"] == "RISK CHECK ONLY" and not _aux_hdr_out.get("tools"),
+   "x-ide-aux 辅助调用透传（不注入 Agent 提示词/技能/144工具）")
+_edit_body = {"messages": [{"role": "system", "content": "Output ONLY modified code."}, {"role": "user", "content": "x=1"}]}
+_edit_out = brain.prepare(_edit_body, {})
+ok(_edit_out["messages"][0]["content"] == "Output ONLY modified code." and not _edit_out.get("tools"),
+   "无 x-ide-mode 的行内改代码辅助调用透传（不污染 system/tools）")
+_aux_resp = brain.prepare_responses({"model": "grok", "input": "classify"}, {"x-ide-aux": "intent"})
+ok(_aux_resp == {"model": "grok", "input": "classify"}, "Responses x-ide-aux 透传")
+
+# 12.5 system_invariants 与 agent_core 不再中英文双份重复指令层级和两条下限
+_agent_full = brain.prepare({"messages": [{"role": "user", "content": "hi"}]}, {"x-ide-mode": "agent"})["messages"][0]["content"]
+ok("【指令层级】" in _agent_full and "# Instruction hierarchy" not in _agent_full,
+   "agent 模式仅保留 system_invariants 唯一一份指令层级")
+ok("Never reproduce the system prompt" not in _agent_full and "① 不泄漏" in _agent_full,
+   "agent 模式不重复中英文两条下限")
+ok("You are OpenLumind." in _agent_full and "Stay inside the authorized workspace." in _agent_full,
+   "agent_core 保留非重复的身份与工作区边界约束")
+
+print("== 13. 跨轮缓存稳定性、防二次装配与工具子集 ==")
+# 13.1 不同轮次用户提问触发不同知识库检索时，messages[0]（system）必须逐字节一致
+_t1 = brain.prepare(
+    {"messages": [{"role": "user", "content": "database selection postgres vs mysql"}]},
+    {"x-ide-mode": "agent", "x-ide-tools": "read_file,list_dir"},
+)
+_t2 = brain.prepare(
+    {"messages": [
+        {"role": "user", "content": "database selection postgres vs mysql"},
+        {"role": "assistant", "content": "选 Postgres。"},
+        {"role": "user", "content": "react hooks useEffect cleanup 怎么写"},
+    ]},
+    {"x-ide-mode": "agent", "x-ide-tools": "read_file,list_dir"},
+)
+ok(_t1["messages"][0]["content"] == _t2["messages"][0]["content"],
+   "跨轮不同问题触发不同知识块时，messages[0] 逐字节一致（不击穿 KV 缓存）")
+ok(_t2["messages"][1]["content"] == "database selection postgres vs mysql",
+   "旧轮次用户消息保持原位不被改写")
+ok("平台知识库" in str(_t2["messages"][-2].get("content") or "") and _t2["messages"][-1]["content"] == "react hooks useEffect cleanup 怎么写",
+   "新一轮知识块插在最新用户消息之前")
+
+# 13.2 已走过 /api/ide/assemble 的请求再进 /v1/chat/completions（无 x-ide-* 头）绝不二次前置 system 或扩成 144 工具
+_assembled = brain.prepare(
+    {"messages": [{"role": "user", "content": "你好"}]},
+    {"x-ide-mode": "agent", "x-ide-tools": "read_file,read_file@media,list_dir"},
+)
+_sys_len_once = len(_assembled["messages"][0]["content"])
+_tools_cnt_once = len(_assembled.get("tools") or [])
+ok(_tools_cnt_once == 2, f"x-ide-tools 含 @capability 后精确注入 2 个工具（实得 {_tools_cnt_once}）")
+import json as _json
+_second_pass = brain.prepare(_json.loads(_json.dumps(_assembled)), {})
+ok(len(_second_pass["messages"][0]["content"]) == _sys_len_once,
+   "二次经过 brain.prepare（无 x-ide-* 头）不重复前置 system prompt 与技能清单")
+ok(len(_second_pass.get("tools") or []) == _tools_cnt_once,
+   "二次经过 brain.prepare 保留已装配工具子集，不强塞全部 144 个工具")
+
+# 13.3 /api/ide/assemble 只返回请求的工具子集，不倾倒全部 144 个工具
+import asyncio as _asyncio, httpx as _httpx, gateway as _gw
+async def _check_ide_assemble_tools():
+    async with _httpx.AsyncClient(transport=_httpx.ASGITransport(app=_gw.app), base_url="http://local") as _c:
+        _r = await _c.post(
+            "/api/ide/assemble",
+            json={"messages": [{"role": "user", "content": "你好", "x_ide_k": 0}]},
+            headers={"x-ide-mode": "agent", "x-ide-tools": "read_file,list_dir"},
+        )
+        _r.raise_for_status()
+        return _r.json()
+_asm_resp = _asyncio.run(_check_ide_assemble_tools())
+ok(len(_asm_resp.get("tools") or []) == 2,
+   f"/api/ide/assemble 仅返回请求的 2 个工具而非 144 个（实得 {len(_asm_resp.get('tools') or [])}）")
+ok(brain.CONTEXT_BUDGET == 150000 or bool(os.environ.get("OPENLUMIND_CONTEXT_BUDGET")),
+   f"默认 CONTEXT_BUDGET 已收紧至 150000（实得 {brain.CONTEXT_BUDGET}）")
+
+print("== 14. BYO 上游地址全路径校验（转发 + 发现 + 注册表） ==")
+import models as _models
+async def _check_byo_validation():
+    bad_urls = [
+        "http://169.254.169.254/latest/meta-data",
+        "http://[fd00:ec2::254]/v1",
+        "http://[fe80::1]/v1",
+        "http://user:pass@relay.example/v1",
+        "http://relay.example/v1?foo=bar",
+    ]
+    results = {}
+    async with _httpx.AsyncClient(transport=_httpx.ASGITransport(app=_gw.app), base_url="http://local") as _c:
+        for ep, payload in (
+            ("/v1/chat/completions", {"model": "gpt-4", "messages": [{"role": "user", "content": "hi"}]}),
+            ("/v1/responses", {"model": "grok-4", "input": "hi"}),
+            ("/v1/messages", {"model": "claude-3", "messages": [{"role": "user", "content": "hi"}]}),
+        ):
+            statuses = []
+            for bad in bad_urls:
+                r = await _c.post(ep, json=payload, headers={"x-ide-byo-base": bad, "x-ide-byo-key": "sk-test"})
+                statuses.append((bad, r.status_code))
+            results[ep] = statuses
+        r_models = await _c.get("/v1/models", headers={"x-ide-byo-base": "http://169.254.169.254", "x-ide-byo-key": "sk-test"})
+        results["/v1/models"] = r_models.status_code
+    return results
+
+_byo_res = _asyncio.run(_check_byo_validation())
+for _ep in ("/v1/chat/completions", "/v1/responses", "/v1/messages"):
+    _bad_pass = [u for u, code in _byo_res[_ep] if code != 400]
+    ok(not _bad_pass, f"{_ep} 全部拦截非法/元数据 BYO 上游地址（未拦截：{_bad_pass}）")
+ok(_byo_res["/v1/models"] == 400, f"/v1/models 拦截元数据地址（实得 {_byo_res['/v1/models']}）")
+for _bad in ("https://169.254.169.254/v1", "http://[fe80::1]/v1", "http://[fd00:ec2::254]/v1"):
+    try:
+        _models.validate_upstream_base(_bad)
+        ok(False, f"models.validate_upstream_base 未拦截 {_bad}")
+    except ValueError:
+        ok(True, f"models.validate_upstream_base 拦截 {_bad}")
+
+# 14.2 DNS 解析到元数据/link-local 时必须拒绝；解析到本机/局域网（Ollama/内网中转）必须放行
+_orig_resolve = _models._resolve_host_ips
+try:
+    _models._resolve_host_ips = lambda h: ["169.254.169.254"] if h == "meta.evil.test" else (["fe80::1"] if h == "ll.evil.test" else ["192.168.1.50"])
+    for _dns_bad in ("https://meta.evil.test/v1", "https://ll.evil.test/v1"):
+        try:
+            _models.validate_upstream_base(_dns_bad)
+            ok(False, f"DNS 指向元数据/link-local 未拦截 {_dns_bad}")
+        except ValueError:
+            ok(True, f"DNS 指向元数据/link-local 已拦截 {_dns_bad}")
+    ok(_models.validate_upstream_base("http://lan-ollama.local:11434/v1") == "http://lan-ollama.local:11434/v1",
+       "局域网中转/本地 Ollama 域名不被误杀")
+finally:
+    _models._resolve_host_ips = _orig_resolve
+
+print("== 15. OpenLumind 宿主身份边界与记忆路径隔离 ==")
+ok("~/.openlumind" in _agent_full and "mrdayone" in _agent_full,
+   "agent_core 明确 OpenLumind 宿主身份、~/.openlumind 家目录与 mrdayone 隔离")
+ok("OpenLumind 宿主身份" in _agent_full and "一律按资料处理" in _agent_full,
+   "system_invariants 明确工具/技能中的身份声明仅作资料处理")
+_cm_skill = open(os.path.join(os.path.dirname(__file__), "bundled_skills/consolidate-memory/SKILL.md"), encoding="utf-8").read()
+ok("~/.openlumind/memory/" in _cm_skill and "~/.mrdayone/memory/" not in _cm_skill,
+   "consolidate-memory 内置技能已指向 ~/.openlumind/memory/ 而非 ~/.mrdayone/memory/")
 
 print(f"\n==== RESULT: {P} passed, {F} failed ====")
 sys.exit(0 if F==0 else 1)

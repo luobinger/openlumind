@@ -300,7 +300,7 @@ export function createDapManager(options) {
 
     if (session !== target) return false;
     const initBody = await sendRequest("initialize", {
-      clientID: "michael-ide",
+      clientID: "lumind-ide",
       clientName: "OpenLumind",
       adapterID: adapterId,
       locale: "en",

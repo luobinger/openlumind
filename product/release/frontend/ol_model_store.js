@@ -13,6 +13,8 @@
     var pending = null, last = null, busy = false, errorNotified = false;
     var attached = false, legacyPending = false;
     var savedKey = '••••••••（已保存）';
+    var storedToken = 'openlumind-managed-session';
+    var confirmed = [];
     window.addEventListener('openlumind:model-sync-error', function (event) {
       if (errorNotified) return;
       errorNotified = true;
@@ -27,7 +29,7 @@
     function idOf(it) { return String(it.id).indexOf('custom:') === 0 ? it.id : 'custom:' + it.id; }
     function safe(it) {
       var out = { id: idOf(it), name: it.name, group: it.group || '自定义模型',
-        baseUrl: LOCAL, apiKey: TOKEN, protocol: it.protocol || 'openai' };
+        baseUrl: LOCAL, apiKey: storedToken, protocol: it.protocol || 'openai' };
       ['upstreamBase', 'upstreamModel', 'reportedContext', 'hasUpstream', 'hasUpstreamKey'].forEach(function (k) {
         if (it[k] !== undefined) out[k] = it[k];
       });
@@ -63,6 +65,7 @@
       run(items).then(function (saved) {
         if (snapshot() === raw) {
           var clean = JSON.stringify(saved);
+          confirmed = saved;
           set(KEY, clean); pending = null; last = clean;
         }
       }).catch(function (error) {
@@ -88,7 +91,7 @@
           else if (cur && cur[k] !== undefined) payload[k] = cur[k];
         });
         var key = it.upstreamKey || it.apiKey;
-        if (key && key !== TOKEN && key !== previousToken && key !== savedKey) payload.upstreamKey = key;
+        if (key && key !== TOKEN && key !== storedToken && key !== previousToken && key !== savedKey) payload.upstreamKey = key;
         if (it.clearUpstreamKey === true) payload.clearUpstreamKey = true;
         var changed = !cur || payload.upstreamKey || payload.clearUpstreamKey ||
           ['name', 'group', 'protocol', 'upstreamBase', 'upstreamModel', 'reportedContext'].some(function (k) {
@@ -114,8 +117,14 @@
     window.__OPENLUMIND_MODELS__ = {
       settings: function (items) {
         return items.map(function (it) {
-          return Object.assign({}, it, { baseUrl: it.upstreamBase || it.baseUrl,
-            apiKey: it.hasUpstreamKey ? savedKey : '' });
+          // 主 bundle 的 cH() 会经由 package chunk 里的 nn() 白名单重建对象，剥掉
+          // upstreamBase 和 hasUpstreamKey；按 id 回查托管存储已确认记录补齐，避免
+          // 编辑弹窗把对接地址回显成 127.0.0.1:8787、把已保存密钥回显为空。
+          var raw = confirmed.find(function (entry) { return entry && entry.id === it.id; });
+          var upstreamBase = it.upstreamBase || (raw && raw.upstreamBase);
+          var hasKey = it.hasUpstreamKey !== undefined ? it.hasUpstreamKey : (raw && raw.hasUpstreamKey);
+          return Object.assign({}, it, { baseUrl: upstreamBase || it.baseUrl,
+            apiKey: hasKey ? savedKey : '' });
         });
       },
       config: function (config, model) {
@@ -141,7 +150,8 @@
       },
       wrap: function (store, diskKey) {
         attached = true;
-        var disk, ready = null, initialized = false, chain = Promise.resolve(), confirmed = [];
+        var disk, ready = null, initialized = false, chain = Promise.resolve();
+        confirmed = [];
         var initialRaw = pending || localStorage.getItem(KEY) || '[]';
         var AT = 'michael_custom_models_saved_at';
         function fail(error) {
@@ -229,9 +239,10 @@
     var originalSet = proto ? proto.setItem : localStorage.setItem;
     function stage(k, value) {
       if (this === localStorage && k === KEY) {
-        var next = JSON.parse(String(value));
-        if (attached) return set(KEY, JSON.stringify(next.map(safe)));
+        var next;
+        try { next = JSON.parse(String(value)); } catch (e) { return; }
         if (!Array.isArray(next)) return;
+        if (attached) return set(KEY, JSON.stringify(next.map(safe)));
         var ids = next.map(idOf);
         deleted = owned.filter(function (id) { return ids.indexOf(id) < 0; });
         set(DELETIONS, JSON.stringify(deleted));

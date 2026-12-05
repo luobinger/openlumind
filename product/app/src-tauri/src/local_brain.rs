@@ -54,51 +54,106 @@ fn executable() -> Result<PathBuf, String> {
 /// 启动前只做端口占用探测；令牌不会发送给已有监听者。就绪使用随机挑战验证子进程身份。
 pub fn start(app: &tauri::AppHandle) -> Result<(), String> {
     if !managed() { return Ok(()); }
+    if STOPPING.load(Ordering::SeqCst) {
+        return Err("应用正在退出，跳过启动本地大脑".into());
+    }
     let mut slot = CHILD.lock().map_err(|_| "本地大脑状态锁异常")?;
+    if STOPPING.load(Ordering::SeqCst) {
+        return Err("应用正在退出，跳过启动本地大脑".into());
+    }
     if slot.is_some() { return Ok(()); }
-    let probe = std::net::TcpListener::bind("127.0.0.1:8787")
-        .map_err(|_| "端口 8787 已被占用，请先关闭旧本地网关；应用不会终止或复用未知进程".to_string())?;
     let binary = executable()?;
     let data = app.path().app_data_dir().map_err(|e| e.to_string())?;
     std::fs::create_dir_all(&data).map_err(|e| e.to_string())?;
-    drop(probe);
-    let mut child = Command::new(binary)
-        .env("OPENLUMIND_MANAGED_RUNTIME", "1")
-        .env("OPENLUMIND_RUNTIME_TOKEN", token())
-        .env("OPENLUMIND_PARENT_PID", std::process::id().to_string())
-        .env("OPENLUMIND_APPDATA", &data)
-        .env("HOST", "127.0.0.1").env("PORT", "8787")
-        .env_remove("UPSTREAM_BASE").env_remove("UPSTREAM_KEY").env_remove("UPSTREAM_MODEL")
-        .env_remove("OPENLUMIND_CAPTURE").env_remove("OPENLUMIND_CAPTURE_ALL")
-        .stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::inherit())
-        .spawn().map_err(|e| format!("本地大脑启动失败：{e}"))?;
-    let check = (|| {
-        let client = reqwest::blocking::Client::builder().no_proxy().redirect(reqwest::redirect::Policy::none())
-            .timeout(Duration::from_millis(700)).build().map_err(|e| e.to_string())?;
-        let challenge = uuid::Uuid::new_v4().to_string();
-        let proof = format!("{:x}", Sha256::digest(format!("{}:{challenge}", token()).as_bytes()));
-        let deadline = Instant::now() + Duration::from_secs(30);
-        while Instant::now() < deadline {
-            if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
-                return Err(format!("本地大脑提前退出（{status}），请检查安装包资源"));
-            }
-            if let Ok(response) = client.get(format!("{BASE}/health?challenge={challenge}")).send() {
-                if let Ok(value) = response.json::<serde_json::Value>() {
-                    if value["proof"].as_str() == Some(proof.as_str()) && value["runtime_protocol"] == 1 {
-                        return Ok(());
+    let mut last_err = String::new();
+    for attempt in 0..2 {
+        let probe = std::net::TcpListener::bind("127.0.0.1:8787").map_err(|_| {
+            "端口 8787 已被占用，请先关闭旧本地网关；应用不会终止或复用未知进程".to_string()
+        })?;
+        drop(probe);
+        let mut child = Command::new(&binary)
+            .env("OPENLUMIND_MANAGED_RUNTIME", "1")
+            .env("OPENLUMIND_RUNTIME_TOKEN", token())
+            .env("OPENLUMIND_PARENT_PID", std::process::id().to_string())
+            .env("OPENLUMIND_APPDATA", &data)
+            .env("HOST", "127.0.0.1")
+            .env("PORT", "8787")
+            .env_remove("UPSTREAM_BASE")
+            .env_remove("UPSTREAM_KEY")
+            .env_remove("UPSTREAM_MODEL")
+            .env_remove("OPENLUMIND_CAPTURE")
+            .env_remove("OPENLUMIND_CAPTURE_ALL")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::inherit())
+            .spawn()
+            .map_err(|e| format!("本地大脑启动失败：{e}"))?;
+        let mut saw_wrong_identity = false;
+        let check = (|| {
+            let client = reqwest::blocking::Client::builder()
+                .no_proxy()
+                .redirect(reqwest::redirect::Policy::none())
+                .timeout(Duration::from_millis(700))
+                .build()
+                .map_err(|e| e.to_string())?;
+            let challenge = uuid::Uuid::new_v4().to_string();
+            let proof = format!(
+                "{:x}",
+                Sha256::digest(format!("{}:{challenge}", token()).as_bytes())
+            );
+            let deadline = Instant::now() + Duration::from_secs(30);
+            while Instant::now() < deadline {
+                if STOPPING.load(Ordering::SeqCst) {
+                    return Err("应用正在退出，中止本地大脑启动".into());
+                }
+                if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
+                    let port_taken = std::net::TcpListener::bind("127.0.0.1:8787").is_err();
+                    if port_taken {
+                        return Err(format!(
+                            "本地大脑启动期间端口 8787 被其他进程抢占（子进程退出：{status}）；未向未知服务发送凭据"
+                        ));
+                    }
+                    return Err(format!("本地大脑提前退出（{status}），请检查安装包资源"));
+                }
+                if let Ok(response) = client.get(format!("{BASE}/health?challenge={challenge}")).send() {
+                    if let Ok(value) = response.json::<serde_json::Value>() {
+                        if value["proof"].as_str() == Some(proof.as_str())
+                            && value["runtime_protocol"] == 1
+                        {
+                            return Ok(());
+                        }
+                        saw_wrong_identity = true;
                     }
                 }
+                std::thread::sleep(Duration::from_millis(100));
             }
-            std::thread::sleep(Duration::from_millis(100));
+            if saw_wrong_identity {
+                return Err("端口 8787 响应了非本进程启动的服务（挑战校验不匹配），未向未知服务发送凭据".into());
+            }
+            Err("本地大脑启动超时（30 秒），未向未知服务发送凭据".into())
+        })();
+        match check {
+            Ok(()) => {
+                *slot = Some(child);
+                return Ok(());
+            }
+            Err(error) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                last_err = error;
+                // 仅在瞬态退出且端口已释放时重试一次；被占/校验不匹配/正在退出直接失败。
+                let retryable = attempt == 0
+                    && !STOPPING.load(Ordering::SeqCst)
+                    && !saw_wrong_identity
+                    && std::net::TcpListener::bind("127.0.0.1:8787").is_ok();
+                if !retryable {
+                    return Err(last_err);
+                }
+                std::thread::sleep(Duration::from_millis(150));
+            }
         }
-        Err("本地大脑启动超时（30 秒），未向未知服务发送凭据".into())
-    })();
-    if let Err(error) = check {
-        let _ = child.kill(); let _ = child.wait();
-        return Err(error);
     }
-    *slot = Some(child);
-    Ok(())
+    Err(last_err)
 }
 
 /// 仅回收本进程创建的句柄；外部开发网关不会进入 CHILD。

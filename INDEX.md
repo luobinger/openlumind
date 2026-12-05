@@ -9,14 +9,23 @@
 | 客户端发布界面 | `product/scripts/prepare_dist.sh` 从固定快照 materialize 出 `product/app/dist`，由默认 `tauri.conf.json` + `tauri.browser-bridge.conf.json` 打进正式包 |
 | 网关、模型配置和运行资源 | [`product/local_brain_gateway`](product/local_brain_gateway)、[`product/server/knowledge`](product/server/knowledge) |
 | 浏览器扩展与宿主 | [`product/openlumind_browser`](product/openlumind_browser) |
+| 官网（新版 OpenLumind） | [`website/`](website/)（`openlumind-website`；`product/app/website/` 为历史测试夹具，不对外发布） |
 | 产品检查 | [`product/recon/run_offline.sh`](product/recon/run_offline.sh)、`product/app` 的 `npm test` |
+| 状态单一事实源 | [`design/status/current.json`](design/status/current.json)、[`design/status/构建与运行状态.md`](design/status/构建与运行状态.md) |
 | 发布工作流 | [Apple Silicon 打包](.github/workflows/ide-package.yml)、[离线检查](.github/workflows/recon-offline.yml) |
 
-开发从现有安装包行为出发；v1.0.0 基线是完整对齐 0.14.31、复刻完成度约 90% 的版本。`product/app/src` 是旧 UI，`product/app/source-release` 是极简候选实现，都不覆盖当前窗口；正式前端由 `prepare_dist.sh` 从 `product/release` 固定快照生成。打包前先验证受影响的运行路径；正式 `build` 只写构建目录，安装和回滚分开执行。
+开发从现有安装包行为出发；v1.0.0 基线是完整对齐 0.14.31、复刻完成度约 90% 的版本。主桌面 crate / 二进制已更名为 `lumind-ide` 并已覆盖安装。`product/app/src` 是旧 UI，`product/app/source-release` 是极简候选实现，都不覆盖当前窗口；正式前端由 `prepare_dist.sh` 从 `product/release` 固定快照生成。打包前先验证受影响的运行路径；正式 `build` 只写构建目录，安装和回滚分开执行。
 
 界面基线校正与发布链恢复见 [界面基线校正](design/status/session_log_2026-12-03_界面基线校正.md)：v1.0.0 是完整对齐 0.14.31、约 90% 复刻完成度的界面，极简 `source-release` 前端的接管已撤销。
 
-最近一轮 [关闭主窗口隐藏到后台](design/status/session_log_2026-12-04_关闭到后台.md)：macOS 主窗口关闭改为 `prevent_close + hide`，Dock 点击恢复，Cmd+Q / 菜单退出才真正结束；副窗口仍销毁并回收 MCP 子进程。第一版漏了 `core:window:allow-hide`，关闭时弹 ACL 错误，已补权限并重打包；`npm test` 3973 通过 / 1 跳过，已装 `8721a64e…`。代码已合入 `main`（代码尖端 `5b7365d`；文档尖端以 `git log` 为准）。
+最近一轮 [0.14.31 全量技术对齐与客户端 IPC 补齐](design/status/session_log_2026-12-05_0.14.31全量技术对齐与IPC补齐.md)：完成记忆系统与核心区/Lockdown OS 沙箱、91 条 0.14.31 客户端技术 IPC 全量补齐（范围内 287/287，总注册 474 条，并入 `test_ipc_command_parity.py` 守卫）、MSE1 `eph` ECDSA P-384 双向认证、本地网关 0.14.31 87 工具合并目录与 `x-ide-loadable` 支持、`automation-server` 隐私遮罩与 `app.*`/`screen.{ocr,pixels,template}` RPC 以及品牌/钥匙串隔离；`npm test` 3979/3979、`cargo test --locked --lib` 715/0/19、`automation-framework` 94/0/13、离线 99 文件 / 441 项全绿，`install_app.sh build/install/verify` 已装 `lumind-ide` `89e1237c…`（上一包 `1c94c0e2…`）。
+
+此前一轮 [修复删除对话失败](design/status/session_log_2026-12-05_修复删除对话失败.md)：点击删除对话失败并提示没删掉（「移除」正常），根因是 0.14.31 前端调用的 `conversation_session_delete` 与 `conversation_deleted_sessions` 在 Rust 后端未实现/未注册，而「移除」仅改 `localStorage`。在 `conversation_store.rs` 新增墓碑表与这两个 Tauri 命令（事务内级联删除 5 张会话表、清理快照与备份并修正 `activeIdx`、阻断并发写回与旧镜像复活），在 `lib.rs` 注册并补充单测；`npm test` 3979/3979、`cargo test --lib` 695/0/19、离线 97 文件 / 435 项全绿，`install_app.sh build/install/verify` 已装 `1bd05002…`。
+
+此前一轮 [密钥库与模型拉取修复](design/status/session_log_2026-12-04_密钥库与模型拉取修复.md)：存密钥报「Command secret_vault_set not found」是前端调用了从未注册的 5 个 Tauri 命令，被 `hc()` 错误映射成钥匙串故障；新增 `secret_vault.rs` 补齐命令（Keychain 存值 + 0600 索引存备注 + 打码输出）。编辑已有自定义模型后拉取报「密钥不对」是密钥框回填了 `••••••••（已保存）` 占位符被当 Bearer 发出去；打包源 `ol_model_discovery.js` 改为占位符走网关 `/v1/models`、由 `_probe_key` 回注册表取真 key 代发。全量验证后打包装包，见日志。
+
+此前一轮 [全面审核修复与提示词去重](design/status/session_log_2026-12-04_全面审核修复与提示词去重.md)：完成桌面壳安全/生命周期加固（`openlumind_compat` 工作区校验、`ol_copy_image` 防注入、`files.rs` 悬空软链与敏感根目录黑名单、`assetProtocol` 移除 `$APPDATA/**`、`SqliteConnectOptions`、异步 IPC、原子 `0600` 主密钥）、本地大脑网关加固（CORS 白名单、`_probe_key`/SSRF/自环/MSE 先验签、`enforce_context_budget` 4 处修补、`build_brain` 校验 v3/技能并统一 `tools: 144`）、浏览器桥与发布脚本/CI 加固，以及跨模式提示词与技能去重（Agent/Plan/Subagent 按名去重、Chat 禁注 89 技能、IDE 辅助调用透传、`agent_core` 去重）；`npm test` 3974/3974、`cargo test` 688/0/19、离线 97 文件 / 435 项全绿，`install_app.sh build/install/verify` 已装 `170d0067…` 并清理旧备份与缓存。
+此前一轮 [关闭主窗口隐藏到后台](design/status/session_log_2026-12-04_关闭到后台.md)：macOS 主窗口关闭改为 `prevent_close + hide`，Dock 点击恢复，Cmd+Q / 菜单退出才真正结束；副窗口仍销毁并回收 MCP 子进程。第一版漏了 `core:window:allow-hide`，关闭时弹 ACL 错误，已补权限并重打包；`npm test` 3973 通过 / 1 跳过，已装 `8721a64e…`。代码已合入 `main`（代码尖端 `5b7365d`；文档尖端以 `git log` 为准）。
 此前一轮 [审核修复](design/status/session_log_2026-12-03_审核修复.md)：修掉 F-01 清理保护误判、F-03 两条消息绕过上下文预算、F-04 xAI Responses 形状错误、F-02 技能正文不进产物、F-05 Anthropic 与 v3 分叉、F-06 AppData 权限、F-07 外部 authorized_keys 脚本、F-08 网关 URL 子串误判，并把 Node / Rust 测试纳入 CI 与打包门禁；`npm test` 3966 通过 / 1 跳过，离线 432、Rust 681 全绿。
 更早的 [全方位自审与修复](design/status/session_log_2026-12-03_全方位自审与修复.md)：`/health` 改报实际下发的工具表（144/142 双路实测）、上下文预算补齐 Responses 与 Anthropic 计量并加 413 硬线、技能库读写目录对齐（`local_skills` + `frozen_entry`）、`tool-catalog.js` 三处旧目录名、`writing.txt` 补回丢失的注释下限。
 再早的 [提示词对齐与记忆补全](design/status/session_log_2026-12-03_提示词对齐与记忆补全.md)：提示层补上 writing / memory 与交付纪律，修复语义路由和下发工具表，说话风格统一到本地大脑一处。

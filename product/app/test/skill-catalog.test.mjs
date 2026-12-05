@@ -476,7 +476,9 @@ test("网关那个端点只按名字精确返回一条内置技能", () => {
   // 只认 bundled_skills 下的那一条，不做模糊匹配——名字来自清单，写错该报错而不是猜。
   assert.match(gw, /items\.get\(str\(name or ""\)\.strip\(\)\.lower\(\)\)/,
     "按名字查找不是精确匹配 —— 会返回一条最像的，模型以为是它要的那条");
-  // 落点必须真的是 bundled_skills，不能是别处。
-  assert.match(gw, /Path\(local_skills\.BUNDLED_SKILLS_DIR\) \/ hit\["path"\]/,
+  // 落点必须限定在授权的技能根目录（bundled_skills / SKILLS_DIR），并防路径穿越。
+  assert.match(gw, /"bundled":\s*local_skills\.BUNDLED_SKILLS_DIR/,
     "正文不是从 bundled_skills 取的 —— 端点会返回 404 或别的文件");
+  assert.match(gw, /candidate\.is_relative_to\(root\)/,
+    "缺少路径穿越边界校验");
 });

@@ -1040,6 +1040,168 @@ fn lsp_node_env_symbols_blocking(
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct LspServerStatus {
+    pub lang: String,
+    pub command: Option<String>,
+    pub installed: bool,
+    pub path: Option<String>,
+    pub install_hint: Option<String>,
+}
+
+#[derive(Serialize, Clone)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum LspInstallEvent {
+    Output { line: String },
+    Done { ok: bool, message: String },
+}
+
+fn lsp_install_spec(lang: &str) -> Option<(&'static str, &'static [&'static str], &'static str)> {
+    match lang.to_ascii_lowercase().as_str() {
+        "typescript" | "javascript" => Some((
+            "npm",
+            &["install", "-g", "typescript", "typescript-language-server"],
+            "npm install -g typescript typescript-language-server",
+        )),
+        "python" => Some(("npm", &["install", "-g", "pyright"], "npm install -g pyright")),
+        "go" => Some((
+            "go",
+            &["install", "golang.org/x/tools/gopls@latest"],
+            "go install golang.org/x/tools/gopls@latest",
+        )),
+        "rust" => Some((
+            "rustup",
+            &["component", "add", "rust-analyzer"],
+            "rustup component add rust-analyzer",
+        )),
+        "html" | "css" | "json" => Some((
+            "npm",
+            &["install", "-g", "vscode-langservers-extracted"],
+            "npm install -g vscode-langservers-extracted",
+        )),
+        "yaml" => Some((
+            "npm",
+            &["install", "-g", "yaml-language-server"],
+            "npm install -g yaml-language-server",
+        )),
+        "shell" => Some((
+            "npm",
+            &["install", "-g", "bash-language-server"],
+            "npm install -g bash-language-server",
+        )),
+        "vue" => Some((
+            "npm",
+            &["install", "-g", "@vue/language-server"],
+            "npm install -g @vue/language-server",
+        )),
+        "dockerfile" => Some((
+            "npm",
+            &["install", "-g", "dockerfile-language-server-nodejs"],
+            "npm install -g dockerfile-language-server-nodejs",
+        )),
+        _ => None,
+    }
+}
+
+/// Probe whether the language server for `lang` is installed and resolvable.
+#[tauri::command]
+pub async fn lsp_server_status(
+    lang: String,
+    workspace: Option<String>,
+    trust_workspace_binaries: Option<bool>,
+) -> Result<LspServerStatus, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let key = lang.to_ascii_lowercase();
+        let known = KNOWN_SERVERS.iter().find(|(l, _, _)| *l == key);
+        let Some((_, bin, _)) = known else {
+            return Ok(LspServerStatus {
+                lang,
+                command: None,
+                installed: false,
+                path: None,
+                install_hint: None,
+            });
+        };
+        let ws = if trust_workspace_binaries.unwrap_or(false) {
+            workspace.as_deref()
+        } else {
+            None
+        };
+        let resolved = process_util::resolve_command(bin, ws);
+        let installed = std::path::Path::new(&resolved).is_file()
+            || process_util::command(&resolved)
+                .arg("--version")
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .is_ok();
+        let install_hint = lsp_install_spec(&key).map(|(_, _, hint)| hint.to_string());
+        Ok(LspServerStatus {
+            lang,
+            command: Some((*bin).to_string()),
+            installed,
+            path: if installed { Some(resolved) } else { None },
+            install_hint,
+        })
+    })
+    .await
+    .map_err(|e| format!("lsp_server_status task error: {e}"))?
+}
+
+/// Install a known language server with streamed progress events.
+#[tauri::command]
+pub async fn lsp_install(
+    lang: String,
+    _workspace: Option<String>,
+    _trust_workspace_binaries: Option<bool>,
+    on_event: Channel<LspInstallEvent>,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let key = lang.to_ascii_lowercase();
+        let Some((prog, args, hint)) = lsp_install_spec(&key) else {
+            let msg = format!("暂无 {lang} 的一键安装配方，请手动安装对应的语言服务器。");
+            let _ = on_event.send(LspInstallEvent::Done {
+                ok: false,
+                message: msg.clone(),
+            });
+            return Err(msg);
+        };
+        let _ = on_event.send(LspInstallEvent::Output {
+            line: format!("$ {hint}"),
+        });
+        let bin = process_util::resolve_command(prog, None);
+        let output = process_util::command(&bin)
+            .args(args)
+            .env("PATH", process_util::augmented_path(None))
+            .output()
+            .map_err(|e| format!("无法启动 {prog}: {e}"))?;
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        for line in stdout.lines().chain(stderr.lines()).take(200) {
+            let _ = on_event.send(LspInstallEvent::Output {
+                line: line.to_string(),
+            });
+        }
+        if output.status.success() {
+            let _ = on_event.send(LspInstallEvent::Done {
+                ok: true,
+                message: format!("{lang} 语言服务器安装完成"),
+            });
+            Ok(())
+        } else {
+            let msg = format!("{hint} 退出码 {}", output.status.code().unwrap_or(-1));
+            let _ = on_event.send(LspInstallEvent::Done {
+                ok: false,
+                message: msg.clone(),
+            });
+            Err(msg)
+        }
+    })
+    .await
+    .map_err(|e| format!("lsp_install task error: {e}"))?
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct GoEnvSymbols {
     pub packages: Vec<String>,
 }

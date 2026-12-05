@@ -30,7 +30,7 @@ const loadAdditions = () => load("_manifestDepAdditions", {
 
 const loadTouch = (storage) => load("_depSeenTouch", {
   localStorage: storage,
-  _DEP_SEEN_LS_KEY: "michael-ide.dep-pitfalls-seen",
+  _DEP_SEEN_LS_KEY: "lumind-ide.dep-pitfalls-seen",
   _DEP_SEEN_MAX: 64,
 });
 
@@ -211,7 +211,7 @@ test("_depSeenTouch：首见 false、再见 true；64 条上限按 LRU 淘汰，
   assert.equal(touch("crates:new@1"), false, "第 65 条挤掉最老的 react@17");
   assert.equal(touch("npm:react@17"), false, "react@17 被 LRU 淘汰后重新算首见");
   assert.equal(touch("npm:react@18"), true, "刚续过命的 react@18 还在");
-  const stored = JSON.parse(storage._dump()["michael-ide.dep-pitfalls-seen"]);
+  const stored = JSON.parse(storage._dump()["lumind-ide.dep-pitfalls-seen"]);
   assert.ok(stored.length <= 64, "持久化的清单必须有界");
 });
 
@@ -279,7 +279,7 @@ test("每轮最多 2 条：预算从 run 上取，超出的既不说也不写缓
   assert.match(out, /bbb@2\.0\.0/);
   assert.doesNotMatch(out, /ccc/, "第 3 条超出每轮预算");
   assert.equal(run._depHintBudget, 0, "预算被消费到 0");
-  const stored = JSON.parse(storage._dump()["michael-ide.dep-pitfalls-seen"] || "[]");
+  const stored = JSON.parse(storage._dump()["lumind-ide.dep-pitfalls-seen"] || "[]");
   assert.ok(!stored.some((k) => k.includes("ccc")), "没说出口的依赖不许写进「已见过」——否则它永远没机会被提示");
   // 预算耗尽后同轮再写 manifest：闭嘴，但依赖也不进缓存。
   assert.equal(note(run, "/w/package.json", before, '{\n  "dependencies": {\n    "ddd": "4.0.0"\n  }\n}'), "");

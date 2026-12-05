@@ -66,6 +66,18 @@ def test_xai_missing_messages_errors():
         pass
 
 
+def test_xai_assistant_list_content_flattened():
+    out = P.translate_request(P.XAI, {
+        "model": "grok-4",
+        "messages": [
+            {"role": "user", "content": "hi"},
+            {"role": "assistant", "content": [{"type": "text", "text": "part1 "}, {"type": "text", "text": "part2"}]},
+        ],
+    })
+    asst = [it for it in out["input"] if it.get("role") == "assistant"]
+    assert len(asst) == 1 and asst[0]["content"] == "part1 part2", out["input"]
+
+
 if __name__ == "__main__":
     fs = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     for f in fs:

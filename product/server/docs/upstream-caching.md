@@ -178,7 +178,7 @@ SERVER_HOST=154.44.13.133 SERVER_KEY=~/.ssh/michael_server \
 - **`SERVER_KEY` 必填**。不带的话 ssh 会用默认 id_rsa，被服务器拒，报 publickey ——
   看着像密钥失效。
 - `CONFIRM_SOURCE_CHANGE=1` 是「这次部署的源码目录和上次不是同一个」的确认闸。
-  脚本会把来源写进服务器上的 `/opt/michael-ide-deploy/server/DEPLOYED_FROM`
+  脚本会把来源写进服务器上的 `/opt/lumind-ide-deploy/server/DEPLOYED_FROM`
   （路径、commit、分支、脏文件数、部署时间），**排查线上行为对不上时先读它**。
 - 脚本无人值守跑完并退出 0：预备份 → rsync → 构建镜像 → 蓝绿切换（8080 ⇄ 8090）
   → 健康探测 → nginx reload → 排空旧端口。
@@ -189,7 +189,7 @@ SERVER_HOST=154.44.13.133 SERVER_KEY=~/.ssh/michael_server \
 
 ```bash
 ssh -i ~/.ssh/michael_server root@154.44.13.133 \
-  'cd /opt/michael-ide-deploy/server; cat DEPLOYED_FROM;
+  'cd /opt/lumind-ide-deploy/server; cat DEPLOYED_FROM;
    curl -s http://127.0.0.1:8090/health;
    docker ps --format "{{.Names}} {{.Status}}"'
 ```

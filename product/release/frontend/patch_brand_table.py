@@ -66,7 +66,7 @@ def main(argv=None) -> int:
 
 
 def _patch_file(path, check_only):
-    with open(path, encoding="utf-8", errors="ignore") as fh:
+    with open(path, encoding="utf-8") as fh:
         s = fh.read()
 
     # The array is a plain literal of base64 strings; find every element that

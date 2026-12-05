@@ -572,7 +572,7 @@ mod tests {
         let mk = |name: &str| {
             let d = tmp.join(name).join("Contents/MacOS");
             std::fs::create_dir_all(&d).unwrap();
-            std::fs::write(d.join("michael-ide"), b"0123456789").unwrap();
+            std::fs::write(d.join("lumind-ide"), b"0123456789").unwrap();
             tmp.join(name)
         };
         let live = mk("OpenLumind.app");                       // 正在用的
@@ -581,7 +581,7 @@ mod tests {
         mk("OpenLumind.app.bak-20260824-065255");              // 该清
         mk("OpenLumind.app.prev-084254");                      // 该清
 
-        let running = live.join("Contents/MacOS/michael-ide");
+        let running = live.join("Contents/MacOS/lumind-ide");
         let item = scan_stale_app_copies_in(&tmp, Some(&running)).expect("应该找到两份备份");
         let mut got: Vec<String> = item.paths.iter()
             .map(|p| Path::new(p).file_name().unwrap().to_string_lossy().into_owned()).collect();
@@ -599,7 +599,7 @@ mod tests {
         assert_eq!(item.tier, "manual", "旧版副本是回滚点，必须要用户点头，不能进自动档");
 
         // 正在跑的那一份即使被改成备份名字，也绝不能碰
-        let running2 = tmp.join("OpenLumind.app.bak-20260824-065255/Contents/MacOS/michael-ide");
+        let running2 = tmp.join("OpenLumind.app.bak-20260824-065255/Contents/MacOS/lumind-ide");
         let item2 = scan_stale_app_copies_in(&tmp, Some(&running2)).expect("还应剩一份");
         assert_eq!(item2.paths.len(), 1, "正在跑的那一份没有被排除");
         assert!(item2.paths[0].contains("prev-084254"));

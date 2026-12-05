@@ -1,6 +1,6 @@
 # OpenLumind
 
-OpenLumind 是一个 macOS 桌面应用。正式窗口是 `~/Applications/OpenLumind.app`，应用自己启动并回收随包网关。模型使用用户在应用里选择的 API；搜索和普通网页访问仍正常联网。桌面版不需要 Docker 或另起后台服务。
+OpenLumind 是一个 macOS 桌面应用。正式窗口是 `~/Applications/OpenLumind.app`，应用自己启动并回收随包网关。用户在应用里配置自己的云端模型 API，由随包本地网关注册表代发（密钥存于本机 `0600` 文件保险库）；搜索和普通网页访问由客户端本机命令直接联网。桌面版不需要 Docker 或另起后台服务。
 
 从 [开发索引](INDEX.md) 进入。桌面壳在 `product/app/src-tauri`，网关在 `product/local_brain_gateway`。v1.0.0 基线是完整对齐 0.14.31、复刻完成度约 90% 的版本：正式打包由 `prepare_dist.sh` 从固定快照 materialize 出完整前端 `product/app/dist`，再加壳和随包网关。`product/app/source-release` 是极简候选实现，不进正式包；旧 `product/app/src` 只承载历史源码测试。
 

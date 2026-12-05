@@ -158,15 +158,34 @@ OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/test_close_to_background.py"
 "$PY" - "$DIST/index.html" <<'PY'
 from pathlib import Path
 import sys
-html = Path(sys.argv[1]).read_text()
-link = '<script src="/assets/ol_replay.js"></script>'
-if html.count(link) != 1 or html.index(link) > html.index('type="module"'):
-    sys.exit('conversation recovery must load once before the frontend module')
+html = Path(sys.argv[1]).read_text(encoding='utf-8')
+head_scripts = [
+    '<script src="/assets/ol_replay.js"></script>',
+    '<script src="/assets/ol_model_store.js"></script>',
+    '<script src="/assets/ol_local_link_opener.js"></script>',
+    '<script src="/assets/ol_chat_storage.js"></script>',
+    '<script src="/assets/ol_chat_media.js"></script>',
+    '<script src="/assets/ol_bootstrap.js"></script>',
+]
+agentbar = '<script src="/assets/ol_agentbar.js"></script>'
+store_tag = '<script src="/assets/ol_model_store.js"></script>'
+boot_tag = '<script src="/assets/ol_bootstrap.js"></script>'
+if html.count(store_tag) != 1 or (html.count(boot_tag) == 1 and html.index(store_tag) > html.index(boot_tag)):
+    sys.exit('published model store must load once before bootstrap')
+for tag in [*head_scripts, agentbar]:
+    if html.count(tag) != 1:
+        sys.exit(f'index.html must load {tag} exactly once (found {html.count(tag)})')
+module_pos = html.index('type="module"')
+positions = [html.index(tag) for tag in head_scripts]
+if positions != sorted(positions) or positions[-1] > module_pos:
+    sys.exit('index.html injected head scripts are out of order before the frontend module')
+if html.index(agentbar) < module_pos:
+    sys.exit('ol_agentbar.js must load after the frontend module')
 PY
-# 1) MSE exemptions present in the shipped i18n chunk
-I18N="$DIST/assets/i18n-Zx_10Oc8.js"
-[ -f "$I18N" ] || die "missing $(basename "$I18N")"
-grep -q 'e===\`/api/ide/assemble\`' "$I18N" || die "i18n chunk lacks the MSE exemption patch"
+# 1) MSE exemptions present in the shipped i18n chunk (single-source discovery)
+OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_mse_exempt.py" --check
+# 1b) IPC command parity between shipped dist and Rust lib.rs generate_handler!
+OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/test_ipc_command_parity.py" >/dev/null || die "dist invokes unregistered Rust IPC commands"
 # 2) brand text
 OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_brand.py" --check >/dev/null || die "official brand still in dist text"
 # 3) brand in the obfuscator table

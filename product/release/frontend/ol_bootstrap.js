@@ -10,6 +10,9 @@
   var managed = !!(runtime && runtime.managed);
   var LOCAL = managed ? runtime.baseUrl : 'http://127.0.0.1:8787';
   var TOKEN = managed ? runtime.token : 'openlumind-superadmin-local';
+  // 持久化到 localStorage / config-mirror 的仅是无权限占位符，供冻结前端维持登录态；
+  // 真实的进程内随机令牌 TOKEN 只活在闭包内存里，由 authHeaders / guardInvoke 注入本地请求。
+  var STORED_TOKEN = managed ? 'openlumind-managed-session' : TOKEN;
   var previousToken;
   try { previousToken = localStorage.getItem('michael_token'); } catch (e) {}
   // Register before the bundle: a dead sidecar must not leave the user waiting
@@ -54,12 +57,16 @@
     if (isLocal && managed) h.set('x-openlumind-token', TOKEN);
     if (!isLocal && managed) {
       h.delete('x-openlumind-token');
-      if (h.get('authorization') === 'Bearer ' + TOKEN) h.delete('authorization');
+      var drop = [];
+      h.forEach(function (v, k) {
+        if (k !== 'x-openlumind-token' && v && (String(v).indexOf(TOKEN) >= 0 || String(v).indexOf(STORED_TOKEN) >= 0)) drop.push(k);
+      });
+      drop.forEach(function (k) { h.delete(k); });
     }
     return h;
   }
   try { localStorage.setItem('michael_api', LOCAL); } catch (e) {}
-  try { localStorage.setItem('michael_token', TOKEN); } catch (e) {}
+  try { localStorage.setItem('michael_token', STORED_TOKEN); } catch (e) {}
   // 旧版本把网关原样回的 OpenAI 行（只有 id / display_name）写进了目录缓存，
   // 目录分组读不到 model_id / name，重启后仍会先渲染出那条空名字的模型。
   // 缓存随时可以重建，检测到这种旧行就整个丢掉。
@@ -81,8 +88,8 @@
     var cfg = {};
     try { cfg = JSON.parse(localStorage.getItem(cfgKey) || '{}') || {}; } catch (e) {}
     cfg.baseUrl = LOCAL;
-    cfg.apiKey = TOKEN;
-    cfg.gatewayApiKey = TOKEN;
+    cfg.apiKey = STORED_TOKEN;
+    cfg.gatewayApiKey = STORED_TOKEN;
     cfg.providerMode = 'gateway';
     localStorage.setItem(cfgKey, JSON.stringify(cfg));
   } catch (e) {}
@@ -227,7 +234,10 @@
   function fetchLocalPrompts() {
     if (promptCache) return Promise.resolve(promptCache.clone());
     return nativeFetch(LOCAL + '/api/ide-prompts', { redirect: 'error', headers: authHeaders({ Authorization: 'Bearer ' + TOKEN }, true) })
-      .then(function (r) { return r.json(); })
+      .then(function (r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      })
       .then(function (j) {
         promptCache = new Response(JSON.stringify(j), {
           status: 200,
@@ -335,7 +345,7 @@
           // 旧会话可能仍带原云地址或过期网关口令；只替换配置，不重建流式通道。
           if (local(baseUrl)) {
             args = Object.assign({}, args, { config: Object.assign({}, config, { baseUrl: baseUrl, apiKey: TOKEN }) });
-          } else if (config.apiKey === TOKEN || config.byoKey === TOKEN) {
+          } else if (config.apiKey === TOKEN || config.byoKey === TOKEN || config.apiKey === STORED_TOKEN || config.byoKey === STORED_TOKEN) {
             return Promise.reject(new Error('本地网关口令不能用于直连模型服务'));
           }
         }

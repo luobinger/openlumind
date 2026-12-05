@@ -15,7 +15,8 @@ import os
 TOKEN = "openlumind-superadmin-local"
 
 if os.environ.get("OPENLUMIND_MANAGED_RUNTIME") == "1":
-    TOKEN = os.environ.get("OPENLUMIND_RUNTIME_TOKEN", "")
+    # 托管模式下绝不通过 HTTP 响应回传真实进程内随机令牌，只给冻结 UI 维持登录态的占位符。
+    TOKEN = "openlumind-managed-session"
 
 ADMIN = {
     "id": "local-superadmin",

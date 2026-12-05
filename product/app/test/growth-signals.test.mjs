@@ -10,7 +10,7 @@ Object.defineProperty(globalThis, "localStorage", {
   value: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) },
 });
 const growth = await import("../src/growth.js");
-const KEY = "michael-ide.learner-model.v1";
+const KEY = "lumind-ide.learner-model.v1";
 const st = () => JSON.parse(store.get(KEY));
 function reset() { store.clear(); growth._resetForTests(); }
 

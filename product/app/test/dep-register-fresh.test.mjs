@@ -21,7 +21,7 @@ const noteFn = () => load("_depPitfallNote", {
     _depRegistryUrl: load("_depRegistryUrl"),
   }),
   _depSeenTouch: load("_depSeenTouch", {
-    localStorage: storage(), _DEP_SEEN_LS_KEY: "michael-ide.dep-register-fresh-test", _DEP_SEEN_MAX: 64,
+    localStorage: storage(), _DEP_SEEN_LS_KEY: "lumind-ide.dep-register-fresh-test", _DEP_SEEN_MAX: 64,
   }),
   _undeclaredImportAdditions: () => [],
 });

@@ -46,7 +46,7 @@ pub async fn web_scaffold(
         "material" | "material3" | "m3" | "google" | "谷歌"
     );
     let is_tdesign = matches!(preset.as_str(), "tdesign" | "tencent" | "腾讯");
-    // React is the default: the house style (the shipped "michael-ide-site") is
+    // React is the default: the house style (the shipped "lumind-ide-site") is
     // React 19 + TS + Tailwind v4 + shadcn. Vue is accepted but is NOT the default;
     // shares the Vite+Tailwind+token base with a React entry. Material rides its
     // best-supported stack (React + MUI); TDesign rides Vue (tdesign-vue-next).
@@ -138,7 +138,7 @@ pub async fn web_scaffold(
         note = "腾讯 TDesign 预设：官方 tdesign-vue-next + 全局引入官方样式与令牌（--td-brand-color 系列）。组件一律用 t-button/t-card 等官方组件；换品牌色改 src/style.css 的 --td-brand-color 覆盖。".to_string();
     } else if is_react {
         // === Michael Design native base ===
-        // Every file is the owner's REAL shipped site (package "michael-ide-site"),
+        // Every file is the owner's REAL shipped site (package "lumind-ide-site"),
         // reproduced byte-for-byte from src-tauri/templates/michael-design/ — not a generic
         // shadcn approximation. Verified end to end before shipping: npm install, `tsc -b`
         // clean, `vite build` clean (58 modules), all primitives rendered in a browser.

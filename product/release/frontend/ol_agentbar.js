@@ -16,20 +16,14 @@
   // Compatibility shim: commands absent from the 0.14.7 Rust base get safe local
   // stubs instead of throwing "command not found".
   if (invoke) {
-    var wrapped = function (cmd, args) {
-      try { return invoke(cmd, args); }
-      catch (e) { return Promise.resolve(stubFor(cmd)); }
-    };
     var wrapped2 = function (cmd, args) {
-      try {
-        var p = wrapped(cmd, args);
-        if (p && p.catch) return p.catch(function (err) {
-          var m = String(err && err.message || err || '');
-          if (/not found|unknown command|no command/i.test(m)) return stubFor(cmd);
-          throw err;
-        });
-        return p;
-      } catch (e) { return Promise.resolve(stubFor(cmd)); }
+      var p = invoke(cmd, args);
+      if (p && p.catch) return p.catch(function (err) {
+        var m = String(err && err.message || err || '');
+        if (/^Command\s+.+\s+not found$|unknown command|no command/i.test(m)) return stubFor(cmd);
+        throw err;
+      });
+      return p;
     };
     function stubFor(cmd) {
       if (/^(list|get|read|scan|query|search)/.test(cmd)) return [];

@@ -2,5 +2,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
-    michael_ide_lib::run()
+    lumind_ide_lib::run()
 }

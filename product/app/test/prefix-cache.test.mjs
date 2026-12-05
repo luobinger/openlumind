@@ -451,7 +451,7 @@ test("an unlinked integration offers to connect rather than showing nothing", ()
   // 网关还没回话时不能先说「未连接」—— 那一闪读起来像是连接掉了。
   assert.match(SRC, /_atRepoState\[kind\] === "unknown" && !token/,
     "an unresolved state must render as loading, not as disconnected");
-  assert.match(SRC, /localStorage\.setItem\(`michael-ide\.\$\{kind\}-token`/,
+  assert.match(SRC, /localStorage\.setItem\(`lumind-ide\.\$\{kind\}-token`/,
     "the token is stored locally, like the Figma one");
   // The chip serialiser and the caret arithmetic must share one definition of a chip's text.
   assert.equal((SRC.match(/_chipText\(c\)/g) || []).length, 2,
@@ -727,8 +727,8 @@ test("both transports normalize usage the same way before the meter sees it", ()
   // The desktop goes through Rust and the web build through the fetch reader. They have to agree,
   // because the same conversation can be opened in either and the number must not change.
   const rust = fs.readFileSync("src-tauri/src/ai.rs", "utf8");
-  assert.match(rust, /let prompt = if cache_read\.is_some\(\) \{\s*\n\s*prompt_raw \+ cached \+ cache_creation/,
-    "Rust adds cache only on the shape that excludes it");
+  assert.match(rust, /let is_anthropic_usage = cache_read\.is_some\(\)[\s\S]{0,160}let prompt = if is_anthropic_usage \{\s*\n\s*prompt_raw \+ cached \+ cache_creation/,
+    "Rust adds cache only on Anthropic shape that excludes it (never double-counting OpenAI prompt_tokens)");
   assert.match(SRC, /u\.cache_read_input_tokens != null\s*\n\s*\?\s*promptRaw \+ \(cached \|\| 0\) \+ cacheWrite\s*\n\s*:\s*promptRaw/,
     "the browser transport applies the identical discriminator");
 

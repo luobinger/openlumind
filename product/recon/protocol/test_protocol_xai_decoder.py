@@ -110,6 +110,19 @@ def test_failed_response_fails():
         assert "quota exceeded" in str(e)
 
 
+def test_finish_closes_incomplete_stream():
+    d = XaiResponsesDecoder()
+    chunks = replay(d, 'data: {"type":"response.output_text.delta","delta":"partial","output_index":0}\n')
+    assert not d.complete
+    chunks.extend(d._finish())
+    assert d.complete
+    assert d._finish() == []
+    a = assemble(chunks)
+    assert a["content"] == "partial"
+    assert a["finish"] == ["stop"]
+    assert a["usage"] is not None
+
+
 if __name__ == "__main__":
     fs = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     for f in fs:

@@ -29,10 +29,12 @@ done
 [ -d "$APPS" ] || { echo "没有 $APPS" >&2; exit 2; }
 
 INSTALLED="$APPS/OpenLumind.app"
-if [ -x "$INSTALLED/Contents/MacOS/michael-ide" ]; then
-  echo "当前安装包 michael-ide sha256: $(shasum -a 256 "$INSTALLED/Contents/MacOS/michael-ide" | cut -d' ' -f1)"
+if [ -x "$INSTALLED/Contents/MacOS/lumind-ide" ]; then
+  echo "当前安装包 lumind-ide sha256: $(shasum -a 256 "$INSTALLED/Contents/MacOS/lumind-ide" | cut -d' ' -f1)"
+elif [ -x "$INSTALLED/Contents/MacOS/michael-ide" ]; then
+  echo "当前安装包 lumind-ide (旧名 michael-ide) sha256: $(shasum -a 256 "$INSTALLED/Contents/MacOS/michael-ide" | cut -d' ' -f1)"
 else
-  echo "警告：$INSTALLED 下没有 michael-ide，可能没装" >&2
+  echo "警告：$INSTALLED 下没有 lumind-ide，可能没装" >&2
 fi
 echo
 
@@ -52,7 +54,7 @@ echo "发现 ${#BACKUPS[@]} 份备份："
 i=0
 for b in "${BACKUPS[@]}"; do
   i=$((i+1))
-  sha=$(shasum -a 256 "$b/Contents/MacOS/michael-ide" 2>/dev/null | cut -d' ' -f1 || echo "-")
+  sha=$(shasum -a 256 "$b/Contents/MacOS/lumind-ide" 2>/dev/null | cut -d' ' -f1 || shasum -a 256 "$b/Contents/MacOS/michael-ide" 2>/dev/null | cut -d' ' -f1 || echo "-")
   size=$(du -sh "$b" 2>/dev/null | cut -f1 || echo "?")
   printf '  %d) %s  %s  %s\n' "$i" "$(basename "$b")" "${sha:0:16}" "$size"
 done

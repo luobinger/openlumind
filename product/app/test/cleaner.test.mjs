@@ -49,14 +49,14 @@ test("自动清扫的判据是「有更高版本」，不是键名", () => {
   // 一起删掉。判据必须是结构性证据：同一个基名存在更高版本 ⇒ 写新版的那段代码
   // 已经在用新的了，旧的再没人读。
   const store = new Map(Object.entries({
-    "michael-ide.i18n-adhoc.zh-CN.v5": "旧",
-    "michael-ide.i18n-adhoc.zh-CN.v6": "新",
-    "michael-ide.mcp-registry.v3": "现役",
-    "michael-ide.skill-registry.v1": "现役",
+    "lumind-ide.i18n-adhoc.zh-CN.v5": "旧",
+    "lumind-ide.i18n-adhoc.zh-CN.v6": "新",
+    "lumind-ide.mcp-registry.v3": "现役",
+    "lumind-ide.skill-registry.v1": "现役",
     "michael_token": "凭据",
-    "michael-ide.chat-sessions": "聊天",
-    "michael-ide.ctx-choice.v1": "旧",
-    "michael-ide.ctx-choice.v2": "新",
+    "lumind-ide.chat-sessions": "聊天",
+    "lumind-ide.ctx-choice.v1": "旧",
+    "lumind-ide.ctx-choice.v2": "新",
     "michael_ctx_seen_v1": "现役",
   }));
   const localStorage = {
@@ -69,23 +69,23 @@ test("自动清扫的判据是「有更高版本」，不是键名", () => {
   const sweep = load("_sweepSupersededStorage", { localStorage, appPackage: { version: "0.4.13" }, console: { info() {} } });
   const removed = sweep().sort();
 
-  assert.deepEqual(removed, ["michael-ide.ctx-choice.v1", "michael-ide.i18n-adhoc.zh-CN.v5"],
+  assert.deepEqual(removed, ["lumind-ide.ctx-choice.v1", "lumind-ide.i18n-adhoc.zh-CN.v5"],
     "清掉的不是「被更高版本取代的那些」");
   // 现役的和没有版本后缀的一个都不能少
-  for (const keep of ["michael-ide.i18n-adhoc.zh-CN.v6", "michael-ide.mcp-registry.v3",
-                      "michael-ide.skill-registry.v1", "michael_token",
-                      "michael-ide.chat-sessions", "michael-ide.ctx-choice.v2", "michael_ctx_seen_v1"]) {
+  for (const keep of ["lumind-ide.i18n-adhoc.zh-CN.v6", "lumind-ide.mcp-registry.v3",
+                      "lumind-ide.skill-registry.v1", "michael_token",
+                      "lumind-ide.chat-sessions", "lumind-ide.ctx-choice.v2", "michael_ctx_seen_v1"]) {
     assert.ok(store.has(keep), `${keep} 被误删了`);
   }
   // 水位线是这套机制唯一自己写的键
-  assert.equal(store.get("michael-ide.cleaner.last-run-version"), "0.4.13");
+  assert.equal(store.get("lumind-ide.cleaner.last-run-version"), "0.4.13");
 });
 
 test("只有一个版本的键永远不动——哪怕它看起来很旧", () => {
   // 这是上一条的关键边界：孤零零一个 .v1 说明它就是现役的，不是残留。
   const store = new Map(Object.entries({
-    "michael-ide.learner-model.v1": "现役",
-    "michael-ide.browser.pref.v1": "现役",
+    "lumind-ide.learner-model.v1": "现役",
+    "lumind-ide.browser.pref.v1": "现役",
     "lsp_install_prompted_v1": "现役",
   }));
   const localStorage = {

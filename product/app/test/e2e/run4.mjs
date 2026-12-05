@@ -62,7 +62,7 @@ const SCRIPT = [
 ];
 
 async function once(nudgesOn) {
-  try { globalThis.localStorage.setItem("michael-ide.harness-nudges", nudgesOn ? "on" : "off"); } catch {}
+  try { globalThis.localStorage.setItem("lumind-ide.harness-nudges", nudgesOn ? "on" : "off"); } catch {}
   let asked = 0;
   H.setModelTurn(async () => {
     const s = SCRIPT[Math.min(asked, SCRIPT.length - 1)];

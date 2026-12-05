@@ -91,6 +91,45 @@ class ResourceStartupTests(unittest.TestCase):
         self.assertIn("office-ppt", doms)
         self.assertGreaterEqual(len(kml), 190)
 
+    def test_relative_traversal_in_manifest_is_rejected(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("frozen_entry", PRODUCT / "local_brain_gateway" / "frozen_entry.py")
+        fe = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(fe)
+        escape = self.root.parent / "escape.txt"
+        escape.write_bytes(b"secret")
+        self.addCleanup(lambda: escape.unlink(missing_ok=True))
+        files = {"prompts/tools.json": b"[]", "prompts/prompt_graph.json": b"{}",
+                 "knowledge/example.md": b"# K\ntext", "LICENSE": b"MIT", "zh_terms.json": b"[]"}
+        hashes = {name: hashlib.sha256(raw).hexdigest() for name, raw in files.items()}
+        hashes["../escape.txt"] = hashlib.sha256(b"secret").hexdigest()
+        for name, raw in files.items():
+            p = self.root / name
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_bytes(raw)
+        manifest = json.dumps({"files": hashes, "stats": {"tools": 1}}).encode()
+        (self.root / "resource-manifest.json").write_bytes(manifest)
+        with self.assertRaises(fe.ResourceError) as ctx:
+            fe.validate_resources(self.root, hashlib.sha256(manifest).hexdigest())
+        self.assertIn("invalid resource path", str(ctx.exception))
+
+    def test_manifest_tracks_v3_tools_and_bundled_skills(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("build_brain", PRODUCT / "scripts" / "build_brain.py")
+        bb = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(bb)
+        files = bb.collect_resources(None)
+        bb.validate_inputs(files)
+        manifest = json.loads(bb.make_manifest(files))
+        self.assertEqual(manifest["stats"]["tools"], 144)
+        self.assertEqual(manifest["stats"]["tools_v2"], 142)
+        self.assertGreaterEqual(manifest["stats"]["bundled_skills"], 60)
+        # Missing v3 graph module must fail validation
+        broken = dict(files)
+        broken.pop("prompts_v3/agent_core.txt", None)
+        with self.assertRaises(ValueError):
+            bb.validate_inputs(broken)
+
 
 class FreezeCacheTests(unittest.TestCase):
     """测冻结入口的真实分支；只替换昂贵的外部 freezer、签名工具与系统依赖目录。"""

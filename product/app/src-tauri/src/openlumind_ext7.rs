@@ -99,12 +99,12 @@ static AGENT: Mutex<Option<AgentLoop>> = Mutex::new(None);
 
 #[tauri::command]
 pub fn ol7_agent_status() -> Value {
-    let g = AGENT.lock().unwrap();
+    let g = AGENT.lock().unwrap_or_else(|e| e.into_inner());
     g.as_ref().map(|l| l.status()).unwrap_or_else(|| json!({"state":"asleep","wake_at":null,"no_progress_streak":0,"progress":"","job":"","last_report":null}))
 }
 #[tauri::command]
 pub fn ol7_set_state(state: String) -> Value {
-    let mut g = AGENT.lock().unwrap();
+    let mut g = AGENT.lock().unwrap_or_else(|e| e.into_inner());
     let l = g.get_or_insert_with(AgentLoop::new);
     let st = AgentState::parse(&state);
     l.state = st;
@@ -119,7 +119,7 @@ pub fn ol7_set_state(state: String) -> Value {
 #[tauri::command]
 pub fn ol7_tick(now_ms: i64, user_busy: bool) -> Value {
     let now_s = now_ms / 1000;
-    let mut g = AGENT.lock().unwrap();
+    let mut g = AGENT.lock().unwrap_or_else(|e| e.into_inner());
     let l = g.get_or_insert_with(AgentLoop::new);
     let woke = l.maybe_wake(now_s, user_busy);
     json!({"woke": woke, "state": l.state.as_str(), "wake_at": l.wake_at})
@@ -129,7 +129,7 @@ pub fn ol7_tick(now_ms: i64, user_busy: bool) -> Value {
 #[tauri::command]
 pub fn ol7_schedule(now_ms: i64, proposed_sec: i64, progressed: bool) -> Value {
     let now_s = now_ms / 1000;
-    let mut g = AGENT.lock().unwrap();
+    let mut g = AGENT.lock().unwrap_or_else(|e| e.into_inner());
     let l = g.get_or_insert_with(AgentLoop::new);
     l.turn_done(now_s, proposed_sec, progressed);
     l.status()
@@ -137,7 +137,7 @@ pub fn ol7_schedule(now_ms: i64, proposed_sec: i64, progressed: bool) -> Value {
 
 #[tauri::command]
 pub fn ol7_set_job(job: String) -> Value {
-    let mut g = AGENT.lock().unwrap();
+    let mut g = AGENT.lock().unwrap_or_else(|e| e.into_inner());
     let l = g.get_or_insert_with(AgentLoop::new);
     l.job = job;
     l.status()

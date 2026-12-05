@@ -13,10 +13,13 @@ mod ai;
 mod auth;
 mod automation;
 mod browser;
+mod browser_parity;
 mod cleanup;
 mod capture;
+mod confidential;
 mod content_length_frame;
 mod conversation_store;
+mod core_zone;
 mod data_permissions;
 mod db;
 mod debug;
@@ -34,10 +37,12 @@ mod local_crypto;
 mod local_brain;
 mod local_discovery;
 mod location;
+mod login_vault;
 mod lint;
 mod lsp;
 mod marketplace;
 mod mcp;
+mod media_tools;
 mod mse;
 mod net;
 mod office_xlsx;
@@ -59,7 +64,10 @@ mod public_data;
 #[macro_use]
 mod safelog;
 mod sandbox;
+mod secret_vault;
+mod session_registry;
 mod shell_env;
+mod ssh;
 mod sysctl;
 mod tasks;
 mod terminal;
@@ -271,10 +279,15 @@ pub fn run() {
                 let handle = app.handle().clone();
                 app.deep_link().on_open_url(move |event| {
                     for url in event.urls() {
+                        confidential::enqueue_deep_link(url.as_str());
                         let Some(nonce) = signin_nonce(url) else {
                             continue;
                         };
                         if let Some(w) = handle.get_webview_window("main") {
+                            #[cfg(target_os = "macos")]
+                            let _ = handle.show();
+                            let _ = w.unminimize();
+                            let _ = w.show();
                             let _ = w.set_focus();
                             let _ = w.emit("michael://handoff-signin", nonce);
                         }
@@ -331,7 +344,10 @@ pub fn run() {
                     api.prevent_close();
                     let _ = window.hide();
                 }
-                tauri::WindowEvent::Destroyed => mcp::stop_window(window.label()),
+                tauri::WindowEvent::Destroyed => {
+                    mcp::stop_window(window.label());
+                    session_registry::remove_window(window.label());
+                }
                 _ => {}
             }
         })
@@ -368,6 +384,7 @@ pub fn run() {
             files::rename_path,
             files::copy_path,
             files::path_kinds,
+            files::path_mtimes,
             files::import_path,
             files::delete_path,
             files::search_in_project,
@@ -376,15 +393,28 @@ pub fn run() {
             files::replace_in_project,
             conversation_store::conversation_snapshot_save,
             conversation_store::conversation_snapshot_load,
+            conversation_store::conversation_window_snapshot_save,
+            conversation_store::conversation_window_snapshot_load,
+            conversation_store::conversation_window_forget,
+            conversation_store::conversation_windows_release,
             conversation_store::conversation_sessions_index,
             conversation_store::conversation_session_load,
+            conversation_store::conversation_session_delete,
+            conversation_store::conversation_session_fork,
+            conversation_store::conversation_deleted_sessions,
             conversation_store::conversation_transcript_append,
+            conversation_store::conversation_transcript_append_batch,
             conversation_store::conversation_transcript_load,
             conversation_store::conversation_transcript_window,
             conversation_store::conversation_transcript_content_slice,
             conversation_store::conversation_transcript_truncate,
             conversation_store::conversation_rendered_put,
             conversation_store::conversation_rendered_load,
+            session_registry::session_registry_put,
+            session_registry::session_registry_beat,
+            session_registry::session_registry_remove,
+            session_registry::session_registry_list,
+            session_registry::session_registry_awake,
             stream_draft::stream_draft_append,
             stream_draft::stream_draft_read_all,
             stream_draft::stream_draft_snapshot,
@@ -461,6 +491,15 @@ pub fn run() {
             mcp::user_rules_save,
             mcp::global_memory_read,
             mcp::global_memory_save,
+            mcp::personal_memory_dir,
+            mcp::auto_memory_dir,
+            mcp::model_records_place_memories,
+            mcp::session_memory_read,
+            mcp::session_memory_write,
+            mcp::session_memory_delete,
+            mcp::file_history_read,
+            mcp::file_history_write,
+            mcp::file_history_remove,
             // 跨项目技能库（~/.openlumind/skills）。走独立命令而不是 write_text_file：
             // 那条路的 require_inside_workspace 明确拒绝 HOME 底下的写入。
             mcp::skills_dir,
@@ -535,6 +574,10 @@ pub fn run() {
             tasks::tasks_list,
             tasks::task_run_capture,
             tasks::task_cancel_capture,
+            sandbox::sandbox_available,
+            core_zone::core_zone_realpath,
+            core_zone::core_zone_sync,
+            core_zone::core_zone_absorb,
             watcher::fs_watch,
             watcher::fs_unwatch,
             handoff::handoff_set_session,
@@ -694,6 +737,110 @@ pub fn run() {
             openlumind_compat::conversation_search,
             openlumind_ext7::ol7_schedule,
             openlumind_ext7::ol7_tick,
+            secret_vault::secret_vault_list,
+            secret_vault::secret_vault_set,
+            secret_vault::secret_vault_note,
+            secret_vault::secret_vault_delete,
+            secret_vault::secret_vault_scrub,
+            // 0.14.31 client parity: Terminal / Shell / Tasks
+            terminal::term_adopt,
+            terminal::term_attach,
+            terminal::term_cwd,
+            terminal::term_flow,
+            terminal::term_foreground_ids,
+            terminal::term_retag,
+            terminal::term_revive_take,
+            shell_env::shell_capabilities,
+            tasks::task_cancel_stale_captures,
+            // 0.14.31 client parity: Git & Worktrees
+            git::git_toplevel,
+            git::git_stage_paths,
+            git::git_commit_paths,
+            git::git_fetch_incoming,
+            git::git_archaeology,
+            git::git_kept_worktrees,
+            git::git_worktree_info,
+            git::git_worktree_open,
+            git::git_worktree_reopen,
+            git::git_worktree_finish,
+            git::git_worktree_stale,
+            // 0.14.31 client parity: Files / Trash / Local Port
+            files::trash_path,
+            files::restore_trashed,
+            files::find_files_scan,
+            files::grant_read_path,
+            files::text_file_encoding,
+            files::clipboard_file_paths,
+            files::local_port_in_use,
+            // 0.14.31 client parity: Crypto / Confidential / LSP / System / Deep-link
+            local_crypto::local_crypto_key_lost,
+            confidential::confidential_set_mode,
+            confidential::confidential_set_company_hosts,
+            confidential::confidential_verify,
+            confidential::gateway_route,
+            confidential::deep_link_focus,
+            confidential::deep_link_take,
+            confidential::open_privacy_settings,
+            confidential::teach_self_pid,
+            confidential::system_installed_apps,
+            confidential::system_run_applescript,
+            lsp::lsp_server_status,
+            lsp::lsp_install,
+            // 0.14.31 client parity: SSH
+            ssh::ssh_config_read,
+            ssh::ssh_key_files,
+            ssh::ssh_probe,
+            ssh::ssh_open,
+            ssh::ssh_secret_set,
+            ssh::ssh_secret_delete,
+            ssh::ssh_secret_type,
+            // 0.14.31 client parity: Login Vault
+            login_vault::login_vault_status,
+            login_vault::login_vault_set_totp,
+            login_vault::login_mailbox_status,
+            login_vault::login_mailbox_set,
+            login_vault::login_fill_app,
+            login_vault::login_fill_browser,
+            login_vault::login_fill_code_browser,
+            // 0.14.31 client parity: Browser Bridge
+            browser_parity::browser_set_blocked_sites,
+            browser_parity::browser_permissions,
+            browser_parity::browser_close_session,
+            browser_parity::browser_pane_tabs,
+            browser_parity::browser_user_act,
+            browser_parity::browser_study_page,
+            browser_parity::browser_mirror_available,
+            browser_parity::browser_mirror_start,
+            browser_parity::browser_mirror_stop,
+            browser_parity::browser_mirror_window,
+            browser_parity::browser_mirror_input,
+            browser_parity::browser_mirror_console,
+            browser_parity::browser_firefox_attach,
+            browser_parity::browser_firefox_act,
+            browser_parity::browser_firefox_close,
+            browser_parity::browser_safari_attach,
+            // 0.14.31 client parity: Media / Pack / Skills / Preview / Utility
+            media_tools::skills_fetch_file,
+            media_tools::mdo_pack,
+            media_tools::mdo_unpack,
+            media_tools::software_inventory,
+            media_tools::run_ffmpeg,
+            media_tools::transform_image,
+            media_tools::static_site_open,
+            media_tools::test_report_open,
+            media_tools::allow_media_preview,
+            media_tools::avatar_cache_list,
+            media_tools::avatar_cache_fetch,
+            media_tools::deck_print_pdf,
+            media_tools::deck_snapshot_png,
+            media_tools::design_export_png,
+            media_tools::assembly_frame_capture,
+            media_tools::office_preview,
+            media_tools::webview_snapshot,
+            media_tools::workflow_frame_open,
+            media_tools::workflow_frame_close,
+            media_tools::music_now,
+            media_tools::photo_search,
         ])
         .build(tauri::generate_context!())
         .expect("error while building OpenLumind")
@@ -715,9 +862,23 @@ pub fn run() {
                     let _ = handle.emit("app-will-exit", ());
                     let h = handle.clone();
                     std::thread::spawn(move || {
-                        std::thread::sleep(std::time::Duration::from_secs(3));
                         use tauri::Manager;
-                        h.state::<terminal::TerminalState>().reset_all();
+                        // 前端监听 app-will-exit 后会同步落盘并调用 getCurrentWindow().destroy()。
+                        // 轮询等待全部窗口关闭后再清理，既能提前完成退出，也能在 3 秒兜底超时时显式告警。
+                        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+                        while std::time::Instant::now() < deadline {
+                            if h.webview_windows().is_empty() {
+                                break;
+                            }
+                            std::thread::sleep(std::time::Duration::from_millis(50));
+                        }
+                        let remaining = h.webview_windows().len();
+                        if remaining > 0 {
+                            eprintln!(
+                                "[exit] timed out after 3s with {remaining} window(s) still open; forcing teardown"
+                            );
+                        }
+                        h.state::<terminal::TerminalState>().reset_all_blocking(std::time::Duration::from_secs(2));
                         h.state::<lsp::LspManager>().stop_all();
                         h.state::<debug::DebugManager>().stop_all();
                         proxy::stop_all(&h.state::<proxy::ProxyState>());
@@ -746,7 +907,7 @@ pub fn run() {
                 // Normal exit (last window closed, or the safety timer above fired).
                 tauri::RunEvent::Exit => {
                     use tauri::Manager;
-                    handle.state::<terminal::TerminalState>().reset_all();
+                    handle.state::<terminal::TerminalState>().reset_all_blocking(std::time::Duration::from_secs(2));
                     handle.state::<lsp::LspManager>().stop_all();
                     handle.state::<debug::DebugManager>().stop_all();
                     proxy::stop_all(&handle.state::<proxy::ProxyState>());
@@ -828,5 +989,21 @@ mod tests {
     #[test]
     fn devtools_stay_closed_on_startup() {
         assert!(!should_open_devtools_on_startup());
+    }
+
+    #[test]
+    fn asset_protocol_scope_does_not_expose_appdata_or_home() {
+        let conf: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let scope = conf["app"]["security"]["assetProtocol"]["scope"]
+            .as_array()
+            .expect("assetProtocol.scope array");
+        for entry in scope {
+            let s = entry.as_str().unwrap_or_default();
+            assert!(!s.contains("$APPDATA"), "assetProtocol must not expose $APPDATA: {s}");
+            assert!(!s.contains("$HOME"), "assetProtocol must not expose $HOME: {s}");
+            assert_ne!(s, "**");
+            assert_ne!(s, "/**");
+        }
     }
 }

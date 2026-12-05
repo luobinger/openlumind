@@ -1,0 +1,269 @@
+@import "tailwindcss";
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-raised: var(--card-raised);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-accent: var(--accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-deep: var(--deep);
+  --color-mint: var(--mint);
+
+  --font-display: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+:root {
+  --background: #f4f7f6;
+  --foreground: #0c1a16;
+  --card: rgba(255, 255, 255, 0.62);
+  --card-raised: rgba(255, 255, 255, 0.82);
+  --muted: #e9f0ee;
+  --muted-foreground: #506660;
+  --border: rgba(15, 42, 34, 0.09);
+  --primary: #0f9678;
+  --primary-foreground: #ffffff;
+  --accent: #0b7d63;
+  --accent-soft: rgba(20, 163, 130, 0.11);
+  --ring: #0f9678;
+  --deep: #074639;
+  --mint: #4de0a9;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    color-scheme: light;
+  }
+
+  body {
+    background-color: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+    overflow-x: hidden;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-display);
+    letter-spacing: -0.03em;
+    line-height: 1.08;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+/* Fluid Ambient Caustic Keyframes */
+@keyframes caustic-drift-a {
+  0%,
+  100% {
+    transform: translate3d(0%, 0%, 0) scale(1) rotate(0deg);
+  }
+  33% {
+    transform: translate3d(6%, -4%, 0) scale(1.08) rotate(8deg);
+  }
+  66% {
+    transform: translate3d(-5%, 5%, 0) scale(0.95) rotate(-6deg);
+  }
+}
+
+@keyframes caustic-drift-b {
+  0%,
+  100% {
+    transform: translate3d(0%, 0%, 0) scale(1) rotate(0deg);
+  }
+  33% {
+    transform: translate3d(-7%, 5%, 0) scale(1.06) rotate(-10deg);
+  }
+  66% {
+    transform: translate3d(5%, -5%, 0) scale(0.94) rotate(7deg);
+  }
+}
+
+@keyframes liquid-sheen {
+  0% {
+    transform: translateX(-140%) skewX(-22deg);
+  }
+  100% {
+    transform: translateX(260%) skewX(-22deg);
+  }
+}
+
+@keyframes marquee-fluid {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+@keyframes prism-gradient {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+@layer components {
+  .container-page {
+    width: 100%;
+    max-width: 82rem;
+    margin-inline: auto;
+    padding-inline: 1.25rem;
+  }
+
+  .section-space {
+    padding-block: 5.25rem;
+  }
+
+  .type-eyebrow {
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    text-transform: uppercase;
+    letter-spacing: 0.2em;
+    font-weight: 600;
+  }
+
+  /* Apple Liquid Glass Material (macOS Tahoe / visionOS inspired) */
+  .liquid-glass {
+    background: linear-gradient(
+      145deg,
+      rgba(255, 255, 255, 0.78) 0%,
+      rgba(255, 255, 255, 0.48) 52%,
+      rgba(241, 250, 247, 0.62) 100%
+    );
+    backdrop-filter: blur(28px) saturate(195%) brightness(1.03);
+    -webkit-backdrop-filter: blur(28px) saturate(195%) brightness(1.03);
+    border: 1px solid rgba(255, 255, 255, 0.76);
+    box-shadow:
+      inset 0 1.5px 0 rgba(255, 255, 255, 0.96),
+      inset 0 -1px 0 rgba(15, 150, 120, 0.09),
+      inset 1px 0 0 rgba(255, 255, 255, 0.65),
+      0 20px 50px -22px rgba(10, 42, 34, 0.14),
+      0 2px 8px -2px rgba(10, 42, 34, 0.05);
+  }
+
+  /* Soft Frosted Glass Material (毛玻璃) */
+  .frosted-glass {
+    background: rgba(255, 255, 255, 0.56);
+    backdrop-filter: blur(22px) saturate(170%);
+    -webkit-backdrop-filter: blur(22px) saturate(170%);
+    border: 1px solid rgba(255, 255, 255, 0.7);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.88),
+      0 12px 32px -16px rgba(12, 36, 30, 0.1);
+  }
+
+  /* Floating Liquid Glass Pill */
+  .liquid-pill {
+    background: linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.82) 0%,
+      rgba(248, 252, 250, 0.62) 100%
+    );
+    backdrop-filter: blur(24px) saturate(190%);
+    -webkit-backdrop-filter: blur(24px) saturate(190%);
+    border: 1px solid rgba(255, 255, 255, 0.85);
+    box-shadow:
+      inset 0 1.5px 0 rgba(255, 255, 255, 0.95),
+      inset 0 -1px 1px rgba(15, 150, 120, 0.08),
+      0 10px 28px -10px rgba(10, 36, 29, 0.12),
+      0 1px 3px rgba(10, 36, 29, 0.05);
+  }
+
+  /* Inner Recessed Frosted Well */
+  .frosted-well {
+    background: rgba(237, 245, 242, 0.58);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border: 1px solid rgba(12, 42, 34, 0.08);
+    box-shadow:
+      inset 0 1px 2px rgba(10, 36, 29, 0.04),
+      0 1px 0 rgba(255, 255, 255, 0.85);
+  }
+
+  .text-gradient-jade {
+    background: linear-gradient(115deg, #095b48 0%, #109e7e 38%, #1bc49c 65%, #0a6d57 100%);
+    background-size: 220% auto;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    animation: prism-gradient 7s ease-in-out infinite;
+  }
+
+  .caustic-orb-a {
+    animation: caustic-drift-a 16s ease-in-out infinite;
+  }
+
+  .caustic-orb-b {
+    animation: caustic-drift-b 20s ease-in-out infinite;
+  }
+
+  .animate-marquee {
+    animation: marquee-fluid 30s linear infinite;
+  }
+
+  .animate-marquee:hover {
+    animation-play-state: paused;
+  }
+
+  .code-scroll::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  .code-scroll::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  .code-scroll::-webkit-scrollbar-thumb {
+    background: rgba(15, 150, 120, 0.22);
+    border-radius: 9999px;
+  }
+  .code-scroll::-webkit-scrollbar-thumb:hover {
+    background: rgba(15, 150, 120, 0.4);
+  }
+}
+
+@media (min-width: 640px) {
+  .container-page {
+    padding-inline: 2rem;
+  }
+
+  .section-space {
+    padding-block: 7.25rem;
+  }
+}

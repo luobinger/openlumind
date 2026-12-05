@@ -2836,6 +2836,258 @@ fn write_global_memory(text: &str) -> Result<String, String> {
     Ok(path.to_string_lossy().into_owned())
 }
 
+// ── 会话级记忆（~/.openlumind/memory/sessions/）与文件历史（~/.openlumind/file-history/）────
+//
+// 0.14.31 前端通过独立窄命令读写会话记忆与文件变更快照，全部隔离在 `~/.openlumind`
+// 下（绝不触碰 `~/.mrdayone`），并带路径段白名单、0700/0600 权限与体积上限。
+const MAX_SESSION_MEMORY_BYTES: usize = 512 * 1024;
+const MAX_FILE_HISTORY_BYTES: usize = 2 * 1024 * 1024;
+
+fn validate_safe_segment(raw: &str, label: &str, max_len: usize) -> Result<String, String> {
+    let s = raw.trim();
+    if s.is_empty() || s.len() > max_len {
+        return Err(format!("{label} 无效（长度需在 1..={max_len}）"));
+    }
+    if s == "." || s == ".." || s.contains("..") {
+        return Err(format!("{label} 不能包含路径穿越段"));
+    }
+    if !s
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+    {
+        return Err(format!("{label} 包含非法字符"));
+    }
+    Ok(s.to_string())
+}
+
+fn project_memory_slug(project: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let trimmed = project.trim();
+    if trimmed.is_empty() {
+        return "global".to_string();
+    }
+    let hash = Sha256::digest(trimmed.as_bytes());
+    format!("{hash:x}")[..16].to_string()
+}
+
+fn atomic_write_private(path: &std::path::Path, content: &[u8]) -> Result<(), String> {
+    let dir = path
+        .parent()
+        .ok_or_else(|| "无法确定目标目录".to_string())?;
+    std::fs::create_dir_all(dir).map_err(|e| format!("无法创建 {}：{e}", dir.display()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
+    }
+    let tmp = dir.join(format!(
+        ".{}.tmp.{}",
+        path.file_name().and_then(|n| n.to_str()).unwrap_or("file"),
+        uuid::Uuid::new_v4().simple()
+    ));
+    std::fs::write(&tmp, content).map_err(|e| format!("写入失败：{e}"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600))
+            .map_err(|e| format!("无法收紧权限：{e}"))?;
+    }
+    std::fs::rename(&tmp, path).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        format!("无法保存 {}：{e}", path.display())
+    })
+}
+
+fn ensure_private_dir(dir: &std::path::Path) -> Result<std::path::PathBuf, String> {
+    if let Ok(meta) = std::fs::symlink_metadata(dir) {
+        if meta.file_type().is_symlink() {
+            return Err(format!("拒绝使用符号链接目录：{}", dir.display()));
+        }
+        if !meta.is_dir() {
+            return Err(format!("目标路径不是目录：{}", dir.display()));
+        }
+    }
+    std::fs::create_dir_all(dir).map_err(|e| format!("无法创建 {}：{e}", dir.display()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))
+            .map_err(|e| format!("无法收紧目录权限 {}：{e}", dir.display()))?;
+    }
+    Ok(std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf()))
+}
+
+pub(crate) fn project_dir_slug(project: &str) -> Result<String, String> {
+    use sha2::{Digest, Sha256};
+    let trimmed = project.trim().trim_end_matches(|c| c == '/' || c == '\\');
+    if trimmed.is_empty() {
+        return Err("project 路径不能为空".into());
+    }
+    let norm = std::fs::canonicalize(trimmed)
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_else(|_| trimmed.to_string());
+    let norm = norm.trim_end_matches(|c| c == '/' || c == '\\');
+    let hash = format!("{:x}", Sha256::digest(norm.as_bytes()));
+    let hash8 = &hash[..8];
+    let mut prefix = String::with_capacity(norm.len().min(64));
+    for ch in norm.chars() {
+        if prefix.len() >= 64 {
+            break;
+        }
+        if ch.is_ascii_alphanumeric() {
+            prefix.push(ch);
+        } else {
+            prefix.push('-');
+        }
+    }
+    let prefix = prefix.trim_end_matches('-');
+    let slug = if prefix.is_empty() {
+        format!("proj-{hash8}")
+    } else {
+        format!("{prefix}-{hash8}")
+    };
+    validate_safe_segment(&slug, "projectSlug", 128)
+}
+
+/// 个人长期记忆目录（`~/.openlumind/memory`）：供 0.14.31 前端加载 `MEMORY.md` 索引、
+/// 写入 `learned-*.md` 与跨项目事实记忆，绝不触碰 `~/.mrdayone`。
+#[tauri::command]
+pub fn personal_memory_dir() -> Result<String, String> {
+    let base = ensure_private_dir(&app_dir()?)?;
+    let dir = ensure_private_dir(&base.join("memory"))?;
+    Ok(dir
+        .to_string_lossy()
+        .trim_end_matches(|c| c == '/' || c == '\\')
+        .to_string())
+}
+
+/// 项目自动记忆目录（`~/.openlumind/projects/<slug>/memory`）：按规范化项目路径隔离。
+#[tauri::command]
+pub fn auto_memory_dir(project: String) -> Result<String, String> {
+    let slug = project_dir_slug(&project)?;
+    let base = ensure_private_dir(&app_dir()?)?;
+    let proj_dir = ensure_private_dir(&base.join("projects").join(slug))?;
+    let mem_dir = ensure_private_dir(&proj_dir.join("memory"))?;
+    Ok(mem_dir
+        .to_string_lossy()
+        .trim_end_matches(|c| c == '/' || c == '\\')
+        .to_string())
+}
+
+/// 合并导入的旧模型记录到项目自动记忆目录（幂等空操作，绝不读取 `~/.mrdayone`）。
+#[tauri::command]
+pub fn model_records_place_memories(root: String) -> Result<Value, String> {
+    let dir = auto_memory_dir(root)?;
+    Ok(serde_json::json!({
+        "dir": dir,
+        "placed": 0,
+        "skipped": 0,
+    }))
+}
+
+fn session_memory_file(project: &str, session_id: &str) -> Result<std::path::PathBuf, String> {
+    let sid = validate_safe_segment(session_id, "sessionId", 160)?;
+    let slug = project_memory_slug(project);
+    Ok(app_dir()?
+        .join("memory")
+        .join("sessions")
+        .join(slug)
+        .join(format!("{sid}.md")))
+}
+
+#[tauri::command]
+pub fn session_memory_read(project: String, session_id: String) -> Result<Option<String>, String> {
+    let path = session_memory_file(&project, &session_id)?;
+    match std::fs::read_to_string(&path) {
+        Ok(text) => Ok(Some(text)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("读取会话记忆失败：{e}")),
+    }
+}
+
+#[tauri::command]
+pub fn session_memory_write(
+    project: String,
+    session_id: String,
+    markdown: String,
+) -> Result<(), String> {
+    if markdown.len() > MAX_SESSION_MEMORY_BYTES {
+        return Err(format!(
+            "会话记忆过大（{} 字节，上限 {}）",
+            markdown.len(),
+            MAX_SESSION_MEMORY_BYTES
+        ));
+    }
+    let path = session_memory_file(&project, &session_id)?;
+    atomic_write_private(&path, markdown.as_bytes())
+}
+
+#[tauri::command]
+pub fn session_memory_delete(project: String, session_id: String) -> Result<(), String> {
+    let path = session_memory_file(&project, &session_id)?;
+    match std::fs::remove_file(&path) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(format!("删除会话记忆失败：{e}")),
+    }
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::remove_dir(parent);
+    }
+    Ok(())
+}
+
+fn file_history_session_dir(session: &str) -> Result<std::path::PathBuf, String> {
+    let sid = validate_safe_segment(session, "session", 160)?;
+    Ok(app_dir()?.join("file-history").join(sid))
+}
+
+#[tauri::command]
+pub fn file_history_read(session: String, name: String) -> Result<Option<String>, String> {
+    let dir = file_history_session_dir(&session)?;
+    let fname = validate_safe_segment(&name, "name", 200)?;
+    match std::fs::read_to_string(dir.join(fname)) {
+        Ok(text) => Ok(Some(text)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("读取文件历史快照失败：{e}")),
+    }
+}
+
+#[tauri::command]
+pub fn file_history_write(session: String, name: String, content: String) -> Result<(), String> {
+    if content.len() > MAX_FILE_HISTORY_BYTES {
+        return Err(format!(
+            "文件历史快照过大（{} 字节，上限 {}）",
+            content.len(),
+            MAX_FILE_HISTORY_BYTES
+        ));
+    }
+    let dir = file_history_session_dir(&session)?;
+    let fname = validate_safe_segment(&name, "name", 200)?;
+    atomic_write_private(&dir.join(fname), content.as_bytes())
+}
+
+#[tauri::command]
+pub fn file_history_remove(session: String, names: Vec<String>) -> Result<(), String> {
+    let dir = file_history_session_dir(&session)?;
+    if names.is_empty() {
+        match std::fs::remove_dir_all(&dir) {
+            Ok(()) => return Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(format!("清理会话文件历史失败：{e}")),
+        }
+    }
+    for name in names {
+        let fname = validate_safe_segment(&name, "name", 200)?;
+        match std::fs::remove_file(dir.join(fname)) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(format!("删除文件历史快照失败：{e}")),
+        }
+    }
+    let _ = std::fs::remove_dir(&dir);
+    Ok(())
+}
+
 // ── 用户级（跨项目）技能库 ────────────────────────────────────────────────────
 //
 // 技能是**跨项目复用的能力**，唯一的存放处是 `~/.openlumind/skills/<名字>/`。项目里的
@@ -3424,6 +3676,117 @@ mod tests {
         let path = std::env::temp_dir().join("michael-rules-absent/rules.md");
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
         assert_eq!(read_capped(&path).unwrap_or_default(), "");
+    }
+
+    #[test]
+    fn session_memory_and_file_history_roundtrip_and_reject_traversal() {
+        let mut env = EnvGuard::serial();
+        let home = std::env::temp_dir().join(format!("openlumind-mem-hist-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&home).unwrap();
+        env.put("HOME", Some(home.to_str().unwrap()));
+
+        // session_memory: missing -> None, write -> read -> delete -> None
+        assert_eq!(
+            session_memory_read("/repo/demo".into(), "sess-1".into()).unwrap(),
+            None
+        );
+        session_memory_write("/repo/demo".into(), "sess-1".into(), "# 记忆\n- 偏好中文".into()).unwrap();
+        assert_eq!(
+            session_memory_read("/repo/demo".into(), "sess-1".into()).unwrap().as_deref(),
+            Some("# 记忆\n- 偏好中文")
+        );
+        // 严格隔离在 ~/.openlumind 下，绝不创建 ~/.mrdayone
+        assert!(home.join(".openlumind/memory/sessions").is_dir());
+        assert!(!home.join(".mrdayone").exists());
+        // 拒绝路径穿越
+        assert!(session_memory_write("/repo/demo".into(), "../escape".into(), "x".into()).is_err());
+        assert!(session_memory_read("/repo/demo".into(), "a/b".into()).is_err());
+        // 删除幂等
+        session_memory_delete("/repo/demo".into(), "sess-1".into()).unwrap();
+        session_memory_delete("/repo/demo".into(), "sess-1".into()).unwrap();
+        assert_eq!(
+            session_memory_read("/repo/demo".into(), "sess-1".into()).unwrap(),
+            None
+        );
+
+        // file_history: missing -> None, write -> read -> remove single -> remove all (empty names)
+        assert_eq!(file_history_read("sess-1".into(), "snap-1.txt".into()).unwrap(), None);
+        file_history_write("sess-1".into(), "snap-1.txt".into(), "v1".into()).unwrap();
+        file_history_write("sess-1".into(), "snap-2.txt".into(), "v2".into()).unwrap();
+        assert_eq!(
+            file_history_read("sess-1".into(), "snap-1.txt".into()).unwrap().as_deref(),
+            Some("v1")
+        );
+        assert!(file_history_write("sess-1".into(), "../evil".into(), "x".into()).is_err());
+        file_history_remove("sess-1".into(), vec!["snap-1.txt".into()]).unwrap();
+        assert_eq!(file_history_read("sess-1".into(), "snap-1.txt".into()).unwrap(), None);
+        assert_eq!(
+            file_history_read("sess-1".into(), "snap-2.txt".into()).unwrap().as_deref(),
+            Some("v2")
+        );
+        // names 为空时清整个会话目录（deleteSessions 调用约定）
+        file_history_remove("sess-1".into(), vec![]).unwrap();
+        assert_eq!(file_history_read("sess-1".into(), "snap-2.txt".into()).unwrap(), None);
+        assert!(!home.join(".openlumind/file-history/sess-1").exists());
+
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn personal_and_auto_memory_dirs_are_isolated_and_private() {
+        let mut env = EnvGuard::serial();
+        let home = std::env::temp_dir().join(format!("openlumind-automem-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&home).unwrap();
+        env.put("HOME", Some(home.to_str().unwrap()));
+
+        let personal = personal_memory_dir().expect("personal_memory_dir");
+        let p_path = std::path::PathBuf::from(&personal);
+        assert!(p_path.is_dir());
+        assert!(p_path.ends_with(".openlumind/memory"));
+        assert!(!home.join(".mrdayone").exists());
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&p_path).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o700, "个人记忆目录必须是 0700");
+        }
+
+        let proj_a = home.join("work/alpha");
+        let proj_b = home.join("work/beta");
+        std::fs::create_dir_all(&proj_a).unwrap();
+        std::fs::create_dir_all(&proj_b).unwrap();
+
+        let dir_a1 = auto_memory_dir(proj_a.to_string_lossy().into_owned()).expect("auto_memory_dir a1");
+        let dir_a2 = auto_memory_dir(format!("{}/", proj_a.display())).expect("auto_memory_dir a2");
+        let dir_b = auto_memory_dir(proj_b.to_string_lossy().into_owned()).expect("auto_memory_dir b");
+        assert_eq!(dir_a1, dir_a2, "尾斜杠差异必须映射到同一项目记忆目录");
+        assert_ne!(dir_a1, dir_b, "不同项目必须隔离在不同 slug 目录");
+        assert!(std::path::Path::new(&dir_a1).is_dir());
+        assert!(dir_a1.contains("/.openlumind/projects/") && dir_a1.ends_with("/memory"));
+        assert!(auto_memory_dir("   ".into()).is_err(), "空项目路径必须拒绝");
+
+        let placed = model_records_place_memories(proj_a.to_string_lossy().into_owned())
+            .expect("model_records_place_memories");
+        assert_eq!(placed["dir"].as_str(), Some(dir_a1.as_str()));
+        assert_eq!(placed["placed"].as_u64(), Some(0));
+        assert!(model_records_place_memories("".into()).is_err());
+
+        // 符号链接目录必须被拒
+        #[cfg(unix)]
+        {
+            let evil_home = std::env::temp_dir().join(format!("openlumind-symmem-{}", uuid::Uuid::new_v4()));
+            let outside = std::env::temp_dir().join(format!("openlumind-outside-{}", uuid::Uuid::new_v4()));
+            std::fs::create_dir_all(evil_home.join(".openlumind")).unwrap();
+            std::fs::create_dir_all(&outside).unwrap();
+            std::os::unix::fs::symlink(&outside, evil_home.join(".openlumind/memory")).unwrap();
+            env.put("HOME", Some(evil_home.to_str().unwrap()));
+            assert!(personal_memory_dir().is_err(), "符号链接记忆目录必须拒绝");
+            let _ = std::fs::remove_dir_all(&evil_home);
+            let _ = std::fs::remove_dir_all(&outside);
+        }
+
+        let _ = std::fs::remove_dir_all(&home);
     }
 
     #[test]
@@ -4075,7 +4438,7 @@ mod tests {
         assert_eq!(discovery.resource_templates.len(), 1);
         assert_eq!(discovery.prompts.len(), 1);
         assert!(discovery.capabilities.get("resources").is_some());
-        assert_eq!(discovery.server_info["name"], "michael-ide-test-fixture");
+        assert_eq!(discovery.server_info["name"], "lumind-ide-test-fixture");
 
         let result = mcp_call_full(
             session_name.clone(),

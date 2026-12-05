@@ -47,7 +47,13 @@ verify_bundle() {
       "$host" --check-extension
     fi
     codesign --verify --strict "$bundle/Contents/MacOS/automation-server"
-    say "binary sha256: $(shasum -a 256 "$bundle/Contents/MacOS/michael-ide" | cut -d' ' -f1)"
+    local main_bin="$bundle/Contents/MacOS/lumind-ide"
+    if [ ! -x "$main_bin" ] && [ -x "$bundle/Contents/MacOS/michael-ide" ]; then
+      main_bin="$bundle/Contents/MacOS/michael-ide"
+      say "note: verifying pre-rename binary name ($(basename "$main_bin"))"
+    fi
+    [ -x "$main_bin" ] || { say "main binary lumind-ide is missing"; exit 5; }
+    say "binary sha256: $(shasum -a 256 "$main_bin" | cut -d' ' -f1)"
 }
 
 case "${1:-verify}" in
@@ -102,7 +108,7 @@ case "${1:-verify}" in
       unset CARGO_BUILD_TARGET
       CI=true CARGO_TARGET_DIR="$APP_DIR/target" APPLE_SIGNING_IDENTITY="$EXPECT_AUTHORITY" \
         pnpm tauri build --config src-tauri/tauri.browser-bridge.conf.json --bundles "$BUNDLES" -- --locked )
-    for exe in michael-ide openlumind-brain automation-server openlumind-browser-host; do
+    for exe in lumind-ide openlumind-brain automation-server openlumind-browser-host; do
       [ "$(lipo -archs "$BUNDLE/Contents/MacOS/$exe")" = arm64 ] || { say "$exe is not arm64"; exit 5; }
     done
     verify_bundle "$BUNDLE"
@@ -138,15 +144,26 @@ case "${1:-verify}" in
   install)
     [ -d "$BUNDLE" ] || { say "no bundle at $BUNDLE (run: $0 build)"; exit 2; }
     verify_bundle "$BUNDLE"
+    STAGE="$DEST.new"
+    rm -rf "$STAGE"
+    say "staging -> $STAGE"
+    ditto "$BUNDLE" "$STAGE"
+    xattr -dr com.apple.quarantine "$STAGE" 2>/dev/null || true
+    verify_bundle "$STAGE"
+    BAK="$DEST.bak-$(date +%Y%m%d-%H%M%S)"
     if [ -d "$DEST" ]; then
-      BAK="$DEST.bak-$(date +%Y%m%d-%H%M%S)"
-      say "backup -> $BAK"
-      cp -R "$DEST" "$BAK"
+      say "swapping $DEST -> $BAK and $STAGE -> $DEST"
+      mv "$DEST" "$BAK"
+      if ! mv "$STAGE" "$DEST"; then
+        say "ERROR: swap failed, restoring $BAK -> $DEST" >&2
+        mv "$BAK" "$DEST" || true
+        rm -rf "$STAGE" || true
+        exit 1
+      fi
+    else
+      say "installing -> $DEST"
+      mv "$STAGE" "$DEST"
     fi
-    say "installing -> $DEST"
-    rm -rf "$DEST"
-    cp -R "$BUNDLE" "$DEST"
-    xattr -dr com.apple.quarantine "$DEST" 2>/dev/null || true
     "$0" verify
     "$DEST/Contents/MacOS/openlumind-browser-host" --register
     # install 刚生成一份备份作为回滚点；clean 默认保留最新一份，正好留它，
@@ -163,13 +180,33 @@ case "${1:-verify}" in
     ;;
 
   rollback)
-    BAK="$(ls -dt "$DEST".bak-* 2>/dev/null | head -1 || true)"
+    APPS_DIR="$(dirname "$DEST")"
+    BAK="$(find "$APPS_DIR" -maxdepth 1 -type d -name "$(basename "$DEST").bak-*" 2>/dev/null | sort | tail -n 1 || true)"
     [ -n "$BAK" ] || { say "no backup found"; exit 2; }
-    say "rolling back to $BAK"
-    rm -rf "$DEST"
-    cp -R "$BAK" "$DEST"
+    STAGE="$DEST.new"
+    rm -rf "$STAGE"
+    say "staging rollback from $BAK -> $STAGE"
+    ditto "$BAK" "$STAGE"
+    xattr -dr com.apple.quarantine "$STAGE" 2>/dev/null || true
     # 旧包没有本次新增的侧车；回滚仍验证原身份及签名，不要求新版本文件。
+    verify_bundle "$STAGE" 1
+    if [ -d "$DEST" ]; then
+      PREV="$DEST.pre-rollback-$(date +%Y%m%d-%H%M%S)"
+      mv "$DEST" "$PREV"
+      if ! mv "$STAGE" "$DEST"; then
+        say "ERROR: rollback swap failed, restoring $PREV -> $DEST" >&2
+        mv "$PREV" "$DEST" || true
+        rm -rf "$STAGE" || true
+        exit 1
+      fi
+      rm -rf "$PREV" || true
+    else
+      mv "$STAGE" "$DEST"
+    fi
     OPENLUMIND_VERIFY_LEGACY=1 "$0" verify
+    if [ -x "$DEST/Contents/MacOS/openlumind-browser-host" ]; then
+      "$DEST/Contents/MacOS/openlumind-browser-host" --register
+    fi
     ;;
 
   *)
