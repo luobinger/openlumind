@@ -45,3 +45,9 @@
 
 - 正式安装路径：`~/Applications/OpenLumind.app`（`bundle id: ai.openlumind`，签名 `Lumind Local Signing`），随包资源 `{bundled_skills:89, files:1516, knowledge_chunks:2046, resource_version:44514b5e…, tools:144, tools_v2:142}`，浏览器桥协议回归 3/3 通过。
 - 回滚点：`~/Applications/OpenLumind.app.bak-20261205-091914`。
+
+## 四、追加：WKWebView `localStorage` 分级配额护栏升级（`ol_chat_storage.js`）
+
+- **现象**：长纯文本对话累积使 `michael-ide.chat-sessions`（2.49 MB）+ `michael-ide.chat-sessions.closed`（2.24 MB）逼近 WKWebView 5 MiB 上限，仅剥离 base64 大图仍触发 `QuotaExceededError` 并弹出「浏览器本地存储已满」。
+- **升级**：`product/release/frontend/ol_chat_storage.js` 新增三级降级（1. 剥离超长 base64 截图；2. 写活跃会话触顶时先释出已落 SQLite 主库的 `chat-sessions.closed` 镜像；3. 剥离非活跃/已关闭会话的 `memory`/`fileHistory`/`ctxFloor` 派生缓存或按时间裁剪并修正 `activeIdx`）；`test_chat_storage.mjs` 扩充至 5/5 全过。
+- **重打包与装包**：`install_app.sh build && install && verify` 通过，新主二进制 `lumind-ide` SHA-256 `799295aedce7afcb27514422f34d462309a27c16029147b90492179a5b480828`（`799295ae…`），回滚点 `OpenLumind.app.bak-20261205-093214`。

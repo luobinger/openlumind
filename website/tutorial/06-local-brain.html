@@ -1,0 +1,459 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>第 06 章 构建本地大脑 · OpenLumind 交互课堂</title>
+  <meta name="description" content="OpenLumind 的提示词图：系统提示词的装配、按需指南、模型家族注记、BM25 知识库与技能清单。">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/course.css">
+</head>
+<body data-chapter="06">
+<a class="skip" href="#main">跳到正文</a>
+<header id="topbar"></header>
+
+<div class="layout">
+  <aside id="sidebar" class="sidebar" aria-label="课程导航"></aside>
+
+  <main id="main">
+    <header class="hero">
+      <div>
+        <p class="eyebrow">第 06 章 · 本地大脑</p>
+        <h1>提示词不是一段话，<br><span>是一张按需展开的图</span></h1>
+        <p class="lede">
+          模型每一轮看到的“系统提示词”，是网关在请求进门之后现装配的：先给最小的一套核心，等模型真的动手了，再把对应的指南递过去。
+          这一章读的是 brain.prepare() 背后的那张图，以及挂在它上面的知识库和技能。
+        </p>
+        <div class="hero-meta">
+          <span class="pill">约 50 分钟</span>
+          <span class="pill calc">4 个浏览器内计算</span>
+          <span class="pill sim">1 个规则演示</span>
+          <span class="pill real">1 个真实环境实验</span>
+        </div>
+      </div>
+      <div class="cover" data-cover="graph" aria-hidden="true"></div>
+    </header>
+
+    <div class="objectives">
+      <section class="panel pad" aria-labelledby="goal-title">
+        <h4 id="goal-title">学完这一章，你能够</h4>
+        <ul>
+          <li>说清提示词图的三个位置——头部、尾部、可拉取——各自在什么时候进入对话。</li>
+          <li>对着模式、语义标志和模型家族，推出这一轮 system 里有哪些模块、大约多长。</li>
+          <li>解释 BM25 怎样给知识片段打分，以及为什么知识块要放在对话尾部而不是头部。</li>
+          <li>区分技能清单与技能正文，知道 <code>read_skill</code> 背后发生了什么。</li>
+        </ul>
+      </section>
+      <section class="panel pad prereq" aria-labelledby="pre-title">
+        <h4 id="pre-title">开始之前</h4>
+        <p>第 05 章讲过 <code>brain.prepare()</code> 的工具部分。这一章接着讲它的另一半。真实环境实验沿用源码网关环境，<strong>不需要模型</strong>。</p>
+        <p>本章代码与行号以提交 1dcc582 为准，主要文件是 <code>product/local_brain_gateway/brain.py</code>、<code>prompt_graph_v3.py</code>、<code>knowledge.py</code>，以及数据文件 <code>product/server/prompts/prompt_graph.json</code>。</p>
+      </section>
+    </div>
+
+    <!-- 01 -->
+    <section class="section" id="graph" data-title="提示词图的三个位置">
+      <div class="section-head">
+        <span class="section-no">01</span>
+        <div>
+          <h2>先给核心，用到再给其余</h2>
+          <p>全部提示词文本加起来十几万字符，不可能每轮都塞给模型。项目的做法是把它们拆成模块，按条件投放。</p>
+        </div>
+      </div>
+
+      <figure class="figure is-card">
+        <div class="figure-body" id="prepareFig"></div>
+        <figcaption class="figure-cap">
+          <p class="figure-title">图 6-1 · brain.prepare() 的七道工序</p>
+          请求进门后依次经过这几步。点击任一工序查看说明。
+        </figcaption>
+      </figure>
+      <div id="prepareDetail" class="callout" aria-live="polite"></div>
+
+      <figure class="figure is-card">
+        <div class="figure-body" id="graphFig"></div>
+        <figcaption class="figure-cap">
+          <p class="figure-title">图 6-2 · 三个位置</p>
+          上排是每一轮都在的 system 头部；下排是对话进行中才追加的内容。点击任一节点查看说明。
+        </figcaption>
+      </figure>
+      <div id="graphDetail" class="callout" aria-live="polite"></div>
+
+      <div class="grid3">
+        <div class="concept tone-blue"><h3>头部 · head</h3><p>进入 system 提示词。5 个核心模块（或某个模式的专属列表）打底，再加上被标志选中的模块。条件看的是<strong>模式</strong>和<strong>语义标志</strong>。</p></div>
+        <div class="concept tone-amber"><h3>尾部 · tail</h3><p>对话进行中，模型<strong>第一次</strong>做出匹配的工具调用之后，作为一条独立的 user 消息插在工具结果后面。每次会话每个模块只给一次。</p></div>
+        <div class="concept tone-violet"><h3>可拉取 · pull</h3><p>不主动给。模型调用 <code>load_guide</code> 报出 id，才把整份模块递过去。27 个模块可以这样取。</p></div>
+      </div>
+    </section>
+
+    <!-- 02 -->
+    <section class="section" id="head" data-title="系统提示词的装配">
+      <div class="section-head">
+        <span class="section-no">02</span>
+        <div>
+          <h2>一张表决定谁进头部</h2>
+          <p><code>head_modules()</code> 只有 20 行：按图里的顺序扫一遍模块，四个条件全过才收。</p>
+        </div>
+      </div>
+
+      <div id="codeHead"></div>
+      <div id="codeBuild"></div>
+
+      <div class="lab">
+        <div class="lab-head">
+          <span class="lab-title"><span class="idx">1</span>系统提示词装配器</span>
+          <span class="spacer"></span>
+          <span class="pill calc">浏览器内实际计算 · 数据取自真实的 prompt_graph.json</span>
+        </div>
+        <div class="lab-body">
+          <p class="muted" style="font-size:13.5px">
+            下面是 <code>head_modules()</code> 与 <code>build_system()</code> 的逐行移植。选好模式、标志和模型，右边列出这一轮 system 里的全部模块，
+            字符数取自真实的提示词文件。
+          </p>
+          <div class="grid2">
+            <div class="stack">
+              <div class="segmented" role="group" aria-label="模式">
+                <button type="button" data-hmode="agent" aria-pressed="true">agent</button>
+                <button type="button" data-hmode="chat" aria-pressed="false">chat</button>
+                <button type="button" data-hmode="plan" aria-pressed="false">plan</button>
+                <button type="button" data-hmode="explorer" aria-pressed="false">explorer</button>
+                <button type="button" data-hmode="reviewer" aria-pressed="false">reviewer</button>
+              </div>
+              <div class="field-label" style="margin-top:12px">语义标志（点选）</div>
+              <div class="chips" id="flagChips"></div>
+              <label class="field-label" style="margin-top:14px">请求体里的 model
+                <select id="headModel" class="text-input" style="width:100%">
+                  <option value="fake-echo">fake-echo（认不出版商）</option>
+                  <option value="deepseek-chat">deepseek-chat</option>
+                  <option value="glm-4.6">glm-4.6</option>
+                  <option value="grok-4">grok-4</option>
+                  <option value="gpt-5">gpt-5</option>
+                  <option value="claude-sonnet-4-5">claude-sonnet-4-5</option>
+                  <option value="qwen3-max">qwen3-max</option>
+                  <option value="kimi-k2">kimi-k2</option>
+                </select>
+              </label>
+              <label class="field-label">环境变量 MICHAEL_UI_GUIDE
+                <select id="headUi" class="text-input" style="width:100%">
+                  <option value="">（未设置）</option>
+                  <option value="0">0 · 去掉所有 design* 标志</option>
+                  <option value="always">always · 强制加上 design</option>
+                </select>
+              </label>
+            </div>
+            <div>
+              <div class="module-stack" id="headStack"></div>
+              <p class="status-line" id="headTotal" role="status"></p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 03 -->
+    <section class="section" id="tail" data-title="按需指南：第一次用到才给">
+      <div class="section-head">
+        <span class="section-no">03</span>
+        <div>
+          <h2>模型动手了，再把手册递过去</h2>
+          <p>尾部模块不预先给。模型第一次调用匹配的工具，网关才在工具结果后面插一条“编排提示”。</p>
+        </div>
+      </div>
+
+      <p>
+        匹配规则有三类：<strong>工具名</strong>（<code>git_*</code>、<code>web_search</code> 等，支持 <code>前缀*</code>）、
+        <strong>文件路径</strong>（比如 <code>*.tsx</code>、<code>*.css</code>，取的是调用参数里的 path 类字段）和
+        <strong>命令子串</strong>（只对 <code>run_cmd</code> / <code>run_in_terminal</code> 的 command 生效）。
+        这条消息带着固定前缀 <code>〔系统编排提示——这不是用户发言，用户看不到…〕</code>，客户端把它当作内部消息，不显示给用户。
+      </p>
+
+      <div class="lab">
+        <div class="lab-head">
+          <span class="lab-title"><span class="idx">2</span>按需指南投放模拟</span>
+          <span class="spacer"></span>
+          <span class="pill sim">模拟演示 · plan_tail() 的规则移植</span>
+        </div>
+        <div class="lab-body">
+          <p class="muted" style="font-size:13.5px">
+            选一个场景：模型刚发出一条带工具调用的 assistant 消息。看哪些指南会被追加，以及它们为什么被选中。
+          </p>
+          <label class="field-label">模型这一轮的调用
+            <select id="tailCase" class="text-input" style="max-width:640px;width:100%">
+              <option value="scaffold">run_cmd：npm create vite@latest my-app</option>
+              <option value="tsx">write_file：src/App.tsx（带有 design 标志）</option>
+              <option value="tsx_plain">write_file：src/App.tsx（没有 design 标志）</option>
+              <option value="search">web_search：query = "tauri ipc permission"</option>
+              <option value="git">git_commit：message = "feat: …"</option>
+              <option value="subagent">run_subagent：role = "reviewer"</option>
+              <option value="pull">load_guide：id = "git"</option>
+              <option value="read">read_file：path = README.md</option>
+            </select>
+          </label>
+          <label class="field-label" style="margin-top:10px">模式
+            <select id="tailMode" class="text-input" style="max-width:360px;width:100%">
+              <option value="agent">agent</option>
+              <option value="plan">plan</option>
+            </select>
+          </label>
+          <div class="grid2" style="margin-top:14px">
+            <div>
+              <div class="field-label">判定过程</div>
+              <div class="log-box" id="tailLog" style="min-height:220px"></div>
+            </div>
+            <div class="stack" id="tailOut"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 04 -->
+    <section class="section" id="family" data-title="同一张图，不同的模型">
+      <div class="section-head">
+        <span class="section-no">04</span>
+        <div>
+          <h2>认出版商，附一页注记</h2>
+          <p>不同模型各有脾气。装配时按 <code>model</code> 字段的名字猜出版商，给 system 追加一份注记。</p>
+        </div>
+      </div>
+
+      <p>
+        <code>prompt_family()</code> 是一串子串匹配：<code>claude / opus / sonnet / haiku</code> 认作 claude，然后依次是 deepseek、glm、grok、gemini、kimi、qwen，
+        最后是 <code>gpt / codex / o1- / o3- / o4-</code> 认作 openai；都不中返回 None。认出版商之后有两处可以用：
+        一是 <code>模块名@家族.txt</code> 的变体文件（提交 1dcc582 里一个都没有），二是 <code>model_notes@家族.txt</code> 的注记，目前有 5 份
+        （deepseek、glm、grok、openai、qwen）。chat 模式不追加注记。
+      </p>
+
+      <div class="source-list">
+        <div class="source-row"><span class="n">fake-echo</span><div><strong>35,898 字符</strong>认不出版商，没有注记。<span class="muted">实际输出</span></div></div>
+        <div class="source-row"><span class="n">claude-sonnet-4-5</span><div><strong>35,898 字符</strong>认出 claude，但仓库里没有 <code>model_notes@claude.txt</code>，所以长度不变。<span class="muted">实际输出</span></div></div>
+        <div class="source-row"><span class="n">gpt-5</span><div><strong>36,685 字符</strong>多出 785 个字符的换行与 <code>model_notes@openai.txt</code>。<span class="muted">实际输出</span></div></div>
+        <div class="source-row"><span class="n">deepseek-chat</span><div><strong>37,043 字符</strong>多出 1,143 个字符，来自 <code>model_notes@deepseek.txt</code>。<span class="muted">实际输出</span></div></div>
+      </div>
+
+      <div class="callout warn">
+        <strong class="title">按名字猜，就会猜错</strong>
+        <p>中转站常常给模型改名。一个叫 <code>my-gpt</code> 的条目会被认成 openai，而 <code>grok/grok-4.7@500k</code> 里的 <code>@500k</code> 不影响匹配。
+        这套规则的假设是：条目名字里保留了版商的字样。</p>
+      </div>
+    </section>
+
+    <!-- 05 -->
+    <section class="section" id="knowledge" data-title="知识库：BM25 检索">
+      <div class="section-head">
+        <span class="section-no">05</span>
+        <div>
+          <h2>两万行也只是一个倒排表</h2>
+          <p>知识库是一堆 Markdown 文件。没有向量，没有嵌入模型，只有一个 60 行的 BM25。</p>
+        </div>
+      </div>
+
+      <div class="source-list">
+        <div class="source-row"><span class="n">切块</span><div><strong>按行首的 <code>## </code> 切</strong>每个文件先切出标题块，再按二级标题切段，不设长度上限。提交 1dcc582 的语料共 2,046 段、26 个领域（领域 = 一级目录名）。</div></div>
+        <div class="source-row"><span class="n">分词</span><div><strong>英文按词，中文按重叠二元组</strong>小写化后取 <code>[a-z0-9_]+</code>，每一段连续汉字切成两两相邻的二元组：“所有权” → 所有、有权。</div></div>
+        <div class="source-row"><span class="n">打分</span><div><strong>BM25，K1 = 1.5，b = 0.75</strong>idf 用 <code>ln(1 + (N − df + 0.5) / (df + 0.5))</code>，对短文档和稀有词各有一层加权。</div></div>
+        <div class="source-row"><span class="n">注入</span><div><strong>最多 2 段（指定领域 4 段），相关度 ≥ 3.0</strong>查询截到 1,200 字符；只在 agent、plan、reviewer 三种模式注入；<code>AUTO_KNOWLEDGE=0</code> 可以关掉。</div></div>
+        <div class="source-row"><span class="n">排除</span><div><strong>产品手册与模板目录不自动注入</strong>michael-design、mrdayone、office-excel、office-ppt、office-word 只有显式指定领域时才返回。</div></div>
+      </div>
+
+      <div id="codeBm25"></div>
+
+      <div class="lab">
+        <div class="lab-head">
+          <span class="lab-title"><span class="idx">3</span>迷你 BM25</span>
+          <span class="spacer"></span>
+          <span class="pill calc">浏览器内实际计算 · 公式相同，语料是 11 段真实片段</span>
+        </div>
+        <div class="lab-body">
+          <p class="muted" style="font-size:13.5px">
+            语料是从真实知识库里取的 11 段（各截前 360 个字符），所以分数的绝对值与网关不同；公式、分词和中文术语扩展（zh_terms.json）完全一样。试着输入一句中文，看它被扩展成了哪些英文词项。
+          </p>
+          <div class="grid2" style="gap:10px">
+            <label class="field-label">查询
+              <input id="bmQuery" class="text-input" type="text" style="width:100%" value="authentication vs authorization IDOR" spellcheck="false">
+            </label>
+            <label class="field-label">限定领域
+              <select id="bmDomain" class="text-input" style="width:100%"></select>
+            </label>
+          </div>
+          <div class="grid2" style="margin-top:12px">
+            <div>
+              <div class="field-label">查询的分词结果</div>
+              <div class="log-box" id="bmTokens" style="min-height:120px"></div>
+            </div>
+            <div>
+              <div class="field-label">判定</div>
+              <div id="bmState" class="stack"></div>
+            </div>
+          </div>
+          <div class="field-label" style="margin-top:14px">各段的得分</div>
+          <div class="log-box" id="bmRows"></div>
+        </div>
+      </div>
+
+      <div id="codeInject"></div>
+    </section>
+
+    <!-- 06 -->
+    <section class="section" id="cache" data-title="为什么放在尾部">
+      <div class="section-head">
+        <span class="section-no">06</span>
+        <div>
+          <h2>动一个字，整段缓存作废</h2>
+          <p>第 01 章算过一笔账：前缀缓存能省掉 99% 的输入。前提是前缀一个字节都不变。</p>
+        </div>
+      </div>
+
+      <p>
+        知识块每轮都不一样——它跟着用户最新一句话变。以前把它拼进 system，结果是用户每发一句新话，<code>messages[0]</code> 就逐字节变化，
+        整段历史对话的缓存全部失效。改到尾部注入之后，system 和它之前的所有消息跨轮稳定；同一轮里的多次工具循环，位置也完全不变。
+      </p>
+
+      <div class="lab">
+        <div class="lab-head">
+          <span class="lab-title"><span class="idx">4</span>前缀稳定性检查</span>
+          <span class="spacer"></span>
+          <span class="pill calc">浏览器内实际计算</span>
+        </div>
+        <div class="lab-body">
+          <p class="muted" style="font-size:13.5px">
+            绿色表示两份请求里逐字节相同的消息（缓存可以复用），红色从第一处不同开始。切换注入位置，比较两次请求。
+          </p>
+          <div class="grid2" style="gap:10px">
+            <label class="field-label">注入位置
+              <select id="pxWhere" class="text-input" style="width:100%">
+                <option value="head">拼进 system 头部（旧做法）</option>
+                <option value="tail" selected>插在最新一条真实用户消息之前（现在）</option>
+              </select>
+            </label>
+            <label class="field-label">比较哪两次请求
+              <select id="pxPair" class="text-input" style="width:100%">
+                <option value="turn">第 2 轮 → 第 3 轮（跨轮）</option>
+                <option value="loop">第 3 轮 → 同一轮的工具循环之后</option>
+              </select>
+            </label>
+          </div>
+          <div class="grid2" style="margin-top:14px">
+            <div>
+              <div class="field-label">前一次请求</div>
+              <div class="module-stack" id="pxA"></div>
+            </div>
+            <div>
+              <div class="field-label">后一次请求</div>
+              <div class="module-stack" id="pxB"></div>
+            </div>
+          </div>
+          <div id="pxResult" class="state-box" role="status" style="margin-top:16px"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 07 -->
+    <section class="section" id="skills" data-title="技能：清单与正文分开">
+      <div class="section-head">
+        <span class="section-no">07</span>
+        <div>
+          <h2>89 条技能，每条只占一行</h2>
+          <p>技能是一份份 Markdown 写的操作手册。清单常驻 system，正文要模型自己开口要。</p>
+        </div>
+      </div>
+
+      <div class="source-list">
+        <div class="source-row"><span class="n">清单</span><div><strong><code>--- available skills (name: description) ---</code></strong>每条一行 <code>- 名字: 描述</code>，描述压成单行并截到 400 个字符。清单后面紧跟一句强约束：命中就必须先调 <code>read_skill</code>，不许凭一行摘要作答。</div></div>
+        <div class="source-row"><span class="n">正文</span><div><strong><code>GET /api/skills/{name}</code></strong>89 条内置技能的正文封在网关的安装包里，客户端本地找不到时来问网关。只按名字精确匹配，不做模糊匹配——名字来自清单，写错就该报错。</div></div>
+        <div class="source-row"><span class="n">边界</span><div><strong>解析后的路径必须落在技能根目录内</strong>否则 403“非法的技能路径”。路径参数不带 <code>:path</code>，所以带斜杠的请求根本匹配不到这条路由，会落到兜底的 404。</div></div>
+        <div class="source-row"><span class="n">限额</span><div><strong>名字 ≤ 80，描述 ≤ 400，allowedTools ≤ 32</strong>超出上限的条目会被丢掉。三个数都在 local_skills.py 里。</div></div>
+      </div>
+
+      <div class="lab">
+        <div class="lab-head">
+          <span class="lab-title"><span class="idx">5</span>技能目录</span>
+          <span class="spacer"></span>
+          <span class="pill calc">浏览器内实际计算 · 提交 1dcc582 的 89 条内置技能</span>
+        </div>
+        <div class="lab-body">
+          <label class="field-label">搜索技能
+            <input id="skillQuery" class="text-input" type="search" style="width:100%;max-width:520px" placeholder="例如：git、pdf、docx、playwright……">
+          </label>
+          <p class="status-line" id="skillStat" role="status"></p>
+          <div class="grid2" id="skillList"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 08 -->
+    <section class="section" id="real" data-title="真实环境实验：知识检索与装配结果">
+      <div class="section-head">
+        <span class="section-no">08</span>
+        <div>
+          <h2>亲手查一次知识库</h2>
+          <p>同一个装配接口，这次看的是提示词的长度和消息里多出来的那一条。</p>
+        </div>
+      </div>
+      <div id="realLab6"></div>
+    </section>
+
+    <!-- 09 -->
+    <section class="section" id="exercise" data-title="检验你的理解">
+      <div class="section-head">
+        <span class="section-no">09</span>
+        <div>
+          <h2>检验你的理解</h2>
+          <p>先猜，再点开看解释。</p>
+        </div>
+      </div>
+      <div id="predict6"></div>
+      <div id="quiz6"></div>
+      <div id="diag6"></div>
+    </section>
+
+    <!-- 10 -->
+    <section class="section" id="reference" data-title="术语与源码导读">
+      <div class="section-head">
+        <span class="section-no">10</span>
+        <div>
+          <h2>术语与源码导读</h2>
+          <p>想继续深入，按这个顺序读。</p>
+        </div>
+      </div>
+      <div class="source-list">
+        <div class="source-row"><span class="n">①</span><div><strong>提示词图的数据</strong><code>product/server/prompts/prompt_graph.json（28 个模块）；同目录下的 .txt 是模块正文</code></div></div>
+        <div class="source-row"><span class="n">②</span><div><strong>图的引擎</strong><code>product/local_brain_gateway/prompt_graph_v3.py → validate()（68）、head_modules()（104）、_tail_matches()（170）、plan_tail()（224）、build_system()（394）、compose_tail_message()（431）</code></div></div>
+        <div class="source-row"><span class="n">③</span><div><strong>装配的入口</strong><code>brain.py → prepare()（950）、build_system_v3()（133）、apply_tail_v3()（143）、skills_catalog_block()（335）、_inject_knowledge_tail()（468）</code></div></div>
+        <div class="source-row"><span class="n">④</span><div><strong>知识库</strong><code>product/local_brain_gateway/knowledge.py → _chunks()（38）、tokenize()（53）、KnowledgeIndex（60）、block_for()（99）</code></div></div>
+        <div class="source-row"><span class="n">⑤</span><div><strong>技能</strong><code>product/local_brain_gateway/local_skills.py；gateway.py → /api/skills/{name}（375）</code></div></div>
+        <div class="source-row"><span class="n">⑥</span><div><strong>云端的对应实现</strong><code>product/server/src/prompt_modules.rs 与 prompts.rs：Python 这份是它们的移植，头部与尾部的语义 1:1 对应。</code></div></div>
+      </div>
+
+      <h3 style="margin-top:30px">本章术语</h3>
+      <label class="field-label" for="termSearch">搜索术语</label>
+      <input class="search-field" id="termSearch" type="search" placeholder="例如：提示词图、按需指南、BM25、二元组……">
+      <div class="glossary" id="glossaryMount"></div>
+      <p class="status-line" id="termCount" role="status"></p>
+    </section>
+
+    <div class="chapter-end">
+      <div>
+        <h3>这一章的三个判断</h3>
+        <p>这个模块该进头部、尾部，还是只能拉取？它是被哪个条件选中的？它出现的位置会不会打断缓存？能对着 <code>prompt_graph.json</code> 和 <code>prepare()</code> 回答这三个问题，本地大脑这一层就吃透了。</p>
+      </div>
+      <button class="btn" id="markDone" type="button" aria-pressed="false">标记本章已学完</button>
+    </div>
+    <p class="status-line" id="progressStatus" role="status"></p>
+    <nav class="pager" id="pager" aria-label="上一章与下一章"></nav>
+    <footer class="page-foot">
+      OpenLumind 交互课堂 · 内容基线 1dcc582 · 本章的真实环境实验不调用任何模型。
+    </footer>
+  </main>
+</div>
+
+<script src="assets/course-data.js"></script>
+<script src="assets/fig.js"></script>
+<script src="assets/course.js"></script>
+<script src="assets/prompt-graph.js"></script>
+<script src="assets/skill-catalog.js"></script>
+<script src="assets/knowledge-mini.js"></script>
+<script src="assets/zh-terms.js"></script>
+<script src="assets/ch06.js"></script>
+</body>
+</html>

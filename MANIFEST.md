@@ -1,6 +1,6 @@
 # MANIFEST — 全量文件清单（自动生成，勿手改）
 
-> 生成 2026-12-05T09:20:30 · git 跟踪 **3541** 个文件 · 未跟踪/在办 **0** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
+> 生成 2026-12-05T09:32:56 · git 跟踪 **3548** 个文件 · 未跟踪/在办 **0** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
 
 
 ## A. 按目录分组（git 跟踪文件数 / 体量）
@@ -14,7 +14,7 @@
 | `design/architecture` | 11 | 71 KiB |
 | `design/development` | 12 | 74 KiB |
 | `design/ops` | 3 | 8 KiB |
-| `design/status` | 59 | 7354 KiB |
+| `design/status` | 59 | 7355 KiB |
 | `product/.dockerignore` | 1 | 0 KiB |
 | `product/README.md` | 1 | 1 KiB |
 | `product/app` | 993 | 30237 KiB |
@@ -25,12 +25,12 @@
 | `product/openlumind_browser` | 13 | 59 KiB |
 | `product/recon` | 190 | 630 KiB |
 | `product/reference` | 3 | 1 KiB |
-| `product/release` | 52 | 18999 KiB |
+| `product/release` | 52 | 19007 KiB |
 | `product/runtime` | 2 | 1 KiB |
 | `product/scripts` | 33 | 146 KiB |
 | `product/server` | 670 | 15437 KiB |
-| `website` | 56 | 5076 KiB |
-| `（根目录文件）` | 9 | 272 KiB |
+| `website` | 63 | 5227 KiB |
+| `（根目录文件）` | 9 | 275 KiB |
 
 ## B. 按扩展名（git 跟踪）
 
@@ -39,7 +39,7 @@
 | `.md` | 1140 |
 | `.py` | 348 |
 | `.mjs` | 296 |
-| `.js` | 203 |
+| `.js` | 209 |
 | `.rs` | 178 |
 | `.png` | 158 |
 | `.tsx` | 157 |
@@ -54,7 +54,7 @@
 | `.ts` | 39 |
 | `.yaml` | 31 |
 | `.yml` | 28 |
-| `.html` | 19 |
+| `.html` | 20 |
 | `.css` | 17 |
 | `.jsx` | 17 |
 | `.webp` | 13 |
@@ -146,13 +146,13 @@
 ### INDEX.md/  (1 files)
 
 ```
-     7940  INDEX.md
+     7985  INDEX.md
 ```
 
 ### MANIFEST.md/  (1 files)
 
 ```
-   264162  MANIFEST.md
+   266749  MANIFEST.md
 ```
 
 ### PRODUCT.md/  (1 files)
@@ -197,7 +197,7 @@
      2751  design/development/07_分支提交与交付流程.md
      7193  design/development/08_安全边界与凭据.md
      4467  design/development/09_补丁迁移与开发路线.md
-    12330  design/development/10_OpenLumind_1.0.md
+    12346  design/development/10_OpenLumind_1.0.md
      3036  design/development/11_开发期快速迭代_提案.md
      4736  design/development/README.md
      2540  design/ops/OpenLumind本地化运行手册.md
@@ -255,11 +255,11 @@
      5190  design/status/session_log_2026-12-04_密钥库与模型拉取修复.md
      6734  design/status/session_log_2026-12-04_编辑模型回显与Token缓存优化.md
      5722  design/status/session_log_2026-12-05_修复删除对话失败.md
-     5449  design/status/session_log_2026-12-05_源码审计整改与更名.md
+     6447  design/status/session_log_2026-12-05_源码审计整改与更名.md
     10659  design/status/window_acceptance_2026-12-01.md
-    43519  design/status/复刻进度总览.md
+    43594  design/status/复刻进度总览.md
     26066  design/status/改进建议_2026-12-05_源码审计.md
-     9691  design/status/构建与运行状态.md
+     9564  design/status/构建与运行状态.md
     41200  design/status/模块缺口_状态与验证.md
      5067  design/status/运行态V3验证.md
 ```
@@ -2898,7 +2898,7 @@
      4750  product/release/frontend/ol_agentbar.js
     23763  product/release/frontend/ol_bootstrap.js
      3297  product/release/frontend/ol_chat_media.js
-     1792  product/release/frontend/ol_chat_storage.js
+     6596  product/release/frontend/ol_chat_storage.js
      1497  product/release/frontend/ol_local_link_opener.js
     20627  product/release/frontend/ol_model_dialog.js
      7697  product/release/frontend/ol_model_discovery.js
@@ -2916,7 +2916,7 @@
     11856  product/release/frontend/superadmin-avatar.webp
      2148  product/release/frontend/test_agentbar.py
      3422  product/release/frontend/test_chat_media.mjs
-     3851  product/release/frontend/test_chat_storage.mjs
+     7611  product/release/frontend/test_chat_storage.mjs
      4121  product/release/frontend/test_close_to_background.py
      7207  product/release/frontend/test_ipc_command_parity.py
      3319  product/release/frontend/test_local_link_opener.mjs
@@ -3645,14 +3645,14 @@
       289  run_app.sh
 ```
 
-### website/  (56 files)
+### website/  (63 files)
 
 ```
        44  website/.gitignore
      1308  website/index.html
     87242  website/package-lock.json
       645  website/package.json
-     7940  website/public/INDEX.md
+     7985  website/public/INDEX.md
      1280  website/public/PRODUCT.md
     19591  website/public/apple-touch-icon.png
      1317  website/public/design/README.md
@@ -3691,17 +3691,24 @@
     25043  website/tutorial/03-model-gateway.html
     28716  website/tutorial/04-model-management.html
     21188  website/tutorial/05-agent-loop.html
+    26499  website/tutorial/06-local-brain.html
     42793  website/tutorial/assets/ch01.js
     27949  website/tutorial/assets/ch02.js
     55957  website/tutorial/assets/ch03.js
     49892  website/tutorial/assets/ch04.js
     37112  website/tutorial/assets/ch05.js
-    16122  website/tutorial/assets/course-data.js
+    51920  website/tutorial/assets/ch06.js
+    19614  website/tutorial/assets/course-data.js
     44132  website/tutorial/assets/course.css
     48443  website/tutorial/assets/course.js
     32779  website/tutorial/assets/fig.js
+     9624  website/tutorial/assets/ipc-commands.js
+     5510  website/tutorial/assets/knowledge-mini.js
+    14424  website/tutorial/assets/prompt-graph.js
+    25393  website/tutorial/assets/skill-catalog.js
      3262  website/tutorial/assets/tool-catalog.js
      9990  website/tutorial/assets/tool-samples.js
+    17850  website/tutorial/assets/zh-terms.js
       572  website/tutorial/favicon.svg
       397  website/vite.config.ts
 ```

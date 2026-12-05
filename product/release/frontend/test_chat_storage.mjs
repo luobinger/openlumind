@@ -28,6 +28,7 @@ function load(fail = () => undefined) {
       this.#values.set(key, value);
     }
     getItem(key) { return this.#values.get(key); }
+    removeItem(key) { this.#values.delete(key); }
   }
   const localStorage = new Storage();
   const sessionStorage = new Storage();
@@ -67,6 +68,92 @@ test('其他存储键、会话存储和非配额错误不重试；重试失败�
   const inaccessible = load(() => denied);
   assert.throws(() => inaccessible.localStorage.setItem(openKey, payload), error => error === denied);
   assert.equal(inaccessible.writes.length, 1);
+});
+
+test('纯文本长对话触顶时优先释放已关闭会话镜像，保住全部活跃会话', () => {
+  const maxTotal = 20_000;
+  const storeMap = new Map();
+  class QuotaStorage {
+    setItem(key, value) {
+      const nextTotal = [...storeMap.entries()]
+        .filter(([k]) => k !== key)
+        .reduce((n, [, v]) => n + v.length, 0) + value.length;
+      if (nextTotal > maxTotal) throw quota;
+      storeMap.set(key, value);
+    }
+    getItem(key) { return storeMap.get(key) ?? null; }
+    removeItem(key) { storeMap.delete(key); }
+  }
+  const localStorage = new QuotaStorage();
+  const sessionStorage = new QuotaStorage();
+  runInNewContext(code, { window: { Storage: QuotaStorage, localStorage, sessionStorage } }, { filename: script });
+
+  // 先预填一个大体积已关闭会话镜像（12 KB）
+  localStorage.setItem(closedKey, JSON.stringify({
+    closedSessions: [{ id: 'c1', memory: { text: 'x'.repeat(12_000) } }],
+    savedAt: 1,
+  }));
+  // 再写 14 KB 活跃会话镜像：总和 26 KB > 20 KB，触发释出 closedKey 后应整份写入成功
+  const openPayload = JSON.stringify({
+    sessions: [
+      { id: 's1', name: 'A', memory: { text: 'a'.repeat(7_000) }, updatedAt: 10 },
+      { id: 's2', name: 'B', memory: { text: 'b'.repeat(7_000) }, updatedAt: 20 },
+    ],
+    activeIdx: 1,
+    savedAt: 2,
+  });
+  localStorage.setItem(openKey, openPayload);
+  assert.equal(localStorage.getItem(closedKey), null, '应先腾出已关闭会话应急镜像');
+  const saved = JSON.parse(localStorage.getItem(openKey));
+  assert.equal(saved.sessions.length, 2);
+  assert.equal(saved.activeIdx, 1);
+  assert.equal(saved.sessions[1].memory.text.length, 7_000, '活跃会话应完整保留');
+});
+
+test('无已关闭镜像或写已关闭镜像仍触顶时，先剥离派生大字段并保住当前活跃会话', () => {
+  const maxTotal = 8_000;
+  const storeMap = new Map();
+  class QuotaStorage {
+    setItem(key, value) {
+      const nextTotal = [...storeMap.entries()]
+        .filter(([k]) => k !== key)
+        .reduce((n, [, v]) => n + v.length, 0) + value.length;
+      if (nextTotal > maxTotal) throw quota;
+      storeMap.set(key, value);
+    }
+    getItem(key) { return storeMap.get(key) ?? null; }
+    removeItem(key) { storeMap.delete(key); }
+  }
+  const localStorage = new QuotaStorage();
+  const sessionStorage = new QuotaStorage();
+  runInNewContext(code, { window: { Storage: QuotaStorage, localStorage, sessionStorage } }, { filename: script });
+
+  const openPayload = JSON.stringify({
+    sessions: [
+      { id: 's1', name: 'Old', memory: { big: 'm'.repeat(6_000) }, fileHistory: ['f'.repeat(2_000)], updatedAt: 10 },
+      { id: 's2', name: 'Active', memory: { keep: 'ok' }, updatedAt: 20 },
+    ],
+    activeIdx: 1,
+    savedAt: 3,
+  });
+  localStorage.setItem(openKey, openPayload);
+  const savedOpen = JSON.parse(localStorage.getItem(openKey));
+  assert.equal(savedOpen.activeIdx, 1);
+  assert.equal(savedOpen.sessions[0].memory, undefined, '非活跃会话派生大字段应被剥离');
+  assert.equal(savedOpen.sessions[1].memory.keep, 'ok', '当前活跃会话应保持完整');
+
+  // 已关闭会话自身超配额时应剥离派生大字段或裁剪，而不是抛 QuotaExceededError
+  const closedPayload = JSON.stringify({
+    closedSessions: [
+      { id: 'c1', name: 'Closed 1', memory: { big: 'z'.repeat(9_000) } },
+      { id: 'c2', name: 'Closed 2', fileHistory: ['h'.repeat(5_000)] },
+    ],
+    savedAt: 4,
+  });
+  localStorage.setItem(closedKey, closedPayload);
+  const savedClosed = JSON.parse(localStorage.getItem(closedKey));
+  assert.equal(savedClosed.closedSessions.length, 2);
+  assert.equal(savedClosed.closedSessions[0].memory, undefined);
 });
 
 if (dist) {

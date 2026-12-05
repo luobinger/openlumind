@@ -70,7 +70,7 @@
   /* ---------- 图 5-1：四道处理 ---------- */
   var SELECT_STAGES = [
     ["names", "_names()", "去后缀、去重", "<code>x-ide-tools</code> 是逗号分隔的名字。每个名字去掉首尾空白，再砍掉 @ 后面的部分：<code>read_file@media</code> 读作 <code>read_file</code>。空名丢弃，重复的只留第一次出现的。"],
-    ["policy", "allowed_static_tool_v3", "按模式过滤", "chat 模式只放行 14 个工具（搜索、抓取、知识检索、ask_user 等）；plan / explorer / reviewer 三个只读模式用一张 48 项的拒绝表；subagent 另有 16 项拒绝表；agent 与 ui 全部放行。不在清单里的名字直接丢弃，不报错。"],
+    ["policy", "allowed_static_tool_v3", "按模式过滤", "chat 模式只放行 14 个工具（搜索、抓取、知识检索、ask_user 等）；plan / explorer / reviewer 三个只读模式用一张 47 项的拒绝表；subagent 另有 16 项拒绝表；agent 与 ui 全部放行。不在清单里的名字直接丢弃，不报错。"],
     ["inject", "inject_static_tools", "合并进请求体", "请求体里已有的工具保持不动，清单里选中的工具按顺序追加，同名的不重复加。所以客户端自带的 MCP 工具与网关的静态工具可以共存。"],
     ["refill", "refill_tool_descriptions", "补全过短的描述", "描述短于 20 个字符的工具，整条换成清单里的完整定义。客户端为了省流量，有时只发名字和一句占位描述。"],
     ["budget", "enforce_final_tool_budget", "220 个 / 256 KiB", "最后一道闸：同名去重，最多 220 个工具，总量不超过 256 × 1024 字节（按 UTF-8 计）。超出的条目整条跳过，不截断。144 条全带也只有约 160 KB，离上限还远。"],
@@ -567,7 +567,7 @@
           "roles ['system', 'user'] | tools ['read_file'] | system chars 41180\n" +
           "roles ['system', 'user'] | tools ['read_file', 'run_cmd'] | system chars 23632",
         expectLabel: "实际输出（两行）",
-        note: "plan 是只读模式：write_file 与 run_cmd 在 48 项拒绝表里。subagent 模式下 git_push 被去掉，system 则变成了客户端原句加一份技能清单。",
+        note: "plan 是只读模式：write_file 与 run_cmd 在 47 项拒绝表里。subagent 模式下 git_push 被去掉，system 则变成了客户端原句加一份技能清单。",
       },
       {
         title: "坏 JSON",
