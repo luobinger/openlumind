@@ -1,3 +1,9 @@
+> **OpenLumind 仓库定位说明（请先读）**：  
+> 在 OpenLumind 中，本目录真正参与正式运行与打包的是 **`prompts/`**（v3 提示词与工具目录）与 **`knowledge/`**（知识库语料），它们由本地随包网关 [product/local_brain_gateway](../local_brain_gateway/README.md) 加载与打包。  
+> 下文描述的 PostgreSQL + Redis + Docker 云端多租户总后台为上游历史服务结构参考；**OpenLumind 桌面应用完全本地自包含运行，不依赖也不连接该云端总后台。**
+
+---
+
 # Michael 总后台 — central real-time backend
 
 The central server for the Michael platform: shared accounts, a real-time admin

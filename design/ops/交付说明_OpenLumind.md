@@ -38,4 +38,4 @@ bash product/recon/run_offline.sh
 cd product/app && npm test
 ```
 
-当前交付基线与最新校验数字以单一事实源 [current.json](../status/current.json) 和 [构建与运行状态](../status/构建与运行状态.md) 为准（历史快照不再在本页重复硬编码）。发布链契约见 [开发手册 02](../development/02_源码基线与构建运行.md)；极简前端接管导致界面退化、已回滚到完整基线的经过见 [界面基线校正](../status/session_log_2026-12-03_界面基线校正.md)。
+当前交付基线与最新校验数字以单一事实源 [current.json](../status/current.json) 和 [构建与运行状态](../status/构建与运行状态.md) 为准（历史快照不再在本页重复硬编码）。发布链契约见 [开发手册 02](../development/02_源码基线与构建运行.md)；极简前端接管导致界面退化、已回滚到完整基线的经过见 [界面基线校正](../archive/sessions/session_log_2026-12-03_界面基线校正.md)。
