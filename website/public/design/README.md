@@ -4,7 +4,9 @@
 
 ## 现行专题与开发手册
 
-- [开发文档集](development/README.md)：01–10 完整开发契约（架构、构建、网关、注入、客户端执行面、测试、交付、安全边界、1.0 合同）。
+- [开发文档集](development/README.md)：01–10 完整开发契约（含统一 Frontmatter 状态标记）。
+- [架构决策记录 (ADR)](decisions/README.md)：`ADR-001`..`ADR-004` 记录关键取舍（SSRF 分级、原生子 WKWebView、本机凭据库、DocAgent 解耦）。
+- [多 Agent 交接看板](status/HANDOFF.md)：当前分支 vs 已装包差集、本地禁动文件与接手三步检查。
 - [自定义模型模块](architecture/OpenLumind自定义模型模块设计.md)：模型配置、本机 `0600` 凭据库与网关代发流程。
 - [浏览器桥](architecture/OpenLumind浏览器桥.md)：扩展、native host 与桌面应用的连接。
 - [内置浏览器与对话链接](development/05_客户端执行面与浏览器桥.md)：原生子 `WKWebView` 内置浏览与 `Cmd+Click`/`[↗]` 系统浏览器双模机制。

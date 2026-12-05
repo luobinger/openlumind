@@ -1,3 +1,9 @@
+---
+status: active
+verified_at: 2026-12-05
+source_of_truth: design/status/current.json
+---
+
 # 10 OpenLumind 1.0
 
 v1.0.0 基线是完整对齐 0.14.31、复刻完成度约 90% 的版本，界面和功能与图2一致。这不是"五步最小可用"版本——那套极简 `source-release` 前端曾短暂接管正式发布、导致界面退化，已撤销。开发、构建、验收都以这份完整基线为准，旧参考和上游仍不作日常对照。

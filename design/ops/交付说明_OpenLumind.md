@@ -1,3 +1,9 @@
+---
+status: active
+verified_at: 2026-12-05
+source_of_truth: design/status/current.json
+---
+
 # OpenLumind 交付说明（v1.0.0）
 
 ## 产品范围

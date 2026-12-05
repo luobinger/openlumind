@@ -1,3 +1,9 @@
+---
+status: active
+verified_at: 2026-12-05
+source_of_truth: product/local_brain_gateway/models.py
+---
+
 # OpenLumind 自定义模型模块设计（现行架构）
 
 > 本文件描述 OpenLumind v1.0.0 正式桌面包的自定义模型配置、凭据存储与网关转发架构。历史逆向草稿与已废弃的 `custom:magpie-local` 默认种子方案已归档，不再适用。
