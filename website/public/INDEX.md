@@ -9,7 +9,7 @@
 | :--- | :--- |
 | AI Agent 全仓工作规范 | [`AGENTS.md`](AGENTS.md)（权威入口顺序、多 Agent 无缝衔接、归档禁读、测试与不擅自重装硬边界） |
 | 多 Agent 实时交接看板 | [`design/status/HANDOFF.md`](design/status/HANDOFF.md)（源码 vs 已装包差集、分支同步状态、禁动目录） |
-| 架构决策记录（ADR） | [`design/decisions/`](design/decisions/README.md)（`ADR-001`..`ADR-004` 记录关键技术取舍与 `Supersedes` 关系） |
+| 架构决策记录（ADR） | [`design/decisions/`](design/decisions/README.md)（`ADR-001`..`ADR-005` 记录关键技术取舍与 `Supersedes` 关系） |
 | 桌面窗口与构建脚本 | [`product/scripts/install_app.sh`](product/scripts/install_app.sh)（正式安装路径 `~/Applications/OpenLumind.app`；无明确指令不重装） |
 | 桌面壳（Rust / Tauri v2） | [`product/app/src-tauri`](product/app/src-tauri)（二进制 `lumind-ide`，含 `net_guard.rs`、`embedded_browser.rs`、`local_crypto.rs`） |
 | 发布前端打包与桥接层 | [`product/scripts/prepare_dist.sh`](product/scripts/prepare_dist.sh)、[`product/release/frontend/`](product/release/frontend/)（`product/app/src` 仅承载历史测试，`source-release` 不进正式包） |
@@ -26,6 +26,6 @@
 
 - **产品基线**：**v1.1.0**（基于完整对齐 0.14.31 的 v1.0.0 基线，二进制 `lumind-ide`，bundle id `ai.openlumind`）；实时已装包 SHA、回滚点、测试通过数与源码差集统一以单一事实源 [`design/status/current.json`](design/status/current.json) 与 [`design/status/HANDOFF.md`](design/status/HANDOFF.md) 为准。
 - **最新里程碑**：
+  - [调研前置行为双层驱动与主线程连搜硬护栏](design/status/session_log_2026-12-06_调研前置行为与主线程连搜硬护栏.md)（`agent_core`/`research_core`/`memory` 落地三问硬门控、三档深度、反模式与落盘门槛；`plan_tail` 扩展 `min_calls`/`not_called` 主线程连搜隔离硬护栏并保持前缀缓存稳定，见 `ADR-005`）。
   - [交接清单闭环：统一 SSRF 防护、严格 Schema/ReDoS、DocAgent 与丢钥检测修复](design/status/session_log_2026-12-05_交接清单SSRF与DocAgent补齐.md)（含 `net_guard.rs` 分级 SSRF + resolve-then-pin、网关严格 Schema 未知字段拒收与 ReDoS 防护、跨会话记忆实测与 materialized `dist` 直验、DocAgent 五智能体流水线与全仓覆盖率基线、`conversations.sqlite3` 丢钥检测修复，以及原生子 `WKWebView` 内置浏览器 `embedded_browser.rs` + 双模外开）。
-  - [0.14.31 全量技术对齐与客户端 IPC 补齐](design/status/session_log_2026-12-05_0.14.31全量技术对齐与IPC补齐.md)（记忆系统与核心区/Lockdown OS 沙箱、287/287 范围内客户端 IPC 全量补齐、MSE1 `eph` ECDSA P-384 双向认证、87 工具合并目录与 `x-ide-loadable`、`automation-server` 隐私遮罩与 `app.*`/`screen.*` RPC 及品牌/钥匙串隔离）。
   - 更多运行详情与历史快照请见 [`design/status/构建与运行状态.md`](design/status/构建与运行状态.md)、[`design/status/复刻进度总览.md`](design/status/复刻进度总览.md) 与 [历史归档索引](design/archive/README.md)；工作区全量文件清单见 [MANIFEST.md](MANIFEST.md)。

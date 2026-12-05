@@ -8,8 +8,8 @@
   "installed_sha256_short": "3fa90164…",
   "installed_date": "2026-12-05",
   "rollback_backup": "OpenLumind.app.bak-20261205-212046",
-  "latest_session_log": "design/status/session_log_2026-12-05_交接清单SSRF与DocAgent补齐.md",
-  "latest_session_title": "v1.1.0 发布：交接清单闭环、原生子 WKWebView 内置浏览器与四层文档架构",
+  "latest_session_log": "design/status/session_log_2026-12-06_调研前置行为与主线程连搜硬护栏.md",
+  "latest_session_title": "调研前置行为（Research-before-Action）双层驱动与主线程连搜硬护栏落地",
   "tests": {
     "npm_test_passed": 3982,
     "npm_test_failed": 0,
@@ -20,6 +20,6 @@
     "automation_test_lib_failed": 0,
     "rust_lib_warnings": 38,
     "offline_files": 103,
-    "offline_assertions": 454
+    "offline_assertions": 456
   }
 }

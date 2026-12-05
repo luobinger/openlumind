@@ -14,3 +14,4 @@
 | [ADR-002](ADR-002_native-wkwebview-embedded-browser.md) | 原生子 WKWebView 内置浏览 + 双模外开 | active | 右侧面板挂载 `Window::add_child` 原生子 `WKWebView` 渲染，左键面板打开，`⌘+Click`/中键/`[↗]` 跳默认 Chrome（`Supersedes` 原镜像与纯外开单模方案） |
 | [ADR-003](ADR-003_local-credential-vault-over-keychain.md) | 本机 0600 凭据库替代系统钥匙串 | active | PyInstaller onefile 每次解包进临时 `_MEIxxxx/` 导致钥匙串 ACL 失效；上游密钥统一存 `0600` 原子文件 `model-credentials.json` |
 | [ADR-004](ADR-004_decoupled-doc-agent-and-lifecycle.md) | DocAgent 解耦流水线与四层文档生命周期 | active | 保持 `reviewer.txt` 低噪声（只报正确性/安全/性能），将 5 阶段 DocAgent 与文档同步门禁独立于 `product/tools/doc_agent/` |
+| [ADR-005](ADR-005_research-before-action-and-tail-isolation.md) | 调研前置行为双层驱动与主线程连搜硬护栏 | active | `agent_core`/`research_core`/`memory` 落地三问硬门控、三档深度、反模式与落盘门槛；`plan_tail` 扩展 `min_calls`/`not_called`（保前缀缓存），主线程连搜 2 次自动硬插 `research_isolation` |

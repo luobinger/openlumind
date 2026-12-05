@@ -1,15 +1,15 @@
 ---
-status: draft
-verified_at: 2026-12-05
-source_of_truth: product/local_brain_gateway/brain.py
+status: active
+verified_at: 2026-12-06
+source_of_truth: product/local_brain_gateway/prompt_graph_v3.py
 ---
 
 # 调研前置行为（Research-before-Action）设计文档
 
 这份文档回答一个问题：让 agent「拿到任务先调研、不闷头干活」这件事，怎么从模型临场发挥变成 harness 里可写、可验收的确定性行为。它起源于 2026-12-05 对一个参考 agent 行为的拆解讨论，是给自研 harness（OpenLumind）做同类机制时的设计输入。最不显然的取舍在第 3.4 节：调研质量的收益要拿上下文成本换，四个机制里只有「子代理隔离」能改变成本的量级（乘法变加法），其余是省零头——所以资源优先投给它。
 
-状态：v0.2 完整稿，待审核（结构完整、结论已定；第 6 节四个开放问题仍需拍板）
-日期：2026-12-05（v0.1 初稿，同日补齐知识检索现状与决策、门控与映射联动、终稿检查）
+状态：v1.0 已定稿落地（2026-12-06，第 6 节四个开放问题已拍板并合入提示图与 `plan_tail` 硬护栏；决策记录见 [ADR-005](../decisions/ADR-005_research-before-action-and-tail-isolation.md)）
+日期：2026-12-05 起草，2026-12-06 定稿并实现
 范围：agent harness 的任务处理流程设计，不绑定具体底层模型
 
 ---
@@ -113,16 +113,21 @@ source_of_truth: product/local_brain_gateway/brain.py
 - 确认偏误：调研必须发生在决策之前；已拍板再查，查回来的只会变成论据
 - 深度与赌注成正比：改一行文案零调研；选架构、接支付、动用户数据 → 多路独立证据交叉验证（转载与同源引用不算独立）
 
-## 4. 实现现状（源码核对，2026-12-05）
+## 4. 实现现状（源码核对，2026-12-06）
 
-本文档描述的机制有一部分已经在 openlumind 仓库里存在，审核时先对齐这个基线，避免重复设计：
+本文档描述的机制已全部在 OpenLumind 仓库闭环落地，以下为各层实际真源与守卫坐标：
 
 - 技能层已闭环：网关装配时由 `brain.py` 的 `skills_catalog_block()` 注入技能清单（每次 prepare 按目录生成，描述上限 400 字符，空目录不占字节）；模型选中后 `read_skill` 读全文，客户端先扫用户技能目录，miss 再向网关 `GET /api/skills/{name}` 回退取内置技能。这条回退链路是被真实事故逼出来的（清单可达但正文不可达：89 条清单名字模型看得见、正文封在网关包里点开全是 miss），由 `patch_skill_fallback.py` 在构建期打进前端，`skill-catalog.test.mjs` 等守卫钉住连接——对照第 3.1 节，这正是「规则压行为」的已验证样例。
 - 知识层已运行：`product/server/knowledge/` 26 域 195 篇，BM25 检索（`knowledge.py`，无 embedding 无网络）；michael-design 域即设计蓝图语料，做 UI 前先查它，对应 3.3 节「蒸馏资料优先」。
-- 自动注入路径已工作：与任务相关的知识片段会随请求自动附上（本轮会话实测可见，带相关度打分）；注入名额只有 2 条，第三名等于不存在。
+- 自动注入路径已工作：与任务相关的知识片段会随请求尾部自动附上（不击穿系统提示前缀缓存）；注入名额只有 2 条，第三名等于不存在。
 - 知识检索质量的已知基线与现状决定（2026-12-05）：`product/server/knowledge_eval.jsonl` 是现成评测尺，219 条人工标注查询（原始 30 条 + 盲标 189 条，含 10 条语料内无答案的负例），判据 Recall@2。历史教训：最初 30 条上的 84.6% 是过拟合（评测集当初照着检索规则的失败案例改），盲标 189 条上只有 48.0%，置信区间不重叠——诚实基线是 48% 上下。现状决定：BM25 路线暂时不动（用户拍板）。对本文档的直接影响：调研前置机制不能把「知识库命中与否」当决策依据，因为这条通道不可靠，而门控第三问的「商业任务查权威源」仍走外部检索，不依赖库内召回。将来若要动检索，顺序是：先跑 219 条基线 → 查询改写（零成本，调用方 LLM 把口语查询扩成带英文术语的检索词）→ 仍不够再本地 embedding 做混合检索（BM25 分数门槛的「空手而归」能力必须保留——负例行为是 BM25 的隐性优点，纯向量检索天生做不到「无匹配就不给」）。
-- 已知缺口恰好印证本文档：服务端 design 路由曾有 `looks_like_ui_task()` 关键词门，「做个软件界面」等措辞漏触发（`MICHAEL_DESIGN_TRIGGER_DIAGNOSIS.md` 记录）。教训与 3.2 节门控设计直接相关——门控写成关键词反射就脆，写成「清单 + 显式规则」就稳。
-- 尚未实现的部分：3.2 的调研三问门控、3.4.1 的子代理成本隔离、3.5 的反模式防御规则——这三块是本设计新增的净工作量。
+- 文档工具化独立流水线已落地：`product/tools/doc_agent/` 已实现 5 阶段 Kahn 拓扑序 DocAgent 流水线、全仓公开函数文档覆盖率扫描（`coverage.py`）与 git-diff 文档同步门禁（`check_doc_sync.py`），见 [ADR-004](../decisions/ADR-004_decoupled-doc-agent-and-lifecycle.md)。
+- 历史门控教训：服务端 design 路由曾有 `looks_like_ui_task()` 关键词门，「做个软件界面」等措辞漏触发（原 `MICHAEL_DESIGN_TRIGGER_DIAGNOSIS.md`，现已归档至 `design/archive/upstream_michael_docs/`）。教训与 3.2 节门控设计直接相关——门控写成关键词反射就脆，写成「清单 + 显式规则 + 执行期 `plan_tail` 护栏」就稳。
+- **2026-12-06 净新增落地（软契约 + `plan_tail` 执行期硬护栏）**：
+  1. 常驻核心微调（不改动 `core` 5 模块清单）：`product/server/prompts/agent_core.txt` 第 4 条写入三问硬门控（含全熟低风险反向跳过）、证据价序（手边证据 < 本机实验 < 外部检索）、顺序契约及子代理派发阈值；`product/server/prompts/memory.txt` 写入外部调研结论落盘门槛（跨会话可复用 + 一手来源与抓取日期）。
+  2. 按需调研规则：`product/server/prompts/research_core.txt` 升级为 `Low` / `Medium` / `High` 三档深度标准、场景映射、4 条反模式防御与只读子代理隔离规范；`product/server/prompts/collaboration_dispatch.txt` 对齐研究子代理回传简报格式（不触碰死副本 `subagent_system.txt`）。
+  3. Harness 代码硬护栏：`product/local_brain_gateway/prompt_graph_v3.py` 与 `product/server/src/prompt_modules.rs` 1:1 扩展 `TailCond` 支持 `min_calls` 与 `not_called`（按锚点前历史判定，保持前缀缓存逐字节稳定）；`product/server/prompts/prompt_graph.json` 新增纯执行期 `research_isolation` 模块（`research_isolation.txt`），主线程 `agent` 模式下累计第 2 次外部检索且尚未派发 `run_subagent` / `run_worker` 时自动在 `tool_result` 后硬插入隔离与停机纠偏提示。
+  4. 自动化守卫：`product/recon/prompts_v3/test_prompt_graph_v3.py`、`product/local_brain_gateway/test_brain.py` 与 `product/server/src/prompt_modules.rs` 均已覆盖门控契约、档位/反模式、`min_calls`/`not_called` 触发与前缀缓存稳定性验证。
 
 ## 5. 证据与边界
 
@@ -141,9 +146,12 @@ source_of_truth: product/local_brain_gateway/brain.py
 - 3.2 节触发示例是按三问规则手写的判定演示，不是真实运行样本；实现后应以真实任务回放验证
 - 3.3 节 DocAgent 纪律块引自平台知识库自动检索（见第 5 节顶部说明），非本文独立调研所得
 
-## 6. 开放问题（审核时拍板）
+## 6. 开放问题决议（2026-12-06 已拍板）
 
-1. 门控三问写成硬规则还是建议？硬规则可预测、好验收；建议灵活但行为会漂移
-2. 子代理派发的最小规模阈值：几步以上的调研才值得派？派发本身有固定开销
-3. 落盘门槛：什么调研结论值得进记忆？现有约定是「代码里能读出来的不记、没验证的不记」，调研结论要不要更细的规则
-4. 「深度 ∝ 赌注」要不要量化成档位（如 low/medium/high 对应独立证据路数）？
+1. **门控三问：硬规则 vs 建议** → **定为硬规则（含反向门控）**。写入 `agent_core.txt` 第 4 条；熟领域+选型已定+低风险直接跳过外部调研动手，修 bug 的本机复现归为本机实验永不跳过。
+2. **子代理派发最小规模阈值** → **预估 ≥ 2 轮外部检索/抓取，或需读 ≥ 3 个大网页/未知文件**。同时在网关 `plan_tail` 落地 `min_calls: 2` + `not_called: ["run_subagent", "run_worker"]` 执行期硬护栏（`research_isolation`），主线程连搜自动拉住。
+3. **结论落盘门槛** → 沿用「代码能读出不记、未验证不记」红线，并新增两条必要条件：**跨会话可复用** 且 **附带一手来源与抓取日期（时效标记）**；一次性任务调研结论留在当轮计划里，不写进长期记忆（见 `memory.txt`）。
+4. **「深度 ∝ 赌注」量化档位** → **量化为 3 档**（见 `research_core.txt`）：
+   - `Low`（改文案 / 局部低风险小修）：0 外部调研，直接读源码或本机复现；
+   - `Medium`（常规技术选型 / 新模块 / 第三方集成）：1 路权威一手源（官方文档或真实抓包响应）；
+   - `High`（商业方向 / 核心架构 / 支付 / 安全 / 动用户数据）：≥ 2 路独立一手源交叉核验（转载与同源引用不算独立）+ 关键数字回源复核。

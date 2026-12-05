@@ -91,6 +91,12 @@ pub(crate) struct TailCond {
     /// 这些模块必须已经投递（头或更早的尾）。
     #[serde(default)]
     pub requires: Vec<String>,
+    /// 命中次数达到该阈值才投递（默认 1，支持主线程连搜护栏）。
+    #[serde(default)]
+    pub min_calls: Option<usize>,
+    /// 截至当前锚点，若这些工具（支持 `prefix*`）任一已调用过，则不投递（保持前缀缓存稳定）。
+    #[serde(default)]
+    pub not_called: Vec<String>,
 }
 
 /// 一次尾部投递：在 `anchor`（消息数组下标，插在它之前）放 `modules` 这几块；
@@ -139,6 +145,11 @@ impl PromptGraph {
             }
             if m.head.is_none() && m.tail.is_none() && m.pull.is_none() {
                 return Err(format!("prompt module {} can never be delivered (no head, tail or pull)", m.id));
+            }
+            if let Some(tail) = &m.tail {
+                if matches!(tail.min_calls, Some(0)) {
+                    return Err(format!("prompt module {} has invalid tail.min_calls: 0", m.id));
+                }
             }
             for req in m
                 .head
@@ -310,6 +321,8 @@ pub(crate) fn plan_tail(
     loaded: &HashSet<String>,
 ) -> Vec<TailPlan> {
     let mut delivered: HashSet<String> = loaded.clone();
+    let mut seen_tools: HashSet<String> = HashSet::new();
+    let mut match_counts: HashMap<String, usize> = HashMap::new();
     let mut plans: Vec<TailPlan> = Vec::new();
     let mut i = 0;
     while i < messages.len() {
@@ -323,6 +336,9 @@ pub(crate) fn plan_tail(
         let mut anchor = i + 1;
         while anchor < messages.len() && is_tool_result_message(&messages[anchor]) {
             anchor += 1;
+        }
+        for call in &calls {
+            seen_tools.insert(call.name.clone());
         }
         let mut here: Vec<String> = Vec::new();
         let mut unknown: Vec<String> = Vec::new();
@@ -354,12 +370,25 @@ pub(crate) fn plan_tail(
                 if delivered.contains(&spec.id) || !mode_allowed(&tail.modes, mode) {
                     continue;
                 }
+                if !tail.not_called.is_empty()
+                    && tail
+                        .not_called
+                        .iter()
+                        .any(|p| seen_tools.iter().any(|t| tool_matches(p, t)))
+                {
+                    continue;
+                }
                 if !tail.requires.iter().all(|r| delivered.contains(r)) {
                     continue;
                 }
                 if tail_matches(tail, call) {
-                    delivered.insert(spec.id.clone());
-                    here.push(spec.id.clone());
+                    let count = match_counts.entry(spec.id.clone()).or_insert(0);
+                    *count += 1;
+                    let threshold = tail.min_calls.unwrap_or(1).max(1);
+                    if *count >= threshold {
+                        delivered.insert(spec.id.clone());
+                        here.push(spec.id.clone());
+                    }
                 }
             }
         }
@@ -501,5 +530,71 @@ mod tests {
         let mut g = graph();
         g.modules[3].head.as_mut().unwrap().requires = vec!["ghost".into()];
         assert!(g.validate().unwrap_err().contains("ghost"));
+        let mut g = graph();
+        g.modules.push(ModuleSpec {
+            id: "bad_min".into(),
+            title: String::new(),
+            files: vec!["x".into()],
+            derived: None,
+            head: None,
+            tail: Some(TailCond { tools: vec!["web_search".into()], min_calls: Some(0), ..Default::default() }),
+            pull: None,
+        });
+        assert!(g.validate().unwrap_err().contains("min_calls"));
+    }
+
+    #[test]
+    fn tail_min_calls_and_not_called_guard_preserves_prefix_cache() {
+        let mut g = graph();
+        g.modules.push(ModuleSpec {
+            id: "research_guard".into(),
+            title: "隔离护栏".into(),
+            files: vec!["research_isolation".into()],
+            derived: None,
+            head: None,
+            tail: Some(TailCond {
+                modes: vec!["agent".into()],
+                tools: vec!["web_search".into(), "web_fetch".into()],
+                min_calls: Some(2),
+                not_called: vec!["run_subagent".into(), "run_worker".into()],
+                ..Default::default()
+            }),
+            pull: None,
+        });
+        assert!(g.validate().is_ok());
+
+        let one_search = vec![
+            json!({"role": "user", "content": "查一下行情"}),
+            call("web_search", json!({"query": "x"})),
+            json!({"role": "tool", "tool_call_id": "c1", "content": "res1"}),
+        ];
+        assert!(plan_tail(&g, "agent", &one_search, &HashSet::new()).is_empty());
+
+        let mut two_searches = one_search.clone();
+        two_searches.push(call("web_fetch", json!({"url": "https://example.com"})));
+        two_searches.push(json!({"role": "tool", "tool_call_id": "c1", "content": "res2"}));
+        let plans_2 = plan_tail(&g, "agent", &two_searches, &HashSet::new());
+        assert_eq!(plans_2, vec![TailPlan { anchor: 5, modules: vec!["research_guard".into()], unknown: vec![] }]);
+
+        // 后续追加 run_subagent 或更多外查，早先锚点逐字节不变（保前缀缓存）
+        let mut after_subagent = two_searches.clone();
+        after_subagent.push(call("run_subagent", json!({"task": "deep dive"})));
+        after_subagent.push(json!({"role": "tool", "tool_call_id": "c1", "content": "brief"}));
+        after_subagent.push(call("web_fetch", json!({"url": "https://example.com/2"})));
+        after_subagent.push(json!({"role": "tool", "tool_call_id": "c1", "content": "res3"}));
+        assert_eq!(plan_tail(&g, "agent", &after_subagent, &HashSet::new()), plans_2);
+
+        // 先派子代理再外查，不触发护栏
+        let dispatched_first = vec![
+            json!({"role": "user", "content": "查一下行情"}),
+            call("run_subagent", json!({"task": "survey"})),
+            json!({"role": "tool", "tool_call_id": "c1", "content": "brief"}),
+            call("web_search", json!({"query": "x"})),
+            json!({"role": "tool", "tool_call_id": "c1", "content": "res1"}),
+            call("web_fetch", json!({"url": "https://example.com"})),
+            json!({"role": "tool", "tool_call_id": "c1", "content": "res2"}),
+        ];
+        assert!(plan_tail(&g, "agent", &dispatched_first, &HashSet::new()).is_empty());
+        assert!(plan_tail(&g, "plan", &two_searches, &HashSet::new()).is_empty());
     }
 }
