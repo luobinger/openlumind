@@ -6,7 +6,7 @@ source_of_truth: product/app/src-tauri/src/rea_module.rs
 
 # OpenLumind 内置可选模块：REA 逆向取证开发者文档
 
-> **文档状态**：已实现并完成 `OpenLumind Dev.app` 真窗口验收（`active`，对应 [需求文档 PRD](rea-module-prd.md)、[阶段 0 验证清单](rea-module-phase0-checklist.md) 与 [ADR-006](../decisions/ADR-006_optional-rea-mcp-module.md)；当前隔离在 `feat/rea-optional-module` 分支）  
+> **文档状态**：已实现并完成 `OpenLumind Dev.app` 真窗口验收，已合入 `dev`（`active`，对应 [需求文档 PRD](rea-module-prd.md)、[阶段 0 验证清单](rea-module-phase0-checklist.md) 与 [ADR-006](../decisions/ADR-006_optional-rea-mcp-module.md)）  
 > **适用范围**：`product/app/src-tauri/`、`product/release/frontend/`、`product/scripts/prepare_dist.sh`、`product/recon/`  
 > **前置红线**：严禁只改 `product/app/src/` 而不改 `product/release/frontend/`（正式包前端真源见 [`AGENTS.md`](../../AGENTS.md)）；严禁擅自重装 `~/Applications/OpenLumind.app`；严禁触碰 `~/.lumind` 与 `~/.mrdayone`。
 

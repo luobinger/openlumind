@@ -8,8 +8,8 @@
   "installed_sha256_short": "f658e624…",
   "installed_date": "2026-12-06",
   "rollback_backup": "OpenLumind.app.bak-20261206-081502",
-  "latest_session_log": "design/status/session_log_2026-12-06_调研前置行为与主线程连搜硬护栏.md",
-  "latest_session_title": "v1.2.0 发布：调研前置行为双层驱动、主线程连搜硬护栏与 Live 模型回放验证",
+  "latest_session_log": "design/status/session_log_2026-12-06_内置可选REA逆向取证模块落地与合入dev.md",
+  "latest_session_title": "内置可选 REA 逆向取证模块落地、真窗口验收与合入 dev（已装包保持 v1.2.0 待发版）",
   "tests": {
     "npm_test_passed": 3982,
     "npm_test_failed": 0,

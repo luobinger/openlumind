@@ -6,7 +6,7 @@ source_of_truth: design/architecture/rea-module-dev-guide.md
 
 # OpenLumind 内置可选模块：REA 逆向取证能力需求文档（PRD）
 
-> **文档状态**：已实现并完成 `OpenLumind Dev.app` 真窗口验收（`active`，当前隔离在 `feat/rea-optional-module` 分支待进一步验证，决策记录见 [ADR-006](../decisions/ADR-006_optional-rea-mcp-module.md)）  
+> **文档状态**：已实现并完成 `OpenLumind Dev.app` 真窗口验收，已合入 `dev`（`active`，决策记录见 [ADR-006](../decisions/ADR-006_optional-rea-mcp-module.md)）  
 > **目标版本**：OpenLumind v1.3.x（规划）  
 > **关联文档**：[开发者架构与实现文档](rea-module-dev-guide.md) · [阶段 0 兼容性验证清单](rea-module-phase0-checklist.md) · [OpenLumind 1.0 产品合同](../development/10_OpenLumind_1.0.md)
 
