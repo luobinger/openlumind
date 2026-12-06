@@ -1008,16 +1008,19 @@ fn spawn_http_session(
     cwd: &str,
     stderr_log: Arc<Mutex<VecDeque<String>>>,
 ) -> Result<Session, String> {
+    let validated = crate::net_guard::validate_blocking(
+        url,
+        crate::net_guard::EgressPolicy::AllowLoopback,
+    )?;
+    let client = crate::net_guard::build_pinned_blocking_client(
+        &validated,
+        Duration::from_secs(300),
+    )?;
+    let endpoint = validated.url.to_string();
+
     let (tx, rx) = std::sync::mpsc::channel::<String>(); // 入站帧：和 stdio 同一个出口
     let (out_tx, out_rx) = std::sync::mpsc::channel::<String>(); // 出站行
     let alive = Arc::new(AtomicBool::new(true));
-
-    let client = reqwest::blocking::Client::builder()
-        .timeout(Duration::from_secs(300))
-        .build()
-        .map_err(|e| format!("无法创建 HTTP 客户端：{e}"))?;
-
-    let endpoint = url.to_string();
     let hdrs = headers.clone();
     let alive_thread = Arc::clone(&alive);
     let log = Arc::clone(&stderr_log);

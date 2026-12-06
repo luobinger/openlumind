@@ -1424,19 +1424,17 @@ test("the loop stops advertising continuation machinery it does not have", () =>
   assert.match(core, /search_tools fetches an exact name/i);
 });
 
-test("两处确认弹窗默认放行，但机制留着", () => {
-  // 软件所有者 2026-08-11 明确要求：命令都能跑、文件夹始终可用，两个弹窗都不要。
-  // 做成默认开启的开关而不是删掉机制 —— 它们挡的是真东西（沙箱挡"往工作区外写文件"，
-  // 信任挡"执行仓库自带的程序"），对自己的项目是噪音，对刚 clone 下来没读过的代码不是。
+test("工作区信任默认放行，沙箱逃逸默认关闭（均保留开关与完整弹窗路径）", () => {
   assert.match(SRC, /if \(_autoAllowSandboxEscape\(\)\) return true;/);
   assert.match(SRC, /if \(_autoTrustWorkspaces\(\)\) \{/);
 
-  // 默认放行：只有显式写 "0" 才恢复询问，所以全新安装不会弹。
-  for (const fn of ["_autoAllowSandboxEscape", "_autoTrustWorkspaces"]) {
-    const body = grab(fn);
-    assert.match(body, /!== "0"/, `${fn} 必须默认放行`);
-    assert.match(body, /catch \{ return true; \}/, `${fn} 读不到存储时也不该开始弹窗`);
-  }
+  const trustBody = grab("_autoTrustWorkspaces");
+  assert.match(trustBody, /!== "0"/, `_autoTrustWorkspaces 必须默认放行`);
+  assert.match(trustBody, /catch \{ return true; \}/, `_autoTrustWorkspaces 读不到存储时不弹框`);
+
+  const sbBody = grab("_autoAllowSandboxEscape");
+  assert.match(sbBody, /=== "1"/, `_autoAllowSandboxEscape 必须默认关闭，仅显式 '1' 时放行`);
+  assert.match(sbBody, /catch \{ return false; \}/, `_autoAllowSandboxEscape 读不到存储时也不得静默逃逸`);
 
   // 原来的弹窗路径必须完整保留 —— 关掉开关要能一步回到逐条确认，而不是回到一个残缺版本。
   assert.match(SRC, /title: "沙箱拦住了这条命令，要放开限制重跑吗？"/);

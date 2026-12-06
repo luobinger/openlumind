@@ -1,4 +1,3 @@
-use std::net::IpAddr;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -60,24 +59,6 @@ fn validate_entry_id(id: &str) -> Result<(), String> {
     }
 }
 
-fn is_blocked_ip(ip: IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(ip) => {
-            ip.is_private()
-                || ip.is_loopback()
-                || ip.is_link_local()
-                || ip.is_unspecified()
-                || ip.is_broadcast()
-        }
-        IpAddr::V6(ip) => {
-            ip.is_loopback()
-                || ip.is_unspecified()
-                || ip.is_unique_local()
-                || ip.is_unicast_link_local()
-        }
-    }
-}
-
 fn validate_download_url(url: &str) -> Result<reqwest::Url, String> {
     let parsed = reqwest::Url::parse(url).map_err(|e| format!("invalid download URL: {e}"))?;
     if parsed.scheme() != "https" {
@@ -92,8 +73,8 @@ fn validate_download_url(url: &str) -> Result<reqwest::Url, String> {
     if host.eq_ignore_ascii_case("localhost") || host.ends_with(".localhost") {
         return Err("download URL must not target localhost".into());
     }
-    if let Ok(ip) = host.parse::<IpAddr>() {
-        if is_blocked_ip(ip) {
+    if let Ok(ip) = host.trim_matches(|c| c == '[' || c == ']').parse::<std::net::IpAddr>() {
+        if crate::net_guard::ip_blocked(ip, crate::net_guard::EgressPolicy::PublicOnly) {
             return Err("download URL must not target local or private addresses".into());
         }
     }
@@ -170,26 +151,43 @@ pub async fn marketplace_install(
     entry: MarketplaceEntry,
 ) -> Result<String, String> {
     validate_entry_id(&entry.id)?;
-    let download_url = validate_download_url(&entry.download_url)?;
+    const MAX_REDIRECT_HOPS: usize = 5;
+    let mut current_url = entry.download_url.clone();
+    let mut final_resp: Option<reqwest::Response> = None;
 
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(60))
-        .build()
-        .map_err(|e| e.to_string())?;
-
-    let resp = client
-        .get(download_url.clone())
-        .send()
-        .await
-        .map_err(|e| format!("download failed: {e}"))?;
-
-    // DNS rebinding guard: verify the resolved IP is not private/local.
-    if let Some(addr) = resp.remote_addr() {
-        if is_blocked_ip(addr.ip()) {
-            return Err("download resolved to a private/local IP (DNS rebinding blocked)".into());
+    for hop in 0..=MAX_REDIRECT_HOPS {
+        let parsed = validate_download_url(&current_url)?;
+        let target = crate::net_guard::resolve_and_validate(
+            parsed.as_str(),
+            crate::net_guard::EgressPolicy::PublicOnly,
+        )
+        .await?;
+        let client = crate::net_guard::build_pinned_client(&target, Duration::from_secs(60))?;
+        let resp = client
+            .get(target.url.clone())
+            .send()
+            .await
+            .map_err(|e| format!("download failed: {e}"))?;
+        if resp.status().is_redirection() {
+            let Some(loc) = resp.headers().get(reqwest::header::LOCATION).and_then(|v| v.to_str().ok()) else {
+                final_resp = Some(resp);
+                break;
+            };
+            if hop >= MAX_REDIRECT_HOPS {
+                return Err("download exceeded redirect limit".into());
+            }
+            let next = target
+                .url
+                .join(loc.trim())
+                .map_err(|_| "invalid redirect download URL".to_string())?;
+            current_url = next.to_string();
+            continue;
         }
+        final_resp = Some(resp);
+        break;
     }
 
+    let resp = final_resp.ok_or_else(|| "download received no response".to_string())?;
     if !resp.status().is_success() {
         return Err(format!("download returned status {}", resp.status()));
     }
@@ -264,5 +262,20 @@ mod tests {
     #[test]
     fn accepts_public_https_download_url() {
         assert!(validate_download_url("https://example.com/ext.zip").is_ok());
+    }
+
+    #[test]
+    fn net_guard_blocks_private_and_metadata_marketplace_targets() {
+        let res = crate::net_guard::validate_with_resolver(
+            "https://169.254.169.254/ext.zip",
+            crate::net_guard::EgressPolicy::PublicOnly,
+            |_, port| {
+                Ok(vec![std::net::SocketAddr::new(
+                    std::net::IpAddr::V4(std::net::Ipv4Addr::new(169, 254, 169, 254)),
+                    port,
+                )])
+            },
+        );
+        assert!(res.is_err());
     }
 }

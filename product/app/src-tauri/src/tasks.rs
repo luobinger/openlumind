@@ -407,6 +407,9 @@ pub struct TaskRunResult {
     /// caller offer "re-run this one unconfined" instead of leaving the model to thrash on
     /// what reads like a mysterious permissions bug.
     sandbox_denied: bool,
+    /// True when the sandbox launcher itself failed to apply (e.g. nested Seatbelt), distinct
+    /// from `sandbox_denied` so the caller never treats a broken sandbox as a policy denial.
+    sandbox_broken: bool,
 }
 
 const MAX_TASK_OUTPUT: usize = 2 * 1024 * 1024;
@@ -948,12 +951,14 @@ fn task_run_capture_inner_with_opts(
         stderr.push_str(&format!("\n[{tip}]"));
     }
     let combined = format!("{stdout}{stderr}");
-    // Only claim a denial when the command actually FAILED and ran confined. A successful
-    // command whose output happens to mention "operation not permitted" (a test asserting an
-    // error message, a log replay) must not be reported as sandbox-blocked — that would send
-    // the model chasing a permission problem that does not exist.
-    let sandbox_denied =
-        code != 0 && sandbox_kind != "none" && crate::sandbox::looks_like_denial(&combined);
+    // Distinguish a broken sandbox launcher (`sandbox_apply` failure) from a real policy denial.
+    // Only claim a denial when the command failed under an active sandbox and was not broken.
+    let sandbox_broken =
+        code != 0 && sandbox_kind != "none" && crate::sandbox::is_sandbox_broken(&combined);
+    let sandbox_denied = !sandbox_broken
+        && code != 0
+        && sandbox_kind != "none"
+        && crate::sandbox::is_policy_denial(&combined);
     Ok(TaskRunResult {
         code,
         stdout,
@@ -964,6 +969,7 @@ fn task_run_capture_inner_with_opts(
         cancelled,
         sandbox: sandbox_kind.to_string(),
         sandbox_denied,
+        sandbox_broken,
     })
 }
 
@@ -1364,7 +1370,19 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn a_sandboxed_command_cannot_write_outside_the_workspace() {
+        let _serial = crate::test_env::EnvGuard::serial();
         if !crate::sandbox::available() {
+            return;
+        }
+        let apply_ok = crate::process_util::command("/usr/bin/sandbox-exec")
+            .args(["-p", "(version 1)(allow default)", "/usr/bin/true"])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success());
+        if !apply_ok {
+            eprintln!("SKIP: nested Seatbelt prevents sandbox_apply in this test environment");
             return;
         }
         let root = temp_root("capture-sandbox");
@@ -1407,6 +1425,13 @@ mod tests {
 
         let _ = std::fs::remove_file(&probe);
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn sandbox_apply_failure_reports_sandbox_broken_and_not_denied() {
+        let sample = "sandbox-exec: sandbox_apply: Operation not permitted";
+        assert!(crate::sandbox::is_sandbox_broken(sample));
+        assert!(!crate::sandbox::is_policy_denial(sample));
     }
 }
 

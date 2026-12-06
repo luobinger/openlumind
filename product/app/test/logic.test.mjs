@@ -2583,16 +2583,18 @@ test("the approval gate is real, reachable, and exposed in settings", () => {
 // Behavioural cover for the gate itself. The dangerous-command path must ask in EVERY
 // permission mode — that is the boundary that turns "a repo file told the model to run
 // this" into a question rather than an execution.
-test("auto 档一个都不问（高危也不问）；approve 才是那道门", async () => {
+test("auto 档日常免打扰，但高危操作在任何模式下都必须问（含真值表校验）", async () => {
   const asked = [];
-  const mk = (decision, perm) => load("_approveToolCall", {
+  const mk = (decision, perm, ruleVerdict = "") => load("_approveToolCall", {
     _dbCallIsDestructive: () => false,
     _callIsDestructive: load("_callIsDangerousCommand", {
       _isDangerousCmd: (cmd) => /rm\s+-rf\s+\//.test(String(cmd || "")),
     }),
-    _callIsReadOnlyCommand: () => false,
+    _callIsReadOnlyCommand: (c) => c?.type === "cmd" && /^ls\b/.test(String(c.command || "")),
     _loadPermissionRules: async () => ({ allow: [], ask: [], deny: [] }),
-    _permissionRuleVerdict: () => "",
+    _permissionRuleVerdict: () => ruleVerdict,
+    _noteRefusal: () => {},
+    _permRuleSource: () => "",
     _currentAiPerm: perm,
     _requiresApproval: load("_requiresApproval", {
       _APPROVE_TYPES: new Set(["write", "cmd"]),
@@ -2600,6 +2602,7 @@ test("auto 档一个都不问（高危也不问）；approve 才是那道门", a
     }),
     _approvalKey: (call) => `k:${call.type}:${call.command || call.path || ""}`,
     _approvalLabel: () => ({ title: "t", detail: "d" }),
+    _approvalDiffPreview: async () => "",
     _sessionApproved: new Set(),
     _toolApprovalDialog: async (opts) => { asked.push(opts.title); return decision; },
     document: { body: {} },
@@ -2609,24 +2612,49 @@ test("auto 档一个都不问（高危也不问）；approve 才是那道门", a
   const ls = { type: "cmd", command: "ls -la" };
   const write = { type: "write", path: "a.js" };
 
-  // auto 是默认档，现在**一个都不问**——高危也不问。
-  //
-  // 这条契约以前不是这样：auto 下高危仍然会弹框。用户明确要求改掉，理由是
-  // 那让默认状态变成一个走两步就停下等人点的智能体。判据现在只有一条：
-  // 他有没有主动打开「改动前审批」。所以这里断言的是「一次都不弹」，
-  // 只要有一处漏判，默认体验就又变回走走停停。
-  for (const call of [ls, write, rm]) {
+  for (const call of [ls, write]) {
     assert.equal(await mk("deny", "auto")(call), true,
-      `auto 档下 ${call.type} 应当直接放行（连对话框都不该造出来，所以 deny 也不影响）`);
+      `auto 档下日常 ${call.type} 应当直接放行`);
   }
-  assert.equal(asked.length, 0, `auto 档下一个框都不该弹，实际弹了 ${asked.length} 次`);
+  assert.equal(asked.length, 0, `auto 档下日常操作不该弹框，实际弹了 ${asked.length} 次`);
 
-  // approve 才是那道门：状态变更类工具和高危命令都要问。
+  assert.equal(await mk("deny", "auto")(rm), false, "auto 档下高危操作被拒绝必须返回 false");
+  assert.equal(asked.length, 1, "auto 档下高危操作必须弹框询问");
+  assert.equal(await mk("once", "auto")(rm), true, "auto 档下高危问过允许后放行");
+  assert.equal(asked.length, 2);
+
   asked.length = 0;
   assert.equal(await mk("deny", "approve")(write), false);
   assert.equal(asked.length, 1, "approve mode asks before a write");
   assert.equal(await mk("once", "approve")(rm), true, "approve 档下高危问过之后照样能放行");
   assert.equal(asked.length, 2, "高危在 approve 档下必须问");
+
+  const cases = [
+    ["auto", ls, "", true, 0],
+    ["auto", write, "", true, 0],
+    ["auto", rm, "", false, 1],
+    ["auto", ls, "ask", true, 0],
+    ["auto", write, "ask", true, 0],
+    ["auto", rm, "ask", false, 1],
+    ["auto", ls, "deny", false, 0],
+    ["auto", write, "deny", false, 0],
+    ["auto", rm, "deny", false, 0],
+    ["approve", ls, "", true, 0],
+    ["approve", write, "", false, 1],
+    ["approve", rm, "", false, 1],
+    ["approve", ls, "ask", false, 1],
+    ["approve", write, "ask", false, 1],
+    ["approve", rm, "ask", false, 1],
+    ["approve", ls, "deny", false, 0],
+    ["approve", write, "deny", false, 0],
+    ["approve", rm, "deny", false, 0],
+  ];
+  for (const [mode, call, verdict, expectedOk, expectedAsk] of cases) {
+    asked.length = 0;
+    const ok = await mk("deny", mode, verdict)(call);
+    assert.equal(ok, expectedOk, `truth table mismatch (${mode}, ${call.type}, ${verdict})`);
+    assert.equal(asked.length, expectedAsk, `ask count mismatch (${mode}, ${call.type}, ${verdict})`);
+  }
 });
 
 // Every green run ended with two adjacent lines that contradicted each other:
@@ -3673,10 +3701,8 @@ test("session approval is remembered per exact call, not per tool", async () => 
   assert.equal(asks, 2, "a DIFFERENT npm command must ask on its own");
 });
 
-// 没有 DOM 就没人能回答。但 auto 档现在压根不问，所以这条只在**授权模式**下才成立：
-// 用户主动打开了那道门，却没有能回答的界面，那就只能拒——不能因为界面缺席就
-// 把他打开的门当没打开。auto 档下无论危不危险都直接放行，一次都不问。
-test("授权模式下没有界面可问就拒；auto 档下压根不问", async () => {
+// 没有 DOM 就没人能回答：高危操作无论 approve 还是 auto 都必须拒绝，非高危操作在 auto/approve 无 DOM 下放行。
+test("没有界面可问时高危操作一律拒绝（含 auto 档）；非高危照常放行", async () => {
   const gate = (dangerous, perm = "approve") => load("_approveToolCall", {
     _dbCallIsDestructive: () => false,
     _callIsDestructive: () => dangerous,
@@ -3694,9 +3720,10 @@ test("授权模式下没有界面可问就拒；auto 档下压根不问", async 
   assert.equal(await gate(true)({ type: "cmd", command: "rm -rf /" }), false,
     "开了授权模式却没有界面可问 —— 只能拒，不能当成没开");
   assert.equal(await gate(false)({ type: "read", path: "a.js" }), true);
-  // auto 档：一个都不问，所以没有 DOM 也无所谓，高危照样放行。
-  assert.equal(await gate(true, "auto")({ type: "cmd", command: "rm -rf /" }), true,
-    "auto 档下不该走到对话框那一步");
+  assert.equal(await gate(true, "auto")({ type: "cmd", command: "rm -rf /" }), false,
+    "auto 档下高危操作无界面确认同样必须拒绝");
+  assert.equal(await gate(false, "auto")({ type: "write", path: "a.js" }), true,
+    "auto 档下非高危操作直接放行");
 });
 
 // A declined call must read as "never attempted", not as a tool that failed: that is what
@@ -19360,8 +19387,8 @@ test("workspace trust gates repo-provided executables, not file access", () => {
     "自动信任必须由开关控制，不能无条件写死");
   assert.match(SRC, /function _autoTrustWorkspaces\(\) \{[\s\S]{0,200}getItem\("lumind-ide\.autoTrustWorkspaces"\) !== "0"/,
     "开关要能关掉");
-  assert.match(SRC, /function _autoAllowSandboxEscape\(\) \{[\s\S]{0,200}getItem\("lumind-ide\.autoAllowSandbox"\) !== "0"/,
-    "沙箱那条同理");
+  assert.match(SRC, /function _autoAllowSandboxEscape\(\) \{[\s\S]{0,200}getItem\("lumind-ide\.autoAllowSandbox"\) === "1"/,
+    "沙箱逃逸默认关闭，仅显式 '1' 时自动放行");
   // 关掉之后走的还是原来那条完整路径：弹窗、可拒绝、"总是允许"才落盘。
   assert.match(SRC, /const decision = await _toolApprovalDialog\(\{\s*\n\s*title: "信任这个文件夹的作者吗？"/);
   assert.match(SRC, /function isWorkspaceTrusted\(\)/);
@@ -19430,6 +19457,7 @@ test("externally-sourced tool results are tagged as data, not instructions", () 
     _stripAnsi: (s) => String(s),
     _isExternalDataToolResult: load("_isExternalDataToolResult", {
       _EXTERNAL_DATA_TYPES: new Function("return " + SRC.match(/const _EXTERNAL_DATA_TYPES = (new Set\(\[[\s\S]*?\]\));/)[1])(),
+      _TRUSTED_LOCAL_TOOL_TYPES: new Function("fileMutationTypes", "return " + SRC.match(/const _TRUSTED_LOCAL_TOOL_TYPES = (new Set\(\[[\s\S]*?\]\));/)[1])(toolPolicy.fileMutationTypes),
     }),
     _EXTERNAL_DATA_TAG: "〔外部数据〕",
   });
@@ -27875,6 +27903,7 @@ test("按钮文案说出它放行的范围，不让用户猜", () => {
 // （上面 16280 行那个已有 harness 用的是同一招，这里复用同一份实现，别抄第二遍。）
 const EXTERNAL_DATA_PREDICATE = () => load("_isExternalDataToolResult", {
   _EXTERNAL_DATA_TYPES: new Function("return " + SRC.match(/const _EXTERNAL_DATA_TYPES = (new Set\(\[[\s\S]*?\]\));/)[1])(),
+  _TRUSTED_LOCAL_TOOL_TYPES: new Function("fileMutationTypes", "return " + SRC.match(/const _TRUSTED_LOCAL_TOOL_TYPES = (new Set\(\[[\s\S]*?\]\));/)[1])(toolPolicy.fileMutationTypes),
 });
 
 // ══ 〔外部数据〕这层标记不能被内容自己关掉 ═══════════════════════════════════
@@ -27907,7 +27936,11 @@ test("最直接被攻击者控制的那几条通道都在标记名单里", () =>
   for (const t of [
     "browser", "preview", "capture_flows", "capture_replay", "web", "websearch",
     "readscreen", "db", "gh", "git", "userhttp", "userfolder", "logs", "openapi_parser",
+    "recall", "remote", "schedule", "office_read", "learndesign", "brand_new_unregistered_tool",
   ]) assert.equal(isExternal(t), true, `${t} 没被当成外部数据`);
+  for (const t of ["write", "edit", "plan", "think"]) {
+    assert.equal(isExternal(t), false, `本地确认类型 ${t} 不应打外部数据标`);
+  }
   // IDE 自己的动作结果不该带标记（白付 token，还会稀释标记的含义）。
   for (const t of ["write", "edit", "delete", "mkdir", "think", "plan", "memory"]) {
     assert.equal(isExternal(t), false, `${t} 不该带外部数据标记`);

@@ -360,10 +360,10 @@ pub fn wrap(
     )
 }
 
-pub fn wrap_with_options(
-    shell: &str,
-    shell_args: &[&str],
-    command: &str,
+fn build_plan(
+    program: &str,
+    args: &[&str],
+    trailing_arg: Option<&str>,
     workspace: &Path,
     extra_writable: &[PathBuf],
     opts: &SandboxOptions,
@@ -383,34 +383,36 @@ pub fn wrap_with_options(
     #[cfg(target_os = "macos")]
     {
         let profile = seatbelt_profile_with_options(&writable, opts);
-        let mut args = vec!["-p".to_string(), profile, shell.to_string()];
-        args.extend(shell_args.iter().map(|s| s.to_string()));
-        args.push(command.to_string());
+        let mut plan_args = vec!["-p".to_string(), profile, program.to_string()];
+        plan_args.extend(args.iter().map(|s| s.to_string()));
+        if let Some(tail) = trailing_arg {
+            plan_args.push(tail.to_string());
+        }
         return Some(SandboxPlan {
             program: "/usr/bin/sandbox-exec".to_string(),
-            args,
+            args: plan_args,
             kind: "seatbelt",
         });
     }
 
     #[cfg(target_os = "linux")]
     {
-        let mut args: Vec<String> = vec![
+        let mut plan_args: Vec<String> = vec![
             "--ro-bind".into(), "/".into(), "/".into(),
             "--dev".into(), "/dev".into(),
             "--proc".into(), "/proc".into(),
         ];
         if opts.no_network {
-            args.push("--unshare-net".into());
+            plan_args.push("--unshare-net".into());
         }
         for root in &writable {
             // Bind only what exists: bwrap aborts on a missing source, which would turn one
             // absent cache directory into "no commands run at all".
             if root.exists() {
                 let p = root.to_string_lossy().to_string();
-                args.push("--bind".into());
-                args.push(p.clone());
-                args.push(p);
+                plan_args.push("--bind".into());
+                plan_args.push(p.clone());
+                plan_args.push(p);
             }
         }
         // Carve the PATH directories and auto-executed configs back out. Later binds win in
@@ -419,52 +421,96 @@ pub fn wrap_with_options(
         for hole in readonly_holes() {
             if hole.exists() {
                 let p = hole.to_string_lossy().to_string();
-                args.push("--ro-bind".into());
-                args.push(p.clone());
-                args.push(p);
+                plan_args.push("--ro-bind".into());
+                plan_args.push(p.clone());
+                plan_args.push(p);
             }
         }
         for target in &opts.core_deny {
             let resolved = real(target);
             if resolved.is_dir() {
-                args.push("--tmpfs".into());
-                args.push(resolved.to_string_lossy().to_string());
+                plan_args.push("--tmpfs".into());
+                plan_args.push(resolved.to_string_lossy().to_string());
             } else if resolved.is_file() {
-                args.push("--ro-bind".into());
-                args.push("/dev/null".into());
-                args.push(resolved.to_string_lossy().to_string());
+                plan_args.push("--ro-bind".into());
+                plan_args.push("/dev/null".into());
+                plan_args.push(resolved.to_string_lossy().to_string());
             }
         }
-        args.push("--chdir".into());
-        args.push(ws.to_string_lossy().to_string());
-        args.push("--".into());
-        args.push(shell.to_string());
-        args.extend(shell_args.iter().map(|s| s.to_string()));
-        args.push(command.to_string());
-        return Some(SandboxPlan { program: "bwrap".to_string(), args, kind: "bubblewrap" });
+        plan_args.push("--chdir".into());
+        plan_args.push(ws.to_string_lossy().to_string());
+        plan_args.push("--".into());
+        plan_args.push(program.to_string());
+        plan_args.extend(args.iter().map(|s| s.to_string()));
+        if let Some(tail) = trailing_arg {
+            plan_args.push(tail.to_string());
+        }
+        return Some(SandboxPlan { program: "bwrap".to_string(), args: plan_args, kind: "bubblewrap" });
     }
 
     #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     {
-        let _ = (shell, shell_args, command, writable, opts);
+        let _ = (program, args, trailing_arg, writable, opts);
         None
     }
 }
 
-/// Does this output look like the sandbox refusing a write, rather than an ordinary failure?
+pub fn wrap_with_options(
+    shell: &str,
+    shell_args: &[&str],
+    command: &str,
+    workspace: &Path,
+    extra_writable: &[PathBuf],
+    opts: &SandboxOptions,
+) -> Option<SandboxPlan> {
+    build_plan(shell, shell_args, Some(command), workspace, extra_writable, opts)
+}
+
+/// Rewrite an interactive shell invocation (e.g. an agent-spawned PTY) into a write-confined
+/// invocation sharing the same OS profile as `wrap_with_options`.
+pub fn wrap_interactive(
+    program: &str,
+    args: &[&str],
+    workspace: &Path,
+    extra_writable: &[PathBuf],
+    opts: &SandboxOptions,
+) -> Option<SandboxPlan> {
+    build_plan(program, args, None, workspace, extra_writable, opts)
+}
+
+/// Return true when the output shows the sandbox runtime itself failed to initialize/apply
+/// (e.g. `sandbox-exec: sandbox_apply: Operation not permitted` under a nested seatbelt),
+/// as opposed to the confined command being denied by the active policy.
+pub fn is_sandbox_broken(output: &str) -> bool {
+    let o = output.to_ascii_lowercase();
+    o.contains("sandbox_apply:")
+        || (o.contains("sandbox-exec:") && o.contains("sandbox_apply"))
+        || o.contains("bwrap: setting up")
+        || o.contains("bwrap: no permissions")
+        || o.contains("bwrap: creating new namespace")
+}
+
+/// Does this output look like the active sandbox policy refusing a write/read/network operation,
+/// rather than an ordinary failure or a broken sandbox launcher?
 ///
 /// Used to tell the model (and the user) that retrying verbatim is pointless and the real
 /// choice is "narrow the write target, or re-run this one command unconfined" — otherwise a
 /// blocked `npm install -g` reads as a mysterious permissions bug and the agent thrashes.
-pub fn looks_like_denial(output: &str) -> bool {
+pub fn is_policy_denial(output: &str) -> bool {
+    if is_sandbox_broken(output) {
+        return false;
+    }
     let o = output.to_ascii_lowercase();
     o.contains("operation not permitted")
-        || o.contains("sandbox-exec")
         || o.contains("deny file-write")
         || o.contains("deny file-read")
         || o.contains("network-outbound")
         || o.contains("bwrap:")
         || o.contains("read-only file system")
+}
+
+pub fn looks_like_denial(output: &str) -> bool {
+    is_policy_denial(output)
 }
 
 #[cfg(test)]
@@ -495,6 +541,7 @@ mod tests {
 
     #[test]
     fn package_manager_caches_are_writable_or_npm_install_cannot_run() {
+        let _serial = crate::test_env::EnvGuard::serial();
         let home = match home_dir() {
             Some(h) => h,
             None => return,
@@ -523,6 +570,7 @@ mod tests {
 
     #[test]
     fn a_home_workspace_does_not_make_everything_writable() {
+        let _serial = crate::test_env::EnvGuard::serial();
         let Some(home) = home_dir() else { return };
         let roots = writable_roots(&home, &[]);
         assert!(!roots.iter().any(|r| r == &real(&home)), "$HOME 整个成了可写根");
@@ -533,6 +581,7 @@ mod tests {
 
     #[test]
     fn path_directories_inside_the_writable_caches_are_carved_back_out() {
+        let _serial = crate::test_env::EnvGuard::serial();
         let Some(home) = home_dir() else { return };
         let profile = seatbelt_profile(&writable_roots(&home.join("code/p"), &[]));
         // ~/.cargo 整个可写，意味着 ~/.cargo/bin（在 PATH 上）和 ~/.cargo/config.toml
@@ -555,6 +604,7 @@ mod tests {
 
     #[test]
     fn credential_and_autostart_locations_are_never_writable() {
+        let _serial = crate::test_env::EnvGuard::serial();
         let home = match home_dir() {
             Some(h) => h,
             None => return,
@@ -610,12 +660,36 @@ mod tests {
         assert!(!looks_like_denial("error[E0308]: mismatched types"));
     }
 
+    #[test]
+    fn sandbox_apply_failure_is_broken_not_policy_denial() {
+        let nested_err = "sandbox-exec: sandbox_apply: Operation not permitted";
+        assert!(is_sandbox_broken(nested_err));
+        assert!(!is_policy_denial(nested_err));
+        assert!(!looks_like_denial(nested_err));
+    }
+
+    #[cfg(target_os = "macos")]
+    fn can_apply_seatbelt() -> bool {
+        let ok = crate::process_util::command("/usr/bin/sandbox-exec")
+            .args(["-p", "(version 1)(allow default)", "/usr/bin/true"])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success());
+        if !ok {
+            eprintln!("SKIP: nested Seatbelt prevents sandbox_apply in this test environment");
+        }
+        ok
+    }
+
     #[cfg(target_os = "macos")]
     #[test]
     fn the_generated_plan_actually_confines_writes_on_this_machine() {
+        let _serial = crate::test_env::EnvGuard::serial();
         // End-to-end: build a plan exactly the way the caller does and run it. A profile that
         // parses but does not confine is the failure mode unit tests on strings cannot catch.
-        if !available() {
+        if !available() || !can_apply_seatbelt() {
             return;
         }
         let ws = std::env::temp_dir().join(format!("michael-sbtest-{}", std::process::id()));
@@ -654,6 +728,45 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&ws);
         let _ = std::fs::remove_file(&outside);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn wrap_interactive_confines_writes_without_trailing_command() {
+        let _serial = crate::test_env::EnvGuard::serial();
+        if !available() || !can_apply_seatbelt() {
+            return;
+        }
+        let ws = std::env::temp_dir().join(format!("ol-pty-sbtest-{}", std::process::id()));
+        std::fs::create_dir_all(&ws).unwrap();
+        let plan = wrap_interactive("/bin/sh", &["-s"], &ws, &[], &SandboxOptions::default())
+            .expect("interactive plan on macOS");
+        assert_eq!(plan.kind, "seatbelt");
+        let home_probe = home_dir().unwrap().join(".ol-pty-sbtest-should-not-exist");
+        let _ = std::fs::remove_file(&home_probe);
+
+        let mut child = crate::process_util::command(&plan.program)
+            .args(&plan.args)
+            .current_dir(&ws)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .expect("interactive shell starts");
+        {
+            use std::io::Write;
+            let stdin = child.stdin.as_mut().unwrap();
+            writeln!(stdin, "echo ok > inside.txt").unwrap();
+            writeln!(stdin, "echo pwned > {}", home_probe.display()).unwrap();
+            writeln!(stdin, "exit").unwrap();
+        }
+        let out = child.wait_with_output().unwrap();
+        assert!(ws.join("inside.txt").exists(), "workspace write must work: {:?}", out);
+        assert!(!home_probe.exists(), "HOME write must be refused");
+        assert!(is_policy_denial(&String::from_utf8_lossy(&out.stderr)));
+
+        let _ = std::fs::remove_file(&home_probe);
+        let _ = std::fs::remove_dir_all(&ws);
     }
 
     #[test]
