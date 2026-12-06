@@ -121,11 +121,13 @@ def validate_inputs(files: dict[str, bytes]) -> None:
         if not files[name].strip():
             raise ValueError(f"empty required resource: {name}")
     if any(n.startswith("prompts_v3/") for n in files):
-        for req_v3 in ("prompts_v3/tools.json", "prompts_v3/prompt_graph.json"):
+        for req_v3 in ("prompts_v3/tools.json", "prompts_v3/tools_01431.json", "prompts_v3/prompt_graph.json"):
             if not files.get(req_v3, b"").strip():
                 raise ValueError(f"missing required v3 resource: {req_v3}")
         if not json.loads(files["prompts_v3/tools.json"]):
             raise ValueError("empty prompts_v3/tools.json")
+        if not json.loads(files["prompts_v3/tools_01431.json"]):
+            raise ValueError("empty prompts_v3/tools_01431.json")
         v3_graph = json.loads(files["prompts_v3/prompt_graph.json"])
         v3_refs = list(v3_graph.get("core") or [])
         for mode_mods in (v3_graph.get("modes") or {}).values():
@@ -150,7 +152,12 @@ def make_manifest(files: dict[str, bytes]) -> bytes:
     hashes = {name: digest(raw) for name, raw in sorted(files.items())}
     version = digest(json.dumps(hashes, sort_keys=True).encode())
     tools_v2 = len(json.loads(files["prompts/tools.json"]))
-    tools = len(json.loads(files["prompts_v3/tools.json"])) if "prompts_v3/tools.json" in files else tools_v2
+    tools_legacy_v3 = len(json.loads(files["prompts_v3/tools.json"])) if "prompts_v3/tools.json" in files else tools_v2
+    tools = (
+        len(json.loads(files["prompts_v3/tools_01431.json"]))
+        if "prompts_v3/tools_01431.json" in files
+        else tools_legacy_v3
+    )
     bundled_skills = sum(1 for n in files if n.startswith("bundled_skills/") and n.count("/") == 2 and n.endswith("/SKILL.md"))
     manifest = {
         "schema": 1, "version": version,
@@ -158,7 +165,8 @@ def make_manifest(files: dict[str, bytes]) -> bytes:
         "license": "MIT; original copyright and terms included in LICENSE",
         "files": hashes,
         "stats": {"resource_version": version, "files": len(files),
-                  "tools": tools, "tools_v2": tools_v2, "bundled_skills": bundled_skills,
+                  "tools": tools, "tools_legacy_v3": tools_legacy_v3, "tools_v2": tools_v2,
+                  "bundled_skills": bundled_skills,
                   "knowledge_chunks": chunks},
     }
     return (json.dumps(manifest, ensure_ascii=False, sort_keys=True, indent=2) + "\n").encode()

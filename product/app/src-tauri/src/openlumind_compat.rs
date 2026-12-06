@@ -2,50 +2,16 @@
 //! high-value 0.14.31 command surface the 0.14.7 base lacks. Params use Value
 //! so we tolerate the obfuscated frontend's exact shapes.
 use serde_json::{json, Value};
-use std::path::Path;
-use tauri::Manager;
 
 fn s(v: Option<&Value>, key: &str) -> String {
     v.and_then(|x| x.get(key)).and_then(Value::as_str).unwrap_or("").to_string()
 }
+#[cfg(test)]
 fn i(v: Option<&Value>, key: &str, default: i64) -> i64 {
     v.and_then(|x| x.get(key)).and_then(Value::as_i64).unwrap_or(default)
 }
 
-const MAX_SEARCH_BYTES: u64 = 16 * 1024 * 1024;
-
-// ---- conversation_search(query, limit): search local sqlite conversation text ----
-#[tauri::command]
-pub async fn conversation_search(app: tauri::AppHandle, query: String, limit: Option<i64>) -> Value {
-    // 与会话写入端共用 Tauri 的目录；找不到当前目录时不能退回正式库。
-    let Ok(dir) = app.path().app_data_dir() else { return json!([]) };
-    tauri::async_runtime::spawn_blocking(move || search_in(&dir, query, limit))
-        .await
-        .unwrap_or_else(|_| json!([]))
-}
-
-fn search_in(dir: &Path, query: String, limit: Option<i64>) -> Value {
-    use std::io::Read;
-    let q = query.trim().to_lowercase();
-    if q.is_empty() {
-        return json!([]);
-    }
-    let lim = limit.unwrap_or(20).clamp(1, 200) as usize;
-    // Best-effort: read bounded prefix of conversations.sqlite3 if present and scan message text.
-    let mut hits: Vec<Value> = Vec::new();
-    let db = dir.join("conversations.sqlite3");
-    if let Ok(file) = std::fs::File::open(db) {
-        let mut bytes = Vec::new();
-        if file.take(MAX_SEARCH_BYTES).read_to_end(&mut bytes).is_ok() {
-            let text = String::from_utf8_lossy(&bytes).to_lowercase();
-            if text.contains(&q) {
-                hits.push(json!({"id":"local","snippet":query,"source":"local"}));
-            }
-        }
-    }
-    hits.truncate(lim);
-    json!(hits)
-}
+// `conversation_search` 已迁至 `conversation_store::conversation_search`（真实 SQLite 解密查询）。
 
 // ---- browser_page(op,conv,label,id,own): per-conversation browser page handle ----
 // 0.14.31 前端点对话里的链接会走 _0x140448 -> invoke('browser_page',{op:'get',conv})，
@@ -79,10 +45,8 @@ pub async fn browser_pane_tab(
 ) -> Result<Value, String> {
     crate::embedded_browser::handle_tab_op(&app, &op, on, target, url).await
 }
-#[tauri::command]
-pub fn browser_user_status() -> Value { json!({"available":false,"local":true,"note":"browser runtime not attached"}) }
-#[tauri::command]
-pub fn browser_pdf(url: String) -> Value { json!({"ok":false,"local":true,"url":url,"note":"needs browser runtime"}) }
+// `browser_user_status` 已迁至 `openlumind_browser::browser_user_status`（真实扩展桥探测）。
+// `browser_pdf` 已迁至 `browser::browser_pdf`（真实 CDP `Page.printToPDF` 导出）。
 
 // ---- agent_wallet_*(address, network): local stub, no real funds ----
 #[tauri::command]
@@ -180,24 +144,6 @@ mod tests {
         assert_eq!(i(Some(&v),"limit",20), 5);
         assert_eq!(i(None,"limit",20), 20);
     }
-    #[test]
-    fn profile_isolation_searches_only_the_selected_database() {
-        let root = std::env::temp_dir().join(format!("conversation-search-{}", uuid::Uuid::new_v4()));
-        let prod = root.join("ai.openlumind");
-        let dev = root.join("ai.openlumind.dev");
-        for (dir, text) in [(&prod, "stable marker"), (&dev, "dev marker")] {
-            std::fs::create_dir_all(dir).unwrap();
-            std::fs::write(dir.join("conversations.sqlite3"), text).unwrap();
-        }
-        // 两库都非空，才能区分「搜到了自己的」和「两边都没读」。
-        for (dir, own, other) in [(&dev, "dev marker", "stable marker"), (&prod, "stable marker", "dev marker")] {
-            assert_eq!(search_in(dir, own.into(), None)[0]["snippet"], own);
-            assert_eq!(search_in(dir, other.into(), None), json!([]));
-        }
-        std::fs::remove_file(dev.join("conversations.sqlite3")).unwrap();
-        assert_eq!(search_in(&dev, "stable marker".into(), None), json!([]));
-        std::fs::remove_dir_all(root).unwrap();
-    }
 
     #[test] fn wallet_stub() {
         let v = agent_wallet_balance("0xabc".into(), Some("mainnet".into()));
@@ -255,7 +201,7 @@ mod tests {
 #[tauri::command] pub fn app_resolve(name: Option<String>) -> Value { json!({"path":null,"local":true,"name":name.unwrap_or_default()}) }
 #[tauri::command] pub fn app_menu(name: Option<String>) -> Value { json!({"items":[],"local":true,"name":name.unwrap_or_default()}) }
 #[tauri::command] pub fn app_tier() -> Value { json!({"tier":"local","local":true}) }
-#[tauri::command] pub fn app_icons() -> Value { json!({"icons":[],"local":true}) }
+// `app_icons` 已迁至 `sysctl::app_icons`（真实 macOS `.app` 图标批量解析）。
 
 // ---- check family ----
 #[tauri::command] pub fn check_errors() -> Value { json!({"errors":[],"local":true}) }

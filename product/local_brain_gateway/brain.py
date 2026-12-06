@@ -66,11 +66,11 @@ def _load_tools_map(path):
         if n: m[n] = t
     return m
 TOOL_BY_NAME_V3 = _load_tools_map(_SERVER_PROMPTS / "tools.json")
-# 0.14.31 consolidated 87-tool catalog fallback (bash/pwsh/fs/git/gh/terminal/lsp/lookup/repo/generate/app/search_tools/...)
-# Kept separate from TOOL_BY_NAME_V3 (144) so /health and v3 baseline contracts remain unchanged while
-# all 0.14.31 consolidated tool names resolve cleanly in inject_static_tools / refill_tool_descriptions.
+# 0.14.31 收敛后的 87 工具主目录（git/gh/fs/lsp/terminal/lookup/repo/generate/capture/design/live/scaffold/sessions/app/mobile/plugin/...）。
+# 合并查找表以 0.14.31 87 工具为优先，同名工具（ask_user/schedule/search/read_file/run_subagent 等）
+# 拿到新版参数 schema；旧 144 目录保留为兼容兜底（office_read/git_push/run_cmd 等仍可解析）。
 TOOL_BY_NAME_01431 = _load_tools_map(_SERVER_PROMPTS / "tools_01431.json")
-TOOL_LOOKUP_V3 = {**TOOL_BY_NAME_01431, **TOOL_BY_NAME_V3}
+TOOL_LOOKUP_V3 = {**TOOL_BY_NAME_V3, **TOOL_BY_NAME_01431}
 _CHAT_ALLOW_V3 = {"web_search","web_fetch","knowledge_search","wiki_search","arxiv_search","crossref_search",
   "openalex_search","pubmed_search","pubchem_search","clinical_trials_search","steam_search","local_discovery",
   "live_environment","ask_user","lookup","search_tools"}
@@ -81,7 +81,8 @@ _RO_DENY_V3 = {"write_file","edit_file","multi_edit","delete_path","move_path","
   "generate_texture","download_file","download_asset","computer","stop_demo","visual_explain","save_skill","learn_design",
   "office_write","office_edit","ui_click","db_query","create_project","docker_compose_up","capture_replay","capture_start",
   # 0.14.31 consolidated mutating tools denied in read-only modes (plan / explorer / reviewer)
-  "bash","pwsh","fs","terminal","generate","app","mobile","plugin","enter_worktree","exit_worktree"}
+  "bash","pwsh","fs","terminal","generate","app","mobile","plugin","enter_worktree","exit_worktree",
+  "notebook_edit","api_keys","relay","devices","teach","workflow","scaffold","sync_with_base_branch"}
 # note: `automation` and `remote` are intentionally NOT denied in read-only modes (client
 # judges them per-call; denying wholesale hid their usable half) — matches prompts.rs.
 _SUBAGENT_DENY_V3 = {"deploy_site","git_commit","git_push","git_branch","git_clone","git_pull","git_stash",
@@ -120,18 +121,20 @@ def _v3_graph():
     return _V3_CACHE["graph"], _V3_CACHE["dir"]
 def _v3_enabled():
     return os.environ.get("OPENLUMIND_PROMPT_GRAPH", "v3").strip().lower() == "v3"
+def _use_consolidated_tools():
+    """默认启用 0.14.31 收敛后的 87 工具集；设置 OPENLUMIND_TOOL_CATALOG=legacy144 可退回旧 144 表。"""
+    mode = os.environ.get("OPENLUMIND_TOOL_CATALOG", "01431").strip().lower()
+    return mode != "legacy144" and bool(TOOL_BY_NAME_01431)
 def active_tool_catalog():
-    """下一次请求真正会注入的那张工具表。
+    """下一次请求默认下发的那张工具表（`/health`、`/api/ide-prompts` 与未带 `x-ide-tools` 兜底共用）。
 
-    `/health` 原来报的是 len(TOOL_BY_NAME) —— v2 那张 142 条的表。而 v3 路径实际注入
-    的是 TOOL_BY_NAME_V3（144 条：多 load_guide / office_read / office_write / office_edit，
-    少 decode_qr / tor_request）。文档把 health.tools 当成资源口径的验收依据
-    （03_本地网关与模型控制面.md §4），所以这个数字必须来自 prepare() 选表用的同一个
-    表达式，不能另开一处写死——否则"资源口径一致"这句话本身就是假的。
-
-    判据与 prepare() 里的 `_v3tools` 逐字一致：关掉 v3 或 v3 catalog 为空时才回 v2。
+    v3 开启且存在 `tools_01431.json` 时默认使用收敛后的 87 工具目录（相比旧 144 工具表体积减少约 30%，
+    消除重复动作工具并对齐 0.14.31 前端参数）；显式设 `OPENLUMIND_TOOL_CATALOG=legacy144` 可退回 144 表，
+    关闭 v3 或 v3 目录为空时退回 v2（142）。
     """
-    return TOOL_BY_NAME_V3 if (_v3_enabled() and TOOL_BY_NAME_V3) else TOOL_BY_NAME
+    if _v3_enabled() and TOOL_BY_NAME_V3:
+        return TOOL_BY_NAME_01431 if _use_consolidated_tools() else TOOL_BY_NAME_V3
+    return TOOL_BY_NAME
 def _routing_flags(sem):
     rf = set(sem)
     ui = os.environ.get("MICHAEL_UI_GUIDE")
@@ -819,7 +822,7 @@ def prepare_anthropic(body, headers):
     tnames = _names(headers.get("x-ide-tools"))
     loadable = _loadable_names(headers)
     if not tnames:
-        tnames = list((TOOL_BY_NAME_V3 if _v3tools else TOOL_BY_NAME).keys())
+        tnames = list(active_tool_catalog().keys())
     msgs = body.get("messages") or []
     existing_sys = _existing_system_text(body, wire="anthropic")
     client_skills = _client_listed_skill_names(existing_sys)
@@ -994,7 +997,7 @@ def prepare(body, headers):
     # inject the complete local tool catalog so task planning, subagents and
     # all descriptions remain available.
     if not tnames:
-        tnames = list((TOOL_BY_NAME_V3 if _v3tools else TOOL_BY_NAME).keys())
+        tnames = list(active_tool_catalog().keys())
     msgs = body.get("messages") or []
     existing_sys = _existing_system_text(body, wire="openai")
     client_skills = _client_listed_skill_names(existing_sys)

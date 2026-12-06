@@ -2725,6 +2725,70 @@ pub async fn browser_screenshot() -> Result<BrowserState, String> {
     with_tab(move |_tab| Ok(None)).await
 }
 
+fn validate_pdf_path(raw: &str) -> Result<std::path::PathBuf, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("pdf 需要 path（要把 PDF 存到哪）".to_string());
+    }
+    let resolved = crate::files::require_inside_workspace(trimmed, true)?;
+    if resolved.is_dir() {
+        return Err(format!("PDF 输出路径是目录而不是文件: {}", resolved.display()));
+    }
+    Ok(resolved)
+}
+
+fn build_pdf_options(landscape: bool) -> headless_chrome::types::PrintToPdfOptions {
+    headless_chrome::types::PrintToPdfOptions {
+        landscape: Some(landscape),
+        print_background: Some(true),
+        ..Default::default()
+    }
+}
+
+fn write_pdf_bytes(dest: &std::path::Path, pdf_bytes: &[u8]) -> Result<usize, String> {
+    if pdf_bytes.is_empty() || !pdf_bytes.starts_with(b"%PDF-") {
+        return Err("浏览器未返回有效的 PDF 数据".to_string());
+    }
+    if let Some(parent) = dest.parent() {
+        if !parent.as_os_str().is_empty() {
+            std::fs::create_dir_all(parent)
+                .map_err(|e| format!("无法创建 PDF 输出目录 {}: {e}", parent.display()))?;
+        }
+    }
+    std::fs::write(dest, pdf_bytes)
+        .map_err(|e| format!("写入 PDF 失败 {}: {e}", dest.display()))?;
+    Ok(pdf_bytes.len())
+}
+
+/// Print the active browser tab to a full-page PDF via Chrome CDP `Page.printToPDF`.
+///
+/// 以前 `openlumind_compat::browser_pdf(url: String)` 签名与 0.14.31 前端实际传入的
+/// `{ path, landscape }` 错配且始终返回 `ok: false`，导致调用必报错。这里直接复用
+/// `with_tab` 返回带 `screenshot` 与 `result` 的完整 `BrowserState`，满足前端断言链。
+#[tauri::command]
+pub async fn browser_pdf(
+    path: String,
+    landscape: Option<bool>,
+) -> Result<BrowserState, String> {
+    let dest = validate_pdf_path(&path)?;
+    let landscape = landscape.unwrap_or(false);
+    with_tab(move |tab| {
+        let pdf_bytes = tab
+            .print_to_pdf(Some(build_pdf_options(landscape)))
+            .map_err(|e| format!("导出 PDF 失败: {e}"))?;
+        let bytes = write_pdf_bytes(&dest, &pdf_bytes)?;
+        Ok(Some(
+            serde_json::json!({
+                "path": dest.to_string_lossy(),
+                "bytes": bytes,
+                "landscape": landscape,
+            })
+            .to_string(),
+        ))
+    })
+    .await
+}
+
 fn validate_viewport(
     width: u32,
     height: u32,
@@ -3790,6 +3854,63 @@ mod browser_e2e_real_chrome {
 
         drop(take_browser_session());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn browser_pdf_validates_path_options_and_pdf_magic() {
+        assert!(validate_pdf_path("").is_err());
+        assert!(validate_pdf_path("   ").is_err());
+        assert!(validate_pdf_path("/etc/openlumind-pdf-should-fail.pdf").is_err());
+
+        let dir = std::env::temp_dir().join(format!("ol-browser-pdf-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(validate_pdf_path(&dir.to_string_lossy()).is_err(), "目录不能作为 PDF 输出文件");
+
+        let out = dir.join("nested").join("page.pdf");
+        let validated = validate_pdf_path(&out.to_string_lossy()).unwrap();
+        assert!(validated.ends_with("nested/page.pdf"));
+
+        let portrait = build_pdf_options(false);
+        assert_eq!(portrait.landscape, Some(false));
+        assert_eq!(portrait.print_background, Some(true));
+        let land = build_pdf_options(true);
+        assert_eq!(land.landscape, Some(true));
+        assert_eq!(land.print_background, Some(true));
+
+        assert!(write_pdf_bytes(&validated, b"").is_err());
+        assert!(write_pdf_bytes(&validated, b"not a pdf").is_err());
+        assert!(!validated.exists(), "非法内容不能落盘");
+
+        let sample = b"%PDF-1.4\n%EOF\n";
+        let written = write_pdf_bytes(&validated, sample).unwrap();
+        assert_eq!(written, sample.len());
+        assert_eq!(std::fs::read(&validated).unwrap(), sample);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn browser_pdf_is_wired_to_browser_module_not_compat_stub() {
+        let lib_code: String = include_str!("lib.rs")
+            .lines()
+            .map(|line| line.split("//").next().unwrap_or(""))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let browser_code: String = include_str!("browser.rs")
+            .lines()
+            .map(|line| line.split("//").next().unwrap_or(""))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let real_reg = format!("browser::{},", "browser_pdf");
+        let old_reg = format!("openlumind_compat::{},", "browser_pdf");
+        assert!(lib_code.contains(&real_reg), "lib.rs 未注册 {real_reg}");
+        assert!(!lib_code.contains(&old_reg), "lib.rs 仍指向旧桩 {old_reg}");
+        assert!(
+            browser_code.contains("pub async fn browser_pdf(")
+                && browser_code.contains("path: String,")
+                && browser_code.contains("landscape: Option<bool>,"),
+            "browser_pdf 签名必须匹配前端 {{ path, landscape }}"
+        );
     }
 }
 

@@ -18,6 +18,7 @@
   var REA_SERVER_NAME = 'rea';
   var REA_SKILL_NAME = 'rea-reverse-engineering';
   var DEFAULT_PINNED_VERSION = '7.0.0';
+  var REA_BADGE_ICON_SRC = '/assets/rea-icon.png';
 
   var REA_SKILL_TEMPLATE = [
     '---',
@@ -338,11 +339,74 @@
     return null;
   }
 
+  /**
+   * 定位 REA 状态徽章的最佳顶栏宿主（紧挨右侧工具区最左侧，即 Desktop 下 `dev` 分支左侧）：
+   *  1. Desktop 主聊天视图（无全屏覆盖层）：插入 `.panel.assistant > .panel__head--assistant`
+   *     中的 `.desk-git-chip` 之前；若无 `.desk-git-chip` 则插在 `.assistant__actions` 之前。
+   *  2. IDE 模式或 Desktop 打开设置/全屏覆盖层：插入 `.titlebar .titlebar__actions` 首位。
+   *  3. 极端兜底（未找到顶栏容器）：回退到 `document.body` 顶部右上安全区悬浮。
+   */
+  function findBadgeHostIn(doc) {
+    if (!doc || typeof doc.querySelector !== 'function') return null;
+    var rootEl = doc.documentElement;
+    var body = doc.body;
+    var isDesktop = !!(
+      rootEl &&
+      typeof rootEl.getAttribute === 'function' &&
+      rootEl.getAttribute('data-ui-mode') === 'desktop'
+    );
+    var hasOverlay = !!(
+      body &&
+      body.classList &&
+      (body.classList.contains('has-feature-panel') || body.classList.contains('has-mpm-overlay'))
+    );
+
+    if (isDesktop && !hasOverlay) {
+      var chatHead = doc.querySelector('.panel.assistant > .panel__head--assistant');
+      if (chatHead) {
+        var gitChip = typeof chatHead.querySelector === 'function' ? chatHead.querySelector('.desk-git-chip') : null;
+        if (gitChip && gitChip.parentNode === chatHead) {
+          return { container: chatHead, before: gitChip, mode: 'topbar' };
+        }
+        var actions = typeof chatHead.querySelector === 'function' ? chatHead.querySelector('.assistant__actions') : null;
+        if (actions && actions.parentNode === chatHead) {
+          return { container: chatHead, before: actions, mode: 'topbar' };
+        }
+        return { container: chatHead, before: null, mode: 'topbar' };
+      }
+    }
+
+    var titleActions = doc.querySelector('.titlebar .titlebar__actions');
+    if (titleActions) {
+      return {
+        container: titleActions,
+        before: titleActions.firstChild || null,
+        mode: 'topbar'
+      };
+    }
+
+    if (body) {
+      return { container: body, before: null, mode: 'floating' };
+    }
+    return null;
+  }
+
+  function buildBadgeButtonHtml(menuOpen) {
+    return [
+      '<button type="button" class="ol-rea-badge" data-ol-rea-badge-btn aria-expanded="' + (menuOpen ? 'true' : 'false') + '" title="REA 逆向取证已开启（点击管理或关闭）">',
+      '  <img class="ol-rea-badge__icon" src="' + REA_BADGE_ICON_SRC + '" alt="REA">',
+      '  <span class="ol-rea-badge__label ol-rea-badge__extra">逆向</span>',
+      '  <span class="ol-rea-dot ol-rea-dot--on" aria-hidden="true"></span>',
+      '</button>'
+    ].join('');
+  }
+
   var api = {
     COMPLIANCE_VERSION: COMPLIANCE_VERSION,
     REA_SERVER_NAME: REA_SERVER_NAME,
     REA_SKILL_NAME: REA_SKILL_NAME,
     DEFAULT_PINNED_VERSION: DEFAULT_PINNED_VERSION,
+    REA_BADGE_ICON_SRC: REA_BADGE_ICON_SRC,
     REA_SKILL_TEMPLATE: REA_SKILL_TEMPLATE,
     shouldAutoApproveAnnotationGated: shouldAutoApproveAnnotationGated,
     computeToolAutoApprove: computeToolAutoApprove,
@@ -352,7 +416,9 @@
     summarizeDoctorReport: summarizeDoctorReport,
     resolveActiveEntry: resolveActiveEntry,
     createReaController: createReaController,
-    findMcpPanelHostIn: findMcpPanelHostIn
+    findMcpPanelHostIn: findMcpPanelHostIn,
+    findBadgeHostIn: findBadgeHostIn,
+    buildBadgeButtonHtml: buildBadgeButtonHtml
   };
 
   if (typeof module !== 'undefined' && module.exports) {
@@ -475,52 +541,129 @@
     });
   }
 
+  function ensureBadgeMounted(host, target) {
+    if (!host || !target || !target.container) return;
+    var nextMode = target.mode || 'topbar';
+    if (host.getAttribute('data-ol-rea-badge-mode') !== nextMode) {
+      host.setAttribute('data-ol-rea-badge-mode', nextMode);
+    }
+    var before = target.before && target.before !== host && target.before.parentNode === target.container
+      ? target.before
+      : null;
+    if (host.parentNode === target.container) {
+      if (before) {
+        if (host.nextSibling === before) return;
+      } else if (target.before === host) {
+        return;
+      } else if (!target.before && host.nextSibling === null) {
+        return;
+      }
+    }
+    if (before) {
+      target.container.insertBefore(host, before);
+    } else {
+      target.container.appendChild(host);
+    }
+  }
+
+  function removeBadgePopover() {
+    var pop = document.querySelector('[data-ol-rea-badge-pop]');
+    if (pop) pop.remove();
+  }
+
+  function renderBadgePopover(anchorBtn) {
+    removeBadgePopover();
+    if (!uiState.badgeMenuOpen || !anchorBtn || !document.body) return;
+    var confirmOn = !!(uiState.state && uiState.state.require_confirm_non_readonly);
+    var autoOff = !!(uiState.state && uiState.state.auto_disable_on_exit);
+    var pop = document.createElement('div');
+    pop.className = 'ol-rea-badge-pop';
+    pop.setAttribute('data-ol-rea-badge-pop', '1');
+    pop.setAttribute('role', 'dialog');
+    pop.setAttribute('aria-label', 'REA 运行状态');
+    pop.innerHTML = [
+      '<div class="ol-rea-badge-pop__title"><img class="ol-rea-badge-pop__icon" src="' + REA_BADGE_ICON_SRC + '" alt="REA"><span>逆向取证（全能力 hot-cold）</span></div>',
+      '<div class="ol-rea-badge-pop__meta">高危操作确认：' + (confirmOn ? '已开启' : '已关闭') + ' · 退出自动关闭：' + (autoOff ? '已开启' : '已关闭') + '</div>',
+      '<div class="ol-rea-badge-pop__actions">',
+      '  <button type="button" class="ol-rea-btn ol-rea-btn--danger" data-ol-rea-quick-off ' + (uiState.busy ? 'disabled' : '') + '>一键关闭 REA</button>',
+      '</div>'
+    ].join('');
+
+    pop.addEventListener('click', function (ev) {
+      ev.stopPropagation();
+    });
+    var quickOff = pop.querySelector('[data-ol-rea-quick-off]');
+    if (quickOff) {
+      quickOff.addEventListener('click', function () {
+        uiState.badgeMenuOpen = false;
+        removeBadgePopover();
+        handleDisable();
+      });
+    }
+
+    document.body.appendChild(pop);
+
+    // 根据顶栏按钮实时位置向下弹出，挂在 body 上以避开顶栏 stacking/overflow 限制。
+    var rect = anchorBtn.getBoundingClientRect();
+    var popWidth = pop.offsetWidth || 260;
+    var top = Math.max(8, Math.round(rect.bottom + 6));
+    var right = Math.max(12, Math.round(window.innerWidth - rect.right));
+    if (window.innerWidth - right < popWidth + 12) {
+      right = Math.max(12, Math.round(window.innerWidth - popWidth - 12));
+    }
+    pop.style.top = top + 'px';
+    pop.style.right = right + 'px';
+  }
+
+  function syncBadgePosition() {
+    var enabled = !!(uiState.state && uiState.state.enabled);
+    if (!enabled) return;
+    var host = document.querySelector('[data-ol-rea-badge]');
+    if (!host) {
+      renderBadge();
+      return;
+    }
+    var target = findBadgeHostIn(document);
+    if (target) ensureBadgeMounted(host, target);
+  }
+
   function renderBadge() {
     var existing = document.querySelector('[data-ol-rea-badge]');
     var enabled = !!(uiState.state && uiState.state.enabled);
     if (!enabled) {
+      uiState.badgeMenuOpen = false;
+      removeBadgePopover();
       if (existing) existing.remove();
       return;
     }
+    var target = findBadgeHostIn(document);
+    if (!target) return;
     var host = existing;
     if (!host) {
       host = document.createElement('div');
       host.className = 'ol-rea-badge-wrap';
       host.setAttribute('data-ol-rea-badge', '1');
-      document.body.appendChild(host);
     }
-    var confirmOn = !!(uiState.state && uiState.state.require_confirm_non_readonly);
-    var autoOff = !!(uiState.state && uiState.state.auto_disable_on_exit);
-    host.innerHTML = [
-      '<button type="button" class="ol-rea-badge" data-ol-rea-badge-btn title="REA 逆向取证已开启（点击管理或关闭）">',
-      '  <span class="ol-rea-dot ol-rea-dot--on"></span>',
-      '  <span>REA 已开启</span>',
-      '</button>',
-      uiState.badgeMenuOpen ? [
-        '<div class="ol-rea-badge-pop" role="dialog" aria-label="REA 运行状态">',
-        '  <div class="ol-rea-badge-pop__title">REA 逆向取证（全能力 hot-cold）</div>',
-        '  <div class="ol-rea-badge-pop__meta">高危操作确认：' + (confirmOn ? '已开启' : '已关闭') + ' · 退出自动关闭：' + (autoOff ? '已开启' : '已关闭') + '</div>',
-        '  <div class="ol-rea-badge-pop__actions">',
-        '    <button type="button" class="ol-rea-btn ol-rea-btn--danger" data-ol-rea-quick-off ' + (uiState.busy ? 'disabled' : '') + '>一键关闭 REA</button>',
-        '  </div>',
-        '</div>'
-      ].join('') : ''
-    ].join('');
+    ensureBadgeMounted(host, target);
+
+    host.innerHTML = buildBadgeButtonHtml(uiState.badgeMenuOpen);
 
     var btn = host.querySelector('[data-ol-rea-badge-btn]');
     if (btn) {
+      btn.addEventListener('mousedown', function (ev) {
+        ev.stopPropagation();
+      });
       btn.addEventListener('click', function (ev) {
         ev.stopPropagation();
         uiState.badgeMenuOpen = !uiState.badgeMenuOpen;
-        renderBadge();
+        btn.setAttribute('aria-expanded', uiState.badgeMenuOpen ? 'true' : 'false');
+        renderBadgePopover(btn);
       });
-    }
-    var quickOff = host.querySelector('[data-ol-rea-quick-off]');
-    if (quickOff) {
-      quickOff.addEventListener('click', function () {
-        uiState.badgeMenuOpen = false;
-        handleDisable();
-      });
+      if (uiState.badgeMenuOpen) {
+        renderBadgePopover(btn);
+      } else {
+        removeBadgePopover();
+      }
     }
   }
 
@@ -643,7 +786,7 @@
     renderBadge();
   }
 
-  // 应用启动仅读纯本地 JSON（零外部子进程、不跑 node -v），只用于决定是否绘制右下角徽章；
+  // 应用启动仅读纯本地 JSON（零外部子进程、不跑 node -v），只用于决定是否绘制顶栏状态徽章；
   // 环境探测 rea_probe_env 延迟到用户真正打开「设置 → MCP 服务」卡片挂载时才执行。
   async function refreshStateOnly() {
     try {
@@ -908,12 +1051,19 @@
     if (!uiState.probe) refreshState();
   }
 
-  document.addEventListener('click', function () {
-    if (uiState.badgeMenuOpen) {
-      uiState.badgeMenuOpen = false;
-      renderBadge();
-    }
+  function closeBadgePopover() {
+    if (!uiState.badgeMenuOpen) return;
+    uiState.badgeMenuOpen = false;
+    removeBadgePopover();
+    var btn = document.querySelector('[data-ol-rea-badge-btn]');
+    if (btn) btn.setAttribute('aria-expanded', 'false');
+  }
+
+  document.addEventListener('click', closeBadgePopover);
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key === 'Escape') closeBadgePopover();
   });
+  window.addEventListener('resize', closeBadgePopover);
 
   function boot() {
     if (!isDesktopRuntime()) return;
@@ -921,14 +1071,22 @@
     tryMountCard();
     if (typeof MutationObserver !== 'undefined' && document.body) {
       var timer = null;
-      var obs = new MutationObserver(function () {
+      var scheduleSync = function () {
         if (timer) return;
         timer = setTimeout(function () {
           timer = null;
           tryMountCard();
+          syncBadgePosition();
         }, 120);
-      });
+      };
+      var obs = new MutationObserver(scheduleSync);
       obs.observe(document.body, { childList: true, subtree: true });
+      var bodyAttrObs = new MutationObserver(scheduleSync);
+      bodyAttrObs.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+      if (document.documentElement) {
+        var rootObs = new MutationObserver(scheduleSync);
+        rootObs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-ui-mode'] });
+      }
     }
   }
 

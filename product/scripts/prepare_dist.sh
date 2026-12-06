@@ -61,6 +61,14 @@ if [ "$MODE" = "apply" ]; then
 fi
 cmp -s "$SUPERADMIN_AVATAR" "$DIST/assets/superadmin-avatar.webp" || die "dist superadmin avatar differs from source"
 
+# 顶栏 REA 逆向状态胶囊的像素风图标来自 /assets/rea-icon.png。
+REA_ICON="$PATCHES/rea-icon.png"
+[ -f "$REA_ICON" ] || die "missing REA badge icon source: $REA_ICON"
+if [ "$MODE" = "apply" ]; then
+  cp "$REA_ICON" "$DIST/assets/rea-icon.png"
+fi
+cmp -s "$REA_ICON" "$DIST/assets/rea-icon.png" || die "dist REA badge icon differs from source"
+
 if [ "$MODE" = "apply" ]; then
   say "1/4 MSE exemption list"
   OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_mse_exempt.py"

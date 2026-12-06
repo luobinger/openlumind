@@ -11,6 +11,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 const MAX_RESPONSE_BYTES: u64 = 16 * 1024 * 1024;
+/// 与随包 Chrome MV3 扩展 `product/openlumind_browser/extension/manifest.json` 保持同步。
+pub const BUNDLED_EXTENSION_VERSION: &str = "1.0.0";
 
 fn control_port() -> u16 {
     std::env::var("OPENLUMIND_NM_CONTROL_PORT")
@@ -159,6 +161,54 @@ pub async fn olb_eval(tab_id: i64, expression: String) -> Result<Value, String> 
                             "params": {"expression": expression, "returnByValue": true}}), 60).await
 }
 
+fn browser_user_status_from_bridge(status_res: Result<Value, String>, bundled: &str) -> Value {
+    match status_res {
+        Ok(val) => {
+            if let Some(list) = val.get("browsers").and_then(Value::as_array) {
+                return json!({
+                    "browsers": list,
+                    "bundled": val
+                        .get("bundled")
+                        .and_then(Value::as_str)
+                        .unwrap_or(bundled),
+                });
+            }
+            let app = val
+                .get("app")
+                .or_else(|| val.get("browser"))
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or("Google Chrome");
+            let version = val
+                .get("version")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or(bundled);
+            json!({
+                "browsers": [{ "app": app, "version": version }],
+                "bundled": bundled,
+            })
+        }
+        Err(_) => json!({
+            "browsers": [],
+            "bundled": bundled,
+        }),
+    }
+}
+
+/// 查询用户浏览器是否已连上 OpenLumind 扩展桥（对齐 0.14.31 前端 `mft`/`gft` 协议）。
+///
+/// 以前 `openlumind_compat::browser_user_status` 硬返回 `{"available": false}`，缺少前端
+/// `gft()` 消费的 `{ browsers: [{ app, version }], bundled }` 结构。这里仅探测本机
+/// `127.0.0.1:48630` OpenLumind native host，不拉起也不抢占用户 Chrome。
+#[tauri::command]
+pub async fn browser_user_status() -> Value {
+    let res = call_async("status", json!({}), 2).await;
+    browser_user_status_from_bridge(res, BUNDLED_EXTENSION_VERSION)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -223,5 +273,44 @@ mod tests {
         assert_eq!(req["op"], "dbg.send");
         assert_eq!(req["args"]["tabId"], 7);
         assert!(control_port() > 0);
+    }
+
+    #[test]
+    fn browser_user_status_matches_frontend_gft_contract() {
+        let offline = browser_user_status_from_bridge(Err("not running".into()), BUNDLED_EXTENSION_VERSION);
+        assert_eq!(offline["browsers"], json!([]));
+        assert_eq!(offline["bundled"], BUNDLED_EXTENSION_VERSION);
+
+        // native_host.py 的 status 返回 {"ok":true,"host":true,...} 无 result 字段，call() 返回 Ok(Value::Null)
+        let connected_null = browser_user_status_from_bridge(Ok(Value::Null), BUNDLED_EXTENSION_VERSION);
+        assert_eq!(connected_null["browsers"][0]["app"], "Google Chrome");
+        assert_eq!(connected_null["browsers"][0]["version"], BUNDLED_EXTENSION_VERSION);
+        assert_eq!(connected_null["bundled"], BUNDLED_EXTENSION_VERSION);
+
+        let connected_custom = browser_user_status_from_bridge(
+            Ok(json!({"browser": "Arc", "version": "0.9.0"})),
+            BUNDLED_EXTENSION_VERSION,
+        );
+        assert_eq!(connected_custom["browsers"][0]["app"], "Arc");
+        assert_eq!(connected_custom["browsers"][0]["version"], "0.9.0");
+
+        // 校验常量与扩展 manifest.json 版本号未漂移
+        let manifest: Value = serde_json::from_str(
+            include_str!("../../../openlumind_browser/extension/manifest.json")
+        ).unwrap();
+        assert_eq!(manifest["version"].as_str(), Some(BUNDLED_EXTENSION_VERSION));
+    }
+
+    #[test]
+    fn browser_user_status_is_wired_to_openlumind_browser_not_compat_stub() {
+        let lib_code: String = include_str!("lib.rs")
+            .lines()
+            .map(|line| line.split("//").next().unwrap_or(""))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let real_reg = format!("openlumind_browser::{},", "browser_user_status");
+        let old_reg = format!("openlumind_compat::{},", "browser_user_status");
+        assert!(lib_code.contains(&real_reg), "lib.rs 未注册 {real_reg}");
+        assert!(!lib_code.contains(&old_reg), "lib.rs 仍指向旧桩 {old_reg}");
     }
 }

@@ -87,6 +87,52 @@ def test_v3_dir_env_override_resolves():
             os.environ["OPENLUMIND_PROMPTS_V3_DIR"] = old
 
 
+def test_tools_01431_consolidated_87_quality_and_priority():
+    import json
+    t87 = brain.TOOL_BY_NAME_01431
+    assert len(t87) == 87, len(t87)
+    for name, entry in t87.items():
+        fn = entry.get("function", entry)
+        desc = (fn.get("description") or "").strip()
+        assert len(desc) >= 20, f"tool {name} description too short: {desc!r}"
+        blob = json.dumps(entry, ensure_ascii=False).lower()
+        assert "mrdayone" not in blob and "mr. day one" not in blob, f"brand leak in {name}"
+    # Consolidated aggregated tools must have real parameter properties (not empty {})
+    for agg in ("git", "gh", "fs", "lsp", "terminal", "lookup", "repo", "generate", "capture", "design", "live", "scaffold", "worktree", "create_project"):
+        props = ((t87[agg].get("function", t87[agg]).get("parameters") or {}).get("properties") or {})
+        assert props, f"consolidated tool {agg} has empty parameters.properties"
+    # TOOL_LOOKUP_V3 must prioritize 0.14.31 schemas while keeping legacy v3 fallback
+    ask_props = (brain.TOOL_LOOKUP_V3["ask_user"]["function"]["parameters"]["properties"])
+    assert "questions" in ask_props, f"ask_user should use 0.14.31 schema: {ask_props}"
+    sched_props = (brain.TOOL_LOOKUP_V3["schedule"]["function"]["parameters"]["properties"])
+    assert "cron" in sched_props and "action" in sched_props, f"schedule should use 0.14.31 schema: {sched_props}"
+    assert "office_read" in brain.TOOL_LOOKUP_V3, "legacy v3 fallback must remain intact"
+    # Wire schema bytes must be significantly leaner than legacy 144 catalog
+    b87 = len(json.dumps(list(t87.values()), ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+    b144 = len(json.dumps(list(brain.TOOL_BY_NAME_V3.values()), ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+    assert b87 < b144 * 0.8, f"87 catalog ({b87}B) should be materially smaller than 144 ({b144}B)"
+
+
+def test_active_catalog_defaults_to_87_with_legacy144_escape():
+    old = os.environ.pop("OPENLUMIND_TOOL_CATALOG", None)
+    try:
+        assert len(brain.active_tool_catalog()) == 87
+        body = {"model": "gpt-4.1", "messages": [{"role": "user", "content": "hi"}]}
+        out = brain.prepare(body, {"x-ide-mode": "agent"})
+        assert len(out.get("tools", [])) == 87, len(out.get("tools", []))
+        # Read-only mode denies newly consolidated mutating tools
+        assert brain.allowed_static_tool_v3("plan", "notebook_edit") is False
+        assert brain.allowed_static_tool_v3("plan", "scaffold") is False
+        assert brain.allowed_static_tool_v3("plan", "sync_with_base_branch") is False
+        # Escape hatch restores 144
+        os.environ["OPENLUMIND_TOOL_CATALOG"] = "legacy144"
+        assert len(brain.active_tool_catalog()) == 144
+    finally:
+        os.environ.pop("OPENLUMIND_TOOL_CATALOG", None)
+        if old is not None:
+            os.environ["OPENLUMIND_TOOL_CATALOG"] = old
+
+
 if __name__ == "__main__":
     fs = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     for f in fs:

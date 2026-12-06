@@ -121,7 +121,8 @@ class ResourceStartupTests(unittest.TestCase):
         files = bb.collect_resources(None)
         bb.validate_inputs(files)
         manifest = json.loads(bb.make_manifest(files))
-        self.assertEqual(manifest["stats"]["tools"], 144)
+        self.assertEqual(manifest["stats"]["tools"], 87)
+        self.assertEqual(manifest["stats"]["tools_legacy_v3"], 144)
         self.assertEqual(manifest["stats"]["tools_v2"], 142)
         self.assertGreaterEqual(manifest["stats"]["bundled_skills"], 60)
         # Missing v3 graph module must fail validation
