@@ -195,6 +195,10 @@
       throw new Error('invoke function is required');
     }
 
+    async function loadStateOnly() {
+      return await invoke('rea_module_state');
+    }
+
     async function loadAll() {
       var state = await invoke('rea_module_state');
       var probe = await invoke('rea_probe_env', {
@@ -304,6 +308,7 @@
     }
 
     return {
+      loadStateOnly: loadStateOnly,
       loadAll: loadAll,
       enableModule: enableModule,
       disableModule: disableModule,
@@ -638,6 +643,15 @@
     renderBadge();
   }
 
+  // 应用启动仅读纯本地 JSON（零外部子进程、不跑 node -v），只用于决定是否绘制右下角徽章；
+  // 环境探测 rea_probe_env 延迟到用户真正打开「设置 → MCP 服务」卡片挂载时才执行。
+  async function refreshStateOnly() {
+    try {
+      uiState.state = await controller.loadStateOnly();
+      renderBadge();
+    } catch (e) {}
+  }
+
   async function refreshState() {
     try {
       var loaded = await controller.loadAll();
@@ -891,7 +905,7 @@
       target.container.appendChild(card);
     }
     renderCard(card);
-    if (!uiState.state) refreshState();
+    if (!uiState.probe) refreshState();
   }
 
   document.addEventListener('click', function () {
@@ -903,7 +917,7 @@
 
   function boot() {
     if (!isDesktopRuntime()) return;
-    refreshState();
+    refreshStateOnly();
     tryMountCard();
     if (typeof MutationObserver !== 'undefined' && document.body) {
       var timer = null;

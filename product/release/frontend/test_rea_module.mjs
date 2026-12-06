@@ -199,3 +199,15 @@ test('findMcpPanelHostIn mounts right after .ext-head for real "MCP 服务" head
   assert.equal(res.container, pageContainer);
   assert.equal(res.anchor, header);
 });
+
+test('loadStateOnly reads local JSON without spawning rea_probe_env on startup', async () => {
+  const seen = [];
+  const ctl = rea.createReaController(async (cmd) => {
+    seen.push(cmd);
+    if (cmd === 'rea_module_state') return { enabled: false };
+    throw new Error('should not invoke ' + cmd);
+  });
+  const st = await ctl.loadStateOnly();
+  assert.equal(st.enabled, false);
+  assert.deepEqual(seen, ['rea_module_state']);
+});
