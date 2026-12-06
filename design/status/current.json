@@ -1,15 +1,15 @@
 {
-  "version": "1.1.0",
-  "baseline": "v1.1.0 (0.14.31 full parity + SSRF net_guard, DocAgent, native WKWebView embedded browser & 4-layer SSOT docs)",
+  "version": "1.2.0",
+  "baseline": "v1.2.0 (v1.1.0 + Research-before-Action dual-layer gate, depth tiers & plan_tail main-thread isolation guard)",
   "binary_name": "lumind-ide",
   "installed_app_path": "~/Applications/OpenLumind.app",
   "installed_binary_name": "lumind-ide",
-  "installed_sha256": "3fa90164d0694170a40c92bf7d7a2cadcf42186750603752210644163298661c",
-  "installed_sha256_short": "3fa90164…",
-  "installed_date": "2026-12-05",
-  "rollback_backup": "OpenLumind.app.bak-20261205-212046",
-  "latest_session_log": "design/status/session_log_2026-12-05_交接清单SSRF与DocAgent补齐.md",
-  "latest_session_title": "v1.1.0 发布：交接清单闭环、原生子 WKWebView 内置浏览器与四层文档架构",
+  "installed_sha256": "f658e6248aee51536289a62974ac7358ac63576d1089ebf20c1b8b7d203e9e92",
+  "installed_sha256_short": "f658e624…",
+  "installed_date": "2026-12-06",
+  "rollback_backup": "OpenLumind.app.bak-20261206-081502",
+  "latest_session_log": "design/status/session_log_2026-12-06_调研前置行为与主线程连搜硬护栏.md",
+  "latest_session_title": "v1.2.0 发布：调研前置行为双层驱动、主线程连搜硬护栏与 Live 模型回放验证",
   "tests": {
     "npm_test_passed": 3982,
     "npm_test_failed": 0,
@@ -20,6 +20,6 @@
     "automation_test_lib_failed": 0,
     "rust_lib_warnings": 38,
     "offline_files": 103,
-    "offline_assertions": 454
+    "offline_assertions": 456
   }
 }

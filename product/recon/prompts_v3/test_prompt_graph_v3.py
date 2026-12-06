@@ -210,6 +210,106 @@ def test_honesty_rules_have_one_canonical_home():
         assert sys_txt.count("Partial work is not completion") == 1, mode
 
 
+def test_tail_min_calls_and_not_called_guard_preserves_prefix_cache():
+    g = _synthetic_graph()
+    g["modules"].append({
+        "id": "research_guard",
+        "files": ["research_isolation"],
+        "tail": {
+            "modes": ["agent"],
+            "tools": ["web_search", "web_fetch"],
+            "min_calls": 2,
+            "not_called": ["run_subagent", "run_worker"],
+        },
+    })
+    G.validate(g)
+
+    # 1 次外查不触发
+    one_search = [
+        {"role": "user", "content": "查一下行情"},
+        _call("web_search", {"query": "x"}),
+        {"role": "tool", "tool_call_id": "c1", "content": "res1"},
+    ]
+    assert G.plan_tail(g, "agent", one_search, set()) == []
+
+    # 第 2 次外查触发，且后续哪怕追加 run_subagent 或第 3 次外查，早先锚点逐字节不变
+    two_searches = one_search + [
+        _call("web_fetch", {"url": "https://example.com"}),
+        {"role": "tool", "tool_call_id": "c1", "content": "res2"},
+    ]
+    plans_2 = G.plan_tail(g, "agent", two_searches, set())
+    assert plans_2 == [G.TailPlan(anchor=5, modules=["research_guard"], unknown=[])], plans_2
+
+    after_subagent = two_searches + [
+        _call("run_subagent", {"task": "deep dive"}),
+        {"role": "tool", "tool_call_id": "c1", "content": "brief"},
+        _call("web_fetch", {"url": "https://example.com/2"}),
+        {"role": "tool", "tool_call_id": "c1", "content": "res3"},
+    ]
+    assert G.plan_tail(g, "agent", after_subagent, set()) == plans_2
+
+    # 已先派子代理后再外查，不触发护栏
+    dispatched_first = [
+        {"role": "user", "content": "查一下行情"},
+        _call("run_subagent", {"task": "survey"}),
+        {"role": "tool", "tool_call_id": "c1", "content": "brief"},
+        _call("web_search", {"query": "x"}),
+        {"role": "tool", "tool_call_id": "c1", "content": "res1"},
+        _call("web_fetch", {"url": "https://example.com"}),
+        {"role": "tool", "tool_call_id": "c1", "content": "res2"},
+    ]
+    assert G.plan_tail(g, "agent", dispatched_first, set()) == []
+
+    # 非 agent 模式不触发
+    assert G.plan_tail(g, "plan", two_searches, set()) == []
+    assert G.plan_tail(g, "explorer", two_searches, set()) == []
+
+    # validate 拒绝 min_calls < 1
+    bad = _synthetic_graph()
+    bad["modules"].append({
+        "id": "bad_min",
+        "files": ["x"],
+        "tail": {"tools": ["web_search"], "min_calls": 0},
+    })
+    try:
+        G.validate(bad)
+        raise AssertionError("validate must reject min_calls == 0")
+    except G.GraphError:
+        pass
+
+
+def test_real_graph_research_before_action_contract_and_isolation_guard():
+    g, d = G.load_default_graph()
+    agent_sys, _ = G.build_system(g, "agent", {"engineering"}, None, d)
+    # 常驻核心：三问门控（含反向跳过）+ 证据价序 + 子代理派发阈值
+    assert "Research-before-Action gate" in agent_sys
+    assert "local workspace evidence" in agent_sys and "local experiment" in agent_sys
+    assert "run_subagent" in agent_sys
+    # memory：调研结论落盘门槛（跨会话可复用 + 来源与日期）
+    assert "跨会话可复用" in agent_sys and "抓取日期" in agent_sys
+
+    # 按需 research 模块：Low/Medium/High 三档 + 场景映射 + 4 条反模式 + 子代理隔离
+    research_sys, _ = G.build_system(g, "agent", {"research"}, None, d)
+    for needle in ("Low", "Medium", "High", "Anchoring", "Procrastination test", "Confirmation bias", "Stakes mismatch"):
+        assert needle in research_sys, f"missing {needle} in research_core"
+
+    # 真实图硬护栏：第 1 次 web_search 只触发 research；第 2 次 web_fetch 触发 research_isolation
+    msgs = [
+        {"role": "user", "content": "做个海外 SaaS"},
+        _call("web_search", {"query": "verified stripe saas leaderboard 2026"}),
+        {"role": "tool", "tool_call_id": "c1", "content": "hits"},
+        _call("web_fetch", {"url": "https://example.com/leaderboard"}),
+        {"role": "tool", "tool_call_id": "c1", "content": "page"},
+    ]
+    plans = G.plan_tail(g, "agent", msgs, set())
+    assert plans == [
+        G.TailPlan(anchor=3, modules=["research"], unknown=[]),
+        G.TailPlan(anchor=5, modules=["research_isolation"], unknown=[]),
+    ], plans
+    # research_isolation 不暴露到 pullable_ids（纯执行期护栏）
+    assert "research_isolation" not in G.pullable_ids(g)
+
+
 if __name__ == "__main__":
     fs = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     for f in fs:

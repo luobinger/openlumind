@@ -90,7 +90,12 @@ def validate(graph: dict) -> None:
             raise GraphError(f"prompt module {mid} uses unsupported derived body: {m['derived']!r}")
         if not m.get("head") and not m.get("tail") and not m.get("pull"):
             raise GraphError(f"prompt module {mid} can never be delivered (no head, tail or pull)")
-        reqs = list((m.get("head") or {}).get("requires") or []) + list((m.get("tail") or {}).get("requires") or [])
+        tail = m.get("tail") or {}
+        if "min_calls" in tail:
+            mc = tail.get("min_calls")
+            if not isinstance(mc, int) or isinstance(mc, bool) or mc < 1:
+                raise GraphError(f"prompt module {mid} has invalid tail.min_calls: {mc!r}")
+        reqs = list((m.get("head") or {}).get("requires") or []) + list(tail.get("requires") or [])
         for req in reqs:
             if req not in ids:
                 raise GraphError(f"prompt module {mid} requires unknown module {req}")
@@ -226,6 +231,8 @@ def _is_tool_result_message(message: dict) -> bool:
 
 def plan_tail(graph: dict, mode: str, messages: list[dict], loaded: set[str]) -> list[TailPlan]:
     delivered = set(loaded)
+    seen_tools: set[str] = set()
+    match_counts: dict[str, int] = {}
     plans: list[TailPlan] = []
     by_id = {m["id"]: m for m in (graph.get("modules") or [])}
     i = 0
@@ -239,6 +246,8 @@ def plan_tail(graph: dict, mode: str, messages: list[dict], loaded: set[str]) ->
         anchor = i + 1
         while anchor < n and _is_tool_result_message(messages[anchor]):
             anchor += 1
+        for call in calls:
+            seen_tools.add(call.name)
         here: list[str] = []
         unknown: list[str] = []
         for call in calls:
@@ -266,11 +275,19 @@ def plan_tail(graph: dict, mode: str, messages: list[dict], loaded: set[str]) ->
                     continue
                 if spec["id"] in delivered or not _mode_allowed(tail.get("modes"), mode):
                     continue
+                not_called = tail.get("not_called") or []
+                if not_called and any(_tool_matches(p, t) for p in not_called for t in seen_tools):
+                    continue
                 if not all(r in delivered for r in (tail.get("requires") or [])):
                     continue
                 if _tail_matches(tail, call):
-                    delivered.add(spec["id"])
-                    here.append(spec["id"])
+                    mid = spec["id"]
+                    match_counts[mid] = match_counts.get(mid, 0) + 1
+                    min_calls = tail.get("min_calls")
+                    threshold = min_calls if isinstance(min_calls, int) and min_calls >= 1 else 1
+                    if match_counts[mid] >= threshold:
+                        delivered.add(mid)
+                        here.append(mid)
         if here or unknown:
             plans.append(TailPlan(anchor=anchor, modules=here, unknown=unknown))
         i = max(anchor, i + 1)

@@ -6,9 +6,9 @@
 
 | 维度 | 当前真相 | 说明 |
 | :--- | :--- | :--- |
-| **当前分支与远端同步** | `dev` 与 `origin/dev` 同步；`main` 与 `origin/main` 已按发布快照同步到同一树（`v1.1.0`） | 无待推送提交 |
-| **已装应用（`~/Applications/OpenLumind.app`）** | 版本 **`1.1.0`**，`lumind-ide` **`3fa90164…`**（回滚点 `OpenLumind.app.bak-20261205-212046`） | 已重打包覆盖安装并完成启动与 `/health`（`tools: 144`, `knowledge_chunks: 2046`, `managed: true`）验证 |
-| **源码 vs 已装包差集** | **无差集（已对齐）** | 已装包已完整包含：统一 SSRF `net_guard.rs`、网关严格 Schema/ReDoS、DocAgent、`conversations.sqlite3` 丢钥检测修复，以及原生子 `WKWebView` 内置浏览器与双模外开 |
+| **当前分支与远端同步** | `dev` 与 `origin/dev` 同步；`main` 与 `origin/main` 已按发布快照同步到同一树（`v1.2.0`） | 无待推送提交 |
+| **已装应用（`~/Applications/OpenLumind.app`）** | 版本 **`1.2.0`**，`lumind-ide` **`f658e624…`**（回滚点 `OpenLumind.app.bak-20261206-081502`） | 已重打包覆盖安装并完成启动与 `/health`（`tools: 144`, `knowledge_chunks: 2046`, `managed: true`, `files: 1518`）验证 |
+| **源码 vs 已装包差集** | **无差集（已对齐）** | 已装包已完整包含 `v1.2.0` 全部改动：调研前置行为双层驱动、`plan_tail` 主线程连搜隔离硬护栏（`research_isolation`），以及关于弹窗版本号自动同步 `1.2.0`、开发者 `luobinger`、会员 `Ultra` |
 | **工作区本地非提交目录/文件（勿删勿提交）** | `reverse-engineering/`（~252 MB）、`.zcode-site.json`、`website/tutorial/*` | 属于用户本地保留或其它并行通道产出，严禁纳入 `git commit` 或覆盖清理 |
 
 ## 2. 新 Agent 接手标准动作（3 步）
@@ -23,8 +23,8 @@
    - 同步更新 `design/status/current.json`、本文件 `HANDOFF.md` 与最新里程碑日志（`status/` 最多保留最近 2 份 `session_log_*.md`，超限顺手 `git mv` 进 `design/archive/sessions/`）。
    - **只有用户当轮明确下达指令**，才可执行 `install_app.sh install`、`git push` 或修改 `~/.openlumind/`（`~/.lumind` 与 `~/.mrdayone/` 为只读禁区）。
 
-## 3. 明日计划与待用户指令动作
+## 3. 进展与待用户指令动作
 
-- [ ] **明日核心开发任务 — 调研前置行为（Research-before-Action）落地**：设计草案已归位到 [design/architecture/agent-research-before-action.md](../architecture/agent-research-before-action.md)（`status: draft`）。动手前须与用户拍板第 6 节 4 个开放问题，同时第 4 节「实现现状」需对齐两项最新事实（`product/tools/doc_agent/` 独立流水线已落地、`MICHAEL_DESIGN_TRIGGER_DIAGNOSIS.md` 已归档至 `design/archive/upstream_michael_docs/`）；净新增为 3.2 调研三问门控、3.4.1 子代理成本隔离、3.5 反模式防御规则及行为验收测试，完成后将该文档转为 `active` 并补充 `ADR-005`。
+- [x] **调研前置行为（Research-before-Action）双层驱动落地、Live 回放验证与 v1.2.0 发布安装（2026-12-06）**：设计文档 [agent-research-before-action.md](../architecture/agent-research-before-action.md) 已转 `active`，新增 [ADR-005](../decisions/ADR-005_research-before-action-and-tail-isolation.md) 与 [eval_research_before_action.py](../../product/tools/eval_research_before_action.py)（GLM 8/8、DeepSeek 7/8，反向门控 6/6、硬护栏 4/4）；并完成关于弹窗版本号自动同步 `1.2.0`、开发者 `luobinger`、会员 `Ultra` 修正；`OpenLumind.app` `v1.2.0`（`f658e624…`）已重打包覆盖安装并通过启动 `/health` 冒烟。
 - [ ] 真窗口人工交互抽检（点击真实对话内公网链接在右侧子 `WKWebView` 内打开 + `⌘+Click` 跳系统默认 Chrome）。
 - [ ] 全仓存量公开函数文档覆盖率提升（`doc_coverage_baseline.md` 当前基线 58.9%，随后续改到对应模块时按 DocAgent 流水线逐步提升）。

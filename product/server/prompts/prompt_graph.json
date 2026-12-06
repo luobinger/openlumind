@@ -80,6 +80,17 @@
       "pull": "research depth, source choice, freshness sweep, time fields, and when to stop searching"
     },
     {
+      "id": "research_isolation",
+      "title": "调研上下文隔离护栏",
+      "files": ["research_isolation"],
+      "tail": {
+        "modes": ["agent"],
+        "tools": ["web_search", "web_fetch", "developer_community_search", "github_search", "stackoverflow_search", "hackernews_search", "package_search", "mdn_search", "wiki_search", "cve_search", "arxiv_search", "crossref_search", "openalex_search", "bundlephobia_search", "codrops_search", "smashingmag_search", "awwwards_search"],
+        "min_calls": 2,
+        "not_called": ["run_subagent", "run_worker"]
+      }
+    },
+    {
       "id": "research_medicine",
       "title": "医学与药物",
       "files": ["research_medicine"],

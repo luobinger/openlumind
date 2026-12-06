@@ -27,7 +27,7 @@ ADMIN = {
     "last_name": "",
     "language": "zh-CN",
     "role": "superadmin",
-    "plan": "local",
+    "plan": "ultra",
     "member": True,
     "premium": True,
     "premium_unlocked": True,

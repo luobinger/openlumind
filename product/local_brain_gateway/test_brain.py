@@ -485,5 +485,46 @@ _cm_skill = open(os.path.join(os.path.dirname(__file__), "bundled_skills/consoli
 ok("~/.openlumind/memory/" in _cm_skill and "~/.mrdayone/memory/" not in _cm_skill,
    "consolidate-memory 内置技能已指向 ~/.openlumind/memory/ 而非 ~/.mrdayone/memory/")
 
+print("== 16. 调研前置行为门控与主线程连搜子代理隔离护栏 ==")
+ok("Research-before-Action gate" in _agent_full and "run_subagent" in _agent_full,
+   "agent_core 含三问门控与只读子代理阈值")
+ok("跨会话可复用" in _agent_full and "抓取日期" in _agent_full,
+   "memory 含外部调研结论落盘门槛")
+
+import copy as _copy
+_r_body = {
+    "model": "gpt-5",
+    "messages": [
+        {"role": "user", "content": "帮我调研美国 2026 盈利最高的独立 SaaS 榜单"},
+        {"role": "assistant", "content": "", "tool_calls": [
+            {"id": "t1", "type": "function", "function": {"name": "web_search", "arguments": '{"query":"stripe verified saas leaderboard 2026"}'}}
+        ]},
+        {"role": "tool", "tool_call_id": "t1", "content": "results..."},
+        {"role": "assistant", "content": "", "tool_calls": [
+            {"id": "t2", "type": "function", "function": {"name": "web_fetch", "arguments": '{"url":"https://example.com/leaderboard"}'}}
+        ]},
+        {"role": "tool", "tool_call_id": "t2", "content": "page body..."},
+    ],
+}
+_r_out = brain.prepare(_copy.deepcopy(_r_body), {"x-ide-mode": "agent"})
+_r_tail_msgs = [m.get("content", "") for m in _r_out["messages"] if m.get("role") == "user" and isinstance(m.get("content"), str) and "〔按需指南" in m.get("content", "")]
+ok(any("调研与外部证据" in t and "High" in t for t in _r_tail_msgs),
+   "主线程首次外部检索后 tail 注入 research 深度档位与反模式")
+ok(any("调研上下文隔离护栏" in t and "run_subagent" in t for t in _r_tail_msgs),
+   "主线程累计第 2 次外部检索后自动硬插入 research_isolation 隔离护栏")
+
+_r_with_sub = _copy.deepcopy(_r_body)
+_r_with_sub["messages"].insert(1, {"role": "assistant", "content": "", "tool_calls": [
+    {"id": "t0", "type": "function", "function": {"name": "run_subagent", "arguments": '{"task":"survey"}'}}
+]})
+_r_with_sub["messages"].insert(2, {"role": "tool", "tool_call_id": "t0", "content": "brief"})
+_r_sub_out = brain.prepare(_r_with_sub, {"x-ide-mode": "agent"})
+_r_sub_tails = [m.get("content", "") for m in _r_sub_out["messages"] if m.get("role") == "user" and isinstance(m.get("content"), str) and "调研上下文隔离护栏" in m.get("content", "")]
+ok(not _r_sub_tails, "已派发 run_subagent 后不再重复弹出主线程隔离护栏")
+
+_r_in_sub = brain.prepare(_copy.deepcopy(_r_body), {"x-ide-mode": "subagent"})
+_r_in_sub_tails = [m.get("content", "") for m in _r_in_sub["messages"] if m.get("role") == "user" and isinstance(m.get("content"), str) and "调研上下文隔离护栏" in m.get("content", "")]
+ok(not _r_in_sub_tails, "subagent 模式内连续检索绝不触发主线程隔离护栏")
+
 print(f"\n==== RESULT: {P} passed, {F} failed ====")
 sys.exit(0 if F==0 else 1)

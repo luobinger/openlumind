@@ -1,6 +1,6 @@
 # MANIFEST — 全量文件清单（自动生成，勿手改）
 
-> 生成 2026-12-05T21:35:00 · git 跟踪 **3585** 个文件 · 未跟踪/在办 **12** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
+> 生成 2026-12-06T08:15:42 · git 跟踪 **3589** 个文件 · 未跟踪/在办 **13** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
 
 
 ## A. 按目录分组（git 跟踪文件数 / 体量）
@@ -10,9 +10,9 @@
 | `.github` | 2 | 10 KiB |
 | `.playwright-cli` | 24 | 18 KiB |
 | `design/README.md` | 1 | 2 KiB |
-| `design/architecture` | 4 | 19 KiB |
-| `design/archive` | 111 | 8070 KiB |
-| `design/decisions` | 5 | 9 KiB |
+| `design/architecture` | 4 | 21 KiB |
+| `design/archive` | 112 | 8076 KiB |
+| `design/decisions` | 6 | 13 KiB |
 | `design/development` | 11 | 77 KiB |
 | `design/ops` | 4 | 9 KiB |
 | `design/status` | 8 | 31 KiB |
@@ -21,16 +21,16 @@
 | `product/app` | 964 | 29893 KiB |
 | `product/docker` | 2 | 1 KiB |
 | `product/ide` | 1 | 36 KiB |
-| `product/local_brain_gateway` | 1284 | 10829 KiB |
+| `product/local_brain_gateway` | 1284 | 10833 KiB |
 | `product/logo` | 111 | 8603 KiB |
 | `product/openlumind_browser` | 13 | 59 KiB |
-| `product/recon` | 193 | 648 KiB |
+| `product/recon` | 193 | 652 KiB |
 | `product/reference` | 3 | 1 KiB |
 | `product/release` | 53 | 19027 KiB |
 | `product/runtime` | 2 | 1 KiB |
 | `product/scripts` | 33 | 146 KiB |
-| `product/server` | 671 | 15595 KiB |
-| `product/tools` | 9 | 32 KiB |
+| `product/server` | 672 | 15605 KiB |
+| `product/tools` | 10 | 50 KiB |
 | `website` | 63 | 5241 KiB |
 | `（根目录文件）` | 11 | 281 KiB |
 
@@ -38,8 +38,8 @@
 
 | 扩展名 | 数量 |
 |---|---:|
-| `.md` | 1162 |
-| `.py` | 350 |
+| `.md` | 1164 |
+| `.py` | 351 |
 | `.mjs` | 297 |
 | `.js` | 209 |
 | `.rs` | 188 |
@@ -48,7 +48,7 @@
 | `.json` | 155 |
 | `.svg` | 146 |
 | `.xsd` | 117 |
-| `.txt` | 115 |
+| `.txt` | 116 |
 | `.sql` | 105 |
 | `(none)` | 87 |
 | `.woff2` | 48 |
@@ -149,13 +149,13 @@
 ### INDEX.md/  (1 files)
 
 ```
-     4554  INDEX.md
+     4605  INDEX.md
 ```
 
 ### MANIFEST.md/  (1 files)
 
 ```
-   271345  MANIFEST.md
+   271712  MANIFEST.md
 ```
 
 ### PRODUCT.md/  (1 files)
@@ -176,14 +176,14 @@
       385  build_app.sh
 ```
 
-### design/  (144 files)
+### design/  (146 files)
 
 ```
      1931  design/README.md
       887  design/architecture/OpenLumind浏览器桥.md
      2995  design/architecture/OpenLumind自定义模型模块设计.md
      1114  design/architecture/README.md
-    14144  design/architecture/agent-research-before-action.md
+    16950  design/architecture/agent-research-before-action.md
      1894  design/archive/README.md
      3036  design/archive/architecture_legacy/11_开发期快速迭代_提案.md
     17281  design/archive/architecture_legacy/OpenLumind客户端本地化与联网搜索执行方案.md
@@ -244,6 +244,7 @@
      7096  design/archive/sessions/session_log_2026-12-04_关闭到后台.md
      5190  design/archive/sessions/session_log_2026-12-04_密钥库与模型拉取修复.md
      6734  design/archive/sessions/session_log_2026-12-04_编辑模型回显与Token缓存优化.md
+     5513  design/archive/sessions/session_log_2026-12-05_0.14.31全量技术对齐与IPC补齐.md
      5722  design/archive/sessions/session_log_2026-12-05_修复删除对话失败.md
      8140  design/archive/sessions/session_log_2026-12-05_源码审计整改与更名.md
      2919  design/archive/status_snapshots/UI验收_20261201.md
@@ -299,7 +300,8 @@
      2287  design/decisions/ADR-002_native-wkwebview-embedded-browser.md
      1547  design/decisions/ADR-003_local-credential-vault-over-keychain.md
      1686  design/decisions/ADR-004_decoupled-doc-agent-and-lifecycle.md
-     1795  design/decisions/README.md
+     3400  design/decisions/ADR-005_research-before-action-and-tail-isolation.md
+     2160  design/decisions/README.md
      5481  design/development/01_架构与职责边界.md
      8000  design/development/02_源码基线与构建运行.md
      6768  design/development/03_本地网关与模型控制面.md
@@ -315,14 +317,14 @@
       703  design/ops/README.md
      3102  design/ops/交付说明_OpenLumind.md
      3055  design/ops/发布与回滚清单.md
-     3611  design/status/HANDOFF.md
+     3733  design/status/HANDOFF.md
      1126  design/status/README.md
-     1065  design/status/current.json
+     1083  design/status/current.json
       930  design/status/doc_coverage_baseline.md
-     5513  design/status/session_log_2026-12-05_0.14.31全量技术对齐与IPC补齐.md
      7927  design/status/session_log_2026-12-05_交接清单SSRF与DocAgent补齐.md
-     1160  design/status/复刻进度总览.md
-    10059  design/status/构建与运行状态.md
+     5709  design/status/session_log_2026-12-06_调研前置行为与主线程连搜硬护栏.md
+     1248  design/status/复刻进度总览.md
+    10035  design/status/构建与运行状态.md
 ```
 
 ### docker-compose.yml/  (1 files)
@@ -337,7 +339,7 @@
       262  openlumind.sh
 ```
 
-### product/  (3341 files)
+### product/  (3343 files)
 
 ```
       383  product/.dockerignore
@@ -2585,12 +2587,12 @@
      3335  product/local_brain_gateway/make_readable.py
     15177  product/local_brain_gateway/models.py
      8434  product/local_brain_gateway/mse_server.py
-    18294  product/local_brain_gateway/prompt_graph_v3.py
+    19179  product/local_brain_gateway/prompt_graph_v3.py
        43  product/local_brain_gateway/requirements.txt
      1158  product/local_brain_gateway/run_local.sh
      3481  product/local_brain_gateway/runtime.py
      1983  product/local_brain_gateway/smoke_local.py
-    30693  product/local_brain_gateway/test_brain.py
+    33437  product/local_brain_gateway/test_brain.py
      4348  product/local_brain_gateway/test_lc1.py
     18602  product/local_brain_gateway/zh_terms.json
    238786  product/logo/00_reference/openlumind-icon-dark.jpg
@@ -2836,7 +2838,7 @@
      1573  product/recon/office/test_office_xlsx_refs.py
      1280  product/recon/office/test_office_xlsx_style.py
      1948  product/recon/prompts_v3/test_assemble_keys.py
-    10833  product/recon/prompts_v3/test_prompt_graph_v3.py
+    15233  product/recon/prompts_v3/test_prompt_graph_v3.py
      1003  product/recon/prompts_v3/test_rust_oracle_parity.py
      3689  product/recon/prompts_v3/test_tools_v3.py
      2616  product/recon/protocol/content_length_frame.py
@@ -2992,7 +2994,7 @@
      4713  product/scripts/isolate_identity.py
      2193  product/scripts/modelctl.py
      3103  product/scripts/point_app_to_local.py
-    13310  product/scripts/prepare_dist.sh
+    13606  product/scripts/prepare_dist.sh
      2666  product/scripts/prompt_v3_oracle/Cargo.lock
       145  product/scripts/prompt_v3_oracle/Cargo.toml
      5276  product/scripts/prompt_v3_oracle/crosscheck.py
@@ -3524,14 +3526,14 @@
      3550  product/server/prompts/README.md
      4940  product/server/prompts/agent.txt
      7049  product/server/prompts/agent_automation.txt
-     6953  product/server/prompts/agent_core.txt
+     8084  product/server/prompts/agent_core.txt
      2098  product/server/prompts/agent_lite.txt
      2076  product/server/prompts/answer_core.txt
      2716  product/server/prompts/answer_professional.txt
       600  product/server/prompts/capture.txt
      2007  product/server/prompts/chat.txt
       929  product/server/prompts/collaboration_decide.txt
-     1647  product/server/prompts/collaboration_dispatch.txt
+     1785  product/server/prompts/collaboration_dispatch.txt
      1320  product/server/prompts/compact.txt
      1128  product/server/prompts/debugging.txt
      9319  product/server/prompts/defect_hunting.txt
@@ -3553,7 +3555,7 @@
      4096  product/server/prompts/engineering_core.txt
      2394  product/server/prompts/explorer.txt
      3943  product/server/prompts/git_guide.txt
-     1304  product/server/prompts/memory.txt
+     1535  product/server/prompts/memory.txt
      1145  product/server/prompts/model_notes@deepseek.txt
      1004  product/server/prompts/model_notes@glm.txt
       706  product/server/prompts/model_notes@grok.txt
@@ -3562,11 +3564,12 @@
       764  product/server/prompts/next_action.txt
      2160  product/server/prompts/no_flattery.txt
      4768  product/server/prompts/plan.txt
-    10216  product/server/prompts/prompt_graph.json
+    10812  product/server/prompts/prompt_graph.json
      2787  product/server/prompts/reasoning.txt
-     5086  product/server/prompts/research_core.txt
+     7605  product/server/prompts/research_core.txt
       576  product/server/prompts/research_finance.txt
       647  product/server/prompts/research_games.txt
+     1179  product/server/prompts/research_isolation.txt
      1135  product/server/prompts/research_local.txt
       626  product/server/prompts/research_medicine.txt
      2637  product/server/prompts/research_prompt.txt
@@ -3635,7 +3638,7 @@
      6879  product/server/src/prefix_probe.rs
     20075  product/server/src/procedural_3d.rs
      9230  product/server/src/prompt_crypto.rs
-    22398  product/server/src/prompt_modules.rs
+    27013  product/server/src/prompt_modules.rs
     49823  product/server/src/prompt_shield.rs
    458617  product/server/src/prompts.rs
     19404  product/server/src/rankings.rs
@@ -3681,6 +3684,7 @@
       533  product/tools/doc_agent/prompts/04_verifier.md
       719  product/tools/doc_agent/prompts/05_reviewer.md
       997  product/tools/doc_agent/templates/module_doc_template.md
+    17869  product/tools/eval_research_before_action.py
 ```
 
 ### run_app.sh/  (1 files)
@@ -3696,7 +3700,7 @@
      1308  website/index.html
     87242  website/package-lock.json
       645  website/package.json
-     4554  website/public/INDEX.md
+     4605  website/public/INDEX.md
      1280  website/public/PRODUCT.md
     19591  website/public/apple-touch-icon.png
      1931  website/public/design/README.md
@@ -3761,6 +3765,7 @@
 
 ```
        83  .zcode-site.json
+     6207  product/release/frontend/patch_about_metadata.py
       704  reverse-engineering/
     26155  website/tutorial/07-desktop-ide.html
     25891  website/tutorial/08-data-safety.html
