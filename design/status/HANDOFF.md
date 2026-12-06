@@ -6,9 +6,9 @@
 
 | 维度 | 当前真相 | 说明 |
 | :--- | :--- | :--- |
-| **当前分支与远端同步** | 当前位于 **`dev`**（已通过 `--no-ff` 合入 `feat/rea-optional-module`，领先 `origin/dev`；`main`/`origin/main` 保持 `v1.2.0`） | 尚未推送远端，等待用户明确发版/推送指令；`feat/rea-optional-module` 分支按规则保留未删 |
-| **已装应用（`~/Applications/OpenLumind.app`）** | 版本 **`1.2.0`**，`lumind-ide` **`f658e624…`**（回滚点 `OpenLumind.app.bak-20261206-081502`） | 保持原状未覆盖；真窗口试跑使用独立调试包 `product/app/target/debug/bundle/macos/OpenLumind Dev.app`（`ai.openlumind.dev`） |
-| **源码 vs 已装包差集** | **`dev` 源码领先已装包 `v1.2.0`** | 新增内置可选 REA 逆向取证模块（[ADR-006](../decisions/ADR-006_optional-rea-mcp-module.md)：`rea_module.rs` 6 命令 + 启动/退出自动关闭自愈、`ol_rea_module.js` 卡片/合规弹窗/徽章与关闭态启动零 `node -v` 懒加载、`patch_rea_mcp_hooks.py` 5 条唯一锚点补丁实现分级强制审批与同轮 `discover_tools` 同步），待用户下达打包/重装指令后进入正式包 |
+| **当前分支与远端同步** | `dev` 与 `origin/dev` 同步；`main` 与 `origin/main` 已按发布快照同步到同一树（`v1.2.0` + REA 可选模块） | 无待推送提交；`feat/rea-optional-module` 分支按规则保留未删 |
+| **已装应用（`~/Applications/OpenLumind.app`）** | 版本 **`1.2.0`**，`lumind-ide` **`ab70e1d0…`**（回滚点 `OpenLumind.app.bak-20261206-152643`） | 已重打包覆盖安装并完成验签与启动 `/health`（`tools: 144`, `knowledge_chunks: 2046`, `managed: true`, `files: 1518`）验证 |
+| **源码 vs 已装包差集** | **无差集（已对齐）** | 已装包已完整包含内置可选 REA 逆向取证模块（[ADR-006](../decisions/ADR-006_optional-rea-mcp-module.md)：`rea_module.rs` 6 命令 + 启动/退出自动关闭自愈、`ol_rea_module.js` 卡片/合规弹窗/徽章与关闭态启动零 `node -v` 懒加载、`patch_rea_mcp_hooks.py` 5 条唯一锚点补丁实现分级强制审批与同轮 `discover_tools` 同步）及 `v1.2.0` 全量能力 |
 | **工作区本地非提交目录/文件（勿删勿提交）** | `reverse-engineering/`（~252 MB）、`.zcode-site.json`、`website/tutorial/*` | 属于用户本地保留或其它并行通道产出，严禁纳入 `git commit` 或覆盖清理 |
 
 ## 2. 新 Agent 接手标准动作（3 步）
@@ -25,8 +25,7 @@
 
 ## 3. 进展与待用户指令动作
 
-- [x] **内置可选 REA 逆向取证模块落地、真窗口闭环验收与合入 `dev`（2026-12-06）**：详见 [里程碑日志](session_log_2026-12-06_内置可选REA逆向取证模块落地与合入dev.md) 与 [ADR-006](../decisions/ADR-006_optional-rea-mcp-module.md)；含关闭态启动零 `node -v` 懒加载优化、`OpenLumind Dev.app` 6 步真窗口验收全通过，已 `--no-ff` 合入 `dev` 并通过全量单测与离线门禁。
-- [ ] 待用户指令：是否推送 `dev`、打包升级安装 `~/Applications/OpenLumind.app`（将 `dev` 新能力发布为下一正式版）。
+- [x] **内置可选 REA 逆向取证模块落地、真窗口闭环验收、合入 `dev` 与正式包覆盖安装（2026-12-06）**：详见 [里程碑日志](session_log_2026-12-06_内置可选REA逆向取证模块落地与合入dev.md) 与 [ADR-006](../decisions/ADR-006_optional-rea-mcp-module.md)；已完成 `install_app.sh build/install/verify`（`ab70e1d0…`，回滚点 `OpenLumind.app.bak-20261206-152643`）与正式包启动 `/health` 冒烟，并同步远端 `origin/dev` 与 `origin/main` 发布快照。
 - [x] **调研前置行为（Research-before-Action）双层驱动落地、Live 回放验证与 v1.2.0 发布安装（2026-12-06）**：设计文档 [agent-research-before-action.md](../architecture/agent-research-before-action.md) 已转 `active`，新增 [ADR-005](../decisions/ADR-005_research-before-action-and-tail-isolation.md) 与 [eval_research_before_action.py](../../product/tools/eval_research_before_action.py)（GLM 8/8、DeepSeek 7/8，反向门控 6/6、硬护栏 4/4）；并完成关于弹窗版本号自动同步 `1.2.0`、开发者 `luobinger`、会员 `Ultra` 修正；`OpenLumind.app` `v1.2.0`（`f658e624…`）已重打包覆盖安装并通过启动 `/health` 冒烟。
 - [ ] 真窗口人工交互抽检（点击真实对话内公网链接在右侧子 `WKWebView` 内打开 + `⌘+Click` 跳系统默认 Chrome）。
 - [ ] 全仓存量公开函数文档覆盖率提升（`doc_coverage_baseline.md` 当前基线 58.9%，随后续改到对应模块时按 DocAgent 流水线逐步提升）。

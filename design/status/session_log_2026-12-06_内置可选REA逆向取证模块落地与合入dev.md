@@ -51,7 +51,8 @@
 
 ---
 
-## 四、当前已装包真相与待办边界
+## 四、正式包构建、覆盖安装与冒烟验证
 
-- **已装正式应用（未覆盖，保持 `v1.2.0` 原状）**：`~/Applications/OpenLumind.app`，二进制 `lumind-ide`，完整 SHA-256 为 `f658e6248aee51536289a62974ac7358ac63576d1089ebf20c1b8b7d203e9e92`（回滚点 `OpenLumind.app.bak-20261206-081502`）。
-- **源码 vs 已装包差集**：本地 `dev` 分支已包含完整 REA 可选模块与启动态懒加载优化；尚未执行 `git push` 与 `install_app.sh install`，待用户明确指令后再发版覆盖正式包与同步远端。
+- **构建与安装**：已执行 `bash product/scripts/install_app.sh build`、`install` 与 `verify`，签名身份 `Lumind Local Signing`（`ai.openlumind`），随包大脑 `1518 files / 2046 knowledge_chunks / 89 bundled_skills / 144 tools`，浏览器原生宿主 3/3 通过。
+- **已装正式应用**：`~/Applications/OpenLumind.app`，二进制 `lumind-ide`，完整 SHA-256 为 `ab70e1d0ead9246aef55e70309395e574a7f464520ec436b3e8bb71f51745e8d`（`ab70e1d0…`），回滚备份 `OpenLumind.app.bak-20261206-152643`（上一包 `f658e624…`）。
+- **启动冒烟**：启动 `~/Applications/OpenLumind.app` 后，`/health` 返回 `status: ok`, `managed: true`, `tools: 144`, `knowledge_chunks: 2046`, `runtime_protocol: 1`；关闭态零 `rea.mjs` 进程，源码与已装包完全对齐，并同步推送远端 `origin/dev` 与 `origin/main` 发布快照。

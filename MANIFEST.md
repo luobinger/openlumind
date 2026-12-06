@@ -1,6 +1,6 @@
 # MANIFEST — 全量文件清单（自动生成，勿手改）
 
-> 生成 2026-12-06T08:15:42 · git 跟踪 **3589** 个文件 · 未跟踪/在办 **13** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
+> 生成 2026-12-06T15:28:05 · git 跟踪 **3600** 个文件 · 未跟踪/在办 **12** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
 
 
 ## A. 按目录分组（git 跟踪文件数 / 体量）
@@ -10,15 +10,15 @@
 | `.github` | 2 | 10 KiB |
 | `.playwright-cli` | 24 | 18 KiB |
 | `design/README.md` | 1 | 2 KiB |
-| `design/architecture` | 4 | 21 KiB |
-| `design/archive` | 112 | 8076 KiB |
-| `design/decisions` | 6 | 13 KiB |
+| `design/architecture` | 7 | 73 KiB |
+| `design/archive` | 113 | 8083 KiB |
+| `design/decisions` | 7 | 19 KiB |
 | `design/development` | 11 | 77 KiB |
 | `design/ops` | 4 | 9 KiB |
 | `design/status` | 8 | 31 KiB |
 | `product/.dockerignore` | 1 | 0 KiB |
 | `product/README.md` | 1 | 1 KiB |
-| `product/app` | 964 | 29893 KiB |
+| `product/app` | 965 | 29924 KiB |
 | `product/docker` | 2 | 1 KiB |
 | `product/ide` | 1 | 36 KiB |
 | `product/local_brain_gateway` | 1284 | 10833 KiB |
@@ -26,23 +26,23 @@
 | `product/openlumind_browser` | 13 | 59 KiB |
 | `product/recon` | 193 | 652 KiB |
 | `product/reference` | 3 | 1 KiB |
-| `product/release` | 53 | 19027 KiB |
+| `product/release` | 58 | 19094 KiB |
 | `product/runtime` | 2 | 1 KiB |
-| `product/scripts` | 33 | 146 KiB |
+| `product/scripts` | 33 | 147 KiB |
 | `product/server` | 672 | 15605 KiB |
 | `product/tools` | 10 | 50 KiB |
-| `website` | 63 | 5241 KiB |
-| `（根目录文件）` | 11 | 281 KiB |
+| `website` | 63 | 5242 KiB |
+| `（根目录文件）` | 11 | 282 KiB |
 
 ## B. 按扩展名（git 跟踪）
 
 | 扩展名 | 数量 |
 |---|---:|
-| `.md` | 1164 |
-| `.py` | 351 |
-| `.mjs` | 297 |
-| `.js` | 209 |
-| `.rs` | 188 |
+| `.md` | 1169 |
+| `.py` | 354 |
+| `.mjs` | 298 |
+| `.js` | 210 |
+| `.rs` | 189 |
 | `.png` | 158 |
 | `.tsx` | 157 |
 | `.json` | 155 |
@@ -149,13 +149,13 @@
 ### INDEX.md/  (1 files)
 
 ```
-     4605  INDEX.md
+     4748  INDEX.md
 ```
 
 ### MANIFEST.md/  (1 files)
 
 ```
-   271712  MANIFEST.md
+   271772  MANIFEST.md
 ```
 
 ### PRODUCT.md/  (1 files)
@@ -176,14 +176,17 @@
       385  build_app.sh
 ```
 
-### design/  (146 files)
+### design/  (151 files)
 
 ```
      1931  design/README.md
       887  design/architecture/OpenLumind浏览器桥.md
      2995  design/architecture/OpenLumind自定义模型模块设计.md
-     1114  design/architecture/README.md
+     1792  design/architecture/README.md
     16950  design/architecture/agent-research-before-action.md
+    19342  design/architecture/rea-module-dev-guide.md
+    17176  design/architecture/rea-module-phase0-checklist.md
+    15925  design/architecture/rea-module-prd.md
      1894  design/archive/README.md
      3036  design/archive/architecture_legacy/11_开发期快速迭代_提案.md
     17281  design/archive/architecture_legacy/OpenLumind客户端本地化与联网搜索执行方案.md
@@ -245,6 +248,7 @@
      5190  design/archive/sessions/session_log_2026-12-04_密钥库与模型拉取修复.md
      6734  design/archive/sessions/session_log_2026-12-04_编辑模型回显与Token缓存优化.md
      5513  design/archive/sessions/session_log_2026-12-05_0.14.31全量技术对齐与IPC补齐.md
+     7927  design/archive/sessions/session_log_2026-12-05_交接清单SSRF与DocAgent补齐.md
      5722  design/archive/sessions/session_log_2026-12-05_修复删除对话失败.md
      8140  design/archive/sessions/session_log_2026-12-05_源码审计整改与更名.md
      2919  design/archive/status_snapshots/UI验收_20261201.md
@@ -301,12 +305,13 @@
      1547  design/decisions/ADR-003_local-credential-vault-over-keychain.md
      1686  design/decisions/ADR-004_decoupled-doc-agent-and-lifecycle.md
      3400  design/decisions/ADR-005_research-before-action-and-tail-isolation.md
-     2160  design/decisions/README.md
+     5949  design/decisions/ADR-006_optional-rea-mcp-module.md
+     2498  design/decisions/README.md
      5481  design/development/01_架构与职责边界.md
      8000  design/development/02_源码基线与构建运行.md
      6768  design/development/03_本地网关与模型控制面.md
      6471  design/development/04_提示词工具知识注入.md
-    11518  design/development/05_客户端执行面与浏览器桥.md
+    11528  design/development/05_客户端执行面与浏览器桥.md
      6142  design/development/06_测试守卫与验收.md
      3922  design/development/07_分支提交与交付流程.md
      7511  design/development/08_安全边界与凭据.md
@@ -317,14 +322,14 @@
       703  design/ops/README.md
      3102  design/ops/交付说明_OpenLumind.md
      3055  design/ops/发布与回滚清单.md
-     3733  design/status/HANDOFF.md
+     4430  design/status/HANDOFF.md
      1126  design/status/README.md
-     1083  design/status/current.json
+     1041  design/status/current.json
       930  design/status/doc_coverage_baseline.md
-     7927  design/status/session_log_2026-12-05_交接清单SSRF与DocAgent补齐.md
+     7261  design/status/session_log_2026-12-06_内置可选REA逆向取证模块落地与合入dev.md
      5709  design/status/session_log_2026-12-06_调研前置行为与主线程连搜硬护栏.md
-     1248  design/status/复刻进度总览.md
-    10035  design/status/构建与运行状态.md
+     1423  design/status/复刻进度总览.md
+    10139  design/status/构建与运行状态.md
 ```
 
 ### docker-compose.yml/  (1 files)
@@ -339,7 +344,7 @@
       262  openlumind.sh
 ```
 
-### product/  (3343 files)
+### product/  (3349 files)
 
 ```
       383  product/.dockerignore
@@ -571,7 +576,7 @@
      9873  product/app/src-tauri/src/human_input.rs
     17674  product/app/src-tauri/src/image_location.rs
    284822  product/app/src-tauri/src/knowledge.rs
-    43906  product/app/src-tauri/src/lib.rs
+    44424  product/app/src-tauri/src/lib.rs
     11634  product/app/src-tauri/src/lint.rs
     10397  product/app/src-tauri/src/local_brain.rs
      9092  product/app/src-tauri/src/local_crypto.rs
@@ -603,6 +608,7 @@
     91050  product/app/src-tauri/src/protocol.rs
     26825  product/app/src-tauri/src/proxy.rs
     26853  product/app/src-tauri/src/public_data.rs
+    31219  product/app/src-tauri/src/rea_module.rs
      3528  product/app/src-tauri/src/repos.rs
       944  product/app/src-tauri/src/safelog.rs
     29337  product/app/src-tauri/src/sandbox.rs
@@ -2929,7 +2935,7 @@
     40372  product/release/frontend/layout-previews/ide-dark-zh-r1xpxnHp.webp
     46724  product/release/frontend/layout-previews/ide-light-en-Dt0vWMTC.webp
     45510  product/release/frontend/layout-previews/ide-light-zh-CFAJWdOk.webp
-    13606  product/release/frontend/ol-theme.css
+    19889  product/release/frontend/ol-theme.css
      4750  product/release/frontend/ol_agentbar.js
     23763  product/release/frontend/ol_bootstrap.js
      3297  product/release/frontend/ol_chat_media.js
@@ -2938,13 +2944,16 @@
     20627  product/release/frontend/ol_model_dialog.js
      7697  product/release/frontend/ol_model_discovery.js
     14131  product/release/frontend/ol_model_store.js
+    39119  product/release/frontend/ol_rea_module.js
      5349  product/release/frontend/ol_replay.js
       573  product/release/frontend/ol_user_paths.js
+     6207  product/release/frontend/patch_about_metadata.py
      2461  product/release/frontend/patch_accent.py
      2584  product/release/frontend/patch_brand.py
      3737  product/release/frontend/patch_brand_table.py
      4022  product/release/frontend/patch_close_to_background.py
      1933  product/release/frontend/patch_mse_exempt.py
+     8103  product/release/frontend/patch_rea_mcp_hooks.py
      4103  product/release/frontend/patch_replay.py
      2992  product/release/frontend/patch_skill_fallback.py
      3606  product/release/frontend/patch_user_paths.py
@@ -2954,9 +2963,11 @@
      7611  product/release/frontend/test_chat_storage.mjs
      4121  product/release/frontend/test_close_to_background.py
      3841  product/release/frontend/test_dist_identity_and_memory.py
-     8979  product/release/frontend/test_ipc_command_parity.py
+     8991  product/release/frontend/test_ipc_command_parity.py
      8135  product/release/frontend/test_local_link_opener.mjs
      5193  product/release/frontend/test_model_discovery.mjs
+     1549  product/release/frontend/test_rea_mcp_hooks.py
+     7687  product/release/frontend/test_rea_module.mjs
      9755  product/release/frontend/test_replay.cjs
      1906  product/release/frontend/test_replay_contract.py
       979  product/release/frontend/test_self_gateway_l0.mjs
@@ -2994,7 +3005,7 @@
      4713  product/scripts/isolate_identity.py
      2193  product/scripts/modelctl.py
      3103  product/scripts/point_app_to_local.py
-    13606  product/scripts/prepare_dist.sh
+    14267  product/scripts/prepare_dist.sh
      2666  product/scripts/prompt_v3_oracle/Cargo.lock
       145  product/scripts/prompt_v3_oracle/Cargo.toml
      5276  product/scripts/prompt_v3_oracle/crosscheck.py
@@ -3700,7 +3711,7 @@
      1308  website/index.html
     87242  website/package-lock.json
       645  website/package.json
-     4605  website/public/INDEX.md
+     4748  website/public/INDEX.md
      1280  website/public/PRODUCT.md
     19591  website/public/apple-touch-icon.png
      1931  website/public/design/README.md
@@ -3765,7 +3776,6 @@
 
 ```
        83  .zcode-site.json
-     6207  product/release/frontend/patch_about_metadata.py
       704  reverse-engineering/
     26155  website/tutorial/07-desktop-ide.html
     25891  website/tutorial/08-data-safety.html
