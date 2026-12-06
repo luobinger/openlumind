@@ -118,6 +118,7 @@ GUARDED_PREFIXES = (
     "workflow_frame_",
     "music_now",
     "photo_search",
+    "rea_",
 )
 
 # Non-IPC string literals in main.js that share a guarded prefix.

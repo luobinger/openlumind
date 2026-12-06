@@ -97,7 +97,9 @@ PY
   cp "$PATCHES/ol_local_link_opener.js" "$DIST/assets/ol_local_link_opener.js"
   cp "$PATCHES/ol_chat_storage.js" "$DIST/assets/ol_chat_storage.js"
   cp "$PATCHES/ol_chat_media.js" "$DIST/assets/ol_chat_media.js"
+  cp "$PATCHES/ol_rea_module.js" "$DIST/assets/ol_rea_module.js"
   cp "$PATCHES/ol_bootstrap.js" "$DIST/assets/ol_bootstrap.js"
+  OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_rea_mcp_hooks.py"
   "$PY" - "$DIST/index.html" <<'PY'
 from pathlib import Path
 import sys
@@ -108,9 +110,10 @@ store = '<script src="/assets/ol_model_store.js"></script>'
 opener = '<script src="/assets/ol_local_link_opener.js"></script>'
 chat_storage = '<script src="/assets/ol_chat_storage.js"></script>'
 chat_media = '<script src="/assets/ol_chat_media.js"></script>'
+rea_module = '<script src="/assets/ol_rea_module.js"></script>'
 if html.count(bootstrap) != 1:
     sys.exit('missing or duplicate bootstrap script')
-missing = [tag for tag in (store, opener, chat_storage, chat_media) if tag not in html]
+missing = [tag for tag in (store, opener, chat_storage, chat_media, rea_module) if tag not in html]
 if missing:
     p.write_text(html.replace(bootstrap, '\n    '.join([*missing, bootstrap]), 1))
 PY
@@ -167,6 +170,7 @@ head_scripts = [
     '<script src="/assets/ol_local_link_opener.js"></script>',
     '<script src="/assets/ol_chat_storage.js"></script>',
     '<script src="/assets/ol_chat_media.js"></script>',
+    '<script src="/assets/ol_rea_module.js"></script>',
     '<script src="/assets/ol_bootstrap.js"></script>',
 ]
 agentbar = '<script src="/assets/ol_agentbar.js"></script>'
@@ -220,6 +224,11 @@ cmp -s "$PATCHES/ol_chat_storage.js" "$DIST/assets/ol_chat_storage.js" || die "d
 OPENLUMIND_DIST="$DIST" node --test "$PATCHES/test_chat_storage.mjs"
 cmp -s "$PATCHES/ol_local_link_opener.js" "$DIST/assets/ol_local_link_opener.js" || die "dist local-link opener differs from source"
 OPENLUMIND_DIST="$DIST" node --test "$PATCHES/test_local_link_opener.mjs"
+cmp -s "$PATCHES/ol_rea_module.js" "$DIST/assets/ol_rea_module.js" || die "dist REA module differs from source"
+node --check "$DIST/assets/ol_rea_module.js" || die "REA module has a syntax error"
+OPENLUMIND_DIST="$DIST" node --test "$PATCHES/test_rea_module.mjs"
+OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_rea_mcp_hooks.py" --check
+OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/test_rea_mcp_hooks.py"
 # 5) theme overrides: present, identical to source, linked from index.html
 test -s "$PATCHES/ol-theme.css" || die "missing theme source: release/frontend/ol-theme.css"
 cmp -s "$PATCHES/ol-theme.css" "$DIST/assets/ol-theme.css" || die "dist theme differs from release/frontend/ol-theme.css"

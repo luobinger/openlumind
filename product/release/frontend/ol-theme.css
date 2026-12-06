@@ -349,3 +349,358 @@
 :root:root[data-skin="on"] .code-card:not(.code-card--plain) .code-card__body {
   background: transparent;
 }
+
+/* ---------- 内置可选模块：REA 逆向取证卡片与状态徽章 ---------- */
+
+.ol-rea-card {
+  margin: 10px 0 14px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--line, rgba(128, 128, 128, 0.25));
+  background: var(--panel, rgba(128, 128, 128, 0.06));
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.ol-rea-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ol-rea-title-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ol-rea-title {
+  font-weight: 600;
+  color: var(--ol-heading, inherit);
+}
+
+.ol-rea-pill {
+  font-size: 11px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+}
+
+.ol-rea-pill--off {
+  background: rgba(128, 128, 128, 0.14);
+  color: var(--muted, inherit);
+}
+
+.ol-rea-pill--on {
+  background: rgba(34, 197, 94, 0.16);
+  border-color: rgba(34, 197, 94, 0.35);
+  color: #16a34a;
+}
+
+.ol-rea-pill--warn {
+  background: rgba(245, 158, 11, 0.16);
+  border-color: rgba(245, 158, 11, 0.35);
+  color: #d97706;
+}
+
+.ol-rea-pill--err {
+  background: rgba(239, 68, 68, 0.16);
+  border-color: rgba(239, 68, 68, 0.35);
+  color: #dc2626;
+}
+
+.ol-rea-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+}
+
+.ol-rea-switch input {
+  position: absolute;
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+
+.ol-rea-switch__track {
+  width: 36px;
+  height: 20px;
+  border-radius: 999px;
+  background: rgba(128, 128, 128, 0.35);
+  position: relative;
+  transition: background 0.15s ease;
+}
+
+.ol-rea-switch__track::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 0.15s ease;
+}
+
+.ol-rea-switch input:checked + .ol-rea-switch__track {
+  background: var(--accent, #ea580c);
+}
+
+.ol-rea-switch input:checked + .ol-rea-switch__track::after {
+  transform: translateX(16px);
+}
+
+.ol-rea-desc {
+  margin: 6px 0 8px;
+  font-size: 12px;
+  opacity: 0.85;
+}
+
+.ol-rea-notice {
+  margin: 6px 0 8px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+}
+
+.ol-rea-notice--info { background: rgba(128, 128, 128, 0.12); }
+.ol-rea-notice--ok { background: rgba(34, 197, 94, 0.14); color: #15803d; }
+.ol-rea-notice--err { background: rgba(239, 68, 68, 0.14); color: #dc2626; }
+
+.ol-rea-guards {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 6px 0 8px;
+}
+
+.ol-rea-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.ol-rea-details {
+  margin-top: 6px;
+  border-top: 1px dashed var(--line, rgba(128, 128, 128, 0.25));
+  padding-top: 6px;
+}
+
+.ol-rea-details__sum {
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 500;
+  user-select: none;
+}
+
+.ol-rea-details__body {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.ol-rea-row {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+}
+
+.ol-rea-k {
+  min-width: 72px;
+  opacity: 0.72;
+}
+
+.ol-rea-v {
+  word-break: break-all;
+}
+
+.ol-rea-source-modes {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.ol-rea-actions,
+.ol-rea-custom {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.ol-rea-input {
+  flex: 1 1 220px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--line, rgba(128, 128, 128, 0.35));
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+}
+
+.ol-rea-btn {
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--line, rgba(128, 128, 128, 0.35));
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.ol-rea-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.ol-rea-btn--primary {
+  background: var(--accent, #ea580c);
+  border-color: var(--accent, #ea580c);
+  color: #fff;
+}
+
+.ol-rea-btn--danger {
+  background: #dc2626;
+  border-color: #dc2626;
+  color: #fff;
+}
+
+.ol-rea-doctor-list {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ol-rea-doctor-err {
+  color: #dc2626;
+  font-size: 12px;
+}
+
+.ol-rea-muted {
+  opacity: 0.72;
+  font-size: 12px;
+}
+
+.ol-rea-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.ol-rea-dot--on { background: #22c55e; }
+.ol-rea-dot--off { background: rgba(128, 128, 128, 0.5); }
+
+.ol-rea-badge-wrap {
+  position: fixed;
+  right: 16px;
+  bottom: 14px;
+  z-index: 9500;
+}
+
+.ol-rea-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(34, 197, 94, 0.4);
+  background: var(--panel-solid, #1f1f23);
+  color: var(--text, #f4f4f5);
+  font-size: 12px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22);
+  cursor: pointer;
+}
+
+.ol-rea-badge-pop {
+  position: absolute;
+  right: 0;
+  bottom: 34px;
+  width: 260px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line, rgba(128, 128, 128, 0.35));
+  background: var(--panel-solid, #1f1f23);
+  color: var(--text, #f4f4f5);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+  font-size: 12px;
+}
+
+.ol-rea-badge-pop__title {
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.ol-rea-badge-pop__meta {
+  opacity: 0.78;
+  margin-bottom: 10px;
+}
+
+.ol-rea-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9990;
+  background: rgba(0, 0, 0, 0.52);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.ol-rea-modal {
+  width: min(460px, 100%);
+  padding: 18px 20px;
+  border-radius: 12px;
+  border: 1px solid var(--line, rgba(128, 128, 128, 0.35));
+  background: var(--panel-solid, #1f1f23);
+  color: var(--text, #f4f4f5);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.38);
+  font-size: 13px;
+}
+
+.ol-rea-modal h4 {
+  margin: 0 0 8px;
+  font-size: 15px;
+}
+
+.ol-rea-modal__lead {
+  margin: 0 0 8px;
+  opacity: 0.85;
+}
+
+.ol-rea-modal__list {
+  margin: 0 0 12px;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.ol-rea-modal__agree {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.ol-rea-modal__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}

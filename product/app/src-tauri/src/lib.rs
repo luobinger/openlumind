@@ -63,6 +63,7 @@ mod process_util;
 mod protocol;
 mod proxy;
 mod public_data;
+mod rea_module;
 #[macro_use]
 mod safelog;
 mod sandbox;
@@ -318,6 +319,9 @@ pub fn run() {
             // 连同上面那 8 条只在注释里被提过的 auth_* / db_marketplace_* 命令一起摘掉：
             // 一个能在本机被任意调用、会做密码哈希的命令面，不该为了一条没人走的路留着。
             // 已存在的 auth.db 不删（不动用户机器上的文件），只是不再创建、不再暴露。
+
+            // 若上次启用了「REA 退出自动关闭」但进程被强杀/崩溃，在前端首次连 MCP 前复位为关闭态。
+            rea_module::reconcile_on_startup();
 
             Ok(())
         })
@@ -844,6 +848,12 @@ pub fn run() {
             media_tools::workflow_frame_close,
             media_tools::music_now,
             media_tools::photo_search,
+            rea_module::rea_module_state,
+            rea_module::rea_module_save_state,
+            rea_module::rea_probe_env,
+            rea_module::rea_install_managed,
+            rea_module::rea_uninstall_managed,
+            rea_module::rea_run_doctor,
         ])
         .build(tauri::generate_context!())
         .expect("error while building OpenLumind")
@@ -886,6 +896,7 @@ pub fn run() {
                         h.state::<debug::DebugManager>().stop_all();
                         proxy::stop_all(&h.state::<proxy::ProxyState>());
                         mcp::stop_all();
+                        rea_module::teardown_on_exit();
                         automation::stop();
                         local_brain::stop();
                         browser::close_all_blocking(std::time::Duration::from_secs(3));

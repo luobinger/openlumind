@@ -1,0 +1,142 @@
+#!/usr/bin/env python3
+"""为发布前端（main-DJf8tMan.js）接入 REA 两条最小 MCP 钩子：
+1. annotation-gated 按 ToolAnnotations 分级审批（仅接管 __michael.approve === 'annotation-gated'）；
+2. discover_tools 同轮即时重发现（绕过 10s 冷却地板 Uqn，避免 hot-cold 同轮调用新工具撞 -32602）。
+
+所有锚点均精确唯一匹配固定快照，基线变化或锚点漂移时立刻报错拒绝打包。
+
+Usage:
+  OPENLUMIND_DIST=... python3 patch_rea_mcp_hooks.py
+  OPENLUMIND_DIST=... python3 patch_rea_mcp_hooks.py --check
+"""
+from __future__ import annotations
+
+import glob
+import os
+import sys
+from pathlib import Path
+
+ANCHOR_APPROVE = (
+    "'autoApprove':_0xdd0ba4,'root':_0x1da7f3,"
+    "'descBody':u0n(_0x4d4456['description']||_0x4d4456[_0x2fd782(0x2da1)]),"
+    "'readOnlyBy':_0x4d4456[_0x2fd782(0x26bf)]?.['readOnlyHint']==="
+)
+PATCHED_APPROVE = (
+    "'autoApprove':(window.__OL_REA_MODULE__"
+    "?window.__OL_REA_MODULE__.computeToolAutoApprove(_0x9aa8b1,_0x4d4456,_0xdd0ba4)"
+    ":_0xdd0ba4),'root':_0x1da7f3,"
+    "'descBody':u0n(_0x4d4456['description']||_0x4d4456[_0x2fd782(0x2da1)]),"
+    "'readOnlyBy':_0x4d4456[_0x2fd782(0x26bf)]?.['readOnlyHint']==="
+)
+
+ANCHOR_KQN = (
+    "async function Kqn(_0x2fe737,_0x49b507,_0x68c031){"
+    "const _0x473a6a=_0x5de526;"
+    "let _0x5bd276=Gqn(_0x49b507+'\\x00'+_0x2fe737);"
+    "if(_0x5bd276[_0x473a6a(0x71aa)]||!_0x5bd276[_0x473a6a(0x73e3)]"
+    "&&Date[_0x473a6a(0x402c)]()-_0x5bd276['at']<Uqn)"
+)
+PATCHED_KQN = (
+    "async function Kqn(_0x2fe737,_0x49b507,_0x68c031,__olReaOpts){"
+    "const _0x473a6a=_0x5de526;"
+    "let _0x5bd276=Gqn(_0x49b507+'\\x00'+_0x2fe737);"
+    "if(_0x5bd276[_0x473a6a(0x71aa)]||!(__olReaOpts&&__olReaOpts.bypassFloor)"
+    "&&!_0x5bd276[_0x473a6a(0x73e3)]&&Date[_0x473a6a(0x402c)]()-_0x5bd276['at']<Uqn)"
+)
+
+ANCHOR_DISCOVER = (
+    "let _0xd6017d=_0x450629(_0x41fae2),"
+    "_0x1af441=!!(_0x41fae2&&typeof _0x41fae2==_0x67d4ee(0x8660)"
+    "&&(_0x41fae2[_0x67d4ee(0x259c)]===!(0x2096+0x944+-0x29da)"
+    "||_0x41fae2['is_error']===!(-0x1d2*-0x13+0x1c27+0x1*-0x3ebd))),_0x4268dc=["
+)
+DISCOVER_HOOK_PREFIX = (
+    "/*ol-rea-discover-sync*/"
+    "if(_0x5df7fb&&_0x5df7fb['tool']==='discover_tools'"
+    "&&!(_0x41fae2&&(_0x41fae2['isError']===true||_0x41fae2['is_error']===true))){"
+    "try{await Kqn(_0x5df7fb['server'],_0x5df7fb['mcpRoot']||'',null,{bypassFloor:true});}catch{}}"
+)
+PATCHED_DISCOVER = DISCOVER_HOOK_PREFIX + ANCHOR_DISCOVER
+
+RULES = (
+    ("annotation-gated-approve", ANCHOR_APPROVE, PATCHED_APPROVE),
+    ("kqn-bypass-floor", ANCHOR_KQN, PATCHED_KQN),
+    ("discover-tools-sync", ANCHOR_DISCOVER, PATCHED_DISCOVER),
+)
+
+
+def is_patched(source: str) -> bool:
+    return all(source.count(patched) == 1 for _, _, patched in RULES)
+
+
+def patch(source: str) -> str:
+    """幂等应用全部 3 条补丁；任一锚点缺失或重复即抛错拒绝。"""
+    out = source
+    for name, anchor, patched in RULES:
+        if patched in out:
+            if out.count(patched) != 1:
+                raise ValueError(f"rea mcp hook '{name}' appears more than once")
+            continue
+        cnt = out.count(anchor)
+        if cnt != 1:
+            raise ValueError(f"expected exactly 1 anchor for '{name}', found {cnt}")
+        out = out.replace(anchor, patched, 1)
+    return out
+
+
+def verify_patched(source: str) -> None:
+    for name, anchor, patched in RULES:
+        if source.count(patched) != 1:
+            raise ValueError(f"rea mcp hook '{name}' missing or duplicated")
+        # 注意 DISCOVER_HOOK_PREFIX + ANCHOR_DISCOVER 包含原串，只对替换类锚点校验原串已消失。
+        if anchor not in patched and anchor in source:
+            raise ValueError(f"unpatched anchor remains for '{name}'")
+
+
+def main() -> int:
+    raw = os.environ.get("OPENLUMIND_DIST", "").strip()
+    if not raw:
+        print("OPENLUMIND_DIST is required", file=sys.stderr)
+        return 2
+    dist = Path(raw).resolve()
+    files = [Path(p) for p in glob.glob(str(dist / "assets" / "main-*.js"))]
+    if not files:
+        print("no assets/main-*.js found", file=sys.stderr)
+        return 2
+    check = "--check" in sys.argv[1:]
+
+    if check:
+        matched = [f for f in files if is_patched(f.read_text(encoding="utf-8"))]
+        if len(matched) != 1:
+            print("rea mcp hooks missing in shipped dist (run prepare_dist.sh)", file=sys.stderr)
+            return 1
+        verify_patched(matched[0].read_text(encoding="utf-8"))
+        print("rea mcp hooks present:", matched[0].name)
+        return 0
+
+    candidates = [
+        f
+        for f in files
+        if (ANCHOR_APPROVE in f.read_text(encoding="utf-8"))
+        or (PATCHED_APPROVE in f.read_text(encoding="utf-8"))
+    ]
+    if len(candidates) != 1:
+        print(
+            f"expected exactly 1 main-*.js matching REA MCP hook target, found {len(candidates)}",
+            file=sys.stderr,
+        )
+        return 1
+    target = candidates[0]
+    before = target.read_text(encoding="utf-8")
+    after = patch(before)
+    verify_patched(after)
+    if after != before:
+        target.write_text(after, encoding="utf-8")
+        print(f"{target.name}: REA MCP hooks applied (approve + discover_tools immediate sync)")
+    else:
+        print(f"{target.name}: REA MCP hooks already present")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
