@@ -30,10 +30,18 @@
     function safe(it) {
       var out = { id: idOf(it), name: it.name, group: it.group || '自定义模型',
         baseUrl: LOCAL, apiKey: storedToken, protocol: it.protocol || 'openai' };
-      ['upstreamBase', 'upstreamModel', 'reportedContext', 'hasUpstream', 'hasUpstreamKey'].forEach(function (k) {
-        if (it[k] !== undefined) out[k] = it[k];
+      ['upstreamBase', 'upstreamModel', 'reportedContext', 'context', 'price', 'hasUpstream', 'hasUpstreamKey'].forEach(function (k) {
+        if (it[k] !== undefined && it[k] !== null) out[k] = it[k];
       });
       return out;
+    }
+    function sameValue(a, b) {
+      if (a === b) return true;
+      if (a == null || b == null) return a == null && b == null;
+      if (typeof a === 'object' || typeof b === 'object') {
+        try { return JSON.stringify(a) === JSON.stringify(b); } catch (e) { return false; }
+      }
+      return false;
     }
     function request(path, init) {
       init = Object.assign({}, init || {});
@@ -86,16 +94,18 @@
         var payload = { id: id, name: it.name, group: it.group || '自定义模型',
           baseUrl: LOCAL, protocol: it.protocol || 'openai' };
         if (upstreamBase) payload.upstreamBase = upstreamBase;
-        ['upstreamModel', 'reportedContext'].forEach(function (k) {
-          if (it[k] !== undefined) payload[k] = it[k];
-          else if (cur && cur[k] !== undefined) payload[k] = cur[k];
+        if (it.upstreamModel !== undefined) payload.upstreamModel = it.upstreamModel;
+        else if (cur && cur.upstreamModel !== undefined) payload.upstreamModel = cur.upstreamModel;
+        ['reportedContext', 'context', 'price'].forEach(function (k) {
+          if (it[k] !== undefined && it[k] !== null) payload[k] = it[k];
+          else if (cur && cur[k] !== undefined && cur[k] !== null) payload[k] = null;
         });
         var key = it.upstreamKey || it.apiKey;
         if (key && key !== TOKEN && key !== storedToken && key !== previousToken && key !== savedKey) payload.upstreamKey = key;
         if (it.clearUpstreamKey === true) payload.clearUpstreamKey = true;
         var changed = !cur || payload.upstreamKey || payload.clearUpstreamKey ||
-          ['name', 'group', 'protocol', 'upstreamBase', 'upstreamModel', 'reportedContext'].some(function (k) {
-            return payload[k] !== undefined && payload[k] !== cur[k];
+          ['name', 'group', 'protocol', 'upstreamBase', 'upstreamModel', 'reportedContext', 'context', 'price'].some(function (k) {
+            return Object.prototype.hasOwnProperty.call(payload, k) && !sameValue(payload[k], cur[k]);
           });
         if (changed) cur = (await request('/api/custom-models', { method: 'POST', body: JSON.stringify(payload) })).model;
         if (!cur || cur.id !== id) throw new Error('模型配置未保存：网关响应无效');

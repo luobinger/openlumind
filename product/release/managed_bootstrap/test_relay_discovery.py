@@ -61,7 +61,7 @@ async def regression():
         assert request.method == 'GET' and str(request.url) == BASE + '/models'
         assert request.headers['authorization'] == 'Bearer dummy'
         assert not any(TOKEN in value for value in request.headers.values())
-        return httpx.Response(200, json={'object': 'list', 'data': [{'id': MODEL, 'object': 'model'}]})
+        return httpx.Response(200, json={'object': 'list', 'data': [{'id': MODEL, 'object': 'model', 'context_length': 1000000}]})
 
     payload = {
         'form': {'baseUrl': BASE, 'apiKey': 'dummy', 'protocol': 'openai'},
@@ -70,6 +70,7 @@ async def regression():
     with patch.object(httpx.AsyncHTTPTransport, 'handle_async_request', upstream):
         result = await discover(app, payload)
         assert result['models'] == [MODEL], result
+        assert result.get('contexts') == {MODEL: 1000000}, result
         assert result['error'] == '' and seen == [BASE + '/models']
         print('PASS 发行设置页解析出 ' + MODEL)
         # 仅在当前进程撤掉正式路由；默认兜底仍返回 HTTP 200，这正是原来的假成功。

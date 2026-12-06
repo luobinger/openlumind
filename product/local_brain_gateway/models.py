@@ -7,6 +7,7 @@ from __future__ import annotations
 import copy
 import ipaddress
 import json
+import math
 import os
 import socket
 import threading
@@ -241,6 +242,75 @@ def update_model(model: dict) -> dict:
         return _update_unlocked(model)
 
 
+def _parse_optional_context(model: dict, old: dict, field: str) -> int | None:
+    """解析可选上下文字段：显式传 null/空串则清除，未传则保留旧值，绝不把缺省值伪造成 200000。"""
+    if field in model:
+        raw = model.get(field)
+        if raw is None or (isinstance(raw, str) and not raw.strip()):
+            return None
+        if isinstance(raw, bool):
+            raise ValueError(f"{field} 必须是正整数")
+        try:
+            val = int(raw)
+        except (TypeError, ValueError):
+            raise ValueError(f"{field} 必须是正整数") from None
+        if val <= 0:
+            raise ValueError(f"{field} 必须是正整数")
+        return val
+    prev = old.get(field)
+    if prev is None or isinstance(prev, bool):
+        return None
+    try:
+        val = int(prev)
+    except (TypeError, ValueError):
+        return None
+    return val if val > 0 else None
+
+
+def _price_num(raw, *, lo: float = 0.0, hi: float = 10000.0) -> float | None:
+    if raw is None or (isinstance(raw, str) and not raw.strip()):
+        return None
+    if isinstance(raw, bool):
+        return None
+    try:
+        val = float(raw)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(val) or val < lo or val > hi:
+        return None
+    return int(val) if val.is_integer() else val
+
+
+def _sanitize_price(raw) -> dict | None:
+    """与前端 package chunk 的 sn() 对齐的价格结构校验。"""
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise ValueError("price 必须是对象")
+    mode = raw.get("mode")
+    if mode == "free":
+        return {"mode": "free"}
+    if mode == "per_call":
+        per_call = _price_num(raw.get("perCall"))
+        if per_call is None:
+            raise ValueError("price.perCall 必须为 0..10000 之间的有限数字")
+        return {"mode": "per_call", "perCall": per_call}
+    in_price = _price_num(raw.get("in"))
+    out_price = _price_num(raw.get("out"))
+    if in_price is None or out_price is None:
+        raise ValueError("price.in/out 必须为 0..10000 之间的有限数字")
+    out: dict = {
+        "in": in_price,
+        "out": out_price,
+        "cacheRead": _price_num(raw.get("cacheRead")),
+        "cacheWrite": _price_num(raw.get("cacheWrite")),
+    }
+    mul = _price_num(raw.get("mul"), lo=0.0, hi=100.0)
+    if mul is not None and mul > 0:
+        out["mul"] = mul
+    return out
+
+
 def _update_unlocked(model: dict) -> dict:
     if not isinstance(model, dict):
         raise ValueError("模型配置必须是对象")
@@ -268,17 +338,23 @@ def _update_unlocked(model: dict) -> dict:
         if managed():
             raise ValueError("不支持的模型协议")
         proto = "openai"
-    try:
-        context = int(model.get("reportedContext") or old.get("reportedContext") or 200000)
-        if context <= 0:
-            raise ValueError
-    except (TypeError, ValueError):
-        raise ValueError("reportedContext 必须是正整数") from None
+    reported_ctx = _parse_optional_context(model, old, "reportedContext")
+    user_ctx = _parse_optional_context(model, old, "context")
+    if "price" in model:
+        price = _sanitize_price(model.get("price"))
+    else:
+        price = old.get("price") if isinstance(old.get("price"), dict) else None
     item = {
         "id": mid, "group": str(model.get("group") or old.get("group") or "自定义模型").strip(),
         "name": str(model.get("name") or old.get("name") or mid).strip(),
-        "baseUrl": _local_base(), "protocol": proto, "reportedContext": context,
+        "baseUrl": _local_base(), "protocol": proto,
     }
+    if reported_ctx is not None:
+        item["reportedContext"] = reported_ctx
+    if user_ctx is not None:
+        item["context"] = user_ctx
+    if price is not None:
+        item["price"] = price
     if upstream:
         item["upstreamBase"] = upstream
     upstream_model = str(model.get("upstreamModel") or old.get("upstreamModel") or "").strip()

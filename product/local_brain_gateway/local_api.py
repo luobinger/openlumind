@@ -312,7 +312,7 @@ def install(app):
             name = str(m.get("name") or "").strip()
             if not name:
                 continue
-            win = m.get("reportedContext") or m.get("context_window")
+            win = m.get("context") or m.get("reportedContext") or m.get("context_window")
             try:
                 win = int(win)
             except (TypeError, ValueError):
