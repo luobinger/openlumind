@@ -39,4 +39,6 @@ result = subprocess.run(['node', str(Path(__file__).with_name('bundle_store.cjs'
 print(result.stdout, end='')
 if result.returncode:
     print(result.stderr, file=sys.stderr)
+else:
+    print('1/1 passed')
 raise SystemExit(result.returncode)

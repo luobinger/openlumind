@@ -2,6 +2,7 @@
 """Input schema validation (reject unknown fields + bounds) & ReDoS guard tests."""
 from __future__ import annotations
 
+import asyncio
 import pathlib
 import re
 import sys
@@ -13,6 +14,7 @@ sys.path.insert(0, str(ROOT / "local_brain_gateway"))
 
 # Import gateway schema validator directly when deps are available, or test pure logic fallback
 try:
+    import httpx  # noqa: E402
     import gateway  # noqa: E402
     _HAS_GATEWAY = True
 except Exception:
@@ -69,6 +71,45 @@ class SchemaAndRedosTests(unittest.TestCase):
             reject_unknown=True,
         )
         self.assertEqual(ok["max_tokens"], 512)
+
+    def test_http_boundary_ide_assemble_rejects_malformed_and_unknown_fields(self) -> None:
+        if not _HAS_GATEWAY:
+            return
+
+        async def run_cases():
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=gateway.app),
+                base_url="http://localhost",
+            ) as client:
+                # 1) 未知字段（mass-assignment 防护）→ 400
+                r_unknown = await client.post(
+                    "/api/ide/assemble",
+                    json={"messages": [{"role": "user", "content": "hi"}], "isAdmin": True},
+                )
+                self.assertEqual(r_unknown.status_code, 400, r_unknown.text)
+                # 2) 缺少必填字段 messages → 400
+                r_missing = await client.post("/api/ide/assemble", json={"model": "gpt-5"})
+                self.assertEqual(r_missing.status_code, 400, r_missing.text)
+                # 3) 越界 temperature → 400
+                r_temp = await client.post(
+                    "/api/ide/assemble",
+                    json={"messages": [{"role": "user", "content": "hi"}], "temperature": -0.1},
+                )
+                self.assertEqual(r_temp.status_code, 400, r_temp.text)
+                # 4) model 含空字节 → 400
+                r_null = await client.post(
+                    "/api/ide/assemble",
+                    json={"messages": [{"role": "user", "content": "hi"}], "model": "gpt-4\x00evil"},
+                )
+                self.assertEqual(r_null.status_code, 400, r_null.text)
+                # 5) 合法请求 → 200
+                r_ok = await client.post(
+                    "/api/ide/assemble",
+                    json={"messages": [{"role": "user", "content": "hi"}]},
+                )
+                self.assertEqual(r_ok.status_code, 200, r_ok.text)
+
+        asyncio.run(run_cases())
 
     def test_no_catastrophic_nested_quantifier_regexes_in_gateway_or_rust(self) -> None:
         # Classic catastrophic backtracking shapes: (a+)+, (.*)+, ([^/]+)* without a separating anchor/delimiter

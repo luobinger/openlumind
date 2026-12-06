@@ -100,4 +100,8 @@ class RuntimeBoundary(unittest.IsolatedAsyncioTestCase):
 
 
 if __name__ == '__main__':
-    unittest.main()
+    suite = unittest.defaultTestLoader.loadTestsFromModule(sys.modules[__name__])
+    res = unittest.TextTestRunner(verbosity=2).run(suite)
+    passed = res.testsRun - len(res.failures) - len(res.errors)
+    print(f"{passed}/{res.testsRun} passed")
+    raise SystemExit(0 if res.wasSuccessful() else 1)

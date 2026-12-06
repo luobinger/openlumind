@@ -41,4 +41,8 @@ class ReaMcpHooksGuardTest(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    suite = unittest.defaultTestLoader.loadTestsFromTestCase(ReaMcpHooksGuardTest)
+    res = unittest.TextTestRunner(verbosity=2).run(suite)
+    passed = res.testsRun - len(res.failures) - len(res.errors)
+    print(f"{passed}/{res.testsRun} passed")
+    raise SystemExit(0 if res.wasSuccessful() else 1)
