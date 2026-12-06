@@ -19,7 +19,7 @@
     "automation_test_lib_passed": 94,
     "automation_test_lib_failed": 0,
     "rust_lib_warnings": 38,
-    "offline_files": 104,
-    "offline_assertions": 459
+    "offline_files": 105,
+    "offline_assertions": 463
   }
 }
