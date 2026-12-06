@@ -13,13 +13,13 @@
   "tests": {
     "npm_test_passed": 3982,
     "npm_test_failed": 0,
-    "cargo_test_lib_passed": 722,
+    "cargo_test_lib_passed": 728,
     "cargo_test_lib_failed": 0,
     "cargo_test_lib_ignored": 19,
     "automation_test_lib_passed": 94,
     "automation_test_lib_failed": 0,
     "rust_lib_warnings": 38,
-    "offline_files": 103,
+    "offline_files": 104,
     "offline_assertions": 456
   }
 }
