@@ -3,7 +3,7 @@
     "type": "function",
     "function": {
       "name": "agent_config",
-      "description": "",
+      "description": "Inspect and manage project agent configuration, engineers, hooks, and custom commands (action=list|add|remove|disable|enable).",
       "parameters": {
         "type": "object",
         "properties": {
@@ -15,49 +15,39 @@
               "remove",
               "disable",
               "enable"
-            ],
-            "description": ""
+            ]
           },
           "plugin": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "description": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "engineers": {
             "type": "array",
-            "description": "",
             "items": {
               "type": "object",
               "properties": {
                 "name": {
-                  "type": "string",
-                  "description": ""
+                  "type": "string"
                 },
                 "description": {
-                  "type": "string",
-                  "description": ""
+                  "type": "string"
                 },
                 "prompt": {
-                  "type": "string",
-                  "description": ""
+                  "type": "string"
                 },
                 "tools": {
                   "type": "array",
                   "items": {
                     "type": "string"
-                  },
-                  "description": ""
+                  }
                 },
                 "model": {
-                  "type": "string",
-                  "description": ""
+                  "type": "string"
                 },
                 "max_turns": {
-                  "type": "integer",
-                  "description": ""
+                  "type": "integer"
                 }
               },
               "required": [
@@ -69,7 +59,6 @@
           },
           "hooks": {
             "type": "array",
-            "description": "",
             "items": {
               "type": "object",
               "properties": {
@@ -109,12 +98,10 @@
                     "FileChanged",
                     "DirectoryAdded",
                     "MessageDisplay"
-                  ],
-                  "description": ""
+                  ]
                 },
                 "matcher": {
-                  "type": "string",
-                  "description": ""
+                  "type": "string"
                 },
                 "type": {
                   "type": "string",
@@ -122,20 +109,16 @@
                     "command",
                     "prompt",
                     "agent"
-                  ],
-                  "description": ""
+                  ]
                 },
                 "command": {
-                  "type": "string",
-                  "description": ""
+                  "type": "string"
                 },
                 "prompt": {
-                  "type": "string",
-                  "description": ""
+                  "type": "string"
                 },
                 "timeout": {
-                  "type": "integer",
-                  "description": ""
+                  "type": "integer"
                 }
               },
               "required": [
@@ -145,25 +128,20 @@
           },
           "commands": {
             "type": "array",
-            "description": "",
             "items": {
               "type": "object",
               "properties": {
                 "name": {
-                  "type": "string",
-                  "description": ""
+                  "type": "string"
                 },
                 "description": {
-                  "type": "string",
-                  "description": ""
+                  "type": "string"
                 },
                 "prompt": {
-                  "type": "string",
-                  "description": ""
+                  "type": "string"
                 },
                 "argument_hint": {
-                  "type": "string",
-                  "description": ""
+                  "type": "string"
                 }
               },
               "required": [
@@ -173,8 +151,7 @@
             }
           },
           "key": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           }
         },
         "required": [
@@ -187,7 +164,7 @@
     "type": "function",
     "function": {
       "name": "api_keys",
-      "description": "",
+      "description": "Manage workspace/gateway API keys and monthly usage caps (action=create|list|update|revoke).",
       "parameters": {
         "type": "object",
         "properties": {
@@ -198,12 +175,10 @@
               "list",
               "update",
               "revoke"
-            ],
-            "description": ""
+            ]
           },
           "name": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "scopes": {
             "type": "array",
@@ -217,25 +192,20 @@
                 "agent",
                 "sessions"
               ]
-            },
-            "description": ""
+            }
           },
           "monthly_cap_yuan": {
             "type": "number",
-            "minimum": 0,
-            "description": ""
+            "minimum": 0
           },
           "remove_monthly_cap": {
-            "type": "boolean",
-            "description": ""
+            "type": "boolean"
           },
           "key_id": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "save_to": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           }
         },
         "required": [
@@ -248,7 +218,7 @@
     "type": "function",
     "function": {
       "name": "app",
-      "description": "",
+      "description": "Fast native OS app automation (open, list apps/windows, screenshot, accessibility read/find/click/type/menu, AppleScript/UI Automation).",
       "parameters": {
         "type": "object",
         "properties": {
@@ -275,24 +245,19 @@
               "batch",
               "bring_to_current_space",
               "login"
-            ],
-            "description": ""
+            ]
           },
           "app": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "file": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "script": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "window_id": {
-            "type": "integer",
-            "description": ""
+            "type": "integer"
           },
           "coordinate": {
             "type": "array",
@@ -300,58 +265,47 @@
               "type": "number"
             },
             "minItems": 2,
-            "maxItems": 2,
-            "description": ""
+            "maxItems": 2
           },
           "element_index": {
             "type": "integer",
-            "minimum": 0,
-            "description": ""
+            "minimum": 0
           },
           "target": {
             "type": "string",
             "enum": [
               "focused"
-            ],
-            "description": ""
+            ]
           },
           "count": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 3,
-            "description": ""
+            "maximum": 3
           },
           "text": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "mode": {
             "type": "string",
             "enum": [
               "insert",
               "replace"
-            ],
-            "description": ""
+            ]
           },
           "overwrite_existing": {
-            "type": "boolean",
-            "description": ""
+            "type": "boolean"
           },
           "reenter": {
-            "type": "boolean",
-            "description": ""
+            "type": "boolean"
           },
           "submit": {
-            "type": "boolean",
-            "description": ""
+            "type": "boolean"
           },
           "combo": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "dy": {
-            "type": "number",
-            "description": ""
+            "type": "number"
           },
           "path": {
             "type": "array",
@@ -369,23 +323,19 @@
                   "maxItems": 2
                 }
               ]
-            },
-            "description": ""
+            }
           },
           "list": {
             "type": "array",
             "items": {
               "type": "string"
-            },
-            "description": ""
+            }
           },
           "role": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "title_contains": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "op": {
             "type": "string",
@@ -405,15 +355,11 @@
               "expand",
               "collapse",
               "set_value"
-            ],
-            "description": ""
+            ]
           },
-          "value": {
-            "description": ""
-          },
+          "value": {},
           "max_chars": {
-            "type": "integer",
-            "description": ""
+            "type": "integer"
           },
           "region": {
             "type": "array",
@@ -421,18 +367,15 @@
               "type": "number"
             },
             "minItems": 4,
-            "maxItems": 4,
-            "description": ""
+            "maxItems": 4
           },
           "scale": {
             "type": "number",
             "minimum": 0.1,
-            "maximum": 1,
-            "description": ""
+            "maximum": 1
           },
           "observe": {
-            "type": "boolean",
-            "description": ""
+            "type": "boolean"
           },
           "actions": {
             "type": "array",
@@ -553,8 +496,7 @@
               "required": [
                 "action"
               ]
-            },
-            "description": ""
+            }
           }
         },
         "required": [
@@ -567,7 +509,7 @@
     "type": "function",
     "function": {
       "name": "ask_user",
-      "description": "",
+      "description": "Ask the user 1–4 structured multiple-choice questions to clarify requirements or design trade-offs before proceeding.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -575,37 +517,30 @@
             "type": "array",
             "minItems": 1,
             "maxItems": 4,
-            "description": "",
             "items": {
               "type": "object",
               "properties": {
                 "question": {
-                  "type": "string",
-                  "description": ""
+                  "type": "string"
                 },
                 "header": {
-                  "type": "string",
-                  "description": ""
+                  "type": "string"
                 },
                 "options": {
                   "type": "array",
                   "minItems": 2,
                   "maxItems": 4,
-                  "description": "",
                   "items": {
                     "type": "object",
                     "properties": {
                       "label": {
-                        "type": "string",
-                        "description": ""
+                        "type": "string"
                       },
                       "description": {
-                        "type": "string",
-                        "description": ""
+                        "type": "string"
                       },
                       "preview": {
-                        "type": "string",
-                        "description": ""
+                        "type": "string"
                       }
                     },
                     "required": [
@@ -616,8 +551,7 @@
                 },
                 "multiSelect": {
                   "type": "boolean",
-                  "default": false,
-                  "description": ""
+                  "default": false
                 }
               },
               "required": [
@@ -630,35 +564,27 @@
           },
           "watch": {
             "type": "object",
-            "description": "",
             "properties": {
               "on": {
-                "type": "integer",
-                "description": ""
+                "type": "integer"
               },
               "app": {
-                "type": "string",
-                "description": ""
+                "type": "string"
               },
               "url": {
-                "type": "string",
-                "description": ""
+                "type": "string"
               },
               "leave": {
-                "type": "string",
-                "description": ""
+                "type": "string"
               },
               "text": {
-                "type": "string",
-                "description": ""
+                "type": "string"
               },
               "gone": {
-                "type": "string",
-                "description": ""
+                "type": "string"
               },
               "command": {
-                "type": "string",
-                "description": ""
+                "type": "string"
               }
             }
           }
@@ -671,7 +597,7 @@
     "type": "function",
     "function": {
       "name": "bash",
-      "description": "",
+      "description": "Run a shell command in the workspace (with optional background execution, purpose tag, and timeout_secs).",
       "parameters": {
         "type": "object",
         "properties": {
@@ -683,12 +609,10 @@
             "type": "string"
           },
           "background": {
-            "type": "boolean",
-            "description": ""
+            "type": "boolean"
           },
           "name": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "purpose": {
             "type": "string",
@@ -699,12 +623,10 @@
               "mutate",
               "scaffold",
               "run"
-            ],
-            "description": ""
+            ]
           },
           "timeout_secs": {
-            "type": "integer",
-            "description": ""
+            "type": "integer"
           }
         },
         "required": [
@@ -717,7 +639,7 @@
     "type": "function",
     "function": {
       "name": "browser",
-      "description": "",
+      "description": "Drive a real Chromium browser (Chrome / Edge / Brave, configurable) on a persistent automation profile: whatever you sign into here stays signed in; sessions are sticky and reused by default (close only releases this task's hold, force:true really quits). Every action returns the page after it: a screenshot with red numbers on interactive elements, the numbered node list ([n] role \"name\" state; off = outside the viewport), what changed since the previous step (URL / title / nodes / focus / dialogs / new tabs), where the viewport sits on the page, and a text excerpt. One numbering everywhere: red digit = node = the [n] inside read output; act with node=n and use fresh numbers after every step. Workflow: navigate → read (the page as a document, paged by offset) or find (text / pattern / role → matching nodes plus text hits with context, first hit scrolled into view) → act by node (click / type / select / toggle / press / hover / drag / upload / scroll to a node) → verify with assert / check / find. Many steps at once → batch: real pointer/mouse events, drag / slide / swipe / wheel, targeting through Shadow DOM and same-origin iframes, occlusion detection, and expect* checks that stop on failure. Unknown number of steps → task with a goal: the tool observes, acts, notes findings and re-observes by itself up to max_steps rounds and returns a summary. Forms → autofill with fields by meaning, then read back missing / invalid. Several pages → tab (list / new / switch / close); back / forward / reload move through history. JS dialogs are accepted automatically and reported; a link that opens a new tab is followed automatically; a click blocked by a cookie banner or modal dismisses it first and says so; a captcha or login wall stops with the reason instead of retrying. Target lives INSIDE a web page (DOM nodes, forms, text, page screenshots, network / console, cookies / storage, design / inspect for styling) → this tool, which addresses elements by node number. Target lives OUTSIDE the page — an OS dialog, a native file picker, the menu bar, another application, drag-and-drop between apps — or the page blocks CDP → computer (automation is an alias), which synthesises real OS mouse and keyboard events. Both drive the same browser brand (one setting decides for both). Do not reach for computer just because a click failed in browser — re-read the nodes first; and do not drive a web page through computer coordinates when browser can address it by node. The user's OWN everyday browser is unreachable (a debugging port is a launch flag): use system open → read_screen → ui_click for it. An app the user is BUILDING (Electron, Tauri on Windows / WebView2, CEF, any Chromium shell) is reachable: start it with --remote-debugging-port=<port> (Electron: pass the flag on its command line; WebView2: env WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=<port>), then attach (port, or app / pid — read_screen and app resolution report the port) — every later action drives that app's own window by node, and close only disconnects, it never quits the app. Just showing the user a page → open (hands the URL to their default browser; you see nothing). Opening a browser is something the user notices (a window on their desktop, their browser taken over): do it when the task needs to see or drive a page — they asked to test / check / open it, or reported something only visible at runtime — not as a routine after writing code; whether a delivered page gets checked in a browser is their call, and the IDE offers it to them at the end.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -773,142 +695,110 @@
               "forward",
               "reload",
               "tab"
-            ],
-            "description": ""
+            ]
           },
           "port": {
-            "type": "integer",
-            "description": ""
+            "type": "integer"
           },
           "app": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "pid": {
-            "type": "integer",
-            "description": ""
+            "type": "integer"
           },
           "url": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "width": {
-            "type": "integer",
-            "description": ""
+            "type": "integer"
           },
           "height": {
-            "type": "integer",
-            "description": ""
+            "type": "integer"
           },
           "mobile": {
-            "type": "boolean",
-            "description": ""
+            "type": "boolean"
           },
           "device_scale_factor": {
-            "type": "number",
-            "description": ""
+            "type": "number"
           },
           "fresh": {
-            "type": "boolean",
-            "description": ""
+            "type": "boolean"
           },
           "mode": {
             "type": "string",
             "enum": [
               "headed",
               "isolated"
-            ],
-            "description": ""
+            ]
           },
           "force": {
-            "type": "boolean",
-            "description": ""
+            "type": "boolean"
           },
           "paths": {
             "type": "array",
-            "description": "",
             "items": {
               "type": "string"
             }
           },
           "fields": {
-            "type": "object",
-            "description": ""
+            "type": "object"
           },
           "submit": {
-            "type": "boolean",
-            "description": ""
+            "type": "boolean"
           },
           "code": {
-            "type": "boolean",
-            "description": ""
+            "type": "boolean"
           },
           "reenter": {
-            "type": "boolean",
-            "description": ""
+            "type": "boolean"
           },
           "submitText": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "steps": {
             "type": "array",
-            "description": "",
             "items": {
               "type": "object"
             }
           },
           "snapshot": {
-            "type": "boolean",
-            "description": ""
+            "type": "boolean"
           },
           "node": {
-            "type": "integer",
-            "description": ""
+            "type": "integer"
           },
           "index": {
-            "type": "integer",
-            "description": ""
+            "type": "integer"
           },
           "selector": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "target": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "role": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "text": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "key": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "amount": {
-            "type": "integer",
-            "description": ""
+            "type": "integer"
           },
           "ms": {
-            "type": "integer",
-            "description": ""
+            "type": "integer"
           },
           "script": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "goal": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "max_steps": {
-            "type": "integer",
-            "description": ""
+            "type": "integer"
           },
           "op": {
             "type": "string",
@@ -917,28 +807,22 @@
               "new",
               "switch",
               "close"
-            ],
-            "description": ""
+            ]
           },
           "offset": {
-            "type": "integer",
-            "description": ""
+            "type": "integer"
           },
           "max_chars": {
-            "type": "integer",
-            "description": ""
+            "type": "integer"
           },
           "pattern": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "limit": {
-            "type": "integer",
-            "description": ""
+            "type": "integer"
           },
           "tab": {
-            "type": "integer",
-            "description": ""
+            "type": "integer"
           }
         },
         "required": []
@@ -949,10 +833,68 @@
     "type": "function",
     "function": {
       "name": "capture",
-      "description": "",
+      "description": "Local HTTP/HTTPS traffic capture proxy for debugging and verification (action=start|flows|stop|replay).",
       "parameters": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "start",
+              "flows",
+              "stop",
+              "replay"
+            ],
+            "description": "Capture operation."
+          },
+          "port": {
+            "type": "integer",
+            "description": "Proxy listen port (action=start)."
+          },
+          "mode": {
+            "type": "string",
+            "description": "Capture mode (auto/browser/system)."
+          },
+          "system_proxy": {
+            "type": "boolean",
+            "description": "Toggle macOS system proxy (action=start)."
+          },
+          "filter": {
+            "type": "string",
+            "description": "Substring filter on host/path/url (action=flows)."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Max flows to return (action=flows)."
+          },
+          "include_body": {
+            "type": "boolean",
+            "description": "Include request/response bodies (action=flows)."
+          },
+          "id": {
+            "type": "string",
+            "description": "Flow ID to replay (action=replay)."
+          },
+          "url": {
+            "type": "string",
+            "description": "Override URL (action=replay)."
+          },
+          "method": {
+            "type": "string",
+            "description": "Override HTTP method (action=replay)."
+          },
+          "headers": {
+            "type": "object",
+            "description": "Override headers (action=replay)."
+          },
+          "body": {
+            "type": "string",
+            "description": "Override request body (action=replay)."
+          }
+        },
+        "required": [
+          "action"
+        ]
       }
     }
   },
@@ -960,7 +902,7 @@
     "type": "function",
     "function": {
       "name": "computer",
-      "description": "",
+      "description": "Drive the desktop the way a person at the screen would: look, act, look again. screenshot returns a scaled image of the whole screen; every coordinate you pass is a pixel of the LAST screenshot or read_screen image you received (origin top-left) — the host converts it to screen points, so never scale or guess coordinates, and take a screenshot before the first click. Prefer read_screen + ui_click for anything that has an accessibility ref (the numbered boxes in the read_screen image ARE those refs); use coordinates for what has none: canvas, games, custom-drawn controls, drag-and-drop, native dialogs. Use it as a state machine: confirm the precondition first (window in front, element visible, sign-in state), act, then verify the postcondition with screenshot or read_screen — issuing a click or some typing is not the same as succeeding. When an element moved or a ref went stale, re-read the screen instead of retrying blind; when sign-in, a captcha or a system permission blocks you, name the blocker and hand that step to the user. Target lives INSIDE a web page (DOM nodes, forms, buttons, text) → the browser tool, which addresses elements by node number and is cheaper and more reliable than pixels. Target lives OUTSIDE the page — an OS dialog, a native file picker, the menu bar, another application, drag-and-drop between apps — or the page blocks CDP → this tool; the user's own already-running browser is reached with read_screen → ui_click. Both drive the same browser brand (one setting decides for both). Do not reach for computer just because a click failed in browser — re-read the nodes first; and do not drive a web page through computer coordinates when browser can address it by node. Same tool on macOS and Windows (accessibility tree on macOS, UI Automation on Windows; coordinates are always pixels of the last image). An app you are building yourself is the easiest target of all: its source is in the workspace, so give controls stable ids when they lack names, and if it is Electron / Tauri-on-Windows / any Chromium shell, start it with --remote-debugging-port and drive it through browser attach.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -993,8 +935,7 @@
               "batch",
               "remember",
               "routine"
-            ],
-            "description": ""
+            ]
           },
           "coordinate": {
             "type": "array",
@@ -1002,8 +943,7 @@
               "type": "number"
             },
             "minItems": 2,
-            "maxItems": 2,
-            "description": ""
+            "maxItems": 2
           },
           "start_coordinate": {
             "type": "array",
@@ -1011,12 +951,10 @@
               "type": "number"
             },
             "minItems": 2,
-            "maxItems": 2,
-            "description": ""
+            "maxItems": 2
           },
           "text": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "scroll_direction": {
             "type": "string",
@@ -1028,13 +966,11 @@
             ]
           },
           "scroll_amount": {
-            "type": "integer",
-            "description": ""
+            "type": "integer"
           },
           "duration": {
             "type": "number",
-            "minimum": 0,
-            "description": ""
+            "minimum": 0
           },
           "region": {
             "type": "array",
@@ -1042,59 +978,47 @@
               "type": "number"
             },
             "minItems": 4,
-            "maxItems": 4,
-            "description": ""
+            "maxItems": 4
           },
           "repeat": {
-            "type": "integer",
-            "description": ""
+            "type": "integer"
           },
           "title": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "pid": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 2147483647,
-            "description": ""
+            "maximum": 2147483647
           },
           "role": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "id": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "interval_ms": {
             "type": "integer",
             "minimum": 50,
-            "maximum": 5000,
-            "description": ""
+            "maximum": 5000
           },
           "observe": {
-            "type": "boolean",
-            "description": ""
+            "type": "boolean"
           },
           "gone": {
-            "type": "boolean",
-            "description": ""
+            "type": "boolean"
           },
           "display_id": {
             "type": "integer",
-            "minimum": 0,
-            "description": ""
+            "minimum": 0
           },
           "max_age_ms": {
             "type": "integer",
             "minimum": 0,
-            "maximum": 300000,
-            "description": ""
+            "maximum": 300000
           },
           "expect": {
             "type": "object",
-            "description": "",
             "properties": {
               "text": {
                 "type": "string"
@@ -1124,8 +1048,7 @@
             "additionalProperties": false
           },
           "max_side": {
-            "type": "integer",
-            "description": ""
+            "type": "integer"
           },
           "actions": {
             "type": "array",
@@ -1214,8 +1137,7 @@
               "required": [
                 "action"
               ]
-            },
-            "description": ""
+            }
           },
           "images": {
             "type": "object",
@@ -1226,8 +1148,7 @@
               },
               "minItems": 4,
               "maxItems": 4
-            },
-            "description": ""
+            }
           },
           "rules": {
             "type": "array",
@@ -1301,8 +1222,7 @@
                         ]
                       }
                     }
-                  ],
-                  "description": ""
+                  ]
                 },
                 "do": {
                   "anyOf": [
@@ -1392,8 +1312,7 @@
                         ]
                       }
                     }
-                  ],
-                  "description": ""
+                  ]
                 },
                 "label": {
                   "type": "string"
@@ -1415,26 +1334,22 @@
                 "when",
                 "do"
               ]
-            },
-            "description": ""
+            }
           },
           "max_minutes": {
             "type": "number",
             "minimum": 0.1,
-            "maximum": 480,
-            "description": ""
+            "maximum": 480
           },
           "idle_seconds": {
             "type": "number",
             "minimum": 3,
-            "maximum": 1800,
-            "description": ""
+            "maximum": 1800
           },
           "settle_ms": {
             "type": "integer",
             "minimum": 0,
-            "maximum": 10000,
-            "description": ""
+            "maximum": 10000
           }
         },
         "required": [
@@ -1447,10 +1362,18 @@
     "type": "function",
     "function": {
       "name": "create_project",
-      "description": "",
+      "description": "**Create a new project folder and start working in it.** Use this the moment the user asks you to build something (a bot, a script, a service, a site) and no workspace folder is open — do not ask them to open one first, and do not stop to ask where it should go. The folder is always created under the user's home in OpenLumind/<name>, becomes the active workspace immediately, and every file tool works inside it right after. Reusing an existing name is safe: it binds to that folder instead of overwriting it. Say the full path in your summary so the user knows where their project lives.",
       "parameters": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Folder name: letters, digits, '.', '_', '-' only, not starting with a dot. Pick something descriptive, e.g. telegram-image-bot."
+          }
+        },
+        "required": [
+          "name"
+        ]
       }
     }
   },
@@ -1458,7 +1381,7 @@
     "type": "function",
     "function": {
       "name": "db_query",
-      "description": "",
+      "description": "Query or operate a database directly — MySQL/MariaDB, PostgreSQL, SQLite, MSSQL, MongoDB, Redis, ClickHouse, Elasticsearch — and get the result as a table: SELECT/SHOW/DESCRIBE return columns and rows, writes return the affected count; 20 s timeout, 500 rows by default. The connection string and write permission come from the user — never connect to an external database on your own initiative, and SELECT first when unsure about a write. Cast date/decimal/json values to text if they show as <typename>. 【When to use】To confirm a table's structure or real data (SHOW TABLES and so on) instead of guessing the schema from migration files.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -1474,20 +1397,16 @@
               "redis",
               "clickhouse",
               "elastic"
-            ],
-            "description": ""
+            ]
           },
           "url": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "query": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "limit": {
-            "type": "integer",
-            "description": ""
+            "type": "integer"
           }
         },
         "required": [
@@ -1502,7 +1421,7 @@
     "type": "function",
     "function": {
       "name": "debug_control",
-      "description": "",
+      "description": "Drive a debug session that is ALREADY running. Starting one needs adapter installation and user consent, so the user presses F5 / the Debug button; you drive it from there. This is the only path to the real debugger: the breakpoints the user set, real stack frames, and expression evaluation inside a live frame. 【When to use】The moment a bug turns on a value you cannot get by reading code. Instead of adding print statements, rebuilding and re-running, ask the user to set a breakpoint and press F5, then await_stop and evaluate the expression right there. 【vs alternatives】run_cmd re-runs the whole program from outside and sees only what it prints; get_diagnostics is static analysis and never observes a value. await_stop answers with exactly one of stopped / terminated / timeout — terminated means the process is gone and waiting again is pointless, timeout means the breakpoint was never hit (wrong line, or that code path never runs).",
       "parameters": {
         "type": "object",
         "properties": {
@@ -1518,37 +1437,30 @@
               "step",
               "pause",
               "variables"
-            ],
-            "description": ""
+            ]
           },
           "expression": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "timeout_ms": {
             "type": "integer",
             "minimum": 1000,
-            "maximum": 300000,
-            "description": ""
+            "maximum": 300000
           },
           "path": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "lines": {
             "type": "array",
             "items": {
               "type": "integer"
-            },
-            "description": ""
+            }
           },
           "condition": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "replace": {
-            "type": "boolean",
-            "description": ""
+            "type": "boolean"
           },
           "granularity": {
             "type": "string",
@@ -1556,13 +1468,11 @@
               "over",
               "into",
               "out"
-            ],
-            "description": ""
+            ]
           },
           "frame": {
             "type": "integer",
-            "minimum": 0,
-            "description": ""
+            "minimum": 0
           }
         },
         "required": [
@@ -1575,10 +1485,74 @@
     "type": "function",
     "function": {
       "name": "design",
-      "description": "",
+      "description": "Design workflow tools: study reference sites/apps, inspect/install kits, generate theme tokens, compare boards, or extract UI structure (action=study|kit|theme|board|preview|explain|extract|compare|learn|demo_start|demo_stop).",
       "parameters": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "study",
+              "kit",
+              "theme",
+              "board",
+              "preview",
+              "explain",
+              "extract",
+              "compare",
+              "learn",
+              "demo_start",
+              "demo_stop"
+            ],
+            "description": "Design action."
+          },
+          "url": {
+            "type": "string",
+            "description": "Reference URL (study/extract)."
+          },
+          "app": {
+            "type": "string",
+            "description": "Desktop app name to study."
+          },
+          "image": {
+            "type": "string",
+            "description": "Image path to study."
+          },
+          "name": {
+            "type": "string",
+            "description": "Design kit name (action=kit)."
+          },
+          "seed": {
+            "type": "string",
+            "description": "Primary brand seed color (action=theme)."
+          },
+          "style": {
+            "type": "string",
+            "description": "Visual style preset."
+          },
+          "scheme": {
+            "type": "string",
+            "description": "Color scheme (light/dark)."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title for board/preview/explain."
+          },
+          "variants": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "Design variants for board/preview."
+          },
+          "path": {
+            "type": "string",
+            "description": "Output or target file path."
+          }
+        },
+        "required": [
+          "action"
+        ]
       }
     }
   },
@@ -1586,14 +1560,13 @@
     "type": "function",
     "function": {
       "name": "developer_community_search",
-      "description": "",
+      "description": "Search the registered developer code platforms, Q&A sites, technical communities and official language forums in parallel, to find real-world traps, GitHub resources, discussion of new technology, migration disputes and signals about maintenance status. Each source returns success, empty, rate-limited, failed or timeout; empty only means the adapter finished with no usable hits, and does not prove the site has nothing relevant, while timeout means that source exceeded this round's hard limit and must not be treated as empty or success. Results distinguish published_date, created_date, updated_date, last_activity_date and retrieved_at, and these must never stand in for one another — a missing one stays unknown; \"all\" means the current adapter list only, not every community on the internet. Posts and excerpts are leads to be checked — an important conclusion still needs the original read and cross-checked against official documentation, source code, or this project's own tests. Results keep each source's own relevance or upstream ordering — they are not guaranteed to be sorted by date. 【When to use】First choice when a technology decision, a lived trap, or a comparison of approaches needs real developer evidence — more focused than a general web_search.",
       "parameters": {
         "type": "object",
         "properties": {
           "query": {
             "type": "string",
-            "minLength": 1,
-            "description": ""
+            "minLength": 1
           },
           "scope": {
             "type": "string",
@@ -1603,8 +1576,7 @@
               "forums",
               "chinese",
               "articles"
-            ],
-            "description": ""
+            ]
           },
           "sources": {
             "type": "array",
@@ -1630,14 +1602,12 @@
                 "sourcegraph",
                 "infoq"
               ]
-            },
-            "description": ""
+            }
           },
           "max_per_source": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 5,
-            "description": ""
+            "maximum": 5
           }
         },
         "required": [
@@ -1650,7 +1620,7 @@
     "type": "function",
     "function": {
       "name": "devices",
-      "description": "",
+      "description": "List, inspect, sync, or dispatch tasks to paired devices on the local network or relay.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -1674,12 +1644,10 @@
               "wake",
               "copy_setup",
               "inventory"
-            ],
-            "description": ""
+            ]
           },
           "device": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "what": {
             "type": "string",
@@ -1690,44 +1658,35 @@
               "devices",
               "software",
               "network"
-            ],
-            "description": ""
+            ]
           },
           "tool": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "args": {
-            "type": "object",
-            "description": ""
+            "type": "object"
           },
           "root": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "text": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "title": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "folder": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "project": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "direction": {
             "type": "string",
             "enum": [
               "to",
               "from"
-            ],
-            "description": ""
+            ]
           },
           "parts": {
             "type": "array",
@@ -1738,40 +1697,31 @@
                 "rules",
                 "skills"
               ]
-            },
-            "description": ""
+            }
           },
           "allow_public": {
-            "type": "boolean",
-            "description": ""
+            "type": "boolean"
           },
           "continue": {
-            "type": "boolean",
-            "description": ""
+            "type": "boolean"
           },
           "without_project": {
-            "type": "boolean",
-            "description": ""
+            "type": "boolean"
           },
           "task": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "after": {
-            "type": "number",
-            "description": ""
+            "type": "number"
           },
           "wait": {
-            "type": "number",
-            "description": ""
+            "type": "number"
           },
           "path": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "to": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           }
         },
         "required": []
@@ -1782,21 +1732,18 @@
     "type": "function",
     "function": {
       "name": "download_file",
-      "description": "",
+      "description": "Download a file from an http/https URL and save it inside the workspace (images, fonts, datasets, binaries and so on). dest is a path relative to the workspace root (or an absolute path inside the workspace) and must land inside the workspace. Maximum 200MB per file. It will NOT overwrite: if dest already exists the download is refused and nothing is written — pick another name, or delete_path it first (note: that deletion cannot be undone from the UI).",
       "parameters": {
         "type": "object",
         "properties": {
           "url": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "dest": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "unpack": {
-            "type": "boolean",
-            "description": ""
+            "type": "boolean"
           }
         },
         "required": [
@@ -1810,7 +1757,7 @@
     "type": "function",
     "function": {
       "name": "edit_file",
-      "description": "",
+      "description": "Replace one exact occurrence of old_string with new_string in an existing file. old_string must locate uniquely — include enough surrounding lines to make it unique. Read the file before you change it: old_string has to match the current bytes on disk. Several changes in one file: multi_edit; a new file or full rewrite: write_file.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -1819,19 +1766,16 @@
             "description": "One sentence shown to the user: what this call is for."
           },
           "path": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "old_string": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "new_string": {
             "type": "string"
           },
           "replace_all": {
-            "type": "boolean",
-            "description": ""
+            "type": "boolean"
           }
         },
         "required": [
@@ -1846,7 +1790,7 @@
     "type": "function",
     "function": {
       "name": "enter_plan_mode",
-      "description": "",
+      "description": "Enter read-only plan mode to investigate and draft an implementation plan before editing files.",
       "parameters": {
         "type": "object",
         "properties": {},
@@ -1858,17 +1802,15 @@
     "type": "function",
     "function": {
       "name": "enter_worktree",
-      "description": "",
+      "description": "Create or switch into an isolated Git worktree for the current task.",
       "parameters": {
         "type": "object",
         "properties": {
           "name": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "path": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           }
         },
         "required": []
@@ -1879,13 +1821,12 @@
     "type": "function",
     "function": {
       "name": "exit_ask_mode",
-      "description": "",
+      "description": "Exit ask/interview mode with a concise summary of confirmed requirements.",
       "parameters": {
         "type": "object",
         "properties": {
           "summary": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           }
         },
         "required": [
@@ -1898,13 +1839,12 @@
     "type": "function",
     "function": {
       "name": "exit_plan_mode",
-      "description": "",
+      "description": "Exit plan mode and present the finalized plan summary for user confirmation.",
       "parameters": {
         "type": "object",
         "properties": {
           "summary": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           }
         }
       }
@@ -1914,7 +1854,7 @@
     "type": "function",
     "function": {
       "name": "exit_worktree",
-      "description": "",
+      "description": "Leave the current Git worktree, choosing whether to keep or remove it.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -1923,12 +1863,10 @@
             "enum": [
               "keep",
               "remove"
-            ],
-            "description": ""
+            ]
           },
           "discard_changes": {
-            "type": "boolean",
-            "description": ""
+            "type": "boolean"
           }
         },
         "required": [
@@ -1941,7 +1879,7 @@
     "type": "function",
     "function": {
       "name": "find_files",
-      "description": "",
+      "description": "Find files by name, glob or filename substring: *.rs, main.js, src/**/*.ts. Build and dependency directories are skipped entirely (node_modules, .git, dist, build, target, vendor, coverage, .venv, __pycache__, .cache and similar), so a pattern into them matches nothing — reach those files by path with read_file. For content use search; for a symbol's definition use find_symbol.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -1953,8 +1891,7 @@
             "type": "string"
           },
           "limit": {
-            "type": "integer",
-            "description": ""
+            "type": "integer"
           }
         },
         "required": [
@@ -1967,21 +1904,18 @@
     "type": "function",
     "function": {
       "name": "find_symbol",
-      "description": "",
+      "description": "Find every definition of a symbol across the project by name (file:line) from the background symbol index, in milliseconds — faster than a full-text grep. Covers JS/TS, Python, Rust, Go, Java/Kotlin, C/C++, Ruby, PHP and more; the index builds about 3 seconds after the IDE starts. 【When to use】To locate a definition, a name collision or a duplicate implementation. For callers use lsp_references; for meaning use semantic_search; for plain text use search.",
       "parameters": {
         "type": "object",
         "properties": {
           "name": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "kind": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "limit": {
-            "type": "integer",
-            "description": ""
+            "type": "integer"
           }
         },
         "required": [
@@ -1994,10 +1928,37 @@
     "type": "function",
     "function": {
       "name": "fs",
-      "description": "",
+      "description": "Filesystem mutation and formatting operations inside the workspace (action=delete|move|copy|mkdir|format). Always provide action explicitly.",
       "parameters": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "delete",
+              "move",
+              "copy",
+              "mkdir",
+              "format"
+            ],
+            "description": "Filesystem operation to perform."
+          },
+          "path": {
+            "type": "string",
+            "description": "Target path (delete/mkdir/format)."
+          },
+          "from": {
+            "type": "string",
+            "description": "Source path (move/copy)."
+          },
+          "to": {
+            "type": "string",
+            "description": "Destination path (move/copy)."
+          }
+        },
+        "required": [
+          "action"
+        ]
       }
     }
   },
@@ -2005,10 +1966,53 @@
     "type": "function",
     "function": {
       "name": "generate",
-      "description": "",
+      "description": "Generate raster images via the configured image model (kind=image) and save to dest.",
       "parameters": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "image"
+            ],
+            "description": "Generation kind (image)."
+          },
+          "prompt": {
+            "type": "string",
+            "description": "Image generation prompt."
+          },
+          "dest": {
+            "type": "string",
+            "description": "Output file path inside workspace."
+          },
+          "width": {
+            "type": "integer",
+            "description": "Target width in pixels."
+          },
+          "height": {
+            "type": "integer",
+            "description": "Target height in pixels."
+          },
+          "count": {
+            "type": "integer",
+            "description": "Number of images to generate."
+          },
+          "purpose": {
+            "type": "string",
+            "description": "Usage hint (hero/icon/sprite/etc.)."
+          },
+          "max_kb": {
+            "type": "integer",
+            "description": "Optional max output size in KB."
+          },
+          "pixel": {
+            "type": "boolean",
+            "description": "Preserve crisp pixel-art edges."
+          }
+        },
+        "required": [
+          "prompt"
+        ]
       }
     }
   },
@@ -2016,10 +2020,61 @@
     "type": "function",
     "function": {
       "name": "gh",
-      "description": "",
+      "description": "Consolidated GitHub CLI operations for pull requests and Actions (action=pr_view|pr_create|pr_checks|actions_log|pr_review_comments|pr_reply|pr_merge_auto).",
       "parameters": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "pr_view",
+              "pr_create",
+              "pr_checks",
+              "actions_log",
+              "pr_review_comments",
+              "pr_reply",
+              "pr_merge_auto"
+            ],
+            "description": "GitHub action (default pr_view)."
+          },
+          "number": {
+            "type": "integer",
+            "description": "Pull request number."
+          },
+          "title": {
+            "type": "string",
+            "description": "PR title (action=pr_create)."
+          },
+          "body": {
+            "type": "string",
+            "description": "PR description or review reply body."
+          },
+          "base": {
+            "type": "string",
+            "description": "Base branch (action=pr_create)."
+          },
+          "draft": {
+            "type": "boolean",
+            "description": "Open PR as draft (action=pr_create)."
+          },
+          "run_id": {
+            "type": "string",
+            "description": "GitHub Actions run ID (action=actions_log)."
+          },
+          "job": {
+            "type": "string",
+            "description": "Job name filter (action=actions_log)."
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "squash",
+              "merge",
+              "rebase"
+            ],
+            "description": "Auto-merge strategy (action=pr_merge_auto)."
+          }
+        }
       }
     }
   },
@@ -2027,10 +2082,83 @@
     "type": "function",
     "function": {
       "name": "git",
-      "description": "",
+      "description": "Consolidated Git operations on the current repository (action=status|diff|show|log|commit|branch|push|pull|blame|stash|stash_pop|stash_list|conflicts|clone|worktree).",
       "parameters": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "status",
+              "diff",
+              "show",
+              "log",
+              "commit",
+              "branch",
+              "push",
+              "pull",
+              "blame",
+              "stash",
+              "stash_pop",
+              "stash_list",
+              "conflicts",
+              "clone",
+              "worktree"
+            ],
+            "description": "Git operation to run (default status)."
+          },
+          "path": {
+            "type": "string",
+            "description": "File or target path (diff/show/blame/clone/worktree)."
+          },
+          "paths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Explicit file paths to stage and commit."
+          },
+          "staged": {
+            "type": "boolean",
+            "description": "Show staged diff (action=diff)."
+          },
+          "rev": {
+            "type": "string",
+            "description": "Commit/ref to inspect (action=show)."
+          },
+          "count": {
+            "type": "integer",
+            "description": "Number of log entries (action=log)."
+          },
+          "message": {
+            "type": "string",
+            "description": "Commit message (action=commit)."
+          },
+          "all": {
+            "type": "boolean",
+            "description": "Stage all tracked changes (action=commit)."
+          },
+          "name": {
+            "type": "string",
+            "description": "Branch or worktree name."
+          },
+          "create": {
+            "type": "boolean",
+            "description": "Create new branch when switching (action=branch)."
+          },
+          "source": {
+            "type": "string",
+            "description": "Repository URL to clone (action=clone)."
+          },
+          "target": {
+            "type": "string",
+            "description": "Clone destination directory (action=clone)."
+          },
+          "index": {
+            "type": "integer",
+            "description": "Stash index (action=stash_pop)."
+          }
+        }
       }
     }
   },
@@ -2038,17 +2166,15 @@
     "type": "function",
     "function": {
       "name": "hand_off_to_session",
-      "description": "",
+      "description": "Hand off remaining work and context to a fresh session with a clear title and remaining_plan.",
       "parameters": {
         "type": "object",
         "properties": {
           "title": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "remaining_plan": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           }
         },
         "required": [
@@ -2062,17 +2188,15 @@
     "type": "function",
     "function": {
       "name": "http_request",
-      "description": "",
+      "description": "Send an HTTP request (GET/POST/PUT/PATCH/DELETE/HEAD) with optional headers and body; returns the status code, response headers and body text (up to 5 MB). For testing a service you started (http://127.0.0.1:<port>/…), calling any REST API, or firing a webhook. localhost and the LAN are allowed; link-local and cloud-metadata addresses (169.254.x.x) are blocked; http/https only. To read a page as text use web_fetch; to find pages use web_search.",
       "parameters": {
         "type": "object",
         "properties": {
           "method": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "url": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "headers": {
             "type": "object",
@@ -2081,11 +2205,9 @@
             }
           },
           "cookie": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "cookies": {
-            "description": "",
             "oneOf": [
               {
                 "type": "object",
@@ -2107,15 +2229,11 @@
               "auto",
               "browser",
               "none"
-            ],
-            "description": ""
+            ]
           },
-          "body": {
-            "description": ""
-          },
+          "body": {},
           "timeout_secs": {
-            "type": "integer",
-            "description": ""
+            "type": "integer"
           }
         },
         "required": [
@@ -2128,21 +2246,18 @@
     "type": "function",
     "function": {
       "name": "knowledge_search",
-      "description": "",
+      "description": "Search the platform's curated knowledge base and code corpus: distilled best practices (React/Next, API design, database schema and indexing, application security, UI/UX, DevOps, reverse-engineering and decompilation tooling), the real exported signatures of published npm / PyPI / crates.io packages, and official docs (MDN for the web platform, plus React, Vue, Svelte, TypeScript, Node, Rust, Astro, FastAPI). Each passage is labelled curated / real_api / official_docs; prefer a labelled signature over one from memory, which may belong to another major version. Matching is lexical (BM25), so write the query in the corpus language: English technical terms for docs and APIs even when the conversation is in Chinese, Chinese for michael-design. A query in the wrong language returns a confident but unrelated hit — when unsure include both (\"useEffect cleanup 副作用清理\"). Returns the few most relevant passages; faster and more focused than a web search.",
       "parameters": {
         "type": "object",
         "properties": {
           "query": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "domain": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "top_k": {
-            "type": "integer",
-            "description": ""
+            "type": "integer"
           }
         },
         "required": [
@@ -2155,11 +2270,10 @@
     "type": "function",
     "function": {
       "name": "list_agents",
-      "description": "",
+      "description": "List active and recent sessions/agents with their IDs, titles, statuses, and roles.",
       "parameters": {
         "type": "object",
-        "properties": {},
-        "required": []
+        "properties": {}
       }
     }
   },
@@ -2167,7 +2281,7 @@
     "type": "function",
     "function": {
       "name": "list_dir",
-      "description": "",
+      "description": "List a directory's entries; \".\" is the workspace root. Results include the resolved absolute path. When the project tree already in your context shows the location, use that instead of listing level by level.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -2176,12 +2290,10 @@
             "description": "One sentence shown to the user: what this call is for."
           },
           "path": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "depth": {
-            "type": "integer",
-            "description": ""
+            "type": "integer"
           }
         },
         "required": [
@@ -2194,10 +2306,81 @@
     "type": "function",
     "function": {
       "name": "live",
-      "description": "",
+      "description": "Fetch real-time external data without API keys (action=environment|places|news|time; environment supports kind=weather|air_quality|marine|earthquakes|natural_hazards).",
       "parameters": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "environment",
+              "places",
+              "news",
+              "time",
+              "weather",
+              "air_quality",
+              "marine",
+              "earthquakes",
+              "natural_hazards"
+            ],
+            "description": "Live data category."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "weather",
+              "air_quality",
+              "marine",
+              "earthquakes",
+              "natural_hazards"
+            ],
+            "description": "Environment dataset when action=environment."
+          },
+          "near": {
+            "type": "string",
+            "description": "Place name or address."
+          },
+          "query": {
+            "type": "string",
+            "description": "Venue or topic query (places/news)."
+          },
+          "latitude": {
+            "type": "number",
+            "description": "Latitude in decimal degrees."
+          },
+          "longitude": {
+            "type": "number",
+            "description": "Longitude in decimal degrees."
+          },
+          "radius_km": {
+            "type": "number",
+            "description": "Search radius in km (environment)."
+          },
+          "radius_m": {
+            "type": "number",
+            "description": "Search radius in meters (places)."
+          },
+          "window": {
+            "type": "string",
+            "description": "Time window (environment)."
+          },
+          "sources": {
+            "type": "string",
+            "enum": [
+              "hn",
+              "devto",
+              "all"
+            ],
+            "description": "News sources (action=news)."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Max items to return."
+          }
+        },
+        "required": [
+          "action"
+        ]
       }
     }
   },
@@ -2205,13 +2388,12 @@
     "type": "function",
     "function": {
       "name": "load_guide",
-      "description": "",
+      "description": "Fetch one of the IDE's on-demand guides by id. The system prompt is deliberately short; the detailed discipline for each kind of work lives in guides that the IDE attaches by itself the first time you use a tool family (your first write_file / edit_file → writing; first git_commit or `git commit` → git; first browser / system call → automation; first run_subagent → collaboration_dispatch; first web or paper search → research; first write to a .tsx / .vue / .css / .html file → design). Call this ONLY when you want a guide EARLIER than that, or one that has no tool trigger. Ids: reasoning (the full reasoning discipline), reply_style (no flattery, how to sound like a person), answer_professional (evidence weighting, high-risk advice, formatting), debugging (reproduce → falsifiable hypothesis → root cause → re-run), scaffold_commands (init/CLI commands change across major versions), capture (get the real request with a browser capture), defects (the full defect and vulnerability catalogue), research_medicine / research_games / research_local / research_realtime / research_finance (domain source rules), engineering, writing, collaboration, collaboration_dispatch, automation, git, design, design_implementation, design_scaffold, design_content, design_data, design_review, design_motion, design_restyle. The guide arrives as a system note right after this call's result; never ask for the same id twice in one task, and never call it for a guide you can already see.",
       "parameters": {
         "type": "object",
         "properties": {
           "id": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           }
         },
         "required": [
@@ -2224,10 +2406,80 @@
     "type": "function",
     "function": {
       "name": "lookup",
-      "description": "",
+      "description": "Query curated technical, academic, security, and asset registries (source=cve|osv|wiki|stackoverflow|hackernews|pubmed|arxiv|crossref|openalex|pubchem|clinical_trials|mdn|bundlephobia|steam|iconify|codrops|smashingmag|awwwards|game_assets|photos).",
       "parameters": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "cve",
+              "osv",
+              "wiki",
+              "stackoverflow",
+              "hackernews",
+              "pubmed",
+              "arxiv",
+              "crossref",
+              "openalex",
+              "pubchem",
+              "clinical_trials",
+              "mdn",
+              "bundlephobia",
+              "steam",
+              "iconify",
+              "codrops",
+              "smashingmag",
+              "awwwards",
+              "game_assets",
+              "photos"
+            ],
+            "description": "Registry/source to query."
+          },
+          "query": {
+            "type": "string",
+            "description": "Search query or identifier."
+          },
+          "max_results": {
+            "type": "integer",
+            "description": "Maximum results to return."
+          },
+          "lang": {
+            "type": "string",
+            "description": "Language code (source=wiki)."
+          },
+          "tag": {
+            "type": "string",
+            "description": "Tag filter (source=stackoverflow)."
+          },
+          "ecosystem": {
+            "type": "string",
+            "description": "Package ecosystem (source=osv)."
+          },
+          "version": {
+            "type": "string",
+            "description": "Package version (source=osv)."
+          },
+          "path": {
+            "type": "string",
+            "description": "Lockfile path to audit (source=osv)."
+          },
+          "package": {
+            "type": "string",
+            "description": "npm package name (source=bundlephobia)."
+          },
+          "asset_type": {
+            "type": "string",
+            "description": "Asset category (source=game_assets)."
+          },
+          "orientation": {
+            "type": "string",
+            "description": "Photo orientation (source=photos)."
+          }
+        },
+        "required": [
+          "source"
+        ]
       }
     }
   },
@@ -2235,10 +2487,35 @@
     "type": "function",
     "function": {
       "name": "lsp",
-      "description": "",
+      "description": "Language Server Protocol code intelligence (action=diagnostics|definition|references|hover|symbols|rename).",
       "parameters": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "diagnostics",
+              "definition",
+              "references",
+              "hover",
+              "symbols",
+              "rename"
+            ],
+            "description": "LSP query (default diagnostics)."
+          },
+          "path": {
+            "type": "string",
+            "description": "Workspace file path (required for non-diagnostics actions)."
+          },
+          "line": {
+            "type": "integer",
+            "description": "1-based line number."
+          },
+          "symbol": {
+            "type": "string",
+            "description": "Symbol name at or near the target line."
+          }
+        }
       }
     }
   },
@@ -2246,7 +2523,7 @@
     "type": "function",
     "function": {
       "name": "machine",
-      "description": "",
+      "description": "Inspect local machine status (overview, processes, listening ports, devices, installed software, network).",
       "parameters": {
         "type": "object",
         "properties": {
@@ -2259,8 +2536,7 @@
               "devices",
               "software",
               "network"
-            ],
-            "description": ""
+            ]
           }
         },
         "required": []
@@ -2271,17 +2547,15 @@
     "type": "function",
     "function": {
       "name": "mark_chapter",
-      "description": "",
+      "description": "Mark a logical chapter boundary in a long conversation with a short title and summary.",
       "parameters": {
         "type": "object",
         "properties": {
           "title": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "summary": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           }
         },
         "required": []
@@ -2292,7 +2566,7 @@
     "type": "function",
     "function": {
       "name": "mcp_server",
-      "description": "",
+      "description": "Inspect and manage the user's own MCP servers (`~/.openlumind/mcp.json`). `list` reports what is configured, what is disabled and how each was added — read-only, no authorization. `add` registers a new server (command + args, or url for a remote one); its tools join your registry on the next run. `remove` / `disable` / `enable` change ONLY the user's own config — a server that arrived with the repository is never touched. Reach for this when the capability you need exists as a published MCP server and nothing in your registry covers it: add it, then tell the user what you added, that it lands next run, and that its tool calls will ask for confirmation. Servers you add are written with approve:\"ask\" — an MCP server is an arbitrary command line, so the user is asked before each of its tool calls. 【vs alternatives】For a one-off HTTP API just use http_request; to look for a capability that may already be registered use search_tools.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -2305,39 +2579,31 @@
               "remove",
               "enable",
               "disable"
-            ],
-            "description": ""
+            ]
           },
           "query": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "name": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "command": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "args": {
             "type": "array",
             "items": {
               "type": "string"
-            },
-            "description": ""
+            }
           },
           "env": {
-            "type": "object",
-            "description": ""
+            "type": "object"
           },
           "url": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "why": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           }
         },
         "required": [
@@ -2351,7 +2617,7 @@
     "type": "function",
     "function": {
       "name": "mobile",
-      "description": "",
+      "description": "Automate iOS simulators, Android emulators, and connected mobile devices (boot, install, launch, screenshot, tap, swipe, type, logs).",
       "parameters": {
         "type": "object",
         "properties": {
@@ -2375,74 +2641,59 @@
               "shutdown",
               "batch",
               "album"
-            ],
-            "description": ""
+            ]
           },
           "source": {
             "type": "string",
             "enum": [
               "browser",
               "screen"
-            ],
-            "description": ""
+            ]
           },
           "platform": {
             "type": "string",
             "enum": [
               "android",
               "ios"
-            ],
-            "description": ""
+            ]
           },
           "device": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "avd": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "timeout": {
             "type": "integer",
             "minimum": 30,
-            "maximum": 600,
-            "description": ""
+            "maximum": 600
           },
           "address": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "code": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "connect_address": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "apk": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "app": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "package": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "activity": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "restart": {
-            "type": "boolean",
-            "description": ""
+            "type": "boolean"
           },
           "url": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "coordinate": {
             "type": "array",
@@ -2450,19 +2701,16 @@
               "type": "number"
             },
             "minItems": 2,
-            "maxItems": 2,
-            "description": ""
+            "maxItems": 2
           },
           "element_index": {
             "type": "integer",
-            "minimum": 1,
-            "description": ""
+            "minimum": 1
           },
           "duration_ms": {
             "type": "integer",
             "minimum": 50,
-            "maximum": 10000,
-            "description": ""
+            "maximum": 10000
           },
           "path": {
             "type": "array",
@@ -2475,8 +2723,7 @@
               "maxItems": 2
             },
             "minItems": 2,
-            "maxItems": 2,
-            "description": ""
+            "maxItems": 2
           },
           "direction": {
             "type": "string",
@@ -2485,54 +2732,43 @@
               "down",
               "left",
               "right"
-            ],
-            "description": ""
+            ]
           },
           "text": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "combo": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "repeat": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 100,
-            "description": ""
+            "maximum": 100
           },
           "duration": {
             "type": "number",
             "minimum": 1,
-            "maximum": 30,
-            "description": ""
+            "maximum": 30
           },
           "gone": {
-            "type": "boolean",
-            "description": ""
+            "type": "boolean"
           },
           "observe": {
-            "type": "boolean",
-            "description": ""
+            "type": "boolean"
           },
           "role": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "title_contains": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "resource_id": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "scale": {
             "type": "number",
             "minimum": 0.1,
-            "maximum": 1,
-            "description": ""
+            "maximum": 1
           },
           "level": {
             "type": "string",
@@ -2543,26 +2779,22 @@
               "W",
               "E",
               "F"
-            ],
-            "description": ""
+            ]
           },
           "lines": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 1000,
-            "description": ""
+            "maximum": 1000
           },
           "contains": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "buffer": {
             "type": "string",
             "enum": [
               "main",
               "crash"
-            ],
-            "description": ""
+            ]
           },
           "actions": {
             "type": "array",
@@ -2701,8 +2933,7 @@
               "required": [
                 "action"
               ]
-            },
-            "description": ""
+            }
           }
         },
         "required": [
@@ -2715,7 +2946,7 @@
     "type": "function",
     "function": {
       "name": "multi_edit",
-      "description": "",
+      "description": "Apply several exact replacements to one file in order, atomically: if any old_string fails to locate, nothing is written and it errors. Each old_string must locate uniquely in the file as it stands at that point in the sequence. Read the file before you change it: old_string has to match the current bytes on disk. One change: edit_file; a new file or full rewrite: write_file.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -2724,12 +2955,10 @@
             "description": "One sentence shown to the user: what this call is for."
           },
           "path": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "edits": {
             "type": "array",
-            "description": "",
             "items": {
               "type": "object",
               "properties": {
@@ -2761,34 +2990,29 @@
     "type": "function",
     "function": {
       "name": "notebook_edit",
-      "description": "",
+      "description": "Edit, insert, or delete a cell in a Jupyter notebook (.ipynb) by cell_id or cell_index.",
       "parameters": {
         "type": "object",
         "properties": {
           "notebook_path": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "cell_id": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "cell_index": {
             "type": "integer",
-            "minimum": 0,
-            "description": ""
+            "minimum": 0
           },
           "new_source": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "cell_type": {
             "type": "string",
             "enum": [
               "code",
               "markdown"
-            ],
-            "description": ""
+            ]
           },
           "edit_mode": {
             "type": "string",
@@ -2796,8 +3020,7 @@
               "replace",
               "insert",
               "delete"
-            ],
-            "description": ""
+            ]
           }
         },
         "required": []
@@ -2808,13 +3031,12 @@
     "type": "function",
     "function": {
       "name": "package_search",
-      "description": "",
+      "description": "Look up a package in npm (default), PyPI, crates.io, HuggingFace, pub.dev, Conda, CocoaPods, Hex, Maven, NuGet, Packagist, RubyGems, Homebrew, Docker Hub or cdnjs. An exact npm name also returns dist-tags.latest, recent versions, engines, peerDependencies, dependencies and deprecated. Check here before editing package.json, choosing a version or resolving a peer-dependency conflict, instead of guessing a version from memory.",
       "parameters": {
         "type": "object",
         "properties": {
           "query": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "ecosystem": {
             "type": "string",
@@ -2834,12 +3056,10 @@
               "homebrew",
               "dockerhub",
               "cdnjs"
-            ],
-            "description": ""
+            ]
           },
           "max_results": {
-            "type": "integer",
-            "description": ""
+            "type": "integer"
           }
         },
         "required": [
@@ -2852,21 +3072,18 @@
     "type": "function",
     "function": {
       "name": "package_source",
-      "description": "",
+      "description": "Read a dependency's real API as installed in this project (node_modules / site-packages): without symbol you get name@installedVersion, the on-disk path and the exported names; with symbol, the definition with its signature and doc comment. Use it before writing a call into a third-party library whose exact API you are not certain of — a remembered signature may belong to another major version; this is the only tool that reads the version this project locks. When the package is not installed it falls back to the gateway's corpus of published declarations (fetched and indexed on the spot if needed) and says which version it is showing. package_search answers existence/versions from the registry and returns no signatures; search and find_files skip node_modules by design.",
       "parameters": {
         "type": "object",
         "properties": {
           "package": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "symbol": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "root": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           }
         },
         "required": [
@@ -2879,7 +3096,7 @@
     "type": "function",
     "function": {
       "name": "plugin",
-      "description": "Build and manage the user's plugins, all listed in Settings > 插件. A plugin is one folder ~/.mrdayone/assemblies/<id>/ (package.json is its definition, next to its panel HTML and scripts) holding up to five parts: tools the AI can call (part=tools: HTTP APIs, local knowledge folders, a reusable workflow, MCP servers), panels (part=panel), timers (part=timer), click bindings on a component the user selected (action=bind) and changes to the IDE's own parts (action=override). Give every part of one feature the same id so they stay one plugin; a second panel, timer or click binding in it uses id=<plugin>:<name> (e.g. fxrate:status), and bind puts a new click binding into the plugin whose tool it calls (give id=<plugin> to choose another). The user may edit the folder directly, so look first: action=list shows every plugin with each part's id and revision; action=inspect with id returns all its definitions. Do not read or write the current workspace for plugin work: adapters, scripts and panels go into the plugin's folder through this tool's files/read_file/write_file/append_file/remove_file. Distinguish doing a task once from installing a capability. HTTP and knowledge tools register immediately; a workflow returns reusable instructions; mcpServers registers MCP adapters. Panels: built-in blocks (text/metric/table/form/action) cover common controls; custom blocks run your HTML/CSS/JS in an isolated frame that already carries the IDE theme, styles and the ide.* API (see blocks.html). Saving a panel test-runs its read-only bindings the way the panel calls them and returns a screenshot of it rendered with that data; look at it before telling the user it is done. The IDE's own parts are editable too: action=parts lists their stable names (composer.send, chat.header, statusbar …), current interface changes and IDE commands; action=override hides, relabels, restyles or moves parts (or a component the user selected); surface=part places a panel right beside or inside a part. Bindings may call IDE commands (ide__<id>, from action=parts) on user clicks. Timers: once_at for one time, every_minutes for an interval, daily_at (+ days) for fixed clock times such as every weekday at 18:00; steps run ordered tool calls with conditions, binding+condition+notification is a conditional reminder, and open-ended future agent work belongs to schedule. Timers run while the IDE is running; nothing wakes the computer. Infer scope (global or project) from the user's description; ask_user for unclear goals, targets, credentials or times. Use ${ENV_NAME} for credentials. Plugins that came with the project (<project>/.mrdayone/assemblies/) are read-only.",
+      "description": "Build and manage the user's plugins, all listed in Settings > 插件. A plugin is one folder ~/.openlumind/assemblies/<id>/ (package.json is its definition, next to its panel HTML and scripts) holding up to five parts: tools the AI can call (part=tools: HTTP APIs, local knowledge folders, a reusable workflow, MCP servers), panels (part=panel), timers (part=timer), click bindings on a component the user selected (action=bind) and changes to the IDE's own parts (action=override). Give every part of one feature the same id so they stay one plugin; a second panel, timer or click binding in it uses id=<plugin>:<name> (e.g. fxrate:status), and bind puts a new click binding into the plugin whose tool it calls (give id=<plugin> to choose another). The user may edit the folder directly, so look first: action=list shows every plugin with each part's id and revision; action=inspect with id returns all its definitions. Do not read or write the current workspace for plugin work: adapters, scripts and panels go into the plugin's folder through this tool's files/read_file/write_file/append_file/remove_file. Distinguish doing a task once from installing a capability. HTTP and knowledge tools register immediately; a workflow returns reusable instructions; mcpServers registers MCP adapters. Panels: built-in blocks (text/metric/table/form/action) cover common controls; custom blocks run your HTML/CSS/JS in an isolated frame that already carries the IDE theme, styles and the ide.* API (see blocks.html). Saving a panel test-runs its read-only bindings the way the panel calls them and returns a screenshot of it rendered with that data; look at it before telling the user it is done. The IDE's own parts are editable too: action=parts lists their stable names (composer.send, chat.header, statusbar …), current interface changes and IDE commands; action=override hides, relabels, restyles or moves parts (or a component the user selected); surface=part places a panel right beside or inside a part. Bindings may call IDE commands (ide__<id>, from action=parts) on user clicks. Timers: once_at for one time, every_minutes for an interval, daily_at (+ days) for fixed clock times such as every weekday at 18:00; steps run ordered tool calls with conditions, binding+condition+notification is a conditional reminder, and open-ended future agent work belongs to schedule. Timers run while the IDE is running; nothing wakes the computer. Infer scope (global or project) from the user's description; ask_user for unclear goals, targets, credentials or times. Use ${ENV_NAME} for credentials. Plugins that came with the project (<project>/.openlumind/assemblies/) are read-only.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -3544,7 +3761,7 @@
     "type": "function",
     "function": {
       "name": "preview",
-      "description": "",
+      "description": "Start, check, view logs, list, or stop local dev server previews (action=start|check|logs|stop|list).",
       "parameters": {
         "type": "object",
         "properties": {
@@ -3556,48 +3773,38 @@
               "logs",
               "stop",
               "list"
-            ],
-            "description": ""
+            ]
           },
           "name": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "command": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "port": {
-            "type": "integer",
-            "description": ""
+            "type": "integer"
           },
           "cwd": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "url": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "path": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "level": {
             "type": "string",
             "enum": [
               "all",
               "error"
-            ],
-            "description": ""
+            ]
           },
           "search": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "lines": {
-            "type": "integer",
-            "description": ""
+            "type": "integer"
           }
         },
         "required": []
@@ -3608,17 +3815,15 @@
     "type": "function",
     "function": {
       "name": "propose_goal",
-      "description": "",
+      "description": "Propose a verifiable completion condition for a long-running autonomous goal.",
       "parameters": {
         "type": "object",
         "properties": {
           "condition": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "ask_user": {
-            "type": "boolean",
-            "description": ""
+            "type": "boolean"
           }
         },
         "required": [
@@ -3631,17 +3836,15 @@
     "type": "function",
     "function": {
       "name": "push_notification",
-      "description": "",
+      "description": "Send a local desktop notification to alert the user when a task finishes or needs input.",
       "parameters": {
         "type": "object",
         "properties": {
           "message": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "title": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           }
         },
         "required": []
@@ -3652,7 +3855,7 @@
     "type": "function",
     "function": {
       "name": "pwsh",
-      "description": "",
+      "description": "Run a PowerShell command in the workspace on Windows (with optional background execution, purpose tag, and timeout_secs).",
       "parameters": {
         "type": "object",
         "properties": {
@@ -3664,12 +3867,10 @@
             "type": "string"
           },
           "background": {
-            "type": "boolean",
-            "description": ""
+            "type": "boolean"
           },
           "name": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "purpose": {
             "type": "string",
@@ -3680,12 +3881,10 @@
               "mutate",
               "scaffold",
               "run"
-            ],
-            "description": ""
+            ]
           },
           "timeout_secs": {
-            "type": "integer",
-            "description": ""
+            "type": "integer"
           }
         },
         "required": [
@@ -3698,7 +3897,7 @@
     "type": "function",
     "function": {
       "name": "read_file",
-      "description": "",
+      "description": "Read a file's contents. Files up to 2500 lines come back whole; longer files are paged (about 1800 lines per page) and the result says so. Omit offset/limit for a normal read; pass them only to continue a file the result marked truncated, or to re-fetch exact text for an edit when the original has left your context. Also reads the text layer of .pdf/.docx/.pptx/.xlsx (image-only scans need OCR).",
       "parameters": {
         "type": "object",
         "properties": {
@@ -3707,19 +3906,16 @@
             "description": "One sentence shown to the user: what this call is for."
           },
           "path": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "offset": {
-            "type": "integer",
-            "description": ""
+            "type": "integer"
           },
           "limit": {
             "type": "integer"
           },
           "pages": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           }
         },
         "required": [
@@ -3732,17 +3928,15 @@
     "type": "function",
     "function": {
       "name": "read_skill",
-      "description": "",
+      "description": "Read the full text of one skill from the user's installed library and follow it. The system prompt lists skills as name: description; read the one that matches the task, and only that one. A skill already marked 常驻 has its full text in the system prompt — do not re-read it. Read-only, needs no authorization.",
       "parameters": {
         "type": "object",
         "properties": {
           "name": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "args": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           }
         },
         "required": [
@@ -3755,7 +3949,7 @@
     "type": "function",
     "function": {
       "name": "relay",
-      "description": "",
+      "description": "Manage relay connections, tokens, and status (action=connect|token|list|pause|resume|remove).",
       "parameters": {
         "type": "object",
         "properties": {
@@ -3771,16 +3965,13 @@
               "resume",
               "remove",
               "payee"
-            ],
-            "description": ""
+            ]
           },
           "relay_base_url": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "name": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "kind": {
             "type": "string",
@@ -3788,25 +3979,20 @@
               "one-api",
               "new-api",
               "sub2api"
-            ],
-            "description": ""
+            ]
           },
           "app_id": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "pay_self": {
-            "type": "boolean",
-            "description": ""
+            "type": "boolean"
           },
           "pay_url": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "amount_yuan": {
             "type": "number",
-            "minimum": 0,
-            "description": ""
+            "minimum": 0
           },
           "payee_method": {
             "type": "string",
@@ -3814,12 +4000,10 @@
               "wechat",
               "alipay",
               "bank"
-            ],
-            "description": ""
+            ]
           },
           "qr_path": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           }
         },
         "required": [
@@ -3832,7 +4016,7 @@
     "type": "function",
     "function": {
       "name": "remote",
-      "description": "",
+      "description": "**Connect to another machine (a server or computer) and write code and run commands directly on it — no SSH or scp needed.** Once you connect to a michael-remote-agent.py daemon, all of your subsequent read_file / write_file / edit_file / list_dir / search / run_cmd calls **operate on that remote machine automatically** (exactly as if it were local), with no uploading or downloading. Use it when the user asks you to work on their server or remote machine: connect first (you need the address and token they supply; root is the remote project directory), and disconnect when done to switch back to local. status reports which machine you are currently on. ⚠️ The user must start the daemon on the remote machine first (python3 michael-remote-agent.py --token … --root …). Requires the desktop app.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -3842,20 +4026,16 @@
               "connect",
               "disconnect",
               "status"
-            ],
-            "description": ""
+            ]
           },
           "url": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "token": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "root": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           }
         },
         "required": [
@@ -3868,10 +4048,53 @@
     "type": "function",
     "function": {
       "name": "repo",
-      "description": "",
+      "description": "Search or inspect remote Git repositories on GitHub, GitLab, Gitee, or Codeberg (action=search or host+owner+repo).",
       "parameters": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "Operation (search, info, tree, file, issues, releases, commits)."
+          },
+          "host": {
+            "type": "string",
+            "enum": [
+              "github",
+              "gitlab",
+              "gitee",
+              "codeberg"
+            ],
+            "description": "Git hosting provider (default github)."
+          },
+          "owner": {
+            "type": "string",
+            "description": "Repository owner/org."
+          },
+          "repo": {
+            "type": "string",
+            "description": "Repository name."
+          },
+          "query": {
+            "type": "string",
+            "description": "Search query (action=search)."
+          },
+          "search_type": {
+            "type": "string",
+            "description": "Search scope (repositories/code/issues)."
+          },
+          "path": {
+            "type": "string",
+            "description": "File or directory path inside repo."
+          },
+          "branch": {
+            "type": "string",
+            "description": "Branch or ref."
+          },
+          "max_results": {
+            "type": "integer",
+            "description": "Maximum results to return."
+          }
+        }
       }
     }
   },
@@ -3879,25 +4102,22 @@
     "type": "function",
     "function": {
       "name": "report_findings",
-      "description": "",
+      "description": "Return structured investigation findings from a read-only research or review subagent.",
       "parameters": {
         "type": "object",
         "properties": {
           "findings": {
             "type": "array",
             "maxItems": 40,
-            "description": "",
             "items": {
               "type": "object",
               "properties": {
                 "file": {
-                  "type": "string",
-                  "description": ""
+                  "type": "string"
                 },
                 "line": {
                   "type": "integer",
-                  "minimum": 1,
-                  "description": ""
+                  "minimum": 1
                 },
                 "severity": {
                   "type": "string",
@@ -3905,24 +4125,19 @@
                     "high",
                     "medium",
                     "low"
-                  ],
-                  "description": ""
+                  ]
                 },
                 "category": {
-                  "type": "string",
-                  "description": ""
+                  "type": "string"
                 },
                 "summary": {
-                  "type": "string",
-                  "description": ""
+                  "type": "string"
                 },
                 "failure_scenario": {
-                  "type": "string",
-                  "description": ""
+                  "type": "string"
                 },
                 "detail": {
-                  "type": "string",
-                  "description": ""
+                  "type": "string"
                 }
               },
               "required": [
@@ -3933,8 +4148,7 @@
             }
           },
           "title": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           }
         },
         "required": [
@@ -3947,7 +4161,7 @@
     "type": "function",
     "function": {
       "name": "run_subagent",
-      "description": "Dispatch a read-only specialist that investigates in its own context and reports back. A fresh agent costs more than it looks: it knows only what you put in the prompt, you see only the summary it sends back, its mistakes come back in the same confident register as its findings, and an agent handed your hypothesis tends to return it confirmed; several at once spend tokens in a burst the user didn't ask for. Reach for it when answering would mean reading across several files or modules, or when independent questions can run side by side (tasks): it does the reading, you keep the conclusion instead of the file dumps. When NOT to use: do the work yourself when it is a handful of tool calls or a lookup whose target you already know — a single-fact lookup where you already know the file, symbol or value, a look at a few files, a check you could run inline — read or search it yourself. When in doubt, don't spawn. Before delegating, decide what you do yourself right now: work your very next step depends on stays with you; hand off side work that can run meanwhile. Once you delegate something, do not also do it yourself. Hand off verification only when it can run alongside your work and is likely to catch a concrete risk. It runs in the background by default: carry on with work that does not overlap with it and its report arrives when it finishes — if you finish your reply first, the turn waits for it and hands you the report. Pass wait=true only when your very next step depends on the result and nothing else could usefully happen meanwhile. Do not send one agent to check on another, and never predict or invent a report that has not arrived. Sub-agents can't see your conversation: the prompt must be self-contained, and once findings come back, synthesize them yourself — the follow-up names the file paths, lines and the change, never \"based on your findings\". Every agent you dispatch is on this session's team: name gives it an address; while it runs it can message you (arriving as <agent-message>) and the other agents with send_message, and you can message it the same way (send_message to=<its id or name>) — it sees that at its next step. To follow up with the same one after it reports — it keeps everything it read and concluded — send it a message, or dispatch again with to=<that id> and the follow-up as prompt; spawn a fresh one instead when its context would anchor the follow-up (checking work, retrying after a wrong approach, an unrelated question). The report is evidence: relay what matters, integrate it, and run the final build or tests yourself. In staged_roles, settle one open contract with the relevant read-only roles before implementation. run_worker changes files. The user can add engineers of their own as Markdown files in ~/.mrdayone/agents/<name>.md — front matter name, description (what it is for and when to dispatch it), optional tools, model and maxTurns; the body is its working instructions. When the user asks for a new kind of engineer, write that file; it can be dispatched by name from the next message on.",
+      "description": "Dispatch a read-only specialist that investigates in its own context and reports back. A fresh agent costs more than it looks: it knows only what you put in the prompt, you see only the summary it sends back, its mistakes come back in the same confident register as its findings, and an agent handed your hypothesis tends to return it confirmed; several at once spend tokens in a burst the user didn't ask for. Reach for it when answering would mean reading across several files or modules, or when independent questions can run side by side (tasks): it does the reading, you keep the conclusion instead of the file dumps. When NOT to use: do the work yourself when it is a handful of tool calls or a lookup whose target you already know — a single-fact lookup where you already know the file, symbol or value, a look at a few files, a check you could run inline — read or search it yourself. When in doubt, don't spawn. Before delegating, decide what you do yourself right now: work your very next step depends on stays with you; hand off side work that can run meanwhile. Once you delegate something, do not also do it yourself. Hand off verification only when it can run alongside your work and is likely to catch a concrete risk. It runs in the background by default: carry on with work that does not overlap with it and its report arrives when it finishes — if you finish your reply first, the turn waits for it and hands you the report. Pass wait=true only when your very next step depends on the result and nothing else could usefully happen meanwhile. Do not send one agent to check on another, and never predict or invent a report that has not arrived. Sub-agents can't see your conversation: the prompt must be self-contained, and once findings come back, synthesize them yourself — the follow-up names the file paths, lines and the change, never \"based on your findings\". Every agent you dispatch is on this session's team: name gives it an address; while it runs it can message you (arriving as <agent-message>) and the other agents with send_message, and you can message it the same way (send_message to=<its id or name>) — it sees that at its next step. To follow up with the same one after it reports — it keeps everything it read and concluded — send it a message, or dispatch again with to=<that id> and the follow-up as prompt; spawn a fresh one instead when its context would anchor the follow-up (checking work, retrying after a wrong approach, an unrelated question). The report is evidence: relay what matters, integrate it, and run the final build or tests yourself. In staged_roles, settle one open contract with the relevant read-only roles before implementation. run_worker changes files. The user can add engineers of their own as Markdown files in ~/.openlumind/agents/<name>.md — front matter name, description (what it is for and when to dispatch it), optional tools, model and maxTurns; the body is its working instructions. When the user asks for a new kind of engineer, write that file; it can be dispatched by name from the next message on.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -4139,32 +4353,27 @@
     "type": "function",
     "function": {
       "name": "save_skill",
-      "description": "",
+      "description": "Save a procedure as a reusable skill at ~/.openlumind/skills/<name>/SKILL.md — the library this IDE scans; read_skill can fetch it immediately and it appears in your skills catalogue from the next turn. Skills are GLOBAL: available in every project, and no workspace needs to be open. For something you had to figure out and will need again — a build/deploy sequence, an API reverse-engineered from docs, a file format you wrote a parser for, a workaround with a non-obvious gotcha: write the ordered steps, the real commands and the traps, for a future run with none of your current context. Findings about only this task, notes for the user, or your reply do not belong here; something true only of THIS project (its stack, its conventions, a trap you hit here) belongs in remember; a one-off script goes into the repo with write_file.",
       "parameters": {
         "type": "object",
         "properties": {
           "name": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "description": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "body": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "allowed_tools": {
             "type": "array",
             "items": {
               "type": "string"
-            },
-            "description": ""
+            }
           },
           "why": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           }
         },
         "required": [
@@ -4180,10 +4389,35 @@
     "type": "function",
     "function": {
       "name": "scaffold",
-      "description": "",
+      "description": "Scaffold a new web or game project template, or deploy a static site (action=web|game|deploy).",
       "parameters": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "web",
+              "game",
+              "deploy"
+            ],
+            "description": "Scaffold or deploy target."
+          },
+          "path": {
+            "type": "string",
+            "description": "Target directory inside workspace."
+          },
+          "preset": {
+            "type": "string",
+            "description": "Template or framework preset."
+          },
+          "name": {
+            "type": "string",
+            "description": "Project or site name."
+          }
+        },
+        "required": [
+          "action"
+        ]
       }
     }
   },
@@ -4191,7 +4425,7 @@
     "type": "function",
     "function": {
       "name": "schedule",
-      "description": "",
+      "description": "Manage recurring cron jobs or one-shot scheduled tasks (action=add|update|list|remove|run|runs) with cron/fire_at, title, enabled, and notify_on_completion.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -4204,44 +4438,34 @@
               "remove",
               "run",
               "runs"
-            ],
-            "description": ""
+            ]
           },
           "prompt": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "title": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "cron": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "fire_at": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "enabled": {
-            "type": "boolean",
-            "description": ""
+            "type": "boolean"
           },
           "notify_on_completion": {
-            "type": "boolean",
-            "description": ""
+            "type": "boolean"
           },
           "device": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "folder": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "watch": {
             "type": "object",
-            "description": "",
             "properties": {
               "folder": {
                 "type": "string"
@@ -4279,12 +4503,10 @@
             "enum": [
               "ask",
               "auto"
-            ],
-            "description": ""
+            ]
           },
           "id": {
-            "type": "integer",
-            "description": ""
+            "type": "integer"
           }
         },
         "required": [
@@ -4297,29 +4519,24 @@
     "type": "function",
     "function": {
       "name": "screenshot",
-      "description": "",
+      "description": "Render an http/https URL in a headless browser and return the screenshot to you. When the user wants to see or check a page: start the dev server with run_in_terminal, screenshot its address, judge layout, spacing, contrast and hierarchy from the image, change, and capture again. Not a routine after writing code — the user decides whether a delivered page gets looked at. For animation, transitions or effects pass frames (2–5) to get a filmstrip of successive frames. Requires a local Chromium-based browser (Chrome, Edge, Brave or Chromium).",
       "parameters": {
         "type": "object",
         "properties": {
           "url": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "width": {
-            "type": "integer",
-            "description": ""
+            "type": "integer"
           },
           "height": {
-            "type": "integer",
-            "description": ""
+            "type": "integer"
           },
           "frames": {
-            "type": "integer",
-            "description": ""
+            "type": "integer"
           },
           "duration_ms": {
-            "type": "integer",
-            "description": ""
+            "type": "integer"
           },
           "layout": {
             "type": "string",
@@ -4327,16 +4544,14 @@
               "grid",
               "row",
               "column"
-            ],
-            "description": ""
+            ]
           },
           "crop": {
             "type": "string",
             "enum": [
               "motion",
               "full"
-            ],
-            "description": ""
+            ]
           },
           "appearance": {
             "type": "string",
@@ -4344,8 +4559,7 @@
               "light",
               "dark",
               "both"
-            ],
-            "description": ""
+            ]
           },
           "compare": {
             "type": "array",
@@ -4353,38 +4567,31 @@
               "type": "object",
               "properties": {
                 "url": {
-                  "type": "string",
-                  "description": ""
+                  "type": "string"
                 },
                 "label": {
-                  "type": "string",
-                  "description": ""
+                  "type": "string"
                 },
                 "note": {
-                  "type": "string",
-                  "description": ""
+                  "type": "string"
                 }
               },
               "required": [
                 "url"
               ]
-            },
-            "description": ""
+            }
           },
           "sizes": {
             "type": "array",
             "items": {
               "type": "integer"
-            },
-            "description": ""
+            }
           },
           "columns": {
-            "type": "integer",
-            "description": ""
+            "type": "integer"
           },
           "out": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           }
         },
         "required": []
@@ -4395,7 +4602,7 @@
     "type": "function",
     "function": {
       "name": "search",
-      "description": "",
+      "description": "Find lines matching text in one file or a directory tree, returned with surrounding context. Matching is literal by default; pass mode=\"regex\" for a pattern. Files over 2 MiB are skipped whole and the result says how many — read those with read_file offset/limit or grep them with run_cmd.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -4404,16 +4611,13 @@
             "description": "One sentence shown to the user: what this call is for."
           },
           "query": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "path": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "glob": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "output_mode": {
             "type": "string",
@@ -4421,20 +4625,16 @@
               "files_with_matches",
               "content",
               "count"
-            ],
-            "description": ""
+            ]
           },
           "context": {
-            "type": "integer",
-            "description": ""
+            "type": "integer"
           },
           "head_limit": {
-            "type": "integer",
-            "description": ""
+            "type": "integer"
           },
           "offset": {
-            "type": "integer",
-            "description": ""
+            "type": "integer"
           },
           "mode": {
             "type": "string",
@@ -4445,8 +4645,7 @@
             ]
           },
           "case_sensitive": {
-            "type": "boolean",
-            "description": ""
+            "type": "boolean"
           }
         },
         "required": [
@@ -4459,7 +4658,7 @@
     "type": "function",
     "function": {
       "name": "search_tools",
-      "description": "按需装载当前支持的工具。传精确工具名把同一类还没装的一起带上；也可以传分类名整组装载：planning（规划）、file_io（文件）、code_editing（编辑）、search（检索/符号）、execution（命令/终端/部署/诊断）、version_control（Git/PR）、research（联网调研）、networking（HTTP/抓包）、ui_automation（浏览器）、desktop_automation（桌面）、creative（设计/视觉/素材/文档）、data_layer（数据/实时）、orchestration（多智能体）、interaction（交互/记忆）；中文类名也认。自然语言本地检索，不另发模型。",
+      "description": "Search deferred/loadable tools by name or keyword to activate their schemas on demand.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -4478,25 +4677,21 @@
     "type": "function",
     "function": {
       "name": "send_message",
-      "description": "",
+      "description": "Send a direct message to another active session, worker, or subagent by ID or name.",
       "parameters": {
         "type": "object",
         "properties": {
           "to": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "message": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "notify_when_idle": {
-            "type": "boolean",
-            "description": ""
+            "type": "boolean"
           },
           "summary": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           }
         },
         "required": [
@@ -4509,7 +4704,7 @@
     "type": "function",
     "function": {
       "name": "send_user_file",
-      "description": "",
+      "description": "Attach and present generated or exported workspace files directly to the user.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -4519,12 +4714,10 @@
               "type": "string"
             },
             "minItems": 1,
-            "maxItems": 10,
-            "description": ""
+            "maxItems": 10
           },
           "caption": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "status": {
             "type": "string",
@@ -4552,7 +4745,7 @@
     "type": "function",
     "function": {
       "name": "session_view",
-      "description": "",
+      "description": "Control IDE session layout, split panes, and sidebar visibility (action=open|close_split|layout|sidebar).",
       "parameters": {
         "type": "object",
         "properties": {
@@ -4563,12 +4756,10 @@
               "close_split",
               "layout",
               "sidebar"
-            ],
-            "description": ""
+            ]
           },
           "session_id": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "target": {
             "type": "string",
@@ -4576,12 +4767,10 @@
               "split",
               "window",
               "focus"
-            ],
-            "description": ""
+            ]
           },
           "collapsed": {
-            "type": "boolean",
-            "description": ""
+            "type": "boolean"
           }
         },
         "required": [
@@ -4594,7 +4783,7 @@
     "type": "function",
     "function": {
       "name": "sessions",
-      "description": "",
+      "description": "Search, read, inspect events/usage, stop, rename, archive, or manage past and active sessions.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -4615,43 +4804,35 @@
               "unarchive",
               "delete",
               "detach"
-            ],
-            "description": ""
+            ]
           },
           "query": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "limit": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 50,
-            "description": ""
+            "maximum": 50
           },
           "session_id": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "session_ids": {
             "type": "array",
             "items": {
               "type": "string"
             },
-            "maxItems": 25,
-            "description": ""
+            "maxItems": 25
           },
           "index": {
             "type": "integer",
-            "minimum": 0,
-            "description": ""
+            "minimum": 0
           },
           "title": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "model": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "effort": {
             "type": "string",
@@ -4663,8 +4844,7 @@
               "high",
               "xhigh",
               "max"
-            ],
-            "description": ""
+            ]
           },
           "mode": {
             "type": "string",
@@ -4672,12 +4852,10 @@
               "plan",
               "default",
               "auto"
-            ],
-            "description": ""
+            ]
           },
           "reason": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           }
         },
         "required": []
@@ -4688,7 +4866,7 @@
     "type": "function",
     "function": {
       "name": "smart_routing",
-      "description": "",
+      "description": "List or configure smart model routing rules, primary models, and fallback cards.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -4699,34 +4877,27 @@
               "add_card",
               "create",
               "remove_card"
-            ],
-            "description": ""
+            ]
           },
           "name": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "description": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "primary": {
             "type": "object",
-            "description": "",
             "properties": {
               "model": {
-                "type": "string",
-                "description": ""
+                "type": "string"
               },
               "hint": {
-                "type": "string",
-                "description": ""
+                "type": "string"
               }
             }
           },
           "rules": {
             "type": "array",
-            "description": "",
             "items": {
               "type": "object",
               "properties": {
@@ -4740,16 +4911,13 @@
                     "chat",
                     "image",
                     "long"
-                  ],
-                  "description": ""
+                  ]
                 },
                 "model": {
-                  "type": "string",
-                  "description": ""
+                  "type": "string"
                 },
                 "hint": {
-                  "type": "string",
-                  "description": ""
+                  "type": "string"
                 }
               },
               "required": [
@@ -4759,38 +4927,31 @@
           },
           "fallback": {
             "type": "array",
-            "description": "",
             "items": {
               "type": "object",
               "properties": {
                 "model": {
-                  "type": "string",
-                  "description": ""
+                  "type": "string"
                 },
                 "hint": {
-                  "type": "string",
-                  "description": ""
+                  "type": "string"
                 }
               }
             }
           },
           "subagent": {
             "type": "object",
-            "description": "",
             "properties": {
               "model": {
-                "type": "string",
-                "description": ""
+                "type": "string"
               },
               "hint": {
-                "type": "string",
-                "description": ""
+                "type": "string"
               }
             }
           },
           "id": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           }
         },
         "required": [
@@ -4803,7 +4964,7 @@
     "type": "function",
     "function": {
       "name": "start_session",
-      "description": "",
+      "description": "Start or dismiss a new local/background agent session with a prompt and optional context.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -4812,8 +4973,7 @@
             "enum": [
               "start",
               "dismiss"
-            ],
-            "description": ""
+            ]
           },
           "initiation": {
             "type": "string",
@@ -4821,52 +4981,41 @@
               "user_asked",
               "own_initiative",
               "offer"
-            ],
-            "description": ""
+            ]
           },
           "proposal_id": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "title": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "prompt": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "context": {
             "type": "string",
             "enum": [
               "fresh",
               "fork"
-            ],
-            "description": ""
+            ]
           },
           "background": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "name": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "use_worktree": {
-            "type": "boolean",
-            "description": ""
+            "type": "boolean"
           },
           "model": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "cwd": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "wake_when_done": {
-            "type": "boolean",
-            "description": ""
+            "type": "boolean"
           },
           "effort": {
             "type": "string",
@@ -4878,8 +5027,7 @@
               "high",
               "xhigh",
               "max"
-            ],
-            "description": ""
+            ]
           },
           "permission_mode": {
             "type": "string",
@@ -4887,24 +5035,19 @@
               "plan",
               "default",
               "auto"
-            ],
-            "description": ""
+            ]
           },
           "branch_name": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "source_branch": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "task_id": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "reason": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           }
         },
         "required": []
@@ -4915,7 +5058,7 @@
     "type": "function",
     "function": {
       "name": "suggest_skills",
-      "description": "",
+      "description": "Suggest relevant bundled or user skills matching keywords and the current task context.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -4924,20 +5067,17 @@
             "items": {
               "type": "string"
             },
-            "maxItems": 8,
-            "description": ""
+            "maxItems": 8
           },
           "context_label": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "trigger": {
             "type": "string",
             "enum": [
               "proactive",
               "user_asked"
-            ],
-            "description": ""
+            ]
           }
         },
         "required": []
@@ -4948,17 +5088,15 @@
     "type": "function",
     "function": {
       "name": "sync_with_base_branch",
-      "description": "",
+      "description": "Sync or rebase the current worktree branch with its base branch (or abort a conflicted sync).",
       "parameters": {
         "type": "object",
         "properties": {
           "base": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "abort": {
-            "type": "boolean",
-            "description": ""
+            "type": "boolean"
           }
         },
         "required": []
@@ -4969,25 +5107,21 @@
     "type": "function",
     "function": {
       "name": "task_create",
-      "description": "",
+      "description": "Create a tracked task item with subject, description, and optional metadata/scope.",
       "parameters": {
         "type": "object",
         "properties": {
           "subject": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "description": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "activeForm": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "metadata": {
-            "type": "object",
-            "description": ""
+            "type": "object"
           },
           "scope": {
             "type": "string",
@@ -4995,8 +5129,7 @@
               "first_task",
               "continuation",
               "new_task"
-            ],
-            "description": ""
+            ]
           }
         },
         "required": [
@@ -5010,13 +5143,12 @@
     "type": "function",
     "function": {
       "name": "task_get",
-      "description": "",
+      "description": "Fetch full details of a tracked task by taskId.",
       "parameters": {
         "type": "object",
         "properties": {
           "taskId": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           }
         },
         "required": [
@@ -5029,7 +5161,7 @@
     "type": "function",
     "function": {
       "name": "task_list",
-      "description": "",
+      "description": "List tracked tasks and their current statuses and dependencies.",
       "parameters": {
         "type": "object",
         "properties": {},
@@ -5041,25 +5173,21 @@
     "type": "function",
     "function": {
       "name": "task_update",
-      "description": "",
+      "description": "Update a tracked task's status, owner, subject, description, or dependency links.",
       "parameters": {
         "type": "object",
         "properties": {
           "taskId": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "subject": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "description": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "activeForm": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "status": {
             "type": "string",
@@ -5068,30 +5196,25 @@
               "in_progress",
               "completed",
               "deleted"
-            ],
-            "description": ""
+            ]
           },
           "addBlocks": {
             "type": "array",
             "items": {
               "type": "string"
-            },
-            "description": ""
+            }
           },
           "addBlockedBy": {
             "type": "array",
             "items": {
               "type": "string"
-            },
-            "description": ""
+            }
           },
           "owner": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "metadata": {
-            "type": "object",
-            "description": ""
+            "type": "object"
           }
         },
         "required": [
@@ -5104,7 +5227,7 @@
     "type": "function",
     "function": {
       "name": "teach",
-      "description": "",
+      "description": "Record or guide step-by-step interactive app teaching demonstrations.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -5113,28 +5236,23 @@
             "maxItems": 8,
             "items": {
               "type": "string"
-            },
-            "description": ""
+            }
           },
           "reason": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "steps": {
             "type": "array",
             "minItems": 1,
             "maxItems": 20,
-            "description": "",
             "items": {
               "type": "object",
               "properties": {
                 "explanation": {
-                  "type": "string",
-                  "description": ""
+                  "type": "string"
                 },
                 "next_preview": {
-                  "type": "string",
-                  "description": ""
+                  "type": "string"
                 },
                 "anchor": {
                   "type": "array",
@@ -5142,13 +5260,11 @@
                     "type": "number"
                   },
                   "minItems": 2,
-                  "maxItems": 2,
-                  "description": ""
+                  "maxItems": 2
                 },
                 "actions": {
                   "type": "array",
                   "maxItems": 50,
-                  "description": "",
                   "items": {
                     "type": "object",
                     "properties": {
@@ -5173,8 +5289,7 @@
                           "hold_key",
                           "wait",
                           "paste"
-                        ],
-                        "description": ""
+                        ]
                       },
                       "coordinate": {
                         "type": "array",
@@ -5246,10 +5361,87 @@
     "type": "function",
     "function": {
       "name": "terminal",
-      "description": "",
+      "description": "Manage interactive and background terminals and task processes (action=start|read|list|send|screen|running|cancel|limit|stop|logs|monitor).",
       "parameters": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "start",
+              "read",
+              "list",
+              "send",
+              "screen",
+              "running",
+              "cancel",
+              "limit",
+              "stop",
+              "logs",
+              "monitor"
+            ],
+            "description": "Terminal action (default read)."
+          },
+          "name": {
+            "type": "string",
+            "description": "Terminal or task name."
+          },
+          "command": {
+            "type": "string",
+            "description": "Command to launch (action=start)."
+          },
+          "purpose": {
+            "type": "string",
+            "enum": [
+              "explore",
+              "verify",
+              "install",
+              "mutate",
+              "scaffold",
+              "run"
+            ],
+            "description": "Intent tag for start."
+          },
+          "text": {
+            "type": "string",
+            "description": "Text to type into terminal (action=send)."
+          },
+          "keys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Special key names to send (action=send)."
+          },
+          "pattern": {
+            "type": "string",
+            "description": "Wait until output matches regex/substring."
+          },
+          "timeout_secs": {
+            "type": "number",
+            "description": "Wait timeout in seconds."
+          },
+          "path": {
+            "type": "string",
+            "description": "Log file path (action=logs)."
+          },
+          "lines": {
+            "type": "integer",
+            "description": "Tail line count (action=logs)."
+          },
+          "id": {
+            "type": "string",
+            "description": "Task id to cancel (action=cancel)."
+          },
+          "kind": {
+            "type": "string",
+            "description": "Task kind filter (cancel/limit)."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Concurrency limit (action=limit)."
+          }
+        }
       }
     }
   },
@@ -5257,7 +5449,7 @@
     "type": "function",
     "function": {
       "name": "test_flow",
-      "description": "",
+      "description": "Save, list, show, run, baseline, or remove repeatable end-to-end UI test flows.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -5271,12 +5463,10 @@
               "run_all",
               "baseline",
               "remove"
-            ],
-            "description": ""
+            ]
           },
           "name": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "steps": {
             "type": "array",
@@ -5284,37 +5474,29 @@
             "maxItems": 200,
             "items": {
               "type": "object"
-            },
-            "description": ""
+            }
           },
           "description": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "app": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "device": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "overwrite": {
-            "type": "boolean",
-            "description": ""
+            "type": "boolean"
           },
           "dir": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "step": {
             "type": "integer",
-            "minimum": 1,
-            "description": ""
+            "minimum": 1
           },
           "gif": {
-            "type": "boolean",
-            "description": ""
+            "type": "boolean"
           }
         },
         "required": [
@@ -5327,13 +5509,12 @@
     "type": "function",
     "function": {
       "name": "update_plan",
-      "description": "",
+      "description": "Create or replace the task's step plan, shown to the user as a checklist. Use it for complex, multi-file or cross-module work; a simple one-step change does not need the ceremony, and neither do reading diagnostics, checking logs or running one verification. Draft it after looking at the real workspace, and after any question of direction is settled with ask_user. Scale the plan to the task in front of you, not to this description: most requests need no plan at all, and a plan that lists work the user did not ask for is worse than none. When a plan is warranted, name the key file, command or expected output at each step; mark a step in_progress when you start it and completed only once you hold real evidence; add work as you discover it. A complex write task covers investigating the current state, making the change and real verification; a complex read-only investigation covers gathering evidence, cross-verifying it, and stating the conclusion's boundaries and uncertainty, without inventing implementation steps. For a bug fix, start from the real symptom — reproduce it, or read the actual error, log or exit code — before proposing a cause. For scraping or API work, open the real page or endpoint and capture a real response before writing parsing logic. Domain checklists (containers, deployment, SEO, accessibility, boundary cases) apply only where the user's own request reaches them; do not add a step to satisfy this paragraph. A step the user cancelled stays cancelled. Once your changes have spread across three or more files and you still have no plan, land one before you touch the next file.",
       "parameters": {
         "type": "object",
         "properties": {
           "steps": {
             "type": "array",
-            "description": "",
             "items": {
               "type": "object",
               "properties": {
@@ -5354,8 +5535,7 @@
                   "minLength": 1
                 },
                 "session": {
-                  "type": "string",
-                  "description": ""
+                  "type": "string"
                 }
               },
               "required": [
@@ -5366,25 +5546,21 @@
             }
           },
           "plan_mode": {
-            "type": "boolean",
-            "description": ""
+            "type": "boolean"
           },
           "advance": {
-            "type": "boolean",
-            "description": ""
+            "type": "boolean"
           },
           "done": {
             "type": "array",
             "items": {
               "type": "integer",
               "minimum": 1
-            },
-            "description": ""
+            }
           },
           "start": {
             "type": "integer",
-            "minimum": 1,
-            "description": ""
+            "minimum": 1
           },
           "scope": {
             "type": "string",
@@ -5392,8 +5568,7 @@
               "first_task",
               "continuation",
               "new_task"
-            ],
-            "description": ""
+            ]
           }
         },
         "required": []
@@ -5404,13 +5579,12 @@
     "type": "function",
     "function": {
       "name": "view_image",
-      "description": "",
+      "description": "**Actually look at an image file** already in the workspace (png / jpg / webp / gif / svg / bmp / avif, up to 25 MB): a mockup, a failure screenshot the user dropped in, an exported asset, a rendered chart. The image is returned to you visually, so decide from what it contains rather than from its filename. read_file only reads text; screenshot renders a live URL, not a file on disk.",
       "parameters": {
         "type": "object",
         "properties": {
           "path": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           }
         },
         "required": [
@@ -5423,7 +5597,7 @@
     "type": "function",
     "function": {
       "name": "visualize",
-      "description": "",
+      "description": "Render inline visual diagrams, HTML/SVG previews, or charts in the conversation.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -5432,22 +5606,18 @@
             "enum": [
               "svg",
               "html"
-            ],
-            "description": ""
+            ]
           },
           "code": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "title": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "height": {
             "type": "integer",
             "minimum": 120,
-            "maximum": 1600,
-            "description": ""
+            "maximum": 1600
           }
         },
         "required": [
@@ -5462,17 +5632,15 @@
     "type": "function",
     "function": {
       "name": "web_fetch",
-      "description": "",
+      "description": "Fetch a public web page and return its body text: documentation, API references, pages found by web_search. http/https only; intranet and localhost addresses are reachable, link-local / cloud-metadata addresses (169.254.x.x) are refused. To send headers, POST, or call an API use http_request.",
       "parameters": {
         "type": "object",
         "properties": {
           "url": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "prompt": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           }
         },
         "required": [
@@ -5485,13 +5653,12 @@
     "type": "function",
     "function": {
       "name": "web_search",
-      "description": "",
+      "description": "Web search (Google, Bing and DuckDuckGo in parallel, merged) returning titles, URLs and snippets. Prefer a source closer to the question first — knowledge_search, package registries, official docs, GitHub, developer communities — and use this for general-web evidence. Snippets are leads: read the page with web_fetch before relying on a conclusion, and weigh it by source credibility.",
       "parameters": {
         "type": "object",
         "properties": {
           "query": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           }
         },
         "required": [
@@ -5504,17 +5671,14 @@
     "type": "function",
     "function": {
       "name": "workflow",
-      "description": "",
+      "description": "Execute a multi-step programmatic workflow script with optional JSON arguments.",
       "parameters": {
         "type": "object",
         "properties": {
           "script": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
-          "args": {
-            "description": ""
-          }
+          "args": {}
         },
         "required": [
           "script"
@@ -5526,10 +5690,29 @@
     "type": "function",
     "function": {
       "name": "worktree",
-      "description": "",
+      "description": "Create, list, inspect, finish, or remove isolated Git worktrees for parallel changes.",
       "parameters": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "add",
+              "list",
+              "remove"
+            ],
+            "description": "add = create a new worktree (returns its absolute path) / list = list them / remove = delete one (i.e. discard that candidate)"
+          },
+          "name": {
+            "type": "string",
+            "description": "For add: the candidate's name (a short slug, e.g. cand-a)"
+          },
+          "path": {
+            "type": "string",
+            "description": "For remove: the absolute path of the worktree to delete"
+          }
+        },
+        "required": []
       }
     }
   },
@@ -5537,17 +5720,15 @@
     "type": "function",
     "function": {
       "name": "wrap_up",
-      "description": "",
+      "description": "Wrap up a task with a concise recap and optional follow-up prompt or action buttons.",
       "parameters": {
         "type": "object",
         "properties": {
           "recap": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "ask": {
-            "type": "string",
-            "description": ""
+            "type": "string"
           },
           "buttons": {
             "type": "array",
@@ -5556,23 +5737,19 @@
               "type": "object",
               "properties": {
                 "label": {
-                  "type": "string",
-                  "description": ""
+                  "type": "string"
                 },
                 "message": {
-                  "type": "string",
-                  "description": ""
+                  "type": "string"
                 }
               },
               "required": [
                 "label"
               ]
-            },
-            "description": ""
+            }
           },
           "blocked": {
-            "type": "boolean",
-            "description": ""
+            "type": "boolean"
           }
         },
         "required": [
@@ -5585,7 +5762,7 @@
     "type": "function",
     "function": {
       "name": "write_file",
-      "description": "",
+      "description": "Create a file or replace its entire content. Overwriting an existing file you have not read this run is blocked, and the block returns the current content; creating a new file needs no read. For a local change use edit_file.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -5595,13 +5772,11 @@
           },
           "path": {
             "type": "string",
-            "minLength": 1,
-            "description": ""
+            "minLength": 1
           },
           "content": {
             "type": "string",
-            "minLength": 1,
-            "description": ""
+            "minLength": 1
           }
         },
         "required": [

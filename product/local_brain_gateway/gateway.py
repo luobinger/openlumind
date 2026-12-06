@@ -143,10 +143,12 @@ def _resolve_route(model_name, headers):
 
 @app.api_route("/health", methods=["GET", "HEAD"])
 def health(challenge: str = ""):
-    # tools 必须报真正会下发的那张表：v3 是 144 条，v2 是 142 条。以前固定报 v2，
-    # 拿它当资源口径验收会得到一个与模型实际所见不符的数字。
+    # tools 必须报真正会下发的那张表：0.14.31 收敛表 87 条（legacy144 为 144，v2 为 142）。
     return {"status": "ok", "gateway": "local-brain", "prompts": str(brain.PROMPTS_DIR),
-            "knowledge_chunks": len(brain.knowledge_index().docs), "tools": len(brain.active_tool_catalog()), "version": brain.VERSION,
+            "knowledge_chunks": len(brain.knowledge_index().docs),
+            "tools": len(brain.active_tool_catalog()),
+            "tools_legacy_v3": len(brain.TOOL_BY_NAME_V3),
+            "version": brain.VERSION,
             **runtime.identity(challenge)}
 
 @app.get("/api/crypto/pubkey")
@@ -354,15 +356,8 @@ async def openai_models_root(request: Request):
 
 
 def _client_tools():
-    """Tool catalog handed to clients.
-
-    The v3 graph resolves prompts against the 144-tool server catalog
-    (load_guide / office_*); handing out the frozen v2 list left those tools
-    without their full descriptions on the client side.
-    """
-    if brain._v3_enabled() and brain.TOOL_BY_NAME_V3:
-        return list(brain.TOOL_BY_NAME_V3.values())
-    return brain._TOOLS
+    """Tool catalog handed to clients (matches active_tool_catalog: 87 consolidated tools by default)."""
+    return list(brain.active_tool_catalog().values())
 
 
 @app.get("/api/ide-prompts")

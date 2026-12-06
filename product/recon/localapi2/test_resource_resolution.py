@@ -53,7 +53,8 @@ def test_resource_resolution():
 
         explicit = request_health(root, PROMPTS_DIR=PRODUCT / "server" / "prompts", KNOWLEDGE_DIR=legacy / "knowledge")
         assert Path(explicit["prompts"]) == PRODUCT / "server" / "prompts", explicit["prompts"]
-        assert explicit["tools"] == 144
+        assert explicit["tools"] == 87, explicit["tools"]
+        assert explicit["tools_legacy_v3"] == 144, explicit["tools_legacy_v3"]
         assert explicit["knowledge_chunks"] == fallback["knowledge_chunks"]
 
 

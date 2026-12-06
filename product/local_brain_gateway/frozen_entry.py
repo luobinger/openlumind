@@ -27,7 +27,7 @@ def validate_resources(root: Path, expected_digest: str) -> dict:
     if not required.issubset(files) or not any(p.startswith("knowledge/") for p in files):
         raise ResourceError("resource manifest lacks required prompts/knowledge/license")
     if any(p.startswith("prompts_v3/") for p in files):
-        if not {"prompts_v3/tools.json", "prompts_v3/prompt_graph.json"}.issubset(files):
+        if not {"prompts_v3/tools.json", "prompts_v3/tools_01431.json", "prompts_v3/prompt_graph.json"}.issubset(files):
             raise ResourceError("resource manifest lacks required prompts_v3 files")
     if any(p.startswith("bundled_skills/") for p in files) or manifest.get("stats", {}).get("bundled_skills", 0) > 0:
         if not any(p.startswith("bundled_skills/") and p.endswith("/SKILL.md") for p in files):
