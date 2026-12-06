@@ -157,6 +157,7 @@ pub fn term_open(
     shell: Option<String>,
     secret_env: Option<TermSecretEnv>,
     coalesce_ms: Option<u64>,
+    sandbox: Option<bool>,
     on_event: Channel<TermEvent>,
 ) -> Result<u32, String> {
     let pty_system = native_pty_system();
@@ -177,13 +178,9 @@ pub fn term_open(
         Some("bash") => caps.bash.unwrap_or_else(shell_plan_for_pty),
         _ => shell_plan_for_pty(),
     };
-    let mut cmd = CommandBuilder::new(_plan.program.clone());
-    // 交互式参数（cmd.exe 的 /K、bash 的 -i 之类）。**下面那段 UTF-8 处理不要再加一次**
-    // ——`interactive` 对 cmd 就是 `["/K"]`，重复之后 argv 变成
-    // `[cmd.exe, "/K", "/K", "chcp 65001>nul"]`，第二个 /K 被当成命令名。
-    for a in &_plan.interactive {
-        cmd.arg(a);
-    }
+    let use_sandbox = sandbox
+        .unwrap_or_else(|| label.as_deref().is_some_and(|l| l.starts_with('▶')));
+    let mut cmd = build_pty_command(&_plan, cwd.as_deref(), use_sandbox);
     // Git Bash 少了这三个变量会静默出错：它会把原生工具的开关（/FO、/TN）当路径改写。
     // tasks.rs 那条链路早就在做了，终端这条一直漏着。
     for (k, v) in crate::shell_env::posix_shim_env(&_plan.kind, &_plan.program) {
@@ -971,6 +968,40 @@ pub fn term_history() -> Vec<String> {
     out
 }
 
+fn build_pty_command(
+    plan: &crate::shell_env::ShellPlan,
+    cwd: Option<&str>,
+    use_sandbox: bool,
+) -> CommandBuilder {
+    #[cfg(not(windows))]
+    if use_sandbox {
+        let ws = cwd
+            .filter(|d| !d.is_empty() && std::path::Path::new(d).is_dir())
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir);
+        let interactive_refs: Vec<&str> = plan.interactive.iter().map(String::as_str).collect();
+        if let Some(sb) = crate::sandbox::wrap_interactive(
+            &plan.program,
+            &interactive_refs,
+            &ws,
+            &[],
+            &crate::sandbox::SandboxOptions::default(),
+        ) {
+            let mut cmd = CommandBuilder::new(&sb.program);
+            for a in &sb.args {
+                cmd.arg(a);
+            }
+            return cmd;
+        }
+    }
+    let _ = use_sandbox;
+    let mut cmd = CommandBuilder::new(plan.program.clone());
+    for a in &plan.interactive {
+        cmd.arg(a);
+    }
+    cmd
+}
+
 #[cfg(test)]
 mod windows_command_tests {
     /// Windows 上目录项带扩展名，而所有调用方查的都是裸名：`checkToolForLanguage`
@@ -1017,5 +1048,23 @@ mod tests {
             head.contains("cmd.arg(\"chcp 65001>nul\");"),
             "chcp 那句没了 —— 代码页会停在 936，而这个终端按严格 UTF-8 解码"
         );
+    }
+
+    #[test]
+    fn agent_pty_uses_sandbox_profile_when_enabled() {
+        let plan = crate::shell_env::ShellPlan {
+            program: "/bin/sh".to_string(),
+            oneshot: vec!["-lc".to_string()],
+            interactive: vec!["-i".to_string()],
+            kind: "posix".to_string(),
+            label: "sh".to_string(),
+        };
+        let ws = std::env::temp_dir();
+        let ws_str = ws.to_string_lossy().to_string();
+        let confined = super::build_pty_command(&plan, Some(&ws_str), true);
+        let unconfined = super::build_pty_command(&plan, Some(&ws_str), false);
+        if crate::sandbox::available() {
+            assert_ne!(confined.get_argv()[0], unconfined.get_argv()[0]);
+        }
     }
 }

@@ -75,6 +75,7 @@ def main():
                        oldReader=reader.replace(new, old, 1), root=temporary,
                        moduleUrl=(dist / 'assets' / 'ol_user_paths.js').as_uri())
         subprocess.run(['node', '-e', NODE], input=json.dumps(payload), text=True, check=True)
+        print('1/1 passed')
 
 
 if __name__ == '__main__':

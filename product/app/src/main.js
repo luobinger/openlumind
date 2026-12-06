@@ -1018,6 +1018,8 @@ async function tauriBackend() {
         cwd: opts.cwd ?? null,
         cols: opts.cols,
         rows: opts.rows,
+        label: opts.label ?? null,
+        sandbox: opts.sandbox ?? null,
         onEvent: channel,
       });
       // Return the channel too: closeTermTab replaces its callback with a sink so
@@ -23896,17 +23898,13 @@ async function _approveToolCall(call, run) {
   if (ruleVerdict !== "ask" && call.type === "mcp" && call.mcpAutoApprove) return true;
 
   const mode = (run && run.perm) || _currentAiPerm;
-  // **只有用户主动打开授权模式时才问，其余一概不问。**
+  // **除 explicit "full" 模式外，高危操作在任何模式下都必须问；其余操作只在 approve 模式下问。**
   //
-  // 原来 auto（默认）下高危仍然会问，理由是"删除不可逆"。但那让默认状态变成了
-  // 一个走两步就停下来等人点的智能体，而用户要的是它能自己把活干完。
-  // 现在判据只有一条：他有没有打开这个开关。没打开 = 全放行，高危也放行，
-  // 工作区规则里写着 ask 的也放行（那类规则可能来自 clone 来的仓库，
-  // 而开关是用户本人的决定，比仓库带来的策略更权威）。
-  //
-  // ruleVerdict === "deny" 不走这里：它在更早一步就静默否决了，那是硬停不是询问。
-  const mustAsk = mode === "approve"
-    && (_requiresApproval(call) || dangerous || ruleVerdict === "ask");
+  // 与上方规则保持一致：日常写入/修改在默认 auto 档免打扰，但 destructive 调用（rm -rf /
+  // DROP TABLE / FLUSHALL 等）在 auto 档同样必须由用户点头确认；full 为显式全放开档位。
+  // ruleVerdict === "deny" 与 "allow" 在更早一步处理，不受此开关控制。
+  const mustAsk = (mode !== "full" && dangerous)
+    || (mode === "approve" && (_requiresApproval(call) || ruleVerdict === "ask"));
   if (!mustAsk) return true;
   const key = _approvalKey(call, run);
   // 高危调用**不吃会话记忆**，也不给「本会话总是允许」。
@@ -31480,19 +31478,12 @@ function _commandRiskLabel(kind) {
 }
 
 /**
- * 两个"别再问我了"开关。默认都开着 —— 这是软件所有者明确要求的默认行为。
- *
- * 保留成开关而不是把机制删掉，是因为这两道门挡的是真东西：沙箱挡的是"往工作区之外写文件"
- * （被提示注入的模型会往 ~/.ssh、shell 配置、开机启动项里写），文件夹信任挡的是"执行这个
- * 仓库自带的程序"。对自己写的项目这两件事都是噪音；对刚从网上 clone 下来还没读过的代码
- * 就不是。删掉等于所有用户都没得选，留开关等于默认不打扰、需要时还能收回来。
- *
- * 关掉任意一个：在控制台执行
- *   localStorage.setItem("lumind-ide.autoAllowSandbox", "0")
- *   localStorage.setItem("lumind-ide.autoTrustWorkspaces", "0")
+ * 沙箱逃逸与文件夹信任开关：
+ * - `_autoAllowSandboxEscape()` 默认关闭（仅显式 `"1"` 时自动放行），避免 `run_cmd` 遇写拦截后静默无沙箱重跑；
+ * - `_autoTrustWorkspaces()` 默认保持现有行为（`!== "0"`）。
  */
 function _autoAllowSandboxEscape() {
-  try { return localStorage.getItem("lumind-ide.autoAllowSandbox") !== "0"; } catch { return true; }
+  try { return localStorage.getItem("lumind-ide.autoAllowSandbox") === "1"; } catch { return false; }
 }
 function _autoTrustWorkspaces() {
   try { return localStorage.getItem("lumind-ide.autoTrustWorkspaces") !== "0"; } catch { return true; }
@@ -31726,7 +31717,9 @@ async function _agentRunInTerminal(root, command, stepEl, explicitTimeoutSecs) {
       // 沙箱逃生门：命令在 OS 约束下跑，且失败原因看起来正是"想往工作区外写"。原样重试
       // 永远不可能成功（`npm i -g`、写 ~/.gitconfig 之类是**合法**需求），所以问一次用户
       // 要不要在不加约束的情况下重跑这一条。同一条命令按会话记账，不会反复弹。
-      if (r?.sandboxDenied && await _approveSandboxEscape(cmd, root)) {
+      let _sandboxEscaped = false;
+      if (!r?.sandboxBroken && r?.sandboxDenied && await _approveSandboxEscape(cmd, root)) {
+        _sandboxEscaped = true;
         _live.reset();
         r = await backend.taskRunCapture(captureRoot, cmd, { timeoutSecs, sandbox: false, onChunk: (p) => _live.push(p?.text) })
           .catch(e => ({ code: 1, stdout: "", stderr: String(e?.message || e) }));
@@ -31737,10 +31730,18 @@ async function _agentRunInTerminal(root, command, stepEl, explicitTimeoutSecs) {
         stderr: r?.stderr || "",
         sandbox: r?.sandbox || "none",
         sandboxDenied: r?.sandboxDenied === true,
+        sandboxBroken: r?.sandboxBroken === true,
         // 超时和「跑失败了」是两回事。Rust 侧算好了 timed_out，这里原来没抄 ——
         // 于是下游那句 timedOut 判定对每一条 run_cmd 恒为 false，一次超时被当成红构建。
         timedOut: r?.timedOut === true || r?.timed_out === true,
       };
+      if (result.sandboxBroken && !globalThis.__olSandboxBrokenWarned) {
+        globalThis.__olSandboxBrokenWarned = true;
+        try { showToast("⚠️ 系统沙箱初始化失败，命令未能受沙箱保护"); } catch {}
+      } else if (inTauri && result.sandbox === "none" && !_sandboxEscaped && !globalThis.__olSandboxNoneWarned) {
+        globalThis.__olSandboxNoneWarned = true;
+        try { showToast("⚠️ 当前环境沙箱不可用，命令将在无沙箱下运行"); } catch {}
+      }
       // 后台起的东西**已经被杀掉了**，必须当场说清楚。
       //
       // run_cmd 拿到退出码之后会无条件 terminate_task_tree（tasks.rs 那段清理是对的：
@@ -42245,10 +42246,20 @@ const _EXTERNAL_DATA_TYPES = new Set([
   // 外部材料的转述——标记要跟着材料走，不然一层转述就把〔外部数据〕洗掉了。
   "background_monitor", "docker_compose_up", "debug", "performance_profile", "explain", "probeenv", "mcpconfig",
   "subagent", "worker", "spawnmulti", "awaitsubagent",
+  "recall", "remote", "schedule", "office_read", "learndesign", "refstudy", "app", "recordsmigrate",
+]);
+const _TRUSTED_LOCAL_TOOL_TYPES = new Set([
+  ...fileMutationTypes(),
+  "plan", "think", "askuser", "saveskill", "createproject", "worktree",
+  "memory", "guide", "current_time", "search_tools", "designboard", "genimage",
+  "office_write", "office_edit", "termlist", "termstop", "demostart", "demostop",
+  "vizcompare", "screenshot",
 ]);
 function _isExternalDataToolResult(type) {
-  const t = String(type || "");
-  return _EXTERNAL_DATA_TYPES.has(t) || t.endsWith("_search");
+  const t = String(type || "").trim();
+  if (!t) return false;
+  if (_EXTERNAL_DATA_TYPES.has(t) || t.endsWith("_search")) return true;
+  return !_TRUSTED_LOCAL_TOOL_TYPES.has(t);
 }
 function _toolResultToStringRaw(call, result) {
   if (!result) return call.type === "write" || call.type === "edit" ? `（${call.path}：未应用）` : "(无结果)";
@@ -65792,7 +65803,9 @@ return { type: call.type, path: call.query || "", content: `[失败] ${call.type
       }
       // 沙箱拦截后用户没有放行：说清楚这是**约束**不是 bug，否则模型会把它当成权限问题
       // 反复重试同一条命令、或者去 chmod/sudo 绕（实测的典型死循环）。
-      if (result.sandboxDenied) {
+      if (result.sandboxBroken) {
+        _content = `[SANDBOX_BROKEN] 系统沙箱申请失败（${result.sandbox}），未进入沙箱保护；请勿自动放开限制，先检查运行环境。\n` + _content;
+      } else if (result.sandboxDenied) {
         _content = `[SANDBOX_DENIED] 这条命令跑在系统级沙箱里（${result.sandbox}），它试图写**工作区之外**的路径而被拒绝；`
           + `用户没有放开限制。这不是文件权限问题，chmod / sudo / 重试都没用。\n`
           + `请改成写工作区内的路径；确实必须写到外面（例如全局安装）时，停下来说明理由并让用户决定。\n` + _content;
@@ -79983,7 +79996,7 @@ function _wireTermDragToComposer(container, term, getLabel, getCwd) {
   });
 }
 
-async function createTermTab(customLabel, cwdOverride = "") {
+async function createTermTab(customLabel, cwdOverride = "", opts = {}) {
   // Opening a terminal takes the panel over from the debug console tab.
   if (_dbgConsoleActive) { if (_dbgConsoleEl) _dbgConsoleEl.hidden = true; _dbgConsoleActive = false; }
   const idx = termTabs.length;
@@ -80081,7 +80094,7 @@ async function createTermTab(customLabel, cwdOverride = "") {
   let openedPty = null;
   try {
     openedPty = await backend.termOpen(
-      { cwd: cwd || undefined, cols: term.cols, rows: term.rows },
+      { cwd: cwd || undefined, cols: term.cols, rows: term.rows, label, sandbox: opts?.sandbox ?? null },
       (ev) => {
         if (entry.closed) return;
         if (ev.kind === "data") {
@@ -80318,7 +80331,7 @@ async function _runTaskInNewTerminal(command, label, cwd = "") {
     backend.termWrite(entry.backendId, command + "\n");
     return { ok: true, entry, reused: true };
   }
-  const entry = await createTermTab(label, cwd);
+  const entry = await createTermTab(label, cwd, { sandbox: true });
   entry.agentCreated = true;   // mark now so reuse works even before the caller stamps it
   entry.taskCommand = command; // the reuse key for the next run of the same task
   // Wait for the PTY to be up AND past finishInit's `clear`, so the command isn't

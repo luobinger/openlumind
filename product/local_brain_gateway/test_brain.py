@@ -588,4 +588,5 @@ ok(any("调研上下文隔离护栏" in str(m.get("content") or "") for m in _lo
    "0.14.31 聚合工具 lookup 连续第 2 次调用触发 research_isolation 护栏")
 
 print(f"\n==== RESULT: {P} passed, {F} failed ====")
+print(f"{P}/{P + F} passed")
 sys.exit(0 if F==0 else 1)

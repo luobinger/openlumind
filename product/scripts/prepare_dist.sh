@@ -108,6 +108,8 @@ PY
   cp "$PATCHES/ol_rea_module.js" "$DIST/assets/ol_rea_module.js"
   cp "$PATCHES/ol_bootstrap.js" "$DIST/assets/ol_bootstrap.js"
   OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_rea_mcp_hooks.py"
+  say "security gates"
+  OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_security_gates.py"
   "$PY" - "$DIST/index.html" <<'PY'
 from pathlib import Path
 import sys
@@ -238,6 +240,8 @@ node --check "$DIST/assets/ol_rea_module.js" || die "REA module has a syntax err
 OPENLUMIND_DIST="$DIST" node --test "$PATCHES/test_rea_module.mjs"
 OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_rea_mcp_hooks.py" --check
 OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/test_rea_mcp_hooks.py"
+OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_security_gates.py" --check
+OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/test_security_gates.py"
 # 5) theme overrides: present, identical to source, linked from index.html
 test -s "$PATCHES/ol-theme.css" || die "missing theme source: release/frontend/ol-theme.css"
 cmp -s "$PATCHES/ol-theme.css" "$DIST/assets/ol-theme.css" || die "dist theme differs from release/frontend/ol-theme.css"

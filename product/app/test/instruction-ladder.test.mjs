@@ -61,7 +61,10 @@ test("客户端这一行是网关那份的严格缩写，两边不许说反", ()
   // 网关的 system_invariants 讲得更全（它是每个模式的第一块）；客户端这一行只在
   // 自定义端点直连和子智能体那两条**收不到网关提示词**的路上兜底。两份必须同序。
   const p = new URL("../../server/prompts/system_invariants.txt", import.meta.url).pathname;
-  if (!existsSync(p)) return;   // 只有客户端仓时跳过，不假红
+  if (!existsSync(p)) {
+    console.log("SKIP: 网关提示词不在，层级一致性未校验");
+    return;
+  }   // 只有客户端仓时跳过，不假红
   const gw = readFileSync(p, "utf8");
   const client = block("", "");
   for (const layer of ["用户规则", "本项目规则", "项目约定", "用户习惯", "常驻技能"]) {

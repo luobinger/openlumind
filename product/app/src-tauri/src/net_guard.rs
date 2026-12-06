@@ -205,6 +205,35 @@ pub fn build_pinned_client(
     builder.build().map_err(|e| format!("HTTP 客户端初始化失败: {e}"))
 }
 
+/// Synchronous URL validation for blocking callers (e.g. MCP HTTP session thread).
+pub fn validate_blocking(raw_url: &str, policy: EgressPolicy) -> Result<ValidatedTarget, String> {
+    validate_with_resolver(raw_url, policy, |host, port| {
+        (host, port)
+            .to_socket_addrs()
+            .map(|iter| iter.collect::<Vec<_>>())
+            .map_err(|e| format!("DNS 解析失败: {e}"))
+    })
+}
+
+/// Construct a blocking `reqwest::blocking::Client` pinned to `target.addrs` with redirects
+/// disabled and `.no_proxy()`.
+pub fn build_pinned_blocking_client(
+    target: &ValidatedTarget,
+    timeout: Duration,
+) -> Result<reqwest::blocking::Client, String> {
+    let mut builder = reqwest::blocking::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(timeout)
+        .user_agent("OpenLumind/1.0");
+    if target.host.parse::<IpAddr>().is_err() {
+        builder = builder.resolve_to_addrs(&target.host, &target.addrs);
+    }
+    builder
+        .build()
+        .map_err(|e| format!("HTTP 客户端初始化失败: {e}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
