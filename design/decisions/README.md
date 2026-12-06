@@ -15,3 +15,4 @@
 | [ADR-003](ADR-003_local-credential-vault-over-keychain.md) | 本机 0600 凭据库替代系统钥匙串 | active | PyInstaller onefile 每次解包进临时 `_MEIxxxx/` 导致钥匙串 ACL 失效；上游密钥统一存 `0600` 原子文件 `model-credentials.json` |
 | [ADR-004](ADR-004_decoupled-doc-agent-and-lifecycle.md) | DocAgent 解耦流水线与四层文档生命周期 | active | 保持 `reviewer.txt` 低噪声（只报正确性/安全/性能），将 5 阶段 DocAgent 与文档同步门禁独立于 `product/tools/doc_agent/` |
 | [ADR-005](ADR-005_research-before-action-and-tail-isolation.md) | 调研前置行为双层驱动与主线程连搜硬护栏 | active | `agent_core`/`research_core`/`memory` 落地三问硬门控、三档深度、反模式与落盘门槛；`plan_tail` 扩展 `min_calls`/`not_called`（保前缀缓存），主线程连搜 2 次自动硬插 `research_isolation` |
+| [ADR-006](ADR-006_optional-rea-mcp-module.md) | 内置可选 REA 逆向取证模块 | active | 不内置 Node；默认关闭、开启即全能力 `hot-cold`（避开 256 工具上限）；`rea_module.rs` 托管安装/体检/退出+崩溃自愈；冻结前端 5 条唯一锚点补丁实现分级强制审批与同轮动态工具同步 |
