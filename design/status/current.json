@@ -4,10 +4,10 @@
   "binary_name": "lumind-ide",
   "installed_app_path": "~/Applications/OpenLumind.app",
   "installed_binary_name": "lumind-ide",
-  "installed_sha256": "4c34cd71fb3ec3576fc42dd701333e66eb4dc4964d4be50b2f954fccb9a431cd",
-  "installed_sha256_short": "4c34cd71…",
+  "installed_sha256": "f658e6248aee51536289a62974ac7358ac63576d1089ebf20c1b8b7d203e9e92",
+  "installed_sha256_short": "f658e624…",
   "installed_date": "2026-12-06",
-  "rollback_backup": "OpenLumind.app.bak-20261206-080145",
+  "rollback_backup": "OpenLumind.app.bak-20261206-081502",
   "latest_session_log": "design/status/session_log_2026-12-06_调研前置行为与主线程连搜硬护栏.md",
   "latest_session_title": "v1.2.0 发布：调研前置行为双层驱动、主线程连搜硬护栏与 Live 模型回放验证",
   "tests": {

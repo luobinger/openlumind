@@ -217,7 +217,7 @@
     id: 'local-superadmin', email: 'local@openlumind', name: 'openlumind',
     displayName: 'openlumind', first_name: 'openlumind', last_name: '',
     avatar: '/assets/superadmin-avatar.webp',
-    language: 'zh-CN', role: 'superadmin', plan: 'local', member: true, premium: true,
+    language: 'zh-CN', role: 'superadmin', plan: 'ultra', member: true, premium: true,
     premium_unlocked: true, admin: true, isAdmin: true, is_super_admin: true, superAdmin: true,
     credits_cents: 0, free_points: 1000000, free_points_daily: 1000000,
     free_points_daily_member: 1000000, free_fallback_to_paid: true, plan_expires_at: null,

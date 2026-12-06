@@ -1,6 +1,6 @@
 # MANIFEST — 全量文件清单（自动生成，勿手改）
 
-> 生成 2026-12-06T08:02:52 · git 跟踪 **3589** 个文件 · 未跟踪/在办 **12** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
+> 生成 2026-12-06T08:15:42 · git 跟踪 **3589** 个文件 · 未跟踪/在办 **13** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
 
 
 ## A. 按目录分组（git 跟踪文件数 / 体量）
@@ -15,7 +15,7 @@
 | `design/decisions` | 6 | 13 KiB |
 | `design/development` | 11 | 77 KiB |
 | `design/ops` | 4 | 9 KiB |
-| `design/status` | 8 | 30 KiB |
+| `design/status` | 8 | 31 KiB |
 | `product/.dockerignore` | 1 | 0 KiB |
 | `product/README.md` | 1 | 1 KiB |
 | `product/app` | 964 | 29893 KiB |
@@ -155,7 +155,7 @@
 ### MANIFEST.md/  (1 files)
 
 ```
-   271409  MANIFEST.md
+   271712  MANIFEST.md
 ```
 
 ### PRODUCT.md/  (1 files)
@@ -317,14 +317,14 @@
       703  design/ops/README.md
      3102  design/ops/交付说明_OpenLumind.md
      3055  design/ops/发布与回滚清单.md
-     3546  design/status/HANDOFF.md
+     3733  design/status/HANDOFF.md
      1126  design/status/README.md
      1083  design/status/current.json
       930  design/status/doc_coverage_baseline.md
      7927  design/status/session_log_2026-12-05_交接清单SSRF与DocAgent补齐.md
-     5297  design/status/session_log_2026-12-06_调研前置行为与主线程连搜硬护栏.md
+     5709  design/status/session_log_2026-12-06_调研前置行为与主线程连搜硬护栏.md
      1248  design/status/复刻进度总览.md
-     9928  design/status/构建与运行状态.md
+    10035  design/status/构建与运行状态.md
 ```
 
 ### docker-compose.yml/  (1 files)
@@ -2994,7 +2994,7 @@
      4713  product/scripts/isolate_identity.py
      2193  product/scripts/modelctl.py
      3103  product/scripts/point_app_to_local.py
-    13310  product/scripts/prepare_dist.sh
+    13606  product/scripts/prepare_dist.sh
      2666  product/scripts/prompt_v3_oracle/Cargo.lock
       145  product/scripts/prompt_v3_oracle/Cargo.toml
      5276  product/scripts/prompt_v3_oracle/crosscheck.py
@@ -3765,6 +3765,7 @@
 
 ```
        83  .zcode-site.json
+     6207  product/release/frontend/patch_about_metadata.py
       704  reverse-engineering/
     26155  website/tutorial/07-desktop-ide.html
     25891  website/tutorial/08-data-safety.html

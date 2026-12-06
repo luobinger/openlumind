@@ -68,6 +68,8 @@ if [ "$MODE" = "apply" ]; then
   OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_brand.py" | tail -1
   say "3/4 brand (obfuscator string table)"
   OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_brand_table.py" | tail -1
+  say "about metadata (version + developer)"
+  OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_about_metadata.py"
   say "managed model store"
   OPENLUMIND_DIST="$DIST" "$PY" "$MANAGED/patch_managed_models.py"
   say "skill fallback"
@@ -190,6 +192,8 @@ OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/test_ipc_command_parity.py" >/dev/null |
 OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_brand.py" --check >/dev/null || die "official brand still in dist text"
 # 3) brand in the obfuscator table
 OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_brand_table.py" --check >/dev/null || die "official brand still in the obfuscator string table"
+# 3b) About dialog version (synced from app/package.json) & developer
+OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_about_metadata.py" --check || die "about metadata mismatch in dist"
 # 4) bootstrap + agentbar: present, identical to source, parses
 cmp -s "$PATCHES/ol_model_store.js" "$DIST/assets/ol_model_store.js" || die "dist model store differs from source"
 node --check "$DIST/assets/ol_model_store.js"

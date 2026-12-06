@@ -1,6 +1,6 @@
 # 会话日志：2026-12-06 v1.2.0 发布 — 调研前置行为双层驱动与主线程连搜硬护栏
 
-> 基线版本：**`v1.2.0`**；已重打包覆盖安装 `~/Applications/OpenLumind.app`（`lumind-ide` sha256 `4c34cd71fb3ec3576fc42dd701333e66eb4dc4964d4be50b2f954fccb9a431cd`，`4c34cd71…`，回滚点 `OpenLumind.app.bak-20261206-080145`，上一包 `3fa90164…`），源码与已装包完全对齐。
+> 基线版本：**`v1.2.0`**；已重打包覆盖安装 `~/Applications/OpenLumind.app`（`lumind-ide` sha256 `f658e6248aee51536289a62974ac7358ac63576d1089ebf20c1b8b7d203e9e92`，`f658e624…`，回滚点 `OpenLumind.app.bak-20261206-081502`，上一包 `4c34cd71…`），源码与已装包完全对齐。
 
 ## 1. 架构拍板（4 个开放问题定案）
 
@@ -35,6 +35,7 @@
 - `bash product/recon/run_offline.sh`：103 files, 456 assertions（437 python + 19 node），ALL GREEN
 - **真实模型 Live 回放**（`product/tools/eval_research_before_action.py`）：
   - `workbuddy/glm-5.3-flash`：**8/8** 通过；`workbuddy/deepseek-v4.1-flash`：**7/8** 通过（反向门控 6/6 零误触发、`plan_tail` 连搜隔离硬护栏 4/4 全中）。
-- **v1.2.0 重打包、覆盖安装与真包冒烟**：
-  - `bash product/scripts/install_app.sh build && install` 通过：`ai.openlumind` / `Lumind Local Signing`、`lumind-ide` sha256 `4c34cd71fb3ec3576fc42dd701333e66eb4dc4964d4be50b2f954fccb9a431cd`、随包网关资源 `files: 1518` / `bundled_skills: 89` / `knowledge_chunks: 2046` / `tools: 144`（`resource_version: 8314b3fb37bb5218…`）、Chrome NativeMessagingHost 3/3 校验通过。
+- **v1.2.0 重打包、覆盖安装与真包冒烟（含关于弹窗元数据修正）**：
+  - 新增 `product/release/frontend/patch_about_metadata.py` 并接入 `prepare_dist.sh`：自动从 `product/app/package.json` 同步版本号到 `package-*.js`（`mo.version`）与 `main-*.js`（`appVersion`），精准将关于弹窗混淆表开发者替换为 `luobinger`；`local_admin.py` 与 `ol_bootstrap.js` 同步将 `plan` 改为 `ultra`（显示为 `Ultra`）。
+  - `bash product/scripts/install_app.sh build && install` 通过：`ai.openlumind` / `Lumind Local Signing`、`lumind-ide` sha256 `f658e6248aee51536289a62974ac7358ac63576d1089ebf20c1b8b7d203e9e92`、随包网关资源 `files: 1518` / `bundled_skills: 89` / `knowledge_chunks: 2046` / `tools: 144`（`resource_version: 8314b3fb37bb5218…`）、Chrome NativeMessagingHost 3/3 校验通过。
   - 启动 `~/Applications/OpenLumind.app`：`CFBundleShortVersionString = 1.2.0`，`http://127.0.0.1:8787/health` 返回 `status: ok`, `managed: true`, `runtime_protocol: 1`, `tools: 144`, `knowledge_chunks: 2046`。
