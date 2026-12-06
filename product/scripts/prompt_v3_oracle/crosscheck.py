@@ -42,6 +42,10 @@ def cases():
             {"role": "user", "content": "改组件"}, _call("write_file", {"path": "src/App.tsx", "content": ""}), {"role": "tool", "tool_call_id": "c1", "content": "ok"}]}),
         ("agent_tail_cmd", {"mode": "agent", "model": "", "flags": ["engineering"], "messages": [
             {"role": "user", "content": "提交"}, _call("run_cmd", {"command": "cd x && git commit -m hi"}), {"role": "tool", "tool_call_id": "c1", "content": "ok"}]}),
+        ("agent_tail_bash_cmd", {"mode": "agent", "model": "", "flags": ["engineering"], "messages": [
+            {"role": "user", "content": "建脚手架"}, _call("bash", {"command": "npm create vite@latest demo"}), {"role": "tool", "tool_call_id": "c1", "content": "ok"}]}),
+        ("agent_tail_git_consolidated", {"mode": "agent", "model": "", "flags": ["engineering"], "messages": [
+            {"role": "user", "content": "提交"}, _call("git", {"action": "commit", "message": "x"}), {"role": "tool", "tool_call_id": "c1", "content": "ok"}]}),
         ("agent_defects_write", {"mode": "agent", "model": "", "flags": ["defects_write"], "messages": [{"role": "user", "content": "写登录接口"}]}),
         ("agent_loadguide_git", {"mode": "agent", "model": "", "flags": [], "messages": [
             {"role": "user", "content": "指南"}, _call("load_guide", {"id": "git"}), {"role": "tool", "tool_call_id": "c1", "content": "ok"}]}),

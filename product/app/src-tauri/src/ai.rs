@@ -290,6 +290,11 @@ pub struct AiConfig {
     pub ide_context_window: Option<u64>,
     #[serde(default)]
     pub ide_tools: Option<String>,
+    /// 0.14.31 延迟加载工具清单（经 `search_tools` 按需装配）。前端通过 `config.ideLoadable`
+    /// 传入，桌面壳必须转成 `x-ide-loadable` 交给本机网关生成 `<loadable_tools>` 提示段，
+    /// 否则模型在桌面端看不到可按需装载的扩展工具名。
+    #[serde(default)]
+    pub ide_loadable: Option<String>,
     /// Versioned semantic routing decisions produced by the IDE's model-backed engineering
     /// classifier. The gateway uses these flags to select Prompt Graph modules without parsing
     /// the user's prose a second time.
@@ -1003,6 +1008,20 @@ fn with_ide_headers(rb: reqwest::RequestBuilder, config: &AiConfig) -> reqwest::
     if let Some(t) = config.ide_tools.as_deref().filter(|s| !s.is_empty()) {
         rb = rb.header("x-ide-tools", t);
     }
+    if let Some(loadable) = config
+        .ide_loadable
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| {
+            !s.is_empty()
+                && s.len() <= 4096
+                && s.bytes().all(|byte| {
+                    byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b',' | b'@' | b' ')
+                })
+        })
+    {
+        rb = rb.header("x-ide-loadable", loadable);
+    }
     if let Some(profile) = config.ide_semantic_profile.as_deref().filter(|profile| {
         profile.starts_with("2.5:")
             && profile.len() <= 1024
@@ -1668,6 +1687,7 @@ mod ide_header_tests {
             ide_mode: Some("agent".into()),
             ide_aux: None,
             ide_tools: None,
+            ide_loadable: None,
             ide_semantic_profile: Some("2.5:engineering,design,existing_project".into()),
             ide_region: None,
             michael_compression: None,
@@ -1699,6 +1719,36 @@ mod ide_header_tests {
         );
         assert_eq!(request.headers()["x-ide-timezone"], "America/Los_Angeles");
         assert_eq!(request.headers()["x-ide-utc-offset-minutes"], "-420");
+    }
+
+    #[test]
+    fn relays_bounded_ide_loadable_header() {
+        let decoded: AiConfig = serde_json::from_value(serde_json::json!({
+            "baseUrl": "https://example.invalid/v1",
+            "apiKey": "test",
+            "model": "test-model",
+            "ideLoadable": "capture,design,gh,lookup,save_skill"
+        }))
+        .unwrap();
+        assert_eq!(
+            decoded.ide_loadable.as_deref(),
+            Some("capture,design,gh,lookup,save_skill")
+        );
+
+        let request = with_ide_headers(reqwest::Client::new().get("https://example.invalid"), &decoded)
+            .build()
+            .unwrap();
+        assert_eq!(
+            request.headers()["x-ide-loadable"],
+            "capture,design,gh,lookup,save_skill"
+        );
+
+        let mut bad = config();
+        bad.ide_loadable = Some("lookup\r\nx-injected: 1".into());
+        let bad_req = with_ide_headers(reqwest::Client::new().get("https://example.invalid"), &bad)
+            .build()
+            .unwrap();
+        assert!(!bad_req.headers().contains_key("x-ide-loadable"));
     }
 
     #[test]
@@ -2058,6 +2108,7 @@ mod stream_timeout_tests {
             ide_mode: None,
             ide_aux: None,
             ide_tools: None,
+            ide_loadable: None,
             ide_semantic_profile: None,
             ide_region: None,
             michael_compression: None,
