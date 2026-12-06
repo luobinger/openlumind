@@ -4,22 +4,22 @@
   "binary_name": "lumind-ide",
   "installed_app_path": "~/Applications/OpenLumind.app",
   "installed_binary_name": "lumind-ide",
-  "installed_sha256": "dfbc015fed313f03318bc30616c101c2c9c03dbe18c07580cc614d0d783e62c1",
-  "installed_sha256_short": "dfbc015f…",
-  "installed_date": "2026-12-06",
-  "rollback_backup": "OpenLumind.app.bak-20261206-200838",
-  "latest_session_log": "design/status/session_log_2026-12-06_自定义模型上下文与提示词技能注入修复.md",
-  "latest_session_title": "自定义模型上下文/价格修复与提示词/技能注入三项闭环",
+  "installed_sha256": "34a2510c53615aa929a1ac9a83740cd12c3837473b988a45c4cabac42f448067",
+  "installed_sha256_short": "34a2510c…",
+  "installed_date": "2026-12-07",
+  "rollback_backup": "OpenLumind.app.bak-20261207-070903",
+  "latest_session_log": "design/status/session_log_2026-12-07_核心安全门禁与沙箱整改闭环.md",
+  "latest_session_title": "核心安全门禁、沙箱边界与离线门禁整改闭环及重打包覆盖安装",
   "tests": {
-    "npm_test_passed": 3982,
+    "npm_test_passed": 3983,
     "npm_test_failed": 0,
-    "cargo_test_lib_passed": 738,
+    "cargo_test_lib_passed": 743,
     "cargo_test_lib_failed": 0,
     "cargo_test_lib_ignored": 19,
     "automation_test_lib_passed": 94,
     "automation_test_lib_failed": 0,
     "rust_lib_warnings": 38,
-    "offline_files": 105,
-    "offline_assertions": 463
+    "offline_files": 106,
+    "offline_assertions": 632
   }
 }
