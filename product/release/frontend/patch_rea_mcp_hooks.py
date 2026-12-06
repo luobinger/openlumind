@@ -73,11 +73,38 @@ PATCHED_FORCE_ASK = (
     "||!!(_0x583d62&&_0x583d62['type']==='mcp'&&_0x583d62['server']==='rea'&&!_0x583d62['mcpAutoApprove']),"
 )
 
+ANCHOR_RUN_SYNC = (
+    "let _0x2a58de=await e3({'config':_0x2e5733,'messages':_0x2b3698,'toolSchemas':_0xa3afe6,"
+)
+# Kqn 就地重发现只更新了全局 X0(_mcpToolCache) 与 Z0(_mcpToolMap)，而当前 Agent 轮次
+# 的 run.mcpToolMap / run._toolRegistry / toolSchemas(_0xa3afe6) 是开局拍的快照。
+# 若不把新解锁的 mcp__rea__* 工具在下一跳 LLM 调用前同步进当前 run 与工具窗口，
+# 模型只能从文本里盲猜名字（如少打下划线猜成 mcp_rea_inspect_artifact），进而报「未知工具」。
+RUN_SYNC_PREFIX = (
+    "/*ol-rea-sync-run-tools*/"
+    "try{if(Array.isArray(X0)&&Z0 instanceof Map&&_0x45cf23&&Array.isArray(_0xa3afe6)){"
+    "let __olLoaded=new Set(_0xa3afe6.map(__s=>String(__s&&__s.function&&__s.function.name||'')).filter(Boolean));"
+    "let __olAdds=[];"
+    "for(let __olS of X0){"
+    "let __olN=String(__olS&&__olS.function&&__olS.function.name||'');"
+    "if(!__olN.startsWith('mcp__rea__'))continue;"
+    "if(!(_0x45cf23['mcpToolMap'] instanceof Map))_0x45cf23['mcpToolMap']=new Map();"
+    "if(Z0.has(__olN))_0x45cf23['mcpToolMap'].set(__olN,Z0.get(__olN));"
+    "if(_0x45cf23['_toolRegistry'] instanceof Map)_0x45cf23['_toolRegistry'].set(__olN,__olS);"
+    "if(Array.isArray(_0x45cf23['mcpToolCache'])&&!_0x45cf23['mcpToolCache'].some(__x=>__x&&__x.function&&__x.function.name===__olN))_0x45cf23['mcpToolCache'].push(__olS);"
+    "if(!__olLoaded.has(__olN)){__olAdds.push(__olS);__olLoaded.add(__olN);}"
+    "}"
+    "if(__olAdds.length)UE(_0xa3afe6,__olAdds,_0x45cf23['_toolCoreNames']);"
+    "}}catch{}"
+)
+PATCHED_RUN_SYNC = RUN_SYNC_PREFIX + ANCHOR_RUN_SYNC
+
 RULES = (
     ("annotation-gated-approve", ANCHOR_APPROVE, PATCHED_APPROVE),
     ("kqn-bypass-floor", ANCHOR_KQN, PATCHED_KQN),
     ("discover-tools-sync", ANCHOR_DISCOVER, PATCHED_DISCOVER),
     ("rea-force-must-ask", ANCHOR_FORCE_ASK, PATCHED_FORCE_ASK),
+    ("run-sync-rea-tools", ANCHOR_RUN_SYNC, PATCHED_RUN_SYNC),
 )
 
 
