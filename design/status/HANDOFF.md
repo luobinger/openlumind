@@ -6,7 +6,7 @@
 
 | 维度 | 当前真相 | 说明 |
 | :--- | :--- | :--- |
-| **当前分支与远端同步** | 本地 `dev` 领先 `origin/dev` 2 个提交（`release(v1.2.0)` + 关于弹窗元数据修正，待推送）；`main` 仍对齐 `v1.1.0` 发布快照 | 待用户指令推送 `dev` 并对齐 `main` |
+| **当前分支与远端同步** | `dev` 与 `origin/dev` 同步；`main` 与 `origin/main` 已按发布快照同步到同一树（`v1.2.0`） | 无待推送提交 |
 | **已装应用（`~/Applications/OpenLumind.app`）** | 版本 **`1.2.0`**，`lumind-ide` **`f658e624…`**（回滚点 `OpenLumind.app.bak-20261206-081502`） | 已重打包覆盖安装并完成启动与 `/health`（`tools: 144`, `knowledge_chunks: 2046`, `managed: true`, `files: 1518`）验证 |
 | **源码 vs 已装包差集** | **无差集（已对齐）** | 已装包已完整包含 `v1.2.0` 全部改动：调研前置行为双层驱动、`plan_tail` 主线程连搜隔离硬护栏（`research_isolation`），以及关于弹窗版本号自动同步 `1.2.0`、开发者 `luobinger`、会员 `Ultra` |
 | **工作区本地非提交目录/文件（勿删勿提交）** | `reverse-engineering/`（~252 MB）、`.zcode-site.json`、`website/tutorial/*` | 属于用户本地保留或其它并行通道产出，严禁纳入 `git commit` 或覆盖清理 |
