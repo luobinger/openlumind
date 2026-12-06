@@ -25,6 +25,11 @@ const TRANSCRIPT_WINDOW_MAX_EVENTS: i64 = 128;
 const TRANSCRIPT_CONTENT_SLICE_MAX_BYTES: usize = 256 * 1024;
 // 一整轮含工具卡的 DOM 比单条消息大；沿用 segment 的 4 MiB 边界，拒绝而非截断 HTML。
 const RENDERED_PAYLOAD_MAX_BYTES: usize = MAX_SEGMENT_BYTES as usize;
+// 前端 sessions search 的默认口径就是「最近 300 个会话，删掉的不算」。
+const SEARCH_MAX_SESSIONS: i64 = 300;
+const SEARCH_DEFAULT_LIMIT: i64 = 20;
+const SEARCH_MAX_LIMIT: usize = 200;
+const SEARCH_SNIPPET_CHARS: usize = 180;
 
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -137,6 +142,28 @@ pub struct ConversationTranscriptTruncate {
 pub struct ConversationSessionDelete {
     pub session_id: String,
     pub deleted: bool,
+}
+
+#[derive(Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ConversationSearchHit {
+    pub session_id: String,
+    pub name: String,
+    pub project: String,
+    pub updated_at: i64,
+    pub closed: bool,
+    pub role: String,
+    pub snippet: String,
+    pub index: i64,
+}
+
+#[derive(Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ConversationSearchResult {
+    pub hits: Vec<ConversationSearchHit>,
+    pub searched: usize,
+    pub unreadable: usize,
+    pub missing: usize,
 }
 
 fn now_millis() -> i64 {
@@ -303,16 +330,8 @@ fn transcript(session: &Value) -> Vec<Value> {
         .unwrap_or_default()
 }
 
-async fn pool(app: &AppHandle) -> Result<SqlitePool, String> {
-    let mut guard = POOL.lock().await;
-    if let Some(pool) = guard.as_ref() {
-        return Ok(pool.clone());
-    }
-    let dir = app
-        .path()
-        .app_data_dir()
-        .map_err(|error| format!("conversation storage directory unavailable: {error}"))?;
-    std::fs::create_dir_all(&dir)
+async fn open_pool_in_dir(dir: &std::path::Path) -> Result<SqlitePool, String> {
+    std::fs::create_dir_all(dir)
         .map_err(|error| format!("cannot create conversation storage directory: {error}"))?;
     let database = dir.join("conversations.sqlite3");
     let opts = SqliteConnectOptions::new()
@@ -334,6 +353,19 @@ async fn pool(app: &AppHandle) -> Result<SqlitePool, String> {
     crate::data_permissions::secure_file(&database);
     crate::data_permissions::secure_file(&dir.join("conversations.sqlite3-wal"));
     crate::data_permissions::secure_file(&dir.join("conversations.sqlite3-shm"));
+    Ok(pool)
+}
+
+async fn pool(app: &AppHandle) -> Result<SqlitePool, String> {
+    let mut guard = POOL.lock().await;
+    if let Some(pool) = guard.as_ref() {
+        return Ok(pool.clone());
+    }
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| format!("conversation storage directory unavailable: {error}"))?;
+    let pool = open_pool_in_dir(&dir).await?;
     *guard = Some(pool.clone());
     Ok(pool)
 }
@@ -1983,6 +2015,262 @@ pub async fn conversation_session_load(
     Ok(Some(value))
 }
 
+fn extract_message_text(message: &Value) -> String {
+    match message.get("content") {
+        Some(Value::String(s)) => s.clone(),
+        Some(Value::Array(parts)) => parts
+            .iter()
+            .filter_map(|part| {
+                part.get("text")
+                    .and_then(Value::as_str)
+                    .or_else(|| part.get("content").and_then(Value::as_str))
+            })
+            .collect::<Vec<_>>()
+            .join(" "),
+        _ => String::new(),
+    }
+}
+
+fn build_search_snippet(text: &str, terms: &[String], max_chars: usize) -> String {
+    let collapsed = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let chars: Vec<char> = collapsed.chars().collect();
+    if chars.is_empty() {
+        return String::new();
+    }
+    let mut lower = String::with_capacity(collapsed.len());
+    let mut byte_to_char: Vec<usize> = Vec::with_capacity(collapsed.len());
+    for (ci, ch) in chars.iter().enumerate() {
+        for lc in ch.to_lowercase() {
+            let mut buf = [0u8; 4];
+            let encoded = lc.encode_utf8(&mut buf);
+            lower.push_str(encoded);
+            byte_to_char.extend(std::iter::repeat(ci).take(encoded.len()));
+        }
+    }
+    let first_char = terms
+        .iter()
+        .filter_map(|term| lower.find(term.as_str()))
+        .min()
+        .and_then(|byte_pos| byte_to_char.get(byte_pos).copied())
+        .unwrap_or(0);
+    if chars.len() <= max_chars {
+        return collapsed;
+    }
+    let half = max_chars / 3;
+    let start = first_char.saturating_sub(half);
+    let end = (start + max_chars).min(chars.len());
+    let start = end.saturating_sub(max_chars);
+    let body: String = chars[start..end].iter().collect();
+    match (start > 0, end < chars.len()) {
+        (true, true) => format!("…{body}…"),
+        (true, false) => format!("…{body}"),
+        (false, true) => format!("{body}…"),
+        (false, false) => body,
+    }
+}
+
+fn message_matches_terms(message: &Value, terms: &[String]) -> Option<(String, String)> {
+    let role = message.get("role").and_then(Value::as_str).unwrap_or("");
+    // 前端 sessions search 格式化器只按 assistant/user 展示「智能体说/用户说」，
+    // 跳过 tool/system 避免把工具原始输出误标成用户发言。
+    if !matches!(role, "user" | "assistant") {
+        return None;
+    }
+    let text = extract_message_text(message);
+    if text.trim().is_empty() {
+        return None;
+    }
+    let lower = text.to_lowercase();
+    if terms.iter().all(|term| lower.contains(term.as_str())) {
+        let snippet = build_search_snippet(&text, terms, SEARCH_SNIPPET_CHARS);
+        Some((role.to_string(), snippet))
+    } else {
+        None
+    }
+}
+
+/// 在已打开的会话库中按多词 AND 语义检索最近 300 个未删除会话的 user/assistant 消息。
+///
+/// 以前 `openlumind_compat::conversation_search` 直接读裸 SQLite 文件前 16 MiB 做字节匹配，
+/// 一方面读不了 `local_crypto` 加密字段，另一方面只返回一条缺 `sessionId`/`index`/`name` 的假命中，
+/// 导致前端 `sessions search` 拼出 `undefined`。这里直接走 `conversation_store` 解密并精确返回
+/// 前端消费的完整结构，同时区分「没找到」与「会话不可读/消息缺失」。
+async fn search_conversations(
+    pool: &SqlitePool,
+    query: &str,
+    limit: usize,
+) -> Result<ConversationSearchResult, String> {
+    let terms: Vec<String> = query
+        .split_whitespace()
+        .map(|term| term.to_lowercase())
+        .filter(|term| !term.is_empty())
+        .collect();
+    if terms.is_empty() {
+        return Ok(ConversationSearchResult {
+            hits: Vec::new(),
+            searched: 0,
+            unreadable: 0,
+            missing: 0,
+        });
+    }
+    let cap = limit.clamp(1, SEARCH_MAX_LIMIT);
+    let session_rows = sqlx::query(
+        "SELECT s.session_id, s.session_json, s.is_closed, s.updated_at \
+         FROM conversation_sessions s \
+         LEFT JOIN conversation_deleted_sessions d ON d.session_id = s.session_id \
+         WHERE d.session_id IS NULL \
+         ORDER BY s.updated_at DESC \
+         LIMIT ?",
+    )
+    .bind(SEARCH_MAX_SESSIONS)
+    .fetch_all(pool)
+    .await
+    .map_err(|error| format!("conversation search session scan failed: {error}"))?;
+
+    let mut hits = Vec::new();
+    let mut searched = 0usize;
+    let mut unreadable = 0usize;
+    let mut missing = 0usize;
+
+    for row in session_rows {
+        if hits.len() >= cap {
+            break;
+        }
+        let session_id: String = row.get("session_id");
+        let raw_json: String = open_field(&row.get::<String, _>("session_json"), "sessions");
+        let Ok(session_val) = serde_json::from_str::<Value>(&raw_json) else {
+            unreadable += 1;
+            continue;
+        };
+        let closed = row.get::<i64, _>("is_closed") != 0;
+        let updated_at = row.get::<i64, _>("updated_at");
+        let name = session_val
+            .get("name")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        let project = session_val
+            .get("project")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        searched += 1;
+
+        let event_rows = sqlx::query(
+            "SELECT sequence, payload, checksum, large_content, content_len \
+             FROM conversation_transcript_events \
+             WHERE session_id = ? \
+             ORDER BY sequence DESC",
+        )
+        .bind(&session_id)
+        .fetch_all(pool)
+        .await
+        .map_err(|error| format!("conversation search transcript scan failed: {error}"))?;
+
+        if event_rows.is_empty() {
+            // 兼容尚未迁移到事件表的旧内联 transcript 会话。
+            let inline = transcript(&session_val);
+            for (seq, message) in inline.iter().enumerate().rev() {
+                if hits.len() >= cap {
+                    break;
+                }
+                if let Some((role, snippet)) = message_matches_terms(message, &terms) {
+                    hits.push(ConversationSearchHit {
+                        session_id: session_id.clone(),
+                        name: name.clone(),
+                        project: project.clone(),
+                        updated_at,
+                        closed,
+                        role,
+                        snippet,
+                        index: checked_i64(seq),
+                    });
+                }
+            }
+            continue;
+        }
+
+        for event in event_rows {
+            if hits.len() >= cap {
+                break;
+            }
+            let sequence = event.get::<i64, _>("sequence");
+            let message = match event_message(
+                pool,
+                &session_id,
+                sequence,
+                event.get("payload"),
+                event.get("checksum"),
+                event.get::<i64, _>("large_content") != 0,
+                event.get("content_len"),
+                false,
+            )
+            .await
+            {
+                Ok(msg) => msg,
+                Err(_) => {
+                    missing += 1;
+                    continue;
+                }
+            };
+            if let Some((role, snippet)) = message_matches_terms(&message, &terms) {
+                hits.push(ConversationSearchHit {
+                    session_id: session_id.clone(),
+                    name: name.clone(),
+                    project: project.clone(),
+                    updated_at,
+                    closed,
+                    role,
+                    snippet,
+                    index: sequence,
+                });
+            }
+        }
+    }
+
+    Ok(ConversationSearchResult {
+        hits,
+        searched,
+        unreadable,
+        missing,
+    })
+}
+
+/// 在指定数据目录下搜索（不存在库文件时直接返回空，不建库、不回退到别的 profile）。
+#[cfg(test)]
+async fn search_conversations_in_dir(
+    dir: &std::path::Path,
+    query: &str,
+    limit: usize,
+) -> Result<ConversationSearchResult, String> {
+    let database = dir.join("conversations.sqlite3");
+    if !database.exists() {
+        return Ok(ConversationSearchResult {
+            hits: Vec::new(),
+            searched: 0,
+            unreadable: 0,
+            missing: 0,
+        });
+    }
+    let pool = open_pool_in_dir(dir).await?;
+    let res = search_conversations(&pool, query, limit).await;
+    pool.close().await;
+    res
+}
+
+/// 跨历史会话全文搜索（供前端 `sessions search` 调用）。
+#[tauri::command]
+pub async fn conversation_search(
+    app: AppHandle,
+    query: String,
+    limit: Option<i64>,
+) -> Result<ConversationSearchResult, String> {
+    let pool = pool(&app).await?;
+    let cap = usize::try_from(limit.unwrap_or(SEARCH_DEFAULT_LIMIT).clamp(1, SEARCH_MAX_LIMIT as i64))
+        .unwrap_or(SEARCH_DEFAULT_LIMIT as usize);
+    search_conversations(&pool, &query, cap).await
+}
+
 fn validate_session_id(session_id: &str) -> Result<&str, String> {
     let id = session_id.trim();
     if id.is_empty() || id.len() > 160 {
@@ -3427,5 +3715,211 @@ mod tests {
             .is_some());
         let win_history = session_transcript(&pool, "win-chat").await.unwrap();
         assert_eq!(win_history.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn conversation_search_matches_multiterm_large_chunks_and_excludes_deleted() {
+        let pool = test_pool().await;
+
+        // 1. Older open session with inline + multi-block + tool messages.
+        let older_snap = json!({
+            "activeIdx": 0,
+            "sessions": [{
+                "id": "sess-older",
+                "name": "旧架构讨论",
+                "project": "/work/alpha",
+                "memory": {
+                    "transcript": [
+                        {"role": "user", "content": "请检查 hydraulic valve 压力曲线"},
+                        {"role": "tool", "content": "hydraulic valve raw tool dump should not match"},
+                        {"role": "assistant", "content": [{"type": "text", "text": "已定位 hydraulic valve 泄压口阻尼问题"}]}
+                    ]
+                }
+            }],
+            "closedSessions": [{
+                "id": "sess-closed",
+                "name": "已关闭会话",
+                "project": "/work/beta",
+                "closedAt": 200,
+                "memory": {
+                    "transcript": [
+                        {"role": "user", "content": "只提到了 hydraulic 没提另一个词"},
+                        {"role": "assistant", "content": format!("{} hydraulic valve 在分块正文末尾命中 {}", "a".repeat(INLINE_EVENT_CONTENT_BYTES + 128), "中文验证")}
+                    ]
+                }
+            }]
+        });
+        save_snapshot_for_scope(&pool, SNAPSHOT_SCOPE, older_snap)
+            .await
+            .unwrap();
+        // 确保 sess-closed 的 updated_at 更新，排在前面。
+        sqlx::query("UPDATE conversation_sessions SET updated_at = 1000 WHERE session_id = 'sess-older'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE conversation_sessions SET updated_at = 2000 WHERE session_id = 'sess-closed'")
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        // 2. Deleted session must never appear in search results.
+        let deleted_snap = json!({
+            "activeIdx": 0,
+            "sessions": [{
+                "id": "sess-deleted",
+                "name": "已删会话",
+                "project": "/work/deleted",
+                "memory": {"transcript": [{"role": "user", "content": "hydraulic valve deleted"}]}
+            }],
+            "closedSessions": []
+        });
+        save_snapshot_for_scope(&pool, "window:tmp", deleted_snap)
+            .await
+            .unwrap();
+        delete_session(&pool, "sess-deleted").await.unwrap();
+
+        // Multi-term case-insensitive AND search.
+        let res = search_conversations(&pool, "HYDRAULIC   valve", 10)
+            .await
+            .unwrap();
+        assert_eq!(res.searched, 2);
+        assert_eq!(res.unreadable, 0);
+        assert_eq!(res.missing, 0);
+        assert_eq!(res.hits.len(), 3, "tool row and single-term row must be excluded: {:?}", res.hits);
+
+        // Newest session (sess-closed, chunked large content at sequence 1) comes first.
+        assert_eq!(res.hits[0].session_id, "sess-closed");
+        assert_eq!(res.hits[0].name, "已关闭会话");
+        assert_eq!(res.hits[0].project, "/work/beta");
+        assert!(res.hits[0].closed);
+        assert_eq!(res.hits[0].role, "assistant");
+        assert_eq!(res.hits[0].index, 1);
+        assert!(res.hits[0].snippet.contains("hydraulic valve"));
+        assert!(res.hits[0].snippet.contains("中文验证"));
+
+        // Older session: sequence 2 (array content) before sequence 0.
+        assert_eq!(res.hits[1].session_id, "sess-older");
+        assert!(!res.hits[1].closed);
+        assert_eq!(res.hits[1].role, "assistant");
+        assert_eq!(res.hits[1].index, 2);
+        assert_eq!(res.hits[2].session_id, "sess-older");
+        assert_eq!(res.hits[2].role, "user");
+        assert_eq!(res.hits[2].index, 0);
+
+        // Verify exact camelCase JSON keys consumed by 0.14.31 frontend KWt().
+        let wire = serde_json::to_value(&res).unwrap();
+        let first = &wire["hits"][0];
+        for key in ["sessionId", "name", "project", "updatedAt", "closed", "role", "snippet", "index"] {
+            assert!(first.get(key).is_some(), "missing expected camelCase key `{key}` in {first}");
+        }
+
+        // Limit cap & empty query.
+        let limited = search_conversations(&pool, "hydraulic valve", 1).await.unwrap();
+        assert_eq!(limited.hits.len(), 1);
+        let empty = search_conversations(&pool, "   ", 10).await.unwrap();
+        assert!(empty.hits.is_empty());
+        assert_eq!(empty.searched, 0);
+    }
+
+    #[tokio::test]
+    async fn conversation_search_reports_unreadable_sessions_and_missing_events_honestly() {
+        let pool = test_pool().await;
+        // 1. Unreadable session JSON.
+        sqlx::query(
+            "INSERT INTO conversation_sessions (session_id, session_json, is_closed, updated_at) VALUES (?, ?, 0, 3000)",
+        )
+        .bind("sess-corrupt")
+        .bind("not-valid-json{{{")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        // 2. Readable session with one corrupt event checksum + one valid event.
+        let snap = json!({
+            "activeIdx": 0,
+            "sessions": [{
+                "id": "sess-partial",
+                "name": "部分损坏",
+                "memory": {
+                    "transcript": [
+                        {"role": "user", "content": "needle broken"},
+                        {"role": "assistant", "content": "needle intact"}
+                    ]
+                }
+            }],
+            "closedSessions": []
+        });
+        save_snapshot_for_scope(&pool, SNAPSHOT_SCOPE, snap)
+            .await
+            .unwrap();
+        sqlx::query(
+            "UPDATE conversation_transcript_events SET checksum = 'deadbeef' WHERE session_id = 'sess-partial' AND sequence = 0",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let res = search_conversations(&pool, "needle", 10).await.unwrap();
+        assert_eq!(res.unreadable, 1);
+        assert_eq!(res.missing, 1);
+        assert_eq!(res.searched, 1);
+        assert_eq!(res.hits.len(), 1);
+        assert_eq!(res.hits[0].index, 1);
+    }
+
+    #[tokio::test]
+    async fn conversation_search_profile_isolation_reads_only_selected_dir() {
+        let root = std::env::temp_dir().join(format!("conversation-search-{}", uuid::Uuid::new_v4()));
+        let prod = root.join("ai.openlumind");
+        let dev = root.join("ai.openlumind.dev");
+
+        for (dir, id, text) in [
+            (&prod, "s-prod", "stable marker alpha"),
+            (&dev, "s-dev", "dev marker beta"),
+        ] {
+            let p = open_pool_in_dir(dir).await.unwrap();
+            let snap = json!({
+                "activeIdx": 0,
+                "sessions": [{
+                    "id": id,
+                    "name": id,
+                    "memory": {"transcript": [{"role": "user", "content": text}]}
+                }],
+                "closedSessions": []
+            });
+            save_snapshot_for_scope(&p, SNAPSHOT_SCOPE, snap).await.unwrap();
+            p.close().await;
+        }
+
+        let dev_own = search_conversations_in_dir(&dev, "dev marker", 10).await.unwrap();
+        assert_eq!(dev_own.hits.len(), 1);
+        assert_eq!(dev_own.hits[0].session_id, "s-dev");
+        let dev_other = search_conversations_in_dir(&dev, "stable marker", 10).await.unwrap();
+        assert!(dev_other.hits.is_empty());
+
+        let prod_own = search_conversations_in_dir(&prod, "stable marker", 10).await.unwrap();
+        assert_eq!(prod_own.hits.len(), 1);
+        assert_eq!(prod_own.hits[0].session_id, "s-prod");
+
+        // Removing dev DB must return empty without creating a DB or falling back to prod.
+        std::fs::remove_file(dev.join("conversations.sqlite3")).unwrap();
+        let after_rm = search_conversations_in_dir(&dev, "stable marker", 10).await.unwrap();
+        assert!(after_rm.hits.is_empty());
+        assert_eq!(after_rm.searched, 0);
+        assert!(!dev.join("conversations.sqlite3").exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn conversation_search_is_wired_to_conversation_store_not_compat_stub() {
+        let lib_code: String = include_str!("lib.rs")
+            .lines()
+            .map(|line| line.split("//").next().unwrap_or(""))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let real_reg = format!("conversation_store::{},", "conversation_search");
+        let old_reg = format!("openlumind_compat::{},", "conversation_search");
+        assert!(lib_code.contains(&real_reg), "lib.rs 未注册 {real_reg}");
+        assert!(!lib_code.contains(&old_reg), "lib.rs 仍指向旧桩 {old_reg}");
     }
 }
