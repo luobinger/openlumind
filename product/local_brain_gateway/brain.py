@@ -343,6 +343,26 @@ def _is_aux_request(body, headers, wire="openai"):
     return False
 
 
+def _skill_catalog_allowed(mode, policy, tnames, body):
+    """仅当当前模式允许 read_skill 且本轮实际暴露了 read_skill 工具时才注入技能清单。
+
+    避免给显式窄工具请求（不含 read_skill）白白塞入 ~8k token 技能目录并要求
+    `MUST call read_skill`，导致提示词指令与可用工具集脱节。
+    """
+    if not policy(mode, "read_skill"):
+        return False
+    if "read_skill" in tnames:
+        return True
+    existing = body.get("tools") if isinstance(body, dict) else None
+    if isinstance(existing, list):
+        for t in existing:
+            if isinstance(t, dict):
+                fn = t.get("function") if isinstance(t.get("function"), dict) else t
+                if fn.get("name") == "read_skill":
+                    return True
+    return False
+
+
 def skills_catalog_block(exclude_names=None):
     try:
         items = local_skills.list_skills()
@@ -826,7 +846,7 @@ def prepare_anthropic(body, headers):
     msgs = body.get("messages") or []
     existing_sys = _existing_system_text(body, wire="anthropic")
     client_skills = _client_listed_skill_names(existing_sys)
-    allow_skill_cat = _pol(mode, "read_skill")
+    allow_skill_cat = _skill_catalog_allowed(mode, _pol, tnames, body)
     if mode == "subagent":
         cat = skills_catalog_block(exclude_names=client_skills) if allow_skill_cat else None
         if existing_sys.strip():
@@ -1001,7 +1021,7 @@ def prepare(body, headers):
     msgs = body.get("messages") or []
     existing_sys = _existing_system_text(body, wire="openai")
     client_skills = _client_listed_skill_names(existing_sys)
-    allow_skill_cat = _pol(mode, "read_skill")
+    allow_skill_cat = _skill_catalog_allowed(mode, _pol, tnames, body)
 
     if mode == "subagent":
         cat = skills_catalog_block(exclude_names=client_skills) if allow_skill_cat else None

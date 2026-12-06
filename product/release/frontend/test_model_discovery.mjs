@@ -103,3 +103,46 @@ test('非托管/非网关端点的输入不接管，保持原有直连', async (
   const result = await localWire.discover(client, form);
   assert.deepEqual(result.models, ['legacy'], '不该接管时仍走老路径');
 });
+
+test('relay-fetch 与 /v1/models 均提取上游上下文窗口并忽略非法值', async () => {
+  const rows = [
+    { id: 'claude-opus-5-5', context_length: 1000000 },
+    { id: 'gpt-6.2-sol', top_provider: { context_length: 400000 } },
+    { id: 'deepseek-v4.1', max_model_len: 128000 },
+    { id: 'gemini-3-pro', inputTokenLimit: 2000000 },
+    { id: 'local-only-window', context_window: 262144 },
+    { id: 'no-context-model' },
+    { id: 'bad-context-model', context_length: 512 },
+  ];
+  const relayResult = await discoverModels(
+    { baseUrl: 'https://relay.example.com/v1', apiKey: 'sk-real-key' },
+    () => Promise.resolve({
+      ok: true,
+      status: 200,
+      json: async () => ({ status: 200, body: JSON.stringify({ object: 'list', data: rows }) }),
+    }),
+  );
+  assert.equal(relayResult.error, '');
+  assert.deepEqual(relayResult.contexts, {
+    'claude-opus-5-5': 1000000,
+    'gpt-6.2-sol': 400000,
+    'deepseek-v4.1': 128000,
+    'gemini-3-pro': 2000000,
+    'local-only-window': 262144,
+  });
+
+  const savedWire = wireModelDiscovery(
+    () => () => {},
+    () => ({ models: [], error: '' }),
+    runtime,
+    () => Promise.resolve({
+      ok: true,
+      status: 200,
+      json: async () => ({ object: 'list', data: rows }),
+    }),
+  );
+  const savedClient = savedWire.createClient(form, { viaGateway: () => true });
+  const savedResult = await savedWire.discover(savedClient, form);
+  assert.equal(savedResult.error, '');
+  assert.deepEqual(savedResult.contexts, relayResult.contexts);
+});

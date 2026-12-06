@@ -163,9 +163,13 @@ def _call_paths(args: Any) -> list[str]:
 
 
 def _call_command(call: "CallView") -> str | None:
-    if call.name not in ("run_cmd", "run_in_terminal"):
+    if call.name not in ("run_cmd", "run_in_terminal", "bash", "terminal", "pwsh"):
         return None
-    cmd = call.args.get("command") if isinstance(call.args, dict) else None
+    if not isinstance(call.args, dict):
+        return None
+    cmd = call.args.get("command")
+    if not isinstance(cmd, str):
+        cmd = call.args.get("cmd")
     return cmd.lower() if isinstance(cmd, str) else None
 
 

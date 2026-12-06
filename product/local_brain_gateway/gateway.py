@@ -161,7 +161,7 @@ def openai_models_payload():
     if not mid:
         return []
     return [{"id": mid, "object": "model", "owned_by": "local",
-             "context_window": m.get("reportedContext", 200000), "display_name": mid,
+             "context_window": m.get("context") or m.get("reportedContext") or 200000, "display_name": mid,
              "billing_mode": "rate", "local_id": m.get("id")}]
 
 
@@ -179,7 +179,7 @@ def catalog_models_payload():
         if not name:
             continue
         data.append({"id": name, "object": "model", "owned_by": item.get("group") or "local",
-                     "context_window": item.get("reportedContext", 200000),
+                     "context_window": item.get("context") or item.get("reportedContext") or 200000,
                      "display_name": name, "billing_mode": "rate", "local_id": item.get("id")})
     return data or openai_models_payload()
 
@@ -706,7 +706,8 @@ class _CaptureMiddleware:
     REDACT_HEADERS = ("authorization", "cookie", "x-ide-byo-key", "x-api-key",
                       "x-mse-q", "x-mse-sid", "x-mse-seq", "x-mse-k")
     KEEP_HEADERS = ("content-type", "user-agent", "origin", "referer", "accept",
-                    "x-ide-mode", "x-ide-semantic", "x-ide-tools", "x-ide-byo-base",
+                    "x-ide-mode", "x-ide-semantic", "x-ide-semantic-profile",
+                    "x-ide-tools", "x-ide-loadable", "x-ide-byo-base",
                     "x-ide-byo-proto", "x-ide-byo-model", "x-mse")
     BODY_LIMIT = int(os.environ.get("OPENLUMIND_CAPTURE_BODY", "2048"))
 

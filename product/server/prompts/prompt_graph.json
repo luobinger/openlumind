@@ -41,7 +41,7 @@
       "title": "抓真实请求",
       "files": ["capture"],
       "head": { "flags": ["network_capture"] },
-      "tail": { "tools": ["capture_start", "capture_flows", "capture_replay"] },
+      "tail": { "tools": ["capture", "capture_start", "capture_flows", "capture_replay"] },
       "pull": "getting the real request, session or signature with a browser capture instead of guessing"
     },
     {
@@ -76,7 +76,7 @@
       "title": "调研与外部证据",
       "files": ["research_core", "truth_sources"],
       "head": { "flags": ["research"] },
-      "tail": { "tools": ["web_search", "web_fetch", "developer_community_search", "github_search", "stackoverflow_search", "hackernews_search", "package_search", "mdn_search", "wiki_search", "cve_search", "arxiv_search", "crossref_search", "openalex_search", "bundlephobia_search", "codrops_search", "smashingmag_search", "awwwards_search"] },
+      "tail": { "tools": ["web_search", "web_fetch", "lookup", "developer_community_search", "github_search", "stackoverflow_search", "hackernews_search", "package_search", "mdn_search", "wiki_search", "cve_search", "arxiv_search", "crossref_search", "openalex_search", "bundlephobia_search", "codrops_search", "smashingmag_search", "awwwards_search"] },
       "pull": "research depth, source choice, freshness sweep, time fields, and when to stop searching"
     },
     {
@@ -85,7 +85,7 @@
       "files": ["research_isolation"],
       "tail": {
         "modes": ["agent"],
-        "tools": ["web_search", "web_fetch", "developer_community_search", "github_search", "stackoverflow_search", "hackernews_search", "package_search", "mdn_search", "wiki_search", "cve_search", "arxiv_search", "crossref_search", "openalex_search", "bundlephobia_search", "codrops_search", "smashingmag_search", "awwwards_search"],
+        "tools": ["web_search", "web_fetch", "lookup", "developer_community_search", "github_search", "stackoverflow_search", "hackernews_search", "package_search", "mdn_search", "wiki_search", "cve_search", "arxiv_search", "crossref_search", "openalex_search", "bundlephobia_search", "codrops_search", "smashingmag_search", "awwwards_search"],
         "min_calls": 2,
         "not_called": ["run_subagent", "run_worker"]
       }
@@ -110,14 +110,14 @@
       "id": "research_local",
       "title": "本地生活与出行",
       "files": ["research_local"],
-      "tail": { "tools": ["local_discovery"] },
+      "tail": { "tools": ["live", "local_discovery"] },
       "pull": "nearby places and travel: what a POI proves, opening hours, distances, ranking bias"
     },
     {
       "id": "research_realtime",
       "title": "实时数据",
       "files": ["research_realtime"],
-      "tail": { "tools": ["live_environment"] },
+      "tail": { "tools": ["live", "live_environment"] },
       "pull": "weather, air, ocean, earthquakes, quotes, flights and parcels: which are real results and which are lookup entries"
     },
     {
@@ -140,7 +140,7 @@
       "title": "Git 工作流",
       "files": ["git_guide"],
       "head": { "flags": ["git"] },
-      "tail": { "tools": ["git_commit", "git_branch", "git_push", "git_pull", "git_stash", "git_stash_pop", "git_clone", "gh_pr_create", "gh_pr_reply"], "commands": ["git commit", "git push", "git pull", "git checkout", "git switch", "git branch", "git merge", "git rebase", "git stash", "git add", "git reset", "git cherry-pick", "git tag", "gh pr"] },
+      "tail": { "tools": ["git", "gh", "git_commit", "git_branch", "git_push", "git_pull", "git_stash", "git_stash_pop", "git_clone", "gh_pr_create", "gh_pr_reply"], "commands": ["git commit", "git push", "git pull", "git checkout", "git switch", "git branch", "git merge", "git rebase", "git stash", "git add", "git reset", "git cherry-pick", "git tag", "gh pr"] },
       "pull": "branches, verified commits, conventional messages, precise staging, PRs, conflicts, cleanup"
     },
     {

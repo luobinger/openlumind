@@ -236,11 +236,15 @@ fn call_paths(args: &serde_json::Value) -> Vec<String> {
 }
 
 fn call_command(call: &CallView) -> Option<String> {
-    if !matches!(call.name.as_str(), "run_cmd" | "run_in_terminal") {
+    if !matches!(
+        call.name.as_str(),
+        "run_cmd" | "run_in_terminal" | "bash" | "terminal" | "pwsh"
+    ) {
         return None;
     }
     call.args
         .get("command")
+        .or_else(|| call.args.get("cmd"))
         .and_then(|v| v.as_str())
         .map(|s| s.to_ascii_lowercase())
 }

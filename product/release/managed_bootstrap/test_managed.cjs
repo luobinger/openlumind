@@ -44,6 +44,9 @@ function boot({ code = source, modelCode = modelSource, store = new Map(), regis
         const model = { ...previous, ...body, apiKey: STORED_TOKEN, baseUrl: LOCAL,
           hasUpstream: !!body.upstreamBase, hasUpstreamKey: !!body.upstreamKey || previous.hasUpstreamKey };
         delete model.upstreamKey;
+        for (const k of ['reportedContext', 'context', 'price']) {
+          if (model[k] === null) delete model[k];
+        }
         registry.set(body.id, model);
         return response({ ok: true, model });
       }

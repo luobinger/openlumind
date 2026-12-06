@@ -4,22 +4,22 @@
   "binary_name": "lumind-ide",
   "installed_app_path": "~/Applications/OpenLumind.app",
   "installed_binary_name": "lumind-ide",
-  "installed_sha256": "a6fc1b92f1ef1ee440543d36551210e1cc19533a31c44950ca8d50bea6d29d3a",
-  "installed_sha256_short": "a6fc1b92…",
+  "installed_sha256": "dfbc015fed313f03318bc30616c101c2c9c03dbe18c07580cc614d0d783e62c1",
+  "installed_sha256_short": "dfbc015f…",
   "installed_date": "2026-12-06",
-  "rollback_backup": "OpenLumind.app.bak-20261206-182542",
-  "latest_session_log": "design/status/session_log_2026-12-06_兼容桩补实与87工具收敛覆盖安装.md",
-  "latest_session_title": "4 条兼容桩补实、0.14.31 87 工具收敛与正式包覆盖安装",
+  "rollback_backup": "OpenLumind.app.bak-20261206-200838",
+  "latest_session_log": "design/status/session_log_2026-12-06_自定义模型上下文与提示词技能注入修复.md",
+  "latest_session_title": "自定义模型上下文/价格修复与提示词/技能注入三项闭环",
   "tests": {
     "npm_test_passed": 3982,
     "npm_test_failed": 0,
-    "cargo_test_lib_passed": 737,
+    "cargo_test_lib_passed": 738,
     "cargo_test_lib_failed": 0,
     "cargo_test_lib_ignored": 19,
     "automation_test_lib_passed": 94,
     "automation_test_lib_failed": 0,
     "rust_lib_warnings": 38,
     "offline_files": 104,
-    "offline_assertions": 458
+    "offline_assertions": 459
   }
 }

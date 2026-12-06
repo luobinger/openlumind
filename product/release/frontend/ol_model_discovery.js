@@ -38,7 +38,56 @@ function isMaskedKey(key) {
   return typeof key === 'string' && /[^\x00-\x7F]/.test(key);
 }
 
-/** 从网关返回的模型列表信封里挑名字；非 2xx / 非 JSON 都给出可读错误。 */
+/** 按原生 qt() 契约校验上下文窗口 token 数（1024..20M）。 */
+function parseContextTokens(value) {
+  const n = Math.round(Number(value) || 0);
+  return n >= 1024 && n <= 20_000_000 ? n : 0;
+}
+
+/** 从 OpenAI / Gemini / 中转模型列表响应里同时提取模型 ID 与上报上下文窗口。 */
+function extractModelsAndContexts(payload) {
+  const rows = Array.isArray(payload)
+    ? payload
+    : Array.isArray(payload?.data)
+      ? payload.data
+      : Array.isArray(payload?.models)
+        ? payload.models
+        : null;
+  if (!Array.isArray(rows)) return null;
+  const seen = new Set();
+  const models = [];
+  const contexts = {};
+  for (const row of rows) {
+    const rawId = typeof row === 'string'
+      ? row
+      : row && typeof row === 'object'
+        ? (row.id ?? row.slug ?? row.name ?? row.model ?? '')
+        : '';
+    const id = String(rawId).trim().replace(/^models\//, '');
+    if (!id || id.includes('*')) continue;
+    if (!seen.has(id)) {
+      seen.add(id);
+      models.push(id);
+    }
+    if (row && typeof row === 'object' && !contexts[id]) {
+      const ctx = [
+        row.context_length,
+        row.top_provider?.context_length,
+        row.max_model_len,
+        row.max_context_length,
+        row.max_input_tokens,
+        row.inputTokenLimit,
+        row.input_token_limit,
+        row.context_window,
+        row.contextWindow,
+      ].map(parseContextTokens).find(Boolean);
+      if (ctx) contexts[id] = ctx;
+    }
+  }
+  return { models, contexts };
+}
+
+/** 从网关返回的模型列表信封里挑名字与上下文窗口；非 2xx / 非 JSON 都给出可读错误。 */
 function parseModelEnvelope(upstream) {
   if (upstream?.status === 404) return { skip: true };
   if (!Number.isInteger(upstream?.status) || upstream.status < 200 || upstream.status >= 300) {
@@ -46,12 +95,10 @@ function parseModelEnvelope(upstream) {
   }
   if (typeof upstream.body !== 'string') return { error: '模型服务没有返回模型列表' };
   try {
-    const payload = JSON.parse(upstream.body);
-    const rows = Array.isArray(payload) ? payload : payload?.data;
-    const models = Array.isArray(rows)
-      ? [...new Set(rows.map(row => typeof row?.id === 'string' ? row.id.trim() : '').filter(Boolean))]
-      : [];
-    return { models, error: models.length ? '' : '模型服务没有返回模型，可以手填模型名' };
+    const extracted = extractModelsAndContexts(JSON.parse(upstream.body));
+    const models = extracted ? extracted.models : [];
+    const contexts = extracted ? extracted.contexts : {};
+    return { models, contexts, error: models.length ? '' : '模型服务没有返回模型，可以手填模型名' };
   } catch {
     return { error: '模型服务没有返回模型列表' };
   }
@@ -60,7 +107,7 @@ function parseModelEnvelope(upstream) {
 /** 通过托管网关获取 OpenAI 兼容模型，区分网关和模型服务各自的请求结果。 */
 export async function discoverModels({ baseUrl, apiKey }, fetchRelay) {
   const base = modelBase(baseUrl);
-  if (!base) return { models: [], error: '请填写有效的 HTTPS 模型服务地址' };
+  if (!base) return { models: [], contexts: {}, error: '请填写有效的 HTTPS 模型服务地址' };
   const headers = { Accept: 'application/json' };
   if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
   const targets = [`${base}/models`];
@@ -72,22 +119,22 @@ export async function discoverModels({ baseUrl, apiKey }, fetchRelay) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ base_url: base, url, method: 'GET', headers, body: null, timeout_secs: 20 }),
       });
-      if (!response.ok) return { models: [], error: `本地网关未能拉取模型（HTTP ${response.status}）` };
+      if (!response.ok) return { models: [], contexts: {}, error: `本地网关未能拉取模型（HTTP ${response.status}）` };
       const result = parseModelEnvelope(await response.json());
       if (result.skip) continue;
-      if (result.error) return { models: [], error: result.error };
-      return { models: result.models, error: result.error };
+      if (result.error) return { models: [], contexts: {}, error: result.error };
+      return { models: result.models, contexts: result.contexts, error: result.error };
     }
-    return { models: [], error: '模型服务没有提供模型清单接口' };
+    return { models: [], contexts: {}, error: '模型服务没有提供模型清单接口' };
   } catch {
-    return { models: [], error: '无法读取模型列表，请检查服务地址或手填模型名' };
+    return { models: [], contexts: {}, error: '无法读取模型列表，请检查服务地址或手填模型名' };
   }
 }
 
 /** 占位符专用：走网关 /v1/models，网关按 x-ide-byo-base 回注册表取真 key 代发。 */
 async function discoverWithSavedKey({ baseUrl }, fetchRelay) {
   const base = savedKeyBase(baseUrl);
-  if (!base) return { models: [], error: '请填写有效的 HTTP(S) 模型服务地址' };
+  if (!base) return { models: [], contexts: {}, error: '请填写有效的 HTTP(S) 模型服务地址' };
   try {
     const response = await fetchRelay('/v1/models', {
       method: 'GET',
@@ -100,7 +147,7 @@ async function discoverWithSavedKey({ baseUrl }, fetchRelay) {
       },
     });
     if (response.status === 401 || response.status === 403) {
-      return { models: [], error: '密钥不对，或这个密钥没有列模型的权限', keyRejected: true };
+      return { models: [], contexts: {}, error: '密钥不对，或这个密钥没有列模型的权限', keyRejected: true };
     }
     if (!response.ok) {
       let detail = '';
@@ -108,14 +155,15 @@ async function discoverWithSavedKey({ baseUrl }, fetchRelay) {
         const errPayload = await response.json();
         detail = typeof errPayload?.error === 'string' ? errPayload.error : '';
       } catch {}
-      return { models: [], error: detail || `本地网关未能拉取模型（HTTP ${response.status}）` };
+      return { models: [], contexts: {}, error: detail || `本地网关未能拉取模型（HTTP ${response.status}）` };
     }
     const payload = await response.json();
-    const rows = Array.isArray(payload?.data) ? payload.data : [];
-    const models = [...new Set(rows.map(row => typeof row?.id === 'string' ? row.id.trim() : '').filter(Boolean))];
-    return { models, error: models.length ? '' : '这个地址没有可用的密钥，请重新填一次密钥再拉取' };
+    const extracted = extractModelsAndContexts(payload);
+    const models = extracted ? extracted.models : [];
+    const contexts = extracted ? extracted.contexts : {};
+    return { models, contexts, error: models.length ? '' : '这个地址没有可用的密钥，请重新填一次密钥再拉取' };
   } catch {
-    return { models: [], error: '无法读取模型列表，请检查服务地址或手填模型名' };
+    return { models: [], contexts: {}, error: '无法读取模型列表，请检查服务地址或手填模型名' };
   }
 }
 

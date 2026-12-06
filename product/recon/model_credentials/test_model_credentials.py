@@ -268,6 +268,48 @@ class RegistryTests(unittest.TestCase):
                 self.assertEqual(self.fake.values, {})
         asyncio.run(drive())
 
+    def test_optional_context_and_price_persistence_without_fabricating_200k(self):
+        # 缺省不伪造 reportedContext=200000，避免前端 Kt() 短路屏蔽多档上下文滑块。
+        created = self.add(id="opus5", name="claude-opus-5-5")
+        self.assertNotIn("reportedContext", created)
+        self.assertNotIn("context", created)
+        self.assertNotIn("price", created)
+
+        # 用户手填 context 与 price（含倍率）可保存并随 redact 回传。
+        updated = models.update_model({
+            "id": "opus5",
+            "context": 1000000,
+            "reportedContext": 1000000,
+            "price": {"in": 15, "out": 75, "cacheRead": 1.5, "cacheWrite": 18.75, "mul": 0.5},
+        })
+        self.assertEqual(updated["context"], 1000000)
+        self.assertEqual(updated["reportedContext"], 1000000)
+        self.assertEqual(updated["price"], {"in": 15, "out": 75, "cacheRead": 1.5, "cacheWrite": 18.75, "mul": 0.5})
+        redacted = models.redact(updated)
+        self.assertEqual(redacted["context"], 1000000)
+        self.assertEqual(redacted["price"], updated["price"])
+
+        # 显式传 null 可清空历史写死的 reportedContext / context / price。
+        cleared = models.update_model({
+            "id": "opus5",
+            "context": None,
+            "reportedContext": None,
+            "price": None,
+        })
+        self.assertNotIn("context", cleared)
+        self.assertNotIn("reportedContext", cleared)
+        self.assertNotIn("price", cleared)
+
+        # free 与 per_call 计费模式校验，以及非法值拦截。
+        free_item = models.update_model({"id": "opus5", "price": {"mode": "free"}})
+        self.assertEqual(free_item["price"], {"mode": "free"})
+        per_call_item = models.update_model({"id": "opus5", "price": {"mode": "per_call", "perCall": 0.25}})
+        self.assertEqual(per_call_item["price"], {"mode": "per_call", "perCall": 0.25})
+        for bad_fields in ({"context": -1}, {"context": True}, {"price": "bad"}, {"price": {"in": -1, "out": 1}}):
+            with self.subTest(bad_fields=bad_fields):
+                with self.assertRaises(ValueError):
+                    models.update_model({"id": "opus5", **bad_fields})
+
 
 class DefaultBackendTests(unittest.TestCase):
     def test_default_backend_never_touches_keychain(self):

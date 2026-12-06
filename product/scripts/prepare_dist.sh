@@ -219,6 +219,7 @@ node --input-type=module --check < "$DIST/assets/ol_model_dialog.js" || die "mod
 OPENLUMIND_DIST="$DIST" node "$MANAGED/test_managed.cjs"
 OPENLUMIND_DIST="$DIST" "$PY" "$MANAGED/test_bundle_store.py"
 cmp -s "$PATCHES/ol_model_discovery.js" "$DIST/assets/ol_model_discovery.js" || die "dist model discovery differs from source"
+OPENLUMIND_DIST="$DIST" node --test "$PATCHES/test_model_discovery.mjs"
 OPENLUMIND_DIST="$DIST" "$PY" "$MANAGED/test_relay_discovery.py"
 cmp -s "$PATCHES/ol_user_paths.js" "$DIST/assets/ol_user_paths.js" || die "dist user paths differ from source"
 OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_user_paths.py" --check

@@ -526,5 +526,66 @@ _r_in_sub = brain.prepare(_copy.deepcopy(_r_body), {"x-ide-mode": "subagent"})
 _r_in_sub_tails = [m.get("content", "") for m in _r_in_sub["messages"] if m.get("role") == "user" and isinstance(m.get("content"), str) and "调研上下文隔离护栏" in m.get("content", "")]
 ok(not _r_in_sub_tails, "subagent 模式内连续检索绝不触发主线程隔离护栏")
 
+print("== 17. 0.14.31 聚合工具尾部触发、x-ide-loadable 与 read_skill 契约对齐 ==")
+# 17.1 显式窄工具集未带 read_skill 时，不注入 89 条技能清单（避免提示词与工具脱节）；带 read_skill 则注入
+_narrow_no_skill = brain.prepare(
+    {"messages": [{"role": "user", "content": "读一下文件"}]},
+    {"x-ide-mode": "agent", "x-ide-tools": "read_file,list_dir"},
+)
+ok("available skills" not in (_narrow_no_skill["messages"][0].get("content") or ""),
+   "x-ide-tools 不含 read_skill 时不注入技能清单")
+_narrow_with_skill = brain.prepare(
+    {"messages": [{"role": "user", "content": "读一下文件"}]},
+    {"x-ide-mode": "agent", "x-ide-tools": "read_file,read_skill", "x-ide-loadable": "capture,gh,lookup,save_skill"},
+)
+_nws_sys = _narrow_with_skill["messages"][0].get("content") or ""
+ok("available skills" in _nws_sys, "x-ide-tools 含 read_skill 时正常注入技能清单")
+ok("<loadable_tools>" in _nws_sys and "lookup" in _nws_sys and "save_skill" in _nws_sys,
+   "x-ide-loadable 正常注入 <loadable_tools> 延迟工具提示块")
+
+# 17.2 0.14.31 聚合工具（bash/git/capture/lookup/live）均可触发对应尾部指南与调研隔离护栏
+_bash_scaf = brain.prepare(
+    {"model": "gpt-5", "messages": [
+        {"role": "user", "content": "建个 vite 项目"},
+        {"role": "assistant", "content": "", "tool_calls": [
+            {"id": "b1", "type": "function", "function": {"name": "bash", "arguments": '{"command":"npm create vite@latest demo"}'}}
+        ]},
+        {"role": "tool", "tool_call_id": "b1", "content": "ok"},
+    ]},
+    {"x-ide-mode": "agent", "x-ide-tools": "bash,read_skill"},
+)
+ok(any("脚手架与 CLI 命令" in str(m.get("content") or "") for m in _bash_scaf["messages"]),
+   "bash 执行 npm create 触发 scaffold_commands 尾部指南")
+
+_git_cons = brain.prepare(
+    {"model": "gpt-5", "messages": [
+        {"role": "user", "content": "提交改动"},
+        {"role": "assistant", "content": "", "tool_calls": [
+            {"id": "g1", "type": "function", "function": {"name": "git", "arguments": '{"action":"commit","message":"feat: x"}'}}
+        ]},
+        {"role": "tool", "tool_call_id": "g1", "content": "ok"},
+    ]},
+    {"x-ide-mode": "agent", "x-ide-tools": "git,read_skill"},
+)
+ok(any("Git 工作流" in str(m.get("content") or "") for m in _git_cons["messages"]),
+   "0.14.31 聚合工具 git 触发 Git 工作流尾部指南")
+
+_lookup_iso = brain.prepare(
+    {"model": "gpt-5", "messages": [
+        {"role": "user", "content": "查一下 CVE 与论文"},
+        {"role": "assistant", "content": "", "tool_calls": [
+            {"id": "l1", "type": "function", "function": {"name": "lookup", "arguments": '{"source":"arxiv","query":"transformer"}'}}
+        ]},
+        {"role": "tool", "tool_call_id": "l1", "content": "ok"},
+        {"role": "assistant", "content": "", "tool_calls": [
+            {"id": "l2", "type": "function", "function": {"name": "lookup", "arguments": '{"source":"cve","query":"openssl"}'}}
+        ]},
+        {"role": "tool", "tool_call_id": "l2", "content": "ok"},
+    ]},
+    {"x-ide-mode": "agent", "x-ide-tools": "lookup,read_skill"},
+)
+ok(any("调研上下文隔离护栏" in str(m.get("content") or "") for m in _lookup_iso["messages"]),
+   "0.14.31 聚合工具 lookup 连续第 2 次调用触发 research_isolation 护栏")
+
 print(f"\n==== RESULT: {P} passed, {F} failed ====")
 sys.exit(0 if F==0 else 1)
