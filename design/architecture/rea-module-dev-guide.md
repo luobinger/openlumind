@@ -1,12 +1,12 @@
 ---
-status: draft
+status: active
 verified_at: 2026-12-06
-source_of_truth: product/app/src-tauri/src/mcp.rs
+source_of_truth: product/app/src-tauri/src/rea_module.rs
 ---
 
 # OpenLumind 内置可选模块：REA 逆向取证开发者文档
 
-> **文档状态**：草案（`draft`，对应 [需求文档 PRD](rea-module-prd.md) 与 [阶段 0 验证清单](rea-module-phase0-checklist.md)）  
+> **文档状态**：已实现并完成 `OpenLumind Dev.app` 真窗口验收（`active`，对应 [需求文档 PRD](rea-module-prd.md)、[阶段 0 验证清单](rea-module-phase0-checklist.md) 与 [ADR-006](../decisions/ADR-006_optional-rea-mcp-module.md)；当前隔离在 `feat/rea-optional-module` 分支）  
 > **适用范围**：`product/app/src-tauri/`、`product/release/frontend/`、`product/scripts/prepare_dist.sh`、`product/recon/`  
 > **前置红线**：严禁只改 `product/app/src/` 而不改 `product/release/frontend/`（正式包前端真源见 [`AGENTS.md`](../../AGENTS.md)）；严禁擅自重装 `~/Applications/OpenLumind.app`；严禁触碰 `~/.lumind` 与 `~/.mrdayone`。
 
@@ -189,25 +189,15 @@ pub struct ReaEnvProbe {
 > 遵循 OpenLumind 既有的补丁纪律（参照 [`patch_close_to_background.py`](../../product/release/frontend/patch_close_to_background.py) 与 [`patch_replay.py`](../../product/release/frontend/patch_replay.py)）：冻结前端是 Vite + `javascript-obfuscator` 混淆产物（固定快照 `main-DJf8tMan.js`），补丁必须采用**精确唯一锚点替换 + `--check` 校验 + 变更时 fail-fast 拒绝打包 + 独立单测**，绝不模糊正则大面积改写。  
 > **阶段 0 前置核验（P0-9）**：已初查 `main-DJf8tMan.js` 中 `mcp_rediscover`（count=1）与 `readOnlyHint`（count=1）为唯一明文出现，但 `mcp_take_changes` 位于混淆字符串表中；正式编码前必须在阶段 0 的 P0-9 中完整核实两处锚点的精确上下文与可维护性（并优先评估能否通过 `window.__TAURI_INTERNALS__.invoke` 外层包装减少混淆锚点面）。
 
-只需打 **2 个高价值小补丁**：
+已最终落地 **5 条全局唯一精确锚点补丁**（均通过 `test_rea_mcp_hooks.py` 逐条回退变异守卫与 `node --input-type=module --check` 语法校验）：
 
-#### 补丁 1：`discover_tools` 同轮即时重发现（解决 10 秒冷却地板）
-- **现状问题**：基线前端的 `_mcpSyncServerChanges` 设有 `_MCP_REDISCOVER_FLOOR_MS = 10_000`（10 秒冷却地板），且仅在 `_ensureMcpTools`（轮次开局/面板刷新）调用。在 REA `hot-cold` 模式下，模型同一轮内刚调完 `discover_tools` 紧接着就要调新解锁的工具，会被旧快照或 10 秒冷却卡住。
-- **补丁行为**：
-  - 给 `_mcpSyncServerChanges(serverName, root, cfgDoc, opts)` 增加可选参数 `{ bypassFloor: true }`；
-  - 在 `mcp_call` 执行成功返回后，检查是否满足「本次调用的工具名为 `discover_tools`（或工具所属服务配置了 `hot-cold`）」，若是则立刻 `await _mcpSyncServerChanges(serverName, root, cfgDoc, { bypassFloor: true })`，并将新刷出的 `_mcpToolCache` 条目合并进当前 Agent 轮次的活跃工具集合中，保证模型下一跳立即可调用。
+1. **`annotation-gated-approve`（`d2` 唯一锚点）**：仅当 `_0x9aa8b1.__michael?.approve === "annotation-gated"` 时委托 `window.__OL_REA_MODULE__.computeToolAutoApprove` 按工具注解计算 `autoApprove`（拦截 `destructiveHint === true`、非幂等外部采集及缺失注解 fail-closed；静态分析与只读查询放行）。
+2. **`rea-force-must-ask`（权限门 `mustAsk` 唯一锚点）**：OpenLumind 发行前端默认处于全局 `auto` 权限模式，仅置 `mcpAutoApprove = false` 仍会被 `mode !== 'approve'` 放行；该补丁对 `call.server === 'rea' && !call.mcpAutoApprove` 强制置 `mustAsk = true`，确保高危 REA 工具在默认 `auto` 模式下依然必弹原生审批框。
+3. **`kqn-bypass-floor`（`Kqn` 唯一锚点）**：为就地重发现函数 `Kqn` 增加可选参数 `{ bypassFloor: true }`，放行 10s 冷却地板 `Uqn` 同时保留并发锁保护。
+4. **`discover-tools-sync`（`mcp_call_full` 返回处唯一锚点）**：当 `discover_tools` 调用成功返回时立即 `await Kqn(server, mcpRoot, null, { bypassFloor: true })` 刷新全局 `X0/Z0`。
+5. **`run-sync-rea-tools`（主循环 LLM 调用前唯一锚点）**：在下一跳 `await e3({ toolSchemas: _0xa3afe6, ... })` 发出前，将全局 `X0/Z0` 中新解锁的 `mcp__rea__*` 同步写入当前 `run.mcpToolMap`、`run._toolRegistry`、`run.mcpToolCache`，并通过原生窗口准入函数 `UE(...)` 加入当前轮 `toolSchemas`，使模型在同一轮内直接看到准确的双下划线 schema 并免弹窗调用静态分析工具。
 
-#### 补丁 2：按 MCP `ToolAnnotations` 分级审批（`approve: "annotation-gated"`）与 `structuredContent` 去重
-- **现状问题**：
-  1. 基线前端对 `~/.openlumind/mcp.json` 中的用户全局 MCP 默认返回 `"auto"` 免弹窗；
-  2. 阶段 0 实测确认 REA 274 个工具中仅有 9 个标 `readOnlyHint: true`（静态分析工具因写入会话证据缓存普遍标 `readOnlyHint: false, destructiveHint: false`），而 `destructiveHint: true` 共 42 个，精准覆盖 Frida / ADB 写操作 / 浏览器与进程抓取 / 调试器命令等高危工具；
-  3. 阶段 0 实测确认 REA 同时返回等价的 `content[0].text` 与 `structuredContent`，而基线前端（`main.js:49455-49458`）会双份拼接导致上下文 Token 翻倍。
-- **补丁行为（全部落在阶段 0 已确认的唯一锚点上）**：
-  - 在 `main-DJf8tMan.js` 唯一锚点 `d2`（offset `13216183`，`readOnlyHint` 与 `'autoApprove':_0xdd0ba4` 紧邻处），当服务配置 `_0x9aa8b1.__michael?.approve === "annotation-gated"` 时，按工具注解计算 `autoApprove`：
-    - 若 `annotations` 缺失或 `annotations.destructiveHint === true` 或 `(annotations.idempotentHint === false && annotations.openWorldHint === true)` → `autoApprove = false`（强制走原生工具确认弹窗，严格 fail-closed）；
-    - 否则（`destructiveHint === false` 的静态分析与只读查询）→ `autoApprove = true`（免弹窗流畅放行）；
-  - 在 `mcp_call_full` 返回格式化处（或对 `rea` 服务返回），若 `content` 文本与 `JSON.stringify(structuredContent)` 等价/同构，去重只保留单份，直接节省 50% 上下文 Token。
-  - 当用户在设置里关闭「高风险操作每次确认」时，配置回落为 `"auto"`；重新勾选时恢复为 `"annotation-gated"`。
+> **去重说明**：实查确认 0.14.31 发行包 `main-DJf8tMan.js` 原生已内置 `JSON.stringify(JSON.parse(chunk)) === JSON.stringify(structuredContent)` 去重，无需新增冗余去重补丁。
 
 ### 4.3 `prepare_dist.sh` 接线清单
 

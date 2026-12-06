@@ -1,5 +1,5 @@
 ---
-status: draft
+status: active
 verified_at: 2026-12-06
 source_of_truth: product/app/src-tauri/src/mcp.rs
 ---
