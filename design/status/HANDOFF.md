@@ -6,9 +6,9 @@
 
 | 维度 | 当前真相 | 说明 |
 | :--- | :--- | :--- |
-| **当前分支与远端同步** | `dev` 与 `origin/dev` 同步；`main` 与 `origin/main` 已按发布快照同步到同一树（`v1.2.0` + REA 可选模块） | 无待推送提交；`feat/rea-optional-module` 分支按规则保留未删 |
-| **已装应用（`~/Applications/OpenLumind.app`）** | 版本 **`1.2.0`**，`lumind-ide` **`ab70e1d0…`**（回滚点 `OpenLumind.app.bak-20261206-152643`） | 已重打包覆盖安装并完成验签与启动 `/health`（`tools: 144`, `knowledge_chunks: 2046`, `managed: true`, `files: 1518`）验证 |
-| **源码 vs 已装包差集** | **无差集（已对齐）** | 已装包已完整包含内置可选 REA 逆向取证模块（[ADR-006](../decisions/ADR-006_optional-rea-mcp-module.md)：`rea_module.rs` 6 命令 + 启动/退出自动关闭自愈、`ol_rea_module.js` 卡片/合规弹窗/徽章与关闭态启动零 `node -v` 懒加载、`patch_rea_mcp_hooks.py` 5 条唯一锚点补丁实现分级强制审批与同轮 `discover_tools` 同步）及 `v1.2.0` 全量能力 |
+| **当前分支与远端同步** | `dev` 与 `origin/dev` 同步；`main` 与 `origin/main` 已按发布快照同步到同一树（`v1.2.0` 兼容桩补实 + 87 工具收敛 + REA 顶栏对齐） | 无待推送提交 |
+| **已装应用（`~/Applications/OpenLumind.app`）** | 版本 **`1.2.0`**，`lumind-ide` **`a6fc1b92…`**（回滚点 `OpenLumind.app.bak-20261206-182542`） | 已重打包覆盖安装并完成验签与启动 `/health`（`tools: 87`, `tools_legacy_v3: 144`, `knowledge_chunks: 2046`, `managed: true`, `files: 1518`）验证 |
+| **源码 vs 已装包差集** | **已对齐（已覆盖安装）** | 顶栏 REA 胶囊视觉对齐（方案 A：像素 `REA` 图标 `13px` + `逆向` + 5px 状态绿点、`margin-right: 12px`、对齐 `.team-btn`）、4 条真实 IPC 补实（`conversation_search`/`browser_pdf`/`app_icons`/`browser_user_status`）与 0.14.31 87 工具集收敛均已提交到 `dev` 并打入当前已装 `~/Applications/OpenLumind.app` |
 | **工作区本地非提交目录/文件（勿删勿提交）** | `reverse-engineering/`（~252 MB）、`.zcode-site.json`、`website/tutorial/*` | 属于用户本地保留或其它并行通道产出，严禁纳入 `git commit` 或覆盖清理 |
 
 ## 2. 新 Agent 接手标准动作（3 步）
@@ -25,7 +25,8 @@
 
 ## 3. 进展与待用户指令动作
 
-- [x] **内置可选 REA 逆向取证模块落地、真窗口闭环验收、合入 `dev` 与正式包覆盖安装（2026-12-06）**：详见 [里程碑日志](session_log_2026-12-06_内置可选REA逆向取证模块落地与合入dev.md) 与 [ADR-006](../decisions/ADR-006_optional-rea-mcp-module.md)；已完成 `install_app.sh build/install/verify`（`ab70e1d0…`，回滚点 `OpenLumind.app.bak-20261206-152643`）与正式包启动 `/health` 冒烟，并同步远端 `origin/dev` 与 `origin/main` 发布快照。
+- [x] **4 条高频兼容桩补实、0.14.31 87 工具收敛、顶栏 REA 胶囊视觉对齐（方案 A）与覆盖安装（2026-12-06）**：详见 [里程碑日志](session_log_2026-12-06_兼容桩补实与87工具收敛覆盖安装.md)；`conversation_search`/`browser_pdf`/`app_icons`/`browser_user_status` 补实、`tools_01431.json` 87 工具收敛（-29.8% 线上传输体积）、顶栏 REA 胶囊视觉对齐 `.team-btn`（`rea-icon.png` + `逆向` + `12px` 间距），已完成 `install_app.sh build/install/verify`（`a6fc1b92…`，回滚点 `OpenLumind.app.bak-20261206-182542`）与启动 `/health`（`tools: 87`, `managed: true`）冒烟。
+- [x] **内置可选 REA 逆向取证模块落地、真窗口闭环验收、合入 `dev` 与正式包覆盖安装（2026-12-06）**：详见 [里程碑日志](session_log_2026-12-06_内置可选REA逆向取证模块落地与合入dev.md) 与 [ADR-006](../decisions/ADR-006_optional-rea-mcp-module.md)；已完成 `install_app.sh build/install/verify`（`ab70e1d0…`）与正式包启动 `/health` 冒烟，并同步远端 `origin/dev` 与 `origin/main` 发布快照。
 - [x] **调研前置行为（Research-before-Action）双层驱动落地、Live 回放验证与 v1.2.0 发布安装（2026-12-06）**：设计文档 [agent-research-before-action.md](../architecture/agent-research-before-action.md) 已转 `active`，新增 [ADR-005](../decisions/ADR-005_research-before-action-and-tail-isolation.md) 与 [eval_research_before_action.py](../../product/tools/eval_research_before_action.py)（GLM 8/8、DeepSeek 7/8，反向门控 6/6、硬护栏 4/4）；并完成关于弹窗版本号自动同步 `1.2.0`、开发者 `luobinger`、会员 `Ultra` 修正；`OpenLumind.app` `v1.2.0`（`f658e624…`）已重打包覆盖安装并通过启动 `/health` 冒烟。
 - [ ] 真窗口人工交互抽检（点击真实对话内公网链接在右侧子 `WKWebView` 内打开 + `⌘+Click` 跳系统默认 Chrome）。
 - [ ] 全仓存量公开函数文档覆盖率提升（`doc_coverage_baseline.md` 当前基线 58.9%，随后续改到对应模块时按 DocAgent 流水线逐步提升）。
