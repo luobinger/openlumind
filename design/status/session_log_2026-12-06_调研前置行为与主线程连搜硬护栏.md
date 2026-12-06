@@ -1,6 +1,6 @@
-# 会话日志：2026-12-06 调研前置行为双层驱动与主线程连搜硬护栏
+# 会话日志：2026-12-06 v1.2.0 发布 — 调研前置行为双层驱动与主线程连搜硬护栏
 
-> 基线版本：`v1.1.0`；当前已装 `~/Applications/OpenLumind.app`（`lumind-ide` sha256 `3fa90164d0694170a40c92bf7d7a2cadcf42186750603752210644163298661c`，`3fa90164…`，回滚点 `OpenLumind.app.bak-20261205-212046`）。本轮未重装应用（严格遵守「无用户明确指令不覆盖已装包」红线），源码领先已装包。
+> 基线版本：**`v1.2.0`**；已重打包覆盖安装 `~/Applications/OpenLumind.app`（`lumind-ide` sha256 `4c34cd71fb3ec3576fc42dd701333e66eb4dc4964d4be50b2f954fccb9a431cd`，`4c34cd71…`，回滚点 `OpenLumind.app.bak-20261206-080145`，上一包 `3fa90164…`），源码与已装包完全对齐。
 
 ## 1. 架构拍板（4 个开放问题定案）
 
@@ -33,3 +33,8 @@
 - `cd product/app/src-tauri && cargo test --locked --lib`：722 passed, 0 failed, 19 ignored
 - `cd product/app/automation-framework && cargo test --locked --lib`：94 passed, 0 failed, 13 ignored
 - `bash product/recon/run_offline.sh`：103 files, 456 assertions（437 python + 19 node），ALL GREEN
+- **真实模型 Live 回放**（`product/tools/eval_research_before_action.py`）：
+  - `workbuddy/glm-5.3-flash`：**8/8** 通过；`workbuddy/deepseek-v4.1-flash`：**7/8** 通过（反向门控 6/6 零误触发、`plan_tail` 连搜隔离硬护栏 4/4 全中）。
+- **v1.2.0 重打包、覆盖安装与真包冒烟**：
+  - `bash product/scripts/install_app.sh build && install` 通过：`ai.openlumind` / `Lumind Local Signing`、`lumind-ide` sha256 `4c34cd71fb3ec3576fc42dd701333e66eb4dc4964d4be50b2f954fccb9a431cd`、随包网关资源 `files: 1518` / `bundled_skills: 89` / `knowledge_chunks: 2046` / `tools: 144`（`resource_version: 8314b3fb37bb5218…`）、Chrome NativeMessagingHost 3/3 校验通过。
+  - 启动 `~/Applications/OpenLumind.app`：`CFBundleShortVersionString = 1.2.0`，`http://127.0.0.1:8787/health` 返回 `status: ok`, `managed: true`, `runtime_protocol: 1`, `tools: 144`, `knowledge_chunks: 2046`。
