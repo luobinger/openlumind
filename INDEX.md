@@ -26,7 +26,7 @@
 
 - **产品基线**：**v1.2.0**（基于完整对齐 0.14.31 的 v1.1.0 基线并合入调研前置行为双层驱动与主线程连搜隔离硬护栏，二进制 `lumind-ide`，bundle id `ai.openlumind`）；实时已装包 SHA、回滚点、测试通过数与源码差集统一以单一事实源 [`design/status/current.json`](design/status/current.json) 与 [`design/status/HANDOFF.md`](design/status/HANDOFF.md) 为准。
 - **最新里程碑**：
-  - [兼容桩补实、0.14.31 87 工具收敛与覆盖安装](design/status/session_log_2026-12-06_兼容桩补实与87工具收敛覆盖安装.md)（`conversation_search`/`browser_pdf`/`app_icons`/`browser_user_status` 迁出兼容桩补实；本地网关默认工具目录收敛至 0.14.31 87 聚合工具、线上传输体积降 29.8%、保留 144 兼容兜底）。
-  - [内置可选 REA 逆向取证模块落地与合入 dev](design/status/session_log_2026-12-06_内置可选REA逆向取证模块落地与合入dev.md)（默认关闭全能力 `hot-cold` 编排、`rea_module.rs` 托管安装/体检/退出与崩溃自愈、关闭态启动零 `node -v` 懒加载、`patch_rea_mcp_hooks.py` 5 条唯一锚点补丁实现分级强制审批与同轮 `discover_tools` 工具同步，见 `ADR-006`）。
-  - 历史里程碑（含 [2026-12-06 调研前置行为双层驱动与主线程连搜硬护栏](design/archive/sessions/session_log_2026-12-06_调研前置行为与主线程连搜硬护栏.md)、[2026-12-05 SSRF/DocAgent 与内置浏览器闭环](design/archive/sessions/session_log_2026-12-05_交接清单SSRF与DocAgent补齐.md)）已统一归档至 [design/archive/sessions/](design/archive/README.md)。
+  - [自定义模型上下文/价格修复与提示词/技能注入三项闭环](design/status/session_log_2026-12-06_自定义模型上下文与提示词技能注入修复.md)（修复远程拉取丢失 `contexts`、取消网关伪造 `reportedContext: 200000` 并持久化用户 `context`/`price`；补齐 Rust `x-ide-loadable` 透传、v3 尾部触发器对齐 0.14.31 聚合工具名与 `read_skill` 技能清单门控）。
+  - [兼容桩补实、0.14.31 87 工具收敛与覆盖安装](design/status/session_log_2026-12-06_兼容桩补实与87工具收敛覆盖安装.md)（`conversation_search`/`browser_pdf`/`app_icons`/`browser_user_status` 迁出兼容桩补实；本地网关默认工具目录收敛至 0.14.31 87 聚合工具、线上传输体积降 29.8%、顶栏 REA 胶囊方案 A 对齐）。
+  - 历史里程碑（含 [2026-12-06 内置可选 REA 逆向取证模块落地与合入 dev](design/archive/sessions/session_log_2026-12-06_内置可选REA逆向取证模块落地与合入dev.md)、[2026-12-06 调研前置行为双层驱动与主线程连搜硬护栏](design/archive/sessions/session_log_2026-12-06_调研前置行为与主线程连搜硬护栏.md)、[2026-12-05 SSRF/DocAgent 与内置浏览器闭环](design/archive/sessions/session_log_2026-12-05_交接清单SSRF与DocAgent补齐.md)）已统一归档至 [design/archive/sessions/](design/archive/README.md)。
   - 更多运行详情与历史快照请见 [`design/status/构建与运行状态.md`](design/status/构建与运行状态.md)、[`design/status/复刻进度总览.md`](design/status/复刻进度总览.md) 与 [历史归档索引](design/archive/README.md)；工作区全量文件清单见 [MANIFEST.md](MANIFEST.md)。
