@@ -180,3 +180,22 @@ test('summarizeDoctorReport parses rc=1 valid JSON report cleanly', () => {
   assert.equal(sum.providers[1].available, true);
   assert.equal(sum.providers[1].version, '5.16');
 });
+
+test('findMcpPanelHostIn mounts right after .ext-head for real "MCP 服务" heading', () => {
+  const pageContainer = {
+    querySelector: () => null
+  };
+  const header = { parentElement: pageContainer };
+  const titleEl = {
+    textContent: '  MCP 服务  ',
+    parentElement: { parentElement: header },
+    closest: (sel) => (sel === '.ext-head' ? header : null)
+  };
+  const fakeDoc = {
+    querySelectorAll: () => [titleEl]
+  };
+  const res = rea.findMcpPanelHostIn(fakeDoc);
+  assert.ok(res);
+  assert.equal(res.container, pageContainer);
+  assert.equal(res.anchor, header);
+});

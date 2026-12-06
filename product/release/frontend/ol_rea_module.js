@@ -311,6 +311,28 @@
     };
   }
 
+  function findMcpPanelHostIn(doc) {
+    if (!doc || typeof doc.querySelectorAll !== 'function') return null;
+    var headings = doc.querySelectorAll('.ext-head__title, h1, h2, h3, h4');
+    for (var i = 0; i < headings.length; i++) {
+      var text = (headings[i].textContent || '').trim();
+      if (
+        text === 'MCP 服务' ||
+        text === 'MCP 服务器' ||
+        text === 'MCP Services' ||
+        text === 'MCP Servers'
+      ) {
+        var header = typeof headings[i].closest === 'function' ? headings[i].closest('.ext-head') : null;
+        var anchor = header || headings[i];
+        var container = anchor.parentElement;
+        if (container && !container.querySelector('[data-ol-rea-card]')) {
+          return { container: container, anchor: anchor };
+        }
+      }
+    }
+    return null;
+  }
+
   var api = {
     COMPLIANCE_VERSION: COMPLIANCE_VERSION,
     REA_SERVER_NAME: REA_SERVER_NAME,
@@ -324,7 +346,8 @@
     disableReaInMcpConfig: disableReaInMcpConfig,
     summarizeDoctorReport: summarizeDoctorReport,
     resolveActiveEntry: resolveActiveEntry,
-    createReaController: createReaController
+    createReaController: createReaController,
+    findMcpPanelHostIn: findMcpPanelHostIn
   };
 
   if (typeof module !== 'undefined' && module.exports) {
@@ -339,7 +362,7 @@
     return;
   }
 
-  function getTauriInvoke() {
+  function resolveTauriInvoke() {
     if (window.__TAURI__ && typeof window.__TAURI__.invoke === 'function') {
       return function (cmd, args) { return window.__TAURI__.invoke(cmd, args || {}); };
     }
@@ -352,8 +375,16 @@
     return null;
   }
 
-  var tauriInvoke = getTauriInvoke();
-  if (!tauriInvoke) return;
+  function tauriInvoke(cmd, args) {
+    var fn = resolveTauriInvoke();
+    if (!fn) return Promise.reject(new Error('桌面壳 IPC 不可用（仅在 OpenLumind 桌面窗口内生效）'));
+    return fn(cmd, args || {});
+  }
+
+  // 延迟到 DOMContentLoaded 后才决定是否跳过（绝不在 <head> 阶段因 __TAURI__ 尚未挂好而早退）。
+  function isDesktopRuntime() {
+    return !!resolveTauriInvoke();
+  }
 
   var controller = createReaController(tauriInvoke);
   var uiState = {
@@ -381,7 +412,14 @@
       var btns = document.querySelectorAll('button');
       for (var i = 0; i < btns.length; i++) {
         var t = (btns[i].textContent || '').trim();
-        if (t === '重新连接全部' || t === '重连全部' || t === '刷新' || t === 'Reconnect all') {
+        if (
+          t === '重新连接' ||
+          t === '重新连接全部' ||
+          t === '重连全部' ||
+          t === '刷新' ||
+          t === 'Reconnect' ||
+          t === 'Reconnect all'
+        ) {
           btns[i].click();
           return true;
         }
@@ -840,22 +878,9 @@
     }
   }
 
-  function findMcpPanelHost() {
-    var headings = document.querySelectorAll('h2, h3, h4');
-    for (var i = 0; i < headings.length; i++) {
-      var text = (headings[i].textContent || '').trim();
-      if (text === 'MCP 服务器' || text === 'MCP Servers') {
-        var container = headings[i].parentElement;
-        if (container && !container.querySelector('[data-ol-rea-card]')) {
-          return { container: container, anchor: headings[i] };
-        }
-      }
-    }
-    return null;
-  }
-
   function tryMountCard() {
-    var target = findMcpPanelHost();
+    if (!isDesktopRuntime()) return;
+    var target = findMcpPanelHostIn(document);
     if (!target) return;
     var card = document.createElement('section');
     card.className = 'ol-rea-card';
@@ -877,6 +902,7 @@
   });
 
   function boot() {
+    if (!isDesktopRuntime()) return;
     refreshState();
     tryMountCard();
     if (typeof MutationObserver !== 'undefined' && document.body) {
