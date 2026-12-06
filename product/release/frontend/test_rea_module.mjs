@@ -211,3 +211,96 @@ test('loadStateOnly reads local JSON without spawning rea_probe_env on startup',
   assert.equal(st.enabled, false);
   assert.deepEqual(seen, ['rea_module_state']);
 });
+
+test('findBadgeHostIn places badge before .desk-git-chip in Desktop chat header', () => {
+  const chatHead = {};
+  const gitChip = { parentNode: chatHead };
+  const actions = { parentNode: chatHead };
+  chatHead.querySelector = (sel) => {
+    if (sel === '.desk-git-chip') return gitChip;
+    if (sel === '.assistant__actions') return actions;
+    return null;
+  };
+  const fakeDoc = {
+    documentElement: { getAttribute: (k) => (k === 'data-ui-mode' ? 'desktop' : null) },
+    body: { classList: { contains: () => false } },
+    querySelector: (sel) => (sel === '.panel.assistant > .panel__head--assistant' ? chatHead : null)
+  };
+  const res = rea.findBadgeHostIn(fakeDoc);
+  assert.equal(res.mode, 'topbar');
+  assert.equal(res.container, chatHead);
+  assert.equal(res.before, gitChip);
+});
+
+test('findBadgeHostIn falls back to .assistant__actions when no git chip, and .titlebar__actions on overlay/IDE', () => {
+  const chatHead = {};
+  const actions = { parentNode: chatHead };
+  chatHead.querySelector = (sel) => (sel === '.assistant__actions' ? actions : null);
+  const firstTitleAction = { id: 'panelBtn' };
+  const titleActions = { firstChild: firstTitleAction };
+
+  // Desktop without git chip -> right before .assistant__actions
+  const desktopNoGit = {
+    documentElement: { getAttribute: (k) => (k === 'data-ui-mode' ? 'desktop' : null) },
+    body: { classList: { contains: () => false } },
+    querySelector: (sel) => {
+      if (sel === '.panel.assistant > .panel__head--assistant') return chatHead;
+      if (sel === '.titlebar .titlebar__actions') return titleActions;
+      return null;
+    }
+  };
+  const r1 = rea.findBadgeHostIn(desktopNoGit);
+  assert.equal(r1.mode, 'topbar');
+  assert.equal(r1.container, chatHead);
+  assert.equal(r1.before, actions);
+
+  // Desktop with settings overlay -> moves into full-width .titlebar .titlebar__actions
+  const desktopOverlay = {
+    documentElement: { getAttribute: (k) => (k === 'data-ui-mode' ? 'desktop' : null) },
+    body: { classList: { contains: (c) => c === 'has-feature-panel' } },
+    querySelector: (sel) => {
+      if (sel === '.panel.assistant > .panel__head--assistant') return chatHead;
+      if (sel === '.titlebar .titlebar__actions') return titleActions;
+      return null;
+    }
+  };
+  const r2 = rea.findBadgeHostIn(desktopOverlay);
+  assert.equal(r2.mode, 'topbar');
+  assert.equal(r2.container, titleActions);
+  assert.equal(r2.before, firstTitleAction);
+
+  // IDE mode -> .titlebar .titlebar__actions
+  const ideDoc = {
+    documentElement: { getAttribute: (k) => (k === 'data-ui-mode' ? 'ide' : null) },
+    body: { classList: { contains: () => false } },
+    querySelector: (sel) => (sel === '.titlebar .titlebar__actions' ? titleActions : null)
+  };
+  const r3 = rea.findBadgeHostIn(ideDoc);
+  assert.equal(r3.mode, 'topbar');
+  assert.equal(r3.container, titleActions);
+  assert.equal(r3.before, firstTitleAction);
+
+  // Fallback when no topbar exists -> floating top-right on body
+  const bareBody = { classList: { contains: () => false } };
+  const bareDoc = {
+    documentElement: { getAttribute: () => null },
+    body: bareBody,
+    querySelector: () => null
+  };
+  const r4 = rea.findBadgeHostIn(bareDoc);
+  assert.equal(r4.mode, 'floating');
+  assert.equal(r4.container, bareBody);
+  assert.equal(r4.before, null);
+});
+
+test('buildBadgeButtonHtml renders pixel REA icon, 逆向 label, and status dot', () => {
+  assert.equal(rea.REA_BADGE_ICON_SRC, '/assets/rea-icon.png');
+  const closed = rea.buildBadgeButtonHtml(false);
+  assert.match(closed, /aria-expanded="false"/);
+  assert.match(closed, /class="ol-rea-badge__icon" src="\/assets\/rea-icon\.png" alt="REA"/);
+  assert.match(closed, /class="ol-rea-badge__label ol-rea-badge__extra">逆向<\/span>/);
+  assert.match(closed, /class="ol-rea-dot ol-rea-dot--on"/);
+
+  const open = rea.buildBadgeButtonHtml(true);
+  assert.match(open, /aria-expanded="true"/);
+});

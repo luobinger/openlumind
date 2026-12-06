@@ -605,43 +605,115 @@
 .ol-rea-dot--off { background: rgba(128, 128, 128, 0.5); }
 
 .ol-rea-badge-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  margin-left: 6px;
+  margin-right: 12px;
+  -webkit-app-region: no-drag;
+}
+
+.ol-rea-badge-wrap[data-ol-rea-badge-mode="floating"] {
   position: fixed;
+  top: 8px;
   right: 16px;
-  bottom: 14px;
+  margin-left: 0;
+  margin-right: 0;
   z-index: 9500;
 }
 
 .ol-rea-badge {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 4px 10px;
-  border-radius: 999px;
-  border: 1px solid rgba(34, 197, 94, 0.4);
-  background: var(--panel-solid, #1f1f23);
-  color: var(--text, #f4f4f5);
-  font-size: 12px;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22);
+  gap: 6px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 8px;
+  border: 0;
+  background: color-mix(in srgb, var(--text, #1f2328) 6%, transparent);
+  color: var(--text, #1f2328);
+  font: 400 12.5px/1 var(--font, -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif);
+  text-transform: none;
+  letter-spacing: normal;
+  white-space: nowrap;
   cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+  -webkit-app-region: no-drag;
+}
+
+:root[data-theme="dark"] .ol-rea-badge {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.ol-rea-badge:hover,
+.ol-rea-badge[aria-expanded="true"] {
+  background: var(--hover, color-mix(in srgb, var(--text, #1f2328) 10%, transparent));
+  color: var(--text, #1f2328);
+}
+
+:root[data-theme="dark"] .ol-rea-badge:hover,
+:root[data-theme="dark"] .ol-rea-badge[aria-expanded="true"] {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.ol-rea-badge__icon {
+  height: 13px;
+  width: auto;
+  display: block;
+  flex: none;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+.ol-rea-badge .ol-rea-dot {
+  width: 5px;
+  height: 5px;
+  margin-right: 0;
+  flex: none;
+  box-shadow: 0 0 0 1.5px rgba(34, 197, 94, 0.22);
+}
+
+.ol-rea-badge-wrap[data-ol-rea-badge-mode="floating"] .ol-rea-badge {
+  background: var(--popover-surface, var(--panel-solid, #1f1f23));
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.16);
+}
+
+@media (max-width: 960px) {
+  .ol-rea-badge-wrap[data-ol-rea-badge-mode="topbar"] .ol-rea-badge__extra {
+    display: none;
+  }
 }
 
 .ol-rea-badge-pop {
-  position: absolute;
-  right: 0;
-  bottom: 34px;
+  position: fixed;
+  z-index: 9500;
   width: 260px;
   padding: 10px 12px;
   border-radius: 10px;
-  border: 1px solid var(--line, rgba(128, 128, 128, 0.35));
-  background: var(--panel-solid, #1f1f23);
+  border: 1px solid var(--line-strong, var(--line, rgba(128, 128, 128, 0.35)));
+  background: var(--popover-surface, var(--panel-solid, #1f1f23));
   color: var(--text, #f4f4f5);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.24);
   font-size: 12px;
+  -webkit-app-region: no-drag;
 }
 
 .ol-rea-badge-pop__title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   font-weight: 600;
   margin-bottom: 4px;
+}
+
+.ol-rea-badge-pop__icon {
+  height: 12px;
+  width: auto;
+  display: block;
+  flex: none;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
 }
 
 .ol-rea-badge-pop__meta {
