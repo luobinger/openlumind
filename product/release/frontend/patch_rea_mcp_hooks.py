@@ -58,10 +58,26 @@ DISCOVER_HOOK_PREFIX = (
 )
 PATCHED_DISCOVER = DISCOVER_HOOK_PREFIX + ANCHOR_DISCOVER
 
+ANCHOR_FORCE_ASK = (
+    "let _0x37939b=_0x583d62[_0x41a47a(0x5e3c)]===_0x41a47a(0x22c9)"
+    "||_0x54e9c8===_0x41a47a(0x2f15)&&(BUn(_0x583d62)||_0x2a7985||_0x2e504d==='ask')"
+    "||_0x3dc3ae||_0x56562d==='ask',"
+)
+# OpenLumind 默认全局权限模式为 auto（_0x54e9c8 !== 'approve'），仅把 mcpAutoApprove 置 false
+# 只会跳过提前放行，最终仍会因 mode!=='approve' 被放行。这里对 rea 非自动放行工具强制置 mustAsk=true，
+# 使 REA 卡片的「高风险操作每次确认」在默认 auto 模式下依然生效；静态分析工具在前一步因 mcpAutoApprove=true 已放行。
+PATCHED_FORCE_ASK = (
+    "let _0x37939b=_0x583d62[_0x41a47a(0x5e3c)]===_0x41a47a(0x22c9)"
+    "||_0x54e9c8===_0x41a47a(0x2f15)&&(BUn(_0x583d62)||_0x2a7985||_0x2e504d==='ask')"
+    "||_0x3dc3ae||_0x56562d==='ask'"
+    "||!!(_0x583d62&&_0x583d62['type']==='mcp'&&_0x583d62['server']==='rea'&&!_0x583d62['mcpAutoApprove']),"
+)
+
 RULES = (
     ("annotation-gated-approve", ANCHOR_APPROVE, PATCHED_APPROVE),
     ("kqn-bypass-floor", ANCHOR_KQN, PATCHED_KQN),
     ("discover-tools-sync", ANCHOR_DISCOVER, PATCHED_DISCOVER),
+    ("rea-force-must-ask", ANCHOR_FORCE_ASK, PATCHED_FORCE_ASK),
 )
 
 
