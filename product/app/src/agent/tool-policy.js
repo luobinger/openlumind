@@ -236,6 +236,43 @@ function seed() {
     readOnlyBlockedVerb: "建 / 改定时任务",
     recoverableBlock: true,
   });
+  // 本地任务表：list/get 纯读，create/update 改应用内状态（不是工作区文件）。
+  // 只读模式挡写、放行读；不需要审批——任务表本来就是给用户看进度的轻量状态，
+  // 和 schedule 的定时任务不是一回事（后者会真的在将来触发动作）。
+  defineTool("task", {
+    readOnlyModeBlocked: (call) => !["list", "get"].includes(String(call?.op || "list").trim().toLowerCase()),
+    readOnlyBlockedVerb: "建 / 改任务",
+    recoverableBlock: true,
+  });
+  // .ipynb 也是一个工作区文件：替换/插入/删除 cell 会改磁盘，按文件写处理。
+  defineTool("notebook", { ...FILE_OP, readOnlyBlockedVerb: "改 notebook 的 cell" });
+  // 自定义工程师 / 工具启停：list 只读，其余动作改 ~/.openlumind/settings.json。
+  defineTool("agentcfg", {
+    readOnlyModeBlocked: (call) => String(call?.action || "list").trim().toLowerCase() !== "list",
+    readOnlyBlockedVerb: "改工程师 / 工具配置",
+    recoverableBlock: true,
+  });
+  // UI 测试流（test_flow）：list/show 纯读放行；save/baseline/remove/run/run_all 在只读模式挡住；
+  // run/run_all 会真实驱动桌面键鼠/命令，remove 会删盘上 flow 文件，三者都需要审批。
+  defineTool("testflow", {
+    needsApproval: (call) => {
+      const act = String(call?.action || "list").trim().toLowerCase();
+      return act === "run" || act === "run_all" || act === "remove";
+    },
+    readOnlyModeBlocked: (call) => {
+      const act = String(call?.action || "list").trim().toLowerCase();
+      return act !== "list" && act !== "show";
+    },
+    readOnlyBlockedVerb: "保存、删除或运行 UI 测试流",
+    recoverableBlock: true,
+  });
+  // 多阶段工作流编排（workflow）：本身只做编排协调，只读模式下允许执行；
+  // 内部若派发写角色 worker 或跑命令，各自由对应的审批与只读门把关。
+  defineTool("workflow", {
+    needsApproval: true,
+    readOnlyModeBlocked: false,
+    recoverableBlock: true,
+  });
   // copy 的 scope 字段是 `to`，不是 `path`。
   //
   // 它原来抄了 FILE_OP 里 write/edit 那一套的 `scopeField:"path"`——对那几个工具是对的，

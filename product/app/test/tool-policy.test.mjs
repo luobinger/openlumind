@@ -56,6 +56,8 @@ const sorted = (set) => [...set].sort();
 test("workspace-mutating set matches the pre-refactor literal exactly", () => {
   assert.deepEqual(sorted(workspaceMutatingTypes()), sorted(new Set([
     "write", "edit", "multiedit", "delete", "move", "mkdir", "copy", "format",
+    // .ipynb 也是工作区文件：改 cell 会改磁盘。
+    "notebook",
     "game_scaffold", "web_scaffold", "download", "download_asset", "genimage", "generate_3d",
     "generate_sound", "generate_music", "generate_voice", "auto_rig", "generate_motion",
     "generate_texture",
@@ -97,6 +99,7 @@ test("workspace-mutating set matches the pre-refactor literal exactly", () => {
 test("approval set matches the pre-refactor literal exactly", () => {
   assert.deepEqual(sorted(approvalTypes()), sorted(new Set([
     "write", "edit", "multiedit", "delete", "move", "mkdir", "copy", "format",
+    "notebook",
     "cmd", "termtask", "automation", "uiclick", "download", "db", "mcp",
     // 新增：remote。它把 backend 的读/写/删/建目录/改名/复制/搜索/跑命令**整体重定向**
     // 到模型指定的另一台机器（connect 还会把守护进程 token POST 过去），此前根本没进过
@@ -170,6 +173,8 @@ test("approval set matches the pre-refactor literal exactly", () => {
     // Plan / Explorer / Reviewer，模型照样能派子体改文件。和 subagent 是同一族的漏。
     "worker",
     "background_monitor",
+    "testflow",
+    "workflow",
   ])));
   // 逐次判定的细则：只有跑 shell 的那一种被挡，纯观察的六种照常放行。
   // 光断言它在集合里不够——把 needsApproval 写成恒 true 也能让上面那条绿，
@@ -188,6 +193,7 @@ test("approval set matches the pre-refactor literal exactly", () => {
 test("hooked set matches the pre-refactor literal exactly, including format's absence", () => {
   assert.deepEqual(sorted(hookedTypes()), sorted(new Set([
     "write", "edit", "multiedit", "cmd", "termtask", "delete", "move", "mkdir", "copy",
+    "notebook",
     // docker_compose_up 借用 EXEC（needsApproval + hooked）：它和 cmd 一样是把一串命令
     // 交给 shell，钩子该看得到它。另三个不是 shell 执行，不进这个集合。
     "docker_compose_up",
@@ -212,6 +218,9 @@ test("hooked set matches the pre-refactor literal exactly, including format's ab
 test("read-only-mode block matches the pre-refactor chain, plus the closed termtask gap", () => {
   assert.deepEqual(sorted(readOnlyBlockedTypes()), sorted(new Set([
     "write", "edit", "multiedit", "cmd", "delete", "move", "mkdir", "copy", "format",
+    "notebook",
+    "agentcfg",
+    "testflow",
     "uiclick", "mcp", "termtask",
     // 新增：remote(connect)。把整台机器的读写和命令切走，在只读模式里显然不是"只读"。
     // disconnect 不挡——那是**退回本机**，挡住反而把人锁在远端。
@@ -222,6 +231,8 @@ test("read-only-mode block matches the pre-refactor chain, plus the closed termt
     // add/remove 一律要用户点头，只读模式下同样挡住。
     "schedule",
     "createproject",
+    // 本地任务表：list/get 放行，create/update 改状态，只读模式挡写。
+    "task",
     // 新增：用户 HTTP 能力。和 mcp 一样是**逐次**判定（下面那条测试钉住细则），
     // 所以它出现在这个集合里只表示「默认挡住」，不表示一刀切。
     "userhttp",
@@ -304,6 +315,7 @@ test("用户声明的 HTTP 能力：GET 类在只读模式可用，写类照旧�
 test("file-mutation and file-edit families match their pre-refactor literals", () => {
   assert.deepEqual(sorted(fileMutationTypes()), sorted(new Set([
     "write", "edit", "multiedit", "delete", "move", "mkdir", "copy", "format",
+    "notebook",
   ])));
   assert.deepEqual(sorted(fileEditTypes()), sorted(new Set([
     "write", "edit", "multiedit", "format",
@@ -512,6 +524,9 @@ const NO_APPROVAL_TODAY = new Set([
   "list", "liveenvironment", "localdiscovery", "logs", "lsp", "mdn_search",
   "openalex_search", "openapi_parser", "package_search", "package_source",
   "performance_profile", "plan", "preview", "probeenv", "pubchem_search", "pubmed_search",
+  // 本地状态 / UI 输出：不写工作区文件，不联网。notebook 是唯一的例外，
+  // 它按文件写登记在 tool-policy.js 里。
+  "planmode", "session", "skillsuggest", "goal", "visualize", "userfile", "findings", "wrapup", "chapter", "notify",
   "read", "readscreen", "realtime_news_feed", "recall", "screenshot", "search",
   "search_game_assets", "search_tools", "semsearch", "skill",
   // load_guide：客户端只回一句「已附上」，指南正文由网关按对话内容贴上；不落盘不联网。
@@ -776,4 +791,23 @@ test("remote 切换主机要过审批门，查询不打扰", () => {
   assert.equal(blockedInReadOnlyMode("remote", { type: "remote", op: "disconnect" }), false);
   assert.equal(blockedInReadOnlyMode("remote", { type: "remote", op: "status" }), false);
   assert.match(String(toolPolicy("remote").readOnlyBlockedVerb || ""), /另一台机器/);
+});
+
+test("test_flow：list/show 只读放行，写与运行受只读拦截，run/run_all/remove 需审批", () => {
+  for (const act of ["list", "show"]) {
+    assert.equal(blockedInReadOnlyMode("testflow", { action: act }), false, `${act} 只读不该挡`);
+    assert.equal(needsApprovalFor("testflow", { action: act }), false, `${act} 只读不该弹框`);
+  }
+  for (const act of ["save", "baseline"]) {
+    assert.equal(blockedInReadOnlyMode("testflow", { action: act }), true, `${act} 写文件，只读模式必须挡`);
+  }
+  for (const act of ["run", "run_all", "remove"]) {
+    assert.equal(blockedInReadOnlyMode("testflow", { action: act }), true, `${act} 有副作用，只读模式必须挡`);
+    assert.equal(needsApprovalFor("testflow", { action: act }), true, `${act} 必须过审批门`);
+  }
+});
+
+test("workflow：只读模式允许启动编排，但必须经过审批门", () => {
+  assert.equal(blockedInReadOnlyMode("workflow", {}), false, "workflow 本身在只读模式允许运行（由内部 delegate/run 各自把关）");
+  assert.equal(needsApprovalFor("workflow", {}), true, "workflow 必须经过审批门列出子代理与命令清单");
 });

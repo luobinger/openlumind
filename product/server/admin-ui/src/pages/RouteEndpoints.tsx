@@ -1392,7 +1392,7 @@ export function RouteEndpoints() {
                 <p className="mt-1 text-xs text-muted-foreground">
                   下面的价格框按这个币种读写。<b>存进库的永远是美元</b>——选人民币时按后台
                   设置里的汇率（此刻 1 美元 ≈ ¥{(routeOf(draft.route_id)?.cny_per_usd ?? 0).toFixed(2)}）
-                  在保存那一刻折一次，之后这条线路的价就是一个定数，以后改汇率不会改动它。
+                  在保存那一刻换算一次，之后这条线路的价就是一个定数，以后改汇率不会改动它。
                 </p>
               </div>
               <div className="grid gap-4 sm:grid-cols-3">

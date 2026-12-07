@@ -25,7 +25,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64U;
 use base64::Engine;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 use zeroize::Zeroizing;
 
 const PREFIX: &str = "lc1:";
@@ -34,6 +34,13 @@ const CONVERSATION_DB_FILENAMES: &[&str] = &["conversations.sqlite3", "conversat
 
 static KEY: OnceLock<Zeroizing<[u8; 32]>> = OnceLock::new();
 static KEY_LOST: AtomicBool = AtomicBool::new(false);
+static INIT_ERROR: Mutex<Option<String>> = Mutex::new(None);
+
+fn set_init_error(err: Option<String>) {
+    if let Ok(mut guard) = INIT_ERROR.lock() {
+        *guard = err;
+    }
+}
 
 /// Return true if an existing conversation database file is present in `app_data_dir`.
 /// Checks the current `conversations.sqlite3` (used by `conversation_store.rs`) as well
@@ -47,16 +54,29 @@ fn has_existing_conversation_db(app_data_dir: &std::path::Path) -> bool {
 pub fn init(app_data_dir: &std::path::Path) -> Result<(), String> {
     let key_path = app_data_dir.join("lck.bin");
     let key = if key_path.exists() {
-        load_key(&key_path)?
+        match load_key(&key_path) {
+            Ok(k) => k,
+            Err(e) => {
+                set_init_error(Some(e.clone()));
+                return Err(e);
+            }
+        }
     } else {
         // If an encrypted conversations DB already existed while lck.bin is missing,
         // flag key loss so the UI can warn the user instead of silently failing to decrypt.
         if has_existing_conversation_db(app_data_dir) {
             KEY_LOST.store(true, Ordering::Relaxed);
         }
-        generate_and_store_key(&key_path)?
+        match generate_and_store_key(&key_path) {
+            Ok(k) => k,
+            Err(e) => {
+                set_init_error(Some(e.clone()));
+                return Err(e);
+            }
+        }
     };
     let _ = KEY.set(key);
+    set_init_error(None);
     Ok(())
 }
 
@@ -64,6 +84,17 @@ pub fn init(app_data_dir: &std::path::Path) -> Result<(), String> {
 #[tauri::command]
 pub fn local_crypto_key_lost() -> bool {
     KEY_LOST.load(Ordering::Relaxed)
+}
+
+/// Report startup initialization error if `local_crypto::init` failed.
+#[tauri::command]
+pub fn local_crypto_init_error() -> Option<String> {
+    INIT_ERROR.lock().ok().and_then(|g| g.clone())
+}
+
+#[cfg(test)]
+pub(crate) fn ensure_test_key() {
+    let _ = KEY.set(Zeroizing::new([0x77u8; 32]));
 }
 
 pub fn enabled() -> bool {
@@ -171,6 +202,8 @@ pub fn open(stored: &str, table: &str) -> Result<String, String> {
 mod tests {
     use super::*;
 
+    static INIT_TEST_LOCK: Mutex<()> = Mutex::new(());
+
     fn set_test_key() {
         let _ = KEY.set(Zeroizing::new([0x77u8; 32]));
     }
@@ -244,12 +277,34 @@ mod tests {
         assert!(has_existing_conversation_db(&legacy_dir));
 
         // End-to-end check on init() with missing lck.bin + existing conversations.sqlite3
+        let _guard = INIT_TEST_LOCK.lock().unwrap();
         KEY_LOST.store(false, Ordering::Relaxed);
         init(&sqlite3_dir).unwrap();
         assert!(local_crypto_key_lost(), "missing lck.bin alongside conversations.sqlite3 must set KEY_LOST");
         assert!(sqlite3_dir.join("lck.bin").exists());
+        assert!(local_crypto_init_error().is_none());
         KEY_LOST.store(false, Ordering::Relaxed);
 
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn corrupt_key_file_records_init_error_and_valid_init_clears_it() {
+        let _guard = INIT_TEST_LOCK.lock().unwrap();
+        let dir = std::env::temp_dir().join(format!("lck-corrupt-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("lck.bin"), b"bad").unwrap();
+
+        let err = init(&dir).unwrap_err();
+        assert!(err.contains("32"), "unexpected error: {err}");
+        assert_eq!(local_crypto_init_error().as_deref(), Some(err.as_str()));
+
+        // Recovering with a clean key dir clears the recorded init error.
+        let ok_dir = dir.join("ok");
+        std::fs::create_dir_all(&ok_dir).unwrap();
+        init(&ok_dir).unwrap();
+        assert!(local_crypto_init_error().is_none());
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

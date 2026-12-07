@@ -87,6 +87,15 @@ def test_missing_model_store_tag_fails_check():
         assert "published model store must load once before bootstrap" in result.stderr
 
 
+def test_stale_provenance_marker_fails_check():
+    dist = _copy_dist()
+    prov = os.path.join(dist, ".openlumind-extracted")
+    open(prov, "w", encoding="ascii").write("0" * 64 + "  frontend-baseline.zip\n")
+    r = _run("--check", dist=dist)
+    assert r.returncode != 0, "prepared check accepted a dist with mismatched snapshot provenance"
+    assert "provenance mismatch" in r.stderr
+
+
 def test_broken_bootstrap_syntax_fails_check():
     """The 2026-11-30 incident: a parse error silently disabled the whole script."""
     dist = _copy_dist()

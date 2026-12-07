@@ -96,13 +96,26 @@ def materialize(destination):
             raise
 
 
+def verify(destination):
+    """Verify the baseline archive matches its SHA-256 and destination carries its provenance marker."""
+    expected = CHECKSUM.read_text(encoding="ascii")
+    if expected.split() != [digest(ARCHIVE), ARCHIVE.name]:
+        raise ValueError("OpenLumind frontend snapshot SHA-256 mismatch")
+    marker = destination / PROVENANCE
+    if not marker.is_file() or marker.is_symlink():
+        raise ValueError(f"missing provenance marker {marker} (run prepare_dist.sh without --check)")
+    if marker.read_text(encoding="ascii") != expected:
+        raise ValueError(f"dist provenance mismatch in {marker} (dist came from a different snapshot)")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=("freeze", "materialize"))
+    parser.add_argument("operation", choices=("freeze", "materialize", "verify"))
     parser.add_argument("directory", type=Path)
     args = parser.parse_args()
     try:
-        (freeze if args.operation == "freeze" else materialize)(args.directory)
+        ops = {"freeze": freeze, "materialize": materialize, "verify": verify}
+        ops[args.operation](args.directory)
     except (ValueError, OSError, zipfile.BadZipFile) as error:
         parser.exit(1, f"frontend snapshot: {error}\n")
 

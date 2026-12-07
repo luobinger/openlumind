@@ -107,6 +107,66 @@ PATCHED_TERM_OPEN = (
     "'coalesceMs':jvt()||null,'sandbox':_0x213984['sandbox']??null,'onEvent':_0xcad1e9}"
 )
 
+ANCHOR_PTY_SANDBOX_EVENT = (
+    ":_0x288d9f[_0x1666cf(0x5625)]==='exit'&&(_0x48e939[_0x1666cf(0x63ed)]=Date['now']()"
+)
+PATCHED_PTY_SANDBOX_EVENT = (
+    ":_0x288d9f[_0x1666cf(0x5625)]==='sandbox'?("
+    "_0x48e939['sandbox']=_0x288d9f['sandbox']||'none',"
+    "_0x48e939['sandboxRequested']=!!_0x288d9f['requested'],"
+    "_0x48e939['sandboxBroken']=!!_0x288d9f['sandboxBroken'],"
+    "((_0x48e939['sandboxBroken']||(_0x48e939['sandboxRequested']&&_0x48e939['sandbox']==='none'))&&("
+    "u9(),"
+    "!globalThis.__olPtySandboxWarned&&(globalThis.__olPtySandboxWarned=true,"
+    "$(_0x48e939['sandboxBroken']?'⚠️ 终端沙箱启动异常，未能受沙箱保护':'⚠️ 当前环境终端沙箱不可用，命令将在无沙箱下运行',{'duration':6000})))))"
+    ":_0x288d9f[_0x1666cf(0x5625)]==='exit'&&(_0x48e939[_0x1666cf(0x63ed)]=Date['now']()"
+)
+
+ANCHOR_P9_SANDBOX_OPT = (
+    "'meta':_0x195c51[_0x11d290(0x5df4)]?fgn(_0x195c51[_0x11d290(0x5df4)]):null,"
+    "'shell':_0x195c51['shell']||void(-0x7*0x44d+0x62*0x57+-0x333),"
+)
+PATCHED_P9_SANDBOX_OPT = (
+    "'meta':_0x195c51[_0x11d290(0x5df4)]?fgn(_0x195c51[_0x11d290(0x5df4)]):null,"
+    "'sandbox':_0x195c51['sandbox']??null,"
+    "'shell':_0x195c51['shell']||void(-0x7*0x44d+0x62*0x57+-0x333),"
+)
+
+ANCHOR_TASK_TERM_SANDBOX = (
+    "let _0x1cf681=await p9(_0x2c33c4,_0x38849b,{'shell':_0x47d195,'meta':{'agentCreated':!(-0x116a+-0x1bbc+0x2d26),'taskCommand':_0x55ff31},"
+)
+PATCHED_TASK_TERM_SANDBOX = (
+    "let _0x1cf681=await p9(_0x2c33c4,_0x38849b,{'sandbox':true,'shell':_0x47d195,'meta':{'agentCreated':!(-0x116a+-0x1bbc+0x2d26),'taskCommand':_0x55ff31},"
+)
+
+ANCHOR_TERM_TAB_LABEL = (
+    "_0x1b3709[_0x14a79c(0x3309)](_0x14a79c(0x5623))[_0x14a79c(0x217)]=_0x344319[_0x14a79c(0x56d3)],"
+)
+PATCHED_TERM_TAB_LABEL = (
+    "_0x1b3709[_0x14a79c(0x3309)](_0x14a79c(0x5623))[_0x14a79c(0x217)]=_0x344319[_0x14a79c(0x56d3)]"
+    "+(_0x344319['sandboxBroken']?' [沙箱异常]':(_0x344319['sandboxRequested']&&_0x344319['sandbox']==='none'?' [无沙箱]':'')),"
+)
+
+ANCHOR_TERMTASK_RESULT = (
+    "{'type':'termtask','path':_0x34c487,'command':_0x5b636b,"
+    "'cwd':_0x1b0056[_0x28180c(0x70c0)]['cwd']||_0x30fb45||'',"
+    "'devServerUrl':_0x4bec3d,'running':!_0x1ce49a,'completed':_0x1ce49a,"
+    "'exitCode':_0x1ce49a?PO(_0x1b0056[_0x28180c(0x70c0)]['exitCode']):null,"
+    "'stdout':_0x18ea89,'stderr':'','content':_0x534035+"
+)
+PATCHED_TERMTASK_RESULT = (
+    "{'type':'termtask','path':_0x34c487,'command':_0x5b636b,"
+    "'cwd':_0x1b0056[_0x28180c(0x70c0)]['cwd']||_0x30fb45||'',"
+    "'sandbox':_0x1b0056['entry']?.['sandbox']||'none',"
+    "'sandboxBroken':_0x1b0056['entry']?.['sandboxBroken']===true,"
+    "'devServerUrl':_0x4bec3d,'running':!_0x1ce49a,'completed':_0x1ce49a,"
+    "'exitCode':_0x1ce49a?PO(_0x1b0056[_0x28180c(0x70c0)]['exitCode']):null,"
+    "'stdout':_0x18ea89,'stderr':'','content':"
+    "(_0x1b0056['entry']?.['sandboxBroken']?'[SANDBOX_BROKEN] 终端沙箱初始化异常，命令未能受沙箱保护。\\n':"
+    "(_0x1b0056['entry']?.['sandboxRequested']&&(_0x1b0056['entry']?.['sandbox']||'none')==='none'?"
+    "'[SANDBOX_NONE] 当前环境沙箱不可用，该终端在无沙箱保护下运行。\\n':''))+_0x534035+"
+)
+
 RULES = (
     ("external-data-fail-closed", ANCHOR_FZN, PATCHED_FZN),
     ("sandbox-escape-default-off", ANCHOR_F0, PATCHED_F0),
@@ -117,6 +177,11 @@ RULES = (
     ("sandbox-none-or-broken-warn", ANCHOR_SANDBOX_WARN, PATCHED_SANDBOX_WARN),
     ("sandbox-broken-model-msg", ANCHOR_SANDBOX_BROKEN_MSG, PATCHED_SANDBOX_BROKEN_MSG),
     ("term-open-sandbox-param", ANCHOR_TERM_OPEN, PATCHED_TERM_OPEN),
+    ("pty-sandbox-event", ANCHOR_PTY_SANDBOX_EVENT, PATCHED_PTY_SANDBOX_EVENT),
+    ("pty-p9-sandbox-opt", ANCHOR_P9_SANDBOX_OPT, PATCHED_P9_SANDBOX_OPT),
+    ("pty-task-sandbox-true", ANCHOR_TASK_TERM_SANDBOX, PATCHED_TASK_TERM_SANDBOX),
+    ("pty-tab-sandbox-label", ANCHOR_TERM_TAB_LABEL, PATCHED_TERM_TAB_LABEL),
+    ("pty-termtask-sandbox-result", ANCHOR_TERMTASK_RESULT, PATCHED_TERMTASK_RESULT),
 )
 
 

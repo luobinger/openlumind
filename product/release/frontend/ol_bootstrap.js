@@ -41,6 +41,28 @@
       }
       Promise.resolve(listening).catch(function () { runtimeError({ payload: '本地大脑状态通知注册失败' }); });
     } catch (e) { runtimeError({ payload: '本地大脑状态通知注册失败' }); }
+
+    var cryptoErrorShown = false;
+    function cryptoInitError(msg) {
+      if (cryptoErrorShown || !msg) return;
+      cryptoErrorShown = true;
+      window.alert('⚠️ 会话加密初始化失败，当前已禁止明文写入新会话：' + String(msg) + '\n\n请检查应用数据目录权限或密钥文件 lck.bin。');
+    }
+    try {
+      var ti2 = window.__TAURI_INTERNALS__;
+      if (events && typeof events.listen === 'function') {
+        events.listen('local-crypto-init-failed', function (ev) { cryptoInitError(ev && ev.payload); });
+      } else if (ti2 && typeof ti2.transformCallback === 'function') {
+        ti2.invoke('plugin:event|listen', {
+          event: 'local-crypto-init-failed', target: { kind: 'Any' },
+          handler: ti2.transformCallback(function (ev) { cryptoInitError(ev && ev.payload); })
+        });
+      }
+      var inv = (ti2 && ti2.invoke) || window.__TAURI_INVOKE__ || (window.__TAURI__ && window.__TAURI__.invoke);
+      if (typeof inv === 'function') {
+        Promise.resolve(inv('local_crypto_init_error')).then(function (err) { if (err) cryptoInitError(err); }).catch(function () {});
+      }
+    } catch (e) {}
   }
   function parsed(url) { try { return new URL(url, window.location.href); } catch (e) { return null; } }
   function local(url) { var u = parsed(url); return !!u && u.origin === LOCAL; }
@@ -161,6 +183,9 @@
         init.headers = authHeaders(init.headers || (input && input.headers), isLocal);
         // A gateway redirect must not carry the runtime credential to a remote host.
         if (isLocal) init.redirect = 'error';
+        else if (typeof init.body === 'string' && TOKEN && init.body.indexOf(TOKEN) >= 0) {
+          return Promise.reject(new Error('禁止将本机运行时凭据发送至外部地址'));
+        }
       }
       // The 0.14.31 frontend retries /api/ide-prompts and shows a toast when the
       // retry throws. The local gateway always has the full catalog; never let
@@ -356,6 +381,9 @@
             var h = authHeaders(args.headers, isLocal), headers = {};
             h.forEach(function (value, key) { headers[key] = value; });
             args.headers = headers;
+            if (!isLocal && typeof args.body === 'string' && TOKEN && args.body.indexOf(TOKEN) >= 0) {
+              return Promise.reject(new Error('禁止将本机运行时凭据发送至外部地址'));
+            }
           }
           if (isLocal && parsed(args.url).pathname === '/api/ide-prompts') fallback = fetchLocalPrompts;
           if (isLocal && parsed(args.url).pathname === '/api/me') fallback = fetchLocalMe;

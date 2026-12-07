@@ -21,10 +21,19 @@ DOMAIN_MAX_HITS = 4
 MIN_SCORE = 3.0
 
 # 自动注入（block_for 未指定 domain 时）要排除的「非通用工程参考」语料：
-# michael-design 有专属设计通道；mrdayone 是产品手册、office-* 是模板目录，
-# 只该在 knowledge_search 显式指定 domain（或语义命中 domain:*）时返回，
-# 不能每个编码回合都往系统提示里塞产品说明书/模板清单。
-GENERAL_EXCLUDE = frozenset({"michael-design", "mrdayone", "office-excel", "office-ppt", "office-word"})
+# michael-design 有专属设计通道；mrdayone 是产品手册、office-* 是模板目录；
+# penetration-testing / reverse-engineering 偏攻击视角（与 server/src/knowledge.rs
+# AUTO_EXCLUDED_DOMAINS 对齐），只在 knowledge_search 显式指定 domain（或语义命中
+# domain:*）时返回，避免每个通用编码回合误召回无关或攻击视角片段。
+GENERAL_EXCLUDE = frozenset({
+    "michael-design",
+    "mrdayone",
+    "office-excel",
+    "office-ppt",
+    "office-word",
+    "penetration-testing",
+    "reverse-engineering",
+})
 
 
 def _is_excluded(dom: str, exclude) -> bool:

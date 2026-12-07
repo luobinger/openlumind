@@ -73,7 +73,7 @@ TOOL_BY_NAME_01431 = _load_tools_map(_SERVER_PROMPTS / "tools_01431.json")
 TOOL_LOOKUP_V3 = {**TOOL_BY_NAME_V3, **TOOL_BY_NAME_01431}
 _CHAT_ALLOW_V3 = {"web_search","web_fetch","knowledge_search","wiki_search","arxiv_search","crossref_search",
   "openalex_search","pubmed_search","pubchem_search","clinical_trials_search","steam_search","local_discovery",
-  "live_environment","ask_user","lookup","search_tools"}
+  "live_environment","ask_user","lookup","live","search_tools"}
 _RO_DENY_V3 = {"write_file","edit_file","multi_edit","delete_path","move_path","run_worker","create_dir","copy_path",
   "format_file","run_cmd","run_in_terminal","deploy_site","git_commit","git_branch","git_push","git_clone","git_pull",
   "git_stash","git_stash_pop","gh_pr_create","gh_pr_reply","generate_wiki","game_scaffold","web_scaffold",
@@ -919,19 +919,19 @@ def prepare_anthropic(body, headers):
 # `subagent_system`, `worker_system`, the mode names), the rest keep the
 # admin/debug view complete.
 IDE_PROMPT_NAMES = [
-    "system_invariants","agent_core","memory","truth_core","answer_core",
+    "system_invariants","agent_core","reader_state","memory","truth_core","answer_core",
     "engineering_core","writing","debugging","scaffold_commands","capture",
-    "defect_hunting","collaboration_decide","collaboration_dispatch","research_core",
+    "defect_hunting","collaboration_decide","collaboration_dispatch","research_core","research_isolation",
     "truth_sources","research_medicine","research_games","research_local","research_realtime",
     "research_finance","agent_automation","git_guide","design_core","design_tokens",
     "design_implementation","design_components","design_scaffold","design_content",
     "design_data","design_engineering","design_motion","design_restyle","design_verification",
-    "reasoning","no_flattery","voice","answer_professional",
+    "reasoning","no_flattery","voice","answer_professional","images","rule_leverage",
     "chat","plan","explorer","reviewer","tool_batching",
     "subagent_system","worker_system","research_prompt","design_research_prompt",
     "next_action","compact","edit_rewrite","edit_transform",
 ]
-_AGENT_PROMPT_KEYS = ["system_invariants","agent_core","memory","truth_core","answer_core","engineering_core","reasoning"]
+_AGENT_PROMPT_KEYS = ["system_invariants","agent_core","reader_state","memory","truth_core","answer_core","engineering_core","reasoning"]
 
 def ide_prompts_map():
     """Prompt bodies for `/api/ide-prompts`.

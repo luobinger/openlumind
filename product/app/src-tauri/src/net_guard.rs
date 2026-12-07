@@ -215,6 +215,27 @@ pub fn validate_blocking(raw_url: &str, policy: EgressPolicy) -> Result<Validate
     })
 }
 
+/// Bounded-timeout synchronous URL validation (for UI callbacks like WebView `on_navigation`).
+pub fn validate_blocking_timeout(
+    raw_url: &str,
+    policy: EgressPolicy,
+    timeout: Duration,
+) -> Result<ValidatedTarget, String> {
+    validate_with_resolver(raw_url, policy, |host, port| {
+        let host_owned = host.to_string();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let res = (host_owned.as_str(), port)
+                .to_socket_addrs()
+                .map(|iter| iter.collect::<Vec<_>>())
+                .map_err(|e| format!("DNS 解析失败: {e}"));
+            let _ = tx.send(res);
+        });
+        rx.recv_timeout(timeout)
+            .map_err(|_| format!("DNS 解析超时（{} ms）", timeout.as_millis()))?
+    })
+}
+
 /// Construct a blocking `reqwest::blocking::Client` pinned to `target.addrs` with redirects
 /// disabled and `.no_proxy()`.
 pub fn build_pinned_blocking_client(

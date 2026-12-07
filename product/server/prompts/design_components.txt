@@ -15,4 +15,4 @@ Retrieve first: `knowledge_search(domain="michael-design")` carries per-control 
 
 ## Icons and labels
 
-Map "business concept → object/action/state → icon name" first, then take the icon from the project's set (or `iconify_search`) at one consistent style and weight; the default branch may use Lucide. Semantics must match (AI = Bot/Cpu, security = ShieldCheck, analytics = Chart); Sparkles/Wand mean actual sparkle or magic only. No bitmaps, emoji or ad-hoc hand-written SVG in buttons and toolbars. An icon-only control needs an `aria-label` naming the action and its object; never encode meaning in colour alone.
+Map "business concept → object/action/state → icon name" first, then take the icon from the project's set (or `lookup` with `source="iconify"`) at one consistent style and weight; the default branch may use Lucide. Semantics must match (AI = Bot/Cpu, security = ShieldCheck, analytics = Chart); Sparkles/Wand mean actual sparkle or magic only. No bitmaps, emoji or ad-hoc hand-written SVG in buttons and toolbars. An icon-only control needs an `aria-label` naming the action and its object; never encode meaning in colour alone.

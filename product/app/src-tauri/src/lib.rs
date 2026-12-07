@@ -304,10 +304,11 @@ pub fn run() {
             ai::start_gateway_transport_warmup();
 
             {
-                use tauri::Manager;
+                use tauri::{Emitter, Manager};
                 if let Ok(data_dir) = app.path().app_data_dir() {
                     if let Err(e) = local_crypto::init(&data_dir) {
-                        eprintln!("local_crypto init failed (conversations will be stored unencrypted): {e}");
+                        eprintln!("local_crypto init failed (encrypted conversation writes disabled): {e}");
+                        let _ = app.emit("local-crypto-init-failed", e);
                     }
                 }
             }
@@ -441,6 +442,8 @@ pub fn run() {
             git::git_branches,
             git::git_checkout,
             git::git_pull,
+            git::git_merge_branch,
+            git::git_merge_abort,
             git::git_conflicts,
             git::git_merge_versions,
             git::git_resolve_conflict,
@@ -780,6 +783,7 @@ pub fn run() {
             files::local_port_in_use,
             // 0.14.31 client parity: Crypto / Confidential / LSP / System / Deep-link
             local_crypto::local_crypto_key_lost,
+            local_crypto::local_crypto_init_error,
             confidential::confidential_set_mode,
             confidential::confidential_set_company_hosts,
             confidential::confidential_verify,

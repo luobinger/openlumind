@@ -15156,10 +15156,10 @@ mod route_pick_tests {
         );
 
         // 客户端两条发送路都要带上这个头，少一条就有一半场景还是老样子。
-        let js = include_str!("../../ide/src/main.js");
+        let js = include_str!("../../app/src/main.js");
         assert!(js.contains("_h[\"x-ide-route\"] = _routeId"), "网页端那条路没带");
         assert!(js.contains("config.ideRouteId = rid"), "桌面端那条路没带");
-        let tauri = include_str!("../../ide/src-tauri/src/ai.rs");
+        let tauri = include_str!("../../app/src-tauri/src/ai.rs");
         assert!(
             tauri.contains("pub ide_route_id: Option<String>")
                 && tauri.contains("rb.header(\"x-ide-route\", rid)"),
@@ -22321,7 +22321,8 @@ mod cache_price_tests {
     fn explicit_cache_prices_used() {
         seed();
         // Anthropic shape: 1000 plain input + 2000 cache_read + 500 cache_create + 300 output
-        let u = json!({"input_tokens":1000,"output_tokens":300,"cache_read_input_tokens":2000,"cache_creation_input_tokens":500});
+        // （Anthropic 的 input_tokens 含 cache_creation_input_tokens，所以总 input_tokens = 1000 + 500 = 1500）
+        let u = json!({"input_tokens":1500,"output_tokens":300,"cache_read_input_tokens":2000,"cache_creation_input_tokens":500});
         // off_in=5, off_out=25 (official claude). explicit read=0.5, create=6.5. rate=1.
         // usd = (1000*5 + 2000*0.5 + 500*6.5 + 300*25)/1e6 = (5000+1000+3250+7500)/1e6 = 16750/1e6
         // cents = 16750/1e6 *100 *1 = 1.675 → round 2
@@ -22747,11 +22748,16 @@ mod michael_compression_wiring_tests {
             next.iter().any(|m| m["content"].as_str().is_some_and(|t| t.contains("第 9 步查到的"))),
             "检索块被挪没了",
         );
-        // 最后一条仍是原来那条：多家上游把「最后一条」当本轮请求做门控。
-        assert_eq!(
-            next.last().unwrap()["content"],
-            prev.last().map(|_| json!("第 8 步的工具结果，很长的一段内容")).unwrap(),
-            "最后一条被检索块顶掉了",
+        // 末尾保留最后一条真实消息紧接在逐字尾部末尾；检索块作为 role=system 落在最末尾，不破坏前序缓存。
+        assert!(
+            next.len() >= 2 && next[next.len() - 2]["content"] == json!("第 8 步的工具结果，很长的一段内容"),
+            "逐字尾部最后一条缺失或错位"
+        );
+        let last = next.last().unwrap();
+        assert_eq!(last["role"], "system", "检索块应以 system 落在最末尾，避免遮盖最后一条 user 门控");
+        assert!(
+            last["content"].as_str().is_some_and(|t| t.contains("第 9 步查到的")),
+            "末尾不是最新检索块"
         );
     }
 
@@ -22868,8 +22874,8 @@ mod michael_compression_wiring_tests {
             .as_str()
             .unwrap()
             .contains("认证模块曾修改"));
-        assert_eq!(messages[3]["content"], evidence);
-        assert_eq!(messages[4]["content"], "当前问题");
+        assert_eq!(messages[3]["content"], "当前问题");
+        assert_eq!(messages[4]["content"], evidence);
     }
 
     #[test]

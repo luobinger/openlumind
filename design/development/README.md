@@ -1,6 +1,6 @@
-# OpenLumind 开发文档集（v1.0.0 基线）
+# OpenLumind 开发文档集（v1.2.0 基线）
 
-> 当前产品是 `~/Applications/OpenLumind.app`，版本 `1.0.0`。v1.0.0 基线是完整对齐 0.14.31、复刻完成度约 90% 的版本（界面与图2一致），前端由固定快照经 `prepare_dist.sh` 生成；极简 `source-release` 不进正式包。01–09 是各主题的设计与沿革，历史描述与 [10](10_OpenLumind_1.0.md) 或实际脚本冲突时，以 10、实际脚本和 [构建与运行状态](../status/构建与运行状态.md) 为准。旧逆向证据仅作外部归档，不作为构建/运行/开发输入。
+> 当前产品是 `~/Applications/OpenLumind.app`，基线版本 `1.2.0`（在完整对齐 0.14.31 的 v1.1.0 基础上合入调研前置行为双层驱动与可选 REA 取证模块；实时已装包 SHA 与工具/测试计数见 [current.json](../status/current.json) 与 [HANDOFF.md](../status/HANDOFF.md)，当前随包网关下发聚合工具 `tools: 87`，`tools_legacy_v3: 144`、`tools_v2: 142`）。前端由固定快照经 `prepare_dist.sh` 生成；极简 `source-release` 不进正式包。01–09 是各主题的设计与沿革，历史描述与 [10](10_OpenLumind_1.0.md) 或实际脚本冲突时，以 `current.json`、实际脚本和 [构建与运行状态](../status/构建与运行状态.md) 为准。旧逆向证据仅作外部归档，不作为构建/运行/开发输入。
 
 ## 阅读顺序
 
@@ -15,13 +15,17 @@
 8. [08_安全边界与凭据](08_安全边界与凭据.md)：MSE、lc1、密钥、脱敏与同用户边界。
 9. [09_补丁迁移与开发路线](09_补丁迁移与开发路线.md)：历史补丁迁移路线，已完成，仅作沿革。
 10. [10_OpenLumind_1.0](10_OpenLumind_1.0.md)：1.0 范围、基线与五步完成情况。
+11. [11_与MrDayOne的差距与对齐清单](11_与MrDayOne的差距与对齐清单.md)：按模块的差距盘点、状态分类与排序。
+12. [12_工具逐个调用结果与test_flow_workflow搭建方案](12_工具逐个调用结果与test_flow_workflow搭建方案.md)：87 工具实测分布、剩余项结论，以及 `test_flow` / `workflow` 的完整搭建方案。
+13. [13_提示词结构对照与完善清单](13_提示词结构对照与完善清单.md)：提示词图的结构级对照、缺口与本次补齐的四块（读人、图像、记忆类型、表扬边界）。
+14. [14_交给执行Agent的完整工单](14_交给执行Agent的完整工单.md)：自包含的执行说明书，汇总工具与提示词的已完成项、未完成工单、验收命令和交接格式。
 
 > 历史早期提案（含原 `11_开发期快速迭代_提案.md`）、旧架构草稿与过时会话日志均已迁至 [design/archive/](../archive/README.md)，不再作为现行开发输入。
 
 ## 总原则
 
 - **当前包优先**：要打开的是 `~/Applications/OpenLumind.app`。新行为写进源码树（`src-tauri`、`local_brain_gateway`、`server` 与固定快照的维护模块），不写进运行环境副本；极简 `source-release` 候选不进正式包。
-- **独立开发**：以 OpenLumind 功能合同和回归用例定取舍，不对照上游；日常开发不读归档，但正式前端来自固定的 v1.0.0 基线快照。
+- **独立开发**：以 OpenLumind 功能合同和回归用例定取舍，不对照上游；日常开发不读归档，正式前端来自固定的基线快照并经补丁接入维护模块。
 - **模型走网关注册表**：正式完整前端的模型由网关代发（原 workbuddy 模型，密钥存 0600 文件保险库）；极简 `source-release` 的「窗口内填地址直连」不适用于正式包。搜索和网页访问由客户端出公网。
 - **网关仍是本地服务**：提供知识、工具、模型注册表和本机能力；随包启动与回收，占 8787。
 - **退出码就是结论**：没跑过的验证不能写成通过；守卫做变异验证；文档数字来自实测。
@@ -29,7 +33,7 @@
 
 ## 当前关键事实
 
-- 版本 `1.0.0`；标识 `ai.openlumind`；签名 `Lumind Local Signing`；安装路径 `~/Applications/OpenLumind.app`。
+- 版本 `1.2.0`（实时 SHA/测试数见 [current.json](../status/current.json)）；标识 `ai.openlumind`；签名 `Lumind Local Signing`；安装路径 `~/Applications/OpenLumind.app`。
 - 正式前端：`product/release/frontend-baseline.zip` → `prepare_dist.sh` 生成 `product/app/dist` → 默认 `tauri.conf.json` + `tauri.browser-bridge.conf.json` 打包；`product/app/source-release` 是极简候选，不进正式包。
 - 构建：`install_app.sh build` 调 `prepare_dist.sh` 从固定快照生成完整前端、用默认配置 + 浏览器桥配置打包；`install`/`verify`/`rollback` 保留备份与验签闭环。
 - 本地网关：`127.0.0.1:8787`，随包 `openlumind-brain`；`/health` 为 `managed:true`。桌面版不依赖 Docker。

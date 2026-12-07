@@ -469,36 +469,57 @@ pub fn validate_embedded_url_sync(raw: &str) -> Result<Url, String> {
     Ok(parsed)
 }
 
-/// Full async validation including DNS resolution against `net_guard::EgressPolicy::AllowLoopback`
-/// (falls back to sync check only if DNS is unavailable for an explicitly valid public URL? No —
-/// fail closed on blocked IPs; if a host resolves to a blocked IP, refuse immediately).
+#[cfg(test)]
+fn validate_embedded_host_with_resolver<F>(raw: &str, resolve: F) -> Result<Url, String>
+where
+    F: FnOnce(&str, u16) -> Result<Vec<std::net::SocketAddr>, String>,
+{
+    let parsed = validate_embedded_url_sync(raw)?;
+    let host = parsed.host_str().unwrap_or("");
+    let bare = host.trim_start_matches('[').trim_end_matches(']');
+    if bare.parse::<IpAddr>().is_ok() || bare.eq_ignore_ascii_case("localhost") {
+        return Ok(parsed);
+    }
+    crate::net_guard::validate_with_resolver(
+        parsed.as_str(),
+        crate::net_guard::EgressPolicy::AllowLoopback,
+        resolve,
+    )
+    .map(|_| parsed)
+}
+
+/// Full async validation including DNS resolution against `net_guard::EgressPolicy::AllowLoopback`.
+/// Fails closed: any scheme violation, blocked IP, or DNS failure refuses navigation.
 pub async fn validate_embedded_url(raw: &str) -> Result<Url, String> {
     let parsed = validate_embedded_url_sync(raw)?;
-    // If host is an IP literal, sync validation already verified it.
+    // If host is an IP literal or localhost, sync validation already verified it.
     let host = parsed.host_str().unwrap_or("");
     let bare = host.trim_start_matches('[').trim_end_matches(']');
     if bare.parse::<IpAddr>().is_ok() || bare.eq_ignore_ascii_case("localhost") {
         return Ok(parsed);
     }
     // Resolve via unified net_guard to catch hostnames pointing to 169.254/16 or private LAN.
-    match crate::net_guard::resolve_and_validate(
+    crate::net_guard::resolve_and_validate(
         parsed.as_str(),
         crate::net_guard::EgressPolicy::AllowLoopback,
     )
     .await
-    {
-        Ok(_) => Ok(parsed),
-        Err(err) => {
-            // If DNS itself failed (e.g. offline/proxy environment where WKWebView uses system PAC),
-            // let WKWebView report the network error rather than blocking legitimate domains;
-            // ONLY hard-block when an address actually resolved to a forbidden IP or invalid scheme.
-            if err.contains("拒绝访问受保护网络地址") || err.contains("不支持") {
-                Err(err)
-            } else {
-                Ok(parsed)
-            }
-        }
+    .map(|_| parsed)
+}
+
+fn validate_embedded_navigation(raw: &str) -> Result<Url, String> {
+    let parsed = validate_embedded_url_sync(raw)?;
+    let host = parsed.host_str().unwrap_or("");
+    let bare = host.trim_start_matches('[').trim_end_matches(']');
+    if bare.parse::<IpAddr>().is_ok() || bare.eq_ignore_ascii_case("localhost") {
+        return Ok(parsed);
     }
+    crate::net_guard::validate_blocking_timeout(
+        parsed.as_str(),
+        crate::net_guard::EgressPolicy::AllowLoopback,
+        std::time::Duration::from_millis(1500),
+    )
+    .map(|_| parsed)
 }
 
 fn apply_webview_state(app: &AppHandle, action: WebviewAction) -> Result<(), String> {
@@ -563,7 +584,7 @@ fn apply_webview_state(app: &AppHandle, action: WebviewAction) -> Result<(), Str
 
     let builder = WebviewBuilder::new(CHILD_WEBVIEW_LABEL, WebviewUrl::External(parsed.clone()))
         .on_navigation(|nav_url| {
-            let ok = validate_embedded_url_sync(nav_url.as_str()).is_ok();
+            let ok = validate_embedded_navigation(nav_url.as_str()).is_ok();
             if ok {
                 if let Ok(mut store) = STORE.lock() {
                     store.on_webview_navigated(nav_url.as_str());
@@ -830,5 +851,61 @@ mod tests {
         assert!(ok.visible);
         assert_eq!(ok.x, 620.0);
         assert_eq!(ok.width, 580.0);
+    }
+
+    #[tokio::test]
+    async fn validation_fails_closed_on_dns_error_and_private_or_metadata_ips() {
+        use std::net::{Ipv4Addr, SocketAddr};
+
+        // 1. DNS failure must fail closed rather than falling back to Ok(parsed).
+        let dns_err = validate_embedded_host_with_resolver(
+            "http://offline-fail.example/probe",
+            |_, _| Err("DNS 解析失败: offline".to_string()),
+        );
+        assert!(
+            dns_err.is_err(),
+            "validate_embedded_host_with_resolver must fail closed on DNS error, got {dns_err:?}"
+        );
+
+        // 2. Hostnames resolving to RFC1918 / link-local / cloud metadata must be rejected.
+        for blocked_ip in [
+            IpAddr::V4(Ipv4Addr::new(192, 168, 1, 10)),
+            IpAddr::V4(Ipv4Addr::new(10, 0, 0, 5)),
+            IpAddr::V4(Ipv4Addr::new(169, 254, 169, 254)),
+            "fd00:ec2::254".parse().unwrap(),
+        ] {
+            let res = validate_embedded_host_with_resolver(
+                "http://rebind-target.example/",
+                |_, port| Ok(vec![SocketAddr::new(blocked_ip, port)]),
+            );
+            assert!(
+                res.is_err(),
+                "must reject domain resolving to blocked IP {blocked_ip}, got {res:?}"
+            );
+        }
+
+        // 3. Public IP resolution succeeds.
+        let public_ok = validate_embedded_host_with_resolver(
+            "https://example.org/docs",
+            |_, port| Ok(vec![SocketAddr::new(IpAddr::V4(Ipv4Addr::new(93, 184, 216, 34)), port)]),
+        );
+        assert!(public_ok.is_ok(), "public IP resolution should succeed: {public_ok:?}");
+
+        // 4. Direct navigation guard rejects private IP literals, metadata hosts, and bad schemes.
+        for blocked in [
+            "http://192.168.1.10/admin",
+            "http://169.254.169.254/latest/meta-data/",
+            "http://metadata.google.internal/",
+            "file:///etc/passwd",
+        ] {
+            assert!(
+                validate_embedded_navigation(blocked).is_err(),
+                "validate_embedded_navigation must reject {blocked}"
+            );
+        }
+
+        // 5. Loopback remains allowed for local dev servers.
+        assert!(validate_embedded_navigation("http://127.0.0.1:5173/").is_ok());
+        assert!(validate_embedded_url("http://localhost:3000/").await.is_ok());
     }
 }

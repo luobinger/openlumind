@@ -1252,9 +1252,36 @@ mod tests {
     // Every capture test runs WITH the sandbox on — the default path, so ordinary commands
     // must keep working under confinement. A regression that breaks normal execution inside
     // the sandbox fails these rather than surfacing later as "the terminal stopped working".
+    #[cfg(target_os = "macos")]
+    fn seatbelt_apply_works() -> bool {
+        if !crate::sandbox::available() {
+            return false;
+        }
+        crate::process_util::command("/usr/bin/sandbox-exec")
+            .args(["-p", "(version 1)(allow default)", "/usr/bin/true"])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
+    }
+
+    #[cfg(not(windows))]
+    fn skip_if_nested_seatbelt_blocks_sandbox() -> bool {
+        #[cfg(target_os = "macos")]
+        if crate::sandbox::available() && !seatbelt_apply_works() {
+            eprintln!("SKIP: nested Seatbelt prevents sandbox_apply in this test environment");
+            return true;
+        }
+        false
+    }
+
     #[cfg(not(windows))]
     #[test]
     fn capture_runs_command_and_collects_output() {
+        if skip_if_nested_seatbelt_blocks_sandbox() {
+            return;
+        }
         let root = temp_root("capture");
         let result = task_run_capture_inner(
             root.to_string_lossy().to_string(),
@@ -1295,6 +1322,9 @@ mod tests {
     #[cfg(not(windows))]
     #[test]
     fn chinese_filenames_survive_the_whole_capture_path() {
+        if skip_if_nested_seatbelt_blocks_sandbox() {
+            return;
+        }
         let root = temp_root("capture-cjk");
         let sub = root.join("中文目录");
         std::fs::create_dir_all(&sub).expect("create dir");
@@ -1323,6 +1353,9 @@ mod tests {
     #[cfg(not(windows))]
     #[test]
     fn capture_reports_nonzero_exit() {
+        if skip_if_nested_seatbelt_blocks_sandbox() {
+            return;
+        }
         let root = temp_root("capture-fail");
         let result =
             task_run_capture_inner(root.to_string_lossy().to_string(), "exit 3".into(), None, true, None, None)
@@ -1348,6 +1381,9 @@ mod tests {
     #[cfg(not(windows))]
     #[test]
     fn capture_timeout_terminates_the_command_tree() {
+        if skip_if_nested_seatbelt_blocks_sandbox() {
+            return;
+        }
         let root = temp_root("capture-timeout");
         let started = std::time::Instant::now();
         let result = task_run_capture_inner(
@@ -1374,14 +1410,7 @@ mod tests {
         if !crate::sandbox::available() {
             return;
         }
-        let apply_ok = crate::process_util::command("/usr/bin/sandbox-exec")
-            .args(["-p", "(version 1)(allow default)", "/usr/bin/true"])
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status()
-            .is_ok_and(|s| s.success());
-        if !apply_ok {
+        if !seatbelt_apply_works() {
             eprintln!("SKIP: nested Seatbelt prevents sandbox_apply in this test environment");
             return;
         }

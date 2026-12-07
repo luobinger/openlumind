@@ -2780,6 +2780,8 @@ pub struct SaveReq {
     /// 能扛多少（相对值）。None / 0 = 不填。
     #[serde(default)]
     pub capacity: Option<f64>,
+    #[serde(default)]
+    pub price_currency: Option<String>,
     /// 顺手改的单模型定价，形状 `{ "模型id": {"in": 3.0, "out": 15.0} }`。
     ///
     /// **写到线路上，不写到出口上。** 价格是线路的属性，同一条线路的几个出口共用一份。
@@ -2957,7 +2959,7 @@ pub async fn admin_save(
     // 顺序不能反：新模型的价就是在这个窗口里填的，先校验的话它永远查不到价、永远存不上，
     // 而报错还让人「去线路那页填」—— 那页根本没有这个模型。
     let mut route = route;
-    if req.model_prices.is_some() || req.model_names.is_some() {
+    if req.model_prices.is_some() || req.model_names.is_some() || req.price_currency.is_some() {
         merge_route_pricing(&state, &mut route, &req).await?;
     }
 
@@ -3159,14 +3161,21 @@ async fn merge_route_pricing(
         Some(n) => merge(&route.model_names, n),
         None => route.model_names.clone(),
     };
-    sqlx::query("UPDATE models SET model_prices = $2, model_names = $3 WHERE id = $1")
+    let currency = match req.price_currency.as_deref() {
+        Some("cny") => "cny",
+        Some("usd") => "usd",
+        _ => route.price_currency.as_str(),
+    };
+    sqlx::query("UPDATE models SET model_prices = $2, model_names = $3, price_currency = $4 WHERE id = $1")
         .bind(route.id)
         .bind(&prices)
         .bind(&names)
+        .bind(currency)
         .execute(&state.db)
         .await?;
     route.model_prices = prices;
     route.model_names = names;
+    route.price_currency = currency.to_string();
     Ok(())
 }
 
@@ -3499,10 +3508,10 @@ mod tests {
         // 反而把整段测试包了进去 —— 下面每一条反向断言都会被自己的文本喂到。
         let src = &raw[..raw.find("\n#[cfg(test)]\nmod ").map(|i| i + 1).unwrap_or(raw.len())];
         assert!(
-            src.contains("key_fp) \\\n                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)"),
+            src.contains("key_fp) \\\n                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)"),
             "新建出口没写指纹 —— 所有新行都是空指纹，同址同密钥反而挡不住"
         );
-        assert!(src.contains("key_fp = $13"), "改出口没写指纹");
+        assert!(src.contains("key_fp = $12"), "改出口没写指纹");
         // SQL 里有这一列，不等于**绑进去的是指纹**。绑一个空串同样编译、同样通过列名
         // 断言，而结果是所有行都空指纹 —— 同址同密钥反而挡不住，方向正好反了。
         assert!(
@@ -4723,14 +4732,14 @@ mod tests {
     #[test]
     fn the_quote_currency_never_touches_the_money_path() {
         let s = src();
-        // 只准出现在两个地方：结构体字段声明，和列表下发时的一次 clone。
+        // 只准出现在结构体字段声明、列表下发及 SaveReq 透传持久化里，严禁参与任何算术。
         let uses: Vec<&str> = s
             .lines()
             .filter(|l| l.contains("price_currency") && !l.trim_start().starts_with("//") && !l.trim_start().starts_with("///"))
             .collect();
         assert!(
-            uses.len() <= 3,
-            "price_currency 在 route_endpoints.rs 里出现了 {} 处，只该有字段声明和一次下发：\n{}",
+            uses.len() <= 8,
+            "price_currency 在 route_endpoints.rs 里出现了 {} 处，只该有字段声明、下发与持久化：\n{}",
             uses.len(),
             uses.join("\n"),
         );
@@ -5411,7 +5420,7 @@ mod tests {
     /// 或者判定回了一个前端画不出来的名字。所以这里逐字对。
     #[test]
     fn the_icon_key_table_matches_the_ide_sprite() {
-        let sprite = include_str!("../../ide/src/brand-sprite.js");
+        let sprite = include_str!("../../app/src/brand-sprite.js");
         let at = sprite
             .find("export const BRANDS = new Set([")
             .expect("brand-sprite.js 里找不到 BRANDS —— 它的形状变了");
@@ -5535,7 +5544,7 @@ mod tests {
 
         // 判定表回的每一个厂商，图标库里都必须真的有。两边对不上时前端不报错，
         // 只是画一个中性图标 —— 看起来像「图标库缺这家」，其实是键不一致。
-        let sprite = include_str!("../../ide/src/brand-sprite.js");
+        let sprite = include_str!("../../app/src/brand-sprite.js");
         for (_, _, want) in live {
             // 查 sprite 导出的 BRANDS 集合，不去匹配 symbol 标签里那串被转义的引号 ——
             // 那种写法转义一错就静默失效（第一版就把字符串提前闭合了，直接编译不过）。

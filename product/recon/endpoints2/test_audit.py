@@ -23,24 +23,26 @@ sys.path.insert(0, os.path.join(HERE, "..", "..", "scripts"))
 import audit_client_endpoints as A  # noqa: E402
 
 
+class _ShrinkSkip(Exception):
+    pass
+
+
 def _audit():
     r = A.audit()
-    return None if "error" in r else r
+    if "error" in r:
+        if os.environ.get("OPENLUMIND_OFFLINE_ALLOW_SHRINK") == "1":
+            raise _ShrinkSkip("SKIP no bundle (dist not built)")
+        raise AssertionError(f"{r['error']}; run prepare_dist.sh or set OPENLUMIND_OFFLINE_ALLOW_SHRINK=1")
+    return r
 
 
 def test_no_unallowlisted_local_gap():
     r = _audit()
-    if r is None:
-        print("SKIP no bundle (dist not built)")
-        return
     assert r["gaps"] == [], f"local endpoints with no explicit handler and no allowlist reason: {r['gaps']}"
 
 
 def test_allowlist_not_stale():
     r = _audit()
-    if r is None:
-        print("SKIP no bundle (dist not built)")
-        return
     local_norm = {A._norm(v) for v in r["local"]}
     stale = [k for k in A.ALLOWLIST if A._norm(k) not in local_norm]
     assert not stale, f"allowlist entries no longer seen in client surface: {stale}"
@@ -48,9 +50,6 @@ def test_allowlist_not_stale():
 
 def test_critical_surface_handled():
     r = _audit()
-    if r is None:
-        print("SKIP no bundle (dist not built)")
-        return
     handled = {v for v, _ in r["handled"]}
     for must in ("/api/devices", "/api/usage", "/api/me/profile"):
         assert any(must == h or A._norm(must) == A._norm(h) for h in handled), \
@@ -59,7 +58,18 @@ def test_critical_surface_handled():
 
 if __name__ == "__main__":
     fs = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
+    passed = 0
+    skipped = 0
     for f in fs:
-        f()
-        print("PASS", f.__name__)
-    print(f"\n{len(fs)}/{len(fs)} passed")
+        try:
+            f()
+        except _ShrinkSkip as exc:
+            skipped += 1
+            print(exc)
+        else:
+            passed += 1
+            print("PASS", f.__name__)
+    if passed:
+        print(f"\n{passed}/{passed} passed")
+    elif skipped:
+        print(f"SKIP all ({skipped}) no bundle")

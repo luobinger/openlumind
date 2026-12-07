@@ -30,6 +30,8 @@ die() { printf '[prepare_dist] ERROR: %s\n' "$*" >&2; exit 1; }
 
 if [ "$MODE" = "apply" ]; then
   "$PY" "$RELEASE/frontend_snapshot.py" materialize "$DIST"
+else
+  "$PY" "$RELEASE/frontend_snapshot.py" verify "$DIST"
 fi
 [ -d "$DIST/assets" ] || die "no $DIST/assets — prepare the OpenLumind release frontend first"
 command -v node >/dev/null || die "node not found (needed for node --check)"
@@ -132,6 +134,14 @@ PY
   cp "$PATCHES/ol_model_discovery.js" "$DIST/assets/ol_model_discovery.js"
   cp "$PATCHES/ol_user_paths.js" "$DIST/assets/ol_user_paths.js"
   OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_user_paths.py"
+  cp "$ROOT/product/app/src/agent/test-flow-image.js" "$DIST/assets/test-flow-image.js"
+  cp "$ROOT/product/app/src/agent/test-flow.js" "$DIST/assets/test-flow.js"
+  cp "$PATCHES/ol_test_flow.js" "$DIST/assets/ol_test_flow.js"
+  OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_test_flow.py"
+  cp "$ROOT/product/app/src/agent/workflow-parser.js" "$DIST/assets/workflow-parser.js"
+  cp "$ROOT/product/app/src/agent/workflow-engine.js" "$DIST/assets/workflow-engine.js"
+  cp "$PATCHES/ol_workflow.js" "$DIST/assets/ol_workflow.js"
+  OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_workflow.py"
 
   # 5) 强调色与正文排版的覆盖表。官方 CSS 是压缩产物、重新解包就回到蓝色，
   #    所以源码树里只留这一份可读的 ol-theme.css；link 必须排在 </head> 之前，
@@ -242,6 +252,22 @@ OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_rea_mcp_hooks.py" --check
 OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/test_rea_mcp_hooks.py"
 OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_security_gates.py" --check
 OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/test_security_gates.py"
+cmp -s "$ROOT/product/app/src/agent/test-flow-image.js" "$DIST/assets/test-flow-image.js" || die "dist test-flow-image.js differs from source"
+cmp -s "$ROOT/product/app/src/agent/test-flow.js" "$DIST/assets/test-flow.js" || die "dist test-flow.js differs from source"
+cmp -s "$PATCHES/ol_test_flow.js" "$DIST/assets/ol_test_flow.js" || die "dist ol_test_flow.js differs from release source"
+node --input-type=module --check < "$DIST/assets/test-flow-image.js" || die "test-flow-image.js has a syntax error"
+node --input-type=module --check < "$DIST/assets/test-flow.js" || die "test-flow.js has a syntax error"
+node --input-type=module --check < "$DIST/assets/ol_test_flow.js" || die "ol_test_flow.js has a syntax error"
+OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_test_flow.py" --check
+OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/test_test_flow.py"
+cmp -s "$ROOT/product/app/src/agent/workflow-parser.js" "$DIST/assets/workflow-parser.js" || die "dist workflow-parser.js differs from source"
+cmp -s "$ROOT/product/app/src/agent/workflow-engine.js" "$DIST/assets/workflow-engine.js" || die "dist workflow-engine.js differs from source"
+cmp -s "$PATCHES/ol_workflow.js" "$DIST/assets/ol_workflow.js" || die "dist ol_workflow.js differs from release source"
+node --input-type=module --check < "$DIST/assets/workflow-parser.js" || die "workflow-parser.js has a syntax error"
+node --input-type=module --check < "$DIST/assets/workflow-engine.js" || die "workflow-engine.js has a syntax error"
+node --input-type=module --check < "$DIST/assets/ol_workflow.js" || die "ol_workflow.js has a syntax error"
+OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_workflow.py" --check
+OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/test_workflow.py"
 # 5) theme overrides: present, identical to source, linked from index.html
 test -s "$PATCHES/ol-theme.css" || die "missing theme source: release/frontend/ol-theme.css"
 cmp -s "$PATCHES/ol-theme.css" "$DIST/assets/ol-theme.css" || die "dist theme differs from release/frontend/ol-theme.css"

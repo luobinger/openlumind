@@ -44,7 +44,7 @@ test("没有对应工具的名字必须落空（null），不能被编辑距离�
   // OpenPreview / job_list / list_agents 都没有语义相同的工具；record_identity_probe / tool_3 /
   // cc_tool_dispatch 是纯垃圾。落空之后主循环会回「未知工具 + 最接近的几个候选」，模型能自纠；
   // 撮合到错工具则是静默执行了一个别的动作。
-  for (const junk of ["OpenPreview", "job_list", "list_agents", "record_identity_probe", "tool_3", "cc_tool_dispatch", "get_projects"]) {
+  for (const junk of ["OpenPreview", "job_list", "list_agents", "record_identity_probe", "tool_3", "cc_tool_dispatch", "get_projects", "teach"]) {
     assert.equal(canonical(junk), null, `${junk} 不该被撮合到任何工具`);
   }
 });

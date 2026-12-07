@@ -1568,6 +1568,47 @@ pub fn git_pull(root: String) -> Result<String, String> {
     }
 }
 
+/// 把 `branch` 合并进当前分支。`sync_with_base_branch` 的后端入口。
+///
+/// 和 `git_pull` 的区别：pull 拉的是**当前分支的上游**，这里合并的是明确指定的 base
+/// 分支（本地分支或 `origin/xxx`）。用 `--no-edit` 避免 Git 打开编辑器；冲突时不自动
+/// 解决，把 Git 的冲突输出原样返回，由上层决定怎么处理——自动解决 merge 冲突是数据
+/// 事故的常见来源。
+#[tauri::command(async)]
+pub fn git_merge_branch(root: String, branch: String) -> Result<String, String> {
+    let branch = branch.trim();
+    if branch.is_empty() {
+        return Err("missing branch".into());
+    }
+    require_git_root(&root, false)?;
+    // 走 `run_git_checked`，别再手写一遍 stdout/stderr 拼接与非零退出映射。
+    // 它在失败时只回 stderr，而 `git merge` 把冲突文件列表写在 stdout —— 所以失败时
+    // 补一次未合并文件清单，否则模型只知道「合并失败」、不知道哪几个文件要处理。
+    match run_git_checked(&root, &["merge", "--no-edit", branch]) {
+        Ok(text) => Ok(if text.is_empty() { format!("Merged {branch}.") } else { text }),
+        Err(err) => {
+            let conflicts = run_git_checked(&root, &["diff", "--name-only", "--diff-filter=U"])
+                .unwrap_or_default();
+            Err(if conflicts.is_empty() {
+                err
+            } else {
+                format!("{err}\n冲突文件：\n{conflicts}")
+            })
+        }
+    }
+}
+
+/// 中止进行中的 merge，恢复到 merge 之前的状态。
+///
+/// 冲突交给用户处理后，`git merge --abort` 是唯一能干净退回去的路；让模型自己跑
+/// `git checkout .` 会把未提交的改动一起丢掉。
+#[tauri::command(async)]
+pub fn git_merge_abort(root: String) -> Result<String, String> {
+    require_git_root(&root, false)?;
+    let out = run_git_checked(&root, &["merge", "--abort"])?;
+    Ok(if out.is_empty() { "Merge aborted.".into() } else { out })
+}
+
 /// Return the canonical repository top-level directory for `root`.
 #[tauri::command(async)]
 pub fn git_toplevel(root: String) -> Result<String, String> {

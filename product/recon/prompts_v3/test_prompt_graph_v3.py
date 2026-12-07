@@ -310,6 +310,94 @@ def test_real_graph_research_before_action_contract_and_isolation_guard():
     assert "research_isolation" not in G.pullable_ids(g)
 
 
+def test_rule_leverage_routing_and_safety_boundaries():
+    g, d = G.load_default_graph()
+    # head 仅按 network_capture 触发，不进入 engineering 或普通 research 默认前缀（节省 ~2.2k chars）
+    _, eng_blocks = G.build_system(g, "agent", {"engineering"}, None, d)
+    assert "rule_leverage" not in eng_blocks
+    _, res_blocks = G.build_system(g, "agent", {"research"}, None, d)
+    assert "rule_leverage" not in res_blocks
+
+    sys_txt, blocks = G.build_system(g, "agent", {"network_capture"}, None, d)
+    assert "rule_leverage" in blocks, blocks
+    for marker in (
+        "Read primary rules first",
+        "Separate paper rules from actual enforcement",
+        "Compliant leverage",
+        "Fragile reliance",
+        "Account/ban red line",
+        "system_invariants",
+        "CAPTCHAs",
+    ):
+        assert marker in sys_txt, f"missing {marker} for flag=network_capture"
+
+    # tail 在 http_request / capture / capture_start 首次调用后挂载
+    for tool_name in ("http_request", "capture", "capture_start"):
+        msgs = [
+            {"role": "user", "content": "查一下接口限制"},
+            _call(tool_name, {}),
+            {"role": "tool", "tool_call_id": "c1", "content": "429"},
+        ]
+        plans = G.plan_tail(g, "agent", msgs, set())
+        assert any("rule_leverage" in p.modules for p in plans), (tool_name, plans)
+
+    # pull + load_guide 目录一致
+    assert "rule_leverage" in G.pullable_ids(g)
+    for cat_name in ("tools.json", "tools_01431.json"):
+        arr = G.json.load(open(os.path.join(d, cat_name), encoding="utf-8"))
+        lg = next(t["function"] for t in arr if (t.get("function") or {}).get("name") == "load_guide")
+        assert "rule_leverage" in lg["description"], cat_name
+
+
+def test_images_pull_tail_and_prompt_char_budgets():
+    g, d = G.load_default_graph()
+    # images 不再占 unjudged 首轮前缀，改为 pull + tail(["generate"]) + generate 描述引导
+    for flags in (set(), {"unjudged"}, {"engineering"}, {"design"}):
+        _, blocks = G.build_system(g, "agent", flags, None, d)
+        assert "images" not in blocks, (flags, blocks)
+
+    msgs = [
+        {"role": "user", "content": "做一张小红书封面"},
+        _call("generate", {"kind": "image", "prompt": "cover", "dest": "cover.png"}),
+        {"role": "tool", "tool_call_id": "c1", "content": "ok"},
+    ]
+    plans = G.plan_tail(g, "agent", msgs, set())
+    assert any("images" in p.modules for p in plans), plans
+    assert "images" in G.pullable_ids(g)
+
+    arr87 = G.json.load(open(os.path.join(d, "tools_01431.json"), encoding="utf-8"))
+    gen = next(t["function"] for t in arr87 if (t.get("function") or {}).get("name") == "generate")
+    assert 'load_guide(id="images")' in gen["description"]
+
+    # 统一按字符数设预算上限，防止 core / 重型模式继续无序膨胀
+    budgets = [
+        ("agent", set(), 16_500),
+        ("agent", {"engineering"}, 21_000),
+        ("agent", {"research"}, 25_500),
+        ("agent", {"design"}, 25_500),
+    ]
+    for mode, flags, cap in budgets:
+        txt, _ = G.build_system(g, mode, flags, None, d)
+        assert len(txt) <= cap, f"{mode} {sorted(flags)} grew to {len(txt)} chars (cap {cap})"
+
+
+def test_correction_discipline_in_agent_core():
+    g, d = G.load_default_graph()
+    agent_sys, agent_blocks = G.build_system(g, "agent", {"engineering"}, None, d)
+    assert "agent_core" in agent_blocks
+    for marker in (
+        "Correction discipline",
+        "change the user's code, conclusion, or decision",
+        "no apology essay",
+        "never bring up a settled mistake again",
+        "are you sure?",
+    ):
+        assert marker in agent_sys, f"missing correction marker: {marker}"
+    # 不与 truth_core 重复核心条款
+    ac = open(os.path.join(d, "agent_core.txt"), encoding="utf-8").read()
+    assert "Partial work is not completion" not in ac
+
+
 if __name__ == "__main__":
     fs = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     for f in fs:

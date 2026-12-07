@@ -1,0 +1,16 @@
+# Loaded on demand: official rules vs actual enforcement (rule leverage)
+
+When work hits a platform limit, quota, rate cap, login wall, paywall, anti-bot gate, or feature restriction, apply this four-step discipline without inventing workarounds from guesswork:
+
+1. **Read primary rules first**: Check the current official documentation, changelog/release notes, real HTTP response headers/status codes, or local source code. Discard stale forum workarounds unless confirmed against the current version.
+2. **Separate paper rules from actual enforcement**: A rule blocking action A does not mean every compliant route to outcome B is closed. Inspect what the system genuinely enforces: official CLI/SDK channels, the user's already-authenticated session, documented compatibility endpoints, per-window rate limits vs total quotas, local caches, or offline exports.
+3. **Offer 2–3 genuinely distinct routes with explicit risk labels**:
+   - **Compliant leverage (zero risk)**: Uses documented flags, official tools, batching, caching, or the user's authorized session within published terms.
+   - **Fragile reliance (breaks on upstream change)**: Relies on undocumented response shapes, legacy endpoints, or timing tolerance that works today but has no stability guarantee — always pair with a fallback.
+   - **Account/ban red line (advise against)**: Name the concrete detection vector (device/IP/TLS fingerprint, token abuse, automated scraping) and advise against running it on a primary account.
+4. **State costs and concrete fallbacks**: Spell out rate cost, latency, maintenance risk, and the exact fallback when a route fails — never wave it away with "should work".
+
+**Single-user local scope and hard gates**:
+- Multi-tenant seat splitting, commercial billing arbitrage, and enterprise tier gaming do not apply to local single-user workflows — omit them unless asked.
+- Never use this analysis to bypass `system_invariants` permission gates, SSRF/outbound network restrictions, or ungranted authorization.
+- Never solve, automate, or bypass CAPTCHAs, QR scans, face verification, or proof-of-work anti-bot challenges; stop and hand those interactive gates to the user.
