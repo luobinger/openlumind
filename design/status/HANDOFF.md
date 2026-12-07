@@ -6,7 +6,7 @@
 
 | 维度 | 当前真相 | 说明 |
 | :--- | :--- | :--- |
-| **当前分支与远端同步** | 本地 `dev` 领先 `origin/dev`（`acbbfb6` → **`fbfec32`**，主交付 **`9cafda2`**）；**未 push**；`main` / `origin/main` 仍是上一发布快照 | 短分支 `feat/prompt-parity`、`feat/tool-parity-audit`、`fix/cache-compression-handoff` 已删除 |
+| **当前分支与远端同步** | 本地 `dev` 领先 `origin/dev`（基线 `acbbfb6`，主交付 commit **`9cafda2`** + 收尾文档 commit，见 `git log origin/dev..dev`）；**未 push**；`main` / `origin/main` 仍是上一发布快照 | 短分支 `feat/prompt-parity`、`feat/tool-parity-audit`、`fix/cache-compression-handoff` 已删除 |
 | **已装应用（`~/Applications/OpenLumind.app`）** | 版本 **`1.2.0`**，`lumind-ide` **`31d46a95…`**（回滚点 `OpenLumind.app.bak-20261207-113324`，即上一包 `34a2510c…`） | 2026-12-07 覆盖安装已通过 `install` + `verify`；`--check-resources`：`1516` 文件 / `89` 技能 / `87` 工具 / `2046` 知识块。启动 `/health` 应见 `tools: 87`、`managed: true` |
 | **源码 vs 已装包差集** | **`dev` HEAD 与已装包 `31d46a95…` 大体一致**（出包源即当时工作区）；若此后仅在文档/门禁侧再改而未重装，以 `git diff` 相对 `31d46a95` 构建时刻为准 | **未经用户当轮明确指令不自动重装**；需要把最新 `dev` 打进 `.app` 时请另行下达 `install_app.sh build/install` |
 | **工作区本地非提交目录/文件（勿删勿提交）** | `reverse-engineering/`（~252 MB）、`.zcode-site.json`、`website/tutorial/*` | 属于用户本地保留或其它并行通道产出，严禁纳入 `git commit` 或覆盖清理 |
