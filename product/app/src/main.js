@@ -49,6 +49,8 @@ import { buildCompactionTranscript } from "./agent/compaction-window.js";
 import { toolLedgerStats as _toolLedgerStats } from "./agent/tool-ledger.js";
 import { workspaceToolMandate as _workspaceToolMandate } from "./agent/workspace-mandate.js";
 import { withRoleNote as _withRoleNote } from "./agent/subagent-roles.js";
+import { executeTestFlow as _executeTestFlow } from "./agent/test-flow.js";
+import { formatWorkflowProgressText as _formatWorkflowProgressText, runWorkflow as _runWorkflow } from "./agent/workflow-engine.js";
 import { editEchoNote as _editEchoNote } from "./agent/edit-echo.js";
 import { michaelDesignCategoryTerms as _michaelDesignCategoryTerms } from "./agent/design-category-terms.js";
 import { changedPathsReport as _changedPathsReport } from "./agent/command-fs-report.js";
@@ -818,6 +820,7 @@ async function tauriBackend() {
     conversationTranscriptTruncate: (sessionId, length) => core.invoke("conversation_transcript_truncate", { sessionId, length }),
     readLogTail: (path, lines = 200, maxBytes = null) => core.invoke("read_log_tail", { path, lines, maxBytes }),
     readFileDataUrl: (path) => core.invoke("read_file_data_url", { path }),
+    writeFileBytes: (path, base64) => core.invoke("write_file_bytes", { path, base64 }),
     inspectFile: (path, maxBytes = null) => core.invoke("inspect_file", { path, maxBytes }),
     reverseGeocodeCoordinates: (latitude, longitude, language) => core.invoke("reverse_geocode_coordinates", { latitude, longitude, language }),
     writeTextFile: (path, content) => core.invoke("write_text_file", { path, content }),
@@ -22872,7 +22875,7 @@ function _setAiPerm(p) { _currentAiPerm = (p === "approve" ? "approve" : "auto")
 // Tools that touch disk / the machine / the outside world. Pure reads, git
 // status/diff/log, lsp, think, screenshot, web search never ask.
 const _APPROVE_TYPES = approvalTypes(); // 见 agent/tool-policy.js —— 单一声明处，不再逐点重抄
-const _GIT_MUTATING_OPS = new Set(["clone", "commit", "push", "pull", "stash", "stash_pop"]);
+const _GIT_MUTATING_OPS = new Set(["clone", "commit", "push", "pull", "stash", "stash_pop", "merge", "merge_abort"]);
 function _requiresApproval(call) {
   if (!call) return false;
   if (call.type === "git") return _GIT_MUTATING_OPS.has(call.op) || (call.op === "branch" && !!call.branch);
@@ -36651,6 +36654,8 @@ function _canonicalToolName(name) {
   const compact = key.replace(/_/g, "");
   if (_TOOL_ALIASES[compact]) return _TOOL_ALIASES[compact];
   for (const t of _KNOWN_TOOLS) if (t.replace(/_/g, "") === compact) return t;
+  // `teach` 是 87 目录里的未实现工具，恰好与 `search` 编辑距离为 2；绝不能模糊劫持成 `search`。
+  if (key === "teach") return null;
   let best = null, bestD = 3;
   for (const t of _KNOWN_TOOLS) { const d = _lev(key, t); if (d < bestD) { bestD = d; best = t; } }
   return best; // null if nothing within edit distance 2
@@ -36839,6 +36844,7 @@ const _STRICT_MUTATING_TOOL_NAMES = new Set([
   //（git_diff 和 git_commit 同为 type=git），type 级的声明表达不了这种粒度。
   // 按工具名严格是对的，不是冗余。下面那个对账测试也照这个方向单向检查。
   "browser", "capture_start", "capture_replay", "docker_compose_up", "create_project",
+  "machine", "fs", "generate", "repo", "scaffold", "notebook_edit",
   "schedule", "save_skill", "mcp_server", "research_project", "design_research",
   // 这三个是补对账测试时才露出来的，而且是最重的三个——第一版解析器写成一条大正则，
   // 恰好把它们的分支形状漏掉了，于是"没解析到"静默变成了"没有这个工具"，测试对它们恒绿。
@@ -36847,7 +36853,7 @@ const _STRICT_MUTATING_TOOL_NAMES = new Set([
   //   run_subagent  子智能体，能力上等于再开一整个会话
   "computer", "system", "run_subagent",
   // learn_design：它真的往工作区写两个文件，2026-08-25 才登记进 tool-policy。
-  "learn_design", "office_write", "office_edit",
+  "learn_design", "office_write", "office_edit", "test_flow", "workflow",
 ]);
 
 function _mutatingToolArgIssue(name, rawArgs) {
@@ -37413,7 +37419,7 @@ function _mapToolCall(name, args, mcpToolMap = _mcpToolMap) {
     case "view_image": return { type: "viewimage", path: String(args.path || "").trim() };
     case "probe_env": return { type: "probeenv", path: "" };
     case "ui_extract": return { type: "uiextract", source: String(args.source || "url").trim(), url: String(args.url || "").trim(), maxNodes: Number.isFinite(+args.max_nodes) ? +args.max_nodes : 0 };
-    case "find_files": return { type: "find", path: args.pattern || "", pattern: args.pattern || "", limit: Number.isFinite(+args.limit) ? +args.limit : 0 };
+    case "find_files": return { type: "find", path: String(args.path || ""), pattern: String(args.pattern || ""), limit: Number.isFinite(+args.limit) ? +args.limit : 0 };
     case "web_fetch": return { type: "web", path: args.url || "", url: args.url || "" };
     case "web_search": return { type: "websearch", path: String(args.query || ""), query: String(args.query || "") };
     case "read_screen": {
@@ -37824,6 +37830,62 @@ function _mapToolCall(name, args, mcpToolMap = _mcpToolMap) {
       if (typeof _path === "string") _path = _path.split(/\s*(?:>|▸|→|\/|»)\s*/).filter(Boolean); // "File>New" → ["File","New"]
       return { type: "system", op: (args.action || args.op || "frontmost").toLowerCase(), name: args.name || args.app_name || args.application || "", app: args.app || args.application || "", background: !!args.background, path: Array.isArray(_path) ? _path : [], title: args.title || args.window || "" };
     }
+    // 87 目录里的聚合工具：映射到已有的内部 call.type，不新增执行分支。
+    // 0.14.31 目录把它们收敛成一等工具，而 144 表里是分散的多个动作；不映射的话
+    // 模型一调用就落到 default(null)，能力明明在执行器里却用不上。这批只做转发，
+    // 参数形状与对应的单动作 case 保持一致。
+    case "git": return { type: "git", op: String(args.action || args.op || "status").toLowerCase(), path: args.path || "", message: args.message || "", branch: args.name || args.branch || "", create: !!args.create, count: Number.isFinite(+args.count) ? +args.count : 20, source: String(args.source || args.url || args.repo || ""), target: String(args.target || args.dest || ""), index: args.index };
+    case "gh": { const _op = String(args.action || args.op || "pr_view").toLowerCase(); return { type: "gh", op: _op, number: Number.isFinite(+args.number) ? +args.number : null, title: args.title || "", body: args.body || "", base: args.base || "", draft: !!args.draft, runId: String(args.run_id || args.runId || ""), job: String(args.job || "") }; }
+    case "lsp": { const _op = String(args.action || args.op || "symbols").toLowerCase(); return { type: "lsp", op: _op, path: args.path || "", line: args.line, symbol: args.symbol || args.name || "" }; }
+    case "fs": { const _act = String(args.action || "list").toLowerCase(); if (_act === "delete" || _act === "remove") return { type: "delete", path: args.path || "" }; if (_act === "move" || _act === "rename") return { type: "move", path: args.from || args.path || "", to: args.to || args.dest || "" }; if (_act === "copy") return { type: "copy", path: args.from || args.path || "", to: args.to || args.dest || "" }; if (_act === "mkdir") return { type: "mkdir", path: args.path || "" }; if (_act === "format") return { type: "format", path: args.path || "" }; return { type: "list", path: args.path || ".", depth: args.depth }; }
+    case "generate": { const _p = String(args.prompt || "").trim(); if (!_p) return { type: "genimage", _error: "prompt 不能为空" }; return { type: "genimage", prompt: _p, name: String(args.name || "image").replace(/[^A-Za-z0-9_.-]/g, "").slice(0, 64) || "image", dest: args.dest || args.path || "" }; }
+    case "repo": { const _plat = String(args.platform || args.source || "github").toLowerCase(); const _t = _plat === "gitlab" ? "gitlab_repo" : _plat === "gitee" ? "gitee_repo" : _plat === "codeberg" ? "codeberg_repo" : "github_repo"; return { type: _t, owner: String(args.owner || ""), repo: String(args.repo || ""), action: args.action ? String(args.action) : undefined, path: args.path ? String(args.path) : undefined, branch: args.branch ? String(args.branch) : undefined, max_results: Number.isFinite(+args.max_results) ? +args.max_results : undefined }; }
+    case "scaffold": { const _k = String(args.kind || args.action || "web").toLowerCase(); if (_k === "game") return { type: "game_scaffold", engine: String(args.engine || "godot"), name: String(args.name || "my-game") }; if (_k === "web") return { type: "web_scaffold", name: String(args.name || "my-site"), framework: String(args.framework || "react"), style: String(args.style || ""), tokens_css: String(args.tokens_css || "") }; return { type: "createproject", path: String(args.name || ""), name: String(args.name || "") }; }
+    case "live": { const _k = String(args.action || args.kind || "time").toLowerCase(); return { type: "liveenvironment", path: _k, kind: _k, latitude: _finiteNumberArg(args.latitude), longitude: _finiteNumberArg(args.longitude), radiusKm: _finiteNumberArg(args.radius_km), window: args.window ? String(args.window) : "", minimumMagnitude: _finiteNumberArg(args.minimum_magnitude), category: args.category ? String(args.category) : "", limit: _finiteNumberArg(args.limit) }; }
+    case "machine": { const _op = String(args.action || "status").toLowerCase(); return { type: "system", op: _op === "list" ? "list_apps" : _op, name: "", app: "", background: true, path: [], title: "" }; }
+    case "capture": { const _a = String(args.action || args.op || "start").toLowerCase(); if (_a === "stop") return { type: "capture_stop" }; if (_a === "flows" || _a === "list") return { type: "capture_flows" }; if (_a === "replay") return { type: "capture_replay", name: args.name || "" }; return { type: "capture_start", port: Number.isFinite(+args.port) ? +args.port : 0, mode: String(args.mode || "auto"), captureMode: String(args.mode || "auto"), systemProxy: undefined }; }
+    case "design": { const _a = String(args.action || "board").toLowerCase(); if (_a === "figma") return { type: "figma", action: "design", url: String(args.url || ""), node: "", depth: undefined, name: args.name ? String(args.name) : undefined }; return { type: "designboard", action: _a, title: args.title || "", url: args.url || "", name: args.name || "", variants: Array.isArray(args.variants) ? args.variants : [] }; }
+    case "preview": { const _a = String(args.action || "screenshot").toLowerCase(); if (_a === "start" || _a === "open") return { type: "browser", action: "navigate", url: String(args.url || "") }; return { type: "browser", action: _a, url: String(args.url || "") }; }
+    case "lookup": { const _src = String(args.source || "wikipedia").toLowerCase(); if (_src === "wiki" || _src === "wikipedia") return { type: "wiki_search", query: String(args.query || ""), lang: String(args.lang || "en"), max_results: Number.isFinite(+args.max_results) ? +args.max_results : undefined }; return { type: "knowledge", path: String(args.query || ""), query: String(args.query || ""), domain: _src, topK: Number.isFinite(+args.top_k) ? +args.top_k : 6 }; }
+    case "enter_worktree": { const _n = String(args.name || args.branch || args.path || "cand").replace(/[\\/]+$/, "").split("/").pop() || "cand"; return { type: "worktree", action: "add", name: _n, path: args.path || "" }; }
+    case "exit_worktree": { const _a = String(args.action || "remove").toLowerCase(); if (_a === "list") return { type: "worktree", action: "list" }; const _n = String(args.name || args.branch || args.path || "").replace(/[\\/]+$/, "").split("/").pop() || ""; return { type: "worktree", action: "remove", name: _n, path: args.path || "" }; }
+    case "task_create": return { type: "task", op: "create", subject: args.subject || "", description: args.description || "" };
+    case "task_get": return { type: "task", op: "get", taskId: String(args.taskId || args.id || "") };
+    case "task_list": return { type: "task", op: "list" };
+    case "task_update": return { type: "task", op: "update", taskId: String(args.taskId || args.id || ""), status: args.status ? String(args.status) : "", subject: args.subject, description: args.description };
+    case "enter_plan_mode": return { type: "planmode", action: "enter" };
+    case "exit_plan_mode": return { type: "planmode", action: "exit" };
+    case "sessions": return { type: "session", op: "list" };
+    case "session_view": return { type: "session", op: "view", id: String(args.session_id || args.id || args.name || "") };
+    case "start_session": return { type: "session", op: "start", title: String(args.title || ""), mode: String(args.mode || "agent") };
+    case "send_message": return { type: "session", op: "send", to: String(args.to || ""), message: String(args.message || "") };
+    case "list_agents": return { type: "session", op: "agents" };
+    case "notebook_edit": return { type: "notebook", path: String(args.notebook_path || args.path || ""), cellId: String(args.cell_id || ""), cellIndex: Number.isInteger(args.cell_index) ? args.cell_index : -1, newSource: args.new_source != null ? String(args.new_source) : "", cellType: String(args.cell_type || "code"), editMode: String(args.edit_mode || "replace") };
+    case "suggest_skills": return { type: "skillsuggest", keywords: Array.isArray(args.keywords) ? args.keywords.map(String) : [], label: String(args.context_label || ""), trigger: String(args.trigger || "") };
+    case "propose_goal": return { type: "goal", condition: String(args.condition || ""), askUser: args.ask_user === true };
+    case "visualize": return { type: "visualize", kind: String(args.kind || "svg"), code: String(args.code || ""), title: String(args.title || ""), height: Number(args.height) || 0 };
+    case "send_user_file": return { type: "userfile", files: Array.isArray(args.files) ? args.files.map(String) : [], caption: String(args.caption || ""), status: String(args.status || "normal"), display: String(args.display || "") };
+    case "report_findings": return { type: "findings", findings: Array.isArray(args.findings) ? args.findings : [], title: String(args.title || "") };
+    case "wrap_up": return { type: "wrapup", recap: String(args.recap || ""), ask: String(args.ask || ""), buttons: Array.isArray(args.buttons) ? args.buttons : [], blocked: args.blocked === true };
+    case "mark_chapter": return { type: "chapter", title: String(args.title || ""), summary: String(args.summary || "") };
+    case "push_notification": return { type: "notify", message: String(args.message || args.text || ""), title: String(args.title || "") };
+    case "hand_off_to_session": return { type: "session", op: "handoff", title: String(args.title || ""), plan: String(args.remaining_plan || "") };
+    case "sync_with_base_branch": return { type: "git", op: args.abort === true ? "merge_abort" : "merge", branch: String(args.base || "main") };
+    case "agent_config": return { type: "agentcfg", action: String(args.action || "list"), plugin: String(args.plugin || ""), engineers: Array.isArray(args.engineers) ? args.engineers : [], hooks: Array.isArray(args.hooks) ? args.hooks : [], commands: Array.isArray(args.commands) ? args.commands : [] };
+    case "test_flow": return {
+      type: "testflow",
+      action: String(args.action || "list").trim().toLowerCase(),
+      name: String(args.name || ""),
+      description: String(args.description || ""),
+      steps: Array.isArray(args.steps) ? args.steps : [],
+      app: String(args.app || ""),
+      device: String(args.device || ""),
+      overwrite: args.overwrite === true,
+      dir: String(args.dir || ""),
+      step: Number.isFinite(+args.step) ? +args.step : 0,
+      gif: args.gif === true,
+    };
+    case "workflow": return { type: "workflow", script: String(args.script || ""), args: args.args && typeof args.args === "object" && !Array.isArray(args.args) ? args.args : (typeof args.args === "string" ? args.args : {}) };
     default: return null;
   }
 }
@@ -52006,6 +52068,8 @@ async function _runAgenticLoop({ config: _rawConfig, messages, root, memoryRoot 
     && !run._loopExitedAt;
   const _scroll = () => { if (session === _currentSession()) _chatFollow(); };
   const body = addMessage("assistant", "", session);
+  run._panelConfig = config;
+  run._panelBody = body;
   session._liveMsgEl = body?.closest?.(".msg") || null; // 在途消息：重启恢复按它拍 DOM 快照（drainJournal）
   body.appendChild(thinkingCard());
   const _liveStats = _liveTurnStats(body, {
@@ -58068,7 +58132,7 @@ function _toolStepActionLabel(call) {
     copy: "复制", format: "格式化", termtask: "终端任务", termread: "读终端", termlist: "终端列表",
     termstop: "停止终端", http: "HTTP", download: "下载", mcp: "MCP", demostart: "录制中",
     demostop: "录制完成", screenshot: "截图", browser: "浏览器", computer: "电脑", system: "系统",
-    automation: "自动化", readscreen: "读取屏幕", uiclick: "操作元素", remote: "远程", askuser: "需要你确认", schedule: "定时任务", current_time: "当前时间", localdiscovery: "附近发现", liveenvironment: "环境数据", db: "数据库",
+    automation: "自动化", testflow: "测试流", workflow: "工作流", readscreen: "读取屏幕", uiclick: "操作元素", remote: "远程", askuser: "需要你确认", schedule: "定时任务", current_time: "当前时间", localdiscovery: "附近发现", liveenvironment: "环境数据", db: "数据库",
     qr: "识别二维码", genimage: "生成图片", vizcompare: "视觉对比", designboard: "设计看板", preview: "方案预览",
     explain: "视觉解释", capture_start: "开始抓包", capture_flows: "读取抓包",
     capture_stop: "停止抓包", capture_replay: "重放请求", background_monitor: "后台监控", worktree: "工作树",
@@ -61363,6 +61427,10 @@ async function _executeToolStepInner(step, call, root, run) {
        */
       const _skillsRoot = await _skillsHomeRoot();
       if (!_skillsRoot) {
+        if (!inTauri) {
+          res.className = "atc-result atc-result--err"; res.textContent = "桌面专用";
+          return { type: "saveskill", path: "", content: "[不可用] save_skill 只能在桌面 App 里用。" };
+        }
         res.className = "atc-result atc-result--err"; res.textContent = "技能库不可用";
         return { type: "saveskill", path: "", content: "[ERROR] 找不到技能库目录（~/" + _STATE_DIR + "/skills）。这是桌面 App 才有的能力。" };
       }
@@ -62285,13 +62353,14 @@ async function _executeToolStepInner(step, call, root, run) {
       }
 
     } else if (call.type === "web") {
+      if (!inTauri) { res.className = "atc-result atc-result--err"; res.textContent = "桌面专用"; return { type: "web", path: call.path, content: "[不可用] web_fetch 只能在桌面 App 里用（要发真实网络请求）。网页/预览版没有这个能力。" }; }
       const url = (call.url || call.path || "").trim();
       if (!url) { res.className = "atc-result atc-result--err"; res.textContent = "空 URL"; return { type: "web", path: call.path, content: "[ERROR] 空 URL。" }; }
       let text = "";
       if (_agentWebCache.has(url)) {
         text = _agentWebCache.get(url);
       } else {
-        try { text = await _withNetworkRetry(() => _invokeCapped("web_fetch", { url }, 25000, "网页抓取"), { label: "web_fetch" }); _webCachePut(url, text); }
+        try { text = await _withNetworkRetry(() => _invokeCapped("web_fetch", { url }, 25000, "网页抓取"), { label: "web_fetch" }); text = typeof text === "string" ? text : String(text ?? ""); _webCachePut(url, text); }
         catch (e) {
           const msg = String(e?.message || e).slice(0, 160);
           const retryNote = e?.retryInfo ? `（${e.retryInfo}）` : "";
@@ -62300,6 +62369,7 @@ async function _executeToolStepInner(step, call, root, run) {
           return { type: "web", path: call.path, content: `[ERROR] 网页抓取失败: ${msg}${retryNote}。${webFetchNextStep(msg, url) || "检查 URL 是否正确、网络是否畅通；内网地址确认 VPN/代理已连接。抓不到更常见的原因是反爬、需要 JS 渲染或需要登录——别就此判定「拿不到」：换 http_request 自带 header 直取，或 browser 打开真实页面，纯文本也可以 run_cmd 跑 curl。"}` };
         }
       }
+      text = typeof text === "string" ? text : String(text ?? "");
       const chars = text.length;
       res.className = "atc-result atc-result--ok";
       res.textContent = chars > 1024 ? `${(chars / 1024).toFixed(1)} KB` : `${chars} chars`;
@@ -62307,13 +62377,14 @@ async function _executeToolStepInner(step, call, root, run) {
       return { type: "web", path: call.path, content: `网页 ${url}:\n${text}` };
 
     } else if (call.type === "websearch") {
+      if (!inTauri) { res.className = "atc-result atc-result--err"; res.textContent = "桌面专用"; return { type: "websearch", path: call.path, content: "[不可用] web_search 只能在桌面 App 里用（要发真实网络请求）。网页/预览版没有这个能力。" }; }
       const q = (call.query || call.path || "").trim();
       if (!q) { res.className = "atc-result atc-result--err"; res.textContent = "空搜索词"; return { type: "websearch", path: call.path, content: "[ERROR] 空搜索词。" }; }
       let text = "";
       if (_agentWebCache.has("q:" + q)) {
         text = _agentWebCache.get("q:" + q);
       } else {
-        try { text = await _invokeCapped("web_search", { query: q }, 35000, "联网搜索"); _webCachePut("q:" + q, text); }
+        try { text = await _invokeCapped("web_search", { query: q }, 35000, "联网搜索"); text = typeof text === "string" ? text : String(text ?? ""); _webCachePut("q:" + q, text); }
         catch (e) {
           const msg = String(e?.message || e).slice(0, 160);
           res.className = "atc-result atc-result--err";
@@ -62321,6 +62392,7 @@ async function _executeToolStepInner(step, call, root, run) {
           return { type: "websearch", path: call.path, content: `[ERROR] 联网搜索失败: ${msg}。检查搜索词是否合理、网络是否畅通。通道不通时别只换关键词空转：已知站点直接 web_fetch/http_request 打官网，代码问题用 github_search/package_search/developer_community_search。` };
         }
       }
+      text = typeof text === "string" ? text : String(text ?? "");
       const hits = (text.match(/^\s*\d+\.\s/gm) || []).length;
       // Auto-deep-read the top result pages so the model gets real page content, not just titles.
       let _deep = { text: "", count: 0 };
@@ -62565,6 +62637,469 @@ async function _executeToolStepInner(step, call, root, run) {
       if (vp) vp.innerHTML = `<img class="atc-shot atc-shot--full" src="${_vcImg}" alt="compare">`;
       step.classList.add("is-open"); _chatFollow(run && run.session);
       return { type: "vizcompare", path: _vcUrl, image: _vcImg, content: `已并排对比【左=目标设计 DESIGN，右=你当前实现 LIVE】，图已回传给你看。**逐项比对、改代码到像素级吻合**：① 整体布局/分区结构；② 间距/留白/对齐；③ 配色 hex/渐变/背景；④ 字体族/字重/字号/行高；⑤ 圆角/阴影/边框；⑥ 组件细节(按钮/卡片/导航/图标)；⑦ 图片/插画位置与比例。把每处差异列出来 → 改 → 再 visual_compare，直到右边和左边几乎一模一样。**别停在"差不多"**。${_vcNumbers}` };
+
+    } else if (call.type === "agentcfg") {
+      // 自定义工程师的真实来源：`~/.openlumind/settings.json` 的 `roles` 数组。
+      // `_userRoleMap()` 已经会读它并优先于内置角色，这里只补工具的读写入口。
+      const _acHome = String((await backend.homeDir().catch(() => "")) || "").replace(/\/$/, "");
+      if (!_acHome) { res.className = "atc-result atc-result--err"; res.textContent = "找不到家目录"; return { type: "agentcfg", path: "", content: "[ERROR] 读不到用户主目录，没法定位 settings.json。" }; }
+      // 和能力加载器用同一个读取函数：它按新→旧顺序试 `.openlumind` / `.mrdayone` / `.michael`。
+      // 手写只会读新路径，还在用老配置的人会看到「一个角色都没有」，然后写回时再建一份新的。
+      const _acRead = await _readFirstExisting(_acHome, _stateRels("settings.json"));
+      const _acFile = `${_acHome}/${_acRead.rel}`;
+      let _acRaw = {};
+      try { _acRaw = _acRead.text ? JSON.parse(_acRead.text) : {}; } catch { _acRaw = {}; }
+      if (!_acRaw || typeof _acRaw !== "object" || Array.isArray(_acRaw)) _acRaw = {};
+      if (!Array.isArray(_acRaw.roles)) _acRaw.roles = [];
+      if (!Array.isArray(_acRaw.disabled)) _acRaw.disabled = [];
+      const _acSave = async () => {
+        await backend.writeTextFile(_acFile, JSON.stringify(_acRaw, null, 2) + "\n");
+        _userCapsCache.ts = 0;
+        // 刷新失败不影响写入本身：文件已经落盘，缓存 10 秒后也会自己重读。
+        try { await _refreshUserCapabilities(root); } catch {}
+      };
+      if (call.action === "list") {
+        const _rows = _acRaw.roles.map((r) => `- ${r.name}${r.description ? "：" + r.description : ""}${r.model ? "（" + r.model + "）" : ""}`).join("\n") || "（没有自定义角色）";
+        res.className = "atc-result atc-result--ok"; res.textContent = `${_acRaw.roles.length} 个自定义角色`;
+        return { type: "agentcfg", path: _acFile, content: `自定义工程师（${_acRaw.roles.length} 个，来自 ${_acFile}）：\n${_rows}\n\n内置角色：architect / product / research / frontend / backend / database / security / test / devops / design / docs / reviewer / debugger\n停用的工具：${_acRaw.disabled.join("、") || "（无）"}` };
+      }
+      if (call.action === "add") {
+        const _added = [];
+        for (const e of call.engineers) {
+          const _name = String(e?.name || "").trim();
+          if (!_name || !e?.prompt) continue;
+          const _role = { name: _name, description: String(e.description || ""), prompt: String(e.prompt), tools: Array.isArray(e.tools) ? e.tools.map(String) : [], model: String(e.model || "") };
+          const _i = _acRaw.roles.findIndex((r) => String(r?.name || "") === _name);
+          if (_i >= 0) _acRaw.roles[_i] = _role; else _acRaw.roles.push(_role);
+          _added.push(_name);
+        }
+        if (!_added.length) { res.className = "atc-result atc-result--err"; res.textContent = "没有可写的角色"; return { type: "agentcfg", path: _acFile, content: "[ERROR] engineers 里没有同时带 name 和 prompt 的项。" }; }
+        await _acSave();
+        res.className = "atc-result atc-result--ok"; res.textContent = `已写入 ${_added.length} 个角色`;
+        return { type: "agentcfg", path: _acFile, content: `已把 ${_added.length} 个自定义工程师写进 ${_acFile}：${_added.join("、")}。下一轮派子体时就能按名字选中。` };
+      }
+      if (call.action === "remove") {
+        const _n = String(call.plugin || "").trim();
+        if (!_n) { res.className = "atc-result atc-result--err"; res.textContent = "缺名字"; return { type: "agentcfg", path: _acFile, content: "[ERROR] remove 需要 plugin=角色名。" }; }
+        const _before = _acRaw.roles.length;
+        _acRaw.roles = _acRaw.roles.filter((r) => String(r?.name || "") !== _n);
+        if (_acRaw.roles.length === _before) { res.className = "atc-result atc-result--err"; res.textContent = "没有这个角色"; return { type: "agentcfg", path: _acFile, content: `[ERROR] 没有名为「${_n}」的自定义角色。先 list 看现有名字。` }; }
+        await _acSave();
+        res.className = "atc-result atc-result--ok"; res.textContent = `已删掉 ${_n}`;
+        return { type: "agentcfg", path: _acFile, content: `已从 ${_acFile} 删掉自定义工程师「${_n}」。` };
+      }
+      if (call.action === "disable" || call.action === "enable") {
+        const _n = String(call.plugin || "").trim();
+        if (!_n) { res.className = "atc-result atc-result--err"; res.textContent = "缺工具名"; return { type: "agentcfg", path: _acFile, content: `[ERROR] ${call.action} 需要 plugin=工具名。` }; }
+        const _set = new Set(_acRaw.disabled);
+        if (call.action === "disable") _set.add(_n); else _set.delete(_n);
+        _acRaw.disabled = [..._set].sort();
+        await _acSave();
+        res.className = "atc-result atc-result--ok"; res.textContent = call.action === "disable" ? `已停用 ${_n}` : `已启用 ${_n}`;
+        return { type: "agentcfg", path: _acFile, content: `已${call.action === "disable" ? "停用" : "启用"}工具「${_n}」。当前停用清单：${_acRaw.disabled.join("、") || "（空）"}。` };
+      }
+      res.className = "atc-result atc-result--err"; res.textContent = "不支持的操作";
+      return { type: "agentcfg", path: _acFile, content: `[ERROR] agent_config 操作 "${String(call.action || "")}" 不受支持。` };
+
+    } else if (call.type === "testflow") {
+      const _tfRoot = String(root || rootPath || workspaceRoots[0] || "").replace(/\/+$/, "");
+      const _tfHome = String((await backend.homeDir().catch(() => "")) || "").replace(/\/+$/, "");
+      const _tfRes = await _executeTestFlow(call, {
+        root: _tfRoot,
+        home: _tfHome,
+        inTauri,
+        readTextFile: (p) => backend.readTextFile(p),
+        writeTextFile: (p, c) => backend.writeTextFile(p, c),
+        readDir: (p) => backend.readDir(p),
+        inspectFile: (p) => backend.inspectFile(p),
+        deletePath: (p) => backend.deletePath(p),
+        readFileDataUrl: (p) => backend.readFileDataUrl(p),
+        writeFileBytes: (p, b64) => backend.writeFileBytes(p, b64),
+        automationCall: (m, p) => backend.automationCall(m, p),
+        runShell: async (command) => {
+          const subStep = document.createElement("div");
+          subStep.className = "agent-tool-call";
+          subStep.innerHTML = `<div class="agent-tool-row"><span class="atc-name"></span></div><div class="atc-viewport"></div><div class="atc-result"></div>`;
+          const r = await _executeToolStep(subStep, { type: "cmd", command, _toolName: "run_cmd" }, _tfRoot, run);
+          if (r?.failure?.attempted === false) return { code: -1, stdout: "", stderr: String(r.content || "[BLOCKED] 审批拒绝") };
+          return {
+            code: Number.isInteger(r?.code) ? r.code : (String(r?.content || "").startsWith("[ERROR]") ? 1 : 0),
+            stdout: String(r?.stdout || r?.content || ""),
+            stderr: String(r?.stderr || ""),
+          };
+        },
+      });
+      res.className = _tfRes.ok ? "atc-result atc-result--ok" : "atc-result atc-result--err";
+      res.textContent = _tfRes.ok
+        ? ((call.action === "run" || call.action === "run_all") ? `${_tfRes.passed}/${_tfRes.total} 通过`
+          : call.action === "baseline" ? `基线已保存 ${call.name || ""}`
+          : call.action === "list" ? `${(_tfRes.flows || []).length} 条`
+          : call.action === "save" ? `已保存 ${call.name || ""}`
+          : call.action === "remove" ? `已删除 ${call.name || ""}` : "完成")
+        : "失败";
+      if (vp) { vp.innerHTML = `<pre style="white-space:pre-wrap">${_escHtml(String(_tfRes.content || "").slice(0, 8000))}</pre>`; }
+      return { type: "testflow", path: _tfRes.path || call.name || "", content: _tfRes.content };
+
+    } else if (call.type === "workflow") {
+      const _wfRoot = String(root || rootPath || workspaceRoots[0] || "").replace(/\/+$/, "");
+      const _wfConfig = run?._panelConfig || (typeof loadConfig === "function" ? loadConfig() : {}) || {};
+      const _wfBody = run?._panelBody || step?.parentElement || document.createElement("div");
+      const _wfRenderProgress = (snap) => {
+        if (!vp || !snap) return;
+        const rows = (snap.steps || []).map((s) => {
+          const icon = s.status === "done" ? "✓" : s.status === "failed" ? "✕" : s.status === "running" ? "◐" : s.status === "skipped" ? "−" : "○";
+          return `<div class="wf-step wf-step--${_escAttr(s.status)}">${icon} <span>${_escHtml(s.phaseId)}/${_escHtml(s.id)}</span> · <span>${_escHtml(s.label)}</span> <small>${_escHtml(s.status)}</small></div>`;
+        }).join("");
+        vp.setAttribute("data-progress", _formatWorkflowProgressText(snap));
+        vp.innerHTML = `<div class="wf-progress">${rows}</div>`;
+      };
+      const _wfRes = await _runWorkflow({
+        script: call.script,
+        args: call.args,
+        deps: {
+          maxParallel: 4,
+          onProgress: _wfRenderProgress,
+          delegate: async (spec) => {
+            const isWrite = spec.kind === "worker";
+            let wfJobId = "";
+            if (run) {
+              run._subAgentJobSeq = (run._subAgentJobSeq || 0) + 1;
+              wfJobId = `wf:${run._subAgentJobSeq}:${spec.id}`;
+              if (run._subAgentJobs instanceof Map) {
+                run._subAgentJobs.set(wfJobId, { id: wfJobId, desc: `workflow·${spec.role}`, role: spec.role, status: "running", startedAt: Date.now(), result: "", consumed: true });
+              }
+            }
+            let delegateRoot = _wfRoot;
+            let wtPath = "";
+            if (spec.isolation === "worktree" && _wfRoot && typeof backend?.gitWorktreeAdd === "function") {
+              try {
+                wtPath = await backend.gitWorktreeAdd(_wfRoot, `wf-${spec.id}-${Date.now().toString(36)}`);
+                if (wtPath) delegateRoot = wtPath;
+              } catch (e) {
+                return { status: "failed", content: `[ERROR] 创建工作树失败：${String(e?.message || e)}` };
+              }
+            }
+            try {
+              const wfRun = run && run.session ? run : { ...(run || {}), session: { streaming: true, _runGen: 0 } };
+              let text = "";
+              if (isWrite) {
+                const subStep = document.createElement("div");
+                subStep.className = "agent-tool-call";
+                subStep.innerHTML = `<div class="agent-tool-row"><span class="atc-name"></span></div><div class="atc-viewport"></div><div class="atc-result"></div>`;
+                const wr = await _executeToolStep(subStep, {
+                  type: "worker", description: `workflow·${spec.role || spec.id}`,
+                  prompt: spec.prompt, role: spec.role || "", scope: spec.scope || [],
+                  _toolName: "run_worker", _wfConfig, _wfContainer: _wfBody,
+                }, delegateRoot, wfRun);
+                text = String(wr?.content || "");
+              } else {
+                const report = await _runSubAgent({
+                  config: _wfConfig,
+                  description: `workflow·${spec.role || spec.id}`,
+                  prompt: spec.prompt,
+                  root: delegateRoot,
+                  container: _wfBody,
+                  run: wfRun,
+                  write: false,
+                  scope: spec.scope || [],
+                  role: spec.role || "",
+                });
+                text = String(report || "");
+              }
+              const failed = /^(?:\[ERROR\]|\[BLOCKED\]|\[TIMEOUT\])/.test(text.trim());
+              if (wfJobId && run?._subAgentJobs instanceof Map) {
+                const entry = run._subAgentJobs.get(wfJobId);
+                if (entry) { entry.status = failed ? "failed" : "done"; entry.result = text.slice(0, 4000); }
+              }
+              return { status: failed ? "failed" : "done", content: wtPath ? `${text}\n[worktree: ${wtPath}]` : text };
+            } catch (e) {
+              if (wfJobId && run?._subAgentJobs instanceof Map) {
+                const entry = run._subAgentJobs.get(wfJobId);
+                if (entry) { entry.status = "failed"; entry.result = String(e?.message || e); }
+              }
+              return { status: "failed", content: `[ERROR] 子代理执行异常：${String(e?.message || e)}` };
+            }
+          },
+          runCommand: async (command) => {
+            const subStep = document.createElement("div");
+            subStep.className = "agent-tool-call";
+            subStep.innerHTML = `<div class="agent-tool-row"><span class="atc-name"></span></div><div class="atc-viewport"></div><div class="atc-result"></div>`;
+            const r = await _executeToolStep(subStep, { type: "cmd", command, _toolName: "run_cmd" }, _wfRoot, run);
+            if (r?.failure?.attempted === false) return { exitCode: -1, blocked: true, stdout: "", stderr: String(r.content || "[BLOCKED] 审批拒绝") };
+            return {
+              exitCode: Number.isInteger(r?.code) ? r.code : (String(r?.content || "").startsWith("[ERROR]") ? 1 : 0),
+              stdout: String(r?.stdout || r?.content || ""),
+              stderr: String(r?.stderr || ""),
+            };
+          },
+        },
+      });
+      res.className = _wfRes.ok ? "atc-result atc-result--ok" : "atc-result atc-result--err";
+      res.textContent = _wfRes.ok ? `${_wfRes.completedSteps.length}/${_wfRes.steps.length} 步通过` : "失败";
+      return { type: "workflow", path: _wfRes.name || "workflow", ok: _wfRes.ok, content: _wfRes.report };
+
+    } else if (call.type === "worker") {
+      const _wCfg = call._wfConfig || run?._panelConfig || (typeof loadConfig === "function" ? loadConfig() : {}) || {};
+      const _wCont = call._wfContainer || run?._panelBody || step?.parentElement || document.createElement("div");
+      const _wReport = await _runSubAgent({
+        config: _wCfg, description: call.description || "worker", prompt: call.prompt || "",
+        root, container: _wCont, run, write: true, scope: call.scope || [], role: call.role || "",
+      });
+      res.className = "atc-result atc-result--ok";
+      res.textContent = "完成";
+      return { type: "worker", path: call.description || "", content: String(_wReport || "") };
+
+    } else if (call.type === "notebook") {
+      const _nbPath = _resolveRel(call.path, root);
+      if (!_nbPath) { res.className = "atc-result atc-result--err"; res.textContent = "缺路径"; return { type: "notebook", path: "", content: "[ERROR] notebook_edit 需要 notebook_path。" }; }
+      let _nb;
+      try { _nb = JSON.parse(await backend.readTextFile(_nbPath)); }
+      catch (e) { res.className = "atc-result atc-result--err"; res.textContent = "读不了"; return { type: "notebook", path: _nbPath, content: `[ERROR] 读不了 notebook ${_nbPath}：${String(e?.message || e).slice(0, 200)}` }; }
+      if (!_nb || typeof _nb !== "object") _nb = {};
+      if (!Array.isArray(_nb.cells)) _nb.cells = [];
+      let _idx = call.cellIndex;
+      if (call.cellId) { const _ci = _nb.cells.findIndex((c) => String(c?.id || "") === call.cellId); if (_ci >= 0) _idx = _ci; }
+      const _lines = (src) => String(src || "").split("\n").map((l, i, a) => i === a.length - 1 ? l : l + "\n");
+      if (call.editMode === "insert") {
+        const _at = _idx < 0 ? _nb.cells.length : Math.min(_idx + 1, _nb.cells.length);
+        const _cell = { cell_type: call.cellType || "code", metadata: {}, source: _lines(call.newSource) };
+        if ((call.cellType || "code") === "code") { _cell.outputs = []; _cell.execution_count = null; }
+        _nb.cells.splice(_at, 0, _cell); _idx = _at;
+      } else if (call.editMode === "delete") {
+        if (_idx < 0 || _idx >= _nb.cells.length) { res.className = "atc-result atc-result--err"; res.textContent = "cell 不存在"; return { type: "notebook", path: _nbPath, content: `[ERROR] 没有第 ${_idx} 个 cell（共 ${_nb.cells.length} 个）。` }; }
+        _nb.cells.splice(_idx, 1);
+      } else {
+        if (_idx < 0 || _idx >= _nb.cells.length) { res.className = "atc-result atc-result--err"; res.textContent = "cell 不存在"; return { type: "notebook", path: _nbPath, content: `[ERROR] 没有第 ${_idx} 个 cell（共 ${_nb.cells.length} 个）。` }; }
+        const _cell = _nb.cells[_idx];
+        _cell.cell_type = call.cellType || _cell.cell_type || "code";
+        _cell.source = _lines(call.newSource);
+        if (_cell.cell_type === "code" && !Array.isArray(_cell.outputs)) { _cell.outputs = []; if (_cell.execution_count == null) _cell.execution_count = null; }
+      }
+      if (!_nb.nbformat) { _nb.nbformat = 4; _nb.nbformat_minor = 5; }
+      await backend.writeTextFile(_nbPath, JSON.stringify(_nb, null, 1) + "\n");
+      res.className = "atc-result atc-result--ok"; res.textContent = `已更新（${_nb.cells.length} cell）`;
+      return { type: "notebook", path: _nbPath, content: `已更新 ${_nbPath}：${call.editMode === "delete" ? "删掉" : call.editMode === "insert" ? "插入" : "替换"}第 ${_idx + 1} 个 cell，现在共 ${_nb.cells.length} 个。` };
+
+    } else if (call.type === "skillsuggest") {
+      const _kws = (call.keywords || []).map((k) => String(k).trim().toLowerCase()).filter(Boolean);
+      const _roots = [];
+      try {
+        const _sr = await _skillsHomeRoot();
+        if (_sr) _roots.push(_sr);
+        else {
+          const _h = await backend.homeDir();
+          if (_h) _roots.push(..._skillDiscoveryBases(_h));
+        }
+      } catch {}
+      const _found = [];
+      for (const s of [..._loadSkillsLocal(), ..._fileSkills]) {
+        const _sn = String(s?.name || "").trim();
+        if (!_sn) continue;
+        const _hay = `${_sn} ${String(s?.description || "")}`.toLowerCase();
+        if (_kws.length === 0 || _kws.some((k) => _hay.includes(k))) _found.push(_sn);
+      }
+      for (const _dir of _roots) {
+        let _names = [];
+        try { _names = (await backend.readDir(_dir)).map((d) => d.name || d.path || "").filter(Boolean); } catch { continue; }
+        for (const _n of _names) {
+          const _base = String(_n).split("/").pop();
+          const _low = _base.toLowerCase();
+          const _hit = _kws.length === 0 || _kws.some((k) => _low.includes(k));
+          if (_hit) _found.push(_base);
+        }
+      }
+      const _uniq = [...new Set(_found)].slice(0, 12);
+      res.className = "atc-result atc-result--ok"; res.textContent = `${_uniq.length} 个候选技能`;
+      return { type: "skillsuggest", path: "", content: _uniq.length
+        ? `可能用得上的技能（${_uniq.length} 个）：\n${_uniq.map((n) => "- " + n).join("\n")}\n用 read_skill 读其中一个的完整说明。`
+        : `没有匹配到本地技能（关键词：${_kws.join("、") || "无"}；查过 ${_roots.join("、") || "本地技能目录"}）。本地技能库为空时只能推荐网关内置库里的名字。` };
+
+    } else if (call.type === "goal") {
+      const _goals = Array.isArray(globalThis.__OL_GOALS__) ? globalThis.__OL_GOALS__ : (globalThis.__OL_GOALS__ = []);
+      const _g = { id: "goal-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 5), condition: call.condition || "", status: "active", createdAt: Date.now() };
+      _goals.push(_g);
+      res.className = "atc-result atc-result--ok"; res.textContent = "已记下目标";
+      return { type: "goal", path: _g.id, content: `已记下完成条件：${_g.condition}\nid：${_g.id}。之后每一轮都以这个条件是否成立来判断能不能收尾${call.askUser ? "；需要用户确认时再问。" : "。"}` };
+
+    } else if (call.type === "visualize") {
+      const _vh = Math.max(120, Math.min(1600, Number(call.height) || 420));
+      if (vp) {
+        vp.innerHTML = call.kind === "svg"
+          ? `<div class="atc-viz" style="height:${_vh}px;overflow:auto">${String(call.code || "")}</div>`
+          : `<iframe sandbox="allow-scripts" style="width:100%;height:${_vh}px;border:0;background:transparent" srcdoc="${_escAttr(String(call.code || ""))}"></iframe>`;
+        step.classList.add("is-open");
+        try { _chatFollow(run && run.session); } catch {}
+      }
+      res.className = "atc-result atc-result--ok"; res.textContent = call.kind === "svg" ? "已画 SVG" : "已画 HTML";
+      return { type: "visualize", path: call.title, content: `已画出「${call.title}」（${call.kind}，${_vh}px 高）。` };
+
+    } else if (call.type === "userfile") {
+      const _files = Array.isArray(call.files) ? call.files : [];
+      if (!_files.length) { res.className = "atc-result atc-result--err"; res.textContent = "没给文件"; return { type: "userfile", path: "", content: "[ERROR] send_user_file 需要至少一个 files 路径。" }; }
+      if (vp) {
+        vp.innerHTML = _files.map((f) => `<div class="atc-file"><span class="atc-file__p">${_escHtml(f)}</span></div>`).join("");
+        step.classList.add("is-open");
+        try { _chatFollow(run && run.session); } catch {}
+      }
+      res.className = "atc-result atc-result--ok"; res.textContent = `${_files.length} 个文件`;
+      return { type: "userfile", path: _files[0], content: `已把 ${_files.length} 个文件放到卡片上：\n${_files.map((f) => "- " + f).join("\n")}${call.caption ? "\n说明：" + call.caption : ""}` };
+
+    } else if (call.type === "findings") {
+      const _fs = Array.isArray(call.findings) ? call.findings : [];
+      const _sev = (s) => ["high", "medium", "low"].includes(String(s)) ? String(s) : "low";
+      const _rows = _fs.map((f) => `- [${_sev(f.severity)}] ${f.file || "?"}${Number.isFinite(+f.line) && +f.line > 0 ? ":" + f.line : ""} — ${f.summary || ""}`).join("\n") || "（没有发现）";
+      if (vp) {
+        vp.innerHTML = `<div class="atc-findings">${_fs.map((f) => `<div class="atc-finding atc-finding--${_sev(f.severity)}"><span class="atc-finding__s">${_escHtml(_sev(f.severity))}</span><span class="atc-finding__l">${_escHtml(String(f.file || "?"))}${Number.isFinite(+f.line) && +f.line > 0 ? ":" + _escHtml(String(f.line)) : ""}</span><span class="atc-finding__t">${_escHtml(String(f.summary || ""))}</span></div>`).join("") || "<div class='atc-finding'>没有发现</div>"}</div>`;
+        step.classList.add("is-open");
+        try { _chatFollow(run && run.session); } catch {}
+      }
+      res.className = "atc-result atc-result--ok"; res.textContent = `${_fs.length} 条发现`;
+      return { type: "findings", path: "", content: `${call.title ? call.title + "\n\n" : ""}共 ${_fs.length} 条发现：\n${_rows}` };
+
+    } else if (call.type === "wrapup") {
+      // 收尾内容已经画进 vp 卡片；不往 run 上挂只写不读的字段（wiring 守卫会挡）。
+      if (vp) {
+        vp.innerHTML = `<div class="atc-wrapup"><div class="atc-wrapup__r">${_escHtml(String(call.recap || ""))}</div>${call.ask ? `<div class="atc-wrapup__a">${_escHtml(String(call.ask))}</div>` : ""}${(call.buttons || []).map((b) => `<span class="atc-wrapup__b">${_escHtml(String(b.label || ""))}</span>`).join("")}</div>`;
+        step.classList.add("is-open");
+        try { _chatFollow(run && run.session); } catch {}
+      }
+      res.className = "atc-result atc-result--ok"; res.textContent = "已收尾";
+      return { type: "wrapup", path: "", content: `收尾卡片已挂上：${String(call.recap || "").slice(0, 200)}${call.ask ? "；等用户回答：" + call.ask : ""}` };
+
+    } else if (call.type === "chapter") {
+      try { addMessage("assistant", `## ${String(call.title || "新阶段")}${call.summary ? "\n\n" + String(call.summary) : ""}`, run?.session || null); } catch {}
+      res.className = "atc-result atc-result--ok"; res.textContent = "已分章";
+      return { type: "chapter", path: "", content: `已在会话里插入章节分隔：${String(call.title || "")}` };
+
+    } else if (call.type === "notify") {
+      let _sent = false;
+      try {
+        if (inTauri && backend?.invoke) { await backend.invoke("plugin:notification|notify", { title: String(call.title || "OpenLumind"), body: String(call.message || "") }); _sent = true; }
+      } catch {}
+      if (!_sent) {
+        try { if (typeof Notification !== "undefined" && Notification.permission === "granted") { new Notification(String(call.title || "OpenLumind"), { body: String(call.message || "") }); _sent = true; } } catch {}
+      }
+      res.className = _sent ? "atc-result atc-result--ok" : "atc-result atc-result--err";
+      res.textContent = _sent ? "已发通知" : "通知没发出去";
+      return { type: "notify", path: "", content: _sent ? `已发系统通知：${String(call.message || "").slice(0, 200)}` : `[不可用] 系统通知没有发出去（缺少通知权限或桌面后端命令）。要不要改用会话里的收尾卡片？` };
+
+    } else if (call.type === "planmode") {
+      const _pmSess = typeof _currentSession === "function" ? _currentSession() : null;
+      const _pmNext = call.action === "enter" ? "plan" : "agent";
+      _currentAiMode = _normalizeAiMode(_pmNext);
+      if (_pmSess) _pmSess.mode = _currentAiMode;
+      try { _updateModeUI(); } catch {}
+      res.className = "atc-result atc-result--ok";
+      res.textContent = _pmNext === "plan" ? "已进入 Plan" : "已回到 Agent";
+      return { type: "planmode", path: _pmNext, content: _pmNext === "plan"
+        ? "已切到 **Plan 模式**：这一轮只做只读调查和方案，不写文件、不跑会改状态的命令。方案交给用户确认后再退出 Plan 执行。"
+        : "已切回 **Agent 模式**：可以改文件、跑命令、派子体。" };
+
+    } else if (call.type === "session") {
+      const _sessList = Array.isArray(_chatSessions) ? _chatSessions : [];
+      const _sessName = (s) => String(s?.title || s?.name || "未命名");
+      const _sessKey = (s, i) => String(s?.id || s?.sessionId || `#${i + 1}`);
+      const _findSess = (needle) => {
+        const q = String(needle || "").trim();
+        const i = _sessList.findIndex((s, k) => _sessKey(s, k) === q || _sessName(s) === q || String(k + 1) === q);
+        return i >= 0 ? { i, s: _sessList[i] } : null;
+      };
+      if (call.op === "list") {
+        const rows = _sessList.map((s, i) => `- ${_sessKey(s, i)} · ${_sessName(s)}（${_normalizeAiMode(s?.mode || "agent")}）${s === _currentSession() ? " ← 当前" : ""}`).join("\n") || "（还没有会话）";
+        res.className = "atc-result atc-result--ok"; res.textContent = `${_sessList.length} 个会话`;
+        return { type: "session", path: "", content: `本地会话（${_sessList.length} 个）：\n${rows}` };
+      }
+      if (call.op === "agents") {
+        const jobs = (run && run._subAgentJobs instanceof Map) ? [...run._subAgentJobs.values()] : [];
+        const rows = jobs.map((j) => `- ${j.id || j.jobId || "(无名)"} · ${j.role || "worker"} · ${j.status || "?"}${j.description || j.desc ? " — " + (j.description || j.desc) : ""}`).join("\n") || "（当前没有运行中的子代理）";
+        res.className = "atc-result atc-result--ok"; res.textContent = `${jobs.length} 个子代理`;
+        return { type: "session", path: "agents", content: `运行中的子代理（${jobs.length} 个）：\n${rows}` };
+      }
+      if (call.op === "view") {
+        const hit = _findSess(call.id);
+        if (!hit) { res.className = "atc-result atc-result--err"; res.textContent = "没有这个会话"; return { type: "session", path: String(call.id || ""), content: `[ERROR] 没有 id/序号为 ${String(call.id || "") || "(空)"} 的会话。先调用 sessions 看现有会话。` }; }
+        await _switchChatSession(hit.i);
+        res.className = "atc-result atc-result--ok"; res.textContent = `已切到 ${_sessName(hit.s)}`;
+        return { type: "session", path: _sessKey(hit.s, hit.i), content: `已切换到会话「${_sessName(hit.s)}」（${_normalizeAiMode(hit.s?.mode || "agent")}）。` };
+      }
+      if (call.op === "start") {
+        const created = _newChatSession(String(call.title || "新会话"), _normalizeAiMode(call.mode || "agent"));
+        res.className = "atc-result atc-result--ok"; res.textContent = "已建新会话";
+        return { type: "session", path: String(created?.id || ""), content: `已新建会话「${_sessName(created)}」（${_normalizeAiMode(created?.mode || "agent")}），并切了过去。` };
+      }
+      if (call.op === "send") {
+        const hit = _findSess(call.to);
+        if (!hit) { res.className = "atc-result atc-result--err"; res.textContent = "没有这个会话"; return { type: "session", path: String(call.to || ""), content: `[ERROR] 没有 id/序号为 ${String(call.to || "") || "(空)"} 的会话。先调用 sessions 看现有会话。` }; }
+        addMessage("user", String(call.message || ""), hit.s);
+        try { saveChatHistory(); } catch {}
+        res.className = "atc-result atc-result--ok"; res.textContent = `已发到 ${_sessName(hit.s)}`;
+        return { type: "session", path: _sessKey(hit.s, hit.i), content: `已把消息写进会话「${_sessName(hit.s)}」的用户气泡。注意：这只写入，不会自动触发那一轮模型回复——要它继续跑，需要在那个会话里发一轮。` };
+      }
+      if (call.op === "handoff") {
+        const created = _newChatSession(String(call.title || "交接会话"), "agent");
+        addMessage("assistant", `**交接**\n\n${String(call.plan || "")}`, created);
+        try { saveChatHistory(); } catch {}
+        res.className = "atc-result atc-result--ok"; res.textContent = "已交接";
+        return { type: "session", path: String(created?.id || ""), content: `已新建会话「${_sessName(created)}」并把接下来的计划写进去：\n${String(call.plan || "")}` };
+      }
+      res.className = "atc-result atc-result--err"; res.textContent = "不支持的会话操作";
+      return { type: "session", path: String(call.op || ""), content: `[ERROR] session 操作 "${String(call.op || "")}" 不受支持。` };
+
+    } else if (call.type === "task") {
+      // 本地任务表：单机自用，存 localStorage 并镜像到内存，重启后还在。
+      // 不用后端数据库：任务量小、无并发，写进 SQLite 反而多一层迁移和锁。
+      const _readTasks = () => {
+        if (Array.isArray(globalThis.__OL_TASKS__)) return globalThis.__OL_TASKS__;
+        let list = [];
+        try { if (typeof localStorage !== "undefined") list = JSON.parse(localStorage.getItem("ol_tasks") || "[]"); } catch { list = []; }
+        if (!Array.isArray(list)) list = [];
+        globalThis.__OL_TASKS__ = list;
+        return list;
+      };
+      const _writeTasks = (list) => {
+        globalThis.__OL_TASKS__ = list;
+        try { if (typeof localStorage !== "undefined") localStorage.setItem("ol_tasks", JSON.stringify(list)); } catch { /* 内存兜底 */ }
+      };
+      const _taskId = String(call.taskId || "");
+      const _tasks = _readTasks();
+      if (call.op === "create") {
+        const now = Date.now();
+        const task = {
+          id: "task-" + now.toString(36) + "-" + Math.random().toString(36).slice(2, 6),
+          subject: String(call.subject || "未命名任务"),
+          description: String(call.description || ""),
+          status: "pending", createdAt: now, updatedAt: now,
+        };
+        _writeTasks([..._tasks, task]);
+        res.className = "atc-result atc-result--ok"; res.textContent = `已建任务 ${task.id}`;
+        return { type: "task", path: task.id, content: `已创建任务 ${task.id}：${task.subject}（pending）\n描述：${task.description || "（无）"}` };
+      }
+      if (call.op === "list") {
+        const rows = _tasks.map((t) => `- [${t.status}] ${t.id} — ${t.subject}`).join("\n") || "（还没有任务）";
+        res.className = "atc-result atc-result--ok"; res.textContent = `${_tasks.length} 个任务`;
+        return { type: "task", path: "", content: `任务列表（${_tasks.length} 个）：\n${rows}` };
+      }
+      if (call.op === "get") {
+        const task = _tasks.find((t) => t.id === _taskId);
+        if (!task) { res.className = "atc-result atc-result--err"; res.textContent = "没有这个任务"; return { type: "task", path: _taskId, content: `[ERROR] 没有 id 为 ${_taskId || "(空)"} 的任务。先 task_list 看现有 id。` }; }
+        res.className = "atc-result atc-result--ok"; res.textContent = task.subject;
+        return { type: "task", path: task.id, content: `任务 ${task.id}：${task.subject}\n状态：${task.status}\n描述：${task.description || "（无）"}\n创建：${new Date(task.createdAt).toISOString()}\n更新：${new Date(task.updatedAt).toISOString()}` };
+      }
+      if (call.op === "update") {
+        const idx = _tasks.findIndex((t) => t.id === _taskId);
+        if (idx < 0) { res.className = "atc-result atc-result--err"; res.textContent = "没有这个任务"; return { type: "task", path: _taskId, content: `[ERROR] 没有 id 为 ${_taskId || "(空)"} 的任务。先 task_list 看现有 id。` }; }
+        const before = _tasks[idx];
+        const next = { ...before };
+        if (call.status) next.status = String(call.status).toLowerCase();
+        if (call.subject != null) next.subject = String(call.subject);
+        if (call.description != null) next.description = String(call.description);
+        next.updatedAt = Date.now();
+        const list = _tasks.slice(); list[idx] = next; _writeTasks(list);
+        res.className = "atc-result atc-result--ok"; res.textContent = `任务 ${next.id} → ${next.status}`;
+        return { type: "task", path: next.id, content: `任务 ${next.id} 已更新：${before.status} → ${next.status}（${next.subject}）` };
+      }
+      res.className = "atc-result atc-result--err"; res.textContent = "不支持的任务操作";
+      return { type: "task", path: _taskId, content: `[ERROR] task 操作 "${String(call.op || "")}" 不受支持。仅支持 create / get / list / update。` };
 
     } else if (call.type === "worktree") {
       if (!inTauri) { res.className = "atc-result atc-result--err"; res.textContent = "桌面专用"; return { type: "worktree", path: "", content: "[不可用] worktree 只能在 OpenLumind 桌面 App 里用。" }; }
@@ -63140,6 +63675,27 @@ async function _executeToolStepInner(step, call, root, run) {
           res.className = "atc-result atc-result--ok"; res.textContent = "已拉取";
           if (vp) vp.innerHTML = `<pre>${_escHtml(String(out || "").slice(0, 2000))}</pre>`;
           return { type: "git", path: "pull", content: `git pull:\n${out || "(完成)"}${gitRerootNote}` };
+        } else if (call.op === "merge") {
+          const _mb = String(call.branch || "main").trim() || "main";
+          let _mout;
+          try { _mout = await backend.invoke("git_merge_branch", { root: gitExecRoot, branch: _mb }); }
+          catch (e) {
+            res.className = "atc-result atc-result--err"; res.textContent = "合并失败";
+            try { refreshGitStatus(); } catch {}
+            return { type: "git", path: "merge", content: `[ERROR] git merge ${_mb} 失败（冲突或分支不存在）：\n${String(e?.message || e).slice(0, 2000)}\n\n先用 git_conflicts 看冲突文件，再决定解决还是 git_merge_abort。` };
+          }
+          _clearAgentReadCache();
+          try { refreshGitStatus(); } catch {}
+          res.className = "atc-result atc-result--ok"; res.textContent = `已合并 ${_mb}`;
+          if (vp) vp.innerHTML = `<pre>${_escHtml(String(_mout || "").slice(0, 2000))}</pre>`;
+          return { type: "git", path: "merge", content: `git merge ${_mb}:\n${_mout || "(完成)"}${gitRerootNote}` };
+        } else if (call.op === "merge_abort") {
+          const _aout = await backend.invoke("git_merge_abort", { root: gitExecRoot });
+          _clearAgentReadCache();
+          try { refreshGitStatus(); } catch {}
+          res.className = "atc-result atc-result--ok"; res.textContent = "已中止合并";
+          if (vp) vp.innerHTML = `<pre>${_escHtml(String(_aout || "").slice(0, 2000))}</pre>`;
+          return { type: "git", path: "merge_abort", content: `git merge --abort:\n${_aout || "(完成)"}${gitRerootNote}` };
         } else if (call.op === "blame") {
           if (!call.path) { res.className = "atc-result atc-result--err"; res.textContent = "缺路径"; return { type: "git", path: "blame", content: "[ERROR] git_blame 需要 path。" }; }
           const rel = _gitPathForRepo(call.path, gitExecRoot, gitCtx?.requestedRoot || gitRoot);
@@ -63551,18 +64107,25 @@ async function _executeToolStepInner(step, call, root, run) {
       res.className = exited ? "atc-result atc-result--err" : "atc-result atc-result--ok";
       res.textContent = exited ? "已退出" : "运行中";
       if (vp) vp.innerHTML = `<pre>${_escHtml(out || "(暂无输出)")}</pre>`;
+      const _ptySandboxNote = r.entry.sandboxBroken
+        ? "[SANDBOX_BROKEN] 终端沙箱初始化异常，命令未能受沙箱保护。\n"
+        : (r.entry.sandboxRequested && (r.entry.sandbox || "none") === "none"
+          ? "[SANDBOX_NONE] 当前环境沙箱不可用，该终端在无沙箱保护下运行。\n"
+          : "");
       return {
         type: "termtask",
         path: label,
         command: cmd,
         cwd: r.entry.cwd || root || "",
+        sandbox: r.entry.sandbox || "none",
+        sandboxBroken: r.entry.sandboxBroken === true,
         devServerUrl,
         running: !exited,
         completed: exited,
         exitCode: exited && Number.isFinite(Number(r.entry.exitCode)) ? Number(r.entry.exitCode) : null,
         stdout: out,
         stderr: "",
-        content: (r.reused ? "（已复用现有终端 tab 原地重跑，未新开）\n" : "") + (exited
+        content: _ptySandboxNote + (r.reused ? "（已复用现有终端 tab 原地重跑，未新开）\n" : "") + (exited
         ? `[ERROR] 命令在 IDE 终端「${label}」启动后很快退出，未形成持续运行任务。一次性命令应改用 run_cmd 取得真实退出码；持续服务请根据下面输出修复后重启：\n$ ${cmd}\n输出:\n${out || "(无)"}${_readyNote}`
         : `${_startupFailed ? "[启动失败] 输出里检测到明确的启动错误（见下方 ⚠️），这条服务没有正常起来——先按输出修，别当成已启动。\n" : ""}已在 IDE 终端 tab「${label}」启动持续任务并保持运行：\n$ ${cmd}\n\n启动后输出（前几秒）:\n${out || "(暂无输出)"}\n\n该任务在 IDE 终端里持续运行、用户可见可手动停止。**注意：running 只表示这个终端标签页还开着（PTY 存活），不等于你这条命令本身还在跑**——命令自己退出了（编译失败、端口被占、进程崩溃），shell 仍然活着，这里照样显示运行中。要确认它真的在服务，读一次 read_terminal 看输出，或直接访问它应该提供的地址。${_exitNoticeNote}${devServerUrl ? `本 run 检测到的 dev server：${devServerUrl}` : "尚未从该终端识别出本地 URL；用 read_logs/read_terminal 读取后续日志。"}${_readyNote}`),
       };
@@ -77188,6 +77751,21 @@ async function _openRemoteSshPanel(value, remoteRoot = "", password = "") {
           entry.recentOut = (entry.recentOut || "") + ev.data;
           if (entry.recentOut.length > 16000) entry.recentOut = entry.recentOut.slice(-8000);
           inspectSshOutput();
+        } else if (ev.kind === "sandbox") {
+          entry.sandbox = ev.sandbox || "none";
+          entry.sandboxRequested = !!ev.requested;
+          entry.sandboxBroken = !!ev.sandboxBroken;
+          if (entry.sandboxBroken || (entry.sandboxRequested && entry.sandbox === "none")) {
+            try { renderTermTabs(); } catch {}
+            if (!globalThis.__olPtySandboxWarned) {
+              globalThis.__olPtySandboxWarned = true;
+              try {
+                showToast(entry.sandboxBroken
+                  ? "⚠️ 终端沙箱启动异常，未能受沙箱保护"
+                  : "⚠️ 当前环境终端沙箱不可用，命令将在无沙箱下运行");
+              } catch {}
+            }
+          }
         } else if (ev.kind === "exit") {
           term.write("\r\n\x1b[2m[SSH process exited]\x1b[0m\r\n");
           entry.exitCode = Number.isFinite(Number(ev.code)) ? Number(ev.code) : null;
@@ -79853,7 +80431,8 @@ function renderTermTabs() {
       `<span class="term-tab__x" title="Close" aria-label="Close terminal">` +
       `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg>` +
       `</span>`;
-    btn.querySelector(".term-tab__label").textContent = tab.label;
+    btn.querySelector(".term-tab__label").textContent = tab.label
+      + (tab.sandboxBroken ? " [沙箱异常]" : (tab.sandboxRequested && tab.sandbox === "none" ? " [无沙箱]" : ""));
     btn.addEventListener("click", (e) => {
       if (e.target.closest(".term-tab__x")) closeTermTab(i);
       else switchTermTab(i);
@@ -80118,6 +80697,21 @@ async function createTermTab(customLabel, cwdOverride = "", opts = {}) {
           if (entry.recentOut.length > 16000) entry.recentOut = entry.recentOut.slice(-8000);
           // 实时监听：长驻服务（dev server）的输出里出现栈 / panic / 编译失败就自动开一轮去修。
           try { _liveWatchTerminalChunk(entry, ev.data, _prevOut); } catch {}
+        } else if (ev.kind === "sandbox") {
+          entry.sandbox = ev.sandbox || "none";
+          entry.sandboxRequested = !!ev.requested;
+          entry.sandboxBroken = !!ev.sandboxBroken;
+          if (entry.sandboxBroken || (entry.sandboxRequested && entry.sandbox === "none")) {
+            try { renderTermTabs(); } catch {}
+            if (!globalThis.__olPtySandboxWarned) {
+              globalThis.__olPtySandboxWarned = true;
+              try {
+                showToast(entry.sandboxBroken
+                  ? "⚠️ 终端沙箱启动异常，未能受沙箱保护"
+                  : "⚠️ 当前环境终端沙箱不可用，命令将在无沙箱下运行");
+              } catch {}
+            }
+          }
         } else if (ev.kind === "exit") {
           entry.lastActivityAt = Date.now();
           term.write("\r\n\x1b[2m[process exited]\x1b[0m\r\n");

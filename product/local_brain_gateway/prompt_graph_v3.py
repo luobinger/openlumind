@@ -19,10 +19,9 @@ And from `prompts.rs`: prompt_family(), read_prompt_for() (per-family variant
 replacement), read_family_notes() (model_notes@<family> footnote), append order,
 TAIL_GUIDE_PREFIX envelope.
 
-NOT ported (documented gap): `derived="defect_classes_writing"` — its body is
-generated from Rust code (defect_classes_for_writing). module_text() raises
-DerivedUnsupported if such a module is actually appended; open behavior for a later
-pass. This only affects the `defects_write` module.
+Derived body support: `derived="defect_classes_writing"` is ported via
+`derived_defect_classes_writing()` (matching `prompts.rs::defect_classes_for_writing`).
+Other unsupported `derived` values raise `DerivedUnsupported` at `validate()`/`module_text()`.
 
 Plaintext note: the repo's `product/server/prompts/*.txt` and `prompt_graph.json` are
 plaintext (verified), so no prompt_crypto decryption is needed for local use.

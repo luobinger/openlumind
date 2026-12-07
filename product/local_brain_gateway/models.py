@@ -111,13 +111,55 @@ def _resolve_host_ips(host: str) -> list[str]:
     return ips
 
 
+_IPV4_PRIVATE_NETWORKS = (
+    ipaddress.IPv4Network("10.0.0.0/8"),
+    ipaddress.IPv4Network("172.16.0.0/12"),
+    ipaddress.IPv4Network("192.168.0.0/16"),
+    ipaddress.IPv4Network("100.64.0.0/10"),
+)
+_IPV6_ULA = ipaddress.IPv6Network("fc00::/7")
+
+
+def _is_private_or_loopback_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    if ip.is_unspecified or ip.is_link_local or ip.is_multicast:
+        return False
+    if isinstance(ip, ipaddress.IPv4Address):
+        return ip.is_loopback or any(ip in net for net in _IPV4_PRIVATE_NETWORKS)
+    return ip.is_loopback or (ip in _IPV6_ULA and str(ip) != "fd00:ec2::254")
+
+
+def _is_plaintext_http_allowed(hostname: str, resolved_ips: list[str]) -> bool:
+    """只允许本机回环与内网私网地址使用明文 HTTP；公网地址必须走 HTTPS。"""
+    h = (hostname or "").strip().lower().rstrip(".")
+    if not h:
+        return False
+    try:
+        ip = ipaddress.ip_address(h)
+        return _is_private_or_loopback_ip(ip)
+    except ValueError:
+        pass
+    if h == "localhost" or h.endswith(".localhost"):
+        return True
+    if resolved_ips:
+        for raw_ip in resolved_ips:
+            try:
+                if not _is_private_or_loopback_ip(ipaddress.ip_address(raw_ip)):
+                    return False
+            except ValueError:
+                return False
+        return True
+    return h.endswith(".local") or "." not in h
+
+
 def validate_upstream_base(
     base: str,
     *,
     https_only: bool = False,
     strip_models_suffix: bool = False,
 ) -> str:
-    """校验并规范化上游基址：禁止内嵌凭据/查询/片段与云元数据/链路本地地址（含 DNS 解析目标）。"""
+    """校验并规范化上游基址：禁止内嵌凭据/查询/片段、云元数据地址与公网明文 HTTP。"""
     cleaned = str(base or "").strip().rstrip("/")
     if strip_models_suffix and cleaned.endswith("/models"):
         cleaned = cleaned[: -len("/models")].rstrip("/")
@@ -135,9 +177,12 @@ def validate_upstream_base(
         raise ValueError("上游地址不能包含账号、查询参数或片段")
     if is_blocked_metadata_host(parts.hostname):
         raise ValueError("禁止访问云元数据地址")
-    for resolved_ip in _resolve_host_ips(parts.hostname):
+    resolved_ips = _resolve_host_ips(parts.hostname)
+    for resolved_ip in resolved_ips:
         if is_blocked_metadata_host(resolved_ip):
             raise ValueError("禁止访问云元数据地址")
+    if parts.scheme == "http" and not _is_plaintext_http_allowed(parts.hostname, resolved_ips):
+        raise ValueError("公网模型地址必须使用 HTTPS，禁止明文 HTTP 传输密钥")
     return cleaned.rstrip("/")
 
 
@@ -184,7 +229,7 @@ def _save(data: dict):
             os.unlink(tmp)
 
 
-def _backup():
+def _backup() -> str:
     backup = STORE + ".legacy-" + uuid.uuid4().hex + ".bak"
     with open(STORE, "rb") as source:
         raw = source.read()
@@ -192,6 +237,7 @@ def _backup():
         target.write(raw)
         target.flush()
         os.fsync(target.fileno())
+    return backup
 
 
 def _legacy_route(item):
@@ -213,7 +259,7 @@ def _migrate(data):
             candidates.append((item, base, secret))
     if not candidates:
         return data
-    _backup()
+    backup = _backup()
     created = []
     try:
         for item, base, secret in candidates:
@@ -229,6 +275,11 @@ def _migrate(data):
         for ref in created:
             credentials.remove(ref)
         raise
+    try:
+        if backup and os.path.exists(backup):
+            os.unlink(backup)
+    except OSError:
+        pass
     return migrated
 
 

@@ -135,17 +135,27 @@ class RegistryTests(unittest.TestCase):
         Path(models.STORE).write_bytes(raw)
         return raw
 
-    def test_legacy_migration_backs_up_before_replace(self):
+    def test_legacy_migration_backs_up_before_replace_and_cleans_up_on_success(self):
         raw = self.write_legacy()
-        item = models.active_model()
+        seen_during_save = []
+        orig_save = models._save
+
+        def spy_save(data):
+            backups = list(Path(self.temp.name).glob("*.bak"))
+            seen_during_save.append(
+                [(b.read_bytes(), b.stat().st_mode & 0o777) for b in backups]
+            )
+            return orig_save(data)
+
+        with patch.object(models, "_save", side_effect=spy_save):
+            item = models.active_model()
         self.assertEqual(models.resolve_upstream_key(item), "legacy-secret")
         self.assertNotIn("legacy-secret", Path(models.STORE).read_text())
-        backups = list(Path(self.temp.name).glob("*.bak"))
-        self.assertEqual(len(backups), 1)
-        self.assertEqual(backups[0].read_bytes(), raw)
-        self.assertEqual(backups[0].stat().st_mode & 0o777, 0o600)
+        self.assertEqual(len(seen_during_save), 1)
+        self.assertEqual(seen_during_save[0], [(raw, 0o600)])
+        self.assertEqual(list(Path(self.temp.name).glob("*.bak")), [])
         models.list_models()
-        self.assertEqual(len(list(Path(self.temp.name).glob("*.bak"))), 1)
+        self.assertEqual(list(Path(self.temp.name).glob("*.bak")), [])
 
     def test_cloud_api_key_migrates_but_local_only_token_does_not(self):
         self.write_legacy(upstreamBase="", upstreamKey="", baseUrl="https://legacy.example/v1", apiKey="real-api-secret")

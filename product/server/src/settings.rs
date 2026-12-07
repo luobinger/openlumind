@@ -924,7 +924,7 @@ mod tests {
             ("admin-ui/src/lib/settings.ts", "raw_cents_per_credit_usd"),
             ("admin-ui/src/pages/Customers.tsx", "creditCentsFromRaw"),
             ("admin-ui/src/pages/Billing.tsx", "creditCentsFromRaw"),
-            ("../ide/src/main.js", "_setCreditDenominator(_michaelUser"),
+            ("../app/src/main.js", "_setCreditDenominator(_michaelUser"),
         ];
         for (path, needle) in wired {
             let src = std::fs::read_to_string(path)

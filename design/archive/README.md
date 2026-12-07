@@ -15,7 +15,8 @@
 | 子目录 | 归档内容 | 归档原因 |
 | :--- | :--- | :--- |
 | `upstream_michael_docs/` | 原上游 Michael-IDE 时期（2025–2026）遗留的诊断、审计、重构与完成报告 | 属于旧上游历史文档，内含大量 `Michael IDE` / 旧路径 / 已解决待办，极易误导 Agent |
-| `sessions/` | 2026-11-30 至 2026-12-05 早期过程会话日志与交接文档（`session_log_*` / `handoff_*`） | 历史过程流水账，当前状态以 `design/status/current.json` 及最新里程碑日志为准 |
+| `sessions/` | 2026-11-30 至 2026-12-07 的过程会话日志与交接文档（`session_log_*` / `handoff_*`） | 历史过程流水账，当前状态以 `design/status/current.json` 及最新里程碑日志为准 |
 | `status_snapshots/` | 早期验收快照、已完成审计清单、旧模块缺口表及早期网关 MVP 报告 | 其中的“未完成项”与旧计数大多已过时或完成 |
 | `evidence/` | 2026-12-01 / 12-02 历史取证截图、抓包与提示词对比文本 | 仅留作历史追溯 |
 | `architecture_legacy/` | 早期本地化提案、0.14.7→0.14.31 迁移方案与已撤销的快速迭代提案 | 已被 `design/development/01..10` 与当前真实源码取代 |
+| `prompts/` | 已退役、无任何运行时入口引用的 5 份旧版系统提示词（`agent.txt` / `agent_lite.txt` / `design_system.txt` / `ui_design_flow.txt` / `ui_design_guide.txt`） | 已被 v3 模块化提示词图取代，仅留作历史追溯 |

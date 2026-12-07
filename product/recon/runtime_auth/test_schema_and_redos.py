@@ -12,23 +12,20 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "local_brain_gateway"))
 
-# Import gateway schema validator directly when deps are available, or test pure logic fallback
 try:
     import httpx  # noqa: E402
     import gateway  # noqa: E402
-    _HAS_GATEWAY = True
-except Exception:
-    _HAS_GATEWAY = False
+    _GATEWAY_IMPORT_ERROR = None
+except Exception as exc:
+    httpx = None  # type: ignore[assignment]
+    gateway = None  # type: ignore[assignment]
+    _GATEWAY_IMPORT_ERROR = exc
 
 
 class SchemaAndRedosTests(unittest.TestCase):
     def test_gateway_schema_rejects_unknown_fields_and_invalid_bounds(self) -> None:
-        if not _HAS_GATEWAY:
-            # Verify source contains validate_json_schema and reject_unknown=True at boundaries
-            src = (ROOT / "local_brain_gateway" / "gateway.py").read_text(encoding="utf-8")
-            self.assertIn("def validate_json_schema(", src)
-            self.assertIn("reject_unknown=True", src)
-            return
+        if _GATEWAY_IMPORT_ERROR is not None:
+            self.fail(f"required gateway/httpx deps unavailable: {_GATEWAY_IMPORT_ERROR}")
 
         # Unknown field rejected (anti mass-assignment)
         with self.assertRaises(ValueError):
@@ -73,8 +70,8 @@ class SchemaAndRedosTests(unittest.TestCase):
         self.assertEqual(ok["max_tokens"], 512)
 
     def test_http_boundary_ide_assemble_rejects_malformed_and_unknown_fields(self) -> None:
-        if not _HAS_GATEWAY:
-            return
+        if _GATEWAY_IMPORT_ERROR is not None:
+            self.fail(f"required gateway/httpx deps unavailable: {_GATEWAY_IMPORT_ERROR}")
 
         async def run_cases():
             async with httpx.AsyncClient(

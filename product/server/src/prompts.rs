@@ -4637,6 +4637,7 @@ const PROMPT_NAMES: &[&str] = &[
     // 必须（agent core）
     "system_invariants",
     "agent_core",
+    "reader_state",
     "memory",
     "truth_core",
     "answer_core",
@@ -4650,6 +4651,7 @@ const PROMPT_NAMES: &[&str] = &[
     "collaboration_decide",
     "collaboration_dispatch",
     "research_core",
+    "research_isolation",
     "truth_sources",
     "research_medicine",
     "research_games",
@@ -4673,6 +4675,8 @@ const PROMPT_NAMES: &[&str] = &[
     "no_flattery",
     "voice",
     "answer_professional",
+    "images",
+    "rule_leverage",
     // 模式
     "chat",
     "plan",
@@ -5181,17 +5185,17 @@ mod tests {
     #[test]
     fn prompts_never_name_a_tool_that_does_not_exist() {
         let catalog = std::fs::read_to_string(
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("prompts/tools.json"),
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("prompts/tools_01431.json"),
         )
-        .expect("tools.json");
-        let tools: serde_json::Value = serde_json::from_str(&catalog).expect("tools.json is valid JSON");
+        .expect("tools_01431.json");
+        let tools: serde_json::Value = serde_json::from_str(&catalog).expect("tools_01431.json is valid JSON");
         let known: std::collections::HashSet<String> = tools
             .as_array()
-            .expect("tools.json is an array")
+            .expect("tools_01431.json is an array")
             .iter()
             .filter_map(|t| t.pointer("/function/name")?.as_str().map(str::to_string))
             .collect();
-        assert!(known.len() > 100, "工具目录看起来没读对：只有 {} 个", known.len());
+        assert_eq!(known.len(), 87, "0.14.31 收敛目录应为 87 个工具，实际 {} 个", known.len());
 
         // 判据要窄。提示词里大量反引号包着的是枚举值（`staged_roles`）、字段名（`owner_id`）、
         // CSS 变量，不是工具。只有两种情况算「点名要求调用工具」：写成调用形态 `name(`，
@@ -5217,9 +5221,11 @@ mod tests {
                     }
                     // 确实不是工具的下划线标识符
                     const NOT_TOOLS: &[&str] = &[
-                        "search_tools", "font_sans", "font_display", "font_mono", "data_url",
+                        "font_sans", "font_display", "font_mono", "data_url",
                         "node_modules", "package_json", "staged_roles", "parallel_roles",
                         "opening_hours", "is_admin", "owner_id", "user_id", "tenant_id",
+                        "published_date", "created_date", "updated_at", "last_activity_date",
+                        "source_statuses", "open_now",
                     ];
                     if NOT_TOOLS.contains(&ident.as_str()) {
                         continue;
@@ -5307,7 +5313,7 @@ mod tests {
             body
         };
 
-        let concise = make("America/Los_Angeles", "-420", "summarize concisely");
+        let concise = make("Asia/Tokyo", "540", "summarize concisely");
         let detailed = make("Asia/Shanghai", "480", "explain in depth");
         assert_eq!(
             concise["messages"][0]["content"], detailed["messages"][0]["content"],
@@ -5319,7 +5325,7 @@ mod tests {
         let detailed_user = detailed["messages"].as_array().unwrap().last().unwrap()["content"]
             .as_str()
             .unwrap();
-        assert!(concise_user.contains("America/Los_Angeles"));
+        assert!(concise_user.contains("Asia/Tokyo"));
         assert!(concise_user.contains("summarize concisely"));
         assert!(detailed_user.contains("Asia/Shanghai"));
         assert!(detailed_user.contains("explain in depth"));
@@ -5607,20 +5613,21 @@ mod tests {
     /// Keep in sync with the client registry via ide/build/sync-tools-json.mjs.
     #[test]
     fn agent_prompts_only_reference_real_tools() {
-        let catalog_text = read_tools_file().expect("tools.json should be readable");
+        let catalog_text = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("prompts/tools_01431.json"),
+        )
+        .expect("tools_01431.json should be readable");
         let catalog: Vec<serde_json::Value> =
-            serde_json::from_str(&catalog_text).expect("tools.json should be valid JSON");
+            serde_json::from_str(&catalog_text).expect("tools_01431.json should be valid JSON");
         let known: HashSet<String> = catalog
             .iter()
             .filter_map(|tool| tool.pointer("/function/name").and_then(|n| n.as_str()))
             .map(str::to_string)
             .collect();
 
-        // search_tools is the always-in-body meta tool (never a static catalog entry);
         // these are non-tool snake_case tokens that appear in the prose (rust methods,
         // css props, npm commands, schema fields) and must not be treated as tool names.
         const NON_TOOL_TOKENS: &[&str] = &[
-            "search_tools",
             "map_err",
             "ok_or",
             "node_modules",
@@ -5656,6 +5663,29 @@ mod tests {
             // 意图契约里的编排形状（collaboration_dispatch.txt 用反引号点名），不是工具。
             "staged_roles",
             "parallel_roles",
+            "open_now",
+            "published_date",
+            "created_date",
+            "updated_at",
+            "last_activity_date",
+            "source_statuses",
+            "game_assets",
+            "clinical_trials",
+            "stash_pop",
+            "pr_create",
+            "wait_for",
+            "window_activate",
+            "max_steps",
+            "remote_debugging_port",
+            "accessibility_identifier",
+            "automation_id",
+            "aria_label",
+            "data_testid",
+            "live_watch",
+            "reduced_motion",
+            "michael_design",
+            "final_v2",
+            "system_invariants",
         ];
         let ignore: HashSet<&str> = NON_TOOL_TOKENS.iter().copied().collect();
 
@@ -5704,9 +5734,9 @@ mod tests {
         };
 
         for prompt in [
-            "agent",
-            "agent_lite",
             "agent_core",
+            "reader_state",
+            "memory",
             "truth_core",
             "answer_core",
             "engineering_core",
@@ -5723,6 +5753,7 @@ mod tests {
             "research_realtime",
             "research_finance",
             "agent_automation",
+            "git_guide",
             "design_core",
             "design_implementation",
             "design_components",
@@ -5732,6 +5763,8 @@ mod tests {
             "design_engineering",
             "design_motion",
             "design_verification",
+            "images",
+            "rule_leverage",
         ] {
             let text = read_prompt(prompt).expect("agent prompt should load");
             let referenced = extract(&text);
@@ -5741,8 +5774,8 @@ mod tests {
                 .collect();
             assert!(
                 phantom.is_empty(),
-                "{prompt}.txt references tools missing from tools.json: {phantom:?}. \
-                 Add them to the catalog (ide/build/sync-tools-json.mjs) or remove the reference."
+                "{prompt}.txt references tools missing from tools_01431.json: {phantom:?}. \
+                 Add them to the catalog or remove the reference."
             );
         }
     }
@@ -5958,9 +5991,9 @@ mod tests {
 
         // 收尾禁令只放 truthfulness 一份：两份都写会重复计入每一轮的提示词预算，
         // 而 truthfulness 本来就随 agent 一起注入。
-        let a = read_prompt("agent").expect("agent prompt should load");
+        let a = read_prompt("agent_core").expect("agent_core prompt should load");
         assert!(
-            a.contains("SAY THEM FIRST"),
+            a.contains("said first, in one line"),
             "带着假设往下做时没有要求先把假设说出来——用户只能在几步之后才发现方向错了"
         );
     }
@@ -6591,7 +6624,7 @@ mod tests {
         let graph = read_prompt_graph().expect("prompt graph should load");
         assert_eq!(
             graph.core,
-            vec!["system_invariants", "agent_core", "truth_core", "answer_core"]
+            vec!["system_invariants", "agent_core", "reader_state", "memory", "truth_core", "answer_core"]
         );
         let files = |id: &str| graph.module(id).unwrap_or_else(|| panic!("module {id}")).files.clone();
         let flags = |id: &str| {
@@ -6621,9 +6654,9 @@ mod tests {
         assert!(core.contains("Choose tools by need"));
         assert!(!core.contains("# michael-design core"));
         assert!(!core.contains("# Loaded per task: engineering implementation, debugging, and verification"));
-        // 必须层的体积是「提示词减到几 KB」那条要求的直接读数：只许减不许增。
-        let core_bytes: usize = graph.core.iter().map(|name| read_prompt(name).unwrap().len()).sum();
-        assert!(core_bytes <= 10_240, "agent core grew to {core_bytes} bytes — 必须层只许减不许增（现状 ≈9.7KB，其中 1.2KB 是指令层级）");
+        // 必须层的字符预算（纳入 reader_state 与 memory 后实测 ≈15.4K chars / 18.9KB；防止无序膨胀）。
+        let core_chars: usize = graph.core.iter().map(|name| read_prompt(name).unwrap().chars().count()).sum();
+        assert!(core_chars <= 16_500, "agent core grew to {core_chars} chars — 必须层预算上限 16,500 chars");
 
         let mut sys = String::new();
         let mut blocks = Vec::new();
@@ -6658,7 +6691,7 @@ mod tests {
             assert!(system.contains("published_date"), "{model}");
             assert!(system.contains("Freshness sweep"), "{model}");
             assert!(system.contains("SOTA"), "{model}");
-            assert!(system.contains("authoritative machine-readable field or a reproducible command is enough"), "{model}");
+            assert!(system.contains("official documentation, source code, professional data sources or a reproducible experiment"), "{model}");
             assert!(!system.contains("# 九、领域任务"), "{model}");
             assert!(!system.contains("开发者资源与专业数据源"), "{model}");
 
@@ -6672,8 +6705,8 @@ mod tests {
                 frontier_system.contains("# Loaded per task: research, community, and current facts"),
                 "{model}"
             );
-            assert!(frontier_system.contains("arxiv_search"), "{model}");
-            assert!(frontier_system.contains("openalex_search"), "{model}");
+            assert!(frontier_system.contains("arxiv"), "{model}");
+            assert!(frontier_system.contains("openalex"), "{model}");
 
             let mut github_body = serde_json::json!({
                 "model": model,
@@ -6701,7 +6734,7 @@ mod tests {
                 local_system.contains("# Loaded per task: research, community, and current facts"),
                 "{model}"
             );
-            assert!(local_system.contains("local_discovery"), "{model}");
+            assert!(local_system.contains("places"), "{model}");
 
 
 
@@ -6715,8 +6748,8 @@ mod tests {
                 medical_system.contains("# Loaded per task: research, community, and current facts"),
                 "{model}"
             );
-            assert!(medical_system.contains("pubmed_search"), "{model}");
-            assert!(medical_system.contains("clinical_trials_search"), "{model}");
+            assert!(medical_system.contains("pubmed"), "{model}");
+            assert!(medical_system.contains("clinical_trials"), "{model}");
 
             let mut game_body = serde_json::json!({
                 "model": model,
@@ -6728,7 +6761,7 @@ mod tests {
                 game_system.contains("# Loaded per task: research, community, and current facts"),
                 "{model}"
             );
-            assert!(game_system.contains("steam_search"), "{model}");
+            assert!(game_system.contains("steam"), "{model}");
         }
 
         let mut headers = HeaderMap::new();
@@ -9106,7 +9139,11 @@ mod tests {
 
     #[test]
     fn split_design_modules_preserve_the_legacy_strength_contract() {
-        let legacy = read_prompt("design_system").unwrap();
+        let legacy = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../design/archive/prompts/design_system.txt"),
+        )
+        .expect("archived design_system.txt");
         assert!(
             legacy.len() > 14_000,
             "legacy rollback source was unexpectedly changed"
@@ -9274,12 +9311,12 @@ mod tests {
         ];
         let rust = guide_messages(&assembled_messages(&headers, write("src/lib.rs")));
         assert_eq!(rust.len(), 1);
-        assert!(rust[0].contains("# Guide · writing code"));
+        assert!(rust[0].contains("# 写代码"));
         assert!(!rust[0].contains("# michael-design core"), "写 .rs 不是界面工作");
 
         let ui = guide_messages(&assembled_messages(&headers, write("src/App.tsx")));
         assert_eq!(ui.len(), 1, "同一串工具结果后面只放一条合并的指南消息");
-        assert!(ui[0].contains("# Guide · writing code"));
+        assert!(ui[0].contains("# 写代码"));
         assert!(ui[0].contains("# michael-design core"), "写 .tsx 要把设计核心带上");
         assert!(ui[0].contains("# michael-design implementation entry"), "design_implementation 要求 design 先在——同一次调用里按目录顺序先后到");
     }
@@ -9607,7 +9644,7 @@ mod resourcefulness_tests {
         // 后果不是被拦住，是**被自己的系统提示词说服了自己没有这些工具**：Explorer 里问
         // 「谁调用了这个函数」，模型只 grep，不碰 lsp_references，然后把「搜不到」说成「没有」。
         let explorer = read_prompt("explorer").expect("explorer.txt");
-        for tool in ["get_diagnostics", "lsp_references", "search_tools", "package_search"] {
+        for tool in ["diagnostics", "references", "search_tools", "package_search"] {
             assert!(
                 explorer.contains(tool),
                 "explorer.txt 没提 {tool} —— 只读模式真有它，不提等于告诉模型它不存在"
@@ -9618,7 +9655,7 @@ mod resourcefulness_tests {
             "四件套闭合清单又回来了：它会让模型放弃自己本来做得到的取证"
         );
         let plan = read_prompt("plan").expect("plan.txt");
-        for tool in ["get_diagnostics", "lsp_references", "search_tools"] {
+        for tool in ["diagnostics", "references", "search_tools"] {
             assert!(plan.contains(tool), "plan.txt 没提 {tool}，方案里的证据摘要就会缺这一类");
         }
 
@@ -9642,7 +9679,7 @@ mod resourcefulness_tests {
         for (needle, why) in [
             ("http_request", "没有专用工具的服务要能自己按文档调"),
             ("write the parser", "没人认的格式要能自己写解析"),
-            ("SKILL.md", "值得留下的能力要能存成技能"),
+            ("save_skill", "值得留下的能力要能存成技能"),
         ] {
             assert!(core.contains(needle), "缺少出路：{why}");
         }
@@ -9734,8 +9771,8 @@ mod readonly_tool_injection_tests {
 
     /// 客户端声明的"强改动工具"名单，从 ide/src/main.js 现取。
     fn client_strict_names() -> HashSet<String> {
-        let src = std::fs::read_to_string(repo_root().join("ide/src/main.js"))
-            .expect("读不到 ide/src/main.js");
+        let src = std::fs::read_to_string(repo_root().join("app/src/main.js"))
+            .expect("读不到 app/src/main.js");
         let at = src
             .find("const _STRICT_MUTATING_TOOL_NAMES = new Set([")
             .expect("客户端那份名单改名了，这条守卫要跟着改");
@@ -9766,7 +9803,7 @@ mod readonly_tool_injection_tests {
     /// 那几条明写着"该放行"的动作**在只读模式下从来没有生效过一次**：工具描述进不了
     /// 请求，模型连它的名字都看不到。
     fn per_call_readonly_types() -> HashSet<String> {
-        let src = std::fs::read_to_string(repo_root().join("ide/src/agent/tool-policy.js"))
+        let src = std::fs::read_to_string(repo_root().join("app/src/agent/tool-policy.js"))
             .expect("读不到 tool-policy.js");
         let mut out = HashSet::new();
         // 每条 defineTool 的作用域 = 从它自己到**下一条 defineTool** 之间。

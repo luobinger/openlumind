@@ -248,12 +248,8 @@ struct StoredEvent {
     content_chunks: Vec<String>,
 }
 
-fn seal_field(plaintext: &str, table: &str) -> String {
-    if crate::local_crypto::enabled() {
-        crate::local_crypto::seal(plaintext, table).unwrap_or_else(|_| plaintext.to_string())
-    } else {
-        plaintext.to_string()
-    }
+fn seal_field(plaintext: &str, table: &str) -> Result<String, String> {
+    crate::local_crypto::seal(plaintext, table)
 }
 
 fn open_field(stored: &str, table: &str) -> String {
@@ -544,7 +540,7 @@ async fn upsert_session_tx(
         "INSERT INTO conversation_sessions (session_id, session_json, is_closed, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(session_id) DO UPDATE SET session_json = excluded.session_json, is_closed = excluded.is_closed, updated_at = excluded.updated_at",
     )
     .bind(id)
-    .bind(seal_field(&payload, "sessions"))
+    .bind(seal_field(&payload, "sessions")?)
     .bind(if is_closed { 1_i64 } else { 0_i64 })
     .bind(now)
     .execute(&mut **tx)
@@ -665,7 +661,7 @@ async fn insert_event_tx(
         sqlx::query(
             "UPDATE conversation_transcript_events SET payload = ?, checksum = ?, byte_len = ?, large_content = ?, content_len = ?, created_at = ? WHERE session_id = ? AND sequence = ?",
         )
-        .bind(seal_field(&stored.payload, "events"))
+        .bind(seal_field(&stored.payload, "events")?)
         .bind(&stored.checksum)
         .bind(stored.byte_len)
         .bind(if stored.large_content { 1_i64 } else { 0_i64 })
@@ -701,7 +697,7 @@ async fn insert_event_tx(
     .bind(session_id)
     .bind(sequence)
     .bind(segment)
-    .bind(seal_field(&stored.payload, "events"))
+    .bind(seal_field(&stored.payload, "events")?)
     .bind(&stored.checksum)
     .bind(stored.byte_len)
     .bind(if stored.large_content { 1_i64 } else { 0_i64 })
@@ -745,7 +741,7 @@ async fn replace_event_content_chunks_tx(
     .await
     .map_err(|error| format!("conversation content chunk cleanup failed: {error}"))?;
     for (chunk_no, content) in chunks.iter().enumerate() {
-        let sealed = seal_field(content, "chunks");
+        let sealed = seal_field(content, "chunks")?;
         sqlx::query(
             "INSERT INTO conversation_transcript_content_chunks (session_id, sequence, chunk_no, content, checksum, byte_len) VALUES (?, ?, ?, ?, ?, ?)",
         )
@@ -2392,7 +2388,7 @@ async fn scrub_deleted_session_from_snapshots_tx(
             .map_err(|error| format!("conversation state scrub serialization failed: {error}"))?;
         let digest = checksum(&plain);
         let bytes = checked_i64(plain.len());
-        let sealed = seal_field(&plain, "state");
+        let sealed = seal_field(&plain, "state")?;
         sqlx::query(
             "UPDATE conversation_state SET payload = ?, checksum = ?, byte_len = ? WHERE scope = ?",
         )
@@ -2423,7 +2419,7 @@ async fn scrub_deleted_session_from_snapshots_tx(
             .map_err(|error| format!("conversation backup scrub serialization failed: {error}"))?;
         let digest = checksum(&plain);
         let bytes = checked_i64(plain.len());
-        let sealed = seal_field(&plain, "state");
+        let sealed = seal_field(&plain, "state")?;
         sqlx::query(
             "UPDATE conversation_state_history SET payload = ?, checksum = ?, byte_len = ? WHERE scope = ? AND revision = ?",
         )
@@ -2551,7 +2547,7 @@ async fn save_snapshot_for_scope(
         .map_err(|error| format!("conversation snapshot serialization failed: {error}"))?;
     let digest = checksum(&payload_plain);
     let bytes = payload_plain.len();
-    let payload = seal_field(&payload_plain, "state");
+    let payload = seal_field(&payload_plain, "state")?;
     let current = sqlx::query(
         "SELECT revision, payload, checksum, byte_len FROM conversation_state WHERE scope = ?",
     )
@@ -2874,6 +2870,7 @@ mod tests {
     use super::*;
 
     async fn test_pool() -> SqlitePool {
+        crate::local_crypto::ensure_test_key();
         let opts = SqliteConnectOptions::new()
             .in_memory(true)
             .foreign_keys(true)
@@ -3379,7 +3376,7 @@ mod tests {
         });
         let plain = serde_json::to_string(&snap).unwrap();
         let digest = checksum(&plain);
-        let sealed = seal_field(&plain, "state");
+        let sealed = seal_field(&plain, "state").unwrap();
         sqlx::query(
             "INSERT INTO conversation_state (scope, revision, payload, checksum, byte_len, updated_at) VALUES ('main', 2, ?, ?, ?, 20)",
         )
@@ -3921,5 +3918,42 @@ mod tests {
         let old_reg = format!("openlumind_compat::{},", "conversation_search");
         assert!(lib_code.contains(&real_reg), "lib.rs 未注册 {real_reg}");
         assert!(!lib_code.contains(&old_reg), "lib.rs 仍指向旧桩 {old_reg}");
+    }
+
+    #[tokio::test]
+    async fn stored_sessions_events_chunks_and_snapshots_are_encrypted_at_rest() {
+        let pool = test_pool().await;
+        let secret_marker = "TOP_SECRET_CONVERSATION_TOKEN_98765";
+        let big_secret = format!("{secret_marker}-{}", "z".repeat(INLINE_EVENT_CONTENT_BYTES + 2048));
+        let snap = json!({
+            "version": 3,
+            "activeIdx": 0,
+            "sessions": [{
+                "id": "enc-s1",
+                "name": format!("Name-{secret_marker}"),
+                "memory": {
+                    "transcript": [{"role": "user", "content": big_secret}]
+                }
+            }],
+            "closedSessions": []
+        });
+        let mut tx = pool.begin().await.unwrap();
+        upsert_session_tx(&mut tx, &snap["sessions"][0], false, 1).await.unwrap();
+        insert_event_tx(&mut tx, "enc-s1", 0, &snap["sessions"][0]["memory"]["transcript"][0], 1)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+
+        let sess_raw: String = sqlx::query_scalar("SELECT session_json FROM conversation_sessions WHERE session_id = 'enc-s1'")
+            .fetch_one(&pool).await.unwrap();
+        let evt_raw: String = sqlx::query_scalar("SELECT payload FROM conversation_transcript_events WHERE session_id = 'enc-s1'")
+            .fetch_one(&pool).await.unwrap();
+        let chunk_raw: String = sqlx::query_scalar("SELECT content FROM conversation_transcript_content_chunks WHERE session_id = 'enc-s1' LIMIT 1")
+            .fetch_one(&pool).await.unwrap();
+
+        for raw in [&sess_raw, &evt_raw, &chunk_raw] {
+            assert!(raw.starts_with("lc1:"), "stored field must be lc1-encrypted, got {}", &raw[..raw.len().min(32)]);
+            assert!(!raw.contains(secret_marker), "plaintext leaked into stored DB column");
+        }
     }
 }

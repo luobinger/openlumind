@@ -15,11 +15,17 @@
  * test/logic.test.mjs 里那条「每个会弹审批框的工具都得有自己的文案」正在钉这件事。
  */
 
+import { summarizeWorkflowScript } from "./workflow-engine.js";
+
 export function approvalLabel(call, deps = {}) {
   const { mcpSnapshot } = deps;
   switch (call.type) {
     case "cmd": case "termtask": return { title: "运行命令？", detail: "$ " + (call.command || "") };
     case "write": return { title: "写入文件？", detail: call.path || "" };
+    case "notebook": return {
+      title: call.editMode === "delete" ? "删掉 notebook 的 cell？" : call.editMode === "insert" ? "在 notebook 里插入 cell？" : "改 notebook 的 cell？",
+      detail: `${call.path || ""}\n${call.editMode === "delete" ? `第 ${Number.isInteger(call.cellIndex) ? call.cellIndex + 1 : "?"} 个 cell 会被删除。` : "改的是磁盘上的 .ipynb 文件。"}`,
+    };
     case "edit": case "multiedit": return { title: "修改文件？", detail: call.path || "" };
     case "delete": return { title: "删除（不可恢复）？", detail: call.path || "" };
     case "move": return { title: "移动 / 重命名？", detail: (call.path || "") + "  →  " + (call.to || "") };
@@ -73,6 +79,38 @@ export function approvalLabel(call, deps = {}) {
     };
     case "format": return { title: "格式化文件？", detail: call.path || "" };
     case "automation": return { title: "桌面自动化？", detail: (call.method || "") + (call.params ? "  " + JSON.stringify(call.params).slice(0, 120) : "") };
+    case "testflow": {
+      const act = String(call.action || "run").toLowerCase();
+      if (act === "remove") {
+        return { title: "删掉 UI 测试流？", detail: `将删除 flow 文件：${call.name || "(未命名)"}.json` };
+      }
+      if (act === "run" || act === "run_all") {
+        return {
+          title: act === "run_all" ? "批量运行全部 UI 测试流？" : "运行 UI 测试流？",
+          detail: `${act === "run_all" ? "目录内全部 flow" : (call.name || "(未命名)")}：会真的移动鼠标、敲键盘、点屏幕，或执行 flow 里的命令。`,
+        };
+      }
+      return { title: "保存 UI 测试流？", detail: `${call.name || "(未命名)"} → .openlumind/flows/` };
+    }
+    case "workflow": {
+      const summary = summarizeWorkflowScript(call.script);
+      if (!summary.ok) {
+        return {
+          title: "运行工作流？",
+          detail: summary.error ? `脚本待校验：${summary.error}` : "未提供可解析的工作流脚本。",
+        };
+      }
+      const roleText = summary.delegateCount
+        ? `派 ${summary.delegateCount} 个子代理（角色：${summary.roles.join("、") || "默认"}）`
+        : "不派发子代理";
+      const cmdText = summary.commandCount
+        ? `会跑 ${summary.commandCount} 条命令（${summary.commands.slice(0, 3).join("；")}${summary.commands.length > 3 ? "…" : ""}）`
+        : "不跑命令";
+      return {
+        title: `运行工作流「${summary.name}」？`,
+        detail: `共 ${summary.phaseCount} 个阶段：${roleText}，${cmdText}。`,
+      };
+    }
     case "uiclick": return { title: "操作应用界面？", detail: `${call.action || "press"} ref=${Number.isInteger(call.ref) ? call.ref : "?"}` };
     // 代价最大的那件事要摆在明细里：connect 之后**所有**文件读写、删除、改名、搜索和
     // 命令都落在那台机器上，本机什么都不会变——弹框上不说清，用户点同意时以为只是"连一下"。

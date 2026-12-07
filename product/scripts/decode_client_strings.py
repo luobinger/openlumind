@@ -53,7 +53,9 @@ TOKEN_CALL = re.compile(r"(_0x[0-9a-zA-Z]+)\((0x[0-9a-fA-F]+)\)")
 def find_bundle(explicit: str | None) -> str | None:
     if explicit:
         return explicit if os.path.isfile(explicit) else None
-    hits = glob.glob(DEFAULT_BUNDLE_GLOB)
+    dist_env = os.environ.get("OPENLUMIND_DIST")
+    pattern = os.path.join(dist_env, "assets", "main-*.js") if dist_env else DEFAULT_BUNDLE_GLOB
+    hits = glob.glob(pattern)
     if not hits:
         return None
     # dist can hold more than one main-*.js (a small entry shim plus the big

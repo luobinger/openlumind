@@ -73,11 +73,121 @@ REQUIRED_SHELL_COMMAND_TOOLS = ("run_cmd", "run_in_terminal", "bash", "terminal"
 REQUIRED_CONSOLIDATED_TAIL_MAP = {
     "capture": ("capture",),
     "git": ("git", "gh"),
+    "automation": ("app", "computer"),
+    "images": ("generate",),
     "research": ("lookup",),
     "research_isolation": ("lookup",),
     "research_local": ("live",),
     "research_realtime": ("live",),
 }
+
+PROMPTS_RS = PRODUCT / "server" / "src" / "prompts.rs"
+TOOLS_144_JSON = PRODUCT / "server" / "prompts" / "tools.json"
+PROMPTS_DIR = PRODUCT / "server" / "prompts"
+PROSE_ONLY_144_WORDS = frozenset({"system", "think", "automation", "debate"})
+NON_TOOL_SNAKE_WORDS = frozenset({
+    "published_date", "created_date", "updated_at", "last_activity_date", "source_statuses",
+    "open_now", "opening_hours", "staged_roles", "parallel_roles", "owner_id", "user_id",
+    "tenant_id", "is_admin", "node_modules", "package_json", "data_url", "font_sans",
+    "font_display", "font_mono", "allow_empty", "allow_public", "read_only",
+})
+
+
+def find_144_only_references_in_text(text: str, only144: set[str]) -> list[str]:
+    """Return sorted 144-only tool names referenced as tools in prompt/schema text."""
+    hits: set[str] = set()
+    # 1. Backticked identifiers or slash-separated tool lists or call forms `foo(`
+    for m in re.finditer(r"`([a-z][a-z0-9_]{2,})`|([a-z][a-z0-9_]{2,})\(", text):
+        tok = m.group(1) or m.group(2)
+        if tok in only144:
+            hits.add(tok)
+    # 2. Bare snake_case identifiers with `_` (almost never natural English prose)
+    for m in re.finditer(r"\b([a-z][a-z0-9]*_[a-z0-9_]+)\b", text):
+        tok = m.group(1)
+        if tok in only144 and tok not in NON_TOOL_SNAKE_WORDS:
+            hits.add(tok)
+    # 3. Slash-listed tool names like browser/automation/system/MCP
+    for m in re.finditer(r"\b([a-z][a-z0-9_]+(?:/[a-z][a-z0-9_]+)+)\b", text):
+        for part in m.group(1).split("/"):
+            if part in only144:
+                hits.add(part)
+    return sorted(hits)
+
+
+def collect_87_catalog_alignment_gaps(
+    prompts_dir: pathlib.Path,
+    graph: dict,
+    catalog87: list[dict],
+    catalog144: list[dict],
+    prompts_rs_text: str,
+    ide_prompt_names: list[str],
+) -> list[str]:
+    names87 = {(t.get("function") or t).get("name") for t in catalog87}
+    names144 = {(t.get("function") or t).get("name") for t in catalog144}
+    only144 = {n for n in (names144 - names87) if n}
+    gaps: list[str] = []
+
+    active_stems: set[str] = set(graph.get("core") or [])
+    for lst in (graph.get("modes") or {}).values():
+        active_stems.update(lst)
+    for m in graph.get("modules") or []:
+        active_stems.update(m.get("files") or [])
+    active_stems.update({"subagent_system", "worker_system", "research_prompt", "design_research_prompt"})
+    for p in sorted(prompts_dir.glob("model_notes@*.txt")):
+        active_stems.add(p.stem)
+
+    for stem in sorted(active_stems):
+        fp = prompts_dir / f"{stem}.txt"
+        if not fp.is_file():
+            gaps.append(f"missing prompt file: {stem}.txt")
+            continue
+        hits = find_144_only_references_in_text(fp.read_text(encoding="utf-8"), only144)
+        if hits:
+            gaps.append(f"{stem}.txt references 144-only tool(s): {hits}")
+
+    for entry in catalog87:
+        fn = entry.get("function") or entry
+        tname = fn.get("name", "<unknown>")
+        desc = fn.get("description") or ""
+        hits = find_144_only_references_in_text(desc, only144)
+        if hits:
+            gaps.append(f"tools_01431.json[{tname}].description references 144-only tool(s): {hits}")
+
+    # load_guide must list every pullable module id in both 87 and 144 catalogs
+    pull_ids = pg3.pullable_ids(graph)
+    for cname, cat in (("tools_01431.json", catalog87), ("tools.json", catalog144)):
+        lg = next(((t.get("function") or t) for t in cat if (t.get("function") or t).get("name") == "load_guide"), None)
+        lg_desc = (lg or {}).get("description") or ""
+        missing_ids = [pid for pid in pull_ids if pid not in lg_desc]
+        if missing_ids:
+            gaps.append(f"{cname} load_guide description missing pullable id(s): {missing_ids}")
+
+    # Every graph module file must be listed in both brain.IDE_PROMPT_NAMES and prompts.rs PROMPT_NAMES
+    graph_files = set(graph.get("core") or [])
+    for lst in (graph.get("modes") or {}).values():
+        graph_files.update(lst)
+    for m in graph.get("modules") or []:
+        graph_files.update(m.get("files") or [])
+    missing_brain = sorted(graph_files - set(ide_prompt_names))
+    if missing_brain:
+        gaps.append(f"brain.IDE_PROMPT_NAMES missing graph file(s): {missing_brain}")
+
+    m_pnames = re.search(r"const PROMPT_NAMES:\s*&\[&str\]\s*=\s*&\[(.*?)\];", prompts_rs_text, re.S)
+    rs_pnames = set(re.findall(r'"([a-z0-9_]+)"', m_pnames.group(1))) if m_pnames else set()
+    missing_rs = sorted(graph_files - rs_pnames)
+    if missing_rs:
+        gaps.append(f"prompts.rs PROMPT_NAMES missing graph file(s): {missing_rs}")
+
+    # Head flags must all be in IDE_SEMANTIC_PROFILE_FLAGS (or domain_*)
+    m_flags = re.search(r"const IDE_SEMANTIC_PROFILE_FLAGS:\s*&\[&str\]\s*=\s*&\[(.*?)\];", prompts_rs_text, re.S)
+    wire_flags = set(re.findall(r'"([a-z0-9_]+)"', m_flags.group(1))) if m_flags else set()
+    for mod in graph.get("modules") or []:
+        head = mod.get("head") or {}
+        for fl in list(head.get("flags") or []) + list(head.get("not_flags") or []):
+            if fl not in wire_flags and not fl.startswith("domain_"):
+                gaps.append(f"prompt_graph.json module {mod.get('id')} head flag {fl!r} not in IDE_SEMANTIC_PROFILE_FLAGS")
+
+    return gaps
 
 
 def extract_rust_relayed_headers(ai_rs_text: str) -> set[str]:
@@ -180,7 +290,10 @@ class CrossLayerContractTests(unittest.TestCase):
     def test_header_contract_rust_gateway_and_dist(self) -> None:
         rust_headers = extract_rust_relayed_headers(AI_RS.read_text(encoding="utf-8"))
         gateway_headers = extract_gateway_consumed_headers(BRAIN_PY.read_text(encoding="utf-8"))
-        dist_headers = extract_dist_ide_headers(DIST) if (DIST / "assets").is_dir() else None
+        has_dist = (DIST / "assets").is_dir()
+        if not has_dist and os.environ.get("OPENLUMIND_OFFLINE_ALLOW_SHRINK") != "1":
+            self.fail("app/dist absent — run prepare_dist.sh first or set OPENLUMIND_OFFLINE_ALLOW_SHRINK=1")
+        dist_headers = extract_dist_ide_headers(DIST) if has_dist else None
 
         missing, stale, three_way = find_header_gaps(gateway_headers, rust_headers, dist_headers)
         self.assertEqual(missing, [], f"gateway consumes x-ide-* header(s) dropped by ai.rs: {missing}")
@@ -216,8 +329,11 @@ class CrossLayerContractTests(unittest.TestCase):
             self.assertIn(key, disc_text, f"ol_model_discovery.js missing upstream context key {key}")
         self.assertIn("contexts", disc_text)
 
-        # When dist is present, verify parity with shipped package-*.js native whitelists `nn()` & `qt()`.
-        if (DIST / "assets").is_dir():
+        # When dist is present (or required), verify parity with shipped package-*.js native whitelists `nn()` & `qt()`.
+        has_dist = (DIST / "assets").is_dir()
+        if not has_dist and os.environ.get("OPENLUMIND_OFFLINE_ALLOW_SHRINK") != "1":
+            self.fail("app/dist absent — run prepare_dist.sh first or set OPENLUMIND_OFFLINE_ALLOW_SHRINK=1")
+        if has_dist:
             pkg_files = sorted(glob.glob(str(DIST / "assets" / "package-*.js")))
             self.assertTrue(pkg_files, "expected package-*.js in dist/assets")
             pkg_text = pathlib.Path(pkg_files[0]).read_text(encoding="utf-8", errors="ignore")
@@ -337,6 +453,23 @@ class CrossLayerContractTests(unittest.TestCase):
             {"x-ide-mode": "chat", "x-ide-tools": "web_search,read_skill"},
         )
         self.assertNotIn("available skills", oai_chat["messages"][0].get("content") or "")
+
+    def test_prompts_and_schemas_aligned_with_01431_catalog(self) -> None:
+        cat87 = json.loads(TOOLS_01431_JSON.read_text(encoding="utf-8"))
+        cat144 = json.loads(TOOLS_144_JSON.read_text(encoding="utf-8"))
+        graph = pg3.load_graph(str(PROMPT_GRAPH_JSON))
+        prompts_rs_text = PROMPTS_RS.read_text(encoding="utf-8")
+
+        gaps = collect_87_catalog_alignment_gaps(
+            PROMPTS_DIR, graph, cat87, cat144, prompts_rs_text, brain.IDE_PROMPT_NAMES
+        )
+        self.assertEqual(gaps, [], "0.14.31 87-tool prompt/schema alignment gaps:\n  - " + "\n  - ".join(gaps))
+
+        # Mutation self-tests: reintroducing a 144-only tool name or dropping a pull id must fail.
+        only144 = {(t.get("function") or t).get("name") for t in cat144} - {(t.get("function") or t).get("name") for t in cat87}
+        self.assertIn("run_in_terminal", find_144_only_references_in_text("Use run_in_terminal for TTY.", only144))
+        self.assertIn("git_diff", find_144_only_references_in_text("Check `git_diff` before commit.", only144))
+        self.assertIn("system", find_144_only_references_in_text("Call browser/automation/system/MCP.", only144))
 
 
 if __name__ == "__main__":

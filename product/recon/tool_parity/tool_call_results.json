@@ -1,0 +1,614 @@
+{
+  "root": "/var/folders/xv/qlc_052s45d0kt3tdq8gz0lh0000gn/T/ol-tool-parity-GaLad7",
+  "results": [
+    {
+      "name": "agent_config",
+      "mappedType": "agentcfg",
+      "verdict": "ok",
+      "ms": 13,
+      "result": "自定义工程师（0 个，来自 /var/folders/xv/qlc_052s45d0kt3tdq8gz0lh0000gn/T/ol-tool-parity-GaLad7/.openlumind/settings.json）：\n（没有自定义角色）\n\n内置角色：architect / product / research / frontend / backend / database / security / test / devops / design / docs / reviewer / debugger\n停用的工具：（无）"
+    },
+    {
+      "name": "api_keys",
+      "mappedType": null,
+      "verdict": "map-empty",
+      "ms": 0,
+      "result": ""
+    },
+    {
+      "name": "app",
+      "mappedType": "system",
+      "verdict": "desktop-only",
+      "ms": 0,
+      "result": "[不可用] system（系统控制）只能在 OpenLumind 桌面 App 里用。"
+    },
+    {
+      "name": "ask_user",
+      "mappedType": null,
+      "verdict": "interactive",
+      "ms": 0,
+      "result": ""
+    },
+    {
+      "name": "bash",
+      "mappedType": "cmd",
+      "verdict": "ok",
+      "ms": 132,
+      "result": "ok"
+    },
+    {
+      "name": "browser",
+      "mappedType": "browser",
+      "verdict": "desktop-only",
+      "ms": 0,
+      "result": "[不可用] browser（有头/可见的自主浏览器自动化）只能在 OpenLumind 桌面 App 里用。网页/预览版没有这个能力；静态无头截图请用 screenshot。"
+    },
+    {
+      "name": "capture",
+      "mappedType": "capture_start",
+      "verdict": "desktop-only",
+      "ms": 0,
+      "result": "[不可用] 抓包只能在桌面 App 里用。"
+    },
+    {
+      "name": "computer",
+      "mappedType": "automation",
+      "verdict": "desktop-only",
+      "ms": 1,
+      "result": "[不可用] 桌面自动化只能在桌面 App 里用。"
+    },
+    {
+      "name": "create_project",
+      "mappedType": "createproject",
+      "verdict": "ok",
+      "ms": 5,
+      "result": "已新建并切换到项目目录：/mock/MrDayOne/probe\n现在所有文件工具都在这个目录里工作，直接开始写代码。\n**在最终回复里把这个完整路径告诉用户**，否则他不知道东西建到哪了。"
+    },
+    {
+      "name": "db_query",
+      "mappedType": "db",
+      "verdict": "desktop-only",
+      "ms": 1,
+      "result": "[不可用] db_query 只能在桌面 App 里用。"
+    },
+    {
+      "name": "debug_control",
+      "mappedType": "debug",
+      "verdict": "desktop-only",
+      "ms": 0,
+      "result": "[不可用] debug_control 只能在桌面 App 里用。"
+    },
+    {
+      "name": "design",
+      "mappedType": "designboard",
+      "verdict": "ok",
+      "ms": 1,
+      "result": "用户跳过了设计方向选择，不采用任何方案。继续做其他的，或者问用户想要什么风格。"
+    },
+    {
+      "name": "developer_community_search",
+      "mappedType": "developer_community_search",
+      "verdict": "desktop-only",
+      "ms": 0,
+      "result": "[不可用] 知识库搜索只能在桌面 App 里用。"
+    },
+    {
+      "name": "devices",
+      "mappedType": null,
+      "verdict": "map-empty",
+      "ms": 1,
+      "result": ""
+    },
+    {
+      "name": "download_file",
+      "mappedType": "download",
+      "verdict": "desktop-only",
+      "ms": 0,
+      "result": "[不可用] download_file 只能在桌面 App 里用。"
+    },
+    {
+      "name": "edit_file",
+      "mappedType": "edit",
+      "verdict": "ok",
+      "ms": 9,
+      "result": "已修改 probe.txt（+1/-1 行）。\n\n改动后的片段：\n```\n1│world world\n2│second line\n3│\n```"
+    },
+    {
+      "name": "enter_plan_mode",
+      "mappedType": "planmode",
+      "verdict": "ok",
+      "ms": 1,
+      "result": "已切到 **Plan 模式**：这一轮只做只读调查和方案，不写文件、不跑会改状态的命令。方案交给用户确认后再退出 Plan 执行。"
+    },
+    {
+      "name": "enter_worktree",
+      "mappedType": "worktree",
+      "verdict": "desktop-only",
+      "ms": 0,
+      "result": "[不可用] worktree 只能在 OpenLumind 桌面 App 里用。"
+    },
+    {
+      "name": "exit_ask_mode",
+      "mappedType": null,
+      "verdict": "interactive",
+      "ms": 0,
+      "result": ""
+    },
+    {
+      "name": "exit_plan_mode",
+      "mappedType": "planmode",
+      "verdict": "ok",
+      "ms": 1,
+      "result": "已切回 **Agent 模式**：可以改文件、跑命令、派子体。"
+    },
+    {
+      "name": "exit_worktree",
+      "mappedType": "worktree",
+      "verdict": "desktop-only",
+      "ms": 0,
+      "result": "[不可用] worktree 只能在 OpenLumind 桌面 App 里用。"
+    },
+    {
+      "name": "find_files",
+      "mappedType": "find",
+      "verdict": "ok",
+      "ms": 2,
+      "result": "find_files \"*.txt\":\nprobe.txt"
+    },
+    {
+      "name": "find_symbol",
+      "mappedType": "findsymbol",
+      "verdict": "ok",
+      "ms": 6,
+      "result": "find_symbol「probe」 kind=svg: 0 处\n(没找到符号「probe」/svg。**注意作用域**：符号索引只覆盖白名单内扩展名、单个不超过 512KB、且最多前 6000 个源文件的部分——没被索引到的文件和「符号不存在」在这里是同一个结果。索引里现有 1 个符号。别据此判定「项目里没有这个实现」；用 search 按正则再找一次，或确认大小写/换个名。)"
+    },
+    {
+      "name": "fs",
+      "mappedType": "list",
+      "verdict": "ok",
+      "ms": 11,
+      "result": ".openlumind/\nnode_modules/\nsub/\nprobe.ipynb\nprobe.js\nprobe.txt"
+    },
+    {
+      "name": "generate",
+      "mappedType": "genimage",
+      "verdict": "desktop-only",
+      "ms": 0,
+      "result": "[不可用] generate_image 只能在桌面 App 里用。"
+    },
+    {
+      "name": "gh",
+      "mappedType": "gh",
+      "verdict": "desktop-only",
+      "ms": 1,
+      "result": "[不可用] gh 工具只能在桌面 App 里用。"
+    },
+    {
+      "name": "git",
+      "mappedType": "git",
+      "verdict": "desktop-only",
+      "ms": 1,
+      "result": "[不可用] git 需要 OpenLumind 桌面版。网页版的工作区是内存里的模拟环境，没有真实仓库，所以 git 一族在这里全部不可用（左侧那个 git 面板显示的是演示数据）。\n需要真的动仓库就到桌面版；在这里可以继续读代码、改文件、讨论方案。"
+    },
+    {
+      "name": "hand_off_to_session",
+      "mappedType": "session",
+      "verdict": "ok",
+      "ms": 4,
+      "result": "已新建会话「probe」并把接下来的计划写进去：\nnone"
+    },
+    {
+      "name": "http_request",
+      "mappedType": "http",
+      "verdict": "desktop-only",
+      "ms": 0,
+      "result": "[不可用] http_request 只能在桌面 App 里用（要发真实网络请求）。网页/预览版没有这个能力。"
+    },
+    {
+      "name": "knowledge_search",
+      "mappedType": "knowledge",
+      "verdict": "ok",
+      "ms": 2,
+      "result": "知识库（未指定域，已全库检索）里没有「probe」相关的内容。不要编造知识库结论；确认该主题确实不可用后，基于用户明确要求与项目证据继续。"
+    },
+    {
+      "name": "list_agents",
+      "mappedType": "session",
+      "verdict": "ok",
+      "ms": 0,
+      "result": "运行中的子代理（0 个）：\n（当前没有运行中的子代理）"
+    },
+    {
+      "name": "list_dir",
+      "mappedType": "list",
+      "verdict": "ok",
+      "ms": 1,
+      "result": ".openlumind/\nnode_modules/\nsub/\nprobe.ipynb\nprobe.js\nprobe.txt"
+    },
+    {
+      "name": "live",
+      "mappedType": "liveenvironment",
+      "verdict": "desktop-only",
+      "ms": 0,
+      "result": "[不可用] 环境数据查询需要 OpenLumind 桌面后端。"
+    },
+    {
+      "name": "load_guide",
+      "mappedType": "guide",
+      "verdict": "ok",
+      "ms": 0,
+      "result": "〔指南 visualize 已由 IDE 附在这条结果之后〕"
+    },
+    {
+      "name": "lookup",
+      "mappedType": "wiki_search",
+      "verdict": "desktop-only",
+      "ms": 0,
+      "result": "[不可用] 知识库搜索只能在桌面 App 里用。"
+    },
+    {
+      "name": "lsp",
+      "mappedType": "lsp",
+      "verdict": "ok",
+      "ms": 0,
+      "result": "[无 LSP] probe.js 的语言没有可用的符号服务（可能未装语言服务器）。改用 read_file / search。"
+    },
+    {
+      "name": "machine",
+      "mappedType": "system",
+      "verdict": "desktop-only",
+      "ms": 0,
+      "result": "[不可用] system（系统控制）只能在 OpenLumind 桌面 App 里用。"
+    },
+    {
+      "name": "mark_chapter",
+      "mappedType": "chapter",
+      "verdict": "ok",
+      "ms": 1,
+      "result": "已在会话里插入章节分隔：probe"
+    },
+    {
+      "name": "mcp_server",
+      "mappedType": "mcpconfig",
+      "verdict": "desktop-only",
+      "ms": 0,
+      "result": "[不可用] 只能在桌面 App 里用。"
+    },
+    {
+      "name": "mobile",
+      "mappedType": null,
+      "verdict": "map-empty",
+      "ms": 1,
+      "result": ""
+    },
+    {
+      "name": "multi_edit",
+      "mappedType": "multiedit",
+      "verdict": "ok",
+      "ms": 3,
+      "result": "已对 probe.txt 应用 1 处替换（+1/-1 行）。\n\n改动后的片段：\n```\n1│world world\n2│second line\n3│\n```"
+    },
+    {
+      "name": "notebook_edit",
+      "mappedType": "notebook",
+      "verdict": "ok",
+      "ms": 2,
+      "result": "已更新 /var/folders/xv/qlc_052s45d0kt3tdq8gz0lh0000gn/T/ol-tool-parity-GaLad7/probe.ipynb：替换第 1 个 cell，现在共 1 个。"
+    },
+    {
+      "name": "package_search",
+      "mappedType": "package_search",
+      "verdict": "desktop-only",
+      "ms": 1,
+      "result": "[不可用] 知识库搜索只能在桌面 App 里用。"
+    },
+    {
+      "name": "package_source",
+      "mappedType": "package_source",
+      "verdict": "ok",
+      "ms": 3,
+      "result": "包「lodash」@4.17.21　来源：npm\n真实路径：/var/folders/xv/qlc_052s45d0kt3tdq8gz0lh0000gn/T/ol-tool-parity-GaLad7/node_modules/lodash\n\n扫了 1 个源文件（共发现 1 个）。导出名（1）：\ndebounce\n\n要看某个导出的真实签名，带上 symbol 再调一次。"
+    },
+    {
+      "name": "plugin",
+      "mappedType": null,
+      "verdict": "map-empty",
+      "ms": 0,
+      "result": ""
+    },
+    {
+      "name": "preview",
+      "mappedType": "browser",
+      "verdict": "desktop-only",
+      "ms": 0,
+      "result": "[不可用] browser（有头/可见的自主浏览器自动化）只能在 OpenLumind 桌面 App 里用。网页/预览版没有这个能力；静态无头截图请用 screenshot。"
+    },
+    {
+      "name": "propose_goal",
+      "mappedType": "goal",
+      "verdict": "ok",
+      "ms": 0,
+      "result": "已记下完成条件：tests pass\nid：goal-mxcrf6yt-1j0。之后每一轮都以这个条件是否成立来判断能不能收尾。"
+    },
+    {
+      "name": "push_notification",
+      "mappedType": "notify",
+      "verdict": "desktop-only",
+      "ms": 0,
+      "result": "[不可用] 系统通知没有发出去（缺少通知权限或桌面后端命令）。要不要改用会话里的收尾卡片？"
+    },
+    {
+      "name": "pwsh",
+      "mappedType": "cmd",
+      "verdict": "ok",
+      "ms": 126,
+      "result": "ok"
+    },
+    {
+      "name": "read_file",
+      "mappedType": "read",
+      "verdict": "ok",
+      "ms": 2,
+      "result": "hello world\nsecond line\n\n（本次显示第 1-2/2 行；当前版本还缺少：1-2。**不要说全文读完，也不要写文件**；先补齐缺失范围。）"
+    },
+    {
+      "name": "read_skill",
+      "mappedType": "skill",
+      "verdict": "ok",
+      "ms": 1,
+      "result": "技能「ui-design」的完整内容如下，按它执行：\n\n# ui-design\nE2E probe skill body."
+    },
+    {
+      "name": "relay",
+      "mappedType": null,
+      "verdict": "map-empty",
+      "ms": 0,
+      "result": ""
+    },
+    {
+      "name": "remote",
+      "mappedType": "remote",
+      "verdict": "desktop-only",
+      "ms": 0,
+      "result": "[不可用] remote 只能在桌面 App 里用。"
+    },
+    {
+      "name": "repo",
+      "mappedType": "github_repo",
+      "verdict": "desktop-only",
+      "ms": 0,
+      "result": "[不可用] 知识库搜索只能在桌面 App 里用。"
+    },
+    {
+      "name": "report_findings",
+      "mappedType": "findings",
+      "verdict": "ok",
+      "ms": 0,
+      "result": "probe\n\n共 0 条发现：\n（没有发现）"
+    },
+    {
+      "name": "run_subagent",
+      "mappedType": "subagent",
+      "verdict": "ok",
+      "ms": 1253,
+      "result": "subagent ok"
+    },
+    {
+      "name": "run_worker",
+      "mappedType": "worker",
+      "verdict": "ok",
+      "ms": 1226,
+      "result": "subagent ok\n\n〔证据提示·不拦截〕当前项目尚缺真实结构、源码或诊断取证。本次工具已照常执行；请基于真实结果补读相关源码、诊断、日志或调用链，再决定是否继续扩大修改。"
+    },
+    {
+      "name": "save_skill",
+      "mappedType": "saveskill",
+      "verdict": "desktop-only",
+      "ms": 0,
+      "result": "[不可用] save_skill 只能在桌面 App 里用。"
+    },
+    {
+      "name": "scaffold",
+      "mappedType": "web_scaffold",
+      "verdict": "desktop-only",
+      "ms": 1,
+      "result": "[不可用] 网站脚手架只能在桌面 App 里用。"
+    },
+    {
+      "name": "schedule",
+      "mappedType": "schedule",
+      "verdict": "ok",
+      "ms": 0,
+      "result": "现在没有任何定时任务。"
+    },
+    {
+      "name": "screenshot",
+      "mappedType": "screenshot",
+      "verdict": "desktop-only",
+      "ms": 1,
+      "result": "[不可用] screenshot 只能在 OpenLumind 桌面 App 里用（要驱动本机的无头 Chrome）。网页/预览版没有这个能力。"
+    },
+    {
+      "name": "search",
+      "mappedType": "search",
+      "verdict": "ok",
+      "ms": 1,
+      "result": "搜索 \"hello\"：在已扫描的范围里无匹配。好消息是**点开头的文件照常搜**（.env、.eslintrc、.gitignore、.prettierrc 都在扫描范围里），**.github 也照常搜**。但扫描确实会静默跳过这些：构建/缓存目录（.git、.next、.venv、.gradle、.idea、.vscode、node_modules、target、dist、build、out、vendor、coverage、Pods、venv、__pycache__）、**符号链接**（文件和目录都跳，monorepo/pnpm 的 workspace 链接整棵树都不在内）、**大于 2M"
+    },
+    {
+      "name": "search_tools",
+      "mappedType": "search_tools",
+      "verdict": "ok",
+      "ms": 1221,
+      "result": "分类「浏览器自动化」当前没有可用工具（网页版会去掉桌面专用的那些）。"
+    },
+    {
+      "name": "send_message",
+      "mappedType": "session",
+      "verdict": "ok",
+      "ms": 2,
+      "result": "已把消息写进会话「Chat 1」的用户气泡。注意：这只写入，不会自动触发那一轮模型回复——要它继续跑，需要在那个会话里发一轮。"
+    },
+    {
+      "name": "send_user_file",
+      "mappedType": "userfile",
+      "verdict": "ok",
+      "ms": 1,
+      "result": "已把 1 个文件放到卡片上：\n- probe.txt"
+    },
+    {
+      "name": "session_view",
+      "mappedType": "session",
+      "verdict": "ok",
+      "ms": 5,
+      "result": "已切换到会话「Chat 1」（agent）。"
+    },
+    {
+      "name": "sessions",
+      "mappedType": "session",
+      "verdict": "ok",
+      "ms": 0,
+      "result": "本地会话（2 个）：\n- mxcrf6rowd6e · Chat 1（agent） ← 当前\n- mxcrf6y2k0ft · probe（agent）"
+    },
+    {
+      "name": "smart_routing",
+      "mappedType": null,
+      "verdict": "map-empty",
+      "ms": 0,
+      "result": ""
+    },
+    {
+      "name": "start_session",
+      "mappedType": "session",
+      "verdict": "ok",
+      "ms": 5,
+      "result": "已新建会话「probe」（agent），并切了过去。"
+    },
+    {
+      "name": "suggest_skills",
+      "mappedType": "skillsuggest",
+      "verdict": "ok",
+      "ms": 3,
+      "result": "可能用得上的技能（1 个）：\n- ui-design\n用 read_skill 读其中一个的完整说明。"
+    },
+    {
+      "name": "sync_with_base_branch",
+      "mappedType": "git",
+      "verdict": "desktop-only",
+      "ms": 1,
+      "result": "[不可用] git 需要 OpenLumind 桌面版。网页版的工作区是内存里的模拟环境，没有真实仓库，所以 git 一族在这里全部不可用（左侧那个 git 面板显示的是演示数据）。\n需要真的动仓库就到桌面版；在这里可以继续读代码、改文件、讨论方案。"
+    },
+    {
+      "name": "task_create",
+      "mappedType": "task",
+      "verdict": "ok",
+      "ms": 1,
+      "result": "已创建任务 task-mxcrf9y8-n3lm：probe（pending）\n描述：probe task"
+    },
+    {
+      "name": "task_get",
+      "mappedType": "task",
+      "verdict": "ok",
+      "ms": 1,
+      "result": "任务 task-mxcrf9y8-n3lm：probe\n状态：pending\n描述：probe task\n创建：2026-12-07T04:18:03.680Z\n更新：2026-12-07T04:18:03.680Z"
+    },
+    {
+      "name": "task_list",
+      "mappedType": "task",
+      "verdict": "ok",
+      "ms": 0,
+      "result": "任务列表（1 个）：\n- [pending] task-mxcrf9y8-n3lm — probe"
+    },
+    {
+      "name": "task_update",
+      "mappedType": "task",
+      "verdict": "ok",
+      "ms": 1,
+      "result": "任务 task-mxcrf9y8-n3lm 已更新：pending → completed（）"
+    },
+    {
+      "name": "teach",
+      "mappedType": null,
+      "verdict": "map-empty",
+      "ms": 0,
+      "result": ""
+    },
+    {
+      "name": "terminal",
+      "mappedType": "cmd",
+      "verdict": "ok",
+      "ms": 128,
+      "result": "ok"
+    },
+    {
+      "name": "test_flow",
+      "mappedType": "testflow",
+      "verdict": "ok",
+      "ms": 1,
+      "result": "当前没有已保存的 test_flow（项目 `.openlumind/flows/` 与 `~/.openlumind/flows/` 均为空）。"
+    },
+    {
+      "name": "update_plan",
+      "mappedType": "plan",
+      "verdict": "ok",
+      "ms": 1218,
+      "result": "计划已更新：共 1 步，已完成 0，进行中：probe。\n计划已收下，**现在去做第一步**：probe。别再调 update_plan——只有在某一步真的做完、或路线要改时才更新它。"
+    },
+    {
+      "name": "view_image",
+      "mappedType": "viewimage",
+      "verdict": "desktop-only",
+      "ms": 0,
+      "result": "[不可用] view_image 只能在 OpenLumind 桌面 App 里用。"
+    },
+    {
+      "name": "visualize",
+      "mappedType": "visualize",
+      "verdict": "ok",
+      "ms": 0,
+      "result": "已画出「probe」（svg，420px 高）。"
+    },
+    {
+      "name": "web_fetch",
+      "mappedType": "web",
+      "verdict": "desktop-only",
+      "ms": 0,
+      "result": "[不可用] web_fetch 只能在桌面 App 里用（要发真实网络请求）。网页/预览版没有这个能力。"
+    },
+    {
+      "name": "web_search",
+      "mappedType": "websearch",
+      "verdict": "desktop-only",
+      "ms": 0,
+      "result": "[不可用] web_search 只能在桌面 App 里用（要发真实网络请求）。网页/预览版没有这个能力。"
+    },
+    {
+      "name": "workflow",
+      "mappedType": "workflow",
+      "verdict": "ok",
+      "ms": 131,
+      "result": "workflow parity ok: 0"
+    },
+    {
+      "name": "worktree",
+      "mappedType": "worktree",
+      "verdict": "desktop-only",
+      "ms": 0,
+      "result": "[不可用] worktree 只能在 OpenLumind 桌面 App 里用。"
+    },
+    {
+      "name": "wrap_up",
+      "mappedType": "wrapup",
+      "verdict": "ok",
+      "ms": 0,
+      "result": "收尾卡片已挂上：probe"
+    },
+    {
+      "name": "write_file",
+      "mappedType": "write",
+      "verdict": "ok",
+      "ms": 2,
+      "result": "已新建 probe-out.txt（2 行）。"
+    }
+  ]
+}

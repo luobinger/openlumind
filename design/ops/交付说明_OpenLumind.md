@@ -1,14 +1,14 @@
 ---
 status: active
-verified_at: 2026-12-05
+verified_at: 2026-12-07
 source_of_truth: design/status/current.json
 ---
 
-# OpenLumind 交付说明（v1.0.0）
+# OpenLumind 交付说明（v1.2.0）
 
 ## 产品范围
 
-OpenLumind 是 macOS 桌面应用，正式窗口 `~/Applications/OpenLumind.app`，版本 `1.0.0`，标识 `ai.openlumind`，签名 `Lumind Local Signing`。1.0 的五步是打开、填模型、对话、搜索、退出；移动端、支付、钱包、邮件不在范围内。
+OpenLumind 是 macOS 桌面应用，正式窗口 `~/Applications/OpenLumind.app`，版本 `1.2.0`（实时已装 SHA 见 [current.json](../status/current.json)），标识 `ai.openlumind`，签名 `Lumind Local Signing`。核心链路覆盖打开、配置模型、流式对话（含研究前置双层门控）、本机检索与退出恢复；移动端、支付、钱包、邮件不在范围内。
 
 用户在应用模型设置里填写云端模型地址、密钥与模型名，托管存储将其同步到本地网关注册表（密钥存于本机 `0600` 文件保险库 `model-credentials.json`，不写进 `localStorage`）；聊天请求经本地网关（`127.0.0.1:8787`）代发至用户选定的云端模型。搜索和网页访问由客户端本机命令出公网，不经网关。会话和消息落本机 AppData 的 `conversations.sqlite3`，重启可恢复。
 
@@ -17,7 +17,7 @@ OpenLumind 是 macOS 桌面应用，正式窗口 `~/Applications/OpenLumind.app`
 | 部分 | 位置 | 作用 |
 |---|---|---|
 | 桌面壳 | `product/app/src-tauri` | 本机命令、会话库、随包网关生命周期 |
-| 正式前端 | `product/release/frontend-baseline.zip` → `prepare_dist.sh` | 从固定快照 materialize 出完整前端 `product/app/dist`（v1.0.0 基线，界面与图2一致） |
+| 正式前端 | `product/release/frontend-baseline.zip` → `prepare_dist.sh` | 从固定快照 materialize 出完整前端 `product/app/dist`（v1.2.0 完整前端基线） |
 | 随包网关 | `openlumind-brain` | 本地知识、工具、模型注册表；启动时占 127.0.0.1:8787 |
 | 浏览器桥 | `openlumind-browser-host` + MV3 扩展 | 随包发布，注册到本机 Chrome profile |
 | 自动化侧车 | `automation-server` | 本机自动化能力 |

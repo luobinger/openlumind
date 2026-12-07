@@ -128,12 +128,13 @@ def _resolve_route(model_name, headers):
     wire = P.wire_of(entry.get("protocol") or "openai")
     upstream_model = entry.get("upstreamModel") or entry.get("name") or model_name
     base = (entry.get("upstreamBase") or UPSTREAM_BASE).rstrip("/")
-    # A UI-added entry whose "对接地址" is the gateway itself must never become
-    # its own upstream — that is an infinite self-forward (gateway→gateway→…)
-    # and would also hijack every gateway-native seed entry. Env fallback covers
-    # those; real relays carry a different host and pass through unchanged.
     if model_registry.is_gateway_url(base):
         return wire, UPSTREAM_BASE.rstrip("/"), UPSTREAM_KEY, upstream_model
+    if entry.get("upstreamBase"):
+        try:
+            base = model_registry.validate_upstream_base(base)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from None
     base = _alias_loopback(base)
     try:
         key = model_registry.resolve_upstream_key(entry) or UPSTREAM_KEY
@@ -545,7 +546,7 @@ async def chat(request: Request):
         for k, v in P.extra_auth_headers(wire, key):
             auth[k] = v
     stream = bool(body.get("stream"))
-    client = httpx.AsyncClient(timeout=_UPSTREAM_TIMEOUT, trust_env=os.environ.get('GATEWAY_TRUST_ENV','0')!='0')
+    client = httpx.AsyncClient(timeout=_UPSTREAM_TIMEOUT, follow_redirects=False, trust_env=os.environ.get('GATEWAY_TRUST_ENV','0')!='0')
     req = client.build_request("POST", url, json=body, headers=auth)
     if not stream:
         try:
@@ -638,7 +639,7 @@ async def responses(request: Request):
         base, key = _upstream(h)
     if not key:
         raise HTTPException(400, f"模型「{body.get('model') or ''}」没有可用的密钥：先在「模型」里给它填一个 API Key")
-    client = httpx.AsyncClient(timeout=_UPSTREAM_TIMEOUT, trust_env=os.environ.get('GATEWAY_TRUST_ENV','0')!='0')
+    client = httpx.AsyncClient(timeout=_UPSTREAM_TIMEOUT, follow_redirects=False, trust_env=os.environ.get('GATEWAY_TRUST_ENV','0')!='0')
     req = client.build_request("POST", P.endpoint_url(P.XAI, base), json=body,
         headers={"Authorization": f"Bearer {key}", "Content-Type":"application/json"})
     return await _relay_native(client, req, bool(body.get("stream")))
@@ -661,7 +662,7 @@ async def messages(request: Request):
         base, key = _upstream(h)
     if not key:
         raise HTTPException(400, f"模型「{body.get('model') or ''}」没有可用的密钥：先在「模型」里给它填一个 API Key")
-    client = httpx.AsyncClient(timeout=_UPSTREAM_TIMEOUT, trust_env=os.environ.get('GATEWAY_TRUST_ENV','0')!='0')
+    client = httpx.AsyncClient(timeout=_UPSTREAM_TIMEOUT, follow_redirects=False, trust_env=os.environ.get('GATEWAY_TRUST_ENV','0')!='0')
     req = client.build_request("POST", P.endpoint_url(P.ANTHROPIC, base), json=body,
         headers={"x-api-key": key, "anthropic-version": "2023-06-01", "Content-Type": "application/json"})
     return await _relay_native(client, req, bool(body.get("stream")))

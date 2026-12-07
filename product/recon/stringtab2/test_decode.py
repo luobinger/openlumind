@@ -46,11 +46,21 @@ def _values_around(src, literal, window=700):
     return set(table.values())
 
 
-def test_decoder_anchor_tokens():
+class _ShrinkSkip(Exception):
+    pass
+
+
+def _require_bundle():
     b, src = _bundle_and_src()
     if not b:
-        print("SKIP no bundle (dist not built)")
-        return
+        if os.environ.get("OPENLUMIND_OFFLINE_ALLOW_SHRINK") == "1":
+            raise _ShrinkSkip("SKIP no bundle (dist not built)")
+        raise AssertionError("no bundle (dist not built); run prepare_dist.sh or set OPENLUMIND_OFFLINE_ALLOW_SHRINK=1")
+    return b, src
+
+
+def test_decoder_anchor_tokens():
+    _b, src = _require_bundle()
     parts = D._extract(src)
     assert parts, "could not extract obfuscator table"
     table = D._decode_indices(*parts, [0x42CE, 0x1CC2])
@@ -59,10 +69,7 @@ def test_decoder_anchor_tokens():
 
 
 def test_devices_and_grants_contract_in_bundle():
-    b, src = _bundle_and_src()
-    if not b:
-        print("SKIP no bundle (dist not built)")
-        return
+    _b, src = _require_bundle()
     vals = _values_around(src, "/api/devices")
     for need in ("devices", "isArray", "/api/help/grants", "grants",
                  "device_name", "expires_ms"):
@@ -71,7 +78,18 @@ def test_devices_and_grants_contract_in_bundle():
 
 if __name__ == "__main__":
     fs = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
+    passed = 0
+    skipped = 0
     for f in fs:
-        f()
-        print("PASS", f.__name__)
-    print(f"\n{len(fs)}/{len(fs)} passed")
+        try:
+            f()
+        except _ShrinkSkip as exc:
+            skipped += 1
+            print(exc)
+        else:
+            passed += 1
+            print("PASS", f.__name__)
+    if passed:
+        print(f"\n{passed}/{passed} passed")
+    elif skipped:
+        print(f"SKIP all ({skipped}) no bundle")

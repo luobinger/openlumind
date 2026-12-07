@@ -909,8 +909,15 @@ pub fn search(query: &str, domain: Option<&str>, top_k: usize) -> Vec<SearchHit>
 ///     「怎么防 SQL 注入」命中 web-exploitation（怎么打），「写个后台管理」命中凭据攻击，
 ///     「帮我写个命令行工具」命中 binary triage
 /// 三种都不是检索器算错了，是这些段本来就不该来竞争这 2 个名额。
-pub const AUTO_EXCLUDED_DOMAINS: &[&str] =
-    &["michael-design", "penetration-testing", "reverse-engineering"];
+pub const AUTO_EXCLUDED_DOMAINS: &[&str] = &[
+    "michael-design",
+    "mrdayone",
+    "office-excel",
+    "office-ppt",
+    "office-word",
+    "penetration-testing",
+    "reverse-engineering",
+];
 
 pub fn search_excluding(
     query: &str,

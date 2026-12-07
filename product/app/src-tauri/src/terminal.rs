@@ -21,6 +21,13 @@ pub enum TermEvent {
     /// A chunk of output from the shell, UTF-8 decoded on complete-char
     /// boundaries (multibyte chars split across PTY reads are reassembled).
     Data { data: String },
+    /// Effective sandbox mode for this PTY (`"seatbelt"`, `"bwrap"`, or `"none"`).
+    Sandbox {
+        sandbox: String,
+        requested: bool,
+        #[serde(rename = "sandboxBroken")]
+        sandbox_broken: bool,
+    },
     /// The shell process exited; the terminal is done.
     Exit,
 }
@@ -65,6 +72,8 @@ struct Term {
     channel: Arc<Mutex<Option<Channel<TermEvent>>>>,
     paused: Arc<(Mutex<bool>, Condvar)>,
     scrollback: Arc<Mutex<VecDeque<u8>>>,
+    sandbox: String,
+    sandbox_requested: bool,
 }
 
 const MAX_SCROLLBACK_BYTES: usize = 64 * 1024;
@@ -180,7 +189,7 @@ pub fn term_open(
     };
     let use_sandbox = sandbox
         .unwrap_or_else(|| label.as_deref().is_some_and(|l| l.starts_with('▶')));
-    let mut cmd = build_pty_command(&_plan, cwd.as_deref(), use_sandbox);
+    let (mut cmd, sandbox_kind) = build_pty_command(&_plan, cwd.as_deref(), use_sandbox);
     // Git Bash 少了这三个变量会静默出错：它会把原生工具的开关（/FO、/TN）当路径改写。
     // tasks.rs 那条链路早就在做了，终端这条一直漏着。
     for (k, v) in crate::shell_env::posix_shim_env(&_plan.kind, &_plan.program) {
@@ -304,10 +313,22 @@ pub fn term_open(
                 channel: channel_slot,
                 paused: paused_ctrl,
                 scrollback,
+                sandbox: sandbox_kind.to_string(),
+                sandbox_requested: use_sandbox,
             },
         );
         id
     };
+
+    if let Ok(ch_guard) = channel_for_reader.lock() {
+        if let Some(ch) = ch_guard.as_ref() {
+            let _ = ch.send(TermEvent::Sandbox {
+                sandbox: sandbox_kind.to_string(),
+                requested: use_sandbox,
+                sandbox_broken: false,
+            });
+        }
+    }
 
     // Pump shell output to the frontend on a dedicated thread.
     //
@@ -498,13 +519,15 @@ pub fn term_attach(
     id: u32,
     on_event: Channel<TermEvent>,
 ) -> Result<(), String> {
-    let (channel_slot, paused_ctrl, scrollback) = {
+    let (channel_slot, paused_ctrl, scrollback, sandbox, sandbox_requested) = {
         let inner = state.inner.lock().map_err(|_| "terminal state poisoned")?;
         let term = inner.terms.get(&id).ok_or("no such terminal")?;
         (
             term.channel.clone(),
             term.paused.clone(),
             term.scrollback.clone(),
+            term.sandbox.clone(),
+            term.sandbox_requested,
         )
     };
     let replay = {
@@ -520,6 +543,11 @@ pub fn term_attach(
         let mut ch = channel_slot.lock().map_err(|_| "channel lock poisoned")?;
         *ch = Some(on_event.clone());
     }
+    let _ = on_event.send(TermEvent::Sandbox {
+        sandbox,
+        requested: sandbox_requested,
+        sandbox_broken: false,
+    });
     if let Some(data) = replay {
         let _ = on_event.send(TermEvent::Data { data });
     }
@@ -693,10 +721,22 @@ pub(crate) fn spawn_custom_pty(
                 channel: channel_slot,
                 paused: paused_ctrl,
                 scrollback,
+                sandbox: "none".to_string(),
+                sandbox_requested: false,
             },
         );
         id
     };
+
+    if let Ok(ch_guard) = channel_for_reader.lock() {
+        if let Some(ch) = ch_guard.as_ref() {
+            let _ = ch.send(TermEvent::Sandbox {
+                sandbox: "none".to_string(),
+                requested: false,
+                sandbox_broken: false,
+            });
+        }
+    }
 
     std::thread::spawn(move || {
         let mut buf = [0u8; 8192];
@@ -972,7 +1012,7 @@ fn build_pty_command(
     plan: &crate::shell_env::ShellPlan,
     cwd: Option<&str>,
     use_sandbox: bool,
-) -> CommandBuilder {
+) -> (CommandBuilder, &'static str) {
     #[cfg(not(windows))]
     if use_sandbox {
         let ws = cwd
@@ -991,7 +1031,7 @@ fn build_pty_command(
             for a in &sb.args {
                 cmd.arg(a);
             }
-            return cmd;
+            return (cmd, sb.kind);
         }
     }
     let _ = use_sandbox;
@@ -999,7 +1039,7 @@ fn build_pty_command(
     for a in &plan.interactive {
         cmd.arg(a);
     }
-    cmd
+    (cmd, "none")
 }
 
 #[cfg(test)]
@@ -1061,10 +1101,38 @@ mod tests {
         };
         let ws = std::env::temp_dir();
         let ws_str = ws.to_string_lossy().to_string();
-        let confined = super::build_pty_command(&plan, Some(&ws_str), true);
-        let unconfined = super::build_pty_command(&plan, Some(&ws_str), false);
+        let (confined, confined_kind) = super::build_pty_command(&plan, Some(&ws_str), true);
+        let (unconfined, unconfined_kind) = super::build_pty_command(&plan, Some(&ws_str), false);
+        assert_eq!(unconfined_kind, "none");
         if crate::sandbox::available() {
+            assert_ne!(confined_kind, "none");
             assert_ne!(confined.get_argv()[0], unconfined.get_argv()[0]);
+        } else {
+            assert_eq!(confined_kind, "none");
         }
+    }
+
+    #[test]
+    fn build_pty_command_reports_none_when_workspace_dir_is_missing() {
+        let plan = crate::shell_env::ShellPlan {
+            program: "/bin/sh".to_string(),
+            oneshot: vec!["-lc".to_string()],
+            interactive: vec!["-i".to_string()],
+            kind: "posix".to_string(),
+            label: "sh".to_string(),
+        };
+        let missing = std::env::temp_dir().join(format!("ol-missing-pty-ws-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&missing);
+        // When `cwd` does not exist, `build_pty_command` falls back to temp_dir for sandbox,
+        // while `wrap_interactive` with a missing dir directly returns None -> "none".
+        assert!(crate::sandbox::wrap_interactive(
+            &plan.program,
+            &["-i"],
+            &missing,
+            &[],
+            &crate::sandbox::SandboxOptions::default(),
+        ).is_none());
+        let (_cmd, kind) = super::build_pty_command(&plan, Some(&missing.to_string_lossy()), false);
+        assert_eq!(kind, "none");
     }
 }

@@ -36,28 +36,33 @@ included() {
   return 0
 }
 
+list_offline_files() {
+  while IFS= read -r f; do
+    [ -z "$f" ] && continue
+    skip=0
+    dir=$(echo "$f" | cut -d/ -f2)
+    included "$dir" || skip=1
+    for x in $EXCLUDE_FILES; do [ "$f" = "$x" ] && skip=1; done
+    [ "$skip" = 1 ] && continue
+    printf '%s\n' "$f"
+  done < <(
+    ls recon/*/test_*.py local_brain_gateway/test_lc1.py local_brain_gateway/test_brain.py \
+      openlumind_browser/test_native_host.py 2>/dev/null
+    if [ -d app/dist ]; then ls release/*/test_*.py 2>/dev/null; fi
+  )
+}
+
 if [ "${1:-}" = "--list" ]; then
   echo "included:"
-  for d in recon/*/; do
-    d=${d%/}; d=${d#recon/}
-    [ -z "$(ls recon/$d/test_*.py 2>/dev/null)" ] && continue
-    included "$d" && echo "  recon/$d"
-  done
+  list_offline_files | sed 's/^/  /'
   echo "excluded (need a live service): $EXCLUDE_DIRS"
   echo "excluded archived evidence: $ARCHIVE_DIRS"
   echo "excluded file: $EXCLUDE_FILES"
-  echo '  openlumind_browser/test_native_host.py (isolated local protocol)'
-  if [ -d app/dist ]; then printf '%s\n' '  release/frontend' '  release/managed_bootstrap'; fi
   exit 0
 fi
 
 tot=0; denom_tot=0; files=0; bad=""
 while IFS= read -r f; do
-  skip=0
-  dir=$(echo "$f" | cut -d/ -f2)
-  included "$dir" || skip=1
-  for x in $EXCLUDE_FILES; do [ "$f" = "$x" ] && skip=1; done
-  [ "$skip" = 1 ] && continue
   out=$("$PY" "$f" 2>&1); rc=$?
   if [ "$rc" -ne 0 ] || echo "$out" | grep -qE '^Traceback \(most recent call last\):|^([[:alnum:]_.]*Error):'; then bad="$bad $f"; fi
   verdict=$(echo "$out" | grep -oE '[0-9]+/[0-9]+ (passed|core passed)' | tail -1)
@@ -75,11 +80,7 @@ while IFS= read -r f; do
   fi
   printf "%-52s %s\n" "$f" "$verdict"
   tot=$((tot+n)); denom_tot=$((denom_tot+d)); files=$((files+1))
-done < <(
-  ls recon/*/test_*.py local_brain_gateway/test_lc1.py local_brain_gateway/test_brain.py \
-    openlumind_browser/test_native_host.py 2>/dev/null
-  if [ -d app/dist ]; then ls release/*/test_*.py; fi
-)
+done < <(list_offline_files)
 
 node_test=recon/browser_ext/mock_harness.mjs
 node_log=$(node "$node_test" 2>&1); node_rc=$?

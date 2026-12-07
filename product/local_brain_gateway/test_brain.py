@@ -432,6 +432,7 @@ async def _check_byo_validation():
         "http://[fe80::1]/v1",
         "http://user:pass@relay.example/v1",
         "http://relay.example/v1?foo=bar",
+        "http://api.openai.com/v1",
     ]
     results = {}
     async with _httpx.AsyncClient(transport=_httpx.ASGITransport(app=_gw.app), base_url="http://local") as _c:
@@ -461,20 +462,82 @@ for _bad in ("https://169.254.169.254/v1", "http://[fe80::1]/v1", "http://[fd00:
     except ValueError:
         ok(True, f"models.validate_upstream_base 拦截 {_bad}")
 
-# 14.2 DNS 解析到元数据/link-local 时必须拒绝；解析到本机/局域网（Ollama/内网中转）必须放行
+# 14.2 DNS 解析到元数据/link-local 与公网明文 HTTP 时必须拒绝；本机/局域网/HTTPS 必须放行
 _orig_resolve = _models._resolve_host_ips
 try:
-    _models._resolve_host_ips = lambda h: ["169.254.169.254"] if h == "meta.evil.test" else (["fe80::1"] if h == "ll.evil.test" else ["192.168.1.50"])
+    _models._resolve_host_ips = lambda h: (
+        ["169.254.169.254"] if h == "meta.evil.test"
+        else ["fe80::1"] if h == "ll.evil.test"
+        else ["192.168.1.50"] if h == "lan-ollama.local"
+        else ["93.184.216.34"] if h in {"public-http.example.com", "api.openai.com"}
+        else []
+    )
     for _dns_bad in ("https://meta.evil.test/v1", "https://ll.evil.test/v1"):
         try:
             _models.validate_upstream_base(_dns_bad)
             ok(False, f"DNS 指向元数据/link-local 未拦截 {_dns_bad}")
         except ValueError:
             ok(True, f"DNS 指向元数据/link-local 已拦截 {_dns_bad}")
-    ok(_models.validate_upstream_base("http://lan-ollama.local:11434/v1") == "http://lan-ollama.local:11434/v1",
-       "局域网中转/本地 Ollama 域名不被误杀")
+    for _plain_bad in (
+        "http://api.openai.com/v1",
+        "http://8.8.8.8/v1",
+        "http://public-http.example.com/v1",
+    ):
+        try:
+            _models.validate_upstream_base(_plain_bad)
+            ok(False, f"公网明文 HTTP 未拦截 {_plain_bad}")
+        except ValueError:
+            ok(True, f"公网明文 HTTP 已拦截 {_plain_bad}")
+    for _local_ok in (
+        "http://127.0.0.1:11434/v1",
+        "http://localhost:11434/v1",
+        "http://192.168.1.50:11434/v1",
+        "http://10.0.0.5:8000/v1",
+        "http://100.64.0.2:8000/v1",
+        "http://[::1]:11434/v1",
+        "http://lan-ollama.local:11434/v1",
+        "https://api.openai.com/v1",
+    ):
+        ok(_models.validate_upstream_base(_local_ok) == _local_ok,
+           f"合法上游地址放行 {_local_ok}")
 finally:
     _models._resolve_host_ips = _orig_resolve
+
+# 14.3 旧密钥迁移完成后必须清理明文 .bak，绝不残留密钥备份文件
+import tempfile as _tempfile, glob as _glob, credentials as _creds
+with _tempfile.TemporaryDirectory() as _mig_dir:
+    _old_store = _models.STORE
+    _old_creds = _creds.STORE
+    _old_managed = os.environ.get("OPENLUMIND_MANAGED_RUNTIME")
+    try:
+        _models.STORE = os.path.join(_mig_dir, "custom-models.json")
+        _creds.STORE = os.path.join(_mig_dir, "model-credentials.json")
+        os.environ["OPENLUMIND_MANAGED_RUNTIME"] = "1"
+        with open(_models.STORE, "w", encoding="utf-8") as _f:
+            _json.dump({
+                "items": [{
+                    "id": "custom:legacy1",
+                    "name": "gpt-4o",
+                    "baseUrl": "https://api.openai.com/v1",
+                    "upstreamBase": "https://api.openai.com/v1",
+                    "upstreamKey": "sk-legacy-plaintext-secret",
+                    "protocol": "openai",
+                }],
+                "active": "custom:legacy1",
+            }, _f)
+        _migrated = _models.list_models()
+        _item0 = _migrated["items"][0]
+        ok(bool(_item0.get("credentialRef")) and "upstreamKey" not in _item0 and "apiKey" not in _item0,
+           "旧明文密钥已迁移进凭据保险库并从 custom-models.json 抹除")
+        _baks = _glob.glob(os.path.join(_mig_dir, "*.bak"))
+        ok(len(_baks) == 0, f"迁移成功后明文 .bak 已清理（残留：{_baks}）")
+    finally:
+        _models.STORE = _old_store
+        _creds.STORE = _old_creds
+        if _old_managed is None:
+            os.environ.pop("OPENLUMIND_MANAGED_RUNTIME", None)
+        else:
+            os.environ["OPENLUMIND_MANAGED_RUNTIME"] = _old_managed
 
 print("== 15. OpenLumind 宿主身份边界与记忆路径隔离 ==")
 ok("~/.openlumind" in _agent_full and "mrdayone" in _agent_full,

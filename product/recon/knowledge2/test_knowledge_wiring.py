@@ -53,14 +53,20 @@ for q, dom, topic in cases:
     ok(cond, f"'{q}' -> {hits[0]['domain']}/{hits[0]['topic']} score={hits[0]['score']}" if hits else f"'{q}' -> 无命中")
 
 print("== 5. 自动注入排除新域（手册/模板不污染通用编码提示）==")
-ok("mrdayone" in knowledge.GENERAL_EXCLUDE and "office-ppt" in knowledge.GENERAL_EXCLUDE,
-   "GENERAL_EXCLUDE 含 mrdayone/office-*")
+ok({"mrdayone", "office-ppt", "penetration-testing", "reverse-engineering"}.issubset(knowledge.GENERAL_EXCLUDE),
+   "GENERAL_EXCLUDE 含 mrdayone/office-*/攻击视角域")
 gen = idx.search("agent modes plan approve", top_k=5, exclude=knowledge.GENERAL_EXCLUDE)
 ok(all(h["domain"] not in knowledge.GENERAL_EXCLUDE for h in gen),
    f"通用检索不含被排除域 (top={[h['domain'] for h in gen][:3]})")
+# 防守型问题不误召回攻击视角域
+sec_gen = idx.search("怎么防 SQL 注入", top_k=5, exclude=knowledge.GENERAL_EXCLUDE)
+ok(all(h["domain"] not in knowledge.GENERAL_EXCLUDE for h in sec_gen),
+   "防守型查询不误召回 penetration-testing/reverse-engineering")
 # 显式指定域仍可取到
 mrd_hit = idx.search("agent modes plan approve", domain="mrdayone", top_k=1)
 ok(bool(mrd_hit) and mrd_hit[0]["domain"] == "mrdayone", "显式 domain=mrdayone 仍可检索")
+pentest_hit = idx.search("privilege escalation", domain="penetration-testing", top_k=1)
+ok(bool(pentest_hit) and pentest_hit[0]["domain"] == "penetration-testing", "显式 domain=penetration-testing 仍可检索")
 
 print("== 6. brain 默认知识目录指向 server/knowledge ==")
 import brain  # noqa: E402

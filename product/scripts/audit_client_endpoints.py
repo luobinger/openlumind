@@ -63,7 +63,9 @@ ALLOWLIST = {
 
 
 def find_bundle():
-    hits = glob.glob(os.path.join(REPO, "product", "app", "dist", "assets", "main-*.js"))
+    dist_env = os.environ.get("OPENLUMIND_DIST")
+    dist_dir = dist_env if dist_env else os.path.join(REPO, "product", "app", "dist")
+    hits = glob.glob(os.path.join(dist_dir, "assets", "main-*.js"))
     for h in sorted(hits, key=os.path.getsize, reverse=True):
         head = open(h, encoding="utf-8", errors="ignore").read(200_000)
         if "_0x5de526=_0x190a" in head:

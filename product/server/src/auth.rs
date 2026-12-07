@@ -1642,12 +1642,12 @@ mod password_reset_tests {
     /// 就只能找管理员——这条路存在的全部理由。
     #[test]
     fn every_sign_in_surface_offers_the_reset_path() {
-        let gate = include_str!("../../ide/gate/gate.html");
+        let gate = include_str!("../../app/gate/gate.html");
         assert!(gate.contains("/api/auth/reset-password"), "网页登录页没有接重置接口");
         assert!(gate.contains("id=\"resetForm\""), "网页登录页没有重置表单");
-        let shell = include_str!("../../ide/src/app/Shell.jsx");
+        let shell = include_str!("../../app/src/app/Shell.jsx");
         assert!(shell.contains("id=\"loginForgotBtn\""), "桌面端登录框没有「忘记密码」入口");
-        let main_js = include_str!("../../ide/src/main.js");
+        let main_js = include_str!("../../app/src/main.js");
         assert!(
             main_js.contains("_michaelAuth(\"reset-password\""),
             "桌面端没有调用重置接口",

@@ -87,6 +87,15 @@ class SecurityGatesReleaseTests(unittest.TestCase):
         self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
         self.assertIn("RUNTIME_OK", res.stdout)
 
+    def test_dist_bundle_handles_pty_sandbox_events_and_bootstrap_alerts_crypto_init_fail(self) -> None:
+        text = self._dist_main_text()
+        self.assertIn("[SANDBOX_NONE]", text)
+        self.assertIn("[SANDBOX_BROKEN]", text)
+        self.assertIn("_0x1b0056['entry']?.['sandboxBroken']", text)
+        bootstrap = (ROOT / "product/release/frontend/ol_bootstrap.js").read_text(encoding="utf-8")
+        self.assertIn("local-crypto-init-failed", bootstrap)
+        self.assertIn("local_crypto_init_error", bootstrap)
+
 
 if __name__ == "__main__":
     suite = unittest.defaultTestLoader.loadTestsFromTestCase(SecurityGatesReleaseTests)

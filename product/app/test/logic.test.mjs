@@ -148,8 +148,9 @@ const SERVER_COMPRESSION = readFileSync(join(HERE, "../../server/src/compression
 const SERVER_CONTEXT_MIGRATION = readFileSync(join(HERE, "../../server/migrations/0023_context_archives.sql"), "utf8");
 const SERVER_MAIN = readFileSync(join(HERE, "../../server/src/main.rs"), "utf8");
 const SERVER_TOOLS = readFileSync(join(HERE, "../../server/prompts/tools.json"), "utf8");
-const SERVER_PROMPT_AGENT = readFileSync(join(HERE, "../../server/prompts/agent.txt"), "utf8");
-const SERVER_PROMPT_AGENT_LITE = readFileSync(join(HERE, "../../server/prompts/agent_lite.txt"), "utf8");
+const SERVER_PROMPT_AGENT_CORE = readFileSync(join(HERE, "../../server/prompts/agent_core.txt"), "utf8");
+const SERVER_PROMPT_ANSWER_CORE = readFileSync(join(HERE, "../../server/prompts/answer_core.txt"), "utf8");
+const SERVER_PROMPT_WRITING = readFileSync(join(HERE, "../../server/prompts/writing.txt"), "utf8");
 const SERVER_PROMPT_PLAN = readFileSync(join(HERE, "../../server/prompts/plan.txt"), "utf8");
 const SERVER_PROMPT_SUBAGENT = readFileSync(join(HERE, "../../server/prompts/subagent_system.txt"), "utf8");
 const SERVER_PROMPT_WORKER = readFileSync(join(HERE, "../../server/prompts/worker_system.txt"), "utf8");
@@ -10747,16 +10748,12 @@ test("structured semantic profiles drive planning without lexical classification
 });
 
 test("server prompts preserve prompt rescue and maintainability baselines", () => {
-  for (const [name, body] of [
-    ["agent", SERVER_PROMPT_AGENT],
-    ["agent_lite", SERVER_PROMPT_AGENT_LITE],
-  ]) {
-    assert.match(body, /Prompt-rescue is on by default/i, `${name} must rescue vague or bad user prompts by default`);
-    assert.match(body, /Project engineering defaults/i, `${name} must default project work to maintainable engineering`);
-    assert.match(body, /default assumptions[\s\S]{0,40}reversible choices/i, `${name} must turn weak prompts into reversible assumptions`);
-    assert.match(body, /module boundaries[\s\S]{0,80}centralized config[\s\S]{0,80}type\/schema\/API contracts/i, `${name} must spell out maintainable architecture primitives`);
-    assert.match(body, /never scatter business rules, colours, ports, keys, paths, or magic values as hard-coded/i, `${name} must reject scattered hardcoding`);
-  }
+  assert.match(SERVER_PROMPT_AGENT_CORE, /reversible default assumptions[\s\S]{0,60}said first, in one line/i,
+    "agent_core must turn vague prompts into explicit reversible assumptions");
+  assert.match(SERVER_PROMPT_ANSWER_CORE, /Deliver something that actually works/i,
+    "answer_core must reject demo/fake implementations");
+  assert.match(SERVER_PROMPT_WRITING, /环境相关值走项目现有的配置面.*不散落成字面量/,
+    "writing guide must reject scattered environment literals");
   assert.match(SERVER_PROMPT_PLAN, /description is vague, the prompt is poor/i, "Plan mode must normalize vague prompts instead of pushing the problem back to the user");
   assert.match(SERVER_PROMPT_PLAN, /Maintainability and upgrade floor/i, "Plan mode must include maintainability and upgrade coverage");
   assert.match(SERVER_PROMPT_PLAN, /clear directory\/module boundaries, centralized config\/env, type\/schema\/API contracts/i, "Plan mode must specify concrete engineering defaults");
@@ -27255,10 +27252,10 @@ test("run_cmd / run_in_terminal descriptions carry the TTY split (the model read
 
 test("the prompt makes running a program the agent's own action, not a hand-off", () => {
   // The behaviour lives in the prompt, not a harness gate. agent_core.txt must say that running a
-  // program means the agent launches it in the real terminal (run_in_terminal), an interactive
+  // program means the agent launches it in the real terminal (terminal), an interactive
   // TUI rendering IS delivery, and it must never hand the user a command to run themselves.
   const prompt = readFileSync(join(HERE, "../../server/prompts/agent_core.txt"), "utf8");
-  assert.match(prompt, /run_in_terminal/, "the prompt must name the real-terminal tool");
+  assert.match(prompt, /terminal/, "the prompt must name the real-terminal tool");
   assert.match(prompt, /"Run\/start a program" means YOU start it/i, "running a program is the agent's own action");
   assert.match(prompt, /Never\*\* paste a command for the user|hands your work back to them/i,
     "the prompt must forbid handing the user a command to type");
