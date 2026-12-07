@@ -7,8 +7,8 @@
 | 维度 | 当前真相 | 说明 |
 | :--- | :--- | :--- |
 | **当前分支与远端同步** | 本地 `dev` / `origin/dev` / `origin/main` 已对齐（`dev` 尖端见 `git rev-parse dev`，主交付 **`9cafda2`**；`main` 为发布快照且树同 `dev`）；仅保留 `main` + `dev` 分支 | 短分支 `feat/prompt-parity`、`feat/tool-parity-audit`、`fix/cache-compression-handoff` 已删除 |
-| **已装应用（`~/Applications/OpenLumind.app`）** | 版本 **`1.2.0`**，`lumind-ide` **`31d46a95…`**（回滚点 `OpenLumind.app.bak-20261207-113324`，即上一包 `34a2510c…`） | 2026-12-07 覆盖安装已通过 `install` + `verify`；`--check-resources`：`1516` 文件 / `89` 技能 / `87` 工具 / `2046` 知识块。启动 `/health` 应见 `tools: 87`、`managed: true` |
-| **源码 vs 已装包差集** | **`dev` HEAD 与已装包 `31d46a95…` 大体一致**（出包源即当时工作区）；若此后仅在文档/门禁侧再改而未重装，以 `git diff` 相对 `31d46a95` 构建时刻为准 | **未经用户当轮明确指令不自动重装**；需要把最新 `dev` 打进 `.app` 时请另行下达 `install_app.sh build/install` |
+| **已装应用（`~/Applications/OpenLumind.app`）** | 版本 **`1.2.0`**，`lumind-ide` **`2b3e54a8…`**（回滚点 `OpenLumind.app.bak-20261207-145413`，上一包 `31d46a95…`） | 2026-12-07 自 `dev` `3f3ad29` 重建并覆盖安装；`install` + `verify` 通过。`--check-resources`：`1516` 文件 / `89` 技能 / `87` 工具 / `2046` 知识块，资源 `7a4cb842…`。启动 `/health`：`tools: 87`、`managed: true` |
+| **源码 vs 已装包差集** | **与 `dev` `3f3ad29` 同树出包，无已知差集** | 此后若再改产品源码而未重装，以 `install_app.sh build` 时刻为准 |
 | **工作区本地非提交目录/文件（勿删勿提交）** | `reverse-engineering/`（~252 MB）、`.zcode-site.json`、`website/tutorial/*` | 属于用户本地保留或其它并行通道产出，严禁纳入 `git commit` 或覆盖清理 |
 
 ## 2. 新 Agent 接手标准动作（3 步）
@@ -36,6 +36,6 @@
 - [x] **内置可选 REA 逆向取证模块落地、真窗口闭环验收、合入 `dev` 与正式包覆盖安装（2026-12-06）**：详见 [归档日志](../archive/sessions/session_log_2026-12-06_内置可选REA逆向取证模块落地与合入dev.md) 与 [ADR-006](../decisions/ADR-006_optional-rea-mcp-module.md)；已完成 `install_app.sh build/install/verify`（`ab70e1d0…`）与正式包启动 `/health` 冒烟，并同步远端 `origin/dev` 与 `origin/main` 发布快照。
 - [x] **调研前置行为（Research-before-Action）双层驱动落地、Live 回放验证与 v1.2.0 发布安装（2026-12-06）**：设计文档 [agent-research-before-action.md](../architecture/agent-research-before-action.md) 已转 `active`，新增 [ADR-005](../decisions/ADR-005_research-before-action-and-tail-isolation.md) 与 [eval_research_before_action.py](../../product/tools/eval_research_before_action.py)（GLM 8/8、DeepSeek 7/8，反向门控 6/6、硬护栏 4/4）；并完成关于弹窗版本号自动同步 `1.2.0`、开发者 `luobinger`、会员 `Ultra` 修正；`OpenLumind.app` `v1.2.0`（`f658e624…`）已重打包覆盖安装并通过启动 `/health` 冒烟。
 - [x] `test_flow` 第 1–5 阶段与 `workflow` 第 1–6 阶段已落地，并随 `31d46a95…` 覆盖安装。`suggest_skills` 为 `ok`；`teach` 按 [12 号文档](../development/12_工具逐个调用结果与test_flow_workflow搭建方案.md) 明确不做，仍是 `map-empty`。
-- [x] **覆盖安装已完成**（2026-12-07 11:33）：`install` + `verify` + 启动 `/health`。回滚点 `OpenLumind.app.bak-20261207-113324`。
+- [x] **覆盖安装已完成**（2026-12-07 14:54）：自 `dev` `3f3ad29` `build` + `install` + `verify` + `/health`（`2b3e54a8…`）。回滚点 `OpenLumind.app.bak-20261207-145413`。
 - [ ] 真窗口人工交互抽检（点击真实对话内公网链接在右侧子 `WKWebView` 内打开 + `⌘+Click` 跳系统默认 Chrome）。
 - [ ] 全仓存量公开函数文档覆盖率提升（`doc_coverage_baseline.md` 当前基线 58.9%，随后续改到对应模块时按 DocAgent 流水线逐步提升）。
