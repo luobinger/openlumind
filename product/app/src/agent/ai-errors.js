@@ -60,7 +60,12 @@ export function _aiFailureKind(msg, status = 0) {
   // 它自己都在说「请稍后重试」，却因为外面套着 invalid_request_error 被两边同时判成
   // 「请求写错了」：网关不换线路（`upstream rejected the request body; not failing over`），
   // 客户端也不重试。一个本该几秒后就好的容量问题，变成了用户面前的死路。
-  if (code === 400 && /暂无可用|没有可用|no available channel|请稍后重试|try again later/i.test(String(msg || ""))) {
+  const rawMsg = String(msg || "");
+  if (
+    code === 400
+    && !/没有可用的?密钥|未配置\s*api\s*密钥|api\s*key|模型配置不存在|名称重复|协议与模型配置不一致/i.test(rawMsg)
+    && /暂无可用|没有可用|no available channel|请稍后重试|try again later/i.test(rawMsg)
+  ) {
     return "transient";
   }
   switch (code) {

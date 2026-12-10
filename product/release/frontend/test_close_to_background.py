@@ -15,13 +15,17 @@ REOPEN_ARM = 'tauri::RunEvent::Reopen'
 
 
 def check_shell(source: str) -> None:
-    """Rust 壳必须真的拦住主窗口关闭并接住 Dock 重开，不能只在注释里写。"""
+    """Rust 壳必须真的拦住主窗口关闭（全屏安全退出后隐藏）并接住 Dock 重开，不能只在注释里写。"""
     code = re.sub(r'/\*.*?\*/|//[^\n]*', '', source, flags=re.S)
     if (CLOSE_ARM not in code or 'api.prevent_close()' not in code
+            or 'hide_main_window_safely(window)' not in code
+            or 'fn hide_main_window(' not in code
+            or 'set_fullscreen(false)' not in code
             or 'window.hide()' not in code):
-        raise ValueError('main window close must prevent destroy and hide')
-    if REOPEN_ARM not in code or 'get_webview_window("main")' not in code:
-        raise ValueError('dock reopen must bring the main window back')
+        raise ValueError('main window close must prevent destroy and safely hide')
+    if (REOPEN_ARM not in code or 'get_webview_window("main")' not in code
+            or 'MAIN_HIDE.cancel()' not in code):
+        raise ValueError('dock reopen must cancel pending hide and bring the main window back')
 
 
 def check_capabilities(source: str) -> None:
@@ -44,8 +48,13 @@ class CloseToBackgroundTests(unittest.TestCase):
         # 副窗口关掉要销毁，Destroyed 分支才收得掉它拉起的 MCP 子进程；
         # Windows/Linux 没有托盘，隐藏后也没有入口能回来。两者都靠这个 destroy 分支。
         self.assertEqual(out.count('_0x459792[_0x3a07e1(0x104a)]()'), 1)
+        self.assertIn("window.__TAURI_INTERNALS__.invoke('hide_main_window')", out)
+        self.assertNotIn("_0x459792['hide']()", out)
         self.assertEqual(patch(out), out)
-        broken = out.replace(":_0x459792['hide']()", ":_0x459792[_0x3a07e1(0x104a)]()")
+        broken = out.replace(
+            ":window.__TAURI_INTERNALS__.invoke('hide_main_window')",
+            ":_0x459792[_0x3a07e1(0x104a)]()",
+        )
         with self.assertRaises(ValueError):
             patch(broken)
         with self.assertRaises(ValueError):
@@ -68,8 +77,12 @@ class CloseToBackgroundTests(unittest.TestCase):
         check_shell(source)
         with self.assertRaisesRegex(ValueError, 'close'):
             check_shell(source.replace(CLOSE_ARM, 'tauri::WindowEvent::Destroyed'))
+        with self.assertRaisesRegex(ValueError, 'close'):
+            check_shell(source.replace('set_fullscreen(false)', 'set_fullscreen(true)'))
         with self.assertRaisesRegex(ValueError, 'reopen'):
             check_shell(source.replace(REOPEN_ARM, 'tauri::RunEvent::ExitRequested'))
+        with self.assertRaisesRegex(ValueError, 'reopen'):
+            check_shell(source.replace('MAIN_HIDE.cancel()', ''))
 
     def test_window_hide_capability_guard(self):
         """hide 的 ACL 项一掉，关闭时前端就会弹 ACL 错误；变异必须让它红。"""

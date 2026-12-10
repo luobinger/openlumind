@@ -30,7 +30,7 @@
     function safe(it) {
       var out = { id: idOf(it), name: it.name, group: it.group || '自定义模型',
         baseUrl: LOCAL, apiKey: storedToken, protocol: it.protocol || 'openai' };
-      ['upstreamBase', 'upstreamModel', 'reportedContext', 'context', 'price', 'hasUpstream', 'hasUpstreamKey'].forEach(function (k) {
+      ['upstreamBase', 'upstreamModel', 'reportedContext', 'context', 'price', 'proxy', 'hasUpstream', 'hasUpstreamKey'].forEach(function (k) {
         if (it[k] !== undefined && it[k] !== null) out[k] = it[k];
       });
       return out;
@@ -85,12 +85,24 @@
       var server = await request('/api/custom-models');
       var byId = {};
       (server.items || []).forEach(function (it) { byId[it.id] = it; });
+      var batchKeyByBase = {};
+      for (var pre of items) {
+        if (!pre || typeof pre.name !== 'string' || !pre.name.trim() || !pre.id) continue;
+        var preCur = byId[idOf(pre)];
+        var preRemote = !local(pre.baseUrl);
+        var preBase = String(preRemote ? pre.baseUrl : (pre.upstreamBase || (preCur && preCur.upstreamBase) || '')).trim().replace(/\/+$/, '');
+        var preKey = pre.upstreamKey || pre.apiKey;
+        if (preBase && preKey && preKey !== TOKEN && preKey !== storedToken && preKey !== previousToken && preKey !== savedKey) {
+          batchKeyByBase[preBase] = preKey;
+        }
+      }
       var saved = [], keep = [];
       for (var it of items) {
         if (!it || typeof it.name !== 'string' || !it.name.trim() || !it.id) continue;
         var id = idOf(it), cur = byId[id];
         var remote = !local(it.baseUrl);
         var upstreamBase = remote ? it.baseUrl : (it.upstreamBase || (cur && cur.upstreamBase));
+        var normBase = String(upstreamBase || '').trim().replace(/\/+$/, '');
         var payload = { id: id, name: it.name, group: it.group || '自定义模型',
           baseUrl: LOCAL, protocol: it.protocol || 'openai' };
         if (upstreamBase) payload.upstreamBase = upstreamBase;
@@ -100,11 +112,15 @@
           if (it[k] !== undefined && it[k] !== null) payload[k] = it[k];
           else if (cur && cur[k] !== undefined && cur[k] !== null) payload[k] = null;
         });
+        var rawProxy = it.proxy !== undefined && it.proxy !== null ? String(it.proxy).trim() : '';
+        if (rawProxy) payload.proxy = rawProxy;
+        else if (cur && cur.proxy) payload.proxy = null;
         var key = it.upstreamKey || it.apiKey;
         if (key && key !== TOKEN && key !== storedToken && key !== previousToken && key !== savedKey) payload.upstreamKey = key;
+        else if (it.clearUpstreamKey !== true && normBase && batchKeyByBase[normBase]) payload.upstreamKey = batchKeyByBase[normBase];
         if (it.clearUpstreamKey === true) payload.clearUpstreamKey = true;
         var changed = !cur || payload.upstreamKey || payload.clearUpstreamKey ||
-          ['name', 'group', 'protocol', 'upstreamBase', 'upstreamModel', 'reportedContext', 'context', 'price'].some(function (k) {
+          ['name', 'group', 'protocol', 'upstreamBase', 'upstreamModel', 'reportedContext', 'context', 'price', 'proxy'].some(function (k) {
             return Object.prototype.hasOwnProperty.call(payload, k) && !sameValue(payload[k], cur[k]);
           });
         if (changed) cur = (await request('/api/custom-models', { method: 'POST', body: JSON.stringify(payload) })).model;
@@ -133,8 +149,11 @@
           var raw = confirmed.find(function (entry) { return entry && entry.id === it.id; });
           var upstreamBase = it.upstreamBase || (raw && raw.upstreamBase);
           var hasKey = it.hasUpstreamKey !== undefined ? it.hasUpstreamKey : (raw && raw.hasUpstreamKey);
-          return Object.assign({}, it, { baseUrl: upstreamBase || it.baseUrl,
+          var proxy = it.proxy !== undefined && it.proxy !== '' ? it.proxy : (raw && raw.proxy);
+          var out = Object.assign({}, it, { baseUrl: upstreamBase || it.baseUrl,
             apiKey: hasKey ? savedKey : '' });
+          if (proxy) out.proxy = proxy;
+          return out;
         });
       },
       config: function (config, model) {
@@ -153,7 +172,8 @@
           selfGateway = u.protocol === l.protocol && host(u) === host(l) && u.port === l.port;
         } catch (e) { selfGateway = false; }
         var cfg = Object.assign({}, config, { baseUrl: LOCAL, apiKey: TOKEN,
-          model: model.id, customModelId: model.id, protocol: model.protocol || 'openai',
+          model: model.id, customModelId: model.id, openlumindModelId: model.id,
+          protocol: model.protocol || 'openai',
           viaGateway: false, byoBase: undefined, byoKey: undefined, proxy: undefined });
         if (selfGateway) delete cfg.customModelId;
         return cfg;

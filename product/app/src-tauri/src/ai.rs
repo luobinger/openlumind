@@ -203,6 +203,13 @@ pub struct AiConfig {
     pub base_url: String,
     pub api_key: String,
     pub model: String,
+    /// 自定义模型唯一 ID（如 `custom:xxx`），供本机网关按 ID 精确路由，避免同名模型在不同中转站/协议下触发 400 名称重复。
+    #[serde(default)]
+    pub custom_model_id: Option<String>,
+    /// 自网关自定义条目专用模型 ID：当 `ol_model_store.config()` 为保持 L0 判定而摘除 `customModelId` 时，
+    /// 仍通过本字段向本机网关透传精确模型 ID；仅在目标是本机网关时转为 `x-openlumind-model-id`。
+    #[serde(default)]
+    pub openlumind_model_id: Option<String>,
     /// 自定义模型的**上游线协议**：`openai` / `anthropic` / `xai_responses`。
     ///
     /// 缺省（存量的自定义模型记录里没有这个字段）和任何未知值一律落 OpenAI 兼容，
@@ -914,6 +921,24 @@ fn chat_completions_url(base_url: &str) -> Result<String, String> {
 /// returned untouched so the request is byte-for-byte identical to before.
 fn with_ide_headers(rb: reqwest::RequestBuilder, config: &AiConfig) -> reqwest::RequestBuilder {
     let mut rb = rb;
+    // 仅在目标为本机网关时透传 x-openlumind-model-id，绝不泄漏给外部上游。
+    // 优先使用 openlumind_model_id（自网关条目为保持 L0 判定摘除 customModelId 后仍保留），其次回退 custom_model_id。
+    if is_our_gateway(&config.base_url) {
+        if let Some(model_id) = config
+            .openlumind_model_id
+            .as_deref()
+            .or(config.custom_model_id.as_deref())
+            .map(str::trim)
+            .filter(|v| {
+                !v.is_empty()
+                    && v.len() <= 128
+                    && v.bytes()
+                        .all(|b| b.is_ascii_graphic() && !matches!(b, b'\r' | b'\n'))
+            })
+        {
+            rb = rb.header("x-openlumind-model-id", model_id);
+        }
+    }
     // 自带上游：原样转成三个头。合法性由网关判（见 AiConfig::byo_base 的说明）。
     // 密钥只在这一跳的头里出现，不落日志、不落盘。
     if let Some(base) = config.byo_base.as_deref().filter(|v| !v.trim().is_empty()) {
@@ -1660,6 +1685,8 @@ mod ide_header_tests {
             base_url: "https://example.invalid/v1".into(),
             api_key: "test".into(),
             model: "test-model".into(),
+            custom_model_id: None,
+            openlumind_model_id: None,
             max_tokens: None,
             temperature: None,
             protocol: None,
@@ -1749,6 +1776,57 @@ mod ide_header_tests {
             .build()
             .unwrap();
         assert!(!bad_req.headers().contains_key("x-ide-loadable"));
+    }
+
+    #[test]
+    fn relays_openlumind_model_id_only_to_our_gateway() {
+        // 本机网关：优先 openlumindModelId，其次回退 customModelId，支持同名模型按唯一 ID 精确路由。
+        let gw_custom: AiConfig = serde_json::from_value(serde_json::json!({
+            "baseUrl": "http://127.0.0.1:8787",
+            "apiKey": "local-token",
+            "model": "gpt-5",
+            "customModelId": "custom:relay-a-gpt5"
+        }))
+        .unwrap();
+        let req1 = with_ide_headers(reqwest::Client::new().post("http://127.0.0.1:8787/v1/chat/completions"), &gw_custom)
+            .build()
+            .unwrap();
+        assert_eq!(req1.headers()["x-openlumind-model-id"], "custom:relay-a-gpt5");
+
+        // 自网关条目摘除 customModelId 保 L0 时，仍通过 openlumindModelId 透传。
+        let gw_self: AiConfig = serde_json::from_value(serde_json::json!({
+            "baseUrl": "http://127.0.0.1:8787/v1",
+            "apiKey": "local-token",
+            "model": "gpt-5",
+            "openlumindModelId": "custom:self-gw-1"
+        }))
+        .unwrap();
+        let req2 = with_ide_headers(reqwest::Client::new().post("http://127.0.0.1:8787/v1/chat/completions"), &gw_self)
+            .build()
+            .unwrap();
+        assert_eq!(req2.headers()["x-openlumind-model-id"], "custom:self-gw-1");
+
+        // 外部第三方上游：绝不泄漏 x-openlumind-model-id。
+        let external: AiConfig = serde_json::from_value(serde_json::json!({
+            "baseUrl": "https://api.openai.com/v1",
+            "apiKey": "sk-test",
+            "model": "gpt-5",
+            "customModelId": "custom:relay-a-gpt5",
+            "openlumindModelId": "custom:relay-a-gpt5"
+        }))
+        .unwrap();
+        let req3 = with_ide_headers(reqwest::Client::new().post("https://api.openai.com/v1/chat/completions"), &external)
+            .build()
+            .unwrap();
+        assert!(!req3.headers().contains_key("x-openlumind-model-id"));
+
+        // 含换行/空白的非法 ID 被拒绝。
+        let mut bad = gw_custom;
+        bad.custom_model_id = Some("custom:bad\r\nx-evil:1".into());
+        let req4 = with_ide_headers(reqwest::Client::new().post("http://127.0.0.1:8787/v1/chat/completions"), &bad)
+            .build()
+            .unwrap();
+        assert!(!req4.headers().contains_key("x-openlumind-model-id"));
     }
 
     #[test]
@@ -2081,6 +2159,8 @@ mod stream_timeout_tests {
             base_url: "https://example.invalid/v1".into(),
             api_key: "test".into(),
             model: "test-model".into(),
+            custom_model_id: None,
+            openlumind_model_id: None,
             max_tokens: None,
             temperature: None,
             protocol: None,

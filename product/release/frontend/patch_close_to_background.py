@@ -28,10 +28,12 @@ from pathlib import Path
 
 # 关闭回调的收尾。前面的 destroy() 分支会保留在 PATCHED 里，所以锚点必须带上
 # 回调自己的 `});`，否则补丁会把自己的输出再当成一次未打补丁的输入。
+# 主窗口隐藏走 Rust 自定义命令 `hide_main_window`，避免 macOS 原生全屏下前端直接
+# 调 `window.hide()` 抢先 `orderOut:` 把用户留在纯黑 Fullscreen Space 中。
 ANCHOR = "await _0x459792[_0x3a07e1(0x104a)]();});"
 PATCHED = (
     "await (CH||!/Mac/.test(navigator.platform||'')"
-    "?_0x459792[_0x3a07e1(0x104a)]():_0x459792['hide']());});"
+    "?_0x459792[_0x3a07e1(0x104a)]():window.__TAURI_INTERNALS__.invoke('hide_main_window'));});"
 )
 
 

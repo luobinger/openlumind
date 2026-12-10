@@ -51,8 +51,8 @@ function setup(key, upstream = null, overrides = {}) {
 }
 
 test('占位符不进上游 Authorization，改走网关 /v1/models 且请求头为纯 ASCII', async () => {
-  const { calls, client, wire, targetForm, wired } = setup(form.apiKey);
-  assert.equal(wired, client, 'createClient 必须返回原始 client');
+  const { calls, wire, targetForm, wired } = setup(form.apiKey);
+  assert.equal(typeof wired, 'function', 'createClient 必须返回可调用的 client 函数');
   const result = await wire.discover(wired, targetForm);
   assert.deepEqual(result.models, ['workbuddy/deepseek-v4.1-flash']);
   assert.equal(result.error, '');
@@ -145,4 +145,63 @@ test('relay-fetch 与 /v1/models 均提取上游上下文窗口并忽略非法�
   const savedResult = await savedWire.discover(savedClient, form);
   assert.equal(savedResult.error, '');
   assert.deepEqual(savedResult.contexts, relayResult.contexts);
+});
+
+test('本地无密钥 HTTP 服务与带 HTTP 代理的模型拉取及测试调用均走本机网关', async () => {
+  // 1. 本地无密钥 HTTP 服务（Ollama / llama.cpp）：不传 x-ide-byo-key，拉取走 /v1/models，测试调用走 /v1/chat/completions
+  const localCalls = [];
+  const localWire = wireModelDiscovery(
+    () => () => { throw new Error('legacy direct client should not be used for managed POST probe'); },
+    () => ({ models: ['legacy'], error: '' }),
+    runtime,
+    (url, init) => {
+      new Headers(init.headers);
+      localCalls.push({ url, init });
+      if (new URL(url).pathname === '/v1/models') {
+        return Promise.resolve({ ok: true, status: 200, json: async () => ({ object: 'list', data: [{ id: 'qwen4-35b' }] }) });
+      }
+      return Promise.resolve({ ok: true, status: 200, text: async () => '{"choices":[{"message":{"content":"ok"}}]}' });
+    },
+  );
+  const localForm = { baseUrl: 'http://127.0.0.1:11434/v1', apiKey: '', protocol: 'openai' };
+  const localClient = localWire.createClient(localForm, { viaGateway: () => false });
+  const localDisc = await localWire.discover(localClient, localForm);
+  assert.deepEqual(localDisc.models, ['qwen4-35b']);
+  assert.equal(localCalls[0].init.headers['x-ide-byo-base'], 'http://127.0.0.1:11434/v1');
+  assert.equal(localCalls[0].init.headers['x-ide-byo-key'], undefined);
+
+  const probeResp = await localClient('POST', 'http://127.0.0.1:11434/v1/chat/completions', {}, JSON.stringify({ model: 'qwen4-35b', messages: [] }));
+  assert.equal(probeResp.status, 200);
+  assert.equal(new URL(localCalls[1].url).pathname, '/v1/chat/completions');
+  assert.equal(localCalls[1].init.headers['x-ide-byo-base'], 'http://127.0.0.1:11434/v1');
+  assert.equal(localCalls[1].init.headers['x-ide-byo-key'], undefined);
+  assert.equal(localCalls[1].init.headers['x-ide-byo-model'], 'qwen4-35b');
+
+  // 2. 配置了 HTTP 代理 + 占位符密钥：拉取与测试调用都携带 x-ide-byo-proxy 且用 **** 触发网关查库
+  const proxyCalls = [];
+  const proxyWire = wireModelDiscovery(
+    () => () => {},
+    () => ({ models: [], error: '' }),
+    runtime,
+    (url, init) => {
+      new Headers(init.headers);
+      proxyCalls.push({ url, init });
+      if (new URL(url).pathname === '/v1/models') {
+        return Promise.resolve({ ok: true, status: 200, json: async () => ({ object: 'list', data: [{ id: 'claude-4.5' }] }) });
+      }
+      return Promise.resolve({ ok: true, status: 200, text: async () => '{"id":"msg_1"}' });
+    },
+  );
+  const proxyForm = { baseUrl: 'https://api.anthropic.com/v1', apiKey: form.apiKey, protocol: 'anthropic', proxy: '127.0.0.1:7890' };
+  const proxyClient = proxyWire.createClient(proxyForm, { viaGateway: () => false });
+  await proxyWire.discover(proxyClient, proxyForm);
+  assert.equal(proxyCalls[0].init.headers['x-ide-byo-proxy'], '127.0.0.1:7890');
+  assert.equal(proxyCalls[0].init.headers['x-ide-byo-key'], '****');
+
+  const antProbe = await proxyClient('POST', 'https://api.anthropic.com/v1/messages', {}, JSON.stringify({ model: 'claude-4.5', messages: [] }));
+  assert.equal(antProbe.status, 200);
+  assert.equal(new URL(proxyCalls[1].url).pathname, '/v1/messages');
+  assert.equal(proxyCalls[1].init.headers['x-ide-byo-proxy'], '127.0.0.1:7890');
+  assert.equal(proxyCalls[1].init.headers['x-ide-byo-key'], '****');
+  assert.equal(proxyCalls[1].init.headers['x-ide-byo-proto'], 'anthropic');
 });

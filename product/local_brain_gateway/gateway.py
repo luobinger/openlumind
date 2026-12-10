@@ -90,8 +90,114 @@ def _alias_loopback(base: str) -> str:
     return base
 
 
+def _is_loopback_base(base: str) -> bool:
+    """本机回环地址绝不套用 HTTP 代理，避免代理把本地 Ollama/llama.cpp 转发成死循环或 502。"""
+    try:
+        parts = urlsplit(str(base or "").strip())
+    except ValueError:
+        return False
+    host = (parts.hostname or "").strip().lower().rstrip(".")
+    if not host:
+        return False
+    if HOST_ALIAS and host == HOST_ALIAS.strip().lower().rstrip("."):
+        return True
+    return model_registry._is_loopback_host(host)
+
+
+def _probe_proxy(base: str, byo_proxy: str) -> str:
+    """BYO 探测与测试调用优先取 x-ide-byo-proxy，未传时按同 upstreamBase 回查注册表已保存代理。"""
+    raw = (byo_proxy or "").strip()
+    if raw:
+        return model_registry.validate_proxy_url(raw)
+    norm_base = str(base or "").strip().rstrip("/")
+    if not norm_base:
+        return ""
+    try:
+        for item in model_registry.list_models().get("items") or []:
+            if (item.get("upstreamBase") or "").rstrip("/") == norm_base and item.get("proxy"):
+                return model_registry.validate_proxy_url(item["proxy"])
+    except Exception:
+        pass
+    return ""
+
+
+def _make_upstream_client(base: str, *, proxy: str = "", timeout=_UPSTREAM_TIMEOUT) -> httpx.AsyncClient:
+    """构造发往上游的 httpx.AsyncClient：回环直连禁代理；显式模型代理优先；未配代理时尊重 GATEWAY_TRUST_ENV。"""
+    if _is_loopback_base(base):
+        return httpx.AsyncClient(timeout=timeout, follow_redirects=False, trust_env=False)
+    valid_proxy = model_registry.validate_proxy_url(proxy) if proxy else ""
+    if valid_proxy:
+        return httpx.AsyncClient(timeout=timeout, follow_redirects=False, trust_env=False, proxy=valid_proxy)
+    return httpx.AsyncClient(
+        timeout=timeout,
+        follow_redirects=False,
+        trust_env=os.environ.get("GATEWAY_TRUST_ENV", "0") != "0",
+    )
+
+
+def _require_key_or_local(base: str, key: str, label: str) -> None:
+    """公网模型必须有非空密钥；本机回环与内网私网服务允许无密钥直连。
+
+    注意报错措辞不要使用「没有可用」——冻结主 bundle 的 400 容量重试正则匹配「没有可用」，
+    会把缺密钥配置硬错误误判为临时容量故障而触发 6 次无意义重连。
+    """
+    if not key and not model_registry.is_private_or_loopback_base(base):
+        raise HTTPException(400, f"模型「{label}」未配置 API 密钥：请先在「模型」设置中填写 API Key")
+
+
+def _build_upstream_headers(wire, key: str) -> dict:
+    """按协议构造上游鉴权头；无密钥本地服务不附带 Authorization/x-api-key，避免 httpx Illegal header value。"""
+    if wire == P.ANTHROPIC:
+        auth = {"Content-Type": "application/json", "anthropic-version": "2023-06-01"}
+        if key:
+            for k, v in P.extra_auth_headers(wire, key):
+                auth[k] = v
+        return auth
+    auth = {"Content-Type": "application/json"}
+    if key:
+        auth["Authorization"] = f"Bearer {key}"
+    return auth
+
+
+def _resolve_route_proxy(model_name, headers, base: str = "") -> str:
+    """解析本次请求对应的模型级或 BYO 代理（与 _resolve_route 解耦，保持 _resolve_route 4 元组与 mock 兼容）。"""
+    byo_base = (headers.get("x-ide-byo-base") or "").strip()
+    if byo_base:
+        try:
+            validated_byo = _validate_byo_base(byo_base, strip_models_suffix=True)
+        except ValueError:
+            validated_byo = ""
+        if validated_byo and not model_registry.is_gateway_url(validated_byo):
+            try:
+                return _probe_proxy(validated_byo, headers.get("x-ide-byo-proxy") or "")
+            except ValueError as e:
+                raise HTTPException(400, str(e)) from None
+    entry = None
+    if runtime.MANAGED:
+        selector = str(headers.get("x-openlumind-model-id") or model_name)
+        items = model_registry.list_models()["items"]
+        matches = (
+            [item for item in items if item.get("id") == selector]
+            if selector.startswith("custom:")
+            else [item for item in items if item.get("name") == selector]
+        )
+        if len(matches) == 1:
+            entry = matches[0]
+    else:
+        entry = model_registry.find_by_name(model_name) or model_registry.active_model()
+    raw_proxy = (entry.get("proxy") or "") if isinstance(entry, dict) else ""
+    if not raw_proxy and headers.get("x-ide-byo-proxy"):
+        raw_proxy = headers.get("x-ide-byo-proxy") or ""
+    if not raw_proxy:
+        return ""
+    try:
+        return model_registry.validate_proxy_url(raw_proxy)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from None
+
+
 def _resolve_route(model_name, headers):
-    """Full upstream route for one request: (wire, base, key).
+    """Full upstream route for one request: (wire, base, key, upstream_model).
 
     Priority: client BYO headers (https relays via gateway relay) > registry
     entry matching the displayed model name > registry active entry > env.
@@ -108,9 +214,9 @@ def _resolve_route(model_name, headers):
             raise HTTPException(400, str(e)) from None
         if base and not model_registry.is_gateway_url(base):
             key = _probe_key(base, headers.get("x-ide-byo-key") or "")
-            if key:
+            if key or model_registry.is_private_or_loopback_base(base):
                 proto = headers.get("x-ide-byo-proto") or "openai"
-                return (P.wire_of(proto), base, key,
+                return (P.wire_of(proto), _alias_loopback(base), key,
                         headers.get("x-ide-byo-model") or model_name)
     if runtime.MANAGED:
         selector = str(headers.get("x-openlumind-model-id") or model_name)
@@ -141,6 +247,12 @@ def _resolve_route(model_name, headers):
     except Exception:
         raise HTTPException(503, "无法读取模型密钥，请重新设置模型密钥") from None
     return wire, base, key, upstream_model
+
+
+def _resolve_route_full(model_name, headers):
+    wire, base, key, upstream_model = _resolve_route(model_name, headers)
+    proxy = _resolve_route_proxy(model_name, headers, base)
+    return wire, base, key, upstream_model, proxy
 
 @app.api_route("/health", methods=["GET", "HEAD"])
 def health(challenge: str = ""):
@@ -242,19 +354,26 @@ async def _relay_model_list(request: Request):
         # 地址填的就是网关本身：再问一次就是自己转发给自己，直接回本地清单。
         return None
     key = _probe_key(base, headers.get("x-ide-byo-key") or "")
-    if not key:
-        return JSONResponse({"error": "这个地址没有可用密钥，请先在「接口」里填写"}, status_code=400)
-    targets = [base + "/models"]
-    if not urlsplit(base).path.rstrip("/").endswith("/v1"):
-        targets.append(base + "/v1/models")
+    if not key and not model_registry.is_private_or_loopback_base(base):
+        return JSONResponse({"error": "这个地址未配置 API 密钥，请先在「接口」里填写"}, status_code=400)
+    try:
+        proxy = _probe_proxy(base, headers.get("x-ide-byo-proxy") or "")
+    except ValueError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    target_base = _alias_loopback(base)
+    targets = [target_base + "/models"]
+    if not urlsplit(target_base).path.rstrip("/").endswith("/v1"):
+        targets.append(target_base + "/v1/models")
+    req_headers = {"Accept": "application/json"}
+    if key:
+        req_headers["Authorization"] = f"Bearer {key}"
     status_code = 0
     media_type = "application/json"
     raw_bytes = b""
     try:
-        async with httpx.AsyncClient(timeout=20, follow_redirects=False,
-                                     trust_env=os.environ.get("GATEWAY_TRUST_ENV", "0") != "0") as client:
+        async with _make_upstream_client(target_base, proxy=proxy, timeout=20) as client:
             for idx, url in enumerate(targets):
-                async with client.stream("GET", url, headers={"Authorization": f"Bearer {key}", "Accept": "application/json"}) as r:
+                async with client.stream("GET", url, headers=req_headers) as r:
                     status_code = r.status_code
                     media_type = r.headers.get("content-type") or "application/json"
                     if status_code == 404 and idx + 1 < len(targets):
@@ -291,10 +410,11 @@ async def relay_model_discovery(request: Request):
         spec = await request.json()
         validate_json_schema(
             spec,
-            allowed_keys={"method", "base_url", "url", "headers", "body", "timeout_secs"},
+            allowed_keys={"method", "base_url", "url", "headers", "body", "timeout_secs", "proxy"},
             required_keys=("method", "base_url", "url"),
             reject_unknown=True,
         )
+        proxy = model_registry.validate_proxy_url(spec.get("proxy")) if spec.get("proxy") else ""
         if "timeout_secs" in spec and spec["timeout_secs"] is not None:
             ts = spec["timeout_secs"]
             if isinstance(ts, bool) or not isinstance(ts, (int, float)) or ts <= 0 or ts > 60:
@@ -324,8 +444,7 @@ async def relay_model_discovery(request: Request):
     except (KeyError, TypeError, ValueError, httpx.InvalidURL):
         return {'status': 0, 'error': '模型列表请求或对接地址无效'}
     try:
-        async with httpx.AsyncClient(timeout=20, follow_redirects=False,
-                                     trust_env=os.environ.get('GATEWAY_TRUST_ENV', '0') != '0') as client:
+        async with _make_upstream_client(root, proxy=proxy, timeout=20) as client:
             async with client.stream('GET', target, headers=headers) as upstream:
                 if not upstream.is_success:
                     return {'status': upstream.status_code, 'body': ''}
@@ -527,26 +646,20 @@ async def chat(request: Request):
     requested = str(h.get("x-ide-byo-model") or body.get("model") or UPSTREAM_MODEL)
     if not runtime.MANAGED and requested.startswith("custom:"):
         requested = model_registry.active_model().get("name") or UPSTREAM_MODEL
-    wire, base, key, upstream_model = _resolve_route(requested, h)
+    wire, base, key, upstream_model, proxy = _resolve_route_full(requested, h)
     body["model"] = upstream_model
     if wire != P.OPENAI:
         # Request side: OpenAI shape from brain.prepare → upstream wire. Response
         # side decodes back below. This is what makes an anthropic/xai registry
         # entry speak its real protocol instead of 404ing /chat/completions.
         body = P.translate_request(wire, body)
-    # 空密钥不能让 httpx 去拼 header：它抛 LocalProtocolError("Illegal header value
-    # b'Bearer '")，FastAPI 把未捕获异常变成 500 Internal Server Error，用户看到的是
-    # 一句跟原因毫无关系的话。这里直接说清是哪个模型没配密钥。
-    if not key:
-        raise HTTPException(400, f"模型「{requested}」没有可用的密钥：先在「模型」里给它填一个 API Key")
+    # 公网模型空密钥直接 400（避免 httpx 抛 Illegal header value b'Bearer ' 变 500）；
+    # 本机回环/内网私网服务放行无密钥且不附带 Authorization / x-api-key 头。
+    _require_key_or_local(base, key, requested)
     url = P.endpoint_url(wire, base)
-    auth = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
-    if wire == P.ANTHROPIC:
-        auth = {"Content-Type": "application/json"}
-        for k, v in P.extra_auth_headers(wire, key):
-            auth[k] = v
+    auth = _build_upstream_headers(wire, key)
     stream = bool(body.get("stream"))
-    client = httpx.AsyncClient(timeout=_UPSTREAM_TIMEOUT, follow_redirects=False, trust_env=os.environ.get('GATEWAY_TRUST_ENV','0')!='0')
+    client = _make_upstream_client(base, proxy=proxy, timeout=_UPSTREAM_TIMEOUT)
     req = client.build_request("POST", url, json=body, headers=auth)
     if not stream:
         try:
@@ -630,18 +743,21 @@ async def responses(request: Request):
     except ValueError as e:
         raise HTTPException(413, str(e)) from None
     if runtime.MANAGED:
-        wire, base, key, model = _resolve_route(str(body.get("model") or ""), h)
+        wire, base, key, model, proxy = _resolve_route_full(str(body.get("model") or ""), h)
         body["model"] = model
         expected = P.XAI if request.url.path.endswith("/responses") else P.ANTHROPIC
         if wire != expected:
             raise HTTPException(400, "请求协议与模型配置不一致，请检查模型协议设置")
     else:
         base, key = _upstream(h)
-    if not key:
-        raise HTTPException(400, f"模型「{body.get('model') or ''}」没有可用的密钥：先在「模型」里给它填一个 API Key")
-    client = httpx.AsyncClient(timeout=_UPSTREAM_TIMEOUT, follow_redirects=False, trust_env=os.environ.get('GATEWAY_TRUST_ENV','0')!='0')
+        try:
+            proxy = _probe_proxy(base, h.get("x-ide-byo-proxy") or "")
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from None
+    _require_key_or_local(base, key, str(body.get("model") or ""))
+    client = _make_upstream_client(base, proxy=proxy, timeout=_UPSTREAM_TIMEOUT)
     req = client.build_request("POST", P.endpoint_url(P.XAI, base), json=body,
-        headers={"Authorization": f"Bearer {key}", "Content-Type":"application/json"})
+        headers=_build_upstream_headers(P.XAI, key))
     return await _relay_native(client, req, bool(body.get("stream")))
 
 
@@ -653,18 +769,21 @@ async def messages(request: Request):
     except ValueError as e:
         raise HTTPException(413, str(e)) from None
     if runtime.MANAGED:
-        wire, base, key, model = _resolve_route(str(body.get("model") or ""), h)
+        wire, base, key, model, proxy = _resolve_route_full(str(body.get("model") or ""), h)
         body["model"] = model
         expected = P.XAI if request.url.path.endswith("/responses") else P.ANTHROPIC
         if wire != expected:
             raise HTTPException(400, "请求协议与模型配置不一致，请检查模型协议设置")
     else:
         base, key = _upstream(h)
-    if not key:
-        raise HTTPException(400, f"模型「{body.get('model') or ''}」没有可用的密钥：先在「模型」里给它填一个 API Key")
-    client = httpx.AsyncClient(timeout=_UPSTREAM_TIMEOUT, follow_redirects=False, trust_env=os.environ.get('GATEWAY_TRUST_ENV','0')!='0')
+        try:
+            proxy = _probe_proxy(base, h.get("x-ide-byo-proxy") or "")
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from None
+    _require_key_or_local(base, key, str(body.get("model") or ""))
+    client = _make_upstream_client(base, proxy=proxy, timeout=_UPSTREAM_TIMEOUT)
     req = client.build_request("POST", P.endpoint_url(P.ANTHROPIC, base), json=body,
-        headers={"x-api-key": key, "anthropic-version": "2023-06-01", "Content-Type": "application/json"})
+        headers=_build_upstream_headers(P.ANTHROPIC, key))
     return await _relay_native(client, req, bool(body.get("stream")))
 
 async def _relay_native(client, request, stream):
@@ -709,7 +828,8 @@ class _CaptureMiddleware:
     KEEP_HEADERS = ("content-type", "user-agent", "origin", "referer", "accept",
                     "x-ide-mode", "x-ide-semantic", "x-ide-semantic-profile",
                     "x-ide-tools", "x-ide-loadable", "x-ide-byo-base",
-                    "x-ide-byo-proto", "x-ide-byo-model", "x-mse")
+                    "x-ide-byo-proto", "x-ide-byo-model", "x-ide-byo-proxy",
+                    "x-openlumind-model-id", "x-mse")
     BODY_LIMIT = int(os.environ.get("OPENLUMIND_CAPTURE_BODY", "2048"))
 
     def __init__(self, app):

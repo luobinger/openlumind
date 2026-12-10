@@ -153,6 +153,63 @@ def _is_plaintext_http_allowed(hostname: str, resolved_ips: list[str]) -> bool:
     return h.endswith(".local") or "." not in h
 
 
+def is_private_or_loopback_base(base: str) -> bool:
+    """判断上游基址是否属于本机回环或内网私网地址（允许无 API Key 本地服务，如 Ollama/llama.cpp）。"""
+    cleaned = str(base or "").strip()
+    if not cleaned:
+        return False
+    try:
+        parts = urlsplit(cleaned)
+    except ValueError:
+        return False
+    if parts.scheme not in {"http", "https"} or not parts.hostname:
+        return False
+    if is_blocked_metadata_host(parts.hostname):
+        return False
+    resolved_ips = _resolve_host_ips(parts.hostname)
+    if any(is_blocked_metadata_host(ip) for ip in resolved_ips):
+        return False
+    return _is_plaintext_http_allowed(parts.hostname, resolved_ips)
+
+
+def validate_proxy_url(raw) -> str:
+    """校验并规范化模型级可选 HTTP(S) 代理地址；禁止控制字符、内嵌凭据、元数据地址与本机网关自循环。"""
+    if raw is None:
+        return ""
+    if not isinstance(raw, str):
+        raise ValueError("代理地址必须是字符串")
+    cleaned = raw.strip()
+    if not cleaned:
+        return ""
+    if any(ord(ch) < 0x20 or ord(ch) == 0x7F or ch.isspace() for ch in cleaned):
+        raise ValueError("代理地址包含非法空白或控制字符")
+    if "://" not in cleaned:
+        cleaned = "http://" + cleaned
+    try:
+        parts = urlsplit(cleaned)
+        port = parts.port
+    except ValueError:
+        raise ValueError("代理地址无效，请填写合法的 HTTP(S) 代理地址（如 http://127.0.0.1:7890）") from None
+    if parts.scheme not in {"http", "https"} or not parts.hostname or port == 0:
+        raise ValueError("代理地址必须是合法的 HTTP(S) URL（如 http://127.0.0.1:7890）")
+    if (
+        parts.username is not None
+        or parts.password is not None
+        or parts.query
+        or parts.fragment
+        or parts.path not in {"", "/"}
+    ):
+        raise ValueError("代理地址不能包含账号密码、路径、查询参数或片段")
+    if is_gateway_url(cleaned):
+        raise ValueError("代理地址不能指向本机网关")
+    if is_blocked_metadata_host(parts.hostname):
+        raise ValueError("代理地址禁止指向云元数据地址")
+    for resolved_ip in _resolve_host_ips(parts.hostname):
+        if is_blocked_metadata_host(resolved_ip):
+            raise ValueError("代理地址禁止指向云元数据地址")
+    return cleaned.rstrip("/")
+
+
 def validate_upstream_base(
     base: str,
     *,
@@ -395,6 +452,10 @@ def _update_unlocked(model: dict) -> dict:
         price = _sanitize_price(model.get("price"))
     else:
         price = old.get("price") if isinstance(old.get("price"), dict) else None
+    if "proxy" in model:
+        proxy = validate_proxy_url(model.get("proxy"))
+    else:
+        proxy = str(old.get("proxy") or "").strip()
     item = {
         "id": mid, "group": str(model.get("group") or old.get("group") or "自定义模型").strip(),
         "name": str(model.get("name") or old.get("name") or mid).strip(),
@@ -406,6 +467,8 @@ def _update_unlocked(model: dict) -> dict:
         item["context"] = user_ctx
     if price is not None:
         item["price"] = price
+    if proxy:
+        item["proxy"] = proxy
     if upstream:
         item["upstreamBase"] = upstream
     upstream_model = str(model.get("upstreamModel") or old.get("upstreamModel") or "").strip()
@@ -414,8 +477,40 @@ def _update_unlocked(model: dict) -> dict:
     return _commit_model(data, old, item, model)
 
 
+def _find_reusable_credential_ref(items: list[dict], upstream: str, group: str, *, exclude_id: str) -> str:
+    """同组编辑新增模型时，表单回显占位符不传真密钥；按同 upstreamBase（优先同 group）安全复用已有有效凭据。"""
+    norm_base = str(upstream or "").strip().rstrip("/")
+    if not norm_base:
+        return ""
+    same_group: list[str] = []
+    same_base: list[str] = []
+    for entry in items:
+        if not isinstance(entry, dict) or entry.get("id") == exclude_id:
+            continue
+        if str(entry.get("upstreamBase") or "").strip().rstrip("/") != norm_base:
+            continue
+        ref = entry.get("credentialRef")
+        if not ref or not isinstance(ref, str):
+            continue
+        if str(entry.get("group") or "").strip() == str(group or "").strip():
+            same_group.append(ref)
+        else:
+            same_base.append(ref)
+    seen: set[str] = set()
+    for ref in (*same_group, *same_base):
+        if ref in seen:
+            continue
+        seen.add(ref)
+        try:
+            if credentials.read(ref):
+                return ref
+        except Exception:
+            continue
+    return ""
+
+
 def _commit_model(data, old, item, model):
-    """先准备新凭据，再提交 JSON，最后回收旧引用；未填密钥保持原值。"""
+    """先准备新凭据，再提交 JSON，最后回收旧引用；未填密钥保持原值，同组新增安全复用，公网禁止空壳。"""
     secret = str(model.get("upstreamKey") or model.get("apiKey") or "").strip()
     if managed() and secret in {os.environ.get("OPENLUMIND_RUNTIME_TOKEN", ""), MANAGED_SESSION_PLACEHOLDER}:
         secret = ""
@@ -431,6 +526,17 @@ def _commit_model(data, old, item, model):
             item["credentialRef"] = new_ref
         elif old_ref and not clear:
             item["credentialRef"] = old_ref
+        elif not clear:
+            reusable_ref = _find_reusable_credential_ref(
+                data["items"],
+                item.get("upstreamBase") or "",
+                item.get("group") or "",
+                exclude_id=item["id"],
+            )
+            if reusable_ref:
+                item["credentialRef"] = reusable_ref
+        if not clear and not item.get("credentialRef") and not is_private_or_loopback_base(item.get("upstreamBase") or ""):
+            raise ValueError("公网模型必须填写 API 密钥，不能保存空密钥配置")
     else:
         item["apiKey"] = str(model.get("apiKey") or old.get("apiKey") or "")
         key = str(model.get("upstreamKey") or old.get("upstreamKey") or "")
