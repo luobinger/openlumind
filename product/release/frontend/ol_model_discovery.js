@@ -38,6 +38,14 @@ function isMaskedKey(key) {
   return typeof key === 'string' && /[^\x00-\x7F]/.test(key);
 }
 
+/** 校验可选 HTTP 代理字符串：仅保留单行纯 ASCII，具体 URL/自循环/元数据校验由网关兜底。 */
+function sanitizeProxy(value) {
+  if (typeof value !== 'string') return '';
+  const trimmed = value.trim();
+  if (!trimmed || /[\s\x00-\x1f\x7f]|[^\x00-\x7F]/.test(trimmed)) return '';
+  return trimmed;
+}
+
 /** 按原生 qt() 契约校验上下文窗口 token 数（1024..20M）。 */
 function parseContextTokens(value) {
   const n = Math.round(Number(value) || 0);
@@ -105,19 +113,22 @@ function parseModelEnvelope(upstream) {
 }
 
 /** 通过托管网关获取 OpenAI 兼容模型，区分网关和模型服务各自的请求结果。 */
-export async function discoverModels({ baseUrl, apiKey }, fetchRelay) {
+export async function discoverModels({ baseUrl, apiKey, proxy }, fetchRelay) {
   const base = modelBase(baseUrl);
   if (!base) return { models: [], contexts: {}, error: '请填写有效的 HTTPS 模型服务地址' };
   const headers = { Accept: 'application/json' };
   if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+  const cleanProxy = sanitizeProxy(proxy);
   const targets = [`${base}/models`];
   if (!new URL(base).pathname.endsWith('/v1')) targets.push(`${base}/v1/models`);
   try {
     for (const url of targets) {
+      const payload = { base_url: base, url, method: 'GET', headers, body: null, timeout_secs: 20 };
+      if (cleanProxy) payload.proxy = cleanProxy;
       const response = await fetchRelay(relayPath, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ base_url: base, url, method: 'GET', headers, body: null, timeout_secs: 20 }),
+        body: JSON.stringify(payload),
       });
       if (!response.ok) return { models: [], contexts: {}, error: `本地网关未能拉取模型（HTTP ${response.status}）` };
       const result = parseModelEnvelope(await response.json());
@@ -131,20 +142,26 @@ export async function discoverModels({ baseUrl, apiKey }, fetchRelay) {
   }
 }
 
-/** 占位符专用：走网关 /v1/models，网关按 x-ide-byo-base 回注册表取真 key 代发。 */
-async function discoverWithSavedKey({ baseUrl }, fetchRelay) {
+/** 托管探测专用：走网关 /v1/models，支持占位符回查真 key、本地无密钥 HTTP 服务与模型级 HTTP 代理。 */
+async function discoverWithSavedKey({ baseUrl, apiKey, proxy }, fetchRelay) {
   const base = savedKeyBase(baseUrl);
   if (!base) return { models: [], contexts: {}, error: '请填写有效的 HTTP(S) 模型服务地址' };
+  const reqHeaders = {
+    Accept: 'application/json',
+    // 网关 _probe_key 用 base 精确匹配注册表；Fetch Headers 只接受 ISO-8859-1 ByteString，
+    // 绝不能把含圆点/中文的「••••••••（已保存）」塞进请求头，传纯 ASCII 的 **** 即可触发网关查库。
+    'x-ide-byo-base': base,
+  };
+  if (isMaskedKey(apiKey)) reqHeaders['x-ide-byo-key'] = '****';
+  else if (typeof apiKey === 'string' && apiKey.trim() && /^[\x20-\x7e]+$/.test(apiKey.trim())) {
+    reqHeaders['x-ide-byo-key'] = apiKey.trim();
+  }
+  const cleanProxy = sanitizeProxy(proxy);
+  if (cleanProxy) reqHeaders['x-ide-byo-proxy'] = cleanProxy;
   try {
     const response = await fetchRelay('/v1/models', {
       method: 'GET',
-      headers: {
-        Accept: 'application/json',
-        // 网关 _probe_key 用 base 精确匹配注册表；Fetch Headers 只接受 ISO-8859-1 ByteString，
-        // 绝不能把含圆点/中文的「••••••••（已保存）」塞进请求头，传纯 ASCII 的 **** 即可触发网关查库。
-        'x-ide-byo-base': base,
-        'x-ide-byo-key': '****',
-      },
+      headers: reqHeaders,
     });
     if (response.status === 401 || response.status === 403) {
       return { models: [], contexts: {}, error: '密钥不对，或这个密钥没有列模型的权限', keyRejected: true };
@@ -161,33 +178,96 @@ async function discoverWithSavedKey({ baseUrl }, fetchRelay) {
     const extracted = extractModelsAndContexts(payload);
     const models = extracted ? extracted.models : [];
     const contexts = extracted ? extracted.contexts : {};
-    return { models, contexts, error: models.length ? '' : '这个地址没有可用的密钥，请重新填一次密钥再拉取' };
+    return { models, contexts, error: models.length ? '' : '模型服务没有返回模型，可以手填模型名' };
   } catch {
     return { models: [], contexts: {}, error: '无法读取模型列表，请检查服务地址或手填模型名' };
   }
 }
 
-/** 适配过渡窗口的模型控制器；保持本机直连、代理和其他协议原有的处理。 */
+/** 根据测试调用的协议或目标路径选择本机网关对应的推理入口。 */
+function gatewayProbePath(protocol, targetUrl) {
+  const proto = String(protocol || '').toLowerCase();
+  if (proto === 'anthropic') return '/v1/messages';
+  if (proto === 'xai' || proto === 'xai_responses') return '/v1/responses';
+  try {
+    const p = new URL(String(targetUrl || '')).pathname;
+    if (p.endsWith('/messages')) return '/v1/messages';
+    if (p.endsWith('/responses')) return '/v1/responses';
+  } catch {}
+  return '/v1/chat/completions';
+}
+
+/** 适配过渡窗口的模型控制器；统一接管托管拉取与「测试调用」（占位符/本地无密钥/HTTP代理）。 */
 export function wireModelDiscovery(createLegacyClient, legacyDiscover, runtime, fetchImpl) {
   const managedForms = new WeakMap();
   const origin = runtime?.managed ? new URL(runtime.baseUrl) : null;
   const localGateway = origin?.protocol === 'http:' && origin.hostname === '127.0.0.1' && runtime.token;
 
+  function makeGatewayTestClient(legacyClient, formSpec) {
+    return async function managedModelClient(method, url, headers, body = null, timeoutSecs) {
+      if (String(method || '').toUpperCase() !== 'POST') {
+        return legacyClient(method, url, headers, body, timeoutSecs);
+      }
+      const base = savedKeyBase(formSpec.baseUrl);
+      if (!base) return legacyClient(method, url, headers, body, timeoutSecs);
+      const reqHeaders = {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        Authorization: `Bearer ${runtime.token}`,
+        'x-openlumind-token': runtime.token,
+        'x-ide-byo-base': base,
+        'x-ide-byo-proto': formSpec.protocol || 'openai',
+      };
+      if (formSpec.masked) reqHeaders['x-ide-byo-key'] = '****';
+      else if (formSpec.apiKey && /^[\x20-\x7e]+$/.test(formSpec.apiKey)) reqHeaders['x-ide-byo-key'] = formSpec.apiKey;
+      if (formSpec.proxy) reqHeaders['x-ide-byo-proxy'] = formSpec.proxy;
+      const bodyStr = typeof body === 'string' ? body : (body == null ? '{}' : JSON.stringify(body));
+      try {
+        const parsed = JSON.parse(bodyStr);
+        if (parsed && typeof parsed.model === 'string' && parsed.model.trim() && /^[\x20-\x7e]+$/.test(parsed.model.trim())) {
+          reqHeaders['x-ide-byo-model'] = parsed.model.trim();
+        }
+      } catch {}
+      const gwUrl = new URL(gatewayProbePath(formSpec.protocol, url), origin).href;
+      const resp = await fetchImpl(gwUrl, {
+        method: 'POST',
+        redirect: 'error',
+        headers: reqHeaders,
+        body: bodyStr,
+      });
+      const text = typeof resp.text === 'function'
+        ? await resp.text()
+        : JSON.stringify(await resp.json().catch(() => ({})));
+      return { status: Number(resp.status) || 0, body: String(text || '') };
+    };
+  }
+
   return {
     createClient(form, options) {
       const client = createLegacyClient(form, options);
       const key = typeof form?.apiKey === 'string' ? form.apiKey.trim() : '';
+      const proxy = sanitizeProxy(form?.proxy);
+      const viaGw = typeof options?.viaGateway === 'function' && options.viaGateway(form);
       if (localGateway && typeof client === 'function' && !key.includes(runtime.token)) {
+        let spec = null;
         if (isMaskedKey(key) && savedKeyBase(form?.baseUrl)) {
-          // 占位符不是凭据：编辑已保存模型时真密钥只在网关 0600 库里，无论上游是
-          // http:// 本机/内网（viaGateway=false）还是 https:// 远程中转，客户端都不可能
-          // 拿着占位符直连，统一改走本机网关 /v1/models 取真 key 代发。
-          managedForms.set(client, { baseUrl: form.baseUrl, apiKey: key, masked: true });
-        } else if (form?.protocol === 'openai' && modelBase(form.baseUrl) &&
-            typeof options?.viaGateway === 'function' && options.viaGateway(form) &&
-            /^[\x20-\x7e]+$/.test(key)) {
-          // 真 key 且经服务器转发时走 relay-fetch 透明转发（该路由只接受 ASCII 请求头）。
-          managedForms.set(client, { baseUrl: form.baseUrl, apiKey: key });
+          // 占位符不是凭据：编辑已保存模型时真密钥只在网关 0600 库里，统一走网关代发。
+          spec = { baseUrl: form.baseUrl, apiKey: key, protocol: form.protocol || 'openai', proxy, masked: true, viaModels: true };
+        } else if (!key && savedKeyBase(form?.baseUrl)) {
+          // 本地/内网无密钥服务（Ollama / llama.cpp / LM Studio）：统一走本机网关探测与测试调用。
+          spec = { baseUrl: form.baseUrl, apiKey: '', protocol: form.protocol || 'openai', proxy, masked: false, viaModels: true };
+        } else if (form?.protocol === 'openai' && modelBase(form.baseUrl) && viaGw && /^[\x20-\x7e]+$/.test(key)) {
+          // 真 key 且经服务器转发时走 relay-fetch 透明转发（支持可选 proxy），测试调用走网关。
+          spec = { baseUrl: form.baseUrl, apiKey: key, protocol: form.protocol || 'openai', proxy, masked: false, viaModels: false };
+        } else if (proxy && savedKeyBase(form?.baseUrl) && /^[\x20-\x7e]*$/.test(key)) {
+          // 配置了模型级 HTTP 代理时，统一经本机网关携带 x-ide-byo-proxy 转发。
+          spec = { baseUrl: form.baseUrl, apiKey: key, protocol: form.protocol || 'openai', proxy, masked: false, viaModels: true };
+        }
+        if (spec) {
+          const wrapped = makeGatewayTestClient(client, spec);
+          managedForms.set(wrapped, spec);
+          managedForms.set(client, spec);
+          return wrapped;
         }
       }
       return client;
@@ -195,11 +275,11 @@ export function wireModelDiscovery(createLegacyClient, legacyDiscover, runtime, 
     discover(client, form) {
       const managedForm = managedForms.get(client);
       if (!managedForm) return legacyDiscover(client, form);
-      const run = managedForm.masked ? discoverWithSavedKey : discoverModels;
+      const run = (managedForm.masked || managedForm.viaModels) ? discoverWithSavedKey : discoverModels;
       return run(managedForm, (path, init) => fetchImpl(new URL(path, origin).href, {
         ...init,
         redirect: 'error',
-        headers: { ...init.headers, Authorization: `Bearer ${runtime.token}` },
+        headers: { ...init.headers, Authorization: `Bearer ${runtime.token}`, 'x-openlumind-token': runtime.token },
       }));
     },
   };

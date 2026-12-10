@@ -17,3 +17,9 @@ test("只有地址确实是本机网关的条目才摘 id；其它自定义端�
   assert.match(store, /if \(selfGateway\) delete cfg\.customModelId/);
   assert.doesNotMatch(store, /sessionStorage\.getItem\('ol\.selfGatewayModelId'\)/);
 });
+
+test("config() 始终携带 openlumindModelId 供网关精确路由，safe()/settings() 保留并回显 proxy", () => {
+  assert.match(store, /openlumindModelId:\s*model\.id/);
+  assert.match(store, /'proxy'/);
+  assert.match(store, /if \(proxy\) out\.proxy = proxy/);
+});

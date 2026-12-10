@@ -320,6 +320,83 @@ class RegistryTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     models.update_model({"id": "opus5", **bad_fields})
 
+    def test_sibling_model_reuses_group_credential_and_protects_shared_ref(self):
+        # 缺陷 1：同组编辑新增模型时，表单密钥是占位符不传 upstreamKey；
+        # 网关必须按同 upstreamBase（优先同 group）复用已有有效 credentialRef，
+        # 且更新或删除单条模型时，引用计数保护不得误删另一条仍在使用的共享凭据。
+        first = self.add(id="m1", name="gpt-5", group="我的中转", upstreamKey="sk-group-shared")
+        second = models.update_model({
+            "id": "m2",
+            "name": "claude-4.5",
+            "group": "我的中转",
+            "baseUrl": "https://relay.example/v1",
+            "apiKey": "",
+        })
+        self.assertEqual(second["credentialRef"], first["credentialRef"])
+        self.assertEqual(models.resolve_upstream_key(second), "sk-group-shared")
+
+        # 更新第一条的密钥为新值：第二条共享的旧 credentialRef 必须存活。
+        updated_first = models.update_model({"id": "m1", "upstreamKey": "sk-group-new"})
+        self.assertNotEqual(updated_first["credentialRef"], first["credentialRef"])
+        self.assertIn(first["credentialRef"], self.fake.values)
+        self.assertEqual(models.resolve_upstream_key(second), "sk-group-shared")
+        self.assertEqual(models.resolve_upstream_key(updated_first), "sk-group-new")
+
+        # 删除第一条：第二条凭据仍完好；删除第二条后 vault 彻底清空。
+        models.remove_model("custom:m1")
+        self.assertIn(first["credentialRef"], self.fake.values)
+        self.assertEqual(models.resolve_upstream_key(models.find_by_name("claude-4.5")), "sk-group-shared")
+        models.remove_model("custom:m2")
+        self.assertEqual(self.fake.values, {})
+
+    def test_reject_empty_key_for_public_model_and_allow_local_private_without_key(self):
+        # 缺陷 1+2：公网模型无密钥且无同组可复用凭据时必须拒绝落盘；
+        # 本机回环与内网私网服务（Ollama / llama.cpp / LM Studio）允许无密钥保存。
+        with self.assertRaisesRegex(ValueError, "公网模型必须填写 API 密钥"):
+            models.update_model({
+                "id": "pub-empty",
+                "name": "gpt-5-empty",
+                "baseUrl": "https://api.openai.com/v1",
+                "apiKey": "",
+            })
+        self.assertEqual(models.list_models()["items"], [])
+
+        for mid, base in (
+            ("local-ollama", "http://127.0.0.1:11434/v1"),
+            ("local-llamacpp", "http://localhost:8080/v1"),
+            ("lan-lmstudio", "http://192.168.1.50:1234/v1"),
+        ):
+            with self.subTest(base=base):
+                saved = models.update_model({"id": mid, "name": mid, "baseUrl": base, "apiKey": ""})
+                self.assertEqual(saved["upstreamBase"], base)
+                self.assertEqual(models.resolve_upstream_key(saved), "")
+                self.assertFalse(models.redact(saved)["hasUpstreamKey"])
+
+    def test_proxy_validation_persistence_and_redaction(self):
+        # 缺陷 3：合法 HTTP(S) 代理可持久化、redact 回显与清空；非法代理与网关自循环被拦截。
+        created = self.add(id="proxied", name="gpt-proxied", proxy="127.0.0.1:7890")
+        self.assertEqual(created["proxy"], "http://127.0.0.1:7890")
+        self.assertEqual(models.redact(created)["proxy"], "http://127.0.0.1:7890")
+
+        # 未传 proxy 字段时保留旧值；传 null/空串时清空。
+        kept = models.update_model({"id": "proxied", "name": "gpt-proxied-2"})
+        self.assertEqual(kept["proxy"], "http://127.0.0.1:7890")
+        cleared = models.update_model({"id": "proxied", "proxy": None})
+        self.assertNotIn("proxy", cleared)
+
+        for bad_proxy in (
+            "socks5://127.0.0.1:1080",
+            "http://127.0.0.1:8787",
+            "http://localhost:8787",
+            "http://169.254.169.254:80",
+            "http://user:pass@127.0.0.1:7890",
+            "http://127.0.0.1:7890\r\nx-evil:1",
+            "http://127.0.0.1:7890/path?q=1",
+        ):
+            with self.subTest(bad_proxy=bad_proxy):
+                with self.assertRaises(ValueError):
+                    models.update_model({"id": "proxied", "proxy": bad_proxy})
+
 
 class DefaultBackendTests(unittest.TestCase):
     def test_default_backend_never_touches_keychain(self):
