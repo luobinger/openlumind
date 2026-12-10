@@ -78,6 +78,7 @@ mod terminal;
 /// 于是一边改 HOME、另一边正在读 HOME，红的每次都不是同一条。见 test_env.rs。
 #[cfg(test)]
 mod test_env;
+mod visualize_frame;
 mod watcher;
 mod web_scaffold;
 
@@ -86,6 +87,143 @@ mod web_scaffold;
 #[cfg(desktop)]
 fn should_open_devtools_on_startup() -> bool {
     false
+}
+
+/// Lock-free generation + pending coordinator for deferred main-window hiding on macOS.
+///
+/// Packs `(generation << 1) | pending_bit` into a single `AtomicU64`:
+/// - `try_begin_deferred()` deduplicates concurrent hide requests (returns `None` if pending).
+/// - `cancel()` (called on `RunEvent::Reopen`) bumps the generation and clears `pending` so any
+///   in-flight fullscreen-exit waiter aborts instead of hiding a freshly reopened window.
+/// - `finish_if_current(ticket)` atomically clears `pending` iff no newer `cancel()` occurred.
+struct MainHideCoordinator {
+    state: std::sync::atomic::AtomicU64,
+}
+
+impl MainHideCoordinator {
+    const fn new() -> Self {
+        Self {
+            state: std::sync::atomic::AtomicU64::new(0),
+        }
+    }
+
+    fn is_pending(&self) -> bool {
+        (self.state.load(std::sync::atomic::Ordering::SeqCst) & 1) == 1
+    }
+
+    fn is_current(&self, ticket: u64) -> bool {
+        self.state.load(std::sync::atomic::Ordering::SeqCst) == ticket
+    }
+
+    fn try_begin_deferred(&self) -> Option<u64> {
+        use std::sync::atomic::Ordering::SeqCst;
+        let mut cur = self.state.load(SeqCst);
+        loop {
+            if (cur & 1) == 1 {
+                return None;
+            }
+            let next_gen = (cur >> 1).wrapping_add(1);
+            let next = (next_gen << 1) | 1;
+            match self.state.compare_exchange(cur, next, SeqCst, SeqCst) {
+                Ok(_) => return Some(next),
+                Err(actual) => cur = actual,
+            }
+        }
+    }
+
+    fn cancel(&self) {
+        use std::sync::atomic::Ordering::SeqCst;
+        let mut cur = self.state.load(SeqCst);
+        loop {
+            let next_gen = (cur >> 1).wrapping_add(1);
+            let next = next_gen << 1;
+            match self.state.compare_exchange(cur, next, SeqCst, SeqCst) {
+                Ok(_) => return,
+                Err(actual) => cur = actual,
+            }
+        }
+    }
+
+    fn finish_if_current(&self, ticket: u64) -> bool {
+        use std::sync::atomic::Ordering::SeqCst;
+        self.state
+            .compare_exchange(ticket, ticket & !1, SeqCst, SeqCst)
+            .is_ok()
+    }
+}
+
+#[cfg(target_os = "macos")]
+static MAIN_HIDE: MainHideCoordinator = MainHideCoordinator::new();
+
+#[cfg(target_os = "macos")]
+const FULLSCREEN_EXIT_POLL_MS: u64 = 50;
+#[cfg(target_os = "macos")]
+const FULLSCREEN_EXIT_TIMEOUT_MS: u64 = 2000;
+#[cfg(target_os = "macos")]
+const FULLSCREEN_EXIT_SETTLE_STEPS: usize = 3;
+
+/// Safely hide the main window without stranding the user in a black macOS Fullscreen Space.
+///
+/// Calling `window.hide()` (`orderOut:`) directly while a window is in native macOS fullscreen
+/// hides the window without leaving its dedicated Space, leaving a black screen. Instead, exit
+/// fullscreen first, wait for `is_fullscreen()` to turn `false` plus a short Space-transition
+/// settle buffer, and then hide—unless `RunEvent::Reopen` cancelled this hide generation.
+fn hide_main_window_safely(window: &tauri::Window) {
+    #[cfg(target_os = "macos")]
+    {
+        if window.is_fullscreen().unwrap_or(false) {
+            let Some(ticket) = MAIN_HIDE.try_begin_deferred() else {
+                return;
+            };
+            let _ = window.set_fullscreen(false);
+            let win = window.clone();
+            let _ = std::thread::Builder::new()
+                .name("main-window-hide".into())
+                .spawn(move || {
+                    let poll = std::time::Duration::from_millis(FULLSCREEN_EXIT_POLL_MS);
+                    let deadline = std::time::Instant::now()
+                        + std::time::Duration::from_millis(FULLSCREEN_EXIT_TIMEOUT_MS);
+                    while std::time::Instant::now() < deadline {
+                        if !MAIN_HIDE.is_current(ticket) {
+                            return;
+                        }
+                        if !win.is_fullscreen().unwrap_or(false) {
+                            break;
+                        }
+                        std::thread::sleep(poll);
+                    }
+                    for _ in 0..FULLSCREEN_EXIT_SETTLE_STEPS {
+                        if !MAIN_HIDE.is_current(ticket) {
+                            return;
+                        }
+                        std::thread::sleep(poll);
+                    }
+                    if MAIN_HIDE.finish_if_current(ticket) {
+                        let _ = win.hide();
+                    }
+                });
+            return;
+        }
+        // If a fullscreen-exit hide is already settling, do not let a follow-up IPC call
+        // call `window.hide()` early before the macOS Space transition finishes.
+        if MAIN_HIDE.is_pending() {
+            return;
+        }
+        let _ = window.hide();
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = window.hide();
+    }
+}
+
+/// Hide the main window safely (used by the macOS close-to-background frontend patch).
+#[tauri::command]
+fn hide_main_window(app: tauri::AppHandle) {
+    use tauri::Manager;
+    if let Some(window) = app.get_webview_window("main") {
+        hide_main_window_safely(&window.as_ref().window());
+    }
 }
 
 /// Reap any backend processes left over from a previous page session. The
@@ -349,7 +487,7 @@ pub fn run() {
                 #[cfg(target_os = "macos")]
                 tauri::WindowEvent::CloseRequested { api, .. } if window.label() == "main" => {
                     api.prevent_close();
-                    let _ = window.hide();
+                    hide_main_window_safely(window);
                 }
                 tauri::WindowEvent::Destroyed => {
                     mcp::stop_window(window.label());
@@ -850,6 +988,10 @@ pub fn run() {
             media_tools::webview_snapshot,
             media_tools::workflow_frame_open,
             media_tools::workflow_frame_close,
+            visualize_frame::visualize_frame_reset,
+            visualize_frame::visualize_frame_open,
+            visualize_frame::visualize_frame_close,
+            hide_main_window,
             media_tools::music_now,
             media_tools::photo_search,
             rea_module::rea_module_state,
@@ -915,6 +1057,7 @@ pub fn run() {
                 #[cfg(target_os = "macos")]
                 tauri::RunEvent::Reopen { .. } => {
                     use tauri::Manager;
+                    MAIN_HIDE.cancel();
                     let _ = handle.show();
                     if let Some(window) = handle.get_webview_window("main") {
                         let _ = window.unminimize();
@@ -1023,5 +1166,37 @@ mod tests {
             assert_ne!(s, "**");
             assert_ne!(s, "/**");
         }
+    }
+
+    #[test]
+    fn main_hide_coordinator_deduplicates_and_reopen_cancels_stale_generation() {
+        let coord = super::MainHideCoordinator::new();
+        assert!(!coord.is_pending());
+
+        // First fullscreen hide request acquires a ticket and marks pending.
+        let t1 = coord.try_begin_deferred().expect("first deferred hide should start");
+        assert!(coord.is_pending());
+        assert!(coord.is_current(t1));
+
+        // Second concurrent hide request (e.g., frontend follow-up) is deduplicated.
+        assert!(coord.try_begin_deferred().is_none());
+
+        // Dock Reopen cancels the pending hide by advancing the generation.
+        coord.cancel();
+        assert!(!coord.is_pending());
+        assert!(!coord.is_current(t1));
+        assert!(
+            !coord.finish_if_current(t1),
+            "stale hide task must not hide the window after Reopen"
+        );
+
+        // A subsequent fullscreen hide after Reopen gets a fresh generation and completes cleanly.
+        let t2 = coord.try_begin_deferred().expect("new deferred hide after cancel");
+        assert_ne!(t1, t2);
+        assert!(coord.is_pending());
+        assert!(coord.finish_if_current(t2));
+        assert!(!coord.is_pending());
+        // Finishing twice must not succeed.
+        assert!(!coord.finish_if_current(t2));
     }
 }

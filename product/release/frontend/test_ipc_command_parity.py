@@ -116,6 +116,8 @@ GUARDED_PREFIXES = (
     "office_preview",
     "webview_snapshot",
     "workflow_frame_",
+    "visualize_frame_",
+    "hide_main_window",
     "music_now",
     "photo_search",
     "rea_",
@@ -212,6 +214,10 @@ class IpcCommandParityTests(unittest.TestCase):
             "file_history_read",
             "file_history_write",
             "file_history_remove",
+            "visualize_frame_reset",
+            "visualize_frame_open",
+            "visualize_frame_close",
+            "hide_main_window",
         ):
             self.assertIn(cmd, self.dist_cmds, f"extractor missed {cmd} from dist")
             self.assertIn(cmd, self.handlers, f"{cmd} missing from lib.rs generate_handler!")
@@ -243,6 +249,8 @@ class IpcCommandParityTests(unittest.TestCase):
             "path_mtimes",
             "core_zone_sync",
             "sandbox_available",
+            "visualize_frame_open",
+            "hide_main_window",
         ):
             mutated = set(self.handlers) - {critical}
             unexpected, _ = find_parity_gaps(self.dist_cmds, mutated)
