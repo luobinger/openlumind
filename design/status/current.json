@@ -4,16 +4,16 @@
   "binary_name": "lumind-ide",
   "installed_app_path": "~/Applications/OpenLumind.app",
   "installed_binary_name": "lumind-ide",
-  "installed_sha256": "2b3e54a83cf45f7d087f4c0eda9e34e9cda62594bd073e778e0a7b9fb038c77d",
-  "installed_sha256_short": "2b3e54a8…",
-  "installed_date": "2026-12-07",
-  "rollback_backup": "OpenLumind.app.bak-20261207-145413",
-  "latest_session_log": "design/status/session_log_2026-12-07_提示词补齐与旧文件归档.md",
-  "latest_session_title": "提示词工单、工具补齐与安全审计修复覆盖安装",
+  "installed_sha256": "dec3f425bbca8a4d271508611d3e029fce4cfbb0f011e2a4739c880fb2d8cd09",
+  "installed_sha256_short": "dec3f425…",
+  "installed_date": "2026-12-10",
+  "rollback_backup": "OpenLumind.app.bak-20261210-150856",
+  "latest_session_log": "design/status/session_log_2026-12-10_自定义模型与可视化预览及全屏关闭修复.md",
+  "latest_session_title": "自定义模型 5 项修复、对话可视化预览与 macOS 全屏关闭黑屏闭环",
   "tests": {
-    "npm_test_passed": 3998,
+    "npm_test_passed": 3999,
     "npm_test_failed": 0,
-    "cargo_test_lib_passed": 748,
+    "cargo_test_lib_passed": 755,
     "cargo_test_lib_failed": 0,
     "cargo_test_lib_ignored": 19,
     "automation_test_lib_passed": 94,
@@ -25,6 +25,6 @@
     "server_all_ignored": 2,
     "rust_lib_warnings": 58,
     "offline_files": 108,
-    "offline_assertions": 659
+    "offline_assertions": 662
   }
 }
