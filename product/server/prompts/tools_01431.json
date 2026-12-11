@@ -2,6 +2,14 @@
   {
     "type": "function",
     "function": {
+      "name": "advisor",
+      "description": "Ask an independent stronger planning model for a read-only second opinion after two repeated errors or three calls without new evidence. At most six consultations per task; respects wallAutoAdvisor and all permission gates. No recursive subagent calls.",
+      "parameters": {"type": "object", "properties": {}, "additionalProperties": false}
+    }
+  },
+  {
+    "type": "function",
+    "function": {
       "name": "agent_config",
       "description": "Inspect and manage project agent configuration, engineers, hooks, and custom commands (action=list|add|remove|disable|enable).",
       "parameters": {
@@ -597,10 +605,11 @@
     "type": "function",
     "function": {
       "name": "bash",
-      "description": "Run a shell command in the workspace (with optional background execution, purpose tag, and timeout_secs).",
+      "description": "Run a shell command in the workspace with an independent cwd, background execution, purpose tag and timeout_secs. At most 6 concurrent commands; cwd never changes the main workspace directory and remains subject to deny/ask rules.",
       "parameters": {
         "type": "object",
         "properties": {
+          "cwd": {"type": "string", "description": "Working directory for this command only, subject to workspace permission gates."},
           "about": {
             "type": "string",
             "description": "One sentence shown to the user: what this call is for."

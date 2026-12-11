@@ -103,7 +103,9 @@ function parseModelEnvelope(upstream) {
   }
   if (typeof upstream.body !== 'string') return { error: '模型服务没有返回模型列表' };
   try {
-    const extracted = extractModelsAndContexts(JSON.parse(upstream.body));
+    const payload = JSON.parse(upstream.body);
+    publishGroupRatios(payload);
+    const extracted = extractModelsAndContexts(payload);
     const models = extracted ? extracted.models : [];
     const contexts = extracted ? extracted.contexts : {};
     return { models, contexts, error: models.length ? '' : '模型服务没有返回模型，可以手填模型名' };
@@ -142,6 +144,53 @@ export async function discoverModels({ baseUrl, apiKey, proxy }, fetchRelay) {
   }
 }
 
+export const localModelPorts = [11434, 1234, 8000, 8080, 1337];
+
+export function extractGroupRatios(payload) {
+  const groups = payload?.groups || payload?.data?.groups || [];
+  const entries = Array.isArray(groups) ? groups : Object.entries(groups).map(([name, ratio]) => ({ name, ratio }));
+  return entries.flatMap(group => {
+    const ratio = Number(group.rate_multiplier ?? group.ratio ?? group.multiplier);
+    const name = String(group.name || group.id || '');
+    return name && Number.isFinite(ratio) && ratio > 0 && ratio <= 100 ? [{ name, ratio }] : [];
+  });
+}
+
+function publishGroupRatios(payload) {
+  const ratios = extractGroupRatios(payload);
+  const field = globalThis.document?.querySelector('.cm-group-ratio');
+  if (!field || !ratios.length) return;
+  let summary = field.parentElement.querySelector('.cm-group-ratios');
+  if (!summary) { summary = document.createElement('span'); summary.className = 'cm-group-ratios'; field.parentElement.append(summary); }
+  summary.replaceChildren();
+  for (const group of ratios) {
+    const button = document.createElement('button'); button.type = 'button'; button.textContent = `${group.name} ×${group.ratio}`;
+    button.addEventListener('click', () => { field.value = String(group.ratio); field.dispatchEvent(new Event('change', { bubbles: true })); });
+    summary.append(button);
+  }
+}
+
+export async function discoverLocalModels(runtime, fetchImpl = fetch) {
+  const tauri = globalThis.__TAURI_INTERNALS__ || globalThis.__TAURI__?.core || globalThis.__TAURI__;
+  const invoke = tauri?.invoke || globalThis.__TAURI_INVOKE__;
+  if (typeof invoke === 'function') {
+    const models = await invoke('local_models_discover');
+    return models.map(model => ({
+      id: `custom:local-${new URL(model.baseUrl).port}-${model.id}`,
+      name: model.id,
+      group: `${model.service} :${new URL(model.baseUrl).port}`,
+      baseUrl: model.baseUrl,
+      protocol: 'openai',
+    }));
+  }
+  const response = await fetchImpl(new URL('/api/custom-models/discover-local', runtime.baseUrl), {
+    redirect: 'error', headers: { Authorization: `Bearer ${runtime.token}`, 'x-openlumind-token': runtime.token },
+  });
+  if (!response.ok) throw new Error(`本机模型发现失败（HTTP ${response.status}）`);
+  const payload = await response.json();
+  return Array.isArray(payload.items) ? payload.items : [];
+}
+
 /** 托管探测专用：走网关 /v1/models，支持占位符回查真 key、本地无密钥 HTTP 服务与模型级 HTTP 代理。 */
 async function discoverWithSavedKey({ baseUrl, apiKey, proxy }, fetchRelay) {
   const base = savedKeyBase(baseUrl);
@@ -175,6 +224,7 @@ async function discoverWithSavedKey({ baseUrl, apiKey, proxy }, fetchRelay) {
       return { models: [], contexts: {}, error: detail || `本地网关未能拉取模型（HTTP ${response.status}）` };
     }
     const payload = await response.json();
+    publishGroupRatios(payload);
     const extracted = extractModelsAndContexts(payload);
     const models = extracted ? extracted.models : [];
     const contexts = extracted ? extracted.contexts : {};

@@ -219,7 +219,7 @@ test("read-only-mode block matches the pre-refactor chain, plus the closed termt
   assert.deepEqual(sorted(readOnlyBlockedTypes()), sorted(new Set([
     "write", "edit", "multiedit", "cmd", "delete", "move", "mkdir", "copy", "format",
     "notebook",
-    "agentcfg",
+    "agentcfg", "advisor",
     "testflow",
     "uiclick", "mcp", "termtask",
     // 新增：remote(connect)。把整台机器的读写和命令切走，在只读模式里显然不是"只读"。

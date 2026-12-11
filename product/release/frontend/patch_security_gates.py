@@ -18,6 +18,8 @@ import argparse
 import os
 from pathlib import Path
 
+HEALTH_IMPORT = "import { runWithHealing as __olRunWithHealing } from './ol_model_dialog.js';\n"
+
 ANCHOR_FZN = (
     "var $5n='\\u3014\\u5916\\u90E8\\u6570\\u636E\\u3015',"
     "e7n=new Set(_0x19bce0(0x6bc5)['split']('.'));"
@@ -173,6 +175,10 @@ PATCHED_TERMTASK_RESULT = (
 )
 
 RULES = (
+    ("advisor-tool-dispatch", "function Y_(_0x3ffe82,_0x3f2cb5){", "function Y_(_0x3ffe82,_0x3f2cb5){if(_0x3ffe82==='advisor')return {type:'advisor'};"),
+    ("agent-health-runtime", "async function eM(_0x33afcf,_0x154352,_0xe30a6c,_0x2424ee){",
+     "async function eM(step,call,root,run){return __olRunWithHealing(call,root,run,()=>__olLegacyHealthExecute(step,call,root,run),{read:path=>py.readTextFile(path),write:(path,expected,content)=>py.writeTextFileIfUnchanged(path,expected,content)});}"
+     "async function __olLegacyHealthExecute(_0x33afcf,_0x154352,_0xe30a6c,_0x2424ee){"),
     ("external-data-fail-closed", ANCHOR_FZN, PATCHED_FZN),
     ("sandbox-escape-default-off", ANCHOR_F0, PATCHED_F0),
     ("dangerous-always-ask-vje", ANCHOR_MUST_ASK_VJE, PATCHED_MUST_ASK_VJE),
@@ -192,12 +198,14 @@ RULES = (
 
 
 def is_patched(source: str) -> bool:
-    return all(source.count(patched) == 1 for _, _, patched in RULES)
+    return source.count(HEALTH_IMPORT) == 1 and all(source.count(patched) == 1 for _, _, patched in RULES)
 
 
 def patch(source: str) -> str:
     """幂等应用全部安全门禁补丁；任一锚点缺失或重复即抛错拒绝。"""
     out = source
+    if HEALTH_IMPORT not in out:
+        out = HEALTH_IMPORT + out
     for name, anchor, patched in RULES:
         if patched in out:
             if out.count(patched) != 1:
@@ -211,6 +219,8 @@ def patch(source: str) -> str:
 
 
 def verify_patched(source: str) -> None:
+    if source.count(HEALTH_IMPORT) != 1:
+        raise ValueError("agent health module import missing or duplicated")
     for name, _, patched in RULES:
         hits = source.count(patched)
         if hits != 1:

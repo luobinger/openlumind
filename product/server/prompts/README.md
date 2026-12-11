@@ -4,7 +4,7 @@ Every production IDE request is assembled from `prompt_graph.json`. The graph an
 required deployment artifacts; a missing or invalid graph fails the request instead of restoring a
 monolithic prompt. The runtime lives in `src/prompt_modules.rs` + `src/prompts.rs` (`assemble_into`)
 on the server side and `product/local_brain_gateway/prompt_graph_v3.py` + `brain.py` in the local
-gateway, paired with the consolidated 87-tool catalog `tools_01431.json` (and legacy 144 fallback `tools.json`).
+gateway, paired with the consolidated 88-tool catalog `tools_01431.json` (0.14.31's 87 plus `advisor`, and legacy 144 fallback `tools.json`).
 
 ## Two layers: 必须 and 按需
 
@@ -41,7 +41,7 @@ bounded engineering knowledge block (engineering flag), and the trailing runtime
 2. Add every routed `.txt` module to both `PROMPT_NAMES` in `src/prompts.rs` and `IDE_PROMPT_NAMES` in `product/local_brain_gateway/brain.py` so prompt versions change and `/api/ide-prompts` stays complete.
 3. A new head flag must also be in `IDE_SEMANTIC_PROFILE_FLAGS` (wire allow-list) and emitted by
    the client's `_ideSemanticProfile`; a new pullable id must appear in `load_guide` description in both `tools_01431.json` and `tools.json`.
-4. Keep prompt prose and tool descriptions aligned to the active 87-tool catalog (`tools_01431.json`), and keep module selection stable across follow-up turns; never put per-turn content into the head.
+4. Keep prompt prose and tool descriptions aligned to the active 88-tool catalog (`tools_01431.json`), and keep module selection stable across follow-up turns; never put per-turn content into the head.
 5. Add new runtime detail to the narrowest module and extend the strength-contract tests.
 6. Run `bash product/recon/run_offline.sh` and `cd product/server && cargo test prompts -- --test-threads=1`.
 

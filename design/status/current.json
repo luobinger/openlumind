@@ -1,6 +1,6 @@
 {
   "version": "1.2.0",
-  "baseline": "v1.2.0 + 路线B2 Wave1 双轨（0.14.32底座、Rust P0安全加固与前端H4/H6/H8/I1/B5/MCP冻结UI）",
+  "baseline": "v1.2.0 + 路线B2 Wave2 双轨（0.14.32底座、Wave1安全加固、Rust终端/代理/AI传输、网关自愈与模型生态）",
   "binary_name": "lumind-ide",
   "installed_app_path": "~/Applications/OpenLumind.app",
   "installed_binary_name": "lumind-ide",
@@ -8,15 +8,16 @@
   "installed_sha256_short": "dec3f425…",
   "installed_date": "2026-12-10",
   "rollback_backup": "OpenLumind.app.bak-20261210-150856",
-  "latest_session_log": "design/status/session_log_2026-12-11_路线B2_Wave1双轨合入_Final.md",
-  "latest_session_title": "路线 B2 · Wave 1 双轨合入 Final",
-  "source_branch": "kettu/route-b-phase-b2wave-1",
-  "source_base_commit": "b92406b99dd9d3ccb068a5e877503bd12300ac91",
+  "latest_session_log": "design/status/session_log_2026-12-11_路线B2_Wave2双轨合入_Final.md",
+  "latest_session_title": "路线 B2 · Wave 2 双轨合入 Final",
+  "source_branch": "kettu/route-b-phase-b2wave-2",
+  "source_base_commit": "a7e4070d8af04abdbe8f86fa9e0a7ee2d953c112",
   "source_delivery": "committed-in-isolated-worktree; not pushed or installed",
+  "source_vs_installed": "源码领先已装包 dec3f425…：B1 0.14.32 + Wave1 安全加固 + Wave2 终端/代理/AI传输与网关自愈/模型生态；本轮未重读或替换已装包，安装 SHA 沿用已核状态源",
   "tests": {
-    "npm_test_passed": 4004,
+    "npm_test_passed": 4012,
     "npm_test_failed": 0,
-    "cargo_test_lib_passed": 780,
+    "cargo_test_lib_passed": 797,
     "cargo_test_lib_failed": 0,
     "cargo_test_lib_ignored": 19,
     "automation_test_lib_passed": 94,
@@ -27,11 +28,50 @@
     "server_all_failed": 0,
     "server_all_ignored": 2,
     "rust_lib_warnings": 57,
-    "offline_files": 108,
-    "offline_assertions": 667,
+    "offline_files": 109,
+    "offline_assertions": 681,
     "npm_test_skipped": 1,
     "automation_test_lib_ignored": 13,
     "rust_test_warnings": 39
+  },
+  "test_provenance": {
+    "integration_counts": "Wave2 integration predecessor session; raw logs in product/app/target/wave2-integration; all six exit files are 0",
+    "historical_counts": ["server_prompts", "server_all", "wave1_rust_verification", "wave1_frontend_verification", "wave1_integration"],
+    "finalization_reverification": "passed in takeover session; prepare_dist --check, client 8/8, IPC parity 5/5, gateway 13/13, offline 109 files / 681/681; logs in product/app/target/wave2-finalization"
+  },
+  "wave2_integration": {
+    "verified_at": "2026-12-11",
+    "status": "Final; predecessor six integration gates and takeover documentation reverification passed; local commit only",
+    "gates_passed": 6,
+    "gates_failed": 0,
+    "merge_order": [
+      {"source": "20fe44178844bf186cbea61de01ca9d9a30f8a1d", "cherry_pick": "c634dda7871a64b421deb386d0b8282292c1e35f"},
+      {"source": "6253bf001b61b296d6054b8de95a152da04c3fbe", "cherry_pick": "4ba9fcd2d0933905fce3f438d95b453d0d5f7910"}
+    ],
+    "rust_tree_matches_origin_dev": "2681387da42c17f73b9ba980d06b724b31e485ff",
+    "prepare_dist": "apply and --check passed in predecessor session",
+    "cargo_check": "passed in predecessor session; 57 library warnings and 2 manifest warnings",
+    "offline": "passed in predecessor session; 109 files; 662 Python + 19 Node = 681/681; floor 109/681",
+    "cross_track_patches": ["desktop model form reaches local_models_discover IPC", "terminal/model IPC registration and extraction guards", "split TERM/PII markers survive gateway integrity buffer", "offline floor raised to 109 files / 681 assertions"],
+    "mutation_evidence": "predecessor logs mutation-ipc.log and mutation-redaction.log show expected failures; correct implementation restored before six green gates",
+    "archived_session_logs": [
+      "design/archive/sessions/session_log_2026-12-11_路线B1_0.14.32前端基线换代.md",
+      "design/archive/sessions/session_log_2026-12-11_路线B2_Wave2_Rust终端与AI传输.md",
+      "design/archive/sessions/session_log_2026-12-11_路线B2_Wave2_网关自愈与模型生态.md"
+    ],
+    "active_session_logs": 2,
+    "finalization_reverification": {
+      "verified_at": "2026-12-11",
+      "prepare_dist_check": "exit 0; 9s",
+      "wave2_client": "8/8 passed; 0 failed; 0 skipped",
+      "ipc_parity": "5/5 passed; includes in-memory registration mutation guard",
+      "wave2_gateway": "13/13 passed; includes split TERM/PII marker integrity case",
+      "offline": "exit 0; 83s; 109 files; 662 Python + 19 Node = 681/681; floor 109/681",
+      "browser_smoke": "Kettu built-in isolated browser; release dist at port 5197 rendered title/menu/session and bootstrap; gateway port 8787 unavailable and favicon 404; not desktop E2E",
+      "full_six_gates_rerun": false
+    },
+    "boundaries": ["remote direct redaction validates whole response before releasing events, 16 MiB cap and delayed first chunk", "gateway pollution guard buffers up to 16 MiB and delays first chunk", "automatic advisor requires an independent configured planning model"],
+    "not_verified": ["native Keychain runtime", "Linux runtime", "Windows runtime", "desktop E2E", "live remote model/proxy E2E", "server suite"]
   },
   "wave1_rust_verification": {
     "verification_stage": "historical Rust-only track",

@@ -21,6 +21,49 @@ STORE = os.environ.get("OPENLUMIND_MODELS_JSON", os.path.join(APPDATA, "custom-m
 PROVIDERS = {"openai", "anthropic", "xai", "xai_responses"}
 MANAGED_SESSION_PLACEHOLDER = "openlumind-managed-session"
 _LOCK = threading.RLock()
+LOCAL_MODEL_PORTS = (11434, 1234, 8000, 8080, 1337)
+
+
+async def discover_local_models(client_factory=None) -> list[dict]:
+    import asyncio
+    import httpx
+    factory = client_factory or httpx.AsyncClient
+
+    async def probe(port):
+        base = f"http://127.0.0.1:{port}/v1"
+        try:
+            async with factory(timeout=1.5, trust_env=False, follow_redirects=False) as client:
+                response = await client.get(base + "/models")
+                if response.status_code != 200:
+                    return []
+                data = response.json()
+                rows = data.get("data", [])
+                return [{"id": f"custom:local-{port}-{row['id']}", "name": row["id"],
+                         "group": f"本机 :{port}", "baseUrl": base, "protocol": "openai"}
+                        for row in rows if isinstance(row, dict) and isinstance(row.get("id"), str) and row["id"].strip()]
+        except (httpx.HTTPError, ValueError, TypeError, AttributeError):
+            return []
+
+    return [item for group in await asyncio.gather(*(probe(port) for port in LOCAL_MODEL_PORTS)) for item in group]
+
+
+def provider_preferences(raw):
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise ValueError("provider 必须是对象")
+    out = {"allow_fallbacks": raw.get("allow_fallbacks", True), "data_collection": raw.get("data_collection", "deny")}
+    if not isinstance(out["allow_fallbacks"], bool) or out["data_collection"] not in ("deny", "allow"):
+        raise ValueError("provider 偏好无效")
+    order = raw.get("order", [])
+    if not isinstance(order, list) or len(order) > 32 or any(not isinstance(name, str) or not name.strip() for name in order):
+        raise ValueError("provider.order 必须是供应商名称数组")
+    out["order"] = list(dict.fromkeys(name.strip() for name in order))
+    return out
+
+
+def prefer_responses(entry):
+    return entry.get("protocol", "openai") == "openai" and entry.get("responsesFirst", True) is not False
 
 DEFAULT_MODEL = {
     "id": "custom:magpie-local", "group": "magpie",
@@ -474,6 +517,21 @@ def _update_unlocked(model: dict) -> dict:
     upstream_model = str(model.get("upstreamModel") or old.get("upstreamModel") or "").strip()
     if upstream_model:
         item["upstreamModel"] = upstream_model
+    provider = provider_preferences(model.get("provider", old.get("provider")))
+    if provider is not None:
+        item["provider"] = provider
+    for field in ("responsesFirst", "advisor"):
+        value = model.get(field, old.get(field))
+        if value is not None:
+            if not isinstance(value, bool):
+                raise ValueError(field + " 必须是布尔值")
+            item[field] = value
+    group_ratio = model.get("groupRatio", old.get("groupRatio"))
+    if group_ratio is not None:
+        ratio = _price_num(group_ratio, hi=100)
+        if ratio is None or ratio <= 0:
+            raise ValueError("groupRatio 必须是 0..100 的正数")
+        item["groupRatio"] = ratio
     return _commit_model(data, old, item, model)
 
 

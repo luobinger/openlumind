@@ -43,6 +43,8 @@ export const modelDialogMarkup = `<div class="cm-card is-form" role="dialog" ari
           <div class="cm-official-note" hidden></div>
           <!-- 桌面端检测到尚未保存的本机模型服务（Ollama / LM Studio 等）时，提供一键导入横幅；没开服务时整块隐藏零占位。 -->
           <div class="cm-local-detect" hidden></div>
+          <button class="cm-local-scan" type="button">发现本机模型</button>
+          <p class="cm-local-result" role="status"></p>
           <div class="cm-box">
         <div class="cm-field">
           <label for="cmInGroup">模型分组名称</label>
@@ -79,6 +81,13 @@ export const modelDialogMarkup = `<div class="cm-card is-form" role="dialog" ari
           </div>
         </section>
         <section class="cm-sec" data-pane="via" aria-labelledby="cmSecVia" hidden>
+          <fieldset class="cm-provider"><legend>OpenRouter 供应商偏好</legend>
+            <label><input class="cm-provider-fallback" type="checkbox" checked>允许供应商回退</label>
+            <label><input class="cm-provider-deny" type="checkbox" checked>禁止数据收集</label>
+            <label>优先供应商（逗号分隔）<input class="cm-provider-order" type="text"></label>
+            <label><input class="cm-advisor" type="checkbox">用作独立规划顾问</label>
+            <label>sub2api 分组倍率<input class="cm-group-ratio" type="number" min="0.01" max="100" step="0.01" placeholder="自动"></label>
+          </fieldset>
           <h4 class="cm-sec__t" id="cmSecVia">发送方式</h4>
           <p class="cm-sec__d">拉取、测试和聊天从哪里发出去。</p>
           <div class="cm-box">
@@ -175,7 +184,163 @@ export const modelDialogMarkup = `<div class="cm-card is-form" role="dialog" ari
 
 /** Keep the menu on the last confirmed models if the store rejects or declines the change. */
 export async function saveModelsAndRefresh(models, save, refresh) {
-  const result = await save(models);
+  const form = globalThis.document?.querySelector('.cm-card');
+  const group = form?.querySelector('.cm-in-group')?.value;
+  const enriched = form ? models.map(model => model.group !== group ? model : ({ ...model,
+    provider: form.dataset.olProviderDirty === '1' ? { allow_fallbacks: !!form.querySelector('.cm-provider-fallback')?.checked,
+      data_collection: form.querySelector('.cm-provider-deny')?.checked ? 'deny' : 'allow',
+      order: String(form.querySelector('.cm-provider-order')?.value || '').split(',').map(value => value.trim()).filter(Boolean) } : model.provider,
+    advisor: form.dataset.olProviderDirty === '1' ? !!form.querySelector('.cm-advisor')?.checked : model.advisor,
+    groupRatio: form.dataset.olProviderDirty === '1' ? Number(form.querySelector('.cm-group-ratio')?.value) || undefined : model.groupRatio,
+  })) : models;
+  const result = await save(enriched);
   if (result !== false) refresh();
   return result;
+}
+
+export async function runWithHealing(call, root, run, execute, io) {
+  if (call.type === 'advisor') {
+    if (!run || run._isWorker || !['agent', 'ui'].includes(run.mode || 'agent')) return { content: '[DENIED] 当前模式不可调用顾问' };
+    const runtime = globalThis.__OPENLUMIND_RUNTIME__;
+    if (!runtime) return { content: '[advisor-unavailable] 本机网关未配置' };
+    const response = await fetch(new URL('/api/agent/advisor', runtime.baseUrl), {
+      method: 'POST', redirect: 'error',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${runtime.token}`, 'x-openlumind-token': runtime.token },
+      body: JSON.stringify({ model: run.config?.model || '', messages: run.messages || [{ role: 'user', content: String(run.task || run.goal || '') }] }),
+    });
+    if (!response.ok) return { content: `[advisor-unavailable] HTTP ${response.status}` };
+    return { type: 'advisor', content: String((await response.json()).advice || '[advisor] 本任务顾问次数已达上限或证据未变化') };
+  }
+  if (!run || run._isWorker || !['agent', 'ui'].includes(run.mode || 'agent')) return execute();
+  const state = run._olHealth ||= { files: new Map(), checks: new Map(), busy: false };
+  const normalizedRoot = String(root || '').replace(/\\/g, '/').replace(/\/+$/, '');
+  const requestedPath = String(call.path || '').replace(/\\/g, '/');
+  const path = /^(?:\/|[A-Za-z]:\/)/.test(requestedPath) ? requestedPath : normalizedRoot + '/' + requestedPath;
+  const owned = !!normalizedRoot && !!requestedPath && path.startsWith(normalizedRoot + '/') && !path.split('/').includes('..');
+  const mutating = ['write', 'edit', 'multiedit'].includes(call.type);
+  let before = null;
+  if (mutating && owned && state.files.size < 100) {
+    try { before = await io.read(path); } catch {}
+  }
+  const result = await execute();
+  const output = String(result?.content || '');
+  const notices = [];
+  if (/\b(?:0 tests? ran|ran 0 tests?|no tests? (?:ran|found|collected))\b/i.test(output)) notices.push('[false-success] 实际运行 0 条测试，核对测试发现路径。');
+  if (/\bbuild\b/.test(String(call.command || '')) && !output.trim() && !result?.artifactVerified) notices.push('[false-success] 构建输出为空，验证退出码与本轮产物。');
+  if (result?.stalePage) notices.push('[false-success] 当前是旧页面，刷新后核对本轮版本。');
+  const actualUrl = result?.actualUrl || result?.url;
+  const expectedUrl = run._devServer?.url;
+  if (actualUrl && expectedUrl) {
+    try { if (new URL(actualUrl).port !== new URL(expectedUrl).port) notices.push('[false-success] 验收端口与本任务 DevServer 不符。'); } catch {}
+  }
+  if (/ECONNREFUSED|server (?:crashed|exited)|EADDRINUSE/i.test(output)) {
+    run._olDevServerState = 'crashed'; notices.push('[devserver-crashed] 核对服务进程和端口，重启后重验页面。');
+  } else if (/server restarted|restarting server|ready in \d+/i.test(output)) {
+    run._olDevServerState = 'restarted'; notices.push('[devserver-restarted] 旧页面验收证据已失效。');
+  }
+  if (notices.length && result && typeof result === 'object') {
+    result.content = output + '\n' + notices.join('\n');
+    if (notices.some(note => note.startsWith('[false-success]'))) {
+      result.ok = false; result.failure = { code: 'false_success', attempted: true }; return result;
+    }
+  }
+  if (mutating && owned && state.files.size < 100 && !result?.failure && result?.mutated !== false) {
+    let after;
+    try { after = await io.read(path); } catch { return result; }
+    if (typeof after !== 'string' || after.length > 1024 * 1024 || (typeof before === 'string' && before.length > 1024 * 1024)) return result;
+    const tracked = state.files.get(path);
+    if (tracked && tracked.current !== before) {
+      state.files.delete(path);
+    } else {
+      state.files.set(path, { initial: tracked ? tracked.initial : before, current: after });
+    }
+  }
+  const command = String(call.command || '');
+  if (!/\b(test|pytest|build|tsc|compile)\b/.test(command) || state.busy) return result;
+  const text = String(result?.content || '');
+  const counts = [...text.matchAll(/\b(\d+)\s+(?:failed|errors?)\b/gi)].map(match => Number(match[1]));
+  const count = counts.length ? Math.max(...counts) : result?.exitCode === 0 ? 0 : null;
+  if (count === null) return result;
+  const key = command + '\n' + String(call.cwd || root);
+  const metric = state.checks.get(key) || { best: new Map(), errors: null, min: Infinity, rises: 0 };
+  state.checks.set(key, metric);
+  if (count < metric.min) {
+    metric.min = count; metric.best = new Map([...state.files].map(([name, file]) => [name, file.current]));
+  }
+  metric.rises = metric.errors !== null && count > metric.errors ? metric.rises + 1 : 0;
+  metric.errors = count;
+  if (metric.rises < 2) return result;
+  state.busy = true;
+  const restored = [], conflicts = [];
+  try {
+    for (const [name, file] of state.files) {
+      const target = metric.best.has(name) ? metric.best.get(name) : file.initial;
+      if (target === null) { conflicts.push(name); continue; }
+      if (file.current === target) continue;
+      try { await io.write(name, file.current, target); file.current = target; restored.push(name); }
+      catch { conflicts.push(name); state.files.delete(name); }
+    }
+    metric.rises = 0; metric.errors = metric.min;
+    result.content = text + '\n[auto-rollback] 已恢复本任务最少报错快照：' + restored.join(', ') +
+      (conflicts.length ? '\n[rollback-conflict] 已保留并发修改：' + conflicts.join(', ') : '') + '\n重新运行原验证命令。';
+  } finally { state.busy = false; }
+  return result;
+}
+
+if (typeof document !== 'undefined' && typeof MutationObserver !== 'undefined') {
+  new MutationObserver(() => {
+    const button = document.querySelector('.cm-local-scan');
+    if (!button || button.dataset.bound) return;
+    button.dataset.bound = '1';
+    const form = button.closest('.cm-card');
+    for (const input of form.querySelectorAll('.cm-provider input')) input.addEventListener('change', () => { form.dataset.olProviderDirty = '1'; });
+    form.querySelector('.cm-in-group')?.addEventListener('change', () => { delete form.dataset.olProviderDirty; });
+    form.querySelector('[data-pane="via"]')?.addEventListener('click', async () => {
+      if (form.dataset.olProviderDirty === '1') return;
+      const runtime = window.__OPENLUMIND_RUNTIME__;
+      if (!runtime) return;
+      try {
+        const response = await fetch(new URL('/api/custom-models', runtime.baseUrl), { redirect: 'error', headers: {
+          Authorization: `Bearer ${runtime.token}`, 'x-openlumind-token': runtime.token,
+        } });
+        if (!response.ok) return;
+        const item = (await response.json()).items?.find(model => model.group === form.querySelector('.cm-in-group')?.value);
+        if (form.dataset.olProviderDirty === '1') return;
+        form.querySelector('.cm-provider-fallback').checked = item?.provider?.allow_fallbacks !== false;
+        form.querySelector('.cm-provider-deny').checked = item?.provider?.data_collection !== 'allow';
+        form.querySelector('.cm-provider-order').value = (item?.provider?.order || []).join(', ');
+        form.querySelector('.cm-advisor').checked = !!item?.advisor;
+        form.querySelector('.cm-group-ratio').value = item?.groupRatio || '';
+      } catch (error) { form.querySelector('.cm-local-result').textContent = '模型偏好读取失败：' + error.message; }
+    });
+    button.addEventListener('click', async () => {
+      const output = document.querySelector('.cm-local-result');
+      button.disabled = true;
+      try {
+        const { discoverLocalModels } = await import('./ol_model_discovery.js');
+        const items = await discoverLocalModels(window.__OPENLUMIND_RUNTIME__);
+        output.replaceChildren();
+        if (!items.length) output.textContent = '五个本机端口未发现可用模型。';
+        for (const item of items) {
+          const select = document.createElement('button');
+          select.type = 'button'; select.textContent = item.group + ' · ' + item.name + '：添加';
+          select.addEventListener('click', () => {
+            const cancel = document.querySelector('.cm-cancel');
+            if (cancel && !cancel.hidden) cancel.click();
+            const protocol = document.querySelector('.cm-in-proto[value="openai"]');
+            if (protocol) { protocol.checked = true; protocol.dispatchEvent(new Event('change', { bubbles: true })); }
+            for (const [selector, value] of [['.cm-in-base', item.baseUrl], ['.cm-in-group', item.group], ['.cm-in-name', item.name], ['.cm-in-key', '']]) {
+              const field = document.querySelector(selector); field.value = value;
+              field.dispatchEvent(new Event('input', { bubbles: true })); field.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+            output.textContent = '正在添加本机模型…';
+            document.querySelector('.cm-save')?.click();
+          });
+          output.append(select);
+        }
+      } catch (error) { output.textContent = error.message; }
+      finally { button.disabled = false; }
+    });
+    if (window.__OPENLUMIND_RUNTIME__?.managed) button.click();
+  }).observe(document.documentElement, { childList: true, subtree: true });
 }

@@ -90,7 +90,11 @@ def test_v3_dir_env_override_resolves():
 def test_tools_01431_consolidated_87_quality_and_priority():
     import json
     t87 = brain.TOOL_BY_NAME_01431
-    assert len(t87) == 87, len(t87)
+    assert len(t87) == 88, len(t87)
+    assert "advisor" in t87
+    assert brain.allowed_static_tool_v3("agent", "advisor")
+    assert not brain.allowed_static_tool_v3("subagent", "advisor")
+    assert t87["bash"]["function"]["parameters"]["properties"]["cwd"]["type"] == "string"
     for name, entry in t87.items():
         fn = entry.get("function", entry)
         desc = (fn.get("description") or "").strip()
@@ -116,10 +120,10 @@ def test_tools_01431_consolidated_87_quality_and_priority():
 def test_active_catalog_defaults_to_87_with_legacy144_escape():
     old = os.environ.pop("OPENLUMIND_TOOL_CATALOG", None)
     try:
-        assert len(brain.active_tool_catalog()) == 87
+        assert len(brain.active_tool_catalog()) == 88
         body = {"model": "gpt-4.1", "messages": [{"role": "user", "content": "hi"}]}
         out = brain.prepare(body, {"x-ide-mode": "agent"})
-        assert len(out.get("tools", [])) == 87, len(out.get("tools", []))
+        assert len(out.get("tools", [])) == 88, len(out.get("tools", []))
         # Read-only mode denies newly consolidated mutating tools
         assert brain.allowed_static_tool_v3("plan", "notebook_edit") is False
         assert brain.allowed_static_tool_v3("plan", "scaffold") is False

@@ -28,8 +28,8 @@ ARCHIVE_DIRS="cloudbaseline toolscatalog2 recount2"
 EXCLUDE_FILES="recon/browser_ext/test_openlumind_native_host.py recon/skills2/test_skill_inventory.py"
 
 # Baseline floors (with app/dist present); guard against silent assertion/file drops.
-MIN_FILES="${OPENLUMIND_OFFLINE_MIN_FILES:-106}"
-MIN_COMBINED="${OPENLUMIND_OFFLINE_MIN_ASSERTIONS:-632}"
+MIN_FILES="${OPENLUMIND_OFFLINE_MIN_FILES:-109}"
+MIN_COMBINED="${OPENLUMIND_OFFLINE_MIN_ASSERTIONS:-681}"
 
 included() {
   case " $EXCLUDE_DIRS $ARCHIVE_DIRS " in *" $1 "*) return 1 ;; esac

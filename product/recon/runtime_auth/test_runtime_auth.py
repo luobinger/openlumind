@@ -66,7 +66,7 @@ class RuntimeBoundary(unittest.IsolatedAsyncioTestCase):
         calls = []
         async def upstream(request):
             calls.append((str(request.url), json.loads(request.content)['model']))
-            return httpx.Response(200, json={'choices': [{'message': {'content': 'fixture'}}]})
+            return httpx.Response(200, json={'status': 'completed', 'output': [{'type': 'message', 'content': [{'type': 'output_text', 'text': 'fixture'}]}]})
         client_type = httpx.AsyncClient
         # 两条同名配置模拟两个供应商；通过真实路由入口验证选择，不能只测查找函数。
         with patch.object(gateway.httpx, 'AsyncClient', side_effect=lambda **kw: client_type(transport=httpx.MockTransport(upstream))):
@@ -74,7 +74,7 @@ class RuntimeBoundary(unittest.IsolatedAsyncioTestCase):
                 result = await self.client.post('/v1/chat/completions', headers={'x-openlumind-token': 'a' * 64},
                     json={'model': model, 'messages': [{'role': 'user', 'content': 'hello'}]})
                 self.assertEqual(result.status_code, status, result.text)
-        self.assertEqual(calls, [('https://second.example/v1/chat/completions', 'second-model')])
+        self.assertEqual(calls, [('https://second.example/v1/responses', 'second-model')])
 
     async def test_parent_mismatch_is_rejected(self):
         with patch.dict(os.environ, {'OPENLUMIND_PARENT_PID': '1'}):

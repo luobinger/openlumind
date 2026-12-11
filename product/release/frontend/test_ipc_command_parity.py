@@ -57,6 +57,8 @@ GUARDED_PREFIXES = (
     "term_foreground_ids",
     "term_retag",
     "term_revive_take",
+    "term_output_spool",
+    "local_models_discover",
     "shell_capabilities",
     "task_cancel_stale_captures",
     "git_worktree_",
@@ -327,6 +329,7 @@ class IpcCommandParityTests(unittest.TestCase):
             "setup_bundle_import",
             "office_addin_status",
             "prepare_update_install",
+            "local_models_discover",
         ):
             self.assertIn(cmd, self.dist_cmds, f"extractor missed {cmd} from dist")
             self.assertIn(cmd, self.handlers, f"{cmd} missing from lib.rs generate_handler!")
@@ -338,6 +341,10 @@ class IpcCommandParityTests(unittest.TestCase):
             [],
             f"Shipped dist invokes unregistered Rust IPC command(s): {unexpected}",
         )
+
+    def test_wave2_terminal_and_model_commands_are_registered(self) -> None:
+        for command in ("term_output_spool", "shell_capabilities", "local_models_discover"):
+            self.assertIn(command, self.handlers)
 
     def test_no_stale_allowlist_entries(self) -> None:
         self.assertEqual(
@@ -375,6 +382,7 @@ class IpcCommandParityTests(unittest.TestCase):
             "ui_language_read",
             "ensure_and_register_workspace_root",
             "disk_free",
+            "local_models_discover",
         ):
             mutated = set(self.handlers) - {critical}
             unexpected, _ = find_parity_gaps(self.dist_cmds, mutated)

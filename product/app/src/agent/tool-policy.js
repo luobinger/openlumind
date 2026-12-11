@@ -295,6 +295,7 @@ function seed() {
 
   // ── command execution ─────────────────────────────────────────────────────
   defineTool("cmd", { ...EXEC, readOnlyModeBlocked: true });
+  defineTool("advisor", { readOnlyModeBlocked: true, readOnlyBlockedVerb: "调用任务破局顾问", parallelSafe: false });
   // 缺口已补（原来这里留着一段注释说"故意先不改，behaviour fix 该单独一个提交"——
   // 这就是那个提交）。`termtask` 就是 run_in_terminal：命令串由模型给出、原样执行，
   // 和 `cmd` 是同一类能力，只是多了个长驻终端。它不在只读封禁名单里，意味着

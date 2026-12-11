@@ -26,6 +26,7 @@ const WINDOW = '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h1
  * 所以宁可多画一个，也不让两种动作共用同一个形状。
  */
 export const TOOL_ICONS = {
+  advisor: '<circle cx="8" cy="9" r="4"/><circle cx="17" cy="10" r="3"/><path d="M2 21v-2a6 6 0 0 1 12 0v2M16 16a4 4 0 0 1 6 4"/>',
   // ── 读 ───────────────────────────────────────────────────────────────
   read: FILE + '<path d="M8.5 13h7"/><path d="M8.5 16.5h4.5"/>',
   // 批量读取的聚合卡：一叠纸，和单张 read 一眼分得开。
@@ -207,7 +208,7 @@ export const TOOL_FAMILY = {
   web: "net", websearch: "net", http: "net", download: "net", browser: "net",
   screenshot: "net", computer: "net", remote: "net", mcp: "net",
   db: "net", git: "net", gh: "net",
-  think: "think", skill: "think", guide: "think", memory: "think", askuser: "think",
+  think: "think", skill: "think", guide: "think", memory: "think", askuser: "think", advisor: "think",
   genimage: "think", subagent: "think", plan: "think", updateplan: "think",
   game_scaffold: "make", generate_3d: "make", generate_sound: "make",
   generate_music: "make", generate_voice: "make", auto_rig: "make",

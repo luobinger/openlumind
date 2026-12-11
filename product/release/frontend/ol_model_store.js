@@ -30,7 +30,7 @@
     function safe(it) {
       var out = { id: idOf(it), name: it.name, group: it.group || '自定义模型',
         baseUrl: LOCAL, apiKey: storedToken, protocol: it.protocol || 'openai' };
-      ['upstreamBase', 'upstreamModel', 'reportedContext', 'context', 'price', 'proxy', 'hasUpstream', 'hasUpstreamKey'].forEach(function (k) {
+      ['upstreamBase', 'upstreamModel', 'reportedContext', 'context', 'price', 'proxy', 'provider', 'groupRatio', 'responsesFirst', 'advisor', 'hasUpstream', 'hasUpstreamKey'].forEach(function (k) {
         if (it[k] !== undefined && it[k] !== null) out[k] = it[k];
       });
       return out;
@@ -108,7 +108,7 @@
         if (upstreamBase) payload.upstreamBase = upstreamBase;
         if (it.upstreamModel !== undefined) payload.upstreamModel = it.upstreamModel;
         else if (cur && cur.upstreamModel !== undefined) payload.upstreamModel = cur.upstreamModel;
-        ['reportedContext', 'context', 'price'].forEach(function (k) {
+        ['reportedContext', 'context', 'price', 'provider', 'groupRatio', 'responsesFirst', 'advisor'].forEach(function (k) {
           if (it[k] !== undefined && it[k] !== null) payload[k] = it[k];
           else if (cur && cur[k] !== undefined && cur[k] !== null) payload[k] = null;
         });
@@ -120,7 +120,7 @@
         else if (it.clearUpstreamKey !== true && normBase && batchKeyByBase[normBase]) payload.upstreamKey = batchKeyByBase[normBase];
         if (it.clearUpstreamKey === true) payload.clearUpstreamKey = true;
         var changed = !cur || payload.upstreamKey || payload.clearUpstreamKey ||
-          ['name', 'group', 'protocol', 'upstreamBase', 'upstreamModel', 'reportedContext', 'context', 'price', 'proxy'].some(function (k) {
+          ['name', 'group', 'protocol', 'upstreamBase', 'upstreamModel', 'reportedContext', 'context', 'price', 'proxy', 'provider', 'groupRatio', 'responsesFirst', 'advisor'].some(function (k) {
             return Object.prototype.hasOwnProperty.call(payload, k) && !sameValue(payload[k], cur[k]);
           });
         if (changed) cur = (await request('/api/custom-models', { method: 'POST', body: JSON.stringify(payload) })).model;
