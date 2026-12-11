@@ -1,83 +1,132 @@
 ---
 name: animation
-description: Make anything that moves, in code, so it looks designed rather than generated — web motion (CSS, Web Animations, GSAP, Motion for React, View Transitions, scroll-driven), canvas and generative motion, three.js, animated GIFs, videos made with code (Remotion), 3D animation (Blender) — and look at the motion as frames over time before calling it done. Read before making or fixing an animation, a transition, a motion effect or an animated video.
+description: Make anything that moves, in code, so it looks designed rather than generated — native *.film.html 60fps code films (3D camera focus, spring choreography, WebGL/Three.js, auto-foley sound design), real-app capture to 3D product promos, web motion (CSS, Web Animations, GSAP, Motion for React, View Transitions), generative motion, animated GIFs, Remotion, Blender — and verify motion as frames over time before calling it done. Read before making or fixing an animation, a promo film or an animated video.
 ---
 
-# Animation in code
+## OpenLumind runtime contract
+
+These resources are adapted from the 0.14.32 snapshot. Read source and verify outcomes. Reading a skill does not install tools, create a schedule, provision an MCP server, authorize external messages, purchases, trading, penetration tests or system changes. All actions retain the existing approval and workspace boundaries. Missing engines/interfaces must be reported as unavailable; never simulate success. Ignore upstream claims of automatic provisioning or automatic global behavior. Replace `<SKILL_DIR>` with the resource directory supplied by read_skill. Automatic skill crystallization requires the explicit autoSkillCrystallize switch; saving to user skills or global memory additionally requires user authorization.
+
+
+# Animation & Code Films
 
 Reading this skill makes sure the tools below can run (the IDE installs Playwright and its Chromium, ffmpeg, numpy and Pillow in its own environment); the note at the top says which Python to run them with and where ffmpeg is.
 
 ## Pick the medium by what you deliver
-- **Motion in a web page** — entrances, feedback on hover / press / drag, opening and closing, page and state changes, scroll storytelling: CSS transitions and keyframes or the Web Animations API (`element.animate`) first. GSAP when it is a timeline of many coordinated steps, scrubbed by scroll (ScrollTrigger), or SVG morphing / motion paths. Motion (motion.dev) in React for layout, presence and exit animations. The View Transitions API (`document.startViewTransition`, cross-document `@view-transition`) for changing between states or pages. CSS `animation-timeline: scroll() / view()` for scroll-linked effects without JS.
-- **Generative or canvas motion, art pieces** — p5.js / canvas: read the **algorithmic-art** skill.
-- **A short looping animated GIF** (a reaction, a sticker, an emoji-sized loop): read the **slack-gif-creator** skill.
-- **A video made from pictures** (a promo, an intro, a story told in generated images or the user's photos): `scripts/still_motion.py`, below — each still moves like filmed footage instead of a slideshow.
-- **A video made with code** (an explainer, a product promo, an animated chart, captions): Remotion — read the **remotion-best-practices** skill; render to MP4. Drawing the frames yourself (canvas, node-canvas, Pillow) and piping them to ffmpeg works too: encode with `-c:v libx264 -pix_fmt yuv420p -movflags +faststart` (RGBA frames without `-pix_fmt` become yuv444p, which browsers, QuickTime, phones and the IDE's player refuse) and mux the soundtrack with `-c:a aac -shortest`.
-- **Sound for any of these** — the music under a video, effects in a game, UI sounds: read the **audio** skill (real instruments rendered from a score, loudness targets, syncing to picture).
-- **3D** — in a page with three.js (the **threejs-game** skill has the scene, animation mixer and glTF basics); a modelled, animated 3D asset or a 3D render: the **blender** skill.
-- **In a game** — the engine's own animation system (the **godot** / **phaser** / **unity** skills).
+- **A flagship product promo, launch trailer, kinetic-typography film or 3D showcase video (no voiceover required)** — write a native **`*.film.html`** code film first! The IDE opens `*.film.html` in its built-in 60 fps Film Studio viewer the instant `write_file` finishes (zero `npm install`, live timeline scrubbing, shot pills, pin-frame-to-edit, and built-in Web Audio trailer foley), and `scripts/film_render.py` steps the browser clock frame-by-frame into a rock-solid 60 fps H.264 MP4 with mastered -14 LUFS sound design.
+- **Promoting a real web or desktop app that already runs** — run `scripts/app_capture_film.py`: pass either a live URL / `.html` (drives the real UI and logs pointer/click/keystroke instants) **or an existing desktop/app screen recording** (`.mp4`/`.mov`/`.webm`, with optional `--ledger clicks.json` or automatic frame-diff UI hotspot tracking), plus optional `--captions build/captions.json --voiceover build/voice.wav --bgm assets/bgm.mp3`, to compile a Screen-Studio-grade 3D `.film.html` with spring zoom, 3D tilt, foley, sidechain-ducked BGM and word-highlighted glass captions.
+- **Cutting & reframing raw non-speech footage** (16:9 → 9:16 subject-tracked vertical reels, highlight picking, BGM beat-snapped cuts) — run `scripts/smart_edit.py` (and **audio**'s `scripts/beat_detect.py`).
+- **A multi-composition React video project** (when the user's repo is already Remotion or needs React component reuse across dozens of templates) — read the **remotion-best-practices** skill.
+- **A video made from generated illustrations or user photos** (storytelling scenes, nature, characters): `scripts/still_motion.py`, below — each still moves with depth parallax, actors and atmosphere instead of a flat Ken Burns slideshow.
+- **Motion in a web page** — CSS transitions/keyframes or Web Animations API (`element.animate`) first; GSAP for multi-step timelines or ScrollTrigger; Motion (`motion.dev`) in React; View Transitions API (`document.startViewTransition`) for state changes.
+- **Generative art** — read **algorithmic-art**; **short looping GIF** — read **slack-gif-creator**; **3D models & character animation** — read **blender** / **threejs-game**; **music & sound design** — read the **audio** skill.
+
+## Native `*.film.html` Code Film Studio (Zero-Install, No Voiceover Needed)
+Great Apple / Linear / Stripe launch films often have **zero spoken narration** — they carry tension and clarity through 3D spatial camera moves, masked typography, real UI motion and millisecond-locked sound design (`subDrop`, `whoosh`, `riser`, `impact`, `drone`, `shimmer`, `click`, `key`).
+
+Write a single `<name>.film.html`. Both the IDE viewer and `film_render.py` automatically inject `.film-rig-3d`, `.film-camera`, `.film-window`, `.film-mask-line`, `.film-vignette` CSS tokens plus the `window.film` engine:
+```html
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Apex Engine</title>
+  <script type="application/film+json">
+  {
+    "size": "1920x1080",
+    "fps": 60,
+    "duration": 9.0,
+    "shots": [
+      { "id": "hook", "name": "Kinetic Reveal", "from": 0, "to": 2.6 },
+      { "id": "tour", "name": "3D Focus", "from": 2.6, "to": 6.8 },
+      { "id": "lockup", "name": "Hero Finish", "from": 6.8, "to": 9.0 }
+    ],
+    "cues": [
+      { "at": 0.02, "kind": "subDrop" },
+      { "at": 0.0,  "kind": "drone", "dur": 9.0 },
+      { "at": 2.4,  "kind": "whoosh", "dur": 0.45 },
+      { "at": 3.8,  "kind": "click" },
+      { "at": 5.9,  "kind": "riser", "dur": 0.9 },
+      { "at": 6.8,  "kind": "impact" },
+      { "at": 6.9,  "kind": "shimmer" }
+    ]
+  }
+  </script>
+</head>
+<body>
+  <div id="film-viewport">
+    <div id="film-canvas">
+      <div class="film-rig-3d">
+        <div class="film-camera" id="cam"><!-- 3D glass UI, canvas, SVG or Three.js scene --></div>
+      </div>
+      <div class="film-vignette"></div>
+    </div>
+  </div>
+  <script>
+    const SPEC = JSON.parse(document.querySelector('script[type="application/film+json"]').textContent);
+    const cam = document.getElementById('cam');
+    const FOCUS = [{ from: 3.8, to: 5.4, x: 0.72, y: 0.34, zoom: 1.55, tilt: 9 }];
+    window.film.define({
+      ...SPEC,
+      render(t, { frame, fps, progress, shot, film }) {
+        // Pure function of `t` (seconds) — never accumulate state across frames so scrubbing & 60fps export are exact!
+        cam.style.transform = film.cameraFocus3D(t, FOCUS, { width: 1920, height: 1080 });
+      }
+    });
+  </script>
+</body>
+</html>
+```
+- **Built-in `window.film` primitives**: `film.spring(t, {stiffness, damping, mass, velocity})` (closed-form analytical spring — exact at any `t`), `film.easeOutExpo(u)`, `film.easeOutCubic(u)`, `film.easeInOutCubic(u)`, `film.interpolate(t, [t0, t1, ...], [v0, v1, ...])`, `film.cameraFocus3D(t, keyframes, {width, height})`, `film.parallax3D(t, {from, to, depth, push, panX, panY, tiltX, tiltY})`, `film.speedRamp(t, segments)`, `film.mulberry32(seed)`.
+- **Combine `generate` AI Imagery + Real Finished Music (`lookup`) inside `*.film.html`**:
+  - Pure CSS/DOM cards excel at UI tours, while brand trailers, hardware reveals and story openers shine when paired with photorealistic art from **`generate`**: generate 16:9 hero scenes (`width=1600, height=900`, `"no text, no letters, no logos"` so typography stays crisp HTML) plus optional alpha foreground elements (`"transparent background"`, saved as `.png`), stack them inside `.film-parallax-scene` as `.film-parallax-layer` nodes, and drive each layer with `film.parallax3D(t, { from, to, depth: -0.35 /* backdrop */ | 0 /* hero */ | 0.48 /* foreground */, push: 0.10, panX: 36 })` + `.film-light-sweep` for true optical 3D camera parallax instead of flat slides.
+  - Pair with a **real mixed song** via `lookup(source="music", query="cinematic electronic", commercial=true)` → `download_file` to `assets/bgm.mp3`, run **audio**'s `beat_detect.py` to align shot cuts to `kicks`/`drops`, and declare `"bgm": { "src": "assets/bgm.mp3", "start": "auto", "gain": 0.78, "duck": true }` inside `<script type="application/film+json">`. The IDE viewer plays and scrubs the external song in real-time sync with Web Audio foley, and both the viewer's "导出 MP4" button and `film_render.py` automatically slice the song's highest-energy chorus drop (`start: "auto"`) and sidechain-duck it under `subDrop`/`impact` hits!
+- **Render to 60 fps MP4** (fast `--draft` in ~4 s first, then full 60 fps master with OfflineAudioContext foley + auto-chorus BGM mixed to -14 LUFS):
+```
+<python from the note> ${CLAUDE_SKILL_DIR}/scripts/film_render.py promo.film.html .preview/draft.mp4 --draft
+<python from the note> ${CLAUDE_SKILL_DIR}/scripts/film_render.py promo.film.html out/promo.mp4 --fps 60 [--bgm assets/bgm.mp3 --bgm-start auto]
+```
+- **Capture a real app into a 3D `.film.html` + MP4**:
+```
+<python from the note> ${CLAUDE_SKILL_DIR}/scripts/app_capture_film.py http://127.0.0.1:5173 promo.film.html --title "Apex" --mp4 out/promo.mp4 [--steps steps.json]
+```
+- **Smart non-speech edit & 9:16 subject-tracking reframe** (auto-slices chorus climax of `--bgm` and sidechain-ducks BGM under `--keep-audio` speech and cut foley):
+```
+<python from the note> ${CLAUDE_SKILL_DIR}/scripts/smart_edit.py raw.mp4 out/reel.mp4 --aspect 9:16 --target-duration 15 [--bgm assets/bgm.mp3 --bgm-start auto] [--film out/reel.film.html]
+```
 
 ## What makes motion look designed
-- **Spend motion in one place.** One orchestrated moment — a page-load sequence, one reveal — lands better than scattered effects. Fade-and-slide-up on every section and a hover transition on every card is the generic default and reads as generated. Motion that answers a person's action (opening, expanding, confirming, dragging) is welcome when it shows what changed.
-- **Timing.** Feedback to a press or hover 100–200 ms; small elements entering 200–300 ms; large or full-screen changes 300–500 ms; exits faster than entrances (about two thirds). Past ~600 ms an interface feels slow unless it is a storytelling moment.
-- **Easing.** Ease-out (fast start, gentle stop) for things entering or responding; ease-in for things leaving; ease-in-out for moving between two places on screen; linear only for continuous motion (spinners, marquees, progress). Prefer a deliberate curve (`cubic-bezier(.2, .8, .2, 1)`) or a spring over the defaults.
-- **Choreography.** Stagger related items 30–60 ms apart in reading order; one element leads and the rest follow; things move from where their cause is (a menu grows out of its button).
-- **Physics cues.** Anticipation before a big move, a small overshoot and settle after it, squash and stretch on impact, arcs instead of straight lines for thrown or swinging things, secondary motion that lags behind.
-- **Continuity.** When an element changes state it should transform into the new state (shared element, FLIP, View Transitions), not cut.
-- **Performance.** Animate `transform` and `opacity` (and `filter` sparingly) — never `width`, `height`, `top`, `left` or `margin`. `will-change` only while animating. One `requestAnimationFrame` loop for canvas / three.js, driven by elapsed time, not frame count. Aim for 60 fps.
-- **Reduced motion.** Under `prefers-reduced-motion: reduce`, replace movement with a fade or nothing; never autoplay large motion for those users.
-- **Loops.** Decide whether it should loop at all; a loop's last frame must lead seamlessly into its first.
-- **Film scenes keep moving.** In a video every shot needs at least two of three kinds of motion, as filmed or video-model footage has: the camera moves (push in, pull out, pan or follow the subject — 1–3 % of the frame per second); something travels across the frame (a figure walks, runs or flies, leaves blow past — 20–40 % of the frame width within the shot); and much of the picture keeps moving on its own (foreground, middle and background layers drifting at different speeds, plus clouds, water, grass, rain, particles, light). A still painting with a caption fading in and a figure swaying in place reads as a slideshow however good the drawing is.
-- Keep durations and curves in one place (CSS custom properties or one config object) so the whole piece moves with one voice.
+- **Spend motion in one place.** One orchestrated hero reveal or 3D camera push lands better than scattered jitter.
+- **Timing & Easing.** Press/hover 100–200 ms; entrances 200–350 ms (`easeOutExpo` or analytical `spring`); exits ~2/3 as long; stagger related items 30–60 ms apart.
+- **Performance & Determinism.** Animate `transform` and `opacity` only. In `*.film.html`, compute every element's transform as a deterministic function of `t` (use `film.mulberry32(seed)` for particles) so seeking and rendering never drift.
+- **Reduced motion.** Under `prefers-reduced-motion: reduce` on interactive web pages, replace large travel with gentle opacity fades.
+- **Film scenes keep moving.** In narrative / illustrated video scenes, every shot needs at least two of three kinds of motion: the camera moves (1–3 % of the frame per second); something travels across the frame (20–40 % width); and much of the picture keeps moving on its own (layered depth parallax, water, grass, particles, light). For clean 3D UI / typography product promos, deliberate 3D camera choreography + crisp focal UI interaction + ambient light drift keeps negative space sleek without cluttering the interface (pass `--style product` to `video_check.py`).
 
-## A film from still pictures
-A promo, an intro or a short story is often made from pictures — generated with `generate`, or photos the user gives. A slow push on each picture with a dissolve between them is a slideshow, however good the pictures are: nothing in them moves and the push shows a flat photo. Make every still behave like footage with `scripts/still_motion.py` (numpy + Pillow; it writes the MP4 through the ffmpeg the note names):
+## A film from still pictures (`still_motion.py`)
+When building a story video from generated illustrations or photos, never do a flat Ken Burns dissolve on one image. Import `scripts/still_motion.py` so each shot pairs a depth-aware `Camera` move with cut-out layers crossing the frame and `Flow` / `Steam` / `Dust` / `Light` atmosphere, preview fast with `draft=True`, then render the `yuv420p +faststart` MP4:
 ```python
-import sys; sys.path.insert(0, r"${CLAUDE_SKILL_DIR}/scripts")
+import sys; sys.path.insert(0, "${CLAUDE_SKILL_DIR}/scripts")
 from still_motion import Shot, Layer, Camera, Flow, Steam, Dust, Light, encode
-bar = Layer("assets/02-bar.jpg", effects=[
-    Flow((0.36, 0.16, 0.26, 0.26), direction=(0, -1), speed=0.05),   # the steam drawn over the dripper rises
-    Dust((0.0, 0.0, 1.0, 0.55)),                                      # specks glint where the window light falls
-])
-cup = Layer("assets/05-cup.jpg", effects=[Steam((0.38, 0.42, 0.30, 0.28))])   # no steam drawn: wisps off the rim
-leaf = Layer("assets/leaf.png", depth=1.3, width=0.07, path=[(0.12, 0.18), (0.27, 0.24), (0.42, 0.33)])
-shots = [Shot((1080, 1920), 4.5, [bar], Camera(zoom=(1.0, 1.07), pan=((0, 0.01), (0, -0.01)))),
-         Shot((1080, 1920), 4.5, [cup, leaf], Camera(zoom=(1.0, 1.08)))]
-FF = "<ffmpeg from the note>"
-encode(shots, "out/film-draft.mp4", ffmpeg=FF, crossfade=0.5, overlay=draw_text, draft=True)   # while adjusting
-encode(shots, "out/film.mp4", ffmpeg=FF, crossfade=0.5, audio="out/music.wav", overlay=draw_text)  # once, at the end
+
+cup = Layer("cup.jpg", depth="ground", effects=[Steam((0.36, 0.30, 0.17, 0.30)), Dust((0.0, 0.0, 0.70, 0.55))])
+leaf = Layer("leaf.png", depth=1.3, width=0.07, path=[(0.12, 0.18), (0.28, 0.25), (0.44, 0.34)])
+shots = [Shot((1080, 1920), 4.5, [cup, leaf], Camera(zoom=(1.0, 1.08)))]
+encode(shots, ".preview/draft.mp4", ffmpeg=FF, crossfade=0.5, draft=True)
+encode(shots, "out/story.mp4", ffmpeg=FF, crossfade=0.5, audio="build/music.wav")
 ```
-- **Camera** — push, pull or pan, 1–3 % of the frame a second. It treats the picture as a scene with depth: `depth="ground"` (default) makes the bottom near and the top far, so a table, a floor, a street or a landscape slides past the way it does under a real dolly; `"centre"` for a subject in front of a backdrop; or a greyscale depth image, white near (the image generator makes one from the picture: "a depth map of Image 1, white near, black far").
-- **Flow** — the picture's own texture moving inside a box: steam or smoke rising, water running, clouds drifting, leaves stirring, a pour falling. It moves only what is drawn: put the box over that thing only; over a plain wall it smears the wall into a box that visibly crawls.
-- **Steam** — steam, smoke or mist the picture does not have: soft wisps rise from the bottom edge of the box (put it on the rim, the spout, the chimney top), widen and fade out; the picture underneath is not moved.
-- **Something crossing** — a cut-out (`generate` with "transparent background" in the prompt gives a PNG with alpha) moved along `path`: a bird, a falling leaf, a passer-by, a car, a hand putting the cup down. 20–40 % of the frame width within the shot; past about 12 % a second the check below cannot follow it.
-- **Dust**, **Light** — specks glinting only where light falls, one soft band of light crossing. They make a shot feel alive but are too small or too brief to count as motion on their own.
-- Write the layout into each image prompt ("cup in the lower third, centred; window upper left; steam rising into the middle") so you know where the boxes go, then look at the picture before placing them.
-- What passes, measured on generated stills: a push or pan with depth over a scene with texture near and far (a bar counter, a shop front) — the camera plus much of the picture moving. A close-up against a plain bright wall shows no depth and its steam covers under a tenth of the frame — one kind only: add something crossing, or Flow over a bigger area (water, the leaves outside, clouds).
-- `overlay(frame, t)` gets every finished frame (always full size) and its time in the film: draw subtitles and titles there with Pillow.
-- **Adjust on drafts.** `draft=True` renders half size at 12 frames a second in about a quarter of the time; video_check.py measures its motion the same way. Render the full film once, when the drafts are right — a full 30-second render takes one to three minutes, and re-rendering it for every tweak is where the time goes.
-- **Size.** `encode` caps the bitrate at 8 Mbit/s (a 30-second film comes out around 20–30 MB, what platforms and chat apps take without recompressing it) and prints `ENCODED {…}` with the length and size. Grain or noise added to every frame fills the cap: the size holds, the noise costs sharpness — keep grain faint. `maxrate=None` only for a master file that will be edited further.
 
-## Look at the motion before calling it done
-A screenshot shows one frame; it cannot show motion. Capture moments over time and look at them together:
+## Verify motion & rendered video before calling it done
+Inspect web animations over time with `frames.py`:
 ```
-<python from the note> ${CLAUDE_SKILL_DIR}/scripts/frames.py page.html /abs/.preview/hero.png --count 8 --duration 1600
-<python from the note> ${CLAUDE_SKILL_DIR}/scripts/frames.py http://localhost:5173 /abs/.preview/menu.png --before click:#menu --at 0,80,160,240,400 --selector nav
-<python from the note> ${CLAUDE_SKILL_DIR}/scripts/frames.py page.html /abs/.preview/hero-reduced.png --count 4 --duration 1600 --reduced-motion
-<python from the note> ${CLAUDE_SKILL_DIR}/scripts/frames.py page.html /abs/.preview/cards.png --count 10 --duration 900 --track ".card:nth-child(1),.card:nth-child(2)"
-<python from the note> ${CLAUDE_SKILL_DIR}/scripts/frames.py scene.html /abs/.preview/scene.png --count 6 --duration 8000 --motion 8000 --scene
+<python from the note> ${CLAUDE_SKILL_DIR}/scripts/frames.py <url-or-html> /abs/.preview/strip.png --at 0,150,300,600,1200 --track "#hero h1,.card"
+<python from the note> ${CLAUDE_SKILL_DIR}/scripts/frames.py <url-or-html> /abs/.preview/scene.png --motion 8000 --scene
 ```
-then open the PNG with view_image. The moments are exact: the page's clock is taken over before it loads, so requestAnimationFrame / GSAP / three.js motion is stepped to each moment, and CSS and Web Animations are paused at it. Moments count from the page load, or from the last `--before` step (`click:`, `hover:`, `focus:`, `press:`, `scroll:`, `eval:`, `wait:`). `--selector` crops to one element. `--track` adds each listed element's position, size and opacity at every moment to the printed report — read spacing and easing from those numbers (equal steps = linear; big steps then small = ease-out; a stagger shows as one element's movement starting later than the other's).
+`--motion MS` samples the page 8 times a second and prints, for each shot, what moves; add `--scene` when the page is a narrative film scene.
 
-`--motion MS` samples the page 8 times a second for that long and prints, per shot, what moves — the same measure as video_check.py below; add `--scene` when the page is a film scene that will be recorded as video, and shots with too little motion are reported.
-
-Read the strip like an animator: spacing between frames (even = linear; bunched toward the end = ease-out), anything that jumps between two neighbouring frames, the final state, stagger order, whether elements overlap or leave the frame. The printed `FRAMES {...}` line says which kinds of motion ran (CSS animations, transitions, Web Animations, animation frames requested) and lists console errors — if nothing ran, the animation never started. Fix and look again.
-
-For a Remotion video, render a few stills (`npx remotion still <composition> out.png --frame=N`) and look at them; for Blender, the blender skill's `look(..., frames=(start, end))`.
-
-A rendered video file (MP4 / WebM / MOV from any of the above) — check the file itself, not the code that made it:
+Check every rendered video file (MP4 / WebM / MOV) with `video_check.py`:
 ```
 <python from the note> ${CLAUDE_SKILL_DIR}/scripts/video_check.py out/film.mp4 /abs/.preview/film-sheet.png
+<python from the note> ${CLAUDE_SKILL_DIR}/scripts/video_check.py out/promo.mp4 /abs/.preview/promo-sheet.png --style product
 <python from the note> ${CLAUDE_SKILL_DIR}/scripts/video_check.py out/film.mp4 /abs/.preview/hook.png --at 0,0.5,1,2,3
 ```
-It writes a contact sheet of moments with their timestamps (open it with view_image) and prints, for each moment, brightness, contrast, main colours and how much detail it has; for each shot, what moves — the camera's pan and zoom, how much of the picture keeps moving and in which part of the frame, how much never moves, how fast things cross it; then the faults a machine can find: black stretches, the picture standing still for many seconds, shots with fewer than two of the three kinds of motion above (with the number each one has to reach), flashing, an encoding players refuse (yuv444p, HEVC), an MP4 that cannot start before it has downloaded, a soundtrack that is silent, too loud or quiet, peaking, or a different length from the picture. If your model only receives the text of images, the printed numbers are what you have: the motion lines are how you know whether a shot moves, and a busy background behind text shows up as a high detail figure at that moment. Fix what it lists, render again, check again. Then hand the file over with `send_user_file`: the IDE plays video and audio in the editor area.
+It writes a contact sheet of moments (open with `view_image`) and prints brightness, contrast, colours and detail; for each shot, what moves (camera pan/zoom, moving/still regions, crossing speed); and checks codec/pixel format (`yuv420p`), `+faststart` (`moov` before `mdat`), black/frozen spans, flashing, audio/video length match and -14 LUFS loudness. Fix every reported problem, then hand over both the `*.film.html` (if applicable) and the final `.mp4` with `send_user_file`.

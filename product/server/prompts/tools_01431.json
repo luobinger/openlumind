@@ -716,7 +716,12 @@
             "type": "integer"
           },
           "url": {
-            "type": "string"
+            "type": "string",
+            "description": "For cookies: required explicit authorized public HTTPS URL without userinfo, query or fragment. Reads extension cookie metadata directly without attaching a debugger or opening a tab."
+          },
+          "includeValues": {
+            "type": "boolean",
+            "description": "For cookies only: defaults false (metadata only). Set true only when the user explicitly authorizes reading cookie values for this URL and task. Never log or persist cookie values."
           },
           "width": {
             "type": "integer"

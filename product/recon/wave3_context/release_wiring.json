@@ -1,0 +1,13 @@
+{
+  "baseline": "0.14.32",
+  "entrypoint": "product/scripts/prepare_context_dist.sh",
+  "base_entrypoint": "product/scripts/prepare_dist.sh",
+  "patch": "product/release/frontend/patch_context_wave3.py",
+  "module": "product/release/frontend/ol_context_wave3.js",
+  "apply_after": ["patch_security_gates.py"],
+  "verify": [
+    "bash product/scripts/prepare_context_dist.sh --check",
+    "node --test product/app/test/wave3-context-host.test.mjs",
+    "bash product/recon/run_offline.sh"
+  ]
+}

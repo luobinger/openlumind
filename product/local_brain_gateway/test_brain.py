@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
 import os, sys
+import tempfile
+from pathlib import Path
+_STATE = tempfile.TemporaryDirectory(prefix="openlumind-brain-test-")
+os.environ.setdefault("OPENLUMIND_DATA_DIR", _STATE.name)
+os.environ.setdefault("OPENLUMIND_SKILLS_DIR", str(Path(_STATE.name) / "skills"))
+os.environ.setdefault("OPENLUMIND_APPDATA", _STATE.name)
 os.environ.pop("PROMPTS_DIR", None)
 os.environ.pop("KNOWLEDGE_DIR", None)
 import brain, knowledge

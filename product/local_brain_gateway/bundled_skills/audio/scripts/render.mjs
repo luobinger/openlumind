@@ -33,10 +33,10 @@ const noNormalize = has("--no-normalize");
 const listMode = has("--list");
 if (!(rate >= 8000 && rate <= 192000)) die(`--rate ${rate} is not a sample rate`);
 
-// The IDE installs spessasynth_core and generaluser into its own folder (~/.mrdayone/skill-runtime/node/node_modules) when this
+// The IDE installs spessasynth_core and generaluser into its own folder (~/.openlumind/skill-runtime/node/node_modules) when this
 // skill is read; NODE_PATH entries are looked at first, so a project's own copy also works.
 const roots = [...String(process.env.NODE_PATH || "").split(process.platform === "win32" ? ";" : ":").filter(Boolean),
-  join(homedir(), ".mrdayone", "skill-runtime", "node", "node_modules")];
+  join(homedir(), ".openlumind", "skill-runtime", "node", "node_modules")];
 function locate(spec) {
   for (const root of roots) {
     try { return createRequire(join(root, "noop.js")).resolve(spec); } catch {}

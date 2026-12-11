@@ -1,11 +1,11 @@
 """OpenLumind bridge for an app that embeds Python: the template.
 
-Copy it next to the app's other startup scripts (or ~/.mrdayone/app-bridges/<app>/), set APP, PORT and SCHEDULE below,
+Copy it next to the app's other startup scripts (or ~/.openlumind/app-bridges/<app>/), set APP, PORT and SCHEDULE below,
 add LOOK / SUMMARY if the app can render or describe its document, and have the app run it: from its startup-script
-folder, its Python console (exec(open(path).read())), or its command line. Same contract as every OpenLumind bridge
+folder, its Python console (exec(open(path, encoding="utf-8").read())), or its command line. Same contract as every OpenLumind bridge
 (app-scripting/SKILL.md):
 
-  HTTP on 127.0.0.1:PORT only. Every request carries the header line stored in ~/.mrdayone/app-bridges/auth-header
+  HTTP on 127.0.0.1:PORT only. Every request carries the header line stored in ~/.openlumind/app-bridges/auth-header
   (created on first start, readable by this user only; curl sends it with -H @file). Requests from a browser page or
   for another Host are refused.
     GET  /ping     app, pid, this bridge
@@ -45,20 +45,20 @@ import time
 import traceback
 
 APP = "MyApp"                      # shown in /ping and used for the status file name
-PORT = int(os.environ.get("MRDAY_BRIDGE_PORT") or 47650)   # one fixed port per app, 47622-47699; the env var is for tests
+PORT = int(os.environ.get("OPENLUMIND_BRIDGE_PORT") or 47650)   # one fixed port per app, 47622-47699; the env var is for tests
 SCHEDULE = "inline"                # see above
 RUN_TIMEOUT = 600                  # seconds a /run may take before the reply says it is still running
 LOOK = None                        # def LOOK(out, opts) -> list of files written; opts is the JSON body
 SUMMARY = None                     # def SUMMARY() -> dict describing the open document
 
-DIR = os.path.join(os.path.expanduser("~"), ".mrdayone", "app-bridges")
+DIR = os.path.join(os.path.expanduser("~"), ".openlumind", "app-bridges")
 AUTH = os.path.join(DIR, "auth-header")
-HEADER = "X-Mrday-Token"
+HEADER = "X-OpenLumind-Token"
 MAX_BODY = 16 * 1024 * 1024
 MAX_TEXT = 20000
 
 _jobs = queue.Queue()
-_names = {"__name__": "__mrday__"}
+_names = {"__name__": "__openlumind__"}
 _state = {"server": None, "pump": None, "token": None}
 
 
@@ -82,7 +82,7 @@ def _ensure_token():
     os.makedirs(DIR, exist_ok=True)
     try:
         fd = os.open(AUTH, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(fd, "w") as fh:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
             fh.write("%s: %s\n" % (HEADER, secrets.token_hex(24)))
     except FileExistsError:
         pass  # every bridge on this computer shares one token
@@ -121,17 +121,17 @@ def _clip(text):
 
 
 def _execute(code):
-    tree = ast.parse(code, "<mrday>", "exec")
+    tree = ast.parse(code, "<openlumind>", "exec")
     last = None
     if tree.body and isinstance(tree.body[-1], ast.Expr):
         last = ast.Expression(tree.body.pop().value)
     out = io.StringIO()
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
         try:
-            exec(compile(tree, "<mrday>", "exec"), _names)
-            value = eval(compile(last, "<mrday>", "eval"), _names) if last is not None else None
+            exec(compile(tree, "<openlumind>", "exec"), _names)
+            value = eval(compile(last, "<openlumind>", "eval"), _names) if last is not None else None
         except BaseException as exc:  # SystemExit from the agent's code must not take the app down
-            exc.mrday_out = out.getvalue()
+            exc.openlumind_out = out.getvalue()
             raise
     return value, out.getvalue()
 
@@ -144,10 +144,10 @@ def _run(code):
                      "ms": int((time.time() - started) * 1000)}
     except BaseException as exc:
         # Only the frames of the agent's own code: the bridge's frames say nothing about what to fix.
-        frames = [f for f in traceback.extract_tb(exc.__traceback__) if f.filename == "<mrday>"]
+        frames = [f for f in traceback.extract_tb(exc.__traceback__) if f.filename == "<openlumind>"]
         at = ["line %d, in %s" % (f.lineno, f.name) for f in frames][-5:]
         return 500, {"ok": False, "error": _clip("%s: %s" % (type(exc).__name__, exc)), "at": at,
-                     "out": _clip(getattr(exc, "mrday_out", "")), "ms": int((time.time() - started) * 1000)}
+                     "out": _clip(getattr(exc, "openlumind_out", "")), "ms": int((time.time() - started) * 1000)}
 
 
 def _on_main_thread(fn):
@@ -218,7 +218,7 @@ def _start_pump():
 
 
 class _Handler(http.server.BaseHTTPRequestHandler):
-    server_version = "MrdayBridge/1"
+    server_version = "OpenLumindBridge/1"
 
     def log_message(self, *args):  # keep the app's console clean
         pass
@@ -240,7 +240,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         if host not in ("127.0.0.1", "localhost", "[::1]"):
             return 403, "refused Host %r" % h.get("Host")
         if not hmac.compare_digest((h.get(HEADER) or "").encode(), _state["token"].encode()):
-            return 401, 'missing or wrong %s: send the header file, curl -H @"$HOME/.mrdayone/app-bridges/auth-header"' % HEADER
+            return 401, 'missing or wrong %s: send the header file, curl -H @"$HOME/.openlumind/app-bridges/auth-header"' % HEADER
         return None
 
     def _body(self):
@@ -309,7 +309,7 @@ def start():
     if SCHEDULE == "inline":
         server.serve_forever()
     else:
-        threading.Thread(target=server.serve_forever, name="mrday-bridge", daemon=True).start()
+        threading.Thread(target=server.serve_forever, name="openlumind-bridge", daemon=True).start()
     return server
 
 

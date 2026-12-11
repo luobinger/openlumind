@@ -18,6 +18,7 @@ import brain
 import local_api
 import local_admin
 import local_skills
+import code_map_bridge
 import models as model_registry
 import sys
 import asyncio
@@ -501,6 +502,8 @@ def skill_body(name: str):
     只读、只按名字精确匹配、只返回 bundled_skills 下的一层目录。不做模糊匹配：名字
     来自 system prompt 里那份清单，写错就该报错，而不是猜一个最像的。
     """
+    if not local_skills.skill_allowed(name):
+        raise HTTPException(403, "REA disabled: optional skill unavailable")
     items = {s["name"].lower(): s for s in local_skills.list_skills()}
     hit = items.get(str(name or "").strip().lower())
     if not hit:
@@ -513,17 +516,52 @@ def skill_body(name: str):
     root_str = roots.get(hit.get("source"))
     if not root_str:
         raise HTTPException(404, f"技能「{name}」的来源无效")
+    if not local_skills.skill_allowed(hit["name"], hit.get("path", "")):
+        raise HTTPException(403, "REA disabled: optional skill unavailable")
     root = Path(root_str).resolve()
     candidate = (root / str(hit.get("path") or "")).resolve()
     if not candidate.is_relative_to(root):
         raise HTTPException(403, "非法的技能路径")
     try:
         if candidate.is_file():
-            return {"name": hit["name"], "body": candidate.read_text(encoding="utf-8"),
+            resources = sorted(str(path) for path in candidate.parent.rglob("*")
+                               if path.is_file() and path.resolve().is_relative_to(root)
+                               and path.suffix in {".py", ".js", ".mjs", ".rb", ".ps1", ".sh"})[:200]
+            resource_hint = ("\n\n[OpenLumind skill resources]\nSKILL_DIR=" + str(candidate.parent)
+                             + "\n" + "\n".join(resources))
+            return {"name": hit["name"], "body": candidate.read_text(encoding="utf-8") + resource_hint,
                     "path": str(candidate), "description": hit.get("description", "")}
     except OSError:
         pass
     raise HTTPException(404, f"技能「{name}」的正文文件不存在")
+
+
+@app.post("/api/ide/context-event")
+async def ide_context_event(request: Request):
+    body = await _read_json_object(request)
+    try:
+        validate_json_schema(body, allowed_keys={"root", "sessionId", "event", "prompt", "targets", "tool", "success", "command"},
+                             required_keys=("root", "sessionId", "event"))
+    except ValueError as error:
+        return JSONResponse({"error": str(error)}, status_code=400)
+    from urllib.parse import unquote
+    if (request.headers.get("x-ide-context-events") != "host-v1"
+            or request.headers.get("x-ide-session-id") != body.get("sessionId")
+            or unquote(request.headers.get("x-ide-project-root") or "") != body.get("root")):
+        return JSONResponse({"ok": False, "status": "host-event-mismatch"}, status_code=403)
+    return code_map_bridge.handle_event(body, headers=request.headers)
+
+
+@app.post("/api/ide/product-context")
+async def ide_product_context(request: Request):
+    body = await _read_json_object(request)
+    try:
+        validate_json_schema(body, allowed_keys={"prompt", "model"}, required_keys=("prompt",))
+        if not isinstance(body["prompt"], str) or len(body["prompt"]) > 32000:
+            raise ValueError("invalid prompt")
+    except ValueError as error:
+        return JSONResponse({"error": str(error)}, status_code=400)
+    return {"context": code_map_bridge.context_policy.product_block(body["prompt"], body, request.headers) or ""}
 
 @app.post("/api/ide/assemble")
 async def ide_assemble(request: Request):

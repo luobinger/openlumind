@@ -13,11 +13,11 @@
 # work, or it keeps running in the menu bar: ask the user to quit it); 1 something else failed.
 #
 # Never force-quits: a quit the app refuses is the user's to resolve. Written for the bash 3.2 that macOS ships.
-# MRDAY_APPS_DIRS (colon-separated) and MRDAY_RELAUNCH_WAIT (seconds for each wait) exist only for the tests.
+# OPENLUMIND_APPS_DIRS (colon-separated) and OPENLUMIND_RELAUNCH_WAIT (seconds for each wait) exist only for the tests.
 set -u
 QUIT_TRIES=40   # 20 s for the app to quit
 PORT_TRIES=80   # 40 s for the port to answer (a big Electron app on a slow disk takes 10-20 s)
-if [ -n "${MRDAY_RELAUNCH_WAIT:-}" ]; then QUIT_TRIES=$((MRDAY_RELAUNCH_WAIT * 2)); PORT_TRIES=$((MRDAY_RELAUNCH_WAIT * 2)); fi
+if [ -n "${OPENLUMIND_RELAUNCH_WAIT:-}" ]; then QUIT_TRIES=$((OPENLUMIND_RELAUNCH_WAIT * 2)); PORT_TRIES=$((OPENLUMIND_RELAUNCH_WAIT * 2)); fi
 TARGET="${1:-}"
 MODE="${2:-}"
 [ -n "$TARGET" ] || { echo "usage: bash debug-relaunch.sh <app name | /path/App.app> [--restart | --restore]" >&2; exit 1; }
@@ -33,7 +33,7 @@ if [ -d "$TARGET" ] && [ -f "$TARGET/Contents/Info.plist" ]; then
 else
   want="$(lower "${TARGET%.app}")"
   CANDIDATES=()
-  IFS=: read -r -a ROOTS <<< "${MRDAY_APPS_DIRS:-/Applications:$HOME/Applications:/System/Applications}"
+  IFS=: read -r -a ROOTS <<< "${OPENLUMIND_APPS_DIRS:-/Applications:$HOME/Applications:/System/Applications}"
   for root in "${ROOTS[@]}"; do
     for app in "$root"/*.app "$root"/*/*.app; do [ -d "$app" ] && CANDIDATES+=("$app"); done
   done

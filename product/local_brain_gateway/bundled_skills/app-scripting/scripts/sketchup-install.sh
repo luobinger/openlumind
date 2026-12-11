@@ -7,12 +7,12 @@
 # Exit status is the answer: 0 the bridge answers on 127.0.0.1:47621 now; 3 installed but not answering yet (the last
 # lines say what to do); 2 no SketchUp desktop app here; 1 something failed.
 # Written for the bash 3.2 that macOS ships (no mapfile, no associative arrays).
-# MRDAY_APPS_DIRS (colon-separated, default /Applications:~/Applications) and MRDAY_SKETCHUP_PORT exist only for the tests.
+# OPENLUMIND_APPS_DIRS (colon-separated, default /Applications:~/Applications) and OPENLUMIND_SKETCHUP_PORT exist only for the tests.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 BRIDGE="$HERE/../bridges/sketchup.rb"
-PORT="${MRDAY_SKETCHUP_PORT:-47621}"
-AUTH="$HOME/.mrdayone/app-bridges/auth-header"
+PORT="${OPENLUMIND_SKETCHUP_PORT:-47621}"
+AUTH="$HOME/.openlumind/app-bridges/auth-header"
 LAUNCH=0
 [ "${1:-}" = "--launch" ] && LAUNCH=1
 
@@ -20,7 +20,7 @@ LAUNCH=0
 
 # SketchUp installs as /Applications/SketchUp 20XX/SketchUp.app (LayOut and Style Builder sit next to it).
 APPS=()
-IFS=: read -r -a ROOTS <<< "${MRDAY_APPS_DIRS:-/Applications:$HOME/Applications}"
+IFS=: read -r -a ROOTS <<< "${OPENLUMIND_APPS_DIRS:-/Applications:$HOME/Applications}"
 for root in "${ROOTS[@]}"; do
   for app in "$root"/SketchUp\ 20*/SketchUp.app; do
     [ -d "$app" ] && APPS+=("$app")
@@ -40,7 +40,7 @@ for app in "${APPS[@]}"; do
   year="$(year_of "$app")"
   [ -n "$year" ] || continue
   dir="$(plugins_of "$year")"
-  dest="$dir/mrday_bridge.rb"
+  dest="$dir/openlumind_bridge.rb"
   mkdir -p "$dir" || { echo "could not create $dir" >&2; exit 1; }
   if cmp -s "$BRIDGE" "$dest"; then
     echo "SketchUp $year: bridge already in $dest"
@@ -69,7 +69,7 @@ if [ -n "$RUNNING" ]; then
   year="$(year_of "${open_app:-$NEWEST}")"
   echo "SketchUp ${year} is open, but the bridge is not running in it (SketchUp only loads Plugins when it starts)."
   echo "Start it without restarting: in SketchUp open the Ruby Console (Window menu in older versions, Extensions > Developer in newer ones) and run:"
-  echo "  load \"$(plugins_of "$year")/mrday_bridge.rb\""
+  echo "  load \"$(plugins_of "$year")/openlumind_bridge.rb\""
   echo "Or ask the user to quit and reopen SketchUp (save their work first)."
   exit 3
 fi

@@ -168,6 +168,7 @@ GUARDED_PREFIXES = (
 # Non-IPC string literals in main.js that share a guarded prefix.
 NON_IPC_STRINGS = frozenset({
     "lsp_install_prompted_v2",
+    "rea_disabled",
 })
 _CMD_RE = re.compile(r"^[a-z][a-z0-9]*(?:_[a-z0-9]+)+$")
 

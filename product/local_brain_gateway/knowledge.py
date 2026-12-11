@@ -28,6 +28,7 @@ MIN_SCORE = 3.0
 GENERAL_EXCLUDE = frozenset({
     "michael-design",
     "mrdayone",
+    "openlumind",
     "office-excel",
     "office-ppt",
     "office-word",

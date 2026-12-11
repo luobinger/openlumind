@@ -4,11 +4,12 @@
 import math
 import os
 import sys
+import tempfile
 
 sys.path.insert(0, os.path.dirname(__file__))
 import bpy  # noqa: E402
 import numpy as np  # noqa: E402  (bundled with Blender)
-from _common import aim_camera, import_any, pick_engine, reset_scene, script_args, studio_lights, world_bounds  # noqa: E402
+from _common import aim_camera, bind_action_to_object, import_any, pick_engine, reset_scene, script_args, studio_lights, world_bounds  # noqa: E402
 
 args = script_args()
 if len(args) < 2 or "--action" not in args:
@@ -23,7 +24,9 @@ if action is None:
     raise SystemExit(f"no action named {opts['action']}; have: {[a.name for a in bpy.data.actions]}")
 rigs = [o for o in objects if o.type == "ARMATURE"]
 for rig in rigs:
-    rig.animation_data_create().action = action
+    ad = bind_action_to_object(rig, action)
+    for tr in ad.nla_tracks:
+        tr.mute = True
 scene = bpy.context.scene
 start, end = int(action.frame_range[0]), int(action.frame_range[1])
 # Frame the camera on the bounds of the whole animation, so nothing leaves the cell mid-motion.
@@ -41,7 +44,10 @@ scene.render.film_transparent = True
 scene.render.image_settings.file_format = "PNG"
 scene.render.image_settings.color_mode = "RGBA"
 sheet = np.zeros((dirs * size, frames * size, 4), dtype=np.float32)
-tmp = os.path.join(os.path.dirname(out), "_sprite_frame.png")
+# Frames go to a temp file in the system temp dir, not beside `out` (see look.py: the IDE reports a file that appears and
+# vanishes inside one command as changed, and a killed render leaves it in the project).
+fd, tmp = tempfile.mkstemp(prefix="_sprite_frame_", suffix=".png")
+os.close(fd)
 for d in range(dirs):
     if scene.camera:
         bpy.data.objects.remove(scene.camera, do_unlink=True)

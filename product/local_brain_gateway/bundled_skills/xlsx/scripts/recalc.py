@@ -4,9 +4,11 @@ Recalculates all formulas in an Excel file using LibreOffice
 """
 
 import contextlib
+import io
 import json
 import os
 import platform
+import posixpath
 import re
 import shutil
 import subprocess
@@ -17,8 +19,6 @@ import zipfile
 from pathlib import Path
 
 from office.soffice import get_soffice_env, run_soffice
-
-from openpyxl import load_workbook
 
 MACRO_FILENAME = "Module1.xba"
 SOFFICE_MISSING = "soffice not found on PATH; LibreOffice is required to recalculate"
@@ -41,7 +41,12 @@ RECALCULATE_MACRO = """<?xml version="1.0" encoding="UTF-8"?>
 def has_gtimeout():
     try:
         subprocess.run(
-            ["gtimeout", "--version"], capture_output=True, timeout=1, check=False
+            ["gtimeout", "--version"],
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=1,
+            check=False,
         )
         return True
     except (FileNotFoundError, subprocess.TimeoutExpired):
@@ -59,6 +64,8 @@ def setup_libreoffice_macro(profile_dir: Path, timeout=30):
         run_soffice(
             ["--headless", "--terminate_after_init", f"-env:UserInstallation={url}"],
             capture_output=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=timeout,
         )
     except FileNotFoundError:
@@ -71,11 +78,23 @@ def setup_libreoffice_macro(profile_dir: Path, timeout=30):
         return None, "LibreOffice did not create a usable profile; formulas were NOT recalculated"
 
     try:
-        (macro_dir / MACRO_FILENAME).write_text(RECALCULATE_MACRO)
+        (macro_dir / MACRO_FILENAME).write_text(RECALCULATE_MACRO, encoding="utf-8")
     except OSError as e:
         return None, f"Could not install the recalculation macro: {e}"
 
     return url, None
+
+
+def _names_pattern(names):
+    if not names:
+        return None
+    return re.compile(r"\b(" + "|".join(re.escape(n) for n in sorted(names)) + r")\b")
+
+
+def _existing_cells(ws):
+    if not hasattr(ws, "iter_rows"):
+        return []
+    return [ws._cells[key] for key in sorted(ws._cells)]
 
 
 def external_links_at_risk(filename):
@@ -87,37 +106,51 @@ def external_links_at_risk(filename):
     if not any(n.startswith("xl/externalLinks/") for n in names):
         return []
 
+    from openpyxl import load_workbook
+    from openpyxl.worksheet.formula import ArrayFormula
+
     with contextlib.ExitStack() as stack:
         formulas = load_workbook(filename, data_only=False)
         stack.callback(formulas.close)
         values = load_workbook(filename, data_only=True)
         stack.callback(values.close)
 
-        external_names = [
-            name
-            for name, dn in formulas.defined_names.items()
-            if isinstance(getattr(dn, "value", None), str) and EXTERNAL_REF_RE.search(dn.value)
+        defined_names = list(formulas.defined_names.items())
+        for scope_ws in formulas.worksheets:
+            defined_names.extend(scope_ws.defined_names.items())
+        name_texts = [
+            (name, dn.value)
+            for name, dn in defined_names
+            if isinstance(getattr(dn, "value", None), str)
         ]
-        name_re = (
-            re.compile(r"\b(" + "|".join(re.escape(n) for n in external_names) + r")\b")
-            if external_names
-            else None
-        )
+        external_names = {name for name, text in name_texts if EXTERNAL_REF_RE.search(text)}
+        while True:
+            name_re = _names_pattern(external_names)
+            if name_re is None:
+                break
+            added = {
+                name
+                for name, text in name_texts
+                if name not in external_names and name_re.search(text)
+            }
+            if not added:
+                break
+            external_names |= added
+        name_re = _names_pattern(external_names)
 
         at_risk = []
         for sheet in formulas.sheetnames:
             ws = formulas[sheet]
-            if not hasattr(ws, "iter_rows"):  
-                continue
             cached = values[sheet]
-            for row in ws.iter_rows():
-                for cell in row:
-                    v = cell.value
-                    if not (isinstance(v, str) and v.startswith("=")):
-                        continue
-                    reaches_out = EXTERNAL_REF_RE.search(v) or (name_re and name_re.search(v))
-                    if reaches_out and cached[cell.coordinate].value is None:
-                        at_risk.append(f"{sheet}!{cell.coordinate}")
+            for cell in _existing_cells(ws):
+                v = cell.value
+                if isinstance(v, ArrayFormula):
+                    v = v.text
+                if not (isinstance(v, str) and v.startswith("=")):
+                    continue
+                reaches_out = EXTERNAL_REF_RE.search(v) or (name_re and name_re.search(v))
+                if reaches_out and cached[cell.coordinate].value is None:
+                    at_risk.append(f"{sheet}!{cell.coordinate}")
         return at_risk
 
 
@@ -132,13 +165,13 @@ def recalc(filename, timeout=30, force=False):
 
     try:
         get_soffice_env()
-    except Exception as e:  
+    except Exception as e:
         return {"error": f"Could not prepare the LibreOffice environment: {e}"}
 
     if not force:
         try:
             at_risk = external_links_at_risk(filename)
-        except Exception as e:  
+        except Exception as e:
             return {"error": f"Could not inspect {filename} for external links: {e}"}
         if at_risk:
             shown = at_risk[:MAX_LOCATIONS]
@@ -188,19 +221,47 @@ def _recalc_with_profile(filename, abs_path, timeout, profile_dir: Path):
     timed_out = f"LibreOffice timed out after {timeout}s; formulas were NOT recalculated. Re-run with a longer timeout."
 
     try:
-        result = subprocess.run(
-            cmd, capture_output=True, text=True, env=get_soffice_env(), timeout=timeout + 15
-        )
+        if os.name == "nt":
+            proc = subprocess.Popen(
+                cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                encoding="utf-8",
+                errors="replace",
+                env=get_soffice_env(),
+            )
+            try:
+                _, stderr = proc.communicate(timeout=timeout + 15)
+            except subprocess.TimeoutExpired:
+                subprocess.run(
+                    ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+                    capture_output=True,
+                )
+                proc.communicate()
+                return {"error": timed_out}
+            returncode = proc.returncode
+        else:
+            result = subprocess.run(
+                cmd,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                env=get_soffice_env(),
+                timeout=timeout + 15,
+            )
+            returncode = result.returncode
+            stderr = result.stderr
     except subprocess.TimeoutExpired:
         return {"error": timed_out}
     except FileNotFoundError:
         return {"error": SOFFICE_MISSING}
 
-    if result.returncode == 124:
+    if returncode == 124:
         return {"error": timed_out}
 
-    if result.returncode != 0:
-        detail = (result.stderr or "").strip() or f"soffice exited {result.returncode}"
+    if returncode != 0:
+        detail = (stderr or "").strip() or f"soffice exited {returncode}"
         return {"error": f"LibreOffice failed to recalculate: {detail}"}
 
     if _stamp(abs_path) == before:
@@ -211,72 +272,189 @@ def _recalc_with_profile(filename, abs_path, timeout, profile_dir: Path):
             )
         }
 
-    try:
-        wb = load_workbook(filename, data_only=True)
+    return _report(filename)
 
-        excel_errors = [
-            "#VALUE!",
-            "#DIV/0!",
-            "#REF!",
-            "#NAME?",
-            "#NULL!",
-            "#NUM!",
-            "#N/A",
-        ]
-        error_details = {err: [] for err in excel_errors}
-        total_errors = 0
 
-        for sheet_name in wb.sheetnames:
-            ws = wb[sheet_name]
-            if not hasattr(ws, "iter_rows"):  
-                continue
-            for row in ws.iter_rows():
-                for cell in row:
-                    if cell.value is not None and isinstance(cell.value, str):
-                        for err in excel_errors:
-                            if err in cell.value:
-                                location = f"{sheet_name}!{cell.coordinate}"
-                                error_details[err].append(location)
-                                total_errors += 1
-                                break
+EXCEL_ERRORS = ["#VALUE!", "#DIV/0!", "#REF!", "#NAME?", "#NULL!", "#NUM!", "#N/A"]
 
-        result = {
-            "status": "success" if total_errors == 0 else "errors_found",
-            "total_errors": total_errors,
-            "error_summary": {},
+_MAIN_NS = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
+_REL_NS = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
+_CELL_REF_RE = re.compile(r"([A-Z]+)([0-9]+)")
+MAX_MERGE_CHECKS = 1_000_000
+_MERGE_RE = re.compile(rb'<(?:\w+:)?mergeCell\b[^>]*\bref="([^"]*)"')
+
+
+def _error_in(text):
+    if "#" in text:
+        for err in EXCEL_ERRORS:
+            if err in text:
+                return err
+    return None
+
+
+def _rich_text(node):
+    runs = node.findall(f"{_MAIN_NS}t") + node.findall(f"{_MAIN_NS}r/{_MAIN_NS}t")
+    return "".join(t.text or "" for t in runs)
+
+
+def _row_major(coordinate):
+    column, row = _CELL_REF_RE.fullmatch(coordinate).groups()
+    number = 0
+    for letter in column:
+        number = number * 26 + ord(letter) - ord("A") + 1
+    return int(row), number
+
+
+def _merged_ranges(sheet_xml):
+    ranges = []
+    for ref in _MERGE_RE.findall(sheet_xml):
+        first, _, last = ref.decode().partition(":")
+        ranges.append((*_row_major(first), *_row_major(last)))
+    return ranges
+
+
+def _hidden_by_a_merge(merged, row, column):
+    return any(
+        top <= row <= bottom and left <= column <= right and (row, column) != (top, left)
+        for top, left, bottom, right in merged
+    )
+
+
+def _scan_xml(filename):
+    from defusedxml.ElementTree import fromstring, iterparse
+
+    error_details = {err: [] for err in EXCEL_ERRORS}
+    formula_count = 0
+    merge_checks = 0
+
+    with zipfile.ZipFile(filename) as archive:
+        workbook = fromstring(archive.read("xl/workbook.xml"))
+        if workbook.tag != f"{_MAIN_NS}workbook":
+            raise ValueError("not a transitional OOXML workbook")
+        targets = {
+            rel.get("Id"): rel.get("Target")
+            for rel in fromstring(archive.read("xl/_rels/workbook.xml.rels"))
         }
 
-        for err_type, locations in error_details.items():
-            if locations:
-                entry = {"count": len(locations), "locations": locations[:MAX_LOCATIONS]}
-                if len(locations) > MAX_LOCATIONS:
-                    entry["locations_truncated"] = len(locations) - MAX_LOCATIONS
-                result["error_summary"][err_type] = entry
+        shared_errors, shared_equals = {}, set()
+        if "xl/sharedStrings.xml" in archive.namelist():
+            with archive.open("xl/sharedStrings.xml") as part:
+                index = 0
+                for _, node in iterparse(part):
+                    if node.tag != f"{_MAIN_NS}si":
+                        continue
+                    text = _rich_text(node).replace("x005F_", "")
+                    err = _error_in(text)
+                    if err:
+                        shared_errors[index] = err
+                    if text.startswith("="):
+                        shared_equals.add(index)
+                    index += 1
+                    node.clear()
 
-        wb.close()
-
-        wb_formulas = load_workbook(filename, data_only=False)
-        formula_count = 0
-        for sheet_name in wb_formulas.sheetnames:
-            ws = wb_formulas[sheet_name]
-            if not hasattr(ws, "iter_rows"):  
+        for sheet in workbook.find(f"{_MAIN_NS}sheets"):
+            target = targets[sheet.get(f"{_REL_NS}id")]
+            if target.startswith("/"):
+                part_name = target.lstrip("/")
+            else:
+                part_name = posixpath.normpath(f"xl/{target}")
+            if "/worksheets/" not in part_name:
                 continue
-            for row in ws.iter_rows():
-                for cell in row:
-                    if (
-                        cell.value
-                        and isinstance(cell.value, str)
-                        and cell.value.startswith("=")
-                    ):
-                        formula_count += 1
-        wb_formulas.close()
+            found = []
+            xml = archive.read(part_name)
+            merged = _merged_ranges(xml)
+            for _, node in iterparse(io.BytesIO(xml)):
+                if node.tag == f"{_MAIN_NS}row":
+                    node.clear()
+                if node.tag != f"{_MAIN_NS}c":
+                    continue
+                if node.get("r") is None:
+                    raise ValueError("a cell without its address")
+                formula = node.find(f"{_MAIN_NS}f")
+                is_formula = formula is not None and formula.get("t") != "dataTable"
+                err = None
+                cell_type = node.get("t", "n")
+                if cell_type == "s":
+                    index = int(node.findtext(f"{_MAIN_NS}v"))
+                    err = shared_errors.get(index)
+                    is_formula = is_formula or (formula is None and index in shared_equals)
+                elif cell_type not in ("n", "b", "d"):
+                    inline = node.find(f"{_MAIN_NS}is")
+                    text = node.findtext(f"{_MAIN_NS}v") if inline is None else _rich_text(inline)
+                    err = _error_in(text or "")
+                    is_formula = is_formula or (formula is None and (text or "").startswith("="))
+                if not is_formula and not err:
+                    continue
+                row, column = _row_major(node.get("r"))
+                merge_checks += len(merged)
+                if merge_checks > MAX_MERGE_CHECKS:
+                    raise ValueError("too many merged ranges for this many cells")
+                if _hidden_by_a_merge(merged, row, column):
+                    continue
+                formula_count += is_formula
+                if err:
+                    found.append(((row, column), err, node.get("r")))
+            for _, err, coordinate in sorted(found):
+                error_details[err].append(f"{sheet.get('name')}!{coordinate}")
 
-        result["total_formulas"] = formula_count
+    return error_details, formula_count
 
-        return result
 
+def _scan_with_openpyxl(filename):
+    from openpyxl import load_workbook
+    from openpyxl.worksheet.formula import ArrayFormula
+
+    error_details = {err: [] for err in EXCEL_ERRORS}
+    wb = load_workbook(filename, data_only=True)
+    for sheet_name in wb.sheetnames:
+        ws = wb[sheet_name]
+        for cell in _existing_cells(ws):
+            if isinstance(cell.value, str):
+                err = _error_in(cell.value)
+                if err:
+                    error_details[err].append(f"{sheet_name}!{cell.coordinate}")
+    wb.close()
+
+    wb_formulas = load_workbook(filename, data_only=False)
+    formula_count = 0
+    for sheet_name in wb_formulas.sheetnames:
+        ws = wb_formulas[sheet_name]
+        for cell in _existing_cells(ws):
+            v = cell.value
+            if isinstance(v, ArrayFormula):
+                v = v.text
+            if isinstance(v, str) and v.startswith("="):
+                formula_count += 1
+    wb_formulas.close()
+
+    return error_details, formula_count
+
+
+def _report(filename):
+    try:
+        try:
+            error_details, formula_count = _scan_xml(filename)
+        except Exception:
+            error_details, formula_count = _scan_with_openpyxl(filename)
     except Exception as e:
         return {"error": str(e)}
+
+    total_errors = sum(len(locations) for locations in error_details.values())
+    result = {
+        "status": "success" if total_errors == 0 else "errors_found",
+        "total_errors": total_errors,
+        "error_summary": {},
+    }
+
+    for err_type, locations in error_details.items():
+        if locations:
+            entry = {"count": len(locations), "locations": locations[:MAX_LOCATIONS]}
+            if len(locations) > MAX_LOCATIONS:
+                entry["locations_truncated"] = len(locations) - MAX_LOCATIONS
+            result["error_summary"][err_type] = entry
+
+    result["total_formulas"] = formula_count
+    return result
 
 
 def main():
@@ -297,7 +475,12 @@ def main():
         sys.exit(1)
 
     filename = args[0]
-    timeout = int(args[1]) if len(args) > 1 else 30
+    try:
+        timeout = int(args[1]) if len(args) > 1 else 30
+    except ValueError:
+        result = {"error": f"timeout must be an integer number of seconds, got {args[1]!r}"}
+        print(json.dumps(result, indent=2))
+        sys.exit(1)
 
     result = recalc(filename, timeout, force=force)
     print(json.dumps(result, indent=2))

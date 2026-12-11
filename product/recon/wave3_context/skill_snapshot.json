@@ -1,0 +1,1685 @@
+{
+  "source": "installed mdo 0.14.32 Mach-O embedded skill resources",
+  "binary_sha256": "5895c0ab69d1360e052303b6371bcbc4c13cd67141ae59f4831bec76874d9de3",
+  "added": [
+    "app-protection",
+    "code-map",
+    "cyber-defense",
+    "market-hunter"
+  ],
+  "updated": [
+    "animation",
+    "app-scripting",
+    "audio",
+    "blender",
+    "docx",
+    "game-craft",
+    "godot",
+    "init",
+    "pdf",
+    "penetration-testing",
+    "phaser",
+    "pptx",
+    "reverse-engineering",
+    "security-review",
+    "threejs-game",
+    "xlsx"
+  ],
+  "excluded_owner": {
+    "code-map": "A"
+  },
+  "files": {
+    "animation/SKILL.md": {
+      "source_sha256": "163540b0832e3501e21f4b090f26d87f4f4f88b7ba2edddfb92eba30076e2cc7",
+      "adapted_sha256": "2517bee8d3b3754bcf33d761cef969dddbf0d649dc9b6b1739021f982d983154"
+    },
+    "animation/scripts/_film_boot.py": {
+      "source_sha256": "25a939c9dd23b38992ad3e1593b094036249f533f24bd27ece50f02d309cba15",
+      "adapted_sha256": "04453b254517675132a3c897fa2c459534e5c2128aecca7aab51412e704fc3eb"
+    },
+    "animation/scripts/_motion.py": {
+      "source_sha256": "15121dd1342eed6e0dae6134ac675407b75bf4ed9ed231dff150de60b51c582c",
+      "adapted_sha256": "15121dd1342eed6e0dae6134ac675407b75bf4ed9ed231dff150de60b51c582c"
+    },
+    "animation/scripts/app_capture_film.py": {
+      "source_sha256": "552152d2f5c6eac3f2f42b440ed84c00238695094d6d059dc2422036ea22883a",
+      "adapted_sha256": "b2b19ecbb9dd110bb87f10ef1bb5c8fb18aa1b8b49c88b8b528bf106fe341970"
+    },
+    "animation/scripts/film_render.py": {
+      "source_sha256": "57ad08e30d7688dd49505315f00a6b2fab28b7f3d1f6c3680894dae9dea1a2f0",
+      "adapted_sha256": "def9b83227acaf6e05e233f78a9f25b57d9e7c0fbe30a282b7d8c86cd5f1ee1e"
+    },
+    "animation/scripts/frames.py": {
+      "source_sha256": "13bf5974abcd5bbdccee5cef0f886f10a903253e820ba37c1edb84f015eff5ea",
+      "adapted_sha256": "14d77d4501312ba5be03d980142bba9a3c059d5abc5cb372042c71bdfae6780c"
+    },
+    "animation/scripts/smart_edit.py": {
+      "source_sha256": "e3fbb09bb6f736137e3ed29c25546f53f685f831acbc5e7ace69c3c1c719fe35",
+      "adapted_sha256": "86b55a963f1a2f145a72f317726010ac72fd4c4f3e7beeaedfb1018a37c6d5ad"
+    },
+    "animation/scripts/still_motion.py": {
+      "source_sha256": "9b09a8124f69746d85991a8fab8db865dd8e5af934426dd668020b25328bf712",
+      "adapted_sha256": "9b09a8124f69746d85991a8fab8db865dd8e5af934426dd668020b25328bf712"
+    },
+    "animation/scripts/video_check.py": {
+      "source_sha256": "1263e33f074d7406f0cb082e6c4f4ceda0b8c50435032511e179b23f47fe217b",
+      "adapted_sha256": "1263e33f074d7406f0cb082e6c4f4ceda0b8c50435032511e179b23f47fe217b"
+    },
+    "app-protection/SKILL.md": {
+      "source_sha256": "e6f875b0bed5534f856dd611f6b63c3a137269c8417faf4b84ab92507ae19f2e",
+      "adapted_sha256": "2c48c63ab00375838f46088b8fa4fb40f414f81d206f042b4d49aa9cd7771ddc"
+    },
+    "app-protection/scripts/armor_templates.mjs": {
+      "source_sha256": "c439054bcc90b89faa8eb7ab843bc2ec411fa9994bc8a8e5fa2cff7b2a1281d6",
+      "adapted_sha256": "efe2417fffbff9ddfc7701bf50f277109c88d64ad81ca78a447e2959c7e084a9"
+    },
+    "app-protection/scripts/artifact_guard.mjs": {
+      "source_sha256": "e65ee35fc9ea5eba0341ae9d3d0d603c3aab79940f6ee17a8e3f6393d691609b",
+      "adapted_sha256": "33096fac3883af222d7b0d689668bb70fd8e2de558c978583620b3613cccef36"
+    },
+    "app-protection/scripts/auto_armor_kit.mjs": {
+      "source_sha256": "bc80b17dfd4ccfe7798fdcb7b29f6e590357d7f6866c36ca23e41f45f72b243f",
+      "adapted_sha256": "5fa5d2859ba164337b8cc0a6623120d421baa3d5e424cfc6723d3deb139409fc"
+    },
+    "app-protection/scripts/license_kit.mjs": {
+      "source_sha256": "8cb8541400d669095a0cecd9d262a5e5d391136690779e983373424305d0e28e",
+      "adapted_sha256": "8cb8541400d669095a0cecd9d262a5e5d391136690779e983373424305d0e28e"
+    },
+    "app-protection/scripts/redteam_crack_gate.mjs": {
+      "source_sha256": "5468ebbb56c21256e37f2fb592bae3d7f0021cfe4b6738a10e79e35b4c8c1955",
+      "adapted_sha256": "5468ebbb56c21256e37f2fb592bae3d7f0021cfe4b6738a10e79e35b4c8c1955"
+    },
+    "app-scripting/SKILL.md": {
+      "source_sha256": "68c965b8b3057b13b2e3b0671308f2ab352c072644d3cf8a10959a157c199891",
+      "adapted_sha256": "6967c5ef1d695134e38879549771b7d804872f836c40bef25f0388d0dd4db361"
+    },
+    "app-scripting/apps/other-apps.md": {
+      "source_sha256": "88c30a02fa2713ba0c0b0ea88a62f3e48474b9b0d19de69b954c97eb162faa59",
+      "adapted_sha256": "933b2b159fcdfb3f48e7357aa803dc391521d29bbf4240dc88fbf60a194ed7f0"
+    },
+    "app-scripting/apps/sketchup.md": {
+      "source_sha256": "b5da57cbfbdc11c0d7d716893cfb7bce2a88e099447eac2438ada4d035257c2c",
+      "adapted_sha256": "b5da57cbfbdc11c0d7d716893cfb7bce2a88e099447eac2438ada4d035257c2c"
+    },
+    "app-scripting/bridges/python_bridge.py": {
+      "source_sha256": "ee1ee64207693d851d37eae50e984d0539fb8459979ca4c82975c626a8894c46",
+      "adapted_sha256": "d98495c6174b665f0ecc3b26b4fe622a05d8e83c8a3cbc0e7e7209d4a6767bb1"
+    },
+    "app-scripting/bridges/sketchup.rb": {
+      "source_sha256": "703a8eaaa95c53ede229a7236a582692f2173b034558960f55336e3e5b605458",
+      "adapted_sha256": "ec073ddc3132cd3249befc00e312e59b8695daee5b5afe8ca8ddeaa8a09e447f"
+    },
+    "app-scripting/scripts/debug-relaunch.ps1": {
+      "source_sha256": "4b899bc27da8d1ab8c178bfbe3699ed7326ed78e63cf182b9bac4c07343efca3",
+      "adapted_sha256": "0ef3a306a928d44f2cb5beb4b481e482ee5dd56c07bd4728cead0c3d48b916d0"
+    },
+    "app-scripting/scripts/debug-relaunch.sh": {
+      "source_sha256": "3d44b59a91c49e912b9b9d3dbf0f82db134823c0a775ae5857417f5d0584ff59",
+      "adapted_sha256": "e2ed028fcc7f765418aa84fcfab42a4ca206ad4be9df30bf57f2001f2997052d"
+    },
+    "app-scripting/scripts/reconcile_office.py": {
+      "source_sha256": "069643725bd58a2875ee8bf5f3afe666eb118c2031a6ebca5ee8ee16915e7c6e",
+      "adapted_sha256": "069643725bd58a2875ee8bf5f3afe666eb118c2031a6ebca5ee8ee16915e7c6e"
+    },
+    "app-scripting/scripts/sketchup-install.ps1": {
+      "source_sha256": "0738e4833b9cbda178d9e139f313162a8d239ee1f737e79a0bfc2042efc59d51",
+      "adapted_sha256": "98db0d729a71f5b6188c2518ce8e8529d5e6ff9b0938e83e66d9a5154750c1e6"
+    },
+    "app-scripting/scripts/sketchup-install.sh": {
+      "source_sha256": "a37512dd590476af7df29651daf00814226eaa15aad6ab20e2fc15536d3956fd",
+      "adapted_sha256": "cf95dffcfacb36fb52dc749206c2dbe3171f84c88adeddedbedb1ca0779778a1"
+    },
+    "audio/SKILL.md": {
+      "source_sha256": "45e6d75faa7cc4e6e8802b6fee7d896da207de7b233020cc8ebc1ffa7428afc3",
+      "adapted_sha256": "aee014ac95ce2ccf29d78f1d3f181086844f3b6aaa112d5b71444e1b354dbb81"
+    },
+    "audio/scripts/beat_detect.py": {
+      "source_sha256": "b5f07e4c136be8fffe88c96944dc8c3b04641759e074a7bee2d4149f028d1830",
+      "adapted_sha256": "b5f07e4c136be8fffe88c96944dc8c3b04641759e074a7bee2d4149f028d1830"
+    },
+    "audio/scripts/check.py": {
+      "source_sha256": "c6a43e73ca5fde2092a73f3088b7af7f49d6db4d04fc247f475b58e2b4db6df0",
+      "adapted_sha256": "c6a43e73ca5fde2092a73f3088b7af7f49d6db4d04fc247f475b58e2b4db6df0"
+    },
+    "audio/scripts/foley.py": {
+      "source_sha256": "c86c5e332c364e21d629e329cd2f88c9609b2a7a64a1a3f1a12df0d620acb86a",
+      "adapted_sha256": "c86c5e332c364e21d629e329cd2f88c9609b2a7a64a1a3f1a12df0d620acb86a"
+    },
+    "audio/scripts/music_fetch.py": {
+      "source_sha256": "00a72eea31717d069be586bcd7214380dc25b974db48abcc738a2d038dc20ebf",
+      "adapted_sha256": "cf5e9bc6fc1c7e5f0f9b32c1621e1d691dc57f04dee8866c1aed9cbf66c11d28"
+    },
+    "audio/scripts/render.mjs": {
+      "source_sha256": "5e667d2cb85696374447d66e60c75f3952767366ffe2f8d0e6f8419a215a39b0",
+      "adapted_sha256": "7a59f9e388ac72dad62cf6bc03e1d68b9287e747bcf5eeb544b56f87ea004e31"
+    },
+    "audio/scripts/voiceover_duck.py": {
+      "source_sha256": "78d292fb0e5ba2c086c9e500f1337b90b9e3908dac767a9df996421df211378e",
+      "adapted_sha256": "cda721b3160d89c95fd80bd07ba5237107a93bdd8875ed993b2aad8fd7f020b7"
+    },
+    "blender/SKILL.md": {
+      "source_sha256": "ce9e17e9f6d56d558c465941bd5c0f5b2496f1b61d85fd1aee5c232e42e37c1d",
+      "adapted_sha256": "b1088dbafacdac05665106d19bf63f095d00ead7f4bca1dd4120e4e8151664d9"
+    },
+    "blender/scripts/_character_parts.py": {
+      "source_sha256": "b59547fa4e9a653c479bb61cccaf08b5e254b38570c70264ec412280226d2968",
+      "adapted_sha256": "b3363d9069042485a9d236179a8781c3bf1f3faffbc25a6f3f1952358c5fbdad"
+    },
+    "blender/scripts/_common.py": {
+      "source_sha256": "870581762855061f6ba220b7c87b24cf01bd1e33ca05df49d35ebf6e38b127d5",
+      "adapted_sha256": "2756ea06a1f3b3ec313a0c9101ecb88f6092c0d25a60ddb89bf61352e4c91087"
+    },
+    "blender/scripts/_motion_clips.py": {
+      "source_sha256": "0089c418c47ed785b52343d329056c1d976d51c973f7f2a27917a2b4dbaa8ad1",
+      "adapted_sha256": "0089c418c47ed785b52343d329056c1d976d51c973f7f2a27917a2b4dbaa8ad1"
+    },
+    "blender/scripts/_rig_templates.py": {
+      "source_sha256": "006faa77acfafcd345049da14d0c99f47a5cdd16aa51d987cf47d0eca1e2fb0d",
+      "adapted_sha256": "006faa77acfafcd345049da14d0c99f47a5cdd16aa51d987cf47d0eca1e2fb0d"
+    },
+    "blender/scripts/apply_animations.py": {
+      "source_sha256": "436467e5b313bfa9996da295e7d0a04c91e4275c06e50522409183ac325a2692",
+      "adapted_sha256": "eb5cf667d7aa53c6343bdaa35c13ff4e77a00bea86e1ad4bb6ab76b24381922f"
+    },
+    "blender/scripts/character_base.py": {
+      "source_sha256": "0a5942a4568b1febc76b8d9f4803da8e5fcc28ee30920c61c9764d2397a5b531",
+      "adapted_sha256": "690afa93a70adaf3fbaea29124d26e91279836f39003c4adcb2e6b23f9955c10"
+    },
+    "blender/scripts/export_glb.py": {
+      "source_sha256": "395bebd33c695173a29c41364cc405be67fd018a21c780089c4e81d95f8908cb",
+      "adapted_sha256": "395bebd33c695173a29c41364cc405be67fd018a21c780089c4e81d95f8908cb"
+    },
+    "blender/scripts/inspect_model.py": {
+      "source_sha256": "38c1b48846c4c7b2e8a274e7f5894a6d14a5bb3686dff352ae3e7b69992b6fff",
+      "adapted_sha256": "38c1b48846c4c7b2e8a274e7f5894a6d14a5bb3686dff352ae3e7b69992b6fff"
+    },
+    "blender/scripts/look.py": {
+      "source_sha256": "dc19283ac908610c02a260972f107c170c4a903007ea5776eab35f4a21c06858",
+      "adapted_sha256": "dc19283ac908610c02a260972f107c170c4a903007ea5776eab35f4a21c06858"
+    },
+    "blender/scripts/new_blend.py": {
+      "source_sha256": "776da67a19a1bddeb5557b607ae150fcc96a8763cd663d19e70d73eaff024f98",
+      "adapted_sha256": "776da67a19a1bddeb5557b607ae150fcc96a8763cd663d19e70d73eaff024f98"
+    },
+    "blender/scripts/pbr_studio.py": {
+      "source_sha256": "8f89f1baa10c677b93af8c882b5dd66756755a4addf9dfe789d52bc7f9a0ffe3",
+      "adapted_sha256": "8f89f1baa10c677b93af8c882b5dd66756755a4addf9dfe789d52bc7f9a0ffe3"
+    },
+    "blender/scripts/rig_character.py": {
+      "source_sha256": "5c344858108de45a3a06e9217f79d8eee3a1f42bf14e1035751581707c3a9309",
+      "adapted_sha256": "4513abf9dbf3f1c887ca83bd78e8e3891e6dee7231d49090e4e33152de2b9f5f"
+    },
+    "blender/scripts/rig_check.py": {
+      "source_sha256": "638da9d3f29e7f68055d2c48ac6161d71805fd3fbc76eb24eeb7871d324e8dd7",
+      "adapted_sha256": "638da9d3f29e7f68055d2c48ac6161d71805fd3fbc76eb24eeb7871d324e8dd7"
+    },
+    "blender/scripts/sprite_sheet.py": {
+      "source_sha256": "0b6c8fdd07178b2fc88c89296387a3d3080928a84c14990a97b7bab1de1417a2",
+      "adapted_sha256": "0b6c8fdd07178b2fc88c89296387a3d3080928a84c14990a97b7bab1de1417a2"
+    },
+    "cyber-defense/SKILL.md": {
+      "source_sha256": "fa7bafcdf697a0752e1ef26dfa181fd4f5c347fa66b72cdd99dd66a1fdaa7f27",
+      "adapted_sha256": "f656fb9264d8bc0fdef98674225a587c52618e056902d26f04d540cd11648a38"
+    },
+    "cyber-defense/scripts/antibot_anticheat_kit.mjs": {
+      "source_sha256": "298d7983218fbe90bdb3f48ad7d93de84c3b8677ac3d5a6327885dbedadf3f79",
+      "adapted_sha256": "298d7983218fbe90bdb3f48ad7d93de84c3b8677ac3d5a6327885dbedadf3f79"
+    },
+    "cyber-defense/scripts/api_hash_yara.mjs": {
+      "source_sha256": "eeac1f96d4485c2d92744d604e95064a337866bc42090ff00ca1d185e7fa064f",
+      "adapted_sha256": "423d71b2ff52dcf0453b48b810d5386e9b6ae5c88dd114b45048b5d3d2a5f3aa"
+    },
+    "cyber-defense/scripts/deception_kit.mjs": {
+      "source_sha256": "2c24e7e1b03e88489d45db18dbb93d56ff5ca1190ee2569fe5d719e248cc24e7",
+      "adapted_sha256": "0ebd1721075c96682fb78afc4ccf34e8c58567e201ef3ed1baadc404ef7bbb4b"
+    },
+    "cyber-defense/scripts/malware_adversarial_kit.mjs": {
+      "source_sha256": "e114a8f99095dfe1cb9589023974aa46947598390592268751eb743a4d9281e1",
+      "adapted_sha256": "6c676acb63178f527fe7c16807aee1c91906b74cfc0c15c54fa45f65d6d0faef"
+    },
+    "cyber-defense/scripts/payload_vaccine.mjs": {
+      "source_sha256": "f85003a220a9679625aa8602eb6fa0b154d0f88a134d6fc2a395db3dd1a33b43",
+      "adapted_sha256": "45a30d4212b4f621c4ec05df8c81fc118e7802adcbabbe6a1206dbf45f07c0bf"
+    },
+    "cyber-defense/scripts/perimeter_killswitch.mjs": {
+      "source_sha256": "ecddbe1300bb9dc7639b4a041f8d5bde08c6aafced645f1245b12a8fe9f23f2c",
+      "adapted_sha256": "2cead5bb96bc361ff6a2a9e8cfb535c26ba050881e21e8fe1b526d98a0da20e8"
+    },
+    "docx/LICENSE.txt": {
+      "source_sha256": "79f6d8f5b427252fa3b1c11ecdbdb6bf610b944f7530b4de78f770f38741cfaa",
+      "adapted_sha256": "79f6d8f5b427252fa3b1c11ecdbdb6bf610b944f7530b4de78f770f38741cfaa"
+    },
+    "docx/SKILL.md": {
+      "source_sha256": "9aa8eb9703e6567fae50bb79dd35db0c8d001fb55155cc7958aaa851ee24402c",
+      "adapted_sha256": "f005fca7c6eeaf33f4f71e93166f3c68afb25804082a94b3c97071352e5ce51e"
+    },
+    "docx/scripts/__init__.py": {
+      "source_sha256": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+      "adapted_sha256": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b"
+    },
+    "docx/scripts/accept_changes.py": {
+      "source_sha256": "4d6f511d3fb96a58ffa4342f91086cf8a450708ada537c5aaf3d9c51f96ffd88",
+      "adapted_sha256": "4d6f511d3fb96a58ffa4342f91086cf8a450708ada537c5aaf3d9c51f96ffd88"
+    },
+    "docx/scripts/comment.py": {
+      "source_sha256": "37d116e5f56bb142b208c6c6a4bbcf960495abf470ddb7c6675ccfac864ba3d7",
+      "adapted_sha256": "d60a8f37c1734e3bb16752dff3fbb26bf037991c7eaf236d852a0c7d6a782458"
+    },
+    "docx/scripts/merge_runs.py": {
+      "source_sha256": "3ab367fd7fba4647943d0aa5e65203b15458551410f5ffc821d902616a4b9f40",
+      "adapted_sha256": "f19598edb7cde8fe04b292d88a4f4c122c50fa55f42868f1d9986d3d5f2a563f"
+    },
+    "docx/scripts/office/helpers/__init__.py": {
+      "source_sha256": "e62e525673baa71fa2c9f01d637c37b44383146a46c28957ba3d9d41e1a4ba21",
+      "adapted_sha256": "e62e525673baa71fa2c9f01d637c37b44383146a46c28957ba3d9d41e1a4ba21"
+    },
+    "docx/scripts/office/helpers/pptx_chart.py": {
+      "source_sha256": "47ac266f7d39d11ede6bb0d1f3a19d801394fd2964636f1b48beb701f1832964",
+      "adapted_sha256": "47ac266f7d39d11ede6bb0d1f3a19d801394fd2964636f1b48beb701f1832964"
+    },
+    "docx/scripts/office/helpers/pptx_slide.py": {
+      "source_sha256": "7b9f69b4a5bd6a2d9eabf9e0e3e796d7a421373145f6a8cd11f60b7ba2d6a5d0",
+      "adapted_sha256": "7b9f69b4a5bd6a2d9eabf9e0e3e796d7a421373145f6a8cd11f60b7ba2d6a5d0"
+    },
+    "docx/scripts/office/helpers/pptx_theme.py": {
+      "source_sha256": "ebb54c56e9c13807f5f98f0cae22d47cdd0162da8525eaa664e3f2c8c8d6bb03",
+      "adapted_sha256": "de2c20d5d6cf0193ea8241f833c4fb4ee71d66a0dc6fa23d8635cfcfe16c71ac"
+    },
+    "docx/scripts/office/schemas/ISO-IEC29500-4_2016/dml-chart.xsd": {
+      "source_sha256": "41b93bd8857cc68b1e43be2806a872d736a9bdd6566900062d8fdb57d7bbb354",
+      "adapted_sha256": "41b93bd8857cc68b1e43be2806a872d736a9bdd6566900062d8fdb57d7bbb354"
+    },
+    "docx/scripts/office/schemas/ISO-IEC29500-4_2016/dml-chartDrawing.xsd": {
+      "source_sha256": "3fd0586f2637b98bb9886f0e0b67d89e1cc987c2d158cc7deb5f5b9890ced412",
+      "adapted_sha256": "3fd0586f2637b98bb9886f0e0b67d89e1cc987c2d158cc7deb5f5b9890ced412"
+    },
+    "docx/scripts/office/schemas/ISO-IEC29500-4_2016/dml-diagram.xsd": {
+      "source_sha256": "29b254ee0d10414a8504b5a08149c7baec35a60d5ff607d6b3f492aa36815f40",
+      "adapted_sha256": "29b254ee0d10414a8504b5a08149c7baec35a60d5ff607d6b3f492aa36815f40"
+    },
+    "docx/scripts/office/schemas/ISO-IEC29500-4_2016/dml-lockedCanvas.xsd": {
+      "source_sha256": "5cb76dabd8b97d1e9308a1700b90c20139be4d50792d21a7f09789f5cccd6026",
+      "adapted_sha256": "5cb76dabd8b97d1e9308a1700b90c20139be4d50792d21a7f09789f5cccd6026"
+    },
+    "docx/scripts/office/schemas/ISO-IEC29500-4_2016/dml-main.xsd": {
+      "source_sha256": "5375417f0f5394b8dd1a7035b9679151f19a6b65df309dec10cfb4a420cb00e9",
+      "adapted_sha256": "5375417f0f5394b8dd1a7035b9679151f19a6b65df309dec10cfb4a420cb00e9"
+    },
+    "docx/scripts/office/schemas/ISO-IEC29500-4_2016/dml-picture.xsd": {
+      "source_sha256": "5d389d42befbebd91945d620242347caecd3367f9a3a7cf8d97949507ae1f53c",
+      "adapted_sha256": "5d389d42befbebd91945d620242347caecd3367f9a3a7cf8d97949507ae1f53c"
+    },
+    "docx/scripts/office/schemas/ISO-IEC29500-4_2016/dml-spreadsheetDrawing.xsd": {
+      "source_sha256": "b4532b6d258832953fbb3ee4c711f4fe25d3faf46a10644b2505f17010d01e88",
+      "adapted_sha256": "b4532b6d258832953fbb3ee4c711f4fe25d3faf46a10644b2505f17010d01e88"
+    },
+    "docx/scripts/office/schemas/ISO-IEC29500-4_2016/dml-wordprocessingDrawing.xsd": {
+      "source_sha256": "bdad416b096b61d37b71603b2c949484f9070c830bdaeba93bf35e15c8900614",
+      "adapted_sha256": "bdad416b096b61d37b71603b2c949484f9070c830bdaeba93bf35e15c8900614"
+    },
+    "docx/scripts/office/schemas/ISO-IEC29500-4_2016/pml.xsd": {
+      "source_sha256": "d173c3e5d61e42e2e3a97226c632fd2ab7cc481fc4e492365b87024ab546daff",
+      "adapted_sha256": "d173c3e5d61e42e2e3a97226c632fd2ab7cc481fc4e492365b87024ab546daff"
+    },
+    "docx/scripts/office/schemas/ISO-IEC29500-4_2016/shared-additionalCharacteristics.xsd": {
+      "source_sha256": "3c6709101c6aaa82888df5d8795c33f9e857196790eb320d9194e64be2b6bdd8",
+      "adapted_sha256": "3c6709101c6aaa82888df5d8795c33f9e857196790eb320d9194e64be2b6bdd8"
+    },
+    "docx/scripts/office/schemas/ISO-IEC29500-4_2016/shared-bibliography.xsd": {
+      "source_sha256": "0b364451dc36a48dd6dae0f3b6ada05fd9b71e5208211f8ee5537d7e51a587e2",
+      "adapted_sha256": "0b364451dc36a48dd6dae0f3b6ada05fd9b71e5208211f8ee5537d7e51a587e2"
+    },
+    "docx/scripts/office/schemas/ISO-IEC29500-4_2016/shared-commonSimpleTypes.xsd": {
+      "source_sha256": "e2abacbb9a55ce1365f8961bc1b1395bbc811e512b111000d8c333f98458dece",
+      "adapted_sha256": "e2abacbb9a55ce1365f8961bc1b1395bbc811e512b111000d8c333f98458dece"
+    },
+    "docx/scripts/office/schemas/ISO-IEC29500-4_2016/shared-customXmlDataProperties.xsd": {
+      "source_sha256": "0ef4bb354ff44b923564c4ddbdda5987919d220225129ec94614a618ceafc281",
+      "adapted_sha256": "0ef4bb354ff44b923564c4ddbdda5987919d220225129ec94614a618ceafc281"
+    },
+    "docx/scripts/office/schemas/ISO-IEC29500-4_2016/shared-customXmlSchemaProperties.xsd": {
+      "source_sha256": "0d103b99a4a8652f8871552a69d42d2a3760ac6a5e3ef02d979c4273257ff6a4",
+      "adapted_sha256": "0d103b99a4a8652f8871552a69d42d2a3760ac6a5e3ef02d979c4273257ff6a4"
+    },
+    "docx/scripts/office/schemas/ISO-IEC29500-4_2016/shared-documentPropertiesCustom.xsd": {
+      "source_sha256": "9c085407751b9061c1f996f6c39ce58451be22a8d334f09175f0e89e42736285",
+      "adapted_sha256": "9c085407751b9061c1f996f6c39ce58451be22a8d334f09175f0e89e42736285"
+    },
+    "docx/scripts/office/schemas/ISO-IEC29500-4_2016/shared-documentPropertiesExtended.xsd": {
+      "source_sha256": "bc92e36ccd233722d4c5869bec71ddc7b12e2df56059942cce5a39065cc9c368",
+      "adapted_sha256": "bc92e36ccd233722d4c5869bec71ddc7b12e2df56059942cce5a39065cc9c368"
+    },
+    "docx/scripts/office/schemas/ISO-IEC29500-4_2016/shared-documentPropertiesVariantTypes.xsd": {
+      "source_sha256": "7b5b7413e2c895b1e148e82e292a117d53c7ec65b0696c992edca57b61b4a74b",
+      "adapted_sha256": "7b5b7413e2c895b1e148e82e292a117d53c7ec65b0696c992edca57b61b4a74b"
+    },
+    "docx/scripts/office/schemas/ISO-IEC29500-4_2016/shared-math.xsd": {
+      "source_sha256": "3213ef1631606250f5010b42cad7ef716f7c59426367798e33c374c0ec391d3a",
+      "adapted_sha256": "3213ef1631606250f5010b42cad7ef716f7c59426367798e33c374c0ec391d3a"
+    },
+    "docx/scripts/office/schemas/ISO-IEC29500-4_2016/shared-relationshipReference.xsd": {
+      "source_sha256": "12264f3c03d738311cd9237d212f1c07479e70f0cbe1ae725d29b36539aef637",
+      "adapted_sha256": "12264f3c03d738311cd9237d212f1c07479e70f0cbe1ae725d29b36539aef637"
+    },
+    "docx/scripts/office/schemas/ISO-IEC29500-4_2016/sml.xsd": {
+      "source_sha256": "beffeed56945c22a77440122c8bdc426f3fcbe7f3b12ea0976c770d1f8d54578",
+      "adapted_sha256": "9f3475fa75b65ffb677ebf4ce64958ac54c21b6a0378aca0feb3001c6b3d58ed"
+    },
+    "docx/scripts/office/schemas/ISO-IEC29500-4_2016/vml-main.xsd": {
+      "source_sha256": "f5ee623b08b6a66935e5aced2f5d8ad0fc71bf9e8e833cd490150c0fa94b8763",
+      "adapted_sha256": "f5ee623b08b6a66935e5aced2f5d8ad0fc71bf9e8e833cd490150c0fa94b8763"
+    },
+    "docx/scripts/office/schemas/ISO-IEC29500-4_2016/vml-officeDrawing.xsd": {
+      "source_sha256": "585bedc1313b40888dcc544cb74cd939a105ee674f3b1d3aa1cc6d34f70ff155",
+      "adapted_sha256": "585bedc1313b40888dcc544cb74cd939a105ee674f3b1d3aa1cc6d34f70ff155"
+    },
+    "docx/scripts/office/schemas/ISO-IEC29500-4_2016/vml-presentationDrawing.xsd": {
+      "source_sha256": "133c9f64a5c5d573b78d0a474122b22506d8eadb5e063f67cdbbb8fa2f161d0e",
+      "adapted_sha256": "133c9f64a5c5d573b78d0a474122b22506d8eadb5e063f67cdbbb8fa2f161d0e"
+    },
+    "docx/scripts/office/schemas/ISO-IEC29500-4_2016/vml-spreadsheetDrawing.xsd": {
+      "source_sha256": "6bdeb169c3717eb01108853bd9fc5a3750fb1fa5b82abbdd854d49855a40f519",
+      "adapted_sha256": "6bdeb169c3717eb01108853bd9fc5a3750fb1fa5b82abbdd854d49855a40f519"
+    },
+    "docx/scripts/office/schemas/ISO-IEC29500-4_2016/vml-wordprocessingDrawing.xsd": {
+      "source_sha256": "475dcae1e7d1ea46232db6f8481040c15e53a52a3c256831d3df204212b0e831",
+      "adapted_sha256": "475dcae1e7d1ea46232db6f8481040c15e53a52a3c256831d3df204212b0e831"
+    },
+    "docx/scripts/office/schemas/ISO-IEC29500-4_2016/wml.xsd": {
+      "source_sha256": "c2dd9f61f892deae6acd8d20771ea79b12018af25f3bf8d06639c8542d218cfd",
+      "adapted_sha256": "c2dd9f61f892deae6acd8d20771ea79b12018af25f3bf8d06639c8542d218cfd"
+    },
+    "docx/scripts/office/schemas/ISO-IEC29500-4_2016/xml.xsd": {
+      "source_sha256": "a539aa2fb154fa50e0f5cc97e6ad7cbc66f8ec3e3746f61ec6a8b0d5d15ecdf2",
+      "adapted_sha256": "e2e169bfc8e4cf2dd3ad51aad90354edf95dbbd12aaf630df235c361d628a2e6"
+    },
+    "docx/scripts/office/schemas/ecma/fouth-edition/opc-contentTypes.xsd": {
+      "source_sha256": "9e0b7209fc69ab11987900404540969976000c5ebe4d4f58c43dc3842886bf3a",
+      "adapted_sha256": "9e0b7209fc69ab11987900404540969976000c5ebe4d4f58c43dc3842886bf3a"
+    },
+    "docx/scripts/office/schemas/ecma/fouth-edition/opc-coreProperties.xsd": {
+      "source_sha256": "451958454e8588dfc7cd945981ada142ca06ff3307937f5700df059c2b307fa8",
+      "adapted_sha256": "451958454e8588dfc7cd945981ada142ca06ff3307937f5700df059c2b307fa8"
+    },
+    "docx/scripts/office/schemas/ecma/fouth-edition/opc-digSig.xsd": {
+      "source_sha256": "6de111e11403f7cd49027400755bae0ea1cabef2815f09bd40a24f0017613b24",
+      "adapted_sha256": "6de111e11403f7cd49027400755bae0ea1cabef2815f09bd40a24f0017613b24"
+    },
+    "docx/scripts/office/schemas/ecma/fouth-edition/opc-relationships.xsd": {
+      "source_sha256": "f565adfef5a502044abc3a9153e157edc25af78304d335994afb958874b15e26",
+      "adapted_sha256": "f565adfef5a502044abc3a9153e157edc25af78304d335994afb958874b15e26"
+    },
+    "docx/scripts/office/schemas/mce/mc.xsd": {
+      "source_sha256": "3a37e461ecf5a8670fdec34029703401f8728ab9c96ec1739a6ae58d55212413",
+      "adapted_sha256": "3a37e461ecf5a8670fdec34029703401f8728ab9c96ec1739a6ae58d55212413"
+    },
+    "docx/scripts/office/schemas/microsoft/wml-2010.xsd": {
+      "source_sha256": "568b26ee156cb9549aa439ca2158965f77b7c1602b7e0316f40ac6cf586e35f2",
+      "adapted_sha256": "568b26ee156cb9549aa439ca2158965f77b7c1602b7e0316f40ac6cf586e35f2"
+    },
+    "docx/scripts/office/schemas/microsoft/wml-2012.xsd": {
+      "source_sha256": "0fa75578a000439a7988ba0c59fdc69f774bbd416cbacc14d07125b3f686cb74",
+      "adapted_sha256": "0fa75578a000439a7988ba0c59fdc69f774bbd416cbacc14d07125b3f686cb74"
+    },
+    "docx/scripts/office/schemas/microsoft/wml-2018.xsd": {
+      "source_sha256": "be0ff793a22dd31384650c3a4da14c2fa8062751c2e97b0e5ee852bda13c60ad",
+      "adapted_sha256": "be0ff793a22dd31384650c3a4da14c2fa8062751c2e97b0e5ee852bda13c60ad"
+    },
+    "docx/scripts/office/schemas/microsoft/wml-cex-2018.xsd": {
+      "source_sha256": "fddc2b880cabb9005aebbc7e783e53c19fec1c03df7d0e2f2076a33a0fdfd081",
+      "adapted_sha256": "fddc2b880cabb9005aebbc7e783e53c19fec1c03df7d0e2f2076a33a0fdfd081"
+    },
+    "docx/scripts/office/schemas/microsoft/wml-cid-2016.xsd": {
+      "source_sha256": "127ca209fa73d7cb708449cb355c871867948a96e4a74f7bf5811ef62d17991d",
+      "adapted_sha256": "127ca209fa73d7cb708449cb355c871867948a96e4a74f7bf5811ef62d17991d"
+    },
+    "docx/scripts/office/schemas/microsoft/wml-sdtdatahash-2020.xsd": {
+      "source_sha256": "842e7163409c8d74f4d7088a8bc99500d80bc75332681a0980055b08f374a604",
+      "adapted_sha256": "842e7163409c8d74f4d7088a8bc99500d80bc75332681a0980055b08f374a604"
+    },
+    "docx/scripts/office/schemas/microsoft/wml-symex-2015.xsd": {
+      "source_sha256": "16f6f8072249f431370723c2cd8974672e0d9c897e00e97dd918079df934871b",
+      "adapted_sha256": "16f6f8072249f431370723c2cd8974672e0d9c897e00e97dd918079df934871b"
+    },
+    "docx/scripts/office/soffice.py": {
+      "source_sha256": "95140bcd73d693c0080bf51af35f2648baf997e4ee904beecd55906a3e432eb2",
+      "adapted_sha256": "95140bcd73d693c0080bf51af35f2648baf997e4ee904beecd55906a3e432eb2"
+    },
+    "docx/scripts/office/validate.py": {
+      "source_sha256": "346a4c89d92fff55e610f11efda48c30228815b29bdb10b987e48f7af70acf1e",
+      "adapted_sha256": "1e32f0608528df1c47c3e0bc1ef206f708f59f8a2de54c3c6f4f1f4de6b07a2f"
+    },
+    "docx/scripts/office/validators/__init__.py": {
+      "source_sha256": "83e0f035c5abea238d3f2c3968afbd511ed022b527b7c9cb60a9434cc34ff987",
+      "adapted_sha256": "83e0f035c5abea238d3f2c3968afbd511ed022b527b7c9cb60a9434cc34ff987"
+    },
+    "docx/scripts/office/validators/base.py": {
+      "source_sha256": "a5ed6c647ceaf7f48f60386b347ea5c91071073866bdd148532e9eab04c8c347",
+      "adapted_sha256": "60207f9daaf06e4b6cf8360a2b740f95f1a40e4578e2d5daa25693a81d419a3e"
+    },
+    "docx/scripts/office/validators/docx.py": {
+      "source_sha256": "93d3444c0ef3f043d21a2285c46d2cda478426b930dc33dcf3b11265935517b5",
+      "adapted_sha256": "1456d9b7257e5d25efb6485d01a1333dcdb558b5473398bb130b85fad9d083f7"
+    },
+    "docx/scripts/office/validators/pptx.py": {
+      "source_sha256": "17eadad2b7a8374ccbe4cda45693bcd6a36f9d61a7d60f9c9ceef9464dec8299",
+      "adapted_sha256": "a70b9d0089df3be68cb612555516158da1b2ed9fad9d148d1ce483dcbb986009"
+    },
+    "docx/scripts/office/validators/redlining.py": {
+      "source_sha256": "25ff68611a7cfcfe88644fe3cf011438c9e9a544ae39bad3ae740d96d99a9d43",
+      "adapted_sha256": "9287e2a67be4f20c3f17198311a97f1e4e96036ffeb46c14940ff7b055d2d106"
+    },
+    "docx/scripts/templates/comments.xml": {
+      "source_sha256": "a08ba83ee8790ac9e3dc61921f4988f19edd7e06ac09d6f1897a877c1581818d",
+      "adapted_sha256": "a08ba83ee8790ac9e3dc61921f4988f19edd7e06ac09d6f1897a877c1581818d"
+    },
+    "docx/scripts/templates/commentsExtended.xml": {
+      "source_sha256": "544eeecfeceed4b468fff163cd9c366d33641c8b8ab691ce002576197846afe8",
+      "adapted_sha256": "544eeecfeceed4b468fff163cd9c366d33641c8b8ab691ce002576197846afe8"
+    },
+    "docx/scripts/templates/commentsExtensible.xml": {
+      "source_sha256": "bad10b3283e6ad6e7ef6d1ca5169683721ed690ee331282c65df04017e080631",
+      "adapted_sha256": "bad10b3283e6ad6e7ef6d1ca5169683721ed690ee331282c65df04017e080631"
+    },
+    "docx/scripts/templates/commentsIds.xml": {
+      "source_sha256": "db20f9616e004ec42ef736e80c2384e45db0f8d1194d31dc8b37c7d6ecdd6420",
+      "adapted_sha256": "db20f9616e004ec42ef736e80c2384e45db0f8d1194d31dc8b37c7d6ecdd6420"
+    },
+    "docx/scripts/templates/people.xml": {
+      "source_sha256": "056f63aa1197fd8c9dda980c9f1b9ff016fd5fa4a462df8aec5f384f39d23e37",
+      "adapted_sha256": "056f63aa1197fd8c9dda980c9f1b9ff016fd5fa4a462df8aec5f384f39d23e37"
+    },
+    "game-craft/SKILL.md": {
+      "source_sha256": "e2fa148ae28732ea7c989f103a6e1822b45b6e2ec89df058c118ce53b4a03c42",
+      "adapted_sha256": "2ea8ca7b0f6edd9643feae57e355e0bea8f6eb672c2f336093d1478d265cfb7e"
+    },
+    "game-craft/references/disciplines/README.md": {
+      "source_sha256": "77d8f31df7b00f1377ed0fe7d43d466f83901b43dc6468192db1cb714b6c76a2",
+      "adapted_sha256": "77d8f31df7b00f1377ed0fe7d43d466f83901b43dc6468192db1cb714b6c76a2"
+    },
+    "game-craft/references/disciplines/ai-behavior-trees-utility-ai/SKILL.md": {
+      "source_sha256": "185960eddb169cb81490e0d01efb9240663b8a465ca34ec34e0f015a727f06e4",
+      "adapted_sha256": "185960eddb169cb81490e0d01efb9240663b8a465ca34ec34e0f015a727f06e4"
+    },
+    "game-craft/references/disciplines/ai-behavior-trees-utility-ai/references/behavior-tree-core.md": {
+      "source_sha256": "df96b3faf1b7107240ed9c5f3bed793733dd9bdd25c05577abb7a69edd95521b",
+      "adapted_sha256": "df96b3faf1b7107240ed9c5f3bed793733dd9bdd25c05577abb7a69edd95521b"
+    },
+    "game-craft/references/disciplines/ai-behavior-trees-utility-ai/references/best-practices-and-pitfalls.md": {
+      "source_sha256": "8ff83984ad998bc949d7524bae38c4d5b1acec34ff24587fdc9a9e9952c23c53",
+      "adapted_sha256": "8ff83984ad998bc949d7524bae38c4d5b1acec34ff24587fdc9a9e9952c23c53"
+    },
+    "game-craft/references/disciplines/ai-behavior-trees-utility-ai/references/practical-examples.md": {
+      "source_sha256": "9be856be9e5375fa218e927125dfca3f4f1c7b2ecd9089e5fa8b86d76b07cf1e",
+      "adapted_sha256": "9be856be9e5375fa218e927125dfca3f4f1c7b2ecd9089e5fa8b86d76b07cf1e"
+    },
+    "game-craft/references/disciplines/ai-behavior-trees-utility-ai/references/utility-ai-system.md": {
+      "source_sha256": "a414ecd074e467d598664cde01305be054387fd3dc3e0045525ea3673d33309b",
+      "adapted_sha256": "a414ecd074e467d598664cde01305be054387fd3dc3e0045525ea3673d33309b"
+    },
+    "game-craft/references/disciplines/audio-design/SKILL.md": {
+      "source_sha256": "4d8418660c0423164a0319d4429a196ee0ec86b4f05f764bae1a212f73e287e1",
+      "adapted_sha256": "4d8418660c0423164a0319d4429a196ee0ec86b4f05f764bae1a212f73e287e1"
+    },
+    "game-craft/references/disciplines/audio-design/references/adaptive-music.md": {
+      "source_sha256": "ca6fd287054294004acd85d9acd773d7b52c327911116c9c02344bab5e61df13",
+      "adapted_sha256": "ca6fd287054294004acd85d9acd773d7b52c327911116c9c02344bab5e61df13"
+    },
+    "game-craft/references/disciplines/camera-systems/SKILL.md": {
+      "source_sha256": "cec5e9ef16aaf8d42a7b86e3b17678d57920ab7692bbbfe710a34ac0d09b32c7",
+      "adapted_sha256": "cec5e9ef16aaf8d42a7b86e3b17678d57920ab7692bbbfe710a34ac0d09b32c7"
+    },
+    "game-craft/references/disciplines/camera-systems/references/follow-and-framing.md": {
+      "source_sha256": "daf21e0079ed86580f670c3f503a4dd835511534dc0dcecda9750b6eda3ceeec",
+      "adapted_sha256": "daf21e0079ed86580f670c3f503a4dd835511534dc0dcecda9750b6eda3ceeec"
+    },
+    "game-craft/references/disciplines/create-game-assets/SKILL.md": {
+      "source_sha256": "3f47351bf415a4530178133a7fc955cb83d68782babe707c870d9e0f01edb134",
+      "adapted_sha256": "3f47351bf415a4530178133a7fc955cb83d68782babe707c870d9e0f01edb134"
+    },
+    "game-craft/references/disciplines/create-game-assets/agents/openai.yaml": {
+      "source_sha256": "b5ff9e75ab8a845324d28745aa97af0a3cd4fccc56067a6494947e12e40f1990",
+      "adapted_sha256": "b5ff9e75ab8a845324d28745aa97af0a3cd4fccc56067a6494947e12e40f1990"
+    },
+    "game-craft/references/disciplines/create-game-assets/assets/art-direction-brief.md": {
+      "source_sha256": "6d5dc4f9f5fcb24300bab9ce7dbd56d5c948ba41da3cca2d3b3d235fee5fb72c",
+      "adapted_sha256": "6d5dc4f9f5fcb24300bab9ce7dbd56d5c948ba41da3cca2d3b3d235fee5fb72c"
+    },
+    "game-craft/references/disciplines/create-game-assets/assets/asset-manifest.json": {
+      "source_sha256": "6cce05638c11b80eb5c8f776cf187f479a2579f1a1729b0970b1cc8e5fab4c8e",
+      "adapted_sha256": "6cce05638c11b80eb5c8f776cf187f479a2579f1a1729b0970b1cc8e5fab4c8e"
+    },
+    "game-craft/references/disciplines/create-game-assets/references/art-direction.md": {
+      "source_sha256": "19b2ccb827eae0c6c4cd3648ab7febb82e44706bef8515f2e8912de23dec0a5c",
+      "adapted_sha256": "19b2ccb827eae0c6c4cd3648ab7febb82e44706bef8515f2e8912de23dec0a5c"
+    },
+    "game-craft/references/disciplines/create-game-assets/references/provenance.md": {
+      "source_sha256": "2c2b30c69dec5c006c91ecbf506fce2ae3f857b5cc82bda9a10ddb5b769c7586",
+      "adapted_sha256": "2c2b30c69dec5c006c91ecbf506fce2ae3f857b5cc82bda9a10ddb5b769c7586"
+    },
+    "game-craft/references/disciplines/create-game-assets/references/raster-pipeline.md": {
+      "source_sha256": "834ecaeb35e61fc50ed5fbd518942f767f0717d1ab641822234a1f9cbe5eeb6f",
+      "adapted_sha256": "834ecaeb35e61fc50ed5fbd518942f767f0717d1ab641822234a1f9cbe5eeb6f"
+    },
+    "game-craft/references/disciplines/create-game-assets/references/three-d-pipeline.md": {
+      "source_sha256": "8278baa203b7cd560d9fc5688c33489a9c478275c1795def119b7e024b27d03e",
+      "adapted_sha256": "8278baa203b7cd560d9fc5688c33489a9c478275c1795def119b7e024b27d03e"
+    },
+    "game-craft/references/disciplines/create-game-assets/scripts/asset_report.py": {
+      "source_sha256": "93e364f095261b44f6fd0345f7132019af1af93e81ebd84d91fe2a5049918203",
+      "adapted_sha256": "93e364f095261b44f6fd0345f7132019af1af93e81ebd84d91fe2a5049918203"
+    },
+    "game-craft/references/disciplines/create-game-assets/scripts/build_preview_sheet.py": {
+      "source_sha256": "002a550a7b5fac6d8815078a72afc249dd828c40d975b2323223fc770118c64b",
+      "adapted_sha256": "002a550a7b5fac6d8815078a72afc249dd828c40d975b2323223fc770118c64b"
+    },
+    "game-craft/references/disciplines/create-game-assets/scripts/requirements.txt": {
+      "source_sha256": "1954ca940740c612a12e7abf0a307b7394715964d66dc8037d503fdd5c1b6424",
+      "adapted_sha256": "1954ca940740c612a12e7abf0a307b7394715964d66dc8037d503fdd5c1b6424"
+    },
+    "game-craft/references/disciplines/dialogue-systems/SKILL.md": {
+      "source_sha256": "1ffcc673e7309c196ccab90676ca128a48b087f4f3ce3d2bcd03c4a988958bd1",
+      "adapted_sha256": "1ffcc673e7309c196ccab90676ca128a48b087f4f3ce3d2bcd03c4a988958bd1"
+    },
+    "game-craft/references/disciplines/dialogue-systems/references/ink-and-yarn.md": {
+      "source_sha256": "aa3e2b6037b8e772d01b07ae9cbf7c44b0adc96b953a4faa2ea035b963866338",
+      "adapted_sha256": "aa3e2b6037b8e772d01b07ae9cbf7c44b0adc96b953a4faa2ea035b963866338"
+    },
+    "game-craft/references/disciplines/dialogue-systems/references/runner.md": {
+      "source_sha256": "e03929dcab2ab514f29ed97847334360edd795ea0387d6bf2597a3a6c502744d",
+      "adapted_sha256": "e03929dcab2ab514f29ed97847334360edd795ea0387d6bf2597a3a6c502744d"
+    },
+    "game-craft/references/disciplines/game-ai/SKILL.md": {
+      "source_sha256": "ef23a6440743b3583d1072c92f6b0b45f3d11df33b3b77db53bce8b82c2f8940",
+      "adapted_sha256": "ef23a6440743b3583d1072c92f6b0b45f3d11df33b3b77db53bce8b82c2f8940"
+    },
+    "game-craft/references/disciplines/game-ai/references/behavior-trees.md": {
+      "source_sha256": "2b69a6ae71a1034c049889fb4b0ccbc8697db9ad9f177f07c1053379cb0ef1fc",
+      "adapted_sha256": "2b69a6ae71a1034c049889fb4b0ccbc8697db9ad9f177f07c1053379cb0ef1fc"
+    },
+    "game-craft/references/disciplines/game-ai/references/pathfinding.md": {
+      "source_sha256": "3f1ce44462b4d1789245758b72d0b20e8053df458df1f743455dcd5d7319bba3",
+      "adapted_sha256": "3f1ce44462b4d1789245758b72d0b20e8053df458df1f743455dcd5d7319bba3"
+    },
+    "game-craft/references/disciplines/game-feel/SKILL.md": {
+      "source_sha256": "68fc818ad939151be2db9e358e4295a71830c19d61f3aff849f1599307f39f9d",
+      "adapted_sha256": "68fc818ad939151be2db9e358e4295a71830c19d61f3aff849f1599307f39f9d"
+    },
+    "game-craft/references/disciplines/game-feel/references/feedback-recipes.md": {
+      "source_sha256": "c1d0c4d9480bf4cd729ca99f2b36ebc1f3f264a873b408f2145898841e5d6685",
+      "adapted_sha256": "c1d0c4d9480bf4cd729ca99f2b36ebc1f3f264a873b408f2145898841e5d6685"
+    },
+    "game-craft/references/disciplines/game-ui-ux/SKILL.md": {
+      "source_sha256": "8a094c84a377503aa8f4c40df676d1c6b6fc07d36ff95554ce06467f1614397e",
+      "adapted_sha256": "8a094c84a377503aa8f4c40df676d1c6b6fc07d36ff95554ce06467f1614397e"
+    },
+    "game-craft/references/disciplines/game-ui-ux/references/layout-and-flow.md": {
+      "source_sha256": "000d944db77155ebf97fde035a3d4fbe69ef0ae348e9dbcaff48c5ea134d7d69",
+      "adapted_sha256": "000d944db77155ebf97fde035a3d4fbe69ef0ae348e9dbcaff48c5ea134d7d69"
+    },
+    "game-craft/references/disciplines/input-systems/SKILL.md": {
+      "source_sha256": "4cb79ad13d54b5b7412efc978d8c5bc3dab529182feb531f304d7d75879f2308",
+      "adapted_sha256": "4cb79ad13d54b5b7412efc978d8c5bc3dab529182feb531f304d7d75879f2308"
+    },
+    "game-craft/references/disciplines/input-systems/references/buffering-and-accessibility.md": {
+      "source_sha256": "4ddc70151a9d72fdc7e0a310f242834ab55c2f7f1133f44e4a51ecda95b4f563",
+      "adapted_sha256": "4ddc70151a9d72fdc7e0a310f242834ab55c2f7f1133f44e4a51ecda95b4f563"
+    },
+    "game-craft/references/disciplines/level-design/SKILL.md": {
+      "source_sha256": "f1656cb00b9af8dc625a9655448b410b37ce6f1e523048a5abf09fda25cbfd32",
+      "adapted_sha256": "f1656cb00b9af8dc625a9655448b410b37ce6f1e523048a5abf09fda25cbfd32"
+    },
+    "game-craft/references/disciplines/level-design/references/pacing-and-flow.md": {
+      "source_sha256": "e8e3940f585e376f353aefea009befe8199a1871f99d34d7b2340cb35cb61872",
+      "adapted_sha256": "e8e3940f585e376f353aefea009befe8199a1871f99d34d7b2340cb35cb61872"
+    },
+    "game-craft/references/disciplines/performance-optimization/SKILL.md": {
+      "source_sha256": "ddfc68c927f9a482d78cc0e103edb2e2711bc876a5965ff53eabd9a7d308dfab",
+      "adapted_sha256": "ddfc68c927f9a482d78cc0e103edb2e2711bc876a5965ff53eabd9a7d308dfab"
+    },
+    "game-craft/references/disciplines/performance-optimization/references/profiling-and-budgets.md": {
+      "source_sha256": "fb161af3797b364c5a9032dc3836bc25f05762508f2831f6a19a6aa416811dd8",
+      "adapted_sha256": "fb161af3797b364c5a9032dc3836bc25f05762508f2831f6a19a6aa416811dd8"
+    },
+    "game-craft/references/disciplines/physics-tuning/SKILL.md": {
+      "source_sha256": "faa9a50d465c16d0060af8c8e20533efb829e07616ec01de4cbdb8d536a7d986",
+      "adapted_sha256": "faa9a50d465c16d0060af8c8e20533efb829e07616ec01de4cbdb8d536a7d986"
+    },
+    "game-craft/references/disciplines/physics-tuning/references/timestep-and-ccd.md": {
+      "source_sha256": "8091f77b848fa2e9e0eaa267f7b3ad06c1af6e8af5965d6d9c1a66076f9380ef",
+      "adapted_sha256": "8091f77b848fa2e9e0eaa267f7b3ad06c1af6e8af5965d6d9c1a66076f9380ef"
+    },
+    "game-craft/references/disciplines/procedural-gen/SKILL.md": {
+      "source_sha256": "709ccd2dd1e02177f45ccc903bb11d20d3c57365761fb2c9a784880e7b2c9270",
+      "adapted_sha256": "709ccd2dd1e02177f45ccc903bb11d20d3c57365761fb2c9a784880e7b2c9270"
+    },
+    "game-craft/references/disciplines/procedural-gen/references/dungeon-generation.md": {
+      "source_sha256": "e743e7fa562b93eec3793acc76b40e276a385215844ca2783c0ca572225c9e51",
+      "adapted_sha256": "e743e7fa562b93eec3793acc76b40e276a385215844ca2783c0ca572225c9e51"
+    },
+    "game-craft/references/disciplines/procedural-gen/references/noise.md": {
+      "source_sha256": "067b4430cfc5121ac2f94e071492c910692fd10a295cedec0f25ae212fee769e",
+      "adapted_sha256": "067b4430cfc5121ac2f94e071492c910692fd10a295cedec0f25ae212fee769e"
+    },
+    "game-craft/references/disciplines/save-systems/SKILL.md": {
+      "source_sha256": "bf9184965b3eb4bc0b20be00681d08ef1af63fd85ca5b7afb7453ca09e80e490",
+      "adapted_sha256": "bf9184965b3eb4bc0b20be00681d08ef1af63fd85ca5b7afb7453ca09e80e490"
+    },
+    "game-craft/references/disciplines/save-systems/references/versioning-and-migration.md": {
+      "source_sha256": "a0127a2443049a801f01f950ec6f0581ca3d74f6b20e309af4e5095b162175ae",
+      "adapted_sha256": "a0127a2443049a801f01f950ec6f0581ca3d74f6b20e309af4e5095b162175ae"
+    },
+    "game-craft/references/disciplines/shader-programming/SKILL.md": {
+      "source_sha256": "e89558b15691c891e12cece81d4bafd4d61159bd4de2ae580ac109aecadca7ad",
+      "adapted_sha256": "e89558b15691c891e12cece81d4bafd4d61159bd4de2ae580ac109aecadca7ad"
+    },
+    "game-craft/references/disciplines/shader-programming/references/effects.md": {
+      "source_sha256": "bf0665485e8b12d42d4bd6cfe5d1ebd93fbcef315b703e4657f0d40a23224975",
+      "adapted_sha256": "bf0665485e8b12d42d4bd6cfe5d1ebd93fbcef315b703e4657f0d40a23224975"
+    },
+    "game-craft/references/genres/README.md": {
+      "source_sha256": "62b53e4887fef459609a8ea8879c3e2bf33dc09872ed96e74950513e4ec1e679",
+      "adapted_sha256": "62b53e4887fef459609a8ea8879c3e2bf33dc09872ed96e74950513e4ec1e679"
+    },
+    "game-craft/references/genres/card-game/SKILL.md": {
+      "source_sha256": "1d972929333201a552087505cb26386569c844f092a51fd0dfe073f69d0e8556",
+      "adapted_sha256": "1d972929333201a552087505cb26386569c844f092a51fd0dfe073f69d0e8556"
+    },
+    "game-craft/references/genres/card-game/references/effect-resolution.md": {
+      "source_sha256": "62185a36e4221b8fdc605b734d66b6464765bc2fdb13c53ca6dc3a8ca528d4f9",
+      "adapted_sha256": "62185a36e4221b8fdc605b734d66b6464765bc2fdb13c53ca6dc3a8ca528d4f9"
+    },
+    "game-craft/references/genres/fps-shooter/SKILL.md": {
+      "source_sha256": "b4772d548c9f8645c099d32014ba4c5eda11b09495881a8c257b419149ed4bff",
+      "adapted_sha256": "b4772d548c9f8645c099d32014ba4c5eda11b09495881a8c257b419149ed4bff"
+    },
+    "game-craft/references/genres/fps-shooter/references/shooting-and-feel.md": {
+      "source_sha256": "22e17ddc59995918de3134b5bd4159400f815f18f8a2eb8f67bc5cd72a2bf698",
+      "adapted_sha256": "22e17ddc59995918de3134b5bd4159400f815f18f8a2eb8f67bc5cd72a2bf698"
+    },
+    "game-craft/references/genres/platformer/SKILL.md": {
+      "source_sha256": "ffa6800e26702c371543ebafc721593ba7d19eb9864b6e28dec3c3155b15f1a7",
+      "adapted_sha256": "ffa6800e26702c371543ebafc721593ba7d19eb9864b6e28dec3c3155b15f1a7"
+    },
+    "game-craft/references/genres/platformer/references/feel-tuning.md": {
+      "source_sha256": "6235edcda24b8447d19269138e5e6406af490991dc96172d140166f2698bb061",
+      "adapted_sha256": "6235edcda24b8447d19269138e5e6406af490991dc96172d140166f2698bb061"
+    },
+    "game-craft/references/genres/puzzle/SKILL.md": {
+      "source_sha256": "a2f40c5c684b0d0f09d0b1db1cfcb04ca7e4e6e8bca946022f8318f5fbc44b4c",
+      "adapted_sha256": "a2f40c5c684b0d0f09d0b1db1cfcb04ca7e4e6e8bca946022f8318f5fbc44b4c"
+    },
+    "game-craft/references/genres/puzzle/references/board-and-resolution.md": {
+      "source_sha256": "111151fe725f98b2c679f708c7dff11f0eb4d08189a0c41b02782e9a7c37a3d7",
+      "adapted_sha256": "111151fe725f98b2c679f708c7dff11f0eb4d08189a0c41b02782e9a7c37a3d7"
+    },
+    "game-craft/references/genres/roguelike/SKILL.md": {
+      "source_sha256": "05dc641b7360ade29331f87262aedf2e1d9449812c95cad24decee652450b6ca",
+      "adapted_sha256": "05dc641b7360ade29331f87262aedf2e1d9449812c95cad24decee652450b6ca"
+    },
+    "game-craft/references/genres/roguelike/references/generation-fov-loot.md": {
+      "source_sha256": "795f66262d5260bf2222c62924b34cac810c05875b8cb0c7d65f5321e7597935",
+      "adapted_sha256": "795f66262d5260bf2222c62924b34cac810c05875b8cb0c7d65f5321e7597935"
+    },
+    "game-craft/references/genres/rpg/SKILL.md": {
+      "source_sha256": "f33ea8698049050be589c50c532e06adeab52fbeacff81eafb909f230a38745b",
+      "adapted_sha256": "f33ea8698049050be589c50c532e06adeab52fbeacff81eafb909f230a38745b"
+    },
+    "game-craft/references/genres/rpg/references/stats-combat-quests.md": {
+      "source_sha256": "3b5b7504ffe2fe23fb73c12e225b7422faedb5e9a7abae69d2c98344f224d066",
+      "adapted_sha256": "3b5b7504ffe2fe23fb73c12e225b7422faedb5e9a7abae69d2c98344f224d066"
+    },
+    "game-craft/references/genres/survival-crafting/SKILL.md": {
+      "source_sha256": "cbf1981c1a446ba7e3edbc18b3ff92e11d872386f889f9316bab0deb240df5bb",
+      "adapted_sha256": "cbf1981c1a446ba7e3edbc18b3ff92e11d872386f889f9316bab0deb240df5bb"
+    },
+    "game-craft/references/genres/survival-crafting/references/needs-and-crafting.md": {
+      "source_sha256": "c944e77ed6c2f7ba2e2c3213228b5387ea15a672092f46d98c44666f0945bb3b",
+      "adapted_sha256": "c944e77ed6c2f7ba2e2c3213228b5387ea15a672092f46d98c44666f0945bb3b"
+    },
+    "game-craft/references/genres/tower-defense/SKILL.md": {
+      "source_sha256": "27f35ea5defd81bbb81d61984b4394a11c2c6f7ce141ca8e70b7f55e97485e25",
+      "adapted_sha256": "27f35ea5defd81bbb81d61984b4394a11c2c6f7ce141ca8e70b7f55e97485e25"
+    },
+    "game-craft/references/genres/tower-defense/references/balancing.md": {
+      "source_sha256": "75e775207bcc9bd90a5ca1d4e8253e25e9c57bb01eead960462a88ef08a46461",
+      "adapted_sha256": "75e775207bcc9bd90a5ca1d4e8253e25e9c57bb01eead960462a88ef08a46461"
+    },
+    "game-craft/references/genres/visual-novel/SKILL.md": {
+      "source_sha256": "081f25d30ca70219e54496a4b19f3d8568488e3e32d51af6b743ca4d67a6cf03",
+      "adapted_sha256": "081f25d30ca70219e54496a4b19f3d8568488e3e32d51af6b743ca4d67a6cf03"
+    },
+    "game-craft/references/genres/visual-novel/references/script-and-flow.md": {
+      "source_sha256": "0b30fcf3f047363194cb95facf668ae3dd6f330124e2f1cd960d9f48605a5df1",
+      "adapted_sha256": "0b30fcf3f047363194cb95facf668ae3dd6f330124e2f1cd960d9f48605a5df1"
+    },
+    "game-craft/references/workflows/game-jam/SKILL.md": {
+      "source_sha256": "5d47346146fb777ac7a1541283e95cecd4b01d65e16505cfd01eb6a714a5bd31",
+      "adapted_sha256": "5d47346146fb777ac7a1541283e95cecd4b01d65e16505cfd01eb6a714a5bd31"
+    },
+    "game-craft/references/workflows/itch-publish/SKILL.md": {
+      "source_sha256": "bcee8af7090e732b8168a5f3ac79493203d0688a038faafa509f9c468020dc3f",
+      "adapted_sha256": "bcee8af7090e732b8168a5f3ac79493203d0688a038faafa509f9c468020dc3f"
+    },
+    "game-craft/references/workflows/itch-publish/references/butler-ci.md": {
+      "source_sha256": "4da37faa452595ef7915c9f99ff513fd16b900c6cdb28c19f7111290b4106e4f",
+      "adapted_sha256": "4da37faa452595ef7915c9f99ff513fd16b900c6cdb28c19f7111290b4106e4f"
+    },
+    "game-craft/references/workflows/steam-publish/SKILL.md": {
+      "source_sha256": "39ae5448175ec1a65af60874872a7b120b6c906ca3c146588c2a1aaf13948771",
+      "adapted_sha256": "39ae5448175ec1a65af60874872a7b120b6c906ca3c146588c2a1aaf13948771"
+    },
+    "game-craft/references/workflows/steam-publish/references/steampipe-build-scripts.md": {
+      "source_sha256": "a0a5afed4deef5e478ea6ea25d32b51bd2fadcee60f0ddb67fca0cfc557568d2",
+      "adapted_sha256": "a0a5afed4deef5e478ea6ea25d32b51bd2fadcee60f0ddb67fca0cfc557568d2"
+    },
+    "godot/SKILL.md": {
+      "source_sha256": "6f93c3cf6036ab8c9723116d3e1d2eccfb4c8ac4acd70432a835f6635f7dbcbe",
+      "adapted_sha256": "1d6297aab408784e34bf60497dd8a79e0805cf4c9d8235eb9a109641f3f996e9"
+    },
+    "godot/references/README.md": {
+      "source_sha256": "7ceb712f10d119f40747b3856889103d9deb45adfd77cfb34683e55c4b781f91",
+      "adapted_sha256": "7ceb712f10d119f40747b3856889103d9deb45adfd77cfb34683e55c4b781f91"
+    },
+    "godot/references/godot-2d-movement/SKILL.md": {
+      "source_sha256": "e8089e2a10ef2e836d6a1c858a716697a23f1060b6243e50b526da27fc653fb4",
+      "adapted_sha256": "e8089e2a10ef2e836d6a1c858a716697a23f1060b6243e50b526da27fc653fb4"
+    },
+    "godot/references/godot-2d-movement/references/controller-recipes.md": {
+      "source_sha256": "d6418b2c84f45263e01df3410f65c57100249d9aef2ca47fc760fd24fff402da",
+      "adapted_sha256": "d6418b2c84f45263e01df3410f65c57100249d9aef2ca47fc760fd24fff402da"
+    },
+    "godot/references/godot-3d-essentials/SKILL.md": {
+      "source_sha256": "e2358689bf656964f3a388baf1c224dc3be2b8de460db8ac8bb1e5bf0b0a4fe8",
+      "adapted_sha256": "e2358689bf656964f3a388baf1c224dc3be2b8de460db8ac8bb1e5bf0b0a4fe8"
+    },
+    "godot/references/godot-3d-essentials/references/scene-and-environment.md": {
+      "source_sha256": "b4de6267588f540baa7e4fa149fd4653ace4324e1b17b7655d0f6551a735b428",
+      "adapted_sha256": "b4de6267588f540baa7e4fa149fd4653ace4324e1b17b7655d0f6551a735b428"
+    },
+    "godot/references/godot-animation/SKILL.md": {
+      "source_sha256": "9d32ef721eaa227494180b6ffb0208624a76e93217a2e39c2286eb0b5701e8e5",
+      "adapted_sha256": "9d32ef721eaa227494180b6ffb0208624a76e93217a2e39c2286eb0b5701e8e5"
+    },
+    "godot/references/godot-animation/references/animation-tree-and-tween.md": {
+      "source_sha256": "455ef0e15357428f250035fd5b0c587500b9d565f3bbcc33f95f378a986380a6",
+      "adapted_sha256": "455ef0e15357428f250035fd5b0c587500b9d565f3bbcc33f95f378a986380a6"
+    },
+    "godot/references/godot-audio/SKILL.md": {
+      "source_sha256": "b75829c3c47539f4e1fa2b623ebfce6fa4f5eef2ddc950d00265c27cfae2e0db",
+      "adapted_sha256": "b75829c3c47539f4e1fa2b623ebfce6fa4f5eef2ddc950d00265c27cfae2e0db"
+    },
+    "godot/references/godot-audio/references/buses-and-effects.md": {
+      "source_sha256": "da6a33ae46b21f3526e74c5e383781e02f1f6ca0bd755475b21e14f124a52526",
+      "adapted_sha256": "da6a33ae46b21f3526e74c5e383781e02f1f6ca0bd755475b21e14f124a52526"
+    },
+    "godot/references/godot-csharp/SKILL.md": {
+      "source_sha256": "c6d30a274621c63ab20ce2153807fd173987d1eccd06acfbe6a8a9f26a28c819",
+      "adapted_sha256": "c6d30a274621c63ab20ce2153807fd173987d1eccd06acfbe6a8a9f26a28c819"
+    },
+    "godot/references/godot-csharp/references/csharp-setup-and-interop.md": {
+      "source_sha256": "086f7bc8549d61ae96190643e9a574f666fd7ed3b04eb18ec10430f89984211d",
+      "adapted_sha256": "086f7bc8549d61ae96190643e9a574f666fd7ed3b04eb18ec10430f89984211d"
+    },
+    "godot/references/godot-export/SKILL.md": {
+      "source_sha256": "e97f0a889b8e06934aced7fdcee667d5bb848e33bc44d500c92f580e60295305",
+      "adapted_sha256": "e97f0a889b8e06934aced7fdcee667d5bb848e33bc44d500c92f580e60295305"
+    },
+    "godot/references/godot-export/references/presets-and-cli.md": {
+      "source_sha256": "ddb73ed10a107d806e883a1d13c6a78377226223d57b536201dda9c97505ae62",
+      "adapted_sha256": "ddb73ed10a107d806e883a1d13c6a78377226223d57b536201dda9c97505ae62"
+    },
+    "godot/references/godot-gdscript-headless-testing/SKILL.md": {
+      "source_sha256": "556b63c125cd01864411a07a7d9c067b5b5df26db9cd60c745edf871edabb47e",
+      "adapted_sha256": "556b63c125cd01864411a07a7d9c067b5b5df26db9cd60c745edf871edabb47e"
+    },
+    "godot/references/godot-gdscript/SKILL.md": {
+      "source_sha256": "b2625f5651fc9373e057ea47b5e2372319c4ed027fffc958f8a91d25cdea5a39",
+      "adapted_sha256": "b2625f5651fc9373e057ea47b5e2372319c4ed027fffc958f8a91d25cdea5a39"
+    },
+    "godot/references/godot-gdscript/references/annotations-and-typing.md": {
+      "source_sha256": "f1cea898e0346be3fac816093b577b30ef0f112d83cc2c1472c44d4a936700b3",
+      "adapted_sha256": "f1cea898e0346be3fac816093b577b30ef0f112d83cc2c1472c44d4a936700b3"
+    },
+    "godot/references/godot-multiplayer/SKILL.md": {
+      "source_sha256": "43b2f2725ab1f0565dfc132a203de75fc99f6e722f2a0dad78ca5026f0fdae44",
+      "adapted_sha256": "43b2f2725ab1f0565dfc132a203de75fc99f6e722f2a0dad78ca5026f0fdae44"
+    },
+    "godot/references/godot-multiplayer/references/replication-and-rpc.md": {
+      "source_sha256": "51e58312b2532f5bbb8223e0bc1e1a5bdc145f6b3140c393a263cdbdc323b34c",
+      "adapted_sha256": "51e58312b2532f5bbb8223e0bc1e1a5bdc145f6b3140c393a263cdbdc323b34c"
+    },
+    "godot/references/godot-nodes-scenes/SKILL.md": {
+      "source_sha256": "27beea0d3994e6bc502f9dc3fb6089afcdc083e41790a4cf6a7d32314e079e3d",
+      "adapted_sha256": "27beea0d3994e6bc502f9dc3fb6089afcdc083e41790a4cf6a7d32314e079e3d"
+    },
+    "godot/references/godot-nodes-scenes/references/tree-and-instancing.md": {
+      "source_sha256": "be3c86180bd18dd46bfdfd7a47317bdb50fc6942cfc3e3d7342b4d0f7834b7a4",
+      "adapted_sha256": "be3c86180bd18dd46bfdfd7a47317bdb50fc6942cfc3e3d7342b4d0f7834b7a4"
+    },
+    "godot/references/godot-physics/SKILL.md": {
+      "source_sha256": "53310957617465653c838309851bad09b12a051e6aeef2a2b307f11d9e75062b",
+      "adapted_sha256": "53310957617465653c838309851bad09b12a051e6aeef2a2b307f11d9e75062b"
+    },
+    "godot/references/godot-physics/references/bodies-and-queries.md": {
+      "source_sha256": "64f6bdd613b92607cfbf0d3be0b88172d2e6c5b9cfd353706740833fd1343160",
+      "adapted_sha256": "64f6bdd613b92607cfbf0d3be0b88172d2e6c5b9cfd353706740833fd1343160"
+    },
+    "godot/references/godot-resources/SKILL.md": {
+      "source_sha256": "c44678e5ce98171d21fb6899f8e7e3983f5599a98e45b3c24bb80a19468e44ab",
+      "adapted_sha256": "c44678e5ce98171d21fb6899f8e7e3983f5599a98e45b3c24bb80a19468e44ab"
+    },
+    "godot/references/godot-resources/references/resource-patterns.md": {
+      "source_sha256": "f0474f71c843c4c9cfd05609129984a4facf3444a764b2c71f24f066a51dbbb9",
+      "adapted_sha256": "f0474f71c843c4c9cfd05609129984a4facf3444a764b2c71f24f066a51dbbb9"
+    },
+    "godot/references/godot-shaders/SKILL.md": {
+      "source_sha256": "15bf46f7b0af586f026c1bb58beaeba2579009b70398f43859b7ab286a45e63e",
+      "adapted_sha256": "15bf46f7b0af586f026c1bb58beaeba2579009b70398f43859b7ab286a45e63e"
+    },
+    "godot/references/godot-shaders/references/shading-language.md": {
+      "source_sha256": "582b146d8d47b61d80eb8def8e48923d87ef1c7964542f0a12e9e05645c517e9",
+      "adapted_sha256": "582b146d8d47b61d80eb8def8e48923d87ef1c7964542f0a12e9e05645c517e9"
+    },
+    "godot/references/godot-signals-groups/SKILL.md": {
+      "source_sha256": "bf1ff3e6b84b63da7ee1749d296722d416f9bb6436b6c2ee9418d33fbfc135c0",
+      "adapted_sha256": "bf1ff3e6b84b63da7ee1749d296722d416f9bb6436b6c2ee9418d33fbfc135c0"
+    },
+    "godot/references/godot-signals-groups/references/signal-patterns.md": {
+      "source_sha256": "837c192a07fbd0239ed30a68570ef6a1782f6ad03fe7298c7cbe580b34fb3c17",
+      "adapted_sha256": "837c192a07fbd0239ed30a68570ef6a1782f6ad03fe7298c7cbe580b34fb3c17"
+    },
+    "godot/references/godot-tilemap/SKILL.md": {
+      "source_sha256": "2b29349a728e0b708b5090d99372892597bfe37df6d071211ca8fb1cd15c46d5",
+      "adapted_sha256": "2b29349a728e0b708b5090d99372892597bfe37df6d071211ca8fb1cd15c46d5"
+    },
+    "godot/references/godot-tilemap/references/tileset-and-terrains.md": {
+      "source_sha256": "c2486c7bacdd3f099d981f50b1aa881a7647bb14112b343370f76e1753d12ed8",
+      "adapted_sha256": "c2486c7bacdd3f099d981f50b1aa881a7647bb14112b343370f76e1753d12ed8"
+    },
+    "godot/references/godot-ui-control/SKILL.md": {
+      "source_sha256": "9ac89920e74bbf8d939b4d565e350d53b07c9afbe0970345c97d4122f590cfd5",
+      "adapted_sha256": "9ac89920e74bbf8d939b4d565e350d53b07c9afbe0970345c97d4122f590cfd5"
+    },
+    "godot/references/godot-ui-control/references/layout-and-theming.md": {
+      "source_sha256": "2b5a7d64f00709640385adda215aa3f9a839c2d461c53c886ba9c320723a9f3d",
+      "adapted_sha256": "2b5a7d64f00709640385adda215aa3f9a839c2d461c53c886ba9c320723a9f3d"
+    },
+    "init/SKILL.md": {
+      "source_sha256": "e988d17d02d98b4f03a045d1af57c0b717b602355a838f181215776d43097e23",
+      "adapted_sha256": "4e125bca83bf070e7783ec85e50e35e8e33b3dd06bedbeab8f1f058a7a2f8133"
+    },
+    "market-hunter/SKILL.md": {
+      "source_sha256": "b5f3a887156160e9db196d32a24f9e85444ab856071e388bcbace9dffb8945d0",
+      "adapted_sha256": "4a2858657efcc66b91c654a0c5340c117195e45f4f366ca968a4dcb4b4256198"
+    },
+    "market-hunter/scripts/live_market_probe.js": {
+      "source_sha256": "57bd788b2ccbdf635d3c7c645c62bf2da1f6b24ea6a25367f18fb2d7e6912a7b",
+      "adapted_sha256": "b1ef8bcaf4bb7f79b12b1cf7aff67bbc3f202db4d89a281ae9ae6972e9940077"
+    },
+    "market-hunter/scripts/micro_product_packager.mjs": {
+      "source_sha256": "d88611f92156ef62a01178e872aa18ca983769b79fa03829d328fc01209e2d5e",
+      "adapted_sha256": "f09f582a4a6afe16e2ca3e2d2204e3ca510d2dd90d22bb31e44f6f0af3dd94a7"
+    },
+    "market-hunter/scripts/sales_guard_dispatcher.mjs": {
+      "source_sha256": "20d3d0a66aeba414388a9e19be520b16f01c98345346e79cf89780dfb1a91050",
+      "adapted_sha256": "6b2ac4376e109e3a9030890e0b4c8de2d9747e33b6aba3123a5d37225655a992"
+    },
+    "market-hunter/scripts/skill_ledger.mjs": {
+      "source_sha256": "193af745643744fa409212fe1514159564b70ffc326c78fa63d30ee83d99520f",
+      "adapted_sha256": "11d7c1d0ce11d651b0570fdfae29a64115b938eba10105c4effe55c24a3abc93"
+    },
+    "pdf/FORMS.md": {
+      "source_sha256": "9530b3f57034792e0242a3abfe8b3c296466329551916f2ff6c5a70db78f7e44",
+      "adapted_sha256": "9530b3f57034792e0242a3abfe8b3c296466329551916f2ff6c5a70db78f7e44"
+    },
+    "pdf/LICENSE.txt": {
+      "source_sha256": "79f6d8f5b427252fa3b1c11ecdbdb6bf610b944f7530b4de78f770f38741cfaa",
+      "adapted_sha256": "79f6d8f5b427252fa3b1c11ecdbdb6bf610b944f7530b4de78f770f38741cfaa"
+    },
+    "pdf/REFERENCE.md": {
+      "source_sha256": "03a5f964f8abecbbe156f363356e927e864d7ee964f1012c84ee1bfc8acbeb95",
+      "adapted_sha256": "d0cab9e102c2bca03b61e417cd75f6d7b2aa40fb90e125a45a6bd4a9e3f3dc83"
+    },
+    "pdf/SKILL.md": {
+      "source_sha256": "9f78b8359fbd4943ad260a7a1e436e5a96503406d6c34e99f69223d647d85b9c",
+      "adapted_sha256": "c433b9f73bbf8bc33bc5d50e6036d8678ab8fe5fbf227915161c8cf09e91be10"
+    },
+    "pdf/scripts/check_bounding_boxes.py": {
+      "source_sha256": "48c1cda674c4946e82e5e10489b1717bd82efa0d8a7c7b43458ceb60c8e56f55",
+      "adapted_sha256": "48c1cda674c4946e82e5e10489b1717bd82efa0d8a7c7b43458ceb60c8e56f55"
+    },
+    "pdf/scripts/check_fillable_fields.py": {
+      "source_sha256": "1fe10b9980a5493c9bbec8c20630c603eaa475b45403751c08f26738736647b8",
+      "adapted_sha256": "1fe10b9980a5493c9bbec8c20630c603eaa475b45403751c08f26738736647b8"
+    },
+    "pdf/scripts/convert_pdf_to_images.py": {
+      "source_sha256": "7f58e292a67e18a8ff000d30bad2469389546731f7e8a698cc1d0aed001ea15d",
+      "adapted_sha256": "d5eb2147ce525886837a15b4dcdb1eb93b140ff3ebb44ac39c23c78229001e62"
+    },
+    "pdf/scripts/create_validation_image.py": {
+      "source_sha256": "be7442892d14dbb8baab6529452a58a7201c947c5fe44054e8c81a66cab69519",
+      "adapted_sha256": "acf9172c00286d2d851ea7435f8bc79ecc5156ada9e0948906aab8508a651ffd"
+    },
+    "pdf/scripts/extract_form_field_info.py": {
+      "source_sha256": "3bc50977ba7c5494acac4f7855af6af3743404262e1a47822eeb366d1c3e6b38",
+      "adapted_sha256": "ae8deab185742790a558e81c3d785153c5359855e8dbe0d49a52f1203cebc3af"
+    },
+    "pdf/scripts/extract_form_structure.py": {
+      "source_sha256": "ca8addda65ed26d5d4ae082e9c27d3784bc9d64af80e3e5a1e268e0d61491691",
+      "adapted_sha256": "ca8addda65ed26d5d4ae082e9c27d3784bc9d64af80e3e5a1e268e0d61491691"
+    },
+    "pdf/scripts/fill_fillable_fields.py": {
+      "source_sha256": "236978b6567b0fa1b59a0cba5a0f889db129d954b10fc7ed927bf1421ac670a5",
+      "adapted_sha256": "3929f6217d5f70612194e20472f14dd00f054b809d738af981064d4377718d61"
+    },
+    "pdf/scripts/fill_pdf_form_with_annotations.py": {
+      "source_sha256": "7bd020ca454a91d27f53f3f0050cc637cef4d78ee6db51b886ea62249ed92164",
+      "adapted_sha256": "3575a2364ded8e67d10135490b83cd829841a62981940fcbd9edb62a12949bf9"
+    },
+    "penetration-testing/SKILL.md": {
+      "source_sha256": "3d076d626cfe359cc954aedf5c7d91a57af99e340e061f8bed6cb6d0f2230474",
+      "adapted_sha256": "7e631fadf835dc3da8c0ecf759455e0f209829567eafd62c01be106bf1940a1b"
+    },
+    "penetration-testing/references/infra-cloud-post.md": {
+      "source_sha256": "18d9a0174a72889a5dd6bde7fce61abfb45173413ed6532896fdb681aaed655c",
+      "adapted_sha256": "18d9a0174a72889a5dd6bde7fce61abfb45173413ed6532896fdb681aaed655c"
+    },
+    "penetration-testing/references/modern-spa-and-oss.md": {
+      "source_sha256": "38832dae1551e4d594d480dc33d4cf8462a59c06b8b3546c906ba2164eadafb2",
+      "adapted_sha256": "38832dae1551e4d594d480dc33d4cf8462a59c06b8b3546c906ba2164eadafb2"
+    },
+    "penetration-testing/references/web-api-exploitation.md": {
+      "source_sha256": "c701a6f396c7c0aca5c6157c7cad01c94a4e5b2c61bfcd84ef41d5352e567b1f",
+      "adapted_sha256": "5c86b8cf9472cff3e5c4be99250bc6204c3c56b41bf5aebcfcbfed8646f1ed82"
+    },
+    "penetration-testing/scripts/api-recon/build_perm_tree.py": {
+      "source_sha256": "0a4814fc3576c617b2ea92efcb9d3741070a58c058924d5872beb3b8586863ba",
+      "adapted_sha256": "a6b44d754d6192c0a9e96c40d0d4e4d265b4a67b95f6c70a90aa9b1b5bb3a7b2"
+    },
+    "penetration-testing/scripts/api-recon/extract_route_map.py": {
+      "source_sha256": "a96fce4cdf77ebdc0b099ba2259e2613c68be639c271250121761bd7c3a594ad",
+      "adapted_sha256": "4b20eb300af66198b22e852961707ddc33c6ac841b371f65c6e6788ca332ecef"
+    },
+    "penetration-testing/scripts/api-recon/harvest_static.py": {
+      "source_sha256": "751b979a213902a61f9064236a60190f72c6797c0cc0adbac8fbfef671700ebc",
+      "adapted_sha256": "751b979a213902a61f9064236a60190f72c6797c0cc0adbac8fbfef671700ebc"
+    },
+    "penetration-testing/scripts/api-recon/package-lock.json": {
+      "source_sha256": "01ee23d0129a4097cc00da049eadea0d76574c32311c5f9d31707819180cd761",
+      "adapted_sha256": "01ee23d0129a4097cc00da049eadea0d76574c32311c5f9d31707819180cd761"
+    },
+    "penetration-testing/scripts/api-recon/package.json": {
+      "source_sha256": "0eea0cf64eb6cf5e7f36c4dadd6d40b93aa57109034e7e039b9cdf62c3bddb5c",
+      "adapted_sha256": "0eea0cf64eb6cf5e7f36c4dadd6d40b93aa57109034e7e039b9cdf62c3bddb5c"
+    },
+    "penetration-testing/scripts/api-recon/preload.js": {
+      "source_sha256": "73b3dfb193bc756acb14a8f2b801440812762dd152d729d05b903b10fa3b5998",
+      "adapted_sha256": "3ec100ceb5185ac91e3b796951f1540175530c4d824c298485aa20277a3c128a"
+    },
+    "penetration-testing/scripts/api-recon/reference.md": {
+      "source_sha256": "1059ccaa2518cd6c95691f817d20cf6aa571b6b69a3df57ef50721e34e087279",
+      "adapted_sha256": "565b3e66fbf4800ef4fc1bc71e6784fee93f6c11a25e862a95636b328921658b"
+    },
+    "penetration-testing/scripts/api-recon/runtime_harvest.js": {
+      "source_sha256": "38168f8c59ebcbea77a533cfd59e2f93f563fc7cff2faefb7a655faabacebc77",
+      "adapted_sha256": "38168f8c59ebcbea77a533cfd59e2f93f563fc7cff2faefb7a655faabacebc77"
+    },
+    "penetration-testing/scripts/api-recon/spider_mpa.py": {
+      "source_sha256": "ace6017c05ce6c8807d0760bbd599225717810347c195fef5c158aa05afd70e5",
+      "adapted_sha256": "ace6017c05ce6c8807d0760bbd599225717810347c195fef5c158aa05afd70e5"
+    },
+    "penetration-testing/scripts/fast_recon.py": {
+      "source_sha256": "fa88c9b23dbbf090daf390815eb6d8ad3b846bde317755a37aeb6ca176cb3da1",
+      "adapted_sha256": "fa88c9b23dbbf090daf390815eb6d8ad3b846bde317755a37aeb6ca176cb3da1"
+    },
+    "penetration-testing/scripts/oss_source_locator.py": {
+      "source_sha256": "e09659066f312a8d9470fe5b4011bbe5f4514350e1ac3ce7f9f173c5c100cf41",
+      "adapted_sha256": "3ddb3e4127fdaacca4e651e1f49b04b46e747bacfd912645f8c5b83b431704d2"
+    },
+    "phaser/LICENSE.md": {
+      "source_sha256": "c3a9ba7e38d4ef33dccf5fdd1046655c63df06714f84776118fe406f43db5cf2",
+      "adapted_sha256": "c3a9ba7e38d4ef33dccf5fdd1046655c63df06714f84776118fe406f43db5cf2"
+    },
+    "phaser/SKILL.md": {
+      "source_sha256": "3bf4596290cdaa2508ddda2f2efcd295dca2b3f872db01b065450230d7007672",
+      "adapted_sha256": "5c70d2d0b348537a0a2406ea543975972480c2a9e48e4fe6fa0c48bec267df58"
+    },
+    "phaser/references/actions-and-utilities/SKILL.md": {
+      "source_sha256": "afcda53523029354d59f51b4abebb2a509e2c08f0372638cd209470a2cff3bdc",
+      "adapted_sha256": "afcda53523029354d59f51b4abebb2a509e2c08f0372638cd209470a2cff3bdc"
+    },
+    "phaser/references/animations/SKILL.md": {
+      "source_sha256": "ea86dbfe87da895799995e36e7a3382be8a069d60f4b075077b1cdac74a68383",
+      "adapted_sha256": "ea86dbfe87da895799995e36e7a3382be8a069d60f4b075077b1cdac74a68383"
+    },
+    "phaser/references/audio-and-sound/SKILL.md": {
+      "source_sha256": "c17c36b104d287846157ba5aceaf64f59fb5b5700e80d74ddd2b73beb3b0700a",
+      "adapted_sha256": "c17c36b104d287846157ba5aceaf64f59fb5b5700e80d74ddd2b73beb3b0700a"
+    },
+    "phaser/references/cameras/SKILL.md": {
+      "source_sha256": "3c07e8d97539c0df6906612a046c8e86078fa0dc0e4a00485713189a0c0cc9b4",
+      "adapted_sha256": "3c07e8d97539c0df6906612a046c8e86078fa0dc0e4a00485713189a0c0cc9b4"
+    },
+    "phaser/references/cameras/references/REFERENCE.md": {
+      "source_sha256": "759b6d3e95514efe37ab3b24d9b7d1cc2cddf05fbf215f1f39bd51eac2210b1f",
+      "adapted_sha256": "759b6d3e95514efe37ab3b24d9b7d1cc2cddf05fbf215f1f39bd51eac2210b1f"
+    },
+    "phaser/references/curves-and-paths/SKILL.md": {
+      "source_sha256": "5334b72730b45bcb5c3adffe68831c1890febd99e5cb41afcd4eba603f1838db",
+      "adapted_sha256": "5334b72730b45bcb5c3adffe68831c1890febd99e5cb41afcd4eba603f1838db"
+    },
+    "phaser/references/data-manager/SKILL.md": {
+      "source_sha256": "401f5aacb4cf6ae849267851071dd7d0ba2e47a86d50c8de664e19ee5a7e41f5",
+      "adapted_sha256": "401f5aacb4cf6ae849267851071dd7d0ba2e47a86d50c8de664e19ee5a7e41f5"
+    },
+    "phaser/references/events-system/SKILL.md": {
+      "source_sha256": "aa6f05286584e1301f37ff1f4e74bf26166c44d294a05a88b055d42083717957",
+      "adapted_sha256": "aa6f05286584e1301f37ff1f4e74bf26166c44d294a05a88b055d42083717957"
+    },
+    "phaser/references/filters-and-postfx/SKILL.md": {
+      "source_sha256": "451c4e60b738fb491693b5f4063c622f8e2807a56a39680e4b5ffd140de8c996",
+      "adapted_sha256": "451c4e60b738fb491693b5f4063c622f8e2807a56a39680e4b5ffd140de8c996"
+    },
+    "phaser/references/game-object-components/SKILL.md": {
+      "source_sha256": "ccfa17b9df05e0b8d3da34b9cded23b3b239ca47536fa586388ecdedafff6ecc",
+      "adapted_sha256": "ccfa17b9df05e0b8d3da34b9cded23b3b239ca47536fa586388ecdedafff6ecc"
+    },
+    "phaser/references/game-object-components/references/REFERENCE.md": {
+      "source_sha256": "23c207ddf2d9571f47ba12afbc941bd7d1902949bcda98a981f8dffb527308b2",
+      "adapted_sha256": "23c207ddf2d9571f47ba12afbc941bd7d1902949bcda98a981f8dffb527308b2"
+    },
+    "phaser/references/game-setup-and-config/SKILL.md": {
+      "source_sha256": "d93abdb3123d74583a6792081c54a90cd8f0e8d3ddeee476d1e96a401b9f12a9",
+      "adapted_sha256": "d93abdb3123d74583a6792081c54a90cd8f0e8d3ddeee476d1e96a401b9f12a9"
+    },
+    "phaser/references/geometry-and-math/SKILL.md": {
+      "source_sha256": "b03b95ae172a541b3ff7447efde10e004e0c12b580324ae50f9f614e7a8cc452",
+      "adapted_sha256": "b03b95ae172a541b3ff7447efde10e004e0c12b580324ae50f9f614e7a8cc452"
+    },
+    "phaser/references/graphics-and-shapes/SKILL.md": {
+      "source_sha256": "524e103f0331b73b47c98352555bf3519ed7f01f07be5458bd7f1cb5acddb389",
+      "adapted_sha256": "524e103f0331b73b47c98352555bf3519ed7f01f07be5458bd7f1cb5acddb389"
+    },
+    "phaser/references/groups-and-containers/SKILL.md": {
+      "source_sha256": "abf1e8a02e292e22cb7e445578351a50d4e3542ae0805287ef8819b856e2f419",
+      "adapted_sha256": "abf1e8a02e292e22cb7e445578351a50d4e3542ae0805287ef8819b856e2f419"
+    },
+    "phaser/references/input-keyboard-mouse-touch/SKILL.md": {
+      "source_sha256": "ef3753ade8ec8278af1918c775e1a02cbd0005080478b8f2e5979539f58050d8",
+      "adapted_sha256": "ef3753ade8ec8278af1918c775e1a02cbd0005080478b8f2e5979539f58050d8"
+    },
+    "phaser/references/input-keyboard-mouse-touch/references/REFERENCE.md": {
+      "source_sha256": "f56106fbffe9ad0c1c9d6c2d49553f6bf62aaffab4d68e6cd3ae9c2815adf0c2",
+      "adapted_sha256": "f56106fbffe9ad0c1c9d6c2d49553f6bf62aaffab4d68e6cd3ae9c2815adf0c2"
+    },
+    "phaser/references/loading-assets/SKILL.md": {
+      "source_sha256": "2ba246be24e434d3647dd62cd1b51ac70258a57c1963b97a960a80e1aca8b638",
+      "adapted_sha256": "2ba246be24e434d3647dd62cd1b51ac70258a57c1963b97a960a80e1aca8b638"
+    },
+    "phaser/references/loading-assets/references/REFERENCE.md": {
+      "source_sha256": "ad41bc500a44515179bd1170f5861007b4fd2c4a38be1ba27bae2045625c5787",
+      "adapted_sha256": "ad41bc500a44515179bd1170f5861007b4fd2c4a38be1ba27bae2045625c5787"
+    },
+    "phaser/references/particles/SKILL.md": {
+      "source_sha256": "02d3c380502ece0898933a045868d2a3e5050dc3466d7b3aba94cee0ba5cd2c1",
+      "adapted_sha256": "02d3c380502ece0898933a045868d2a3e5050dc3466d7b3aba94cee0ba5cd2c1"
+    },
+    "phaser/references/particles/references/REFERENCE.md": {
+      "source_sha256": "c336894a050e55a5d5738e254e961f4624b7e64f6200e02b66c38a95c460b7e3",
+      "adapted_sha256": "c336894a050e55a5d5738e254e961f4624b7e64f6200e02b66c38a95c460b7e3"
+    },
+    "phaser/references/physics-arcade/SKILL.md": {
+      "source_sha256": "ebee7a1c98dd6a05e393d33d9aeacf3ef6d247c9fdca0aeab212c18c22c79de7",
+      "adapted_sha256": "ebee7a1c98dd6a05e393d33d9aeacf3ef6d247c9fdca0aeab212c18c22c79de7"
+    },
+    "phaser/references/physics-matter/SKILL.md": {
+      "source_sha256": "99b889df86e68a9067ed54609d3290606bd3e957f75beb0cc334e381fe095257",
+      "adapted_sha256": "99b889df86e68a9067ed54609d3290606bd3e957f75beb0cc334e381fe095257"
+    },
+    "phaser/references/render-textures/SKILL.md": {
+      "source_sha256": "9c44b258b4b69e41ff330bb504536cd45aa10be2402e76df876de9da1463f3bd",
+      "adapted_sha256": "9c44b258b4b69e41ff330bb504536cd45aa10be2402e76df876de9da1463f3bd"
+    },
+    "phaser/references/scale-and-responsive/SKILL.md": {
+      "source_sha256": "32ddfb9ea66ff2a3640df7adf40d1b0173560bb94737ac79405e09a43cd70e8a",
+      "adapted_sha256": "32ddfb9ea66ff2a3640df7adf40d1b0173560bb94737ac79405e09a43cd70e8a"
+    },
+    "phaser/references/scenes/SKILL.md": {
+      "source_sha256": "31a07e16634d7b49e33cdb681576e158037d4856d40aaa8f7177d662da47cfa8",
+      "adapted_sha256": "31a07e16634d7b49e33cdb681576e158037d4856d40aaa8f7177d662da47cfa8"
+    },
+    "phaser/references/scenes/references/REFERENCE.md": {
+      "source_sha256": "448eb141648f23ce43e999f8d835a1f829d85ec9bac5d96a1e7636dff4ace045",
+      "adapted_sha256": "448eb141648f23ce43e999f8d835a1f829d85ec9bac5d96a1e7636dff4ace045"
+    },
+    "phaser/references/sprites-and-images/SKILL.md": {
+      "source_sha256": "e012da6dd694b5a54f8f708ecee7f085c36a915d4c8d167984e80a08b944c785",
+      "adapted_sha256": "e012da6dd694b5a54f8f708ecee7f085c36a915d4c8d167984e80a08b944c785"
+    },
+    "phaser/references/sprites-and-images/references/REFERENCE.md": {
+      "source_sha256": "db2b97f06293baa22bc0e42d702339be76684dec5c0edac5ade6d38c35b1daf7",
+      "adapted_sha256": "db2b97f06293baa22bc0e42d702339be76684dec5c0edac5ade6d38c35b1daf7"
+    },
+    "phaser/references/text-and-bitmaptext/SKILL.md": {
+      "source_sha256": "12ce613bb1651f82e725fce7fc2d35e1b99b0b90d7a7ae78a80afd0ed8a61846",
+      "adapted_sha256": "12ce613bb1651f82e725fce7fc2d35e1b99b0b90d7a7ae78a80afd0ed8a61846"
+    },
+    "phaser/references/tilemaps/SKILL.md": {
+      "source_sha256": "c1754852ce72c05987c41e1e122eea8f2888cdf46f719259b252d2fda66073eb",
+      "adapted_sha256": "c1754852ce72c05987c41e1e122eea8f2888cdf46f719259b252d2fda66073eb"
+    },
+    "phaser/references/time-and-timers/SKILL.md": {
+      "source_sha256": "f65c4f5be072e911fde9c6f1977dfd42e01e90bf19c1af7f829d7cd87ead22ff",
+      "adapted_sha256": "f65c4f5be072e911fde9c6f1977dfd42e01e90bf19c1af7f829d7cd87ead22ff"
+    },
+    "phaser/references/tweens/SKILL.md": {
+      "source_sha256": "08bdb1c76848cae80dfc9c7720f79041d46eef2f790399a5d248b254ea87b8b4",
+      "adapted_sha256": "08bdb1c76848cae80dfc9c7720f79041d46eef2f790399a5d248b254ea87b8b4"
+    },
+    "phaser/references/v3-to-v4-migration/SKILL.md": {
+      "source_sha256": "a7d2e1533ecb06874f54e4b93383e6b2c14f6c1dac13f0a10a0d7fe56b6020c3",
+      "adapted_sha256": "a7d2e1533ecb06874f54e4b93383e6b2c14f6c1dac13f0a10a0d7fe56b6020c3"
+    },
+    "phaser/references/v4-new-features/SKILL.md": {
+      "source_sha256": "6b4e2ae40e31e5537f36e4734191f7bea50907d0cce2aafde8dfa1a5bd03a6cf",
+      "adapted_sha256": "6b4e2ae40e31e5537f36e4734191f7bea50907d0cce2aafde8dfa1a5bd03a6cf"
+    },
+    "phaser/references/v4-new-features/references/REFERENCE.md": {
+      "source_sha256": "2b446dc6f7341acfde8a46188bf0a417943176f66d2c44f9324053b0eb070838",
+      "adapted_sha256": "2b446dc6f7341acfde8a46188bf0a417943176f66d2c44f9324053b0eb070838"
+    },
+    "pptx/LICENSE.txt": {
+      "source_sha256": "79f6d8f5b427252fa3b1c11ecdbdb6bf610b944f7530b4de78f770f38741cfaa",
+      "adapted_sha256": "79f6d8f5b427252fa3b1c11ecdbdb6bf610b944f7530b4de78f770f38741cfaa"
+    },
+    "pptx/SKILL.md": {
+      "source_sha256": "710a823f644c0187a88e6d9e8c8385bb646b4844ac28570dbc4e8f9bae013860",
+      "adapted_sha256": "941b259f8cdc98ecd1ad0d3432137b718ec468d443d7547ca1d34470592594ec"
+    },
+    "pptx/scripts/add_slide.py": {
+      "source_sha256": "3922f819ee1f6b8bdc6aa146d1a86de70640f5f919321fe3f01a764482ff69c9",
+      "adapted_sha256": "3922f819ee1f6b8bdc6aa146d1a86de70640f5f919321fe3f01a764482ff69c9"
+    },
+    "pptx/scripts/apply_theme.js": {
+      "source_sha256": "cd7caefb9d03fedf07d17695929a3988c70c4ae9f653afa07649687f7151e0e1",
+      "adapted_sha256": "cd7caefb9d03fedf07d17695929a3988c70c4ae9f653afa07649687f7151e0e1"
+    },
+    "pptx/scripts/clean.py": {
+      "source_sha256": "5c808cd4dff7e02661ef3c68b5917f4e25097cc6610c92a3a7df4a6366a5c3c1",
+      "adapted_sha256": "5c808cd4dff7e02661ef3c68b5917f4e25097cc6610c92a3a7df4a6366a5c3c1"
+    },
+    "pptx/scripts/office/helpers/__init__.py": {
+      "source_sha256": "e62e525673baa71fa2c9f01d637c37b44383146a46c28957ba3d9d41e1a4ba21",
+      "adapted_sha256": "e62e525673baa71fa2c9f01d637c37b44383146a46c28957ba3d9d41e1a4ba21"
+    },
+    "pptx/scripts/office/helpers/pptx_chart.py": {
+      "source_sha256": "47ac266f7d39d11ede6bb0d1f3a19d801394fd2964636f1b48beb701f1832964",
+      "adapted_sha256": "47ac266f7d39d11ede6bb0d1f3a19d801394fd2964636f1b48beb701f1832964"
+    },
+    "pptx/scripts/office/helpers/pptx_slide.py": {
+      "source_sha256": "7b9f69b4a5bd6a2d9eabf9e0e3e796d7a421373145f6a8cd11f60b7ba2d6a5d0",
+      "adapted_sha256": "7b9f69b4a5bd6a2d9eabf9e0e3e796d7a421373145f6a8cd11f60b7ba2d6a5d0"
+    },
+    "pptx/scripts/office/helpers/pptx_theme.py": {
+      "source_sha256": "ebb54c56e9c13807f5f98f0cae22d47cdd0162da8525eaa664e3f2c8c8d6bb03",
+      "adapted_sha256": "de2c20d5d6cf0193ea8241f833c4fb4ee71d66a0dc6fa23d8635cfcfe16c71ac"
+    },
+    "pptx/scripts/office/schemas/ISO-IEC29500-4_2016/dml-chart.xsd": {
+      "source_sha256": "41b93bd8857cc68b1e43be2806a872d736a9bdd6566900062d8fdb57d7bbb354",
+      "adapted_sha256": "41b93bd8857cc68b1e43be2806a872d736a9bdd6566900062d8fdb57d7bbb354"
+    },
+    "pptx/scripts/office/schemas/ISO-IEC29500-4_2016/dml-chartDrawing.xsd": {
+      "source_sha256": "3fd0586f2637b98bb9886f0e0b67d89e1cc987c2d158cc7deb5f5b9890ced412",
+      "adapted_sha256": "3fd0586f2637b98bb9886f0e0b67d89e1cc987c2d158cc7deb5f5b9890ced412"
+    },
+    "pptx/scripts/office/schemas/ISO-IEC29500-4_2016/dml-diagram.xsd": {
+      "source_sha256": "29b254ee0d10414a8504b5a08149c7baec35a60d5ff607d6b3f492aa36815f40",
+      "adapted_sha256": "29b254ee0d10414a8504b5a08149c7baec35a60d5ff607d6b3f492aa36815f40"
+    },
+    "pptx/scripts/office/schemas/ISO-IEC29500-4_2016/dml-lockedCanvas.xsd": {
+      "source_sha256": "5cb76dabd8b97d1e9308a1700b90c20139be4d50792d21a7f09789f5cccd6026",
+      "adapted_sha256": "5cb76dabd8b97d1e9308a1700b90c20139be4d50792d21a7f09789f5cccd6026"
+    },
+    "pptx/scripts/office/schemas/ISO-IEC29500-4_2016/dml-main.xsd": {
+      "source_sha256": "5375417f0f5394b8dd1a7035b9679151f19a6b65df309dec10cfb4a420cb00e9",
+      "adapted_sha256": "5375417f0f5394b8dd1a7035b9679151f19a6b65df309dec10cfb4a420cb00e9"
+    },
+    "pptx/scripts/office/schemas/ISO-IEC29500-4_2016/dml-picture.xsd": {
+      "source_sha256": "5d389d42befbebd91945d620242347caecd3367f9a3a7cf8d97949507ae1f53c",
+      "adapted_sha256": "5d389d42befbebd91945d620242347caecd3367f9a3a7cf8d97949507ae1f53c"
+    },
+    "pptx/scripts/office/schemas/ISO-IEC29500-4_2016/dml-spreadsheetDrawing.xsd": {
+      "source_sha256": "b4532b6d258832953fbb3ee4c711f4fe25d3faf46a10644b2505f17010d01e88",
+      "adapted_sha256": "b4532b6d258832953fbb3ee4c711f4fe25d3faf46a10644b2505f17010d01e88"
+    },
+    "pptx/scripts/office/schemas/ISO-IEC29500-4_2016/dml-wordprocessingDrawing.xsd": {
+      "source_sha256": "bdad416b096b61d37b71603b2c949484f9070c830bdaeba93bf35e15c8900614",
+      "adapted_sha256": "bdad416b096b61d37b71603b2c949484f9070c830bdaeba93bf35e15c8900614"
+    },
+    "pptx/scripts/office/schemas/ISO-IEC29500-4_2016/pml.xsd": {
+      "source_sha256": "d173c3e5d61e42e2e3a97226c632fd2ab7cc481fc4e492365b87024ab546daff",
+      "adapted_sha256": "d173c3e5d61e42e2e3a97226c632fd2ab7cc481fc4e492365b87024ab546daff"
+    },
+    "pptx/scripts/office/schemas/ISO-IEC29500-4_2016/shared-additionalCharacteristics.xsd": {
+      "source_sha256": "3c6709101c6aaa82888df5d8795c33f9e857196790eb320d9194e64be2b6bdd8",
+      "adapted_sha256": "3c6709101c6aaa82888df5d8795c33f9e857196790eb320d9194e64be2b6bdd8"
+    },
+    "pptx/scripts/office/schemas/ISO-IEC29500-4_2016/shared-bibliography.xsd": {
+      "source_sha256": "0b364451dc36a48dd6dae0f3b6ada05fd9b71e5208211f8ee5537d7e51a587e2",
+      "adapted_sha256": "0b364451dc36a48dd6dae0f3b6ada05fd9b71e5208211f8ee5537d7e51a587e2"
+    },
+    "pptx/scripts/office/schemas/ISO-IEC29500-4_2016/shared-commonSimpleTypes.xsd": {
+      "source_sha256": "e2abacbb9a55ce1365f8961bc1b1395bbc811e512b111000d8c333f98458dece",
+      "adapted_sha256": "e2abacbb9a55ce1365f8961bc1b1395bbc811e512b111000d8c333f98458dece"
+    },
+    "pptx/scripts/office/schemas/ISO-IEC29500-4_2016/shared-customXmlDataProperties.xsd": {
+      "source_sha256": "0ef4bb354ff44b923564c4ddbdda5987919d220225129ec94614a618ceafc281",
+      "adapted_sha256": "0ef4bb354ff44b923564c4ddbdda5987919d220225129ec94614a618ceafc281"
+    },
+    "pptx/scripts/office/schemas/ISO-IEC29500-4_2016/shared-customXmlSchemaProperties.xsd": {
+      "source_sha256": "0d103b99a4a8652f8871552a69d42d2a3760ac6a5e3ef02d979c4273257ff6a4",
+      "adapted_sha256": "0d103b99a4a8652f8871552a69d42d2a3760ac6a5e3ef02d979c4273257ff6a4"
+    },
+    "pptx/scripts/office/schemas/ISO-IEC29500-4_2016/shared-documentPropertiesCustom.xsd": {
+      "source_sha256": "9c085407751b9061c1f996f6c39ce58451be22a8d334f09175f0e89e42736285",
+      "adapted_sha256": "9c085407751b9061c1f996f6c39ce58451be22a8d334f09175f0e89e42736285"
+    },
+    "pptx/scripts/office/schemas/ISO-IEC29500-4_2016/shared-documentPropertiesExtended.xsd": {
+      "source_sha256": "bc92e36ccd233722d4c5869bec71ddc7b12e2df56059942cce5a39065cc9c368",
+      "adapted_sha256": "bc92e36ccd233722d4c5869bec71ddc7b12e2df56059942cce5a39065cc9c368"
+    },
+    "pptx/scripts/office/schemas/ISO-IEC29500-4_2016/shared-documentPropertiesVariantTypes.xsd": {
+      "source_sha256": "7b5b7413e2c895b1e148e82e292a117d53c7ec65b0696c992edca57b61b4a74b",
+      "adapted_sha256": "7b5b7413e2c895b1e148e82e292a117d53c7ec65b0696c992edca57b61b4a74b"
+    },
+    "pptx/scripts/office/schemas/ISO-IEC29500-4_2016/shared-math.xsd": {
+      "source_sha256": "3213ef1631606250f5010b42cad7ef716f7c59426367798e33c374c0ec391d3a",
+      "adapted_sha256": "3213ef1631606250f5010b42cad7ef716f7c59426367798e33c374c0ec391d3a"
+    },
+    "pptx/scripts/office/schemas/ISO-IEC29500-4_2016/shared-relationshipReference.xsd": {
+      "source_sha256": "12264f3c03d738311cd9237d212f1c07479e70f0cbe1ae725d29b36539aef637",
+      "adapted_sha256": "12264f3c03d738311cd9237d212f1c07479e70f0cbe1ae725d29b36539aef637"
+    },
+    "pptx/scripts/office/schemas/ISO-IEC29500-4_2016/sml.xsd": {
+      "source_sha256": "beffeed56945c22a77440122c8bdc426f3fcbe7f3b12ea0976c770d1f8d54578",
+      "adapted_sha256": "9f3475fa75b65ffb677ebf4ce64958ac54c21b6a0378aca0feb3001c6b3d58ed"
+    },
+    "pptx/scripts/office/schemas/ISO-IEC29500-4_2016/vml-main.xsd": {
+      "source_sha256": "f5ee623b08b6a66935e5aced2f5d8ad0fc71bf9e8e833cd490150c0fa94b8763",
+      "adapted_sha256": "f5ee623b08b6a66935e5aced2f5d8ad0fc71bf9e8e833cd490150c0fa94b8763"
+    },
+    "pptx/scripts/office/schemas/ISO-IEC29500-4_2016/vml-officeDrawing.xsd": {
+      "source_sha256": "585bedc1313b40888dcc544cb74cd939a105ee674f3b1d3aa1cc6d34f70ff155",
+      "adapted_sha256": "585bedc1313b40888dcc544cb74cd939a105ee674f3b1d3aa1cc6d34f70ff155"
+    },
+    "pptx/scripts/office/schemas/ISO-IEC29500-4_2016/vml-presentationDrawing.xsd": {
+      "source_sha256": "133c9f64a5c5d573b78d0a474122b22506d8eadb5e063f67cdbbb8fa2f161d0e",
+      "adapted_sha256": "133c9f64a5c5d573b78d0a474122b22506d8eadb5e063f67cdbbb8fa2f161d0e"
+    },
+    "pptx/scripts/office/schemas/ISO-IEC29500-4_2016/vml-spreadsheetDrawing.xsd": {
+      "source_sha256": "6bdeb169c3717eb01108853bd9fc5a3750fb1fa5b82abbdd854d49855a40f519",
+      "adapted_sha256": "6bdeb169c3717eb01108853bd9fc5a3750fb1fa5b82abbdd854d49855a40f519"
+    },
+    "pptx/scripts/office/schemas/ISO-IEC29500-4_2016/vml-wordprocessingDrawing.xsd": {
+      "source_sha256": "475dcae1e7d1ea46232db6f8481040c15e53a52a3c256831d3df204212b0e831",
+      "adapted_sha256": "475dcae1e7d1ea46232db6f8481040c15e53a52a3c256831d3df204212b0e831"
+    },
+    "pptx/scripts/office/schemas/ISO-IEC29500-4_2016/wml.xsd": {
+      "source_sha256": "c2dd9f61f892deae6acd8d20771ea79b12018af25f3bf8d06639c8542d218cfd",
+      "adapted_sha256": "c2dd9f61f892deae6acd8d20771ea79b12018af25f3bf8d06639c8542d218cfd"
+    },
+    "pptx/scripts/office/schemas/ISO-IEC29500-4_2016/xml.xsd": {
+      "source_sha256": "a539aa2fb154fa50e0f5cc97e6ad7cbc66f8ec3e3746f61ec6a8b0d5d15ecdf2",
+      "adapted_sha256": "e2e169bfc8e4cf2dd3ad51aad90354edf95dbbd12aaf630df235c361d628a2e6"
+    },
+    "pptx/scripts/office/schemas/ecma/fouth-edition/opc-contentTypes.xsd": {
+      "source_sha256": "9e0b7209fc69ab11987900404540969976000c5ebe4d4f58c43dc3842886bf3a",
+      "adapted_sha256": "9e0b7209fc69ab11987900404540969976000c5ebe4d4f58c43dc3842886bf3a"
+    },
+    "pptx/scripts/office/schemas/ecma/fouth-edition/opc-coreProperties.xsd": {
+      "source_sha256": "451958454e8588dfc7cd945981ada142ca06ff3307937f5700df059c2b307fa8",
+      "adapted_sha256": "451958454e8588dfc7cd945981ada142ca06ff3307937f5700df059c2b307fa8"
+    },
+    "pptx/scripts/office/schemas/ecma/fouth-edition/opc-digSig.xsd": {
+      "source_sha256": "6de111e11403f7cd49027400755bae0ea1cabef2815f09bd40a24f0017613b24",
+      "adapted_sha256": "6de111e11403f7cd49027400755bae0ea1cabef2815f09bd40a24f0017613b24"
+    },
+    "pptx/scripts/office/schemas/ecma/fouth-edition/opc-relationships.xsd": {
+      "source_sha256": "f565adfef5a502044abc3a9153e157edc25af78304d335994afb958874b15e26",
+      "adapted_sha256": "f565adfef5a502044abc3a9153e157edc25af78304d335994afb958874b15e26"
+    },
+    "pptx/scripts/office/schemas/mce/mc.xsd": {
+      "source_sha256": "3a37e461ecf5a8670fdec34029703401f8728ab9c96ec1739a6ae58d55212413",
+      "adapted_sha256": "3a37e461ecf5a8670fdec34029703401f8728ab9c96ec1739a6ae58d55212413"
+    },
+    "pptx/scripts/office/schemas/microsoft/wml-2010.xsd": {
+      "source_sha256": "568b26ee156cb9549aa439ca2158965f77b7c1602b7e0316f40ac6cf586e35f2",
+      "adapted_sha256": "568b26ee156cb9549aa439ca2158965f77b7c1602b7e0316f40ac6cf586e35f2"
+    },
+    "pptx/scripts/office/schemas/microsoft/wml-2012.xsd": {
+      "source_sha256": "0fa75578a000439a7988ba0c59fdc69f774bbd416cbacc14d07125b3f686cb74",
+      "adapted_sha256": "0fa75578a000439a7988ba0c59fdc69f774bbd416cbacc14d07125b3f686cb74"
+    },
+    "pptx/scripts/office/schemas/microsoft/wml-2018.xsd": {
+      "source_sha256": "be0ff793a22dd31384650c3a4da14c2fa8062751c2e97b0e5ee852bda13c60ad",
+      "adapted_sha256": "be0ff793a22dd31384650c3a4da14c2fa8062751c2e97b0e5ee852bda13c60ad"
+    },
+    "pptx/scripts/office/schemas/microsoft/wml-cex-2018.xsd": {
+      "source_sha256": "fddc2b880cabb9005aebbc7e783e53c19fec1c03df7d0e2f2076a33a0fdfd081",
+      "adapted_sha256": "fddc2b880cabb9005aebbc7e783e53c19fec1c03df7d0e2f2076a33a0fdfd081"
+    },
+    "pptx/scripts/office/schemas/microsoft/wml-cid-2016.xsd": {
+      "source_sha256": "127ca209fa73d7cb708449cb355c871867948a96e4a74f7bf5811ef62d17991d",
+      "adapted_sha256": "127ca209fa73d7cb708449cb355c871867948a96e4a74f7bf5811ef62d17991d"
+    },
+    "pptx/scripts/office/schemas/microsoft/wml-sdtdatahash-2020.xsd": {
+      "source_sha256": "842e7163409c8d74f4d7088a8bc99500d80bc75332681a0980055b08f374a604",
+      "adapted_sha256": "842e7163409c8d74f4d7088a8bc99500d80bc75332681a0980055b08f374a604"
+    },
+    "pptx/scripts/office/schemas/microsoft/wml-symex-2015.xsd": {
+      "source_sha256": "16f6f8072249f431370723c2cd8974672e0d9c897e00e97dd918079df934871b",
+      "adapted_sha256": "16f6f8072249f431370723c2cd8974672e0d9c897e00e97dd918079df934871b"
+    },
+    "pptx/scripts/office/soffice.py": {
+      "source_sha256": "95140bcd73d693c0080bf51af35f2648baf997e4ee904beecd55906a3e432eb2",
+      "adapted_sha256": "95140bcd73d693c0080bf51af35f2648baf997e4ee904beecd55906a3e432eb2"
+    },
+    "pptx/scripts/office/validate.py": {
+      "source_sha256": "346a4c89d92fff55e610f11efda48c30228815b29bdb10b987e48f7af70acf1e",
+      "adapted_sha256": "1e32f0608528df1c47c3e0bc1ef206f708f59f8a2de54c3c6f4f1f4de6b07a2f"
+    },
+    "pptx/scripts/office/validators/__init__.py": {
+      "source_sha256": "83e0f035c5abea238d3f2c3968afbd511ed022b527b7c9cb60a9434cc34ff987",
+      "adapted_sha256": "83e0f035c5abea238d3f2c3968afbd511ed022b527b7c9cb60a9434cc34ff987"
+    },
+    "pptx/scripts/office/validators/base.py": {
+      "source_sha256": "a5ed6c647ceaf7f48f60386b347ea5c91071073866bdd148532e9eab04c8c347",
+      "adapted_sha256": "60207f9daaf06e4b6cf8360a2b740f95f1a40e4578e2d5daa25693a81d419a3e"
+    },
+    "pptx/scripts/office/validators/docx.py": {
+      "source_sha256": "93d3444c0ef3f043d21a2285c46d2cda478426b930dc33dcf3b11265935517b5",
+      "adapted_sha256": "1456d9b7257e5d25efb6485d01a1333dcdb558b5473398bb130b85fad9d083f7"
+    },
+    "pptx/scripts/office/validators/pptx.py": {
+      "source_sha256": "17eadad2b7a8374ccbe4cda45693bcd6a36f9d61a7d60f9c9ceef9464dec8299",
+      "adapted_sha256": "a70b9d0089df3be68cb612555516158da1b2ed9fad9d148d1ce483dcbb986009"
+    },
+    "pptx/scripts/office/validators/redlining.py": {
+      "source_sha256": "25ff68611a7cfcfe88644fe3cf011438c9e9a544ae39bad3ae740d96d99a9d43",
+      "adapted_sha256": "9287e2a67be4f20c3f17198311a97f1e4e96036ffeb46c14940ff7b055d2d106"
+    },
+    "pptx/scripts/slide_text.py": {
+      "source_sha256": "0deab09d4ae494411ee893f9c69fffc19fe264a6053990a2f066334c0d88d422",
+      "adapted_sha256": "0deab09d4ae494411ee893f9c69fffc19fe264a6053990a2f066334c0d88d422"
+    },
+    "pptx/scripts/thumbnail.py": {
+      "source_sha256": "2f2d4665c62924cac5c30c8e0af6fdd6456b5e33f05bc93d04e6e6604f6a2617",
+      "adapted_sha256": "d0376133c0baeefc284796ce45332e23d264d758ebdaf1eb1edaae398f55f747"
+    },
+    "reverse-engineering/SKILL.md": {
+      "source_sha256": "0eacab0e80bdefd5012a038855bcf9fef280d9af8b2220c364979b3af3d64aee",
+      "adapted_sha256": "add615d94317a13fe2ed882a192e2b8606f9171d7d797a3d9799bbc05626888a"
+    },
+    "reverse-engineering/scripts/decompile_slice.py": {
+      "source_sha256": "324398f7dfbfcc9e0a45c701f5c6503a43e6d883a56e028479a78f85af5ed91f",
+      "adapted_sha256": "324398f7dfbfcc9e0a45c701f5c6503a43e6d883a56e028479a78f85af5ed91f"
+    },
+    "reverse-engineering/scripts/native_rpc_bridge.py": {
+      "source_sha256": "23dc96742802ee2ca5dd27cce1cc1c55525195ed5f2dfe111da69aef4f4e2ebf",
+      "adapted_sha256": "c74ad69ddab6b3ccce9fc054ebba8857aec27b2fedbab29cc7775842ce5bc486"
+    },
+    "security-review/SKILL.md": {
+      "source_sha256": "bdd607a8b94d1bfaf08d7659bf39d0bc831ca65b6fdf9b578376d954bd648c13",
+      "adapted_sha256": "75f7d7811746b03add8bc53fabf0fffe51fd5e4703b9a1f930b63582fe380f07"
+    },
+    "security-review/scripts/business_logic_audit.mjs": {
+      "source_sha256": "1d4cebf47b05dcaad9b724ebc78cc920f78e323c9e0f2d95083c4a625e4a5054",
+      "adapted_sha256": "1d4cebf47b05dcaad9b724ebc78cc920f78e323c9e0f2d95083c4a625e4a5054"
+    },
+    "security-review/scripts/localhost_ledger_qa.mjs": {
+      "source_sha256": "dbe598c4cba42724a034db84e37a03e4f7c716f01584c5f03dcf39c0bd8de854",
+      "adapted_sha256": "dbe598c4cba42724a034db84e37a03e4f7c716f01584c5f03dcf39c0bd8de854"
+    },
+    "threejs-game/SKILL.md": {
+      "source_sha256": "a9fab90a1b084510bdfa486a3370c7da1761edf3e69f5ff1497384821d743209",
+      "adapted_sha256": "e90a52bc0db2e10e42847bea6b26d948f4d38a16232ac48f224f77bc4836bd7a"
+    },
+    "threejs-game/references/threejs-gltf-loading/SKILL.md": {
+      "source_sha256": "d37a50198d95ee3d4e50b04014e86222df5ba177daec20b1e7ed01890cead2e2",
+      "adapted_sha256": "d37a50198d95ee3d4e50b04014e86222df5ba177daec20b1e7ed01890cead2e2"
+    },
+    "threejs-game/references/threejs-gltf-loading/references/loaders-and-animation.md": {
+      "source_sha256": "50e962527c3ec186882f3b4d9a5ecac2f121d9d3ff6756dd336241cafa5cc0a4",
+      "adapted_sha256": "50e962527c3ec186882f3b4d9a5ecac2f121d9d3ff6756dd336241cafa5cc0a4"
+    },
+    "threejs-game/references/threejs-materials-lighting/SKILL.md": {
+      "source_sha256": "5377a67ebd8058574ca1fe7bc82ced3c5b98380f3d860ef146b0727a3b6ad2af",
+      "adapted_sha256": "5377a67ebd8058574ca1fe7bc82ced3c5b98380f3d860ef146b0727a3b6ad2af"
+    },
+    "threejs-game/references/threejs-materials-lighting/references/materials-lights-table.md": {
+      "source_sha256": "1d89f5b007206d34b221ee5062d110c08ddd41fcef16f48e5aaf11ffcba08f85",
+      "adapted_sha256": "1d89f5b007206d34b221ee5062d110c08ddd41fcef16f48e5aaf11ffcba08f85"
+    },
+    "threejs-game/references/threejs-scene-setup/SKILL.md": {
+      "source_sha256": "8b7ef10fd2daa356182ac74f8c51cfb166345750df919c4195c36cfa00e1c80b",
+      "adapted_sha256": "8b7ef10fd2daa356182ac74f8c51cfb166345750df919c4195c36cfa00e1c80b"
+    },
+    "threejs-game/references/threejs-scene-setup/references/scene-graph.md": {
+      "source_sha256": "9799dac6fb092c91bc3897336e8407063d6dc6bf7f21cf00c4e609ad223319c4",
+      "adapted_sha256": "9799dac6fb092c91bc3897336e8407063d6dc6bf7f21cf00c4e609ad223319c4"
+    },
+    "xlsx/LICENSE.txt": {
+      "source_sha256": "79f6d8f5b427252fa3b1c11ecdbdb6bf610b944f7530b4de78f770f38741cfaa",
+      "adapted_sha256": "79f6d8f5b427252fa3b1c11ecdbdb6bf610b944f7530b4de78f770f38741cfaa"
+    },
+    "xlsx/SKILL.md": {
+      "source_sha256": "6712b39718fe815054abca9c3ee72f989613e6f771c8a5c58f30a65a6c905622",
+      "adapted_sha256": "23164046027a18eb73ef939bafd8c5ccfc41f5e07c3a51e1dfb46c63ac36ab25"
+    },
+    "xlsx/scripts/office/helpers/__init__.py": {
+      "source_sha256": "e62e525673baa71fa2c9f01d637c37b44383146a46c28957ba3d9d41e1a4ba21",
+      "adapted_sha256": "e62e525673baa71fa2c9f01d637c37b44383146a46c28957ba3d9d41e1a4ba21"
+    },
+    "xlsx/scripts/office/helpers/pptx_chart.py": {
+      "source_sha256": "47ac266f7d39d11ede6bb0d1f3a19d801394fd2964636f1b48beb701f1832964",
+      "adapted_sha256": "47ac266f7d39d11ede6bb0d1f3a19d801394fd2964636f1b48beb701f1832964"
+    },
+    "xlsx/scripts/office/helpers/pptx_slide.py": {
+      "source_sha256": "7b9f69b4a5bd6a2d9eabf9e0e3e796d7a421373145f6a8cd11f60b7ba2d6a5d0",
+      "adapted_sha256": "7b9f69b4a5bd6a2d9eabf9e0e3e796d7a421373145f6a8cd11f60b7ba2d6a5d0"
+    },
+    "xlsx/scripts/office/helpers/pptx_theme.py": {
+      "source_sha256": "ebb54c56e9c13807f5f98f0cae22d47cdd0162da8525eaa664e3f2c8c8d6bb03",
+      "adapted_sha256": "de2c20d5d6cf0193ea8241f833c4fb4ee71d66a0dc6fa23d8635cfcfe16c71ac"
+    },
+    "xlsx/scripts/office/schemas/ISO-IEC29500-4_2016/dml-chart.xsd": {
+      "source_sha256": "41b93bd8857cc68b1e43be2806a872d736a9bdd6566900062d8fdb57d7bbb354",
+      "adapted_sha256": "41b93bd8857cc68b1e43be2806a872d736a9bdd6566900062d8fdb57d7bbb354"
+    },
+    "xlsx/scripts/office/schemas/ISO-IEC29500-4_2016/dml-chartDrawing.xsd": {
+      "source_sha256": "3fd0586f2637b98bb9886f0e0b67d89e1cc987c2d158cc7deb5f5b9890ced412",
+      "adapted_sha256": "3fd0586f2637b98bb9886f0e0b67d89e1cc987c2d158cc7deb5f5b9890ced412"
+    },
+    "xlsx/scripts/office/schemas/ISO-IEC29500-4_2016/dml-diagram.xsd": {
+      "source_sha256": "29b254ee0d10414a8504b5a08149c7baec35a60d5ff607d6b3f492aa36815f40",
+      "adapted_sha256": "29b254ee0d10414a8504b5a08149c7baec35a60d5ff607d6b3f492aa36815f40"
+    },
+    "xlsx/scripts/office/schemas/ISO-IEC29500-4_2016/dml-lockedCanvas.xsd": {
+      "source_sha256": "5cb76dabd8b97d1e9308a1700b90c20139be4d50792d21a7f09789f5cccd6026",
+      "adapted_sha256": "5cb76dabd8b97d1e9308a1700b90c20139be4d50792d21a7f09789f5cccd6026"
+    },
+    "xlsx/scripts/office/schemas/ISO-IEC29500-4_2016/dml-main.xsd": {
+      "source_sha256": "5375417f0f5394b8dd1a7035b9679151f19a6b65df309dec10cfb4a420cb00e9",
+      "adapted_sha256": "5375417f0f5394b8dd1a7035b9679151f19a6b65df309dec10cfb4a420cb00e9"
+    },
+    "xlsx/scripts/office/schemas/ISO-IEC29500-4_2016/dml-picture.xsd": {
+      "source_sha256": "5d389d42befbebd91945d620242347caecd3367f9a3a7cf8d97949507ae1f53c",
+      "adapted_sha256": "5d389d42befbebd91945d620242347caecd3367f9a3a7cf8d97949507ae1f53c"
+    },
+    "xlsx/scripts/office/schemas/ISO-IEC29500-4_2016/dml-spreadsheetDrawing.xsd": {
+      "source_sha256": "b4532b6d258832953fbb3ee4c711f4fe25d3faf46a10644b2505f17010d01e88",
+      "adapted_sha256": "b4532b6d258832953fbb3ee4c711f4fe25d3faf46a10644b2505f17010d01e88"
+    },
+    "xlsx/scripts/office/schemas/ISO-IEC29500-4_2016/dml-wordprocessingDrawing.xsd": {
+      "source_sha256": "bdad416b096b61d37b71603b2c949484f9070c830bdaeba93bf35e15c8900614",
+      "adapted_sha256": "bdad416b096b61d37b71603b2c949484f9070c830bdaeba93bf35e15c8900614"
+    },
+    "xlsx/scripts/office/schemas/ISO-IEC29500-4_2016/pml.xsd": {
+      "source_sha256": "d173c3e5d61e42e2e3a97226c632fd2ab7cc481fc4e492365b87024ab546daff",
+      "adapted_sha256": "d173c3e5d61e42e2e3a97226c632fd2ab7cc481fc4e492365b87024ab546daff"
+    },
+    "xlsx/scripts/office/schemas/ISO-IEC29500-4_2016/shared-additionalCharacteristics.xsd": {
+      "source_sha256": "3c6709101c6aaa82888df5d8795c33f9e857196790eb320d9194e64be2b6bdd8",
+      "adapted_sha256": "3c6709101c6aaa82888df5d8795c33f9e857196790eb320d9194e64be2b6bdd8"
+    },
+    "xlsx/scripts/office/schemas/ISO-IEC29500-4_2016/shared-bibliography.xsd": {
+      "source_sha256": "0b364451dc36a48dd6dae0f3b6ada05fd9b71e5208211f8ee5537d7e51a587e2",
+      "adapted_sha256": "0b364451dc36a48dd6dae0f3b6ada05fd9b71e5208211f8ee5537d7e51a587e2"
+    },
+    "xlsx/scripts/office/schemas/ISO-IEC29500-4_2016/shared-commonSimpleTypes.xsd": {
+      "source_sha256": "e2abacbb9a55ce1365f8961bc1b1395bbc811e512b111000d8c333f98458dece",
+      "adapted_sha256": "e2abacbb9a55ce1365f8961bc1b1395bbc811e512b111000d8c333f98458dece"
+    },
+    "xlsx/scripts/office/schemas/ISO-IEC29500-4_2016/shared-customXmlDataProperties.xsd": {
+      "source_sha256": "0ef4bb354ff44b923564c4ddbdda5987919d220225129ec94614a618ceafc281",
+      "adapted_sha256": "0ef4bb354ff44b923564c4ddbdda5987919d220225129ec94614a618ceafc281"
+    },
+    "xlsx/scripts/office/schemas/ISO-IEC29500-4_2016/shared-customXmlSchemaProperties.xsd": {
+      "source_sha256": "0d103b99a4a8652f8871552a69d42d2a3760ac6a5e3ef02d979c4273257ff6a4",
+      "adapted_sha256": "0d103b99a4a8652f8871552a69d42d2a3760ac6a5e3ef02d979c4273257ff6a4"
+    },
+    "xlsx/scripts/office/schemas/ISO-IEC29500-4_2016/shared-documentPropertiesCustom.xsd": {
+      "source_sha256": "9c085407751b9061c1f996f6c39ce58451be22a8d334f09175f0e89e42736285",
+      "adapted_sha256": "9c085407751b9061c1f996f6c39ce58451be22a8d334f09175f0e89e42736285"
+    },
+    "xlsx/scripts/office/schemas/ISO-IEC29500-4_2016/shared-documentPropertiesExtended.xsd": {
+      "source_sha256": "bc92e36ccd233722d4c5869bec71ddc7b12e2df56059942cce5a39065cc9c368",
+      "adapted_sha256": "bc92e36ccd233722d4c5869bec71ddc7b12e2df56059942cce5a39065cc9c368"
+    },
+    "xlsx/scripts/office/schemas/ISO-IEC29500-4_2016/shared-documentPropertiesVariantTypes.xsd": {
+      "source_sha256": "7b5b7413e2c895b1e148e82e292a117d53c7ec65b0696c992edca57b61b4a74b",
+      "adapted_sha256": "7b5b7413e2c895b1e148e82e292a117d53c7ec65b0696c992edca57b61b4a74b"
+    },
+    "xlsx/scripts/office/schemas/ISO-IEC29500-4_2016/shared-math.xsd": {
+      "source_sha256": "3213ef1631606250f5010b42cad7ef716f7c59426367798e33c374c0ec391d3a",
+      "adapted_sha256": "3213ef1631606250f5010b42cad7ef716f7c59426367798e33c374c0ec391d3a"
+    },
+    "xlsx/scripts/office/schemas/ISO-IEC29500-4_2016/shared-relationshipReference.xsd": {
+      "source_sha256": "12264f3c03d738311cd9237d212f1c07479e70f0cbe1ae725d29b36539aef637",
+      "adapted_sha256": "12264f3c03d738311cd9237d212f1c07479e70f0cbe1ae725d29b36539aef637"
+    },
+    "xlsx/scripts/office/schemas/ISO-IEC29500-4_2016/sml.xsd": {
+      "source_sha256": "beffeed56945c22a77440122c8bdc426f3fcbe7f3b12ea0976c770d1f8d54578",
+      "adapted_sha256": "9f3475fa75b65ffb677ebf4ce64958ac54c21b6a0378aca0feb3001c6b3d58ed"
+    },
+    "xlsx/scripts/office/schemas/ISO-IEC29500-4_2016/vml-main.xsd": {
+      "source_sha256": "f5ee623b08b6a66935e5aced2f5d8ad0fc71bf9e8e833cd490150c0fa94b8763",
+      "adapted_sha256": "f5ee623b08b6a66935e5aced2f5d8ad0fc71bf9e8e833cd490150c0fa94b8763"
+    },
+    "xlsx/scripts/office/schemas/ISO-IEC29500-4_2016/vml-officeDrawing.xsd": {
+      "source_sha256": "585bedc1313b40888dcc544cb74cd939a105ee674f3b1d3aa1cc6d34f70ff155",
+      "adapted_sha256": "585bedc1313b40888dcc544cb74cd939a105ee674f3b1d3aa1cc6d34f70ff155"
+    },
+    "xlsx/scripts/office/schemas/ISO-IEC29500-4_2016/vml-presentationDrawing.xsd": {
+      "source_sha256": "133c9f64a5c5d573b78d0a474122b22506d8eadb5e063f67cdbbb8fa2f161d0e",
+      "adapted_sha256": "133c9f64a5c5d573b78d0a474122b22506d8eadb5e063f67cdbbb8fa2f161d0e"
+    },
+    "xlsx/scripts/office/schemas/ISO-IEC29500-4_2016/vml-spreadsheetDrawing.xsd": {
+      "source_sha256": "6bdeb169c3717eb01108853bd9fc5a3750fb1fa5b82abbdd854d49855a40f519",
+      "adapted_sha256": "6bdeb169c3717eb01108853bd9fc5a3750fb1fa5b82abbdd854d49855a40f519"
+    },
+    "xlsx/scripts/office/schemas/ISO-IEC29500-4_2016/vml-wordprocessingDrawing.xsd": {
+      "source_sha256": "475dcae1e7d1ea46232db6f8481040c15e53a52a3c256831d3df204212b0e831",
+      "adapted_sha256": "475dcae1e7d1ea46232db6f8481040c15e53a52a3c256831d3df204212b0e831"
+    },
+    "xlsx/scripts/office/schemas/ISO-IEC29500-4_2016/wml.xsd": {
+      "source_sha256": "c2dd9f61f892deae6acd8d20771ea79b12018af25f3bf8d06639c8542d218cfd",
+      "adapted_sha256": "c2dd9f61f892deae6acd8d20771ea79b12018af25f3bf8d06639c8542d218cfd"
+    },
+    "xlsx/scripts/office/schemas/ISO-IEC29500-4_2016/xml.xsd": {
+      "source_sha256": "a539aa2fb154fa50e0f5cc97e6ad7cbc66f8ec3e3746f61ec6a8b0d5d15ecdf2",
+      "adapted_sha256": "e2e169bfc8e4cf2dd3ad51aad90354edf95dbbd12aaf630df235c361d628a2e6"
+    },
+    "xlsx/scripts/office/schemas/ecma/fouth-edition/opc-contentTypes.xsd": {
+      "source_sha256": "9e0b7209fc69ab11987900404540969976000c5ebe4d4f58c43dc3842886bf3a",
+      "adapted_sha256": "9e0b7209fc69ab11987900404540969976000c5ebe4d4f58c43dc3842886bf3a"
+    },
+    "xlsx/scripts/office/schemas/ecma/fouth-edition/opc-coreProperties.xsd": {
+      "source_sha256": "451958454e8588dfc7cd945981ada142ca06ff3307937f5700df059c2b307fa8",
+      "adapted_sha256": "451958454e8588dfc7cd945981ada142ca06ff3307937f5700df059c2b307fa8"
+    },
+    "xlsx/scripts/office/schemas/ecma/fouth-edition/opc-digSig.xsd": {
+      "source_sha256": "6de111e11403f7cd49027400755bae0ea1cabef2815f09bd40a24f0017613b24",
+      "adapted_sha256": "6de111e11403f7cd49027400755bae0ea1cabef2815f09bd40a24f0017613b24"
+    },
+    "xlsx/scripts/office/schemas/ecma/fouth-edition/opc-relationships.xsd": {
+      "source_sha256": "f565adfef5a502044abc3a9153e157edc25af78304d335994afb958874b15e26",
+      "adapted_sha256": "f565adfef5a502044abc3a9153e157edc25af78304d335994afb958874b15e26"
+    },
+    "xlsx/scripts/office/schemas/mce/mc.xsd": {
+      "source_sha256": "3a37e461ecf5a8670fdec34029703401f8728ab9c96ec1739a6ae58d55212413",
+      "adapted_sha256": "3a37e461ecf5a8670fdec34029703401f8728ab9c96ec1739a6ae58d55212413"
+    },
+    "xlsx/scripts/office/schemas/microsoft/wml-2010.xsd": {
+      "source_sha256": "568b26ee156cb9549aa439ca2158965f77b7c1602b7e0316f40ac6cf586e35f2",
+      "adapted_sha256": "568b26ee156cb9549aa439ca2158965f77b7c1602b7e0316f40ac6cf586e35f2"
+    },
+    "xlsx/scripts/office/schemas/microsoft/wml-2012.xsd": {
+      "source_sha256": "0fa75578a000439a7988ba0c59fdc69f774bbd416cbacc14d07125b3f686cb74",
+      "adapted_sha256": "0fa75578a000439a7988ba0c59fdc69f774bbd416cbacc14d07125b3f686cb74"
+    },
+    "xlsx/scripts/office/schemas/microsoft/wml-2018.xsd": {
+      "source_sha256": "be0ff793a22dd31384650c3a4da14c2fa8062751c2e97b0e5ee852bda13c60ad",
+      "adapted_sha256": "be0ff793a22dd31384650c3a4da14c2fa8062751c2e97b0e5ee852bda13c60ad"
+    },
+    "xlsx/scripts/office/schemas/microsoft/wml-cex-2018.xsd": {
+      "source_sha256": "fddc2b880cabb9005aebbc7e783e53c19fec1c03df7d0e2f2076a33a0fdfd081",
+      "adapted_sha256": "fddc2b880cabb9005aebbc7e783e53c19fec1c03df7d0e2f2076a33a0fdfd081"
+    },
+    "xlsx/scripts/office/schemas/microsoft/wml-cid-2016.xsd": {
+      "source_sha256": "127ca209fa73d7cb708449cb355c871867948a96e4a74f7bf5811ef62d17991d",
+      "adapted_sha256": "127ca209fa73d7cb708449cb355c871867948a96e4a74f7bf5811ef62d17991d"
+    },
+    "xlsx/scripts/office/schemas/microsoft/wml-sdtdatahash-2020.xsd": {
+      "source_sha256": "842e7163409c8d74f4d7088a8bc99500d80bc75332681a0980055b08f374a604",
+      "adapted_sha256": "842e7163409c8d74f4d7088a8bc99500d80bc75332681a0980055b08f374a604"
+    },
+    "xlsx/scripts/office/schemas/microsoft/wml-symex-2015.xsd": {
+      "source_sha256": "16f6f8072249f431370723c2cd8974672e0d9c897e00e97dd918079df934871b",
+      "adapted_sha256": "16f6f8072249f431370723c2cd8974672e0d9c897e00e97dd918079df934871b"
+    },
+    "xlsx/scripts/office/soffice.py": {
+      "source_sha256": "95140bcd73d693c0080bf51af35f2648baf997e4ee904beecd55906a3e432eb2",
+      "adapted_sha256": "95140bcd73d693c0080bf51af35f2648baf997e4ee904beecd55906a3e432eb2"
+    },
+    "xlsx/scripts/office/validate.py": {
+      "source_sha256": "346a4c89d92fff55e610f11efda48c30228815b29bdb10b987e48f7af70acf1e",
+      "adapted_sha256": "1e32f0608528df1c47c3e0bc1ef206f708f59f8a2de54c3c6f4f1f4de6b07a2f"
+    },
+    "xlsx/scripts/office/validators/__init__.py": {
+      "source_sha256": "83e0f035c5abea238d3f2c3968afbd511ed022b527b7c9cb60a9434cc34ff987",
+      "adapted_sha256": "83e0f035c5abea238d3f2c3968afbd511ed022b527b7c9cb60a9434cc34ff987"
+    },
+    "xlsx/scripts/office/validators/base.py": {
+      "source_sha256": "a5ed6c647ceaf7f48f60386b347ea5c91071073866bdd148532e9eab04c8c347",
+      "adapted_sha256": "60207f9daaf06e4b6cf8360a2b740f95f1a40e4578e2d5daa25693a81d419a3e"
+    },
+    "xlsx/scripts/office/validators/docx.py": {
+      "source_sha256": "93d3444c0ef3f043d21a2285c46d2cda478426b930dc33dcf3b11265935517b5",
+      "adapted_sha256": "1456d9b7257e5d25efb6485d01a1333dcdb558b5473398bb130b85fad9d083f7"
+    },
+    "xlsx/scripts/office/validators/pptx.py": {
+      "source_sha256": "17eadad2b7a8374ccbe4cda45693bcd6a36f9d61a7d60f9c9ceef9464dec8299",
+      "adapted_sha256": "a70b9d0089df3be68cb612555516158da1b2ed9fad9d148d1ce483dcbb986009"
+    },
+    "xlsx/scripts/office/validators/redlining.py": {
+      "source_sha256": "25ff68611a7cfcfe88644fe3cf011438c9e9a544ae39bad3ae740d96d99a9d43",
+      "adapted_sha256": "9287e2a67be4f20c3f17198311a97f1e4e96036ffeb46c14940ff7b055d2d106"
+    },
+    "xlsx/scripts/recalc.py": {
+      "source_sha256": "f5a8ed9fa19cb6c52d77028b35cdf6ed5cd285abb5aca141e332907136ef7b05",
+      "adapted_sha256": "1358b2a14c1c7d0aa8e8e33454235df9fdc07349bb92aed2f23a77e6338df76f"
+    }
+  }
+}
