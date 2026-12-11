@@ -249,6 +249,7 @@ cmp -s "$PATCHES/ol_chat_media.js" "$DIST/assets/ol_chat_media.js" || die "dist 
 OPENLUMIND_DIST="$DIST" node --test "$PATCHES/test_chat_media.mjs"
 cmp -s "$PATCHES/ol_chat_storage.js" "$DIST/assets/ol_chat_storage.js" || die "dist chat storage guard differs from source"
 OPENLUMIND_DIST="$DIST" node --test "$PATCHES/test_chat_storage.mjs"
+OPENLUMIND_DIST="$DIST" node --test "$PATCHES/test_bootstrap_redacted.mjs"
 cmp -s "$PATCHES/ol_local_link_opener.js" "$DIST/assets/ol_local_link_opener.js" || die "dist local-link opener differs from source"
 OPENLUMIND_DIST="$DIST" node --test "$PATCHES/test_local_link_opener.mjs"
 cmp -s "$PATCHES/ol_rea_module.js" "$DIST/assets/ol_rea_module.js" || die "dist REA module differs from source"

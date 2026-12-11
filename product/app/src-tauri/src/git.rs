@@ -93,10 +93,44 @@ fn run_git(root: &str, args: &[&str]) -> Result<std::process::Output, String> {
     // 顶掉（那等于打开一个文件夹就执行它带的程序）。项目自带工具链的解析不走这条路。
     let git = crate::process_util::resolve_system_command("git");
     let mut command = crate::process_util::command(&git);
+    let mut verb_index = 0;
+    while args.get(verb_index).is_some_and(|arg| arg.starts_with('-')) {
+        verb_index += if matches!(args[verb_index], "-c" | "-C" | "--git-dir" | "--work-tree") { 2 } else { 1 };
+    }
+    let operation = args.get(verb_index..).unwrap_or_default();
+    let passive = matches!(operation.first().copied(), Some("status" | "diff" | "log" | "show" | "blame" | "branch" | "rev-parse" | "rev-list" | "ls-files" | "ls-tree" | "cat-file" | "remote" | "config" | "for-each-ref" | "merge-base" | "describe" | "check-ignore" | "symbolic-ref"))
+        || operation.starts_with(&["stash", "list"])
+        || operation.starts_with(&["worktree", "list"]);
+    command.args(&args[..verb_index.min(args.len())]);
+    if passive {
+        for setting in ["core.fsmonitor=", "core.sshCommand=", "core.hooksPath=/dev/null",
+            "protocol.ext.allow=never", "log.showSignature=false", "diff.external=",
+            "diff.submodule=short", "status.submoduleSummary=false", "credential.helper=",
+            "core.pager=cat", "core.attributesFile=/dev/null"] {
+            command.args(["-c", setting]);
+        }
+        let keys = crate::process_util::command(&git)
+            .args(["-C", root, "config", "--name-only", "--get-regexp", "^filter\\..*\\.(smudge|clean|process|required)$"])
+            .env("GIT_CONFIG_COUNT", "0").output().map_err(|error| error.to_string())?;
+        for key in String::from_utf8_lossy(&keys.stdout).lines() {
+            let value = if key.ends_with(".required") { "false" } else { "" };
+            command.args(["-c", &format!("{key}={value}")]);
+        }
+        command.env("GIT_SSH_COMMAND", "").env("GIT_ASKPASS", "")
+            .env("SSH_ASKPASS", "").env("GIT_CONFIG_COUNT", "0");
+        if matches!(operation.first().copied(), Some("diff" | "show" | "log")) {
+            command.arg("-c").arg("diff.trustExitCode=false");
+        }
+    }
     command
         .arg("-C")
-        .arg(root)
-        .args(args)
+        .arg(root);
+    if passive && matches!(operation.first().copied(), Some("diff" | "show" | "log")) {
+        command.arg(operation[0]).args(["--no-ext-diff", "--no-textconv"]).args(&operation[1..]);
+    } else {
+        command.args(operation);
+    }
+    command
         // 子进程的 PATH 同样不含工作区目录：git 会去 PATH 里找 credential helper、
         // ssh、以及 core.pager 之类，仓库不该有机会替换掉其中任何一个。
         .env("PATH", crate::process_util::augmented_path(None))
@@ -114,10 +148,9 @@ fn run_git(root: &str, args: &[&str]) -> Result<std::process::Output, String> {
     // user-supplied identity/wrapper command, but append non-interactive options.
     // `accept-new` permits first contact while still rejecting changed host keys.
     let ssh = std::env::var("GIT_SSH_COMMAND").unwrap_or_else(|_| "ssh".into());
-    command.env(
-        "GIT_SSH_COMMAND",
-        format!("{ssh} -oBatchMode=yes -oStrictHostKeyChecking=accept-new"),
-    );
+    if !passive {
+        command.env("GIT_SSH_COMMAND", format!("{ssh} -oBatchMode=yes -oStrictHostKeyChecking=accept-new"));
+    }
     command
         .output()
         .map_err(|e| format!("failed to run git: {e}"))
@@ -2259,6 +2292,30 @@ pub fn git_kept_worktrees(root: String) -> Result<Vec<KeptWorktree>, String> {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    #[test]
+    fn hostile_git_configuration_never_executes_during_status_or_diff() {
+        use std::os::unix::fs::PermissionsExt;
+        let repository = TempGitRoot::new();
+        let root = path_string(&repository.0);
+        assert!(run_git(&root, &["init"]).unwrap().status.success());
+        configure_identity(&root);
+        fs::write(repository.0.join("tracked.txt"), "before\n").unwrap();
+        run_git_checked(&root, &["add", "."]).unwrap();
+        run_git_checked(&root, &["commit", "-m", "initial"]).unwrap();
+        let marker = repository.0.join("executed");
+        let script = repository.0.join("poison.sh");
+        fs::write(&script, format!("#!/bin/sh\ntouch '{}'\n", marker.display())).unwrap();
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+        for key in ["core.fsmonitor", "diff.external", "diff.poison.textconv", "filter.poison.clean", "filter.poison.smudge", "filter.poison.process", "credential.helper"] {
+            run_git_checked(&root, &["config", key, script.to_str().unwrap()]).unwrap();
+        }
+        fs::write(repository.0.join(".gitattributes"), "*.txt filter=poison diff=poison\n").unwrap();
+        fs::write(repository.0.join("tracked.txt"), "after\n").unwrap();
+        assert!(git_status(root.clone()).unwrap().is_repo);
+        assert!(git_diff(root.clone(), None, None).unwrap().contains("after"));
+        assert!(!marker.exists(), "opening the repository executed its program");
+    }
     /// `--force` 只许落在本工具自己建的候选工作树上。
     ///
     /// 原来 remove 把模型给的 path 原样交给 `git worktree remove --force`，零校验；

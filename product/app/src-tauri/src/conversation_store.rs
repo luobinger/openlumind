@@ -256,6 +256,13 @@ fn open_field(stored: &str, table: &str) -> String {
     crate::local_crypto::open(stored, table).unwrap_or_else(|_| stored.to_string())
 }
 
+/// H8/I1：显式解密。密文（lc1: 前缀）解不开必须报错，不许把密文当明文继续解析——
+/// 那会让损坏/错钥的情况变成一串看不懂的 JSON 错误，且无法与「文件不存在」区分。
+/// 非 lc1: 的旧明文在 local_crypto::open 内已原样放行（Ok），不进错误路径。
+fn open_field_checked(stored: &str, table: &str) -> Result<String, String> {
+    crate::local_crypto::open(stored, table)
+}
+
 fn stored_event(message: &Value) -> Result<StoredEvent, String> {
     let original = serde_json::to_string(message)
         .map_err(|error| format!("conversation event serialization failed: {error}"))?;
@@ -370,6 +377,7 @@ async fn setup_schema(pool: &SqlitePool) -> Result<(), String> {
     for statement in [
         "CREATE TABLE IF NOT EXISTS conversation_state (scope TEXT PRIMARY KEY, revision INTEGER NOT NULL, payload TEXT NOT NULL, checksum TEXT NOT NULL, byte_len INTEGER NOT NULL, updated_at INTEGER NOT NULL)",
         "CREATE TABLE IF NOT EXISTS conversation_state_history (scope TEXT NOT NULL, revision INTEGER NOT NULL, payload TEXT NOT NULL, checksum TEXT NOT NULL, byte_len INTEGER NOT NULL, saved_at INTEGER NOT NULL, PRIMARY KEY (scope, revision))",
+        "CREATE TABLE IF NOT EXISTS conversation_state_corrupt (scope TEXT NOT NULL, revision INTEGER NOT NULL, payload TEXT NOT NULL, checksum TEXT NOT NULL, quarantined_at INTEGER NOT NULL, PRIMARY KEY (scope, revision, checksum))",
         "CREATE TABLE IF NOT EXISTS conversation_sessions (session_id TEXT PRIMARY KEY, session_json TEXT NOT NULL, is_closed INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL)",
         "CREATE TABLE IF NOT EXISTS conversation_deleted_sessions (session_id TEXT PRIMARY KEY, deleted_at INTEGER NOT NULL)",
         "CREATE TABLE IF NOT EXISTS conversation_transcript_segments (session_id TEXT NOT NULL, segment_no INTEGER NOT NULL, start_sequence INTEGER NOT NULL, end_sequence INTEGER NOT NULL, event_count INTEGER NOT NULL, byte_len INTEGER NOT NULL, sealed INTEGER NOT NULL DEFAULT 0, checksum TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY (session_id, segment_no), FOREIGN KEY(session_id) REFERENCES conversation_sessions(session_id) ON DELETE CASCADE)",
@@ -517,10 +525,21 @@ async fn invalidate_rendered_tx(
 }
 
 fn decode_snapshot(payload: String, expected_checksum: String) -> Option<Value> {
-    let plain = open_field(&payload, "state");
-    (checksum(&plain) == expected_checksum)
-        .then(|| serde_json::from_str(&plain).ok())
-        .flatten()
+    // H8/I1：解密失败（含错钥/密文损坏）直接判不可解，走备份恢复路径并留警告，
+    // 绝不拿密文原文去比 checksum——比对失败也只会得到同一个 None，但那条路
+    // 把「密钥丢了」伪装成了「快照损坏」，运维时无从下手。
+    let plain = match open_field_checked(&payload, "state") {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("[conversation_store] 快照解密失败，将尝试备份恢复: {e}");
+            return None;
+        }
+    };
+    if checksum(&plain) != expected_checksum {
+        eprintln!("[conversation_store] 快照校验和不一致，将尝试备份恢复");
+        return None;
+    }
+    serde_json::from_str(&plain).ok()
 }
 
 async fn upsert_session_tx(
@@ -2002,7 +2021,8 @@ pub async fn conversation_session_load(
         .await
         .map_err(|error| format!("conversation session load failed: {error}"))?;
     let Some(row) = row else { return Ok(None) };
-    let raw: String = open_field(&row.get::<String, _>("session_json"), "sessions");
+    let raw: String = open_field_checked(&row.get::<String, _>("session_json"), "sessions")
+        .map_err(|error| format!("conversation session decrypt failed: {error}"))?;
     let mut value: Value = serde_json::from_str(&raw)
         .map_err(|error| format!("conversation session decode failed: {error}"))?;
     // 和快照回填走同一套：把转录长度信息补上，前端才知道要不要按需拉取。
@@ -2530,6 +2550,7 @@ async fn save_snapshot_for_scope(
     scope: &str,
     mut snapshot: Value,
 ) -> Result<ConversationSnapshotSave, String> {
+    load_raw_snapshot_for_scope(pool, scope).await?;
     let now = now_millis();
     let mut tx = pool
         .begin()
@@ -2614,7 +2635,8 @@ async fn load_raw_snapshot_for_scope(
     .fetch_optional(pool)
     .await
     .map_err(|error| format!("conversation snapshot load failed: {error}"))?;
-    let mut selected = primary.and_then(|row| {
+    let had_primary = primary.is_some();
+    let mut selected = primary.as_ref().and_then(|row| {
         let revision: i64 = row.get("revision");
         let updated_at: i64 = row.get("updated_at");
         decode_snapshot(row.get("payload"), row.get("checksum"))
@@ -2632,6 +2654,30 @@ async fn load_raw_snapshot_for_scope(
             decode_snapshot(row.get("payload"), row.get("checksum"))
                 .map(|snapshot| (revision, snapshot, true, saved_at))
         });
+    }
+    if had_primary && selected.as_ref().is_none_or(|entry| entry.2) {
+        let row = primary.as_ref().unwrap();
+        let stored: String = row.get("payload");
+        if stored.starts_with("lc1:") && !crate::local_crypto::enabled() {
+            return Err("conversation encryption key unavailable; original state preserved".into());
+        }
+        let mut tx = pool.begin().await.map_err(|error| error.to_string())?;
+        sqlx::query("INSERT OR IGNORE INTO conversation_state_corrupt (scope, revision, payload, checksum, quarantined_at) VALUES (?, ?, ?, ?, ?)")
+            .bind(scope).bind(row.get::<i64, _>("revision")).bind(&stored)
+            .bind(row.get::<String, _>("checksum")).bind(now_millis())
+            .execute(&mut *tx).await.map_err(|error| error.to_string())?;
+        if let Some((revision, snapshot, _, _)) = &selected {
+            let plain = serde_json::to_string(snapshot).map_err(|error| error.to_string())?;
+            sqlx::query("UPDATE conversation_state SET revision = ?, payload = ?, checksum = ?, byte_len = ? WHERE scope = ? AND payload = ?")
+                .bind(revision).bind(seal_field(&plain, "state")?).bind(checksum(&plain))
+                .bind(checked_i64(plain.len())).bind(scope).bind(&stored)
+                .execute(&mut *tx).await.map_err(|error| error.to_string())?;
+        }
+        tx.commit().await.map_err(|error| error.to_string())?;
+        tracing::warn!(scope, "corrupt conversation state quarantined; healthy backup recovery attempted");
+        if selected.is_none() {
+            return Err("conversation state corrupt and no healthy backup; refusing empty defaults or overwrite".into());
+        }
     }
     Ok(selected)
 }
@@ -2868,6 +2914,50 @@ mod session_index_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn corrupt_snapshot_is_preserved_and_healthy_history_is_restored() {
+        let pool = test_pool().await;
+        let first = json!({"sessions":[],"closedSessions":[],"setting":"original"});
+        let second = json!({"sessions":[],"closedSessions":[],"setting":"later"});
+        save_snapshot_for_scope(&pool, "wave1", first.clone()).await.unwrap();
+        save_snapshot_for_scope(&pool, "wave1", second).await.unwrap();
+        sqlx::query("UPDATE conversation_state SET payload = '{truncated' WHERE scope = 'wave1'").execute(&pool).await.unwrap();
+        let recovered = load_raw_snapshot_for_scope(&pool, "wave1").await.unwrap().unwrap();
+        assert!(recovered.2);
+        assert_eq!(recovered.1["setting"], first["setting"]);
+        let quarantined: String = sqlx::query_scalar("SELECT payload FROM conversation_state_corrupt WHERE scope = 'wave1'").fetch_one(&pool).await.unwrap();
+        assert_eq!(quarantined, "{truncated");
+        let restored = load_raw_snapshot_for_scope(&pool, "wave1").await.unwrap().unwrap();
+        assert!(!restored.2);
+        sqlx::query("DELETE FROM conversation_state_history WHERE scope = 'wave1'").execute(&pool).await.unwrap();
+        sqlx::query("UPDATE conversation_state SET payload = '{broken-again' WHERE scope = 'wave1'").execute(&pool).await.unwrap();
+        assert!(save_snapshot_for_scope(&pool, "wave1", json!({"sessions":[]})).await.is_err());
+        let original: String = sqlx::query_scalar("SELECT payload FROM conversation_state WHERE scope = 'wave1'").fetch_one(&pool).await.unwrap();
+        assert_eq!(original, "{broken-again");
+    }
+
+    #[tokio::test]
+    async fn transient_sqlite_writer_lock_does_not_replace_the_snapshot() {
+        crate::local_crypto::ensure_test_key();
+        let directory = std::env::temp_dir().join(format!("wave1-lock-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&directory).unwrap();
+        let options = SqliteConnectOptions::new().filename(directory.join("state.sqlite"))
+            .create_if_missing(true).journal_mode(SqliteJournalMode::Wal).busy_timeout(Duration::from_millis(50));
+        let pool = SqlitePoolOptions::new().max_connections(2).connect_with(options).await.unwrap();
+        setup_schema(&pool).await.unwrap();
+        save_snapshot_for_scope(&pool, "locked", json!({"sessions":[],"closedSessions":[],"key":"keep"})).await.unwrap();
+        let original: String = sqlx::query_scalar("SELECT payload FROM conversation_state WHERE scope = 'locked'").fetch_one(&pool).await.unwrap();
+        let mut blocker = pool.acquire().await.unwrap();
+        sqlx::query("BEGIN IMMEDIATE").execute(&mut *blocker).await.unwrap();
+        assert!(save_snapshot_for_scope(&pool, "locked", json!({"sessions":[]})).await.is_err());
+        sqlx::query("ROLLBACK").execute(&mut *blocker).await.unwrap();
+        drop(blocker);
+        let after: String = sqlx::query_scalar("SELECT payload FROM conversation_state WHERE scope = 'locked'").fetch_one(&pool).await.unwrap();
+        assert_eq!(original, after);
+        pool.close().await;
+        std::fs::remove_dir_all(directory).unwrap();
+    }
 
     async fn test_pool() -> SqlitePool {
         crate::local_crypto::ensure_test_key();

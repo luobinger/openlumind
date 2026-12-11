@@ -61,6 +61,9 @@ function toolPage(request) {
     description: "Return an embedded resource",
     inputSchema: { type: "object", properties: {} },
   }];
+  for (const name of ["delay_echo", "exit", "error_fixture"]) {
+    tools.push({ name, description: "Transport test control", inputSchema: { type: "object", properties: {} } });
+  }
   if (listChanged) {
     tools.push({
       name: "late_bloomer",

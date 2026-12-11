@@ -30,6 +30,7 @@ mod files;
 mod game;
 mod game_assets;
 mod git;
+mod cyber_defense;
 mod handoff;
 mod human_input;
 mod image_location;
@@ -43,6 +44,8 @@ mod lint;
 mod lsp;
 mod marketplace;
 mod mcp;
+mod config_io;
+mod keychain_store;
 mod embedded_browser;
 mod media_tools;
 mod mse;
@@ -915,6 +918,7 @@ pub fn run() {
             // 0.14.31 client parity: Files / Trash / Local Port
             files::trash_path,
             files::restore_trashed,
+            files::edit_text_file,
             files::find_files_scan,
             files::grant_read_path,
             files::text_file_encoding,
@@ -993,6 +997,11 @@ pub fn run() {
             media_tools::run_ffmpeg,
             media_tools::transform_image,
             media_tools::static_site_open,
+            mcp::mcp_environment_manifest,
+            mcp::mcp_tool_pin_review,
+            mcp::mcp_tool_pin_approve,
+            cyber_defense::cyber_defense_repo_scan_cmd,
+            cyber_defense::cyber_defense_hunt_cmd,
             media_tools::test_report_open,
             media_tools::allow_media_preview,
             media_tools::avatar_cache_list,

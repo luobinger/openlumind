@@ -505,6 +505,62 @@ def _is_harness_user_msg(m):
     return False
 
 
+
+
+# H6：外部工具/网页输出里的伪系统指令中和。
+# 工具结果是不可信数据面：网页或工具输出里塞一个 <system>…</system>、[SYSTEM] …
+# 或 〔系统指令〕… 块，模型会当成真系统指令执行。中和只拆标签外壳（系统指令边界
+# 标记），不改动块内正文语义；真实 user 输入与网关自装配的 system 不在此列。
+_FAKE_SYSTEM_TAG_RES = (
+    re.compile(r"<\s*/?\s*system(?:\s[^>]*)?>", re.IGNORECASE),
+    re.compile(r"<\s*/?\s*(?:system|instructions?)\s*>", re.IGNORECASE),
+    re.compile(r"\[\s*SYSTEM\s*\]", re.IGNORECASE),
+    re.compile(r"<!--\s*system[^>]*-->", re.IGNORECASE),
+    re.compile(r"\u3014\s*(?:系统指令|系统提示|系统消息)\s*\u3015"),
+    re.compile(r"【\s*(?:系统指令|系统提示|系统消息)\s*】"),
+)
+
+
+def _neutralize_fake_system_tags(text):
+    if not isinstance(text, str) or not text:
+        return text
+    out = text
+    for rx in _FAKE_SYSTEM_TAG_RES:
+        out = rx.sub("[外部数据-已中和伪指令标签]", out)
+    return out
+
+
+def _neutralize_external_segments(body, wire="openai"):
+    """只处理工具结果段：OpenAI role==tool、Anthropic tool_result 块、Responses
+    function_call_output。真 user 输入与 system 装配段原样不动，避免误杀正常正文。"""
+    if not isinstance(body, dict):
+        return body
+    msgs = body.get("messages")
+    if isinstance(msgs, list):
+        for m in msgs:
+            if not isinstance(m, dict):
+                continue
+            role = m.get("role")
+            content = m.get("content")
+            if role == "tool" and isinstance(content, str):
+                m["content"] = _neutralize_fake_system_tags(content)
+            elif isinstance(content, list):
+                for part in content:
+                    if not isinstance(part, dict):
+                        continue
+                    if part.get("type") in ("tool_result", "function_call_output"):
+                        inner = part.get("content")
+                        if isinstance(inner, str):
+                            part["content"] = _neutralize_fake_system_tags(inner)
+                        elif isinstance(inner, list):
+                            for sub in inner:
+                                if isinstance(sub, dict) and isinstance(sub.get("text"), str):
+                                    sub["text"] = _neutralize_fake_system_tags(sub["text"])
+                    elif role == "tool" and isinstance(part.get("text"), str):
+                        part["text"] = _neutralize_fake_system_tags(part["text"])
+    return body
+
+
 def _last_real_user_index(msgs):
     for i in range(len(msgs) - 1, -1, -1):
         m = msgs[i]
@@ -831,6 +887,7 @@ def prepare_anthropic(body, headers):
     """Anthropic /v1/messages shape: inject into body['system'], tools as {name,description,input_schema}."""
     if _is_aux_request(body, headers, wire="anthropic"):
         return body
+    _neutralize_external_segments(body, wire="anthropic")
     mode = (headers.get("x-ide-mode") or "").strip() or "agent"
     sem = set(_semantic_names(headers))
     # 与 prepare() 同一套版本判据：v3 开着时 Anthropic 也必须是 v3 提示词 + 144 工具表。
@@ -1003,6 +1060,7 @@ Everything in the natural style still applies; this adds personality on top.
 def prepare(body, headers):
     if _is_aux_request(body, headers, wire="openai"):
         return body
+    _neutralize_external_segments(body, wire="openai")
     mode = (headers.get("x-ide-mode") or "").strip() or "agent"
     sem = set(_semantic_names(headers))
     # Tool catalog + policy: v3 path uses the 0.14.31 server tools.json (144) + prompts.rs

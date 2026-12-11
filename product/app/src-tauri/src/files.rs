@@ -851,11 +851,7 @@ pub(crate) fn resolve_path_with_dangling_symlinks(target_path: &Path, depth: u8)
                         Component::Normal(s) => resolved.push(s),
                         Component::CurDir => {}
                         Component::ParentDir => {
-                            if depth > 0 {
-                                resolved.pop();
-                            } else {
-                                return Err("path contains disallowed components".into());
-                            }
+                            resolved.pop();
                         }
                         _ => return Err("path contains disallowed components".into()),
                     }
@@ -2531,6 +2527,7 @@ pub fn create_dir(path: String) -> Result<(), String> {
 pub fn rename_path(from: String, to: String) -> Result<(), String> {
     let _guard = FILE_MUTATION_LOCK.lock().map_err(|e| e.to_string())?;
     require_inside_workspace(&from, true)?;
+    require_mutable_child(&from)?;
     require_inside_workspace(&to, true)?;
     let to_p = Path::new(&to);
     if to_p.exists() {
@@ -2556,6 +2553,40 @@ fn copy_dir_recursive(from: &Path, to: &Path) -> std::io::Result<()> {
         // symlinks / special files are skipped for safety
     }
     Ok(())
+}
+
+fn require_import_links(path: &Path, remaining: &mut usize) -> Result<(), String> {
+    if *remaining == 0 { return Err("import inspection limit exceeded".into()); }
+    *remaining -= 1;
+    let metadata = std::fs::symlink_metadata(path).map_err(|error| error.to_string())?;
+    if metadata.file_type().is_symlink() {
+        let resolved = path.canonicalize().map_err(|_| "dangling import symlink rejected")?;
+        require_inside_workspace(&resolved.to_string_lossy(), true)?;
+    } else if metadata.is_dir() {
+        for entry in std::fs::read_dir(path).map_err(|error| error.to_string())? {
+            require_import_links(&entry.map_err(|error| error.to_string())?.path(), remaining)?;
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command(async)]
+pub fn edit_text_file(path: String, old_string: String, new_string: String, replace_all: Option<bool>) -> Result<usize, String> {
+    let _guard = FILE_MUTATION_LOCK.lock().map_err(|error| error.to_string())?;
+    let resolved = require_inside_workspace(&path, true)?;
+    let original = std::fs::read_to_string(&resolved).map_err(|error| error.to_string())?;
+    if old_string.is_empty() { return Err("old_string must not be empty".into()); }
+    let matches: Vec<usize> = original.match_indices(&old_string).map(|(offset, _)| offset).collect();
+    if matches.is_empty() { return Err("old_string not found at the exact requested path".into()); }
+    if matches.len() > 1 && !replace_all.unwrap_or(false) {
+        let lines: Vec<usize> = matches.iter().map(|offset| original[..*offset].bytes().filter(|byte| *byte == b'\n').count() + 1).collect();
+        return Err(format!("old_string matches multiple times at lines {lines:?}; no file was changed"));
+    }
+    if new_string.contains("[REDACTED_") { return Err("unresolved redaction placeholder; edit refused".into()); }
+    let revised = if replace_all.unwrap_or(false) { original.replace(&old_string, &new_string) }
+        else { original.replacen(&old_string, &new_string, 1) };
+    atomic_write_text(&resolved, &revised)?;
+    Ok(if replace_all.unwrap_or(false) { matches.len() } else { 1 })
 }
 
 /// 拖放专用：只回「这个路径是什么」，不列内容、不回名字。
@@ -2627,6 +2658,7 @@ pub fn import_path(from: String, to: String) -> Result<(), String> {
     let _guard = FILE_MUTATION_LOCK.lock().map_err(|e| e.to_string())?;
     let to_path = require_inside_workspace(&to, true)?;
     let from_p = Path::new(&from);
+    require_import_links(from_p, &mut 50_000)?;
     if !from_p.exists() {
         return Err("source does not exist".into());
     }
@@ -2659,6 +2691,7 @@ pub fn copy_path(from: String, to: String) -> Result<(), String> {
     require_inside_workspace(&from, false)?;
     let to_path = require_inside_workspace(&to, true)?;
     let from_p = Path::new(&from);
+    require_import_links(from_p, &mut 50_000)?;
     if !from_p.exists() {
         return Err("source does not exist".into());
     }
@@ -2755,6 +2788,7 @@ fn move_across_fs(src: &Path, dst: &Path) -> Result<(), std::io::Error> {
 pub fn trash_path(path: String, _write_roots: Option<Vec<String>>) -> Result<TrashResult, String> {
     let _guard = FILE_MUTATION_LOCK.lock().map_err(|e| e.to_string())?;
     require_inside_workspace(&path, true)?;
+    require_mutable_child(&path)?;
     let src = Path::new(&path);
     if std::fs::symlink_metadata(src).is_err() {
         return Ok(TrashResult {
@@ -2998,6 +3032,7 @@ pub fn local_port_in_use(port: u16) -> bool {
 pub fn delete_path(path: String) -> Result<(), String> {
     let _guard = FILE_MUTATION_LOCK.lock().map_err(|e| e.to_string())?;
     require_inside_workspace(&path, true)?;
+    require_mutable_child(&path)?;
     let p = Path::new(&path);
     let meta = std::fs::symlink_metadata(p).map_err(|e| friendly_write_error("删除", &path, &e))?;
     if meta.is_dir() {
@@ -3005,6 +3040,32 @@ pub fn delete_path(path: String) -> Result<(), String> {
     } else {
         std::fs::remove_file(p).map_err(|e| friendly_write_error("删除文件", &path, &e))
     }
+}
+
+pub(crate) fn require_mutable_child(path: &str) -> Result<(), String> {
+    let resolved = resolve_path_with_dangling_symlinks(Path::new(path), 0)?;
+    let roots = ALLOWED_ROOTS.lock().map_err(|error| error.to_string())?;
+    let home = home_dir().and_then(|value| std::fs::canonicalize(value).ok());
+    if resolved.parent().is_none() || roots.iter().any(|root| root == &resolved)
+        || home.as_ref() == Some(&resolved) {
+        return Err("refusing to delete or move a workspace root, HOME or disk root".into());
+    }
+    Ok(())
+}
+
+pub(crate) fn require_preview_path(path: &Path) -> Result<PathBuf, String> {
+    let resolved = path.canonicalize().map_err(|error| error.to_string())?;
+    let roots = ALLOWED_ROOTS.lock().map_err(|error| error.to_string())?;
+    let home = home_dir().and_then(|value| std::fs::canonicalize(value).ok());
+    let permitted = roots.iter().any(|root| Some(root) != home.as_ref() && resolved.starts_with(root));
+    let controlled = std::env::temp_dir().join("openlumind-preview");
+    let temporary = controlled.canonicalize().is_ok_and(|root| resolved.starts_with(root));
+    if !permitted && !temporary {
+        return Err("preview denied: path is outside an authorized workspace or controlled preview directory".into());
+    }
+    crate::confidential::require_public_file(&resolved)?;
+    if path != resolved { crate::confidential::require_public_file(path)?; }
+    Ok(resolved)
 }
 
 /// A single matching location within a file.
@@ -3773,6 +3834,49 @@ mod archive_summary_tests {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn destructive_roots_are_refused_and_exact_edits_preserve_mixed_newlines() {
+        let _roots = roots_serial();
+        let directory = std::env::temp_dir().join(format!("wave1-files-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(directory.join("sub")).unwrap();
+        super::register_workspace_root(directory.to_string_lossy().into_owned()).unwrap();
+        let root = directory.to_string_lossy().into_owned();
+        assert!(super::delete_path(root.clone()).is_err());
+        assert!(super::rename_path(root.clone(), format!("{root}-moved")).is_err());
+        assert!(super::trash_path(root.clone(), None).is_err());
+        assert!(super::require_mutable_child("/").is_err());
+        if let Some(home) = super::home_dir() { assert!(super::require_mutable_child(&home).is_err()); }
+        let path = directory.join("mixed.txt");
+        std::fs::write(&path, "same\r\nreplace\nsame\r\n").unwrap();
+        let failure = super::edit_text_file(path.to_string_lossy().into_owned(), "same".into(), "changed".into(), None).unwrap_err();
+        assert!(failure.contains("[1, 3]"));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "same\r\nreplace\nsame\r\n");
+        let normalized = directory.join("sub/../mixed.txt").to_string_lossy().into_owned();
+        super::edit_text_file(normalized, "replace".into(), "done".into(), None).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"same\r\ndone\nsame\r\n");
+        assert!(super::edit_text_file(directory.join("missing/mixed.txt").to_string_lossy().into_owned(), "same".into(), "bad".into(), None).is_err());
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn preview_and_import_reject_protected_and_dangling_symlinks() {
+        use std::os::unix::fs::symlink;
+        let _roots = roots_serial();
+        let directory = std::env::temp_dir().join(format!("wave1-preview-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&directory).unwrap();
+        super::register_workspace_root(directory.to_string_lossy().into_owned()).unwrap();
+        std::fs::write(directory.join(".env"), "private").unwrap();
+        std::fs::write(directory.join("index.html"), "public").unwrap();
+        symlink(directory.join(".env"), directory.join("public.html")).unwrap();
+        symlink("/unavailable/outside/secret", directory.join("dangling")).unwrap();
+        assert!(super::require_preview_path(&directory.join("index.html")).is_ok());
+        assert!(super::require_preview_path(&directory.join("public.html")).is_err());
+        assert!(crate::confidential::require_public_file(&directory.join("public.html")).is_err());
+        assert!(super::import_path(directory.join("dangling").to_string_lossy().into_owned(), directory.join("copy").to_string_lossy().into_owned()).is_err());
+        assert!(super::require_preview_path(&directory.join("dangling")).is_err());
+        std::fs::remove_dir_all(directory).unwrap();
+    }
     // ALLOWED_ROOTS 是进程级共享表：有的用例要清空它验空根 fail-closed，有的用例刚注册完
     // 自己的临时根就要读 gitignore。两边并发时，清空会把别人刚注册的根抹掉，表现为偶发
     // 「项目自己 gitignore 的目录没有被标记」。共享根表的用例必须排同一把锁。

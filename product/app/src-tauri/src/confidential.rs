@@ -25,6 +25,21 @@ pub fn is_confidential_mode() -> bool {
     CONFIDENTIAL_MODE.load(Ordering::Relaxed)
 }
 
+pub(crate) fn require_public_file(path: &std::path::Path) -> Result<(), String> {
+    let resolved = crate::files::resolve_path_with_dangling_symlinks(path, 0)?;
+    for candidate in [path, resolved.as_path()] {
+        if candidate.components().any(|part| {
+            let name = part.as_os_str().to_string_lossy().to_ascii_lowercase();
+            name == ".env" || name.starts_with(".env.")
+                || matches!(name.as_str(), ".ssh" | ".aws" | ".gnupg" | ".lumind" | ".mrdayone" | "id_rsa" | "id_ed25519")
+                || name.ends_with(".pem") || name.ends_with(".key")
+        }) {
+            return Err("protected confidential file cannot be previewed or captured".into());
+        }
+    }
+    Ok(())
+}
+
 #[allow(dead_code)]
 pub fn company_hosts() -> Vec<String> {
     COMPANY_HOSTS

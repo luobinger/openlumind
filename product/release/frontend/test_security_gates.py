@@ -96,6 +96,30 @@ class SecurityGatesReleaseTests(unittest.TestCase):
         self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
         self.assertIn("RUNTIME_OK", res.stdout)
 
+    def test_runtime_w1n_normalizes_quoted_and_nested_dangerous_cmds(self) -> None:
+        """H4: dist 侧 w1n 必须认引号藏名与嵌套执行，明文 git push 不误报。"""
+        text = self._dist_main_text()
+        x_start = text.index("var x1n=")
+        w_end = text.index("var o1=", x_start)
+        snippet = text[x_start:w_end]
+        script = f"""
+        const _0x19bce0 = (k) => ({{ 0x639a: 'parse', 0x41aa: 'getItem', 0xdff: 'some', 0x76e7: 'lumind-ide.deny-cmds' }})[k];
+        const localStorage = {{ getItem: () => '[]' }};
+        {snippet}
+        const assert = require('node:assert/strict');
+        for (const c of ['""rm"" -rf /', "'rm' -rf /", '"/bin/rm" -rf /', '$(rm -rf /)', 'bash -c "rm -rf /"',
+                         '$(git push)', '(git push)', '`git push origin main`', 'bash -c "git push"']) {{
+          assert.equal(w1n(c), true, c + ' must be dangerous in dist');
+        }}
+        for (const c of ['ls -la', 'git status', 'git push origin main', 'rm -rf node_modules']) {{
+          assert.equal(w1n(c), false, c + ' must not be dangerous in dist');
+        }}
+        console.log('W1N_OK');
+        """
+        res = subprocess.run(["node", "-e", script], capture_output=True, text=True)
+        self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
+        self.assertIn("W1N_OK", res.stdout)
+
     def test_dist_bundle_handles_pty_sandbox_events_and_bootstrap_alerts_crypto_init_fail(self) -> None:
         text = self._dist_main_text()
         self.assertIn("[SANDBOX_NONE]", text)

@@ -178,8 +178,6 @@ TIER2_DEFERRED_B2: dict[str, str] = {
     "agent_mail_send": "B2: agent mail outbound send",
     "align_sprite_sheet": "B2: media sprite-sheet frame aligner",
     "dissect_ui_skin_sheet": "B2: media UI skin sheet dissector",
-    "cyber_defense_hunt_cmd": "B2: security hunt automation bridge",
-    "cyber_defense_repo_scan_cmd": "B2: security repo scanner bridge",
     "cyber_defense_triage_cmd": "B2: security alert triage bridge",
     "ensure_capture_tool": "B2: capture CLI tool provisioner",
     "proxy_set_rules": "B2: MITM proxy rewrite rule setter",

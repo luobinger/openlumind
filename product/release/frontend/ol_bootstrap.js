@@ -186,6 +186,11 @@
         else if (typeof init.body === 'string' && TOKEN && init.body.indexOf(TOKEN) >= 0) {
           return Promise.reject(new Error('禁止将本机运行时凭据发送至外部地址'));
         }
+        // H6: 打码占位符 [REDACTED*] 是本地还原协议的一部分，绝不外发到非本地地址
+        // ——外发等于把占位符当真值发给上游，且上游回显会破坏本地还原映射。
+        if (!isLocal && typeof init.body === 'string' && init.body.indexOf('[REDACTED') >= 0) {
+          return Promise.reject(new Error('禁止将打码占位符发送至外部地址'));
+        }
       }
       // The 0.14.31 frontend retries /api/ide-prompts and shows a toast when the
       // retry throws. The local gateway always has the full catalog; never let
@@ -383,6 +388,9 @@
             args.headers = headers;
             if (!isLocal && typeof args.body === 'string' && TOKEN && args.body.indexOf(TOKEN) >= 0) {
               return Promise.reject(new Error('禁止将本机运行时凭据发送至外部地址'));
+            }
+            if (!isLocal && typeof args.body === 'string' && args.body.indexOf('[REDACTED') >= 0) {
+              return Promise.reject(new Error('禁止将打码占位符发送至外部地址'));
             }
           }
           if (isLocal && parsed(args.url).pathname === '/api/ide-prompts') fallback = fetchLocalPrompts;

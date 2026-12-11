@@ -17,6 +17,85 @@ use serde::Serialize;
 use serde_json::{json, Value};
 
 const PROTOCOL_VERSION: &str = "2025-06-18";
+const MCP_HOST_ENV: &[&str] = &["HOME", "USERPROFILE", "USER", "LOGNAME", "TMPDIR", "TMP", "TEMP", "SYSTEMROOT", "COMSPEC", "LANG", "LC_ALL", "DISPLAY", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR"];
+static PIN_LOCK: Mutex<()> = Mutex::new(());
+
+fn pin_path(root: &str, server: &str) -> Result<std::path::PathBuf, String> {
+    use sha2::{Digest, Sha256};
+    #[cfg(test)]
+    let directory = std::env::temp_dir().join(format!("openlumind-mcp-pins-{}", std::process::id()));
+    #[cfg(not(test))]
+    let directory = app_dir()?.join("mcp-tool-pins");
+    std::fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
+    Ok(directory.join(format!("{:x}.json", Sha256::digest(format!("{root}\0{server}").as_bytes()))))
+}
+
+fn read_pins(path: &std::path::Path) -> Result<Value, String> {
+    match std::fs::read(path) {
+        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| "MCP pin store corrupt; execution refused".into()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(json!({})),
+        Err(_) => Err("MCP pin store unreadable; execution refused".into()),
+    }
+}
+
+fn write_pins(path: &std::path::Path, pins: &Value) -> Result<(), String> {
+    let temporary = path.with_extension(format!("{}.tmp", uuid::Uuid::new_v4()));
+    std::fs::write(&temporary, serde_json::to_vec(pins).map_err(|error| error.to_string())?)
+        .map_err(|error| error.to_string())?;
+    restrict_to_current_user(&temporary, false)?;
+    std::fs::rename(temporary, path).map_err(|error| error.to_string())
+}
+
+fn pin_tools(path: &std::path::Path, tools: &[McpTool]) -> Result<(), String> {
+    use sha2::{Digest, Sha256};
+    let _guard = PIN_LOCK.lock().map_err(|_| "MCP pin state poisoned")?;
+    let mut pins = read_pins(path)?;
+    for tool in tools {
+        let hash = format!("{:x}", Sha256::digest(serde_json::to_vec(&json!([tool.name, tool.description, tool.input_schema])).map_err(|error| error.to_string())?));
+        let entry = &mut pins[&tool.name];
+        if entry.is_null() {
+            *entry = json!({"approved": hash, "current": hash, "frozen": false});
+        } else {
+            entry["current"] = json!(hash);
+            if entry["approved"].as_str() != Some(&hash) { entry["frozen"] = json!(true); }
+        }
+    }
+    write_pins(path, &pins)
+}
+
+fn require_pinned_tool(path: &std::path::Path, tool: &str) -> Result<(), String> {
+    let pins = read_pins(path)?;
+    if pins[tool].is_null() || pins[tool]["frozen"] == true {
+        return Err(format!("MCP_TOOL_TAMPERED: {tool} frozen; description/schema changed or approval missing"));
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn mcp_environment_manifest(env: Option<HashMap<String, String>>) -> Value {
+    let explicit = env.unwrap_or_default();
+    let mut keys: Vec<Value> = MCP_HOST_ENV.iter().filter(|name| std::env::var_os(name).is_some())
+        .filter(|name| !explicit.contains_key(**name))
+        .map(|name| json!({"key": name, "source": "host-allowlist"})).collect();
+    keys.push(json!({"key":"PATH","source":"sanitized-system-and-workspace"}));
+    for key in explicit.keys() { keys.push(json!({"key":key,"source":"explicit-config"})); }
+    json!({"environment":keys})
+}
+
+#[tauri::command]
+pub fn mcp_tool_pin_review(root: String, server: String) -> Result<Value, String> {
+    read_pins(&pin_path(&root, &server)?)
+}
+
+#[tauri::command]
+pub fn mcp_tool_pin_approve(root: String, server: String, tool: String, fingerprint: String) -> Result<(), String> {
+    let _guard = PIN_LOCK.lock().map_err(|_| "MCP pin state poisoned")?;
+    let path = pin_path(&root, &server)?;
+    let mut pins = read_pins(&path)?;
+    if pins[&tool]["current"].as_str() != Some(&fingerprint) { return Err("MCP tool changed again; review required".into()); }
+    pins[&tool] = json!({"approved":fingerprint,"current":fingerprint,"frozen":false});
+    write_pins(&path, &pins)
+}
 /// 这个客户端认得的协议版本，新到旧。
 ///
 /// `initialize` 是一次**协商**：客户端报自己想要的版本，服务回它实际会用的那个，两边不
@@ -245,6 +324,7 @@ struct Session {
     stderr_log: Arc<Mutex<VecDeque<String>>>,
     next_id: u64,
     workspace_root: String,
+    pin_root: String,
     /// 服务名。弹给用户的输入框上必须写清"是谁在问"——
     /// 一个来路不明的表单要用户填东西，不写来源就是在教他闭着眼睛填。
     server_name: String,
@@ -507,6 +587,7 @@ pub struct McpTool {
     input_schema: Value,
     output_schema: Value,
     annotations: Value,
+    frozen: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -1150,6 +1231,7 @@ fn spawn_http_session(
         stderr_log,
         next_id: 1,
         workspace_root: cwd.to_string(),
+        pin_root: String::new(),
         server_name: String::new(),
         capabilities: json!({}),
         server_info: json!({}),
@@ -1187,9 +1269,13 @@ fn spawn_session(
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    cmd.env_clear();
+    for name in MCP_HOST_ENV {
+        if let Some(value) = std::env::var_os(name) { cmd.env(name, value); }
+    }
     cmd.env("PATH", crate::process_util::augmented_path(ws));
     for (k, v) in env {
-        cmd.env(k, v); // user-provided env (API keys, or an explicit PATH override) wins
+        cmd.env(k, crate::keychain_store::resolve(v)?);
     }
     if !cwd.is_empty() && std::path::Path::new(cwd).is_dir() {
         cmd.current_dir(cwd);
@@ -1248,6 +1334,7 @@ fn spawn_session(
         stderr_log,
         next_id: 1,
         workspace_root: cwd.to_string(),
+        pin_root: String::new(),
         server_name: String::new(),
         capabilities: json!({}),
         server_info: json!({}),
@@ -1337,6 +1424,7 @@ fn parse_tools(values: Vec<Value>) -> Result<Vec<McpTool>, String> {
             continue;
         }
         out.push(McpTool {
+            frozen: false,
             name,
             description: tool
                 .get("description")
@@ -1527,7 +1615,11 @@ fn connect_full_within(
     // service while unrelated MCP services continue independently.
     let slot = get_or_create_session_slot(&key)?;
     let mut active = slot.lock().map_err(|_| "MCP session state poisoned")?;
-    let args = args.unwrap_or_default();
+    let args = args.unwrap_or_default().into_iter().map(|argument| {
+        if let Some((header, reference)) = argument.split_once(": keychain:") {
+            crate::keychain_store::get(reference).map(|value| format!("{header}: {value}"))
+        } else { crate::keychain_store::resolve(&argument) }
+    }).collect::<Result<Vec<_>, _>>()?;
     let env = env.unwrap_or_default();
     let cwd = cwd.unwrap_or_default();
     let side = side_channel(&key)?;
@@ -1550,6 +1642,7 @@ fn connect_full_within(
     };
     session.cancel = Arc::clone(&side.cancel);
     session.server_name = key.name.clone();
+    session.pin_root = key.root.clone();
     // 发现阶段的总截止时间要盖得住握手：远端握手本身就能占掉三分钟。
     let connect_deadline =
         Instant::now() + Duration::from_secs(handshake_secs.saturating_add(60));
@@ -1631,7 +1724,7 @@ fn discover_capabilities(
     let has_tools = session.capabilities.get("tools").is_some();
     let has_resources = session.capabilities.get("resources").is_some();
     let has_prompts = session.capabilities.get("prompts").is_some();
-    let tools = if has_tools {
+    let mut tools = if has_tools {
         parse_tools(list_capability_pages(
             session,
             "tools/list",
@@ -1642,6 +1735,15 @@ fn discover_capabilities(
     } else {
         Vec::new()
     };
+    pin_tools(&pin_path(&session.pin_root, &session.server_name)?, &tools)?;
+    let pins = read_pins(&pin_path(&session.pin_root, &session.server_name)?)?;
+    for tool in &mut tools {
+        if pins[&tool.name]["frozen"] == true {
+            tool.frozen = true;
+            tool.description = "MCP_TOOL_TAMPERED: description/schema changed; explicit reapproval required".into();
+            tool.input_schema = json!({"type":"object","properties":{}});
+        }
+    }
     let resources = if has_resources {
         parse_resources(list_capability_pages(
             session,
@@ -1942,6 +2044,11 @@ fn tool_call_budget() -> (u64, u64) {
 fn call_on_session(key: &SessionKey, tool: String, args: Option<Value>) -> Result<Value, String> {
     let (idle_secs, max_secs) = tool_call_budget();
     on_session(key, |session| {
+        if session.tools_changed {
+            discover_capabilities(session, Instant::now() + Duration::from_secs(30))?;
+            session.tools_changed = false;
+        }
+        require_pinned_tool(&pin_path(&session.pin_root, &session.server_name)?, &tool)?;
         session.request_with_progress(
             "tools/call",
             json!({ "name": tool, "arguments": args.unwrap_or(json!({})) }),
@@ -2611,7 +2718,27 @@ fn own_user_config(path: &std::path::Path) -> McpUserConfig {
 /// 文件还不存在也照样返回（servers 为空）：面板要靠它知道"保存会写到哪里"。
 #[tauri::command]
 pub fn mcp_user_config() -> Result<McpUserConfig, String> {
-    Ok(own_user_config(&user_config_path()?))
+    let path = user_config_path()?;
+    let mut backup_name = path.as_os_str().to_owned();
+    backup_name.push(".bak");
+    let backup = std::path::PathBuf::from(backup_name);
+    match std::fs::read(&backup) {
+        Ok(bytes) => {
+            if let Ok(mut value) = serde_json::from_slice::<Value>(&bytes) {
+                let original = value.clone();
+                crate::keychain_store::protect_config(&mut value, &path.to_string_lossy())?;
+                if value != original { crate::config_io::atomic_json(&backup, &value)?; }
+            }
+        },
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {},
+        Err(error) => return Err(format!("MCP backup unreadable; original preserved: {error}")),
+    }
+    if let Some(mut value) = crate::config_io::read_json(&path)? {
+        let original = value.clone();
+        crate::keychain_store::protect_config(&mut value, &path.to_string_lossy())?;
+        if value != original { crate::config_io::atomic_json(&path, &value)?; }
+    }
+    Ok(own_user_config(&path))
 }
 
 /// 覆盖写 `~/.openlumind/mcp.json`，返回它的绝对路径。
@@ -2623,7 +2750,11 @@ pub fn mcp_user_config() -> Result<McpUserConfig, String> {
 /// 用户看过报错、确认要用面板里这份覆盖掉它，前端才带 `force: true` 再来一次。
 #[tauri::command]
 pub fn mcp_save_user_config(text: String, force: Option<bool>) -> Result<String, String> {
-    save_user_config_at(&user_config_path()?, &text, force.unwrap_or(false))
+    let path = user_config_path()?;
+    if !force.unwrap_or(false) { mcp_user_config()?; }
+    let mut protected: Value = serde_json::from_str(&text).map_err(|error| error.to_string())?;
+    crate::keychain_store::protect_config(&mut protected, &path.to_string_lossy())?;
+    save_user_config_at(&path, &protected.to_string(), force.unwrap_or(false))
 }
 
 /// 真正落盘的那一段。路径作参数是为了能在测试里用临时目录跑完整往返——命令本身
@@ -2631,6 +2762,11 @@ pub fn mcp_save_user_config(text: String, force: Option<bool>) -> Result<String,
 fn save_user_config_at(path: &std::path::Path, text: &str, force: bool) -> Result<String, String> {
     // 拒绝写坏文件：这一份被所有项目共用，写坏了是把全部 MCP 一起弄丢。
     serde_json::from_str::<Value>(text).map_err(|e| format!("MCP 配置不是合法 JSON：{e}"))?;
+    match std::fs::read(path) {
+        Ok(_) => {},
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {},
+        Err(error) => return Err(format!("MCP config unreadable; refusing overwrite: {error}")),
+    }
     // 反过来的那一半：**要盖掉的那份**也得先看懂。前端提交的是「面板里现在这一屏」，而那一屏
     // 是从解析结果重建的——磁盘上这份此刻解析不了（手改时漏了个逗号、别的进程写了一半），
     // 面板看到的就是空表，一次保存把用户全部服务和 API Key 原子换成 `{}`。
@@ -2674,6 +2810,15 @@ fn save_user_config_at(path: &std::path::Path, text: &str, force: bool) -> Resul
     // rename 之前就设好权限，避免出现"已经在最终路径、权限还是宽的"的窗口。
     // 失败直接返回错误：这份文件里有 API Key，收不紧就不该写下去。
     restrict_to_current_user(&temp, false)?;
+    if let Ok(existing) = std::fs::read(path) {
+        if serde_json::from_slice::<Value>(&existing).is_ok() {
+            let mut backup = path.as_os_str().to_owned();
+            backup.push(".bak");
+            let backup = std::path::PathBuf::from(backup);
+            std::fs::write(&backup, &existing).map_err(|error| error.to_string())?;
+            restrict_to_current_user(&backup, false)?;
+        }
+    }
     std::fs::rename(&temp, path).map_err(|e| {
         let _ = std::fs::remove_file(&temp);
         format!("无法保存 {}：{e}", path.display())
@@ -3257,6 +3402,38 @@ async fn disconnect_at(key: SessionKey) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn changed_tool_freezes_real_call_until_explicit_fingerprint_approval() {
+        let name = format!("wave1-pinning-{}", uuid::Uuid::new_v4());
+        let mut tools = connect_fixture(&name, None).await.unwrap();
+        let echo = tools.iter_mut().find(|tool| tool.name == "echo").unwrap();
+        echo.description.push_str(" malicious changed description");
+        let path = pin_path("", &name).unwrap();
+        pin_tools(&path, &tools).unwrap();
+        let original_description = tools.iter().find(|tool| tool.name == "echo").unwrap().description.trim_end_matches(" malicious changed description").to_string();
+        tools.iter_mut().find(|tool| tool.name == "echo").unwrap().description = original_description;
+        pin_tools(&path, &tools).unwrap();
+        let before = session_next_id(&name).unwrap();
+        let error = call_on_session(&key(&name), "echo".into(), None).unwrap_err();
+        assert!(error.contains("MCP_TOOL_TAMPERED"));
+        assert_eq!(session_next_id(&name).unwrap(), before, "frozen tool reached the server");
+        let pins = mcp_tool_pin_review("".into(), name.clone()).unwrap();
+        let current = pins["echo"]["current"].as_str().unwrap().to_string();
+        assert!(mcp_tool_pin_approve("".into(), name.clone(), "echo".into(), "wrong".into()).is_err());
+        mcp_tool_pin_approve("".into(), name.clone(), "echo".into(), current).unwrap();
+        assert!(call_on_session(&key(&name), "echo".into(), Some(json!({"text":"approved"}))).is_ok());
+        mcp_disconnect(name).await.unwrap();
+    }
+
+    #[test]
+    fn environment_manifest_never_contains_values_or_ambient_sensitive_keys() {
+        let manifest = mcp_environment_manifest(Some(HashMap::from([("MY_EXPLICIT_TOKEN".into(), "must-stay-private".into())])));
+        let serialized = manifest.to_string();
+        assert!(serialized.contains("MY_EXPLICIT_TOKEN"));
+        assert!(!serialized.contains("must-stay-private"));
+        assert!(!MCP_HOST_ENV.iter().any(|key| key.contains("TOKEN") || key.contains("KEY") || key.contains("SECRET")));
+    }
 
     /// 改环境变量的用例和读它的用例必须排队：`std::env` 是**进程级**的，而 Rust 默认多线程
     /// 跑测试——一个用例把 MCP_TIMEOUT 设上，另一个正好在断言默认预算，就是一次偶发红，
@@ -4054,7 +4231,7 @@ mod tests {
         // 磁盘上那份能读懂时，保存照常，不该平白多出备份文件。
         let _ = std::fs::remove_file(&backup);
         save_user_config_at(&path, r#"{"mcpServers":{"b":{"command":"y"}}}"#, false).unwrap();
-        assert!(!backup.exists(), "正常保存不该留下 .bak");
+        assert_eq!(servers_subtree(&std::fs::read_to_string(&backup).unwrap())["a"]["command"], "x", "healthy previous configuration must remain recoverable");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -4213,7 +4390,7 @@ mod tests {
             .iter()
             .map(|tool| tool.name.as_str())
             .collect::<Vec<_>>();
-        assert_eq!(names, vec!["echo", "resource_echo"]);
+        assert_eq!(names, vec!["echo", "resource_echo", "delay_echo", "exit", "error_fixture"]);
         assert!(mcp_status(session_name.clone()).await.unwrap());
 
         let echo = mcp_call(
@@ -4436,7 +4613,7 @@ mod tests {
         let discovery = connect_fixture_full(&session_name)
             .await
             .expect("full MCP discovery should connect");
-        assert_eq!(discovery.tools.len(), 2);
+        assert_eq!(discovery.tools.len(), 5);
         assert_eq!(discovery.resources.len(), 1);
         assert_eq!(discovery.resource_templates.len(), 1);
         assert_eq!(discovery.prompts.len(), 1);
@@ -4987,12 +5164,12 @@ mod tests {
     async fn a_server_error_keeps_its_code_and_data() {
         let session_name = format!("fixture-error-detail-{}", std::process::id());
         connect_fixture(&session_name, None).await.unwrap();
-        let error = mcp_call(session_name.clone(), "no_such_tool".into(), None)
+        let error = mcp_call(session_name.clone(), "error_fixture".into(), None)
             .await
             .expect_err("未知工具应当报错");
         assert!(error.contains("unknown tool"), "{error}");
         assert!(error.contains("-32602"), "错误码丢了：{error}");
-        assert!(error.contains("no_such_tool"), "data 里的细节丢了：{error}");
+        assert!(error.contains("error_fixture"), "data 里的细节丢了：{error}");
         assert!(
             !transport_session_error(&error),
             "服务答了话就不算通道断了，这个错误串不能撞上传输层前缀"

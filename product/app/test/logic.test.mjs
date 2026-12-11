@@ -14812,9 +14812,9 @@ test("redacted placeholders are written back to real content, never landing lite
 
   // 安全底线：两个不同密钥打码后同形 → 无法唯一还原 → 返回 null，由调用方拒绝。
   const twoKeys = 'A = "sk-aaaaaaaaaaaaaaaaaaaaaaaa";\nB = "sk-bbbbbbbbbbbbbbbbbbbbbbbb";\n';
-  // 造一个两行打码后完全同形的场景：同一前缀 + 同长度 → slice(0,6)+…[REDACTED] 相同。
-  // 两个密钥必须**前 6 个字符相同、长度相同**才会打码成同一个形态（打码是
-  // `slice(0, 6) + "…[REDACTED]"`）。原来这里用的是 sk-111… / sk-222…，它们前 6 字符
+  // 造一个两行打码后完全同形的场景：两个同形 token 打码后渲染一致（H8 零泄漏后同形）。
+  // 两个密钥打码成同一个形态靠的是同一种 token 形（H8 起渲染零前缀，
+  // 同形只剩「同为 sk- 形」这一层，逐行映射必然冲突 → null）。原来这里用的是 sk-111… / sk-222…，它们前 6 字符
   // 不同，本该是可区分的；当时之所以同形，是因为按名字打码那条规则会把**已经打码过**
   // 的文本再打一遍、削成 `sk…[REDACTED]`——即"重复脱敏"这个 bug 本身。那个 bug 修掉之后
   // 这条用例就不再触及它要守的性质了，所以把输入换成真正同形的一对。
@@ -14856,14 +14856,15 @@ test("编号打码占位符：同形双密钥唯一化、PEM 块整块还原、�
   const twoKeyDisk = 'const POOL = [\n  "sk-11111111111111111111x1",\n  "sk-11111111111111111111x2",\n];\n';
   const rmap = new Map();
   const seen = redact(twoKeyDisk, { map: rmap });
-  assert.match(seen, /sk-111…\[REDACTED#1\]/, "first secret gets #1");
-  assert.match(seen, /sk-111…\[REDACTED#2\]/, "same-form second secret gets a distinct #2");
+  assert.match(seen, /\[REDACTED#1\]/, "first secret gets #1");
+  assert.doesNotMatch(seen, /sk-111/, "H8: 编号渲染零原文前缀泄漏");
+  assert.match(seen, /\[REDACTED#2\]/, "same-form second secret gets a distinct #2");
   assert.doesNotMatch(seen, /x1|x2/, "real key tails must not leak into the model copy");
   // 同一文件重复读取 → 基于内容复用同一编号，不漂移、映射不膨胀。
   assert.equal(redact(twoKeyDisk, { map: rmap }), seen, "re-reading the same content must reuse the same ids");
   assert.equal(rmap.size, 2);
   // 模型基于打码副本交换两个密钥的顺序 → 每个编号占位符还原回各自的真实密钥。
-  const swapped = 'const POOL = [\n  "sk-111…[REDACTED#2]",\n  "sk-111…[REDACTED#1]",\n];\n';
+  const swapped = 'const POOL = [\n  "[REDACTED#2]",\n  "[REDACTED#1]",\n];\n';
   const restored = restore(twoKeyDisk, swapped, rmap);
   assert.equal(restored, 'const POOL = [\n  "sk-11111111111111111111x2",\n  "sk-11111111111111111111x1",\n];\n',
     "each numbered placeholder must restore to its own real secret");
@@ -14901,7 +14902,8 @@ test("编号打码占位符：同形双密钥唯一化、PEM 块整块还原、�
   // 上限防膨胀：映射满 200 条后新片段退回不编号旧格式，映射不再增长。
   const full = new Map(Array.from({ length: 200 }, (_, i) => [i + 1, { orig: `o${i}`, red: `r${i}` }]));
   const capped = redact('T = "sk-33333333333333333333y9";\n', { map: full });
-  assert.match(capped, /sk-333…\[REDACTED\]/, "over-cap secrets fall back to the unnumbered legacy form");
+  assert.match(capped, /\[REDACTED\]/, "over-cap secrets fall back to the unnumbered legacy form");
+  assert.doesNotMatch(capped, /sk-333/, "H8: 未编号渲染同样零前缀泄漏");
   assert.equal(full.size, 200, "the map must not grow past its cap");
 });
 
@@ -39422,4 +39424,112 @@ test("菜单：视图里没有组件长廊；帮助是 文档/关于 一组、�
   assert.match(I18N, /"updates\.check":\s*"检查更新",/, "检查更新不带省略号");
   assert.match(I18N, /"updates\.check":\s*"Check for Updates",/, "英文同样不带省略号");
   assert.doesNotMatch(I18N, /menu\.uiGallery/, "长廊的文案键没删");
+});
+
+test("B5: _resolveExisting 只认精确命中，不按 basename 猜同名文件（写路径）", async () => {
+  const resolveExisting = load("_resolveExisting", {
+    _relCandidates: () => ["/work/src/app.js"],
+    backend: { readTextFile: async () => { throw new Error("ENOENT: no such file"); } },
+    _isMissingFileError: (e) => /ENOENT/.test(String(e)),
+    _pathIdentity: (p) => String(p),
+    _coherentFilePath: (p) => String(p),
+    // 精确未命中时只能走 _resolveRel 的默认落点；同名文件在别处存在也不许被猜中。
+    _resolveRel: (rel) => "/work/" + rel,
+    _fuzzyFileCandidates: async () => { throw new Error("写路径不许再调用 fuzzy 猜测"); },
+  });
+  assert.equal(await resolveExisting("src/app.js", "/work"), "/work/src/app.js",
+    "精确未命中应返回未解析的默认路径，而不是 fuzzy 命中的同名文件");
+  const src = extractFn("_resolveExisting", { code: true });
+  assert.doesNotMatch(src, /_fuzzyFileCandidates|_crossDirBasenameFallback/,
+    "写路径解析函数体内不许再出现 fuzzy 猜测——读路径的恢复在 read_file 那条腿，不在这里");
+  // 读路径的 fuzzy 恢复本体必须保留（_fuzzyFileCandidates 仍被 read_file 使用）。
+  assert.match(extractFn("_fuzzyFileCandidates", { code: true }), /_agentFindFiles\(root, base\)/,
+    "读路径 fuzzy 本体被误删");
+});
+
+test("H4: 引号/转义/嵌套藏名的高危命令仍被判危险，日常写法不误报（src/main.js）", () => {
+  const dangerous = load("_isDangerousCmd", {
+    _DANGEROUS_CMD_RE: loadConst("_DANGEROUS_CMD_RE"),
+    _cmdList: load("_cmdList"),
+    _matchCmdList: load("_matchCmdList"),
+    _normalizeCmdForGate: load("_normalizeCmdForGate"),
+    _cmdNestedExecutionForm: load("_cmdNestedExecutionForm"),
+    _gitPushHiddenInNesting: load("_gitPushHiddenInNesting", { _cmdNestedExecutionForm: load("_cmdNestedExecutionForm"), _normalizeCmdForGate: load("_normalizeCmdForGate") }),
+  });
+  // 引号/反斜杠/路径前缀藏名：执行的是同一个 rm/find/dd
+  for (const cmd of [
+    '""rm"" -rf /', "'rm' -rf /", '"rm" -rf /', "r\\m -rf /", '"/bin/rm" -rf /', '"/usr/bin/find" . -delete',
+    '""git"" clean -xfd', './node_modules/.bin/rm -rf /',
+  ]) assert.equal(dangerous(cmd), true, `藏名高危未被拦截: ${cmd}`);
+  // 嵌套执行藏真命令：$(...)、反引号、子 shell、bash -c
+  for (const cmd of [
+    "$(rm -rf /)", "`rm -rf /`", "( rm -rf / )", 'bash -c "rm -rf /"', "sh -c 'git clean -xfd'",
+    "$(git push)", "(git push)", "`git push origin main`", 'bash -c "git push"', "echo ok && (git push)",
+  ]) assert.equal(dangerous(cmd), true, `嵌套高危未被拦截: ${cmd}`);
+  // 明文日常与明文 git push 不是高危（不把日常推送当成高危，否则确认框变噪声）
+  for (const cmd of ["ls -la", "git status", "git push origin main", "rm -rf node_modules", "git clean -n", "find . -name '*.ts'"]) {
+    assert.equal(dangerous(cmd), false, `日常命令被误报为危险: ${cmd}`);
+  }
+  // 规则比对必须认归一化形态：deny Bash(rm *) 要命中 ""rm"" -rf /
+  const matches = load("_permRuleMatches", {
+    _parsePermRule: load("_parsePermRule"),
+    _permRuleToolMatches: load("_permRuleToolMatches", {
+      _PERM_TOOL_ALIASES: new Function("fileMutationTypes", "return " + SRC.match(/const _PERM_TOOL_ALIASES = (\{[\s\S]*?\n\});/)[1])(toolPolicy.fileMutationTypes),
+    }),
+    _permRuleSubjects: load("_permRuleSubjects", { _permRuleSubject: load("_permRuleSubject") }),
+    _permPatternToRegExp: load("_permPatternToRegExp"),
+    _permSubjectIsSegmented: load("_permSubjectIsSegmented"),
+    _normalizeCmdForGate: load("_normalizeCmdForGate"),
+  });
+  const call = { type: "cmd", command: '""rm"" -rf /' };
+  assert.equal(matches("Bash(rm *)", call), true, "deny 规则被引号绕过");
+  assert.equal(matches("Bash(git push *)", { type: "cmd", command: "$(git push origin main)" }), true, "ask 规则被子替换绕过");
+  // 只读判据：引号藏的 rm 不是只读；mvn/yarn/cargo/gradle 版本自报已移出免审白名单
+  const ro = load("_looksLikeReadOnlyCommand");
+  assert.equal(ro('"rm" -rf /'), false, "引号 rm 被判成只读");
+  for (const cmd of ["mvn --version", "yarn --version", "cargo --version", "gradle --version", "mvn -v", "yarn -v"]) {
+    assert.equal(ro(cmd), false, `构建工具版本自报仍免审: ${cmd}`);
+  }
+  for (const cmd of ["node --version", "python3 --version", "npm --version", "ls -la", "git status", '"ls" -la']) {
+    assert.equal(ro(cmd), true, `基线只读命令被误伤: ${cmd}`);
+  }
+});
+
+test("H8: 普通字段名/标题文本不触发打码，真实凭据形状才打码", () => {
+  const redact = load("_redactSecrets", { _redactionId: load("_redactionId") });
+  // 字段名本身、空值、以及把 Authorization 当标题词的普通文本：没有真实密钥值就不许打码
+  for (const clean of [
+    "description: 这是接口说明",
+    "Authorization: Bearer 认证方式说明",
+    "const description = describeEndpoint();",
+    'note: "Authorization header 的标题在这里讨论"',
+  ]) {
+    assert.doesNotMatch(redact(clean), /REDACTED/, `普通文本被误打码: ${clean}`);
+  }
+  // 真实凭据形状照样打码且零泄漏
+  const hit = redact('Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.sigpart123');
+  assert.match(hit, /REDACTED_JWT/, "真实 JWT 应被打码");
+  assert.doesNotMatch(hit, /eyJhbGci/, "JWT 原文片段不许泄漏");
+});
+
+test("I1: 存档未完整读出时 SQLite 主存档也不许被残缺状态覆盖", () => {
+  const persist = extractFn("_persistChatHistoryOnce", { code: true });
+  const saveAt = at(persist, "backend.conversationSnapshotSave(canonical)", "SQLite 主存档写回点");
+  const guardAt = persist.indexOf("if (_chatArchiveIncomplete)");
+  assert.ok(guardAt >= 0, "主存档写回前缺 _chatArchiveIncomplete 守卫");
+  assert.ok(guardAt < saveAt, "守卫必须排在 SQLite 写回之前——残缺状态先落盘就晚了");
+  assert.match(persist.slice(guardAt, guardAt + 300), /return;/, "守卫命中必须跳过主存档写回");
+});
+
+test("MCP UI: 冻结工具在面板有徽章与重批入口，重批走 review→CAS approve", () => {
+  const ingest = extractFn("_mcpIngestServer", { code: true });
+  assert.match(ingest, /toolFrozen = tool\.frozen === true/, "摄入层没有读 discovery 的 frozen 标记");
+  assert.match(ingest, /frozen: toolFrozen/, "冻结标记没有进 _mcpToolMap（面板数不出冻结工具）");
+  assert.match(SRC, /data-mcpfp-reapprove=/, "面板没有冻结重批入口");
+  assert.match(SRC, /mcp_tool_pin_review/, "重批没有先取当前指纹（CAS 的前提）");
+  assert.match(SRC, /mcp_tool_pin_approve/, "重批没有调用 CAS 批准");
+  // 后端未升级时必须明确报错，不许静默假装成功：catch 里要有失败提示
+  const handlerAt = SRC.indexOf('closest("[data-mcpfp-reapprove]")');
+  assert.ok(handlerAt > 0, "找得到重批点击处理段");
+  assert.match(SRC.slice(handlerAt, handlerAt + 3000), /重新批准失败/, "重批失败必须提示后端未升级/指纹失效");
 });

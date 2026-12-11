@@ -134,6 +134,9 @@ PATCHED_P9_SANDBOX_OPT = (
     "'shell':_0x373ff5[_0x46029e(0x3b80)]||void(-0xd08+0xb*0xb7+0x52b),"
 )
 
+ANCHOR_W1N_NORMALIZE = "function w1n(_0x685a3c){const _0x5e80f1=_0x19bce0;let _0x8eb85=String(_0x685a3c||'');return x1n['test'](_0x8eb85)||C1n(_0x8eb85,S1n(_0x5e80f1(0x76e7)));}"
+PATCHED_W1N_NORMALIZE = 'function __olNormalizeCmd(_0x685a3c){let c=String(_0x685a3c||\'\');c=c.replace(/(?:^|[;&|]\\s*)(?:bash|sh|zsh|dash)\\s+(?:-\\w+\\s+)*-c\\s+(?:"([^"]*)"|\'([^\']*)\')/gi,(_m,_dq,_sq)=>\'\\n\'+(_dq!=null?_dq:_sq)+\'\\n\');c=c.replace(/\\$\\(([^()]*)\\)/g,\' $1 \').replace(/`([^`]*)`/g,\' $1 \');return c.split(/\\s+/).map((tok)=>{if(!tok)return tok;let t=tok.replace(/\\\\(.)/g,\'$1\');if(t.startsWith(\'"\')||t.startsWith("\'"))t=t.replace(/^["\']+|["\']+$/g,\'\');if(t.includes(\'/\')&&!t.includes(\'://\'))t=t.split(\'/\').pop()||t;if(t.startsWith(\'(\'))t=t.replace(/^\\(+/,\'\');if(t.endsWith(\')\'))t=t.replace(/\\)+$/,\'\');return t;}).join(\' \');}function __olGitPushHidden(_0x685a3c){const _r=String(_0x685a3c||\'\');if(!/\\(\\s*\\S|\\$\\(\\s*\\S|`\\s*\\S|\\b(?:bash|sh|zsh|dash)\\s+(?:-\\w+\\s+)*-c\\s+["\']/i.test(_r))return false;return /\\bgit\\s+(?:push|commit(?=[^\\n]*(?:--amend|-a\\b))|reset\\s+--hard|checkout\\s+(?:--\\s+)?\\.|clean\\b|stash\\s+(?:push|apply|pop)|branch\\s+-[dD]\\b|tag\\s+-d\\b)/i.test(__olNormalizeCmd(_r));}function w1n(_0x685a3c){const _0x5e80f1=_0x19bce0;let _0x8eb85=String(_0x685a3c||\'\');if(x1n[\'test\'](_0x8eb85)||C1n(_0x8eb85,S1n(_0x5e80f1(0x76e7))))return true;const _0x6e9=__olNormalizeCmd(_0x8eb85);if(_0x6e9!==_0x8eb85&&(x1n[\'test\'](_0x6e9)||C1n(_0x6e9,S1n(_0x5e80f1(0x76e7)))))return true;return __olGitPushHidden(_0x8eb85);}'
+
 ANCHOR_TASK_TERM_SANDBOX = (
     "let _0x480dd0=await f9(_0x24d0da,_0x5c5b4a,{'shell':_0x3d7a91,'meta':{'agentCreated':!(0x7*-0x477+0x10*0x26b+-0xb*0xad),'taskCommand':_0x1a64c3},"
 )
@@ -184,6 +187,7 @@ RULES = (
     ("pty-task-sandbox-true", ANCHOR_TASK_TERM_SANDBOX, PATCHED_TASK_TERM_SANDBOX),
     ("pty-tab-sandbox-label", ANCHOR_TERM_TAB_LABEL, PATCHED_TERM_TAB_LABEL),
     ("pty-termtask-sandbox-result", ANCHOR_TERMTASK_RESULT, PATCHED_TERMTASK_RESULT),
+    ("dangerous-cmd-normalize-h4", ANCHOR_W1N_NORMALIZE, PATCHED_W1N_NORMALIZE),
 )
 
 

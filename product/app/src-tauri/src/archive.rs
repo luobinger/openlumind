@@ -457,7 +457,8 @@ fn decode_xz_bounded(path: &Path) -> std::io::Result<(Vec<u8>, bool)> {
     let file = File::open(path)?;
     let mut out = Vec::new();
     let mut reader = BufReader::new(file);
-    match lzma_rs::xz_decompress(&mut reader, &mut out) {
+    let mut bounded = BudgetWriter { writer: &mut out, remaining: EXTRACT_FILE_BUDGET };
+    match lzma_rs::xz_decompress(&mut reader, &mut bounded) {
         Ok(()) => Ok((out, true)),
         // A partial decode still yields a usable prefix of the tar, which lists real entries.
         Err(_) if !out.is_empty() => Ok((out, false)),
@@ -538,6 +539,36 @@ fn budget_note() -> String {
 /// Refuse to write more than this in one extraction unless the caller raises it. A bomb is
 /// usually orders of magnitude past any real archive, so a generous ceiling still catches them.
 const EXTRACT_BYTE_BUDGET: u64 = 32 * 1024 * 1024 * 1024;
+const EXTRACT_FILE_BUDGET: u64 = 512 * 1024 * 1024;
+const EXTRACT_RATIO: u64 = 1000;
+
+struct BudgetWriter<'a, Writer: Write> { writer: &'a mut Writer, remaining: u64 }
+
+impl<Writer: Write> Write for BudgetWriter<'_, Writer> {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        if bytes.len() as u64 > self.remaining {
+            return Err(std::io::Error::other("extraction byte limit exceeded"));
+        }
+        let count = self.writer.write(bytes)?;
+        self.remaining -= count as u64;
+        Ok(count)
+    }
+    fn flush(&mut self) -> std::io::Result<()> { self.writer.flush() }
+}
+
+fn copy_bounded(reader: &mut (impl Read + ?Sized), writer: &mut impl Write, limit: u64) -> std::io::Result<u64> {
+    let mut copied = 0u64;
+    let mut buffer = [0u8; 32 * 1024];
+    loop {
+        let count = reader.read(&mut buffer)?;
+        if count == 0 { return Ok(copied); }
+        if copied.saturating_add(count as u64) > limit {
+            return Err(std::io::Error::other("extraction byte/ratio limit exceeded"));
+        }
+        writer.write_all(&buffer[..count])?;
+        copied += count as u64;
+    }
+}
 
 #[derive(Serialize, Debug)]
 pub struct ExtractOutcome {
@@ -555,7 +586,7 @@ pub struct ExtractOutcome {
 /// letters, `..` at any depth, and anything that resolves outside the destination.
 fn safe_join(dest: &Path, name: &str) -> Option<std::path::PathBuf> {
     let name = name.replace('\\', "/");
-    if name.is_empty() || name.starts_with('/') || name.contains(":\\") || name.contains("://") {
+    if name.is_empty() || name.starts_with('/') || name.contains(':') {
         return None;
     }
     let mut out = dest.to_path_buf();
@@ -572,7 +603,8 @@ fn safe_join(dest: &Path, name: &str) -> Option<std::path::PathBuf> {
         }
     }
     // Belt and braces: the assembled path must still be under dest.
-    out.starts_with(dest).then_some(out)
+    let resolved = crate::files::resolve_path_with_dangling_symlinks(&out, 0).ok()?;
+    (out.starts_with(dest) && resolved.starts_with(dest)).then_some(out)
 }
 
 fn ensure_parent(path: &Path) -> std::io::Result<()> {
@@ -584,7 +616,8 @@ fn ensure_parent(path: &Path) -> std::io::Result<()> {
 
 /// Unpack `path` into `dest`. Creates `dest` if absent.
 pub fn extract(path: &Path, dest: &Path, budget: Option<u64>) -> Result<ExtractOutcome, String> {
-    let budget = budget.unwrap_or(EXTRACT_BYTE_BUDGET);
+    let ratio_budget = path.metadata().map_err(|error| error.to_string())?.len().max(1).saturating_mul(EXTRACT_RATIO);
+    let budget = budget.unwrap_or(EXTRACT_BYTE_BUDGET).min(EXTRACT_BYTE_BUDGET).min(ratio_budget);
     std::fs::create_dir_all(dest).map_err(|e| format!("无法创建目标目录：{e}"))?;
     let dest = dest
         .canonicalize()
@@ -620,6 +653,9 @@ fn extract_zip(path: &Path, dest: &Path, budget: u64) -> Result<ExtractOutcome, 
         if is_platform_metadata(&name) {
             continue;
         }
+        if entry.unix_mode().is_some_and(|mode| mode & 0o170000 == 0o120000) {
+            return Err("archive symlink entry rejected".into());
+        }
         if safe_join(dest, name.trim_end_matches('/')).is_none() {
             return Err(format!("压缩包里有越界路径，已中止：{name}"));
         }
@@ -650,7 +686,9 @@ fn extract_zip(path: &Path, dest: &Path, budget: u64) -> Result<ExtractOutcome, 
         }
         ensure_parent(&target).map_err(|e| e.to_string())?;
         let mut out = File::create(&target).map_err(|e| format!("{}: {e}", target.display()))?;
-        let written = std::io::copy(&mut entry, &mut out).map_err(|e| e.to_string())?;
+        let limit = budget.saturating_sub(bytes).min(EXTRACT_FILE_BUDGET)
+            .min(entry.compressed_size().max(1).saturating_mul(EXTRACT_RATIO));
+        let written = copy_bounded(&mut entry, &mut out, limit).map_err(|e| e.to_string())?;
         bytes = bytes.saturating_add(written);
         if bytes > budget {
             return Err("解压超过体积上限，已中止。".into());
@@ -668,7 +706,7 @@ fn extract_zip(path: &Path, dest: &Path, budget: u64) -> Result<ExtractOutcome, 
 }
 
 fn extract_7z(path: &Path, dest: &Path, budget: u64) -> Result<ExtractOutcome, String> {
-    let reader = sevenz_rust2::ArchiveReader::open(path, sevenz_rust2::Password::empty())
+    let mut reader = sevenz_rust2::ArchiveReader::open(path, sevenz_rust2::Password::empty())
         .map_err(|e| format!("7z 无法打开（头部可能加密）：{e}"))?;
     let mut declared: u64 = 0;
     for entry in &reader.archive().files {
@@ -678,20 +716,36 @@ fn extract_7z(path: &Path, dest: &Path, budget: u64) -> Result<ExtractOutcome, S
         if safe_join(dest, &entry.name).is_none() {
             return Err(format!("压缩包里有越界路径，已中止：{}", entry.name));
         }
+        if (entry.windows_attributes >> 16) & 0o170000 == 0o120000 || entry.windows_attributes & 0x400 != 0 {
+            return Err("archive symlink/reparse entry rejected".into());
+        }
         declared = declared.saturating_add(entry.size);
         if declared > budget {
             return Err("解压后体积超过上限，可能是压缩炸弹，已中止。".into());
         }
     }
-    let files = reader.archive().files.len() as u64;
-    sevenz_rust2::decompress_file(path, dest).map_err(|e| format!("7z 解压失败：{e}"))?;
+    let (mut files, mut directories, mut bytes, mut skipped) = (0, 0, 0u64, 0);
+    reader.for_each_entries(|entry, stream| {
+        if is_platform_metadata(&entry.name) { skipped += 1; return Ok(true); }
+        let target = safe_join(dest, &entry.name).ok_or_else(|| std::io::Error::other("archive path escape"))?;
+        if entry.is_directory {
+            std::fs::create_dir_all(target)?;
+            directories += 1;
+        } else {
+            ensure_parent(&target)?;
+            let mut output = File::create(&target)?;
+            bytes += copy_bounded(stream, &mut output, budget.saturating_sub(bytes).min(EXTRACT_FILE_BUDGET))?;
+            files += 1;
+        }
+        Ok(true)
+    }).map_err(|error| error.to_string())?;
     Ok(ExtractOutcome {
         format: "7z".into(),
         files,
-        directories: 0,
-        bytes: declared,
+        directories,
+        bytes,
         destination: dest.to_string_lossy().into_owned(),
-        skipped: 0,
+        skipped,
     })
 }
 
@@ -720,8 +774,7 @@ fn extract_tar_reader<R: Read>(
         // and a device node has no business coming out of a downloaded archive.
         let kind = entry.header().entry_type();
         if !(kind.is_file() || kind.is_dir()) {
-            skipped += 1;
-            continue;
+            return Err("archive link or device entry rejected".into());
         }
         let Some(target) = safe_join(dest, name.trim_end_matches('/')) else {
             return Err(format!("压缩包里有越界路径，已中止：{name}"));
@@ -731,13 +784,13 @@ fn extract_tar_reader<R: Read>(
             dirs += 1;
             continue;
         }
-        bytes = bytes.saturating_add(entry.header().size().unwrap_or(0));
-        if bytes > budget {
+        if entry.header().size().unwrap_or(0) > budget.saturating_sub(bytes) {
             return Err("解压超过体积上限，已中止。".into());
         }
         ensure_parent(&target).map_err(|e| e.to_string())?;
         let mut out = File::create(&target).map_err(|e| format!("{}: {e}", target.display()))?;
-        std::io::copy(&mut entry, &mut out).map_err(|e| e.to_string())?;
+        bytes += copy_bounded(&mut entry, &mut out, budget.saturating_sub(bytes).min(EXTRACT_FILE_BUDGET))
+            .map_err(|error| error.to_string())?;
         files += 1;
     }
     Ok(ExtractOutcome {
@@ -782,7 +835,8 @@ fn extract_compressed(path: &Path, dest: &Path, budget: u64) -> Result<ExtractOu
                 extract_tar_reader(dec, dest, budget, &tar_label)
             }
             Format::Xz => {
-                let (buf, _) = decode_xz_bounded(path).map_err(|e| format!("xz 解码失败：{e}"))?;
+                let (buf, complete) = decode_xz_bounded(path).map_err(|e| format!("xz 解码失败：{e}"))?;
+                if !complete || buf.len() as u64 > budget { return Err("xz stream incomplete or exceeds extraction budget".into()); }
                 extract_tar_reader(std::io::Cursor::new(buf), dest, budget, &tar_label)
             }
             _ => Err("不支持的压缩格式".into()),
@@ -807,17 +861,20 @@ fn extract_compressed(path: &Path, dest: &Path, budget: u64) -> Result<ExtractOu
     ensure_parent(&target).map_err(|e| e.to_string())?;
     let mut out = File::create(&target).map_err(|e| e.to_string())?;
     let written = match format {
-        Format::Gzip => std::io::copy(&mut flate2::read::MultiGzDecoder::new(open()?), &mut out),
-        Format::Bzip2 => std::io::copy(&mut bzip2::read::MultiBzDecoder::new(open()?), &mut out),
+        Format::Gzip => copy_bounded(&mut flate2::read::MultiGzDecoder::new(open()?), &mut out, budget.min(EXTRACT_FILE_BUDGET)),
+        Format::Bzip2 => copy_bounded(&mut bzip2::read::MultiBzDecoder::new(open()?), &mut out, budget.min(EXTRACT_FILE_BUDGET)),
         Format::Zstd => {
             let mut dec = ruzstd::decoding::StreamingDecoder::new(open()?)
                 .map_err(|e| std::io::Error::other(e.to_string()))
                 .map_err(|e| e.to_string())?;
-            std::io::copy(&mut dec, &mut out)
+            copy_bounded(&mut dec, &mut out, budget.min(EXTRACT_FILE_BUDGET))
         }
         Format::Xz => {
-            let (buf, _) = decode_xz_bounded(path).map_err(|e| e.to_string())?;
-            out.write_all(&buf).map(|_| buf.len() as u64)
+            let file = File::open(path).map_err(|error| error.to_string())?;
+            let mut writer = BudgetWriter { writer: &mut out, remaining: budget.min(EXTRACT_FILE_BUDGET) };
+            let limit = writer.remaining;
+            lzma_rs::xz_decompress(&mut BufReader::new(file), &mut writer)
+                .map(|_| limit - writer.remaining).map_err(std::io::Error::other)
         }
         _ => return Err("不支持的压缩格式".into()),
     }
@@ -904,6 +961,56 @@ fn walk_for_entry(path: &Path, entry: &str, max_bytes: u64) -> Result<Vec<u8>, S
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn streaming_budget_stops_before_writing_excess_bytes() {
+        let mut source = std::io::Cursor::new(vec![7u8; 100_000]);
+        let mut output = Vec::new();
+        assert!(super::copy_bounded(&mut source, &mut output, 40_000).is_err());
+        assert!(output.len() <= 40_000);
+    }
+
+    #[test]
+    fn lying_zip_size_does_not_bypass_the_streaming_limit() {
+        let directory = std::env::temp_dir().join(format!("wave1-zip-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&directory).unwrap();
+        let path = directory.join("bomb.zip");
+        let mut zip = zip::ZipWriter::new(File::create(&path).unwrap());
+        zip.start_file("payload", zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated)).unwrap();
+        zip.write_all(&vec![b'a'; 256 * 1024]).unwrap();
+        zip.finish().unwrap();
+        let mut bytes = std::fs::read(&path).unwrap();
+        for offset in 0..bytes.len().saturating_sub(32) {
+            if bytes[offset..].starts_with(b"PK\x01\x02") { bytes[offset + 24..offset + 28].copy_from_slice(&1u32.to_le_bytes()); }
+            if bytes[offset..].starts_with(b"PK\x03\x04") { bytes[offset + 22..offset + 26].copy_from_slice(&1u32.to_le_bytes()); }
+        }
+        std::fs::write(&path, bytes).unwrap();
+        let destination = directory.join("dest");
+        assert!(super::extract(&path, &destination, Some(8 * 1024)).is_err());
+        assert!(destination.join("payload").metadata().map(|metadata| metadata.len()).unwrap_or(0) <= 8 * 1024);
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn zip_links_existing_symlink_ancestors_and_absolute_paths_are_refused() {
+        use std::os::unix::fs::symlink;
+        let directory = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let destination = directory.join("dest");
+        let outside = directory.join("outside");
+        std::fs::create_dir_all(&destination).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        symlink(&outside, destination.join("link")).unwrap();
+        for name in ["../../escape", "/absolute", "C:/windows", "link/escape"] {
+            assert!(super::safe_join(&destination.canonicalize().unwrap(), name).is_none(), "{name}");
+        }
+        let archive = directory.join("link.zip");
+        let mut writer = zip::ZipWriter::new(File::create(&archive).unwrap());
+        writer.add_symlink("bad", "../../outside", zip::write::SimpleFileOptions::default()).unwrap();
+        writer.finish().unwrap();
+        assert!(super::extract(&archive, &destination, None).unwrap_err().contains("symlink"));
+        assert!(!outside.join("escape").exists());
+        std::fs::remove_dir_all(directory).unwrap();
+    }
     use super::*;
     use std::io::Write;
 
@@ -1252,6 +1359,8 @@ pub fn extract_archive(
     dest: String,
     budget: Option<u64>,
 ) -> Result<ExtractOutcome, String> {
+    crate::files::require_inside_workspace(&path, false)?;
+    crate::files::require_inside_workspace(&dest, true)?;
     extract(Path::new(&path), Path::new(&dest), budget)
 }
 
