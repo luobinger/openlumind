@@ -1,8 +1,8 @@
 # 路线 B2 · Wave 3 三轨合入 Final
 
-日期：2026-12-11。A/B/C 三轨在本隔离 worktree 按序合入，共享构建与离线门禁正式接线，六门禁与跨轨专项全部实跑。仅本地提交，未 push、未合入 `dev`/`main`、未覆盖安装。
+日期：2026-12-11。A/B/C 三轨在本隔离 worktree 按序合入，共享构建与离线门禁正式接线，六门禁与跨轨专项全部实跑。worktree 阶段仅本地提交；随后经用户当轮授权，总集成 `d556087` 已在主仓库 `dev` 快进合入并完成覆盖安装与真机冒烟（见文末「覆盖安装与真机冒烟」）。未 push、未改动 `main`。
 
-已装应用 SHA256 维持状态源真实值：`dec3f425bbca8a4d271508611d3e029fce4cfbb0f011e2a4739c880fb2d8cd09`。本轮未重新读取或替换 `~/Applications/OpenLumind.app`；源码继续领先已装包。
+已装应用已由 `dec3f425bbca8a4d271508611d3e029fce4cfbb0f011e2a4739c880fb2d8cd09` 更新为 `2b4e59e4740e46d8386bcc279ca8a2cd6ae68969fa3279086dbbbb2d2a829f0f`（`2b4e59e4…`）；源码与已装包对齐。
 
 ## 基线、来源与合入
 
@@ -71,5 +71,15 @@ SSOT、活跃文档 0 断链、Frontmatter、仓库卫生与网关协议检查�
 
 - WKWebView 真窗口连续性（会话 scope 在前台/后台切换、真实扩展宿主与真窗口断连恢复）未做；Rust 单测与 mock 宿主不能替代。
 - 真实 Keychain/Linux/Windows 运行态、桌面真窗口五事件 E2E、真实公网模型/代理整链路、服务端全量均未验证；服务端计数沿用历史值。
-- 未构建安装包、未覆盖安装；仅在指定 worktree 本地提交，未 push、未合回 `dev`/`main`。
-- 未修改主仓库 `/Users/luobinger/projects/10.openlumind`，未触碰 `~/.lumind`、`~/.mrdayone/` 与用户 Chrome profile。
+- worktree 阶段未构建安装包；随后主仓库已完成覆盖安装与真机冒烟（见文末），全程未 push。
+- worktree 阶段未修改主仓库；主仓库操作见文末。
+
+## 覆盖安装与真机冒烟（2026-12-11，主仓库 `dev`）
+
+- 主仓库 `/Users/luobinger/projects/10.openlumind` 在 `dev` 执行 `git merge --ff-only d556087`，HEAD 快进至 `d556087436d8566eae5b9b9ca007693cbb43b2cf`；未跟踪的 `generated/` 等本地目录保留未动。
+- 清理旧应用进程后，`install_app.sh build`、`install`、`verify` 均 exit 0；签名 `Lumind Local Signing`，bundle id `ai.openlumind`。
+- 已装 `lumind-ide` SHA256：`2b4e59e4740e46d8386bcc279ca8a2cd6ae68969fa3279086dbbbb2d2a829f0f`；回滚点 `OpenLumind.app.bak-20261211-214531`（内容为上一包 `dec3f425…`）。
+- 随包资源校验：1567 文件 / 93 技能 / 88 工具 / 2046 知识块；resource version `1a3eba26…`；浏览器扩展注册与 stdio 协议 3/3 通过。
+- 真机 `/health`：`status: ok`、`managed: true`、`runtime_protocol: 1`、`tools: 88`、`knowledge_chunks: 2046`；`/api/custom-models` 无 token 返回 HTTP 401 `local_runtime_unauthorized`；`custom-models.json` SHA256 与安装前一致（4 条，active 正常）。
+- `bash product/recon/run_offline.sh` 复验全绿。
+- 未 `git push`、未改 `main`；未触碰 `~/.lumind`、`~/.mrdayone/` 与用户 Chrome profile。
