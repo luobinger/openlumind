@@ -756,6 +756,24 @@ def _response_text(content):
     return "".join(chunks)
 
 
+_RESPONSES_UNSUPPORTED_MARKERS = ("unsupported", "not supported", "unknown endpoint", "not implemented")
+
+
+def _responses_unsupported(status: int, content: bytes) -> bool:
+    """上游是否明确表示「没有 Responses 端点」。
+
+    0.14.32 的 OpenAI 兼容模型默认 Responses-first，但中转站对未知路径的拒绝方式
+    并不统一：一部分回 404/405/501（直接回退即可），另一部分回 400/422 并在正文里
+    写 unknown endpoint / not supported。只认状态码会让后一类永远退不回 chat，
+    用户看到的就是整轮失败。判据对齐 Rust ai.rs post_negotiated：正文必须同时出现
+    responses 与一个明确的不支持标记，避免把真正的参数 400 误判成端点缺失。
+    """
+    if status not in (400, 422):
+        return False
+    text = (content or b"")[:65536].decode("utf-8", "replace").lower()
+    return "responses" in text and any(marker in text for marker in _RESPONSES_UNSUPPORTED_MARKERS)
+
+
 async def _guarded_send(client, request, *, stream=False):
     for attempt in range(2):
         response = await client.send(request, stream=True)
@@ -834,7 +852,7 @@ async def chat(request: Request):
     if not stream:
         try:
             r = await _guarded_send(client, req)
-            if responses_first and r.status_code in (404, 405, 501):
+            if responses_first and (r.status_code in (404, 405, 501) or _responses_unsupported(r.status_code, r.content)):
                 wire = P.OPENAI
                 req = client.build_request("POST", P.endpoint_url(wire, base), json=original_body, headers=auth)
                 r = await _guarded_send(client, req)
@@ -851,7 +869,7 @@ async def chat(request: Request):
         return Response(content=r.content, status_code=r.status_code, media_type=r.headers.get("content-type"))
     try:
         r = await _guarded_send(client, req, stream=True)
-        if responses_first and r.status_code in (404, 405, 501):
+        if responses_first and (r.status_code in (404, 405, 501) or _responses_unsupported(r.status_code, r.content)):
             wire = P.OPENAI
             req = client.build_request("POST", P.endpoint_url(wire, base), json=original_body, headers=auth)
             r = await _guarded_send(client, req, stream=True)
@@ -926,8 +944,12 @@ async def responses(request: Request):
     if runtime.MANAGED:
         wire, base, key, model, proxy = _resolve_route_full(str(body.get("model") or ""), h)
         body["model"] = model
-        expected = P.XAI if request.url.path.endswith("/responses") else P.ANTHROPIC
-        if wire != expected:
+        # 0.14.32 起 OpenAI 兼容模型（protocol=openai）默认 Responses-first，客户端
+        # 会先打 /v1/responses；上游没有该端点时再由客户端退回 /v1/chat/completions。
+        # openai 与 xai_responses 都接受 Responses 形状，只有 anthropic 的请求该走
+        # /v1/messages —— 它出现在这里才是真正的协议错位。旧校验只放行 XAI，
+        # 把所有 openai 模型的第一跳直接 400，而 400 不触发客户端回退。
+        if wire not in (P.XAI, P.OPENAI):
             raise HTTPException(400, "请求协议与模型配置不一致，请检查模型协议设置")
     else:
         base, key = _upstream(h)
@@ -937,6 +959,8 @@ async def responses(request: Request):
             raise HTTPException(400, str(e)) from None
     _require_key_or_local(base, key, str(body.get("model") or ""))
     client = _make_upstream_client(base, proxy=proxy, timeout=_UPSTREAM_TIMEOUT)
+    # 两种 wire 的请求体都已是 Responses 形状：OPENAI 兼容上游同样走 /responses，
+    # 端点缺失时 _relay_native 原样透传 404/405/501，客户端据此回退 chat。
     req = client.build_request("POST", P.endpoint_url(P.XAI, base), json=body,
         headers=_build_upstream_headers(P.XAI, key))
     return await _relay_native(client, req, bool(body.get("stream")))
