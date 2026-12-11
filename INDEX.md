@@ -26,7 +26,7 @@
 
 - **产品基线**：**v1.2.0**（基于完整对齐的技术架构并合入调研前置行为双层驱动与主线程连搜隔离硬护栏，当前源码已完成路线 B1：`mdo 0.14.32` 前端基线换代与 Tier-1 IPC 收口；二进制 `lumind-ide`，bundle id `ai.openlumind`）；实时已装包 SHA、回滚点、测试通过数与源码差集统一以单一事实源 [`design/status/current.json`](design/status/current.json) 与 [`design/status/HANDOFF.md`](design/status/HANDOFF.md) 为准。
 - **最新里程碑**：
-  - [路线 B · Phase B1：0.14.32 前端基线换代与 Tier-1 IPC 收口](design/status/session_log_2026-12-11_路线B1_0.14.32前端基线换代.md)（纯净 `0.14.32` 基线冻结、15 个前端补丁全重锚、`Info.plist` 修复与 15 条 Tier-1 IPC 实现，全量 6 道门禁 0 失败）。
+  - [路线 B · Phase B1：0.14.32 前端基线换代与 Tier-1 IPC 收口](design/archive/sessions/session_log_2026-12-11_路线B1_0.14.32前端基线换代.md)（纯净 `0.14.32` 基线冻结、15 个前端补丁全重锚、`Info.plist` 修复与 15 条 Tier-1 IPC 实现，全量 6 道门禁 0 失败）。
   - [提示词工单补齐、工具补齐与覆盖安装](design/archive/sessions/session_log_2026-12-07_提示词补齐与旧文件归档.md)（`rule_leverage`、纠错纪律、5 个旧提示词归档，并与审计修复、`test_flow` / `workflow` 一起覆盖安装）。
   - [安全审计第一批六项高优先级缺陷修复](design/archive/sessions/session_log_2026-12-07_安全审计第一批六项缺陷修复.md)（只读路径拦截敏感 HOME 子目录、网关拒绝公网明文 HTTP、内置浏览器 URL 校验 fail-closed、会话加密禁明文回落、PTY 沙箱状态透传与告警、旧密钥迁移清理明文 `.bak`）。
   - 历史里程碑（含 [2026-12-07 核心安全门禁与沙箱整改闭环](design/archive/sessions/session_log_2026-12-07_核心安全门禁与沙箱整改闭环.md)、[2026-12-06 自定义模型上下文/价格与提示词/技能注入三项闭环](design/archive/sessions/session_log_2026-12-06_自定义模型上下文与提示词技能注入修复.md)、[2026-12-06 兼容桩补实与 87 工具收敛](design/archive/sessions/session_log_2026-12-06_兼容桩补实与87工具收敛覆盖安装.md)、[2026-12-06 内置可选 REA 逆向取证模块落地与合入 dev](design/archive/sessions/session_log_2026-12-06_内置可选REA逆向取证模块落地与合入dev.md)、[2026-12-06 调研前置行为双层驱动与主线程连搜硬护栏](design/archive/sessions/session_log_2026-12-06_调研前置行为与主线程连搜硬护栏.md)、[2026-12-05 SSRF/DocAgent 与内置浏览器闭环](design/archive/sessions/session_log_2026-12-05_交接清单SSRF与DocAgent补齐.md)）已统一归档至 [design/archive/sessions/](design/archive/README.md)。

@@ -49,6 +49,20 @@ class HealthTests(unittest.TestCase):
         self.assertFalse(health.relay_prompt_pollution('Example:\n```text\nYou are running in a remote sandbox\n```'))
         self.assertEqual(brain._neutralize_fake_system_tags(text), text)
 
+    def test_rust_redaction_markers_survive_gateway_integrity_buffer(self):
+        async def drive():
+            content = b'data: {"choices":[{"delta":{"content":"[REDACTED_TE"}}]}\n\ndata: {"choices":[{"delta":{"content":"RM#1] [REDACTED_PII#2]"}}]}\n\ndata: [DONE]\n\n'
+            requests = []
+            def upstream(request):
+                requests.append(request)
+                return httpx.Response(200, content=content, headers={'content-type': 'text/event-stream'})
+            async with httpx.AsyncClient(transport=httpx.MockTransport(upstream)) as client:
+                response = await gateway._guarded_send(client, client.build_request('POST', 'https://fixture.test/v1/chat/completions'), stream=True)
+            self.assertEqual(response.content, content)
+            self.assertEqual(gateway._response_text(response.content), '[REDACTED_TERM#1] [REDACTED_PII#2]')
+            self.assertEqual(len(requests), 1)
+        asyncio.run(drive())
+
     def test_advisor_trigger_switch_subagent_and_task_reset(self):
         body = {'messages': history()}
         self.assertTrue(brain.advisor_needed(body, {}))

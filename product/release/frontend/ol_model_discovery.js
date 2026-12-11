@@ -171,6 +171,18 @@ function publishGroupRatios(payload) {
 }
 
 export async function discoverLocalModels(runtime, fetchImpl = fetch) {
+  const tauri = globalThis.__TAURI_INTERNALS__ || globalThis.__TAURI__?.core || globalThis.__TAURI__;
+  const invoke = tauri?.invoke || globalThis.__TAURI_INVOKE__;
+  if (typeof invoke === 'function') {
+    const models = await invoke('local_models_discover');
+    return models.map(model => ({
+      id: `custom:local-${new URL(model.baseUrl).port}-${model.id}`,
+      name: model.id,
+      group: `${model.service} :${new URL(model.baseUrl).port}`,
+      baseUrl: model.baseUrl,
+      protocol: 'openai',
+    }));
+  }
   const response = await fetchImpl(new URL('/api/custom-models/discover-local', runtime.baseUrl), {
     redirect: 'error', headers: { Authorization: `Bearer ${runtime.token}`, 'x-openlumind-token': runtime.token },
   });

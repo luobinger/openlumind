@@ -13,6 +13,28 @@ test('D1 frontend discovery uses the authenticated local gateway without login o
   assert.equal(seen[0].init.redirect, 'error'); assert.deepEqual(localModelPorts, [11434, 1234, 8000, 8080, 1337]);
 });
 
+test('D1 desktop discovery reaches Rust and maps results into selectable models', async () => {
+  const previous = globalThis.__TAURI_INTERNALS__;
+  const commands = [];
+  globalThis.__TAURI_INTERNALS__ = { invoke: async command => {
+    commands.push(command);
+    return [{ id: 'qwen-local', service: 'Ollama', baseUrl: 'http://127.0.0.1:11434/v1' }];
+  } };
+  try {
+    const items = await discoverLocalModels(undefined, () => assert.fail('desktop discovery used HTTP'));
+    assert.deepEqual(commands, ['local_models_discover']);
+    assert.deepEqual(items, [{ id: 'custom:local-11434-qwen-local', name: 'qwen-local',
+      group: 'Ollama :11434', baseUrl: 'http://127.0.0.1:11434/v1', protocol: 'openai' }]);
+    globalThis.__TAURI_INTERNALS__.invoke = async () => [];
+    assert.deepEqual(await discoverLocalModels(), []);
+    globalThis.__TAURI_INTERNALS__.invoke = async () => { throw new Error('IPC unavailable'); };
+    await assert.rejects(discoverLocalModels(undefined, () => assert.fail('IPC failure was hidden')), /IPC unavailable/);
+  } finally {
+    if (previous === undefined) delete globalThis.__TAURI_INTERNALS__;
+    else globalThis.__TAURI_INTERNALS__ = previous;
+  }
+});
+
 test('D3 sub2api group multipliers retain finite positive values', () => {
   assert.deepEqual(extractGroupRatios({ groups: [{ name: 'standard', rate_multiplier: 1.25 }, { name: 'invalid', ratio: -1 }] }), [{ name: 'standard', ratio: 1.25 }]);
   assert.deepEqual(extractGroupRatios({ data: { groups: { discount: 0.8 } } }), [{ name: 'discount', ratio: 0.8 }]);
