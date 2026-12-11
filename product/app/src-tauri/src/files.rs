@@ -266,6 +266,7 @@ fn sync_parent_directory(path: &Path) {
 /// makes the final rename atomic on the target filesystem, so an interrupted or
 /// failed write cannot leave the original file truncated or partially written.
 fn atomic_write_text(path: &Path, content: &str) -> Result<(), String> {
+    crate::codebase_health::reject_omitted_write(path, content)?;
     let original_permissions = std::fs::metadata(path)
         .ok()
         .filter(|metadata| metadata.is_file())
@@ -291,6 +292,7 @@ fn atomic_write_text(path: &Path, content: &str) -> Result<(), String> {
 /// staged inode appears at `path`, or an independently-created target wins and
 /// remains untouched.
 fn atomic_create_text(path: &Path, content: &str) -> Result<(), String> {
+    crate::codebase_health::reject_omitted_write(path, content)?;
     let temporary_path = stage_text_file(path, content, None)?;
     if let Err(error) = std::fs::hard_link(&temporary_path, path) {
         let _ = std::fs::remove_file(&temporary_path);
@@ -2296,6 +2298,9 @@ pub fn write_file_bytes(path: String, base64: String) -> Result<(), String> {
 pub(crate) fn write_workspace_bytes(path: &str, bytes: &[u8]) -> Result<PathBuf, String> {
     let _guard = FILE_MUTATION_LOCK.lock().map_err(|e| e.to_string())?;
     let resolved = require_inside_workspace(path, true)?;
+    if let Ok(content) = std::str::from_utf8(bytes) {
+        crate::codebase_health::reject_omitted_write(&resolved, content)?;
+    }
     if let Some(parent) = resolved.parent() {
         std::fs::create_dir_all(parent).map_err(|e| format!("建不了目录 {}: {e}", parent.display()))?;
     }
@@ -2334,6 +2339,25 @@ pub fn write_text_file(path: String, content: String) -> Result<(), String> {
     let _guard = FILE_MUTATION_LOCK.lock().map_err(|e| e.to_string())?;
     let resolved = require_inside_workspace(&path, true)?;
     atomic_write_text(&resolved, &content)
+}
+
+#[tauri::command(async)]
+pub fn write_text_file_diagnosed(
+    path: String,
+    expected_content: Option<String>,
+    content: String,
+    flags: Option<crate::codebase_health::WriteFlags>,
+) -> Result<serde_json::Value, String> {
+    let resolved = require_inside_workspace(&path, true)?;
+    let root = workspace_root_for(&resolved).ok_or("no registered project for write diagnostics")?;
+    let mut report = crate::codebase_health::write_diagnostics(&root, &resolved, &content, &flags.unwrap_or_default());
+    if report["blocked"] == true {
+        report["written"] = serde_json::json!(false);
+        return Ok(report);
+    }
+    write_text_file_if_unchanged(path, expected_content, content)?;
+    report["written"] = serde_json::json!(true);
+    Ok(report)
 }
 
 /// Write only if the file still has the exact version the caller read. `None`

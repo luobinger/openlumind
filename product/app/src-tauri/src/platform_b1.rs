@@ -259,7 +259,7 @@ pub fn self_integrity_status() -> Result<Value, String> {
 fn should_skip_scan_dir(name: &str) -> bool {
     matches!(
         name,
-        ".git" | "node_modules" | "target" | "dist" | ".venv" | "venv" | "__pycache__" | ".next"
+        ".git" | "node_modules" | "target" | "dist" | ".venv" | "venv" | "__pycache__" | ".next" | "build" | "out" | "vendor" | "coverage" | ".cache"
     )
 }
 
@@ -339,15 +339,18 @@ pub fn codebase_health_scan(
     let mut files: Vec<String> = Vec::new();
     let mut stack = vec![scan_root.clone()];
     let mut dir_counts: BTreeMap<String, usize> = BTreeMap::new();
+    let mut scanned_entries = 0usize;
 
     while let Some(dir) = stack.pop() {
-        if files.len() >= MAX_SCAN_FILES {
+        if files.len() >= MAX_SCAN_FILES || scanned_entries >= 20_000 {
             break;
         }
         let Ok(rd) = std::fs::read_dir(&dir) else {
             continue;
         };
         for entry in rd.flatten() {
+            scanned_entries += 1;
+            if scanned_entries > 20_000 { break; }
             let Ok(ft) = entry.file_type() else {
                 continue;
             };
@@ -394,6 +397,7 @@ pub fn codebase_health_scan(
     let mut total_lines: usize = 0;
     let mut total_edges: usize = 0;
     let mut oversized: Vec<(usize, String)> = Vec::new();
+    let mut dependency_diagnostics = Vec::new();
 
     for rel in &files {
         let full = root_canonical.join(rel);
@@ -407,6 +411,9 @@ pub fn codebase_health_scan(
             continue;
         };
         let lines = text.lines().count();
+        if dependency_diagnostics.len() < 200 {
+            dependency_diagnostics.extend(crate::codebase_health::import_diagnostics(&root_canonical, &full, &text).into_iter().take(200 - dependency_diagnostics.len()));
+        }
         line_counts.insert(rel.clone(), lines);
         total_lines += lines;
         if lines > 500 {
@@ -514,6 +521,7 @@ pub fn codebase_health_scan(
         "circular_dependencies": cycles_out,
         "coupling_knots": knots_out,
         "orphan_modules": orphans_out,
+        "dependency_diagnostics": dependency_diagnostics,
     }))
 }
 
