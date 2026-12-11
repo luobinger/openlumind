@@ -9,13 +9,13 @@
 # Exit code: 0 the port answers (the last line is the attach call to make); 2 no such app, or not built on a web engine;
 # 3 it is running and -Restart was not given (nothing was touched); 4 it opened but no debugging port answered (the app
 # turns it off); 5 it did not quit (a dialog, unsaved work, or it went to the tray: ask the user to quit it); 1 other.
-# Never force-quits. Runs on Windows PowerShell 5.1 and PowerShell 7. MRDAY_RELAUNCH_WAIT (seconds for each wait) exists
+# Never force-quits. Runs on Windows PowerShell 5.1 and PowerShell 7. OPENLUMIND_RELAUNCH_WAIT (seconds for each wait) exists
 # only for the tests.
 param([Parameter(Mandatory = $true, Position = 0)][string]$App, [switch]$Restart, [switch]$Restore, [switch]$Quit)
 $ErrorActionPreference = 'Stop'
 $quitTries = 40   # 20 s for the app to quit
 $portTries = 80   # 40 s for the port to answer
-if ($env:MRDAY_RELAUNCH_WAIT) { $quitTries = 2 * [int]$env:MRDAY_RELAUNCH_WAIT; $portTries = $quitTries }
+if ($env:OPENLUMIND_RELAUNCH_WAIT) { $quitTries = 2 * [int]$env:OPENLUMIND_RELAUNCH_WAIT; $portTries = $quitTries }
 
 # --- which app -----------------------------------------------------------------------------------------------------
 $exe = $null

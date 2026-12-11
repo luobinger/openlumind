@@ -40,6 +40,7 @@ globalThis.chrome = {
     onMessage: { addListener: (fn) => { globalThis.__statusListener = fn; } },
     onStartup: { addListener: () => {} },
     onInstalled: { addListener: () => {} },
+    onUpdateAvailable: { addListener: () => {} },
     lastError: null,
   },
   tabs: {
@@ -94,7 +95,7 @@ vm.runInThisContext(source.toString("utf8"), { filename: "background.js" });
 const tick = (ms = 5) => new Promise((r) => _st(r, ms));
 async function sendReq(op, args) {
   const id = Math.floor(Math.random() * 1e9);
-  deliver({ t: "req", id, op, args: args || {} });
+  deliver({ t: "req", id, op, args: { on: 71, ...args } });
   for (let i = 0; i < 200; i++) {
     const r = sent.find((m) => m.t === "res" && m.id === id);
     if (r) return r;
@@ -119,8 +120,9 @@ function check(name, cond, extra) {
   await tick(5);
 
   // tabs.list
+  await sendReq("scope.open");
   let r = await sendReq("tabs.list");
-  check("tabs.list ok", r.ok && Array.isArray(r.result.tabs) && r.result.tabs.length >= 1, r);
+  check("tabs.list ok", r.ok && Array.isArray(r.result.tabs) && r.result.tabs.length === 0, r);
   check("tabs.list focusedWindowId", r.result.focusedWindowId === 10, r.result);
 
   // tabs.create -> grouped under the tested product's title
@@ -162,10 +164,10 @@ function check(name, cond, extra) {
   check("foreign tab NOT reported (privacy)", evForeign.length === 0, sent.slice(before2));
 
   // tabs.get / adopt / activate
-  r = await sendReq("tabs.get", { tabId: 1 });
-  check("tabs.get ok", r.ok && r.result.id === 1, r);
   r = await sendReq("tabs.adopt", { tabId: 1 });
   check("tabs.adopt ok", r.ok && r.result.id === 1, r);
+  r = await sendReq("tabs.get", { tabId: 1 });
+  check("tabs.get ok", r.ok && r.result.id === 1, r);
   r = await sendReq("tabs.activate", { tabId: 1 });
   check("tabs.activate ok", r.ok && r.result.active === true, r);
 

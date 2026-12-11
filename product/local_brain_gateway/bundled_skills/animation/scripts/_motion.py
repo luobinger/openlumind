@@ -501,12 +501,22 @@ ADVICE = ("动得太少的镜头怎么补（三样里至少两样，视频模型
           "（云、水、草、雨雪、粒子、光影）。改完重新量，看这几个数到了没有。")
 
 
-def problem(r):
+def problem(r, style="cinematic"):
     """None when the shot has two or more kinds of motion (or is too short to judge); otherwise which kinds are missing,
-    each with its number and the line it has to reach."""
+    each with its number and the line it has to reach.
+
+    `style="product"` is for clean Apple/Linear-grade 3D UI & typography product films where sleek negative space is
+    deliberate rather than a frozen painting: a deliberate camera push/pan paired with focal UI interaction (`moving >= 3%`
+    or cursor/element travel `speed >= 0.8`), or crisp kinetic typography + UI state change (`moving >= 8%` and `speed >= 1.2`),
+    passes without forcing fake leaves or snow over a clean product interface."""
     have = r["kinds"]
     if len(have) >= 2 or r["to"] - r["from"] < JUDGED:
         return None
+    if style == "product":
+        if "camera" in have and (r["moving"] >= 3 or r["speed"] >= 0.8 or abs(r["zoom"]) >= 1.2):
+            return None
+        if r["moving"] >= 8 and (r["speed"] >= 1.2 or r["pan"] >= 0.25 or abs(r["zoom"]) >= 0.35):
+            return None
     lacking = []
     if "camera" not in have:
         lacking.append(f"镜头不动（平移、推拉都不到每秒 {CAMERA_MOVES}%）")

@@ -276,6 +276,14 @@ pub struct AiConfig {
     pub ide_run_id: Option<String>,
     /// 会话级亲和键，见发头处的注释。
     pub ide_session_id: Option<String>,
+    #[serde(default)]
+    pub ide_project_root: Option<String>,
+    #[serde(default)]
+    pub ide_task_origin: Option<String>,
+    #[serde(default)]
+    pub ide_feature_flags: Option<serde_json::Value>,
+    #[serde(default)]
+    pub ide_context_events: Option<String>,
     /// 会话开场那句用户请求，base64(UTF-8)。网关压缩时用它当「原始目标」，
     /// 而不是从已被截断的请求体里现算（那样第二个压缩轮起就指着一句半路的话）。
     pub ide_session_goal: Option<String>,
@@ -1156,6 +1164,31 @@ fn chat_completions_url(base_url: &str) -> Result<String, String> {
 /// returned untouched so the request is byte-for-byte identical to before.
 fn with_ide_headers(rb: reqwest::RequestBuilder, config: &AiConfig) -> reqwest::RequestBuilder {
     let mut rb = rb;
+    if crate::local_brain::is_local(&config.base_url) {
+        if let Some(root) = config.ide_project_root.as_deref().filter(|root| {
+            root.len() <= 8192 && std::path::Path::new(root).is_absolute() && !root.chars().any(char::is_control)
+        }) {
+            let encoded: String = url::form_urlencoded::byte_serialize(root.as_bytes()).collect::<String>().replace('+', "%20");
+            rb = rb.header("x-ide-project-root", encoded);
+        }
+        if let Some(origin) = config.ide_task_origin.as_deref().filter(|origin| {
+            matches!(*origin, "interactive" | "schedule" | "scheduled" | "routine" | "unattended" | "automation" | "autonomy")
+        }) {
+            rb = rb.header("x-ide-task-origin", origin);
+        }
+        if let Some(values) = config.ide_feature_flags.as_ref().and_then(serde_json::Value::as_object) {
+            let mut flags = serde_json::Map::new();
+            for name in ["productDocs", "autoMemoryExtraction", "autoSkillCrystallize", "commercialWriteNote", "fileBloatNote", "boundaryCaseNote"] {
+                if let Some(value) = values.get(name).filter(|value| value.is_boolean()) {
+                    flags.insert(name.into(), value.clone());
+                }
+            }
+            rb = rb.header("x-ide-feature-flags", serde_json::Value::Object(flags).to_string());
+        }
+        if config.ide_context_events.as_deref() == Some("host-v1") {
+            rb = rb.header("x-ide-context-events", "host-v1");
+        }
+    }
     // 仅在目标为本机网关时透传 x-openlumind-model-id，绝不泄漏给外部上游。
     // 优先使用 openlumind_model_id（自网关条目为保持 L0 判定摘除 customModelId 后仍保留），其次回退 custom_model_id。
     if is_our_gateway(&config.base_url) {
@@ -1915,6 +1948,30 @@ mod ide_header_tests {
     use super::*;
     use std::io::{Read, Write};
 
+    #[test]
+    fn wave3_host_metadata_is_local_only_and_flags_are_boolean_allowlisted() {
+        let mut cfg = config();
+        cfg.ide_project_root = Some("/tmp/中文 项目/root".into());
+        cfg.ide_task_origin = Some("scheduled".into());
+        cfg.ide_context_events = Some("host-v1".into());
+        cfg.ide_feature_flags = Some(serde_json::json!({"productDocs": false, "autoSkillCrystallize": true, "apiKey": "private-fixture", "fileBloatNote": "true"}));
+        cfg.base_url = "http://127.0.0.1:8787/v1".into();
+        let request = with_ide_headers(reqwest::Client::new().post(&cfg.base_url), &cfg).build().unwrap();
+        let headers = request.headers();
+        assert_eq!(headers["x-ide-project-root"], "%2Ftmp%2F%E4%B8%AD%E6%96%87%20%E9%A1%B9%E7%9B%AE%2Froot");
+        assert_eq!(headers["x-ide-task-origin"], "scheduled");
+        assert_eq!(headers["x-ide-context-events"], "host-v1");
+        let flags: serde_json::Value = serde_json::from_str(headers["x-ide-feature-flags"].to_str().unwrap()).unwrap();
+        assert_eq!(flags, serde_json::json!({"productDocs": false, "autoSkillCrystallize": true}));
+        for base in ["https://api.openai.com/v1", "https://mrday.one/v1", "http://localhost:8787/v1", "http://127.0.0.1:8788/v1"] {
+            cfg.base_url = base.into();
+            let external = with_ide_headers(reqwest::Client::new().post(base), &cfg).build().unwrap();
+            for name in ["x-ide-project-root", "x-ide-task-origin", "x-ide-feature-flags", "x-ide-context-events"] {
+                assert!(!external.headers().contains_key(name), "host metadata leaked to {base}");
+            }
+        }
+    }
+
     fn config() -> AiConfig {
         AiConfig {
             base_url: "https://example.invalid/v1".into(),
@@ -1937,6 +1994,10 @@ mod ide_header_tests {
             // 上一次给 AiConfig 加字段时没跟上，HEAD 的 lib test 整个编不过。
             ide_context_window: None,
             ide_session_id: None,
+            ide_project_root: None,
+            ide_task_origin: None,
+            ide_feature_flags: None,
+            ide_context_events: None,
             ide_session_goal: None,
             reasoning_effort: None,
             thinking_budget: None,
@@ -2415,6 +2476,10 @@ mod stream_timeout_tests {
             // 上一次给 AiConfig 加字段时没跟上，HEAD 的 lib test 整个编不过。
             ide_context_window: None,
             ide_session_id: None,
+            ide_project_root: None,
+            ide_task_origin: None,
+            ide_feature_flags: None,
+            ide_context_events: None,
             ide_session_goal: None,
             reasoning_effort: reasoning_effort.map(str::to_string),
             thinking_budget,

@@ -76,6 +76,10 @@
   }
   function authHeaders(headers, isLocal) {
     var h = new Headers(headers || {});
+    if (isLocal && window.__OPENLUMIND_CONTEXT_HEADERS__) {
+      var metadata = window.__OPENLUMIND_CONTEXT_HEADERS__(h.get('x-ide-session-id'));
+      Object.keys(metadata || {}).forEach(function (key) { h.set(key, metadata[key]); });
+    }
     if (isLocal && managed) h.set('x-openlumind-token', TOKEN);
     if (!isLocal && managed) {
       h.delete('x-openlumind-token');
@@ -85,6 +89,7 @@
       });
       drop.forEach(function (k) { h.delete(k); });
     }
+    if (!isLocal) ['x-ide-project-root', 'x-ide-project-name', 'x-ide-task-origin', 'x-ide-feature-flags', 'x-ide-context-events'].forEach(function (key) { h.delete(key); });
     return h;
   }
   try { localStorage.setItem('michael_api', LOCAL); } catch (e) {}
@@ -149,6 +154,27 @@
 
   var nativeFetch = window.fetch;
 
+  window.__OPENLUMIND_SKILL_ALLOWED__ = function (name) {
+    if (!/^(?:rea-reverse-engineering|reverse-engineering|cyber-defense)$/i.test(String(name || ''))) return Promise.resolve(true);
+    var invoke = window.__TAURI_INTERNALS__ && window.__TAURI_INTERNALS__.invoke;
+    if (typeof invoke !== 'function') return Promise.resolve(false);
+    return Promise.resolve(invoke('rea_module_state')).then(function (state) { return !!state && state.enabled === true; }, function () { return false; });
+  };
+
+  if (nativeFetch) {
+    window.__OPENLUMIND_CONTEXT_REQUEST__ = function (path, body, metadata) {
+      if (path !== '/api/ide/context-event' && path !== '/api/ide/product-context') return Promise.reject(new Error('未知宿主上下文接口'));
+      var headers = { 'content-type': 'application/json' };
+      ['x-ide-project-root', 'x-ide-session-id', 'x-ide-task-origin', 'x-ide-feature-flags', 'x-ide-context-events'].forEach(function (key) {
+        if (metadata && typeof metadata[key] === 'string') headers[key] = metadata[key];
+      });
+      return nativeFetch(LOCAL + path, { method: 'POST', cache: 'no-store', redirect: 'error', headers: authHeaders(headers, true), body: JSON.stringify(body) }).then(function (response) {
+        if (!response.ok) throw new Error('宿主上下文请求失败 HTTP ' + response.status);
+        return response.json();
+      });
+    };
+  }
+
   // read_skill 的内置技能正文回退。清单由网关生成，89 条内置技能的正文封在
   // PyInstaller 包里；客户端只扫 ~/.openlumind/skills。主 bundle 在本地 miss 后会调
   // 这个钩子问网关要一次。用 nativeFetch，避免再走下面那层 fetch 包装造成递归。
@@ -178,6 +204,7 @@
       if (target !== url) input = typeof input === 'string' || input instanceof URL ? target : new Request(target, input);
       url = target;
       var isLocal = local(url);
+      if (isLocal && parsed(url).pathname === '/api/ide/context-event') return Promise.reject(new Error('宿主事件不可通过通用 fetch 发送'));
       if (managed) {
         init = Object.assign({}, init || {});
         init.headers = authHeaders(init.headers || (input && input.headers), isLocal);
@@ -369,6 +396,13 @@
       return function (cmd, args) {
         var fallback;
         var config = args && args.config;
+        if (config && !local(rewrite(config.baseUrl || '')) &&
+            ['ideProjectRoot', 'ideTaskOrigin', 'ideFeatureFlags', 'ideContextEvents'].some(function (key) { return Object.prototype.hasOwnProperty.call(config, key); })) {
+          var publicConfig = Object.assign({}, config);
+          ['ideProjectRoot', 'ideTaskOrigin', 'ideFeatureFlags', 'ideContextEvents'].forEach(function (key) { delete publicConfig[key]; });
+          args = Object.assign({}, args, { config: publicConfig });
+          config = publicConfig;
+        }
         if (managed && config && typeof config.baseUrl === 'string' &&
             (cmd === 'ai_chat' || cmd === 'ai_chat_with_tools' || cmd === 'ai_complete')) {
           var baseUrl = rewrite(config.baseUrl);
@@ -382,6 +416,7 @@
         if (cmd === 'http_request' && args && typeof args.url === 'string') {
           args = Object.assign({}, args, { url: rewrite(args.url) });
           var isLocal = local(args.url);
+          if (isLocal && parsed(args.url).pathname === '/api/ide/context-event') return Promise.reject(new Error('宿主事件不可通过通用 HTTP 工具发送'));
           if (managed) {
             var h = authHeaders(args.headers, isLocal), headers = {};
             h.forEach(function (value, key) { headers[key] = value; });

@@ -33,12 +33,15 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
+for _s in (sys.stdout, sys.stderr):
+    getattr(_s, "reconfigure", lambda **_: None)(encoding="utf-8", errors="replace")
+
 # Counts animation frames the page asks for, so the report can say whether JS drives the motion at all.
 COUNT_RAF = """
 (() => {
-  window.__mrdayRaf = 0;
+  window.__openlumindRaf = 0;
   const raf = window.requestAnimationFrame.bind(window);
-  window.requestAnimationFrame = (cb) => { window.__mrdayRaf++; return raf(cb); };
+  window.requestAnimationFrame = (cb) => { window.__openlumindRaf++; return raf(cb); };
 })();
 """
 
@@ -47,27 +50,27 @@ COUNT_RAF = """
 # drops out of document.getAnimations() and was simply left at its end (11-23: with 0.7 s between the click and the next
 # Playwright call -- a busy machine -- the 600 ms click transition was at 600px in all three frames, "0 ms" included).
 # A class / style change is caught in the same task, before anything can run out; hover, focus and page-load ones come
-# with their events. window.__mrdayAll() = the live ones plus the kept ones that finished (not cancelled ones) -- only
+# with their events. window.__openlumindAll() = the live ones plus the kept ones that finished (not cancelled ones) -- only
 # those the last --before step started (or, with no step, the load): one an earlier step started and that ended before
 # the last step (a menu the first click opened) stays at its end, as before.
 KEEP = """
 (() => {
-  const kept = window.__mrdayKept = new Set();
+  const kept = window.__openlumindKept = new Set();
   const keepAll = () => { for (const a of document.getAnimations()) kept.add(a); };
   new MutationObserver(keepAll).observe(document, { subtree: true, attributes: true });
   for (const type of ["transitionrun", "animationstart"]) document.addEventListener(type, keepAll, true);
   for (const type of ["DOMContentLoaded", "load"]) window.addEventListener(type, keepAll, true);
   const animate = Element.prototype.animate;
   Element.prototype.animate = function (...args) { const a = animate.apply(this, args); kept.add(a); return a; };
-  window.__mrdayAll = () => {
-    const live = document.getAnimations(), on = new Set(live), older = window.__mrdayOlder || new Set();
+  window.__openlumindAll = () => {
+    const live = document.getAnimations(), on = new Set(live), older = window.__openlumindOlder || new Set();
     return live.concat([...kept].filter((a) => !on.has(a) && !older.has(a) && a.playState === "finished"));
   };
 })();
 """
-PRE = "window.__mrdayPre = new Set(window.__mrdayAll ? window.__mrdayAll() : document.getAnimations())"
-# Right before the last --before step: everything started so far is "older" than it (see __mrdayAll).
-OLDER = "window.__mrdayKept && (window.__mrdayOlder = new Set([...document.getAnimations(), ...window.__mrdayKept]))"
+PRE = "window.__openlumindPre = new Set(window.__openlumindAll ? window.__openlumindAll() : document.getAnimations())"
+# Right before the last --before step: everything started so far is "older" than it (see __openlumindAll).
+OLDER = "window.__openlumindKept && (window.__openlumindOlder = new Set([...document.getAnimations(), ...window.__openlumindKept]))"
 
 # Where the tracked elements are right now (first match of each selector).
 TRACK = """
@@ -86,11 +89,11 @@ TRACK = """
 # and the ones running before it are as far as they got. Ones that appear later count from where they were first seen.
 SEEK = """
 ([t, fromLoad]) => {
-  const first = !window.__mrdaySeen;
-  const seen = window.__mrdaySeen || (window.__mrdaySeen = new Map());
+  const first = !window.__openlumindSeen;
+  const seen = window.__openlumindSeen || (window.__openlumindSeen = new Map());
   const out = { css: 0, transitions: 0, waapi: 0 };
-  for (const a of window.__mrdayAll ? window.__mrdayAll() : document.getAnimations()) {
-    const pre = window.__mrdayPre || new Set();
+  for (const a of window.__openlumindAll ? window.__openlumindAll() : document.getAnimations()) {
+    const pre = window.__openlumindPre || new Set();
     if (!seen.has(a)) seen.set(a, first ? { base: fromLoad || !pre.has(a) ? 0 : (a.currentTime || 0), at: 0 } : { base: 0, at: t });
     const s = seen.get(a);
     a.pause();
@@ -259,7 +262,7 @@ def main():
         target = page.locator(opts["selector"]).first if opts.get("selector") else page
         tracked = [x.strip() for x in opts.get("track", "").split(",") if x.strip()]
         shots, kinds, now, track = [], {"css": 0, "transitions": 0, "waapi": 0}, 0, []
-        raf_start = page.evaluate("window.__mrdayRaf || 0")
+        raf_start = page.evaluate("window.__openlumindRaf || 0")
         for t in sorted(times):
             if t > now:
                 page.clock.run_for(t - now)
@@ -269,7 +272,7 @@ def main():
             if tracked:
                 track.append({"ms": t, "elements": page.evaluate(TRACK, tracked)})
             shots.append(("%d ms" % t, target.screenshot()))
-        raf = page.evaluate("window.__mrdayRaf || 0") - raf_start
+        raf = page.evaluate("window.__openlumindRaf || 0") - raf_start
         cols = int(opts.get("cols") or (4 if len(shots) > 4 else len(shots)))
         sheet = browser.new_page(viewport={"width": 1600, "height": 900}, device_scale_factor=1)
         compose(sheet, shots, cols, out)

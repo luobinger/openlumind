@@ -5,6 +5,7 @@ mod accessibility;
 mod preview_bridge;
 mod permissions;
 mod platform_b1;
+mod codebase_health;
 mod archive;
 mod repos;
 mod stream_draft;
@@ -970,6 +971,8 @@ pub fn run() {
             platform_b1::crash_log_since,
             platform_b1::self_integrity_status,
             platform_b1::codebase_health_scan,
+            codebase_health::codebase_write_diagnostics,
+            files::write_text_file_diagnosed,
             platform_b1::setup_bundle_export,
             platform_b1::setup_bundle_import,
             platform_b1::office_addin_status,

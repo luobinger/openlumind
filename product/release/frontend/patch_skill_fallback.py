@@ -30,6 +30,11 @@ FALLBACK = ANCHOR + (
     "if(!_0x102a07&&window.__OPENLUMIND_READ_SKILL__)try{"
     "_0x102a07=await window.__OPENLUMIND_READ_SKILL__(_0x3eb34c);}catch{}"
 )
+GATE_ANCHOR = "if(_0x155607['type']===_0x1176cc(0x600e)){"
+GATE = GATE_ANCHOR + (
+    "if(!window.__OPENLUMIND_SKILL_ALLOWED__||!await window.__OPENLUMIND_SKILL_ALLOWED__(_0x155607.name))"
+    "return{type:'skill',ok:false,content:'[BLOCKED] REA state unavailable or disabled',failure:{attempted:false,code:'rea_disabled'}};"
+)
 MARKER = "window.__OPENLUMIND_READ_SKILL__"
 
 
@@ -47,7 +52,7 @@ def main() -> int:
 
     if check:
         if not any((MARKER in f.read_text(encoding="utf-8") and
-                    FALLBACK in f.read_text(encoding="utf-8")) for f in files):
+                    FALLBACK in f.read_text(encoding="utf-8") and GATE in f.read_text(encoding="utf-8")) for f in files):
             print("skill fallback missing (run prepare_dist.sh)", file=sys.stderr)
             return 1
         print("skill fallback present")
@@ -63,7 +68,7 @@ def main() -> int:
         return 1
     path = matching[0]
     text = path.read_text(encoding="utf-8")
-    if FALLBACK in text:
+    if FALLBACK in text and GATE in text:
         print(f"{path.name}: skill fallback already present")
         return 0
     count = text.count(ANCHOR)
@@ -74,7 +79,14 @@ def main() -> int:
             file=sys.stderr,
         )
         return 1
-    path.write_text(text.replace(ANCHOR, FALLBACK, 1), encoding="utf-8")
+    if FALLBACK not in text:
+        text = text.replace(ANCHOR, FALLBACK, 1)
+    if GATE not in text:
+        if text.count(GATE_ANCHOR) != 1:
+            print("REA local skill gate anchor missing or ambiguous", file=sys.stderr)
+            return 1
+        text = text.replace(GATE_ANCHOR, GATE, 1)
+    path.write_text(text, encoding="utf-8")
     print(f"{path.name}: skill fallback inserted")
     return 0
 

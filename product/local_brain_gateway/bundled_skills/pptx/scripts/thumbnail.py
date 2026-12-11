@@ -17,6 +17,7 @@ Examples:
 
 import argparse
 import posixpath
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -32,6 +33,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 THUMBNAIL_WIDTH = 300
 CONVERSION_DPI = 100
+PDFIUM_SCALE_FOR_DPI = CONVERSION_DPI / 72
 MAX_COLS = 6
 DEFAULT_COLS = 3
 JPEG_QUALITY = 95
@@ -100,7 +102,7 @@ def _is_hidden(zf: zipfile.ZipFile, part: str) -> bool:
     try:
         with zf.open(part) as f:
             for _, root in ElementTree.iterparse(f, events=("start",)):
-                return root.get("show") in ("0", "false")  
+                return root.get("show") in ("0", "false")
     except (KeyError, ElementTree.ParseError):
         return False
     return False
@@ -192,25 +194,48 @@ def convert_to_images(pptx_path: Path, temp_dir: Path) -> list[Path]:
         ["--headless", "--convert-to", "pdf", "--outdir", str(temp_dir), str(pptx_path)],
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
     )
     if result.returncode != 0 or not pdf_path.exists():
         detail = (result.stderr or result.stdout or "").strip()
         raise RuntimeError(f"PDF conversion failed: {detail}" if detail else "PDF conversion failed")
 
-    result = subprocess.run(
-        [
-            "pdftoppm",
-            "-jpeg",
-            "-r",
-            str(CONVERSION_DPI),
-            str(pdf_path),
-            str(temp_dir / "slide"),
-        ],
-        capture_output=True,
-        text=True,
-    )
-    if result.returncode != 0:
-        raise RuntimeError("Image conversion failed")
+    prefix = temp_dir / "slide"
+    if shutil.which("pdftoppm") is not None:
+        result = subprocess.run(
+            [
+                "pdftoppm",
+                "-jpeg",
+                "-r",
+                str(CONVERSION_DPI),
+                str(pdf_path),
+                str(prefix),
+            ],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+        if result.returncode != 0:
+            raise RuntimeError("Image conversion failed")
+    else:
+        import pypdfium2 as pdfium
+
+        doc = pdfium.PdfDocument(str(pdf_path))
+        try:
+            total_pages = len(doc)
+            width = len(str(total_pages))
+            for i in range(1, total_pages + 1):
+                page = doc[i - 1]
+                pil_img = page.render(scale=PDFIUM_SCALE_FOR_DPI).to_pil()
+                if pil_img.mode != "RGB":
+                    pil_img = pil_img.convert("RGB")
+                pil_img.save(f"{prefix}-{i:0{width}d}.jpg", "JPEG", quality=JPEG_QUALITY)
+        finally:
+            close_fn = getattr(doc, "close", None)
+            if callable(close_fn):
+                close_fn()
 
     return sorted(temp_dir.glob("slide-*.jpg"))
 

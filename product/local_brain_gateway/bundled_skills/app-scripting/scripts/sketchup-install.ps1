@@ -6,18 +6,18 @@
 #
 # Exit code is the answer, the same as sketchup-install.sh: 0 the bridge answers on 127.0.0.1:47621 now; 3 installed but
 # not answering yet (the last lines say what to do); 2 no SketchUp desktop app here; 1 something failed.
-# Runs on Windows PowerShell 5.1 and PowerShell 7. MRDAY_APPS_DIRS (semicolon-separated) and MRDAY_SKETCHUP_PORT exist
+# Runs on Windows PowerShell 5.1 and PowerShell 7. OPENLUMIND_APPS_DIRS (semicolon-separated) and OPENLUMIND_SKETCHUP_PORT exist
 # only for the tests.
 param([switch]$Launch)
 $ErrorActionPreference = 'Stop'
 $Bridge = Join-Path $PSScriptRoot '..\bridges\sketchup.rb'
-$Port = if ($env:MRDAY_SKETCHUP_PORT) { [int]$env:MRDAY_SKETCHUP_PORT } else { 47621 }
-$Auth = Join-Path (Join-Path $HOME '.mrdayone') 'app-bridges\auth-header'
+$Port = if ($env:OPENLUMIND_SKETCHUP_PORT) { [int]$env:OPENLUMIND_SKETCHUP_PORT } else { 47621 }
+$Auth = Join-Path (Join-Path $HOME '.openlumind') 'app-bridges\auth-header'
 
 if (-not (Test-Path -LiteralPath $Bridge)) { Write-Output "bridge file missing: $Bridge"; exit 1 }
 
 # SketchUp installs as C:\Program Files\SketchUp\SketchUp 20XX\SketchUp.exe; its Plugins folder is per user, under AppData.
-$roots = if ($env:MRDAY_APPS_DIRS) { $env:MRDAY_APPS_DIRS -split ';' } else { @((Join-Path $env:ProgramFiles 'SketchUp')) }
+$roots = if ($env:OPENLUMIND_APPS_DIRS) { $env:OPENLUMIND_APPS_DIRS -split ';' } else { @((Join-Path $env:ProgramFiles 'SketchUp')) }
 $apps = @(foreach ($root in $roots) {
   if ($root -and (Test-Path -LiteralPath $root)) {
     Get-ChildItem -LiteralPath $root -Directory | Where-Object { $_.Name -match '^SketchUp (20\d\d)$' } | ForEach-Object {
@@ -37,7 +37,7 @@ function Plugins-Of([string]$year) { Join-Path $env:APPDATA "SketchUp\SketchUp $
 try {
   foreach ($a in $apps) {
     $dir = Plugins-Of $a.Year
-    $dest = Join-Path $dir 'mrday_bridge.rb'
+    $dest = Join-Path $dir 'openlumind_bridge.rb'
     New-Item -ItemType Directory -Force -Path $dir | Out-Null
     $same = (Test-Path -LiteralPath $dest) -and ((Get-FileHash -LiteralPath $dest).Hash -eq (Get-FileHash -LiteralPath $Bridge).Hash)
     if ($same) { Write-Output "SketchUp $($a.Year): bridge already in $dest" }
@@ -64,7 +64,7 @@ if ($running) {
   if ($running.Path -match 'SketchUp (20\d\d)') { $year = $Matches[1] }
   Write-Output "SketchUp $year is open, but the bridge is not running in it (SketchUp only loads Plugins when it starts)."
   Write-Output 'Start it without restarting: in SketchUp open the Ruby Console (Window menu in older versions, Extensions > Developer in newer ones) and run:'
-  Write-Output ('  load "' + ((Join-Path (Plugins-Of $year) 'mrday_bridge.rb') -replace '\\', '/') + '"')
+  Write-Output ('  load "' + ((Join-Path (Plugins-Of $year) 'openlumind_bridge.rb') -replace '\\', '/') + '"')
   Write-Output 'Or ask the user to quit and reopen SketchUp (save their work first).'
   exit 3
 }

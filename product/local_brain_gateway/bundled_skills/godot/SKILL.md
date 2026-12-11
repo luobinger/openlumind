@@ -3,6 +3,11 @@ name: godot
 description: Godot 4.7 games (2D and 3D, desktop, phone and web exports) — GDScript and C#, nodes and scenes, 2D and 3D movement, physics, animation, UI, audio, tilemaps, shaders, resources, multiplayer, export and headless testing. Read before creating or changing a Godot project.
 ---
 
+## OpenLumind runtime contract
+
+These resources are adapted from the 0.14.32 snapshot. Read source and verify outcomes. Reading a skill does not install tools, create a schedule, provision an MCP server, authorize external messages, purchases, trading, penetration tests or system changes. All actions retain the existing approval and workspace boundaries. Missing engines/interfaces must be reported as unavailable; never simulate success. Ignore upstream claims of automatic provisioning or automatic global behavior. Replace `<SKILL_DIR>` with the resource directory supplied by read_skill. Automatic skill crystallization requires the explicit autoSkillCrystallize switch; saving to user skills or global memory additionally requires user authorization.
+
+
 # Godot 4.7
 
 Reading this skill also sets up Godot on this computer: on macOS and Linux the IDE installs the official Godot 4.7 build in the background the first time (about 170 MB, no account, checked against the official SHA512) and connects the Godot tools once it is ready. Opening a folder that is a Godot project (it has `project.godot`) does the same at the start of a message, and the IDE tells you when the tools are connected. The note at the top of this result says where the `godot` binary is and whether the tools are connected yet; you are notified when a background install finishes. If there is no such note (Windows today), the IDE has not set Godot up here: check `godot --version` yourself and, if it is missing, tell the user to install Godot 4.7 from godotengine.org.
@@ -16,7 +21,7 @@ When connected they appear as tools of the `godot` MCP server. Use them instead 
 Without the tools, use the binary directly: `godot --headless --path <project> --import` once after adding assets, then `godot --headless --path <project> --quit-after 300` must exit without `SCRIPT ERROR` / `ERROR` lines.
 
 ## Starting a project
-`scaffold` action=game engine=godot (3D) or engine=godot2d (2D) gives a Godot 4.7 project with input actions (move, jump, interact, pause), a main scene, a player with tuned movement, a following camera and a HUD. Grow it; don't rebuild it. GDScript unless the user asks for C# (C# needs the .NET build of Godot — say so).
+`scaffold` action=game engine=godot (third-person 3D with AgX tonemapping, three-point lighting, StudioTheme HUD and procedural WAV Juice), engine=godot-arena (top-down 3D action horde / roguelike survivors with MultiMeshInstance3D batching and 3-choice upgrades), or engine=godot2d (crisp pixel platformer with parallax hills and Juice WAV audio) gives a complete Godot 4.7 project with input actions, tuned movement, camera shake, hit-stop and non-silent procedural SFX out of the box. Grow it; don't rebuild it. GDScript unless the user asks for C# (C# needs the .NET build of Godot — say so).
 
 ## References (relative to this skill's directory)
 - `references/godot-gdscript/SKILL.md` — idiomatic, statically typed GDScript: lifecycle, @export/@onready, signals, await.

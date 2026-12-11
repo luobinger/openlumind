@@ -49,6 +49,12 @@ def read_control_token() -> str | None:
     return None
 
 
+class BridgeResponse(dict):
+    def __init__(self, payload, request_id):
+        super().__init__(payload)
+        self.request_id = request_id
+
+
 class Bridge:
     def __init__(self):
         self.pending = {}
@@ -92,14 +98,18 @@ class Bridge:
                     result = {"ok": bool(msg.get("ok")),
                               "result": msg.get("result"), "error": msg.get("error")}
                 if waiter:
-                    waiter.put(result)
+                    waiter.put(BridgeResponse(result, rid))
+                else:
+                    self.frame({"t": "ack", "id": rid})
             else:
                 payload = json.dumps(msg, ensure_ascii=False).encode("utf-8") + b"\n"
                 with self.lock:
                     self.events.append(msg)
                     subscribers = list(self.clients.items())
                 dead = []
-                for sock, sock_lock in subscribers:
+                for sock, (sock_lock, owner) in subscribers:
+                    if msg.get("on") != owner:
+                        continue
                     try:
                         with sock_lock:
                             sock.sendall(payload)
@@ -121,7 +131,13 @@ class Bridge:
             self.pending[rid] = waiter
         self.frame({"t": "req", "id": rid, "op": op, "args": args or {}})
         try:
-            return waiter.get(timeout=timeout)
+            result = waiter.get(timeout=timeout)
+            if op == "scope.close":
+                owner = (args or {}).get("on")
+                with self.lock:
+                    self.events = collections.deque((event for event in self.events if event.get("on") != owner), maxlen=1000)
+                    self.clients = {sock: entry for sock, entry in self.clients.items() if entry[1] != owner}
+            return result
         except queue.Empty:
             with self.lock:
                 self.pending.pop(rid, None)
@@ -156,8 +172,12 @@ class ControlHandler(socketserver.StreamRequestHandler):
 
         def send_json(obj):
             data = json.dumps(obj, ensure_ascii=False).encode("utf-8") + b"\n"
-            with write_lock:
-                self.request.sendall(data)
+            try:
+                with write_lock:
+                    self.request.sendall(data)
+            finally:
+                if isinstance(obj, BridgeResponse):
+                    bridge.frame({"t": "ack", "id": obj.request_id})
 
         try:
             self.request.settimeout(CLIENT_TIMEOUT_SECONDS)
@@ -190,9 +210,13 @@ class ControlHandler(socketserver.StreamRequestHandler):
                     out = {"ok": False, "error": "unauthorized"}
                 else:
                     op = cmd.get("op")
+                    owner = cmd.get("on")
+                    if op in ("subscribe", "events") and (type(owner) is not int or not 0 < owner < 2**53):
+                        send_json({"ok": False, "error": "events require a numeric conversation handle"})
+                        continue
                     if op == "subscribe":
                         with bridge.lock:
-                            bridge.clients[self.request] = write_lock
+                            bridge.clients[self.request] = (write_lock, owner)
                         subscribed = True
                         out = {"ok": True, "subscribed": True}
                     elif op == "status":
@@ -206,7 +230,7 @@ class ControlHandler(socketserver.StreamRequestHandler):
                             send_json({"ok": False, "error": "invalid n"})
                             continue
                         with bridge.lock:
-                            evs = list(bridge.events)[-n:]
+                            evs = [event for event in bridge.events if event.get("on") == owner][-n:]
                         out = {"ok": True, "events": evs}
                     elif not isinstance(op, str) or not op:
                         out = {"ok": False, "error": "invalid op"}

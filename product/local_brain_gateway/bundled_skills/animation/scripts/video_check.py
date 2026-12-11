@@ -228,7 +228,7 @@ def loudness(ff, path):
     return {"lufs": num(r"I:\s+(-?[\d.]+|-inf) LUFS"), "true_peak": num(r"Peak:\s+(-?[\d.]+|-inf) dBFS")}
 
 
-def check(path, out, count, at, width):
+def check(path, out, count, at, width, style="cinematic"):
     ff = ffmpeg_exe()
     if not ff:
         return None, ["没有 ffmpeg：这个 Python 里没有 imageio-ffmpeg——用 IDE 说明里点名的那个 Python 跑这个脚本。"]
@@ -282,7 +282,7 @@ def check(path, out, count, at, width):
         moves = motion(ff, path, v, dur or len(frames) / SCAN_FPS)
         facts["motion"] = moves
         for i, r in enumerate((moves or {}).get("shots", []), 1):
-            said = _motion.problem(r)
+            said = _motion.problem(r, style=style)
             # A shot that is frozen for most of its length already has the line above; one problem, not two.
             frozen_part = sum(max(0.0, min(r["to"], b) - max(r["from"], a)) for a, b in long_still)
             if said and frozen_part < 0.8 * (r["to"] - r["from"]):
@@ -334,12 +334,13 @@ def main():
     ap.add_argument("--count", type=int, default=9, help="moments spread evenly over the video (default 9)")
     ap.add_argument("--at", default="", help="exact moments in seconds, comma-separated (overrides --count)")
     ap.add_argument("--width", type=int, default=480, help="width of each frame in the sheet (default 480)")
+    ap.add_argument("--style", choices=("cinematic", "product"), default="cinematic", help="shot motion standard: cinematic (default) or product (3D UI / clean promo)")
     a = ap.parse_args()
     if not os.path.isfile(a.video):
         print(f"video_check.py: no such file: {a.video}", file=sys.stderr)
         sys.exit(1)
     at = [float(x) for x in a.at.split(",") if x.strip()] if a.at else []
-    report, problems = check(a.video, a.sheet, a.count, at, a.width)
+    report, problems = check(a.video, a.sheet, a.count, at, a.width, style=a.style)
     if report:
         v = report["video"]
         print(f"{os.path.basename(a.video)} · {report['seconds']}s · {v['width']}×{v['height']} · {v['fps']} fps · {v['codec']}{(' ' + v['profile']) if v['profile'] else ''} · {v['pix_fmt']}"

@@ -83,6 +83,8 @@ test("Rust 发的字段名和前端读的字段名必须一致", () => {
 test("会话说明只在浏览器刚起来时发一次", () => {
   // 用 take() 而不是 clone()：每个动作都带一遍「为什么多了个 Chrome 图标」的话，
   // 会把模型上下文填满同一段文字。
-  assert.match(RUST, /SESSION_NOTE\.lock\(\)\.ok\(\)\.and_then\(\|mut slot\| slot\.take\(\)\)/,
+  // Wave3C 起说明槽挂到单会话 AutomationState（browser.rs `scope.automation.session_note`，
+  // `take()` 仍在）；行为的 Rust 级钉子在 browser.rs 的 session_note_take_once 附近单测。
+  assert.match(RUST, /scope\.automation\.session_note\.lock\(\)\.ok\(\)\.and_then\(\|mut slot\| slot\.take\(\)\)/,
     "会话说明必须是取走一次，不能每次快照都重发");
 });

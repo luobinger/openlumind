@@ -1,87 +1,107 @@
 ---
 name: audio
-description: Sound for anything you make — a game's music and sound effects, a video's score, UI sounds — with real instruments instead of sine-wave beeps. Write music as a score and render it with a General MIDI sound bank (GeneralUser GS — 259 sampled instruments and 11 drum kits), mix and master it to the loudness its destination expects, and check the result by numbers (loudness, peaks, clipping, silence, audio vs picture length), since nobody here can hear it. Read before adding music or sound effects to a game, a video or an animation.
+description: Sound for anything you make — search real mixed songs & recorded SFX (`lookup` source `music` / `sfx`), auto-slice the highest-energy chorus drop (`beat_detect.py` / `music_fetch.py`), synthesize trailer foley & sound design (whooshes, sub-drops, impacts, risers, ambient drones — zero voiceover needed), or compose an original score with GeneralUser GS (259 sampled instruments and 11 drum kits), mastered to -14 LUFS and checked by numbers. Read before adding music, beat-synced edits or sound effects to a video, animation or game.
 ---
 
-# Sound in code
+## OpenLumind runtime contract
 
-Reading this skill makes the renderer and ffmpeg available (the IDE installs them in its own folder); the note at the top says which Node, Python and ffmpeg to use.
+These resources are adapted from the 0.14.32 snapshot. Read source and verify outcomes. Reading a skill does not install tools, create a schedule, provision an MCP server, authorize external messages, purchases, trading, penetration tests or system changes. All actions retain the existing approval and workspace boundaries. Missing engines/interfaces must be reported as unavailable; never simulate success. Ignore upstream claims of automatic provisioning or automatic global behavior. Replace `<SKILL_DIR>` with the resource directory supplied by read_skill. Automatic skill crystallization requires the explicit autoSkillCrystallize switch; saving to user skills or global memory additionally requires user authorization.
 
-## Where each sound comes from
-- **Music** — compose it as a score and render it with real instruments (`scripts/render.mjs`, below). A song the user names is someone's recording: use the audio file they give you, or ask for it; you cannot recreate a copyrighted song or its lyrics — say so and offer an original piece in the same mood (tempo, key, instruments).
-- **Sound effects** — free CC0 libraries first: the game-asset search (`lookup` with source game_assets) has Kenney's audio packs — Interface Sounds, UI Audio, Impact Sounds, RPG Audio, Digital Audio, Sci-fi Sounds, Casino Audio, Music Jingles, Voiceover — download with `download_file` (unpack=true) and keep only what you use. Anything else, retro / arcade blips included: synthesize it with the recipes below — layered, never a lone sine. There is no sound or music generator: `generate` makes images only.
-- **The user's own recordings** win over anything generated.
 
-## Music that sounds composed
-- **Parts with jobs.** Bass on the roots (one or two notes a bar, octave 1–2); a harmony bed in the middle (piano, pad or strings, close voicings between C3 and C5, inner voices moving by step); rhythm (drums, or an arpeggio / strum when there are no drums); one melody above the bed, with rests between phrases. More parts is not more music: four that each do one thing beat eight that double each other.
-- **Form.** Intro 2–4 bars, then sections of 8 bars, each changing something — instrument, density, register, drums in or out — and an ending that resolves (or, for a game loop, ends exactly where it began: same chord, same tempo, render with `--tail 0`).
-- **Tempo and feel by mood.** Calm / sentimental 60–80 BPM; walking, warm 90–110; upbeat 115–135; action 140–170. Major keys and IV–V–I motion read bright; minor keys, suspended chords and slow pads read sad or tense.
-- **Instruments by mood** (GM program numbers; `node render.mjs --list` shows all, `--list strings` filters):
-  calm / acoustic: 0 grand piano, 24 nylon guitar, 25 steel guitar, 49 slow strings, 89 warm pad, 73 flute, 46 harp ·
-  epic / film: 48 strings, 60 French horns, 61 brass section, 47 timpani, 52 choir, drums program 48 (orchestral) ·
-  cute / casual game: 12 marimba, 10 music box, 11 vibraphone, 45 pizzicato strings, 108 kalimba, 9 glockenspiel ·
-  retro / chiptune: 80 square lead, 81 saw lead, 38 synth bass, drums program 25 (808/909) ·
-  Chinese / East Asian colour: 107 koto, 106 shamisen, 77 shakuhachi, 75 pan flute, 110 fiddle, 116 taiko ·
-  tension / horror: 44 tremolo strings, 95 sweep pad, 92 bowed glass, 47 timpani, 119 reverse cymbal ·
-  rock / pop: 29 overdrive guitar, 30 distortion guitar, 33 finger bass, 4 electric piano, drums program 16 (power) or 0 (standard).
-- **Play like a person.** Velocities 55–110 with accents on strong beats, not one value everywhere; `"humanize": {"time": 8, "velocity": 6}` nudges every note a few milliseconds and velocity steps; swell pads and strings with CC 11 (expression) instead of re-striking.
-- **Space.** Reverb send per part (`"reverb"`: drums 20–35, piano 40–55, strings and pads 60–80); pan parts apart (guitar 40, strings 88, keep bass and kick at 64).
+# Sound, Foley & Music in Code
 
-## The score format (`render.mjs`)
+Reading this skill makes the SoundFont renderer, foley synthesizer, beat detector and ffmpeg available (installed in the IDE's own runtime folder); the note at the top says which Node, Python and ffmpeg to use.
+
+## Pick the right audio layer
+- **Real finished songs & recorded physical SFX (zero API key)** — reach for real mixed tracks first when a promo, travel reel or showcase wants authentic band/electronic/orchestral texture or real foley recordings:
+  - `lookup(source="music", query="cinematic electronic", commercial=true)` searches 640k+ full mixed tracks (Jamendo / Openverse) with direct MP3 URLs, duration, tags and CC licence badges; save the chosen URL with `download_file` (and if your current model is Gemini, `read_file` listens to the audio directly to verify mood and vocals).
+  - `lookup(source="sfx", query="deep whoosh")` searches 590k+ real recorded sound effects (Freesound CDN MP3s: rain, footsteps, camera shutter, metal hits, room tone).
+  - **Domestic platforms & reference videos (`scripts/music_fetch.py` & `mybrowser`)**: extract clean 48 kHz BGM + beat profile from a user's reference video (`.mp4`/`.mov`) or public non-VIP NetEase song URL via `music_fetch.py`. For login-gated commercial libraries (NetEase Beat Studio / 网易云商用授权, Kugou Qiyinda / 齐音达, Jianying曲库), drive the user's already-signed-in browser via `browser(action="mybrowser")` — **never** crack `.ncm`/`.kgm`/`.qmc*` encrypted caches (`beat_detect.py` and `music_fetch.py` detect their magic bytes upfront and report clearly).
+- **A product promo, launch trailer or visual reel WITHOUT voiceover** — do NOT force robotic TTS narration onto a sleek promo! Carry momentum with **real chorus-sliced BGM + cinematic sound design (`scripts/foley.py`)**, or inside a `*.film.html` code film's `"bgm"` + `"cues"` spec:
+  - `drone` / `pad` — deep, breathing harmonic room bed so there is zero dead silence;
+  - `subDrop` — 92 Hz → 28 Hz sub-bass dive on the opening reveal or hero transition;
+  - `whoosh` — stereo-panned air sweep leading 0.2–0.35 s into every 3D camera push or cut;
+  - `riser` — tension filter sweep leading right up to the climax cut;
+  - `impact` / `hit` — transient hammer + chest sub thump on hard cuts and kinetic headline slams;
+  - `shimmer` / `chime` — crystalline harmonic cluster when the final logo or metric locks in;
+  - `click` / `key` — realistic micro-varied pointer clicks and mechanical keystrokes synced to UI interaction.
+- **Beat-synced video editing & choreography (`scripts/beat_detect.py`)** — before cutting footage or timing `*.film.html` shots to music, extract exact BPM, kick timestamps, transient hits and chorus drops in 0.2 s instead of guessing timestamps.
+- **Original music (`scripts/render.mjs`)** — compose a multi-track score and render it through the GeneralUser GS SoundFont (259 sampled instruments + 11 drum kits), never raw Python sine-wave beeps. (Use the user's own audio file when they name a copyrighted song.)
+- **Game sound effects** — search CC0 packs first (`lookup` with source `game_assets` for Kenney's UI, Impact, Sci-fi, RPG packs) or synthesize layered WAVs with `scripts/foley.py`.
+
+## Cinematic Sound Design & Trailer Foley (`foley.py`)
+Synthesize a 48 kHz stereo foley stem frame-locked to millisecond visual cues:
 ```json
 {
-  "bpm": 76,
-  "humanize": { "time": 8, "velocity": 6 },
-  "tracks": [
-    { "name": "piano", "program": 0, "volume": 105, "reverb": 50,
-      "notes": [ { "t": 0, "p": ["G3", "B3", "D4"], "d": 3.8, "v": 62 }, [0, "B4", 1.5, 88], [1.5, "A4", 0.5, 76] ] },
-    { "name": "strings", "program": 49, "volume": 70, "pan": 88, "reverb": 70,
-      "notes": [ { "t": 0, "p": ["G4", "B4", "D5"], "d": 4, "v": 52 } ], "cc": [[0, 11, 70], [3, 11, 110]] },
-    { "name": "bass", "program": 33, "notes": [[0, "G2", 1.8, 92], [2, "G2", 1.4, 80]] },
-    { "name": "drums", "drums": true, "program": 40, "volume": 80,
-      "notes": [[0, 36, 0.4, 90], [1, 38, 0.4, 70], [0, 42, 0.2, 55], [0.5, 42, 0.2, 45]] }
+  "duration": 10.0,
+  "cues": [
+    { "at": 0.0,  "kind": "drone",   "dur": 10.0, "notes": [38, 45, 50, 57, 64] },
+    { "at": 0.05, "kind": "subDrop", "dur": 1.35 },
+    { "at": 2.20, "kind": "whoosh",  "dur": 0.45 },
+    { "at": 3.40, "kind": "click" },
+    { "at": 5.60, "kind": "riser",   "dur": 1.20 },
+    { "at": 6.80, "kind": "impact",  "gain": 1.1 },
+    { "at": 6.88, "kind": "shimmer", "note": 74 }
   ]
 }
 ```
-- A note is `[start, pitch, length, velocity]` or `{ "t", "p", "d", "v" }`; times and lengths are in beats (`"unit": "seconds"` switches the whole score to seconds — handy for hitting moments in a video). Pitch is a MIDI number or a name (`C4` = 60, `F#3`, `Bb2`); an array of pitches is a chord.
-- Track fields: `program` (0–127), `bank` (GeneralUser GS has variations of many instruments in banks 1–16 and 120 — `--list` shows them), `drums: true` (channel 9; `program` picks the kit), `volume` (CC 7, default 100), `pan` (CC 10, 64 = centre), `expression` (CC 11), `reverb` (CC 91, default 40), `chorus` (CC 93), `cc: [[beat, controller, value]]`, `bend: [[beat, -8192…8191]]`.
-- Tempo changes: `"tempos": [[0, 76], [32, 84]]` instead of `bpm`.
-- Drum keys (GM): 36 kick, 38 snare, 37 side stick, 39 clap, 42 closed hat, 44 pedal hat, 46 open hat, 49 crash, 51 ride, 53 ride bell, 41/45/48/50 toms low→high, 54 tambourine, 56 cowbell, 60/61 bongos, 62–64 congas, 70 maracas, 75 claves, 81 triangle.
+```
+<python from the note> ${CLAUDE_SKILL_DIR}/scripts/foley.py cues.json build/foley.wav
+```
 
-Write the score with a short script (a loop over bars and a chord progression) rather than by hand, then render:
+## Beat, Kick, Chorus Climax & Soundtrack Extraction (`beat_detect.py` & `music_fetch.py`)
+Never slice a 3-minute song blindly from `00:00` (usually a quiet intro) for a 10–15 s promo! Extract exact BPM, kick timestamps, acoustic profile (`brightnessHz`, `vocalBandRatio`, `introBeatAt`) and the highest-energy chorus window (`bestWindow` snapped to a downbeat with 35 ms pre-attack):
+```
+<python from the note> ${CLAUDE_SKILL_DIR}/scripts/beat_detect.py assets/bgm.mp3 --window 12.0 --out build/beats.json
+<python from the note> ${CLAUDE_SKILL_DIR}/scripts/music_fetch.py <direct-url-or-local-video> assets/bgm.mp3 --window 12.0 [--clip-best]
+```
+Prints `BEATS {...}` (or `MUSIC {...}`) with `bpm`, `period`, `bestWindow` (`{start, end, duration, reason}`), `profile`, `kicks`, `beats`, `grid` and `drops`. Both `film_render.py` (`--bgm-start auto` or `"bgm": {"src": "...", "start": "auto", "duck": true}`) and `smart_edit.py` (`--bgm-start auto`) automatically jump straight to `bestWindow.start` and sidechain-duck the music under speech and foley impacts.
+
+## Composing Music (`render.mjs`)
+- **Parts with jobs.** Bass on roots (octave 1–2); harmony bed in C3–C5 (piano, warm pad or strings with CC 11 swells); rhythm (drums or arpeggio); one melody with rests. Four distinct parts beat eight muddied ones.
+- **Instruments by mood** (`node render.mjs --list [filter]` lists all):
+  - tech / product promo: 89 warm pad, 4 electric piano, 38 synth bass, 48 strings, drums program 25 (electronic/808) or 40 (brush)
+  - epic / trailer: 48 strings, 60 French horns, 61 brass, 47 timpani, 52 choir, drums program 48 (orchestral)
+  - calm / acoustic: 0 grand piano, 24 nylon guitar, 49 slow strings, 73 flute, 46 harp
+  - cute / casual game: 12 marimba, 10 music box, 11 vibraphone, 45 pizzicato strings, 108 kalimba
+  - Chinese / East Asian: 107 koto, 106 shamisen, 77 shakuhachi, 110 fiddle, 116 taiko.
+```json
+{
+  "bpm": 120,
+  "humanize": { "time": 8, "velocity": 6 },
+  "tracks": [
+    { "name": "pad", "program": 89, "volume": 78, "reverb": 68, "notes": [{ "t": 0, "p": ["D3", "A3", "E4", "F#4"], "d": 4, "v": 68 }] },
+    { "name": "bass", "program": 38, "volume": 95, "notes": [[0, "D2", 1.5, 96], [2, "D2", 1.5, 86]] },
+    { "name": "drums", "drums": true, "program": 25, "volume": 88, "notes": [[0, 36, 0.4, 100], [1, 38, 0.4, 82], [0.5, 42, 0.2, 58]] }
+  ]
+}
+```
+(`"unit": "seconds"` switches `t` and `d` from beats to seconds for direct picture lock.)
 ```
 node ${CLAUDE_SKILL_DIR}/scripts/render.mjs score.json build/music.wav
-node ${CLAUDE_SKILL_DIR}/scripts/render.mjs score.json build/music.wav --stems build/stems   # also one WAV per part, same gain as the mix
-node ${CLAUDE_SKILL_DIR}/scripts/render.mjs song.mid build/song.wav                          # any MIDI file
-node ${CLAUDE_SKILL_DIR}/scripts/render.mjs --list koto
+node ${CLAUDE_SKILL_DIR}/scripts/render.mjs score.json build/music.wav --stems build/stems
 ```
-The mix is normalized so its loudest sample is -1 dBFS (`--peak`, or `--no-normalize` to keep the synth's own level for parts you mix later); `--tail` is how much release and reverb follows the last note (default 2.5 s). It prints `RENDER {…}` with length, peak, RMS and the tracks. Rendering takes about a second per minute of music.
 
-## Sound effects that do not sound like beeps
-Every effect is layers with their own envelopes: a click or noise transient (1–10 ms), a pitched body, a tail. Attack fast (1–5 ms), decay short; vary pitch ±5 % and volume ±2 dB on every play so repeats do not sound like a machine.
-- **Jump** — a square or triangle tone sweeping up an octave in 120–180 ms, short noise puff at the start.
-- **Coin / pickup** — two quick notes a fourth or fifth apart (e.g. B5 then E6), bright (square + a little reverb).
-- **Hit / punch** — 20–40 ms noise burst through a low-pass sweeping 4 kHz → 300 Hz, under it a 60–90 Hz sine thump decaying in 120 ms.
-- **Explosion** — brown/low-passed noise, 0.6–1.2 s, low-pass sweeping down; a sub thump (40–60 Hz) at the start; reverb tail.
-- **UI click / hover** — 2–8 ms filtered click, quiet; confirm = a rising two-note chime, cancel = falling.
-- **Laser / magic** — a fast downward (laser) or upward-with-vibrato (magic) frequency sweep, with a sparkle of high noise.
-In a web page synthesize with the Web Audio API (oscillators, a noise buffer, BiquadFilter sweeps, gain envelopes, a ConvolverNode reverb, a DynamicsCompressor on the master); for music in a page Tone.js with a Sampler of real samples beats raw oscillators. In an engine, import the WAV / OGG files and route them through buses (the game-craft skill's audio-design part).
+## Multilingual Word-Timestamp Voiceover & Sidechain Ducking (`voiceover_duck.py`)
+When the user explicitly wants spoken narration, an explainer tutorial or kinetic word-by-word captions, align voiceover to millisecond word/character timestamps (`[{word, start, end}]`) and sidechain-duck BGM smoothly (-11 dB during speech with 45 ms lookahead, 180 ms hold and 340 ms release, mastered to -14 LUFS):
+```
+<python from the note> ${CLAUDE_SKILL_DIR}/scripts/voiceover_duck.py --voice voice.wav --text "三秒完成架构，一键验证交付。" \
+  --captions build/captions.json --srt build/captions.srt --bgm assets/bgm.mp3 --bgm-start auto --out build/master.wav
+# Or synthesize zero-key offline OS voiceover (`--tts --lang zh|en|ja|es|fr`) + align + duck mix in one step:
+<python from the note> ${CLAUDE_SKILL_DIR}/scripts/voiceover_duck.py --tts --lang zh --text "零配置开箱即用，告别平庸模板。" \
+  --voice-out build/voice.wav --captions build/captions.json --bgm assets/bgm.mp3 --out build/master.wav
+```
+Feed `build/captions.json` straight into `*.film.html` (`"captions"` in `application/film+json` + `film.renderWordCaptions(el, t)` or `app_capture_film.py --captions build/captions.json --voiceover build/voice.wav`).
 
-## Mix, master, deliver
-- **Loudness targets** — a video or web page: -14 LUFS integrated, true peak ≤ -1 dBTP. A game's music bed: -16 to -18 LUFS so effects and voice sit on top; each sound effect peaks around -6 to -1 dBFS and the game's buses set the balance. Voice-over: -16 LUFS.
-- **ffmpeg recipes** (use the ffmpeg the note names):
-  - loudness to target: `ffmpeg -i mix.wav -af loudnorm=I=-14:TP=-1:LRA=11 -ar 48000 master.wav`
-  - mix parts with levels: `ffmpeg -i music.wav -i sfx.wav -filter_complex "[0]volume=0.8[a];[1]volume=1.0[b];[a][b]amix=inputs=2:normalize=0" mix.wav`
-  - duck music (input 0) under voice (input 1): `-filter_complex "[1]asplit=2[sc][v];[0][sc]sidechaincompress=threshold=0.05:ratio=8:attack=10:release=400[m];[m][v]amix=inputs=2:normalize=0"`
-  - fades: `afade=t=in:d=1.5,afade=t=out:st=43:d=2`; trim an effect's silent start: `silenceremove=start_periods=1:start_threshold=-60dB`
-  - formats: OGG Vorbis for Godot and the web (`-c:a libvorbis -q:a 5`), MP3 (`-c:a libmp3lame -q:a 2`), AAC inside MP4.
-- **Sync to picture.** Decide the cuts and hits in seconds first; write the music in `"unit": "seconds"` (or convert: seconds = beats × 60 / bpm) so phrases start on cuts and accents land on visual impacts; then mux: `ffmpeg -i video.mp4 -i master.wav -map 0:v -map 1:a -c:v copy -c:a aac -b:a 192k -shortest out.mp4`.
-- **Check by numbers before calling it done:**
-  ```
-  <python from the note> ${CLAUDE_SKILL_DIR}/scripts/check.py build/master.wav
-  <python from the note> ${CLAUDE_SKILL_DIR}/scripts/check.py out.mp4                 # a video's soundtrack + audio vs picture length
-  <python from the note> ${CLAUDE_SKILL_DIR}/scripts/check.py sfx/jump.wav --kind sfx
-  <python from the note> ${CLAUDE_SKILL_DIR}/scripts/check.py bgm.ogg --target -16    # a game's music bed
-  ```
-  It prints loudness, true peak, clipping, silent spans, stereo, the tone balance (how far the energy above 2 kHz sits below the whole — a mix of real instruments sits 10–25 dB below; sine-wave beeps 50 dB or more) and a list of problems with the fix for each. Fix what it lists and check again; it cannot judge whether the music is good — that part is still yours.
-- **Deliver** with `send_user_file`: the IDE plays audio and video in the editor area.
+## Mix, Master & Verify by Numbers
+- **Loudness targets**: video / web `-14 LUFS`, true peak `<= -1 dBTP`; game BGM `-16` to `-18 LUFS`; voiceover `-16 LUFS`.
+- **Master & mux with ffmpeg** (use the IDE's bundled ffmpeg from the note):
+  - `ffmpeg -i mix.wav -af loudnorm=I=-14:TP=-1:LRA=11 -ar 48000 master.wav`
+  - mix music + foley: `ffmpeg -i music.wav -i foley.wav -filter_complex "[0]volume=0.75[m];[1]volume=1.0[f];[m][f]amix=inputs=2:normalize=0,loudnorm=I=-14:TP=-1:LRA=11" -ar 48000 master.wav`
+  - mux onto video: `ffmpeg -i video.mp4 -i master.wav -map 0:v -map 1:a -c:v copy -c:a aac -b:a 192k -movflags +faststart -shortest out.mp4`
+- **Always check by numbers before delivering**:
+```
+<python from the note> ${CLAUDE_SKILL_DIR}/scripts/check.py build/master.wav
+<python from the note> ${CLAUDE_SKILL_DIR}/scripts/check.py out/promo.mp4
+```
+  Verifies LUFS loudness, true peak, clipping, silent gaps, stereo width, tone balance above 2 kHz, and audio-vs-video duration match. Deliver finished files with `send_user_file`.

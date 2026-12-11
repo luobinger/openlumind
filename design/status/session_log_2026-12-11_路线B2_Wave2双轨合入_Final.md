@@ -60,7 +60,7 @@ Rust 单测日志为 39 warnings。服务端计数仅保留 `current.json` 中�
 - [Wave 2 Rust 终端与 AI 传输](../archive/sessions/session_log_2026-12-11_路线B2_Wave2_Rust终端与AI传输.md)
 - [Wave 2 网关自愈与模型生态](../archive/sessions/session_log_2026-12-11_路线B2_Wave2_网关自愈与模型生态.md)
 
-`design/status/` 保留 [Wave 1 Final](session_log_2026-12-11_路线B2_Wave1双轨合入_Final.md) 与本 Final 共两份活跃里程碑；B1 历史条目链接已改为归档路径。
+`design/status/` 保留 [Wave 1 Final](../archive/sessions/session_log_2026-12-11_路线B2_Wave1双轨合入_Final.md) 与本 Final 共两份活跃里程碑；B1 历史条目链接已改为归档路径。Wave 3 Final 合入后，Wave 1 按“最多 2 份活跃日志”规则归档，本链接同步更新。
 
 ## 未验证项与交付边界
 

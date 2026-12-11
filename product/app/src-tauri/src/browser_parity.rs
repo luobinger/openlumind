@@ -6,17 +6,18 @@ use once_cell::sync::Lazy;
 use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, Weak};
 
 static BLOCKED_SITES: Lazy<Mutex<HashSet<String>>> = Lazy::new(|| Mutex::new(HashSet::new()));
 static MIRROR_SEQ: AtomicU64 = AtomicU64::new(1);
-static MIRROR_ACTIVE: Lazy<Mutex<Option<MirrorSession>>> = Lazy::new(|| Mutex::new(None));
+static MIRROR_ACTIVE: Lazy<Mutex<std::collections::HashMap<u64, MirrorSession>>> = Lazy::new(|| Mutex::new(std::collections::HashMap::new()));
 static FIREFOX_SESSIONS: Lazy<Mutex<std::collections::HashMap<String, u16>>> =
     Lazy::new(|| Mutex::new(std::collections::HashMap::new()));
 
 #[derive(Clone)]
 struct MirrorSession {
     token: u64,
+    owner: Weak<crate::browser::scope::Scope>,
     target: String,
     console_logs: Vec<String>,
 }
@@ -86,51 +87,25 @@ pub fn browser_permissions(fix: Option<bool>) -> Result<Value, String> {
 
 /// Close a tracked browser session (isolated CDP / mirror / Firefox).
 #[tauri::command(async)]
-pub fn browser_close_session(id: Option<String>) -> Result<Value, String> {
-    if let Some(ref key) = id {
+pub fn browser_close_session(id: Option<Value>) -> Result<Value, String> {
+    if let Some(key) = id.as_ref().and_then(Value::as_str).filter(|key| key.starts_with("firefox:")) {
         if let Ok(mut ff) = FIREFOX_SESSIONS.lock() {
-            ff.remove(key);
+            if ff.remove(key).is_some() { return Ok(json!({"ok":true,"closed":id})) }
         }
     }
-    if let Ok(mut m) = MIRROR_ACTIVE.lock() {
-        *m = None;
-    }
+    let scope = crate::browser::scope::resolve(id.as_ref(), None)?;
+    let scope = crate::browser::scope::release(scope.handle)?;
+    MIRROR_ACTIVE.lock().map_err(|_| "mirror lock poisoned")?
+        .retain(|_, mirror| !mirror.owner.upgrade().is_some_and(|owner| Arc::ptr_eq(&owner, &scope)));
+    crate::browser::retire(scope);
     Ok(json!({ "ok": true, "closed": id }))
 }
 
 /// Inspect tabs available in the active browser preview/CDP pane.
 #[tauri::command]
-pub async fn browser_pane_tabs(on: Option<Value>) -> Result<Value, String> {
-    // Check if an explicit CDP port was passed; otherwise probe default automation port 9222 only if already open.
-    let port = on
-        .as_ref()
-        .and_then(|v| v.get("port").and_then(Value::as_u64))
-        .map(|p| p as u16);
-    if let Some(port) = port {
-        let url = format!("http://127.0.0.1:{port}/json/list");
-        if let Ok(client) = reqwest::Client::builder()
-            .timeout(std::time::Duration::from_millis(800))
-            .build()
-        {
-            if let Ok(resp) = client.get(&url).send().await {
-                if let Ok(items) = resp.json::<Vec<Value>>().await {
-                    let tabs: Vec<Value> = items
-                        .into_iter()
-                        .filter(|t| t.get("type").and_then(Value::as_str) == Some("page"))
-                        .map(|t| {
-                            json!({
-                                "id": t.get("id").and_then(Value::as_str).unwrap_or(""),
-                                "title": t.get("title").and_then(Value::as_str).unwrap_or(""),
-                                "url": t.get("url").and_then(Value::as_str).unwrap_or(""),
-                            })
-                        })
-                        .collect();
-                    return Ok(json!({ "open": true, "tabs": tabs }));
-                }
-            }
-        }
-    }
-    Ok(crate::embedded_browser::tabs_snapshot())
+pub async fn browser_pane_tabs(on: Option<Value>, conv: Option<String>) -> Result<Value, String> {
+    let scope = crate::browser::scope::resolve(on.as_ref(), conv.as_deref())?;
+    Ok(crate::embedded_browser::tabs_snapshot(&scope))
 }
 
 /// Perform an explicit user-browser action (e.g. open URL or read active tab metadata)
@@ -237,13 +212,7 @@ pub async fn browser_study_page(url: String, shots: Option<usize>) -> Result<Val
 
 #[tauri::command(async)]
 pub fn browser_mirror_available(on: Option<Value>) -> bool {
-    if let Some(port) = on
-        .as_ref()
-        .and_then(|v| v.get("port").and_then(Value::as_u64))
-    {
-        return crate::files::local_port_in_use(port as u16);
-    }
-    true
+    crate::browser::scope::resolve(on.as_ref(), None).is_ok()
 }
 
 #[tauri::command(async)]
@@ -257,8 +226,9 @@ pub fn browser_mirror_start(
     _pane: Option<Value>,
     _preset: Option<String>,
 ) -> Result<Value, String> {
+    let scope = crate::browser::scope::resolve(on.as_ref(), None)?;
     let token = MIRROR_SEQ.fetch_add(1, Ordering::Relaxed);
-    let resp = crate::embedded_browser::on_mirror_start(&app, token)?;
+    let resp = crate::embedded_browser::on_mirror_start(&app, &scope, token)?;
     let target = on
         .as_ref()
         .and_then(|v| v.get("target").and_then(Value::as_str))
@@ -266,8 +236,10 @@ pub fn browser_mirror_start(
         .unwrap_or("default")
         .to_string();
     if let Ok(mut g) = MIRROR_ACTIVE.lock() {
-        *g = Some(MirrorSession {
+        g.retain(|_, mirror| mirror.owner.upgrade().is_some_and(|owner| owner.handle != scope.handle && owner.ensure_active().is_ok()));
+        g.insert(token, MirrorSession {
             token,
+            owner: Arc::downgrade(&scope),
             target,
             console_logs: Vec::new(),
         });
@@ -276,23 +248,25 @@ pub fn browser_mirror_start(
 }
 
 #[tauri::command(async)]
-pub fn browser_mirror_stop(app: tauri::AppHandle) -> Result<bool, String> {
-    if let Ok(mut g) = MIRROR_ACTIVE.lock() {
-        *g = None;
-    }
-    crate::embedded_browser::on_mirror_stop(&app);
+pub fn browser_mirror_stop(app: tauri::AppHandle, token: u64) -> Result<bool, String> {
+    let scope = mirror_owner(token)?;
+    MIRROR_ACTIVE.lock().map_err(|_| "mirror lock poisoned")?.remove(&token);
+    crate::embedded_browser::on_mirror_stop(&app, &scope, token)?;
     Ok(true)
+}
+
+fn mirror_owner(token: u64) -> Result<Arc<crate::browser::scope::Scope>, String> {
+    let scope = MIRROR_ACTIVE.lock().map_err(|_| "mirror lock poisoned")?
+        .get(&token).and_then(|mirror| mirror.owner.upgrade()).ok_or("unknown or expired mirror token")?;
+    scope.ensure_active()?;
+    Ok(scope)
 }
 
 #[tauri::command(async)]
 pub fn browser_mirror_window(token: u64, action: String) -> Result<bool, String> {
-    let active = MIRROR_ACTIVE
-        .lock()
-        .ok()
-        .and_then(|g| g.as_ref().map(|s| s.token == token))
-        .unwrap_or(false);
+    mirror_owner(token)?;
     let _ = action;
-    Ok(active)
+    Ok(false)
 }
 
 #[tauri::command(async)]
@@ -301,29 +275,23 @@ pub fn browser_mirror_input(
     token: u64,
     input: Value,
 ) -> Result<bool, String> {
-    let active = MIRROR_ACTIVE
-        .lock()
-        .ok()
-        .and_then(|g| g.as_ref().map(|s| s.token == token))
-        .unwrap_or(false);
-    if !active {
-        return Ok(false);
-    }
+    let scope = mirror_owner(token)?;
     if input.get("kind").and_then(Value::as_str) == Some("nav") {
         if let Some(act) = input.get("action").and_then(Value::as_str) {
-            return crate::embedded_browser::on_mirror_nav(&app, act);
+            return crate::embedded_browser::on_mirror_nav(&app, &scope, token, act);
         }
     }
-    Ok(true)
+    Ok(false)
 }
 
 #[tauri::command(async)]
 pub fn browser_mirror_console(token: u64) -> Result<String, String> {
+    mirror_owner(token)?;
     let logs = MIRROR_ACTIVE
         .lock()
         .ok()
         .and_then(|g| {
-            g.as_ref()
+            g.get(&token)
                 .filter(|s| s.token == token)
                 .map(|s| s.console_logs.clone())
         })
@@ -389,6 +357,34 @@ pub async fn browser_safari_attach(port: Option<u16>) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn pane_ipc_and_old_close_are_bound_to_the_registered_conversation() {
+        // 任意旧 close_session 曾清掉所有对话的镜像。
+        let first = crate::browser::scope::page("get", Some("parity-a"), None, None).unwrap();
+        let second = crate::browser::scope::page("get", Some("parity-b"), None, None).unwrap();
+        let first_owner = crate::browser::scope::resolve(first.get("on"), None).unwrap();
+        let second_owner = crate::browser::scope::resolve(second.get("on"), None).unwrap();
+        first_owner.pane.lock().unwrap().apply_op("new", None, Some("https://example.com/a".into())).unwrap();
+        second_owner.pane.lock().unwrap().apply_op("new", None, Some("https://example.com/b".into())).unwrap();
+        assert!(browser_pane_tabs(first.get("on").cloned(), Some("parity-b".into())).await.is_err());
+        let tabs = browser_pane_tabs(second.get("on").cloned(), None).await.unwrap();
+        assert_eq!(tabs["tabs"][0]["url"], "https://example.com/b");
+        let token = MIRROR_SEQ.fetch_add(1, Ordering::Relaxed);
+        MIRROR_ACTIVE.lock().unwrap().insert(token, MirrorSession {
+            token, owner: Arc::downgrade(&second_owner), target: "b".into(), console_logs: Vec::new(),
+        });
+        browser_close_session(first.get("on").cloned()).unwrap();
+        let replacement = crate::browser::scope::page("get", Some("parity-a"), None, None).unwrap();
+        assert!(browser_close_session(first.get("on").cloned()).is_err());
+        assert!(crate::browser::scope::resolve(replacement.get("on"), None).is_ok());
+        assert_eq!(mirror_owner(token).unwrap().handle, second_owner.handle);
+        assert!(!browser_mirror_window(token, "focus".into()).unwrap());
+        assert!(browser_pane_tabs(Some(json!(1)), None).await.is_err());
+        assert!(browser_close_session(None).is_err());
+        browser_close_session(second.get("on").cloned()).unwrap();
+        assert!(mirror_owner(token).is_err());
+    }
 
     #[test]
     fn blocked_sites_match_exact_and_subdomains() {

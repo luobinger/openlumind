@@ -5,6 +5,8 @@ subagent persona, design blueprint + colour contract, context-only early return,
 import os, sys, json, pathlib, hashlib, threading, re
 import knowledge as K
 import local_skills
+import context_policy
+import code_map_bridge
 from agent_health import inspect_result, relay_prompt_pollution, wall_state
 try:
     import prompt_graph_v3 as _PG3  # 0.14.31 v3 prompt-graph engine
@@ -930,6 +932,12 @@ def prepare_anthropic(body, headers):
         user_req = latest_user_request(body)
         first_req = next((_anthropic_text(m) for m in msgs if m.get("role")=="user" and not _is_harness_user_msg(m)), None)
         extra = []
+        context_extras = []
+        for block in (context_policy.product_block(user_req, body, headers),
+                      context_policy.memory_block(user_req, body, headers),
+                      code_map_bridge.prepare_context(user_req, headers)):
+            if block:
+                context_extras.append(block)
         kb = None
         domain = None
         for f in sem:
@@ -961,6 +969,8 @@ def prepare_anthropic(body, headers):
             sys_txt = build_system(mode, sem, extra)
         if kb:
             _inject_knowledge_tail(body, kb, wire="anthropic")
+        for block in context_extras:
+            _inject_knowledge_tail(body, block, wire="anthropic")
         ex = body.get("system")
         if sys_txt.strip():
             if isinstance(ex, list):
@@ -1116,6 +1126,12 @@ def prepare(body, headers):
         return body
 
     extra = []
+    context_extras = []
+    for block in (context_policy.product_block(latest_user_request(body), body, headers),
+                  context_policy.memory_block(latest_user_request(body), body, headers),
+                  code_map_bridge.prepare_context(latest_user_request(body), headers)):
+        if block:
+            context_extras.append(block)
     kb = None
     # knowledge RAG (excludes michael-design) — 延后到尾部注入，保持 messages[0] 跨轮稳定
     domain = None
@@ -1155,6 +1171,8 @@ def prepare(body, headers):
         apply_tail_v3(mode, body, _head_ids)
     if kb:
         _inject_knowledge_tail(body, kb, wire="openai")
+    for block in context_extras:
+        _inject_knowledge_tail(body, block, wire="openai")
     if tnames: inject_static_tools(mode, tnames, body, _tbn, _pol)
     refill_tool_descriptions(body, _tbn)
     enforce_final_tool_budget(body)

@@ -1,11 +1,11 @@
 # OpenLumind bridge for SketchUp: lets the OpenLumind agent run Ruby inside this SketchUp.
 #
-# Installed as Plugins/mrday_bridge.rb by app-scripting/scripts/sketchup-install.(sh|ps1), so SketchUp loads it when it
+# Installed as Plugins/openlumind_bridge.rb by app-scripting/scripts/sketchup-install.(sh|ps1), so SketchUp loads it when it
 # starts (if the extension loading policy lets an unsigned file load); `load "<that file>"` in the Ruby Console starts it
-# in a SketchUp that is already open. Loading it again restarts it with the new code; MrdayBridge.stop turns it off.
+# in a SketchUp that is already open. Loading it again restarts it with the new code; OpenLumindBridge.stop turns it off.
 #
 # Contract, the same for every OpenLumind app bridge (app-scripting/SKILL.md):
-#   HTTP on 127.0.0.1:47621 only. Every request carries the header line stored in ~/.mrdayone/app-bridges/auth-header
+#   HTTP on 127.0.0.1:47621 only. Every request carries the header line stored in ~/.openlumind/app-bridges/auth-header
 #   (created here on first start, readable by this user only); curl sends it with -H @file so the token is never on a
 #   command line. Requests from a browser page (Origin / Sec-Fetch-*) or for another Host are refused.
 #     GET  /ping     app, version, the open model
@@ -29,14 +29,14 @@ require 'securerandom'
 require 'fileutils'
 require 'uri'
 
-module MrdayBridge
+module OpenLumindBridge
   BRIDGE = 1
-  # The port is fixed so the skill can name it; MRDAY_SKETCHUP_PORT only exists for the bridge's own tests.
-  PORT = (ENV['MRDAY_SKETCHUP_PORT'] || 47621).to_i
-  DIR = File.join(Dir.home, '.mrdayone', 'app-bridges')
+  # The port is fixed so the skill can name it; OPENLUMIND_SKETCHUP_PORT only exists for the bridge's own tests.
+  PORT = (ENV['OPENLUMIND_SKETCHUP_PORT'] || 47621).to_i
+  DIR = File.join(Dir.home, '.openlumind', 'app-bridges')
   AUTH = File.join(DIR, 'auth-header')
   STATUS = File.join(DIR, 'sketchup.json')
-  HEADER = 'X-Mrday-Token'
+  HEADER = 'X-OpenLumind-Token'
   MAX_BODY = 16 * 1024 * 1024
   MAX_TEXT = 20_000
   VIEWS = {
@@ -209,7 +209,7 @@ module MrdayBridge
       host = h['host'].to_s.sub(/:\d+\z/, '')
       return [403, err("refused Host #{h['host'].inspect}")] unless ['127.0.0.1', 'localhost', '[::1]'].include?(host)
       unless token_ok?(h[HEADER.downcase])
-        return [401, err("missing or wrong #{HEADER}: send the header file, curl -H @\"$HOME/.mrdayone/app-bridges/auth-header\"")]
+        return [401, err("missing or wrong #{HEADER}: send the header file, curl -H @\"$HOME/.openlumind/app-bridges/auth-header\"")]
       end
       case "#{req[:verb]} #{req[:path]}"
       when 'GET /ping' then [200, ping]
@@ -267,7 +267,7 @@ module MrdayBridge
         end
         $stdout = out
         $stderr = out
-        value = eval(code, sandbox_binding, '(mrday)', 1) # rubocop:disable Security/Eval -- running the agent's code is the point
+        value = eval(code, sandbox_binding, '(openlumind)', 1) # rubocop:disable Security/Eval -- running the agent's code is the point
         $stdout = old_out
         $stderr = old_err
         if open_op
@@ -449,7 +449,7 @@ module MrdayBridge
     end
 
     def where(error)
-      (error.backtrace || []).select { |line| line.include?('(mrday)') }.first(5)
+      (error.backtrace || []).select { |line| line.include?('(openlumind)') }.first(5)
     end
 
     def elapsed(started)
@@ -482,4 +482,4 @@ module MrdayBridge
   end
 end
 
-MrdayBridge.start
+OpenLumindBridge.start

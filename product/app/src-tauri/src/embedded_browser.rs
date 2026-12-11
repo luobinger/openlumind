@@ -13,7 +13,8 @@
 
 use serde_json::{json, Value};
 use std::net::IpAddr;
-use std::sync::{LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex, Weak};
+use crate::browser::scope::Scope;
 use tauri::{
     webview::{PageLoadEvent, WebviewBuilder},
     AppHandle, LogicalPosition, LogicalSize, Manager, Url, WebviewUrl,
@@ -29,6 +30,7 @@ pub struct EmbeddedTab {
     pub history: Vec<String>,
     pub history_idx: usize,
     pub loading: bool,
+    pub generation: u64,
 }
 
 impl EmbeddedTab {
@@ -40,6 +42,7 @@ impl EmbeddedTab {
             history: Vec::new(),
             history_idx: 0,
             loading: false,
+            generation: 0,
         }
     }
 
@@ -52,6 +55,7 @@ impl EmbeddedTab {
             history: vec![url],
             history_idx: 0,
             loading: true,
+            generation: 0,
         }
     }
 
@@ -376,8 +380,55 @@ impl BrowserPaneStore {
     }
 }
 
-static STORE: LazyLock<Mutex<BrowserPaneStore>> =
-    LazyLock::new(|| Mutex::new(BrowserPaneStore::default()));
+#[derive(Default)]
+struct VisiblePane {
+    owner: Weak<Scope>,
+    token: u64,
+    label: String,
+    bounds: EmbeddedBounds,
+}
+
+static VISIBLE: LazyLock<Mutex<VisiblePane>> = LazyLock::new(|| Mutex::new(VisiblePane::default()));
+
+pub fn close_scope(scope: &Scope) {
+    if let Ok(mut visible) = VISIBLE.lock() {
+        if visible.owner.upgrade().is_some_and(|owner| owner.handle == scope.handle) {
+            visible.owner = Weak::new();
+            visible.label.clear();
+        }
+    }
+    if let Some(app) = scope.app.get() {
+        let prefix = format!("{CHILD_WEBVIEW_LABEL}-{}-", scope.handle);
+        for (label, webview) in app.webviews() {
+            if label.starts_with(&prefix) {
+                if let Err(error) = webview.close() { tracing::warn!("closing scoped pane failed: {error}"); }
+            }
+        }
+    }
+}
+
+fn callback(scope: &Scope, tab_id: &str, generation: u64, url: &str, loading: bool) -> bool {
+    if scope.ensure_active().is_err() { return false }
+    let Ok(mut store) = scope.pane.lock() else { return false };
+    let Some(tab) = store.tabs.iter_mut().find(|tab| tab.id == tab_id && tab.generation == generation) else { return false };
+    if tab.url != url {
+        tab.history.truncate(tab.history_idx.saturating_add(1));
+        tab.history.push(url.into());
+        tab.history_idx = tab.history.len().saturating_sub(1);
+        tab.url = url.into();
+        tab.title = derive_title(url);
+    }
+    tab.loading = loading;
+    true
+}
+
+fn loaded_callback(scope: &Scope, tab_id: &str, generation: u64, url: &str, loading: bool) -> bool {
+    if scope.ensure_active().is_err() { return false }
+    let Ok(mut store) = scope.pane.lock() else { return false };
+    let Some(tab) = store.tabs.iter_mut().find(|tab| tab.id == tab_id && tab.generation == generation && tab.url == url) else { return false };
+    tab.loading = loading;
+    true
+}
 
 /// Derive a clean human-readable tab title from a URL before the page finishes loading.
 pub fn derive_title(raw: &str) -> String {
@@ -522,96 +573,75 @@ fn validate_embedded_navigation(raw: &str) -> Result<Url, String> {
     .map(|_| parsed)
 }
 
-fn apply_webview_state(app: &AppHandle, action: WebviewAction) -> Result<(), String> {
-    let (bounds, active_url, loaded_url) = {
-        let store = STORE.lock().map_err(|_| "embedded browser lock poisoned")?;
-        (
-            store.bounds(),
-            store.active_url().map(str::to_string),
-            store.loaded_url().to_string(),
-        )
+fn apply_webview_state(app: &AppHandle, scope: &Arc<Scope>, action: WebviewAction) -> Result<(), String> {
+    scope.ensure_active()?;
+    let (bounds, old_label) = {
+        let visible = VISIBLE.lock().map_err(|_| "embedded visibility lock poisoned")?;
+        if !visible.owner.upgrade().is_some_and(|owner| Arc::ptr_eq(&owner, scope)) { return Ok(()) }
+        (visible.bounds, visible.label.clone())
     };
-
-    if matches!(action, WebviewAction::Hide) || !bounds.visible || active_url.is_none() {
-        if let Some(wv) = app.get_webview(CHILD_WEBVIEW_LABEL) {
-            let _ = wv.hide();
-        }
+    let active = scope.pane.lock().map_err(|_| "embedded browser lock poisoned")?.active_tab().cloned();
+    if matches!(action, WebviewAction::Hide) || !bounds.visible || active.as_ref().is_none_or(|tab| tab.url.is_empty()) {
+        if let Some(wv) = app.get_webview(&old_label) { wv.hide().map_err(|error| error.to_string())?; }
         return Ok(());
     }
-
-    let target_url_str = match &action {
-        WebviewAction::Navigate(u) => u.clone(),
-        _ => active_url.unwrap_or_default(),
-    };
-    if target_url_str.is_empty() {
-        if let Some(wv) = app.get_webview(CHILD_WEBVIEW_LABEL) {
-            let _ = wv.hide();
-        }
-        return Ok(());
+    let active = active.unwrap();
+    let parsed = validate_embedded_url_sync(&active.url)?;
+    let prefix = format!("{CHILD_WEBVIEW_LABEL}-{}-{}-", scope.handle, active.id);
+    let existing_label = format!("{prefix}{}", active.generation);
+    if old_label != existing_label {
+        if let Some(wv) = app.get_webview(&old_label) { wv.hide().map_err(|error| error.to_string())?; }
     }
-    let parsed = validate_embedded_url_sync(&target_url_str)?;
-
-    if let Some(wv) = app.get_webview(CHILD_WEBVIEW_LABEL) {
-        let _ = wv.set_position(LogicalPosition::new(bounds.x, bounds.y));
-        let _ = wv.set_size(LogicalSize::new(bounds.width, bounds.height));
+    if let Some(wv) = app.get_webview(&existing_label) {
+        {
+            let mut visible = VISIBLE.lock().map_err(|_| "embedded visibility lock poisoned")?;
+            if !visible.owner.upgrade().is_some_and(|owner| Arc::ptr_eq(&owner, scope)) { return Err("pane owner changed".into()) }
+            visible.label = existing_label;
+        }
+        wv.set_position(LogicalPosition::new(bounds.x, bounds.y)).map_err(|error| error.to_string())?;
+        wv.set_size(LogicalSize::new(bounds.width, bounds.height)).map_err(|error| error.to_string())?;
         match action {
-            WebviewAction::Reload => {
-                let _ = wv.reload();
-            }
-            WebviewAction::Navigate(_) => {
-                let _ = wv.navigate(parsed.clone());
-                if let Ok(mut store) = STORE.lock() {
-                    store.set_loaded_url(parsed.to_string());
-                }
-            }
-            _ => {
-                if loaded_url != parsed.as_str() {
-                    let _ = wv.navigate(parsed.clone());
-                    if let Ok(mut store) = STORE.lock() {
-                        store.set_loaded_url(parsed.to_string());
-                    }
-                }
-            }
+            WebviewAction::Reload => wv.reload().map_err(|error| error.to_string())?,
+            _ if wv.url().map_err(|error| error.to_string())? != parsed => wv.navigate(parsed).map_err(|error| error.to_string())?,
+            _ => {}
         }
-        let _ = wv.show();
+        wv.show().map_err(|error| error.to_string())?;
         return Ok(());
     }
-
-    // Create child webview attached to main window
-    let Some(main_win) = app.get_window("main") else {
-        return Err("未找到主窗口 main，无法挂载内置浏览器".into());
+    let generation = {
+        let mut store = scope.pane.lock().map_err(|_| "embedded browser lock poisoned")?;
+        let tab = store.tabs.iter_mut().find(|tab| tab.id == active.id).ok_or("embedded tab closed")?;
+        tab.generation = tab.generation.wrapping_add(1);
+        tab.generation
     };
-
-    let builder = WebviewBuilder::new(CHILD_WEBVIEW_LABEL, WebviewUrl::External(parsed.clone()))
-        .on_navigation(|nav_url| {
-            let ok = validate_embedded_navigation(nav_url.as_str()).is_ok();
-            if ok {
-                if let Ok(mut store) = STORE.lock() {
-                    store.on_webview_navigated(nav_url.as_str());
-                }
-            }
-            ok
+    let label = format!("{prefix}{generation}");
+    {
+        let mut visible = VISIBLE.lock().map_err(|_| "embedded visibility lock poisoned")?;
+        if !visible.owner.upgrade().is_some_and(|owner| Arc::ptr_eq(&owner, scope)) { return Err("pane owner changed".into()) }
+        visible.label = label.clone();
+    }
+    let main_win = app.get_window("main").ok_or("未找到主窗口 main，无法挂载内置浏览器")?;
+    let nav_owner = Arc::downgrade(scope);
+    let load_owner = nav_owner.clone();
+    let nav_tab = active.id.clone();
+    let load_tab = nav_tab.clone();
+    let builder = WebviewBuilder::new(&label, WebviewUrl::External(parsed))
+        .incognito(true)
+        .on_navigation(move |url| {
+            validate_embedded_navigation(url.as_str()).is_ok()
+                && nav_owner.upgrade().is_some_and(|scope| callback(&scope, &nav_tab, generation, url.as_str(), true))
         })
-        .on_page_load(|_wv, payload| {
-            let url_str = payload.url().as_str();
-            if let Ok(mut store) = STORE.lock() {
-                match payload.event() {
-                    PageLoadEvent::Started => store.set_loading(true, Some(url_str)),
-                    PageLoadEvent::Finished => store.set_loading(false, Some(url_str)),
-                }
+        .on_page_load(move |_wv, payload| {
+            if let Some(scope) = load_owner.upgrade() {
+                loaded_callback(&scope, &load_tab, generation, payload.url().as_str(), matches!(payload.event(), PageLoadEvent::Started));
             }
         });
-
-    main_win
-        .add_child(
-            builder,
-            LogicalPosition::new(bounds.x, bounds.y),
-            LogicalSize::new(bounds.width, bounds.height),
-        )
-        .map_err(|e| format!("创建内置浏览器子视图失败: {e}"))?;
-
-    if let Ok(mut store) = STORE.lock() {
-        store.set_loaded_url(parsed.to_string());
+    let wv = main_win.add_child(builder, LogicalPosition::new(bounds.x, bounds.y), LogicalSize::new(bounds.width, bounds.height))
+        .map_err(|error| format!("创建内置浏览器子视图失败: {error}"))?;
+    let visible = VISIBLE.lock().map_err(|_| "embedded visibility lock poisoned")?;
+    if scope.ensure_active().is_err() || visible.label != label {
+        wv.close().map_err(|error| error.to_string())?;
+        return Err("pane navigation superseded".into());
     }
     Ok(())
 }
@@ -620,10 +650,11 @@ fn apply_webview_state(app: &AppHandle, action: WebviewAction) -> Result<(), Str
 pub async fn handle_tab_op(
     app: &AppHandle,
     op: &str,
-    on: Option<bool>,
+    scope: Arc<Scope>,
     target: Option<String>,
     url: Option<String>,
 ) -> Result<Value, String> {
+    let _ = scope.app.set(app.clone());
     let validated_url = match url.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         Some(raw) if matches!(op, "navigate" | "new" | "open") => {
             Some(validate_embedded_url(raw).await?.to_string())
@@ -632,18 +663,27 @@ pub async fn handle_tab_op(
     };
 
     let (action, snap) = {
-        let mut store = STORE.lock().map_err(|_| "embedded browser lock poisoned")?;
+        scope.ensure_active()?;
+        let mut store = scope.pane.lock().map_err(|_| "embedded browser lock poisoned")?;
         let action = store.apply_op(op, target.as_deref(), validated_url)?;
         (action, store.snapshot())
     };
 
-    apply_webview_state(app, action)?;
+    apply_webview_state(app, &scope, action)?;
+    let live_prefixes = scope.pane.lock().map_err(|_| "embedded browser lock poisoned")?.tabs.iter()
+        .map(|tab| format!("{CHILD_WEBVIEW_LABEL}-{}-{}-", scope.handle, tab.id)).collect::<Vec<_>>();
+    let scope_prefix = format!("{CHILD_WEBVIEW_LABEL}-{}-", scope.handle);
+    for (label, webview) in app.webviews() {
+        if label.starts_with(&scope_prefix) && !live_prefixes.iter().any(|prefix| label.starts_with(prefix)) {
+            webview.close().map_err(|error| error.to_string())?;
+        }
+    }
     Ok(json!({
         "ok": true,
         "local": true,
         "embedded": true,
         "op": op,
-        "on": on.unwrap_or(true),
+        "on": scope.handle,
         "target": target,
         "url": url,
         "state": snap,
@@ -651,17 +691,27 @@ pub async fn handle_tab_op(
 }
 
 /// Return current embedded pane tabs snapshot for `browser_pane_tabs`.
-pub fn tabs_snapshot() -> Value {
-    STORE
+pub fn tabs_snapshot(scope: &Scope) -> Value {
+    scope.pane
         .lock()
         .map(|s| s.snapshot())
         .unwrap_or_else(|_| json!({ "open": false, "tabs": [] }))
 }
 
 /// Called by `browser_mirror_start` so the 0.14.31 UI mounts `.lp__mirror` cleanly.
-pub fn on_mirror_start(app: &AppHandle, token: u64) -> Result<Value, String> {
+pub fn on_mirror_start(app: &AppHandle, scope: &Arc<Scope>, token: u64) -> Result<Value, String> {
+    let _ = scope.app.set(app.clone());
+    scope.ensure_active()?;
+    let old_label = {
+        let mut visible = VISIBLE.lock().map_err(|_| "embedded visibility lock poisoned")?;
+        let old = visible.label.clone();
+        visible.owner = Arc::downgrade(scope);
+        visible.token = token;
+        old
+    };
+    if let Some(wv) = app.get_webview(&old_label) { wv.hide().map_err(|error| error.to_string())?; }
     let (target, url, title) = {
-        let mut store = STORE.lock().map_err(|_| "embedded browser lock poisoned")?;
+        let mut store = scope.pane.lock().map_err(|_| "embedded browser lock poisoned")?;
         store.set_mirror_active(true);
         (
             store.current_id(),
@@ -669,7 +719,7 @@ pub fn on_mirror_start(app: &AppHandle, token: u64) -> Result<Value, String> {
             store.active_title(),
         )
     };
-    let _ = apply_webview_state(app, WebviewAction::None);
+    apply_webview_state(app, scope, WebviewAction::None)?;
     Ok(json!({
         "token": token,
         "target": if target.is_empty() { "default" } else { target.as_str() },
@@ -682,20 +732,36 @@ pub fn on_mirror_start(app: &AppHandle, token: u64) -> Result<Value, String> {
 }
 
 /// Called by `browser_mirror_stop` when the browser pane closes or becomes blank.
-pub fn on_mirror_stop(app: &AppHandle) {
-    if let Ok(mut store) = STORE.lock() {
+pub fn on_mirror_stop(app: &AppHandle, scope: &Arc<Scope>, token: u64) -> Result<(), String> {
+    let visible = VISIBLE.lock().map_err(|_| "embedded visibility lock poisoned")?;
+    if visible.owner.upgrade().is_some_and(|owner| Arc::ptr_eq(&owner, scope)) && visible.token != token {
+        return Err("mirror stop superseded".into());
+    }
+    drop(visible);
+    if let Ok(mut store) = scope.pane.lock() {
         store.set_mirror_active(false);
     }
-    let _ = apply_webview_state(app, WebviewAction::Hide);
+    apply_webview_state(app, scope, WebviewAction::Hide)
 }
 
 /// Handle toolbar navigation input (`back`, `forward`, `reload`, `stop`) routed via `browser_mirror_input`.
-pub fn on_mirror_nav(app: &AppHandle, action_name: &str) -> Result<bool, String> {
+pub fn on_mirror_nav(app: &AppHandle, scope: &Arc<Scope>, token: u64, action_name: &str) -> Result<bool, String> {
+    scope.ensure_active()?;
+    let visible = VISIBLE.lock().map_err(|_| "embedded visibility lock poisoned")?;
+    if visible.token != token || !visible.owner.upgrade().is_some_and(|owner| Arc::ptr_eq(&owner, scope)) {
+        return Err("only the visible pane accepts input".into());
+    }
+    let label = visible.label.clone();
+    drop(visible);
+    if action_name == "stop" {
+        app.get_webview(&label).ok_or("pane is not mounted")?.eval("window.stop()")
+            .map_err(|error| error.to_string())?;
+    }
     let action = {
-        let mut store = STORE.lock().map_err(|_| "embedded browser lock poisoned")?;
+        let mut store = scope.pane.lock().map_err(|_| "embedded browser lock poisoned")?;
         store.apply_op(action_name, None, None)?
     };
-    apply_webview_state(app, action)?;
+    apply_webview_state(app, scope, action)?;
     Ok(true)
 }
 
@@ -710,8 +776,14 @@ pub fn embedded_browser_sync_bounds(
     visible: bool,
 ) -> Result<Value, String> {
     let sanitized = EmbeddedBounds::sanitized(x, y, width, height, visible);
+    let scope = {
+        let mut visible = VISIBLE.lock().map_err(|_| "embedded visibility lock poisoned")?;
+        visible.bounds = sanitized;
+        visible.owner.upgrade()
+    };
+    let Some(scope) = scope else { return Ok(json!({"ok":true,"visible":false})) };
     let should_show = {
-        let mut store = STORE.lock().map_err(|_| "embedded browser lock poisoned")?;
+        let mut store = scope.pane.lock().map_err(|_| "embedded browser lock poisoned")?;
         store.set_bounds(sanitized);
         store.should_show_webview()
     };
@@ -720,7 +792,7 @@ pub fn embedded_browser_sync_bounds(
     } else {
         WebviewAction::Hide
     };
-    apply_webview_state(&app, action)?;
+    apply_webview_state(&app, &scope, action)?;
     Ok(json!({
         "ok": true,
         "visible": should_show,
@@ -734,6 +806,29 @@ pub fn embedded_browser_sync_bounds(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scoped_callbacks_cannot_write_another_tab_or_a_new_generation() {
+        // 旧 WKWebView 回调曾把结果写到后来切换的全局 current。
+        let page = crate::browser::scope::page("get", Some("pane-owner-test"), None, None).unwrap();
+        let owner = crate::browser::scope::resolve(page.get("on"), None).unwrap();
+        let first = {
+            let mut store = owner.pane.lock().unwrap();
+            store.apply_op("new", None, Some("https://example.com/a".into())).unwrap();
+            let first = store.current_id();
+            store.tabs[0].generation = 2;
+            store.apply_op("new", None, Some("https://example.com/b".into())).unwrap();
+            first
+        };
+        assert!(!callback(&owner, &first, 1, "https://example.com/stale", false));
+        assert!(callback(&owner, &first, 2, "https://example.com/redirect", false));
+        let store = owner.pane.lock().unwrap();
+        assert_eq!(store.active_url(), Some("https://example.com/b"));
+        assert_eq!(store.tabs[0].url, "https://example.com/redirect");
+        drop(store);
+        crate::browser::scope::release(owner.handle).unwrap();
+        assert!(!callback(&owner, &first, 2, "https://example.com/expired", false));
+    }
 
     #[test]
     fn url_validation_allows_public_and_loopback_and_blocks_ssrf_and_bad_schemes() {

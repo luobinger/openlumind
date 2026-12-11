@@ -102,3 +102,28 @@ def aim_camera(center, radius, yaw_deg=35.0, pitch_deg=20.0, ortho=False):
     cam_data.clip_end = radius * 50
     bpy.context.scene.camera = cam
     return cam
+
+
+def bind_action_to_object(obj, action):
+    """Assign `action` to `obj` and bind its Blender 5.x ActionSlot so keyframes actually evaluate."""
+    ad = obj.animation_data_create()
+    ad.action = action
+    if hasattr(ad, "action_slot") and getattr(action, "slots", None) is not None:
+        suitable = list(getattr(ad, "action_suitable_slots", []))
+        if suitable:
+            ad.action_slot = suitable[0]
+        elif len(action.slots) > 0:
+            ad.action_slot = action.slots[0]
+        else:
+            ad.action_slot = action.slots.new(id_type="OBJECT", name=obj.name)
+    return ad
+
+
+def action_fcurves(obj, action):
+    """Return the fcurves collection for `action` on `obj` across Blender 4.x and Blender 5.x."""
+    if hasattr(action, "fcurves"):
+        return action.fcurves
+    from bpy_extras import anim_utils
+    ad = bind_action_to_object(obj, action)
+    bag = anim_utils.action_ensure_channelbag_for_slot(action, ad.action_slot)
+    return bag.fcurves

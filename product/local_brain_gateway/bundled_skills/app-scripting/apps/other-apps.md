@@ -1,6 +1,6 @@
 # Where each common app's scripting lives
 
-Starting points, not guarantees: versions and editions move these around, and only SketchUp's bridge ships with this skill. Check on this machine (the app's menus, `<tool> --help`, the app's own docs) before building on one, and when you get one working, write it down in `~/.mrdayone/app-bridges/<app>/README.md`.
+Starting points, not guarantees: versions and editions move these around, and only SketchUp's bridge ships with this skill. Check on this machine (the app's menus, `<tool> --help`, the app's own docs) before building on one, and when you get one working, write it down in `~/.openlumind/app-bridges/<app>/README.md`.
 
 "Bridge" below means `bridges/python_bridge.py` with the `SCHEDULE` named.
 

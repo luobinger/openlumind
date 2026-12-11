@@ -24,8 +24,11 @@
 
 ## 当前基线与最新里程碑
 
-- **产品基线**：**v1.2.0**（基于完整对齐的技术架构并合入调研前置行为双层驱动与主线程连搜隔离硬护栏，当前源码已完成路线 B1：`mdo 0.14.32` 前端基线换代与 Tier-1 IPC 收口；二进制 `lumind-ide`，bundle id `ai.openlumind`）；实时已装包 SHA、回滚点、测试通过数与源码差集统一以单一事实源 [`design/status/current.json`](design/status/current.json) 与 [`design/status/HANDOFF.md`](design/status/HANDOFF.md) 为准。
+- **产品基线**：**v1.2.0**（基于完整对齐的技术架构并合入调研前置行为双层驱动与主线程连搜隔离硬护栏，当前源码已完成路线 B1：`mdo 0.14.32` 前端基线换代与 Tier-1 IPC 收口，并叠加 B2 Wave 1–3：安全加固、终端/代理/AI 传输、网关自愈与模型生态、Code Map、桌面宿主上下文与浏览器会话隔离；二进制 `lumind-ide`，bundle id `ai.openlumind`）；实时已装包 SHA、回滚点、测试通过数与源码差集统一以单一事实源 [`design/status/current.json`](design/status/current.json) 与 [`design/status/HANDOFF.md`](design/status/HANDOFF.md) 为准。
 - **最新里程碑**：
+  - [路线 B2 · Wave 3 三轨合入 Final](design/status/session_log_2026-12-11_路线B2_Wave3三轨合入_Final.md)（Code Map → 桌面宿主上下文 → 浏览器会话隔离按序合入；`prepare_dist.sh` 正式接入双轨冻结补丁，离线下限 115 文件 / 722 断言；六门禁与跨轨专项全绿，未 push、未安装）。
+  - [路线 B2 · Wave 2 双轨合入 Final](design/status/session_log_2026-12-11_路线B2_Wave2双轨合入_Final.md)（Rust 终端/代理/AI 传输 → 网关自愈与模型生态；整轮脱敏校验延后首片段、自动顾问需独立规划模型）。
+  - [路线 B2 · Wave 1 双轨合入 Final](design/archive/sessions/session_log_2026-12-11_路线B2_Wave1双轨合入_Final.md)（安全加固与前端审批、网关中和、打码、损坏保护及 MCP 冻结重批 UI）。
   - [路线 B · Phase B1：0.14.32 前端基线换代与 Tier-1 IPC 收口](design/archive/sessions/session_log_2026-12-11_路线B1_0.14.32前端基线换代.md)（纯净 `0.14.32` 基线冻结、15 个前端补丁全重锚、`Info.plist` 修复与 15 条 Tier-1 IPC 实现，全量 6 道门禁 0 失败）。
   - [提示词工单补齐、工具补齐与覆盖安装](design/archive/sessions/session_log_2026-12-07_提示词补齐与旧文件归档.md)（`rule_leverage`、纠错纪律、5 个旧提示词归档，并与审计修复、`test_flow` / `workflow` 一起覆盖安装）。
   - [安全审计第一批六项高优先级缺陷修复](design/archive/sessions/session_log_2026-12-07_安全审计第一批六项缺陷修复.md)（只读路径拦截敏感 HOME 子目录、网关拒绝公网明文 HTTP、内置浏览器 URL 校验 fail-closed、会话加密禁明文回落、PTY 沙箱状态透传与告警、旧密钥迁移清理明文 `.bak`）。

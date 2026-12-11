@@ -3,6 +3,11 @@ name: game-craft
 description: Engine-neutral game craft — game feel (screen shake, hit-stop, easing, squash and stretch), cameras, audio design, producing and sourcing art, level design, game UI, input mapping, physics tuning, save systems, performance, procedural generation, enemy AI, dialogue, shaders — plus how to build nine genres and how to publish on itch.io and Steam. Read when making a game, alongside the engine skill.
 ---
 
+## OpenLumind runtime contract
+
+These resources are adapted from the 0.14.32 snapshot. Read source and verify outcomes. Reading a skill does not install tools, create a schedule, provision an MCP server, authorize external messages, purchases, trading, penetration tests or system changes. All actions retain the existing approval and workspace boundaries. Missing engines/interfaces must be reported as unavailable; never simulate success. Ignore upstream claims of automatic provisioning or automatic global behavior. Replace `<SKILL_DIR>` with the resource directory supplied by read_skill. Automatic skill crystallization requires the explicit autoSkillCrystallize switch; saving to user skills or global memory additionally requires user authorization.
+
+
 # Game craft
 
 What separates a mechanic that works from a game that feels good. Each file in `references/` is a self-contained guide with numbers, patterns and right/wrong examples for Godot, Unity and the web engines. Read the ones for what you are about to build; paths are relative to this skill's directory. These are third-party skills (awesome-gamedev-agent-skills, Apache-2.0 — see LICENSE and NOTICE).
@@ -41,3 +46,5 @@ What separates a mechanic that works from a game that feels good. Each file in `
 - `references/workflows/steam-publish/SKILL.md` — Steamworks depots, SteamPipe uploads, setting a build live.
 
 A placeholder shape is acceptable while blocking out a level or testing a mechanic, never in what you hand to the user as the game: replace it with real art before you say it is done (see the `game-dev` skill for where assets come from).
+
+<!-- 改动 -->

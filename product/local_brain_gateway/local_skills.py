@@ -7,6 +7,7 @@ from __future__ import annotations
 import os
 import re
 from pathlib import Path
+import context_policy
 
 APPDATA = os.environ.get("OPENLUMIND_APPDATA") or os.path.expanduser("~/Library/Application Support/ai.openlumind")
 # 技能库的落点必须和 Rust 的 skills_root() 是同一个目录：mcp.rs 里 skills_root() =
@@ -108,6 +109,12 @@ def _collect(root, deep, prefix):
     return [_parse(str(p), str(p.relative_to(base)), prefix) for p in paths if p.is_file()]
 
 
+def skill_allowed(name, path=""):
+    restricted = {"cyber-defense", "reverse-engineering", "rea-reverse-engineering"}
+    names = {str(name).strip().lower(), *Path(path).parts}
+    return not (restricted & names) or context_policy.rea_enabled()
+
+
 def list_skills():
     """Bundled catalog + the user's own skills (user overrides bundled by name).
 
@@ -123,4 +130,5 @@ def list_skills():
         merged[s["name"].lower()] = s
     for s in _collect(SKILLS_DIR, deep=True, prefix="user"):
         merged[s["name"].lower()] = s          # user wins on name collision
-    return sorted(merged.values(), key=lambda x: x["name"])
+    return sorted((skill for skill in merged.values() if skill_allowed(skill["name"], skill["path"])),
+                  key=lambda x: x["name"])
