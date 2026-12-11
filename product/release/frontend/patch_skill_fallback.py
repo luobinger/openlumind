@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Wire the pinned frontend's read_skill handler to the gateway skill endpoint.
 
-The baseline bundle is a pinned, minified 0.14.31 build. Its read_skill handler
+The baseline bundle is a pinned, minified 0.14.32 build. Its read_skill handler
 looks up the user skill directory only; bundled skill bodies live inside the
 PyInstaller gateway and are never copied into the app. `ol_bootstrap.js` exposes
 `window.__OPENLUMIND_READ_SKILL__`, which fetches `/api/skills/<name>` with the
@@ -25,10 +25,10 @@ import os
 import sys
 from pathlib import Path
 
-ANCHOR = "_0x55b4d4=_0x213109(_0x3cf361,_0x1a8beb);"
+ANCHOR = "_0x102a07=_0xde22e8(_0x2f4f6c,_0x3eb34c);"
 FALLBACK = ANCHOR + (
-    "if(!_0x55b4d4&&window.__OPENLUMIND_READ_SKILL__)try{"
-    "_0x55b4d4=await window.__OPENLUMIND_READ_SKILL__(_0x1a8beb);}catch{}"
+    "if(!_0x102a07&&window.__OPENLUMIND_READ_SKILL__)try{"
+    "_0x102a07=await window.__OPENLUMIND_READ_SKILL__(_0x3eb34c);}catch{}"
 )
 MARKER = "window.__OPENLUMIND_READ_SKILL__"
 

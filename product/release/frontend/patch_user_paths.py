@@ -1,34 +1,41 @@
 #!/usr/bin/env python3
-"""Wire the pinned frontend into the OpenLumind user directory without relocating projects."""
+"""Wire the pinned 0.14.32 frontend into the OpenLumind user directory without relocating projects."""
 import argparse
 import os
 from pathlib import Path
+import sys
+
+HERE = Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+import patch_brand_table as pbt  # noqa: E402
 
 IMPORT = ("import { userStateDir as __olUserStateDir, settingsRelativePath as __olSettingsPath"
           ", npmInstallPrefix as __olNpmPrefix } from './ol_user_paths.js';\n")
 REPLACEMENTS = (
-    ("_0x561362(_0x36eecb,'.mrdayone/settings.json')",
-     "_0x561362(_0x36eecb,__olSettingsPath(_0x4fa790))"),
-    ("var w1=_0x5de526(0x8800),ZUn=", "var w1=__olUserStateDir,ZUn="),
-    # E1 is also used by the project settings editor; preserve its two lookup paths.
-    ("E1=_0x1d111c=>[w1+'/'+_0x1d111c,ZUn+'/'+_0x1d111c]",
-     "E1=_0x1d111c=>['.mrdayone/'+_0x1d111c,ZUn+'/'+_0x1d111c]"),
-    *((f"D1({home},E1({decoder}(0x7683)))", f"D1({home},[__olSettingsPath('user_settings')])")
-      for home, decoder in (("_0xae3ccf", "_0x49cb4c"), ("_0x12ee58", "_0x5415ca"),
-                            ("_0x4ff34c", "_0x2a52c9"), ("_0x52f8d0", "_0x2eb8bb"))),
-    ("_0x4f8475+_0x3a45e9(0x25dd)", "_0x4f8475+'/'+__olSettingsPath('user_settings')"),
-    ("B9+_0x5de526(0x25dd)", "B9+'/'+__olSettingsPath('user_settings')"),
-    ("stateDirs:_0x369579=[_0x5de526(0x8800)]", "stateDirs:_0x369579=[__olUserStateDir]"),
-    ("'stateDirs':[w1,ZUn]", "'stateDirs':[w1]"),
-    (r"/[\\/]\.mrdayone[\\/]settings\.json$/", r"/[\\/]\.(?:openlumind|mrdayone)[\\/]settings\.json$/"),
-    ("settingsLabel:_0xcc02a='~/.mrdayone/settings.json'", "settingsLabel:_0xcc02a='~/'+__olSettingsPath('user_settings')"),
-    ("let _0x36e02b=_0x37e05a(0x3efc)", "let _0x36e02b='~/'+__olSettingsPath('user_settings')"),
-    (r"\uFF08~/.mrdayone/settings.json\x20", r"\uFF08~/.openlumind/settings.json\x20"),
-    ("_0xc321f9+_0x1872ca(0x85ad)", "_0xc321f9+'/'+__olUserStateDir+'/skill-runtime'"),
-    ("+_0x156385+_0x6d9a5f(0x8800)+_0x156385+'skill-runtime'",
-     "+_0x156385+__olUserStateDir+_0x156385+'skill-runtime'"),
+    ("[_0x2efa1a,'user_settings',_0x4e6f10(0x6e65)]",
+     "[_0x2efa1a,'user_settings',__olSettingsPath('user_settings')]"),
+    ("var o1=_0x19bce0(0x1aa9),T1n=", "var o1=__olUserStateDir,T1n="),
+    # c1 is also used by the project settings editor; preserve its two lookup paths.
+    ("c1=_0x341dae=>[o1+'/'+_0x341dae,T1n+'/'+_0x341dae]",
+     "c1=_0x341dae=>['.mrdayone/'+_0x341dae,T1n+'/'+_0x341dae]"),
+    *((f"l1({home},c1({decoder}(0x6d62)))", f"l1({home},[__olSettingsPath('user_settings')])")
+      for home, decoder in (("_0x45890c", "_0x5a1596"), ("_0x4ac416", "_0x14f629"),
+                            ("_0x5cecb1", "_0x5e2ade"), ("_0x8ceafc", "_0x481ff7"))),
+    ("_0x3273dc+'/.mrdayone/settings.json'", "_0x3273dc+'/'+__olSettingsPath('user_settings')"),
+    ("z9+'/.mrdayone/settings.json'", "z9+'/'+__olSettingsPath('user_settings')"),
+    ("stateDirs:_0x1f4a66=[_0x19bce0(0x1aa9)]", "stateDirs:_0x1f4a66=[__olUserStateDir]"),
+    ("'stateDirs':[o1,T1n]", "'stateDirs':[o1]"),
+    (r"/[\\/]\.(?:mrdayone|claude)[\\/]settings\.json$/", r"/[\\/]\.(?:openlumind|mrdayone|claude)[\\/]settings\.json$/"),
+    ("settingsLabel:_0x382b7f=_0x19bce0(0x4b70)", "settingsLabel:_0x382b7f='~/'+__olSettingsPath('user_settings')"),
+    ("let _0x29a5f9='~/.mrdayone/settings.json'", "let _0x29a5f9='~/'+__olSettingsPath('user_settings')"),
+    ("'" + pbt.encode("（~/.mrdayone/settings.json 读不出来：") + "'",
+     "'" + pbt.encode("（~/.openlumind/settings.json 读不出来：") + "'"),
+    ("_0x576b73+'/.mrdayone/skill-runtime'", "_0x576b73+'/'+__olUserStateDir+'/skill-runtime'"),
+    ("+_0x2c4329+_0x537517(0x1aa9)+_0x2c4329+_0x537517(0x4847)",
+     "+_0x2c4329+__olUserStateDir+_0x2c4329+_0x537517(0x4847)"),
     (r"/\/\.mrdayone\/skill-runtime$/", r"/\/\.openlumind\/skill-runtime$/"),
-    ("I8n=T8?_0x5de526(0x75f8):_0x5de526(0x523c)", "I8n=__olNpmPrefix(T8)"),
+    ("lsr=b8?'%USERPROFILE%\\x5c.mrdayone\\x5cnpm-global':'$HOME/.mrdayone/npm-global'", "lsr=__olNpmPrefix(b8)"),
 )
 
 
@@ -53,7 +60,7 @@ def main() -> None:
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[2]
     dist = Path(os.environ.get('OPENLUMIND_DIST', root / 'app/dist'))
-    candidates = [p for p in (dist / 'assets').glob('main-*.js') if 'function tYe(' in p.read_text()]
+    candidates = [p for p in (dist / 'assets').glob('main-*.js') if 'function dWe(' in p.read_text()]
     if len(candidates) != 1:
         parser.error('expected one release bundle with a user settings loader')
     path = candidates[0]

@@ -25,7 +25,12 @@ class SecurityGatesReleaseTests(unittest.TestCase):
         # 语法校验：确保补丁没有把 JS 语法改坏
         dist = Path(os.environ.get("OPENLUMIND_DIST", ROOT / "product/app/dist"))
         bundle = sg.find_main_bundle(dist)
-        res = subprocess.run(["node", "--check", str(bundle)], capture_output=True, text=True)
+        res = subprocess.run(
+            ["node", "--input-type=module", "--check"],
+            input=bundle.read_text(encoding="utf-8"),
+            capture_output=True,
+            text=True,
+        )
         self.assertEqual(res.returncode, 0, res.stderr)
 
     def test_idempotence_from_unpatched_anchors(self) -> None:
@@ -46,24 +51,27 @@ class SecurityGatesReleaseTests(unittest.TestCase):
                 sg.verify_patched(mutated)
 
     def test_runtime_behavior_of_fzn_and_f0_in_dist_bundle(self) -> None:
-        """提取正式包中的 FZn 与 F0 到 Node 执行，证实 fail-closed 标记与默认关闭沙箱逃逸在运行时成立。"""
+        """提取正式包中的 t7n 与 x0 到 Node 执行，证实 fail-closed 标记与默认关闭沙箱逃逸在运行时成立。"""
         text = self._dist_main_text()
-        fzn_start = text.index("var NZn=")
-        fzn_end = text.index("function IZn(", fzn_start)
+        fzn_start = text.index("var $5n=")
+        fzn_end = text.index("function n7n(", fzn_start)
         fzn_snippet = text[fzn_start:fzn_end]
 
-        f0_start = text.index("function F0(")
-        f0_end = text.index("function LKn(", f0_start)
+        f0_start = text.index("function x0(")
+        f0_end = text.index("function S0(", f0_start)
         f0_snippet = text[f0_start:f0_end]
 
         script = f"""
-        const _0x5de526 = (k) => ({{
-          0x6ffb: 'read.list.cmd.termtask.termread.http.mcp.search.web.websearch',
-          0x57df: 'has',
-          0x2d67: '_search',
-          0x44ec: '_panelConfig',
-          0x2d12: 'apiKeyId',
-          0x428c: 'getItem',
+        const _0x19bce0 = (k) => ({{
+          0x6bc5: 'read.list.cmd.termtask.termread.http.mcp.search.web.websearch',
+          0x6d2b: 'has',
+          0x22b0: 'endsWith',
+          0x3ca6: '_search',
+          0x6665: '_panelConfig',
+          0x7b2a: 'apiKeyId',
+          0x439: 'device:',
+          0x41aa: 'getItem',
+          0x736b: 'michael-ide.autoAllowSandbox',
         }})[k];
         let _store = {{}};
         const localStorage = {{ getItem: (k) => (k in _store ? _store[k] : null) }};
@@ -71,16 +79,17 @@ class SecurityGatesReleaseTests(unittest.TestCase):
         {f0_snippet}
         const assert = require('node:assert/strict');
         for (const t of ['read', 'skill', 'recall', 'remote', 'schedule', 'office_read', 'learndesign', 'readscreen', 'figma', 'uiclick', 'system', 'future_unregistered_tool']) {{
-          assert.equal(FZn(t), true, t + ' must be tagged as external data');
+          assert.equal(t7n(t), true, t + ' must be tagged as external data');
         }}
         for (const t of ['write', 'edit', 'plan', 'think']) {{
-          assert.equal(FZn(t), false, t + ' must remain untagged local confirmation');
+          assert.equal(t7n(t), false, t + ' must remain untagged local confirmation');
         }}
-        assert.equal(F0(), false, 'F0 must default to false when unset');
+        assert.equal(x0(), false, 'x0 must default to false when unset');
+        assert.equal(x0({{ _panelConfig: {{ apiKeyId: 'cloud-key' }} }}), false, 'x0 must stay false for non-device key');
         _store['michael-ide.autoAllowSandbox'] = '0';
-        assert.equal(F0(), false);
+        assert.equal(x0(), false);
         _store['openlumind.autoAllowSandbox'] = '1';
-        assert.equal(F0(), true, 'explicit 1 allows sandbox escape');
+        assert.equal(x0(), true, 'explicit 1 allows sandbox escape');
         console.log('RUNTIME_OK');
         """
         res = subprocess.run(["node", "-e", script], capture_output=True, text=True)
@@ -91,7 +100,7 @@ class SecurityGatesReleaseTests(unittest.TestCase):
         text = self._dist_main_text()
         self.assertIn("[SANDBOX_NONE]", text)
         self.assertIn("[SANDBOX_BROKEN]", text)
-        self.assertIn("_0x1b0056['entry']?.['sandboxBroken']", text)
+        self.assertIn("_0x5debef['entry']?.['sandboxBroken']", text)
         bootstrap = (ROOT / "product/release/frontend/ol_bootstrap.js").read_text(encoding="utf-8")
         self.assertIn("local-crypto-init-failed", bootstrap)
         self.assertIn("local_crypto_init_error", bootstrap)

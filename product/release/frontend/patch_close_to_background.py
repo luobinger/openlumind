@@ -8,7 +8,7 @@
 Rust 侧在 on_window_event 里拦了主窗口的 CloseRequested 并 hide，但拦不住前端
 自己主动 destroy，所以这里把主窗口那一次 destroy 换成 hide。
 
-`CH` 是前端自己的 `?w=sub` 判断：副窗口仍要 destroy，让 Rust 的 Destroyed
+`xH` 是前端自己的 `?w=sub` 判断：副窗口仍要 destroy，让 Rust 的 Destroyed
 分支按窗口收掉它拉起的 MCP 子进程；不区分的话，关副窗口会留下没人用的
 node / uvx。非 macOS 也保持 destroy：Windows/Linux 没有托盘，隐藏后用户
 没有任何入口能把窗口拿回来。
@@ -30,10 +30,10 @@ from pathlib import Path
 # 回调自己的 `});`，否则补丁会把自己的输出再当成一次未打补丁的输入。
 # 主窗口隐藏走 Rust 自定义命令 `hide_main_window`，避免 macOS 原生全屏下前端直接
 # 调 `window.hide()` 抢先 `orderOut:` 把用户留在纯黑 Fullscreen Space 中。
-ANCHOR = "await _0x459792[_0x3a07e1(0x104a)]();});"
+ANCHOR = "await _0x46b3a9[_0x433ac8(0x22a0)]();});"
 PATCHED = (
-    "await (CH||!/Mac/.test(navigator.platform||'')"
-    "?_0x459792[_0x3a07e1(0x104a)]():window.__TAURI_INTERNALS__.invoke('hide_main_window'));});"
+    "await (xH||!/Mac/.test(navigator.platform||'')"
+    "?_0x46b3a9[_0x433ac8(0x22a0)]():window.__TAURI_INTERNALS__.invoke('hide_main_window'));});"
 )
 
 

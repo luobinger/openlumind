@@ -22,8 +22,8 @@ const { decoder, moduleUrl, reader, oldReader, root } = JSON.parse(fs.readFileSy
 async function check(code, pathFor) {
   const stop = new Error('settings files read');
   const calls = [];
-  const context = vm.createContext({ __olSettingsPath: pathFor, i_() { throw stop; } });
-  const makeLoader = vm.runInContext(decoder + '\n' + code + '\ntYe;', context);
+  const context = vm.createContext({ __olSettingsPath: pathFor, Ym() { throw stop; } });
+  const makeLoader = vm.runInContext(decoder + ';var _0x19bce0=_0x55b2;\n' + code + '\ndWe;', context);
   await assert.rejects(makeLoader({
     home: () => root + '/home',
     readText(path) {
@@ -53,12 +53,12 @@ async function check(code, pathFor) {
 
 def main():
     dist = Path(os.environ.get('OPENLUMIND_DIST', PRODUCT / 'app/dist')).resolve()
-    (bundle,) = [p for p in (dist / 'assets').glob('main-*.js') if 'function tYe(' in p.read_text()]
+    (bundle,) = [p for p in (dist / 'assets').glob('main-*.js') if 'function dWe(' in p.read_text()]
     source = bundle.read_text()
     # Keep the real loop and callbacks intact. Stop before interpreting the settings.
-    start = source.index('function tYe(')
-    end = source.index('let _0x5839d4=i_(', start)
-    reader = source[start:end] + 'i_();}return {load:_0x359232};}'
+    start = source.index('function dWe(')
+    end = source.index('let _0x1f0ecd=Ym(', start)
+    reader = source[start:end] + 'Ym();}return {load:_0x1ac0af};}'
     old, new = REPLACEMENTS[0]
     assert reader.count(new) == 1, 'settings reader is not wired to the release module'
     with tempfile.TemporaryDirectory(prefix='ol-settings-') as temporary:

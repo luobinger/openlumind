@@ -23,8 +23,23 @@ class DistTestFlowReleaseTests(unittest.TestCase):
         bundle = ptf.find_main_bundle(dist)
         text = bundle.read_text(encoding="utf-8")
         ptf.verify_patched(text)
-        res = subprocess.run(["node", "--check", str(bundle)], capture_output=True, text=True)
+        res = subprocess.run(
+            ["node", "--input-type=module", "--check"],
+            input=text,
+            capture_output=True,
+            text=True,
+        )
         self.assertEqual(res.returncode, 0, res.stderr)
+        dm_bundle = ptf.find_desktop_mode_bundle(dist)
+        dm_text = dm_bundle.read_text(encoding="utf-8")
+        ptf.verify_desktop_mode_patched(dm_text)
+        dm_res = subprocess.run(
+            ["node", "--input-type=module", "--check"],
+            input=dm_text,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(dm_res.returncode, 0, dm_res.stderr)
         for mod in ("ol_test_flow.js", "test-flow.js", "test-flow-image.js"):
             mod_path = dist / "assets" / mod
             self.assertTrue(mod_path.is_file(), f"missing {mod_path}")
@@ -51,6 +66,18 @@ class DistTestFlowReleaseTests(unittest.TestCase):
             mutated = text.replace(new, old, 1)
             with self.assertRaises(ValueError, msg=f"mutation dropping {new} was not caught"):
                 ptf.verify_patched(mutated)
+
+        dm_text = ptf.find_desktop_mode_bundle(dist).read_text(encoding="utf-8")
+        dm_unpatched = dm_text
+        for old, new in reversed(ptf.DESKTOP_MODE_REPLACEMENTS):
+            self.assertIn(new, dm_unpatched)
+            dm_unpatched = dm_unpatched.replace(new, old, 1)
+        self.assertEqual(ptf.patch_desktop_mode(dm_unpatched), dm_text)
+        self.assertEqual(ptf.patch_desktop_mode(dm_text), dm_text)
+        for old, new in ptf.DESKTOP_MODE_REPLACEMENTS:
+            mutated = dm_text.replace(new, old, 1)
+            with self.assertRaises(ValueError, msg=f"desktop-mode mutation dropping {new} was not caught"):
+                ptf.verify_desktop_mode_patched(mutated)
 
     def test_dist_test_flow_stages_1_to_4_end_to_end(self) -> None:
         dist = self._dist()

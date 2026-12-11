@@ -9,11 +9,12 @@
 #
 # Steps (all idempotent):
 #   1. MSE exemption list  — /api/ide/assemble, /v1/models, /api/models, /api/me
-#   2. brand, text level   — index.html + every dist html + every dist asset js
-#   3. brand, string table — obfuscator array (custom base64), e.g. " — Mr. Day One"
-#   4. bootstrap           — copy release/frontend/ol_bootstrap.js into assets/
-#   5. theme overrides     — copy ol-theme.css into assets/ and link it from index.html
-#   6. accent sweep        — replace hardcoded #1a73e8 with var(--accent) in dist css
+#   2. no simplified-prompt — localAssemble always true + i18n copy alignment (8 langs)
+#   3. brand, text level   — index.html + every dist html/css + every dist asset js
+#   4. brand, string table — obfuscator array (custom base64), e.g. " — Mr. Day One"
+#   5. bootstrap           — copy release/frontend/ol_*.js into assets/ & inject into index.html
+#   6. theme overrides     — copy ol-theme.css into assets/ and link it from index.html
+#   7. accent sweep        — replace hardcoded #1a73e8 with theme accent in dist css + js
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -36,22 +37,26 @@ fi
 [ -d "$DIST/assets" ] || die "no $DIST/assets — prepare the OpenLumind release frontend first"
 command -v node >/dev/null || die "node not found (needed for node --check)"
 
-# 首次选布局时图片来自本地 /assets。只拷 JS 会在三张卡片上留下问号。
-"$PY" - "$DIST/assets" "$PATCHES/layout-previews" "$MODE" <<'PY'
+# 首次选布局时图片来自本地 /assets（0.14.32 起直接内置在 frontend-baseline.zip 中）。
+# 校对 layout-picker-*.js 引用的 12 张 .webp 在 $DIST/assets 内完整存在且为合法 WebP。
+"$PY" - "$DIST/assets" <<'PY'
 from pathlib import Path
-import re, sys, shutil
-assets, originals = map(Path, sys.argv[1:3])
-(picker,) = assets.glob('layout-picker-*.js')
-names = re.findall(r'/assets/([\w-]+\.webp)`', picker.read_text())
+import re, sys
+assets = Path(sys.argv[1])
+pickers = list(assets.glob('layout-picker-*.js'))
+if len(pickers) != 1:
+    sys.exit(f'layout-picker: expected 1 chunk, found {len(pickers)}')
+names = re.findall(r'/assets/([\w-]+\.webp)`', pickers[0].read_text(encoding='utf-8'))
 variants = {f'{layout}-{theme}-{lang}' for layout in ('ide','desktop','game') for theme in ('light','dark') for lang in ('zh','en')}
 if len(names) != 12 or {n.rsplit('-', 1)[0] for n in names} != variants:
     sys.exit('layout-picker: unexpected preview references')
 for name in names:
-    src, dest = originals / name, assets / name
-    if sys.argv[3] == 'apply':
-        shutil.copyfile(src, dest)
-    if not dest.is_file() or dest.read_bytes() != src.read_bytes():
-        sys.exit(f'layout-picker: missing or changed preview {name}')
+    dest = assets / name
+    if not dest.is_file():
+        sys.exit(f'layout-picker: missing built-in preview {name}')
+    data = dest.read_bytes()
+    if len(data) == 0 or data[:4] != b'RIFF' or data[8:12] != b'WEBP':
+        sys.exit(f'layout-picker: invalid webp preview {name}')
 PY
 
 # 超级管理员的头像来自 /api/me 的 avatar 字段；前端按 /assets/superadmin-avatar.webp
@@ -72,11 +77,13 @@ fi
 cmp -s "$REA_ICON" "$DIST/assets/rea-icon.png" || die "dist REA badge icon differs from source"
 
 if [ "$MODE" = "apply" ]; then
-  say "1/4 MSE exemption list"
+  say "1/6 MSE exemption list"
   OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_mse_exempt.py"
-  say "2/4 brand (text)"
+  say "no simplified-prompt path: full prompts/tools in both connection modes"
+  OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_no_simplified_prompt.py"
+  say "2/6 brand (text)"
   OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_brand.py" | tail -1
-  say "3/4 brand (obfuscator string table)"
+  say "3/6 brand (obfuscator string table)"
   OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_brand_table.py" | tail -1
   say "about metadata (version + developer)"
   OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_about_metadata.py"
@@ -91,18 +98,7 @@ if [ "$MODE" = "apply" ]; then
   # 只拦 Rust 的 CloseRequested 拦不住它，所以这条必须跟着前端快照一起打。
   say "close to background"
   OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_close_to_background.py"
-  "$PY" - "$DIST/index.html" <<'PY'
-from pathlib import Path
-import sys
-p = Path(sys.argv[1])
-html = p.read_text()
-link = '<script src="/assets/ol_replay.js"></script>'
-if link not in html:
-    if '<head>' not in html:
-        sys.exit('missing head: cannot wire conversation recovery')
-    p.write_text(html.replace('<head>', '<head>\n' + link, 1))
-PY
-  say "4/5 bootstrap + agentbar"
+  say "4/6 bootstrap + agentbar + runtime modules"
   cp "$PATCHES/ol_model_store.js" "$DIST/assets/ol_model_store.js"
   cp "$PATCHES/ol_local_link_opener.js" "$DIST/assets/ol_local_link_opener.js"
   cp "$PATCHES/ol_chat_storage.js" "$DIST/assets/ol_chat_storage.js"
@@ -112,23 +108,6 @@ PY
   OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_rea_mcp_hooks.py"
   say "security gates"
   OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_security_gates.py"
-  "$PY" - "$DIST/index.html" <<'PY'
-from pathlib import Path
-import sys
-p = Path(sys.argv[1])
-html = p.read_text()
-bootstrap = '<script src="/assets/ol_bootstrap.js"></script>'
-store = '<script src="/assets/ol_model_store.js"></script>'
-opener = '<script src="/assets/ol_local_link_opener.js"></script>'
-chat_storage = '<script src="/assets/ol_chat_storage.js"></script>'
-chat_media = '<script src="/assets/ol_chat_media.js"></script>'
-rea_module = '<script src="/assets/ol_rea_module.js"></script>'
-if html.count(bootstrap) != 1:
-    sys.exit('missing or duplicate bootstrap script')
-missing = [tag for tag in (store, opener, chat_storage, chat_media, rea_module) if tag not in html]
-if missing:
-    p.write_text(html.replace(bootstrap, '\n    '.join([*missing, bootstrap]), 1))
-PY
   cp "$PATCHES/ol_agentbar.js" "$DIST/assets/ol_agentbar.js"
   cp "$PATCHES/ol_model_dialog.js" "$DIST/assets/ol_model_dialog.js"
   cp "$PATCHES/ol_model_discovery.js" "$DIST/assets/ol_model_discovery.js"
@@ -143,23 +122,47 @@ PY
   cp "$PATCHES/ol_workflow.js" "$DIST/assets/ol_workflow.js"
   OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_workflow.py"
 
-  # 5) 强调色与正文排版的覆盖表。官方 CSS 是压缩产物、重新解包就回到蓝色，
-  #    所以源码树里只留这一份可读的 ol-theme.css；link 必须排在 </head> 之前，
-  #    否则同特异性的官方变量声明会把它压在下面。
-  say "5/6 theme overrides"
+  # 5) 强调色与正文排版的覆盖表 + 从纯净上游 index.html 幂等注入全部运行时脚本与样式。
+  #    ol_*.js 必须严格排在 <script type="module" ...> 之前，ol-theme.css 排在 </head> 之前，
+  #    ol_agentbar.js 排在 </body> 之前。
+  say "5/6 theme overrides + idempotent index.html wiring"
   cp "$PATCHES/ol-theme.css" "$DIST/assets/ol-theme.css"
   "$PY" - "$DIST/index.html" <<'PY'
 from pathlib import Path
-import sys
+import re, sys
+
 p = Path(sys.argv[1])
-html = p.read_text()
-if 'ol-theme.css' not in html:
-    html = html.replace('</head>', '    <link rel="stylesheet" href="/assets/ol-theme.css">\n  </head>', 1)
-    p.write_text(html)
-    print('[prepare_dist] theme link injected')
+html = p.read_text(encoding='utf-8')
+
+head_scripts = [
+    '<script src="/assets/ol_replay.js"></script>',
+    '<script src="/assets/ol_model_store.js"></script>',
+    '<script src="/assets/ol_local_link_opener.js"></script>',
+    '<script src="/assets/ol_chat_storage.js"></script>',
+    '<script src="/assets/ol_chat_media.js"></script>',
+    '<script src="/assets/ol_rea_module.js"></script>',
+    '<script src="/assets/ol_bootstrap.js"></script>',
+]
+theme_link = '<link rel="stylesheet" href="/assets/ol-theme.css">'
+agentbar = '<script src="/assets/ol_agentbar.js"></script>'
+
+for tag in [*head_scripts, theme_link, agentbar]:
+    html = re.sub(rf'[ \t]*{re.escape(tag)}\n?', '', html)
+
+m_mod = re.search(r'<script\s+type="module"(?=[\s>])', html)
+if not m_mod:
+    sys.exit('missing <script type="module" in index.html')
+head_block = '\n'.join(f'    {tag}' for tag in head_scripts) + '\n    '
+html = html[:m_mod.start()] + head_block + html[m_mod.start():]
+
+if '</head>' not in html or '</body>' not in html:
+    sys.exit('missing </head> or </body> in index.html')
+html = html.replace('</head>', f'    {theme_link}\n  </head>', 1)
+html = html.replace('</body>', f'    {agentbar}\n  </body>', 1)
+p.write_text(html, encoding='utf-8')
 PY
 
-  # 6) --accent 只管走变量的部分；设置面板、登录页、思考标题等 78 处把蓝色写死在
+  # 6) --accent 只管走变量的部分；设置面板、登录页、思考标题等把蓝色写死在
   #    属性值里，不扫掉就是橘色主界面配蓝色按钮。脚本幂等，重复跑只报 0 处。
   say "6/6 accent sweep"
   "$PY" "$PATCHES/patch_accent.py" "$DIST/assets" | tail -1
@@ -210,6 +213,9 @@ if html.index(agentbar) < module_pos:
 PY
 # 1) MSE exemptions present in the shipped i18n chunk (single-source discovery)
 OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_mse_exempt.py" --check
+# 两种连接方式提示词/工具注入一致，简化降级两条路径（登录门、裸发回退）必须堵死：
+# patch_no_simplified_prompt.py --check 钉住主 bundle 替换与 8 语 i18n 文案口径。
+OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_no_simplified_prompt.py" --check
 # 1b) IPC command parity between shipped dist and Rust lib.rs generate_handler!
 OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/test_ipc_command_parity.py" >/dev/null || die "dist invokes unregistered Rust IPC commands"
 # 2) brand text
@@ -272,8 +278,13 @@ OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/test_workflow.py"
 test -s "$PATCHES/ol-theme.css" || die "missing theme source: release/frontend/ol-theme.css"
 cmp -s "$PATCHES/ol-theme.css" "$DIST/assets/ol-theme.css" || die "dist theme differs from release/frontend/ol-theme.css"
 grep -q '/assets/ol-theme.css' "$DIST/index.html" || die "index.html does not load the theme overrides"
-# 6) accent sweep: no hardcoded info-blue left in dist css
-"$PY" "$PATCHES/patch_accent.py" "$DIST/assets" --check >/dev/null || die "hardcoded #1a73e8 left in dist css (accent not unified)"
+# 6) accent sweep: no hardcoded info-blue left in dist css/js
+"$PY" "$PATCHES/patch_accent.py" "$DIST/assets" --check >/dev/null || die "hardcoded #1a73e8 left in dist assets (accent not unified)"
+# 6b) 0.14.32 patched ES module chunks parse cleanly
+for chunk in "$DIST"/assets/main-*.js "$DIST"/assets/desktop-mode-*.js "$DIST"/assets/film-format-*.js "$DIST"/assets/i18n-*.js "$DIST"/assets/overlay-*.js "$DIST"/assets/package-*.js; do
+  [ -f "$chunk" ] || continue
+  node --input-type=module --check < "$chunk" || die "chunk has a syntax error: $(basename "$chunk")"
+done
 # 7) shell wiring
 grep -q '/assets/ol_bootstrap.js' "$DIST/index.html" || die "index.html does not load the bootstrap"
 grep -q '<title>OpenLumind</title>' "$DIST/index.html" || die "index.html title is not the local brand"

@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
-"""Decode the javascript-obfuscator string table inside the shipped 0.14.31 bundle.
+"""Decode the javascript-obfuscator string table inside the shipped 0.14.32 bundle.
 
 Why this exists: several client contracts (`/api/model-windows`, `/api/office-link/
 wanted`, `/api/devices`, `/api/help/grants`) had field names that could only be
 guessed from runtime captures. The property names live in a custom-base64 string
-table indexed by an obfuscator decoder (`_0x190a`) whose array is *rotated* at
-module load. Reading them off the bundle turns a guess into evidence without
-needing a live probe run.
+table indexed by an obfuscator decoder (e.g. `_0x55b2` in 0.14.32, `_0x190a` in
+0.14.31) whose array is *rotated* at module load. Reading them off the bundle turns
+a guess into evidence without needing a live probe run.
 
-The obfuscated shape (verified against `app/dist/assets/main-DJf8tMan.js`):
+The obfuscated shape (verified against `app/dist/assets/main-CGE5mEQB.js`):
 
-    const _0x5de526=_0x190a;                       # alias
-    (function(_a,_b){ ... _a().push(_a().shift()) })(_0x2a6e, TARGET);  # rotate
-    function _0x2a6e(){ ... return _0x35de49; }    # the string array
-    function _0x190a(i,k){ i=i-OFFSET; ... }        # the decoder (base64 + cache)
+    const _0x19bce0=_0x55b2;                       # alias
+    (function(_a,_b){ ... _a().push(_a().shift()) })(_0x148d, TARGET);  # rotate
+    function _0x148d(){ ... return _0x4eb379; }    # the string array
+    function _0x55b2(i,k){ i=i-OFFSET; ... }        # the decoder (base64 + cache)
 
 The rotation loop mutates the array until a checksum equals TARGET, so the raw
 array order is NOT the final index order — you must run the rotation before you
@@ -23,10 +23,10 @@ resolves the indices you ask for. Node is already a project dependency (browser
 harness + localapi2 JS-truthiness test).
 
 Usage
-  python3 scripts/decode_client_strings.py --index 0x42ce,0x1cc2
-  python3 scripts/decode_client_strings.py --around "/api/devices"      # show deobfuscated window
+  python3 scripts/decode_client_strings.py --index 0x880,0x589f
+  python3 scripts/decode_client_strings.py --around "(0x43eb)"      # show deobfuscated window
   python3 scripts/decode_client_strings.py --around "/api/help/grants" --window 600
-  python3 scripts/decode_client_strings.py --index 0x42ce --json
+  python3 scripts/decode_client_strings.py --index 0x880 --json
   python3 scripts/decode_client_strings.py --self-check                 # exit 0 iff table decodes
 
 Exit codes: 0 ok, 2 bundle/snippet not found, 3 node failed.
@@ -50,6 +50,24 @@ DEFAULT_BUNDLE_GLOB = os.path.join(REPO, "product", "app", "dist", "assets", "ma
 TOKEN_CALL = re.compile(r"(_0x[0-9a-zA-Z]+)\((0x[0-9a-fA-F]+)\)")
 
 
+_OBF_HEAD_RE = re.compile(r"const\s+_0x[0-9a-f]+\s*=\s*(_0x[0-9a-f]+)\s*;")
+_OBF_ROT_RE = re.compile(r"\}\((_0x[0-9a-f]+),[^)]+\)\)")
+
+
+def _detect_symbols(src: str) -> tuple[str, str] | None:
+    """Return (decoder_fn_name, array_fn_name) from the obfuscated bundle header."""
+    head = src[:200_000]
+    m_dec = _OBF_HEAD_RE.search(head)
+    m_rot = _OBF_ROT_RE.search(head)
+    if m_dec and m_rot:
+        return m_dec.group(1), m_rot.group(1)
+    # Fallback for snippets/bundles where the top-level alias was omitted
+    for dec_cand, arr_cand in (("_0x55b2", "_0x148d"), ("_0x190a", "_0x2a6e")):
+        if f"function {dec_cand}(" in src and f"function {arr_cand}(" in src:
+            return dec_cand, arr_cand
+    return None
+
+
 def find_bundle(explicit: str | None) -> str | None:
     if explicit:
         return explicit if os.path.isfile(explicit) else None
@@ -59,14 +77,13 @@ def find_bundle(explicit: str | None) -> str | None:
     if not hits:
         return None
     # dist can hold more than one main-*.js (a small entry shim plus the big
-    # chunk). The obfuscator table lives in the one that defines _0x190a; fall
-    # back to the largest file if none carries the marker.
+    # chunk). Pick the obfuscated chunk whose head declares the top-level decoder alias.
     for h in sorted(hits, key=os.path.getsize, reverse=True):
         try:
             head = open(h, encoding="utf-8", errors="ignore").read(200_000)
         except OSError:
             continue
-        if "function _0x190a(" in head or "_0x5de526=_0x190a" in head:
+        if _OBF_HEAD_RE.search(head) and _OBF_ROT_RE.search(head):
             return h
     return max(hits, key=os.path.getsize)
 
@@ -92,13 +109,17 @@ def _balanced(src: str, sig_start: int) -> str | None:
 
 def _extract(src: str) -> tuple[str, str, str] | None:
     """Extract (array_fn, decoder_fn, rotation_iife) from the bundle text."""
-    m_dec = re.search(r"function _0x190a\(", src)
-    m_arr = re.search(r"function _0x2a6e\(", src)
+    syms = _detect_symbols(src)
+    if not syms:
+        return None
+    dec_name, arr_name = syms
+    m_dec = re.search(rf"function {re.escape(dec_name)}\(", src)
+    m_arr = re.search(rf"function {re.escape(arr_name)}\(", src)
     if not m_dec or not m_arr:
         return None
     dec = _balanced(src, m_dec.start())
     arr = _balanced(src, m_arr.start())
-    # rotation IIFE = the first (function(...){...}(_0x2a6e, EXPR)) after the alias
+    # rotation IIFE = the first (function(...){...}(<arr_name>, EXPR))
     st = src.find("(function(")
     if st < 0:
         return None
@@ -124,9 +145,13 @@ def _extract(src: str) -> tuple[str, str, str] | None:
 
 
 def _decode_indices(arr: str, dec: str, rot: str, indices: list[int]) -> dict[str, str]:
+    m_name = re.search(r"function\s+(_0x[0-9a-fA-F]+)\(", dec)
+    if not m_name:
+        raise RuntimeError("could not determine decoder function name")
+    dec_name = m_name.group(1)
     js = arr + "\n" + dec + "\n" + rot + "\n"
     js += "const OUT={};\n"
-    js += "for(const i of %s){try{OUT['0x'+i.toString(16)]=_0x190a(i);}catch(e){OUT['0x'+i.toString(16)]='<ERR>';}}\n" % json.dumps(indices)
+    js += "for(const i of %s){try{OUT['0x'+i.toString(16)]=%s(i);}catch(e){OUT['0x'+i.toString(16)]='<ERR>';}}\n" % (json.dumps(indices), dec_name)
     js += "console.log(JSON.stringify(OUT));\n"
     fd, path = tempfile.mkstemp(suffix=".js")
     try:
@@ -196,7 +221,7 @@ def main(argv=None) -> int:
         for m in TOKEN_CALL.finditer(src[a:b]):
             indices.append(int(m.group(2), 16))
     if args.self_check and not indices:
-        indices = [0x42ce, 0x1cc2]
+        indices = [0x0880, 0x589f]
     # de-dup, keep order
     seen = set()
     uniq = [i for i in indices if not (i in seen or seen.add(i))]
@@ -212,8 +237,8 @@ def main(argv=None) -> int:
         return 3
 
     if args.self_check:
-        # anchors from the shipped bundle: 0x42ce->devices, 0x1cc2->isArray
-        ok = table.get("0x42ce") == "devices" and table.get("0x1cc2") == "isArray"
+        # anchors from the shipped 0.14.32 bundle: 0x0880->devices, 0x589f->isArray
+        ok = table.get("0x880") == "devices" and table.get("0x589f") == "isArray"
         print("self-check:", "OK" if ok else "FAIL", json.dumps(table, ensure_ascii=False))
         return 0 if ok else 3
 

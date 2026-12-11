@@ -7,17 +7,17 @@ import re
 
 ROOT = Path(__file__).resolve().parents[3]
 MARK = '/*openlumind-replay-v1*/'
-ANCHOR = 'function qVn(_0x2ff35e,_0x6fcda3,_0xc0de77,_0x2ce1d0){'
-RENAMED = 'function __olSnapshotMap(_0x2ff35e,_0x6fcda3,_0xc0de77,_0x2ce1d0){'
+ANCHOR = 'function eQn(_0x294998,_0x44ca48,_0x232286,_0x40426c){'
+RENAMED = 'function __olSnapshotMap(_0x294998,_0x44ca48,_0x232286,_0x40426c){'
 # 沿用发布包自己的 Markdown、思考卡及操作栏构造器，只替换缺快照时的分组。
 WRAPPER = r'''/*openlumind-replay-v1*/
-async function qVn(session, from, to, page) {
+async function eQn(session, from, to, page) {
   const existing = await __olSnapshotMap(session, from, to, page);
   return window.__OL_REPLAY__.recover({
-    session, from, to, page, existing, total: zQ(session),
-    load: (a, b) => BQ(session, a, b),
+    session, from, to, page, existing, total: HQ(session),
+    load: (a, b) => ZZn(session, a, b),
     render(message, sequence, host) {
-      const body = d1('assistant', _6t(_0x3fc0a9(message.content), message.reasoning),
+      const body = q$('assistant', Unn(_0x1c331c(message.content), message.reasoning),
         {...session, container: host}, message.attachments || [], {
           skipPrune: true, skipFollow: true, transcriptSequence: sequence,
           modelId: message.model || '', feedback: message.feedback || '', settled: true,
@@ -28,11 +28,11 @@ async function qVn(session, from, to, page) {
         const card = document.createElement('div');
         card.className = 'think-card';
         card.dataset.open = '0';
-        card.innerHTML = h1(Rf(message.reasoning));
+        card.innerHTML = r1n(_0x19e9df(message.reasoning));
         const text = card.querySelector('.think-body');
         if (text) {
           text.dataset.rawText = message.reasoning;
-          tC(text, kf(message.reasoning), {streaming: false, highlighter: e1});
+          Xb(text, _0xc68f64(message.reasoning), {streaming: false, highlighter: B$});
         }
         body.prepend(card);
       }
@@ -47,7 +47,7 @@ PREV_WRAPPER = WRAPPER.replace('\n      if (!body) return null;\n', '\n')
 
 
 def patch(source: str) -> str:
-    """接到 qVn 的原调用点；已打过补丁时验证完整内容而非只看标记。"""
+    """接到 eQn 的原调用点；已打过补丁时验证完整内容而非只看标记。"""
     if MARK in source:
         if source.count(WRAPPER) == 1 and source.count(RENAMED) == 1:
             return source
@@ -55,7 +55,7 @@ def patch(source: str) -> str:
             return source.replace(PREV_WRAPPER, WRAPPER, 1)
         raise ValueError('replay patch incomplete or modified')
     if source.count(ANCHOR) != 1:
-        raise ValueError('expected one released qVn restore boundary')
+        raise ValueError('expected one released eQn restore boundary')
     return source.replace(ANCHOR, WRAPPER + RENAMED, 1)
 
 

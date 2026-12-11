@@ -10,9 +10,10 @@
 // 删掉壳的注册，或把 get 改回空对象，这条就会红。
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { extractBundleStrings } from "../build/bundle-strings.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SRC_TAURI = join(HERE, "..", "src-tauri", "src");
@@ -22,22 +23,23 @@ const codeOnly = (src) => src.split("\n").map((l) => l.replace(/^\s*\/\/.*$/, ""
 
 function mainBundle() {
   const assets = join(HERE, "..", "dist", "assets");
-  const main = readdirSync(assets).filter((f) => /^main-[A-Za-z0-9_-]+\.js$/.test(f));
+  const main = readdirSync(assets)
+    .filter((f) => /^main-[A-Za-z0-9_-]+\.js$/.test(f))
+    .sort((a, b) => statSync(join(assets, b)).size - statSync(join(assets, a)).size);
   assert.ok(main.length >= 1, "dist 里找不到 main-*.js——守卫失去落点");
-  // 串表在定义 _0x190a 的那个包里；只有一个时就是它。
-  for (const f of main) {
-    const s = readFileSync(join(assets, f), "utf8");
-    if (s.includes("_0x190a")) return s;
-  }
   return readFileSync(join(assets, main[0]), "utf8");
 }
 
 test("对话链接依赖 browser_page.get，壳必须注册它并返回非空句柄", () => {
-  // 前端这一侧：报错串是运行时 throw 的 unicode 转义字面量，不是 i18n key。
-  // 它存在 == 前端仍靠 get 的结果决定要不要报错。
+  // 前端这一侧：0.14.31 为字面量转义、0.14.32 起可能落入混淆字符串表，两者任一存在即成立。
   const bundle = mainBundle();
+  const errPlain = "没拿到这个对话的浏览器页面";
   const errLiteral = "\\u6CA1\\u62FF\\u5230\\u8FD9\\u4E2A\\u5BF9\\u8BDD\\u7684\\u6D4F\\u89C8\\u5668\\u9875\\u9762";
-  assert.ok(bundle.includes(errLiteral),
+  const hasFrontendErr =
+    bundle.includes(errLiteral) ||
+    bundle.includes(errPlain) ||
+    extractBundleStrings(bundle, { canary: "browser_page" }).strings.includes(errPlain);
+  assert.ok(hasFrontendErr,
     "dist 里找不到「没拿到这个对话的浏览器页面」——前端不再依赖 get，本守卫该退役了");
 
   // 壳这一侧：generate_handler! 必须注册 browser_page。

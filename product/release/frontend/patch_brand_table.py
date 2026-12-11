@@ -2,7 +2,7 @@
 """Rebrand the obfuscator string table inside the extracted main bundle.
 
 The window title suffix `" — Mr. Day One"` is not a plain literal: it lives in the
-obfuscator's base64 string array (decoded at runtime by `_0x190a(idx)`), so a
+obfuscator's base64 string array (decoded at runtime by `_0x55b2(idx)` in 0.14.32), so a
 text replacement of the brand in `dist/assets/*.js` cannot touch it — which is why
 rebuilding with the i18n pack patched still left the official brand in the window
 title. This script rewrites the *encoded* entry instead.
@@ -29,6 +29,7 @@ import sys
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))  # product/
 DIST = os.environ.get("OPENLUMIND_DIST") or os.path.join(ROOT, "app", "dist")
 MAIN_GLOB = os.path.join(DIST, "assets", "main-*.js")
+OVERLAY_GLOB = os.path.join(DIST, "assets", "overlay-*.js")
 OLD = "Mr. Day One"
 NEW = "OpenLumind"
 
@@ -52,7 +53,7 @@ def decode(stored: str) -> str:
 
 def main(argv=None) -> int:
     check_only = "--check" in (argv if argv is not None else sys.argv[1:])
-    files = sorted(glob.glob(MAIN_GLOB))
+    files = sorted(glob.glob(MAIN_GLOB)) + sorted(glob.glob(OVERLAY_GLOB))
     if not files:
         print("no main-*.js in app/dist/assets", file=sys.stderr)
         return 2

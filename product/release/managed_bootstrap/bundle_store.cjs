@@ -1,5 +1,5 @@
 'use strict';
-// 运行原 bundle 的 Av + sH 构造 + qCn；磁盘 adapter 是外部持久层测试边界。
+// 运行原 bundle 的 bg + nH 构造 + Ljn；磁盘 adapter 是外部持久层测试边界。
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const fs = require('node:fs');
@@ -12,16 +12,17 @@ async function scenario(modelCode = modelSource, init = parts.init, storeCode = 
   const h = boot({ modelCode });
   const diskValues = new Map(), diskWrites = [];
   const disk = { get: async k => diskValues.get(k), set: async (k,v) => { diskWrites.push(JSON.stringify(v)); diskValues.set(k, structuredClone(v)); }, save: async () => {} };
-  const context = vm.createContext({ ...h.win, window: h.win, localStorage: h.win.localStorage, vAn: KEY,
+  const context = vm.createContext({ ...h.win, window: h.win, localStorage: h.win.localStorage, Uzn: KEY,
     __olSaveModelsAndRefresh: saveModelsAndRefresh,
-    NZ: () => ({ refresh() { refreshes++; } }),
-    o1e: { cas: { at() { throw new Error('managed store reached raw CAS'); } } } });
-  vm.runInContext(parts.decoder + ';var _0x5de526=_0x190a;' +
-    'var _0xa87569=async function(cas){if(cas)throw Error("raw CAS");return _0x190a(0x3848);};' +
-    storeCode + ';var sH;' + init + parts.config + ';globalThis.store=sH;globalThis.configure=qCn;', context);
+    _0x3f0ab6: x => x,
+    MZ: () => ({ syncHosts() { refreshes++; } }),
+    BYe: { cas: { at() { throw new Error('managed store reached raw CAS'); } } } });
+  vm.runInContext(parts.decoder + ';var _0x19bce0=_0x55b2;' +
+    'var _0x5a87f0=async function(cas){if(cas)throw Error("raw CAS");return "old";};' +
+    storeCode + ';var nH;' + init + parts.config + ';globalThis.store=nH;globalThis.configure=Ljn;', context);
   await context.store.restore(disk);
-  // 真实设置页保存回调 → Av → 网关 → window.alert；仅抛出带原因的异常不算告诉了用户。
-  const settings = vm.runInContext('var _0x2049fc=()=>"refresh";' + parts.save_model + ';({' + parts.save_entry + '})', context);
+  // 真实设置页保存回调 → bg → 网关 → window.alert；仅抛出带原因的异常不算告诉了用户。
+  const settings = vm.runInContext('var _0x445703=_0x55b2;' + parts.save_model + ';({' + parts.save_entry + '})', context);
   h.state.rejectSelf = true;
   await assert.rejects(() => settings.saveCustomModels([{...model, baseUrl: LOCAL + '/v1'}]), /400/);
   assert.match(h.alerts.at(-1) || '', /请填写真实云端模型地址，不能使用本机网关地址/, 'Settings alert lost gateway detail');
@@ -112,7 +113,7 @@ async function scenario(modelCode = modelSource, init = parts.init, storeCode = 
     [modelSource.replace('var clean = await run(items);\n              diskError', 'var clean = items;\n              diskError'), parts.init, parts.store, 'bypass registry'],
     [modelSource.replace('if (r.ok) return r.json();', 'return r.json();'), parts.init, parts.store, 'ignore HTTP failure'],
     ['', parts.init, parts.store, 'omit model store from bootstrap'],
-    [modelSource, parts.init.replace(/if\(window\.__OPENLUMIND_MODELS__\)sH=window\.__OPENLUMIND_MODELS__\.wrap\(sH,_0x5de526\(0x7919\)\);/, ''), parts.store, 'unwire real store'],
+    [modelSource, parts.init.replace(/if\(window\.__OPENLUMIND_MODELS__\)nH=window\.__OPENLUMIND_MODELS__\.wrap\(nH,_0x19bce0\(0x8865\)\);/, ''), parts.store, 'unwire real store'],
   ];
   for(const [modelCode,init,store,label] of faults){
     assert.ok(modelCode!==modelSource||init!==parts.init||store!==parts.store,'mutation target missing');

@@ -2,10 +2,9 @@
 r"""Sync About-dialog version & developer metadata in materialized release dist (idempotent).
 
 Why:
-- The pinned 0.14.31 frontend bundle hardcodes `version:\`0.14.31\`` in `package-*.js`
-  (imported as `_0xe75fad` by the About dialog and update views), `'appVersion':'0.14.31'`
-  in `main-*.js`, and `</span><strong>Michael</strong></div>` inside the obfuscated
-  string table of `main-*.js`.
+- The pinned 0.14.32 frontend bundle hardcodes `version:\`0.14.32\`` in `package-*.js`,
+  `'appVersion':_0x...(0x68e)` (decoded `'0.14.32'`) in `main-*.js`, and
+  `</span><strong>Michael</strong></div>` inside the obfuscated string table of `main-*.js`.
 - Reading the live version from `product/app/package.json` keeps the About dialog version
   automatically aligned on every release without manual string edits.
 
@@ -34,10 +33,12 @@ OLD_DEV_FRAG = "</span><strong>Michael</strong></div>"
 NEW_DEV_FRAG = "</span><strong>luobinger</strong></div>"
 
 _PKG_VER_RE = re.compile(
-    r"(var\s+mo=\{name:`michael-ide-ui`,private:!0,version:`)([^`]+)(`)"
+    r"(var\s+\w+=\{name:`michael-ide-ui`,private:!0,version:`)([^`]+)(`)"
 )
-_PKG_FALLBACK_RE = re.compile(r"(u=n\?\?`)(\d+\.\d+\.\d+)(`)")
-_MAIN_APP_VER_RE = re.compile(r"('appVersion':')(\d+\.\d+\.\d+)(')")
+_PKG_FALLBACK_RE = re.compile(r"(\b\w+=\w+\?\?`)(\d+\.\d+\.\d+)(`)")
+_MAIN_APP_VER_RE = re.compile(
+    r"('appVersion':)(?:'(\d+\.\d+\.\d+)'|_0x[0-9a-f]+\(0x68e\))"
+)
 
 
 def app_version() -> str:
@@ -85,14 +86,16 @@ def _patch_main_chunk(path: str, version: str, check_only: bool) -> list[str]:
     with open(path, encoding="utf-8") as fh:
         src = fh.read()
 
-    # 1) Plain literal appVersion
-    m_app = _MAIN_APP_VER_RE.search(src)
-    if not m_app:
+    # 1) appVersion literals/entries (2 places in 0.14.32 main bundle)
+    app_matches = list(_MAIN_APP_VER_RE.finditer(src))
+    if not app_matches:
         errors.append(f"{os.path.basename(path)}: missing 'appVersion' anchor")
-    elif check_only and m_app.group(2) != version:
-        errors.append(
-            f"{os.path.basename(path)}: appVersion is {m_app.group(2)!r} (want {version!r})"
-        )
+    elif check_only:
+        bad = [m.group(2) or m.group(0) for m in app_matches if m.group(2) != version]
+        if bad:
+            errors.append(
+                f"{os.path.basename(path)}: appVersion entries {bad!r} (want {version!r})"
+            )
 
     # 2) Obfuscated string table developer entry
     old_hits: list[tuple[int, int, str]] = []
@@ -126,9 +129,9 @@ def _patch_main_chunk(path: str, version: str, check_only: bool) -> list[str]:
     new_src = src
     for start, end, repl in reversed(old_hits):
         new_src = new_src[:start] + repl + new_src[end:]
-    if m_app:
+    if app_matches:
         new_src = _MAIN_APP_VER_RE.sub(
-            lambda m: m.group(1) + version + m.group(3), new_src, count=1
+            lambda m: f"{m.group(1)}'{version}'", new_src
         )
     if new_src != src:
         with open(path, "w", encoding="utf-8") as fh:

@@ -174,6 +174,10 @@
         var cfg = Object.assign({}, config, { baseUrl: LOCAL, apiKey: TOKEN,
           model: model.id, customModelId: model.id, openlumindModelId: model.id,
           protocol: model.protocol || 'openai',
+          // localAssemble 恒真：两种连接方式都先经本机网关全量装配提示词与工具，
+          // 不存在「没登录只有简化版」的降级路径（2026-12-11 用户要求；主 bundle
+          // 侧由 patch_no_simplified_prompt.py 同步恒真化，口径一致）。
+          localAssemble: true,
           viaGateway: false, byoBase: undefined, byoKey: undefined, proxy: undefined });
         if (selfGateway) delete cfg.customModelId;
         return cfg;

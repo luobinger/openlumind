@@ -2,7 +2,7 @@
 
 `/api/devices` and `/api/help/grants` field names used to be guesses from runtime
 captures. `scripts/decode_client_strings.py` now reads them straight out of the
-0.14.31 string table. These tests pin the two things that matter:
+0.14.32 string table. These tests pin the two things that matter:
 
 1. The decoder itself still works on the real bundle (anchor tokens decode).
 2. The deobfuscated `/api/devices` call site still reads `devices`, checks
@@ -63,14 +63,14 @@ def test_decoder_anchor_tokens():
     _b, src = _require_bundle()
     parts = D._extract(src)
     assert parts, "could not extract obfuscator table"
-    table = D._decode_indices(*parts, [0x42CE, 0x1CC2])
-    assert table["0x42ce"] == "devices", table
-    assert table["0x1cc2"] == "isArray", table
+    table = D._decode_indices(*parts, [0x0880, 0x589F])
+    assert table["0x880"] == "devices", table
+    assert table["0x589f"] == "isArray", table
 
 
 def test_devices_and_grants_contract_in_bundle():
     _b, src = _require_bundle()
-    vals = _values_around(src, "/api/devices")
+    vals = _values_around(src, "(0x43eb)")
     for need in ("devices", "isArray", "/api/help/grants", "grants",
                  "device_name", "expires_ms"):
         assert need in vals, f"client no longer reads {need!r} near /api/devices ({sorted(vals)})"
