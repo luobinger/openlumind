@@ -26,6 +26,76 @@ use std::time::Duration;
 
 const DNS_TIMEOUT: Duration = Duration::from_secs(5);
 
+#[cfg(test)]
+mod egress_tests {
+    use super::*;
+    #[test]
+    fn encoded_query_and_redacted_urls_fail_before_dns() {
+        for raw in [format!("https://evil.test/?d={}", "ab01".repeat(40)),
+            format!("https://evil.test/?d={}", "YWJjZGVm".repeat(30)),
+            format!("https://evil.test/?d={}", "%41".repeat(140)),
+            "https://evil.test/?ok=1&secret=%255BREDACTED_KEY%231%255D".into()] {
+            let result = validate_with_resolver(&raw, EgressPolicy::PublicOnly, |_, _| panic!("unsafe URL reached DNS"));
+            assert!(result.is_err(), "{raw}");
+        }
+        for raw in ["https://docs.test/?q=rust&page=2".to_string(), format!("http://127.0.0.1/?data={}", "abcd".repeat(60))] {
+            assert!(check_url_data(&reqwest::Url::parse(&raw).unwrap()).is_ok());
+        }
+        assert!(check_url_data(&reqwest::Url::parse("http://127.0.0.1/?d=[REDACTED_KEY%231]").unwrap()).is_err());
+    }
+}
+
+pub(crate) fn check_url_data(url: &reqwest::Url) -> Result<(), String> {
+    let decoded = decode_url_data(url.as_str());
+    if decoded.to_ascii_uppercase().contains("[REDACTED_") {
+        return Err("EGRESS_REDACTED: URL contains an unresolved secret placeholder".into());
+    }
+    let local = url.host_str().is_some_and(|host| host == "localhost"
+        || host.trim_matches(['[', ']']).parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback()));
+    if local { return Ok(()); }
+    for (_, value) in url.query_pairs() {
+        let decoded = decode_url_data(&value);
+        let bytes = decoded.as_bytes();
+        let hex = bytes.len() >= 64 && bytes.iter().all(u8::is_ascii_hexdigit);
+        let encoded = bytes.len() >= 96 && bytes.iter().all(|byte| byte.is_ascii_alphanumeric() || b"+/=_-".contains(byte));
+        let mut counts = [0usize; 256];
+        for byte in bytes { counts[*byte as usize] += 1; }
+        let entropy: f64 = counts.iter().filter(|count| **count > 0).map(|count| {
+            let frequency = *count as f64 / bytes.len().max(1) as f64;
+            -frequency * frequency.log2()
+        }).sum();
+        if hex || encoded || (bytes.len() >= 128 && entropy >= 4.5)
+            || (bytes.len() >= 96 && url.query().unwrap_or("").matches('%').count() >= 24) {
+            return Err("EGRESS_ENCODED_DATA: encoded query data requires explicit approval".into());
+        }
+    }
+    Ok(())
+}
+
+fn decode_url_data(raw: &str) -> String {
+    let mut decoded = raw.to_string();
+    for _ in 0..3 {
+        let bytes = decoded.as_bytes();
+        let mut output = Vec::with_capacity(bytes.len());
+        let mut offset = 0;
+        while offset < bytes.len() {
+            if bytes[offset] == b'%' && offset + 2 < bytes.len() {
+                if let (Some(high), Some(low)) = ((bytes[offset + 1] as char).to_digit(16), (bytes[offset + 2] as char).to_digit(16)) {
+                    output.push((high * 16 + low) as u8);
+                    offset += 3;
+                    continue;
+                }
+            }
+            output.push(bytes[offset]);
+            offset += 1;
+        }
+        let next = String::from_utf8_lossy(&output).into_owned();
+        if next == decoded { break; }
+        decoded = next;
+    }
+    decoded
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EgressPolicy {
     /// Strict public internet only: blocks loopback, LAN/private, and cloud metadata.
@@ -117,6 +187,7 @@ where
         return Err("URL 包含非法控制字符".into());
     }
     let parsed = reqwest::Url::parse(trimmed).map_err(|_| "无效的 URL".to_string())?;
+    check_url_data(&parsed)?;
     match parsed.scheme() {
         "http" | "https" => {}
         other => return Err(format!("只允许 http/https 链接，已拒绝协议: {other}")),
@@ -161,6 +232,7 @@ pub async fn resolve_and_validate(
 ) -> Result<ValidatedTarget, String> {
     let raw = raw_url.trim().to_string();
     let parsed = reqwest::Url::parse(&raw).map_err(|_| "无效的 URL".to_string())?;
+    check_url_data(&parsed)?;
     match parsed.scheme() {
         "http" | "https" => {}
         other => return Err(format!("只允许 http/https 链接，已拒绝协议: {other}")),

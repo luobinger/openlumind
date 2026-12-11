@@ -1,6 +1,6 @@
 {
   "version": "1.2.0",
-  "baseline": "v1.2.0 + 路线B1（mdo 0.14.32纯净前端基线换代、15补丁重锚与Tier-1 IPC实现）",
+  "baseline": "v1.2.0 + 路线B2 Wave1 Rust（0.14.32底座、P0安全防线与底座加固）",
   "binary_name": "lumind-ide",
   "installed_app_path": "~/Applications/OpenLumind.app",
   "installed_binary_name": "lumind-ide",
@@ -8,12 +8,15 @@
   "installed_sha256_short": "dec3f425…",
   "installed_date": "2026-12-10",
   "rollback_backup": "OpenLumind.app.bak-20261210-150856",
-  "latest_session_log": "design/status/session_log_2026-12-11_路线B1_0.14.32前端基线换代.md",
-  "latest_session_title": "路线 B · Phase B1：0.14.32 前端基线换代、15 补丁重锚与 Tier-1 IPC 收口",
+  "latest_session_log": "design/status/session_log_2026-12-11_路线B2_Wave1_P0安全防线与底座加固.md",
+  "latest_session_title": "路线 B2 · Wave 1 Rust：P0 安全防线与底座加固",
+  "source_branch": "kettu/route-b-phase-b2wave-1-codex-01432-p0",
+  "source_base_commit": "b92406b99dd9d3ccb068a5e877503bd12300ac91",
+  "source_delivery": "committed-in-isolated-worktree; not pushed or installed",
   "tests": {
     "npm_test_passed": 3999,
     "npm_test_failed": 0,
-    "cargo_test_lib_passed": 762,
+    "cargo_test_lib_passed": 779,
     "cargo_test_lib_failed": 0,
     "cargo_test_lib_ignored": 19,
     "automation_test_lib_passed": 94,
@@ -25,6 +28,21 @@
     "server_all_ignored": 2,
     "rust_lib_warnings": 57,
     "offline_files": 108,
-    "offline_assertions": 663
+    "offline_assertions": 663,
+    "npm_test_skipped": 1,
+    "automation_test_lib_ignored": 13,
+    "rust_test_warnings": 39
+  },
+  "wave1_rust_verification": {
+    "verified_at": "2026-12-11",
+    "gates_passed": 6,
+    "gates_failed": 0,
+    "prepare_dist": "apply and --check passed",
+    "cargo_check": "passed; 57 library warnings and 2 manifest warnings",
+    "mutation_expected_failures": 13,
+    "mutation_restored_passed": 779,
+    "mutation_restored_failed": 0,
+    "scope": ["H1", "H2", "H3", "H5", "H6-Rust", "H7", "I1-Rust", "B5"],
+    "not_verified": ["native Keychain runtime", "Linux bubblewrap runtime", "Windows runtime", "installed-app UI", "Claude Code parallel track", "server suite (historical counts retained)"]
   }
 }

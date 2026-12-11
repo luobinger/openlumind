@@ -124,6 +124,13 @@ fn home_dir() -> Option<PathBuf> {
 /// config that drives them. Installing a global binary or rewriting your cargo config from
 /// inside a sandboxed agent command should not be silent — run it outside the sandbox.
 const HOME_DENY_RELATIVE: &[&str] = &[
+    ".rustup/toolchains",
+    ".gem/ruby",
+    ".pyenv",
+    ".nvm",
+    ".ssh",
+    ".aws",
+    ".gnupg",
     ".cargo/bin",
     ".cargo/config.toml",
     ".cargo/config",
@@ -204,6 +211,21 @@ fn writable_roots(workspace: &Path, extra: &[PathBuf]) -> Vec<PathBuf> {
 fn readonly_holes() -> Vec<PathBuf> {
     let Some(home) = home_dir() else { return Vec::new() };
     HOME_DENY_RELATIVE.iter().map(|rel| home.join(rel)).collect()
+}
+
+fn readonly_mounts(writable: &[PathBuf]) -> Vec<PathBuf> {
+    let mut mounts = Vec::new();
+    for hole in readonly_holes() {
+        let mut target = real(&hole);
+        if !target.exists() && !writable.iter().any(|root| target.starts_with(root)) { continue; }
+        while !target.exists() {
+            if !target.pop() { break; }
+        }
+        if target.exists() { mounts.push(target); }
+    }
+    mounts.sort();
+    mounts.dedup();
+    mounts
 }
 
 /// Escape a path for an SBPL string literal.
@@ -402,9 +424,7 @@ fn build_plan(
             "--dev".into(), "/dev".into(),
             "--proc".into(), "/proc".into(),
         ];
-        if opts.no_network {
-            plan_args.push("--unshare-net".into());
-        }
+        plan_args.push("--unshare-net".into());
         for root in &writable {
             // Bind only what exists: bwrap aborts on a missing source, which would turn one
             // absent cache directory into "no commands run at all".
@@ -418,7 +438,7 @@ fn build_plan(
         // Carve the PATH directories and auto-executed configs back out. Later binds win in
         // bwrap, so this must come after every `--bind` above — same invariant as the SBPL
         // deny block on macOS.
-        for hole in readonly_holes() {
+        for hole in readonly_mounts(&writable) {
             if hole.exists() {
                 let p = hole.to_string_lossy().to_string();
                 plan_args.push("--ro-bind".into());
@@ -515,6 +535,17 @@ pub fn looks_like_denial(output: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn toolchains_and_credentials_remain_readonly_after_workspace_writes() {
+        let _environment = crate::test_env::EnvGuard::set(&[]);
+        let profile = super::seatbelt_profile_with_options(&[std::path::PathBuf::from("/workspace")], &super::SandboxOptions::default());
+        let home = super::home_dir().unwrap();
+        for relative in [".rustup/toolchains", ".gem/ruby", ".cargo/bin", ".pyenv", ".nvm", ".ssh", ".aws", ".gnupg"] {
+            let escaped = super::escape_sbpl(&super::real(&home.join(relative)));
+            let denial = profile.rfind("(deny file-write*").unwrap();
+            assert!(profile[denial..].contains(&format!("(subpath \"{escaped}\")")), "missing protection for {relative}");
+        }
+    }
     use super::*;
 
     #[test]

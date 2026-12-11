@@ -470,6 +470,17 @@ fn run_capture_t(
     }
 }
 
+fn validate_capture_target(raw: &str) -> Result<(), String> {
+    let parsed = url::Url::parse(raw).map_err(|error| error.to_string())?;
+    if parsed.scheme() == "file" {
+        let path = parsed.to_file_path().map_err(|_| "invalid local capture path")?;
+        crate::files::require_preview_path(&path)?;
+    } else {
+        crate::net_guard::check_url_data(&parsed)?;
+    }
+    Ok(())
+}
+
 /// Screenshot `url` with a headless browser; returns a `data:image/png;base64,...`.
 #[tauri::command]
 pub async fn capture_url(
@@ -492,6 +503,7 @@ pub async fn capture_url(
     if !(url.starts_with("http://") || url.starts_with("https://") || url.starts_with("file://")) {
         return Err("只支持 http/https/file URL".into());
     }
+    validate_capture_target(&url)?;
     let browser = find_headless_browser().ok_or_else(|| {
         "未找到无头浏览器。装上 Chrome / Edge / Brave / Chromium 任一款后，智能体就能“看见”页面并据图改进 UI（截图依赖它渲染）。".to_string()
     })?;
@@ -542,6 +554,7 @@ pub async fn capture_url_frames(
     if !(url.starts_with("http://") || url.starts_with("https://") || url.starts_with("file://")) {
         return Err("只支持 http/https/file URL".into());
     }
+    validate_capture_target(&url)?;
     let browser = find_headless_browser().ok_or_else(|| {
         "未找到无头浏览器。装上 Chrome / Edge / Brave / Chromium 任一款后才能截图。".to_string()
     })?;

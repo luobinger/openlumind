@@ -353,7 +353,7 @@ fn mime_for_path(p: &Path) -> &'static str {
 /// Start an ephemeral loopback HTTP static file server serving a workspace directory.
 #[tauri::command(async)]
 pub fn static_site_open(dir: String) -> Result<Value, String> {
-    let root = crate::files::require_inside_workspace(&dir, false)?;
+    let root = crate::files::require_preview_path(Path::new(&dir))?;
     if !root.is_dir() {
         return Err(format!("not a directory: '{dir}'"));
     }
@@ -399,7 +399,7 @@ pub fn static_site_open(dir: String) -> Result<Value, String> {
                     let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 9\r\n\r\nNot Found");
                     return;
                 };
-                if !canon.starts_with(&root_ref) {
+                if !canon.starts_with(&root_ref) || crate::files::require_preview_path(&target).is_err() {
                     let _ = stream.write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 9\r\n\r\nForbidden");
                     return;
                 }
