@@ -8,15 +8,15 @@
   "installed_sha256_short": "dec3f425…",
   "installed_date": "2026-12-10",
   "rollback_backup": "OpenLumind.app.bak-20261210-150856",
-  "latest_session_log": "design/status/session_log_2026-12-11_路线B2_Wave1_P0安全防线与底座加固.md",
-  "latest_session_title": "路线 B2 · Wave 1 Rust：P0 安全防线与底座加固",
+  "latest_session_log": "design/status/session_log_2026-12-11_路线B2_Wave1双轨合入_Final.md",
+  "latest_session_title": "路线 B2 · Wave 1 双轨合入 Final",
   "source_branch": "kettu/route-b-phase-b2wave-1",
   "source_base_commit": "b92406b99dd9d3ccb068a5e877503bd12300ac91",
   "source_delivery": "committed-in-isolated-worktree; not pushed or installed",
   "tests": {
-    "npm_test_passed": 3999,
+    "npm_test_passed": 4004,
     "npm_test_failed": 0,
-    "cargo_test_lib_passed": 779,
+    "cargo_test_lib_passed": 780,
     "cargo_test_lib_failed": 0,
     "cargo_test_lib_ignored": 19,
     "automation_test_lib_passed": 94,
@@ -28,12 +28,15 @@
     "server_all_ignored": 2,
     "rust_lib_warnings": 57,
     "offline_files": 108,
-    "offline_assertions": 663,
+    "offline_assertions": 667,
     "npm_test_skipped": 1,
     "automation_test_lib_ignored": 13,
     "rust_test_warnings": 39
   },
   "wave1_rust_verification": {
+    "verification_stage": "historical Rust-only track",
+    "source_commit": "3a67071b57e2904d253763e5c0da00fc0a12a23c",
+    "session_log": "design/archive/sessions/session_log_2026-12-11_路线B2_Wave1_P0安全防线与底座加固.md",
     "verified_at": "2026-12-11",
     "gates_passed": 6,
     "gates_failed": 0,
@@ -46,15 +49,35 @@
     "not_verified": ["native Keychain runtime", "Linux bubblewrap runtime", "Windows runtime", "installed-app UI", "Claude Code parallel track", "server suite (historical counts retained)"]
   },
   "wave1_frontend_verification": {
+    "verification_stage": "historical frontend-only track",
     "verified_at": "2026-12-11",
     "source_commit": "25b536762318eab8e3ee46d30ed9738657844cef",
-    "session_log": "design/status/session_log_2026-12-11_路线B2场景1_前端审批网关H8I1.md",
+    "session_log": "design/archive/sessions/session_log_2026-12-11_路线B2场景1_前端审批网关H8I1.md",
     "npm_test_passed": 4004,
     "npm_test_failed": 1,
-    "npm_failure": "pin IPC registration absent on frontend-only baseline; integrated verification pending",
+    "npm_failure": "pin IPC registration absent on frontend-only baseline; resolved by Rust integration (see wave1_integration)",
     "cargo_test_lib_passed": 763,
     "offline_files": 108,
     "offline_assertions": 667,
     "scope": ["H4", "H6-gateway", "H8", "I1-frontend", "B5", "MCP freeze UI"]
+  },
+  "wave1_integration": {
+    "verified_at": "2026-12-11",
+    "status": "Final; six gates passed; committed in isolated worktree",
+    "gates_passed": 6,
+    "gates_failed": 0,
+    "merge_order": [
+      {"source": "3a67071b57e2904d253763e5c0da00fc0a12a23c", "cherry_pick": "3d2c65d"},
+      {"source": "25b536762318eab8e3ee46d30ed9738657844cef", "cherry_pick": "c4f41ae"}
+    ],
+    "npm_ipc_registration_guard": "passed",
+    "prepare_dist": "apply and --check passed",
+    "cargo_check": "passed; 57 library warnings and 2 manifest warnings",
+    "offline": "passed; 108 files; 648 Python + 19 Node = 667/667; floor 108/663",
+    "dependency_links_to_external_projects": 0,
+    "active_session_logs": 2,
+    "browser_smoke": "generated release dist rendered in browser; gateway unavailable; not desktop E2E",
+    "historical_counts": ["server_prompts", "server_all", "wave1_rust_verification", "wave1_frontend_verification"],
+    "not_verified": ["native Keychain runtime", "Linux bubblewrap runtime", "Windows runtime", "desktop E2E", "server suite", "environment manifest UI"]
   }
 }
