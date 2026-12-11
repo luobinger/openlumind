@@ -7,10 +7,20 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
+#[path = "browser_scope.rs"]
+pub mod scope;
+
+#[path = "browser_diagnostics.rs"]
+mod diagnostics;
+#[path = "browser_download.rs"]
+mod download;
+
+#[cfg(test)]
+pub(crate) static LAUNCH_ATTEMPTS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 /// Whether to draw the visible Set-of-Mark number badges. ON for normal agent
 /// browsing (visual grounding), but turned OFF while recording a user-facing demo
 /// so the captured frames stay clean (refs are still tagged for click-by-index).
-static DRAW_MARKS: AtomicBool = AtomicBool::new(true);
 
 use headless_chrome::protocol::cdp::{
     Emulation::SetDeviceMetricsOverride,
@@ -25,11 +35,40 @@ use serde::{Deserialize, Serialize};
 
 /// 上一次鼠标落点（页面坐标）。人类化点击从这里起手画一条轨迹到目标，而不是瞬移。
 /// 进程内所有 tab 共用——够用，因为一次只有一个当前 tab 在被驱动。
-static LAST_MOUSE: LazyLock<Mutex<Option<(f64, f64)>>> = LazyLock::new(|| Mutex::new(None));
 
 struct Session {
     _browser: Browser, // kept alive so the child process & connection survive
     tab: Arc<Tab>,
+    _endpoint: Arc<EndpointLease>,
+}
+
+struct EndpointLease {
+    owner: std::primitive::u64,
+}
+
+static ENDPOINTS: LazyLock<Mutex<std::collections::HashMap<String, std::sync::Weak<EndpointLease>>>> =
+    LazyLock::new(|| Mutex::new(std::collections::HashMap::new()));
+
+fn claim_endpoint(endpoint: &str, scope: &scope::Scope) -> Result<Arc<EndpointLease>, String> {
+    scope.ensure_active()?;
+    let mut endpoints = ENDPOINTS.lock().map_err(|_| "browser endpoint lock poisoned")?;
+    endpoints.retain(|_, lease| lease.strong_count() > 0);
+    if let Some(lease) = endpoints.get(endpoint).and_then(std::sync::Weak::upgrade) {
+        if lease.owner != scope.handle {
+            return Err("browser debugging endpoint is exclusively owned by another conversation".into());
+        }
+        return Ok(lease);
+    }
+    let lease = Arc::new(EndpointLease { owner: scope.handle });
+    endpoints.insert(endpoint.into(), Arc::downgrade(&lease));
+    Ok(lease)
+}
+
+impl Session {
+    fn owned(browser: Browser, tab: Arc<Tab>, scope: &scope::Scope) -> Result<Self, String> {
+        let endpoint = claim_endpoint(&browser.get_ws_url(), scope)?;
+        Ok(Self { _browser: browser, tab, _endpoint: endpoint })
+    }
 }
 
 /// The state lock protects only which browser session is current. It must never
@@ -53,17 +92,31 @@ impl BrowserStore {
     }
 }
 
-static BROWSER: LazyLock<Mutex<BrowserStore>> =
-    LazyLock::new(|| Mutex::new(BrowserStore::default()));
+struct AutomationState {
+    browser: Mutex<BrowserStore>,
+    operation: Mutex<()>,
+    session_note: Mutex<Option<String>>,
+    last_dialog: Mutex<Option<DialogNote>>,
+    opened_tab: Mutex<Option<TabNote>>,
+    overlay_dismissed: Mutex<Option<String>>,
+    window_opened: AtomicBool,
+    last_mouse: Mutex<Option<(f64, f64)>>,
+    draw_marks: AtomicBool,
+    diagnostics: Mutex<diagnostics::Diagnostics>,
+}
 
-// CDP actions mutate one persistent tab and therefore need serialization, but
-// this separate mutex lets close/reload take the browser state immediately.
-static BROWSER_OPERATION: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
-
-/// Pending "which browser did you get" note, produced when a session is established
-/// and consumed by the first `snapshot` after it. `Option` rather than a plain
-/// String so it is delivered exactly once instead of on every action.
-static SESSION_NOTE: LazyLock<Mutex<Option<String>>> = LazyLock::new(|| Mutex::new(None));
+impl Default for AutomationState {
+    fn default() -> Self {
+        Self {
+            browser: Mutex::new(BrowserStore::default()), operation: Mutex::new(()),
+            session_note: Mutex::new(None), last_dialog: Mutex::new(None),
+            opened_tab: Mutex::new(None), overlay_dismissed: Mutex::new(None),
+            window_opened: AtomicBool::new(false), last_mouse: Mutex::new(None),
+            draw_marks: AtomicBool::new(true),
+            diagnostics: Mutex::new(diagnostics::Diagnostics::default()),
+        }
+    }
+}
 
 /// 页面弹了 JS 对话框（alert / confirm / prompt / beforeunload）：说了什么、按没按掉。
 /// 只是事实，给模型的话在 JS 侧（browser-delta.js）拼。
@@ -88,14 +141,8 @@ pub struct ScrollInfo {
     viewport: i64,
 }
 /// 三个「下一次快照带走一次」的槽位，和 SESSION_NOTE 同一个模式（take 不是 clone）。
-static LAST_DIALOG: LazyLock<Mutex<Option<DialogNote>>> = LazyLock::new(|| Mutex::new(None));
-static OPENED_TAB: LazyLock<Mutex<Option<TabNote>>> = LazyLock::new(|| Mutex::new(None));
-static OVERLAY_DISMISSED: LazyLock<Mutex<Option<String>>> = LazyLock::new(|| Mutex::new(None));
-/// 这一步期间页面有没有要开新窗口（Page.windowOpen）：有才值得多等新标签页冒出来。
-static WINDOW_OPENED: AtomicBool = AtomicBool::new(false);
-
-fn set_session_note(note: String) {
-    if let Ok(mut slot) = SESSION_NOTE.lock() {
+fn set_session_note(scope: &scope::Scope, note: String) {
+    if let Ok(mut slot) = scope.automation.session_note.lock() {
         *slot = Some(note);
     }
 }
@@ -105,120 +152,9 @@ fn set_session_note(note: String) {
 // that would otherwise be gone by the time the agent asks for a health check.
 // Keep this deliberately narrow: status/error summaries only, never request or
 // response headers/bodies. URLs are stripped of query strings and fragments.
-const PAGE_OBSERVER_SCRIPT: &str = r#"(() => {
-  try {
-    if (window.__MICHAEL_IDE_OBSERVER__) return;
-    Object.defineProperty(window, '__MICHAEL_IDE_OBSERVER__', { value: true });
-    var MAX_EVENTS = 80;
-    var queue = function(name) {
-      var items = Array.isArray(window[name]) ? window[name] : [];
-      window[name] = items;
-      return function(entry) {
-        try {
-          items.push(entry);
-          if (items.length > MAX_EVENTS) items.splice(0, items.length - MAX_EVENTS);
-        } catch (_) {}
-      };
-    };
-    var safeText = function(value) {
-      try {
-        if (value == null) return String(value);
-        if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') return String(value).slice(0, 280);
-        if (value instanceof Error) return ((value.name || 'Error') + ': ' + (value.message || '')).slice(0, 280);
-        return Object.prototype.toString.call(value).slice(0, 80);
-      } catch (_) { return '[unavailable]'; }
-    };
-    var safeArgs = function(args) {
-      try { return Array.prototype.map.call(args, safeText).join(' ').slice(0, 280); }
-      catch (_) { return '[unavailable]'; }
-    };
-    var safeUrl = function(value) {
-      try {
-        var parsed = new URL(String(value || ''), location.href);
-        return (parsed.origin + parsed.pathname).slice(0, 240);
-      } catch (_) {
-        return String(value || '').split('#')[0].split('?')[0].slice(0, 240);
-      }
-    };
-    var clock = function() { try { return performance.now(); } catch (_) { return 0; } };
-    var errors = queue('__MERR__');
-    var network = queue('__MNET__');
+const PAGE_OBSERVER_SCRIPT: &str = include_str!("browser_observer.js");
 
-    try {
-      var originalError = console.error;
-      console.error = function() {
-        errors({ level: 'error', msg: safeArgs(arguments) });
-        return originalError.apply(console, arguments);
-      };
-      var originalWarn = console.warn;
-      console.warn = function() {
-        errors({ level: 'warn', msg: safeArgs(arguments) });
-        return originalWarn.apply(console, arguments);
-      };
-    } catch (_) {}
-    try {
-      window.addEventListener('error', function(event) {
-        errors({
-          level: 'error',
-          msg: safeText((event && (event.message || (event.error && event.error.message))) || 'script error'),
-          src: event && event.filename ? safeUrl(event.filename) + ':' + (event.lineno || '?') : ''
-        });
-      }, true);
-      window.addEventListener('unhandledrejection', function(event) {
-        var reason = event && event.reason;
-        errors({ level: 'error', msg: ('unhandledrejection: ' + safeText(reason && (reason.message || reason))).slice(0, 280) });
-      });
-    } catch (_) {}
-
-    try {
-      if (window.fetch && !window.fetch.__michaelObserverWrapped) {
-        var originalFetch = window.fetch;
-        var observedFetch = function(input, init) {
-          var started = clock();
-          var method = String((init && init.method) || (input && input.method) || 'GET').toUpperCase().slice(0, 12);
-          var url = safeUrl(typeof input === 'string' ? input : (input && input.url));
-          return originalFetch.apply(this, arguments).then(function(response) {
-            if (!response.ok) network({ kind: 'fetch', method: method, url: url, status: response.status, ok: false, ms: Math.round(clock() - started) });
-            return response;
-          }, function(error) {
-            network({ kind: 'fetch', method: method, url: url, status: 0, ok: false, ms: Math.round(clock() - started), error: safeText(error) });
-            throw error;
-          });
-        };
-        Object.defineProperty(observedFetch, '__michaelObserverWrapped', { value: true });
-        window.fetch = observedFetch;
-      }
-    } catch (_) {}
-
-    try {
-      var Xhr = window.XMLHttpRequest;
-      if (Xhr && Xhr.prototype && !Xhr.prototype.__michaelObserverWrapped) {
-        var meta = new WeakMap();
-        var originalOpen = Xhr.prototype.open;
-        var originalSend = Xhr.prototype.send;
-        Xhr.prototype.open = function(method, url) {
-          meta.set(this, { method: String(method || 'GET').toUpperCase().slice(0, 12), url: safeUrl(url) });
-          return originalOpen.apply(this, arguments);
-        };
-        Xhr.prototype.send = function() {
-          var xhr = this;
-          var started = clock();
-          var details = meta.get(xhr) || { method: 'GET', url: '' };
-          var reported = false;
-          xhr.addEventListener('loadend', function() {
-            if (reported) return;
-            reported = true;
-            if (xhr.status === 0 || xhr.status >= 400) network({ kind: 'xhr', method: details.method, url: details.url, status: xhr.status || 0, ok: false, ms: Math.round(clock() - started) });
-          }, { once: true });
-          return originalSend.apply(this, arguments);
-        };
-        Object.defineProperty(Xhr.prototype, '__michaelObserverWrapped', { value: true });
-      }
-    } catch (_) {}
-  } catch (_) {}
-})();"#;
-
-fn configure_new_tab(tab: &Arc<Tab>) -> Result<(), String> {
+fn configure_new_tab(scope: &Arc<scope::Scope>, tab: &Arc<Tab>) -> Result<(), String> {
     tab.set_default_timeout(Duration::from_secs(30));
     tab.call_method(AddScriptToEvaluateOnNewDocument {
         source: PAGE_OBSERVER_SCRIPT.to_string(),
@@ -231,10 +167,17 @@ fn configure_new_tab(tab: &Arc<Tab>) -> Result<(), String> {
     // 模型只能反复重试。这里自动按确定（prompt 用它的默认值），把它说了什么记进 LAST_DIALOG，
     // 下一次快照带给模型。用 Weak 不用 Arc：监听器存在 tab 自己身上，拿 Arc 会成环、tab 永远释放不掉。
     let weak = Arc::downgrade(tab);
+    let owner = Arc::downgrade(scope);
+    let generation = scope.automation.browser.lock().map_err(|_| "browser state poisoned")?.generation;
     tab.add_event_listener(Arc::new(move |event: &CdpEvent| {
+        let Some(scope) = owner.upgrade().filter(|scope| scope.ensure_active().is_ok()) else { return };
+        let Some(tab) = weak.upgrade() else { return };
+        let current = scope.automation.browser.lock().is_ok_and(|state| state.generation == generation
+            && state.session.as_ref().is_some_and(|session| Arc::ptr_eq(&session.tab, &tab)));
+        if !current { return }
         // 页面要开新窗口（target=_blank / window.open）：记一笔，with_tab 据此多等一会儿新标签页出现。
         if let CdpEvent::PageWindowOpen(_) = event {
-            WINDOW_OPENED.store(true, Ordering::SeqCst);
+            scope.automation.window_opened.store(true, Ordering::SeqCst);
         }
         if let CdpEvent::PageJavascriptDialogOpening(ev) = event {
             let kind = format!("{:?}", ev.params.Type).to_ascii_lowercase();
@@ -244,7 +187,7 @@ fn configure_new_tab(tab: &Arc<Tab>) -> Result<(), String> {
                 .upgrade()
                 .map(|t| t.get_dialog().accept(prompt).is_ok())
                 .unwrap_or(false);
-            if let Ok(mut slot) = LAST_DIALOG.lock() {
+            if let Ok(mut slot) = scope.automation.last_dialog.lock() {
                 *slot = Some(DialogNote { kind, message, accepted });
             }
         }
@@ -280,6 +223,7 @@ pub struct BrowserElement {
 /// agent always sees the result of what it just did.
 #[derive(Serialize)]
 pub struct BrowserState {
+    diagnostics: serde_json::Value,
     title: String,
     url: String,
     /// Visible text of the page (truncated) — cheap, searchable context.
@@ -660,7 +604,9 @@ fn extension_dirs() -> Vec<String> {
         .unwrap_or_default()
 }
 
-fn launch() -> Result<Session, String> {
+fn launch(scope: &Arc<scope::Scope>) -> Result<Session, String> {
+    #[cfg(test)]
+    LAUNCH_ATTEMPTS.fetch_add(1, Ordering::SeqCst);
     let (kind, path, missing_pref) = crate::capture::resolve_browser(
         crate::capture::browser_pref().as_deref(),
     )
@@ -706,106 +652,8 @@ fn launch() -> Result<Session, String> {
         extra.push(format!("--proxy-server=127.0.0.1:{port}").into());
     }
     let extra_ref: Vec<&std::ffi::OsStr> = extra.iter().map(|s| s.as_os_str()).collect();
-    // 真实 Chrome profile = 用户的全部 cookie、登录态、保存的密码和扩展。要不要把它交给
-    // 自动化，必须是一个**显式选择**。
-    //
-    // 之前的判据是「Chrome 此刻没在跑」—— 一个偶发状态。同一句话让 AI 去访问某个网站，
-    // 你的浏览器开着就是隔离 profile，关着就是把全部登录态交出去，用户完全无从预期；
-    // 而恶意网页只要能让自动化访问它，就能顺着这份登录态操作你已登录的任何站点。
-    //
-    // 现在改成显式开关 `MICHAEL_BROWSER_USE_REAL_PROFILE=1`。能力完整保留，只是要你自己
-    // 点头；不设时一律用 ~/.openlumind/browser-profile 这份独立 profile。
-    let use_real_profile = std::env::var("MICHAEL_BROWSER_USE_REAL_PROFILE")
-        .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
-        .unwrap_or(false);
-    // 浏览器在跑时它的 profile 是锁着的，共享不了——即使显式开了也只能退回独立 profile。
-    let browser_running = is_browser_running(kind.process_name);
-    let real_profile = if use_real_profile && !browser_running {
-        real_profile_dir(kind.id)
-    } else {
-        None
-    };
-    let used_real_profile = real_profile.is_some();
-    let profile_name = profile_dir_name(kind.id);
-    let profile_dir = real_profile.or_else(|| {
-        std::env::var_os("HOME")
-            .or_else(|| std::env::var_os("USERPROFILE"))
-            .map(|h| {
-                std::path::PathBuf::from(h)
-                    .join(crate::mcp::app_dir_name())
-                    .join(&profile_name)
-            })
-    });
-    // Say which browser this is and why, once, on the first action after it opens.
-    // The separate Dock icon is not a bug to be hidden — it is a real second Chrome,
-    // and the only honest thing to do is name the reason it had to be started.
-    let mut note = if used_real_profile {
-        format!(
-            "已用你本人的 {} 配置启动自动化浏览器（登录态/cookie 都在），但它是一个独立进程，所以 Dock 里会多一个图标。",
-            kind.label
-        )
-    } else {
-        // 这里只说**已经证实**的原因，不推荐没验证过的开关。
-        // 真实 profile 那条路（MICHAEL_BROWSER_USE_REAL_PROFILE）在浏览器运行时必定
-        // 失败（配置目录被 SingletonLock 锁着），所以它不是一条能推荐的路，别写成建议。
-        // 这句话要**分情况**说，因为用户问的正是「我明明开着浏览器，你为什么不用」。
-        //
-        // 原来不管开没开，说的都是同一句泛泛的"接管已开实例需要调试端口"。开着的人觉得
-        // 答非所问（我开着啊），没开的人更莫名其妙（我没开你解释什么）。而这两件事我们
-        // 是**测得出来**的：is_browser_running 看进程、try_connect_existing 已经扫过端口。
-        // 有事实就别说套话。
-        let why = if use_real_profile && browser_running {
-            format!("你已开着 {}，它把配置目录锁住了，共享不了", kind.label)
-        } else if browser_running {
-            format!(
-                "你现在确实开着 {}，但那个实例启动时没有带 --remote-debugging-port，\
-而调试端口是**启动期**参数、进程跑起来之后加不上，所以它接管不了——这不是没去找，是找了、够不着。\
-\n\n**但「够不着」只是指 CDP 这条路。** 你那个浏览器仍然可以被完全自动化，走的是另一条：\
-用 `system open` 把它切到前台，`read_screen` 读它的可访问性树（macOS 上浏览器会把渲染出来的\
-网页内容——链接、按钮、输入框、文本——连同坐标一起暴露给 AX，所以这不是截图猜测，是结构化元素），\
-然后 `computer` 按坐标点击和输入。这条路的登录态就是你自己的，不需要重新登录。\
-\n两条路的取舍：CDP 那条给的是 DOM 选择器、能跑 JS、能断言，精确但只能作用在它自己启动的实例上；\
-桌面这条作用在**你正在用的那个浏览器**上，代价是要靠坐标、窗口必须在前台、拿不到 DOM。\
-要操作你已登录的账号，走桌面这条；要做可重复的页面验收，走 CDP 那条",
-                kind.label
-            )
-        } else {
-            format!("本机当前没有开着的 {}，没有可接管的实例", kind.label)
-        };
-        // Dock 里两个一模一样的图标——这件事在只装了一个 Chromium 浏览器时，从图标上
-        // 解决不了：macOS 同一个 App 的多个实例共用一个 Dock 图标，除非换个 App。
-        // 所以别装作能解决，而是把**能照做的两条**说清楚，并且只在真的会混淆时才说
-        // （用户此刻确实开着同一个牌子）。窗口里那条黄条「Chrome 正受到自动测试软件的控制」
-        // 是它唯一稳定的身份标记，先指给用户看。
-        let others: Vec<&str> = crate::capture::installed_browsers()
-            .into_iter()
-            .map(|(k, _)| k.label)
-            .filter(|l| *l != kind.label)
-            .collect();
-        let tell_apart = if browser_running {
-            format!(
-                "\n\n**怎么分清哪个是你自己的**：自动化那个窗口顶部有一条黄色提示「Chrome 正受到自动测试软件的控制」，\
-你自己的没有。Dock 图标分不开是 macOS 的限制——同一个 App 的多个实例共用一个图标。\
-真要一眼分清，{}",
-                if others.is_empty() {
-                    "装一个别的 Chromium 浏览器（Edge / Brave / Chromium 任一），在设置里把自动化指过去，两个图标就彻底分开了。".to_string()
-                } else {
-                    format!("在设置里把自动化改用 {}——本机已经装了。", others.join(" 或 "))
-                }
-            )
-        } else {
-            String::new()
-        };
-        format!(
-            "自动化用的是 **{}**，是新起的一个实例（Dock 里多出来的那个图标就是它）。\
-原因：先扫了 9222-9229 调试端口没找到可接管的实例——{why}。\
-它用的是独立配置 ~/.openlumind/{profile_name}：全新、没登录过，\
-所以像 Google 这类站点更容易弹人机验证。\
-**在这个窗口里登录一次会被记住**，下次直接就是登录态——这是让它少弹验证的正路。\
-{tell_apart}",
-            kind.label
-        )
-    };
+    let profile_dir = Some(scope.profile_path().join(kind.id));
+    let mut note = format!("[ISOLATED_BROWSER] browser={} on={}", kind.label, scope.handle);
     // 选了一个没装的浏览器，不能默默换一个了事——那是这套代码以前最让人困惑的地方。
     if let Some(ref want) = missing_pref {
         let have = crate::capture::installed_browsers()
@@ -831,7 +679,7 @@ fn launch() -> Result<Session, String> {
             exts.len()
         );
     }
-    set_session_note(note);
+    set_session_note(scope, note);
     if let Some(ref p) = profile_dir {
         let _ = std::fs::create_dir_all(p);
         // Remove stale singleton locks left by a previous crash / navigation timeout —
@@ -933,8 +781,7 @@ fn launch() -> Result<Session, String> {
             // still locked by a leftover instance). Fall back to a FRESH throwaway profile so the
             // automation browser ALWAYS launches instead of dying on "个人资料出了点问题". We only lose
             // this run's saved cookies, never the agent's ability to drive the browser.
-            let fresh =
-                std::env::temp_dir().join(format!("openlumind-browser-{}", std::process::id()));
+            let fresh = scope.profile_path().join(format!("retry-{}", uuid::Uuid::new_v4().simple()));
             let _ = std::fs::create_dir_all(&fresh);
             let opts2 = LaunchOptionsBuilder::default()
                 .path(Some(std::path::PathBuf::from(&path)))
@@ -955,7 +802,7 @@ fn launch() -> Result<Session, String> {
                 .args(extra_ref.clone())
                 .build()
                 .map_err(|e| e.to_string())?;
-            set_session_note(
+            set_session_note(scope,
                 "上一份浏览器配置用不了（损坏或被残留进程锁住），已改用一次性临时配置启动。\
 本次的登录态不会保留，但自动化不会因此中断。"
                     .into(),
@@ -966,11 +813,8 @@ fn launch() -> Result<Session, String> {
     let tab = browser.new_tab().map_err(|e| e.to_string())?;
     // Slow intranet pages need more headroom than the old 15s. Install the
     // document observer before this new tab navigates anywhere.
-    configure_new_tab(&tab)?;
-    Ok(Session {
-        _browser: browser,
-        tab,
-    })
+    configure_new_tab(scope, &tab)?;
+    Session::owned(browser, tab, scope)
 }
 
 /// 一个**正在跑**、而且开着调试端口的浏览器实例。
@@ -1118,49 +962,6 @@ fn listener_belongs_to(pid: u32, port: u16) -> bool {
 /// enabled (e.g. launched with `--remote-debugging-port=9222`).  This lets the
 /// agent drive the user's REAL browser — with all their cookies, logged-in
 /// sessions, and extensions — instead of a separate automation instance.
-fn try_connect_existing() -> Option<Session> {
-    // 候选顺序：**先按进程发现**（用户自己那个排最前），再退回固定端口扫描。
-    //
-    // 固定端口那条以前是唯一的判据，而它只是个约定：真实实例常跑在别的端口上，
-    // `--remote-debugging-port=0` 更是让系统随便挑（实测本机两个实例落在 63180/53130）。
-    // 于是"先试着接管已开实例"这一步在真实场景里几乎必然空转，直接掉进"新开一个"——
-    // 用户看到的就是"它老是弹自己那个调试浏览器"。老那条留着当兜底，不删。
-    let discovered: Vec<u16> = discover_debuggable_browsers().into_iter().map(|b| b.port).collect();
-    let mut candidates = discovered;
-    for p in [9222u16, 9223, 9224, 9225, 9226, 9229] {
-        if !candidates.contains(&p) {
-            candidates.push(p);
-        }
-    }
-    for port in candidates {
-        let (ws_url, brand) = match get_cdp_ws_url(port) {
-            Some(pair) => pair,
-            None => continue,
-        };
-        let browser = match Browser::connect_with_timeout(ws_url, Duration::from_secs(120)) {
-            Ok(b) => b,
-            Err(_) => continue,
-        };
-        match browser.new_tab() {
-            Ok(tab) => {
-                if configure_new_tab(&tab).is_err() {
-                    continue;
-                }
-                tracing::info!("[browser] attached to existing {brand} on port {port}");
-                set_session_note(format!(
-                    "已接管你已经开着的 {brand}（调试端口 {port}），没有另起浏览器——用的是你本人的登录态、cookie 和扩展。"
-                ));
-                return Some(Session {
-                    _browser: browser,
-                    tab,
-                });
-            }
-            Err(_) => continue,
-        }
-    }
-    None
-}
-
 /// 接管用户**自己正在开发**的 Chromium 内核应用（Electron / WebView2 / CEF），它带
 /// `--remote-debugging-port` 启动。port 直接给；或给 app / pid，让 sidecar 的 app.resolve 把
 /// 这个进程（含子进程——WebView2 的端口挂在 msedgewebview2.exe 上）的调试端口认出来。
@@ -1173,7 +974,9 @@ pub async fn browser_attach(
     port: Option<u16>,
     pid: Option<u32>,
     app: Option<String>,
+    on: Option<serde_json::Value>,
 ) -> Result<BrowserState, String> {
+    let scope = scope::resolve(on.as_ref(), None)?;
     let app = app.map(|a| a.trim().to_string()).filter(|a| !a.is_empty());
     let (port, who) = match port.filter(|p| *p > 0) {
         Some(p) => (p, format!("端口 {p}")),
@@ -1220,9 +1023,11 @@ pub async fn browser_attach(
     let (ws_url, brand) = get_cdp_ws_url(port)
         .ok_or_else(|| format!("{who} 上没有 Chromium 调试接口（/json/version 没回应）。确认应用是带 --remote-debugging-port={port} 启动的，且端口只监听本机。"))?;
     tauri::async_runtime::spawn_blocking(move || -> Result<BrowserState, String> {
-        let _operation = BROWSER_OPERATION
+        let _operation = scope.automation.operation
             .lock()
             .map_err(|_| "browser operation state poisoned")?;
+        scope.ensure_active()?;
+        let endpoint = claim_endpoint(&ws_url, &scope)?;
         let browser = Browser::connect_with_timeout(ws_url, Duration::from_secs(20))
             .map_err(|e| format!("连接 {who} 的调试接口失败：{e}"))?;
         // 页面 target 是异步冒出来的：刚连上时清单可能还是空的，等一下。
@@ -1253,19 +1058,21 @@ pub async fn browser_attach(
                 .new_tab()
                 .map_err(|e| format!("{who} 没有任何页面窗口，新开一个也失败了：{e}"))?,
         };
-        configure_new_tab(&tab)?;
         let title = tab.get_title().unwrap_or_default();
         let url = tab.get_url();
         let old = {
-            let mut state = BROWSER.lock().map_err(|_| "browser state poisoned")?;
+            let mut state = scope.automation.browser.lock().map_err(|_| "browser state poisoned")?;
+            scope.ensure_active()?;
             let old = state.invalidate();
-            state.session = Some(Session { _browser: browser, tab: tab.clone() });
+            state.session = Some(Session { _browser: browser, tab: tab.clone(), _endpoint: endpoint });
             old
         };
         drop(old);
+        configure_new_tab(&scope, &tab)?;
         // 同上：码 + 事实。这一句原来还把下面 [ATTACHED] 那行的意思重说了一遍。
-        set_session_note(format!("[ATTACHED_OWN_APP] who={who} brand={brand} port={port}"));
+        set_session_note(&scope, format!("[ATTACHED_OWN_APP] who={who} brand={brand} port={port}"));
         snapshot(
+            &scope,
             &tab,
             Some(format!("[ATTACHED] 已接管 {who}（{brand}）的窗口「{title}」{url}；close 只断开，不关应用。")),
         )
@@ -1283,7 +1090,7 @@ fn get_cdp_ws_url(port: u16) -> Option<(String, String)> {
     stream
         .set_read_timeout(Some(Duration::from_millis(1000)))
         .ok()?;
-    let req = format!("GET /json/version HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\n\r\n");
+    let req = format!("GET /json/version HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n");
     stream.write_all(req.as_bytes()).ok()?;
     let mut buf = Vec::with_capacity(2048);
     let _ = stream.read_to_end(&mut buf);
@@ -1384,7 +1191,7 @@ __SNIPPET__
   return JSON.stringify(out);
 } catch (e) { return '[]'; } })()"##;
 
-fn enumerate_elements(tab: &Tab) -> Vec<BrowserElement> {
+fn enumerate_elements(scope: &scope::Scope, tab: &Tab) -> Vec<BrowserElement> {
     // `__DRAW__` 只控制红数字画不画；编号总是打上，关着标记（录演示）时 node=n 照样能点。
     let js = ENUMERATE_JS
         .replace("__SNIPPET__", NODE_TAG_JS)
@@ -1392,7 +1199,7 @@ fn enumerate_elements(tab: &Tab) -> Vec<BrowserElement> {
         .replace("__MARKS__", &MARK_DRAW_CAP.to_string())
         .replace(
             "__DRAW__",
-            if DRAW_MARKS.load(Ordering::Relaxed) {
+            if scope.automation.draw_marks.load(Ordering::Relaxed) {
                 "1"
             } else {
                 "0"
@@ -1433,8 +1240,8 @@ fn page_metrics(tab: &Tab) -> (Option<ScrollInfo>, Option<String>, Option<u64>) 
 }
 
 /// 这只浏览器现在的标签页（页面类 target）。会话没了就是空。
-fn tab_list() -> Vec<Arc<Tab>> {
-    let Ok(state) = BROWSER.lock() else {
+fn tab_list(scope: &scope::Scope) -> Vec<Arc<Tab>> {
+    let Ok(state) = scope.automation.browser.lock() else {
         return Vec::new();
     };
     let Some(session) = state.session.as_ref() else {
@@ -1451,15 +1258,15 @@ fn tab_list() -> Vec<Arc<Tab>> {
 /// 动作期间页面自己开了新标签页（target=_blank / window.open）就把它交出来。
 /// 页面明确说过要开窗口（Page.windowOpen）才多等：新 target 是异步冒出来的，点击的回包常常先到；
 /// 没这个信号就只看一眼——不能让每一次点击都白等。还停在空白页的不算（弹窗被拦、页面自用的工作 tab）。
-fn newly_opened_tab(before: usize, current: &Arc<Tab>, window_opened: bool) -> Option<Arc<Tab>> {
-    let mut tabs = tab_list();
+fn newly_opened_tab(scope: &scope::Scope, before: usize, current: &Arc<Tab>, window_opened: bool) -> Option<Arc<Tab>> {
+    let mut tabs = tab_list(scope);
     if window_opened {
         for _ in 0..25 {
             if tabs.len() > before {
                 break;
             }
             std::thread::sleep(Duration::from_millis(100));
-            tabs = tab_list();
+            tabs = tab_list(scope);
         }
     }
     if tabs.len() <= before {
@@ -1649,7 +1456,8 @@ fn detect_wall_static(title: &str, url: &str, text: &str) -> Option<String> {
 }
 
 /// Capture the current page state (title / url / visible text / elements / shot).
-fn snapshot(tab: &Tab, result: Option<String>) -> Result<BrowserState, String> {
+fn snapshot(scope: &scope::Scope, tab: &Tab, result: Option<String>) -> Result<BrowserState, String> {
+    scope.ensure_active()?;
     let title = tab.get_title().unwrap_or_default();
     let url = tab.get_url();
     let text = tab
@@ -1665,7 +1473,7 @@ fn snapshot(tab: &Tab, result: Option<String>) -> Result<BrowserState, String> {
         .collect::<String>();
     // Tag + mark interactive elements BEFORE the screenshot so the numbered marks
     // appear in the captured image (Set-of-Mark grounding).
-    let elements = enumerate_elements(tab);
+    let elements = enumerate_elements(scope, tab);
     std::thread::sleep(Duration::from_millis(60)); // let the marks paint
     let png = tab
         .capture_screenshot(CaptureScreenshotFormatOption::Png, None, None, true)
@@ -1673,15 +1481,20 @@ fn snapshot(tab: &Tab, result: Option<String>) -> Result<BrowserState, String> {
     // Compact JPEG so the screenshot data URL doesn't blow the AI body limit (413).
     let screenshot = crate::capture::bytes_to_jpeg_data_url(&png, 1280, 68)?;
     let blocked = detect_wall(tab, &title, &url, &text);
-    let session_note = SESSION_NOTE.lock().ok().and_then(|mut slot| slot.take());
+    let session_note = scope.automation.session_note.lock().ok().and_then(|mut slot| slot.take());
     let favicon = page_favicon(tab, &url);
     let description = page_description(tab);
     let (scroll, focus, text_total) = page_metrics(tab);
-    let tab_count = Some(tab_list().len()).filter(|n| *n > 0);
-    let dialog = LAST_DIALOG.lock().ok().and_then(|mut slot| slot.take());
-    let opened_tab = OPENED_TAB.lock().ok().and_then(|mut slot| slot.take());
-    let overlay_dismissed = OVERLAY_DISMISSED.lock().ok().and_then(|mut slot| slot.take());
+    let tab_count = Some(tab_list(scope).len()).filter(|n| *n > 0);
+    let dialog = scope.automation.last_dialog.lock().ok().and_then(|mut slot| slot.take());
+    let opened_tab = scope.automation.opened_tab.lock().ok().and_then(|mut slot| slot.take());
+    let overlay_dismissed = scope.automation.overlay_dismissed.lock().ok().and_then(|mut slot| slot.take());
+    let raw = tab.evaluate("({errors:(window.__MERR__||[]).slice(0,80),firstError:window.__MFIRST__||null,network:(window.__MNET__||[]).splice(0,80),readyState:document.readyState,visibility:document.visibilityState})", false)
+        .ok().and_then(|result| result.value).unwrap_or(serde_json::Value::Null);
+    let diagnostics = scope.automation.diagnostics.lock().map_err(|_| "browser diagnostics lock poisoned")?
+        .snapshot(tab.get_target_id(), &url, &raw, std::time::Instant::now());
     Ok(BrowserState {
+        diagnostics,
         title,
         url,
         text,
@@ -1702,9 +1515,10 @@ fn snapshot(tab: &Tab, result: Option<String>) -> Result<BrowserState, String> {
     })
 }
 
-fn current_or_launch_tab() -> Result<Arc<Tab>, String> {
+fn current_or_launch_tab(scope: &Arc<scope::Scope>) -> Result<Arc<Tab>, String> {
+    scope.ensure_active()?;
     let generation = {
-        let state = BROWSER.lock().map_err(|_| "browser state poisoned")?;
+        let state = scope.automation.browser.lock().map_err(|_| "browser state poisoned")?;
         if let Some(session) = state.session.as_ref() {
             return Ok(session.tab.clone());
         }
@@ -1713,14 +1527,11 @@ fn current_or_launch_tab() -> Result<Arc<Tab>, String> {
 
     // Launching Chrome can be slow. Keep the state lock free so close/reload can
     // invalidate this attempt while the browser process is coming up.
-    let launched = match try_connect_existing() {
-        Some(session) => session,
-        None => launch()?,
-    };
+    let launched = launch(scope)?;
     let mut launched = Some(launched);
     let tab = {
-        let mut state = BROWSER.lock().map_err(|_| "browser state poisoned")?;
-        if !state.launch_is_current(generation) {
+        let mut state = scope.automation.browser.lock().map_err(|_| "browser state poisoned")?;
+        if scope.ensure_active().is_err() || !state.launch_is_current(generation) {
             None
         } else if let Some(session) = state.session.as_ref() {
             Some(session.tab.clone())
@@ -1738,14 +1549,14 @@ fn current_or_launch_tab() -> Result<Arc<Tab>, String> {
 
 /// Remove a dead session only when it still owns the tab that failed. A newer
 /// launch or a concurrent close must not be torn down by an older request.
-fn take_current_session_for_tab(tab: &Arc<Tab>) -> Result<Option<Session>, String> {
-    let mut state = BROWSER.lock().map_err(|_| "browser state poisoned")?;
+fn take_current_session_for_tab(scope: &scope::Scope, tab: &Arc<Tab>) -> Result<Option<Session>, String> {
+    let mut state = scope.automation.browser.lock().map_err(|_| "browser state poisoned")?;
     if state
         .session
         .as_ref()
         .is_some_and(|session| Arc::ptr_eq(&session.tab, tab))
     {
-        Ok(state.session.take())
+        Ok(state.invalidate())
     } else {
         Ok(None)
     }
@@ -1754,20 +1565,32 @@ fn take_current_session_for_tab(tab: &Arc<Tab>) -> Result<Option<Session>, Strin
 /// Remove the visible session and invalidate in-flight launches. The caller must
 /// drop the returned session outside `BROWSER` and preferably under the operation
 /// lock so an active CDP request is allowed to finish first.
-fn take_browser_session() -> Option<Session> {
-    let mut state = BROWSER.lock().ok()?;
+fn take_browser_session(scope: &scope::Scope) -> Option<Session> {
+    let mut state = scope.automation.browser.lock().ok()?;
     state.invalidate()
 }
 
 /// Run a closure against the (lazily-launched) shared tab, on a blocking thread.
-async fn with_tab<F>(f: F) -> Result<BrowserState, String>
+async fn with_tab<F>(on: Option<serde_json::Value>, f: F) -> Result<BrowserState, String>
 where
-    F: Fn(&Tab) -> Result<Option<String>, String> + Send + 'static,
+    F: Fn(&Tab, &Arc<scope::Scope>) -> Result<Option<String>, String> + Send + 'static,
 {
+    with_tab_action(on, false, f).await
+}
+
+fn change_fingerprint(tab: &Tab) -> Option<String> {
+    eval_string(tab, r#"(()=>{let hash=2166136261;const text=(document.body?.innerText||'').slice(0,16000);for(let index=0;index<text.length;index++)hash=Math.imul(hash^text.charCodeAt(index),16777619);return JSON.stringify([location.href,hash,document.querySelectorAll('*').length,window.__MNET__?.length||0,window.__MERR__?.length||0,document.activeElement?.tagName]);})()"#)
+}
+
+async fn with_tab_action<F>(on: Option<serde_json::Value>, click: bool, f: F) -> Result<BrowserState, String>
+where
+    F: Fn(&Tab, &Arc<scope::Scope>) -> Result<Option<String>, String> + Send + 'static,
+{
+    let scope = scope::resolve(on.as_ref(), None)?;
     tauri::async_runtime::spawn_blocking(move || -> Result<BrowserState, String> {
         // The operation lock preserves the single-tab action order without making
         // close/reload wait on the browser-state mutex.
-        let _operation = BROWSER_OPERATION
+        let _operation = scope.automation.operation
             .lock()
             .map_err(|_| "browser operation state poisoned")?;
         // Run against the shared tab. If the cached browser's CDP connection is DEAD
@@ -1776,36 +1599,42 @@ where
         // this, a single navigation timeout bricks the browser for the whole session.
         let mut last_err = String::new();
         for attempt in 0..2 {
-            let tab = current_or_launch_tab()?;
-            let tabs_before = tab_list().len();
-            WINDOW_OPENED.store(false, Ordering::SeqCst);
+            let tab = current_or_launch_tab(&scope)?;
+            let tabs_before = tab_list(&scope).len();
+            scope.automation.window_opened.store(false, Ordering::SeqCst);
             // CDP calls, the performance-sampling sleep, and screenshots run
             // without BROWSER locked. The operation lock above still serializes
             // mutations of the persistent tab.
-            let outcome = f(&tab).and_then(|result| {
+            let before = if click { change_fingerprint(&tab) } else { None };
+            let outcome = f(&tab, &scope).and_then(|result| {
+                if click {
+                    std::thread::sleep(Duration::from_millis(600));
+                    scope.automation.diagnostics.lock().map_err(|_| "browser diagnostics lock poisoned")?
+                        .clicked(before.clone(), change_fingerprint(&tab));
+                }
                 // 动作打开了新标签页（target=_blank / window.open）时当前 tab 还是老的，模型看到的
                 // 是一张没变的页面，只会以为「点了没反应」。跟过去：新标签页设为当前、装上观测器
                 // 和对话框处理，快照它，并把这件事记进 opened_tab；要回去用 tab op:"switch"。
-                let window_opened = WINDOW_OPENED.swap(false, Ordering::SeqCst);
-                if let Some(new_tab) = newly_opened_tab(tabs_before, &tab, window_opened) {
-                    let _ = configure_new_tab(&new_tab);
+                let window_opened = scope.automation.window_opened.swap(false, Ordering::SeqCst);
+                if let Some(new_tab) = newly_opened_tab(&scope, tabs_before, &tab, window_opened) {
+                    let _ = configure_new_tab(&scope, &new_tab);
                     let _ = new_tab.wait_until_navigated();
-                    if set_current_tab(new_tab.clone()).is_ok() {
-                        let index = tab_list()
+                    if set_current_tab(&scope, new_tab.clone()).is_ok() {
+                        let index = tab_list(&scope)
                             .iter()
                             .position(|t| t.get_target_id() == new_tab.get_target_id())
                             .unwrap_or(0);
-                        if let Ok(mut slot) = OPENED_TAB.lock() {
+                        if let Ok(mut slot) = scope.automation.opened_tab.lock() {
                             *slot = Some(TabNote {
                                 index,
                                 title: new_tab.get_title().unwrap_or_default(),
                                 url: new_tab.get_url(),
                             });
                         }
-                        return snapshot(&new_tab, result);
+                        return snapshot(&scope, &new_tab, result);
                     }
                 }
-                snapshot(&tab, result)
+                snapshot(&scope, &tab, result)
             });
             match outcome {
                 Ok(state) => return Ok(state),
@@ -1815,7 +1644,7 @@ where
                         // Do not tear down a replacement session that was installed
                         // after this tab failed. Drop the stale process outside the
                         // state lock while the operation remains serialized.
-                        drop(take_current_session_for_tab(&tab)?);
+                        drop(take_current_session_for_tab(&scope, &tab)?);
                         continue;
                     }
                     return Err(last_err);
@@ -1900,9 +1729,9 @@ fn normalize_navigation_url(url: &str) -> String {
 
 /// Open a URL (launches the browser on first use).
 #[tauri::command]
-pub async fn browser_navigate(url: String) -> Result<BrowserState, String> {
+pub async fn browser_navigate(url: String, on: Option<serde_json::Value>) -> Result<BrowserState, String> {
     let url = normalize_navigation_url(&url);
-    with_tab(move |tab| {
+    with_tab(on, move |tab, _scope| {
         tab.navigate_to(&url).map_err(|e| e.to_string())?;
         match tab.wait_until_navigated() {
             Ok(_) => Ok(None),
@@ -1987,8 +1816,8 @@ return JSON.stringify({{ok:true,x:p.x,y:p.y}})}})()"#
 
 /// 人类化地移动指针到 (x, y) 并点一下：从上次落点沿 ease_path 走一串 mouseMoved（trusted），
 /// 到位停一拍，再 click_point（press+release，trusted）。曲线/时长来自 human_input（有单测）。
-fn human_click(tab: &Tab, x: f64, y: f64) -> Result<(), String> {
-    let from = { *LAST_MOUSE.lock().unwrap() }.unwrap_or((x - 40.0, y - 60.0));
+fn human_click(scope: &scope::Scope, tab: &Tab, x: f64, y: f64) -> Result<(), String> {
+    let from = { *scope.automation.last_mouse.lock().unwrap() }.unwrap_or((x - 40.0, y - 60.0));
     let seed = x.to_bits().wrapping_mul(0x0100_0000_01b3) ^ y.to_bits();
     for (px, py) in human_input::ease_path(from, (x, y), seed) {
         tab.move_mouse_to_point(Point { x: px, y: py })
@@ -1999,7 +1828,7 @@ fn human_click(tab: &Tab, x: f64, y: f64) -> Result<(), String> {
     }
     std::thread::sleep(Duration::from_millis(human_input::move_step_delay_ms(seed)));
     tab.click_point(Point { x, y }).map_err(|e| e.to_string())?;
-    *LAST_MOUSE.lock().unwrap() = Some((x, y));
+    *scope.automation.last_mouse.lock().unwrap() = Some((x, y));
     Ok(())
 }
 
@@ -2105,14 +1934,14 @@ return actual===String(t)||actual.indexOf(String(t))>=0?'ok':'value_not_applied 
 
 /// Click the first element matching a CSS selector.
 #[tauri::command]
-pub async fn browser_click(selector: String) -> Result<BrowserState, String> {
-    with_tab(move |tab| {
+pub async fn browser_click(selector: String, on: Option<serde_json::Value>) -> Result<BrowserState, String> {
+    with_tab_action(on, true, move |tab, scope| {
         // ① 人类化 CDP 点击优先：trusted 事件 + 真实轨迹 + 按住时长，比合成 el.click() 像真人得多。
         //    只在两种情形收口：成功；或元素找到但当前不可点（disabled/covered/not_visible，返回
         //    和下方同一套富诊断）。其余情况（没找到、派发失败）静默落到原有兜底链路，行为不变。
         match resolve_click_point(tab, &selector) {
             Ok((x, y)) => {
-                if human_click(tab, x, y).is_ok() {
+                if human_click(scope, tab, x, y).is_ok() {
                     std::thread::sleep(Duration::from_millis(140));
                     let _ = tab.wait_until_navigated();
                     return Ok(None);
@@ -2125,10 +1954,10 @@ pub async fn browser_click(selector: String) -> Result<BrowserState, String> {
                     if let Some(label) = dismiss_overlay(tab) {
                         std::thread::sleep(Duration::from_millis(350));
                         if let Ok((x, y)) = resolve_click_point(tab, &selector) {
-                            if let Ok(mut slot) = OVERLAY_DISMISSED.lock() {
+                            if let Ok(mut slot) = scope.automation.overlay_dismissed.lock() {
                                 *slot = Some(label);
                             }
-                            if human_click(tab, x, y).is_ok() {
+                            if human_click(scope, tab, x, y).is_ok() {
                                 std::thread::sleep(Duration::from_millis(140));
                                 let _ = tab.wait_until_navigated();
                                 return Ok(None);
@@ -2151,7 +1980,7 @@ pub async fn browser_click(selector: String) -> Result<BrowserState, String> {
             Err(first_err)
                 if selector.starts_with("[data-mref=") || selector.starts_with("[data-mnode=") =>
             {
-                enumerate_elements(tab);
+                enumerate_elements(scope, tab);
                 std::thread::sleep(Duration::from_millis(80));
                 if click_via_eval(tab, &selector).is_ok() {
                     std::thread::sleep(Duration::from_millis(260));
@@ -2178,7 +2007,7 @@ pub async fn browser_click(selector: String) -> Result<BrowserState, String> {
             Err(_)
                 if selector.starts_with("[data-mref=") || selector.starts_with("[data-mnode=") =>
             {
-                enumerate_elements(tab);
+                enumerate_elements(scope, tab);
                 std::thread::sleep(Duration::from_millis(150));
                 match tab.find_element(&selector) {
                     Ok(el) => el,
@@ -2207,8 +2036,8 @@ pub async fn browser_click(selector: String) -> Result<BrowserState, String> {
 
 /// Type text into the element matching a CSS selector (clicks it first).
 #[tauri::command]
-pub async fn browser_type(selector: String, text: String) -> Result<BrowserState, String> {
-    with_tab(move |tab| {
+pub async fn browser_type(selector: String, text: String, on: Option<serde_json::Value>) -> Result<BrowserState, String> {
+    with_tab(on, move |tab, scope| {
         // ① 人类化输入优先：先聚焦+清空（复用 eval 定位，React 受控组件也真被清掉），
         //    再用 CDP 逐字符按 cadence 敲（trusted key events）。成功即返回；任何一步不成
         //    静默落到原有 type_via_eval 兜底（它按整段 native-set，幂等，能兜住半成品状态）。
@@ -2220,7 +2049,7 @@ pub async fn browser_type(selector: String, text: String) -> Result<BrowserState
             Err(first_err)
                 if selector.starts_with("[data-mref=") || selector.starts_with("[data-mnode=") =>
             {
-                enumerate_elements(tab);
+                enumerate_elements(scope, tab);
                 std::thread::sleep(Duration::from_millis(80));
                 if type_via_eval(tab, &selector, &text).is_ok() {
                     return Ok(None);
@@ -2245,7 +2074,7 @@ pub async fn browser_type(selector: String, text: String) -> Result<BrowserState
             Err(_)
                 if selector.starts_with("[data-mref=") || selector.starts_with("[data-mnode=") =>
             {
-                enumerate_elements(tab);
+                enumerate_elements(scope, tab);
                 std::thread::sleep(Duration::from_millis(150));
                 match tab.find_element(&selector) {
                     Ok(el) => el,
@@ -2280,22 +2109,24 @@ pub async fn browser_tab(
     op: String,
     index: Option<usize>,
     url: Option<String>,
+    on: Option<serde_json::Value>,
 ) -> Result<BrowserState, String> {
-    tauri::async_runtime::spawn_blocking(move || tab_op(&op, index, url.as_deref()))
+    let scope = scope::resolve(on.as_ref(), None)?;
+    tauri::async_runtime::spawn_blocking(move || tab_op(&scope, &op, index, url.as_deref()))
         .await
         .map_err(|e| e.to_string())?
 }
 
 /// browser_tab 的同步核心：作用于全局会话（BROWSER）。拆出来是为了能在测试里对着一只
 /// 临时 profile 的无头 Chrome 真跑一遍（见 tab_ops_real_chrome，`--ignored`）。
-fn tab_op(op: &str, index: Option<usize>, url: Option<&str>) -> Result<BrowserState, String> {
+fn tab_op(scope: &Arc<scope::Scope>, op: &str, index: Option<usize>, url: Option<&str>) -> Result<BrowserState, String> {
     {
-        let _operation = BROWSER_OPERATION
+        let _operation = scope.automation.operation
             .lock()
             .map_err(|_| "browser operation state poisoned")?;
-        let current = current_or_launch_tab()?;
+        let current = current_or_launch_tab(scope)?;
         let browser = {
-            let state = BROWSER.lock().map_err(|_| "browser state poisoned")?;
+            let state = scope.automation.browser.lock().map_err(|_| "browser state poisoned")?;
             state
                 .session
                 .as_ref()
@@ -2320,20 +2151,20 @@ fn tab_op(op: &str, index: Option<usize>, url: Option<&str>) -> Result<BrowserSt
             "list" => (current.clone(), all.clone()),
             "new" => {
                 let tab = browser.new_tab().map_err(|e| e.to_string())?;
-                configure_new_tab(&tab)?;
+                configure_new_tab(scope, &tab)?;
                 if let Some(u) = url.filter(|u| !u.trim().is_empty()) {
                     tab.navigate_to(u.trim()).map_err(|e| e.to_string())?;
                     let _ = tab.wait_until_navigated();
                 }
                 let mut after = all.clone();
                 after.push(tab.clone());
-                set_current_tab(tab.clone())?;
+                set_current_tab(scope, tab.clone())?;
                 (tab, after)
             }
             "switch" => {
                 let tab = target_of(index)?;
                 let _ = tab.activate();
-                set_current_tab(tab.clone())?;
+                set_current_tab(scope, tab.clone())?;
                 (tab, all.clone())
             }
             "close" => {
@@ -2351,7 +2182,7 @@ fn tab_op(op: &str, index: Option<usize>, url: Option<&str>) -> Result<BrowserSt
                 let next = if was_current { after[0].clone() } else { current.clone() };
                 if was_current {
                     let _ = next.activate();
-                    set_current_tab(next.clone())?;
+                    set_current_tab(scope, next.clone())?;
                 }
                 (next, after)
             }
@@ -2362,13 +2193,14 @@ fn tab_op(op: &str, index: Option<usize>, url: Option<&str>) -> Result<BrowserSt
             .map(|t| (t.get_target_id().to_string(), t.get_title().unwrap_or_default(), t.get_url()))
             .collect();
         let result = tab_rows_json(&op, &rows, tab.get_target_id());
-        snapshot(&tab, Some(result))
+        snapshot(scope, &tab, Some(result))
     }
 }
 
 /// 把当前 tab 换成 `tab`；会话已经没了就报错（close 与本操作并发时会这样）。
-fn set_current_tab(tab: Arc<Tab>) -> Result<(), String> {
-    let mut state = BROWSER.lock().map_err(|_| "browser state poisoned")?;
+fn set_current_tab(scope: &scope::Scope, tab: Arc<Tab>) -> Result<(), String> {
+    let mut state = scope.automation.browser.lock().map_err(|_| "browser state poisoned")?;
+    scope.ensure_active()?;
     match state.session.as_mut() {
         Some(session) => {
             session.tab = tab;
@@ -2401,8 +2233,9 @@ fn tab_rows_json(op: &str, rows: &[(String, String, String)], current_id: &str) 
 pub async fn browser_upload_file(
     selector: String,
     paths: Vec<String>,
+    on: Option<serde_json::Value>,
 ) -> Result<BrowserState, String> {
-    with_tab(move |tab| {
+    with_tab(on, move |tab, _scope| {
         let el = tab
             .find_element(&selector)
             .map_err(|_| format!("找不到文件输入框: {selector}（要选中一个 <input type=file>）"))?;
@@ -2416,8 +2249,8 @@ pub async fn browser_upload_file(
 
 /// Press a key on the page (e.g. "Enter" to submit a form, "Tab", "Escape").
 #[tauri::command]
-pub async fn browser_press(key: String) -> Result<BrowserState, String> {
-    with_tab(move |tab| {
+pub async fn browser_press(key: String, on: Option<serde_json::Value>) -> Result<BrowserState, String> {
+    with_tab(on, move |tab, _scope| {
         // 按键要报**它落在了谁身上**。原来只说"按了"，而按键有没有生效完全取决于焦点：
         // 焦点在 body 上时 Enter 什么也不会提交，模型却以为提交了，接着去 assert 结果页。
         // 前后各取一次 activeElement，两边都摆出来，模型自己就能判断要不要先 click 聚焦。
@@ -2606,10 +2439,10 @@ const UI_EXTRACT_JS: &str = r####"
 /// 而且砍完恰好是半截 JSON。这里给 60000，并且**超了如实说**——一份被截断的规格如果冒充
 /// 完整，模型会照着它还原，然后对着缺失的部分反复困惑。
 #[tauri::command]
-pub async fn browser_extract_ui(max_nodes: Option<u32>) -> Result<BrowserState, String> {
+pub async fn browser_extract_ui(max_nodes: Option<u32>, on: Option<serde_json::Value>) -> Result<BrowserState, String> {
     let n = max_nodes.unwrap_or(120).clamp(10, 400);
     let script = UI_EXTRACT_JS.replace("__MAX_NODES__", &n.to_string());
-    with_tab(move |tab| {
+    with_tab(on, move |tab, _scope| {
         let ro = tab.evaluate(&script, true).map_err(|e| e.to_string())?;
         let val = stringify_eval_result(ro.value, ro.description);
         let total = val.chars().count();
@@ -2626,8 +2459,14 @@ pub async fn browser_extract_ui(max_nodes: Option<u32>) -> Result<BrowserState, 
 
 /// Run JavaScript in the page and return its (stringified) result.
 #[tauri::command]
-pub async fn browser_eval(script: String) -> Result<BrowserState, String> {
-    with_tab(move |tab| {
+pub async fn browser_eval(script: String, on: Option<serde_json::Value>) -> Result<BrowserState, String> {
+    if let Ok(request) = serde_json::from_str::<serde_json::Value>(&script) {
+        if request.get("openlumind").is_some() {
+            let owner = scope::resolve(on.as_ref(), None)?;
+            return download::execute(owner, request).await;
+        }
+    }
+    with_tab(on, move |tab, _scope| {
         let ro = tab.evaluate(&script, true).map_err(|e| e.to_string())?;
         let val = stringify_eval_result(ro.value, ro.description);
         // 8000 chars (~2.7k tokens worst case) so structured tools — network 抓包,
@@ -2673,9 +2512,9 @@ fn non_negative_delta(
 /// and `Timestamp` are cumulative seconds, so their delta gives real main-thread
 /// busy time rather than an event-loop-delay approximation.
 #[tauri::command]
-pub async fn browser_performance_sample(sample_ms: Option<u64>) -> Result<BrowserState, String> {
+pub async fn browser_performance_sample(sample_ms: Option<u64>, on: Option<serde_json::Value>) -> Result<BrowserState, String> {
     let sample_ms = sample_ms.unwrap_or(750).clamp(250, 5_000);
-    with_tab(move |tab| {
+    with_tab(on, move |tab, _scope| {
         tab.call_method(EnablePerformanceMetrics { time_domain: None })
             .map_err(|e| format!("启用 Chrome 性能指标失败: {e}"))?;
         let first = tab
@@ -2721,8 +2560,8 @@ pub async fn browser_performance_sample(sample_ms: Option<u64>) -> Result<Browse
 
 /// Re-screenshot the current page (no action) — just look again.
 #[tauri::command]
-pub async fn browser_screenshot() -> Result<BrowserState, String> {
-    with_tab(move |_tab| Ok(None)).await
+pub async fn browser_screenshot(on: Option<serde_json::Value>) -> Result<BrowserState, String> {
+    with_tab(on, move |_tab, _scope| Ok(None)).await
 }
 
 fn validate_pdf_path(raw: &str) -> Result<std::path::PathBuf, String> {
@@ -2769,13 +2608,15 @@ fn write_pdf_bytes(dest: &std::path::Path, pdf_bytes: &[u8]) -> Result<usize, St
 pub async fn browser_pdf(
     path: String,
     landscape: Option<bool>,
+    on: Option<serde_json::Value>,
 ) -> Result<BrowserState, String> {
     let dest = validate_pdf_path(&path)?;
     let landscape = landscape.unwrap_or(false);
-    with_tab(move |tab| {
+    with_tab(on, move |tab, scope| {
         let pdf_bytes = tab
             .print_to_pdf(Some(build_pdf_options(landscape)))
             .map_err(|e| format!("导出 PDF 失败: {e}"))?;
+        scope.ensure_active()?;
         let bytes = write_pdf_bytes(&dest, &pdf_bytes)?;
         Ok(Some(
             serde_json::json!({
@@ -2822,10 +2663,11 @@ pub async fn browser_set_viewport(
     height: u32,
     device_scale_factor: Option<f64>,
     mobile: Option<bool>,
+    on: Option<serde_json::Value>,
 ) -> Result<BrowserState, String> {
     let (width, height, device_scale_factor, mobile) =
         validate_viewport(width, height, device_scale_factor, mobile)?;
-    with_tab(move |tab| {
+    with_tab(on, move |tab, _scope| {
         tab.call_method(SetDeviceMetricsOverride {
             width,
             height,
@@ -2853,8 +2695,8 @@ pub async fn browser_set_viewport(
 /// so off-screen interactive elements come into view and get fresh refs/marks.
 /// Without this, the agent could only ever act on what was in the first viewport.
 #[tauri::command]
-pub async fn browser_scroll(amount: i32) -> Result<BrowserState, String> {
-    with_tab(move |tab| {
+pub async fn browser_scroll(amount: i32, on: Option<serde_json::Value>) -> Result<BrowserState, String> {
+    with_tab(on, move |tab, _scope| {
         // 滚动要报**实际滚了多少**。原来是 `let _ = tab.evaluate(...)`——结果整个丢掉，
         // 于是「已经到底了」「页面根本不滚、真正滚的是某个 overflow 容器」「元素在模态里」
         // 三种情形和成功滚动长得一模一样。模型据此以为内容已经翻过去了，接着去找下面的元素。
@@ -2896,8 +2738,9 @@ return JSON.stringify({{container:b.name,delta:after-before,scrollTop:after,
 pub async fn browser_wait(
     selector: Option<String>,
     ms: Option<u64>,
+    on: Option<serde_json::Value>,
 ) -> Result<BrowserState, String> {
-    with_tab(move |tab| {
+    with_tab(on, move |tab, _scope| {
         // borrow (don't move) selector — the closure is Fn (may run twice on relaunch)
         match selector.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
             Some(sel) => {
@@ -2994,14 +2837,36 @@ fn browser_state_json() -> serde_json::Value {
 /// Toggle the visible Set-of-Mark number badges. The frontend turns them OFF
 /// while recording a user-facing demo (clean frames) and back ON after.
 #[tauri::command]
-pub fn browser_set_marks(on: bool) {
-    DRAW_MARKS.store(on, Ordering::Relaxed);
+pub fn browser_set_marks(on: bool, session: Option<serde_json::Value>) -> Result<(), String> {
+    let scope = scope::resolve(session.as_ref(), None)?;
+    scope.automation.draw_marks.store(on, Ordering::Relaxed);
+    Ok(())
 }
 
 /// Return ALL cookies (including HttpOnly) for the current page via CDP.
 #[tauri::command]
-pub async fn browser_cookies(domain: Option<String>) -> Result<BrowserState, String> {
-    with_tab(move |tab| {
+pub async fn browser_cookies(domain: Option<String>, url: Option<String>, include_values: Option<bool>, on: Option<serde_json::Value>) -> Result<BrowserState, String> {
+    let owner = scope::resolve(on.as_ref(), None)?;
+    if let Some(url) = url {
+        if domain.is_some() {
+            return Err("cookie URL cannot be combined with a domain filter".into());
+        }
+        let result = crate::openlumind_browser::read_cookies(serde_json::json!({
+            "url": url, "includeValues": include_values.unwrap_or(false),
+        })).await?;
+        owner.ensure_active()?;
+        return Ok(BrowserState {
+            diagnostics: serde_json::json!({}),
+            title: String::new(), url, text: String::new(), screenshot: String::new(),
+            elements: Vec::new(), result: Some(result.to_string()), blocked: None,
+            session_note: None, favicon: None, description: None, scroll: None, focus: None,
+            text_total: None, tab_count: None, dialog: None, opened_tab: None, overlay_dismissed: None,
+        });
+    }
+    if include_values.is_some() {
+        return Err("includeValues requires an explicit cookie URL".into());
+    }
+    with_tab(on, move |tab, _scope| {
         let all = tab
             .get_cookies()
             .map_err(|e| format!("获取 cookies 失败: {e}"))?;
@@ -3030,8 +2895,8 @@ pub async fn browser_cookies(domain: Option<String>) -> Result<BrowserState, Str
 
 /// Read localStorage / sessionStorage from the current page.
 #[tauri::command]
-pub async fn browser_storage(storage_type: Option<String>) -> Result<BrowserState, String> {
-    with_tab(move |tab| {
+pub async fn browser_storage(storage_type: Option<String>, on: Option<serde_json::Value>) -> Result<BrowserState, String> {
+    with_tab(on, move |tab, _scope| {
         let st = storage_type.as_deref().unwrap_or("local");
         let obj = if st == "session" {
             "sessionStorage"
@@ -3149,14 +3014,17 @@ end tell"#,
 }
 
 #[tauri::command]
-pub async fn browser_close() -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(|| {
-        let session = take_browser_session();
+pub async fn browser_close(on: Option<serde_json::Value>) -> Result<(), String> {
+    let scope = scope::resolve(on.as_ref(), None)?;
+    let scope = scope::release(scope.handle)?;
+    crate::embedded_browser::close_scope(&scope);
+    tauri::async_runtime::spawn_blocking(move || {
+        let session = take_browser_session(&scope);
         if let Some(session) = session {
             // Let an in-flight CDP call finish before tearing down its Browser.
             // The state has already been cleared, so new close/reload calls do
             // not wait for Chrome's process tree to exit.
-            let _operation = BROWSER_OPERATION
+            let _operation = scope.automation.operation
                 .lock()
                 .map_err(|_| "browser operation state poisoned")?;
             drop(session);
@@ -3179,41 +3047,51 @@ pub async fn browser_close() -> Result<(), String> {
 /// 所以在当前线程上 drop，并给操作锁一个上限：一次卡住的 CDP 调用不该把「退出」变成
 /// 退不出去。等不到就照样 drop——留一个跑着的 Chrome，比让用户按了退出没反应要好。
 pub fn close_all_blocking(wait: std::time::Duration) {
-    let Some(session) = take_browser_session() else {
-        return;
-    };
+    for scope in scope::drain() {
+    crate::embedded_browser::close_scope(&scope);
+    crate::openlumind_browser::release_scope(scope.clone());
+    let Some(session) = take_browser_session(&scope) else { continue };
     let deadline = std::time::Instant::now() + wait;
     loop {
-        match BROWSER_OPERATION.try_lock() {
+        match scope.automation.operation.try_lock() {
             // 拿到锁：在锁的保护下 drop，让在途的 CDP 调用先收尾。
             Ok(_operation) => {
                 drop(session);
-                return;
+                break;
             }
             // 锁中毒说明持有者 panic 过，等下去没有意义。
             Err(std::sync::TryLockError::Poisoned(_)) => {
                 drop(session);
-                return;
+                break;
             }
             Err(std::sync::TryLockError::WouldBlock) => {
                 if std::time::Instant::now() >= deadline {
                     drop(session);
-                    return;
+                    break;
                 }
                 std::thread::sleep(std::time::Duration::from_millis(20));
             }
         }
     }
+    }
 }
 
 pub fn close_all() {
-    let session = take_browser_session();
+    for scope in scope::drain() {
+        retire(scope);
+    }
+}
+
+pub fn retire(scope: Arc<scope::Scope>) {
+    crate::embedded_browser::close_scope(&scope);
+    crate::openlumind_browser::release_scope(scope.clone());
+    let session = take_browser_session(&scope);
     if let Some(session) = session {
         // Dropping a headless Chrome session can wait for its process tree.
         // cleanup_stale calls this from the Tauri event thread, so take state
         // synchronously then wait for any current CDP operation in the background.
         std::thread::spawn(move || {
-            let _operation = BROWSER_OPERATION.lock();
+            let _operation = scope.automation.operation.lock();
             drop(session);
         });
     }
@@ -3229,6 +3107,47 @@ const AUTOMATION_PROFILE_PATTERN: &str = concat!(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cdp_probe_reaches_http11_server_and_pins_the_websocket_to_loopback() {
+        // 新Chrome对HTTP/1.0静默关连接，attach因此根本到不了排他检查。
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            socket.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+            let mut bytes = [0; 2048];
+            let count = socket.read(&mut bytes).unwrap();
+            let request = std::str::from_utf8(&bytes[..count]).unwrap();
+            if !request.starts_with("GET /json/version HTTP/1.1\r\n") { return }
+            assert!(request.contains("Connection: close\r\n"));
+            let body = r#"{"Browser":"HeadlessChrome/158","webSocketDebuggerUrl":"ws://untrusted.invalid:9/devtools/browser/fixture"}"#;
+            socket.write_all(format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes()).unwrap();
+        });
+        let response = get_cdp_ws_url(port);
+        server.join().unwrap();
+        assert_eq!(response, Some((format!("ws://127.0.0.1:{port}/devtools/browser/fixture"), "Google Chrome".into())));
+    }
+
+    #[test]
+    fn endpoint_lease_rejects_other_conversations_until_old_actions_drop() {
+        // attach曾允许两个scope连接同一CDP，绕过各自tab/current隔离。
+        let first = scope::page("get", Some("endpoint-owner-a"), None, None).unwrap();
+        let second = scope::page("get", Some("endpoint-owner-b"), None, None).unwrap();
+        let first = scope::resolve(first.get("on"), None).unwrap();
+        let second = scope::resolve(second.get("on"), None).unwrap();
+        let endpoint = format!("ws://127.0.0.1:0/{}", uuid::Uuid::new_v4());
+        let lease = claim_endpoint(&endpoint, &first).unwrap();
+        let in_flight = claim_endpoint(&endpoint, &first).unwrap();
+        assert!(claim_endpoint(&endpoint, &second).is_err());
+        scope::release(first.handle).unwrap();
+        drop(lease);
+        assert!(claim_endpoint(&endpoint, &second).is_err());
+        drop(in_flight);
+        assert!(claim_endpoint(&endpoint, &second).is_ok());
+        scope::release(second.handle).unwrap();
+    }
 
     /// 反漂移：Windows 侧的两处「浏览器还在不在」都必须真的去查，不能是桩，
     /// 也不能用窗口标题当判据。
@@ -3536,11 +3455,12 @@ mod tests {
     fn 会话说明只发一次_不是每个动作都重复() {
         // 「为什么 Dock 里多了一个 Chrome」只需要在浏览器起来的那一次说清楚。
         // 每个动作都带一遍的话，模型上下文会被同一段话反复占满。
-        *SESSION_NOTE.lock().unwrap() = None;
-        set_session_note("另起了一个自动化浏览器".into());
-        let first = SESSION_NOTE.lock().unwrap().take();
+        let page = scope::page("get", Some("note-test"), None, None).unwrap();
+        let owner = scope::resolve(page.get("on"), None).unwrap();
+        set_session_note(&owner, "另起了一个自动化浏览器".into());
+        let first = owner.automation.session_note.lock().unwrap().take();
         assert_eq!(first.as_deref(), Some("另起了一个自动化浏览器"));
-        let second = SESSION_NOTE.lock().unwrap().take();
+        let second = owner.automation.session_note.lock().unwrap().take();
         assert_eq!(second, None, "同一条说明不该被重复投递");
     }
 
@@ -3721,9 +3641,9 @@ mod tab_ops_real_chrome {
     use super::*;
     use headless_chrome::LaunchOptionsBuilder;
 
-    fn install(browser: Browser, tab: Arc<Tab>) {
-        let mut state = BROWSER.lock().unwrap();
-        state.session = Some(Session { _browser: browser, tab });
+    fn install(scope: &scope::Scope, browser: Browser, tab: Arc<Tab>) {
+        let mut state = scope.automation.browser.lock().unwrap();
+        state.session = Some(Session::owned(browser, tab, scope).unwrap());
     }
 
     fn parsed(state: &BrowserState) -> serde_json::Value {
@@ -3733,6 +3653,8 @@ mod tab_ops_real_chrome {
     #[test]
     #[ignore]
     fn 标签页_开_切_关_全走一遍() {
+        let page = scope::page("get", Some("tab-real-test"), None, None).unwrap();
+        let owner = scope::resolve(page.get("on"), None).unwrap();
         let path = crate::capture::find_headless_browser().expect("本机没有 Chromium 系浏览器");
         let dir = std::env::temp_dir().join(format!("mrday-tab-test-{}", std::process::id()));
         let opts = LaunchOptionsBuilder::default()
@@ -3747,23 +3669,23 @@ mod tab_ops_real_chrome {
         let browser = Browser::new(opts).expect("起不来无头 Chrome");
         let tab = browser.new_tab().unwrap();
         tab.navigate_to("about:blank").unwrap();
-        install(browser, tab);
+        install(&owner, browser, tab);
 
-        let list = parsed(&tab_op("list", None, None).unwrap());
+        let list = parsed(&tab_op(&owner, "list", None, None).unwrap());
         assert_eq!(list["count"], 2, "headless_chrome 起来自带一个 about:blank，再加我们开的那个：{list}");
-        let opened = parsed(&tab_op("new", None, Some("data:text/html,<title>second</title>hi")).unwrap());
+        let opened = parsed(&tab_op(&owner, "new", None, Some("data:text/html,<title>second</title>hi")).unwrap());
         assert_eq!(opened["count"], 3);
         let cur = opened["current"].as_u64().unwrap() as usize;
         assert_eq!(opened["tabs"][cur]["title"], "second", "新开的要成为当前：{opened}");
-        let back = parsed(&tab_op("switch", Some(1), None).unwrap());
+        let back = parsed(&tab_op(&owner, "switch", Some(1), None).unwrap());
         assert_eq!(back["current"], 1);
-        let closed = parsed(&tab_op("close", Some(cur), None).unwrap());
+        let closed = parsed(&tab_op(&owner, "close", Some(cur), None).unwrap());
         assert_eq!(closed["count"], 2, "{closed}");
-        let err = tab_op("close", Some(99), None).err().expect("关不存在的标签页应当失败");
+        let err = tab_op(&owner, "close", Some(99), None).err().expect("关不存在的标签页应当失败");
         assert!(err.contains("没有第 99 个"), "{err}");
-        let err2 = tab_op("frob", None, None).err().expect("不认识的 op 应当失败");
+        let err2 = tab_op(&owner, "frob", None, None).err().expect("不认识的 op 应当失败");
         assert!(err2.contains("list / new / switch / close"), "{err2}");
-        let _ = BROWSER.lock().unwrap().invalidate();
+        let _ = owner.automation.browser.lock().unwrap().invalidate();
         let _ = std::fs::remove_dir_all(dir);
     }
 }
@@ -3777,6 +3699,70 @@ mod browser_e2e_real_chrome {
     use super::*;
     use headless_chrome::LaunchOptionsBuilder;
 
+    #[test]
+    #[ignore = "launches two explicitly isolated headless Chromium processes"]
+    fn two_real_scopes_navigate_export_and_old_close_race() {
+        // 两个对话必须走真实 IPC 核心；mock 的独立字典抓不住全局 tab 泄漏。
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/wave3-browser/real-scopes").join(uuid::Uuid::new_v4().to_string());
+        std::fs::create_dir_all(&root).unwrap();
+        crate::files::register_workspace_root(root.to_string_lossy().into_owned()).unwrap();
+        let path = crate::capture::find_headless_browser().expect("Chromium required for explicit isolated test");
+        let mut handles = Vec::new();
+        let mut first_endpoint = String::new();
+        for conv in ["real-scope-a", "real-scope-b"] {
+            let page = scope::page("get", Some(conv), None, None).unwrap();
+            let on = page.get("on").cloned();
+            let owner = scope::resolve(on.as_ref(), None).unwrap();
+            let browser = Browser::new(LaunchOptionsBuilder::default()
+                .path(Some(std::path::PathBuf::from(&path)))
+                .headless(true).sandbox(false)
+                .user_data_dir(Some(root.join(format!("profile-{}", owner.handle))))
+                .idle_browser_timeout(Duration::from_secs(30 * 60))
+                .build().unwrap()).unwrap();
+            let tab = browser.new_tab().unwrap();
+            if first_endpoint.is_empty() { first_endpoint = browser.get_ws_url(); }
+            configure_new_tab(&owner, &tab).unwrap();
+            owner.automation.browser.lock().unwrap().session = Some(Session::owned(browser, tab, &owner).unwrap());
+            handles.push(on);
+        }
+        tauri::async_runtime::block_on(async {
+            let port = url::Url::parse(&first_endpoint).unwrap().port().unwrap();
+            let attach_error = browser_attach(Some(port), None, None, handles[1].clone()).await.err().unwrap();
+            assert!(attach_error.contains("exclusively"), "{attach_error}");
+            let first = browser_navigate("data:text/html,<title>scope-A</title><h1>A</h1>".into(), handles[0].clone()).await.unwrap();
+            let second = browser_navigate("data:text/html,<title>scope-B</title><h1>B</h1>".into(), handles[1].clone()).await.unwrap();
+            assert_eq!(first.title, "scope-A");
+            assert_eq!(second.title, "scope-B");
+            let extra = browser_tab("new".into(), None, Some("data:text/html,<title>A-tab</title>".into()), handles[0].clone()).await.unwrap();
+            assert_eq!(extra.title, "A-tab");
+            assert_eq!(browser_screenshot(handles[1].clone()).await.unwrap().title, "scope-B");
+            let pdf = root.join("scope-b.pdf");
+            browser_pdf(pdf.to_string_lossy().into_owned(), Some(false), handles[1].clone()).await.unwrap();
+            assert!(std::fs::read(&pdf).unwrap().starts_with(b"%PDF-"));
+            let barrier = Arc::new(std::sync::Barrier::new(2));
+            let operation_barrier = barrier.clone();
+            let old_handle = handles[0].clone();
+            let pending = tauri::async_runtime::spawn(async move {
+                with_tab(old_handle, move |_tab, _scope| {
+                    operation_barrier.wait();
+                    std::thread::sleep(Duration::from_millis(100));
+                    Ok(None)
+                }).await
+            });
+            barrier.wait();
+            browser_close(handles[0].clone()).await.unwrap();
+            assert!(pending.await.unwrap().is_err());
+            let replacement = scope::page("get", Some("real-scope-a"), None, None).unwrap();
+            assert!(browser_close(handles[0].clone()).await.is_err());
+            assert!(scope::resolve(replacement.get("on"), None).is_ok());
+            assert_eq!(browser_screenshot(handles[1].clone()).await.unwrap().title, "scope-B");
+            assert!(browser_navigate("https://example.com".into(), Some(serde_json::json!(1))).await.is_err());
+            browser_close(handles[1].clone()).await.unwrap();
+            let replacement = scope::resolve(replacement.get("on"), None).unwrap();
+            scope::release(replacement.handle).unwrap();
+        });
+    }
+
     fn write(dir: &std::path::Path, name: &str, html: &str) -> String {
         let p = dir.join(name);
         std::fs::write(&p, html).unwrap();
@@ -3786,6 +3772,9 @@ mod browser_e2e_real_chrome {
     #[test]
     #[ignore]
     fn 快照字段_弹层_对话框_新标签页_全走一遍() {
+        let page_scope = scope::page("get", Some("browser-real-test"), None, None).unwrap();
+        let on = page_scope.get("on").cloned();
+        let owner = scope::resolve(on.as_ref(), None).unwrap();
         let path = crate::capture::find_headless_browser().expect("本机没有 Chromium 系浏览器");
         let dir = std::env::temp_dir().join(format!("mrday-e2e-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -3800,10 +3789,10 @@ mod browser_e2e_real_chrome {
             .unwrap();
         let browser = Browser::new(opts).expect("起不来无头 Chrome");
         let tab = browser.new_tab().unwrap();
-        configure_new_tab(&tab).unwrap();
+        configure_new_tab(&owner, &tab).unwrap();
         {
-            let mut state = BROWSER.lock().unwrap();
-            state.session = Some(Session { _browser: browser, tab });
+            let mut state = owner.automation.browser.lock().unwrap();
+            state.session = Some(Session::owned(browser, tab, &owner).unwrap());
         }
         let second = write(&dir, "second.html", "<title>second</title><p>second page</p>");
         let page = write(&dir, "index.html", &format!(concat!(
@@ -3822,7 +3811,7 @@ mod browser_e2e_real_chrome {
         ), second = second));
 
         // ① 快照字段：角色 / 状态 / 视口外 / 视口位置 / 正文字数 / 标签页数
-        let st = tauri::async_runtime::block_on(browser_navigate(page.clone())).unwrap();
+        let st = tauri::async_runtime::block_on(browser_navigate(page.clone(), on.clone())).unwrap();
         let brief: Vec<(String, String, String, bool)> = st.elements.iter().map(|e| (e.role.clone(), e.text.clone(), e.state.clone(), e.off)).collect();
         assert!(st.elements.iter().any(|e| e.role == "textbox" && e.text == "搜索" && e.state.contains("value=abc")), "{brief:?}");
         assert!(st.elements.iter().any(|e| e.role == "checkbox" && e.state.contains("checked")), "{brief:?}");
@@ -3833,12 +3822,12 @@ mod browser_e2e_real_chrome {
         assert_eq!(st.tab_count, Some(2), "headless_chrome 自带一个 about:blank + 我们开的那个");
 
         // ② 弹层盖住目标：先关掉 cookie 条再点，目标的 onclick 要真的跑到
-        let st = tauri::async_runtime::block_on(browser_click("#t".into())).unwrap();
+        let st = tauri::async_runtime::block_on(browser_click("#t".into(), on.clone())).unwrap();
         assert_eq!(st.overlay_dismissed.as_deref(), Some("accept all"), "{:?}", st.overlay_dismissed);
         assert_eq!(st.title, "clicked-target");
 
         // ③ alert：自动按掉，onclick 后半段照常执行，快照带上对话框内容
-        let st = tauri::async_runtime::block_on(browser_click("#dlg".into())).unwrap();
+        let st = tauri::async_runtime::block_on(browser_click("#dlg".into(), on.clone())).unwrap();
         assert_eq!(st.title, "after-alert");
         let d = st.dialog.as_ref().expect("dialog note");
         assert_eq!(d.message, "hello there");
@@ -3846,13 +3835,13 @@ mod browser_e2e_real_chrome {
         assert_eq!(d.kind, "alert");
 
         // ④ target=_blank：跟到新标签页，后续动作作用于它
-        let st = tauri::async_runtime::block_on(browser_click("#nt".into())).unwrap();
-        let ot = st.opened_tab.as_ref().unwrap_or_else(|| panic!("opened_tab 没有：tabs={:?}", tab_list().iter().map(|t| t.get_url()).collect::<Vec<_>>()));
+        let st = tauri::async_runtime::block_on(browser_click("#nt".into(), on.clone())).unwrap();
+        let ot = st.opened_tab.as_ref().unwrap_or_else(|| panic!("opened_tab 没有：tabs={:?}", tab_list(&owner).iter().map(|t| t.get_url()).collect::<Vec<_>>()));
         assert_eq!(ot.title, "second");
         assert_eq!(st.title, "second");
         assert_eq!(st.tab_count, Some(3));
 
-        drop(take_browser_session());
+        drop(take_browser_session(&owner));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

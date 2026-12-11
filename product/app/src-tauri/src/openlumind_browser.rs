@@ -12,7 +12,7 @@ use std::time::Duration;
 
 const MAX_RESPONSE_BYTES: u64 = 16 * 1024 * 1024;
 /// 与随包 Chrome MV3 扩展 `product/openlumind_browser/extension/manifest.json` 保持同步。
-pub const BUNDLED_EXTENSION_VERSION: &str = "1.0.0";
+pub const BUNDLED_EXTENSION_VERSION: &str = "1.1.0";
 
 fn control_port() -> u16 {
     std::env::var("OPENLUMIND_NM_CONTROL_PORT")
@@ -117,48 +117,123 @@ async fn call_async(op: &'static str, args: Value, timeout_sec: u64) -> Result<V
 pub async fn olb_status() -> Result<Value, String> { call_async("status", json!({}), 5).await }
 
 #[tauri::command]
-pub async fn olb_tabs_list() -> Result<Value, String> { call_async("tabs.list", json!({}), 20).await }
+pub async fn olb_tabs_list(on: Option<Value>) -> Result<Value, String> { scoped_call("tabs.list", json!({}), on, 20).await }
 
 #[tauri::command]
-pub async fn olb_tabs_create(url: Option<String>, active: Option<bool>) -> Result<Value, String> {
-    call_async("tabs.create", json!({"url": url, "active": active.unwrap_or(true)}), 20).await
+pub async fn olb_tabs_create(url: Option<String>, active: Option<bool>, on: Option<Value>) -> Result<Value, String> {
+    if let Some(url) = url.as_deref().filter(|url| !url.is_empty() && *url != "about:blank") {
+        crate::embedded_browser::validate_embedded_url(url).await?;
+    }
+    scoped_call("tabs.create", json!({"url": url, "active": active.unwrap_or(true)}), on, 20).await
 }
 
 #[tauri::command]
-pub async fn olb_tabs_navigate(tab_id: i64, url: String) -> Result<Value, String> {
-    call_async("tabs.navigate", json!({"tabId": tab_id, "url": url}), 20).await
+pub async fn olb_tabs_navigate(tab_id: i64, url: String, on: Option<Value>) -> Result<Value, String> {
+    crate::embedded_browser::validate_embedded_url(&url).await?;
+    scoped_call("tabs.navigate", json!({"tabId": tab_id, "url": url}), on, 20).await
 }
 
 #[tauri::command]
-pub async fn olb_tabs_activate(tab_id: i64) -> Result<Value, String> {
-    call_async("tabs.activate", json!({"tabId": tab_id}), 20).await
+pub async fn olb_tabs_activate(tab_id: i64, on: Option<Value>) -> Result<Value, String> {
+    scoped_call("tabs.activate", json!({"tabId": tab_id}), on, 20).await
 }
 
 #[tauri::command]
-pub async fn olb_tabs_close(tab_id: i64) -> Result<Value, String> {
-    call_async("tabs.close", json!({"tabId": tab_id}), 20).await
+pub async fn olb_tabs_close(tab_id: i64, on: Option<Value>) -> Result<Value, String> {
+    scoped_call("tabs.close", json!({"tabId": tab_id}), on, 20).await
 }
 
 #[tauri::command]
-pub async fn olb_dbg_attach(tab_id: i64) -> Result<Value, String> {
-    call_async("dbg.attach", json!({"tabId": tab_id}), 20).await
+pub async fn olb_dbg_attach(tab_id: i64, on: Option<Value>) -> Result<Value, String> {
+    scoped_call("dbg.attach", json!({"tabId": tab_id}), on, 20).await
 }
 
 #[tauri::command]
-pub async fn olb_dbg_detach(tab_id: i64) -> Result<Value, String> {
-    call_async("dbg.detach", json!({"tabId": tab_id}), 20).await
+pub async fn olb_dbg_detach(tab_id: i64, on: Option<Value>) -> Result<Value, String> {
+    scoped_call("dbg.detach", json!({"tabId": tab_id}), on, 20).await
 }
 
 #[tauri::command]
-pub async fn olb_dbg_send(tab_id: i64, method: String, params: Option<Value>) -> Result<Value, String> {
-    call_async("dbg.send", json!({"tabId": tab_id, "method": method, "params": params.unwrap_or(json!({}))}), 60).await
+pub async fn olb_dbg_send(tab_id: i64, method: String, params: Option<Value>, on: Option<Value>) -> Result<Value, String> {
+    let owner = crate::browser::scope::resolve(on.as_ref(), None)?;
+    if method == "OpenLumind.cookies.getAll" {
+        let args = params.ok_or("cookies.getAll requires parameters")?;
+        let result = read_cookies(args).await?;
+        owner.ensure_active()?;
+        return Ok(result);
+    }
+    scoped_call("dbg.send", json!({"tabId": tab_id, "method": method, "params": params.unwrap_or(json!({}))}), on, 60).await
+}
+
+async fn scoped_call(op: &'static str, mut args: Value, on: Option<Value>, timeout: u64) -> Result<Value, String> {
+    let owner = crate::browser::scope::resolve(on.as_ref(), None)?;
+    tokio::task::spawn_blocking(move || {
+        let _operation = owner.bridge_operation.lock().map_err(|_| "browser operation lock poisoned")?;
+        owner.ensure_active()?;
+        owner.bridge_used.store(true, std::sync::atomic::Ordering::Release);
+        call("scope.open", json!({"on": owner.handle}), 5)?;
+        owner.ensure_active()?;
+        args["on"] = json!(owner.handle);
+        let result = call(op, args, timeout)?;
+        owner.ensure_active()?;
+        Ok(result)
+    }).await.map_err(|error| error.to_string())?
+}
+
+pub fn release_scope(owner: std::sync::Arc<crate::browser::scope::Scope>) {
+    if !owner.bridge_used.load(std::sync::atomic::Ordering::Acquire) { return }
+    std::thread::spawn(move || {
+        let Ok(_operation) = owner.bridge_operation.lock() else { return };
+        if let Err(error) = call("scope.close", json!({"on": owner.handle}), 5) {
+            tracing::debug!("releasing extension browser scope failed: {error}");
+        }
+    });
+}
+
+pub async fn read_cookies(args: Value) -> Result<Value, String> {
+    validate_cookie_args(&args).await?;
+    call_async("cookies.getAll", args, 20).await
+}
+
+#[cfg(test)]
+thread_local! {
+    static COOKIE_DNS: std::cell::RefCell<Option<Vec<std::net::SocketAddr>>> = const { std::cell::RefCell::new(None) };
+}
+
+async fn validate_cookie_args(args: &Value) -> Result<(), String> {
+    let raw = cookie_url(args)?;
+    #[cfg(test)]
+    if let Some(addresses) = COOKIE_DNS.with(|resolver| resolver.borrow().clone()) {
+        crate::net_guard::validate_with_resolver(&raw, crate::net_guard::EgressPolicy::PublicOnly, |_, _| Ok(addresses))?;
+        return Ok(());
+    }
+    crate::net_guard::resolve_and_validate(&raw, crate::net_guard::EgressPolicy::PublicOnly).await?;
+    Ok(())
+}
+
+fn cookie_url(args: &Value) -> Result<String, String> {
+    let object = args.as_object().ok_or("invalid cookie parameters")?;
+    if object.keys().any(|key| key != "url" && key != "includeValues") ||
+        object.get("includeValues").is_some_and(|value| !value.is_boolean()) {
+        return Err("invalid cookie parameters".into());
+    }
+    let raw = object.get("url").and_then(Value::as_str).ok_or("missing cookie URL")?;
+    let parsed = url::Url::parse(raw).map_err(|_| "invalid cookie URL")?;
+    let host = parsed.host_str().unwrap_or("").to_ascii_lowercase();
+    if parsed.scheme() != "https" || !parsed.username().is_empty() || parsed.password().is_some() ||
+        parsed.query().is_some() || parsed.fragment().is_some() || !host.contains('.') ||
+        host.trim_matches(['[', ']']).parse::<std::net::IpAddr>().is_ok() ||
+        ["localhost", "local", "internal", "test"].iter().any(|suffix| host == *suffix || host.ends_with(&format!(".{suffix}"))) {
+        return Err("cookies require a public HTTPS URL without credentials, query or fragment".into());
+    }
+    Ok(raw.to_string())
 }
 
 /// Convenience: evaluate JS in a tab via the user's browser CDP.
 #[tauri::command]
-pub async fn olb_eval(tab_id: i64, expression: String) -> Result<Value, String> {
-    call_async("dbg.send", json!({"tabId": tab_id, "method": "Runtime.evaluate",
-                            "params": {"expression": expression, "returnByValue": true}}), 60).await
+pub async fn olb_eval(tab_id: i64, expression: String, on: Option<Value>) -> Result<Value, String> {
+    scoped_call("dbg.send", json!({"tabId": tab_id, "method": "Runtime.evaluate",
+                            "params": {"expression": expression, "returnByValue": true}}), on, 60).await
 }
 
 fn browser_user_status_from_bridge(status_res: Result<Value, String>, bundled: &str) -> Value {
@@ -215,6 +290,120 @@ mod tests {
     use std::io::{BufRead, Write};
     use std::net::TcpListener;
     use std::thread;
+
+    #[tokio::test]
+    async fn extension_ipc_registers_only_real_scope_and_overwrites_request_owner() {
+        // 原olb_*入口绕过了browser numeric on，直接把任意tab交给扩展。
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let port = listener.local_addr().unwrap().port().to_string();
+        let dir = std::env::temp_dir().join(format!("olb-scope-{}", uuid::Uuid::new_v4()));
+        let token = dir.join("token");
+        let _env = crate::test_env::EnvGuard::set(&[
+            ("OPENLUMIND_NM_CONTROL_PORT", Some(&port)),
+            ("OPENLUMIND_NM_TOKEN_FILE", token.to_str()),
+        ]);
+        assert!(olb_tabs_list(Some(json!(1))).await.is_err());
+        assert!(!token.exists());
+        let page = crate::browser::scope::page("get", Some("extension-ipc-owner"), None, None).unwrap();
+        let on = page["on"].as_u64().unwrap();
+        let server = thread::spawn(move || {
+            let mut requests = Vec::new();
+            for _ in 0..2 {
+                let deadline = std::time::Instant::now() + Duration::from_secs(4);
+                let mut socket = loop {
+                    match listener.accept() {
+                        Ok((socket, _)) => break socket,
+                        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock && std::time::Instant::now() < deadline => thread::sleep(Duration::from_millis(10)),
+                        Err(error) => panic!("scoped IPC did not reach host: {error}"),
+                    }
+                };
+                socket.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+                let mut line = String::new();
+                BufReader::new(socket.try_clone().unwrap()).read_line(&mut line).unwrap();
+                requests.push(serde_json::from_str::<Value>(&line).unwrap());
+                socket.write_all(b"{\"ok\":true,\"result\":{\"tabs\":[]}}\n").unwrap();
+            }
+            requests
+        });
+        assert_eq!(olb_tabs_list(Some(json!(on))).await.unwrap(), json!({"tabs":[]}));
+        let requests = server.join().unwrap();
+        assert_eq!(requests[0]["op"], "scope.open");
+        assert_eq!(requests[1]["op"], "tabs.list");
+        assert!(requests.iter().all(|request| request["args"]["on"] == on));
+        crate::browser::scope::release(on).unwrap();
+        assert!(olb_dbg_send(7, "Page.printToPDF".into(), None, Some(json!(on))).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn browser_cookie_route_reaches_fake_host_without_launching_automation() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let port = listener.local_addr().unwrap().port().to_string();
+        let dir = std::env::temp_dir().join(format!("olb-cookie-route-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let token_path = dir.join("token");
+        let _env = crate::test_env::EnvGuard::set(&[
+            ("OPENLUMIND_NM_CONTROL_PORT", Some(&port)),
+            ("OPENLUMIND_NM_TOKEN_FILE", token_path.to_str()),
+        ]);
+        struct DnsReset;
+        impl Drop for DnsReset {
+            fn drop(&mut self) { COOKIE_DNS.with(|resolver| *resolver.borrow_mut() = None); }
+        }
+        let _dns_reset = DnsReset;
+        COOKIE_DNS.with(|resolver| *resolver.borrow_mut() = Some(vec!["93.184.216.34:443".parse().unwrap()]));
+        let fake_host = thread::spawn(move || {
+            let deadline = std::time::Instant::now() + Duration::from_secs(4);
+            let mut socket = loop {
+                match listener.accept() {
+                    Ok((socket, _)) => break socket,
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock && std::time::Instant::now() < deadline => thread::sleep(Duration::from_millis(10)),
+                    Err(error) => panic!("cookie route did not reach fake host: {error}"),
+                }
+            };
+            socket.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+            let mut line = String::new();
+            BufReader::new(socket.try_clone().unwrap()).read_line(&mut line).unwrap();
+            let request: Value = serde_json::from_str(&line).unwrap();
+            assert_eq!(request["op"], "cookies.getAll");
+            assert_eq!(request["args"], json!({"url":"https://example.com/login","includeValues":false}));
+            assert!(request["token"].as_str().is_some_and(valid_token));
+            socket.write_all(b"{\"ok\":true,\"result\":{\"cookies\":[{\"name\":\"mock\",\"httpOnly\":true}],\"valuesIncluded\":false}}\n").unwrap();
+        });
+        let page = crate::browser::scope::page("get", Some("cookie-route-test"), None, None).unwrap();
+        let on = page.get("on").cloned();
+        let owner = crate::browser::scope::resolve(on.as_ref(), None).unwrap();
+        let launches = crate::browser::LAUNCH_ATTEMPTS.load(std::sync::atomic::Ordering::SeqCst);
+        let result = crate::browser::browser_cookies(None, Some("https://example.com/login".into()), None, on.clone()).await.unwrap();
+        fake_host.join().unwrap();
+        let result = serde_json::to_value(result).unwrap();
+        let body: Value = serde_json::from_str(result["result"].as_str().unwrap()).unwrap();
+        assert_eq!(body["valuesIncluded"], false);
+        assert!(body["cookies"][0].get("value").is_none());
+        assert_eq!(result["screenshot"], "");
+        assert_eq!(crate::browser::LAUNCH_ATTEMPTS.load(std::sync::atomic::Ordering::SeqCst), launches);
+        assert!(crate::browser::browser_cookies(None, Some("https://example.com".into()), None, Some(json!(1))).await.is_err());
+        crate::browser::scope::release(owner.handle).unwrap();
+        assert!(crate::browser::browser_cookies(None, Some("https://example.com".into()), None, on).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn cookie_url_boundaries_reject_before_contacting_bridge_or_browser() {
+        for args in [
+            json!({}), json!({"url":"http://example.com"}),
+            json!({"url":"https://user:pass@example.com"}),
+            json!({"url":"https://example.com/?token=secret"}),
+            json!({"url":"https://example.com/#secret"}),
+            json!({"url":"https://example.com", "includeValues":"true"}),
+            json!({"url":"https://example.com", "domain":"other.com"}),
+            json!({"url":"https://127.0.0.1"}),
+            json!({"url":"https://169.254.169.254"}),
+        ] {
+            assert!(validate_cookie_args(&args).await.is_err());
+        }
+        assert_eq!(cookie_url(&json!({"url":"https://example.com/", "includeValues":true})).unwrap(), "https://example.com/");
+    }
 
     #[test] fn call_sends_op_and_returns_result() {
         // A fake control server proves call() reaches the socket, sends the op,

@@ -13,37 +13,22 @@ fn i(v: Option<&Value>, key: &str, default: i64) -> i64 {
 
 // `conversation_search` 已迁至 `conversation_store::conversation_search`（真实 SQLite 解密查询）。
 
-// ---- browser_page(op,conv,label,id,own): per-conversation browser page handle ----
-// 0.14.31 前端点对话里的链接会走 _0x140448 -> invoke('browser_page',{op:'get',conv})，
-// 拿到一个非空句柄后才敢发 browser_pane_tab('navigate'|'new')。0.14.7 基线里没有这条
-// 命令，invoke 抛错被前端吞成 null，于是报「没拿到这个对话的浏览器页面」、链接打不开。
-// 这里给一个本地「页已就绪」标记。on 必须是 bool：前端 _0x23dedb 把 get 返回的 on
-// 直接塞进 browser_pane_tab 的 on 参数（Option<bool>），真机实测传字符串会报
-// `invalid args on ... invalid type: string ..., expected a boolean`。
-// 对话隔离靠前端每个会话自己的闭包 state (_0x578ec5)，不靠句柄值本身。
 #[tauri::command]
-pub fn browser_page(op: String, conv: Option<String>, label: Option<String>, id: Option<String>, own: Option<bool>) -> Value {
-    // Tauri 按参数名绑定前端 JSON 的键，不能为了消警告改成 _id/_own；显式读一次即可。
-    let (_id, _own) = (id, own);
-    let conv = conv.unwrap_or_default();
-    let label = label.unwrap_or_default();
-    match op.as_str() {
-        // _0x140448 要求 get 返回非空对象且不带 blocked，否则直接 throw。
-        "get" | "peek" => json!({"ok":true,"local":true,"on":true,"conv":conv,"label":label,"main":false}),
-        // release/busy/idle/hello 只用于前端状态同步，回 ok 即可。
-        "release" | "busy" | "idle" | "hello" => json!({"ok":true,"local":true,"op":op,"on":true}),
-        _ => json!({"ok":true,"local":true,"op":op,"on":true}),
-    }
+pub fn browser_page(op: String, conv: Option<String>, label: Option<String>, id: Option<Value>, own: Option<bool>) -> Result<Value, String> {
+    let _ = own;
+    crate::browser::scope::page(&op, conv.as_deref(), id.as_ref(), label.as_deref())
 }
 #[tauri::command]
 pub async fn browser_pane_tab(
     app: tauri::AppHandle,
     op: String,
-    on: Option<bool>,
+    on: Option<Value>,
     target: Option<String>,
     url: Option<String>,
+    conv: Option<String>,
 ) -> Result<Value, String> {
-    crate::embedded_browser::handle_tab_op(&app, &op, on, target, url).await
+    let scope = crate::browser::scope::resolve(on.as_ref(), conv.as_deref())?;
+    crate::embedded_browser::handle_tab_op(&app, &op, scope, target, url).await
 }
 // `browser_user_status` 已迁至 `openlumind_browser::browser_user_status`（真实扩展桥探测）。
 // `browser_pdf` 已迁至 `browser::browser_pdf`（真实 CDP `Page.printToPDF` 导出）。
@@ -157,23 +142,22 @@ mod tests {
         assert_eq!(snap["open"], true);
     }
     #[test]
-    fn browser_page_get_returns_a_bool_handle_so_chat_links_do_not_throw() {
+    fn browser_page_get_returns_a_numeric_conversation_handle() {
         // 前端 _0x140448 的三道门：返回非空、不带 blocked、on 非 null。
         // 三道任一不成立就抛「没拿到这个对话的浏览器页面」，对话里的链接直接打不开。
-        let v = browser_page("get".into(), Some("conv-a".into()), None, None, None);
+        let v = browser_page("get".into(), Some("conv-a".into()), None, None, None).unwrap();
         assert_eq!(v["ok"], true);
         assert!(v.get("blocked").is_none(), "blocked must be absent: {}", v);
-        // 真机实测：on 传字符串给 browser_pane_tab 的 Option<bool> 会报 invalid type，
-        // 弹出「打不开：invalid args on ... expected a boolean」。必须是 bool。
-        assert_eq!(v["on"], true, "on 必须是 bool，和 browser_pane_tab 的参数类型一致: {}", v);
+        assert!(v["on"].as_u64().is_some_and(|handle| handle > 0 && handle < (1u64 << 53)));
 
         // peek 走的是另一条初始化路径：main=true 会让前端把句柄清空，等于没拿到页。
-        let peek = browser_page("peek".into(), Some("conv-a".into()), None, None, None);
+        let peek = browser_page("peek".into(), Some("conv-a".into()), None, None, None).unwrap();
         assert_eq!(peek["main"], false);
         assert_eq!(peek["on"], v["on"], "peek 与 get 必须指向同一个对话页");
 
         // conv 原样回显，前端按它做会话内的状态缓存。
-        let other = browser_page("get".into(), Some("conv-b".into()), None, None, None);
+        let other = browser_page("get".into(), Some("conv-b".into()), None, None, None).unwrap();
+        assert_ne!(v["on"], other["on"]);
         assert_eq!(v["conv"], "conv-a");
         assert_eq!(other["conv"], "conv-b");
     }

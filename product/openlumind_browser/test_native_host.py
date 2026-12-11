@@ -129,6 +129,18 @@ def exercise_protocol(p, port, token):
                    "result": {"focusedWindowId": 1, "tabs": [{"id": 7, "url": "https://example.com"}]}})
     out = json.loads(f.readline().decode())
     assert out["ok"] and out["result"]["tabs"][0]["id"] == 7, out
+    assert recv_frame(p) == {"t": "ack", "id": req["id"]}
+
+    cookie_args = {"url": "https://example.com/login", "includeValues": False}
+    f.write(json.dumps({"op": "cookies.getAll", "args": cookie_args, "token": token}).encode() + b"\n")
+    f.flush()
+    cookie_req = recv_frame(p)
+    assert cookie_req["op"] == "cookies.getAll" and cookie_req["args"] == cookie_args, cookie_req
+    cookie_result = {"url": cookie_args["url"], "valuesIncluded": False,
+                     "cookies": [{"name": "mock", "httpOnly": True}]}
+    send_frame(p, {"t": "res", "id": cookie_req["id"], "ok": True, "result": cookie_result})
+    assert json.loads(f.readline().decode()) == {"ok": True, "result": cookie_result, "error": None}
+    assert recv_frame(p) == {"t": "ack", "id": cookie_req["id"]}
 
     # Non-dict JSON and invalid numeric args return errors without killing the connection.
     f.write(b"[]\n"); f.flush()
@@ -144,11 +156,12 @@ def exercise_protocol(p, port, token):
     # Subscribe on a separate socket; RPC socket must NOT receive unsolicited events.
     sub_s = socket.create_connection(("127.0.0.1", port), timeout=3)
     sub_f = sub_s.makefile("rwb")
-    sub_f.write(json.dumps({"op": "subscribe", "token": token}).encode() + b"\n"); sub_f.flush()
+    sub_f.write(json.dumps({"op": "subscribe", "on": 71, "token": token}).encode() + b"\n"); sub_f.flush()
     sub_ack = json.loads(sub_f.readline().decode())
     assert sub_ack.get("ok") is True and sub_ack.get("subscribed") is True, sub_ack
 
-    event = {"t": "ev", "method": "tabs.onUpdated", "tabId": 7}
+    event = {"t": "ev", "on": 71, "method": "tabs.onUpdated", "tabId": 7}
+    send_frame(p, {**event, "on": 81, "tabId": 8})
     send_frame(p, event)
     assert json.loads(sub_f.readline().decode()) == event
 
@@ -158,9 +171,11 @@ def exercise_protocol(p, port, token):
     assert status_out.get("ok") is True and status_out.get("host") is True and status_out.get("events", 0) >= 1, status_out
 
     # events op works with deque backing and clamps n.
-    f.write(json.dumps({"op": "events", "n": 99999, "token": token}).encode() + b"\n"); f.flush()
+    f.write(json.dumps({"op": "events", "on": 71, "n": 99999, "token": token}).encode() + b"\n"); f.flush()
     evs_out = json.loads(f.readline().decode())
     assert evs_out.get("ok") is True and evs_out.get("events") == [event], evs_out
+    f.write(json.dumps({"op": "events", "token": token}).encode() + b"\n"); f.flush()
+    assert json.loads(f.readline().decode())["ok"] is False
 
     sub_f.close()
     sub_s.close()

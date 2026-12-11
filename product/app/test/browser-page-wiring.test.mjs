@@ -51,21 +51,33 @@ test("对话链接依赖 browser_page.get，壳必须注册它并返回非空句
 
   // 返回形状这一侧：get/peek 分支必须给出 on 句柄、且不能带 blocked。
   // get 回空对象会让前端 if(!r) 直接 throw，和没注册是同一种故障。
+  // Wave3C 起实现移到 browser_scope.rs 的 scope::page（compat 只剩一行委托）：
+  // on 不再是布尔 true，而是宿主签发的数字句柄——前端执行器在 get 后要求
+  // Number.isSafeInteger(on) && on>0，并把它覆写回 call 的 on/session/onSession；
+  // pane_tab 侧收 Option<Value> 后 resolve(真实 scope)。只放行布尔或空的
+  // 旧形状都会让绑定失效，所以这里在新落点钉同样的两条性质。
   const compat = codeOnly(readFileSync(join(SRC_TAURI, "openlumind_compat.rs"), "utf8"));
   const fn = /pub fn browser_page\([\s\S]*?\n\}/.exec(compat);
   assert.ok(fn, "openlumind_compat.rs 里找不到 browser_page 实现");
-  assert.match(fn[0], /"get"\s*\|\s*"peek"/,
-    "browser_page.get/peek 分支没了——前端拿不到句柄");
-  // 只看 get/peek 这一支：其它分支也带 on，若在整个函数体里找，
+  assert.match(fn[0], /crate::browser::scope::page\(/,
+    "browser_page 必须委托给 scope::page，没有真实句柄发放就拿不到页");
+  const scopeRs = codeOnly(readFileSync(join(SRC_TAURI, "browser_scope.rs"), "utf8"));
+  const pageFn = /pub fn page\([\s\S]*?\n\}/.exec(scopeRs);
+  assert.ok(pageFn, "browser_scope.rs 里找不到 scope::page 实现");
+  assert.match(pageFn[0], /"get"\s*=>/,
+    "scope::page 的 get 分支没了——前端拿不到句柄");
+  assert.match(pageFn[0], /"peek"\s*\|\s*"hello"/,
+    "scope::page 的 peek 分支没了——前端探活拿不到句柄");
+  // 只看 scope::page 这一支的返回：其它路径也带 on，若在整个模块里找，
   // 把 get 改坏照样绿（实测变异没被抓住），守卫就成了摆设。
-  const arm = /"get"\s*\|\s*"peek"\s*=>\s*json!\(([^)]*)\)/.exec(fn[0]);
-  assert.ok(arm, "解析不到 get/peek 的返回表达式");
-  assert.match(arm[1], /"on"\s*:\s*true/,
-    "get 的 on 必须是布尔 true：前端把它传给 browser_pane_tab(Option<bool>)，传字符串会报 invalid args、链接打不开");
+  const arm = /Ok\(json!\(([\s\S]*?)\)\)/.exec(pageFn[0]);
+  assert.ok(arm, "解析不到 scope::page 的返回表达式");
+  assert.match(arm[1], /"on"\s*:\s*scope\.handle/,
+    "get 的 on 必须是数字句柄（前端 Number.isSafeInteger 校验）；布尔 true 会被 resolve 拒绝，链接打不开");
   assert.doesNotMatch(arm[1], /"blocked"/,
     "get 返回带了 blocked：前端会把它当错误文本抛出来");
   assert.match(arm[1], /"main"\s*:\s*false/,
-    "get 返回 main=true：前端 _0x84b452 会把句柄清空，等于没拿到页");
+    "get 返回 main=true：前端会把句柄清空，等于没拿到页");
 
   // 嵌入式原生子 WKWebView 接线守卫：确保 browser_pane_tab / browser_pane_tabs /
   // browser_mirror_{start,stop,input} / embedded_browser_sync_bounds 全部注册并连通，

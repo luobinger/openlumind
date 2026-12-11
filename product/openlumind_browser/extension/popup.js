@@ -14,4 +14,5 @@ chrome.runtime.sendMessage({ t: "status" }, (s) => {
     : s.ide
       ? (s.attached ? `AI 正在操作 ${s.attached} 个标签页。` : "AI 可以在这个浏览器里做事了。")
       : "打开 OpenLumind 之后会自动连上。";
+  if (s.pendingUpdate) note.textContent += ` 更新 ${s.pendingUpdate} 等待空闲（标签页 ${s.attached}，请求 ${s.inFlight}，传输 ${s.transferring}）。`;
 });
