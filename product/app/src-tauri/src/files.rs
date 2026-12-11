@@ -443,6 +443,87 @@ pub fn create_project_dir(name: String) -> Result<String, String> {
     Ok(strip_verbatim(&canonical.to_string_lossy()))
 }
 
+/// Check whether `target` (or its projected location under the deepest existing ancestor)
+/// falls inside a blocked system or sensitive-home directory before creating anything on disk.
+fn ensure_projected_path_allowed(raw_path: &Path) -> Result<(), String> {
+    if raw_path
+        .components()
+        .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        return Err("refusing to create workspace root with '..' traversal".into());
+    }
+    let mut existing_ancestor: Option<&Path> = None;
+    let mut suffix_parts: Vec<std::ffi::OsString> = Vec::new();
+    let mut cur = raw_path;
+    loop {
+        if cur.exists() {
+            existing_ancestor = Some(cur);
+            break;
+        }
+        if let Some(name) = cur.file_name() {
+            suffix_parts.push(name.to_os_string());
+        }
+        match cur.parent() {
+            Some(p) if !p.as_os_str().is_empty() => cur = p,
+            _ => break,
+        }
+    }
+    let mut projected = match existing_ancestor {
+        Some(anc) => std::fs::canonicalize(anc).map_err(|e| e.to_string())?,
+        None => raw_path.to_path_buf(),
+    };
+    for part in suffix_parts.iter().rev() {
+        projected.push(part);
+    }
+    if projected.components().count() <= 2 {
+        return Err(format!(
+            "refusing to create workspace root '{}': path is too broad.",
+            projected.display()
+        ));
+    }
+    if let Some(blocked) = blocked_root_prefix(&projected) {
+        return Err(format!(
+            "refusing to register '{}' as a workspace root: '{}' is a system directory.",
+            projected.display(),
+            blocked
+        ));
+    }
+    if let Some(sensitive) = blocked_home_subpath(&projected) {
+        return Err(format!(
+            "refusing to register '{}' as a workspace root: '~/{}' is a sensitive user directory.",
+            projected.display(),
+            sensitive
+        ));
+    }
+    Ok(())
+}
+
+/// Ensure a user-chosen workspace directory exists, then register it in `ALLOWED_ROOTS`
+/// using the exact same boundary guards as `register_workspace_root`.
+#[tauri::command(async)]
+pub fn ensure_and_register_workspace_root(path: String) -> Result<String, String> {
+    let trimmed = path.trim();
+    if trimmed.is_empty() {
+        return Err("workspace path is empty".into());
+    }
+    let target = PathBuf::from(trimmed);
+    if !target.is_absolute() {
+        return Err(format!("workspace path must be absolute: {trimmed}"));
+    }
+    ensure_projected_path_allowed(&target)?;
+    if target.exists() {
+        if !target.is_dir() {
+            return Err(format!("{} already exists and is not a directory", target.display()));
+        }
+    } else {
+        std::fs::create_dir_all(&target)
+            .map_err(|e| friendly_write_error("创建目录", &target.to_string_lossy(), &e))?;
+    }
+    let canonical = std::fs::canonicalize(&target).map_err(|e| e.to_string())?;
+    register_workspace_root(canonical.to_string_lossy().into_owned())?;
+    Ok(strip_verbatim(&canonical.to_string_lossy()))
+}
+
 /// Register a workspace root that the user explicitly opened.
 /// Called from the frontend after a successful folder-open dialog.
 #[tauri::command(async)]
@@ -4909,5 +4990,37 @@ mod tests {
         assert!(require_inside_workspace(&mem_file.to_string_lossy(), true).is_ok());
 
         let _ = std::fs::remove_dir_all(fake_home);
+    }
+
+    #[test]
+    fn ensure_and_register_workspace_root_creates_valid_dir_and_blocks_unsafe_targets() {
+        let fake_home = std::env::temp_dir().join(format!(
+            "ol_ensure_ws_{}_{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let _ = std::fs::remove_dir_all(&fake_home);
+        std::fs::create_dir_all(&fake_home).unwrap();
+        let fake_home_str = fake_home.to_string_lossy().into_owned();
+        let _env = crate::test_env::EnvGuard::set(&[("HOME", Some(&fake_home_str))]);
+
+        let new_ws = fake_home.join("projects/nested-app");
+        let registered = ensure_and_register_workspace_root(new_ws.to_string_lossy().into_owned())
+            .expect("valid workspace under temp should be created and registered");
+        assert!(new_ws.is_dir());
+        let expected = strip_verbatim(&std::fs::canonicalize(&new_ws).unwrap().to_string_lossy());
+        assert_eq!(registered, expected);
+        assert!(require_inside_workspace(&registered, false).is_ok());
+
+        let existing_file = fake_home.join("not-a-dir.txt");
+        std::fs::write(&existing_file, "x").unwrap();
+        assert!(ensure_and_register_workspace_root(existing_file.to_string_lossy().into_owned()).is_err());
+        assert!(ensure_and_register_workspace_root("relative/path".into()).is_err());
+        assert!(ensure_and_register_workspace_root(format!("{fake_home_str}/../escape")).is_err());
+        assert!(ensure_and_register_workspace_root(fake_home.join(".ssh/new_dir").to_string_lossy().into_owned()).is_err());
+        #[cfg(not(windows))]
+        assert!(ensure_and_register_workspace_root("/etc/ol_nonexistent_subdir".into()).is_err());
+
+        let _ = std::fs::remove_dir_all(&fake_home);
     }
 }

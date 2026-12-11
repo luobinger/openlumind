@@ -1,6 +1,6 @@
 {
   "version": "1.2.0",
-  "baseline": "v1.2.0 (v1.1.0 + Research-before-Action dual-layer gate + optional REA MCP module)",
+  "baseline": "v1.2.0 + 路线B1（mdo 0.14.32纯净前端基线换代、15补丁重锚与Tier-1 IPC实现）",
   "binary_name": "lumind-ide",
   "installed_app_path": "~/Applications/OpenLumind.app",
   "installed_binary_name": "lumind-ide",
@@ -8,12 +8,12 @@
   "installed_sha256_short": "dec3f425…",
   "installed_date": "2026-12-10",
   "rollback_backup": "OpenLumind.app.bak-20261210-150856",
-  "latest_session_log": "design/status/session_log_2026-12-10_自定义模型与可视化预览及全屏关闭修复.md",
-  "latest_session_title": "自定义模型 5 项修复、对话可视化预览与 macOS 全屏关闭黑屏闭环",
+  "latest_session_log": "design/status/session_log_2026-12-11_路线B1_0.14.32前端基线换代.md",
+  "latest_session_title": "路线 B · Phase B1：0.14.32 前端基线换代、15 补丁重锚与 Tier-1 IPC 收口",
   "tests": {
     "npm_test_passed": 3999,
     "npm_test_failed": 0,
-    "cargo_test_lib_passed": 755,
+    "cargo_test_lib_passed": 762,
     "cargo_test_lib_failed": 0,
     "cargo_test_lib_ignored": 19,
     "automation_test_lib_passed": 94,
@@ -23,8 +23,8 @@
     "server_all_passed": 1171,
     "server_all_failed": 0,
     "server_all_ignored": 2,
-    "rust_lib_warnings": 58,
+    "rust_lib_warnings": 57,
     "offline_files": 108,
-    "offline_assertions": 662
+    "offline_assertions": 663
   }
 }

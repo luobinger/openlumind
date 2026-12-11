@@ -98,6 +98,6 @@ test("dist ol_workflow 在只读模式下拦下写 worker 与命令，JS 脚本�
   const mainBundle = readdirSync(ASSETS)
     .filter((f) => /^main-.*\.js$/.test(f))
     .map((f) => readFileSync(join(ASSETS, f), "utf8"))
-    .find((txt) => txt.includes("FJt(")) || "";
-  assert.match(mainBundle, /\/\*openlumind-workflow-v1\*\/async function FJt\(_0x43fa2b\)\{return __olRunWorkflow\(_0x43fa2b,_0x488334,__olNativeWorkflow\);\}/);
+    .find((txt) => txt.includes("L0t(")) || "";
+  assert.match(mainBundle, /\/\*openlumind-workflow-v1\*\/async function L0t\(_0x565f11\)\{return __olRunWorkflow\(_0x565f11,_0x471591,__olNativeWorkflow\);\}/);
 });

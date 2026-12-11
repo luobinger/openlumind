@@ -109,9 +109,12 @@ def test_broken_bootstrap_syntax_fails_check():
 def test_unpatched_table_fails_check():
     """Brand inside the obfuscator table is invisible to a text-level check."""
     dist = _copy_dist()
-    main = sorted(f for f in os.listdir(os.path.join(dist, "assets"))
-                  if re.match(r"main-.*\.js$", f))[0]
-    path = os.path.join(dist, "assets", main)
+    assets_dir = os.path.join(dist, "assets")
+    main = max(
+        (f for f in os.listdir(assets_dir) if re.match(r"main-.*\.js$", f)),
+        key=lambda f: os.path.getsize(os.path.join(assets_dir, f)),
+    )
+    path = os.path.join(assets_dir, main)
     s = open(path, encoding="utf-8", errors="ignore").read()
     # append a plain-text brand marker: text-level patch would find it, table check
     # would not — so this asserts the *text* gate too, keeping both green together.

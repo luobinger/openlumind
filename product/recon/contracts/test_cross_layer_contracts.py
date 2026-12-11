@@ -329,19 +329,24 @@ class CrossLayerContractTests(unittest.TestCase):
             self.assertIn(key, disc_text, f"ol_model_discovery.js missing upstream context key {key}")
         self.assertIn("contexts", disc_text)
 
-        # When dist is present (or required), verify parity with shipped package-*.js native whitelists `nn()` & `qt()`.
+        # When dist is present (or required), verify parity with shipped wire-protocol-*.js / package-*.js native whitelists.
         has_dist = (DIST / "assets").is_dir()
         if not has_dist and os.environ.get("OPENLUMIND_OFFLINE_ALLOW_SHRINK") != "1":
             self.fail("app/dist absent — run prepare_dist.sh first or set OPENLUMIND_OFFLINE_ALLOW_SHRINK=1")
         if has_dist:
-            pkg_files = sorted(glob.glob(str(DIST / "assets" / "package-*.js")))
-            self.assertTrue(pkg_files, "expected package-*.js in dist/assets")
-            pkg_text = pathlib.Path(pkg_files[0]).read_text(encoding="utf-8", errors="ignore")
-            self.assertIn("t.context=", pkg_text)
-            self.assertIn("t.reportedContext=", pkg_text)
-            self.assertIn("t.price=", pkg_text)
+            cand_files = sorted(
+                glob.glob(str(DIST / "assets" / "wire-protocol-*.js"))
+                + glob.glob(str(DIST / "assets" / "package-*.js"))
+            )
+            self.assertTrue(cand_files, "expected wire-protocol-*.js or package-*.js in dist/assets")
+            merged_text = "\n".join(
+                pathlib.Path(p).read_text(encoding="utf-8", errors="ignore") for p in cand_files
+            )
+            self.assertIn("t.context=", merged_text)
+            self.assertIn("t.reportedContext=", merged_text)
+            self.assertIn("t.price=", merged_text)
             for key in REQUIRED_DISCOVERY_CONTEXT_KEYS:
-                self.assertIn(key, pkg_text, f"upstream package chunk changed context key {key}")
+                self.assertIn(key, merged_text, f"upstream bundle chunk changed context key {key}")
 
         # Live gateway persistence check: never fabricate reportedContext=200000; support context & price + clear.
         with tempfile.TemporaryDirectory() as tmp:

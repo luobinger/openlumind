@@ -1,22 +1,25 @@
 #!/usr/bin/env python3
-"""Guard: verify shipped 0.14.31 frontend IPC commands are registered in Rust lib.rs.
+"""Guard: verify shipped 0.14.32 frontend IPC commands are governed against Rust lib.rs.
 
 Why this exists:
   In 2026-12-04 (`secret_vault_*`) and 2026-12-05 (`conversation_session_delete`,
   `conversation_deleted_sessions`), user-facing buttons failed with "Command ... not found"
-  because the pinned 0.14.31 frontend bundle invoked Tauri commands that were missing from
+  because the pinned frontend bundle invoked Tauri commands missing from
   `product/app/src-tauri/src/lib.rs::generate_handler![]`.
 
 How it works:
   1. Parses `generate_handler![]` in `product/app/src-tauri/src/lib.rs`.
-  2. Extracts candidate IPC command identifiers from `product/app/dist/assets/*.js`,
-     decoding both plain string literals and the custom-base64 obfuscator table in
-     `main-*.js` (using `patch_brand_table.decode`).
-  3. Fails on ANY unregistered command in the guarded families unless explicitly
-     accounted for in `KNOWN_UNIMPLEMENTED_01431`, and fails if any allowlisted
-     command has since been implemented (preventing stale exceptions).
+  2. Extracts candidate IPC command identifiers across `product/app/dist/assets/*.js`
+     (both `main-*.js` chunks in 0.14.32), decoding plain string literals and the
+     custom-base64 obfuscator table (using `patch_brand_table.decode`).
+  3. Enforces 3-tier 0.14.32 IPC governance:
+     - Tier 1 (implemented in lib.rs): must be extracted from dist and registered.
+     - Tier 2 (`TIER2_DEFERRED_B2`) & Tier 3 (`TIER3_COMMERCIAL_OR_UNCHOSEN`):
+       explicitly documented in `KNOWN_UNIMPLEMENTED_01432`; unregistered commands
+       outside that allowlist fail, and any newly implemented command in lib.rs that
+       remains allowlisted fails `test_no_stale_allowlist_entries`.
   4. Runs an in-memory mutation test confirming that dropping registered commands
-     (`conversation_session_delete`, `secret_vault_set`) turns the guard red.
+     (including Tier-1 commands) turns the guard red.
 """
 from __future__ import annotations
 
@@ -121,6 +124,43 @@ GUARDED_PREFIXES = (
     "music_now",
     "photo_search",
     "rea_",
+    # 0.14.32 Tier 1 (implemented in B1)
+    "ui_geo_country",
+    "ui_language_",
+    "disk_free",
+    "crash_log_since",
+    "self_integrity_status",
+    "ensure_and_register_workspace_root",
+    "codebase_health_scan",
+    "setup_bundle_",
+    "office_addin_status",
+    "prepare_update_install",
+    # 0.14.32 Tier 2 & Tier 3 (governed in KNOWN_UNIMPLEMENTED_01432)
+    "agent_github_",
+    "agent_mail_",
+    "agent_wallet_",
+    "align_sprite_sheet",
+    "app_shield_",
+    "binary_sig_engine_cmd",
+    "capture_replay_cmd",
+    "cyber_defense_",
+    "dissect_ui_skin_sheet",
+    "ensure_capture_tool",
+    "frida_probe_cmd",
+    "frida_rpc_cmd",
+    "lan_fetch",
+    "lan_offer",
+    "native_mem_engine_cmd",
+    "oob_client_cmd",
+    "product_armor_apply",
+    "project_sync_",
+    "proto_",
+    "proxy_set_rules",
+    "proxy_ws_send",
+    "relay_topup_",
+    "sandbox_vm_",
+    "ssl_tap_",
+    "wol_send",
 )
 
 # Non-IPC string literals in main.js that share a guarded prefix.
@@ -129,11 +169,67 @@ NON_IPC_STRINGS = frozenset({
 })
 _CMD_RE = re.compile(r"^[a-z][a-z0-9]*(?:_[a-z0-9]+)+$")
 
-# 0.14.31 frontend commands explicitly audited as not yet implemented in Rust.
-# All 17 originally audited commands (session_memory_*, file_history_*,
-# conversation_session_fork / transcript_append_batch / window_*, and
-# session_registry_*) are now implemented and registered in lib.rs.
-KNOWN_UNIMPLEMENTED_01431: dict[str, str] = {}
+# 0.14.32 Tier 2 (deferred to Phase B2)
+TIER2_DEFERRED_B2: dict[str, str] = {
+    "agent_github_check": "B2: GitHub integration polling bridge",
+    "agent_github_notifications": "B2: GitHub notification poller",
+    "agent_mail_check": "B2: agent mail inbox poll",
+    "agent_mail_fetch": "B2: agent mail message fetch",
+    "agent_mail_send": "B2: agent mail outbound send",
+    "align_sprite_sheet": "B2: media sprite-sheet frame aligner",
+    "dissect_ui_skin_sheet": "B2: media UI skin sheet dissector",
+    "cyber_defense_hunt_cmd": "B2: security hunt automation bridge",
+    "cyber_defense_repo_scan_cmd": "B2: security repo scanner bridge",
+    "cyber_defense_triage_cmd": "B2: security alert triage bridge",
+    "ensure_capture_tool": "B2: capture CLI tool provisioner",
+    "proxy_set_rules": "B2: MITM proxy rewrite rule setter",
+    "proxy_ws_send": "B2: MITM proxy WebSocket frame injector",
+}
+
+# 0.14.32 Tier 3 (mdo commercial / heavy unchosen modules)
+TIER3_COMMERCIAL_OR_UNCHOSEN: dict[str, str] = {
+    "agent_wallet_backup": "Tier3: commercial agent wallet module (not enabled in OpenLumind)",
+    "agent_wallet_pay": "Tier3: commercial agent wallet payment",
+    "agent_wallet_policy": "Tier3: commercial agent wallet policy reader",
+    "agent_wallet_set_policy": "Tier3: commercial agent wallet policy writer",
+    "agent_wallet_sign": "Tier3: commercial agent wallet signer",
+    "agent_wallet_tx_status": "Tier3: commercial agent wallet tx query",
+    "app_shield_audit_artifact": "Tier3: commercial app shield binary auditor",
+    "app_shield_license": "Tier3: commercial app shield licensing",
+    "product_armor_apply": "Tier3: commercial release binary armor mutator",
+    "binary_sig_engine_cmd": "Tier3: reverse-engineering native signature engine",
+    "capture_replay_cmd": "Tier3: heavy traffic replay engine",
+    "frida_probe_cmd": "Tier3: dynamic Frida instrumentation probe",
+    "frida_rpc_cmd": "Tier3: dynamic Frida instrumentation RPC bridge",
+    "native_mem_engine_cmd": "Tier3: native process memory inspector engine",
+    "oob_client_cmd": "Tier3: out-of-band callback listener module",
+    "lan_fetch": "Tier3: commercial LAN peer asset pull",
+    "lan_offer": "Tier3: commercial LAN peer asset offer",
+    "wol_send": "Tier3: Wake-on-LAN packet emitter",
+    "project_sync_collect": "Tier3: cloud project sync archive collector",
+    "project_sync_describe": "Tier3: cloud project sync descriptor",
+    "project_sync_pull": "Tier3: cloud project sync pull",
+    "project_sync_push": "Tier3: cloud project sync push",
+    "proto_diff_flows": "Tier3: binary protocol flow diff engine",
+    "proto_dissect_payload": "Tier3: binary protocol payload dissector",
+    "proto_mutate_payload": "Tier3: binary protocol fuzz mutator",
+    "relay_topup_finish": "Tier3: commercial relay topup completion callback",
+    "relay_topup_open": "Tier3: commercial relay topup checkout launcher",
+    "sandbox_vm_acquire": "Tier3: isolated disposable VM provisioner",
+    "sandbox_vm_exec": "Tier3: isolated disposable VM command exec",
+    "sandbox_vm_probe": "Tier3: isolated disposable VM status probe",
+    "sandbox_vm_release": "Tier3: isolated disposable VM tear-down",
+    "sandbox_vm_screenshot": "Tier3: isolated disposable VM framebuffer grab",
+    "sandbox_vm_sweep": "Tier3: isolated disposable VM reaper",
+    "sandbox_vm_touch": "Tier3: isolated disposable VM lease touch",
+    "ssl_tap_start": "Tier3: TLS keylog / SSL tap injector start",
+    "ssl_tap_stop": "Tier3: TLS keylog / SSL tap injector stop",
+}
+
+KNOWN_UNIMPLEMENTED_01432: dict[str, str] = {
+    **TIER2_DEFERRED_B2,
+    **TIER3_COMMERCIAL_OR_UNCHOSEN,
+}
 
 
 def parse_rust_handlers(lib_rs_text: str) -> set[str]:
@@ -172,8 +268,8 @@ def extract_dist_commands(dist_dir: pathlib.Path) -> set[str]:
 
 
 def find_parity_gaps(dist_cmds: set[str], handlers: set[str]) -> tuple[list[str], list[str]]:
-    unexpected_missing = sorted((dist_cmds - handlers) - set(KNOWN_UNIMPLEMENTED_01431))
-    stale_allowlist = sorted(set(KNOWN_UNIMPLEMENTED_01431) & handlers)
+    unexpected_missing = sorted((dist_cmds - handlers) - set(KNOWN_UNIMPLEMENTED_01432))
+    stale_allowlist = sorted(set(KNOWN_UNIMPLEMENTED_01432) & handlers)
     return unexpected_missing, stale_allowlist
 
 
@@ -218,6 +314,21 @@ class IpcCommandParityTests(unittest.TestCase):
             "visualize_frame_open",
             "visualize_frame_close",
             "hide_main_window",
+            "login_vault_list",
+            "login_vault_forget",
+            "login_mailbox_forget",
+            "ui_geo_country",
+            "ui_language_read",
+            "ui_language_save",
+            "disk_free",
+            "crash_log_since",
+            "self_integrity_status",
+            "ensure_and_register_workspace_root",
+            "codebase_health_scan",
+            "setup_bundle_export",
+            "setup_bundle_import",
+            "office_addin_status",
+            "prepare_update_install",
         ):
             self.assertIn(cmd, self.dist_cmds, f"extractor missed {cmd} from dist")
             self.assertIn(cmd, self.handlers, f"{cmd} missing from lib.rs generate_handler!")
@@ -231,11 +342,22 @@ class IpcCommandParityTests(unittest.TestCase):
         )
 
     def test_no_stale_allowlist_entries(self) -> None:
+        self.assertEqual(
+            set(TIER2_DEFERRED_B2) & set(TIER3_COMMERCIAL_OR_UNCHOSEN),
+            set(),
+            "Tier 2 and Tier 3 IPC allowlists must not overlap",
+        )
+        dead_entries = sorted(set(KNOWN_UNIMPLEMENTED_01432) - self.dist_cmds)
+        self.assertEqual(
+            dead_entries,
+            [],
+            f"Allowlisted commands no longer present in 0.14.32 dist: {dead_entries}",
+        )
         _, stale = find_parity_gaps(self.dist_cmds, self.handlers)
         self.assertEqual(
             stale,
             [],
-            f"Commands now implemented in lib.rs must be removed from KNOWN_UNIMPLEMENTED_01431: {stale}",
+            f"Commands now implemented in lib.rs must be removed from KNOWN_UNIMPLEMENTED_01432: {stale}",
         )
 
     def test_mutation_dropping_registered_command_is_caught(self) -> None:
@@ -251,6 +373,10 @@ class IpcCommandParityTests(unittest.TestCase):
             "sandbox_available",
             "visualize_frame_open",
             "hide_main_window",
+            "login_vault_list",
+            "ui_language_read",
+            "ensure_and_register_workspace_root",
+            "disk_free",
         ):
             mutated = set(self.handlers) - {critical}
             unexpected, _ = find_parity_gaps(self.dist_cmds, mutated)

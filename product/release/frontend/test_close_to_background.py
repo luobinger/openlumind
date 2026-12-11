@@ -47,13 +47,13 @@ class CloseToBackgroundTests(unittest.TestCase):
         self.assertNotIn(ANCHOR, out)
         # 副窗口关掉要销毁，Destroyed 分支才收得掉它拉起的 MCP 子进程；
         # Windows/Linux 没有托盘，隐藏后也没有入口能回来。两者都靠这个 destroy 分支。
-        self.assertEqual(out.count('_0x459792[_0x3a07e1(0x104a)]()'), 1)
+        self.assertEqual(out.count('_0x46b3a9[_0x433ac8(0x22a0)]()'), 1)
         self.assertIn("window.__TAURI_INTERNALS__.invoke('hide_main_window')", out)
-        self.assertNotIn("_0x459792['hide']()", out)
+        self.assertNotIn("_0x46b3a9['hide']()", out)
         self.assertEqual(patch(out), out)
         broken = out.replace(
             ":window.__TAURI_INTERNALS__.invoke('hide_main_window')",
-            ":_0x459792[_0x3a07e1(0x104a)]()",
+            ":_0x46b3a9[_0x433ac8(0x22a0)]()",
         )
         with self.assertRaises(ValueError):
             patch(broken)

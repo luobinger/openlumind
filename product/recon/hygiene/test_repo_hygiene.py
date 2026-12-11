@@ -90,9 +90,21 @@ def test_ioc_is_archived_but_not_executable():
     assert "authorized_keys" in body, "IOC 原文被改坏了，检测特征会失效"
 
 
+def test_info_plist_has_no_official_brand_residuals():
+    plist = os.path.join(PRODUCT, "app", "src-tauri", "Info.plist")
+    body = open(plist, encoding="utf-8").read()
+    for forbidden in ("Michael IDE", "Mr. Day One", "mrday.one"):
+        assert forbidden.lower() not in body.lower(), (
+            f"Info.plist still contains upstream brand token {forbidden!r}"
+        )
+
+
 if __name__ == "__main__":
-    tests = [test_no_authorized_keys_installer_in_product_tree,
-             test_ioc_is_archived_but_not_executable]
+    tests = [
+        test_no_authorized_keys_installer_in_product_tree,
+        test_ioc_is_archived_but_not_executable,
+        test_info_plist_has_no_official_brand_residuals,
+    ]
     for fn in tests:
         fn()
         print("PASS", fn.__name__)

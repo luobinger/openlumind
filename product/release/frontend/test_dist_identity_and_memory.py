@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Direct materialized-dist verification for OpenLumind identity boundary & 0.14.31 memory wiring.
+"""Direct materialized-dist verification for OpenLumind identity boundary & 0.14.32 memory wiring.
 
 Prevents the 'fixed in src/ but missing in shipped dist/' blind spot by inspecting
 the actual prepared `product/app/dist/` bundle and `product/server/prompts/`.
@@ -47,11 +47,11 @@ class DistIdentityAndMemoryTests(unittest.TestCase):
         # User settings path patch must be active in shipped dist
         self.assertIn("__olSettingsPath", raw, "shipped dist missing __olSettingsPath patch")
         self.assertNotIn(
-            "settingsLabel:_0xcc02a='~/.mrdayone/settings.json'",
+            "settingsLabel:_0x382b7f=_0x19bce0(0x4b70)",
             raw,
             "shipped dist still exposes ~/.mrdayone/settings.json label",
         )
-        # 0.14.31 memory IPCs invoked by shipped dist must all be present in dist AND lib.rs
+        # 0.14.32 memory IPCs invoked by shipped dist must all be present in dist AND lib.rs
         lib_rs = LIB_RS.read_text(encoding="utf-8")
         m = re.search(r"tauri::generate_handler!\[(.*?)\]", lib_rs, re.S)
         self.assertIsNotNone(m)

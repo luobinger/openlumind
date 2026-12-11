@@ -4,6 +4,7 @@
 mod accessibility;
 mod preview_bridge;
 mod permissions;
+mod platform_b1;
 mod archive;
 mod repos;
 mod stream_draft;
@@ -945,11 +946,27 @@ pub fn run() {
             // 0.14.31 client parity: Login Vault
             login_vault::login_vault_status,
             login_vault::login_vault_set_totp,
+            login_vault::login_vault_list,
+            login_vault::login_vault_forget,
             login_vault::login_mailbox_status,
             login_vault::login_mailbox_set,
+            login_vault::login_mailbox_forget,
             login_vault::login_fill_app,
             login_vault::login_fill_browser,
             login_vault::login_fill_code_browser,
+            // 0.14.32 client parity: Tier-1 startup, language, workspace & setup bundle
+            files::ensure_and_register_workspace_root,
+            platform_b1::ui_geo_country,
+            platform_b1::ui_language_read,
+            platform_b1::ui_language_save,
+            platform_b1::disk_free,
+            platform_b1::crash_log_since,
+            platform_b1::self_integrity_status,
+            platform_b1::codebase_health_scan,
+            platform_b1::setup_bundle_export,
+            platform_b1::setup_bundle_import,
+            platform_b1::office_addin_status,
+            platform_b1::prepare_update_install,
             // 0.14.31 client parity: Browser Bridge
             browser_parity::browser_set_blocked_sites,
             browser_parity::browser_permissions,

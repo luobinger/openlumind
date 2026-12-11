@@ -1,25 +1,13 @@
 #!/usr/bin/env python3
-"""Audit the 0.14.31 client's `/api/*` surface against the local gateway routes.
+"""Audit the 0.14.32 client's `/api/*` surface against the local gateway routes.
 
 Why this exists: the "shape masked by the catch-all" bug class (H-0025, H-0034,
 H-0036) is exactly "the client calls an endpoint, it falls through to the generic
 `{ok:true,local:true}` handler, and a field mismatch stays invisible". This tool
-enumerates the endpoints the *bundle* mentions, guesses the call base from the
-helper that precedes each literal (`ll`/`gw`/`RH` reach the local gateway; other
-helpers reach external hosts such as skills.sh or the upstream), and diffs the
-local ones against the gateway's explicit routes.
-
-Two important caveats, on purpose:
-
-* Static literals include definition sites and template fragments (`/api/keys/`,
-  `/api/integrations/`), and endpoints can also be built from variables, so this
-  scan both over- and under-reports. It is a *lead generator*, not the final
-  word. The authoritative set is the captured runtime traffic, enforced by
-  `recon/localapi2`.
-* A local endpoint does NOT automatically need a handler. Optional cloud
-  features (ads, remote-help remote-control, marketplace relays, data-policy
-  tiers) may legitimately fall through to the catch-all *if the client degrades
-  gracefully* — that is what ALLOWLIST records, each entry with a reason.
+enumerates the endpoints the *bundle* mentions (both plaintext literals and
+obfuscator string-table entries adjacent to local gateway helpers), diffs them
+against the gateway's explicit routes, and requires every remaining local call
+to have an explicit graceful-degradation reason in `ALLOWLIST`.
 
 Usage
   python3 scripts/audit_client_endpoints.py            # human report
@@ -31,7 +19,6 @@ Exit: 0 ok, 1 strict gap, 2 bundle/route source not found.
 from __future__ import annotations
 
 import argparse
-import glob
 import json
 import os
 import re
@@ -39,38 +26,58 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+import decode_client_strings as DCS  # noqa: E402
 
-# Local-helper names (verified: /api/usage is an explicit gateway route and is
-# called via RH(), which pins RH as a local-gateway fetch; ll()/'gw' are the
-# tauri gateway invoke). Anything else is treated as external / unknown.
-LOCAL_HELPERS = ("ll(", "['gw'](", ".gw(", "gw(", "RH(", "_0x29850c(")
+# Local-helper names / call prefixes verified against 0.14.32 main.deobf.js:
+# - `uu(`: device / remote-help local gateway fetch
+# - `IH(`: auth / profile / usage / skills / deep-link gateway fetch
+# - `['gw'](` / `.gw(` / `gw(` / `ll(` / `RH(`: tauri/gateway bridge calls
+# - `_0x1447a4(_0x247d61()+`: BYO/gateway helper for price-table/relays/me
+LOCAL_HELPERS = (
+    "ll(",
+    "['gw'](",
+    ".gw(",
+    "gw(",
+    "RH(",
+    "uu(",
+    "IH(",
+    "_0x1447a4(_0x247d61()+",
+)
 
 # Local endpoints that are allowed to fall through to the catch-all, each with
 # the reason it is safe. Removing an entry here or a route from the gateway will
 # make --strict fail, so this doubles as the "deck of known tolerated fallbacks".
 ALLOWLIST = {
+    "/api/auth/": "cloud web auth action prefix; only triggered on interactive login submit and throws clean error",
+    "/api/byo/price-table": "BYO price table; wrapped in try/catch and falls back to null when absent",
+    "/api/byo/relay-stats": "BYO relay stats; .then(ok?json:null).catch(()=>null) degrades cleanly",
+    "/api/byo/requests": "BYO relay request log; .then(ok?json:null).catch(()=>null) degrades cleanly",
+    "/api/desktop/deep-link": "cloud deep-link handshake; wrapped in try/catch, local app uses native deep links",
+    "/api/devices/": "cloud device management template (/api/devices/{id}); interactive device action only",
     "/api/devices/call": "remote-control op; only sent when card.level/control != 'off' (local always off)",
     "/api/devices/poll": "remote-control long-poll; same gate as devices/call, dead locally",
+    "/api/devices/result": "remote-control result post; only sent in response to a devices/poll command",
+    "/api/devices/wait": "remote-control waiter; only sent while remote-control session is active",
     "/api/help/call": "drive a 'help' (remote) device; no grants locally so never reached",
-    "/api/help/claim": "claim a help grant; no grants locally so never reached",
-    "/api/ide/ads": "cloud ad slot; client normalizes via F6e() and shows no ad on empty/generic json",
+    "/api/help/cancel": "cancel remote-help offer; wrapped in try/catch and resets local offer state",
+    "/api/help/claim": "claim a help grant; explicit user action, safe offline error",
+    "/api/help/end": "end remote-help session; wrapped in try/catch and clears local grant state",
+    "/api/help/offer": "create remote-help code; only reads resp.code on user trigger",
+    "/api/help/wait": "remote-help long-poll waiter; only reached with active grant",
+    "/api/ide/ads": "cloud ad slot; client normalizes response and shows no ad on empty/generic json",
     "/api/ide/ads/impression": "ad impression beacon; accept-and-drop is the honest local answer",
-    "/api/integrations/": "provider repo list (cloud git integration); null/[] both handled (isArray? fallback)",
+    "/api/integrations/": "provider repo list (cloud git integration); null/[] both handled (isArray fallback)",
+    "/api/me/price-mode": "cloud subscription price-mode endpoint; explicit toggle only",
+    "/api/me/work-profile": "cloud privacy/data-tier profile PUT; explicit toggle only",
     "/api/open/relays": "marketplace relay catalog (cloud); fetchRelays degrades to empty on failure",
     "/api/public/data-tiers": "data-policy tiers; consumer bails when resp.uses is not an array (graceful)",
-    "/api/byo/price-table": "BYO price table; consumer bails when resp.models is not an array; prices are cloud-derived",
 }
 
 
 def find_bundle():
-    dist_env = os.environ.get("OPENLUMIND_DIST")
-    dist_dir = dist_env if dist_env else os.path.join(REPO, "product", "app", "dist")
-    hits = glob.glob(os.path.join(dist_dir, "assets", "main-*.js"))
-    for h in sorted(hits, key=os.path.getsize, reverse=True):
-        head = open(h, encoding="utf-8", errors="ignore").read(200_000)
-        if "_0x5de526=_0x190a" in head:
-            return h
-    return max(hits, key=os.path.getsize) if hits else None
+    return DCS.find_bundle(None)
 
 
 def _route_paths():
@@ -107,7 +114,7 @@ def _handled(v: str, routes: set[str]) -> str | None:
         if r.startswith("/api/{") or r.startswith("/{"):
             continue
         base = r.split("{")[0]
-        if p == r or p == r.rstrip("/") or (base.endswith("/") and p.startswith(base)):
+        if p == r or p == r.rstrip("/") or (base.endswith("/") and (p.startswith(base) or (p + "/") == base)):
             return r
     return None
 
@@ -122,12 +129,35 @@ def audit() -> dict:
         return {"error": "no gateway routes found"}
 
     lits: dict[str, set[str]] = {}
-    for m in re.finditer(r"['\"](/api/[^'\"`]*?)['\"`]", src):
+    for m in re.finditer(r"['\"`](/api/[^'\"`]*?)['\"`]", src):
         v = m.group(1)
         if "\\x" in v:
             continue
         pre = src[max(0, m.start() - 45):m.start()]
         lits.setdefault(v, set()).add(_classify_base(pre))
+
+    # In 0.14.32 many `/api/*` strings live in the obfuscator table. Decode the
+    # unique token calls that sit immediately after a recognized local helper.
+    parts = DCS._extract(src)
+    if parts:
+        tok_candidates: list[int] = []
+        seen_tok: set[int] = set()
+        tok_positions: list[str] = []
+        for m in DCS.TOKEN_CALL.finditer(src):
+            pre = src[max(0, m.start() - 45):m.start()]
+            if _classify_base(pre) != "local":
+                continue
+            idx = int(m.group(2), 16)
+            tok_positions.append("0x" + m.group(2)[2:].lower())
+            if idx not in seen_tok:
+                seen_tok.add(idx)
+                tok_candidates.append(idx)
+        if tok_candidates:
+            decoded = DCS._decode_indices(*parts, tok_candidates)
+            for key in tok_positions:
+                val = decoded.get(key)
+                if isinstance(val, str) and val.startswith("/api/"):
+                    lits.setdefault(val, set()).add("local")
 
     local, other, handled, gaps, allow_hit = [], [], [], [], []
     for v in sorted(lits):

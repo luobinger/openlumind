@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """为发布前端（main-*.js）接入 OpenLumind 声明式 workflow 引擎。
 
-将 FJt 委托给 ol_workflow.js（共享 src/agent/workflow-engine.js 与 workflow-parser.js），
+将 L0t 委托给 ol_workflow.js（共享 src/agent/workflow-engine.js 与 workflow-parser.js），
 支持声明式 JSON / YAML 多阶段编排（delegate / parallel / run / check / report），
 遇到 `export const meta = ...` 原生 JS 工作流脚本时回落到 `__olNativeWorkflow`。
 
@@ -16,8 +16,8 @@ import os
 from pathlib import Path
 
 IMPORT = "import { runOpenLumindWorkflow as __olRunWorkflow } from './ol_workflow.js';\n"
-ANCHOR = "async function FJt(_0x43fa2b){"
-PATCHED = "/*openlumind-workflow-v1*/async function FJt(_0x43fa2b){return __olRunWorkflow(_0x43fa2b,_0x488334,__olNativeWorkflow);}async function __olNativeWorkflow(_0x43fa2b){"
+ANCHOR = "async function L0t(_0x565f11){"
+PATCHED = "/*openlumind-workflow-v1*/async function L0t(_0x565f11){return __olRunWorkflow(_0x565f11,_0x471591,__olNativeWorkflow);}async function __olNativeWorkflow(_0x565f11){"
 
 
 TEST_FLOW_IMPORT = "import { runOpenLumindTestFlow as __olRunTestFlow } from './ol_test_flow.js';\n"
@@ -53,9 +53,9 @@ def verify_patched(source: str) -> None:
 
 def find_main_bundle(dist: Path) -> Path:
     assets = dist / "assets"
-    matches = [p for p in sorted(assets.glob("main-*.js")) if "FJt(_0x43fa2b)" in p.read_text(encoding="utf-8")]
+    matches = [p for p in sorted(assets.glob("main-*.js")) if "L0t(_0x565f11)" in p.read_text(encoding="utf-8")]
     if len(matches) != 1:
-        raise FileNotFoundError(f"expected 1 main-*.js with FJt in {assets}, found {len(matches)}")
+        raise FileNotFoundError(f"expected 1 main-*.js with L0t in {assets}, found {len(matches)}")
     return matches[0]
 
 

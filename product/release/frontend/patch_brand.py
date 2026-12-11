@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Rebrand the extracted 0.14.31 frontend assets (idempotent).
+"""Rebrand the extracted 0.14.32 frontend assets (idempotent).
 
 The window title comes from the bundle's i18n table (`titlebar.title`), not from
 `index.html`: `tauri.conf.json` says title "OpenLumind" with `hiddenTitle: true`,
@@ -9,7 +9,7 @@ overwrites the title with the official brand string. The bootstrap can rewrite
 
 So the brand has to go at the asset level, like `patch_mse_exempt.py`:
 
-    "Mr. Day One" -> "OpenLumind"   in dist/index.html + dist/assets/*.js
+    "Mr. Day One" / "Mr.\\x20Day\\x20One" -> "OpenLumind" in dist/*.html + dist/assets/*.{js,css}
 
 Run after any `unpack_final.py` refresh, before `tauri build`. Idempotent.
 """
@@ -21,15 +21,24 @@ import sys
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))  # product/
 DIST = os.environ.get("OPENLUMIND_DIST") or os.path.join(ROOT, "app", "dist")
 BRAND = "Mr. Day One"
+BRAND_ESCAPED = r"Mr.\x20Day\x20One"
 NEW = "OpenLumind"
 # Only display copy: the domain `mrday.one` is handled at runtime by the bootstrap
 # (official-domain rewrite), and binary/target names are out of scope here.
 # ol_bootstrap.js is generated from recon/frontend_extract/ol_bootstrap.js and is
 # guarded by node --check + the behavioural harness; never rewrite it here.
-TARGETS = sorted(glob.glob(os.path.join(DIST, "*.html"))) + [
-    p for p in sorted(glob.glob(os.path.join(DIST, "assets", "*.js")))
-    if not p.endswith("ol_bootstrap.js")
-]
+
+
+def targets_for(dist_dir: str = DIST) -> list[str]:
+    return (
+        sorted(glob.glob(os.path.join(dist_dir, "*.html")))
+        + [
+            p
+            for p in sorted(glob.glob(os.path.join(dist_dir, "assets", "*.js")))
+            if not p.endswith("ol_bootstrap.js")
+        ]
+        + sorted(glob.glob(os.path.join(dist_dir, "assets", "*.css")))
+    )
 
 
 def main(argv=None) -> int:
@@ -37,12 +46,12 @@ def main(argv=None) -> int:
     total_files = 0
     total_hits = 0
     leftovers = []
-    for path in TARGETS:
+    for path in targets_for(DIST):
         if not os.path.exists(path):
             continue
         with open(path, encoding="utf-8") as fh:
             s = fh.read()
-        hits = s.count(BRAND)
+        hits = s.count(BRAND) + s.count(BRAND_ESCAPED)
         if not hits:
             continue
         total_files += 1
@@ -51,7 +60,7 @@ def main(argv=None) -> int:
             leftovers.append((path, hits))
             continue
         with open(path, "w", encoding="utf-8") as fh:
-            fh.write(s.replace(BRAND, NEW))
+            fh.write(s.replace(BRAND, NEW).replace(BRAND_ESCAPED, NEW))
         print(f"patched {os.path.relpath(path, ROOT)}: {hits} occurrence(s)")
     if check_only:
         if leftovers:

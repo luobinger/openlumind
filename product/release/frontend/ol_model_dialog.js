@@ -41,6 +41,8 @@ export const modelDialogMarkup = `<div class="cm-card is-form" role="dialog" ari
           <p class="cm-sec__d">这家的地址和密钥。分组名称就是模型菜单里这一组的名字。</p>
           <!-- 从「官方订阅」页点「接入」进来时：这一家是哪个官方订阅、怎么拿 key（paintOfficialNote 画，其余时候藏着）。 -->
           <div class="cm-official-note" hidden></div>
+          <!-- 桌面端检测到尚未保存的本机模型服务（Ollama / LM Studio 等）时，提供一键导入横幅；没开服务时整块隐藏零占位。 -->
+          <div class="cm-local-detect" hidden></div>
           <div class="cm-box">
         <div class="cm-field">
           <label for="cmInGroup">模型分组名称</label>
@@ -65,6 +67,7 @@ export const modelDialogMarkup = `<div class="cm-card is-form" role="dialog" ari
         <div class="cm-field">
           <label for="cmInBase">对接地址</label>
           <span class="cm-input-wrap"><input class="cm-in-base" id="cmInBase" type="text" inputmode="url" placeholder="https://api.example.com/v1" maxlength="300" autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" aria-describedby="cmErrBase" data-err="cmErrBase"></span>
+          <div class="cm-local-presets" hidden></div>
           <p class="cm-field__err" id="cmErrBase"></p>
         </div>
         <div class="cm-field cm-field--key">
@@ -87,7 +90,7 @@ export const modelDialogMarkup = `<div class="cm-card is-form" role="dialog" ari
           <span class="cm-field__label" id="cmViaLabel">连接方式</span>
           <div class="cm-choices cm-choices--rows" role="radiogroup" aria-labelledby="cmViaLabel" aria-describedby="cmHintVia">
             <label class="cm-choice"><input class="cm-in-via" type="radio" name="cmVia" value="gateway" checked><span class="cm-choice__card"><span class="cm-choice__mk"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/><path d="M6 6h.01"/><path d="M6 18h.01"/></svg></span><span class="cm-choice__t">经服务器转发</span><span class="cm-choice__d">我们的服务器替你连，拉取、测试和聊天都从服务器发出</span><span class="cm-choice__ck" aria-hidden="true"><svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span></span></label>
-            <label class="cm-choice"><input class="cm-in-via" type="radio" name="cmVia" value="local"><span class="cm-choice__card"><span class="cm-choice__mk"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 16V7a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9m16 0H4m16 0 1.28 2.55a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45L4 16"/></svg></span><span class="cm-choice__t">从这台电脑连接</span><span class="cm-choice__d">这台电脑直接连，可以走代理；没登录时只有简化提示词</span><span class="cm-choice__ck" aria-hidden="true"><svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span></span></label>
+            <label class="cm-choice"><input class="cm-in-via" type="radio" name="cmVia" value="local"><span class="cm-choice__card"><span class="cm-choice__mk"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 16V7a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9m16 0H4m16 0 1.28 2.55a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45L4 16"/></svg></span><span class="cm-choice__t">从这台电脑连接</span><span class="cm-choice__d">这台电脑直接连，可以走代理</span><span class="cm-choice__ck" aria-hidden="true"><svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span></span></label>
           </div>
           <p class="cm-field__hint" id="cmHintVia" hidden></p>
         </div>

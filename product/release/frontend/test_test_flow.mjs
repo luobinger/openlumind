@@ -251,12 +251,12 @@ test("dist 阶段 1–4：同一套用例在 prepared dist 上全流程走通", 
     assert.equal(nativeCalled, 1);
     assert.equal(driverRes.content, "delegated-native");
 
-    // 验证主 bundle 中提取出的 XYt 包装壳确实调用 __olRunTestFlow
+    // 验证主 bundle 中提取出的 X2t 包装壳确实调用 __olRunTestFlow
     const mainCandidates = (await fsp.readdir(ASSETS)).filter((f) => /^main-.*\.js$/.test(f));
     const mainBundle = mainCandidates
       .map((f) => readFileSync(join(ASSETS, f), "utf8"))
-      .find((txt) => txt.includes("XYt(")) || "";
-    assert.match(mainBundle, /\/\*openlumind-testflow-v1\*\/async function XYt\(_0x276e6c\)\{return __olRunTestFlow\(_0x276e6c,_0x488334,__olNativeTestFlow\);\}/);
+      .find((txt) => txt.includes("X2t(")) || "";
+    assert.match(mainBundle, /\/\*openlumind-testflow-v1\*\/async function X2t\(_0x5683f8\)\{return __olRunTestFlow\(_0x5683f8,_0x471591,__olNativeTestFlow\);\}/);
   } finally {
     rmSync(base, { recursive: true, force: true });
   }

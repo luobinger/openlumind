@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""为发布前端（main-DJf8tMan.js）接入 REA 两条最小 MCP 钩子：
+"""为发布前端（main-CGE5mEQB.js）接入 REA 最小 MCP 钩子：
 1. annotation-gated 按 ToolAnnotations 分级审批（仅接管 __michael.approve === 'annotation-gated'）；
-2. discover_tools 同轮即时重发现（绕过 10s 冷却地板 Uqn，避免 hot-cold 同轮调用新工具撞 -32602）。
+2. discover_tools 同轮即时重发现（绕过 10s 冷却地板 d3n，避免 hot-cold 同轮调用新工具撞 -32602）。
 
 所有锚点均精确唯一匹配固定快照，基线变化或锚点漂移时立刻报错拒绝打包。
 
@@ -17,84 +17,84 @@ import sys
 from pathlib import Path
 
 ANCHOR_APPROVE = (
-    "'autoApprove':_0xdd0ba4,'root':_0x1da7f3,"
-    "'descBody':u0n(_0x4d4456['description']||_0x4d4456[_0x2fd782(0x2da1)]),"
-    "'readOnlyBy':_0x4d4456[_0x2fd782(0x26bf)]?.['readOnlyHint']==="
+    "'autoApprove':_0xc4e61b,'root':_0x338ce7,"
+    "'descBody':Atr(_0x1fd39d[_0x1bba01(0x78d8)]||_0x1fd39d[_0x1bba01(0x79c1)]),"
+    "'readOnlyBy':_0x1fd39d[_0x1bba01(0x158e)]?.['readOnlyHint']==="
 )
 PATCHED_APPROVE = (
     "'autoApprove':(window.__OL_REA_MODULE__"
-    "?window.__OL_REA_MODULE__.computeToolAutoApprove(_0x9aa8b1,_0x4d4456,_0xdd0ba4)"
-    ":_0xdd0ba4),'root':_0x1da7f3,"
-    "'descBody':u0n(_0x4d4456['description']||_0x4d4456[_0x2fd782(0x2da1)]),"
-    "'readOnlyBy':_0x4d4456[_0x2fd782(0x26bf)]?.['readOnlyHint']==="
+    "?window.__OL_REA_MODULE__.computeToolAutoApprove(_0x252661,_0x1fd39d,_0xc4e61b)"
+    ":_0xc4e61b),'root':_0x338ce7,"
+    "'descBody':Atr(_0x1fd39d[_0x1bba01(0x78d8)]||_0x1fd39d[_0x1bba01(0x79c1)]),"
+    "'readOnlyBy':_0x1fd39d[_0x1bba01(0x158e)]?.['readOnlyHint']==="
 )
 
 ANCHOR_KQN = (
-    "async function Kqn(_0x2fe737,_0x49b507,_0x68c031){"
-    "const _0x473a6a=_0x5de526;"
-    "let _0x5bd276=Gqn(_0x49b507+'\\x00'+_0x2fe737);"
-    "if(_0x5bd276[_0x473a6a(0x71aa)]||!_0x5bd276[_0x473a6a(0x73e3)]"
-    "&&Date[_0x473a6a(0x402c)]()-_0x5bd276['at']<Uqn)"
+    "async function m3n(_0x4d9910,_0x4d737b,_0x47ac69){"
+    "const _0x3a057f=_0x19bce0;"
+    "let _0x468012=p3n(_0x4d737b+'\\x00'+_0x4d9910);"
+    "if(_0x468012[_0x3a057f(0x8411)]||!_0x468012[_0x3a057f(0x88c)]"
+    "&&Date[_0x3a057f(0x10b0)]()-_0x468012['at']<d3n)"
 )
 PATCHED_KQN = (
-    "async function Kqn(_0x2fe737,_0x49b507,_0x68c031,__olReaOpts){"
-    "const _0x473a6a=_0x5de526;"
-    "let _0x5bd276=Gqn(_0x49b507+'\\x00'+_0x2fe737);"
-    "if(_0x5bd276[_0x473a6a(0x71aa)]||!(__olReaOpts&&__olReaOpts.bypassFloor)"
-    "&&!_0x5bd276[_0x473a6a(0x73e3)]&&Date[_0x473a6a(0x402c)]()-_0x5bd276['at']<Uqn)"
+    "async function m3n(_0x4d9910,_0x4d737b,_0x47ac69,__olReaOpts){"
+    "const _0x3a057f=_0x19bce0;"
+    "let _0x468012=p3n(_0x4d737b+'\\x00'+_0x4d9910);"
+    "if(_0x468012[_0x3a057f(0x8411)]||!(__olReaOpts&&__olReaOpts.bypassFloor)"
+    "&&!_0x468012[_0x3a057f(0x88c)]&&Date[_0x3a057f(0x10b0)]()-_0x468012['at']<d3n)"
 )
 
 ANCHOR_DISCOVER = (
-    "let _0xd6017d=_0x450629(_0x41fae2),"
-    "_0x1af441=!!(_0x41fae2&&typeof _0x41fae2==_0x67d4ee(0x8660)"
-    "&&(_0x41fae2[_0x67d4ee(0x259c)]===!(0x2096+0x944+-0x29da)"
-    "||_0x41fae2['is_error']===!(-0x1d2*-0x13+0x1c27+0x1*-0x3ebd))),_0x4268dc=["
+    "let _0x1917b3=_0x45a781(_0x157fdd),"
+    "_0x20313b=!!(_0x157fdd&&typeof _0x157fdd==_0x51b83e(0x6371)"
+    "&&(_0x157fdd[_0x51b83e(0x3b11)]===!(-0x851+-0x6*0x3c7+-0x7*-0x46d)"
+    "||_0x157fdd['is_error']===!(-0x10e1+0x164*-0x7+0x3*0x8df))),_0x3f5d6a=["
 )
 DISCOVER_HOOK_PREFIX = (
     "/*ol-rea-discover-sync*/"
-    "if(_0x5df7fb&&_0x5df7fb['tool']==='discover_tools'"
-    "&&!(_0x41fae2&&(_0x41fae2['isError']===true||_0x41fae2['is_error']===true))){"
-    "try{await Kqn(_0x5df7fb['server'],_0x5df7fb['mcpRoot']||'',null,{bypassFloor:true});}catch{}}"
+    "if(_0x17e9d1&&_0x17e9d1['tool']==='discover_tools'"
+    "&&!(_0x157fdd&&(_0x157fdd['isError']===true||_0x157fdd['is_error']===true))){"
+    "try{await m3n(_0x17e9d1['server'],_0x17e9d1['mcpRoot']||'',null,{bypassFloor:true});}catch{}}"
 )
 PATCHED_DISCOVER = DISCOVER_HOOK_PREFIX + ANCHOR_DISCOVER
 
 ANCHOR_FORCE_ASK = (
-    "let _0x37939b=_0x583d62[_0x41a47a(0x5e3c)]===_0x41a47a(0x22c9)"
-    "||_0x54e9c8===_0x41a47a(0x2f15)&&(BUn(_0x583d62)||_0x2a7985||_0x2e504d==='ask')"
-    "||_0x3dc3ae||_0x56562d==='ask',"
+    "let _0x59e311=_0x51f828[_0x577a8(0x5d60)]===_0x577a8(0x26ad)"
+    "||_0x26704c==='approve'&&(m1n(_0x51f828)||_0x1bbbf0||_0x252d06===_0x577a8(0x26ad))"
+    "||_0xa691ed||_0x3ed023===_0x577a8(0x26ad),"
 )
-# OpenLumind 默认全局权限模式为 auto（_0x54e9c8 !== 'approve'），仅把 mcpAutoApprove 置 false
+# OpenLumind 默认全局权限模式为 auto（_0x26704c !== 'approve'），仅把 mcpAutoApprove 置 false
 # 只会跳过提前放行，最终仍会因 mode!=='approve' 被放行。这里对 rea 非自动放行工具强制置 mustAsk=true，
 # 使 REA 卡片的「高风险操作每次确认」在默认 auto 模式下依然生效；静态分析工具在前一步因 mcpAutoApprove=true 已放行。
 PATCHED_FORCE_ASK = (
-    "let _0x37939b=_0x583d62[_0x41a47a(0x5e3c)]===_0x41a47a(0x22c9)"
-    "||_0x54e9c8===_0x41a47a(0x2f15)&&(BUn(_0x583d62)||_0x2a7985||_0x2e504d==='ask')"
-    "||_0x3dc3ae||_0x56562d==='ask'"
-    "||!!(_0x583d62&&_0x583d62['type']==='mcp'&&_0x583d62['server']==='rea'&&!_0x583d62['mcpAutoApprove']),"
+    "let _0x59e311=_0x51f828[_0x577a8(0x5d60)]===_0x577a8(0x26ad)"
+    "||_0x26704c==='approve'&&(m1n(_0x51f828)||_0x1bbbf0||_0x252d06===_0x577a8(0x26ad))"
+    "||_0xa691ed||_0x3ed023===_0x577a8(0x26ad)"
+    "||!!(_0x51f828&&_0x51f828['type']==='mcp'&&_0x51f828['server']==='rea'&&!_0x51f828['mcpAutoApprove']),"
 )
 
 ANCHOR_RUN_SYNC = (
-    "let _0x2a58de=await e3({'config':_0x2e5733,'messages':_0x2b3698,'toolSchemas':_0xa3afe6,"
+    "let _0x1ca2f4=await G4({'config':_0x1fa70f,'messages':_0x2e9480,'toolSchemas':_0x57d473,"
 )
-# Kqn 就地重发现只更新了全局 X0(_mcpToolCache) 与 Z0(_mcpToolMap)，而当前 Agent 轮次
-# 的 run.mcpToolMap / run._toolRegistry / toolSchemas(_0xa3afe6) 是开局拍的快照。
+# m3n 就地重发现只更新了全局 L0(_mcpToolCache) 与 R0(_mcpToolMap)，而当前 Agent 轮次
+# 的 run.mcpToolMap / run._toolRegistry / toolSchemas(_0x57d473) 是开局拍的快照。
 # 若不把新解锁的 mcp__rea__* 工具在下一跳 LLM 调用前同步进当前 run 与工具窗口，
 # 模型只能从文本里盲猜名字（如少打下划线猜成 mcp_rea_inspect_artifact），进而报「未知工具」。
 RUN_SYNC_PREFIX = (
     "/*ol-rea-sync-run-tools*/"
-    "try{if(Array.isArray(X0)&&Z0 instanceof Map&&_0x45cf23&&Array.isArray(_0xa3afe6)){"
-    "let __olLoaded=new Set(_0xa3afe6.map(__s=>String(__s&&__s.function&&__s.function.name||'')).filter(Boolean));"
+    "try{if(Array.isArray(L0)&&R0 instanceof Map&&_0xbfa675&&Array.isArray(_0x57d473)){"
+    "let __olLoaded=new Set(_0x57d473.map(__s=>String(__s&&__s.function&&__s.function.name||'')).filter(Boolean));"
     "let __olAdds=[];"
-    "for(let __olS of X0){"
+    "for(let __olS of L0){"
     "let __olN=String(__olS&&__olS.function&&__olS.function.name||'');"
     "if(!__olN.startsWith('mcp__rea__'))continue;"
-    "if(!(_0x45cf23['mcpToolMap'] instanceof Map))_0x45cf23['mcpToolMap']=new Map();"
-    "if(Z0.has(__olN))_0x45cf23['mcpToolMap'].set(__olN,Z0.get(__olN));"
-    "if(_0x45cf23['_toolRegistry'] instanceof Map)_0x45cf23['_toolRegistry'].set(__olN,__olS);"
-    "if(Array.isArray(_0x45cf23['mcpToolCache'])&&!_0x45cf23['mcpToolCache'].some(__x=>__x&&__x.function&&__x.function.name===__olN))_0x45cf23['mcpToolCache'].push(__olS);"
+    "if(!(_0xbfa675['mcpToolMap'] instanceof Map))_0xbfa675['mcpToolMap']=new Map();"
+    "if(R0.has(__olN))_0xbfa675['mcpToolMap'].set(__olN,R0.get(__olN));"
+    "if(_0xbfa675['_toolRegistry'] instanceof Map)_0xbfa675['_toolRegistry'].set(__olN,__olS);"
+    "if(Array.isArray(_0xbfa675['mcpToolCache'])&&!_0xbfa675['mcpToolCache'].some(__x=>__x&&__x.function&&__x.function.name===__olN))_0xbfa675['mcpToolCache'].push(__olS);"
     "if(!__olLoaded.has(__olN)){__olAdds.push(__olS);__olLoaded.add(__olN);}"
     "}"
-    "if(__olAdds.length)UE(_0xa3afe6,__olAdds,_0x45cf23['_toolCoreNames']);"
+    "if(__olAdds.length)ZT(_0x57d473,__olAdds,_0xbfa675['_toolCoreNames']);"
     "}}catch{}"
 )
 PATCHED_RUN_SYNC = RUN_SYNC_PREFIX + ANCHOR_RUN_SYNC

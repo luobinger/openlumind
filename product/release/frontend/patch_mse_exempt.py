@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Patch extracted 0.14.31 bundle: keep local assembly/model discovery plaintext.
+"""Patch extracted 0.14.32 bundle: keep local assembly/model discovery plaintext.
 
 Run after unpack_final.py, before tauri build. Idempotent.
 Supports `--check` for single-source verification in prepare_dist.sh.
@@ -10,8 +10,8 @@ import sys
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 DIST = os.environ.get("OPENLUMIND_DIST") or os.path.join(ROOT, "app", "dist")
-OLD = 'function De(e){return e.startsWith(`/api/crypto/`)}'
-NEW = ('function De(e){return e.startsWith(`/api/crypto/`)||e===`/api/ide/assemble`'
+OLD = 'function Te(e){return e.startsWith(`/api/crypto/`)}'
+NEW = ('function Te(e){return e.startsWith(`/api/crypto/`)||e===`/api/ide/assemble`'
        '||e===`/v1/models`||e===`/api/models`||e===`/api/me`}')
 
 
@@ -24,7 +24,7 @@ def find_i18n_chunk(dist_dir: str = DIST) -> str:
             matches.append(path)
     if len(matches) != 1:
         raise FileNotFoundError(
-            f"expected 1 i18n chunk containing De() in {dist_dir}/assets, found {len(matches)}: {matches}"
+            f"expected 1 i18n chunk containing Te() in {dist_dir}/assets, found {len(matches)}: {matches}"
         )
     return matches[0]
 
@@ -44,7 +44,7 @@ def main(argv=None):
         print(f"ERROR: {os.path.basename(path)} lacks the MSE exemption patch", file=sys.stderr)
         return 1
     if OLD not in s:
-        print("ERROR: De function not found", file=sys.stderr)
+        print("ERROR: Te function not found", file=sys.stderr)
         return 1
     open(path, "w", encoding="utf-8").write(s.replace(OLD, NEW))
     print("patched", path)
