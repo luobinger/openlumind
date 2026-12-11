@@ -12,14 +12,15 @@
   "latest_session_title": "P0 · OpenAI 兼容模型 Responses-first 修复与覆盖安装",
   "source_branch": "dev",
   "source_base_commit": "24970ca824931a9fab9b64c99073592b436157a6",
-  "source_delivery": "fast-forward merged into dev and installed locally; not pushed",
+  "source_delivery": "fast-forward merged into dev and installed locally; delivery decision 2026-12-11: push dev and create a release snapshot on origin/main aligned to the dev tree",
   "source_vs_installed": "源码与已装包对齐：dev 24970ca（P0 OpenAI 兼容 Responses-first 修复）已构建覆盖安装；真机 /health ok、managed:true、runtime_protocol:1、88 tools、2046 knowledge_chunks；带 token 冒烟 /v1/responses 与 /v1/chat/completions 均 200，测试调用占位符与流式 Responses 通过，anthropic 协议错位仍 400",
   "p0_openai_responses_fix": {
     "verified_at": "2026-12-11",
-    "status": "fixed; fast-forward merged into dev; rebuilt and installed; live token smoke passed; not pushed",
+    "status": "fixed; fast-forward merged into dev; rebuilt and installed; live token smoke passed; delivery to main per user decision",
     "installed_sha256": "3957bec0280d69e6ba94ffb4292fffe1363e3f901abf7a9f4c91a1bfc20f18b3",
     "rollback_backup": "OpenLumind.app.bak-20261211-221247",
     "previous_installed_sha256": "2b4e59e4740e46d8386bcc279ca8a2cd6ae68969fa3279086dbbbb2d2a829f0f",
+    "delivery_decision": "2026-12-11 user chose to merge into main: push dev and create one release snapshot on origin/main whose tree equals the dev tree",
     "root_cause": "0.14.32 前端把 protocol=openai 的聊天与测试调用先发到网关 POST /v1/responses；网关该路由只允许 xai_responses，openai 模型第一跳即 400「请求协议与模型配置不一致」，而 400 不触发客户端回退 /v1/chat/completions",
     "fix_files": [
       "product/local_brain_gateway/gateway.py",

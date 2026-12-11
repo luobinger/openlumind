@@ -1,6 +1,6 @@
 # P0 · OpenAI 兼容模型 Responses-first 修复与覆盖安装
 
-日期：2026-12-11。用户真窗口实测已装 `2b4e59e4…` 发现所有 OpenAI 兼容自定义模型（聊天 + 测试调用）全部不可用，聊天报 `400 Bad Request: 请求协议与模型配置不一致，请检查模型协议设置`，测试调用 3/3 失败。本轮在隔离 worktree 修复并在主仓库 `dev` 快进合入、覆盖安装与真机冒烟。未 push、未改动 `main`。
+日期：2026-12-11。用户真窗口实测已装 `2b4e59e4…` 发现所有 OpenAI 兼容自定义模型（聊天 + 测试调用）全部不可用，聊天报 `400 Bad Request: 请求协议与模型配置不一致，请检查模型协议设置`，测试调用 3/3 失败。本轮在隔离 worktree 修复并在主仓库 `dev` 快进合入、覆盖安装与真机冒烟；交付决定（2026-12-11，用户）：推送 `dev` 并生成对齐本提交的 `main` 发布快照。
 
 已装应用由 `2b4e59e4740e46d8386bcc279ca8a2cd6ae68969fa3279086dbbbb2d2a829f0f` 更新为 `3957bec0280d69e6ba94ffb4292fffe1363e3f901abf7a9f4c91a1bfc20f18b3`（`3957bec0…`）；源码与已装包对齐。
 
@@ -80,6 +80,6 @@ if wire != expected:
 
 ## 边界与未验证
 
-- 未 push，未改动 `main`；未触碰用户本地保留目录（`reverse-engineering/`、`.zcode-site.json`、`website/tutorial/*`）。
+- 交付决定（2026-12-11，用户）：合入 `main`，推送 `dev` 并生成对齐本提交的 `main` 发布快照；未触碰用户本地保留目录（`reverse-engineering/`、`.zcode-site.json`、`website/tutorial/*`）。
 - 真机冒烟使用本机 `workbuddy` 上游（`127.0.0.1:3425`），未对其他公网中转站逐一实测；其 Responses 不支持形态由单测的 404 与 400/422 用例覆盖。
 - 未做真实 WKWebView 手工聊天截图；协议链路以网关 HTTP 冒烟与前端包装层单测为准。
