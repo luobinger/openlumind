@@ -217,6 +217,24 @@ def test_streaming_chat_falls_back_on_unsupported_400():
     ok('"content":"ok"' in response.text, "回退后的 chat 流原样到达客户端")
 
 
+def test_openai_protocol_responses_stream_is_relayed():
+    reset_registry(model_entry("wb-openai", "wb-openai", "openai", "http://127.0.0.1:3425/v1"))
+    upstream = Upstream()
+    upstream.queue(
+        200,
+        content=(
+            b'data: {"type":"response.output_text.delta","delta":"ok"}\n\n'
+            b'data: {"type":"response.completed","response":{"status":"completed"}}\n\n'
+        ),
+        content_type="text/event-stream",
+    )
+    with fake_upstream(upstream):
+        response = run(post("/v1/responses", {"model": "wb-openai", "input": "hi", "stream": True}))
+    ok(response.status_code == 200, f"openai 流式 /v1/responses 放行（实得 {response.status_code}: {response.text[:160]}）")
+    ok("response.output_text.delta" in response.text, "上游 SSE 原样到达客户端")
+    ok(upstream.paths() == ["/v1/responses"], f"流式上游路径正确（实得 {upstream.paths()}）")
+
+
 def test_xai_responses_protocol_still_works():
     reset_registry(model_entry("grok", "grok", "xai_responses", "http://127.0.0.1:3425/v1"))
     upstream = Upstream()
