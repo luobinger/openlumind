@@ -12,11 +12,11 @@
   "latest_session_title": "P0 · OpenAI 兼容模型 Responses-first 修复与覆盖安装",
   "source_branch": "dev",
   "source_base_commit": "24970ca824931a9fab9b64c99073592b436157a6",
-  "source_delivery": "fast-forward merged into dev and installed locally; delivery decision 2026-12-11: push dev and create a release snapshot on origin/main aligned to the dev tree",
+  "source_delivery": "fast-forward merged into dev and installed locally; delivered 2026-12-11: dev pushed to origin/dev at 74c7d2c and origin/main release snapshot 91900ee aligned to the same tree",
   "source_vs_installed": "源码与已装包对齐：dev 24970ca（P0 OpenAI 兼容 Responses-first 修复）已构建覆盖安装；真机 /health ok、managed:true、runtime_protocol:1、88 tools、2046 knowledge_chunks；带 token 冒烟 /v1/responses 与 /v1/chat/completions 均 200，测试调用占位符与流式 Responses 通过，anthropic 协议错位仍 400",
   "p0_openai_responses_fix": {
     "verified_at": "2026-12-11",
-    "status": "fixed; fast-forward merged into dev; rebuilt and installed; live token smoke passed; delivery to main per user decision",
+    "status": "fixed; fast-forward merged and pushed to origin/dev; rebuilt and installed; live token smoke passed; origin/main release snapshot 91900ee aligned to the dev tree",
     "installed_sha256": "3957bec0280d69e6ba94ffb4292fffe1363e3f901abf7a9f4c91a1bfc20f18b3",
     "rollback_backup": "OpenLumind.app.bak-20261211-221247",
     "previous_installed_sha256": "2b4e59e4740e46d8386bcc279ca8a2cd6ae68969fa3279086dbbbb2d2a829f0f",
@@ -86,7 +86,8 @@
   },
   "wave3_integration": {
     "verified_at": "2026-12-11",
-    "status": "Final; three tracks cherry-picked in order; shared wiring integrated; six gates rerun and passed; local commit only",
+    "status": "Final; three tracks cherry-picked in order; shared wiring integrated; six gates passed; fast-forward merged into dev d556087 and covered-installed as 2b4e59e4…; superseded by the P0 install 3957bec0…; dev/main aligned",
+    "final_session_log": "design/status/session_log_2026-12-11_路线B2_Wave3三轨合入_Final.md",
     "gates_passed": 6,
     "gates_failed": 0,
     "base_commit": "1088a64eba31948da408f520448fe91869869491",
@@ -120,7 +121,8 @@
   },
   "wave2_integration": {
     "verified_at": "2026-12-11",
-    "status": "Final; predecessor six integration gates and takeover documentation reverification passed; local commit only",
+    "status": "Final; predecessor six integration gates and takeover documentation reverification passed; merged into dev 1088a64; final log archived",
+    "final_session_log": "design/archive/sessions/session_log_2026-12-11_路线B2_Wave2双轨合入_Final.md",
     "gates_passed": 6,
     "gates_failed": 0,
     "merge_order": [

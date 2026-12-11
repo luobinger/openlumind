@@ -8,5 +8,5 @@
 | [HANDOFF.md](HANDOFF.md) | **多 Agent 无缝交接看板**：当前分支与已装包差集、本地禁动文件、红线与待指令事项 |
 | [构建与运行状态.md](构建与运行状态.md) | 当前构建链路、组件布局与运行态说明 |
 | [doc_coverage_baseline.md](doc_coverage_baseline.md) | DocAgent 扫描生成的全仓公开函数文档覆盖率基线（249 文件 / 1,519 公开函数） |
-| [复刻进度总览.md](复刻进度总览.md) | v1.0.0 当前基线摘要（历史长流水账已归档） |
-| `session_log_2026-12-05_*.md` | 最近两份主里程碑记录；后续再出新里程碑时请将旧日志 `git mv` 至 `../archive/sessions/` |
+| [复刻进度总览.md](复刻进度总览.md) | v1.2.0 当前基线摘要（历史长流水账已归档） |
+| `session_log_2026-12-11_*.md` | 最近两份活跃主里程碑记录（当前 P0 与 Wave 3 Final）；超限时请将旧日志 `git mv` 至 `../archive/sessions/` |
