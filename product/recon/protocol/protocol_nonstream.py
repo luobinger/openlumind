@@ -102,7 +102,8 @@ def xai_response_to_oai(resp: dict, model: str = "") -> dict:
     summary channel); function_call → tool_calls keyed by item order, arguments
     passed through as the compact string the API already returns.
     """
-    items = resp.get("output") if isinstance(resp.get("output"), list) else []
+    raw_items = resp.get("output", resp.get("responses_output"))
+    items = raw_items if isinstance(raw_items, list) else []
     text_parts, think_parts, tool_calls = [], [], []
     for it in items:
         if not isinstance(it, dict):

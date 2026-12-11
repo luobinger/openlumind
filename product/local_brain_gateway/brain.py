@@ -5,6 +5,7 @@ subagent persona, design blueprint + colour contract, context-only early return,
 import os, sys, json, pathlib, hashlib, threading, re
 import knowledge as K
 import local_skills
+from agent_health import inspect_result, relay_prompt_pollution, wall_state
 try:
     import prompt_graph_v3 as _PG3  # 0.14.31 v3 prompt-graph engine
 except Exception:  # pragma: no cover
@@ -89,6 +90,7 @@ _SUBAGENT_DENY_V3 = {"deploy_site","git_commit","git_push","git_branch","git_clo
   "git_stash_pop","gh_pr_create","gh_pr_reply","remote","automation","ui_click","worktree","delete_path","move_path",
   "enter_worktree","exit_worktree","mobile","plugin"}
 def allowed_static_tool_v3(mode, name):
+    if name == "advisor": return mode in ("agent", "ui")
     if mode == "chat": return name in _CHAT_ALLOW_V3
     if mode in ("plan","explorer","reviewer"): return name not in _RO_DENY_V3
     if mode in ("agent","ui"): return True
@@ -900,6 +902,8 @@ def prepare_anthropic(body, headers):
     loadable = _loadable_names(headers)
     if not tnames:
         tnames = list(active_tool_catalog().keys())
+    if mode in ("agent", "ui") and _use_consolidated_tools() and "advisor" not in tnames:
+        tnames.append(_PG3.ADVISOR_TOOL if _PG3 is not None else "advisor")
     msgs = body.get("messages") or []
     existing_sys = _existing_system_text(body, wire="anthropic")
     client_skills = _client_listed_skill_names(existing_sys)
@@ -1061,6 +1065,7 @@ def prepare(body, headers):
     if _is_aux_request(body, headers, wire="openai"):
         return body
     _neutralize_external_segments(body, wire="openai")
+    _health_tail(body)
     mode = (headers.get("x-ide-mode") or "").strip() or "agent"
     sem = set(_semantic_names(headers))
     # Tool catalog + policy: v3 path uses the 0.14.31 server tools.json (144) + prompts.rs
@@ -1154,6 +1159,34 @@ def prepare(body, headers):
     refill_tool_descriptions(body, _tbn)
     enforce_final_tool_budget(body)
     return body
+
+
+def _health_tail(body):
+    messages = body.get("messages") or []
+    calls = {call.get("id"): call.get("function") or {}
+             for message in messages for call in message.get("tool_calls") or []}
+    for message in messages[-12:]:
+        if message.get("role") != "tool" or not isinstance(message.get("content"), str):
+            continue
+        if "[agent-health]" in message["content"]:
+            continue
+        call = calls.get(message.get("tool_call_id"), {})
+        try:
+            args = json.loads(call.get("arguments") or "{}")
+        except (ValueError, TypeError):
+            args = {}
+        notes = inspect_result(str(args.get("command") or args.get("cmd") or ""), message["content"])
+        if notes:
+            message["content"] += "\n[agent-health]\n" + "\n".join(notes)
+
+
+def advisor_needed(body, headers):
+    if (headers.get("x-ide-mode") or "agent") not in ("agent", "ui"):
+        return False
+    if body.get("wallAutoAdvisor") is False or os.environ.get("OPENLUMIND_WALL_AUTO_ADVISOR", "1") == "0":
+        return False
+    state = wall_state(body.get("messages") or [])
+    return state["consults"] < 6 and (state["sameError"] >= 2 or state["spin"] >= 3)
 
 
 # ---------- context budget guard ----------

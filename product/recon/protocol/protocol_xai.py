@@ -67,7 +67,19 @@ def oai_to_xai_responses(body: dict) -> dict:
                     args = "{}"
                 inp.append({"type": "function_call", "call_id": cid, "name": name, "arguments": args})
             continue
-        inp.append({"role": role, "content": m["content"] if "content" in m else ""})
+        content = copy.deepcopy(m.get("content", ""))
+        if isinstance(content, list):
+            converted = []
+            for part in content:
+                if isinstance(part, dict) and part.get("type") == "text":
+                    converted.append({"type": "input_text", "text": part.get("text", "")})
+                elif isinstance(part, dict) and part.get("type") == "image_url":
+                    image = part.get("image_url") or {}
+                    converted.append({"type": "input_image", "image_url": image.get("url", ""), "detail": image.get("detail", "auto")})
+                else:
+                    converted.append(part)
+            content = converted
+        inp.append({"role": role, "content": content})
     if not inp:
         raise ValueError("没有可用的输入条目")
     out["input"] = inp
@@ -96,13 +108,13 @@ def oai_to_xai_responses(body: dict) -> dict:
 
     if "tool_choice" in body:
         out["tool_choice"] = copy.deepcopy(body["tool_choice"])
+        if isinstance(out["tool_choice"], dict) and isinstance(out["tool_choice"].get("function"), dict):
+            out["tool_choice"] = {"type": "function", "name": out["tool_choice"]["function"].get("name", "")}
 
     effort = body.get("reasoning_effort")
     if isinstance(effort, str):
         e = effort.strip()
         if e and e != "off":
-            if e in ("xhigh", "max"):
-                e = "high"
             out["reasoning"] = {"effort": e}
 
     if "stream" in body:
@@ -113,7 +125,7 @@ def oai_to_xai_responses(body: dict) -> dict:
         v = body.get("max_output_tokens")
     if v is not None:
         out["max_output_tokens"] = v
-    for key in ("temperature", "top_p", "user", "prompt_cache_key"):
+    for key in ("temperature", "top_p", "user", "prompt_cache_key", "provider"):
         if key in body:
             out[key] = body[key]
     return out

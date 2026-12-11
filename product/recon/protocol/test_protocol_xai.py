@@ -54,7 +54,7 @@ def test_xai_request_reshapes_and_flattens():
     assert "max_tokens" not in out
     assert "stream_options" not in out
     assert "mc_prefix" not in out
-    assert out["reasoning"] == {"effort": "high"}
+    assert out["reasoning"] == {"effort": "xhigh"}
     assert "reasoning_effort" not in out
     assert out["temperature"] == 0.3 and out["top_p"] == 0.9
 

@@ -1,4 +1,5 @@
 // OpenLumind — editor + AI assistant orchestration.
+import { runWithHealing } from '../../release/frontend/ol_model_dialog.js';
 
 // Global error boundary: catch unhandled errors/rejections so the IDE never
 // silently dies. Shows a transient toast and logs to the console.
@@ -36695,6 +36696,7 @@ const _CAPABILITY_ROUTES = "外部服务或 API → web_search/web_fetch 读官�
 const _KNOWN_TOOLS = new Set(_buildAgentToolSchemas(true, [])
   .map((tool) => tool?.function?.name).filter(Boolean));
 _KNOWN_TOOLS.add(_SEARCH_TOOLS_SCHEMA.function.name);
+_KNOWN_TOOLS.add("advisor");
 
 // ===== Growth Feedback Loop Helper =====
 // Record tool usage signals to adaptive learner model (growth system)
@@ -37485,6 +37487,7 @@ function _mapToolCall(name, args, mcpToolMap = _mcpToolMap) {
     return { type: "mcp", server: m ? m.server : "", tool: m ? m.tool : "", kind: m?.kind || "tool", mcpName: name, mcpReadOnly: !!m?.readOnly, mcpAutoApprove: !!m?.autoApprove, mcpRoot: m?.root || "", args };
   }
   switch (name) {
+    case "advisor": return { type: "advisor" };
     case "search_tools": return { type: "search_tools", query: args.query || args.q || args.description || "" };
     case "read_file": return { type: "read", path: args.path || "", offset: args.offset, limit: args.limit };
     case "list_dir": return { type: "list", path: args.path || "", depth: args.depth };
@@ -59770,7 +59773,11 @@ function _previewSimulateTool(call, res, vp, root) {
   }
 }
 
-async function _executeToolStepInner(step, call, root, run) {
+async function _executeToolStepInner(step, call, root, run, healthWrapped = false) {
+  if (!healthWrapped && typeof runWithHealing === "function") return runWithHealing(call, root, run, () => _executeToolStepInner(step, call, root, run, true), {
+    read: path => backend.readTextFile(path),
+    write: (path, expected, content) => backend.writeTextFileIfUnchanged(path, expected, content),
+  });
   if (run) run._toolStep = (run._toolStep || 0) + 1; // per-run tool-call counter (redundant-read saver)
   try {
     // Gallery mode answers every tool with simulated output (browser preview only).

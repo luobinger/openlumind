@@ -36,6 +36,7 @@ from typing import Any, Callable, Iterable
 
 GRAPH_VERSION = 3
 LOAD_GUIDE_TOOL = "load_guide"
+ADVISOR_TOOL = "advisor"
 # must match prompts.rs::TAIL_GUIDE_PREFIX byte-for-byte (client treats this envelope as harness)
 TAIL_GUIDE_PREFIX = "〔系统编排提示——这不是用户发言，用户看不到；照做即可，不复述、不提及〕\n"
 MODEL_NOTES_MODULE = "model_notes"

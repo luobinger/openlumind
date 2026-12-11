@@ -1,0 +1,83 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { runWithHealing, saveModelsAndRefresh } from '../../release/frontend/ol_model_dialog.js';
+import { extractGroupRatios, discoverLocalModels, localModelPorts } from '../../release/frontend/ol_model_discovery.js';
+
+test('D1 frontend discovery uses the authenticated local gateway without login or keys', async () => {
+  const seen = [];
+  const items = await discoverLocalModels({ baseUrl: 'http://127.0.0.1:8787', token: 'fixture' }, async (url, init) => {
+    seen.push({ url: String(url), init }); return { ok: true, json: async () => ({ items: [{ name: 'local' }] }) };
+  });
+  assert.equal(items[0].name, 'local'); assert.equal(seen[0].url, 'http://127.0.0.1:8787/api/custom-models/discover-local');
+  assert.equal(seen[0].init.redirect, 'error'); assert.deepEqual(localModelPorts, [11434, 1234, 8000, 8080, 1337]);
+});
+
+test('D3 sub2api group multipliers retain finite positive values', () => {
+  assert.deepEqual(extractGroupRatios({ groups: [{ name: 'standard', rate_multiplier: 1.25 }, { name: 'invalid', ratio: -1 }] }), [{ name: 'standard', ratio: 1.25 }]);
+  assert.deepEqual(extractGroupRatios({ data: { groups: { discount: 0.8 } } }), [{ name: 'discount', ratio: 0.8 }]);
+});
+
+test('A3 invalid verification becomes a failure and detects server crashes', async () => {
+  const run = { mode: 'agent', _devServer: { url: 'http://localhost:3000' } };
+  const empty = await runWithHealing({ command: 'pytest' }, '/project', run, async () => ({ content: '0 tests ran', exitCode: 0 }), {});
+  assert.equal(empty.failure.code, 'false_success'); assert.equal(empty.ok, false);
+  const port = await runWithHealing({ type: 'browser' }, '/project', run, async () => ({ content: 'page', actualUrl: 'http://localhost:3001' }), {});
+  assert.equal(port.failure.code, 'false_success');
+  await runWithHealing({ type: 'termread' }, '/project', run, async () => ({ content: 'ECONNREFUSED' }), {});
+  assert.equal(run._olDevServerState, 'crashed');
+});
+
+test('D3 saving one group preserves other groups and persisted preferences', async () => {
+  const previous = globalThis.document;
+  const values = { '.cm-in-group': { value: 'one' } };
+  globalThis.document = { querySelector: () => ({ dataset: {}, querySelector: key => values[key] }) };
+  try {
+    const first = { group: 'one', provider: { allow_fallbacks: false, data_collection: 'deny', order: ['preferred'] }, groupRatio: 1.25 };
+    const second = { group: 'two', provider: { order: ['other'] } };
+    let stored, refreshed = 0;
+    await saveModelsAndRefresh([first, second], async models => { stored = models; return true; }, () => refreshed++);
+    assert.deepEqual(stored[0].provider, first.provider); assert.equal(stored[0].groupRatio, 1.25);
+    assert.equal(stored[1], second); assert.equal(refreshed, 1);
+  } finally { globalThis.document = previous; }
+});
+
+test('A2 real executor restores only task-owned files after two error rises', async () => {
+  const files = new Map([['/project/a.js', 'base'], ['/project/user.js', 'user']]);
+  const io = { read: async path => files.get(path), write: async (path, expected, text) => {
+    assert.equal(files.get(path), expected); files.set(path, text);
+  } };
+  const run = { mode: 'agent' };
+  const write = value => runWithHealing({ type: 'write', path: '/project/a.js' }, '/project', run, async () => {
+    files.set('/project/a.js', value); return { mutated: true, content: 'written' };
+  }, io);
+  const check = errors => runWithHealing({ type: 'cmd', command: 'npm test' }, '/project', run,
+    async () => ({ content: `${errors} failed`, exitCode: 1 }), io);
+  await write('best'); await check(1); await write('worse'); await check(2); await write('worst');
+  const result = await check(3);
+  assert.match(result.content, /auto-rollback/);
+  assert.equal(files.get('/project/a.js'), 'best'); assert.equal(files.get('/project/user.js'), 'user');
+});
+
+test('A2 concurrent user edit survives rollback CAS conflict', async () => {
+  let disk = 'base';
+  const io = { read: async () => disk, write: async (path, expected, text) => {
+    if (disk !== expected) throw new Error('conflict'); disk = text;
+  } };
+  const run = { mode: 'agent' };
+  const write = value => runWithHealing({ type: 'edit', path: '/project/a' }, '/project', run, async () => {
+    disk = value; return { content: 'ok' };
+  }, io);
+  const check = count => runWithHealing({ command: 'pytest' }, '/project', run, async () => ({ content: `${count} errors` }), io);
+  await write('one'); await check(1); await write('two'); await check(2); await write('three');
+  disk = 'user edit'; const result = await check(3);
+  assert.equal(disk, 'user edit'); assert.match(result.content, /rollback-conflict/);
+});
+
+test('published bundle and source executor both reach the shared health hook', () => {
+  const source = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+  assert.match(source, /return runWithHealing\(call, root, run/);
+  assert.throws(() => assert.match(source.replace('return runWithHealing(call, root, run', 'return missing(call, root, run'), /return runWithHealing\(call, root, run/));
+  const patch = readFileSync(new URL('../../release/frontend/patch_security_gates.py', import.meta.url), 'utf8');
+  assert.match(patch, /__olRunWithHealing\(call,root,run/);
+});

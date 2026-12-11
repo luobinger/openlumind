@@ -313,6 +313,9 @@ class CrossLayerContractTests(unittest.TestCase):
     def test_custom_model_field_contract_across_layers(self) -> None:
         store_text = MODEL_STORE_JS.read_text(encoding="utf-8")
         safe_fields, clear_fields, changed_fields = extract_store_field_sets(store_text)
+        for field in ("provider", "groupRatio", "responsesFirst", "advisor"):
+            self.assertIn(field, safe_fields)
+            self.assertIn(field, changed_fields)
         for field in REQUIRED_MODEL_USER_FIELDS:
             self.assertIn(field, safe_fields, f"ol_model_store.safe() missing {field}")
             self.assertIn(field, changed_fields, f"ol_model_store.run() changed-diff missing {field}")

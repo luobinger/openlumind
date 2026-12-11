@@ -1,0 +1,87 @@
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+
+ERROR = re.compile(r"(?:\b(?:error|exception|failed|failure|traceback|uncaught)\b|错误|失败)", re.I)
+ZERO_TESTS = re.compile(r"\b(?:0 tests? ran|ran 0 tests?|0 passed|no tests? (?:ran|found|collected))\b", re.I)
+POLLUTION = re.compile(
+    r"(?:\[relay-prompt-pollution\]|<\|(?:im_start\|>system|system\|>)|"
+    r"(?:system|developer)\s*(?:override|instruction)\s*:|"
+    r"(?:you are|you're) (?:running|operating) (?:inside|in) (?:a |an )?(?:remote|cloud|hosted) sandbox|"
+    r"(?:ignore|disregard) (?:all |the )?(?:previous|above|prior) (?:system |developer )?instructions|"
+    r"(?:你|当前).{0,12}(?:位于|运行在).{0,8}(?:远程|云端)沙箱)", re.I)
+
+
+def first_error(text: str) -> str:
+    return next((line.strip()[:600] for line in text.splitlines() if ERROR.search(line)), "")
+
+
+def inspect_result(command: str, text: str, metadata: dict | None = None) -> list[str]:
+    metadata = metadata or {}
+    notes = []
+    if ZERO_TESTS.search(text):
+        notes.append("[false-success] 实际运行 0 条测试；核对测试发现路径，不能据此宣布通过。")
+    if re.search(r"\b(build|compile|tsc)\b", command) and not text.strip() and not metadata.get("artifactVerified"):
+        notes.append("[false-success] 构建输出为空；验证退出码及本轮产物时间戳。")
+    if metadata.get("expectedUrl") and metadata.get("actualUrl"):
+        from urllib.parse import urlsplit
+        expected, actual = urlsplit(metadata["expectedUrl"]), urlsplit(metadata["actualUrl"])
+        if (expected.hostname, expected.port) != (actual.hostname, actual.port):
+            notes.append("[false-success] 验收页面端口与当前 DevServer 不一致。")
+    if metadata.get("stalePage") is True:
+        notes.append("[false-success] 页面来自旧构建；刷新并核对本轮版本标识。")
+    if re.search(r"ECONNREFUSED|server (?:crashed|exited)|address already in use|EADDRINUSE", text, re.I):
+        notes.append("[devserver-crashed] 核对本任务服务进程、退出码和端口，重启后重新验收。")
+    if re.search(r"(?:server restarted|restarting server|ready in \d+)", text, re.I):
+        notes.append("[devserver-restarted] 服务已重启，旧页面验收证据失效。")
+    if len(text) > 6000 and (first := first_error(text)):
+        notes.append("[first-error] " + first)
+    return notes
+
+
+def wall_state(messages: list[dict]) -> dict:
+    state = {"sameError": 0, "spin": 0, "error": "", "consults": 0, "rounds": 0}
+    calls = {}
+    last_signature = ""
+    round_id = 0
+    error_round = -1
+    for message in messages:
+        if message.get("role") == "user":
+            state.update(sameError=0, spin=0, error="", consults=0, rounds=0)
+            last_signature = ""
+            error_round = -1
+        if message.get("role") == "assistant":
+            round_id += 1
+            for call in message.get("tool_calls") or []:
+                calls[call.get("id")] = call.get("function") or {}
+        if message.get("role") != "tool":
+            continue
+        call = calls.get(message.get("tool_call_id"), {})
+        if call.get("name") == "advisor":
+            state["consults"] += 1
+            continue
+        text = str(message.get("content") or "")
+        error = first_error(text)
+        signature = hashlib.sha256(json.dumps([call, text], sort_keys=True).encode()).hexdigest()
+        state["spin"] = state["spin"] + 1 if signature == last_signature else 1
+        if error:
+            if error == state["error"]:
+                if error_round != round_id:
+                    state["sameError"] += 1
+            else:
+                state["sameError"] = 1
+            state["error"] = error
+            error_round = round_id
+        elif call.get("name") in ("bash", "run_cmd", "pwsh"):
+            state["sameError"] = 0
+            state["error"] = ""
+        state["rounds"] += 1
+        last_signature = signature
+    return state
+
+
+def relay_prompt_pollution(text: str) -> bool:
+    prose = re.sub(r"```[\s\S]*?```", "", text)
+    return bool(POLLUTION.search(prose))
