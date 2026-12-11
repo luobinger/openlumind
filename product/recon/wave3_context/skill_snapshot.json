@@ -1421,14 +1421,6 @@
       "source_sha256": "0eacab0e80bdefd5012a038855bcf9fef280d9af8b2220c364979b3af3d64aee",
       "adapted_sha256": "add615d94317a13fe2ed882a192e2b8606f9171d7d797a3d9799bbc05626888a"
     },
-    "reverse-engineering/scripts/decompile_slice.py": {
-      "source_sha256": "324398f7dfbfcc9e0a45c701f5c6503a43e6d883a56e028479a78f85af5ed91f",
-      "adapted_sha256": "324398f7dfbfcc9e0a45c701f5c6503a43e6d883a56e028479a78f85af5ed91f"
-    },
-    "reverse-engineering/scripts/native_rpc_bridge.py": {
-      "source_sha256": "23dc96742802ee2ca5dd27cce1cc1c55525195ed5f2dfe111da69aef4f4e2ebf",
-      "adapted_sha256": "c74ad69ddab6b3ccce9fc054ebba8857aec27b2fedbab29cc7775842ce5bc486"
-    },
     "security-review/SKILL.md": {
       "source_sha256": "bdd607a8b94d1bfaf08d7659bf39d0bc831ca65b6fdf9b578376d954bd648c13",
       "adapted_sha256": "75f7d7811746b03add8bc53fabf0fffe51fd5e4703b9a1f930b63582fe380f07"

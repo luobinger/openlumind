@@ -1,6 +1,6 @@
 {
   "version": "1.2.0",
-  "baseline": "v1.2.0 + 路线B2 Wave2 双轨（0.14.32底座、Wave1安全加固、Rust终端/代理/AI传输、网关自愈与模型生态）",
+  "baseline": "v1.2.0 + 路线B2 Wave3 三轨（0.14.32底座、Wave1安全加固、Wave2终端/代理/AI传输与网关自愈、Wave3 Code Map/宿主上下文/浏览器隔离）",
   "binary_name": "lumind-ide",
   "installed_app_path": "~/Applications/OpenLumind.app",
   "installed_binary_name": "lumind-ide",
@@ -8,18 +8,18 @@
   "installed_sha256_short": "dec3f425…",
   "installed_date": "2026-12-10",
   "rollback_backup": "OpenLumind.app.bak-20261210-150856",
-  "latest_session_log": "design/status/session_log_2026-12-11_路线B2_Wave2双轨合入_Final.md",
-  "latest_session_title": "路线 B2 · Wave 2 双轨合入 Final",
-  "source_branch": "kettu/route-b-phase-b2wave-2",
-  "source_base_commit": "a7e4070d8af04abdbe8f86fa9e0a7ee2d953c112",
+  "latest_session_log": "design/status/session_log_2026-12-11_路线B2_Wave3三轨合入_Final.md",
+  "latest_session_title": "路线 B2 · Wave 3 三轨合入 Final",
+  "source_branch": "kettu/route-b-phase-b2wave-3-final-claude-code",
+  "source_base_commit": "1088a64eba31948da408f520448fe91869869491",
   "source_delivery": "committed-in-isolated-worktree; not pushed or installed",
-  "source_vs_installed": "源码领先已装包 dec3f425…：B1 0.14.32 + Wave1 安全加固 + Wave2 终端/代理/AI传输与网关自愈/模型生态；本轮未重读或替换已装包，安装 SHA 沿用已核状态源",
+  "source_vs_installed": "源码领先已装包 dec3f425…：B1 0.14.32 + Wave1 安全加固 + Wave2 终端/代理/AI传输与网关自愈/模型生态 + Wave3 Code Map、桌面宿主上下文与浏览器会话隔离；本轮未重读或替换已装包，安装 SHA 沿用已核状态源",
   "tests": {
-    "npm_test_passed": 4012,
+    "npm_test_passed": 4037,
     "npm_test_failed": 0,
-    "cargo_test_lib_passed": 797,
+    "cargo_test_lib_passed": 814,
     "cargo_test_lib_failed": 0,
-    "cargo_test_lib_ignored": 19,
+    "cargo_test_lib_ignored": 20,
     "automation_test_lib_passed": 94,
     "automation_test_lib_failed": 0,
     "server_prompts_passed": 134,
@@ -27,17 +27,51 @@
     "server_all_passed": 1171,
     "server_all_failed": 0,
     "server_all_ignored": 2,
-    "rust_lib_warnings": 57,
-    "offline_files": 109,
-    "offline_assertions": 681,
-    "npm_test_skipped": 1,
+    "rust_lib_warnings": 62,
+    "offline_files": 115,
+    "offline_assertions": 722,
+    "npm_test_skipped": 2,
     "automation_test_lib_ignored": 13,
-    "rust_test_warnings": 39
+    "rust_test_warnings": 43
   },
   "test_provenance": {
-    "integration_counts": "Wave2 integration predecessor session; raw logs in product/app/target/wave2-integration; all six exit files are 0",
-    "historical_counts": ["server_prompts", "server_all", "wave1_rust_verification", "wave1_frontend_verification", "wave1_integration"],
-    "finalization_reverification": "passed in takeover session; prepare_dist --check, client 8/8, IPC parity 5/5, gateway 13/13, offline 109 files / 681/681; logs in product/app/target/wave2-finalization"
+    "integration_counts": "Wave3 three-track integration session; raw logs in product/app/target/wave3-final-*.log; all six gates exit 0",
+    "historical_counts": ["server_prompts", "server_all", "wave1_rust_verification", "wave1_frontend_verification", "wave1_integration", "wave2_integration"],
+    "finalization_reverification": "prepare_dist apply and --check, npm 4037/4039, Rust 814/0 (20 ignored), automation 94/0 (13 ignored), cargo check 0 errors, browser node 12/12 and native host 4/4, offline 115 files / 722/722; cross-track context host 15/15 with real code-map CLI, IPC parity 5/5, packaged CLI 1/1, B/C dual-order composition 2/2"
+  },
+  "wave3_integration": {
+    "verified_at": "2026-12-11",
+    "status": "Final; three tracks cherry-picked in order; shared wiring integrated; six gates rerun and passed; local commit only",
+    "gates_passed": 6,
+    "gates_failed": 0,
+    "base_commit": "1088a64eba31948da408f520448fe91869869491",
+    "merge_order": [
+      {"track": "A code-map", "source": "16de34d185e3533ddfe4a144eed483558d31c6ce", "cherry_pick": "9321bdc"},
+      {"track": "B context host", "source": "db633ff4e0dfae5c0b95a98396c07c44ef92a64a", "cherry_pick": "5bd5782"},
+      {"track": "C browser scope", "source": "02a2d54bee1fce1712df5826deb97585242300d4", "cherry_pick": "ccca0c9"}
+    ],
+    "shared_wiring": [
+      "prepare_dist.sh copies/parses ol_context_wave3.js and applies/checks patch_context_wave3.py and patch_browser_wave3.py",
+      "run_offline.sh floor raised to 115 files / 722 assertions",
+      "recon/wave3_integration/test_patch_composition.py guards B/C both-order idempotence from the frozen baseline zip"
+    ],
+    "prepare_dist": "apply and --check exit 0; 12s and 10s",
+    "cargo_check": "exit 0; 29.4s; 62 library warnings and 2 manifest warnings",
+    "offline": "exit 0; 87s; 115 files; 703 Python + 19 Node = 722/722; floor 115/722",
+    "cross_track": ["real packaged code-map CLI reaches frozen host events: 15/15", "IPC command parity: 5/5 including mutation guard", "packaged code-map CLI delivery: 1/1", "browser aggregate runner and B/C dual-order composition passed"],
+    "mutation_evidence": "deleting dist/assets/ol_context_wave3.js made prepare_dist --check exit 1 with 'dist context host module differs from release source'; apply restored and check exit 0",
+    "integration_fixes": [
+      "wave3-context-host.test.mjs creates its target scratch parent instead of assuming a prior cargo build",
+      "skill_snapshot.json drops two gitignored reverse-engineering scripts so a clean checkout matches the shipped resource set"
+    ],
+    "archived_session_logs": [
+      "design/archive/sessions/session_log_2026-12-11_路线B2_Wave1双轨合入_Final.md",
+      "design/archive/sessions/session_log_2026-12-11_路线B2_Wave3A_CodeMap与代码检查.md",
+      "design/archive/sessions/session_log_2026-12-11_路线B2_Wave3B_上下文记忆与技能整合.md",
+      "design/archive/sessions/session_log_2026-12-11_路线B2_Wave3C_浏览器隔离与扩展.md"
+    ],
+    "active_session_logs": 2,
+    "not_verified": ["WKWebView real-window continuity", "native Keychain runtime", "Linux runtime", "Windows runtime", "desktop E2E", "live remote model/proxy E2E", "server suite"]
   },
   "wave2_integration": {
     "verified_at": "2026-12-11",

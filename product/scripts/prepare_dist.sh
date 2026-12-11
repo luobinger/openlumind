@@ -122,6 +122,18 @@ if [ "$MODE" = "apply" ]; then
   cp "$PATCHES/ol_workflow.js" "$DIST/assets/ol_workflow.js"
   OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_workflow.py"
 
+  # Wave3 B/C 冻结前端补丁。必须在 security gates 之后：context host 包住的是
+  # 已加固的 eM executor，锚点不存在时脚本会直接报错而不是安静跳过。
+  #   B：宿主生命周期五事件、记忆/技能门控模块；
+  #   C：浏览器执行器会话 scope 与显式 cookie 读取。
+  # 两补丁锚点彼此独立；双序幂等由 recon/wave3_integration 单独守卫。
+  say "wave3 context host (frozen host bridge)"
+  cp "$PATCHES/ol_context_wave3.js" "$DIST/assets/ol_context_wave3.js"
+  node --input-type=module --check < "$DIST/assets/ol_context_wave3.js"
+  OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_context_wave3.py"
+  say "wave3 browser scope (frozen browser executor)"
+  OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_browser_wave3.py"
+
   # 5) 强调色与正文排版的覆盖表 + 从纯净上游 index.html 幂等注入全部运行时脚本与样式。
   #    ol_*.js 必须严格排在 <script type="module" ...> 之前，ol-theme.css 排在 </head> 之前，
   #    ol_agentbar.js 排在 </body> 之前。
@@ -259,6 +271,11 @@ OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_rea_mcp_hooks.py" --check
 OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/test_rea_mcp_hooks.py"
 OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_security_gates.py" --check
 OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/test_security_gates.py"
+# Wave3 B/C: 冻结模块与 bundle 补丁必须已经落盘且可解析；--check 同时证明重复执行幂等。
+cmp -s "$PATCHES/ol_context_wave3.js" "$DIST/assets/ol_context_wave3.js" || die "dist context host module differs from release source"
+node --input-type=module --check < "$DIST/assets/ol_context_wave3.js" || die "context host module has a syntax error"
+OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_context_wave3.py" --check
+OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_browser_wave3.py" --check
 cmp -s "$ROOT/product/app/src/agent/test-flow-image.js" "$DIST/assets/test-flow-image.js" || die "dist test-flow-image.js differs from source"
 cmp -s "$ROOT/product/app/src/agent/test-flow.js" "$DIST/assets/test-flow.js" || die "dist test-flow.js differs from source"
 cmp -s "$PATCHES/ol_test_flow.js" "$DIST/assets/ol_test_flow.js" || die "dist ol_test_flow.js differs from release source"

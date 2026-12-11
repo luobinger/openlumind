@@ -17,7 +17,11 @@ function mutate(source, name, before, after) {
   assert.equal(source.split(before).length - 1, 1, 'mutation anchor: ' + name);
   return source.replace(before, after);
 }
-const scratch = fs.mkdtempSync(path.join(app, 'target/wave3-context/host-harness-'));
+// 全新 worktree 里 npm test 可能先于任何 cargo 构建，target/ 还不存在。
+// 这里自建父目录；依赖“上一个 cargo 构建恰好建过 target/”会让门禁顺序敏感。
+const scratchParent = path.join(app, 'target/wave3-context');
+fs.mkdirSync(scratchParent, { recursive: true });
+const scratch = fs.mkdtempSync(path.join(scratchParent, 'host-harness-'));
 fs.mkdirSync(path.join(scratch, 'assets'));
 const original = fs.readdirSync(path.join(app, 'dist/assets')).map(name => path.join(app, 'dist/assets', name)).find(file => /main-.*\.js$/.test(file) && fs.readFileSync(file, 'utf8').includes('async function eM(step,call,root,run)'));
 assert.ok(original, 'the real pinned release executor must exist');
