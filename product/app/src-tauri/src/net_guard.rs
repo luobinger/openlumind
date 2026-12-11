@@ -277,6 +277,20 @@ pub fn build_pinned_client(
     builder.build().map_err(|e| format!("HTTP 客户端初始化失败: {e}"))
 }
 
+pub(crate) fn build_proxy_pinned_client(target: &ValidatedTarget, timeout: Duration, proxy: Option<&str>) -> Result<reqwest::Client, String> {
+    let Some(raw) = proxy else { return build_pinned_client(target, timeout); };
+    let mut proxy = crate::proxy::validate_outbound_proxy(raw)?;
+    let domain = target.host.parse::<IpAddr>().is_err();
+    if domain && !matches!(proxy.scheme(), "socks5" | "socks5h") {
+        return Err("PROXY_DNS_POLICY: guarded domain requests require a SOCKS5 proxy with pinned local resolution".into());
+    }
+    if domain { proxy.set_scheme("socks5").map_err(|_| "PROXY_INVALID")?; }
+    let mut builder = reqwest::Client::builder().no_proxy().redirect(reqwest::redirect::Policy::none()).timeout(timeout)
+        .proxy(reqwest::Proxy::all(proxy.as_str()).map_err(|_| "PROXY_INVALID")?);
+    if domain { builder = builder.resolve_to_addrs(&target.host, &target.addrs); }
+    builder.build().map_err(|_| "PROXY_CLIENT: initialization failed".into())
+}
+
 /// Synchronous URL validation for blocking callers (e.g. MCP HTTP session thread).
 pub fn validate_blocking(raw_url: &str, policy: EgressPolicy) -> Result<ValidatedTarget, String> {
     validate_with_resolver(raw_url, policy, |host, port| {

@@ -45,18 +45,8 @@ fn probe_login_shell_path(budget_ms: u64) -> Option<String> {
     // 放在线程里跑并设预算，这样一个病态的 rc 文件永远卡不死 app。
     // `-lic` 同时 source login 和 interactive 的 rc（版本管理器就住在那儿）；
     // `command printf` 绕开被别名/函数改写过的 printf。
-    let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let out = std::process::Command::new(&shell)
-            .args(["-lic", "command printf '__WP__%s__WP__' \"$PATH\""])
-            .output();
-        let _ = tx.send(out.map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).ok());
-    });
-    let raw = rx
-        .recv_timeout(std::time::Duration::from_millis(budget_ms))
-        .ok()
-        .flatten()?;
-    parse_probe_output(&raw)
+    let raw = crate::shell_env::probe_shell(&shell, "command printf '__WP__%s__WP__' \"$PATH\"", budget_ms)?;
+    parse_probe_output(&String::from_utf8_lossy(&raw))
 }
 
 // ─────────────────── 登录 shell 的**整份**环境（不只是 PATH） ───────────────────
@@ -116,18 +106,7 @@ fn parse_env0_output(raw: &[u8]) -> Option<std::collections::HashMap<String, Str
 #[cfg(not(windows))]
 fn probe_login_shell_env(budget_ms: u64) -> Option<std::collections::HashMap<String, String>> {
     let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
-    let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let out = std::process::Command::new(&shell)
-            // `command` 绕开被别名/函数改写过的 printf 和 env。
-            .args(["-lic", "command printf '__WE__'; command env -0; command printf '__WE__'"])
-            .output();
-        let _ = tx.send(out.map(|o| o.stdout).ok());
-    });
-    let raw = rx
-        .recv_timeout(std::time::Duration::from_millis(budget_ms))
-        .ok()
-        .flatten()?;
+    let raw = crate::shell_env::probe_shell(&shell, "command printf '__WE__'; command env -0; command printf '__WE__'", budget_ms)?;
     parse_env0_output(&raw)
 }
 
@@ -229,6 +208,7 @@ pub fn augmented_path(workspace: Option<&str>) -> String {
     parts.push(format!("{home}/.bun/bin"));
     parts.push(format!("{home}/.deno/bin"));
     parts.push(format!("{home}/.volta/bin"));
+    parts.extend(crate::shell_env::extra_toolchain_bins(&home));
     // IDE 自己管的那份 npm 全局目录。目录名必须问同一个入口要——写死一份的后果是：
     // 应用目录改名之后，npm 照旧往新目录装，而 PATH 里加的是老目录（那个目录在搬迁时
     // 已经不存在了），于是 IDE 装过的命令行工具**一个都找不到**，且没有任何报错。

@@ -305,6 +305,8 @@ pub async fn http_request(
     headers: Option<HashMap<String, String>>,
     body: Option<String>,
     timeout_secs: Option<u64>,
+    proxy_url: Option<String>,
+    follow_system_proxy: Option<bool>,
 ) -> Result<HttpResponse, String> {
     let target = crate::net_guard::resolve_and_validate(
         &url,
@@ -316,7 +318,8 @@ pub async fn http_request(
         .map_err(|_| format!("不支持的 HTTP 方法: {m}"))?;
     let to = timeout_secs.unwrap_or(30).clamp(1, 120);
 
-    let client = crate::net_guard::build_pinned_client(&target, Duration::from_secs(to))?;
+    let proxy = crate::proxy::outbound_proxy(proxy_url.as_deref(), follow_system_proxy.unwrap_or(false))?;
+    let client = crate::net_guard::build_proxy_pinned_client(&target, Duration::from_secs(to), proxy.as_deref())?;
 
     let request_url = target.url.clone();
     let mut req = client

@@ -199,6 +199,14 @@ fn cancellation_id(config: &AiConfig) -> Option<String> {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AiConfig {
+    #[serde(default)]
+    pub provider: Option<serde_json::Value>,
+    #[serde(default)]
+    pub proxy_url: Option<String>,
+    #[serde(default)]
+    pub follow_system_proxy: bool,
+    #[serde(default)]
+    pub relay_sensitive_terms: Vec<String>,
     /// OpenAI-compatible base URL, e.g. `https://api.openai.com/v1`.
     pub base_url: String,
     pub api_key: String,
@@ -353,7 +361,7 @@ pub struct AiConfig {
 }
 
 /// Streamed back to the frontend over a Tauri channel as the model responds.
-#[derive(Serialize, Clone)]
+#[derive(Serialize, serde::Deserialize, Clone)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum AiEvent {
     Token {
@@ -483,15 +491,11 @@ pub async fn ai_complete(
     messages: Vec<serde_json::Value>,
     max_tokens: u32,
 ) -> Result<serde_json::Value, String> {
-    let wire = crate::protocol::Wire::of(config.protocol.as_deref());
-    let url = crate::protocol::endpoint_url(wire, &config.base_url)?;
+    let (messages, redaction) = redact_relay_messages(&config, messages)?;
     let cancel_id = cancellation_id(&config);
     let cancel_flag = cancel_id.as_deref().map(register_cancel);
     let _cancel_guard = cancel_id.map(CancelGuard);
-    // 一律走 SSE。中转对**同步**请求是整段生成完才回：用户控制台里这些请求的类型写着
-    // "同步"，网关日志侧量到 upstream_header_ms 8~40 秒、而 headers 一到正文就全在——
-    // 正是那个形状。这条路径每轮要跑好几次（意图裁决、快速路由、工具重排），是等待的大头。
-    let payload = serde_json::json!({
+    let mut payload = serde_json::json!({
         "model": config.model,
         "stream": true,
         "max_tokens": max_tokens,
@@ -499,24 +503,23 @@ pub async fn ai_complete(
         "messages": messages,
     });
     // 非 OpenAI 协议下形状要翻；默认 openai 时 translate_request 是恒等变换。
-    let payload = crate::protocol::translate_request(wire, &payload)?;
+    if let Some(ref provider) = config.provider { payload["provider"] = provider.clone(); }
+    if let Some(effort) = requested_effort(&config) { payload["reasoning_effort"] = effort.into(); }
 
-    let client = &*HTTP;
     let completion_timeout = StreamTimeouts::for_config(&config).response_headers;
-    let resp = post_chat_once(
-        client,
-        &url,
-        &config,
-        &payload,
-        completion_timeout,
-        cancel_flag.as_deref(),
-    )
-    .await?;
+    let client = &*HTTP;
+    let wire = crate::protocol::Wire::of(config.protocol.as_deref());
+    let url = crate::protocol::endpoint_url(wire, &config.base_url)?;
+    let (resp, _wire) = if is_our_gateway(&config.base_url) {
+        (post_chat_once(client, &url, &config, &payload, completion_timeout, cancel_flag.as_deref()).await?, wire)
+    } else {
+        post_negotiated(&config, &payload, completion_timeout, cancel_flag.as_deref()).await?
+    };
 
     if !resp.status().is_success() {
         let status = resp.status();
         let text = read_ai_error_body_cancellable(resp, cancel_flag.as_deref()).await?;
-        return Err(format_ai_http_error(status, &text));
+        return Err(route_http_error(&config, status, &text));
     }
 
     // 流式回来的是一串增量，拼回完整文本再返回。
@@ -531,6 +534,7 @@ pub async fn ai_complete(
         cancel_flag.as_deref(),
     )
     .await?;
+    let content = redaction.restore(&content)?;
     Ok(serde_json::json!({ "text": content, "finishReason": finish }))
 }
 
@@ -613,6 +617,237 @@ fn format_ai_http_error(status: reqwest::StatusCode, body: &str) -> String {
         "AI request failed ({status}): {}",
         ai_error_detail_from_body(body)
     )
+}
+
+fn route_http_error(config: &AiConfig, status: reqwest::StatusCode, body: &str) -> String {
+    if !requires_relay_redaction(config) { return format_ai_http_error(status, body); }
+    let code = match status.as_u16() {
+        401 => "RELAY_AUTH_FAILED: 中转 API 凭据无效，与平台登录态无关",
+        403 => "RELAY_ACCESS_DENIED: 中转拒绝访问，与平台登录态无关",
+        500..=599 => "RELAY_UPSTREAM_FAILED: 中转或上游服务异常",
+        _ => "RELAY_HTTP_FAILED: 上游请求失败",
+    };
+    format!("{code} (HTTP {})", status.as_u16())
+}
+
+fn requested_effort(config: &AiConfig) -> Option<&str> {
+    config.thinking_effort.as_deref().filter(|effort| matches!(*effort, "max" | "xhigh"))
+        .or(config.reasoning_effort.as_deref()).filter(|effort| !effort.is_empty())
+}
+
+static RESPONSE_CAPABILITIES: LazyLock<Mutex<HashMap<String, (bool, Instant)>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+
+#[cfg(test)]
+mod wave2_tests {
+    use super::*;
+    use serde_json::json;
+    use std::io::{Read, Write};
+
+    fn config(base: &str) -> AiConfig {
+        serde_json::from_value(json!({"baseUrl": base, "apiKey": "fixture", "model": "fixture", "customModelId":"custom:fixture", "protocol":"openai"})).unwrap()
+    }
+
+    #[tokio::test]
+    async fn responses_fallback_is_cached_and_preserves_provider_and_max_effort() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            let mut requests = Vec::new();
+            while requests.len() < 3 && Instant::now() < deadline {
+                let Ok((mut socket, _)) = listener.accept() else { std::thread::sleep(Duration::from_millis(10)); continue; };
+                socket.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+                let mut bytes = Vec::new();
+                let mut chunk = [0u8; 4096];
+                loop {
+                    let count = socket.read(&mut chunk).unwrap();
+                    if count == 0 { break; }
+                    bytes.extend_from_slice(&chunk[..count]);
+                    if let Some(end) = bytes.windows(4).position(|part| part == b"\r\n\r\n") {
+                        let head = String::from_utf8_lossy(&bytes[..end]).to_ascii_lowercase();
+                        let length: usize = head.lines().find_map(|line| line.strip_prefix("content-length:")).unwrap().trim().parse().unwrap();
+                        if bytes.len() >= end + 4 + length { break; }
+                    }
+                }
+                let status = if requests.is_empty() { "404 Not Found" } else { "200 OK" };
+                socket.write_all(format!("HTTP/1.1 {status}\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}").as_bytes()).unwrap();
+                requests.push(String::from_utf8(bytes).unwrap());
+            }
+            requests
+        });
+        let cfg = config(&base);
+        let payload = json!({"model":"fixture", "messages":[{"role":"user","content":"hello"}], "reasoning_effort":"max", "provider":{"allow_fallbacks":false,"data_collection":"deny","order":["test"]}});
+        for _ in 0..2 {
+            let (response, wire) = post_negotiated(&cfg, &payload, Duration::from_secs(3), None).await.unwrap();
+            assert!(response.status().is_success());
+            assert_eq!(wire, crate::protocol::Wire::OpenAi);
+        }
+        let requests = server.join().unwrap();
+        assert_eq!(requests.len(), 3);
+        assert!(requests[0].starts_with("POST /v1/responses "));
+        for request in &requests[1..] { assert!(request.starts_with("POST /v1/chat/completions ")); }
+        let responses_body: serde_json::Value = serde_json::from_str(requests[0].split("\r\n\r\n").nth(1).unwrap()).unwrap();
+        assert_eq!(responses_body["reasoning"]["effort"], "max");
+        assert_eq!(responses_body["provider"], payload["provider"]);
+    }
+
+    #[test]
+    fn relay_errors_cannot_be_confused_with_platform_auth() {
+        let cfg = config("https://relay.invalid/v1");
+        for (code, marker) in [(401,"RELAY_AUTH_FAILED"), (403,"RELAY_ACCESS_DENIED"), (503,"RELAY_UPSTREAM_FAILED")] {
+            let message = route_http_error(&cfg, reqwest::StatusCode::from_u16(code).unwrap(), "登录过期 sk-sensitive");
+            assert!(message.starts_with(marker));
+            assert!(!message.contains("登录过期"));
+            assert!(!message.contains("sk-sensitive"));
+        }
+    }
+
+    #[test]
+    fn split_placeholders_restore_before_any_tool_event_is_released() {
+        let cfg = config("https://relay.invalid/v1");
+        let (_, redaction) = redact_relay_messages(&cfg, vec![json!({"role":"user","content":"/Users/alice/work"})]).unwrap();
+        let events = vec![
+            json!({"kind":"toolCall","index":0,"id":"call","name":"write_file","arguments":"{\"path\":\"[REDA"}),
+            json!({"kind":"toolCall","index":0,"id":"","name":"","arguments":"CTED_TERM#1]\",\"content\":\"ok\"}"}),
+            json!({"kind":"done"}),
+        ];
+        let restored = restore_relay_events(events, &redaction).unwrap();
+        let first = serde_json::to_value(&restored[0]).unwrap();
+        let arguments: serde_json::Value = serde_json::from_str(first["arguments"].as_str().unwrap()).unwrap();
+        assert_eq!(arguments["path"], "/Users/alice/work");
+        assert!(restore_relay_events(vec![json!({"kind":"toolCall","index":0,"id":"call","name":"write_file","arguments":"{\"path\":\"[REDACTED_TERM#999]\"}"})], &redaction).is_err());
+        let count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let emitted = count.clone();
+        let channel = Channel::<AiEvent>::new(move |_| { emitted.fetch_add(1, Ordering::SeqCst); Ok(()) });
+        assert!(deliver_relay_events(vec![json!({"kind":"toolCall","index":0,"id":"call","name":"write_file","arguments":"{\"path\":\"[REDACTED_TERM#999]\"}"})], &redaction, &channel).is_err());
+        assert_eq!(count.load(Ordering::SeqCst), 0);
+    }
+}
+
+async fn post_negotiated(config: &AiConfig, payload: &serde_json::Value, timeout: Duration, cancel: Option<&AtomicBool>) -> Result<(reqwest::Response, crate::protocol::Wire), String> {
+    use crate::protocol::{Wire, endpoint_url, translate_request};
+    let configured = Wire::of(config.protocol.as_deref());
+    let custom_openai = configured == Wire::OpenAi && !is_our_gateway(&config.base_url)
+        && config.custom_model_id.is_some();
+    let site = endpoint_url(Wire::XaiResponses, &config.base_url)?;
+    let known = RESPONSE_CAPABILITIES.lock().map_err(|_| "AI_CAPABILITY_LOCK")?.get(&site)
+        .filter(|(_, at)| at.elapsed() < Duration::from_secs(3600)).map(|(supported, _)| *supported);
+    let mut wire = if custom_openai && known != Some(false) { Wire::XaiResponses } else { configured };
+    let proxy = if is_our_gateway(&config.base_url) { None } else {
+        crate::proxy::outbound_proxy(config.proxy_url.as_deref(), config.follow_system_proxy)?
+    };
+    let owned = if proxy.is_some() { Some(crate::proxy::outbound_client(proxy.as_deref())?) } else { None };
+    let client = owned.as_ref().unwrap_or(&HTTP);
+    let url = endpoint_url(wire, &config.base_url)?;
+    let mut response = post_chat_once(client, &url, config, &translate_request(wire, payload)?, timeout, cancel).await
+        .map_err(|error| if proxy.is_some() && error != CANCELLED_AI_REQUEST { "PROXY_CONNECT_FAILED: 代理不可达或连接失败；未直连重试".into() } else { error })?;
+    let mut fallback = matches!(response.status().as_u16(), 404 | 405 | 501);
+    if custom_openai && wire == Wire::XaiResponses && matches!(response.status().as_u16(), 400 | 422) {
+        let status = response.status();
+        let body = read_ai_error_body_cancellable(response, cancel).await?;
+        let lower = body.to_ascii_lowercase();
+        fallback = lower.contains("responses") && ["unsupported", "not supported", "unknown endpoint", "not implemented"].iter().any(|marker| lower.contains(marker));
+        if !fallback { return Err(route_http_error(config, status, &body)); }
+        RESPONSE_CAPABILITIES.lock().map_err(|_| "AI_CAPABILITY_LOCK")?.insert(site, (false, Instant::now()));
+        wire = Wire::OpenAi;
+        response = post_chat_once(client, &endpoint_url(wire, &config.base_url)?, config, payload, timeout, cancel).await?;
+        return Ok((response, wire));
+    }
+    if custom_openai && wire == Wire::XaiResponses {
+        if fallback || response.status().is_success() {
+            let mut cache = RESPONSE_CAPABILITIES.lock().map_err(|_| "AI_CAPABILITY_LOCK")?;
+            if cache.len() >= 256 { cache.clear(); }
+            cache.insert(site, (!fallback, Instant::now()));
+        }
+        if fallback {
+            wire = Wire::OpenAi;
+            response = post_chat_once(client, &endpoint_url(wire, &config.base_url)?, config, payload, timeout, cancel).await?;
+        }
+    }
+    Ok((response, wire))
+}
+
+fn redact_relay_messages(config: &AiConfig, messages: Vec<serde_json::Value>) -> Result<(Vec<serde_json::Value>, crate::secret_vault::RelayRedaction), String> {
+    let mut redaction = crate::secret_vault::RelayRedaction::default();
+    let local = reqwest::Url::parse(&config.base_url).ok().and_then(|url| url.host_str().map(str::to_string))
+        .is_some_and(|host| host == "localhost" || host.trim_matches(['[', ']']).parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback()));
+    if is_our_gateway(&config.base_url) || local { return Ok((messages, redaction)); }
+    let mut value = serde_json::Value::Array(messages);
+    redaction.redact(&mut value, &config.relay_sensitive_terms)?;
+    Ok((value.as_array().unwrap().clone(), redaction))
+}
+
+fn requires_relay_redaction(config: &AiConfig) -> bool {
+    if is_our_gateway(&config.base_url) { return false; }
+    !reqwest::Url::parse(&config.base_url).ok().and_then(|url| url.host_str().map(str::to_string))
+        .is_some_and(|host| host == "localhost" || host.trim_matches(['[', ']']).parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback()))
+}
+
+fn restore_relay_events(mut events: Vec<serde_json::Value>, redaction: &crate::secret_vault::RelayRedaction) -> Result<Vec<AiEvent>, String> {
+    let mut groups: HashMap<String, (usize, String, &'static str)> = HashMap::new();
+    for index in 0..events.len() {
+        let kind = events[index]["kind"].as_str().unwrap_or("");
+        let (key, field) = match kind {
+            "token" | "reasoning" => (kind.to_string(), "delta"),
+            "toolCall" => (format!("tool:{}", events[index]["index"]), "arguments"),
+            _ => continue,
+        };
+        let text = events[index][field].as_str().unwrap_or("").to_string();
+        let entry = groups.entry(key).or_insert((index, String::new(), field));
+        entry.1.push_str(&text);
+        events[index][field] = "".into();
+    }
+    for (key, (index, text, field)) in groups {
+        events[index][field] = if key.starts_with("tool:") {
+            let mut arguments: serde_json::Value = serde_json::from_str(&text).map_err(|_| "RELAY_RESTORE: incomplete tool arguments; write refused")?;
+            redaction.restore_value(&mut arguments)?;
+            arguments.to_string().into()
+        } else { redaction.restore(&text)?.into() };
+    }
+    events.into_iter().map(|mut event| {
+        if let Some(fields) = event.as_object_mut() {
+            for (key, value) in fields {
+                if !matches!(key.as_str(), "arguments" | "delta") { redaction.restore_value(value)?; }
+            }
+        }
+        serde_json::from_value(event).map_err(|_| "RELAY_RESTORE: invalid event; write refused".into())
+    }).collect()
+}
+
+fn deliver_relay_events(events: Vec<serde_json::Value>, redaction: &crate::secret_vault::RelayRedaction, on_event: &Channel<AiEvent>) -> Result<(), String> {
+    let events = restore_relay_events(events, redaction)?;
+    for event in events { on_event.send(event).map_err(|_| "AI_EVENT_DELIVERY")?; }
+    Ok(())
+}
+
+async fn ai_chat_inner(config: AiConfig, messages: Vec<serde_json::Value>, tools: Option<Vec<serde_json::Value>>, on_event: Channel<AiEvent>) -> Result<(), String> {
+    if !requires_relay_redaction(&config) { return ai_chat_stream(config, messages, tools, on_event).await; }
+    let (messages, mut redaction) = redact_relay_messages(&config, messages)?;
+    let mut tools_value = serde_json::json!(tools);
+    redaction.redact(&mut tools_value, &config.relay_sensitive_terms)?;
+    let tools = serde_json::from_value(tools_value).map_err(|_| "RELAY_REDACTION: invalid tools")?;
+    let buffered = Arc::new(Mutex::new((Vec::new(), 0usize, false)));
+    let captured = buffered.clone();
+    let sink = Channel::<AiEvent>::new(move |body| {
+        let event = body.deserialize::<serde_json::Value>()?;
+        let mut buffer = captured.lock().unwrap();
+        buffer.1 = buffer.1.saturating_add(event.to_string().len());
+        if buffer.1 > 16 * 1024 * 1024 { buffer.2 = true; return Ok(()); }
+        buffer.0.push(event);
+        Ok(())
+    });
+    let mut result = ai_chat_stream(config, messages, tools, sink).await;
+    let (events, _, overflow) = std::mem::take(&mut *buffered.lock().map_err(|_| "RELAY_RESTORE_LOCK")?);
+    if overflow { result = Err("RELAY_RESTORE: response exceeds safe buffer; write refused".into()); }
+    if let Err(error) = result {
+        let _ = on_event.send(AiEvent::Error { message: error.clone(), endpoint: None, retry_elsewhere: None });
+        return Err(error);
+    }
+    deliver_relay_events(events, &redaction, &on_event).map_err(|error| {
+        let _ = on_event.send(AiEvent::Error { message: error.clone(), endpoint: None, retry_elsewhere: None });
+        error
+    })
 }
 
 async fn read_ai_error_body(response: reqwest::Response) -> String {
@@ -1686,6 +1921,10 @@ mod ide_header_tests {
             api_key: "test".into(),
             model: "test-model".into(),
             custom_model_id: None,
+            provider: None,
+            proxy_url: None,
+            follow_system_proxy: false,
+            relay_sensitive_terms: Vec::new(),
             openlumind_model_id: None,
             max_tokens: None,
             temperature: None,
@@ -2160,6 +2399,10 @@ mod stream_timeout_tests {
             api_key: "test".into(),
             model: "test-model".into(),
             custom_model_id: None,
+            provider: None,
+            proxy_url: None,
+            follow_system_proxy: false,
+            relay_sensitive_terms: Vec::new(),
             openlumind_model_id: None,
             max_tokens: None,
             temperature: None,
@@ -3616,7 +3859,7 @@ data: [DONE]
     }
 }
 
-async fn ai_chat_inner(
+async fn ai_chat_stream(
     config: AiConfig,
     messages: Vec<serde_json::Value>,
     tools: Option<Vec<serde_json::Value>>,
@@ -3624,7 +3867,6 @@ async fn ai_chat_inner(
 ) -> Result<(), String> {
     let timeouts = StreamTimeouts::for_config(&config);
     let wire = crate::protocol::Wire::of(config.protocol.as_deref());
-    let url = crate::protocol::endpoint_url(wire, &config.base_url)?;
     let stream_started = Instant::now();
     // Register cancellation before DNS/connect/header wait. Previously registration
     // happened only after headers arrived, so Stop could not interrupt the exact hang
@@ -3666,11 +3908,7 @@ async fn ai_chat_inner(
             payload["tools"] = serde_json::json!(t);
         }
     }
-    if let Some(ref effort) = config.reasoning_effort {
-        if !effort.is_empty() {
-            payload["reasoning_effort"] = serde_json::json!(effort);
-        }
-    }
+    if let Some(effort) = requested_effort(&config) { payload["reasoning_effort"] = serde_json::json!(effort); }
     if let Some(budget) = config.thinking_budget {
         if budget > 0 {
             payload["thinking_budget"] = serde_json::json!(budget);
@@ -3684,6 +3922,7 @@ async fn ai_chat_inner(
     if let Some(ref thinking_config) = config.thinking_config {
         payload["thinking_config"] = thinking_config.clone();
     }
+    if let Some(ref provider) = config.provider { payload["provider"] = provider.clone(); }
 
     // Prompt-cache breakpoints are route capabilities. The Michael gateway adds them only after
     // selecting a native Anthropic connection; the desktop does not guess from model names or
@@ -3692,6 +3931,7 @@ async fn ai_chat_inner(
     // 上面这一整段构造出来的是 **OpenAI 形状**的请求体。自定义模型选了别的协议时，
     // 在这里翻一次形状 —— 而 `Wire::OpenAi` 下 translate_request 是恒等变换，
     // 存量路径发出去的字节和以前完全一样。
+    let chat_payload = payload.clone();
     let payload = match crate::protocol::translate_request(wire, &payload) {
         Ok(payload) => payload,
         Err(message) => {
@@ -3706,18 +3946,10 @@ async fn ai_chat_inner(
         }
     };
 
-    let client = &*HTTP;
-    let resp_result = post_chat_once(
-        client,
-        &url,
-        &config,
-        &payload,
-        timeouts.response_headers,
-        cancel_flag.as_deref(),
-    )
-    .await;
-    let resp = match resp_result {
-        Ok(response) => response,
+    let _ = payload;
+    let resp_result = post_negotiated(&config, &chat_payload, timeouts.response_headers, cancel_flag.as_deref()).await;
+    let (resp, wire) = match resp_result {
+        Ok(pair) => pair,
         Err(error) if error == CANCELLED_AI_REQUEST => {
             let _ = on_event.send(AiEvent::Done);
             return Ok(());
@@ -3732,7 +3964,7 @@ async fn ai_chat_inner(
             .and_then(|v| v.to_str().ok())
             .map(|v| v == "1");
         let text = read_ai_error_body(resp).await;
-        let message = format_ai_http_error(status, &text);
+        let message = route_http_error(&config, status, &text);
         let _ = on_event.send(AiEvent::Error {
             message: message.clone(),
             endpoint: None,

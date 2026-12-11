@@ -21,6 +21,127 @@ use std::path::{Path, PathBuf};
 const SERVICE: &str = "OpenLumind 密钥库";
 const INDEX_FILE: &str = "secret_vault_index.json";
 
+#[derive(Clone, Default)]
+pub(crate) struct RelayRedaction {
+    replacements: Vec<(String, String)>,
+}
+
+impl RelayRedaction {
+    pub(crate) fn redact(&mut self, value: &mut Value, terms: &[String]) -> Result<(), String> {
+        match value {
+            Value::String(text) => {
+                if text.contains("[REDACTED") { return Err("RELAY_REDACTION: unresolved input placeholder".into()); }
+                let mut matches: Vec<(String, &'static str)> = terms.iter().filter(|term| !term.is_empty())
+                    .map(|term| (term.clone(), "TERM")).collect();
+                if let Ok(home) = std::env::var("HOME") { if home.len() > 1 { matches.push((home, "TERM")); } }
+                let paths = regex::Regex::new(r#"[A-Za-z]:\\[^\s\"'<>;,{}\[\]]*|(?:\$HOME|~|/(?:Users|home|Volumes|private|tmp|workspace|workspaces|opt|srv|var|mnt|media))(?:[/\\][^\s\"'<>;,{}\[\]]*)?"#).unwrap();
+                matches.extend(paths.find_iter(text).map(|found| (found.as_str().to_string(), "TERM")));
+                let emails = regex::Regex::new(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}").unwrap();
+                matches.extend(emails.find_iter(text).map(|found| (found.as_str().to_string(), "PII")));
+                let ips = regex::Regex::new(r"(?:\d{1,3}\.){3}\d{1,3}|\[?[fF][cCdDeE][0-9a-fA-F:]+\]?").unwrap();
+                matches.extend(ips.find_iter(text).filter_map(|found| {
+                    let raw = found.as_str();
+                    let ip = raw.trim_matches(['[', ']']).parse::<std::net::IpAddr>().ok()?;
+                    let sensitive = match ip {
+                        std::net::IpAddr::V4(ip) => ip.is_private() || ip.is_loopback() || ip.is_link_local() || (ip.octets()[0] == 100 && ip.octets()[1] & 0xc0 == 64),
+                        std::net::IpAddr::V6(ip) => ip.is_unique_local() || ip.is_unicast_link_local(),
+                    };
+                    sensitive.then(|| (raw.to_string(), "PII"))
+                }));
+                matches.sort_by(|left, right| right.0.len().cmp(&left.0.len()));
+                matches.dedup();
+                let original = text.clone();
+                let mut output = String::new();
+                let mut offset = 0;
+                while offset < original.len() {
+                    if let Some((raw, kind)) = matches.iter().find(|(raw, _)| original[offset..].starts_with(raw)) {
+                        let marker = if let Some((marker, _)) = self.replacements.iter().find(|(_, prior)| prior == raw) {
+                            marker.clone()
+                        } else {
+                            let marker = format!("[REDACTED_{kind}#{}]", self.replacements.len() + 1);
+                            self.replacements.push((marker.clone(), raw.clone()));
+                            marker
+                        };
+                        output.push_str(&marker);
+                        offset += raw.len();
+                    } else {
+                        let next = original[offset..].chars().next().unwrap();
+                        output.push(next);
+                        offset += next.len_utf8();
+                    }
+                }
+                *text = output;
+            }
+            Value::Array(items) => for item in items { self.redact(item, terms)?; },
+            Value::Object(fields) => {
+                let mut scrubbed = serde_json::Map::new();
+                for (key, mut item) in std::mem::take(fields) {
+                    let mut key = Value::String(key);
+                    self.redact(&mut key, terms)?;
+                    self.redact(&mut item, terms)?;
+                    if scrubbed.insert(key.as_str().unwrap().to_string(), item).is_some() { return Err("RELAY_REDACTION: duplicate key".into()); }
+                }
+                *fields = scrubbed;
+            },
+            _ => {}
+        }
+        Ok(())
+    }
+
+    pub(crate) fn restore(&self, text: &str) -> Result<String, String> {
+        let mut output = String::new();
+        let mut rest = text;
+        while let Some(start) = rest.find("[REDACTED") {
+            output.push_str(&rest[..start]);
+            let marked = &rest[start..];
+            let end = marked.find(']').ok_or("RELAY_RESTORE: incomplete placeholder; write refused")?;
+            let marker = &marked[..=end];
+            let (_, raw) = self.replacements.iter().find(|(known, _)| known == marker)
+                .ok_or("RELAY_RESTORE: unknown placeholder; write refused")?;
+            output.push_str(raw);
+            rest = &marked[end + 1..];
+        }
+        output.push_str(rest);
+        Ok(output)
+    }
+
+    pub(crate) fn restore_value(&self, value: &mut Value) -> Result<(), String> {
+        match value {
+            Value::String(text) => *text = self.restore(text)?,
+            Value::Array(items) => for item in items { self.restore_value(item)?; },
+            Value::Object(fields) => {
+                let mut restored = serde_json::Map::new();
+                for (key, mut item) in std::mem::take(fields) {
+                    self.restore_value(&mut item)?;
+                    if restored.insert(self.restore(&key)?, item).is_some() { return Err("RELAY_RESTORE: duplicate key; write refused".into()); }
+                }
+                *fields = restored;
+            },
+            _ => {}
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod relay_tests {
+    use super::*;
+    #[test]
+    fn private_terms_paths_and_pii_round_trip_without_partial_leaks() {
+        let original = json!({"content": "$HOME /Users/alice/private/project 192.168.12.34 /Volumes/drive/conda 秘密项目"});
+        let mut value = original.clone();
+        let mut redaction = RelayRedaction::default();
+        redaction.redact(&mut value, &["秘密项目".into()]).unwrap();
+        let wire = value.to_string();
+        for raw in ["$HOME", "alice", "private/project", "192.168.12.34", "drive/conda", "秘密项目"] { assert!(!wire.contains(raw)); }
+        assert!(wire.contains("[REDACTED_TERM#"));
+        assert!(wire.contains("[REDACTED_PII#"));
+        redaction.restore_value(&mut value).unwrap();
+        assert_eq!(value, original);
+        for marker in ["[REDACTED_TERM#999]", "[REDACTED_PII#", "[REDACTED]"] { assert!(redaction.restore(marker).is_err()); }
+    }
+}
+
 /// 系统变量不能当密钥名：前端会把名字注入命令环境，覆盖它们会破坏 shell。
 const SYSTEM_VARS: &[&str] = &[
     "PATH", "HOME", "SHELL", "USER", "PWD", "OLDPWD", "TMPDIR", "LANG", "LC_ALL", "TERM",

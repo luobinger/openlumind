@@ -390,6 +390,7 @@ pub fn tasks_list(root: String) -> Result<Vec<TaskDefinition>, String> {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TaskRunResult {
+    spool_paths: Vec<String>,
     code: i32,
     stdout: String,
     stderr: String,
@@ -553,6 +554,7 @@ pub async fn task_run_capture(
     no_network: Option<bool>,
     core_deny: Option<Vec<String>>,
 ) -> Result<TaskRunResult, String> {
+    let slot = command_slots().acquire_owned().await.map_err(|_| "command slots closed")?;
     // Run the blocking spawn + wait loop on the blocking pool, NOT the Tauri
     // event-loop thread. A sync command here blocks that thread for the command's
     // whole duration (up to the command timeout), freezing the whole IDE — the cause
@@ -569,7 +571,8 @@ pub async fn task_run_capture(
             .map(PathBuf::from)
             .collect(),
     };
-    tauri::async_runtime::spawn_blocking(move || {
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let _slot = slot;
         task_run_capture_inner_with_opts(
             cwd,
             command,
@@ -581,7 +584,13 @@ pub async fn task_run_capture(
         )
     })
     .await
-    .map_err(|e| format!("task thread join failed: {e}"))?
+    .map_err(|e| format!("task thread join failed: {e}"))?;
+    result
+}
+
+fn command_slots() -> std::sync::Arc<tokio::sync::Semaphore> {
+    static SLOTS: std::sync::LazyLock<std::sync::Arc<tokio::sync::Semaphore>> = std::sync::LazyLock::new(|| std::sync::Arc::new(tokio::sync::Semaphore::new(6)));
+    SLOTS.clone()
 }
 
 /// 命令还在跑的时候把输出**逐块**推给前端（事件 `task-capture-chunk`）。
@@ -638,13 +647,16 @@ fn read_capped_live<R: std::io::Read>(
     cap: usize,
     live: Option<&CaptureLive>,
     stream: &'static str,
-) {
+) -> Result<Option<String>, String> {
+    let mut spool = crate::output_spool::OutputSpool::new();
     let mut buf = [0u8; 8192];
     let mut carry: Vec<u8> = Vec::new();
     loop {
         match r.read(&mut buf) {
-            Ok(0) | Err(_) => break,
+            Ok(0) => break,
+            Err(error) => return Err(format!("OUTPUT_READ: {error}")),
             Ok(n) => {
+                spool.append(&buf[..n])?;
                 if out.len() < cap {
                     let take = (cap - out.len()).min(n);
                     out.extend_from_slice(&buf[..take]);
@@ -665,6 +677,9 @@ fn read_capped_live<R: std::io::Read>(
             live.emit(stream, &String::from_utf8_lossy(&carry));
         }
     }
+    let (preview, path) = spool.finish()?;
+    *out = preview;
+    Ok(path)
 }
 
 #[allow(dead_code)]
@@ -717,6 +732,8 @@ fn task_run_capture_inner_with_opts(
     if command.trim().is_empty() {
         return Err("empty task command".into());
     }
+    let dir = crate::terminal::validated_command_cwd(&cwd)?;
+    crate::shell_env::check_build_disk(&dir, &command)?;
 
     #[cfg(windows)]
     let mut cmd = {
@@ -848,26 +865,27 @@ fn task_run_capture_inner_with_opts(
     // the child), capping each so a flood can't exhaust memory.
     let mut out_pipe = child.stdout.take().unwrap();
     let mut err_pipe = child.stderr.take().unwrap();
-    let (tx_o, rx_o) = std::sync::mpsc::channel::<Vec<u8>>();
-    let (tx_e, rx_e) = std::sync::mpsc::channel::<Vec<u8>>();
+    let (tx_o, rx_o) = std::sync::mpsc::channel();
+    let (tx_e, rx_e) = std::sync::mpsc::channel();
     let live_o = live.clone();
     let live_e = live;
     std::thread::spawn(move || {
         let mut b = Vec::new();
-        read_capped_live(&mut out_pipe, &mut b, MAX_TASK_OUTPUT, live_o.as_ref(), "stdout");
-        let _ = tx_o.send(b);
+        let result = read_capped_live(&mut out_pipe, &mut b, MAX_TASK_OUTPUT, live_o.as_ref(), "stdout");
+        let _ = tx_o.send(result.map(|path| (b, path)));
     });
     std::thread::spawn(move || {
         let mut b = Vec::new();
-        read_capped_live(&mut err_pipe, &mut b, MAX_TASK_OUTPUT, live_e.as_ref(), "stderr");
-        let _ = tx_e.send(b);
+        let result = read_capped_live(&mut err_pipe, &mut b, MAX_TASK_OUTPUT, live_e.as_ref(), "stderr");
+        let _ = tx_e.send(result.map(|path| (b, path)));
     });
 
     // Wait with a timeout and kill a command that runs too long (a dev server, a
     // watch, or one blocked on input) instead of hanging the caller forever.
     let timeout_secs = timeout_secs
         .unwrap_or(TASK_TIMEOUT_SECS)
-        .clamp(1, TASK_TIMEOUT_SECS);
+        .clamp(1, TASK_TIMEOUT_SECS)
+        .min(if crate::shell_env::needs_stdin(&command) { 8 } else { TASK_TIMEOUT_SECS });
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(timeout_secs);
     let mut timed_out = false;
     let mut cancelled = false;
@@ -892,12 +910,29 @@ fn task_run_capture_inner_with_opts(
         }
     };
 
-    let out_bytes = rx_o
+    if !timed_out && !cancelled { terminate_task_tree(&mut child); }
+    let (mut out_bytes, out_path) = rx_o
         .recv_timeout(std::time::Duration::from_secs(2))
-        .unwrap_or_default();
-    let err_bytes = rx_e
+        .map_err(|_| "OUTPUT_READ: stdout drain timed out")??;
+    let (mut err_bytes, err_path) = rx_e
         .recv_timeout(std::time::Duration::from_secs(2))
-        .unwrap_or_default();
+        .map_err(|_| "OUTPUT_READ: stderr drain timed out")??;
+    let mut spool_paths: Vec<String> = out_path.into_iter().chain(err_path).collect();
+    if spool_paths.is_empty() && out_bytes.len() + err_bytes.len() > MAX_TASK_OUTPUT {
+        let mut spool = crate::output_spool::OutputSpool::new();
+        spool.append(&out_bytes)?;
+        spool.append(&err_bytes)?;
+        let (_, path) = spool.finish()?;
+        spool_paths.extend(path);
+        for bytes in [&mut out_bytes, &mut err_bytes] {
+            if bytes.len() > 32 * 1024 {
+                let tail = bytes[bytes.len() - 16 * 1024..].to_vec();
+                bytes.truncate(16 * 1024);
+                bytes.extend_from_slice(b"\n[... see full output spool ...]\n");
+                bytes.extend(tail);
+            }
+        }
+    }
 
     // 收尾：把整个进程组清干净。
     //
@@ -919,10 +954,12 @@ fn task_run_capture_inner_with_opts(
     // 解不动才按系统代码页解，并且会把末尾被 8KB 分块/2MB 上限切断的半截字符去掉。
     let mut stdout = crate::process_util::decode_process_output(&out_bytes);
     let mut stderr = crate::process_util::decode_process_output(&err_bytes);
-    let mut truncated = truncate_on_boundary(&mut stdout, MAX_TASK_OUTPUT)
+    let mut truncated = !spool_paths.is_empty() | truncate_on_boundary(&mut stdout, MAX_TASK_OUTPUT)
         | truncate_on_boundary(&mut stderr, MAX_TASK_OUTPUT);
+    for path in &spool_paths { stderr.push_str(&format!("\n[完整输出: {path}；可分段读取]\n")); }
     if timed_out {
         truncated = true;
+        if crate::shell_env::needs_stdin(&command) { stderr.push_str("\n[STDIN_BLOCKED: 8 秒交互输入探测到期，已回收命令进程组；请显式提供参数或 stdin。]\n"); }
         // 这句话原来只有一个版本：「长时间运行的命令（如启动服务器）请在终端里手动运行」。
         //
         // 但绝大多数超时不是"你启了个服务"，而是"这条一次性命令就是慢"——冷编一个
@@ -960,6 +997,7 @@ fn task_run_capture_inner_with_opts(
         && sandbox_kind != "none"
         && crate::sandbox::is_policy_denial(&combined);
     Ok(TaskRunResult {
+        spool_paths,
         code,
         stdout,
         stderr,
@@ -993,6 +1031,46 @@ fn terminate_task_tree(child: &mut std::process::Child) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn six_commands_run_concurrently_and_release_slots_on_drop() {
+        let slots = super::command_slots();
+        let permits: Vec<_> = (0..6).map(|_| slots.clone().try_acquire_owned().unwrap()).collect();
+        assert!(slots.clone().try_acquire_owned().is_err());
+        drop(permits);
+        assert_eq!(slots.available_permits(), 6);
+    }
+    #[cfg(unix)]
+    #[test]
+    fn stdin_blocked_capture_is_killed_within_eight_seconds() {
+        let root = temp_root("wave2-stdin");
+        let started = std::time::Instant::now();
+        let result = super::task_run_capture_inner(root.to_string_lossy().into_owned(), "read answer || sleep 30".into(), None, false, None, None).unwrap();
+        assert!(result.timed_out);
+        assert!(result.stderr.contains("STDIN_BLOCKED"));
+        assert!(started.elapsed() < std::time::Duration::from_secs(10));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+    #[cfg(unix)]
+    #[test]
+    fn independent_cwd_and_large_capture_are_connected_to_spooling() {
+        for split_streams in [false, true] {
+        let root = temp_root("wave2-spool");
+        let command = if split_streams { "pwd; awk 'BEGIN { for (count=0;count<1100000;count++) { printf \"x\"; printf \"y\" > \"/dev/stderr\" }; print \"FINAL_ERROR\" }'" } else { "pwd; awk 'BEGIN { for (count=0;count<2200000;count++) printf \"x\"; print \"FINAL_ERROR\" }'" };
+        let result = super::task_run_capture_inner(root.to_string_lossy().into_owned(), command.into(), Some(30), false, None, None).unwrap();
+        assert_eq!(result.code, 0);
+        assert!(result.truncated);
+        assert!(result.stdout.contains("FINAL_ERROR"));
+        assert_eq!(result.spool_paths.len(), 1);
+        let path = std::path::PathBuf::from(&result.spool_paths[0]);
+        let bytes = std::fs::read(&path).unwrap();
+        assert!(bytes.len() > super::MAX_TASK_OUTPUT);
+        assert!(bytes.windows(b"FINAL_ERROR\n".len()).any(|part| part == b"FINAL_ERROR\n"));
+        assert!(result.stdout.starts_with(std::fs::canonicalize(&root).unwrap().to_string_lossy().as_ref()));
+        std::fs::remove_file(&path).unwrap();
+        std::fs::remove_dir(path.parent().unwrap()).unwrap();
+        std::fs::remove_dir_all(root).unwrap();
+        }
+    }
 
     /// 用户实拍的原话：「该用什么就用什么，而不是有能用的工具就一直走终端」。
     /// 查过：撞上这件事时整个仓库没有任何一处提醒过模型，所以它没理由改。
