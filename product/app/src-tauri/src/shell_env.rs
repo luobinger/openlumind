@@ -23,6 +23,116 @@
 
 use std::collections::HashMap;
 
+pub(crate) fn extra_toolchain_bins(home: &str) -> Vec<String> {
+    let mut roots = vec![std::path::PathBuf::from(home)];
+    for mount_dir in ["/Volumes", "/mnt", "/media"] {
+        if let Ok(entries) = std::fs::read_dir(mount_dir) { roots.extend(entries.flatten().take(64).map(|entry| entry.path())); }
+    }
+    let mut paths = Vec::new();
+    for root in roots {
+        for suffix in ["miniconda3/bin", "anaconda3/bin", "miniforge3/bin", "mambaforge/bin", "google-cloud-sdk/bin", ".pyenv/shims", ".local/share/uv/python/bin"] {
+            let path = root.join(suffix);
+            if path.is_dir() { paths.push(path.to_string_lossy().into_owned()); }
+        }
+    }
+    for name in ["CONDA_PREFIX", "CONDA_ROOT", "CLOUDSDK_ROOT_DIR", "PYENV_ROOT"] {
+        if let Ok(root) = std::env::var(name) {
+            let path = std::path::Path::new(&root).join(if name == "PYENV_ROOT" { "shims" } else { "bin" });
+            if path.is_dir() { paths.push(path.to_string_lossy().into_owned()); }
+        }
+    }
+    paths
+}
+
+pub(crate) fn needs_stdin(command: &str) -> bool {
+    if command.replace("||", "").contains('|') || command.contains('<') { return false; }
+    command.split([';', '&', '\n']).any(|part| {
+        let words: Vec<_> = part.split_whitespace().collect();
+        let verb = words.first().copied().unwrap_or("").rsplit('/').next().unwrap_or("");
+        matches!(verb, "read" | "select" | "cat" | "python" | "python3" | "py" | "node")
+            && (words.len() == 1 || verb == "read" || verb == "select" || words.get(1) == Some(&"-"))
+    })
+}
+
+pub(crate) fn check_build_disk(path: &std::path::Path, command: &str) -> Result<(), String> {
+    let large = command.split_whitespace().any(|word| matches!(word, "build" | "install" | "ci" | "bundle"));
+    if !large { return Ok(()); }
+    let free = crate::platform_b1::disk_free(Some(path.to_string_lossy().into_owned()))?;
+    check_disk_bytes(free["avail"].as_u64().ok_or("DISK_CHECK: unavailable")?)
+}
+
+fn check_disk_bytes(available: u64) -> Result<(), String> {
+    if available < 1024 * 1024 * 1024 { return Err("LOW_DISK: 构建/安装前磁盘可用空间不足 1 GiB，请释放空间后重试".into()); }
+    Ok(())
+}
+
+#[cfg(unix)]
+pub(crate) fn probe_shell(shell: &str, script: &str, budget_ms: u64) -> Option<Vec<u8>> {
+    use std::os::unix::process::CommandExt;
+    use std::process::Stdio;
+    let flags = if shell == "/bin/sh" { "-c" } else { "-lic" };
+    let mut child = std::process::Command::new(shell).args([flags, script])
+        .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).process_group(0).spawn().ok()?;
+    let mut output = child.stdout.take()?;
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        use std::io::Read;
+        let mut bytes = Vec::new();
+        let result = output.by_ref().take(1024 * 1024 + 1).read_to_end(&mut bytes);
+        let _ = sender.send(result.map(|_| bytes));
+    });
+    let started = std::time::Instant::now();
+    let success = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status.success(),
+            Err(_) => break false,
+            _ if started.elapsed().as_millis() >= budget_ms as u128 => break false,
+            _ => std::thread::sleep(std::time::Duration::from_millis(10)),
+        }
+    };
+    unsafe { libc::kill(-(child.id() as i32), libc::SIGKILL); }
+    let _ = child.wait();
+    let bytes = receiver.recv_timeout(std::time::Duration::from_millis(100)).ok()?.ok()?;
+    (success && bytes.len() <= 1024 * 1024).then_some(bytes)
+}
+
+#[cfg(test)]
+mod wave2_shell_tests {
+    use super::*;
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn zshrc_timeout_reaps_its_background_process_group() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(format!("wave2-zshrc-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join(".zshrc"), "sleep 20 &\nprint -r -- $! > \"$ZDOTDIR/child.pid\"\nsleep 20\n").unwrap();
+        let shell = root.join("probe-zsh");
+        std::fs::write(&shell, format!("#!/bin/sh\nexport ZDOTDIR='{}'\nexec /bin/zsh \"$@\"\n", root.display())).unwrap();
+        std::fs::set_permissions(&shell, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(probe_shell(shell.to_str().unwrap(), "printf done", 500).is_none());
+        let pid: i32 = std::fs::read_to_string(root.join("child.pid")).unwrap().trim().parse().unwrap();
+        let status = std::process::Command::new("/bin/ps").args(["-p", &pid.to_string(), "-o", "stat="]).output().unwrap();
+        let state = String::from_utf8_lossy(&status.stdout);
+        assert!(state.trim().is_empty() || state.trim().starts_with('Z'), "background child remains live: {state}");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    fn stdin_detection_and_disk_checks_distinguish_builds() {
+        for command in ["read answer", "python3", "node", "cat", "py -"] { assert!(needs_stdin(command)); }
+        for command in ["cargo build", "python3 main.py", "echo x | cat", "python3 <<'PY'\nprint(1)\nPY"] { assert!(!needs_stdin(command)); }
+        assert!(check_disk_bytes(1024).unwrap_err().starts_with("LOW_DISK"));
+        assert!(check_disk_bytes(2 * 1024 * 1024 * 1024).is_ok());
+    }
+    #[cfg(unix)]
+    #[test]
+    fn shell_probe_bounds_blocked_rc_and_background_pipe_holders() {
+        let started = std::time::Instant::now();
+        assert!(probe_shell("/bin/sh", "sleep 20", 80).is_none());
+        assert!(started.elapsed() < std::time::Duration::from_secs(2));
+        assert_eq!(probe_shell("/bin/sh", "sleep 20 & printf done", 2000).unwrap(), b"done");
+    }
+}
+
 // ---------------------------------------------------------------------------
 // 纯函数部分：不带 cfg，两个平台上都能测
 // ---------------------------------------------------------------------------

@@ -61,6 +61,7 @@ pub struct TermSecretEnv {
 }
 
 struct Term {
+    output_spool: Arc<Mutex<crate::output_spool::OutputSpool>>,
     master: Box<dyn MasterPty + Send>,
     writer: Box<dyn Write + Send>,
     child: Box<dyn portable_pty::Child + Send + Sync>,
@@ -77,6 +78,59 @@ struct Term {
 }
 
 const MAX_SCROLLBACK_BYTES: usize = 64 * 1024;
+
+fn spool_pty_output(spool: &Mutex<crate::output_spool::OutputSpool>, channel: &Mutex<Option<Channel<TermEvent>>>, bytes: &[u8]) {
+    let message = match spool.lock() {
+        Ok(mut output) => {
+            let had_path = output.path.is_some();
+            match output.append(bytes) {
+                Err(error) => Some(format!("\r\n[{error}]\r\n")),
+                Ok(()) if !had_path => output.path.as_ref().map(|path| format!("\r\n[完整终端输出: {}]\r\n", path.display())),
+                _ => None,
+            }
+        }
+        Err(_) => Some("\r\n[OUTPUT_SPOOL: state poisoned]\r\n".into()),
+    };
+    if let Some(data) = message {
+        if let Ok(channel) = channel.lock() { if let Some(channel) = channel.as_ref() { let _ = channel.send(TermEvent::Data { data }); } }
+    }
+}
+
+#[tauri::command]
+pub fn term_output_spool(state: State<TerminalState>, id: u32) -> Result<Option<String>, String> {
+    let state = state.inner.lock().map_err(|_| "terminal state poisoned")?;
+    let term = state.terms.get(&id).ok_or("no such terminal")?;
+    let spool = term.output_spool.lock().map_err(|_| "output spool poisoned")?;
+    Ok(spool.path.as_ref().map(|path| path.to_string_lossy().into_owned()))
+}
+
+pub(crate) fn validated_command_cwd(cwd: &str) -> Result<std::path::PathBuf, String> {
+    let path = crate::files::require_inside_workspace(cwd, true)?;
+    if !path.is_dir() { return Err("COMMAND_CWD: expected an existing directory".into()); }
+    Ok(path)
+}
+
+#[cfg(test)]
+mod wave2_cwd_tests {
+    use super::*;
+    #[test]
+    fn cwd_validation_is_independent_and_does_not_follow_sensitive_symlinks() {
+        let process_cwd = std::env::current_dir().unwrap();
+        let root = std::env::temp_dir().join(format!("wave2-cwd-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        assert_eq!(validated_command_cwd(root.to_str().unwrap()).unwrap(), std::fs::canonicalize(&root).unwrap());
+        std::fs::write(root.join("file"), "data").unwrap();
+        assert!(validated_command_cwd(root.join("file").to_str().unwrap()).is_err());
+        #[cfg(unix)]
+        {
+            let sensitive = std::path::PathBuf::from(std::env::var("HOME").unwrap()).join(".lumind");
+            std::os::unix::fs::symlink(sensitive, root.join("escape")).unwrap();
+            assert!(validated_command_cwd(root.join("escape").to_str().unwrap()).is_err());
+        }
+        assert_eq!(std::env::current_dir().unwrap(), process_cwd);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}
 
 // Kill the shell whenever a Term is dropped — so clearing the table (on reload /
 // app exit) reaps the child process and its reader thread (which exits on EOF),
@@ -169,6 +223,7 @@ pub fn term_open(
     sandbox: Option<bool>,
     on_event: Channel<TermEvent>,
 ) -> Result<u32, String> {
+    let cwd = cwd.map(|path| validated_command_cwd(&path).map(|resolved| resolved.to_string_lossy().into_owned())).transpose()?;
     let pty_system = native_pty_system();
     let cols = cols.max(1);
     let rows = rows.max(1);
@@ -292,6 +347,8 @@ pub fn term_open(
     let channel_for_reader = channel_slot.clone();
     let paused_for_reader = paused_ctrl.clone();
     let scrollback_for_reader = scrollback.clone();
+    let output_spool = Arc::new(Mutex::new(crate::output_spool::OutputSpool::new()));
+    let spool_for_reader = output_spool.clone();
     let coalesce = coalesce_ms.unwrap_or(0).min(50);
 
     let terms_for_reader = state.inner.clone();
@@ -302,6 +359,7 @@ pub fn term_open(
         inner.terms.insert(
             id,
             Term {
+                output_spool,
                 master: pair.master,
                 writer,
                 child,
@@ -370,6 +428,7 @@ pub fn term_open(
             match reader.read(&mut buf) {
                 Ok(0) => break,
                 Ok(n) => {
+                    spool_pty_output(&spool_for_reader, &channel_for_reader, &buf[..n]);
                     if let Ok(mut sb) = scrollback_for_reader.lock() {
                         sb.extend(&buf[..n]);
                         while sb.len() > MAX_SCROLLBACK_BYTES {
@@ -519,6 +578,9 @@ pub fn term_attach(
     id: u32,
     on_event: Channel<TermEvent>,
 ) -> Result<(), String> {
+    if let Some(path) = term_output_spool(state.clone(), id)? {
+        let _ = on_event.send(TermEvent::Data { data: format!("\r\n[完整终端输出: {path}]\r\n") });
+    }
     let (channel_slot, paused_ctrl, scrollback, sandbox, sandbox_requested) = {
         let inner = state.inner.lock().map_err(|_| "terminal state poisoned")?;
         let term = inner.terms.get(&id).ok_or("no such terminal")?;
@@ -664,6 +726,7 @@ pub(crate) fn spawn_custom_pty(
     meta: Option<String>,
     on_event: Channel<TermEvent>,
 ) -> Result<u32, String> {
+    let cwd = cwd.map(|path| validated_command_cwd(&path).map(|resolved| resolved.to_string_lossy().into_owned())).transpose()?;
     let pty_system = native_pty_system();
     let cols = cols.max(1);
     let rows = rows.max(1);
@@ -701,6 +764,8 @@ pub(crate) fn spawn_custom_pty(
     let channel_for_reader = channel_slot.clone();
     let paused_for_reader = paused_ctrl.clone();
     let scrollback_for_reader = scrollback.clone();
+    let output_spool = Arc::new(Mutex::new(crate::output_spool::OutputSpool::new()));
+    let spool_for_reader = output_spool.clone();
     let terms_for_reader = state.inner.clone();
 
     let id = {
@@ -710,6 +775,7 @@ pub(crate) fn spawn_custom_pty(
         inner.terms.insert(
             id,
             Term {
+                output_spool,
                 master: pair.master,
                 writer,
                 child,
@@ -764,6 +830,7 @@ pub(crate) fn spawn_custom_pty(
             match reader.read(&mut buf) {
                 Ok(0) | Err(_) => break,
                 Ok(n) => {
+                    spool_pty_output(&spool_for_reader, &channel_for_reader, &buf[..n]);
                     if let Ok(mut sb) = scrollback_for_reader.lock() {
                         sb.extend(&buf[..n]);
                         while sb.len() > MAX_SCROLLBACK_BYTES {
@@ -1074,7 +1141,7 @@ mod tests {
         // 断言源码形状：真正构造 argv 要起一个 PTY，测试里跑不了。
         // 切掉 #[cfg(test)] 再断言——needle 就写在这个测试自己的源码里。
         let full = include_str!("terminal.rs");
-        let src = &full[..full.find("#[cfg(test)]").unwrap_or(full.len())];
+        let src = &full[..full.find("#[cfg(test)]\nmod tests").unwrap_or(full.len())];
         let win = src
             .find("#[cfg(windows)]")
             .map(|i| &src[i..])

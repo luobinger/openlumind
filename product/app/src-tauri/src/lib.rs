@@ -78,6 +78,7 @@ mod ssh;
 mod sysctl;
 mod tasks;
 mod terminal;
+mod output_spool;
 /// 进程级环境变量在测试里只有一把锁：`auth` 和 `mcp` 曾各写各的 `ENV_LOCK`，
 /// 于是一边改 HOME、另一边正在读 HOME，红的每次都不是同一条。见 test_env.rs。
 #[cfg(test)]
@@ -695,6 +696,7 @@ pub fn run() {
             extensions::ext_install_builtin,
             extensions::ext_install_from_path,
             terminal::term_open,
+            terminal::term_output_spool,
             terminal::term_write,
             terminal::term_resize,
             terminal::term_close,
@@ -782,6 +784,7 @@ pub fn run() {
             knowledge::codeberg_search,
             knowledge::sourcegraph_search,
             local_discovery::local_discovery,
+            local_discovery::local_models_discover,
             public_data::live_environment,
             game::game_scaffold,
             web_scaffold::web_scaffold,

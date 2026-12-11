@@ -2992,3 +2992,71 @@ mod tests {
         assert!(limitations.contains("capped at 10 km"));
     }
 }
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalModel {
+    pub id: String,
+    pub service: String,
+    pub base_url: String,
+}
+
+async fn probe_models(client: reqwest::Client, port: u16, service: &'static str) -> Vec<LocalModel> {
+    let base = format!("http://127.0.0.1:{port}");
+    let path = if service == "Ollama" { "/api/tags" } else { "/v1/models" };
+    let result = tokio::time::timeout(std::time::Duration::from_millis(700), async {
+        use futures_util::StreamExt;
+        let response = client.get(format!("{base}{path}")).send().await.ok()?;
+        if !response.status().is_success() { return None; }
+        let mut stream = response.bytes_stream();
+        let mut body = Vec::new();
+        while let Some(chunk) = stream.next().await {
+            let chunk = chunk.ok()?;
+            if body.len() + chunk.len() > 1024 * 1024 { return None; }
+            body.extend_from_slice(&chunk);
+        }
+        serde_json::from_slice::<serde_json::Value>(&body).ok()
+    }).await.ok().flatten();
+    let Some(result) = result else { return Vec::new(); };
+    let list = result["models"].as_array().or_else(|| result["data"].as_array());
+    list.into_iter().flatten().filter_map(|model| {
+        let id = model["id"].as_str().or_else(|| model["name"].as_str())?;
+        if id.is_empty() || id.len() > 512 { return None; }
+        Some(LocalModel { id: id.into(), service: service.into(), base_url: format!("{base}/v1") })
+    }).collect()
+}
+
+#[tauri::command]
+pub async fn local_models_discover() -> Result<Vec<LocalModel>, String> {
+    let client = reqwest::Client::builder().no_proxy().redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(std::time::Duration::from_millis(300)).build().map_err(|_| "LOCAL_MODELS_CLIENT")?;
+    let probes = [(11434, "Ollama"), (1234, "LM Studio"), (8000, "vLLM"), (8080, "llama.cpp"), (1337, "Jan")];
+    Ok(futures_util::future::join_all(probes.into_iter().map(|(port, service)| probe_models(client.clone(), port, service))).await.into_iter().flatten().collect())
+}
+
+#[cfg(test)]
+mod model_probe_tests {
+    use super::*;
+    #[tokio::test]
+    async fn model_probe_reads_openai_and_ollama_and_bounds_silent_services() {
+        use std::io::{Read, Write};
+        for (service, body, expected) in [("Ollama", r#"{"models":[{"name":"local-one"}]}"#, "local-one"), ("Jan", r#"{"data":[{"id":"local-two"}]}"#, "local-two")] {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let server = std::thread::spawn(move || {
+                let (mut socket, _) = listener.accept().unwrap();
+                socket.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+                let mut request = [0u8; 4096];
+                let count = socket.read(&mut request).unwrap();
+                assert!(String::from_utf8_lossy(&request[..count]).contains(if service == "Ollama" { "/api/tags" } else { "/v1/models" }));
+                socket.write_all(format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes()).unwrap();
+            });
+            let models = probe_models(reqwest::Client::new(), port, service).await;
+            assert_eq!(models[0].id, expected);
+            server.join().unwrap();
+        }
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let started = std::time::Instant::now();
+        assert!(probe_models(reqwest::Client::new(), listener.local_addr().unwrap().port(), "Jan").await.is_empty());
+        assert!(started.elapsed() < Duration::from_secs(2));
+    }
+}
