@@ -94,7 +94,6 @@ impl Wire {
                 "最大输出必须有个数：Anthropic 要求 max_tokens，没填时按 32000 发；模型上限低于这个数的（例如 Haiku 一族 64000/8192）请自己填，否则上游会 400。",
             ],
             Wire::XaiResponses => &[
-                "最深的两档（xhigh / max）会被折成 high：能不能收这两个词是按模型定的，本机没有模型目录。",
                 "缓存明细只有读命中数：Responses 不报缓存写入量，缓存计量会比实际少一半。",
             ],
         }
@@ -113,6 +112,9 @@ pub fn endpoint_url(wire: Wire, base_url: &str) -> Result<String, String> {
         return Err("AI base URL must start with http:// or https://".into());
     }
     if wire == Wire::OpenAi {
+        for suffix in ["/responses", "/messages"] {
+            if let Some(stripped) = base.strip_suffix(suffix) { return Ok(format!("{stripped}/chat/completions")); }
+        }
         // ↓↓ 从 ai.rs::chat_completions_url **逐字**搬来，一个分支都没动。存量自定义模型
         // 和网关线路全部落这里，URL 因此不可能变。ai.rs 里那三条既有断言现在钉的是这段。
         if base.ends_with("/chat/completions") {
@@ -508,11 +510,6 @@ fn oai_to_anthropic(body: &Value) -> Result<Value, String> {
                     .map(str::trim)
                     .filter(|e| !e.is_empty() && *e != "off")
                 {
-                    let effort = match effort {
-                        // 目录不在手上，最深的两档折成 Anthropic 一定认的 high。
-                        "xhigh" | "max" => "high",
-                        other => other,
-                    };
                     out.insert("output_config".into(), json!({ "effort": effort }));
                 }
             }
@@ -705,19 +702,13 @@ fn oai_to_xai_responses(body: &Value) -> Result<Value, String> {
         out.insert("tool_choice".into(), tc.clone());
     }
 
-    // Responses 收的是 `reasoning: { effort }`。摘要不需要任何开关：grok-4.6 默认就回
-    // summary。最深的两档能不能收是按模型定的，本机没有目录 → 折成 high，别拿一个上游
-    // 可能不认的词赌整轮。
+    // Responses 收的是 `reasoning: { effort }`，深度档位保留调用方的原值。
     if let Some(effort) = body
         .get("reasoning_effort")
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|e| !e.is_empty() && *e != "off")
     {
-        let effort = match effort {
-            "xhigh" | "max" => "high",
-            other => other,
-        };
         out.insert("reasoning".into(), json!({ "effort": effort }));
     }
 
@@ -732,7 +723,7 @@ fn oai_to_xai_responses(body: &Value) -> Result<Value, String> {
     {
         out.insert("max_output_tokens".into(), v.clone());
     }
-    for key in ["temperature", "top_p", "user", "prompt_cache_key"] {
+    for key in ["temperature", "top_p", "user", "prompt_cache_key", "provider"] {
         if let Some(v) = body.get(key) {
             out.insert(key.into(), v.clone());
         }
@@ -1503,14 +1494,14 @@ mod tests {
         assert_eq!(thinking["thinking"], json!({"type":"enabled","budget_tokens":10000}));
         assert_eq!(thinking["max_tokens"], json!(14096));
         assert!(thinking.get("output_config").is_none(), "旧家族不能发 effort");
-        // adaptive 一族：深度旋钮在 output_config.effort 上；xhigh 折成 high
+        // adaptive 一族：深度旋钮在 output_config.effort 上。
         let adaptive = translate_request(
             Wire::Anthropic,
             &json!({"model":"claude-sonnet-5","messages":[],"thinking":{"type":"adaptive"},
                     "reasoning_effort":"xhigh"}),
         )
         .unwrap();
-        assert_eq!(adaptive["output_config"], json!({"effort":"high"}));
+        assert_eq!(adaptive["output_config"], json!({"effort":"xhigh"}));
         // **没给 thinking 就一个字都不发** —— 猜错代际就是硬 400
         let no_thinking = translate_request(
             Wire::Anthropic,
@@ -1683,8 +1674,8 @@ mod tests {
         assert!(out.get("max_tokens").is_none());
         assert!(out.get("stream_options").is_none());
         assert!(out.get("mc_prefix").is_none());
-        // 深度：没有模型目录，xhigh 折成一定认的 high
-        assert_eq!(out["reasoning"], json!({"effort": "high"}));
+        // 深度与调用方选择一致。
+        assert_eq!(out["reasoning"], json!({"effort": "xhigh"}));
         assert!(out.get("reasoning_effort").is_none());
         // 这两个 Responses 是收的，别顺手一起丢了
         assert_eq!(out["temperature"], json!(0.3));

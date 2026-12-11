@@ -17,6 +17,145 @@ use tauri::ipc::Channel;
 
 const FLOW_MARKER: &str = "__MFLOW__";
 
+pub(crate) fn validate_outbound_proxy(raw: &str) -> Result<reqwest::Url, String> {
+    let url = reqwest::Url::parse(raw).map_err(|_| "PROXY_INVALID: invalid proxy URL")?;
+    if !matches!(url.scheme(), "http" | "https" | "socks5" | "socks5h")
+        || url.host_str().is_none() || url.port_or_known_default().unwrap_or(0) == 0
+        || url.path() != "/" && !url.path().is_empty() || url.query().is_some() || url.fragment().is_some()
+    { return Err("PROXY_INVALID: expected http(s):// or socks5(h)://host:port".into()); }
+    Ok(url)
+}
+
+fn proxy_readout(text: &str) -> Result<Option<String>, String> {
+    let field = |key: &str| text.lines().find_map(|line| {
+        line.trim().strip_prefix(key).and_then(|rest| rest.trim_start().strip_prefix(':')).map(str::trim)
+    });
+    if field("ProxyAutoConfigEnable") == Some("1") || field("ProxyAutoDiscoveryEnable") == Some("1") {
+        return Err("PROXY_SYSTEM: PAC requires an explicit proxy URL".into());
+    }
+    for (enabled, host, port, scheme) in [
+        ("SOCKSEnable", "SOCKSProxy", "SOCKSPort", "socks5h"),
+        ("HTTPSEnable", "HTTPSProxy", "HTTPSPort", "http"),
+        ("HTTPEnable", "HTTPProxy", "HTTPPort", "http"),
+    ] {
+        if field(enabled) == Some("1") {
+            let raw = format!("{scheme}://{}:{}", field(host).ok_or("PROXY_INVALID: missing system host")?, field(port).ok_or("PROXY_INVALID: missing system port")?);
+            return validate_outbound_proxy(&raw).map(|url| Some(url.to_string()));
+        }
+    }
+    Ok(None)
+}
+
+pub(crate) fn outbound_proxy(explicit: Option<&str>, follow_system: bool) -> Result<Option<String>, String> {
+    if let Some(raw) = explicit { return validate_outbound_proxy(raw).map(|url| Some(url.to_string())); }
+    if !follow_system { return Ok(None); }
+    for name in ["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy", "HTTP_PROXY", "http_proxy"] {
+        if let Ok(raw) = std::env::var(name) {
+            if !raw.is_empty() { return validate_outbound_proxy(&raw).map(|url| Some(url.to_string())); }
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let bytes = crate::shell_env::probe_shell("/bin/sh", "/usr/sbin/scutil --proxy", 1000)
+            .ok_or("PROXY_SYSTEM: system proxy query failed")?;
+        return proxy_readout(&String::from_utf8_lossy(&bytes));
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let bytes = crate::shell_env::probe_shell("/bin/sh", "gsettings get org.gnome.system.proxy mode", 1000)
+            .ok_or("PROXY_SYSTEM: cannot query desktop proxy")?;
+        let mode = String::from_utf8_lossy(&bytes);
+        if mode.trim() == "'none'" { return Ok(None); }
+        if mode.trim() != "'manual'" { return Err("PROXY_SYSTEM: PAC requires an explicit proxy URL".into()); }
+        for (kind, scheme) in [("socks", "socks5h"), ("https", "http"), ("http", "http")] {
+            let script = format!("gsettings get org.gnome.system.proxy.{kind} host; gsettings get org.gnome.system.proxy.{kind} port");
+            let bytes = crate::shell_env::probe_shell("/bin/sh", &script, 1000).ok_or("PROXY_SYSTEM: proxy query failed")?;
+            let text = String::from_utf8_lossy(&bytes);
+            let mut lines = text.lines();
+            let host = lines.next().unwrap_or("").trim_matches('\'');
+            let port = lines.next().unwrap_or("0");
+            if !host.is_empty() && port != "0" {
+                return validate_outbound_proxy(&format!("{scheme}://{host}:{port}")).map(|url| Some(url.to_string()));
+            }
+        }
+        return Err("PROXY_SYSTEM: manual proxy is empty".into());
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    Ok(None)
+}
+
+pub(crate) fn outbound_client(proxy: Option<&str>) -> Result<reqwest::Client, String> {
+    let mut builder = reqwest::Client::builder().no_proxy().redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(std::time::Duration::from_secs(10));
+    if let Some(raw) = proxy {
+        let url = validate_outbound_proxy(raw)?;
+        builder = builder.proxy(reqwest::Proxy::all(url.as_str()).map_err(|_| "PROXY_INVALID: unsupported proxy")?);
+    }
+    builder.build().map_err(|_| "PROXY_CLIENT: transport initialization failed".into())
+}
+
+#[cfg(test)]
+mod outbound_tests {
+    use super::*;
+    #[tokio::test]
+    async fn socks_routes_and_guarded_domains_use_the_validated_ip() {
+        for remote_dns in [false, true] {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let server = std::thread::spawn(move || {
+                use std::io::{Read, Write};
+                let (mut socket, _) = listener.accept().unwrap();
+                socket.set_read_timeout(Some(std::time::Duration::from_secs(3))).unwrap();
+                let mut greeting = [0u8; 2];
+                socket.read_exact(&mut greeting).unwrap();
+                let mut methods = vec![0u8; greeting[1] as usize];
+                socket.read_exact(&mut methods).unwrap();
+                socket.write_all(&[5, 0]).unwrap();
+                let mut request = [0u8; 4];
+                socket.read_exact(&mut request).unwrap();
+                let destination = match request[3] {
+                    1 => { let mut ip = [0u8; 4]; socket.read_exact(&mut ip).unwrap(); std::net::Ipv4Addr::from(ip).to_string() },
+                    3 => { let mut length = [0u8;1]; socket.read_exact(&mut length).unwrap(); let mut host = vec![0u8;length[0] as usize]; socket.read_exact(&mut host).unwrap(); String::from_utf8(host).unwrap() },
+                    other => panic!("unexpected SOCKS address type {other}"),
+                };
+                let mut target_port = [0u8; 2]; socket.read_exact(&mut target_port).unwrap();
+                socket.write_all(&[5,0,0,1,127,0,0,1,0,80]).unwrap();
+                let mut http = [0u8; 4096]; socket.read(&mut http).unwrap();
+                socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok").unwrap();
+                destination
+            });
+            let proxy = format!("socks5h://127.0.0.1:{port}");
+            let client = if remote_dns { outbound_client(Some(&proxy)).unwrap() } else {
+                let target = crate::net_guard::validate_with_resolver("http://pinned.invalid/", crate::net_guard::EgressPolicy::PublicOnly,
+                    |_, port| Ok(vec![std::net::SocketAddr::new("93.184.216.34".parse().unwrap(), port)])).unwrap();
+                crate::net_guard::build_proxy_pinned_client(&target, std::time::Duration::from_secs(3), Some(&proxy)).unwrap()
+            };
+            assert_eq!(client.get("http://pinned.invalid/").send().await.unwrap().text().await.unwrap(), "ok");
+            assert_eq!(server.join().unwrap(), if remote_dns { "pinned.invalid" } else { "93.184.216.34" });
+        }
+    }
+    #[test]
+    fn validates_socks_and_system_settings_without_direct_fallback() {
+        for url in ["socks5://127.0.0.1:1080", "socks5h://localhost:1080", "http://localhost:8080"] {
+            assert!(outbound_client(Some(url)).is_ok());
+        }
+        for url in ["", "ftp://localhost:1", "socks5://localhost", "http://localhost:0", "http://localhost:1/?key=secret"] {
+            assert!(outbound_client(Some(url)).is_err());
+        }
+        assert_eq!(proxy_readout("SOCKSEnable : 1\nSOCKSProxy : 127.0.0.1\nSOCKSPort : 1080").unwrap().unwrap(), "socks5h://127.0.0.1:1080");
+    }
+    #[tokio::test]
+    async fn dead_proxy_fails_instead_of_reaching_destination() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let dead = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let proxy = format!("socks5://{}", dead.local_addr().unwrap());
+        drop(dead);
+        assert!(outbound_client(Some(&proxy)).unwrap().get(format!("http://{}/", listener.local_addr().unwrap())).send().await.is_err());
+        assert!(listener.accept().is_err());
+    }
+}
+
 /// Port of the currently-running capture proxy (if any). Read by browser.rs so the automation
 /// browser routes THROUGH the capture proxy — that's what makes "抓包 + browser 走一遍" actually
 /// work (otherwise the browser's traffic never reaches mitmproxy and capture_flows stays empty).
@@ -702,7 +841,7 @@ mod tests {
         // 源码里，include_str! 会把它们一起读进来，于是「不包含」恒假、断言恒红。
         // 本仓库为同一个形状栽过（注释把源码断言喂饱）。
         let full = include_str!("proxy.rs");
-        let src = &full[..full.find("#[cfg(test)]").unwrap_or(full.len())];
+        let src = &full[..full.find("#[cfg(test)]\nmod tests").unwrap_or(full.len())];
         assert!(
             !src.contains(r#"let resolved = "mitmdump".to_string()"#),
             "Windows 分支又把 mitmdump 写死成字面量了 —— 下面那道守卫会恒真，装了也说没装"
