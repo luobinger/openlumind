@@ -188,13 +188,10 @@ fn note_of(entry: Option<&Value>) -> String {
 }
 
 fn hint_of_value(value: &str) -> String {
-    let chars: Vec<char> = value.chars().collect();
-    if chars.len() < 8 {
-        return "••••".to_string();
-    }
-    let head: String = chars.iter().take(3).collect();
-    let tail: String = chars.iter().skip(chars.len() - 2).collect();
-    format!("{head}…{tail}")
+    // H8: 提示只给长度形态，绝不带原文字符——head/tail 泄漏等于在索引里
+    // 存了一份可供猜测/比对的密钥指纹，且 list 接口会把它发回前端。
+    let _ = value;
+    "••••".to_string()
 }
 
 fn hint_of(entry: Option<&Value>) -> String {
@@ -385,10 +382,25 @@ mod tests {
     }
 
     #[test]
+    fn load_index_corrupt_never_overwrites_original() {
+        // I1: 索引损坏必须报错且原文件一字不动——返回空 map 再 save 会把整份
+        // 密钥清单盖成空，钥匙串里的值从此找不到入口。
+        let dir = std::env::temp_dir().join(format!("sv-corrupt-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("secret_vault_index.json");
+        std::fs::write(&path, "{broken json").unwrap();
+        let before = std::fs::read_to_string(&path).unwrap();
+        let err = load_index(&path).unwrap_err();
+        assert!(err.starts_with("SECRET_VAULT_INDEX"), "unexpected: {err}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), before, "损坏索引原文件被改动了");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn keychain_service_is_isolated_from_upstream_brand_and_hints_are_safe() {
         assert_eq!(SERVICE, "OpenLumind 密钥库");
         assert!(!SERVICE.contains("Mr. Day One"));
         assert_eq!(hint_of_value("short"), "••••");
-        assert_eq!(hint_of_value("sk-1234567890ab"), "sk-…ab");
+        assert_eq!(hint_of_value("sk-1234567890ab"), "••••");
     }
 }

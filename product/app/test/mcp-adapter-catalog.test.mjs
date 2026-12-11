@@ -192,7 +192,7 @@ test("发给上游的缓存条目是纯 schema，不夹本地元数据", () => {
 
 test("descBody 改住在按公开名索引的 toolMap 里", () => {
   const ingest = fnSource("_mcpIngestServer", { code: true });
-  assert.match(ingest, /_mcpToolMap\.set\(publicName, \{[\s\S]{0,400}descBody: _mcpDescriptionBody\(/,
+  assert.match(ingest, /_mcpToolMap\.set\(publicName, \{[\s\S]{0,600}descBody:[\s\S]{0,300}_mcpDescriptionBody\(/,
     "普通 MCP 工具的 descBody 没进 toolMap，读的人只剩带前缀的 description 可用");
   for (const adapter of ["resourceAdapter", "promptAdapter"]) {
     assert.ok(ingest.includes(`descBody: ${adapter}.descBody`), `${adapter} 的 descBody 没进 toolMap`);

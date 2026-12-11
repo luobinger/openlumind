@@ -1,6 +1,6 @@
 {
   "version": "1.2.0",
-  "baseline": "v1.2.0 + 路线B2 Wave1 Rust（0.14.32底座、P0安全防线与底座加固）",
+  "baseline": "v1.2.0 + 路线B2 Wave1 双轨（0.14.32底座、Rust P0安全加固与前端H4/H6/H8/I1/B5/MCP冻结UI）",
   "binary_name": "lumind-ide",
   "installed_app_path": "~/Applications/OpenLumind.app",
   "installed_binary_name": "lumind-ide",
@@ -10,7 +10,7 @@
   "rollback_backup": "OpenLumind.app.bak-20261210-150856",
   "latest_session_log": "design/status/session_log_2026-12-11_路线B2_Wave1_P0安全防线与底座加固.md",
   "latest_session_title": "路线 B2 · Wave 1 Rust：P0 安全防线与底座加固",
-  "source_branch": "kettu/route-b-phase-b2wave-1-codex-01432-p0",
+  "source_branch": "kettu/route-b-phase-b2wave-1",
   "source_base_commit": "b92406b99dd9d3ccb068a5e877503bd12300ac91",
   "source_delivery": "committed-in-isolated-worktree; not pushed or installed",
   "tests": {
@@ -44,5 +44,17 @@
     "mutation_restored_failed": 0,
     "scope": ["H1", "H2", "H3", "H5", "H6-Rust", "H7", "I1-Rust", "B5"],
     "not_verified": ["native Keychain runtime", "Linux bubblewrap runtime", "Windows runtime", "installed-app UI", "Claude Code parallel track", "server suite (historical counts retained)"]
+  },
+  "wave1_frontend_verification": {
+    "verified_at": "2026-12-11",
+    "source_commit": "25b536762318eab8e3ee46d30ed9738657844cef",
+    "session_log": "design/status/session_log_2026-12-11_路线B2场景1_前端审批网关H8I1.md",
+    "npm_test_passed": 4004,
+    "npm_test_failed": 1,
+    "npm_failure": "pin IPC registration absent on frontend-only baseline; integrated verification pending",
+    "cargo_test_lib_passed": 763,
+    "offline_files": 108,
+    "offline_assertions": 667,
+    "scope": ["H4", "H6-gateway", "H8", "I1-frontend", "B5", "MCP freeze UI"]
   }
 }

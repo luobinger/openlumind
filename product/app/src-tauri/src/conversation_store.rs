@@ -256,6 +256,13 @@ fn open_field(stored: &str, table: &str) -> String {
     crate::local_crypto::open(stored, table).unwrap_or_else(|_| stored.to_string())
 }
 
+/// H8/I1：显式解密。密文（lc1: 前缀）解不开必须报错，不许把密文当明文继续解析——
+/// 那会让损坏/错钥的情况变成一串看不懂的 JSON 错误，且无法与「文件不存在」区分。
+/// 非 lc1: 的旧明文在 local_crypto::open 内已原样放行（Ok），不进错误路径。
+fn open_field_checked(stored: &str, table: &str) -> Result<String, String> {
+    crate::local_crypto::open(stored, table)
+}
+
 fn stored_event(message: &Value) -> Result<StoredEvent, String> {
     let original = serde_json::to_string(message)
         .map_err(|error| format!("conversation event serialization failed: {error}"))?;
@@ -518,10 +525,21 @@ async fn invalidate_rendered_tx(
 }
 
 fn decode_snapshot(payload: String, expected_checksum: String) -> Option<Value> {
-    let plain = open_field(&payload, "state");
-    (checksum(&plain) == expected_checksum)
-        .then(|| serde_json::from_str(&plain).ok())
-        .flatten()
+    // H8/I1：解密失败（含错钥/密文损坏）直接判不可解，走备份恢复路径并留警告，
+    // 绝不拿密文原文去比 checksum——比对失败也只会得到同一个 None，但那条路
+    // 把「密钥丢了」伪装成了「快照损坏」，运维时无从下手。
+    let plain = match open_field_checked(&payload, "state") {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("[conversation_store] 快照解密失败，将尝试备份恢复: {e}");
+            return None;
+        }
+    };
+    if checksum(&plain) != expected_checksum {
+        eprintln!("[conversation_store] 快照校验和不一致，将尝试备份恢复");
+        return None;
+    }
+    serde_json::from_str(&plain).ok()
 }
 
 async fn upsert_session_tx(
@@ -2003,7 +2021,8 @@ pub async fn conversation_session_load(
         .await
         .map_err(|error| format!("conversation session load failed: {error}"))?;
     let Some(row) = row else { return Ok(None) };
-    let raw: String = open_field(&row.get::<String, _>("session_json"), "sessions");
+    let raw: String = open_field_checked(&row.get::<String, _>("session_json"), "sessions")
+        .map_err(|error| format!("conversation session decrypt failed: {error}"))?;
     let mut value: Value = serde_json::from_str(&raw)
         .map_err(|error| format!("conversation session decode failed: {error}"))?;
     // 和快照回填走同一套：把转录长度信息补上，前端才知道要不要按需拉取。

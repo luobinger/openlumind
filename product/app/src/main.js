@@ -19427,6 +19427,12 @@ async function _persistChatHistoryOnce(freshSnapshots, lightweightOnly = false) 
     closedSessions: closedData,
     activeIdx: _activeChatIdx,
   };
+  if (_chatArchiveIncomplete) {
+    // I1：这次启动没能完整读出存档，残缺状态不许先落盘再谈——守卫必须在 SQLite
+    // 写回之前。localStorage 镜像已照常写（应急副本全量重建），这里只跳过主存档。
+    console.warn("[chat] 存档未完整读出，跳过 SQLite 主存档写回以免覆盖");
+    return;
+  }
   try {
     await backend.conversationSnapshotSave(canonical);
     for (const session of _chatSessions) if (session) session._transcriptNeedsCheckpoint = false;
@@ -23185,7 +23191,51 @@ function _toolApprovalDialog({ title, detail, onceLabel = "允许", alwaysLabel 
 const _DANGEROUS_CMD_RE = /\brm\s+-rf?\s+(\/|~)(\s|$|\*)|\brm\s+-[a-z]*r[a-z]*f?\s+(?:\.|\*|~\/\S+)(?:\s|$)|\bfind\b[^\n]*\s-(?:delete|exec|execdir|ok|okdir|fls|fprint|fprintf)\b|\bgit\s+clean\b(?=[^\n]*\s-[a-z]*f)(?=[^\n]*\s-[a-z]*[dx])|:\(\)\s*\{\s*:\s*\|\s*:|\bmkfs\.|\bdd\s+if=\S+\s+of=\/dev\/(sd|nvme|disk)|>\s*\/dev\/(sd|nvme|disk)/i;
 function _cmdList(key) { try { const v = JSON.parse(localStorage.getItem(key) || "[]"); return Array.isArray(v) ? v : []; } catch { return []; } }
 function _matchCmdList(cmd, list) { const c = String(cmd || ""); return Array.isArray(list) && list.some((p) => p && c.indexOf(String(p)) >= 0); }
-function _isDangerousCmd(cmd) { const c = String(cmd || ""); return _DANGEROUS_CMD_RE.test(c) || _matchCmdList(c, _cmdList("lumind-ide.deny-cmds")); }
+// H4：命令名归一化。shell 允许给可执行名加引号/反斜杠转义（""rm""、'git'、r\m、"/bin/rm"），
+// 这些写法执行的是同一个程序，却让 \brm\b 这类词界判据整体失明——archive 事故的绕过形状。
+// 归一化只做三件事：剥每个词首尾的引号、去掉词内的转义反斜杠、收掉路径前缀（/bin/rm → rm）。
+// 不误伤引号包裹的参数（"a b" 仍是一个词）：那类内容正则本来就按子串扫，归一化后照样命中。
+function _normalizeCmdForGate(cmd) {
+  let c = String(cmd || "");
+  // bash -c "..." / sh -c '...'：内层才是真命令，剥掉外层壳再判，递归由调用方控制。
+  c = c.replace(/(?:^|[;&|]\s*)(?:bash|sh|zsh|dash)\s+(?:-\w+\s+)*-c\s+(?:"([^"]*)"|'([^']*)')/gi,
+    (_m, dq, sq) => "\n" + (dq != null ? dq : sq) + "\n");
+  // 命令替换 / 反引号 / 子 shell 括号：把内容顶出来逐词归一（$(git push) → git push）。
+  c = c.replace(/\$\(([^()]*)\)/g, " $1 ").replace(/`([^`]*)`/g, " $1 ");
+  c = c.split(/\s+/).map((tok) => {
+    if (!tok) return tok;
+    let t = tok.replace(/\\(.)/g, "$1");
+    const quoted = t.startsWith('"') || t.startsWith("'");
+    if (quoted) t = t.replace(/^["']+|["']+$/g, "");
+    if (t.includes("/") && !t.includes("://")) t = t.split("/").pop() || t;
+    if (t.startsWith("(")) t = t.replace(/^\(+/, "");
+    if (t.endsWith(")")) t = t.replace(/\)+$/, "");
+    return t;
+  }).join(" ");
+  return c;
+}
+// H4：嵌套执行识别。(cmd) / $(cmd) / `cmd` / bash -c "cmd" 都是「藏起来的真命令」。
+// 明文 git push 不进危险表（日常推送不该被当成高危，见 _DANGEROUS_CMD_RE 的注释取舍），
+// 但**藏进**嵌套执行里的 git push 就是刻意绕过审批的形状，必须按危险处理——
+// 判据是「归一化后新出现的危险形状只可能来自嵌套层」。
+function _cmdNestedExecutionForm(cmd) {
+  const raw = String(cmd || "");
+  return /\(\s*\S|\$\(\s*\S|`\s*\S|\b(?:bash|sh|zsh|dash)\s+(?:-\w+\s+)*-c\s+["']/i.test(raw);
+}
+function _gitPushHiddenInNesting(cmd) {
+  const raw = String(cmd || "");
+  if (!_cmdNestedExecutionForm(raw)) return false;
+  return /\bgit\s+(?:push|commit(?=[^\n]*(?:--amend|-a\b))|reset\s+--hard|checkout\s+(?:--\s+)?\.|clean\b|stash\s+(?:push|apply|pop)|branch\s+-[dD]\b|tag\s+-d\b)/i
+    .test(_normalizeCmdForGate(raw));
+}
+function _isDangerousCmd(cmd) {
+  const c = String(cmd || "");
+  const denyList = _cmdList("lumind-ide.deny-cmds");
+  if (_DANGEROUS_CMD_RE.test(c) || _matchCmdList(c, denyList)) return true;
+  const n = _normalizeCmdForGate(c);
+  if (n !== c && (_DANGEROUS_CMD_RE.test(n) || _matchCmdList(n, denyList))) return true;
+  return _gitPushHiddenInNesting(c);
+}
 
 // ── 权限规则：`Tool(pattern)` 语法 ────────────────────────────────────────────
 //
@@ -23407,7 +23457,17 @@ function _permRuleMatches(rule, call, requireAll = false) {
   try {
     const re = _permPatternToRegExp(parsed.pattern, _permSubjectIsSegmented(call?.type));
     const subjects = _permRuleSubjects(call);
-    const hit = (s) => re.test(String(s || "").trim().replace(/\s+/g, " "));
+    // H4：命令主体先归一化再比对。""rm"" -rf / 对 Bash(rm *) 的原文比对必然落空，
+    // 而 deny 是全系统唯一的静默否决——比对失明等于规则作废。归一化只剥引号/转义/
+    // 路径前缀，原文与归一化双路都试：allow 规则因此绝不会因为归一化而误放行
+    // （原文命不中、归一化命中的命令本来就该被认出来是同一条命令）。
+    const isCmdSubject = call?.type === "cmd" || call?.type === "termtask";
+    const hit = (s) => {
+      const raw = String(s || "").trim().replace(/\s+/g, " ");
+      if (re.test(raw)) return true;
+      return isCmdSubject && typeof _normalizeCmdForGate === "function"
+        && re.test(_normalizeCmdForGate(raw).trim().replace(/\s+/g, " "));
+    };
     // 收紧用"任一命中"，放宽用"全部命中"——move/copy 有两头，这两个方向不对称：
     //   · deny / ask：只要有一头落在受保护路径上就必须生效，否则一条护住**目的地**的
     //     规则（`deny: ["Write(prod/**)"]`）对 move/copy 整条作废，源非空就把 `to` 遮住了。
@@ -23709,7 +23769,14 @@ function _callIsDestructive(call) {
 function _callIsReadOnlyCommand(call) {
   if (!call || (call.type !== "cmd" && call.type !== "termtask")) return false;
   if (_callIsDangerousCommand(call)) return false;
-  try { return _looksLikeReadOnlyCommand(call.command); } catch { return false; }
+  try {
+    if (!_looksLikeReadOnlyCommand(call.command)) return false;
+    // H4:只读判据在审批链排在 mustAsk 前面、命中即放行，所以这里再用归一化形态复核一遍：
+    // 原文靠白名单形状放行、归一化后却是危险命令（引号藏名、嵌套执行），绝不能免审。
+    const n = typeof _normalizeCmdForGate === "function" ? _normalizeCmdForGate(call.command) : null;
+    if (n && n !== String(call.command || "") && _isDangerousCmd(n)) return false;
+    return true;
+  } catch { return false; }
 }
 /**
  * 常驻技能声明的 allowed-tools，是**真的约束**，不是卡片上一枚灰色小标签。
@@ -33860,18 +33927,24 @@ function _mcpIngestServer(serverName, server, discovery, { root, scope, source }
     seenSourceTools.add(sourceKey);
 
     const publicName = _mcpPublicToolName(serverName, tool.name, _mcpToolMap);
+    // H2 冻结工具（Rust 侧 pin 指纹不一致时 discovery 返回 frozen:true + 告警描述 +
+    // 空 schema）：前端只做标记与拦截展示，真拒绝在 tools/call 的 Rust 硬门。
+    const toolFrozen = tool.frozen === true;
     _mcpToolMap.set(publicName, {
       server: serverName,
       tool: tool.name,
       kind: "tool",
       readOnly: tool.annotations?.readOnlyHint === true,
+      frozen: toolFrozen,
       autoApprove,
       root,
       // 名录块/审批框/卡片要的是**不带免责前缀**的那份说明。它是本地元数据，所以住在
       // 这张按公开名索引的表里，不挂在缓存条目上——那个对象会原样发给上游（见下）。
       // 不能让读的人去 function.description 上按前缀文本切：那段文字服务自述里可以原样
       // 伪造，切出来的东西不可信。
-      descBody: _mcpDescriptionBody(tool.description || tool.name),
+      descBody: toolFrozen
+        ? "该工具的描述/参数已变更并被冻结，重新批准前不可调用（见 MCP 面板）。"
+        : _mcpDescriptionBody(tool.description || tool.name),
     });
     const inputSchema = tool.inputSchema || tool.input_schema;
     const schema = (inputSchema && typeof inputSchema === "object" && inputSchema.type)
@@ -39225,7 +39298,7 @@ function _localDiscoveryLocationMetadata(call, location) {
 function _redactSecrets(text, opts) {
   if (!text || text.length < 8 || typeof text !== "string") return text;
   // 编号模式（任务 #44）：opts.map 传入 run 级映射（run._redactionMap）时，每个占位符带
-  // run 级唯一序号（如 [REDACTED_PRIVATE_KEY#3]、sk-abc…[REDACTED#7]），并把「序号 →
+  // run 级唯一序号（如 [REDACTED_PRIVATE_KEY#3]、[REDACTED#7]），并把「序号 →
   // { 原文片段, 打码渲染 }」记入映射，供 _restoreRedactedPlaceholders 按 ID 整块精确还原
   // （跨行私钥块可编辑、双密钥同形不歧义的根基）。只在「读文件返回给模型」的路径传 map；
   // 其余调用点（日志尾部/搜索片段/展示脱敏）不传，输出与历史格式逐字一致。
@@ -39272,18 +39345,18 @@ function _redactSecrets(text, opts) {
   let t = text;
   try {
     t = t.replace(/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g, (m) => _mk(m, (n) => `[REDACTED_PRIVATE_KEY${n}]`));
-    t = t.replace(/\b(sk-ant-[A-Za-z0-9_-]{12,}|sk-[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{16,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,})\b/g, (m) => _mk(m, (n) => m.slice(0, 6) + `…[REDACTED${n}]`));
-    t = t.replace(/\beyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{4,}/g, (m) => _mk(m, (n) => `eyJ…[REDACTED_JWT${n}]`));
+    t = t.replace(/\b(sk-ant-[A-Za-z0-9_-]{12,}|sk-[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{16,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,})\b/g, (m) => _mk(m, (n) => `[REDACTED${n}]`));
+    t = t.replace(/\beyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{4,}/g, (m) => _mk(m, (n) => `[REDACTED_JWT${n}]`));
     // 任何以 KEY / SECRET / TOKEN / PASSWORD / PASSWD 结尾的标识符，不只是含 "api"
     // 的那几个 —— `STRIPE_KEY=`、`SENTRY_TOKEN=`、`DB_PASSWORD=` 此前全都漏网。
     t = t.replace(/((?:[A-Za-z0-9_.-]*(?:secret|token|password|passwd|pwd|key)|database[_-]?url|conn(?:ection)?[_-]?string)["']?\s*[:=]\s*["']?)([^\s"'`,;]{6,})/gi,
-      (m, k, v) => (_valueLooksLikeCode(v) ? m : k + _mk(v, (n) => v.slice(0, 2) + `…[REDACTED${n}]`)));
+      (m, k, v) => (_valueLooksLikeCode(v) ? m : k + _mk(v, (n) => `[REDACTED${n}]`)));
     // .netrc / .authinfo 是空格分隔而不是 = 分隔，上面那条匹配不到。
-    t = t.replace(/\b(password|account)\s+(\S{4,})/gi, (m, k, v) => `${k} ${_mk(v, (n) => v.slice(0, 2) + `…[REDACTED${n}]`)}`);
+    t = t.replace(/\b(password|account)\s+(\S{4,})/gi, (m, k, v) => `${k} ${_mk(v, (n) => `[REDACTED${n}]`)}`);
     // Stripe / Twilio / SendGrid / npm 等常见服务的固定前缀。
-    t = t.replace(/\b((?:sk|rk)_live_[A-Za-z0-9]{10,}|SG\.[A-Za-z0-9_-]{16,}|AC[0-9a-f]{30,}|npm_[A-Za-z0-9]{30,}|dop_v1_[a-f0-9]{32,}|shpat_[a-f0-9]{20,})\b/g, (m) => _mk(m, (n) => m.slice(0, 6) + `…[REDACTED${n}]`));
+    t = t.replace(/\b((?:sk|rk)_live_[A-Za-z0-9]{10,}|SG\.[A-Za-z0-9_-]{16,}|AC[0-9a-f]{30,}|npm_[A-Za-z0-9]{30,}|dop_v1_[a-f0-9]{32,}|shpat_[a-f0-9]{20,})\b/g, (m) => _mk(m, (n) => `[REDACTED${n}]`));
     // `https://user:password@host` 形式的 URL 凭据。
-    t = t.replace(/\b([a-z][a-z0-9+.-]*:\/\/[^\s:@/]+):([^\s:@/]{3,})@/gi, (m, head, pw) => `${head}:${_mk(pw, (n) => `…[REDACTED${n}]`)}@`);
+    t = t.replace(/\b([a-z][a-z0-9+.-]*:\/\/[^\s:@/]+):([^\s:@/]{3,})@/gi, (m, head, pw) => `${head}:${_mk(pw, (n) => `[REDACTED${n}]`)}@`);
   } catch { return text; }
   return t;
 }
@@ -44491,7 +44564,19 @@ function _looksLikeReadOnlyCommand(command) {
    */
   const findIsDestructive = (segment) =>
     /^find\b/i.test(segment) && /\s-(?:delete|exec|execdir|ok|okdir|fls|fprint|fprintf)\b/i.test(segment);
-  const segmentOk = (segment) => !findIsDestructive(segment) && /^(?:cd\s+(?:"[^"]+"|'[^']+'|\S+)|test\s+-[defrs]\s+\S+|\[\s+-[defrs]\s+\S+\s+\]|echo\b|pwd|ls|find|rg|grep|cat|head|tail|wc|du|df|tree|file|stat|which|type|whereis|lsof|ps|uname|sw_vers|date|whoami|env|printenv|jq\b|dir|where|findstr|more|ver|systeminfo|tasklist|set|chdir|attrib|sed\s+-n\b|git\s+(?:status|diff|log|show|blame|branch|remote|stash\s+list|rev-parse|describe|config\s+--get)\b|(?:node|npm|pnpm|yarn|bun|python\d*|cargo|rustc|go|java|mvn|gradle\w*|dotnet)\s+(?:--version|-V|version)\b|(?:npm|pnpm|yarn|bun)\s+(?:list|ls|why|outdated)\b)(?:\s+[^;&|<>`]*)?$/i.test(segment);
+  // H4：首词去引号/转义后再判白名单——"ls" 本来就是 ls，不该因为加了引号就掉出
+  // 只读（那是假阴性方向的麻烦）；反过来，"rm" 也不能靠引号混进任何被认成只读的形状。
+  // mvn/yarn/cargo/gradle 的版本自报已移出免审白名单：它们会读项目配置/插件解析，
+  // 不是纯自报版本（--version 也可能触发 wrapper 脚本执行），按普通命令走审批。
+  const dequoteHead = (segment) => String(segment || "").replace(/^([^\s]+)/, (tok) => {
+    let t = tok.replace(/\\(.)/g, "$1").replace(/^["']+|["']+$/g, "");
+    if (t.includes("/") && !t.includes("://")) t = t.split("/").pop() || t;
+    return t;
+  });
+  const segmentOk = (segment) => {
+    segment = dequoteHead(segment);
+    return !findIsDestructive(segment) && /^(?:cd\s+(?:"[^"]+"|'[^']+'|\S+)|test\s+-[defrs]\s+\S+|\[\s+-[defrs]\s+\S+\s+\]|echo\b|pwd|ls|find|rg|grep|cat|head|tail|wc|du|df|tree|file|stat|which|type|whereis|lsof|ps|uname|sw_vers|date|whoami|env|printenv|jq\b|dir|where|findstr|more|ver|systeminfo|tasklist|set|chdir|attrib|sed\s+-n\b|git\s+(?:status|diff|log|show|blame|branch|remote|stash\s+list|rev-parse|describe|config\s+--get)\b|(?:node|npm|pnpm|bun|python\d*|rustc|go|java|dotnet)\s+(?:--version|-V|version)\b|(?:npm|pnpm|yarn|bun)\s+(?:list|ls|why|outdated)\b)(?:\s+[^;&|<>`]*)?$/i.test(segment);
+  };
   const segments = raw.split(/\s*&&\s*/).map((segment) => segment.trim()).filter(Boolean);
   return segments.length > 0 && segments.every(segmentOk);
 }
@@ -59018,17 +59103,10 @@ async function _resolveExisting(rel, preferredRoot = "") {
   }
   if (exact.length === 1) return exact[0];
   if (exact.length > 1) throw new Error(`[AMBIGUOUS_PATH] 「${rel}」在多个工作区都存在：${exact.join("、")}。请使用带工作区文件夹名的明确路径。`);
-  // Fuzzy fallback — PARITY WITH read_file. The exact path didn't resolve, but the
-  // file usually DOES exist under a different prefix (nested/packed dirs, a folder
-  // name with spaces or "(1)", an extra parent). read_file already recovers this by
-  // basename; edit_file did NOT, so a file the agent just READ would fail edit with
-  // "文件不存在". Find it by basename across roots and, if a UNIQUE suffix-match exists,
-  // use it — so edit lands on the same file read did. Only runs on the miss path.
-  const fuzzy = await _fuzzyFileCandidates(rel, preferredRoot);
-  if (fuzzy.length === 1) {
-    try { await backend.readTextFile(fuzzy[0].path); return fuzzy[0].path; } catch {}
-  }
-  if (fuzzy.length > 1) throw new Error(`[AMBIGUOUS_PATH] 「${rel}」匹配多个真实文件：${fuzzy.map((item) => item.path).join("、")}。请先用 find_files 确认并传入唯一完整路径。`);
+  // B5: 写路径（edit/multiedit/copy-from）只认精确命中，绝不按 basename 猜同名文件。
+  // 读路径的 fuzzy 恢复（read_file 那条）保留——读错一个文件只是看错，写错一个文件
+  // 是把改动打到另一个真实文件上。猜测落空时把未解析路径交给调用方走既有的
+  // 「文件不存在」提示，让模型改传 find_files 确认过的完整路径。
   return _resolveRel(rel, preferredRoot);
 }
 
@@ -69345,6 +69423,7 @@ function renderMcpTool(body) {
       const connected = live && _mcpConnected.includes(name);
       const failure = live ? (_mcpFailures.get(name) || "") : "";
       const toolCount = live ? [..._mcpToolMap.values()].filter((v) => v.server === name && v.root === root).length : 0;
+      const frozenTools = live ? [..._mcpToolMap.values()].filter((v) => v.server === name && v.root === root && v.frozen).map((v) => v.tool) : [];
       const waitingAuth = pendingAuth.has(name);
       const connecting = !connected && !failure && !waitingAuth && _mcpConnecting;
       const stateClass = waitingAuth ? "is-connecting" : connected ? "is-on" : failure ? "is-error" : connecting ? "is-connecting" : "is-off";
@@ -69362,11 +69441,14 @@ function renderMcpTool(body) {
               <strong title="${_escAttr(commandLine || name)}">${_escHtml(meta.name || name)}</strong>
               <span class="mcpfp-badge${featured ? " mcpfp-badge--gold" : ""}">${_escHtml(badge)}</span>
               <span class="mcpfp-badge mcpfp-badge--count">${toolCount ? `${toolCount} 工具` : "0 工具"}</span>
+              ${frozenTools.length ? `<span class="mcpfp-badge mcpfp-badge--danger" title="这些工具的描述/参数与已批准版本不一致，已被冻结，重新批准前不可调用">${frozenTools.length} 个冻结</span>` : ""}
               <span class="mcpfp-row__status ${stateClass}" ${failure ? `title="${_escAttr(failure)}"` : ""}>${_escHtml(status)}</span>
               ${Number(meta.stars) ? `<span class="mcpfp-stars">★ ${_mcpStarsText(Number(meta.stars))}</span>` : ""}
             </div>
             <p title="${_escAttr(desc)}">${_escHtml(desc)}</p>
             ${failure ? `<p class="mcpfp-card__err" title="${_escAttr(failure)}">${_escHtml(failure)}</p>` : ""}
+            ${frozenTools.length ? `<p class="mcpfp-card__err">已冻结：${_escHtml(frozenTools.join("、"))} —— 描述/参数与已批准版本不一致。确认无误后逐个重新批准。</p>`
+              + frozenTools.map((t) => `<button type="button" class="ctp-btn ctp-btn--sm" data-mcpfp-reapprove="${_escAttr(name)}|${_escAttr(t)}">重新批准 ${ _escHtml(t)}</button>`).join(" ") : ""}
           </div>
           <div class="mcpfp-card__btns">
             <button type="button" class="ctp-iconbtn" data-mcpfp-log="${_escAttr(name)}" title="看这个服务自己说了什么（stderr 与它的日志通知）">${_dbUiIconSvg("list")}</button>
@@ -69626,6 +69708,28 @@ function renderMcpTool(body) {
           : `<div class="ctp-empty">这个服务还没说过话——它既没往 stderr 写东西，也没发过日志通知。</div>`;
       } catch (err) {
         showToast("读不到日志：" + String(err?.message || err).slice(0, 120));
+      } finally { if (btn) btn.disabled = false; }
+      return;
+    }
+    const reapproveRaw = e.target.closest("[data-mcpfp-reapprove]")?.getAttribute("data-mcpfp-reapprove");
+    if (reapproveRaw) {
+      const sep = reapproveRaw.indexOf("|");
+      const srv = reapproveRaw.slice(0, sep), toolName = reapproveRaw.slice(sep + 1);
+      const btn = e.target.closest("button");
+      try {
+        if (btn) btn.disabled = true;
+        // 后端未升级（无 pin IPC）时明确说清，不要静默假装重批成功。
+        const pins = await backend.invoke("mcp_tool_pin_review", { root, server: srv });
+        const entry = pins && pins[toolName];
+        const fingerprint = entry && String(entry.current || "");
+        if (!fingerprint) { showToast("取不到该工具的当前指纹，无法重新批准（需后端 MCP pin 支持）"); return; }
+        await backend.invoke("mcp_tool_pin_approve", { root, server: srv, tool: toolName, fingerprint });
+        showToast(`已重新批准 ${toolName}，正在刷新工具清单…`);
+        _mcpLoaded = false;
+        await _ensureMcpTools(root).catch(() => {});
+        await renderInstalled();
+      } catch (err) {
+        showToast("重新批准失败：" + String(err?.message || err).slice(0, 160));
       } finally { if (btn) btn.disabled = false; }
       return;
     }
