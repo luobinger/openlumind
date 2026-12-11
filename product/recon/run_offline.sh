@@ -47,6 +47,7 @@ list_offline_files() {
     printf '%s\n' "$f"
   done < <(
     ls recon/*/test_*.py local_brain_gateway/test_lc1.py local_brain_gateway/test_brain.py \
+      local_brain_gateway/test_openai_responses.py \
       openlumind_browser/test_native_host.py 2>/dev/null
     if [ -d app/dist ]; then ls release/*/test_*.py 2>/dev/null; fi
   )

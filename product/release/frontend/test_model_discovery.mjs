@@ -205,3 +205,30 @@ test('本地无密钥 HTTP 服务与带 HTTP 代理的模型拉取及测试调�
   assert.equal(proxyCalls[1].init.headers['x-ide-byo-key'], '****');
   assert.equal(proxyCalls[1].init.headers['x-ide-byo-proto'], 'anthropic');
 });
+
+test('0.14.32 Responses-first 测试调用：目标 /responses 原样探测，回退 chat 不被改道', async () => {
+  // 新前端把 protocol=openai 的测试调用先指向 /v1/responses，上游没有该端点时
+  // 再拿 /v1/chat/completions 重试。网关包装层必须按目标路径逐次映射；若一律
+  // 改写为 chat（或反过来），探测结果与真实聊天的第一跳就不一致。
+  const calls = [];
+  const wire = wireModelDiscovery(
+    () => () => {},
+    () => ({ models: [], error: '' }),
+    runtime,
+    (url, init) => {
+      new Headers(init.headers);
+      calls.push({ url, init });
+      return Promise.resolve({ ok: true, status: 200, text: async () => '{}' });
+    },
+  );
+  const localForm = { baseUrl: 'http://127.0.0.1:3425/v1', apiKey: form.apiKey, protocol: 'openai' };
+  const client = wire.createClient(localForm, { viaGateway: () => false });
+  const headers = { 'Content-Type': 'application/json' };
+
+  await client('POST', 'http://127.0.0.1:3425/v1/responses', headers, JSON.stringify({ model: 'workbuddy/x', input: 'hi' }));
+  await client('POST', 'http://127.0.0.1:3425/v1/chat/completions', headers, JSON.stringify({ model: 'workbuddy/x', messages: [] }));
+
+  assert.deepEqual(calls.map(call => new URL(call.url).pathname), ['/v1/responses', '/v1/chat/completions']);
+  assert.equal(calls[0].init.headers['x-ide-byo-proto'], 'openai');
+  assert.equal(calls[1].init.headers['x-ide-byo-proto'], 'openai');
+});
