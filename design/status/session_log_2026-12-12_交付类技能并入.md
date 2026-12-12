@@ -22,6 +22,7 @@
 - 变异验证：把 `build-app` 移出目录后清单变为不在（False），移回后恢复（True）——扫描确实读磁盘，不是假绿。
 - 网关单测：`python3 -m unittest test_brain test_lc1 test_openai_responses` → **143 passed, 0 failed**（含「x-ide-tools 含 read_skill 时正常注入技能清单」）。
 - 应用侧 `npm test`：**4038 passed / 0 failed / 1 skipped（4039 条）**，51 秒，exit 0。
+- 离线门禁 `bash product/recon/run_offline.sh`：**ALL GREEN**，116 文件、python 732/732、combined 751/751（floor 115/722）；其中 `hygiene/test_status_consistency.py` 曾因新日志缺少已装 sha 报红，补写 `installed_sha256` 后 2/2 通过。
 
 ## 还没解决 / 需要下一手
 
