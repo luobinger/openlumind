@@ -95,6 +95,14 @@ def test_tools_01431_consolidated_87_quality_and_priority():
     assert brain.allowed_static_tool_v3("agent", "advisor")
     assert not brain.allowed_static_tool_v3("subagent", "advisor")
     assert t87["bash"]["function"]["parameters"]["properties"]["cwd"]["type"] == "string"
+    assert t87["pwsh"]["function"]["parameters"]["properties"]["cwd"]["type"] == "string"
+    machine_enum = t87["machine"]["function"]["parameters"]["properties"]["action"]["enum"]
+    assert machine_enum == [
+        "overview", "processes", "ports", "devices", "software", "network",
+        "self_status", "self_capabilities",
+    ], machine_enum
+    for unimplemented in ("threat_hunt", "triage", "repo_guard", "sig_scan", "bindiff", "micro_emulate"):
+        assert unimplemented not in machine_enum, unimplemented
     for name, entry in t87.items():
         fn = entry.get("function", entry)
         desc = (fn.get("description") or "").strip()

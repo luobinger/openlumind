@@ -20,6 +20,6 @@ Goal: a short file an agent can follow. Every line is something you checked in t
    - Conventions the code follows (naming, error handling, test style), taken from the code rather than general advice.
    - Traps: generated files not to edit, slow or networked commands, required environment variables.
 4. If AGENTS.md exists, update it in place: keep the user's own rules, fix what's stale, and say what you changed.
-5. **Location-indexed guardrails (optional).** If the repo has cross-file sync contracts or recurring traps (or the user asks for code-map guardrails), initialize `docs/code-map/` via `node "$HOME/.openlumind/bin/code-map.mjs" --init` (see the `code-map` skill) and add a one-line pointer in AGENTS.md.
+5. **Location-indexed guardrails (optional).** If the repo has cross-file sync contracts or recurring traps (or the user asks for code-map guardrails), follow the `code-map` skill: validate existing `docs/code-map/*.md` maps by piping `{"root":"<abs-root>","sessionId":"...","event":"Check"}` to `<CODE_MAP_SKILL_DIR>/scripts/cli.mjs` (or passing `--check` with stdin JSON), or author `docs/code-map/<topic>.md` in the four-section format (`## 一起改`, `## 雷`, `## 拍板`, `## 验证`) with a one-line pointer in AGENTS.md (private maps under `~/.openlumind/projects/` are scaffolded automatically on `SessionStart`).
 
 Keep it under about 150 lines. No generic advice ("write clean code", "add tests").

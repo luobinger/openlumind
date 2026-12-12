@@ -6,12 +6,40 @@ overriding bundled by name. These tests pin the integration so the product's
 `/api/skills` actually lists the 71 skills (previously only the 1 user skill).
 """
 import os
+import re
 import sys
 import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "local_brain_gateway"))
 import local_skills as L  # noqa: E402
+
+_FORBIDDEN_SKILL_PATTERNS = (
+    ("dead-bin-code-map", re.compile(r"bin/code-map\.mjs|code-map-init\.mjs|code-map-hook\.mjs", re.IGNORECASE)),
+    ("mrdayone-env", re.compile(r"\bMRDAYONE_HOME\b")),
+    ("mrdayone-home-path", re.compile(r"~/\.mrdayone\b", re.IGNORECASE)),
+    ("mrdayone-brand", re.compile(r"\bMr\.?\s+Day\s+One\b|(?<!\.)\b(?:MrDayOne|mrdayone)\b", re.IGNORECASE)),
+    ("mrdayone-domain", re.compile(r"michaelide\.xyz|code\.mrday\.one", re.IGNORECASE)),
+)
+
+
+def _find_skill_violations(skills_dir: str) -> list[str]:
+    hits = []
+    for root, _, files in os.walk(skills_dir):
+        for fname in sorted(files):
+            if fname == ".mrdayone-skill.json":
+                continue
+            fpath = os.path.join(root, fname)
+            try:
+                with open(fpath, "r", encoding="utf-8") as fh:
+                    text = fh.read()
+            except (OSError, UnicodeDecodeError):
+                continue
+            rel = os.path.relpath(fpath, skills_dir)
+            for label, pattern in _FORBIDDEN_SKILL_PATTERNS:
+                if pattern.search(text):
+                    hits.append(f"{rel}: {label}")
+    return hits
 
 
 def test_bundled_catalog_parses_71_skills():
@@ -60,6 +88,16 @@ def test_bundled_missing_dir_is_safe():
         assert L._collect(L.BUNDLED_SKILLS_DIR, deep=False, prefix="bundled") == []
     finally:
         L.BUNDLED_SKILLS_DIR = old
+
+
+def test_all_93_bundled_skills_have_no_dead_refs_or_brand_leaks():
+    dirs = [d for d in os.listdir(L.BUNDLED_SKILLS_DIR) if os.path.isdir(os.path.join(L.BUNDLED_SKILLS_DIR, d))]
+    assert len(dirs) >= 93, f"expected >= 93 bundled skill dirs, got {len(dirs)}"
+    violations = _find_skill_violations(L.BUNDLED_SKILLS_DIR)
+    assert not violations, f"forbidden refs/brand leaks in bundled_skills: {violations}"
+    init_md = open(os.path.join(L.BUNDLED_SKILLS_DIR, "init", "SKILL.md"), encoding="utf-8").read()
+    assert "scripts/cli.mjs" in init_md
+    assert os.path.isfile(os.path.join(L.BUNDLED_SKILLS_DIR, "code-map", "scripts", "cli.mjs"))
 
 
 if __name__ == "__main__":
