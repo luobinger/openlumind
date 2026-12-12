@@ -196,6 +196,8 @@ const RECEIPT = Object.freeze({ executed: 'executed', denied: 'denied',
 const CANCELLED_RE = /(?:^|\n)\s*\[(?:CANCELLED|INTERRUPTED)\]|任务已取消|用户取消|aborted by user|operation cancelled/i;
 const INVALID_ARGS_RE = /invalid_arguments|tool_args_invalid|malformed_arguments/i;
 const DENIED_CODE_RE = /(?:^|_)(?:denied|unattended|rea_disabled|persistent_write_not_authorized)$/i;
+const NOT_EXECUTED_RE = /\[BLOCKED\]\s*(?:没执行|未执行)[：:]?|^\s*\[未执行\]/i;
+const BLOCKED_PREFIX_RE = /^\s*\[BLOCKED(?:[_\s\]]|$)/i;
 const ERROR_LINE_RE = /(?:\b(?:error|exception|failed|failure|traceback|uncaught)\b|错误|失败)/i;
 const NO_ERROR_SUMMARY_RE = /\b0\s+(?:failed|errors?|failures?)\b|\bno (?:errors?|failures?)\b/i;
 
@@ -237,7 +239,14 @@ export function classifyToolReceipt(call, result, extra = {}) {
       CANCELLED_RE.test(output)) return RECEIPT.cancelled;
   if (extra.invalidArguments === true || call?.invalidArguments === true || call?._argIssue ||
       INVALID_ARGS_RE.test(code) || /\[tool-args-invalid\]/i.test(output)) return RECEIPT.invalid;
+  // `[BLOCKED] 没执行：…` 是 Rust tasks.rs 对「策略拒绝 / 根本没启动」写的固定前缀。
+  // 只有失败结果才认这个标记：成功的 read_file 也可能读到一段以 [BLOCKED] 开头的日志，
+  // 那是材料，不是 harness 的判决。
+  const failureHead = output.trimStart().slice(0, 300);
+  const blockedText = (result?.ok === false || result?.failure)
+    && (BLOCKED_PREFIX_RE.test(failureHead) || NOT_EXECUTED_RE.test(failureHead));
   if (result?.blockedBy || result?.userDenied === true || DENIED_CODE_RE.test(code) ||
+      blockedText ||
       (result?.failure?.attempted === false && /^\[BLOCKED\]/i.test(output.trim()))) return RECEIPT.denied;
   if (result?.ok === false || result?.failure || result?.error ||
       (typeof result?.exitCode === 'number' && result.exitCode !== 0)) return RECEIPT.failed;
@@ -261,6 +270,10 @@ function attachReceipt(run, call, result, extra = {}) {
     tool: String(call?.type || call?._toolName || 'unknown'),
     digest: callDigest(call),
     status,
+    // 「有没有真的执行」是结构化事实，不让下游再从正文前缀里猜。取消的调用可能已经跑过
+    // 一半，也可能在派发前就被作废，所以只有一个诚实的答案：未知（null）。
+    attempted: status === RECEIPT.executed || status === RECEIPT.failed ? true
+      : status === RECEIPT.cancelled ? null : false,
     at: Date.now(),
     exitCode: typeof result.exitCode === 'number' ? result.exitCode : null,
     testCount: testMatches.length ? Math.max(...testMatches) : null,
@@ -286,6 +299,155 @@ function businessAssertionFailed(result) {
   if (result?.businessOk === false) return true;
   const assertions = Array.isArray(result?.assertions) ? result.assertions : [];
   return assertions.some(item => item && (item.ok === false || item.passed === false));
+}
+
+// ── Canonical receipt text (P0-3) ────────────────────────────────────────────
+// Tool results used to speak several dialects: run_cmd wrote
+// `[ERROR] run_cmd 退出 N（未成功）:`, a refusal sometimes read like a failure,
+// and file writes counted lines. The model cannot tell "命令跑了并失败" from
+// "根本没执行" when both are prose. Three states only:
+//   success      `[exit 0]\n<stdout>`
+//   failed       `[ERROR] [exit N]\n<trace/output>`
+//   not executed `[BLOCKED] 没执行：<reason>`
+// Writes say `新建了 <path>（N 字节）` / `改写了 <path>（N 字节）`, N = UTF-8
+// bytes. Rust tasks.rs / files.rs carry the same literals (guarded by
+// wave3-agent-receipts.test.mjs). This is the text summary layer: no raw
+// stdout/stderr or structured fields are rewritten.
+const RECEIPT_TEXT = Object.freeze({
+  success: '[exit 0]',
+  failure: '[ERROR]',
+  blocked: '[BLOCKED] 没执行：',
+});
+
+/** UTF-8 bytes, not UTF-16 code units and not characters. `中文` is 6, not 2. */
+export function utf8ByteLength(text) {
+  const value = String(text ?? '');
+  if (typeof TextEncoder !== 'undefined') {
+    const encoder = new TextEncoder();
+    if (encoder) return encoder.encode(value).length;
+  }
+  try { return encodeURIComponent(value).replace(/%[A-F\d]{2}/gi, 'x').length; } catch { return value.length; }
+}
+
+function stripBlockedMarker(text) {
+  let value = String(text ?? '');
+  const at = value.search(/\[BLOCKED\]\s*(?:没执行|未执行)[：:]?/i);
+  if (at >= 0) value = value.slice(at);
+  return value
+    .replace(/^\s*\[(?:BLOCKED|DENIED|未执行)\]\s*(?:没执行[：:]?\s*)?/i, '')
+    .trim();
+}
+
+function stripReceiptHeader(text) {
+  let value = String(text ?? '');
+  value = value.replace(/^\s*\[ERROR\]\s*/i, '');
+  value = value.replace(/^\s*\[exit\s+-?\d+\]\s*/i, '');
+  value = value.replace(/^run_cmd\s*退出\s*-?\d+（未成功）[：:]\s*/i, '');
+  return value.replace(/^\s+/, '');
+}
+
+/**
+ * The canonical command/terminal text for one settled result. Pure: callers can
+ * feed the same string back in and get it unchanged (idempotent), so a retry or
+ * a second healing pass cannot stack `[ERROR]` headers.
+ */
+export function commandReceiptText({ status, exitCode, output, attempted } = {}) {
+  const text = String(output ?? '');
+  if (status === RECEIPT.denied) {
+    const reason = stripBlockedMarker(text);
+    return RECEIPT_TEXT.blocked + (reason || '调用被拒绝，工具没有执行。');
+  }
+  const executed = attempted ?? (status === RECEIPT.executed || status === RECEIPT.failed);
+  if (!executed) return text;
+  const body = stripReceiptHeader(text);
+  if (typeof exitCode === 'number' && exitCode !== 0 || status === RECEIPT.failed) {
+    const head = RECEIPT_TEXT.failure + (typeof exitCode === 'number' ? ` [exit ${exitCode}]` : '');
+    return body ? `${head}\n${body}` : head;
+  }
+  if (typeof exitCode === 'number') {
+    return body ? `${RECEIPT_TEXT.success}\n${body}` : RECEIPT_TEXT.success;
+  }
+  return text;
+}
+
+/** One wording for file writes; Rust files.rs::write_receipt_text mirrors it. */
+export function writeReceiptText(path, created, bytes) {
+  return `${created ? '新建了' : '改写了'} ${path}（${bytes} 字节）`;
+}
+
+function firstLine(text) {
+  return String(text ?? '').split('\n')[0];
+}
+
+function writeCreatedState(call, result, before, baselineRead) {
+  if (typeof result?.created === 'boolean') return result.created;
+  const head = firstLine(result?.content);
+  if (/^已新建/.test(head)) return true;
+  if (/^(?:已修改|已写入|改写了)/.test(head)) return false;
+  if (typeof result?.overwroteExisting === 'boolean') return !result.overwroteExisting;
+  // edit / multi_edit 的前提就是文件已存在；哪怕基线读取失败也不能报成「新建」。
+  if (call?.type === 'edit' || call?.type === 'multiedit') return false;
+  if (baselineRead === 'ok') return before == null;
+  return null;
+}
+
+function writtenByteCount(call, result, after) {
+  if (Number.isFinite(result?.writtenBytes)) return Number(result.writtenBytes);
+  if (typeof after === 'string') return utf8ByteLength(after);
+  if (call?.type === 'write' && typeof call.content === 'string') return utf8ByteLength(call.content);
+  return null;
+}
+
+/**
+ * Reconcile the structured receipt with the final result (a false-success is
+ * flipped to ok:false after attachReceipt) and render the canonical text.
+ * Every tool path goes through here, including the no-healing worker branch:
+ * a refusal must never reach the model as `[ERROR]`.
+ */
+export function finalizeReceiptText(run, call, result, facts = {}) {
+  if (!result || typeof result !== 'object') return result;
+  const output = String(result.content ?? '');
+  const prior = result.receipt?.status;
+  // attachReceipt saw the result before runWithHealing flipped a zero-test /
+  // stale-page success into ok:false; recompute for that one state only.
+  const status = prior && prior !== RECEIPT.executed ? prior : classifyToolReceipt(call, result, facts);
+  if (result.receipt) {
+    result.receipt.status = status;
+    result.receipt.attempted = status === RECEIPT.executed || status === RECEIPT.failed ? true
+      : status === RECEIPT.cancelled ? null : false;
+    if (status === RECEIPT.failed && !result.receipt.firstError) {
+      result.receipt.firstError = firstErrorLine(output) || null;
+    }
+  }
+  if (status === RECEIPT.denied) {
+    result.content = commandReceiptText({ status, output, attempted: false });
+    result.ok = false;
+    result.failure = { ...(result.failure || {}), attempted: false, code: result.failure?.code || 'denied' };
+    return result;
+  }
+  if (status === RECEIPT.cancelled || status === RECEIPT.invalid_arguments) return result;
+  const type = String(call?.type || '');
+  // 命令/终端结果永远带头；页面 / 产物类失败没有退出码，也要以 [ERROR] 开头，
+  // 否则 `[false-success] …` 会读成一句普通提示。
+  const commandLike = ['cmd', 'bash', 'pwsh', 'terminal', 'termtask'].includes(type)
+    || typeof result.exitCode === 'number' || status === RECEIPT.failed;
+  if (commandLike) {
+    result.content = commandReceiptText({ status, exitCode: result.exitCode, output,
+      attempted: status === RECEIPT.executed || status === RECEIPT.failed });
+  }
+  if (status === RECEIPT.executed && ['write', 'edit', 'multiedit'].includes(type)
+      && result.ok !== false && !result.failure && result.mutated !== false) {
+    const path = String(call.path || '');
+    const created = writeCreatedState(call, result, facts.before, facts.baselineRead);
+    const bytes = writtenByteCount(call, result, facts.after);
+    if (path && created !== null && bytes !== null) {
+      // Keep whatever the executor appended after its summary line (lost-line
+      // warnings, edit echo, evidence notes); only the accounting line changes.
+      const rest = String(result.content ?? '').split('\n').slice(1).join('\n').replace(/^\s+/, '');
+      result.content = writeReceiptText(path, created, bytes) + (rest ? '\n' + rest : '');
+    }
+  }
+  return result;
 }
 
 function advisorState(run) {
@@ -347,7 +509,7 @@ export async function runWithHealing(call, root, run, execute, io) {
   }
   if (!run || run._isWorker || !['agent', 'ui'].includes(run.mode || 'agent')) {
     const result = await execute();
-    return attachReceipt(run, call, result, {});
+    return finalizeReceiptText(run, call, attachReceipt(run, call, result, {}), {});
   }
   const state = run._olHealth ||= { files: new Map(), checks: new Map(), busy: false };
   const normalizedRoot = String(root || '').replace(/\\/g, '/').replace(/\/+$/, '');
@@ -355,12 +517,15 @@ export async function runWithHealing(call, root, run, execute, io) {
   const path = /^(?:\/|[A-Za-z]:\/)/.test(requestedPath) ? requestedPath : normalizedRoot + '/' + requestedPath;
   const owned = !!normalizedRoot && !!requestedPath && path.startsWith(normalizedRoot + '/') && !path.split('/').includes('..');
   const mutating = ['write', 'edit', 'multiedit'].includes(call.type);
-  let before = null, baselineRead = 'ok';
+  let before = null, after = null, baselineRead = 'ok';
   if (mutating && owned && state.files.size < 100) {
     try { before = await io.read(path); } catch { baselineRead = 'failed'; }
   }
   const result = await execute();
   attachReceipt(run, call, result, { baselineRead });
+  // 统一在出口收口：状态以最终 result 为准（假成功会在这里之前被翻成 ok:false），
+  // 文本前缀与写字节口径都只由 finalizeReceiptText 一处决定。
+  const finish = () => finalizeReceiptText(run, call, result, { before, after, baselineRead });
   const receipt = result?.receipt;
   const status = receipt?.status || classifyToolReceipt(call, result, { baselineRead });
   const skipped = status === 'denied' || status === 'invalid_arguments' || status === 'cancelled';
@@ -393,16 +558,15 @@ export async function runWithHealing(call, root, run, execute, io) {
   if (notices.length && result && typeof result === 'object') {
     result.content = output + '\n' + notices.join('\n');
     if (notices.some(note => note.startsWith('[false-success]'))) {
-      result.ok = false; result.failure = { code: 'false_success', attempted: true }; return result;
+      result.ok = false; result.failure = { code: 'false_success', attempted: true }; return finish();
     }
   }
   if (mutating && owned && state.files.size < 100 && baselineRead === 'ok' && !result?.failure && result?.mutated !== false) {
-    let after;
     try { after = await io.read(path); } catch {
       if (result && typeof result === 'object') (result.receipt ||= {}).baselineRead = 'failed';
-      return result;
+      return finish();
     }
-    if (typeof after !== 'string' || after.length > 1024 * 1024 || (typeof before === 'string' && before.length > 1024 * 1024)) return result;
+    if (typeof after !== 'string' || after.length > 1024 * 1024 || (typeof before === 'string' && before.length > 1024 * 1024)) return finish();
     const tracked = state.files.get(path);
     if (tracked && tracked.current !== before) {
       state.files.delete(path);
@@ -411,11 +575,11 @@ export async function runWithHealing(call, root, run, execute, io) {
     }
   }
   const command = String(call.command || '');
-  if (!/\b(test|pytest|build|tsc|compile)\b/.test(command) || state.busy) return result;
+  if (!/\b(test|pytest|build|tsc|compile)\b/.test(command) || state.busy) return finish();
   const text = String(result?.content || '');
   const counts = [...text.matchAll(/\b(\d+)\s+(?:failed|errors?)\b/gi)].map(match => Number(match[1]));
   const count = counts.length ? Math.max(...counts) : result?.exitCode === 0 ? 0 : null;
-  if (count === null) return result;
+  if (count === null) return finish();
   const key = command + '\n' + String(call.cwd || root);
   const metric = state.checks.get(key) || { best: new Map(), errors: null, min: Infinity, rises: 0 };
   state.checks.set(key, metric);
@@ -424,7 +588,7 @@ export async function runWithHealing(call, root, run, execute, io) {
   }
   metric.rises = metric.errors !== null && count > metric.errors ? metric.rises + 1 : 0;
   metric.errors = count;
-  if (metric.rises < 2) return result;
+  if (metric.rises < 2) return finish();
   state.busy = true;
   const restored = [], conflicts = [], backups = [];
   state.backups ||= new Map();
@@ -451,7 +615,7 @@ export async function runWithHealing(call, root, run, execute, io) {
       (conflicts.length ? '\n[rollback-conflict] 已保留并发修改：' + conflicts.join(', ') : '') + '\n重新运行原验证命令。';
     if (result.receipt) result.receipt.rollback = { restored, backups, conflicts };
   } finally { state.busy = false; }
-  return result;
+  return finish();
 }
 
 if (typeof document !== 'undefined' && typeof MutationObserver !== 'undefined') {

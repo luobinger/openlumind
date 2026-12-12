@@ -11,14 +11,22 @@ pub(crate) struct OutputSpool {
     file: Option<std::fs::File>,
     pub(crate) path: Option<PathBuf>,
     lines: usize,
+    total_bytes: u64,
 }
 
 impl OutputSpool {
     pub(crate) fn new() -> Self {
-        Self { memory: Vec::new(), tail: VecDeque::new(), file: None, path: None, lines: 0 }
+        Self { memory: Vec::new(), tail: VecDeque::new(), file: None, path: None, lines: 0, total_bytes: 0 }
+    }
+
+    /// 已捕获的字节总数（原始字节，不是字符数、不是行数）。回执里的「N 字节」
+    /// 必须能回答「到底收了多少输出」，而不是按行或按字符估。
+    pub(crate) fn total_bytes(&self) -> u64 {
+        self.total_bytes
     }
 
     pub(crate) fn append(&mut self, bytes: &[u8]) -> Result<(), String> {
+        self.total_bytes += bytes.len() as u64;
         self.lines += bytes.iter().filter(|byte| **byte == b'\n').count();
         if self.file.is_none() && (self.memory.len() + bytes.len() > SPOOL_LIMIT || self.lines > 30_000) {
             let dir = std::env::temp_dir().join(format!("openlumind-spool-{}", uuid::Uuid::new_v4()));
@@ -74,6 +82,25 @@ mod tests {
         assert!(preview.len() < 33_000);
         #[cfg(unix)]
         { use std::os::unix::fs::PermissionsExt; assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600); }
+        std::fs::remove_file(&path).unwrap();
+        std::fs::remove_dir(path.parent().unwrap()).unwrap();
+    }
+
+    /// 回执里的「N 字节」只能是真实字节数：跨块累加，且落盘之后仍然要算全量，
+    /// 不能只算留在 preview 里的那一小段。中文按 UTF-8 是 3 字节/字，不是 1 个字符。
+    #[test]
+    fn total_bytes_counts_every_chunk_before_and_after_spooling() {
+        let mut spool = OutputSpool::new();
+        assert_eq!(spool.total_bytes(), 0);
+        spool.append("中文".as_bytes()).unwrap();
+        assert_eq!(spool.total_bytes(), 6);
+        spool.append(&vec![b'x'; SPOOL_LIMIT]).unwrap();
+        assert_eq!(spool.total_bytes(), (SPOOL_LIMIT + 6) as u64);
+        assert!(spool.path.is_some());
+        spool.append(b"tail").unwrap();
+        assert_eq!(spool.total_bytes(), (SPOOL_LIMIT + 10) as u64);
+        let (_, path) = spool.finish().unwrap();
+        let path = PathBuf::from(path.unwrap());
         std::fs::remove_file(&path).unwrap();
         std::fs::remove_dir(path.parent().unwrap()).unwrap();
     }

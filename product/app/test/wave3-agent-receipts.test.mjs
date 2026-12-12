@@ -49,6 +49,9 @@ async function loadDialog() {
   let source = fs.readFileSync(path.join(root, 'product/release/frontend/ol_model_dialog.js'), 'utf8');
   source = mutate(source, 'receipt-cancel', 'return RECEIPT.cancelled;', 'return RECEIPT.executed;');
   source = mutate(source, 'advisor-cap', 'if (state.count >= 6)', 'if (state.count >= 99)');
+  source = mutate(source, 'receipt-prefix', "if (typeof exitCode === 'number' && exitCode !== 0 || status === RECEIPT.failed) {", "if (typeof exitCode === 'number' && exitCode !== 0) {");
+  source = mutate(source, 'receipt-blocked', "return RECEIPT_TEXT.blocked + (reason || '调用被拒绝，工具没有执行。');", "return RECEIPT_TEXT.failure + ' ' + (reason || '调用被拒绝，工具没有执行。');");
+  source = mutate(source, 'write-bytes', 'if (encoder) return encoder.encode(value).length;', 'if (encoder) return value.length;');
   return import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
 }
 
@@ -340,6 +343,138 @@ test('notebook_edit replaces, inserts and deletes one cell without touching the 
   assert.match(context.editNotebook('not json', {}).error, /合法的 \.ipynb/);
   assert.match(context.editNotebook(notebook, { mode: 'insert' }).error, /cell_type/);
   assert.match(context.editNotebook('{"nbformat":4,"nbformat_minor":5}', { mode: 'replace', cellIndex: 0, source: 'x' }).error, /没有 cells/);
+});
+
+// ── P0-3 · 三态前缀与文件写入字节口径 ───────────────────────────────────────
+//
+// 真实缺陷的形状：模型看到 `[ERROR] run_cmd 退出 1（未成功）:` 时，分不清
+// 「命令跑了并失败」和「策略拒绝、根本没执行」；写文件回执按**行数**报，而
+// 同一份内容在不同换行/编码下字节数完全不同，下游核对落盘大小只能靠猜。
+// 这一节把三态（成功 / 执行后失败 / 没执行）和「新建 / 改写 + UTF-8 字节」
+// 钉成一套固定文本，并确保假成功仍是失败而不是成功。
+
+test('command receipts speak exactly three states: success, failure, not executed', async () => {
+  const { runWithHealing } = await loadDialog();
+  const call = (command = 'npm test') => ({ type: 'cmd', command, tool_call_id: 'tc-' + command });
+  const run = () => ({ mode: 'agent' });
+
+  const succeeded = await runWithHealing(call(), '', run(), async () => ({ content: 'done\n', exitCode: 0 }), {});
+  assert.equal(succeeded.content, '[exit 0]\ndone\n');
+  assert.equal(succeeded.receipt.status, 'executed');
+  assert.equal(succeeded.receipt.attempted, true);
+
+  const failed = await runWithHealing(call(), '', run(), async () => ({ content: 'boom\n', exitCode: 2, ok: false }), {});
+  assert.equal(failed.content, '[ERROR] [exit 2]\nboom\n');
+  assert.equal(failed.receipt.status, 'failed');
+  assert.equal(failed.receipt.attempted, true);
+
+  const refused = await runWithHealing(call('rm -rf /'), '', run(), async () => ({
+    ok: false, content: '[BLOCKED] 用户拒绝了这次调用。', blockedBy: 'user',
+    failure: { attempted: false, code: 'user_denied' },
+  }), {});
+  assert.equal(refused.content, '[BLOCKED] 没执行：用户拒绝了这次调用。');
+  assert.equal(refused.receipt.status, 'denied');
+  assert.equal(refused.receipt.attempted, false);
+  assert.equal(refused.failure.attempted, false);
+
+  // Rust fail-closed 沙箱拒绝是「没执行」，不能渲染成执行后失败。
+  const policy = await runWithHealing(call('npm install -g x'), '', run(), async () => ({
+    ok: false, content: '[BLOCKED] 没执行：当前环境无法启用网络隔离沙箱，已拒绝执行该命令',
+    failure: { code: 'sandbox_unavailable' },
+  }), {});
+  assert.equal(policy.receipt.status, 'denied');
+  assert.match(policy.content, /^\[BLOCKED\] 没执行：当前环境无法启用网络隔离沙箱/);
+  assert.doesNotMatch(policy.content, /\[ERROR\]/);
+
+  // 文件系统权限错误是「执行了但失败」，必须和拒绝分开。
+  const deniedByOs = await runWithHealing(call('cp a /root/a'), '', run(), async () => ({
+    content: 'cp: Permission denied', exitCode: 1, ok: false,
+  }), {});
+  assert.equal(deniedByOs.receipt.status, 'failed');
+  assert.match(deniedByOs.content, /^\[ERROR\] \[exit 1\]\ncp: Permission denied/);
+
+  // 旧写法被规范化，不会叠出两个头。
+  const legacy = await runWithHealing(call(), '', run(), async () => ({
+    content: '[ERROR] run_cmd 退出 1（未成功）:\nold failure', exitCode: 1, ok: false,
+  }), {});
+  assert.equal(legacy.content, '[ERROR] [exit 1]\nold failure');
+});
+
+test('false successes keep the executed exit code but are never painted as success', async () => {
+  const { runWithHealing } = await loadDialog();
+  const run = { mode: 'agent', _devServer: { url: 'http://localhost:3000' } };
+  const cases = [
+    ['空跑测试', { type: 'cmd', command: 'pytest' }, { content: '0 tests ran', exitCode: 0 }],
+    ['空产物', { type: 'cmd', command: 'npm run build' }, { content: '', exitCode: 0 }],
+    ['旧页面', { type: 'browser' }, { content: 'page opened', stalePage: true }],
+    ['错端口', { type: 'browser' }, { content: 'page opened', actualUrl: 'http://localhost:3001' }],
+    ['打开但业务失败', { type: 'browser' }, { content: 'HTTP 200', businessOk: false }],
+  ];
+  for (const [name, call, result] of cases) {
+    const output = await runWithHealing(call, '/project', run, async () => ({ ...result }), {});
+    assert.equal(output.receipt.status, 'failed', name + ' 必须记为失败');
+    assert.equal(output.receipt.attempted, true, name + ' 实际执行过');
+    assert.match(output.content, /^\[ERROR\]/, name + ' 文本必须以 [ERROR] 开头');
+    assert.match(output.content, /\[false-success\]/, name + ' 必须保留假成功标记');
+    assert.doesNotMatch(output.content, /\[BLOCKED\] 没执行/, name + ' 不能把执行后的失败画成拒绝');
+    if (typeof result.exitCode === 'number') assert.match(output.content, /^\[ERROR\] \[exit 0\]\n/);
+  }
+});
+
+test('file writes count UTF-8 bytes and say created or rewritten exactly', async () => {
+  const { runWithHealing } = await loadDialog();
+  const run = { mode: 'agent' };
+  const newFile = await runWithHealing({ type: 'write', path: 'a.js', content: 'abc中文' }, '/project', run,
+    async () => ({ mutated: true, content: '已新建 a.js（1 行）。' }),
+    { read: async () => { throw new Error('ENOENT'); }, write: async () => {} });
+  // 基线读不到时仍按执行结果说「新建」，但 evidence-unknown 的诚实提示要留着。
+  assert.match(newFile.content, /^新建了 a\.js（9 字节）\n\[evidence-unknown\]/);
+
+  const files = new Map([['/project/b.js', 'old'], ['/project/c.js', 'base']]);
+  const io = { read: async file => files.get(file), write: async (file, expected, text) => {
+    assert.equal(files.get(file), expected); files.set(file, text);
+  } };
+  const rewritten = await runWithHealing({ type: 'write', path: 'b.js', content: 'new' }, '/project', run,
+    async () => { files.set('/project/b.js', 'new'); return { mutated: true, content: '已修改 b.js（+1/-1 行）。' }; }, io);
+  assert.equal(rewritten.content, '改写了 b.js（3 字节）');
+
+  const edited = await runWithHealing({ type: 'edit', path: 'c.js' }, '/project', run,
+    async () => { files.set('/project/c.js', '改'); return { mutated: true, content: 'ok' }; }, io);
+  assert.equal(edited.content, '改写了 c.js（3 字节）');
+
+  // 被拒绝的写入仍然走「没执行」，绝不能被写成「新建了」。
+  const refusedWrite = await runWithHealing({ type: 'write', path: 'd.js', content: 'x' }, '/project', run,
+    async () => ({ ok: false, content: '[BLOCKED] 用户拒绝', failure: { attempted: false, code: 'user_denied' } }), io);
+  assert.equal(refusedWrite.content, '[BLOCKED] 没执行：用户拒绝');
+  assert.equal(refusedWrite.receipt.status, 'denied');
+});
+
+test('receipt text is idempotent and counts bytes, not UTF-16 units', async () => {
+  const { commandReceiptText, writeReceiptText, utf8ByteLength } = await loadDialog();
+  assert.equal(utf8ByteLength('abc中文'), 9);
+  assert.equal(utf8ByteLength('😀'), 4);
+  const once = commandReceiptText({ status: 'failed', exitCode: 1, output: 'boom' });
+  assert.equal(once, '[ERROR] [exit 1]\nboom');
+  assert.equal(commandReceiptText({ status: 'failed', exitCode: 1, output: once }), once);
+  assert.equal(commandReceiptText({ status: 'executed', exitCode: 0, output: '[exit 0]\ndone' }), '[exit 0]\ndone');
+  assert.equal(writeReceiptText('a.js', true, 0), '新建了 a.js（0 字节）');
+  assert.equal(writeReceiptText('a.js', false, 9), '改写了 a.js（9 字节）');
+});
+
+test('release receipt text and the Rust text layer share the same literals', () => {
+  // Rust 侧的任务结果 combined 与文件诊断回执是另一条真实出口；两处措辞必须逐字一致，
+  // 否则同一件事在模型上下文和 IPC 回执里会变成两种说法。先剥注释再断言，避免注释
+  // 里引用旧写法让守卫永远绿着。
+  const strip = source => source.replace(/\/\*[\s\S]*?\*\//g, '')
+    .split('\n').filter(line => !/^\s*\/\//.test(line)).join('\n')
+    .replace(/\/\/[^\n"']*$/gm, '');
+  const tasks = strip(fs.readFileSync(path.join(root, 'product/app/src-tauri/src/tasks.rs'), 'utf8'));
+  const files = strip(fs.readFileSync(path.join(root, 'product/app/src-tauri/src/files.rs'), 'utf8'));
+  assert.match(tasks, /"\[exit 0\]"/, 'tasks.rs 成功前缀');
+  assert.match(tasks, /format!\("\[ERROR\] \[exit \{code\}\]"\)/, 'tasks.rs 失败前缀');
+  assert.match(tasks, /"\[BLOCKED\] 没执行：/, 'tasks.rs 未执行前缀');
+  assert.match(files, /"新建了 \{path\}（\{bytes\} 字节）"/, 'files.rs 新建回执');
+  assert.match(files, /"改写了 \{path\}（\{bytes\} 字节）"/, 'files.rs 改写回执');
 });
 
 // ── A05 · productDocs 只读状态注入的关闭守卫 ────────────────────────────────

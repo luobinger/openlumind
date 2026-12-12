@@ -79,13 +79,21 @@ struct Term {
 
 const MAX_SCROLLBACK_BYTES: usize = 64 * 1024;
 
+/// 终端完整输出的落盘提示。N 是已捕获的**原始字节数**（不是字符数、不是行数），
+/// 与文件写入回执同一口径：凡是要给模型/用户看的大小，都必须能按字节复算。
+fn terminal_spool_note(path: &str, bytes: u64) -> String {
+    format!("[完整终端输出: {path}（{bytes} 字节）]")
+}
+
 fn spool_pty_output(spool: &Mutex<crate::output_spool::OutputSpool>, channel: &Mutex<Option<Channel<TermEvent>>>, bytes: &[u8]) {
     let message = match spool.lock() {
         Ok(mut output) => {
             let had_path = output.path.is_some();
             match output.append(bytes) {
                 Err(error) => Some(format!("\r\n[{error}]\r\n")),
-                Ok(()) if !had_path => output.path.as_ref().map(|path| format!("\r\n[完整终端输出: {}]\r\n", path.display())),
+                Ok(()) if !had_path => output.path.as_ref().map(|path| {
+                    format!("\r\n{}\r\n", terminal_spool_note(&path.display().to_string(), output.total_bytes()))
+                }),
                 _ => None,
             }
         }
@@ -113,6 +121,15 @@ pub(crate) fn validated_command_cwd(cwd: &str) -> Result<std::path::PathBuf, Str
 #[cfg(test)]
 mod wave2_cwd_tests {
     use super::*;
+
+    /// 终端回执的大小口径与文件写入一致：字节数，不是字符数/行数。中文路径的
+    /// 字节数差异不能混进「已捕获 N 字节」这个数。
+    #[test]
+    fn terminal_spool_note_reports_the_captured_byte_count() {
+        assert_eq!(terminal_spool_note("/tmp/out.log", 4096), "[完整终端输出: /tmp/out.log（4096 字节）]");
+        assert_eq!(terminal_spool_note("/tmp/中文.log", 0), "[完整终端输出: /tmp/中文.log（0 字节）]");
+    }
+
     #[test]
     fn cwd_validation_is_independent_and_does_not_follow_sensitive_symlinks() {
         let process_cwd = std::env::current_dir().unwrap();
@@ -578,8 +595,15 @@ pub fn term_attach(
     id: u32,
     on_event: Channel<TermEvent>,
 ) -> Result<(), String> {
-    if let Some(path) = term_output_spool(state.clone(), id)? {
-        let _ = on_event.send(TermEvent::Data { data: format!("\r\n[完整终端输出: {path}]\r\n") });
+    // 重连（webview 重载 / 接管）时把完整输出的位置和已捕获字节数一起交回去。
+    let spool_note = {
+        let inner = state.inner.lock().map_err(|_| "terminal state poisoned")?;
+        let term = inner.terms.get(&id).ok_or("no such terminal")?;
+        let spool = term.output_spool.lock().map_err(|_| "output spool poisoned")?;
+        spool.path.as_ref().map(|path| terminal_spool_note(&path.display().to_string(), spool.total_bytes()))
+    };
+    if let Some(note) = spool_note {
+        let _ = on_event.send(TermEvent::Data { data: format!("\r\n{note}\r\n") });
     }
     let (channel_slot, paused_ctrl, scrollback, sandbox, sandbox_requested) = {
         let inner = state.inner.lock().map_err(|_| "terminal state poisoned")?;
