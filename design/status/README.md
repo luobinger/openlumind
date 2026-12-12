@@ -9,4 +9,4 @@
 | [构建与运行状态.md](构建与运行状态.md) | 当前构建链路、组件布局与运行态说明 |
 | [doc_coverage_baseline.md](doc_coverage_baseline.md) | DocAgent 扫描生成的全仓公开函数文档覆盖率基线（249 文件 / 1,519 公开函数） |
 | [复刻进度总览.md](复刻进度总览.md) | v1.0.0 当前基线摘要（历史长流水账已归档） |
-| `session_log_2026-12-05_*.md` | 最近两份主里程碑记录；后续再出新里程碑时请将旧日志 `git mv` 至 `../archive/sessions/` |
+| `session_log_*.md` | 最近两份主里程碑记录（当前保留 `2026-12-12_01432` 与 `2026-12-11_P0`）；后续再出新里程碑时请将旧日志 `git mv` 至 `../archive/sessions/` |
