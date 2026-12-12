@@ -8,8 +8,8 @@
   "installed_sha256_short": "3957bec0…",
   "installed_date": "2026-12-11",
   "rollback_backup": "OpenLumind.app.bak-20261211-221247",
-  "latest_session_log": "design/status/session_log_2026-12-11_P0_OpenAI兼容模型Responses-first修复与覆盖安装.md",
-  "latest_session_title": "P0 · OpenAI 兼容模型 Responses-first 修复与覆盖安装",
+  "latest_session_log": "design/status/session_log_2026-12-12_交付类技能并入.md",
+  "latest_session_title": "交付类技能并入 bundled_skills（23 个）",
   "source_branch": "dev",
   "source_base_commit": "24970ca824931a9fab9b64c99073592b436157a6",
   "source_delivery": "fast-forward merged into dev and installed locally; delivered 2026-12-11: dev pushed to origin/dev at 74c7d2c and origin/main release snapshot 91900ee aligned to the same tree",
@@ -60,7 +60,7 @@
     "offline_recheck": "exit 0 ALL GREEN; 115 files; 703/703 Python + 19/19 Node = 722/722; floor 115/722; SSOT consistency and 0 broken links passed"
   },
   "tests": {
-    "npm_test_passed": 4037,
+    "npm_test_passed": 4038,
     "npm_test_failed": 0,
     "cargo_test_lib_passed": 814,
     "cargo_test_lib_failed": 0,
@@ -75,13 +75,20 @@
     "rust_lib_warnings": 62,
     "offline_files": 116,
     "offline_assertions": 745,
-    "npm_test_skipped": 2,
+    "npm_test_skipped": 1,
     "automation_test_lib_ignored": 13,
     "rust_test_warnings": 43
   },
   "test_provenance": {
     "integration_counts": "Wave3 three-track integration session; raw logs in product/app/target/wave3-final-*.log; all six gates exit 0",
-    "historical_counts": ["server_prompts", "server_all", "wave1_rust_verification", "wave1_frontend_verification", "wave1_integration", "wave2_integration"],
+    "historical_counts": [
+      "server_prompts",
+      "server_all",
+      "wave1_rust_verification",
+      "wave1_frontend_verification",
+      "wave1_integration",
+      "wave2_integration"
+    ],
     "finalization_reverification": "prepare_dist apply and --check, npm 4037/4039, Rust 814/0 (20 ignored), automation 94/0 (13 ignored), cargo check 0 errors, browser node 12/12 and native host 4/4, offline 115 files / 722/722; cross-track context host 15/15 with real code-map CLI, IPC parity 5/5, packaged CLI 1/1, B/C dual-order composition 2/2"
   },
   "wave3_integration": {
@@ -92,9 +99,21 @@
     "gates_failed": 0,
     "base_commit": "1088a64eba31948da408f520448fe91869869491",
     "merge_order": [
-      {"track": "A code-map", "source": "16de34d185e3533ddfe4a144eed483558d31c6ce", "cherry_pick": "9321bdc"},
-      {"track": "B context host", "source": "db633ff4e0dfae5c0b95a98396c07c44ef92a64a", "cherry_pick": "5bd5782"},
-      {"track": "C browser scope", "source": "02a2d54bee1fce1712df5826deb97585242300d4", "cherry_pick": "ccca0c9"}
+      {
+        "track": "A code-map",
+        "source": "16de34d185e3533ddfe4a144eed483558d31c6ce",
+        "cherry_pick": "9321bdc"
+      },
+      {
+        "track": "B context host",
+        "source": "db633ff4e0dfae5c0b95a98396c07c44ef92a64a",
+        "cherry_pick": "5bd5782"
+      },
+      {
+        "track": "C browser scope",
+        "source": "02a2d54bee1fce1712df5826deb97585242300d4",
+        "cherry_pick": "ccca0c9"
+      }
     ],
     "shared_wiring": [
       "prepare_dist.sh copies/parses ol_context_wave3.js and applies/checks patch_context_wave3.py and patch_browser_wave3.py",
@@ -104,7 +123,12 @@
     "prepare_dist": "apply and --check exit 0; 12s and 10s",
     "cargo_check": "exit 0; 29.4s; 62 library warnings and 2 manifest warnings",
     "offline": "exit 0; 87s; 115 files; 703 Python + 19 Node = 722/722; floor 115/722",
-    "cross_track": ["real packaged code-map CLI reaches frozen host events: 15/15", "IPC command parity: 5/5 including mutation guard", "packaged code-map CLI delivery: 1/1", "browser aggregate runner and B/C dual-order composition passed"],
+    "cross_track": [
+      "real packaged code-map CLI reaches frozen host events: 15/15",
+      "IPC command parity: 5/5 including mutation guard",
+      "packaged code-map CLI delivery: 1/1",
+      "browser aggregate runner and B/C dual-order composition passed"
+    ],
     "mutation_evidence": "deleting dist/assets/ol_context_wave3.js made prepare_dist --check exit 1 with 'dist context host module differs from release source'; apply restored and check exit 0",
     "integration_fixes": [
       "wave3-context-host.test.mjs creates its target scratch parent instead of assuming a prior cargo build",
@@ -117,7 +141,15 @@
       "design/archive/sessions/session_log_2026-12-11_路线B2_Wave3C_浏览器隔离与扩展.md"
     ],
     "active_session_logs": 2,
-    "not_verified": ["WKWebView real-window continuity", "native Keychain runtime", "Linux runtime", "Windows runtime", "desktop E2E", "live remote model/proxy E2E", "server suite"]
+    "not_verified": [
+      "WKWebView real-window continuity",
+      "native Keychain runtime",
+      "Linux runtime",
+      "Windows runtime",
+      "desktop E2E",
+      "live remote model/proxy E2E",
+      "server suite"
+    ]
   },
   "wave2_integration": {
     "verified_at": "2026-12-11",
@@ -126,14 +158,25 @@
     "gates_passed": 6,
     "gates_failed": 0,
     "merge_order": [
-      {"source": "20fe44178844bf186cbea61de01ca9d9a30f8a1d", "cherry_pick": "c634dda7871a64b421deb386d0b8282292c1e35f"},
-      {"source": "6253bf001b61b296d6054b8de95a152da04c3fbe", "cherry_pick": "4ba9fcd2d0933905fce3f438d95b453d0d5f7910"}
+      {
+        "source": "20fe44178844bf186cbea61de01ca9d9a30f8a1d",
+        "cherry_pick": "c634dda7871a64b421deb386d0b8282292c1e35f"
+      },
+      {
+        "source": "6253bf001b61b296d6054b8de95a152da04c3fbe",
+        "cherry_pick": "4ba9fcd2d0933905fce3f438d95b453d0d5f7910"
+      }
     ],
     "rust_tree_matches_origin_dev": "2681387da42c17f73b9ba980d06b724b31e485ff",
     "prepare_dist": "apply and --check passed in predecessor session",
     "cargo_check": "passed in predecessor session; 57 library warnings and 2 manifest warnings",
     "offline": "passed in predecessor session; 109 files; 662 Python + 19 Node = 681/681; floor 109/681",
-    "cross_track_patches": ["desktop model form reaches local_models_discover IPC", "terminal/model IPC registration and extraction guards", "split TERM/PII markers survive gateway integrity buffer", "offline floor raised to 109 files / 681 assertions"],
+    "cross_track_patches": [
+      "desktop model form reaches local_models_discover IPC",
+      "terminal/model IPC registration and extraction guards",
+      "split TERM/PII markers survive gateway integrity buffer",
+      "offline floor raised to 109 files / 681 assertions"
+    ],
     "mutation_evidence": "predecessor logs mutation-ipc.log and mutation-redaction.log show expected failures; correct implementation restored before six green gates",
     "archived_session_logs": [
       "design/archive/sessions/session_log_2026-12-11_路线B1_0.14.32前端基线换代.md",
@@ -151,8 +194,19 @@
       "browser_smoke": "Kettu built-in isolated browser; release dist at port 5197 rendered title/menu/session and bootstrap; gateway port 8787 unavailable and favicon 404; not desktop E2E",
       "full_six_gates_rerun": false
     },
-    "boundaries": ["remote direct redaction validates whole response before releasing events, 16 MiB cap and delayed first chunk", "gateway pollution guard buffers up to 16 MiB and delays first chunk", "automatic advisor requires an independent configured planning model"],
-    "not_verified": ["native Keychain runtime", "Linux runtime", "Windows runtime", "desktop E2E", "live remote model/proxy E2E", "server suite"]
+    "boundaries": [
+      "remote direct redaction validates whole response before releasing events, 16 MiB cap and delayed first chunk",
+      "gateway pollution guard buffers up to 16 MiB and delays first chunk",
+      "automatic advisor requires an independent configured planning model"
+    ],
+    "not_verified": [
+      "native Keychain runtime",
+      "Linux runtime",
+      "Windows runtime",
+      "desktop E2E",
+      "live remote model/proxy E2E",
+      "server suite"
+    ]
   },
   "wave1_rust_verification": {
     "verification_stage": "historical Rust-only track",
@@ -166,8 +220,24 @@
     "mutation_expected_failures": 13,
     "mutation_restored_passed": 779,
     "mutation_restored_failed": 0,
-    "scope": ["H1", "H2", "H3", "H5", "H6-Rust", "H7", "I1-Rust", "B5"],
-    "not_verified": ["native Keychain runtime", "Linux bubblewrap runtime", "Windows runtime", "installed-app UI", "Claude Code parallel track", "server suite (historical counts retained)"]
+    "scope": [
+      "H1",
+      "H2",
+      "H3",
+      "H5",
+      "H6-Rust",
+      "H7",
+      "I1-Rust",
+      "B5"
+    ],
+    "not_verified": [
+      "native Keychain runtime",
+      "Linux bubblewrap runtime",
+      "Windows runtime",
+      "installed-app UI",
+      "Claude Code parallel track",
+      "server suite (historical counts retained)"
+    ]
   },
   "wave1_frontend_verification": {
     "verification_stage": "historical frontend-only track",
@@ -180,7 +250,14 @@
     "cargo_test_lib_passed": 763,
     "offline_files": 108,
     "offline_assertions": 667,
-    "scope": ["H4", "H6-gateway", "H8", "I1-frontend", "B5", "MCP freeze UI"]
+    "scope": [
+      "H4",
+      "H6-gateway",
+      "H8",
+      "I1-frontend",
+      "B5",
+      "MCP freeze UI"
+    ]
   },
   "wave1_integration": {
     "verified_at": "2026-12-11",
@@ -188,8 +265,14 @@
     "gates_passed": 6,
     "gates_failed": 0,
     "merge_order": [
-      {"source": "3a67071b57e2904d253763e5c0da00fc0a12a23c", "cherry_pick": "3d2c65d"},
-      {"source": "25b536762318eab8e3ee46d30ed9738657844cef", "cherry_pick": "c4f41ae"}
+      {
+        "source": "3a67071b57e2904d253763e5c0da00fc0a12a23c",
+        "cherry_pick": "3d2c65d"
+      },
+      {
+        "source": "25b536762318eab8e3ee46d30ed9738657844cef",
+        "cherry_pick": "c4f41ae"
+      }
     ],
     "npm_ipc_registration_guard": "passed",
     "prepare_dist": "apply and --check passed",
@@ -198,7 +281,26 @@
     "dependency_links_to_external_projects": 0,
     "active_session_logs": 2,
     "browser_smoke": "generated release dist rendered in browser; gateway unavailable; not desktop E2E",
-    "historical_counts": ["server_prompts", "server_all", "wave1_rust_verification", "wave1_frontend_verification"],
-    "not_verified": ["native Keychain runtime", "Linux bubblewrap runtime", "Windows runtime", "desktop E2E", "server suite", "environment manifest UI"]
+    "historical_counts": [
+      "server_prompts",
+      "server_all",
+      "wave1_rust_verification",
+      "wave1_frontend_verification"
+    ],
+    "not_verified": [
+      "native Keychain runtime",
+      "Linux bubblewrap runtime",
+      "Windows runtime",
+      "desktop E2E",
+      "server suite",
+      "environment manifest UI"
+    ]
+  },
+  "bundled_skills": {
+    "source_total": 116,
+    "installed_total": 93,
+    "added_2026_12_12": 23,
+    "branch": "feat/skills-delivery-bundle",
+    "note": "23 个交付类技能已并入源码 bundled_skills 并通过目录扫描、网关单测与 npm test；已装包未重装，仍为 93 技能"
   }
 }
