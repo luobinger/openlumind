@@ -8,14 +8,39 @@
   "installed_sha256_short": "c19db1d4…",
   "installed_date": "2026-12-12",
   "rollback_backup": "OpenLumind.app.bak-20261212-195950",
-  "latest_session_log": "design/status/session_log_2026-12-12_01432_全量对齐与T09重装.md",
-  "latest_session_title": "0.14.32 全量对齐收官与 T09 真机重装闭环",
+  "latest_session_log": "design/status/session_log_2026-12-12_Track2_Rust四断点补合.md",
+  "latest_session_title": "Track 2 Rust 四断点补合（B01 / A02 / C01 / C02）",
   "source_branch": "main",
-  "source_base_commit": "94fa3133f4afb6047800f6973ba50d0772e1b106",
-  "status_closeout_commit": "6629b09ade102c1392a54a1d6dcc7bf7534dbf7d",
-  "head_policy": "origin/main HEAD 可能是后续 docs-only 提交；代码树以 94fa313 为准。判断代码差集用 git diff --stat 94fa313..origin/main -- product/（应为空）。",
-  "source_delivery": "origin/main HEAD（docs-only 收口；代码树 = 94fa313；T10 状态提交 = 6629b09）；code tree equals 94fa3133f4afb6047800f6973ba50d0772e1b106 (5717a9d --no-ff merged into main), which built and installed ~/Applications/OpenLumind.app (sha c19db1d4…)",
-  "source_vs_installed": "源码与已装包对齐：origin/main HEAD（docs-only 收口；代码树 = 94fa313；T10 状态提交 = 6629b09；含 1620bd9 + Track1/3 + P0-1/2/3 + P1-1/3/4 + fa1c4f8 + 5717a9d）已由 94fa313 重建并覆盖安装 ~/Applications/OpenLumind.app；lumind-ide sha256 c19db1d4…；--check-resources 93 skills / 92 tools / 2046 chunks / 1574 files（prompts_v3 36 modules）；真机 /health ok、managed:true、runtime_protocol:1、tools:92、knowledge_chunks:2046；POST /v1/stream/resume 对不存在 run 返回 404 stream_resume_not_found；~/.openlumind 运行态产物与 0600 权限就绪且无 crash.log",
+  "source_base_commit": "f58dce13cc4ca4a24879aa43d9968c29f554bc99",
+  "status_closeout_commit": "f58dce13cc4ca4a24879aa43d9968c29f554bc99",
+  "head_policy": "origin/main HEAD 可能是后续 docs-only 提交；代码树以 source_base_commit (f58dce1) 为准。判断代码差集用 git diff --stat f58dce1..origin/main -- product/（应为空）。",
+  "source_delivery": "origin/main HEAD（docs-only 收口；代码树 = f58dce13cc4ca4a24879aa43d9968c29f554bc99，即 0efb0aa --no-ff 合入 main）；已装 ~/Applications/OpenLumind.app 仍停在 94fa313 构建的 sha c19db1d4…，尚未重装",
+  "source_vs_installed": "源码领先已装包：已装包 c19db1d4…（自 94fa313 构建，含 1620bd9 + Track1/3 + P0-1/2/3 + P1-1/3/4 + fa1c4f8 + 5717a9d）尚未包含 Track 2（f58dce1，含 B01/A02/C01/C02 四断点 7 个 Rust 文件补合），等待下一步统一重装。",
+  "track2_rust_four_breakpoints": {
+    "verified_at": "2026-12-12",
+    "status": "ported from 6a52634 onto origin/main, semantically merged, all gates passed, merged --no-ff into main (f58dce1); app reinstall deferred to next unified step",
+    "source_commit": "6a52634f963860a36ca7ce6d728a8e82200d264d",
+    "topic_branch": "kettu/track-2-rust-main",
+    "topic_commit": "0efb0aa",
+    "main_merge_commit": "f58dce13cc4ca4a24879aa43d9968c29f554bc99",
+    "files": [
+      "product/app/src-tauri/src/conversation_store.rs",
+      "product/app/src-tauri/src/lib.rs",
+      "product/app/src-tauri/src/mcp.rs",
+      "product/app/src-tauri/src/media_tools.rs",
+      "product/app/src-tauri/src/output_spool.rs",
+      "product/app/src-tauri/src/tasks.rs",
+      "product/app/src-tauri/src/terminal.rs"
+    ],
+    "capabilities": {
+      "B01": "OutputSpool::new_persistent + term_history_page + TermEvent::Exit(code/signal/reason/error) + TaskDiagnostics + 8s stdin probe only when needs_stdin && !output_seen; retains P0-3 total_bytes() and terminal_spool_note",
+      "A02": "conversation_checklist_steps table + conversation_checklist_read/write/confirm with optimistic lock, user_override precedence, needsVerification/safeToRetry recovery flags, and operationId confirmation",
+      "C01": "office_preview real extraction for docx/xlsx/pptx/pdf/text with 64 MiB file / 8 MiB ZIP entry / 32 MiB total decompression bounds",
+      "C02": "model_records_place_memories explicit source scan, secret redaction preview, SHA-256 idempotent import, batchId undo preserving user-edited files, hard refusal of ~/.mrdayone and ~/.lumind"
+    },
+    "tests": "cargo test --locked --lib -- --test-threads=1: 880 passed / 0 failed / 20 ignored; directed output_spool 6/6, terminal 8/8, tasks 34/34, conversation_store 30/30, media_tools 6/6, model_records 2/2; npm test 4056 pass / 0 fail / 2 skip (4058); IPC parity 5/5; prepare_dist --check exit 0; run_offline.sh 117 files / 764/764 ALL GREEN",
+    "installed_state": "not yet installed in ~/Applications/OpenLumind.app (still c19db1d4… from 94fa313); awaits next unified reinstall"
+  },
   "alignment_01432_t09": {
     "verified_at": "2026-12-12",
     "status": "5717a9d merged --no-ff into main (94fa313); rebuilt, installed, verified and live smoke tested; status docs closed",
@@ -124,9 +149,9 @@
     "offline_recheck": "exit 0 ALL GREEN; 115 files; 703/703 Python + 19/19 Node = 722/722; floor 115/722; SSOT consistency and 0 broken links passed"
   },
   "latest_verified_measurements": {
-    "note": "最终代码树 94fa313（与 docs-only 提交 6629b09 代码树相同）仅复跑了离线门禁与真机 T09 安装/冒烟，未复跑 npm test、Rust cargo test --lib、automation 单测与 server prompts；以下逐项标明最近实测所在 commit。",
+    "note": "Track 2 合入树 f58dce1（源自 0efb0aa）已完成全量 Rust --lib、定向 Rust 单测、npm test、IPC parity、prepare_dist --check 与 run_offline.sh 实跑；automation-framework 与 server_prompts 未在本轮复跑。",
     "offline_gate": {
-      "commit": "94fa3133f4afb6047800f6973ba50d0772e1b106",
+      "commit": "f58dce13cc4ca4a24879aa43d9968c29f554bc99",
       "files": 117,
       "python_passed": 745,
       "node_passed": 19,
@@ -135,20 +160,19 @@
       "status": "ALL GREEN"
     },
     "npm_test": {
-      "commit": "5717a9d56957284ccdf63661e29f315c2e3d9e37",
-      "merged_into_94fa313": true,
+      "commit": "f58dce13cc4ca4a24879aa43d9968c29f554bc99",
+      "merged_into_f58dce1": true,
       "passed": 4056,
       "failed": 0,
       "skipped": 2,
-      "rerun_on_94fa313": false
+      "total": 4058
     },
     "cargo_test_lib": {
-      "commit": "d6375e273145ef37a8fb58e78efcce4ccc26cc63",
-      "note": "早于 P1-1 (da7d9c9)、P1-4 (827ece7) 与 5717a9d",
-      "passed": 863,
+      "commit": "f58dce13cc4ca4a24879aa43d9968c29f554bc99",
+      "note": "独立 session 无控制终端实跑 --test-threads=1，含 P1-1/P1-4/5717a9d 与 Track 2 B01/A02/C01/C02",
+      "passed": 880,
       "failed": 0,
-      "ignored": 20,
-      "rerun_on_94fa313": false
+      "ignored": 20
     },
     "automation_test_lib": {
       "status": "not_rerun_on_94fa313",
@@ -233,10 +257,9 @@
     }
   ],
   "not_verified_in_final_tree": [
-    "npm test on final 94fa313 tree (latest verified: 4056 pass / 0 fail / 2 skip on 5717a9d)",
-    "cargo test --lib on final 94fa313 tree (latest verified: 863 pass / 0 fail / 20 ignored on d6375e2, before P1-1/P1-4/5717a9d)",
-    "automation-framework unit tests on final 94fa313 tree (latest verified: 94 pass / 0 fail / 13 ignored in Wave 3)",
-    "server prompts unit tests on final 94fa313 tree (latest recorded: 108 pass / 0 fail on historical branch 934b4ed)",
+    "~/Applications/OpenLumind.app reinstall with Track 2 (c19db1d4… does not include f58dce1 yet; deferred to next unified reinstall)",
+    "automation-framework unit tests on f58dce1 tree (latest verified: 94 pass / 0 fail / 13 ignored in Wave 3)",
+    "server prompts unit tests on f58dce1 tree (latest recorded: 108 pass / 0 fail on historical branch 934b4ed)",
     "real WKWebView embedded webpage click E2E",
     "live public model / proxy end-to-end chat"
   ],
