@@ -6,9 +6,9 @@
 
 | 维度 | 当前真相 | 说明 |
 | :--- | :--- | :--- |
-| **当前分支与远端同步** | `main` / `origin/main` = `6629b09`（docs-only 状态收口；代码树 = `94fa313`，含 `1620bd9` 收口基线 + Track 1/3 + P0-1/2/3 + P1-1/3/4 + `fa1c4f8` + `5717a9d`）；本轮 docs 收口同步合入推送 `origin/main` | `6629b09` 不改代码，代码树与 `94fa313` 完全相同；`run_offline.sh` 全绿（117 文件 / 764 断言，需先构建 `prompt_v3_oracle`）；`npm test` / `cargo test --lib` 在 `94fa313` 未复跑，最近实测见 `current.json` |
+| **当前分支与远端同步** | `main` / `origin/main` HEAD = docs-only 状态收口（T10 状态提交 `6629b09`；此前代码提交 `94fa313`；之后新增的 docs-only 提交不改变代码树） | `6629b09` 不改代码，代码树与 `94fa313` 完全相同；`run_offline.sh` 全绿（117 文件 / 764 断言，需先构建 `prompt_v3_oracle`）；`npm test` / `cargo test --lib` 在 `94fa313` 未复跑，最近实测见 `current.json` |
 | **已装应用（`~/Applications/OpenLumind.app`）** | 版本 **`1.2.0`**，`lumind-ide` **`c19db1d4…`**（回滚点 `OpenLumind.app.bak-20261212-195950`，内含上一包 `3957bec0…`） | 2026-12-12 自 `main` `94fa313` 重建并覆盖安装；`build` + `install` + `verify` 全绿。`--check-resources`：`1574` 文件 / `93` 技能 / `92` 工具 / `2046` 知识块，资源 `8198037c…`（`prompts_v3` 36 模块） |
-| **源码 vs 已装包差集** | **已对齐**：`origin/main` `6629b09`（代码树 = `94fa313`）与已装 `c19db1d4…` 同源；真机 `/health` ok / managed / protocol 1 / 92 tools / 2046 chunks | 真机冒烟：`POST /v1/stream/resume` 无令牌 401、带令牌对不存在 run 返回 404 `stream_resume_not_found`；`~/.openlumind/` 下 `sessions/INDEX.md`、`chat-mirror/tauri___localhost/*.json.gz`（3 文件均 `0600` 可解压）、`shell-snapshot/zsh.sh` 就绪，无 `crash.log`；`custom-models.json` 与 `~/.mrdayone` 未被触碰 |
+| **源码 vs 已装包差集** | **已对齐**：`origin/main` HEAD（docs-only；代码树 = `94fa313`；T10 状态提交 `6629b09`）与已装 `c19db1d4…` 同源；真机 `/health` ok / managed / protocol 1 / 92 tools / 2046 chunks | 真机冒烟：`POST /v1/stream/resume` 无令牌 401、带令牌对不存在 run 返回 404 `stream_resume_not_found`；`~/.openlumind/` 下 `sessions/INDEX.md`、`chat-mirror/tauri___localhost/*.json.gz`（3 文件均 `0600` 可解压）、`shell-snapshot/zsh.sh` 就绪，无 `crash.log`；`custom-models.json` 与 `~/.mrdayone` 未被触碰 |
 | **工作区本地非提交目录/文件（勿删勿提交）** | `reverse-engineering/`（~252 MB）、`.zcode-site.json`、`website/tutorial/*` | 属于用户本地保留或其它并行通道产出，严禁纳入 `git commit` 或覆盖清理 |
 
 ## 2. 新 Agent 接手标准动作（3 步）
