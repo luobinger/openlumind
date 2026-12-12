@@ -43,11 +43,11 @@
 | grep | `npx -y mcp-remote https://mcp.grep.app --transport http-only` | GitHub 代码字面搜索 |
 | captae | `/Applications/Captae.app/Contents/MacOS/captae mcp --stdio` | 本地媒体下载/剪辑/转写 |
 
-保留原有 `rea` 与 `disabled` 列表；`npx`、`Captae.app` 均已确认存在。
+保留原有 `rea` 与 `disabled` 列表；`npx`、`Captae.app` 均已确认存在。握手实测：四个远程端点 `initialize` 都返回 HTTP 200 与正确 `serverInfo`，captae 的 `mcp --stdio` 返回 `serverInfo: captae 0.3.0`。
 
 ### 第三类 · 办公模板库
 
-已拉取 **36 个真模板（580MB）** + 官方 `fill.py`（123KB），落在 `product/reference/office-templates/`，带 `index.json`（文件名、体积、sha256 前缀）与 `README.md`。覆盖年终总结、商务汇报、产品发布、党政党建、教育幼儿、医疗护理、竞聘述职、个人简历、公司简介。
+已拉取 **36 个真模板（580MB）** + 官方 `fill.py`（123KB），落在 `product/reference/office-templates/`，带 `index.json`（文件名、体积、sha256 前缀）与 `README.md`。覆盖年终总结、商务汇报、产品发布、党政党建、教育幼儿、医疗护理、竞聘述职、个人简历、公司简介。链路实测：`fill.py inventory ppt/034.pptx` 读出「26 页、10.00 × 5.63 英寸」和每页每个文字框的坐标、字号与原文。
 
 **全量 6400 个不可达，三条通道都已验证：**
 
