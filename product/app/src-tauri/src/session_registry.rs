@@ -102,10 +102,84 @@ fn save_state(path: &Path, state: &RegistryState) -> Result<(), String> {
     Ok(())
 }
 
+/// Sanitize a session ID into a cross-platform filename stem without path traversal.
+fn safe_session_id(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for ch in raw.chars() {
+        if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' || ch == '.' {
+            out.push(ch);
+        } else {
+            out.push('_');
+        }
+    }
+    while out.contains("..") {
+        out = out.replace("..", "_");
+    }
+    let trimmed = out.trim_matches('.').to_string();
+    if trimmed.is_empty() {
+        "session".to_string()
+    } else {
+        trimmed
+    }
+}
+
+fn localize_mode(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    match trimmed.to_ascii_lowercase().as_str() {
+        "agent" => "智能体".to_string(),
+        "chat" | "ask" => "对话".to_string(),
+        "plan" => "规划".to_string(),
+        "auto" => "自动".to_string(),
+        "code" => "编码".to_string(),
+        "review" => "评审".to_string(),
+        _ => trimmed.to_string(),
+    }
+}
+
+fn localize_status(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    match trimmed.to_ascii_lowercase().as_str() {
+        "idle" | "ready" => "空闲".to_string(),
+        "running" | "busy" | "working" | "active" => "运行中".to_string(),
+        "waiting" | "pending" | "queued" | "paused" => "等待中".to_string(),
+        "waiting_approval" | "approval" => "等待确认".to_string(),
+        "stopped" => "已停止".to_string(),
+        "closed" => "已关闭".to_string(),
+        "done" | "completed" => "已完成".to_string(),
+        "error" | "failed" => "出错".to_string(),
+        "aborted" | "cancelled" | "canceled" => "已取消".to_string(),
+        _ => trimmed.to_string(),
+    }
+}
+
+fn entry_recency(entry: &RegistryEntry) -> i64 {
+    let active_at = entry
+        .record
+        .get("activeAt")
+        .and_then(Value::as_i64)
+        .unwrap_or(entry.updated_at);
+    entry.updated_at.max(active_at)
+}
+
+fn normalize_cwd_key(raw: &str) -> String {
+    let trimmed = raw.trim();
+    let stripped = trimmed.trim_end_matches(|c| c == '/' || c == '\\');
+    if stripped.is_empty() && !trimmed.is_empty() {
+        "/".to_string()
+    } else {
+        stripped.to_string()
+    }
+}
+
 /// The human-readable roster next to the machine registry:
 ///
-/// - `sessions/<id>.json` — one record per live session (the same shape MDO
-///   writes under `~/.mrdayone/sessions/`).
+/// - `sessions/<id>.json` — one record per live session with schema metadata.
 /// - `sessions/INDEX.md` — sessions grouped by project directory, newest first.
 ///
 /// Best-effort: a roster write failure must never make the registry fail.
@@ -117,23 +191,6 @@ fn write_roster(path: &Path, state: &RegistryState) -> Result<(), String> {
         .ok_or_else(|| "session_registry path has no parent directory".to_string())?;
     std::fs::create_dir_all(dir)
         .map_err(|e| format!("cannot create session roster directory: {e}"))?;
-
-    let safe_id = |raw: &str| -> String {
-        let mut out = String::with_capacity(raw.len());
-        for ch in raw.chars() {
-            if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' || ch == '.' {
-                out.push(ch);
-            } else {
-                out.push('_');
-            }
-        }
-        let trimmed = out.trim_matches('.').to_string();
-        if trimmed.is_empty() {
-            "session".to_string()
-        } else {
-            trimmed
-        }
-    };
 
     let write_atomic = |target: &Path, bytes: &[u8]| -> Result<(), String> {
         let tmp = dir.join(format!(
@@ -156,11 +213,55 @@ fn write_roster(path: &Path, state: &RegistryState) -> Result<(), String> {
         Ok(())
     };
 
+    let ensure_str = |map: &mut Map<String, Value>, key: &str, default_val: String| {
+        let has_non_empty = map
+            .get(key)
+            .and_then(Value::as_str)
+            .is_some_and(|s| !s.trim().is_empty());
+        if !has_non_empty {
+            map.insert(key.to_string(), Value::String(default_val));
+        }
+    };
+
     for entry in state.entries.values() {
+        let sid = safe_session_id(&entry.session_id);
+        let cwd = entry
+            .record
+            .get("cwd")
+            .and_then(Value::as_str)
+            .map(normalize_cwd_key)
+            .unwrap_or_default();
+        let slug = project_slug(&cwd);
+        let memory_file = dir
+            .parent()
+            .map(|app_dir| {
+                app_dir
+                    .join("projects")
+                    .join(&slug)
+                    .join("sessions")
+                    .join(format!("{sid}.md"))
+            })
+            .unwrap_or_else(|| PathBuf::from(format!("../projects/{slug}/sessions/{sid}.md")));
+
         let mut obj = entry.record.clone();
+        if obj.get("version").is_none_or(Value::is_null) {
+            obj.insert("version".to_string(), Value::from(1));
+        }
+        ensure_str(&mut obj, "kind", "desktop".to_string());
+        ensure_str(&mut obj, "entrypoint", "desktop".to_string());
+        ensure_str(&mut obj, "instance", format!("openlumind-{}", entry.pid));
+        ensure_str(
+            &mut obj,
+            "memoryFile",
+            memory_file.to_string_lossy().to_string(),
+        );
         obj.insert(
             "sessionId".to_string(),
             Value::String(entry.session_id.clone()),
+        );
+        obj.insert(
+            "window".to_string(),
+            Value::String(entry.window_label.clone()),
         );
         obj.insert(
             "windowLabel".to_string(),
@@ -171,10 +272,7 @@ fn write_roster(path: &Path, state: &RegistryState) -> Result<(), String> {
         obj.insert("heartbeatAt".to_string(), Value::from(entry.last_beat_at));
         let payload = serde_json::to_vec_pretty(&obj)
             .map_err(|e| format!("session roster serialize failed: {e}"))?;
-        write_atomic(
-            &dir.join(format!("{}.json", safe_id(&entry.session_id))),
-            &payload,
-        )?;
+        write_atomic(&dir.join(format!("{sid}.json")), &payload)?;
     }
 
     let mut groups: BTreeMap<String, Vec<&RegistryEntry>> = BTreeMap::new();
@@ -183,10 +281,25 @@ fn write_roster(path: &Path, state: &RegistryState) -> Result<(), String> {
             .record
             .get("cwd")
             .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string();
+            .map(normalize_cwd_key)
+            .unwrap_or_default();
         groups.entry(cwd).or_default().push(entry);
     }
+
+    let mut ordered_groups: Vec<(i64, String, Vec<&RegistryEntry>)> = groups
+        .into_iter()
+        .map(|(cwd, mut entries)| {
+            entries.sort_by(|a, b| {
+                entry_recency(b)
+                    .cmp(&entry_recency(a))
+                    .then_with(|| b.updated_at.cmp(&a.updated_at))
+                    .then_with(|| a.session_id.cmp(&b.session_id))
+            });
+            let group_recency = entries.first().map(|e| entry_recency(e)).unwrap_or(0);
+            (group_recency, cwd, entries)
+        })
+        .collect();
+    ordered_groups.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
 
     let one_line = |raw: &str, cap: usize| -> String {
         let text = raw.replace(['\n', '\r', '\t'], " ");
@@ -203,15 +316,23 @@ fn write_roster(path: &Path, state: &RegistryState) -> Result<(), String> {
     let mut index = String::from(
         "# 开着的会话\n\n<!-- OpenLumind 会话名册：开着的会话按项目分组，点名字看它的记录与心跳。 -->\n",
     );
-    for (cwd, mut entries) in groups {
-        entries.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
-        let label = Path::new(&cwd)
-            .file_name()
-            .and_then(|n| n.to_str())
-            .filter(|s| !s.is_empty())
+    for (_group_recency, cwd, entries) in ordered_groups {
+        let label = cwd
+            .split(['/', '\\'])
+            .rfind(|s| !s.is_empty())
             .unwrap_or(if cwd.is_empty() { "(no project)" } else { &cwd });
-        index.push_str(&format!("\n## {} — {}\n\n", label, if cwd.is_empty() { "(no project)" } else { &cwd }));
+        index.push_str(&format!(
+            "\n## {} — {}\n\n",
+            label,
+            if cwd.is_empty() { "(no project)" } else { &cwd }
+        ));
         for entry in entries {
+            let sid = safe_session_id(&entry.session_id);
+            let link = if cwd.is_empty() {
+                format!("{sid}.json")
+            } else {
+                format!("../projects/{}/sessions/{sid}.md", project_slug(&cwd))
+            };
             let name = entry
                 .record
                 .get("name")
@@ -244,12 +365,12 @@ fn write_roster(path: &Path, state: &RegistryState) -> Result<(), String> {
                 .map(|t| t.format("%m-%d %H:%M").to_string())
                 .unwrap_or_else(|| "-".to_string());
             index.push_str(&format!(
-                "- [{}](<{}.json>) · {} · {} · 最近的要求「{}」 · {} 开始\n",
+                "- [{}](<{}>) · {} · {} · 最近的要求「{}」 · {} 开始\n",
                 one_line(name, 60),
-                safe_id(&entry.session_id),
-                one_line(mode, 24),
-                one_line(status, 24),
-                one_line(task, 120),
+                link,
+                one_line(&localize_mode(mode), 24),
+                one_line(&localize_status(status), 24),
+                one_line(task, 240),
                 started_text,
             ));
         }
@@ -551,6 +672,10 @@ where
                 Value::String(entry.session_id.clone()),
             );
             out.insert(
+                "window".to_string(),
+                Value::String(entry.window_label.clone()),
+            );
+            out.insert(
                 "windowLabel".to_string(),
                 Value::String(entry.window_label.clone()),
             );
@@ -588,28 +713,44 @@ fn awake_in_path(path: &Path, until: i64) -> Result<(), String> {
 // render it into the fixed shape and write it 0600. Missing fields become 未记录
 // rather than invented text.
 
-/// Deterministic, filesystem-safe project slug: `Users-u-proj-<8 hex>`.
-pub fn project_slug(cwd: &str) -> String {
-    use sha2::{Digest, Sha256};
-    let trimmed = cwd.trim_end_matches('/');
-    let mut body = String::new();
-    for ch in trimmed.chars() {
-        if ch.is_ascii_alphanumeric() || ch == '.' || ch == '_' {
-            body.push(ch);
-        } else if !body.ends_with('-') {
-            body.push('-');
+const MAX_SLUG_PREFIX_LEN: usize = 48;
+
+fn sanitize_slug_segment(seg: &str) -> String {
+    let mut out = String::new();
+    for ch in seg.chars() {
+        if ch.is_ascii_alphanumeric() || ch == '_' {
+            out.push(ch);
+        } else if !out.is_empty() && !out.ends_with('-') {
+            out.push('-');
         }
     }
-    let body = body.trim_matches('-').to_string();
+    let mut trimmed = out.trim_matches(|c| c == '-' || c == '_').to_string();
+    if trimmed.len() > MAX_SLUG_PREFIX_LEN {
+        trimmed.truncate(MAX_SLUG_PREFIX_LEN);
+        trimmed = trimmed
+            .trim_end_matches(|c| c == '-' || c == '_')
+            .to_string();
+    }
+    trimmed
+}
+
+/// Deterministic, cross-platform filesystem-safe project slug:
+/// `<readable-tail-segment>-<8 hex>` (length-bounded, traversal-proof).
+pub fn project_slug(cwd: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let canonical_input = normalize_cwd_key(cwd);
     let mut hasher = Sha256::new();
-    hasher.update(trimmed.as_bytes());
+    hasher.update(canonical_input.as_bytes());
     let digest = format!("{:x}", hasher.finalize());
-    let base = if body.is_empty() {
-        "project".to_string()
-    } else {
-        body
-    };
-    format!("{}-{}", base, &digest[..8])
+    let prefix = canonical_input
+        .split(['/', '\\'])
+        .map(str::trim)
+        .filter(|seg| !seg.is_empty() && *seg != "." && *seg != "..")
+        .next_back()
+        .map(sanitize_slug_segment)
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "project".to_string());
+    format!("{}-{}", prefix, &digest[..8])
 }
 
 fn string_list(value: Option<&Value>) -> Vec<String> {
@@ -734,20 +875,8 @@ pub fn write_project_summary_in(app_dir: &Path, record: &Value) -> Result<String
         let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
     }
 
-    let safe_id: String = session_id
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect();
-    let target = dir.join(format!(
-        "{}.md",
-        if safe_id.is_empty() { "session" } else { &safe_id }
-    ));
+    let safe_id = safe_session_id(session_id);
+    let target = dir.join(format!("{safe_id}.md"));
     let body = render_summary(record);
     let tmp = dir.join(format!(
         ".{}.{}.{}.tmp",
@@ -1151,5 +1280,279 @@ mod tests {
             !s.contains(".mrdayone"),
             "registry must never touch ~/.mrdayone, got {s}"
         );
+    }
+
+    #[test]
+    fn index_links_point_to_project_md_and_fallback_without_cwd() {
+        let (dir, path) = temp_registry_path("index-links");
+        let pid = std::process::id();
+        let now = 1_700_000_000_000_i64;
+
+        put_in_path(
+            &path,
+            json!({
+                "sessionId": "s-with-cwd",
+                "name": "Project Session",
+                "status": "idle",
+                "mode": "agent",
+                "cwd": "/work/demo-app",
+                "activeAt": now + 10
+            }),
+            "main",
+            pid,
+            now + 10,
+        )
+        .unwrap();
+
+        put_in_path(
+            &path,
+            json!({
+                "sessionId": "s-no-cwd",
+                "name": "Scratch Session",
+                "status": "running",
+                "mode": "chat",
+                "activeAt": now
+            }),
+            "main",
+            pid,
+            now,
+        )
+        .unwrap();
+
+        let sessions = path.parent().unwrap();
+        let index = std::fs::read_to_string(sessions.join("INDEX.md")).unwrap();
+        let slug = project_slug("/work/demo-app");
+        let expected_md = format!("(<../projects/{slug}/sessions/s-with-cwd.md>)");
+        assert!(
+            index.contains(&expected_md),
+            "INDEX.md must link project session to {expected_md}, got:\n{index}"
+        );
+        assert!(
+            !index.contains("(<s-with-cwd.json>)"),
+            "project session must not link to <id>.json:\n{index}"
+        );
+        assert!(
+            index.contains("(<s-no-cwd.json>)"),
+            "session without cwd must gracefully fall back to <id>.json:\n{index}"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn project_slug_readable_bounded_and_traversal_safe() {
+        let slug = project_slug("/Users/me/My Project");
+        assert!(
+            slug.starts_with("My-Project-"),
+            "expected readable tail prefix 'My-Project-<hash8>', got {slug}"
+        );
+        assert_eq!(slug.len(), "My-Project-".len() + 8, "expected 8-hex hash suffix in {slug}");
+        assert_eq!(slug, project_slug("/Users/me/My Project/"));
+
+        let win_slug = project_slug(r"C:\Users\me\My Project\");
+        assert_eq!(win_slug, project_slug(r"C:\Users\me\My Project"));
+        assert!(win_slug.starts_with("My-Project-"), "{win_slug}");
+
+        let cjk_mix = project_slug("/Users/me/中文项目/测试:v1!");
+        assert!(
+            cjk_mix.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'),
+            "slug must be cross-platform ASCII safe: {cjk_mix}"
+        );
+        assert!(cjk_mix.starts_with("v1-"), "expected sanitized tail 'v1-', got {cjk_mix}");
+
+        let pure_cjk = project_slug("/中文/项目");
+        assert!(pure_cjk.starts_with("project-"), "expected fallback prefix, got {pure_cjk}");
+        assert_ne!(pure_cjk, project_slug("/其它/项目"));
+
+        for traversal in ["..", "/..", "/a/../b", "/.hidden", "../../etc/passwd", ""] {
+            let s = project_slug(traversal);
+            assert!(!s.is_empty() && s.len() <= 128, "bad len for {traversal:?}: {s}");
+            assert!(!s.starts_with('.'), "leading dot for {traversal:?}: {s}");
+            assert!(!s.contains(".."), "dotdot for {traversal:?}: {s}");
+            assert!(
+                s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')),
+                "unsafe chars for {traversal:?}: {s}"
+            );
+        }
+
+        let very_long = format!("{}/{}", "/deep".repeat(40), "segment-name-".repeat(12));
+        let long_slug = project_slug(&very_long);
+        assert!(
+            long_slug.len() <= 80,
+            "slug length must be bounded for long paths, got {} ({long_slug})",
+            long_slug.len()
+        );
+        assert!(long_slug.starts_with("segment-name-"), "{long_slug}");
+    }
+
+    #[test]
+    fn session_json_contains_aligned_metadata_and_compat_window() {
+        let (dir, path) = temp_registry_path("json-fields");
+        let pid = std::process::id();
+        let now = 1_700_000_000_000_i64;
+
+        put_in_path(
+            &path,
+            json!({
+                "sessionId": "s-meta",
+                "name": "Meta Session",
+                "cwd": "/tmp/proj-json",
+                "activeAt": now
+            }),
+            "win-alpha",
+            pid,
+            now,
+        )
+        .unwrap();
+
+        let sessions = path.parent().unwrap();
+        let meta: Value =
+            serde_json::from_slice(&std::fs::read(sessions.join("s-meta.json")).unwrap()).unwrap();
+        assert_eq!(meta["version"], 1, "{meta}");
+        assert!(
+            meta["kind"].as_str().map(|s| !s.is_empty()).unwrap_or(false),
+            "kind must be populated: {meta}"
+        );
+        assert!(
+            meta["entrypoint"].as_str().map(|s| !s.is_empty()).unwrap_or(false),
+            "entrypoint must be populated: {meta}"
+        );
+        assert!(
+            meta["instance"].as_str().map(|s| !s.is_empty()).unwrap_or(false),
+            "instance must be populated: {meta}"
+        );
+        let slug = project_slug("/tmp/proj-json");
+        let mem_file = meta["memoryFile"].as_str().unwrap_or("");
+        assert!(
+            mem_file.ends_with(&format!("/projects/{slug}/sessions/s-meta.md"))
+                || mem_file.ends_with(&format!("\\projects\\{slug}\\sessions\\s-meta.md")),
+            "memoryFile must point to project session .md, got {mem_file}"
+        );
+        assert_eq!(meta["window"], "win-alpha", "{meta}");
+        assert_eq!(meta["windowLabel"], "win-alpha", "{meta}");
+
+        // Caller-supplied overrides must be preserved rather than clobbered.
+        put_in_path(
+            &path,
+            json!({
+                "sessionId": "s-custom",
+                "cwd": "/tmp/proj-json",
+                "kind": "subagent",
+                "entrypoint": "cli",
+                "instance": "inst-99"
+            }),
+            "win-beta",
+            pid,
+            now + 1,
+        )
+        .unwrap();
+        let custom: Value =
+            serde_json::from_slice(&std::fs::read(sessions.join("s-custom.json")).unwrap()).unwrap();
+        assert_eq!(custom["kind"], "subagent");
+        assert_eq!(custom["entrypoint"], "cli");
+        assert_eq!(custom["instance"], "inst-99");
+        assert_eq!(custom["window"], "win-beta");
+        assert_eq!(custom["windowLabel"], "win-beta");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn index_localizes_mode_status_truncates_task_at_240_and_sorts_desc() {
+        let (dir, path) = temp_registry_path("index-format");
+        let pid = std::process::id();
+        let now = 1_700_000_000_000_i64;
+        let task_exact_240 = "a".repeat(240);
+        let task_over_240 = "b".repeat(241);
+
+        put_in_path(
+            &path,
+            json!({
+                "sessionId": "s-alpha-old",
+                "name": "Alpha Old",
+                "mode": "agent",
+                "status": "idle",
+                "task": task_exact_240,
+                "cwd": "/tmp/alpha",
+                "startedAt": now,
+                "activeAt": now + 10
+            }),
+            "main",
+            pid,
+            now + 10,
+        )
+        .unwrap();
+
+        put_in_path(
+            &path,
+            json!({
+                "sessionId": "s-alpha-new",
+                "name": "Alpha New",
+                "mode": "chat",
+                "status": "running",
+                "task": task_over_240,
+                "cwd": "/tmp/alpha",
+                "startedAt": now,
+                "activeAt": now + 20
+            }),
+            "main",
+            pid,
+            now + 20,
+        )
+        .unwrap();
+
+        put_in_path(
+            &path,
+            json!({
+                "sessionId": "s-zeta-newest",
+                "name": "Zeta Newest",
+                "mode": "unknown-mode-x",
+                "status": "unknown-status-y",
+                "task": "latest project task",
+                "cwd": "/tmp/zeta",
+                "startedAt": now,
+                "activeAt": now + 100
+            }),
+            "main",
+            pid,
+            now + 100,
+        )
+        .unwrap();
+
+        let sessions = path.parent().unwrap();
+        let index = std::fs::read_to_string(sessions.join("INDEX.md")).unwrap();
+
+        // Localization + unknown fallback
+        assert!(index.contains(" · 智能体 · 空闲 · "), "{index}");
+        assert!(index.contains(" · 对话 · 运行中 · "), "{index}");
+        assert!(index.contains(" · unknown-mode-x · unknown-status-y · "), "{index}");
+
+        // 240-char task truncation boundary
+        assert!(
+            index.contains(&format!("最近的要求「{}」", "a".repeat(240))),
+            "240-char task must not be truncated:\n{index}"
+        );
+        assert!(
+            index.contains(&format!("最近的要求「{}…」", "b".repeat(239))),
+            "241-char task must truncate to 239 + ellipsis:\n{index}"
+        );
+
+        // Project group descending: /tmp/zeta (now+100) before /tmp/alpha (now+20)
+        let pos_zeta = index.find("## zeta — /tmp/zeta").expect("zeta header");
+        let pos_alpha = index.find("## alpha — /tmp/alpha").expect("alpha header");
+        assert!(
+            pos_zeta < pos_alpha,
+            "newer project group zeta must appear before older alpha:\n{index}"
+        );
+
+        // Within /tmp/alpha, newer session before older session
+        let pos_alpha_new = index.find("Alpha New").expect("Alpha New");
+        let pos_alpha_old = index.find("Alpha Old").expect("Alpha Old");
+        assert!(
+            pos_alpha_new < pos_alpha_old,
+            "newer session must appear before older session:\n{index}"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
