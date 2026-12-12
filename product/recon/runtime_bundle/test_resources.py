@@ -125,6 +125,13 @@ class ResourceStartupTests(unittest.TestCase):
         self.assertEqual(manifest["stats"]["tools_legacy_v3"], 144)
         self.assertEqual(manifest["stats"]["tools_v2"], 142)
         self.assertGreaterEqual(manifest["stats"]["bundled_skills"], 60)
+        # Code Map 事件依赖随包 CLI；真源缺了它，网关每个 SessionStart 都只能回
+        # code-map-unavailable。打包必须带上这个文件，缺了要在构建期报错。
+        self.assertIn("bundled_skills/code-map/scripts/cli.mjs", files)
+        broken_cli = dict(files)
+        broken_cli.pop("bundled_skills/code-map/scripts/cli.mjs")
+        with self.assertRaisesRegex(ValueError, "code-map CLI"):
+            bb.validate_inputs(broken_cli)
         # Missing v3 graph module must fail validation
         broken = dict(files)
         broken.pop("prompts_v3/agent_core.txt", None)

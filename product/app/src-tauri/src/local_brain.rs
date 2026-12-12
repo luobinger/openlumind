@@ -51,6 +51,30 @@ fn executable() -> Result<PathBuf, String> {
     Err("安装包缺少本地大脑，请重新安装完整的 OpenLumind".into())
 }
 
+/// 组装网关子进程。**PATH 必须显式注入**：从 Finder / Dock 启动的 macOS 应用只继承
+/// `/usr/bin:/bin:/usr/sbin:/sbin`，网关里的 `shutil.which("node")` 于是看不到 Homebrew
+/// （`/opt/homebrew/bin`）、官方 pkg（`/usr/local/bin`）或 nvm 的 node，
+/// `code_map_bridge` 只能回 `code-map-unavailable`，线上表现是用户一对话就报
+/// 「Code Map SessionStart 失败」并中断（2026-12-12 P0）。`augmented_path` 会并上
+/// 用户登录 shell 的真实 PATH，版本管理器装的 node 也能找到。
+fn gateway_command(binary: &std::path::Path, data: &std::path::Path) -> Command {
+    let mut command = Command::new(binary);
+    command
+        .env("PATH", crate::process_util::augmented_path(None))
+        .env("OPENLUMIND_MANAGED_RUNTIME", "1")
+        .env("OPENLUMIND_RUNTIME_TOKEN", token())
+        .env("OPENLUMIND_PARENT_PID", std::process::id().to_string())
+        .env("OPENLUMIND_APPDATA", data)
+        .env("HOST", "127.0.0.1")
+        .env("PORT", "8787")
+        .env_remove("UPSTREAM_BASE")
+        .env_remove("UPSTREAM_KEY")
+        .env_remove("UPSTREAM_MODEL")
+        .env_remove("OPENLUMIND_CAPTURE")
+        .env_remove("OPENLUMIND_CAPTURE_ALL");
+    command
+}
+
 /// 启动前只做端口占用探测；令牌不会发送给已有监听者。就绪使用随机挑战验证子进程身份。
 pub fn start(app: &tauri::AppHandle) -> Result<(), String> {
     if !managed() { return Ok(()); }
@@ -71,18 +95,7 @@ pub fn start(app: &tauri::AppHandle) -> Result<(), String> {
             "端口 8787 已被占用，请先关闭旧本地网关；应用不会终止或复用未知进程".to_string()
         })?;
         drop(probe);
-        let mut child = Command::new(&binary)
-            .env("OPENLUMIND_MANAGED_RUNTIME", "1")
-            .env("OPENLUMIND_RUNTIME_TOKEN", token())
-            .env("OPENLUMIND_PARENT_PID", std::process::id().to_string())
-            .env("OPENLUMIND_APPDATA", &data)
-            .env("HOST", "127.0.0.1")
-            .env("PORT", "8787")
-            .env_remove("UPSTREAM_BASE")
-            .env_remove("UPSTREAM_KEY")
-            .env_remove("UPSTREAM_MODEL")
-            .env_remove("OPENLUMIND_CAPTURE")
-            .env_remove("OPENLUMIND_CAPTURE_ALL")
+        let mut child = gateway_command(&binary, &data)
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::inherit())
@@ -209,6 +222,42 @@ pub fn supervise(app: tauri::AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 线上 P0（2026-12-12）：Finder / Dock 启动的 App 只继承极简 PATH，网关里的
+    /// `shutil.which("node")` 找不到 Homebrew 的 node，Code Map 每个 SessionStart 都回
+    /// `code-map-unavailable`，前端据此中断整轮对话。这里钉的是**子进程实际拿到的环境**：
+    /// 删掉 `gateway_command` 里的 `PATH` 注入，这条会红。
+    #[test]
+    fn gateway_child_gets_the_augmented_path_for_node_discovery() {
+        let mut command = gateway_command(
+            std::path::Path::new("/fixture/openlumind-brain"),
+            std::path::Path::new("/fixture/appdata"),
+        );
+        let envs: std::collections::HashMap<std::ffi::OsString, Option<std::ffi::OsString>> = command
+            .get_envs()
+            .map(|(key, value)| (key.to_os_string(), value.map(|v| v.to_os_string())))
+            .collect();
+        let path = envs
+            .get(std::ffi::OsStr::new("PATH"))
+            .cloned()
+            .flatten()
+            .expect("网关子进程必须显式注入 PATH，否则 Code Map 找不到 node");
+        assert_eq!(
+            path,
+            std::ffi::OsString::from(crate::process_util::augmented_path(None))
+        );
+        #[cfg(not(windows))]
+        {
+            let dirs: Vec<std::path::PathBuf> = std::env::split_paths(&path).collect();
+            for dir in ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"] {
+                assert!(
+                    dirs.iter().any(|part| part == std::path::Path::new(dir)),
+                    "PATH 缺少 {dir}: {path:?}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn credentials_are_scoped_to_exact_gateway_origin() {
         assert!(is_local("http://127.0.0.1:8787/api/me"));

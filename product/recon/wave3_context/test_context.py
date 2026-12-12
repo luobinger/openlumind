@@ -3,6 +3,7 @@ import copy
 import json
 import os
 from pathlib import Path
+import shutil
 import sys
 import tempfile
 import unittest
@@ -170,6 +171,62 @@ class ContextTests(unittest.TestCase):
             result = bridge.handle_event(event)
         self.assertFalse(result["ok"])
         self.assertEqual(result["status"], "code-map-unavailable")
+        # 缺随包 CLI 时诊断必须点名 cli-missing；只说“不可用”用户无从判断该修什么。
+        self.assertEqual({item["code"] for item in result["diagnostics"]}, {"cli-missing"})
+        for item in result["diagnostics"]:
+            self.assertTrue(item["message"])
+
+    def test_restricted_path_finds_node_through_known_install_dirs(self):
+        """GUI 启动的网关可能只有 /usr/bin:/bin；这时要能从常见安装目录找回 node。
+
+        2026-12-12 线上 P0：`shutil.which("node")` 是唯一判定，Homebrew 的 node
+        不在极简 PATH 里，Code Map 每个 SessionStart 都回 code-map-unavailable。
+        """
+        real = shutil.which("node")
+        if not real:
+            self.skipTest("node is not installed on this machine")
+        restricted = "/usr/bin:/bin"
+        if shutil.which("node", path=restricted):
+            self.skipTest("restricted PATH unexpectedly contains a real node")
+        with patch.dict(os.environ, {"PATH": restricted}), \
+                patch.object(bridge, "NODE_FALLBACK_DIRS", (str(Path(real).parent),)), \
+                patch.object(bridge, "NODE_VERSION_PATTERNS", ()):
+            self.assertEqual(bridge._resolve_node(), real)
+            (self.root / "src").mkdir()
+            self.write("src/pump.py", "def flow():\n    return 1\n")
+            result = bridge.handle_event({"root": str(self.root), "sessionId": "restricted-path",
+                                          "event": "SessionStart"})
+        self.assertIsInstance(result.get("ok"), bool, result)
+        self.assertNotEqual(result.get("status"), "code-map-unavailable", result)
+
+    def test_version_manager_candidates_pick_the_newest_node(self):
+        """nvm 目录按字符串排序会把 v9 排在 v20 后面，装回一个跑不动新语法的小版本。"""
+        versions = self.root / "versions"
+        for version in ("v9.11.2", "v20.11.0", "v18.19.1"):
+            node = versions / version / "bin" / "node"
+            node.parent.mkdir(parents=True)
+            node.write_text("#!/bin/sh\n")
+            node.chmod(0o755)
+        with patch.object(bridge, "NODE_FALLBACK_DIRS", (str(self.root / "absent"),)), \
+                patch.object(bridge, "NODE_VERSION_PATTERNS", (str(versions / "*" / "bin" / "node"),)), \
+                patch.dict(os.environ, {"PATH": "/nonexistent"}):
+            self.assertEqual(bridge._resolve_node(), str(versions / "v20.11.0" / "bin" / "node"))
+
+    def test_unavailable_diagnostics_name_node_and_cli_only_when_missing(self):
+        event = {"root": str(self.root), "sessionId": "diagnostics-fixture", "event": "SessionStart"}
+        with patch.object(bridge, "NODE_FALLBACK_DIRS", ()), \
+                patch.object(bridge, "NODE_VERSION_PATTERNS", ()), \
+                patch.dict(os.environ, {"PATH": "/nonexistent"}), \
+                patch.object(local_skills, "BUNDLED_SKILLS_DIR", str(self.root / "absent")):
+            result = bridge.handle_event(event)
+        self.assertFalse(result["ok"])
+        self.assertEqual({item["code"] for item in result["diagnostics"]}, {"node-missing", "cli-missing"})
+        # 只缺 node（随包 CLI 真实存在）时不能谎报 cli-missing。
+        with patch.object(bridge, "NODE_FALLBACK_DIRS", ()), \
+                patch.object(bridge, "NODE_VERSION_PATTERNS", ()), \
+                patch.dict(os.environ, {"PATH": "/nonexistent"}):
+            result = bridge.handle_event(event)
+        self.assertEqual({item["code"] for item in result["diagnostics"]}, {"node-missing"})
 
     def test_assembly_calls_event_cli_only_once_per_prompt(self):
         headers = {"x-ide-project-root": str(self.root), "x-ide-session-id": "fixture-session"}
