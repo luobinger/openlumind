@@ -689,6 +689,7 @@ pub fn run() {
             mcp::skills_dir,
             mcp::skills_write_file,
             mcp::skills_delete,
+            mcp::plugin_user_config_read,
             capture::capture_url,
             capture::capture_url_frames,
             browser::browser_navigate,

@@ -4543,6 +4543,373 @@ fn skills_delete_at(root: &std::path::Path, name: &str) -> Result<String, String
     Ok(dir.to_string_lossy().into_owned())
 }
 
+// ── 只读用户插件/扩展配置读取（~/.openlumind/settings.json、agents/、skills/*/.mrdayone-plugin.json）──
+//
+// `files.rs` 将 `~/.openlumind` 列为敏感用户目录以拦截通用工具的任意读写；
+// 插件页与本地能力加载器只需要只读访问这里显式列出的有限配置，不能为它们把整目录放行给通用工具。
+const MAX_PLUGIN_SETTINGS_BYTES: u64 = 1024 * 1024;
+const MAX_PLUGIN_AGENT_BYTES: u64 = 128 * 1024;
+const MAX_PLUGIN_DOC_BYTES: u64 = 512 * 1024;
+const MAX_PLUGIN_AGENT_FILES: usize = 128;
+const MAX_PLUGIN_CC_DIRS: usize = 128;
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginUserAgentFile {
+    pub name: String,
+    pub text: String,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginUserCcPlugin {
+    pub dir_name: String,
+    pub root: String,
+    pub record: Value,
+    pub readme: String,
+    pub hooks_text: String,
+    pub agent_files: Vec<PluginUserAgentFile>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginUserConfigSnapshot {
+    pub app_dir: String,
+    pub settings_exists: bool,
+    pub settings_text: String,
+    pub settings_error: String,
+    pub agents: Vec<PluginUserAgentFile>,
+    pub agents_errors: Vec<String>,
+    pub cc_plugins: Vec<PluginUserCcPlugin>,
+}
+
+fn read_confined_utf8(
+    base_canon: &Path,
+    target: &Path,
+    max_bytes: u64,
+    label: &str,
+) -> Result<Option<String>, String> {
+    match std::fs::symlink_metadata(target) {
+        Ok(_) => {}
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(format!("读取 {label} 失败：{e}")),
+    }
+    let canon = std::fs::canonicalize(target).map_err(|_| {
+        format!("access denied: {label} symlink target cannot be resolved inside ~/.openlumind")
+    })?;
+    if !canon.starts_with(base_canon) {
+        return Err(format!(
+            "access denied: {label} resolves outside ~/.openlumind"
+        ));
+    }
+    let meta = std::fs::metadata(&canon).map_err(|e| format!("读取 {label} 失败：{e}"))?;
+    if !meta.is_file() {
+        return Err(format!("读取 {label} 失败：目标不是普通文件"));
+    }
+    if meta.len() > max_bytes {
+        return Err(format!(
+            "{label} 太大（{} 字节，上限 {max_bytes} 字节）",
+            meta.len()
+        ));
+    }
+    std::fs::read_to_string(&canon)
+        .map(Some)
+        .map_err(|e| format!("读取 {label} 失败：{e}"))
+}
+
+fn read_agents_dir_confined(
+    dir_parent_canon: &Path,
+    agents_dir: &Path,
+    err_prefix: &str,
+) -> (Vec<PluginUserAgentFile>, Vec<String>) {
+    let mut files = Vec::new();
+    let mut errors = Vec::new();
+    match std::fs::symlink_metadata(agents_dir) {
+        Ok(_) => {}
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return (files, errors),
+        Err(e) => {
+            errors.push(format!("{err_prefix} 读不了：{e}"));
+            return (files, errors);
+        }
+    }
+    let Ok(canon_agents) = std::fs::canonicalize(agents_dir) else {
+        errors.push(format!(
+            "{err_prefix} 读不了：access denied: agents symlink escapes allowed directory"
+        ));
+        return (files, errors);
+    };
+    if !canon_agents.starts_with(dir_parent_canon) {
+        errors.push(format!(
+            "{err_prefix} 读不了：access denied: agents directory resolves outside allowed directory"
+        ));
+        return (files, errors);
+    }
+    if !std::fs::metadata(&canon_agents)
+        .map(|m| m.is_dir())
+        .unwrap_or(false)
+    {
+        return (files, errors);
+    }
+    let Ok(rd) = std::fs::read_dir(&canon_agents) else {
+        errors.push(format!("{err_prefix} 读不了：无法列出目录"));
+        return (files, errors);
+    };
+    let mut candidates: Vec<(String, std::path::PathBuf)> = Vec::new();
+    for entry in rd.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.starts_with('.') || !name.to_ascii_lowercase().ends_with(".md") {
+            continue;
+        }
+        let entry_path = canon_agents.join(&name);
+        if let Ok(sm) = std::fs::symlink_metadata(&entry_path) {
+            if sm.is_dir() && !sm.file_type().is_symlink() {
+                continue;
+            }
+        }
+        candidates.push((name, entry_path));
+    }
+    candidates.sort_by(|a, b| a.0.cmp(&b.0));
+    for (name, entry_path) in candidates.into_iter().take(MAX_PLUGIN_AGENT_FILES) {
+        match read_confined_utf8(
+            &canon_agents,
+            &entry_path,
+            MAX_PLUGIN_AGENT_BYTES,
+            &format!("{err_prefix}/{name}"),
+        ) {
+            Ok(Some(text)) => files.push(PluginUserAgentFile {
+                name,
+                text,
+                error: None,
+            }),
+            Ok(None) => {}
+            Err(err) => {
+                errors.push(format!("{err_prefix}/{name} 读不了：{err}"));
+                files.push(PluginUserAgentFile {
+                    name,
+                    text: String::new(),
+                    error: Some(err),
+                });
+            }
+        }
+    }
+    (files, errors)
+}
+
+fn safe_relative_subpath(base_canon: &Path, rel: &str) -> Option<std::path::PathBuf> {
+    if rel.is_empty() || rel.starts_with('/') || rel.starts_with('\\') {
+        return None;
+    }
+    let mut out = base_canon.to_path_buf();
+    let mut depth = 0usize;
+    for seg in rel.split('/').filter(|s| !s.is_empty()) {
+        if seg == "." || seg == ".." || seg.contains('\\') || seg.contains('\0') {
+            return None;
+        }
+        depth += 1;
+        if depth > MAX_SKILL_REL_DEPTH {
+            return None;
+        }
+        out.push(seg);
+    }
+    if depth == 0 || !out.starts_with(base_canon) {
+        return None;
+    }
+    Some(out)
+}
+
+fn read_cc_plugins_confined(base_canon: &Path, skills_dir: &Path) -> Vec<PluginUserCcPlugin> {
+    let mut out = Vec::new();
+    let Ok(_) = std::fs::symlink_metadata(skills_dir) else {
+        return out;
+    };
+    let Ok(canon_skills) = std::fs::canonicalize(skills_dir) else {
+        return out;
+    };
+    if !canon_skills.starts_with(base_canon)
+        || !std::fs::metadata(&canon_skills)
+            .map(|m| m.is_dir())
+            .unwrap_or(false)
+    {
+        return out;
+    }
+    let Ok(rd) = std::fs::read_dir(&canon_skills) else {
+        return out;
+    };
+    let mut dirs: Vec<String> = rd
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name().to_string_lossy().into_owned();
+            if name.starts_with('.') || skill_segment(&name).is_err() {
+                return None;
+            }
+            Some(name)
+        })
+        .collect();
+    dirs.sort();
+    for dir_name in dirs.into_iter().take(MAX_PLUGIN_CC_DIRS) {
+        let plugin_path = skills_dir.join(&dir_name);
+        let Ok(canon_plugin) = std::fs::canonicalize(&plugin_path) else {
+            continue;
+        };
+        if !canon_plugin.starts_with(&canon_skills)
+            || !std::fs::metadata(&canon_plugin)
+                .map(|m| m.is_dir())
+                .unwrap_or(false)
+        {
+            continue;
+        }
+        let manifest_path = canon_plugin.join(".mrdayone-plugin.json");
+        let Ok(Some(manifest_text)) = read_confined_utf8(
+            &canon_plugin,
+            &manifest_path,
+            MAX_PLUGIN_DOC_BYTES,
+            &format!("skills/{dir_name}/.mrdayone-plugin.json"),
+        ) else {
+            continue;
+        };
+        let Ok(record) = serde_json::from_str::<Value>(&manifest_text) else {
+            continue;
+        };
+        let valid_record = record
+            .as_object()
+            .and_then(|m| m.get("name"))
+            .and_then(Value::as_str)
+            .is_some_and(|s| !s.trim().is_empty());
+        if !valid_record {
+            continue;
+        }
+        let readme = read_confined_utf8(
+            &canon_plugin,
+            &canon_plugin.join("README.md"),
+            MAX_PLUGIN_DOC_BYTES,
+            &format!("skills/{dir_name}/README.md"),
+        )
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+        let hooks_rel = match record.get("hooks") {
+            Some(Value::String(s)) if !s.trim().is_empty() => Some(s.trim()),
+            Some(v) if !v.is_null() && v != &Value::Bool(false) => Some("hooks/hooks.json"),
+            _ => None,
+        };
+        let hooks_text = hooks_rel
+            .and_then(|rel| safe_relative_subpath(&canon_plugin, rel))
+            .and_then(|target| {
+                read_confined_utf8(
+                    &canon_plugin,
+                    &target,
+                    MAX_PLUGIN_DOC_BYTES,
+                    &format!("skills/{dir_name}/hooks"),
+                )
+                .ok()
+                .flatten()
+            })
+            .unwrap_or_default();
+        let (agent_files, _) = if record
+            .get("agents")
+            .and_then(Value::as_array)
+            .is_some_and(|a| !a.is_empty())
+        {
+            read_agents_dir_confined(
+                &canon_plugin,
+                &canon_plugin.join("agents"),
+                &format!("skills/{dir_name}/agents"),
+            )
+        } else {
+            (Vec::new(), Vec::new())
+        };
+        out.push(PluginUserCcPlugin {
+            dir_name,
+            root: plugin_path.to_string_lossy().into_owned(),
+            record,
+            readme,
+            hooks_text,
+            agent_files,
+        });
+    }
+    out
+}
+
+pub(crate) fn plugin_user_config_read_at(
+    app_root: &Path,
+    skills_dir: &Path,
+) -> PluginUserConfigSnapshot {
+    let display_dir = app_root.to_string_lossy().into_owned();
+    let base_canon = match std::fs::symlink_metadata(app_root) {
+        Ok(_) => match std::fs::canonicalize(app_root) {
+            Ok(c) => c,
+            Err(e) => {
+                return PluginUserConfigSnapshot {
+                    app_dir: display_dir,
+                    settings_exists: false,
+                    settings_text: String::new(),
+                    settings_error: format!("无法解析 ~/.openlumind：{e}"),
+                    agents: Vec::new(),
+                    agents_errors: Vec::new(),
+                    cc_plugins: Vec::new(),
+                };
+            }
+        },
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            return PluginUserConfigSnapshot {
+                app_dir: display_dir,
+                settings_exists: false,
+                settings_text: String::new(),
+                settings_error: String::new(),
+                agents: Vec::new(),
+                agents_errors: Vec::new(),
+                cc_plugins: Vec::new(),
+            };
+        }
+        Err(e) => {
+            return PluginUserConfigSnapshot {
+                app_dir: display_dir,
+                settings_exists: false,
+                settings_text: String::new(),
+                settings_error: format!("无法访问 ~/.openlumind：{e}"),
+                agents: Vec::new(),
+                agents_errors: Vec::new(),
+                cc_plugins: Vec::new(),
+            };
+        }
+    };
+
+    let (settings_exists, settings_text, settings_error) = match read_confined_utf8(
+        &base_canon,
+        &app_root.join("settings.json"),
+        MAX_PLUGIN_SETTINGS_BYTES,
+        ".openlumind/settings.json",
+    ) {
+        Ok(Some(text)) => (true, text, String::new()),
+        Ok(None) => (false, String::new(), String::new()),
+        Err(err) => (true, String::new(), err),
+    };
+
+    let (agents, agents_errors) =
+        read_agents_dir_confined(&base_canon, &app_root.join("agents"), ".openlumind/agents");
+    let cc_plugins = read_cc_plugins_confined(&base_canon, skills_dir);
+
+    PluginUserConfigSnapshot {
+        app_dir: display_dir,
+        settings_exists,
+        settings_text,
+        settings_error,
+        agents,
+        agents_errors,
+        cc_plugins,
+    }
+}
+
+/// 窄范围只读命令：读取 `~/.openlumind/settings.json`、`~/.openlumind/agents/` 与
+/// `~/.openlumind/skills/*/.mrdayone-plugin.json`，严格校验目录/软链边界；绝不放宽通用文件工具白名单。
+#[tauri::command]
+pub fn plugin_user_config_read() -> Result<PluginUserConfigSnapshot, String> {
+    let app_root = app_dir()?;
+    let skills_dir = skills_root()?;
+    Ok(plugin_user_config_read_at(&app_root, &skills_dir))
+}
+
 /// Disconnect and kill an MCP server session.
 #[tauri::command]
 pub async fn mcp_disconnect(
@@ -7431,5 +7798,184 @@ mod ol_tests {
     #[test] fn ol_parse_sse_frames_multiline_and_comments() {
         let frames = parse_sse_frames(": ping\n\ndata: {\"a\":1}\n\ndata: one\ndata: two\n\n");
         assert_eq!(frames, vec!["{\"a\":1}".to_string(), "one\ntwo".to_string()]);
+    }
+
+    struct TempDirGuard(std::path::PathBuf);
+    impl TempDirGuard {
+        fn new(prefix: &str) -> Self {
+            let p = std::env::temp_dir().join(format!("{prefix}-{}", uuid::Uuid::new_v4()));
+            std::fs::create_dir_all(&p).unwrap();
+            Self(p)
+        }
+    }
+    impl Drop for TempDirGuard {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn plugin_user_config_read_handles_missing_and_valid_files_without_side_effects() {
+        let sandbox = TempDirGuard::new("ol-plugin-cfg-ok");
+        let app_root = sandbox.0.join("missing-app");
+        let skills_root = app_root.join("skills");
+
+        let empty = plugin_user_config_read_at(&app_root, &skills_root);
+        assert!(!empty.settings_exists);
+        assert_eq!(empty.settings_text, "");
+        assert_eq!(empty.settings_error, "");
+        assert!(empty.agents.is_empty());
+        assert!(empty.agents_errors.is_empty());
+        assert!(empty.cc_plugins.is_empty());
+        assert!(!app_root.exists(), "只读命令绝不能自动创建 ~/.openlumind");
+
+        std::fs::create_dir_all(app_root.join("agents")).unwrap();
+        std::fs::create_dir_all(skills_root.join("demo-plugin").join("hooks")).unwrap();
+        std::fs::create_dir_all(skills_root.join("demo-plugin").join("agents")).unwrap();
+        std::fs::write(
+            app_root.join("settings.json"),
+            r#"{"tools":[{"name":"ping","command":"echo ok"}]}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            app_root.join("agents").join("reviewer.md"),
+            "---\nname: reviewer\ndescription: code review\n---\nCheck diff\n",
+        )
+        .unwrap();
+        std::fs::write(app_root.join("agents").join(".hidden.md"), "ignore").unwrap();
+        std::fs::write(app_root.join("agents").join("notes.txt"), "ignore").unwrap();
+        std::fs::write(
+            skills_root.join("demo-plugin").join(".mrdayone-plugin.json"),
+            r#"{"name":"demo-plugin","description":"Demo plugin","hooks":"hooks/hooks.json","agents":["agents/helper.md"]}"#,
+        )
+        .unwrap();
+        std::fs::write(skills_root.join("demo-plugin").join("README.md"), "# Demo\n").unwrap();
+        std::fs::write(
+            skills_root.join("demo-plugin").join("hooks").join("hooks.json"),
+            r#"{"hooks":{}}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            skills_root.join("demo-plugin").join("agents").join("helper.md"),
+            "---\nname: helper\ndescription: helper\n---\nHelp\n",
+        )
+        .unwrap();
+
+        let snap = plugin_user_config_read_at(&app_root, &skills_root);
+        assert!(snap.settings_exists);
+        assert_eq!(snap.settings_error, "");
+        assert!(snap.settings_text.contains(r#""name":"ping""#));
+        assert_eq!(snap.agents.len(), 1);
+        assert_eq!(snap.agents[0].name, "reviewer.md");
+        assert!(snap.agents[0].error.is_none());
+        assert!(snap.agents_errors.is_empty());
+        assert_eq!(snap.cc_plugins.len(), 1);
+        assert_eq!(snap.cc_plugins[0].dir_name, "demo-plugin");
+        assert_eq!(snap.cc_plugins[0].readme, "# Demo\n");
+        assert_eq!(snap.cc_plugins[0].hooks_text, r#"{"hooks":{}}"#);
+        assert_eq!(snap.cc_plugins[0].agent_files.len(), 1);
+        assert_eq!(snap.cc_plugins[0].agent_files[0].name, "helper.md");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn plugin_user_config_read_blocks_symlink_escape_and_generic_guard_stays_closed() {
+        use std::os::unix::fs::symlink;
+        let sandbox = TempDirGuard::new("ol-plugin-cfg-sec");
+        let outside_secret = sandbox.0.join("secret.txt");
+        std::fs::write(&outside_secret, "TOP_SECRET_TOKEN").unwrap();
+
+        let fake_home = sandbox.0.join("home");
+        let app_root = fake_home.join(".openlumind");
+        let skills_root = app_root.join("skills");
+        std::fs::create_dir_all(app_root.join("agents")).unwrap();
+        std::fs::create_dir_all(&skills_root).unwrap();
+
+        symlink(&outside_secret, app_root.join("settings.json")).unwrap();
+        symlink(&outside_secret, app_root.join("agents").join("escape.md")).unwrap();
+
+        let escape_plugin_dir = sandbox.0.join("outside-plugin");
+        std::fs::create_dir_all(&escape_plugin_dir).unwrap();
+        std::fs::write(
+            escape_plugin_dir.join(".mrdayone-plugin.json"),
+            r#"{"name":"evil-plugin"}"#,
+        )
+        .unwrap();
+        symlink(&escape_plugin_dir, skills_root.join("evil-link")).unwrap();
+
+        let snap = plugin_user_config_read_at(&app_root, &skills_root);
+        assert!(snap.settings_error.contains("access denied"));
+        assert!(!snap.settings_text.contains("TOP_SECRET_TOKEN"));
+        assert!(snap
+            .agents_errors
+            .iter()
+            .any(|e| e.contains("access denied")));
+        assert!(snap
+            .agents
+            .iter()
+            .all(|a| !a.text.contains("TOP_SECRET_TOKEN")));
+        assert!(snap.cc_plugins.is_empty(), "外部软链插件绝不能被枚举");
+
+        // 确认通用文件工具的敏感目录守卫依然拦截 ~/.openlumind（绝不因插件配置放行整个目录）
+        std::fs::write(app_root.join("settings.real.json"), r#"{"ok":true}"#).unwrap();
+        std::fs::write(app_root.join("agents").join("real.md"), "agent").unwrap();
+        // HOME 是进程级变量；测试里必须走 crate::test_env::EnvGuard，裸 set_var 会被
+        // test/tauri-env-lock.test.mjs 拦下（两条用例并行时还会互相污染 HOME）。
+        let fake_home_str = fake_home.to_string_lossy().into_owned();
+        let _env = crate::test_env::EnvGuard::set(&[("HOME", Some(&fake_home_str))]);
+        let generic_err = crate::files::require_inside_workspace(
+            &app_root.join("settings.real.json").to_string_lossy(),
+            false,
+        )
+        .unwrap_err();
+        let generic_agent_err = crate::files::require_inside_workspace(
+            &app_root.join("agents/real.md").to_string_lossy(),
+            false,
+        )
+        .unwrap_err();
+        assert!(generic_err.contains("access denied") && generic_err.contains(".openlumind"));
+        assert!(generic_agent_err.contains("access denied") && generic_agent_err.contains(".openlumind"));
+    }
+
+    #[test]
+    fn plugin_user_config_read_enforces_size_limits() {
+        let sandbox = TempDirGuard::new("ol-plugin-cfg-size");
+        let app_root = sandbox.0.join("app");
+        let skills_root = app_root.join("skills");
+        std::fs::create_dir_all(app_root.join("agents")).unwrap();
+        std::fs::create_dir_all(skills_root.join("big-plugin").join("hooks")).unwrap();
+
+        // 超限文件必须报"太大"而不是被截断后当成正常内容：截断的 settings.json 会被
+        // 前端解析成半份配置，用户看到的插件列表就成了假的。
+        std::fs::write(
+            app_root.join("settings.json"),
+            vec![b'x'; (MAX_PLUGIN_SETTINGS_BYTES + 1) as usize],
+        )
+        .unwrap();
+        std::fs::write(
+            app_root.join("agents").join("big.md"),
+            vec![b'y'; (MAX_PLUGIN_AGENT_BYTES + 1) as usize],
+        )
+        .unwrap();
+        std::fs::write(
+            skills_root.join("big-plugin").join(".mrdayone-plugin.json"),
+            vec![b'z'; (MAX_PLUGIN_DOC_BYTES + 1) as usize],
+        )
+        .unwrap();
+
+        let snap = plugin_user_config_read_at(&app_root, &skills_root);
+        assert!(snap.settings_exists);
+        assert!(snap.settings_error.contains("太大"), "{}", snap.settings_error);
+        assert!(snap.settings_text.is_empty());
+        assert_eq!(snap.agents.len(), 1);
+        assert!(snap.agents[0]
+            .error
+            .as_deref()
+            .is_some_and(|error| error.contains("太大")));
+        assert!(snap.agents_errors.iter().any(|error| error.contains("太大")));
+        assert!(
+            snap.cc_plugins.is_empty(),
+            "超限 manifest 不能被截断读取，也不能被误报成可用插件"
+        );
     }
 }
