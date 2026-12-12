@@ -4296,7 +4296,7 @@ async fn ai_chat_stream(
                 }
                 if can_resume && !saw_stream_error && resume_attempts < MAX_STREAM_RESUMES {
                     resume_attempts += 1;
-                    let resume_resp = match post_stream_resume(
+                    match post_stream_resume(
                         &config,
                         &resume_session,
                         &resume_run,
@@ -4306,53 +4306,62 @@ async fn ai_chat_stream(
                     )
                     .await
                     {
-                        Ok(r) => r,
+                        Ok(resume_resp) if resume_resp.status().is_success() => {
+                            if mse_stream {
+                                buf.clear();
+                            }
+                            let (next_mse, next_sid, next_seq) =
+                                match parse_mse_stream_headers(resume_resp.headers()) {
+                                    Ok(parsed) => parsed,
+                                    Err(message) => {
+                                        let _ = on_event.send(AiEvent::Error {
+                                            message: message.clone(),
+                                            endpoint: gateway_endpoint.clone(),
+                                            retry_elsewhere: None,
+                                        });
+                                        return Err(message);
+                                    }
+                                };
+                            mse_stream = next_mse;
+                            mse_sid = next_sid;
+                            mse_req_seq = next_seq;
+                            mse_frame = 0;
+                            stream = resume_resp.bytes_stream();
+                            progress.record_bytes(Instant::now());
+                            continue;
+                        }
+                        Ok(resume_resp)
+                            if matches!(
+                                resume_resp.status(),
+                                reqwest::StatusCode::UNAUTHORIZED | reqwest::StatusCode::FORBIDDEN
+                            ) =>
+                        {
+                            let status = resume_resp.status();
+                            let text = read_ai_error_body(resume_resp).await;
+                            let message = route_http_error(&config, status, &text);
+                            let _ = on_event.send(AiEvent::Error {
+                                message: message.clone(),
+                                endpoint: gateway_endpoint.clone(),
+                                retry_elsewhere: None,
+                            });
+                            return Err(message);
+                        }
+                        Ok(resume_resp) => {
+                            tracing::warn!(
+                                status = resume_resp.status().as_u16(),
+                                "stream resume failed with HTTP status; falling back to stream break handling"
+                            );
+                        }
                         Err(error) if error == CANCELLED_AI_REQUEST => {
                             let _ = on_event.send(AiEvent::Done);
                             return Ok(());
                         }
-                        Err(error) => {
-                            let _ = on_event.send(AiEvent::Error {
-                                message: error.clone(),
-                                endpoint: gateway_endpoint.clone(),
-                                retry_elsewhere: None,
-                            });
-                            return Err(error);
+                        Err(_) => {
+                            tracing::warn!(
+                                "stream resume request failed; falling back to stream break handling"
+                            );
                         }
-                    };
-                    if !resume_resp.status().is_success() {
-                        let status = resume_resp.status();
-                        let text = read_ai_error_body(resume_resp).await;
-                        let message = route_http_error(&config, status, &text);
-                        let _ = on_event.send(AiEvent::Error {
-                            message: message.clone(),
-                            endpoint: gateway_endpoint.clone(),
-                            retry_elsewhere: None,
-                        });
-                        return Err(message);
                     }
-                    if mse_stream {
-                        buf.clear();
-                    }
-                    let (next_mse, next_sid, next_seq) =
-                        match parse_mse_stream_headers(resume_resp.headers()) {
-                            Ok(parsed) => parsed,
-                            Err(message) => {
-                                let _ = on_event.send(AiEvent::Error {
-                                    message: message.clone(),
-                                    endpoint: gateway_endpoint.clone(),
-                                    retry_elsewhere: None,
-                                });
-                                return Err(message);
-                            }
-                        };
-                    mse_stream = next_mse;
-                    mse_sid = next_sid;
-                    mse_req_seq = next_seq;
-                    mse_frame = 0;
-                    stream = resume_resp.bytes_stream();
-                    progress.record_bytes(Instant::now());
-                    continue;
                 }
                 match broken {
                     // A mid-stream read error means the connection dropped partway (common
@@ -6908,7 +6917,124 @@ mod stream_resume_tests {
         assert!(paths[2].starts_with("POST /v1/stream/resume "));
 
         let events = events.lock().unwrap();
-        assert!(events.iter().any(|e| e["kind"] == "error"));
+        let err_msg = events
+            .iter()
+            .find(|e| e["kind"] == "error")
+            .and_then(|e| e["message"].as_str())
+            .expect("expected error event after exhausted resumes");
+        assert!(err_msg.contains("连接中断"), "missing 连接中断: {err_msg}");
+        assert!(err_msg.contains("原因："), "missing real break reason: {err_msg}");
+    }
+
+    #[tokio::test]
+    async fn stream_break_preserves_real_reason_when_resume_disabled_or_failed() {
+        // 1. Resume disabled (streamResume=false): mid-stream read error still flows through stream_break_message(&e)
+        {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let addr = listener.local_addr().unwrap();
+            let server = std::thread::spawn(move || {
+                let (mut s, _) = listener.accept().unwrap();
+                let _ = read_http_req(&mut s);
+                let chunk = b"data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\n";
+                let hdr = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    chunk.len() + 64
+                );
+                s.write_all(hdr.as_bytes()).unwrap();
+                s.write_all(chunk).unwrap();
+                s.flush().unwrap();
+                drop(s);
+            });
+
+            let events = Arc::new(Mutex::new(Vec::<serde_json::Value>::new()));
+            let ev_tx = events.clone();
+            let channel: Channel<AiEvent> = Channel::new(move |body| {
+                ev_tx.lock().unwrap().push(body.deserialize::<serde_json::Value>().unwrap());
+                Ok(())
+            });
+            let mut cfg = test_config(format!("http://{addr}/v1"));
+            cfg.stream_resume = Some(false);
+            let res = ai_chat_inner(
+                cfg,
+                vec![serde_json::json!({"role": "user", "content": "hi"})],
+                Some(vec![]),
+                channel,
+            )
+            .await;
+            server.join().unwrap();
+            assert!(res.is_ok(), "mid-stream read error should keep partial output: {res:?}");
+
+            let events = events.lock().unwrap();
+            let err_msg = events
+                .iter()
+                .find(|e| e["kind"] == "error")
+                .and_then(|e| e["message"].as_str())
+                .expect("expected error event");
+            assert!(err_msg.contains("连接中断"), "missing 连接中断: {err_msg}");
+            assert!(err_msg.contains("原因："), "missing real break reason: {err_msg}");
+            assert!(events.iter().any(|e| e["kind"] == "done"));
+        }
+
+        // 2. Resume enabled, but /v1/stream/resume returns 410 Gone: falls back to stream_break_message(&e)
+        {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let addr = listener.local_addr().unwrap();
+            let server = std::thread::spawn(move || {
+                let (mut s1, _) = listener.accept().unwrap();
+                let _ = read_http_req(&mut s1);
+                let chunk = b"data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\n";
+                let hdr = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    chunk.len() + 64
+                );
+                s1.write_all(hdr.as_bytes()).unwrap();
+                s1.write_all(chunk).unwrap();
+                s1.flush().unwrap();
+                drop(s1);
+
+                let Some(mut s2) = accept_within(&listener, Duration::from_secs(1)) else {
+                    panic!("expected /v1/stream/resume attempt");
+                };
+                let (h2, _) = read_http_req(&mut s2);
+                assert!(h2.starts_with("POST /v1/stream/resume "));
+                let body = r#"{"error":{"message":"expired"}}"#;
+                let resp = format!(
+                    "HTTP/1.1 410 Gone\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                s2.write_all(resp.as_bytes()).unwrap();
+                s2.flush().unwrap();
+                drop(s2);
+            });
+
+            let events = Arc::new(Mutex::new(Vec::<serde_json::Value>::new()));
+            let ev_tx = events.clone();
+            let channel: Channel<AiEvent> = Channel::new(move |body| {
+                ev_tx.lock().unwrap().push(body.deserialize::<serde_json::Value>().unwrap());
+                Ok(())
+            });
+            let cfg = test_config(format!("http://{addr}/v1"));
+            let res = ai_chat_inner(
+                cfg,
+                vec![serde_json::json!({"role": "user", "content": "hi"})],
+                Some(vec![]),
+                channel,
+            )
+            .await;
+            server.join().unwrap();
+            assert!(res.is_ok(), "fallback after resume failure should preserve partial output: {res:?}");
+
+            let events = events.lock().unwrap();
+            let err_msg = events
+                .iter()
+                .find(|e| e["kind"] == "error")
+                .and_then(|e| e["message"].as_str())
+                .expect("expected error event");
+            assert!(err_msg.contains("连接中断"), "missing 连接中断: {err_msg}");
+            assert!(err_msg.contains("原因："), "missing real break reason: {err_msg}");
+            assert!(events.iter().any(|e| e["kind"] == "done"));
+        }
     }
 
     #[tokio::test]

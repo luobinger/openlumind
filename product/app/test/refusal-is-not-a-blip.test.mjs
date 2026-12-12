@@ -83,10 +83,19 @@ test("断流时真实原因要一路带到用户眼前", () => {
     .split("\n").filter((l) => !/^\s*\/\//.test(l)).join("\n");
 
   // ① 传输层错误不再丢掉 —— 那个 `_e` 曾经绑定后一次都没被用过。
+  // P0-1 把 `Ok(Some(Err(_))) | Ok(None)` 收拢到 `Ok(broken @ ...)` 先做断流字节续传，
+  // 续传未启用 / 失败 / 超限后再经 `match broken { Some(Err(e)) => ... }` 落回 `stream_break_message(&e)`。
   assert.doesNotMatch(rs, /Ok\(Some\(Err\(_e\)\)\)/,
     "传输层错误又被丢掉了（`_e` 绑定后不用），界面会退回成一句常量");
-  assert.match(rs, /Ok\(Some\(Err\(e\)\)\)[\s\S]{0,160}stream_break_message\(&e\)/,
-    "断流错误没有走带原因的那条");
+  const streamArm = rs.match(/tokio::time::timeout\([^\n]*STREAM_READ_POLL\),\s*stream\.next\(\)\)\.await[\s\S]*?(?=Err\(_elapsed\)\s*=>)/)?.[0] || "";
+  assert.ok(streamArm.length > 0, "未找到 stream.next() 流式读取分支");
+  assert.doesNotMatch(streamArm, /Some\(Err\(_e?\)\)\s*=>/,
+    "传输层错误又被丢掉了（错误未绑定），界面会退回成一句常量");
+  assert.match(
+    streamArm,
+    /(?:Ok\(Some\(Err\(e\)\)\)|Ok\(broken @ \(Some\(Err\(_\)\) \| None\)\)[\s\S]*?match broken \{[\s\S]{0,120}?Some\(Err\(e\)\))\s*=>[\s\S]{0,160}stream_break_message\(&e\)/,
+    "断流错误没有走带原因的那条",
+  );
 
   // ② 网关中途发的 error 帧要被认出来。
   assert.match(rs, /pointer\("\/error\/message"\)/,
