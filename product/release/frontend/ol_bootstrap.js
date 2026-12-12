@@ -569,3 +569,30 @@
     }
   } catch (e) {}
 })();
+
+/* 运行态看门狗心跳。
+ * 主线程卡死时界面无法主动上报——只有外部（Rust 后台线程）按墙钟对比上一次心跳才能
+ * 发现。这里每 4 秒 beat 一次；Rust 侧超过 8 秒没有心跳就写 crash.log 的
+ * `HOST MAIN THREAD STALLED`。心跳只能来自 UI 线程，Rust 自己 beat 自己毫无意义。
+ * Chromium 系还顺手报一下 JS 堆占用（WKWebView 没有 performance.memory 就跳过）。 */
+(function () {
+  var ti = window.__TAURI_INTERNALS__;
+  if (!ti || typeof ti.invoke !== 'function') return;
+  function beat() {
+    try {
+      var p = ti.invoke('watchdog_beat');
+      if (p && typeof p.catch === 'function') p.catch(function () {});
+    } catch (e) {}
+  }
+  beat();
+  setInterval(beat, 4000);
+  setInterval(function () {
+    try {
+      var m = window.performance && window.performance.memory;
+      if (m && typeof m.usedJSHeapSize === 'number' && m.usedJSHeapSize > 0) {
+        var p = ti.invoke('watchdog_footprint', { bytes: m.usedJSHeapSize });
+        if (p && typeof p.catch === 'function') p.catch(function () {});
+      }
+    } catch (e) {}
+  }, 60000);
+})();

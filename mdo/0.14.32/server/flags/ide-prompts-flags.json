@@ -1,0 +1,52 @@
+{
+ "flags": {
+  "answer_check": {
+   "models": [
+    "*"
+   ],
+   "modes": [
+    "chat",
+    "plan",
+    "agent"
+   ]
+  },
+  "auto_review": true,
+  "dashboard": true,
+  "design_canvas": true,
+  "doc_translate": true,
+  "docs": true,
+  "driver_skill": true,
+  "harmonyos": true,
+  "idle_tool_result_clearing": {
+   "clear_at_least_tokens": 20000,
+   "idle_minutes": 65,
+   "keep_tool_uses": 5,
+   "min_clearable": 20,
+   "models": [
+    "claude",
+    "opus",
+    "sonnet",
+    "haiku",
+    "fable",
+    "gpt",
+    "deepseek",
+    "grok",
+    "glm",
+    "kimi",
+    "minimax",
+    "qwen"
+   ]
+  },
+  "miniprogram": true,
+  "task_acceptance": true,
+  "tasks": true,
+  "turn_scope": true,
+  "video_edit": true,
+  "vuln_skills": true,
+  "wechat_article": true,
+  "xiaohongshu": true
+ },
+ "prompts": {},
+ "tools": [],
+ "version": "ed43bb505a8e6144"
+}

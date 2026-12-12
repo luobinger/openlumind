@@ -814,7 +814,7 @@ async def _guarded_send(client, request, *, stream=False):
 async def chat(request: Request):
     body = await _read_json_object(request); h = request.headers
     try:
-        body = brain.enforce_context_budget(brain.prepare(body, h), "openai")
+        body = brain.enforce_context_budget(brain.apply_idle_tool_clearing(brain.prepare(body, h), "openai", h), "openai")
     except ValueError as e:
         # 预算是拒绝理由，不是 500：用户需要看到「哪一段太大」，而不是一句服务错误。
         raise HTTPException(413, str(e)) from None
@@ -938,7 +938,7 @@ async def chat(request: Request):
 async def responses(request: Request):
     body = await _read_json_object(request); h = request.headers
     try:
-        body = brain.enforce_context_budget(brain.prepare_responses(body, h), "responses")
+        body = brain.enforce_context_budget(brain.apply_idle_tool_clearing(brain.prepare_responses(body, h), "responses", h), "responses")
     except ValueError as e:
         raise HTTPException(413, str(e)) from None
     if runtime.MANAGED:
@@ -970,7 +970,7 @@ async def responses(request: Request):
 async def messages(request: Request):
     body = await _read_json_object(request); h = request.headers
     try:
-        body = brain.enforce_context_budget(brain.prepare_anthropic(body, h), "anthropic")
+        body = brain.enforce_context_budget(brain.apply_idle_tool_clearing(brain.prepare_anthropic(body, h), "anthropic", h), "anthropic")
     except ValueError as e:
         raise HTTPException(413, str(e)) from None
     if runtime.MANAGED:

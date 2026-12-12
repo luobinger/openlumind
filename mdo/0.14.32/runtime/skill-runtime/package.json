@@ -1,0 +1,6 @@
+{
+  "dependencies": {
+    "generaluser": "^1.47.1",
+    "spessasynth_core": "^4.3.22"
+  }
+}

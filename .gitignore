@@ -53,7 +53,7 @@ product/scripts/prompt_v3_oracle/target/
 .zcode-site.json
 
 # 本地保留 / 并行产出（见 design/status/HANDOFF.md，勿提交）
-reverse-engineering/
+/reverse-engineering/
 website/tutorial/07-desktop-ide.html
 website/tutorial/08-data-safety.html
 website/tutorial/09-frontend-and-around.html
@@ -64,3 +64,20 @@ website/tutorial/assets/ch08.js
 website/tutorial/assets/ch09.js
 website/tutorial/assets/ch10.js
 website/tutorial/assets/home.js
+
+# MDO 0.14.32 逆向本地产物：dmg、反混淆/字符串表、抽取的官方前端、抓取的服务端提示与原始响应、
+# 技能源拷贝——体积大（143MB）且是 MDO 专有内容，绝不入库。工作单/分析/日志等自产文本照常入库。
+mdo/0.14.32/*.dmg
+mdo/0.14.32/evidence/
+mdo/0.14.32/server/raw/
+mdo/0.14.32/server/prompts/
+mdo/0.14.32/server/skills/added/
+mdo/0.14.32/server/skills/updated/
+mdo/0.14.32/server/skills/scan.json
+mdo/0.14.32/server/skills/manifest-0.14.32.json
+mdo/0.14.32/server/tools/server-new-tools-0.14.32.json
+mdo/0.14.32/server/alignment/SERVER-PROMPT-GAP.md
+mdo/0.14.32/runtime/code-map/*.mjs
+mdo/**/MANIFEST.json
+mdo/**/.DS_Store
+.DS_Store

@@ -102,6 +102,257 @@ fn save_state(path: &Path, state: &RegistryState) -> Result<(), String> {
     Ok(())
 }
 
+/// The human-readable roster next to the machine registry:
+///
+/// - `sessions/<id>.json` — one record per live session (the same shape MDO
+///   writes under `~/.mrdayone/sessions/`).
+/// - `sessions/INDEX.md` — sessions grouped by project directory, newest first.
+///
+/// Best-effort: a roster write failure must never make the registry fail.
+fn write_roster(path: &Path, state: &RegistryState) -> Result<(), String> {
+    use chrono::{Local, TimeZone};
+
+    let dir = path
+        .parent()
+        .ok_or_else(|| "session_registry path has no parent directory".to_string())?;
+    std::fs::create_dir_all(dir)
+        .map_err(|e| format!("cannot create session roster directory: {e}"))?;
+
+    let safe_id = |raw: &str| -> String {
+        let mut out = String::with_capacity(raw.len());
+        for ch in raw.chars() {
+            if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' || ch == '.' {
+                out.push(ch);
+            } else {
+                out.push('_');
+            }
+        }
+        let trimmed = out.trim_matches('.').to_string();
+        if trimmed.is_empty() {
+            "session".to_string()
+        } else {
+            trimmed
+        }
+    };
+
+    let write_atomic = |target: &Path, bytes: &[u8]| -> Result<(), String> {
+        let tmp = dir.join(format!(
+            ".{}.{}.{}.tmp",
+            target
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("roster"),
+            std::process::id(),
+            now_millis()
+        ));
+        std::fs::write(&tmp, bytes)
+            .map_err(|e| format!("session roster temp write failed: {e}"))?;
+        crate::data_permissions::secure_file(&tmp);
+        std::fs::rename(&tmp, target).map_err(|e| {
+            let _ = std::fs::remove_file(&tmp);
+            format!("session roster commit failed: {e}")
+        })?;
+        crate::data_permissions::secure_file(target);
+        Ok(())
+    };
+
+    for entry in state.entries.values() {
+        let mut obj = entry.record.clone();
+        obj.insert(
+            "sessionId".to_string(),
+            Value::String(entry.session_id.clone()),
+        );
+        obj.insert(
+            "windowLabel".to_string(),
+            Value::String(entry.window_label.clone()),
+        );
+        obj.insert("pid".to_string(), Value::from(entry.pid));
+        obj.insert("updatedAt".to_string(), Value::from(entry.updated_at));
+        obj.insert("heartbeatAt".to_string(), Value::from(entry.last_beat_at));
+        let payload = serde_json::to_vec_pretty(&obj)
+            .map_err(|e| format!("session roster serialize failed: {e}"))?;
+        write_atomic(
+            &dir.join(format!("{}.json", safe_id(&entry.session_id))),
+            &payload,
+        )?;
+    }
+
+    let mut groups: BTreeMap<String, Vec<&RegistryEntry>> = BTreeMap::new();
+    for entry in state.entries.values() {
+        let cwd = entry
+            .record
+            .get("cwd")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        groups.entry(cwd).or_default().push(entry);
+    }
+
+    let one_line = |raw: &str, cap: usize| -> String {
+        let text = raw.replace(['\n', '\r', '\t'], " ");
+        let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        if text.chars().count() > cap {
+            let mut out: String = text.chars().take(cap.saturating_sub(1)).collect();
+            out.push('…');
+            out
+        } else {
+            text
+        }
+    };
+
+    let mut index = String::from(
+        "# 开着的会话\n\n<!-- OpenLumind 会话名册：开着的会话按项目分组，点名字看它的记录与心跳。 -->\n",
+    );
+    for (cwd, mut entries) in groups {
+        entries.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+        let label = Path::new(&cwd)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .filter(|s| !s.is_empty())
+            .unwrap_or(if cwd.is_empty() { "(no project)" } else { &cwd });
+        index.push_str(&format!("\n## {} — {}\n\n", label, if cwd.is_empty() { "(no project)" } else { &cwd }));
+        for entry in entries {
+            let name = entry
+                .record
+                .get("name")
+                .and_then(Value::as_str)
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or(&entry.session_id);
+            let mode = entry
+                .record
+                .get("mode")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let status = entry
+                .record
+                .get("status")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let task = entry
+                .record
+                .get("task")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let started = entry
+                .record
+                .get("startedAt")
+                .and_then(Value::as_i64)
+                .unwrap_or(entry.updated_at);
+            let started_text = Local
+                .timestamp_millis_opt(started)
+                .single()
+                .map(|t| t.format("%m-%d %H:%M").to_string())
+                .unwrap_or_else(|| "-".to_string());
+            index.push_str(&format!(
+                "- [{}](<{}.json>) · {} · {} · 最近的要求「{}」 · {} 开始\n",
+                one_line(name, 60),
+                safe_id(&entry.session_id),
+                one_line(mode, 24),
+                one_line(status, 24),
+                one_line(task, 120),
+                started_text,
+            ));
+        }
+    }
+    write_atomic(&dir.join("INDEX.md"), index.as_bytes())?;
+    // Keep the external-readable chat mirror in step with the registry: this is the
+    // one place that already runs on every put/remove, so we rebuild the mirror here
+    // rather than requiring a second, fragile frontend hook. A mirror failure must
+    // not fail the registry write.
+    // `dir` here is `<app data>/sessions`; its parent is the app data dir.
+    if let Some(app_dir) = dir.parent() {
+        let closed = load_closed(dir);
+        let payload = mirror_payload(state, &closed);
+        let mirror_dir = app_dir.join("chat-mirror").join("tauri___localhost");
+        let _ = crate::chat_mirror::write_mirror_to(&mirror_dir, &payload);
+    }
+    Ok(())
+}
+
+/// Shape the registry entries into the chat-mirror payload. Only live (open) sessions
+/// are known to the registry, so `closedSessions` is empty — that is real, not faked.
+fn mirror_payload(state: &RegistryState, closed: &[Value]) -> Value {
+    let mut open = Vec::new();
+    for entry in state.entries.values() {
+        let rec = &entry.record;
+        let mut item = Map::new();
+        item.insert("id".into(), Value::String(entry.session_id.clone()));
+        for key in ["name", "mode", "model", "task", "status"] {
+            if let Some(v) = rec.get(key) {
+                item.insert(key.to_string(), v.clone());
+            }
+        }
+        if let Some(cwd) = rec.get("cwd").and_then(Value::as_str) {
+            item.insert("project".into(), Value::String(cwd.to_string()));
+        }
+        item.insert("updatedAt".into(), Value::from(entry.updated_at));
+        item.insert("lastBeatAt".into(), Value::from(entry.last_beat_at));
+        open.push(Value::Object(item));
+    }
+    let closed_items: Vec<Value> = closed
+        .iter()
+        .map(|rec| {
+            let mut item = Map::new();
+            for key in ["id", "name", "mode", "model", "task", "status", "project", "closedAt"] {
+                if let Some(v) = rec.get(key) {
+                    item.insert(key.to_string(), v.clone());
+                }
+            }
+            Value::Object(item)
+        })
+        .collect();
+    serde_json::json!({"openSessions": open, "closedSessions": closed_items, "activeIdx": 0})
+}
+
+/// Cap on how many closed-session records we keep for the mirror.
+const MAX_CLOSED_SESSIONS: usize = 50;
+
+fn closed_path(sessions_dir: &Path) -> PathBuf {
+    sessions_dir.join("closed.json")
+}
+
+fn load_closed(sessions_dir: &Path) -> Vec<Value> {
+    std::fs::read(closed_path(sessions_dir))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<Vec<Value>>(&b).ok())
+        .unwrap_or_default()
+}
+
+/// Append closed records (newest kept, capped). Best-effort; never fails the caller.
+fn append_closed(sessions_dir: &Path, records: Vec<Value>) {
+    if records.is_empty() {
+        return;
+    }
+    let mut closed = load_closed(sessions_dir);
+    let now = now_millis();
+    for mut rec in records {
+        if let Value::Object(ref mut m) = rec {
+            m.insert("id".into(), m.get("sessionId").cloned().unwrap_or(Value::Null));
+            m.entry("closedAt".to_string()).or_insert(Value::from(now));
+            // Do not keep message bodies in the external mirror.
+            m.remove("memory");
+            m.remove("recent");
+            m.remove("transcript");
+        }
+        closed.push(rec);
+    }
+    // Keep the most recent N (append order is chronological).
+    if closed.len() > MAX_CLOSED_SESSIONS {
+        let drop_n = closed.len() - MAX_CLOSED_SESSIONS;
+        closed.drain(0..drop_n);
+    }
+    let Ok(bytes) = serde_json::to_vec_pretty(&closed) else {
+        return;
+    };
+    let target = closed_path(sessions_dir);
+    let tmp = sessions_dir.join(format!(".closed.json.{}.tmp", std::process::id()));
+    if std::fs::write(&tmp, &bytes).is_ok() {
+        crate::data_permissions::secure_file(&tmp);
+        let _ = std::fs::rename(&tmp, &target);
+        crate::data_permissions::secure_file(&target);
+    }
+}
+
 #[cfg(unix)]
 fn pid_is_alive(pid: u32) -> bool {
     if pid == 0 {
@@ -184,7 +435,9 @@ fn put_in_path(
             record: obj,
         },
     );
-    save_state(path, &state)
+    save_state(path, &state)?;
+    let _ = write_roster(path, &state);
+    Ok(())
 }
 
 fn beat_in_path(
@@ -228,8 +481,17 @@ fn beat_in_path(
 fn remove_in_path(path: &Path, session_id: &str) -> Result<(), String> {
     let id = validate_session_id(session_id)?;
     let mut state = load_state(path);
-    if state.entries.remove(&id).is_some() {
+    if let Some(entry) = state.entries.remove(&id) {
         save_state(path, &state)?;
+        if let Some(dir) = path.parent() {
+            append_closed(dir, vec![Value::Object(entry.record.clone())]);
+        }
+        let _ = write_roster(path, &state);
+        // Leave a three-section resume summary for the session that just closed, built
+        // from the record the registry already holds (no transcript needed).
+        if let Some(app_dir) = path.parent().and_then(|p| p.parent()) {
+            let _ = write_project_summary_in(app_dir, &Value::Object(entry.record));
+        }
     }
     Ok(())
 }
@@ -237,11 +499,21 @@ fn remove_in_path(path: &Path, session_id: &str) -> Result<(), String> {
 fn remove_window_in_path(path: &Path, window_label: &str, pid: u32) -> Result<(), String> {
     let mut state = load_state(path);
     let before = state.entries.len();
+    let removed: Vec<Value> = state
+        .entries
+        .values()
+        .filter(|entry| entry.pid == pid && entry.window_label == window_label)
+        .map(|entry| Value::Object(entry.record.clone()))
+        .collect();
     state
         .entries
         .retain(|_, entry| !(entry.pid == pid && entry.window_label == window_label));
     if state.entries.len() != before {
         save_state(path, &state)?;
+        if let Some(dir) = path.parent() {
+            append_closed(dir, removed);
+        }
+        let _ = write_roster(path, &state);
     }
     Ok(())
 }
@@ -306,6 +578,199 @@ fn awake_in_path(path: &Path, until: i64) -> Result<(), String> {
     let mut state = load_state(path);
     state.awake_until = until.max(0);
     save_state(path, &state)
+}
+
+// ---- project markdown summary (the three-section "resume" record) --------------
+//
+// MDO keeps, per session, a small markdown file whose three sections are exactly
+// what a person (or the next session) needs to resume: 停在哪 / 做过的事 / 改过的文件.
+// It is deliberately *not* the SQLite step ledger — it is a human-readable handoff.
+// The caller (frontend, which owns the transcript) supplies the content; we only
+// render it into the fixed shape and write it 0600. Missing fields become 未记录
+// rather than invented text.
+
+/// Deterministic, filesystem-safe project slug: `Users-u-proj-<8 hex>`.
+pub fn project_slug(cwd: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let trimmed = cwd.trim_end_matches('/');
+    let mut body = String::new();
+    for ch in trimmed.chars() {
+        if ch.is_ascii_alphanumeric() || ch == '.' || ch == '_' {
+            body.push(ch);
+        } else if !body.ends_with('-') {
+            body.push('-');
+        }
+    }
+    let body = body.trim_matches('-').to_string();
+    let mut hasher = Sha256::new();
+    hasher.update(trimmed.as_bytes());
+    let digest = format!("{:x}", hasher.finalize());
+    let base = if body.is_empty() {
+        "project".to_string()
+    } else {
+        body
+    };
+    format!("{}-{}", base, &digest[..8])
+}
+
+fn string_list(value: Option<&Value>) -> Vec<String> {
+    match value {
+        Some(Value::Array(items)) => items
+            .iter()
+            .filter_map(|v| match v {
+                Value::String(s) if !s.trim().is_empty() => Some(s.trim().to_string()),
+                Value::Object(map) => {
+                    let path = map.get("path").and_then(Value::as_str).unwrap_or("");
+                    if path.is_empty() {
+                        return None;
+                    }
+                    let note = map.get("note").and_then(Value::as_str).unwrap_or("");
+                    Some(if note.trim().is_empty() {
+                        path.to_string()
+                    } else {
+                        format!("{} — {}", path, note.trim())
+                    })
+                }
+                _ => None,
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Render the three-section summary. Pure and unit-tested.
+pub fn render_summary(record: &Value) -> String {
+    let name = record
+        .get("name")
+        .and_then(Value::as_str)
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| record.get("sessionId").and_then(Value::as_str))
+        .unwrap_or("session");
+    let meta = {
+        let mut parts = Vec::new();
+        for key in ["mode", "model", "status"] {
+            if let Some(v) = record.get(key).and_then(Value::as_str) {
+                if !v.trim().is_empty() {
+                    parts.push(v.trim().to_string());
+                }
+            }
+        }
+        parts.join(" · ")
+    };
+    let did = string_list(record.get("did"));
+    let files = string_list(record.get("files"));
+    let where_now = record
+        .get("where")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .or_else(|| did.last().cloned());
+    let updated = record
+        .get("stoppedAt")
+        .and_then(Value::as_i64)
+        .and_then(|ms| {
+            use chrono::TimeZone;
+            chrono::Local
+                .timestamp_millis_opt(ms)
+                .single()
+                .map(|t| t.format("%Y-%m-%d %H:%M").to_string())
+        });
+
+    let mut out = String::new();
+    out.push_str(&format!("# {}\n\n", name));
+    let mut meta_line = meta;
+    if let Some(updated) = updated {
+        if !meta_line.is_empty() {
+            meta_line.push_str(" · ");
+        }
+        meta_line.push_str(&format!("更新于 {updated}"));
+    }
+    if !meta_line.is_empty() {
+        out.push_str(&format!("_{meta_line}_\n\n"));
+    }
+
+    out.push_str("## 停在哪\n");
+    match where_now {
+        Some(w) => out.push_str(&format!("- {}\n", w.replace('\n', " "))),
+        None => out.push_str("- 未记录\n"),
+    }
+    out.push('\n');
+    out.push_str("## 做过的事\n");
+    if did.is_empty() {
+        out.push_str("- 未记录\n");
+    } else {
+        for item in did {
+            out.push_str(&format!("- {}\n", item.replace('\n', " ")));
+        }
+    }
+    out.push('\n');
+    out.push_str("## 改过的文件\n");
+    if files.is_empty() {
+        out.push_str("- 未记录\n");
+    } else {
+        for item in files {
+            out.push_str(&format!("- {}\n", item.replace('\n', " ")));
+        }
+    }
+    out
+}
+
+/// Write the summary under `<app_dir>/projects/<slug>/sessions/<id>.md`.
+pub fn write_project_summary_in(app_dir: &Path, record: &Value) -> Result<String, String> {
+    let session_id = record
+        .get("sessionId")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| "session summary record is missing sessionId".to_string())?;
+    let cwd = record.get("cwd").and_then(Value::as_str).unwrap_or("");
+    let slug = project_slug(cwd);
+    let dir = app_dir.join("projects").join(&slug).join("sessions");
+    std::fs::create_dir_all(&dir)
+        .map_err(|e| format!("cannot create session summary directory: {e}"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
+    }
+
+    let safe_id: String = session_id
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let target = dir.join(format!(
+        "{}.md",
+        if safe_id.is_empty() { "session" } else { &safe_id }
+    ));
+    let body = render_summary(record);
+    let tmp = dir.join(format!(
+        ".{}.{}.{}.tmp",
+        target.file_name().and_then(|n| n.to_str()).unwrap_or("summary.md"),
+        std::process::id(),
+        now_millis()
+    ));
+    std::fs::write(&tmp, body.as_bytes())
+        .map_err(|e| format!("session summary temp write failed: {e}"))?;
+    crate::data_permissions::secure_file(&tmp);
+    std::fs::rename(&tmp, &target).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        format!("session summary commit failed: {e}")
+    })?;
+    crate::data_permissions::secure_file(&target);
+    Ok(target.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+pub fn session_summary_write(record: Value) -> Result<String, String> {
+    let dir = crate::mcp::app_dir()?;
+    write_project_summary_in(&dir, &record)
 }
 
 /// Drop registry entries belonging to a destroyed window in this process.
@@ -513,6 +978,165 @@ mod tests {
         assert!(listed.is_empty(), "stale entries past TTL must be pruned");
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn roster_writes_index_and_per_session_json() {
+        let (dir, path) = temp_registry_path("roster");
+        let pid = std::process::id();
+        let now = 1_700_000_000_000_i64;
+
+        put_in_path(
+            &path,
+            json!({
+                "sessionId": "s-alpha",
+                "name": "Alpha Chat",
+                "status": "idle",
+                "mode": "agent",
+                "model": "gpt-test",
+                "task": "first task",
+                "cwd": "/tmp/alpha",
+                "startedAt": now,
+                "activeAt": now
+            }),
+            "main",
+            pid,
+            now,
+        )
+        .unwrap();
+        put_in_path(
+            &path,
+            json!({
+                "sessionId": "s-beta",
+                "name": "Beta Chat",
+                "status": "running",
+                "mode": "agent",
+                "model": "gpt-test",
+                "task": "second task",
+                "cwd": "/tmp/beta",
+                "startedAt": now + 10,
+                "activeAt": now + 10
+            }),
+            "main",
+            pid,
+            now + 10,
+        )
+        .unwrap();
+
+        let sessions = path.parent().unwrap();
+        let index = std::fs::read_to_string(sessions.join("INDEX.md")).unwrap();
+        assert!(index.contains("## alpha — /tmp/alpha"), "{index}");
+        assert!(index.contains("## beta — /tmp/beta"), "{index}");
+        assert!(index.contains("Alpha Chat"), "{index}");
+        assert!(index.contains("Beta Chat"), "{index}");
+        assert!(index.contains("最近的要求「first task」"), "{index}");
+
+        let alpha: Value =
+            serde_json::from_slice(&std::fs::read(sessions.join("s-alpha.json")).unwrap()).unwrap();
+        assert_eq!(alpha["sessionId"], "s-alpha");
+        assert_eq!(alpha["name"], "Alpha Chat");
+        assert_eq!(alpha["cwd"], "/tmp/alpha");
+        assert_eq!(alpha["pid"], pid);
+
+        remove_in_path(&path, "s-alpha").unwrap();
+        let index = std::fs::read_to_string(sessions.join("INDEX.md")).unwrap();
+        assert!(!index.contains("Alpha Chat"), "{index}");
+        assert!(index.contains("Beta Chat"), "{index}");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn summary_has_the_three_fixed_sections() {
+        let text = render_summary(&json!({
+            "sessionId": "s1",
+            "name": "Ship it",
+            "mode": "agent",
+            "model": "gpt-test",
+            "status": "idle",
+            "cwd": "/work/proj",
+            "did": ["read the schema", "wrote the migration"],
+            "files": [{"path": "db/001.sql", "note": "new table"}]
+        }));
+        assert!(text.starts_with("# Ship it\n"), "{text}");
+        assert!(text.contains("## 停在哪"), "{text}");
+        assert!(text.contains("## 做过的事"), "{text}");
+        assert!(text.contains("## 改过的文件"), "{text}");
+        // 停在哪 defaults to the last "did" item when no explicit where
+        assert!(text.contains("- wrote the migration"), "{text}");
+        assert!(text.contains("- db/001.sql — new table"), "{text}");
+    }
+
+    #[test]
+    fn summary_writes_未记录_when_empty_not_fabricated() {
+        let text = render_summary(&json!({"sessionId": "s2"}));
+        assert_eq!(text.matches("未记录").count(), 3, "{text}");
+        // Every section must fall back to 未记录, never to an invented bullet.
+        for section in ["## 停在哪", "## 做过的事", "## 改过的文件"] {
+            let after = text.split(section).nth(1).unwrap_or("");
+            let first_bullet = after.lines().find(|l| l.trim_start().starts_with("- "));
+            assert_eq!(first_bullet.map(str::trim), Some("- 未记录"), "{section}: {text}");
+        }
+    }
+
+    #[test]
+    fn summary_writes_under_project_sessions_dir() {
+        let dir = std::env::temp_dir().join(format!("ol-summary-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = write_project_summary_in(
+            &dir,
+            &json!({
+                "sessionId": "sess-9",
+                "name": "Demo",
+                "cwd": "/repo/demo",
+                "did": ["built it"],
+                "files": ["src/main.rs"]
+            }),
+        )
+        .unwrap();
+        assert!(path.contains("/projects/"), "{path}");
+        assert!(path.ends_with("/sessions/sess-9.md"), "{path}");
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("## 停在哪"), "{text}");
+        assert!(text.contains("- built it"), "{text}");
+        assert!(text.contains("- src/main.rs"), "{text}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn closed_sessions_accumulate_and_feed_mirror() {
+        let (dir, path) = temp_registry_path("closed");
+        let pid = std::process::id();
+        let now = 1_700_000_000_000_i64;
+        put_in_path(&path, json!({"sessionId":"c1","name":"One","cwd":"/tmp/x","activeAt":now}), "main", pid, now).unwrap();
+        put_in_path(&path, json!({"sessionId":"c2","name":"Two","cwd":"/tmp/x","activeAt":now+1}), "main", pid, now+1).unwrap();
+        remove_in_path(&path, "c1").unwrap();
+
+        let sessions = path.parent().unwrap();
+        let closed: Value =
+            serde_json::from_slice(&std::fs::read(sessions.join("closed.json")).unwrap()).unwrap();
+        assert!(closed.as_array().unwrap().iter().any(|v| v["id"] == "c1"), "{closed}");
+
+        let mirror_dir = dir.join("chat-mirror").join("tauri___localhost");
+        let mirror_closed = crate::chat_mirror::read_mirror_from(&mirror_dir, "closed").unwrap();
+        assert!(
+            mirror_closed["closedSessions"].as_array().unwrap().iter().any(|v| v["id"] == "c1"),
+            "{mirror_closed}"
+        );
+        // open mirror must no longer contain the closed session
+        let mirror_open = crate::chat_mirror::read_mirror_from(&mirror_dir, "open").unwrap();
+        assert!(!mirror_open["sessions"].as_array().unwrap().iter().any(|v| v["id"] == "c1"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn project_slug_is_deterministic_and_safe() {
+        let a = project_slug("/Users/me/My Project");
+        let b = project_slug("/Users/me/My Project");
+        assert_eq!(a, b);
+        assert!(a.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.'));
+        assert!(a.ends_with(|c: char| c.is_ascii_hexdigit()) || a.contains('-'));
+        assert_ne!(project_slug("/a"), project_slug("/b"));
     }
 
     #[test]

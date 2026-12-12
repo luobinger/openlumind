@@ -1,0 +1,6 @@
+== low-risk tools run ==
+PASS: probe_env / openapi_parser / docker_compose_up wired
+rc=0
+
+== full tool delta (expected red) ==
+rc=1

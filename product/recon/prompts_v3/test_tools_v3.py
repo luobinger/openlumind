@@ -90,7 +90,7 @@ def test_v3_dir_env_override_resolves():
 def test_tools_01431_consolidated_87_quality_and_priority():
     import json
     t87 = brain.TOOL_BY_NAME_01431
-    assert len(t87) == 88, len(t87)
+    assert len(t87) == 92, len(t87)
     assert "advisor" in t87
     assert brain.allowed_static_tool_v3("agent", "advisor")
     assert not brain.allowed_static_tool_v3("subagent", "advisor")
@@ -120,10 +120,10 @@ def test_tools_01431_consolidated_87_quality_and_priority():
 def test_active_catalog_defaults_to_87_with_legacy144_escape():
     old = os.environ.pop("OPENLUMIND_TOOL_CATALOG", None)
     try:
-        assert len(brain.active_tool_catalog()) == 88
+        assert len(brain.active_tool_catalog()) == 92
         body = {"model": "gpt-4.1", "messages": [{"role": "user", "content": "hi"}]}
         out = brain.prepare(body, {"x-ide-mode": "agent"})
-        assert len(out.get("tools", [])) == 88, len(out.get("tools", []))
+        assert len(out.get("tools", [])) == 92, len(out.get("tools", []))
         # Read-only mode denies newly consolidated mutating tools
         assert brain.allowed_static_tool_v3("plan", "notebook_edit") is False
         assert brain.allowed_static_tool_v3("plan", "scaffold") is False
@@ -135,6 +135,21 @@ def test_active_catalog_defaults_to_87_with_legacy144_escape():
         os.environ.pop("OPENLUMIND_TOOL_CATALOG", None)
         if old is not None:
             os.environ["OPENLUMIND_TOOL_CATALOG"] = old
+
+
+
+def test_new_low_risk_tools_present_and_policy():
+    t = brain.TOOL_BY_NAME_01431
+    for name in ("probe_env", "openapi_parser", "docker_compose_up", "performance_profile"):
+        assert name in t, name
+        assert len((t[name]["function"].get("description") or "")) >= 20, name
+    assert brain.allowed_static_tool_v3("plan", "probe_env") is True
+    assert brain.allowed_static_tool_v3("plan", "openapi_parser") is True
+    assert brain.allowed_static_tool_v3("plan", "docker_compose_up") is False
+    assert brain.allowed_static_tool_v3("agent", "docker_compose_up") is True
+    assert brain.allowed_static_tool_v3("subagent", "docker_compose_up") is True  # devops role
+    assert brain.allowed_static_tool_v3("chat", "docker_compose_up") is False
+    assert brain.allowed_static_tool_v3("chat", "probe_env") is False
 
 
 if __name__ == "__main__":

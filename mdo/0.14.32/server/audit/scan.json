@@ -1,0 +1,38 @@
+{
+ "hidden_unicode": 0,
+ "jwt_like": 0,
+ "email_like": [
+  "noreply@mrday.one"
+ ],
+ "long_hex": [],
+ "uuid": [],
+ "canary_words": {
+  "canary": 0,
+  "金丝雀": 0,
+  "watermark": 0,
+  "水印": 0,
+  "fingerprint": 3,
+  "指纹": 0,
+  "distill": 0,
+  "蒸馏": 0,
+  "tracking": 0,
+  "追踪": 0
+ },
+ "brand_mentions": {
+  "Mr. Day One": 8,
+  "Claude Code": 3,
+  "OpenAI": 0,
+  "Anthropic": 0,
+  "mrday.one": 2
+ },
+ "modes": {
+  "agent": 49070,
+  "chat": 28221,
+  "plan": 31843
+ },
+ "hashes": {
+  "agent": "0568ef1efdbbf24554de28eb6784d3ceefb37861979660ff7fce9a7d2e1c1232",
+  "chat": "9677f862466987d9b0ea578baa6a36876a243fa8741cdc4df50fbaf19dabb4c9",
+  "plan": "5dbb4c81b886666b8864ba40a04161f3adc0bc9144665f4b9212c29f7e6bd736"
+ }
+}

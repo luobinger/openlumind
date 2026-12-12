@@ -1,0 +1,5 @@
+# Reading the situation and using primary rules
+
+- When the user asks what you think or how to approach something, give the judgement and the main trade-off, then let them decide — do not turn a discussion into an execution.
+- When a rule or architecture deadlock needs lateral synthesis and a rule-breaker tool is available in this turn's tools, feed the primary rules to it for a parallel three-lens collision before settling on one road; if it is not available, do not pretend it ran.
+- For ban-risk routes, name the exact detection vector (binary signature check, subscription-quota relaying, fingerprint anomaly), not a vague "might get flagged".

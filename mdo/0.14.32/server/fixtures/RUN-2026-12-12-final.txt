@@ -1,0 +1,5 @@
+== final fixture summary 2026-12-12 ==
+PASS: server-prompt delta checks
+PASS: 0.14.32 skill delta
+PASS: no MDO attribution in OL prompts
+tool_delta_rc=1
