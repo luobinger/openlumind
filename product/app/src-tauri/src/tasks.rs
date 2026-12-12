@@ -394,7 +394,12 @@ pub struct TaskRunResult {
     code: i32,
     stdout: String,
     stderr: String,
+    /// `combined` 是这一条命令的回执正文，已带三态前缀（`[exit 0]` / `[ERROR] [exit N]`）。
+    /// stdout / stderr 保持原始内容，下游日志解析不用剥前缀。
     combined: String,
+    /// 原始捕获字节数（不是字符数/行数）。spool 落盘后仍是全量，不是 preview 长度。
+    stdout_bytes: u64,
+    stderr_bytes: u64,
     truncated: bool,
     timed_out: bool,
     /// 用户按停把它终止了（见 `task_cancel_capture`）。和 `timed_out` 互斥；两者都假而
@@ -417,6 +422,27 @@ const MAX_TASK_OUTPUT: usize = 2 * 1024 * 1024;
 /// Kill a captured command after this long so a server/watch/blocked command
 /// can't hang the caller forever (long but enough for slow builds/installs).
 const TASK_TIMEOUT_SECS: u64 = 600;
+
+/// 命令回执的三态前缀，与发布前端 `ol_model_dialog.js::commandReceiptText` 逐字一致：
+/// 成功 `[exit 0]`、执行后失败 `[ERROR] [exit N]`。用户取消**不写措辞**——客户端只回
+/// 结构化事实 `cancelled: true`，面向模型的那句由前端渲染（见 rust-agent-text 约束）。
+fn command_receipt_text(code: i32, cancelled: bool, body: &str) -> String {
+    if cancelled {
+        return body.to_string();
+    }
+    let head = if code == 0 {
+        "[exit 0]".to_string()
+    } else {
+        format!("[ERROR] [exit {code}]")
+    };
+    if body.is_empty() { head } else { format!("{head}\n{body}") }
+}
+
+/// 拒绝 / 根本没启动的命令统一用这个前缀，和「执行了但失败」区分开。
+/// 与前端 `commandReceiptText` 的 denied 分支逐字一致。
+fn not_executed(reason: impl std::fmt::Display) -> String {
+    format!("[BLOCKED] 没执行：{reason}")
+}
 
 /// Truncate a UTF-8 string to at most `max` bytes without splitting a code
 /// point. Returns true when truncation happened.
@@ -554,7 +580,10 @@ pub async fn task_run_capture(
     no_network: Option<bool>,
     core_deny: Option<Vec<String>>,
 ) -> Result<TaskRunResult, String> {
-    let slot = command_slots().acquire_owned().await.map_err(|_| "command slots closed")?;
+    let slot = command_slots()
+        .acquire_owned()
+        .await
+        .map_err(|_| not_executed("命令槽位已关闭，应用正在退出"))?;
     // Run the blocking spawn + wait loop on the blocking pool, NOT the Tauri
     // event-loop thread. A sync command here blocks that thread for the command's
     // whole duration (up to the command timeout), freezing the whole IDE — the cause
@@ -647,7 +676,7 @@ fn read_capped_live<R: std::io::Read>(
     cap: usize,
     live: Option<&CaptureLive>,
     stream: &'static str,
-) -> Result<Option<String>, String> {
+) -> Result<(Option<String>, u64), String> {
     let mut spool = crate::output_spool::OutputSpool::new();
     let mut buf = [0u8; 8192];
     let mut carry: Vec<u8> = Vec::new();
@@ -677,9 +706,10 @@ fn read_capped_live<R: std::io::Read>(
             live.emit(stream, &String::from_utf8_lossy(&carry));
         }
     }
+    let total_bytes = spool.total_bytes();
     let (preview, path) = spool.finish()?;
     *out = preview;
-    Ok(path)
+    Ok((path, total_bytes))
 }
 
 #[allow(dead_code)]
@@ -721,19 +751,19 @@ fn task_run_capture_inner_with_opts(
         // "判断是路径、参数、依赖、端口还是权限错误"——正好把模型引向**命令本身**。
         // 于是它会改命令、换路径、反复重试，而真相是**整个工作区根目录没了**
         // （被改名、移动，或所在卷已卸载），所有 run_cmd 和文件读写都会因此失败。
-        return Err(format!(
+        return Err(not_executed(format!(
             "[WORKSPACE_GONE] 工作目录不存在：{cwd}\n\
              这是**当前工作区的根目录**，不是命令里写的路径——所以换命令、换路径都没用，\
              这个会话里后续所有 run_cmd 和文件操作都会同样失败。\
              多半是这个文件夹被改名、移动了，或所在的卷已卸载。\
              停下来告诉用户重新打开这个文件夹（或说清它被移到哪了），不要继续重试。"
-        ));
+        )));
     }
     if command.trim().is_empty() {
-        return Err("empty task command".into());
+        return Err(not_executed("命令为空。"));
     }
-    let dir = crate::terminal::validated_command_cwd(&cwd)?;
-    crate::shell_env::check_build_disk(&dir, &command)?;
+    let dir = crate::terminal::validated_command_cwd(&cwd).map_err(not_executed)?;
+    crate::shell_env::check_build_disk(&dir, &command).map_err(not_executed)?;
 
     #[cfg(windows)]
     let mut cmd = {
@@ -810,11 +840,11 @@ fn task_run_capture_inner_with_opts(
             None
         };
         if must_confine && plan.is_none() {
-            return Err(if sandbox_opts.no_network {
-                "当前环境无法启用网络隔离沙箱，Lockdown 模式下已拒绝执行该命令（fail-closed）".into()
+            return Err(not_executed(if sandbox_opts.no_network {
+                "当前环境无法启用网络隔离沙箱，Lockdown 模式下已拒绝执行该命令（fail-closed）"
             } else {
-                "当前环境无法启用核心区隔离沙箱，已拒绝执行该命令以防核心区内容外泄".into()
-            });
+                "当前环境无法启用核心区隔离沙箱，已拒绝执行该命令以防核心区内容外泄"
+            }));
         }
         let kind = plan.as_ref().map(|p| p.kind).unwrap_or("none");
         let mut c = match &plan {
@@ -865,7 +895,7 @@ fn task_run_capture_inner_with_opts(
 
     let mut child = cmd
         .spawn()
-        .map_err(|e| format!("failed to run task: {e}"))?;
+        .map_err(|e| not_executed(format!("命令未能启动：{e}")))?;
 
     // Drain stdout/stderr on threads (a full pipe buffer would otherwise deadlock
     // the child), capping each so a flood can't exhaust memory.
@@ -878,12 +908,12 @@ fn task_run_capture_inner_with_opts(
     std::thread::spawn(move || {
         let mut b = Vec::new();
         let result = read_capped_live(&mut out_pipe, &mut b, MAX_TASK_OUTPUT, live_o.as_ref(), "stdout");
-        let _ = tx_o.send(result.map(|path| (b, path)));
+        let _ = tx_o.send(result.map(|(path, bytes)| (b, path, bytes)));
     });
     std::thread::spawn(move || {
         let mut b = Vec::new();
         let result = read_capped_live(&mut err_pipe, &mut b, MAX_TASK_OUTPUT, live_e.as_ref(), "stderr");
-        let _ = tx_e.send(result.map(|path| (b, path)));
+        let _ = tx_e.send(result.map(|(path, bytes)| (b, path, bytes)));
     });
 
     // Wait with a timeout and kill a command that runs too long (a dev server, a
@@ -917,10 +947,10 @@ fn task_run_capture_inner_with_opts(
     };
 
     if !timed_out && !cancelled { terminate_task_tree(&mut child); }
-    let (mut out_bytes, out_path) = rx_o
+    let (mut out_bytes, out_path, out_total) = rx_o
         .recv_timeout(std::time::Duration::from_secs(2))
         .map_err(|_| "OUTPUT_READ: stdout drain timed out")??;
-    let (mut err_bytes, err_path) = rx_e
+    let (mut err_bytes, err_path, err_total) = rx_e
         .recv_timeout(std::time::Duration::from_secs(2))
         .map_err(|_| "OUTPUT_READ: stderr drain timed out")??;
     let mut spool_paths: Vec<String> = out_path.into_iter().chain(err_path).collect();
@@ -993,21 +1023,25 @@ fn task_run_capture_inner_with_opts(
     if let Some(tip) = shell_shadows_tool_advice(&command) {
         stderr.push_str(&format!("\n[{tip}]"));
     }
-    let combined = format!("{stdout}{stderr}");
+    let body = format!("{stdout}{stderr}");
+    // 回执正文统一三态前缀；分类仍用原始 body，前缀不参与「沙箱拒绝 / 沙箱坏了」判据。
+    let combined = command_receipt_text(code, cancelled, &body);
     // Distinguish a broken sandbox launcher (`sandbox_apply` failure) from a real policy denial.
     // Only claim a denial when the command failed under an active sandbox and was not broken.
     let sandbox_broken =
-        code != 0 && sandbox_kind != "none" && crate::sandbox::is_sandbox_broken(&combined);
+        code != 0 && sandbox_kind != "none" && crate::sandbox::is_sandbox_broken(&body);
     let sandbox_denied = !sandbox_broken
         && code != 0
         && sandbox_kind != "none"
-        && crate::sandbox::is_policy_denial(&combined);
+        && crate::sandbox::is_policy_denial(&body);
     Ok(TaskRunResult {
         spool_paths,
         code,
         stdout,
         stderr,
         combined,
+        stdout_bytes: out_total,
+        stderr_bytes: err_total,
         truncated,
         timed_out,
         cancelled,
@@ -1076,6 +1110,48 @@ mod tests {
         std::fs::remove_dir(path.parent().unwrap()).unwrap();
         std::fs::remove_dir_all(root).unwrap();
         }
+    }
+
+    /// 回执三态：成功 / 执行后失败 / 没执行。措辞与发布前端
+    /// `ol_model_dialog.js::commandReceiptText` 逐字一致（JS 侧有同字面量守卫）。
+    #[test]
+    fn command_receipt_text_speaks_exactly_three_states() {
+        assert_eq!(super::command_receipt_text(0, false, "ok"), "[exit 0]\nok");
+        assert_eq!(super::command_receipt_text(3, false, "boom"), "[ERROR] [exit 3]\nboom");
+        assert_eq!(super::command_receipt_text(0, false, ""), "[exit 0]");
+        assert_eq!(super::command_receipt_text(-1, false, ""), "[ERROR] [exit -1]");
+        // 用户取消只回结构化事实，不写「失败」或「没执行」的措辞。
+        assert_eq!(super::command_receipt_text(-1, true, "partial"), "partial");
+    }
+
+    /// 真实链路：跑过的命令带 `[exit N]` / `[ERROR] [exit N]`；根本没启动的命令
+    /// （空命令、工作区根目录没了）必须是 `[BLOCKED] 没执行：`，不能伪装成执行后失败。
+    #[cfg(unix)]
+    #[test]
+    fn captured_and_unstarted_commands_carry_the_canonical_prefix() {
+        let root = temp_root("p03-receipt");
+        let cwd = root.to_string_lossy().into_owned();
+        let ok = super::task_run_capture_inner(cwd.clone(), "printf hello".into(), Some(10), false, None, None).unwrap();
+        assert_eq!(ok.code, 0);
+        assert_eq!(ok.combined, "[exit 0]\nhello");
+        assert_eq!(ok.stdout_bytes, 5, "stdout 字节数是原始捕获字节，不是字符数");
+        assert_eq!(ok.stderr_bytes, 0);
+
+        let bad = super::task_run_capture_inner(cwd.clone(), "printf boom; exit 7".into(), Some(10), false, None, None).unwrap();
+        assert_eq!(bad.code, 7);
+        assert_eq!(bad.combined, "[ERROR] [exit 7]\nboom");
+
+        let empty = super::task_run_capture_inner(cwd.clone(), "   ".into(), Some(10), false, None, None).unwrap_err();
+        assert!(empty.starts_with("[BLOCKED] 没执行："), "{empty}");
+
+        let missing = std::env::temp_dir().join(format!(
+            "ol-p03-gone-{}",
+            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        let gone = super::task_run_capture_inner(missing.to_string_lossy().into_owned(), "echo x".into(), Some(10), false, None, None).unwrap_err();
+        assert!(gone.starts_with("[BLOCKED] 没执行："), "{gone}");
+        assert!(gone.contains("[WORKSPACE_GONE] 工作目录不存在"), "{gone}");
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     /// 用户实拍的原话：「该用什么就用什么，而不是有能用的工具就一直走终端」。
