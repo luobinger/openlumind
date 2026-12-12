@@ -84,6 +84,15 @@ class ContextTests(unittest.TestCase):
         self.assertIn("[OpenLumind productDocs]", assembled("OpenLumind 你现在是什么版本？",
                          {"x-ide-feature-flags": '{"productDocs":true,"private-token":"fixture-secret"}'}))
 
+    def test_product_switch_host_false_overrides_local_setting_on(self):
+        # 宿主明确说 false 时，本地 settings.json 残留的 true 不能把它翻回来；
+        # 反过来只有显式布尔才覆盖，缺字段仍回落到本地设置。
+        self.write("settings.json", {"productDocs": True})
+        self.assertNotIn("[OpenLumind productDocs]", assembled("OpenLumind 你现在是什么版本？",
+                         {"x-ide-feature-flags": '{"productDocs":false}'}))
+        self.assertIn("[OpenLumind productDocs]", assembled("OpenLumind 你现在是什么版本？",
+                         {"x-ide-feature-flags": '{"private-token":"fixture-secret"}', "x-ide-context-events": "host-v1"}))
+
     def test_short_confirmations_never_read_memory(self):
         self.write("memory/fixture.md", "好的 继续 收到 OK 这段不该召回")
         for request in ("好的", "继续！", "OK", "收到", "谢谢"):

@@ -685,6 +685,8 @@ _advisor_tasks = {}
 async def _consult_advisor(body, headers):
     import hashlib
     import time
+    if body.get("wallAutoAdvisor") is False:
+        return ""
     history = body.get("messages") or []
     users = [str(message.get("content")) for message in history if message.get("role") == "user"]
     key = hashlib.sha256(json.dumps([headers.get("x-ide-session-id"), users], ensure_ascii=False).encode()).hexdigest()
@@ -726,6 +728,8 @@ async def advisor(request: Request):
     body = await _read_json_object(request)
     if request.headers.get("x-ide-mode") == "subagent":
         raise HTTPException(403, "子智能体不可递归调用顾问")
+    if body.get("wallAutoAdvisor") is False:
+        return {"advice": ""}
     return {"advice": await _consult_advisor(body, request.headers)}
 
 

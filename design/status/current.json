@@ -48,6 +48,28 @@
     "custom_models_config": "custom-models.json sha256 f5ad1c8285132af80afff2bc514da40f5762cf046c5d6fa1f575014aafa45f65; 3 items; active present; mtime 2026-12-11 21:48:48（早于本次 22:12 安装），安装未改写",
     "install_verify": "install_app.sh build/install/verify exit 0; bundle ai.openlumind; authority Lumind Local Signing; resources 1567 files / 93 skills / 88 tools / 2046 chunks / resource_version 1a3eba26e58859923a76787295d352006b859e5f35e814978973f44e34056ea8"
   },
+  "track3_agent_p0": {
+    "verified_at": "2026-12-12",
+    "status": "worktree-only local commit; not merged; not installed",
+    "branch": "kettu/track-3-agent-p0-a01a03a04-a05a06",
+    "baseline_audit": {
+      "A01": "已有：宿主按 turn generation 持有快照，stop/new instruction 使未派发工具作废；基线审批键按 root+session+归一化命令/目标生成。补齐：回执 operationId+参数摘要，插话作废回归。",
+      "A03": "已有：runWithHealing 假成功/回退、agent_health.inspect_result/wall_state、顾问 6 次上限。补齐：取消与零测试/测试未启动分开、长日志首错、页面业务断言、回退前版本备份、/api/agent/advisor 遵守 wallAutoAdvisor、前端 6 次上限与无新证据不增额。",
+      "A04": "已有：_argIssue→invalid_arguments、user_denied attempted=false、Kxt/ZT 把 search_tools 结果并入同轮工具表、notebook_edit 的 Lzt 单元格编辑、PermissionDenied 钩子反馈附回原工具结果。补齐：统一 executed/denied/invalid_arguments/failed/cancelled 回执与真实链路测试。",
+      "A05": "已有：productDocs 开关与 safe_label 脱敏、productDocs:false 守卫。补齐：宿主显式 false 覆盖本地 true 的测试、正式前端 productBlock 关闭不发请求的测试。六个独立提示词消费点：edit_rewrite/edit_transform/research_prompt/design_research_prompt 经 A1 读取；compact/next_action 未被正式前端消费（客户端使用内置压缩/预测提示词）。"
+    },
+    "files": [
+      "product/release/frontend/ol_model_dialog.js",
+      "product/local_brain_gateway/agent_health.py",
+      "product/local_brain_gateway/gateway.py",
+      "product/recon/wave2/test_agent_ecosystem.py",
+      "product/recon/wave3_context/test_context.py",
+      "product/app/test/wave3-agent-receipts.test.mjs"
+    ],
+    "tests": "npm 4051 pass / 0 fail / 2 skip（4053）；wave3-agent-receipts 11/11；wave3-context-host 28/29 + 1 skip；prepare_dist apply/check exit 0；offline 116 files / 751/751 ALL GREEN（已含 Track 1 code-map 修复 2a71f06）",
+    "mutation_evidence": "receipt-cancel、advisor-cap、search-sync 三个变异分别让对应用例转红，还原后全绿",
+    "boundaries": ["未运行 install_app.sh install", "未 git push", "未修改 Rust 与 Track 1/2 独占文件", "未触碰 ~/.openlumind 或 ~/.lumind"]
+  },
   "wave3_reinstall": {
     "verified_at": "2026-12-11",
     "installed_sha256": "2b4e59e4740e46d8386bcc279ca8a2cd6ae68969fa3279086dbbbb2d2a829f0f",
