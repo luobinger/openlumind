@@ -15,6 +15,7 @@
 #   5. bootstrap           — copy release/frontend/ol_*.js into assets/ & inject into index.html
 #   6. theme overrides     — copy ol-theme.css into assets/ and link it from index.html
 #   7. accent sweep        — replace hardcoded #1a73e8 with theme accent in dist css + js
+#   8. machine probe       — route the machine tool's basic actions to machine_probe_command
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -133,6 +134,12 @@ if [ "$MODE" = "apply" ]; then
   OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_context_wave3.py"
   say "wave3 browser scope (frozen browser executor)"
   OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_browser_wave3.py"
+
+  # machine 工具的基础动作必须落到 Rust 的只读执行层 machine_probe_command；
+  # 0.14.32 原包调的是未注册的 machine_status。补丁只改 machine handler，
+  # 高级/逆向动作与 app/system 桌面路径保持原样。
+  say "machine probe routing (machine -> machine_probe_command)"
+  OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_machine_probe.py"
 
   # 5) 强调色与正文排版的覆盖表 + 从纯净上游 index.html 幂等注入全部运行时脚本与样式。
   #    ol_*.js 必须严格排在 <script type="module" ...> 之前，ol-theme.css 排在 </head> 之前，
@@ -276,6 +283,10 @@ cmp -s "$PATCHES/ol_context_wave3.js" "$DIST/assets/ol_context_wave3.js" || die 
 node --input-type=module --check < "$DIST/assets/ol_context_wave3.js" || die "context host module has a syntax error"
 OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_context_wave3.py" --check
 OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_browser_wave3.py" --check
+# machine 工具八动作的 IPC 路由：基础动作必须只 invoke machine_probe_command，
+# 未打补丁的基线在 Node 桩里会立刻红（machine_status 未注册）。
+OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_machine_probe.py" --check
+OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/test_machine_probe.py"
 cmp -s "$ROOT/product/app/src/agent/test-flow-image.js" "$DIST/assets/test-flow-image.js" || die "dist test-flow-image.js differs from source"
 cmp -s "$ROOT/product/app/src/agent/test-flow.js" "$DIST/assets/test-flow.js" || die "dist test-flow.js differs from source"
 cmp -s "$PATCHES/ol_test_flow.js" "$DIST/assets/ol_test_flow.js" || die "dist ol_test_flow.js differs from release source"
