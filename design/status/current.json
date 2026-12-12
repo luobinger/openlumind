@@ -302,5 +302,47 @@
     "added_2026_12_12": 23,
     "branch": "feat/skills-delivery-bundle",
     "note": "23 个交付类技能已并入源码 bundled_skills 并通过目录扫描、网关单测与 npm test；已装包未重装，仍为 93 技能"
+  },
+  "mcp_services": {
+    "total": 6,
+    "bundled_added_2026_12_12": [
+      "context7",
+      "deepwiki",
+      "exa",
+      "grep",
+      "captae"
+    ],
+    "config": "~/.openlumind/mcp.json",
+    "backup": "mcp.json.bak-20261212-224931"
+  },
+  "office_templates": {
+    "path": "product/reference/office-templates",
+    "local_count": 36,
+    "local_mb": 580,
+    "tool": "fill.py",
+    "server_library": "~6400 PPT / ~5800 Excel / ~600 Word",
+    "enumerable": false,
+    "note": "七牛 S3 私有桶 + 检索接口无分页 + 无可用 API key，只能按主题检索增量补"
+  },
+  "tool_catalog": {
+    "full_144_local": true,
+    "active_92_local": true,
+    "legacy_switch": "OPENLUMIND_TOOL_CATALOG=legacy144",
+    "missing_impl": [
+      "generate_image",
+      "generate_3d",
+      "generate_sound",
+      "generate_music",
+      "generate_voice",
+      "generate_motion",
+      "generate_texture",
+      "auto_rig",
+      "capture_* raw",
+      "office_read/office_write/office_edit",
+      "figma",
+      "deploy_site",
+      "remember",
+      "recall_conversation"
+    ]
   }
 }
