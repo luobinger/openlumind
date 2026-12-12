@@ -166,6 +166,329 @@ pub struct ConversationSearchResult {
     pub missing: usize,
 }
 
+/// 清单里的一步。`version` 是乐观锁：模型拿旧版本写入会被拒绝；`userOverride`
+/// 一旦为真，后续模型写入一律不生效，只有用户自己的写入能改。
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ChecklistStep {
+    pub session_id: String,
+    pub step_id: String,
+    pub status: String,
+    pub version: i64,
+    pub user_override: bool,
+    pub last_operation_id: Option<String>,
+    pub operation_state: String,
+    /// 恢复时必须先核对的操作：已派发但结果未知。禁止直接重放。
+    pub needs_verification: bool,
+    /// 恢复后可以直接放回待办（未派发或结果已确认）。
+    pub safe_to_retry: bool,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChecklistWrite {
+    pub applied: bool,
+    /// `user_override` / `stale_version` / `missing_step` / `operation_mismatch`。
+    pub reason: Option<String>,
+    pub step: ChecklistStep,
+}
+
+fn validate_checklist_step_id(step_id: &str) -> Result<&str, String> {
+    let id = step_id.trim();
+    if id.is_empty() || id.len() > 200 || id.chars().any(|ch| ch.is_control()) {
+        return Err("checklist step id is invalid".to_string());
+    }
+    Ok(id)
+}
+
+fn validate_checklist_status(status: &str) -> Result<String, String> {
+    let status = status.trim().to_ascii_lowercase();
+    if status.is_empty()
+        || status.len() > 40
+        || !status
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-' | '.'))
+    {
+        return Err("checklist status is invalid".to_string());
+    }
+    Ok(status)
+}
+
+fn validate_operation_state(state: &str) -> Result<String, String> {
+    let state = state.trim().to_ascii_lowercase();
+    match state.as_str() {
+        "none" | "dispatched" | "confirmed" | "failed" | "unknown" => Ok(state),
+        _ => Err("checklist operation state is invalid".to_string()),
+    }
+}
+
+fn checklist_step_from_row(row: &sqlx::sqlite::SqliteRow) -> ChecklistStep {
+    let status: String = row.get("status");
+    let operation_state: String = row.get("operation_state");
+    let normalized = status.to_ascii_lowercase();
+    let active = matches!(normalized.as_str(), "active" | "in_progress" | "running" | "pending");
+    // `dispatched` = 还没收到回执；`unknown` = 收到了回执但结果仍无法确认。两者都不能
+    // 当成可安全重放的待办，必须先核对再决定。
+    let needs_verification = active && matches!(operation_state.as_str(), "dispatched" | "unknown");
+    let terminal = matches!(
+        normalized.as_str(),
+        "done" | "completed" | "cancelled" | "canceled" | "failed"
+    );
+    ChecklistStep {
+        session_id: row.get("session_id"),
+        step_id: row.get("step_id"),
+        status,
+        version: row.get("version"),
+        user_override: row.get::<i64, _>("user_override") != 0,
+        last_operation_id: row.get("last_operation_id"),
+        operation_state,
+        needs_verification,
+        safe_to_retry: !needs_verification && !terminal,
+        updated_at: row.get("updated_at"),
+    }
+}
+
+async fn checklist_read(pool: &SqlitePool, id: &str) -> Result<Vec<ChecklistStep>, String> {
+    let rows = sqlx::query(
+        "SELECT session_id, step_id, status, version, user_override, last_operation_id, operation_state, updated_at FROM conversation_checklist_steps WHERE session_id = ? ORDER BY updated_at ASC, step_id ASC",
+    )
+    .bind(id)
+    .fetch_all(pool)
+    .await
+    .map_err(|error| format!("conversation checklist load failed: {error}"))?;
+    Ok(rows.iter().map(checklist_step_from_row).collect())
+}
+
+async fn checklist_fetch(pool: &SqlitePool, id: &str, step_id: &str) -> Result<Option<ChecklistStep>, String> {
+    let row = sqlx::query(
+        "SELECT session_id, step_id, status, version, user_override, last_operation_id, operation_state, updated_at FROM conversation_checklist_steps WHERE session_id = ? AND step_id = ?",
+    )
+    .bind(id)
+    .bind(step_id)
+    .fetch_optional(pool)
+    .await
+    .map_err(|error| format!("conversation checklist load failed: {error}"))?;
+    Ok(row.as_ref().map(checklist_step_from_row))
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn checklist_write(
+    pool: &SqlitePool,
+    id: &str,
+    step_id: &str,
+    status: String,
+    base_version: i64,
+    user_override: bool,
+    last_operation_id: Option<String>,
+    operation_state: Option<String>,
+) -> Result<ChecklistWrite, String> {
+    let now = now_millis();
+    if let Some(current) = checklist_fetch(pool, id, step_id).await? {
+        // 用户的手动勾选优先于模型：模型拿任何版本都不能覆盖 userOverride 行。
+        if current.user_override && !user_override {
+            return Ok(ChecklistWrite {
+                applied: false,
+                reason: Some("user_override".to_string()),
+                step: current,
+            });
+        }
+        // 模型拿旧版本写入：拒绝并返回当前行，调用方可以刷新后重试。用户自己的写入
+        // 是权威操作，不因为界面上的版本号暂时落后就被挡住。
+        if !user_override && base_version < current.version {
+            return Ok(ChecklistWrite {
+                applied: false,
+                reason: Some("stale_version".to_string()),
+                step: current,
+            });
+        }
+        let version = current.version + 1;
+        let operation_changed = last_operation_id
+            .as_deref()
+            .map(|operation| Some(operation) != current.last_operation_id.as_deref())
+            .unwrap_or(false);
+        let state = match operation_state {
+            Some(state) => state,
+            // 用户亲手标记完成时，把状态视为已确认；模型写入仍保留 dispatched，
+            // 恢复时必须先核对，不能盲重放。
+            None if user_override => "confirmed".to_string(),
+            None if operation_changed => "dispatched".to_string(),
+            None => current.operation_state.clone(),
+        };
+        let last_operation = if operation_changed {
+            last_operation_id
+        } else {
+            current.last_operation_id.clone()
+        };
+        sqlx::query(
+            "UPDATE conversation_checklist_steps SET status = ?, version = ?, user_override = ?, last_operation_id = ?, operation_state = ?, updated_at = ? WHERE session_id = ? AND step_id = ?",
+        )
+        .bind(&status)
+        .bind(version)
+        .bind(if user_override || current.user_override { 1 } else { 0 })
+        .bind(&last_operation)
+        .bind(&state)
+        .bind(now)
+        .bind(id)
+        .bind(step_id)
+        .execute(pool)
+        .await
+        .map_err(|error| format!("conversation checklist write failed: {error}"))?;
+        let step = checklist_fetch(pool, id, step_id)
+            .await?
+            .ok_or_else(|| "conversation checklist step disappeared".to_string())?;
+        return Ok(ChecklistWrite { applied: true, reason: None, step });
+    }
+    if base_version > 0 {
+        // 调用方以为这一步已存在（通常是被别的窗口删了）；不要用旧快照把它复活。
+        return Err("conversation checklist step does not exist".to_string());
+    }
+    let operation_changed = last_operation_id.is_some();
+    let state = operation_state.unwrap_or_else(|| {
+        if user_override {
+            "confirmed".to_string()
+        } else if operation_changed {
+            "dispatched".to_string()
+        } else {
+            "none".to_string()
+        }
+    });
+    sqlx::query(
+        "INSERT INTO conversation_checklist_steps (session_id, step_id, status, version, user_override, last_operation_id, operation_state, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(id)
+    .bind(step_id)
+    .bind(&status)
+    .bind(1_i64)
+    .bind(if user_override { 1 } else { 0 })
+    .bind(&last_operation_id)
+    .bind(&state)
+    .bind(now)
+    .execute(pool)
+    .await
+    .map_err(|error| format!("conversation checklist write failed: {error}"))?;
+    let step = checklist_fetch(pool, id, step_id)
+        .await?
+        .ok_or_else(|| "conversation checklist step disappeared".to_string())?;
+    Ok(ChecklistWrite { applied: true, reason: None, step })
+}
+
+async fn checklist_confirm(
+    pool: &SqlitePool,
+    id: &str,
+    step_id: &str,
+    operation_id: &str,
+    outcome: &str,
+    status: Option<String>,
+) -> Result<ChecklistWrite, String> {
+    let Some(current) = checklist_fetch(pool, id, step_id).await? else {
+        return Err("conversation checklist step does not exist".to_string());
+    };
+    if current.last_operation_id.as_deref() != Some(operation_id) {
+        return Ok(ChecklistWrite {
+            applied: false,
+            reason: Some("operation_mismatch".to_string()),
+            step: current,
+        });
+    }
+    let version = current.version + 1;
+    let status = status.unwrap_or(current.status.clone());
+    sqlx::query(
+        "UPDATE conversation_checklist_steps SET status = ?, version = ?, operation_state = ?, updated_at = ? WHERE session_id = ? AND step_id = ?",
+    )
+    .bind(&status)
+    .bind(version)
+    .bind(outcome)
+    .bind(now_millis())
+    .bind(id)
+    .bind(step_id)
+    .execute(pool)
+    .await
+    .map_err(|error| format!("conversation checklist confirm failed: {error}"))?;
+    let step = checklist_fetch(pool, id, step_id)
+        .await?
+        .ok_or_else(|| "conversation checklist step disappeared".to_string())?;
+    Ok(ChecklistWrite { applied: true, reason: None, step })
+}
+
+/// 读取会话清单。已经派发但结果未知的步骤带 `needsVerification`，重开后调用方
+/// 必须先核对文件/进程/命令状态，不能直接重放。
+#[tauri::command]
+pub async fn conversation_checklist_read(
+    app: AppHandle,
+    session_id: String,
+) -> Result<Vec<ChecklistStep>, String> {
+    let pool = pool(&app).await?;
+    checklist_read(&pool, validate_session_id(&session_id)?).await
+}
+
+/// 写入一步的状态。`version` 是调用方看到的版本（新步骤传 0）；用户写入传
+/// `user_override: true`，此后模型写入一律返回 `applied: false, reason: user_override`。
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn conversation_checklist_write(
+    app: AppHandle,
+    session_id: String,
+    step_id: String,
+    status: String,
+    version: Option<i64>,
+    user_override: Option<bool>,
+    last_operation_id: Option<String>,
+    operation_state: Option<String>,
+) -> Result<ChecklistWrite, String> {
+    let pool = pool(&app).await?;
+    let id = validate_session_id(&session_id)?;
+    let step_id = validate_checklist_step_id(&step_id)?;
+    let status = validate_checklist_status(&status)?;
+    let operation_state = operation_state.map(|state| validate_operation_state(&state)).transpose()?;
+    let last_operation_id = last_operation_id
+        .map(|operation| {
+            let operation = operation.trim();
+            if operation.is_empty() || operation.len() > 200 {
+                return Err("checklist operation id is invalid".to_string());
+            }
+            Ok(operation.to_string())
+        })
+        .transpose()?;
+    checklist_write(
+        &pool,
+        id,
+        step_id,
+        status,
+        version.unwrap_or(0).max(0),
+        user_override.unwrap_or(false),
+        last_operation_id,
+        operation_state,
+    )
+    .await
+}
+
+/// 核对一次已派发的操作的真实结果：只有 operationId 对得上才落盘，避免迟到的
+/// 旧回执改掉当前步骤。`outcome` 只接受 confirmed / failed / unknown。
+#[tauri::command]
+pub async fn conversation_checklist_confirm(
+    app: AppHandle,
+    session_id: String,
+    step_id: String,
+    operation_id: String,
+    outcome: String,
+    status: Option<String>,
+) -> Result<ChecklistWrite, String> {
+    let pool = pool(&app).await?;
+    let id = validate_session_id(&session_id)?;
+    let step_id = validate_checklist_step_id(&step_id)?;
+    let operation_id = operation_id.trim();
+    if operation_id.is_empty() || operation_id.len() > 200 {
+        return Err("checklist operation id is invalid".to_string());
+    }
+    let outcome = validate_operation_state(&outcome)?;
+    if outcome == "none" || outcome == "dispatched" {
+        return Err("checklist confirm outcome must be confirmed, failed or unknown".to_string());
+    }
+    let status = status.map(|status| validate_checklist_status(&status)).transpose()?;
+    checklist_confirm(&pool, id, step_id, operation_id, &outcome, status).await
+}
+
 fn now_millis() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -385,6 +708,12 @@ async fn setup_schema(pool: &SqlitePool) -> Result<(), String> {
         "CREATE TABLE IF NOT EXISTS conversation_transcript_content_chunks (session_id TEXT NOT NULL, sequence INTEGER NOT NULL, chunk_no INTEGER NOT NULL, content TEXT NOT NULL, checksum TEXT NOT NULL, byte_len INTEGER NOT NULL, PRIMARY KEY (session_id, sequence, chunk_no), FOREIGN KEY(session_id, sequence) REFERENCES conversation_transcript_events(session_id, sequence) ON DELETE CASCADE)",
         "CREATE INDEX IF NOT EXISTS conversation_transcript_events_segment_idx ON conversation_transcript_events(session_id, segment_no, sequence)",
         "CREATE TABLE IF NOT EXISTS conversation_rendered (session_id TEXT NOT NULL, first_sequence INTEGER NOT NULL CHECK(first_sequence >= 0), last_sequence INTEGER NOT NULL CHECK(last_sequence >= first_sequence), payload TEXT NOT NULL, checksum TEXT NOT NULL, byte_len INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY(session_id, first_sequence), FOREIGN KEY(session_id) REFERENCES conversation_sessions(session_id) ON DELETE CASCADE)",
+        // 任务清单的持久化事实：用户勾选（user_override）优先于模型写入；已经派发但结果
+        // 未知的操作（operation_state = dispatched）恢复时进入 needsVerification，而不是
+        // 当成待办盲重放。不挂 conversation_sessions 外键：清单可能在首条转录落库前写入，
+        // 删除会话时由 delete_session 显式清理。
+        "CREATE TABLE IF NOT EXISTS conversation_checklist_steps (session_id TEXT NOT NULL, step_id TEXT NOT NULL, status TEXT NOT NULL, version INTEGER NOT NULL, user_override INTEGER NOT NULL DEFAULT 0, last_operation_id TEXT, operation_state TEXT NOT NULL DEFAULT 'none', updated_at INTEGER NOT NULL, PRIMARY KEY(session_id, step_id))",
+        "CREATE INDEX IF NOT EXISTS conversation_checklist_steps_session_idx ON conversation_checklist_steps(session_id, updated_at)",
     ] {
         sqlx::query(statement)
             .execute(pool)
@@ -2473,6 +2802,12 @@ async fn delete_session(
     .execute(&mut *tx)
     .await
     .map_err(|error| format!("conversation delete tombstone write failed: {error}"))?;
+    // 清单表没有外键（它可能先于首条转录写入），删除会话时显式级联。
+    sqlx::query("DELETE FROM conversation_checklist_steps WHERE session_id = ?")
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|error| format!("conversation checklist delete failed: {error}"))?;
     let removed = sqlx::query("DELETE FROM conversation_sessions WHERE session_id = ?")
         .bind(id)
         .execute(&mut *tx)
@@ -4044,6 +4379,173 @@ mod tests {
         for raw in [&sess_raw, &evt_raw, &chunk_raw] {
             assert!(raw.starts_with("lc1:"), "stored field must be lc1-encrypted, got {}", &raw[..raw.len().min(32)]);
             assert!(!raw.contains(secret_marker), "plaintext leaked into stored DB column");
+        }
+    }
+
+    fn checklist_test_dir() -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("openlumind-checklist-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// 用户勾选优先于模型；旧版本写入被拒绝；文件库重开后清单仍在。
+    #[tokio::test]
+    async fn checklist_user_override_beats_model_writes_and_survives_reopen() {
+        let dir = checklist_test_dir();
+        let url = format!("sqlite://{}?mode=rwc", dir.join("conversations.sqlite3").display());
+        let pool = SqlitePoolOptions::new().max_connections(1).connect(&url).await.unwrap();
+        setup_schema(&pool).await.unwrap();
+
+        let created = checklist_write(&pool, "s1", "step-1", "pending".into(), 0, false, None, None)
+            .await
+            .unwrap();
+        assert!(created.applied);
+        assert_eq!(created.step.version, 1);
+        assert!(!created.step.user_override);
+        assert!(created.step.safe_to_retry);
+
+        // 模型派发写入：operationId 变化 → dispatched，恢复时要求先核对。
+        let dispatched = checklist_write(
+            &pool, "s1", "step-1", "active".into(), created.step.version, false, Some("op-1".into()), None,
+        )
+        .await
+        .unwrap();
+        assert!(dispatched.applied);
+        assert_eq!(dispatched.step.operation_state, "dispatched");
+        assert!(dispatched.step.needs_verification);
+        assert!(!dispatched.step.safe_to_retry);
+
+        // 用户手动改状态：userOverride 落盘，未显式给状态时视为已确认。
+        let user = checklist_write(
+            &pool, "s1", "step-1", "done".into(), dispatched.step.version, true, None, None,
+        )
+        .await
+        .unwrap();
+        assert!(user.applied);
+        assert!(user.step.user_override);
+        assert_eq!(user.step.operation_state, "confirmed");
+
+        // 模型拿任何版本都不能覆盖 userOverride 行。
+        let model = checklist_write(
+            &pool, "s1", "step-1", "active".into(), user.step.version, false, Some("op-2".into()), None,
+        )
+        .await
+        .unwrap();
+        assert!(!model.applied);
+        assert_eq!(model.reason.as_deref(), Some("user_override"));
+        assert_eq!(model.step.status, "done");
+
+        // 用户自己的写入即使带着界面上的旧版本号也必须生效（用户是权威操作）。
+        let user_stale = checklist_write(
+            &pool, "s1", "step-1", "active".into(), 0, true, None, None,
+        )
+        .await
+        .unwrap();
+        assert!(user_stale.applied, "用户写入不能被旧版本挡住");
+        assert_eq!(user_stale.step.status, "active");
+        assert!(user_stale.step.user_override);
+        // 复原成 done，后面的断言按用户最终状态检查。
+        let user_done = checklist_write(
+            &pool, "s1", "step-1", "done".into(), user_stale.step.version, true, None, None,
+        )
+        .await
+        .unwrap();
+        assert!(user_done.applied);
+
+        // 非 userOverride 行的旧版本写入被拒绝（CAS）。
+        checklist_write(&pool, "s1", "step-2", "pending".into(), 0, false, None, None).await.unwrap();
+        let bumped = checklist_write(&pool, "s1", "step-2", "active".into(), 1, false, None, None).await.unwrap();
+        assert!(bumped.applied);
+        let stale = checklist_write(&pool, "s1", "step-2", "done".into(), 1, false, None, None).await.unwrap();
+        assert!(!stale.applied);
+        assert_eq!(stale.reason.as_deref(), Some("stale_version"));
+
+        pool.close().await;
+        let pool = SqlitePoolOptions::new().max_connections(1).connect(&url).await.unwrap();
+        setup_schema(&pool).await.unwrap();
+        let steps = checklist_read(&pool, "s1").await.unwrap();
+        assert_eq!(steps.len(), 2, "重开后清单必须还在");
+        let step = steps.iter().find(|step| step.step_id == "step-1").unwrap();
+        assert_eq!(step.status, "done");
+        assert!(step.user_override);
+        assert!(!step.needs_verification);
+        let other = steps.iter().find(|step| step.step_id == "step-2").unwrap();
+        assert_eq!(other.status, "active");
+        assert_eq!(other.version, 2);
+        pool.close().await;
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 已派发但结果未知的步骤恢复时不能当成功，也不能直接重放；迟到的旧回执
+    /// 不能改当前步骤。
+    #[tokio::test]
+    async fn checklist_recovers_unknown_operations_for_verification_not_replay() {
+        let pool = test_pool().await;
+        checklist_write(&pool, "s2", "build", "active".into(), 0, false, Some("op-live".into()), None)
+            .await
+            .unwrap();
+        let recovered = checklist_read(&pool, "s2").await.unwrap();
+        assert_eq!(recovered.len(), 1);
+        assert!(recovered[0].needs_verification);
+        assert!(!recovered[0].safe_to_retry);
+        assert_eq!(recovered[0].last_operation_id.as_deref(), Some("op-live"));
+
+        let late = checklist_confirm(&pool, "s2", "build", "op-old", "confirmed", Some("done".into()))
+            .await
+            .unwrap();
+        assert!(!late.applied);
+        assert_eq!(late.reason.as_deref(), Some("operation_mismatch"));
+        assert!(late.step.needs_verification, "旧回执不能清掉未核对状态");
+
+        let confirmed = checklist_confirm(&pool, "s2", "build", "op-live", "confirmed", Some("done".into()))
+            .await
+            .unwrap();
+        assert!(confirmed.applied);
+        assert_eq!(confirmed.step.operation_state, "confirmed");
+        assert!(!confirmed.step.needs_verification);
+        assert!(!confirmed.step.safe_to_retry);
+
+        // 回执到达但结果仍是 unknown：依旧必须核对，不能放回可重放待办。
+        checklist_write(&pool, "s2", "deploy", "active".into(), 0, false, Some("op-deploy".into()), None)
+            .await
+            .unwrap();
+        let unknown = checklist_confirm(&pool, "s2", "deploy", "op-deploy", "unknown", None)
+            .await
+            .unwrap();
+        assert!(unknown.applied);
+        assert_eq!(unknown.step.operation_state, "unknown");
+        assert!(unknown.step.needs_verification);
+        assert!(!unknown.step.safe_to_retry);
+    }
+
+    #[tokio::test]
+    async fn deleting_a_session_removes_its_checklist_rows() {
+        let pool = test_pool().await;
+        let mut tx = pool.begin().await.unwrap();
+        upsert_session_tx(&mut tx, &json!({"id": "victim", "memory": {}}), false, 1).await.unwrap();
+        tx.commit().await.unwrap();
+        checklist_write(&pool, "victim", "step", "pending".into(), 0, false, None, None).await.unwrap();
+        assert_eq!(checklist_read(&pool, "victim").await.unwrap().len(), 1);
+        delete_session(&pool, "victim").await.unwrap();
+        assert!(checklist_read(&pool, "victim").await.unwrap().is_empty());
+    }
+
+    #[test]
+    fn checklist_commands_are_registered_in_the_app_handler() {
+        let source = include_str!("lib.rs");
+        let comments = regex::Regex::new(r"(?s)/\*.*?\*/|//[^\n]*").unwrap();
+        let code = comments.replace_all(source, "");
+        let handler = code.split(".invoke_handler(tauri::generate_handler![").nth(1).unwrap()
+            .split("])").next().unwrap();
+        for command in [
+            "conversation_checklist_read",
+            "conversation_checklist_write",
+            "conversation_checklist_confirm",
+        ] {
+            assert!(
+                handler.contains(&format!("conversation_store::{command},")),
+                "missing command: {command}"
+            );
         }
     }
 }

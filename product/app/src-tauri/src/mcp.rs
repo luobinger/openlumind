@@ -5,8 +5,9 @@
 //! embedded newlines). A bounded stderr tail is retained for actionable failures.
 //! Requests have timeouts, so a slow or misbehaving server returns an error.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::io::{self, BufRead, BufReader, Write};
+use std::path::Path;
 use std::process::{Child, ChildStdin, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver};
@@ -3726,14 +3727,576 @@ pub fn auto_memory_dir(project: String) -> Result<String, String> {
         .to_string())
 }
 
-/// 合并导入的旧模型记录到项目自动记忆目录（幂等空操作，绝不读取 `~/.mrdayone`）。
+// ── 旧模型记录迁移（只读扫描 → 脱敏预览 → 幂等导入 → 按批撤销）────────────────
+//
+// 红线：**绝不读取 `~/.mrdayone`**。来源路径必须由用户显式给出；扫描只读，不修改
+// 来源里的任何文件；导入内容先脱敏再落盘，凭据值不出现在预览、存档或编入模型的文本里。
+const MODEL_RECORDS_MAX_FILES: usize = 200;
+const MODEL_RECORDS_MAX_FILE_BYTES: u64 = 1024 * 1024;
+const MODEL_RECORDS_MAX_TOTAL_BYTES: u64 = 8 * 1024 * 1024;
+const MODEL_RECORDS_MAX_ITEMS: usize = 500;
+const MODEL_RECORDS_PREVIEW_CHARS: usize = 240;
+
+static MODEL_RECORD_KEY_VALUE: LazyLock<regex::Regex> = LazyLock::new(|| {
+    regex::Regex::new(
+        // 键后面允许再跟一个引号：文本里夹带的 JSON / JS 片段是 `"api_key": "..."`，
+        // 只认裸键会把这类值原样漏进预览与存档。
+        r#"(?i)\b(api[_-]?key|access[_-]?key|secret|token|password|passwd|authorization|credential|private[_-]?key)\b['"]?\s*[:=]\s*("[^"]*"|'[^']*'|[^\s,;]+)"#,
+    )
+    .unwrap()
+});
+static MODEL_RECORD_BEARER: LazyLock<regex::Regex> = LazyLock::new(|| {
+    regex::Regex::new(r"(?i)\bbearer\s+[A-Za-z0-9._~+/\-=]{10,}").unwrap()
+});
+static MODEL_RECORD_SK: LazyLock<regex::Regex> =
+    LazyLock::new(|| regex::Regex::new(r"\bsk-[A-Za-z0-9_\-]{16,}").unwrap());
+static MODEL_RECORD_GITHUB: LazyLock<regex::Regex> = LazyLock::new(|| {
+    regex::Regex::new(r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b").unwrap()
+});
+static MODEL_RECORD_XOX: LazyLock<regex::Regex> =
+    LazyLock::new(|| regex::Regex::new(r"\bxox[baprs]-[A-Za-z0-9\-]{10,}").unwrap());
+static MODEL_RECORD_AWS: LazyLock<regex::Regex> =
+    LazyLock::new(|| regex::Regex::new(r"\bAKIA[0-9A-Z]{16}\b").unwrap());
+static MODEL_RECORD_PEM: LazyLock<regex::Regex> = LazyLock::new(|| {
+    regex::Regex::new(r"(?s)-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----")
+        .unwrap()
+});
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    format!("{:x}", Sha256::digest(bytes))
+}
+
+fn now_unix() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as i64
+}
+
+fn is_sensitive_record_key(key: &str) -> bool {
+    let key = key.to_ascii_lowercase();
+    [
+        "api_key", "apikey", "api-key", "access_key", "accesskey", "secret", "token",
+        "password", "passwd", "authorization", "credential", "private_key", "privatekey",
+        "client_secret", "refresh_token", "session_key", "cookie",
+    ]
+    .iter()
+    .any(|needle| key.contains(needle))
+}
+
+/// 把凭据值替换成 `[REDACTED]`，同时收集出现的敏感键名（只给名字，不给值）。
+fn redact_model_record_text(text: &str) -> (String, BTreeSet<String>) {
+    let mut keys = BTreeSet::new();
+    let mut out = String::with_capacity(text.len());
+    let mut last = 0;
+    for capture in MODEL_RECORD_KEY_VALUE.captures_iter(text) {
+        let whole = capture.get(0).unwrap();
+        if whole.start() < last { continue; }
+        out.push_str(&text[last..whole.start()]);
+        let name = capture.get(1).unwrap().as_str().to_ascii_lowercase();
+        out.push_str(&format!("{}=[REDACTED]", &capture[1]));
+        keys.insert(name);
+        last = whole.end();
+    }
+    out.push_str(&text[last..]);
+    let mut out = out;
+    for (regex, label) in [
+        (&*MODEL_RECORD_PEM, "private_key"),
+        (&*MODEL_RECORD_BEARER, "token"),
+        (&*MODEL_RECORD_SK, "api_key"),
+        (&*MODEL_RECORD_GITHUB, "token"),
+        (&*MODEL_RECORD_XOX, "token"),
+        (&*MODEL_RECORD_AWS, "access_key"),
+    ] {
+        if regex.is_match(&out) {
+            out = regex.replace_all(&out, "[REDACTED]").into_owned();
+            keys.insert(label.to_string());
+        }
+    }
+    (out, keys)
+}
+
+fn redact_record_value(value: &mut Value, keys: &mut BTreeSet<String>) {
+    match value {
+        Value::Object(object) => {
+            for (key, entry) in object.iter_mut() {
+                if is_sensitive_record_key(key) {
+                    if !entry.is_null() {
+                        *entry = Value::String("[REDACTED]".to_string());
+                        keys.insert(key.to_ascii_lowercase());
+                    }
+                } else {
+                    redact_record_value(entry, keys);
+                }
+            }
+        }
+        Value::Array(items) => {
+            for item in items.iter_mut() {
+                redact_record_value(item, keys);
+            }
+        }
+        Value::String(text) => {
+            let (redacted, found) = redact_model_record_text(text);
+            if redacted != *text {
+                *text = redacted;
+            }
+            keys.extend(found);
+        }
+        _ => {}
+    }
+}
+
+struct ModelRecordItem {
+    id: String,
+    title: String,
+    content: String,
+    source_file: String,
+    kind: String,
+    sensitive_keys: Vec<String>,
+}
+
+impl ModelRecordItem {
+    fn to_json(&self, include_content: bool) -> Value {
+        let mut value = serde_json::json!({
+            "id": self.id,
+            "title": self.title,
+            "sourceFile": self.source_file,
+            "kind": self.kind,
+            "bytes": self.content.len(),
+            "sensitiveKeys": self.sensitive_keys,
+        });
+        if include_content {
+            value["content"] = Value::String(self.content.clone());
+        } else {
+            let preview: String = self.content.chars().take(MODEL_RECORDS_PREVIEW_CHARS).collect();
+            value["preview"] = Value::String(preview);
+        }
+        value
+    }
+}
+
+fn model_record_file_allowed(path: &Path) -> bool {
+    let ext = path.extension().and_then(|ext| ext.to_str()).unwrap_or("").to_ascii_lowercase();
+    matches!(ext.as_str(), "json" | "md" | "markdown" | "txt")
+}
+
+fn model_record_secret_file(path: &Path) -> bool {
+    let name = path.file_name().and_then(|name| name.to_str()).unwrap_or("").to_ascii_lowercase();
+    let ext = path.extension().and_then(|ext| ext.to_str()).unwrap_or("").to_ascii_lowercase();
+    name == ".env"
+        || name.starts_with(".env.")
+        || name.contains("credential")
+        || name.contains("secret")
+        || name.starts_with("id_rsa")
+        || name.starts_with("id_ed25519")
+        || matches!(ext.as_str(), "pem" | "key" | "p12" | "pfx")
+}
+
+fn collect_model_record_files(source: &Path) -> Result<(Vec<std::path::PathBuf>, Vec<String>), String> {
+    let mut files = Vec::new();
+    let mut ignored = Vec::new();
+    let mut total = 0u64;
+    if source.is_file() {
+        if model_record_secret_file(source) {
+            return Err("MODEL_RECORDS: 来源文件看起来存放凭据，拒绝读取".into());
+        }
+        if !model_record_file_allowed(source) {
+            return Err("MODEL_RECORDS: 只支持 .json / .md / .txt 记录文件".into());
+        }
+        let size = std::fs::metadata(source).map_err(|error| format!("MODEL_RECORDS: {error}"))?.len();
+        if size > MODEL_RECORDS_MAX_FILE_BYTES {
+            return Err(format!("MODEL_RECORDS: 来源文件超过 {} 字节上限", MODEL_RECORDS_MAX_FILE_BYTES));
+        }
+        return Ok((vec![source.to_path_buf()], ignored));
+    }
+    fn walk(
+        dir: &Path,
+        depth: usize,
+        files: &mut Vec<std::path::PathBuf>,
+        ignored: &mut Vec<String>,
+        total: &mut u64,
+    ) -> Result<(), String> {
+        if depth > 3 {
+            return Ok(());
+        }
+        let entries = std::fs::read_dir(dir).map_err(|error| format!("MODEL_RECORDS: {error}"))?;
+        for entry in entries.filter_map(Result::ok) {
+            let path = entry.path();
+            let Ok(file_type) = entry.file_type() else { continue; };
+            if file_type.is_symlink() {
+                ignored.push(format!("{}（符号链接，跳过）", path.display()));
+                continue;
+            }
+            if file_type.is_dir() {
+                let name = path.file_name().and_then(|name| name.to_str()).unwrap_or("");
+                if matches!(name, ".git" | "node_modules" | "target" | "dist" | ".venv" | "venv") {
+                    continue;
+                }
+                walk(&path, depth + 1, files, ignored, total)?;
+                continue;
+            }
+            if !model_record_file_allowed(&path) {
+                continue;
+            }
+            if model_record_secret_file(&path) {
+                ignored.push(format!("{}（疑似凭据文件，跳过）", path.display()));
+                continue;
+            }
+            let size = entry.metadata().map(|meta| meta.len()).unwrap_or(0);
+            if size > MODEL_RECORDS_MAX_FILE_BYTES {
+                ignored.push(format!("{}（超过单文件上限）", path.display()));
+                continue;
+            }
+            if files.len() >= MODEL_RECORDS_MAX_FILES || *total + size > MODEL_RECORDS_MAX_TOTAL_BYTES {
+                return Err(format!(
+                    "MODEL_RECORDS: 来源超过 {} 个文件 / {} 字节上限，请缩小目录",
+                    MODEL_RECORDS_MAX_FILES, MODEL_RECORDS_MAX_TOTAL_BYTES
+                ));
+            }
+            *total += size;
+            files.push(path);
+        }
+        Ok(())
+    }
+    walk(source, 0, &mut files, &mut ignored, &mut total)?;
+    files.sort();
+    Ok((files, ignored))
+}
+
+fn model_record_items_from_json(value: &Value, source_file: &str) -> Vec<ModelRecordItem> {
+    let mut items = Vec::new();
+    let mut push_item = |item: &Value, source_file: &str| {
+        let mut redacted = item.clone();
+        let mut keys = BTreeSet::new();
+        redact_record_value(&mut redacted, &mut keys);
+        let (title, content) = if let Some(text) = redacted.as_str() {
+            ("memory".to_string(), text.trim().to_string())
+        } else {
+            let title = redacted
+                .get("title")
+                .or_else(|| redacted.get("name"))
+                .or_else(|| redacted.get("id"))
+                .and_then(Value::as_str)
+                .unwrap_or("memory")
+                .trim()
+                .to_string();
+            let content = redacted
+                .get("content")
+                .or_else(|| redacted.get("text"))
+                .or_else(|| redacted.get("body"))
+                .or_else(|| redacted.get("memory"))
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .map(str::to_string)
+                .unwrap_or_else(|| {
+                    serde_json::to_string_pretty(&redacted).unwrap_or_default()
+                });
+            (title, content)
+        };
+        if content.is_empty() {
+            return;
+        }
+        let id = sha256_hex(format!("{source_file}\0{content}").as_bytes())[..16].to_string();
+        items.push(ModelRecordItem {
+            id,
+            title: if title.is_empty() { "memory".to_string() } else { title },
+            content,
+            source_file: source_file.to_string(),
+            kind: "json".to_string(),
+            sensitive_keys: keys.into_iter().collect(),
+        });
+    };
+    match value {
+        Value::Array(entries) => {
+            for entry in entries {
+                push_item(entry, source_file);
+            }
+        }
+        Value::Object(object) => {
+            if let Some(entries) = object.get("memories").and_then(Value::as_array) {
+                for entry in entries {
+                    push_item(entry, source_file);
+                }
+            } else {
+                push_item(value, source_file);
+            }
+        }
+        _ => push_item(value, source_file),
+    }
+    items
+}
+
+fn model_record_items_from_file(path: &Path, source_root: &Path) -> Result<Vec<ModelRecordItem>, String> {
+    let bytes = std::fs::read(path).map_err(|error| format!("MODEL_RECORDS: 读取 {} 失败：{error}", path.display()))?;
+    if bytes.len() as u64 > MODEL_RECORDS_MAX_FILE_BYTES {
+        return Err(format!("MODEL_RECORDS: {} 超过单文件上限", path.display()));
+    }
+    let relative = path
+        .strip_prefix(source_root)
+        .unwrap_or(path)
+        .to_string_lossy()
+        .into_owned();
+    let text = String::from_utf8_lossy(&bytes);
+    if path.extension().and_then(|ext| ext.to_str()).map(|ext| ext.eq_ignore_ascii_case("json")).unwrap_or(false) {
+        let value: Value = serde_json::from_str(&text)
+            .map_err(|error| format!("MODEL_RECORDS: {} 不是有效 JSON：{error}", path.display()))?;
+        return Ok(model_record_items_from_json(&value, &relative));
+    }
+    let (redacted, keys) = redact_model_record_text(&text);
+    let title = redacted
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("# ").map(str::trim).filter(|title| !title.is_empty()))
+        .map(str::to_string)
+        .unwrap_or_else(|| {
+            path.file_stem().and_then(|name| name.to_str()).unwrap_or("memory").to_string()
+        });
+    let content = redacted.trim().to_string();
+    if content.is_empty() {
+        return Ok(Vec::new());
+    }
+    let id = sha256_hex(format!("{relative}\0{content}").as_bytes())[..16].to_string();
+    Ok(vec![ModelRecordItem {
+        id,
+        title,
+        content,
+        source_file: relative,
+        kind: "text".to_string(),
+        sensitive_keys: keys.into_iter().collect(),
+    }])
+}
+
+fn model_records_imports_dir(dest: &str) -> Result<std::path::PathBuf, String> {
+    ensure_private_dir(&Path::new(dest).join("imports"))
+}
+
+fn model_record_batches(imports: &Path) -> Vec<Value> {
+    let mut batches: Vec<Value> = std::fs::read_dir(imports)
+        .into_iter()
+        .flatten()
+        .filter_map(Result::ok)
+        .filter(|entry| entry.path().extension().and_then(|ext| ext.to_str()) == Some("json"))
+        .filter_map(|entry| std::fs::read(entry.path()).ok())
+        .filter_map(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+        .collect();
+    batches.sort_by_key(|batch| batch.get("createdAt").and_then(Value::as_i64).unwrap_or(0));
+    batches
+}
+
+fn model_records_undo(
+    dest: &str,
+    imports: &Path,
+    project_key: &str,
+    batch_id: &str,
+) -> Result<Value, String> {
+    let batch_id = validate_safe_segment(batch_id, "batchId", 80)?;
+    let manifest_path = imports.join(format!("{batch_id}.json"));
+    let bytes = std::fs::read(&manifest_path)
+        .map_err(|_| format!("MODEL_RECORDS: 找不到批次 {batch_id}（可能已撤销）"))?;
+    let manifest: Value = serde_json::from_slice(&bytes)
+        .map_err(|_| "MODEL_RECORDS: 批次清单损坏，未做任何删除".to_string())?;
+    if manifest.get("project").and_then(Value::as_str) != Some(project_key) {
+        return Err("MODEL_RECORDS: 批次不属于当前项目，拒绝撤销".into());
+    }
+    let mut undone = 0usize;
+    let mut protected = 0usize;
+    let mut missing = 0usize;
+    let mut files = Vec::new();
+    for entry in manifest.get("entries").and_then(Value::as_array).into_iter().flatten() {
+        let Some(file) = entry.get("file").and_then(Value::as_str) else { continue; };
+        let Some(expected) = entry.get("fileHash").and_then(Value::as_str) else { continue; };
+        let path = Path::new(dest).join(file);
+        match std::fs::read(&path) {
+            Ok(current) => {
+                if sha256_hex(&current) == expected {
+                    std::fs::remove_file(&path)
+                        .map_err(|error| format!("MODEL_RECORDS: 撤销 {} 失败：{error}", path.display()))?;
+                    undone += 1;
+                    files.push(json!({"file": file, "result": "removed"}));
+                } else {
+                    // 用户后来编辑过：撤销只回滚本批导入的原始文件，不能覆盖用户改动。
+                    protected += 1;
+                    files.push(json!({"file": file, "result": "protected"}));
+                }
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                missing += 1;
+                files.push(json!({"file": file, "result": "missing"}));
+            }
+            Err(error) => return Err(format!("MODEL_RECORDS: 检查 {} 失败：{error}", path.display())),
+        }
+    }
+    std::fs::remove_file(&manifest_path)
+        .map_err(|error| format!("MODEL_RECORDS: 删除批次清单失败：{error}"))?;
+    Ok(json!({
+        "dir": dest,
+        "batchId": batch_id,
+        "undone": undone,
+        "protected": protected,
+        "missing": missing,
+        "files": files,
+    }))
+}
+
+/// 从用户显式选择的来源只读扫描 → 脱敏预览 → 幂等导入 → 按批撤销。
+///
+/// 没有 `source` 时只返回目标目录和已有批次，**不会**去猜 `~/.mrdayone` 之类的默认
+/// 位置；`~/.mrdayone` 与 `~/.lumind` 一律拒绝读取。
 #[tauri::command]
-pub fn model_records_place_memories(root: String) -> Result<Value, String> {
-    let dir = auto_memory_dir(root)?;
-    Ok(serde_json::json!({
-        "dir": dir,
-        "placed": 0,
-        "skipped": 0,
+#[allow(clippy::too_many_arguments)]
+pub fn model_records_place_memories(
+    root: String,
+    source: Option<String>,
+    preview: Option<bool>,
+    selected: Option<Vec<String>>,
+    batch_id: Option<String>,
+    undo: Option<bool>,
+) -> Result<Value, String> {
+    let dest = auto_memory_dir(root.clone())?;
+    let imports = model_records_imports_dir(&dest)?;
+    let project_key = std::fs::canonicalize(&root)
+        .map(|path| path.to_string_lossy().into_owned())
+        .unwrap_or_else(|_| root.trim().to_string());
+
+    if undo.unwrap_or(false) {
+        let batch_id = batch_id.ok_or_else(|| "MODEL_RECORDS: 撤销需要明确给出 batchId".to_string())?;
+        return model_records_undo(&dest, &imports, &project_key, &batch_id);
+    }
+
+    let Some(source) = source else {
+        return Ok(json!({
+            "dir": dest,
+            "placed": 0,
+            "skipped": 0,
+            "requiresSource": true,
+            "batches": model_record_batches(&imports),
+        }));
+    };
+    let source = std::fs::canonicalize(&source)
+        .map_err(|error| format!("MODEL_RECORDS: 来源路径不可读：{error}"))?;
+    let home = std::fs::canonicalize(home_dir()?).unwrap_or_else(|_| Path::new("").to_path_buf());
+    for forbidden in [".mrdayone", ".lumind"] {
+        let blocked = home.join(forbidden);
+        if source == blocked || source.starts_with(&blocked) {
+            return Err(format!(
+                "MODEL_RECORDS: refusing to read ~/{forbidden}（只接受用户明确选择的外部来源）"
+            ));
+        }
+    }
+    let dest_canonical = std::fs::canonicalize(&dest).unwrap_or_else(|_| Path::new(&dest).to_path_buf());
+    if source == dest_canonical || source.starts_with(&dest_canonical) {
+        return Err("MODEL_RECORDS: 来源不能是本应用的记忆目录自身".into());
+    }
+    if !source.exists() {
+        return Err("MODEL_RECORDS: 来源路径不存在".into());
+    }
+
+    let (files, ignored) = collect_model_record_files(&source)?;
+    let mut items: Vec<ModelRecordItem> = Vec::new();
+    let mut errors: Vec<String> = Vec::new();
+    for file in files {
+        match model_record_items_from_file(&file, &source) {
+            Ok(mut found) => {
+                items.append(&mut found);
+                if items.len() > MODEL_RECORDS_MAX_ITEMS { items.truncate(MODEL_RECORDS_MAX_ITEMS); break; }
+            }
+            Err(error) => errors.push(error),
+        }
+    }
+
+    if preview.unwrap_or(false) {
+        return Ok(json!({
+            "dir": dest,
+            "source": source.to_string_lossy(),
+            "preview": true,
+            "placed": 0,
+            "skipped": 0,
+            "items": items.iter().map(|item| item.to_json(false)).collect::<Vec<_>>(),
+            "ignored": ignored,
+            "errors": errors,
+        }));
+    }
+
+    let selection: HashSet<String> = selected
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|id| !id.trim().is_empty())
+        .collect();
+    let run_all = selection.is_empty();
+    if !run_all {
+        let known: HashSet<&str> = items.iter().map(|item| item.id.as_str()).collect();
+        for id in &selection {
+            if !known.contains(id.as_str()) {
+                errors.push(format!("MODEL_RECORDS: 未找到勾选的记录 {id}"));
+            }
+        }
+    }
+    let batch_id = match batch_id {
+        Some(batch_id) => validate_safe_segment(&batch_id, "batchId", 80)?,
+        None => uuid::Uuid::new_v4().simple().to_string(),
+    };
+    let mut placed = 0usize;
+    let mut skipped = 0usize;
+    let mut entries: Vec<Value> = Vec::new();
+    let mut selected_items: Vec<Value> = Vec::new();
+    for item in &items {
+        if !(run_all || selection.contains(&item.id)) {
+            continue;
+        }
+        let content_hash = sha256_hex(item.content.as_bytes());
+        let file = format!("imported-{content_hash}.md");
+        let path = Path::new(&dest).join(&file);
+        if path.exists() {
+            skipped += 1;
+            selected_items.push(item.to_json(false));
+            continue;
+        }
+        let body = format!(
+            "---\norigin: model-records\ntitle: {}\nsourceFile: {}\ncontentHash: {}\nbatchId: {}\nimportedAt: {}\n---\n\n# {}\n\n{}\n",
+            serde_json::to_string(&item.title).unwrap_or_else(|_| "\"memory\"".into()),
+            serde_json::to_string(&item.source_file).unwrap_or_else(|_| "\"\"".into()),
+            content_hash,
+            batch_id,
+            now_unix(),
+            item.title,
+            item.content,
+        );
+        atomic_write_private(&path, body.as_bytes())?;
+        entries.push(json!({
+            "file": file,
+            "contentHash": content_hash,
+            "fileHash": sha256_hex(body.as_bytes()),
+            "sourceFile": item.source_file,
+            "title": item.title,
+        }));
+        placed += 1;
+        selected_items.push(item.to_json(false));
+    }
+    if placed > 0 {
+        let manifest = json!({
+            "version": 1,
+            "batchId": batch_id,
+            "source": source.to_string_lossy(),
+            "project": project_key,
+            "createdAt": now_unix(),
+            "entries": entries,
+        });
+        atomic_write_private(
+            &imports.join(format!("{batch_id}.json")),
+            serde_json::to_string_pretty(&manifest).unwrap_or_default().as_bytes(),
+        )?;
+    }
+    Ok(json!({
+        "dir": dest,
+        "source": source.to_string_lossy(),
+        "preview": false,
+        "batchId": if placed > 0 { Value::String(batch_id) } else { Value::Null },
+        "placed": placed,
+        "skipped": skipped,
+        "items": selected_items,
+        "ignored": ignored,
+        "errors": errors,
+        "batches": model_record_batches(&imports),
     }))
 }
 
@@ -4380,6 +4943,181 @@ mod tests {
         assert!(!MCP_HOST_ENV.iter().any(|key| key.contains("TOKEN") || key.contains("KEY") || key.contains("SECRET")));
     }
 
+    /// C02：Hermes 夹具走完整条链。预览与存档都不得出现凭据值；二次导入去重；
+    /// 撤销只回滚本批未被用户改过的文件。
+    #[test]
+    fn model_records_preview_import_and_batch_undo_are_redacted_and_idempotent() {
+        let mut env = EnvGuard::serial();
+        let root = std::env::temp_dir().join(format!("ol-model-records-{}", uuid::Uuid::new_v4()));
+        let home = root.join("home");
+        let project = root.join("project");
+        let source = root.join("source");
+        for dir in [&home, &project, &source] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        env.put("HOME", Some(home.to_str().unwrap()));
+        env.put("USERPROFILE", Some(home.to_str().unwrap()));
+
+        let hermes = serde_json::json!({
+            "version": "hermes-1",
+            "memories": [
+                {"id": "m1", "title": "泵选型", "content": "齿轮泵适合低压，柱塞泵适合高压。"},
+                {"id": "m2", "title": "接口示例", "content": "调用网关的示例。",
+                 "api_key": "sk-live-SECRET1234567890", "nested": {"password": "hunter2"}}
+            ]
+        });
+        std::fs::write(source.join("memories.json"), serde_json::to_vec_pretty(&hermes).unwrap()).unwrap();
+        std::fs::write(
+            source.join("notes.md"),
+            "# 现场笔记\n\npassword: hunter2\n\n\
+             示例片段：{\"token\": \"quoted-secret-REALVALUE\", \"note\": \"可公开\"}\n\n\
+             令牌 ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ012345 不要外传。\n",
+        )
+        .unwrap();
+
+        // 红线：用户目录下的 ~/.mrdayone 即使被显式选为来源也拒绝读取。
+        std::fs::create_dir_all(home.join(".mrdayone")).unwrap();
+        std::fs::write(home.join(".mrdayone/memory.json"), "{}").unwrap();
+        let error = model_records_place_memories(
+            project.to_string_lossy().into_owned(),
+            Some(home.join(".mrdayone").to_string_lossy().into_owned()),
+            Some(true), None, None, None,
+        )
+        .unwrap_err();
+        assert!(error.contains("refusing to read ~/.mrdayone"), "{error}");
+
+        // 预览：3 条记录、只给键名、凭据值一个都不能出现。
+        let preview = model_records_place_memories(
+            project.to_string_lossy().into_owned(),
+            Some(source.to_string_lossy().into_owned()),
+            Some(true), None, None, None,
+        )
+        .unwrap();
+        let preview_items = preview["items"].as_array().unwrap();
+        assert_eq!(preview_items.len(), 3, "{preview}");
+        let serialized = preview.to_string();
+        for secret in [
+            "sk-live-SECRET1234567890",
+            "hunter2",
+            "quoted-secret-REALVALUE",
+            "ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ012345",
+        ] {
+            assert!(!serialized.contains(secret), "预览泄漏凭据 {secret}: {serialized}");
+        }
+        let keys: Vec<&str> = preview_items
+            .iter()
+            .flat_map(|item| item["sensitiveKeys"].as_array().into_iter().flatten())
+            .filter_map(Value::as_str)
+            .collect();
+        assert!(keys.contains(&"api_key"), "{keys:?}");
+        assert!(keys.contains(&"password"), "{keys:?}");
+        assert!(keys.contains(&"token") || keys.iter().any(|key| key.contains("token")), "{keys:?}");
+        let ids: Vec<String> = preview_items
+            .iter()
+            .filter_map(|item| item["id"].as_str().map(str::to_string))
+            .collect();
+        assert_eq!(ids.len(), 3);
+
+        // 没有显式来源时不去猜默认目录。
+        let no_source = model_records_place_memories(
+            project.to_string_lossy().into_owned(), None, None, None, None, None,
+        )
+        .unwrap();
+        assert_eq!(no_source["requiresSource"], true);
+        assert_eq!(no_source["placed"], 0);
+
+        // 导入：3 条落盘，存档里同样不能有凭据值。
+        let imported = model_records_place_memories(
+            project.to_string_lossy().into_owned(),
+            Some(source.to_string_lossy().into_owned()),
+            None, None, None, None,
+        )
+        .unwrap();
+        assert_eq!(imported["placed"], 3, "{imported}");
+        assert_eq!(imported["skipped"], 0);
+        let batch = imported["batchId"].as_str().unwrap().to_string();
+        let dest = Path::new(imported["dir"].as_str().unwrap()).to_path_buf();
+        let mut imported_files: Vec<std::path::PathBuf> = std::fs::read_dir(&dest)
+            .unwrap()
+            .filter_map(Result::ok)
+            .map(|entry| entry.path())
+            .filter(|path| path.extension().and_then(|ext| ext.to_str()) == Some("md"))
+            .collect();
+        imported_files.sort();
+        assert_eq!(imported_files.len(), 3);
+        for file in &imported_files {
+            let text = std::fs::read_to_string(file).unwrap();
+            for secret in [
+                "sk-live-SECRET1234567890",
+                "hunter2",
+                "quoted-secret-REALVALUE",
+                "ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ012345",
+            ] {
+                assert!(!text.contains(secret), "导入文件泄漏凭据 {secret}: {}", file.display());
+            }
+        }
+
+        // 二次导入：同样内容全部跳过。
+        let again = model_records_place_memories(
+            project.to_string_lossy().into_owned(),
+            Some(source.to_string_lossy().into_owned()),
+            None, None, None, None,
+        )
+        .unwrap();
+        assert_eq!(again["placed"], 0);
+        assert_eq!(again["skipped"], 3);
+
+        // 用户后来编辑其中一个导入文件：撤销必须保护它，只删除未改动的两个。
+        std::fs::write(&imported_files[0], format!("{}\n用户后来补充的证据\n", std::fs::read_to_string(&imported_files[0]).unwrap())).unwrap();
+        let undo = model_records_place_memories(
+            project.to_string_lossy().into_owned(), None, None, None, Some(batch), Some(true),
+        )
+        .unwrap();
+        assert_eq!(undo["undone"], 2, "{undo}");
+        assert_eq!(undo["protected"], 1, "{undo}");
+        assert!(imported_files[0].exists(), "用户编辑过的文件不能被撤销");
+        assert!(!imported_files[1].exists());
+        assert!(!imported_files[2].exists());
+
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn model_records_selection_imports_only_chosen_records() {
+        let mut env = EnvGuard::serial();
+        let root = std::env::temp_dir().join(format!("ol-model-records-select-{}", uuid::Uuid::new_v4()));
+        let home = root.join("home");
+        let project = root.join("project");
+        let source = root.join("source");
+        for dir in [&home, &project, &source] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        env.put("HOME", Some(home.to_str().unwrap()));
+        env.put("USERPROFILE", Some(home.to_str().unwrap()));
+        std::fs::write(source.join("a.json"), r#"[{"title":"甲","content":"第一条"}]"#).unwrap();
+        std::fs::write(source.join("b.json"), r#"[{"title":"乙","content":"第二条"}]"#).unwrap();
+
+        let preview = model_records_place_memories(
+            project.to_string_lossy().into_owned(),
+            Some(source.to_string_lossy().into_owned()),
+            Some(true), None, None, None,
+        )
+        .unwrap();
+        let first_id = preview["items"][0]["id"].as_str().unwrap().to_string();
+        let imported = model_records_place_memories(
+            project.to_string_lossy().into_owned(),
+            Some(source.to_string_lossy().into_owned()),
+            None,
+            Some(vec![first_id.clone(), "not-a-real-id".into()]),
+            None, None,
+        )
+        .unwrap();
+        assert_eq!(imported["placed"], 1, "{imported}");
+        let errors = imported["errors"].as_array().unwrap();
+        assert!(errors.iter().any(|error| error.as_str().unwrap_or("").contains("not-a-real-id")));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
     /// 改环境变量的用例和读它的用例必须排队：`std::env` 是**进程级**的，而 Rust 默认多线程
     /// 跑测试——一个用例把 MCP_TIMEOUT 设上，另一个正好在断言默认预算，就是一次偶发红，
     /// 而且每次红的不是同一条，最难查的那一类。
@@ -4891,11 +5629,14 @@ mod tests {
         assert!(dir_a1.contains("/.openlumind/projects/") && dir_a1.ends_with("/memory"));
         assert!(auto_memory_dir("   ".into()).is_err(), "空项目路径必须拒绝");
 
-        let placed = model_records_place_memories(proj_a.to_string_lossy().into_owned())
-            .expect("model_records_place_memories");
+        let placed = model_records_place_memories(
+            proj_a.to_string_lossy().into_owned(), None, None, None, None, None,
+        )
+        .expect("model_records_place_memories");
         assert_eq!(placed["dir"].as_str(), Some(dir_a1.as_str()));
         assert_eq!(placed["placed"].as_u64(), Some(0));
-        assert!(model_records_place_memories("".into()).is_err());
+        assert_eq!(placed["requiresSource"], true, "没有显式来源时必须拒绝猜目录");
+        assert!(model_records_place_memories("".into(), None, None, None, None, None).is_err());
 
         // 符号链接目录必须被拒
         #[cfg(unix)]
