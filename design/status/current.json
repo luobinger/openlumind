@@ -4,18 +4,18 @@
   "binary_name": "lumind-ide",
   "installed_app_path": "~/Applications/OpenLumind.app",
   "installed_binary_name": "lumind-ide",
-  "installed_sha256": "c19db1d41052c6e69f34ef40fba0568a69fe95d025a50096c83b21bd97a7be7b",
-  "installed_sha256_short": "c19db1d4…",
+  "installed_sha256": "7a31f4ec34d43618a06ec0868737e8011453b85ba62eed76ec20f3e0d575fcf8",
+  "installed_sha256_short": "7a31f4ec…",
   "installed_date": "2026-12-12",
-  "rollback_backup": "OpenLumind.app.bak-20261212-195950",
-  "latest_session_log": "design/status/session_log_2026-12-12_Track2_Rust四断点补合.md",
-  "latest_session_title": "Track 2 Rust 四断点补合（B01 / A02 / C01 / C02）",
+  "rollback_backup": "OpenLumind.app.bak-20261212-220308",
+  "latest_session_log": "design/status/session_log_2026-12-12_插件页用户配置与品牌图标修复.md",
+  "latest_session_title": "插件页用户配置读取修复与应用内品牌图标",
   "source_branch": "main",
-  "source_base_commit": "f58dce13cc4ca4a24879aa43d9968c29f554bc99",
-  "status_closeout_commit": "f58dce13cc4ca4a24879aa43d9968c29f554bc99",
-  "head_policy": "origin/main HEAD 可能是后续 docs-only 提交；代码树以 source_base_commit (f58dce1) 为准。判断代码差集用 git diff --stat f58dce1..origin/main -- product/（应为空）。",
-  "source_delivery": "origin/main HEAD（docs-only 收口；代码树 = f58dce13cc4ca4a24879aa43d9968c29f554bc99，即 0efb0aa --no-ff 合入 main）；已装 ~/Applications/OpenLumind.app 仍停在 94fa313 构建的 sha c19db1d4…，尚未重装",
-  "source_vs_installed": "源码领先已装包：已装包 c19db1d4…（自 94fa313 构建，含 1620bd9 + Track1/3 + P0-1/2/3 + P1-1/3/4 + fa1c4f8 + 5717a9d）尚未包含 Track 2（f58dce1，含 B01/A02/C01/C02 四断点 7 个 Rust 文件补合），等待下一步统一重装。",
+  "source_base_commit": "8006ca42283f2b3f9b872fb2560296fee0515ccb",
+  "status_closeout_commit": "8006ca42283f2b3f9b872fb2560296fee0515ccb",
+  "head_policy": "origin/main HEAD 可能包含后续 docs-only 提交；代码树以 source_base_commit (8006ca4) 为准。判断代码差集用 git diff --stat 8006ca4..origin/main -- product/（应为空）。",
+  "source_delivery": "origin/main HEAD（代码树 = 8006ca42283f2b3f9b872fb2560296fee0515ccb，即 fbdc58e --no-ff 合入 main）；已装 ~/Applications/OpenLumind.app 为同一提交构建的 sha 7a31f4ec…",
+  "source_vs_installed": "源码与已装包一致：已装包 7a31f4ec…（8006ca4，含 Track 2 四断点、插件页用户配置只读 IPC 与 OL 品牌图标），无已知源码领先差集。",
   "track2_rust_four_breakpoints": {
     "verified_at": "2026-12-12",
     "status": "ported from 6a52634 onto origin/main, semantically merged, all gates passed, merged --no-ff into main (f58dce1); app reinstall deferred to next unified step",
@@ -39,7 +39,7 @@
       "C02": "model_records_place_memories explicit source scan, secret redaction preview, SHA-256 idempotent import, batchId undo preserving user-edited files, hard refusal of ~/.mrdayone and ~/.lumind"
     },
     "tests": "cargo test --locked --lib -- --test-threads=1: 880 passed / 0 failed / 20 ignored; directed output_spool 6/6, terminal 8/8, tasks 34/34, conversation_store 30/30, media_tools 6/6, model_records 2/2; npm test 4056 pass / 0 fail / 2 skip (4058); IPC parity 5/5; prepare_dist --check exit 0; run_offline.sh 117 files / 764/764 ALL GREEN",
-    "installed_state": "not yet installed in ~/Applications/OpenLumind.app (still c19db1d4… from 94fa313); awaits next unified reinstall"
+    "installed_state": "已随 7a31f4ec…（8006ca4）覆盖安装，Track 2 所含 B01/A02/C01/C02 与既有主线能力一并生效。"
   },
   "alignment_01432_t09": {
     "verified_at": "2026-12-12",
@@ -77,7 +77,14 @@
       "mrdayone_untouched": "~/.mrdayone mtime Dec 12 16:09 unchanged"
     },
     "offline_gate": "run_offline.sh ALL GREEN; 117 files, 745 Python + 19 Node = 764/764 (after prompt_v3_oracle build & doc link sync)",
-    "not_verified_in_this_round": ["npm test rerun on 94fa313", "cargo test --lib rerun on 94fa313", "automation-framework test rerun", "WKWebView interactive click E2E", "live remote model/proxy E2E", "remaining optional P1-2 / P2 items"]
+    "not_verified_in_this_round": [
+      "npm test rerun on 94fa313",
+      "cargo test --lib rerun on 94fa313",
+      "automation-framework test rerun",
+      "WKWebView interactive click E2E",
+      "live remote model/proxy E2E",
+      "remaining optional P1-2 / P2 items"
+    ]
   },
   "p0_openai_responses_fix": {
     "verified_at": "2026-12-11",
@@ -135,7 +142,9 @@
     ],
     "tests": "npm 4051 pass / 0 fail / 2 skip（4053）；wave3-agent-receipts 11/11；wave3-context-host 28/29 + 1 skip；prepare_dist apply/check exit 0；offline 116 files / 751/751 ALL GREEN（已含 Track 1 code-map 修复 2a71f06）",
     "mutation_evidence": "receipt-cancel、advisor-cap、search-sync 三个变异分别让对应用例转红，还原后全绿",
-    "historical_branch_boundaries": ["4608500 合入 main 前的原轨边界：未重装、未 git push、未修改 Rust 与 Track 1/2 独占文件、未触碰 ~/.openlumind 或 ~/.lumind；现已随 4608500 合入 main 并随 T09 c19db1d4… 覆盖安装"]
+    "historical_branch_boundaries": [
+      "4608500 合入 main 前的原轨边界：未重装、未 git push、未修改 Rust 与 Track 1/2 独占文件、未触碰 ~/.openlumind 或 ~/.lumind；现已随 4608500 合入 main 并随 T09 c19db1d4… 覆盖安装"
+    ]
   },
   "wave3_reinstall": {
     "verified_at": "2026-12-11",
@@ -149,28 +158,28 @@
     "offline_recheck": "exit 0 ALL GREEN; 115 files; 703/703 Python + 19/19 Node = 722/722; floor 115/722; SSOT consistency and 0 broken links passed"
   },
   "latest_verified_measurements": {
-    "note": "Track 2 合入树 f58dce1（源自 0efb0aa）已完成全量 Rust --lib、定向 Rust 单测、npm test、IPC parity、prepare_dist --check 与 run_offline.sh 实跑；automation-framework 与 server_prompts 未在本轮复跑。",
+    "note": "插件页/品牌图标修复提交 8006ca4（源自 fbdc58e）已完成全量 Rust --lib、npm test、IPC parity、prepare_dist apply/check 与 run_offline.sh 实跑；automation-framework 与 server_prompts 未在本轮复跑。",
     "offline_gate": {
-      "commit": "f58dce13cc4ca4a24879aa43d9968c29f554bc99",
+      "commit": "8006ca42283f2b3f9b872fb2560296fee0515ccb",
       "files": 117,
-      "python_passed": 745,
+      "python_passed": 746,
       "node_passed": 19,
-      "assertions_passed": 764,
-      "assertions_total": 764,
+      "assertions_passed": 765,
+      "assertions_total": 765,
       "status": "ALL GREEN"
     },
     "npm_test": {
-      "commit": "f58dce13cc4ca4a24879aa43d9968c29f554bc99",
-      "merged_into_f58dce1": true,
+      "commit": "8006ca42283f2b3f9b872fb2560296fee0515ccb",
+      "merged_into": "8006ca4",
       "passed": 4056,
       "failed": 0,
       "skipped": 2,
       "total": 4058
     },
     "cargo_test_lib": {
-      "commit": "f58dce13cc4ca4a24879aa43d9968c29f554bc99",
-      "note": "独立 session 无控制终端实跑 --test-threads=1，含 P1-1/P1-4/5717a9d 与 Track 2 B01/A02/C01/C02",
-      "passed": 880,
+      "commit": "8006ca42283f2b3f9b872fb2560296fee0515ccb",
+      "note": "独立 session 实跑 --test-threads=1，含 Track 2 与插件配置读取三条新单测",
+      "passed": 883,
       "failed": 0,
       "ignored": 20
     },
@@ -286,7 +295,14 @@
   },
   "test_provenance": {
     "integration_counts": "Wave3 three-track integration session; raw logs in product/app/target/wave3-final-*.log; all six gates exit 0",
-    "historical_counts": ["server_prompts", "server_all", "wave1_rust_verification", "wave1_frontend_verification", "wave1_integration", "wave2_integration"],
+    "historical_counts": [
+      "server_prompts",
+      "server_all",
+      "wave1_rust_verification",
+      "wave1_frontend_verification",
+      "wave1_integration",
+      "wave2_integration"
+    ],
     "finalization_reverification": "prepare_dist apply and --check, npm 4037/4039, Rust 814/0 (20 ignored), automation 94/0 (13 ignored), cargo check 0 errors, browser node 12/12 and native host 4/4, offline 115 files / 722/722; cross-track context host 15/15 with real code-map CLI, IPC parity 5/5, packaged CLI 1/1, B/C dual-order composition 2/2"
   },
   "wave3_integration": {
@@ -296,9 +312,21 @@
     "gates_failed": 0,
     "base_commit": "1088a64eba31948da408f520448fe91869869491",
     "merge_order": [
-      {"track": "A code-map", "source": "16de34d185e3533ddfe4a144eed483558d31c6ce", "cherry_pick": "9321bdc"},
-      {"track": "B context host", "source": "db633ff4e0dfae5c0b95a98396c07c44ef92a64a", "cherry_pick": "5bd5782"},
-      {"track": "C browser scope", "source": "02a2d54bee1fce1712df5826deb97585242300d4", "cherry_pick": "ccca0c9"}
+      {
+        "track": "A code-map",
+        "source": "16de34d185e3533ddfe4a144eed483558d31c6ce",
+        "cherry_pick": "9321bdc"
+      },
+      {
+        "track": "B context host",
+        "source": "db633ff4e0dfae5c0b95a98396c07c44ef92a64a",
+        "cherry_pick": "5bd5782"
+      },
+      {
+        "track": "C browser scope",
+        "source": "02a2d54bee1fce1712df5826deb97585242300d4",
+        "cherry_pick": "ccca0c9"
+      }
     ],
     "shared_wiring": [
       "prepare_dist.sh copies/parses ol_context_wave3.js and applies/checks patch_context_wave3.py and patch_browser_wave3.py",
@@ -308,7 +336,12 @@
     "prepare_dist": "apply and --check exit 0; 12s and 10s",
     "cargo_check": "exit 0; 29.4s; 62 library warnings and 2 manifest warnings",
     "offline": "exit 0; 87s; 115 files; 703 Python + 19 Node = 722/722; floor 115/722",
-    "cross_track": ["real packaged code-map CLI reaches frozen host events: 15/15", "IPC command parity: 5/5 including mutation guard", "packaged code-map CLI delivery: 1/1", "browser aggregate runner and B/C dual-order composition passed"],
+    "cross_track": [
+      "real packaged code-map CLI reaches frozen host events: 15/15",
+      "IPC command parity: 5/5 including mutation guard",
+      "packaged code-map CLI delivery: 1/1",
+      "browser aggregate runner and B/C dual-order composition passed"
+    ],
     "mutation_evidence": "deleting dist/assets/ol_context_wave3.js made prepare_dist --check exit 1 with 'dist context host module differs from release source'; apply restored and check exit 0",
     "integration_fixes": [
       "wave3-context-host.test.mjs creates its target scratch parent instead of assuming a prior cargo build",
@@ -321,7 +354,15 @@
       "design/archive/sessions/session_log_2026-12-11_路线B2_Wave3C_浏览器隔离与扩展.md"
     ],
     "active_session_logs": 2,
-    "not_verified": ["WKWebView real-window continuity", "native Keychain runtime", "Linux runtime", "Windows runtime", "desktop E2E", "live remote model/proxy E2E", "server suite"]
+    "not_verified": [
+      "WKWebView real-window continuity",
+      "native Keychain runtime",
+      "Linux runtime",
+      "Windows runtime",
+      "desktop E2E",
+      "live remote model/proxy E2E",
+      "server suite"
+    ]
   },
   "wave2_integration": {
     "verified_at": "2026-12-11",
@@ -329,14 +370,25 @@
     "gates_passed": 6,
     "gates_failed": 0,
     "merge_order": [
-      {"source": "20fe44178844bf186cbea61de01ca9d9a30f8a1d", "cherry_pick": "c634dda7871a64b421deb386d0b8282292c1e35f"},
-      {"source": "6253bf001b61b296d6054b8de95a152da04c3fbe", "cherry_pick": "4ba9fcd2d0933905fce3f438d95b453d0d5f7910"}
+      {
+        "source": "20fe44178844bf186cbea61de01ca9d9a30f8a1d",
+        "cherry_pick": "c634dda7871a64b421deb386d0b8282292c1e35f"
+      },
+      {
+        "source": "6253bf001b61b296d6054b8de95a152da04c3fbe",
+        "cherry_pick": "4ba9fcd2d0933905fce3f438d95b453d0d5f7910"
+      }
     ],
     "rust_tree_matches_origin_dev": "2681387da42c17f73b9ba980d06b724b31e485ff",
     "prepare_dist": "apply and --check passed in predecessor session",
     "cargo_check": "passed in predecessor session; 57 library warnings and 2 manifest warnings",
     "offline": "passed in predecessor session; 109 files; 662 Python + 19 Node = 681/681; floor 109/681",
-    "cross_track_patches": ["desktop model form reaches local_models_discover IPC", "terminal/model IPC registration and extraction guards", "split TERM/PII markers survive gateway integrity buffer", "offline floor raised to 109 files / 681 assertions"],
+    "cross_track_patches": [
+      "desktop model form reaches local_models_discover IPC",
+      "terminal/model IPC registration and extraction guards",
+      "split TERM/PII markers survive gateway integrity buffer",
+      "offline floor raised to 109 files / 681 assertions"
+    ],
     "mutation_evidence": "predecessor logs mutation-ipc.log and mutation-redaction.log show expected failures; correct implementation restored before six green gates",
     "archived_session_logs": [
       "design/archive/sessions/session_log_2026-12-11_路线B1_0.14.32前端基线换代.md",
@@ -354,8 +406,19 @@
       "browser_smoke": "Kettu built-in isolated browser; release dist at port 5197 rendered title/menu/session and bootstrap; gateway port 8787 unavailable and favicon 404; not desktop E2E",
       "full_six_gates_rerun": false
     },
-    "boundaries": ["remote direct redaction validates whole response before releasing events, 16 MiB cap and delayed first chunk", "gateway pollution guard buffers up to 16 MiB and delays first chunk", "automatic advisor requires an independent configured planning model"],
-    "not_verified": ["native Keychain runtime", "Linux runtime", "Windows runtime", "desktop E2E", "live remote model/proxy E2E", "server suite"]
+    "boundaries": [
+      "remote direct redaction validates whole response before releasing events, 16 MiB cap and delayed first chunk",
+      "gateway pollution guard buffers up to 16 MiB and delays first chunk",
+      "automatic advisor requires an independent configured planning model"
+    ],
+    "not_verified": [
+      "native Keychain runtime",
+      "Linux runtime",
+      "Windows runtime",
+      "desktop E2E",
+      "live remote model/proxy E2E",
+      "server suite"
+    ]
   },
   "wave1_rust_verification": {
     "verification_stage": "historical Rust-only track",
@@ -369,8 +432,24 @@
     "mutation_expected_failures": 13,
     "mutation_restored_passed": 779,
     "mutation_restored_failed": 0,
-    "scope": ["H1", "H2", "H3", "H5", "H6-Rust", "H7", "I1-Rust", "B5"],
-    "not_verified": ["native Keychain runtime", "Linux bubblewrap runtime", "Windows runtime", "installed-app UI", "Claude Code parallel track", "server suite (historical counts retained)"]
+    "scope": [
+      "H1",
+      "H2",
+      "H3",
+      "H5",
+      "H6-Rust",
+      "H7",
+      "I1-Rust",
+      "B5"
+    ],
+    "not_verified": [
+      "native Keychain runtime",
+      "Linux bubblewrap runtime",
+      "Windows runtime",
+      "installed-app UI",
+      "Claude Code parallel track",
+      "server suite (historical counts retained)"
+    ]
   },
   "wave1_frontend_verification": {
     "verification_stage": "historical frontend-only track",
@@ -383,7 +462,14 @@
     "cargo_test_lib_passed": 763,
     "offline_files": 108,
     "offline_assertions": 667,
-    "scope": ["H4", "H6-gateway", "H8", "I1-frontend", "B5", "MCP freeze UI"]
+    "scope": [
+      "H4",
+      "H6-gateway",
+      "H8",
+      "I1-frontend",
+      "B5",
+      "MCP freeze UI"
+    ]
   },
   "wave1_integration": {
     "verified_at": "2026-12-11",
@@ -391,8 +477,14 @@
     "gates_passed": 6,
     "gates_failed": 0,
     "merge_order": [
-      {"source": "3a67071b57e2904d253763e5c0da00fc0a12a23c", "cherry_pick": "3d2c65d"},
-      {"source": "25b536762318eab8e3ee46d30ed9738657844cef", "cherry_pick": "c4f41ae"}
+      {
+        "source": "3a67071b57e2904d253763e5c0da00fc0a12a23c",
+        "cherry_pick": "3d2c65d"
+      },
+      {
+        "source": "25b536762318eab8e3ee46d30ed9738657844cef",
+        "cherry_pick": "c4f41ae"
+      }
     ],
     "npm_ipc_registration_guard": "passed",
     "prepare_dist": "apply and --check passed",
@@ -401,7 +493,51 @@
     "dependency_links_to_external_projects": 0,
     "active_session_logs": 2,
     "browser_smoke": "generated release dist rendered in browser; gateway unavailable; not desktop E2E",
-    "historical_counts": ["server_prompts", "server_all", "wave1_rust_verification", "wave1_frontend_verification"],
-    "not_verified": ["native Keychain runtime", "Linux bubblewrap runtime", "Windows runtime", "desktop E2E", "server suite", "environment manifest UI"]
+    "historical_counts": [
+      "server_prompts",
+      "server_all",
+      "wave1_rust_verification",
+      "wave1_frontend_verification"
+    ],
+    "not_verified": [
+      "native Keychain runtime",
+      "Linux bubblewrap runtime",
+      "Windows runtime",
+      "desktop E2E",
+      "server suite",
+      "environment manifest UI"
+    ]
+  },
+  "plugin_page_and_brand_fix": {
+    "verified_at": "2026-12-12",
+    "status": "read-only plugin_user_config_read IPC + frontend routing; OL brand logo wired into dist; all gates green; built, installed, verified and live smoke tested",
+    "topic_branch": "kettu/google",
+    "topic_commit": "fbdc58ef8c9fc3e05abd4a76bc5ed10317f94281",
+    "main_merge_commit": "8006ca42283f2b3f9b872fb2560296fee0515ccb",
+    "files": [
+      "product/app/src-tauri/src/mcp.rs",
+      "product/app/src-tauri/src/lib.rs",
+      "product/release/frontend/ol_user_paths.js",
+      "product/release/frontend/patch_user_paths.py",
+      "product/release/frontend/test_user_paths.py",
+      "product/release/frontend/test_ipc_command_parity.py",
+      "product/scripts/prepare_dist.sh",
+      "product/app/public/logo.png"
+    ],
+    "root_cause": "plugin page used files::read_text_file/read_dir on ~/.openlumind, which blocked_home_subpath rejects as a sensitive directory; copy still said ~/.mrdayone; /logo.png was the upstream M mark",
+    "ipc_contract": "plugin_user_config_read() -> {appDir, settingsExists, settingsText, settingsError, agents[], agentsErrors[], ccPlugins[]}; read-only; confined to ~/.openlumind; symlink targets resolved inside their base; settings 1 MiB, agent 128 KiB & 128 files, plugin doc 512 KiB & 128 dirs",
+    "security_boundary": "files.rs sensitive-directory guard untouched; ~/.openlumind is not added to the generic tool allowlist; ~/.mrdayone and ~/.lumind are never read",
+    "copy_policy": "user-level ~/.mrdayone paths in visible/model-facing copy moved to ~/.openlumind; project .mrdayone, legacy skill meta and ~/.mrdayone/assemblies/.backup migration backup kept",
+    "logo": "product/app/public/logo.png = 512x512 transparent OL green mark; prepare_dist.sh copies and verifies both dist/logo.png and dist/assets/logo--*.png; src/assets/logo.png and src-tauri/icons/icon.png unchanged",
+    "empty_state": "ownConfig.items no longer suppresses \"还没有插件。\" when no plugins/agents are installed; read errors still suppress it and are shown",
+    "tests": "cargo test --locked --lib -- --test-threads=1 883/0/20; npm test 4056/0/2 (4058); test_user_paths 2/2; IPC parity 5/5; prepare_dist apply/check exit 0; run_offline 117 files 746 Python + 19 Node = 765/765 ALL GREEN; three mutation checks turned red",
+    "install_verify": "install_app.sh build exit 0 (5m20s); install exit 0; verify exit 0; rollback OpenLumind.app.bak-20261212-220308; binary sha256 7a31f4ec34d43618a06ec0868737e8011453b85ba62eed76ec20f3e0d575fcf8",
+    "live_smoke": {
+      "health": "HTTP 200; status ok; managed true; runtime_protocol 1; tools 92; tools_legacy_v3 144; knowledge_chunks 2046; version 0dc6858f668a08c5",
+      "plugin_page": "设置 › 插件（已安装）：无 access denied；显示「还没有插件。」空态与「管理自定义配置 / 你在 ~/.openlumind 里写的员工、钩子、命令和工具。声明的工具 2」；截图已在会话中留证",
+      "appearance": "设置 › 外观 › 应用图标：软件图标预览为 OL 绿色透明 mark（非上游 M）；截图已在会话中留证",
+      "user_dirs": "~/.mrdayone mtime 2026-12-12 16:09:44 unchanged; ~/.lumind mtime 2026-12-10 10:10:02 unchanged; ~/.openlumind 只读核查，未创建 settings.json/agents；mcp.json sha256 4970fcfa… unchanged",
+      "install": "install_app.sh build/install/verify exit 0; lumind-ide sha256 7a31f4ec…; rollback OpenLumind.app.bak-20261212-220308"
+    }
   }
 }
