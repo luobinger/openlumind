@@ -45,6 +45,8 @@ const EMPTY_STREAM_PROGRESS_TIMEOUT_MAX_SECS: u64 = 60;
 const STREAM_STALL_TIMEOUT_MIN_SECS: u64 = 15;
 const STREAM_STALL_TIMEOUT_MAX_SECS: u64 = 300;
 const STREAM_READ_POLL: Duration = Duration::from_secs(2);
+const STREAM_RESUME_HEADER: &str = "x-ide-stream-resume";
+const MAX_STREAM_RESUMES: usize = 2;
 const INCOMPLETE_SSE_STREAM_ERROR: &str = "AI stream closed before data: [DONE]（连接提前结束）；响应可能被截断，已拒绝本轮结果，请重试。";
 const AI_ERROR_BODY_READ_TIMEOUT: Duration = Duration::from_secs(2);
 const MAX_AI_ERROR_BODY_BYTES: usize = 64 * 1024;
@@ -196,7 +198,7 @@ fn cancellation_id(config: &AiConfig) -> Option<String> {
         .map(str::to_string)
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AiConfig {
     #[serde(default)]
@@ -366,6 +368,9 @@ pub struct AiConfig {
     /// 上一次失败的出口 ID。重试/续传时回发给网关，让它避开刚断掉的那个出口。
     #[serde(default)]
     pub avoid_endpoint: Option<String>,
+    /// 是否启用断流字节续传（`x-ide-stream-resume: 1`）。默认 `None` 时对自家网关自动启用，外部直连不启用。
+    #[serde(default)]
+    pub stream_resume: Option<bool>,
 }
 
 /// Streamed back to the frontend over a Tauri channel as the model responds.
@@ -499,6 +504,10 @@ pub async fn ai_complete(
     messages: Vec<serde_json::Value>,
     max_tokens: u32,
 ) -> Result<serde_json::Value, String> {
+    let mut config = config;
+    if config.stream_resume.is_none() {
+        config.stream_resume = Some(false);
+    }
     let (messages, redaction) = redact_relay_messages(&config, messages)?;
     let cancel_id = cancellation_id(&config);
     let cancel_flag = cancel_id.as_deref().map(register_cancel);
@@ -1148,6 +1157,100 @@ async fn read_ai_error_body_with_limits(
     }
 }
 
+fn valid_ide_trace_id(value: &str) -> bool {
+    (8..=128).contains(&value.len())
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+}
+
+fn stream_resume_enabled(config: &AiConfig) -> bool {
+    match config.stream_resume {
+        Some(enabled) => enabled,
+        None => is_our_gateway(&config.base_url),
+    }
+}
+
+fn stream_resume_url(base_url: &str) -> Result<String, String> {
+    let base = base_url.trim().trim_end_matches('/');
+    if !(base.starts_with("http://") || base.starts_with("https://")) {
+        return Err("AI base URL must start with http:// or https://".into());
+    }
+    for suffix in ["/chat/completions", "/messages", "/responses"] {
+        if let Some(stripped) = base.strip_suffix(suffix) {
+            return Ok(format!("{stripped}/stream/resume"));
+        }
+    }
+    let api_base = if base.ends_with("/v1") || base.contains("/v1/") {
+        base.to_string()
+    } else {
+        format!("{base}/v1")
+    };
+    Ok(format!("{api_base}/stream/resume"))
+}
+
+fn parse_mse_stream_headers(
+    headers: &reqwest::header::HeaderMap,
+) -> Result<(bool, Option<String>, u64), String> {
+    let mse_stream = headers.get("x-mse-stream").is_some();
+    let mse_sid = headers
+        .get("x-mse-sid")
+        .and_then(|v| v.to_str().ok())
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty());
+    if mse_stream && !MSE.can_open_sse(mse_sid.as_deref()) {
+        return Err(MSE_SESSION_GONE.to_string());
+    }
+    let mse_req_seq = if mse_stream {
+        headers
+            .get("x-mse-seq")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0)
+    } else {
+        0
+    };
+    Ok((mse_stream, mse_sid, mse_req_seq))
+}
+
+async fn post_stream_resume(
+    config: &AiConfig,
+    session_id: &str,
+    run_id: &str,
+    offset: u64,
+    timeout: Duration,
+    cancel: Option<&AtomicBool>,
+) -> Result<reqwest::Response, String> {
+    let proxy = if is_our_gateway(&config.base_url) {
+        None
+    } else {
+        crate::proxy::outbound_proxy(config.proxy_url.as_deref(), config.follow_system_proxy)?
+    };
+    let owned = if proxy.is_some() {
+        Some(crate::proxy::outbound_client(proxy.as_deref())?)
+    } else {
+        None
+    };
+    let client = owned.as_ref().unwrap_or(&HTTP);
+    let url = stream_resume_url(&config.base_url)?;
+    let mut resume_cfg = config.clone();
+    resume_cfg.stream_resume = Some(false);
+    let payload = serde_json::json!({
+        "session": session_id,
+        "run": run_id,
+        "offset": offset,
+    });
+    post_chat_once(client, &url, &resume_cfg, &payload, timeout, cancel)
+        .await
+        .map_err(|error| {
+            if proxy.is_some() && error != CANCELLED_AI_REQUEST {
+                "PROXY_CONNECT_FAILED: 代理不可达或连接失败；未直连重试".into()
+            } else {
+                error
+            }
+        })
+}
+
 /// Normalize an OpenAI-compatible chat endpoint. Users usually paste a base URL
 /// such as `https://api.openai.com/v1`, but many paste the provider root
 /// (`https://api.openai.com`) or a full `/chat/completions` URL. Accept all three
@@ -1226,23 +1329,24 @@ fn with_ide_headers(rb: reqwest::RequestBuilder, config: &AiConfig) -> reqwest::
     }) {
         rb = rb.header("x-ide-request-id", request_id);
     }
-    if let Some(run_id) = config.ide_run_id.as_deref().filter(|value| {
-        (8..=128).contains(&value.len())
-            && value
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
-    }) {
+    if let Some(run_id) = config
+        .ide_run_id
+        .as_deref()
+        .filter(|value| valid_ide_trace_id(value))
+    {
         rb = rb.header("x-ide-run-id", run_id);
     }
     // 会话级亲和键。网关拿它把同一段对话路由回同一台上游机器 —— run id 是每条用户
     // 消息新造的，只有它稳得住整段会话。校验和 run id 逐字一致。
-    if let Some(session_id) = config.ide_session_id.as_deref().filter(|value| {
-        (8..=128).contains(&value.len())
-            && value
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
-    }) {
+    if let Some(session_id) = config
+        .ide_session_id
+        .as_deref()
+        .filter(|value| valid_ide_trace_id(value))
+    {
         rb = rb.header("x-ide-session-id", session_id);
+    }
+    if stream_resume_enabled(config) {
+        rb = rb.header(STREAM_RESUME_HEADER, "1");
     }
     // 只校验它是合法 base64 字符集且有界：内容是用户原话，网关那边解码后自己再截。
     if let Some(goal) = config.ide_session_goal.as_deref().filter(|value| {
@@ -2023,6 +2127,7 @@ mod ide_header_tests {
             ide_timezone: Some("America/Los_Angeles".into()),
             ide_utc_offset_minutes: Some(-420),
             avoid_endpoint: None,
+            stream_resume: None,
         }
     }
 
@@ -2505,6 +2610,7 @@ mod stream_timeout_tests {
             ide_timezone: None,
             ide_utc_offset_minutes: None,
             avoid_endpoint: None,
+            stream_resume: None,
         }
     }
 
@@ -3925,7 +4031,7 @@ data: [DONE]
 }
 
 async fn ai_chat_stream(
-    config: AiConfig,
+    mut config: AiConfig,
     messages: Vec<serde_json::Value>,
     tools: Option<Vec<serde_json::Value>>,
     on_event: Channel<AiEvent>,
@@ -3939,6 +4045,19 @@ async fn ai_chat_stream(
     let cancel_id = cancellation_id(&config);
     let cancel_flag = cancel_id.as_deref().map(register_cancel);
     let _cancel_guard = cancel_id.map(CancelGuard);
+    let mut can_resume = stream_resume_enabled(&config);
+    if can_resume {
+        if !config
+            .ide_session_id
+            .as_deref()
+            .is_some_and(valid_ide_trace_id)
+        {
+            config.ide_session_id = Some(format!("sess_{}", uuid::Uuid::new_v4().simple()));
+        }
+        if !config.ide_run_id.as_deref().is_some_and(valid_ide_trace_id) {
+            config.ide_run_id = Some(format!("run_{}", uuid::Uuid::new_v4().simple()));
+        }
+    }
     send_stream_metric(&on_event, stream_started, "requestStarted", None);
     let mut payload = serde_json::json!({
         "model": config.model,
@@ -4073,32 +4192,49 @@ async fn ai_chat_stream(
         .map(|v| v.trim().to_string())
         .filter(|v| !v.is_empty());
 
-    // 同上：只看头，会话按 sid 找（mse.rs 的 Sessions）。
-    let mse_stream = resp.headers().get("x-mse-stream").is_some();
-    let mse_sid: Option<String> = resp
+    let resume_session = resp
         .headers()
-        .get("x-mse-sid")
+        .get("x-ide-session-id")
         .and_then(|v| v.to_str().ok())
-        .map(|v| v.trim().to_string())
-        .filter(|v| !v.is_empty());
-    if mse_stream && !MSE.can_open_sse(mse_sid.as_deref()) {
-        let message = MSE_SESSION_GONE.to_string();
-        let _ = on_event.send(AiEvent::Error {
-            message: message.clone(),
-            endpoint: gateway_endpoint.clone(),
-            retry_elsewhere: None,
-        });
-        return Err(message);
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .map(str::to_string)
+        .or_else(|| config.ide_session_id.clone())
+        .unwrap_or_default();
+    let resume_run = resp
+        .headers()
+        .get("x-ide-run-id")
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .map(str::to_string)
+        .or_else(|| config.ide_run_id.clone())
+        .unwrap_or_default();
+    if resp
+        .headers()
+        .get(STREAM_RESUME_HEADER)
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        == Some("0")
+        || resume_session.is_empty()
+        || resume_run.is_empty()
+    {
+        can_resume = false;
     }
-    let mse_req_seq: u64 = if mse_stream {
-        resp.headers()
-            .get("x-mse-seq")
-            .and_then(|v| v.to_str().ok())
-            .and_then(|v| v.parse().ok())
-            .unwrap_or(0)
-    } else {
-        0
-    };
+
+    // 同上：只看头，会话按 sid 找（mse.rs 的 Sessions）。
+    let (mut mse_stream, mut mse_sid, mut mse_req_seq) =
+        match parse_mse_stream_headers(resp.headers()) {
+            Ok(parsed) => parsed,
+            Err(message) => {
+                let _ = on_event.send(AiEvent::Error {
+                    message: message.clone(),
+                    endpoint: gateway_endpoint.clone(),
+                    retry_elsewhere: None,
+                });
+                return Err(message);
+            }
+        };
     let mut mse_frame: u64 = 0;
 
     let mut stream = resp.bytes_stream();
@@ -4116,6 +4252,9 @@ async fn ai_chat_stream(
     // chunks and arbitrary response bytes never extend either deadline.
     let mut progress = StreamProgressDeadline::new(stream_started, timeouts);
     let mut raw_stream_bytes: u64 = 0;
+    let mut resume_offset: u64 = 0;
+    let mut resume_attempts: usize = 0;
+    let mut saw_stream_error = false;
     let mut sent_first_chunk_metric = false;
     let mut sent_first_progress_metric = false;
     // A native Anthropic `tool_use` sends identity in `content_block_start` and
@@ -4150,29 +4289,98 @@ async fn ai_chat_stream(
         let chunk = match tokio::time::timeout(remaining.min(STREAM_READ_POLL), stream.next()).await
         {
             Ok(Some(Ok(c))) => c,
-            // A mid-stream read error means the connection dropped partway (common
-            // on cross-border / lossy links — "error decoding response body"). Keep
-            // what we've already streamed and end the turn gracefully.
-            Ok(Some(Err(e))) => {
-                let _ = on_event.send(AiEvent::Error {
-                    message: stream_break_message(&e),
-                    endpoint: gateway_endpoint.clone(),
-                    retry_elsewhere: None,
-                });
-                let _ = on_event.send(AiEvent::Done);
-                return Ok(());
-            }
-            Ok(None) => {
-                // OpenAI-compatible SSE is complete only after the explicit [DONE]
-                // sentinel. A clean TCP EOF can still be a proxy/upstream truncation;
-                // treating it as Done would authorize partially streamed tool arguments.
-                let message = INCOMPLETE_SSE_STREAM_ERROR.to_string();
-                let _ = on_event.send(AiEvent::Error {
-                    message: message.clone(),
-                    endpoint: gateway_endpoint.clone(),
-                    retry_elsewhere: None,
-                });
-                return Err(message);
+            Ok(broken @ (Some(Err(_)) | None)) => {
+                if request_was_cancelled(cancel_flag.as_deref()) {
+                    let _ = on_event.send(AiEvent::Done);
+                    return Ok(());
+                }
+                if can_resume && !saw_stream_error && resume_attempts < MAX_STREAM_RESUMES {
+                    resume_attempts += 1;
+                    let resume_resp = match post_stream_resume(
+                        &config,
+                        &resume_session,
+                        &resume_run,
+                        resume_offset,
+                        timeouts.response_headers,
+                        cancel_flag.as_deref(),
+                    )
+                    .await
+                    {
+                        Ok(r) => r,
+                        Err(error) if error == CANCELLED_AI_REQUEST => {
+                            let _ = on_event.send(AiEvent::Done);
+                            return Ok(());
+                        }
+                        Err(error) => {
+                            let _ = on_event.send(AiEvent::Error {
+                                message: error.clone(),
+                                endpoint: gateway_endpoint.clone(),
+                                retry_elsewhere: None,
+                            });
+                            return Err(error);
+                        }
+                    };
+                    if !resume_resp.status().is_success() {
+                        let status = resume_resp.status();
+                        let text = read_ai_error_body(resume_resp).await;
+                        let message = route_http_error(&config, status, &text);
+                        let _ = on_event.send(AiEvent::Error {
+                            message: message.clone(),
+                            endpoint: gateway_endpoint.clone(),
+                            retry_elsewhere: None,
+                        });
+                        return Err(message);
+                    }
+                    if mse_stream {
+                        buf.clear();
+                    }
+                    let (next_mse, next_sid, next_seq) =
+                        match parse_mse_stream_headers(resume_resp.headers()) {
+                            Ok(parsed) => parsed,
+                            Err(message) => {
+                                let _ = on_event.send(AiEvent::Error {
+                                    message: message.clone(),
+                                    endpoint: gateway_endpoint.clone(),
+                                    retry_elsewhere: None,
+                                });
+                                return Err(message);
+                            }
+                        };
+                    mse_stream = next_mse;
+                    mse_sid = next_sid;
+                    mse_req_seq = next_seq;
+                    mse_frame = 0;
+                    stream = resume_resp.bytes_stream();
+                    progress.record_bytes(Instant::now());
+                    continue;
+                }
+                match broken {
+                    // A mid-stream read error means the connection dropped partway (common
+                    // on cross-border / lossy links — "error decoding response body"). Keep
+                    // what we've already streamed and end the turn gracefully.
+                    Some(Err(e)) => {
+                        let _ = on_event.send(AiEvent::Error {
+                            message: stream_break_message(&e),
+                            endpoint: gateway_endpoint.clone(),
+                            retry_elsewhere: None,
+                        });
+                        let _ = on_event.send(AiEvent::Done);
+                        return Ok(());
+                    }
+                    None => {
+                        // OpenAI-compatible SSE is complete only after the explicit [DONE]
+                        // sentinel. A clean TCP EOF can still be a proxy/upstream truncation;
+                        // treating it as Done would authorize partially streamed tool arguments.
+                        let message = INCOMPLETE_SSE_STREAM_ERROR.to_string();
+                        let _ = on_event.send(AiEvent::Error {
+                            message: message.clone(),
+                            endpoint: gateway_endpoint.clone(),
+                            retry_elsewhere: None,
+                        });
+                        return Err(message);
+                    }
+                    Some(Ok(_)) => unreachable!(),
+                }
             }
             Err(_elapsed) => {
                 if progress.remaining(Instant::now()).is_none() {
@@ -4190,6 +4398,9 @@ async fn ai_chat_stream(
         // 只统计字节；activity 的判定放到 SSE 行解析处——`: ping` 心跳注释和
         // 空 role 预热帧不能算"开始输出"，否则 first_progress 大窗会被降级成 empty_stream 小窗。
         raw_stream_bytes = raw_stream_bytes.saturating_add(chunk.len() as u64);
+        if !mse_stream {
+            resume_offset = resume_offset.saturating_add(chunk.len() as u64);
+        }
         // 心跳也算——它证明的是连接还通，正是 limit_and_anchor 要的那个信号。
         progress.record_bytes(Instant::now());
         if !sent_first_chunk_metric {
@@ -4257,6 +4468,7 @@ async fn ai_chat_stream(
                             let _ = on_event.send(AiEvent::Done);
                             return Ok(());
                         }
+                        resume_offset = resume_offset.saturating_add(plaintext.len() as u64);
                         mse_inner = extract_mse_inner_data(&plaintext)?;
                         mse_inner.as_str()
                     }
@@ -4520,6 +4732,7 @@ async fn ai_chat_stream(
                     .and_then(|m| m.as_str())
                     .filter(|m| !m.trim().is_empty())
                 {
+                    saw_stream_error = true;
                     let side = v["error"]["where"].as_str().unwrap_or("upstream");
                     let side = if side == "gateway" { "网关" } else { "上游" };
                     let _ = on_event.send(AiEvent::Error {
@@ -6429,5 +6642,370 @@ mod gateway_url_tests {
         ] {
             assert!(!is_our_gateway(url), "误判为自家网关: {url}");
         }
+    }
+}
+
+#[cfg(test)]
+mod stream_resume_tests {
+    use super::*;
+    use std::io::{Read, Write};
+
+    fn read_http_req(socket: &mut std::net::TcpStream) -> (String, String) {
+        socket.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        let mut buf = Vec::new();
+        let mut tmp = [0u8; 4096];
+        let mut header_end = None;
+        let mut content_len = 0usize;
+        loop {
+            let n = socket.read(&mut tmp).unwrap();
+            if n == 0 {
+                break;
+            }
+            buf.extend_from_slice(&tmp[..n]);
+            if header_end.is_none() {
+                if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                    header_end = Some(pos);
+                    let head = String::from_utf8_lossy(&buf[..pos]).to_ascii_lowercase();
+                    content_len = head
+                        .lines()
+                        .find_map(|l| l.strip_prefix("content-length:"))
+                        .and_then(|v| v.trim().parse().ok())
+                        .unwrap_or(0);
+                }
+            }
+            if let Some(end) = header_end {
+                if buf.len() >= end + 4 + content_len {
+                    break;
+                }
+            }
+        }
+        let end = header_end.unwrap_or(buf.len());
+        let head = String::from_utf8_lossy(&buf[..end]).into_owned();
+        let body = if end + 4 <= buf.len() {
+            String::from_utf8_lossy(&buf[end + 4..]).into_owned()
+        } else {
+            String::new()
+        };
+        (head, body)
+    }
+
+    fn accept_within(listener: &std::net::TcpListener, timeout: Duration) -> Option<std::net::TcpStream> {
+        listener.set_nonblocking(true).unwrap();
+        let deadline = Instant::now() + timeout;
+        while Instant::now() < deadline {
+            match listener.accept() {
+                Ok((stream, _)) => {
+                    stream.set_nonblocking(false).unwrap();
+                    return Some(stream);
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Err(e) => panic!("listener accept failed: {e}"),
+            }
+        }
+        None
+    }
+
+    fn test_config(base_url: String) -> AiConfig {
+        serde_json::from_value(serde_json::json!({
+            "baseUrl": base_url,
+            "apiKey": "test-key",
+            "model": "test-model",
+            "streamResume": true,
+            "ideSessionId": "sess_12345678",
+            "ideRunId": "run_12345678"
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn stream_resume_url_and_header_policy() {
+        assert_eq!(
+            stream_resume_url("http://127.0.0.1:8787").unwrap(),
+            "http://127.0.0.1:8787/v1/stream/resume"
+        );
+        assert_eq!(
+            stream_resume_url("http://127.0.0.1:8787/v1").unwrap(),
+            "http://127.0.0.1:8787/v1/stream/resume"
+        );
+        assert_eq!(
+            stream_resume_url("http://127.0.0.1:8787/v1/chat/completions").unwrap(),
+            "http://127.0.0.1:8787/v1/stream/resume"
+        );
+        assert_eq!(
+            stream_resume_url("https://mrday.one/v1/responses").unwrap(),
+            "https://mrday.one/v1/stream/resume"
+        );
+
+        let gw_cfg: AiConfig = serde_json::from_value(serde_json::json!({
+            "baseUrl": "http://127.0.0.1:8787/v1",
+            "apiKey": "k",
+            "model": "m"
+        }))
+        .unwrap();
+        let gw_req = with_ide_headers(reqwest::Client::new().post("http://127.0.0.1:8787/v1/chat/completions"), &gw_cfg)
+            .build()
+            .unwrap();
+        assert_eq!(gw_req.headers().get("x-ide-stream-resume").unwrap(), "1");
+
+        let ext_cfg: AiConfig = serde_json::from_value(serde_json::json!({
+            "baseUrl": "https://api.openai.com/v1",
+            "apiKey": "k",
+            "model": "m"
+        }))
+        .unwrap();
+        let ext_req = with_ide_headers(reqwest::Client::new().post("https://api.openai.com/v1/chat/completions"), &ext_cfg)
+            .build()
+            .unwrap();
+        assert!(!ext_req.headers().contains_key("x-ide-stream-resume"));
+    }
+
+    #[tokio::test]
+    async fn resumes_mid_stream_eof_at_exact_byte_offset_including_split_utf8() {
+        let full = b"data: {\"choices\":[{\"delta\":{\"content\":\"\xe4\xbd\xa0\xe5\xa5\xbd\xe4\xb8\x96\xe7\x95\x8c\"}}]}\n\ndata: [DONE]\n\n";
+        // Cut right inside the 3-byte UTF-8 sequence of '你' (0xe4 0xbd 0xa0)
+        let cut = full.iter().position(|&b| b == 0xe4).unwrap() + 1;
+        assert!(std::str::from_utf8(&full[..cut]).is_err(), "cut must split a UTF-8 char");
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let seen = Arc::new(Mutex::new(Vec::<(String, String)>::new()));
+        let seen_srv = seen.clone();
+
+        let server = std::thread::spawn(move || {
+            // Request 1: initial /v1/chat/completions -> send first `cut` bytes then drop EOF
+            let (mut s1, _) = listener.accept().unwrap();
+            let (h1, _) = read_http_req(&mut s1);
+            seen_srv.lock().unwrap().push((h1.clone(), String::new()));
+            let resp1 = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nx-ide-session-id: sess_12345678\r\nx-ide-run-id: run_gw_issued\r\nConnection: close\r\n\r\n";
+            s1.write_all(resp1.as_bytes()).unwrap();
+            s1.write_all(&full[..cut]).unwrap();
+            s1.flush().unwrap();
+            drop(s1);
+
+            // Request 2: /v1/stream/resume -> verify offset and send remainder
+            let Some(mut s2) = accept_within(&listener, Duration::from_secs(1)) else {
+                return;
+            };
+            let (h2, b2) = read_http_req(&mut s2);
+            seen_srv.lock().unwrap().push((h2, b2.clone()));
+            let req_json: serde_json::Value = serde_json::from_str(&b2).unwrap();
+            assert_eq!(req_json["session"], "sess_12345678");
+            assert_eq!(req_json["run"], "run_gw_issued");
+            assert_eq!(req_json["offset"], cut as u64);
+            let resp2 = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n";
+            s2.write_all(resp2.as_bytes()).unwrap();
+            s2.write_all(&full[cut..]).unwrap();
+            s2.flush().unwrap();
+            drop(s2);
+        });
+
+        let events = Arc::new(Mutex::new(Vec::<serde_json::Value>::new()));
+        let ev_tx = events.clone();
+        let channel: Channel<AiEvent> = Channel::new(move |body| {
+            ev_tx.lock().unwrap().push(body.deserialize::<serde_json::Value>().unwrap());
+            Ok(())
+        });
+
+        let cfg = test_config(format!("http://{addr}/v1"));
+        let res = ai_chat_inner(
+            cfg,
+            vec![serde_json::json!({"role": "user", "content": "hi"})],
+            Some(vec![]),
+            channel,
+        )
+        .await;
+        server.join().unwrap();
+
+        assert!(res.is_ok(), "stream resume should succeed cleanly: {res:?}");
+        let reqs = seen.lock().unwrap();
+        assert_eq!(reqs.len(), 2);
+        assert!(reqs[0].0.starts_with("POST /v1/chat/completions "));
+        assert!(reqs[0].0.to_ascii_lowercase().contains("x-ide-stream-resume: 1"));
+        assert!(reqs[1].0.starts_with("POST /v1/stream/resume "));
+
+        let events = events.lock().unwrap();
+        let text: String = events
+            .iter()
+            .filter(|e| e["kind"] == "token")
+            .map(|e| e["delta"].as_str().unwrap_or_default().to_string())
+            .collect();
+        assert_eq!(text, "你好世界");
+        assert!(events.iter().any(|e| e["kind"] == "done"));
+    }
+
+    #[tokio::test]
+    async fn resumes_at_most_twice_on_repeated_breaks() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let paths = Arc::new(Mutex::new(Vec::<String>::new()));
+        let paths_srv = paths.clone();
+
+        let server = std::thread::spawn(move || {
+            // 1 initial + 2 resumes = 3 total connections; must NOT make a 4th request
+            let chunks = [
+                b"data: {\"choices\":[{\"delta\":{\"content\":\"A\"}}]}\n\n".as_slice(),
+                b"data: {\"choices\":[{\"delta\":{\"content\":\"B\"}}]}\n\n".as_slice(),
+                b"data: {\"choices\":[{\"delta\":{\"content\":\"C\"}}]}\n\n".as_slice(),
+            ];
+            for (i, ch) in chunks.iter().enumerate() {
+                let Some(mut s) = accept_within(&listener, Duration::from_secs(1)) else {
+                    return;
+                };
+                let (h, b) = read_http_req(&mut s);
+                let first_line = h.lines().next().unwrap_or("").to_string();
+                paths_srv.lock().unwrap().push(first_line);
+                if i > 0 {
+                    let v: serde_json::Value = serde_json::from_str(&b).unwrap();
+                    let expected_off: usize = chunks[..i].iter().map(|c| c.len()).sum();
+                    assert_eq!(v["offset"], expected_off as u64);
+                }
+                // Deliberately send declared Content-Length larger than body so hyper reports mid-stream read error
+                let hdr = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    ch.len() + 64
+                );
+                s.write_all(hdr.as_bytes()).unwrap();
+                s.write_all(ch).unwrap();
+                s.flush().unwrap();
+                drop(s);
+            }
+
+            listener.set_nonblocking(true).unwrap();
+            let deadline = Instant::now() + Duration::from_millis(120);
+            while Instant::now() < deadline {
+                if let Ok((mut extra, _)) = listener.accept() {
+                    let (h, _) = read_http_req(&mut extra);
+                    paths_srv.lock().unwrap().push(h.lines().next().unwrap_or("").to_string());
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        });
+
+        let events = Arc::new(Mutex::new(Vec::<serde_json::Value>::new()));
+        let ev_tx = events.clone();
+        let channel: Channel<AiEvent> = Channel::new(move |body| {
+            ev_tx.lock().unwrap().push(body.deserialize::<serde_json::Value>().unwrap());
+            Ok(())
+        });
+
+        let cfg = test_config(format!("http://{addr}/v1"));
+        let _ = ai_chat_inner(
+            cfg,
+            vec![serde_json::json!({"role": "user", "content": "hi"})],
+            Some(vec![]),
+            channel,
+        )
+        .await;
+        server.join().unwrap();
+
+        let paths = paths.lock().unwrap();
+        assert_eq!(paths.len(), 3, "expected 1 initial + 2 resumes only, got {paths:?}");
+        assert!(paths[0].starts_with("POST /v1/chat/completions "));
+        assert!(paths[1].starts_with("POST /v1/stream/resume "));
+        assert!(paths[2].starts_with("POST /v1/stream/resume "));
+
+        let events = events.lock().unwrap();
+        assert!(events.iter().any(|e| e["kind"] == "error"));
+    }
+
+    #[tokio::test]
+    async fn non_stream_break_errors_do_not_trigger_resume() {
+        for status in ["401 Unauthorized", "400 Bad Request"] {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let addr = listener.local_addr().unwrap();
+            let count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            let count_srv = count.clone();
+
+            let server = std::thread::spawn(move || {
+                let (mut s, _) = listener.accept().unwrap();
+                let _ = read_http_req(&mut s);
+                count_srv.fetch_add(1, Ordering::SeqCst);
+                let body = r#"{"error":{"message":"rejected"}}"#;
+                let resp = format!(
+                    "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                s.write_all(resp.as_bytes()).unwrap();
+                s.flush().unwrap();
+                drop(s);
+
+                listener.set_nonblocking(true).unwrap();
+                let deadline = Instant::now() + Duration::from_millis(100);
+                while Instant::now() < deadline {
+                    if let Ok((mut s2, _)) = listener.accept() {
+                        let _ = read_http_req(&mut s2);
+                        count_srv.fetch_add(1, Ordering::SeqCst);
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+            });
+
+            let channel: Channel<AiEvent> = Channel::new(|_| Ok(()));
+            let cfg = test_config(format!("http://{addr}/v1"));
+            let err = ai_chat_inner(
+                cfg,
+                vec![serde_json::json!({"role": "user", "content": "hi"})],
+                Some(vec![]),
+                channel,
+            )
+            .await
+            .unwrap_err();
+            server.join().unwrap();
+            assert!(err.contains("rejected"));
+            assert_eq!(count.load(Ordering::SeqCst), 1, "{status} must not call /v1/stream/resume");
+        }
+
+        // User cancellation mid-stream must NOT trigger /v1/stream/resume
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let count_srv = count.clone();
+        let cancel_id = format!("cancel_resume_test_{}", uuid::Uuid::new_v4().simple());
+        let cancel_id_trigger = cancel_id.clone();
+
+        let server = std::thread::spawn(move || {
+            let (mut s, _) = listener.accept().unwrap();
+            let _ = read_http_req(&mut s);
+            count_srv.fetch_add(1, Ordering::SeqCst);
+            let chunk = "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\n";
+            s.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n")
+                .unwrap();
+            s.write_all(chunk.as_bytes()).unwrap();
+            s.flush().unwrap();
+            std::thread::sleep(Duration::from_millis(60));
+            cancel_ai(cancel_id_trigger);
+            std::thread::sleep(Duration::from_millis(40));
+            drop(s);
+
+            listener.set_nonblocking(true).unwrap();
+            let deadline = Instant::now() + Duration::from_millis(120);
+            while Instant::now() < deadline {
+                if let Ok((mut s2, _)) = listener.accept() {
+                    let _ = read_http_req(&mut s2);
+                    count_srv.fetch_add(1, Ordering::SeqCst);
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        });
+
+        let channel: Channel<AiEvent> = Channel::new(|_| Ok(()));
+        let mut cfg = test_config(format!("http://{addr}/v1"));
+        cfg.cancel_id = Some(cancel_id);
+        let res = ai_chat_inner(
+            cfg,
+            vec![serde_json::json!({"role": "user", "content": "hi"})],
+            Some(vec![]),
+            channel,
+        )
+        .await;
+        server.join().unwrap();
+        assert!(res.is_ok(), "cancelled stream should finish Ok: {res:?}");
+        assert_eq!(count.load(Ordering::SeqCst), 1, "cancel must not call /v1/stream/resume");
     }
 }
