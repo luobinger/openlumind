@@ -9,7 +9,7 @@
   "installed_date": "2026-12-11",
   "rollback_backup": "OpenLumind.app.bak-20261211-221247",
   "latest_session_log": "design/status/session_log_2026-12-12_交付类技能并入.md",
-  "latest_session_title": "交付类技能并入 bundled_skills（23 个）",
+  "latest_session_title": "交付类技能并入与五类本地化资源搬迁（23 个技能 / 5 MCP / 36 模板）",
   "source_branch": "dev",
   "source_base_commit": "24970ca824931a9fab9b64c99073592b436157a6",
   "source_delivery": "fast-forward merged into dev and installed locally; delivered 2026-12-11: dev pushed to origin/dev at 74c7d2c and origin/main release snapshot 91900ee aligned to the same tree",
