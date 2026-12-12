@@ -357,6 +357,13 @@ pub fn run() {
         builder = builder.plugin(tauri_plugin_macos_fps::init());
     }
 
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    {
+        builder = builder.on_web_content_process_terminate(|webview| {
+            watchdog::handle_webview_terminated(webview);
+        });
+    }
+
     builder
         .setup(|app| {
             #[cfg(desktop)]
