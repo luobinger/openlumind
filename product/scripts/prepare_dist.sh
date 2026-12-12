@@ -77,6 +77,37 @@ if [ "$MODE" = "apply" ]; then
 fi
 cmp -s "$REA_ICON" "$DIST/assets/rea-icon.png" || die "dist REA badge icon differs from source"
 
+# 应用内品牌标志：index.html 的 i-logo 与设置 › 外观 的"软件图标"读快照里的
+# /logo.png 与 assets/logo--*.png。快照带的是上游 "M" 标志，必须在每次 materialize
+# 之后用 OL 品牌资产覆盖，否则界面里的旧标志会跟着正式包一起发出去。
+# src/assets 与 src-tauri/icons 已经是正确的 OL "ol" 图标，不在这里重复处理。
+LOGO="$ROOT/product/app/public/logo.png"
+[ -f "$LOGO" ] || die "missing in-app brand logo source: $LOGO"
+# 两个落点都要换：index.html 的 i-logo 直接读 /logo.png；设置 › 外观 的"软件图标"
+# 与助手/登录页默认图读的是快照里带哈希的 assets/logo--*.png（new URL(..., import.meta.url)）。
+# 只换 /logo.png 时插件页/侧栏会变，但设置预览仍是上游 M 标志——2026-12-12 真机复测抓到。
+shopt -s nullglob
+LOGO_ASSETS=("$DIST/logo.png" "$DIST"/assets/logo--*.png)
+for target in "${LOGO_ASSETS[@]}"; do
+  [ -f "$target" ] || continue
+  if [ "$MODE" = "apply" ]; then
+    cp "$LOGO" "$target"
+  fi
+  cmp -s "$LOGO" "$target" || die "dist brand logo differs from source: $target"
+  "$PY" - "$target" <<'PY'
+from pathlib import Path
+import sys
+data = Path(sys.argv[1]).read_bytes()
+if len(data) < 24 or data[:8] != b'\x89PNG\r\n\x1a\n' or data[12:16] != b'IHDR':
+    sys.exit(f'in-app logo is not a PNG: {sys.argv[1]}')
+width = int.from_bytes(data[16:20], 'big')
+height = int.from_bytes(data[20:24], 'big')
+if (width, height) != (512, 512):
+    sys.exit(f'in-app logo must stay 512x512 (found {width}x{height})')
+PY
+done
+[ ${#LOGO_ASSETS[@]} -ge 2 ] || die "dist has no hashed in-app logo copy (assets/logo--*.png) to verify"
+
 if [ "$MODE" = "apply" ]; then
   say "1/6 MSE exemption list"
   OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_mse_exempt.py"

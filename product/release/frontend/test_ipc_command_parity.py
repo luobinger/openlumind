@@ -59,6 +59,7 @@ GUARDED_PREFIXES = (
     "term_revive_take",
     "term_output_spool",
     "local_models_discover",
+    "plugin_user_config_",
     "shell_capabilities",
     "task_cancel_stale_captures",
     "git_worktree_",
@@ -331,6 +332,7 @@ class IpcCommandParityTests(unittest.TestCase):
             "office_addin_status",
             "prepare_update_install",
             "local_models_discover",
+            "plugin_user_config_read",
         ):
             self.assertIn(cmd, self.dist_cmds, f"extractor missed {cmd} from dist")
             self.assertIn(cmd, self.handlers, f"{cmd} missing from lib.rs generate_handler!")
@@ -384,6 +386,7 @@ class IpcCommandParityTests(unittest.TestCase):
             "ensure_and_register_workspace_root",
             "disk_free",
             "local_models_discover",
+            "plugin_user_config_read",
         ):
             mutated = set(self.handlers) - {critical}
             unexpected, _ = find_parity_gaps(self.dist_cmds, mutated)
