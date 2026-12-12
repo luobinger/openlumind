@@ -1,4 +1,5 @@
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::Serialize;
 
@@ -386,6 +387,25 @@ pub fn tasks_list(root: String) -> Result<Vec<TaskDefinition>, String> {
     Ok(discover_tasks(&root))
 }
 
+/// 一次命令捕获的结构化诊断。和旧字段的区别是**未知与失败分开**：
+/// `exitCode: null` 表示没拿到退出码（超时/取消/读取失败），不是成功；
+/// `waitingForInput` 只在「命令形态像在读 stdin 且 8 秒内一行输出都没有」时为真，
+/// 正常的无输出构建不会被贴成 STDIN_BLOCKED。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskDiagnostics {
+    pub exit_code: Option<i32>,
+    pub signal: Option<String>,
+    pub timed_out: bool,
+    pub cancelled: bool,
+    pub waiting_for_input: bool,
+    pub stdin_probe_secs: Option<u64>,
+    pub truncated: bool,
+    /// 实际捕获到的字节数（不是命令写出的总量；超限部分在 spool 文件里）。
+    pub output_bytes: usize,
+    pub read_error: Option<String>,
+}
+
 /// Captured result of running a task to completion (non-interactive).
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -402,6 +422,7 @@ pub struct TaskRunResult {
     stderr_bytes: u64,
     truncated: bool,
     timed_out: bool,
+    diagnostics: TaskDiagnostics,
     /// 用户按停把它终止了（见 `task_cancel_capture`）。和 `timed_out` 互斥；两者都假而
     /// code 非 0 才是命令自己失败。
     cancelled: bool,
@@ -676,6 +697,7 @@ fn read_capped_live<R: std::io::Read>(
     cap: usize,
     live: Option<&CaptureLive>,
     stream: &'static str,
+    output_seen: Option<&AtomicBool>,
 ) -> Result<(Option<String>, u64), String> {
     let mut spool = crate::output_spool::OutputSpool::new();
     let mut buf = [0u8; 8192];
@@ -685,6 +707,9 @@ fn read_capped_live<R: std::io::Read>(
             Ok(0) => break,
             Err(error) => return Err(format!("OUTPUT_READ: {error}")),
             Ok(n) => {
+                if let Some(seen) = output_seen {
+                    seen.store(true, Ordering::Relaxed);
+                }
                 spool.append(&buf[..n])?;
                 if out.len() < cap {
                     let take = (cap - out.len()).min(n);
@@ -905,35 +930,58 @@ fn task_run_capture_inner_with_opts(
     let (tx_e, rx_e) = std::sync::mpsc::channel();
     let live_o = live.clone();
     let live_e = live;
+    // 8 秒「确认在等输入」判据：只有命令形态像读 stdin、且到点仍**一行输出都没有**
+    // 才成立。已经吐过输出的命令（哪怕是 needs_stdin 形态）按正常超时处理，不误杀。
+    let output_seen = std::sync::Arc::new(AtomicBool::new(false));
+    let seen_o = output_seen.clone();
+    let seen_e = output_seen.clone();
     std::thread::spawn(move || {
         let mut b = Vec::new();
-        let result = read_capped_live(&mut out_pipe, &mut b, MAX_TASK_OUTPUT, live_o.as_ref(), "stdout");
+        let result = read_capped_live(&mut out_pipe, &mut b, MAX_TASK_OUTPUT, live_o.as_ref(), "stdout", Some(&seen_o));
         let _ = tx_o.send(result.map(|(path, bytes)| (b, path, bytes)));
     });
     std::thread::spawn(move || {
         let mut b = Vec::new();
-        let result = read_capped_live(&mut err_pipe, &mut b, MAX_TASK_OUTPUT, live_e.as_ref(), "stderr");
+        let result = read_capped_live(&mut err_pipe, &mut b, MAX_TASK_OUTPUT, live_e.as_ref(), "stderr", Some(&seen_e));
         let _ = tx_e.send(result.map(|(path, bytes)| (b, path, bytes)));
     });
 
     // Wait with a timeout and kill a command that runs too long (a dev server, a
     // watch, or one blocked on input) instead of hanging the caller forever.
-    let timeout_secs = timeout_secs
-        .unwrap_or(TASK_TIMEOUT_SECS)
-        .clamp(1, TASK_TIMEOUT_SECS)
-        .min(if crate::shell_env::needs_stdin(&command) { 8 } else { TASK_TIMEOUT_SECS });
+    let stdin_candidate = crate::shell_env::needs_stdin(&command);
+    let timeout_secs = timeout_secs.unwrap_or(TASK_TIMEOUT_SECS).clamp(1, TASK_TIMEOUT_SECS);
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(timeout_secs);
+    // 8 秒只是「确认在等输入」的探测窗口，不是整条命令的总预算：探测命中才杀，
+    // 没命中就走正常 timeout_secs。
+    let stdin_probe_deadline = stdin_candidate.then(|| std::time::Instant::now() + std::time::Duration::from_secs(8));
     let mut timed_out = false;
     let mut cancelled = false;
+    let mut waiting_for_input = false;
+    let mut exit_signal: Option<String> = None;
     let code = loop {
         match child.try_wait() {
-            Ok(Some(status)) => break status.code().unwrap_or(-1),
+            Ok(Some(status)) => {
+                #[cfg(unix)]
+                {
+                    use std::os::unix::process::ExitStatusExt;
+                    exit_signal = status.signal().map(|signal| format!("signal {signal}"));
+                }
+                break status.code().unwrap_or(-1);
+            }
             Ok(None) => {
                 // 用户按停：和超时走同一条终止路径（杀整个进程组），只是说法不同。
                 if registration.cancelled() {
                     terminate_task_tree(&mut child);
                     cancelled = true;
                     break -1;
+                }
+                if let Some(probe) = stdin_probe_deadline {
+                    if !output_seen.load(Ordering::Relaxed) && std::time::Instant::now() >= probe {
+                        terminate_task_tree(&mut child);
+                        timed_out = true;
+                        waiting_for_input = true;
+                        break -1;
+                    }
                 }
                 if std::time::Instant::now() >= deadline {
                     terminate_task_tree(&mut child);
@@ -947,12 +995,32 @@ fn task_run_capture_inner_with_opts(
     };
 
     if !timed_out && !cancelled { terminate_task_tree(&mut child); }
-    let (mut out_bytes, out_path, out_total) = rx_o
-        .recv_timeout(std::time::Duration::from_secs(2))
-        .map_err(|_| "OUTPUT_READ: stdout drain timed out")??;
-    let (mut err_bytes, err_path, err_total) = rx_e
-        .recv_timeout(std::time::Duration::from_secs(2))
-        .map_err(|_| "OUTPUT_READ: stderr drain timed out")??;
+    // 读取失败不再让整次调用 Err 丢掉退出码和已捕获输出：把失败放进 diagnostics，
+    // 调用方仍能看到「命令退出了几」与「输出读取失败」两件不同的事实。
+    let mut read_error: Option<String> = None;
+    let (mut out_bytes, out_path, out_total) = match rx_o.recv_timeout(std::time::Duration::from_secs(2)) {
+        Ok(Ok(value)) => value,
+        Ok(Err(error)) => { read_error = Some(format!("stdout: {error}")); (Vec::new(), None, 0) }
+        Err(_) => { read_error = Some("stdout: drain timed out".to_string()); (Vec::new(), None, 0) }
+    };
+    let (mut err_bytes, err_path, err_total) = match rx_e.recv_timeout(std::time::Duration::from_secs(2)) {
+        Ok(Ok(value)) => value,
+        Ok(Err(error)) => {
+            read_error = Some(match read_error {
+                Some(previous) => format!("{previous}; stderr: {error}"),
+                None => format!("stderr: {error}"),
+            });
+            (Vec::new(), None, 0)
+        }
+        Err(_) => {
+            read_error = Some(match read_error {
+                Some(previous) => format!("{previous}; stderr: drain timed out"),
+                None => "stderr: drain timed out".to_string(),
+            });
+            (Vec::new(), None, 0)
+        }
+    };
+    let captured_output_bytes = out_bytes.len() + err_bytes.len();
     let mut spool_paths: Vec<String> = out_path.into_iter().chain(err_path).collect();
     if spool_paths.is_empty() && out_bytes.len() + err_bytes.len() > MAX_TASK_OUTPUT {
         let mut spool = crate::output_spool::OutputSpool::new();
@@ -991,11 +1059,17 @@ fn task_run_capture_inner_with_opts(
     let mut stdout = crate::process_util::decode_process_output(&out_bytes);
     let mut stderr = crate::process_util::decode_process_output(&err_bytes);
     let mut truncated = !spool_paths.is_empty() | truncate_on_boundary(&mut stdout, MAX_TASK_OUTPUT)
-        | truncate_on_boundary(&mut stderr, MAX_TASK_OUTPUT);
+        | truncate_on_boundary(&mut stderr, MAX_TASK_OUTPUT)
+        | read_error.is_some();
     for path in &spool_paths { stderr.push_str(&format!("\n[完整输出: {path}；可分段读取]\n")); }
+    if let Some(error) = &read_error {
+        stderr.push_str(&format!("\n[OUTPUT_READ_ERROR: 命令输出读取失败：{error}]\n"));
+    }
     if timed_out {
         truncated = true;
-        if crate::shell_env::needs_stdin(&command) { stderr.push_str("\n[STDIN_BLOCKED: 8 秒交互输入探测到期，已回收命令进程组；请显式提供参数或 stdin。]\n"); }
+        if waiting_for_input {
+            stderr.push_str("\n[STDIN_BLOCKED: 8 秒交互输入探测到期且无输出，已回收命令进程组；请显式提供参数或 stdin。]\n");
+        }
         // 这句话原来只有一个版本：「长时间运行的命令（如启动服务器）请在终端里手动运行」。
         //
         // 但绝大多数超时不是"你启了个服务"，而是"这条一次性命令就是慢"——冷编一个
@@ -1034,6 +1108,17 @@ fn task_run_capture_inner_with_opts(
         && code != 0
         && sandbox_kind != "none"
         && crate::sandbox::is_policy_denial(&body);
+    let diagnostics = TaskDiagnostics {
+        exit_code: if timed_out || cancelled || code < 0 { None } else { Some(code) },
+        signal: exit_signal,
+        timed_out,
+        cancelled,
+        waiting_for_input,
+        stdin_probe_secs: waiting_for_input.then_some(8),
+        truncated,
+        output_bytes: captured_output_bytes,
+        read_error,
+    };
     Ok(TaskRunResult {
         spool_paths,
         code,
@@ -1044,6 +1129,7 @@ fn task_run_capture_inner_with_opts(
         stderr_bytes: err_total,
         truncated,
         timed_out,
+        diagnostics,
         cancelled,
         sandbox: sandbox_kind.to_string(),
         sandbox_denied,
@@ -1087,7 +1173,59 @@ mod tests {
         let result = super::task_run_capture_inner(root.to_string_lossy().into_owned(), "read answer || sleep 30".into(), None, false, None, None).unwrap();
         assert!(result.timed_out);
         assert!(result.stderr.contains("STDIN_BLOCKED"));
+        assert!(result.diagnostics.waiting_for_input);
+        assert_eq!(result.diagnostics.stdin_probe_secs, Some(8));
+        assert_eq!(result.diagnostics.exit_code, None, "超时没有退出码，不能伪造成 0");
         assert!(started.elapsed() < std::time::Duration::from_secs(10));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// 正常命令的退出码必须原样出现在 diagnostics 里；未知（null）与 0 分开。
+    #[cfg(unix)]
+    #[test]
+    fn diagnostics_report_real_exit_code_and_do_not_flag_normal_commands() {
+        let root = temp_root("wave2-diagnostics");
+        let ok = super::task_run_capture_inner(
+            root.to_string_lossy().into_owned(),
+            "echo hello".into(),
+            None,
+            false, None, None,
+        )
+        .unwrap();
+        assert_eq!(ok.code, 0);
+        assert_eq!(ok.diagnostics.exit_code, Some(0));
+        assert!(!ok.diagnostics.waiting_for_input);
+        assert_eq!(ok.diagnostics.stdin_probe_secs, None);
+        assert!(ok.diagnostics.read_error.is_none());
+
+        let failed = super::task_run_capture_inner(
+            root.to_string_lossy().into_owned(),
+            "exit 3".into(),
+            None,
+            false, None, None,
+        )
+        .unwrap();
+        assert_eq!(failed.diagnostics.exit_code, Some(3));
+        assert!(!failed.diagnostics.timed_out);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// `python3 -c` 是正常的一次性命令，不能被 `needs_stdin` 的裸 `python3` 形态误判，
+    /// 更不该在 8 秒时被杀。这里让它无输出地睡 1 秒，断言它拿到真实退出码。
+    #[cfg(unix)]
+    #[test]
+    fn normal_no_output_build_is_not_killed_by_the_input_probe() {
+        let root = temp_root("wave2-no-output");
+        let result = super::task_run_capture_inner(
+            root.to_string_lossy().into_owned(),
+            "python3 -c 'import time; time.sleep(1)'".into(),
+            Some(30),
+            false, None, None,
+        )
+        .unwrap();
+        assert_eq!(result.code, 0);
+        assert!(!result.timed_out);
+        assert!(!result.diagnostics.waiting_for_input);
         std::fs::remove_dir_all(root).unwrap();
     }
     #[cfg(unix)]
