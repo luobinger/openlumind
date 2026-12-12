@@ -148,7 +148,7 @@ class HealthTests(unittest.TestCase):
 
     def test_schema_mutation_and_dispatch_contract(self):
         catalog = brain.TOOL_BY_NAME_01431
-        self.assertEqual(len(catalog), 88)
+        self.assertEqual(len(catalog), 92)
         def valid(entry):
             return entry['function']['parameters']['properties'].get('cwd', {}).get('type') == 'string' and '6 concurrent' in entry['function']['description']
         self.assertTrue(valid(catalog['bash']))

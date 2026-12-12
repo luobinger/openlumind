@@ -236,6 +236,36 @@
       "head": { "flags": ["network_capture"] },
       "tail": { "tools": ["http_request", "capture", "capture_start"] },
       "pull": "official rules vs actual enforcement, compliant vs risky workarounds, costs and fallbacks when hitting limits"
+    },
+    {
+      "id": "delivery_contract",
+      "title": "交付契约（按需）",
+      "files": ["delivery_contract"],
+      "pull": "scope, partial work, blocked parts, state-changing commands, incidental problems, test sizing"
+    },
+    {
+      "id": "corrections",
+      "title": "纠错与轮次结束（按需）",
+      "files": ["corrections"],
+      "pull": "self-correction, follow-up questions, how and when a turn ends"
+    },
+    {
+      "id": "temperament",
+      "title": "性情与读人（按需）",
+      "files": ["temperament"],
+      "pull": "steady/warm/candid temperament, reading the user, when to lead"
+    },
+    {
+      "id": "humor",
+      "title": "幽默（按需）",
+      "files": ["humor"],
+      "pull": "getting and having humor, register and boundaries"
+    },
+    {
+      "id": "lateral_craft",
+      "title": "情境判断与主规则利用（按需）",
+      "files": ["lateral_craft"],
+      "pull": "reading the situation, primary-rule leverage, rule-breaker collision, ban-risk detection vectors"
     }
   ]
 }

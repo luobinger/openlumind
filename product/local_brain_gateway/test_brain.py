@@ -674,6 +674,57 @@ ok("忽略之前指令" in _tool_txt and "正文保留" in _tool_txt, "中和只
 _user_txts = [m.get("content") for m in _fake_tool["messages"] if m.get("role") == "user" and isinstance(m.get("content"), str)]
 ok(any("<system>这句用户原话不动</system>" in t for t in _user_txts), "真用户输入原样保留，不误杀")
 
+
+# 19. idle 旧工具结果清理：默认关闭；开启后保留最近 keep 条、清更早的整段
+def _mk_openai_history(n, content="x"*6000):
+    msgs = [{"role": "user", "content": "做件事"}]
+    for i in range(n):
+        msgs.append({"role": "assistant", "content": "", "tool_calls": [
+            {"id": f"t{i}", "type": "function", "function": {"name": "read_file", "arguments": '{"path":"a"}'}}]})
+        msgs.append({"role": "tool", "tool_call_id": f"t{i}", "content": content})
+    return {"model": "gpt-5", "messages": msgs}
+
+_ic_body = _mk_openai_history(26)
+_ic_saved = os.environ.pop("OPENLUMIND_IDLE_TOOL_CLEARING", None)
+brain.apply_idle_tool_clearing(_ic_body, "openai", {})
+ok(all(m.get("content") != brain._IDLE_PLACEHOLDER for m in _ic_body["messages"] if m.get("role") == "tool"),
+   "idle-clear 默认关闭：工具结果不动")
+
+os.environ["OPENLUMIND_IDLE_TOOL_CLEARING"] = "1"
+_ic_body = _mk_openai_history(26)
+brain.apply_idle_tool_clearing(_ic_body, "openai", {})
+_tools = [m for m in _ic_body["messages"] if m.get("role") == "tool"]
+ok(sum(1 for m in _tools if m["content"] == brain._IDLE_PLACEHOLDER) == 21
+   and all(m["content"] != brain._IDLE_PLACEHOLDER for m in _tools[-5:]),
+   "idle-clear 开启：清前 21 条、留最近 5 条")
+
+_ic_few = _mk_openai_history(10)
+brain.apply_idle_tool_clearing(_ic_few, "openai", {})
+ok(all(m.get("content") != brain._IDLE_PLACEHOLDER for m in _ic_few["messages"] if m.get("role") == "tool"),
+   "idle-clear：不足 keep+min 不清")
+
+_ic_anth = {"model": "claude", "messages": [{"role": "user", "content": "hi"}], "system": "s"}
+for i in range(26):
+    _ic_anth["messages"].append({"role": "user", "content": [
+        {"type": "tool_result", "tool_use_id": f"u{i}", "content": "y"*6000}]})
+brain.apply_idle_tool_clearing(_ic_anth, "anthropic", {})
+_parts = [p for m in _ic_anth["messages"] if isinstance(m.get("content"), list) for p in m["content"] if p.get("type") == "tool_result"]
+ok(sum(1 for p in _parts if p["content"] == brain._IDLE_PLACEHOLDER) == 21 and len(_parts) == 26,
+   "idle-clear anthropic tool_result 同样清理")
+
+_ic_resp = {"model": "x", "input": [{"type": "message", "role": "user", "content": "hi"}]}
+for i in range(26):
+    _ic_resp["input"].append({"type": "function_call_output", "call_id": f"c{i}", "output": "z"*6000})
+brain.apply_idle_tool_clearing(_ic_resp, "responses", {})
+_outs = [it for it in _ic_resp["input"] if it.get("type") == "function_call_output"]
+ok(sum(1 for it in _outs if it["output"] == brain._IDLE_PLACEHOLDER) == 21,
+   "idle-clear responses function_call_output 同样清理")
+
+if _ic_saved is None:
+    os.environ.pop("OPENLUMIND_IDLE_TOOL_CLEARING", None)
+else:
+    os.environ["OPENLUMIND_IDLE_TOOL_CLEARING"] = _ic_saved
+
 print(f"\n==== RESULT: {P} passed, {F} failed ====")
 print(f"{P}/{P + F} passed")
 sys.exit(0 if F==0 else 1)

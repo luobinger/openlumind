@@ -18,7 +18,8 @@ function __olContextHost(){return __olWave3Host||=(__olCreateContextHost({
   request:(path,body,headers)=>window.__OPENLUMIND_CONTEXT_REQUEST__(path,body,headers),
   notify:(message,session)=>{if(session&&session.container){let node=document.createElement('div');node.className='msg__error';node.textContent=message;session.container.appendChild(node);}else $(message);},
   manualPersistence:(run,call)=>/记住|保存.{0,12}(?:记忆|技能)|remember|save.{0,12}(?:memory|skill)/i.test(String(run?._typedText||run?._originalText||'')),
-  toolName:call=>eqe(call),succeeded:(call,result)=>E4(call,result)
+  toolName:call=>eqe(call),succeeded:(call,result)=>E4(call,result),
+  summary:(record)=>J.invoke('session_summary_write',{record}).catch(()=>{})
 }));}
 async function lnr(options){return __olContextHost().run(options,__olWave3LegacyRun);}
 var __olWave3HealthExecute=eM;
@@ -84,7 +85,10 @@ def patch(source: str) -> str:
         output = output.replace(anchor, replacement, 1)
     if IMPORT not in output:
         output = _insert_import(output)
-    if HOST not in output:
+    # Idempotency must key on a stable sentinel, not the whole HOST text: the HOST
+    # string changes when we add a dep (e.g. summary), and comparing full text would
+    # re-append a second `function __olContextHost()` onto an already-patched dist.
+    if "function __olContextHost()" not in output:
         output += HOST
     return output
 

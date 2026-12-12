@@ -183,6 +183,16 @@ export function createContextHost(deps) {
         const result = await event(snapshot, "Stop");
         deliver(session, result);
         snapshot.stopResult = result;
+        // Three-section resume summary for the session that just stopped. Optional:
+        // only fires when the host wires `summary` (the real app does, via
+        // session_summary_write). Tests that build the host without it are unaffected.
+        try {
+          if (typeof deps.summary === "function" && typeof snapshot.root === "string" && snapshot.root) {
+            const files = [...(snapshot.changedFiles instanceof Set ? snapshot.changedFiles : [])].slice(-50);
+            const did = Array.isArray(snapshot.did) ? snapshot.did.slice(-20) : [];
+            await deps.summary({ sessionId: String(session.id), cwd: snapshot.root, did, files, stoppedAt: Date.now() });
+          }
+        } catch (e) { /* summary is best-effort; never fail the run on it */ }
       }
     }
   }
@@ -221,6 +231,15 @@ export function createContextHost(deps) {
     const attempted = result?.failure?.attempted !== false;
     const writing = new Set(["write", "edit", "multiedit", "delete", "move", "copy", "mkdir", "format", "write_file", "edit_file"]);
     if (attempted) await event(snapshot, "PostToolUse", { ...details, success: deps.succeeded(call, result) === true && result?.mutated !== false && (writing.has(call?.type) || result?.mutated === true) });
+    // Accumulate what this run touched so the Stop hook can leave a three-section
+    // resume summary (停在哪 / 做过的事 / 改过的文件). Only real mutations count.
+    if (attempted && (writing.has(call?.type) || result?.mutated === true)) {
+      if (!(snapshot.changedFiles instanceof Set)) snapshot.changedFiles = new Set();
+      for (const t of details.targets) snapshot.changedFiles.add(t);
+      if (!Array.isArray(snapshot.did)) snapshot.did = [];
+      const label = details.tool || call?.type || "tool";
+      snapshot.did.push(details.targets[0] ? label + " " + details.targets[0] : label);
+    }
     return result;
   }
 

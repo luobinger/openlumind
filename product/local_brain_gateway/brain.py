@@ -69,8 +69,8 @@ def _load_tools_map(path):
         if n: m[n] = t
     return m
 TOOL_BY_NAME_V3 = _load_tools_map(_SERVER_PROMPTS / "tools.json")
-# 0.14.31 收敛后的 87 工具主目录（git/gh/fs/lsp/terminal/lookup/repo/generate/capture/design/live/scaffold/sessions/app/mobile/plugin/...）。
-# 合并查找表以 0.14.31 87 工具为优先，同名工具（ask_user/schedule/search/read_file/run_subagent 等）
+# 0.14.32 收敛后的 92 工具主目录（0.14.31 87 + advisor + probe_env/openapi_parser/docker_compose_up）（git/gh/fs/lsp/terminal/lookup/repo/generate/capture/design/live/scaffold/sessions/app/mobile/plugin/...）。
+# 合并查找表以 0.14.31 87 工具为优先（92 目录含 0.14.32 三个低风险工具），同名工具（ask_user/schedule/search/read_file/run_subagent 等）
 # 拿到新版参数 schema；旧 144 目录保留为兼容兜底（office_read/git_push/run_cmd 等仍可解析）。
 TOOL_BY_NAME_01431 = _load_tools_map(_SERVER_PROMPTS / "tools_01431.json")
 TOOL_LOOKUP_V3 = {**TOOL_BY_NAME_V3, **TOOL_BY_NAME_01431}
@@ -126,13 +126,13 @@ def _v3_graph():
 def _v3_enabled():
     return os.environ.get("OPENLUMIND_PROMPT_GRAPH", "v3").strip().lower() == "v3"
 def _use_consolidated_tools():
-    """默认启用 0.14.31 收敛后的 87 工具集；设置 OPENLUMIND_TOOL_CATALOG=legacy144 可退回旧 144 表。"""
+    """默认启用 0.14.32 收敛后的 92 工具集；设置 OPENLUMIND_TOOL_CATALOG=legacy144 可退回旧 144 表。"""
     mode = os.environ.get("OPENLUMIND_TOOL_CATALOG", "01431").strip().lower()
     return mode != "legacy144" and bool(TOOL_BY_NAME_01431)
 def active_tool_catalog():
     """下一次请求默认下发的那张工具表（`/health`、`/api/ide-prompts` 与未带 `x-ide-tools` 兜底共用）。
 
-    v3 开启且存在 `tools_01431.json` 时默认使用收敛后的 87 工具目录（相比旧 144 工具表体积减少约 30%，
+    v3 开启且存在 `tools_01431.json` 时默认使用收敛后的 92 工具目录（相比旧 144 工具表体积减少约 30%，
     消除重复动作工具并对齐 0.14.31 前端参数）；显式设 `OPENLUMIND_TOOL_CATALOG=legacy144` 可退回 144 表，
     关闭 v3 或 v3 目录为空时退回 v2（142）。
     """
@@ -998,6 +998,7 @@ IDE_PROMPT_NAMES = [
     "design_implementation","design_components","design_scaffold","design_content",
     "design_data","design_engineering","design_motion","design_restyle","design_verification",
     "reasoning","no_flattery","voice","answer_professional","images","rule_leverage",
+    "delivery_contract","corrections","temperament","humor","lateral_craft",
     "chat","plan","explorer","reviewer","tool_batching",
     "subagent_system","worker_system","research_prompt","design_research_prompt",
     "next_action","compact","edit_rewrite","edit_transform",
@@ -1446,4 +1447,83 @@ def enforce_context_budget(body, wire="openai"):
         raise ValueError(f"本次请求约 {total} tok，折叠后仍超过上限 "
                          f"{int(CONTEXT_BUDGET * _CONTEXT_HARD_MULTIPLE)} tok（预算 {CONTEXT_BUDGET}）："
                          "先删掉不需要的旧对话，或缩短这条工具输出")
+    return body
+
+
+# ---- 空闲旧工具结果清理（MDO `idle_tool_result_clearing` 的等价物）-------------
+#
+# 0.14.31 的 enforce_context_budget 是**反应式**的：只在总量越过 150k 硬预算时，从最老
+# 的消息开始截断大字符串。它不解决另一种形状——会话很长、工具结果很多、但总量还没到
+# 150k 之前，模型每轮都要驮着一堆早就没用的旧工具输出。MDO 的做法是主动清：保留最近
+# keep_tool_uses 条工具结果，把更早的整段换成占位符，条件是能省出的 token 足够多。
+#
+# 这是用户配置能力（settings.json `idleToolResultClearing` 或环境变量显式开启），默认关闭：
+# 关着时一个字节不动，不改变任何现有行为。
+_IDLE_KEEP = max(1, int(os.environ.get("OPENLUMIND_IDLE_KEEP_TOOL_USES", "5") or 5))
+_IDLE_CLEAR_AT_LEAST = int(os.environ.get("OPENLUMIND_IDLE_CLEAR_TOKENS", "20000") or 20000)
+_IDLE_MIN_CLEARABLE = max(1, int(os.environ.get("OPENLUMIND_IDLE_MIN_CLEARABLE", "20") or 20))
+_IDLE_PLACEHOLDER = "[较早的工具结果已按空闲清理省略；需要时重新执行该工具或重新读取]"
+
+
+def _idle_clearing_enabled(headers):
+    default = os.environ.get("OPENLUMIND_IDLE_TOOL_CLEARING", "0") == "1"
+    try:
+        return bool(context_policy.flag("idleToolResultClearing", default, headers))
+    except Exception:
+        return default
+
+
+def _tool_result_slots(body, wire):
+    """按出现顺序收集每条工具结果的 (读, 写, token)。三种 wire 的形状不同。"""
+    slots = []
+    if wire == "anthropic":
+        for m in body.get("messages") or []:
+            if not isinstance(m, dict):
+                continue
+            c = m.get("content")
+            if isinstance(c, list):
+                for part in c:
+                    if isinstance(part, dict) and part.get("type") == "tool_result":
+                        val = part.get("content")
+                        tok = _estimate_tokens(val) if isinstance(val, str) else _json_tokens(val)
+                        slots.append((lambda p=part: p.get("content"),
+                                      lambda v, p=part: p.__setitem__("content", v), tok))
+    elif wire == "responses":
+        for item in body.get("input") or []:
+            if isinstance(item, dict) and item.get("type") == "function_call_output":
+                val = item.get("output")
+                tok = _estimate_tokens(val) if isinstance(val, str) else _json_tokens(val)
+                slots.append((lambda it=item: it.get("output"),
+                              lambda v, it=item: it.__setitem__("output", v), tok))
+    else:
+        for m in body.get("messages") or []:
+            if isinstance(m, dict) and m.get("role") == "tool":
+                val = m.get("content")
+                tok = _estimate_tokens(val) if isinstance(val, str) else _json_tokens(val)
+                slots.append((lambda mm=m: mm.get("content"),
+                              lambda v, mm=m: mm.__setitem__("content", v), tok))
+    return slots
+
+
+def apply_idle_tool_clearing(body, wire="openai", headers=None):
+    """保留最近 N 条工具结果，把更早的整段替换为占位符；不足阈值不动。
+
+    纯函数式地就地修改并返回 body。默认关闭（见 _idle_clearing_enabled）。
+    """
+    if not isinstance(body, dict) or not _idle_clearing_enabled(headers):
+        return body
+    slots = _tool_result_slots(body, wire)
+    if len(slots) <= _IDLE_KEEP:
+        return body
+    older = slots[: len(slots) - _IDLE_KEEP]
+    clearable = [(getter, setter, tok) for (getter, setter, tok) in older
+                 if tok > 0 and getter() != _IDLE_PLACEHOLDER]
+    if len(clearable) < _IDLE_MIN_CLEARABLE:
+        return body
+    freed = sum(tok for _, _, tok in clearable)
+    if freed < _IDLE_CLEAR_AT_LEAST:
+        return body
+    for _, setter, _ in clearable:
+        setter(_IDLE_PLACEHOLDER)
+    print(f"[idle-clear] wire={wire} cleared {len(clearable)} old tool results, ~{freed} tok", flush=True)
     return body

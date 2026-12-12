@@ -752,7 +752,10 @@ fn task_run_capture_inner_with_opts(
             c.raw_arg(format!("/C chcp 65001>nul & {command}"));
         } else {
             // bash 用普通 argv 传参才是对的，不需要 raw_arg。
-            c.args(&plan.oneshot).arg(&command);
+            // 用户交互式 shell 的函数快照在这里 source，Agent 命令才能调 .zshrc 里的 helper
+            // （login `-lc` 不读 .zshrc）。prefixed 在没有快照时原样返回。
+            c.args(&plan.oneshot)
+                .arg(crate::shell_snapshot::prefixed(&command));
         }
         // 注册表环境要先拿出来，因为它里面的 PATH 是下面那句增强的**基底**。
         // 原来的顺序是 .envs(registry_env()) 之后紧接着 .env("PATH", augmented_path(..))，
@@ -798,8 +801,11 @@ fn task_run_capture_inner_with_opts(
         // never to "command refused".
         let shell = task_shell();
         let must_confine = sandbox_opts.no_network || !sandbox_opts.core_deny.is_empty();
+        // Source the user's interactive-shell function snapshot (if any) ahead of the
+        // command, so a helper defined in .zshrc works inside the agent's login shell.
+        let shell_command = crate::shell_snapshot::prefixed(&command);
         let plan = if sandbox || must_confine {
-            crate::sandbox::wrap_with_options(&shell, &["-lc"], &command, &dir, &[], &sandbox_opts)
+            crate::sandbox::wrap_with_options(&shell, &["-lc"], &shell_command, &dir, &[], &sandbox_opts)
         } else {
             None
         };
@@ -819,7 +825,7 @@ fn task_run_capture_inner_with_opts(
             }
             None => {
                 let mut c = crate::process_util::command(&shell);
-                c.arg("-lc").arg(&command);
+                c.arg("-lc").arg(&shell_command);
                 c
             }
         };
