@@ -100,9 +100,10 @@
 
 ## 六、分支与提交
 
-分支 `feat/skills-delivery-bundle`，相对当时的 HEAD 有 8 笔本轮提交：
+分支 `feat/skills-delivery-bundle`，相对当时的 HEAD 有 9 笔本轮提交：
 
 ```
+5d799ff docs(status): 写成交接文档，供下一手合并分支
 303c3d2 docs(status): 补回已装包 sha，修复状态一致性检查
 c5a2dab docs(status): 补 MCP 握手与模板链路实测
 ba16555 docs(status): 记录五类本地化资源的搬迁结果
