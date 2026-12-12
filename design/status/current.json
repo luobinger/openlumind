@@ -11,9 +11,9 @@
   "latest_session_log": "design/status/session_log_2026-12-12_01432_全量对齐与T09重装.md",
   "latest_session_title": "0.14.32 全量对齐收官与 T09 真机重装闭环",
   "source_branch": "main",
-  "source_base_commit": "94fa3133f4afb6047800f6973ba50d0772e1b106",
-  "source_delivery": "5717a9d --no-ff merged into main (94fa313) and pushed to origin/main; T09 rebuilt, installed, verified and live smoke tested",
-  "source_vs_installed": "源码与已装包对齐：main 94fa313（含 1620bd9 + Track1/3 + P0-1/2/3 + P1-1/3/4 + fa1c4f8 + 5717a9d）已重建并覆盖安装 ~/Applications/OpenLumind.app；lumind-ide sha256 c19db1d4…；--check-resources 93 skills / 92 tools / 2046 chunks / 1574 files（prompts_v3 36 modules）；真机 /health ok、managed:true、runtime_protocol:1、tools:92、knowledge_chunks:2046；POST /v1/stream/resume 对不存在 run 返回 404 stream_resume_not_found；~/.openlumind 运行态产物与 0600 权限就绪且无 crash.log",
+  "source_base_commit": "6629b09ade102c1392a54a1d6dcc7bf7534dbf7d",
+  "source_delivery": "6629b09 is docs-only status closure (plus subsequent 2026-12-12 docs closure); code tree equals 94fa3133f4afb6047800f6973ba50d0772e1b106 (5717a9d --no-ff merged into main), which built and installed ~/Applications/OpenLumind.app (sha c19db1d4…)",
+  "source_vs_installed": "源码与已装包对齐：origin/main 6629b09（docs-only；代码树与 94fa313 完全相同，含 1620bd9 + Track1/3 + P0-1/2/3 + P1-1/3/4 + fa1c4f8 + 5717a9d）已由 94fa313 重建并覆盖安装 ~/Applications/OpenLumind.app；lumind-ide sha256 c19db1d4…；--check-resources 93 skills / 92 tools / 2046 chunks / 1574 files（prompts_v3 36 modules）；真机 /health ok、managed:true、runtime_protocol:1、tools:92、knowledge_chunks:2046；POST /v1/stream/resume 对不存在 run 返回 404 stream_resume_not_found；~/.openlumind 运行态产物与 0600 权限就绪且无 crash.log",
   "alignment_01432_t09": {
     "verified_at": "2026-12-12",
     "status": "5717a9d merged --no-ff into main (94fa313); rebuilt, installed, verified and live smoke tested; status docs closed",
@@ -88,7 +88,9 @@
   },
   "track3_agent_p0": {
     "verified_at": "2026-12-12",
-    "status": "worktree-only local commit; not merged; not installed",
+    "status": "merged into main (4608500) and installed with c19db1d4… (94fa313 / T09)",
+    "merged_commit": "4608500cbe0a1058212abec716fb1ba824cb1af9",
+    "installed_sha256": "c19db1d41052c6e69f34ef40fba0568a69fe95d025a50096c83b21bd97a7be7b",
     "branch": "kettu/track-3-agent-p0-a01a03a04-a05a06",
     "baseline_audit": {
       "A01": "已有：宿主按 turn generation 持有快照，stop/new instruction 使未派发工具作废；基线审批键按 root+session+归一化命令/目标生成。补齐：回执 operationId+参数摘要，插话作废回归。",
@@ -106,7 +108,7 @@
     ],
     "tests": "npm 4051 pass / 0 fail / 2 skip（4053）；wave3-agent-receipts 11/11；wave3-context-host 28/29 + 1 skip；prepare_dist apply/check exit 0；offline 116 files / 751/751 ALL GREEN（已含 Track 1 code-map 修复 2a71f06）",
     "mutation_evidence": "receipt-cancel、advisor-cap、search-sync 三个变异分别让对应用例转红，还原后全绿",
-    "boundaries": ["未运行 install_app.sh install", "未 git push", "未修改 Rust 与 Track 1/2 独占文件", "未触碰 ~/.openlumind 或 ~/.lumind"]
+    "historical_branch_boundaries": ["4608500 合入 main 前的原轨边界：未重装、未 git push、未修改 Rust 与 Track 1/2 独占文件、未触碰 ~/.openlumind 或 ~/.lumind；现已随 4608500 合入 main 并随 T09 c19db1d4… 覆盖安装"]
   },
   "wave3_reinstall": {
     "verified_at": "2026-12-11",
@@ -119,7 +121,125 @@
     "custom_models_config": "custom-models.json unchanged sha256 b91936f6e85e02aa9a3d55f197abd2f8430f26cff54740024e0dfbb772c7bd47; 4 items; active id present",
     "offline_recheck": "exit 0 ALL GREEN; 115 files; 703/703 Python + 19/19 Node = 722/722; floor 115/722; SSOT consistency and 0 broken links passed"
   },
-  "tests": {
+  "latest_verified_measurements": {
+    "note": "最终代码树 94fa313（与 docs-only 提交 6629b09 代码树相同）仅复跑了离线门禁与真机 T09 安装/冒烟，未复跑 npm test、Rust cargo test --lib、automation 单测与 server prompts；以下逐项标明最近实测所在 commit。",
+    "offline_gate": {
+      "commit": "94fa3133f4afb6047800f6973ba50d0772e1b106",
+      "files": 117,
+      "python_passed": 745,
+      "node_passed": 19,
+      "assertions_passed": 764,
+      "assertions_total": 764,
+      "status": "ALL GREEN"
+    },
+    "npm_test": {
+      "commit": "5717a9d56957284ccdf63661e29f315c2e3d9e37",
+      "merged_into_94fa313": true,
+      "passed": 4056,
+      "failed": 0,
+      "skipped": 2,
+      "rerun_on_94fa313": false
+    },
+    "cargo_test_lib": {
+      "commit": "d6375e273145ef37a8fb58e78efcce4ccc26cc63",
+      "note": "早于 P1-1 (da7d9c9)、P1-4 (827ece7) 与 5717a9d",
+      "passed": 863,
+      "failed": 0,
+      "ignored": 20,
+      "rerun_on_94fa313": false
+    },
+    "automation_test_lib": {
+      "status": "not_rerun_on_94fa313",
+      "latest_historical_wave3": {
+        "commit": "d556087 (Wave 3)",
+        "passed": 94,
+        "failed": 0,
+        "ignored": 13
+      }
+    },
+    "server_prompts": {
+      "status": "not_rerun_on_94fa313",
+      "latest_recorded": {
+        "source": "historical branch 934b4ed (prompts.rs 与 origin/main 相比未改；prompts/ 与 tools_01431.json 在 5717a9d 有后继精修)",
+        "passed": 108,
+        "failed": 0
+      }
+    },
+    "test_brain": {
+      "commit": "94fa3133f4afb6047800f6973ba50d0772e1b106",
+      "note": "含在 run_offline.sh 中实跑（亦在 934b4ed 独立跑过 143/143；test_brain.py 与 934b4ed 相同）",
+      "passed": 143,
+      "total": 143
+    },
+    "eval_agent_behavior_gateway": {
+      "commit": "cf6b5f8830b6bd9084e43f4fc3b3ceeef2267c68",
+      "passed": 5,
+      "total": 5
+    }
+  },
+  "remaining_optional_01432": [
+    {
+      "id": "P1-2",
+      "item": "permissionMode 四档（plan 过滤写/执行工具）",
+      "status": "needs_decision",
+      "note": "需产品拍板后实施"
+    },
+    {
+      "id": "task_acceptance",
+      "item": "task_acceptance 开关（task_update(completed) 强校验验证证据）",
+      "status": "not_started",
+      "note": "/api/ide-prompts 未下发对应 flags"
+    },
+    {
+      "id": "browser_actions_plus20",
+      "item": "browser +20 action 增量",
+      "status": "not_started",
+      "note": "tools_01431.json 目录仍为 49 action，需逐 action 核对后端实现后按实接入"
+    },
+    {
+      "id": "devices_local_4",
+      "item": "devices 单机 4 项（status / activity / inventory / copy_setup）",
+      "status": "not_started",
+      "note": "目录含 17 action，前端与 Rust 后端尚无 case \"devices\" 映射与执行层"
+    },
+    {
+      "id": "P1-5",
+      "item": "assembly* / doc_reconcile 工具",
+      "status": "needs_decision",
+      "note": "需先与 OL plugin / schedule 体系及 docReconcile 能力做映射决策"
+    },
+    {
+      "id": "P2-1_P2-3",
+      "item": "P2-1 数据策略 ask_tools/deny_tools 与 P2-3 多智能体 to/fork/name/wait/isolation 及 ~/.openlumind/agents/*.md",
+      "status": "not_started",
+      "note": "可选扩展项"
+    },
+    {
+      "id": "explicit_na",
+      "item": "明确 N/A（不引入/单机不适用）",
+      "status": "na",
+      "items": [
+        "deploy_site（MDO 云端域名）",
+        "remote relay/pay/pause/token/list/resume/remove",
+        "云账号 / 钱包 / 邮件 / iOS 模拟器 / 计费",
+        "devices 15 个云端 action",
+        "run_cmd（与 bash/pwsh 重复）",
+        "machine 14 个逆向/防篡改 action（保持 supported:false）",
+        "answer_check 默认全开",
+        "MDO 品牌署名"
+      ]
+    }
+  ],
+  "not_verified_in_final_tree": [
+    "npm test on final 94fa313 tree (latest verified: 4056 pass / 0 fail / 2 skip on 5717a9d)",
+    "cargo test --lib on final 94fa313 tree (latest verified: 863 pass / 0 fail / 20 ignored on d6375e2, before P1-1/P1-4/5717a9d)",
+    "automation-framework unit tests on final 94fa313 tree (latest verified: 94 pass / 0 fail / 13 ignored in Wave 3)",
+    "server prompts unit tests on final 94fa313 tree (latest recorded: 108 pass / 0 fail on historical branch 934b4ed)",
+    "real WKWebView embedded webpage click E2E",
+    "live public model / proxy end-to-end chat"
+  ],
+  "historical_tests_wave3": {
+    "note": "2026-12-11 Wave 3 三轨集成历史实测快照，勿当作 0.14.32 最终树结果",
     "npm_test_passed": 4037,
     "npm_test_failed": 0,
     "cargo_test_lib_passed": 814,
@@ -133,8 +253,8 @@
     "server_all_failed": 0,
     "server_all_ignored": 2,
     "rust_lib_warnings": 62,
-    "offline_files": 117,
-    "offline_assertions": 764,
+    "offline_files": 115,
+    "offline_assertions": 722,
     "npm_test_skipped": 2,
     "automation_test_lib_ignored": 13,
     "rust_test_warnings": 43

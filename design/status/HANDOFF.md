@@ -6,14 +6,16 @@
 
 | 维度 | 当前真相 | 说明 |
 | :--- | :--- | :--- |
-| **当前分支与远端同步** | `main` / `origin/main` 已合入 `5717a9d`（`--no-ff` 合并提交 `94fa313`；`kettu/session-0c533a` 已推送），包含 `1620bd9` 收口基线 + Track 1/3 + P0-1/2/3 + P1-1/3/4 + `fa1c4f8` + `5717a9d`；本轮状态收口提交随后合入并推送 `main`/`origin/main` | 收口基线 `1620bd9` 起至 `94fa313` 全部代码改动已入 `main`；`run_offline.sh` 全绿（117 文件 / 764 断言，需先构建 `prompt_v3_oracle`） |
+| **当前分支与远端同步** | `main` / `origin/main` = `6629b09`（docs-only 状态收口；代码树 = `94fa313`，含 `1620bd9` 收口基线 + Track 1/3 + P0-1/2/3 + P1-1/3/4 + `fa1c4f8` + `5717a9d`）；本轮 docs 收口同步合入推送 `origin/main` | `6629b09` 不改代码，代码树与 `94fa313` 完全相同；`run_offline.sh` 全绿（117 文件 / 764 断言，需先构建 `prompt_v3_oracle`）；`npm test` / `cargo test --lib` 在 `94fa313` 未复跑，最近实测见 `current.json` |
 | **已装应用（`~/Applications/OpenLumind.app`）** | 版本 **`1.2.0`**，`lumind-ide` **`c19db1d4…`**（回滚点 `OpenLumind.app.bak-20261212-195950`，内含上一包 `3957bec0…`） | 2026-12-12 自 `main` `94fa313` 重建并覆盖安装；`build` + `install` + `verify` 全绿。`--check-resources`：`1574` 文件 / `93` 技能 / `92` 工具 / `2046` 知识块，资源 `8198037c…`（`prompts_v3` 36 模块） |
-| **源码 vs 已装包差集** | **已对齐**：`main` `94fa313` 与已装 `c19db1d4…` 同一源码；真机 `/health` ok / managed / protocol 1 / 92 tools / 2046 chunks | 真机冒烟：`POST /v1/stream/resume` 无令牌 401、带令牌对不存在 run 返回 404 `stream_resume_not_found`；`~/.openlumind/` 下 `sessions/INDEX.md`、`chat-mirror/tauri___localhost/*.json.gz`（3 文件均 `0600` 可解压）、`shell-snapshot/zsh.sh` 就绪，无 `crash.log`；`custom-models.json` 与 `~/.mrdayone` 未被触碰 |
+| **源码 vs 已装包差集** | **已对齐**：`origin/main` `6629b09`（代码树 = `94fa313`）与已装 `c19db1d4…` 同源；真机 `/health` ok / managed / protocol 1 / 92 tools / 2046 chunks | 真机冒烟：`POST /v1/stream/resume` 无令牌 401、带令牌对不存在 run 返回 404 `stream_resume_not_found`；`~/.openlumind/` 下 `sessions/INDEX.md`、`chat-mirror/tauri___localhost/*.json.gz`（3 文件均 `0600` 可解压）、`shell-snapshot/zsh.sh` 就绪，无 `crash.log`；`custom-models.json` 与 `~/.mrdayone` 未被触碰 |
 | **工作区本地非提交目录/文件（勿删勿提交）** | `reverse-engineering/`（~252 MB）、`.zcode-site.json`、`website/tutorial/*` | 属于用户本地保留或其它并行通道产出，严禁纳入 `git commit` 或覆盖清理 |
 
 ## 2. 新 Agent 接手标准动作（3 步）
 
-1. **读真相（30 秒）**：依次读 [AGENTS.md](../../AGENTS.md) → [current.json](current.json) → 本文件 → 目标源码模块（`src-tauri/` / `local_brain_gateway/` / `release/frontend/` / `tools/`）。**切勿从 `design/archive/` 或 `reverse-engineering/` 读取当前架构或待办**。
+1. **读真相（30 秒）**：依次读 [AGENTS.md](../../AGENTS.md) → [current.json](current.json) → 本文件 → 目标源码模块（`src-tauri/` / `local_brain_gateway/` / `release/frontend/` / `tools/`）。
+   - `design/archive/`、`reverse-engineering/`、`mdo/` 都只作历史证据，**不得当现行待办**；`mdo/` 是本地目录、**不在 `main`**，其状态页已于 2026-12-12 更新但全仓 SSOT 仍是 `design/status/`。
+   - 主检出可能停在历史分支 `mdo-workorders-20261212`；动手前先执行 `git rev-parse --abbrev-ref HEAD` 与 `git fetch origin main`，读状态优先 `git show origin/main:design/status/current.json`，不要拿本地旧文件当真相。
 2. **明确要改哪一层**：
    - 改发行窗口 UI/链接/启动行为 → 改 `product/release/frontend/` + `product/app/src-tauri/`，跑 `bash product/scripts/prepare_dist.sh`。
    - 只改 `product/app/src/` 不会进入正式包（它仅服务 `npm test` 回归）。
@@ -48,6 +50,33 @@
 - [x] **调研前置行为（Research-before-Action）双层驱动落地、Live 回放验证与 v1.2.0 发布安装（2026-12-06）**：设计文档 [agent-research-before-action.md](../architecture/agent-research-before-action.md) 已转 `active`，新增 [ADR-005](../decisions/ADR-005_research-before-action-and-tail-isolation.md) 与 [eval_research_before_action.py](../../product/tools/eval_research_before_action.py)（GLM 8/8、DeepSeek 7/8，反向门控 6/6、硬护栏 4/4）；并完成关于弹窗版本号自动同步 `1.2.0`、开发者 `luobinger`、会员 `Ultra` 修正；`OpenLumind.app` `v1.2.0`（`f658e624…`）已重打包覆盖安装并通过启动 `/health` 冒烟。
 - [x] `test_flow` 第 1–5 阶段与 `workflow` 第 1–6 阶段已落地，并随 `31d46a95…` 覆盖安装。`suggest_skills` 为 `ok`；`teach` 按 [12 号文档](../development/12_工具逐个调用结果与test_flow_workflow搭建方案.md) 明确不做，仍是 `map-empty`。
 - [x] **覆盖安装已完成**（2026-12-10 15:08）：自 `dev` `2ed7cc3` `build` + `install` + `verify` + `/health`（`dec3f425…`）。回滚点 `OpenLumind.app.bak-20261210-150856`。
-- [ ] 剩余可选 P1-2 / P2 对齐项评估与按需收口（以及在新装包上重跑 `npm test` / `cargo test --locked --lib` 全量门禁）。
+- [ ] 在 `94fa313` 代码树补跑 `npm test` / `cargo test --locked --lib` / `automation-framework` 单测，并按需评估推进下方 **§5 仍未做（可选）** 各项。
 - [ ] 真窗口人工交互抽检（点击真实对话内公网链接在右侧子 `WKWebView` 内打开 + `⌘+Click` 跳系统默认 Chrome）。
 - [ ] 全仓存量公开函数文档覆盖率提升（`doc_coverage_baseline.md` 当前基线 58.9%，随后续改到对应模块时按 DocAgent 流水线逐步提升）。
+
+## 4. 已完成，勿重做（2026-12-12 收口）
+
+| 提交 | 能力与范围 | 落地状态 |
+| :--- | :--- | :--- |
+| `1620bd9` | 收口基线：剥离 `mdo/` 58 文件、清除 code-map 1,994 行死代码、统一 4 个冲突文件，保留提示词/运行时/工具增量 | 已合入 `main` / 已随 `c19db1d4…` 安装 / 离线已验证 |
+| `2a71f06` | Track 1：注入网关 `PATH` 并让 `code-map-unavailable` 降级继续对话 | 已合入 `main` / 已随 `c19db1d4…` 安装 / 离线与单测已验证 |
+| `4608500` | Track 3：Agent 主链统一五态回执与顾问上限（补齐 A01/A03/A04/A05） | 已合入 `main` / 已随 `c19db1d4…` 安装 / 离线与 JS 单测已验证 |
+| `cf6b5f8` + `d6375e2` (`fa1c4f8`) | P0-1：断流字节续传与失败回落保留 `stream_break_message`，`refusal-is-not-a-blip` 守卫修复、`eval` 5/5 | 已合入 `main` / 已随 `c19db1d4…` 安装 / `POST /v1/stream/resume` 真机 404 路由已验证 |
+| `246be6b` | P0-2：WebView 终止自动重载与 60s / 3 次崩溃风暴熔断看门狗 | 已合入 `main` / 已随 `c19db1d4…` 安装 / Rust 单测已验证 |
+| `240e0c8` | P0-3：工具回执三态（`[exit 0]` / `[ERROR]` / `[BLOCKED]`）与 UTF-8 写字节口径 | 已合入 `main` / 已随 `c19db1d4…` 安装 / 单测已验证 |
+| `da7d9c9` | P1-1：MCP 工具指纹仅在可疑变更时冻结 | 已合入 `main` / 已随 `c19db1d4…` 安装 / 已验证 |
+| `c8c031c` | P1-3：会话名册格式 4 项对齐（链接、slug、JSON 元数据、本地化） | 已合入 `main` / 已随 `c19db1d4…` 安装 / 已验证 |
+| `827ece7` | P1-4：`machine_probe_command` 前端路由补丁接线（`machine` 8 个只读/自述 action 已进目录） | 已合入 `main` / 已随 `c19db1d4…` 安装 / `dist/assets/main-CGE5mEQB.js` 注入已验证 |
+| `94fa313`（合 `5717a9d`） | 提示词常驻层精修、清理 5 份内置技能死引用/品牌（93 技能全绿）、`pwsh` + `cwd` 与 `machine` schema 同步 | 已合入 `main` / 已随 `c19db1d4…` 安装 / `npm test` 4056/0/2（`5717a9d`）+ 离线已验证 |
+| `6629b09` + T09 | T10 状态收口（`run_offline.sh` 764/764 ALL GREEN）+ T09 重建（7m05.36s）/ 安装 / 校验（`c19db1d4…`，92 tools / 36 prompt modules / 93 skills / 2046 chunks，运行态 0600） | 已合入 `origin/main` / 已装真机冒烟已验证 |
+
+## 5. 仍未做（可选，勿误报为已完成）
+
+1. **P1-2 `permissionMode` 四档**（`plan` 过滤写/执行工具）：**需产品拍板**（`needs_decision`）。
+2. **`task_acceptance` 开关**（`task_update(completed)` 强校验验证证据；`/api/ide-prompts` 未下发 flags）：**未开始**（`not_started`）。
+3. **`browser` +20 action**：`tools_01431.json` 目录仍为 49 action，需逐 action 核后端执行分支后按实接入：**未开始**（`not_started`）。
+4. **`devices` 单机 4 项**（`status` / `activity` / `inventory` / `copy_setup`）：目录含 17 action，前后端无映射：**未开始**（`not_started`）。
+5. **P1-5 `assembly*` / `doc_reconcile`**：需与 OL `plugin` / `schedule` 体系及 `docReconcile` 做映射决策：**需拍板**（`needs_decision`）。
+6. **P2-1 数据策略 `ask_tools` / `deny_tools` 与 P2-3 多智能体 `to/fork/name/wait/isolation`、`~/.openlumind/agents/*.md`**：**未开始**（`not_started`）。
+7. **明确 N/A（不引入 / 单机不适用）**：`deploy_site`、`remote` relay/pay/pause、云账号/钱包/邮件/iOS 模拟器/计费、`devices` 15 个云端 action、`run_cmd`、`machine` 14 个逆向/防篡改 action（保持 `supported:false`）、`answer_check` 默认全开、MDO 品牌署名。
+8. **最终 `94fa313` 树未复跑项**（勿写成已复跑）：`npm test`（最近实测 `5717a9d` 4056 pass / 0 fail / 2 skip）、`cargo test --lib`（最近实测 `d6375e2` 863 pass / 0 fail / 20 ignored，早于 P1-1/P1-4/5717a9d）、`automation-framework` 单测、真实 WKWebView 内嵌网页点击 E2E、公网模型/代理端到端聊天。
