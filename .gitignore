@@ -81,3 +81,7 @@ mdo/0.14.32/runtime/code-map/*.mjs
 mdo/**/MANIFEST.json
 mdo/**/.DS_Store
 .DS_Store
+
+# 办公模板真文件（约 600MB，本地缓存，不进 git）
+product/reference/office-templates/ppt/
+product/reference/office-templates/_catalog/
