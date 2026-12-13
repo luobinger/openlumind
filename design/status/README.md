@@ -9,4 +9,4 @@
 | [构建与运行状态.md](构建与运行状态.md) | 当前构建链路、组件布局与运行态说明 |
 | [doc_coverage_baseline.md](doc_coverage_baseline.md) | DocAgent 扫描生成的全仓公开函数文档覆盖率基线（249 文件 / 1,519 公开函数） |
 | [复刻进度总览.md](复刻进度总览.md) | v1.2.0 当前基线摘要（历史长流水账已归档） |
-| `session_log_2026-12-11_*.md` | 最近两份活跃主里程碑记录（当前 P0 与 Wave 3 Final）；超限时请将旧日志 `git mv` 至 `../archive/sessions/` |
+| `session_log_*.md` | 最近两份活跃主里程碑记录（当前为 12-12 交付类技能并入、12-13 审核复核整改与周收尾，清单以 [`current.json`](current.json) 的 `latest_session_log` 与 [HANDOFF.md](HANDOFF.md) 为准）；超限时请将旧日志 `git mv` 至 `../archive/sessions/` |

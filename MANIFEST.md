@@ -1,6 +1,6 @@
 # MANIFEST — 全量文件清单（自动生成，勿手改）
 
-> 生成 2026-12-12T23:10:59 · git 跟踪 **3860** 个文件 · 未跟踪/在办 **2** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
+> 生成 2026-12-13T22:06:09 · git 跟踪 **3968** 个文件 · 未跟踪/在办 **2** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
 
 
 ## A. 按目录分组（git 跟踪文件数 / 体量）
@@ -10,49 +10,49 @@
 | `.github` | 2 | 10 KiB |
 | `.playwright-cli` | 24 | 18 KiB |
 | `design/README.md` | 1 | 2 KiB |
-| `design/architecture` | 7 | 73 KiB |
-| `design/archive` | 141 | 8325 KiB |
-| `design/decisions` | 7 | 19 KiB |
+| `design/architecture` | 47 | 275 KiB |
+| `design/archive` | 149 | 8434 KiB |
+| `design/decisions` | 8 | 26 KiB |
 | `design/development` | 15 | 156 KiB |
 | `design/ops` | 4 | 9 KiB |
-| `design/status` | 10 | 114 KiB |
+| `design/status` | 12 | 222 KiB |
 | `mdo` | 57 | 365 KiB |
 | `product/.dockerignore` | 1 | 0 KiB |
 | `product/README.md` | 1 | 1 KiB |
-| `product/app` | 994 | 30589 KiB |
+| `product/app` | 1003 | 30682 KiB |
 | `product/docker` | 2 | 1 KiB |
 | `product/ide` | 1 | 36 KiB |
-| `product/local_brain_gateway` | 1393 | 11940 KiB |
+| `product/local_brain_gateway` | 1395 | 11969 KiB |
 | `product/logo` | 111 | 8603 KiB |
 | `product/openlumind_browser` | 14 | 81 KiB |
-| `product/recon` | 209 | 892 KiB |
-| `product/reference` | 5 | 9 KiB |
-| `product/release` | 62 | 20348 KiB |
+| `product/recon` | 240 | 1131 KiB |
+| `product/reference` | 6 | 10 KiB |
+| `product/release` | 66 | 20427 KiB |
 | `product/runtime` | 2 | 1 KiB |
 | `product/scripts` | 35 | 161 KiB |
 | `product/server` | 676 | 15632 KiB |
-| `product/tools` | 12 | 50 KiB |
-| `website` | 63 | 5227 KiB |
-| `（根目录文件）` | 11 | 287 KiB |
+| `product/tools` | 22 | 113 KiB |
+| `website` | 63 | 5228 KiB |
+| `（根目录文件）` | 11 | 305 KiB |
 
 ## B. 按扩展名（git 跟踪）
 
 | 扩展名 | 数量 |
 |---|---:|
-| `.md` | 1276 |
-| `.py` | 411 |
-| `.mjs` | 335 |
-| `.js` | 228 |
-| `.rs` | 203 |
-| `.json` | 168 |
+| `.md` | 1326 |
+| `.py` | 442 |
+| `.mjs` | 341 |
+| `.js` | 234 |
+| `.rs` | 210 |
+| `.json` | 171 |
 | `.png` | 161 |
 | `.tsx` | 157 |
 | `.svg` | 146 |
-| `.txt` | 128 |
+| `.txt` | 130 |
 | `.xsd` | 117 |
-| `.sql` | 105 |
+| `.sql` | 106 |
 | `(none)` | 91 |
-| `.sh` | 48 |
+| `.sh` | 49 |
 | `.woff2` | 48 |
 | `.ts` | 39 |
 | `.yaml` | 32 |
@@ -68,8 +68,8 @@
 | `.lock` | 4 |
 | `.patch` | 4 |
 | `.ico` | 4 |
+| `.cjs` | 4 |
 | `.icns` | 3 |
-| `.cjs` | 3 |
 | `.example` | 3 |
 | `.mirror` | 2 |
 | `.ps1` | 2 |
@@ -152,13 +152,13 @@
 ### INDEX.md/  (1 files)
 
 ```
-     7960  INDEX.md
+     8707  INDEX.md
 ```
 
 ### MANIFEST.md/  (1 files)
 
 ```
-   272391  MANIFEST.md
+   290420  MANIFEST.md
 ```
 
 ### PRODUCT.md/  (1 files)
@@ -179,14 +179,54 @@
       385  build_app.sh
 ```
 
-### design/  (185 files)
+### design/  (236 files)
 
 ```
      1931  design/README.md
       887  design/architecture/OpenLumind浏览器桥.md
      2995  design/architecture/OpenLumind自定义模型模块设计.md
-     1792  design/architecture/README.md
+     1953  design/architecture/README.md
     16950  design/architecture/agent-research-before-action.md
+     6099  design/architecture/agent-runtime/00_总开发计划.md
+     6772  design/architecture/agent-runtime/01_现状与证据.md
+     5437  design/architecture/agent-runtime/02_目标架构.md
+     4633  design/architecture/agent-runtime/03_门控与交互.md
+     5141  design/architecture/agent-runtime/04_任务与证据.md
+     8773  design/architecture/agent-runtime/05_恢复与后台运行.md
+     3459  design/architecture/agent-runtime/06_多智能体与事件.md
+     5425  design/architecture/agent-runtime/07_网关与模型.md
+     2590  design/architecture/agent-runtime/08_正式前端迁移.md
+     5228  design/architecture/agent-runtime/09_接口契约.md
+    10591  design/architecture/agent-runtime/10_行为验收.md
+     8839  design/architecture/agent-runtime/11_协作和交接.md
+     3059  design/architecture/agent-runtime/12_发布和回滚.md
+     3942  design/architecture/agent-runtime/README.md
+     4736  design/architecture/agent-runtime/tickets/A01.md
+     3745  design/architecture/agent-runtime/tickets/A02.md
+     4401  design/architecture/agent-runtime/tickets/A03.md
+     3702  design/architecture/agent-runtime/tickets/A04.md
+     3574  design/architecture/agent-runtime/tickets/A05.md
+     2946  design/architecture/agent-runtime/tickets/A06.md
+     2962  design/architecture/agent-runtime/tickets/A07.md
+     5217  design/architecture/agent-runtime/tickets/A08.md
+     3805  design/architecture/agent-runtime/tickets/A09.md
+     3361  design/architecture/agent-runtime/tickets/A10.md
+     3712  design/architecture/agent-runtime/tickets/A11.md
+     4412  design/architecture/agent-runtime/tickets/A12.md
+     3567  design/architecture/agent-runtime/tickets/A13.md
+     6577  design/architecture/agent-runtime/tickets/A14.md
+     4039  design/architecture/agent-runtime/tickets/A15.md
+     8150  design/architecture/agent-runtime/tickets/A16.md
+     2679  design/architecture/agent-runtime/tickets/A17.md
+     3044  design/architecture/agent-runtime/tickets/R01.md
+     5856  design/architecture/agent-runtime/tickets/R02.md
+     3663  design/architecture/agent-runtime/tickets/R03.md
+     2952  design/architecture/agent-runtime/tickets/R04.md
+     2624  design/architecture/agent-runtime/tickets/R05.md
+     3065  design/architecture/agent-runtime/tickets/R06.md
+     2659  design/architecture/agent-runtime/tickets/R07.md
+     2922  design/architecture/agent-runtime/tickets/R08.md
+    28246  design/architecture/agent-runtime/矩阵.md
     19342  design/architecture/rea-module-dev-guide.md
     17176  design/architecture/rea-module-phase0-checklist.md
     15925  design/architecture/rea-module-prd.md
@@ -214,6 +254,8 @@
       171  design/archive/evidence/decode_devices_tokens.txt
      2379  design/archive/evidence/decode_devices_window.json
      2626  design/archive/evidence/deployed_gateway_smoke_20261201.md
+    10211  design/archive/evidence/fix_adversarial_2026-12-13.mjs
+    11033  design/archive/evidence/fix_adversarial_2026-12-13.py
     25526  design/archive/evidence/harness_core_audit_2026-12-06.md
     19371  design/archive/evidence/openlumind_project_audit_2026-12-07.md
     10106  design/archive/evidence/prompt_body_diff_2026-12-02.md
@@ -221,6 +263,10 @@
     19974  design/archive/evidence/self_audit_2026-12-07_prompts_tools.md
      8722  design/archive/evidence/skill_decision_compare_2026-12-02.md
     10147  design/archive/evidence/skill_increment_manifest.json
+    33004  design/archive/evidence/skills_delivery_bundle_audit_2026-12-13.md
+    11216  design/archive/evidence/skills_delivery_bundle_audit_2026-12-13_review.md
+    14969  design/archive/evidence/skills_delivery_bundle_fix_test_report_2026-12-13.md
+    16122  design/archive/evidence/skills_delivery_bundle_recheck_2026-12-13.md
      2849  design/archive/evidence/stream_local_model_20261201.txt
      5025  design/archive/evidence/test_report_2026-12-07_严格测试.md
      4940  design/archive/prompts/agent.txt
@@ -272,6 +318,7 @@
      7079  design/archive/sessions/session_log_2026-12-07_提示词补齐与旧文件归档.md
      5259  design/archive/sessions/session_log_2026-12-07_核心安全门禁与沙箱整改闭环.md
      5015  design/archive/sessions/session_log_2026-12-10_自定义模型与可视化预览及全屏关闭修复.md
+     6933  design/archive/sessions/session_log_2026-12-11_P0_OpenAI兼容模型Responses-first修复与覆盖安装.md
     10602  design/archive/sessions/session_log_2026-12-11_路线B1_0.14.32前端基线换代.md
      9744  design/archive/sessions/session_log_2026-12-11_路线B2_Wave1_P0安全防线与底座加固.md
      5518  design/archive/sessions/session_log_2026-12-11_路线B2_Wave1双轨合入_Final.md
@@ -281,6 +328,7 @@
     12306  design/archive/sessions/session_log_2026-12-11_路线B2_Wave3A_CodeMap与代码检查.md
      7202  design/archive/sessions/session_log_2026-12-11_路线B2_Wave3B_上下文记忆与技能整合.md
     10776  design/archive/sessions/session_log_2026-12-11_路线B2_Wave3C_浏览器隔离与扩展.md
+     8745  design/archive/sessions/session_log_2026-12-11_路线B2_Wave3三轨合入_Final.md
      5691  design/archive/sessions/session_log_2026-12-11_路线B2场景1_前端审批网关H8I1.md
      2919  design/archive/status_snapshots/UI验收_20261201.md
     10659  design/archive/status_snapshots/window_acceptance_2026-12-01.md
@@ -337,7 +385,8 @@
      1686  design/decisions/ADR-004_decoupled-doc-agent-and-lifecycle.md
      3400  design/decisions/ADR-005_research-before-action-and-tail-isolation.md
      5949  design/decisions/ADR-006_optional-rea-mcp-module.md
-     2498  design/decisions/README.md
+     6370  design/decisions/ADR-007_agent-run-evidence.md
+     2879  design/decisions/README.md
      5481  design/development/01_架构与职责边界.md
      8000  design/development/02_源码基线与构建运行.md
      6768  design/development/03_本地网关与模型控制面.md
@@ -357,16 +406,18 @@
       703  design/ops/README.md
      3213  design/ops/交付说明_OpenLumind.md
      3090  design/ops/发布与回滚清单.md
-    28045  design/status/HANDOFF.md
-     1146  design/status/README.md
-    17573  design/status/current.json
+    40098  design/status/HANDOFF.md
+     1289  design/status/README.md
+    26007  design/status/current.json
       930  design/status/doc_coverage_baseline.md
+    19081  design/status/evidence/agent_resources_20261213.json
+     9857  design/status/evidence/mdo_ol_architecture_compare_2026-12-12.md
+    13131  design/status/evidence/native_window_blockers_20261213.md
     20658  design/status/prompt_changes_review_2026-12-07.html
-     6933  design/status/session_log_2026-12-11_P0_OpenAI兼容模型Responses-first修复与覆盖安装.md
-     8745  design/status/session_log_2026-12-11_路线B2_Wave3三轨合入_Final.md
-    14180  design/status/session_log_2026-12-12_交付类技能并入.md
-     4018  design/status/复刻进度总览.md
-    14011  design/status/构建与运行状态.md
+    50254  design/status/session_log_2026-12-12_交付类技能并入.md
+    21376  design/status/session_log_2026-12-13_审核复核整改与周收尾.md
+     4058  design/status/复刻进度总览.md
+    20842  design/status/构建与运行状态.md
 ```
 
 ### docker-compose.yml/  (1 files)
@@ -443,7 +494,7 @@
       262  openlumind.sh
 ```
 
-### product/  (3518 files)
+### product/  (3575 files)
 
 ```
       383  product/.dockerignore
@@ -649,7 +700,12 @@
      7672  product/app/src-tauri/icons/ios/AppIcon-83.5x83.5@2x.png
    239993  product/app/src-tauri/icons/source-icon.png
    137264  product/app/src-tauri/src/accessibility.rs
-   289571  product/app/src-tauri/src/ai.rs
+    10241  product/app/src-tauri/src/agent_runtime/journal.rs
+     5668  product/app/src-tauri/src/agent_runtime/mod.rs
+     7516  product/app/src-tauri/src/agent_runtime/schedule.rs
+    14689  product/app/src-tauri/src/agent_runtime/tests.rs
+     2712  product/app/src-tauri/src/agent_runtime/v1.sql
+   295506  product/app/src-tauri/src/ai.rs
     58410  product/app/src-tauri/src/archive.rs
     18704  product/app/src-tauri/src/auth.rs
     20672  product/app/src-tauri/src/automation.rs
@@ -666,7 +722,7 @@
     11787  product/app/src-tauri/src/confidential.rs
      4307  product/app/src-tauri/src/config_io.rs
      4167  product/app/src-tauri/src/content_length_frame.rs
-   165766  product/app/src-tauri/src/conversation_store.rs
+   169803  product/app/src-tauri/src/conversation_store.rs
     13911  product/app/src-tauri/src/core_zone.rs
     11313  product/app/src-tauri/src/cyber_defense.rs
      7801  product/app/src-tauri/src/data_permissions.rs
@@ -684,7 +740,7 @@
     17674  product/app/src-tauri/src/image_location.rs
      7132  product/app/src-tauri/src/keychain_store.rs
    284822  product/app/src-tauri/src/knowledge.rs
-    53712  product/app/src-tauri/src/lib.rs
+    53773  product/app/src-tauri/src/lib.rs
     11634  product/app/src-tauri/src/lint.rs
     10397  product/app/src-tauri/src/local_brain.rs
     10918  product/app/src-tauri/src/local_crypto.rs
@@ -701,7 +757,7 @@
     73107  product/app/src-tauri/src/net.rs
     18816  product/app/src-tauri/src/net_guard.rs
    130540  product/app/src-tauri/src/office_xlsx.rs
-    15431  product/app/src-tauri/src/openlumind_agent.rs
+    11706  product/app/src-tauri/src/openlumind_agent.rs
     24679  product/app/src-tauri/src/openlumind_browser.rs
     10159  product/app/src-tauri/src/openlumind_compat.rs
      5905  product/app/src-tauri/src/openlumind_ext.rs
@@ -731,7 +787,10 @@
     11401  product/app/src-tauri/src/stream_draft.rs
     54593  product/app/src-tauri/src/sysctl.rs
     19198  product/app/src-tauri/src/tabular.rs
-    70324  product/app/src-tauri/src/tasks.rs
+    67644  product/app/src-tauri/src/tasks.rs
+     5276  product/app/src-tauri/src/tasks/capture_control.rs
+     7379  product/app/src-tauri/src/tasks/capture_control_tests.rs
+     3334  product/app/src-tauri/src/tasks/capture_ui_tests.rs
     47448  product/app/src-tauri/src/terminal.rs
      6448  product/app/src-tauri/src/test_env.rs
     19998  product/app/src-tauri/src/ui_clone.rs
@@ -899,7 +958,7 @@
      1995  product/app/src/agent/web-fetch-hint.js
      3809  product/app/src/agent/win-canvas-fix.js
     12237  product/app/src/agent/wire-protocol.js
-    25934  product/app/src/agent/workflow-engine.js
+    27547  product/app/src/agent/workflow-engine.js
      1995  product/app/src/agent/workflow-memory.js
     17831  product/app/src/agent/workflow-parser.js
      4178  product/app/src/agent/workspace-mandate.js
@@ -1068,6 +1127,7 @@
      6315  product/app/test/adaptive-layout.test.mjs
      6394  product/app/test/agent-collaboration.test.mjs
      9490  product/app/test/agent-mainlink.test.mjs
+    21210  product/app/test/agent-runtime-evidence.test.mjs
      1906  product/app/test/agent-shared-store.test.mjs
      1685  product/app/test/ai-errors-config-400.test.mjs
      7188  product/app/test/ambiguous-failure.test.mjs
@@ -1334,9 +1394,9 @@
     22647  product/app/test/verdict-gates.test.mjs
      2916  product/app/test/verifier-that-cannot-run-is-not-a-red-build.test.mjs
      5176  product/app/test/verify-cmd-descends.test.mjs
-     6578  product/app/test/wave2-health.test.mjs
-    11317  product/app/test/wave3-code-quality.test.mjs
-    21189  product/app/test/wave3-context-host.test.mjs
+     9923  product/app/test/wave2-health.test.mjs
+    12880  product/app/test/wave3-code-quality.test.mjs
+    28388  product/app/test/wave3-context-host.test.mjs
     25366  product/app/test/weak-resilience.test.mjs
      1466  product/app/test/web-fetch-hint.test.mjs
     12770  product/app/test/website-region.test.mjs
@@ -1446,8 +1506,9 @@
      1363  product/docker/local_brain/Dockerfile
     36602  product/ide/website/src/lib/mse.ts
      2165  product/local_brain_gateway/README.md
-     4149  product/local_brain_gateway/agent_health.py
-    79315  product/local_brain_gateway/brain.py
+     4649  product/local_brain_gateway/agent_health.py
+    11250  product/local_brain_gateway/agent_policy.py
+    84658  product/local_brain_gateway/brain.py
      5602  product/local_brain_gateway/bundled_skills/README.md
       768  product/local_brain_gateway/bundled_skills/adaptive/.mrdayone-skill.json
     11357  product/local_brain_gateway/bundled_skills/adaptive/LICENSE.txt
@@ -1550,7 +1611,7 @@
     27306  product/local_brain_gateway/bundled_skills/code-map/scripts/code-map-hook.mjs
     18495  product/local_brain_gateway/bundled_skills/code-map/scripts/code-map-init.mjs
     53562  product/local_brain_gateway/bundled_skills/code-map/scripts/code-map.mjs
-    14935  product/local_brain_gateway/bundled_skills/code-map/scripts/engine.mjs
+    16929  product/local_brain_gateway/bundled_skills/code-map/scripts/engine.mjs
       793  product/local_brain_gateway/bundled_skills/code-review/.mrdayone-skill.json
      1068  product/local_brain_gateway/bundled_skills/code-review/LICENSE
      6589  product/local_brain_gateway/bundled_skills/code-review/SKILL.md
@@ -1709,10 +1770,10 @@
       800  product/local_brain_gateway/bundled_skills/ego-browser/learnings/x-com/tools/search-users.js
       934  product/local_brain_gateway/bundled_skills/ego-browser/learnings/x-com/tools/timeline.js
      4222  product/local_brain_gateway/bundled_skills/ego-browser/references/clearing-state.md
-     2478  product/local_brain_gateway/bundled_skills/ego-browser/references/install-macos.md
+     2834  product/local_brain_gateway/bundled_skills/ego-browser/references/install-macos.md
      1860  product/local_brain_gateway/bundled_skills/ego-browser/references/install-windows.md
      1949  product/local_brain_gateway/bundled_skills/ego-browser/references/install.md
-     6021  product/local_brain_gateway/bundled_skills/ego-browser/scripts/install.sh
+     6226  product/local_brain_gateway/bundled_skills/ego-browser/scripts/install.sh
       622  product/local_brain_gateway/bundled_skills/evidence-gate/.mrdayone-skill.json
      1065  product/local_brain_gateway/bundled_skills/evidence-gate/LICENSE
      1089  product/local_brain_gateway/bundled_skills/evidence-gate/SKILL.md
@@ -2781,12 +2842,12 @@
     15956  product/local_brain_gateway/bundled_skills/xlsx/scripts/office/validators/pptx.py
     18003  product/local_brain_gateway/bundled_skills/xlsx/scripts/office/validators/redlining.py
     17343  product/local_brain_gateway/bundled_skills/xlsx/scripts/recalc.py
-     4706  product/local_brain_gateway/code_map_bridge.py
+     5026  product/local_brain_gateway/code_map_bridge.py
      8438  product/local_brain_gateway/context_policy.py
      6367  product/local_brain_gateway/credentials.py
      4977  product/local_brain_gateway/e2e_test.py
      4688  product/local_brain_gateway/frozen_entry.py
-    65877  product/local_brain_gateway/gateway.py
+    69782  product/local_brain_gateway/gateway.py
      5772  product/local_brain_gateway/knowledge.py
     14284  product/local_brain_gateway/lc1.py
      6979  product/local_brain_gateway/lc1tool.py
@@ -2834,9 +2895,10 @@
      1158  product/local_brain_gateway/run_local.sh
      3481  product/local_brain_gateway/runtime.py
      1983  product/local_brain_gateway/smoke_local.py
-    43868  product/local_brain_gateway/test_brain.py
+    46284  product/local_brain_gateway/test_brain.py
      4348  product/local_brain_gateway/test_lc1.py
     11972  product/local_brain_gateway/test_openai_responses.py
+     3262  product/local_brain_gateway/tool_policy.py
     18602  product/local_brain_gateway/zh_terms.json
    238786  product/logo/00_reference/openlumind-icon-dark.jpg
    129551  product/logo/00_reference/openlumind-icon-light.jpg
@@ -2963,6 +3025,37 @@
      2620  product/openlumind_browser/test_bundled_host.py
     13129  product/openlumind_browser/test_extension.mjs
      8991  product/openlumind_browser/test_native_host.py
+     5368  product/recon/agent_catalog/test_catalog.py
+     3233  product/recon/agent_journal/bridge.mjs
+     9328  product/recon/agent_policy/stream_timing.py
+     1926  product/recon/agent_policy/test_flags.cjs
+    21209  product/recon/agent_policy/test_policy.py
+     4183  product/recon/agent_policy/wire_provider.py
+    18419  product/recon/agent_resources/audit.py
+       74  product/recon/agent_resources/fixtures/override/build-app/SKILL.md
+     6629  product/recon/agent_resources/test_resources.py
+     5849  product/recon/agent_runtime/advisor_ui.py
+     6853  product/recon/agent_runtime/archive_ui.py
+    16136  product/recon/agent_runtime/batch_ui.py
+     3449  product/recon/agent_runtime/budget_ui.py
+    25006  product/recon/agent_runtime/chat.py
+    12626  product/recon/agent_runtime/command_stop_ui.py
+     6072  product/recon/agent_runtime/draft.py
+     7379  product/recon/agent_runtime/greeting.py
+     1993  product/recon/agent_runtime/ipc.js
+     2530  product/recon/agent_runtime/layout.py
+     4180  product/recon/agent_runtime/rollback.mjs
+     1878  product/recon/agent_runtime/round_adapter.js
+     9682  product/recon/agent_runtime/rounds.mjs
+     3901  product/recon/agent_runtime/rust_capture.py
+     6916  product/recon/agent_runtime/session_stop_ui.py
+     8810  product/recon/agent_runtime/side_session_ui.py
+     8334  product/recon/agent_runtime/steering_ui.py
+     9325  product/recon/agent_runtime/stop_tools_ui.py
+     9764  product/recon/agent_runtime/stop_ui.py
+     5159  product/recon/agent_runtime/stream_ui.py
+    10163  product/recon/agent_runtime/test_runtime.py
+     4819  product/recon/agent_runtime/wire_ui.py
       897  product/recon/app_run/app_run.py
       673  product/recon/app_run/test_app_run.py
      1162  product/recon/archive/archive_pathsafe.py
@@ -2987,7 +3080,7 @@
      1703  product/recon/clipboard/test_clipboard_files.py
      1938  product/recon/computer_lock2/computer_lock.py
      1667  product/recon/computer_lock2/test_computer_lock.py
-    25073  product/recon/contracts/test_cross_layer_contracts.py
+    25673  product/recon/contracts/test_cross_layer_contracts.py
      1453  product/recon/crash_log/crash_log.py
      1197  product/recon/crash_log/test_crash_log.py
      5014  product/recon/db/db_sql.py
@@ -3118,7 +3211,7 @@
      5849  product/recon/runtime_auth/test_runtime_auth.py
      6669  product/recon/runtime_auth/test_schema_and_redos.py
        26  product/recon/runtime_bundle/.gitignore
-     6845  product/recon/runtime_bundle/smoke_frozen.py
+     9904  product/recon/runtime_bundle/smoke_frozen.py
     10572  product/recon/runtime_bundle/test_resources.py
      3731  product/recon/secret_vault/secret_vault.py
      2191  product/recon/secret_vault/test_secret_vault.py
@@ -3172,44 +3265,49 @@
      3697  product/recon/wave3_integration/test_patch_composition.py
      4328  product/recon/web_scaffold2/test_web_scaffold.py
      6577  product/recon/web_scaffold2/web_scaffold.py
-     3188  product/reference/office-templates/README.md
+     4524  product/reference/office-templates/README.md
      4285  product/reference/office-templates/index.json
+      552  product/reference/office-templates/known-not-downloaded.txt
      1009  product/reference/security-ioc/README.md
        95  product/reference/security-ioc/deploy_key.pub.ioc
       236  product/reference/security-ioc/injected-authorized-keys.ioc
        88  product/release/frontend-baseline.sha256
  20337491  product/release/frontend-baseline.zip
+     5961  product/release/frontend/agent/decision.js
+    12373  product/release/frontend/agent/evidence.js
+     3122  product/release/frontend/agent/journal.js
+    16699  product/release/frontend/agent/runtime.js
     21648  product/release/frontend/ol-theme.css
-     4750  product/release/frontend/ol_agentbar.js
-    29799  product/release/frontend/ol_bootstrap.js
+     6922  product/release/frontend/ol_agentbar.js
+    31489  product/release/frontend/ol_bootstrap.js
      3297  product/release/frontend/ol_chat_media.js
      6596  product/release/frontend/ol_chat_storage.js
-    14522  product/release/frontend/ol_context_wave3.js
+    24572  product/release/frontend/ol_context_wave3.js
      6717  product/release/frontend/ol_local_link_opener.js
-    31906  product/release/frontend/ol_model_dialog.js
+    38791  product/release/frontend/ol_model_dialog.js
     15867  product/release/frontend/ol_model_discovery.js
     16519  product/release/frontend/ol_model_store.js
     45300  product/release/frontend/ol_rea_module.js
      5349  product/release/frontend/ol_replay.js
      7125  product/release/frontend/ol_test_flow.js
       573  product/release/frontend/ol_user_paths.js
-     4849  product/release/frontend/ol_workflow.js
+     9886  product/release/frontend/ol_workflow.js
      6331  product/release/frontend/patch_about_metadata.py
      2841  product/release/frontend/patch_accent.py
      2902  product/release/frontend/patch_brand.py
      3842  product/release/frontend/patch_brand_table.py
      2791  product/release/frontend/patch_browser_wave3.py
      4247  product/release/frontend/patch_close_to_background.py
-     7466  product/release/frontend/patch_context_wave3.py
+    17959  product/release/frontend/patch_context_wave3.py
      1933  product/release/frontend/patch_mse_exempt.py
     22041  product/release/frontend/patch_no_simplified_prompt.py
      8133  product/release/frontend/patch_rea_mcp_hooks.py
      4119  product/release/frontend/patch_replay.py
-    14511  product/release/frontend/patch_security_gates.py
+    14860  product/release/frontend/patch_security_gates.py
      3652  product/release/frontend/patch_skill_fallback.py
      6020  product/release/frontend/patch_test_flow.py
      3945  product/release/frontend/patch_user_paths.py
-     3103  product/release/frontend/patch_workflow.py
+     4231  product/release/frontend/patch_workflow.py
      9678  product/release/frontend/rea-icon.png
     11856  product/release/frontend/superadmin-avatar.webp
      2148  product/release/frontend/test_agentbar.py
@@ -3230,14 +3328,14 @@
     10275  product/release/frontend/test_test_flow.mjs
      4095  product/release/frontend/test_test_flow.py
      3483  product/release/frontend/test_user_paths.py
-     3954  product/release/frontend/test_workflow.mjs
+     8244  product/release/frontend/test_workflow.mjs
      2447  product/release/frontend/test_workflow.py
      6244  product/release/frontend_snapshot.py
      8595  product/release/managed_bootstrap/bundle_store.cjs
      7814  product/release/managed_bootstrap/patch_managed_models.py
      1818  product/release/managed_bootstrap/release_discovery.mjs
      2358  product/release/managed_bootstrap/test_bundle_store.py
-    15606  product/release/managed_bootstrap/test_managed.cjs
+    16092  product/release/managed_bootstrap/test_managed.cjs
      4396  product/release/managed_bootstrap/test_relay_discovery.py
       185  product/runtime/local_brain/mse_static_key.der
       355  product/runtime/local_brain/skills/local-offline/SKILL.md
@@ -3963,7 +4061,17 @@
       533  product/tools/doc_agent/prompts/04_verifier.md
       719  product/tools/doc_agent/prompts/05_reviewer.md
       997  product/tools/doc_agent/templates/module_doc_template.md
+     3294  product/tools/eval_agent_behavior/README.md
+     1842  product/tools/eval_agent_behavior/_sdk_run.mjs
+     3847  product/tools/eval_agent_behavior/fixtures.json
+      601  product/tools/eval_agent_behavior/report.json
+     8724  product/tools/eval_agent_behavior/run_eval.py
     17869  product/tools/eval_research_before_action.py
+     7815  product/tools/gen_ppt_templates.py
+    11737  product/tools/mrday_knowledge_harvest.py
+    23674  product/tools/office_templates_sync.py
+     1357  product/tools/ppt_topics.txt
+     1366  product/tools/sync_all.sh
 ```
 
 ### run_app.sh/  (1 files)
@@ -3979,7 +4087,7 @@
      1308  website/index.html
     87242  website/package-lock.json
       645  website/package.json
-     7485  website/public/INDEX.md
+     8707  website/public/INDEX.md
      1280  website/public/PRODUCT.md
     19591  website/public/apple-touch-icon.png
      1931  website/public/design/README.md
@@ -4043,6 +4151,6 @@
 ## D. 未跟踪 / 在办（工作区存在但未版本化）
 
 ```
+       96  .pnpm-store/
       128  generated/
-      224  product/tools/eval_agent_behavior/
 ```

@@ -18,6 +18,8 @@ source_of_truth: product/release/frontend/agent/runtime.js
 
 1. **验收绑定检查启动时的修订。** [回执解析](../../product/release/frontend/agent/evidence.js)区分明确失败、证据不足和通过。退出码为零仍须有有效测试结果或已核验的构建产物。零用例、全跳过不能证明通过。[证据账本](../../product/release/frontend/agent/decision.js)按工作目录与命令匹配检查，同一检查晚到的旧结果不能覆盖较新结果。无变更且无必检项时可判为 `not_required`，保留原生验收决定。
 2. **变更后重验。** [运行控制器](../../product/release/frontend/agent/runtime.js)将已观察到的改动和委派报告中的变更计入修订。检查期间或之后发生变更，旧结果失效，本轮依赖它完成的任务可退回进行中。文件回退产生改动且回执带 `recheckRequired` 时，原检查成为必检项。即使用户没指定命令，也要在原目录重跑同一命令，其他目录的通过记录不能替代。
+
+   记入日记不等于计入修订（2026-12-13 按第三方复核补充）。提交、推送、`gh` 写操作、保留工作树的退出和存技能照旧先记意图再收回执，但副作用不落在被检查的内容上：提交和推送只动 `.git` 与远端，`gh` 只动 GitHub，退出只切回原目录，技能写进用户目录的技能库（2026-12-13 用户确认 `save_skill` 归入只记日记）。[回执解析](../../product/release/frontend/agent/evidence.js)的 `keepsEvidence` 把它们排除在“回执没说没改就是改了”的推定之外。正式包只有文件类执行器的回执带 `mutated`，不拆开时，“改完 → 测试通过 → 提交”每次都要多跑一轮，“测试 → 退出工作树”会判未完成。回执明说 `mutated:true` 的仍计入修订；拉取、暂存、切换分支、合并基础分支、进入或删除工作树也照旧计入。丢失回执的写入仍进入 `reconcile`，不因这条放宽。
 3. **先记意图，再执行并收回执。** 启用运行记录后，[前端日记](../../product/release/frontend/agent/journal.js)为受跟踪的写操作、命令和工作流按句柄串行提交事件。工具执行在事务外进行。[桌面端](../../product/app/src-tauri/src/agent_runtime/mod.rs)核对已保存会话和项目根目录，[日记事务](../../product/app/src-tauri/src/agent_runtime/journal.rs)校验持有者、运行代次和事件序号。重复意图不授权再次执行。事件明细保留步骤摘要、执行与变更标记、验证状态和原因码，不记录命令或路径原文。
 
 ## 取消与恢复边界
@@ -40,5 +42,5 @@ source_of_truth: product/release/frontend/agent/runtime.js
 
 ## 回归入口
 
-- [运行证据与验收测试](../../product/app/test/agent-runtime-evidence.test.mjs)和[文件回退测试](../../product/recon/agent_runtime/rollback.mjs)覆盖修订、回退与重验边界。
+- [运行证据与验收测试](../../product/app/test/agent-runtime-evidence.test.mjs)和[文件回退测试](../../product/recon/agent_runtime/rollback.mjs)覆盖修订、回退与重验边界，包括只记日记、不作废证据的写入。
 - [桌面端运行日记测试](../../product/app/src-tauri/src/agent_runtime/tests.rs)用于核对取消、中断恢复和旧句柄拒绝。
