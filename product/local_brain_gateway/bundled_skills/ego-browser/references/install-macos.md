@@ -8,8 +8,8 @@ The install script lives at `scripts/install.sh` in this skill and supports macO
 
 - Download the ego lite installer (a DMG) for your CPU architecture (arm64 / x64).
 - Install `ego lite.app` to `/Applications` (falling back to `~/Applications` when needed).
-- Strip the quarantine attribute to keep Gatekeeper from blocking the first launch.
-- After installing, launch the `ego lite` app.
+- Keep the quarantine attribute. The script does not strip it: macOS verifies the app on first launch, which is the only check this download gets (there is no hash or signature comparison in the script).
+- Print the installed path. It does not launch the app.
 
 Run the script (use the script's actual path under this skill's directory):
 
@@ -17,9 +17,9 @@ Run the script (use the script's actual path under this skill's directory):
 sh skills/ego-browser/scripts/install.sh
 ```
 
-After installing, the script opens the ego lite app directly. If ego lite is already installed, the script skips the download and opens the app directly.
+After installing, the script prints where the app is; it never opens the app. Open `ego lite.app` from Finder yourself and expect the first launch to go through Gatekeeper's verification. If ego lite is already installed, the script skips the download and prints the existing path.
 
-After the script opens the ego lite app, the user completes the first-run onboarding in the app (see `install.md`). Onboarding registers the `ego-browser` command on the PATH, usually under `~/.local/bin`.
+After you open the ego lite app, the user completes the first-run onboarding in the app (see `install.md`). Onboarding registers the `ego-browser` command on the PATH, usually under `~/.local/bin`.
 
 ## After installing: confirm `ego-browser` is available
 
@@ -55,5 +55,5 @@ Then return to the user's original task, as `install.md` describes.
 ## Troubleshooting
 
 - **Download failed**: the script retries 3 times automatically; if it still fails, it's usually a network issue — have the user check their network and retry.
-- **Gatekeeper still blocks it**: the script already tries to strip quarantine; if the first launch is still blocked, have the user allow ego lite manually under System Settings → Privacy & Security.
+- **Gatekeeper blocks the first launch**: this is expected. The script keeps the quarantine attribute on purpose because the download has no hash or signature check. Have the user read the prompt and allow ego lite manually under System Settings → Privacy & Security, or reinstall from a source they trust.
 - **Command still unavailable after onboarding**: confirm `~/.local/bin` is on the PATH (see above). Otherwise have the user reopen ego lite, finish onboarding, and retry.

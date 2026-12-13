@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createContextHost } from '../../release/frontend/ol_context_wave3.js';
-import { inspectReceipt, requiredChecks } from '../../release/frontend/agent/evidence.js';
+import { inspectReceipt, requiredChecks, isWriting, isCommand, keepsEvidence } from '../../release/frontend/agent/evidence.js';
 
 /** 使用实际会话宿主，按工具返回顺序观察任务可见状态。 */
 async function sessionCase(check, onStop = () => ({ok:true}), typed='修正 sum.mjs 并运行 `node --test sum.test.mjs`', overrides={}) {
@@ -289,3 +289,118 @@ test('收尾漏改仅补救两次，取消优先于重试',()=>sessionCase(async
   assert.equal((await host.beforeStop(run)).action,'cancel');
 },()=>({ok:false,missing:['b.js'],diagnostics:[{code:'required_group_missing'}]})));
 
+// 2026-12-13 复核：只剥 `cd` 前缀会把目录从证据键里丢掉。用户要求
+// `cd product/app && npm test` 时，模型在 /tmp/fake 跑同名命令也能通过原检查；
+// 反过来把 cwd 设到 product/app 直接跑，又对不上。
+test('证据键保留 cd 目标目录，换目录同名命令不能冒充',()=>{
+  const root='/work/app';
+  const want=[...requiredChecks('在 `cd product/app && npm test` 通过前不要停',root)][0];
+  const pass={ok:true,exitCode:0,completed:true,content:'ℹ tests 1\nℹ pass 1\nℹ fail 0'};
+  const key=(command,cwd='.')=>inspectReceipt({type:'bash',command,cwd},pass,root).key;
+  assert.equal(key('cd product/app && npm test'),want,'同一条 cd 写法要对上');
+  assert.equal(key('npm test','product/app'),want,'cwd 设到同一目录也要对上');
+  assert.notEqual(key('cd /tmp/fake && npm test'),want,'换目录不能冒充');
+  assert.notEqual(key('cd "product\\app" && npm test'),want,'POSIX 上反斜杠是文件名字符，不是分隔符');
+  assert.notEqual(key('npm test'),want,'根目录同名命令不能冒充');
+});
+
+// `npm test` 通过率是多少？——这是问句。旧后缀启发式见到“通过”就登记必检项，
+// 整轮会被判未完成。
+test('问句里的“通过”不登记必检项',()=>{
+  assert.equal(requiredChecks('`npm test` 通过率是多少？','/work').size,0);
+  assert.equal(requiredChecks('`npm test` 是否通过？','/work').size,0);
+  assert.equal(requiredChecks('`npm test` 为什么没通过？','/work').size,0);
+  assert.equal(requiredChecks('能跑一下 `npm test` 吗？','/work').size,1,'礼貌请求也是要求，不能漏');
+  assert.equal(requiredChecks('跑一下 `npm test` 并通过','/work').size,1);
+});
+
+// 正式包 dist 的归一化名字与 src/main.js 已分叉：preview→devpreview、
+// worktree 三件套→sessionworktree、带 asset_type 的下载→download_asset。
+// 漏掉这些名字，这些工具执行前后不进日记。
+test('正式包的工具类型名要进日记判定',()=>{
+  assert.equal(isWriting({type:'sessionworktree',action:'sync'}),true);
+  assert.equal(isWriting({type:'sessionworktree',action:'list'}),false);
+  assert.equal(isWriting({type:'download_asset'}),true);
+  assert.equal(isWriting({type:'mcp'}),true,'MCP 缺只读标记时按会写处理');
+  assert.equal(isWriting({type:'mcp',mcpReadOnly:true}),false);
+  assert.equal(isWriting({type:'gh',op:'pr_merge'}),true);
+  assert.equal(isWriting({type:'gh',op:'pr_merge_auto'}),true,'正式包的合并 PR 是 pr_merge_auto');
+  assert.equal(isWriting({type:'gh',op:'pr_reply'}),true,'回复评论是写操作');
+  assert.equal(isWriting({type:'gh',op:'pr_review_comments'}),false,'看评论不是写操作');
+  assert.equal(isWriting({type:'gh',op:'pr_view'}),false);
+  assert.equal(isCommand({type:'devpreview'}),true);
+});
+
+
+// 2026-12-13 第三方复核：正式包只有文件类执行器的回执带 mutated。提交、推送、PR 操作、
+// 退出工作树、存技能被记成写入后，“没说没改就是改了”的推定让刚通过的检查作废：
+// 每次收尾多跑一轮，模型不重跑就判未完成。记日记与证据作废是两个判定。
+test('只记日记的写入按副作用落点划分，不看算不算写入',()=>{
+  const keeps=call=>isWriting(call)&&keepsEvidence(call);
+  for (const call of [{type:'git',op:'commit'},{type:'git',op:'push'},{type:'gh',op:'pr_merge_auto'},
+    {type:'gh',op:'pr_reply'},{type:'sessionworktree',action:'exit',mode:'keep'},{type:'saveskill',slug:'x'}])
+    assert.equal(keeps(call),true,JSON.stringify(call));
+  for (const call of [{type:'git',op:'pull'},{type:'git',op:'stash'},{type:'git',op:'clone'},{type:'git',op:'branch',branch:'x'},
+    {type:'sessionworktree',action:'enter',name:'w'},{type:'sessionworktree',action:'sync'},
+    {type:'sessionworktree',action:'exit',mode:'remove'},{type:'worktree',action:'add'},{type:'mcp'},{type:'edit'},{type:'write'}])
+    assert.equal(keeps(call),false,JSON.stringify(call));
+});
+
+test('提交、推送、PR 操作、退出工作树、存技能只记日记，不作废已通过的检查',async()=>{
+  const records=[];
+  const invoke=async(op,{request}={})=>{
+    if(op==='rea_module_state') return {};
+    records.push(request);
+    return {seq:records.length,generation:1,runId:'x',pending:false};
+  };
+  for (const tail of [{type:'git',op:'commit',message:'x'},{type:'git',op:'push'},{type:'gh',op:'pr_merge_auto',number:1},
+    {type:'gh',op:'pr_reply',number:1,body:'ok'},{type:'sessionworktree',action:'exit',mode:'keep'},{type:'saveskill',slug:'sum'}]) {
+    const name=tail.type+' '+(tail.op||tail.action||'');
+    records.length=0;
+    await sessionCase(async({host,run,edit,verify,step})=>{
+      await edit(); await verify(pass);
+      await step(tail,{ok:true}); // 正式包这些回执不带 mutated
+      assert.equal((await host.beforeStop(run)).outcome,'success',name);
+      assert.deepEqual(records.map(r=>r.op),['recover','begin','intent','receipt','intent','receipt','intent','receipt'],name);
+      assert.equal(records.at(-2).data.effect,'write',name+' 仍按写入登记意图');
+      assert.equal(records.at(-1).data.mutated,false,name+' 回执如实记未改动');
+      assert.equal(records.at(-1).data.verification,'verified');
+    },undefined,undefined,{recordRuns:true,invoke,manualPersistence:()=>true});
+  }
+});
+
+test('拉取、合并基础分支、删除工作树和进入工作树仍让证据作废；回执明说改了文件也一样',()=>sessionCase(async({host,run,edit,verify,step})=>{
+  for (const [call,result] of [
+    [{type:'git',op:'pull'},{ok:true}],
+    [{type:'git',op:'stash'},{ok:true}],
+    [{type:'sessionworktree',action:'enter',name:'w'},{ok:true}],
+    [{type:'sessionworktree',action:'sync'},{ok:true}],
+    [{type:'sessionworktree',action:'exit',mode:'remove'},{ok:true}],
+    // 提交钩子（如 lint-staged）改了文件、执行器如实回报时，仍要重验。
+    [{type:'git',op:'commit',message:'x'},{ok:true,mutated:true}]
+  ]) {
+    await edit(); await verify(pass);
+    await step(call,result);
+    assert.equal((await host.beforeStop(run)).reason,'CHECK_STALE',JSON.stringify(call));
+    await verify(pass);
+  }
+}));
+
+test('只记日记不等于放宽保护：推送丢了回执仍暂停写入，等人工核对',async()=>{
+  const records=[];
+  const invoke=async(op,{request}={})=>{
+    if(op==='rea_module_state') return {};
+    records.push(request);
+    return {seq:records.length,generation:1,runId:'x',pending:false};
+  };
+  await sessionCase(async({host,run,session,edit,verify,step})=>{
+    await edit(); await verify(pass);
+    await step({type:'git',op:'commit',message:'x'},{ok:true});
+    assert.equal((await host.beforeStop(run)).outcome,'success');
+    await assert.rejects(host.tool({}, {type:'git',op:'push'},session.project,run,async()=>{throw Error('lost');}),/lost/);
+    assert.equal((await host.beforeStop(run)).action,'reconcile');
+  },undefined,undefined,{recordRuns:true,invoke});
+  assert.deepEqual(records.map(r=>r.op),['recover','begin','intent','receipt','intent','receipt','intent','receipt','intent','receipt']);
+  assert.equal(records.at(-2).data.effect,'write');
+  assert.equal(records.at(-1).data.reason,'RESULT_UNKNOWN');
+});

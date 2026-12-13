@@ -1,5 +1,5 @@
 import { createLedger, nextDecision, taskDecision, mergeToolIdentity, requireToolCallIds } from './decision.js';
-import { inspectReceipt, isCommand, isWriting } from './evidence.js';
+import { inspectReceipt, isCommand, isWriting, keepsEvidence } from './evidence.js';
 
 /** 消费一次已结束的模型流。完整的参数不等于完整的调用，终止原因和结束帧缺一不可。 */
 async function readRound(events, signal) {
@@ -149,6 +149,9 @@ export function runtimeFor({session, root, prompt, origin}, {journal, live, stop
     ledger.harvest(run);
     const ticket=ledger.start();
     const write=isWriting(call), command=isCommand(call);
+    // 记日记与证据作废是两个判定：提交、推送、PR 操作、退出工作树都要留痕，但不改被验证的
+    // 内容。它们的回执不带 mutated，沿用“没说没改就是改了”的推定会让刚通过的检查作废。
+    const content=write && !keepsEvidence(call);
     const stepId=String(ticket.order);
     const tracked=journal && (write||command||call.type==='workflow');
     active.add(ticket);
@@ -186,7 +189,7 @@ export function runtimeFor({session, root, prompt, origin}, {journal, live, stop
         return {result:{...result,ok:false,failure:{attempted,code:'RESULT_UNKNOWN'}},attempted,mutated,ok:false};
       }
       ok=attempted && succeeded(call,result)===true && !result?.failure && result?.ok!==false;
-      mutated=attempted && (result?.mutated===true || Number(result?.changedFiles)>0 || (ok && write && result?.mutated!==false));
+      mutated=attempted && (result?.mutated===true || Number(result?.changedFiles)>0 || (ok && content && result?.mutated!==false));
       check=inspectReceipt(call,result,root,run?._devServer);
       if (check?.reason) {
         ok=false;

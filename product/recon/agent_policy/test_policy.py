@@ -303,6 +303,34 @@ class Policy(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(response.text.count(terminal), 1)
                 print(PATHS[i], 'buffered ms', timings)
 
+    async def test_incomplete_event_only_ends_responses(self):
+        """response.incomplete 是 Responses 专有事件，放行必须限定协议。
+
+        旧分支对所有协议生效：chat 流缺 [DONE]、anthropic 流缺 message_stop 时，
+        夹一帧同名 JSON 就被当成正常结束（修复前 502，修复后 200）。伪造上游或
+        异常中转发得出这种帧，客户端会拿半截流当成功。
+        """
+        incomplete = {'type': 'response.incomplete', 'response': {'status': 'incomplete'}}
+        text = {'choices': [{'index': 0, 'delta': {'content': 'HELLO_TEXT'}}]}
+        self.server.parts = [('data: ' + json.dumps(e) + '\n\n').encode() for e in (text, incomplete)]
+        reply = await self.client.post('/v1/chat/completions', json={**history(0, rounds=0), 'stream': True})
+        self.assertEqual(reply.status_code, 502)
+        self.assertNotIn('HELLO_TEXT', reply.text)
+
+        self.server.parts = [('data: ' + json.dumps(e) + '\n\n').encode() for e in (
+            {'type': 'response.output_text.delta', 'delta': 'HELLO_TEXT'}, incomplete)]
+        reply = await self.client.post('/v1/responses', json={**history(1, rounds=0), 'stream': True})
+        self.assertEqual(reply.status_code, 200)
+        self.assertIn('HELLO_TEXT', reply.text)
+
+        self.server.parts = [('data: ' + json.dumps(e) + '\n\n').encode() for e in (
+            {'type': 'response.output_item.added', 'output_index': 0,
+             'item': {'type': 'function_call', 'call_id': 'c1'}},
+            {'type': 'response.function_call_arguments.delta', 'output_index': 0, 'delta': '{"a":'},
+            incomplete)]
+        reply = await self.client.post('/v1/responses', json={**history(1, rounds=0), 'stream': True})
+        self.assertEqual(reply.status_code, 502)
+
     async def test_catalog(self):
         url = '/api/ide-prompts'
         data = (await self.client.get(url, headers={'x-ide-feature-flags':'{"task_acceptance":false}'})).json()

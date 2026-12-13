@@ -232,6 +232,45 @@ _gw = open(os.path.join(os.path.dirname(__file__), "gateway.py"), encoding="utf-
 ok("brain.prepare_responses(body, h)" in _gw,
    "/v1/responses 路由调用专属装配，而不是只认 messages 的 prepare")
 
+# F-01 回归（2026-12-13 复核）：知识块插在最后一条 user 前时，回填不能错位。
+# 旧实现按 len(converted)-len(original) 当前缀切分，两轮会话下插入点后整体错一位：
+# 助手回答被回填成 user、工具输出被知识块替换。强制注入一个块，不依赖检索阈值；
+# 先断言块确实注入，否则这条用例会在无注入路径上假绿。
+class _StubKnowledge:
+    domains = []
+    def block_for(self, mode, prompt, domain=None):
+        return "STUB_KNOWLEDGE_BLOCK"
+_orig_ki = brain.knowledge_index
+brain.knowledge_index = lambda: _StubKnowledge()
+try:
+    _multi = {"model": "grok-4", "stream": True, "input": [
+        {"role": "user", "content": "第一问"},
+        {"type": "function_call", "call_id": "c1", "name": "read_file", "arguments": "{}"},
+        {"type": "function_call_output", "call_id": "c1", "output": "TOOL_OUT"},
+        {"role": "user", "content": "第二问"},
+    ]}
+    _mo = brain.prepare_responses(_multi, {"x-ide-mode": "agent", "x-ide-tools": "read_file"})
+    _items = [it for it in _mo["input"] if isinstance(it, dict)]
+    ok(any("STUB_KNOWLEDGE_BLOCK" in str(it.get("content") or it.get("text") or "") for it in _items),
+       "F-01 知识块确实注入（否则本用例覆盖不到插入点）")
+    ok(any(it.get("type") == "function_call_output" and it.get("output") == "TOOL_OUT" for it in _items),
+       "F-01 工具输出未被知识块替换")
+    ok(any(it.get("type") == "function_call" and it.get("call_id") == "c1"
+           and it.get("name") == "read_file" for it in _items),
+       "F-01 工具调用保持原生 function_call，未被回填成 user")
+    ok("" not in [it.get("content") for it in _items if it.get("role") == "user"],
+       "F-01 没有用户消息被助手内容清空（旧错位症状）")
+    ok(any(it.get("role") == "user" and it.get("content") == "第二问" for it in _items),
+       "F-01 最后一条用户消息仍是原文")
+    # 畸形条目不能被 dict() 强转成异常（路由把 ValueError 当 413）。
+    _odd = brain.prepare_responses({"model": "grok-4", "input": [
+        {"role": "user", "content": "hi"}, "ODD_STRING", 7, None]},
+        {"x-ide-mode": "agent", "x-ide-tools": "read_file"})
+    ok(_odd["input"][-3:] == ["ODD_STRING", 7, None],
+       "F-01 非 dict 的畸形条目原样放行")
+finally:
+    brain.knowledge_index = _orig_ki
+
 print("== 11. 审计回归：预算计量/折叠 + Responses字段保留 + Anthropic尾注合并 + v3人格 ==")
 # H-06: _tools_tokens unwraps OpenAI {"type":"function","function":{...}}
 _wrapped_tools = [{"type": "function", "function": {"name": "read_file", "description": "d" * 3000, "parameters": {"type": "object", "properties": {"path": {"type": "string"}}}}}]

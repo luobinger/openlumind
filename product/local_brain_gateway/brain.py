@@ -916,7 +916,11 @@ def prepare_responses(body, headers):
             nonlocal cursor
             while cursor < limit:
                 if cursor not in convertible:
-                    restored.append(dict(source[cursor]))
+                    item = source[cursor]
+                    # 畸形 input 里的字符串/数字/null 原样放行。修复前这些条目被
+                    # _responses_input_to_messages 静默跳过；按 dict() 强转会把裸字符串
+                    # 变成 413（路由把 ValueError 当 413），整数和 null 变成未捕获 TypeError。
+                    restored.append(dict(item) if isinstance(item, dict) else item)
                 cursor += 1
 
         for message in converted:

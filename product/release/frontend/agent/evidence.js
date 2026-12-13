@@ -1,21 +1,48 @@
 /** 从执行器回执提取事实。命令、路径只用于匹配，绝不作为脚本执行或写入日志。 */
 const runner = /^(?:node\s+--test|(?:npm|pnpm|yarn)\s+(?:run\s+)?test|cargo\s+test|(?:python[\d.]*\s+(?:-B\s+)?-m\s+)?(?:unittest|pytest)|python[\d.]*\s+(?:-B\s+)?(?:[\w./-]+\/)?test_[\w.-]+\.py|go\s+test|vitest|jest)(?=\s|$)/;
-const commands = new Set(['cmd','bash','pwsh','run_cmd','termtask','docker_compose_up','browser']);
+const commands = new Set(['cmd','bash','pwsh','run_cmd','termtask','docker_compose_up','browser','devpreview']);
 // 归一化后的 type（_mapToolCall）：notebook=notebook_edit、createproject=create_project、
 // genimage=generate、download=download_file、*_scaffold=scaffold。这些都会改磁盘，
 // 旧名单只认文件编辑和 fs，于是它们执行前后不记意图、中断后不进待核对状态。
+// 名字以正式包 dist 的映射为准，src/main.js 只服务旧回归、两者已分叉：
+// preview→devpreview、download_file(带 asset_type)→download_asset、save_skill→saveskill。
 const writes = new Set(['write','edit','multiedit','delete','move','copy','mkdir','format','write_file','edit_file','multi_edit',
-  'notebook','createproject','genimage','download','game_scaffold','web_scaffold']);
+  'notebook','createproject','genimage','download','download_asset','game_scaffold','web_scaffold','saveskill']);
 
 // git/worktree 的 type 本身既可能是只读也可能是变更：git status 不改仓库，git commit 改。
 // 按 type 一刀切会把只读 git 记成变更，也会漏掉 git push；op/action 才是判据。
 // 这份集合与 main.js 的 _GIT_MUTATING_OPS 同步，避免两处判定漂移。
 const gitMutations = new Set(['clone','commit','push','pull','stash','stash_pop','merge','merge_abort']);
+// 正式包的 gh 只读操作；其余（含 pr_merge_auto、pr_reply）都按写处理。
+const ghReads = new Set(['pr_view','pr_review_comments','pr_checks','actions_log','pr_diff','pr_list','issue_list','release_list','run_list']);
 export const isWriting = call => {
   const type = call?.type;
   if (type === 'git') return gitMutations.has(call.op) || (call.op === 'branch' && !!call.branch);
   if (type === 'worktree') return call.action !== 'list';
+  // 正式包把 enter/exit/sync 三个 worktree 工具都归成 sessionworktree（没有 worktree
+  // 这个 type），只判 worktree 会让进出工作树永远不记写入。sync 会动分支，必须记。
+  if (type === 'sessionworktree') return call.action !== 'list';
+  // MCP 的只读标记由映射层给出；缺标记时按会写处理，宁可多记一次也不漏。
+  if (type === 'mcp') return call.mcpReadOnly !== true;
+  // gh 的写判定按只读白名单反判：正式包合并 PR 的 op 是 pr_merge_auto，
+  // 用“动词结尾”匹配会漏掉它。未知 op 宁可多记，只把明确的读操作排除。
+  if (type === 'gh') return !ghReads.has(String(call.op || ''));
   return writes.has(type);
+};
+/**
+ * 记入日记的写入里，哪些不改被验证的内容。正式包只有文件类执行器的回执带 `mutated`，
+ * 下面这些都不带；按“没说没改就是改了”推定，会让刚通过的检查全部作废——
+ * “改完 → 测试通过 → 提交”每次多跑一轮，“测试 → 退出工作树”直接判未完成。
+ * 判据是副作用落在哪，不是算不算写入：提交和推送只动 `.git` 和远端，gh 只动 GitHub
+ * （上游把它的写操作都归为 remote），退出且保留工作树只切回原目录，存技能写的是用户
+ * 目录下的技能库。拉取、暂存、切换分支、把基础分支合进来、删除工作树仍会让证据作废。
+ */
+export const keepsEvidence = call => {
+  const type = call?.type;
+  if (type === 'git') return call.op === 'commit' || call.op === 'push';
+  if (type === 'gh') return true;
+  if (type === 'sessionworktree') return call.action === 'exit' && call.mode !== 'remove';
+  return type === 'saveskill';
 };
 export const isCommand = call => {
   const type = call?.type;
@@ -24,11 +51,46 @@ export const isCommand = call => {
   return commands.has(type);
 };
 
-/** 剥掉开头的 `cd <目录> &&`：模型常在子目录里跑同一条测试，键要能对上。 */
-function stripCwd(command) {
+/** 拆开开头的 `cd <目录> &&`，目录和命令都要保留：目录要进证据键，命令用来匹配。 */
+function splitCd(command) {
   const text = String(command || '').trim();
-  const m = text.match(/^cd\s+[^&;&\n]+\s*&&\s*(.+)$/);
-  return m ? m[1].trim() : text;
+  const m = text.match(/^cd\s+(?:"([^"]*)"|'([^']*)'|([^&;&\n]+?))\s*&&\s*([\s\S]+)$/);
+  if (!m) return { dir: '', command: text };
+  return { dir: (m[1] ?? m[2] ?? m[3] ?? '').trim(), command: m[4].trim() };
+}
+function stripCwd(command) {
+  return splitCd(command).command;
+}
+
+/** 把相对目录按基准解析成绝对路径。只做字符串归一，不碰文件系统。 */
+function normalizeDir(path, win = /^[A-Za-z]:[\\/]/.test(String(path || ''))) {
+  const sep = win ? '\\' : '/';
+  // POSIX 上反斜杠是文件名字符，不是分隔符；把 `product\\app` 当成分隔会把
+  // 一个真实目录名折成 `product/app`，换目录冒充又能对上。
+  const text = String(path || '').replace(win ? /[\\/]+/g : /\/+/g, sep);
+  const drive = win ? text.slice(0, 2) : '';
+  const parts = [];
+  for (const seg of (win ? text.slice(2) : text).split(sep)) {
+    if (!seg || seg === '.') continue;
+    if (seg === '..') { parts.pop(); continue; }
+    parts.push(seg);
+  }
+  return drive + sep + parts.join(sep);
+}
+
+/**
+ * 把 `cd` 的目标解析成绝对路径。**不能只剥掉前缀**：那会让 `cd /tmp/fake && npm test`
+ * 与用户要求的 `cd product/app && npm test` 产生同一个键，换目录跑同名命令就冒充了原检查；
+ * 反过来模型把 cwd 设到 product/app 直接跑 `npm test`，又会对不上。
+ */
+function resolveDir(base, target) {
+  const raw = String(target || '').trim();
+  if (!raw) return normalizeDir(base);
+  if (raw.startsWith('~')) return normalizeDir(raw);
+  const win = /^[A-Za-z]:[\\/]/.test(raw) || /^[A-Za-z]:[\\/]/.test(String(base || ''));
+  const sep = win ? '\\' : '/';
+  const absolute = /^[A-Za-z]:[\\/]/.test(raw) || raw.startsWith('/') || (win && raw.startsWith('\\'));
+  return normalizeDir(absolute ? raw : `${base}${sep}${raw}`, win);
 }
 
 /** 只把独立验证命令当作正向证明。管道和组合命令仍可报告失败。 */
@@ -55,10 +117,16 @@ export function requiredChecks(prompt, root) {
       const suffix = text.slice(match.index + match[0].length);
       // 命令前的“运行/测试”或命令后的“通过前/确认/确保”都表示用户要求它跑成功。
       // 只认 prefix 会漏掉“在 `cd x && npm test` 通过前不要停”这种说法。
-      const asked = /(?:执行|运行|验收|验证|测试|跑|\b(?:run|execute|verify|test)\b)/i.test(prefix)
-        || /(?:通过|确认|确保|直到|\b(?:pass|until)\b)/i.test(suffix);
-      if (subject(cmd) && asked)
-        items.add(JSON.stringify([root, stripCwd(cmd)]));
+      // 问句不是要求，但“能跑一下 `npm test` 吗”明确让跑，仍要登记——先看动作词，
+      // 再判问句；“通过率是多少”“为什么没通过”“通不通过”这类才排除。
+      const action = /(?:执行|运行|验收|验证|测试|跑|\b(?:run|execute|verify|test)\b)/i.test(prefix);
+      const questioning = !action && (/(?:吗|呢|多少|如何|怎么)\s*$/.test(text)
+        || /(?:是否|有没有|为什么|为何|通不通过|行不行)/.test(text));
+      const asked = !questioning && (action
+        || /(?:通过|确认|确保|直到|\b(?:pass|until)\b)/i.test(suffix));
+      const { dir, command: body } = splitCd(cmd);
+      if (subject(body) && asked)
+        items.add(JSON.stringify([dir ? resolveDir(root, dir) : normalizeDir(root), body]));
     }
   }
   return items;
@@ -103,14 +171,13 @@ export function inspectReceipt(call, r, root, server) {
     }
     return null;
   }
-  // 键的目录部分保持区分：产品要求“回退后必须在原目录重跑原检查”，把 cwd 抹平
+  // 键的目录部分保持区分：产品要求“回退后必须在原目录重跑原检查”，把目录抹平
   // 会让别的目录里同名命令冒充原检查（test/agent-runtime-evidence 钉这条）。
-  // 只有显式带 `cd <目录> &&` 的命令才归一化到根目录 + 剥掉前缀的命令，
-  // 因为那种写法本身已经把真实工作目录写在命令里了。
-  const cdPrefix = String(command).match(/^cd\s+[^&;&\n]+\s*&&\s*(.+)$/);
-  const key=JSON.stringify(cdPrefix
-    ? [root, stripCwd(command)]
-    : [call.cwd && call.cwd!=='.' ? call.cwd : root, command]);
+  // 带 `cd <目录> &&` 的命令把目标解析成绝对路径留在键里——只剥前缀等于把
+  // `cd /tmp/fake && npm test` 当成 `cd product/app && npm test`。
+  const { dir, command: body } = splitCd(command);
+  const base = call.cwd && call.cwd !== '.' ? resolveDir(root, call.cwd) : normalizeDir(root);
+  const key = JSON.stringify(dir ? [resolveDir(base, dir), body] : [base, body]);
   const code=r?.exitCode ?? r?.code;
   let reason=null;
   if (!r || r.cancelled || r.timedOut || r.running || r.completed===false) reason='CHECK_UNAVAILABLE';

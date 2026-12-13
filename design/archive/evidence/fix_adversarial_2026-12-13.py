@@ -19,7 +19,9 @@ from pathlib import Path
 REPO = Path('/Users/luobinger/projects/10.openlumind')
 GW = REPO / 'product/local_brain_gateway'
 _home = tempfile.mkdtemp(prefix='olfix-adv-')
-os.environ.setdefault('HOME', _home)
+# HOME 在 shell 里总是已存在，setdefault 不会覆盖：必须直接赋值，否则脚本会读真实
+# 的 ~/.openlumind/skills 与用户应用支持目录，隔离就是假的。
+os.environ['HOME'] = _home
 os.environ['OPENLUMIND_DATA_DIR'] = _home + '/data'
 sys.path.insert(0, str(GW))
 sys.path.insert(0, str(REPO / 'product/recon/protocol'))
@@ -72,6 +74,15 @@ def f01_suite():
               'parameters': {'type': 'object', 'properties': {}}}]
 
     # 1) 两轮 + 工具 + 知识检索（默认开启）——注入会落在第二条 user 之前。
+    # 必须打桩并断言块真的出现：用占位串命不中知识库时走的是无注入路径，
+    # 修复前的代码在这条路径上本来就正确，用例会假绿。
+    class _StubKnowledge:
+        domains = []
+        def block_for(self, mode, prompt, domain=None):
+            return 'STUB_KNOWLEDGE_BLOCK'
+    _orig_ki = brain.knowledge_index
+    brain.knowledge_index = lambda: _StubKnowledge()
+    os.environ['AUTO_KNOWLEDGE'] = '1'
     U1, U2, TOOL = 'USER_ONE_TEXT', 'USER_TWO_TEXT', 'TOOL_OUTPUT_ORIGINAL'
     out = f01_prepare({'model': 'm', 'stream': True, 'tools': tools, 'input': [
         {'role': 'user', 'content': [{'type': 'input_text', 'text': U1}]},
@@ -80,6 +91,9 @@ def f01_suite():
         {'role': 'user', 'content': [{'type': 'input_text', 'text': U2}]},
     ]})
     items = out['input']
+    check('F-01.1 知识块确实注入（否则用例覆盖不到插入点）', find(items, 'STUB_KNOWLEDGE_BLOCK'))
+    brain.knowledge_index = _orig_ki
+    os.environ.pop('AUTO_KNOWLEDGE', None)
     check('F-01.1 U1 保留', find(items, U1))
     check('F-01.1 U2 保留', find(items, U2))
     check('F-01.1 工具输出未被知识块替换', find(items, TOOL))
@@ -165,6 +179,8 @@ F04_CASES = [
      sse(TEXT, {'choices': [{'index': 0, 'delta': {}, 'finish_reason': 'length'}]}, '[DONE]'), 200, True),
     ('chat 缺 [DONE]（传输不完整）', 'chat/completions', 'm0',
      sse(TEXT, {'choices': [{'index': 0, 'delta': {}, 'finish_reason': 'stop'}]}), 502, False),
+    ('chat 夹 response.incomplete（协议不符，不能当结束）', 'chat/completions', 'm0',
+     sse(TEXT, {'type': 'response.incomplete', 'response': {'status': 'incomplete'}}), 502, False),
     ('responses 截断 max_output_tokens', 'responses', 'm1',
      sse({'type': 'response.output_text.delta', 'delta': 'HELLO_TEXT'},
          {'type': 'response.incomplete', 'response': {'status': 'incomplete',

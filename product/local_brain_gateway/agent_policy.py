@@ -138,7 +138,10 @@ class StreamGuard:
         if self.protocol == 'responses' and kind == 'response.failed':
             self.terminal = True
             return
-        if kind == 'response.incomplete':
+        # 只有 Responses 协议才有这个事件。chat/anthropic 流里夹一帧同名 JSON
+        # （伪造上游或异常中转）不能当正常终止，否则缺 [DONE]/message_stop 的
+        # 截断流会被放行成 200。
+        if self.protocol == 'responses' and kind == 'response.incomplete':
             # 纯文字被输出上限或内容过滤截断不是上游故障：已收到的文字应放行，
             # 与 chat 的 finish_reason=length、anthropic 的 stop_reason=max_tokens 一致。
             # 但本轮若已开始工具调用，残缺参数不能当成功，必须报错（交给前端重试）。
