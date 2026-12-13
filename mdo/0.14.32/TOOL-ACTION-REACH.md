@@ -8,22 +8,20 @@
 
 | 工具 | 广告 action 数 | 源码映射 | 后端 | 判定 |
 |---|---|---|---|---|
-| `machine` | 6 | 映射到 `{type:"system", op:<action>}` | 无对应 system op（只有 frontmost 等） | **坏**：6 个 action 全部落空到 `system_frontmost`。执行层已补（`machine_probe`），前端未接线 |
-| `devices` | 17 | **无 `case "devices"`** | 无 | **缺**：完全没映射，17 个 action 不可达 |
+| `machine` | 8（已同步） | `patch_machine_probe.py` 路由至 `machine_probe_command`（`827ece7`） | `src-tauri/src/machine.rs::machine_probe` | **已完成并安装**：已由 `827ece7` 接线并随 T09 安装（6 只读 + 2 自述可达；14 逆向/防篡改明确 `supported:false`） |
+| `devices` | 17 | **无 `case "devices"`** | 无 | **仍缺映射**：单机 4 项（status/activity/inventory/copy_setup）未开始，其余 15 个云端 action N/A |
 | `capture` | 4 | `capture` 已按 action 拆成 `capture_start/stop/flows/replay` | `openlumind_compat::capture_start/stop/flows/replay` 已注册 | **已具备**（不要重复）：拆分已在单一 `capture` 入口内实现 |
-| `remote` | 3 | `{type:"remote", op:<action>}`；执行只认 `connect/disconnect` | `remote` 分支存在 | **部分**：`relay/pay/pause/...` 属 MDO 商业中转，单机不适用；`connect/status` 可用 |
-| `browser` | 49 | 有完整 `case "browser"` + 大执行分支 | `embedded_browser/openlumind_browser` | **大量已实现**：+20 action 需逐 action 核对，非本轮 |
+| `remote` | 3 | `{type:"remote", op:<action>}`；执行只认 `connect/disconnect` | `remote` 分支存在 | **商业项 N/A**：`relay/pay/pause/...` 属 MDO 付费中转，单机不适用（N/A）；`connect/status` 可用 |
+| `browser` | 49 | 有完整 `case "browser"` + 大执行分支 | `embedded_browser/openlumind_browser` | **未逐项核**：+20 action 仍未逐 action 核对后端，目录保持 49 |
 | `system` | 不在目录 | `case "system"` | `system_open_app/list_apps/app_windows/focus/menu/menu_items/frontmost` | 正常 |
 
 ## 逐项
 
-### machine —— 坏，执行层已补
-- 映射（`main.js:37921`）：`case "machine": {const _op=String(args.action||"status").toLowerCase(); return {type:"system", op:_op==="list"?"list_apps":_op, ...}}`。
-- 执行（`main.js:66352`）：`system` 只认 `open/apps/windows/focus/menu/menu_items/frontmost`，其余落到 `system_frontmost`。所以 overview/processes/ports/devices/software/network 全错。
-- 已补：`src-tauri/src/machine.rs` 的 `machine_probe` 命令（6 个真实只读 action + 14 个安全/逆向 action 明示 `supported:false`）。**前端未接线**（见阻塞）。
+### machine —— 已由 `827ece7` 接线并随 T09 安装
+- 历史问题（`main.js:37921`）曾将 `machine` 映射到 `{type:"system", op}`；执行层 `src-tauri/src/machine.rs::machine_probe` 已在 `1620bd9` 合入，`5717a9d` 同步了 8 个 action schema，**`827ece7`（`product/release/frontend/patch_machine_probe.py`）已完成混淆包前端路由补丁接线并随 T09 安装生效**（`dist/assets/main-CGE5mEQB.js` 已验证注入 `machine_probe_command`）。14 个逆向/防篡改 action 明确返回 `supported:false`（N/A）。
 
-### devices —— 缺
-- `grep case "devices"` 在 `main.js` **零命中**，17 个 action 没有任何入口。需要：先做 Rust 设备动作执行层，再做前端映射；属独立大块。
+### devices —— 仍缺映射
+- `grep case "devices"` 在 `main.js` **零命中**，17 个 action 没有任何入口。单机 4 项（status/activity/inventory/copy_setup）仍待先补 Rust 执行层与前端映射；其余 15 个云端 action 明确 N/A。
 
 ### capture —— 已具备，不要重复
 - `main.js:37922` 已把 `capture` 的 action 分派成 `capture_start/stop/flows/replay` 四种 `type`；`lib.rs:890-893` 四个后端命令都已注册。MDO 把它们做成 4 个独立工具，OL 用单一 `capture` 工具 + action 分派实现同等能力。**不需要**再新增 4 个目录项。
@@ -34,15 +32,9 @@
 ### browser —— 大量已实现，逐 action 核对
 - `case "browser"`（`main.js:37831`）后跟大执行分支，49 个 action 里多数已有实现。MDO 新增的 20 个（switch/closeSession/console/downloads/pdf/emulate/route/init_script/probe/rpc/api/game/extensions/firefox/safari/mybrowser/permissions/gif_*）需要**逐 action 核对源码是否有执行分支**，有的才进 enum，没有的先补后端，不批量塞。
 
-## T02 的真实阻塞
+## T02 前端路由收口说明（2026-12-12 晚间更新）
 
-`machine`/`devices`/`browser` 的**前端路由**都在 0.14.32 混淆基线 `dist` 里：字符串（含工具名与 `"system"`）走字符表解码，`case"machine"` 不是字面量，无法像 `patch_context_wave3.py` 那样按字面锚定做正则替换。因此：
-
-- 选项 A：为 release 前端写基于**解码后字符串索引**的补丁（比现有逐字面补丁复杂得多），再重建 `dist`；需要构建验证。
-- 选项 B：升级 `frontend-baseline.zip` 到可读源码/或换新基线。
-- 两条都要**构建 + 安装**才能端到端验证，卡在 T09 授权。
-
-在授权/构建之前，能安全交付的只有**后端执行层**（machine 已交付），前端接线不能假装完成。
+`machine` 前端路由阻塞已由 `827ece7`（`patch_machine_probe.py`）解除并随 T09 安装。剩余可选 action 项仅为：`devices` 单机 4 项（缺前后端映射）与 `browser` +20 action（未逐项核后端）；`capture` 已具备勿重复，`remote` relay/pay/pause 等商业项 N/A。
 
 ## 不重复清单（已确认无需再做）
 - responses↔chat 回退：已有。

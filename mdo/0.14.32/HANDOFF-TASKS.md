@@ -1,7 +1,8 @@
-# 0.14.32 对齐：后续工作单（交给下一个 Agent 执行）
+# 0.14.32 对齐：历史工单与最终状态快照（2026-12-12）
 
-日期：2026-12-12。分支基线：`mdo-workorders-20261212`（从 `mdo` 切出，**不是** main/dev）。
-本文件只写“要做什么、改哪里、怎么验收”。执行者按任务逐项落地，不要在 main/dev 上改代码或跑代码；每一项开自己的分支。
+> **⚠️ 历史工单标识**：本文件为 `mdo-workorders-20261212` 分支（`934b4ed`）上的历史工作单，**不是 `origin/main` 现行待办**。截至 2026-12-12 晚间，代码对齐已收口并合入 `origin/main` `6629b09`（代码树 `94fa313`），T09 已覆盖安装 `c19db1d4…`；当前唯一状态事实源请见 `origin/main` 的 `design/status/current.json` 与 `design/status/HANDOFF.md`。
+
+日期：2026-12-12。历史分支：`mdo-workorders-20261212`（`934b4ed`）。以下各条保留历史步骤供溯源，每项顶部状态已更新为 2026-12-12 最终收口事实。
 
 ## 0. 执行纪律（先读）
 
@@ -17,9 +18,9 @@
 ## 1. 当前已完成（无需重做，仅作背景）
 
 - 提示词增量已落：`product/server/prompts/` 新增 `delivery_contract/corrections/temperament/humor/lateral_craft`（pull-only），`truth_core/reasoning/voice/chat/plan/no_flattery/answer_professional/git_guide/rule_leverage` 原地增补；`prompt_graph.json` 31→36 模块；`load_guide`/`PROMPT_NAMES`/`IDE_PROMPT_NAMES` 已同步。
-- 三个低风险工具已进目录并 `direct` 可达：`probe_env`、`openapi_parser`、`docker_compose_up`（目录 91）。
+- 三个低风险工具在 `934b4ed` 时先入目录（当时历史目录数为 91），后续 `performance_profile`（92）与 `machine` 8 个只读/自述 action 已同步并合入 `main` `94fa313`。
 - 运行态四块已落：`shell_snapshot.rs`、`watchdog.rs`、`chat_mirror.rs`、项目三节摘要（`session_registry.rs` 的 `render_summary/write_project_summary_in/session_summary_write`）；`ol_bootstrap.js` 已加 4s 心跳。
-- code-map 三件套已进 `product/local_brain_gateway/bundled_skills/code-map/scripts/`。
+- code-map 链路修正说明：早期历史分支 `934b4ed` 曾误放入 `code-map.mjs` / `code-map-init.mjs` / `code-map-hook.mjs` 三件套；**收口提交 `1620bd9` 已删除这 1,994 行死代码**。现行 `bundled_skills/code-map/scripts/` 只有 `cli.mjs` / `engine.mjs`，hook 链路是 `ol_context_wave3.js → /api/ide/context-event → code_map_bridge.py → engine.mjs`；**后来者禁止重新加回三件套**。
 - 记录与证据：`mdo/0.14.32/server/`（提示词/工具/开关/技能/审计/夹具）、`mdo/0.14.32/runtime/`（运行态）、`mdo/0.14.32/server/alignment/IMPLEMENTATION-STATUS.md`、`mdo/0.14.32/runtime/ALIGNMENT.md`。
 
 ---
@@ -36,7 +37,7 @@
 
 **目标**：把 `assembly`、`assembly_ui`、`assembly_task`、`deploy_site`、`performance_profile`、`run_cmd`、`doc_reconcile` 做成“模型能调、调用真能执行”。**先有执行路径，再进目录**；只进目录没有 handler = 假对齐。
 
-**现状证据**：服务端定义见 `mdo/0.14.32/server/tools/server-new-tools-0.14.32.json` 与 `TOOL-DELTA.md`；OL `tools_01431.json` 目前 91 条不含这 7 个。
+**现状证据**：服务端定义见 `mdo/0.14.32/server/tools/server-new-tools-0.14.32.json` 与 `TOOL-DELTA.md`；OL `tools_01431.json` 历史分支 934b4ed 时 91 条不含这 7 个；最终 `origin/main` 为 92 条（已含 `performance_profile`）。
 
 **逐工具落点建议**（执行者要先用代码核实，再动手）：
 
@@ -60,16 +61,15 @@
 
 ## T02 · 已有工具的 action 增量
 
-**状态：进行中——执行层已落地（2026-12-12，分支 `mdo-workorders-20261212`）**。
+**状态：T02 `machine` 已完成并接线（`827ece7`），其余部分未开始（2026-12-12 收口）**。
 
 已做：
-- 新增 `product/app/src-tauri/src/machine.rs`：`machine_probe(action)` 真实只读执行层，6 个基础 action（overview/processes/ports/network/devices/software）各自用有界只读命令（sw_vers/sysctl/ps/lsof/ifconfig/system_profiler/ls），输出截断 24k；跨 macOS/Linux 分支。`self_status`/`self_capabilities` 给本机只读自述。**14 个逆向/防篡改 action（threat_hunt/triage/repo_guard/sig_*/micro_emulate/bindiff/…）明确返回 `supported:false` + 原因**，不假装执行（属 REA 门后能力）。
-- 注册命令 `machine_probe_command`（`lib.rs`）；4 个单测（overview / unknown&advanced 不冒充 / read 动作有文本且截断 / self_status）。`cargo test --lib` 839/0（串行）；`run_offline.sh` 732/732。
+- 后端执行层 `product/app/src-tauri/src/machine.rs` 已合入 `1620bd9`（6 个只读 action + `self_status`/`self_capabilities` 共 8 个 action；14 个逆向/防篡改 action 返回 `supported:false`）。
+- 前端路由已通过 `827ece7`（`patch_machine_probe.py`）正式接线 `machine_probe_command` 并同步 `5717a9d` `machine` 8 action schema，已随 T09 覆盖安装并在 `dist/assets/main-CGE5mEQB.js` 验证注入。
 
-未完成（阻塞）：
-- **前端路由未接**：0.14.32 基线 `dist` 是混淆包，`case"machine"` 经字符串表解码、不是字面量，无法安全正则锚定；要接需写 release 前端补丁或重建 dist，并且必须构建+安装才能端到端验证（T09 待授权）。因此**已装包**里的 `machine` 目前仍走旧的 `system` 映射，执行层就绪但尚未接线。
-- `browser` +20 / `devices` +3 / `remote` relay / `capture` 拆分：未开始，需逐 action 真实 handler。
-- 目录保持 6 个 machine action：**没有把 14 个未实现 action 塞进 enum**（避免广告 > 能力）。
+仍未做（可选）：
+- `browser` +20 action（目录仍为 49，需逐 action 核后端）与 `devices` 单机 4 项（`status`/`activity`/`inventory`/`copy_setup`，源码仍无 `case "devices"`）。
+- `remote` relay/pay/pause 与 `machine` 14 个逆向/防篡改 action 明确 N/A；`capture` 拆分已具备勿重复。
 
 补充审计（2026-12-12，见 [TOOL-ACTION-REACH.md](TOOL-ACTION-REACH.md)）：
 - `capture` 拆分**已具备**（`main.js:37922` 按 action 分派 `capture_start/stop/flows/replay`，`lib.rs:890-893` 四命令已注册）——**不要重复新增 4 个工具**。
@@ -89,7 +89,7 @@
 
 ## T03 · watchdog 事件接线（webcontent 终止 + footprint）
 
-**状态：部分完成（2026-12-12）**。footprint 已改为 Rust 侧 `getrusage`（`watchdog::resident_bytes`，macOS 字节 / Linux KB），后台每 ~5 分钟写一次 `footprint N MB`，覆盖所有平台（不再只靠 Chromium `performance.memory`）；测试 `resident_bytes_reports_positive`。**`webcontent_terminated` 仍未接**：Tauri/WKWebView 层没有可靠信号，工作单要求“找不到真实信号就不要假接”，留作未完成项。
+**状态：已完成（2026-12-12，P0-2 `246be6b` 补齐 `webcontent_terminated`）**。footprint 已在 `1620bd9` 改为 Rust 侧 `getrusage`（`watchdog::resident_bytes`）；随后 `246be6b` 在 `lib.rs` + `watchdog.rs` 正式接入 WKWebView `webcontent_terminated` 自动重载与 60s / 3 次崩溃风暴熔断，不再是“未接”。
 
 **目标**：让 `watchdog_webcontent_terminated` 和 WKWebView 的 footprint 真正被调用，而不是只有命令。
 
@@ -168,7 +168,7 @@
 
 ## T09 · 真机重建安装与行为回归（需用户明确授权）
 
-**状态：未执行（等授权）**。按仓库规则不得擅自 `install_app.sh install`。用户当轮明确“可以装”后再做。
+**状态：已完成（2026-12-12，T09 已随 `94fa313` 执行覆盖安装）**。已获用户明确授权并完成 `install_app.sh build`（exit 0，7m05.36s）/ `install`（exit 0，回滚点 `OpenLumind.app.bak-20261212-195950`）/ `verify`（exit 0）；新装 `lumind-ide` sha256 `c19db1d41052c6e69f34ef40fba0568a69fe95d025a50096c83b21bd97a7be7b`，真机 `/health` ok（92 tools / 36 prompt modules / 93 skills / 2046 chunks）、`POST /v1/stream/resume` 404、`~/.openlumind/` 运行态产物 `0600` 验证通过。
 
 **目标**：把本轮代码装到 `~/Applications/OpenLumind.app` 并做真实桌面回归。
 
@@ -185,7 +185,7 @@
 
 ## T10 · 文档与状态归档
 
-**状态：本分支内已完成（2026-12-12）**。`mdo/0.14.32/LOG.md`、`HANDOFF-TASKS.md`、`server/alignment/IMPLEMENTATION-STATUS.md`、`runtime/ALIGNMENT.md` 均已更新。`design/status/current.json`/`HANDOFF.md` **保持不动**：已装包仍是 1.2.0（未重装），字段本就该是旧值；在功能分支改全局状态反而会让离线状态一致性检查漂移。合并进 `dev` 的收尾提交再按实际安装结果更新。
+**状态：已完成（2026-12-12）**。`design/status/current.json`、`design/status/HANDOFF.md` 与最新里程碑日志已由 T10 `6629b09` 及 2026-12-12 文档收口更新（SSOT 唯一真相在 `origin/main` `design/status/`）；本 `mdo/` 历史状态页亦于 2026-12-12 收口同步更新，避免误导后续 Agent。
 
 **目标**：把这轮成果收口。
 **步骤**：更新 `design/status/current.json`（版本/已装包/源码差集/工具数/技能数/知识块数）、`design/status/HANDOFF.md`、最新 `session_log_*.md`；把一次性报告按规则 `git mv` 进 `design/archive/`；确认 `mdo/0.14.32/` 下 `SERVER-CONTENT.md`、`IMPLEMENTATION-STATUS.md`、`runtime/ALIGNMENT.md`、`HANDOFF-TASKS.md` 均为最新。

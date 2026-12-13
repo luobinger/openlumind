@@ -1,6 +1,6 @@
 # MDO 0.14.32 → OL 对照交接
 
-记录日期：2026-12-12。工作分支：本地 `mdo`，基于 `dev` 的 `f358702` 创建。本目录是专项核查入口，不进入 OL 的构建或运行链路。
+记录日期：2026-12-12。本目录所在分支为本地历史分支 `mdo-workorders-20261212`（`934b4ed`）；当前主线为 `origin/main`（docs-only 收口；代码树 `94fa313` / `c19db1d4…`；T10 状态提交 `6629b09`）。**本目录为历史证据，不是现行待办**，也不进入 OL 的构建或运行链路；当前真相请以 `origin/main` 的 `design/status/current.json` 与 `design/status/HANDOFF.md` 为准。
 
 ## 本次范围
 

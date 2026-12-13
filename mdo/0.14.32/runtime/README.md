@@ -6,14 +6,14 @@
 - 含用户会话内容的文件（sessions/*.json、chat-mirror/*.json.gz、shell-snapshot/zsh.sh）**不复制原文**，只留 schema/template；
 - 249 MB 的 skill-runtime venv 不复制，只留依赖清单与 provisioning 方案。
 
-| 目录 | 内容 | 是否含用户数据 | OL 状态 |
+| 目录 | 内容 | 是否含用户数据 | OL 状态（2026-12-12 收口） |
 |---|---|---|---|
-| `shell-snapshot/` | `zsh.sh` 格式模板 + 生成/加载说明 | 原文含用户函数，已脱敏 | 未实现 |
-| `code-map/` | `code-map.mjs` / `code-map-init.mjs` / `code-map-hook.mjs` 三件套 | 否 | 三件套已进 OL skill，hook 事件未接线 |
-| `sessions/` | 会话 JSON schema、INDEX 模板、项目摘要三节模板 | schema 不含正文 | **INDEX + 每会话 JSON 已实现**；项目 markdown 摘要未实现 |
-| `chat-mirror/` | open/closed/roster gzip JSON 的 schema | 原文含正文，已脱敏 | 未实现 |
-| `skill-runtime/` | node 依赖清单 + 运行时说明 | 否 | 未实现（不复制 venv） |
-| `watchdog/` | crash.log 事件样例 + 说明 | 样例已脱敏 | 未实现（OL 已有读取端） |
+| `shell-snapshot/` | `zsh.sh` 格式模板 + 生成/加载说明 | 原文含用户函数，已脱敏 | 已在 `main` 落地并随 T09 安装（`shell_snapshot.rs`） |
+| `code-map/` | `code-map.mjs` / `code-map-init.mjs` / `code-map-hook.mjs` 历史参考 | 否 | 三件套已于 `1620bd9` 移除，现行 `cli.mjs` / `engine.mjs`，hook 事件已通（`ol_context_wave3.js → /api/ide/context-event → code_map_bridge.py → engine.mjs`） |
+| `sessions/` | 会话 JSON schema、INDEX 模板、项目摘要三节模板 | schema 不含正文 | **已在 `main` 全量落地并随 T09 安装**（`session_registry.rs` 含 P1-3 4 项对齐 + 项目三节摘要） |
+| `chat-mirror/` | open/closed/roster gzip JSON 的 schema | 原文含正文，已脱敏 | 已在 `main` 落地并随 T09 安装（`chat_mirror.rs`） |
+| `skill-runtime/` | node 依赖清单 + 运行时说明 | 否 | 已提供 `provision_skill_runtime.sh`，249MB venv 仍未安装（不进包） |
+| `watchdog/` | crash.log 事件样例 + 说明 | 样例已脱敏 | 已在 `main` 落地并随 T09 安装（`watchdog.rs` 含 P0-2 WebView 崩溃风暴熔断） |
 
 ## 读取顺序
 

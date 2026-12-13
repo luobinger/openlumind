@@ -34,3 +34,5 @@
 | 2026-12-12 17:42 | T02 前端路由阻塞 | 0.14.32 baseline dist 为混淆包，`case"machine"` 非字面量无法安全锚定，需 release 补丁/重建+安装验证（T09 待授权）；已装包仍走旧 system 映射，执行层就绪未接线 |
 | 2026-12-12 18:05 | T02 可达性审计 | 产出 `TOOL-ACTION-REACH.md`：machine 坏(执行层已补/未接线)、devices 无映射(缺)、capture 拆分已具备(勿重复)、remote relay 商业项 N/A、browser 多数已实现(+20 需逐 action 核对)。前端路由受 0.14.32 混淆基线所限，需 release 补丁+构建+安装(T09 授权) |
 | 2026-12-12 18:20 | 本轮收尾提交 | 在 `mdo-workorders-20261212` 提交（不 push）：产品代码 + 自产工作单/日志/分析文档；MDO 专有大体积证据（dmg/evidence/raw/prompts/skills源/工具定义/MANIFEST）已 gitignore 只留本机 |
+| 2026-12-12 晚间 | 合并收口并完成 T09 / T10 | 有效对齐已重构为 `1620bd9` 并叠加 Track 1/3、P0-1/2/3、P1-1/3/4、`5717a9d` 合入 `main` `94fa313`；T09 完成重建/覆盖安装（`lumind-ide` sha256 `c19db1d4…`，92 tools / 36 prompt modules / 93 skills / 2046 chunks）；T10 状态收口 `6629b09` 同步提交（`run_offline.sh` 764/764 ALL GREEN） |
+| 2026-12-12 文档收口 | 修正 mdo 历史状态 | 更新 `mdo/HANDOFF.md`、`HANDOFF-TASKS.md`、`IMPLEMENTATION-STATUS.md`、`TOOL-ACTION-REACH.md`、`runtime/README.md`、`mdo/README.md` 与本日志为历史证据并对齐已合入/已安装事实；全仓 SSOT 统一指向 `origin/main` `design/status/` |
