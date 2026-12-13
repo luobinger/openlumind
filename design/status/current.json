@@ -12,7 +12,7 @@
   "latest_session_title": "审核复核整改与周收尾：目录进证据键、正式包类型名、记日记与证据作废拆分（第二、第三轮，2026-12-13）",
   "source_branch": "feat/skills-delivery-bundle",
   "source_base_commit": "a7b974b",
-  "source_delivery": "候选使用此分支已提交工作区（bcd53b4 为代码与回归，随后的文档提交）。未合并、推送、安装或发布。",
+  "source_delivery": "候选使用此分支已提交工作区（bcd53b4 为代码与回归，f353d08 为文档与交接）。未合并、推送、安装或发布。",
   "source_vs_installed": "已装记录为 dev 24970ca，93 技能、88 工具。开发分支候选含 116 技能、92 工具及运行时改动。",
   "agent_workspace": {
     "verified_at": "2026-12-13",
@@ -293,7 +293,7 @@
     "rust_test_warnings": 43
   },
   "test_provenance": {
-    "weekly_close_20261213": "2026-12-13 周收尾实测：npm test 4081 项，4080 通过、1 跳过；严格运行时不开浏览器 7/7，OPENLUMIND_CHAT_E2E=1 为 24/24（隔离 Chrome，未指定签名网关）；桌面壳 cargo test --locked --lib 848 通过、0 失败、21 忽略；自动化框架 94 通过、0 失败、13 忽略；网关 test_brain 149、test_lc1 10、test_openai_responses 23；策略 test_policy 11；对抗脚本网关 19 项、前端 70 项；prepare_dist apply 与 --check 均 3/3；离线 120 文件、839 Python + 19 Node 合计 858/858 ALL GREEN。未跑真实上游，未启动原生窗口。代码与回归提交为 bcd53b4，文档随后的提交；未合并、未推送、未安装。",
+    "weekly_close_20261213": "2026-12-13 周收尾实测：npm test 4081 项，4080 通过、1 跳过；严格运行时不开浏览器 7/7，OPENLUMIND_CHAT_E2E=1 为 24/24（隔离 Chrome，未指定签名网关）；桌面壳 cargo test --locked --lib 848 通过、0 失败、21 忽略；自动化框架 94 通过、0 失败、13 忽略；网关 test_brain 149、test_lc1 10、test_openai_responses 23；策略 test_policy 11；对抗脚本网关 19 项、前端 70 项；prepare_dist apply 与 --check 均 3/3；离线 120 文件、839 Python + 19 Node 合计 858/858 ALL GREEN。未跑真实上游，未启动原生窗口。代码与回归提交为 bcd53b4，文档与交接为 f353d08；未合并、未推送、未安装。",
     "agent_runtime_20261213": "npm test 指定随包 Code Map。离线打开 OPENLUMIND_CHAT_E2E 并指定 OPENLUMIND_E2E_BRAIN 为 r4 签名包内网关，837 Python + 19 Node，含运行时 14/14。正式 dist 以隔离 Chrome 验收 IDE 和智能体布局，未跑真实上游和 r4 原生窗口。桌面壳两项因 ps 启动权限失败，退出 101。其余历史记录保留原口径。下方 Wave3 数字仅供对照。",
     "integration_counts": "Wave3 three-track integration session; raw logs in product/app/target/wave3-final-*.log; all six gates exit 0",
     "historical_counts": [
