@@ -58,3 +58,24 @@ PY
 - 下载内容逐个校验：`file` 确认是 `Microsoft PowerPoint 2007+` 真包，HTTP 200 且非空才改名落盘。
 - 模板本身是数据文件，不含宏执行链；`fill.py` 是官方套用脚本，已随包，运行前按需审阅。
 - 没有伪造、没有覆盖本地已有文件：下载器遇同名文件直接 `skip`。
+
+## 全量同步工具（拿到 SecretKey 后用）
+
+`product/tools/office_templates_sync.py` 是纯标准库写的七牛 S3 同步器（AWS SigV4 自签，无第三方依赖）：
+
+- `ListObjectsV2` 按 `ContinuationToken` 全量翻页，能列出桶里每一个对象（含大小 / ETag）。
+- `GetObject` 断点续传（`Range` + `.part`）、并发、按大小 + sha256 + ETag 去重，遇同名 `skip`。
+- 按类目归到 `product/reference/office-templates/<类目>/`（`--flat` 平铺回 `ppt/`），可重建 `index.json`。
+- 凭据只从本机密钥库（`Mr. Day One 密钥库` 的 `QINIU_AK` / `QINIU_SK`）或环境变量读，不进 argv、不打印。
+
+```bash
+# 1) 把 AK/SK 存进密钥库（值在终端输入，不进历史；或用 App 密钥库页面新增）
+security add-generic-password -U -s "Mr. Day One 密钥库" -a QINIU_AK -w
+security add-generic-password -U -s "Mr. Day One 密钥库" -a QINIU_SK -w
+# 2) 自检 → 看规模 → 全量拉并重建索引
+python3 product/tools/office_templates_sync.py --self-test
+python3 product/tools/office_templates_sync.py --status
+python3 product/tools/office_templates_sync.py --write-index
+# 只重签 office-ppt.md 里那 24 个已知名字（list 权限受限、但 get 可用时）
+python3 product/tools/office_templates_sync.py --keys-file /tmp/md24.txt
+```

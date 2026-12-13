@@ -1,0 +1,32 @@
+[
+ {
+  "scenario": "transport",
+  "check": "gateway_up",
+  "status": "PASS",
+  "detail": "health reachable"
+ },
+ {
+  "scenario": "transport",
+  "check": "byo_chat_ok",
+  "status": "PASS",
+  "detail": "status=200"
+ },
+ {
+  "scenario": "transport",
+  "check": "tools_forwarded",
+  "status": "PASS",
+  "detail": "upstream_seen=1 tooled=1"
+ },
+ {
+  "scenario": "transport",
+  "check": "stream_resume",
+  "status": "XFAIL",
+  "detail": "status=404（P0-1 待实现：断流字节续传）"
+ },
+ {
+  "scenario": "transport",
+  "check": "error_429_surfaced",
+  "status": "PASS",
+  "detail": "status=429"
+ }
+]
