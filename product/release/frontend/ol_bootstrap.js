@@ -162,13 +162,13 @@
   };
 
   if (nativeFetch) {
-    window.__OPENLUMIND_CONTEXT_REQUEST__ = function (path, body, metadata) {
+    window.__OPENLUMIND_CONTEXT_REQUEST__ = function (path, body, metadata, signal) {
       if (path !== '/api/ide/context-event' && path !== '/api/ide/product-context') return Promise.reject(new Error('未知宿主上下文接口'));
       var headers = { 'content-type': 'application/json' };
       ['x-ide-project-root', 'x-ide-session-id', 'x-ide-task-origin', 'x-ide-feature-flags', 'x-ide-context-events'].forEach(function (key) {
         if (metadata && typeof metadata[key] === 'string') headers[key] = metadata[key];
       });
-      return nativeFetch(LOCAL + path, { method: 'POST', cache: 'no-store', redirect: 'error', headers: authHeaders(headers, true), body: JSON.stringify(body) }).then(function (response) {
+      return nativeFetch(LOCAL + path, { method: 'POST', signal: signal, cache: 'no-store', redirect: 'error', headers: authHeaders(headers, true), body: JSON.stringify(body) }).then(function (response) {
         if (!response.ok) throw new Error('宿主上下文请求失败 HTTP ' + response.status);
         return response.json();
       });
@@ -223,9 +223,9 @@
       // retry throws. The local gateway always has the full catalog; never let
       // that retry turn into a user-visible "load failed".
       if (isLocal && parsed(url).pathname === '/api/ide-prompts') {
-        return nativeFetch.call(this, input, init).catch(function () {
-          return fetchLocalPrompts();
-        });
+        return nativeFetch.call(this, input, init).then(function (resp) {
+          return observeCatalog(resp, 'gateway');
+        }, fetchLocalPrompts);
       }
       // showCustomModelsDialog() opens the model manager only after a GET
       // /api/me. On a local build that gate is redundant (the local gateway
@@ -288,14 +288,44 @@
     });
     return Promise.resolve(meCache.clone());
   }
+  // 只允许本机目录给出验收布尔值，未知格式走内置保守规则。
+  function rememberPolicy(j, source) {
+    var value = j && j.flags && j.flags.task_acceptance;
+    if (value && typeof value === 'object') value = value.on;
+    var valid = typeof value === 'boolean';
+    return window.__OL_AGENT_POLICY__ = Object.freeze({
+      acceptanceOn: valid ? value : true,
+      source: valid || !j ? source : 'builtin',
+      policyRevision: j && typeof j.policyRevision === 'string' ? j.policyRevision.slice(0, 64) : ''
+    });
+  }
+  async function observeCatalog(resp, source) {
+    if (!resp.ok) rememberPolicy(null, 'http-error');
+    else {
+      try {
+        var j = await resp.clone().json();
+        rememberPolicy(j, source);
+        if (source !== 'cache') promptCache = resp.clone();
+      } catch (_) { rememberPolicy(null, 'builtin'); }
+    }
+    return resp;
+  }
+  window.__OL_REFRESH_POLICY__ = async function () {
+    // 运行之间禁止旧缓存覆盖收紧后的配置，网络异常也不沿用上次的关闭状态。
+    promptCache = null;
+    try { await window.fetch(LOCAL + '/api/ide-prompts', { cache: 'no-store' }); }
+    catch (_) { return rememberPolicy(null, 'network-error'); }
+    return window.__OL_AGENT_POLICY__;
+  };
   function fetchLocalPrompts() {
-    if (promptCache) return Promise.resolve(promptCache.clone());
+    if (promptCache) return observeCatalog(promptCache.clone(), 'cache');
     return nativeFetch(LOCAL + '/api/ide-prompts', { redirect: 'error', headers: authHeaders({ Authorization: 'Bearer ' + TOKEN }, true) })
       .then(function (r) {
         if (!r.ok) throw new Error('HTTP ' + r.status);
         return r.json();
       })
       .then(function (j) {
+        rememberPolicy(j, 'fallback');
         promptCache = new Response(JSON.stringify(j), {
           status: 200,
           headers: { 'Content-Type': 'application/json' }
@@ -433,6 +463,13 @@
         }
         var result = rawInvoke.call(this, cmd, args);
         if (!fallback) return result;
+        if (fallback === fetchLocalPrompts) result = result.then(function (r) {
+          if (r && r.ok) {
+            try { rememberPolicy(JSON.parse(r.body), 'ipc'); }
+            catch (_) { rememberPolicy(null, 'builtin'); }
+          } else rememberPolicy(null, 'http-error');
+          return r;
+        });
         return result.catch(function () {
           return fallback().then(function (resp) {
             return resp.text().then(function (body) {

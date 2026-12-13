@@ -5,7 +5,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const app = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const root = path.resolve(app, '../..');
@@ -42,6 +42,8 @@ const decoder = code('_0x148d') + code('_0x55b2') + bundle.slice(rotation.start,
 let moduleSource = fs.readFileSync(path.join(root, 'product/release/frontend/ol_context_wave3.js'), 'utf8');
 moduleSource = mutate(moduleSource, 'commit-cancel', 'if (!automaticAllowed(snapshot, kind)) return Promise.reject', 'if (false) return Promise.reject');
 moduleSource = mutate(moduleSource, 'event-dispatch', 'await event(snapshot, "PreToolUse", details);', '');
+// 变异测试通过 data URL 载入宿主，必须显式恢复相对依赖的源码基址。
+moduleSource = moduleSource.replaceAll("from './agent/", `from '${pathToFileURL(path.join(root,'product/release/frontend/agent')).href}/`);
 const { createContextHost, contextHeaders } = await import('data:text/javascript;base64,' + Buffer.from(moduleSource).toString('base64'));
 
 function fixture(overrides = {}) {
@@ -89,6 +91,59 @@ test('frozen run/tool wrappers deliver five events in actual execution order', a
   assert.deepEqual(unit.events[2].targets, ['src/泵.py']);
   assert.equal(unit.events[3].success, true);
   assert.equal(decodeURIComponent(unit.events[0].headers['x-ide-project-root']), unit.session.project);
+});
+
+// 同一轮的第二次 lnr 曾覆盖已有 runtime，并再次请求模型、写摘要。
+for (const independent of [false,true]) {
+  test(`同轮只能提交一次，其他会话和停止后新一轮可执行 independent=${independent}`, async () => {
+    const entered=Promise.withResolvers(), release=Promise.withResolvers();
+    const calls=[], summaries=[], closed=[];
+    async function model(session) {
+      calls.push(session.id);
+      if (calls.length===1) { entered.resolve(); await release.promise; }
+      return [{kind:'token',delta:'答复'},{kind:'finishReason',reason:'stop'},{kind:'done'}];
+    }
+    const unit=fixture({
+      roundDriver:independent ? ({session})=>({model:()=>model(session),maxRounds:1,authorize:()=>true,perform:()=>assert.fail()}) : undefined,
+      summary:record=>summaries.push(record.sessionId),closeRound:session=>closed.push(session.id)
+    });
+    const {host,session}=unit, other={...session,id:'other'};
+    const context=frozenFunctions(unit,{__olWave3LegacyRun:opts=>model(opts.session)});
+    const send=s=>context.lnr({session:s,root:s.project,config:{},mode:'agent'});
+    await host.prepare(session,'首轮',{},{});
+    const first=send(session);
+    await entered.promise;
+    try {
+      await assert.rejects(send(session),/RUN_CONFLICT/);
+      await send(other);
+      assert.deepEqual(calls,[session.id,other.id]);
+      host.cancel(session);
+      session._runGen++;
+      await host.prepare(session,'重发',{},{});
+      await send(session);
+      await assert.rejects(send(session),/RUN_CONFLICT/);
+    } finally { release.resolve(); await first; }
+    assert.deepEqual(calls,[session.id,other.id,session.id]);
+    assert.deepEqual(summaries,[other.id,session.id]);
+    assert.deepEqual(closed,independent ? [other.id,session.id] : []);
+    assert.equal(unit.events.filter(e=>e.event==='UserPromptSubmit').length,3);
+  });
+}
+
+test('明确未执行的工具保留宿主拒绝原因，不要求核对落盘',async()=>{
+  for(const [name,code] of [['memory','persistent_write_not_authorized'],['saveskill','persistent_write_not_authorized'],['skill','rea_disabled']]) {
+    let executed=0;
+    const unit=fixture({manualPersistence:()=>false,roundDriver:()=>({maxRounds:1,authorize:()=>true,
+      perform:()=>{executed++;},model:()=>[{kind:'toolCall',index:0,id:'a',name,arguments:JSON.stringify({name:'rea-reverse-engineering'})},
+        {kind:'finishReason',reason:'tool_calls'},{kind:'done'}]})});
+    const {session,config}=unit;
+    const context=frozenFunctions(unit,{__olWave3LegacyRun:()=>assert.fail('legacy')});
+    const result=await context.lnr({session,root:session.project,config,mode:'agent',typed:'只读'});
+    assert.equal(result.reason,code);
+    assert.equal(result.outcome,'incomplete');
+    assert.equal(executed,0);
+    assert.equal(unit.events.some(e=>e.event==='PreToolUse'),false);
+  }
 });
 
 test('frozen Stop rejects a queued write before actual execution', async () => {
@@ -159,7 +214,11 @@ test('new turns deduplicate SessionStart and preserve same conversation across c
     await context.lnr({ session: unit.session, root: unit.session.project, config: unit.config, messages: [] });
   }
   assert.equal(unit.events.filter(event => event.event === 'SessionStart').length, 1);
-  assert.equal(unit.events.filter(event => event.event === 'UserPromptSubmit').length, 2);
+  const turns = unit.events.filter(event => event.event === 'UserPromptSubmit').map(e => e.turnId);
+  assert.equal(turns.length, 2);
+  assert.ok(turns.every(id => typeof id === 'string' && id.length > 0));
+  assert.notEqual(turns[0], turns[1]);
+  assert.deepEqual(unit.events.map(e => e.turnId), [turns[0], turns[0], turns[0], turns[1], turns[1]]);
   assert.equal(contextHeaders(unit.config)['x-ide-context-events'], 'host-v1');
 });
 
@@ -316,6 +375,41 @@ test('host CLI failure and thrown run still produce explicit failure semantics',
   assert.match(failed.notices.join('\n'), /未完成/);
 });
 
+test('首条消息的目录错误只交给聊天入口显示一次，不调用模型', async () => {
+  const unit = fixture({response: () => ({ok:false, missing:[], diagnostics:[{
+    code:'code_map_error', message:'private directory ancestor must not be a symlink'
+  }]})});
+  await assert.rejects(unit.host.run({session:unit.session,root:unit.session.project,config:unit.config,typed:'你好呀'},
+    async () => assert.fail('must not execute')), /Code Map.*符号链接/);
+  assert.deepEqual(unit.events.map(e => e.event), ['SessionStart']);
+  assert.deepEqual(unit.notices, []);
+});
+
+test('Code Map 允许 macOS 系统临时目录别名，并在创建文件夹前拒绝其他链接', async t => {
+  const {handleEvent} = await import('../../local_brain_gateway/bundled_skills/code-map/scripts/engine.mjs');
+  const project = fs.mkdtempSync(path.join(scratch, 'project-'));
+  const start = dataRoot => handleEvent({root:project, sessionId:'first',event:'SessionStart',git:false,dataRoot});
+  if (process.platform === 'darwin') {
+    const os = await import('node:os');
+    const temp = fs.realpathSync(os.tmpdir());
+    const alias = temp.replace(/^\/private\/(var|tmp)\//, '/$1/');
+    const base = fs.mkdtempSync(path.join(alias !== temp ? alias : '/tmp', 'ol-map-'));
+    t.after(() => fs.rmSync(base, {recursive:true, force:true}));
+    assert.notEqual(base,fs.realpathSync(base));
+    const first = await start(path.join(base,'.openlumind'));
+    const second = await start(path.join(fs.realpathSync(base),'.openlumind'));
+    assert.equal(first.ok,true);
+    assert.equal(first.mapDir,second.mapDir);
+    await assert.rejects(handleEvent({root:base, sessionId:'first',event:'SessionStart',dataRoot:path.join(base,'nested')}), /outside project/);
+    assert.equal(fs.existsSync(path.join(base,'nested')),false);
+  }
+  const dest = fs.mkdtempSync(path.join(scratch,'dest-'));
+  const linked = path.join(scratch,'private-alias');
+  fs.symlinkSync(dest, linked, 'junction');
+  await assert.rejects(start(path.join(linked,'.openlumind')), /symlink/);
+  assert.deepEqual(fs.readdirSync(dest),[]);
+});
+
 test('real packaged A CLI receives frozen host events and rejects an incomplete required group', async testContext => {
   const resource = process.env.OPENLUMIND_WAVE3_A_RESOURCES;
   if (!resource) { testContext.skip('requires explicit read-only A-track resource path'); return; }
@@ -349,4 +443,36 @@ test('real packaged A CLI receives frozen host events and rejects an incomplete 
   assert.equal(replies.at(-1).reply.ok, false);
   assert.ok(replies.at(-1).reply.missing.length);
   assert.match(unit.notices.join('\n'), /Stop/);
+});
+
+// 停止按钮可以绕过 n$/Z$ 补丁直达旧循环。实测 sleep 120 中途点停止时命令被杀、正文停住，
+// 但日记里只有 begin/intent/receipt/finish INCOMPLETE，分不清是用户停止还是失败。
+test('旧循环点停止时日记记 cancel，不写成普通收尾', async () => {
+  const ops = [];
+  const unit = fixture({
+    recordRuns: true,
+    invoke: async (command, payload) => {
+      if (command !== 'agent_journal') return { enabled: false };
+      const request = payload.request;
+      ops.push(request.op);
+      if (request.op === 'begin') return { pending: false, runId: 'r-cancel', generation: 1, seq: 1 };
+      if (request.op === 'recover') return { pending: false };
+      const seq = request.expectedSeq + 1;
+      if (request.op === 'cancel') return { pending: false, state: 'cancelled', seq };
+      return { pending: false, seq };
+    }
+  });
+  await unit.host.prepare(unit.session, '改一行', {}, unit.config);
+  await unit.host.run({ session: unit.session, root: unit.session.project, config: {}, messages: [] }, async () => {
+    const run = { session: unit.session };
+    unit.host.bind(run);
+    await unit.host.tool(null, { type: 'edit', path: 'note.md' }, unit.session.project, run,
+      async () => ({ ok: true, mutated: true, changedFiles: 1 }), true);
+    // 旧循环的停止键只置 _stopRequested，不经过宿主 cancel。
+    unit.session._stopRequested = true;
+    return { ok: true };
+  });
+  assert.ok(ops.includes('intent'), '受跟踪的写入应先记意图');
+  assert.ok(ops.includes('cancel'), '被停止的轮次必须写入 cancel');
+  assert.ok(!ops.includes('finish'), '停止后不再写成普通 finish');
 });

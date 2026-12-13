@@ -157,12 +157,17 @@ pub(crate) fn start_gateway_transport_warmup() {
 static CANCELS: LazyLock<Mutex<HashMap<String, Arc<AtomicBool>>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
-fn register_cancel(id: &str) -> Arc<AtomicBool> {
+/// 在连接上游前占用物理取消编号。同一结算可并发，但不能替换仍在等待的请求。
+fn register_cancel(id: &str) -> Result<Arc<AtomicBool>, String> {
+    use std::collections::hash_map::Entry;
+    let mut requests = CANCELS.lock()
+        .map_err(|_| "AI_CANCEL_REGISTRY_UNAVAILABLE: 无法登记模型请求，未发送")?;
+    let Entry::Vacant(slot) = requests.entry(id.to_owned()) else {
+        return Err("AI_CANCEL_ID_IN_USE: 同一取消编号的模型请求仍在进行，未重复发送".into());
+    };
     let flag = Arc::new(AtomicBool::new(false));
-    if let Ok(mut m) = CANCELS.lock() {
-        m.insert(id.to_string(), flag.clone());
-    }
-    flag
+    slot.insert(flag.clone());
+    Ok(flag)
 }
 
 /// RAII: drop removes the cancel flag from the registry on EVERY exit path of the
@@ -501,7 +506,7 @@ pub async fn ai_complete(
 ) -> Result<serde_json::Value, String> {
     let (messages, redaction) = redact_relay_messages(&config, messages)?;
     let cancel_id = cancellation_id(&config);
-    let cancel_flag = cancel_id.as_deref().map(register_cancel);
+    let cancel_flag = cancel_id.as_deref().map(register_cancel).transpose()?;
     let _cancel_guard = cancel_id.map(CancelGuard);
     let mut payload = serde_json::json!({
         "model": config.model,
@@ -2367,6 +2372,54 @@ mod ide_header_tests {
         assert!(request.contains("x-ide-request-id: req_nonstream_123\r\n"));
     }
 
+    /// 结算编号可以相同，物理取消编号必须唯一。用服务端收到的连接区分本地拒绝和上游报错。
+    #[tokio::test]
+    async fn cancellation_ownership_across_chat_and_completion() {
+        use tokio::time::timeout;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let make = |physical: &str| {
+            let mut cfg = config();
+            cfg.base_url = format!("http://{address}");
+            cfg.request_id = Some("req_shared_settlement_001".into());
+            cfg.cancel_id = Some(physical.to_owned());
+            cfg
+        };
+        let messages = || vec![serde_json::json!({"role":"user","content":"hello"})];
+        let owner = "req_physical_owner_001";
+        let peer = "req_physical_peer_002";
+        let bound = Duration::from_secs(2);
+        let first = tokio::spawn(ai_complete(make(owner), messages(), 32));
+        let (_first_socket, _) = timeout(bound, listener.accept()).await.unwrap().unwrap();
+        let other = tokio::spawn(ai_complete(make(peer), messages(), 32));
+        let (_peer_socket, _) = timeout(bound, listener.accept()).await.unwrap().unwrap();
+        let mut duplicate = tokio::spawn(ai_chat_stream(
+            make(owner), messages(), None, Channel::new(|_| Ok(())),
+        ));
+        let rejected = tokio::select! {
+            response = &mut duplicate => response.unwrap().err(),
+            connection = listener.accept() => {
+                let _unexpected = connection.unwrap();
+                duplicate.abort();
+                let _ = duplicate.await;
+                Some("DUPLICATE_SENT".into())
+            },
+            _ = tokio::time::sleep(bound) => panic!("重复请求没有及时返回"),
+        };
+        cancel_ai(owner.into());
+        let original = timeout(bound, first).await;
+        assert!(!other.is_finished(), "同一结算编号的另一请求被误停");
+        cancel_ai(peer.into());
+        assert_eq!(timeout(bound, other).await.unwrap().unwrap(), Err(CANCELLED_AI_REQUEST.into()));
+        assert!(rejected.as_deref().is_some_and(|s| s.starts_with("AI_CANCEL_ID_IN_USE")),
+            "duplicate={rejected:?}, original={original:?}");
+        assert_eq!(original.unwrap().unwrap(), Err(CANCELLED_AI_REQUEST.into()));
+        let next = tokio::spawn(ai_complete(make(owner), messages(), 32));
+        let (_next_socket, _) = timeout(bound, listener.accept()).await.unwrap().unwrap();
+        cancel_ai(owner.into());
+        assert_eq!(timeout(bound, next).await.unwrap().unwrap(), Err(CANCELLED_AI_REQUEST.into()));
+    }
+
     #[tokio::test]
     async fn non_streaming_completion_cancellation_interrupts_header_wait() {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -2734,6 +2787,54 @@ mod stream_timeout_tests {
         server.join().unwrap();
         let captured = events.lock().unwrap().clone();
         (result, captured)
+    }
+
+    /// V12 将桌面命令发出的原始事件交给双布局夹具，保留请求失败前已发出的分片。
+    #[tokio::test]
+    async fn wire_tool_capture() {
+        let port = match std::env::var("OL_WIRE_PORT") {
+            Ok(raw) => raw.parse::<u16>().expect("OL_WIRE_PORT must be a port"),
+            Err(std::env::VarError::NotPresent) => {
+                // 默认离线回归也必须读到真实工具事件，不能因未启动外部夹具而空跑。
+                let body = concat!(
+                    "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"w\",\"function\":{\"name\":\"write_file\",\"arguments\":\"{}\"}}]}}]}\n\n",
+                    "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\n",
+                    "data: [DONE]\n\n"
+                );
+                let (result, events) = run_raw_sse_body(body.as_bytes().to_vec()).await;
+                result.unwrap();
+                assert_eq!(first_event_of_kind(&events, "toolCall")["id"], "w");
+                assert_eq!(non_metric_kinds(&events), ["toolCall", "finishReason", "done"]);
+                return;
+            }
+            Err(error) => panic!("invalid OL_WIRE_PORT: {error}"),
+        };
+        assert!(port >= 32768, "expected an ephemeral loopback port");
+        let tool = serde_json::json!({"type":"function","function":{
+            "name":"write_file", "description":"Write one fixture file",
+            "parameters":{"type":"object","properties":{
+                "path":{"type":"string"},"content":{"type":"string"}
+            },"required":["path","content"]}
+        }});
+        for (i, protocol) in ["openai", "xai_responses", "anthropic"].iter().enumerate() {
+            for case in ["normal", "partial", "truncated"] {
+                let mut cfg = config(None, None);
+                cfg.base_url = format!("http://127.0.0.1:{port}/v1");
+                cfg.model = format!("m{i}");
+                // custom_model_id 保持为空，Chat 用例不得自动协商到 Responses。
+                cfg.protocol = Some((*protocol).into());
+                let events = Arc::new(Mutex::new(Vec::new()));
+                let captured = events.clone();
+                let channel = Channel::<AiEvent>::new(move |body| {
+                    captured.lock().unwrap().push(body.deserialize::<serde_json::Value>()?);
+                    Ok(())
+                });
+                let messages = vec![serde_json::json!({"role":"user","content":case})];
+                let error = ai_chat_with_tools(cfg, messages, vec![tool.clone()], channel).await.err();
+                let events = events.lock().unwrap();
+                println!("\nOL_WIRE {}", serde_json::json!({"i":i,"case":case,"events":&*events,"error":error}));
+            }
+        }
     }
 
     fn non_metric_kinds(events: &[serde_json::Value]) -> Vec<String> {
@@ -3937,7 +4038,7 @@ async fn ai_chat_stream(
     // happened only after headers arrived, so Stop could not interrupt the exact hang
     // this watchdog is meant to bound.
     let cancel_id = cancellation_id(&config);
-    let cancel_flag = cancel_id.as_deref().map(register_cancel);
+    let cancel_flag = cancel_id.as_deref().map(register_cancel).transpose()?;
     let _cancel_guard = cancel_id.map(CancelGuard);
     send_stream_metric(&on_event, stream_started, "requestStarted", None);
     let mut payload = serde_json::json!({

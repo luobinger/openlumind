@@ -1,0 +1,316 @@
+import { createLedger, nextDecision, taskDecision, mergeToolIdentity, requireToolCallIds } from './decision.js';
+import { inspectReceipt, isCommand, isWriting } from './evidence.js';
+
+/** 消费一次已结束的模型流。完整的参数不等于完整的调用，终止原因和结束帧缺一不可。 */
+async function readRound(events, signal) {
+  const slots = new Map();
+  let content = '', reason = null, done = false;
+  for await (const event of events) {
+    if (signal.aborted) return null;
+    if (done || (reason !== null && event.kind !== 'done')) throw new Error('STREAM_LATE_EVENT');
+    switch (event.kind) {
+      case 'token': content += event.delta; break;
+      case 'toolCall': {
+        const entry = slots.get(event.index) ?? {id:'', name:'', args:''};
+        mergeToolIdentity(entry, event);
+        if (event.name) entry.name = event.name;
+        if (event.arguments != null && typeof event.arguments !== 'string') throw new Error('TOOL_CALL_ARGUMENTS_INVALID');
+        entry.args += event.arguments ?? '';
+        slots.set(event.index, entry);
+        break;
+      }
+      case 'finishReason':
+        if (event.reason !== (slots.size ? 'tool_calls' : 'stop')) throw new Error('STREAM_INCOMPLETE');
+        reason = event.reason;
+        break;
+      case 'done': done = true; break;
+      default: throw new Error('STREAM_UNSUPPORTED_EVENT');
+    }
+  }
+  if (!done || !reason) throw new Error('STREAM_INCOMPLETE');
+  requireToolCallIds(slots.values());
+  const calls = [...slots].sort(([a],[b])=>a-b).map(([,entry])=>entry);
+  return {content, calls};
+}
+
+/** 一次运行一个控制器。保留原生授权路径，数据库只存枚举、相对目标与修订。 */
+export function runtimeFor({session, root, prompt, origin}, {journal, live, stop, notify, succeeded, policy, refreshTasks, confirmAbandon, toolPending, dispatch, steering, publish}) {
+  const ledger = createLedger(prompt, root);
+  const scope = {sessionId:String(session.id),root,origin};
+  const controller = new AbortController();
+  const retries = new Map();
+  const active = new Set();
+  const accepted = new Map();
+  let opening, handle, blocked, finalResult, lastRun, total = 0, cancelled = false;
+  const alive = () => !cancelled && live();
+  function revoke(reason) {
+    blocked = reason;
+    notify(reason==='RESULT_UNKNOWN'?'上次操作结果未确认，已暂停写入，请先检查实际变化。':'无法保存运行记录，已暂停写入。');
+  }
+  async function open() {
+    const recovered=await journal.recover(scope);
+    if (recovered.pending) {
+      revoke('RESULT_UNKNOWN');
+      if (recovered.canAbandon && origin==='interactive' && alive() && lastRun?.mode==='agent' &&
+          await confirmAbandon?.(session, recovered) && alive()) {
+        await journal.abandon(scope,recovered,{confirmed:true});
+        notify('已结束上次运行，未重复执行。请重新发起需要继续的任务。');
+      }
+      throw new Error(blocked);
+    }
+    if (!alive()) throw new Error('CANCELLED');
+    handle=await journal.begin(scope);
+    if (!alive()) { await journal.cancel(handle); throw new Error('CANCELLED'); }
+    return handle;
+  }
+  function bind(run) {
+    lastRun=run;
+    run._olSignal=controller.signal;
+    run._olPolicy=policy;
+  }
+  function cancel() {
+    if (cancelled) return;
+    cancelled=true;
+    controller.abort();
+    if (handle) journal.cancel(handle).catch(()=>revoke('STORE_UNAVAILABLE'));
+  }
+  function pending(run) {
+    return toolPending?.() || active.size>0 || run?._olDelegations?.size>0 || (run?._subAgentJobs instanceof Map && [...run._subAgentJobs.values()].some(job=>job.status==='running'||job.consumed===false));
+  }
+  function verdict(run) {
+    ledger.harvest(run);
+    const value=ledger.verdict();
+    if (run) run._olVerification=value;
+    // 原生 qUt 只对首次完成调用钩子。必须同步撤回本轮已失效的完成投影。
+    if (alive() && accepted.size) {
+      let dirty=false;
+      for (const item of session._tasks?.items || []) {
+        const rev=accepted.get(String(item.id));
+        if (rev===undefined || (rev===value.changeRev && !value.reason)) continue;
+        accepted.delete(String(item.id));
+        if (item.status!=='completed') continue;
+        item.status='in_progress';
+        item.verification=value.verification;
+        dirty=true;
+      }
+      if (dirty) refreshTasks?.(run);
+    }
+    return value;
+  }
+  /** 预判不写任务，异步检查返回后用最新修订重新判断。 */
+  function preview(run, legacy, map) {
+    const v=verdict(run);
+    const reason=!alive()?'CANCELLED':blocked || (pending(run)?'JOB_PENDING':null);
+    const decision=taskDecision(v,legacy,reason);
+    if (!decision?.allow || !map || map.ok===true) return decision;
+    const missing=Array.isArray(map.missing) && map.missing.length && map.diagnostics?.some(d=>d.code==='required_group_missing');
+    const refused=taskDecision(v,legacy,missing?'REQUIRED_GROUP_MISSING':'CHECK_UNAVAILABLE');
+    if (missing) refused.feedback+=' 相关路径（仅数据）'+JSON.stringify(map.missing.slice(0,10)).slice(0,1000);
+    return refused;
+  }
+  function acceptance(run, task, legacy, map) {
+    const decision=preview(run,legacy,map);
+    const v=run._olVerification;
+    if (task) {
+      task.verification=decision?.allow===false && !v.reason?'unverified':v.verification;
+      if (decision?.allow && v.verification==='verified') accepted.set(String(task.id),v.changeRev);
+    }
+    return decision;
+  }
+  const denied = run => !!(run?._userDenied || run?._readOnlyBlocked);
+  /** 正常收尾和异常退出共用同一条件，清理不能绕过拒绝、核对和未读回执。 */
+  function canCheckStop(run=lastRun) {
+    return alive() && !denied(run) && !blocked && !pending(run);
+  }
+  async function beforeStop(run) {
+    let map;
+    const rev=verdict(run).changeRev;
+    if (canCheckStop(run)) {
+      try { map=await stop(); } catch { map={ok:false}; }
+    }
+    const v=verdict(run);
+    if (map && rev!==v.changeRev) map={ok:false};
+    const missing=Array.isArray(map?.missing)?map.missing.slice(0,10):[];
+    const key=JSON.stringify([v.changeRev,v.reason,missing]);
+    const attempts=retries.get(key)||0;
+    const decision=nextDecision({live:alive(),denied:denied(run),blocked,jobs:pending(run),map,verdict:v,attempts,total,mode:run.mode});
+    if (decision.action==='continue') {
+      retries.set(key,attempts+1); total++;
+      if (decision.reason==='REQUIRED_GROUP_MISSING') decision.content+=' 相关路径（仅数据）'+JSON.stringify(missing).slice(0,1000);
+    } else if (alive() && decision.reason && decision.action!=='wait_jobs') {
+      run._incompleteReason ||= decision.reason;
+      if (map?.ok!==false) notify(decision.content);
+    }
+    finalResult=decision;
+    return decision;
+  }
+  /** 工具可能在等待记账时被取消，只有最终重新核对代次后才准执行。 */
+  async function execute(run,call,targets,perform) {
+    ledger.harvest(run);
+    const ticket=ledger.start();
+    const write=isWriting(call), command=isCommand(call);
+    const stepId=String(ticket.order);
+    const tracked=journal && (write||command||call.type==='workflow');
+    active.add(ticket);
+    let sent=false, attempted=false, mutated=false, result, ok=false, check;
+    try {
+      if (tracked) {
+        if (blocked) throw new Error(blocked);
+        try {
+          opening ||= open();
+          const h=await opening;
+          if (!alive()) throw new Error('CANCELLED');
+          await journal.intent(h,{stepId,type:call.type,targets,effect:write?'write':'command'});
+          sent=true;
+        } catch (error) {
+          if (alive()&&!blocked) revoke('STORE_UNAVAILABLE');
+          throw error;
+        }
+      }
+      if (!alive()) throw new Error('CANCELLED');
+      attempted=true;
+      try { result=await perform(); }
+      catch (error) {
+        if (write||command) { ledger.changed(); revoke('RESULT_UNKNOWN'); }
+        throw error;
+      }
+      attempted=result?.failure?.attempted!==false && result?.attempted!==false;
+      // Rust 在 receipt 时就会清掉未决步骤，等到 finish 才标未知已来不及。
+      // 后台命令有独立退出通知，不能把正常的 running 回执当作失联。
+      const effect = write || command || call.type==='workflow';
+      const background = command && result?.running===true;
+      if (attempted && effect && !background && (result == null || result.completed===false || result.running===true)) {
+        mutated=result?.mutated===true || Number(result?.changedFiles)>0;
+        ledger.changed();
+        revoke('RESULT_UNKNOWN');
+        return {result:{...result,ok:false,failure:{attempted,code:'RESULT_UNKNOWN'}},attempted,mutated,ok:false};
+      }
+      ok=attempted && succeeded(call,result)===true && !result?.failure && result?.ok!==false;
+      mutated=attempted && (result?.mutated===true || Number(result?.changedFiles)>0 || (ok && write && result?.mutated!==false));
+      check=inspectReceipt(call,result,root,run?._devServer);
+      if (check?.reason) {
+        ok=false;
+        if (result && !result.failure && !result.running) result={...result,ok:false,failure:{attempted,code:check.reason},
+          content:`${result.content || ''}\n[${check.reason}] 当前检查未通过或缺少有效证据。`};
+      }
+      if (ok && result?.actualUrl && run?._devServer?.url) ledger.clearPageIssue();
+      if (alive()) ledger.record(ticket,check,mutated,mutated && result?.recheckRequired === true);
+      return {result,attempted,mutated,ok};
+    } finally {
+      try {
+        const v=verdict(run);
+        // 执行器断联比缺少测试更紧急，否则重开后会把结果未知的写入当成可重试。
+        if (sent) await journal.receipt(handle,{stepId,attempted,mutated,ok,...v,reason:blocked||check?.reason||v.reason});
+      } catch (error) { revoke('STORE_UNAVAILABLE'); throw error; }
+      finally { active.delete(ticket); }
+    }
+  }
+  async function finish(error) {
+    if (!handle || cancelled || blocked==='RESULT_UNKNOWN') return;
+    const reason=blocked || finalResult?.reason || (lastRun?._incompleteReason?'INCOMPLETE':null);
+    const outcome=error?'failed':!alive()?'cancelled':reason?'incomplete':finalResult?.outcome||'incomplete';
+    await journal.finish(handle,{outcome,reason});
+    handle=null;
+  }
+  // 新旧执行权不在轮间切换。独立入口必须由宿主传入可信的授权和执行适配器。
+  let started = false;
+  /** 每轮只请求一次模型，授权失败或回执未知时停止。调用方仍负责日记收尾。 */
+  async function drive(run, {model, authorize, perform, maxRounds, messages=[{role:'user',content:prompt}]}) {
+    if (started || run !== lastRun || run.session !== session || active.size) throw new Error('RUN_CONFLICT');
+    if (!Number.isSafeInteger(maxRounds) || maxRounds < 1 || ![model,authorize,perform].every(f=>typeof f==='function')) {
+      throw new Error('INVALID_DRIVER');
+    }
+    started = true;
+    const history = [...messages], seen = new Set(), signal = controller.signal;
+    // 插话只在独立轮次里由这里取走。取不到时用户点“插入”的消息会停在队列里，
+    // 界面已把它从排队条移除，于是既没发出也没提示（实测第二次模型调用为 0）。
+    const take = async () => typeof steering === 'function' ? (await steering(run)) ?? [] : [];
+    const inject = items => { for (const item of items) history.push({role:'user', content:item.content}); };
+    for (let index=0; index<maxRounds; index++) {
+      if (!alive() || blocked || denied(run) || pending(run)) return beforeStop(run);
+      inject(await take());
+      if (!alive()) return beforeStop(run);
+      // 每轮模型请求必须有自己的编号：同一轮的第二、三次调用复用同一编号，
+      // 取消会打到已经结束的请求上，页面记录里两轮还会被当成同一次（实测 id 相同）。
+      if (run.config) {
+        const id = index === 0 && run.config.requestId ? run.config.requestId : 'req_' + globalThis.crypto.randomUUID();
+        run.config.requestId = id;
+        try { run.session._reqId = id; } catch {}
+      }
+      let round;
+      try {
+        // 第三个参数是本轮请求配置（requestId / ideSessionId 等）。独立适配器据此取消和绑定会话，
+        // 没有它就只能自己另造一份，插话时取消编号对不上。
+        const events = await model([...history], signal, run.config);
+        if (!alive()) return beforeStop(run);
+        round = await readRound(events, signal);
+      } catch (error) {
+        // 停止可能使请求直接拒绝，也可能让迭代器在终止帧前断开。
+        if (!alive()) return beforeStop(run);
+        throw error;
+      }
+      if (!alive() || !round) return beforeStop(run);
+      const {content,calls} = round;
+      if (!calls.length) {
+        const decision = await beforeStop(run);
+        if (decision.action !== 'continue') {
+          // 末轮模型返回后才到的插话没有下一轮可并入。再开一轮处理它，
+          // 否则这一轮就是最后一次模型调用，消息会被静默丢掉。
+          const late = await take();
+          if (!alive()) return beforeStop(run);
+          if (late.length) {
+            // 这一轮已经给出完整答复，但插话要求接着处理。答复必须当场显示，
+            // 否则用户只看到插话后的第二段，中间那段被静默吞掉。
+            if (content) publish?.(content, session);
+            history.push({role:'assistant',content});
+            inject(late);
+            continue;
+          }
+          return {...decision, text:content};
+        }
+        history.push({role:'assistant',content},{role:'user',content:decision.content});
+        continue;
+      }
+      const batch = calls.map(({id,name,args})=>{
+        if (seen.has(id)) throw new Error('TOOL_CALL_REPLAY');
+        seen.add(id);
+        const call = Object.freeze({...JSON.parse(args),type:name});
+        return {id,call,wire:{id,type:'function',function:{name,arguments:args}}};
+      });
+      history.push({role:'assistant',content,tool_calls:batch.map(item=>item.wire)});
+      for (let first=0; first<batch.length;) {
+        // 仅合并相邻的读取，授权按序进行。写与命令必须等此前的读取全部结束。
+        let end = first + 1;
+        if (batch[first].call.type === 'read_file') {
+          while (batch[end]?.call.type === 'read_file') end++;
+        }
+        const group = batch.slice(first,end);
+        for (const {call} of group) {
+          if (!alive() || blocked || denied(run)) return beforeStop(run);
+          const allowed = await authorize(call,signal);
+          if (!alive()) return beforeStop(run);
+          if (allowed !== true) { run._userDenied=true; return beforeStop(run); }
+        }
+        // 单项异常不能让其他读取与本轮收尾并行。按原始位置回填，不能按完成时间配对。
+        const replies = await Promise.allSettled(group.map(async ({call})=>{
+          if (dispatch) return dispatch(run,call,()=>perform(call,signal));
+          const targets = typeof call.path === 'string' && !/^(?:\/|[A-Za-z]:)|(?:^|[\\/])\.\.(?:[\\/]|$)/.test(call.path) ? [call.path] : [];
+          return execute(run,call,targets,()=>perform(call,signal));
+        }));
+        if (!alive()) return beforeStop(run);
+        for (const [i,reply] of replies.entries()) {
+          if (reply.status === 'rejected') throw reply.reason;
+          const {result,ok} = reply.value;
+          if (blocked==='RESULT_UNKNOWN' || result?.running || result?.cancelled || result?.completed===false || !result) {
+            return finalResult={action:'reconcile',outcome:'incomplete',reason:'RESULT_UNKNOWN'};
+          }
+          history.push({role:'tool',tool_call_id:group[i].id,content:String(result.content ?? result.stdout ?? '')});
+          if (!ok) return finalResult={action:'finish',outcome:'incomplete',reason:result.failure?.code || 'TOOL_FAILED'};
+        }
+        first = end;
+      }
+    }
+    return finalResult={action:'finish',outcome:'incomplete',reason:'ROUND_LIMIT'};
+  }
+  return {drive,execute,preview,acceptance,beforeStop,canCheckStop,bind,cancel,finish,signal:controller.signal};
+}

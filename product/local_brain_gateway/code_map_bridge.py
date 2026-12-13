@@ -34,6 +34,11 @@ def handle_event(event, headers=None):
         return {"ok": False, "status": "invalid-targets", "context": "", "diagnostics": []}
     if "success" in event and not isinstance(event["success"], bool):
         return {"ok": False, "status": "invalid-success", "context": "", "diagnostics": []}
+    if 'turnId' in event:
+        turn = event['turnId']
+        if not isinstance(turn, str) or not 1 <= len(turn) <= 128 or not turn.isascii() or not all(
+                ch.isalnum() or ch in '_-' for ch in turn):
+            return {'ok': False, 'status': 'invalid-turn', 'context': '', 'diagnostics': []}
     for name in ("prompt", "tool", "command"):
         if name in event and not isinstance(event[name], str):
             return {"ok": False, "status": "invalid-event-field", "context": "", "diagnostics": []}
@@ -41,7 +46,7 @@ def handle_event(event, headers=None):
     node = shutil.which("node")
     if not node or not cli.is_file():
         return {"ok": False, "status": "code-map-unavailable", "context": "", "diagnostics": []}
-    payload = {key: event[key] for key in ("root", "sessionId", "event", "prompt", "targets", "tool", "success", "command") if key in event}
+    payload = {key: event[key] for key in ("root", "sessionId", "turnId", "event", "prompt", "targets", "tool", "success", "command") if key in event}
     payload["root"] = str(canonical)
     payload["dataRoot"] = str(context_policy.data_root())
     payload["flags"] = {name: context_policy.flag(name, True, headers) for name in (

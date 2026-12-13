@@ -15,7 +15,16 @@ import argparse
 import os
 from pathlib import Path
 
-IMPORT = "import { runOpenLumindWorkflow as __olRunWorkflow } from './ol_workflow.js';\n"
+IMPORT = "import { runOpenLumindWorkflow as __olRunWorkflow, dispatchAgent as __olDispatchAgent } from './ol_workflow.js';\n"
+# 原生脚本先从 options 组装任务，再与声明式共用 runAgent。两处都曾丢失 scope。
+BRIDGES = (
+    ("'prompt':_0x1f507d,'label':_0x2879d9", "'prompt':_0x1f507d,'scope':_0x2879d9[_0x385fee(0x69ab)].scope,'label':_0x2879d9"),
+    ("=>a3({'config':_0x5cc4dd", "=>a3({'scope':_0x4f4b7b.scope,'timeoutMs':_0x4f4b7b.timeoutMs,'config':_0x5cc4dd"),
+    ("'runAgent':(_0x5cc4dd,_0x4f4b7b)=>{const", "'runAgent':(_0x5cc4dd,_0x4f4b7b)=>{if(_0x4f4b7b.write&&_0x4f4b7b.isolation==='worktree')return Promise.resolve('[BLOCKED] 工作树写范围未确认');const"),
+    ("async function a3({config:_0x39eb0a", "async function a3(spec){return __olDispatchAgent(spec,__olExecuteAgent);}async function __olExecuteAgent({config:_0x39eb0a"),
+    # core zone 在外层作业内回调，不应再申领相同的范围。
+    ("_0x24aed3=>a3(_0x24aed3)", "_0x24aed3=>__olExecuteAgent(_0x24aed3)"),
+)
 ANCHOR = "async function L0t(_0x565f11){"
 PATCHED = "/*openlumind-workflow-v1*/async function L0t(_0x565f11){return __olRunWorkflow(_0x565f11,_0x471591,__olNativeWorkflow);}async function __olNativeWorkflow(_0x565f11){"
 
@@ -30,24 +39,28 @@ def _insert_import(source: str) -> str:
 
 
 def is_patched(source: str) -> bool:
-    return source.count(IMPORT) == 1 and source.count(PATCHED) == 1
+    return source.count(IMPORT) == 1 and source.count(PATCHED) == 1 and all(source.count(new) == 1 for _, new in BRIDGES)
 
 
 def patch(source: str) -> str:
     """幂等应用 workflow 补丁；锚点缺失或重复即抛错拒绝。"""
     if IMPORT in source:
-        if source.count(IMPORT) != 1 or source.count(PATCHED) != 1:
+        if not is_patched(source):
             raise ValueError("workflow patch incomplete or drifted")
         return source
     if source.count(ANCHOR) != 1 or PATCHED in source:
         raise ValueError(f"expected exactly 1 anchor for workflow rule: {ANCHOR}")
+    for old, new in BRIDGES:
+        if source.count(old) != 1:
+            raise ValueError(f'workflow adapter drifted: {old}')
+        source = source.replace(old, new, 1)
     return _insert_import(source.replace(ANCHOR, PATCHED, 1))
 
 
 def verify_patched(source: str) -> None:
     if source.count(IMPORT) != 1:
         raise ValueError("workflow bridge import missing or duplicated")
-    if source.count(PATCHED) != 1:
+    if not is_patched(source):
         raise ValueError("workflow wrapper missing or duplicated")
 
 

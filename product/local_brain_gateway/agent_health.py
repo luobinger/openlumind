@@ -15,7 +15,12 @@ POLLUTION = re.compile(
 
 
 def first_error(text: str) -> str:
-    return next((line.strip()[:600] for line in text.splitlines() if ERROR.search(line)), "")
+    # 成功摘要常有 “0 failed”，它不能覆盖同一行另一项真实失败。
+    for line in text.splitlines():
+        clean = re.sub(r'\b0\s+(?:failed|failures?|errors?)\b|\b(?:failed|errors?)\s*[:=]\s*0\b', '', line, flags=re.I)
+        if ERROR.search(clean):
+            return line.strip()[:600]
+    return ''
 
 
 def inspect_result(command: str, text: str, metadata: dict | None = None) -> list[str]:
@@ -50,6 +55,7 @@ def wall_state(messages: list[dict]) -> dict:
     for message in messages:
         if message.get("role") == "user":
             state.update(sameError=0, spin=0, error="", consults=0, rounds=0)
+            calls.clear()
             last_signature = ""
             error_round = -1
         if message.get("role") == "assistant":
@@ -63,9 +69,13 @@ def wall_state(messages: list[dict]) -> dict:
             state["consults"] += 1
             continue
         text = str(message.get("content") or "")
-        error = first_error(text)
+        error = first_error(text) or (text[:600] or 'tool failed' if message.get('is_error') else '')
         signature = hashlib.sha256(json.dumps([call, text], sort_keys=True).encode()).hexdigest()
-        state["spin"] = state["spin"] + 1 if signature == last_signature else 1
+        if round_id != state.get('lastRound'):
+            state['spin'] = state['spin'] + 1 if call and signature == last_signature else 1
+        elif signature != last_signature:
+            state['spin'] = 1
+        state['lastRound'] = round_id
         if error:
             if error == state["error"]:
                 if error_round != round_id:

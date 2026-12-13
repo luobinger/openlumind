@@ -27,12 +27,29 @@ function relativeTarget(root, value) {
   return path.relative(root, absolute).split(path.sep).join('/');
 }
 
+/** 项目根已取真实路径。只展开 macOS 自带的顶层别名，保留其下每一级供私有目录检查。 */
+function privateDataRoot(requested) {
+  const absolute = path.resolve(requested);
+  if (process.platform !== 'darwin') return absolute;
+  for (const alias of ['/var', '/tmp']) {
+    if (inside(alias, absolute) && fs.realpathSync(alias) === '/private' + alias) {
+      return '/private' + absolute;
+    }
+  }
+  return absolute;
+}
+
+/** 先验证最近的已有祖先，避免在拒绝链接之前就向链接目标创建目录。 */
 function ensurePrivate(directory) {
-  const parent = path.dirname(directory);
-  if (parent !== directory && !exists(parent)) ensurePrivate(parent);
-  if (!exists(directory)) fs.mkdirSync(directory, { mode: 0o700 });
-  if (!fs.lstatSync(directory).isDirectory() || fs.lstatSync(directory).isSymbolicLink()) throw new Error('private directory must not be a symlink');
-  if (fs.realpathSync(directory) !== path.resolve(directory)) throw new Error('private directory ancestor must not be a symlink');
+  if (!exists(directory)) {
+    const parent = path.dirname(directory);
+    if (parent !== directory) ensurePrivate(parent);
+    try { fs.mkdirSync(directory, { mode: 0o700 }); }
+    catch (error) { if (error.code !== 'EEXIST') throw error; }
+  }
+  const stat = fs.lstatSync(directory);
+  if (stat.isSymbolicLink() || !stat.isDirectory()) throw new Error('private directory must not be a symlink');
+  if (fs.realpathSync(directory) !== directory) throw new Error('private directory ancestor must not be a symlink');
 }
 
 function save(filename, contents) {
@@ -144,18 +161,38 @@ function matchesScope(target, scope) {
   return target === normalized || target.startsWith(normalized + '/');
 }
 
+/** 上下文去重属于会话，必改检查只接受本轮写入。丢失轮次时拒绝验收，不能当作没有改动。 */
+function editScope(state, { turnId, event }) {
+  if (turnId === undefined) {
+    // 旧宿主没有轮次号，SessionStart 也可能只是压缩重载。
+    if (event === 'UserPromptSubmit') state.edited = [];
+    return state;
+  }
+  const id = hash(turnId);
+  const turns = state.turns ??= [];
+  let turn = turns.find(item => item.id === id);
+  if (!turn) {
+    if (event !== 'UserPromptSubmit' && event !== 'SessionStart') throw new Error('unknown code-map turn');
+    turn = { id, edited: [] };
+    turns.push(turn);
+    if (turns.length > 16) turns.shift();
+  }
+  return turn;
+}
+
 export async function handleEvent(input) {
   if (!path.isAbsolute(input.root ?? '')) throw new Error('absolute project root required');
   const root = fs.realpathSync(input.root);
   if (!fs.statSync(root).isDirectory()) throw new Error('project root must be a directory');
   const requestedDataRoot = input.dataRoot ?? process.env.OPENLUMIND_DATA_DIR ?? path.join(os.homedir(), '.openlumind');
   if (!path.isAbsolute(requestedDataRoot)) throw new Error('absolute private data root required');
-  const dataRoot = path.resolve(requestedDataRoot);
+  const dataRoot = privateDataRoot(requestedDataRoot);
   if (inside(root, dataRoot)) throw new Error('private data root must be outside project');
   const projectDir = path.join(dataRoot, 'projects', hash(root).slice(0, 24));
   const mapDir = path.join(projectDir, 'code-map');
   const sessionId = input.sessionId;
   if (typeof sessionId !== 'string' || !sessionId || sessionId.length > 512) throw new Error('stable sessionId required');
+  if (input.turnId !== undefined && (typeof input.turnId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(input.turnId))) throw new Error('invalid code-map turn');
   const events = new Set(['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'Stop', 'Check']);
   if (!events.has(input.event)) throw new Error('unknown code-map event');
   const targets = [...new Set((input.targets ?? []).slice(0, 100).map(target => relativeTarget(root, target)))];
@@ -188,10 +225,11 @@ export async function handleEvent(input) {
     const statePath = path.join(projectDir, 'sessions', hash(sessionId) + '.json');
     const state = exists(statePath) ? JSON.parse(read(statePath, 524288)) : { injected: [], edited: [], warned: [] };
     if (input.event === 'SessionStart') state.injected = [];
+    const scope = editScope(state, input);
     if (input.event === 'PostToolUse' && input.success === true) {
-      const edited = [...new Set([...state.edited, ...targets])];
-      if (edited.length > 2000 || JSON.stringify(edited).length > 262144) throw new Error('session edit budget exceeded; start a new session');
-      state.edited = edited;
+      const edited = [...new Set([...scope.edited, ...targets])];
+      if (edited.length > 2000 || Buffer.byteLength(JSON.stringify(edited)) > 262144) throw new Error('turn edit budget exceeded; start a new turn');
+      scope.edited = edited;
     }
     const prompt = String(input.prompt ?? '').slice(0, 32768);
     const selected = maps.filter(map => targets.some(target => (map.fields['范围'] ?? []).some(scope => matchesScope(target, scope)) || map.anchors.some(anchor => target === anchor.path)) || (input.event === 'UserPromptSubmit' && (map.fields['叫法'] ?? []).some(alias => alias && (/[\u3400-\u9fff]/.test(alias) ? prompt.includes(alias) : new RegExp(`(?:^|[^\\w])${alias.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:$|[^\\w])`, 'i').test(prompt)))));
@@ -210,10 +248,18 @@ export async function handleEvent(input) {
       dedup.push(fingerprint);
       if (dedup.length > 512) dedup.shift();
     }
-    const edited = new Set(state.edited);
+    const edited = new Set(scope.edited);
     const missing = input.event === 'Stop' ? [...new Set(maps.flatMap(map => map.required.filter(group => group.some(target => edited.has(target))).flatMap(group => group.filter(target => !edited.has(target)))))].sort() : [];
     if (missing.length) diagnostics.push({ code: 'required_group_missing', severity: 'error', message: '〔必改〕组尚未同步；需补改或明确说明不适用', paths: missing });
-    save(statePath, JSON.stringify(state));
+    // 与 read 的字节上限一致。先淘汰其他轮，保留本轮和旧客户端仍可能需要的记录。
+    let serialized = JSON.stringify(state);
+    while (Buffer.byteLength(serialized) > 524288) {
+      const oldest = state.turns?.findIndex(turn => turn !== scope) ?? -1;
+      if (oldest < 0) throw new Error('session edit budget exceeded; start a new session');
+      state.turns.splice(oldest, 1);
+      serialized = JSON.stringify(state);
+    }
+    save(statePath, serialized);
     const record = { at: new Date().toISOString(), session: hash(sessionId).slice(0, 24), event: input.event, targets, success: input.success === true, injected: chunks.length, missing };
     const previous = exists(activityPath) ? read(activityPath, 1048576).trim().split('\n').slice(-199) : [];
     const records = [...previous, JSON.stringify(record)].filter(Boolean);

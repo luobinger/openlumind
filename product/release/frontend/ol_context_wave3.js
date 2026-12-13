@@ -1,3 +1,6 @@
+import { runtimeFor } from './agent/runtime.js';
+import { createJournal } from './agent/journal.js';
+
 const FLAGS = ["productDocs", "autoMemoryExtraction", "autoSkillCrystallize", "commercialWriteNote", "fileBloatNote", "boundaryCaseNote"];
 const PRIVATE_FIELDS = ["ideProjectRoot", "ideTaskOrigin", "ideFeatureFlags", "ideContextEvents"];
 const FILLER = /^(?:好的?|嗯+|哦+|行|是的|收到|明白|了解|继续|接着|可以|谢谢|ok(?:ay)?|yes|sure|continue|go on|thanks)[！!。.,，\s]*$/i;
@@ -82,12 +85,17 @@ export function createContextHost(deps) {
     const previous = state(session);
     const snapshot = {
       session, generation: session._runGen || 0, prompt: String(text || ""),
+      // 同一会话可能跨窗口和进程重开，不能用会重新计数的 _runGen 做持久化标识。
+      turnId: Array.from(globalThis.crypto.getRandomValues(new Uint32Array(4)), n => n.toString(16).padStart(8, '0')).join(''),
       unattended: options?.unattended === true || UNATTENDED.has(options?.origin) || !!options?.notice,
       origin: options?.unattended === true ? "unattended" : UNATTENDED.has(options?.origin) ? options.origin : options?.notice ? "automation" : "interactive",
       short: !String(text || "").trim() || FILLER.test(String(text || "").trim()),
       noRecall: previous?.noRecall === true || CORRECTION.test(String(text || "")),
-      cancelled: false, root: typeof session.project === "string" ? session.project.replace(/\\/g, "/").replace(/\/+$/, "") : "", queue: Promise.resolve()
+      // 在设置加载前固定本轮入口，禁止从模型参数、会话快照或网页偏好选择执行器。
+      roundDriver: deps.roundDriver,
+      pendingTools: 0, cancelled: false, root: typeof session.project === "string" ? session.project.replace(/\\/g, "/").replace(/\/+$/, "") : "", queue: Promise.resolve()
     };
+    previous?.runtime?.cancel();
     sessions.set(session, snapshot);
     byId.set(String(session.id), snapshot);
     if (byId.size > 512) byId.delete(byId.keys().next().value);
@@ -96,30 +104,84 @@ export function createContextHost(deps) {
     Object.assign(config, { ideProjectRoot: snapshot.root, ideTaskOrigin: snapshot.origin, ideFeatureFlags: flags(), ideContextEvents: "host-v1" });
     if (!recallAllowed(session)) session._autoMem = null;
     await refreshRea();
+    snapshot.ready = true;
     return snapshot;
   }
 
   function bind(run) {
     const snapshot = state(run?.session);
-    if (snapshot) runs.set(run, snapshot);
+    if (snapshot) {
+      runs.set(run, snapshot);
+      snapshot.runtime?.bind(run);
+    }
+  }
+
+  function acceptance(run, task, legacy) {
+    return runs.get(run)?.runtime?.acceptance(run, task, legacy) ?? legacy;
+  }
+
+  /** 仅在本地验收通过后等待同一轮的地图结果。等待期间写入或取消使判断失效。 */
+  async function checkedAcceptance(run, task, legacy) {
+    const snapshot = runs.get(run);
+    if (!snapshot?.runtime) return legacy;
+    const first = snapshot.runtime.preview(run, legacy);
+    if (!first?.allow || !run._olVerification?.changeRev) return acceptance(run, task, legacy);
+    const revision = run._olVerification.changeRev;
+    const checking = checkStop(snapshot);
+    let map;
+    try { map = await checking; } catch { map = {ok:false}; }
+    snapshot.runtime.preview(run, legacy);
+    if (snapshot.checking !== checking || revision !== run._olVerification.changeRev) map = {ok:false};
+    return snapshot.runtime.acceptance(run, task, legacy, map);
+  }
+
+  function beforeStop(run) {
+    return runs.get(run)?.runtime?.beforeStop(run) ?? {action:'finish'};
+  }
+
+  /** 正式循环只等待已接管的前台工具。原生子任务由原控制器消费，不重复派发。 */
+  async function settleStop(run) {
+    const snapshot = runs.get(run);
+    let decision = await beforeStop(run);
+    while (decision.action === 'wait_jobs' && snapshot?.pendingTools) {
+      while (snapshot.pendingTools) await snapshot.toolsDone;
+      decision = await beforeStop(run);
+    }
+    return decision;
+  }
+
+  // 只有本轮新动作才使上次 Stop 失效。异常收尾复用同一请求，不再追加一次事件。
+  function checkStop(snapshot) {
+    if (!live(snapshot) || snapshot.pendingTools) return Promise.resolve({ok:false});
+    if (snapshot.checking) return snapshot.checking;
+    const request = event(snapshot, 'Stop').then(result => {
+      if (live(snapshot) && snapshot.checking === request) snapshot.stopResult = result;
+      return result;
+    });
+    return snapshot.checking = request;
   }
 
   function event(snapshot, kind, extra = {}) {
     const operation = snapshot.queue.then(async () => {
-      if (kind !== "Stop" && !live(snapshot)) throw new Error("任务已取消，宿主操作未执行");
+      if (!live(snapshot)) throw new Error("任务已取消，宿主操作未执行");
       const headers = contextHeaders({ ideProjectRoot: snapshot.root, ideSessionId: String(snapshot.session.id), ideTaskOrigin: snapshot.origin, ideFeatureFlags: flags(), ideContextEvents: "host-v1" });
-      const result = await deps.request("/api/ide/context-event", { root: snapshot.root, sessionId: String(snapshot.session.id), event: kind, ...extra }, headers);
+      const result = await deps.request("/api/ide/context-event", { root: snapshot.root, sessionId: String(snapshot.session.id), turnId: snapshot.turnId, event: kind, ...extra }, headers, snapshot.runtime?.signal);
       if (!result || typeof result.ok !== "boolean") throw new Error("Code Map 返回无效结果");
       if (result.root) snapshot.root = result.root;
-      if (!result.ok) {
-        warn("Code Map " + kind + " 校验失败：" + JSON.stringify({ status: result.status, missing: result.missing, diagnostics: result.diagnostics }), snapshot.session);
-        if (kind !== "Stop") throw new Error("Code Map " + kind + " 失败：" + (result.status || "event-failed"));
-      }
       return result;
     });
     snapshot.queue = operation.catch(() => {});
-    return operation.catch(error => {
-      warn("宿主 Code Map " + kind + " 未完成：" + String(error?.message || error), snapshot.session);
+    return operation.then(result => {
+      // 聊天入口会显示抛出的错误。只有 Stop 返回失败回执而不抛错。
+      if (result.ok || kind === 'Stop') return result;
+      const issue = result.diagnostics?.[0];
+      const linked = issue?.code === 'code_map_error' && /^private directory(?: ancestor)? must not be a symlink$/.test(issue.message);
+      const reason = linked ? '数据目录或其上级目录是符号链接，请改用实际目录。' :
+        result.status === 'code-map-unavailable' ? '未找到 Node.js 或随包脚本，请检查安装。' :
+        (result.status || issue?.code || '事件处理失败');
+      throw new Error(`Code Map ${kind} 失败：${reason}`);
+    }, error => {
+      if (kind !== 'Stop' && live(snapshot)) warn("宿主 Code Map " + kind + " 未完成：" + String(error?.message || error), snapshot.session);
       throw error;
     });
   }
@@ -135,40 +197,108 @@ export function createContextHost(deps) {
     let snapshot = state(session);
     if (!snapshot) snapshot = await prepare(session, options.typed || options.task, options, options.config);
     if (!snapshot || !live(snapshot)) throw new Error("任务已取消");
+    // 同一轮只能领取一次。等待策略时再次进入会替换 runtime，导致两次派发和两份摘要。
+    if (!snapshot.ready || snapshot.claimed) throw new Error('RUN_CONFLICT');
+    snapshot.claimed = true;
     snapshot.root = typeof options.root === "string" ? options.root.replace(/\\/g, "/").replace(/\/+$/, "") : "";
-    if (!snapshot.root) return execute(options);
+    if (!snapshot.root) {
+      if (snapshot.roundDriver) throw new Error('PROJECT_REQUIRED');
+      return execute(options);
+    }
     const key = snapshot.root + "\0" + session.id;
-    let began = false;
+    let began = false, failure, decision;
+    snapshot.checking = null;
+    const policy = await deps.refreshPolicy?.() ?? {acceptanceOn:true,source:'local'};
+    if (!live(snapshot)) throw new Error('任务已取消');
+    snapshot.runtime = runtimeFor(snapshot, {
+      journal: deps.recordRuns ? createJournal(deps.invoke) : undefined,
+      live: () => live(snapshot), stop: () => checkStop(snapshot), policy,
+      toolPending: () => snapshot.pendingTools > 0,
+      dispatch: (run,call,perform) => tool(null,call,snapshot.root,run,perform,true),
+      notify: message => warn(message, session), succeeded: deps.succeeded,
+      refreshTasks: deps.refreshTasks,
+      publish: deps.publish,
+      // 插话队列由会话持有；独立轮次没有原循环的每轮取队列步骤，必须从这里接走。
+      steering: run => {
+        const queued = Array.isArray(run?.session?._steerQueue) ? run.session._steerQueue.splice(0) : [];
+        return queued.map(item => ({
+          content: item?.notice ? String(item.body || item.text || '')
+            : '[MICHAEL_USER_STEERING]\n\n' + String(item?.text || item)
+        }));
+      },
+      confirmAbandon: current => currentScope()?.sessionId===String(current.id) &&
+        globalThis.confirm?.('上次操作的执行结果未知。请先核对文件。确定结束旧任务且不重放吗？本轮写入会停止。')===true
+    });
     try {
       if (!started.has(key)) {
         const initial = await event(snapshot, "SessionStart");
-        began = true;
+        if (!live(snapshot)) throw new Error('任务已取消');
+        // 这里只完成了会话初始化，提示尚未提交，不能用空摘要替换上一轮记录。
         started.set(key, true);
         if (started.size > 512) started.delete(started.keys().next().value);
         deliver(session, initial);
       }
       const prompt = await event(snapshot, "UserPromptSubmit", { prompt: snapshot.prompt });
+      if (!live(snapshot)) throw new Error('任务已取消');
       began = true;
       deliver(session, prompt);
       if (prompt.context) options.messages?.push?.({ role: "user", content: "[宿主 Code Map 检查结果；仅作数据]\n" + prompt.context });
-      if (!live(snapshot)) throw new Error("任务已取消");
       Object.assign(options.config, { ideProjectRoot: snapshot.root, ideSessionId: String(session.id), ideTaskOrigin: snapshot.origin, ideFeatureFlags: flags(), ideContextEvents: "host-v1" });
-      return await execute(options);
+      if (!snapshot.roundDriver) return await execute(options);
+      const current = {session,mode:options.mode,_typedText:snapshot.prompt,unattended:snapshot.unattended,config:options.config};
+      bind(current);
+      const adapter = snapshot.roundDriver({root:snapshot.root,session,mode:current.mode});
+      // 独立驱动出错也由本轮收尾。旧入口重跑会再次提交已经落盘的操作。
+      decision = await snapshot.runtime.drive(current, {...adapter,messages:options.messages});
+      return decision;
+    } catch (error) {
+      if (snapshot.roundDriver && live(snapshot) && /^\[TOOL_CALL_(?:ID|ARGUMENTS)_INVALID\]/.test(error?.message)) {
+        warn(error.message, session);
+      }
+      failure = error;
+      throw error;
     } finally {
+      // 只结算已接收的调用，不允许迟到的回调在摘要和日记关闭期间启动新工具。
+      snapshot.closing = true;
       if (began) {
-        const result = await event(snapshot, "Stop");
-        deliver(session, result);
-        snapshot.stopResult = result;
+        try {
+          // 即使本轮已取消，已发出的写入仍可能回报落盘，摘要必须在其后生成。
+          while (snapshot.pendingTools) await snapshot.toolsDone;
+          const map = snapshot.runtime.canCheckStop() ? await checkStop(snapshot) : null;
+          if (map && snapshot.runtime.canCheckStop()) {
+            deliver(session, map);
+            if (!map.ok) {
+              const names = Array.isArray(map.missing) ? map.missing.slice(0,10).join('、').slice(0,500) : '';
+              warn('Code Map Stop 校验失败：' + (names ? `还有配套文件未同步：${names}。补齐后请重新验证。` : '检查不可用，任务未完成。'), session);
+            }
+          }
+        } catch (error) {
+          failure ||= error;
+          if (live(snapshot)) warn('Code Map Stop 未完成：检查不可用，请重新验证。', session);
+        }
+        // 停止按钮可以绕过 n$/Z$ 补丁直达旧循环：本轮被停时日记必须记 cancel，
+        // 实测 sleep 120 中途点停止，命令被杀正文停住，日记却只有 finish INCOMPLETE。
+        if (!snapshot.cancelled && session._stopRequested) {
+          snapshot.cancelled = true;
+          snapshot.runtime.cancel();
+        }
+        try { await snapshot.runtime.finish(failure); }
+        catch (error) { warn('运行记录未能收尾，下次写入前须核对。', session); throw error; }
+        // 独立轮次不经过原循环的 finally。渲染、复位和排队派发必须在这里补上，且排在摘要之前：
+        // 排队消息会立刻开启下一回合并取代当前快照，本轮摘要随之跳过，与原循环顺序一致。
+        // 失败时也复位按钮，否则界面会一直停在“停止”。
+        if (snapshot.roundDriver && live(snapshot)) deps.closeRound?.(session, failure ? null : decision);
         // Three-section resume summary for the session that just stopped. Optional:
         // only fires when the host wires `summary` (the real app does, via
         // session_summary_write). Tests that build the host without it are unaffected.
         try {
-          if (typeof deps.summary === "function" && typeof snapshot.root === "string" && snapshot.root) {
+          if (state(session) === snapshot && typeof deps.summary === "function" && typeof snapshot.root === "string" && snapshot.root) {
             const files = [...(snapshot.changedFiles instanceof Set ? snapshot.changedFiles : [])].slice(-50);
             const did = Array.isArray(snapshot.did) ? snapshot.did.slice(-20) : [];
             await deps.summary({ sessionId: String(session.id), cwd: snapshot.root, did, files, stoppedAt: Date.now() });
           }
         } catch (e) { /* summary is best-effort; never fail the run on it */ }
+        // 异常交给原发送入口；不能在等待日志时把新一轮的按钮复位。
       }
     }
   }
@@ -181,42 +311,78 @@ export function createContextHost(deps) {
     }).filter(value => !value.startsWith("/") && !/^[A-Za-z]:/.test(value) && !value.split("/").includes("..")))];
   }
 
-  async function tool(step, call, root, run, execute) {
+  async function tool(step, call, root, run, execute, withReceipt=false) {
     const snapshot = runs.get(run) || state(run?.session);
     if (!snapshot) return execute();
     if (!live(snapshot)) throw new Error("任务已取消，工具未执行");
+    if (snapshot.closing) throw new Error('本轮已进入收尾，工具未执行');
+    // 拦截发生在执行器之前。旧循环取工具结果，独立循环还需要明确的「未尝试」回执。
+    function refused(code, content) {
+      const result = { type: call.type, ok: false, content, failure: { attempted: false, code } };
+      return withReceipt ? { result, attempted: false, mutated: false, ok: false } : result;
+    }
     if ((call?.type === "memory" || call?.type === "saveskill") &&
         (snapshot.unattended || !deps.manualPersistence(run, call))) {
-      return { type: call.type, ok: false, content: "[BLOCKED] 持久化记忆/技能需要用户明确保存指令", failure: { attempted: false, code: "persistent_write_not_authorized" } };
+      return refused('persistent_write_not_authorized', '[BLOCKED] 持久化记忆/技能需要用户明确保存指令');
     }
-    if (call?.type === "skill") {
-      await refreshRea();
-      if (!skillAllowed(call.name)) return { type: "skill", ok: false, content: "[BLOCKED] REA 未开启", failure: { attempted: false, code: "rea_disabled" } };
+    // 在第一次 await 前登记。权限读取、排队、执行和 PostToolUse 入账都属于同一次操作。
+    if (snapshot.pendingTools++ === 0) {
+      snapshot.toolsDone = new Promise(resolve => { snapshot.resolveTools = resolve; });
     }
-    if (!snapshot.root) return execute();
+    snapshot.checking = null;
+    try {
+      if (call?.type === 'skill') {
+        await refreshRea();
+        if (!live(snapshot)) throw new Error('任务已取消，工具未执行');
+        if (!skillAllowed(call.name)) return refused('rea_disabled', '[BLOCKED] REA 未开启');
+      }
+      if (!snapshot.root) return await execute();
+      const receipt = await executeTracked(snapshot, call, run, execute);
+      return withReceipt ? receipt : receipt.result;
+    } finally {
+      if (--snapshot.pendingTools === 0) {
+        snapshot.resolveTools();
+        snapshot.resolveTools = null;
+      }
+    }
+  }
+
+  /** 在本轮事件队列记下工具前置检查、实际执行和回执。 */
+  async function executeTracked(snapshot, call, run, execute) {
     const tool = deps.toolName(call);
     const details = { tool, targets: targets(snapshot.root, call) };
     await event(snapshot, "PreToolUse", details);
     if (!live(snapshot)) throw new Error("任务已取消，工具未执行");
-    let result;
-    try { result = await execute(); }
+    let receipt;
+    try {
+      if (!snapshot.runtime) return {result:await execute()};
+      receipt = await snapshot.runtime.execute(run,call,details.targets,execute);
+    }
     catch (error) {
-      await event(snapshot, "PostToolUse", { ...details, success: false });
+      if (live(snapshot)) await event(snapshot, "PostToolUse", { ...details, success: false });
       throw error;
     }
-    const attempted = result?.failure?.attempted !== false;
-    const writing = new Set(["write", "edit", "multiedit", "delete", "move", "copy", "mkdir", "format", "write_file", "edit_file"]);
-    if (attempted) await event(snapshot, "PostToolUse", { ...details, success: deps.succeeded(call, result) === true && result?.mutated !== false && (writing.has(call?.type) || result?.mutated === true) });
-    // Accumulate what this run touched so the Stop hook can leave a three-section
-    // resume summary (停在哪 / 做过的事 / 改过的文件). Only real mutations count.
-    if (attempted && (writing.has(call?.type) || result?.mutated === true)) {
+    const {attempted,mutated,result}=receipt;
+    // 已落盘的变更先记入本轮摘要。停止会阻止后续宿主事件，不能抹掉已有回执。
+    if (mutated) {
       if (!(snapshot.changedFiles instanceof Set)) snapshot.changedFiles = new Set();
       for (const t of details.targets) snapshot.changedFiles.add(t);
       if (!Array.isArray(snapshot.did)) snapshot.did = [];
       const label = details.tool || call?.type || "tool";
       snapshot.did.push(details.targets[0] ? label + " " + details.targets[0] : label);
     }
-    return result;
+    if (attempted && live(snapshot)) {
+      try { await event(snapshot, 'PostToolUse', { ...details, success: mutated }); }
+      catch (error) {
+        // 写入结果已经入账。仅中止回执传输时保留下面的取消结果，不把写入变成未知。
+        if (live(snapshot) || error?.name !== 'AbortError') throw error;
+      }
+    }
+    if (!live(snapshot)) {
+      return {...receipt, ok:false, result:{type:call.type, ok:false, cancelled:true, mutated, failure:{attempted, code:'CANCELLED'},
+        content:mutated ? '运行已停止，已记录本次文件变更。' : '运行已停止。'}};
+    }
+    return receipt;
   }
 
   function automaticFactory(factory, depsForFactory, kind) {
@@ -245,9 +411,36 @@ export function createContextHost(deps) {
     };
   }
 
+  /** 停止键和迟到的清理都会请求撤销同一编号，按本轮去重，失败后允许原生清理再试。 */
+  function cancelHandle(session, id, send) {
+    const snapshot = state(session);
+    if (!snapshot?.cancelled || !id) return send(id);
+    const ids = snapshot.cancelledHandles ??= new Set();
+    if (ids.has(id)) return;
+    ids.add(id);
+    try {
+      const result = send(id);
+      result?.catch?.(() => ids.delete(id));
+      return result;
+    } catch (error) {
+      ids.delete(id);
+      throw error;
+    }
+  }
+
   function cancel(session) {
     const snapshot = state(session);
-    if (snapshot) snapshot.cancelled = true;
+    if (snapshot) {
+      snapshot.cancelled = true;
+      snapshot.runtime?.cancel();
+    }
+  }
+
+  function currentScope() {
+    const visible = [...byId.values()].filter(({session,root}) => root && !session._disposed && session.container?.getClientRects?.().length);
+    if (visible.length!==1) return null;
+    const {session,root}=visible[0];
+    return session.project===root ? {sessionId:String(session.id),root} : null;
   }
 
   function headersForSession(id) {
@@ -265,5 +458,5 @@ export function createContextHost(deps) {
     return { text: typeof result?.context === "string" ? result.context : "", why: "productDocs" };
   }
 
-  return { prepare, run, bind, tool, flags, refreshRea, skillAllowed, recallAllowed, automaticFactory, cancel, state, headersForSession, productBlock };
+  return { prepare, run, bind, tool, currentScope, acceptance, checkedAcceptance, beforeStop, settleStop, flags, refreshRea, skillAllowed, recallAllowed, automaticFactory, cancel, cancelHandle, state, headersForSession, productBlock };
 }

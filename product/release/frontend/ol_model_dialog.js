@@ -85,7 +85,7 @@ export const modelDialogMarkup = `<div class="cm-card is-form" role="dialog" ari
             <label><input class="cm-provider-fallback" type="checkbox" checked>允许供应商回退</label>
             <label><input class="cm-provider-deny" type="checkbox" checked>禁止数据收集</label>
             <label>优先供应商（逗号分隔）<input class="cm-provider-order" type="text"></label>
-            <label><input class="cm-advisor" type="checkbox">用作独立规划顾问</label>
+            <label><input class="cm-advisor" type="checkbox">用作独立规划顾问（可能产生额外用量）</label>
             <label>sub2api 分组倍率<input class="cm-group-ratio" type="number" min="0.01" max="100" step="0.01" placeholder="自动"></label>
           </fieldset>
           <h4 class="cm-sec__t" id="cmSecVia">发送方式</h4>
@@ -198,30 +198,122 @@ export async function saveModelsAndRefresh(models, save, refresh) {
   return result;
 }
 
+/** 只比较已退出的同一检查。缺数字、截断或混有多个不一致摘要时保留现场。 */
+function healingSample(call, result, root) {
+  const command = String(call.command).trim();
+  if (!['cmd','bash','pwsh','run_cmd'].includes(call.type) || /[;&|`<>\n$]/.test(command) ||
+      !/^(?:(?:npm|pnpm|yarn) (?:run )?(?:test|build)|(?:python3? -m )?pytest|node --test|cargo (?:test|build)|tsc|jest|vitest)(?:\s|$)/.test(command)) return null;
+  const code = result.exitCode ?? result.code;
+  if (!Number.isInteger(code) || code < 0 || code >= 126 || result.running || result.truncated || result.timedOut ||
+      result.cancelled || result.completed === false || result.reportComplete === false || result.failure?.attempted === false) return null;
+  const report = result.testReport;
+  let count, discoveredCount = report?.discovered;
+  if (report) {
+    const {failed, passed, discovered, skipped=0, reportComplete} = report;
+    if (reportComplete !== true || ![failed, passed, discovered, skipped].every(n=>Number.isSafeInteger(n) && n >= 0) ||
+        discovered !== passed + failed + skipped || !discovered || skipped || report.cancelled || report.todo) return null;
+    count = failed;
+  } else {
+    const text = String(result.combined || result.content || result.stdout || '') + '\n' + String(result.stderr || '');
+    // Node 在正常报告中也打印 cancelled 0。只允许完整、单一、无缺测的汇总参与恢复。
+    if (/truncated|timed out|cancelled(?![ \t]+0[ \t]*\r?$)|截断|\b[1-9]\d* skipped\b/im.test(text)) return null;
+    const stats = [...text.matchAll(/^[ \t]*[#ℹ][ \t]+(tests|pass|fail|cancelled|skipped|todo)[ \t]+(\d+)[ \t]*\r?$/gm)];
+    if (stats.length || /^node --test(?:\s|$)/.test(command)) {
+      const totals = Object.fromEntries(stats.map(([, key, value]) => [key, Number(value)]));
+      if (stats.length !== 6 || Object.keys(totals).length !== 6 || !Number.isSafeInteger(totals.tests) ||
+          !totals.tests || totals.pass + totals.fail !== totals.tests || totals.cancelled || totals.skipped || totals.todo) return null;
+      discoveredCount = totals.tests;
+    }
+    const counts = [...text.matchAll(/(?:^|\n)\s*(?:[#ℹ]?\s*fail\s+(\d+)|(\d+)\s+(?:failed|errors?)(?:,\s*\d+ passed)?)\s*(?=\n|$)/gi)];
+    if (counts.length !== 1) return null;
+    count = Number(counts[0][1] ?? counts[0][2]);
+  }
+  if (!Number.isSafeInteger(count) || (count === 0) !== (code === 0)) return null;
+  const fields = entry => [entry?.cwd, entry?.root, entry?.worktree, entry?.worktreeId, entry?.target, entry?.scope, entry?.checkScope, entry?.goalRev];
+  return {key: JSON.stringify([root, command, fields(call), fields(result), fields(report), discoveredCount]), count};
+}
+
+// 沿用原来每个文本版本的字符上限，避免替换期间先展开超限内容再丢弃。
+const SNAPSHOT_LIMIT = 1024 * 1024;
+const snapshotText = value => typeof value === 'string' && value.length <= SNAPSHOT_LIMIT && !value.includes('\0');
+
+/** 仅接受可逐字推导的编辑。首次回读可能已经包含用户保存，不能直接把它当成本轮写入。 */
+function expectedSnapshot(call, before) {
+  if (!snapshotText(before)) return null;
+  if (call.type === 'write') return snapshotText(call.content) ? call.content : null;
+  const edits = call.type === 'edit' ? [call] : call.edits;
+  if (!Array.isArray(edits) || !edits.length) return null;
+  let text = before;
+  for (const edit of edits) {
+    const from = edit?.oldString ?? edit?.old_string;
+    const to = edit?.newString ?? edit?.new_string;
+    const all = (edit?.replaceAll ?? edit?.replace_all) === true;
+    if (!from || !snapshotText(from) || !snapshotText(to)) return null;
+    const first = text.indexOf(from);
+    if (first < 0 || (!all && text.indexOf(from, first + 1) >= 0)) return null;
+    if (all && to.length > from.length) {
+      // 在创建扩展字符串之前检查上限，避免短匹配重复展开占满内存。
+      let size = text.length;
+      for (let i = first; i >= 0; i = text.indexOf(from, i + from.length)) {
+        size += to.length - from.length;
+        if (size > SNAPSHOT_LIMIT) return null;
+      }
+    }
+    if (all) text = text.replaceAll(from, () => to);
+    else text = text.slice(0, first) + to + text.slice(first + from.length);
+    if (text.length > SNAPSHOT_LIMIT) return null;
+  }
+  return text;
+}
+
+/** 显式咨询限主任务，模式不明时不发请求。 */
+function canConsult(run) {
+  return !!run && !run._isWorker && ['agent', 'ui', 'plan'].includes(run.mode) && run._olPolicy?.advisor !== false;
+}
+
+/** 对齐本轮模型清单和工具表；空清单仍表示禁用全部工具。 */
+export function includeAdvisor(run, tools) {
+  if (!canConsult(run) || !Array.isArray(tools) || !tools.length) return;
+  const schema = tools.find(t => t?.function?.name === 'advisor');
+  const entry = schema || {type:'function', function:{name:'advisor', description:'向已配置的独立顾问咨询当前任务，只返回建议，不执行操作。',
+    parameters:{type:'object', properties:{}, additionalProperties:false}}};
+  if (!schema) tools.push(entry);
+  run._toolRegistry?.set('advisor', entry);
+}
+
+/** 仅对同一运行的可比检查尝试一次恢复，冲突或取消时保留现场。 */
 export async function runWithHealing(call, root, run, execute, io) {
   if (call.type === 'advisor') {
-    if (!run || run._isWorker || !['agent', 'ui'].includes(run.mode || 'agent')) return { content: '[DENIED] 当前模式不可调用顾问' };
+    if (!canConsult(run)) return { content: '[DENIED] 当前模式不可调用顾问' };
     const runtime = globalThis.__OPENLUMIND_RUNTIME__;
     if (!runtime) return { content: '[advisor-unavailable] 本机网关未配置' };
+    const config = run._panelConfig || run.config || {};
+    const rev = run._goalRev ?? run.goalRev ?? config.ideGoalRev;
     const response = await fetch(new URL('/api/agent/advisor', runtime.baseUrl), {
-      method: 'POST', redirect: 'error',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${runtime.token}`, 'x-openlumind-token': runtime.token },
-      body: JSON.stringify({ model: run.config?.model || '', messages: run.messages || [{ role: 'user', content: String(run.task || run.goal || '') }] }),
+      method: 'POST', redirect: 'error', signal: run._olSignal,
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${runtime.token}`, 'x-openlumind-token': runtime.token,
+        'x-ide-run-id': String(config.ideRunId || run._runId || ''), 'x-ide-session-id': String(run.session?.id || config.ideSessionId || ''),
+        'x-ide-mode': run.mode || 'agent', ...(rev != null ? { 'x-ide-goal-rev': String(rev) } : {}) },
+      body: JSON.stringify({ model: config.model || '', messages: run.messages || [{ role: 'user', content: String(run.task || run.goal || '') }] }),
     });
     if (!response.ok) return { content: `[advisor-unavailable] HTTP ${response.status}` };
     return { type: 'advisor', content: String((await response.json()).advice || '[advisor] 本任务顾问次数已达上限或证据未变化') };
   }
   if (!run || run._isWorker || !['agent', 'ui'].includes(run.mode || 'agent')) return execute();
-  const state = run._olHealth ||= { files: new Map(), checks: new Map(), busy: false };
+  const identity = JSON.stringify([root, run.root, run.session?.project, run.worktree, run._goalRev, run.goalRev, run.goal, run.target, run._scope]);
+  if (run._olHealth?.identity !== identity) run._olHealth = { identity, files: new Map(), revision: 0 };
+  const state = run._olHealth;
+  const revision = state.revision;
   const normalizedRoot = String(root || '').replace(/\\/g, '/').replace(/\/+$/, '');
   const requestedPath = String(call.path || '').replace(/\\/g, '/');
   const path = /^(?:\/|[A-Za-z]:\/)/.test(requestedPath) ? requestedPath : normalizedRoot + '/' + requestedPath;
   const owned = !!normalizedRoot && !!requestedPath && path.startsWith(normalizedRoot + '/') && !path.split('/').includes('..');
   const mutating = ['write', 'edit', 'multiedit'].includes(call.type);
   let before = null;
-  if (mutating && owned && state.files.size < 100) {
+  if (mutating && owned && !state.disabled && (state.files.has(path) || state.files.size < 100)) {
     try { before = await io.read(path); } catch {}
   }
+  const expected = mutating ? expectedSnapshot(call, before) : null;
   const result = await execute();
   const output = String(result?.content || '');
   const notices = [];
@@ -239,51 +331,68 @@ export async function runWithHealing(call, root, run, execute, io) {
     run._olDevServerState = 'restarted'; notices.push('[devserver-restarted] 旧页面验收证据已失效。');
   }
   if (notices.length && result && typeof result === 'object') {
+    state.metric = null;
     result.content = output + '\n' + notices.join('\n');
     if (notices.some(note => note.startsWith('[false-success]'))) {
       result.ok = false; result.failure = { code: 'false_success', attempted: true }; return result;
     }
   }
-  if (mutating && owned && state.files.size < 100 && !result?.failure && result?.mutated !== false) {
+  if (!result || state.disabled || run._olHealth !== state) return result;
+  if (mutating) {
+    if (result.mutated === false || result.failure?.attempted === false) return result;
     let after;
-    try { after = await io.read(path); } catch { return result; }
-    if (typeof after !== 'string' || after.length > 1024 * 1024 || (typeof before === 'string' && before.length > 1024 * 1024)) return result;
+    if (owned && before != null) try { after = await io.read(path); } catch {}
     const tracked = state.files.get(path);
-    if (tracked && tracked.current !== before) {
-      state.files.delete(path);
-    } else {
-      state.files.set(path, { initial: tracked ? tracked.initial : before, current: after });
+    // 漏掉一个文件就不能把其余文件拼成“最佳版本”。新建文件也不能当空文本回写。
+    if (expected === null || after !== expected || result.failure || result.ok === false || revision !== state.revision ||
+        (tracked && tracked.current !== before)) {
+      state.disabled = true;
+      result.content = output + '\n[rollback-conflict] 文件归属或快照覆盖不足，已停止自动恢复：' + requestedPath;
+    } else if (before !== after) {
+      state.files.set(path, { initial: tracked?.initial ?? before, current: after });
+      state.revision++;
     }
+    return result;
   }
-  const command = String(call.command || '');
-  if (!/\b(test|pytest|build|tsc|compile)\b/.test(command) || state.busy) return result;
-  const text = String(result?.content || '');
-  const counts = [...text.matchAll(/\b(\d+)\s+(?:failed|errors?)\b/gi)].map(match => Number(match[1]));
-  const count = counts.length ? Math.max(...counts) : result?.exitCode === 0 ? 0 : null;
-  if (count === null) return result;
-  const key = command + '\n' + String(call.cwd || root);
-  const metric = state.checks.get(key) || { best: new Map(), errors: null, min: Infinity, rises: 0 };
-  state.checks.set(key, metric);
+  if (result.mutated || ['delete','move','copy','mkdir','format','git'].includes(call.type)) {
+    state.disabled = true;
+    return result;
+  }
+  if (!call.command) return result;
+  const sample = healingSample(call, result, root);
+  if (!sample || state.revision !== revision) { state.metric = null; return result; }
+  const {key, count} = sample;
+  if (state.metric?.key !== key) state.metric = { key, min: Infinity, rises: 0 };
+  const metric = state.metric;
   if (count < metric.min) {
-    metric.min = count; metric.best = new Map([...state.files].map(([name, file]) => [name, file.current]));
+    metric.min = count;
+    metric.best = new Map([...state.files].map(([name, file]) => [name, file.current]));
   }
-  metric.rises = metric.errors !== null && count > metric.errors ? metric.rises + 1 : 0;
+  metric.rises = count > metric.errors && revision !== metric.revision ? metric.rises + 1 : 0;
   metric.errors = count;
+  metric.revision = revision;
   if (metric.rises < 2) return result;
-  state.busy = true;
+  state.disabled = true; // 每个目标只自动尝试一次。重验仍须通过主控的审批和证据检查。
   const restored = [], conflicts = [];
-  try {
-    for (const [name, file] of state.files) {
-      const target = metric.best.has(name) ? metric.best.get(name) : file.initial;
-      if (target === null) { conflicts.push(name); continue; }
-      if (file.current === target) continue;
-      try { await io.write(name, file.current, target); file.current = target; restored.push(name); }
-      catch { conflicts.push(name); state.files.delete(name); }
-    }
-    metric.rises = 0; metric.errors = metric.min;
-    result.content = text + '\n[auto-rollback] 已恢复本任务最少报错快照：' + restored.join(', ') +
-      (conflicts.length ? '\n[rollback-conflict] 已保留并发修改：' + conflicts.join(', ') : '') + '\n重新运行原验证命令。';
-  } finally { state.busy = false; }
+  const active = () => run._olHealth === state && !run._olSignal?.aborted && !run.signal?.aborted;
+  for (const [name, file] of state.files) {
+    try { if (!active() || await io.read(name) !== file.current) conflicts.push(name); }
+    catch { conflicts.push(name); }
+  }
+  if (!conflicts.length) for (const [name, file] of state.files) {
+    const target = metric.best.get(name) ?? file.initial;
+    if (file.current === target) continue;
+    try {
+      // 全量预检后仍有并发窗口，CAS 失败必须立即停写后续文件。
+      if (!active() || await io.write(name, file.current, target) === false) throw new Error('conflict');
+      restored.push(name);
+    } catch { conflicts.push(name); break; }
+  }
+  const untouched = [...state.files.keys()].filter(name => !restored.includes(name));
+  result.rollback = { restored, conflicts, untouched };
+  if (restored.length) Object.assign(result, { mutated:true, rolledBack:true, recheckRequired:true, ok:false });
+  result.content = output + (restored.length ? '\n[auto-rollback] 已恢复：' + restored.join(', ') + '\n重新运行原验证命令。' : '') +
+    (conflicts.length ? '\n[rollback-conflict] 冲突：' + conflicts.join(', ') + '；未写入：' + untouched.join(', ') : '');
   return result;
 }
 

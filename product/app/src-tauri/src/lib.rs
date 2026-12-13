@@ -20,6 +20,7 @@ mod cleanup;
 mod capture;
 mod confidential;
 mod content_length_frame;
+mod agent_runtime;
 mod conversation_store;
 mod core_zone;
 mod data_permissions;
@@ -554,6 +555,7 @@ pub fn run() {
             files::list_project_files,
             files::replace_in_file,
             files::replace_in_project,
+            agent_runtime::agent_journal,
             conversation_store::conversation_snapshot_save,
             conversation_store::conversation_snapshot_load,
             conversation_store::conversation_window_snapshot_save,

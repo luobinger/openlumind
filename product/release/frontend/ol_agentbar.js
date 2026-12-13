@@ -10,14 +10,15 @@
  */
 (function () {
   var MODE_KEY = 'ol_agent_mode';
-  var JOB_KEY = 'ol_agent_job';
+  var lastReport = '';
   var invoke = null;
-  try { invoke = window.__TAURI_INVOKE__ || (window.__TAURI__ && window.__TAURI__.invoke); } catch (e) {}
+  try { invoke = window.__TAURI_INTERNALS__?.invoke || window.__TAURI_INVOKE__ || window.__TAURI__?.invoke; } catch (e) {}
   // Compatibility shim: commands absent from the 0.14.7 Rust base get safe local
   // stubs instead of throwing "command not found".
   if (invoke) {
+    var originalInvoke = invoke;
     var wrapped2 = function (cmd, args) {
-      var p = invoke(cmd, args);
+      var p = originalInvoke(cmd, args);
       if (p && p.catch) return p.catch(function (err) {
         var m = String(err && err.message || err || '');
         if (/^Command\s+.+\s+not found$|unknown command|no command/i.test(m)) return stubFor(cmd);
@@ -66,21 +67,47 @@
     try { return localStorage.getItem(MODE_KEY) || 'agent'; } catch (e) { return 'agent'; }
   }
 
-  // The job is configured outside the UI (seed file / script), not through a
-  // floating button. Installing it here keeps ol8_agent_set_job reachable.
-  var jobInstalled = '';
-  function syncJob() {
-    if (!invoke) return;
-    var job = '';
-    try { job = localStorage.getItem(JOB_KEY) || ''; } catch (e) {}
-    if (job && job !== jobInstalled) {
-      jobInstalled = job;
-      try { invoke('ol8_agent_set_job', { job: job, questions: [], plan: null }).catch(function () {}); } catch (e) {}
-    }
+  // 旧的 localStorage 种子没有明确的后台授权，不自动安装。
+  function mountSchedule() {
+    var menu = document.querySelector('.settings-dropdown');
+    if (!menu || document.getElementById('olBackgroundReport')) return;
+    var button = document.createElement('button');
+    button.id = 'olBackgroundReport';
+    button.type = 'button';
+    button.className = 'settings-dropdown__item';
+    button.textContent = '后台报告…';
+    button.addEventListener('click', async function (event) {
+      event.stopPropagation();
+      if (!event.isTrusted || button.disabled) return;
+      button.disabled = true;
+      try {
+        var status = await invoke('ol8_agent_status');
+        if (!status || !status.state) throw new Error('STORE_UNAVAILABLE');
+        if (status.state !== 'paused' && status.state !== 'waiting_user') {
+          var due = status.wake_at ? new Date(status.wake_at * 1000).toLocaleString() : '执行中';
+          if (window.confirm('后台报告已启用。下一次唤醒：' + due + '\n' + lastReport + '\n暂停后续报告？已发出的请求可能仍会计费。')) {
+            await invoke('ol8_agent_set_state', {state:'paused'});
+            lastReport = '';
+          }
+          return;
+        }
+        var scope = window.__OL_CURRENT_SCOPE__?.();
+        if (!scope?.root || !scope.sessionId) return window.alert('请先在项目中发起一次会话。');
+        var job = window.prompt((status.reason ? '已暂停（' + status.reason + '）。\n' : '') + '输入后台报告要求。模型只接收这段文字，不能读取项目或执行工具。');
+        if (!job?.trim() || !window.confirm('允许应用空闲时定期调用模型并产生费用？首次将在 1 分钟后执行，重开应用后仍生效。')) return;
+        var current = window.__OL_CURRENT_SCOPE__?.();
+        if (current?.sessionId !== scope.sessionId || current?.root !== scope.root) return window.alert('会话已变化，请重新确认。');
+        var result = await invoke('ol8_agent_set_job', {job:job.trim(),enabled:true,sessionId:scope.sessionId,root:scope.root});
+        if (!result?.ok) throw new Error('STORE_UNAVAILABLE');
+        lastReport = '';
+      } catch (err) { window.alert('后台报告设置失败：' + String(err)); }
+      finally { button.disabled = false; }
+    });
+    menu.appendChild(button);
   }
 
   function userBusy() {
-    if (document.hidden) return true;
+    if (document.hidden || (document.hasFocus && !document.hasFocus())) return true;
     var a = document.activeElement;
     if (!a) return false;
     var tag = (a.tagName || '').toLowerCase();
@@ -101,12 +128,14 @@
     if (!document.body) return;
     forceLoginUI();
     if (mode() !== 'agent' || !invoke) return;
-    syncJob();
+    mountSchedule();
     var busy = userBusy();
     try {
       invoke('ol8_agent_tick', { userBusy: busy }).then(function (v) {
         if (v && v.woke) {
-          invoke('ol8_agent_run_turn').catch(function () {});
+          invoke('ol8_agent_run_turn', {ticket:v.ticket}).then(function (result) {
+            lastReport = result?.ok ? String(result.answer || '') : '上次报告请求失败。';
+          }).catch(function () { lastReport = '报告状态待核对。'; });
         }
       }).catch(function () {});
     } catch (e) {}

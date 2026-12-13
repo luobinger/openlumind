@@ -166,7 +166,7 @@ pub struct ConversationSearchResult {
     pub missing: usize,
 }
 
-fn now_millis() -> i64 {
+pub(crate) fn now_millis() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
@@ -333,7 +333,7 @@ fn transcript(session: &Value) -> Vec<Value> {
         .unwrap_or_default()
 }
 
-async fn open_pool_in_dir(dir: &std::path::Path) -> Result<SqlitePool, String> {
+pub(crate) async fn open_pool_in_dir(dir: &std::path::Path) -> Result<SqlitePool, String> {
     std::fs::create_dir_all(dir)
         .map_err(|error| format!("cannot create conversation storage directory: {error}"))?;
     let database = dir.join("conversations.sqlite3");
@@ -351,6 +351,10 @@ async fn open_pool_in_dir(dir: &std::path::Path) -> Result<SqlitePool, String> {
         .map_err(|error| format!("conversation database open failed: {error}"))?;
 
     setup_schema(&pool).await?;
+    // 日记升级失败仍允许打开聊天记录。日记命令会单独检查版本和摘要。
+    if let Err(code) = crate::agent_runtime::migrate(&pool).await {
+        eprintln!("agent journal migration failed: {code}");
+    }
     // WAL 模式会在连接时新建 -wal/-shm；umask 022 下它们是 0644。
     // 数据根已经 0700，这里再把库文件本身收紧，备份/拷贝出去时也不带走可读历史。
     crate::data_permissions::secure_file(&database);
@@ -359,7 +363,7 @@ async fn open_pool_in_dir(dir: &std::path::Path) -> Result<SqlitePool, String> {
     Ok(pool)
 }
 
-async fn pool(app: &AppHandle) -> Result<SqlitePool, String> {
+pub(crate) async fn pool(app: &AppHandle) -> Result<SqlitePool, String> {
     let mut guard = POOL.lock().await;
     if let Some(pool) = guard.as_ref() {
         return Ok(pool.clone());
@@ -373,7 +377,7 @@ async fn pool(app: &AppHandle) -> Result<SqlitePool, String> {
     Ok(pool)
 }
 
-async fn setup_schema(pool: &SqlitePool) -> Result<(), String> {
+pub(crate) async fn setup_schema(pool: &SqlitePool) -> Result<(), String> {
     for statement in [
         "CREATE TABLE IF NOT EXISTS conversation_state (scope TEXT PRIMARY KEY, revision INTEGER NOT NULL, payload TEXT NOT NULL, checksum TEXT NOT NULL, byte_len INTEGER NOT NULL, updated_at INTEGER NOT NULL)",
         "CREATE TABLE IF NOT EXISTS conversation_state_history (scope TEXT NOT NULL, revision INTEGER NOT NULL, payload TEXT NOT NULL, checksum TEXT NOT NULL, byte_len INTEGER NOT NULL, saved_at INTEGER NOT NULL, PRIMARY KEY (scope, revision))",
@@ -2321,7 +2325,7 @@ async fn deleted_session_set_tx(
         .collect())
 }
 
-async fn is_session_deleted_tx(
+pub(crate) async fn is_session_deleted_tx(
     tx: &mut Transaction<'_, Sqlite>,
     id: &str,
 ) -> Result<bool, String> {
@@ -2455,7 +2459,7 @@ async fn scrub_deleted_session_from_snapshots_tx(
     Ok(())
 }
 
-async fn delete_session(
+pub(crate) async fn delete_session(
     pool: &SqlitePool,
     session_id: &str,
 ) -> Result<ConversationSessionDelete, String> {
@@ -2935,6 +2939,72 @@ mod tests {
         assert!(save_snapshot_for_scope(&pool, "wave1", json!({"sessions":[]})).await.is_err());
         let original: String = sqlx::query_scalar("SELECT payload FROM conversation_state WHERE scope = 'wave1'").fetch_one(&pool).await.unwrap();
         assert_eq!(original, "{broken-again");
+    }
+
+    // 首次保存没有历史版本兜底。连败后再存，不能留下幽灵会话，也不能只恢复标题。
+    #[tokio::test]
+    async fn first_snapshot_retries_after_two_writer_locks_and_survives_reopen() {
+        crate::local_crypto::ensure_test_key();
+        let dir = std::env::temp_dir().join(format!("first-snapshot-{}", uuid::Uuid::new_v4()));
+        let pool = open_pool_in_dir(&dir).await.unwrap();
+        let snapshot = json!({
+            "activeIdx": 0, "closedSessions": [],
+            "sessions": [{"id": "first-chat", "name": "首次存档", "memory": {
+                "transcript": [{"role": "user", "content": "重开后请保留这条消息。"}]
+            }}]
+        });
+        // 正式池仅有一个连接，同池占用会变成等待连接，测不到 SQLite 写锁。
+        let other = open_pool_in_dir(&dir).await.unwrap();
+        let mut blocker = other.acquire().await.unwrap();
+        sqlx::query("BEGIN IMMEDIATE").execute(&mut *blocker).await.unwrap();
+        for attempt in 1..=2 {
+            let error = save_snapshot_for_scope(&pool, SNAPSHOT_SCOPE, snapshot.clone())
+                .await.err().expect("save succeeded under writer lock");
+            assert!(error.contains("database is locked"), "attempt {attempt}: {error}");
+            let rows: i64 = sqlx::query_scalar(
+                "SELECT (SELECT COUNT(*) FROM conversation_state)
+                      + (SELECT COUNT(*) FROM conversation_state_history)
+                      + (SELECT COUNT(*) FROM conversation_state_corrupt)
+                      + (SELECT COUNT(*) FROM conversation_sessions)
+                      + (SELECT COUNT(*) FROM conversation_transcript_segments)
+                      + (SELECT COUNT(*) FROM conversation_transcript_events)
+                      + (SELECT COUNT(*) FROM conversation_transcript_content_chunks)",
+            ).fetch_one(&pool).await.unwrap();
+            assert_eq!(rows, 0, "attempt {attempt} left partial data");
+        }
+        sqlx::query("ROLLBACK").execute(&mut *blocker).await.unwrap();
+        drop(blocker);
+        other.close().await;
+
+        let saved = save_snapshot_for_scope(&pool, SNAPSHOT_SCOPE, snapshot.clone())
+            .await.unwrap();
+        assert_eq!(saved.revision, 1);
+        assert!(!saved.unchanged && !saved.deferred);
+        pool.close().await;
+
+        let pool = open_pool_in_dir(&dir).await.unwrap();
+        let integrity: String = sqlx::query_scalar("PRAGMA integrity_check").fetch_one(&pool).await.unwrap();
+        assert_eq!(integrity, "ok");
+        let (revision, mut loaded, recovered, _) = load_raw_snapshot_for_scope(&pool, SNAPSHOT_SCOPE)
+            .await.unwrap().expect("missing first snapshot after reopen");
+        assert_eq!(revision, 1);
+        assert!(!recovered);
+        hydrate_snapshot(&pool, &mut loaded).await.unwrap();
+        assert_eq!(loaded["sessions"].as_array().unwrap().len(), 1);
+        assert_eq!(loaded["closedSessions"], json!([]));
+        let session = &loaded["sessions"][0];
+        assert_eq!(session["id"], "first-chat");
+        assert_eq!(session["name"], "首次存档");
+        assert_eq!(session["memory"]["transcriptCheckpoint"], 1);
+        let messages = session_transcript(&pool, "first-chat").await.unwrap();
+        assert_eq!(json!(messages), snapshot["sessions"][0]["memory"]["transcript"]);
+
+        let repeated = save_snapshot_for_scope(&pool, SNAPSHOT_SCOPE, snapshot).await.unwrap();
+        assert!(repeated.unchanged && !repeated.deferred);
+        assert_eq!(repeated.revision, 1);
+        assert_eq!(session_transcript(&pool, "first-chat").await.unwrap(), messages);
+        pool.close().await;
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[tokio::test]

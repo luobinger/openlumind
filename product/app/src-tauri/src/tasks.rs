@@ -390,6 +390,9 @@ pub fn tasks_list(root: String) -> Result<Vec<TaskDefinition>, String> {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TaskRunResult {
+    // 只在联测时暴露最终生效值，避免把页面请求值误认为执行器的截止时间。
+    #[cfg(test)]
+    effective_timeout_secs: u64,
     spool_paths: Vec<String>,
     code: i32,
     stdout: String,
@@ -414,9 +417,14 @@ pub struct TaskRunResult {
 }
 
 const MAX_TASK_OUTPUT: usize = 2 * 1024 * 1024;
-/// Kill a captured command after this long so a server/watch/blocked command
-/// can't hang the caller forever (long but enough for slow builds/installs).
+/// 未指定时限时的默认值，也是无取消编号的普通调用上限。
 const TASK_TIMEOUT_SECS: u64 = 600;
+
+mod capture_control;
+use capture_control::{
+    cancelled_before_spawn, capture_timeout_secs, command_slots, run_capture_queued,
+    CaptureRegistration, AGENT_CAPTURE_MAX_SECS,
+};
 
 /// Truncate a UTF-8 string to at most `max` bytes without splitting a code
 /// point. Returns true when truncation happened.
@@ -437,102 +445,18 @@ fn task_shell() -> String {
     std::env::var("SHELL").unwrap_or_else(|_| "/bin/bash".into())
 }
 
-/// 正在跑的 run_cmd 抓取任务，按前端给的 capture_id 索引到各自的取消标志。
-///
-/// 用户按停原来只取消**模型请求**：命令本身一直跑到退出或 600 秒超时，调度器还在等它，
-/// 而模型下一轮被告知「已中断」——两边说的不是同一件事（Stop 了，`npm test` 还在跑，
-/// 结果也照样写进转录）。现在前端按停时对每个在飞的 capture 调 `task_cancel_capture`，
-/// 轮询循环下一拍（≤40ms）看到标志就 `terminate_task_tree`，把中止前的输出如实带回去。
-type CancelFlag = std::sync::Arc<std::sync::atomic::AtomicBool>;
-#[derive(Clone)]
-struct CaptureEntry {
-    flag: CancelFlag,
-    started_ms: u64,
-}
-static CAPTURE_CANCEL: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<u64, CaptureEntry>>> =
-    std::sync::OnceLock::new();
-
-fn capture_cancel_map() -> &'static std::sync::Mutex<std::collections::HashMap<u64, CaptureEntry>> {
-    CAPTURE_CANCEL.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
-}
-
-fn now_unix_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0)
-}
-
-/// 登记一个 capture 的取消标志；Drop 时注销——所有返回路径（含 `?` 早退）都会清掉，
-/// 不会留下一个再也按不到的 id。
-struct CaptureRegistration {
-    id: Option<u64>,
-    flag: CancelFlag,
-}
-
-impl CaptureRegistration {
-    fn new(id: Option<u64>) -> Self {
-        let flag: CancelFlag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-        if let Some(id) = id {
-            if let Ok(mut m) = capture_cancel_map().lock() {
-                m.insert(
-                    id,
-                    CaptureEntry {
-                        flag: flag.clone(),
-                        started_ms: now_unix_ms(),
-                    },
-                );
-            }
-        }
-        Self { id, flag }
-    }
-    fn cancelled(&self) -> bool {
-        self.flag.load(std::sync::atomic::Ordering::Relaxed)
-    }
-}
-
-impl Drop for CaptureRegistration {
-    fn drop(&mut self) {
-        if let Some(id) = self.id {
-            if let Ok(mut m) = capture_cancel_map().lock() {
-                m.remove(&id);
-            }
-        }
-    }
-}
-
-/// 请求中止一个正在跑的 `task_run_capture`。回 `true` = 找到了并已置位；`false` = 没有
-/// 这个 id 在跑（已经结束、或从没登记）。只置位不杀进程：杀在抓取线程自己的轮询循环里做，
-/// 那里持有 child 句柄，也只有那里能把中止前的输出收干净。
+/// 请求中止排队中或已启动的命令。true 只表示命中编号；最终状态由命令回执确认。
+/// 运行中的进程树仍由持有 child 句柄的抓取线程回收，以保留停止前的输出。
 #[tauri::command]
 pub fn task_cancel_capture(capture_id: u64) -> bool {
-    match capture_cancel_map().lock() {
-        Ok(m) => match m.get(&capture_id) {
-            Some(entry) => {
-                entry.flag.store(true, std::sync::atomic::Ordering::Relaxed);
-                true
-            }
-            None => false,
-        },
-        Err(_) => false,
-    }
+    capture_control::cancel(capture_id)
 }
 
 /// Cancel all in-flight captures started at or before `through` (Unix ms timestamp).
 /// Called by the frontend on reload to kill orphaned captures from the previous webview instance.
 #[tauri::command]
 pub fn task_cancel_stale_captures(through: u64) -> usize {
-    let Ok(m) = capture_cancel_map().lock() else {
-        return 0;
-    };
-    let mut cancelled = 0usize;
-    for (&id, entry) in m.iter() {
-        if entry.started_ms <= through || id <= through {
-            entry.flag.store(true, std::sync::atomic::Ordering::Relaxed);
-            cancelled += 1;
-        }
-    }
-    cancelled
+    capture_control::cancel_stale(through)
 }
 
 /// Run a discovered task to completion and capture stdout/stderr so the
@@ -554,7 +478,6 @@ pub async fn task_run_capture(
     no_network: Option<bool>,
     core_deny: Option<Vec<String>>,
 ) -> Result<TaskRunResult, String> {
-    let slot = command_slots().acquire_owned().await.map_err(|_| "command slots closed")?;
     // Run the blocking spawn + wait loop on the blocking pool, NOT the Tauri
     // event-loop thread. A sync command here blocks that thread for the command's
     // whole duration (up to the command timeout), freezing the whole IDE — the cause
@@ -571,26 +494,7 @@ pub async fn task_run_capture(
             .map(PathBuf::from)
             .collect(),
     };
-    let result = tauri::async_runtime::spawn_blocking(move || {
-        let _slot = slot;
-        task_run_capture_inner_with_opts(
-            cwd,
-            command,
-            timeout_secs,
-            sandbox.unwrap_or(true),
-            capture_id,
-            live,
-            opts,
-        )
-    })
-    .await
-    .map_err(|e| format!("task thread join failed: {e}"))?;
-    result
-}
-
-fn command_slots() -> std::sync::Arc<tokio::sync::Semaphore> {
-    static SLOTS: std::sync::LazyLock<std::sync::Arc<tokio::sync::Semaphore>> = std::sync::LazyLock::new(|| std::sync::Arc::new(tokio::sync::Semaphore::new(6)));
-    SLOTS.clone()
+    run_capture_queued(command_slots(), cwd, command, timeout_secs, sandbox.unwrap_or(true), capture_id, live, opts).await
 }
 
 /// 命令还在跑的时候把输出**逐块**推给前端（事件 `task-capture-chunk`）。
@@ -696,7 +600,7 @@ fn task_run_capture_inner(
         command,
         timeout_secs,
         sandbox,
-        capture_id,
+        CaptureRegistration::new(capture_id)?,
         live,
         crate::sandbox::SandboxOptions::default(),
     )
@@ -707,12 +611,13 @@ fn task_run_capture_inner_with_opts(
     command: String,
     timeout_secs: Option<u64>,
     sandbox: bool,
-    capture_id: Option<u64>,
+    registration: CaptureRegistration,
     live: Option<CaptureLive>,
     sandbox_opts: crate::sandbox::SandboxOptions,
 ) -> Result<TaskRunResult, String> {
-    // 先登记再做任何检查：从这一刻起用户按停就能按到，哪怕命令还没起来。
-    let registration = CaptureRegistration::new(capture_id);
+    if registration.cancelled() {
+        return Ok(cancelled_before_spawn());
+    }
     let dir = PathBuf::from(&cwd);
     if !dir.is_dir() {
         // 带上路径和**身份**。原文是一句不带任何路径的 "task working directory is not a
@@ -863,6 +768,10 @@ fn task_run_capture_inner_with_opts(
         cmd.process_group(0);
     }
 
+    // 工作目录、解释器与沙箱准备期间也可能收到取消。
+    if registration.cancelled() {
+        return Ok(cancelled_before_spawn());
+    }
     let mut child = cmd
         .spawn()
         .map_err(|e| format!("failed to run task: {e}"))?;
@@ -888,10 +797,9 @@ fn task_run_capture_inner_with_opts(
 
     // Wait with a timeout and kill a command that runs too long (a dev server, a
     // watch, or one blocked on input) instead of hanging the caller forever.
-    let timeout_secs = timeout_secs
-        .unwrap_or(TASK_TIMEOUT_SECS)
-        .clamp(1, TASK_TIMEOUT_SECS)
-        .min(if crate::shell_env::needs_stdin(&command) { 8 } else { TASK_TIMEOUT_SECS });
+    let needs_stdin = crate::shell_env::needs_stdin(&command);
+    let tracked = registration.tracked();
+    let timeout_secs = capture_timeout_secs(timeout_secs, tracked, needs_stdin);
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(timeout_secs);
     let mut timed_out = false;
     let mut cancelled = false;
@@ -965,7 +873,9 @@ fn task_run_capture_inner_with_opts(
     for path in &spool_paths { stderr.push_str(&format!("\n[完整输出: {path}；可分段读取]\n")); }
     if timed_out {
         truncated = true;
-        if crate::shell_env::needs_stdin(&command) { stderr.push_str("\n[STDIN_BLOCKED: 8 秒交互输入探测到期，已回收命令进程组；请显式提供参数或 stdin。]\n"); }
+        if needs_stdin {
+            stderr.push_str(&format!("\n[STDIN_BLOCKED: {timeout_secs} 秒交互输入探测到期，已回收命令进程组；请显式提供参数或 stdin。]\n"));
+        }
         // 这句话原来只有一个版本：「长时间运行的命令（如启动服务器）请在终端里手动运行」。
         //
         // 但绝大多数超时不是"你启了个服务"，而是"这条一次性命令就是慢"——冷编一个
@@ -974,9 +884,16 @@ fn task_run_capture_inner_with_opts(
         // exitCode:null，而 purpose:"verify" 那条路要的正是退出码。于是模型照做，然后
         // 永远拿不到它需要的结论。
         //
-        // 现在按命令形态分两种说法，并且明确告诉它"可以把 timeout_secs 调大"——这个参数
-        // 后端一直支持（TASK_TIMEOUT_SECS 上限 600），只是以前没有暴露给模型。
-        let advice = timeout_advice_for(&command, &stdout, &stderr);
+        // 已用尽进程总寿命时不要再建议调大前台等待，避免重复执行已部分生效的命令。
+        let advice = if needs_stdin {
+            "请改用非交互参数。"
+        } else if tracked && timeout_secs >= AGENT_CAPTURE_MAX_SECS {
+            "已达到后台运行上限，请核对已有结果后拆分任务。"
+        } else if tracked && timeout_secs > TASK_TIMEOUT_SECS {
+            "请先核对已有结果。需要更长时间时，可显式指定后台运行及 timeout_secs（最长 7200 秒）。"
+        } else {
+            timeout_advice_for(&command, &stdout, &stderr)
+        };
         stderr.push_str(&format!(
             "\n[已超时 {timeout_secs}s，命令及其子进程已被终止。{advice}]"
         ));
@@ -1003,6 +920,8 @@ fn task_run_capture_inner_with_opts(
         && sandbox_kind != "none"
         && crate::sandbox::is_policy_denial(&combined);
     Ok(TaskRunResult {
+        #[cfg(test)]
+        effective_timeout_secs: timeout_secs,
         spool_paths,
         code,
         stdout,
@@ -1235,7 +1154,7 @@ mod tests {
     use super::*;
     use std::time::{SystemTime, UNIX_EPOCH};
 
-    fn temp_root(name: &str) -> PathBuf {
+    pub(super) fn temp_root(name: &str) -> PathBuf {
         let suffix = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap()
@@ -1549,6 +1468,12 @@ mod tests {
 }
 
 #[cfg(test)]
+mod capture_control_tests;
+
+#[cfg(all(test, unix))]
+mod capture_ui_tests;
+
+#[cfg(test)]
 mod capture_cancel_tests {
     use super::{task_cancel_capture, CaptureRegistration};
 
@@ -1556,7 +1481,7 @@ mod capture_cancel_tests {
     fn cancel_hits_only_registered_ids_and_registration_cleans_up() {
         let id = 0xC0FF_EE01;
         assert!(!task_cancel_capture(id), "没登记的 id 不能说「已中止」");
-        let reg = CaptureRegistration::new(Some(id));
+        let reg = CaptureRegistration::new(Some(id)).unwrap();
         assert!(!reg.cancelled(), "刚登记不该是已取消");
         assert!(task_cancel_capture(id), "登记过的 id 要能按到");
         assert!(reg.cancelled(), "置位之后轮询循环就该看到");
@@ -1566,7 +1491,7 @@ mod capture_cancel_tests {
 
     #[test]
     fn unregistered_capture_never_reports_cancelled() {
-        let reg = CaptureRegistration::new(None);
+        let reg = CaptureRegistration::new(None).unwrap();
         assert!(!reg.cancelled());
         assert!(!task_cancel_capture(0));
     }

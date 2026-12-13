@@ -6,6 +6,7 @@ import os, sys, json, pathlib, hashlib, threading, re
 import knowledge as K
 import local_skills
 import context_policy
+import tool_policy
 import code_map_bridge
 from agent_health import inspect_result, relay_prompt_pollution, wall_state
 try:
@@ -91,8 +92,13 @@ _RO_DENY_V3 = {"write_file","edit_file","multi_edit","delete_path","move_path","
 _SUBAGENT_DENY_V3 = {"deploy_site","git_commit","git_push","git_branch","git_clone","git_pull","git_stash",
   "git_stash_pop","gh_pr_create","gh_pr_reply","remote","automation","ui_click","worktree","delete_path","move_path",
   "enter_worktree","exit_worktree","mobile","plugin"}
+def allows_advisor(mode):
+    """主动咨询可用于只读规划。自动咨询仍由 advisor_needed 独立判断。"""
+    return mode in ('agent', 'ui', 'plan')
+
+
 def allowed_static_tool_v3(mode, name):
-    if name == "advisor": return mode in ("agent", "ui")
+    if name == "advisor": return allows_advisor(mode)
     if mode == "chat": return name in _CHAT_ALLOW_V3
     if mode in ("plan","explorer","reviewer"): return name not in _RO_DENY_V3
     if mode in ("agent","ui"): return True
@@ -434,9 +440,11 @@ def _names(header_val):
             out.append(base)
     return out
 
-def _loadable_names(headers):
-    """Parse 0.14.31 `x-ide-loadable` deferred tool names (loaded on demand via `search_tools`)."""
-    return _names(headers.get("x-ide-loadable"))
+def _restrict_aux_tools(body, headers):
+    """辅助请求不注入目录，但客户端带来的工具仍受当前模式约束。"""
+    policy = allowed_static_tool_v3 if _v3_enabled() and TOOL_BY_NAME_V3 else allowed_static_tool
+    tool_policy.restrict_aux(body, headers, _names, policy)
+    return body
 
 
 def _loadable_hint_block(mode, loadable, tool_by_name, policy):
@@ -825,7 +833,7 @@ def prepare_responses(body, headers):
     if not isinstance(body, dict):
         return body
     if (headers.get("x-ide-aux") or "").strip():
-        return body
+        return _restrict_aux_tools(body, headers)
     try:
         import protocol_wire as P
     except ImportError:
@@ -884,13 +892,37 @@ def prepare_responses(body, headers):
         else:
             out.pop(k, None)
     out.pop("messages", None)
+    if isinstance(body.get('input'), list):
+        # 原生 reasoning、图片和调用元数据不能从 Chat 视图重建。按原序回填装配后的
+        # 文本和已净化的回执，其余未进入视图的原生项原样保留。
+        source = body['input']
+        converted = prepared['messages']
+        original = _responses_input_to_messages(source)
+        prefix = len(converted) - len(original)
+        if prefix < 0:
+            raise ValueError('Responses 无法无损装配 input')
+        restored = list(converted[:prefix])
+        items = iter(converted[prefix:])
+        for item in source:
+            if not _responses_input_to_messages([item]):
+                restored.append(item)
+                continue
+            message = next(items)
+            if item.get('type') == 'function_call_output':
+                item = {**item, 'output':message['content']}
+            elif item.get('type') == 'input_text':
+                item = {**item, 'text':message['content']}
+            elif 'role' in item:
+                item = {**item, 'content':message['content']}
+            restored.append(item)
+        out['input'] = restored
     return out
 
 
 def prepare_anthropic(body, headers):
     """Anthropic /v1/messages shape: inject into body['system'], tools as {name,description,input_schema}."""
     if _is_aux_request(body, headers, wire="anthropic"):
-        return body
+        return _restrict_aux_tools(body, headers)
     _neutralize_external_segments(body, wire="anthropic")
     mode = (headers.get("x-ide-mode") or "").strip() or "agent"
     sem = set(_semantic_names(headers))
@@ -900,11 +932,8 @@ def prepare_anthropic(body, headers):
     _v3tools = _v3_enabled() and bool(TOOL_BY_NAME_V3)
     _tbn = TOOL_LOOKUP_V3 if _v3tools else TOOL_BY_NAME
     _pol = allowed_static_tool_v3 if _v3tools else allowed_static_tool
-    tnames = _names(headers.get("x-ide-tools"))
-    loadable = _loadable_names(headers)
-    if not tnames:
-        tnames = list(active_tool_catalog().keys())
-    if mode in ("agent", "ui") and _use_consolidated_tools() and "advisor" not in tnames:
+    tnames, loadable = tool_policy.select_tools(body, headers, mode, _pol, _names, active_tool_catalog)
+    if tnames and mode in ("agent", "ui") and _use_consolidated_tools() and "advisor" not in tnames:
         tnames.append(_PG3.ADVISOR_TOOL if _PG3 is not None else "advisor")
     msgs = body.get("messages") or []
     existing_sys = _existing_system_text(body, wire="anthropic")
@@ -982,6 +1011,7 @@ def prepare_anthropic(body, headers):
         ex_t = body.get("tools") or []
         have = {t.get("name") for t in ex_t if isinstance(t, dict)}
         body["tools"] = list(ex_t) + [t for t in conv if t["name"] not in have]
+    tool_policy.prioritize(body, tnames)
     enforce_final_tool_budget(body)
     return body
 
@@ -1074,7 +1104,7 @@ Everything in the natural style still applies; this adds personality on top.
 
 def prepare(body, headers):
     if _is_aux_request(body, headers, wire="openai"):
-        return body
+        return _restrict_aux_tools(body, headers)
     _neutralize_external_segments(body, wire="openai")
     _health_tail(body)
     mode = (headers.get("x-ide-mode") or "").strip() or "agent"
@@ -1084,14 +1114,8 @@ def prepare(body, headers):
     _v3tools = _v3_enabled() and bool(TOOL_BY_NAME_V3)
     _tbn = TOOL_LOOKUP_V3 if _v3tools else TOOL_BY_NAME
     _pol = allowed_static_tool_v3 if _v3tools else allowed_static_tool
-    tnames = _names(headers.get("x-ide-tools"))
-    loadable = _loadable_names(headers)
-    # LOCAL FULL-BRAIN: when the client is a custom-model / unauthenticated
-    # session it may omit x-ide-tools. Do not fall back to a thin prompt —
-    # inject the complete local tool catalog so task planning, subagents and
-    # all descriptions remain available.
-    if not tnames:
-        tnames = list(active_tool_catalog().keys())
+    # 原生 Responses 也经过这里。显式空头表示本轮禁止工具，只有省略才用本地目录。
+    tnames, loadable = tool_policy.select_tools(body, headers, mode, _pol, _names, active_tool_catalog)
     msgs = body.get("messages") or []
     existing_sys = _existing_system_text(body, wire="openai")
     client_skills = _client_listed_skill_names(existing_sys)
@@ -1111,12 +1135,14 @@ def prepare(body, headers):
                 msgs.insert(0, {"role": "system", "content": persona}); body["messages"] = msgs
         inject_static_tools(mode, tnames, body, _tbn, _pol)
         refill_tool_descriptions(body, _tbn)
+        tool_policy.prioritize(body, tnames)
         enforce_final_tool_budget(body)
         return body
 
     # context-only early return (opening turn location statement)
     if os.environ.get("CONTEXT_ONLY", "1") != "0" and is_opening_user_turn(body) and is_context_only_location_statement(latest_user_request(body) or ""):
         body.pop("tools", None)
+        body.pop("tool_choice", None)
         sysmsg = ("你是 OpenLumind 助手。用户这句话只是在提供位置上下文，没有提出查询或执行请求。简短确认已理解；"
                   "不要扩展成附近搜索、地理编码、联网查询、工具查找、文件操作或其他任务。不要声称已经永久记住；只说明可在当前对话中作为后续问题的上下文。")
         if msgs and msgs[0].get("role") == "system":
@@ -1176,6 +1202,7 @@ def prepare(body, headers):
         _inject_knowledge_tail(body, block, wire="openai")
     if tnames: inject_static_tools(mode, tnames, body, _tbn, _pol)
     refill_tool_descriptions(body, _tbn)
+    tool_policy.prioritize(body, tnames)
     enforce_final_tool_budget(body)
     return body
 
@@ -1358,6 +1385,61 @@ def _responses_input_tokens(body):
     return 0
 
 
+def _receipt_texts(items):
+    """按时间返回工具回执的文本位置。保留原生块、参数、调用编号及图片。"""
+    for item in items if isinstance(items, list) else ():
+        if not isinstance(item, dict):
+            continue
+        if item.get('type') == 'function_call_output':
+            results = [(item, 'output')]
+        elif item.get('role') == 'tool':
+            results = [(item, 'content')]
+        elif item.get('role') == 'user' and isinstance(item.get('content'), list):
+            results = [(block, 'content') for block in item['content']
+                       if isinstance(block, dict) and block.get('type') == 'tool_result']
+        else:
+            continue
+        for result, key in results:
+            value = result.get(key)
+            if isinstance(value, str):
+                yield result, key
+            elif isinstance(value, list):
+                for block in value:
+                    if isinstance(block, dict) and block.get('type') in ('text', 'input_text') and isinstance(block.get('text'), str):
+                        yield block, 'text'
+
+
+def _excerpt(text):
+    """给长文本留下开头和末尾，避免把末尾的失败结论当成已通过。"""
+    half = _CONTEXT_KEEP_CHARS // 2
+    marker = f'\n[上下文节选，中间已省略 {len(text)-2*half} 字符，不能据此确认完整结果]\n'
+    return text[:half] + marker + text[-half:]
+
+
+def fit_receipts(body, available):
+    """仅在最终请求装不下时依次节选旧回执，返回整个请求重新计量的输入量。"""
+    total = _json_tokens(body)
+    if total <= available or available <= 0:
+        return total
+    items = body['input'] if 'input' in body else body.get('messages')
+    for obj, key in _receipt_texts(items):
+        text = obj[key]
+        if len(text) <= _CONTEXT_KEEP_CHARS + 256:
+            continue
+        excerpt = _excerpt(text)
+        # 按 JSON 转义后的差值估算，避免每条回执都扫描整包。放行前必须重计。
+        saved = _json_tokens([text]) - _json_tokens([excerpt])
+        if saved <= 0:
+            continue
+        obj[key] = excerpt
+        total -= saved
+        if total <= available:
+            total = _json_tokens(body)
+            if total <= available:
+                return total
+    return _json_tokens(body)
+
+
 def enforce_context_budget(body, wire="openai"):
     """转发前的宿主侧兜底：超预算就从最老的消息开始折叠。
 
@@ -1372,6 +1454,7 @@ def enforce_context_budget(body, wire="openai"):
     """
     if not isinstance(body, dict):
         return body
+    hard = int(CONTEXT_BUDGET * _CONTEXT_HARD_MULTIPLE)
     msgs = body.get("messages")
     start_idx = 0
     if wire == "anthropic":
@@ -1385,14 +1468,15 @@ def enforce_context_budget(body, wire="openai"):
         start_idx = 1 if has_sys else 0
         fixed = (_message_tokens(msgs[0]) if has_sys else 0) + _tools_tokens(body.get("tools"))
     if msgs is None:
-        # Responses：input 是一整块，没有"从最老的消息折叠"的语义，只能计量和拒绝。
+        # 字符串输入不可拆。数组只节选明确标记的原生工具回执。
         total = fixed + _responses_input_tokens(body)
         if total <= CONTEXT_BUDGET:
             return body
-        print(f"[context-budget] responses input {total} tok 超预算 {CONTEXT_BUDGET}（无法折叠 input）", flush=True)
-        if total > CONTEXT_BUDGET * _CONTEXT_HARD_MULTIPLE:
-            raise ValueError(f"本次请求约 {total} tok，超过上限 {int(CONTEXT_BUDGET * _CONTEXT_HARD_MULTIPLE)}"
-                             "（Responses 的 input 无法按消息折叠）：缩短输入，或改用 messages 形态")
+        if total > hard:
+            fit_receipts(body, hard)
+            total = fixed + _responses_input_tokens(body)
+            if total > hard:
+                raise ValueError(f"本次请求约 {total} tok，超过上限 {hard} tok：请缩短输入或减少附件")
         return body
     if not isinstance(msgs, list) or not msgs:
         return body
@@ -1403,7 +1487,10 @@ def enforce_context_budget(body, wire="openai"):
         return body
     if fixed >= CONTEXT_BUDGET:
         print(f"[context-budget] 固定前缀 {fixed} tok 已超预算 {CONTEXT_BUDGET}，跳过折叠（该降前缀本身）", flush=True)
-        if total > CONTEXT_BUDGET * _CONTEXT_HARD_MULTIPLE:
+        if total > hard:
+            fit_receipts(body, hard)
+            total = fixed + sum(_message_tokens(m) for m in msgs[start_idx:])
+        if total > hard:
             raise ValueError(f"本次请求约 {total} tok，其中固定前缀（提示词 + 工具表）{fixed} tok 已超预算 "
                              f"{CONTEXT_BUDGET}：请减少工具或缩短提示词")
         return body
@@ -1418,30 +1505,29 @@ def enforce_context_budget(body, wire="openai"):
             m = msgs[i]
             if not isinstance(m, dict):
                 continue
-            c = m.get("content")
-            if isinstance(c, str) and len(c) > _CONTEXT_KEEP_CHARS:
-                was = _estimate_tokens(c)
-                m["content"] = (c[:_CONTEXT_KEEP_CHARS] +
-                                f"\n…（原 {len(c)} 字符，已按上下文预算截断；需要时重新读取或重新执行）")
-                total -= was - _estimate_tokens(m["content"])
-            elif isinstance(c, list):
-                for part in c:
-                    if total <= CONTEXT_BUDGET:
-                        break
-                    if not isinstance(part, dict):
-                        continue
-                    for field in ("text", "content"):
-                        val = part.get(field)
-                        if isinstance(val, str) and len(val) > _CONTEXT_KEEP_CHARS:
-                            was = _estimate_tokens(val)
-                            part[field] = (val[:_CONTEXT_KEEP_CHARS] +
-                                           f"\n…（原 {len(val)} 字符，已按上下文预算截断；需要时重新读取或重新执行）")
-                            total -= was - _estimate_tokens(part[field])
+            slots = list(_receipt_texts([m]))
+            if m.get('role') == 'assistant':
+                content = m.get('content')
+                if isinstance(content, str):
+                    slots.append((m, 'content'))
+                elif isinstance(content, list):
+                    slots.extend((part, 'text') for part in content if isinstance(part, dict)
+                                 and part.get('type') == 'text' and isinstance(part.get('text'), str))
+            for part, field in slots:
+                if total <= CONTEXT_BUDGET:
+                    break
+                if len(part[field]) > _CONTEXT_KEEP_CHARS + 256:
+                    was = _message_tokens(m)
+                    part[field] = _excerpt(part[field])
+                    total += _message_tokens(m) - was
         if total <= CONTEXT_BUDGET:
             break
     if total < before:
         print(f"[context-budget] {before} -> {total} tok (fixed {fixed}, budget {CONTEXT_BUDGET}, {len(msgs)} msgs)", flush=True)
-    if total > CONTEXT_BUDGET * _CONTEXT_HARD_MULTIPLE:
+    if total > hard:
+        fit_receipts(body, hard)
+        total = fixed + sum(_message_tokens(m) for m in msgs[start_idx:])
+    if total > hard:
         # 折到极限仍越过上限。以前这里静默返回，于是"有预算"只是日志里的一行，
         # 请求照样带着几十万 token 出去——预算等于没有。
         raise ValueError(f"本次请求约 {total} tok，折叠后仍超过上限 "

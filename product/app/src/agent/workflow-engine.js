@@ -299,14 +299,41 @@ export function summarizeWorkflowScript(script) {
   }
 }
 
-function withStepTimeout(promise, timeoutMs, label) {
-  let timer = null;
-  const timeoutPromise = new Promise((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`[TIMEOUT] 步骤「${label}」超时（>${timeoutMs}ms）`)), timeoutMs);
-  });
-  return Promise.race([Promise.resolve(promise), timeoutPromise]).finally(() => {
-    if (timer) clearTimeout(timer);
-  });
+/** 超时后给执行器短暂的取消确认窗口。未确认即停止调度，写范围由发布适配器持有至真正退出。 */
+async function withStepTimeout(start, step, parent) {
+  const controller = new AbortController();
+  const stop = () => controller.abort('cancelled');
+  if (parent?.aborted) stop();
+  else parent?.addEventListener('abort', stop, {once:true});
+  const timer = setTimeout(() => controller.abort('timeout'), step.timeoutMs);
+  let grace, pending = false;
+  const expired = new Promise(resolve => controller.signal.addEventListener('abort', () => {
+    grace = setTimeout(() => { pending = true; resolve(); }, 300);
+  }, { once: true }));
+  try {
+    if (!controller.signal.aborted) {
+      const result = await Promise.race([start(controller.signal), expired]);
+      if (controller.signal.aborted && result?.content?.includes?.('[CANCEL_PENDING]')) pending = true;
+      return result;
+    }
+  } finally {
+    clearTimeout(timer);
+    clearTimeout(grace);
+    parent?.removeEventListener('abort', stop);
+    if (controller.signal.aborted) {
+      const msg = controller.signal.reason === 'timeout' ? `[TIMEOUT] 步骤「${step.id}」超时（>${step.timeoutMs}ms）` : '已取消';
+      throw new Error(msg + (pending ? ' [CANCEL_PENDING] 未确认退出，停止后续派工' : ''));
+    }
+  }
+}
+
+/** 命令没有文件级授权，按独占写处理。目录包含与大小写别名均不能并行。 */
+function writeConflict(a, b) {
+  const writes = s => s.kind === 'worker' || s.type === 'run';
+  if (!writes(a) || !writes(b)) return false;
+  if (!a.scope?.length || !b.scope?.length) return true;
+  const key = path => path.normalize().toLowerCase().replace(/\\/g, '/').replace(/^\.\//,'').replace(/\/+$/, '') + '/';
+  return a.scope.some(x => b.scope.some(y => key(x).startsWith(key(y)) || key(y).startsWith(key(x))));
 }
 
 function classifyDelegateFailure(res) {
@@ -438,12 +465,11 @@ export async function runWorkflow({ script, args = {}, deps = {} }) {
         if (typeof deps.delegate !== "function") throw new Error("缺少 deps.delegate 执行器。");
         const resolvedPrompt = interpolateTemplate(st.prompt, vars, spec.args);
         const res = await withStepTimeout(
-          deps.delegate({
-            id: st.id, phaseId: st.phaseId, role: st.role, prompt: resolvedPrompt,
+          childSignal => deps.delegate({
+            signal: childSignal, id: st.id, phaseId: st.phaseId, role: st.role, prompt: resolvedPrompt,
             scope: st.scope, isolation: st.isolation, kind: st.kind, timeoutMs: st.timeoutMs,
           }),
-          st.timeoutMs,
-          st.id,
+          st, signal,
         );
         const failMsg = classifyDelegateFailure(res);
         if (failMsg) throw new Error(failMsg);
@@ -451,7 +477,7 @@ export async function runWorkflow({ script, args = {}, deps = {} }) {
       } else if (st.type === "run") {
         if (typeof deps.runCommand !== "function") throw new Error("缺少 deps.runCommand 执行器。");
         const resolvedCmd = interpolateTemplate(st.command, vars, spec.args);
-        const res = await withStepTimeout(deps.runCommand(resolvedCmd, { timeoutMs: st.timeoutMs, step: st }), st.timeoutMs, st.id);
+        const res = await withStepTimeout(childSignal => deps.runCommand(resolvedCmd, { timeoutMs: st.timeoutMs, step: st, signal: childSignal }), st, signal);
         const exitCode = Number.isInteger(res?.exitCode) ? res.exitCode : (Number.isInteger(res?.code) ? res.code : 1);
         const stdout = String(res?.stdout ?? "");
         const stderr = String(res?.stderr ?? "");
@@ -482,7 +508,7 @@ export async function runWorkflow({ script, args = {}, deps = {} }) {
         saveStepVar(st, { exitCode: -1, stdout: "", stderr: errMsg, error: errMsg });
       }
       if (!firstFailure) firstFailure = { ...rec };
-      if (!stepContinueOnError(st, phase)) abortedFailFast = true;
+      if (errMsg.includes('[CANCEL_PENDING]') || !stepContinueOnError(st, phase)) abortedFailFast = true;
       emit(st.id, "running");
     }
   };
@@ -541,7 +567,7 @@ export async function runWorkflow({ script, args = {}, deps = {} }) {
         const wave = [];
         for (const id of remaining) {
           const st = localMap.get(id);
-          if (isReady(st)) wave.push(st);
+          if (isReady(st) && !wave.some(other => writeConflict(st, other))) wave.push(st);
         }
         if (!wave.length) break;
         let cursor = 0;

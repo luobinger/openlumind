@@ -70,7 +70,7 @@ test('A2 real executor restores only task-owned files after two error rises', as
     assert.equal(files.get(path), expected); files.set(path, text);
   } };
   const run = { mode: 'agent' };
-  const write = value => runWithHealing({ type: 'write', path: '/project/a.js' }, '/project', run, async () => {
+  const write = value => runWithHealing({ type: 'write', path: '/project/a.js', content: value }, '/project', run, async () => {
     files.set('/project/a.js', value); return { mutated: true, content: 'written' };
   }, io);
   const check = errors => runWithHealing({ type: 'cmd', command: 'npm test' }, '/project', run,
@@ -78,6 +78,8 @@ test('A2 real executor restores only task-owned files after two error rises', as
   await write('best'); await check(1); await write('worse'); await check(2); await write('worst');
   const result = await check(3);
   assert.match(result.content, /auto-rollback/);
+  assert.equal(result.mutated && result.rolledBack && result.recheckRequired, true);
+  assert.equal(result.ok, false);
   assert.equal(files.get('/project/a.js'), 'best'); assert.equal(files.get('/project/user.js'), 'user');
 });
 
@@ -87,13 +89,74 @@ test('A2 concurrent user edit survives rollback CAS conflict', async () => {
     if (disk !== expected) throw new Error('conflict'); disk = text;
   } };
   const run = { mode: 'agent' };
-  const write = value => runWithHealing({ type: 'edit', path: '/project/a' }, '/project', run, async () => {
+  const write = value => runWithHealing({ type: 'edit', path: '/project/a', oldString: disk, newString: value }, '/project', run, async () => {
     disk = value; return { content: 'ok' };
   }, io);
-  const check = count => runWithHealing({ command: 'pytest' }, '/project', run, async () => ({ content: `${count} errors` }), io);
+  const check = count => runWithHealing({ type: 'cmd', command: 'pytest' }, '/project', run, async () => ({ content: `${count} errors`, exitCode: 1 }), io);
   await write('one'); await check(1); await write('two'); await check(2); await write('three');
   disk = 'user edit'; const result = await check(3);
   assert.equal(disk, 'user edit'); assert.match(result.content, /rollback-conflict/);
+});
+
+// 写入已返回、首次回读前的用户保存，不能因后来比较时内容一致而被当作本轮写入。
+for (const type of ['edit', 'multiedit']) {
+  test(`A07 ${type} 只恢复有明确归属的版本，保留回读前的用户保存`, async () => {
+    for (const race of [true, false]) {
+      let disk = 'base', writes = 0;
+      const run = {mode:'agent'};
+      const io = {read:async()=>disk, write:async(_,expected,next)=>{
+        assert.equal(disk,expected); disk=next; writes++;
+      }};
+      for (let n=1;n<=3;n++) {
+        const text=`edit${n}`;
+        const edit = type==='edit' ? {oldString:disk,newString:text} :
+          {edits:[{old_string:disk,new_string:'step'}, {old_string:'step',new_string:text}]};
+        await runWithHealing({type,path:'a.js',...edit},'/project',run,async()=>{
+          disk=text;
+          if (race && n===3) disk='user save';
+          return {ok:true,mutated:true};
+        },io);
+        await runWithHealing({type:'cmd',command:'npm test'},'/project',run,
+          async()=>({content:`${n} failed`,exitCode:1}),io);
+      }
+      assert.equal(disk,race?'user save':'edit1');
+      assert.equal(writes,race?0:1);
+    }
+  });
+}
+
+test('A07 Node 零取消允许比较，真实取消、跳过和发现数变化不触发写入', async () => {
+  for (const variant of ['normal','cancelled','skipped','changed','stop']) {
+    const controller = new AbortController(), run = {_olSignal:controller.signal};
+    let disk = 'base', writes = 0;
+    const io = {read:async()=>disk, write:async(_,expected,next)=>{
+      assert.equal(disk,expected); disk=next; writes++;
+    }};
+    for (let n=1;n<=3;n++) {
+      await runWithHealing({type:'write',path:'a',content:String(n)},'/p',run,
+        async()=>{disk=String(n);return {mutated:true};},io);
+      const cancelled=Number(n===2 && variant==='cancelled'), skipped=Number(n===2 && variant==='skipped');
+      const tests=3+Number(n===2 && variant==='changed');
+      if (n===3 && variant==='stop') controller.abort();
+      await runWithHealing({type:'cmd',command:'node --test a.mjs'},'/p',run,async()=>({exitCode:1,
+        content:`ℹ tests ${tests}\nℹ pass ${tests-n-cancelled-skipped}\nℹ fail ${n}\nℹ cancelled ${cancelled}\nℹ skipped ${skipped}\nℹ todo 0`}),io);
+    }
+    assert.equal(writes,variant==='normal'?1:0,variant);
+  }
+});
+
+test('A07 目标、工作树、检查范围或完整性变化都切断恶化趋势', async () => {
+  for (const change of [{target:'other'}, {scope:['b']}, {worktree:'new'}, {truncated:true}, {reportComplete:false}, {exitCode:null}]) {
+    const run = {}; let disk = 'base'; let writes = 0;
+    const io = { read: async () => disk, write: async () => { writes++; } };
+    for (let n = 1; n <= 3; n++) {
+      await runWithHealing({type:'write', path:'a', content:String(n)}, '/p', run,
+        async () => { disk = String(n); return {mutated:true}; }, io);
+      await runWithHealing({type:'cmd', command:'npm test'}, '/p', run,
+        async () => ({content:`${n} failed`, exitCode:1, ...(n === 2 ? change : {})}), io);
+    }
+    assert.equal(writes, 0, JSON.stringify(change));
+  }
 });
 
 test('published bundle and source executor both reach the shared health hook', () => {

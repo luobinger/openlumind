@@ -23,16 +23,20 @@ PRODUCT = Path(__file__).resolve().parents[2]
 DEFAULT_BINARY = PRODUCT / "app/src-tauri/binaries/openlumind-brain-aarch64-apple-darwin"
 
 
-def request(base, path, token=None, body=None):
+def request(base, path, token=None, body=None, *, context=False):
     """请求真实 HTTP 入口，保留错误状态码供断言；不走宿主代理。"""
     headers = {"Content-Type": "application/json", "x-ide-mode": "agent"}
     if token:
         headers["x-openlumind-token"] = token
+    if context:
+        from urllib.parse import quote
+        headers.update({'x-ide-context-events': 'host-v1', 'x-ide-project-root': quote(body['root']),
+                        'x-ide-session-id': body['sessionId']})
     data = None if body is None else json.dumps(body).encode()
     req = urllib.request.Request(base + path, data=data, headers=headers)
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     try:
-        response = opener.open(req, timeout=2)
+        response = opener.open(req, timeout=10 if context else 2)
     except urllib.error.HTTPError as error:
         response = error
     with response:
@@ -53,7 +57,40 @@ def process_alive(pid):
         return False
 
 
-def smoke(binary: Path, root: Path):
+def check_turns(base, token, cwd):
+    """真实落盘并逐次提交事件，防止发布包漏传 turnId 时误用旧回执。"""
+    maps = cwd / 'docs' / 'code-map'
+    maps.mkdir(parents=True)
+    (maps / 'pair.md').write_text('# 联动\n## 一起改\n- 〔必改〕 `a.js` `b.js`\n## 雷\n## 拍板\n## 验证\n', encoding='utf-8')
+
+    def event(turn, kind, *, missing=None, **fields):
+        body = dict(root=str(cwd), sessionId='paired-files', turnId=turn, event=kind, **fields)
+        status, result = request(base, '/api/ide/context-event', token, body, context=True)
+        if status != 200 or result.get('ok') is not (not missing) or result.get('missing') != (missing or []):
+            raise AssertionError((turn, kind, status, result.get('status'), result.get('missing')))
+        if missing and not any(d.get('code') == 'required_group_missing' for d in result['diagnostics']):
+            raise AssertionError('missing required-group diagnostic')
+
+    def write(turn, name, version):
+        event(turn, 'PreToolUse', targets=[name])
+        (cwd / name).write_text(f'export default {version};\n', encoding='utf-8')
+        event(turn, 'PostToolUse', targets=[name], success=True)
+
+    event('one', 'SessionStart')
+    event('one', 'UserPromptSubmit')
+    write('one', 'a.js', 1)
+    write('one', 'b.js', 1)
+    event('one', 'Stop')
+    event('two', 'UserPromptSubmit')
+    write('two', 'a.js', 2)
+    event('one', 'PostToolUse', targets=['b.js'], success=True)
+    event('two', 'Stop', missing=['b.js'])
+    write('two', 'b.js', 2)
+    event('two', 'Stop')
+    print('context turns: complete -> missing b.js despite late receipt -> complete', flush=True)
+
+
+def smoke(binary: Path, root: Path, *, context=False):
     """父进程模拟桌面所有者；只终止本测试创建的进程，不按端口杀服务。"""
     install, cwd, appdata = root / "install", root / "cwd", root / "appdata"
     for path in (install, cwd, appdata, root / "home", root / "tmp"):
@@ -69,6 +106,11 @@ def smoke(binary: Path, root: Path):
            "TMPDIR": str(root / "tmp"), "OPENLUMIND_APPDATA": str(appdata),
            "OPENLUMIND_RUNTIME_TOKEN": token, "PORT": str(port),
            "UPSTREAM_KEY": "must-not-be-used", "UPSTREAM_BASE": "http://127.0.0.1:1/v1"}
+    if context:
+        node = shutil.which('node')
+        if not node:
+            raise RuntimeError('Code Map requires Node')
+        env['PATH'] = os.pathsep.join([env['PATH'], str(Path(node).resolve().parent)])
     check = subprocess.run([str(copied), "--check-resources"], cwd=cwd, env=env,
                            text=True, capture_output=True, timeout=30)
     assert check.returncode == 0, check.stderr
@@ -97,7 +139,17 @@ def smoke(binary: Path, root: Path):
         assert health["proof"] == hashlib.sha256((token + ":" + challenge).encode()).hexdigest()
         assert health["tools"] == stats["tools"] > 0, health
         assert health["knowledge_chunks"] == stats["knowledge_chunks"] > 0, health
-        assert str(root) in health["prompts"], health
+        assert str(root.resolve()) in str(Path(health['prompts']).resolve()), 'unexpected resource directory'
+        if context:
+            for kind in ('SessionStart', 'UserPromptSubmit', 'Stop'):
+                body = dict(root=str(cwd), sessionId='first-message', event=kind)
+                if kind == 'UserPromptSubmit':
+                    body['prompt'] = '你好呀'
+                code, result = request(base, '/api/ide/context-event', token, body, context=True)
+                if code != 200 or result.get('ok') is not True or result.get('root') != str(cwd.resolve()):
+                    raise AssertionError((kind, code, result.get('status'), result.get('diagnostics')))
+                print(f'context {kind} ok', flush=True)
+            check_turns(base, token, cwd)
         assert request(base, "/api/ide-prompts")[0] == 401
         status, prompts = request(base, "/api/ide-prompts", token)
         assert status == 200 and len(prompts["tools"]) == stats["tools"]
@@ -141,10 +193,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, default=DEFAULT_BINARY)
     parser.add_argument("--scratch-root", type=Path, required=True)
+    parser.add_argument('--context-events', action='store_true', help='用本机 Node 检查首条消息的 Code Map 事件')
     args = parser.parse_args()
     root = Path(tempfile.mkdtemp(prefix="brain-smoke-", dir=args.scratch_root))
     print(f"smoke_directory={root}", flush=True)
-    smoke(args.binary.resolve(), root)
+    smoke(args.binary.resolve(), root, context=args.context_events)
 
 
 if __name__ == "__main__":

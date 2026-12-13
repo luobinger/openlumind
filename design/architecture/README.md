@@ -14,4 +14,4 @@
 
 ## 在研草案（`status: draft`，待拍板落地）
 
-- （暂无）
+- [OpenLumind 智能体开发手册](agent-runtime/README.md)：门控、协作、恢复与迁移的设计规格。按工单接手，先从正式聊天的行为基线开始。

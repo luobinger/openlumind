@@ -84,6 +84,14 @@ function boot({ code = source, modelCode = modelSource, store = new Map(), regis
     tick: async () => { intervals.forEach(f => f()); await settle(); } };
 }
 async function transport(code = source) {
+  // 正常响应现在也会填充缓存。单独从冷启动连续读三次，分别覆盖首次回退与复用。
+  const cold = boot({code, store:new Map()});
+  await settle();
+  for (let i=0; i<3; ++i) {
+    cold.state.failPromptsOnce = true;
+    const response = await cold.win.fetch(LOCAL + '/api/ide-prompts');
+    assert.equal((await response.json()).prompts.p, 'x');
+  }
   const h = boot({ code, store: new Map([['michael_token', 'stale-persisted-token']]) }); await settle();
   assert.equal(h.store.get('michael_token'), STORED_TOKEN);
   assert.ok(!JSON.stringify([...h.store]).includes(TOKEN), 'runtime token must never be persisted to localStorage');
@@ -242,6 +250,7 @@ async function main() {
     ["h.delete('x-openlumind-token');", '', transport],
     ['return Promise.resolve(meCache.clone());', 'return Promise.resolve(meCache);', transport],
     ['return promptCache.clone();', 'return promptCache;', transport],
+    ["observeCatalog(promptCache.clone(), 'cache')", "observeCatalog(promptCache, 'cache')", transport],
     ["event: 'openlumind-runtime-error', target: { kind: 'Any' },", "event: 'wrong-event', target: { kind: 'Any' },", transport],
   ];
   for (const [before, after, check] of mutations) {

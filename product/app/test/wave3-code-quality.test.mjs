@@ -73,6 +73,36 @@ test('Stop checks only successful edits in this session; compact resets injectio
   assert.equal((await handleEvent({ ...input, event: 'Stop' })).ok, true);
 });
 
+test('同会话两轮独立验收，迟到回执与重复提交不能替新轮补改或清空记录', async () => {
+  const input = fixture(); shared(input);
+  const send = (turnId, event, targets = []) => handleEvent({ ...input, turnId, event, targets, success: true });
+  await send('first', 'UserPromptSubmit');
+  await send('first', 'PostToolUse', ['a.js','b.js']);
+  assert.equal((await send('first','Stop')).ok, true);
+  await send('second','UserPromptSubmit');
+  await send('second','PostToolUse',['a.js']);
+  await send('first','PostToolUse',['b.js']);
+  await send('second','UserPromptSubmit');
+  assert.deepEqual((await send('second','Stop')).missing, ['b.js']);
+  assert.equal((await send('first','Stop')).ok, true);
+  await send('second','PostToolUse',['b.js']);
+  assert.equal((await send('second','Stop')).ok, true);
+  await assert.rejects(send('unseen','Stop'), /unknown code-map turn/);
+});
+
+test('无轮次编号的旧客户端按用户提交分轮，普通共改提示不阻塞', async () => {
+  const input = fixture(); shared(input);
+  const send = (event, targets = []) => handleEvent({...input, event, targets, success:true});
+  await send('UserPromptSubmit');
+  await send('PostToolUse',['a.js','b.js']);
+  await send('UserPromptSubmit');
+  await send('PostToolUse',['a.js']);
+  assert.deepEqual((await send('Stop')).missing, ['b.js']);
+  const file = path.join(input.root,'docs/code-map/pair.md');
+  fs.writeFileSync(file, fs.readFileSync(file,'utf8').replace('〔必改〕','建议'));
+  assert.equal((await send('Stop')).ok, true);
+});
+
 test('read-only --check catches missing paths, lines and symbols without cold writes', async () => {
   const input = fixture(); shared(input, '\n- `missing.js`\n- `a.js:99`\n- `b.js#absent`\n');
   const result = spawnSync(process.execPath, [cli, '--check'], { input: JSON.stringify(input), encoding: 'utf8' });

@@ -195,7 +195,15 @@ def extract_rust_relayed_headers(ai_rs_text: str) -> set[str]:
 
 
 def extract_gateway_consumed_headers(brain_py_text: str) -> set[str]:
-    return set(re.findall(r'headers\.get\("(x-ide-[a-z0-9-]+)"', brain_py_text))
+    """识别真正的 headers.get 调用，避免引号、注释或文档样例改变跨层检查结果。"""
+    import ast
+    return {
+        call.args[0].value for call in ast.walk(ast.parse(brain_py_text))
+        if isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)
+        and call.func.attr == 'get' and isinstance(call.func.value, ast.Name)
+        and call.func.value.id == 'headers' and call.args and isinstance(call.args[0], ast.Constant)
+        and isinstance(call.args[0].value, str) and call.args[0].value.startswith('x-ide-')
+    }
 
 
 def extract_dist_ide_headers(dist_dir: pathlib.Path) -> set[str]:
@@ -289,7 +297,9 @@ def _extract_command_tool_names_rs(src: str) -> set[str]:
 class CrossLayerContractTests(unittest.TestCase):
     def test_header_contract_rust_gateway_and_dist(self) -> None:
         rust_headers = extract_rust_relayed_headers(AI_RS.read_text(encoding="utf-8"))
-        gateway_headers = extract_gateway_consumed_headers(BRAIN_PY.read_text(encoding="utf-8"))
+        gateway_headers = set()
+        for source in (BRAIN_PY, BRAIN_PY.with_name('tool_policy.py')):
+            gateway_headers.update(extract_gateway_consumed_headers(source.read_text(encoding='utf-8')))
         has_dist = (DIST / "assets").is_dir()
         if not has_dist and os.environ.get("OPENLUMIND_OFFLINE_ALLOW_SHRINK") != "1":
             self.fail("app/dist absent — run prepare_dist.sh first or set OPENLUMIND_OFFLINE_ALLOW_SHRINK=1")

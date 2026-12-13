@@ -18,7 +18,7 @@ import argparse
 import os
 from pathlib import Path
 
-HEALTH_IMPORT = "import { runWithHealing as __olRunWithHealing } from './ol_model_dialog.js';\n"
+HEALTH_IMPORT = "import { runWithHealing as __olRunWithHealing, includeAdvisor as __olIncludeAdvisor } from './ol_model_dialog.js';\n"
 
 ANCHOR_FZN = (
     "var $5n='\\u3014\\u5916\\u90E8\\u6570\\u636E\\u3015',"
@@ -175,7 +175,11 @@ PATCHED_TERMTASK_RESULT = (
 )
 
 RULES = (
-    ("advisor-tool-dispatch", "function Y_(_0x3ffe82,_0x3f2cb5){", "function Y_(_0x3ffe82,_0x3f2cb5){if(_0x3ffe82==='advisor')return {type:'advisor'};"),
+    # B2 才是模型 toolCall 的解析点。Y_ 只负责登记旧执行器；顾问由 eM 的运行包装器执行。
+    ("advisor-tool-dispatch", "function B2(_0x51b42f,_0x2ba627,_0x86a9cf=R0,_0x3e13bc){",
+     "function B2(_0x51b42f,_0x2ba627,_0x86a9cf=R0,_0x3e13bc){if(_0x51b42f==='advisor')return {type:'advisor'};"),
+    ("advisor-tool-window", "_0x57d473=_0x22c739['tools'];",
+     "_0x57d473=_0x22c739['tools'];__olIncludeAdvisor(_0xbfa675,_0x57d473);"),
     ("agent-health-runtime", "async function eM(_0x33afcf,_0x154352,_0xe30a6c,_0x2424ee){",
      "async function eM(step,call,root,run){return __olRunWithHealing(call,root,run,()=>__olLegacyHealthExecute(step,call,root,run),{read:path=>py.readTextFile(path),write:(path,expected,content)=>py.writeTextFileIfUnchanged(path,expected,content)});}"
      "async function __olLegacyHealthExecute(_0x33afcf,_0x154352,_0xe30a6c,_0x2424ee){"),

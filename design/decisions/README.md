@@ -16,3 +16,4 @@
 | [ADR-004](ADR-004_decoupled-doc-agent-and-lifecycle.md) | DocAgent 解耦流水线与四层文档生命周期 | active | 保持 `reviewer.txt` 低噪声（只报正确性/安全/性能），将 5 阶段 DocAgent 与文档同步门禁独立于 `product/tools/doc_agent/` |
 | [ADR-005](ADR-005_research-before-action-and-tail-isolation.md) | 调研前置行为双层驱动与主线程连搜硬护栏 | active | `agent_core`/`research_core`/`memory` 落地三问硬门控、三档深度、反模式与落盘门槛；`plan_tail` 扩展 `min_calls`/`not_called`（保前缀缓存），主线程连搜 2 次自动硬插 `research_isolation` |
 | [ADR-006](ADR-006_optional-rea-mcp-module.md) | 内置可选 REA 逆向取证模块 | active | 不内置 Node；默认关闭、开启即全能力 `hot-cold`（避开 256 工具上限）；`rea_module.rs` 托管安装/体检/退出+崩溃自愈；冻结前端 5 条唯一锚点补丁实现分级强制审批与同轮动态工具同步 |
+| [ADR-007](ADR-007_agent-run-evidence.md) | Agent 运行证据、取消与中断恢复 | active | 候选分支按修订验收，回退后在原目录重跑原检查。取消后核对在途操作，副作用未知时暂停写入、不自动重放。旧循环仍驱动模型轮次 |
