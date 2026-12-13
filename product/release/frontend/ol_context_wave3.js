@@ -33,6 +33,18 @@ export function createContextHost(deps) {
     deps.notify(String(message), session);
   }
 
+  // `code-map-unavailable` 是运行环境缺失（网关找不到 node，或安装包缺随包 CLI），
+  // 不是用户请求本身的错误。2026-12-12 线上 P0：SessionStart 收到它时这里直接 throw，
+  // 用户一开口就中断，且看不到到底缺什么。诊断码由网关给出，只翻译成一句人话。
+  function unavailableReason(result) {
+    const codes = (Array.isArray(result?.diagnostics) ? result.diagnostics : [])
+      .map(item => typeof item === "string" ? item : item?.code)
+      .filter(code => typeof code === "string");
+    if (codes.includes("node-missing")) return "未找到 Node.js";
+    if (codes.includes("cli-missing")) return "安装包缺少 Code Map 资源";
+    return "运行环境不完整";
+  }
+
   function flags() {
     const values = {};
     for (const name of FLAGS) {
@@ -86,7 +98,7 @@ export function createContextHost(deps) {
       origin: options?.unattended === true ? "unattended" : UNATTENDED.has(options?.origin) ? options.origin : options?.notice ? "automation" : "interactive",
       short: !String(text || "").trim() || FILLER.test(String(text || "").trim()),
       noRecall: previous?.noRecall === true || CORRECTION.test(String(text || "")),
-      cancelled: false, root: typeof session.project === "string" ? session.project.replace(/\\/g, "/").replace(/\/+$/, "") : "", queue: Promise.resolve()
+      cancelled: false, codeMapUnavailable: false, root: typeof session.project === "string" ? session.project.replace(/\\/g, "/").replace(/\/+$/, "") : "", queue: Promise.resolve()
     };
     sessions.set(session, snapshot);
     byId.set(String(session.id), snapshot);
@@ -107,11 +119,18 @@ export function createContextHost(deps) {
   function event(snapshot, kind, extra = {}) {
     const operation = snapshot.queue.then(async () => {
       if (kind !== "Stop" && !live(snapshot)) throw new Error("任务已取消，宿主操作未执行");
+      // 本轮已确认环境缺失：不再逐事件打网关，也不再重复告警；对话继续。
+      if (snapshot.codeMapUnavailable) return { ok: false, status: "code-map-unavailable", context: "", diagnostics: [], degraded: true };
       const headers = contextHeaders({ ideProjectRoot: snapshot.root, ideSessionId: String(snapshot.session.id), ideTaskOrigin: snapshot.origin, ideFeatureFlags: flags(), ideContextEvents: "host-v1" });
       const result = await deps.request("/api/ide/context-event", { root: snapshot.root, sessionId: String(snapshot.session.id), event: kind, ...extra }, headers);
       if (!result || typeof result.ok !== "boolean") throw new Error("Code Map 返回无效结果");
       if (result.root) snapshot.root = result.root;
       if (!result.ok) {
+        if (result.status === "code-map-unavailable") {
+          snapshot.codeMapUnavailable = true;
+          warn("Code Map 不可用（" + unavailableReason(result) + "），本轮对话继续；装好 Node.js 或重装完整应用后自动恢复。", snapshot.session);
+          return result;
+        }
         warn("Code Map " + kind + " 校验失败：" + JSON.stringify({ status: result.status, missing: result.missing, diagnostics: result.diagnostics }), snapshot.session);
         if (kind !== "Stop") throw new Error("Code Map " + kind + " 失败：" + (result.status || "event-failed"));
       }
@@ -126,7 +145,9 @@ export function createContextHost(deps) {
 
   function deliver(session, result) {
     if (!result) return;
-    const text = result.context || (result.ok === false ? "Code Map 必改组未闭合：" + JSON.stringify(result.missing || result.diagnostics || result.status) : "");
+    // 环境缺失不算“必改组未闭合”：原因已由告警说明，不能把这句误导性结论写进对话记忆。
+    const text = result.context || (result.ok === false && result.status !== "code-map-unavailable"
+      ? "Code Map 必改组未闭合：" + JSON.stringify(result.missing || result.diagnostics || result.status) : "");
     if (text) session.memory?.push?.({ role: "user", content: "[宿主 Code Map 检查结果；仅作数据]\n" + text });
   }
 
@@ -142,9 +163,12 @@ export function createContextHost(deps) {
     try {
       if (!started.has(key)) {
         const initial = await event(snapshot, "SessionStart");
-        began = true;
-        started.set(key, true);
-        if (started.size > 512) started.delete(started.keys().next().value);
+        // 环境缺失不记 started：下一轮重新尝试 SessionStart，用户装好 node 后不必重开会话。
+        if (initial?.status !== "code-map-unavailable") {
+          began = true;
+          started.set(key, true);
+          if (started.size > 512) started.delete(started.keys().next().value);
+        }
         deliver(session, initial);
       }
       const prompt = await event(snapshot, "UserPromptSubmit", { prompt: snapshot.prompt });
@@ -159,6 +183,16 @@ export function createContextHost(deps) {
         const result = await event(snapshot, "Stop");
         deliver(session, result);
         snapshot.stopResult = result;
+        // Three-section resume summary for the session that just stopped. Optional:
+        // only fires when the host wires `summary` (the real app does, via
+        // session_summary_write). Tests that build the host without it are unaffected.
+        try {
+          if (typeof deps.summary === "function" && typeof snapshot.root === "string" && snapshot.root) {
+            const files = [...(snapshot.changedFiles instanceof Set ? snapshot.changedFiles : [])].slice(-50);
+            const did = Array.isArray(snapshot.did) ? snapshot.did.slice(-20) : [];
+            await deps.summary({ sessionId: String(session.id), cwd: snapshot.root, did, files, stoppedAt: Date.now() });
+          }
+        } catch (e) { /* summary is best-effort; never fail the run on it */ }
       }
     }
   }
@@ -197,6 +231,15 @@ export function createContextHost(deps) {
     const attempted = result?.failure?.attempted !== false;
     const writing = new Set(["write", "edit", "multiedit", "delete", "move", "copy", "mkdir", "format", "write_file", "edit_file"]);
     if (attempted) await event(snapshot, "PostToolUse", { ...details, success: deps.succeeded(call, result) === true && result?.mutated !== false && (writing.has(call?.type) || result?.mutated === true) });
+    // Accumulate what this run touched so the Stop hook can leave a three-section
+    // resume summary (停在哪 / 做过的事 / 改过的文件). Only real mutations count.
+    if (attempted && (writing.has(call?.type) || result?.mutated === true)) {
+      if (!(snapshot.changedFiles instanceof Set)) snapshot.changedFiles = new Set();
+      for (const t of details.targets) snapshot.changedFiles.add(t);
+      if (!Array.isArray(snapshot.did)) snapshot.did = [];
+      const label = details.tool || call?.type || "tool";
+      snapshot.did.push(details.targets[0] ? label + " " + details.targets[0] : label);
+    }
     return result;
   }
 

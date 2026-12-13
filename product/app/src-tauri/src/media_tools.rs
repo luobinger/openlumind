@@ -602,7 +602,413 @@ pub async fn assembly_frame_capture(
     .map_err(|e| format!("assembly_frame_capture task error: {e}"))?
 }
 
-/// Preview an Office document (returns structured text/HTML summary or QuickLook thumbnail on macOS).
+/// 预览读取的硬上限。office 文件是 ZIP，解压后可能远大于原文件；压缩炸弹用
+/// 「单条目 + 总预算」两道闸挡住，读取永远走 `take`，不按条目自报大小分配。
+const OFFICE_PREVIEW_MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
+const OFFICE_PREVIEW_MAX_TEXT_BYTES: usize = 256 * 1024;
+const OFFICE_PREVIEW_MAX_ENTRY_BYTES: u64 = 8 * 1024 * 1024;
+const OFFICE_PREVIEW_MAX_TOTAL_ENTRY_BYTES: u64 = 32 * 1024 * 1024;
+
+fn office_text_ext(ext: &str) -> bool {
+    matches!(
+        ext,
+        "txt" | "md" | "markdown" | "csv" | "tsv" | "json" | "log" | "xml" | "yaml" | "yml" | "ini" | "conf"
+    )
+}
+
+fn truncate_utf8(mut text: String, max_bytes: usize) -> String {
+    if text.len() <= max_bytes {
+        return text;
+    }
+    let mut end = max_bytes;
+    while end > 0 && !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    text.truncate(end);
+    text
+}
+
+/// `/Type/Page` 与 `/Type /Page` 都算页面对象，`/Type/Pages`（页面树）不算。
+fn count_pdf_pages(bytes: &[u8]) -> usize {
+    let mut count = 0;
+    let mut index = 0;
+    while index + 5 <= bytes.len() {
+        if &bytes[index..index + 5] == b"/Type" {
+            let mut after = index + 5;
+            while after < bytes.len() && bytes[after] == b' ' {
+                after += 1;
+            }
+            if after + 4 <= bytes.len()
+                && &bytes[after..after + 4] == b"Page"
+                && bytes.get(after + 4) != Some(&b's')
+            {
+                count += 1;
+            }
+        }
+        index += 1;
+    }
+    count
+}
+
+/// 从 Office 的 XML 片段里抽纯文本：段落/行标签转换行，其余标签剥掉，实体解码。
+/// 这不是完整 XML 解析器，只面向 docx/pptx 的文本层；表格与格式不在预览里伪装出来。
+fn office_xml_text(xml: &str) -> String {
+    let mut replaced = xml.to_string();
+    for tag in [
+        "</w:p>", "</a:p>", "</text:p>", "</si>", "</row>", "<w:br/>", "<w:br></w:br>",
+    ] {
+        replaced = replaced.replace(tag, "\n");
+    }
+    replaced = replaced.replace("<w:tab/>", "\t");
+    let mut out = String::with_capacity(replaced.len());
+    let mut in_tag = false;
+    for ch in replaced.chars() {
+        match ch {
+            '<' => in_tag = true,
+            '>' => in_tag = false,
+            _ if !in_tag => out.push(ch),
+            _ => {}
+        }
+    }
+    let out = crate::ai::decode_html_entities(&out);
+    let mut cleaned = String::new();
+    let mut blank = 0;
+    for line in out.lines().map(str::trim_end) {
+        if line.trim().is_empty() {
+            blank += 1;
+            if blank > 1 { continue; }
+        } else {
+            blank = 0;
+        }
+        cleaned.push_str(line);
+        cleaned.push('\n');
+    }
+    cleaned
+}
+
+fn read_zip_entry(
+    zip: &mut zip::ZipArchive<std::fs::File>,
+    name: &str,
+    budget: &mut u64,
+) -> Result<Option<String>, String> {
+    let mut entry = match zip.by_name(name) {
+        Ok(entry) => entry,
+        Err(zip::result::ZipError::FileNotFound) => return Ok(None),
+        Err(error) => return Err(format!("office_preview: 无法读取 {name}：{error}")),
+    };
+    let declared = entry.size();
+    if declared > OFFICE_PREVIEW_MAX_ENTRY_BYTES {
+        return Err(format!(
+            "office_preview: {name} 解压后 {declared} 字节，超过单条目上限 {}",
+            OFFICE_PREVIEW_MAX_ENTRY_BYTES
+        ));
+    }
+    if declared > *budget {
+        return Err(format!(
+            "office_preview: 文档解压总量超过 {} 字节上限，已停止读取",
+            OFFICE_PREVIEW_MAX_TOTAL_ENTRY_BYTES
+        ));
+    }
+    let mut bytes = Vec::new();
+    entry
+        .by_ref()
+        .take(declared.saturating_add(1))
+        .read_to_end(&mut bytes)
+        .map_err(|error| format!("office_preview: 读取 {name} 失败：{error}"))?;
+    if bytes.len() as u64 > declared {
+        return Err(format!("office_preview: {name} 实际大小与 ZIP 声明不一致，已拒绝"));
+    }
+    *budget = budget.saturating_sub(bytes.len() as u64);
+    Ok(Some(String::from_utf8_lossy(&bytes).into_owned()))
+}
+
+/// 精确数 `<tag>` / `<tag ...>`，不把 `<w:pPr` 这种同前缀标签算成 `<w:p>`。
+fn count_xml_tag(xml: &str, tag: &str) -> usize {
+    let needle = format!("<{tag}");
+    let mut count = 0;
+    let mut rest = xml;
+    while let Some(index) = rest.find(&needle) {
+        let after = &rest[index + needle.len()..];
+        match after.chars().next() {
+            Some('>') | Some('/') => count += 1,
+            Some(ch) if ch.is_whitespace() => count += 1,
+            _ => {}
+        }
+        rest = after;
+    }
+    count
+}
+
+fn xml_attribute(xml: &str, tag: &str, attribute: &str) -> Vec<String> {
+    let needle = format!("<{tag}");
+    let mut values = Vec::new();
+    let mut rest = xml;
+    while let Some(index) = rest.find(&needle) {
+        let after = &rest[index..];
+        let end = after.find('>').unwrap_or(after.len());
+        let element = &after[..end];
+        if let Some(attr_index) = element.find(&format!("{attribute}=\"")) {
+            let value = &element[attr_index + attribute.len() + 2..];
+            if let Some(close) = value.find('"') {
+                values.push(crate::ai::decode_html_entities(&value[..close]));
+            }
+        }
+        rest = &after[end.min(after.len())..];
+        if rest.len() == after.len() { break; }
+    }
+    values
+}
+
+fn preview_docx(path: &Path, size: u64) -> Result<Value, String> {
+    let file = std::fs::File::open(path).map_err(|error| format!("office_preview: {error}"))?;
+    let mut zip = zip::ZipArchive::new(file).map_err(|error| format!("office_preview: 不是有效的 docx：{error}"))?;
+    let mut budget = OFFICE_PREVIEW_MAX_TOTAL_ENTRY_BYTES;
+    let xml = read_zip_entry(&mut zip, "word/document.xml", &mut budget)?
+        .ok_or_else(|| "office_preview: docx 缺少 word/document.xml，文件可能已损坏".to_string())?;
+    let mut text = office_xml_text(&xml);
+    let truncated = text.len() > OFFICE_PREVIEW_MAX_TEXT_BYTES;
+    if truncated {
+        text = truncate_utf8(text, OFFICE_PREVIEW_MAX_TEXT_BYTES);
+    }
+    let paragraphs = count_xml_tag(&xml, "w:p");
+    let tables = count_xml_tag(&xml, "w:tbl");
+    Ok(json!({
+        "format": "docx",
+        "text": text,
+        "truncated": truncated,
+        "metadata": {
+            "paragraphs": paragraphs,
+            "tables": tables,
+            "bytesOnDisk": size,
+        },
+        "warnings": [],
+    }))
+}
+
+fn preview_pptx(path: &Path, size: u64) -> Result<Value, String> {
+    let file = std::fs::File::open(path).map_err(|error| format!("office_preview: {error}"))?;
+    let mut zip = zip::ZipArchive::new(file).map_err(|error| format!("office_preview: 不是有效的 pptx：{error}"))?;
+    let mut slides: Vec<(u32, String)> = Vec::new();
+    for index in 0..zip.len() {
+        let name = zip.by_index(index).map(|entry| entry.name().to_string()).unwrap_or_default();
+        let Some(number) = name
+            .strip_prefix("ppt/slides/slide")
+            .and_then(|rest| rest.strip_suffix(".xml"))
+            .and_then(|number| number.parse::<u32>().ok())
+        else {
+            continue;
+        };
+        slides.push((number, name));
+    }
+    slides.sort_by_key(|(number, _)| *number);
+    if slides.is_empty() {
+        return Err("office_preview: pptx 里没有幻灯片，文件可能已损坏".into());
+    }
+    let mut budget = OFFICE_PREVIEW_MAX_TOTAL_ENTRY_BYTES;
+    let mut text = String::new();
+    let mut truncated = false;
+    for (number, name) in &slides {
+        text.push_str(&format!("[Slide {number}]\n"));
+        if let Some(xml) = read_zip_entry(&mut zip, name, &mut budget)? {
+            let slide = office_xml_text(&xml);
+            text.push_str(&slide);
+            if !slide.ends_with('\n') { text.push('\n'); }
+        }
+        if text.len() > OFFICE_PREVIEW_MAX_TEXT_BYTES {
+            text = truncate_utf8(text, OFFICE_PREVIEW_MAX_TEXT_BYTES);
+            truncated = true;
+            break;
+        }
+    }
+    Ok(json!({
+        "format": "pptx",
+        "text": text,
+        "truncated": truncated,
+        "metadata": {
+            "slides": slides.len(),
+            "bytesOnDisk": size,
+        },
+        "warnings": [],
+    }))
+}
+
+fn preview_xlsx(path: &Path, size: u64) -> Result<Value, String> {
+    let file = std::fs::File::open(path).map_err(|error| format!("office_preview: {error}"))?;
+    let mut zip = zip::ZipArchive::new(file).map_err(|error| format!("office_preview: 不是有效的 xlsx：{error}"))?;
+    let mut budget = OFFICE_PREVIEW_MAX_TOTAL_ENTRY_BYTES;
+    let workbook = read_zip_entry(&mut zip, "xl/workbook.xml", &mut budget)?
+        .ok_or_else(|| "office_preview: xlsx 缺少 xl/workbook.xml，文件可能已损坏".to_string())?;
+    let sheets = xml_attribute(&workbook, "sheet", "name");
+    // 共享字符串是去重池；单元格的 t="s" 存的是池下标。只把池拼出来会丢掉行列关系，
+    // 所以第一张 worksheet 的值按行输出，文本单元格解析回池里的字符串。
+    let shared: Vec<String> = read_zip_entry(&mut zip, "xl/sharedStrings.xml", &mut budget)?
+        .map(|xml| {
+            let mut values = Vec::new();
+            let mut rest = xml.as_str();
+            while let Some(start) = rest.find("<si") {
+                let after = &rest[start..];
+                let end = after.find("</si>").map(|index| index + 5).unwrap_or(after.len());
+                values.push(office_xml_text(&after[..end]).trim().to_string());
+                rest = &after[end.min(after.len())..];
+                if rest.len() == after.len() { break; }
+            }
+            values
+        })
+        .unwrap_or_default();
+    let mut sheet_name = None;
+    let mut rows: Vec<String> = Vec::new();
+    for index in 0..zip.len() {
+        let name = zip.by_index(index).map(|entry| entry.name().to_string()).unwrap_or_default();
+        if name.starts_with("xl/worksheets/sheet") && name.ends_with(".xml") {
+            let xml = read_zip_entry(&mut zip, &name, &mut budget)?
+                .ok_or_else(|| "office_preview: 读取 worksheet 失败".to_string())?;
+            sheet_name = Some(name);
+            for row in xml.split("</row>") {
+                let mut cells: Vec<String> = Vec::new();
+                for cell in row.split("</c>") {
+                    let Some(value_start) = cell.find("<v>") else { continue };
+                    let value = &cell[value_start + 3..];
+                    let Some(value_end) = value.find("</v>") else { continue };
+                    let raw = crate::ai::decode_html_entities(&value[..value_end]);
+                    let is_shared = cell.contains("t=\"s\"");
+                    cells.push(if is_shared {
+                        raw.parse::<usize>()
+                            .ok()
+                            .and_then(|index| shared.get(index).cloned())
+                            .unwrap_or_default()
+                    } else {
+                        raw
+                    });
+                }
+                if !cells.is_empty() {
+                    rows.push(cells.join("\t"));
+                }
+                if rows.len() >= 200 {
+                    break;
+                }
+            }
+            if xml.contains("<t>") && shared.is_empty() {
+                // 内联字符串（t="inlineStr"）也走文本抽取，至少不让预览空白。
+                let inline = office_xml_text(&xml);
+                if !inline.trim().is_empty() { rows.push(inline.trim().to_string()); }
+            }
+            break;
+        }
+    }
+    if rows.is_empty() && sheets.is_empty() {
+        return Err("office_preview: xlsx 里没有工作表，文件可能已损坏".into());
+    }
+    let mut text = String::new();
+    if !sheets.is_empty() {
+        text.push_str(&format!("Sheets: {}\n", sheets.join(", ")));
+    }
+    if let Some(name) = &sheet_name {
+        text.push_str(&format!("First sheet: {name}\n"));
+    }
+    text.push_str(&rows.join("\n"));
+    let truncated = text.len() > OFFICE_PREVIEW_MAX_TEXT_BYTES;
+    if truncated {
+        text = truncate_utf8(text, OFFICE_PREVIEW_MAX_TEXT_BYTES);
+    }
+    Ok(json!({
+        "format": "xlsx",
+        "text": text,
+        "truncated": truncated,
+        "metadata": {
+            "sheets": sheets,
+            "sharedStrings": shared.len(),
+            "previewRows": rows.len(),
+            "bytesOnDisk": size,
+        },
+        "warnings": [],
+    }))
+}
+
+fn preview_pdf(path: &Path, size: u64) -> Result<Value, String> {
+    if size > OFFICE_PREVIEW_MAX_FILE_BYTES {
+        return Err(format!(
+            "office_preview: PDF 大小 {size} 字节，超过 {} 字节上限",
+            OFFICE_PREVIEW_MAX_FILE_BYTES
+        ));
+    }
+    let bytes = std::fs::read(path).map_err(|error| format!("office_preview: 读取 PDF 失败：{error}"))?;
+    let header = String::from_utf8_lossy(&bytes[..bytes.len().min(16)]).to_string();
+    let version = header
+        .strip_prefix("%PDF-")
+        .map(|rest| rest.chars().take_while(|ch| ch.is_ascii_digit() || *ch == '.').collect::<String>());
+    let encrypted = bytes.windows(8).any(|window| window == b"/Encrypt");
+    let page_markers = count_pdf_pages(&bytes);
+    let mut warnings: Vec<String> = Vec::new();
+    let mut text = String::new();
+    if encrypted {
+        warnings.push("PDF 已加密（/Encrypt）：只返回基础信息，不解密正文".to_string());
+    } else {
+        match pdf_extract::extract_text_from_mem(&bytes) {
+            Ok(extracted) => text = extracted,
+            Err(error) => warnings.push(format!("PDF 文本层提取失败：{error}")),
+        }
+    }
+    let truncated = text.len() > OFFICE_PREVIEW_MAX_TEXT_BYTES;
+    if truncated {
+        text = truncate_utf8(text, OFFICE_PREVIEW_MAX_TEXT_BYTES);
+        warnings.push(format!(
+            "预览截断到 {} 字节；完整正文请用 read_document 或分段工具",
+            OFFICE_PREVIEW_MAX_TEXT_BYTES
+        ));
+    }
+    Ok(json!({
+        "format": "pdf",
+        "text": text,
+        "truncated": truncated,
+        "metadata": {
+            "version": version,
+            "pages": page_markers.max(1),
+            "encrypted": encrypted,
+            "bytesOnDisk": size,
+        },
+        "warnings": warnings,
+    }))
+}
+
+fn preview_text_file(path: &Path, size: u64, ext: &str) -> Result<Value, String> {
+    let file = std::fs::File::open(path).map_err(|error| format!("office_preview: {error}"))?;
+    let mut bytes = Vec::new();
+    file.take(OFFICE_PREVIEW_MAX_TEXT_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| format!("office_preview: 读取文本失败：{error}"))?;
+    let truncated = bytes.len() > OFFICE_PREVIEW_MAX_TEXT_BYTES || size > OFFICE_PREVIEW_MAX_TEXT_BYTES as u64;
+    bytes.truncate(OFFICE_PREVIEW_MAX_TEXT_BYTES);
+    let text = String::from_utf8_lossy(&bytes).into_owned();
+    let lines = text.lines().count();
+    Ok(json!({
+        "format": ext,
+        "text": text,
+        "truncated": truncated,
+        "metadata": { "lines": lines, "bytesOnDisk": size },
+        "warnings": if truncated { json!([format!("预览截断到 {} 字节", OFFICE_PREVIEW_MAX_TEXT_BYTES)]) } else { json!([]) },
+    }))
+}
+
+fn preview_document(path: &Path, ext: &str, size: u64) -> Result<Value, String> {
+    if size > OFFICE_PREVIEW_MAX_FILE_BYTES {
+        return Err(format!(
+            "office_preview: 文件 {size} 字节，超过 {} 字节上限",
+            OFFICE_PREVIEW_MAX_FILE_BYTES
+        ));
+    }
+    match ext {
+        "docx" => preview_docx(path, size),
+        "pptx" => preview_pptx(path, size),
+        "xlsx" => preview_xlsx(path, size),
+        "pdf" => preview_pdf(path, size),
+        other if office_text_ext(other) => preview_text_file(path, size, other),
+        other => Err(format!(
+            "office_preview: 不支持 .{other}；支持 docx/xlsx/pptx/pdf/txt/md/csv/json"
+        )),
+    }
+}
+
+/// Preview an Office document (returns structured read-only text summary).
 #[tauri::command]
 pub async fn office_preview(path: String) -> Result<Value, String> {
     let resolved = crate::files::require_inside_workspace(&path, false)?;
@@ -615,12 +1021,25 @@ pub async fn office_preview(path: String) -> Result<Value, String> {
         .unwrap_or("")
         .to_ascii_lowercase();
     let size = std::fs::metadata(&resolved).map(|m| m.len()).unwrap_or(0);
+    let display = resolved.to_string_lossy().into_owned();
+    let kind = if ext == "pdf" {
+        "pdf"
+    } else if office_text_ext(&ext) {
+        "text"
+    } else {
+        "office"
+    };
+    let preview_ext = ext.clone();
+    let preview = tauri::async_runtime::spawn_blocking(move || preview_document(&resolved, &preview_ext, size))
+        .await
+        .map_err(|error| format!("office_preview task error: {error}"))??;
     Ok(json!({
         "ok": true,
-        "path": resolved.to_string_lossy().into_owned(),
+        "path": display,
         "ext": ext,
         "size": size,
-        "kind": if ext == "pdf" { "pdf" } else { "office" },
+        "kind": kind,
+        "preview": preview,
     }))
 }
 
@@ -842,5 +1261,158 @@ mod tests {
         assert!(validate_safe_rel_path("a/b.txt").is_ok());
         assert!(validate_safe_rel_path("../etc/passwd").is_err());
         assert!(validate_safe_rel_path("/etc/passwd").is_err());
+    }
+
+    fn preview_dir() -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("openlumind-office-preview-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn write_zip(path: &std::path::Path, entries: &[(&str, &str)]) {
+        let file = std::fs::File::create(path).unwrap();
+        let mut writer = zip::ZipWriter::new(file);
+        for (name, content) in entries {
+            writer
+                .start_file(*name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            writer.write_all(content.as_bytes()).unwrap();
+        }
+        writer.finish().unwrap();
+    }
+
+    #[test]
+    fn office_preview_extracts_real_docx_text_instead_of_only_metadata() {
+        let dir = preview_dir();
+        let path = dir.join("spec.docx");
+        write_zip(
+            &path,
+            &[(
+                "word/document.xml",
+                "<w:document><w:body>\
+                 <w:p><w:pPr><w:tabs/></w:pPr><w:r><w:t>液压泵</w:t></w:r><w:r><w:t>选型说明</w:t></w:r></w:p>\
+                 <w:p><w:r><w:t>额定压力 31.5 MPa &amp; 排量 40 mL/r</w:t></w:r></w:p>\
+                 <w:tbl><w:tblPr/><w:tr><w:tc><w:p><w:r><w:t>表1</w:t></w:r></w:p></w:tc></w:tr></w:tbl>\
+                 </w:body></w:document>",
+            )],
+        );
+        let size = std::fs::metadata(&path).unwrap().len();
+        let preview = preview_document(&path, "docx", size).unwrap();
+        assert_eq!(preview["format"], "docx");
+        let text = preview["text"].as_str().unwrap();
+        assert!(text.contains("液压泵选型说明"), "{text}");
+        assert!(text.contains("31.5 MPa & 排量"), "实体必须解码: {text}");
+        assert!(!text.contains("<w:t>"), "不能把 XML 标签当正文: {text}");
+        assert_eq!(preview["metadata"]["paragraphs"], 3);
+        assert_eq!(preview["metadata"]["tables"], 1);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn office_preview_reads_xlsx_sheet_names_and_cell_values() {
+        let dir = preview_dir();
+        let path = dir.join("report.xlsx");
+        write_zip(
+            &path,
+            &[
+                (
+                    "xl/workbook.xml",
+                    "<workbook><sheets><sheet name=\"选型\" sheetId=\"1\"/><sheet name=\"BOM\" sheetId=\"2\"/></sheets></workbook>",
+                ),
+                (
+                    "xl/sharedStrings.xml",
+                    "<sst><si><t>齿轮泵</t></si><si><t>高压柱塞泵</t></si></sst>",
+                ),
+                (
+                    "xl/worksheets/sheet1.xml",
+                    "<worksheet><sheetData>\
+                     <row r=\"1\"><c r=\"A1\" t=\"s\"><v>0</v></c><c r=\"B1\" t=\"s\"><v>1</v></c></row>\
+                     <row r=\"2\"><c r=\"A2\"><v>12</v></c><c r=\"B2\"><v>31.5</v></c></row>\
+                     </sheetData></worksheet>",
+                ),
+            ],
+        );
+        let size = std::fs::metadata(&path).unwrap().len();
+        let preview = preview_document(&path, "xlsx", size).unwrap();
+        assert_eq!(preview["metadata"]["sheets"][0], "选型");
+        assert_eq!(preview["metadata"]["sheets"][1], "BOM");
+        assert_eq!(preview["metadata"]["sharedStrings"], 2);
+        let text = preview["text"].as_str().unwrap();
+        assert!(text.contains("齿轮泵\t高压柱塞泵"), "{text}");
+        assert!(text.contains("12\t31.5"), "{text}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn office_preview_reads_pptx_slides_and_rejects_corrupt_or_huge_entries() {
+        let dir = preview_dir();
+        let path = dir.join("deck.pptx");
+        write_zip(
+            &path,
+            &[
+                ("ppt/slides/slide1.xml", "<p:sld><a:p><a:r><a:t>第一页</a:t></a:r></a:p></p:sld>"),
+                ("ppt/slides/slide2.xml", "<p:sld><a:p><a:r><a:t>第二页</a:t></a:r></a:p></p:sld>"),
+            ],
+        );
+        let size = std::fs::metadata(&path).unwrap().len();
+        let preview = preview_document(&path, "pptx", size).unwrap();
+        let text = preview["text"].as_str().unwrap();
+        assert!(text.contains("[Slide 1]") && text.contains("第一页"), "{text}");
+        assert!(text.contains("[Slide 2]") && text.contains("第二页"), "{text}");
+        assert_eq!(preview["metadata"]["slides"], 2);
+
+        let corrupt = dir.join("broken.docx");
+        std::fs::write(&corrupt, b"this is not a zip").unwrap();
+        let size = std::fs::metadata(&corrupt).unwrap().len();
+        let error = preview_document(&corrupt, "docx", size).unwrap_err();
+        assert!(error.contains("不是有效的 docx"), "{error}");
+
+        // 压缩炸弹：单条目声明/实际 9 MB，超过 8 MB 上限，必须在分配前拒绝。
+        let bomb = dir.join("bomb.docx");
+        let huge = "x".repeat(9 * 1024 * 1024);
+        write_zip(&bomb, &[("word/document.xml", &huge)]);
+        let size = std::fs::metadata(&bomb).unwrap().len();
+        let error = preview_document(&bomb, "docx", size).unwrap_err();
+        assert!(error.contains("超过单条目上限"), "{error}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn office_preview_covers_text_csv_and_pdf_basic_info() {
+        let dir = preview_dir();
+        let text_path = dir.join("readme.md");
+        std::fs::write(&text_path, "# 标题\n正文 第二行\n").unwrap();
+        let size = std::fs::metadata(&text_path).unwrap().len();
+        let preview = preview_document(&text_path, "md", size).unwrap();
+        assert_eq!(preview["format"], "md");
+        assert_eq!(preview["metadata"]["lines"], 2);
+        assert!(preview["text"].as_str().unwrap().contains("正文"));
+
+        let csv_path = dir.join("bom.csv");
+        let big = format!("型号,数量\n{}", "齿轮泵,12\n".repeat(40_000));
+        std::fs::write(&csv_path, big).unwrap();
+        let size = std::fs::metadata(&csv_path).unwrap().len();
+        let preview = preview_document(&csv_path, "csv", size).unwrap();
+        assert_eq!(preview["truncated"], true);
+        assert!(preview["text"].as_str().unwrap().len() <= OFFICE_PREVIEW_MAX_TEXT_BYTES);
+
+        let pdf_path = dir.join("page.pdf");
+        let pdf = "%PDF-1.4\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n\
+                   2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n\
+                   3 0 obj << /Type /Page /Parent 2 0 R >> endobj\n%%EOF\n";
+        std::fs::write(&pdf_path, pdf).unwrap();
+        let size = std::fs::metadata(&pdf_path).unwrap().len();
+        let preview = preview_document(&pdf_path, "pdf", size).unwrap();
+        assert_eq!(preview["format"], "pdf");
+        assert_eq!(preview["metadata"]["version"], "1.4");
+        assert_eq!(preview["metadata"]["pages"], 1, "页面树 /Pages 不能被当成页面");
+        assert!(!preview["metadata"]["encrypted"].as_bool().unwrap());
+
+        let unknown = dir.join("legacy.doc");
+        std::fs::write(&unknown, b"legacy").unwrap();
+        let size = std::fs::metadata(&unknown).unwrap().len();
+        let error = preview_document(&unknown, "doc", size).unwrap_err();
+        assert!(error.contains("不支持 .doc"), "{error}");
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

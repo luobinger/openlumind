@@ -386,13 +386,20 @@ def test_correction_discipline_in_agent_core():
     agent_sys, agent_blocks = G.build_system(g, "agent", {"engineering"}, None, d)
     assert "agent_core" in agent_blocks
     for marker in (
+        "Three request shapes",
+        "Turn endings:",
+        "shall I continue?",
         "Correction discipline",
         "change the user's code, conclusion, or decision",
         "no apology essay",
         "never bring up a settled mistake again",
         "are you sure?",
+        "proof you were wrong",
     ):
         assert marker in agent_sys, f"missing correction marker: {marker}"
+    for pull_id in ("delivery_contract", "corrections", "temperament", "humor", "lateral_craft"):
+        assert pull_id in G.pullable_ids(g), f"missing pull-only module: {pull_id}"
+        assert pull_id not in agent_blocks, f"pull-only module {pull_id} leaked into head"
     # 不与 truth_core 重复核心条款
     ac = open(os.path.join(d, "agent_core.txt"), encoding="utf-8").read()
     assert "Partial work is not completion" not in ac

@@ -45,6 +45,7 @@ mod lint;
 mod lsp;
 mod marketplace;
 mod mcp;
+mod machine;
 mod config_io;
 mod keychain_store;
 mod embedded_browser;
@@ -74,7 +75,10 @@ mod safelog;
 mod sandbox;
 mod secret_vault;
 mod session_registry;
+mod chat_mirror;
 mod shell_env;
+mod shell_snapshot;
+mod watchdog;
 mod ssh;
 mod sysctl;
 mod tasks;
@@ -353,6 +357,13 @@ pub fn run() {
         builder = builder.plugin(tauri_plugin_macos_fps::init());
     }
 
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    {
+        builder = builder.on_web_content_process_terminate(|webview| {
+            watchdog::handle_webview_terminated(webview);
+        });
+    }
+
     builder
         .setup(|app| {
             #[cfg(desktop)]
@@ -384,6 +395,14 @@ pub fn run() {
                 }
             }
 
+            // 后台看门狗：主线程卡顿 / WebContent 终止 / 内存占用写进 crash.log，
+            // 让用户端的卡死留下可问的痕迹（之前只有读取端，没有写入端）。
+            watchdog::spawn_watchdog();
+            // 用户交互式 shell 的函数快照：Agent 命令开头 source 它。首次启动生成，
+            // 之后每次启动刷新一次，用户改了 .zshrc 里的函数重启就生效。
+            std::thread::spawn(|| {
+                let _ = shell_snapshot::refresh();
+            });
             if let Err(error) = local_brain::start(app.handle()) {
                 use tauri_plugin_dialog::DialogExt;
                 let handle = app.handle().clone();
@@ -561,11 +580,22 @@ pub fn run() {
             conversation_store::conversation_transcript_truncate,
             conversation_store::conversation_rendered_put,
             conversation_store::conversation_rendered_load,
+            conversation_store::conversation_checklist_read,
+            conversation_store::conversation_checklist_write,
+            conversation_store::conversation_checklist_confirm,
             session_registry::session_registry_put,
             session_registry::session_registry_beat,
             session_registry::session_registry_remove,
             session_registry::session_registry_list,
             session_registry::session_registry_awake,
+            session_registry::session_summary_write,
+            shell_snapshot::shell_snapshot_refresh,
+            shell_snapshot::shell_snapshot_status,
+            chat_mirror::chat_mirror_write,
+            chat_mirror::chat_mirror_read,
+            watchdog::watchdog_beat,
+            watchdog::watchdog_webcontent_terminated,
+            watchdog::watchdog_footprint,
             stream_draft::stream_draft_append,
             stream_draft::stream_draft_read_all,
             stream_draft::stream_draft_snapshot,
@@ -597,6 +627,7 @@ pub fn run() {
             git::git_show,
             ui_clone::ui_diff,
             env_probe::probe_env,
+            machine::machine_probe_command,
             lint::project_lint_run,
             git::git_stash,
             git::git_stash_pop,
@@ -658,6 +689,7 @@ pub fn run() {
             mcp::skills_dir,
             mcp::skills_write_file,
             mcp::skills_delete,
+            mcp::plugin_user_config_read,
             capture::capture_url,
             capture::capture_url_frames,
             browser::browser_navigate,
@@ -698,6 +730,7 @@ pub fn run() {
             extensions::ext_install_from_path,
             terminal::term_open,
             terminal::term_output_spool,
+            terminal::term_history_page,
             terminal::term_write,
             terminal::term_resize,
             terminal::term_close,

@@ -4677,6 +4677,11 @@ const PROMPT_NAMES: &[&str] = &[
     "answer_professional",
     "images",
     "rule_leverage",
+    "delivery_contract",
+    "corrections",
+    "temperament",
+    "humor",
+    "lateral_craft",
     // 模式
     "chat",
     "plan",
@@ -5195,7 +5200,7 @@ mod tests {
             .iter()
             .filter_map(|t| t.pointer("/function/name")?.as_str().map(str::to_string))
             .collect();
-        assert_eq!(known.len(), 87, "0.14.31 收敛目录应为 87 个工具，实际 {} 个", known.len());
+        assert_eq!(known.len(), 92, "0.14.31 收敛目录 87 + advisor + 0.14.32 四个工具应为 92 个，实际 {} 个", known.len());
 
         // 判据要窄。提示词里大量反引号包着的是枚举值（`staged_roles`）、字段名（`owner_id`）、
         // CSS 变量，不是工具。只有两种情况算「点名要求调用工具」：写成调用形态 `name(`，
@@ -8862,7 +8867,12 @@ mod tests {
             // 8_140：2026-09-02，answer_quality 加了一条**长度锚**（+68 token，见上面
             // 6_400 那条的账）。这条断言量的是「automation 不该付 UI 税」，而这一笔和
             // UI 层无关 —— 它是常驻层的公共开销，每一档都一起涨，UI 税本身没变。
-            automation_tokens < 8_140,
+            //
+            // 8_700：2026-12-12，0.14.32 常驻层增补（truth_core 的空结果/真假来源、
+            // reasoning 的换路/短追问/正文进度等）实测 ~8_584 token。这些全部落在
+            // **每个模式都吃的常驻层**，不是 UI 层 —— 下面那几条"不含 michael-design
+            // 各层"的断言仍是这一条真正的保证，且仍然成立。记账后抬到 8_700。
+            automation_tokens < 8_700,
             "automation prompt should not pay the UI tax: ~{automation_tokens} tokens ({} bytes)",
             automation_system.len()
         );

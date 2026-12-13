@@ -84,6 +84,20 @@ class HealthTests(unittest.TestCase):
         self.assertEqual(health.inspect_result('npm build', '', {'artifactVerified': True}), [])
         self.assertEqual(health.inspect_result('pytest', '2 passed'), [])
 
+    def test_cancelled_zero_tests_and_read_failure_stay_distinct(self):
+        # 用户停止后，旧 shell 行残留的 "0 tests ran" 不能被当成假成功。
+        cancelled = health.inspect_result('pytest', '0 tests ran\n[CANCELLED]', {})
+        self.assertEqual(len(cancelled), 1)
+        self.assertIn('[cancelled]', cancelled[0])
+        self.assertNotIn('false-success', cancelled[0])
+        self.assertEqual(health.inspect_result('pytest', 'anything', {'cancelled': True}), ['[cancelled] 本次执行被取消，结果不能作为通过或失败证据。'])
+        # 测试命令根本没启动，与「跑了 0 条」分开报。
+        not_run = health.inspect_result('pytest', 'zsh: command not found: pytest', {})
+        self.assertTrue(any('[test-not-run]' in note for note in not_run))
+        self.assertFalse(any('false-success' in note for note in not_run))
+        # 首条错误提取跳过 "0 failed" 这种成功摘要。
+        self.assertEqual(health.first_error('noise\n0 failed, 12 passed\nError: real failure'), 'Error: real failure')
+
     def test_real_prepare_attaches_correction(self):
         body = {'messages': history('0 tests ran', 1)}
         with patch.object(brain, '_is_aux_request', return_value=False), patch.object(brain, 'knowledge_index') as knowledge:
@@ -134,7 +148,7 @@ class HealthTests(unittest.TestCase):
 
     def test_schema_mutation_and_dispatch_contract(self):
         catalog = brain.TOOL_BY_NAME_01431
-        self.assertEqual(len(catalog), 88)
+        self.assertEqual(len(catalog), 92)
         def valid(entry):
             return entry['function']['parameters']['properties'].get('cwd', {}).get('type') == 'string' and '6 concurrent' in entry['function']['description']
         self.assertTrue(valid(catalog['bash']))
@@ -165,6 +179,21 @@ class HealthTests(unittest.TestCase):
             self.assertFalse(captured[1][1]['provider']['allow_fallbacks'])
             self.assertEqual(captured[1][1]['provider']['data_collection'], 'deny')
             self.assertIn('cwd', captured[0][1]['tools'][0]['parameters']['properties'])
+        asyncio.run(drive())
+
+    def test_advisor_endpoint_respects_wall_auto_advisor(self):
+        async def drive():
+            called = []
+            async def fake(body, headers):
+                called.append(body)
+                return 'advice'
+            with patch.object(gateway, '_consult_advisor', side_effect=fake):
+                async with httpx.AsyncClient(transport=httpx.ASGITransport(app=gateway.app), base_url='http://test') as client:
+                    off = await client.post('/api/agent/advisor', json={'messages': [{'role': 'user', 'content': 'x'}], 'wallAutoAdvisor': False})
+                    on = await client.post('/api/agent/advisor', json={'messages': [{'role': 'user', 'content': 'x'}]})
+            self.assertEqual(off.json(), {'advice': ''})
+            self.assertEqual(on.json(), {'advice': 'advice'})
+            self.assertEqual(len(called), 1)
         asyncio.run(drive())
 
     def test_advisor_real_route_is_independent_and_capped_at_six(self):

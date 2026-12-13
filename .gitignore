@@ -53,7 +53,7 @@ product/scripts/prompt_v3_oracle/target/
 .zcode-site.json
 
 # 本地保留 / 并行产出（见 design/status/HANDOFF.md，勿提交）
-reverse-engineering/
+/reverse-engineering/
 website/tutorial/07-desktop-ide.html
 website/tutorial/08-data-safety.html
 website/tutorial/09-frontend-and-around.html

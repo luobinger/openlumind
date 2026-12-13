@@ -4,7 +4,11 @@
     "function": {
       "name": "advisor",
       "description": "Ask an independent stronger planning model for a read-only second opinion after two repeated errors or three calls without new evidence. At most six consultations per task; respects wallAutoAdvisor and all permission gates. No recursive subagent calls.",
-      "parameters": {"type": "object", "properties": {}, "additionalProperties": false}
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
     }
   },
   {
@@ -609,7 +613,10 @@
       "parameters": {
         "type": "object",
         "properties": {
-          "cwd": {"type": "string", "description": "Working directory for this command only, subject to workspace permission gates."},
+          "cwd": {
+            "type": "string",
+            "description": "Working directory for this command only, subject to workspace permission gates."
+          },
           "about": {
             "type": "string",
             "description": "One sentence shown to the user: what this call is for."
@@ -2402,7 +2409,7 @@
     "type": "function",
     "function": {
       "name": "load_guide",
-      "description": "Fetch one of the IDE's on-demand guides by id. The system prompt is deliberately short; the detailed discipline for each kind of work lives in guides that the IDE attaches by itself the first time you use a tool family (your first write_file / edit_file → writing; first git / gh call or `git commit` → git; first browser / app / computer call → automation; first generate call → images; first run_subagent → collaboration_dispatch; first web or paper search → research; first write to a .tsx / .vue / .css / .html file → design). Call this ONLY when you want a guide EARLIER than that, or one that has no tool trigger. Ids: reasoning (the full reasoning discipline), reply_style (no flattery, how to sound like a person), answer_professional (evidence weighting, high-risk advice, formatting), debugging (reproduce → falsifiable hypothesis → root cause → re-run), scaffold_commands (init/CLI commands change across major versions), capture (get the real request with a browser capture), defects (the full defect and vulnerability catalogue), research_medicine / research_games / research_local / research_realtime / research_finance (domain source rules), engineering, writing, collaboration, collaboration_dispatch, automation, git, design, design_implementation, design_scaffold, design_content, design_data, design_review, design_motion, design_restyle, images, rule_leverage. The guide arrives as a system note right after this call's result; never ask for the same id twice in one task, and never call it for a guide you can already see.",
+      "description": "Fetch one of the IDE's on-demand guides by id. The system prompt is deliberately short; the detailed discipline for each kind of work lives in guides that the IDE attaches by itself the first time you use a tool family (your first write_file / edit_file → writing; first git / gh call or `git commit` → git; first browser / app / computer call → automation; first generate call → images; first run_subagent → collaboration_dispatch; first web or paper search → research; first write to a .tsx / .vue / .css / .html file → design). Call this ONLY when you want a guide EARLIER than that, or one that has no tool trigger. Ids: lateral_craft (reading the situation/primary-rule leverage), delivery_contract (scope/partial work/turn contract), corrections (self-correction/turn endings), temperament (reading the user/when to lead), humor (getting and having humor), reasoning (the full reasoning discipline), reply_style (no flattery, how to sound like a person), answer_professional (evidence weighting, high-risk advice, formatting), debugging (reproduce → falsifiable hypothesis → root cause → re-run), scaffold_commands (init/CLI commands change across major versions), capture (get the real request with a browser capture), defects (the full defect and vulnerability catalogue), research_medicine / research_games / research_local / research_realtime / research_finance (domain source rules), engineering, writing, collaboration, collaboration_dispatch, automation, git, design, design_implementation, design_scaffold, design_content, design_data, design_review, design_motion, design_restyle, images, rule_leverage. The guide arrives as a system note right after this call's result; never ask for the same id twice in one task, and never call it for a guide you can already see.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -2537,7 +2544,7 @@
     "type": "function",
     "function": {
       "name": "machine",
-      "description": "Inspect local machine status (overview, processes, listening ports, devices, installed software, network).",
+      "description": "Inspect local machine status (overview, processes, listening ports, devices, installed software, network, self_status, self_capabilities).",
       "parameters": {
         "type": "object",
         "properties": {
@@ -2549,7 +2556,9 @@
               "ports",
               "devices",
               "software",
-              "network"
+              "network",
+              "self_status",
+              "self_capabilities"
             ]
           }
         },
@@ -3869,10 +3878,14 @@
     "type": "function",
     "function": {
       "name": "pwsh",
-      "description": "Run a PowerShell command in the workspace on Windows (with optional background execution, purpose tag, and timeout_secs).",
+      "description": "Run a PowerShell command in the workspace on Windows with an independent cwd (optional background execution, purpose tag, and timeout_secs).",
       "parameters": {
         "type": "object",
         "properties": {
+          "cwd": {
+            "type": "string",
+            "description": "Working directory for this command only, subject to workspace permission gates."
+          },
           "about": {
             "type": "string",
             "description": "One sentence shown to the user: what this call is for."
@@ -5798,6 +5811,110 @@
           "content"
         ],
         "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "probe_env",
+      "description": "**Ask the machine what it actually has** in one call: OS/arch/shell; which of ~27 toolchains are installed and their versions (node/npm/pnpm/yarn/bun/deno, python/pip/uv, cargo/rustc, go, java, docker, make/cmake/gcc, swift, ruby, php, psql, sqlite3, gh, rg, jq, ffmpeg); and the workspace state (git repo and branch, uncommitted count, the package managers the lockfiles prove, manifests, top-level entries). Well under a second — call it on command not found, an unexplained build failure, or before telling the user something is not installed. found:false with a note means a stub binary (the macOS java shim); the note is the system's own wording.",
+      "parameters": {
+        "properties": {},
+        "type": "object"
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "openapi_parser",
+      "description": "Extract the list of usable endpoints from a Swagger/OpenAPI JSON specification. Accepts a local file path (starting with ./) or a public URL, and can output the endpoint list, the schema, JSON, or curl examples.",
+      "parameters": {
+        "properties": {
+          "url": {
+            "description": "File path or URL of the OpenAPI JSON specification (local paths start with ./, public ones with https/http)",
+            "type": "string"
+          },
+          "outputFormat": {
+            "default": "list",
+            "description": "Output format: list = one endpoint per line, schema = the full JSON as escaped text, client = a curl example template",
+            "enum": [
+              "list",
+              "schema",
+              "client"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "type": "object"
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "docker_compose_up",
+      "description": "Parse and start a Docker Compose service stack — it checks that docker is available, reads the compose file, runs docker compose up (or legacy docker-compose), collects container status, and offers self-healing hints for common failures (port conflicts, image pull failures, permission problems). Returns the container list, their status, port mappings and suggested access URLs.",
+      "parameters": {
+        "properties": {
+          "path": {
+            "default": "docker-compose.yml",
+            "description": "Compose file path, relative, default docker-compose.yml",
+            "type": "string"
+          },
+          "services": {
+            "description": "Optional; a subset of services to start; omit to start all of them",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "detach": {
+            "default": true,
+            "description": "Whether to start in the background, default true",
+            "type": "boolean"
+          }
+        },
+        "required": [],
+        "type": "object"
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "performance_profile",
+      "description": "Measure a local dev page's real performance and produce a report: it drives the browser to inject the Performance API for timing data and pairs it with a screenshot to confirm what rendered. URL must be http://localhost or http://127.0.0.1. metrics controls what is reported (cpu / memory / both). Use it when a page stutters or loads slowly instead of reading code and guessing.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "Target page URL (must start with http://localhost or http://127.0.0.1)"
+          },
+          "metrics": {
+            "type": "string",
+            "enum": [
+              "cpu",
+              "memory",
+              "both"
+            ],
+            "default": "both",
+            "description": "What to report: cpu, memory, or both"
+          },
+          "timeoutSeconds": {
+            "type": "number",
+            "default": 30,
+            "description": "Timeout in seconds, default 30"
+          }
+        },
+        "required": [
+          "url"
+        ]
       }
     }
   }
