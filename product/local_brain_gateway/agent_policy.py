@@ -138,7 +138,15 @@ class StreamGuard:
         if self.protocol == 'responses' and kind == 'response.failed':
             self.terminal = True
             return
-        if kind in ('error', 'response.failed', 'response.incomplete'):
+        if kind == 'response.incomplete':
+            # 纯文字被输出上限或内容过滤截断不是上游故障：已收到的文字应放行，
+            # 与 chat 的 finish_reason=length、anthropic 的 stop_reason=max_tokens 一致。
+            # 但本轮若已开始工具调用，残缺参数不能当成功，必须报错（交给前端重试）。
+            if self.tools:
+                raise ValueError('incomplete')
+            self.terminal = True
+            return
+        if kind in ('error', 'response.failed'):
             raise ValueError('upstream error')
         if self.protocol == 'messages':
             index = event.get('index', 0)

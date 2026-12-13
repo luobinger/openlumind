@@ -69,8 +69,10 @@ cleanup() {
 
 strip_quarantine_attributes() {
 	app_path="$1"
-	run_with_sudo_if_needed xattr -dr com.apple.quarantine "$app_path" \
-		>/dev/null 2>&1 || true
+	# 有意不再剥离 com.apple.quarantine。xattr -dr 等于绕开 Gatekeeper 的首次启动
+	# 检查，让一个没有哈希/签名校验的下载直接可执行；保留属性，交给 macOS 在首次
+	# 打开时校验来源。($app_path 仅用于日志)
+	log "note: keeping quarantine attribute on $app_path; macOS will verify it on first launch"
 }
 
 trap cleanup EXIT HUP INT TERM
@@ -182,10 +184,7 @@ install_ego_lite() {
 		find_ego_browser_in_app "$staged_app" >/dev/null ||
 			die "installed $APP_NAME does not contain $EGO_BROWSER_HELPER_NAME"
 
-		# Strip quarantine attributes to prevent Gatekeeper from blocking the first launch.
-		log "Removing quarantine attributes from $APP_NAME ..."
-		xattr -dr com.apple.quarantine "$staged_app" \
-			>/dev/null 2>&1 || true
+		# 不再剥离 quarantine：见 strip_quarantine_attributes 的说明，交给苹果的首次启动校验。
 
 		if [ -d "$APP_PATH" ]; then
 			run_with_sudo_if_needed rm -rf "$APP_PATH" ||
@@ -227,8 +226,7 @@ main() {
 	strip_quarantine_attributes "$installed_app_path"
 	cleanup
 
-	log "Launching $APP_NAME ..."
-	exec open "$installed_app_path"
+	log "$APP_NAME is ready at $installed_app_path. Open it from Finder; macOS will verify its signature on first launch."
 }
 
 main

@@ -773,23 +773,30 @@ def _anthropic_text(m):
         return " ".join(b.get("text","") for b in c if isinstance(b, dict) and b.get("type")=="text")
     return ""
 
-def _responses_input_to_messages(inp):
+def _responses_input_to_messages(inp, with_index=False):
     """把 Responses 的原生 input 归一成 OpenAI messages，交给 prepare() 装配。
 
     只做装配需要的形状映射，不丢字段：prepare 只改 system/tools，最终会再翻回
     Responses 形状；原生体里 prepare 不认识的字段由 prepare_responses 原样保留。
+
+    with_index=True 时给每条消息带上源条目下标 `_ol_src`。回填必须按这个标记走：
+    prepare() 把知识块和上下文块插在**最后一条 user 消息之前**，只要会话有两轮，
+    插入点就在对话中间；旧实现按 len(converted)-len(original) 的前缀切分，等于假设
+    新增消息都在最前面，于是回填从插入点起整体错一位——助手回答被当成用户消息、
+    工具输出被知识块替换。这是 d01a864 引入的回归（见 2026-12-13 审核）。
     """
     if isinstance(inp, str):
         return [{"role": "user", "content": inp}]
     if not isinstance(inp, list):
         return []
     msgs = []
-    for item in inp:
+    for idx, item in enumerate(inp):
         if not isinstance(item, dict):
             continue
+        src = {"_ol_src": idx} if with_index else {}
         typ = item.get("type")
         if typ == "function_call":
-            msgs.append({"role": "assistant", "content": "", "tool_calls": [{
+            msgs.append({**src, "role": "assistant", "content": "", "tool_calls": [{
                 "id": item.get("call_id") or item.get("id"),
                 "type": "function",
                 "function": {
@@ -798,13 +805,13 @@ def _responses_input_to_messages(inp):
                 },
             }]})
         elif typ == "function_call_output":
-            msgs.append({"role": "tool",
+            msgs.append({**src, "role": "tool",
                          "tool_call_id": item.get("call_id") or item.get("id"),
                          "content": item.get("output") or ""})
         elif typ == "input_text":
-            msgs.append({"role": "user", "content": item.get("text") or ""})
+            msgs.append({**src, "role": "user", "content": item.get("text") or ""})
         elif "role" in item:
-            msgs.append({"role": item.get("role") or "user",
+            msgs.append({**src, "role": item.get("role") or "user",
                          "content": item.get("content", "")})
         # reasoning / other host-side items are not conversation turns; skip them.
     return msgs
@@ -856,7 +863,7 @@ def prepare_responses(body, headers):
         out.pop("messages", None)
         return out
 
-    msgs = _responses_input_to_messages(body.get("input"))
+    msgs = _responses_input_to_messages(body.get("input"), with_index=True)
     if not msgs:
         raise ValueError("Responses 请求缺少 input（或 messages）")
     oai = {"model": body.get("model"), "messages": msgs}
@@ -893,28 +900,42 @@ def prepare_responses(body, headers):
             out.pop(k, None)
     out.pop("messages", None)
     if isinstance(body.get('input'), list):
-        # 原生 reasoning、图片和调用元数据不能从 Chat 视图重建。按原序回填装配后的
-        # 文本和已净化的回执，其余未进入视图的原生项原样保留。
+        # 按 _ol_src 标记回填：带标记的是从原生条目转出的消息，回挂到对应原生 item；
+        # 不带标记的是 prepare() 注入的上下文（知识块、系统补丁），保留在其真实位置。
+        # 不能再用 len(converted)-len(original) 当前缀切分——注入点在对话中间，前缀
+        # 假设会让助手回答和工具输出从插入点起整体错一位（d01a864 回归）。
+        # reasoning 等没进入 Chat 视图的原生条目按源顺序补回，不丢字段。
         source = body['input']
         converted = prepared['messages']
-        original = _responses_input_to_messages(source)
-        prefix = len(converted) - len(original)
-        if prefix < 0:
-            raise ValueError('Responses 无法无损装配 input')
-        restored = list(converted[:prefix])
-        items = iter(converted[prefix:])
-        for item in source:
-            if not _responses_input_to_messages([item]):
-                restored.append(item)
+        convertible = {m.get('_ol_src') for m in converted
+                       if isinstance(m, dict) and isinstance(m.get('_ol_src'), int)}
+        restored = []
+        cursor = 0
+
+        def _flush_native(limit):
+            nonlocal cursor
+            while cursor < limit:
+                if cursor not in convertible:
+                    restored.append(dict(source[cursor]))
+                cursor += 1
+
+        for message in converted:
+            src = message.get('_ol_src') if isinstance(message, dict) else None
+            if not isinstance(src, int):
+                restored.append({k: v for k, v in message.items() if k != '_ol_src'}
+                                if isinstance(message, dict) else message)
                 continue
-            message = next(items)
+            _flush_native(src)
+            item = dict(source[src])
             if item.get('type') == 'function_call_output':
-                item = {**item, 'output':message['content']}
+                item['output'] = message.get('content')
             elif item.get('type') == 'input_text':
-                item = {**item, 'text':message['content']}
+                item['text'] = message.get('content')
             elif 'role' in item:
-                item = {**item, 'content':message['content']}
+                item['content'] = message.get('content')
             restored.append(item)
+            cursor = src + 1
+        _flush_native(len(source))
         out['input'] = restored
     return out
 
