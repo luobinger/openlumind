@@ -1,0 +1,1030 @@
+{
+  "R01": {
+    "files": {
+      "agent_automation": [
+        [
+          "automation",
+          16,
+          [
+            "head",
+            "tail",
+            "pull"
+          ]
+        ]
+      ],
+      "agent_core": [
+        [
+          "agent",
+          1
+        ]
+      ],
+      "answer_core": [
+        [
+          "agent",
+          5
+        ],
+        [
+          "chat",
+          5
+        ],
+        [
+          "plan",
+          7
+        ],
+        [
+          "explorer",
+          6
+        ],
+        [
+          "reviewer",
+          7
+        ]
+      ],
+      "answer_professional": [
+        [
+          "plan",
+          8
+        ],
+        [
+          "explorer",
+          7
+        ],
+        [
+          "answer_professional",
+          28,
+          [
+            "pull"
+          ]
+        ]
+      ],
+      "capture": [
+        [
+          "capture",
+          4,
+          [
+            "head",
+            "tail",
+            "pull"
+          ]
+        ]
+      ],
+      "chat": [
+        [
+          "chat",
+          1
+        ]
+      ],
+      "collaboration_decide": [
+        [
+          "collaboration",
+          7,
+          [
+            "head",
+            "pull"
+          ]
+        ]
+      ],
+      "collaboration_dispatch": [
+        [
+          "collaboration_dispatch",
+          8,
+          [
+            "tail",
+            "pull"
+          ]
+        ]
+      ],
+      "compact": [
+        "unknown"
+      ],
+      "corrections": [
+        [
+          "corrections",
+          32,
+          [
+            "pull"
+          ]
+        ]
+      ],
+      "debugging": [
+        [
+          "debugging",
+          2,
+          [
+            "head",
+            "tail",
+            "pull"
+          ]
+        ]
+      ],
+      "defect_hunting": [
+        [
+          "reviewer",
+          3
+        ],
+        [
+          "defects",
+          5,
+          [
+            "head",
+            "pull"
+          ]
+        ]
+      ],
+      "delivery_contract": [
+        [
+          "delivery_contract",
+          31,
+          [
+            "pull"
+          ]
+        ]
+      ],
+      "design_components": [
+        [
+          "design_implementation",
+          19,
+          [
+            "head",
+            "tail",
+            "pull"
+          ]
+        ]
+      ],
+      "design_content": [
+        [
+          "design_content",
+          22,
+          [
+            "head",
+            "pull"
+          ]
+        ]
+      ],
+      "design_core": [
+        [
+          "design",
+          18,
+          [
+            "head",
+            "tail",
+            "pull"
+          ]
+        ]
+      ],
+      "design_data": [
+        [
+          "design_data",
+          23,
+          [
+            "head",
+            "pull"
+          ]
+        ]
+      ],
+      "design_engineering": [
+        [
+          "design_implementation",
+          19,
+          [
+            "head",
+            "tail",
+            "pull"
+          ]
+        ]
+      ],
+      "design_implementation": [
+        [
+          "design_implementation",
+          19,
+          [
+            "head",
+            "tail",
+            "pull"
+          ]
+        ]
+      ],
+      "design_motion": [
+        [
+          "design_motion",
+          25,
+          [
+            "head",
+            "pull"
+          ]
+        ]
+      ],
+      "design_research_prompt": [
+        "unknown"
+      ],
+      "design_restyle": [
+        [
+          "design_restyle",
+          20,
+          [
+            "head",
+            "pull"
+          ]
+        ]
+      ],
+      "design_scaffold": [
+        [
+          "design_scaffold",
+          21,
+          [
+            "head",
+            "tail",
+            "pull"
+          ]
+        ]
+      ],
+      "design_tokens": [
+        [
+          "design",
+          18,
+          [
+            "head",
+            "tail",
+            "pull"
+          ]
+        ]
+      ],
+      "design_verification": [
+        [
+          "design_review",
+          24,
+          [
+            "head",
+            "tail",
+            "pull"
+          ]
+        ]
+      ],
+      "edit_rewrite": [
+        "unknown"
+      ],
+      "edit_transform": [
+        "unknown"
+      ],
+      "engineering_core": [
+        [
+          "engineering",
+          0,
+          [
+            "head",
+            "pull"
+          ]
+        ]
+      ],
+      "explorer": [
+        [
+          "explorer",
+          2
+        ]
+      ],
+      "git_guide": [
+        [
+          "git",
+          17,
+          [
+            "head",
+            "tail",
+            "pull"
+          ]
+        ]
+      ],
+      "humor": [
+        [
+          "humor",
+          34,
+          [
+            "pull"
+          ]
+        ]
+      ],
+      "images": [
+        [
+          "images",
+          29,
+          [
+            "tail",
+            "pull"
+          ]
+        ]
+      ],
+      "lateral_craft": [
+        [
+          "lateral_craft",
+          35,
+          [
+            "pull"
+          ]
+        ]
+      ],
+      "memory": [
+        [
+          "agent",
+          3
+        ],
+        [
+          "plan",
+          1
+        ],
+        [
+          "explorer",
+          1
+        ],
+        [
+          "reviewer",
+          1
+        ]
+      ],
+      "model_notes@deepseek": [
+        [
+          "family"
+        ]
+      ],
+      "model_notes@glm": [
+        [
+          "family"
+        ]
+      ],
+      "model_notes@grok": [
+        [
+          "family"
+        ]
+      ],
+      "model_notes@openai": [
+        [
+          "family"
+        ]
+      ],
+      "model_notes@qwen": [
+        [
+          "family"
+        ]
+      ],
+      "next_action": [
+        "unknown"
+      ],
+      "no_flattery": [
+        [
+          "chat",
+          4
+        ],
+        [
+          "plan",
+          6
+        ],
+        [
+          "explorer",
+          5
+        ],
+        [
+          "reviewer",
+          6
+        ],
+        [
+          "reply_style",
+          27,
+          [
+            "pull"
+          ]
+        ]
+      ],
+      "plan": [
+        [
+          "plan",
+          2
+        ]
+      ],
+      "reader_state": [
+        [
+          "agent",
+          2
+        ]
+      ],
+      "reasoning": [
+        [
+          "reasoning",
+          26,
+          [
+            "pull"
+          ]
+        ]
+      ],
+      "research_core": [
+        [
+          "research",
+          9,
+          [
+            "head",
+            "tail",
+            "pull"
+          ]
+        ]
+      ],
+      "research_finance": [
+        [
+          "research_finance",
+          15,
+          [
+            "head",
+            "pull"
+          ]
+        ]
+      ],
+      "research_games": [
+        [
+          "research_games",
+          12,
+          [
+            "head",
+            "tail",
+            "pull"
+          ]
+        ]
+      ],
+      "research_isolation": [
+        [
+          "research_isolation",
+          10,
+          [
+            "tail"
+          ]
+        ]
+      ],
+      "research_local": [
+        [
+          "research_local",
+          13,
+          [
+            "tail",
+            "pull"
+          ]
+        ]
+      ],
+      "research_medicine": [
+        [
+          "research_medicine",
+          11,
+          [
+            "head",
+            "tail",
+            "pull"
+          ]
+        ]
+      ],
+      "research_prompt": [
+        "unknown"
+      ],
+      "research_realtime": [
+        [
+          "research_realtime",
+          14,
+          [
+            "tail",
+            "pull"
+          ]
+        ]
+      ],
+      "reviewer": [
+        [
+          "reviewer",
+          2
+        ]
+      ],
+      "rule_leverage": [
+        [
+          "rule_leverage",
+          30,
+          [
+            "head",
+            "tail",
+            "pull"
+          ]
+        ]
+      ],
+      "scaffold_commands": [
+        [
+          "scaffold_commands",
+          3,
+          [
+            "tail",
+            "pull"
+          ]
+        ]
+      ],
+      "subagent_system": [
+        [
+          "persona",
+          "subagent"
+        ]
+      ],
+      "system_invariants": [
+        [
+          "agent",
+          0
+        ],
+        [
+          "chat",
+          0
+        ],
+        [
+          "plan",
+          0
+        ],
+        [
+          "explorer",
+          0
+        ],
+        [
+          "reviewer",
+          0
+        ]
+      ],
+      "temperament": [
+        [
+          "temperament",
+          33,
+          [
+            "pull"
+          ]
+        ]
+      ],
+      "tool_batching": [
+        [
+          "plan",
+          3
+        ],
+        [
+          "explorer",
+          3
+        ],
+        [
+          "reviewer",
+          4
+        ]
+      ],
+      "truth_core": [
+        [
+          "agent",
+          4
+        ],
+        [
+          "chat",
+          2
+        ],
+        [
+          "plan",
+          4
+        ],
+        [
+          "explorer",
+          4
+        ],
+        [
+          "reviewer",
+          5
+        ]
+      ],
+      "truth_sources": [
+        [
+          "chat",
+          3
+        ],
+        [
+          "plan",
+          5
+        ],
+        [
+          "research",
+          9,
+          [
+            "head",
+            "tail",
+            "pull"
+          ]
+        ]
+      ],
+      "voice": [
+        [
+          "chat",
+          6
+        ],
+        [
+          "reply_style",
+          27,
+          [
+            "pull"
+          ]
+        ]
+      ],
+      "worker_system": [
+        [
+          "persona",
+          "worker"
+        ]
+      ],
+      "writing": [
+        [
+          "writing",
+          1,
+          [
+            "tail",
+            "pull"
+          ]
+        ]
+      ]
+    },
+    "measurement": "UTF-8 bytes, fresh offline messages",
+    "other_product": "unknown",
+    "scenarios": {
+      "deferred": {
+        "build_app_entries": 0,
+        "system": 20700,
+        "tools": 1
+      },
+      "minimal": {
+        "build_app_entries": 0,
+        "system": 20536,
+        "tools": 1
+      },
+      "reader": {
+        "build_app_entries": 0,
+        "system": 4262,
+        "tools": 1
+      },
+      "with_catalog": {
+        "build_app_entries": 1,
+        "system": 58877,
+        "tools": 1
+      },
+      "worker": {
+        "build_app_entries": 0,
+        "system": 4977,
+        "tools": 1
+      }
+    }
+  },
+  "R02": {
+    "client_read_skill": "unverified",
+    "license": "unverified",
+    "listed": 114,
+    "native-ui-design": "local_rewrite",
+    "not_found": 404,
+    "precedence": [
+      {
+        "original": "184ebff89ccc6280228c0512061f289744ee63c12691f307fc881ee8575e5feb",
+        "read_expected": true,
+        "sources": [
+          "bundled"
+        ]
+      },
+      {
+        "original": "184ebff89ccc6280228c0512061f289744ee63c12691f307fc881ee8575e5feb",
+        "read_expected": true,
+        "sources": [
+          "user"
+        ]
+      },
+      {
+        "original": "184ebff89ccc6280228c0512061f289744ee63c12691f307fc881ee8575e5feb",
+        "read_expected": true,
+        "sources": [
+          "bundled"
+        ]
+      }
+    ]
+  },
+  "R03": {
+    "action_slots": 389,
+    "active": 92,
+    "agent_visible_slots": 389,
+    "empty_header": 0,
+    "executor_verification": "pending_all",
+    "legacy": 144,
+    "legacy_mapping": "pending",
+    "legacy_only": 106,
+    "omitted": 92,
+    "plan_retains_client_write_schema": false,
+    "priority_deferred": [
+      "preview",
+      "screenshot",
+      "run_subagent",
+      "run_worker",
+      "generate",
+      "workflow",
+      "test_flow"
+    ],
+    "required_survives_full_budget": true
+  },
+  "R04": {
+    "desktop_services": {
+      "captae": "blocked_external",
+      "context7": "blocked_external",
+      "deepwiki": "blocked_external",
+      "exa": "blocked_external",
+      "grep": "blocked_external"
+    },
+    "generic_source_registrations": [
+      "call",
+      "call_full",
+      "cancel",
+      "connect",
+      "connect_full",
+      "disconnect",
+      "elicit_respond",
+      "environment_manifest",
+      "get_prompt",
+      "pending_auth",
+      "pending_elicitation",
+      "read_resource",
+      "rediscover",
+      "save_user_config",
+      "server_log",
+      "status",
+      "take_changes",
+      "tool_pin_approve",
+      "tool_pin_review",
+      "user_config"
+    ],
+    "pending": [
+      "configuration",
+      "discovery",
+      "call",
+      "cancel",
+      "restart",
+      "disable"
+    ]
+  },
+  "R05": {
+    "chunks": 2046,
+    "domains": {
+      "backend-api": {
+        "chunks": 48,
+        "excluded_from_general": false,
+        "in_general": true,
+        "negative_empty": true,
+        "positive": true,
+        "tail_once": true
+      },
+      "blockchain": {
+        "chunks": 6,
+        "excluded_from_general": false,
+        "in_general": true,
+        "negative_empty": true,
+        "positive": true,
+        "tail_once": true
+      },
+      "data-ml": {
+        "chunks": 7,
+        "excluded_from_general": false,
+        "in_general": true,
+        "negative_empty": true,
+        "positive": true,
+        "tail_once": true
+      },
+      "database": {
+        "chunks": 37,
+        "excluded_from_general": false,
+        "in_general": true,
+        "negative_empty": true,
+        "positive": true,
+        "tail_once": true
+      },
+      "devops": {
+        "chunks": 19,
+        "excluded_from_general": false,
+        "in_general": true,
+        "negative_empty": true,
+        "positive": true,
+        "tail_once": true
+      },
+      "ecommerce": {
+        "chunks": 6,
+        "excluded_from_general": false,
+        "in_general": true,
+        "negative_empty": true,
+        "positive": true,
+        "tail_once": true
+      },
+      "education": {
+        "chunks": 9,
+        "excluded_from_general": false,
+        "in_general": true,
+        "negative_empty": true,
+        "positive": true,
+        "tail_once": true
+      },
+      "finance": {
+        "chunks": 16,
+        "excluded_from_general": false,
+        "in_general": true,
+        "negative_empty": true,
+        "positive": true,
+        "tail_once": true
+      },
+      "gaming": {
+        "chunks": 7,
+        "excluded_from_general": false,
+        "in_general": true,
+        "negative_empty": true,
+        "positive": true,
+        "tail_once": true
+      },
+      "healthcare": {
+        "chunks": 4,
+        "excluded_from_general": false,
+        "in_general": true,
+        "negative_empty": true,
+        "positive": true,
+        "tail_once": true
+      },
+      "iot-embedded": {
+        "chunks": 6,
+        "excluded_from_general": false,
+        "in_general": true,
+        "negative_empty": true,
+        "positive": true,
+        "tail_once": true
+      },
+      "legal": {
+        "chunks": 6,
+        "excluded_from_general": false,
+        "in_general": true,
+        "negative_empty": true,
+        "positive": true,
+        "tail_once": true
+      },
+      "marketing": {
+        "chunks": 8,
+        "excluded_from_general": false,
+        "in_general": true,
+        "negative_empty": true,
+        "positive": true,
+        "tail_once": true
+      },
+      "michael-design": {
+        "chunks": 517,
+        "excluded_from_general": true,
+        "in_general": false,
+        "negative_empty": true,
+        "positive": true,
+        "tail_once": true
+      },
+      "mobile": {
+        "chunks": 10,
+        "excluded_from_general": false,
+        "in_general": true,
+        "negative_empty": true,
+        "positive": true,
+        "tail_once": true
+      },
+      "mrdayone": {
+        "chunks": 1036,
+        "excluded_from_general": true,
+        "in_general": false,
+        "negative_empty": true,
+        "positive": true,
+        "tail_once": true
+      },
+      "office-excel": {
+        "chunks": 24,
+        "excluded_from_general": true,
+        "in_general": false,
+        "negative_empty": true,
+        "positive": true,
+        "tail_once": true
+      },
+      "office-ppt": {
+        "chunks": 25,
+        "excluded_from_general": true,
+        "in_general": false,
+        "negative_empty": true,
+        "positive": true,
+        "tail_once": true
+      },
+      "office-word": {
+        "chunks": 13,
+        "excluded_from_general": true,
+        "in_general": false,
+        "negative_empty": true,
+        "positive": true,
+        "tail_once": true
+      },
+      "penetration-testing": {
+        "chunks": 30,
+        "excluded_from_general": true,
+        "in_general": false,
+        "negative_empty": true,
+        "positive": true,
+        "tail_once": true
+      },
+      "reverse-engineering": {
+        "chunks": 39,
+        "excluded_from_general": true,
+        "in_general": false,
+        "negative_empty": true,
+        "positive": true,
+        "tail_once": true
+      },
+      "saas": {
+        "chunks": 9,
+        "excluded_from_general": false,
+        "in_general": true,
+        "negative_empty": true,
+        "positive": true,
+        "tail_once": true
+      },
+      "security": {
+        "chunks": 38,
+        "excluded_from_general": false,
+        "in_general": true,
+        "negative_empty": true,
+        "positive": true,
+        "tail_once": true
+      },
+      "systems-programming": {
+        "chunks": 8,
+        "excluded_from_general": false,
+        "in_general": true,
+        "negative_empty": true,
+        "positive": true,
+        "tail_once": true
+      },
+      "ui-ux": {
+        "chunks": 14,
+        "excluded_from_general": false,
+        "in_general": true,
+        "negative_empty": true,
+        "positive": true,
+        "tail_once": true
+      },
+      "web-frontend": {
+        "chunks": 104,
+        "excluded_from_general": false,
+        "in_general": true,
+        "negative_empty": true,
+        "positive": true,
+        "tail_once": true
+      }
+    },
+    "duplicates": 0,
+    "in_build": 195,
+    "local": 195,
+    "paths_matched": 126,
+    "snapshot_paths": 126,
+    "unindexed": 0
+  },
+  "R06": {
+    "cache_mismatches": 0,
+    "cache_missing": 0,
+    "catalog_entries": 36,
+    "gateway_build_by_suffix": {
+      ".docx": 0,
+      ".pptx": 0,
+      ".xlsx": 0
+    },
+    "gateway_matches": 0,
+    "index_valid": true,
+    "local": {
+      ".docx": 0,
+      ".pptx": 36,
+      ".xlsx": 0
+    },
+    "pptx_containers": 36,
+    "prefix_size_name_matches": 36,
+    "render_and_export": "not_run",
+    "rights": "unknown",
+    "sha256_prefix_chars": 16,
+    "slide_parts": 889
+  },
+  "R07": {
+    "basis": "source_build_inputs_only",
+    "candidate": "unknown",
+    "installed": "unknown",
+    "related": {
+      "T02": "R03",
+      "T07": "R02"
+    }
+  },
+  "R08": {
+    "disposition": "unknown",
+    "owner": "account_owner",
+    "tests": "out_of_scope"
+  },
+  "checks": {
+    "failures": [],
+    "passed": 78,
+    "total": 78
+  },
+  "external_conditions": {
+    "R04": "owner-provided isolated MCP configuration required",
+    "R06": "template rights/version manifest required for full-library claim",
+    "R08": "account owner must handle credential disposition"
+  },
+  "mode": "offline",
+  "observed_at": "2026-12-13",
+  "schema": 1
+}

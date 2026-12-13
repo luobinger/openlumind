@@ -6,12 +6,14 @@
 
 | 维度 | 当前真相 | 说明 |
 | :--- | :--- | :--- |
-| **当前分支与远端同步** | 主仓库 `dev` 已推送至 `origin/dev` `74c7d2c`（含 P0 OpenAI 兼容 Responses-first 修复与状态文档）；`main` 发布快照 `91900ee` 与 `dev` 同一 tree，已推送 `origin/main`；主仓库工作区仅余未跟踪 `generated/` 等本地保留目录 | 修复提交 `24970ca824931a9fab9b64c99073592b436157a6`；`prepare_dist.sh` 与离线下限保持 116 文件 / 745 断言（新增 P0 回归 23 条） |
+| **开发现场** | 只允许修改 `feat/skills-delivery-bundle`，禁止触碰 `dev` 和 `main`，合并由用户另行安排。先只读确认所在分支，不一致就停止修改。基线 `da1e129`，运行时改动在工作区。本轮未合并、推送、安装或发布 | 交接必须含未跟踪的运行时模块和回归。`mdo/`、`generated/`、`product/tools/` 等并行工作单独核对，勿整体暂存。远端未重新核验 |
 | **已装应用（`~/Applications/OpenLumind.app`）** | 版本 **`1.2.0`**，`lumind-ide` **`3957bec0…`**（回滚点 `OpenLumind.app.bak-20261211-221247`，内含上一包 `2b4e59e4…`） | 2026-12-11 自 `dev` `24970ca` 重建并覆盖安装；`build` + `install` + `verify` 全绿。`--check-resources`：`1567` 文件 / `93` 技能 / `88` 工具 / `2046` 知识块，资源 `1a3eba26…` |
-| **源码 vs 已装包差集** | **已对齐**：`dev` `24970ca` 与已装 `3957bec0…` 同一源码；真机 `/health` 为 ok / managed / protocol 1 / 88 tools / 2046 chunks | 带 token 冒烟：openai 模型 `/v1/responses` 与 `/v1/chat/completions` 均 200，测试调用占位符与流式 `/responses` 通过，anthropic 协议打 `/responses` 仍 400 |
+| **源码 vs 已装包差集** | **2026-12-13 用户要求暂停打包。r5 已中止，不可用。** 最近一次完整候选 r4 `164bea59…` 含 116 技能、92 工具，不含本次停止与收尾修复。路径和指纹见 [current.json](current.json) 的 `agent_candidate` | r4 已核对本地签名、资源及独立随包网关，未公证、未安装。桌面观察来自 r2 `c41ecb57…`，用户仍在使用，托管网关占用 8787，请勿中断 |
 | **工作区本地非提交目录/文件（勿删勿提交）** | `reverse-engineering/`（~252 MB）、`.zcode-site.json`、`website/tutorial/*` | 属于用户本地保留或其它并行通道产出，严禁纳入 `git commit` 或覆盖清理 |
 
 ## 2. 新 Agent 接手标准动作（3 步）
+
+2026-12-13 用户确认：处理 OL 问题先对照当前 MDO 的可观察行为和官方说明，默认以 MDO 为准。只有对应模块缺失或存在可复现的明显错误时才另行设计，注明差异和证据。未查明的行为不要写成 MDO 缺失。涉及交互的场景分别验收 IDE 和 Agent 两种工作区布局，不能用输入框的 Agent 执行权限代替切换布局。
 
 1. **读真相（30 秒）**：依次读 [AGENTS.md](../../AGENTS.md) → [current.json](current.json) → 本文件 → 目标源码模块（`src-tauri/` / `local_brain_gateway/` / `release/frontend/` / `tools/`）。**切勿从 `design/archive/` 或 `reverse-engineering/` 读取当前架构或待办**。
 2. **明确要改哪一层**：
@@ -24,6 +26,21 @@
    - **只有用户当轮明确下达指令**，才可执行 `install_app.sh install`、`git push` 或修改 `~/.openlumind/`（`~/.lumind` 与 `~/.mrdayone/` 为只读禁区）。
 
 ## 3. 进展与待用户指令动作
+
+- **2026-12-13 原生停止缺陷已修**　原生窗口在 `sleep 120` 命令运行中停止：命令被杀、正文停住，但运行日记只有 `finish INCOMPLETE`。根因是停止按钮走旧循环，不经过 `n$`/`Z$` 补丁，宿主的 `cancel()` 没被调用。已在 `product/release/frontend/ol_context_wave3.js` 收尾前补“`_stopRequested` 为真则记 cancel”，新增回归（拿掉修复时用例变红）。宿主测试 21 项 20 过、`prepare_dist.sh` OK、离线 851/851、`npm test` 4073/4074 过 1 跳过。原生再验用只构建、不安装的新候选（`lumind-ide` `3b49374b…`，已装包仍 `3957bec0…`）完成：`sleep 120` 运行到 89 秒点停止，命令被杀、正文停住，运行日记为 `state=cancelled / reason=CANCELLED`，事件是 begin → intent → cancel → receipt，只有一条 cancel、没有 finish；同一 HOME 重启还保留了未发送草稿和首次选择的智能体布局。本轮测试候选只构建、未安装：主程序 `3b49374b…`、网关 `a69b2ca6…`、资源 `5fa9a4b9…`；不含发布结论，`release_ready` 仍为 false，r4 指纹保留。审批中/Worker/MCP 停止、Plan→Agent、审批允许与拒绝、键盘、主题、异常终态、隐藏与重载、V10 库忙界面、V13 真实模型计时未在原生窗口验：窗口失焦即消失，前台时后台操控被保护门拦下，IDE 窗口重叠时坐标点击被判成点到了 IDE。存档告警反复出现但重试成功：镜像三文件与会话库都在写，localStorage 仅 0.01 MiB，排除配额，具体失败步需 debug 包抓，见[证据](evidence/native_window_blockers_20261213.md)。现场已还原：WebKit 20 文件校验一致、副本与进程清理、8787 未占用。
+- **2026-12-13 原生窗口已跑通（受控）**　用户关闭应用后，用候选 r4 副本 + `LSEnvironment` 隔离 `HOME`/`PATH` + WebKit 目录备份后符号链接到临时目录 + `open -n` 启动，真实上游模型完成一轮，同一 `HOME` 退出重开保留会话与消息，原生工具卡（写文件、python 执行）与 Ask/Agent/Plan 模式菜单可见；长回合后抓到 `chat.archiveUnsaved` 存档告警原文，失败点未定位。点过一次停止，之后 3 秒与 7 秒截图不再增长，但运行日记只有 `finish … INCOMPLETE`、没有 cancel 事件，停止未确认。测后用户 WebKit 目录逐文件校验还原（20 文件一致），副本与进程清理，8787 未占用；未重装、未合并、未推送。详见[证据](evidence/native_window_blockers_20261213.md)。
+- **2026-12-13 原生窗口阻断与 V10 组合**　候选 r4 原生窗口能用隔离 HOME 启动并读到过一次无障碍树，但应用把网关端口写死 8787、WebKit 存储又跟随真实用户目录；换 bundle id 的隔离副本在当前 shell 沙箱里建不了 WebKit 目录、也拿不到窗口。本轮原生场景（V09 退出重开、V11 停止、V17 工具卡/键盘/主题、首次存档告警原因）未验，见[阻断记录](evidence/native_window_blockers_20261213.md)。V10 新增「库忙 → 删除 → 迟到回执」组合，存储层 6/6：写锁下回执 `STORE_BUSY` 无残留，删会话后迟到回执 `SESSION_DELETED`、事件清零、重开拒绝恢复。桌面壳全量 846 通过、2 项权限失败（`machine.rs:237`、`shell_env.rs:114`）、21 跳过。现场已恢复：临时副包与隔离 WebKit 目录删除，用户 WebKit 存储按快照逐文件一致，8787 未占用；未重装、未合并、未推送。
+- **2026-12-13 工作区续接**　[双布局接续](../../product/recon/agent_runtime/side_session_ui.py)受控验证通过：新会话只收简报与任务，双向消息可唤起，结束报告返回旧会话。待办不自动迁移；从标签进入，`--link` 回复链接两布局均失败。实际模型主动收尾和原生同 HOME 重开仍待验。命令控制已拆入 `tasks/`，连同未跟踪测试一并保留。
+- **2026-12-13 当前工作区**　[矩阵](../architecture/agent-runtime/矩阵.md)完整通过 0/18，15 组部分验证，V15 资源执行和 V16 交付全集受外部条件限制，V18 暂停发布。严格运行时 24/24（组数按当前清单，含本轮新增的插话双驱动对照），离线 851/851，前端 4074 项中 4073 通过、1 跳过（需显式 A 轨资源），退出 0。新增[三协议写入轮回放](../../product/recon/agent_runtime/wire_ui.py)两布局各 9/9，旧格式和普通 502 对照 4/4。超限另测 2/2。独立循环修掉排队消息不派发和插入消息被吞两处缺陷，[排队与插入对照](../../product/recon/agent_runtime/steering_ui.py)两布局 4/4，[独立轮次](../../product/recon/agent_runtime/rounds.mjs) 8/8。Rust 全量仍有两项权限失败。r4 不含这批修复。
+- **A14d / A15 上轮工作区**　[新旧循环对照](../../product/recon/agent_runtime/batch_ui.py) `--compare` 两种布局各 9/9。受控模型和受限工具下独立运行，默认仍由旧循环执行。宿主限制同轮重复提交，丢失写入回执后暂停重放。严格运行时 25/25，默认离线 850/850，前端 4073/4073。原生工具、审批和后台接管待验，详见[矩阵](../architecture/agent-runtime/矩阵.md)。
+- **前阶段工作区修复**　严格运行时 23/23，默认离线 849/849，前端 4070/4070。批次 18/18、工具停止 6/6、流式 4/4、插话 4/4，源码网关策略 9/9。异常编号和残缺参数整批零写入，审批可直接停止，Worker 取消去重，MCP 停止后迟到成功不再覆盖卡片。历史记录以下按各次测量保留。
+
+- **2026-12-13 智能体运行时**。先读[验收续记](session_log_2026-12-12_交付类技能并入.md)、[工单矩阵](../architecture/agent-runtime/矩阵.md)和 [ADR-007](../decisions/ADR-007_agent-run-evidence.md)。当前正式 dist 在隔离 Chrome 中通过 IDE、智能体各 5 个停止与排队场景。同页两会话停止乙，甲正常返回。宿主回归 23 项通过，A14 每布局各 5 次完成判断对照通过，模型轮次仍由旧控制器驱动。
+- **命令时限与首次存档**。指定 r4 网关的严格运行时首跑 18/18 在时限修复前。修复后[双布局命令联测](../../product/recon/agent_runtime/command_stop_ui.py) `--rust` 六例通过。前台停止无结果写入，主动后台和等待 5 秒自动转后台均继续并各回填一次，执行器时限分别为 2040、1800、1805 秒。Chrome 经测试通道接真实 Rust 和 Node，原生窗口的审批、命令、MCP、Worker 停止及插话转交待验。[临时 SQLite 首存](../../product/app/src-tauri/src/conversation_store.rs)两次受锁失败无残留，解锁后重开修订 1，正文未丢失或重复。原生告警原因未定。
+- **2026-12-13 工作区同号请求**　[命令](../../product/app/src-tauri/src/tasks.rs)和[模型请求](../../product/app/src-tauri/src/ai.rs)分别原子登记，拒绝并发重号，原请求仍可停止，结束后可复用编号。两项同号回归与首次存档重开共 3/3。严格验收时，智能体布局菜单一度脱离 DOM，命令未启动。单测布局 12 次未复现，原因未知。两处修复后，当前工作区指定 r4 网关重跑 `test_runtime.py`，18/18，退出 0。整机验收未完成，发布未就绪。
+- **r4 历史记录**。当时的 dist 与独立网关通过双布局首句、漏改与补改重验，浏览器桥 `test_bundled_host.py` 3/3。前端 4059/4059，离线 856/856（含运行时 14/14）。Plan 咨询与存档失败恢复使用隔离夹具，r4 原生窗口仍待验。桌面壳两项受 `ps` 权限阻塞。独立候选验证与外部实测分开，资源状态以[本次审计](evidence/agent_resources_20261213.json)为准。
+
+以下为历史节点。当时的提交数量、安装步骤与资源结论不能直接用于当前工作区。
 
 - [x] **交付类技能并入与五类资源搬迁（2026-12-12，分支未合、未重装）**：完整记录见 [session log](session_log_2026-12-12_交付类技能并入.md)。分支 `feat/skills-delivery-bundle`，9 笔提交（`3722508` 技能、`e2703ab` LICENSE、`6ee19b0` 模板、`ba16555`+`c5a2dab`+`303c3d2`+`5d799ff` 状态与交接文档，另两笔中间记录）。**下一手按这个顺序做**：① 用户明确要求后才合并，合并前用 `git log --oneline <目标>..HEAD` 确认只带这 9 笔，别顺手提交 `mdo/` 下 9 个改动、`generated/`、`product/tools/eval_agent_behavior/`（都不是本轮产物）；② 用户明确要求后才 `install_app.sh build` + `install`，装完真机技能应从 93 变 116、MCP 五件套下次启动加载；③ 模板只能按主题续拉，做法见 `product/reference/office-templates/README.md`。
   本轮结果：技能 93→116（23 个全部在列，变异验证过）；技能附件逐文件核对后只差 4 个 LICENSE（已补），全部脚本扫过无蜜罐/反蒸馏；5 个 MCP 写入 `~/.openlumind/mcp.json`（备份 `.bak-20261212-224931`）并握手实测；36 个模板约 580MB + 官方 `fill.py` 落地，36 个全可打开；144/92 工具表本地都在（`OPENLUMIND_TOOL_CATALOG=legacy144` 可切回）；子智能体 14+9 个 role、知识语料 195 个 `.md` 本地齐全。门禁：网关 143/143、`npm test` 4038/4039、离线 ALL GREEN（116 文件 732/732）。
