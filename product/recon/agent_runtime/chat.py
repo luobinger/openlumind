@@ -187,7 +187,8 @@ def scenario(browser, root, stale, options, layout, gateway=None):
         if op not in ('recover', 'begin'):
             require(request['runId'] == run_id and request['generation'] == 1 and request['expectedSeq'] == seq,
                     'journal sequence')
-            seq += 1
+            if op != 'sync_ledger':
+                seq += 1
         if op == 'intent':
             require(not pending, 'missing previous receipt')
             pending = data['stepId']

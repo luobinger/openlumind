@@ -63,7 +63,8 @@ def check_plan(browser, layout):
         if command == 'path_mtimes':
             return [0] * len(args['paths'])
         if command == 'agent_journal':
-            seq = args['request'].get('expectedSeq', 0) + 1
+            req = args['request']
+            seq = req.get('expectedSeq', 0) if req.get('op') == 'sync_ledger' else req.get('expectedSeq', 0) + 1
             return dict(runId=run_id, generation=1, seq=seq, pending=False)
         if command == 'ai_chat_with_tools':
             if len(receipts) == 1:

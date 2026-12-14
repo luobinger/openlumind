@@ -88,7 +88,8 @@ def drive(browser, layout, stage, native=None):
         if command == 'agent_journal':
             # 写入意图必须先取得有效的日记句柄，否则正式控制器会在发出命令前拒绝执行。
             request = args['request']
-            return dict(runId='a' * 32, generation=1, seq=(request.get('expectedSeq') or 0) + 1,
+            seq = (request.get('expectedSeq') or 0) if request.get('op') == 'sync_ledger' else (request.get('expectedSeq') or 0) + 1
+            return dict(runId='a' * 32, generation=1, seq=seq,
                         pending=request['op'] == 'intent')
         if command == 'ai_chat_with_tools':
             requests.append(args['receipt'].get('id'))

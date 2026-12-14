@@ -2,6 +2,11 @@
 export function createJournal(invoke) {
   const handles = new WeakMap();
   const snapshots = new WeakMap();
+  const recoveries = new WeakMap();
+  const isProtocolMismatch = err => {
+    const msg = String(err?.message || err || '');
+    return msg === 'PROTOCOL_MISMATCH' || /\bPROTOCOL_MISMATCH\b/.test(msg);
+  };
   const call = async request => {
     const result = await invoke('agent_journal', { request });
     // 兼容层对不存在的 IPC 会返回 {}，不能把它当成已落盘的许可。
@@ -16,7 +21,7 @@ export function createJournal(invoke) {
       try {
         const h = await call({...scope, op:'begin', origin});
         if (!h.runId || !Number.isSafeInteger(h.seq) || !Number.isSafeInteger(h.generation)) throw new Error('STORE_UNAVAILABLE');
-        handles.set(h, {scope, queue:Promise.resolve(), stopped:false});
+        handles.set(h, {scope, queue:Promise.resolve(), stopped:false, syncDisabled:false});
         return h;
       } catch (err) {
         if (String(err?.message || err) !== 'SESSION_NOT_SAVED') throw err;
@@ -39,15 +44,119 @@ export function createJournal(invoke) {
     ctx.queue = result.catch(() => { if (op === 'receipt') ctx.stopped = true; });
     return result;
   }
+  /** 串行同步验收账本投影（不递增 seq）；旧宿主返回 PROTOCOL_MISMATCH 时安全降级。 */
+  async function syncLedger(h, snapshot) {
+    const ctx = handles.get(h);
+    if (!ctx) throw new Error('STALE_GENERATION');
+    const result = ctx.queue.then(async () => {
+      if (ctx.syncDisabled) {
+        return { pending: !!h.pending, runId: h.runId, generation: h.generation, seq: h.seq, degraded: true };
+      }
+      let v;
+      try {
+        v = await call({
+          ...ctx.scope,
+          op: 'sync_ledger',
+          runId: h.runId,
+          generation: h.generation,
+          expectedSeq: h.seq,
+          data: snapshot
+        });
+      } catch (err) {
+        if (isProtocolMismatch(err)) {
+          ctx.syncDisabled = true;
+          return { pending: !!h.pending, runId: h.runId, generation: h.generation, seq: h.seq, degraded: true };
+        }
+        throw err;
+      }
+      if (!Number.isSafeInteger(v.seq) || v.seq !== h.seq) throw new Error('STALE_GENERATION');
+      h.pending = v.pending;
+      if (v.changeRev !== undefined) h.changeRev = v.changeRev;
+      if (v.goalRev !== undefined) h.goalRev = v.goalRev;
+      return v;
+    });
+    ctx.queue = result.catch(() => {});
+    return result;
+  }
+  /** 提交未决步骤核查决定，仅在确定生效/未生效后允许恢复运行。 */
+  async function reconcileStep(target, { stepId, resolution, mutated, reason } = {}) {
+    if (!['verified_applied', 'not_applied', 'needs_user'].includes(resolution)) {
+      throw new Error('PROTOCOL_MISMATCH');
+    }
+    const resolvedMutated = typeof mutated === 'boolean' ? mutated : resolution === 'verified_applied';
+    const ctx = handles.get(target);
+    if (ctx) {
+      if (stepId == null || String(stepId).trim() === '') throw new Error('PROTOCOL_MISMATCH');
+      const payload = { stepId: String(stepId), resolution, mutated: resolvedMutated, reason: reason ?? null };
+      const result = ctx.queue.then(async () => {
+        const v = await call({
+          ...ctx.scope,
+          op: 'reconcile_step',
+          runId: target.runId,
+          generation: target.generation,
+          data: payload
+        });
+        if (Number.isSafeInteger(v.seq)) {
+          if (v.seq < target.seq) throw new Error('STALE_GENERATION');
+          target.seq = v.seq;
+        }
+        target.pending = v.pending;
+        if (v.changeRev !== undefined) target.changeRev = v.changeRev;
+        if (v.goalRev !== undefined) target.goalRev = v.goalRev;
+        if (v.state !== undefined) target.state = v.state;
+        return v;
+      });
+      ctx.queue = result.catch(() => {});
+      return result;
+    }
+    const ref = recoveries.get(target) || (
+      target && target.sessionId && target.root && target.runId && Number.isSafeInteger(target.generation)
+        ? target
+        : null
+    );
+    if (!ref) throw new Error('STALE_GENERATION');
+    const rawStep = stepId ?? ref.stepId;
+    if (rawStep == null || String(rawStep).trim() === '') throw new Error('PROTOCOL_MISMATCH');
+    const v = await call({
+      sessionId: ref.sessionId,
+      root: ref.root,
+      op: 'reconcile_step',
+      runId: ref.runId,
+      generation: ref.generation,
+      data: {
+        stepId: String(rawStep),
+        resolution,
+        mutated: resolvedMutated,
+        reason: reason ?? null
+      }
+    });
+    if (!v.pending) {
+      snapshots.delete(target);
+      recoveries.delete(target);
+    }
+    return v;
+  }
   return {
     begin,
     intent: (h,{stepId,type,targets,effect}) => submit(h,'intent',{stepId:String(stepId),type,targets,effect}),
     receipt: (h,{stepId,attempted,mutated,ok,reason,verification,changeRev}) => submit(h,'receipt',{stepId:String(stepId),attempted,mutated,ok,reason,verification,changeRev}),
     finish: (h,{outcome,reason}) => submit(h,'finish',{outcome,reason}),
     cancel: h => submit(h,'cancel'),
+    syncLedger,
+    reconcileStep,
     async recover({sessionId,root}) {
       const v = await call({op:'recover',sessionId,root});
       if (v.pending && v.canAbandon) snapshots.set(v,{sessionId,root,runId:v.runId,generation:v.generation,expectedSeq:v.seq});
+      if (v.runId && Number.isSafeInteger(v.generation)) {
+        recoveries.set(v,{
+          sessionId,
+          root,
+          runId:v.runId,
+          generation:v.generation,
+          expectedSeq:v.seq,
+          stepId:v.stepId ?? v.pendingStepId ?? v.pendingSteps?.[0]?.stepId ?? null
+        });
+      }
       return v;
     },
     async abandon({sessionId,root}, recovered, options) {

@@ -502,6 +502,7 @@ test('旧循环点停止时日记记 cancel，不写成普通收尾', async () =
       ops.push(request.op);
       if (request.op === 'begin') return { pending: false, runId: 'r-cancel', generation: 1, seq: 1 };
       if (request.op === 'recover') return { pending: false };
+      if (request.op === 'sync_ledger') return { pending: false, runId: 'r-cancel', generation: 1, seq: request.expectedSeq };
       const seq = request.expectedSeq + 1;
       if (request.op === 'cancel') return { pending: false, state: 'cancelled', seq };
       return { pending: false, seq };
@@ -621,5 +622,228 @@ test('正式宿主冻结补丁在旧循环插话出队时同步 goalRev 与必�
       assert.equal(decision.outcome, 'success', scenario);
       assert.equal(cmdCalls, scenario === 'start-steer-pass' ? 1 : 0, scenario);
     }
+  }
+});
+
+function createFileJournalDb(dbPath) {
+  const load = () => {
+    try { return JSON.parse(fs.readFileSync(dbPath, 'utf8')); }
+    catch { return { runs: {} }; }
+  };
+  const save = db => fs.writeFileSync(dbPath, JSON.stringify(db));
+  return owner => async (command, payload = {}) => {
+    if (command === 'rea_module_state') return { enabled: false };
+    if (command !== 'agent_journal') return {};
+    const req = payload.request || {};
+    const db = load();
+    const key = `${req.root}\0${req.sessionId}`;
+    const list = db.runs[key] ||= [];
+    const latest = list.at(-1) || null;
+    if (req.op === 'recover') {
+      if (!latest) return { pending: false, goalRev: 0, ledger: null };
+      const pendingStep = latest.steps.find(s => s.state === 'intent' || s.state === 'unknown') || null;
+      const pending = Boolean(pendingStep) || latest.state === 'cancelling' || latest.state === 'reconcile';
+      return {
+        pending, canAbandon: pending && latest.owner !== owner,
+        runId: latest.runId, generation: latest.generation, seq: latest.seq,
+        changeRev: latest.changeRev, goalRev: latest.goalRev, state: latest.state,
+        outcome: latest.outcome, reason: latest.reason,
+        stepId: pendingStep ? pendingStep.stepId : null,
+        ledger: latest.ledger ? structuredClone(latest.ledger) : null
+      };
+    }
+    if (req.op === 'begin') {
+      const pending = latest && (latest.steps.some(s => s.state === 'intent' || s.state === 'unknown') || latest.state === 'cancelling' || latest.state === 'reconcile');
+      if (pending) throw new Error('RESULT_UNKNOWN');
+      const generation = (latest?.generation || 0) + 1;
+      const entry = { runId: `r_${generation}`, generation, owner, seq: 1, changeRev: 0, goalRev: 0, state: 'running', outcome: null, reason: null, steps: [], ledger: null };
+      list.push(entry);
+      save(db);
+      return { pending: false, runId: entry.runId, generation, seq: 1, changeRev: 0 };
+    }
+    if (!latest || latest.runId !== req.runId || latest.generation !== req.generation) throw new Error('STALE_GENERATION');
+    if (req.op === 'reconcile_step') {
+      const { stepId, resolution, mutated, reason } = req.data || {};
+      const step = latest.steps.find(s => s.stepId === String(stepId) && (s.state === 'unknown' || s.state === 'intent'));
+      if (!step) throw new Error('STEP_NOT_FOUND');
+      if (resolution !== 'needs_user') {
+        step.state = 'received';
+        if (mutated === true) latest.changeRev += 1;
+        if (!latest.steps.some(s => s.state === 'unknown' || s.state === 'intent')) {
+          latest.state = 'terminal'; latest.outcome = 'incomplete'; latest.reason = reason || 'CHECK_STALE';
+        }
+      }
+      save(db);
+      return { pending: latest.state === 'reconcile', runId: latest.runId, generation: latest.generation, seq: latest.seq, changeRev: latest.changeRev, goalRev: latest.goalRev, state: latest.state, ledger: latest.ledger ? structuredClone(latest.ledger) : null };
+    }
+    if (latest.owner !== owner) throw new Error('STALE_GENERATION');
+    if (req.expectedSeq !== latest.seq) throw new Error('STALE_SEQUENCE');
+    if (req.op === 'sync_ledger') {
+      const d = req.data || {};
+      latest.goalRev = Number.isSafeInteger(d.goalRev) ? d.goalRev : latest.goalRev;
+      latest.ledger = { taskId: d.taskId, goalRev: d.goalRev, baselineRev: d.baselineRev, workState: d.workState, verdict: d.verdict, reason: d.reason, checks: structuredClone(d.checks || []), evidence: structuredClone(d.evidence || []) };
+      save(db);
+      return { pending: latest.state === 'reconcile' || latest.state === 'cancelling', runId: latest.runId, generation: latest.generation, seq: latest.seq, changeRev: latest.changeRev, goalRev: latest.goalRev, ledger: structuredClone(latest.ledger) };
+    }
+    latest.seq += 1;
+    if (req.op === 'intent') latest.steps.push({ stepId: String(req.data.stepId), effect: req.data.effect, state: 'intent' });
+    else if (req.op === 'receipt') {
+      const step = latest.steps.find(s => s.stepId === String(req.data.stepId) && s.state === 'intent');
+      const unknown = req.data.attempted && (req.data.mutated == null || req.data.reason === 'RESULT_UNKNOWN');
+      if (req.data.mutated === true) latest.changeRev += 1;
+      if (step) step.state = unknown ? 'unknown' : 'received';
+      if (unknown) { latest.state = 'reconcile'; latest.reason = 'RESULT_UNKNOWN'; }
+    } else if (req.op === 'finish') {
+      latest.state = 'terminal'; latest.outcome = req.data.outcome; latest.reason = req.data.reason ?? null;
+    }
+    save(db);
+    return { pending: latest.state === 'reconcile' || latest.steps.some(s => s.state === 'intent' || s.state === 'unknown'), runId: latest.runId, generation: latest.generation, seq: latest.seq, changeRev: latest.changeRev, goalRev: latest.goalRev };
+  };
+}
+
+test('冻结宿主 lnr/eM 跨重启恢复4场景：改后未验、插话追加、缺回执核查、已完成不误拦', async t => {
+  const dir = fs.mkdtempSync(path.join(scratch, 'restart-host-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const npmPass = { ok: true, exitCode: 0, content: 'ℹ tests 1\nℹ pass 1\nℹ fail 0' };
+  const runTurn = async (dbInvoke, sessionId, typed, driverFactory, closeHook) => {
+    const unit = fixture({ recordRuns: true, invoke: dbInvoke, roundDriver: driverFactory, closeRound: closeHook });
+    unit.session.id = sessionId;
+    const ctx = frozenFunctions(unit, { __olWave3LegacyRun: () => assert.fail('legacy') });
+    await unit.host.prepare(unit.session, typed, {}, unit.config);
+    const decision = await ctx.lnr({ session: unit.session, root: unit.session.project, config: unit.config, mode: 'agent', messages: [] });
+    return { unit, decision };
+  };
+
+  // 场景 1：改后未验 → 中断 → 重启恢复直接结束被拒绝（CHECK_MISSING），补跑后通过
+  {
+    const db = createFileJournalDb(path.join(dir, 'c1.json'));
+    const r1 = await runTurn(db('p1'), 's-c1', '修改 sum.mjs', () => ({
+      maxRounds: 1, authorize: () => true,
+      perform: async () => ({ ok: true, mutated: true }),
+      model: async () => [{ kind: 'toolCall', index: 0, id: 'e1', name: 'edit', arguments: JSON.stringify({ path: 'sum.mjs' }) }, { kind: 'finishReason', reason: 'tool_calls' }, { kind: 'done' }]
+    }));
+    assert.equal(r1.decision.reason, 'ROUND_LIMIT');
+    const r2 = await runTurn(db('p2'), 's-c1', '继续', () => ({
+      maxRounds: 4, authorize: () => true, perform: async () => assert.fail('no tools'),
+      model: async () => [{ kind: 'token', delta: '完成' }, { kind: 'finishReason', reason: 'stop' }, { kind: 'done' }]
+    }));
+    assert.equal(r2.decision.outcome, 'incomplete');
+    assert.equal(r2.decision.reason, 'CHECK_MISSING');
+    const r3 = await runTurn(db('p3'), 's-c1', '补跑测试', () => {
+      let n = 0;
+      return {
+        maxRounds: 4, authorize: () => true, perform: async () => npmPass,
+        model: async () => (++n === 1
+          ? [{ kind: 'toolCall', index: 0, id: 't1', name: 'bash', arguments: JSON.stringify({ command: 'npm test' }) }, { kind: 'finishReason', reason: 'tool_calls' }, { kind: 'done' }]
+          : [{ kind: 'token', delta: '已验证' }, { kind: 'finishReason', reason: 'stop' }, { kind: 'done' }])
+      };
+    });
+    assert.equal(r3.decision.outcome, 'success');
+  }
+
+  // 场景 2：插话追加 `npm test` 后中断 → 重启恢复保留 goalRev=1 与必检项
+  {
+    const db = createFileJournalDb(path.join(dir, 'c2.json'));
+    let steered = false;
+    const unit1 = fixture({
+      recordRuns: true, invoke: db('p1'),
+      roundDriver: () => ({
+        maxRounds: 1, authorize: () => true, perform: async () => assert.fail('no tools'),
+        model: async () => {
+          if (!steered) { steered = true; unit1.session._steerQueue = [{ text: '再运行 `npm test`', semanticText: '再运行 `npm test`' }]; }
+          return [{ kind: 'token', delta: '收到' }, { kind: 'finishReason', reason: 'stop' }, { kind: 'done' }];
+        }
+      })
+    });
+    unit1.session.id = 's-c2';
+    const ctx1 = frozenFunctions(unit1, { __olWave3LegacyRun: () => assert.fail('legacy') });
+    await unit1.host.prepare(unit1.session, '修改 sum.mjs', {}, unit1.config);
+    const d1 = await ctx1.lnr({ session: unit1.session, root: unit1.session.project, config: unit1.config, mode: 'agent', messages: [] });
+    assert.equal(d1.reason, 'ROUND_LIMIT');
+
+    const r2 = await runTurn(db('p2'), 's-c2', '继续', () => ({
+      maxRounds: 4, authorize: () => true, perform: async () => assert.fail('no tools'),
+      model: async () => [{ kind: 'token', delta: '完成' }, { kind: 'finishReason', reason: 'stop' }, { kind: 'done' }]
+    }));
+    assert.equal(r2.decision.outcome, 'incomplete');
+    assert.equal(r2.decision.reason, 'CHECK_MISSING');
+
+    const r3 = await runTurn(db('p3'), 's-c2', '补跑', () => {
+      let n = 0;
+      return {
+        maxRounds: 4, authorize: () => true, perform: async () => npmPass,
+        model: async () => (++n === 1
+          ? [{ kind: 'toolCall', index: 0, id: 't2', name: 'bash', arguments: JSON.stringify({ command: 'npm test' }) }, { kind: 'finishReason', reason: 'tool_calls' }, { kind: 'done' }]
+          : [{ kind: 'token', delta: '完成' }, { kind: 'finishReason', reason: 'stop' }, { kind: 'done' }])
+      };
+    });
+    assert.equal(r3.decision.outcome, 'success');
+  }
+
+  // 场景 3：写入缺回执中断 → 重开不重放（实际写入次数严格为 1），经 reconcileStep('verified_applied') 收敛并使旧证据过期
+  {
+    const db = createFileJournalDb(path.join(dir, 'c3.json'));
+    let writes = 0;
+    const r1 = await runTurn(db('p1'), 's-c3', '先验证基线再修改', () => {
+      let n = 0;
+      return {
+        maxRounds: 4, authorize: () => true,
+        perform: async call => {
+          if (call.type === 'bash') return npmPass;
+          writes++;
+          return { ok: true, completed: false };
+        },
+        model: async () => {
+          n++;
+          if (n === 1) return [{ kind: 'toolCall', index: 0, id: 'v1', name: 'bash', arguments: JSON.stringify({ command: 'npm test' }) }, { kind: 'finishReason', reason: 'tool_calls' }, { kind: 'done' }];
+          return [{ kind: 'toolCall', index: 0, id: 'w1', name: 'write', arguments: JSON.stringify({ path: 'sum.mjs' }) }, { kind: 'finishReason', reason: 'tool_calls' }, { kind: 'done' }];
+        }
+      };
+    });
+    assert.equal(r1.decision.reason, 'RESULT_UNKNOWN');
+    assert.equal(writes, 1);
+
+    const closed = [];
+    const unit2 = fixture({
+      recordRuns: true, invoke: db('p2'),
+      closeRound: s => closed.push(s.id),
+      roundDriver: () => ({ maxRounds: 2, authorize: () => true, perform: async () => { writes++; return { ok: true }; }, model: async () => assert.fail('must not call model while pending') })
+    });
+    unit2.session.id = 's-c3';
+    const ctx2 = frozenFunctions(unit2, { __olWave3LegacyRun: () => assert.fail('legacy') });
+    await unit2.host.prepare(unit2.session, '恢复', {}, unit2.config);
+    await assert.rejects(ctx2.lnr({ session: unit2.session, root: unit2.session.project, config: unit2.config, mode: 'agent', messages: [] }), /RESULT_UNKNOWN/);
+    assert.equal(writes, 1);
+    assert.deepEqual(closed, ['s-c3']);
+    const rec = await unit2.host.reconcileStep(unit2.session, { resolution: 'verified_applied', mutated: true });
+    assert.equal(rec.pending, false);
+    assert.equal(rec.changeRev, 1);
+    assert.equal(unit2.host.ledgerSnapshot(unit2.session).reason, 'CHECK_STALE');
+  }
+
+  // 场景 4：已完成任务重开新对话不误拦
+  {
+    const db = createFileJournalDb(path.join(dir, 'c4.json'));
+    const r1 = await runTurn(db('p1'), 's-c4', '修改 sum.mjs', () => {
+      let n = 0;
+      return {
+        maxRounds: 4, authorize: () => true,
+        perform: async call => call.type === 'bash' ? npmPass : { ok: true, mutated: true },
+        model: async () => {
+          n++;
+          if (n === 1) return [{ kind: 'toolCall', index: 0, id: 'e4', name: 'edit', arguments: JSON.stringify({ path: 'sum.mjs' }) }, { kind: 'finishReason', reason: 'tool_calls' }, { kind: 'done' }];
+          if (n === 2) return [{ kind: 'toolCall', index: 0, id: 'v4', name: 'bash', arguments: JSON.stringify({ command: 'npm test' }) }, { kind: 'finishReason', reason: 'tool_calls' }, { kind: 'done' }];
+          return [{ kind: 'token', delta: '完成' }, { kind: 'finishReason', reason: 'stop' }, { kind: 'done' }];
+        }
+      };
+    });
+    assert.equal(r1.decision.outcome, 'success');
+
+    const r2 = await runTurn(db('p2'), 's-c4', '只做原理说明', () => ({
+      maxRounds: 2, authorize: () => true, perform: async () => assert.fail('no tools'),
+      model: async () => [{ kind: 'token', delta: '说明完成' }, { kind: 'finishReason', reason: 'stop' }, { kind: 'done' }]
+    }));
+    assert.equal(r2.decision.outcome, 'success');
+    assert.equal(r2.decision.reason, null);
   }
 });

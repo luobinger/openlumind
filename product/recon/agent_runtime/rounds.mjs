@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp, readFile, writeFile, rm} from 'node:fs/promises';
+import {readFileSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
@@ -69,6 +70,7 @@ test('写入后回执缺失或未完成，日记先保留未知，重建运行�
     let pending=false;
     const journal=createJournal(async (_, {request})=>{
       records.push(request);
+      if(request.op==='sync_ledger') return {seq:request.expectedSeq,runId:'test',generation:1,pending};
       if(request.op==='receipt') pending=request.data.reason==='RESULT_UNKNOWN';
       return {seq:(request.expectedSeq||0)+1,runId:'test',generation:1,pending};
     });
@@ -82,7 +84,7 @@ test('写入后回执缺失或未完成，日记先保留未知，重建运行�
       return result;
     };
     assert.equal((await start()).reason,'RESULT_UNKNOWN');
-    assert.deepEqual(records.map(r=>r.op),['recover','begin','intent','receipt']);
+    assert.deepEqual(records.filter(r=>r.op!=='sync_ledger').map(r=>r.op),['recover','begin','intent','receipt']);
     assert.equal(records.at(-1).data.reason,'RESULT_UNKNOWN');
     assert.equal(records.at(-1).data.ok,false);
     await assert.rejects(start(),/RESULT_UNKNOWN/);
@@ -293,4 +295,206 @@ test('场景4：插话仅要求补充解释，0次额外测试允许正常完成
   assert.equal(result.outcome,'success');
   assert.equal(result.reason,null);
   assert.deepEqual(cmds,[]);
+});
+
+function createDiskJournal(dbPath) {
+  const load = () => { try { return JSON.parse(readFileSync(dbPath,'utf8')); } catch { return {runs:{}}; } };
+  const save = db => writeFileSync(dbPath, JSON.stringify(db));
+  return owner => createJournal(async (_, {request={}}) => {
+    const db = load();
+    const key = `${request.root}\0${request.sessionId}`;
+    const list = db.runs[key] ||= [];
+    const latest = list.at(-1) || null;
+    if (request.op === 'recover') {
+      if (!latest) return {pending:false,goalRev:0,ledger:null};
+      const step = latest.steps.find(s => s.state==='intent' || s.state==='unknown') || null;
+      const pending = Boolean(step) || latest.state==='cancelling' || latest.state==='reconcile';
+      return {pending,canAbandon:pending&&latest.owner!==owner,runId:latest.runId,generation:latest.generation,
+        seq:latest.seq,changeRev:latest.changeRev,goalRev:latest.goalRev,state:latest.state,outcome:latest.outcome,
+        reason:latest.reason,stepId:step?step.stepId:null,ledger:latest.ledger?structuredClone(latest.ledger):null};
+    }
+    if (request.op === 'begin') {
+      if (latest && (latest.steps.some(s=>s.state==='intent'||s.state==='unknown') || latest.state==='reconcile')) throw new Error('RESULT_UNKNOWN');
+      const generation = (latest?.generation||0)+1;
+      const entry = {runId:`r${generation}`,generation,owner,seq:1,changeRev:0,goalRev:0,state:'running',outcome:null,reason:null,steps:[],ledger:null};
+      list.push(entry); save(db);
+      return {pending:false,runId:entry.runId,generation,seq:1,changeRev:0};
+    }
+    if (!latest || latest.runId!==request.runId || latest.generation!==request.generation) throw new Error('STALE_GENERATION');
+    if (request.op === 'reconcile_step') {
+      const {stepId,resolution,mutated,reason} = request.data||{};
+      const step = latest.steps.find(s=>s.stepId===String(stepId)&&(s.state==='unknown'||s.state==='intent'));
+      if (!step) throw new Error('STEP_NOT_FOUND');
+      if (resolution!=='needs_user') {
+        step.state='received';
+        if (mutated===true) latest.changeRev+=1;
+        if (!latest.steps.some(s=>s.state==='unknown'||s.state==='intent')) {
+          latest.state='terminal'; latest.outcome='incomplete'; latest.reason=reason||'CHECK_STALE';
+        }
+      }
+      save(db);
+      return {pending:latest.state==='reconcile',runId:latest.runId,generation:latest.generation,seq:latest.seq,
+        changeRev:latest.changeRev,goalRev:latest.goalRev,state:latest.state,ledger:latest.ledger?structuredClone(latest.ledger):null};
+    }
+    if (latest.owner!==owner) throw new Error('STALE_GENERATION');
+    if (request.expectedSeq!==latest.seq) throw new Error('STALE_SEQUENCE');
+    if (request.op === 'sync_ledger') {
+      const d = request.data||{};
+      latest.goalRev = Number.isSafeInteger(d.goalRev)?d.goalRev:latest.goalRev;
+      latest.ledger = {taskId:d.taskId,goalRev:d.goalRev,baselineRev:d.baselineRev,workState:d.workState,
+        verdict:d.verdict,reason:d.reason,checks:structuredClone(d.checks||[]),evidence:structuredClone(d.evidence||[])};
+      save(db);
+      return {pending:latest.state==='reconcile',runId:latest.runId,generation:latest.generation,seq:latest.seq,
+        changeRev:latest.changeRev,goalRev:latest.goalRev,ledger:structuredClone(latest.ledger)};
+    }
+    latest.seq += 1;
+    if (request.op==='intent') latest.steps.push({stepId:String(request.data.stepId),effect:request.data.effect,state:'intent'});
+    else if (request.op==='receipt') {
+      const step = latest.steps.find(s=>s.stepId===String(request.data.stepId)&&s.state==='intent');
+      const unknown = request.data.attempted && (request.data.mutated==null || request.data.reason==='RESULT_UNKNOWN');
+      if (request.data.mutated===true) latest.changeRev+=1;
+      if (step) step.state=unknown?'unknown':'received';
+      if (unknown) { latest.state='reconcile'; latest.reason='RESULT_UNKNOWN'; }
+    } else if (request.op==='finish') {
+      latest.state='terminal'; latest.outcome=request.data.outcome; latest.reason=request.data.reason??null;
+    }
+    save(db);
+    return {pending:latest.state==='reconcile'||latest.steps.some(s=>s.state==='intent'||s.state==='unknown'),
+      runId:latest.runId,generation:latest.generation,seq:latest.seq,changeRev:latest.changeRev,goalRev:latest.goalRev};
+  });
+}
+
+test('dist A11/A12 重启恢复4场景：改后未验、插话追加、写后缺回执核查、已完成不误拦',async t=>{
+  const root = await mkdtemp(join(tmpdir(),'ol-dist-recover-'));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  await writeFile(join(root,'sum.mjs'),initial);
+  await writeFile(join(root,'sum.test.mjs'),"import sum from './sum.mjs';import assert from 'node:assert/strict';import test from 'node:test';test('sum',()=>assert.equal(sum(2,3),5));");
+  const runCheck = () => {
+    const p=spawnSync(process.execPath,['--test','sum.test.mjs'],{cwd:root,encoding:'utf8',timeout:10000,env:{PATH:process.env.PATH}});
+    return {ok:p.status===0,exitCode:p.status,combined:p.stdout,content:p.stdout};
+  };
+
+  // 场景 1：改后未验 → 中断 → 重启恢复拒绝完成，补跑真实测试后放行
+  {
+    const db=createDiskJournal(join(root,'db1.json'));
+    const s1={id:'d1'}, r1={session:s1,mode:'agent'};
+    const rt1=runtimeFor({session:s1,root,prompt:'修改 sum.mjs',origin:'interactive'},
+      {journal:db('o1'),live:()=>true,stop:async()=>({ok:true}),notify(){},succeeded:(_,r)=>r?.ok});
+    rt1.bind(r1);
+    const res1=await rt1.drive(r1,{maxRounds:1,authorize:async()=>true,
+      perform:async call=>{await writeFile(join(root,call.path),call.content);return {ok:true,mutated:true};},
+      model:async()=>tools(write)});
+    assert.equal(res1.reason,'ROUND_LIMIT');
+    await rt1.finish();
+
+    const s2={id:'d1'}, r2={session:s2,mode:'agent'};
+    const rt2=runtimeFor({session:s2,root,prompt:'直接结束',origin:'interactive'},
+      {journal:db('o2'),live:()=>true,stop:async()=>({ok:true}),notify(){},succeeded:(_,r)=>r?.ok});
+    rt2.bind(r2);
+    const res2=await rt2.drive(r2,{maxRounds:4,authorize:async()=>true,perform:async()=>assert.fail('no tools'),model:async()=>stop});
+    assert.equal(res2.outcome,'incomplete');
+    assert.equal(res2.reason,'CHECK_MISSING');
+
+    const s3={id:'d1'}, r3={session:s3,mode:'agent'};
+    const rt3=runtimeFor({session:s3,root,prompt:'补跑验证',origin:'interactive'},
+      {journal:db('o3'),live:()=>true,stop:async()=>({ok:true}),notify(){},succeeded:(_,r)=>r?.ok});
+    rt3.bind(r3);
+    let n=0;
+    const res3=await rt3.drive(r3,{maxRounds:4,authorize:async()=>true,perform:async()=>runCheck(),model:async()=>(++n===1?tools(check):stop)});
+    assert.equal(res3.outcome,'success');
+    await rt3.finish();
+  }
+
+  // 场景 2：插话追加 `npm test` → 中断 → 重启恢复保留 goalRev 与 npm test 必检项
+  {
+    const db=createDiskJournal(join(root,'db2.json'));
+    const q=[{content:'[MICHAEL_USER_STEERING]\n\n再运行 `npm test`'}];
+    const s1={id:'d2'}, r1={session:s1,mode:'agent'};
+    const rt1=runtimeFor({session:s1,root,prompt:'修改 sum.mjs',origin:'interactive'},
+      {journal:db('o1'),live:()=>true,stop:async()=>({ok:true}),notify(){},succeeded:(_,r)=>r?.ok,steering:()=>q.splice(0)});
+    rt1.bind(r1);
+    const res1=await rt1.drive(r1,{maxRounds:1,authorize:async()=>true,perform:async()=>assert.fail('no tools'),model:async()=>stop});
+    assert.equal(res1.reason,'ROUND_LIMIT');
+    assert.equal(r1._goalRev,1);
+    await rt1.finish();
+
+    const s2={id:'d2'}, r2={session:s2,mode:'agent'};
+    const rt2=runtimeFor({session:s2,root,prompt:'继续',origin:'interactive'},
+      {journal:db('o2'),live:()=>true,stop:async()=>({ok:true}),notify(){},succeeded:(_,r)=>r?.ok});
+    rt2.bind(r2);
+    const res2=await rt2.drive(r2,{maxRounds:4,authorize:async()=>true,perform:async()=>assert.fail('no tools'),model:async()=>stop});
+    assert.equal(r2._goalRev,1);
+    assert.equal(res2.outcome,'incomplete');
+    assert.equal(res2.reason,'CHECK_MISSING');
+
+    const s3={id:'d2'}, r3={session:s3,mode:'agent'};
+    const rt3=runtimeFor({session:s3,root,prompt:'执行 npm test',origin:'interactive'},
+      {journal:db('o3'),live:()=>true,stop:async()=>({ok:true}),notify(){},succeeded:(_,r)=>r?.ok});
+    rt3.bind(r3);
+    let n=0;
+    const res3=await rt3.drive(r3,{maxRounds:4,authorize:async()=>true,perform:async()=>npmPass,model:async()=>(++n===1?tools(npmCheck):stop)});
+    assert.equal(res3.outcome,'success');
+    await rt3.finish();
+  }
+
+  // 场景 3：写入后缺回执中断 → 重启不重放写工具（实际写入=1），reconcileStep('verified_applied') 后旧证据失效
+  {
+    const db=createDiskJournal(join(root,'db3.json'));
+    let writes=0;
+    const s1={id:'d3'}, r1={session:s1,mode:'agent'};
+    const rt1=runtimeFor({session:s1,root,prompt:'先验基线再写入',origin:'interactive'},
+      {journal:db('o1'),live:()=>true,stop:async()=>({ok:true}),notify(){},succeeded:(_,r)=>r?.ok});
+    rt1.bind(r1);
+    let n=0;
+    const res1=await rt1.drive(r1,{maxRounds:4,authorize:async()=>true,
+      perform:async call=>{
+        if (call.type==='bash') return runCheck();
+        writes++;
+        await writeFile(join(root,call.path),initial);
+        return {ok:true,completed:false};
+      },
+      model:async()=>(++n===1?tools(check):tools(part(0,'w_lost','write_file',{path:'sum.mjs',content:initial})))});
+    assert.equal(res1.reason,'RESULT_UNKNOWN');
+    assert.equal(writes,1);
+
+    const s2={id:'d3'}, r2={session:s2,mode:'agent'};
+    const rt2=runtimeFor({session:s2,root,prompt:'继续',origin:'interactive'},
+      {journal:db('o2'),live:()=>true,stop:async()=>({ok:true}),notify(){},succeeded:(_,r)=>r?.ok});
+    rt2.bind(r2);
+    await assert.rejects(rt2.drive(r2,{maxRounds:2,authorize:async()=>true,
+      perform:async()=>{writes++;return {ok:true,mutated:true};},model:async()=>tools(write)}),/RESULT_UNKNOWN/);
+    assert.equal(writes,1);
+
+    const rec=await rt2.reconcileStep({resolution:'verified_applied',mutated:true});
+    assert.equal(rec.pending,false);
+    assert.equal(rec.changeRev,1);
+    assert.equal(rt2.verdict(r2).reason,'CHECK_STALE');
+  }
+
+  // 场景 4：已完成任务重开新对话不误拦
+  {
+    const db=createDiskJournal(join(root,'db4.json'));
+    const s1={id:'d4'}, r1={session:s1,mode:'agent'};
+    const rt1=runtimeFor({session:s1,root,prompt:`修改并运行 \`${command}\``,origin:'interactive'},
+      {journal:db('o1'),live:()=>true,stop:async()=>({ok:true}),notify(){},succeeded:(_,r)=>r?.ok});
+    rt1.bind(r1);
+    let n=0;
+    const res1=await rt1.drive(r1,{maxRounds:4,authorize:async()=>true,
+      perform:async call=>{
+        if (call.type==='bash') return runCheck();
+        await writeFile(join(root,call.path),call.content);
+        return {ok:true,mutated:true};
+      },
+      model:async()=>(++n===1?tools(write):n===2?tools(check):stop)});
+    assert.equal(res1.outcome,'success');
+    await rt1.finish();
+
+    const s2={id:'d4'}, r2={session:s2,mode:'agent'};
+    const rt2=runtimeFor({session:s2,root,prompt:'只解释实现',origin:'interactive'},
+      {journal:db('o2'),live:()=>true,stop:async()=>({ok:true}),notify(){},succeeded:(_,r)=>r?.ok});
+    rt2.bind(r2);
+    const res2=await rt2.drive(r2,{maxRounds:2,authorize:async()=>true,perform:async()=>assert.fail('no tools'),model:async()=>stop});
+    assert.equal(res2.outcome,'success');
+    assert.equal(res2.reason,null);
+  }
 });

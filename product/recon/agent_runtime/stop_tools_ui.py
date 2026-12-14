@@ -70,7 +70,8 @@ def drive(browser, layout, stage):
             return [dict(kind='token',delta='LATE_WORKER_RESULT'),dict(kind='finishReason',reason='stop'),dict(kind='done')]
         if command == 'agent_journal':
             r = args['request']
-            return dict(runId='a'*32, generation=1, seq=(r.get('expectedSeq') or 0)+1, pending=r['op']=='intent')
+            seq = (r.get('expectedSeq') or 0) if r.get('op') == 'sync_ledger' else (r.get('expectedSeq') or 0) + 1
+            return dict(runId='a'*32, generation=1, seq=seq, pending=r['op']=='intent')
         if command == 'write_text_file_if_unchanged':
             errors.append('unexpected write')
 

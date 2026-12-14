@@ -74,7 +74,8 @@ test('both files', () => {
             journal.append(r['op'])
             if r['op']=='finish':
                 outcomes.append(r['data']['outcome'])
-            return dict(runId='a'*32, generation=1, seq=(r.get('expectedSeq') or 0)+1, pending=r['op']=='intent')
+            seq = (r.get('expectedSeq') or 0) if r['op'] == 'sync_ledger' else (r.get('expectedSeq') or 0) + 1
+            return dict(runId='a'*32, generation=1, seq=seq, pending=r['op']=='intent')
         if cmd == 'ai_chat_with_tools':
             calls.append(args['receipt'].get('id'))
             # 重试不能吃到验证后的收尾文本，否则断流会误变成 CHECK_MISSING。

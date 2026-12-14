@@ -1,6 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createContextHost } from '../../release/frontend/ol_context_wave3.js';
+import { createLedger } from '../../release/frontend/agent/decision.js';
+import { createJournal } from '../../release/frontend/agent/journal.js';
 import { inspectReceipt, requiredChecks, isWriting, isCommand, keepsEvidence, extractSteerText, goalUpdate } from '../../release/frontend/agent/evidence.js';
 
 /** 使用实际会话宿主，按工具返回顺序观察任务可见状态。 */
@@ -36,25 +41,35 @@ test('Rust 主套件和文档套件合并统计，失败仍优先',()=>{
 
 test('写入丢失回执后阻止再次执行，日记保留未知状态',async()=>{
   const records=[];
+  let seq=0;
   const invoke=async (op,{request}={})=>{
     if(op==='rea_module_state') return {};
     records.push(request);
-    return {seq:records.length,generation:1,runId:'x',pending:false};
+    if(request.op==='recover') return {seq:0,generation:1,runId:'x',pending:false};
+    if(request.op==='begin') { seq=1; return {seq,generation:1,runId:'x',pending:false}; }
+    if(request.op==='sync_ledger') return {seq,generation:1,runId:'x',pending:false,ledger:request.data};
+    seq++;
+    return {seq,generation:1,runId:'x',pending:false};
   };
   await sessionCase(async ({host,run,session,edit})=>{
     await assert.rejects(host.tool({}, {type:'edit',path:'sum.mjs'},session.project,run,async()=>{throw Error('lost');}),/lost/);
     await assert.rejects(edit(),/RESULT_UNKNOWN/);
   },undefined,'修改', {recordRuns:true,invoke});
-  assert.deepEqual(records.map(r=>r.op),['recover','begin','intent','receipt']);
+  assert.deepEqual(records.filter(r=>r.op!=='sync_ledger').map(r=>r.op),['recover','begin','intent','receipt']);
   assert.equal(records.at(-1).data.reason,'RESULT_UNKNOWN');
   assert.equal(records.at(-1).data.verification,'unverified');
 });
 test('停止之后才到的写入回执只记一次，保留实际变化且不恢复执行',async()=>{
   const records=[], warnings=[], summaries=[];
+  let seq=0;
   const invoke=async (_, {request}={})=>{
     if(!request) return {};
     records.push(request);
-    return {seq:records.length,generation:1,runId:'x',pending:false};
+    if(request.op==='recover') return {seq:0,generation:1,runId:'x',pending:false};
+    if(request.op==='begin') { seq=1; return {seq,generation:1,runId:'x',pending:false}; }
+    if(request.op==='sync_ledger') return {seq,generation:1,runId:'x',pending:false,ledger:request.data};
+    seq++;
+    return {seq,generation:1,runId:'x',pending:false};
   };
   await sessionCase(async ({host,run,session,edit})=>{
     const late=await host.tool({}, {type:'edit',path:'sum.mjs'},session.project,run,async()=>{
@@ -68,7 +83,7 @@ test('停止之后才到的写入回执只记一次，保留实际变化且不�
     assert.equal((await host.beforeStop(run)).action,'cancel');
     await assert.rejects(edit(),/已取消/);
   },undefined,'编辑 sum.mjs',{recordRuns:true,invoke,notify:m=>warnings.push(m),summary:r=>summaries.push(r)});
-  assert.deepEqual(records.map(r=>r.op),['recover','begin','intent','cancel','receipt']);
+  assert.deepEqual(records.filter(r=>r.op!=='sync_ledger').map(r=>r.op),['recover','begin','intent','cancel','receipt']);
   assert.equal(records.at(-1).data.mutated,true);
   assert.deepEqual(summaries[0].files,['sum.mjs']);
   assert.deepEqual(warnings,[]);
@@ -348,23 +363,30 @@ test('只记日记的写入按副作用落点划分，不看算不算写入',()=
 
 test('提交、推送、PR 操作、退出工作树、存技能只记日记，不作废已通过的检查',async()=>{
   const records=[];
+  let seq=0;
   const invoke=async(op,{request}={})=>{
     if(op==='rea_module_state') return {};
     records.push(request);
-    return {seq:records.length,generation:1,runId:'x',pending:false};
+    if(request.op==='recover') return {seq:0,generation:1,runId:'x',pending:false};
+    if(request.op==='begin') { seq=1; return {seq,generation:1,runId:'x',pending:false}; }
+    if(request.op==='sync_ledger') return {seq,generation:1,runId:'x',pending:false,ledger:request.data};
+    seq++;
+    return {seq,generation:1,runId:'x',pending:false};
   };
   for (const tail of [{type:'git',op:'commit',message:'x'},{type:'git',op:'push'},{type:'gh',op:'pr_merge_auto',number:1},
     {type:'gh',op:'pr_reply',number:1,body:'ok'},{type:'sessionworktree',action:'exit',mode:'keep'},{type:'saveskill',slug:'sum'}]) {
     const name=tail.type+' '+(tail.op||tail.action||'');
-    records.length=0;
+    records.length=0; seq=0;
     await sessionCase(async({host,run,edit,verify,step})=>{
       await edit(); await verify(pass);
       await step(tail,{ok:true}); // 正式包这些回执不带 mutated
       assert.equal((await host.beforeStop(run)).outcome,'success',name);
-      assert.deepEqual(records.map(r=>r.op),['recover','begin','intent','receipt','intent','receipt','intent','receipt'],name);
-      assert.equal(records.at(-2).data.effect,'write',name+' 仍按写入登记意图');
-      assert.equal(records.at(-1).data.mutated,false,name+' 回执如实记未改动');
-      assert.equal(records.at(-1).data.verification,'verified');
+      assert.deepEqual(records.filter(r=>r.op!=='sync_ledger').map(r=>r.op),['recover','begin','intent','receipt','intent','receipt','intent','receipt'],name);
+      const receipts=records.filter(r=>r.op==='receipt');
+      const intents=records.filter(r=>r.op==='intent');
+      assert.equal(intents.at(-1).data.effect,'write',name+' 仍按写入登记意图');
+      assert.equal(receipts.at(-1).data.mutated,false,name+' 回执如实记未改动');
+      assert.equal(receipts.at(-1).data.verification,'verified');
     },undefined,undefined,{recordRuns:true,invoke,manualPersistence:()=>true});
   }
 });
@@ -388,10 +410,15 @@ test('拉取、合并基础分支、删除工作树和进入工作树仍让证�
 
 test('只记日记不等于放宽保护：推送丢了回执仍暂停写入，等人工核对',async()=>{
   const records=[];
+  let seq=0;
   const invoke=async(op,{request}={})=>{
     if(op==='rea_module_state') return {};
     records.push(request);
-    return {seq:records.length,generation:1,runId:'x',pending:false};
+    if(request.op==='recover') return {seq:0,generation:1,runId:'x',pending:false};
+    if(request.op==='begin') { seq=1; return {seq,generation:1,runId:'x',pending:false}; }
+    if(request.op==='sync_ledger') return {seq,generation:1,runId:'x',pending:false,ledger:request.data};
+    seq++;
+    return {seq,generation:1,runId:'x',pending:false};
   };
   await sessionCase(async({host,run,session,edit,verify,step})=>{
     await edit(); await verify(pass);
@@ -400,7 +427,7 @@ test('只记日记不等于放宽保护：推送丢了回执仍暂停写入，�
     await assert.rejects(host.tool({}, {type:'git',op:'push'},session.project,run,async()=>{throw Error('lost');}),/lost/);
     assert.equal((await host.beforeStop(run)).action,'reconcile');
   },undefined,undefined,{recordRuns:true,invoke});
-  assert.deepEqual(records.map(r=>r.op),['recover','begin','intent','receipt','intent','receipt','intent','receipt','intent','receipt']);
+  assert.deepEqual(records.filter(r=>r.op!=='sync_ledger').map(r=>r.op),['recover','begin','intent','receipt','intent','receipt','intent','receipt','intent','receipt']);
   assert.equal(records.at(-2).data.effect,'write');
   assert.equal(records.at(-1).data.reason,'RESULT_UNKNOWN');
 });
@@ -493,4 +520,331 @@ test('code-map-unavailable 降级继续对话时仍遵守运行期必检项与�
     assert.equal((await host.beforeStop(run)).outcome,'success');
   });
   assert.equal(notices.length,1);
+});
+
+/** 模拟跨进程 SQLite 持久层：仅落盘标准字段，每次重启更换 owner 并校验 seq/代次。 */
+function createSqliteLikeJournal(dbPath) {
+  const readDb = () => {
+    try { return JSON.parse(readFileSync(dbPath, 'utf8')); }
+    catch { return { runs: {} }; }
+  };
+  const writeDb = db => writeFileSync(dbPath, JSON.stringify(db));
+  return function connect(ownerId) {
+    return async (cmd, payload = {}) => {
+      if (cmd === 'rea_module_state') return { enabled: false };
+      if (cmd !== 'agent_journal') return {};
+      const req = payload.request || {};
+      const db = readDb();
+      const key = `${req.root}\0${req.sessionId}`;
+      const list = db.runs[key] ||= [];
+      const latest = list.at(-1) || null;
+      if (req.op === 'recover') {
+        if (!latest) return { pending: false, goalRev: 0, ledger: null };
+        const pendingStep = latest.steps.find(s => s.state === 'intent' || s.state === 'unknown') || null;
+        const pending = Boolean(pendingStep) || latest.state === 'cancelling' || latest.state === 'reconcile';
+        return {
+          pending,
+          canAbandon: pending && latest.owner !== ownerId,
+          runId: latest.runId,
+          generation: latest.generation,
+          seq: latest.seq,
+          changeRev: latest.changeRev,
+          goalRev: latest.goalRev,
+          state: latest.state,
+          outcome: latest.outcome,
+          reason: latest.reason,
+          stepId: pendingStep ? pendingStep.stepId : null,
+          ledger: latest.ledger ? structuredClone(latest.ledger) : null
+        };
+      }
+      if (req.op === 'begin') {
+        const pending = latest && (latest.steps.some(s => s.state === 'intent' || s.state === 'unknown') || latest.state === 'cancelling' || latest.state === 'reconcile');
+        if (pending) throw new Error('RESULT_UNKNOWN');
+        const generation = (latest?.generation || 0) + 1;
+        const entry = {
+          runId: `run_${generation}`,
+          generation,
+          owner: ownerId,
+          seq: 1,
+          changeRev: 0,
+          goalRev: 0,
+          state: 'running',
+          outcome: null,
+          reason: null,
+          steps: [],
+          ledger: null
+        };
+        list.push(entry);
+        writeDb(db);
+        return { pending: false, runId: entry.runId, generation: entry.generation, seq: entry.seq, changeRev: 0 };
+      }
+      if (!latest || latest.runId !== req.runId || latest.generation !== req.generation) throw new Error('STALE_GENERATION');
+      if (req.op === 'reconcile_step') {
+        const { stepId, resolution, mutated, reason } = req.data || {};
+        const step = latest.steps.find(s => s.stepId === String(stepId) && (s.state === 'unknown' || s.state === 'intent'));
+        if (!step) throw new Error('STEP_NOT_FOUND');
+        if (resolution === 'needs_user') {
+          latest.state = 'reconcile';
+          latest.reason = reason || 'RESULT_UNKNOWN';
+        } else {
+          step.state = 'received';
+          if (mutated === true) latest.changeRev += 1;
+          const stillPending = latest.steps.some(s => s.state === 'unknown' || s.state === 'intent');
+          if (!stillPending) {
+            latest.state = 'terminal';
+            latest.outcome = 'incomplete';
+            latest.reason = reason || (mutated ? 'CHECK_STALE' : 'RECONCILED');
+          }
+        }
+        writeDb(db);
+        const pending = latest.steps.some(s => s.state === 'unknown' || s.state === 'intent') || latest.state === 'reconcile';
+        return {
+          pending,
+          runId: latest.runId,
+          generation: latest.generation,
+          seq: latest.seq,
+          changeRev: latest.changeRev,
+          goalRev: latest.goalRev,
+          state: latest.state,
+          ledger: latest.ledger ? structuredClone(latest.ledger) : null
+        };
+      }
+      if (latest.owner !== ownerId) throw new Error('STALE_GENERATION');
+      if (req.expectedSeq !== latest.seq) throw new Error('STALE_SEQUENCE');
+      if (req.op === 'sync_ledger') {
+        const d = req.data || {};
+        // 严格仅保留 SQLite 账本契约字段（不透传内存扩展字段），验证跨进程水合不依赖私有字段。
+        latest.goalRev = Number.isSafeInteger(d.goalRev) ? d.goalRev : latest.goalRev;
+        latest.ledger = {
+          taskId: d.taskId,
+          goalRev: d.goalRev,
+          baselineRev: d.baselineRev,
+          workState: d.workState,
+          verdict: d.verdict,
+          reason: d.reason,
+          checks: structuredClone(d.checks || []),
+          evidence: structuredClone(d.evidence || [])
+        };
+        writeDb(db);
+        return {
+          pending: latest.state === 'reconcile' || latest.state === 'cancelling',
+          runId: latest.runId,
+          generation: latest.generation,
+          seq: latest.seq,
+          changeRev: latest.changeRev,
+          goalRev: latest.goalRev,
+          ledger: structuredClone(latest.ledger)
+        };
+      }
+      latest.seq += 1;
+      if (req.op === 'intent') {
+        latest.steps.push({ stepId: String(req.data.stepId), effect: req.data.effect, state: 'intent' });
+      } else if (req.op === 'receipt') {
+        const step = latest.steps.find(s => s.stepId === String(req.data.stepId) && s.state === 'intent');
+        if (!step) throw new Error('STEP_NOT_FOUND');
+        const unknown = req.data.attempted && (req.data.mutated == null || req.data.reason === 'RESULT_UNKNOWN');
+        if (req.data.mutated === true) latest.changeRev += 1;
+        step.state = unknown ? 'unknown' : 'received';
+        if (unknown) { latest.state = 'reconcile'; latest.reason = 'RESULT_UNKNOWN'; }
+      } else if (req.op === 'finish') {
+        latest.state = 'terminal';
+        latest.outcome = req.data.outcome;
+        latest.reason = req.data.reason ?? null;
+      } else if (req.op === 'cancel') {
+        const stillPending = latest.steps.some(s => s.state === 'intent' || s.state === 'unknown');
+        latest.state = stillPending ? 'cancelling' : 'cancelled';
+        if (!stillPending) latest.outcome = 'cancelled';
+      }
+      writeDb(db);
+      const pending = latest.steps.some(s => s.state === 'intent' || s.state === 'unknown') || latest.state === 'cancelling' || latest.state === 'reconcile';
+      return { pending, runId: latest.runId, generation: latest.generation, seq: latest.seq, changeRev: latest.changeRev, goalRev: latest.goalRev };
+    };
+  };
+}
+
+test('decision ledger snapshot 与 hydrate 精确重建 rev、goalRev、requiredGoalRev 与过期语义',()=>{
+  const ledger=createLedger('修改 sum.mjs 并运行 `node --test sum.test.mjs`','/work');
+  ledger.changed();
+  const t1=ledger.start();
+  ledger.record(t1,{key:JSON.stringify(['/work','node --test sum.test.mjs']),kind:'test',reason:null},false);
+  assert.equal(ledger.verdict().verification,'verified');
+  const s1=ledger.snapshot();
+  assert.equal(s1.rev,1);
+  assert.equal(s1.goalRev,0);
+  assert.equal(s1.checks.length,1);
+  assert.equal(s1.evidence.length,1);
+
+  // 插话追加必检项后，旧 goalRev 的成功不满足新 goalRev 要求
+  ledger.steer([{text:'再运行 `npm test`',semanticText:'再运行 `npm test`'}]);
+  const s2=ledger.snapshot();
+  assert.equal(s2.goalRev,1);
+  assert.equal(s2.verdict,'unverified');
+  assert.equal(s2.reason,'CHECK_MISSING');
+
+  // 水合到全新 ledger 实例（带更大 changeRev），原有 rev=1 的测试自动过期
+  const restored=createLedger('继续','/work');
+  restored.hydrate(JSON.parse(JSON.stringify(s2)),{changeRev:2});
+  assert.equal(restored.rev(),2);
+  assert.equal(restored.goalRev(),1);
+  const v=restored.verdict();
+  assert.equal(v.verification,'stale');
+  assert.equal(v.reason,'CHECK_STALE');
+  assert.equal(v.changeRev,2);
+  assert.equal(v.goalRev,1);
+});
+
+test('journal syncLedger 保持 seq 不变、PROTOCOL_MISMATCH 安全降级、真实错误严格抛出',async()=>{
+  const ops=[];
+  let seq=1;
+  const legacy=createJournal(async (_,{request})=>{
+    ops.push(request.op);
+    if (request.op==='begin') return {pending:false,runId:'r1',generation:1,seq:1};
+    if (request.op==='sync_ledger') throw new Error('PROTOCOL_MISMATCH');
+    seq++;
+    return {pending:false,runId:'r1',generation:1,seq};
+  });
+  const h=await legacy.begin({sessionId:'s',root:'/work'});
+  const degraded=await legacy.syncLedger(h,{taskId:'root',goalRev:0,baselineRev:0,workState:'pending',verdict:'not_required',reason:null,checks:[],evidence:[]});
+  assert.equal(degraded.degraded,true);
+  assert.equal(h.seq,1);
+  await legacy.intent(h,{stepId:'1',type:'edit',targets:['a.js'],effect:'write'});
+  assert.equal(h.seq,2);
+  assert.deepEqual(ops,['begin','sync_ledger','intent']);
+
+  for (const code of ['STORE_UNAVAILABLE','STALE_GENERATION','SESSION_NOT_SAVED']) {
+    const strict=createJournal(async (_,{request})=>{
+      if (request.op==='begin') return {pending:false,runId:'r1',generation:1,seq:1};
+      if (request.op==='sync_ledger') throw new Error(code);
+      return {pending:false,runId:'r1',generation:1,seq:1};
+    });
+    const h2=await strict.begin({sessionId:'s',root:'/work'});
+    await assert.rejects(strict.syncLedger(h2,{taskId:'root'}),new RegExp(code));
+  }
+});
+
+test('A11/A12 跨重启恢复4场景：改后未验、插话追加、缺回执核查、已完成不误拦',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'ol-a11-evidence-'));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+
+  // 场景 1：改后未验 → 中断 → 重启恢复后拒绝直接完成，补跑测试后放行
+  {
+    const db=createSqliteLikeJournal(join(dir,'s1.json'));
+    const session1={id:'s1',project:'/project',memory:[]};
+    const host1=createContextHost({recordRuns:true,request:async()=>({ok:true}),setting:()=>undefined,memoryEnabled:()=>false,
+      refreshSettings:async()=>{},invoke:db('owner-1'),toolName:c=>c.type,succeeded:(_,r)=>r.ok===true,notify:()=>{}});
+    await host1.run({session:session1,root:'/project',config:{},typed:'修正 sum.mjs'},async()=>{
+      const run1={session:session1,mode:'agent'};
+      host1.bind(run1);
+      await host1.tool({}, {type:'edit',path:'sum.mjs'},'/project',run1,async()=>({ok:true,mutated:true}));
+    });
+    const session2={id:'s1',project:'/project',memory:[]};
+    const host2=createContextHost({recordRuns:true,request:async()=>({ok:true}),setting:()=>undefined,memoryEnabled:()=>false,
+      refreshSettings:async()=>{},invoke:db('owner-2'),toolName:c=>c.type,succeeded:(_,r)=>r.ok===true,notify:()=>{}});
+    await host2.run({session:session2,root:'/project',config:{},typed:'继续收尾'},async()=>{
+      const run2={session:session2,mode:'agent'};
+      host2.bind(run2);
+      assert.equal(host2.acceptance(run2,{id:'t1'},{allow:true}).reason,'CHECK_MISSING');
+      assert.equal((await host2.beforeStop(run2)).reason,'CHECK_MISSING');
+      await host2.tool({}, {type:'cmd',command:'node --test sum.test.mjs'},'/project',run2,async()=>pass);
+      assert.equal(host2.acceptance(run2,{id:'t1'},{allow:true}).allow,true);
+      assert.equal((await host2.beforeStop(run2)).outcome,'success');
+    });
+  }
+
+  // 场景 2：插话追加 `npm test` → 中断 → 重启恢复保留 goalRev 与 npm test 必检项
+  {
+    const db=createSqliteLikeJournal(join(dir,'s2.json'));
+    const session1={id:'s2',project:'/project',memory:[]};
+    const host1=createContextHost({recordRuns:true,request:async()=>({ok:true}),setting:()=>undefined,memoryEnabled:()=>false,
+      refreshSettings:async()=>{},invoke:db('owner-1'),toolName:c=>c.type,succeeded:(_,r)=>r.ok===true,notify:()=>{}});
+    await host1.run({session:session1,root:'/project',config:{},typed:'修改 sum.mjs'},async()=>{
+      const run1={session:session1,mode:'agent'};
+      host1.bind(run1);
+      assert.equal(host1.steer(run1,[{text:'再运行 `npm test`',semanticText:'再运行 `npm test`'}]).goalRev,1);
+    });
+    const session2={id:'s2',project:'/project',memory:[]};
+    const host2=createContextHost({recordRuns:true,request:async()=>({ok:true}),setting:()=>undefined,memoryEnabled:()=>false,
+      refreshSettings:async()=>{},invoke:db('owner-2'),toolName:c=>c.type,succeeded:(_,r)=>r.ok===true,notify:()=>{}});
+    await host2.run({session:session2,root:'/project',config:{},typed:'继续完成'},async()=>{
+      const run2={session:session2,mode:'agent'};
+      host2.bind(run2);
+      assert.equal(run2._goalRev,1);
+      assert.equal(host2.acceptance(run2,{id:'t2'},{allow:true}).reason,'CHECK_MISSING');
+      assert.equal((await host2.beforeStop(run2)).reason,'CHECK_MISSING');
+      await host2.tool({}, {type:'cmd',command:'npm test'},'/project',run2,async()=>pass);
+      assert.equal(host2.acceptance(run2,{id:'t2'},{allow:true}).allow,true);
+      assert.equal((await host2.beforeStop(run2)).outcome,'success');
+    });
+  }
+
+  // 场景 3：写入后缺回执中断 → 重启恢复不重放写工具（写入=1），reconcileStep 收敛且旧证据失效
+  {
+    const db=createSqliteLikeJournal(join(dir,'s3.json'));
+    let diskWrites=0;
+    const session1={id:'s3',project:'/project',memory:[]};
+    const host1=createContextHost({recordRuns:true,request:async()=>({ok:true}),setting:()=>undefined,memoryEnabled:()=>false,
+      refreshSettings:async()=>{},invoke:db('owner-1'),toolName:c=>c.type,succeeded:(_,r)=>r.ok===true,notify:()=>{}});
+    await host1.run({session:session1,root:'/project',config:{},typed:'修改并验证'},async()=>{
+      const run1={session:session1,mode:'agent'};
+      host1.bind(run1);
+      await host1.tool({}, {type:'edit',path:'sum.mjs'},'/project',run1,async()=>({ok:true,mutated:true}));
+      await host1.tool({}, {type:'cmd',command:'node --test sum.test.mjs'},'/project',run1,async()=>pass);
+      assert.equal((await host1.beforeStop(run1)).outcome,'success');
+      await host1.tool({}, {type:'write',path:'sum.mjs'},'/project',run1,async()=>{
+        diskWrites++;
+        return {ok:true,completed:false};
+      });
+    });
+    assert.equal(diskWrites,1);
+
+    const session2={id:'s3',project:'/project',memory:[]};
+    const host2=createContextHost({recordRuns:true,request:async()=>({ok:true}),setting:()=>undefined,memoryEnabled:()=>false,
+      refreshSettings:async()=>{},invoke:db('owner-2'),toolName:c=>c.type,succeeded:(_,r)=>r.ok===true,notify:()=>{}});
+    await assert.rejects(host2.run({session:session2,root:'/project',config:{},typed:'继续'},async()=>{
+      assert.fail('pending unknown step must block before executing tools or model');
+    }),/RESULT_UNKNOWN/);
+    assert.equal(diskWrites,1);
+    assert.equal(host2.recover(session2).pending,true);
+    const reconciled=await host2.reconcileStep(session2,{resolution:'verified_applied',mutated:true});
+    assert.equal(reconciled.pending,false);
+    assert.equal(reconciled.changeRev,2);
+    assert.equal(host2.ledgerSnapshot(session2).verdict,'stale');
+    assert.equal(host2.ledgerSnapshot(session2).reason,'CHECK_STALE');
+
+    const session3={id:'s3',project:'/project',memory:[]};
+    const host3=createContextHost({recordRuns:true,request:async()=>({ok:true}),setting:()=>undefined,memoryEnabled:()=>false,
+      refreshSettings:async()=>{},invoke:db('owner-3'),toolName:c=>c.type,succeeded:(_,r)=>r.ok===true,notify:()=>{}});
+    await host3.run({session:session3,root:'/project',config:{},typed:'核查后重跑'},async()=>{
+      const run3={session:session3,mode:'agent'};
+      host3.bind(run3);
+      assert.equal((await host3.beforeStop(run3)).reason,'CHECK_STALE');
+      await host3.tool({}, {type:'cmd',command:'node --test sum.test.mjs'},'/project',run3,async()=>pass);
+      assert.equal((await host3.beforeStop(run3)).outcome,'success');
+    });
+    assert.equal(diskWrites,1);
+  }
+
+  // 场景 4：已完成任务重开新对话不误拦
+  {
+    const db=createSqliteLikeJournal(join(dir,'s4.json'));
+    const session1={id:'s4',project:'/project',memory:[]};
+    const host1=createContextHost({recordRuns:true,request:async()=>({ok:true}),setting:()=>undefined,memoryEnabled:()=>false,
+      refreshSettings:async()=>{},invoke:db('owner-1'),toolName:c=>c.type,succeeded:(_,r)=>r.ok===true,notify:()=>{}});
+    await host1.run({session:session1,root:'/project',config:{},typed:'修改 sum.mjs'},async()=>{
+      const run1={session:session1,mode:'agent'};
+      host1.bind(run1);
+      await host1.tool({}, {type:'edit',path:'sum.mjs'},'/project',run1,async()=>({ok:true,mutated:true}));
+      await host1.tool({}, {type:'cmd',command:'node --test sum.test.mjs'},'/project',run1,async()=>pass);
+      assert.equal((await host1.beforeStop(run1)).outcome,'success');
+    });
+    const session2={id:'s4',project:'/project',memory:[]};
+    const host2=createContextHost({recordRuns:true,request:async()=>({ok:true}),setting:()=>undefined,memoryEnabled:()=>false,
+      refreshSettings:async()=>{},invoke:db('owner-2'),toolName:c=>c.type,succeeded:(_,r)=>r.ok===true,notify:()=>{}});
+    await host2.run({session:session2,root:'/project',config:{},typed:'只解释原理，不改文件'},async()=>{
+      const run2={session:session2,mode:'agent'};
+      host2.bind(run2);
+      assert.equal(host2.acceptance(run2,{id:'t4'},{allow:true}).allow,true);
+      assert.equal((await host2.beforeStop(run2)).outcome,'success');
+    });
+  }
 });
