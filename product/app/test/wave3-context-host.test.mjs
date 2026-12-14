@@ -1321,3 +1321,49 @@ test('独立路径插话：工具前同步与轮次取走按同一条目只累�
   assert.equal(performed, 2);
   assert.equal(unit.host.ledgerSnapshot(session).goalRev, 1, '同一插话不得重复递增 goalRev');
 });
+
+// 实测 run_id 327cc49f：验证脚本生成 __pycache__ 等副产物让执行器回报 mutated:true。
+// 冻结宿主必须保留这次通过证据，并把一致的 changeRev 写入日记，不能自动重跑烧预算。
+test('冻结宿主 lnr/eM：验证命令自身带 mutated 副产物不触发 CHECK_STALE 重跑', async () => {
+  const dir = fs.mkdtempSync(path.join(scratch, 'self-mutated-'));
+  const dbPath = path.join(dir, 'self.json');
+  const db = createFileJournalDb(dbPath);
+  let round = 0;
+  const unit = fixture({
+    recordRuns: true,
+    invoke: db('owner-1'),
+    roundDriver: () => ({
+      maxRounds: 6,
+      authorize: () => true,
+      perform: async call => call.type === 'bash'
+        ? { ok: true, exitCode: 0, content: '722/722\nALL GREEN', mutated: true, changedFiles: 2 }
+        : { ok: true, mutated: true },
+      model: async () => {
+        round += 1;
+        if (round === 1) return [
+          { kind: 'toolCall', index: 0, id: 'e1', name: 'edit', arguments: JSON.stringify({ path: 'sum.mjs' }) },
+          { kind: 'finishReason', reason: 'tool_calls' }, { kind: 'done' }
+        ];
+        if (round === 2) return [
+          { kind: 'toolCall', index: 0, id: 'v1', name: 'bash', arguments: JSON.stringify({ command: 'bash product/recon/run_offline.sh' }) },
+          { kind: 'finishReason', reason: 'tool_calls' }, { kind: 'done' }
+        ];
+        return [{ kind: 'token', delta: '完成' }, { kind: 'finishReason', reason: 'stop' }, { kind: 'done' }];
+      }
+    })
+  });
+  const ctx = frozenFunctions(unit, { __olWave3LegacyRun: () => assert.fail('legacy selected') });
+  await unit.host.prepare(unit.session, '修正 sum.mjs 并运行 `bash product/recon/run_offline.sh`', {}, unit.config);
+  const decision = await ctx.lnr({ session: unit.session, root: unit.session.project, config: unit.config, mode: 'agent', messages: [] });
+  assert.equal(decision.outcome, 'success');
+  assert.equal(decision.reason, null);
+  assert.equal(round, 3, '通过后不得再因 CHECK_STALE 自动重跑');
+  const snap = unit.host.ledgerSnapshot(unit.session);
+  assert.equal(snap.rev, 1);
+  assert.equal(snap.changeRev, 1);
+  assert.equal(snap.verdict, 'verified');
+  assert.equal(snap.evidence[0].changeRev, 1);
+  const stored = Object.values(JSON.parse(fs.readFileSync(dbPath, 'utf8')).runs)[0].at(-1);
+  assert.equal(stored.changeRev, 1, 'Rust change_rev 与证据 rev 一致');
+  assert.equal(stored.ledger.evidence[0].changeRev, 1);
+});

@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { createContextHost } from '../../release/frontend/ol_context_wave3.js';
 import { createLedger } from '../../release/frontend/agent/decision.js';
 import { createJournal } from '../../release/frontend/agent/journal.js';
+import { runtimeFor } from '../../release/frontend/agent/runtime.js';
 import { inspectReceipt, requiredChecks, isWriting, isCommand, keepsEvidence, extractSteerText, goalUpdate } from '../../release/frontend/agent/evidence.js';
 
 /** 使用实际会话宿主，按工具返回顺序观察任务可见状态。 */
@@ -1342,3 +1343,143 @@ test('A14 双路径一致性：插话 goalRev 去重、取消防迟到覆写、�
     }
   }
 });
+
+// 实测 run_id 327cc49f：`bash product/recon/run_offline.sh` 连续 5 遍 ok:true / verdict pass，
+// 但测试生成 __pycache__ 等副产物让执行器回报 mutated:true，record() 先递增 rev 再把通过的
+// 证据记在旧 rev 上，verdict() 立刻把自己的绿灯判成 CHECK_STALE，自动重跑直到 RETRY_LIMIT。
+test('验证命令自身带 mutated 副产物不作废证据，跨重启 changeRev 与证据修订一致', async t => {
+  const dir=mkdtempSync(join(tmpdir(),'ol-self-mutated-'));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const dbPath=join(dir,'p1.json');
+  const db1=createSqliteLikeJournal(dbPath)('owner-1');
+  const requests=[];
+  const invoke=async (command,payload={})=>{
+    if(command==='agent_journal') requests.push(structuredClone(payload.request));
+    return db1(command,payload);
+  };
+  const session={id:'self-mutated',project:'/project',memory:[]};
+  const prompt='修正 sum.mjs 并运行 `bash product/recon/run_offline.sh`';
+  const run={session,mode:'agent'};
+  const runtime=runtimeFor({session,root:'/project',prompt,origin:'interactive'},{
+    journal:createJournal(invoke),live:()=>true,stop:async()=>({ok:true}),notify:()=>{},succeeded:(_,r)=>r.ok===true
+  });
+  runtime.bind(run);
+  await runtime.open();
+  await runtime.execute(run,{type:'edit',path:'sum.mjs'},['sum.mjs'],async()=>({ok:true,mutated:true}));
+  const verified=await runtime.execute(run,{type:'bash',command:'bash product/recon/run_offline.sh'},[],async()=>({
+    ok:true,exitCode:0,content:'722/722\nALL GREEN',mutated:true,changedFiles:2
+  }));
+  assert.equal(verified.ok,true);
+  assert.equal(verified.mutated,false,'通过的检查自身副产物不记作证据作废式变更');
+  assert.equal(runtime.verdict(run).verification,'verified');
+  assert.equal(runtime.verdict(run).reason,null);
+  assert.equal(runtime.verdict(run).changeRev,1);
+  const snap=runtime.snapshot();
+  assert.equal(snap.rev,1);
+  assert.equal(snap.evidence.length,1);
+  assert.equal(snap.evidence[0].verdict,'verified');
+  assert.equal(snap.evidence[0].changeRev,1);
+  assert.equal(snap.checks[0].required,true);
+  assert.equal(runtime.acceptance(run,{id:'1'},null).mark,'verified');
+  assert.equal((await runtime.beforeStop(run)).outcome,'success');
+  const receipts=requests.filter(r=>r.op==='receipt');
+  assert.equal(receipts.length,2);
+  const receipt=receipts.at(-1).data;
+  assert.equal(receipt.ok,true);
+  assert.equal(receipt.mutated,false,'Rust receipt.mutated 必须与账本同口径');
+  assert.equal(receipt.verification,'verified');
+  assert.equal(receipt.changeRev,1);
+  const syncs=requests.filter(r=>r.op==='sync_ledger');
+  const synced=syncs.at(-1).data;
+  assert.equal(synced.rev,1);
+  assert.equal(synced.changeRev,1);
+  assert.equal(synced.evidence.at(-1).changeRev,1);
+  const stored=Object.values(JSON.parse(readFileSync(dbPath,'utf8')).runs)[0].at(-1);
+  assert.equal(stored.changeRev,1,'Rust change_rev 不得比证据 rev 多 1');
+  assert.equal(stored.ledger.evidence[0].changeRev,1);
+
+  // 模拟同步账本后进程中断（未 finish）：新宿主按持久化 changeRev 与证据水合后仍判已验证。
+  const session2={id:'self-mutated',project:'/project',memory:[]};
+  const host2=createContextHost({recordRuns:true,request:async()=>({ok:true}),setting:()=>undefined,memoryEnabled:()=>false,
+    refreshSettings:async()=>{},invoke:createSqliteLikeJournal(dbPath)('owner-2'),toolName:c=>c.type,succeeded:(_,r)=>r.ok===true,notify:()=>{}});
+  await host2.run({session:session2,root:'/project',config:{},typed:'继续收尾'},async()=>{
+    const run2={session:session2,mode:'agent'};
+    host2.bind(run2);
+    const restored=host2.ledgerSnapshot(session2);
+    assert.equal(restored.rev,1);
+    assert.equal(restored.changeRev,1);
+    assert.equal(restored.verdict,'verified');
+    assert.equal(restored.reason,null);
+    assert.equal(restored.evidence[0].changeRev,1);
+    assert.equal(host2.acceptance(run2,{id:'2'},null).allow,true);
+    assert.equal((await host2.beforeStop(run2)).outcome,'success');
+  });
+});
+
+test('多条必检命令各自带 mutated 副产物时互不作废，全部通过后收敛为 verified',()=>sessionCase(async ({host,run,edit,step})=>{
+  await edit();
+  const first=await step({type:'cmd',command:'bash product/recon/run_offline.sh'},
+    {ok:true,exitCode:0,content:'722/722\nALL GREEN',mutated:true,changedFiles:2});
+  assert.equal(first.ok,true);
+  let snap=host.ledgerSnapshot(run);
+  assert.equal(snap.rev,1);
+  assert.equal(snap.reason,'CHECK_MISSING');
+  await step({type:'cmd',command:'node --test sum.test.mjs'},
+    {...pass,mutated:true,changedFiles:1});
+  snap=host.ledgerSnapshot(run);
+  assert.equal(snap.rev,1);
+  assert.equal(snap.verdict,'verified');
+  assert.equal(snap.reason,null);
+  assert.equal(snap.evidence.length,2);
+  assert.equal(snap.evidence.every(ev=>ev.verdict==='verified'&&ev.changeRev===1),true);
+  assert.equal(host.acceptance(run,{id:'2'},null).allow,true);
+  assert.equal((await host.beforeStop(run)).outcome,'success');
+  // 验证后的源码写入仍必须使旧证据过期。
+  await edit();
+  assert.equal(host.acceptance(run,{id:'2'},null).reason,'CHECK_STALE');
+},undefined,'修正 sum.mjs 并运行 `bash product/recon/run_offline.sh` 和 `node --test sum.test.mjs`'));
+
+test('验证命令运行期间并发写入推进修订仍必判 CHECK_STALE',()=>sessionCase(async ({host,run,session,edit})=>{
+  await edit();
+  const started=Promise.withResolvers(),release=Promise.withResolvers();
+  const pending=host.tool({}, {type:'cmd',command:'bash product/recon/run_offline.sh'},session.project,run,async()=>{
+    started.resolve();
+    return release.promise;
+  });
+  await started.promise;
+  await edit();
+  release.resolve({ok:true,exitCode:0,content:'722/722\nALL GREEN',mutated:true,changedFiles:2});
+  await pending;
+  const snap=host.ledgerSnapshot(run);
+  assert.equal(snap.rev,3,'并发写入后验证命令自身的 mutated 仍计入修订');
+  assert.equal(snap.evidence.at(-1).changeRev,1);
+  assert.equal(host.acceptance(run,{id:'3'},null).reason,'CHECK_STALE');
+  const decision=await host.beforeStop(run);
+  assert.equal(decision.reason,'CHECK_STALE');
+  assert.notEqual(decision.outcome,'success');
+},undefined,'修正 sum.mjs 并运行 `bash product/recon/run_offline.sh`'));
+
+test('回退 recheckRequired 仍递增修订并判 CHECK_STALE',()=>sessionCase(async ({host,run,edit,verify})=>{
+  await edit();
+  await verify({...pass,mutated:true,changedFiles:1,recheckRequired:true});
+  const snap=host.ledgerSnapshot(run);
+  assert.equal(snap.rev,2);
+  assert.equal(snap.evidence.at(-1).changeRev,1);
+  assert.equal(snap.reason,'CHECK_STALE');
+  assert.equal(host.acceptance(run,{id:'4'},null).reason,'CHECK_STALE');
+  assert.equal((await host.beforeStop(run)).reason,'CHECK_STALE');
+}));
+
+test('验证失败或不可用且带 mutated 仍递增修订且不放行',()=>sessionCase(async ({host,run,edit,verify})=>{
+  await edit();
+  const failed=await verify({ok:false,exitCode:1,mutated:true,changedFiles:2,content:'ℹ tests 1\nℹ fail 1'});
+  assert.equal(failed.ok,false);
+  assert.equal(failed.failure?.code,'TEST_FAILED');
+  const snap=host.ledgerSnapshot(run);
+  assert.equal(snap.rev,2);
+  assert.equal(snap.evidence.at(-1).verdict,'failed');
+  assert.equal(snap.evidence.at(-1).changeRev,1);
+  assert.notEqual(snap.verdict,'verified');
+  assert.equal(host.acceptance(run,{id:'5'},null).allow,false);
+  assert.notEqual((await host.beforeStop(run)).outcome,'success');
+}));

@@ -300,19 +300,29 @@ export function runtimeFor({session, root, prompt, origin}, {journal, live, stop
         return {result:{...result,ok:false,failure:{attempted,code:'RESULT_UNKNOWN'}},attempted,mutated,ok:false};
       }
       ok=attempted && succeeded(call,result)===true && !result?.failure && result?.ok!==false;
-      mutated=attempted && (result?.mutated===true || Number(result?.changedFiles)>0 || (ok && content && result?.mutated!==false));
-      const docOnly=mutated && isDocOnlyWrite(call, targets);
+      const recheckRequired=attempted && result?.recheckRequired === true;
+      mutated=attempted && (result?.mutated===true || Number(result?.changedFiles)>0 || (ok && content && result?.mutated!==false) || recheckRequired);
       check=inspectReceipt(call,result,root,run?._devServer);
       if (check?.reason) {
         ok=false;
         if (result && !result.failure && !result.running) result={...result,ok:false,failure:{attempted,code:check.reason},
           content:`${result.content || ''}\n[${check.reason}] 当前检查未通过或缺少有效证据。`};
       }
+      // 实测 `bash product/recon/run_offline.sh` 会生成 __pycache__ 等副产物，执行器据此回报
+      // mutated；旧逻辑先让 record() 把 rev 加一再把证据记在旧 rev 上，刚跑绿的检查立刻判
+      // CHECK_STALE，连续多遍自动重跑直到 RETRY_LIMIT。通过的有效检查（非回退重验）若运行
+      // 期间没有被其他写入推进 rev，自身副产物不作废本次证据；失败/不可用与并发写入仍按
+      // 变更处理。mutated 同时传给日记回执，必须与账本修订同口径，否则重启后 Rust
+      // change_rev 比证据 rev 大 1 又会判 CHECK_STALE。
+      if (ok && check && check.key && !check.reason && !recheckRequired && ledger.rev() === ticket.rev) {
+        mutated=false;
+      }
+      const docOnly=mutated && isDocOnlyWrite(call, targets);
       if (ok && !check?.reason && (check?.kind==='preview' || ((result?.actualUrl || result?.browserUrl) && run?._devServer?.url))) {
         ledger.clearPageIssue();
       }
       if (alive()) {
-        ledger.record(ticket,check,mutated,mutated && result?.recheckRequired === true,{docOnly});
+        ledger.record(ticket,check,mutated,recheckRequired,{docOnly});
         if (check && !check.reason) lastUnrecognizedCmd=null;
         else if (command && !check && call.type!=='git') {
           const cmdText=String(call.command || call.cmd || (call.type==='devpreview' ? `preview(${call.action||'start'})` : call.type)).trim().slice(0,120);
