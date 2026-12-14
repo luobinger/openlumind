@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createContextHost } from '../../release/frontend/ol_context_wave3.js';
-import { inspectReceipt, requiredChecks, isWriting, isCommand, keepsEvidence } from '../../release/frontend/agent/evidence.js';
+import { inspectReceipt, requiredChecks, isWriting, isCommand, keepsEvidence, extractSteerText, goalUpdate } from '../../release/frontend/agent/evidence.js';
 
 /** 使用实际会话宿主，按工具返回顺序观察任务可见状态。 */
 async function sessionCase(check, onStop = () => ({ok:true}), typed='修正 sum.mjs 并运行 `node --test sum.test.mjs`', overrides={}) {
@@ -403,4 +403,94 @@ test('只记日记不等于放宽保护：推送丢了回执仍暂停写入，�
   assert.deepEqual(records.map(r=>r.op),['recover','begin','intent','receipt','intent','receipt','intent','receipt','intent','receipt']);
   assert.equal(records.at(-2).data.effect,'write');
   assert.equal(records.at(-1).data.reason,'RESULT_UNKNOWN');
+});
+
+test('插话文本解析区分用户追加要求与通知/纯解释',()=>{
+  const wrapped={
+    text:'【用户在你工作时发来一条新消息】再运行 `npm test`\n（这是他在本轮进行中发来的，不是新的一轮任务：**在继续手上这一轮的同时**处理它。要不要因此调整方向由你判断——他没有要求你放弃已经做到一半的工作。）',
+    semanticText:'再运行 `npm test`'
+  };
+  assert.equal(extractSteerText(wrapped),'再运行 `npm test`');
+  assert.equal(extractSteerText({notice:{kind:'job'},body:'请运行 `npm test`'}),'');
+  const g1=goalUpdate([wrapped],'/work');
+  assert.equal(g1.changed,true);
+  assert.equal(g1.checks.has(JSON.stringify(['/work','npm test'])),true);
+  const gPlain=goalUpdate([{text:'再运行 npm test'}],'/work');
+  assert.equal(gPlain.changed,true);
+  assert.equal(gPlain.checks.has(JSON.stringify(['/work','npm test'])),true);
+  const gExplain=goalUpdate([{text:'补充说明：这里只做解释，不用跑 `npm test`'}],'/work');
+  assert.equal(gExplain.changed,false);
+  assert.equal(gExplain.checks.size,0);
+});
+
+test('宿主4场景：首条/开始插话/中途插话要求 `npm test` 与纯解释插话（含旧绿灯不放行）',async()=>{
+  // 场景 1：首条消息要求运行 `npm test`，0 次执行拒绝完成
+  await sessionCase(async({host,run})=>{
+    assert.equal(host.acceptance(run,{id:'1'},{allow:true}).reason,'CHECK_MISSING');
+    const stop=await host.beforeStop(run);
+    assert.equal(stop.action,'continue');
+    assert.equal(stop.reason,'CHECK_MISSING');
+  },undefined,'修改说明并运行 `npm test`');
+
+  // 场景 2：运行开始时插话要求运行 `npm test`（0 次拒绝；通过后允许）
+  await sessionCase(async({host,run,session,step})=>{
+    session._steerQueue=[{text:'再运行 `npm test`',semanticText:'再运行 `npm test`'}];
+    assert.equal(host.acceptance(run,{id:'2'},{allow:true}).reason,'CHECK_MISSING');
+    assert.equal((await host.beforeStop(run)).reason,'CHECK_MISSING');
+    assert.equal(run._goalRev,1);
+    await step({type:'cmd',command:'npm test'},pass);
+    assert.equal(host.acceptance(run,{id:'2'},{allow:true}).allow,true);
+    assert.equal((await host.beforeStop(run)).outcome,'success');
+  },undefined,'修改 sum.mjs');
+
+  // 场景 3：工具执行/回复过程中插话要求运行 `npm test`（即使之前跑过 npm test 也会因 goalRev 递增作废旧绿灯）
+  await sessionCase(async({host,run,edit,verify,step})=>{
+    await edit();
+    await verify(pass);
+    await step({type:'cmd',command:'npm test'},pass);
+    assert.equal((await host.beforeStop(run)).outcome,'success');
+    const steered=host.steer(run,[{text:'再运行 `npm test`',semanticText:'再运行 `npm test`'}]);
+    assert.equal(steered.changed,true);
+    assert.equal(steered.goalRev,1);
+    assert.equal(host.acceptance(run,{id:'3'},{allow:true}).reason,'CHECK_STALE');
+    assert.equal((await host.beforeStop(run)).reason,'CHECK_STALE');
+    await step({type:'cmd',command:'npm test'},pass);
+    assert.equal(host.acceptance(run,{id:'3'},{allow:true}).allow,true);
+    assert.equal((await host.beforeStop(run)).outcome,'success');
+  },undefined,'修正 sum.mjs 并运行 `node --test sum.test.mjs`');
+
+  // 场景 4：插话仅要求补充解释（且含后台 notice），0 次额外测试允许完成、不作废既有证据
+  await sessionCase(async({host,run,edit,verify})=>{
+    await edit();
+    await verify(pass);
+    const steered=host.steer(run,[
+      {text:'补充说明：只解释一下实现，不需要运行额外测试',semanticText:'补充说明：只解释一下实现，不需要运行额外测试'},
+      {notice:{kind:'bg'},body:'运行 `npm test`'}
+    ]);
+    assert.equal(steered.changed,false);
+    assert.equal(steered.goalRev,0);
+    assert.equal(host.acceptance(run,{id:'4'},{allow:true}).allow,true);
+    assert.equal((await host.beforeStop(run)).outcome,'success');
+  },undefined,'修正 sum.mjs 并运行 `node --test sum.test.mjs`');
+});
+
+test('code-map-unavailable 降级继续对话时仍遵守运行期必检项与插话裁决',async()=>{
+  const notices=[];
+  const session={id:'degraded',project:'/project',memory:[]};
+  const host=createContextHost({
+    request:async()=>({ok:false,status:'code-map-unavailable',context:'',diagnostics:[{code:'node-missing'}]}),
+    setting:()=>undefined,memoryEnabled:()=>false,refreshSettings:async()=>{},invoke:async()=>({}),
+    toolName:c=>c.type,succeeded:(_,r)=>r.ok===true,notify:msg=>notices.push(msg)
+  });
+  await host.run({session,root:session.project,config:{},typed:'解释原理'},async()=>{
+    const run={session,mode:'agent'};
+    host.bind(run);
+    assert.equal((await host.beforeStop(run)).outcome,'success');
+    host.steer(run,[{text:'再运行 `npm test`',semanticText:'再运行 `npm test`'}]);
+    assert.equal((await host.beforeStop(run)).reason,'CHECK_MISSING');
+    await host.tool({}, {type:'cmd',command:'npm test'}, session.project, run, async()=>pass);
+    assert.equal((await host.checkedAcceptance(run,{id:'1'},{allow:true})).allow,true);
+    assert.equal((await host.beforeStop(run)).outcome,'success');
+  });
+  assert.equal(notices.length,1);
 });

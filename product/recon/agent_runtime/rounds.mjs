@@ -179,3 +179,118 @@ test('残片、变号、重放和缺终止都不能触发写入',async t=>{
     assert.deepEqual(actions,[]);assert.equal(await readFile(file,'utf8'),initial);
   }
 });
+
+const npmPass = {ok:true,exitCode:0,combined:'ℹ tests 1\nℹ pass 1\nℹ fail 0',content:'ℹ tests 1\nℹ pass 1\nℹ fail 0'};
+const npmCheck = part(0,'n','bash',{command:'npm test'});
+
+test('场景1：首条消息要求运行 `npm test`，0次执行拒绝完成',async t=>{
+  const {root}=await fixture(t);
+  const session={id:'s1'},run={session,mode:'agent'}, calls=[];
+  const runtime=runtimeFor({session,root,prompt:'修改说明并运行 `npm test`',origin:'interactive'},
+    {live:()=>true,stop:async()=>({ok:true}),notify(){},succeeded:(_,r)=>r.ok});
+  runtime.bind(run);
+  const result=await runtime.drive(run,{maxRounds:4,authorize:async()=>true,
+    perform:async call=>{calls.push(call);return npmPass;},
+    model:async()=>stop});
+  assert.equal(result.outcome,'incomplete');
+  assert.equal(result.reason,'CHECK_MISSING');
+  assert.equal(calls.length,0);
+});
+
+test('场景2：运行开始时插话要求运行 `npm test`，0次拒绝完成、执行通过后允许完成',async t=>{
+  for (const runCheck of [false,true]) {
+    const {root}=await fixture(t);
+    const queue=[{content:'[MICHAEL_USER_STEERING]\n\n再运行 `npm test`'}];
+    const session={id:`s2-${runCheck}`},run={session,mode:'agent'}, cmds=[];
+    const runtime=runtimeFor({session,root,prompt:'修改 sum.mjs',origin:'interactive'},
+      {live:()=>true,stop:async()=>({ok:true}),notify(){},succeeded:(_,r)=>r.ok,
+       steering:()=>queue.splice(0)});
+    runtime.bind(run);
+    let round=0;
+    const result=await runtime.drive(run,{maxRounds:5,authorize:async()=>true,
+      perform:async call=>{cmds.push(call.command);return npmPass;},
+      model:async()=>{
+        round++;
+        if (runCheck && round===1) return tools(npmCheck);
+        return stop;
+      }});
+    assert.equal(run._goalRev,1);
+    if (!runCheck) {
+      assert.equal(result.outcome,'incomplete');
+      assert.equal(result.reason,'CHECK_MISSING');
+      assert.deepEqual(cmds,[]);
+    } else {
+      assert.equal(result.outcome,'success');
+      assert.equal(result.reason,null);
+      assert.deepEqual(cmds,['npm test']);
+    }
+  }
+});
+
+test('场景3：模型回复/工具执行过程中插话要求运行 `npm test`，0次拒绝完成、执行通过后允许完成',async t=>{
+  for (const runCheck of [false,true]) {
+    const {root}=await fixture(t);
+    const queue=[];
+    const session={id:`s3-${runCheck}`},run={session,mode:'agent'}, cmds=[];
+    const runtime=runtimeFor({session,root,prompt:`修改 sum.mjs 并运行 \`${command}\``,origin:'interactive'},
+      {live:()=>true,stop:async()=>({ok:true}),notify(){},succeeded:(_,r)=>r.ok,
+       steering:()=>queue.splice(0)});
+    runtime.bind(run);
+    let round=0;
+    const result=await runtime.drive(run,{maxRounds:6,authorize:async()=>true,
+      perform:async call=>{
+        cmds.push(call.command);
+        if (call.command===command) {
+          const p=spawnSync(process.execPath,['--test','sum.test.mjs'],{cwd:root,encoding:'utf8',timeout:10000,env:{PATH:process.env.PATH}});
+          return {ok:p.status===0,exitCode:p.status,combined:p.stdout,content:p.stdout};
+        }
+        if (call.type==='write_file') { await writeFile(join(root,'sum.mjs'),fixed); return {ok:true,mutated:true,content:'saved'}; }
+        return npmPass;
+      },
+      model:async()=>{
+        round++;
+        if (round===1) return tools(write);
+        if (round===2) return tools(check);
+        if (round===3) { queue.push({content:'[MICHAEL_USER_STEERING]\n\n请再运行 `npm test` 并确认通过'}); return stop; }
+        if (runCheck && round===4) return tools(npmCheck);
+        return stop;
+      }});
+    assert.equal(run._goalRev,1);
+    if (!runCheck) {
+      assert.equal(result.outcome,'incomplete');
+      assert.equal(result.reason,'CHECK_MISSING');
+      assert.equal(cmds.includes('npm test'),false);
+    } else {
+      assert.equal(result.outcome,'success');
+      assert.equal(result.reason,null);
+      assert.equal(cmds.includes('npm test'),true);
+    }
+  }
+});
+
+test('场景4：插话仅要求补充解释，0次额外测试允许正常完成',async t=>{
+  const {root}=await fixture(t);
+  const queue=[];
+  const session={id:'s4'},run={session,mode:'agent'}, cmds=[];
+  const runtime=runtimeFor({session,root,prompt:'解释 sum.mjs 的作用',origin:'interactive'},
+    {live:()=>true,stop:async()=>({ok:true}),notify(){},succeeded:(_,r)=>r.ok,
+     steering:()=>queue.splice(0)});
+  runtime.bind(run);
+  let round=0;
+  const result=await runtime.drive(run,{maxRounds:4,authorize:async()=>true,
+    perform:async call=>{cmds.push(call);return npmPass;},
+    model:async()=>{
+      round++;
+      if (round===1) {
+        queue.push({content:'[MICHAEL_USER_STEERING]\n\n补充说明：只解释一下实现原理，不需要运行测试'});
+        queue.push({content:'后台通知：索引完成',notice:true});
+        return stop;
+      }
+      return [{kind:'token',delta:'补充解释完成。'},{kind:'finishReason',reason:'stop'},{kind:'done'}];
+    }});
+  assert.equal(round,2);
+  assert.equal(run._goalRev,0);
+  assert.equal(result.outcome,'success');
+  assert.equal(result.reason,null);
+  assert.deepEqual(cmds,[]);
+});

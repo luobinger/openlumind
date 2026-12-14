@@ -34,6 +34,7 @@ for (const patch of ['patch_context_wave3.py', 'patch_skill_fallback.py']) {
 let bundle = fs.readFileSync(bundlePath, 'utf8');
 bundle = mutate(bundle, 'native-scan', 'if(!__olContextHost().skillAllowed(_0x3ffb3b))return;', '');
 bundle = mutate(bundle, 'native-read', "if(!window.__OPENLUMIND_SKILL_ALLOWED__||!await window.__OPENLUMIND_SKILL_ALLOWED__(_0x155607.name))", 'if(false)');
+bundle = mutate(bundle, 'steer-sync', '__olContextHost().steer(_0xbfa675,_0x5b9473);', '');
 const tree = acorn.parse(bundle, { ecmaVersion: 'latest', sourceType: 'module' });
 const nodes = new Map(tree.body.filter(node => node.type === 'FunctionDeclaration').map(node => [node.id.name, node]));
 const code = name => { const node = nodes.get(name); assert.ok(node, name); return bundle.slice(node.start, node.end); };
@@ -42,6 +43,7 @@ const decoder = code('_0x148d') + code('_0x55b2') + bundle.slice(rotation.start,
 let moduleSource = fs.readFileSync(path.join(root, 'product/release/frontend/ol_context_wave3.js'), 'utf8');
 moduleSource = mutate(moduleSource, 'commit-cancel', 'if (!automaticAllowed(snapshot, kind)) return Promise.reject', 'if (false) return Promise.reject');
 moduleSource = mutate(moduleSource, 'event-dispatch', 'await event(snapshot, "PreToolUse", details);', '');
+moduleSource = mutate(moduleSource, 'host-steer', 'const update = snapshot.runtime.steer(items);', 'const update = { changed: false, goalRev: 0 };');
 // 变异测试通过 data URL 载入宿主，必须显式恢复相对依赖的源码基址。
 moduleSource = moduleSource.replaceAll("from './agent/", `from '${pathToFileURL(path.join(root,'product/release/frontend/agent')).href}/`);
 const { createContextHost, contextHeaders } = await import('data:text/javascript;base64,' + Buffer.from(moduleSource).toString('base64'));
@@ -518,4 +520,106 @@ test('旧循环点停止时日记记 cancel，不写成普通收尾', async () =
   assert.ok(ops.includes('intent'), '受跟踪的写入应先记意图');
   assert.ok(ops.includes('cancel'), '被停止的轮次必须写入 cancel');
   assert.ok(!ops.includes('finish'), '停止后不再写成普通 finish');
+});
+
+test('正式宿主冻结补丁在旧循环插话出队时同步 goalRev 与必检项（4 场景 + dist 一致性）', async () => {
+  for (const name of ['runtime.js', 'decision.js', 'evidence.js', 'journal.js']) {
+    assert.equal(
+      fs.readFileSync(path.join(app, 'dist/assets/agent', name), 'utf8'),
+      fs.readFileSync(path.join(root, 'product/release/frontend/agent', name), 'utf8'),
+      `dist/assets/agent/${name} must match release source`
+    );
+  }
+  const drainAnchor = 'let _0x5b9473=_0xf9cf77[_0x51eb35(0x5716)][_0x51eb35(0x3d7b)](-0x125*-0x21+0x18ee*0x1+-0x3eb3);SAn(_0xf9cf77,_0x5b9473);';
+  const expectedSteerPatch = drainAnchor + '__olContextHost().steer(_0xbfa675,_0x5b9473);';
+  assert.equal(bundle.split(expectedSteerPatch).length - 1, 1, 'real dist bundle must contain steer-sync hook');
+  const patchStart = bundle.indexOf(drainAnchor);
+  const slicedSteerPatch = bundle.slice(patchStart, patchStart + expectedSteerPatch.length);
+
+  const npmPass = { ok: true, exitCode: 0, content: 'ℹ tests 1\nℹ pass 1\nℹ fail 0' };
+
+  // 1) 通过真实提取的旧循环 steer 片段 + lnr/eM 验证：开始插话、中途插话、纯解释插话
+  const unit = fixture();
+  const context = frozenFunctions(unit, {
+    __olRunWithHealing: async (_, __, ___, execute) => execute(),
+    __olLegacyHealthExecute: async () => npmPass,
+    __olWave3LegacyRun: async options => {
+      const run = { session: options.session, mode: 'agent' };
+      unit.host.bind(run);
+      const drainCtx = vm.createContext({
+        __olContextHost: () => unit.host,
+        _0xf9cf77: options.session,
+        _0xbfa675: run,
+        SAn: () => {},
+        Array
+      });
+      vm.runInContext(decoder + ';var _0x51eb35=_0x55b2;', drainCtx);
+      const runSteerDrain = () => vm.runInContext('{' + slicedSteerPatch + '}', drainCtx);
+      runSteerDrain();
+      // 场景 2：开始时插话要求 `npm test`，0 次执行必须拒绝完成
+      assert.equal((await unit.host.beforeStop(run)).reason, 'CHECK_MISSING');
+      assert.equal(run._goalRev, 1);
+      // 执行 `npm test` 并通过后允许完成
+      await context.eM(null, { type: 'bash', command: 'npm test' }, options.root, run);
+      assert.equal((await unit.host.beforeStop(run)).outcome, 'success');
+      // 场景 3：中途再次插话要求 `node --test sum.test.mjs`，0 次执行拒绝，执行后通过
+      options.session._steerQueue = [{ text: '再运行 `node --test sum.test.mjs`', semanticText: '再运行 `node --test sum.test.mjs`' }];
+      runSteerDrain();
+      assert.equal(run._goalRev, 2);
+      assert.equal((await unit.host.beforeStop(run)).reason, 'CHECK_MISSING');
+      await context.eM(null, { type: 'bash', command: 'node --test sum.test.mjs' }, options.root, run);
+      assert.equal((await unit.host.beforeStop(run)).outcome, 'success');
+      // 场景 4：纯补充解释插话，不递增 goalRev，0 次额外测试直接成功
+      options.session._steerQueue = [{ text: '补充说明：只解释原因，不要运行测试', semanticText: '补充说明：只解释原因，不要运行测试' }];
+      runSteerDrain();
+      assert.equal(run._goalRev, 2);
+      assert.equal((await unit.host.beforeStop(run)).outcome, 'success');
+    }
+  });
+  unit.session._steerQueue = [{ text: '再运行 `npm test`', semanticText: '再运行 `npm test`' }];
+  await unit.host.prepare(unit.session, '修改 sum.mjs', {}, unit.config);
+  await context.lnr({ session: unit.session, root: unit.session.project, config: unit.config, messages: [] });
+
+  // 2) 通过独立驱动 roundDriver + frozen lnr 验证 4 场景一致性
+  for (const scenario of ['initial-missing', 'start-steer-pass', 'mid-steer-fail', 'explain-only']) {
+    let round = 0, cmdCalls = 0;
+    const u = fixture({
+      roundDriver: () => ({
+        maxRounds: 6,
+        authorize: () => true,
+        perform: async call => {
+          cmdCalls++;
+          assert.equal(call.command, 'npm test');
+          return npmPass;
+        },
+        model: async () => {
+          round++;
+          if (scenario === 'start-steer-pass' && round === 1) {
+            return [{ kind: 'toolCall', index: 0, id: 't1', name: 'bash', arguments: JSON.stringify({ command: 'npm test' }) },
+              { kind: 'finishReason', reason: 'tool_calls' }, { kind: 'done' }];
+          }
+          if (scenario === 'mid-steer-fail' && round === 1) {
+            u.session._steerQueue = [{ text: '再运行 `npm test`', semanticText: '再运行 `npm test`' }];
+          }
+          if (scenario === 'explain-only' && round === 1) {
+            u.session._steerQueue = [{ text: '补充说明：只解释一下即可', semanticText: '补充说明：只解释一下即可' }];
+          }
+          return [{ kind: 'token', delta: '完成' }, { kind: 'finishReason', reason: 'stop' }, { kind: 'done' }];
+        }
+      })
+    });
+    const ctx = frozenFunctions(u, { __olWave3LegacyRun: () => assert.fail('legacy selected') });
+    if (scenario === 'start-steer-pass') u.session._steerQueue = [{ text: '再运行 `npm test`', semanticText: '再运行 `npm test`' }];
+    const typed = scenario === 'initial-missing' ? '修改说明并运行 `npm test`' : '说明 sum.mjs';
+    await u.host.prepare(u.session, typed, {}, u.config);
+    const decision = await ctx.lnr({ session: u.session, root: u.session.project, config: u.config, mode: 'agent', messages: [] });
+    if (scenario === 'initial-missing' || scenario === 'mid-steer-fail') {
+      assert.equal(decision.outcome, 'incomplete', scenario);
+      assert.equal(decision.reason, 'CHECK_MISSING', scenario);
+      assert.equal(cmdCalls, 0, scenario);
+    } else {
+      assert.equal(decision.outcome, 'success', scenario);
+      assert.equal(cmdCalls, scenario === 'start-steer-pass' ? 1 : 0, scenario);
+    }
+  }
 });

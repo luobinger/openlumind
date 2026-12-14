@@ -101,6 +101,28 @@ function subject(command) {
   return null;
 }
 
+const STEER_PREFIX = '[MICHAEL_USER_STEERING]';
+const LEGACY_STEER_PREFIX = '【用户在你工作时发来一条新消息】';
+const LEGACY_STEER_SUFFIX = '\n（这是他在本轮进行中发来的，不是新的一轮任务：**在继续手上这一轮的同时**处理它。要不要因此调整方向由你判断——他没有要求你放弃已经做到一半的工作。）';
+const PLAIN_VERIFY_CMD = /(?:^|[\s，,；;：:])(?:请|再|同时|顺便|并|还要|需要|帮我|帮忙|重新)?(?:执行|运行|跑|验收|验证|\b(?:run|execute|verify|test)\b)\s*(?:一下|一遍|一次)?\s+((?:cd\s+(?:"[^"]*"|'[^']*'|[^&;\n]+?)\s*&&\s*)?(?:node\s+--test(?:\s+[\w./-]+)*|(?:npm|pnpm|yarn)\s+(?:run\s+)?(?:test|build)|cargo\s+(?:test|build)|(?:python[\d.]*\s+(?:-B\s+)?-m\s+)?(?:unittest|pytest)(?:\s+[\w./-]+)*|go\s+(?:test|build)(?:\s+[\w./-]+)*|vitest(?:\s+[\w./-]+)*|jest(?:\s+[\w./-]+)*|tsc))(?=\s|$)/ig;
+
+/** 从排队/插话条目提取用户真实意图；后台通知与系统提示不视为用户需求变更。 */
+export function extractSteerText(item) {
+  if (!item) return '';
+  if (typeof item === 'object' && item.notice) return '';
+  let text = typeof item === 'string'
+    ? item
+    : String(item.userText ?? item.semanticText ?? item.memory?.content ?? item.text ?? item.content ?? '');
+  text = text.trim();
+  if (text.startsWith(STEER_PREFIX)) text = text.slice(STEER_PREFIX.length).trim();
+  if (text.startsWith(LEGACY_STEER_PREFIX)) {
+    text = text.slice(LEGACY_STEER_PREFIX.length);
+    if (text.endsWith(LEGACY_STEER_SUFFIX)) text = text.slice(0, -LEGACY_STEER_SUFFIX.length);
+    text = text.trim();
+  }
+  return text;
+}
+
 /** 只采集用户在本轮明确给出的命令，模型补充的成功记录不能替换它们。 */
 export function requiredChecks(prompt, root) {
   const items = new Set();
@@ -110,8 +132,10 @@ export function requiredChecks(prompt, root) {
   for (const clause of request.split(/[。！？\n;；,，]/)) {
     const text = clause.trim();
     if (!text) continue;
-    if (/(?:不要|不用|别|请勿|禁止)\s*(?:执行|运行|跑)|\b(?:do not|don't)\s+(?:run|execute)\b/i.test(text)) continue;
+    if (/(?:不要|不用|不需要|无需|别|请勿|禁止)\s*(?:执行|运行|跑)|\b(?:do not|don't)\s+(?:run|execute)\b/i.test(text)) continue;
+    let hadBacktick = false;
     for (const match of text.matchAll(/`([^`\n]{1,1024})`/g)) {
+      hadBacktick = true;
       const cmd = match[1].trim();
       const prefix = text.slice(0, match.index);
       const suffix = text.slice(match.index + match[0].length);
@@ -119,7 +143,8 @@ export function requiredChecks(prompt, root) {
       // 只认 prefix 会漏掉“在 `cd x && npm test` 通过前不要停”这种说法。
       // 问句不是要求，但“能跑一下 `npm test` 吗”明确让跑，仍要登记——先看动作词，
       // 再判问句；“通过率是多少”“为什么没通过”“通不通过”这类才排除。
-      const action = /(?:执行|运行|验收|验证|测试|跑|\b(?:run|execute|verify|test)\b)/i.test(prefix);
+      const action = /(?:执行|运行|验收|验证|测试|跑|\b(?:run|execute|verify|test)\b)/i.test(prefix)
+        || (/(?:跑一下|跑一遍|运行一下|执行一下)/.test(suffix) && !/(?:解释|说明|介绍|怎么|如何|为什么|为何)/.test(prefix));
       const questioning = !action && (/(?:吗|呢|多少|如何|怎么)\s*$/.test(text)
         || /(?:是否|有没有|为什么|为何|通不通过|行不行)/.test(text));
       const asked = !questioning && (action
@@ -128,8 +153,34 @@ export function requiredChecks(prompt, root) {
       if (subject(body) && asked)
         items.add(JSON.stringify([dir ? resolveDir(root, dir) : normalizeDir(root), body]));
     }
+    if (!hadBacktick && !/(?:刚才|之前|为什么|为何|解释|说明|介绍|含义|报错|挂了|失败了|通过率|是否|有没有|吗|呢|多少|如何|怎么)/.test(text)) {
+      for (const match of text.matchAll(PLAIN_VERIFY_CMD)) {
+        const { dir, command: body } = splitCd(match[1].trim());
+        if (subject(body))
+          items.add(JSON.stringify([dir ? resolveDir(root, dir) : normalizeDir(root), body]));
+      }
+    }
   }
   return items;
+}
+
+/** 解析插话是否新增必检项或明确要求重验，普通补充解释不递增 goalRev。 */
+export function goalUpdate(items, root) {
+  const list = Array.isArray(items) ? items : [items];
+  const checks = new Set();
+  let reverify = false;
+  for (const item of list) {
+    const text = extractSteerText(item);
+    if (!text) continue;
+    const parsed = requiredChecks(text, root);
+    for (const key of parsed) checks.add(key);
+    if (!parsed.size &&
+        !/(?:不要|不用|不需要|无需|别|请勿|禁止|解释|说明|介绍|为什么|为何|吗|呢|？|\?)/.test(text) &&
+        /(?:(?:重新|再(?:次|去)?)(?:验证|验收|跑一遍测试|运行测试|测试一遍|检查一遍)|re-?verify|re-?run\s+tests?)/i.test(text)) {
+      reverify = true;
+    }
+  }
+  return { changed: checks.size > 0 || reverify, checks, reverify };
 }
 
 /** 测试框架输出具有优先权，0 次执行、全跳过或截断的输出都不能证明通过。 */

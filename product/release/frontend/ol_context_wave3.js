@@ -129,14 +129,36 @@ export function createContextHost(deps) {
     }
   }
 
+  function syncQueuedSteers(snapshot, run) {
+    if (!snapshot?.runtime || !live(snapshot) || snapshot.closing) return;
+    if (run && run.mode && run.mode !== 'agent') return;
+    const queue = snapshot.session?._steerQueue;
+    if (!Array.isArray(queue) || !queue.length) return;
+    const objects = queue.filter(item => item && typeof item === 'object');
+    if (!objects.length) return;
+    const update = snapshot.runtime.steer(objects);
+    if (update?.changed) snapshot.checking = null;
+  }
+
+  function steer(target, items) {
+    const snapshot = runs.get(target) || state(target?.session || target);
+    if (!snapshot?.runtime || !live(snapshot)) return { changed: false, goalRev: 0 };
+    const update = snapshot.runtime.steer(items);
+    if (update?.changed) snapshot.checking = null;
+    return update;
+  }
+
   function acceptance(run, task, legacy) {
-    return runs.get(run)?.runtime?.acceptance(run, task, legacy) ?? legacy;
+    const snapshot = runs.get(run);
+    syncQueuedSteers(snapshot, run);
+    return snapshot?.runtime?.acceptance(run, task, legacy) ?? legacy;
   }
 
   /** 仅在本地验收通过后等待同一轮的地图结果。等待期间写入或取消使判断失效。 */
   async function checkedAcceptance(run, task, legacy) {
     const snapshot = runs.get(run);
     if (!snapshot?.runtime) return legacy;
+    syncQueuedSteers(snapshot, run);
     const first = snapshot.runtime.preview(run, legacy);
     if (!first?.allow || !run._olVerification?.changeRev) return acceptance(run, task, legacy);
     const revision = run._olVerification.changeRev;
@@ -149,7 +171,9 @@ export function createContextHost(deps) {
   }
 
   function beforeStop(run) {
-    return runs.get(run)?.runtime?.beforeStop(run) ?? {action:'finish'};
+    const snapshot = runs.get(run);
+    syncQueuedSteers(snapshot, run);
+    return snapshot?.runtime?.beforeStop(run) ?? {action:'finish'};
   }
 
   /** 正式循环只等待已接管的前台工具。原生子任务由原控制器消费，不重复派发。 */
@@ -244,10 +268,17 @@ export function createContextHost(deps) {
       // 插话队列由会话持有；独立轮次没有原循环的每轮取队列步骤，必须从这里接走。
       steering: run => {
         const queued = Array.isArray(run?.session?._steerQueue) ? run.session._steerQueue.splice(0) : [];
-        return queued.map(item => ({
-          content: item?.notice ? String(item.body || item.text || '')
-            : '[MICHAEL_USER_STEERING]\n\n' + String(item?.text || item)
-        }));
+        return queued.map(item => {
+          const notice = Boolean(item && typeof item === 'object' && item.notice);
+          if (notice) return { content: String(item.body || item.text || ''), notice: true };
+          const raw = typeof item === 'string' ? item
+            : String(item?.semanticText ?? item?.memory?.content ?? item?.text ?? item?.content ?? '');
+          return {
+            content: '[MICHAEL_USER_STEERING]\n\n' + String(typeof item === 'string' ? item : (item?.text ?? item?.content ?? raw)),
+            userText: raw,
+            notice: false
+          };
+        });
       },
       confirmAbandon: current => currentScope()?.sessionId===String(current.id) &&
         globalThis.confirm?.('上次操作的执行结果未知。请先核对文件。确定结束旧任务且不重放吗？本轮写入会停止。')===true
@@ -376,6 +407,7 @@ export function createContextHost(deps) {
   async function executeTracked(snapshot, call, run, execute) {
     const tool = deps.toolName(call);
     const details = { tool, targets: targets(snapshot.root, call) };
+    syncQueuedSteers(snapshot, run);
     await event(snapshot, "PreToolUse", details);
     if (!live(snapshot)) throw new Error("任务已取消，工具未执行");
     let receipt;
@@ -483,5 +515,5 @@ export function createContextHost(deps) {
     return { text: typeof result?.context === "string" ? result.context : "", why: "productDocs" };
   }
 
-  return { prepare, run, bind, tool, currentScope, acceptance, checkedAcceptance, beforeStop, settleStop, flags, refreshRea, skillAllowed, recallAllowed, automaticFactory, cancel, cancelHandle, state, headersForSession, productBlock };
+  return { prepare, run, bind, steer, tool, currentScope, acceptance, checkedAcceptance, beforeStop, settleStop, flags, refreshRea, skillAllowed, recallAllowed, automaticFactory, cancel, cancelHandle, state, headersForSession, productBlock };
 }
