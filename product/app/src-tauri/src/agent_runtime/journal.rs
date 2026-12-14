@@ -6,6 +6,46 @@ const MAX_EVIDENCE_PER_SYNC: usize = 256;
 const MAX_EVIDENCE_PER_RUN: i64 = 2048;
 const MAX_JSON_BYTES: usize = 8192;
 
+fn normalize_work_state(s: &str) -> Option<&'static str> {
+    match s {
+        "open" | "pending" => Some("open"),
+        "verifying" | "in_progress" => Some("verifying"),
+        "done" | "completed" => Some("done"),
+        "blocked" => Some("blocked"),
+        "cancelled" => Some("cancelled"),
+        "reconcile" => Some("reconcile"),
+        _ => None,
+    }
+}
+
+fn normalize_task_verdict(s: &str, reason: Option<&str>) -> Option<&'static str> {
+    match s {
+        "pending" => Some("pending"),
+        "pass" | "verified" | "not_required" => Some("pass"),
+        "fail" | "failed" => Some("fail"),
+        "stale" => Some("stale"),
+        "unknown" => Some("unknown"),
+        "unavailable" => Some("unavailable"),
+        "unverified" => Some(if reason == Some("CHECK_UNAVAILABLE") {
+            "unavailable"
+        } else {
+            "unknown"
+        }),
+        _ => None,
+    }
+}
+
+fn normalize_evidence_verdict(s: &str) -> Option<&'static str> {
+    match s {
+        "pass" | "verified" => Some("pass"),
+        "fail" | "failed" => Some("fail"),
+        "stale" => Some("stale"),
+        "unknown" | "unverified" => Some("unknown"),
+        "unavailable" => Some("unavailable"),
+        _ => None,
+    }
+}
+
 fn sanitize_reason(v: Option<&Value>) -> Option<String> {
     let s = v?.as_str()?.trim();
     if s.is_empty() {
@@ -376,17 +416,17 @@ async fn sync_ledger(tx: &mut Tx, req: &Value, owner: &str, key: &str, now: i64)
         None | Some(Value::Null) => "open",
         Some(v) => v
             .as_str()
-            .filter(|s| matches!(*s, "open" | "verifying" | "done" | "blocked" | "cancelled" | "reconcile"))
+            .and_then(normalize_work_state)
             .ok_or("PROTOCOL_MISMATCH")?,
     };
+    let reason = sanitize_reason(data.get("reason"));
     let verdict = match data.get("verdict") {
         None | Some(Value::Null) => "pending",
         Some(v) => v
             .as_str()
-            .filter(|s| matches!(*s, "pending" | "pass" | "fail" | "stale" | "unknown" | "unavailable"))
+            .and_then(|s| normalize_task_verdict(s, reason.as_deref()))
             .ok_or("PROTOCOL_MISMATCH")?,
     };
-    let reason = sanitize_reason(data.get("reason"));
 
     sqlx::query("UPDATE agent_runs SET goal_rev=MAX(goal_rev,?), updated_ms=? WHERE run_id=?")
         .bind(effective_goal_rev)
@@ -426,13 +466,13 @@ async fn sync_ledger(tx: &mut Tx, req: &Value, owner: &str, key: &str, now: i64)
         }
         for item in checks {
             let obj = item.as_object().ok_or("PROTOCOL_MISMATCH")?;
-            let check_id = req_non_empty_str(obj.get("checkId"), 256)?;
+            let check_id = req_non_empty_str(obj.get("checkId"), 1024)?;
             let check_goal_rev = match obj.get("goalRev") {
                 None | Some(Value::Null) => effective_goal_rev,
                 Some(v) => v.as_i64().filter(|&g| g >= 1).ok_or("PROTOCOL_MISMATCH")?,
             };
             let kind = req_non_empty_str(obj.get("kind"), 128)?;
-            let subject_key = opt_str_allow_empty(obj.get("subjectKey"), 512)?;
+            let subject_key = opt_str_allow_empty(obj.get("subjectKey"), 1024)?;
             let required = match obj.get("required") {
                 None | Some(Value::Null) => 1_i64,
                 Some(v) => i64::from(v.as_bool().ok_or("PROTOCOL_MISMATCH")?),
@@ -481,8 +521,8 @@ async fn sync_ledger(tx: &mut Tx, req: &Value, owner: &str, key: &str, now: i64)
         }
         for item in items {
             let obj = item.as_object().ok_or("PROTOCOL_MISMATCH")?;
-            let evidence_id = req_non_empty_str(obj.get("evidenceId"), 256)?;
-            let check_id = req_non_empty_str(obj.get("checkId"), 256)?;
+            let evidence_id = req_non_empty_str(obj.get("evidenceId"), 1024)?;
+            let check_id = req_non_empty_str(obj.get("checkId"), 1024)?;
             let ev_goal_rev = match obj.get("goalRev") {
                 None | Some(Value::Null) => effective_goal_rev,
                 Some(v) => v.as_i64().filter(|&g| g >= 1).ok_or("PROTOCOL_MISMATCH")?,
@@ -496,7 +536,7 @@ async fn sync_ledger(tx: &mut Tx, req: &Value, owner: &str, key: &str, now: i64)
             let ev_verdict = obj
                 .get("verdict")
                 .and_then(Value::as_str)
-                .filter(|s| matches!(*s, "pass" | "fail" | "stale" | "unknown" | "unavailable"))
+                .and_then(normalize_evidence_verdict)
                 .ok_or("PROTOCOL_MISMATCH")?;
             let facts_json = bounded_facts_json(obj.get("facts"));
             let captured_ms = match obj.get("capturedMs") {

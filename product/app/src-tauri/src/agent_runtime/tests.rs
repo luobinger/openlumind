@@ -818,3 +818,93 @@ async fn delete_session_cascades_ledger_and_rejects_late_sync_or_reconcile() {
     assert_eq!(sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM agent_tasks").fetch_one(&pool).await.unwrap(), 0);
     pool.close().await;
 }
+
+// 跨层契约对齐：验证前端枚举（pending/in_progress/completed、verified/not_required/failed/unverified）、
+// 超 256 字节 checkId/evidenceId、以及 reconcile_step 的 expectedSeq 顺序校验与递增行为。
+#[tokio::test]
+async fn frontend_contract_enums_long_ids_and_reconcile_expected_seq() {
+    let (dir, pool) = fixture().await;
+    let mut h = dispatch(&pool, "main", request(&dir, &Value::Null, "begin", json!({}))).await.unwrap();
+    let long_check_id = format!("[\"/Users/dev/{}/project\",\"node --test sum.test.mjs\"]", "sub/".repeat(65));
+    let long_evidence_id = format!("ev:1:g1:r0:{long_check_id}");
+    assert!(long_check_id.len() > 256);
+    assert!(long_evidence_id.len() > 256);
+
+    for (idx, (work_state, verdict, reason, ev_verdict, expected_ws, expected_v, expected_ev)) in [
+        ("pending", "not_required", Value::Null, "verified", "open", "pass", "pass"),
+        ("in_progress", "unverified", json!("CHECK_MISSING"), "unverified", "verifying", "unknown", "unknown"),
+        ("in_progress", "unverified", json!("CHECK_UNAVAILABLE"), "unverified", "verifying", "unavailable", "unknown"),
+        ("in_progress", "failed", json!("TEST_FAILED"), "failed", "verifying", "fail", "fail"),
+        ("completed", "verified", Value::Null, "verified", "done", "pass", "pass"),
+    ].into_iter().enumerate() {
+        let ev_id = format!("{long_evidence_id}:{work_state}:{verdict}");
+        let synced = dispatch(
+            &pool,
+            "main",
+            request(
+                &dir,
+                &h,
+                "sync_ledger",
+                json!({
+                    "taskId": "root",
+                    "goalRev": 1,
+                    "baselineRev": 0,
+                    "workState": work_state,
+                    "verdict": verdict,
+                    "reason": reason,
+                    "checks": [{
+                        "checkId": long_check_id,
+                        "goalRev": 1,
+                        "kind": "test",
+                        "subjectKey": long_check_id,
+                        "required": true,
+                        "expected": {"command": "node --test sum.test.mjs"}
+                    }],
+                    "evidence": [{
+                        "evidenceId": ev_id,
+                        "checkId": long_check_id,
+                        "goalRev": 1,
+                        "stepId": "1",
+                        "changeRev": 0,
+                        "snapshotKey": "rev:0:goal:0",
+                        "verdict": ev_verdict,
+                        "facts": {"reason": reason},
+                        "capturedMs": 1234 + idx as i64
+                    }]
+                }),
+            ),
+        )
+        .await
+        .unwrap();
+        assert_eq!(synced["ledger"]["workState"], expected_ws);
+        assert_eq!(synced["ledger"]["verdict"], expected_v);
+        assert_eq!(synced["ledger"]["evidence"].as_array().unwrap().last().unwrap()["verdict"], expected_ev);
+    }
+
+    // 未知 step 进入 reconcile 后，reconcile_step 校验 expectedSeq 并推进 seq。
+    let i = dispatch(&pool, "main", request(&dir, &h, "intent", json!({"stepId":"1","effect":"write"}))).await.unwrap();
+    h["seq"] = i["seq"].clone();
+    let r = dispatch(
+        &pool,
+        "main",
+        request(&dir, &h, "receipt", json!({"stepId":"1","attempted":true,"mutated":null,"ok":false,"verification":"unverified","reason":"RESULT_UNKNOWN"})),
+    )
+    .await
+    .unwrap();
+    assert_eq!(r["pending"], true);
+    h["seq"] = r["seq"].clone();
+
+    let mut bad_seq = request(&dir, &h, "reconcile_step", json!({"stepId":"1","resolution":"needs_user"}));
+    bad_seq["expectedSeq"] = json!(1);
+    assert_eq!(dispatch(&pool, "main", bad_seq).await.unwrap_err(), "STALE_SEQUENCE");
+
+    let needs = dispatch(&pool, "main", request(&dir, &h, "reconcile_step", json!({"stepId":"1","resolution":"needs_user"}))).await.unwrap();
+    assert_eq!(needs["seq"], r["seq"].as_i64().unwrap() + 1);
+    assert_eq!(needs["pending"], true);
+
+    let applied = dispatch(&pool, "main", request(&dir, &needs, "reconcile_step", json!({"stepId":"1","resolution":"verified_applied","mutated":true}))).await.unwrap();
+    assert_eq!(applied["seq"], needs["seq"].as_i64().unwrap() + 1);
+    assert_eq!(applied["pending"], false);
+    assert_eq!(applied["changeRev"], 1);
+    pool.close().await;
+}

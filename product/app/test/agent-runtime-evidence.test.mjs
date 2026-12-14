@@ -848,3 +848,120 @@ test('A11/A12 跨重启恢复4场景：改后未验、插话追加、缺回执�
     });
   }
 });
+
+test('跨层契约：journal goalRev 线协议映射、reconcileStep expectedSeq 推进与 Rust 规范枚举水合', async () => {
+  const seen = [];
+  let seq = 1;
+  let changeRev = 0;
+  let storedLedger = null;
+  let pendingStep = { stepId: 'h-step-1', effect: 'write', state: 'unknown', startRev: 0, endRev: null };
+  let owner = 'p1';
+  const invoke = async (_, { request }) => {
+    seen.push(structuredClone(request));
+    if (request.op === 'begin') {
+      return { pending: false, runId: 'run-x', generation: 2, seq: 1, changeRev: 0, goalRev: 1 };
+    }
+    if (request.op === 'sync_ledger') {
+      assert.ok(request.data.goalRev >= 1, 'wire goalRev must be >= 1 for Rust v3 CHECK');
+      for (const c of request.data.checks || []) assert.ok(c.goalRev >= 1);
+      for (const e of request.data.evidence || []) assert.ok(e.goalRev >= 1);
+      storedLedger = {
+        ...request.data,
+        workState: request.data.workState === 'completed' ? 'done' : 'verifying',
+        verdict: request.data.verdict === 'verified' ? 'pass' : request.data.verdict === 'unverified' ? 'unknown' : request.data.verdict
+      };
+      return { pending: false, runId: 'run-x', generation: 2, seq, changeRev, goalRev: request.data.goalRev, ledger: structuredClone(storedLedger) };
+    }
+    if (request.op === 'recover') {
+      return {
+        pending: Boolean(pendingStep),
+        canAbandon: Boolean(pendingStep) && owner !== 'p2',
+        runId: 'run-x',
+        generation: 2,
+        seq,
+        changeRev,
+        goalRev: storedLedger?.goalRev ?? 1,
+        state: pendingStep ? 'reconcile' : 'running',
+        outcome: null,
+        reason: pendingStep ? 'RESULT_UNKNOWN' : 'RUN_ACTIVE',
+        pendingSteps: pendingStep ? [pendingStep] : [],
+        ledger: storedLedger ? structuredClone(storedLedger) : null
+      };
+    }
+    if (request.op === 'reconcile_step') {
+      assert.equal(request.expectedSeq, seq, 'reconcileStep must forward latest expectedSeq');
+      seq += 1;
+      if (request.data.resolution === 'verified_applied') {
+        if (request.data.mutated) changeRev += 1;
+        pendingStep = null;
+      }
+      return {
+        pending: Boolean(pendingStep),
+        runId: 'run-x',
+        generation: 2,
+        seq,
+        changeRev,
+        goalRev: storedLedger?.goalRev ?? 1,
+        state: pendingStep ? 'reconcile' : 'running',
+        pendingSteps: pendingStep ? [pendingStep] : [],
+        ledger: storedLedger ? structuredClone(storedLedger) : null
+      };
+    }
+    if (request.op === 'abandon') {
+      assert.equal(request.expectedSeq, seq, 'abandon after needs_user must use updated seq');
+      seq += 1;
+      pendingStep = null;
+      return { pending: false, runId: 'run-x', generation: 2, seq, changeRev, state: 'terminal', outcome: 'incomplete', reason: 'USER_ABANDONED' };
+    }
+    return { pending: false, runId: 'run-x', generation: 2, seq, changeRev };
+  };
+
+  const j1 = createJournal(invoke);
+  const h = await j1.begin({ sessionId: 's-wire', root: '/work' });
+  assert.equal(h.goalRev, 0);
+  const ledger = createLedger('修改 sum.mjs 并运行 `npm test`', '/work');
+  const syncRes = await j1.syncLedger(h, ledger.snapshot());
+  assert.equal(syncRes.goalRev, 0);
+  assert.equal(syncRes.ledger.goalRev, 0);
+  assert.equal(syncRes.ledger.checks[0].goalRev, 0);
+
+  // 跨进程恢复：needs_user 推进 seq 后，继续 verified_applied 与 abandon 均携带更新后的 expectedSeq
+  const j2 = createJournal(invoke);
+  const rec = await j2.recover({ sessionId: 's-wire', root: '/work' });
+  assert.equal(rec.goalRev, 0);
+  const afterNeeds = await j2.reconcileStep(rec, { resolution: 'needs_user' });
+  assert.equal(afterNeeds.pending, true);
+  assert.equal(afterNeeds.seq, 2);
+  const abandoned = await j2.abandon({ sessionId: 's-wire', root: '/work' }, rec, { confirmed: true });
+  assert.equal(abandoned.pending, false);
+  assert.equal(abandoned.seq, 3);
+
+  // decision.js hydrate 正确还原 Rust 规范化后的 unknown / pass / CHECK_MISSING（含 rev=0 跨代携带）
+  const restorable = createLedger('继续', '/work');
+  const vMissing = restorable.hydrate({
+    taskId: 'root',
+    goalRev: 0,
+    baselineRev: 0,
+    workState: 'verifying',
+    verdict: 'unknown',
+    reason: 'CHECK_MISSING',
+    checks: [],
+    evidence: []
+  }, { changeRev: 0 });
+  assert.equal(vMissing.verification, 'unverified');
+  assert.equal(vMissing.reason, 'CHECK_MISSING');
+
+  const artLedger = createLedger('继续', '/work');
+  const vArt = artLedger.hydrate({
+    taskId: 'root',
+    goalRev: 0,
+    baselineRev: 0,
+    workState: 'verifying',
+    verdict: 'unknown',
+    reason: 'ARTIFACT_MISMATCH',
+    checks: [],
+    evidence: []
+  }, { changeRev: 0 });
+  assert.equal(vArt.verification, 'unverified');
+  assert.equal(vArt.reason, 'ARTIFACT_MISMATCH');
+});

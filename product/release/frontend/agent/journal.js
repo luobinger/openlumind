@@ -7,6 +7,40 @@ export function createJournal(invoke) {
     const msg = String(err?.message || err || '');
     return msg === 'PROTOCOL_MISMATCH' || /\bPROTOCOL_MISMATCH\b/.test(msg);
   };
+  const toWireGoalRev = g => (Number.isSafeInteger(g) && g >= 0 ? g + 1 : 1);
+  const fromWireGoalRev = g => (Number.isSafeInteger(g) && g >= 1 ? g - 1 : 0);
+  const toWireLedger = snap => {
+    if (!snap || typeof snap !== 'object') return snap;
+    return {
+      ...snap,
+      ...(snap.goalRev !== undefined ? { goalRev: toWireGoalRev(snap.goalRev) } : {}),
+      ...(Array.isArray(snap.checks) ? {
+        checks: snap.checks.map(c => c && typeof c === 'object' ? { ...c, goalRev: toWireGoalRev(c.goalRev) } : c)
+      } : {}),
+      ...(Array.isArray(snap.evidence) ? {
+        evidence: snap.evidence.map(e => e && typeof e === 'object' ? { ...e, goalRev: toWireGoalRev(e.goalRev) } : e)
+      } : {})
+    };
+  };
+  const fromWireLedger = ledger => {
+    if (!ledger || typeof ledger !== 'object') return ledger;
+    return {
+      ...ledger,
+      ...(ledger.goalRev !== undefined ? { goalRev: fromWireGoalRev(ledger.goalRev) } : {}),
+      ...(Array.isArray(ledger.checks) ? {
+        checks: ledger.checks.map(c => c && typeof c === 'object' && c.goalRev !== undefined ? { ...c, goalRev: fromWireGoalRev(c.goalRev) } : c)
+      } : {}),
+      ...(Array.isArray(ledger.evidence) ? {
+        evidence: ledger.evidence.map(e => e && typeof e === 'object' && e.goalRev !== undefined ? { ...e, goalRev: fromWireGoalRev(e.goalRev) } : e)
+      } : {})
+    };
+  };
+  const fromWireReply = v => {
+    if (!v || typeof v !== 'object') return v;
+    if (v.goalRev !== undefined) v.goalRev = fromWireGoalRev(v.goalRev);
+    if (v.ledger !== undefined) v.ledger = fromWireLedger(v.ledger);
+    return v;
+  };
   const call = async request => {
     const result = await invoke('agent_journal', { request });
     // 兼容层对不存在的 IPC 会返回 {}，不能把它当成已落盘的许可。
@@ -19,7 +53,7 @@ export function createJournal(invoke) {
     for (const delay of [0, 80, 200, 500, 1000]) {
       if (delay) await new Promise(resolve => setTimeout(resolve, delay));
       try {
-        const h = await call({...scope, op:'begin', origin});
+        const h = fromWireReply(await call({...scope, op:'begin', origin}));
         if (!h.runId || !Number.isSafeInteger(h.seq) || !Number.isSafeInteger(h.generation)) throw new Error('STORE_UNAVAILABLE');
         handles.set(h, {scope, queue:Promise.resolve(), stopped:false, syncDisabled:false});
         return h;
@@ -54,14 +88,14 @@ export function createJournal(invoke) {
       }
       let v;
       try {
-        v = await call({
+        v = fromWireReply(await call({
           ...ctx.scope,
           op: 'sync_ledger',
           runId: h.runId,
           generation: h.generation,
           expectedSeq: h.seq,
-          data: snapshot
-        });
+          data: toWireLedger(snapshot)
+        }));
       } catch (err) {
         if (isProtocolMismatch(err)) {
           ctx.syncDisabled = true;
@@ -89,13 +123,14 @@ export function createJournal(invoke) {
       if (stepId == null || String(stepId).trim() === '') throw new Error('PROTOCOL_MISMATCH');
       const payload = { stepId: String(stepId), resolution, mutated: resolvedMutated, reason: reason ?? null };
       const result = ctx.queue.then(async () => {
-        const v = await call({
+        const v = fromWireReply(await call({
           ...ctx.scope,
           op: 'reconcile_step',
           runId: target.runId,
           generation: target.generation,
+          ...(Number.isSafeInteger(target.seq) ? { expectedSeq: target.seq } : {}),
           data: payload
-        });
+        }));
         if (Number.isSafeInteger(v.seq)) {
           if (v.seq < target.seq) throw new Error('STALE_GENERATION');
           target.seq = v.seq;
@@ -117,19 +152,25 @@ export function createJournal(invoke) {
     if (!ref) throw new Error('STALE_GENERATION');
     const rawStep = stepId ?? ref.stepId;
     if (rawStep == null || String(rawStep).trim() === '') throw new Error('PROTOCOL_MISMATCH');
-    const v = await call({
+    const v = fromWireReply(await call({
       sessionId: ref.sessionId,
       root: ref.root,
       op: 'reconcile_step',
       runId: ref.runId,
       generation: ref.generation,
+      ...(Number.isSafeInteger(ref.expectedSeq) ? { expectedSeq: ref.expectedSeq } : {}),
       data: {
         stepId: String(rawStep),
         resolution,
         mutated: resolvedMutated,
         reason: reason ?? null
       }
-    });
+    }));
+    if (Number.isSafeInteger(v.seq)) {
+      ref.expectedSeq = v.seq;
+      const snapRef = snapshots.get(target);
+      if (snapRef) snapRef.expectedSeq = v.seq;
+    }
     if (!v.pending) {
       snapshots.delete(target);
       recoveries.delete(target);
@@ -145,7 +186,7 @@ export function createJournal(invoke) {
     syncLedger,
     reconcileStep,
     async recover({sessionId,root}) {
-      const v = await call({op:'recover',sessionId,root});
+      const v = fromWireReply(await call({op:'recover',sessionId,root}));
       if (v.pending && v.canAbandon) snapshots.set(v,{sessionId,root,runId:v.runId,generation:v.generation,expectedSeq:v.seq});
       if (v.runId && Number.isSafeInteger(v.generation)) {
         recoveries.set(v,{

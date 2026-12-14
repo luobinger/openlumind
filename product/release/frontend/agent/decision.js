@@ -161,7 +161,11 @@ export function createLedger(prompt, root, options = {}) {
         kind: r.kind || checkKind(command),
         subjectKey: key,
         required: false,
-        expected: { dir, command }
+        expected: {
+          dir,
+          command,
+          ...(minVerifyGoalRev > 0 ? { minVerifyGoalRev } : {})
+        }
       });
     }
     const evidence = [];
@@ -227,7 +231,7 @@ export function createLedger(prompt, root, options = {}) {
     let nextMinVerify = toNonNegInt(savedSnapshot.minVerifyGoalRev);
     if (typeof savedSnapshot.pageIssue === 'string' && savedSnapshot.pageIssue) {
       pageIssue = savedSnapshot.pageIssue;
-    } else if (savedSnapshot.verdict === 'unverified' && savedSnapshot.reason === 'ARTIFACT_MISMATCH') {
+    } else if ((savedSnapshot.verdict === 'unverified' || savedSnapshot.verdict === 'unknown' || savedSnapshot.verdict === 'unavailable') && savedSnapshot.reason === 'ARTIFACT_MISMATCH') {
       pageIssue = 'ARTIFACT_MISMATCH';
     }
     const checkKeyById = new Map();
@@ -242,9 +246,10 @@ export function createLedger(prompt, root, options = {}) {
       }
     }
     minVerifyGoalRev = Math.max(minVerifyGoalRev, nextMinVerify);
-    if (savedSnapshot.minVerifyGoalRev == null && goalRev > 0 &&
-        (savedSnapshot.verdict === 'unverified' || savedSnapshot.verdict === 'stale') &&
-        required.size === 0 && !pageIssue && rev === 0) {
+    const unresolvedSnapshot = savedSnapshot.verdict === 'unverified' || savedSnapshot.verdict === 'stale' ||
+      savedSnapshot.verdict === 'unknown' || savedSnapshot.verdict === 'unavailable';
+    if (savedSnapshot.minVerifyGoalRev == null && goalRev > 0 && unresolvedSnapshot && required.size === 0 && !pageIssue &&
+        (rev === 0 || savedSnapshot.reason === 'CHECK_MISSING' || savedSnapshot.reason === 'CHECK_STALE' || savedSnapshot.verdict === 'stale')) {
       minVerifyGoalRev = Math.max(minVerifyGoalRev, goalRev);
     }
     for (const ev of (Array.isArray(savedSnapshot.evidence) ? savedSnapshot.evidence : [])) {
@@ -257,7 +262,8 @@ export function createLedger(prompt, root, options = {}) {
       if (evOrder > serial) serial = evOrder;
       const evReason = (ev.facts && Object.hasOwn(ev.facts, 'reason'))
         ? ev.facts.reason
-        : (ev.verdict === 'verified' ? null : (ev.verdict === 'failed' ? 'TEST_FAILED' : 'CHECK_UNAVAILABLE'));
+        : ((ev.verdict === 'verified' || ev.verdict === 'pass') ? null
+          : (ev.verdict === 'failed' || ev.verdict === 'fail') ? 'TEST_FAILED' : 'CHECK_UNAVAILABLE');
       const previous = results.get(key);
       if (previous && previous.order > evOrder) continue;
       results.set(key, {
@@ -269,6 +275,10 @@ export function createLedger(prompt, root, options = {}) {
         kind: ev.facts?.kind ?? null,
         capturedMs: toNonNegInt(ev.capturedMs)
       });
+    }
+    if (rev === 0 && required.size === 0 && results.size === 0 && !pageIssue &&
+        (savedSnapshot.reason === 'CHECK_MISSING' || savedSnapshot.reason === 'CHECK_STALE' || savedSnapshot.verdict === 'stale')) {
+      rev = 1;
     }
     return verdict();
   }

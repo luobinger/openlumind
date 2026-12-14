@@ -57,7 +57,7 @@ export function runtimeFor({session, root, prompt, origin}, {journal, live, stop
     const evList = Array.isArray(recovered.ledger.evidence) ? recovered.ledger.evidence : [];
     if (revNow > 0 && (!evList.length || evList.some(ev => (ev?.changeRev ?? 0) < revNow))) return true;
     const v = recovered.ledger.verdict;
-    if (recovered.state === 'terminal' && (v === 'verified' || v === 'not_required') && !recovered.ledger.reason) return false;
+    if (recovered.state === 'terminal' && (v === 'verified' || v === 'not_required' || v === 'pass') && !recovered.ledger.reason) return false;
     return true;
   }
   async function syncLedgerNow(opts = {}) {
