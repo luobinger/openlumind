@@ -6947,6 +6947,127 @@ mod stream_resume_tests {
     }
 
     #[tokio::test]
+    async fn resume_reassembles_tool_call_and_usage_exactly_once() {
+        let mut full = Vec::new();
+        for event in [
+            serde_json::json!({"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_a13","type":"function","function":{"name":"write_file","arguments":"{\"path\":\"a"}}]}}]}),
+            serde_json::json!({"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":".txt\",\"content\":\"你好\"}"}}]}}]}),
+            serde_json::json!({"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}),
+            serde_json::json!({"choices":[],"usage":{"prompt_tokens":11,"completion_tokens":7}}),
+        ] {
+            full.extend_from_slice(
+                format!("data: {}\n\n", serde_json::to_string(&event).unwrap()).as_bytes(),
+            );
+        }
+        full.extend_from_slice(b"data: [DONE]\n\n");
+        let needle = "你".as_bytes();
+        let cut = full
+            .windows(needle.len())
+            .position(|window| window == needle)
+            .unwrap()
+            + 1;
+        assert!(
+            std::str::from_utf8(&full[..cut]).is_err(),
+            "cut must split a UTF-8 char"
+        );
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let seen = Arc::new(Mutex::new(Vec::<(String, String)>::new()));
+        let seen_srv = seen.clone();
+        let full_srv = full.clone();
+
+        let server = std::thread::spawn(move || {
+            let (mut s1, _) = listener.accept().unwrap();
+            let (h1, _) = read_http_req(&mut s1);
+            seen_srv.lock().unwrap().push((h1, String::new()));
+            let resp1 = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nx-ide-session-id: sess_tool\r\nx-ide-run-id: run_tool\r\nConnection: close\r\n\r\n";
+            s1.write_all(resp1.as_bytes()).unwrap();
+            s1.write_all(&full_srv[..cut]).unwrap();
+            s1.flush().unwrap();
+            drop(s1);
+
+            let Some(mut s2) = accept_within(&listener, Duration::from_secs(1)) else {
+                panic!("expected /v1/stream/resume after mid-tool break");
+            };
+            let (h2, b2) = read_http_req(&mut s2);
+            seen_srv.lock().unwrap().push((h2, b2.clone()));
+            let request: serde_json::Value = serde_json::from_str(&b2).unwrap();
+            assert_eq!(request["session"], "sess_tool");
+            assert_eq!(request["run"], "run_tool");
+            assert_eq!(request["offset"], cut as u64);
+            let resp2 = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n";
+            s2.write_all(resp2.as_bytes()).unwrap();
+            s2.write_all(&full_srv[cut..]).unwrap();
+            s2.flush().unwrap();
+            drop(s2);
+        });
+
+        let events = Arc::new(Mutex::new(Vec::<serde_json::Value>::new()));
+        let ev_tx = events.clone();
+        let channel: Channel<AiEvent> = Channel::new(move |body| {
+            ev_tx
+                .lock()
+                .unwrap()
+                .push(body.deserialize::<serde_json::Value>().unwrap());
+            Ok(())
+        });
+
+        let cfg = test_config(format!("http://{addr}/v1"));
+        let res = ai_chat_inner(
+            cfg,
+            vec![serde_json::json!({"role": "user", "content": "hi"})],
+            Some(vec![]),
+            channel,
+        )
+        .await;
+        server.join().unwrap();
+
+        assert!(res.is_ok(), "tool stream resume should succeed: {res:?}");
+        let reqs = seen.lock().unwrap();
+        assert_eq!(reqs.len(), 2, "expected initial request + one resume: {reqs:?}");
+        assert!(reqs[0].0.starts_with("POST /v1/chat/completions "));
+        assert!(reqs[1].0.starts_with("POST /v1/stream/resume "));
+
+        let events = events.lock().unwrap();
+        let calls: Vec<&serde_json::Value> = events
+            .iter()
+            .filter(|event| event["kind"] == "toolCall")
+            .collect();
+        let arguments: String = calls
+            .iter()
+            .map(|event| event["arguments"].as_str().unwrap_or_default().to_string())
+            .collect();
+        let parsed: serde_json::Value = serde_json::from_str(&arguments).unwrap();
+        assert_eq!(parsed["path"], "a.txt");
+        assert_eq!(parsed["content"], "你好");
+        let ids: Vec<&str> = calls
+            .iter()
+            .filter_map(|event| event["id"].as_str().filter(|id| !id.is_empty()))
+            .collect();
+        assert_eq!(ids, vec!["call_a13"], "tool call id must not be lost or duplicated");
+        assert_eq!(
+            events
+                .iter()
+                .filter(|event| event["kind"] == "finishReason")
+                .filter(|event| event["reason"] == "tool_calls")
+                .count(),
+            1
+        );
+        let usage: Vec<&serde_json::Value> = events
+            .iter()
+            .filter(|event| event["kind"] == "usage")
+            .collect();
+        assert_eq!(usage.len(), 1, "usage must be consumed exactly once");
+        assert_eq!(usage[0]["prompt_tokens"], 11);
+        assert_eq!(usage[0]["completion_tokens"], 7);
+        assert_eq!(
+            events.iter().filter(|event| event["kind"] == "done").count(),
+            1
+        );
+    }
+
+    #[tokio::test]
     async fn resumes_at_most_twice_on_repeated_breaks() {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
@@ -7141,7 +7262,15 @@ mod stream_resume_tests {
 
     #[tokio::test]
     async fn non_stream_break_errors_do_not_trigger_resume() {
-        for status in ["401 Unauthorized", "400 Bad Request"] {
+        for (status, body, expected) in [
+            ("401 Unauthorized", r#"{"error":{"message":"rejected"}}"#, "rejected"),
+            ("400 Bad Request", r#"{"error":{"message":"rejected"}}"#, "rejected"),
+            (
+                "502 Bad Gateway",
+                r#"{"detail":"[OL_STREAM_INCOMPLETE] 模型回复中断或格式错误，无法续传，未释放本次工具调用"}"#,
+                "[OL_STREAM_INCOMPLETE]",
+            ),
+        ] {
             let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
             let addr = listener.local_addr().unwrap();
             let count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -7151,7 +7280,6 @@ mod stream_resume_tests {
                 let (mut s, _) = listener.accept().unwrap();
                 let _ = read_http_req(&mut s);
                 count_srv.fetch_add(1, Ordering::SeqCst);
-                let body = r#"{"error":{"message":"rejected"}}"#;
                 let resp = format!(
                     "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
                     body.len(),
@@ -7184,7 +7312,7 @@ mod stream_resume_tests {
             .await
             .unwrap_err();
             server.join().unwrap();
-            assert!(err.contains("rejected"));
+            assert!(err.contains(expected), "{status} error lost [{expected}]: {err}");
             assert_eq!(count.load(Ordering::SeqCst), 1, "{status} must not call /v1/stream/resume");
         }
 
