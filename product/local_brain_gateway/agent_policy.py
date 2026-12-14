@@ -74,7 +74,7 @@ def check_budget(body, entry):
     limits.extend(entry[k] for k in ('context','reportedContext') if type(entry.get(k)) is int and entry[k] > 0)
     reserve = max([0] + [body[k] for k in ('max_output_tokens','max_tokens','max_completion_tokens') if type(body.get(k)) is int])
     limit = min(limits)
-    used = brain.fit_receipts(body, limit - reserve)
+    used = brain.fit_context_budget(body, limit - reserve)
     if used + reserve > limit:
         raise ValueError(f'最终请求含预留输出超过上下文上限 {limit} tok（估算输入 {used}，预留输出 {reserve}）')
     tools = body.get('tools') or []

@@ -341,6 +341,117 @@ class Policy(unittest.IsolatedAsyncioTestCase):
         self.assertIs(changed['flags']['task_acceptance'], False)
         self.assertNotEqual(changed['policyRevision'], data['policyRevision'])
 
+    async def test_large_base64_image_passes_all_protocols(self):
+        """三协议携带 2MB base64 截图时（含 responsesFirst 翻译），check_budget 不误杀。"""
+        b64 = 'A' * 2_000_000
+        for i, path in enumerate(PATHS):
+            models.update_model({'id': f'm{i}', 'name': f'm{i}', 'context': 960000, 'reportedContext': 960000, 'responsesFirst': False})
+            if path == 'chat/completions':
+                body = {'model': f'm{i}', 'messages': [{'role': 'user', 'content': [
+                    {'type': 'text', 'text': '看图'},
+                    {'type': 'image_url', 'image_url': {'url': f'data:image/png;base64,{b64}'}},
+                ]}]}
+            elif path == 'responses':
+                body = {'model': f'm{i}', 'input': [{'role': 'user', 'content': [
+                    {'type': 'input_text', 'text': '看图'},
+                    {'type': 'input_image', 'image_url': f'data:image/png;base64,{b64}', 'detail': 'auto'},
+                ]}]}
+            else:
+                body = {'model': f'm{i}', 'messages': [{'role': 'user', 'content': [
+                    {'type': 'text', 'text': '看图'},
+                    {'type': 'image', 'source': {'type': 'base64', 'media_type': 'image/png', 'data': b64}},
+                ]}]}
+            with self.subTest(path=path):
+                self.server.calls.clear()
+                reply = await self.client.post('/v1/' + path, json=body)
+                self.assertEqual(reply.status_code, 200, reply.text[:200])
+                self.assertEqual(len(self.server.calls), 1)
+
+        # OpenAI chat 开启 responsesFirst 时（走 P.translate_request -> /v1/responses + check_budget）
+        models.update_model({'id': 'm0', 'name': 'm0', 'context': 960000, 'reportedContext': 960000, 'responsesFirst': True})
+        self.server.calls.clear()
+        rf_body = {'model': 'm0', 'messages': [{'role': 'user', 'content': [
+            {'type': 'text', 'text': '看图'},
+            {'type': 'image_url', 'image_url': {'url': f'data:image/png;base64,{b64}'}},
+        ]}]}
+        rf_reply = await self.client.post('/v1/chat/completions', json=rf_body)
+        self.assertEqual(rf_reply.status_code, 200, rf_reply.text[:200])
+        self.assertEqual(len(self.server.calls), 1)
+        self.assertEqual(self.server.calls[0][0], '/v1/responses')
+
+    async def test_long_agent_history_with_large_tool_args_and_reserve_folds_across_protocols(self):
+        """三协议 >550k tok 多轮长对话（含大 write_file 参数、旧回复、旧用户输入及预留输出）折叠压回 <=225k。"""
+        big_code = 'const payload = "' + ('x' * 400_000) + '";'
+        latest_user = '请确认所有修改并汇报'
+        for i, path in enumerate(PATHS):
+            models.update_model({'id': f'm{i}', 'name': f'm{i}', 'context': 960000, 'reportedContext': 960000, 'responsesFirst': False})
+            reserve_field = 'max_output_tokens' if i == 1 else 'max_tokens'
+            reserve = 32768
+            items = [{'role': 'user', 'content': '历史初始输入' + ('旧' * 40_000)}]
+            for n in range(4):
+                cid = f'id{n}'
+                args_dict = {'path': f'src/f{n}.js', 'content': big_code}
+                args_str = json.dumps(args_dict, ensure_ascii=False)
+                if i == 0:
+                    items.extend([
+                        {'role': 'assistant', 'content': '助手说明' * 10_000,
+                         'tool_calls': [{'id': cid, 'type': 'function', 'function': {'name': 'write_file', 'arguments': args_str}}]},
+                        {'role': 'tool', 'tool_call_id': cid, 'content': '工具输出' * 15_000},
+                    ])
+                elif i == 1:
+                    items.extend([
+                        {'role': 'assistant', 'content': '助手说明' * 10_000},
+                        {'type': 'function_call', 'call_id': cid, 'name': 'write_file', 'arguments': args_str},
+                        {'type': 'function_call_output', 'call_id': cid, 'output': '工具输出' * 15_000},
+                    ])
+                else:
+                    items.extend([
+                        {'role': 'assistant', 'content': [
+                            {'type': 'text', 'text': '助手说明' * 10_000},
+                            {'type': 'tool_use', 'id': cid, 'name': 'write_file', 'input': dict(args_dict)},
+                        ]},
+                        {'role': 'user', 'content': [
+                            {'type': 'tool_result', 'tool_use_id': cid, 'content': '工具输出' * 15_000},
+                        ]},
+                    ])
+            items.append({'role': 'user', 'content': latest_user})
+            body = {'model': f'm{i}', reserve_field: reserve, ('input' if i == 1 else 'messages'): items}
+            with self.subTest(path=path):
+                self.assertGreater(gateway.brain._json_tokens(body), 500_000)
+                self.server.calls.clear()
+                reply = await self.client.post('/v1/' + path, json=body)
+                self.assertEqual(reply.status_code, 200, reply.text[:240])
+                self.assertEqual(len(self.server.calls), 1)
+                forwarded = self.server.calls[0][1]
+                self.assertEqual(forwarded[reserve_field], reserve)
+                self.assertLessEqual(gateway.brain._json_tokens(forwarded) + reserve, 225_000)
+                seq = forwarded.get('input') if i == 1 else forwarded['messages']
+                blob = json.dumps(seq, ensure_ascii=False)
+                for n in range(4):
+                    self.assertEqual(blob.count(f'"id{n}"'), 2)
+                self.assertIn(latest_user, blob)
+
+    async def test_oversized_latest_user_input_still_returns_413_zero_upstream(self):
+        """当前最新用户输入本身超限（>225k）仍必须 413 拒绝且零上游转发。"""
+        huge_user = '超' * 230_000
+        for i, path in enumerate(PATHS):
+            models.update_model({'id': f'm{i}', 'name': f'm{i}', 'context': 960000, 'reportedContext': 960000, 'responsesFirst': False})
+            body = {
+                'model': f'm{i}',
+                ('input' if i == 1 else 'messages'): [
+                    {'role': 'user', 'content': '前面一轮'},
+                    {'role': 'assistant', 'content': '收到'},
+                    {'role': 'user', 'content': huge_user},
+                ],
+            }
+            with self.subTest(path=path):
+                self.server.calls.clear()
+                reply = await self.client.post('/v1/' + path, json=body)
+                self.assertEqual(reply.status_code, 413)
+                self.assertEqual(len(self.server.calls), 0)
+                detail = reply.json().get('detail', '')
+                self.assertTrue('225000 tok' in detail and '超过上限' in detail, detail)
+
 
 if __name__ == '__main__':
     # subTest 失败数可能多于用例数，直接统计成功用例，避免误报或负数。

@@ -1293,15 +1293,65 @@ def _estimate_tokens(text):
     return ascii_n // 3 + wide + other // 2
 
 
+_IMAGE_TOKEN_ESTIMATE = 1200
+_IMAGE_BLOCK_TYPES = ("image", "image_url", "input_image")
+_KEEP_ARG_KEYS = (
+    "path", "file_path", "TargetFile", "AbsolutePath", "file",
+    "command", "cmd", "action", "url", "query", "name", "mode", "Overwrite",
+)
+
+
+def _is_image_part(value):
+    if not isinstance(value, dict):
+        return False
+    typ = value.get("type")
+    if typ in ("image_url", "input_image"):
+        return True
+    if typ == "image":
+        return isinstance(value.get("source"), dict) or any(k in value for k in ("image_url", "url", "data"))
+    return False
+
+
+def _strip_images_for_tokens(value):
+    """Copy-on-write strip of protocol image payloads so base64 isn't counted as text tokens."""
+    if isinstance(value, dict):
+        if _is_image_part(value):
+            return "", 1
+        out = None
+        imgs = 0
+        for k, v in value.items():
+            cv, ci = _strip_images_for_tokens(v)
+            if ci:
+                if out is None:
+                    out = dict(value)
+                out[k] = cv
+                imgs += ci
+        return (out if out is not None else value), imgs
+    if isinstance(value, list):
+        out = None
+        imgs = 0
+        for idx, item in enumerate(value):
+            cv, ci = _strip_images_for_tokens(item)
+            if ci:
+                if out is None:
+                    out = list(value)
+                out[idx] = cv
+                imgs += ci
+        return (out if out is not None else value), imgs
+    return value, 0
+
+
 def _json_tokens(value):
     if value is None:
         return 0
     if isinstance(value, str):
         return _estimate_tokens(value)
+    cleaned, image_count = _strip_images_for_tokens(value)
     try:
-        return _estimate_tokens(json.dumps(value, ensure_ascii=False))
+        tokens = _estimate_tokens(json.dumps(cleaned, ensure_ascii=False))
     except (TypeError, ValueError):
-        return 0
+        tokens = 0
+    return tokens + image_count * _IMAGE_TOKEN_ESTIMATE
 
 
 def _message_tokens(m):
@@ -1314,8 +1364,8 @@ def _message_tokens(m):
     elif isinstance(c, list):
         for part in c:
             if isinstance(part, dict):
-                if part.get("type") in ("image", "image_url"):
-                    n += 1200
+                if part.get("type") in _IMAGE_BLOCK_TYPES:
+                    n += _IMAGE_TOKEN_ESTIMATE
                 else:
                     n += _estimate_tokens(part.get("text") or "")
                     # Anthropic tool_use / Responses function_call 的参数不在 content 文本里。
@@ -1326,15 +1376,19 @@ def _message_tokens(m):
             elif isinstance(part, str):
                 n += _estimate_tokens(part)
 
-    # Top-level Responses items (function_call / function_call_output / input_text / output_text)
+    # Top-level Responses items (function_call / function_call_output / input_text / output_text / input_image / reasoning)
     typ = m.get("type")
-    if typ == "function_call":
+    if typ in _IMAGE_BLOCK_TYPES:
+        n += _IMAGE_TOKEN_ESTIMATE
+    elif typ == "function_call":
         n += _estimate_tokens(str(m.get("name") or ""))
         n += _json_tokens(m.get("arguments"))
     elif typ == "function_call_output":
         n += _json_tokens(m.get("output"))
     elif typ in ("input_text", "output_text"):
         n += _estimate_tokens(str(m.get("text") or ""))
+    elif typ == "reasoning":
+        n += _json_tokens(m.get("summary")) + _json_tokens(m.get("content")) + _estimate_tokens(str(m.get("text") or ""))
 
     # OpenAI 的 assistant.tool_calls 是**单独字段**，arguments 可能是一条很大的 JSON
     # 字符串。旧计量只看 content，于是带大工具参数的消息被算成 0——预算在真实会话里
@@ -1430,7 +1484,7 @@ def _receipt_texts(items):
                 yield result, key
             elif isinstance(value, list):
                 for block in value:
-                    if isinstance(block, dict) and block.get('type') in ('text', 'input_text') and isinstance(block.get('text'), str):
+                    if isinstance(block, dict) and block.get('type') in ('text', 'input_text', 'output_text') and isinstance(block.get('text'), str):
                         yield block, 'text'
 
 
@@ -1441,12 +1495,232 @@ def _excerpt(text):
     return text[:half] + marker + text[-half:]
 
 
+def _is_system_item(m):
+    return isinstance(m, dict) and m.get("role") in ("system", "developer")
+
+
+def _is_pure_tool_result_user(m):
+    if not isinstance(m, dict) or m.get("role") != "user":
+        return False
+    c = m.get("content")
+    if not isinstance(c, list) or not c:
+        return False
+    has_tool_result = False
+    for p in c:
+        if isinstance(p, dict) and p.get("type") in ("tool_result", "function_call_output"):
+            has_tool_result = True
+        elif isinstance(p, dict) and p.get("type") in ("text", "input_text") and not (p.get("text") or "").strip():
+            continue
+        else:
+            return False
+    return has_tool_result
+
+
+def _is_real_user_item(m):
+    if not isinstance(m, dict):
+        return False
+    if m.get("type") == "input_text":
+        return True
+    if m.get("role") == "user":
+        if _is_harness_user_msg(m) or _is_pure_tool_result_user(m):
+            return False
+        return True
+    return False
+
+
+def _last_real_user_index_any(items):
+    if not isinstance(items, list):
+        return None
+    for i in range(len(items) - 1, -1, -1):
+        if _is_real_user_item(items[i]):
+            return i
+    return None
+
+
+def _assistant_text_slots(m):
+    if not isinstance(m, dict):
+        return
+    if m.get("role") == "assistant":
+        content = m.get("content")
+        if isinstance(content, str):
+            yield m, "content"
+        elif isinstance(content, list):
+            for part in content:
+                if isinstance(part, dict) and part.get("type") in ("text", "output_text") and isinstance(part.get("text"), str):
+                    yield part, "text"
+    elif m.get("type") == "output_text" and isinstance(m.get("text"), str):
+        yield m, "text"
+    elif m.get("type") == "reasoning":
+        for key in ("summary", "content"):
+            seq = m.get(key)
+            if isinstance(seq, list):
+                for part in seq:
+                    if isinstance(part, dict) and isinstance(part.get("text"), str):
+                        yield part, "text"
+        if isinstance(m.get("text"), str):
+            yield m, "text"
+
+
+def _tool_arg_slots(m):
+    if not isinstance(m, dict):
+        return
+    if m.get("type") == "function_call" and "arguments" in m:
+        yield m, "arguments"
+    calls = m.get("tool_calls")
+    if isinstance(calls, list):
+        for call in calls:
+            if isinstance(call, dict) and isinstance(call.get("function"), dict) and "arguments" in call["function"]:
+                yield call["function"], "arguments"
+    content = m.get("content")
+    if isinstance(content, list):
+        for part in content:
+            if not isinstance(part, dict):
+                continue
+            if part.get("type") == "tool_use" and "input" in part:
+                yield part, "input"
+            elif part.get("type") == "function_call" and "arguments" in part:
+                yield part, "arguments"
+
+
+def _old_user_text_slots(m):
+    if not isinstance(m, dict):
+        return
+    if m.get("role") == "user":
+        content = m.get("content")
+        if isinstance(content, str):
+            yield m, "content"
+        elif isinstance(content, list):
+            for part in content:
+                if isinstance(part, dict) and part.get("type") in ("text", "input_text") and isinstance(part.get("text"), str):
+                    yield part, "text"
+    elif m.get("type") == "input_text" and isinstance(m.get("text"), str):
+        yield m, "text"
+
+
+def _args_size(val):
+    if isinstance(val, str):
+        return len(val)
+    if isinstance(val, dict):
+        try:
+            return len(json.dumps(val, ensure_ascii=False))
+        except (TypeError, ValueError):
+            return 0
+    return 0
+
+
+def _fold_tool_args_value(val):
+    """Compact oversized tool call arguments while keeping identifying fields and valid JSON shape."""
+    was_dict = isinstance(val, dict)
+    orig_len = _args_size(val)
+    if orig_len <= _CONTEXT_KEEP_CHARS + 256:
+        return None
+    obj = val if was_dict else None
+    if isinstance(val, str):
+        try:
+            parsed = json.loads(val)
+            if isinstance(parsed, dict):
+                obj = parsed
+        except (ValueError, TypeError):
+            obj = None
+    if isinstance(obj, dict):
+        compacted = {}
+        for k, v in obj.items():
+            if isinstance(v, str):
+                if len(v) > 300:
+                    compacted[k] = v[:120] + f"\n[较早工具参数已折叠，原长 {len(v)} 字符；需要时重新读取]\n" + v[-80:]
+                else:
+                    compacted[k] = v
+            elif isinstance(v, (int, float, bool)) or v is None:
+                compacted[k] = v
+            else:
+                try:
+                    s = json.dumps(v, ensure_ascii=False)
+                except (TypeError, ValueError):
+                    s = str(v)
+                if len(s) > 300:
+                    compacted[k] = f"[较早嵌套参数已折叠，原长 {len(s)} 字符]"
+                else:
+                    compacted[k] = v
+        compacted["_ol_folded"] = True
+        serialized = json.dumps(compacted, ensure_ascii=False)
+        if len(serialized) > _CONTEXT_KEEP_CHARS:
+            minimal = {}
+            for k in _KEEP_ARG_KEYS:
+                if k in obj and len(minimal) < 6:
+                    v = obj[k]
+                    if isinstance(v, (str, int, float, bool)) and len(str(v)) <= 200:
+                        minimal[k] = v
+            if not minimal:
+                for k, v in obj.items():
+                    if len(minimal) >= 4:
+                        break
+                    if isinstance(v, (str, int, float, bool)) and len(str(v)) <= 160:
+                        minimal[k] = v
+            minimal["_ol_folded"] = f"[较早工具参数已折叠，原长 {orig_len} 字符；需要时重新读取]"
+            compacted = minimal
+            serialized = json.dumps(compacted, ensure_ascii=False)
+    else:
+        raw = val if isinstance(val, str) else ""
+        compacted = {
+            "_ol_folded": True,
+            "excerpt": raw[:200] + f"...[较早工具参数已折叠，原长 {orig_len} 字符]",
+            "orig_len": orig_len,
+        }
+        serialized = json.dumps(compacted, ensure_ascii=False)
+    if len(serialized) > _CONTEXT_KEEP_CHARS:
+        compacted = {"_ol_folded": True, "orig_len": orig_len}
+        serialized = json.dumps(compacted, ensure_ascii=False)
+    if len(serialized) >= orig_len:
+        return None
+    return compacted if was_dict else serialized
+
+
+def _fold_slot(obj, field, kind):
+    if kind == "tool_args":
+        folded = _fold_tool_args_value(obj.get(field))
+        if folded is None:
+            return False
+        obj[field] = folded
+        return True
+    val = obj.get(field)
+    if not isinstance(val, str) or len(val) <= _CONTEXT_KEEP_CHARS + 256:
+        return False
+    obj[field] = _excerpt(val)
+    return True
+
+
+def _fold_range(items, start_idx, end_idx, last_user_idx, apply_fn):
+    """Fold history slots in priority order: receipts -> assistant text -> tool args -> old user."""
+    if start_idx >= end_idx:
+        return False
+    phases = (
+        ("receipt", _receipt_texts, False),
+        ("assistant", lambda m: _assistant_text_slots(m), True),
+        ("tool_args", lambda m: _tool_arg_slots(m), True),
+        ("old_user", lambda m: _old_user_text_slots(m), True),
+    )
+    for kind, extractor, single in phases:
+        for i in range(start_idx, end_idx):
+            if kind == "old_user" and i == last_user_idx:
+                continue
+            m = items[i]
+            if not isinstance(m, dict) or _is_system_item(m):
+                continue
+            if kind == "old_user" and _is_harness_user_msg(m):
+                continue
+            slots = extractor(m) if single else extractor([m])
+            for obj, field in slots:
+                if apply_fn(m, obj, field, kind):
+                    return True
+    return False
+
+
 def fit_receipts(body, available):
     """仅在最终请求装不下时依次节选旧回执，返回整个请求重新计量的输入量。"""
     total = _json_tokens(body)
     if total <= available or available <= 0:
         return total
-    items = body['input'] if 'input' in body else body.get('messages')
+    items = body.get('input') if isinstance(body.get('input'), list) else body.get('messages')
     for obj, key in _receipt_texts(items):
         text = obj[key]
         if len(text) <= _CONTEXT_KEEP_CHARS + 256:
@@ -1465,6 +1739,47 @@ def fit_receipts(body, available):
     return _json_tokens(body)
 
 
+def fit_context_budget(body, available):
+    """在最终请求含预留输出超限前，安全折叠三协议历史与大参数（绝不截断最新用户输入）。"""
+    total = _json_tokens(body)
+    if total <= available or available <= 0 or not isinstance(body, dict):
+        return total
+    items = body.get("input") if isinstance(body.get("input"), list) else body.get("messages")
+    if not isinstance(items, list) or not items:
+        return total
+    has_sys = isinstance(items[0], dict) and _is_system_item(items[0])
+    start_idx = 1 if has_sys else 0
+    last_user_idx = _last_real_user_index_any(items)
+
+    def _apply(m, obj, field, kind):
+        nonlocal total
+        old_val = obj.get(field)
+        if not _fold_slot(obj, field, kind):
+            return False
+        new_val = obj.get(field)
+        if isinstance(old_val, str) and isinstance(new_val, str):
+            saved = _json_tokens([old_val]) - _json_tokens([new_val])
+        else:
+            saved = _json_tokens(old_val) - _json_tokens(new_val)
+        if saved > 0:
+            total -= saved
+        if total <= available:
+            total = _json_tokens(body)
+        return total <= available
+
+    for keep in (_CONTEXT_KEEP_RECENT, 4, 2):
+        keep_from = max(start_idx, len(items) - keep)
+        if _fold_range(items, start_idx, keep_from, last_user_idx, _apply):
+            return total
+
+    total = fit_receipts(body, available)
+    if total <= available:
+        return total
+
+    _fold_range(items, start_idx, len(items), last_user_idx, _apply)
+    return _json_tokens(body)
+
+
 def enforce_context_budget(body, wire="openai"):
     """转发前的宿主侧兜底：超预算就从最老的消息开始折叠。
 
@@ -1480,78 +1795,77 @@ def enforce_context_budget(body, wire="openai"):
     if not isinstance(body, dict):
         return body
     hard = int(CONTEXT_BUDGET * _CONTEXT_HARD_MULTIPLE)
-    msgs = body.get("messages")
-    start_idx = 0
     if wire == "anthropic":
+        items = body.get("messages")
         fixed = _anthropic_system_tokens(body) + _anthropic_tools_tokens(body.get("tools"))
         start_idx = 0
     elif wire == "responses":
-        fixed = _estimate_tokens(body.get("instructions") or "") + _tools_tokens(body.get("tools"))
-        msgs = None
-    else:
-        has_sys = isinstance(msgs, list) and bool(msgs) and isinstance(msgs[0], dict) and msgs[0].get("role") == "system"
-        start_idx = 1 if has_sys else 0
-        fixed = (_message_tokens(msgs[0]) if has_sys else 0) + _tools_tokens(body.get("tools"))
-    if msgs is None:
-        # 字符串输入不可拆。数组只节选明确标记的原生工具回执。
-        total = fixed + _responses_input_tokens(body)
-        if total <= CONTEXT_BUDGET:
-            return body
-        if total > hard:
-            fit_receipts(body, hard)
-            total = fixed + _responses_input_tokens(body)
+        inp = body.get("input")
+        if not isinstance(inp, list):
+            total = _estimate_tokens(body.get("instructions") or "") + _tools_tokens(body.get("tools"))
+            if isinstance(inp, str):
+                total += _estimate_tokens(inp)
             if total > hard:
                 raise ValueError(f"本次请求约 {total} tok，超过上限 {hard} tok：请缩短输入或减少附件")
-        return body
-    if not isinstance(msgs, list) or not msgs:
+            return body
+        items = inp
+        has_sys = bool(items) and _is_system_item(items[0])
+        start_idx = 1 if has_sys else 0
+        fixed = (_estimate_tokens(body.get("instructions") or "")
+                 + (_message_tokens(items[0]) if has_sys else 0)
+                 + _tools_tokens(body.get("tools")))
+    else:
+        items = body.get("messages")
+        has_sys = isinstance(items, list) and bool(items) and _is_system_item(items[0])
+        start_idx = 1 if has_sys else 0
+        fixed = (_message_tokens(items[0]) if has_sys else 0) + _tools_tokens(body.get("tools"))
+
+    if not isinstance(items, list) or not items:
         return body
     # 不再按「少于 3 条就跳过」。system + 一条 500 万字符的粘贴内容就是最常见的
     # 超预算形状；旧早返回让这类请求完全绕过预算，而同样的内容加一条消息就会被 413。
-    total = fixed + sum(_message_tokens(m) for m in msgs[start_idx:])
+    total = fixed + sum(_message_tokens(m) for m in items[start_idx:])
     if total <= CONTEXT_BUDGET:
         return body
+    last_user_idx = _last_real_user_index_any(items)
+
+    def _apply_for(target):
+        def _apply(m, obj, field, kind):
+            nonlocal total
+            was = _message_tokens(m)
+            if not _fold_slot(obj, field, kind):
+                return False
+            total += _message_tokens(m) - was
+            return total <= target
+        return _apply
+
     if fixed >= CONTEXT_BUDGET:
         print(f"[context-budget] 固定前缀 {fixed} tok 已超预算 {CONTEXT_BUDGET}，跳过折叠（该降前缀本身）", flush=True)
         if total > hard:
             fit_receipts(body, hard)
-            total = fixed + sum(_message_tokens(m) for m in msgs[start_idx:])
+            total = fixed + sum(_message_tokens(m) for m in items[start_idx:])
+            if total > hard and fixed <= hard:
+                _fold_range(items, start_idx, len(items), last_user_idx, _apply_for(hard))
+                total = fixed + sum(_message_tokens(m) for m in items[start_idx:])
         if total > hard:
             raise ValueError(f"本次请求约 {total} tok，其中固定前缀（提示词 + 工具表）{fixed} tok 已超预算 "
                              f"{CONTEXT_BUDGET}：请减少工具或缩短提示词")
         return body
+
     before = total
-    # 逐级让位：先保最近 8 条；仍超就保 4 条、2 条。system 与最后一条（当前输入）始终不动。
-    # 单靠「保 8 条」压不住一次几十万字符的工具结果——那种情况下最近几条本身就是大头。
+    # 逐级让位：先保最近 8 条；仍超就保 4 条、2 条。system 与最后一条真实用户输入始终不动。
     for keep in (_CONTEXT_KEEP_RECENT, 4, 2):
-        keep_from = max(start_idx, len(msgs) - keep)
-        for i in range(start_idx, keep_from):
-            if total <= CONTEXT_BUDGET:
-                break
-            m = msgs[i]
-            if not isinstance(m, dict):
-                continue
-            slots = list(_receipt_texts([m]))
-            if m.get('role') == 'assistant':
-                content = m.get('content')
-                if isinstance(content, str):
-                    slots.append((m, 'content'))
-                elif isinstance(content, list):
-                    slots.extend((part, 'text') for part in content if isinstance(part, dict)
-                                 and part.get('type') == 'text' and isinstance(part.get('text'), str))
-            for part, field in slots:
-                if total <= CONTEXT_BUDGET:
-                    break
-                if len(part[field]) > _CONTEXT_KEEP_CHARS + 256:
-                    was = _message_tokens(m)
-                    part[field] = _excerpt(part[field])
-                    total += _message_tokens(m) - was
-        if total <= CONTEXT_BUDGET:
+        keep_from = max(start_idx, len(items) - keep)
+        if _fold_range(items, start_idx, keep_from, last_user_idx, _apply_for(CONTEXT_BUDGET)):
             break
     if total < before:
-        print(f"[context-budget] {before} -> {total} tok (fixed {fixed}, budget {CONTEXT_BUDGET}, {len(msgs)} msgs)", flush=True)
+        print(f"[context-budget] {before} -> {total} tok (fixed {fixed}, budget {CONTEXT_BUDGET}, {len(items)} msgs)", flush=True)
     if total > hard:
         fit_receipts(body, hard)
-        total = fixed + sum(_message_tokens(m) for m in msgs[start_idx:])
+        total = fixed + sum(_message_tokens(m) for m in items[start_idx:])
+    if total > hard:
+        _fold_range(items, start_idx, len(items), last_user_idx, _apply_for(hard))
+        total = fixed + sum(_message_tokens(m) for m in items[start_idx:])
     if total > hard:
         # 折到极限仍越过上限。以前这里静默返回，于是"有预算"只是日志里的一行，
         # 请求照样带着几十万 token 出去——预算等于没有。
