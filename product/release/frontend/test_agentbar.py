@@ -6,6 +6,7 @@ text assertion would have stayed green on the broken version.
 """
 import os
 import re
+import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -41,6 +42,26 @@ def test_no_visible_agent_status_bar():
     assert "ol-agentbar" not in code, "visible agent bar was reintroduced"
     assert "ol-agentbar-btn" not in code, "visible agent button was reintroduced"
     assert "'AGENT'" not in code and '"AGENT"' not in code, "status text overlay reintroduced"
+
+
+def test_no_native_browser_dialogs():
+    code = strip_comments(open(os.path.join(HERE, "ol_agentbar.js"), encoding="utf-8").read())
+    assert not re.search(r"\bwindow\.(prompt|confirm|alert)\b", code), "native window.prompt/confirm/alert reintroduced"
+    assert not re.search(r"(?<![.\w$])(prompt|confirm|alert)\s*\(", code), "native dialog call reintroduced"
+
+
+def test_inapp_modal_regression_passes():
+    modal_test = os.path.join(HERE, "test_agentbar_modal.mjs")
+    res = subprocess.run(
+        ["node", "--test", "--test-reporter=tap", modal_test],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert res.returncode == 0, f"test_agentbar_modal.mjs failed:\n{res.stdout}\n{res.stderr}"
+    pairs = dict(re.findall(r"^# (tests|pass|fail) (\d+)\s*$", res.stdout, re.M))
+    assert int(pairs.get("tests", 0)) >= 9, f"unexpected test count: {pairs}"
+    assert pairs.get("fail") == "0" and pairs.get("pass") == pairs.get("tests"), f"unexpected TAP summary: {pairs}"
 
 
 if __name__ == "__main__":
