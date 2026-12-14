@@ -1,5 +1,181 @@
 use super::*;
 
+const MAX_CHECKS_PER_SYNC: usize = 256;
+const MAX_CHECKS_PER_RUN: i64 = 512;
+const MAX_EVIDENCE_PER_SYNC: usize = 256;
+const MAX_EVIDENCE_PER_RUN: i64 = 2048;
+const MAX_JSON_BYTES: usize = 8192;
+
+fn sanitize_reason(v: Option<&Value>) -> Option<String> {
+    let s = v?.as_str()?.trim();
+    if s.is_empty() {
+        return None;
+    }
+    if s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') {
+        Some(s.chars().take(64).collect())
+    } else {
+        None
+    }
+}
+
+fn is_sensitive_key(k: &str) -> bool {
+    matches!(
+        k.to_ascii_lowercase().as_str(),
+        "stdout"
+            | "stderr"
+            | "rawoutput"
+            | "raw_output"
+            | "prompt"
+            | "token"
+            | "secret"
+            | "password"
+            | "apikey"
+            | "api_key"
+            | "authorization"
+            | "cookie"
+            | "env"
+    )
+}
+
+fn sanitize_json_value(v: &Value, depth: usize) -> Value {
+    if depth >= 4 {
+        return Value::Null;
+    }
+    match v {
+        Value::String(s) => {
+            if s.chars().count() > 256 {
+                let mut truncated: String = s.chars().take(256).collect();
+                truncated.push_str("...");
+                Value::String(truncated)
+            } else {
+                Value::String(s.clone())
+            }
+        }
+        Value::Array(items) => Value::Array(
+            items
+                .iter()
+                .take(64)
+                .map(|item| sanitize_json_value(item, depth + 1))
+                .collect(),
+        ),
+        Value::Object(map) => {
+            let mut out = serde_json::Map::new();
+            for (k, val) in map.iter().take(64) {
+                if is_sensitive_key(k) {
+                    out.insert(k.clone(), json!("[REDACTED]"));
+                } else {
+                    out.insert(k.clone(), sanitize_json_value(val, depth + 1));
+                }
+            }
+            Value::Object(out)
+        }
+        _ => v.clone(),
+    }
+}
+
+fn bounded_facts_json(v: Option<&Value>) -> String {
+    let Some(val) = v.filter(|x| !x.is_null()) else {
+        return "{}".to_string();
+    };
+    let sanitized = sanitize_json_value(val, 0);
+    let encoded = sanitized.to_string();
+    if encoded.len() > MAX_JSON_BYTES {
+        r#"{"truncated":true}"#.to_string()
+    } else {
+        encoded
+    }
+}
+
+fn bounded_expected_json(v: Option<&Value>) -> Result<String, String> {
+    let Some(val) = v.filter(|x| !x.is_null()) else {
+        return Ok("{}".to_string());
+    };
+    let encoded = val.to_string();
+    if encoded.len() > MAX_JSON_BYTES {
+        return Err("PROTOCOL_MISMATCH".into());
+    }
+    Ok(encoded)
+}
+
+fn opt_non_empty_str(v: Option<&Value>, max_len: usize) -> Result<Option<String>, String> {
+    match v {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(s)) if !s.is_empty() && s.len() <= max_len && !s.contains('\0') => {
+            Ok(Some(s.clone()))
+        }
+        _ => Err("PROTOCOL_MISMATCH".into()),
+    }
+}
+
+fn req_non_empty_str(v: Option<&Value>, max_len: usize) -> Result<String, String> {
+    opt_non_empty_str(v, max_len)?.ok_or_else(|| "PROTOCOL_MISMATCH".into())
+}
+
+fn opt_str_allow_empty(v: Option<&Value>, max_len: usize) -> Result<String, String> {
+    match v {
+        None | Some(Value::Null) => Ok(String::new()),
+        Some(Value::String(s)) if s.len() <= max_len && !s.contains('\0') => Ok(s.clone()),
+        _ => Err("PROTOCOL_MISMATCH".into()),
+    }
+}
+
+/// 冷启动/跨进程恢复时，将已死亡旧进程遗留的在途 `intent` 标记为 `unknown`，
+/// 若运行仍处于 `running` 则同步切入 `reconcile`，禁止同步骤被自动重放。
+async fn promote_orphaned_intents(
+    tx: &mut Tx,
+    session_id: &str,
+    root_key: &str,
+    current_owner: &str,
+    now: i64,
+) -> Result<(), String> {
+    let Some(run_row) = sqlx::query(
+        "SELECT run_id, state, owner, root_key
+         FROM agent_runs
+         WHERE session_id=?
+         ORDER BY generation DESC
+         LIMIT 1",
+    )
+    .bind(session_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(db)?
+    else {
+        return Ok(());
+    };
+    let run_id: String = run_row.try_get("run_id").map_err(db)?;
+    let run_state: String = run_row.try_get("state").map_err(db)?;
+    let run_owner: String = run_row.try_get("owner").map_err(db)?;
+    let run_root_key: String = run_row.try_get("root_key").map_err(db)?;
+    if run_root_key != root_key || run_owner == current_owner {
+        return Ok(());
+    }
+    let has_intent: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM agent_steps WHERE run_id=? AND state='intent'",
+    )
+    .bind(&run_id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(db)?;
+    if has_intent > 0 {
+        sqlx::query("UPDATE agent_steps SET state='unknown' WHERE run_id=? AND state='intent'")
+            .bind(&run_id)
+            .execute(&mut **tx)
+            .await
+            .map_err(db)?;
+        if run_state == "running" {
+            sqlx::query(
+                "UPDATE agent_runs SET state='reconcile', reason='RESULT_UNKNOWN', updated_ms=? WHERE run_id=?",
+            )
+            .bind(now)
+            .bind(&run_id)
+            .execute(&mut **tx)
+            .await
+            .map_err(db)?;
+        }
+    }
+    Ok(())
+}
+
 /// 锁仅覆盖状态检查和日志提交。重复的意图只确认旧记录，前端不能再次执行。
 pub(super) async fn dispatch(pool:&SqlitePool,label:&str,req:Value)->Reply {
     let op=field(&req,"op")?;
@@ -9,12 +185,15 @@ pub(super) async fn dispatch(pool:&SqlitePool,label:&str,req:Value)->Reply {
     let mut tx=pool.begin_with("BEGIN IMMEDIATE").await.map_err(db)?;
     check_schema(&mut tx).await?;
     let key=match session(&mut tx,id,root).await {
-        Err(e) if op=="recover" && e=="SESSION_NOT_SAVED"=>return Ok(json!({"pending":false})),
+        Err(e) if op=="recover" && e=="SESSION_NOT_SAVED"=>return Ok(json!({"pending":false,"pendingSteps":[],"ledger":null})),
         other=>other?,
     };
     let now=now_millis();
     let response=match op {
         "recover"|"abandon"=>{
+            if op=="recover" {
+                promote_orphaned_intents(&mut tx, id, &key, &owner, now).await?;
+            }
             let mut s=snapshot(&mut tx,id,&key).await?;
             // 取消后进程中断，旧持有者再也交不出回执。原窗口冷启动可手动放弃，
             // 同一进程仍必须等在途动作退出，不能凭一次 WebView 重载解除阻塞。
@@ -51,11 +230,13 @@ pub(super) async fn dispatch(pool:&SqlitePool,label:&str,req:Value)->Reply {
             let generation:i64=sqlx::query_scalar("SELECT COALESCE(max(generation),0)+1 FROM agent_runs WHERE session_id=?").bind(id).fetch_one(&mut *tx).await.map_err(db)?;
             // 无未决动作的旧句柄可失效，晚到的下一步由代次检查挡住。
             sqlx::query("UPDATE agent_runs SET state='terminal',outcome='incomplete',reason='SUPERSEDED' WHERE session_id=? AND state='running'").bind(id).execute(&mut *tx).await.map_err(db)?;
-            sqlx::query("INSERT INTO agent_runs(run_id,session_id,root_key,owner,window_key,origin,state,generation,last_seq,updated_ms) VALUES(?,?,?,?,?,?,'running',?,1,?)").bind(&run).bind(id).bind(&key).bind(&owner).bind(hash(label)).bind(origin).bind(generation).bind(now).execute(&mut *tx).await.map_err(db)?;
+            sqlx::query("INSERT INTO agent_runs(run_id,session_id,root_key,owner,window_key,origin,state,generation,goal_rev,last_seq,updated_ms) VALUES(?,?,?,?,?,?,'running',?,1,1,?)").bind(&run).bind(id).bind(&key).bind(&owner).bind(hash(label)).bind(origin).bind(generation).bind(now).execute(&mut *tx).await.map_err(db)?;
             sqlx::query("INSERT INTO agent_events VALUES(?,1,'begin',?,'begin',?,'{}')").bind(&run).bind(hash(origin)).bind(now).execute(&mut *tx).await.map_err(db)?;
-            json!({"runId":run,"generation":generation,"seq":1,"changeRev":0,"pending":false})
+            json!({"runId":run,"generation":generation,"seq":1,"changeRev":0,"goalRev":1,"pending":false})
         },
         "intent"|"receipt"|"finish"|"cancel"=>append(&mut tx,&req,&owner,&key,now).await?,
+        "sync_ledger"=>sync_ledger(&mut tx,&req,&owner,&key,now).await?,
+        "reconcile_step"=>reconcile_step(&mut tx,&req,&owner,&key,label,now).await?,
         _=>return Err("PROTOCOL_MISMATCH".into()),
     };
     tx.commit().await.map_err(db)?;
@@ -140,6 +321,473 @@ async fn append(tx:&mut Tx,req:&Value,owner:&str,key:&str,now:i64)->Reply {
     Ok(json!({"seq":next,"state":state,"changeRev":rev,"pending":matches!(state.as_str(),"cancelling"|"reconcile")}))
 }
 
+/// 同步持久化验收账本投影与检查/证据明细；不推进 `agent_events` 序号，不干扰 `intent`/`receipt` 顺序链。
+async fn sync_ledger(tx: &mut Tx, req: &Value, owner: &str, key: &str, now: i64) -> Reply {
+    let run = field(req, "runId")?;
+    let id = field(req, "sessionId")?;
+    let generation = req["generation"].as_i64().ok_or("STALE_GENERATION")?;
+    let row = sqlx::query(
+        "SELECT last_seq, state, goal_rev
+         FROM agent_runs
+         WHERE run_id=? AND generation=? AND session_id=? AND owner=? AND root_key=?
+           AND generation=(SELECT max(generation) FROM agent_runs WHERE session_id=?)",
+    )
+    .bind(run)
+    .bind(generation)
+    .bind(id)
+    .bind(owner)
+    .bind(key)
+    .bind(id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(db)?
+    .ok_or("STALE_GENERATION")?;
+    let last_seq: i64 = row.try_get("last_seq").map_err(db)?;
+    let state: String = row.try_get("state").map_err(db)?;
+    let run_goal_rev: i64 = row.try_get("goal_rev").map_err(db)?;
+    if !matches!(state.as_str(), "running" | "cancelling" | "reconcile") {
+        return Err("STALE_GENERATION".into());
+    }
+    if !req["expectedSeq"].is_null() && req["expectedSeq"].as_i64() != Some(last_seq) {
+        return Err("STALE_SEQUENCE".into());
+    }
+    let data = req.get("data").and_then(Value::as_object).ok_or("PROTOCOL_MISMATCH")?;
+    let task_id = opt_non_empty_str(data.get("taskId"), 256)?.unwrap_or_else(|| "root".to_string());
+    let req_goal_rev = match data.get("goalRev") {
+        None | Some(Value::Null) => run_goal_rev.max(1),
+        Some(v) => v.as_i64().filter(|&g| g >= 1).ok_or("PROTOCOL_MISMATCH")?,
+    };
+    let existing_task_goal_rev: Option<i64> = sqlx::query_scalar(
+        "SELECT goal_rev FROM agent_tasks WHERE run_id=? AND task_id=?",
+    )
+    .bind(run)
+    .bind(&task_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(db)?;
+    let effective_goal_rev = req_goal_rev
+        .max(run_goal_rev)
+        .max(existing_task_goal_rev.unwrap_or(1));
+    let baseline_rev = match data.get("baselineRev") {
+        None | Some(Value::Null) => 0,
+        Some(v) => v.as_i64().filter(|&r| r >= 0).ok_or("PROTOCOL_MISMATCH")?,
+    };
+    let work_state = match data.get("workState") {
+        None | Some(Value::Null) => "open",
+        Some(v) => v
+            .as_str()
+            .filter(|s| matches!(*s, "open" | "verifying" | "done" | "blocked" | "cancelled" | "reconcile"))
+            .ok_or("PROTOCOL_MISMATCH")?,
+    };
+    let verdict = match data.get("verdict") {
+        None | Some(Value::Null) => "pending",
+        Some(v) => v
+            .as_str()
+            .filter(|s| matches!(*s, "pending" | "pass" | "fail" | "stale" | "unknown" | "unavailable"))
+            .ok_or("PROTOCOL_MISMATCH")?,
+    };
+    let reason = sanitize_reason(data.get("reason"));
+
+    sqlx::query("UPDATE agent_runs SET goal_rev=MAX(goal_rev,?), updated_ms=? WHERE run_id=?")
+        .bind(effective_goal_rev)
+        .bind(now)
+        .bind(run)
+        .execute(&mut **tx)
+        .await
+        .map_err(db)?;
+
+    sqlx::query(
+        "INSERT INTO agent_tasks(run_id,task_id,goal_rev,baseline_rev,work_state,verdict,reason,updated_ms)
+         VALUES(?,?,?,?,?,?,?,?)
+         ON CONFLICT(run_id,task_id) DO UPDATE SET
+           goal_rev=MAX(agent_tasks.goal_rev, excluded.goal_rev),
+           baseline_rev=excluded.baseline_rev,
+           work_state=excluded.work_state,
+           verdict=excluded.verdict,
+           reason=excluded.reason,
+           updated_ms=excluded.updated_ms",
+    )
+    .bind(run)
+    .bind(&task_id)
+    .bind(effective_goal_rev)
+    .bind(baseline_rev)
+    .bind(work_state)
+    .bind(verdict)
+    .bind(&reason)
+    .bind(now)
+    .execute(&mut **tx)
+    .await
+    .map_err(db)?;
+
+    if let Some(checks_val) = data.get("checks").filter(|v| !v.is_null()) {
+        let checks = checks_val.as_array().ok_or("PROTOCOL_MISMATCH")?;
+        if checks.len() > MAX_CHECKS_PER_SYNC {
+            return Err("PROTOCOL_MISMATCH".into());
+        }
+        for item in checks {
+            let obj = item.as_object().ok_or("PROTOCOL_MISMATCH")?;
+            let check_id = req_non_empty_str(obj.get("checkId"), 256)?;
+            let check_goal_rev = match obj.get("goalRev") {
+                None | Some(Value::Null) => effective_goal_rev,
+                Some(v) => v.as_i64().filter(|&g| g >= 1).ok_or("PROTOCOL_MISMATCH")?,
+            };
+            let kind = req_non_empty_str(obj.get("kind"), 128)?;
+            let subject_key = opt_str_allow_empty(obj.get("subjectKey"), 512)?;
+            let required = match obj.get("required") {
+                None | Some(Value::Null) => 1_i64,
+                Some(v) => i64::from(v.as_bool().ok_or("PROTOCOL_MISMATCH")?),
+            };
+            let expected_json = bounded_expected_json(obj.get("expected"))?;
+            // 用 ON CONFLICT DO UPDATE 避免 SQLite INSERT OR REPLACE 触发外键级联误删已有证据。
+            sqlx::query(
+                "INSERT INTO agent_checks(run_id,task_id,goal_rev,check_id,kind,subject_key,required,expected_json,updated_ms)
+                 VALUES(?,?,?,?,?,?,?,?,?)
+                 ON CONFLICT(run_id,task_id,goal_rev,check_id) DO UPDATE SET
+                   kind=excluded.kind,
+                   subject_key=excluded.subject_key,
+                   required=excluded.required,
+                   expected_json=excluded.expected_json,
+                   updated_ms=excluded.updated_ms",
+            )
+            .bind(run)
+            .bind(&task_id)
+            .bind(check_goal_rev)
+            .bind(&check_id)
+            .bind(&kind)
+            .bind(&subject_key)
+            .bind(required)
+            .bind(&expected_json)
+            .bind(now)
+            .execute(&mut **tx)
+            .await
+            .map_err(db)?;
+        }
+        let total_checks: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM agent_checks WHERE run_id=?",
+        )
+        .bind(run)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(db)?;
+        if total_checks > MAX_CHECKS_PER_RUN {
+            return Err("PROTOCOL_MISMATCH".into());
+        }
+    }
+
+    if let Some(evidence_val) = data.get("evidence").filter(|v| !v.is_null()) {
+        let items = evidence_val.as_array().ok_or("PROTOCOL_MISMATCH")?;
+        if items.len() > MAX_EVIDENCE_PER_SYNC {
+            return Err("PROTOCOL_MISMATCH".into());
+        }
+        for item in items {
+            let obj = item.as_object().ok_or("PROTOCOL_MISMATCH")?;
+            let evidence_id = req_non_empty_str(obj.get("evidenceId"), 256)?;
+            let check_id = req_non_empty_str(obj.get("checkId"), 256)?;
+            let ev_goal_rev = match obj.get("goalRev") {
+                None | Some(Value::Null) => effective_goal_rev,
+                Some(v) => v.as_i64().filter(|&g| g >= 1).ok_or("PROTOCOL_MISMATCH")?,
+            };
+            let step_id = opt_non_empty_str(obj.get("stepId"), 256)?;
+            let change_rev = match obj.get("changeRev") {
+                None | Some(Value::Null) => 0,
+                Some(v) => v.as_i64().filter(|&r| r >= 0).ok_or("PROTOCOL_MISMATCH")?,
+            };
+            let snapshot_key = opt_str_allow_empty(obj.get("snapshotKey"), 256)?;
+            let ev_verdict = obj
+                .get("verdict")
+                .and_then(Value::as_str)
+                .filter(|s| matches!(*s, "pass" | "fail" | "stale" | "unknown" | "unavailable"))
+                .ok_or("PROTOCOL_MISMATCH")?;
+            let facts_json = bounded_facts_json(obj.get("facts"));
+            let captured_ms = match obj.get("capturedMs") {
+                None | Some(Value::Null) => now,
+                Some(v) => v.as_i64().filter(|&m| m >= 0).ok_or("PROTOCOL_MISMATCH")?,
+            };
+            let check_exists: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM agent_checks WHERE run_id=? AND task_id=? AND goal_rev=? AND check_id=?",
+            )
+            .bind(run)
+            .bind(&task_id)
+            .bind(ev_goal_rev)
+            .bind(&check_id)
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(db)?;
+            if check_exists != 1 {
+                return Err("PROTOCOL_MISMATCH".into());
+            }
+            sqlx::query(
+                "INSERT OR IGNORE INTO agent_evidence(run_id,evidence_id,task_id,goal_rev,check_id,step_id,change_rev,snapshot_key,verdict,facts_json,captured_ms)
+                 VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+            )
+            .bind(run)
+            .bind(&evidence_id)
+            .bind(&task_id)
+            .bind(ev_goal_rev)
+            .bind(&check_id)
+            .bind(&step_id)
+            .bind(change_rev)
+            .bind(&snapshot_key)
+            .bind(ev_verdict)
+            .bind(&facts_json)
+            .bind(captured_ms)
+            .execute(&mut **tx)
+            .await
+            .map_err(db)?;
+        }
+        let total_evidence: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM agent_evidence WHERE run_id=?",
+        )
+        .bind(run)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(db)?;
+        if total_evidence > MAX_EVIDENCE_PER_RUN {
+            return Err("PROTOCOL_MISMATCH".into());
+        }
+    }
+
+    snapshot(tx, id, key).await
+}
+
+/// A12 显式核查未决/未知写入步骤：绝不自动重放写操作，按真实核查结果收敛步骤与 `change_rev`。
+async fn reconcile_step(
+    tx: &mut Tx,
+    req: &Value,
+    owner: &str,
+    key: &str,
+    label: &str,
+    now: i64,
+) -> Reply {
+    let run = field(req, "runId")?;
+    let id = field(req, "sessionId")?;
+    let generation = req["generation"].as_i64().ok_or("STALE_GENERATION")?;
+    let row = sqlx::query(
+        "SELECT last_seq, state, change_rev, owner, window_key
+         FROM agent_runs
+         WHERE run_id=? AND generation=? AND session_id=? AND root_key=?
+           AND generation=(SELECT max(generation) FROM agent_runs WHERE session_id=?)",
+    )
+    .bind(run)
+    .bind(generation)
+    .bind(id)
+    .bind(key)
+    .bind(id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(db)?
+    .ok_or("STALE_GENERATION")?;
+    let seq: i64 = row.try_get("last_seq").map_err(db)?;
+    let mut state: String = row.try_get("state").map_err(db)?;
+    let mut rev: i64 = row.try_get("change_rev").map_err(db)?;
+    let run_owner: String = row.try_get("owner").map_err(db)?;
+    let window_key: String = row.try_get("window_key").map_err(db)?;
+    if window_key != hash(label) {
+        return Err("STALE_GENERATION".into());
+    }
+
+    let data = &req["data"];
+    let raw_step_id = field(data, "stepId")?;
+    let resolution = field(data, "resolution")?;
+    if !matches!(resolution, "verified_applied" | "not_applied" | "needs_user") {
+        return Err("PROTOCOL_MISMATCH".into());
+    }
+    let mutated = match data.get("mutated") {
+        None | Some(Value::Null) => None,
+        Some(v) => Some(v.as_bool().ok_or("PROTOCOL_MISMATCH")?),
+    };
+    if resolution == "not_applied" && mutated == Some(true) {
+        return Err("PROTOCOL_MISMATCH".into());
+    }
+    let mutated_flag = mutated.unwrap_or(false);
+    let reason = sanitize_reason(data.get("reason"));
+
+    let hashed_step = hash(raw_step_id);
+    let step_row = sqlx::query(
+        "SELECT step_id, state
+         FROM agent_steps
+         WHERE run_id=? AND (step_id=? OR step_id=?)
+         LIMIT 1",
+    )
+    .bind(run)
+    .bind(raw_step_id)
+    .bind(&hashed_step)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(db)?
+    .ok_or("STEP_NOT_FOUND")?;
+    let canonical_step_id: String = step_row.try_get("step_id").map_err(db)?;
+    let step_state: String = step_row.try_get("state").map_err(db)?;
+
+    let event_id = format!("reconcile:{canonical_step_id}:{resolution}");
+    let digest = hash(
+        &json!({
+            "step": canonical_step_id,
+            "resolution": resolution,
+            "mutated": mutated_flag,
+            "reason": reason,
+        })
+        .to_string(),
+    );
+    if let Some(prior) = sqlx::query_scalar::<_, String>(
+        "SELECT digest FROM agent_events WHERE run_id=? AND event_id=?",
+    )
+    .bind(run)
+    .bind(&event_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(db)?
+    {
+        if prior != digest {
+            return Err("EVENT_CONFLICT".into());
+        }
+        let mut s = snapshot(tx, id, key).await?;
+        s["duplicate"] = json!(true);
+        return Ok(s);
+    }
+
+    if !req["expectedSeq"].is_null() && req["expectedSeq"].as_i64() != Some(seq) {
+        return Err("STALE_SEQUENCE".into());
+    }
+    if !matches!(state.as_str(), "reconcile" | "cancelling" | "running") {
+        return Err("STALE_GENERATION".into());
+    }
+    if matches!(step_state.as_str(), "received" | "abandoned") {
+        return Err("EVENT_CONFLICT".into());
+    }
+    if step_state == "intent" && run_owner == owner {
+        return Err("STALE_GENERATION".into());
+    }
+
+    let next = seq + 1;
+    let event_type = if resolution == "not_applied" {
+        "abandon"
+    } else {
+        "receipt"
+    };
+    sqlx::query("INSERT INTO agent_events VALUES(?,?,?,?,?,?,'{}')")
+        .bind(run)
+        .bind(next)
+        .bind(&event_id)
+        .bind(&digest)
+        .bind(event_type)
+        .bind(now)
+        .execute(&mut **tx)
+        .await
+        .map_err(db)?;
+
+    let mut outcome: Option<&'static str> = None;
+    let mut reason_out = reason.clone();
+    match resolution {
+        "verified_applied" => {
+            if mutated_flag {
+                rev += 1;
+            }
+            let affected = sqlx::query(
+                "UPDATE agent_steps SET state='received', end_rev=?, receipt_ref=?
+                 WHERE run_id=? AND step_id=? AND state IN ('unknown','intent')",
+            )
+            .bind(rev)
+            .bind(next)
+            .bind(run)
+            .bind(&canonical_step_id)
+            .execute(&mut **tx)
+            .await
+            .map_err(db)?
+            .rows_affected();
+            if affected != 1 {
+                return Err("STEP_NOT_FOUND".into());
+            }
+        }
+        "not_applied" => {
+            let affected = sqlx::query(
+                "UPDATE agent_steps SET state='abandoned', end_rev=?, receipt_ref=?
+                 WHERE run_id=? AND step_id=? AND state IN ('unknown','intent')",
+            )
+            .bind(rev)
+            .bind(next)
+            .bind(run)
+            .bind(&canonical_step_id)
+            .execute(&mut **tx)
+            .await
+            .map_err(db)?
+            .rows_affected();
+            if affected != 1 {
+                return Err("STEP_NOT_FOUND".into());
+            }
+        }
+        "needs_user" => {
+            let affected = sqlx::query(
+                "UPDATE agent_steps SET state='unknown', receipt_ref=?
+                 WHERE run_id=? AND step_id=? AND state IN ('unknown','intent')",
+            )
+            .bind(next)
+            .bind(run)
+            .bind(&canonical_step_id)
+            .execute(&mut **tx)
+            .await
+            .map_err(db)?
+            .rows_affected();
+            if affected != 1 {
+                return Err("STEP_NOT_FOUND".into());
+            }
+            state = "reconcile".into();
+            reason_out = reason_out.or_else(|| Some("RESULT_UNKNOWN".to_string()));
+        }
+        _ => return Err("PROTOCOL_MISMATCH".into()),
+    }
+
+    if resolution != "needs_user" {
+        let remaining = snapshot_count(tx, run).await?;
+        if remaining == 0 {
+            if state == "cancelling" {
+                state = "cancelled".into();
+                outcome = Some("cancelled");
+                reason_out = Some("CANCELLED".to_string());
+            } else if state == "reconcile" {
+                state = "running".into();
+            }
+        } else if state == "running" && run_owner != owner {
+            state = "reconcile".into();
+            reason_out = reason_out.or_else(|| Some("RESULT_UNKNOWN".to_string()));
+        } else if state == "reconcile" {
+            reason_out = reason_out.or_else(|| Some("RESULT_UNKNOWN".to_string()));
+        }
+    }
+
+    let details = json!({
+        "v": 1,
+        "op": "reconcile_step",
+        "step": canonical_step_id,
+        "resolution": resolution,
+        "mutated": mutated_flag,
+        "changeRev": rev,
+        "reason": reason_out,
+    });
+    sqlx::query("UPDATE agent_events SET details_json=? WHERE run_id=? AND seq=?")
+        .bind(details.to_string())
+        .bind(run)
+        .bind(next)
+        .execute(&mut **tx)
+        .await
+        .map_err(db)?;
+    sqlx::query(
+        "UPDATE agent_runs SET state=?, outcome=?, reason=?, change_rev=?, last_seq=?, updated_ms=? WHERE run_id=?",
+    )
+    .bind(&state)
+    .bind(outcome)
+    .bind(&reason_out)
+    .bind(rev)
+    .bind(next)
+    .bind(now)
+    .bind(run)
+    .execute(&mut **tx)
+    .await
+    .map_err(db)?;
+
+    snapshot(tx, id, key).await
+}
+
 async fn snapshot_count(tx:&mut Tx,run:&str)->Result<i64,String>{
-    sqlx::query_scalar("SELECT COUNT(*) FROM agent_steps WHERE run_id=? AND state!='received'").bind(run).fetch_one(&mut **tx).await.map_err(db)
+    sqlx::query_scalar("SELECT COUNT(*) FROM agent_steps WHERE run_id=? AND state IN ('intent','unknown')").bind(run).fetch_one(&mut **tx).await.map_err(db)
 }
