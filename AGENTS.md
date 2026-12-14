@@ -24,6 +24,7 @@
 ## 三、多 Agent 协同与交接硬规则
 
 - **动手前检查现场**：先看 `git status -s` 与 [`design/status/HANDOFF.md`](design/status/HANDOFF.md)；对工作区中既有未提交的本地保留或并行产物（如 `reverse-engineering/`、`.zcode-site.json`、`website/tutorial/*`），**禁止擅自删除、修改或纳入提交**。
+- **分支交付**按 [07 分支、提交与交付流程](design/development/07_分支提交与交付流程.md) 执行。每份克隆运行一次 `python3 tools/git-hooks/install.py`，所有关联工作树共用门禁。短分支从 `dev` 拉出并合回 `dev`，获准后先单独推送 `dev`。`main` 仅接收另行授权、与目标远端当前 `dev` 整树一致的单笔发布快照。
 - **严禁破坏性操作**：禁止未经确认执行 `git reset --hard`、`git checkout --` 丢弃他人未提交改动；不在未明确授权时删除分支或重写远端历史。
 - **收尾必做交接更新**：完成重要功能、修复或归档后，必须同步更新 [`design/status/current.json`](design/status/current.json)、[`design/status/HANDOFF.md`](design/status/HANDOFF.md) 及最新里程碑日志（若修改了架构边界需新增/更新 `design/decisions/ADR-*.md`），跑通离线与相关单测后再结束回合。
 

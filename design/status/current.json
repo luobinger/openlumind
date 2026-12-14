@@ -217,6 +217,7 @@
     },
     "merge_20261214": {
       "verified_at": "2026-12-14",
+      "verified_merge_pushed_to_origin_dev": "8af97f62e65166242e6935998accb1b07dbedaac",
       "merge": "local dev f358702 (first parent) + main 80504eb (second parent); product/ tree equals main",
       "prepare_dist": "apply exit 0 (16.3s); --check exit 0 (13.3s)",
       "npm_test": {
