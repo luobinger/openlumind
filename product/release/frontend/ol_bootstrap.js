@@ -533,6 +533,32 @@
     } catch (e) {}
     return v;
   }
+  function sanitizeArchiveErrorMessage(err) {
+    try {
+      var msg = err && typeof err === 'object' && typeof err.message === 'string'
+        ? err.message
+        : String(err || 'unknown error');
+      msg = msg
+        .replace(/lc1:[A-Za-z0-9_-]+/g, 'lc1:[REDACTED]')
+        .replace(/(?:Bearer|token)\s+[A-Za-z0-9._-]+/gi, '[REDACTED]')
+        .replace(/\/Users\/[^/\s]+\//g, '~/')
+        .replace(/[A-Za-z]:\\Users\\[^\\\s]+\\/g, '~/')
+        .replace(/\s+/g, ' ')
+        .trim();
+      return msg.slice(0, 240);
+    } catch (e) {
+      return 'archive error';
+    }
+  }
+  function snapshotSummaryCounts(args) {
+    var snap = args && typeof args === 'object' && args.snapshot && typeof args.snapshot === 'object'
+      ? args.snapshot
+      : null;
+    return {
+      sessions: snap && Array.isArray(snap.sessions) ? snap.sessions.length : 0,
+      closed: snap && Array.isArray(snap.closedSessions) ? snap.closedSessions.length : 0
+    };
+  }
   var orig = ti.invoke;
   ti.invoke = function (cmd, args) {
     var c0 = String(cmd || '');
@@ -540,6 +566,28 @@
     if (/title/i.test(c0) && args && typeof args === 'object') args = rebrand(args);
     var p = orig.call(this, cmd, args);
     try {
+      if (c0 === 'conversation_snapshot_save' || c0 === 'conversation_window_snapshot_save') {
+        if (!p || typeof p.then !== 'function') return p;
+        var counts = snapshotSummaryCounts(args);
+        return p.then(
+          function (res) {
+            try { window.__OL_LAST_ARCHIVE_ERROR__ = null; } catch (e) {}
+            return res;
+          },
+          function (err) {
+            var diag = {
+              at: typeof Date !== 'undefined' ? Date.now() : 0,
+              command: c0,
+              sessions: counts.sessions,
+              closedSessions: counts.closed,
+              message: sanitizeArchiveErrorMessage(err)
+            };
+            try { window.__OL_LAST_ARCHIVE_ERROR__ = diag; } catch (e) {}
+            try { console.warn('[archive] ' + c0 + ' failed:', diag); } catch (e) {}
+            return Promise.reject(err);
+          }
+        );
+      }
       if (!/http/i.test(String(c0))) return p;
       if (!p || typeof p.then !== 'function') return p;
       return p.then(function (r) {

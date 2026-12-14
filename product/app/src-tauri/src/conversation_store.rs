@@ -4,7 +4,7 @@ use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, S
 use sqlx::{Row, Sqlite, SqlitePool, Transaction};
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Manager};
 use tokio::sync::Mutex;
 
@@ -12,8 +12,13 @@ use tokio::sync::Mutex;
 // exact transcript records are append-only, per-session events grouped into small
 // segments. This keeps a long chat from rewriting its entire lifetime on every turn.
 static POOL: LazyLock<Mutex<Option<SqlitePool>>> = LazyLock::new(|| Mutex::new(None));
+static SNAPSHOT_SAVE_MUTEX: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
 const SNAPSHOT_SCOPE: &str = "main";
 const HISTORY_REVISIONS: i64 = 3;
+const ARCHIVE_ERRORS_FILE: &str = "archive-errors.jsonl";
+const ARCHIVE_ERRORS_MAX_BYTES: u64 = 512 * 1024;
+const WAL_JOURNAL_SIZE_LIMIT: &str = "16777216";
+const WAL_AUTOCHECKPOINT_PAGES: &str = "1000";
 const MAX_EVENTS_PER_SEGMENT: i64 = 256;
 const MAX_SEGMENT_BYTES: i64 = 4 * 1024 * 1024;
 // These are storage and rendering boundaries, not prompt-routing rules. They keep
@@ -57,7 +62,7 @@ pub struct ConversationSnapshot {
     pub updated_at: i64,
 }
 
-#[derive(Serialize)]
+#[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConversationSnapshotSave {
     pub revision: i64,
@@ -666,6 +671,8 @@ pub(crate) async fn open_pool_in_dir(dir: &std::path::Path) -> Result<SqlitePool
         .journal_mode(SqliteJournalMode::Wal)
         .synchronous(SqliteSynchronous::Full)
         .foreign_keys(true)
+        .pragma("journal_size_limit", WAL_JOURNAL_SIZE_LIMIT)
+        .pragma("wal_autocheckpoint", WAL_AUTOCHECKPOINT_PAGES)
         .busy_timeout(Duration::from_secs(10));
     let pool = SqlitePoolOptions::new()
         .max_connections(1)
@@ -706,6 +713,7 @@ pub(crate) async fn setup_schema(pool: &SqlitePool) -> Result<(), String> {
         "CREATE TABLE IF NOT EXISTS conversation_state_history (scope TEXT NOT NULL, revision INTEGER NOT NULL, payload TEXT NOT NULL, checksum TEXT NOT NULL, byte_len INTEGER NOT NULL, saved_at INTEGER NOT NULL, PRIMARY KEY (scope, revision))",
         "CREATE TABLE IF NOT EXISTS conversation_state_corrupt (scope TEXT NOT NULL, revision INTEGER NOT NULL, payload TEXT NOT NULL, checksum TEXT NOT NULL, quarantined_at INTEGER NOT NULL, PRIMARY KEY (scope, revision, checksum))",
         "CREATE TABLE IF NOT EXISTS conversation_sessions (session_id TEXT PRIMARY KEY, session_json TEXT NOT NULL, is_closed INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL)",
+        "CREATE TABLE IF NOT EXISTS conversation_session_digests (session_id TEXT PRIMARY KEY, is_closed INTEGER NOT NULL DEFAULT 0, metadata_checksum TEXT NOT NULL DEFAULT '', FOREIGN KEY(session_id) REFERENCES conversation_sessions(session_id) ON DELETE CASCADE)",
         "CREATE TABLE IF NOT EXISTS conversation_deleted_sessions (session_id TEXT PRIMARY KEY, deleted_at INTEGER NOT NULL)",
         "CREATE TABLE IF NOT EXISTS conversation_transcript_segments (session_id TEXT NOT NULL, segment_no INTEGER NOT NULL, start_sequence INTEGER NOT NULL, end_sequence INTEGER NOT NULL, event_count INTEGER NOT NULL, byte_len INTEGER NOT NULL, sealed INTEGER NOT NULL DEFAULT 0, checksum TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY (session_id, segment_no), FOREIGN KEY(session_id) REFERENCES conversation_sessions(session_id) ON DELETE CASCADE)",
         "CREATE TABLE IF NOT EXISTS conversation_transcript_events (session_id TEXT NOT NULL, sequence INTEGER NOT NULL, segment_no INTEGER NOT NULL, payload TEXT NOT NULL, checksum TEXT NOT NULL, byte_len INTEGER NOT NULL, large_content INTEGER NOT NULL DEFAULT 0, content_len INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, PRIMARY KEY (session_id, sequence), FOREIGN KEY(session_id) REFERENCES conversation_sessions(session_id) ON DELETE CASCADE)",
@@ -888,16 +896,41 @@ async fn upsert_session_tx(
     }
     let payload = serde_json::to_string(&metadata)
         .map_err(|error| format!("conversation session metadata serialization failed: {error}"))?;
+    let meta_checksum = checksum(&payload);
+    let existing = sqlx::query(
+        "SELECT s.is_closed, CASE WHEN d.is_closed = s.is_closed THEN COALESCE(d.metadata_checksum, '') ELSE '' END AS metadata_checksum FROM conversation_sessions AS s LEFT JOIN conversation_session_digests AS d ON d.session_id = s.session_id WHERE s.session_id = ?",
+    )
+    .bind(&id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(|error| format!("conversation session metadata lookup failed: {error}"))?;
+    let closed_flag = if is_closed { 1_i64 } else { 0_i64 };
+    if let Some(row) = existing {
+        let prev_closed: i64 = row.get("is_closed");
+        let prev_checksum: String = row.get("metadata_checksum");
+        if prev_closed == closed_flag && !prev_checksum.is_empty() && prev_checksum == meta_checksum {
+            return Ok(());
+        }
+    }
     sqlx::query(
         "INSERT INTO conversation_sessions (session_id, session_json, is_closed, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(session_id) DO UPDATE SET session_json = excluded.session_json, is_closed = excluded.is_closed, updated_at = excluded.updated_at",
     )
-    .bind(id)
+    .bind(&id)
     .bind(seal_field(&payload, "sessions")?)
-    .bind(if is_closed { 1_i64 } else { 0_i64 })
+    .bind(closed_flag)
     .bind(now)
     .execute(&mut **tx)
     .await
     .map_err(|error| format!("conversation session metadata write failed: {error}"))?;
+    sqlx::query(
+        "INSERT INTO conversation_session_digests (session_id, is_closed, metadata_checksum) VALUES (?, ?, ?) ON CONFLICT(session_id) DO UPDATE SET is_closed = excluded.is_closed, metadata_checksum = excluded.metadata_checksum",
+    )
+    .bind(id)
+    .bind(closed_flag)
+    .bind(meta_checksum)
+    .execute(&mut **tx)
+    .await
+    .map_err(|error| format!("conversation session digest write failed: {error}"))?;
     Ok(())
 }
 
@@ -1188,59 +1221,376 @@ async fn refresh_segments_after_truncate_tx(
     Ok(())
 }
 
-async fn reconcile_snapshot_array(
-    tx: &mut Transaction<'_, Sqlite>,
-    snapshot: &mut Value,
-    key: &str,
-    is_closed: bool,
-    now: i64,
-) -> Result<(), String> {
-    let mut entries = snapshot
-        .as_object_mut()
-        .and_then(|object| object.remove(key))
-        .unwrap_or_else(|| Value::Array(Vec::new()));
-    if let Some(array) = entries.as_array_mut() {
-        for session in array.iter_mut() {
-            let id = session_id(session)?;
-            let checkpoint = session
-                .get("memory")
-                .and_then(|memory| memory.get("transcriptCheckpoint"))
-                .and_then(Value::as_i64);
-            let externalized = checkpoint.is_some();
-            let messages = transcript(session);
-            upsert_session_tx(tx, session, is_closed, now).await?;
-            if !externalized {
-                replace_transcript_tx(tx, &id, &messages, now).await?;
-            } else {
-                let stored = sqlx::query_scalar::<_, i64>(
-                    "SELECT COUNT(*) FROM conversation_transcript_events WHERE session_id = ?",
-                )
-                .bind(&id)
-                .fetch_one(&mut **tx)
-                .await
-                .map_err(|error| {
-                    format!("conversation transcript checkpoint validation failed: {error}")
-                })?;
-                if stored < checkpoint.unwrap_or(0) {
-                    return Err(format!(
-                        "conversation transcript journal for {id} is behind its checkpoint"
-                    ));
-                }
-            }
-            let memory = memory_mut(session)?;
-            memory.insert("transcript".to_string(), Value::Array(Vec::new()));
-            memory.insert(
-                "transcriptCheckpoint".to_string(),
-                Value::from(checkpoint.unwrap_or_else(|| checked_i64(messages.len()))),
-            );
-            upsert_session_tx(tx, session, is_closed, now).await?;
+fn sanitize_archive_error_code(stage: &str, raw_error: &str) -> String {
+    let lower = raw_error.to_ascii_lowercase();
+    if lower.contains("encryption key unavailable") {
+        "key_unavailable".to_string()
+    } else if lower.contains("corrupt and no healthy backup") {
+        "state_corrupt_no_backup".to_string()
+    } else if lower.contains("local_crypto") {
+        "crypto_error".to_string()
+    } else if lower.contains("behind its checkpoint") {
+        "checkpoint_behind".to_string()
+    } else if lower.contains("database is locked")
+        || lower.contains("sqlite_busy")
+        || lower.contains("busy")
+    {
+        "sqlite_busy".to_string()
+    } else if lower.contains("disk full")
+        || lower.contains("sqlite_full")
+        || lower.contains("no space")
+    {
+        "disk_full".to_string()
+    } else if lower.contains("readonly") || lower.contains("read-only") {
+        "sqlite_readonly".to_string()
+    } else if lower.contains("serialization failed") {
+        "serialize_failed".to_string()
+    } else if lower.contains("transaction start failed") {
+        "tx_begin_failed".to_string()
+    } else if lower.contains("transaction commit failed") {
+        "tx_commit_failed".to_string()
+    } else if lower.contains("storage directory unavailable") || lower.contains("open failed") {
+        "pool_unavailable".to_string()
+    } else {
+        format!("{stage}_failed")
+    }
+}
+
+fn sanitize_archive_scope(scope: &str) -> String {
+    if scope == SNAPSHOT_SCOPE {
+        return SNAPSHOT_SCOPE.to_string();
+    }
+    if let Some(label) = scope.strip_prefix("window:") {
+        let clean: String = label
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | ':'))
+            .take(64)
+            .collect();
+        return if clean.is_empty() {
+            "window".to_string()
+        } else {
+            format!("window:{clean}")
+        };
+    }
+    "other".to_string()
+}
+
+fn snapshot_session_count(snapshot: &Value) -> usize {
+    let open = snapshot
+        .get("sessions")
+        .and_then(Value::as_array)
+        .map_or(0, Vec::len);
+    let closed = snapshot
+        .get("closedSessions")
+        .and_then(Value::as_array)
+        .map_or(0, Vec::len);
+    open + closed
+}
+
+fn record_archive_error(
+    diag_dir: Option<&std::path::Path>,
+    command: &str,
+    scope: &str,
+    stage: &str,
+    raw_error: &str,
+    payload_bytes: usize,
+    session_count: usize,
+    duration_ms: u64,
+) {
+    let error_code = sanitize_archive_error_code(stage, raw_error);
+    let clean_scope = sanitize_archive_scope(scope);
+    tracing::warn!(
+        command,
+        scope = %clean_scope,
+        stage,
+        error_code = %error_code,
+        payload_bytes,
+        session_count,
+        duration_ms,
+        "conversation snapshot save failed"
+    );
+    eprintln!(
+        "[conversation_store] {command} failed scope={clean_scope} stage={stage} code={error_code} payload_bytes={payload_bytes} sessions={session_count} ms={duration_ms}"
+    );
+    let Some(dir) = diag_dir else {
+        return;
+    };
+    if std::fs::create_dir_all(dir).is_err() {
+        return;
+    }
+    let path = dir.join(ARCHIVE_ERRORS_FILE);
+    if let Ok(meta) = std::fs::metadata(&path) {
+        if meta.len() >= ARCHIVE_ERRORS_MAX_BYTES {
+            let rotated = dir.join(format!("{ARCHIVE_ERRORS_FILE}.1"));
+            let _ = std::fs::rename(&path, &rotated);
+            crate::data_permissions::secure_file(&rotated);
         }
     }
-    snapshot
-        .as_object_mut()
-        .ok_or_else(|| "conversation snapshot must be an object".to_string())?
-        .insert(key.to_string(), entries);
-    Ok(())
+    let line = json!({
+        "ts": now_millis(),
+        "command": command,
+        "scope": clean_scope,
+        "stage": stage,
+        "errorCode": error_code,
+        "payloadBytes": payload_bytes,
+        "sessionCount": session_count,
+        "durationMs": duration_ms,
+    });
+    let Ok(serialized) = serde_json::to_string(&line) else {
+        return;
+    };
+    let mut opts = std::fs::OpenOptions::new();
+    opts.create(true).append(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    if let Ok(mut file) = opts.open(&path) {
+        use std::io::Write;
+        let _ = writeln!(file, "{serialized}");
+        crate::data_permissions::secure_file(&path);
+    }
+}
+
+fn truncate_utf8_field(value: &mut Value, max_bytes: usize) {
+    let Some(text) = value.as_str() else {
+        return;
+    };
+    if text.len() <= max_bytes {
+        return;
+    }
+    let end = utf8_boundary_before(text, max_bytes);
+    *value = Value::String(format!("{}…", &text[..end]));
+}
+
+fn trim_array_tail(arr: &mut Vec<Value>, max_len: usize) {
+    if arr.len() > max_len {
+        let drop = arr.len() - max_len;
+        arr.drain(0..drop);
+    }
+}
+
+fn compact_message_for_snapshot(msg: &mut Value, max_text_bytes: usize, strip_ide_meta: bool) {
+    let Some(obj) = msg.as_object_mut() else {
+        return;
+    };
+    if strip_ide_meta {
+        obj.remove("_ideMeta");
+    }
+    if let Some(content) = obj.get_mut("content") {
+        if let Some(s) = content.as_str() {
+            if s.contains("data:image/") && s.len() > 16 * 1024 {
+                *content = Value::String("[image omitted from snapshot]".to_string());
+            } else if s.len() > max_text_bytes {
+                truncate_utf8_field(content, max_text_bytes);
+            }
+        }
+    }
+    if let Some(reasoning) = obj.get_mut("reasoning") {
+        if reasoning.as_str().is_some_and(|s| s.len() > max_text_bytes) {
+            truncate_utf8_field(reasoning, max_text_bytes);
+        }
+    }
+}
+
+fn compact_archive_entries(arr: &mut Vec<Value>, max_entries: usize, max_text_bytes: usize) {
+    trim_array_tail(arr, max_entries);
+    for item in arr.iter_mut() {
+        if let Some(obj) = item.as_object_mut() {
+            if let Some(text) = obj.get_mut("text") {
+                truncate_utf8_field(text, max_text_bytes);
+            }
+        }
+    }
+}
+
+fn compact_file_history(session_obj: &mut serde_json::Map<String, Value>, max_entries: usize, max_files: usize, max_total_bytes: usize) {
+    let Some(Value::Array(entries)) = session_obj.get_mut("fileHistory") else {
+        return;
+    };
+    trim_array_tail(entries, max_entries);
+    for entry in entries.iter_mut() {
+        if let Some(obj) = entry.as_object_mut() {
+            if let Some(Value::Array(files)) = obj.get_mut("files") {
+                if files.len() > max_files {
+                    files.truncate(max_files);
+                }
+            }
+        }
+    }
+    let current_len = serde_json::to_string(entries).map_or(0, |s| s.len());
+    if current_len <= max_total_bytes {
+        return;
+    }
+    for entry in entries.iter_mut() {
+        if let Some(obj) = entry.as_object_mut() {
+            if let Some(Value::Array(files)) = obj.get_mut("files") {
+                for f in files.iter_mut() {
+                    if let Some(fobj) = f.as_object_mut() {
+                        if fobj.get("backup").and_then(Value::as_str).is_some_and(|s| s.len() > 2048) {
+                            fobj.remove("backup");
+                            fobj.insert("big".to_string(), Value::from(1));
+                        }
+                        if fobj.get("last").and_then(Value::as_str).is_some_and(|s| s.len() > 2048) {
+                            fobj.remove("last");
+                        }
+                    }
+                }
+            }
+        }
+    }
+    while entries.len() > 1 && serde_json::to_string(entries).map_or(0, |s| s.len()) > max_total_bytes {
+        entries.remove(0);
+    }
+    if entries.len() == 1 && serde_json::to_string(entries).map_or(0, |s| s.len()) > max_total_bytes {
+        if let Some(obj) = entries[0].as_object_mut() {
+            if let Some(Value::Array(files)) = obj.get_mut("files") {
+                let keep = (max_files / 4).max(8).min(files.len());
+                files.truncate(keep);
+            }
+        }
+    }
+}
+
+fn compact_closed_session(session: &mut Value) {
+    let Some(obj) = session.as_object_mut() else {
+        return;
+    };
+    for key in ["html", "recoveredMsgHtml", "fileHistory", "ctxFloor", "lastRun"] {
+        obj.remove(key);
+    }
+    let Some(Value::Object(memory)) = obj.get_mut("memory") else {
+        return;
+    };
+    for key in ["archive", "summaryHistory", "invokedSkills", "deadThinking"] {
+        memory.remove(key);
+    }
+    let has_checkpoint = memory.get("transcriptCheckpoint").and_then(Value::as_i64).is_some();
+    if has_checkpoint {
+        if let Some(Value::Array(recent)) = memory.get_mut("recent") {
+            trim_array_tail(recent, 2);
+            for msg in recent.iter_mut() {
+                compact_message_for_snapshot(msg, 2048, true);
+            }
+        }
+    }
+    if let Some(Value::Array(summaries)) = memory.get_mut("summaries") {
+        trim_array_tail(summaries, 2);
+        for item in summaries.iter_mut() {
+            if let Some(sobj) = item.as_object_mut() {
+                if let Some(text) = sobj.get_mut("text") {
+                    truncate_utf8_field(text, 4096);
+                }
+            }
+        }
+    }
+    if let Some(Value::Array(arr)) = memory.get_mut("fileEvidence") {
+        trim_array_tail(arr, 8);
+    }
+    if let Some(Value::Array(arr)) = memory.get_mut("userLedger") {
+        trim_array_tail(arr, 8);
+    }
+    if let Some(Value::Array(arr)) = memory.get_mut("corrections") {
+        trim_array_tail(arr, 16);
+    }
+}
+
+fn compact_open_session(session: &mut Value, is_active: bool, total_open: usize) {
+    let Some(obj) = session.as_object_mut() else {
+        return;
+    };
+    obj.remove("html");
+    obj.remove("recoveredMsgHtml");
+    if is_active {
+        compact_file_history(obj, 8, 64, 64 * 1024);
+        if let Some(Value::Object(floor)) = obj.get_mut("ctxFloor") {
+            if let Some(Value::Object(cycle)) = floor.get_mut("cycle") {
+                if let Some(Value::Array(reqs)) = cycle.get_mut("requests") {
+                    trim_array_tail(reqs, 8);
+                }
+            }
+        }
+        if let Some(Value::Object(memory)) = obj.get_mut("memory") {
+            if let Some(Value::Array(recent)) = memory.get_mut("recent") {
+                for msg in recent.iter_mut() {
+                    compact_message_for_snapshot(msg, 48 * 1024, false);
+                }
+            }
+            if let Some(Value::Array(archive)) = memory.get_mut("archive") {
+                compact_archive_entries(archive, 80, 800);
+            }
+            if let Some(Value::Array(hist)) = memory.get_mut("summaryHistory") {
+                trim_array_tail(hist, 2);
+            }
+            if let Some(Value::Array(summaries)) = memory.get_mut("summaries") {
+                trim_array_tail(summaries, 4);
+            }
+            if let Some(Value::Array(skills)) = memory.get_mut("invokedSkills") {
+                trim_array_tail(skills, 12);
+            }
+        }
+        return;
+    }
+
+    // Non-active open tabs: keep small namespaces untouched (<= 4 tabs), and slim dormant tabs
+    // aggressively when many tabs are open so snapshot size stays O(1-2 MB) instead of 15 MB.
+    if total_open <= 4 {
+        compact_file_history(obj, 8, 64, 64 * 1024);
+        return;
+    }
+
+    compact_file_history(obj, 2, 16, 8 * 1024);
+    if let Some(Value::Object(floor)) = obj.get_mut("ctxFloor") {
+        floor.remove("cycle");
+    }
+    if let Some(Value::Object(last_run)) = obj.get_mut("lastRun") {
+        if let Some(res) = last_run.get_mut("result") {
+            truncate_utf8_field(res, 512);
+        }
+    }
+    let Some(Value::Object(memory)) = obj.get_mut("memory") else {
+        return;
+    };
+    let has_checkpoint = memory.get("transcriptCheckpoint").and_then(Value::as_i64).is_some();
+    if has_checkpoint {
+        if let Some(Value::Array(recent)) = memory.get_mut("recent") {
+            trim_array_tail(recent, 20);
+            for msg in recent.iter_mut() {
+                compact_message_for_snapshot(msg, 4096, true);
+            }
+        }
+    }
+    if total_open > 16 {
+        memory.remove("archive");
+    } else if let Some(Value::Array(archive)) = memory.get_mut("archive") {
+        compact_archive_entries(archive, 20, 400);
+    }
+    memory.remove("summaryHistory");
+    memory.remove("invokedSkills");
+    memory.remove("deadThinking");
+    if let Some(Value::Array(summaries)) = memory.get_mut("summaries") {
+        trim_array_tail(summaries, 2);
+    }
+}
+
+fn compact_snapshot_for_storage(snapshot: &mut Value) {
+    let active_idx = snapshot
+        .get("activeIdx")
+        .and_then(Value::as_u64)
+        .and_then(|v| usize::try_from(v).ok())
+        .unwrap_or(0);
+    if let Some(Value::Array(sessions)) = snapshot.get_mut("sessions") {
+        let total_open = sessions.len();
+        for (idx, session) in sessions.iter_mut().enumerate() {
+            compact_open_session(session, idx == active_idx, total_open);
+        }
+    }
+    if let Some(Value::Array(closed)) = snapshot.get_mut("closedSessions") {
+        for session in closed.iter_mut() {
+            compact_closed_session(session);
+        }
+    }
 }
 
 async fn migrate_legacy_transcripts(pool: &SqlitePool, snapshot: &Value) -> Result<(), String> {
@@ -2884,21 +3234,147 @@ async fn hydrate_window_snapshot(pool: &SqlitePool, snapshot: &mut Value) -> Res
     Ok(())
 }
 
-async fn save_snapshot_for_scope(
-    pool: &SqlitePool,
-    scope: &str,
+struct PreparedSessionUpsert {
+    session_id: String,
+    sealed_json: String,
+    is_closed: bool,
+    metadata_checksum: String,
+}
+
+struct InlineTranscriptWrite {
+    session_id: String,
+    messages: Vec<Value>,
+}
+
+struct BehindCheckpointCheck {
+    array_key: &'static str,
+    index: usize,
+    session_id: String,
+    is_closed: bool,
+    checkpoint: i64,
+    offset: i64,
+    messages: Vec<Value>,
+}
+
+struct PreparedSnapshotSave {
+    snapshot: Value,
+    payload_plain: String,
+    digest: String,
+    bytes: usize,
+    sealed_payload: Option<String>,
+    upserts: Vec<PreparedSessionUpsert>,
+    inline_transcripts: Vec<InlineTranscriptWrite>,
+    behind_checks: Vec<BehindCheckpointCheck>,
+    unchanged_fast_path: Option<i64>,
+}
+
+fn seal_session_metadata(session: &Value, is_closed: bool) -> Result<(String, String, String), String> {
+    let id = session_id(session)?;
+    let mut metadata = session.clone();
+    if let Ok(memory) = memory_mut(&mut metadata) {
+        memory.remove("transcript");
+    }
+    let payload = serde_json::to_string(&metadata)
+        .map_err(|error| format!("conversation session metadata serialization failed: {error}"))?;
+    let meta_checksum = checksum(&payload);
+    let sealed = seal_field(&payload, "sessions")?;
+    let _ = is_closed;
+    Ok((id, meta_checksum, sealed))
+}
+
+fn prepare_session_metadata_digest(session: &Value) -> Result<(String, String, String), String> {
+    let id = session_id(session)?;
+    let mut metadata = session.clone();
+    if let Ok(memory) = memory_mut(&mut metadata) {
+        memory.remove("transcript");
+    }
+    let payload = serde_json::to_string(&metadata)
+        .map_err(|error| format!("conversation session metadata serialization failed: {error}"))?;
+    let meta_checksum = checksum(&payload);
+    Ok((id, payload, meta_checksum))
+}
+
+fn prepare_snapshot_cpu(
     mut snapshot: Value,
-) -> Result<ConversationSnapshotSave, String> {
-    load_raw_snapshot_for_scope(pool, scope).await?;
-    let now = now_millis();
-    let mut tx = pool
-        .begin()
-        .await
-        .map_err(|error| format!("conversation transaction start failed: {error}"))?;
-    let deleted = deleted_session_set_tx(&mut tx).await?;
-    scrub_deleted_sessions_from_snapshot(&mut snapshot, &deleted);
-    reconcile_snapshot_array(&mut tx, &mut snapshot, "sessions", false, now).await?;
-    reconcile_snapshot_array(&mut tx, &mut snapshot, "closedSessions", true, now).await?;
+    deleted: &HashSet<String>,
+    existing_sessions: &HashMap<String, (bool, String)>,
+    lengths: &HashMap<String, i64>,
+    current_state: Option<(i64, String)>,
+) -> Result<PreparedSnapshotSave, String> {
+    scrub_deleted_sessions_from_snapshot(&mut snapshot, deleted);
+    compact_snapshot_for_storage(&mut snapshot);
+
+    let mut upserts = Vec::new();
+    let mut inline_transcripts = Vec::new();
+    let mut behind_checks = Vec::new();
+
+    for (key, is_closed) in [("sessions", false), ("closedSessions", true)] {
+        let Some(entries) = snapshot.get_mut(key).and_then(Value::as_array_mut) else {
+            continue;
+        };
+        for (idx, session) in entries.iter_mut().enumerate() {
+            let id = session_id(session)?;
+            let checkpoint = session
+                .get("memory")
+                .and_then(|memory| memory.get("transcriptCheckpoint"))
+                .and_then(Value::as_i64);
+            let offset = session
+                .get("memory")
+                .and_then(|memory| memory.get("transcriptOffset"))
+                .and_then(Value::as_i64)
+                .unwrap_or(0)
+                .max(0);
+            let externalized = checkpoint.is_some();
+            let messages = transcript(session);
+
+            if !externalized {
+                inline_transcripts.push(InlineTranscriptWrite {
+                    session_id: id.clone(),
+                    messages: messages.clone(),
+                });
+            } else {
+                let cp = checkpoint.unwrap_or(0).max(0);
+                let stored = *lengths.get(&id).unwrap_or(&0);
+                if stored < cp {
+                    behind_checks.push(BehindCheckpointCheck {
+                        array_key: key,
+                        index: idx,
+                        session_id: id.clone(),
+                        is_closed,
+                        checkpoint: cp,
+                        offset,
+                        messages: messages.clone(),
+                    });
+                }
+            }
+
+            let final_cp = checkpoint
+                .map(|c| c.max(0))
+                .unwrap_or_else(|| checked_i64(messages.len()));
+            {
+                let memory = memory_mut(session)?;
+                memory.insert("transcript".to_string(), Value::Array(Vec::new()));
+                memory.insert("transcriptCheckpoint".to_string(), Value::from(final_cp));
+            }
+
+            let (_, meta_plain, meta_checksum) = prepare_session_metadata_digest(session)?;
+            let unchanged_meta = existing_sessions
+                .get(&id)
+                .is_some_and(|(prev_closed, prev_sum)| {
+                    *prev_closed == is_closed && !prev_sum.is_empty() && *prev_sum == meta_checksum
+                });
+            if !unchanged_meta {
+                let sealed_json = seal_field(&meta_plain, "sessions")?;
+                upserts.push(PreparedSessionUpsert {
+                    session_id: id,
+                    sealed_json,
+                    is_closed,
+                    metadata_checksum: meta_checksum,
+                });
+            }
+        }
+    }
+
     snapshot
         .as_object_mut()
         .ok_or_else(|| "conversation snapshot must be an object".to_string())?
@@ -2907,60 +3383,506 @@ async fn save_snapshot_for_scope(
         .map_err(|error| format!("conversation snapshot serialization failed: {error}"))?;
     let digest = checksum(&payload_plain);
     let bytes = payload_plain.len();
-    let payload = seal_field(&payload_plain, "state")?;
-    let current = sqlx::query(
-        "SELECT revision, payload, checksum, byte_len FROM conversation_state WHERE scope = ?",
-    )
-    .bind(scope)
-    .fetch_optional(&mut *tx)
-    .await
-    .map_err(|error| format!("conversation snapshot read failed: {error}"))?;
-    if let Some(row) = current.as_ref() {
-        let revision: i64 = row.get("revision");
-        if row.get::<String, _>("checksum") == digest {
-            tx.commit()
-                .await
-                .map_err(|error| format!("conversation transaction commit failed: {error}"))?;
-            return Ok(ConversationSnapshotSave {
-                revision,
-                unchanged: true,
+
+    if let Some((revision, current_checksum)) = current_state.as_ref() {
+        if *current_checksum == digest {
+            if inline_transcripts.is_empty() && behind_checks.is_empty() && upserts.is_empty() {
+                return Ok(PreparedSnapshotSave {
+                    snapshot,
+                    payload_plain,
+                    digest,
+                    bytes,
+                    sealed_payload: None,
+                    upserts,
+                    inline_transcripts,
+                    behind_checks,
+                    unchanged_fast_path: Some(*revision),
+                });
+            }
+            return Ok(PreparedSnapshotSave {
+                snapshot,
+                payload_plain,
+                digest,
                 bytes,
-                deferred: false,
+                sealed_payload: None,
+                upserts,
+                inline_transcripts,
+                behind_checks,
+                unchanged_fast_path: None,
             });
         }
     }
-    let previous = current.map(|row| {
-        (
-            row.get::<i64, _>("revision"),
-            row.get::<String, _>("payload"),
-            row.get::<String, _>("checksum"),
-            row.get::<i64, _>("byte_len"),
-        )
-    });
-    let revision = previous.as_ref().map(|entry| entry.0 + 1).unwrap_or(1);
-    if let Some((old_revision, old_payload, old_checksum, old_bytes)) = previous {
-        sqlx::query("INSERT INTO conversation_state_history (scope, revision, payload, checksum, byte_len, saved_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (scope, revision) DO NOTHING")
-            .bind(scope).bind(old_revision).bind(old_payload).bind(old_checksum).bind(old_bytes).bind(now)
-            .execute(&mut *tx).await
-            .map_err(|error| format!("conversation backup write failed: {error}"))?;
-    }
-    sqlx::query("INSERT INTO conversation_state (scope, revision, payload, checksum, byte_len, updated_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(scope) DO UPDATE SET revision = excluded.revision, payload = excluded.payload, checksum = excluded.checksum, byte_len = excluded.byte_len, updated_at = excluded.updated_at")
-        .bind(scope).bind(revision).bind(&payload).bind(&digest).bind(checked_i64(bytes)).bind(now)
-        .execute(&mut *tx).await
-        .map_err(|error| format!("conversation snapshot write failed: {error}"))?;
-    sqlx::query("DELETE FROM conversation_state_history WHERE scope = ? AND revision NOT IN (SELECT revision FROM conversation_state_history WHERE scope = ? ORDER BY revision DESC LIMIT ?)")
-        .bind(scope).bind(scope).bind(HISTORY_REVISIONS)
-        .execute(&mut *tx).await
-        .map_err(|error| format!("conversation backup cleanup failed: {error}"))?;
-    tx.commit()
-        .await
-        .map_err(|error| format!("conversation transaction commit failed: {error}"))?;
-    Ok(ConversationSnapshotSave {
-        revision,
-        unchanged: false,
+
+    let sealed_payload = seal_field(&payload_plain, "state")?;
+    Ok(PreparedSnapshotSave {
+        snapshot,
+        payload_plain,
+        digest,
         bytes,
-        deferred: false,
+        sealed_payload: Some(sealed_payload),
+        upserts,
+        inline_transcripts,
+        behind_checks,
+        unchanged_fast_path: None,
     })
+}
+
+async fn ensure_snapshot_scope_healthy_for_save(
+    pool: &SqlitePool,
+    scope: &str,
+) -> Result<Option<(i64, String)>, String> {
+    let primary = sqlx::query(
+        "SELECT revision, payload, checksum FROM conversation_state WHERE scope = ?",
+    )
+    .bind(scope)
+    .fetch_optional(pool)
+    .await
+    .map_err(|error| format!("conversation snapshot load failed: {error}"))?;
+
+    let Some(row) = primary else {
+        return Ok(None);
+    };
+    let revision: i64 = row.get("revision");
+    let stored: String = row.get("payload");
+    let expected_checksum: String = row.get("checksum");
+
+    // 仅流式校验解密 + 校验和 + JSON 语法，不构建 15 MB serde_json::Value DOM 树。
+    let healthy = tokio::task::spawn_blocking(move || {
+        let Ok(plain) = open_field_checked(&stored, "state") else {
+            return false;
+        };
+        if checksum(&plain) != expected_checksum {
+            return false;
+        }
+        serde_json::from_str::<serde::de::IgnoredAny>(&plain).is_ok()
+    })
+    .await
+    .map_err(|error| format!("conversation snapshot health check task failed: {error}"))?;
+
+    if healthy {
+        let refreshed_checksum: String = row.get("checksum");
+        return Ok(Some((revision, refreshed_checksum)));
+    }
+
+    // 损坏或密钥缺失时完整走既有 I1 隔离与健康历史恢复路径（必要时拒绝覆盖）。
+    load_raw_snapshot_for_scope(pool, scope).await?;
+    let recovered = sqlx::query(
+        "SELECT revision, checksum FROM conversation_state WHERE scope = ?",
+    )
+    .bind(scope)
+    .fetch_optional(pool)
+    .await
+    .map_err(|error| format!("conversation snapshot load failed: {error}"))?;
+    Ok(recovered.map(|r| (r.get("revision"), r.get("checksum"))))
+}
+
+async fn load_session_metadata_index(
+    pool: &SqlitePool,
+) -> Result<HashMap<String, (bool, String)>, String> {
+    let rows = sqlx::query(
+        "SELECT s.session_id, s.is_closed, CASE WHEN d.is_closed = s.is_closed THEN COALESCE(d.metadata_checksum, '') ELSE '' END AS metadata_checksum FROM conversation_sessions AS s LEFT JOIN conversation_session_digests AS d ON d.session_id = s.session_id",
+    )
+    .fetch_all(pool)
+    .await
+    .map_err(|error| format!("conversation session metadata index load failed: {error}"))?;
+    Ok(rows
+        .into_iter()
+        .map(|row| {
+            let id: String = row.get("session_id");
+            let is_closed = row.get::<i64, _>("is_closed") != 0;
+            let sum: String = row.get("metadata_checksum");
+            (id, (is_closed, sum))
+        })
+        .collect())
+}
+
+async fn save_snapshot_for_scope_with_diag(
+    pool: &SqlitePool,
+    scope: &str,
+    snapshot: Value,
+    diag_dir: Option<&std::path::Path>,
+    command: &str,
+) -> Result<ConversationSnapshotSave, String> {
+    let started = Instant::now();
+    let initial_sessions = snapshot_session_count(&snapshot);
+    let _save_guard = SNAPSHOT_SAVE_MUTEX.lock().await;
+
+    let current_state = match ensure_snapshot_scope_healthy_for_save(pool, scope).await {
+        Ok(state) => state,
+        Err(err) => {
+            record_archive_error(
+                diag_dir,
+                command,
+                scope,
+                "health_check",
+                &err,
+                0,
+                initial_sessions,
+                started.elapsed().as_millis() as u64,
+            );
+            return Err(err);
+        }
+    };
+
+    let deleted: HashSet<String> = match deleted_session_ids(pool).await {
+        Ok(ids) => ids.into_iter().collect(),
+        Err(err) => {
+            record_archive_error(
+                diag_dir,
+                command,
+                scope,
+                "pre_read",
+                &err,
+                0,
+                initial_sessions,
+                started.elapsed().as_millis() as u64,
+            );
+            return Err(err);
+        }
+    };
+    let existing_sessions = match load_session_metadata_index(pool).await {
+        Ok(idx) => idx,
+        Err(err) => {
+            record_archive_error(
+                diag_dir,
+                command,
+                scope,
+                "pre_read",
+                &err,
+                0,
+                initial_sessions,
+                started.elapsed().as_millis() as u64,
+            );
+            return Err(err);
+        }
+    };
+    let lengths = match transcript_lengths(pool).await {
+        Ok(lens) => lens,
+        Err(err) => {
+            record_archive_error(
+                diag_dir,
+                command,
+                scope,
+                "pre_read",
+                &err,
+                0,
+                initial_sessions,
+                started.elapsed().as_millis() as u64,
+            );
+            return Err(err);
+        }
+    };
+
+    let mut prepared = match tokio::task::spawn_blocking(move || {
+        prepare_snapshot_cpu(
+            snapshot,
+            &deleted,
+            &existing_sessions,
+            &lengths,
+            current_state,
+        )
+    })
+    .await
+    {
+        Ok(Ok(prep)) => prep,
+        Ok(Err(err)) => {
+            let stage = if err.contains("local_crypto") {
+                "encrypt"
+            } else {
+                "prepare"
+            };
+            record_archive_error(
+                diag_dir,
+                command,
+                scope,
+                stage,
+                &err,
+                0,
+                initial_sessions,
+                started.elapsed().as_millis() as u64,
+            );
+            return Err(err);
+        }
+        Err(join_err) => {
+            let err = format!("conversation snapshot prepare task failed: {join_err}");
+            record_archive_error(
+                diag_dir,
+                command,
+                scope,
+                "prepare",
+                &err,
+                0,
+                initial_sessions,
+                started.elapsed().as_millis() as u64,
+            );
+            return Err(err);
+        }
+    };
+
+    if let Some(revision) = prepared.unchanged_fast_path {
+        return Ok(ConversationSnapshotSave {
+            revision,
+            unchanged: true,
+            bytes: prepared.bytes,
+            deferred: false,
+        });
+    }
+
+    let prepared_bytes = prepared.bytes;
+    let prepared_sessions = snapshot_session_count(&prepared.snapshot);
+    let res: Result<ConversationSnapshotSave, (&'static str, String)> = async {
+        let now = now_millis();
+        let mut tx = pool
+            .begin()
+            .await
+            .map_err(|error| ("tx_begin", format!("conversation transaction start failed: {error}")))?;
+
+        let deleted_tx = deleted_session_set_tx(&mut tx)
+            .await
+            .map_err(|e| ("reconcile", e))?;
+        let mut snapshot_dirty = scrub_deleted_sessions_from_snapshot(&mut prepared.snapshot, &deleted_tx);
+        if snapshot_dirty {
+            prepared.upserts.retain(|u| !deleted_tx.contains(&u.session_id));
+            prepared
+                .inline_transcripts
+                .retain(|w| !deleted_tx.contains(&w.session_id));
+            prepared
+                .behind_checks
+                .retain(|b| !deleted_tx.contains(&b.session_id));
+        }
+
+        for upsert in &prepared.upserts {
+            let closed_flag = if upsert.is_closed { 1_i64 } else { 0_i64 };
+            sqlx::query(
+                "INSERT INTO conversation_sessions (session_id, session_json, is_closed, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(session_id) DO UPDATE SET session_json = excluded.session_json, is_closed = excluded.is_closed, updated_at = excluded.updated_at",
+            )
+            .bind(&upsert.session_id)
+            .bind(&upsert.sealed_json)
+            .bind(closed_flag)
+            .bind(now)
+            .execute(&mut *tx)
+            .await
+            .map_err(|error| ("write", format!("conversation session metadata write failed: {error}")))?;
+            sqlx::query(
+                "INSERT INTO conversation_session_digests (session_id, is_closed, metadata_checksum) VALUES (?, ?, ?) ON CONFLICT(session_id) DO UPDATE SET is_closed = excluded.is_closed, metadata_checksum = excluded.metadata_checksum",
+            )
+            .bind(&upsert.session_id)
+            .bind(closed_flag)
+            .bind(&upsert.metadata_checksum)
+            .execute(&mut *tx)
+            .await
+            .map_err(|error| ("write", format!("conversation session digest write failed: {error}")))?;
+        }
+
+        for inline in &prepared.inline_transcripts {
+            replace_transcript_tx(&mut tx, &inline.session_id, &inline.messages, now)
+                .await
+                .map_err(|e| ("reconcile", e))?;
+        }
+
+        let mut aligned_upserts: Vec<PreparedSessionUpsert> = Vec::new();
+        for check in &prepared.behind_checks {
+            let mut stored = sqlx::query_scalar::<_, i64>(
+                "SELECT COUNT(*) FROM conversation_transcript_events WHERE session_id = ?",
+            )
+            .bind(&check.session_id)
+            .fetch_one(&mut **tx_mut(&mut tx))
+            .await
+            .map_err(|error| {
+                (
+                    "reconcile",
+                    format!("conversation transcript checkpoint validation failed: {error}"),
+                )
+            })?;
+
+            if stored < check.checkpoint && !check.messages.is_empty() {
+                for (msg_idx, msg) in check.messages.iter().enumerate() {
+                    let seq = check.offset.saturating_add(checked_i64(msg_idx));
+                    if seq >= stored && seq < check.checkpoint {
+                        insert_event_tx(&mut tx, &check.session_id, seq, msg, now)
+                            .await
+                            .map_err(|e| ("reconcile", e))?;
+                    }
+                }
+                stored = sqlx::query_scalar::<_, i64>(
+                    "SELECT COUNT(*) FROM conversation_transcript_events WHERE session_id = ?",
+                )
+                .bind(&check.session_id)
+                .fetch_one(&mut **tx_mut(&mut tx))
+                .await
+                .map_err(|error| {
+                    (
+                        "reconcile",
+                        format!("conversation transcript checkpoint validation failed: {error}"),
+                    )
+                })?;
+            }
+
+            if stored < check.checkpoint {
+                tracing::warn!(
+                    session_id = %check.session_id,
+                    stored,
+                    checkpoint = check.checkpoint,
+                    "transcript journal behind checkpoint; aligning checkpoint to stored count"
+                );
+                if let Some(arr) = prepared
+                    .snapshot
+                    .get_mut(check.array_key)
+                    .and_then(Value::as_array_mut)
+                {
+                    if let Some(session_val) = arr.get_mut(check.index) {
+                        if let Ok(mem) = memory_mut(session_val) {
+                            mem.insert("transcriptCheckpoint".to_string(), Value::from(stored));
+                        }
+                        let (id, meta_checksum, sealed_json) =
+                            seal_session_metadata(session_val, check.is_closed)
+                                .map_err(|e| ("encrypt", e))?;
+                        aligned_upserts.push(PreparedSessionUpsert {
+                            session_id: id,
+                            sealed_json,
+                            is_closed: check.is_closed,
+                            metadata_checksum: meta_checksum,
+                        });
+                        snapshot_dirty = true;
+                    }
+                }
+            }
+        }
+
+        if snapshot_dirty {
+            prepared.payload_plain = serde_json::to_string(&prepared.snapshot).map_err(|error| {
+                (
+                    "serialize",
+                    format!("conversation snapshot serialization failed: {error}"),
+                )
+            })?;
+            prepared.digest = checksum(&prepared.payload_plain);
+            prepared.bytes = prepared.payload_plain.len();
+            prepared.sealed_payload =
+                Some(seal_field(&prepared.payload_plain, "state").map_err(|e| ("encrypt", e))?);
+        }
+
+        for upsert in &aligned_upserts {
+            let closed_flag = if upsert.is_closed { 1_i64 } else { 0_i64 };
+            sqlx::query(
+                "INSERT INTO conversation_sessions (session_id, session_json, is_closed, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(session_id) DO UPDATE SET session_json = excluded.session_json, is_closed = excluded.is_closed, updated_at = excluded.updated_at",
+            )
+            .bind(&upsert.session_id)
+            .bind(&upsert.sealed_json)
+            .bind(closed_flag)
+            .bind(now)
+            .execute(&mut *tx)
+            .await
+            .map_err(|error| ("write", format!("conversation session metadata write failed: {error}")))?;
+            sqlx::query(
+                "INSERT INTO conversation_session_digests (session_id, is_closed, metadata_checksum) VALUES (?, ?, ?) ON CONFLICT(session_id) DO UPDATE SET is_closed = excluded.is_closed, metadata_checksum = excluded.metadata_checksum",
+            )
+            .bind(&upsert.session_id)
+            .bind(closed_flag)
+            .bind(&upsert.metadata_checksum)
+            .execute(&mut *tx)
+            .await
+            .map_err(|error| ("write", format!("conversation session digest write failed: {error}")))?;
+        }
+
+        let current = sqlx::query(
+            "SELECT revision, payload, checksum, byte_len FROM conversation_state WHERE scope = ?",
+        )
+        .bind(scope)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|error| ("write", format!("conversation snapshot read failed: {error}")))?;
+
+        if let Some(row) = current.as_ref() {
+            let revision: i64 = row.get("revision");
+            if row.get::<String, _>("checksum") == prepared.digest {
+                tx.commit().await.map_err(|error| {
+                    (
+                        "tx_commit",
+                        format!("conversation transaction commit failed: {error}"),
+                    )
+                })?;
+                return Ok(ConversationSnapshotSave {
+                    revision,
+                    unchanged: true,
+                    bytes: prepared.bytes,
+                    deferred: false,
+                });
+            }
+        }
+
+        let payload = match prepared.sealed_payload {
+            Some(sealed) => sealed,
+            None => seal_field(&prepared.payload_plain, "state").map_err(|e| ("encrypt", e))?,
+        };
+
+        let previous = current.map(|row| {
+            (
+                row.get::<i64, _>("revision"),
+                row.get::<String, _>("payload"),
+                row.get::<String, _>("checksum"),
+                row.get::<i64, _>("byte_len"),
+            )
+        });
+        let revision = previous.as_ref().map(|entry| entry.0 + 1).unwrap_or(1);
+        if let Some((old_revision, old_payload, old_checksum, old_bytes)) = previous {
+            sqlx::query("INSERT INTO conversation_state_history (scope, revision, payload, checksum, byte_len, saved_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (scope, revision) DO NOTHING")
+                .bind(scope).bind(old_revision).bind(old_payload).bind(old_checksum).bind(old_bytes).bind(now)
+                .execute(&mut *tx).await
+                .map_err(|error| ("write", format!("conversation backup write failed: {error}")))?;
+        }
+        sqlx::query("INSERT INTO conversation_state (scope, revision, payload, checksum, byte_len, updated_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(scope) DO UPDATE SET revision = excluded.revision, payload = excluded.payload, checksum = excluded.checksum, byte_len = excluded.byte_len, updated_at = excluded.updated_at")
+            .bind(scope).bind(revision).bind(&payload).bind(&prepared.digest).bind(checked_i64(prepared.bytes)).bind(now)
+            .execute(&mut *tx).await
+            .map_err(|error| ("write", format!("conversation snapshot write failed: {error}")))?;
+        sqlx::query("DELETE FROM conversation_state_history WHERE scope = ? AND revision NOT IN (SELECT revision FROM conversation_state_history WHERE scope = ? ORDER BY revision DESC LIMIT ?)")
+            .bind(scope).bind(scope).bind(HISTORY_REVISIONS)
+            .execute(&mut *tx).await
+            .map_err(|error| ("write", format!("conversation backup cleanup failed: {error}")))?;
+        tx.commit().await.map_err(|error| {
+            (
+                "tx_commit",
+                format!("conversation transaction commit failed: {error}"),
+            )
+        })?;
+        Ok(ConversationSnapshotSave {
+            revision,
+            unchanged: false,
+            bytes: prepared.bytes,
+            deferred: false,
+        })
+    }
+    .await;
+
+    match res {
+        Ok(save) => Ok(save),
+        Err((stage, err)) => {
+            record_archive_error(
+                diag_dir,
+                command,
+                scope,
+                stage,
+                &err,
+                prepared_bytes,
+                prepared_sessions,
+                started.elapsed().as_millis() as u64,
+            );
+            Err(err)
+        }
+    }
+}
+
+fn tx_mut<'a, 'b>(tx: &'a mut Transaction<'b, Sqlite>) -> &'a mut Transaction<'b, Sqlite> {
+    tx
+}
+
+#[allow(dead_code)]
+async fn save_snapshot_for_scope(
+    pool: &SqlitePool,
+    scope: &str,
+    snapshot: Value,
+) -> Result<ConversationSnapshotSave, String> {
+    save_snapshot_for_scope_with_diag(pool, scope, snapshot, None, "conversation_snapshot_save").await
 }
 
 async fn load_raw_snapshot_for_scope(
@@ -3078,8 +4000,32 @@ pub async fn conversation_snapshot_save(
     snapshot: Value,
     #[allow(unused_variables)] immediate: Option<bool>,
 ) -> Result<ConversationSnapshotSave, String> {
-    let pool = pool(&app).await?;
-    save_snapshot_for_scope(&pool, SNAPSHOT_SCOPE, snapshot).await
+    let started = Instant::now();
+    let diag_dir = app.path().app_data_dir().ok();
+    let pool = match pool(&app).await {
+        Ok(pool) => pool,
+        Err(err) => {
+            record_archive_error(
+                diag_dir.as_deref(),
+                "conversation_snapshot_save",
+                SNAPSHOT_SCOPE,
+                "pool",
+                &err,
+                0,
+                snapshot_session_count(&snapshot),
+                started.elapsed().as_millis() as u64,
+            );
+            return Err(err);
+        }
+    };
+    save_snapshot_for_scope_with_diag(
+        &pool,
+        SNAPSHOT_SCOPE,
+        snapshot,
+        diag_dir.as_deref(),
+        "conversation_snapshot_save",
+    )
+    .await
 }
 
 #[tauri::command]
@@ -3122,9 +4068,48 @@ pub async fn conversation_window_snapshot_save(
     snapshot: Value,
     #[allow(unused_variables)] immediate: Option<bool>,
 ) -> Result<ConversationSnapshotSave, String> {
-    let scope = window_scope(window.label())?;
-    let pool = pool(&app).await?;
-    save_snapshot_for_scope(&pool, &scope, snapshot).await
+    let started = Instant::now();
+    let diag_dir = app.path().app_data_dir().ok();
+    let scope = match window_scope(window.label()) {
+        Ok(scope) => scope,
+        Err(err) => {
+            record_archive_error(
+                diag_dir.as_deref(),
+                "conversation_window_snapshot_save",
+                "window",
+                "scope",
+                &err,
+                0,
+                snapshot_session_count(&snapshot),
+                started.elapsed().as_millis() as u64,
+            );
+            return Err(err);
+        }
+    };
+    let pool = match pool(&app).await {
+        Ok(pool) => pool,
+        Err(err) => {
+            record_archive_error(
+                diag_dir.as_deref(),
+                "conversation_window_snapshot_save",
+                &scope,
+                "pool",
+                &err,
+                0,
+                snapshot_session_count(&snapshot),
+                started.elapsed().as_millis() as u64,
+            );
+            return Err(err);
+        }
+    };
+    save_snapshot_for_scope_with_diag(
+        &pool,
+        &scope,
+        snapshot,
+        diag_dir.as_deref(),
+        "conversation_window_snapshot_save",
+    )
+    .await
 }
 
 #[tauri::command]
@@ -4551,5 +5536,406 @@ mod tests {
                 "missing command: {command}"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn archive_error_log_writes_sanitized_jsonl_with_0600_mode_and_rotation() {
+        crate::local_crypto::ensure_test_key();
+        let dir = std::env::temp_dir().join(format!("openlumind-arch-err-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let pool = open_pool_in_dir(&dir).await.unwrap();
+
+        // Seed corrupt primary state with no backup to trigger real save failure + error log.
+        sqlx::query(
+            "INSERT INTO conversation_state (scope, revision, payload, checksum, byte_len, updated_at) VALUES ('main', 1, 'lc1:corrupt', 'bad', 10, 1)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let snap = json!({
+            "activeIdx": 0,
+            "sessions": [{
+                "id": "secret-session-id",
+                "name": "SECRET_USER_TITLE_SHOULD_NOT_LEAK",
+                "memory": {"transcript": [{"role": "user", "content": "SECRET_CHAT_BODY_DO_NOT_LOG"}]}
+            }],
+            "closedSessions": []
+        });
+        let err = save_snapshot_for_scope_with_diag(
+            &pool,
+            SNAPSHOT_SCOPE,
+            snap,
+            Some(&dir),
+            "conversation_snapshot_save",
+        )
+        .await
+        .unwrap_err();
+        assert!(err.contains("corrupt"), "{err}");
+
+        let log_path = dir.join(ARCHIVE_ERRORS_FILE);
+        let raw = std::fs::read_to_string(&log_path).unwrap();
+        assert!(!raw.contains("SECRET_CHAT_BODY_DO_NOT_LOG"));
+        assert!(!raw.contains("SECRET_USER_TITLE_SHOULD_NOT_LEAK"));
+        assert!(!raw.contains("secret-session-id"));
+        let entry: Value = serde_json::from_str(raw.trim()).unwrap();
+        assert_eq!(entry["command"], "conversation_snapshot_save");
+        assert_eq!(entry["scope"], "main");
+        assert_eq!(entry["stage"], "health_check");
+        assert_eq!(entry["errorCode"], "state_corrupt_no_backup");
+        assert_eq!(entry["sessionCount"], 1);
+        assert!(entry["ts"].as_i64().unwrap() > 0);
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&log_path).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600, "archive-errors.jsonl must be 0600");
+        }
+
+        // Verify size-based rotation when log >= ARCHIVE_ERRORS_MAX_BYTES.
+        std::fs::write(&log_path, vec![b'x'; ARCHIVE_ERRORS_MAX_BYTES as usize]).unwrap();
+        record_archive_error(
+            Some(&dir),
+            "conversation_window_snapshot_save",
+            "window:sub-1",
+            "tx_commit",
+            "database is locked /Users/alice/secret",
+            1234,
+            3,
+            42,
+        );
+        let rotated = dir.join(format!("{ARCHIVE_ERRORS_FILE}.1"));
+        assert!(rotated.exists(), "oversized archive-errors.jsonl must rotate");
+        let rotated_content = std::fs::read_to_string(&log_path).unwrap();
+        let entry2: Value = serde_json::from_str(rotated_content.trim()).unwrap();
+        assert_eq!(entry2["errorCode"], "sqlite_busy");
+        assert_eq!(entry2["scope"], "window:sub-1");
+        assert_eq!(entry2["payloadBytes"], 1234);
+
+        pool.close().await;
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn concurrent_snapshot_saves_and_transcript_appends_never_fail_with_lock_contention() {
+        crate::local_crypto::ensure_test_key();
+        let dir = std::env::temp_dir().join(format!("openlumind-conc-{}", uuid::Uuid::new_v4()));
+        let pool = open_pool_in_dir(&dir).await.unwrap();
+
+        let limit: i64 = sqlx::query_scalar("PRAGMA journal_size_limit")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(limit, 16_777_216);
+        let autockpt: i64 = sqlx::query_scalar("PRAGMA wal_autocheckpoint")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(autockpt, 1000);
+
+        // Seed 20 sessions with initial event 0.
+        let mut sessions = Vec::new();
+        for i in 0..20 {
+            let sid = format!("conc-s-{i}");
+            let sess = json!({
+                "id": sid,
+                "name": format!("Session {i}"),
+                "memory": {
+                    "transcript": [{"role": "user", "content": format!("init-{i}")}]
+                }
+            });
+            sessions.push(sess);
+        }
+        save_snapshot_for_scope(
+            &pool,
+            SNAPSHOT_SCOPE,
+            json!({"activeIdx": 0, "sessions": sessions, "closedSessions": []}),
+        )
+        .await
+        .unwrap();
+
+        // Concurrently append transcript events to session 0 while saving snapshots across 8 tasks.
+        let mut handles = Vec::new();
+        for seq in 1..=8_i64 {
+            let p = pool.clone();
+            handles.push(tokio::spawn(async move {
+                append_transcript_batch(
+                    &p,
+                    &json!({"id": "conc-s-0", "name": "Session 0", "memory": {}}),
+                    &[ConversationTranscriptEventInput {
+                        sequence: seq,
+                        message: json!({"role": "assistant", "content": format!("reply-{seq}")}),
+                    }],
+                )
+                .await
+                .map(|_| ())
+            }));
+        }
+        for round in 0..6_i64 {
+            let p = pool.clone();
+            let d = dir.clone();
+            handles.push(tokio::spawn(async move {
+                let mut arr = Vec::new();
+                for i in 0..20 {
+                    let ckpt = if i == 0 { 1 } else { 1 };
+                    arr.push(json!({
+                        "id": format!("conc-s-{i}"),
+                        "name": if i == 1 { format!("Updated-{round}") } else { format!("Session {i}") },
+                        "memory": {
+                            "transcript": [],
+                            "transcriptCheckpoint": ckpt,
+                            "recent": [{"role": "user", "content": format!("init-{i}")}]
+                        }
+                    }));
+                }
+                save_snapshot_for_scope_with_diag(
+                    &p,
+                    SNAPSHOT_SCOPE,
+                    json!({"activeIdx": 0, "sessions": arr, "closedSessions": []}),
+                    Some(&d),
+                    "conversation_snapshot_save",
+                )
+                .await
+                .map(|_| ())
+            }));
+        }
+
+        for h in handles {
+            h.await.unwrap().expect("concurrent save/append must not hit SQLite busy/lock failure");
+        }
+        assert!(!dir.join(ARCHIVE_ERRORS_FILE).exists());
+        let events = session_transcript(&pool, "conc-s-0").await.unwrap();
+        assert_eq!(events.len(), 9, "all 8 concurrent appends + initial event must survive");
+        pool.close().await;
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn checkpoint_behind_journal_race_aligns_or_backfills_without_losing_events() {
+        let pool = test_pool().await;
+        let sess_meta = json!({"id": "race-1", "name": "Race 1", "memory": {}});
+        append_transcript_batch(
+            &pool,
+            &sess_meta,
+            &[
+                ConversationTranscriptEventInput { sequence: 0, message: json!({"role": "user", "content": "m0"}) },
+                ConversationTranscriptEventInput { sequence: 1, message: json!({"role": "assistant", "content": "m1"}) },
+                ConversationTranscriptEventInput { sequence: 2, message: json!({"role": "user", "content": "m2"}) },
+            ],
+        )
+        .await
+        .unwrap();
+
+        // Case A: externalized snapshot arrives with checkpoint=5 while SQLite only has 3 events (race/lag).
+        let lagged_snap = json!({
+            "activeIdx": 0,
+            "sessions": [{
+                "id": "race-1",
+                "name": "Race 1",
+                "memory": {
+                    "transcript": [],
+                    "transcriptCheckpoint": 5,
+                    "recent": [{"role": "user", "content": "m2"}, {"role": "assistant", "content": "m3-pending"}]
+                }
+            }],
+            "closedSessions": []
+        });
+        let saved = save_snapshot_for_scope(&pool, SNAPSHOT_SCOPE, lagged_snap)
+            .await
+            .expect("checkpoint lag race must align instead of failing entire snapshot");
+        assert_eq!(saved.revision, 1);
+
+        // Stored checkpoint in snapshot was safely aligned to 3.
+        let raw_loaded = load_raw_snapshot_for_scope(&pool, SNAPSHOT_SCOPE).await.unwrap().unwrap();
+        assert_eq!(raw_loaded.1["sessions"][0]["memory"]["transcriptCheckpoint"], 3);
+
+        // Delayed transcript appends arrive right after -> all 5 events present & hydrated checkpoint == 5.
+        append_transcript_batch(
+            &pool,
+            &sess_meta,
+            &[
+                ConversationTranscriptEventInput { sequence: 3, message: json!({"role": "assistant", "content": "m3"}) },
+                ConversationTranscriptEventInput { sequence: 4, message: json!({"role": "user", "content": "m4"}) },
+            ],
+        )
+        .await
+        .unwrap();
+        let mut hydrated = raw_loaded.1;
+        hydrate_snapshot(&pool, &mut hydrated).await.unwrap();
+        assert_eq!(hydrated["sessions"][0]["memory"]["transcriptCheckpoint"], 5);
+        assert_eq!(session_transcript(&pool, "race-1").await.unwrap().len(), 5);
+
+        // Case B: snapshot carries inline un-flushed tail alongside checkpoint -> Rust backfills events.
+        let backfill_snap = json!({
+            "activeIdx": 0,
+            "sessions": [{
+                "id": "race-1",
+                "name": "Race 1",
+                "memory": {
+                    "transcriptOffset": 5,
+                    "transcript": [
+                        {"role": "assistant", "content": "m5"},
+                        {"role": "user", "content": "m6"}
+                    ],
+                    "transcriptCheckpoint": 7,
+                    "recent": [{"role": "user", "content": "m6"}]
+                }
+            }],
+            "closedSessions": []
+        });
+        save_snapshot_for_scope(&pool, SNAPSHOT_SCOPE, backfill_snap).await.unwrap();
+        let all_events = session_transcript(&pool, "race-1").await.unwrap();
+        assert_eq!(all_events.len(), 7);
+        assert_eq!(all_events[5]["content"], "m5");
+        assert_eq!(all_events[6]["content"], "m6");
+    }
+
+    #[tokio::test]
+    async fn unchanged_sessions_skip_reencryption_and_giant_snapshot_slims_safely() {
+        let pool = test_pool().await;
+        let big_msg = json!({
+            "role": "assistant",
+            "content": "C".repeat(20_000),
+            "reasoning": "R".repeat(6_000),
+            "_ideMeta": {"trace": "T".repeat(1_000)}
+        });
+        let big_fh = (0..12)
+            .map(|i| json!({
+                "seq": i,
+                "at": 1000 + i,
+                "files": (0..60).map(|j| json!({"path": format!("/tmp/f-{j}.txt"), "existed": true, "backup": "B".repeat(3000)})).collect::<Vec<_>>()
+            }))
+            .collect::<Vec<_>>();
+        let make_bloated = |id: &str, name: &str| {
+            json!({
+                "id": id,
+                "name": name,
+                "fileHistory": big_fh,
+                "ctxFloor": {"total": 1000, "cycle": {"requests": (0..20).map(|k| json!({"id": k, "tokens": 10})).collect::<Vec<_>>()}},
+                "lastRun": {"outcome": "ok", "result": "Z".repeat(2500)},
+                "html": "<div>stale-html</div>",
+                "memory": {
+                    "totalTurns": 40,
+                    "transcriptCheckpoint": 0,
+                    "transcript": [],
+                    "recent": vec![big_msg.clone(); 30],
+                    "archive": (0..200).map(|t| json!({"turn": t, "role": "user", "text": "A".repeat(900)})).collect::<Vec<_>>(),
+                    "summaryHistory": [{"text": "S".repeat(4000)}, {"text": "S2".repeat(4000)}, {"text": "S3".repeat(4000)}],
+                    "summaries": [{"range": "0-10", "text": "sum"}],
+                    "invokedSkills": [{"name": "sk1"}]
+                }
+            })
+        };
+
+        let open: Vec<Value> = (0..24)
+            .map(|i| make_bloated(&format!("s-{i}"), &format!("Name-{i}")))
+            .collect();
+        let closed: Vec<Value> = (0..8)
+            .map(|i| make_bloated(&format!("c-{i}"), &format!("Closed-{i}")))
+            .collect();
+        let raw_snap = json!({"activeIdx": 0, "sessions": open, "closedSessions": closed});
+        let raw_bytes = serde_json::to_string(&raw_snap).unwrap().len();
+
+        let save1 = save_snapshot_for_scope(&pool, SNAPSHOT_SCOPE, raw_snap.clone())
+            .await
+            .unwrap();
+        assert!(!save1.unchanged);
+        assert!(save1.bytes * 5 < raw_bytes, "expected >5x slimming: raw={raw_bytes}, saved={}", save1.bytes);
+
+        let loaded = load_raw_snapshot_for_scope(&pool, SNAPSHOT_SCOPE).await.unwrap().unwrap().1;
+        assert!(loaded["closedSessions"][0].get("fileHistory").is_none());
+        assert!(loaded["closedSessions"][0].get("ctxFloor").is_none());
+        assert!(loaded["closedSessions"][0]["memory"].get("archive").is_none());
+        assert_eq!(loaded["closedSessions"][0]["memory"]["recent"].as_array().unwrap().len(), 2);
+        assert!(loaded["sessions"][5]["memory"].get("archive").is_none());
+        assert!(loaded["sessions"][5]["ctxFloor"].get("cycle").is_none());
+
+        // Capture encrypted ciphertext for all sessions before modifying only s-0.
+        let before_cipher: HashMap<String, String> = sqlx::query("SELECT session_id, session_json FROM conversation_sessions")
+            .fetch_all(&pool)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|r| (r.get("session_id"), r.get("session_json")))
+            .collect();
+
+        let mut modified_snap = raw_snap.clone();
+        modified_snap["sessions"][0]["name"] = json!("Name-0-Updated");
+        let save2 = save_snapshot_for_scope(&pool, SNAPSHOT_SCOPE, modified_snap.clone())
+            .await
+            .unwrap();
+        assert_eq!(save2.revision, 2);
+
+        let after_cipher: HashMap<String, String> = sqlx::query("SELECT session_id, session_json FROM conversation_sessions")
+            .fetch_all(&pool)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|r| (r.get("session_id"), r.get("session_json")))
+            .collect();
+
+        assert_ne!(before_cipher["s-0"], after_cipher["s-0"], "changed session must be updated");
+        for (sid, prev) in &before_cipher {
+            if sid != "s-0" {
+                assert_eq!(prev, &after_cipher[sid], "unchanged session {sid} must skip re-encryption/write");
+            }
+        }
+
+        // Identical save hits fast unchanged path without bumping revision.
+        let save3 = save_snapshot_for_scope(&pool, SNAPSHOT_SCOPE, modified_snap)
+            .await
+            .unwrap();
+        assert!(save3.unchanged);
+        assert_eq!(save3.revision, 2);
+    }
+
+    #[tokio::test]
+    async fn corrupt_or_missing_key_snapshot_still_refuses_overwrite_i1() {
+        let dir = std::env::temp_dir().join(format!("openlumind-i1-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let pool = open_pool_in_dir(&dir).await.unwrap();
+        crate::local_crypto::ensure_test_key();
+
+        save_snapshot_for_scope(
+            &pool,
+            SNAPSHOT_SCOPE,
+            json!({"activeIdx": 0, "sessions": [{"id": "s1", "memory": {}}], "closedSessions": []}),
+        )
+        .await
+        .unwrap();
+
+        // Corrupt primary without backup -> must refuse overwrite (I1) and record archive-errors.jsonl.
+        sqlx::query("DELETE FROM conversation_state_history WHERE scope = 'main'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE conversation_state SET checksum = 'tampered' WHERE scope = 'main'")
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let err = save_snapshot_for_scope_with_diag(
+            &pool,
+            SNAPSHOT_SCOPE,
+            json!({"activeIdx": 0, "sessions": [], "closedSessions": []}),
+            Some(&dir),
+            "conversation_snapshot_save",
+        )
+        .await
+        .unwrap_err();
+        assert!(err.contains("corrupt and no healthy backup"), "{err}");
+
+        let quarantined_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM conversation_state_corrupt WHERE scope = 'main'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(quarantined_count, 1);
+
+        let err_log = std::fs::read_to_string(dir.join(ARCHIVE_ERRORS_FILE)).unwrap();
+        assert!(err_log.contains("state_corrupt_no_backup"));
+
+        pool.close().await;
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

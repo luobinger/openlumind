@@ -17340,7 +17340,10 @@ function _queueTranscriptMutation(session, mutation) {
 
 async function _flushTranscriptJournal() {
   if (!inTauri) return;
-  const pending = (Array.isArray(_chatSessions) ? _chatSessions : [])
+  const pending = [
+    ...(Array.isArray(_chatSessions) ? _chatSessions : []),
+    ...(Array.isArray(_closedChatSessions) ? _closedChatSessions : []),
+  ]
     .map((session) => session?._transcriptJournalPromise)
     .filter(Boolean);
   if (pending.length) await Promise.all(pending);
@@ -19391,7 +19394,7 @@ async function _persistChatHistoryOnce(freshSnapshots, lightweightOnly = false) 
   // 是 checkpoint。改成每个会话一份独立预算，关闭的会话另起一份，别蹭开着的剩下的。
   const CHECKPOINT_TEXT_TOTAL = 1_200_000;
   const perSessionText = () => ({
-    remaining: Math.max(120_000, Math.floor(CHECKPOINT_TEXT_TOTAL / Math.max(1, sessionsSnapshot.length))),
+    remaining: Math.max(24_000, Math.floor(CHECKPOINT_TEXT_TOTAL / Math.max(1, sessionsSnapshot.length))),
     perValue: 48_000,
   });
   const checkpointOptionsFor = (textBudget) => ({
@@ -19418,7 +19421,10 @@ async function _persistChatHistoryOnce(freshSnapshots, lightweightOnly = false) 
     _persistChatHistoryOnce._closedCache = {
       key: closedKey,
       data: closedList.map((session) => _chatSessionDataForStorage(
-        session, checkpointMediaBudget, false, checkpointOptionsFor(perSessionText()))),
+        session, checkpointMediaBudget, false, {
+          transcriptLimit: 0, externalizeTranscript: true, recentLimit: 2,
+          textBudget: { remaining: 4_000, perValue: 1_500 },
+        })),
     };
   }
   const closedData = _persistChatHistoryOnce._closedCache.data;
@@ -19435,10 +19441,21 @@ async function _persistChatHistoryOnce(freshSnapshots, lightweightOnly = false) 
     return;
   }
   try {
+    await _flushTranscriptJournal();
     await backend.conversationSnapshotSave(canonical);
+    if (typeof window !== "undefined") window.__OL_LAST_ARCHIVE_ERROR__ = null;
     for (const session of _chatSessions) if (session) session._transcriptNeedsCheckpoint = false;
     return;
   } catch (error) {
+    if (typeof window !== "undefined") {
+      window.__OL_LAST_ARCHIVE_ERROR__ = {
+        at: Date.now(),
+        command: "conversation_snapshot_save",
+        sessions: Array.isArray(canonical.sessions) ? canonical.sessions.length : 0,
+        closedSessions: Array.isArray(canonical.closedSessions) ? canonical.closedSessions.length : 0,
+        message: String(error?.message || error || "unknown").slice(0, 240),
+      };
+    }
     console.warn("[chat] SQLite checkpoint failed; writing compatibility store:", error);
   }
 

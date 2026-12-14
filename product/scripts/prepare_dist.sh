@@ -130,6 +130,8 @@ if [ "$MODE" = "apply" ]; then
   # 只拦 Rust 的 CloseRequested 拦不住它，所以这条必须跟着前端快照一起打。
   say "close to background"
   OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_close_to_background.py"
+  say "snapshot reliability (checkpoint race + bloat slimming)"
+  OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_snapshot_reliability.py"
   say "4/6 bootstrap + agentbar + runtime modules"
   cp "$PATCHES/ol_model_store.js" "$DIST/assets/ol_model_store.js"
   cp "$PATCHES/ol_local_link_opener.js" "$DIST/assets/ol_local_link_opener.js"
@@ -233,6 +235,8 @@ OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/test_replay_contract.py"
 # 会被前端自己的 destroy 绕过。
 OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_close_to_background.py" --check
 OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/test_close_to_background.py"
+OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_snapshot_reliability.py" --check
+OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/test_snapshot_reliability.py"
 "$PY" - "$DIST/index.html" <<'PY'
 from pathlib import Path
 import sys
