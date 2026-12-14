@@ -554,6 +554,7 @@ function createSqliteLikeJournal(dbPath) {
           outcome: latest.outcome,
           reason: latest.reason,
           stepId: pendingStep ? pendingStep.stepId : null,
+          pendingSteps: pendingStep ? [{ stepId: pendingStep.stepId, effect: pendingStep.effect, state: pendingStep.state }] : [],
           ledger: latest.ledger ? structuredClone(latest.ledger) : null
         };
       }
@@ -1177,4 +1178,167 @@ test('盲区3与盲区4：纯非执行文档/图片写入豁免默认测试，�
     assert.equal(final.action, 'finish');
     assert.equal(final.content, '[CHECK_MISSING] 缺少本次改动对应的验证。 已达到本次自动补救上限。');
   }, undefined, '修改 sum.mjs');
+});
+
+// A14/A15 双路径：旧循环（外部 execute + host.tool）与独立 roundDriver 必须对
+// 同一条插话、同一次取消、同一份待核查运行给出相同裁决。此前独立路径有两个缝隙：
+// 工具执行前的 syncQueuedSteers 与轮次取走各加一次 goalRev；应用内核查在 open()
+// 在途时清掉 opening，drive() 会再开一份运行日记。
+test('A14 双路径一致性：插话 goalRev 去重、取消防迟到覆写、核查收敛恢复写入', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'ol-a14-parity-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const stop = text => [{ kind: 'token', delta: text || '完成' }, { kind: 'finishReason', reason: 'stop' }, { kind: 'done' }];
+  const baseDeps = (owner, extra = {}) => ({
+    request: async () => ({ ok: true }), setting: () => undefined, memoryEnabled: () => false,
+    refreshSettings: async () => {}, invoke: owner ? owner : async () => ({}), toolName: c => c.type,
+    succeeded: (_, r) => r.ok === true, notify: () => {}, ...extra
+  });
+
+  for (const independent of [false, true]) {
+    const label = independent ? 'roundDriver' : 'legacy';
+
+    // 1) 插话 goalRev：工具执行前的同步与轮次取走按同一条目去重。
+    {
+      const session = { id: `steer-${label}`, project: '/project', memory: [] };
+      let queued = false, round = 0;
+      const host = createContextHost(baseDeps(async () => ({}), {
+        roundDriver: independent ? () => ({
+          maxRounds: 6, authorize: () => true,
+          perform: async () => {
+            if (!queued) {
+              queued = true;
+              session._steerQueue = [{ text: '再运行 `npm test`', semanticText: '再运行 `npm test`' }];
+            }
+            return { ok: true, mutated: true };
+          },
+          model: async () => (++round === 1
+            ? [
+                { kind: 'toolCall', index: 0, id: 'a', name: 'edit', arguments: JSON.stringify({ path: 'a.js' }) },
+                { kind: 'toolCall', index: 1, id: 'b', name: 'edit', arguments: JSON.stringify({ path: 'b.js' }) },
+                { kind: 'finishReason', reason: 'tool_calls' }, { kind: 'done' }
+              ]
+            : stop('完成'))
+        }) : undefined
+      }));
+      const options = { session, root: '/project', config: {}, typed: '修改 a.js 与 b.js', mode: 'agent' };
+      if (independent) {
+        await host.run(options, () => assert.fail('legacy selected'));
+      } else {
+        await host.run(options, async () => {
+          const run = { session, mode: 'agent' };
+          host.bind(run);
+          session._steerQueue = [{ text: '再运行 `npm test`', semanticText: '再运行 `npm test`' }];
+          await host.tool({}, { type: 'edit', path: 'a.js' }, '/project', run, async () => ({ ok: true, mutated: true }));
+          host.steer(run, session._steerQueue.splice(0));
+        });
+      }
+      assert.equal(host.ledgerSnapshot(session).goalRev, 1, `${label} 插话 goalRev 只能累计一次`);
+    }
+
+    // 2) 取消后到达的回执：终态仍是 cancelled，不因迟到成功而复写为完成。
+    {
+      const session = { id: `cancel-${label}`, project: '/project', memory: [] };
+      const entered = Promise.withResolvers();
+      const release = Promise.withResolvers();
+      let round = 0;
+      const host = createContextHost(baseDeps(async () => ({}), {
+        roundDriver: independent ? () => ({
+          maxRounds: 2, authorize: () => true,
+          perform: async () => { entered.resolve(); return release.promise; },
+          model: async () => (++round === 1
+            ? [
+                { kind: 'toolCall', index: 0, id: 'w', name: 'write', arguments: JSON.stringify({ path: 'a.js' }) },
+                { kind: 'finishReason', reason: 'tool_calls' }, { kind: 'done' }
+              ]
+            : stop('完成'))
+        }) : undefined
+      }));
+      const options = { session, root: '/project', config: {}, typed: '修改 a.js', mode: 'agent' };
+      let legacyResult;
+      const turn = independent
+        ? host.run(options, () => assert.fail('legacy selected'))
+        : host.run(options, async () => {
+            const run = { session, mode: 'agent' };
+            host.bind(run);
+            legacyResult = await host.tool({}, { type: 'write', path: 'a.js' }, '/project', run, async () => {
+              entered.resolve();
+              return release.promise;
+            });
+            return host.beforeStop(run);
+          });
+      await entered.promise;
+      host.cancel(session);
+      release.resolve({ ok: true, mutated: true, changedFiles: 1 });
+      const decision = await turn;
+      assert.equal(decision.action, 'cancel', `${label} 取消终态`);
+      assert.equal(decision.outcome, 'cancelled', `${label} 取消终态`);
+      if (!independent) assert.equal(legacyResult?.cancelled, true, '旧循环返回取消结果');
+    }
+
+    // 3) 核查收敛：not_applied 不递增修订；收敛前新运行保持阻塞，收敛后恢复写入，旧步骤不重放。
+    {
+      const db = createSqliteLikeJournal(join(dir, `recon-${label}.json`));
+      let writes = 0;
+      const deps = owner => baseDeps(db(owner), { recordRuns: true });
+      const s1 = { id: `recon-${label}`, project: '/project', memory: [] };
+      let h1Round = 0;
+      const h1Driver = independent ? () => ({
+        maxRounds: 2, authorize: () => true,
+        perform: async () => { writes++; return { ok: true, completed: false }; },
+        model: async () => (++h1Round === 1 ? [
+          { kind: 'toolCall', index: 0, id: 'w1', name: 'write', arguments: JSON.stringify({ path: 'a.js' }) },
+          { kind: 'finishReason', reason: 'tool_calls' }, { kind: 'done' }
+        ] : stop('完成'))
+      }) : undefined;
+      const h1 = createContextHost({ ...deps('o1'), roundDriver: h1Driver });
+      const opts1 = { session: s1, root: '/project', config: {}, typed: '修改 a.js', mode: 'agent' };
+      if (independent) {
+        await h1.run(opts1, () => assert.fail('legacy'));
+      } else {
+        await h1.run(opts1, async () => {
+          const run = { session: s1, mode: 'agent' };
+          h1.bind(run);
+          await h1.tool({}, { type: 'write', path: 'a.js' }, '/project', run, async () => {
+            writes++;
+            return { ok: true, completed: false };
+          });
+        });
+      }
+      assert.equal(writes, 1, `${label} 首次写入执行一次`);
+
+      const s2 = { id: `recon-${label}`, project: '/project', memory: [] };
+      const h2 = createContextHost(deps('o2'));
+      await assert.rejects(h2.run({ session: s2, root: '/project', config: {}, typed: '继续', mode: 'agent' },
+        async () => assert.fail('legacy must not run')), /RESULT_UNKNOWN/);
+      assert.equal(writes, 1, `${label} 核查前不得新写入`);
+      const reconciled = await h2.reconcileStep(s2, { resolution: 'not_applied' });
+      assert.equal(reconciled.pending, false, `${label} 核查收敛`);
+
+      const s3 = { id: `recon-${label}`, project: '/project', memory: [] };
+      let s3Round = 0;
+      const s3Driver = independent ? () => ({
+        maxRounds: 2, authorize: () => true,
+        perform: async () => { writes++; return { ok: true, mutated: true }; },
+        model: async () => (++s3Round === 1 ? [
+          { kind: 'toolCall', index: 0, id: 'w3', name: 'write', arguments: JSON.stringify({ path: 'a.js' }) },
+          { kind: 'finishReason', reason: 'tool_calls' }, { kind: 'done' }
+        ] : stop('完成'))
+      }) : undefined;
+      const h3 = createContextHost({ ...deps('o3'), roundDriver: s3Driver });
+      const opts3 = { session: s3, root: '/project', config: {}, typed: '继续修改', mode: 'agent' };
+      if (independent) {
+        await h3.run(opts3, () => assert.fail('legacy'));
+      } else {
+        await h3.run(opts3, async () => {
+          const run = { session: s3, mode: 'agent' };
+          h3.bind(run);
+          await h3.tool({}, { type: 'write', path: 'a.js' }, '/project', run, async () => {
+            writes++;
+            return { ok: true, mutated: true };
+          });
+        });
+      }
+      assert.equal(writes, 2, `${label} 收敛后只执行本轮写入，旧步骤不重放`);
+    }
+  }
 });

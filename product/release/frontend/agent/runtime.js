@@ -41,7 +41,7 @@ export function runtimeFor({session, root, prompt, origin}, {journal, live, stop
   const retries = new Map();
   const active = new Set();
   const accepted = new Map();
-  let opening, handle, blocked, finalResult, lastRun, lastRecovery = null, pendingRecovery = null, lastTrackedStepId = null, lastSyncedJson = null, pendingSync = Promise.resolve(), total = 0, cancelled = false, lastUnrecognizedCmd = null;
+  let opening, openingFailed = false, handle, blocked, finalResult, lastRun, lastRecovery = null, pendingRecovery = null, lastTrackedStepId = null, lastSyncedJson = null, pendingSync = Promise.resolve(), total = 0, cancelled = false, lastUnrecognizedCmd = null;
   const alive = () => !cancelled && live();
   function revoke(reason) {
     blocked = reason;
@@ -91,19 +91,35 @@ export function runtimeFor({session, root, prompt, origin}, {journal, live, stop
     if (recovered.pending) {
       pendingRecovery = recovered;
       revoke('RESULT_UNKNOWN');
-      if (recovered.canAbandon && origin==='interactive' && alive() && lastRun?.mode==='agent' &&
-          await confirmAbandon?.(session, recovered) && alive()) {
+      // 交互式重启一律先给用户核查入口。旧条件还要求 lastRun 已绑定，但首次 open()
+      // 总发生在 bind() 之前，重启后第一次发言根本走不到确认，只剩一条 RESULT_UNKNOWN。
+      // 调度/无人值守运行不能停在弹窗上，保持直接阻塞。
+      let abandoned = false;
+      if (origin==='interactive' && alive() && typeof confirmAbandon==='function') {
+        abandoned = (await confirmAbandon(session, recovered)) === true && alive();
+      }
+      if (abandoned) {
         await journal.abandon(scope,recovered,{confirmed:true});
         pendingRecovery = null;
         notify('已结束上次运行，未重复执行。请重新发起需要继续的任务。');
       }
-      throw new Error(blocked);
+      // 应用内核查已收敛（确认生效/未生效）时 blocked 被清空、pendingRecovery 释放，
+      // 本轮继续；放弃或未处理仍按 RESULT_UNKNOWN 阻塞，新运行不得绕过。
+      if (pendingRecovery || blocked === 'RESULT_UNKNOWN') throw new Error(blocked || 'RESULT_UNKNOWN');
+      if (!alive()) throw new Error('CANCELLED');
     }
     if (!alive()) throw new Error('CANCELLED');
     handle=await journal.begin(scope);
     if (!alive()) { await journal.cancel(handle); throw new Error('CANCELLED'); }
     await syncLedgerNow({ force: true });
     return handle;
+  }
+  /** 会话恢复只允许一次 begin；应用内核查收敛后当前 open() 仍在途，不能把它清掉重开。 */
+  function openOnce() {
+    if (!opening) {
+      opening = open().then(value => value, error => { openingFailed = true; throw error; });
+    }
+    return opening;
   }
   async function reconcileStep(arg1, arg2) {
     if (!journal) throw new Error('STORE_UNAVAILABLE');
@@ -123,7 +139,9 @@ export function runtimeFor({session, root, prompt, origin}, {journal, live, stop
     }
     blocked = null;
     pendingRecovery = null;
-    opening = null;
+    // 只在 open() 已失败时允许重试。open() 在途时（应用内核查期间）不能重置，
+    // 否则 drive() 会再次 recover/begin，同一轮开出两份运行日记。
+    if (openingFailed) { opening = null; openingFailed = false; }
     verdict(lastRun);
     if (handle && !cancelled) await syncLedgerNow({ force: true });
     return res;
@@ -254,8 +272,7 @@ export function runtimeFor({session, root, prompt, origin}, {journal, live, stop
       if (tracked) {
         if (blocked) throw new Error(blocked);
         try {
-          opening ||= open();
-          const h=await opening;
+          const h=await openOnce();
           if (!alive()) throw new Error('CANCELLED');
           await journal.intent(h,{stepId,type:call.type,targets,effect:write?'write':'command'});
           sent=true;
@@ -333,7 +350,7 @@ export function runtimeFor({session, root, prompt, origin}, {journal, live, stop
       throw new Error('INVALID_DRIVER');
     }
     started = true;
-    if (journal) await (opening ||= open());
+    if (journal) await openOnce();
     const history = [...messages], seen = new Set(), signal = controller.signal;
     // 插话只在独立轮次里由这里取走。取不到时用户点“插入”的消息会停在队列里，
     // 界面已把它从排队条移除，于是既没发出也没提示（实测第二次模型调用为 0）。
@@ -440,7 +457,7 @@ export function runtimeFor({session, root, prompt, origin}, {journal, live, stop
     return finalResult={action:'finish',outcome:'incomplete',reason:'ROUND_LIMIT'};
   }
   return {
-    open: () => (opening ||= open()),
+    open: () => openOnce(),
     drive, execute, preview, acceptance, beforeStop, canCheckStop, bind, steer, cancel, finish, reconcileStep, verdict,
     snapshot: () => ledger.snapshot(),
     recovered: () => lastRecovery,

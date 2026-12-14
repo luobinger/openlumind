@@ -3,6 +3,212 @@ import { createJournal } from './agent/journal.js';
 
 const FLAGS = ["productDocs", "autoMemoryExtraction", "autoSkillCrystallize", "commercialWriteNote", "fileBloatNote", "boundaryCaseNote"];
 const PRIVATE_FIELDS = ["ideProjectRoot", "ideTaskOrigin", "ideFeatureFlags", "ideContextEvents"];
+const RECOVERY_STYLE_ID = "olRecoveryDialogStyles";
+const RECOVERY_ABANDON_TEXT = "上次操作的执行结果未知。请先核对文件。确定结束旧任务且不重放吗？本轮写入会停止。";
+const RECOVERY_EFFECTS = { write: "写入文件", command: "执行命令", workflow: "工作流", read: "读取" };
+
+/** 只导出协议里的枚举与计数；步骤原文、命令和路径一律不进弹窗。 */
+export function recoverySummary(recovered) {
+  const steps = (Array.isArray(recovered?.pendingSteps) ? recovered.pendingSteps : [])
+    .filter(step => step && typeof step === "object");
+  const effects = [];
+  for (const step of steps) {
+    const label = RECOVERY_EFFECTS[String(step.effect || "")] || "其他操作";
+    if (!effects.includes(label)) effects.push(label);
+  }
+  const count = Number.isSafeInteger(recovered?.changeRev) && recovered.changeRev >= 0 ? recovered.changeRev : 0;
+  const goal = Number.isSafeInteger(recovered?.goalRev) && recovered.goalRev >= 0 ? recovered.goalRev : 0;
+  const reason = /^[A-Z][A-Z0-9_]{1,40}$/.test(String(recovered?.reason || "")) ? String(recovered.reason) : "RESULT_UNKNOWN";
+  return { steps: steps.length, effects, reason, changeRev: count, goalRev: goal, canAbandon: recovered?.canAbandon === true };
+}
+
+function recoveryNode(doc, tag, className, text) {
+  const node = doc.createElement(tag);
+  if (className) node.className = className;
+  if (text != null) node.textContent = text;
+  return node;
+}
+
+function recoveryDocument(deps) {
+  const doc = deps?.document ?? globalThis.document;
+  if (!doc || typeof doc.createElement !== "function" || !doc.body) return null;
+  return doc;
+}
+
+function ensureRecoveryStyles(doc) {
+  if (typeof doc.getElementById === "function" && doc.getElementById(RECOVERY_STYLE_ID)) return;
+  const host = doc.head || doc.body;
+  if (!host) return;
+  // 与 ol_agentbar 的 #olBgReportBackdrop 同一套表面/描边/强调色变量，明暗主题各一套。
+  const css = [
+    ':root{--ol-rec-surface:var(--popover-surface,var(--panel-solid,#ffffff));--ol-rec-card:var(--panel-2,#f5f5f7);--ol-rec-text:var(--text,#1c1c1e);--ol-rec-dim:var(--text-dim,#6e6e73);--ol-rec-line:var(--line-strong,var(--line,rgba(0,0,0,0.12)));--ol-rec-accent:var(--accent-solid,var(--accent,#bc5a37));--ol-rec-accent-on:var(--accent-on,#ffffff);}',
+    ':root[data-theme="dark"]{--ol-rec-surface:var(--popover-surface,var(--panel-solid,#1f1f23));--ol-rec-card:var(--panel-2,#18181b);--ol-rec-text:var(--text,#e4e4e7);--ol-rec-dim:var(--text-dim,#a1a1aa);--ol-rec-line:var(--line-strong,var(--line,rgba(255,255,255,0.14)));--ol-rec-accent:var(--accent-solid,var(--accent,#c4643f));--ol-rec-accent-on:var(--accent-on,#1c110c);}',
+    '.ol-recovery-backdrop{position:fixed;inset:0;z-index:10030;background:var(--scrim,rgba(0,0,0,0.52));backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box;-webkit-app-region:no-drag;}',
+    '.ol-recovery-dialog{width:min(520px,calc(100vw - 32px));max-height:min(86vh,680px);display:flex;flex-direction:column;background:var(--ol-rec-surface);color:var(--ol-rec-text);border:1px solid var(--ol-rec-line);border-radius:14px;box-shadow:var(--shadow,0 18px 48px rgba(0,0,0,0.28));font-family:var(--font,-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC",sans-serif);font-size:13px;line-height:1.5;overflow:hidden;outline:none;}',
+    '.ol-recovery-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:15px 18px;border-bottom:1px solid var(--ol-rec-line);flex:none;}',
+    '.ol-recovery-title{margin:0;font-size:15px;font-weight:600;color:var(--ol-heading,var(--ol-rec-text));}',
+    '.ol-recovery-close{width:28px;height:28px;border-radius:7px;border:1px solid transparent;background:transparent;color:var(--ol-rec-dim);font-size:18px;line-height:1;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;flex:none;}',
+    '.ol-recovery-close:hover{background:var(--hover,rgba(128,128,128,0.12));color:var(--ol-rec-text);}',
+    '.ol-recovery-body{padding:16px 18px;overflow-y:auto;display:flex;flex-direction:column;gap:12px;flex:1 1 auto;min-height:0;}',
+    '.ol-recovery-lead{margin:0;padding:10px 12px;border-radius:9px;background:var(--accent-soft,rgba(217,119,87,0.12));border:1px solid color-mix(in srgb,var(--accent,#d97757) 26%,transparent);font-size:12px;line-height:1.55;color:var(--ol-rec-text);}',
+    '.ol-recovery-card{background:var(--ol-rec-card);border:1px solid var(--ol-rec-line);border-radius:10px;padding:11px 13px;display:flex;flex-direction:column;gap:6px;}',
+    '.ol-recovery-row{display:flex;align-items:baseline;gap:10px;font-size:12px;}',
+    '.ol-recovery-k{min-width:86px;flex:none;color:var(--ol-rec-dim);}',
+    '.ol-recovery-v{min-width:0;flex:1;word-break:break-word;color:var(--ol-rec-text);}',
+    '.ol-recovery-mono{font-family:var(--mono,ui-monospace,SFMono-Regular,Menlo,monospace);font-size:11.5px;}',
+    '.ol-recovery-note{margin:0;font-size:11.5px;line-height:1.5;color:var(--ol-rec-dim);}',
+    '.ol-recovery-confirm{padding:10px 12px;border-radius:9px;background:rgba(229,72,77,0.09);border:1px solid rgba(229,72,77,0.28);display:flex;flex-direction:column;gap:8px;font-size:12px;}',
+    '.ol-recovery-confirm[hidden]{display:none;}',
+    '.ol-recovery-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-top:2px;}',
+    '.ol-recovery-actions[hidden]{display:none;}',
+    '.ol-recovery-btn{padding:7px 14px;border-radius:8px;border:1px solid var(--ol-rec-line);background:transparent;color:var(--ol-rec-text);font-family:inherit;font-size:12.5px;font-weight:500;cursor:pointer;}',
+    '.ol-recovery-btn:hover{background:var(--hover,rgba(128,128,128,0.12));}',
+    '.ol-recovery-btn--primary{background:var(--ol-rec-accent);border-color:var(--ol-rec-accent);color:var(--ol-rec-accent-on);}',
+    '.ol-recovery-btn--primary:hover{filter:brightness(1.06);background:var(--ol-rec-accent);}',
+    '.ol-recovery-btn--danger{background:var(--destructive-solid,#d9363e);border-color:var(--destructive-solid,#d9363e);color:var(--destructive-on,#ffffff);}',
+    '.ol-recovery-btn--danger:hover{filter:brightness(1.06);background:var(--destructive-solid,#d9363e);}'
+  ].join("\n");
+  const style = doc.createElement("style");
+  style.id = RECOVERY_STYLE_ID;
+  style.textContent = css;
+  host.appendChild(style);
+}
+
+// 同一时刻只保留一个恢复核查弹窗。新弹窗出现时把旧弹窗按“暂不处理”关闭。
+let dismissActiveRecovery = null;
+
+/**
+ * 应用内恢复核查：确认已生效 / 确认未生效 / 放弃旧任务。
+ * 返回 'verified_applied' | 'not_applied' | 'abandon' | null（Esc、遮罩或关闭 = 保持阻塞）。
+ * 所有文案经 textContent 写入；只展示脱敏后的协议枚举与计数。
+ */
+export function showRecoveryDialog(doc, info) {
+  return new Promise(resolve => {
+    ensureRecoveryStyles(doc);
+    const previous = doc.activeElement || null;
+    let dismissed = false;
+    const dismiss = action => {
+      if (dismissed) return;
+      dismissed = true;
+      if (typeof doc.removeEventListener === "function") doc.removeEventListener("keydown", onKeyDown);
+      if (root.parentNode) root.parentNode.removeChild(root);
+      else root.remove?.();
+      if (dismissActiveRecovery === dismiss) dismissActiveRecovery = null;
+      if (previous?.focus) { try { previous.focus(); } catch { /* 焦点恢复失败不影响核查结果 */ } }
+      resolve(action);
+    };
+    const onKeyDown = event => {
+      if (event?.key === "Escape") { event.preventDefault?.(); dismiss(null); }
+    };
+
+    const root = recoveryNode(doc, "div", "ol-recovery-backdrop");
+    root.setAttribute("data-ol-recovery", "");
+    const dialog = recoveryNode(doc, "div", "ol-recovery-dialog");
+    dialog.setAttribute("role", "dialog");
+    dialog.setAttribute("aria-modal", "true");
+    dialog.setAttribute("aria-labelledby", "olRecoveryTitle");
+    dialog.setAttribute("tabindex", "-1");
+
+    const head = recoveryNode(doc, "div", "ol-recovery-head");
+    const title = recoveryNode(doc, "h2", "ol-recovery-title", "上次运行需要核对");
+    title.id = "olRecoveryTitle";
+    const close = recoveryNode(doc, "button", "ol-recovery-close", "×");
+    close.setAttribute("type", "button");
+    close.setAttribute("aria-label", "暂不处理");
+    close.setAttribute("data-ol-recovery-action", "cancel");
+    close.addEventListener("click", () => dismiss(null));
+    head.appendChild(title);
+    head.appendChild(close);
+
+    const body = recoveryNode(doc, "div", "ol-recovery-body");
+    body.appendChild(recoveryNode(doc, "p", "ol-recovery-lead",
+      "上次运行在执行写操作或命令后没有拿到完整回执。请先按实际文件变化核对，再选择处理方式；核对完成前不会继续派发写入。"));
+    const card = recoveryNode(doc, "div", "ol-recovery-card");
+    const stepText = info.steps
+      ? `${info.steps} 项${info.effects.length ? "（" + info.effects.join("、") + "）" : ""}`
+      : "无未决步骤，等待在途操作收尾";
+    for (const [label, value, mono] of [
+      ["待核查步骤", stepText, false],
+      ["原因", info.reason, true],
+      ["变更修订", `changeRev ${info.changeRev} · goalRev ${info.goalRev}`, true]
+    ]) {
+      const row = recoveryNode(doc, "div", "ol-recovery-row");
+      row.appendChild(recoveryNode(doc, "span", "ol-recovery-k", label));
+      row.appendChild(recoveryNode(doc, "span", "ol-recovery-v" + (mono ? " ol-recovery-mono" : ""), value));
+      card.appendChild(row);
+    }
+    body.appendChild(card);
+    body.appendChild(recoveryNode(doc, "p", "ol-recovery-note",
+      "「确认已生效」会把这次变更计入修订，之前通过的检查需要重新验证；「确认未生效」不会计入修订。两种选择都只结束阻塞，不会重放旧操作。"));
+    if (!info.canAbandon) {
+      body.appendChild(recoveryNode(doc, "p", "ol-recovery-note",
+        "当前窗口暂时不能放弃旧运行：若仍有在途操作，请等它交回回执后再核对。"));
+    }
+
+    const actions = recoveryNode(doc, "div", "ol-recovery-actions");
+    const button = (action, text, variant) => {
+      const node = recoveryNode(doc, "button", "ol-recovery-btn" + (variant ? " ol-recovery-btn--" + variant : ""), text);
+      node.setAttribute("type", "button");
+      node.setAttribute("data-ol-recovery-action", action);
+      actions.appendChild(node);
+      return node;
+    };
+    button("cancel", "暂不处理").addEventListener("click", () => dismiss(null));
+    let abandonButton = null;
+    if (info.canAbandon) {
+      abandonButton = button("abandon", "放弃旧任务并结束阻塞", "danger");
+      abandonButton.addEventListener("click", () => {
+        actions.hidden = true;
+        confirmBox.hidden = false;
+        confirmAccept?.focus?.();
+      });
+    }
+    // 没有可单独核对的步骤（例如仅剩在途收尾）时，两个核查动作没有 stepId 可提交，
+    // 保持禁用；此时只有等回执或放弃旧运行两条真实出路。
+    const notApplied = button("not_applied", "确认未生效");
+    notApplied.disabled = info.steps === 0;
+    notApplied.addEventListener("click", () => dismiss("not_applied"));
+    const applied = button("verified_applied", "确认已生效", "primary");
+    applied.disabled = info.steps === 0;
+    applied.addEventListener("click", () => dismiss("verified_applied"));
+
+    // 放弃会结束旧运行且不重放，必须二次确认；第一次点击只展开确认框。
+    const confirmBox = recoveryNode(doc, "div", "ol-recovery-confirm");
+    confirmBox.setAttribute("data-ol-recovery-confirm", "");
+    confirmBox.hidden = true;
+    confirmBox.appendChild(recoveryNode(doc, "span", null,
+      "放弃后会把旧运行记为未完成、未决步骤标记为放弃，并且不会自动重放。确定放弃吗？"));
+    const confirmActions = recoveryNode(doc, "div", "ol-recovery-actions");
+    const back = recoveryNode(doc, "button", "ol-recovery-btn", "返回");
+    back.setAttribute("type", "button");
+    back.setAttribute("data-ol-recovery-action", "abandon-back");
+    back.addEventListener("click", () => {
+      confirmBox.hidden = true;
+      actions.hidden = false;
+      abandonButton?.focus?.();
+    });
+    const confirmAccept = recoveryNode(doc, "button", "ol-recovery-btn ol-recovery-btn--danger", "确认放弃旧任务");
+    confirmAccept.setAttribute("type", "button");
+    confirmAccept.setAttribute("data-ol-recovery-action", "abandon-confirm");
+    confirmAccept.addEventListener("click", () => dismiss("abandon"));
+    confirmActions.appendChild(back);
+    confirmActions.appendChild(confirmAccept);
+    confirmBox.appendChild(confirmActions);
+
+    body.appendChild(actions);
+    body.appendChild(confirmBox);
+    dialog.appendChild(head);
+    dialog.appendChild(body);
+    root.appendChild(dialog);
+    root.addEventListener("click", event => { if (event?.target === root) dismiss(null); });
+    if (typeof doc.addEventListener === "function") doc.addEventListener("keydown", onKeyDown);
+    // 按钮与本次核查一起卸载：不把回调留给后来的会话或新一轮。
+    if (dismissActiveRecovery) dismissActiveRecovery(null);
+    dismissActiveRecovery = dismiss;
+    (doc.body || doc.documentElement).appendChild(root);
+    try { dialog.focus(); } catch { /* 无焦点能力的测试环境 */ }
+  });
+}
 const FILLER = /^(?:好的?|嗯+|哦+|行|是的|收到|明白|了解|继续|接着|可以|谢谢|ok(?:ay)?|yes|sure|continue|go on|thanks)[！!。.,，\s]*$/i;
 const CORRECTION = /记错|过时|纠正|不是.{0,50}(?:而是|是)|别再|不再|之前.{0,30}(?:错|不对)|incorrect|outdated|correction|不要(?:再)?(?:回忆|回溯|检索|读取|引用|使用).{0,12}(?:记忆|历史)|不(?:用|要)回溯|do not (?:recall|use memory)|don't (?:recall|use memory)/i;
 const UNATTENDED = new Set(["schedule", "scheduled", "routine", "unattended", "automation", "autonomy"]);
@@ -34,6 +240,13 @@ export function createContextHost(deps) {
 
   function warn(message, session) {
     deps.notify(String(message), session);
+  }
+
+  /** 返回恢复核查动作；没有 DOM 时保持原来的布尔确认语义。 */
+  async function recoveryAction(recovered) {
+    const doc = recoveryDocument(deps);
+    if (!doc) return globalThis.confirm?.(RECOVERY_ABANDON_TEXT) === true ? "abandon" : null;
+    return showRecoveryDialog(doc, recoverySummary(recovered));
   }
 
   // `code-map-unavailable` 是运行环境缺失（网关找不到 node，或安装包缺随包 CLI），
@@ -182,7 +395,10 @@ export function createContextHost(deps) {
     let map;
     try { map = await checking; } catch { map = {ok:false}; }
     snapshot.runtime.preview(run, legacy);
-    if (snapshot.checking !== checking || revision !== run._olVerification.changeRev) map = {ok:false};
+    // 与 beforeStop 同一失效口径：只有修订变化（真实写入）才作废地图结果。
+    // 等待期间的一次只读工具会清掉 checkStop 缓存，但仓库内容没变；用缓存身份判断
+    // 会把“已验证 + 地图通过”误判成 CHECK_UNAVAILABLE，两个入口对同一轮给出不同裁决。
+    if (revision !== run._olVerification.changeRev) map = {ok:false};
     return snapshot.runtime.acceptance(run, task, legacy, map);
   }
 
@@ -282,22 +498,40 @@ export function createContextHost(deps) {
       refreshTasks: deps.refreshTasks,
       publish: deps.publish,
       // 插话队列由会话持有；独立轮次没有原循环的每轮取队列步骤，必须从这里接走。
+      // source 保留原队列条目：工具执行前的 syncQueuedSteers 可能已经为同一条插话
+      // 递增过 goalRev，轮次再取走时必须按同一条目去重，不能重复计数。
       steering: run => {
         const queued = Array.isArray(run?.session?._steerQueue) ? run.session._steerQueue.splice(0) : [];
         return queued.map(item => {
           const notice = Boolean(item && typeof item === 'object' && item.notice);
-          if (notice) return { content: String(item.body || item.text || ''), notice: true };
+          if (notice) return { content: String(item.body || item.text || ''), notice: true, source: item };
           const raw = typeof item === 'string' ? item
             : String(item?.semanticText ?? item?.memory?.content ?? item?.text ?? item?.content ?? '');
           return {
             content: '[MICHAEL_USER_STEERING]\n\n' + String(typeof item === 'string' ? item : (item?.text ?? item?.content ?? raw)),
             userText: raw,
-            notice: false
+            notice: false,
+            source: item
           };
         });
       },
-      confirmAbandon: current => currentScope()?.sessionId===String(current.id) &&
-        globalThis.confirm?.('上次操作的执行结果未知。请先核对文件。确定结束旧任务且不重放吗？本轮写入会停止。')===true
+      // 恢复核查不走原生 confirm：重启遇到未决/未知步骤时给用户应用内核对入口。
+      // 显式注入的 confirmAbandon 仍优先（旧宿主/测试的布尔契约）；没有 DOM 的纯 Node
+      // 环境回退到原来的 globalThis.confirm，既有单测行为不变。
+      confirmAbandon: async (current, recovered) => {
+        if (typeof deps.confirmAbandon === "function") return (await deps.confirmAbandon(current, recovered)) === true;
+        if (currentScope()?.sessionId !== String(current.id)) return false;
+        const action = await recoveryAction(recovered);
+        if (action === "abandon") return recovered?.canAbandon === true;
+        if (action === "verified_applied" || action === "not_applied") {
+          try {
+            await snapshot.runtime?.reconcileStep({ resolution: action, mutated: action === "verified_applied" });
+          } catch (error) {
+            warn("上次运行的核查结果未能保存：" + String(error?.message || error) + "。写入仍保持暂停。", session);
+          }
+        }
+        return false;
+      }
     });
     try {
       if (!started.has(key)) {
