@@ -965,3 +965,216 @@ test('跨层契约：journal goalRev 线协议映射、reconcileStep expectedSeq
   assert.equal(vArt.verification, 'unverified');
   assert.equal(vArt.reason, 'ARTIFACT_MISMATCH');
 });
+
+test('盲区1：支持前导 ENV、venv 路径、包装运行器、静态检查与验证脚本，同时严守反向护栏', () => {
+  const okTest = { ok: true, exitCode: 0, content: '3 passed' };
+  const testCmds = [
+    'FOO=1 BAR=2 npm test',
+    'OPENLUMIND_CHAT_E2E=1 python3 -B product/recon/agent_runtime/test_runtime.py',
+    'RUST_BACKTRACE=1 cargo test --locked --lib',
+    'env CI="true" npx vitest run',
+    '.venv/bin/python -m pytest',
+    '/opt/homebrew/bin/python3 -m unittest',
+    './node_modules/.bin/vitest',
+    '.venv/bin/pytest -q',
+    'C:\\Python311\\python.exe -m pytest',
+    'npx vitest',
+    'npx jest',
+    'npx playwright test',
+    'pnpm exec vitest',
+    'yarn exec jest',
+    'uv run pytest',
+    'poetry run pytest',
+    'bun test',
+    'deno test',
+    'swift test',
+    'mvn test',
+    'gradle test',
+    './gradlew test',
+    'dotnet test',
+    'rspec',
+    'php artisan test',
+  ];
+  for (const command of testCmds) {
+    const res = inspectReceipt({ type: 'bash', command }, okTest, '/work');
+    assert.equal(res?.kind, 'test', command);
+    assert.equal(res?.reason, null, command);
+  }
+
+  // 多框架特定通过摘要
+  assert.equal(inspectReceipt({ type: 'bash', command: 'bun test' }, { ok: true, code: 0, content: ' 4 pass\n 0 fail' }, '/work').reason, null);
+  assert.equal(inspectReceipt({ type: 'bash', command: 'bun test' }, { ok: true, code: 0, content: ' 3 pass\n 1 fail' }, '/work').reason, 'TEST_FAILED');
+  assert.equal(inspectReceipt({ type: 'bash', command: 'mvn test' }, { ok: true, code: 0, content: 'Tests run: 5, Failures: 0, Errors: 0' }, '/work').reason, null);
+  assert.equal(inspectReceipt({ type: 'bash', command: 'mvn test' }, { ok: true, code: 0, content: 'Tests run: 0, Failures: 0, Errors: 0' }, '/work').reason, 'EMPTY_SUITE');
+  assert.equal(inspectReceipt({ type: 'bash', command: 'dotnet test' }, { ok: true, code: 0, content: 'Passed! - Failed: 0, Passed: 5' }, '/work').reason, null);
+  assert.equal(inspectReceipt({ type: 'bash', command: 'rspec' }, { ok: true, code: 0, content: '5 examples, 0 failures' }, '/work').reason, null);
+  assert.equal(inspectReceipt({ type: 'bash', command: 'swift test' }, { ok: true, code: 0, content: 'Executed 5 tests, with 0 failures' }, '/work').reason, null);
+  assert.equal(inspectReceipt({ type: 'bash', command: './gradlew test' }, { ok: true, code: 0, content: 'BUILD SUCCESSFUL in 2s' }, '/work').reason, null);
+  assert.equal(inspectReceipt({ type: 'bash', command: './gradlew test' }, { ok: true, code: 0, content: '> Task :test NO-SOURCE\nBUILD SUCCESSFUL' }, '/work').reason, 'EMPTY_SUITE');
+
+  // 项目验证脚本：必须输出可核验通过摘要，空/0 passed/失败严格拒绝
+  for (const [cmd, content, expected] of [
+    ['bash product/recon/run_offline.sh', '722/722\nALL GREEN', null],
+    ['sh scripts/test_all.sh', '5/5 passed', null],
+    ['python3 scripts/verify_slides.py', 'checks done\nOK', null],
+    ['node scripts/verify.mjs', 'ℹ tests 2\nℹ pass 2\nℹ fail 0', null],
+    ['node test/sum.test.mjs', '2 passed', null],
+    ['bash product/recon/run_offline.sh', '', 'CHECK_UNAVAILABLE'],
+    ['python3 scripts/verify_slides.py', 'ok', 'CHECK_UNAVAILABLE'],
+    ['python3 scripts/verify_slides.py', '0 passed\nOK', 'EMPTY_SUITE'],
+    ['node scripts/verify.mjs', '1/2 passed\nOK', 'TEST_FAILED'],
+    ['sh scripts/test_all.sh', 'FAILED (1 failed)', 'TEST_FAILED'],
+  ]) {
+    const r = inspectReceipt({ type: 'bash', command: cmd }, { ok: true, exitCode: 0, content }, '/work');
+    assert.equal(r?.kind, 'test', cmd);
+    assert.equal(r?.reason, expected, `${cmd} :: ${content}`);
+  }
+
+  // 非法/伪装命令绝不采信
+  for (const badCmd of [
+    'echo "3 passed"',
+    'ls -la',
+    'python3 -c "print(\'3 passed\')"',
+    'bash -c "echo ALL GREEN"',
+    'node -e "console.log(\'3 passed\')"',
+  ]) {
+    assert.equal(inspectReceipt({ type: 'bash', command: badCmd }, okTest, '/work'), null, badCmd);
+  }
+  assert.equal(inspectReceipt({ type: 'bash', command: 'npx vitest | cat' }, okTest, '/work').reason, 'CHECK_UNAVAILABLE');
+  assert.equal(inspectReceipt({ type: 'bash', command: 'FOO=1 npm test | cat' }, okTest, '/work').reason, 'CHECK_UNAVAILABLE');
+  assert.equal(inspectReceipt({ type: 'bash', command: 'FOO=1 && npm test' }, okTest, '/work'), null);
+
+  // 异目录不得冒充
+  const want = [...requiredChecks('请运行 `cd product/app && npx vitest`', '/work')][0];
+  assert.ok(want);
+  assert.equal(inspectReceipt({ type: 'bash', command: 'npx vitest', cwd: 'product/app' }, okTest, '/work').key, want);
+  assert.notEqual(inspectReceipt({ type: 'bash', command: 'cd /tmp/fake && npx vitest' }, okTest, '/work').key, want);
+});
+
+test('盲区2：静态类型/语法检查缺 artifactVerified 可采信，build 空输出继续拦截，显式 false 严格拒绝', () => {
+  const staticCmds = [
+    'npx tsc --noEmit',
+    'tsc --noEmit',
+    'cargo check',
+    'cargo clippy',
+    'mypy src/',
+    'pyright',
+    'ruff check .',
+    'eslint src/',
+    'flake8',
+    'go vet ./...',
+    'python3 -m py_compile app.py',
+    'node --check app.js',
+  ];
+  for (const command of staticCmds) {
+    assert.equal(inspectReceipt({ type: 'bash', command }, { ok: true, code: 0, content: '' }, '/work').reason, null, command);
+    assert.equal(inspectReceipt({ type: 'bash', command }, { ok: true, code: 0, content: '', artifactVerified: false }, '/work').reason, 'CHECK_UNAVAILABLE', `${command} artifactVerified=false`);
+    assert.equal(inspectReceipt({ type: 'bash', command }, { ok: true, code: 0, content: '', truncated: true }, '/work').reason, 'CHECK_UNAVAILABLE', `${command} truncated`);
+  }
+  assert.equal(inspectReceipt({ type: 'bash', command: 'tsc --noEmit' }, { ok: true, code: 0, content: 'src/a.ts(1,1): error TS2304: Cannot find name x' }, '/work').reason, 'BUILD_FAILED');
+  assert.equal(inspectReceipt({ type: 'bash', command: 'cargo check' }, { ok: true, code: 0, content: 'error[E0308]: mismatched types' }, '/work').reason, 'BUILD_FAILED');
+
+  // build 命令：裸 exit 0 空输出仍拦截；有真实编译摘要则放行；显式 artifactVerified=true 放行；false 拒绝
+  assert.equal(inspectReceipt({ type: 'bash', command: 'npm run build' }, { ok: true, exitCode: 0, content: '' }, '/work').reason, 'CHECK_UNAVAILABLE');
+  assert.equal(inspectReceipt({ type: 'bash', command: 'tsc' }, { ok: true, exitCode: 0, content: '' }, '/work').reason, 'CHECK_UNAVAILABLE');
+  assert.equal(inspectReceipt({ type: 'bash', command: 'npm run build' }, { ok: true, exitCode: 0, content: '✓ 42 modules transformed.\ndist/index.html 1.2 kB\n✓ built in 320ms' }, '/work').reason, null);
+  assert.equal(inspectReceipt({ type: 'bash', command: 'cargo build' }, { ok: true, code: 0, stderr: '   Compiling app v0.1.0\n    Finished `dev` profile target(s) in 1.20s' }, '/work').reason, null);
+  assert.equal(inspectReceipt({ type: 'bash', command: 'npm run build' }, { ok: true, exitCode: 0, content: '', artifactVerified: true }, '/work').reason, null);
+  assert.equal(inspectReceipt({ type: 'bash', command: 'npm run build' }, { ok: true, exitCode: 0, content: '✓ built in 320ms', artifactVerified: false }, '/work').reason, 'CHECK_UNAVAILABLE');
+});
+
+test('真实场景：devpreview(check/screenshot) 对 .slides.html 计入预览验收证据并受 CHECK_STALE 与必检命令约束', async () => {
+  const url = 'http://127.0.0.1:62445/2026%E5%B9%B4%E5%BA%95%E5%B7%A5%E4%BD%9C%E6%B1%87%E6%8A%A5.slides.html';
+  // 1) 只写 .slides.html 不跑 check -> 严格 CHECK_MISSING
+  await sessionCase(async ({ host, run, step }) => {
+    await step({ type: 'write', path: '2026年底工作汇报.slides.html', content: '<html></html>' }, { ok: true, mutated: true });
+    const stop1 = await host.beforeStop(run);
+    assert.equal(stop1.action, 'continue');
+    assert.equal(stop1.reason, 'CHECK_MISSING');
+
+    // logs / stop 不算页面验收
+    await step({ type: 'devpreview', action: 'logs' }, { type: 'devpreview', action: 'logs', ok: true, content: 'ok' });
+    assert.equal((await host.beforeStop(run)).reason, 'CHECK_MISSING');
+
+    // preview(action="check") 成功 -> 记入 preview 证据并放行
+    await step({ type: 'devpreview', action: 'check', url }, {
+      type: 'devpreview', path: url, action: 'check', browserUrl: url, checkIssues: 0, content: '首屏没有控制台报错', ok: true
+    });
+    const snap = host.ledgerSnapshot(run);
+    assert.equal(snap.checks.length, 1);
+    assert.equal(snap.checks[0].kind, 'preview');
+    assert.equal(snap.evidence.length, 1);
+    assert.equal(snap.evidence[0].verdict, 'verified');
+    assert.equal((await host.beforeStop(run)).outcome, 'success');
+
+    // 页面再次改动 -> 旧 preview 检查失效（CHECK_STALE），重跑 check 后恢复 success
+    await step({ type: 'edit', path: '2026年底工作汇报.slides.html' }, { ok: true, mutated: true });
+    assert.equal((await host.beforeStop(run)).reason, 'CHECK_STALE');
+    await step({ type: 'devpreview', action: 'check', url }, {
+      type: 'devpreview', path: url, action: 'check', browserUrl: url, checkIssues: 0, content: '首屏没有控制台报错', ok: true
+    });
+    assert.equal((await host.beforeStop(run)).outcome, 'success');
+  }, undefined, '生成 2026年底工作汇报.slides.html 并检查预览');
+
+  // 2) devpreview 失败（stalePage / ok:false / 端口路径不匹配）必须判 ARTIFACT_MISMATCH
+  assert.equal(inspectReceipt({ type: 'devpreview', action: 'check', url }, { ok: true, browserUrl: url, stalePage: true }, '/work').reason, 'ARTIFACT_MISMATCH');
+  assert.equal(inspectReceipt({ type: 'devpreview', action: 'check', url }, { ok: false, path: url, content: '[失败] 无法打开' }, '/work').reason, 'ARTIFACT_MISMATCH');
+  assert.equal(inspectReceipt({ type: 'devpreview', action: 'check', url }, { ok: true, browserUrl: 'http://127.0.0.1:9999/other.html' }, '/work', { url }).reason, 'ARTIFACT_MISMATCH');
+
+  // 3) 用户显式要求 npm test 时，devpreview check 不能替代必检命令
+  await sessionCase(async ({ host, run, step }) => {
+    await step({ type: 'write', path: '2026年底工作汇报.slides.html', content: '<html></html>' }, { ok: true, mutated: true });
+    await step({ type: 'devpreview', action: 'check', url }, {
+      type: 'devpreview', path: url, action: 'check', browserUrl: url, checkIssues: 0, content: 'ok', ok: true
+    });
+    assert.equal((await host.beforeStop(run)).reason, 'CHECK_MISSING');
+    await step({ type: 'cmd', command: 'npm test' }, pass);
+    assert.equal((await host.beforeStop(run)).outcome, 'success');
+  }, undefined, '生成 slides.html 并运行 `npm test`');
+});
+
+test('盲区3与盲区4：纯非执行文档/图片写入豁免默认测试，混写代码/未知目标/显式要求仍严拦截，且补救提示清晰', async () => {
+  // 纯文档/素材写入在无必检命令时直接放行
+  await sessionCase(async ({ host, run, step }) => {
+    await step({ type: 'write', path: 'docs/SUMMARY.md', content: '# 周报' }, { ok: true, mutated: true });
+    await step({ type: 'write', path: 'output/deck.pptx', content: 'bin' }, { ok: true, mutated: true });
+    await step({ type: 'genimage', prompt: 'architecture diagram', name: 'arch' }, { ok: true, mutated: true });
+    assert.equal((await host.beforeStop(run)).outcome, 'success');
+  }, undefined, '撰写项目总结并生成配图');
+
+  // 用户明确要求必检命令时，写文档也不能跳过
+  await sessionCase(async ({ host, run, step }) => {
+    await step({ type: 'write', path: 'docs/SUMMARY.md', content: '# 周报' }, { ok: true, mutated: true });
+    assert.equal((await host.beforeStop(run)).reason, 'CHECK_MISSING');
+  }, undefined, '撰写 SUMMARY.md 并运行 `npm test`');
+
+  // 混写代码文件、配置文件或未知目标时，绝不放水
+  for (const call of [
+    { type: 'write', path: 'sum.mjs', content: 'export const x = 1;' },
+    { type: 'write', path: 'package.json', content: '{}' },
+    { type: 'write', path: '' },
+  ]) {
+    await sessionCase(async ({ host, run, step }) => {
+      await step({ type: 'write', path: 'README.md', content: '# hi' }, { ok: true, mutated: true });
+      await step(call, { ok: true, mutated: true });
+      const retry1 = await host.beforeStop(run);
+      assert.equal(retry1.action, 'continue');
+      assert.equal(retry1.reason, 'CHECK_MISSING');
+      assert.match(retry1.content, /preview\(action="check"\)|测试|类型\/语法检查/);
+    }, undefined, '修改文件');
+  }
+
+  // 盲区4：执行了未识别命令后触发 beforeStop 自动补救时点明原因；耗尽上限时终态弹窗保持精简
+  await sessionCase(async ({ host, run, edit, step }) => {
+    await edit();
+    await step({ type: 'bash', command: 'ls -la' }, { ok: true, exitCode: 0, content: 'sum.mjs' });
+    const c1 = await host.beforeStop(run);
+    assert.equal(c1.action, 'continue');
+    assert.match(c1.content, /上次命令（ls -la）未构成有效验证证据/);
+    const c2 = await host.beforeStop(run);
+    assert.equal(c2.action, 'continue');
+    const final = await host.beforeStop(run);
+    assert.equal(final.action, 'finish');
+    assert.equal(final.content, '[CHECK_MISSING] 缺少本次改动对应的验证。 已达到本次自动补救上限。');
+  }, undefined, '修改 sum.mjs');
+});

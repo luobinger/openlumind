@@ -1,6 +1,13 @@
 /** 从执行器回执提取事实。命令、路径只用于匹配，绝不作为脚本执行或写入日志。 */
-const runner = /^(?:node\s+--test|(?:npm|pnpm|yarn)\s+(?:run\s+)?test|cargo\s+test|(?:python[\d.]*\s+(?:-B\s+)?-m\s+)?(?:unittest|pytest)|python[\d.]*\s+(?:-B\s+)?(?:[\w./-]+\/)?test_[\w.-]+\.py|go\s+test|vitest|jest)(?=\s|$)/;
 const commands = new Set(['cmd','bash','pwsh','run_cmd','termtask','docker_compose_up','browser','devpreview']);
+const PURE_DOC_EXT = /\.(?:md|markdown|txt|csv|tsv|rst|rtf|pptx|docx|xlsx|pdf|png|jpe?g|webp|gif|bmp|ico|svg)$/i;
+const FILE_WRITE_TYPES = new Set(['write','edit','multiedit','write_file','edit_file','multi_edit','delete','move','copy','genimage','download','download_asset']);
+const TEST_WRAPPER_FLAGS = new Set(['-y','--yes','--no-install','--no','-q','--quiet','--bun','--frozen','--no-sync','--no-dev','--']);
+const PYTHON_FLAG_ARGS = new Set(['-W','-X']);
+const PYTHON_FLAGS = new Set(['-B','-u','-O','-OO','-E','-s','-S','-I','-v','-q','-3','-2']);
+const NODE_VERIFY_SCRIPT = /^(?:test(?:[-_.][\w.-]*)?|[\w.-]+[-_.](?:test|spec)|verify(?:[-_.][\w.-]*)?|check(?:[-_.][\w.-]*)?|run[-_.]tests?)\.(?:mjs|cjs|js)$/i;
+const PYTHON_VERIFY_SCRIPT = /^(?:test_[\w.-]+|[\w.-]+_test|verify(?:[-_.][\w.-]*)?|check(?:[-_.][\w.-]*)?)\.py$/i;
+const SHELL_VERIFY_SCRIPT = /^(?:run_offline|run[-_.]tests?|test(?:[-_.][\w.-]*)?|verify(?:[-_.][\w.-]*)?|check(?:[-_.][\w.-]*)?)\.(?:sh|bash|zsh)$/i;
 // 归一化后的 type（_mapToolCall）：notebook=notebook_edit、createproject=create_project、
 // genimage=generate、download=download_file、*_scaffold=scaffold。这些都会改磁盘，
 // 旧名单只认文件编辑和 fs，于是它们执行前后不记意图、中断后不进待核对状态。
@@ -50,6 +57,18 @@ export const isCommand = call => {
   if (type === 'worktree') return false;
   return commands.has(type);
 };
+/** 仅当所有写入目标都明确是非执行文档/素材时才免除默认测试门槛；未知路径或源码一律严格校验。 */
+export function isDocOnlyWrite(call, targets = []) {
+  if (!call || !isWriting(call) || keepsEvidence(call)) return false;
+  const list = Array.isArray(targets) && targets.length
+    ? targets.filter(v => typeof v === 'string' && v.trim())
+    : [call.path, call.to, call.from, call.dest, ...(Array.isArray(call.paths) ? call.paths : [])]
+        .filter(v => typeof v === 'string' && v.trim())
+        .filter(v => !/^(?:\/|[A-Za-z]:)|(?:^|[\\/])\.\.(?:[\\/]|$)/.test(v));
+  if (call.type === 'genimage') return !list.length || list.every(p => PURE_DOC_EXT.test(p.trim()));
+  if (!FILE_WRITE_TYPES.has(call.type) || !list.length) return false;
+  return list.every(p => PURE_DOC_EXT.test(p.trim()));
+}
 
 /** 拆开开头的 `cd <目录> &&`，目录和命令都要保留：目录要进证据键，命令用来匹配。 */
 function splitCd(command) {
@@ -93,19 +112,206 @@ function resolveDir(base, target) {
   return normalizeDir(absolute ? raw : `${base}${sep}${raw}`, win);
 }
 
-/** 只把独立验证命令当作正向证明。管道和组合命令仍可报告失败。 */
-function subject(command) {
-  const text = stripCwd(command);
-  if (runner.test(text)) return 'test';
-  if (/^(?:(?:npm|yarn|pnpm)\s+(?:run\s+)?build|cargo build|tsc|go build)(?:\s|$)/.test(text)) return 'build';
+/** 剥离前导 `env` 与 `NAME=VALUE` 环境变量赋值；未加引号的值若含控制元字符则停止，防止绕过。 */
+function stripEnvPrefix(command) {
+  let s = String(command || '').trimStart();
+  for (let i = 0; i < 32; i++) {
+    const envCmd = s.match(/^(?:\/usr\/bin\/env|env)(?:\s+-[iu0]+)*\s+([\s\S]+)$/);
+    if (envCmd) { s = envCmd[1].trimStart(); continue; }
+    const assign = s.match(/^[A-Za-z_][A-Za-z0-9_]*=/);
+    if (!assign) break;
+    let pos = assign[0].length;
+    const ch = s[pos];
+    if (ch === '"' || ch === "'") {
+      pos++;
+      while (pos < s.length && s[pos] !== ch) {
+        if (ch === '"' && s[pos] === '\\' && pos + 1 < s.length) pos += 2;
+        else pos++;
+      }
+      if (pos >= s.length) break;
+      pos++;
+    } else {
+      while (pos < s.length && !/\s/.test(s[pos])) {
+        if (/[;&|<>`$\n]/.test(s[pos])) return s;
+        pos++;
+      }
+    }
+    if (pos >= s.length || !/\s/.test(s[pos])) break;
+    s = s.slice(pos).trimStart();
+  }
+  return s;
+}
+
+/** 切出命令头部若干词元，支持外层成对引号，不执行任何 shell 展开。 */
+function tokenizeHead(text, limit = 10) {
+  const tokens = [];
+  let i = 0;
+  const s = String(text || '');
+  while (i < s.length && tokens.length < limit) {
+    while (i < s.length && /\s/.test(s[i])) i++;
+    if (i >= s.length) break;
+    const quote = s[i] === '"' || s[i] === "'" ? s[i] : '';
+    if (quote) {
+      let end = i + 1;
+      while (end < s.length && s[end] !== quote) {
+        if (quote === '"' && s[end] === '\\' && end + 1 < s.length) end += 2;
+        else end++;
+      }
+      tokens.push(s.slice(i + 1, end));
+      i = end + (end < s.length ? 1 : 0);
+    } else {
+      let end = i;
+      while (end < s.length && !/\s/.test(s[end])) end++;
+      tokens.push(s.slice(i, end));
+      i = end;
+    }
+  }
+  return tokens;
+}
+
+const baseBin = tok => String(tok || '').replace(/^.*[/\\]/, '').replace(/\.(?:exe|cmd|bat)$/i, '').toLowerCase();
+
+/** 识别独立验证命令及其细分类别（test / build / typecheck）。管道和组合命令仍可报告失败。 */
+function classifyCheck(command) {
+  let tokens = tokenizeHead(stripEnvPrefix(stripCwd(command)), 12);
+  for (let step = 0; step < 3 && tokens.length; step++) {
+    const head = baseBin(tokens[0]);
+    const second = String(tokens[1] || '').toLowerCase();
+    if (head === 'npx' || head === 'bunx') {
+      let idx = 1;
+      while (idx < tokens.length && TEST_WRAPPER_FLAGS.has(tokens[idx].toLowerCase())) idx++;
+      tokens = tokens.slice(idx);
+      continue;
+    }
+    if ((head === 'npm' || head === 'pnpm' || head === 'yarn' || head === 'bundle') && second === 'exec' ||
+        head === 'pnpm' && second === 'dlx' ||
+        (head === 'uv' || head === 'poetry' || head === 'pipenv' || head === 'pdm' || head === 'rye') && second === 'run') {
+      let idx = 2;
+      while (idx < tokens.length && TEST_WRAPPER_FLAGS.has(tokens[idx].toLowerCase())) idx++;
+      tokens = tokens.slice(idx);
+      continue;
+    }
+    break;
+  }
+  if (!tokens.length) return null;
+  const bin = baseBin(tokens[0]);
+  const args = tokens.slice(1);
+  const first = String(args[0] || '').toLowerCase();
+
+  if (bin === 'node') {
+    for (const a of args) {
+      const low = a.toLowerCase();
+      if (low === '-e' || low === '--eval' || low === '-p' || low === '--print') return null;
+      if (low === '--test') return 'test';
+      if (low === '--check' || low === '-c') return 'typecheck';
+      if (!a.startsWith('-')) return NODE_VERIFY_SCRIPT.test(a.replace(/^.*[/\\]/, '')) ? 'test' : null;
+    }
+    return null;
+  }
+  if (bin === 'npm' || bin === 'pnpm' || bin === 'yarn' || bin === 'bun') {
+    if (bin === 'npm' && first === 't') return 'test';
+    if ((bin === 'pnpm' || bin === 'yarn' || bin === 'bun') && ['vitest','jest','tsc','eslint','playwright'].includes(first)) {
+      if (first === 'tsc') return args.some(a => a.toLowerCase() === '--noemit') ? 'typecheck' : 'build';
+      if (first === 'eslint') return 'typecheck';
+      if (first === 'playwright') return String(args[1] || '').toLowerCase() === 'test' ? 'test' : null;
+      return 'test';
+    }
+    const script = (first === 'run' || first === 'run-script') ? String(args[1] || '').toLowerCase() : first;
+    if (/^test(?:[:_-][\w.-]+)?$/.test(script)) return 'test';
+    if (/^(?:build|compile)(?:[:_-][\w.-]+)?$/.test(script)) return 'build';
+    if (/^(?:typecheck|lint|check)(?:[:_-][\w.-]+)?$/.test(script)) return 'typecheck';
+    return null;
+  }
+  if (bin === 'cargo') {
+    const sub = first.startsWith('+') ? String(args[1] || '').toLowerCase() : first;
+    if (sub === 'test') return 'test';
+    if (sub === 'build') return 'build';
+    if (sub === 'check' || sub === 'clippy') return 'typecheck';
+    return null;
+  }
+  if (/^python[\d.]*$/.test(bin) || bin === 'py') {
+    let idx = 0;
+    while (idx < args.length) {
+      const flag = args[idx];
+      if (flag === '-c' || flag === '-') return null;
+      if (PYTHON_FLAG_ARGS.has(flag)) { idx += 2; continue; }
+      if (PYTHON_FLAGS.has(flag) || /^-[BuOEIsSvq]+$/.test(flag)) { idx++; continue; }
+      break;
+    }
+    const arg = args[idx] || '';
+    if (arg === '-m') {
+      const mod = String(args[idx + 1] || '').toLowerCase();
+      if (mod === 'unittest' || mod === 'pytest') return 'test';
+      if (mod === 'py_compile' || mod === 'compileall' || mod === 'mypy' || mod === 'pyright' || mod === 'flake8') return 'typecheck';
+      if (mod === 'ruff') return String(args[idx + 2] || '').toLowerCase().startsWith('format') ? null : 'typecheck';
+      return null;
+    }
+    if (arg && !arg.startsWith('-')) return PYTHON_VERIFY_SCRIPT.test(arg.replace(/^.*[/\\]/, '')) ? 'test' : null;
+    return null;
+  }
+  if (bin === 'go') {
+    if (first === 'test') return 'test';
+    if (first === 'build') return 'build';
+    if (first === 'vet') return 'typecheck';
+    return null;
+  }
+  if (bin === 'deno') {
+    if (first === 'test') return 'test';
+    if (first === 'check' || first === 'lint') return 'typecheck';
+    return null;
+  }
+  if (bin === 'swift') {
+    if (first === 'test') return 'test';
+    if (first === 'build') return 'build';
+    return null;
+  }
+  if (bin === 'mvn' || bin === 'mvnw') {
+    const goals = new Set(args.map(a => a.toLowerCase()));
+    if (goals.has('test') || goals.has('verify') || goals.has('integration-test')) return 'test';
+    if (goals.has('compile') || goals.has('test-compile') || goals.has('package')) return 'build';
+    return null;
+  }
+  if (bin === 'gradle' || bin === 'gradlew') {
+    const tasks = new Set(args.map(a => a.toLowerCase()));
+    if (tasks.has('test') || tasks.has('check') || tasks.has('connectedcheck')) return 'test';
+    if (tasks.has('build') || tasks.has('assemble') || tasks.has('classes') || tasks.has('testclasses') || tasks.has('compilejava') || tasks.has('compilekotlin')) return 'build';
+    return null;
+  }
+  if (bin === 'dotnet') {
+    if (first === 'test') return 'test';
+    if (first === 'build') return 'build';
+    return null;
+  }
+  if (bin === 'php') return first === 'artisan' && String(args[1] || '').toLowerCase() === 'test' ? 'test' : null;
+  if (bin === 'rake') return first === 'test' ? 'test' : null;
+  if (['pytest','py.test','unittest','vitest','jest','rspec','phpunit','ctest'].includes(bin)) return 'test';
+  if (bin === 'playwright') return first === 'test' ? 'test' : null;
+  if (bin === 'tsc') return args.some(a => a.toLowerCase() === '--noemit') ? 'typecheck' : 'build';
+  if (['mypy','pyright','eslint','flake8','shellcheck','oxlint'].includes(bin)) return 'typecheck';
+  if (bin === 'ruff') return first.startsWith('format') ? null : 'typecheck';
+  if (bin === 'biome') return ['check','lint','ci'].includes(first) ? 'typecheck' : null;
+  if (bin === 'bash' || bin === 'sh' || bin === 'zsh') {
+    for (const a of args) {
+      if (a === '-c' || a.startsWith('-c')) return null;
+      if (a.startsWith('-')) continue;
+      return SHELL_VERIFY_SCRIPT.test(a.replace(/^.*[/\\]/, '')) ? 'test' : null;
+    }
+    return null;
+  }
+  if (SHELL_VERIFY_SCRIPT.test(bin) || PYTHON_VERIFY_SCRIPT.test(bin)) return 'test';
   return null;
+}
+
+function subject(command) {
+  const kind = classifyCheck(command);
+  return kind === 'typecheck' ? 'build' : kind;
 }
 export const checkKind = command => subject(command) || 'command';
 
 const STEER_PREFIX = '[MICHAEL_USER_STEERING]';
 const LEGACY_STEER_PREFIX = '【用户在你工作时发来一条新消息】';
 const LEGACY_STEER_SUFFIX = '\n（这是他在本轮进行中发来的，不是新的一轮任务：**在继续手上这一轮的同时**处理它。要不要因此调整方向由你判断——他没有要求你放弃已经做到一半的工作。）';
-const PLAIN_VERIFY_CMD = /(?:^|[\s，,；;：:])(?:请|再|同时|顺便|并|还要|需要|帮我|帮忙|重新)?(?:执行|运行|跑|验收|验证|\b(?:run|execute|verify|test)\b)\s*(?:一下|一遍|一次)?\s+((?:cd\s+(?:"[^"]*"|'[^']*'|[^&;\n]+?)\s*&&\s*)?(?:node\s+--test(?:\s+[\w./-]+)*|(?:npm|pnpm|yarn)\s+(?:run\s+)?(?:test|build)|cargo\s+(?:test|build)|(?:python[\d.]*\s+(?:-B\s+)?-m\s+)?(?:unittest|pytest)(?:\s+[\w./-]+)*|go\s+(?:test|build)(?:\s+[\w./-]+)*|vitest(?:\s+[\w./-]+)*|jest(?:\s+[\w./-]+)*|tsc))(?=\s|$)/ig;
+const PLAIN_VERIFY_CMD = /(?:^|[\s，,；;：:])(?:请|再|同时|顺便|并|还要|需要|帮我|帮忙|重新)?(?:执行|运行|跑|验收|验证|\b(?:run|execute|verify|test)\b)\s*(?:一下|一遍|一次)?\s+((?:cd\s+(?:"[^"]*"|'[^']*'|[^&;\n]+?)\s*&&\s*)?(?:node\s+(?:--test|--check)(?:\s+[\w./-]+)*|(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?(?:test|build|check|typecheck|lint)|(?:npx|bunx)\s+(?:vitest|jest|tsc(?:\s+--noEmit)?|playwright\s+test)(?:\s+[\w./-]+)*|cargo\s+(?:test|build|check|clippy)|(?:python[\d.]*\s+(?:-B\s+)?-m\s+)?(?:unittest|pytest)(?:\s+[\w./-]+)*|go\s+(?:test|build|vet)(?:\s+[\w./-]+)*|(?:deno|swift|dotnet|mvn|gradle|\.\/gradlew)\s+(?:test|build|check)|vitest(?:\s+[\w./-]+)*|jest(?:\s+[\w./-]+)*|tsc(?:\s+--noEmit)?|mypy(?:\s+[\w./-]+)*|pyright(?:\s+[\w./-]+)*|ruff\s+check(?:\s+[\w./-]+)*|eslint(?:\s+[\w./-]+)*|flake8(?:\s+[\w./-]+)*))(?=\s|$)/ig;
 
 /** 从排队/插话条目提取用户真实意图；后台通知与系统提示不视为用户需求变更。 */
 export function extractSteerText(item) {
@@ -188,7 +394,7 @@ export function goalUpdate(items, root) {
 function testReport(result) {
   const text = String(result.combined || result.content || result.stdout || '') + '\n' + String(result.stderr || '');
   const report = result.testReport;
-  if (report?.failed > 0 || /\bFAILED\s*\(|\b[1-9]\d*\s+(?:failed|errors?|failures?)\b|(?:^|\n)\s*[#ℹ]?\s*fail\s+[1-9]\d*\b|\b(?:failures|errors|failed)\s*[:=]\s*[1-9]\d*\b/im.test(text)) return 'TEST_FAILED';
+  if (report?.failed > 0 || /\bFAILED\s*\(|\b[1-9]\d*\s+(?:fail|failed|errors?|failures?)\b|(?:^|\n)\s*[#ℹ]?\s*fail\s+[1-9]\d*\b|\b(?:failures|errors|failed)\s*[:=]\s*[1-9]\d*\b/im.test(text)) return 'TEST_FAILED';
   for (const [,passed,total] of text.matchAll(/\b(\d+)\/(\d+)\s+passed\b/gi)) {
     if (+passed < +total) return 'TEST_FAILED';
   }
@@ -201,41 +407,91 @@ function testReport(result) {
   // Cargo 为每个包和文档各发一行。某个包没有示例不代表全部测试为空。
   const cargo = [...text.matchAll(/^test result: ok\. (\d+) passed; 0 failed;/gm)];
   if (cargo.length) return cargo.some(m=>Number(m[1])>0) ? null : 'EMPTY_SUITE';
-  if (/\b(?:0 tests? ran|Ran 0 tests?|no tests? (?:ran|found|collected)|0 passed|passed\s*[:=]\s*0|0\/0 passed)\b|^\s*[ℹ#]?\s*(?:tests|pass)\s+0\s*$/im.test(text)) return 'EMPTY_SUITE';
+  if (/\b(?:0 tests? ran|Ran 0 tests?|no tests? (?:ran|found|collected)|0 passed|0 pass|passed\s*[:=]\s*0|0\/0 passed|Tests run:\s*0|0 examples?|Executed 0 tests?)\b|^\s*[ℹ#]?\s*(?:tests|pass)\s+0\s*$/im.test(text)) return 'EMPTY_SUITE';
+  if (/\bNO-SOURCE\b/i.test(text) && !/\b[1-9]\d*\s+passed\b/i.test(text)) return 'EMPTY_SUITE';
   const python = /\bRan ([1-9]\d*) tests? in [^\n]+\s+OK(?:\s+\(skipped=(\d+)\))?/i.exec(text);
   if (python && Number(python[2]||0)>=Number(python[1])) return 'EMPTY_SUITE';
-  if (python || /^\s*[ℹ#]?\s*pass\s+[1-9]\d*\s*$/im.test(text) && /^\s*[ℹ#]?\s*fail\s+0\s*$/im.test(text) || /\b[1-9]\d* passed\b|\b[1-9]\d*\/[1-9]\d* passed\b|^ok\s+\S+\s+\d+\.\d+s/m.test(text)) return null;
+  if (python ||
+      /^\s*[ℹ#]?\s*pass\s+[1-9]\d*\s*$/im.test(text) && /^\s*[ℹ#]?\s*fail\s+0\s*$/im.test(text) ||
+      /^\s*[1-9]\d*\s+pass\b/im.test(text) && /^\s*0\s+fail\b/im.test(text) ||
+      /\b[1-9]\d* passed\b|\bpassed\s*[:=]\s*[1-9]\d*\b|\b[1-9]\d*\/[1-9]\d* passed\b|^ok\s+\S+\s+\d+\.\d+s|\b[1-9]\d*\s+examples?,\s*0\s+failures?\b|\bTests run:\s*[1-9]\d*,\s*Failures:\s*0,\s*Errors:\s*0\b|\bExecuted\s+[1-9]\d*\s+tests?,\s+with\s+0\s+failures?\b/im.test(text) ||
+      /^\s*(?:ALL GREEN|OK(?:\s*\([^)]*\))?|BUILD SUCCESSFUL(?:\s+in\s+\S+)?)\s*$/m.test(text)) return null;
   return 'CHECK_UNAVAILABLE';
+}
+
+/** 静态检查无需产物标记，构建命令在缺 artifactVerified 时仍要求有效编译摘要而非空退出 0。 */
+function buildReport(result, checkType) {
+  if (result.artifactVerified === false || result.truncated) return 'CHECK_UNAVAILABLE';
+  const raw = String(result.combined || result.content || result.stdout || '') + '\n' + String(result.stderr || '');
+  const body = raw.replace(/^\s*\[exit\s+0\]\s*/i, '').trim();
+  if (/\[false-success\]/i.test(raw)) return 'CHECK_UNAVAILABLE';
+  if (/(?:^|:\s*)(?:error(?:\[E\d+\]|\s+TS\d+)|(?:Syntax|Indentation)Error):|\b[1-9]\d*\s+errors?\b|\bFound\s+[1-9]\d*\s+errors?\b/im.test(body)) return 'BUILD_FAILED';
+  if (result.artifactVerified === true || checkType === 'typecheck') return null;
+  if (!body) return 'CHECK_UNAVAILABLE';
+  if (/\b(?:built in|modules transformed|compiled successfully|successfully compiled|finished|build succeeded|build complete|build successful|bundled|emitted|0 errors?)\b|\bDone in\s+\d/i.test(body)) return null;
+  return 'CHECK_UNAVAILABLE';
+}
+
+function isPreviewCheck(call, r) {
+  const type = call?.type;
+  const action = String(call?.action || r?.action || '').trim().toLowerCase();
+  if (type === 'devpreview') return action === 'check' || action === 'screenshot';
+  if (type === 'browser') return action === 'check' || action === 'screenshot' || action === 'assert';
+  return false;
 }
 
 /** 只认本次真实进程或页面回执。没有证据和明确失败必须分开。 */
 export function inspectReceipt(call, r, root, server) {
   if (r?.failure?.attempted===false || r?.attempted===false) return null;
   const command=String(call.command || call.cmd || '').trim();
-  const kind=isCommand(call) ? subject(command) : null;
-  if (!kind) {
+  const checkType=isCommand(call) ? classifyCheck(command) : null;
+  const kind=checkType === 'typecheck' ? 'build' : checkType;
+  const previewCheck=isPreviewCheck(call, r);
+  if (!kind && !previewCheck) {
     if (r?.stalePage) return {reason:'ARTIFACT_MISMATCH'};
-    if (server?.url && r?.actualUrl) {
+    const pageUrl=r?.actualUrl || r?.browserUrl;
+    if (server?.url && pageUrl) {
       try {
-        const a=new URL(r.actualUrl), b=new URL(server.url);
+        const a=new URL(pageUrl), b=new URL(server.url);
         if (a.origin!==b.origin || (b.pathname!=='/' && a.pathname!==b.pathname) || (server.buildId && server.buildId!==r.buildId)) return {reason:'ARTIFACT_MISMATCH'};
       } catch { return {reason:'CHECK_UNAVAILABLE'}; }
     }
     return null;
+  }
+  const base = call.cwd && call.cwd !== '.' ? resolveDir(root, call.cwd) : normalizeDir(root);
+  if (previewCheck) {
+    const action = String(call.action || r?.action || 'check').trim().toLowerCase();
+    const rawTarget = String(r?.actualUrl || r?.browserUrl || call.url || call.path || r?.path || '').trim();
+    const target = rawTarget.length > 400 ? rawTarget.slice(0, 400) : rawTarget;
+    const label = target ? `${call.type}:${action}:${target}` : `${call.type}:${action}`;
+    let reason = null;
+    if (!r || r.cancelled || r.timedOut || r.running || r.completed===false) reason='CHECK_UNAVAILABLE';
+    else if (r.stalePage || r.businessOk===false || (Array.isArray(r.assertions) && r.assertions.some(a=>a&&(a.ok===false||a.passed===false)))) reason='ARTIFACT_MISMATCH';
+    else {
+      const pageUrl = r?.actualUrl || r?.browserUrl;
+      if (server?.url && pageUrl) {
+        try {
+          const a=new URL(pageUrl), b=new URL(server.url);
+          if (a.origin!==b.origin || (b.pathname!=='/' && a.pathname!==b.pathname) || (server.buildId && server.buildId!==r.buildId)) reason='ARTIFACT_MISMATCH';
+        } catch { reason='CHECK_UNAVAILABLE'; }
+      }
+      if (!reason && (r.failure || r.ok===false)) reason='ARTIFACT_MISMATCH';
+    }
+    if (!rawTarget && reason) return {kind:'preview', reason};
+    return {key:JSON.stringify([base, label]), kind:'preview', reason};
   }
   // 键的目录部分保持区分：产品要求“回退后必须在原目录重跑原检查”，把目录抹平
   // 会让别的目录里同名命令冒充原检查（test/agent-runtime-evidence 钉这条）。
   // 带 `cd <目录> &&` 的命令把目标解析成绝对路径留在键里——只剥前缀等于把
   // `cd /tmp/fake && npm test` 当成 `cd product/app && npm test`。
   const { dir, command: body } = splitCd(command);
-  const base = call.cwd && call.cwd !== '.' ? resolveDir(root, call.cwd) : normalizeDir(root);
   const key = JSON.stringify(dir ? [resolveDir(base, dir), body] : [base, body]);
   const code=r?.exitCode ?? r?.code;
   let reason=null;
   if (!r || r.cancelled || r.timedOut || r.running || r.completed===false) reason='CHECK_UNAVAILABLE';
   else if (r.failure || r.ok===false || (Number.isInteger(code) && code!==0)) reason=kind==='test'?'TEST_FAILED':'BUILD_FAILED';
   else if (kind==='test') reason=testReport(r);
-  else if (r.artifactVerified!==true) reason='CHECK_UNAVAILABLE';
+  else reason=buildReport(r, checkType);
   // 组合命令（&&、管道、重定向）默认不算可靠证据；但 `cd <目录> && <测试>` 的
   // 首个 cd 只是切换目录，剥掉后再判断，否则在子目录跑测试永远记成不可用。
   if (!reason && (code!==0 || /[;&|<>`$\n]/.test(stripCwd(command)))) reason='CHECK_UNAVAILABLE';
