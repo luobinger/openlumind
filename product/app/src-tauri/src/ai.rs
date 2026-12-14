@@ -679,6 +679,7 @@ mod wave2_tests {
             let mut requests = Vec::new();
             while requests.len() < 3 && Instant::now() < deadline {
                 let Ok((mut socket, _)) = listener.accept() else { std::thread::sleep(Duration::from_millis(10)); continue; };
+                socket.set_nonblocking(false).unwrap();
                 socket.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
                 let mut bytes = Vec::new();
                 let mut chunk = [0u8; 4096];
