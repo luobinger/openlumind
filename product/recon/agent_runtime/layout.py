@@ -1,8 +1,22 @@
 """正式 dist 的工作区布局与打开项目操作，供同步 Playwright 夹具共用。"""
-from playwright.sync_api import expect
+from uuid import uuid4
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError, expect
 
 
 LABELS = {'ide': '编辑器', 'agent': '智能体'}
+
+
+def journal_stub(request):
+    """Lightweight in-memory agent_journal stub matching journal.js wire contract."""
+    op = request.get('op')
+    seq = request.get('expectedSeq') or 0
+    if op == 'recover':
+        return dict(pending=False, seq=0, generation=1)
+    if op == 'begin':
+        return dict(runId=uuid4().hex, generation=1, seq=1, pending=False)
+    if op == 'sync_ledger':
+        return dict(runId=request.get('runId'), generation=request.get('generation') or 1, seq=seq, pending=False)
+    return dict(runId=request.get('runId'), generation=request.get('generation') or 1, seq=seq + 1, pending=op == 'intent')
 
 
 def expect_layout(page, layout):
@@ -32,8 +46,23 @@ def select_layout(page, layout):
     appearance = page.get_by_text('外观', exact=True).filter(visible=True)
     appearance.click()
     row = page.locator('.settings-row').filter(has=page.get_by_text('布局', exact=True))
-    row.locator('[aria-haspopup="listbox"]').filter(visible=True).click()
-    page.get_by_role('listbox').get_by_text(label, exact=True).click()
+    trigger = row.locator('[aria-haspopup="listbox"]').filter(visible=True)
+    trigger.scroll_into_view_if_needed()
+    # 面板滚动或首次重绘时 window scroll 捕获监听会立即关闭挂在 body 上的 listbox，导致选项脱离 DOM；
+    # 等渲染帧稳定后再点，并在菜单被瞬时关闭时重新展开一次。
+    page.evaluate('() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))')
+    listbox = page.get_by_role('listbox')
+    option = listbox.get_by_text(label, exact=True)
+    for attempt in range(4):
+        if listbox.count() == 0:
+            trigger.click()
+        try:
+            option.wait_for(state='visible', timeout=1500)
+            option.click(timeout=1500)
+            break
+        except PlaywrightTimeoutError:
+            if attempt == 3 or listbox.count() > 0:
+                raise
     page.keyboard.press('Escape')
     expect(appearance).to_be_hidden()
     expect_layout(page, layout)

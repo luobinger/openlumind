@@ -205,11 +205,15 @@ test('both files', () => {
         # 两边可能同时少记一步，不能只比较是否相等。读完两份文件后才允许出现写入事件。
         tool_events=['PreToolUse']*2+['PostToolUse']*2+['PreToolUse','PostToolUse']*(3 if valid else 0)
         require(hooks==['SessionStart','UserPromptSubmit',*tool_events,'Stop'],hooks)
+        non_sync = [op for op in journal if op != 'sync_ledger']
         if valid:
-            require(journal==['recover','begin',*(['intent','receipt']*3),'finish'] and outcomes==['success'],(journal,outcomes))
+            require(non_sync==['recover','begin',*(['intent','receipt']*3),'finish'] and outcomes==['success'],(journal,outcomes))
+            require(journal[:3]==['recover','begin','sync_ledger'] and journal[-2:]==['sync_ledger','finish'],journal)
             require(trace['files']==writes and [r[0] for r in trace['models'][-1]]==['read_l','read_r',*ids,'verify_files'],trace)
         else:
-            require(not trace['files'] and not outcomes and not journal,(trace,journal,outcomes))
+            require(not trace['files'] and non_sync==['recover','begin','finish'],(trace,journal,outcomes))
+            require(journal[:3]==['recover','begin','sync_ledger'] and journal[-2:]==['sync_ledger','finish'],journal)
+            require(outcomes==(['failed'] if independent else ['incomplete']),(outcomes,independent))
         evidence=dict(models=trace['models'],reads=trace['reads'],calls=calls[:],writes=writes[:],disk=disk,
                       checks=checks[:],journal=journal[:],outcomes=outcomes[:],hooks=hooks[:],files=trace['files'])
         if follow:
@@ -225,7 +229,11 @@ test('both files', () => {
             require(final['summaries']==2 and not final.get('legacy') and final.get('drivers',0)==2*int(independent),final)
             require(final['previous']==1 and len(calls)==5 and len(final['models'])==5,final)
             require(all(chat.inner_text().count(text)==1 for text in ('记录结束。','已接续。')),chat.inner_text()[-200:])
-            require(not errors and writes==evidence['writes'] and journal==evidence['journal'] and captures==[command] and checks==[0],(errors,writes,journal,captures))
+            followup=journal[len(evidence['journal']):]
+            require([op for op in followup if op!='sync_ledger']==['recover','begin','finish'],followup)
+            require(followup[:3]==['recover','begin','sync_ledger'] and followup[-2:]==['sync_ledger','finish'],followup)
+            require(not errors and writes==evidence['writes'] and journal[:len(evidence['journal'])]==evidence['journal']
+                    and outcomes==['success','success'] and captures==[command] and checks==[0],(errors,writes,journal,outcomes,captures))
             require([p.read_text(encoding='utf-8') for p in files]==values,'changed during follow-up')
         return evidence
     finally:
@@ -237,7 +245,8 @@ def compare(browser, layout, case):
     with TemporaryDirectory(prefix='ol-original-') as old, TemporaryDirectory(prefix='ol-independent-') as new:
         baseline=drive(browser,Path(old).resolve(),layout,case,follow=case=='normal')
         candidate=drive(browser,Path(new).resolve(),layout,case,independent=True,follow=case=='normal')
-        diff={k:(v,candidate[k]) for k,v in baseline.items() if v!=candidate[k]}
+        skip = {'outcomes'} if case not in ('normal', 'split', 'same_id') else set()
+        diff={k:(v,candidate[k]) for k,v in baseline.items() if k not in skip and v!=candidate[k]}
         require(not diff,(layout,case,diff))
         print('MATCH',layout,case,flush=True)
 

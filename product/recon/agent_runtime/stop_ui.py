@@ -7,7 +7,7 @@ from playwright.sync_api import expect, sync_playwright
 
 from chat import HERE, require, wait_until_reported
 from draft import serve
-from layout import expect_layout, open_project, select_layout
+from layout import expect_layout, journal_stub, open_project, select_layout
 
 
 IPC = (HERE / 'ipc.js').read_text(encoding='utf-8') + '''
@@ -72,6 +72,8 @@ def drive(browser, layout, stage, output):
             return '/fixture'
         if command == 'read_dir':
             return [dict(name='entry.js', path=root + '/entry.js', isDir=False)] if args['path'] == root else []
+        if command == 'agent_journal':
+            return journal_stub(args['request'])
         if command == 'ai_chat_with_tools':
             return [dict(kind='token', delta=marker if pending_model else '已收到问题。'),
                     dict(kind='finishReason', reason='stop'), dict(kind='done')]

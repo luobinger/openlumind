@@ -296,7 +296,7 @@ def scenario(browser, root, stale, options, layout, gateway=None):
             require(not errors and len(held) == 1, (errors, events))
             require(sent == 4 and not replies and 'Stop' not in events and 'finish' not in events, events)
             require(events.count('CAS') == events.count('receipt') == events.count('intent') == int(stale), events)
-            require(events.count('cancel') == int(stale) and pending is None, events)
+            require(events.count('begin') == 1 and events.count('cancel') == 1 and pending is None, events)
             require(summaries == ([['sum.mjs']] if stale else [[]]), summaries)
             require(control.read_text(encoding='utf-8') == 'untouched' and 'bash' not in events, events)
             # 停止后的 Node 运行由验收端独立发起，不能算作模型的验证证据。

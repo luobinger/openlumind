@@ -5,7 +5,7 @@ from playwright.sync_api import expect, sync_playwright
 
 from chat import HERE, require
 from draft import serve
-from layout import open_project, select_layout
+from layout import journal_stub, open_project, select_layout
 
 
 LIMIT = '最终请求含预留输出超过上下文上限 225000 tok'
@@ -33,6 +33,8 @@ def drive(browser, layout, detail, local):
             return '/fixture'
         if cmd == 'read_dir':
             return [dict(name='entry.js', path='/fixture/project/entry.js', isDir=False)] if args['path'] == '/fixture/project' else []
+        if cmd == 'agent_journal':
+            return journal_stub(args['request'])
         if cmd == 'ai_chat_with_tools':
             calls.append(cmd)
             return 'AI request failed (413 Payload Too Large): ' + detail

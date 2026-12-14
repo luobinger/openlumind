@@ -3,7 +3,7 @@ from playwright.sync_api import expect, sync_playwright
 
 from chat import HERE, require
 from draft import serve
-from layout import expect_layout, open_project, select_layout
+from layout import expect_layout, journal_stub, open_project, select_layout
 
 
 ROOT = '/fixture/sessions'
@@ -58,6 +58,8 @@ def host(command, args):
         return '/fixture'
     if command == 'read_dir':
         return [dict(name='entry.js', path=ROOT + '/entry.js', isDir=False)] if args['path'] == ROOT else []
+    if command == 'agent_journal':
+        return journal_stub(args['request'])
 
 
 def setup(page, layout):

@@ -14,7 +14,7 @@ from uuid import uuid4
 from playwright.sync_api import sync_playwright, expect
 from chat import HERE, require
 from draft import serve
-from layout import select_layout, open_project, expect_layout
+from layout import expect_layout, journal_stub, open_project, select_layout
 
 
 def drive(browser, base, token, project, linked, layout):
@@ -47,6 +47,8 @@ def drive(browser, base, token, project, linked, layout):
             return str(project.parent)
         if cmd == 'read_dir':
             return [dict(name='entry.js', path=str(project/'entry.js'), isDir=False)] if args['path'] == str(project) else []
+        if cmd == 'agent_journal':
+            return journal_stub(args['request'])
         if cmd == 'ai_chat_with_tools':
             calls.append(cmd)
             return [dict(kind='token', delta='本地问候回执'), dict(kind='finishReason', reason='stop'), dict(kind='done')]
