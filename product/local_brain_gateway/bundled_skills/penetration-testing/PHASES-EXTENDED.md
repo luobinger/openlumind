@@ -4756,18 +4756,18 @@ playwright-cli find --regex "input|textarea"
 # For each input ref: fill with SQLi/XSS payloads, submit, check response
 ```
 
-### 75.6 Using MrDayOne's built-in browser (no playwright-cli needed)
+### 75.6 Using OpenLumind's built-in browser (no playwright-cli needed)
 
-MrDayOne's own browser + `capture` proxy covers most of the same security testing patterns without installing anything.
+OpenLumind's own browser + `capture` proxy covers most of the same security testing patterns without installing anything.
 The built-in browser has snapshot-based element refs, JS eval, form filling, network monitoring — same model as playwright-cli but through the agent's own tools.
 
 **When to use which:**
-- **Built-in browser** — target is accessible from MrDayOne's network, you want capture proxy for MITM, quick interactive testing, or the target requires no headless mode
+- **Built-in browser** — target is accessible from OpenLumind's network, you want capture proxy for MITM, quick interactive testing, or the target requires no headless mode
 - **playwright-cli** — need tracing/video recording, multi-browser support, headless automation, or state-save/load across sessions
 
 ```
 ┌─ Built-in Browser equivalents ─────────────────────────────────────────────┐
-│ playwright-cli command         → MrDayOne built-in equivalent              │
+│ playwright-cli command         → OpenLumind built-in equivalent            │
 │────────────────────────────────────────────────────────────────────────────│
 │ open / goto URL                → navigate to URL (opens browser pane)      │
 │ snapshot                       → read_page (returns accessibility tree     │

@@ -358,6 +358,13 @@ pub fn run() {
         builder = builder.plugin(tauri_plugin_macos_fps::init());
     }
 
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    {
+        builder = builder.on_web_content_process_terminate(|webview| {
+            watchdog::handle_webview_terminated(webview);
+        });
+    }
+
     builder
         .setup(|app| {
             #[cfg(desktop)]
@@ -575,6 +582,9 @@ pub fn run() {
             conversation_store::conversation_transcript_truncate,
             conversation_store::conversation_rendered_put,
             conversation_store::conversation_rendered_load,
+            conversation_store::conversation_checklist_read,
+            conversation_store::conversation_checklist_write,
+            conversation_store::conversation_checklist_confirm,
             session_registry::session_registry_put,
             session_registry::session_registry_beat,
             session_registry::session_registry_remove,
@@ -681,6 +691,7 @@ pub fn run() {
             mcp::skills_dir,
             mcp::skills_write_file,
             mcp::skills_delete,
+            mcp::plugin_user_config_read,
             capture::capture_url,
             capture::capture_url_frames,
             browser::browser_navigate,
@@ -721,6 +732,7 @@ pub fn run() {
             extensions::ext_install_from_path,
             terminal::term_open,
             terminal::term_output_spool,
+            terminal::term_history_page,
             terminal::term_write,
             terminal::term_resize,
             terminal::term_close,

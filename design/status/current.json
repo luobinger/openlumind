@@ -4,228 +4,96 @@
   "binary_name": "lumind-ide",
   "installed_app_path": "~/Applications/OpenLumind.app",
   "installed_binary_name": "lumind-ide",
-  "installed_sha256": "3957bec0280d69e6ba94ffb4292fffe1363e3f901abf7a9f4c91a1bfc20f18b3",
-  "installed_sha256_short": "3957bec0…",
-  "installed_date": "2026-12-11",
-  "rollback_backup": "OpenLumind.app.bak-20261211-221247",
+  "installed_sha256": "7a31f4ec34d43618a06ec0868737e8011453b85ba62eed76ec20f3e0d575fcf8",
+  "installed_sha256_short": "7a31f4ec…",
+  "installed_date": "2026-12-12",
+  "rollback_backup": "OpenLumind.app.bak-20261212-220308",
   "latest_session_log": "design/status/session_log_2026-12-13_审核复核整改与周收尾.md",
-  "latest_session_title": "审核复核整改与周收尾：目录进证据键、正式包类型名、记日记与证据作废拆分（第二、第三轮，2026-12-13）",
-  "source_branch": "feat/skills-delivery-bundle",
-  "source_base_commit": "a7b974b",
-  "source_delivery": "候选使用此分支已提交工作区（bcd53b4 为代码与回归，f353d08 为文档与交接）。未合并、推送、安装或发布。",
-  "source_vs_installed": "已装记录为 dev 24970ca，93 技能、88 工具。开发分支候选含 116 技能、92 工具及运行时改动。",
-  "agent_workspace": {
-    "verified_at": "2026-12-13",
-    "scope": "工作区 dist、隔离 Chrome、受控模型；V12 用源码网关与 Rust 捕获写入轮事件后经测试 IPC 回放，其他候选网关场景复用 r4 进程",
-    "runtime_regression": {
-      "passed": 24,
-      "total": 24,
-      "entry": "product/recon/agent_runtime/test_runtime.py",
-      "verified_at": "2026-12-13",
-      "env": "OPENLUMIND_CHAT_E2E=1，隔离 Chrome，IDE 与智能体两种布局；未指定 OPENLUMIND_E2E_BRAIN",
-      "without_browser": "7/7",
-      "note": "第三轮拆开记日记与证据作废后复验；此前的 26/26 是另含签名网关两组的口径"
-    },
-    "runtime_history": [
-      "18/18",
-      "19/19 bg18",
-      "21/21 bg22",
-      "18/23 bg23 batch timeout",
-      "23/23 bg25",
-      "25/25 bg27",
-      "25/25 bg30",
-      "25/25 bg31",
-      "26/26 bg38 (超限另测)",
-      "24/24 bg40 (含插话双驱动对照，组数按当前清单)",
-      "24/24 第三轮拆分后复验（隔离 Chrome，未指定签名网关）"
-    ],
-    "previous_regression": {
-      "offline_default": {
-        "python": 830,
-        "node": 19,
-        "total": 849
-      },
-      "npm_test": {
-        "passed": 4070,
-        "total": 4070
-      }
-    },
-    "before_wire": {
-      "offline_default": {
-        "python": 831,
-        "node": 19,
-        "total": 850
-      },
-      "gateway_source_policy": "9/9",
-      "rust_ai": "94/94"
-    },
-    "offline_default": {
-      "python": 832,
-      "node": 19,
-      "total": 851
-    },
-    "npm_test": {
-      "passed": 4080,
-      "total": 4081,
-      "skipped": 1,
-      "note": "跳过项需显式 OPENLUMIND_WAVE3_A_RESOURCES；第三轮新增只记日记的四条回归后 +4"
-    },
-    "controlled_ui": {
-      "batch": 18,
-      "tool_stop": 6,
-      "stream": 4,
-      "steering": 4,
-      "steering_compare": 4,
-      "side_session_tabs": 2,
-      "side_session_link_failed": 2
-    },
-    "gateway_source_policy": {
-      "passed": 10,
-      "total": 10
-    },
-    "controlled_wire_replay": {
-      "requests": 9,
-      "ide": "9/9",
-      "agent": "9/9",
-      "legacy_and_retry_controls": "4/4",
-      "oversized_detail_separate_replay": "2/2",
-      "native_verified": false
-    },
-    "controlled_independent_loop": {
-      "ide": "9/9",
-      "agent": "9/9",
-      "rounds": "8/8",
-      "host": "20/20",
-      "scope": "隔离页面，受控模型和受限工具，真实临时文件与 Node；插话在每轮模型调用前并入，末轮到达时补一轮"
-    },
-    "default_loop": "legacy",
-    "independent_loop_verified": false,
-    "native_first_save_reopen_verified": false,
-    "native_window": {
-      "status": "partial",
-      "verified_at": "2026-12-13",
-      "method": "副本 Info.plist 写隔离 HOME/PATH 后经 open -n 启动，WebKit 目录备份后符号链接到临时目录，测后逐文件还原",
-      "verified": [
-        "真实上游模型在原生窗口完成一轮",
-        "同一 HOME 退出重开保留会话与消息",
-        "同一 HOME 重启保留未发送草稿与首次选择的布局",
-        "原生工具卡与 Ask/Agent/Plan 模式菜单可见",
-        "命令运行中停止：命令被杀、正文停住",
-        "存档告警原文 chat.archiveUnsaved，重试后数据完整"
-      ],
-      "unverified": [
-        "布局与草稿跨重启",
-        "审批/Worker/MCP 的实际停止与句柄确认",
-        "存档告警的具体失败步",
-        "键盘与主题"
-      ],
-      "evidence": "design/status/evidence/native_window_blockers_20261213.md"
-    },
-    "native_stop_cancel": {
-      "fixed": true,
-      "source": "product/release/frontend/ol_context_wave3.js",
-      "test": "product/app/test/wave3-context-host.test.mjs",
-      "mutation_verified": true,
-      "native_reverify": true,
-      "native_evidence": "新候选 sleep 120 运行到 89 秒点停止：命令被杀、正文停住，日记 state=cancelled/reason=CANCELLED，begin→intent→cancel→receipt，一条 cancel、无 finish",
-      "why": "原生停止走旧循环，不经过 n$/Z$ 补丁，日记只写 finish INCOMPLETE"
-    },
-    "candidate_build": {
-      "sha256": "3b49374b2c7af6954b77f6e10786c82eeeb7b0745eb7bb131b091bc327a7a4bd",
-      "short": "3b49374b…",
-      "gateway_sha256": "a69b2ca627a6ab08fb753a60db0123e59d27dcfa4e9bd10629e853707cbaedde",
-      "resources": {
-        "version": "5fa9a4b97a10ae5ebafc793a3cb2543feebdbc1da022c2038c3211f0aba3b683",
-        "files": 1627,
-        "skills": 116,
-        "tools": 92,
-        "knowledge_chunks": 2046
-      },
-      "built_at": "2026-12-13",
-      "installed": false,
-      "release_ready": false,
-      "path": "product/app/target/release/bundle/macos/OpenLumind.app",
-      "note": "只构建，未安装，不含发布结论；已装包仍为 3957bec0…，r4 历史指纹保留"
-    },
-    "command_scenarios": {
-      "layouts": [
-        "ide",
-        "agent"
-      ],
-      "cases": [
-        "foreground",
-        "background",
-        "timeout",
-        "switch"
-      ],
-      "passed": 8
-    },
-    "rust_ai": {
-      "passed": 95,
-      "failed": 0
-    },
-    "rust_journal": {
-      "tests": "6/6",
-      "reopen_cases": 10,
-      "additional_reasons": 7,
-      "busy_delete_late_receipt": "1/1"
-    },
-    "rust_lib": {
-      "exit": 0,
-      "passed": 848,
-      "failed": 0,
-      "ignored": 21,
-      "internal_skips": 0,
-      "previous_passed": [
-        843,
-        844,
-        845,
-        846
-      ],
-      "previous_failures": {
-        "count": 2,
-        "tests": [
-          "machine.rs:237",
-          "shell_env.rs:114"
-        ],
-        "note": "2026-12-13 周收尾在当前环境复跑两项均通过；此前失败与运行环境的 ps 权限有关，受限沙箱里仍可能出现"
-      }
-    },
-    "run_evidence_split": {
-      "verified_at": "2026-12-13",
-      "fixed": true,
-      "source": "product/release/frontend/agent/evidence.js",
-      "rule": "提交、推送、gh 写操作、保留工作树的退出、存技能只记日记、不作废证据；回执 mutated:true、拉取/暂存/切换分支、进入或删除工作树、合并基础分支仍让证据作废；丢失回执仍进 reconcile",
-      "test": "product/app/test/agent-runtime-evidence.test.mjs",
-      "tests": "30/30",
-      "adversarial_frontend": "70 项，0 失败",
-      "mutation_verified": true,
-      "adr": "design/decisions/ADR-007_agent-run-evidence.md",
-      "user_confirmed": "2026-12-13 用户确认 save_skill 归入只记不作废（要求写进文档）"
-    },
-    "acceptance_matrix": {
-      "path": "design/architecture/agent-runtime/矩阵.md",
-      "groups": 18,
-      "fully_accepted": 0
-    },
-    "release_ready": false
+  "latest_session_title": "交付类技能与 Agent runtime 基线对齐候选",
+  "source_branch": "main",
+  "source_base_commit": "8006ca42283f2b3f9b872fb2560296fee0515ccb",
+  "status_closeout_commit": "8006ca42283f2b3f9b872fb2560296fee0515ccb",
+  "head_policy": "已装应用继续对应 source_base_commit (8006ca4)。开发合并候选的功能父为 dd74a0f，dev 基线为 7a0caad。",
+  "source_delivery": "origin/main HEAD（代码树 = 8006ca42283f2b3f9b872fb2560296fee0515ccb，即 fbdc58e --no-ff 合入 main）；已装 ~/Applications/OpenLumind.app 为同一提交构建的 sha 7a31f4ec…",
+  "source_vs_installed": "已装包 7a31f4ec…（8006ca4，含 Track 2 四断点、插件页用户配置只读 IPC 与 OL 品牌图标）。隔离工作树候选以 dev 7a0caad 为基线并加入交付类技能及 Agent runtime，尚未安装。",
+  "worktree_candidate": {
+    "verified_at": "2026-12-14",
+    "branch": "kettu/skill-dev-7a0caad",
+    "feature_parent": "dd74a0f18696c807a92a47576a20a0df04548310",
+    "dev_parent": "7a0caad1a15cc2b5944a3b7bdd89344faa2c9da9",
+    "bundled_skills": 116,
+    "agent_runtime": "包含 product/release/frontend/agent/runtime.js 与相关验收文档、网关和正式前端接线",
+    "delivery": "隔离工作树本地合并候选；未安装、未推送"
   },
-  "agent_candidate": {
-    "verified_at": "2026-12-13",
-    "path": "product/app/target/agent-candidate-20261213-r4/release/bundle/macos/OpenLumind.app",
-    "binary_sha256": "164bea59add8e032decb88e7ca7e084fc9976014abd745302ba074659337c6c3",
-    "brain_sha256": "85f9e234afc076b472f931c51abcde6fb5c9472efca78b859a9aa69948467bce",
-    "resource_version": "5fa9a4b97a10ae5ebafc793a3cb2543feebdbc1da022c2038c3211f0aba3b683",
-    "resources": {
-      "files": 1627,
-      "bundled_skills": 116,
-      "tools": 92,
-      "knowledge_chunks": 2046
+  "track2_rust_four_breakpoints": {
+    "verified_at": "2026-12-12",
+    "status": "ported from 6a52634 onto origin/main, semantically merged, all gates passed, merged --no-ff into main (f58dce1); included in the 7a31f4ec install from 8006ca4",
+    "source_commit": "6a52634f963860a36ca7ce6d728a8e82200d264d",
+    "topic_branch": "kettu/track-2-rust-main",
+    "topic_commit": "0efb0aa",
+    "main_merge_commit": "f58dce13cc4ca4a24879aa43d9968c29f554bc99",
+    "files": [
+      "product/app/src-tauri/src/conversation_store.rs",
+      "product/app/src-tauri/src/lib.rs",
+      "product/app/src-tauri/src/mcp.rs",
+      "product/app/src-tauri/src/media_tools.rs",
+      "product/app/src-tauri/src/output_spool.rs",
+      "product/app/src-tauri/src/tasks.rs",
+      "product/app/src-tauri/src/terminal.rs"
+    ],
+    "capabilities": {
+      "B01": "OutputSpool::new_persistent + term_history_page + TermEvent::Exit(code/signal/reason/error) + TaskDiagnostics + 8s stdin probe only when needs_stdin && !output_seen; retains P0-3 total_bytes() and terminal_spool_note",
+      "A02": "conversation_checklist_steps table + conversation_checklist_read/write/confirm with optimistic lock, user_override precedence, needsVerification/safeToRetry recovery flags, and operationId confirmation",
+      "C01": "office_preview real extraction for docx/xlsx/pptx/pdf/text with 64 MiB file / 8 MiB ZIP entry / 32 MiB total decompression bounds",
+      "C02": "model_records_place_memories explicit source scan, secret redaction preview, SHA-256 idempotent import, batchId undo preserving user-edited files, hard refusal of ~/.mrdayone and ~/.lumind"
     },
-    "local_signature_verified": true,
-    "notarized": false,
-    "release_ready": false,
-    "evidence": "design/status/evidence/agent_resources_20261213.json"
+    "tests": "cargo test --locked --lib -- --test-threads=1: 880 passed / 0 failed / 20 ignored; directed output_spool 6/6, terminal 8/8, tasks 34/34, conversation_store 30/30, media_tools 6/6, model_records 2/2; npm test 4056 pass / 0 fail / 2 skip (4058); IPC parity 5/5; prepare_dist --check exit 0; run_offline.sh 117 files / 764/764 ALL GREEN",
+    "installed_state": "已随 7a31f4ec…（8006ca4）覆盖安装，Track 2 所含 B01/A02/C01/C02 与既有主线能力一并生效。"
+  },
+  "alignment_01432_t09": {
+    "verified_at": "2026-12-12",
+    "status": "5717a9d merged --no-ff into main (94fa313); rebuilt, installed, verified and live smoke tested; status docs closed",
+    "main_merge_commit": "94fa3133f4afb6047800f6973ba50d0772e1b106",
+    "merged_topic_commit": "5717a9d56957284ccdf63661e29f315c2e3d9e37",
+    "merged_items": [
+      "1620bd9: 0.14.32 对齐收口基线并移除 mdo/ 死代码",
+      "2a71f06 / 4608500: Track 1 code-map 降级与 Track 3 Agent 主链回执/顾问上限",
+      "246be6b (P0-2): WebView 终止自动重载与崩溃风暴看门狗",
+      "240e0c8 (P0-3): 工具回执三态与写字节口径",
+      "cf6b5f8 + d6375e2/fa1c4f8 (P0-1): 网关/Rust 断流字节续传与失败回落保留 stream_break_message",
+      "c8c031c (P1-3): 会话名册格式 4 项对齐",
+      "da7d9c9 (P1-1): MCP 工具指纹仅可疑变更才冻结",
+      "827ece7 (P1-4): machine_probe_command 前端路由补丁接线",
+      "94fa313 (merge 5717a9d): 清理 5 份内置技能、同步 machine/pwsh schema 与测试、精修 agent_core 与工具目录"
+    ],
+    "installed_sha256": "c19db1d41052c6e69f34ef40fba0568a69fe95d025a50096c83b21bd97a7be7b",
+    "previous_installed_sha256": "3957bec0280d69e6ba94ffb4292fffe1363e3f901abf7a9f4c91a1bfc20f18b3",
+    "rollback_backup": "OpenLumind.app.bak-20261212-195950",
+    "tools": 92,
+    "prompt_modules": 36,
+    "bundled_skills": 93,
+    "knowledge_chunks": 2046,
+    "resource_files": 1574,
+    "resource_version": "8198037c00e217e70344b65ff2bab9fc9c03088a5e6b6c997584f9d64ed609ae",
+    "install_verify": "install_app.sh build (exit 0, 7m05.36s) / install (exit 0, 3.036s) / verify (exit 0, 0.944s); bundle ai.openlumind v1.2.0; authority Lumind Local Signing; dist/assets/main-CGE5mEQB.js contains machine_probe_command; test_bundled_host 3/3 passed",
+    "live_smoke": {
+      "health": "HTTP 200; status ok; managed true; runtime_protocol 1; tools 92; tools_legacy_v3 144; knowledge_chunks 2046; version 0dc6858f668a08c5",
+      "bundled_runtime": "_MEI*/prompts_v3/prompt_graph.json 36 modules (6 core, 4 modes), 92 tools; _MEI*/bundled_skills 93 dirs",
+      "no_token_auth": "GET /api/custom-models HTTP 401 local_runtime_unauthorized; POST /v1/stream/resume HTTP 401 local_runtime_unauthorized",
+      "stream_resume_missing": "POST /v1/stream/resume with token -> HTTP 404 stream_resume_not_found",
+      "runtime_artifacts": "~/.openlumind/sessions/INDEX.md (0600, 15009B); chat-mirror/tauri___localhost/{closed,open,roster}.json.gz (3 files, 0600, gzip valid JSON); shell-snapshot/zsh.sh (0600, 4917B); no crash.log",
+      "custom_models_config": "custom-models.json sha256 030089f005451ab280522636b524585a30aa383a5f12c0b3025728fb46038536 untouched (mtime Dec 12 08:17:31 2026)",
+      "mrdayone_untouched": "~/.mrdayone mtime Dec 12 16:09 unchanged"
+    },
+    "offline_gate": "run_offline.sh ALL GREEN; 117 files, 745 Python + 19 Node = 764/764 (after prompt_v3_oracle build & doc link sync)",
+    "not_verified_in_this_round": [
+      "npm test rerun on 94fa313",
+      "cargo test --lib rerun on 94fa313",
+      "automation-framework test rerun",
+      "WKWebView interactive click E2E",
+      "live remote model/proxy E2E",
+      "remaining optional P1-2 / P2 items"
+    ]
   },
   "p0_openai_responses_fix": {
     "verified_at": "2026-12-11",
@@ -261,6 +129,32 @@
     "custom_models_config": "custom-models.json sha256 f5ad1c8285132af80afff2bc514da40f5762cf046c5d6fa1f575014aafa45f65; 3 items; active present; mtime 2026-12-11 21:48:48（早于本次 22:12 安装），安装未改写",
     "install_verify": "install_app.sh build/install/verify exit 0; bundle ai.openlumind; authority Lumind Local Signing; resources 1567 files / 93 skills / 88 tools / 2046 chunks / resource_version 1a3eba26e58859923a76787295d352006b859e5f35e814978973f44e34056ea8"
   },
+  "track3_agent_p0": {
+    "verified_at": "2026-12-12",
+    "status": "merged into main (4608500); included in c19db1d4… (94fa313 / T09) and later 7a31f4ec… (8006ca4)",
+    "merged_commit": "4608500cbe0a1058212abec716fb1ba824cb1af9",
+    "installed_sha256": "c19db1d41052c6e69f34ef40fba0568a69fe95d025a50096c83b21bd97a7be7b",
+    "branch": "kettu/track-3-agent-p0-a01a03a04-a05a06",
+    "baseline_audit": {
+      "A01": "已有：宿主按 turn generation 持有快照，stop/new instruction 使未派发工具作废；基线审批键按 root+session+归一化命令/目标生成。补齐：回执 operationId+参数摘要，插话作废回归。",
+      "A03": "已有：runWithHealing 假成功/回退、agent_health.inspect_result/wall_state、顾问 6 次上限。补齐：取消与零测试/测试未启动分开、长日志首错、页面业务断言、回退前版本备份、/api/agent/advisor 遵守 wallAutoAdvisor、前端 6 次上限与无新证据不增额。",
+      "A04": "已有：_argIssue→invalid_arguments、user_denied attempted=false、Kxt/ZT 把 search_tools 结果并入同轮工具表、notebook_edit 的 Lzt 单元格编辑、PermissionDenied 钩子反馈附回原工具结果。补齐：统一 executed/denied/invalid_arguments/failed/cancelled 回执与真实链路测试。",
+      "A05": "已有：productDocs 开关与 safe_label 脱敏、productDocs:false 守卫。补齐：宿主显式 false 覆盖本地 true 的测试、正式前端 productBlock 关闭不发请求的测试。六个独立提示词消费点：edit_rewrite/edit_transform/research_prompt/design_research_prompt 经 A1 读取；compact/next_action 未被正式前端消费（客户端使用内置压缩/预测提示词）。"
+    },
+    "files": [
+      "product/release/frontend/ol_model_dialog.js",
+      "product/local_brain_gateway/agent_health.py",
+      "product/local_brain_gateway/gateway.py",
+      "product/recon/wave2/test_agent_ecosystem.py",
+      "product/recon/wave3_context/test_context.py",
+      "product/app/test/wave3-agent-receipts.test.mjs"
+    ],
+    "tests": "npm 4051 pass / 0 fail / 2 skip（4053）；wave3-agent-receipts 11/11；wave3-context-host 28/29 + 1 skip；prepare_dist apply/check exit 0；offline 116 files / 751/751 ALL GREEN（已含 Track 1 code-map 修复 2a71f06）",
+    "mutation_evidence": "receipt-cancel、advisor-cap、search-sync 三个变异分别让对应用例转红，还原后全绿",
+    "historical_branch_boundaries": [
+      "4608500 合入 main 前的原轨边界：未重装、未 git push、未修改 Rust 与 Track 1/2 独占文件、未触碰 ~/.openlumind 或 ~/.lumind；现已随 4608500 合入 main 并随 T09 c19db1d4… 覆盖安装"
+    ]
+  },
   "wave3_reinstall": {
     "verified_at": "2026-12-11",
     "installed_sha256": "2b4e59e4740e46d8386bcc279ca8a2cd6ae68969fa3279086dbbbb2d2a829f0f",
@@ -272,12 +166,161 @@
     "custom_models_config": "custom-models.json unchanged sha256 b91936f6e85e02aa9a3d55f197abd2f8430f26cff54740024e0dfbb772c7bd47; 4 items; active id present",
     "offline_recheck": "exit 0 ALL GREEN; 115 files; 703/703 Python + 19/19 Node = 722/722; floor 115/722; SSOT consistency and 0 broken links passed"
   },
-  "tests": {
-    "npm_test_passed": 4080,
+  "latest_verified_measurements": {
+    "note": "插件页/品牌图标修复提交 8006ca4（源自 fbdc58e）已完成全量 Rust --lib、npm test、IPC parity、prepare_dist apply/check 与 run_offline.sh 实跑；2026-12-14 main→dev 合并树（product/ = main 80504eb）复跑了 npm、Rust、automation、网关与离线门禁，server_prompts 未复跑。",
+    "offline_gate": {
+      "commit": "8006ca42283f2b3f9b872fb2560296fee0515ccb",
+      "files": 117,
+      "python_passed": 746,
+      "node_passed": 19,
+      "assertions_passed": 765,
+      "assertions_total": 765,
+      "status": "ALL GREEN"
+    },
+    "npm_test": {
+      "commit": "8006ca42283f2b3f9b872fb2560296fee0515ccb",
+      "merged_into": "8006ca4",
+      "passed": 4056,
+      "failed": 0,
+      "skipped": 2,
+      "total": 4058
+    },
+    "cargo_test_lib": {
+      "commit": "8006ca42283f2b3f9b872fb2560296fee0515ccb",
+      "note": "独立 session 实跑 --test-threads=1，含 Track 2 与插件配置读取三条新单测",
+      "passed": 883,
+      "failed": 0,
+      "ignored": 20
+    },
+    "automation_test_lib": {
+      "status": "rerun_on_merge_20261214",
+      "commit": "merge tree product/ = 8006ca4 = main 80504eb",
+      "passed": 94,
+      "failed": 0,
+      "ignored": 13,
+      "latest_historical_wave3": {
+        "commit": "d556087 (Wave 3)",
+        "passed": 94,
+        "failed": 0,
+        "ignored": 13
+      }
+    },
+    "server_prompts": {
+      "status": "not_rerun_on_94fa313",
+      "latest_recorded": {
+        "source": "historical branch 934b4ed (prompts.rs 与 origin/main 相比未改；prompts/ 与 tools_01431.json 在 5717a9d 有后继精修)",
+        "passed": 108,
+        "failed": 0
+      }
+    },
+    "test_brain": {
+      "commit": "94fa3133f4afb6047800f6973ba50d0772e1b106",
+      "note": "含在 run_offline.sh 中实跑（亦在 934b4ed 独立跑过 143/143；test_brain.py 与 934b4ed 相同）",
+      "passed": 143,
+      "total": 143
+    },
+    "eval_agent_behavior_gateway": {
+      "commit": "cf6b5f8830b6bd9084e43f4fc3b3ceeef2267c68",
+      "passed": 5,
+      "total": 5
+    },
+    "merge_20261214": {
+      "verified_at": "2026-12-14",
+      "verified_merge_pushed_to_origin_dev": "8af97f62e65166242e6935998accb1b07dbedaac",
+      "merge": "local dev f358702 (first parent) + main 80504eb (second parent); product/ tree equals main",
+      "prepare_dist": "apply exit 0 (16.3s); --check exit 0 (13.3s)",
+      "npm_test": {
+        "passed": 4056,
+        "failed": 0,
+        "skipped": 2,
+        "total": 4058
+      },
+      "cargo_test_lib": {
+        "passed": 883,
+        "failed": 0,
+        "ignored": 20
+      },
+      "automation_test_lib": {
+        "passed": 94,
+        "failed": 0,
+        "ignored": 13
+      },
+      "gateway_tests": "test_brain 143/143; test_lc1 10/10; test_openai_responses 23/23; test_stream_resume 25/25",
+      "offline_gate": {
+        "files": 117,
+        "python_passed": 746,
+        "node_passed": 19,
+        "assertions_passed": 765,
+        "assertions_total": 765,
+        "status": "ALL GREEN"
+      }
+    }
+  },
+  "remaining_optional_01432": [
+    {
+      "id": "P1-2",
+      "item": "permissionMode 四档（plan 过滤写/执行工具）",
+      "status": "needs_decision",
+      "note": "需产品拍板后实施"
+    },
+    {
+      "id": "task_acceptance",
+      "item": "task_acceptance 开关（task_update(completed) 强校验验证证据）",
+      "status": "not_started",
+      "note": "/api/ide-prompts 未下发对应 flags"
+    },
+    {
+      "id": "browser_actions_plus20",
+      "item": "browser +20 action 增量",
+      "status": "not_started",
+      "note": "tools_01431.json 目录仍为 49 action，需逐 action 核对后端实现后按实接入"
+    },
+    {
+      "id": "devices_local_4",
+      "item": "devices 单机 4 项（status / activity / inventory / copy_setup）",
+      "status": "not_started",
+      "note": "目录含 17 action，前端与 Rust 后端尚无 case \"devices\" 映射与执行层"
+    },
+    {
+      "id": "P1-5",
+      "item": "assembly* / doc_reconcile 工具",
+      "status": "needs_decision",
+      "note": "需先与 OL plugin / schedule 体系及 docReconcile 能力做映射决策"
+    },
+    {
+      "id": "P2-1_P2-3",
+      "item": "P2-1 数据策略 ask_tools/deny_tools 与 P2-3 多智能体 to/fork/name/wait/isolation 及 ~/.openlumind/agents/*.md",
+      "status": "not_started",
+      "note": "可选扩展项"
+    },
+    {
+      "id": "explicit_na",
+      "item": "明确 N/A（不引入/单机不适用）",
+      "status": "na",
+      "items": [
+        "deploy_site（MDO 云端域名）",
+        "remote relay/pay/pause/token/list/resume/remove",
+        "云账号 / 钱包 / 邮件 / iOS 模拟器 / 计费",
+        "devices 15 个云端 action",
+        "run_cmd（与 bash/pwsh 重复）",
+        "machine 14 个逆向/防篡改 action（保持 supported:false）",
+        "answer_check 默认全开",
+        "MDO 品牌署名"
+      ]
+    }
+  ],
+  "not_verified_in_final_tree": [
+    "server prompts unit tests on f58dce1 tree (latest recorded: 108 pass / 0 fail on historical branch 934b4ed)",
+    "real WKWebView embedded webpage click E2E",
+    "live public model / proxy end-to-end chat"
+  ],
+  "historical_tests_wave3": {
+    "note": "2026-12-11 Wave 3 三轨集成历史实测快照，勿当作 0.14.32 最终树结果",
+    "npm_test_passed": 4037,
     "npm_test_failed": 0,
-    "cargo_test_lib_passed": 848,
+    "cargo_test_lib_passed": 814,
     "cargo_test_lib_failed": 0,
-    "cargo_test_lib_ignored": 21,
+    "cargo_test_lib_ignored": 20,
     "automation_test_lib_passed": 94,
     "automation_test_lib_failed": 0,
     "server_prompts_passed": 134,
@@ -286,15 +329,13 @@
     "server_all_failed": 0,
     "server_all_ignored": 2,
     "rust_lib_warnings": 62,
-    "offline_files": 120,
-    "offline_assertions": 858,
-    "npm_test_skipped": 1,
+    "offline_files": 115,
+    "offline_assertions": 722,
+    "npm_test_skipped": 2,
     "automation_test_lib_ignored": 13,
     "rust_test_warnings": 43
   },
   "test_provenance": {
-    "weekly_close_20261213": "2026-12-13 周收尾实测：npm test 4081 项，4080 通过、1 跳过；严格运行时不开浏览器 7/7，OPENLUMIND_CHAT_E2E=1 为 24/24（隔离 Chrome，未指定签名网关）；桌面壳 cargo test --locked --lib 848 通过、0 失败、21 忽略；自动化框架 94 通过、0 失败、13 忽略；网关 test_brain 149、test_lc1 10、test_openai_responses 23；策略 test_policy 11；对抗脚本网关 19 项、前端 70 项；prepare_dist apply 与 --check 均 3/3；离线 120 文件、839 Python + 19 Node 合计 858/858 ALL GREEN。未跑真实上游，未启动原生窗口。代码与回归提交为 bcd53b4，文档与交接为 f353d08；未合并、未推送、未安装。",
-    "agent_runtime_20261213": "npm test 指定随包 Code Map。离线打开 OPENLUMIND_CHAT_E2E 并指定 OPENLUMIND_E2E_BRAIN 为 r4 签名包内网关，837 Python + 19 Node，含运行时 14/14。正式 dist 以隔离 Chrome 验收 IDE 和智能体布局，未跑真实上游和 r4 原生窗口。桌面壳两项因 ps 启动权限失败，退出 101。其余历史记录保留原口径。下方 Wave3 数字仅供对照。",
     "integration_counts": "Wave3 three-track integration session; raw logs in product/app/target/wave3-final-*.log; all six gates exit 0",
     "historical_counts": [
       "server_prompts",
@@ -308,8 +349,8 @@
   },
   "wave3_integration": {
     "verified_at": "2026-12-11",
-    "status": "Final; three tracks cherry-picked in order; shared wiring integrated; six gates passed; fast-forward merged into dev d556087 and covered-installed as 2b4e59e4…; superseded by the P0 install 3957bec0…; dev/main aligned",
-    "final_session_log": "design/status/session_log_2026-12-11_路线B2_Wave3三轨合入_Final.md",
+    "status": "Final; three tracks cherry-picked in order; shared wiring integrated; six gates passed; fast-forward merged into dev d556087 and covered-installed as 2b4e59e4…; superseded by the P0 install 3957bec0… and later 7a31f4ec…; dev/main aligned",
+    "final_session_log": "design/archive/sessions/session_log_2026-12-11_路线B2_Wave3三轨合入_Final.md",
     "gates_passed": 6,
     "gates_failed": 0,
     "base_commit": "1088a64eba31948da408f520448fe91869869491",
@@ -511,53 +552,36 @@
       "environment manifest UI"
     ]
   },
-  "bundled_skills": {
-    "source_total": 116,
-    "installed_total": 93,
-    "added_2026_12_12": 23,
-    "branch": "feat/skills-delivery-bundle",
-    "note": "23 个交付类技能已并入源码 bundled_skills 并通过目录扫描、网关单测与 npm test；已装包未重装，仍为 93 技能"
-  },
-  "mcp_services": {
-    "total": 6,
-    "bundled_added_2026_12_12": [
-      "context7",
-      "deepwiki",
-      "exa",
-      "grep",
-      "captae"
+  "plugin_page_and_brand_fix": {
+    "verified_at": "2026-12-12",
+    "status": "read-only plugin_user_config_read IPC + frontend routing; OL brand logo wired into dist; all gates green; built, installed, verified and live smoke tested",
+    "topic_branch": "kettu/google",
+    "topic_commit": "fbdc58ef8c9fc3e05abd4a76bc5ed10317f94281",
+    "main_merge_commit": "8006ca42283f2b3f9b872fb2560296fee0515ccb",
+    "files": [
+      "product/app/src-tauri/src/mcp.rs",
+      "product/app/src-tauri/src/lib.rs",
+      "product/release/frontend/ol_user_paths.js",
+      "product/release/frontend/patch_user_paths.py",
+      "product/release/frontend/test_user_paths.py",
+      "product/release/frontend/test_ipc_command_parity.py",
+      "product/scripts/prepare_dist.sh",
+      "product/app/public/logo.png"
     ],
-    "config": "~/.openlumind/mcp.json",
-    "backup": "mcp.json.bak-20261212-224931"
-  },
-  "office_templates": {
-    "path": "product/reference/office-templates",
-    "local_count": 36,
-    "local_mb": 580,
-    "tool": "fill.py",
-    "server_library": "~6400 PPT / ~5800 Excel / ~600 Word",
-    "enumerable": false,
-    "note": "七牛 S3 私有桶 + 检索接口无分页 + 无可用 API key，只能按主题检索增量补"
-  },
-  "tool_catalog": {
-    "full_144_local": true,
-    "active_92_local": true,
-    "legacy_switch": "OPENLUMIND_TOOL_CATALOG=legacy144",
-    "missing_impl": [
-      "generate_image",
-      "generate_3d",
-      "generate_sound",
-      "generate_music",
-      "generate_voice",
-      "generate_motion",
-      "generate_texture",
-      "auto_rig",
-      "capture_* raw",
-      "office_read/office_write/office_edit",
-      "figma",
-      "deploy_site",
-      "remember",
-      "recall_conversation"
-    ]
+    "root_cause": "plugin page used files::read_text_file/read_dir on ~/.openlumind, which blocked_home_subpath rejects as a sensitive directory; copy still said ~/.mrdayone; /logo.png was the upstream M mark",
+    "ipc_contract": "plugin_user_config_read() -> {appDir, settingsExists, settingsText, settingsError, agents[], agentsErrors[], ccPlugins[]}; read-only; confined to ~/.openlumind; symlink targets resolved inside their base; settings 1 MiB, agent 128 KiB & 128 files, plugin doc 512 KiB & 128 dirs",
+    "security_boundary": "files.rs sensitive-directory guard untouched; ~/.openlumind is not added to the generic tool allowlist; ~/.mrdayone and ~/.lumind are never read",
+    "copy_policy": "user-level ~/.mrdayone paths in visible/model-facing copy moved to ~/.openlumind; project .mrdayone, legacy skill meta and ~/.mrdayone/assemblies/.backup migration backup kept",
+    "logo": "product/app/public/logo.png = 512x512 transparent OL green mark; prepare_dist.sh copies and verifies both dist/logo.png and dist/assets/logo--*.png; src/assets/logo.png and src-tauri/icons/icon.png unchanged",
+    "empty_state": "ownConfig.items no longer suppresses \"还没有插件。\" when no plugins/agents are installed; read errors still suppress it and are shown",
+    "tests": "cargo test --locked --lib -- --test-threads=1 883/0/20; npm test 4056/0/2 (4058); test_user_paths 2/2; IPC parity 5/5; prepare_dist apply/check exit 0; run_offline 117 files 746 Python + 19 Node = 765/765 ALL GREEN; three mutation checks turned red",
+    "install_verify": "install_app.sh build exit 0 (5m20s); install exit 0; verify exit 0; rollback OpenLumind.app.bak-20261212-220308; binary sha256 7a31f4ec34d43618a06ec0868737e8011453b85ba62eed76ec20f3e0d575fcf8",
+    "live_smoke": {
+      "health": "HTTP 200; status ok; managed true; runtime_protocol 1; tools 92; tools_legacy_v3 144; knowledge_chunks 2046; version 0dc6858f668a08c5",
+      "plugin_page": "设置 › 插件（已安装）：无 access denied；显示「还没有插件。」空态与「管理自定义配置 / 你在 ~/.openlumind 里写的员工、钩子、命令和工具。声明的工具 2」；截图已在会话中留证",
+      "appearance": "设置 › 外观 › 应用图标：软件图标预览为 OL 绿色透明 mark（非上游 M）；截图已在会话中留证",
+      "user_dirs": "~/.mrdayone mtime 2026-12-12 16:09:44 unchanged; ~/.lumind mtime 2026-12-10 10:10:02 unchanged; ~/.openlumind 只读核查，未创建 settings.json/agents；mcp.json sha256 4970fcfa… unchanged",
+      "install": "install_app.sh build/install/verify exit 0; lumind-ide sha256 7a31f4ec…; rollback OpenLumind.app.bak-20261212-220308"
+    }
   }
 }

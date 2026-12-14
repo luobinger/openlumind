@@ -1,9 +1,0 @@
-# <Host>：/bin/zsh 交互式配置里的函数，智能体的命令开头加载（src-tauri/src/shell_snapshot.rs）。自动生成，别手改。
-eval 'my_helper () {
-	# 这里是从用户交互式 shell 快照下来的函数体
-	print -r -- "$@"
-}'
-eval 'another_helper () {
-	# 只快照函数，不快照 alias / 变量 / 交互式提示符
-	command true
-}'

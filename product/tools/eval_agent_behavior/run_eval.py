@@ -50,6 +50,22 @@ def gateway_adapter():
             seen.append({"path": self.path, "tools": [x for x in names if x]})
             if (j.get("model") or "").endswith("fail429"):
                 return self._send(429, {"error": {"message": "rate limited", "type": "rate_limit_error"}})
+            if j.get("stream"):
+                self.send_response(200)
+                self.send_header("content-type", "text/event-stream")
+                self.end_headers()
+                if self.path.endswith("/responses"):
+                    c1 = b'data: {"type":"response.output_text.delta","delta":"hello "}\n\n'
+                    c2 = b'data: {"type":"response.output_text.delta","delta":"world"}\n\ndata: {"type":"response.completed","response":{"status":"completed"}}\n\n'
+                else:
+                    c1 = b'data: {"choices":[{"delta":{"content":"hello "}}]}\n\n'
+                    c2 = b'data: {"choices":[{"delta":{"content":"world"}}]}\n\ndata: [DONE]\n\n'
+                self.wfile.write(c1)
+                self.wfile.flush()
+                time.sleep(0.05)
+                self.wfile.write(c2)
+                self.wfile.flush()
+                return
             self._send(200, {"id":"x","object":"chat.completion","choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1}})
     mp = _free(); srv = http.server.ThreadingHTTPServer(("127.0.0.1", mp), H)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -76,10 +92,33 @@ def gateway_adapter():
         rec("transport","byo_chat_ok","PASS" if r.status_code==200 else "FAIL", f"status={r.status_code}")
         rec("transport","tools_forwarded","PASS" if any(s["tools"] for s in seen) else "FAIL",
             f"upstream_seen={len(seen)} tooled={sum(1 for s in seen if s['tools'])}")
-        # stream resume —— 已知缺口 P0-1：全仓无 /v1/stream/resume
-        rr = httpx.post(base+"/v1/stream/resume", json={"session":"s","offset":0}, timeout=5)
-        rec("transport","stream_resume","XFAIL" if rr.status_code==404 else ("PASS" if rr.status_code<400 else "FAIL"),
-            f"status={rr.status_code}（P0-1 待实现：断流字节续传）")
+        # stream resume —— P0-1 断流字节续传
+        before_seen = len(seen)
+        part1 = b""
+        resume_hdrs = dict(byo, **{
+            "x-ide-stream-resume": "1",
+            "x-ide-session-id": "eval-sess",
+            "x-ide-run-id": "eval-run",
+        })
+        with httpx.stream("POST", base+"/v1/chat/completions", headers=resume_hdrs,
+                          json={"model":"mock","stream":True,"messages":[{"role":"user","content":"hi"}]}, timeout=8) as sr:
+            for ch in sr.iter_bytes():
+                if ch:
+                    part1 = ch[:max(1, len(ch)//2)] if len(ch) > 1 else ch
+                    break
+        rr = httpx.post(base+"/v1/stream/resume", json={"session":"eval-sess","run":"eval-run","offset":len(part1)}, timeout=5)
+        r404 = httpx.post(base+"/v1/stream/resume", json={"session":"missing","run":"missing","offset":0}, timeout=5)
+        upstream_delta = len(seen) - before_seen
+        ok_resume = (
+            bool(part1)
+            and rr.status_code == 200
+            and b"world" in (part1 + rr.content)
+            and b"[DONE]" in (part1 + rr.content)
+            and upstream_delta == 1
+            and r404.status_code == 404
+        )
+        rec("transport","stream_resume","PASS" if ok_resume else "FAIL",
+            f"status={rr.status_code}, upstream_calls={upstream_delta}, miss_status={r404.status_code}")
         # 错误归一 429
         r429 = httpx.post(base+"/v1/chat/completions", headers=byo,
                           json={"model":"fail429","messages":[{"role":"user","content":"hi"}]}, timeout=8)

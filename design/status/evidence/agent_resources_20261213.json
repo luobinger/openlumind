@@ -642,12 +642,12 @@
     "scenarios": {
       "deferred": {
         "build_app_entries": 0,
-        "system": 20700,
+        "system": 20457,
         "tools": 1
       },
       "minimal": {
         "build_app_entries": 0,
-        "system": 20536,
+        "system": 20293,
         "tools": 1
       },
       "reader": {
@@ -657,7 +657,7 @@
       },
       "with_catalog": {
         "build_app_entries": 1,
-        "system": 58877,
+        "system": 58633,
         "tools": 1
       },
       "worker": {
@@ -698,9 +698,9 @@
     ]
   },
   "R03": {
-    "action_slots": 389,
+    "action_slots": 391,
     "active": 92,
-    "agent_visible_slots": 389,
+    "agent_visible_slots": 391,
     "empty_header": 0,
     "executor_verification": "pending_all",
     "legacy": 144,
@@ -979,7 +979,7 @@
   },
   "R06": {
     "cache_mismatches": 0,
-    "cache_missing": 0,
+    "cache_missing": 36,
     "catalog_entries": 36,
     "gateway_build_by_suffix": {
       ".docx": 0,
@@ -990,15 +990,15 @@
     "index_valid": true,
     "local": {
       ".docx": 0,
-      ".pptx": 36,
+      ".pptx": 0,
       ".xlsx": 0
     },
-    "pptx_containers": 36,
-    "prefix_size_name_matches": 36,
+    "pptx_containers": 0,
+    "prefix_size_name_matches": 0,
     "render_and_export": "not_run",
     "rights": "unknown",
     "sha256_prefix_chars": 16,
-    "slide_parts": 889
+    "slide_parts": 0
   },
   "R07": {
     "basis": "source_build_inputs_only",

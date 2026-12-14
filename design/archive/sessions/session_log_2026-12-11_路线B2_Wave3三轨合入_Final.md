@@ -60,7 +60,7 @@ SSOT、活跃文档 0 断链、Frontmatter、仓库卫生与网关协议检查�
 ## 文档与归档
 
 - `current.json`、`HANDOFF.md`、`构建与运行状态.md`、`复刻进度总览.md`、根 `INDEX.md` 与 `website/public/INDEX.md` 已同步；易变数字继续只由 `current.json` 承载。
-- 活跃日志保留本 Final 与 [P0 记录](session_log_2026-12-11_P0_OpenAI兼容模型Responses-first修复与覆盖安装.md)；[Wave 2 Final](../archive/sessions/session_log_2026-12-11_路线B2_Wave2双轨合入_Final.md) 与 [Wave 1 Final](../archive/sessions/session_log_2026-12-11_路线B2_Wave1双轨合入_Final.md) 均按“最多 2 份活跃日志”规则 `git mv` 归档，全部引用链接同步更新。
+- 活跃日志保留本 Final 与 [Wave 2 Final](session_log_2026-12-11_路线B2_Wave2双轨合入_Final.md)；[Wave 1 Final](../archive/sessions/session_log_2026-12-11_路线B2_Wave1双轨合入_Final.md) 按“最多 2 份活跃日志”规则 `git mv` 归档，全部引用链接同步更新。
 - A/B/C 三轨交付日志已在各轨提交中直接进入 `design/archive/sessions/`。
 
 ## 浏览器冒烟与既有品牌残留

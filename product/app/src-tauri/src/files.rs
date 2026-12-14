@@ -2341,6 +2341,18 @@ pub fn write_text_file(path: String, content: String) -> Result<(), String> {
     atomic_write_text(&resolved, &content)
 }
 
+/// 文件写入回执的唯一口径，必须与发布前端 `ol_model_dialog.js::writeReceiptText`
+/// 逐字一致（wave3-agent-receipts 有源码一致性守卫）：新建 / 改写 + **UTF-8 字节数**。
+/// 不能用字符数或行数冒充——同一段中文在不同编码下字节数不同，下游核对落盘大小时
+/// 只有字节数是可复算的。
+pub(crate) fn write_receipt_text(path: &str, created: bool, bytes: usize) -> String {
+    if created {
+        format!("新建了 {path}（{bytes} 字节）")
+    } else {
+        format!("改写了 {path}（{bytes} 字节）")
+    }
+}
+
 #[tauri::command(async)]
 pub fn write_text_file_diagnosed(
     path: String,
@@ -2355,8 +2367,16 @@ pub fn write_text_file_diagnosed(
         report["written"] = serde_json::json!(false);
         return Ok(report);
     }
-    write_text_file_if_unchanged(path, expected_content, content)?;
+    // created 由写入契约决定，不在写前再 exists()：expected_content=None 走
+    // atomic_create_text（no-clobber），只有文件本来不存在才会成功；Some 走 CAS
+    // 替换，前提是文件已存在。用契约判定比「先看盘再写」少一个竞态窗口。
+    let created = expected_content.is_none();
+    let bytes = content.len();
+    write_text_file_if_unchanged(path.clone(), expected_content, content)?;
     report["written"] = serde_json::json!(true);
+    report["created"] = serde_json::json!(created);
+    report["bytes"] = serde_json::json!(bytes);
+    report["receipt"] = serde_json::json!(write_receipt_text(&path, created, bytes));
     Ok(report)
 }
 
@@ -4447,6 +4467,31 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "");
         assert!(staged_files_for(&path).is_empty());
         let _ = std::fs::remove_file(path);
+    }
+
+    /// 写文件回执：新建 / 改写必须能分辨，大小按 **UTF-8 字节** 报。
+    /// 「abc中文」= 3 + 6 = 9 字节（不是 5 个字符、不是 1 行），与发布前端
+    /// `writeReceiptText` 逐字一致。
+    #[test]
+    fn diagnosed_write_reports_created_rewritten_and_utf8_bytes() {
+        let root = std::env::temp_dir().join(format!("p03-write-receipt-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        register_workspace_root(root.to_string_lossy().into_owned()).unwrap();
+        let path = root.join("a.txt");
+        let text = path.to_string_lossy().into_owned();
+
+        let first = write_text_file_diagnosed(text.clone(), None, "abc中文".into(), None).unwrap();
+        assert_eq!(first["written"], true);
+        assert_eq!(first["created"], true);
+        assert_eq!(first["bytes"], serde_json::json!(9));
+        assert_eq!(first["receipt"], serde_json::json!(format!("新建了 {text}（9 字节）")));
+
+        let second = write_text_file_diagnosed(text.clone(), Some("abc中文".into()), "改".into(), None).unwrap();
+        assert_eq!(second["created"], false);
+        assert_eq!(second["bytes"], serde_json::json!(3));
+        assert_eq!(second["receipt"], serde_json::json!(format!("改写了 {text}（3 字节）")));
+
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

@@ -254,3 +254,7 @@ node design/archive/evidence/fix_adversarial_2026-12-13.mjs
 bash product/scripts/prepare_dist.sh && bash product/scripts/prepare_dist.sh --check
 bash product/recon/run_offline.sh
 ```
+
+## 六、合入 dev 基线对齐记录（2026-12-14）
+
+在隔离工作树 `kettu/skill-dev-7a0caad` 将功能分支 `feat/skills-delivery-bundle`（`dd74a0f18696c807a92a47576a20a0df04548310`）与 `dev`（`7a0caad1a15cc2b5944a3b7bdd89344faa2c9da9`）完成语义合并，并清除历史遗留目录 `mdo/` 与 `code-map` 3 份旧脚本。本轮未重新打包或覆盖安装本机应用；当前已装应用继续对应 [current.json](current.json) 所载 `7a31f4ec34d43618a06ec0868737e8011453b85ba62eed76ec20f3e0d575fcf8`（`7a31f4ec…`，`main` `8006ca4`）。

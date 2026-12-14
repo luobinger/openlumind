@@ -1,5 +1,5 @@
 //! 排队前登记，直到执行线程结束才归还编号和并发名额。
-use super::{task_run_capture_inner_with_opts, CaptureLive, TaskRunResult, TASK_TIMEOUT_SECS};
+use super::{task_run_capture_inner_with_opts, CaptureLive, TaskDiagnostics, TaskRunResult, TASK_TIMEOUT_SECS};
 use std::collections::{hash_map::Entry, HashMap};
 use std::sync::{Arc, LazyLock, Mutex};
 use tokio::sync::Semaphore;
@@ -8,11 +8,9 @@ use tokio_util::sync::CancellationToken;
 /// 正式聊天页传入前台等待及转后台的总时限，主动后台最长两小时。
 pub(super) const AGENT_CAPTURE_MAX_SECS: u64 = 7200;
 
-/// 前台等待由页面负责。交互输入探测始终优先于进程总时限。
-pub(super) fn capture_timeout_secs(requested: Option<u64>, tracked: bool, needs_stdin: bool) -> u64 {
-    let limit = if needs_stdin {
-        8
-    } else if tracked {
+/// 交互输入通过独立探测窗口检测，不缩短用户明确请求的命令总时限。
+pub(super) fn capture_timeout_secs(requested: Option<u64>, tracked: bool, _needs_stdin: bool) -> u64 {
+    let limit = if tracked {
         AGENT_CAPTURE_MAX_SECS
     } else {
         TASK_TIMEOUT_SECS
@@ -141,8 +139,21 @@ pub(super) fn cancelled_before_spawn() -> TaskRunResult {
         stdout: String::new(),
         stderr: String::new(),
         combined: String::new(),
+        stdout_bytes: 0,
+        stderr_bytes: 0,
         truncated: false,
         timed_out: false,
+        diagnostics: TaskDiagnostics {
+            exit_code: None,
+            signal: None,
+            timed_out: false,
+            cancelled: true,
+            waiting_for_input: false,
+            stdin_probe_secs: None,
+            truncated: false,
+            output_bytes: 0,
+            read_error: None,
+        },
         cancelled: true,
         sandbox: "none".into(),
         sandbox_denied: false,

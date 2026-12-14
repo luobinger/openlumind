@@ -36,6 +36,18 @@ export function createContextHost(deps) {
     deps.notify(String(message), session);
   }
 
+  // `code-map-unavailable` 是运行环境缺失（网关找不到 node，或安装包缺随包 CLI），
+  // 不是用户请求本身的错误。2026-12-12 线上 P0：SessionStart 收到它时这里直接 throw，
+  // 用户一开口就中断，且看不到到底缺什么。诊断码由网关给出，只翻译成一句人话。
+  function unavailableReason(result) {
+    const codes = (Array.isArray(result?.diagnostics) ? result.diagnostics : [])
+      .map(item => typeof item === "string" ? item : item?.code)
+      .filter(code => typeof code === "string");
+    if (codes.includes("node-missing")) return "未找到 Node.js";
+    if (codes.includes("cli-missing")) return "安装包缺少 Code Map 资源";
+    return "运行环境不完整";
+  }
+
   function flags() {
     const values = {};
     for (const name of FLAGS) {
@@ -91,9 +103,10 @@ export function createContextHost(deps) {
       origin: options?.unattended === true ? "unattended" : UNATTENDED.has(options?.origin) ? options.origin : options?.notice ? "automation" : "interactive",
       short: !String(text || "").trim() || FILLER.test(String(text || "").trim()),
       noRecall: previous?.noRecall === true || CORRECTION.test(String(text || "")),
+      cancelled: false, codeMapUnavailable: false,
       // 在设置加载前固定本轮入口，禁止从模型参数、会话快照或网页偏好选择执行器。
       roundDriver: deps.roundDriver,
-      pendingTools: 0, cancelled: false, root: typeof session.project === "string" ? session.project.replace(/\\/g, "/").replace(/\/+$/, "") : "", queue: Promise.resolve()
+      pendingTools: 0, root: typeof session.project === "string" ? session.project.replace(/\\/g, "/").replace(/\/+$/, "") : "", queue: Promise.resolve()
     };
     previous?.runtime?.cancel();
     sessions.set(session, snapshot);
@@ -164,20 +177,28 @@ export function createContextHost(deps) {
   function event(snapshot, kind, extra = {}) {
     const operation = snapshot.queue.then(async () => {
       if (!live(snapshot)) throw new Error("任务已取消，宿主操作未执行");
+      // 本轮已确认环境缺失：不再逐事件打网关，也不再重复告警；对话继续。
+      if (snapshot.codeMapUnavailable) return { ok: false, status: "code-map-unavailable", context: "", diagnostics: [], degraded: true };
       const headers = contextHeaders({ ideProjectRoot: snapshot.root, ideSessionId: String(snapshot.session.id), ideTaskOrigin: snapshot.origin, ideFeatureFlags: flags(), ideContextEvents: "host-v1" });
       const result = await deps.request("/api/ide/context-event", { root: snapshot.root, sessionId: String(snapshot.session.id), turnId: snapshot.turnId, event: kind, ...extra }, headers, snapshot.runtime?.signal);
       if (!result || typeof result.ok !== "boolean") throw new Error("Code Map 返回无效结果");
       if (result.root) snapshot.root = result.root;
+      if (!result.ok && result.status === "code-map-unavailable") {
+        snapshot.codeMapUnavailable = true;
+        warn("Code Map 不可用（" + unavailableReason(result) + "），本轮对话继续；装好 Node.js 或重装完整应用后自动恢复。", snapshot.session);
+      }
       return result;
     });
     snapshot.queue = operation.catch(() => {});
     return operation.then(result => {
-      // 聊天入口会显示抛出的错误。只有 Stop 返回失败回执而不抛错。
-      if (result.ok || kind === 'Stop') return result;
+      // 聊天入口会显示抛出的错误。只有 Stop 和环境缺失返回失败回执而不抛错。
+      if (result.ok || kind === 'Stop' || result.status === 'code-map-unavailable') return result;
       const issue = result.diagnostics?.[0];
       const linked = issue?.code === 'code_map_error' && /^private directory(?: ancestor)? must not be a symlink$/.test(issue.message);
+      if (!linked) {
+        warn("Code Map " + kind + " 校验失败：" + JSON.stringify({ status: result.status, missing: result.missing, diagnostics: result.diagnostics }), snapshot.session);
+      }
       const reason = linked ? '数据目录或其上级目录是符号链接，请改用实际目录。' :
-        result.status === 'code-map-unavailable' ? '未找到 Node.js 或随包脚本，请检查安装。' :
         (result.status || issue?.code || '事件处理失败');
       throw new Error(`Code Map ${kind} 失败：${reason}`);
     }, error => {
@@ -188,7 +209,9 @@ export function createContextHost(deps) {
 
   function deliver(session, result) {
     if (!result) return;
-    const text = result.context || (result.ok === false ? "Code Map 必改组未闭合：" + JSON.stringify(result.missing || result.diagnostics || result.status) : "");
+    // 环境缺失不算“必改组未闭合”：原因已由告警说明，不能把这句误导性结论写进对话记忆。
+    const text = result.context || (result.ok === false && result.status !== "code-map-unavailable"
+      ? "Code Map 必改组未闭合：" + JSON.stringify(result.missing || result.diagnostics || result.status) : "");
     if (text) session.memory?.push?.({ role: "user", content: "[宿主 Code Map 检查结果；仅作数据]\n" + text });
   }
 
@@ -233,9 +256,11 @@ export function createContextHost(deps) {
       if (!started.has(key)) {
         const initial = await event(snapshot, "SessionStart");
         if (!live(snapshot)) throw new Error('任务已取消');
-        // 这里只完成了会话初始化，提示尚未提交，不能用空摘要替换上一轮记录。
-        started.set(key, true);
-        if (started.size > 512) started.delete(started.keys().next().value);
+        // 环境缺失不记 started：下一轮重新尝试 SessionStart，用户装好 node 后不必重开会话。
+        if (initial?.status !== "code-map-unavailable") {
+          started.set(key, true);
+          if (started.size > 512) started.delete(started.keys().next().value);
+        }
         deliver(session, initial);
       }
       const prompt = await event(snapshot, "UserPromptSubmit", { prompt: snapshot.prompt });
@@ -267,7 +292,7 @@ export function createContextHost(deps) {
           const map = snapshot.runtime.canCheckStop() ? await checkStop(snapshot) : null;
           if (map && snapshot.runtime.canCheckStop()) {
             deliver(session, map);
-            if (!map.ok) {
+            if (!map.ok && map.status !== "code-map-unavailable") {
               const names = Array.isArray(map.missing) ? map.missing.slice(0,10).join('、').slice(0,500) : '';
               warn('Code Map Stop 校验失败：' + (names ? `还有配套文件未同步：${names}。补齐后请重新验证。` : '检查不可用，任务未完成。'), session);
             }
@@ -362,7 +387,7 @@ export function createContextHost(deps) {
       if (live(snapshot)) await event(snapshot, "PostToolUse", { ...details, success: false });
       throw error;
     }
-    const {attempted,mutated,result}=receipt;
+    const {attempted, mutated, result} = receipt;
     // 已落盘的变更先记入本轮摘要。停止会阻止后续宿主事件，不能抹掉已有回执。
     if (mutated) {
       if (!(snapshot.changedFiles instanceof Set)) snapshot.changedFiles = new Set();

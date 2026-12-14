@@ -10,6 +10,8 @@ import ipaddress
 import os
 import re
 import threading
+import time
+import uuid
 from urllib.parse import urlsplit
 import httpx
 from fastapi import FastAPI, Request, Response, HTTPException
@@ -689,6 +691,8 @@ _advisor_tasks = {}
 
 async def _consult_advisor(body, headers):
     import time
+    if body.get('wallAutoAdvisor') is False:
+        return ''
     if headers.get('x-ide-aux') or not brain.allows_advisor(headers.get('x-ide-mode', 'agent')) or not context_policy.flag('advisor', True):
         return '[advisor-unavailable] 当前设置不允许咨询'
     key, signature, summary, previous = agent_policy.evidence(body.get('messages') or [], headers)
@@ -742,6 +746,8 @@ async def advisor(request: Request):
     body = await _read_json_object(request)
     if request.headers.get('x-ide-aux') or not brain.allows_advisor(request.headers.get('x-ide-mode', 'agent')):
         raise HTTPException(403, "当前模式或辅助任务不可调用顾问")
+    if body.get('wallAutoAdvisor') is False:
+        return {"advice": ""}
     return {"advice": await _safe_advice(body, request.headers)}
 
 
@@ -861,6 +867,241 @@ async def _finalize(body, view, wire, h, entry):
     else:
         body['input' if wire == 'responses' else 'messages'].append({'role':'system', 'content':note})
     _budget(body, entry)
+_STREAM_RESUME_TTL_SECS = 300.0
+_STREAM_RESUME_MAX_BYTES_PER_RUN = 8 * 1024 * 1024
+_STREAM_RESUME_MAX_TOTAL_BYTES = 64 * 1024 * 1024
+_STREAM_RESUME_MAX_RUNS = 128
+_STREAM_RESUME_MAX_RESUMES = 2
+_STREAM_RESUME_EXPIRED_CAP = 1024
+
+
+def _stream_resume_requested(headers) -> bool:
+    return (headers.get("x-ide-stream-resume") or "").strip().lower() in ("1", "true", "yes")
+
+
+def _resolve_stream_identity(headers) -> tuple[str, str]:
+    session_id = (headers.get("x-ide-session-id") or "").strip()[:128] or f"sess_{uuid.uuid4().hex[:16]}"
+    run_id = (headers.get("x-ide-run-id") or "").strip()[:128] or f"run_{uuid.uuid4().hex[:16]}"
+    return session_id, run_id
+
+
+class _StreamRun:
+    def __init__(self, session_id: str, run_id: str):
+        now = time.monotonic()
+        self.key = (session_id, run_id)
+        self.session_id = session_id
+        self.run_id = run_id
+        self.buf = bytearray()
+        self.done = False
+        self.error: str | None = None
+        self.evicted = False
+        self.resume_count = 0
+        self.created_at = now
+        self.updated_at = now
+        self.cond = asyncio.Condition()
+        self.task: asyncio.Task | None = None
+
+
+class _StreamResumeStore:
+    """有界流式字节续传缓冲：支持内存上限 LRU 淘汰、TTL 过期清理与单 run 最多 2 次续传。"""
+
+    def __init__(
+        self,
+        *,
+        ttl_secs: float = _STREAM_RESUME_TTL_SECS,
+        max_bytes_per_run: int = _STREAM_RESUME_MAX_BYTES_PER_RUN,
+        max_total_bytes: int = _STREAM_RESUME_MAX_TOTAL_BYTES,
+        max_runs: int = _STREAM_RESUME_MAX_RUNS,
+        max_resumes: int = _STREAM_RESUME_MAX_RESUMES,
+    ):
+        self.ttl_secs = ttl_secs
+        self.max_bytes_per_run = max_bytes_per_run
+        self.max_total_bytes = max_total_bytes
+        self.max_runs = max_runs
+        self.max_resumes = max_resumes
+        self._runs: dict[tuple[str, str], _StreamRun] = {}
+        self._expired: dict[tuple[str, str], float] = {}
+        self._total_bytes = 0
+
+    def clear(self) -> None:
+        for run in list(self._runs.values()):
+            run.evicted = True
+            run.done = True
+            if run.task is not None and not run.task.done():
+                run.task.cancel()
+        self._runs.clear()
+        self._expired.clear()
+        self._total_bytes = 0
+
+    def active_count(self) -> int:
+        self._purge_expired()
+        return len(self._runs)
+
+    def _mark_expired(self, key: tuple[str, str]) -> None:
+        self._expired[key] = time.monotonic()
+        while len(self._expired) > _STREAM_RESUME_EXPIRED_CAP:
+            self._expired.pop(next(iter(self._expired)))
+
+    def _evict_run(self, run: _StreamRun) -> None:
+        existing = self._runs.pop(run.key, None)
+        if existing is not None:
+            self._total_bytes = max(0, self._total_bytes - len(existing.buf))
+            existing.buf.clear()
+            existing.evicted = True
+            existing.done = True
+            if not existing.error:
+                existing.error = "stream buffer evicted"
+            self._mark_expired(existing.key)
+
+    def _purge_expired(self) -> None:
+        now = time.monotonic()
+        in_flight_ttl = max(self.ttl_secs, 600.0)
+        for run in list(self._runs.values()):
+            age = now - run.updated_at
+            if (run.done and age > self.ttl_secs) or (not run.done and age > in_flight_ttl):
+                self._evict_run(run)
+
+    def _ensure_capacity(self, needed_bytes: int, exclude_key: tuple[str, str] | None = None) -> None:
+        max_count = self.max_runs if exclude_key is not None else max(0, self.max_runs - 1)
+        while self._total_bytes + needed_bytes > self.max_total_bytes or len(self._runs) > max_count:
+            completed = [r for r in self._runs.values() if r.done and r.key != exclude_key]
+            candidates = completed or [r for r in self._runs.values() if r.key != exclude_key]
+            if not candidates:
+                break
+            victim = min(candidates, key=lambda r: r.updated_at)
+            self._evict_run(victim)
+
+    async def create_run(self, session_id: str, run_id: str) -> _StreamRun:
+        self._purge_expired()
+        key = (session_id, run_id)
+        old = self._runs.pop(key, None)
+        if old is not None:
+            self._total_bytes = max(0, self._total_bytes - len(old.buf))
+            old.buf.clear()
+            old.evicted = True
+            old.done = True
+            if old.task is not None and not old.task.done():
+                old.task.cancel()
+            async with old.cond:
+                old.cond.notify_all()
+        self._expired.pop(key, None)
+        self._ensure_capacity(0)
+        run = _StreamRun(session_id, run_id)
+        self._runs[key] = run
+        return run
+
+    async def append(self, run: _StreamRun, data: bytes) -> bool:
+        if run.evicted or run.done:
+            return False
+        if not data:
+            return True
+        n = len(data)
+        if len(run.buf) + n > self.max_bytes_per_run or n > self.max_total_bytes:
+            self._evict_run(run)
+            async with run.cond:
+                run.cond.notify_all()
+            return False
+        self._ensure_capacity(n, exclude_key=run.key)
+        if self._total_bytes + n > self.max_total_bytes:
+            self._evict_run(run)
+            async with run.cond:
+                run.cond.notify_all()
+            return False
+        async with run.cond:
+            if run.evicted or run.done:
+                return False
+            run.buf.extend(data)
+            self._total_bytes += n
+            run.updated_at = time.monotonic()
+            run.cond.notify_all()
+        return True
+
+    async def finish(self, run: _StreamRun, error: str | None = None) -> None:
+        async with run.cond:
+            run.done = True
+            if error and not run.error:
+                run.error = error
+            run.updated_at = time.monotonic()
+            run.cond.notify_all()
+
+    def open_resume(self, session_id: str, run_id: str, offset: int) -> tuple[int, _StreamRun | str]:
+        self._purge_expired()
+        if offset < 0:
+            return 400, "续传字节偏移 offset 不能为负数"
+        key = (session_id, run_id)
+        run = self._runs.get(key)
+        if run is None:
+            if key in self._expired:
+                return 410, "流式续传缓存已过期或被回收，请重新发起请求"
+            return 404, "未找到对应的流式运行记录"
+        if run.evicted:
+            return 410, "流式续传缓存已超出上限并被回收，请重新发起请求"
+        if offset > len(run.buf):
+            return 409, f"续传字节偏移越界（offset={offset} > buffered={len(run.buf)}）"
+        if run.resume_count >= self.max_resumes:
+            return 409, f"单次运行最多续传 {self.max_resumes} 次，已达上限"
+        if run.error and offset >= len(run.buf):
+            return 502, f"上游流式传输已中断：{run.error}"
+        run.resume_count += 1
+        run.updated_at = time.monotonic()
+        return 200, run
+
+
+_STREAM_RESUME_STORE = _StreamResumeStore()
+
+
+async def _tail_resumable_stream(run: _StreamRun, offset: int):
+    pos = offset
+    while True:
+        async with run.cond:
+            while pos >= len(run.buf) and not run.done:
+                await run.cond.wait()
+            chunk = bytes(run.buf[pos:])
+            pos = len(run.buf)
+            done = run.done
+        if chunk:
+            yield chunk
+        if done and pos >= len(run.buf):
+            break
+
+
+async def _start_resumable_stream(
+    session_id: str,
+    run_id: str,
+    producer_factory,
+    close_coro,
+    *,
+    status_code: int = 200,
+) -> StreamingResponse:
+    run = await _STREAM_RESUME_STORE.create_run(session_id, run_id)
+
+    async def _pump():
+        try:
+            async for chunk in producer_factory():
+                if not await _STREAM_RESUME_STORE.append(run, chunk):
+                    break
+        except asyncio.CancelledError:
+            await _STREAM_RESUME_STORE.finish(run, "cancelled")
+            raise
+        except Exception as exc:
+            await _STREAM_RESUME_STORE.finish(run, str(exc))
+        else:
+            await _STREAM_RESUME_STORE.finish(run)
+        finally:
+            await close_coro()
+
+    run.task = asyncio.create_task(_pump())
+    return StreamingResponse(
+        _tail_resumable_stream(run, 0),
+        status_code=status_code,
+        media_type="text/event-stream",
+        headers={
+            "x-ide-stream-resume": "1",
+            "x-ide-session-id": session_id,
+            "x-ide-run-id": run_id,
+            "cache-control": "no-store",
+        },
+    )
 
 
 @app.post("/v1/chat/completions")
@@ -904,7 +1145,7 @@ async def chat(request: Request):
     if not stream:
         try:
             r = await _guarded_send(client, req)
-            if responses_first and (r.status_code in (404, 405, 501) or _responses_unsupported(r.status_code, r.content)):
+            if responses_first and (r.status_code in (404, 405, 501) or (r.status_code in (400, 422) and _responses_unsupported(r.status_code, r.content))):
                 wire = P.OPENAI
                 req = client.build_request("POST", P.endpoint_url(wire, base), json=original_body, headers=auth)
                 r = await _guarded_send(client, req)
@@ -919,9 +1160,10 @@ async def chat(request: Request):
             except Exception:
                 pass  # undecodable body: relay it raw rather than fabricating an error
         return Response(content=r.content, status_code=r.status_code, media_type=r.headers.get("content-type"))
+    resumable = _stream_resume_requested(h)
     try:
         r = await _guarded_send(client, req, stream=True)
-        if responses_first and (r.status_code in (404, 405, 501) or _responses_unsupported(r.status_code, r.content)):
+        if responses_first and (r.status_code in (404, 405, 501) or (r.status_code in (400, 422) and _responses_unsupported(r.status_code, r.content))):
             wire = P.OPENAI
             req = client.build_request("POST", P.endpoint_url(wire, base), json=original_body, headers=auth)
             r = await _guarded_send(client, req, stream=True)
@@ -938,10 +1180,14 @@ async def chat(request: Request):
         finally:
             await r.aclose()
             await client.aclose()
+    async def close_both():
+        await r.aclose()
+        await client.aclose()
+
     try:
-        if 'ol_events' not in r.extensions:
-            raise HTTPException(502, '[OL_STREAM_INCOMPLETE] 上游没有返回请求的事件流，无法续传')
-        events = r.extensions['ol_events']
+        events = r.extensions.get('ol_events')
+        if events is None:
+            raise ValueError('missing stream events')
         if events and events[-1].get('type') == 'response.failed':
             # 整轮已过污染检查。只输出安全的短错误，不能把之前缓存的工具或上游原文一起放行。
             message = events[-1].get('response', {}).get('error', {}).get('message')
@@ -949,26 +1195,33 @@ async def chat(request: Request):
                     or context_policy.safe_label(message) == 'unknown' or brain.relay_prompt_pollution(message)):
                 message = '上游模型请求失败'
             error = {'error': {'type': 'upstream_stream_error', 'message': message}}
-            return Response(f'data: {json.dumps(error, ensure_ascii=False)}\n\ndata: [DONE]\n\n',
-                            media_type='text/event-stream')
-        if wire == P.OPENAI:
-            return Response(r.content, media_type='text/event-stream')
-        # 整轮已通过内容保护，再原子转换。不能用 decoder._finish() 伪造缺少的终止帧。
-        decoder = P.for_wire(wire)
-        converted = bytearray()
-        for event in r.extensions['ol_events']:
-            for out in decoder.push_event(event):
-                converted.extend(f"data: {json.dumps(out, ensure_ascii=False)}\n\n".encode())
-        if not decoder.complete:
-            raise ValueError('incomplete')
-        converted.extend(b'data: [DONE]\n\n')
-        return Response(bytes(converted), media_type='text/event-stream')
+            content = f'data: {json.dumps(error, ensure_ascii=False)}\n\ndata: [DONE]\n\n'.encode()
+        elif wire == P.OPENAI:
+            content = r.content
+        else:
+            decoder = P.for_wire(wire)
+            converted = bytearray()
+            for event in events:
+                for out in decoder.push_event(event):
+                    converted.extend(f"data: {json.dumps(out, ensure_ascii=False)}\n\n".encode())
+            if not decoder.complete:
+                raise ValueError('incomplete')
+            converted.extend(b'data: [DONE]\n\n')
+            content = bytes(converted)
     except (KeyError, ValueError, AttributeError, TypeError):
+        await close_both()
         raise HTTPException(502, '[OL_STREAM_INCOMPLETE] 模型流转换失败，无法续传') from None
-    finally:
-        await r.aclose()
-        await client.aclose()
 
+    if resumable:
+        async def verified_bytes():
+            yield content
+
+        session_id, run_id = _resolve_stream_identity(h)
+        return await _start_resumable_stream(
+            session_id, run_id, verified_bytes, close_both, status_code=r.status_code
+        )
+    await close_both()
+    return Response(content, media_type='text/event-stream')
 
 @app.post("/v1/responses")
 async def responses(request: Request):
@@ -1003,7 +1256,7 @@ async def responses(request: Request):
     # 端点缺失时 _relay_native 原样透传 404/405/501，客户端据此回退 chat。
     req = client.build_request("POST", P.endpoint_url(P.XAI, base), json=body,
         headers=_build_upstream_headers(P.XAI, key))
-    return await _relay_native(client, req, bool(body.get("stream")))
+    return await _relay_native(client, req, bool(body.get("stream")), request_headers=h)
 
 
 @app.post("/v1/messages")
@@ -1033,10 +1286,11 @@ async def messages(request: Request):
     client = _make_upstream_client(base, proxy=proxy, timeout=_UPSTREAM_TIMEOUT)
     req = client.build_request("POST", P.endpoint_url(P.ANTHROPIC, base), json=body,
         headers=_build_upstream_headers(P.ANTHROPIC, key))
-    return await _relay_native(client, req, bool(body.get("stream")))
+    return await _relay_native(client, req, bool(body.get("stream")), request_headers=h)
 
-async def _relay_native(client, request, stream):
+async def _relay_native(client, request, stream, *, request_headers=None):
     """先收上游状态再开 SSE，避免把 401/429 当成一条成功的空回答。"""
+    resumable = bool(stream and request_headers and _stream_resume_requested(request_headers))
     try:
         response = await _guarded_send(client, request, stream=stream)
     except HTTPException:
@@ -1062,14 +1316,82 @@ async def _relay_native(client, request, stream):
         finally:
             await response.aclose()
             await client.aclose()
+
+    async def close_both():
+        await response.aclose()
+        await client.aclose()
+
+    if resumable:
+        session_id, run_id = _resolve_stream_identity(request_headers)
+        return await _start_resumable_stream(
+            session_id, run_id, lambda: response.aiter_bytes(), close_both, status_code=response.status_code
+        )
+
     async def chunks():
         try:
             async for chunk in response.aiter_bytes():
                 yield chunk
         finally:
-            await response.aclose()
-            await client.aclose()
+            await close_both()
     return StreamingResponse(chunks(), status_code=response.status_code, media_type="text/event-stream")
+
+
+@app.post("/v1/stream/resume")
+async def stream_resume(request: Request):
+    body = await _read_json_object(request)
+    h = request.headers
+    session_id = str(
+        body.get("session")
+        or body.get("session_id")
+        or body.get("sessionId")
+        or h.get("x-ide-session-id")
+        or ""
+    ).strip()
+    run_id = str(
+        body.get("run")
+        or body.get("run_id")
+        or body.get("runId")
+        or h.get("x-ide-run-id")
+        or ""
+    ).strip()
+    raw_offset = body.get("offset", 0)
+    if not session_id or not run_id:
+        return JSONResponse(
+            {"error": {"message": "缺少 session 或 run 标识", "code": "stream_resume_missing_identity"}},
+            status_code=400,
+        )
+    if isinstance(raw_offset, bool) or not isinstance(raw_offset, int):
+        return JSONResponse(
+            {"error": {"message": "offset 必须是非负整数", "code": "stream_resume_invalid_offset"}},
+            status_code=400,
+        )
+    status, result = _STREAM_RESUME_STORE.open_resume(session_id, run_id, raw_offset)
+    if status != 200:
+        code_map = {
+            400: "stream_resume_invalid_offset",
+            404: "stream_resume_not_found",
+            409: "stream_resume_conflict",
+            410: "stream_resume_expired",
+            502: "stream_resume_upstream_failed",
+        }
+        return JSONResponse(
+            {"error": {"message": result, "code": code_map.get(status, "stream_resume_error")}},
+            status_code=status,
+        )
+    run = result
+    return StreamingResponse(
+        _tail_resumable_stream(run, raw_offset),
+        status_code=200,
+        media_type="text/event-stream",
+        headers={
+            "x-ide-stream-resume": "1",
+            "x-ide-session-id": run.session_id,
+            "x-ide-run-id": run.run_id,
+            "x-ide-stream-resume-count": str(run.resume_count),
+            "x-ide-stream-offset": str(raw_offset),
+            "cache-control": "no-store",
+        },
+    )
 
 
 local_api.install(app)  # installed last: specific /api/* routes above win
@@ -1307,10 +1629,20 @@ class _MSEMiddleware:
                 start_msg = message
                 rh = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in message.get("headers", [])}
                 if rh.get("content-type", "").startswith("text/event-stream"):
+                    pass_headers = [
+                        (k, v) for k, v in message.get("headers", [])
+                        if k.lower() in (
+                            b"x-ide-session-id",
+                            b"x-ide-run-id",
+                            b"x-ide-stream-resume",
+                            b"x-ide-stream-resume-count",
+                            b"x-ide-stream-offset",
+                        )
+                    ]
                     out_headers = [(b"content-type", b"text/event-stream"),
                                    (b"x-mse-stream", b"1" if seal_stream else b"0"),
                                    (b"x-mse-sid", ctx["sid"].encode("latin-1")),
-                                   (b"x-mse-seq", str(ctx["seq"]).encode("latin-1"))] + cors_headers
+                                   (b"x-mse-seq", str(ctx["seq"]).encode("latin-1"))] + pass_headers + cors_headers
                     await send({"type": "http.response.start", "status": message.get("status", 200), "headers": out_headers})
                     sse_started = True
             elif message["type"] == "http.response.body":

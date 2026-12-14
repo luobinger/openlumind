@@ -3,7 +3,7 @@ name: find-bugs
 description: "用户要你找问题时读：「看看有什么 bug」「检查一下项目」「哪里有问题」「帮我 review」「有没有漏洞」，或者要修一个还没复现出来的 bug。讲先把项目跑起来再读代码、按缺陷类别排查、每条都复现确认了再报告、修完用同一个复现验证，后面附完整的缺陷与漏洞分类目录。问看法、要评价（「你觉得我的项目怎么样」「写得如何」）不用读：读过说明和主要代码，说你的判断就行。修一个已经给了报错信息的具体问题也不用读。"
 ---
 
-〔安全与深层业务逻辑审计武器库〕排查漏洞与业务逻辑缺陷时可直接调用本机内置工具：① 跨语言路由鉴权覆盖矩阵与 7 类商业死穴静态扫描：`node ~/.mrdayone/skills/security-review/scripts/business_logic_audit.mjs <目录>`（自动识别裸写接口、非原子余额/库存/领券读后写 TOCTOU、漏租户归属 IDOR、负数/客户端改价、未验签无幂等 Webhook、批量赋值提权、浮点金额）；② 本地回环（仅限 127.0.0.1 / localhost）事务并发与账本守恒实测：`http_request(..., session="slot:user_a", concurrency_check=10)` 或 `node ~/.mrdayone/skills/security-review/scripts/localhost_ledger_qa.mjs --spec <spec.json>`；③ 多身份自动换牌越权差分：`capture(action="auth_matrix", url="http://127.0.0.1:<port>/...", slots=["user_b", "anon"])`；④ 锁文件依赖漏洞一键核查：`lookup(source="osv", path=".")`。
+〔安全与深层业务逻辑审计武器库〕排查漏洞与业务逻辑缺陷时可直接调用本机内置工具：① 跨语言路由鉴权覆盖矩阵与 7 类商业死穴静态扫描：`node ~/.openlumind/skills/security-review/scripts/business_logic_audit.mjs <目录>`（自动识别裸写接口、非原子余额/库存/领券读后写 TOCTOU、漏租户归属 IDOR、负数/客户端改价、未验签无幂等 Webhook、批量赋值提权、浮点金额）；② 本地回环（仅限 127.0.0.1 / localhost）事务并发与账本守恒实测：`http_request(..., session="slot:user_a", concurrency_check=10)` 或 `node ~/.openlumind/skills/security-review/scripts/localhost_ledger_qa.mjs --spec <spec.json>`；③ 多身份自动换牌越权差分：`capture(action="auth_matrix", url="http://127.0.0.1:<port>/...", slots=["user_b", "anon"])`；④ 锁文件依赖漏洞一键核查：`lookup(source="osv", path=".")`。
 
 # Finding bugs in a project
 

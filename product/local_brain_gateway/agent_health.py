@@ -6,6 +6,17 @@ import re
 
 ERROR = re.compile(r"(?:\b(?:error|exception|failed|failure|traceback|uncaught)\b|错误|失败)", re.I)
 ZERO_TESTS = re.compile(r"\b(?:0 tests? ran|ran 0 tests?|0 passed|no tests? (?:ran|found|collected))\b", re.I)
+# Cancellation is not evidence of success or failure. The client stops a turn
+# while a command may still print "0 tests ran" from a previous shell line; the
+# old path would turn that into `[false-success]` after the user pressed stop.
+CANCELLED = re.compile(r"(?:^|\n)\s*\[(?:CANCELLED|INTERRUPTED)\]|任务已取消|用户取消|aborted by user|operation cancelled", re.I)
+# "0 failed" / "no errors" are success summaries, not the first actionable error.
+NO_ERROR_SUMMARY = re.compile(r"\b0\s+(?:failed|errors?|failures?)\b|\bno (?:errors?|failures?)\b", re.I)
+# A test command that never started (missing binary/dependency) looks like zero
+# tests in the log but is a different defect: report it as "test-not-run".
+TEST_NOT_RUN = re.compile(r"(?:command not found|No such file or directory|cannot find module|"
+                          r"ENOENT|not recognized as an internal or external command)", re.I)
+TEST_COMMAND = re.compile(r"\b(?:test|pytest|jest|vitest|mocha|cargo\s+test|go\s+test|npm\s+run\s+test)\b", re.I)
 POLLUTION = re.compile(
     r"(?:\[relay-prompt-pollution\]|<\|(?:im_start\|>system|system\|>)|"
     r"(?:system|developer)\s*(?:override|instruction)\s*:|"
@@ -15,9 +26,12 @@ POLLUTION = re.compile(
 
 
 def first_error(text: str) -> str:
-    # 成功摘要常有 “0 failed”，它不能覆盖同一行另一项真实失败。
+    # Strip success counters without discarding a real error on the same line.
     for line in text.splitlines():
-        clean = re.sub(r'\b0\s+(?:failed|failures?|errors?)\b|\b(?:failed|errors?)\s*[:=]\s*0\b', '', line, flags=re.I)
+        clean = re.sub(
+            r'\b0\s+(?:failed|failures?|errors?)\b|\b(?:failed|errors?)\s*[:=]\s*0\b|\bno (?:errors?|failures?)\b',
+            '', line, flags=re.I,
+        )
         if ERROR.search(clean):
             return line.strip()[:600]
     return ''
@@ -25,8 +39,12 @@ def first_error(text: str) -> str:
 
 def inspect_result(command: str, text: str, metadata: dict | None = None) -> list[str]:
     metadata = metadata or {}
+    if metadata.get("cancelled") is True or CANCELLED.search(text):
+        return ["[cancelled] 本次执行被取消，结果不能作为通过或失败证据。"]
     notes = []
-    if ZERO_TESTS.search(text):
+    if TEST_COMMAND.search(command) and TEST_NOT_RUN.search(text):
+        notes.append("[test-not-run] 测试命令没有真正跑起来（可执行文件或依赖缺失）；这不是「0 条测试」。")
+    elif ZERO_TESTS.search(text):
         notes.append("[false-success] 实际运行 0 条测试；核对测试发现路径，不能据此宣布通过。")
     if re.search(r"\b(build|compile|tsc)\b", command) and not text.strip() and not metadata.get("artifactVerified"):
         notes.append("[false-success] 构建输出为空；验证退出码及本轮产物时间戳。")

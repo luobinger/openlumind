@@ -29,7 +29,17 @@ pub enum TermEvent {
         sandbox_broken: bool,
     },
     /// The shell process exited; the terminal is done.
-    Exit,
+    ///
+    /// `code` / `signal` 可能为 `None`（进程被外部回收、PTY 读端先关闭且短轮询内没等到
+    /// 退出状态）。这时前端应显示「退出状态未知」，不能把 `None` 当成 0——「没拿到退出码」
+    /// 和「成功退出」混成同一个值，正是把失败命令报成绿色的那种缺陷。
+    Exit {
+        code: Option<i32>,
+        signal: Option<String>,
+        /// `eof`（正常读到 EOF）、`read_error`（PTY 读失败）或 `closed`（会话被显式关闭）。
+        reason: String,
+        error: Option<String>,
+    },
 }
 
 #[derive(Serialize, Clone)]
@@ -79,13 +89,24 @@ struct Term {
 
 const MAX_SCROLLBACK_BYTES: usize = 64 * 1024;
 
+/// 终端完整输出的落盘提示。N 是已捕获的**原始字节数**（不是字符数、不是行数），
+/// 与文件写入回执同一口径：凡是要给模型/用户看的大小，都必须能按字节复算。
+fn terminal_spool_note(path: &str, bytes: u64) -> String {
+    format!("[完整终端输出: {path}（{bytes} 字节）]")
+}
+
 fn spool_pty_output(spool: &Mutex<crate::output_spool::OutputSpool>, channel: &Mutex<Option<Channel<TermEvent>>>, bytes: &[u8]) {
     let message = match spool.lock() {
         Ok(mut output) => {
             let had_path = output.path.is_some();
+            let persistent = output.is_persistent();
             match output.append(bytes) {
                 Err(error) => Some(format!("\r\n[{error}]\r\n")),
-                Ok(()) if !had_path => output.path.as_ref().map(|path| format!("\r\n[完整终端输出: {}]\r\n", path.display())),
+                // 持久化终端从第一个字节起就有磁盘历史，不在这里刷路径；只有非持久化
+                // spool 越过 2 MB/3 万行阈值时才提示一次完整输出位置（带字节数口径）。
+                Ok(()) if !had_path && !persistent => output.path.as_ref().map(|path| {
+                    format!("\r\n{}\r\n", terminal_spool_note(&path.display().to_string(), output.total_bytes()))
+                }),
                 _ => None,
             }
         }
@@ -93,6 +114,35 @@ fn spool_pty_output(spool: &Mutex<crate::output_spool::OutputSpool>, channel: &M
     };
     if let Some(data) = message {
         if let Ok(channel) = channel.lock() { if let Some(channel) = channel.as_ref() { let _ = channel.send(TermEvent::Data { data }); } }
+    }
+}
+
+/// 把 PTY 子进程从表里摘下并取退出状态。PTY 读到 EOF 时 shell 通常已经退出，但
+/// fork 出去的后台进程可能短暂持有 fd；最多等 2 秒，等不到就返回 `None`（「未知」
+/// 而不是伪造 0）。随后 `Term::drop` 负责杀掉仍然活着的子进程。
+fn take_exit_status(terms: &Arc<Mutex<Inner>>, id: u32) -> (Option<i32>, Option<String>) {
+    let removed = terms
+        .lock()
+        .ok()
+        .and_then(|mut inner| inner.terms.remove(&id));
+    let Some(mut term) = removed else { return (None, None); };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(2000);
+    let status = loop {
+        match term.child.try_wait() {
+            Ok(Some(status)) => break Some(status),
+            Ok(None) if std::time::Instant::now() < deadline => {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            _ => break None,
+        }
+    };
+    drop(term);
+    match status {
+        Some(status) => (
+            Some(status.exit_code() as i32),
+            status.signal().map(str::to_string),
+        ),
+        None => (None, None),
     }
 }
 
@@ -104,6 +154,69 @@ pub fn term_output_spool(state: State<TerminalState>, id: u32) -> Result<Option<
     Ok(spool.path.as_ref().map(|path| path.to_string_lossy().into_owned()))
 }
 
+/// 一页 PTY 磁盘历史。字节模式按 `offset`，行模式按 `line`（0 起）；两者都返回
+/// 总字节/总行数与明确的 `complete/truncated`，前端据此决定是否继续翻页。
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TermHistoryPage {
+    pub id: u32,
+    pub mode: &'static str,
+    pub text: String,
+    pub start: u64,
+    pub next: u64,
+    pub total: u64,
+    pub total_bytes: u64,
+    pub total_lines: u64,
+    pub dropped_lines: u64,
+    pub complete: bool,
+    pub truncated: bool,
+    pub spool_path: Option<String>,
+    /// 内存里的实时窗口大小（常态是 64 KiB 上限），磁盘历史不受它限制。
+    pub live_scrollback_bytes: usize,
+}
+
+/// 按页读取终端磁盘历史。实时窗口仍只保留 64 KiB；这个 IPC 读的是同目录下的
+/// 私有 spool 文件，因此重载/翻页可以拿到完整历史，而不只是最后 64 KiB。
+#[tauri::command(async)]
+pub fn term_history_page(
+    state: State<TerminalState>,
+    id: u32,
+    offset: Option<u64>,
+    line: Option<u64>,
+    lines: Option<u64>,
+    max_bytes: Option<u64>,
+) -> Result<TermHistoryPage, String> {
+    let (spool, live_scrollback_bytes) = {
+        let inner = state.inner.lock().map_err(|_| "terminal state poisoned")?;
+        let term = inner.terms.get(&id).ok_or("no such terminal")?;
+        let live = term.scrollback.lock().map(|scrollback| scrollback.len()).unwrap_or(0);
+        (term.output_spool.clone(), live)
+    };
+    let spool = spool.lock().map_err(|_| "output spool poisoned")?;
+    let max_bytes = max_bytes
+        .unwrap_or(256 * 1024)
+        .clamp(1, crate::output_spool::MAX_PAGE_BYTES as u64) as usize;
+    let (page, mode) = match line {
+        Some(line) => (spool.page_lines(line, lines.unwrap_or(2000), max_bytes)?, "lines"),
+        None => (spool.page_bytes(offset.unwrap_or(0), max_bytes)?, "bytes"),
+    };
+    Ok(TermHistoryPage {
+        id,
+        mode,
+        text: page.text,
+        start: page.start,
+        next: page.next,
+        total: page.total,
+        total_bytes: page.total_bytes,
+        total_lines: page.total_lines,
+        dropped_lines: page.dropped_lines,
+        complete: page.complete,
+        truncated: page.truncated,
+        spool_path: spool.path.as_ref().map(|path| path.to_string_lossy().into_owned()),
+        live_scrollback_bytes,
+    })
+}
+
 pub(crate) fn validated_command_cwd(cwd: &str) -> Result<std::path::PathBuf, String> {
     let path = crate::files::require_inside_workspace(cwd, true)?;
     if !path.is_dir() { return Err("COMMAND_CWD: expected an existing directory".into()); }
@@ -113,6 +226,15 @@ pub(crate) fn validated_command_cwd(cwd: &str) -> Result<std::path::PathBuf, Str
 #[cfg(test)]
 mod wave2_cwd_tests {
     use super::*;
+
+    /// 终端回执的大小口径与文件写入一致：字节数，不是字符数/行数。中文路径的
+    /// 字节数差异不能混进「已捕获 N 字节」这个数。
+    #[test]
+    fn terminal_spool_note_reports_the_captured_byte_count() {
+        assert_eq!(terminal_spool_note("/tmp/out.log", 4096), "[完整终端输出: /tmp/out.log（4096 字节）]");
+        assert_eq!(terminal_spool_note("/tmp/中文.log", 0), "[完整终端输出: /tmp/中文.log（0 字节）]");
+    }
+
     #[test]
     fn cwd_validation_is_independent_and_does_not_follow_sensitive_symlinks() {
         let process_cwd = std::env::current_dir().unwrap();
@@ -347,7 +469,8 @@ pub fn term_open(
     let channel_for_reader = channel_slot.clone();
     let paused_for_reader = paused_ctrl.clone();
     let scrollback_for_reader = scrollback.clone();
-    let output_spool = Arc::new(Mutex::new(crate::output_spool::OutputSpool::new()));
+    // 终端从第一个字节起就落盘：重载/翻页读磁盘历史，内存仍只保留 64 KiB 实时窗口。
+    let output_spool = Arc::new(Mutex::new(crate::output_spool::OutputSpool::new_persistent()));
     let spool_for_reader = output_spool.clone();
     let coalesce = coalesce_ms.unwrap_or(0).min(50);
 
@@ -404,6 +527,7 @@ pub fn term_open(
         let mut buf = [0u8; 8192];
         let mut carry: Vec<u8> = Vec::new();
         let mut pending = String::new();
+        let mut read_failure: Option<String> = None;
         const MAX_BATCH: usize = 48 * 1024;
         let emit_event = |ev: TermEvent| -> bool {
             let guard = channel_for_reader.lock().ok();
@@ -475,7 +599,7 @@ pub fn term_open(
                         }
                     }
                 }
-                Err(_) => break,
+                Err(error) => { read_failure = Some(error.to_string()); break; }
             }
         }
         if !pending.is_empty() {
@@ -486,12 +610,14 @@ pub fn term_open(
                 data: String::from_utf8_lossy(&carry).into_owned(),
             });
         }
-        let _ = emit_event(TermEvent::Exit);
-        let finished = terms_for_reader
-            .lock()
-            .ok()
-            .and_then(|mut inner| inner.terms.remove(&id));
-        drop(finished);
+        let (code, signal) = take_exit_status(&terms_for_reader, id);
+        let reason = if read_failure.is_some() { "read_error" } else { "eof" };
+        let _ = emit_event(TermEvent::Exit {
+            code,
+            signal,
+            reason: reason.to_string(),
+            error: read_failure,
+        });
     });
 
     Ok(id)
@@ -578,8 +704,20 @@ pub fn term_attach(
     id: u32,
     on_event: Channel<TermEvent>,
 ) -> Result<(), String> {
-    if let Some(path) = term_output_spool(state.clone(), id)? {
-        let _ = on_event.send(TermEvent::Data { data: format!("\r\n[完整终端输出: {path}]\r\n") });
+    // 非持久化 spool 越过阈值落盘时，重连把路径和字节数交给终端；持久化终端从首字节起
+    // 就常驻磁盘，路径改由 `term_output_spool` 和 `term_history_page` 按需返回，避免每次重载刷噪声。
+    let spool_note = {
+        let inner = state.inner.lock().map_err(|_| "terminal state poisoned")?;
+        let term = inner.terms.get(&id).ok_or("no such terminal")?;
+        let spool = term.output_spool.lock().map_err(|_| "output spool poisoned")?;
+        if spool.is_persistent() {
+            None
+        } else {
+            spool.path.as_ref().map(|path| terminal_spool_note(&path.display().to_string(), spool.total_bytes()))
+        }
+    };
+    if let Some(note) = spool_note {
+        let _ = on_event.send(TermEvent::Data { data: format!("\r\n{note}\r\n") });
     }
     let (channel_slot, paused_ctrl, scrollback, sandbox, sandbox_requested) = {
         let inner = state.inner.lock().map_err(|_| "terminal state poisoned")?;
@@ -764,7 +902,7 @@ pub(crate) fn spawn_custom_pty(
     let channel_for_reader = channel_slot.clone();
     let paused_for_reader = paused_ctrl.clone();
     let scrollback_for_reader = scrollback.clone();
-    let output_spool = Arc::new(Mutex::new(crate::output_spool::OutputSpool::new()));
+    let output_spool = Arc::new(Mutex::new(crate::output_spool::OutputSpool::new_persistent()));
     let spool_for_reader = output_spool.clone();
     let terms_for_reader = state.inner.clone();
 
@@ -807,6 +945,7 @@ pub(crate) fn spawn_custom_pty(
     std::thread::spawn(move || {
         let mut buf = [0u8; 8192];
         let mut carry: Vec<u8> = Vec::new();
+        let mut read_failure: Option<String> = None;
         let emit_event = |ev: TermEvent| -> bool {
             let guard = channel_for_reader.lock().ok();
             if let Some(Some(ch)) = guard.as_ref().map(|g| g.as_ref()) {
@@ -828,7 +967,8 @@ pub(crate) fn spawn_custom_pty(
                 }
             }
             match reader.read(&mut buf) {
-                Ok(0) | Err(_) => break,
+                Ok(0) => break,
+                Err(error) => { read_failure = Some(error.to_string()); break; }
                 Ok(n) => {
                     spool_pty_output(&spool_for_reader, &channel_for_reader, &buf[..n]);
                     if let Ok(mut sb) = scrollback_for_reader.lock() {
@@ -877,12 +1017,14 @@ pub(crate) fn spawn_custom_pty(
                 data: String::from_utf8_lossy(&carry).into_owned(),
             });
         }
-        let _ = emit_event(TermEvent::Exit);
-        let finished = terms_for_reader
-            .lock()
-            .ok()
-            .and_then(|mut inner| inner.terms.remove(&id));
-        drop(finished);
+        let (code, signal) = take_exit_status(&terms_for_reader, id);
+        let reason = if read_failure.is_some() { "read_error" } else { "eof" };
+        let _ = emit_event(TermEvent::Exit {
+            code,
+            signal,
+            reason: reason.to_string(),
+            error: read_failure,
+        });
     });
 
     Ok(id)
@@ -1128,6 +1270,7 @@ mod windows_command_tests {
 
 #[cfg(test)]
 mod tests {
+    use super::TermEvent;
 
     /// cmd 兜底时 `/K` 只许出现一次。
     ///
@@ -1155,6 +1298,50 @@ mod tests {
             head.contains("cmd.arg(\"chcp 65001>nul\");"),
             "chcp 那句没了 —— 代码页会停在 936，而这个终端按严格 UTF-8 解码"
         );
+    }
+
+    /// 「没拿到退出码」和「退出码 0」必须是两个不同的值。旧事件只有 `kind: exit`，
+    /// 前端拿不到退出码，只能把任何结束都显示成绿色；这条钉住新字段。
+    #[test]
+    fn exit_event_reports_code_signal_and_read_failure_without_faking_zero() {
+        let unknown = serde_json::to_value(TermEvent::Exit {
+            code: None,
+            signal: None,
+            reason: "read_error".into(),
+            error: Some("pty read failed".into()),
+        })
+        .unwrap();
+        assert_eq!(unknown["kind"], "exit");
+        assert!(unknown["code"].is_null(), "未知退出码不能伪装成 0: {unknown}");
+        assert_eq!(unknown["reason"], "read_error");
+        assert_eq!(unknown["error"], "pty read failed");
+
+        let ok = serde_json::to_value(TermEvent::Exit {
+            code: Some(0),
+            signal: None,
+            reason: "eof".into(),
+            error: None,
+        })
+        .unwrap();
+        assert_eq!(ok["code"], 0);
+        assert!(ok["error"].is_null());
+    }
+
+    /// 新 IPC 必须真的注册进 `generate_handler!`，否则前端 invoke 只会拿到
+    /// 「Command term_history_page not found」——函数写得再对也没人到达。
+    #[test]
+    fn terminal_history_page_command_is_registered_in_the_app_handler() {
+        let source = include_str!("lib.rs");
+        let comments = regex::Regex::new(r"(?s)/\*.*?\*/|//[^\n]*").unwrap();
+        let code = comments.replace_all(source, "");
+        let handler = code.split(".invoke_handler(tauri::generate_handler![").nth(1).unwrap()
+            .split("])").next().unwrap();
+        for command in ["term_history_page", "term_output_spool", "term_attach"] {
+            assert!(
+                handler.contains(&format!("terminal::{command},")),
+                "missing command: {command}"
+            );
+        }
     }
 
     #[test]

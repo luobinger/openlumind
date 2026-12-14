@@ -1,6 +1,6 @@
 ---
 name: native-ui-design
-description: "Mr. Day One 自带的原生界面规范：SwiftUI / UIKit / AppKit、Jetpack Compose、Flutter、React Native / Expo、Qt / PySide / QML、WinUI / WPF / MAUI、GTK，以及终端界面（Textual、Ratatui）。做这些界面之前读——照平台自己的设计语言、语义色、系统字号和图标来，用官方生成器起项目，做完在模拟器或窗口里截浅色、深色、最大字号三张图看过。网页、以及 Electron / Tauri 这种网页做的桌面壳读 ui-design。"
+description: "OpenLumind 自带的原生界面规范：SwiftUI / UIKit / AppKit、Jetpack Compose、Flutter、React Native / Expo、Qt / PySide / QML、WinUI / WPF / MAUI、GTK，以及终端界面（Textual、Ratatui）。做这些界面之前读——照平台自己的设计语言、语义色、系统字号和图标来，用官方生成器起项目，做完在模拟器或窗口里截浅色、深色、最大字号三张图看过。网页、以及 Electron / Tauri 这种网页做的桌面壳读 ui-design。"
 ---
 
 # 原生界面规范

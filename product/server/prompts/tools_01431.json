@@ -2544,7 +2544,7 @@
     "type": "function",
     "function": {
       "name": "machine",
-      "description": "Inspect local machine status (overview, processes, listening ports, devices, installed software, network).",
+      "description": "Inspect local machine status (overview, processes, listening ports, devices, installed software, network, self_status, self_capabilities).",
       "parameters": {
         "type": "object",
         "properties": {
@@ -2556,7 +2556,9 @@
               "ports",
               "devices",
               "software",
-              "network"
+              "network",
+              "self_status",
+              "self_capabilities"
             ]
           }
         },
@@ -3876,10 +3878,14 @@
     "type": "function",
     "function": {
       "name": "pwsh",
-      "description": "Run a PowerShell command in the workspace on Windows (with optional background execution, purpose tag, and timeout_secs).",
+      "description": "Run a PowerShell command in the workspace on Windows with an independent cwd (optional background execution, purpose tag, and timeout_secs).",
       "parameters": {
         "type": "object",
         "properties": {
+          "cwd": {
+            "type": "string",
+            "description": "Working directory for this command only, subject to workspace permission gates."
+          },
           "about": {
             "type": "string",
             "description": "One sentence shown to the user: what this call is for."

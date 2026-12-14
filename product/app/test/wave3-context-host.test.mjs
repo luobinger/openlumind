@@ -363,6 +363,49 @@ test('real bootstrap strips private metadata from external provider fetch and na
   for (const key of ['ideProjectRoot', 'ideTaskOrigin', 'ideFeatureFlags', 'ideContextEvents']) assert.equal(Object.hasOwn(config, key), false);
 });
 
+// 2026-12-12 线上 P0：网关找不到 node → SessionStart 回 code-map-unavailable，
+// 这里直接 throw，用户一开口对话就中断。环境缺失要告警并降级继续；它不携带任何
+// “必改组未闭合”语义，也不该被写进对话记忆。
+test('code-map-unavailable warns visibly but never blocks the conversation', async () => {
+  const unit = fixture({ response: () => ({ ok: false, status: 'code-map-unavailable', context: '', diagnostics: [{ code: 'node-missing', message: 'fixture' }] }) });
+  await unit.host.prepare(unit.session, '修改接口', {}, unit.config);
+  let executed = 0, toolExecuted = 0, toolResult;
+  const result = await unit.host.run({ session: unit.session, root: unit.session.project, config: unit.config, messages: [] }, async () => {
+    executed++;
+    const run = { session: unit.session };
+    unit.host.bind(run);
+    toolResult = await unit.host.tool(null, { type: 'edit', path: 'src/a.js' }, unit.session.project, run, async () => { toolExecuted++; return { ok: true, mutated: true }; });
+    return 'continued';
+  });
+  assert.equal(result, 'continued');
+  assert.equal(executed, 1, '环境缺失时对话主流程必须照常执行');
+  assert.equal(toolResult.mutated, true);
+  assert.equal(toolExecuted, 1, '环境缺失不能阻断工具执行');
+  assert.equal(unit.events.length, 1, '确认缺失后同一轮不再逐事件打网关');
+  assert.match(unit.notices.join('\n'), /Code Map 不可用.*未找到 Node\.js/);
+  assert.equal(unit.writes.length, 0, '环境缺失不能写成必改组结论');
+  assert.equal(unit.notices.length, 1, '降级告警每轮只出现一次');
+});
+
+test('frozen run executes the conversation when Code Map is unavailable', async () => {
+  const unit = fixture({ response: () => ({ ok: false, status: 'code-map-unavailable', context: '', diagnostics: [{ code: 'cli-missing' }] }) });
+  let executed = 0;
+  const context = frozenFunctions(unit, { __olWave3LegacyRun: async () => { executed++; return 'continued'; } });
+  const result = await context.lnr({ session: unit.session, root: unit.session.project, config: unit.config, messages: [] });
+  assert.equal(result, 'continued');
+  assert.equal(executed, 1);
+  assert.match(unit.notices.join('\n'), /安装包缺少 Code Map 资源/);
+});
+
+test('non-environment Code Map failures still stop the conversation', async () => {
+  for (const status of ['invalid-targets', 'event-too-large', 'code-map-failed']) {
+    const unit = fixture({ response: () => ({ ok: false, status, context: '', diagnostics: [] }) });
+    await unit.host.prepare(unit.session, '修改接口', {}, unit.config);
+    await assert.rejects(unit.host.run({ session: unit.session, root: unit.session.project, config: unit.config, messages: [] }, async () => assert.fail('must not execute')), new RegExp(status));
+    assert.match(unit.notices.join('\n'), /校验失败/);
+  }
+});
+
 test('host CLI failure and thrown run still produce explicit failure semantics', async () => {
   const unit = fixture();
   await unit.host.prepare(unit.session, '修改接口', {}, unit.config);

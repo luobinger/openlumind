@@ -142,6 +142,10 @@ def validate_inputs(files: dict[str, bytes]) -> None:
         if not any(n.startswith("bundled_skills/") and n.count("/") == 2 and n.endswith("/SKILL.md") and b.strip()
                    for n, b in files.items()):
             raise ValueError("empty bundled_skills")
+        # Code Map 宿主事件全部经由这个 CLI 执行。缺了它，运行时每个 SessionStart 都只能
+        # 回 code-map-unavailable（用户侧表现为对话降级/报错），构建期是唯一能提前拦下的地方。
+        if not files.get("bundled_skills/code-map/scripts/cli.mjs", b"").strip():
+            raise ValueError("missing bundled code-map CLI: bundled_skills/code-map/scripts/cli.mjs")
 
 
 def make_manifest(files: dict[str, bytes]) -> bytes:
