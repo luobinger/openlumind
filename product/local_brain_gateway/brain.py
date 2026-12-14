@@ -507,12 +507,24 @@ _TAIL_KNOWLEDGE_PREFIX = "--- 平台知识库"
 
 
 def _is_harness_user_msg(m):
-    if not isinstance(m, dict) or m.get("role") != "user":
+    if not isinstance(m, dict):
         return False
-    txt = (_msg_text(m) or "").lstrip()
+    if m.get("role") != "user" and m.get("type") != "input_text":
+        return False
+    txt = (_msg_text(m) or m.get("text") or "").lstrip()
     if txt.startswith(_TAIL_KNOWLEDGE_PREFIX):
         return True
     if _PG3 is not None and txt.startswith(_PG3.TAIL_GUIDE_PREFIX):
+        return True
+    if txt.startswith("〔系统编排提示"):
+        return True
+    # 宿主/编排侧以 role=user 注入的伪用户消息：Code Map 检查结果、自动补救、
+    # 本地上下文预算省略占位等。它们不是用户目标，允许被历史折叠/整轮淘汰。
+    if txt.startswith("[宿主"):
+        return True
+    if txt.startswith(("[自动补救]", "【自动补救】", "[运行进度草稿纸")):
+        return True
+    if txt.startswith(_CONTEXT_OMITTED_PREFIX) and "自动省略" in txt:
         return True
     return False
 
@@ -1275,6 +1287,9 @@ CONTEXT_BUDGET = max(16000, int(os.environ.get("OPENLUMIND_CONTEXT_BUDGET", "150
 _CONTEXT_HARD_MULTIPLE = 1.5
 _CONTEXT_KEEP_RECENT = 8
 _CONTEXT_KEEP_CHARS = 1500
+_CONTEXT_TIGHT_CHARS = 300
+_MESSAGE_STRUCTURE_TOKENS = 8
+_CONTEXT_OMITTED_PREFIX = "[较早的"
 
 
 def _estimate_tokens(text):
@@ -1354,41 +1369,95 @@ def _json_tokens(value):
     return tokens + image_count * _IMAGE_TOKEN_ESTIMATE
 
 
+def _reasoning_tokens(value):
+    if isinstance(value, str):
+        return _estimate_tokens(value)
+    if isinstance(value, dict):
+        if _is_image_part(value):
+            return _IMAGE_TOKEN_ESTIMATE
+        total = 0
+        for key in ("text", "thinking", "reasoning"):
+            val = value.get(key)
+            if isinstance(val, str):
+                total += _estimate_tokens(val)
+        for key in ("summary", "content"):
+            if key in value:
+                total += _reasoning_tokens(value.get(key))
+        if value.get("type") in ("tool_use", "function_call"):
+            total += _json_tokens(value.get("input") if value.get("type") == "tool_use" else value.get("arguments"))
+        return total
+    if isinstance(value, list):
+        total = 0
+        for part in value:
+            if isinstance(part, str):
+                total += _estimate_tokens(part)
+            else:
+                total += _reasoning_tokens(part)
+        return total
+    return 0
+
+
 def _message_tokens(m):
+    if isinstance(m, str):
+        return _estimate_tokens(m)
     if not isinstance(m, dict):
         return 0
-    n = 0
+    n = _MESSAGE_STRUCTURE_TOKENS
     c = m.get("content")
     if isinstance(c, str):
         n += _estimate_tokens(c)
     elif isinstance(c, list):
         for part in c:
             if isinstance(part, dict):
-                if part.get("type") in _IMAGE_BLOCK_TYPES:
+                if part.get("type") in _IMAGE_BLOCK_TYPES or _is_image_part(part):
                     n += _IMAGE_TOKEN_ESTIMATE
                 else:
                     n += _estimate_tokens(part.get("text") or "")
-                    # Anthropic tool_use / Responses function_call 的参数不在 content 文本里。
-                    if part.get("type") in ("tool_use", "function_call"):
-                        n += _json_tokens(part.get("input") or part.get("arguments"))
-                    if part.get("type") in ("tool_result", "function_call_output"):
-                        n += _json_tokens(part.get("content") or part.get("output"))
+                    if isinstance(part.get("thinking"), str):
+                        n += _estimate_tokens(part["thinking"])
+                    if part.get("type") == "tool_use":
+                        n += _json_tokens(part.get("input"))
+                    elif part.get("type") == "function_call":
+                        n += _json_tokens(part.get("arguments"))
+                    if part.get("type") == "tool_result":
+                        val = part.get("content")
+                        if val is None:
+                            val = part.get("output")
+                        n += _json_tokens(val)
+                    elif part.get("type") == "function_call_output":
+                        val = part.get("output")
+                        if val is None:
+                            val = part.get("content")
+                        n += _json_tokens(val)
             elif isinstance(part, str):
                 n += _estimate_tokens(part)
+    elif c is not None:
+        n += _reasoning_tokens(c)
 
     # Top-level Responses items (function_call / function_call_output / input_text / output_text / input_image / reasoning)
     typ = m.get("type")
-    if typ in _IMAGE_BLOCK_TYPES:
+    if typ in _IMAGE_BLOCK_TYPES or _is_image_part(m):
         n += _IMAGE_TOKEN_ESTIMATE
     elif typ == "function_call":
         n += _estimate_tokens(str(m.get("name") or ""))
         n += _json_tokens(m.get("arguments"))
     elif typ == "function_call_output":
-        n += _json_tokens(m.get("output"))
+        val = m.get("output")
+        if val is None:
+            val = m.get("content")
+        n += _json_tokens(val)
     elif typ in ("input_text", "output_text"):
         n += _estimate_tokens(str(m.get("text") or ""))
     elif typ == "reasoning":
-        n += _json_tokens(m.get("summary")) + _json_tokens(m.get("content")) + _estimate_tokens(str(m.get("text") or ""))
+        n += _reasoning_tokens(m.get("summary")) + _estimate_tokens(str(m.get("text") or ""))
+
+    # 推理/思考字段：OpenAI 兼容 reasoning_content、Responses/第三方 reasoning、Anthropic thinking。
+    for key in ("reasoning_content", "reasoning", "thinking"):
+        val = m.get(key)
+        if isinstance(val, str):
+            n += _estimate_tokens(val)
+        elif isinstance(val, (list, dict)):
+            n += _reasoning_tokens(val)
 
     # OpenAI 的 assistant.tool_calls 是**单独字段**，arguments 可能是一条很大的 JSON
     # 字符串。旧计量只看 content，于是带大工具参数的消息被算成 0——预算在真实会话里
@@ -1450,12 +1519,77 @@ def _anthropic_tools_tokens(tools):
     return n
 
 
-def _responses_input_tokens(body):
-    """Responses API 原生请求把对话放在 `input`（字符串或条目数组），没有 messages。
+def _infer_wire(body, wire=None):
+    if wire in ("openai", "responses", "anthropic"):
+        return wire
+    if not isinstance(body, dict):
+        return "openai"
+    if "input" in body:
+        return "responses"
+    if "system" in body:
+        return "anthropic"
+    tools = body.get("tools")
+    if isinstance(tools, list) and any(isinstance(t, dict) and "input_schema" in t for t in tools):
+        return "anthropic"
+    return "openai"
 
-    只认 messages 的写法会把这整份输入当成 0 token：实测 930000 字符的 input 原样放行，
-    预算形同不存在。
+
+def _wire_items_and_fixed(body, wire):
+    """返回 (可折叠 items, 已计入 fixed 的起始下标, 固定前缀 token 数)。
+
+    固定前缀包含 system / instructions + tools + 首条 system 消息；与
+    estimate_request_tokens 使用同一套口径，避免前后门各自计数。
     """
+    if not isinstance(body, dict):
+        return [], 0, 0
+    if wire == "anthropic":
+        msgs = body.get("messages")
+        items = msgs if isinstance(msgs, list) else []
+        fixed = _anthropic_system_tokens(body) + _anthropic_tools_tokens(body.get("tools"))
+        return items, 0, fixed
+    if wire == "responses":
+        inp = body.get("input")
+        if isinstance(inp, str):
+            fixed = (_estimate_tokens(body.get("instructions") or "")
+                     + _tools_tokens(body.get("tools")) + _estimate_tokens(inp))
+            return [], 0, fixed
+        if isinstance(inp, list):
+            has_sys = bool(inp) and _is_system_item(inp[0])
+            fixed = _estimate_tokens(body.get("instructions") or "") + _tools_tokens(body.get("tools"))
+            if has_sys:
+                fixed += _message_tokens(inp[0])
+            return inp, (1 if has_sys else 0), fixed
+        msgs = body.get("messages")
+        items = msgs if isinstance(msgs, list) else []
+        has_sys = bool(items) and _is_system_item(items[0])
+        fixed = _estimate_tokens(body.get("instructions") or "") + _tools_tokens(body.get("tools"))
+        if has_sys:
+            fixed += _message_tokens(items[0])
+        return items, (1 if has_sys else 0), fixed
+    msgs = body.get("messages")
+    items = msgs if isinstance(msgs, list) else []
+    has_sys = bool(items) and _is_system_item(items[0])
+    fixed = _tools_tokens(body.get("tools"))
+    if has_sys:
+        fixed += _message_tokens(items[0])
+    return items, (1 if has_sys else 0), fixed
+
+
+def estimate_request_tokens(body, wire=None):
+    """三协议统一计量口径：system/instructions + tools + 全部消息内容。
+
+    消息内容覆盖正文、reasoning_content/reasoning/thinking、工具参数与回执；每条消息
+    计固定结构开销 8 tok；图片统一按 1200 tok 计，不计 base64 原文。整套预算只认这一把尺。
+    """
+    if not isinstance(body, dict):
+        return 0
+    wire = _infer_wire(body, wire)
+    items, start_idx, fixed = _wire_items_and_fixed(body, wire)
+    return fixed + sum(_message_tokens(m) for m in items[start_idx:])
+
+
+def _responses_input_tokens(body):
+    """Responses API 原生请求把对话放在 `input`（字符串或条目数组），没有 messages。"""
     inp = body.get("input")
     if isinstance(inp, str):
         return _estimate_tokens(inp)
@@ -1488,11 +1622,22 @@ def _receipt_texts(items):
                         yield block, 'text'
 
 
-def _excerpt(text):
+def _excerpt(text, keep_chars=None):
     """给长文本留下开头和末尾，避免把末尾的失败结论当成已通过。"""
-    half = _CONTEXT_KEEP_CHARS // 2
-    marker = f'\n[上下文节选，中间已省略 {len(text)-2*half} 字符，不能据此确认完整结果]\n'
-    return text[:half] + marker + text[-half:]
+    keep = _CONTEXT_KEEP_CHARS if keep_chars is None else keep_chars
+    half = max(1, keep // 2)
+    source = text
+    if keep <= 400:
+        # 宿主在工具回执后追加的 [agent-health] 尾注可能比极简摘要的尾部还长；
+        # 先按工具本体取首尾，保留真正的成败结论，再省略尾注。
+        cut = text.find("\n[agent-health]\n")
+        if cut > 0 and len(text) - cut > half:
+            source = text[:cut]
+    if len(source) <= 2 * half:
+        return source
+    removed = len(source) - 2 * half
+    marker = f'\n[上下文节选，中间已省略 {removed} 字符，不能据此确认完整结果]\n'
+    return source[:half] + marker + source[-half:]
 
 
 def _is_system_item(m):
@@ -1520,7 +1665,7 @@ def _is_real_user_item(m):
     if not isinstance(m, dict):
         return False
     if m.get("type") == "input_text":
-        return True
+        return not _is_harness_user_msg(m)
     if m.get("role") == "user":
         if _is_harness_user_msg(m) or _is_pure_tool_result_user(m):
             return False
@@ -1537,6 +1682,31 @@ def _last_real_user_index_any(items):
     return None
 
 
+def _harness_indices(items):
+    if not isinstance(items, list):
+        return []
+    return [i for i, m in enumerate(items) if _is_harness_user_msg(m)]
+
+
+def _protected_harness_indices(items):
+    """只保护最新 1~2 条宿主注入；更早的宿主注入允许像旧历史一样折叠。"""
+    return set(_harness_indices(items)[-2:])
+
+
+def _reasoning_struct_slots(value):
+    if isinstance(value, dict):
+        for key in ("text", "thinking", "reasoning"):
+            if isinstance(value.get(key), str):
+                yield value, key
+        for key in ("summary", "content"):
+            if key in value:
+                yield from _reasoning_struct_slots(value[key])
+    elif isinstance(value, list):
+        for part in value:
+            if isinstance(part, dict):
+                yield from _reasoning_struct_slots(part)
+
+
 def _assistant_text_slots(m):
     if not isinstance(m, dict):
         return
@@ -1546,17 +1716,37 @@ def _assistant_text_slots(m):
             yield m, "content"
         elif isinstance(content, list):
             for part in content:
-                if isinstance(part, dict) and part.get("type") in ("text", "output_text") and isinstance(part.get("text"), str):
+                if not isinstance(part, dict):
+                    continue
+                if part.get("type") in ("text", "output_text") and isinstance(part.get("text"), str):
                     yield part, "text"
+                elif part.get("type") == "thinking" and isinstance(part.get("thinking"), str):
+                    yield part, "thinking"
+                elif part.get("type") == "reasoning" and isinstance(part.get("reasoning"), str):
+                    yield part, "reasoning"
+        for key in ("reasoning_content", "reasoning", "thinking"):
+            val = m.get(key)
+            if isinstance(val, str):
+                yield m, key
+            elif isinstance(val, list):
+                if any(isinstance(part, str) for part in val):
+                    yield m, key
+                yield from _reasoning_struct_slots(val)
+            elif isinstance(val, dict):
+                yield from _reasoning_struct_slots(val)
     elif m.get("type") == "output_text" and isinstance(m.get("text"), str):
         yield m, "text"
     elif m.get("type") == "reasoning":
         for key in ("summary", "content"):
-            seq = m.get(key)
-            if isinstance(seq, list):
-                for part in seq:
+            val = m.get(key)
+            if isinstance(val, str):
+                yield m, key
+            elif isinstance(val, list):
+                for part in val:
                     if isinstance(part, dict) and isinstance(part.get("text"), str):
                         yield part, "text"
+            elif isinstance(val, dict):
+                yield from _reasoning_struct_slots(val)
         if isinstance(m.get("text"), str):
             yield m, "text"
 
@@ -1608,11 +1798,52 @@ def _args_size(val):
     return 0
 
 
-def _fold_tool_args_value(val):
+def _tight_fold_tool_args(obj, orig_len, limit):
+    marker = f"[较早工具参数已省略，原长 {orig_len} 字符；需要时重新读取]"
+    minimal = {}
+    keys = [k for k in _KEEP_ARG_KEYS if k in obj]
+    for k in obj:
+        if k == "_ol_folded" or k in keys:
+            continue
+        if len(keys) >= 8:
+            break
+        keys.append(k)
+    for k in keys:
+        if k not in obj or k == "_ol_folded":
+            continue
+        if len(minimal) >= 6:
+            break
+        v = obj[k]
+        if isinstance(v, str):
+            v = v if len(v) <= 120 else (v[:60] + "…" + v[-40:])
+        elif isinstance(v, (int, float, bool)) or v is None:
+            pass
+        else:
+            continue
+        trial = {**minimal, k: v, "_ol_folded": marker}
+        if len(json.dumps(trial, ensure_ascii=False)) <= limit:
+            minimal[k] = v
+    result = {**minimal, "_ol_folded": marker}
+    if len(json.dumps(result, ensure_ascii=False)) > limit:
+        short_marker = f"[较早工具参数已省略，原长 {orig_len}]"
+        result = {**minimal, "_ol_folded": short_marker}
+        if len(json.dumps(result, ensure_ascii=False)) > limit:
+            result = {"_ol_folded": True, "orig_len": orig_len}
+            for k in minimal:
+                trial = {k: minimal[k], **result}
+                if len(json.dumps(trial, ensure_ascii=False)) <= limit:
+                    result = trial
+                    break
+    return result
+
+
+def _fold_tool_args_value(val, tight=False):
     """Compact oversized tool call arguments while keeping identifying fields and valid JSON shape."""
+    limit = _CONTEXT_TIGHT_CHARS if tight else _CONTEXT_KEEP_CHARS
+    threshold = limit + (64 if tight else 256)
     was_dict = isinstance(val, dict)
     orig_len = _args_size(val)
-    if orig_len <= _CONTEXT_KEEP_CHARS + 256:
+    if orig_len <= threshold:
         return None
     obj = val if was_dict else None
     if isinstance(val, str):
@@ -1622,6 +1853,22 @@ def _fold_tool_args_value(val):
                 obj = parsed
         except (ValueError, TypeError):
             obj = None
+    if tight:
+        if isinstance(obj, dict):
+            result = _tight_fold_tool_args(obj, orig_len, limit)
+            serialized = json.dumps(result, ensure_ascii=False)
+            if len(serialized) >= orig_len:
+                return None
+            return result if was_dict else serialized
+        raw = val if isinstance(val, str) else ""
+        result = {"_ol_folded": True, "excerpt": raw[:80], "orig_len": orig_len}
+        serialized = json.dumps(result, ensure_ascii=False)
+        if len(serialized) > limit:
+            result = {"_ol_folded": True, "orig_len": orig_len}
+            serialized = json.dumps(result, ensure_ascii=False)
+        if len(serialized) >= orig_len:
+            return None
+        return result if was_dict else serialized
     if isinstance(obj, dict):
         compacted = {}
         for k, v in obj.items():
@@ -1643,7 +1890,7 @@ def _fold_tool_args_value(val):
                     compacted[k] = v
         compacted["_ol_folded"] = True
         serialized = json.dumps(compacted, ensure_ascii=False)
-        if len(serialized) > _CONTEXT_KEEP_CHARS:
+        if len(serialized) > limit:
             minimal = {}
             for k in _KEEP_ARG_KEYS:
                 if k in obj and len(minimal) < 6:
@@ -1667,7 +1914,7 @@ def _fold_tool_args_value(val):
             "orig_len": orig_len,
         }
         serialized = json.dumps(compacted, ensure_ascii=False)
-    if len(serialized) > _CONTEXT_KEEP_CHARS:
+    if len(serialized) > limit:
         compacted = {"_ol_folded": True, "orig_len": orig_len}
         serialized = json.dumps(compacted, ensure_ascii=False)
     if len(serialized) >= orig_len:
@@ -1675,24 +1922,66 @@ def _fold_tool_args_value(val):
     return compacted if was_dict else serialized
 
 
-def _fold_slot(obj, field, kind):
+def _fold_slot_saved(obj, field, kind, level=1):
+    if not isinstance(obj, dict) or field not in obj:
+        return None
+    limit = _CONTEXT_TIGHT_CHARS if level >= 2 else _CONTEXT_KEEP_CHARS
     if kind == "tool_args":
-        folded = _fold_tool_args_value(obj.get(field))
+        old_val = obj.get(field)
+        folded = _fold_tool_args_value(old_val, tight=(level >= 2))
         if folded is None:
-            return False
+            return None
+        old_tok = _json_tokens(old_val)
+        new_tok = _json_tokens(folded)
+        if new_tok >= old_tok:
+            return None
         obj[field] = folded
-        return True
+        return old_tok - new_tok
     val = obj.get(field)
-    if not isinstance(val, str) or len(val) <= _CONTEXT_KEEP_CHARS + 256:
-        return False
-    obj[field] = _excerpt(val)
-    return True
+    threshold = limit + (64 if level >= 2 else 256)
+    if isinstance(val, list):
+        old_tok = _reasoning_tokens(val)
+        new_val = list(val)
+        changed = False
+        for idx, item in enumerate(new_val):
+            if not isinstance(item, str) or len(item) <= threshold:
+                continue
+            excerpt = _excerpt(item, keep_chars=limit)
+            if len(excerpt) < len(item) and _estimate_tokens(excerpt) < _estimate_tokens(item):
+                new_val[idx] = excerpt
+                changed = True
+        if not changed:
+            return None
+        new_tok = _reasoning_tokens(new_val)
+        if new_tok >= old_tok:
+            return None
+        obj[field] = new_val
+        return old_tok - new_tok
+    if not isinstance(val, str):
+        return None
+    if len(val) <= threshold:
+        return None
+    excerpt = _excerpt(val, keep_chars=limit)
+    if len(excerpt) >= len(val):
+        return None
+    old_tok = _estimate_tokens(val)
+    new_tok = _estimate_tokens(excerpt)
+    if new_tok >= old_tok:
+        return None
+    obj[field] = excerpt
+    return old_tok - new_tok
 
 
-def _fold_range(items, start_idx, end_idx, last_user_idx, apply_fn):
-    """Fold history slots in priority order: receipts -> assistant text -> tool args -> old user."""
+def _fold_slot(obj, field, kind):
+    return _fold_slot_saved(obj, field, kind, level=1) is not None
+
+
+def _fold_range(items, start_idx, end_idx, last_user_idx, apply_fn, level=1, protected_harness=None):
+    """Fold history slots in priority order: receipts -> assistant -> tool args -> old user."""
     if start_idx >= end_idx:
         return False
+    if protected_harness is None:
+        protected_harness = _protected_harness_indices(items)
     phases = (
         ("receipt", _receipt_texts, False),
         ("assistant", lambda m: _assistant_text_slots(m), True),
@@ -1706,7 +1995,7 @@ def _fold_range(items, start_idx, end_idx, last_user_idx, apply_fn):
             m = items[i]
             if not isinstance(m, dict) or _is_system_item(m):
                 continue
-            if kind == "old_user" and _is_harness_user_msg(m):
+            if kind == "old_user" and i in protected_harness and _is_harness_user_msg(m):
                 continue
             slots = extractor(m) if single else extractor([m])
             for obj, field in slots:
@@ -1715,73 +2004,425 @@ def _fold_range(items, start_idx, end_idx, last_user_idx, apply_fn):
     return False
 
 
-def fit_receipts(body, available):
-    """仅在最终请求装不下时依次节选旧回执，返回整个请求重新计量的输入量。"""
-    total = _json_tokens(body)
-    if total <= available or available <= 0:
+def _fold_to_target(body, wire, target, level):
+    """单条折叠（level 1 温和 1500 字符 / level 2 紧缩 300 字符极简摘要），返回重算后的 token。"""
+    total = estimate_request_tokens(body, wire)
+    if target <= 0 or total <= target or not isinstance(body, dict):
         return total
-    items = body.get('input') if isinstance(body.get('input'), list) else body.get('messages')
-    for obj, key in _receipt_texts(items):
-        text = obj[key]
-        if len(text) <= _CONTEXT_KEEP_CHARS + 256:
-            continue
-        excerpt = _excerpt(text)
-        # 按 JSON 转义后的差值估算，避免每条回执都扫描整包。放行前必须重计。
-        saved = _json_tokens([text]) - _json_tokens([excerpt])
-        if saved <= 0:
-            continue
-        obj[key] = excerpt
-        total -= saved
-        if total <= available:
-            total = _json_tokens(body)
-            if total <= available:
-                return total
-    return _json_tokens(body)
-
-
-def fit_context_budget(body, available):
-    """在最终请求含预留输出超限前，安全折叠三协议历史与大参数（绝不截断最新用户输入）。"""
-    total = _json_tokens(body)
-    if total <= available or available <= 0 or not isinstance(body, dict):
-        return total
-    items = body.get("input") if isinstance(body.get("input"), list) else body.get("messages")
+    items, start_idx, _fixed = _wire_items_and_fixed(body, wire)
     if not isinstance(items, list) or not items:
         return total
-    has_sys = isinstance(items[0], dict) and _is_system_item(items[0])
-    start_idx = 1 if has_sys else 0
     last_user_idx = _last_real_user_index_any(items)
+    protected_harness = _protected_harness_indices(items)
 
     def _apply(m, obj, field, kind):
         nonlocal total
-        old_val = obj.get(field)
-        if not _fold_slot(obj, field, kind):
+        saved = _fold_slot_saved(obj, field, kind, level)
+        if saved is None:
             return False
-        new_val = obj.get(field)
-        if isinstance(old_val, str) and isinstance(new_val, str):
-            saved = _json_tokens([old_val]) - _json_tokens([new_val])
-        else:
-            saved = _json_tokens(old_val) - _json_tokens(new_val)
-        if saved > 0:
-            total -= saved
-        if total <= available:
-            total = _json_tokens(body)
+        total -= saved
+        return total <= target
+
+    if level <= 1:
+        for keep in (_CONTEXT_KEEP_RECENT, 4, 2):
+            keep_from = max(start_idx, len(items) - keep)
+            if _fold_range(items, start_idx, keep_from, last_user_idx, _apply,
+                           level=level, protected_harness=protected_harness):
+                break
+        return estimate_request_tokens(body, wire)
+    _fold_range(items, start_idx, len(items), last_user_idx, _apply,
+                level=level, protected_harness=protected_harness)
+    return estimate_request_tokens(body, wire)
+
+
+def fit_receipts(body, available):
+    """仅在最终请求装不下时依次节选旧回执，返回整个请求重新计量的输入量。"""
+    if not isinstance(body, dict):
+        return estimate_request_tokens(body)
+    wire = _infer_wire(body)
+    total = estimate_request_tokens(body, wire)
+    if total <= available or available <= 0:
+        return total
+    items, _start, _fixed = _wire_items_and_fixed(body, wire)
+    if not isinstance(items, list) or not items:
+        return total
+    last_user_idx = _last_real_user_index_any(items)
+    protected_harness = _protected_harness_indices(items)
+
+    def _apply(m, obj, field, kind):
+        nonlocal total
+        if kind != "receipt":
+            return False
+        saved = _fold_slot_saved(obj, field, kind, level=1)
+        if saved is None:
+            return False
+        total -= saved
         return total <= available
 
-    for keep in (_CONTEXT_KEEP_RECENT, 4, 2):
-        keep_from = max(start_idx, len(items) - keep)
-        if _fold_range(items, start_idx, keep_from, last_user_idx, _apply):
+    _fold_range(items, 0, len(items), last_user_idx, _apply, level=1,
+                protected_harness=protected_harness)
+    return estimate_request_tokens(body, wire)
+
+
+# ---- 第 3 层：确定性原子轮次组整轮淘汰 ---------------------------------------
+
+def _anthropic_blocks(m):
+    if not isinstance(m, dict):
+        return []
+    c = m.get("content")
+    return c if isinstance(c, list) else []
+
+
+def _anthropic_tool_use_ids(m):
+    return {p.get("id") for p in _anthropic_blocks(m)
+            if isinstance(p, dict) and p.get("type") == "tool_use" and p.get("id") is not None}
+
+
+def _anthropic_tool_result_ids(m):
+    return {p.get("tool_use_id") for p in _anthropic_blocks(m)
+            if isinstance(p, dict) and p.get("type") == "tool_result" and p.get("tool_use_id") is not None}
+
+
+def _responses_assistant_side(item):
+    if not isinstance(item, dict):
+        return False
+    return item.get("role") == "assistant" or item.get("type") in ("function_call", "reasoning")
+
+
+def _atomic_groups(items, wire):
+    """把消息序列切成原子轮次组，保证工具调用与对应回执永远同生共死。"""
+    groups = []
+    n = len(items)
+    if wire == "openai":
+        i = 0
+        while i < n:
+            m = items[i]
+            idxs = [i]
+            i += 1
+            if isinstance(m, dict) and m.get("role") == "assistant" and isinstance(m.get("tool_calls"), list):
+                ids = {call.get("id") for call in m["tool_calls"]
+                       if isinstance(call, dict) and call.get("id") is not None}
+                while i < n and isinstance(items[i], dict) and items[i].get("role") == "tool":
+                    tcid = items[i].get("tool_call_id")
+                    if ids and tcid in ids:
+                        idxs.append(i)
+                        i += 1
+                    else:
+                        break
+            groups.append(idxs)
+        return groups
+    if wire == "responses":
+        i = 0
+        while i < n:
+            it = items[i]
+            if _responses_assistant_side(it):
+                idxs = []
+                call_ids = set()
+                while i < n and _responses_assistant_side(items[i]):
+                    idxs.append(i)
+                    if items[i].get("type") == "function_call":
+                        cid = items[i].get("call_id") or items[i].get("id")
+                        if cid is not None:
+                            call_ids.add(cid)
+                    i += 1
+                while i < n and isinstance(items[i], dict) and items[i].get("type") == "function_call_output":
+                    cid = items[i].get("call_id") or items[i].get("id")
+                    if cid in call_ids:
+                        idxs.append(i)
+                        i += 1
+                    else:
+                        break
+                groups.append(idxs)
+                continue
+            groups.append([i])
+            i += 1
+        return groups
+    if wire == "anthropic":
+        i = 0
+        while i < n:
+            m = items[i]
+            if isinstance(m, dict) and m.get("role") == "assistant" and _anthropic_tool_use_ids(m):
+                ids = _anthropic_tool_use_ids(m)
+                idxs = [i]
+                i += 1
+                while i < n and isinstance(items[i], dict) and items[i].get("role") == "user":
+                    rids = _anthropic_tool_result_ids(items[i])
+                    if rids & ids:
+                        idxs.append(i)
+                        i += 1
+                    else:
+                        break
+                groups.append(idxs)
+                continue
+            groups.append([i])
+            i += 1
+        return groups
+    return [[i] for i in range(n)]
+
+
+def _group_has_tool_interaction(items, idxs, wire):
+    for i in idxs:
+        it = items[i]
+        if not isinstance(it, dict):
+            continue
+        if wire == "openai":
+            if it.get("role") == "tool" or (it.get("role") == "assistant" and it.get("tool_calls")):
+                return True
+        elif wire == "responses":
+            if it.get("type") in ("function_call", "function_call_output"):
+                return True
+        elif wire == "anthropic":
+            if _anthropic_tool_use_ids(it) or _anthropic_tool_result_ids(it):
+                return True
+    return False
+
+
+def _protected_groups(items, groups, wire):
+    item_group = {}
+    for gi, idxs in enumerate(groups):
+        for idx in idxs:
+            item_group[idx] = gi
+    protected = set()
+    for i, m in enumerate(items):
+        if _is_system_item(m):
+            protected.add(item_group[i])
+    first_real = next((i for i, m in enumerate(items) if _is_real_user_item(m)), None)
+    last_real = _last_real_user_index_any(items)
+    for idx in (first_real, last_real):
+        if idx is not None and idx in item_group:
+            protected.add(item_group[idx])
+    for gi in range(max(0, len(groups) - 2), len(groups)):
+        protected.add(gi)
+    # 最新正在进行的工具交互轮次至少保留 2 个原子组，避免尾部 harness/user 消息把它们挤出保护区。
+    kept_tool_groups = 0
+    for gi in range(len(groups) - 1, -1, -1):
+        if _group_has_tool_interaction(items, groups[gi], wire):
+            protected.add(gi)
+            kept_tool_groups += 1
+            if kept_tool_groups >= 2:
+                break
+    return protected, item_group, first_real, last_real
+
+
+def _placeholder_text(rounds):
+    return (f"{_CONTEXT_OMITTED_PREFIX} {rounds} 轮历史交互已按本地上下文预算自动省略；"
+            "需要原文时请重读相关文件或使用 recall 检索]")
+
+
+def _make_placeholder_message(wire, text):
+    if wire == "anthropic":
+        return {"role": "user", "content": [{"type": "text", "text": text}]}
+    return {"role": "user", "content": text}
+
+
+def _anthropic_merge_note(msg, text, prepend=False):
+    if not isinstance(msg, dict):
+        return
+    block = {"type": "text", "text": text}
+    content = msg.get("content")
+    if isinstance(content, str):
+        blocks = ([{"type": "text", "text": content}] if content else [])
+        if prepend:
+            blocks.insert(0, block)
+        else:
+            blocks.append(block)
+        msg["content"] = blocks
+    elif isinstance(content, list):
+        if prepend:
+            content.insert(0, block)
+        else:
+            content.append(block)
+    elif isinstance(content, dict):
+        msg["content"] = [block, content] if prepend else [content, block]
+    else:
+        msg["content"] = [block]
+
+
+def _anthropic_merge_messages(dst, src):
+    def blocks(m):
+        c = m.get("content") if isinstance(m, dict) else None
+        if isinstance(c, list):
+            return c
+        if isinstance(c, str):
+            return [{"type": "text", "text": c}] if c else []
+        if isinstance(c, dict):
+            return [c]
+        return []
+
+    dst["content"] = blocks(dst) + blocks(src)
+
+
+def _anthropic_insert_placeholder(survivors, boundary, text, protected_orig_indices):
+    items_list = [it for _, it in survivors]
+    prev = items_list[boundary - 1] if boundary > 0 else None
+    nxt = items_list[boundary] if boundary < len(items_list) else None
+    prev_prot = boundary > 0 and survivors[boundary - 1][0] in protected_orig_indices
+    next_prot = boundary < len(survivors) and survivors[boundary][0] in protected_orig_indices
+
+    def role(m):
+        return m.get("role") if isinstance(m, dict) else None
+
+    if prev is None and nxt is None:
+        items_list.append(_make_placeholder_message("anthropic", text))
+        return items_list
+    if prev is None:
+        if role(nxt) == "user" and not next_prot:
+            _anthropic_merge_note(nxt, text, prepend=True)
+            return items_list
+        if role(nxt) == "user":
+            items_list.insert(0, {"role": "assistant", "content": [{"type": "text", "text": text}]})
+            return items_list
+        items_list.insert(0, _make_placeholder_message("anthropic", text))
+        return items_list
+    if nxt is None:
+        safe_role = "assistant" if role(prev) == "user" else "user"
+        items_list.append({"role": safe_role, "content": [{"type": "text", "text": text}]})
+        return items_list
+    rp, rn = role(prev), role(nxt)
+    if rp == rn:
+        safe_role = "assistant" if rp == "user" else "user"
+        items_list.insert(boundary, {"role": safe_role, "content": [{"type": "text", "text": text}]})
+        return items_list
+    if not next_prot:
+        _anthropic_merge_note(nxt, text, prepend=True)
+    elif not prev_prot:
+        _anthropic_merge_note(prev, text, prepend=False)
+    else:
+        # 两侧都在保护区时只把占位说明挂到前一条（保留原文块），绝不改动受保护尾段。
+        _anthropic_merge_note(prev, text, prepend=False)
+    return items_list
+
+
+def _normalize_anthropic_messages(msgs, protected_ids):
+    i = 0
+    while i < len(msgs) - 1:
+        a, b = msgs[i], msgs[i + 1]
+        ra = a.get("role") if isinstance(a, dict) else None
+        rb = b.get("role") if isinstance(b, dict) else None
+        if not ra or ra != rb:
+            i += 1
+            continue
+        if id(a) in protected_ids or id(b) in protected_ids:
+            safe_role = "assistant" if ra == "user" else "user"
+            msgs.insert(i + 1, {"role": safe_role,
+                                "content": [{"type": "text", "text": "[本地上下文预算过渡消息]"}]})
+            i += 2
+            continue
+        _anthropic_merge_messages(a, b)
+        del msgs[i + 1]
+    return msgs
+
+
+def _apply_elimination(body, wire, items, groups, item_group, protected_groups,
+                       removed_group_ids, protected_orig_indices):
+    if not removed_group_ids:
+        return
+    first_removed = min(groups[gi][0] for gi in removed_group_ids)
+    survivors = []
+    boundary = None
+    for i, item in enumerate(items):
+        if item_group.get(i) in removed_group_ids:
+            if boundary is None:
+                boundary = len(survivors)
+            continue
+        survivors.append((i, item))
+    if boundary is None:
+        return
+    text = _placeholder_text(len(removed_group_ids))
+    if wire == "anthropic":
+        new_items = _anthropic_insert_placeholder(survivors, boundary, text, protected_orig_indices)
+        protected_ids = {id(it) for orig_i, it in survivors
+                         if item_group.get(orig_i) in protected_groups}
+        new_items = _normalize_anthropic_messages(new_items, protected_ids)
+        body["messages"] = new_items
+    else:
+        new_items = [it for _, it in survivors]
+        new_items.insert(boundary, _make_placeholder_message(wire, text))
+        body["input" if wire == "responses" else "messages"] = new_items
+
+
+def _eliminate_to_fit(body, wire, available):
+    """第 3 层：把最老的非保护原子轮次组整轮移除，直到统一计量与 _json_tokens 都装进 available。"""
+    total = estimate_request_tokens(body, wire)
+    json_total = _json_tokens(body)
+    if available <= 0 or (total <= available and json_total <= available):
+        return total
+    items, _start, _fixed = _wire_items_and_fixed(body, wire)
+    if not isinstance(items, list) or not items:
+        return total
+    groups = _atomic_groups(items, wire)
+    protected_groups, item_group, first_real, last_real = _protected_groups(items, groups, wire)
+    removable = [gi for gi in range(len(groups)) if gi not in protected_groups]
+    if not removable:
+        return total
+    protected_orig_indices = {i for gi in protected_groups for i in groups[gi]}
+    item_tokens = [_message_tokens(it) for it in items]
+    group_tokens = [sum(item_tokens[i] for i in grp) for grp in groups]
+    placeholder_cost = _message_tokens(_make_placeholder_message(wire, _placeholder_text(999)))
+    # 先按统一计量估算应移除多少最老组（加上一条占位说明后 <= available）。
+    k = 0
+    removed_tokens = 0
+    while k < len(removable) and (total - removed_tokens + placeholder_cost) > available:
+        removed_tokens += group_tokens[removable[k]]
+        k += 1
+    before = total
+    while True:
+        selected = set(removable[:k])
+        _apply_elimination(body, wire, items, groups, item_group, protected_groups,
+                           selected, protected_orig_indices)
+        total = estimate_request_tokens(body, wire)
+        json_now = _json_tokens(body)
+        if (total <= available and json_now <= available) or k >= len(removable):
+            if selected:
+                print(f"[context-budget] {before} -> {total} tok, wire={wire}, "
+                      f"eliminated {len(selected)} atomic groups ({len(items)} items -> {len(items) - sum(len(groups[gi]) for gi in selected) + 1})",
+                      flush=True)
+            return total
+        short_est = max(0, total - available)
+        short_json = max(0, json_now - available)
+        freed_est = 0
+        freed_json = 0
+        added = 0
+        while k < len(removable) and (freed_est < short_est or freed_json < short_json):
+            gi = removable[k]
+            k += 1
+            added += 1
+            freed_est += group_tokens[gi]
+            freed_json += _json_tokens([items[i] for i in groups[gi]])
+        if added == 0:
             return total
 
-    total = fit_receipts(body, available)
-    if total <= available:
+
+def fit_context_budget(body, available):
+    """在最终请求含预留输出超限前，安全折叠/整轮淘汰三协议历史（绝不截断最新用户输入）。"""
+    if not isinstance(body, dict):
+        return estimate_request_tokens(body)
+    wire = _infer_wire(body)
+    total = estimate_request_tokens(body, wire)
+    if available <= 0:
         return total
+    json_total = _json_tokens(body)
+    if total <= available and json_total <= available:
+        return total
+    target1 = min(available, CONTEXT_BUDGET)
+    if total <= target1 and json_total > available:
+        target1 = max(1, total - (json_total - available))
+    total = _fold_to_target(body, wire, target1, level=1)
+    json_total = _json_tokens(body)
+    if total > available or json_total > available:
+        target2 = available
+        if total <= target2 and json_total > target2:
+            target2 = max(1, total - (json_total - target2))
+        total = _fold_to_target(body, wire, target2, level=2)
+        json_total = _json_tokens(body)
+        if total > available or json_total > available:
+            total = _eliminate_to_fit(body, wire, available)
+            total = estimate_request_tokens(body, wire)
+    return total
 
-    _fold_range(items, start_idx, len(items), last_user_idx, _apply)
-    return _json_tokens(body)
 
-
-def enforce_context_budget(body, wire="openai"):
-    """转发前的宿主侧兜底：超预算就从最老的消息开始折叠。
+def enforce_context_budget(body, wire=None):
+    """转发前的宿主侧兜底：统一计量、两级折叠，再按原子轮次组整轮淘汰。
 
     三条入口的消息形态不同，计量必须跟着形态走，否则"预算"只在 OpenAI chat 上成立：
     - openai    → messages[0] 是 system，tools[].parameters
@@ -1789,88 +2430,54 @@ def enforce_context_budget(body, wire="openai"):
     - responses → 对话在 input，可能根本没有 messages
 
     折完仍超预算时**明确拒绝**而不是继续转发：`_CONTEXT_HARD_MULTIPLE` 是最后一道闸，
-    越过它说明折叠压不住（典型是最近几条工具结果本身就是几十万字符），继续发出去只会
-    把账单变成真金白银。拒绝的错误文案带上数字，用户才知道该删哪一段。
+    越过它说明固定前缀 + 受保护当前输入本身已超限，继续发出去只会把账单变成真金白银。
     """
     if not isinstance(body, dict):
         return body
+    wire = _infer_wire(body, wire)
     hard = int(CONTEXT_BUDGET * _CONTEXT_HARD_MULTIPLE)
-    if wire == "anthropic":
-        items = body.get("messages")
-        fixed = _anthropic_system_tokens(body) + _anthropic_tools_tokens(body.get("tools"))
-        start_idx = 0
-    elif wire == "responses":
-        inp = body.get("input")
-        if not isinstance(inp, list):
-            total = _estimate_tokens(body.get("instructions") or "") + _tools_tokens(body.get("tools"))
-            if isinstance(inp, str):
-                total += _estimate_tokens(inp)
-            if total > hard:
-                raise ValueError(f"本次请求约 {total} tok，超过上限 {hard} tok：请缩短输入或减少附件")
-            return body
-        items = inp
-        has_sys = bool(items) and _is_system_item(items[0])
-        start_idx = 1 if has_sys else 0
-        fixed = (_estimate_tokens(body.get("instructions") or "")
-                 + (_message_tokens(items[0]) if has_sys else 0)
-                 + _tools_tokens(body.get("tools")))
-    else:
-        items = body.get("messages")
-        has_sys = isinstance(items, list) and bool(items) and _is_system_item(items[0])
-        start_idx = 1 if has_sys else 0
-        fixed = (_message_tokens(items[0]) if has_sys else 0) + _tools_tokens(body.get("tools"))
-
-    if not isinstance(items, list) or not items:
-        return body
-    # 不再按「少于 3 条就跳过」。system + 一条 500 万字符的粘贴内容就是最常见的
-    # 超预算形状；旧早返回让这类请求完全绕过预算，而同样的内容加一条消息就会被 413。
-    total = fixed + sum(_message_tokens(m) for m in items[start_idx:])
+    total = estimate_request_tokens(body, wire)
     if total <= CONTEXT_BUDGET:
         return body
-    last_user_idx = _last_real_user_index_any(items)
-
-    def _apply_for(target):
-        def _apply(m, obj, field, kind):
-            nonlocal total
-            was = _message_tokens(m)
-            if not _fold_slot(obj, field, kind):
-                return False
-            total += _message_tokens(m) - was
-            return total <= target
-        return _apply
-
+    if wire == "responses" and not isinstance(body.get("input"), list):
+        if total > hard:
+            raise ValueError(f"本次请求约 {total} tok，超过上限 {hard} tok：请缩短输入或减少附件")
+        return body
+    items, start_idx, fixed = _wire_items_and_fixed(body, wire)
+    if not isinstance(items, list) or not items:
+        if total > hard:
+            raise ValueError(f"本次请求约 {total} tok，其中固定前缀（提示词 + 工具表）{fixed} tok 已超预算 "
+                             f"{CONTEXT_BUDGET}：请减少工具或缩短提示词")
+        return body
     if fixed >= CONTEXT_BUDGET:
         print(f"[context-budget] 固定前缀 {fixed} tok 已超预算 {CONTEXT_BUDGET}，跳过折叠（该降前缀本身）", flush=True)
-        if total > hard:
-            fit_receipts(body, hard)
-            total = fixed + sum(_message_tokens(m) for m in items[start_idx:])
-            if total > hard and fixed <= hard:
-                _fold_range(items, start_idx, len(items), last_user_idx, _apply_for(hard))
-                total = fixed + sum(_message_tokens(m) for m in items[start_idx:])
+        if total > hard or _json_tokens(body) > hard:
+            total = _fold_to_target(body, wire, hard, level=2)
+            if total > hard or _json_tokens(body) > hard:
+                total = _eliminate_to_fit(body, wire, hard)
+            total = estimate_request_tokens(body, wire)
         if total > hard:
             raise ValueError(f"本次请求约 {total} tok，其中固定前缀（提示词 + 工具表）{fixed} tok 已超预算 "
                              f"{CONTEXT_BUDGET}：请减少工具或缩短提示词")
         return body
 
     before = total
-    # 逐级让位：先保最近 8 条；仍超就保 4 条、2 条。system 与最后一条真实用户输入始终不动。
-    for keep in (_CONTEXT_KEEP_RECENT, 4, 2):
-        keep_from = max(start_idx, len(items) - keep)
-        if _fold_range(items, start_idx, keep_from, last_user_idx, _apply_for(CONTEXT_BUDGET)):
-            break
+    total = _fold_to_target(body, wire, min(hard, CONTEXT_BUDGET), level=1)
+    json_total = _json_tokens(body)
+    if total > hard or json_total > hard:
+        target = hard
+        if total <= target and json_total > hard:
+            target = max(1, total - (json_total - hard))
+        total = _fold_to_target(body, wire, target, level=2)
+        json_total = _json_tokens(body)
+        if total > hard or json_total > hard:
+            total = _eliminate_to_fit(body, wire, hard)
+            total = estimate_request_tokens(body, wire)
+    total = estimate_request_tokens(body, wire)
     if total < before:
         print(f"[context-budget] {before} -> {total} tok (fixed {fixed}, budget {CONTEXT_BUDGET}, {len(items)} msgs)", flush=True)
     if total > hard:
-        fit_receipts(body, hard)
-        total = fixed + sum(_message_tokens(m) for m in items[start_idx:])
-    if total > hard:
-        _fold_range(items, start_idx, len(items), last_user_idx, _apply_for(hard))
-        total = fixed + sum(_message_tokens(m) for m in items[start_idx:])
-    if total > hard:
-        # 折到极限仍越过上限。以前这里静默返回，于是"有预算"只是日志里的一行，
-        # 请求照样带着几十万 token 出去——预算等于没有。
-        raise ValueError(f"本次请求约 {total} tok，折叠后仍超过上限 "
-                         f"{int(CONTEXT_BUDGET * _CONTEXT_HARD_MULTIPLE)} tok（预算 {CONTEXT_BUDGET}）："
+        raise ValueError(f"本次请求约 {total} tok，折叠后仍超过上限 {hard} tok（预算 {CONTEXT_BUDGET}）："
                          "先删掉不需要的旧对话，或缩短这条工具输出")
     return body
 

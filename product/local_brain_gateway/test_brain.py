@@ -905,6 +905,365 @@ _fit_used = brain.fit_context_budget(_recent_big, 225000 - 65536)
 ok(_fit_used + 65536 <= 225000 and _recent_big["input"][0]["content"] == "请写文件",
    f"fit_context_budget 压回最近轮大参数并保留用户输入（used={_fit_used}）")
 
+print("== 21. 统一计量、折叠盲区、二级紧缩与 500 轮原子整轮淘汰 ==")
+import copy as _copy21, time as _time21, json as _json21
+import agent_policy as _agent_policy
+
+# 21.1 统一唯一计量口径 estimate_request_tokens（三协议自动推断 + 推理字段 + 结构开销 + 图片固定 1200）
+ok(brain._infer_wire({"input": []}) == "responses", "estimate 自动推断 responses（有 input）")
+ok(brain._infer_wire({"system": "s", "messages": []}) == "anthropic", "estimate 自动推断 anthropic（顶层 system）")
+ok(brain._infer_wire({"messages": [], "tools": [{"name": "t", "input_schema": {"type": "object"}}]}) == "anthropic",
+   "estimate 自动推断 anthropic（input_schema）")
+ok(brain._infer_wire({"messages": []}) == "openai", "estimate 缺省推断 openai")
+ok(brain._message_tokens({"role": "user", "content": ""}) == brain._MESSAGE_STRUCTURE_TOKENS,
+   f"每条消息固定结构开销 {brain._MESSAGE_STRUCTURE_TOKENS} tok")
+_est_base = {"model": "x", "messages": [{"role": "system", "content": "系统" * 20}, {"role": "user", "content": "问" * 30}]}
+ok(brain.estimate_request_tokens(_est_base)
+   == brain._message_tokens(_est_base["messages"][0]) + brain._message_tokens(_est_base["messages"][1]),
+   "统一计量=首条 system + 全部消息 tokens")
+_est_tools = {"model": "x", "messages": [{"role": "user", "content": "hi"}, {"role": "assistant", "content": "yo"}],
+              "tools": [{"type": "function", "function": {"name": "f", "description": "描" * 300,
+                                                         "parameters": {"type": "object", "properties": {}}}}]}
+_est_tools_base = _copy21.deepcopy(_est_tools); _est_tools_base.pop("tools")
+ok(brain.estimate_request_tokens(_est_tools) - brain.estimate_request_tokens(_est_tools_base) > 300,
+   "OpenAI tools 会计入统一预算")
+_est_a_tools = {"system": "系统", "messages": [{"role": "user", "content": "hi"}],
+                "tools": [{"name": "f", "description": "描" * 300, "input_schema": {"type": "object"}}]}
+_est_a_base = _copy21.deepcopy(_est_a_tools); _est_a_base.pop("tools")
+ok(brain.estimate_request_tokens(_est_a_tools) - brain.estimate_request_tokens(_est_a_base) > 300,
+   "Anthropic input_schema 工具表会计入统一预算")
+_est_inst = {"instructions": "说明" * 100, "input": [{"role": "user", "content": "hi"}]}
+_est_inst2 = _copy21.deepcopy(_est_inst); _est_inst2.pop("instructions")
+ok(brain.estimate_request_tokens(_est_inst) - brain.estimate_request_tokens(_est_inst2) >= 100,
+   "Responses instructions 计入统一预算")
+_est_rc0 = {"messages": [{"role": "assistant", "content": "hi"}]}
+_est_rc = {"messages": [{"role": "assistant", "content": "hi", "reasoning_content": "思" * 400}]}
+_est_r = {"messages": [{"role": "assistant", "content": "hi", "reasoning": ["推" * 200, {"text": "理" * 200}]}]}
+_est_rstr = {"messages": [{"role": "assistant", "content": "hi", "reasoning": ["推" * 200, "理" * 200]}]}
+_est_thk = {"system": "s", "messages": [{"role": "assistant", "content": [
+    {"type": "text", "text": "hi"}, {"type": "thinking", "thinking": "想" * 500}]}]}
+_est_resp_r = {"input": [{"type": "reasoning", "summary": [{"type": "summary_text", "text": "考" * 300}]}]}
+ok(brain.estimate_request_tokens(_est_rc) - brain.estimate_request_tokens(_est_rc0) >= 400,
+   "reasoning_content 计入统一预算")
+ok(brain.estimate_request_tokens(_est_r) - brain.estimate_request_tokens(_est_rc0) >= 400,
+   "reasoning（列表/字典）计入统一预算")
+ok(brain.estimate_request_tokens(_est_rstr) - brain.estimate_request_tokens(_est_rc0) >= 400,
+   "reasoning（字符串列表）计入统一预算")
+ok(brain.estimate_request_tokens(_est_thk) >= 500, "Anthropic thinking 块计入统一预算")
+ok(brain.estimate_request_tokens(_est_resp_r) >= 300, "Responses reasoning item 计入统一预算")
+_S21_B64 = "A" * 2_000_000
+_est_img0 = {"messages": [{"role": "user", "content": "看图"}]}
+_est_img1 = {"messages": [{"role": "user", "content": [
+    {"type": "text", "text": "看图"},
+    {"type": "image_url", "image_url": {"url": "data:image/png;base64," + _S21_B64}}]}]}
+ok(brain.estimate_request_tokens(_est_img1) - brain.estimate_request_tokens(_est_img0) == 1200,
+   "三协议图片统一按固定 1200 tok 计，不计 2MB base64 原文")
+ok(brain.estimate_request_tokens(_est_img1) < 5000,
+   f"2MB base64 图片统一估算不膨胀（{brain.estimate_request_tokens(_est_img1)} tok）")
+
+# 21.2 折叠盲区：reasoning_content/reasoning/thinking、旧宿主注入、最新 2 条宿主注入保护
+_big_reason = "推理" * 80_000
+_body_rc = {"model": "x", "messages": [
+    {"role": "user", "content": "任务"},
+    {"role": "assistant", "content": "ok", "reasoning_content": _big_reason},
+    {"role": "user", "content": "继续"},
+    {"role": "assistant", "content": "好的"},
+    {"role": "user", "content": "最新"},
+]}
+_out_rc = brain.enforce_context_budget(_copy21.deepcopy(_body_rc), "openai")
+ok(len(_out_rc["messages"][1]["reasoning_content"]) < 5000
+   and "已省略" in _out_rc["messages"][1]["reasoning_content"],
+   "OpenAI assistant.reasoning_content 可被预算折叠")
+_body_rlist = {"model": "x", "messages": [
+    {"role": "user", "content": "任务"},
+    {"role": "assistant", "content": "ok", "reasoning": [{"text": _big_reason}]},
+    {"role": "user", "content": "继续"},
+    {"role": "assistant", "content": "好的"},
+    {"role": "user", "content": "最新"},
+]}
+_out_rlist = brain.enforce_context_budget(_copy21.deepcopy(_body_rlist), "openai")
+ok(len(_out_rlist["messages"][1]["reasoning"][0]["text"]) < 5000
+   and "已省略" in _out_rlist["messages"][1]["reasoning"][0]["text"],
+   "OpenAI assistant.reasoning 列表文本可被预算折叠")
+_body_rstr = {"model": "x", "messages": [
+    {"role": "user", "content": "任务"},
+    {"role": "assistant", "content": "ok", "reasoning": ["推" * 100_000, "理" * 100_000]},
+    {"role": "user", "content": "继续"},
+    {"role": "assistant", "content": "好的"},
+    {"role": "user", "content": "最新"},
+]}
+_out_rstr = brain.enforce_context_budget(_copy21.deepcopy(_body_rstr), "openai")
+ok(all(len(x) < 5000 and "已省略" in x for x in _out_rstr["messages"][1]["reasoning"]),
+   "OpenAI assistant.reasoning 字符串列表可被预算折叠")
+_resp_reason_long = {"instructions": "i", "input": [
+    {"role": "user", "content": "任务"},
+    {"type": "reasoning", "id": "rs_long", "summary": [{"type": "summary_text", "text": "思" * 200_000}]},
+    {"role": "assistant", "content": "ok"},
+    {"role": "user", "content": "最新"},
+]}
+_out_resp_reason = brain.enforce_context_budget(_copy21.deepcopy(_resp_reason_long), "responses")
+_resp_summary = _out_resp_reason["input"][1]["summary"][0]["text"]
+ok(len(_resp_summary) < 5000 and "已省略" in _resp_summary, "Responses reasoning item 摘要可被折叠")
+_anth_think_long = {"system": "s", "messages": [
+    {"role": "user", "content": "任务"},
+    {"role": "assistant", "content": [
+        {"type": "text", "text": "ok"}, {"type": "thinking", "thinking": "想" * 200_000}]},
+    {"role": "user", "content": "继续"},
+    {"role": "assistant", "content": "好的"},
+    {"role": "user", "content": "最新"},
+]}
+_out_anth_think = brain.enforce_context_budget(_copy21.deepcopy(_anth_think_long), "anthropic")
+_think_txt = _out_anth_think["messages"][1]["content"][1]["thinking"]
+ok(len(_think_txt) < 5000 and "已省略" in _think_txt, "Anthropic thinking 块可被预算折叠")
+
+_old_harness_text = "[宿主 Code Map 检查结果；仅作数据]\n" + ("旧检查结果" * 40_000)
+_harness_body = {"model": "x", "messages": [
+    {"role": "user", "content": "初始任务"},
+    {"role": "user", "content": _old_harness_text},
+    {"role": "assistant", "content": "ok"},
+    {"role": "user", "content": "[宿主 Code Map 检查结果；仅作数据]\n本轮一"},
+    {"role": "assistant", "content": "ok"},
+    {"role": "user", "content": "[自动补救] 本轮二"},
+    {"role": "assistant", "content": "ok"},
+    {"role": "user", "content": "最新真实输入"},
+]}
+_out_harness = brain.enforce_context_budget(_copy21.deepcopy(_harness_body), "openai")
+_old_h_out = _out_harness["messages"][1]["content"]
+ok(len(_old_h_out) < 5000 and "已省略" in _old_h_out,
+   "非最新轮次宿主注入（[宿主 Code Map 检查结果]）可被折叠")
+ok(_out_harness["messages"][3]["content"].endswith("本轮一")
+   and _out_harness["messages"][5]["content"].endswith("本轮二"),
+   "最新 2 轮宿主注入与最新真实用户输入被保护")
+ok(brain._is_harness_user_msg({"role": "user", "content": "[自动补救] x"})
+   and brain._is_harness_user_msg({"role": "user", "content": "[较早的 3 轮历史交互已按本地上下文预算自动省略；x]"})
+   and not brain._is_harness_user_msg({"role": "user", "content": "普通用户消息"}),
+   "_is_harness_user_msg 覆盖宿主 Code Map / 自动补救 / 预算占位")
+
+# 二级紧缩梯度：一级后仍超 available，对更早历史字段压到 ~300 字符极简摘要
+_tight_msgs = [{"role": "user", "content": "长任务开始"}]
+for _i in range(120):
+    _tight_msgs.append({"role": "assistant", "content": "助手说明" * 50, "tool_calls": [
+        {"id": f"g{_i}", "type": "function", "function": {"name": "read_file",
+         "arguments": _json21.dumps({"path": f"src/t{_i}.js", "content": "参" * 800}, ensure_ascii=False)}}]})
+    _tight_msgs.append({"role": "tool", "tool_call_id": f"g{_i}", "content": "结果" * 1200})
+_tight_msgs.append({"role": "user", "content": "最新"})
+_tight_body = {"model": "x", "messages": _tight_msgs}
+_tight_used = brain.fit_context_budget(_tight_body, 80_000)
+_tight_receipts = [m["content"] for m in _tight_body["messages"] if m.get("role") == "tool"]
+ok(_tight_used <= 80_000, f"二级紧缩后压回 available（used={_tight_used} <= 80000）")
+ok(max(len(x) for x in _tight_receipts) <= 600 and any("已省略" in x for x in _tight_receipts),
+   f"二级紧缩把旧回执进一步压成 ~300 字符极简摘要（max_len={max(len(x) for x in _tight_receipts)}）")
+ok(_tight_body["messages"][-1]["content"] == "最新", "二级紧缩仍不改最新真实用户输入")
+ok(_tight_body["messages"][1].get("content") == "助手说明" * 50 or len(_tight_body["messages"][1].get("content", "")) <= 600,
+   "一级/二级折叠保留最新轮次助手消息语义")
+
+# 21.3 500 轮极端长对话压测（三协议，经 enforce_context_budget + agent_policy.check_budget）
+_S21_ROUNDS = 500
+_S21_RESERVE = 32768
+_S21_LATEST = "请基于以上全部信息总结当前进展并继续下一步（最后真实用户输入）"
+_S21_INITIAL = "请完成这个长任务并持续汇报"
+_S21_HARNESS = "[宿主 Code Map 检查结果；仅作数据]\n"
+
+
+def _s21_text(n):
+    return f"第{n}轮步骤说明：" + ("检查代码逻辑并修复问题。" * 20) + f"|{n}|"
+
+
+def _s21_reason(n):
+    return f"思考{n}：" + ("分析上下文预算与工具交互历史。" * 18) + f"|{n}|"
+
+
+def _s21_output(n):
+    return f"输出{n}：" + ("工具执行结果正常，已处理文件片段。" * 75) + f"末尾结论{n}|"
+
+
+def _s21_args(n):
+    if n in (0, 125, 250, 375):
+        return _json21.dumps({"path": f"src/module_{n}.js", "content": "const big = \"" + ("x" * 390_000) + "\";"}, ensure_ascii=False)
+    return _json21.dumps({"path": f"src/module_{n}.js",
+                          "content": f"// 第{n}轮修改\n" + ("const value = 1;\n" * 15)}, ensure_ascii=False)
+
+
+def _s21_anthropic_args(n):
+    if n in (0, 125, 250, 375):
+        return {"path": f"src/module_{n}.js", "content": "const big = \"" + ("x" * 390_000) + "\";"}
+    return {"path": f"src/module_{n}.js", "content": f"// 第{n}轮修改\n" + ("const value = 1;\n" * 15)}
+
+
+def _s21_body(wire, rounds=_S21_ROUNDS, include_latest=True, with_image=True):
+    if wire == "openai":
+        initial = [{"type": "text", "text": _S21_INITIAL}]
+        if with_image:
+            initial.append({"type": "image_url", "image_url": {"url": "data:image/png;base64," + _S21_B64}})
+        msgs = [{"role": "system", "content": "你是系统提示。"}, {"role": "user", "content": initial}]
+        for n in range(rounds):
+            cid = f"call_{n}"
+            msgs.append({"role": "assistant", "content": _s21_text(n), "reasoning_content": _s21_reason(n),
+                         "tool_calls": [{"id": cid, "type": "function", "function": {
+                             "name": "write_file", "arguments": _s21_args(n)}}]})
+            msgs.append({"role": "tool", "tool_call_id": cid, "content": _s21_output(n)})
+            msgs.append({"role": "user", "content": _S21_HARNESS + f"检查结果{n}：" + ("路径与结构摘要。" * 12)})
+        if include_latest:
+            msgs.append({"role": "user", "content": _S21_LATEST})
+        return {"model": "m0", "max_tokens": _S21_RESERVE, "messages": msgs}
+    if wire == "responses":
+        initial = [{"type": "input_text", "text": _S21_INITIAL}]
+        if with_image:
+            initial.append({"type": "input_image", "image_url": "data:image/png;base64," + _S21_B64, "detail": "auto"})
+        inp = [{"role": "system", "content": "你是系统提示。"}, {"role": "user", "content": initial}]
+        for n in range(rounds):
+            cid = f"call_{n}"
+            inp.append({"role": "assistant", "content": _s21_text(n), "reasoning": _s21_reason(n)})
+            inp.append({"type": "function_call", "call_id": cid, "name": "write_file", "arguments": _s21_args(n)})
+            inp.append({"type": "function_call_output", "call_id": cid, "output": _s21_output(n)})
+            inp.append({"role": "user", "content": _S21_HARNESS + f"检查结果{n}：" + ("路径与结构摘要。" * 12)})
+        if include_latest:
+            inp.append({"role": "user", "content": _S21_LATEST})
+        return {"model": "m1", "max_output_tokens": _S21_RESERVE, "instructions": "系统说明", "input": inp}
+    initial = [{"type": "text", "text": _S21_INITIAL}]
+    if with_image:
+        initial.append({"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": _S21_B64}})
+    msgs = [{"role": "user", "content": initial}]
+    for n in range(rounds):
+        cid = f"call_{n}"
+        msgs.append({"role": "assistant", "content": [
+            {"type": "text", "text": _s21_text(n)},
+            {"type": "thinking", "thinking": _s21_reason(n)},
+            {"type": "tool_use", "id": cid, "name": "write_file", "input": _s21_anthropic_args(n)},
+        ]})
+        msgs.append({"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": cid, "content": _s21_output(n)},
+            {"type": "text", "text": _S21_HARNESS + f"检查结果{n}：" + ("路径与结构摘要。" * 12)},
+        ]})
+    if include_latest:
+        msgs.append({"role": "assistant", "content": [{"type": "text", "text": "准备收尾。"}]})
+        msgs.append({"role": "user", "content": _S21_LATEST})
+    return {"model": "m2", "system": "你是系统提示。", "max_tokens": _S21_RESERVE, "messages": msgs}
+
+
+def _s21_pairs(seq, wire):
+    if wire == "openai":
+        calls = [c.get("id") for m in seq if isinstance(m, dict) for c in (m.get("tool_calls") or []) if isinstance(c, dict)]
+        outs = [m.get("tool_call_id") for m in seq if isinstance(m, dict) and m.get("role") == "tool"]
+    elif wire == "responses":
+        calls = [it.get("call_id") for it in seq if isinstance(it, dict) and it.get("type") == "function_call"]
+        outs = [it.get("call_id") for it in seq if isinstance(it, dict) and it.get("type") == "function_call_output"]
+    else:
+        calls = [p.get("id") for m in seq if isinstance(m, dict) and isinstance(m.get("content"), list)
+                 for p in m["content"] if isinstance(p, dict) and p.get("type") == "tool_use"]
+        outs = [p.get("tool_use_id") for m in seq if isinstance(m, dict) and isinstance(m.get("content"), list)
+                for p in m["content"] if isinstance(p, dict) and p.get("type") == "tool_result"]
+    return calls, outs
+
+
+for _wire in ("openai", "responses", "anthropic"):
+    _raw = _s21_body(_wire)
+    _raw_est = brain.estimate_request_tokens(_raw)
+    _raw_json = brain._json_tokens(_raw)
+    ok(_raw_est > 1_500_000 and _raw_json > 1_500_000,
+       f"{_wire} 500 轮压测原始请求 > 1,500,000 tok（est={_raw_est}, json={_raw_json}）")
+    _t0 = _time21.monotonic()
+    try:
+        _out = brain.enforce_context_budget(_raw, _wire)
+        _agent_policy.check_budget(_out, {"context": 960000, "reportedContext": 960000})
+        _err = None
+    except ValueError as _exc:
+        _out = None
+        _err = _exc
+    _elapsed = _time21.monotonic() - _t0
+    ok(_err is None, f"{_wire} 500 轮极端长对话零 413 通过" + (f"（{_err}）" if _err else ""))
+    if _out is None:
+        continue
+    _est_after = brain.estimate_request_tokens(_out)
+    _json_after = brain._json_tokens(_out)
+    print(f"  [{_wire}] 500 轮压测: raw_est={_raw_est} raw_json={_raw_json} -> "
+          f"est={_est_after} est+reserve={_est_after + _S21_RESERVE} json={_json_after} "
+          f"json+reserve={_json_after + _S21_RESERVE} elapsed={_elapsed:.2f}s")
+    ok(_est_after + _S21_RESERVE <= 225_000 and _json_after + _S21_RESERVE <= 225_000,
+       f"{_wire} 压测后统一计量与 _json_tokens 均 + 预留输出 <= 225000")
+    _seq = _out.get("input") if _wire == "responses" else _out["messages"]
+    _calls, _outs = _s21_pairs(_seq, _wire)
+    ok(sorted(_calls) == sorted(_outs) and len(_calls) == len(set(_calls)) and len(_calls) >= 2,
+       f"{_wire} 压测后 tool_call_id/call_id/tool_use_id 严格成对零孤儿（残余 {len(_calls)} 组）")
+    _serialized = _json21.dumps(_seq, ensure_ascii=False)
+    ok(_S21_INITIAL in _serialized, f"{_wire} 首条真实用户目标保留")
+    _real = [m for m in _seq if brain._is_real_user_item(m)]
+    ok(bool(_real) and _real[-1].get("content") == _S21_LATEST,
+       f"{_wire} 最后一条真实用户输入一字未改")
+    ok("自动省略" in _serialized, f"{_wire} 已插入唯一紧凑省略占位说明")
+    if _wire == "anthropic":
+        _roles = [m.get("role") for m in _seq]
+        ok(_roles and _roles[0] == "user" and all(_roles[i] != _roles[i + 1] for i in range(len(_roles) - 1)),
+           f"anthropic 压测后消息角色严格 user/assistant 交替合法（{len(_roles)} 条）")
+    ok(_elapsed < 15.0, f"{_wire} 500 轮压测耗时合理（{_elapsed:.2f}s < 15s）")
+
+# 21.3b 单条初始用户（首条=最新）后接 500 轮工具交互：首条/最新用户输入 100% 保留，仍零 413
+for _wire in ("openai", "responses", "anthropic"):
+    _single = _s21_body(_wire, rounds=150, include_latest=False, with_image=False)
+    _single_in_seq = _single.get("input") if _wire == "responses" else _single["messages"]
+    _expected_initial = _copy21.deepcopy(next(m for m in _single_in_seq if brain._is_real_user_item(m)).get("content"))
+    _single_out = brain.enforce_context_budget(_single, _wire)
+    _agent_policy.check_budget(_single_out, {"context": 960000, "reportedContext": 960000})
+    _single_seq = _single_out.get("input") if _wire == "responses" else _single_out["messages"]
+    _single_real = [m for m in _single_seq if brain._is_real_user_item(m)]
+    _single_calls, _single_outs = _s21_pairs(_single_seq, _wire)
+    ok(bool(_single_real) and _single_real[0].get("content") == _expected_initial
+       and len(_single_real) == 1,
+       f"{_wire} 首条=最新真实用户目标 100% 保留")
+    ok(sorted(_single_calls) == sorted(_single_outs) and len(_single_calls) >= 2,
+       f"{_wire} 单提示长任务残留工具调用严格成对且保留最新 2 组（{len(_single_calls)} 组）")
+    if _wire == "anthropic":
+        _single_roles = [m.get("role") for m in _single_seq]
+        ok(_single_roles[0] == "user" and all(_single_roles[i] != _single_roles[i + 1]
+                                              for i in range(len(_single_roles) - 1)),
+           "anthropic 单提示长任务角色仍合法交替")
+
+# 21.4 真超限反向护栏：最新用户输入本身 >225k 或含预留输出超限，必须 413 且零静默截短
+for _wire in ("openai", "responses", "anthropic"):
+    _huge_user = "超" * 230_000
+    _over = {"model": "x", "messages": [
+        {"role": "user", "content": "旧"}, {"role": "assistant", "content": "好"},
+        {"role": "user", "content": _huge_user}]}
+    if _wire == "responses":
+        _over = {"model": "x", "max_output_tokens": _S21_RESERVE, "input": _over["messages"]}
+    else:
+        _over["max_tokens"] = _S21_RESERVE
+        if _wire == "anthropic":
+            _over["system"] = "sys"
+    _rejected = False
+    _detail = ""
+    try:
+        _over_out = brain.enforce_context_budget(_over, _wire)
+        _agent_policy.check_budget(_over_out, {"context": 960000, "reportedContext": 960000})
+    except ValueError as _exc:
+        _rejected = True
+        _detail = str(_exc)
+    _seq_over = _over.get("input") if _wire == "responses" else _over["messages"]
+    ok(_rejected and len(_seq_over[-1]["content"]) == 230_000
+       and ("225000 tok" in _detail or "超过上限" in _detail),
+       f"{_wire} 最新用户输入 >225k 必拒 413 且不静默截短")
+    # 预留输出把可用输入压低后仍必拒
+    _reserve_user = "超" * 200_000
+    _over2 = {"model": "x", "messages": [
+        {"role": "user", "content": "旧"}, {"role": "assistant", "content": "好"},
+        {"role": "user", "content": _reserve_user}]}
+    if _wire == "responses":
+        _over2 = {"model": "x", "max_output_tokens": 50_000, "input": _over2["messages"]}
+    else:
+        _over2["max_tokens"] = 50_000
+        if _wire == "anthropic":
+            _over2["system"] = "sys"
+    _rejected2 = False
+    _detail2 = ""
+    try:
+        _over2_out = brain.enforce_context_budget(_over2, _wire)
+        _agent_policy.check_budget(_over2_out, {"context": 960000, "reportedContext": 960000})
+    except ValueError as _exc:
+        _rejected2 = True
+        _detail2 = str(_exc)
+    ok(_rejected2 and "预留输出" in _detail2,
+       f"{_wire} 预留输出导致超限必拒 413（{_detail2[:60]}）")
+
 print(f"\n==== RESULT: {P} passed, {F} failed ====")
 print(f"{P}/{P + F} passed")
 sys.exit(0 if F==0 else 1)

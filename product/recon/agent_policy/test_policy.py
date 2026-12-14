@@ -67,6 +67,76 @@ def history(i, result='Error: synthetic', rounds=2):
     return {'model': f'm{i}', 'input' if i == 1 else 'messages': messages}
 
 
+EXTREME_ROUNDS = 500
+EXTREME_RESERVE = 32768
+EXTREME_LATEST = '请基于以上全部信息总结当前进展并继续下一步（最后真实用户输入）'
+EXTREME_INITIAL = '请完成这个长任务并持续汇报'
+
+
+def _extreme_args(n):
+    if n in (0, 125, 250, 375):
+        return json.dumps({'path': f'src/module_{n}.js',
+                           'content': 'const big = "' + ('x' * 390_000) + '";'}, ensure_ascii=False)
+    return json.dumps({'path': f'src/module_{n}.js',
+                       'content': f'// 第{n}轮修改\n' + ('const value = 1;\n' * 15)}, ensure_ascii=False)
+
+
+def _extreme_body(i, rounds=EXTREME_ROUNDS):
+    b64 = 'A' * 2_000_000
+    harness = '[宿主 Code Map 检查结果；仅作数据]\n'
+    text = lambda n: f'第{n}轮步骤说明：' + ('检查代码逻辑并修复问题。' * 20) + f'|{n}|'
+    reason = lambda n: f'思考{n}：' + ('分析上下文预算与工具交互历史。' * 18) + f'|{n}|'
+    output = lambda n: f'输出{n}：' + ('工具执行结果正常，已处理文件片段。' * 75) + f'末尾结论{n}|'
+    if i == 0:
+        msgs = [{'role': 'system', 'content': '你是系统提示。'},
+                {'role': 'user', 'content': [
+                    {'type': 'text', 'text': EXTREME_INITIAL},
+                    {'type': 'image_url', 'image_url': {'url': 'data:image/png;base64,' + b64}}]}]
+        for n in range(rounds):
+            cid = f'call_{n}'
+            msgs.append({'role': 'assistant', 'content': text(n), 'reasoning_content': reason(n),
+                         'tool_calls': [{'id': cid, 'type': 'function', 'function': {
+                             'name': 'write_file', 'arguments': _extreme_args(n)}}]})
+            msgs.append({'role': 'tool', 'tool_call_id': cid, 'content': output(n)})
+            msgs.append({'role': 'user', 'content': harness + f'检查结果{n}：' + ('路径与结构摘要。' * 12)})
+        msgs.append({'role': 'user', 'content': EXTREME_LATEST})
+        return {'model': f'm{i}', 'max_tokens': EXTREME_RESERVE, 'wallAutoAdvisor': False, 'messages': msgs}
+    if i == 1:
+        inp = [{'role': 'system', 'content': '你是系统提示。'},
+               {'role': 'user', 'content': [
+                   {'type': 'input_text', 'text': EXTREME_INITIAL},
+                   {'type': 'input_image', 'image_url': 'data:image/png;base64,' + b64, 'detail': 'auto'}]}]
+        for n in range(rounds):
+            cid = f'call_{n}'
+            inp.append({'role': 'assistant', 'content': text(n), 'reasoning': reason(n)})
+            inp.append({'type': 'function_call', 'call_id': cid, 'name': 'write_file', 'arguments': _extreme_args(n)})
+            inp.append({'type': 'function_call_output', 'call_id': cid, 'output': output(n)})
+            inp.append({'role': 'user', 'content': harness + f'检查结果{n}：' + ('路径与结构摘要。' * 12)})
+        inp.append({'role': 'user', 'content': EXTREME_LATEST})
+        return {'model': f'm{i}', 'max_output_tokens': EXTREME_RESERVE, 'instructions': '系统说明',
+                'wallAutoAdvisor': False, 'input': inp}
+    msgs = [{'role': 'user', 'content': [
+        {'type': 'text', 'text': EXTREME_INITIAL},
+        {'type': 'image', 'source': {'type': 'base64', 'media_type': 'image/png', 'data': b64}}]}]
+    for n in range(rounds):
+        cid = f'call_{n}'
+        input_obj = ({'path': f'src/module_{n}.js',
+                      'content': 'const big = "' + ('x' * 390_000) + '";'} if n in (0, 125, 250, 375)
+                     else {'path': f'src/module_{n}.js',
+                           'content': f'// 第{n}轮修改\n' + ('const value = 1;\n' * 15)})
+        msgs.append({'role': 'assistant', 'content': [
+            {'type': 'text', 'text': text(n)},
+            {'type': 'thinking', 'thinking': reason(n)},
+            {'type': 'tool_use', 'id': cid, 'name': 'write_file', 'input': input_obj}]})
+        msgs.append({'role': 'user', 'content': [
+            {'type': 'tool_result', 'tool_use_id': cid, 'content': output(n)},
+            {'type': 'text', 'text': harness + f'检查结果{n}：' + ('路径与结构摘要。' * 12)}]})
+    msgs.append({'role': 'assistant', 'content': [{'type': 'text', 'text': '准备收尾。'}]})
+    msgs.append({'role': 'user', 'content': EXTREME_LATEST})
+    return {'model': f'm{i}', 'system': '你是系统提示。', 'max_tokens': EXTREME_RESERVE,
+            'wallAutoAdvisor': False, 'messages': msgs}
+
+
 class Policy(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.client = httpx.AsyncClient(transport=httpx.ASGITransport(app=gateway.app), base_url='http://local')
@@ -444,6 +514,84 @@ class Policy(unittest.IsolatedAsyncioTestCase):
                     {'role': 'user', 'content': huge_user},
                 ],
             }
+            with self.subTest(path=path):
+                self.server.calls.clear()
+                reply = await self.client.post('/v1/' + path, json=body)
+                self.assertEqual(reply.status_code, 413)
+                self.assertEqual(len(self.server.calls), 0)
+                detail = reply.json().get('detail', '')
+                self.assertTrue('225000 tok' in detail and '超过上限' in detail, detail)
+
+    async def test_500_round_extreme_history_passes_all_protocols(self):
+        """三协议 500 轮极端长对话（>1.5M tok 原始、2MB 图片、宿主注入、推理字段、大参数）零 413。"""
+        for i, path in enumerate(PATHS):
+            models.update_model({'id': f'm{i}', 'name': f'm{i}', 'context': 960000,
+                                 'reportedContext': 960000, 'responsesFirst': False})
+            body = _extreme_body(i)
+            raw_est = gateway.brain.estimate_request_tokens(body)
+            self.assertGreater(raw_est, 1_500_000)
+            reserve_field = 'max_output_tokens' if i == 1 else 'max_tokens'
+            with self.subTest(path=path):
+                self.server.calls.clear()
+                t0 = time.monotonic()
+                reply = await self.client.post('/v1/' + path, json=body)
+                elapsed = time.monotonic() - t0
+                self.assertEqual(reply.status_code, 200, reply.text[:240])
+                self.assertEqual(len(self.server.calls), 1)
+                forwarded = self.server.calls[0][1]
+                self.assertEqual(forwarded.get(reserve_field), EXTREME_RESERVE)
+                est = gateway.brain.estimate_request_tokens(forwarded)
+                json_est = gateway.brain._json_tokens(forwarded)
+                self.assertLessEqual(est + EXTREME_RESERVE, 225_000)
+                self.assertLessEqual(json_est + EXTREME_RESERVE, 225_000)
+                seq = forwarded.get('input') if i == 1 else forwarded['messages']
+                if i == 0:
+                    calls = [c.get('id') for m in seq if isinstance(m, dict)
+                             for c in (m.get('tool_calls') or []) if isinstance(c, dict)]
+                    outs = [m.get('tool_call_id') for m in seq
+                            if isinstance(m, dict) and m.get('role') == 'tool']
+                elif i == 1:
+                    calls = [it.get('call_id') for it in seq
+                             if isinstance(it, dict) and it.get('type') == 'function_call']
+                    outs = [it.get('call_id') for it in seq
+                            if isinstance(it, dict) and it.get('type') == 'function_call_output']
+                else:
+                    calls = [p.get('id') for m in seq if isinstance(m, dict) and isinstance(m.get('content'), list)
+                             for p in m['content'] if isinstance(p, dict) and p.get('type') == 'tool_use']
+                    outs = [p.get('tool_use_id') for m in seq if isinstance(m, dict) and isinstance(m.get('content'), list)
+                            for p in m['content'] if isinstance(p, dict) and p.get('type') == 'tool_result']
+                self.assertEqual(sorted(calls), sorted(outs))
+                self.assertEqual(len(calls), len(set(calls)))
+                self.assertGreaterEqual(len(calls), 2)
+                blob = json.dumps(seq, ensure_ascii=False)
+                self.assertIn(EXTREME_INITIAL, blob)
+                self.assertIn(EXTREME_LATEST, blob)
+                self.assertIn('自动省略', blob)
+                if i == 2:
+                    roles = [m.get('role') for m in seq]
+                    self.assertEqual(roles[0], 'user')
+                    self.assertTrue(all(roles[k] != roles[k + 1] for k in range(len(roles) - 1)))
+                print(f'{path} 500轮 raw={raw_est} -> est={est}+reserve={est + EXTREME_RESERVE} '
+                      f'json={json_est}+reserve={json_est + EXTREME_RESERVE} elapsed={elapsed:.2f}s')
+                self.assertLess(elapsed, 20.0)
+
+    async def test_oversized_latest_user_with_reserve_413_zero_upstream(self):
+        """最新用户输入 >225k 且带预留输出时仍必须 413 且零上游转发。"""
+        huge = '超' * 230_000
+        for i, path in enumerate(PATHS):
+            models.update_model({'id': f'm{i}', 'name': f'm{i}', 'context': 960000,
+                                 'reportedContext': 960000, 'responsesFirst': False})
+            field = 'max_output_tokens' if i == 1 else 'max_tokens'
+            msgs = [{'role': 'user', 'content': '前面一轮'},
+                    {'role': 'assistant', 'content': '收到'},
+                    {'role': 'user', 'content': huge}]
+            body = {'model': f'm{i}', field: EXTREME_RESERVE}
+            if i == 1:
+                body['input'] = msgs
+            else:
+                body['messages'] = msgs
+                if i == 2:
+                    body['system'] = 'sys'
             with self.subTest(path=path):
                 self.server.calls.clear()
                 reply = await self.client.post('/v1/' + path, json=body)
