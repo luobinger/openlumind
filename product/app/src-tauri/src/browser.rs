@@ -1599,43 +1599,46 @@ where
         // this, a single navigation timeout bricks the browser for the whole session.
         let mut last_err = String::new();
         for attempt in 0..2 {
-            let tab = current_or_launch_tab(&scope)?;
+            let mut active_tab = current_or_launch_tab(&scope)?;
             let tabs_before = tab_list(&scope).len();
             scope.automation.window_opened.store(false, Ordering::SeqCst);
             // CDP calls, the performance-sampling sleep, and screenshots run
             // without BROWSER locked. The operation lock above still serializes
             // mutations of the persistent tab.
-            let before = if click { change_fingerprint(&tab) } else { None };
-            let outcome = f(&tab, &scope).and_then(|result| {
-                if click {
-                    std::thread::sleep(Duration::from_millis(600));
-                    scope.automation.diagnostics.lock().map_err(|_| "browser diagnostics lock poisoned")?
-                        .clicked(before.clone(), change_fingerprint(&tab));
-                }
-                // 动作打开了新标签页（target=_blank / window.open）时当前 tab 还是老的，模型看到的
-                // 是一张没变的页面，只会以为「点了没反应」。跟过去：新标签页设为当前、装上观测器
-                // 和对话框处理，快照它，并把这件事记进 opened_tab；要回去用 tab op:"switch"。
-                let window_opened = scope.automation.window_opened.swap(false, Ordering::SeqCst);
-                if let Some(new_tab) = newly_opened_tab(&scope, tabs_before, &tab, window_opened) {
-                    let _ = configure_new_tab(&scope, &new_tab);
-                    let _ = new_tab.wait_until_navigated();
-                    if set_current_tab(&scope, new_tab.clone()).is_ok() {
-                        let index = tab_list(&scope)
-                            .iter()
-                            .position(|t| t.get_target_id() == new_tab.get_target_id())
-                            .unwrap_or(0);
-                        if let Ok(mut slot) = scope.automation.opened_tab.lock() {
-                            *slot = Some(TabNote {
-                                index,
-                                title: new_tab.get_title().unwrap_or_default(),
-                                url: new_tab.get_url(),
-                            });
-                        }
-                        return snapshot(&scope, &new_tab, result);
+            let before = if click { change_fingerprint(&active_tab) } else { None };
+            let outcome = match f(&active_tab, &scope) {
+                Ok(result) => {
+                    if click {
+                        std::thread::sleep(Duration::from_millis(600));
+                        scope.automation.diagnostics.lock().map_err(|_| "browser diagnostics lock poisoned")?
+                            .clicked(before.clone(), change_fingerprint(&active_tab));
                     }
+                    // 动作打开了新标签页（target=_blank / window.open）时当前 tab 还是老的，模型看到的
+                    // 是一张没变的页面，只会以为「点了没反应」。跟过去：新标签页设为当前、装上观测器
+                    // 和对话框处理，快照它，并把这件事记进 opened_tab；要回去用 tab op:"switch"。
+                    let window_opened = scope.automation.window_opened.swap(false, Ordering::SeqCst);
+                    if let Some(new_tab) = newly_opened_tab(&scope, tabs_before, &active_tab, window_opened) {
+                        let _ = configure_new_tab(&scope, &new_tab);
+                        let _ = new_tab.wait_until_navigated();
+                        if set_current_tab(&scope, new_tab.clone()).is_ok() {
+                            let index = tab_list(&scope)
+                                .iter()
+                                .position(|t| t.get_target_id() == new_tab.get_target_id())
+                                .unwrap_or(0);
+                            if let Ok(mut slot) = scope.automation.opened_tab.lock() {
+                                *slot = Some(TabNote {
+                                    index,
+                                    title: new_tab.get_title().unwrap_or_default(),
+                                    url: new_tab.get_url(),
+                                });
+                            }
+                            active_tab = new_tab;
+                        }
+                    }
+                    snapshot(&scope, &active_tab, result)
                 }
-                snapshot(&scope, &tab, result)
-            });
+                Err(e) => Err(e),
+            };
             match outcome {
                 Ok(state) => return Ok(state),
                 Err(e) => {
@@ -1644,7 +1647,7 @@ where
                         // Do not tear down a replacement session that was installed
                         // after this tab failed. Drop the stale process outside the
                         // state lock while the operation remains serialized.
-                        drop(take_current_session_for_tab(&scope, &tab)?);
+                        drop(take_current_session_for_tab(&scope, &active_tab)?);
                         continue;
                     }
                     return Err(last_err);
@@ -1688,8 +1691,16 @@ fn is_dead_browser(e: &str) -> bool {
         || s.contains("websocket connection closed")   // 原来是裸的 "websocket"
         || s.contains("channel closed")                // 原来是裸的 "channel"
         || s.contains("no longer connected")           // 原来是裸的 "no longer"
+        || s.contains("no session with given id")
         || s.contains("session with given id not found")
+        || s.contains("no target with given id")
+        || s.contains("target with given id not found")
+        || s.contains("inspected target navigated or closed")
         || s.contains("target closed")
+        || s.contains("target is closed")
+        || s.contains("target crashed")
+        || s.contains("detached from target")
+        || s.contains("target has been detached")
         || s.contains("browser process")
 }
 
@@ -3374,10 +3385,12 @@ mod tests {
         // 日常操作里再普通不过的错误，重试一下就好，绝不该导致重开浏览器
         for page_level in [
             "Node is no longer attached to the DOM",
+            "Node with given id does not belong to the document",
             "element is no longer attached to the document",
             "Could not find node with given id",
             "Cannot find context with specified id",
             "Execution context was destroyed, most likely because of a navigation",
+            "Execution context is not available in detached frame",
             // 页面自己的报错顺着 eval 冒上来——以前裸的 "websocket" / "channel" 会全部命中
             "Uncaught Error: WebSocket handshake failed on /api/channel/42",
             "TypeError: channel is undefined",
@@ -3398,8 +3411,17 @@ mod tests {
             "channel closed",
             "the browser is no longer connected",
             "Not connected to the browser",
+            "设置浏览器 viewport 失败: Method call error -32602: No session with given id",
+            "Method call error -32602: No session with given id",
+            "Method call error -32602: No target with given id",
+            "Target with given id not found",
+            "Method call error -32000: Inspected target navigated or closed",
             "session with given id not found",
             "Target closed",
+            "Target is closed",
+            "Target crashed",
+            "Detached from target",
+            "Target has been detached",
             "browser process exited",
         ] {
             assert!(is_dead_browser(really_dead), "真的掉线没被认出来：{really_dead}");
