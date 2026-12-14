@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+import os
+import re
+import subprocess
+import sys
+
+
+MAIN = "refs/heads/main"
+DEV = "refs/heads/dev"
+OID = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
+
+
+def reject(reason):
+    sys.exit(
+        f"[OpenLumind pre-push] 拒绝更新 main。{reason}\n"
+        "请先单独交付 dev，再抓取推送目标的 main 和 dev。获准发布后，"
+        "用 git commit-tree 从远端 dev 的完整树生成以远端 main 为唯一父提交的快照。"
+    )
+
+
+def git(*args, check=True):
+    return subprocess.run(
+        ["git", "--no-replace-objects", *args],
+        check=check,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        env=dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_NO_LAZY_FETCH="1"),
+        timeout=30,
+        text=True,
+        errors="replace",
+    )
+
+
+def remote_tips(destination):
+    tips = {}
+    refs = git("ls-remote", "--refs", "--", destination, MAIN, DEV).stdout
+    for line in refs.splitlines():
+        oid, ref = line.split("\t")
+        if ref in (MAIN, DEV):
+            if ref in tips or not OID.fullmatch(oid):
+                reject("目标远端返回的分支信息异常。")
+            tips[ref] = oid
+    if MAIN not in tips or DEV not in tips:
+        reject("目标远端必须已有 main 和 dev。")
+    return tips
+
+
+def commit_info(oid):
+    if git("cat-file", "-t", oid).stdout.strip() != "commit":
+        reject("需要可核验的提交对象。")
+    header = git("cat-file", "commit", oid).stdout.partition("\n\n")[0].split("\n")
+    tree = header[0].removeprefix("tree ")
+    if not header[0].startswith("tree ") or not OID.fullmatch(tree):
+        reject("无法读取完整树。")
+    parents = [line[7:] for line in header if line.startswith("parent ")]
+    return tree, parents
+
+
+def check_push():
+    update = None
+    updates_dev = False
+    for line in sys.stdin:
+        _, new, target, old = line.rstrip("\n").rsplit(" ", 3)
+        if target == DEV:
+            updates_dev = True
+        if target == MAIN:
+            if update is not None:
+                reject("一次推送只能包含一次 main 更新。")
+            update = new, old
+
+    if update is None:
+        return
+    if updates_dev:
+        reject("dev 与 main 必须分两次推送。")
+    new, old = update
+    if not OID.fullmatch(new) or not OID.fullmatch(old):
+        reject("main 更新记录缺少有效的提交标识。")
+    if not new.strip("0"):
+        reject("禁止删除 main。")
+    if not old.strip("0"):
+        reject("不能通过发布快照创建 main。")
+    if len(sys.argv) != 3 or not sys.argv[2]:
+        reject("无法确定推送目标。")
+
+    tips = remote_tips(sys.argv[2])
+    if tips[MAIN] != old:
+        reject("远端 main 已变化，请重新核对发布基线。")
+    tree, parents = commit_info(new)
+    if parents != [old]:
+        reject("仅允许在远端 main 上追加一笔单亲快照。")
+    dev_tree, _ = commit_info(tips[DEV])
+    if tree != dev_tree:
+        reject("快照完整树与目标远端当前 dev 不一致。")
+    ancestry = git("merge-base", "--is-ancestor", new, tips[DEV], check=False).returncode
+    if ancestry == 0:
+        reject("请生成独立快照，禁止直接推送 dev 历史中的提交。")
+    if ancestry != 1:
+        reject("无法核验 dev 提交历史。")
+
+
+if __name__ == "__main__":
+    try:
+        check_push()
+    except (OSError, ValueError, subprocess.SubprocessError):
+        reject("无法核验推送记录、目标远端或本地提交对象。")
