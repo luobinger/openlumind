@@ -6,14 +6,17 @@ use sqlx::{Row, SqlitePool, Sqlite, Transaction};
 use tauri::{AppHandle, WebviewWindow};
 use uuid::Uuid;
 
+use std::path::{Component, Path, PathBuf};
+
 mod journal;
 pub(crate) mod schedule;
 use journal::dispatch;
 #[cfg(test)] mod tests;
 const V1: &str = include_str!("v1.sql");
+const V2: &str = include_str!("v2.sql");
 type Tx = Transaction<'static, Sqlite>;
 type Reply = Result<Value,String>;
-fn hash(s:&str)->String { format!("{:x}",Sha256::digest(s.as_bytes())) }
+pub(crate) fn hash(s:&str)->String { format!("{:x}",Sha256::digest(s.as_bytes())) }
 fn db(e:sqlx::Error)->String {
     match e.as_database_error().and_then(|err|err.code()).as_deref() {
         Some("5"|"6"|"517")=>"STORE_BUSY",
@@ -26,9 +29,19 @@ fn db(e:sqlx::Error)->String {
 pub(crate) async fn migrate(pool:&SqlitePool)->Result<(),String>{
     let mut tx=pool.begin_with("BEGIN IMMEDIATE").await.map_err(db)?;
     sqlx::query("CREATE TABLE IF NOT EXISTS agent_schema_migrations(version INTEGER PRIMARY KEY,applied_ms INTEGER NOT NULL,digest TEXT NOT NULL)").execute(&mut *tx).await.map_err(db)?;
-    if sqlx::query_scalar::<_,i64>("SELECT COUNT(*) FROM agent_schema_migrations").fetch_one(&mut *tx).await.map_err(db)?==0 {
+    let existing_count:i64=sqlx::query_scalar("SELECT COUNT(*) FROM agent_schema_migrations").fetch_one(&mut *tx).await.map_err(db)?;
+    if existing_count==0 {
         sqlx::raw_sql(V1).execute(&mut *tx).await.map_err(db)?;
         sqlx::query("INSERT INTO agent_schema_migrations VALUES(1,?,?)").bind(now_millis()).bind(hash(V1)).execute(&mut *tx).await.map_err(db)?;
+    }
+    let v1_ok:i64=sqlx::query_scalar("SELECT COUNT(*) FROM agent_schema_migrations WHERE version=1 AND digest=?").bind(hash(V1)).fetch_one(&mut *tx).await.map_err(db)?;
+    if v1_ok!=1 {return Err("SCHEMA_MISMATCH".into())}
+    let v2_exists:i64=sqlx::query_scalar("SELECT COUNT(*) FROM agent_schema_migrations WHERE version=2").fetch_one(&mut *tx).await.map_err(db)?;
+    if v2_exists==0 {
+        let max_ver:i64=sqlx::query_scalar("SELECT COALESCE(MAX(version),0) FROM agent_schema_migrations").fetch_one(&mut *tx).await.map_err(db)?;
+        if max_ver!=1 {return Err("SCHEMA_MISMATCH".into())}
+        sqlx::raw_sql(V2).execute(&mut *tx).await.map_err(db)?;
+        sqlx::query("INSERT INTO agent_schema_migrations VALUES(2,?,?)").bind(now_millis()).bind(hash(V2)).execute(&mut *tx).await.map_err(db)?;
     }
     check_schema(&mut tx).await?;
     if sqlx::query("PRAGMA foreign_key_check").fetch_optional(&mut *tx).await.map_err(db)?.is_some(){ return Err("STORE_CORRUPT".into()); }
@@ -36,9 +49,97 @@ pub(crate) async fn migrate(pool:&SqlitePool)->Result<(),String>{
 }
 
 async fn check_schema(tx:&mut Tx)->Result<(),String>{
-    let ok:i64=sqlx::query_scalar("SELECT count(*)=1 AND max(version)=1 AND max(digest)=? AND (SELECT foreign_keys FROM pragma_foreign_keys)=1 FROM agent_schema_migrations").bind(hash(V1)).fetch_one(&mut **tx).await.map_err(db)?;
+    let ok:i64=sqlx::query_scalar(
+        "SELECT count(*)=2 AND max(version)=2 \
+         AND (SELECT count(*) FROM agent_schema_migrations WHERE version=1 AND digest=?)=1 \
+         AND (SELECT count(*) FROM agent_schema_migrations WHERE version=2 AND digest=?)=1 \
+         AND (SELECT foreign_keys FROM pragma_foreign_keys)=1 \
+         FROM agent_schema_migrations"
+    ).bind(hash(V1)).bind(hash(V2)).fetch_one(&mut **tx).await.map_err(db)?;
     if ok!=1 {return Err("SCHEMA_MISMATCH".into())}
     Ok(())
+}
+
+const FORBIDDEN_HOME_DIRS: &[&str] = &[
+    ".mrdayone",
+    ".lumind",
+    ".openlumind",
+    ".ssh",
+    ".gnupg",
+    ".aws",
+    "Library/LaunchAgents",
+    "Library/Application Support/ai.openlumind",
+];
+
+fn same_unix_inode(a: &Path, b: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if let (Ok(ma), Ok(mb)) = (std::fs::metadata(a), std::fs::metadata(b)) {
+            return ma.dev() == mb.dev() && ma.ino() == mb.ino();
+        }
+    }
+    a == b
+}
+
+fn is_forbidden_user_path(path: &Path) -> Option<&'static str> {
+    for comp in path.components() {
+        if let Component::Normal(s) = comp {
+            if s == ".mrdayone" {
+                return Some(".mrdayone");
+            }
+            if s == ".lumind" {
+                return Some(".lumind");
+            }
+        }
+    }
+    let home_raw = std::env::var("HOME")
+        .or_else(|_| std::env::var("USERPROFILE"))
+        .ok()
+        .filter(|s| !s.trim().is_empty())?;
+    let home = std::fs::canonicalize(&home_raw).unwrap_or_else(|_| PathBuf::from(&home_raw));
+    if path == home || same_unix_inode(path, &home) {
+        return Some("HOME");
+    }
+    for rel in FORBIDDEN_HOME_DIRS {
+        let candidate = home.join(rel);
+        if path.starts_with(&candidate) {
+            return Some(rel);
+        }
+        if let Ok(canon) = std::fs::canonicalize(&candidate) {
+            if path.starts_with(&canon) {
+                return Some(rel);
+            }
+        }
+    }
+    None
+}
+
+/// 严格校验后台任务的只读项目根路径：拒绝相对路径、父目录穿越、HOME 根目录、
+/// `~/.mrdayone` / `~/.lumind` / `~/.openlumind` 等敏感目录以及工作区外目标（含软链逃逸）。
+pub(crate) fn validate_project_root(root: &str) -> Result<PathBuf, String> {
+    if root.is_empty() || root.contains('\0') {
+        return Err("SCOPE_REQUIRED: empty or invalid workspace path".into());
+    }
+    let raw = Path::new(root);
+    if !raw.is_absolute() {
+        return Err("SCOPE_REQUIRED: workspace path must be absolute".into());
+    }
+    if raw.components().any(|c| matches!(c, Component::ParentDir)) {
+        return Err("SCOPE_REQUIRED: parent traversal is not allowed in workspace path".into());
+    }
+    if let Some(blocked) = is_forbidden_user_path(raw) {
+        return Err(format!("FORBIDDEN_PATH: '{blocked}' is not permitted for background agent access"));
+    }
+    let checked = crate::files::require_inside_workspace(root, false)
+        .map_err(|e| format!("SCOPE_REQUIRED: {e}"))?;
+    if let Some(blocked) = is_forbidden_user_path(&checked) {
+        return Err(format!("FORBIDDEN_PATH: '{blocked}' is not permitted for background agent access"));
+    }
+    if !checked.is_dir() {
+        return Err("SCOPE_REQUIRED: workspace path must be an existing directory".into());
+    }
+    Ok(checked)
 }
 
 /// 不能单凭前端传来的 sessionId 把记录写到另一个项目。
@@ -49,7 +150,7 @@ async fn session(tx:&mut Tx,id:&str,root:&str)->Result<String,String>{
     let data:Value=serde_json::from_str(&raw).map_err(|_|"STORE_CORRUPT")?;
     if data["id"]!=id || !std::path::Path::new(root).is_absolute() {return Err("SCOPE_REQUIRED".into())}
     let project=data["project"].as_str().ok_or("SCOPE_REQUIRED")?;
-    let checked=crate::files::require_inside_workspace(root,false).map_err(|_|"SCOPE_REQUIRED")?;
+    let checked=validate_project_root(root).map_err(|_|"SCOPE_REQUIRED")?;
     if !checked.is_dir() || (project.trim_end_matches('/')!=root && std::fs::canonicalize(project).ok().as_ref()!=Some(&checked)) {return Err("SCOPE_REQUIRED".into())}
     Ok(hash(checked.to_str().ok_or("SCOPE_REQUIRED")?))
 }

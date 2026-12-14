@@ -235,3 +235,114 @@ async fn upgrade_legacy_twice(){
     assert_eq!(migrate(&pool).await.unwrap_err(),"SCHEMA_MISMATCH");
     assert_eq!(sqlx::query_scalar::<_,String>("SELECT payload FROM conversation_transcript_events").fetch_one(&pool).await.unwrap(),"old message");
 }
+
+// 兼容已有 v1 库升级到 v2：保留原有排期记录，并激活 agent_progress 真实落库与汇报。
+#[tokio::test]
+async fn upgrade_v1_to_v2_preserves_schedule_and_enables_progress() {
+    crate::local_crypto::ensure_test_key();
+    let dir = env::temp_dir().join(format!("agent-v1-{}", Uuid::new_v4()));
+    fs::create_dir_all(&dir).unwrap();
+    let canon_dir = fs::canonicalize(&dir).unwrap();
+    let db_path = dir.join("conversations.sqlite3");
+    let opts = sqlx::sqlite::SqliteConnectOptions::new()
+        .filename(&db_path)
+        .create_if_missing(true)
+        .journal_mode(sqlx::sqlite::SqliteJournalMode::Wal)
+        .foreign_keys(true);
+    let pool = sqlx::sqlite::SqlitePoolOptions::new().max_connections(1).connect_with(opts).await.unwrap();
+    conversation_store::setup_schema(&pool).await.unwrap();
+    sqlx::query("CREATE TABLE IF NOT EXISTS agent_schema_migrations(version INTEGER PRIMARY KEY,applied_ms INTEGER NOT NULL,digest TEXT NOT NULL)").execute(&pool).await.unwrap();
+    sqlx::raw_sql(V1).execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO agent_schema_migrations VALUES(1,?,?)").bind(1_i64).bind(hash(V1)).execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO conversation_sessions VALUES('s',?,0,1)")
+        .bind(crate::local_crypto::seal(&json!({"id":"s","project":dir}).to_string(), "sessions").unwrap())
+        .execute(&pool).await.unwrap();
+    let sealed_job = crate::local_crypto::seal(&json!({"job":"existing v1 job","root":dir,"sessionId":"s"}).to_string(), "agent_schedules").unwrap();
+    sqlx::query("INSERT INTO agent_schedules(schedule_id,session_id,root_key,job_ref,generation,enabled,state,next_wake_ms) VALUES('ol8','s',?,?,1,1,'asleep',60000)")
+        .bind(hash(canon_dir.to_str().unwrap()))
+        .bind(sealed_job)
+        .execute(&pool).await.unwrap();
+    pool.close().await;
+
+    // 重新打开连接池，触发 v1 -> v2 自动升级
+    let upgraded = conversation_store::open_pool_in_dir(&dir).await.unwrap();
+    let max_ver: i64 = sqlx::query_scalar("SELECT MAX(version) FROM agent_schema_migrations").fetch_one(&upgraded).await.unwrap();
+    assert_eq!(max_ver, 2);
+    let st = schedule::status(&upgraded).await.unwrap();
+    assert_eq!(st["state"], "asleep");
+    assert_eq!(st["generation"], 1);
+
+    // 绑定现有排期写进展并验证 ol8_report 非零
+    let saved = schedule::record_progress(
+        &upgraded,
+        schedule::ProgressInput {
+            claimed: "v1 升级后写入真实进展",
+            evidence: Some("cargo test passed"),
+            session_id: None,
+            root: None,
+            kind_override: None,
+            reason_override: None,
+            context_summary: Some("upgraded from v1"),
+            duration_ms: 15,
+        },
+        now_millis(),
+    ).await.unwrap();
+    assert_eq!(saved["accepted"], true);
+    let rep = schedule::report(&upgraded, Some(24), now_millis()).await.unwrap();
+    assert_eq!(rep["events"], 1);
+    assert_eq!(rep["progressed"], 1);
+    assert_eq!(rep["job"], "existing v1 job");
+
+    // 删除会话后，迟到进展写入必须被拒绝且级联清理
+    conversation_store::delete_session(&upgraded, "s").await.unwrap();
+    assert_eq!(
+        schedule::record_progress(
+            &upgraded,
+            schedule::ProgressInput {
+                claimed: "deleted session write",
+                evidence: Some("ev"),
+                session_id: Some("s"),
+                root: dir.to_str(),
+                kind_override: None,
+                reason_override: None,
+                context_summary: None,
+                duration_ms: 0,
+            },
+            now_millis(),
+        ).await.unwrap_err(),
+        "SESSION_DELETED"
+    );
+    assert_eq!(sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM agent_progress").fetch_one(&upgraded).await.unwrap(), 0);
+    upgraded.close().await;
+}
+
+// 后台排期收口：有可核验证据重置退避，无证据保留退避。
+#[tokio::test]
+async fn complete_with_progress_resets_streak_only_with_evidence() {
+    let (dir, pool) = fixture().await;
+    let mut now = 10_000;
+    schedule::enable(&pool, "s", dir.to_str().unwrap(), "check build", now).await.unwrap();
+    now += 60_000;
+
+    // 第一轮无证据：streak -> 1，退避 120s
+    let t1 = schedule::tick(&pool, "main", false, now).await.unwrap()["ticket"].as_str().unwrap().to_string();
+    let _ = schedule::take_context(&pool, "main", &t1, now).await.unwrap();
+    let r1 = schedule::complete_with_progress(
+        &pool, "main", &t1, true, "巡检完成但无工具输出", None, "no_evidence", Some("EVIDENCE_REQUIRED"), Some("ctx1"), 25, now
+    ).await.unwrap();
+    assert_eq!(r1["progress"]["accepted"], false);
+    assert_eq!(r1["schedule"]["no_progress_streak"], 1);
+    assert_eq!(r1["schedule"]["wake_at"], (now + 120_000) / 1000);
+
+    // 第二轮带可核验证据：streak 归零，恢复 60s 周期
+    now += 120_000;
+    let t2 = schedule::tick(&pool, "main", false, now).await.unwrap()["ticket"].as_str().unwrap().to_string();
+    let _ = schedule::take_context(&pool, "main", &t2, now).await.unwrap();
+    let r2 = schedule::complete_with_progress(
+        &pool, "main", &t2, true, "修复并通过单测", Some("cargo test 10/10 passed"), "progress", None, Some("ctx2"), 88, now
+    ).await.unwrap();
+    assert_eq!(r2["progress"]["accepted"], true);
+    assert_eq!(r2["schedule"]["no_progress_streak"], 0);
+    assert_eq!(r2["schedule"]["wake_at"], (now + 60_000) / 1000);
+    pool.close().await;
+}
