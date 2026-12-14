@@ -1,4 +1,4 @@
-import { requiredChecks } from './evidence.js';
+import { goalUpdate, requiredChecks } from './evidence.js';
 
 /** 续参可省略或复述编号。事件回调中的异常可能被吞掉，冲突须保留到整批检查。 */
 export function mergeToolIdentity(entry, part) {
@@ -39,8 +39,10 @@ const messages = {
 
 /** 在执行之外维护修订，只接受宿主观察到的变化与回执。启动号用于丢弃晚到的旧检查。 */
 export function createLedger(prompt, root) {
-  const required = requiredChecks(prompt, root);
-  const results = new Map(), reports = new Set();
+  let goalRev = 0, minVerifyGoalRev = 0;
+  const required = new Map();
+  for (const key of requiredChecks(prompt, root)) required.set(key, goalRev);
+  const results = new Map(), reports = new Set(), seenSteers = new WeakSet();
   let rev = 0, serial = 0, pageIssue = null;
   function changed() { rev++; }
   function harvest(run) {
@@ -50,39 +52,72 @@ export function createLedger(prompt, root) {
       if (report.mutated) changed();
     }
   }
-  function start() { return {rev, order:++serial}; }
+  /** 同步运行期间的用户插话：仅在新增必检项或改变验收要求时递增 goalRev 并更新账本。 */
+  function steer(items) {
+    const list = Array.isArray(items) ? items : [items];
+    const fresh = [];
+    for (const item of list) {
+      if (!item) continue;
+      if (typeof item === 'object') {
+        if (seenSteers.has(item)) continue;
+        seenSteers.add(item);
+      }
+      fresh.push(item);
+    }
+    if (!fresh.length) return { changed: false, goalRev };
+    const update = goalUpdate(fresh, root);
+    if (!update.changed) return { changed: false, goalRev };
+    goalRev++;
+    if (update.reverify) {
+      minVerifyGoalRev = goalRev;
+      for (const key of required.keys()) required.set(key, goalRev);
+    }
+    for (const key of update.checks) required.set(key, goalRev);
+    return { changed: true, goalRev };
+  }
+  function start() { return { rev, goalRev, order: ++serial }; }
   function record(ticket, check, mutated, recheckRequired = false) {
     if (mutated) changed();
     // 回退发生在本次检查结束后，其结果属于旧修订。新修订必须重跑原目录的同一命令。
-    if (recheckRequired && check?.key) required.add(check.key);
+    if (recheckRequired && check?.key) required.set(check.key, Math.max(required.get(check.key) ?? 0, goalRev));
     if (!check) return;
     if (!check.key) { pageIssue = check.reason; return; }
     const previous = results.get(check.key);
     if (previous && previous.order > ticket.order) return;
-    results.set(check.key, {...ticket,reason:check.reason});
+    results.set(check.key, { ...ticket, reason: check.reason });
   }
   function verdict() {
     const all = [...results.values()];
-    const current = all.filter(v=>v.rev===rev);
-    const failed = current.find(v=>v.reason==='TEST_FAILED'||v.reason==='BUILD_FAILED');
-    if (failed) return {verification:'failed',reason:failed.reason,changeRev:rev};
-    const unknown = current.find(v=>v.reason);
-    const missing = [...required].filter(k=>results.get(k)?.rev!==rev);
-    const stale = missing.some(k=>results.has(k)) || (!current.length && all.length>0);
-    if (pageIssue || unknown) return {verification:'unverified',reason:pageIssue || unknown.reason,changeRev:rev};
-    if (missing.length || (!current.length && rev)) return {verification:stale?'stale':'unverified',reason:stale?'CHECK_STALE':'CHECK_MISSING',changeRev:rev};
-    return {verification:current.length?'verified':'not_required',reason:null,changeRev:rev};
+    const current = all.filter(v => v.rev === rev && (v.goalRev ?? 0) >= minVerifyGoalRev);
+    const failed = current.find(v => v.reason === 'TEST_FAILED' || v.reason === 'BUILD_FAILED');
+    if (failed) return { verification: 'failed', reason: failed.reason, changeRev: rev, goalRev };
+    const unknown = current.find(v => v.reason);
+    const missing = [...required.entries()].filter(([k, reqGoal]) => {
+      const r = results.get(k);
+      return !r || r.rev !== rev || (r.goalRev ?? 0) < reqGoal;
+    });
+    const stale = missing.some(([k]) => results.has(k)) || (!current.length && all.length > 0);
+    if (pageIssue || unknown) return { verification: 'unverified', reason: pageIssue || unknown.reason, changeRev: rev, goalRev };
+    if (missing.length || (!current.length && (rev || minVerifyGoalRev > 0))) {
+      return { verification: stale ? 'stale' : 'unverified', reason: stale ? 'CHECK_STALE' : 'CHECK_MISSING', changeRev: rev, goalRev };
+    }
+    return { verification: current.length ? 'verified' : 'not_required', reason: null, changeRev: rev, goalRev };
   }
-  return {changed,harvest,start,record,verdict,clearPageIssue:()=>{pageIssue=null;}};
+  return {
+    changed, harvest, steer, start, record, verdict,
+    goalRev: () => goalRev,
+    clearPageIssue: () => { pageIssue = null; }
+  };
 }
 
 /** 只计算决策，不在这里发请求。每次停止只允许一个动作，取消后的回调不能产生补救请求。 */
 export function nextDecision({live,denied,blocked,jobs,map,verdict,attempts,total,mode}) {
-  const missing = map?.ok===false && map.missing?.length && map.diagnostics?.some(d=>d.code==='required_group_missing');
+  const mapFailed = map?.ok===false && map?.status!=='code-map-unavailable';
+  const missing = mapFailed && map.missing?.length && map.diagnostics?.some(d=>d.code==='required_group_missing');
   const reason = !live ? 'CANCELLED' : denied ? 'USER_DENIED' : blocked || (jobs ? 'JOB_PENDING' :
-    map?.ok===false ? (missing?'REQUIRED_GROUP_MISSING':'CHECK_UNAVAILABLE') : verdict.reason);
+    mapFailed ? (missing?'REQUIRED_GROUP_MISSING':'CHECK_UNAVAILABLE') : verdict.reason);
   const retry = live && !denied && !blocked && !jobs && (mode==='agent'||mode==='ui') &&
-    (map?.ok!==false || missing) && !['CHECK_UNAVAILABLE','ARTIFACT_MISMATCH'].includes(reason);
+    (!mapFailed || missing) && !['CHECK_UNAVAILABLE','ARTIFACT_MISMATCH'].includes(reason);
   if (!reason) return {action:'finish',outcome:'success',reason:null};
   const content = `[${reason}] ${messages[reason] || '仍有未完成事项。'}`;
   if (retry && attempts<2 && total<8) return {action:'continue',reason,content,outcome:null};

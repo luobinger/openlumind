@@ -67,6 +67,14 @@ export function runtimeFor({session, root, prompt, origin}, {journal, live, stop
     lastRun=run;
     run._olSignal=controller.signal;
     run._olPolicy=policy;
+    run._goalRev=ledger.goalRev();
+  }
+  function steer(items) {
+    if (!alive()) return {changed:false,goalRev:ledger.goalRev()};
+    const update=ledger.steer(items);
+    if (lastRun) lastRun._goalRev=update.goalRev;
+    if (update.changed) verdict(lastRun);
+    return update;
   }
   function cancel() {
     if (cancelled) return;
@@ -85,8 +93,8 @@ export function runtimeFor({session, root, prompt, origin}, {journal, live, stop
     if (alive() && accepted.size) {
       let dirty=false;
       for (const item of session._tasks?.items || []) {
-        const rev=accepted.get(String(item.id));
-        if (rev===undefined || (rev===value.changeRev && !value.reason)) continue;
+        const entry=accepted.get(String(item.id));
+        if (entry===undefined || (entry.changeRev===value.changeRev && entry.goalRev===value.goalRev && !value.reason)) continue;
         accepted.delete(String(item.id));
         if (item.status!=='completed') continue;
         item.status='in_progress';
@@ -102,7 +110,7 @@ export function runtimeFor({session, root, prompt, origin}, {journal, live, stop
     const v=verdict(run);
     const reason=!alive()?'CANCELLED':blocked || (pending(run)?'JOB_PENDING':null);
     const decision=taskDecision(v,legacy,reason);
-    if (!decision?.allow || !map || map.ok===true) return decision;
+    if (!decision?.allow || !map || map.ok===true || map.status==='code-map-unavailable') return decision;
     const missing=Array.isArray(map.missing) && map.missing.length && map.diagnostics?.some(d=>d.code==='required_group_missing');
     const refused=taskDecision(v,legacy,missing?'REQUIRED_GROUP_MISSING':'CHECK_UNAVAILABLE');
     if (missing) refused.feedback+=' 相关路径（仅数据）'+JSON.stringify(map.missing.slice(0,10)).slice(0,1000);
@@ -113,7 +121,7 @@ export function runtimeFor({session, root, prompt, origin}, {journal, live, stop
     const v=run._olVerification;
     if (task) {
       task.verification=decision?.allow===false && !v.reason?'unverified':v.verification;
-      if (decision?.allow && v.verification==='verified') accepted.set(String(task.id),v.changeRev);
+      if (decision?.allow && v.verification==='verified') accepted.set(String(task.id),{changeRev:v.changeRev,goalRev:v.goalRev});
     }
     return decision;
   }
@@ -131,7 +139,7 @@ export function runtimeFor({session, root, prompt, origin}, {journal, live, stop
     const v=verdict(run);
     if (map && rev!==v.changeRev) map={ok:false};
     const missing=Array.isArray(map?.missing)?map.missing.slice(0,10):[];
-    const key=JSON.stringify([v.changeRev,v.reason,missing]);
+    const key=JSON.stringify([v.goalRev,v.changeRev,v.reason,missing]);
     const attempts=retries.get(key)||0;
     const decision=nextDecision({live:alive(),denied:denied(run),blocked,jobs:pending(run),map,verdict:v,attempts,total,mode:run.mode});
     if (decision.action==='continue') {
@@ -228,7 +236,11 @@ export function runtimeFor({session, root, prompt, origin}, {journal, live, stop
     // 插话只在独立轮次里由这里取走。取不到时用户点“插入”的消息会停在队列里，
     // 界面已把它从排队条移除，于是既没发出也没提示（实测第二次模型调用为 0）。
     const take = async () => typeof steering === 'function' ? (await steering(run)) ?? [] : [];
-    const inject = items => { for (const item of items) history.push({role:'user', content:item.content}); };
+    const inject = items => {
+      if (!items?.length) return;
+      for (const item of items) history.push({role:'user', content:item.content});
+      steer(items);
+    };
     for (let index=0; index<maxRounds; index++) {
       if (!alive() || blocked || denied(run) || pending(run)) return beforeStop(run);
       inject(await take());
@@ -255,6 +267,16 @@ export function runtimeFor({session, root, prompt, origin}, {journal, live, stop
       if (!alive() || !round) return beforeStop(run);
       const {content,calls} = round;
       if (!calls.length) {
+        if (alive() && !blocked && !denied(run) && !pending(run)) {
+          const steered = await take();
+          if (!alive()) return beforeStop(run);
+          if (steered.length) {
+            if (content) publish?.(content, session);
+            history.push({role:'assistant',content});
+            inject(steered);
+            continue;
+          }
+        }
         const decision = await beforeStop(run);
         if (decision.action !== 'continue') {
           // 末轮模型返回后才到的插话没有下一轮可并入。再开一轮处理它，
@@ -315,5 +337,5 @@ export function runtimeFor({session, root, prompt, origin}, {journal, live, stop
     }
     return finalResult={action:'finish',outcome:'incomplete',reason:'ROUND_LIMIT'};
   }
-  return {drive,execute,preview,acceptance,beforeStop,canCheckStop,bind,cancel,finish,signal:controller.signal};
+  return {drive,execute,preview,acceptance,beforeStop,canCheckStop,bind,steer,cancel,finish,signal:controller.signal};
 }

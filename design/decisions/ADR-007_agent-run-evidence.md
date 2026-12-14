@@ -1,6 +1,6 @@
 ---
 status: active
-verified_at: 2026-12-13
+verified_at: 2026-12-14
 source_of_truth: product/release/frontend/agent/runtime.js
 ---
 
@@ -21,6 +21,7 @@ source_of_truth: product/release/frontend/agent/runtime.js
 
    记入日记不等于计入修订（2026-12-13 按第三方复核补充）。提交、推送、`gh` 写操作、保留工作树的退出和存技能照旧先记意图再收回执，但副作用不落在被检查的内容上：提交和推送只动 `.git` 与远端，`gh` 只动 GitHub，退出只切回原目录，技能写进用户目录的技能库（2026-12-13 用户确认 `save_skill` 归入只记日记）。[回执解析](../../product/release/frontend/agent/evidence.js)的 `keepsEvidence` 把它们排除在“回执没说没改就是改了”的推定之外。正式包只有文件类执行器的回执带 `mutated`，不拆开时，“改完 → 测试通过 → 提交”每次都要多跑一轮，“测试 → 退出工作树”会判未完成。回执明说 `mutated:true` 的仍计入修订；拉取、暂存、切换分支、合并基础分支、进入或删除工作树也照旧计入。丢失回执的写入仍进入 `reconcile`，不因这条放宽。
 3. **先记意图，再执行并收回执。** 启用运行记录后，[前端日记](../../product/release/frontend/agent/journal.js)为受跟踪的写操作、命令和工作流按句柄串行提交事件。工具执行在事务外进行。[桌面端](../../product/app/src-tauri/src/agent_runtime/mod.rs)核对已保存会话和项目根目录，[日记事务](../../product/app/src-tauri/src/agent_runtime/journal.rs)校验持有者、运行代次和事件序号。重复意图不授权再次执行。事件明细保留步骤摘要、执行与变更标记、验证状态和原因码，不记录命令或路径原文。
+4. **双持久化真相源分工。** [验收账本](../../product/release/frontend/agent/decision.js)与桌面端 [agent_runtime](../../product/app/src-tauri/src/agent_runtime/mod.rs) 运行日记共同作为任务完成态与验收裁决的唯一真相源；`conversation_checklist_steps` 仅承担 UI 步骤清单展示与用户手动覆盖视图，不反向替代或覆盖运行期验收裁决。运行期间用户插话变更任务范围或新增必检项时，须同步递增 `goalRev` 并合并更新验收账本。
 
 ## 取消与恢复边界
 
