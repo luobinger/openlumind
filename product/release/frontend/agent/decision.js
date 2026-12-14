@@ -57,10 +57,10 @@ export function createLedger(prompt, root, options = {}) {
   const required = new Map();
   for (const key of requiredChecks(prompt, root)) required.set(key, goalRev);
   const results = new Map(), reports = new Set(), seenSteers = new WeakSet();
-  let rev = 0, serial = 0, pageIssue = null;
-  function changed() { rev++; }
+  let rev = 0, serial = 0, pageIssue = null, verifyRequired = false;
+  function changed() { rev++; verifyRequired = true; }
   function setRev(nextRev) {
-    if (Number.isSafeInteger(nextRev) && nextRev > rev) rev = nextRev;
+    if (Number.isSafeInteger(nextRev) && nextRev > rev) { rev = nextRev; verifyRequired = true; }
   }
   function harvest(run) {
     for (const report of run?._olDelegationReports || []) {
@@ -96,8 +96,12 @@ export function createLedger(prompt, root, options = {}) {
     const order = ++serial;
     return { rev, goalRev, order, stepId: String(order) };
   }
-  function record(ticket, check, mutated, recheckRequired = false) {
-    if (mutated) changed();
+  function record(ticket, check, mutated, recheckRequired = false, meta = {}) {
+    if (mutated) {
+      rev++;
+      if (!meta?.docOnly) verifyRequired = true;
+    }
+    if (recheckRequired) verifyRequired = true;
     // 回退发生在本次检查结束后，其结果属于旧修订。新修订必须重跑原目录的同一命令。
     if (recheckRequired && check?.key) required.set(check.key, Math.max(required.get(check.key) ?? 0, goalRev));
     if (!check) return;
@@ -123,8 +127,9 @@ export function createLedger(prompt, root, options = {}) {
       return !r || r.rev !== rev || (r.goalRev ?? 0) < reqGoal;
     });
     const stale = missing.some(([k]) => results.has(k)) || (!current.length && all.length > 0);
+    const mustVerify = verifyRequired || minVerifyGoalRev > 0 || all.length > 0;
     if (pageIssue || unknown) return { verification: 'unverified', reason: pageIssue || unknown.reason, changeRev: rev, goalRev };
-    if (missing.length || (!current.length && (rev || minVerifyGoalRev > 0))) {
+    if (missing.length || (!current.length && ((mustVerify && rev > 0) || minVerifyGoalRev > 0))) {
       return { verification: stale ? 'stale' : 'unverified', reason: stale ? 'CHECK_STALE' : 'CHECK_MISSING', changeRev: rev, goalRev };
     }
     return { verification: current.length ? 'verified' : 'not_required', reason: null, changeRev: rev, goalRev };
@@ -222,7 +227,10 @@ export function createLedger(prompt, root, options = {}) {
   /** 从持久化快照水合修订、goalRev、必检项与既有验证证据，保持过期判断准确。 */
   function hydrate(savedSnapshot, { changeRev } = {}) {
     if (Number.isSafeInteger(changeRev) && changeRev > rev) rev = changeRev;
-    if (!savedSnapshot || typeof savedSnapshot !== 'object') return verdict();
+    if (!savedSnapshot || typeof savedSnapshot !== 'object') {
+      if (rev > 0) verifyRequired = true;
+      return verdict();
+    }
     rev = Math.max(rev, toNonNegInt(savedSnapshot.rev ?? savedSnapshot.changeRev));
     goalRev = Math.max(goalRev, toNonNegInt(savedSnapshot.goalRev));
     if (Number.isSafeInteger(savedSnapshot.baselineRev) && savedSnapshot.baselineRev >= 0) {
@@ -279,6 +287,11 @@ export function createLedger(prompt, root, options = {}) {
     if (rev === 0 && required.size === 0 && results.size === 0 && !pageIssue &&
         (savedSnapshot.reason === 'CHECK_MISSING' || savedSnapshot.reason === 'CHECK_STALE' || savedSnapshot.verdict === 'stale')) {
       rev = 1;
+    }
+    if (unresolvedSnapshot || savedSnapshot.reason === 'CHECK_MISSING' || savedSnapshot.reason === 'CHECK_STALE' ||
+        savedSnapshot.reason === 'TEST_FAILED' || savedSnapshot.reason === 'BUILD_FAILED' ||
+        required.size > 0 || results.size > 0 || pageIssue || (rev > 0 && savedSnapshot.verdict !== 'not_required')) {
+      verifyRequired = true;
     }
     return verdict();
   }

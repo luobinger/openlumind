@@ -1,5 +1,5 @@
 import { createLedger, nextDecision, taskDecision, mergeToolIdentity, requireToolCallIds } from './decision.js';
-import { inspectReceipt, isCommand, isWriting, keepsEvidence } from './evidence.js';
+import { inspectReceipt, isCommand, isWriting, keepsEvidence, isDocOnlyWrite } from './evidence.js';
 
 /** 消费一次已结束的模型流。完整的参数不等于完整的调用，终止原因和结束帧缺一不可。 */
 async function readRound(events, signal) {
@@ -41,7 +41,7 @@ export function runtimeFor({session, root, prompt, origin}, {journal, live, stop
   const retries = new Map();
   const active = new Set();
   const accepted = new Map();
-  let opening, handle, blocked, finalResult, lastRun, lastRecovery = null, pendingRecovery = null, lastTrackedStepId = null, lastSyncedJson = null, pendingSync = Promise.resolve(), total = 0, cancelled = false;
+  let opening, handle, blocked, finalResult, lastRun, lastRecovery = null, pendingRecovery = null, lastTrackedStepId = null, lastSyncedJson = null, pendingSync = Promise.resolve(), total = 0, cancelled = false, lastUnrecognizedCmd = null;
   const alive = () => !cancelled && live();
   function revoke(reason) {
     blocked = reason;
@@ -216,7 +216,20 @@ export function runtimeFor({session, root, prompt, origin}, {journal, live, stop
     const decision=nextDecision({live:alive(),denied:denied(run),blocked,jobs:pending(run),map,verdict:v,attempts,total,mode:run.mode});
     if (decision.action==='continue') {
       retries.set(key,attempts+1); total++;
-      if (decision.reason==='REQUIRED_GROUP_MISSING') decision.content+=' 相关路径（仅数据）'+JSON.stringify(missing).slice(0,1000);
+      if (decision.reason==='REQUIRED_GROUP_MISSING') {
+        decision.content+=' 相关路径（仅数据）'+JSON.stringify(missing).slice(0,1000);
+      } else if (['CHECK_MISSING','CHECK_STALE','EMPTY_SUITE','TEST_FAILED','BUILD_FAILED'].includes(decision.reason)) {
+        const snap=ledger.snapshot();
+        const pendingRequired=(snap?.checks||[]).filter(c=>c.required&&!snap.evidence?.some(e=>e.checkId===c.checkId&&e.changeRev===v.changeRev&&e.verdict==='verified')).map(c=>c.expected?.command).filter(Boolean).slice(0,5);
+        if (pendingRequired.length) decision.content+=` 待通过必检项：${pendingRequired.join('、')}。`;
+        if (lastUnrecognizedCmd && lastUnrecognizedCmd.rev===v.changeRev) {
+          decision.content+=` 上次命令（${lastUnrecognizedCmd.command}）未构成有效验证证据；请运行独立的测试、类型/语法检查或构建命令（避免用管道 |、分号 ;、重定向或 && 拼接），或对 HTML/页面产物执行 preview(action="check")。`;
+        } else if (decision.reason==='EMPTY_SUITE') {
+          decision.content+=' 测试输出未包含非 0 通过计数，请检查测试发现路径或改跑实际执行用例的验证命令。';
+        } else if (decision.reason==='CHECK_MISSING' || decision.reason==='CHECK_STALE') {
+          decision.content+=' 请针对当前改动运行独立的测试、类型/语法检查或构建命令（如 npm test / pytest / cargo test / cargo check / tsc --noEmit / node --check，避免管道或重定向拼接），或对 HTML/页面产物执行 preview(action="check")。';
+        }
+      }
     } else if (alive() && decision.reason && decision.action!=='wait_jobs') {
       run._incompleteReason ||= decision.reason;
       if (map?.ok!==false) notify(decision.content);
@@ -271,14 +284,24 @@ export function runtimeFor({session, root, prompt, origin}, {journal, live, stop
       }
       ok=attempted && succeeded(call,result)===true && !result?.failure && result?.ok!==false;
       mutated=attempted && (result?.mutated===true || Number(result?.changedFiles)>0 || (ok && content && result?.mutated!==false));
+      const docOnly=mutated && isDocOnlyWrite(call, targets);
       check=inspectReceipt(call,result,root,run?._devServer);
       if (check?.reason) {
         ok=false;
         if (result && !result.failure && !result.running) result={...result,ok:false,failure:{attempted,code:check.reason},
           content:`${result.content || ''}\n[${check.reason}] 当前检查未通过或缺少有效证据。`};
       }
-      if (ok && result?.actualUrl && run?._devServer?.url) ledger.clearPageIssue();
-      if (alive()) ledger.record(ticket,check,mutated,mutated && result?.recheckRequired === true);
+      if (ok && !check?.reason && (check?.kind==='preview' || ((result?.actualUrl || result?.browserUrl) && run?._devServer?.url))) {
+        ledger.clearPageIssue();
+      }
+      if (alive()) {
+        ledger.record(ticket,check,mutated,mutated && result?.recheckRequired === true,{docOnly});
+        if (check && !check.reason) lastUnrecognizedCmd=null;
+        else if (command && !check && call.type!=='git') {
+          const cmdText=String(call.command || call.cmd || (call.type==='devpreview' ? `preview(${call.action||'start'})` : call.type)).trim().slice(0,120);
+          if (cmdText) lastUnrecognizedCmd={rev:ledger.rev(),command:cmdText};
+        }
+      }
       return {result,attempted,mutated,ok};
     } finally {
       try {

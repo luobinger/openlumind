@@ -847,3 +847,67 @@ test('冻结宿主 lnr/eM 跨重启恢复4场景：改后未验、插话追加�
     assert.equal(r2.decision.reason, null);
   }
 });
+
+test('冻结宿主 lnr/eM：.slides.html 触发补救后经 devpreview check 收敛，纯文档写入直接通过', async () => {
+  const url = 'http://127.0.0.1:62445/2026年底工作汇报.slides.html';
+  // 1) 写 .slides.html 后未检查 -> beforeStop 返回 continue 并附清晰提示；模型补跑 devpreview check 后成功
+  {
+    const prompts = [];
+    let round = 0;
+    const unit = fixture({
+      roundDriver: () => ({
+        maxRounds: 6,
+        authorize: () => true,
+        perform: async call => call.type === 'devpreview'
+          ? { type: 'devpreview', action: 'check', path: url, browserUrl: url, checkIssues: 0, content: '首屏无报错', ok: true }
+          : { ok: true, mutated: true },
+        model: async messages => {
+          round++;
+          prompts.push(messages.at(-1)?.content || '');
+          if (round === 1) {
+            return [{ kind: 'toolCall', index: 0, id: 'w1', name: 'write', arguments: JSON.stringify({ path: '2026年底工作汇报.slides.html', content: '<html/>' }) },
+              { kind: 'finishReason', reason: 'tool_calls' }, { kind: 'done' }];
+          }
+          if (round === 2) {
+            return [{ kind: 'token', delta: '已生成幻灯片' }, { kind: 'finishReason', reason: 'stop' }, { kind: 'done' }];
+          }
+          if (round === 3) {
+            return [{ kind: 'toolCall', index: 0, id: 'p1', name: 'devpreview', arguments: JSON.stringify({ action: 'check', url }) },
+              { kind: 'finishReason', reason: 'tool_calls' }, { kind: 'done' }];
+          }
+          return [{ kind: 'token', delta: '已通过预览验收' }, { kind: 'finishReason', reason: 'stop' }, { kind: 'done' }];
+        }
+      })
+    });
+    const ctx = frozenFunctions(unit, { __olWave3LegacyRun: () => assert.fail('legacy') });
+    await unit.host.prepare(unit.session, '生成 2026年底工作汇报.slides.html', {}, unit.config);
+    const decision = await ctx.lnr({ session: unit.session, root: unit.session.project, config: unit.config, mode: 'agent', messages: [] });
+    assert.equal(decision.outcome, 'success');
+    assert.equal(round, 4);
+    assert.match(prompts[2], /\[CHECK_MISSING\].*preview\(action="check"\)/);
+    const snap = unit.host.ledgerSnapshot(unit.session);
+    assert.equal(snap.checks[0].kind, 'preview');
+    assert.equal(snap.evidence[0].verdict, 'verified');
+  }
+
+  // 2) 纯 Markdown 文档写入在无必检命令时无需强制跑测试
+  {
+    let round = 0;
+    const unit = fixture({
+      roundDriver: () => ({
+        maxRounds: 4,
+        authorize: () => true,
+        perform: async () => ({ ok: true, mutated: true }),
+        model: async () => (++round === 1
+          ? [{ kind: 'toolCall', index: 0, id: 'd1', name: 'write', arguments: JSON.stringify({ path: 'docs/SUMMARY.md', content: '# 总结' }) },
+             { kind: 'finishReason', reason: 'tool_calls' }, { kind: 'done' }]
+          : [{ kind: 'token', delta: '文档已保存' }, { kind: 'finishReason', reason: 'stop' }, { kind: 'done' }])
+      })
+    });
+    const ctx = frozenFunctions(unit, { __olWave3LegacyRun: () => assert.fail('legacy') });
+    await unit.host.prepare(unit.session, '整理项目总结文档', {}, unit.config);
+    const decision = await ctx.lnr({ session: unit.session, root: unit.session.project, config: unit.config, mode: 'agent', messages: [] });
+    assert.equal(decision.outcome, 'success');
+    assert.equal(round, 2);
+  }
+});
