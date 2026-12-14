@@ -65,3 +65,57 @@ test('H6: 本地请求与正常正文不受占位符闸门影响', async () => {
   await windowObj.fetch('https://api.example.com/v1/chat', { method: 'POST', body: '{"content":"正常正文无占位符"}' });
   assert.equal(sent.length - baseline, 2, '本地占位符与外部正常正文都应正常发出');
 });
+
+test('存档诊断: conversation_snapshot_save 失败记录脱敏诊断并继续抛出，成功后清零', async () => {
+  const warned = [];
+  const store = new Map();
+  let shouldFail = true;
+  const rawInvoke = async (cmd) => {
+    if (cmd === 'conversation_snapshot_save' && shouldFail) {
+      throw new Error('database is locked at /Users/alice/Library/Application Support/ai.openlumind/conversations.sqlite3 lc1:secretcipher Bearer tok_123');
+    }
+    return { revision: 1, unchanged: false, bytes: 120, deferred: false };
+  };
+  const windowObj = {
+    __OPENLUMIND_RUNTIME__: { managed: true, baseUrl: 'http://127.0.0.1:8787', token: 'runtime-secret-token' },
+    __TAURI_INTERNALS__: { invoke: rawInvoke },
+    fetch: async () => new Response('{}', { status: 200 }),
+    WebSocket: class { constructor() {} },
+    alert: () => {},
+    __OL_INSTALL_MODEL_STORE__: () => {},
+    location: { href: 'http://127.0.0.1:8787/' },
+  };
+  const sandbox = {
+    window: windowObj,
+    localStorage: {
+      getItem: (k) => store.get(k) ?? null,
+      setItem: (k, v) => store.set(k, v),
+      removeItem: (k) => store.delete(k),
+    },
+    URL, Request, Response, Headers, Promise, JSON, Object, Array, String, Number, Boolean, RegExp, Error, Date,
+    setInterval: () => 0, clearInterval: () => {},
+    console: { warn: (...args) => warned.push(args), log: () => {}, error: () => {} },
+  };
+  windowObj.window = windowObj;
+  runInNewContext(code, sandbox, { filename: 'ol_bootstrap.js' });
+
+  const invoke = windowObj.__TAURI_INTERNALS__.invoke;
+  await assert.rejects(
+    invoke('conversation_snapshot_save', {
+      snapshot: { sessions: [{ id: 's1' }, { id: 's2' }], closedSessions: [{ id: 'c1' }] },
+    }),
+    /database is locked/,
+    '原始 rejection 必须继续抛出给失败计数器'
+  );
+  const diag = windowObj.__OL_LAST_ARCHIVE_ERROR__;
+  assert.ok(diag && diag.command === 'conversation_snapshot_save', '应记录失败诊断');
+  assert.equal(diag.sessions, 2);
+  assert.equal(diag.closedSessions, 1);
+  assert.doesNotMatch(diag.message, /\/Users\/alice\//, '诊断消息不得泄露用户目录名');
+  assert.doesNotMatch(diag.message, /secretcipher|tok_123/, '诊断消息不得泄露密文或 token');
+  assert.equal(warned.length, 1);
+
+  shouldFail = false;
+  await invoke('conversation_snapshot_save', { snapshot: { sessions: [], closedSessions: [] } });
+  assert.equal(windowObj.__OL_LAST_ARCHIVE_ERROR__, null, '保存成功后应清零最近失败诊断');
+});
