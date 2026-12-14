@@ -764,6 +764,147 @@ if _ic_saved is None:
 else:
     os.environ["OPENLUMIND_IDLE_TOOL_CLEARING"] = _ic_saved
 
+print("== 20. 三协议 2MB base64 截图计量、长历史大参数折叠与最新输入 413 护栏 ==")
+_b64_2mb = "A" * 2_000_000
+_img_oai = {"model": "hy4flash-free", "messages": [
+    {"role": "user", "content": [
+        {"type": "text", "text": "看截图"},
+        {"type": "image_url", "image_url": {"url": "data:image/png;base64," + _b64_2mb}},
+    ]}
+]}
+_img_resp = {"model": "hy4flash-free", "input": [
+    {"role": "user", "content": [
+        {"type": "input_text", "text": "看截图"},
+        {"type": "input_image", "image_url": "data:image/png;base64," + _b64_2mb, "detail": "auto"},
+    ]},
+    {"type": "input_image", "image_url": "data:image/png;base64," + _b64_2mb},
+]}
+_img_anth = {"model": "claude-3", "system": "sys", "messages": [
+    {"role": "user", "content": [
+        {"type": "text", "text": "看截图"},
+        {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": _b64_2mb}},
+    ]},
+    {"role": "assistant", "content": [{"type": "tool_use", "id": "tu_img", "name": "capture", "input": {}}]},
+    {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "tu_img", "content": [
+        {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": _b64_2mb}},
+    ]}]},
+]}
+for _label, _wire, _payload in (
+    ("openai", "openai", _img_oai),
+    ("responses", "responses", _img_resp),
+    ("anthropic", "anthropic", _img_anth),
+):
+    _tok = brain._json_tokens(_payload)
+    ok(_tok < 5000, f"{_label} 2MB base64 图片 _json_tokens 不膨胀（{_tok} tok < 5000）")
+    _out = brain.enforce_context_budget(_copy.deepcopy(_payload), _wire)
+    ok(_out is not None and brain.fit_context_budget(_out, 225000) < 5000,
+       f"{_label} 2MB base64 图片通过 enforce_context_budget 与 fit_context_budget")
+
+# 20.2 三协议超 500k tok 多轮长对话（大 write_file 参数 + 大回执 + 旧 assistant + 旧 user）折叠压回 <= 225k
+_big_file_arg = "const x = '" + ("z" * 400_000) + "';\n"
+_oai_long = {"model": "hy4flash-free", "messages": [
+    {"role": "system", "content": "sys"},
+    {"role": "user", "content": "旧问题" + "旧" * 60_000},
+]}
+_resp_long = {"model": "hy4flash-free", "input": [
+    {"role": "system", "content": "sys"},
+    {"role": "user", "content": "旧问题" + "旧" * 60_000},
+    {"type": "reasoning", "id": "rs_keep", "summary": [{"type": "summary_text", "text": "思" * 30_000}]},
+]}
+_anth_long = {"model": "claude-3", "system": "sys", "messages": [
+    {"role": "user", "content": "旧问题" + "旧" * 60_000},
+]}
+for _k in range(4):
+    _cid = f"call_{_k}"
+    _arg_dict = {"path": f"/app/file_{_k}.js", "content": _big_file_arg, "Overwrite": True}
+    _arg_str = _json.dumps(_arg_dict, ensure_ascii=False)
+    _oai_long["messages"].append({
+        "role": "assistant", "content": "说明" * 15_000,
+        "tool_calls": [{"id": _cid, "type": "function", "function": {"name": "write_file", "arguments": _arg_str}}],
+    })
+    _oai_long["messages"].append({"role": "tool", "tool_call_id": _cid, "content": "结果" * 20_000})
+
+    _resp_long["input"].append({"role": "assistant", "content": "说明" * 15_000})
+    _resp_long["input"].append({"type": "function_call", "call_id": _cid, "name": "write_file", "arguments": _arg_str})
+    _resp_long["input"].append({"type": "function_call_output", "call_id": _cid, "output": "结果" * 20_000})
+
+    _anth_long["messages"].append({
+        "role": "assistant",
+        "content": [
+            {"type": "text", "text": "说明" * 15_000},
+            {"type": "tool_use", "id": _cid, "name": "write_file", "input": _copy.deepcopy(_arg_dict)},
+        ],
+    })
+    _anth_long["messages"].append({
+        "role": "user",
+        "content": [{"type": "tool_result", "tool_use_id": _cid, "content": "结果" * 20_000}],
+    })
+
+_latest_prompt = "请总结刚才的修改并继续下一步"
+_oai_long["messages"].append({"role": "user", "content": _latest_prompt})
+_resp_long["input"].append({"role": "user", "content": _latest_prompt})
+_anth_long["messages"].append({"role": "user", "content": _latest_prompt})
+
+for _wire, _raw in (("openai", _oai_long), ("responses", _resp_long), ("anthropic", _anth_long)):
+    _raw_tok = brain._json_tokens(_raw)
+    ok(_raw_tok > 500_000, f"{_wire} 长对话折叠前超过 500k tok（实得 {_raw_tok}）")
+    _folded = brain.enforce_context_budget(_copy.deepcopy(_raw), _wire)
+    _after_tok = brain._json_tokens(_folded)
+    ok(_after_tok <= 225_000, f"{_wire} 长对话折叠后压回 <= 225k tok（实得 {_after_tok}）")
+    _seq = _folded.get("input") if _wire == "responses" else _folded["messages"]
+    _blob = _json.dumps(_seq, ensure_ascii=False)
+    ok(all(_blob.count(f'"call_{_k}"') == 2 for _k in range(4)),
+       f"{_wire} 折叠后 4 组 call_id/tool_use_id 配对 100% 完整")
+    ok(_seq[-1].get("content") == _latest_prompt, f"{_wire} 最新用户输入原封不动")
+    # 校验所有工具调用参数依然是合法 JSON 对象 / dict
+    _args_valid = True
+    for _it in _seq:
+        if not isinstance(_it, dict):
+            continue
+        if _it.get("type") == "function_call":
+            _parsed = _json.loads(_it["arguments"])
+            _args_valid = _args_valid and isinstance(_parsed, dict)
+        for _tc in _it.get("tool_calls") or []:
+            _parsed = _json.loads(_tc["function"]["arguments"])
+            _args_valid = _args_valid and isinstance(_parsed, dict)
+        if isinstance(_it.get("content"), list):
+            for _blk in _it["content"]:
+                if isinstance(_blk, dict) and _blk.get("type") == "tool_use":
+                    _args_valid = _args_valid and isinstance(_blk.get("input"), dict)
+    ok(_args_valid, f"{_wire} 折叠后所有工具调用参数仍为合法 JSON 对象/dict")
+
+ok(any(it.get("id") == "rs_keep" for it in _resp_long["input"]), "responses reasoning item id 保留")
+
+# 20.3 反向护栏：最新一条用户输入本身超限（> 225k）仍必须抛出 ValueError 且不被静默截短
+for _wire, _oversize_body in (
+    ("openai", {"messages": [{"role": "user", "content": "旧"}, {"role": "assistant", "content": "好"}, {"role": "user", "content": "用" * 240_000}]}),
+    ("responses", {"input": [{"role": "user", "content": "旧"}, {"role": "assistant", "content": "好"}, {"role": "user", "content": "用" * 240_000}]}),
+    ("anthropic", {"system": "sys", "messages": [{"role": "user", "content": "旧"}, {"role": "assistant", "content": "好"}, {"role": "user", "content": "用" * 240_000}]}),
+):
+    _rejected = False
+    try:
+        brain.enforce_context_budget(_oversize_body, _wire)
+    except ValueError:
+        _rejected = True
+    _last_msg = (_oversize_body.get("input") or _oversize_body["messages"])[-1]
+    ok(_rejected and len(_last_msg["content"]) == 240_000,
+       f"{_wire} 最新用户输入超限必拒且绝不静默截短")
+
+# 20.4 fit_context_budget 在预留输出 + 最近轮超大工具参数下仍可压回预算
+_recent_big = {
+    "model": "hy4flash-free",
+    "max_output_tokens": 65536,
+    "input": [
+        {"role": "user", "content": "请写文件"},
+        {"type": "function_call", "call_id": "rc1", "name": "write_file",
+         "arguments": _json.dumps({"path": "big.html", "content": "h" * 500_000})},
+        {"type": "function_call_output", "call_id": "rc1", "output": "ok"},
+    ],
+}
+_fit_used = brain.fit_context_budget(_recent_big, 225000 - 65536)
+ok(_fit_used + 65536 <= 225000 and _recent_big["input"][0]["content"] == "请写文件",
+   f"fit_context_budget 压回最近轮大参数并保留用户输入（used={_fit_used}）")
+
 print(f"\n==== RESULT: {P} passed, {F} failed ====")
 print(f"{P}/{P + F} passed")
 sys.exit(0 if F==0 else 1)
