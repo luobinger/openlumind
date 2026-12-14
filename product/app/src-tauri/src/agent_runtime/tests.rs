@@ -264,10 +264,10 @@ async fn upgrade_v1_to_v2_preserves_schedule_and_enables_progress() {
         .execute(&pool).await.unwrap();
     pool.close().await;
 
-    // 重新打开连接池，触发 v1 -> v2 自动升级
+    // 重新打开连接池，触发 v1 -> v2 -> v3 自动升级
     let upgraded = conversation_store::open_pool_in_dir(&dir).await.unwrap();
     let max_ver: i64 = sqlx::query_scalar("SELECT MAX(version) FROM agent_schema_migrations").fetch_one(&upgraded).await.unwrap();
-    assert_eq!(max_ver, 2);
+    assert_eq!(max_ver, 3);
     let st = schedule::status(&upgraded).await.unwrap();
     assert_eq!(st["state"], "asleep");
     assert_eq!(st["generation"], 1);
@@ -344,5 +344,477 @@ async fn complete_with_progress_resets_streak_only_with_evidence() {
     assert_eq!(r2["progress"]["accepted"], true);
     assert_eq!(r2["schedule"]["no_progress_streak"], 0);
     assert_eq!(r2["schedule"]["wake_at"], (now + 60_000) / 1000);
+    pool.close().await;
+}
+
+// 验证空库、v1 旧库、v2 旧库平滑升级到 v3 与重复迁移幂等性，且外键与既有数据完整无损。
+#[tokio::test]
+async fn migrate_v1_v2_to_v3_and_idempotency() {
+    crate::local_crypto::ensure_test_key();
+
+    // 1. 空库重复 migrate 幂等
+    let empty_pool = sqlx::sqlite::SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect("sqlite::memory:")
+        .await
+        .unwrap();
+    conversation_store::setup_schema(&empty_pool).await.unwrap();
+    for _ in 0..3 {
+        migrate(&empty_pool).await.unwrap();
+    }
+    let ver_count: (i64, i64) = sqlx::query_as("SELECT COUNT(*), MAX(version) FROM agent_schema_migrations")
+        .fetch_one(&empty_pool)
+        .await
+        .unwrap();
+    assert_eq!(ver_count, (3, 3));
+    assert!(sqlx::query("PRAGMA foreign_key_check").fetch_optional(&empty_pool).await.unwrap().is_none());
+    empty_pool.close().await;
+
+    // 2. v1 旧库含 agent_runs（无 goal_rev）与会话转录，升级到 v3
+    let v1_pool = sqlx::sqlite::SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect("sqlite::memory:")
+        .await
+        .unwrap();
+    conversation_store::setup_schema(&v1_pool).await.unwrap();
+    sqlx::query("CREATE TABLE IF NOT EXISTS agent_schema_migrations(version INTEGER PRIMARY KEY,applied_ms INTEGER NOT NULL,digest TEXT NOT NULL)")
+        .execute(&v1_pool)
+        .await
+        .unwrap();
+    sqlx::raw_sql(V1).execute(&v1_pool).await.unwrap();
+    sqlx::query("INSERT INTO agent_schema_migrations VALUES(1,1,?)")
+        .bind(hash(V1))
+        .execute(&v1_pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO conversation_sessions VALUES('s-v1','{}',0,1)")
+        .execute(&v1_pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO agent_runs(run_id,session_id,root_key,owner,window_key,origin,state,generation,last_seq,updated_ms) VALUES('r-v1','s-v1','k','o','w','interactive','terminal',1,1,100)")
+        .execute(&v1_pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO agent_events VALUES('r-v1',1,'begin','d','begin',100,'{}')")
+        .execute(&v1_pool)
+        .await
+        .unwrap();
+    for _ in 0..2 {
+        migrate(&v1_pool).await.unwrap();
+    }
+    let (max_v1_up, goal_rev): (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT MAX(version) FROM agent_schema_migrations), goal_rev FROM agent_runs WHERE run_id='r-v1'",
+    )
+    .fetch_one(&v1_pool)
+    .await
+    .unwrap();
+    assert_eq!((max_v1_up, goal_rev), (3, 1));
+    assert!(sqlx::query("PRAGMA foreign_key_check").fetch_optional(&v1_pool).await.unwrap().is_none());
+    v1_pool.close().await;
+
+    // 3. v2 旧库含 agent_progress 与 agent_runs，升级到 v3
+    let v2_pool = sqlx::sqlite::SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect("sqlite::memory:")
+        .await
+        .unwrap();
+    conversation_store::setup_schema(&v2_pool).await.unwrap();
+    sqlx::query("CREATE TABLE IF NOT EXISTS agent_schema_migrations(version INTEGER PRIMARY KEY,applied_ms INTEGER NOT NULL,digest TEXT NOT NULL)")
+        .execute(&v2_pool)
+        .await
+        .unwrap();
+    sqlx::raw_sql(V1).execute(&v2_pool).await.unwrap();
+    sqlx::query("INSERT INTO agent_schema_migrations VALUES(1,1,?)")
+        .bind(hash(V1))
+        .execute(&v2_pool)
+        .await
+        .unwrap();
+    sqlx::raw_sql(V2).execute(&v2_pool).await.unwrap();
+    sqlx::query("INSERT INTO agent_schema_migrations VALUES(2,2,?)")
+        .bind(hash(V2))
+        .execute(&v2_pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO conversation_sessions VALUES('s-v2','{}',0,1)")
+        .execute(&v2_pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO agent_runs(run_id,session_id,root_key,owner,window_key,origin,state,generation,last_seq,updated_ms) VALUES('r-v2','s-v2','k','o','w','interactive','terminal',1,1,200)")
+        .execute(&v2_pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO agent_progress(progress_id,session_id,root_key,generation,kind,accepted,claimed,created_ms) VALUES('p-v2','s-v2','k',1,'progress',1,'done',200)")
+        .execute(&v2_pool)
+        .await
+        .unwrap();
+    for _ in 0..2 {
+        migrate(&v2_pool).await.unwrap();
+    }
+    let (max_v2_up, prog_count, goal_rev_v2): (i64, i64, i64) = sqlx::query_as(
+        "SELECT (SELECT MAX(version) FROM agent_schema_migrations), (SELECT COUNT(*) FROM agent_progress WHERE progress_id='p-v2'), goal_rev FROM agent_runs WHERE run_id='r-v2'",
+    )
+    .fetch_one(&v2_pool)
+    .await
+    .unwrap();
+    assert_eq!((max_v2_up, prog_count, goal_rev_v2), (3, 1, 1));
+    assert!(sqlx::query("PRAGMA foreign_key_check").fetch_optional(&v2_pool).await.unwrap().is_none());
+    v2_pool.close().await;
+}
+
+// sync_ledger 持久化多版本 checks 与幂等 evidence（不推高 last_seq），重开 SQLite 后 recover 精确还原完整 ledger。
+#[tokio::test]
+async fn sync_ledger_persists_checks_evidence_and_recovers_after_reopen() {
+    let (dir, mut pool) = fixture().await;
+    let mut h = dispatch(&pool, "main", request(&dir, &Value::Null, "begin", json!({}))).await.unwrap();
+    assert_eq!(h["goalRev"], 1);
+    assert_eq!(h["seq"], 1);
+
+    let long_note = "x".repeat(400);
+    let sync1 = dispatch(
+        &pool,
+        "main",
+        request(
+            &dir,
+            &h,
+            "sync_ledger",
+            json!({
+                "taskId": "root",
+                "goalRev": 1,
+                "baselineRev": 0,
+                "workState": "open",
+                "verdict": "pending",
+                "reason": "CHECK_MISSING",
+                "checks": [
+                    {
+                        "checkId": "unit-tests",
+                        "goalRev": 1,
+                        "kind": "test",
+                        "subjectKey": "cargo:test",
+                        "required": true,
+                        "expected": {"minPassed": 1}
+                    }
+                ],
+                "evidence": [
+                    {
+                        "evidenceId": "ev-1",
+                        "checkId": "unit-tests",
+                        "goalRev": 1,
+                        "stepId": "s1",
+                        "changeRev": 0,
+                        "snapshotKey": "snap-0",
+                        "verdict": "fail",
+                        "facts": {
+                            "failed": 1,
+                            "token": "sk-secret",
+                            "stdout": "raw /Users/alice/private",
+                            "note": long_note
+                        },
+                        "capturedMs": 1001
+                    }
+                ]
+            }),
+        ),
+    )
+    .await
+    .unwrap();
+    assert_eq!(sync1["pending"], false);
+    assert_eq!(sync1["seq"], 1);
+    assert_eq!(sync1["goalRev"], 1);
+
+    // sync_ledger 不推进 last_seq，后续 intent/receipt 仍沿用 seq=1 -> 2 -> 3。
+    let intent_res = dispatch(&pool, "main", request(&dir, &h, "intent", json!({"stepId":"s1","effect":"write"}))).await.unwrap();
+    assert_eq!(intent_res["seq"], 2);
+    h["seq"] = intent_res["seq"].clone();
+    let receipt_res = dispatch(
+        &pool,
+        "main",
+        request(&dir, &h, "receipt", json!({"stepId":"s1","attempted":true,"mutated":true,"ok":true,"verification":"unverified"})),
+    )
+    .await
+    .unwrap();
+    assert_eq!(receipt_res["seq"], 3);
+    assert_eq!(receipt_res["changeRev"], 1);
+    h["seq"] = receipt_res["seq"].clone();
+
+    // 错误 expectedSeq 拒绝；超大 expected_json 拒绝；缺失 check 引用的 evidence 拒绝。
+    let mut bad_seq = request(&dir, &h, "sync_ledger", json!({"goalRev": 2}));
+    bad_seq["expectedSeq"] = json!(1);
+    assert_eq!(dispatch(&pool, "main", bad_seq).await.unwrap_err(), "STALE_SEQUENCE");
+    assert_eq!(
+        dispatch(
+            &pool,
+            "main",
+            request(&dir, &h, "sync_ledger", json!({
+                "goalRev": 2,
+                "checks": [{"checkId":"big","kind":"test","expected":{"blob":"z".repeat(9000)}}]
+            }))
+        ).await.unwrap_err(),
+        "PROTOCOL_MISMATCH"
+    );
+    assert_eq!(
+        dispatch(
+            &pool,
+            "main",
+            request(&dir, &h, "sync_ledger", json!({
+                "goalRev": 2,
+                "evidence": [{"evidenceId":"ev-orphan","checkId":"nonexistent","goalRev":2,"verdict":"pass"}]
+            }))
+        ).await.unwrap_err(),
+        "PROTOCOL_MISMATCH"
+    );
+
+    // 第二轮同步：升级 goalRev=2、保留旧版本 check(goalRev=1) 并更新、追加 ev-2，且重复 ev-1 不覆盖/不报错。
+    let sync2 = dispatch(
+        &pool,
+        "main",
+        request(
+            &dir,
+            &h,
+            "sync_ledger",
+            json!({
+                "goalRev": 2,
+                "baselineRev": 0,
+                "workState": "verifying",
+                "verdict": "pass",
+                "reason": "raw prose /Users/secret/path",
+                "checks": [
+                    {"checkId": "unit-tests", "goalRev": 1, "kind": "test", "subjectKey": "cargo:test", "required": true, "expected": {"minPassed": 2}},
+                    {"checkId": "unit-tests", "goalRev": 2, "kind": "test", "subjectKey": "cargo:test", "required": true, "expected": {"minPassed": 3}},
+                    {"checkId": "build", "goalRev": 2, "kind": "build", "subjectKey": "cargo:check", "required": true, "expected": {}}
+                ],
+                "evidence": [
+                    {"evidenceId": "ev-1", "checkId": "unit-tests", "goalRev": 1, "verdict": "pass", "facts": {"tampered": true}, "capturedMs": 9999},
+                    {"evidenceId": "ev-2", "checkId": "build", "goalRev": 2, "stepId": "s1", "changeRev": 1, "snapshotKey": "snap-1", "verdict": "pass", "facts": {"ok": true}, "capturedMs": 2002}
+                ]
+            }),
+        ),
+    )
+    .await
+    .unwrap();
+    assert_eq!(sync2["goalRev"], 2);
+    assert_eq!(sync2["seq"], 3);
+
+    // goalRev 单调不降：迟到传入 goalRev=1 不能把已升到 2 的 goal_rev 降回去。
+    let stale_goal = dispatch(
+        &pool,
+        "main",
+        request(&dir, &h, "sync_ledger", json!({"goalRev": 1, "workState": "verifying", "verdict": "pass"})),
+    )
+    .await
+    .unwrap();
+    assert_eq!(stale_goal["goalRev"], 2);
+    assert_eq!(stale_goal["ledger"]["goalRev"], 2);
+
+    // 关闭并重开 SQLite 后 recover 精确还原 ledger（含脱敏后的 facts 与多版本 checks）。
+    pool.close().await;
+    pool = conversation_store::open_pool_in_dir(&dir).await.unwrap();
+    let rec = dispatch(&pool, "main", request(&dir, &Value::Null, "recover", json!({}))).await.unwrap();
+    assert_eq!(rec["goalRev"], 2);
+    assert_eq!(rec["seq"], 3);
+    assert_eq!(rec["changeRev"], 1);
+    let ledger = &rec["ledger"];
+    assert_eq!(ledger["taskId"], "root");
+    assert_eq!(ledger["goalRev"], 2);
+    assert_eq!(ledger["workState"], "verifying");
+    assert_eq!(ledger["verdict"], "pass");
+    assert_eq!(ledger["reason"], Value::Null);
+    assert_eq!(ledger["checks"].as_array().unwrap().len(), 3);
+    assert_eq!(ledger["evidence"].as_array().unwrap().len(), 2);
+    // ev-1 保持首次记录（未被重复提交覆盖，且敏感字段已脱敏、超长字符串已截断）。
+    let ev1 = &ledger["evidence"][0];
+    assert_eq!(ev1["evidenceId"], "ev-1");
+    assert_eq!(ev1["verdict"], "fail");
+    assert_eq!(ev1["facts"]["token"], "[REDACTED]");
+    assert_eq!(ev1["facts"]["stdout"], "[REDACTED]");
+    assert!(ev1["facts"]["note"].as_str().unwrap().ends_with("..."));
+    assert_eq!(ledger["evidence"][1]["evidenceId"], "ev-2");
+    assert_eq!(ledger["evidence"][1]["stepId"], "s1");
+
+    // finish 后 sync_ledger 返回 STALE_GENERATION；终态后 recover 仍可读取最近一次账本。
+    dispatch(&pool, "main", request(&dir, &h, "finish", json!({"outcome": "incomplete", "reason": "ROUND_LIMIT"}))).await.unwrap();
+    assert_eq!(
+        dispatch(&pool, "main", request(&dir, &h, "sync_ledger", json!({"goalRev": 3}))).await.unwrap_err(),
+        "STALE_GENERATION"
+    );
+    let rec_term = dispatch(&pool, "main", request(&dir, &Value::Null, "recover", json!({}))).await.unwrap();
+    assert_eq!(rec_term["state"], "terminal");
+    assert_eq!(rec_term["ledger"]["checks"].as_array().unwrap().len(), 3);
+    pool.close().await;
+}
+
+// A12 中断核查引擎：写意图缺回执中断后，recover 标记 unknown/reconcile；
+// needs_user 保持阻塞；verified_applied 收敛并仅递增 1 次 change_rev；not_applied 放弃且不递增。
+#[tokio::test]
+async fn crash_recover_and_reconcile_step_engine() {
+    let (dir, mut pool) = fixture().await;
+    let mut h = dispatch(&pool, "main", request(&dir, &Value::Null, "begin", json!({}))).await.unwrap();
+    let intent = dispatch(&pool, "main", request(&dir, &h, "intent", json!({"stepId":"s-write","effect":"write"}))).await.unwrap();
+    h["seq"] = intent["seq"].clone();
+
+    // 同进程在途意图不能直接 reconcile_step（防止跳过工具执行）。
+    assert_eq!(
+        dispatch(&pool, "main", request(&dir, &h, "reconcile_step", json!({"stepId":"s-write","resolution":"not_applied"}))).await.unwrap_err(),
+        "STALE_GENERATION"
+    );
+
+    // 模拟进程中断换新 owner 并重开库，recover 必须标记步骤 unknown 且运行切入 reconcile。
+    sqlx::query("UPDATE agent_runs SET owner='dead-process-owner' WHERE run_id=?")
+        .bind(h["runId"].as_str())
+        .execute(&pool)
+        .await
+        .unwrap();
+    pool.close().await;
+    pool = conversation_store::open_pool_in_dir(&dir).await.unwrap();
+
+    let rec = dispatch(&pool, "main", request(&dir, &Value::Null, "recover", json!({}))).await.unwrap();
+    assert_eq!(rec["pending"], true);
+    assert_eq!(rec["state"], "reconcile");
+    assert_eq!(rec["reason"], "RESULT_UNKNOWN");
+    assert_eq!(rec["canAbandon"], true);
+    assert_eq!(rec["pendingSteps"].as_array().unwrap().len(), 1);
+    assert_eq!(rec["pendingSteps"][0]["state"], "unknown");
+    assert_eq!(dispatch(&pool, "main", request(&dir, &Value::Null, "begin", json!({}))).await.unwrap_err(), "RESULT_UNKNOWN");
+
+    // 1. needs_user：保持 unknown 与 reconcile，不放行新 run。
+    let needs = dispatch(
+        &pool,
+        "main",
+        request(&dir, &rec, "reconcile_step", json!({"stepId":"s-write","resolution":"needs_user","reason":"USER_CONFIRM_NEEDED"})),
+    )
+    .await
+    .unwrap();
+    assert_eq!(needs["pending"], true);
+    assert_eq!(needs["state"], "reconcile");
+    assert_eq!(needs["changeRev"], 0);
+    assert_eq!(needs["pendingSteps"][0]["state"], "unknown");
+    assert_eq!(dispatch(&pool, "main", request(&dir, &Value::Null, "begin", json!({}))).await.unwrap_err(), "RESULT_UNKNOWN");
+
+    // 重复 needs_user 返回 duplicate: true，不报错也不加 seq。
+    let needs_dup = dispatch(
+        &pool,
+        "main",
+        request(&dir, &rec, "reconcile_step", json!({"stepId":"s-write","resolution":"needs_user","reason":"USER_CONFIRM_NEEDED"})),
+    )
+    .await
+    .unwrap();
+    assert_eq!(needs_dup["duplicate"], true);
+    assert_eq!(needs_dup["seq"], needs["seq"]);
+
+    // 2. verified_applied(mutated=true)：收敛步骤为 received，退出 reconcile，change_rev 仅加 1。
+    let applied_req = request(
+        &dir,
+        &needs,
+        "reconcile_step",
+        json!({"stepId":"s-write","resolution":"verified_applied","mutated":true,"reason":"HASH_MATCHED"}),
+    );
+    let applied = dispatch(&pool, "main", applied_req.clone()).await.unwrap();
+    assert_eq!(applied["pending"], false);
+    assert_eq!(applied["state"], "running");
+    assert_eq!(applied["changeRev"], 1);
+    assert_eq!(applied["pendingSteps"].as_array().unwrap().len(), 0);
+
+    // 幂等重放 verified_applied：返回 duplicate: true，change_rev 仍为 1。
+    let applied_dup = dispatch(&pool, "main", applied_req.clone()).await.unwrap();
+    assert_eq!(applied_dup["duplicate"], true);
+    assert_eq!(applied_dup["changeRev"], 1);
+    assert_eq!(applied_dup["seq"], applied["seq"]);
+
+    // 同 resolution 不同参数返回 EVENT_CONFLICT；已收敛步骤再提交 not_applied 返回 EVENT_CONFLICT。
+    let mut conflict = applied_req;
+    conflict["data"]["mutated"] = json!(false);
+    assert_eq!(dispatch(&pool, "main", conflict).await.unwrap_err(), "EVENT_CONFLICT");
+    assert_eq!(
+        dispatch(&pool, "main", request(&dir, &applied, "reconcile_step", json!({"stepId":"s-write","resolution":"not_applied"}))).await.unwrap_err(),
+        "EVENT_CONFLICT"
+    );
+
+    // 3. 新一代 run：not_applied 不递增 change_rev 且允许后续 finish。
+    let mut h2 = dispatch(&pool, "main", request(&dir, &Value::Null, "begin", json!({}))).await.unwrap();
+    assert_eq!(h2["generation"], 2);
+    let i2 = dispatch(&pool, "main", request(&dir, &h2, "intent", json!({"stepId":"s-na","effect":"write"}))).await.unwrap();
+    h2["seq"] = i2["seq"].clone();
+    let r_unk = dispatch(
+        &pool,
+        "main",
+        request(&dir, &h2, "receipt", json!({"stepId":"s-na","attempted":true,"mutated":null,"ok":false,"verification":"unverified","reason":"RESULT_UNKNOWN"})),
+    )
+    .await
+    .unwrap();
+    assert_eq!(r_unk["state"], "reconcile");
+    h2["seq"] = r_unk["seq"].clone();
+    let na_req = request(&dir, &h2, "reconcile_step", json!({"stepId":"s-na","resolution":"not_applied"}));
+    let na = dispatch(&pool, "main", na_req.clone()).await.unwrap();
+    assert_eq!(na["pending"], false);
+    assert_eq!(na["state"], "running");
+    assert_eq!(na["changeRev"], 0);
+    let na_dup = dispatch(&pool, "main", na_req).await.unwrap();
+    assert_eq!(na_dup["duplicate"], true);
+    assert_eq!(na_dup["changeRev"], 0);
+
+    h2["seq"] = na["seq"].clone();
+    let fin = dispatch(&pool, "main", request(&dir, &h2, "finish", json!({"outcome":"success"}))).await.unwrap();
+    assert_eq!(fin["state"], "terminal");
+    pool.close().await;
+}
+
+// 墓碑安全：删除会话级联清除 v3 账本三表，迟到的 sync_ledger / reconcile_step / recover 均被拒绝且不复活。
+#[tokio::test]
+async fn delete_session_cascades_ledger_and_rejects_late_sync_or_reconcile() {
+    let (dir, pool) = fixture().await;
+    let mut h = dispatch(&pool, "main", request(&dir, &Value::Null, "begin", json!({}))).await.unwrap();
+    let i = dispatch(&pool, "main", request(&dir, &h, "intent", json!({"stepId":"s-del","effect":"write"}))).await.unwrap();
+    h["seq"] = i["seq"].clone();
+    let r = dispatch(
+        &pool,
+        "main",
+        request(&dir, &h, "receipt", json!({"stepId":"s-del","attempted":true,"mutated":null,"ok":false,"verification":"unverified","reason":"RESULT_UNKNOWN"})),
+    )
+    .await
+    .unwrap();
+    h["seq"] = r["seq"].clone();
+    dispatch(
+        &pool,
+        "main",
+        request(&dir, &h, "sync_ledger", json!({
+            "goalRev": 1,
+            "workState": "reconcile",
+            "verdict": "unknown",
+            "checks": [{"checkId":"c-del","goalRev":1,"kind":"test","subjectKey":"cargo:test","required":true}],
+            "evidence": [{"evidenceId":"e-del","checkId":"c-del","goalRev":1,"verdict":"unknown"}]
+        })),
+    )
+    .await
+    .unwrap();
+
+    conversation_store::delete_session(&pool, "s").await.unwrap();
+    for (table, sql) in [
+        ("agent_runs", "SELECT COUNT(*) FROM agent_runs"),
+        ("agent_steps", "SELECT COUNT(*) FROM agent_steps"),
+        ("agent_events", "SELECT COUNT(*) FROM agent_events"),
+        ("agent_tasks", "SELECT COUNT(*) FROM agent_tasks"),
+        ("agent_checks", "SELECT COUNT(*) FROM agent_checks"),
+        ("agent_evidence", "SELECT COUNT(*) FROM agent_evidence"),
+    ] {
+        let count: i64 = sqlx::query_scalar(sql)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(count, 0, "table {table} must be empty after delete_session");
+    }
+
+    assert_eq!(
+        dispatch(&pool, "main", request(&dir, &h, "sync_ledger", json!({"goalRev": 2}))).await.unwrap_err(),
+        "SESSION_DELETED"
+    );
+    assert_eq!(
+        dispatch(&pool, "main", request(&dir, &h, "reconcile_step", json!({"stepId":"s-del","resolution":"verified_applied","mutated":true}))).await.unwrap_err(),
+        "SESSION_DELETED"
+    );
+    assert_eq!(
+        dispatch(&pool, "main", request(&dir, &Value::Null, "recover", json!({}))).await.unwrap_err(),
+        "SESSION_DELETED"
+    );
+    assert_eq!(sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM agent_runs").fetch_one(&pool).await.unwrap(), 0);
+    assert_eq!(sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM agent_tasks").fetch_one(&pool).await.unwrap(), 0);
     pool.close().await;
 }
