@@ -44,6 +44,20 @@ let moduleSource = fs.readFileSync(path.join(root, 'product/release/frontend/ol_
 moduleSource = mutate(moduleSource, 'commit-cancel', 'if (!automaticAllowed(snapshot, kind)) return Promise.reject', 'if (false) return Promise.reject');
 moduleSource = mutate(moduleSource, 'event-dispatch', 'await event(snapshot, "PreToolUse", details);', '');
 moduleSource = mutate(moduleSource, 'host-steer', 'const update = snapshot.runtime.steer(items);', 'const update = { changed: false, goalRev: 0 };');
+// 变异：恢复核查退回原生 confirm（模态不出现）；或模态按钮不真正收敛核查；或插话包装丢掉原条目。
+moduleSource = mutate(moduleSource, 'recovery-native-confirm',
+  'if (!doc) return globalThis.confirm?.(RECOVERY_ABANDON_TEXT) === true ? "abandon" : null;',
+  'return globalThis.confirm?.(RECOVERY_ABANDON_TEXT) === true ? "abandon" : null;');
+moduleSource = mutate(moduleSource, 'recovery-no-reconcile',
+  'await snapshot.runtime?.reconcileStep({ resolution: action, mutated: action === "verified_applied" });',
+  'void snapshot.runtime;');
+// 变异：关闭弹窗被误当成“放弃”，未核查就解除阻塞。
+moduleSource = mutate(moduleSource, 'recovery-close-abandons',
+  'if (action === "abandon") return recovered?.canAbandon === true;',
+  'return recovered?.canAbandon === true;');
+moduleSource = mutate(moduleSource, 'steer-no-source',
+  'notice: false,\n            source: item',
+  'notice: false');
 // 变异测试通过 data URL 载入宿主，必须显式恢复相对依赖的源码基址。
 moduleSource = moduleSource.replaceAll("from './agent/", `from '${pathToFileURL(path.join(root,'product/release/frontend/agent')).href}/`);
 const { createContextHost, contextHeaders } = await import('data:text/javascript;base64,' + Buffer.from(moduleSource).toString('base64'));
@@ -649,6 +663,7 @@ function createFileJournalDb(dbPath) {
         changeRev: latest.changeRev, goalRev: latest.goalRev, state: latest.state,
         outcome: latest.outcome, reason: latest.reason,
         stepId: pendingStep ? pendingStep.stepId : null,
+        pendingSteps: pendingStep ? [{ stepId: pendingStep.stepId, effect: pendingStep.effect, state: pendingStep.state }] : [],
         ledger: latest.ledger ? structuredClone(latest.ledger) : null
       };
     }
@@ -662,6 +677,16 @@ function createFileJournalDb(dbPath) {
       return { pending: false, runId: entry.runId, generation, seq: 1, changeRev: 0 };
     }
     if (!latest || latest.runId !== req.runId || latest.generation !== req.generation) throw new Error('STALE_GENERATION');
+    // 放弃由新持有者在核查窗口确认；与 Rust 一致，不要求 owner 相同。
+    if (req.op === 'abandon') {
+      if (req.confirmed !== true) throw new Error('USER_CONFIRMATION_REQUIRED');
+      latest.steps = latest.steps.map(step => step.state === 'intent' || step.state === 'unknown' ? { ...step, state: 'abandoned' } : step);
+      latest.state = 'terminal';
+      latest.outcome = 'incomplete';
+      latest.reason = 'USER_ABANDONED';
+      save(db);
+      return { pending: false, runId: latest.runId, generation: latest.generation, seq: latest.seq, changeRev: latest.changeRev, state: latest.state };
+    }
     if (req.op === 'reconcile_step') {
       const { stepId, resolution, mutated, reason } = req.data || {};
       const step = latest.steps.find(s => s.stepId === String(stepId) && (s.state === 'unknown' || s.state === 'intent'));
@@ -910,4 +935,389 @@ test('冻结宿主 lnr/eM：.slides.html 触发补救后经 devpreview check 收
     assert.equal(decision.outcome, 'success');
     assert.equal(round, 2);
   }
+});
+
+// ---------- 应用内恢复核查（A14/A15） ----------
+// 产品弹窗依赖真实 DOM。这里用最小节点树执行真实点击、Esc 与遮罩路径：
+// 不断言节点结构本身，而是断言“从这个动作能到达哪次 reconcile/abandon”。
+function createRecoveryDom() {
+  class MiniNode {
+    constructor(tag) {
+      this.tagName = String(tag || '').toUpperCase();
+      this.nodeType = 1;
+      this.children = [];
+      this.parentNode = null;
+      this.attrs = new Map();
+      this.listeners = new Map();
+      this.className = '';
+      this.id = '';
+      this.hidden = false;
+      this.disabled = false;
+      this._text = '';
+    }
+    get textContent() { return this._text + this.children.map(child => child.textContent).join(''); }
+    set textContent(value) { this._text = String(value == null ? '' : value); this.children = []; }
+    appendChild(child) {
+      if (child.parentNode) child.parentNode.removeChild(child);
+      child.parentNode = this;
+      this.children.push(child);
+      return child;
+    }
+    removeChild(child) {
+      const index = this.children.indexOf(child);
+      if (index >= 0) { this.children.splice(index, 1); child.parentNode = null; }
+      return child;
+    }
+    remove() { this.parentNode?.removeChild(this); }
+    setAttribute(name, value) {
+      this.attrs.set(name, String(value));
+      if (name === 'id') this.id = String(value);
+      if (name === 'class') this.className = String(value);
+    }
+    getAttribute(name) {
+      if (name === 'id' && this.id) return this.id;
+      return this.attrs.has(name) ? this.attrs.get(name) : null;
+    }
+    addEventListener(name, fn) {
+      const list = this.listeners.get(name) || [];
+      list.push(fn);
+      this.listeners.set(name, list);
+    }
+    removeEventListener(name, fn) {
+      const list = this.listeners.get(name) || [];
+      const index = list.indexOf(fn);
+      if (index >= 0) list.splice(index, 1);
+    }
+    dispatchEvent(event) {
+      let last;
+      const payload = { preventDefault() {}, stopPropagation() {}, ...event, type: event.type, target: this };
+      for (const fn of (this.listeners.get(event.type) || []).slice()) last = fn(payload);
+      return last;
+    }
+    click(event = {}) { return this.dispatchEvent({ ...event, type: 'click' }); }
+    focus() { doc.activeElement = this; }
+  }
+  const docListeners = new Map();
+  const doc = {
+    activeElement: null,
+    createElement: tag => new MiniNode(tag),
+    addEventListener(name, fn) {
+      const list = docListeners.get(name) || [];
+      list.push(fn);
+      docListeners.set(name, list);
+    },
+    removeEventListener(name, fn) {
+      const list = docListeners.get(name) || [];
+      const index = list.indexOf(fn);
+      if (index >= 0) list.splice(index, 1);
+    },
+    dispatch(name, event = {}) {
+      let last;
+      const payload = { preventDefault() {}, stopPropagation() {}, ...event, type: name };
+      for (const fn of (docListeners.get(name) || []).slice()) last = fn(payload);
+      return last;
+    },
+    getElementById(id) {
+      const stack = [doc.head, doc.body].filter(Boolean);
+      while (stack.length) {
+        const node = stack.pop();
+        if (node.id === id || node.getAttribute('id') === id) return node;
+        stack.push(...(node.children || []));
+      }
+      return null;
+    }
+  };
+  doc.head = new MiniNode('head');
+  doc.body = new MiniNode('body');
+  return doc;
+}
+
+function recoveryBackdrop(doc) {
+  return doc.body.children.find(node => node.getAttribute?.('data-ol-recovery') === '') || null;
+}
+
+function recoveryActionButton(doc, action) {
+  const stack = [...doc.body.children];
+  while (stack.length) {
+    const node = stack.pop();
+    if (node.getAttribute?.('data-ol-recovery-action') === action) return node;
+    stack.push(...(node.children || []));
+  }
+  return null;
+}
+
+async function waitForDialog(doc) {
+  for (let attempt = 0; attempt < 200; attempt++) {
+    const backdrop = recoveryBackdrop(doc);
+    if (backdrop) return backdrop;
+    await new Promise(resolve => setTimeout(resolve, 0));
+  }
+  assert.fail('recovery dialog did not appear');
+}
+
+function modalUnit(dbPath, owner, dom, overrides = {}) {
+  const requests = [];
+  const base = createFileJournalDb(dbPath)(owner);
+  const invoke = async (command, payload = {}) => {
+    if (command === 'agent_journal') requests.push(structuredClone(payload.request));
+    return base(command, payload);
+  };
+  const unit = fixture({ recordRuns: true, invoke, document: dom, ...overrides });
+  unit.session.container = { getClientRects: () => [1] };
+  unit.requests = requests;
+  return unit;
+}
+
+/** 造一轮真实待核查状态：写入 → 验证 → 丢失回执的写入。 */
+async function createPendingRecovery(dbPath) {
+  const db = createFileJournalDb(dbPath);
+  const npmPass = { ok: true, exitCode: 0, content: 'ℹ tests 1\nℹ pass 1\nℹ fail 0' };
+  const tool = (id, name, args) => ({ kind: 'toolCall', index: 0, id, name, arguments: JSON.stringify(args) });
+  const done = [{ kind: 'finishReason', reason: 'tool_calls' }, { kind: 'done' }];
+  let round = 0;
+  const unit = fixture({
+    recordRuns: true,
+    invoke: db('owner-1'),
+    roundDriver: () => ({
+      maxRounds: 4,
+      authorize: () => true,
+      perform: async call => {
+        if (call.type === 'bash') return npmPass;
+        if (call.type === 'edit') return { ok: true, mutated: true };
+        return { ok: true, completed: false };
+      },
+      model: async () => {
+        round += 1;
+        if (round === 1) return [tool('e1', 'edit', { path: 'sum.mjs' }), ...done];
+        if (round === 2) return [tool('t1', 'bash', { command: 'node --test sum.test.mjs' }), ...done];
+        return [tool('w1', 'write', { path: 'sum.mjs', content: 'export const x = 2;' }), ...done];
+      }
+    })
+  });
+  const ctx = frozenFunctions(unit, { __olWave3LegacyRun: () => assert.fail('legacy selected') });
+  await unit.host.prepare(unit.session, '修改并验证 sum.mjs', {}, unit.config);
+  const decision = await ctx.lnr({ session: unit.session, root: unit.session.project, config: unit.config, mode: 'agent', messages: [] });
+  assert.equal(decision.reason, 'RESULT_UNKNOWN');
+}
+
+test('应用内恢复核查：确认已生效提交 verified_applied，旧证据 CHECK_STALE 且不调用原生 confirm', async () => {
+  const dir = fs.mkdtempSync(path.join(scratch, 'recovery-verified-'));
+  const dbPath = path.join(dir, 'pending.json');
+  await createPendingRecovery(dbPath);
+  const dom = createRecoveryDom();
+  const confirmCalls = [];
+  const originalConfirm = globalThis.confirm;
+  globalThis.confirm = (...args) => { confirmCalls.push(args); return true; };
+  try {
+    const unit = modalUnit(dbPath, 'owner-2', dom, {
+      roundDriver: () => ({
+        maxRounds: 4,
+        authorize: () => true,
+        perform: async () => assert.fail('核查收敛后不应执行工具'),
+        model: async () => [{ kind: 'token', delta: '继续完成' }, { kind: 'finishReason', reason: 'stop' }, { kind: 'done' }]
+      })
+    });
+    const ctx = frozenFunctions(unit, { __olWave3LegacyRun: () => assert.fail('legacy selected') });
+    await unit.host.prepare(unit.session, '继续完成', {}, unit.config);
+    const turn = ctx.lnr({ session: unit.session, root: unit.session.project, config: unit.config, mode: 'agent', messages: [] });
+    const backdrop = await waitForDialog(dom);
+    assert.match(backdrop.textContent, /上次运行需要核对/);
+    assert.match(backdrop.textContent, /待核查步骤/);
+    assert.match(backdrop.textContent, /1 项（写入文件）/);
+    assert.match(backdrop.textContent, /RESULT_UNKNOWN/);
+    assert.match(backdrop.textContent, /changeRev 1/);
+    assert.ok(recoveryActionButton(dom, 'verified_applied'), '必须有确认已生效');
+    assert.ok(recoveryActionButton(dom, 'not_applied'), '必须有确认未生效');
+    assert.ok(recoveryActionButton(dom, 'abandon'), '必须有放弃旧任务');
+    assert.ok(recoveryActionButton(dom, 'cancel'), '必须有暂不处理');
+    assert.equal(confirmCalls.length, 0, '应用内核查不得调用 window.confirm');
+
+    recoveryActionButton(dom, 'verified_applied').click();
+    const decision = await turn;
+    const reconcile = unit.requests.find(request => request.op === 'reconcile_step');
+    assert.ok(reconcile, '必须提交 reconcile_step');
+    assert.equal(reconcile.data.resolution, 'verified_applied');
+    assert.equal(reconcile.data.mutated, true);
+    assert.equal(unit.requests.filter(request => request.op === 'begin').length, 1, '同一轮只能开一份运行日记');
+    assert.equal(decision.outcome, 'incomplete');
+    assert.equal(decision.reason, 'CHECK_STALE');
+    const snapshot = unit.host.ledgerSnapshot(unit.session);
+    assert.equal(snapshot.changeRev, 2);
+    assert.equal(snapshot.reason, 'CHECK_STALE');
+    assert.equal(recoveryBackdrop(dom), null, '核查完成后弹窗必须卸载');
+  } finally {
+    if (originalConfirm === undefined) delete globalThis.confirm;
+    else globalThis.confirm = originalConfirm;
+  }
+});
+
+test('应用内恢复核查：Esc、取消与遮罩只关闭弹窗，保持 RESULT_UNKNOWN 阻塞且零执行', async () => {
+  const dir = fs.mkdtempSync(path.join(scratch, 'recovery-cancel-'));
+  const dbPath = path.join(dir, 'pending.json');
+  await createPendingRecovery(dbPath);
+  const attempts = [
+    ['esc', dom => dom.dispatch('keydown', { key: 'Escape' })],
+    ['cancel', dom => recoveryActionButton(dom, 'cancel').click()],
+    ['backdrop', dom => recoveryBackdrop(dom).click()]
+  ];
+  for (const [label, close] of attempts) {
+    const dom = createRecoveryDom();
+    const unit = modalUnit(dbPath, `owner-${label}`, dom, {
+      roundDriver: () => ({
+        maxRounds: 1,
+        authorize: () => true,
+        perform: async () => assert.fail('阻塞期间不得执行工具'),
+        model: async () => assert.fail('阻塞期间不得调用模型')
+      })
+    });
+    const ctx = frozenFunctions(unit, { __olWave3LegacyRun: () => assert.fail('legacy selected') });
+    await unit.host.prepare(unit.session, '继续', {}, unit.config);
+    const turn = ctx.lnr({ session: unit.session, root: unit.session.project, config: unit.config, mode: 'agent', messages: [] });
+    await waitForDialog(dom);
+    close(dom);
+    await assert.rejects(turn, /RESULT_UNKNOWN/, label);
+    assert.equal(unit.requests.some(request => request.op === 'reconcile_step'), false, label);
+    assert.equal(unit.requests.some(request => request.op === 'abandon'), false, label);
+    assert.equal(unit.host.recover(unit.session).pending, true, label);
+    assert.equal(recoveryBackdrop(dom), null, label);
+  }
+});
+
+test('应用内恢复核查：确认未生效不递增修订，核查收敛后本轮继续', async () => {
+  const dir = fs.mkdtempSync(path.join(scratch, 'recovery-not-applied-'));
+  const dbPath = path.join(dir, 'pending.json');
+  await createPendingRecovery(dbPath);
+  const dom = createRecoveryDom();
+  const unit = modalUnit(dbPath, 'owner-2', dom, {
+    roundDriver: () => ({
+      maxRounds: 2,
+      authorize: () => true,
+      perform: async () => assert.fail('not_applied 后不应执行工具'),
+      model: async () => [{ kind: 'token', delta: '完成' }, { kind: 'finishReason', reason: 'stop' }, { kind: 'done' }]
+    })
+  });
+  const ctx = frozenFunctions(unit, { __olWave3LegacyRun: () => assert.fail('legacy selected') });
+  await unit.host.prepare(unit.session, '继续', {}, unit.config);
+  const turn = ctx.lnr({ session: unit.session, root: unit.session.project, config: unit.config, mode: 'agent', messages: [] });
+  await waitForDialog(dom);
+  recoveryActionButton(dom, 'not_applied').click();
+  const decision = await turn;
+  const reconcile = unit.requests.find(request => request.op === 'reconcile_step');
+  assert.ok(reconcile);
+  assert.equal(reconcile.data.resolution, 'not_applied');
+  assert.equal(reconcile.data.mutated, false);
+  assert.equal(decision.outcome, 'success');
+  const snapshot = unit.host.ledgerSnapshot(unit.session);
+  assert.equal(snapshot.changeRev, 1);
+  assert.equal(snapshot.verdict, 'verified');
+});
+
+test('应用内恢复核查：放弃旧任务需二次确认，确认后结束旧运行且不重放', async () => {
+  const dir = fs.mkdtempSync(path.join(scratch, 'recovery-abandon-'));
+  const dbPath = path.join(dir, 'pending.json');
+  await createPendingRecovery(dbPath);
+  const dom = createRecoveryDom();
+  const unit = modalUnit(dbPath, 'owner-2', dom, {
+    roundDriver: () => ({
+      maxRounds: 1,
+      authorize: () => true,
+      perform: async () => assert.fail('放弃时不得执行工具'),
+      model: async () => assert.fail('放弃时不得调用模型')
+    })
+  });
+  const ctx = frozenFunctions(unit, { __olWave3LegacyRun: () => assert.fail('legacy selected') });
+  await unit.host.prepare(unit.session, '继续', {}, unit.config);
+  const turn = ctx.lnr({ session: unit.session, root: unit.session.project, config: unit.config, mode: 'agent', messages: [] });
+  await waitForDialog(dom);
+  recoveryActionButton(dom, 'abandon').click();
+  assert.equal(unit.requests.some(request => request.op === 'abandon'), false, '第一次点击不得放弃');
+  assert.ok(recoveryActionButton(dom, 'abandon-confirm'), '放弃必须二次确认');
+  recoveryActionButton(dom, 'abandon-confirm').click();
+  await assert.rejects(turn, /RESULT_UNKNOWN/);
+  const abandon = unit.requests.find(request => request.op === 'abandon');
+  assert.ok(abandon, '确认后必须提交 abandon');
+  assert.equal(abandon.confirmed, true);
+
+  const nextDom = createRecoveryDom();
+  const next = modalUnit(dbPath, 'owner-3', nextDom, {
+    roundDriver: () => ({
+      maxRounds: 1,
+      authorize: () => true,
+      perform: async () => assert.fail('无工具'),
+      model: async () => [{ kind: 'token', delta: '重新开始' }, { kind: 'finishReason', reason: 'stop' }, { kind: 'done' }]
+    })
+  });
+  const nextCtx = frozenFunctions(next, { __olWave3LegacyRun: () => assert.fail('legacy selected') });
+  await next.host.prepare(next.session, '重新开始', {}, next.config);
+  const decision = await nextCtx.lnr({ session: next.session, root: next.session.project, config: next.config, mode: 'agent', messages: [] });
+  assert.equal(decision.outcome, 'success');
+  assert.equal(recoveryBackdrop(nextDom), null);
+});
+
+test('显式 confirmAbandon 优先于应用内弹窗，并保留放弃/拒绝两种语义', async () => {
+  const dir = fs.mkdtempSync(path.join(scratch, 'recovery-explicit-'));
+  const dbPath = path.join(dir, 'pending.json');
+  await createPendingRecovery(dbPath);
+  const rejectedDom = createRecoveryDom();
+  const calls = [];
+  const rejected = modalUnit(dbPath, 'owner-2', rejectedDom, {
+    confirmAbandon: async (session, recovered) => { calls.push(recovered.reason); return false; },
+    roundDriver: () => ({
+      maxRounds: 1, authorize: () => true,
+      perform: async () => assert.fail('无工具'), model: async () => assert.fail('不得调用模型')
+    })
+  });
+  const rejectedCtx = frozenFunctions(rejected, { __olWave3LegacyRun: () => assert.fail('legacy selected') });
+  await rejected.host.prepare(rejected.session, '继续', {}, rejected.config);
+  await assert.rejects(rejectedCtx.lnr({ session: rejected.session, root: rejected.session.project, config: rejected.config, mode: 'agent', messages: [] }), /RESULT_UNKNOWN/);
+  assert.deepEqual(calls, ['RESULT_UNKNOWN']);
+  assert.equal(rejectedDom.body.children.length, 0, '显式确认函数存在时不得挂载弹窗');
+
+  const abandonedDom = createRecoveryDom();
+  const abandoned = modalUnit(dbPath, 'owner-3', abandonedDom, {
+    confirmAbandon: async () => true,
+    roundDriver: () => ({
+      maxRounds: 1, authorize: () => true,
+      perform: async () => assert.fail('无工具'), model: async () => assert.fail('不得调用模型')
+    })
+  });
+  const abandonedCtx = frozenFunctions(abandoned, { __olWave3LegacyRun: () => assert.fail('legacy selected') });
+  await abandoned.host.prepare(abandoned.session, '继续', {}, abandoned.config);
+  await assert.rejects(abandonedCtx.lnr({ session: abandoned.session, root: abandoned.session.project, config: abandoned.config, mode: 'agent', messages: [] }), /RESULT_UNKNOWN/);
+  assert.ok(abandoned.requests.some(request => request.op === 'abandon'));
+  assert.equal(abandonedDom.body.children.length, 0);
+});
+
+test('独立路径插话：工具前同步与轮次取走按同一条目只累计一次 goalRev', async () => {
+  const session = { id: 'steer-dedup', project: '/tmp/steer-dedup', memory: [] };
+  let queued = false, round = 0, performed = 0;
+  const unit = fixture({
+    request: async (_, body) => ({ ok: true, context: '', root: body.root, diagnostics: [] }),
+    roundDriver: () => ({
+      maxRounds: 6,
+      authorize: () => true,
+      perform: async () => {
+        performed += 1;
+        if (!queued) {
+          queued = true;
+          session._steerQueue = [{ text: '再运行 `npm test`', semanticText: '再运行 `npm test`' }];
+        }
+        return { ok: true, mutated: true };
+      },
+      model: async () => {
+        round += 1;
+        if (round === 1) return [
+          { kind: 'toolCall', index: 0, id: 'a', name: 'edit', arguments: JSON.stringify({ path: 'a.js' }) },
+          { kind: 'toolCall', index: 1, id: 'b', name: 'edit', arguments: JSON.stringify({ path: 'b.js' }) },
+          { kind: 'finishReason', reason: 'tool_calls' }, { kind: 'done' }
+        ];
+        return [{ kind: 'token', delta: '完成' }, { kind: 'finishReason', reason: 'stop' }, { kind: 'done' }];
+      }
+    })
+  });
+  const ctx = frozenFunctions(unit, { __olWave3LegacyRun: () => assert.fail('legacy selected') });
+  await unit.host.prepare(session, '修改两个文件', {}, unit.config);
+  await ctx.lnr({ session, root: session.project, config: unit.config, mode: 'agent', messages: [] });
+  assert.equal(performed, 2);
+  assert.equal(unit.host.ledgerSnapshot(session).goalRev, 1, '同一插话不得重复递增 goalRev');
 });

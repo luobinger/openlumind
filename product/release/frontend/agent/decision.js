@@ -76,8 +76,11 @@ export function createLedger(prompt, root, options = {}) {
     for (const item of list) {
       if (!item) continue;
       if (typeof item === 'object') {
-        if (seenSteers.has(item)) continue;
-        seenSteers.add(item);
+        // 独立驱动的取队列步骤会把同一条目包成新对象（带 source）。工具执行前的
+        // syncQueuedSteers 已按原条目记过一次 goalRev 时，轮次再取走不能重复计数。
+        const anchor = item.source && typeof item.source === 'object' ? item.source : item;
+        if (seenSteers.has(anchor)) continue;
+        seenSteers.add(anchor);
       }
       fresh.push(item);
     }
