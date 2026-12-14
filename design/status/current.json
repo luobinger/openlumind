@@ -18,7 +18,7 @@
   "source_vs_installed": "源码与已装包一致：已装包 7a31f4ec…（8006ca4，含 Track 2 四断点、插件页用户配置只读 IPC 与 OL 品牌图标），无已知源码领先差集。",
   "track2_rust_four_breakpoints": {
     "verified_at": "2026-12-12",
-    "status": "ported from 6a52634 onto origin/main, semantically merged, all gates passed, merged --no-ff into main (f58dce1); app reinstall deferred to next unified step",
+    "status": "ported from 6a52634 onto origin/main, semantically merged, all gates passed, merged --no-ff into main (f58dce1); included in the 7a31f4ec install from 8006ca4",
     "source_commit": "6a52634f963860a36ca7ce6d728a8e82200d264d",
     "topic_branch": "kettu/track-2-rust-main",
     "topic_commit": "0efb0aa",
@@ -88,7 +88,7 @@
   },
   "p0_openai_responses_fix": {
     "verified_at": "2026-12-11",
-    "status": "fixed; fast-forward merged into dev; rebuilt and installed; live token smoke passed; delivery to main per user decision",
+    "status": "fixed; fast-forward merged and pushed to origin/dev; rebuilt and installed; live token smoke passed; origin/main release snapshot 91900ee aligned to the dev tree",
     "installed_sha256": "3957bec0280d69e6ba94ffb4292fffe1363e3f901abf7a9f4c91a1bfc20f18b3",
     "rollback_backup": "OpenLumind.app.bak-20261211-221247",
     "previous_installed_sha256": "2b4e59e4740e46d8386bcc279ca8a2cd6ae68969fa3279086dbbbb2d2a829f0f",
@@ -122,7 +122,7 @@
   },
   "track3_agent_p0": {
     "verified_at": "2026-12-12",
-    "status": "merged into main (4608500) and installed with c19db1d4… (94fa313 / T09)",
+    "status": "merged into main (4608500); included in c19db1d4… (94fa313 / T09) and later 7a31f4ec… (8006ca4)",
     "merged_commit": "4608500cbe0a1058212abec716fb1ba824cb1af9",
     "installed_sha256": "c19db1d41052c6e69f34ef40fba0568a69fe95d025a50096c83b21bd97a7be7b",
     "branch": "kettu/track-3-agent-p0-a01a03a04-a05a06",
@@ -158,7 +158,7 @@
     "offline_recheck": "exit 0 ALL GREEN; 115 files; 703/703 Python + 19/19 Node = 722/722; floor 115/722; SSOT consistency and 0 broken links passed"
   },
   "latest_verified_measurements": {
-    "note": "插件页/品牌图标修复提交 8006ca4（源自 fbdc58e）已完成全量 Rust --lib、npm test、IPC parity、prepare_dist apply/check 与 run_offline.sh 实跑；automation-framework 与 server_prompts 未在本轮复跑。",
+    "note": "插件页/品牌图标修复提交 8006ca4（源自 fbdc58e）已完成全量 Rust --lib、npm test、IPC parity、prepare_dist apply/check 与 run_offline.sh 实跑；2026-12-14 main→dev 合并树（product/ = main 80504eb）复跑了 npm、Rust、automation、网关与离线门禁，server_prompts 未复跑。",
     "offline_gate": {
       "commit": "8006ca42283f2b3f9b872fb2560296fee0515ccb",
       "files": 117,
@@ -184,7 +184,11 @@
       "ignored": 20
     },
     "automation_test_lib": {
-      "status": "not_rerun_on_94fa313",
+      "status": "rerun_on_merge_20261214",
+      "commit": "merge tree product/ = 8006ca4 = main 80504eb",
+      "passed": 94,
+      "failed": 0,
+      "ignored": 13,
       "latest_historical_wave3": {
         "commit": "d556087 (Wave 3)",
         "passed": 94,
@@ -210,6 +214,37 @@
       "commit": "cf6b5f8830b6bd9084e43f4fc3b3ceeef2267c68",
       "passed": 5,
       "total": 5
+    },
+    "merge_20261214": {
+      "verified_at": "2026-12-14",
+      "verified_merge_pushed_to_origin_dev": "8af97f62e65166242e6935998accb1b07dbedaac",
+      "merge": "local dev f358702 (first parent) + main 80504eb (second parent); product/ tree equals main",
+      "prepare_dist": "apply exit 0 (16.3s); --check exit 0 (13.3s)",
+      "npm_test": {
+        "passed": 4056,
+        "failed": 0,
+        "skipped": 2,
+        "total": 4058
+      },
+      "cargo_test_lib": {
+        "passed": 883,
+        "failed": 0,
+        "ignored": 20
+      },
+      "automation_test_lib": {
+        "passed": 94,
+        "failed": 0,
+        "ignored": 13
+      },
+      "gateway_tests": "test_brain 143/143; test_lc1 10/10; test_openai_responses 23/23; test_stream_resume 25/25",
+      "offline_gate": {
+        "files": 117,
+        "python_passed": 746,
+        "node_passed": 19,
+        "assertions_passed": 765,
+        "assertions_total": 765,
+        "status": "ALL GREEN"
+      }
     }
   },
   "remaining_optional_01432": [
@@ -266,8 +301,6 @@
     }
   ],
   "not_verified_in_final_tree": [
-    "~/Applications/OpenLumind.app reinstall with Track 2 (c19db1d4… does not include f58dce1 yet; deferred to next unified reinstall)",
-    "automation-framework unit tests on f58dce1 tree (latest verified: 94 pass / 0 fail / 13 ignored in Wave 3)",
     "server prompts unit tests on f58dce1 tree (latest recorded: 108 pass / 0 fail on historical branch 934b4ed)",
     "real WKWebView embedded webpage click E2E",
     "live public model / proxy end-to-end chat"
@@ -307,7 +340,8 @@
   },
   "wave3_integration": {
     "verified_at": "2026-12-11",
-    "status": "Final; three tracks cherry-picked in order; shared wiring integrated; six gates rerun and passed; local commit only",
+    "status": "Final; three tracks cherry-picked in order; shared wiring integrated; six gates passed; fast-forward merged into dev d556087 and covered-installed as 2b4e59e4…; superseded by the P0 install 3957bec0… and later 7a31f4ec…; dev/main aligned",
+    "final_session_log": "design/archive/sessions/session_log_2026-12-11_路线B2_Wave3三轨合入_Final.md",
     "gates_passed": 6,
     "gates_failed": 0,
     "base_commit": "1088a64eba31948da408f520448fe91869869491",
@@ -366,7 +400,8 @@
   },
   "wave2_integration": {
     "verified_at": "2026-12-11",
-    "status": "Final; predecessor six integration gates and takeover documentation reverification passed; local commit only",
+    "status": "Final; predecessor six integration gates and takeover documentation reverification passed; merged into dev 1088a64; final log archived",
+    "final_session_log": "design/archive/sessions/session_log_2026-12-11_路线B2_Wave2双轨合入_Final.md",
     "gates_passed": 6,
     "gates_failed": 0,
     "merge_order": [

@@ -53,3 +53,7 @@
 - 未全局替换历史 `.mrdayone`：项目级 state、legacy skill meta、旧版迁移备份路径均保留。
 - 未删除 Track 2 合入的 `term_history_page` / `conversation_checklist_*` / `TaskDiagnostics` / `new_persistent`。
 - 活跃日志清理：新增本日志后把最旧的 `session_log_2026-12-12_01432_全量对齐与T09重装.md` `git mv` 至 `design/archive/sessions/`，保持 `design/status/` 只有最近 2 份主里程碑日志。
+
+## 2026-12-14 交付补记
+
+包含本次修复的验收合并 `8af97f6` 已推送到 `origin/dev`，其 `product/` 树与发布基线 `80504eb` 一致。后续开发交付和单笔发布快照按 [07 分支流程](../development/07_分支提交与交付流程.md) 执行。共享钩子已安装，临时 bare 仓回归通过。
