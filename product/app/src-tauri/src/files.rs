@@ -171,6 +171,23 @@ static READ_ONLY_ROOTS: Lazy<Mutex<Vec<PathBuf>>> = Lazy::new(|| Mutex::new(Vec:
 /// one another.
 static FILE_MUTATION_LOCK: Lazy<Mutex<()>> = Lazy::new(|| Mutex::new(()));
 
+/// 共享根表（`ALLOWED_ROOTS`）的测试串行锁——刻意住在模块层（`#[cfg(test)] pub(crate)`），
+/// 不是 files 自己的测试模块里：net 的符号链接用例也要 `register_workspace_root` 再断言
+/// 写闸（`require_inside_workspace`），但它在测试模块里排不进来。锁在 files 里、跨模块
+/// 够得着时，共享根表的所有用例才真的排在同一把锁上；否则两边并发时清空会抹掉别人刚注册
+/// 的根，表现为偶发误放行/误拒。crate 级、与 `test_env` 的环境锁同层。
+#[cfg(test)]
+pub(crate) static ROOTS_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// 拿根表锁：注册根、清空根表、再拿根断言的用例都要先拿它排队。毒锁同样放行——
+/// 一条用例的 panic 不该把后面所有排队用例一起毒死。
+#[cfg(test)]
+pub(crate) fn roots_serial() -> std::sync::MutexGuard<'static, ()> {
+    ROOTS_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 /// Stage complete, durable contents beside `path`. Callers publish the staged
 /// inode with either replace or no-clobber semantics, then remove its temp name.
 fn stage_text_file(
@@ -3924,9 +3941,11 @@ mod tests {
     // ALLOWED_ROOTS 是进程级共享表：有的用例要清空它验空根 fail-closed，有的用例刚注册完
     // 自己的临时根就要读 gitignore。两边并发时，清空会把别人刚注册的根抹掉，表现为偶发
     // 「项目自己 gitignore 的目录没有被标记」。共享根表的用例必须排同一把锁。
-    static ROOTS_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    // 锁本身已上提到模块层 `super::roots_serial()`（`#[cfg(test)] pub(crate)`）：net 用例
+    // 跨模块也要排这把锁，锁住在 mod tests 里 net 就够不着。这里只做委托，省得两把同名锁
+    // 各排各的——本文件 8 处持锁用例全靠它与模块层同一把锁。
     fn roots_serial() -> std::sync::MutexGuard<'static, ()> {
-        ROOTS_TEST_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+        super::roots_serial()
     }
 
     /// 工具输出溢出时会把完整结果落到**系统临时目录**，再让模型用 read_file 取回。

@@ -1320,6 +1320,12 @@ mod img_tests {
     fn a_symlink_inside_the_workspace_cannot_redirect_a_download_outside_it() {
         use std::os::unix::fs::symlink;
 
+        // 本用例注册工作区根并断言写闸（`require_inside_workspace`），期间并行用例若清空
+        // 根表或把进程级 HOME 换成假目录，真实 HOME 根会被误判为非 HOME、逃逸目标被误放行。
+        // 与 files 里敏感目录用例同序双锁：先根表锁、后环境锁（顺序倒了是死锁）。
+        let _roots = crate::files::roots_serial();
+        let _serial = crate::test_env::EnvGuard::serial();
+
         // **不能用临时目录做逃逸目标。** 临时目录是刻意放行的暂存空间
         // （files.rs 的 has_safe_prefix 会提前返回 Ok），拿它当"外面"测不出任何东西。
         // 真实场景逃向的是 ~/Library/LaunchAgents 这类地方，所以这里两边都放在仓库的
@@ -1336,7 +1342,6 @@ mod img_tests {
         symlink(&outside, root.join("assets")).unwrap();
 
         crate::files::register_workspace_root(root.to_string_lossy().into_owned()).unwrap();
-
         // 穿过符号链接 → 必须被拒。
         let escaped = super::resolve_download_target(
             &root.to_string_lossy(),
