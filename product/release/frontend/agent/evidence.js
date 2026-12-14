@@ -100,6 +100,7 @@ function subject(command) {
   if (/^(?:(?:npm|yarn|pnpm)\s+(?:run\s+)?build|cargo build|tsc|go build)(?:\s|$)/.test(text)) return 'build';
   return null;
 }
+export const checkKind = command => subject(command) || 'command';
 
 const STEER_PREFIX = '[MICHAEL_USER_STEERING]';
 const LEGACY_STEER_PREFIX = '【用户在你工作时发来一条新消息】';

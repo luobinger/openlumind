@@ -41,19 +41,60 @@ export function runtimeFor({session, root, prompt, origin}, {journal, live, stop
   const retries = new Map();
   const active = new Set();
   const accepted = new Map();
-  let opening, handle, blocked, finalResult, lastRun, total = 0, cancelled = false;
+  let opening, handle, blocked, finalResult, lastRun, lastRecovery = null, pendingRecovery = null, lastTrackedStepId = null, lastSyncedJson = null, pendingSync = Promise.resolve(), total = 0, cancelled = false;
   const alive = () => !cancelled && live();
   function revoke(reason) {
     blocked = reason;
     notify(reason==='RESULT_UNKNOWN'?'上次操作结果未确认，已暂停写入，请先检查实际变化。':'无法保存运行记录，已暂停写入。');
   }
+  function shouldHydrateRecovery(recovered) {
+    if (!recovered?.ledger) return false;
+    if (recovered.pending) return true;
+    if (recovered.outcome === 'success') return false;
+    if (recovered.outcome === 'incomplete' || recovered.outcome === 'failed') return true;
+    if (recovered.reason && recovered.reason !== 'COMPLETED') return true;
+    const revNow = Number.isSafeInteger(recovered.changeRev) ? recovered.changeRev : 0;
+    const evList = Array.isArray(recovered.ledger.evidence) ? recovered.ledger.evidence : [];
+    if (revNow > 0 && (!evList.length || evList.some(ev => (ev?.changeRev ?? 0) < revNow))) return true;
+    const v = recovered.ledger.verdict;
+    if (recovered.state === 'terminal' && (v === 'verified' || v === 'not_required') && !recovered.ledger.reason) return false;
+    return true;
+  }
+  async function syncLedgerNow(opts = {}) {
+    if (!journal || !handle || cancelled || blocked === 'RESULT_UNKNOWN') return null;
+    const snap = ledger.snapshot(opts);
+    const json = JSON.stringify(snap);
+    if (!opts.force && json === lastSyncedJson) return null;
+    try {
+      const res = await journal.syncLedger(handle, snap);
+      lastSyncedJson = json;
+      return res;
+    } catch (error) {
+      if (alive() && !blocked) revoke('STORE_UNAVAILABLE');
+      throw error;
+    }
+  }
+  function queueSyncLedger(opts) {
+    if (!journal || !handle || cancelled || blocked === 'RESULT_UNKNOWN') return;
+    pendingSync = pendingSync.then(() => syncLedgerNow(opts)).catch(() => {});
+  }
   async function open() {
+    if (!journal) return null;
     const recovered=await journal.recover(scope);
+    lastRecovery = recovered;
+    if (shouldHydrateRecovery(recovered)) {
+      ledger.hydrate(recovered.ledger, { changeRev: recovered.changeRev });
+      if (lastRun) { lastRun._goalRev = ledger.goalRev(); verdict(lastRun); }
+    } else if (recovered?.pending && Number.isSafeInteger(recovered.changeRev)) {
+      ledger.hydrate(null, { changeRev: recovered.changeRev });
+    }
     if (recovered.pending) {
+      pendingRecovery = recovered;
       revoke('RESULT_UNKNOWN');
       if (recovered.canAbandon && origin==='interactive' && alive() && lastRun?.mode==='agent' &&
           await confirmAbandon?.(session, recovered) && alive()) {
         await journal.abandon(scope,recovered,{confirmed:true});
+        pendingRecovery = null;
         notify('已结束上次运行，未重复执行。请重新发起需要继续的任务。');
       }
       throw new Error(blocked);
@@ -61,7 +102,31 @@ export function runtimeFor({session, root, prompt, origin}, {journal, live, stop
     if (!alive()) throw new Error('CANCELLED');
     handle=await journal.begin(scope);
     if (!alive()) { await journal.cancel(handle); throw new Error('CANCELLED'); }
+    await syncLedgerNow({ force: true });
     return handle;
+  }
+  async function reconcileStep(arg1, arg2) {
+    if (!journal) throw new Error('STORE_UNAVAILABLE');
+    const opts = typeof arg1 === 'string' ? { resolution: arg1, ...(arg2 || {}) } : (arg1 || {});
+    const resolution = opts.resolution;
+    const resolvedStepId = opts.stepId ?? pendingRecovery?.stepId ?? pendingRecovery?.pendingStepId ?? pendingRecovery?.pendingSteps?.[0]?.stepId ?? lastTrackedStepId;
+    const mutated = typeof opts.mutated === 'boolean' ? opts.mutated : resolution === 'verified_applied';
+    const target = handle || pendingRecovery;
+    if (!target) throw new Error('STALE_GENERATION');
+    const res = await journal.reconcileStep(target, { stepId: resolvedStepId, resolution, mutated, reason: opts.reason });
+    if (Number.isSafeInteger(res?.changeRev)) ledger.setRev(res.changeRev);
+    else if (mutated) ledger.changed();
+    if (res?.ledger) ledger.hydrate(res.ledger, { changeRev: res.changeRev });
+    if (resolution === 'needs_user' || res?.pending === true) {
+      blocked = 'RESULT_UNKNOWN';
+      return res;
+    }
+    blocked = null;
+    pendingRecovery = null;
+    opening = null;
+    verdict(lastRun);
+    if (handle && !cancelled) await syncLedgerNow({ force: true });
+    return res;
   }
   function bind(run) {
     lastRun=run;
@@ -73,7 +138,10 @@ export function runtimeFor({session, root, prompt, origin}, {journal, live, stop
     if (!alive()) return {changed:false,goalRev:ledger.goalRev()};
     const update=ledger.steer(items);
     if (lastRun) lastRun._goalRev=update.goalRev;
-    if (update.changed) verdict(lastRun);
+    if (update.changed) {
+      verdict(lastRun);
+      queueSyncLedger();
+    }
     return update;
   }
   function cancel() {
@@ -131,12 +199,16 @@ export function runtimeFor({session, root, prompt, origin}, {journal, live, stop
     return alive() && !denied(run) && !blocked && !pending(run);
   }
   async function beforeStop(run) {
+    await pendingSync;
     let map;
     const rev=verdict(run).changeRev;
     if (canCheckStop(run)) {
       try { map=await stop(); } catch { map={ok:false}; }
     }
     const v=verdict(run);
+    if (handle && !cancelled && blocked!=='RESULT_UNKNOWN') {
+      try { await syncLedgerNow(); } catch { /* 故障已在 syncLedgerNow 内记为 STORE_UNAVAILABLE */ }
+    }
     if (map && rev!==v.changeRev) map={ok:false};
     const missing=Array.isArray(map?.missing)?map.missing.slice(0,10):[];
     const key=JSON.stringify([v.goalRev,v.changeRev,v.reason,missing]);
@@ -161,6 +233,7 @@ export function runtimeFor({session, root, prompt, origin}, {journal, live, stop
     // 内容。它们的回执不带 mutated，沿用“没说没改就是改了”的推定会让刚通过的检查作废。
     const content=write && !keepsEvidence(call);
     const stepId=String(ticket.order);
+    lastTrackedStepId=stepId;
     const tracked=journal && (write||command||call.type==='workflow');
     active.add(ticket);
     let sent=false, attempted=false, mutated=false, result, ok=false, check;
@@ -212,14 +285,19 @@ export function runtimeFor({session, root, prompt, origin}, {journal, live, stop
         const v=verdict(run);
         // 执行器断联比缺少测试更紧急，否则重开后会把结果未知的写入当成可重试。
         if (sent) await journal.receipt(handle,{stepId,attempted,mutated,ok,...v,reason:blocked||check?.reason||v.reason});
+        if (sent && handle && !cancelled && blocked!=='RESULT_UNKNOWN' && (mutated||check)) {
+          await syncLedgerNow();
+        }
       } catch (error) { revoke('STORE_UNAVAILABLE'); throw error; }
       finally { active.delete(ticket); }
     }
   }
   async function finish(error) {
+    await pendingSync;
     if (!handle || cancelled || blocked==='RESULT_UNKNOWN') return;
     const reason=blocked || finalResult?.reason || (lastRun?._incompleteReason?'INCOMPLETE':null);
     const outcome=error?'failed':!alive()?'cancelled':reason?'incomplete':finalResult?.outcome||'incomplete';
+    await syncLedgerNow({ workState: outcome==='success' ? 'completed' : 'in_progress', settled: true, force: true });
     await journal.finish(handle,{outcome,reason});
     handle=null;
   }
@@ -232,6 +310,7 @@ export function runtimeFor({session, root, prompt, origin}, {journal, live, stop
       throw new Error('INVALID_DRIVER');
     }
     started = true;
+    if (journal) await (opening ||= open());
     const history = [...messages], seen = new Set(), signal = controller.signal;
     // 插话只在独立轮次里由这里取走。取不到时用户点“插入”的消息会停在队列里，
     // 界面已把它从排队条移除，于是既没发出也没提示（实测第二次模型调用为 0）。
@@ -337,5 +416,11 @@ export function runtimeFor({session, root, prompt, origin}, {journal, live, stop
     }
     return finalResult={action:'finish',outcome:'incomplete',reason:'ROUND_LIMIT'};
   }
-  return {drive,execute,preview,acceptance,beforeStop,canCheckStop,bind,steer,cancel,finish,signal:controller.signal};
+  return {
+    open: () => (opening ||= open()),
+    drive, execute, preview, acceptance, beforeStop, canCheckStop, bind, steer, cancel, finish, reconcileStep, verdict,
+    snapshot: () => ledger.snapshot(),
+    recovered: () => lastRecovery,
+    signal: controller.signal
+  };
 }

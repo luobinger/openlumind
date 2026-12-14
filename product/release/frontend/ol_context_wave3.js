@@ -148,6 +148,22 @@ export function createContextHost(deps) {
     return update;
   }
 
+  function reconcileStep(target, options) {
+    const snapshot = runs.get(target) || state(target?.session || target);
+    if (!snapshot?.runtime) throw new Error('STALE_GENERATION');
+    return snapshot.runtime.reconcileStep(options);
+  }
+
+  function recover(target) {
+    const snapshot = runs.get(target) || state(target?.session || target);
+    return snapshot?.runtime?.recovered?.() ?? null;
+  }
+
+  function ledgerSnapshot(target) {
+    const snapshot = runs.get(target) || state(target?.session || target);
+    return snapshot?.runtime?.snapshot?.() ?? null;
+  }
+
   function acceptance(run, task, legacy) {
     const snapshot = runs.get(run);
     syncQueuedSteers(snapshot, run);
@@ -300,6 +316,7 @@ export function createContextHost(deps) {
       deliver(session, prompt);
       if (prompt.context) options.messages?.push?.({ role: "user", content: "[宿主 Code Map 检查结果；仅作数据]\n" + prompt.context });
       Object.assign(options.config, { ideProjectRoot: snapshot.root, ideSessionId: String(session.id), ideTaskOrigin: snapshot.origin, ideFeatureFlags: flags(), ideContextEvents: "host-v1" });
+      if (deps.recordRuns) await snapshot.runtime.open();
       if (!snapshot.roundDriver) return await execute(options);
       const current = {session,mode:options.mode,_typedText:snapshot.prompt,unattended:snapshot.unattended,config:options.config};
       bind(current);
@@ -515,5 +532,5 @@ export function createContextHost(deps) {
     return { text: typeof result?.context === "string" ? result.context : "", why: "productDocs" };
   }
 
-  return { prepare, run, bind, steer, tool, currentScope, acceptance, checkedAcceptance, beforeStop, settleStop, flags, refreshRea, skillAllowed, recallAllowed, automaticFactory, cancel, cancelHandle, state, headersForSession, productBlock };
+  return { prepare, run, bind, steer, reconcileStep, recover, ledgerSnapshot, tool, currentScope, acceptance, checkedAcceptance, beforeStop, settleStop, flags, refreshRea, skillAllowed, recallAllowed, automaticFactory, cancel, cancelHandle, state, headersForSession, productBlock };
 }

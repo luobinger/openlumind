@@ -1,4 +1,4 @@
-import { goalUpdate, requiredChecks } from './evidence.js';
+import { goalUpdate, requiredChecks, checkKind } from './evidence.js';
 
 /** 续参可省略或复述编号。事件回调中的异常可能被吞掉，冲突须保留到整批检查。 */
 export function mergeToolIdentity(entry, part) {
@@ -37,14 +37,31 @@ const messages = {
   RETRY_LIMIT:'已达到本次自动补救上限。', STORE_UNAVAILABLE:'运行记录不可用，已暂停写操作。'
 };
 
+const toNonNegInt = v => (Number.isSafeInteger(v) && v >= 0 ? v : 0);
+
+function parseSubjectKey(key, fallbackDir) {
+  try {
+    const parsed = JSON.parse(key);
+    if (Array.isArray(parsed) && parsed.length >= 2) {
+      return { dir: String(parsed[0] || ''), command: String(parsed[1] || '') };
+    }
+  } catch { /* 兼容非 JSON 键 */ }
+  return { dir: String(fallbackDir || ''), command: String(key || '') };
+}
+
 /** 在执行之外维护修订，只接受宿主观察到的变化与回执。启动号用于丢弃晚到的旧检查。 */
-export function createLedger(prompt, root) {
+export function createLedger(prompt, root, options = {}) {
+  const taskId = String(options?.taskId || 'root');
+  let baselineRev = toNonNegInt(options?.baselineRev);
   let goalRev = 0, minVerifyGoalRev = 0;
   const required = new Map();
   for (const key of requiredChecks(prompt, root)) required.set(key, goalRev);
   const results = new Map(), reports = new Set(), seenSteers = new WeakSet();
   let rev = 0, serial = 0, pageIssue = null;
   function changed() { rev++; }
+  function setRev(nextRev) {
+    if (Number.isSafeInteger(nextRev) && nextRev > rev) rev = nextRev;
+  }
   function harvest(run) {
     for (const report of run?._olDelegationReports || []) {
       if (!report?.reportId || reports.has(report.reportId)) continue;
@@ -75,7 +92,10 @@ export function createLedger(prompt, root) {
     for (const key of update.checks) required.set(key, goalRev);
     return { changed: true, goalRev };
   }
-  function start() { return { rev, goalRev, order: ++serial }; }
+  function start() {
+    const order = ++serial;
+    return { rev, goalRev, order, stepId: String(order) };
+  }
   function record(ticket, check, mutated, recheckRequired = false) {
     if (mutated) changed();
     // 回退发生在本次检查结束后，其结果属于旧修订。新修订必须重跑原目录的同一命令。
@@ -84,7 +104,13 @@ export function createLedger(prompt, root) {
     if (!check.key) { pageIssue = check.reason; return; }
     const previous = results.get(check.key);
     if (previous && previous.order > ticket.order) return;
-    results.set(check.key, { ...ticket, reason: check.reason });
+    results.set(check.key, {
+      ...ticket,
+      stepId: ticket.stepId ?? String(ticket.order),
+      kind: check.kind ?? null,
+      reason: check.reason ?? null,
+      capturedMs: ticket.capturedMs ?? Date.now()
+    });
   }
   function verdict() {
     const all = [...results.values()];
@@ -103,8 +129,155 @@ export function createLedger(prompt, root) {
     }
     return { verification: current.length ? 'verified' : 'not_required', reason: null, changeRev: rev, goalRev };
   }
+  /** 导出可 JSON 序列化的账本投影，严格对齐 agent_journal sync_ledger 契约。 */
+  function snapshot(opts = {}) {
+    const v = verdict();
+    const checks = [];
+    const emitted = new Set();
+    for (const [key, reqGoal] of required.entries()) {
+      const { dir, command } = parseSubjectKey(key, root);
+      emitted.add(`${key}\0${reqGoal}`);
+      checks.push({
+        checkId: key,
+        goalRev: reqGoal,
+        kind: checkKind(command),
+        subjectKey: key,
+        required: true,
+        expected: {
+          dir,
+          command,
+          ...(minVerifyGoalRev > 0 ? { minVerifyGoalRev } : {})
+        }
+      });
+    }
+    for (const [key, r] of results.entries()) {
+      const g = toNonNegInt(r.goalRev);
+      if (emitted.has(`${key}\0${g}`)) continue;
+      emitted.add(`${key}\0${g}`);
+      const { dir, command } = parseSubjectKey(key, root);
+      checks.push({
+        checkId: key,
+        goalRev: g,
+        kind: r.kind || checkKind(command),
+        subjectKey: key,
+        required: false,
+        expected: { dir, command }
+      });
+    }
+    const evidence = [];
+    for (const [key, r] of results.entries()) {
+      const evRev = toNonNegInt(r.rev);
+      const evGoal = toNonNegInt(r.goalRev);
+      const evOrder = toNonNegInt(r.order);
+      const stepId = String(r.stepId ?? evOrder);
+      const evVerdict = !r.reason ? 'verified'
+        : (r.reason === 'TEST_FAILED' || r.reason === 'BUILD_FAILED') ? 'failed'
+        : 'unverified';
+      evidence.push({
+        evidenceId: `ev:${stepId}:g${evGoal}:r${evRev}:${key}`,
+        checkId: key,
+        goalRev: evGoal,
+        stepId,
+        changeRev: evRev,
+        snapshotKey: `rev:${evRev}:goal:${evGoal}`,
+        verdict: evVerdict,
+        facts: {
+          subjectKey: key,
+          order: evOrder,
+          rev: evRev,
+          goalRev: evGoal,
+          reason: r.reason ?? null,
+          ...(r.kind ? { kind: r.kind } : {})
+        },
+        capturedMs: toNonNegInt(r.capturedMs)
+      });
+    }
+    const validWorkStates = new Set(['pending', 'in_progress', 'completed']);
+    const workState = validWorkStates.has(opts?.workState)
+      ? opts.workState
+      : (v.verification === 'verified' || (opts?.settled && v.verification === 'not_required'))
+        ? 'completed'
+        : (rev > baselineRev || results.size > 0 || goalRev > 0 || required.size > 0 || pageIssue)
+          ? 'in_progress'
+          : 'pending';
+    return {
+      taskId,
+      goalRev,
+      baselineRev,
+      rev,
+      changeRev: rev,
+      minVerifyGoalRev,
+      pageIssue,
+      workState,
+      verdict: v.verification,
+      reason: v.reason ?? null,
+      checks,
+      evidence
+    };
+  }
+  /** 从持久化快照水合修订、goalRev、必检项与既有验证证据，保持过期判断准确。 */
+  function hydrate(savedSnapshot, { changeRev } = {}) {
+    if (Number.isSafeInteger(changeRev) && changeRev > rev) rev = changeRev;
+    if (!savedSnapshot || typeof savedSnapshot !== 'object') return verdict();
+    rev = Math.max(rev, toNonNegInt(savedSnapshot.rev ?? savedSnapshot.changeRev));
+    goalRev = Math.max(goalRev, toNonNegInt(savedSnapshot.goalRev));
+    if (Number.isSafeInteger(savedSnapshot.baselineRev) && savedSnapshot.baselineRev >= 0) {
+      baselineRev = savedSnapshot.baselineRev;
+    }
+    let nextMinVerify = toNonNegInt(savedSnapshot.minVerifyGoalRev);
+    if (typeof savedSnapshot.pageIssue === 'string' && savedSnapshot.pageIssue) {
+      pageIssue = savedSnapshot.pageIssue;
+    } else if (savedSnapshot.verdict === 'unverified' && savedSnapshot.reason === 'ARTIFACT_MISMATCH') {
+      pageIssue = 'ARTIFACT_MISMATCH';
+    }
+    const checkKeyById = new Map();
+    for (const item of (Array.isArray(savedSnapshot.checks) ? savedSnapshot.checks : [])) {
+      const key = String(item?.subjectKey || item?.checkId || '');
+      if (!key) continue;
+      if (item.checkId) checkKeyById.set(String(item.checkId), key);
+      const expectedMin = toNonNegInt(item?.expected?.minVerifyGoalRev);
+      if (expectedMin > nextMinVerify) nextMinVerify = expectedMin;
+      if (item.required === true || item.required === 1) {
+        required.set(key, Math.max(required.get(key) ?? 0, toNonNegInt(item.goalRev)));
+      }
+    }
+    minVerifyGoalRev = Math.max(minVerifyGoalRev, nextMinVerify);
+    if (savedSnapshot.minVerifyGoalRev == null && goalRev > 0 &&
+        (savedSnapshot.verdict === 'unverified' || savedSnapshot.verdict === 'stale') &&
+        required.size === 0 && !pageIssue && rev === 0) {
+      minVerifyGoalRev = Math.max(minVerifyGoalRev, goalRev);
+    }
+    for (const ev of (Array.isArray(savedSnapshot.evidence) ? savedSnapshot.evidence : [])) {
+      const key = String(ev?.facts?.subjectKey || checkKeyById.get(String(ev?.checkId || '')) || ev?.checkId || '');
+      if (!key) continue;
+      const evRev = toNonNegInt(ev.changeRev ?? ev.facts?.rev);
+      const evGoal = toNonNegInt(ev.goalRev ?? ev.facts?.goalRev);
+      const parsedOrder = Number(ev.facts?.order ?? ev.stepId);
+      const evOrder = Number.isSafeInteger(parsedOrder) && parsedOrder > 0 ? parsedOrder : ++serial;
+      if (evOrder > serial) serial = evOrder;
+      const evReason = (ev.facts && Object.hasOwn(ev.facts, 'reason'))
+        ? ev.facts.reason
+        : (ev.verdict === 'verified' ? null : (ev.verdict === 'failed' ? 'TEST_FAILED' : 'CHECK_UNAVAILABLE'));
+      const previous = results.get(key);
+      if (previous && previous.order > evOrder) continue;
+      results.set(key, {
+        rev: evRev,
+        goalRev: evGoal,
+        order: evOrder,
+        reason: evReason,
+        stepId: String(ev.stepId ?? evOrder),
+        kind: ev.facts?.kind ?? null,
+        capturedMs: toNonNegInt(ev.capturedMs)
+      });
+    }
+    return verdict();
+  }
+  if (options?.initialSnapshot) {
+    hydrate(options.initialSnapshot, { changeRev: options.changeRev });
+  }
   return {
-    changed, harvest, steer, start, record, verdict,
+    changed, setRev, harvest, steer, start, record, verdict, snapshot, hydrate,
+    rev: () => rev,
     goalRev: () => goalRev,
     clearPageIssue: () => { pageIssue = null; }
   };
