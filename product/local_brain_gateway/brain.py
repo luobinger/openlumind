@@ -729,23 +729,25 @@ def curated_palette_line(kb):
 def design_color_direction_block(d):
     line = curated_palette_line(d["palette_kb"])
     if line:
-        return ("--- michael-design runtime-locked colour direction (mandatory, not a suggestion) ---\n"
+        return ("--- michael-design colour direction reference (one source among several, not a mandatory palette) ---\n"
                 "Category: %s (route: %s)\n"
                 "Evidence source: %s — quoted verbatim below, this is the operator's own palette library:\n"
                 "%s\n"
                 "Preferred search term within this category: `%s`. Type character: %s.\n"
-                "Snap any bare hex above to its nearest Tailwind family+step before use, then define semantic tokens "
-                "(background/foreground/primary/accent/muted) from them; feature components consume only tokens. The root canvas, "
-                "cards, CTAs, links, active, focus ring and icon tint all derive from these roles; no hue other than a genuine status "
-                "colour may be introduced. Default to a mostly neutral page — near-monochrome with one crisp CTA colour — unless the "
-                "palette quoted above or the category calls for large colour fields; hold AA contrast. Do not switch to violet/indigo, "
-                "neon-on-black or full-page gradients on your own because something should feel \"premium\"."
+                "Adopt it when it fits, or seed from the user's words, the existing project, a studied reference site, or the "
+                "subject/category itself. Snap bare hex to Tailwind family+step, define semantic tokens "
+                "(background/foreground/primary/accent/muted), and consume tokens only. Generate light and dark token sets "
+                "with design(action=\"theme\", seed=<primary>) and follow prefers-color-scheme. Hold AA; no unrequested "
+                "violet/indigo, neon-on-black or full-page gradients; a cross-category hit lends layout and motion only, "
+                "never its palette."
                 % (d["category"], d["id"], d["source"], line, d["blueprint_query"], d["typography"]))
     return ("--- michael-design colour direction ---\n"
             "Category: %s (route: %s).\n"
-            "No ready-made palette line was found for this category in the operator's library. Do NOT invent one. Default to "
-            "near-monochrome (white/near-black, >=90%% neutral area, one crisp CTA colour), and if colour is genuinely needed run "
-            "knowledge_search(domain=\"michael-design\", query=\"%s palette\") and adopt the closest set, stating which line you took. "
+            "No ready-made palette line was found for this category in the operator's library — this is not a blocker. "
+            "Derive the primary colour from the user's words, the existing project, a real reference site studied this round, "
+            "or the product's subject/category itself, then call design(action=\"theme\", seed=<primary>) to generate the "
+            "light and dark token sets and follow prefers-color-scheme. If you want a library palette instead, run "
+            "knowledge_search(domain=\"michael-design\", query=\"%s palette\") and record which line you took. "
             "Type character: %s." % (d["category"], d["id"], d["blueprint_query"], d["typography"]))
 
 def design_knowledge_block(request, full=False):
@@ -769,6 +771,8 @@ def design_knowledge_block(request, full=False):
              if full else "This is a focused UI change / review packet: apply the main blueprint and one most-relevant candidate to the current component or page only; do not widen the rewrite.")
     header = ("--- michael-design blueprint (production-grade UI knowledge, retrieved on demand) ---\n" + scope + "\n"
               "Michael Design facts must come from a live knowledge_search(domain=\"michael-design\") this round; the hits injected here are usable as evidence directly. "
+              "A primary colour may come from the user's words, the existing project, a real reference site studied this round (design(action=\"study\")), or the product's subject/category itself — the subject is a legitimate source on its own; same-category Michael Design palette hits are a reference, not a gate. "
+              "A new interface ships both light and dark token sets following prefers-color-scheme (design(action=\"theme\", seed=<primary>)); an existing project keeps its current theme tokens. "
               "A prompt summary, model memory and stack habit are none of them a substitute for live retrieval; Michael Design conclusions must never be fabricated.\n\n")
     return header + design_color_direction_block(d) + "\n\n" + ("\n\n———\n\n".join(sections))
 

@@ -6,10 +6,14 @@
 
 ```css
 :root {
-  /* 字体：别默认 Inter（满屏 AI 味）。正文选中性现代体，标题选有性格的展示体，从 Google Fonts 真加载 */
-  --font-sans: 'Manrope', system-ui, -apple-system, sans-serif;   /* 可换 Plus Jakarta Sans / Geist / Instrument Sans */
-  --font-display: 'Space Grotesk', var(--font-sans);              /* 可换 Fraunces / Sora / Clash Display / Bricolage Grotesque */
-  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  /* 字体：别默认 Inter（满屏 AI 味）。从产品题材里挑字体，不是套「中性正文 + 展示标题」的通用配法。
+     不连 fonts.googleapis.com：打包项目用 npm 字体包（@fontsource/* 等）本地装入；
+     单页 HTML 把 woff2 下载到项目本地 fonts/ 并 @font-face + 本地 fallback。
+     在线字体时通时不通，断了会静默退回系统字体，整页看起来就和别的生成页一样。
+     选完在浏览器里确认字体真的加载，别只写 CSS 就算。下面只是占位示例，按题材替换。 */
+  --font-sans: <从题材选定的正文字体>, system-ui, -apple-system, sans-serif;
+  --font-display: <从题材选定的标题字体>, var(--font-sans);
+  --font-mono: <从题材选定的等宽字体>, ui-monospace, monospace;
   --text-xs: .75rem; --text-sm: .875rem; --text-base: 1rem;
   --text-lg: 1.125rem; --text-xl: 1.25rem; --text-2xl: 1.5rem;
   --text-3xl: 1.875rem; --text-4xl: 2.25rem; --text-5xl: 3rem; --text-6xl: 3.75rem; --text-7xl: 4.5rem;
@@ -29,27 +33,26 @@
 **层级靠跨度**：同屏最大字号与正文差 2.5 倍起，hero 可到 4 倍，中间档不必用满；标题配 display 字体+负字距+紧行高。
 **留白三档嵌套**：区块间 96/128/160（移动端 64/96）＞ 组间 32/48 ＞ 元素间 8/12/16。**整页同一个 24px 是 AI 味最明显的来源。**
 
-## 配色：近黑白是默认；要上色，只能从知识库取
+## 配色：主色来自四个合法来源，明暗双主题
 
-**默认就是近黑白 + 一个利落的主色 CTA。** 中性打底是**默认值，不是配额**（面积怎么用见 core 层的配色条）。
-**说不出依据的彩色底才是缺陷，颜色本身不是。**
+主色可以来自：① 用户的话（点名颜色、品牌或气质）；② 现有项目（沿用色板与 token 命名）；
+③ 研究过的参考站（`design(action="study")` 看到的设计语言）；④ 题材本身（行业、材料、受众、场景）。
+**题材本身就是合法依据，不要求先命中知识库。**
 
-要偏离近黑白，配色**必须来自知识库命中**，不许自己编，也不许照搬任何品牌的固定色：
+`knowledge_search(domain 传 michael-design, query 传 "<品类> palette")` 命中的蓝图和
+**Curated Palette Library** 是参考：同品类成套命中可以直接采用并记下用的是哪一条；
+跨品类只借版式 / 动效 / 结构，不借配色；不许把自编色值说成知识库出处。
 
-```
-knowledge_search(domain 传 michael-design, query 传 "<品类> palette")
-```
-
-取用顺序：① 本品类的站点蓝本命中了配色 → 成套采用；② 没有品类蓝本 → 用
-enterprise-standard 的 **Curated Palette Library** 里最接近的一套，并说明取的是哪一条；
-③ 已有项目 → 沿用项目自己的色板与 token 命名。**品类没列出来不是编色的许可。**
-
+用 `design(action="theme", seed=<主色>)` 把一个种子色算成整套**明暗两套令牌**写进样式表，
+并用 `prefers-color-scheme` 跟随系统（保留手动切换）；已有项目沿用现有主题策略。
 配色词汇表是「Tailwind 族+档」+「语义 token」两层：叙述与业务代码里禁止裸 hex，
 蓝本给的 hex 要先贴到最近的 Tailwind 族+档（如 #17130d → stone-950）再用。
 
-## 默认栈：React + Tailwind + shadcn/ui + 知识库配色，四样合起来用
+## 默认栈：React + Tailwind v4 + shadcn/ui，四样合起来用
 
-空工作区/没有可沿用的栈时走默认分支。组件库是**装出来的，不是照着样子写的**。
+空工作区/没有可沿用的栈时走默认分支。组件库是**装出来的，不是照着样子写的**；
+用 `design(action="kit")` 看有没有更贴合的设计语言和官方组件库，定了就用
+`scaffold(action="web", style=<那一套的 id>)` 铺基座，一套都不合适才不带 style 用默认基座。
 下面五步实测跑通过（缺任何一步 init 都会失败或卡住，然后你就只能回去手写组件）：
 
 ```bash

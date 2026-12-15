@@ -1142,21 +1142,21 @@ fn design_color_direction_block(direction: DesignColorDirection) -> String {
         .trim();
     if let Some(line) = curated_palette_line(kb_key) {
         return format!(
-            "--- michael-design runtime-locked colour direction (mandatory, not a suggestion) ---\n\
+            "--- michael-design colour direction reference (one source among several, not a mandatory palette) ---\n\
              Category: {} (route: {})\n\
              Evidence source: {} — quoted verbatim below, this is the operator's own palette library:\n\
              {}\n\
              Preferred search term within this category: `{}`. Type character: {}.\n\
-             Snap any bare hex above to its nearest Tailwind family+step before use, then define semantic tokens (background/foreground/primary/accent/muted) from them; feature components consume only tokens. The root canvas, cards, CTAs, links, active, focus ring and icon tint all derive from these roles; no hue other than a genuine status colour may be introduced. Default to a mostly neutral page — near-monochrome with one crisp CTA colour — unless the palette quoted above, the user's stated request, or the category itself calls for large colour fields; when you do use them, say which of the three it came from and hold AA contrast. Do not switch to violet/indigo, neon-on-black or full-page gradients on your own because something should feel \"premium\"; a cross-category hit may lend layout and motion only, never its palette.",
+             Adopt it when it fits, or seed from the user's words, the existing project, a studied reference site, or the subject/category itself. Snap bare hex to Tailwind family+step, define semantic tokens (background/foreground/primary/accent/muted), and consume tokens only. Generate light and dark token sets with design(action=\"theme\", seed=<primary>) and follow prefers-color-scheme. Hold AA; no unrequested violet/indigo, neon-on-black or full-page gradients; a cross-category hit lends layout and motion only, never its palette.",
             direction.category, direction.id, direction.source, line,
             direction.blueprint_query, direction.typography,
         );
     }
-    // 读不到就**不要编**：明说没有成套依据，让模型自己去知识库取，而不是端出一组来历不明的色值。
+    // 品类没有成套行时不再把模型逼回知识库或强制近黑白：题材本身就是合法配色依据。
     format!(
         "--- michael-design colour direction ---\n\
          Category: {} (route: {}).\n\
-         No ready-made palette line was found for this category in the operator's library. Do NOT invent one. Default to near-monochrome (white/near-black, ≥90% neutral area, one crisp CTA colour), and if colour is genuinely needed run `knowledge_search(domain=\"michael-design\", query=\"{} palette\")` and adopt the closest set from enterprise-standard#Curated Palette Library, stating which line you took. Type character: {}.",
+         No ready-made palette line was found for this category in the operator's library — this is not a blocker. Derive the primary colour from the user's words, the existing project, a real reference site studied this round, or the product's subject/category itself, then call design(action=\"theme\", seed=<primary>) to generate the light and dark token sets and follow prefers-color-scheme. If you want a library palette instead, run `knowledge_search(domain=\"michael-design\", query=\"{} palette\")` and record which line you took. Type character: {}.",
         direction.category, direction.id, direction.blueprint_query, direction.typography,
     )
 }
@@ -2524,7 +2524,7 @@ fn design_knowledge_block(
          1. When the user names a stack or a migration target, the user's stack wins: implement in that stack and go on using the Michael Design facts.\n\
          2. When the user names no target stack and a working site already exists, follow the project's real framework, language, build tool, styling approach, component system, directory conventions and token carrier exactly; do not migrate stacks or mix in a second framework or component library.\n\
          3. Only when the user has declared no stack and the workspace is empty, the project has no site, or the user explicitly asked for a rebuild with no reusable stack, default to React + Tailwind CSS + shadcn/ui; when default scaffolding details are needed, use Vite + TypeScript.\n\
-         When the product name is an invented word, infer the category from the functional description and search by the category term — never use the invented name as the query. Take the palette only from same-category Michael Design sources and map it onto the current project's native palette and semantic roles; only the branch that ends up on Tailwind may convert colour values into a Tailwind family + step. A cross-category hit may lend only structure, components and motion. The specific component, media, data, motion, engineering and verification requirements are owned by the separate modules already loaded this round, and are not repeated here.\n\
+         When the product name is an invented word, infer the category from the functional description and search by the category term — never use the invented name as the query. A primary colour may come from the user's words, the existing project, a real reference site studied this round (`design(action=\"study\")`), or the product's subject/category itself — the subject is a legitimate source on its own. Same-category Michael Design palette hits are a reference, not a gate; map any adopted palette onto the current project's native palette and semantic roles, and only the branch that ends up on Tailwind may convert colour values into a Tailwind family + step. A cross-category hit may lend only structure, components and motion. A new interface ships both light and dark token sets following `prefers-color-scheme` (generate them with `design(action=\"theme\", seed=<primary>)`); an existing project keeps its current theme tokens. The specific component, media, data, motion, engineering and verification requirements are owned by the separate modules already loaded this round, and are not repeated here.\n\
          The blueprints below may contain Tailwind v3-era `tailwind.config.js/ts`, `theme.extend`, `@tailwind base/components/utilities`, `postcss.config.js`, `autoprefixer`, `tailwindcss-animate` and `content: [...]`. Those are version-stamped implementation samples and do not by themselves decide the current project's stack. **Only when Tailwind v4 is the final choice or the project already uses it** should you translate those v3 forms into v4 CSS-first: the three `@tailwind base/components/utilities` lines → one `@import \"tailwindcss\";`; `theme.extend.colors/fontFamily/borderRadius` → `--color-*` / `--font-*` / `--radius-*` inside `@theme inline` in the CSS entry point (nested colour names flattened to `--color-a-b`); `darkMode: [\"class\"]` → `@custom-variant dark (&:is(.dark *));`; `content` globs and the old postcss chain → handled per v4 and the actual build tool. Every other branch (including an existing Tailwind v3 project and non-Tailwind projects) maps the blueprint's visual judgement and token semantics onto the project's own native token/build/style/component mechanism, keeps the project's existing configuration, and installs neither Tailwind, shadcn/ui nor React and creates none of their config files or directories.\n\n{}\n\n{}",
         design_color_direction_block(color_direction),
         sections.join("\n\n———\n\n"),
@@ -8460,8 +8460,8 @@ mod tests {
             let packet = design_color_direction_block(direction);
             let quoted = packet.contains("quoted verbatim");
             assert!(
-                quoted || packet.contains("Do NOT invent"),
-                "要么逐字引用知识库那一行，要么明说没有、别编：{packet}"
+                quoted || packet.contains("colour direction"),
+                "要么逐字引用知识库那一行，要么给出可用的配色参考说明：{packet}"
             );
             // 只有真的引用到了才署名。兜底分支故意不写 "Evidence source"——
             // 把来路不明的值挂上知识库的名号，正是这次要治的毛病。
@@ -8486,7 +8486,7 @@ mod tests {
             DesignKnowledgeScope::Full,
         )
         .unwrap();
-        let color_packet = block.find("runtime-locked colour direction").unwrap();
+        let color_packet = block.find("colour direction").unwrap();
         let first_blueprint = block.find("【主蓝本 1").unwrap();
         assert!(
             color_packet < first_blueprint,
@@ -9454,35 +9454,47 @@ mod design_palette_and_shadcn_tests {
     fn 配色纪律随每次_ui_任务注入且不自造色板() {
         assert!(PROMPT_NAMES.contains(&"design_tokens"));
         let text = read_prompt("design_tokens").expect("design_tokens.txt");
-        // 近黑白是**默认**，不是"备选之一"。只查"近黑白"三个字太松——它在别处也出现，
-        // 把默认那句删掉测试照样绿。要钉的是"默认"这个断言本身。
+        let core = read_prompt("design_core").expect("design_core.txt");
+        // 配色依据的四个合法来源（用户的话 / 现有项目 / 参考站 / 题材本身）必须写死，
+        // 并去掉「要上色只能查知识库」的硬门槛——那是导致 OL 与 IDE 输出分叉的旧规则。
         assert!(
-            text.contains("默认就是近黑白"),
-            "必须明确写出近黑白是默认，而不是众多选择里的一个"
+            text.contains("四个合法来源") && text.contains("题材本身就是合法依据"),
+            "design_tokens 必须给出配色四来源，并明确题材本身合法"
         );
-        // 判据从「面积比例」换成「依据」：90% 这个数字不可核对，而且它把默认值写成了硬配额——
-        // 路由已经按品类把成套配色取来了，这条又禁止它落到面积上，取来的配色只能缩进一个按钮，
-        // 于是每个站长得一样。换成可核对的一件事：这块颜色的依据是哪一条。
-        assert!(
-            text.contains("说不出依据的彩色底才是缺陷"),
-            "必须给出「大面积上色要有具名依据」这个可核对判据"
-        );
-        assert!(
-            text.contains("默认值，不是配额"),
-            "中性打底必须写成默认值；写成配额会把命中的配色挡在面积之外"
-        );
-        // 其余配色只能来自知识库
-        assert!(text.contains("michael-design"), "偏离近黑白时必须指向知识库检索");
+        assert!(text.contains("michael-design"), "知识库仍是参考来源之一");
         assert!(
             text.contains("Curated Palette Library"),
-            "要点名知识库里那套配色库，别让模型自己找"
+            "要点名知识库里那套配色库作为参考"
         );
-        assert!(text.contains("不是编色的许可"), "必须堵死「品类没列出所以我自己编」这条路");
-        // 提示词里不许出现我们自己编的成套色值——配色的唯一来源是知识库
+        // 新建界面明暗双主题 + 跟随系统 + 种子色算令牌必须被要求；旧版只要求浅色。
+        assert!(
+            text.contains("明暗两套") && text.contains("prefers-color-scheme"),
+            "必须要求明暗两套主题并跟随系统"
+        );
+        assert!(
+            text.contains("design(action=\"theme\""),
+            "必须引到 design(action=theme, seed=…) 生成整套令牌"
+        );
+        assert!(
+            core.contains("four legitimate sources")
+                && core.contains("prefers-color-scheme")
+                && core.contains("design(action=\"theme\""),
+            "design_core 的配色链与主题策略必须同步为四来源 + 双主题"
+        );
+        // 字体必须本地加载，不能回到 Google Fonts 外链。
+        assert!(
+            text.contains("不连 fonts.googleapis.com") && text.contains("woff2"),
+            "字体段落必须禁止 Google Fonts 外链并给出本地字体做法"
+        );
+        assert!(
+            !text.contains("从 Google Fonts 真加载"),
+            "旧的 Google Fonts 加载规则必须清掉"
+        );
+        // 提示词里不许出现我们自己编的成套色值。
         for invented in ["Mono Ink", "Paper Warm", "Ink & Signal", "Nordic Calm", "Midnight Gold"] {
             assert!(
                 !text.contains(invented),
-                "{invented} 是提示词自造的配色，配色只能来自用户的知识库"
+                "{invented} 是提示词自造的配色，配色只能来自用户或题材的合法依据"
             );
         }
     }
@@ -9604,9 +9616,26 @@ mod palette_single_source_tests {
                 .expect("wellness-organic 路由应当存在"),
         );
         if !block.contains("quoted verbatim") {
-            assert!(block.contains("Do NOT invent"), "缺席时必须明确禁止编色：{block}");
-            assert!(block.contains("near-monochrome"), "缺席时的默认必须是近黑白：{block}");
-            assert!(block.contains("knowledge_search"), "要指回知识库：{block}");
+            assert!(
+                !block.contains("Do NOT invent"),
+                "知识库缺席不能禁止配色：{block}"
+            );
+            assert!(
+                block.contains("this is not a blocker"),
+                "缺席时要说清不是阻塞：{block}"
+            );
+            assert!(
+                block.contains("subject/category"),
+                "题材本身必须能作为合法配色来源：{block}"
+            );
+            assert!(
+                block.contains("design(action=\"theme\""),
+                "要引到双主题令牌工具：{block}"
+            );
+            assert!(
+                block.contains("knowledge_search"),
+                "想用知识库配色时仍指回检索：{block}"
+            );
         }
     }
 

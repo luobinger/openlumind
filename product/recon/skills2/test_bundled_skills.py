@@ -100,6 +100,35 @@ def test_all_93_bundled_skills_have_no_dead_refs_or_brand_leaks():
     assert os.path.isfile(os.path.join(L.BUNDLED_SKILLS_DIR, "code-map", "scripts", "cli.mjs"))
 
 
+def test_bundled_ui_design_is_complete_and_matches_current_rules():
+    """ui-design 曾停留在 90 行旧版：缺参考站调研、双主题、本地字体、生图兜底和改版取证的四来源/双主题规则。
+    这里钉住新版必须有的章节与关键断言，防止同名技能回退到旧文本。"""
+    path = os.path.join(L.BUNDLED_SKILLS_DIR, "ui-design", "SKILL.md")
+    text = open(path, encoding="utf-8").read()
+    for needle, why in [
+        ("适用范围与分工", "缺适用范围与 build-app / native-ui-design 分工"),
+        ('design(action="study"', "缺先看真实参考站（design study）"),
+        ("reference/notes.md", "缺参考站调研记录 reference/notes.md"),
+        ("design(action=\"theme\"", "缺 design(theme, seed) 双主题令牌"),
+        ("prefers-color-scheme", "缺跟随系统主题"),
+        ("不连 `fonts.googleapis.com`", "缺禁止 Google Fonts 外链"),
+        ("woff2", "缺本地 woff2 字体加载"),
+        ("题材本身", "缺「题材本身就是合法配色依据」"),
+        ('lookup(source="photos"', "缺开放图库找照片"),
+        ("CREDITS.md", "缺图片许可记录"),
+        ("立刻停止重试", "缺无生图模型时停止重试的兜底"),
+        ("不是绝对禁用，除非这次的需求本身要它", "缺黑名单的「非绝对禁用」措辞"),
+        ("禁忌（绝对禁止）", "缺绝对禁止档"),
+        ("抄当前 token", "缺改已有界面先取证"),
+        ('knowledge_search(domain="michael-design")', "缺知识库参考入口"),
+        ("441", "缺知识库条目口径"),
+    ]:
+        assert needle in text, f"ui-design 技能缺 `{needle}`：{why}"
+    # 旧版 ui-design 的通用字体配法和旧规则不能再出现
+    assert "从 Google Fonts 真加载" not in text
+    assert "Manrope / Inter / Plus Jakarta Sans" not in text
+
+
 if __name__ == "__main__":
     fs = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     for f in fs:

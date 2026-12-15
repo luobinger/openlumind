@@ -8,15 +8,18 @@
   "installed_sha256_short": "011ea9ef…",
   "installed_date": "2026-12-15",
   "rollback_backup": "OpenLumind.app.bak-20261215-104653",
-  "latest_session_log": "design/status/session_log_2026-12-15_e6c58be合入与覆盖安装及真机冒烟.md",
-  "latest_session_title": "e6c58be 合入与覆盖安装及真机冒烟",
+  "latest_session_log": "design/status/session_log_2026-12-15_ui-design补全与设计规则对齐.md",
+  "latest_session_title": "ui-design 补全与设计规则对齐",
   "source_branch": "feat/skills-delivery-bundle",
   "source_base_commit": "e6c58be3e71d055a5a2ff98f3a3b42ca995d041a",
   "status_closeout_commit": "e6c58be3e71d055a5a2ff98f3a3b42ca995d041a",
   "head_policy": "feat/skills-delivery-bundle 当前源码已完成 e6c58be 快进合入（含 9dadbfa CHECK_MISSING 误报根治与 e6c58be 必检项提取/隐式子目录/裸脚本匹配修复）并构建覆盖安装到 ~/Applications/OpenLumind.app（lumind-ide 011ea9ef…，openlumind-brain aec91771…），已装应用与 e6c58be 源码零代码差集（其后仅本次状态文档收口提交）；dev 基线为 7a0caad（main 6dc2a70 树相同），当前 feat 领先 dev/main 60+ 提交，均尚未合入。自 2026-12-15 起 dev 与 main 已冻结：禁止改动、合并、推送，所有修复仅在 feat/skills-delivery-bundle 上进行，解冻/合并到 dev 须用户明确批准（见 branch_freeze）。",
   "branch_freeze": {
     "since": "2026-12-15",
-    "scope": ["dev", "main"],
+    "scope": [
+      "dev",
+      "main"
+    ],
     "status": "frozen",
     "reason": "前期已装版本（feat/skills-delivery-bundle @ dd1aa66）存在稳定性缺陷；当前已更新安装至 e6c58be 并保留冻结门禁直到全量收口验收",
     "rule": "dev 与 main 自 2026-12-15 起冻结，禁止改动、合并、推送；所有修复只在 feat/skills-delivery-bundle 上进行；解冻或合并到 dev 需用户明确批准。",
@@ -661,5 +664,32 @@
       "user_dirs": "~/.mrdayone mtime 2026-12-12 16:09:44 unchanged; ~/.lumind mtime 2026-12-10 10:10:02 unchanged; ~/.openlumind 只读核查，未创建 settings.json/agents；mcp.json sha256 4970fcfa… unchanged",
       "install": "install_app.sh build/install/verify exit 0; lumind-ide sha256 7a31f4ec…; rollback OpenLumind.app.bak-20261212-220308"
     }
+  },
+  "ui_design_alignment_2026_12_15": {
+    "branch": "feat/skills-delivery-bundle",
+    "changed": [
+      "product/local_brain_gateway/bundled_skills/ui-design/SKILL.md",
+      "product/server/prompts/design_core.txt",
+      "product/server/prompts/design_tokens.txt",
+      "product/server/prompts/design_scaffold.txt",
+      "product/server/prompts/design_content.txt",
+      "product/server/prompts/design_motion.txt",
+      "product/server/prompts/design_restyle.txt",
+      "product/server/prompts/design_verification.txt",
+      "product/server/prompts/design_research_prompt.txt",
+      "product/server/src/prompts.rs",
+      "product/local_brain_gateway/brain.py",
+      "product/local_brain_gateway/test_brain.py",
+      "product/recon/skills2/test_bundled_skills.py"
+    ],
+    "summary": "补齐 ui-design 完整规范并消除 design_* 系统提示词里的旧冲突规则（知识库独占配色、Google Fonts、仅浅色），统一为四来源配色、明暗双主题、题材字体与本地字体、媒体/生图兜底。",
+    "verified": {
+      "cargo_test_server": "1171 passed / 0 failed / 2 ignored",
+      "test_brain": "242/242 passed",
+      "test_bundled_skills": "6/6 passed（含守卫变异验证）",
+      "run_offline": "123 files / 963+19=982 ALL GREEN"
+    },
+    "installed": "未重装；已装包保持 lumind-ide 011ea9ef…",
+    "branch_freeze": "dev / main 未触碰"
   }
 }
