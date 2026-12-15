@@ -1,0 +1,88 @@
+/* 使用属性选择切换字体和色彩，主题切换会重新解析引用的色板。 */
+:root[data-ol-font="宋体"] { --ol-font: 'Songti SC', 'STSong', 'Noto Serif SC', serif; }
+:root[data-ol-font="楷体"] { --ol-font: 'Kaiti SC', 'STKaiti', 'KaiTi', serif; }
+:root:root[data-ol-palette="青绿 / 暖橘"] { --ol-title: var(--ol-cool); --ol-section: var(--ol-warm); }
+:root:root[data-ol-palette="单色"] { --ol-title: var(--ol-ink); --ol-section: var(--ol-ink); }
+:root[data-ol-code="石墨"] { --ol-pre-bg: #1b1e22; --ol-pre-fg: #edf1f3; }
+:root[data-ol-code="瓷白"] { --ol-pre-bg: #f6f8fa; --ol-pre-fg: #202326; }
+:root:is([data-ol-code="石墨"], [data-ol-code="瓷白"]) .msg.assistant .msg__body :is(pre, pre code, .code-card__body) {
+  background: var(--ol-pre-bg) !important;
+  color: var(--ol-pre-fg) !important;
+}
+:root[data-ui-mode="game"] .ol-reading-button { display: none; }
+:root .assistant__actions button.ol-reading-button {
+  font: 600 14px/1 var(--ol-ui);
+  min-width: 26px;
+  padding-inline: 3px;
+  color: var(--ol-muted);
+  -webkit-app-region: no-drag;
+  cursor: pointer;
+}
+:root .assistant__actions button.ol-reading-button:hover {
+  color: var(--ol-cool);
+  background: var(--ol-cool-bg);
+}
+#ol-reading {
+  box-sizing: border-box;
+  margin: auto;
+  padding: 0;
+  width: min(880px, 94vw);
+  max-height: 90vh;
+  overflow: auto;
+  border: 1px solid var(--ol-line);
+  border-radius: 18px;
+  color: var(--ol-ink);
+  background: var(--ol-glass);
+  font: 400 13px/1.5 var(--ol-ui);
+  box-shadow: var(--ol-highlight), var(--ol-overlay);
+  -webkit-backdrop-filter: var(--ol-blur);
+  backdrop-filter: var(--ol-blur);
+}
+#ol-reading::backdrop { background: rgb(var(--ol-rgb) / .35); }
+#ol-reading :is(header, footer) {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--ol-muted);
+  padding: 16px 20px;
+}
+#ol-reading header { border-bottom: 1px solid var(--ol-line); }
+#ol-reading footer { border-top: 1px solid var(--ol-line); }
+#ol-reading-title { margin: 0; color: var(--ol-ink); font: 600 18px/1.4 var(--ol-ui); }
+#ol-reading .ol-reading-layout { display: grid; grid-template-columns: 264px minmax(0,1fr); }
+#ol-reading .ol-reading-fields { display: grid; gap: 12px; padding: 20px; align-content: start; }
+#ol-reading label {
+  display: grid;
+  grid-template-columns: 1fr 120px;
+  align-items: center;
+  gap: 6px;
+}
+#ol-reading :is(select, button) {
+  border: 1px solid var(--ol-line);
+  padding: 0 9px;
+  min-width: 0;
+  min-height: 32px;
+  color: var(--ol-ink);
+  border-radius: var(--ol-radius);
+  background: var(--ol-key);
+  box-shadow: var(--ol-highlight), var(--ol-shadow);
+  font: 500 13px var(--ol-ui);
+  cursor: pointer;
+  transition: border-color var(--ol-fast), box-shadow var(--ol-fast);
+}
+#ol-reading select { appearance: auto; }
+#ol-reading button { flex-shrink: 0; min-width: 76px; }
+#ol-reading button:last-child { background: var(--ol-primary); color: var(--ol-on-action); }
+#ol-reading :is(select, button):hover { border-color: var(--ol-cool); }
+#ol-reading :is(select, button):focus-visible { outline: 2px solid var(--ol-cool); outline-offset: 2px; }
+#ol-reading button:active { box-shadow: var(--ol-inset); }
+#ol-reading .ol-reading-preview { min-width: 0; padding: 20px; background: var(--ol-paper); }
+#ol-reading .ol-reading-label { font-size: 12px; color: var(--ol-muted); margin-bottom: 16px; }
+#ol-reading .msg.assistant { display: block; margin: 0; padding: 0; }
+#ol-reading .msg__body { max-width: 100%; padding: 0; }
+@media (max-width: 700px) {
+  #ol-reading .ol-reading-layout { grid-template-columns: minmax(0,1fr); }
+  #ol-reading .ol-reading-fields { gap: 7px; padding: 12px 16px; }
+  #ol-reading footer { flex-wrap: wrap; gap: 6px; padding: 12px; }
+}

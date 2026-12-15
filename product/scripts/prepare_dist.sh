@@ -38,6 +38,14 @@ fi
 [ -d "$DIST/assets" ] || die "no $DIST/assets — prepare the OpenLumind release frontend first"
 command -v node >/dev/null || die "node not found (needed for node --check)"
 
+# 将生成色板置于低优先级层，避免覆盖桌面原有的语义色。两种布局从同一入口加载。
+assemble_ui() {
+  printf '@layer olPalette {\n'
+  cat "$PATCHES/ui/palette.css" || return 1
+  printf '\n}\n'
+  cat "$PATCHES/ui/"{material,workspace,reading,controls,preferences}.css
+}
+
 # 首次选布局时图片来自本地 /assets（0.14.32 起直接内置在 frontend-baseline.zip 中）。
 # 校对 layout-picker-*.js 引用的 12 张 .webp 在 $DIST/assets 内完整存在且为合法 WebP。
 "$PY" - "$DIST/assets" <<'PY'
@@ -181,6 +189,8 @@ if [ "$MODE" = "apply" ]; then
   #    ol_agentbar.js 排在 </body> 之前。
   say "5/6 theme overrides + idempotent index.html wiring"
   cp "$PATCHES/ol-theme.css" "$DIST/assets/ol-theme.css"
+  assemble_ui > "$DIST/assets/ol-workbench.css"
+  cp "$PATCHES/ui/preferences.js" "$DIST/assets/ol-preferences.js"
   "$PY" - "$DIST/index.html" <<'PY'
 from pathlib import Path
 import re, sys
@@ -200,7 +210,9 @@ head_scripts = [
 theme_link = '<link rel="stylesheet" href="/assets/ol-theme.css">'
 agentbar = '<script src="/assets/ol_agentbar.js"></script>'
 
-for tag in [*head_scripts, theme_link, agentbar]:
+workbench = '<link rel="stylesheet" href="/assets/ol-workbench.css">'
+preferences = '<script defer src="/assets/ol-preferences.js"></script>'
+for tag in [*head_scripts, theme_link, workbench, preferences, agentbar]:
     html = re.sub(rf'[ \t]*{re.escape(tag)}\n?', '', html)
 
 m_mod = re.search(r'<script\s+type="module"(?=[\s>])', html)
@@ -211,7 +223,7 @@ html = html[:m_mod.start()] + head_block + html[m_mod.start():]
 
 if '</head>' not in html or '</body>' not in html:
     sys.exit('missing </head> or </body> in index.html')
-html = html.replace('</head>', f'    {theme_link}\n  </head>', 1)
+html = html.replace('</head>', f'    {theme_link}\n    {workbench}\n    {preferences}\n  </head>', 1)
 html = html.replace('</body>', f'    {agentbar}\n  </body>', 1)
 p.write_text(html, encoding='utf-8')
 PY
@@ -347,6 +359,20 @@ OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/test_workflow.py"
 test -s "$PATCHES/ol-theme.css" || die "missing theme source: release/frontend/ol-theme.css"
 cmp -s "$PATCHES/ol-theme.css" "$DIST/assets/ol-theme.css" || die "dist theme differs from release/frontend/ol-theme.css"
 grep -q '/assets/ol-theme.css' "$DIST/index.html" || die "index.html does not load the theme overrides"
+assemble_ui | cmp -s - "$DIST/assets/ol-workbench.css" || die "workbench styles absent or stale"
+cmp -s "$PATCHES/ui/preferences.js" "$DIST/assets/ol-preferences.js" || die "reading preferences absent or stale"
+node --check "$DIST/assets/ol-preferences.js"
+"$PY" - "$DIST/index.html" <<'PY'
+from pathlib import Path
+import re, sys
+# 多次物化或样式顺序错误会让两种布局退回旧主题，重复执行还会挂上两份偏好入口。
+html = re.sub(r'<!--.*?-->', '', Path(sys.argv[1]).read_text(), flags=re.S)
+tags = ['<link rel="stylesheet" href="/assets/ol-theme.css">',
+        '<link rel="stylesheet" href="/assets/ol-workbench.css">',
+        '<script defer src="/assets/ol-preferences.js"></script>', '</head>']
+if any(html.count(tag) != 1 for tag in tags) or any(html.index(a) >= html.index(b) for a, b in zip(tags, tags[1:])):
+    sys.exit('workbench styles and preferences must follow the base theme exactly once')
+PY
 # 6) accent sweep: no hardcoded info-blue left in dist css/js
 "$PY" "$PATCHES/patch_accent.py" "$DIST/assets" --check >/dev/null || die "hardcoded #1a73e8 left in dist assets (accent not unified)"
 # 6b) 0.14.32 patched ES module chunks parse cleanly

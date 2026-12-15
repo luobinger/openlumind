@@ -1,0 +1,214 @@
+/* IDE 侧栏、Agent 主列和阅读设置样张共用字号。游戏另有专用行高和折叠逻辑。 */
+:root:not([data-game="on"]) .chat > .chat-session-container {
+  max-width: min(100%, var(--ol-width));
+  margin-inline: auto;
+  font-size: var(--ol-size);
+}
+:root:not([data-game="on"]) :is(.chat, .ol-reading-preview) .msg.user .msg__body:not(.msg__body--editing) {
+  color: var(--ol-ink);
+  background: color-mix(in srgb, var(--ol-cool-bg) 38%, var(--ol-soft));
+  border: 1px solid var(--ol-line);
+  border-radius: 15px 15px 5px 15px;
+  box-shadow: var(--ol-highlight);
+  padding: .55em .9em;
+  font-family: var(--ol-font);
+  font-size: max(14px, calc(var(--ol-size) - 1px));
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+:root:not([data-game="on"]) .chat .msg.user .msg__body a {
+  color: var(--ol-cool);
+  text-decoration: underline;
+  text-underline-offset: .18em;
+}
+:root:not([data-game="on"]) .chat .msg.user .msg__body code {
+  background: var(--ol-paper);
+  color: var(--ol-text);
+  font-family: var(--ol-mono);
+}
+
+/* 旧主题对 .agent-card-group 内的片段单独提高了优先级。历史直接子节点和流式片段必须同时命中。 */
+/* :is 以实际最深的卡片容器为权重基准，覆盖 v2 中逐段指定的标题字号。 */
+:root:root:not([data-game="on"]) :is(.chat, .ol-reading-preview)
+:is(.msg.assistant .msg__body, .msg.assistant .msg__body > .agent-seg,
+    .msg.assistant .msg__body > .agent-card-group > .agent-seg) {
+  color: var(--ol-text);
+  font-family: var(--ol-font);
+  font-size: var(--ol-size);
+  line-height: var(--ol-leading);
+  overflow-wrap: anywhere;
+
+  & > :is(h1, h2, h3, h4, h5, h6) {
+    font-family: var(--ol-font);
+    font-weight: 600;
+    color: var(--ol-ink);
+    font-size: 1em;
+    line-height: 1.42;
+    text-wrap: balance;
+    margin: calc(var(--ol-gap) + 8px) 0 6px;
+  }
+  & > h1 { color: var(--ol-title); font-size: 1.5em; margin: calc(var(--ol-gap) + 18px) 0 12px; }
+  & > h2 { color: var(--ol-section); font-size: 1.25em; margin: calc(var(--ol-gap) + 14px) 0 10px; }
+  & > h3 { font-size: 1.125em; margin: calc(var(--ol-gap) + 10px) 0 8px; }
+  & > :is(h1, h2, h3, h4, h5, h6) :is(strong, b, em) { color: inherit; font-weight: inherit; }
+  & > :is(h1, h2, h3, h4, h5, h6):first-child { margin-top: 0; }
+  & > :is(p, ul, ol):not(:last-child) { margin: 0 0 var(--ol-gap); }
+  & > :is(p, ul, ol):last-child { margin-bottom: 0; }
+  & > :is(ul, ol) { padding-inline-start: 1.55em; }
+  & > :is(ul, ol) li { margin-block: calc(var(--ol-gap) * .4); padding-inline-start: .16em; }
+  & > :is(ul, ol) li::marker { color: var(--ol-cool); font-weight: 600; font-variant-numeric: tabular-nums; }
+  & > :is(ul, ol) :is(p, ul, ol) { margin-block: .25em; }
+  & > hr { margin-block: calc(var(--ol-gap) + 8px); border: 0; border-top: 1px solid var(--ol-line); }
+
+  /* 高亮仅限原文明确标注的重点，不能把工具结果、搜索命中或错误误染成普通正文。 */
+  & > :is(p, ul, ol, blockquote) strong,
+  & > strong { color: var(--ol-warm); font-weight: 600; }
+  & > :is(p, ul, ol) :is(mark:not([class]), strong em, em strong),
+  & > mark:not([class]) {
+    background: var(--ol-cool-bg);
+    color: var(--ol-cool);
+    font-style: normal;
+    font-weight: 600;
+    padding: .06em .25em;
+    border-radius: 4px;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+  }
+  & > blockquote {
+    background: var(--ol-warm-bg);
+    color: var(--ol-text);
+    border: 0;
+    box-shadow: none;
+    border-radius: var(--ol-radius);
+    margin: var(--ol-gap) 0;
+    padding: .65em 1em;
+    font-size: .94em;
+  }
+  & > blockquote p { margin: 0; }
+  & > blockquote p + p { margin-top: .55em; }
+  & > :is(p, ul, ol, blockquote, .md-table, table) a[href],
+  & > a[href] {
+    color: var(--ol-link);
+    text-decoration: underline;
+    text-underline-offset: .18em;
+    text-decoration-thickness: 1px;
+  }
+  & a[href] :is(strong, code) { color: inherit; }
+  & a[href]:hover { text-decoration-thickness: 2px; }
+  & :is(.katex-display, .katex-display > .katex) { max-width: 100%; }
+  & .katex-display { overflow-x: auto; padding-block: .3em; }
+
+  /* 带容器的表格只有外壳滚动；直接 table 则保留基线的块级横滚。 */
+  & > :is(.md-table, table) {
+    box-sizing: border-box;
+    max-width: 100%;
+    margin: var(--ol-gap) 0;
+    border-radius: var(--ol-radius);
+    border: 1px solid var(--ol-line);
+    background: var(--ol-paper);
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+  }
+  & > .md-table > table {
+    display: table;
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    overflow: visible;
+  }
+  & > table, & > .md-table > table {
+    font-size: max(13px, calc(var(--ol-size) - 2px));
+    line-height: 1.6;
+    font-variant-numeric: tabular-nums;
+    color: var(--ol-text);
+    border-spacing: 0;
+    border-collapse: separate;
+  }
+  & > :is(.md-table, table) :is(th, td) {
+    min-width: 4.5em;
+    padding: .58em .8em;
+    border: 0;
+    border-bottom: 1px solid var(--ol-line);
+    overflow-wrap: break-word;
+    word-break: normal;
+    vertical-align: top;
+  }
+  & > :is(.md-table, table) th { background: var(--ol-soft); color: var(--ol-ink); font-weight: 600; }
+  & > :is(.md-table, table) tbody tr:last-child td { border-bottom: 0; }
+  & > :is(.md-table, table) tbody tr:hover td { background: color-mix(in srgb, var(--ol-cool-bg) 48%, var(--ol-paper)); }
+  & > :is(.md-table, table) td strong { color: var(--ol-cool); font-weight: 600; }
+
+  & :not(pre) > code:not(.hljs) {
+    color: var(--ol-ink);
+    background: var(--ol-soft);
+    font: .88em/1.55 var(--ol-mono);
+    padding: .1em .36em;
+    border-radius: 5px;
+    overflow-wrap: anywhere;
+  }
+  & > pre, & > .code-card:not(.code-card--plain) {
+    background: var(--ol-soft);
+    border: 1px solid var(--ol-line);
+    border-radius: 10px;
+    margin-block: var(--ol-gap);
+    box-shadow: var(--ol-inset);
+    max-width: 100%;
+  }
+  & > pre, & > .code-card .code-card__body {
+    box-sizing: border-box;
+    font: max(13px, calc(var(--ol-size) - 2px))/1.6 var(--ol-mono);
+    color: var(--ol-ink);
+    tab-size: 4;
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+  }
+  & > .code-card .code-card__body {
+    background: transparent;
+    margin: 0;
+    border: 0;
+    box-shadow: none;
+  }
+  & > :is(pre, .code-card) code { font: inherit; background: none; color: inherit; padding: 0; }
+  /* 展开时右上角的复制按钮为绝对定位，给首行代码留足点击空间。 */
+  & > .code-card:not(.is-folded, .code-card--streaming, .code-card--settled, .code-card--plain) .code-card__body {
+    padding: 34px 14px 12px;
+  }
+  & > .code-card :is(.code-card__copy, .code-card__run):focus-visible { outline-offset: -2px; }
+}
+
+/* 保留工具自身的折叠、权限提示、差异红绿和运行状态，避免把可操作的确认项变成灰色旁注。 */
+:root:not([data-game="on"]) .chat .msg.assistant .msg__body {
+  & .agent-tool-step {
+    --atc-border: var(--ol-line);
+    --atc-text: var(--ol-text);
+    --atc-dim: var(--ol-muted);
+    --atc-bg: var(--ol-paper);
+    --atc-accent: var(--ol-cool);
+    --atc-mono: var(--ol-mono);
+    font: 13px/1.55 var(--ol-ui);
+  }
+  & .agent-tool-step > .agent-tool-row {
+    border-radius: 6px;
+    transition: background-color var(--ol-fast);
+  }
+  & .agent-tool-step:not(.agent-tool-step--askuser, .agent-tool-step--plan, .agent-tool-step--bare) > .agent-tool-row:hover {
+    background-color: color-mix(in srgb, var(--ol-cool-bg) 52%, transparent);
+  }
+  & .agent-tool-step > .atc-viewport { border-color: var(--ol-line); }
+  & .think-card {
+    background: var(--ol-soft);
+    color: var(--ol-muted);
+    border-color: var(--ol-line);
+    border-radius: var(--ol-radius);
+    box-shadow: none;
+    font: 13px/1.65 var(--ol-ui);
+  }
+  & .agent-plan { color: var(--ol-text); font: 14px/1.6 var(--ol-ui); }
+  & .agent-plan__row--active { background: var(--ol-cool-bg); border-radius: 6px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-game="on"]) .chat .msg,
+  :root:not([data-game="on"]) .chat .msg :is(.agent-tool-step, .agent-seg, .think-card, .atc-viewport) {
+    animation: none;
+  }
+}
