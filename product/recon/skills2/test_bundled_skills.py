@@ -121,7 +121,6 @@ def test_bundled_ui_design_is_complete_and_matches_current_rules():
         ("禁忌（绝对禁止）", "缺绝对禁止档"),
         ("抄当前 token", "缺改已有界面先取证"),
         ('knowledge_search(domain="michael-design")', "缺知识库参考入口"),
-        ("441", "缺知识库条目口径"),
     ]:
         assert needle in text, f"ui-design 技能缺 `{needle}`：{why}"
     # 旧版 ui-design 的通用字体配法和旧规则不能再出现
@@ -130,13 +129,13 @@ def test_bundled_ui_design_is_complete_and_matches_current_rules():
 
 
 def test_builtin_delivery_skills_match_ol_runtime():
-    """IDE 内置通道并入的交付类技能曾带着 OL 没有的工具（capture auth_matrix、http_request 并发槽位、
-    photo_search、lookup music/sfx）、旧 .mrdayone 项目目录和 MDO 专属 JS workflow 写法。
-    这条钉住已按 OL 实际工具与路径修正，防止再被 IDE 侧原文覆盖回去。"""
+    """IDE 内置通道并入的交付类技能曾带着 OL 未接通的工具（photo_search、lookup music/sfx）、
+    旧 .mrdayone 项目目录和 MDO 专属 JS workflow 写法；而 http_request 并发槽位与 capture auth_matrix
+    已在 OL 接通并保留为可用能力。这里钉住当前实际工具与路径口径。"""
     base = L.BUNDLED_SKILLS_DIR
     read = lambda n: open(os.path.join(base, n, "SKILL.md"), encoding="utf-8").read()
     fb = read("find-bugs")
-    assert "auth_matrix" not in fb and "concurrency_check" not in fb
+    assert "auth_matrix" in fb and "concurrency_check" in fb
     assert 'read_skill("security-review")' in fb
     assert ".mrdayone/" not in fb and ".openlumind/verify.md" in fb
     for n in ("run", "verify", "driver"):

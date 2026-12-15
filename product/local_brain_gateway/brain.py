@@ -735,7 +735,7 @@ def design_color_direction_block(d):
                 "%s\n"
                 "Preferred search term within this category: `%s`. Type character: %s.\n"
                 "Adopt it when it fits, or seed from the user's words, the existing project, a studied reference site, or the "
-                "subject/category itself. Snap bare hex to Tailwind family+step, define semantic tokens "
+                "subject/category itself. On the Tailwind branch, snap bare hex to Tailwind family+step; define semantic tokens "
                 "(background/foreground/primary/accent/muted), and consume tokens only. Generate light and dark token sets "
                 "with design(action=\"theme\", seed=<primary>) and follow prefers-color-scheme. Hold AA; no unrequested "
                 "violet/indigo, neon-on-black or full-page gradients; a cross-category hit lends layout and motion only, "
@@ -960,10 +960,27 @@ def prepare_responses(body, headers):
     return out
 
 
+_ANTHROPIC_FIRST_USER_BRIDGE = "（这段对话较早的部分已被折叠，从这里接着说。）"
+
+
+def _ensure_anthropic_first_user(body):
+    msgs = body.get("messages") if isinstance(body, dict) else None
+    if not isinstance(msgs, list) or not msgs:
+        return
+    first = msgs[0]
+    role = first.get("role") if isinstance(first, dict) else None
+    if role != "user":
+        body["messages"] = [
+            {"role": "user", "content": [{"type": "text", "text": _ANTHROPIC_FIRST_USER_BRIDGE}]}
+        ] + list(msgs)
+
+
 def prepare_anthropic(body, headers):
     """Anthropic /v1/messages shape: inject into body['system'], tools as {name,description,input_schema}."""
     if _is_aux_request(body, headers, wire="anthropic"):
-        return _restrict_aux_tools(body, headers)
+        out = _restrict_aux_tools(body, headers)
+        _ensure_anthropic_first_user(out)
+        return out
     _neutralize_external_segments(body, wire="anthropic")
     mode = (headers.get("x-ide-mode") or "").strip() or "agent"
     sem = _supplement_semantic_flags(set(_semantic_names(headers)), body, headers)
@@ -1058,6 +1075,7 @@ def prepare_anthropic(body, headers):
         body["tools"] = list(ex_t) + [t for t in conv if t["name"] not in have]
     tool_policy.prioritize(body, tnames)
     enforce_final_tool_budget(body)
+    _ensure_anthropic_first_user(body)
     return body
 
 # v3 prompt files handed to clients through /api/ide-prompts. Same list the

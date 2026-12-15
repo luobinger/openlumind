@@ -838,9 +838,17 @@
               "close",
               "add",
               "remove",
-              "clear"
+              "clear",
+              "load",
+              "install",
+              "arm",
+              "hits",
+              "stop",
+              "reset",
+              "expose",
+              "call"
             ],
-            "description": "For tab: list/new/switch/close. For init_script: add/remove/clear (default list or add when script is given)."
+            "description": "For tab: list/new/switch/close. For init_script: add/remove/clear. For extensions: list/load/install/remove/clear. For probe/rpc: arm/hits/expose/call/list/stop/reset/clear."
           },
           "offset": {
             "type": "integer"
@@ -2394,7 +2402,7 @@
     "type": "function",
     "function": {
       "name": "http_request",
-      "description": "Send an HTTP request (GET/POST/PUT/PATCH/DELETE/HEAD) with optional headers and body; returns the status code, response headers and body text (up to 5 MB). For testing a service you started (http://127.0.0.1:<port>/…), calling any REST API, or firing a webhook. localhost and the LAN are allowed; link-local and cloud-metadata addresses (169.254.x.x) are blocked; http/https only. To read a page as text use web_fetch; to find pages use web_search. Use session=\"slot:<name>\" for isolated multi-identity cookie slots, body_hex/body_b64 for binary bodies, follow_redirects=true to follow up to 5 re-validated hops, and concurrency_check=N (2-32) for concurrent localhost transaction QA.",
+      "description": "Send an HTTP request (GET/POST/PUT/PATCH/DELETE/HEAD) with optional headers and body; returns the status code, response headers and body text (up to 5 MB). For testing a service you started (http://127.0.0.1:<port>/…), calling any REST API, or firing a webhook. localhost / loopback targets are allowed; private-LAN, link-local and cloud-metadata addresses (169.254.x.x) are blocked; http/https only. To read a page as text use web_fetch; to find pages use web_search. Use session=\"slot:<name>\" for isolated multi-identity cookie slots, body_hex/body_b64 for binary bodies, follow_redirects=true to follow up to 5 re-validated hops, and concurrency_check=N (2-32) for concurrent localhost transaction QA.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -3183,10 +3191,14 @@
           },
           "port": {
             "type": "integer",
+            "minimum": 1024,
+            "maximum": 65535,
             "description": "For forward: local TCP port (1024-65535)."
           },
           "remote_port": {
             "type": "integer",
+            "minimum": 1024,
+            "maximum": 65535,
             "description": "For forward: remote TCP port (defaults to local port)."
           },
           "reverse": {
@@ -4700,11 +4712,10 @@
             "enum": [
               "react",
               "vue",
-              "svelte",
               "flet",
               "pyside"
             ],
-            "description": "Web/desktop framework base (action=web): react (default), vue, svelte, or Python desktop frameworks flet / pyside (PySide6)."
+            "description": "Web/desktop framework base (action=web): react (default), vue, or Python desktop frameworks flet / pyside (PySide6)."
           },
           "style": {
             "type": "string",

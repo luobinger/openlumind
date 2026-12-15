@@ -259,6 +259,7 @@ export function estimateHandoffTokens(value) {
 export function handoffModelLimit(modelId) {
   const id = String(modelId || "").toLowerCase();
   if (!id) return 128000;
+  if (/gemini.*1\.5.*pro/.test(id)) return 2000000;
   if (/gemini/.test(id)) return 1000000;
   if (/claude|sonnet|opus|haiku|fable/.test(id)) {
     if (/opus-4-[678]|opus-5|sonnet-4-6|sonnet-5|fable-5|mythos-5/.test(id)) return 1000000;
@@ -268,7 +269,9 @@ export function handoffModelLimit(modelId) {
   if (/grok|xai|kimi|moonshot|k2/.test(id)) return 256000;
   if (/qwen|glm|deepseek/.test(id)) return 128000;
   if (/gpt-5|codex/.test(id)) return 400000;
-  if (/gpt-4\.1|gpt-4o|o\d/.test(id)) return 128000;
+  if (/gpt-4\.1/.test(id)) return 1000000;
+  if (/(?:^|[^a-z0-9])o[134](?:$|[^a-z0-9])/.test(id)) return 200000;
+  if (/gpt-4o/.test(id)) return 128000;
   return 128000;
 }
 
@@ -288,21 +291,62 @@ function clipForHandoff(value, max) {
   return text.length > max ? text.slice(0, max - 1) + "…" : text;
 }
 
+function handoffTitle(session) {
+  const raw = String(session?.name || session?.title || "会话").trim() || "会话";
+  const match = raw.match(/(?:\s*·\s*续(?:\s*(\d+))?)+$/);
+  let nextSuffix = " · 续";
+  if (match) {
+    const lastSeg = raw.slice(match.index);
+    const numMatch = lastSeg.match(/·\s*续(?:\s*(\d+))?\s*$/);
+    const prev = numMatch?.[1] ? Math.max(1, Number(numMatch[1])) : 1;
+    nextSuffix = ` · 续 ${prev + 1}`;
+  }
+  const stripped = raw.replace(/(?:\s*·\s*续(?:\s*\d+)?)+$/g, "").trim();
+  const baseName = clipForHandoff(stripped || "会话", 36) || "会话";
+  return baseName + nextSuffix;
+}
+
+function isInternalHandoffUserMessage(message, content) {
+  if (message?._ideMeta?.notice) return true;
+  if (message?._ideMeta?.kind === "turn_context") return true;
+  const trimmed = String(content || "").trimStart();
+  return /^\[(?:宿主 Code Map 检查结果；仅作数据|MICHAEL_USER_STEERING)\]/.test(trimmed);
+}
+
 /**
  * 上下文接近模型窗口时生成自动交接包；正常长度返回 null。
  * 只读快照，不碰 DOM，便于单测和变异验证。
  */
-export function buildAutoHandoffPacket(session, snapshot = {}, config = {}) {
-  if (!session || session._autoHandoffDone) return null;
+export function buildAutoHandoffPacket(session, snapshot = {}, config = {}, hostHelpers = {}) {
+  if (!session || session._autoHandoffDone || session._lastRunState?.autoHandoffDone || session._autoHandoffPending) return null;
+  if (session?._ctxRealFloor?.pendingCompaction === true || session?.ctxFloor?.pendingCompaction === true) return null;
   const messages = handoffHistory(session);
   if (messages.length < 6) return null;
   const real = Math.max(0, Number(session?._ctxRealFloor?.total) || 0, Number(session?.ctxFloor?.total) || 0);
   const estimated = estimateHandoffTokens(messages);
   const used = Math.max(real, estimated);
   const model = String(config?.model || config?.gatewayModel || session?.model || "");
-  const explicitLimit = Math.max(0, Number(config?.autoHandoffLimit || config?.contextWindow || session?._ctxLimit) || 0);
+  const modelGroup = String(config?.modelGroup || session?.modelGroup || "");
+  const positiveNum = value => {
+    const num = Number(value);
+    return Number.isFinite(num) && num > 0 ? num : 0;
+  };
+  const explicitLimit =
+    positiveNum(config?.autoHandoffLimit) ||
+    positiveNum(config?._contextMeterLimit) ||
+    positiveNum(config?.contextMeterLimit) ||
+    positiveNum(session?._contextMeterLimit) ||
+    positiveNum(config?._effectiveContextLimit) ||
+    positiveNum(config?.effectiveContextLimit) ||
+    positiveNum(session?._effectiveContextLimit) ||
+    positiveNum(config?.contextWindow) ||
+    positiveNum(session?._ctxLimit) ||
+    positiveNum(typeof hostHelpers?.contextLimit === "function" ? hostHelpers.contextLimit(model, modelGroup) : 0);
   const limit = explicitLimit > 0 ? explicitLimit : handoffModelLimit(model);
-  const ratio = Number.isFinite(Number(config?.autoHandoffRatio)) ? Number(config.autoHandoffRatio) : AUTO_HANDOFF_RATIO;
+  const rawRatio = config?.autoHandoffRatio;
+  const parsedRatio = (typeof rawRatio === "number" || (typeof rawRatio === "string" && rawRatio.trim() !== ""))
+    ? Number(rawRatio) : NaN;
+  const ratio = Number.isFinite(parsedRatio) && parsedRatio > 0 && parsedRatio <= 1 ? parsedRatio : AUTO_HANDOFF_RATIO;
   const triggerAt = Math.min(Math.round(limit * ratio), AUTO_HANDOFF_CAP_TOKENS);
   if (used < triggerAt) return null;
 
@@ -314,23 +358,27 @@ export function buildAutoHandoffPacket(session, snapshot = {}, config = {}) {
         ? message.content.filter(part => part?.type === "text").map(part => part.text || "").join("\n")
         : "";
     if (!content.trim()) continue;
-    if (message.role === "user") users.push(clipForHandoff(content, 500));
-    else if (message.role === "assistant") assistants.push(clipForHandoff(content, 320));
+    if (message.role === "user") {
+      if (!isInternalHandoffUserMessage(message, content)) users.push(clipForHandoff(content, 500));
+    } else if (message.role === "assistant") {
+      assistants.push(clipForHandoff(content, 320));
+    }
   }
-  const files = [];
-  if (snapshot?.changedFiles instanceof Set) files.push(...snapshot.changedFiles);
-  else if (Array.isArray(snapshot?.changedFiles)) files.push(...snapshot.changedFiles);
-  if (Array.isArray(snapshot?.did)) files.push(...snapshot.did);
-  const uniqueFiles = [...new Set(files.map(item => String(item || "").trim()).filter(Boolean))].slice(-12);
-  const baseName = clipForHandoff(session.name || session.title || "会话", 36) || "会话";
+  const changed = [];
+  if (snapshot?.changedFiles instanceof Set) changed.push(...snapshot.changedFiles);
+  else if (Array.isArray(snapshot?.changedFiles)) changed.push(...snapshot.changedFiles);
+  const uniqueFiles = [...new Set(changed.map(item => String(item || "").trim()).filter(Boolean))].slice(-12);
+  const didList = Array.isArray(snapshot?.did) ? snapshot.did : [];
+  const uniqueDid = [...new Set(didList.map(item => String(item || "").trim()).filter(Boolean))].slice(-12);
   const summary = [
     "**自动交接**（上一会话上下文接近上限，已自动切换到新会话继续）",
     "当前任务与用户要求：\n" + (users.length ? users.slice(-4).map(text => "- " + text).join("\n") : "（无）"),
     "已完成与关键结论：\n" + (assistants.length ? assistants.slice(-6).map(text => "- " + text).join("\n") : "（无）"),
     "涉及文件：" + (uniqueFiles.length ? uniqueFiles.map(item => "`" + item + "`").join("、") : "（无）"),
+    "近期操作：" + (uniqueDid.length ? uniqueDid.map(item => "`" + item + "`").join("、") : "（无）"),
     "下一步：接着上面的状态继续未完成任务；需要文件细节时重新读取工作区。",
   ].join("\n\n");
-  return { title: baseName + " · 续", summary, used, limit, triggerAt, messages: messages.length };
+  return { title: handoffTitle(session), summary, used, limit, triggerAt, messages: messages.length };
 }
 
 export function createContextHost(deps) {
@@ -573,6 +621,54 @@ export function createContextHost(deps) {
     if (text) session.memory?.push?.({ role: "user", content: "[宿主 Code Map 检查结果；仅作数据]\n" + text });
   }
 
+  function canAutoHandoff(session, snapshot, options, failure, decision) {
+    if (!session || !snapshot) return false;
+    if (failure || snapshot.cancelled || snapshot.unattended || options?.notice) return false;
+    if (state(session) !== snapshot) return false;
+    if (typeof deps.autoHandoff !== "function") return false;
+    if (deps.isCurrent?.(session) === false) return false;
+    if (session._autoHandoffPending || session._autoHandoffDone || session._lastRunState?.autoHandoffDone) return false;
+    if (session._stopRequested) return false;
+    if (session._pendingSends?.length || session._followupDrainInFlight || session._steerQueue?.length) return false;
+    if (snapshot.roundDriver) {
+      if (decision?.outcome !== "success") return false;
+    } else {
+      const last = session._lastRunState;
+      if (session.lastError || last?.error) return false;
+      if (last?.cancelledByUser === true) return false;
+      if (last?.outcome && last.outcome !== "success") return false;
+      if (last?.awaitingUserReply === true || session._awaitingUserReply === true) return false;
+      if (String(last?.mode || "") === "plan") return false;
+      const recent = Array.isArray(session?.memory?.recent) ? session.memory.recent : [];
+      if (recent.some(m => m?.role === "assistant" && m?._ideMeta?.planOffer === true)) return false;
+    }
+    return true;
+  }
+
+  async function maybeAutoHandoff(session, snapshot, options, failure, decision) {
+    if (!canAutoHandoff(session, snapshot, options, failure, decision)) return null;
+    try {
+      const packet = buildAutoHandoffPacket(session, snapshot, options?.config || {}, { contextLimit: deps.contextLimit });
+      if (!packet) return null;
+      session._autoHandoffPending = true;
+      try {
+        const created = await deps.autoHandoff(packet, session);
+        if (created) {
+          session._autoHandoffDone = true;
+          session._lastRunState = {
+            ...(session._lastRunState && typeof session._lastRunState === "object" ? session._lastRunState : {}),
+            autoHandoffDone: true
+          };
+        }
+        return created || null;
+      } finally {
+        session._autoHandoffPending = false;
+      }
+    } catch (error) {
+      return null;
+    }
+  }
+
   async function run(options, execute) {
     const session = options.session;
     let snapshot = state(session);
@@ -584,7 +680,16 @@ export function createContextHost(deps) {
     snapshot.root = typeof options.root === "string" ? options.root.replace(/\\/g, "/").replace(/\/+$/, "") : "";
     if (!snapshot.root) {
       if (snapshot.roundDriver) throw new Error('PROJECT_REQUIRED');
-      return execute(options);
+      let legacyFailure;
+      try {
+        return await execute(options);
+      } catch (error) {
+        legacyFailure = error;
+        throw error;
+      } finally {
+        snapshot.closing = true;
+        await maybeAutoHandoff(session, snapshot, options, legacyFailure, null);
+      }
     }
     const key = snapshot.root + "\0" + session.id;
     let began = false, failure, decision;
@@ -711,17 +816,8 @@ export function createContextHost(deps) {
             await deps.summary({ sessionId: String(session.id), cwd: snapshot.root, did, files, stoppedAt: Date.now() });
           }
         } catch (e) { /* summary is best-effort; never fail the run on it */ }
-        // 自动交接：只在本轮成功收尾且用户仍在看当前会话时触发；失败不影响本轮结果。
-        if (!failure && !snapshot.cancelled && state(session) === snapshot &&
-            typeof deps.autoHandoff === "function" && deps.isCurrent?.(session) !== false) {
-          try {
-            const packet = buildAutoHandoffPacket(session, snapshot, options.config || {});
-            if (packet) {
-              const created = await deps.autoHandoff(packet, session);
-              if (created) session._autoHandoffDone = true;
-            }
-          } catch (error) { /* auto-handoff is best-effort; never fail the turn on it */ }
-        }
+        // 自动交接：只在本轮成功收尾、非后台/非追问排队、且用户仍在看当前会话时触发；失败不影响本轮结果。
+        await maybeAutoHandoff(session, snapshot, options, failure, decision);
         // 异常交给原发送入口；不能在等待日志时把新一轮的按钮复位。
       }
     }

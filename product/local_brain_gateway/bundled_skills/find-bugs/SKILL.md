@@ -3,7 +3,7 @@ name: find-bugs
 description: "用户要你找问题时读：「看看有什么 bug」「检查一下项目」「哪里有问题」「帮我 review」「有没有漏洞」，或者要修一个还没复现出来的 bug。讲先把项目跑起来再读代码、按缺陷类别排查、每条都复现确认了再报告、修完用同一个复现验证，后面附完整的缺陷与漏洞分类目录。问看法、要评价（「你觉得我的项目怎么样」「写得如何」）不用读：读过说明和主要代码，说你的判断就行。修一个已经给了报错信息的具体问题也不用读。"
 ---
 
-〔安全与深层业务逻辑审计武器库〕排查漏洞与业务逻辑缺陷时可直接调用本机内置工具：① 跨语言路由鉴权覆盖矩阵与 7 类商业死穴静态扫描、本地回环（仅限 127.0.0.1 / localhost）事务并发与账本守恒实测：这两个脚本随 security-review 技能分发，先用 `read_skill("security-review")` 取回技能目录，再运行该目录下的 `scripts/business_logic_audit.mjs <目录>` 与 `scripts/localhost_ledger_qa.mjs --spec <spec.json>`；② 多身份越权差分：用 `http_request` 分别带不同 `cookie` / `headers` 请求本地接口，对比状态码与响应体，需要重放时用 `capture(action="start")` 录一次再 `capture(action="replay")`；③ 锁文件依赖漏洞一键核查：`lookup(source="osv", path=".")`。
+〔安全与深层业务逻辑审计武器库〕排查漏洞与业务逻辑缺陷时可直接调用本机内置工具：① 跨语言路由鉴权覆盖矩阵与 7 类商业死穴静态扫描、本地回环（仅限 127.0.0.1 / localhost）事务并发与账本守恒实测：这两个脚本随 security-review 技能分发，先用 `read_skill("security-review")` 取回技能目录，再运行该目录下的 `scripts/business_logic_audit.mjs <目录>` 与 `scripts/localhost_ledger_qa.mjs --spec <spec.json>`；② 本地回环事务并发与账本守恒快速实测亦可直接用 `http_request(..., session="slot:user_a", concurrency_check=10)`；③ 多身份自动换牌越权差分：用 `capture(action="auth_matrix", url="http://127.0.0.1:<port>/...", slots=["user_b", "anon"])`，或用 `http_request` 分别带不同 `session="slot:<name>"` / `cookie` / `headers` 请求本地接口对比状态码与响应体，需要重放时用 `capture(action="start")` 录一次再 `capture(action="replay")`；④ 锁文件依赖漏洞一键核查：`lookup(source="osv", path=".")`。
 
 # Finding bugs in a project
 

@@ -10,7 +10,9 @@ import shutil
 IMPORT = "import { createContextHost as __olCreateContextHost } from './ol_context_wave3.js';\n"
 BATCH_IMPORT = "import { requireToolCallIds as __olRequireToolCallIds, mergeToolIdentity as __olMergeToolIdentity } from './agent/decision.js';\n"
 _BATCH = "function G6n(_0xe9c24b,_0x302789=null,_0xb11ac9=''){"
-HOST = r"""
+HOST_START = "/* __OL_CONTEXT_HOST_START__ */\n"
+HOST_END = "/* __OL_CONTEXT_HOST_END__ */\n"
+HOST = HOST_START + r"""
 var __olWave3Host;
 function __olContextHost(){return __olWave3Host||=(__olCreateContextHost({
   setting:name=>B3(name),memoryEnabled:()=>G3(),
@@ -84,15 +86,36 @@ function __olContextHost(){return __olWave3Host||=(__olCreateContextHost({
   },
   summary:(record)=>J.invoke('session_summary_write',{record}).catch(()=>{}),
   isCurrent:session=>{try{return Q()===session;}catch{return true;}},
+  contextLimit:(model,group)=>{try{return typeof E$==='function'?Number(E$(model,group))||0:(typeof oZ==='function'?Number(oZ(model,group))||0:0);}catch{return 0;}},
   autoHandoff:(packet,session)=>{
     try{
-      const created=t$(String(packet?.title||'会话 · 续'),'agent');
+      const mode=String(session?.mode||'agent');
+      const project=session?.project??'';
+      const created=t$(String(packet?.title||'会话 · 续'),mode,project,false);
       if(!created)return null;
+      if(session?.surface==='chat'){created.surface='chat';created.mode='chat';}
+      if(session?.goal&&typeof session.goal==='object'){
+        try{created.goal=JSON.parse(JSON.stringify(session.goal));}catch{}
+      }
+      // 锁住 _rendered=true，阻止 QQ() 异步 await EQ() 后 XQ() 再次把 created.memory 渲染成重复气泡。
+      created._rendered=true;
       const text=String(packet?.summary||'');
-      try{q$('assistant',text,created);}catch{}
-      try{created.memory?.push?.({role:'assistant',content:text});}catch{}
-      try{session&&(session._autoHandoffDone=true);}catch{}
-      try{typeof p$==='function'&&p$();}catch{}
+      const bridge='（已从上一会话自动交接上下文，请基于下方交接摘要继续。）';
+      try{
+        created.memory?.push?.({role:'user',content:bridge,_ideMeta:{notice:{quiet:true,source:'auto_handoff'}}});
+        created.memory?.push?.({role:'assistant',content:text});
+      }catch{}
+      try{
+        const hasBubble=Boolean(created.container?.querySelector?.('.msg')||created.container?.children?.length);
+        if(!hasBubble)q$('assistant',text,created);
+      }catch{}
+      try{
+        if(session){
+          session._autoHandoffDone=true;
+          session._lastRunState={...(session._lastRunState&&typeof session._lastRunState==='object'?session._lastRunState:{}),autoHandoffDone:true};
+        }
+      }catch{}
+      try{typeof p$==='function'&&p$({immediate:true});}catch{}
       try{typeof $==='function'&&$('已自动切换到新会话：'+(packet?.title||''));}catch{}
       return created;
     }catch(e){console.warn('[auto-handoff]',e);return null;}
@@ -109,7 +132,7 @@ async function __olProductDocsUnused(){return null;}
 window.__OL_CURRENT_SCOPE__=()=>__olContextHost().currentScope();
 window.__OPENLUMIND_CONTEXT_HEADERS__=id=>__olContextHost().headersForSession(id);
 window.__OPENLUMIND_SKILL_ALLOWED__=async name=>{await __olContextHost().refreshRea();return __olContextHost().skillAllowed(name);};
-"""
+""" + HOST_END
 
 # 所有任务更新（包括未经过 eM 的快速分支）都经过 z1t。保留既有拒绝和 Hook。
 _COMPLETE = "xUt(_0x84b0e0,_0x4dd87b,_0x537cba,{'on':N1t()})"
@@ -205,6 +228,9 @@ RULES = [
     ("skill-scan", "let _0x517305=await J[_0x11ac07(0x7bb1)](_0x3ffb3b+'/SKILL.md');", "if(!__olContextHost().skillAllowed(_0x3ffb3b))return;let _0x517305=await J[_0x11ac07(0x7bb1)](_0x3ffb3b+'/SKILL.md');"),
     ("product-legacy-corpus", "await Vlt({'userText':", "await __olProductDocsUnused({'userText':"),
     ("product-safe-facts", "await krr()[_0x121b78(0x54ee)]({'userText':", "await __olContextHost().productBlock({'userText':"),
+    ("persist-auto-handoff", "'lastRun':_0x3d202e(_0x365b7e(0x86f7),_0x365b7e(0x3b04)),", "'lastRun':_0x3d202e(_0x365b7e(0x86f7),_0x365b7e(0x3b04)),'autoHandoffDone':_0x1e1814?.['_autoHandoffDone']||_0x1e1814?.['_lastRunState']?.['autoHandoffDone']?!0:void 0,"),
+    ("restore-auto-handoff-1", "_0x531dc1[_0x2c9588(0x3b04)]&&typeof _0x531dc1[_0x2c9588(0x3b04)]=='object'&&(_0xcca6b8[_0x2c9588(0x86f7)]=_0x531dc1[_0x2c9588(0x3b04)]),", "_0x531dc1[_0x2c9588(0x3b04)]&&typeof _0x531dc1[_0x2c9588(0x3b04)]=='object'&&(_0xcca6b8[_0x2c9588(0x86f7)]=_0x531dc1[_0x2c9588(0x3b04)]),(_0x531dc1['autoHandoffDone']||_0x531dc1[_0x2c9588(0x3b04)]?.['autoHandoffDone'])&&(_0xcca6b8['_autoHandoffDone']=!0),"),
+    ("restore-auto-handoff-2", "_0x5a0e07['lastRun']&&typeof _0x5a0e07[_0x5476ac(0x3b04)]==_0x5476ac(0x6371)&&(_0x4aabf5['_lastRunState']=_0x5a0e07[_0x5476ac(0x3b04)]),", "_0x5a0e07['lastRun']&&typeof _0x5a0e07[_0x5476ac(0x3b04)]==_0x5476ac(0x6371)&&(_0x4aabf5['_lastRunState']=_0x5a0e07[_0x5476ac(0x3b04)]),(_0x5a0e07['autoHandoffDone']||_0x5a0e07[_0x5476ac(0x3b04)]?.['autoHandoffDone'])&&(_0x4aabf5['_autoHandoffDone']=!0),"),
 ]
 
 _DISCOVERY_IMPORT = "import { wireModelDiscovery as __olWireModelDiscovery } from './ol_model_discovery.js';\n"
@@ -233,6 +259,9 @@ def patch(source: str) -> str:
     output = source
     if output.count(TOOL) != 1:
         raise ValueError("context host requires the existing security health wrapper")
+    for sym in ("function t$(", "function q$(", "function p$(", "function Q("):
+        if output.count(sym) != 1:
+            raise ValueError(f"required obfuscated host symbol missing or non-unique: {sym}")
     for name, anchor, replacement in RULES:
         if replacement in output:
             if output.count(replacement) != 1:
@@ -245,10 +274,21 @@ def patch(source: str) -> str:
         output = _insert_import(output)
     if BATCH_IMPORT not in output:
         output = output.replace(IMPORT, IMPORT + BATCH_IMPORT, 1)
-    # Idempotency must key on a stable sentinel, not the whole HOST text: the HOST
-    # string changes when we add a dep (e.g. summary), and comparing full text would
-    # re-append a second `function __olContextHost()` onto an already-patched dist.
-    if "function __olContextHost()" not in output:
+    has_start = HOST_START in output
+    has_end = HOST_END in output
+    if has_start or has_end:
+        if not (has_start and has_end) or output.count(HOST_START) != 1 or output.count(HOST_END) != 1:
+            raise ValueError("context host anchors are malformed")
+        start_idx = output.index(HOST_START)
+        end_idx = output.index(HOST_END)
+        if end_idx <= start_idx:
+            raise ValueError("context host anchors are out of order")
+        output = output[:start_idx] + HOST + output[end_idx + len(HOST_END):]
+    elif "function __olContextHost()" in output:
+        raise ValueError("context host present without anchors; re-materialize dist first")
+    else:
+        if not output.endswith("\n"):
+            output += "\n"
         output += HOST
     return output
 

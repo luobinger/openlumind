@@ -529,8 +529,11 @@ class CrossLayerContractTests(unittest.TestCase):
         self.assertIn("web_scaffold_python::build_python_scaffold", (src_dir / "web_scaffold.rs").read_text(encoding="utf-8"))
 
         browser_props = catalog["browser"]["parameters"]["properties"]
-        for action in ("console", "emulate", "init_script", "route", "downloads", "probe", "rpc", "extensions"):
+        for action in ("console", "network", "emulate", "init_script", "route", "downloads", "probe", "rpc", "extensions", "check"):
             self.assertIn(action, browser_props["action"]["enum"], f"browser schema 缺动作 {action}")
+        for op_val in ("list", "new", "switch", "close", "add", "remove", "clear", "load", "install", "arm", "hits", "stop", "reset", "expose", "call"):
+            self.assertIn(op_val, browser_props["op"]["enum"], f"browser.op schema 缺动作 {op_val}")
+        self.assertNotIn("svelte", scaffold_props["framework"]["enum"], "scaffold.framework 不得声明未实现的 svelte")
         for key in ("scheme", "network", "timezone", "locale", "latitude", "longitude", "userAgent", "reset", "source", "world", "errorsOnly", "problemsOnly", "pick", "block", "body", "bodyPath", "requestHeaders", "contentType", "clear", "urlPattern", "xhrUrl", "line", "column", "condition", "expressions", "maxHits", "signHeader", "triggerExpr", "search", "exposeRpc", "expression", "args", "name", "rpcArgs"):
             self.assertIn(key, browser_props, f"browser schema 缺参数 {key}")
         ext_browser = (src_dir / "browser_ext.rs").read_text(encoding="utf-8").split("#[cfg(test)]")[0]
@@ -539,6 +542,7 @@ class CrossLayerContractTests(unittest.TestCase):
         plugins_browser = (src_dir / "browser_plugins.rs").read_text(encoding="utf-8").split("#[cfg(test)]")[0]
         for command in ("browser_console", "browser_network", "browser_emulate", "browser_init_script"):
             self.assertIn(f"pub async fn {command}(", ext_browser, f"browser_ext 缺命令 {command}")
+            self.assertIn(f"browser::ext::{command}", lib_src, f"lib.rs 未注册 {command}")
         for command in ("browser_route", "browser_downloads"):
             self.assertIn(f"pub async fn {command}(", route_browser, f"browser_route 缺命令 {command}")
             self.assertIn(f"browser::route::{command}", lib_src, f"lib.rs 未注册 {command}")
@@ -562,6 +566,38 @@ class CrossLayerContractTests(unittest.TestCase):
             self.assertIn(action, catalog_mobile["action"]["enum"], f"mobile schema 缺动作 {action}")
         for key in ("remote_path", "dest_name", "port", "remote_port", "reverse", "clear", "reset"):
             self.assertIn(key, catalog_mobile, f"mobile schema 缺参数 {key}")
+        for port_key in ("port", "remote_port"):
+            self.assertEqual(catalog_mobile[port_key].get("minimum"), 1024, f"mobile.{port_key} 缺 minimum=1024")
+            self.assertEqual(catalog_mobile[port_key].get("maximum"), 65535, f"mobile.{port_key} 缺 maximum=65535")
+
+        has_dist = (DIST / "assets").is_dir()
+        if not has_dist and os.environ.get("OPENLUMIND_OFFLINE_ALLOW_SHRINK") != "1":
+            self.fail("app/dist absent — run prepare_dist.sh first or set OPENLUMIND_OFFLINE_ALLOW_SHRINK=1")
+        if has_dist:
+            import test_dist_wiring  # noqa: E402
+            main_path, msg_path = test_dist_wiring.pdw.find_dist_chunks(DIST)
+            main_src = main_path.read_text(encoding="utf-8")
+            msg_src = msg_path.read_text(encoding="utf-8")
+            dkt_got = test_dist_wiring._eval_dkt(
+                main_src,
+                [("", "flet"), ("material", "flet"), ("apple", "flet"), ("fluent", "pyside")],
+            )
+            self.assertEqual(dkt_got, [{"rust": ""}, {"rust": "material"}, {"rust": "apple"}, {"rust": "fluent"}])
+            msg_got = test_dist_wiring._eval_msg_mapper(
+                msg_src,
+                [
+                    ("scaffold", {"action": "create", "path": "demo"}),
+                    ("scaffold", {"action": "web", "path": "demo", "preset": "apple", "framework": "flet"}),
+                    ("scaffold", {"action": "game", "path": "demo", "engine": "phaser"}),
+                    ("capture", {"action": "auth_matrix", "clear": True, "slots": ["user_a"]}),
+                ],
+            )
+            self.assertEqual(msg_got[0]["path"], "demo")
+            self.assertEqual(msg_got[0]["name"], "demo")
+            self.assertEqual(msg_got[1]["name"], "demo")
+            self.assertEqual(msg_got[1]["style"], "apple")
+            self.assertEqual(msg_got[2]["name"], "demo")
+            self.assertIs(msg_got[3]["clear"], True)
 
 
 if __name__ == "__main__":

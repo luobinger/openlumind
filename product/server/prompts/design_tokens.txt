@@ -1,7 +1,6 @@
 # michael-design 数值层（字号阶 / 间距网格 / 圆角 / 阴影 / 时长）
 
-这些是知识库里没有的具体数字，直接用。**颜色不在这里**——本轮配色来自
-`knowledge_search(domain="michael-design")` 命中的蓝图，决策链见 design core。
+这些是知识库里没有的具体数字，直接用。**颜色不在这里**——主色来自四个合法来源（用户的话、现有项目、研究过的参考站、题材本身），并用 `design(action="theme", seed=<主色>)` 生成明暗双主题令牌。
 项目已有 spacing / radius / shadow token 就沿用项目的，别另起一套。
 
 ```css
@@ -75,7 +74,7 @@ npx shadcn@latest add button card input -y          # 只加本页真正用到�
 
 **配色在这里合流**：init 会在 `src/index.css` 的 `:root` 生成
 `--background / --foreground / --primary / --card / --muted / --border`。
-把本轮从知识库命中的那套配色填进这些变量，业务组件只消费 `bg-background` /
+把从四个合法来源定好的主色经 `design(action="theme", seed=<主色>)` 算出的明暗两套令牌填进这些变量（并按 `prefers-color-scheme` 跟随系统），业务组件只消费 `bg-background` /
 `text-foreground` / `bg-primary` 这类语义类——不写裸 hex、不另造色板。
 
 **禁止**自己写"shadcn 风格的" Button/Card/Input：手写控件缺 focus-visible、disabled、

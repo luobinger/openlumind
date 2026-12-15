@@ -464,6 +464,19 @@ fn oai_to_anthropic(body: &Value) -> Result<Value, String> {
         }
     }
 
+    if !messages.is_empty()
+        && messages
+            .first()
+            .and_then(|m| m.get("role"))
+            .and_then(Value::as_str)
+            != Some("user")
+    {
+        messages.insert(
+            0,
+            json!({"role":"user","content":[{"type":"text","text":"（这段对话较早的部分已被折叠，从这里接着说。）"}]}),
+        );
+    }
+
     // **白名单式重建**：`out` 从零建起，只有被显式搬过去的键才会到达上游。
     // clone-then-delete 的写法每加一个我们没想到的键都要追着删，漏一个就是一次 400 ——
     // 而官方 api.anthropic.com 对未知顶层键是严格拒绝的（`extra inputs are not permitted`）。
@@ -1841,5 +1854,37 @@ mod harness_error_prefix_tests {
         assert!(blocks[1].get("is_error").is_none(), "正文里含 [ERROR] 的成功读取不许被标成失败");
         assert!(blocks[2].get("is_error").is_none(), "〔外部数据〕抬头之后的标记是别人写的");
         assert_eq!(blocks[0]["tool_use_id"], json!("a"));
+    }
+
+    #[test]
+    fn assistant_first_history_prepends_user_bridge_without_touching_valid_history() {
+        let valid = json!({
+            "messages": [
+                {"role": "user", "content": "开始"},
+                {"role": "assistant", "content": "收到"}
+            ]
+        });
+        let valid_out = oai_to_anthropic(&valid).expect("合法历史应原样通过");
+        assert_eq!(valid_out["messages"].as_array().unwrap().len(), 2);
+        assert_eq!(valid_out["messages"][0]["role"], json!("user"));
+        assert_eq!(valid_out["messages"][0]["content"], json!("开始"));
+
+        let handoff = json!({
+            "messages": [
+                {"role": "assistant", "content": "**自动交接**摘要"},
+                {"role": "user", "content": "继续"}
+            ]
+        });
+        let handoff_out = oai_to_anthropic(&handoff).expect("assistant 开头必须补桥接 user");
+        let msgs = handoff_out["messages"].as_array().unwrap();
+        assert_eq!(msgs.len(), 3);
+        assert_eq!(msgs[0]["role"], json!("user"));
+        assert_eq!(
+            msgs[0]["content"][0]["text"],
+            json!("（这段对话较早的部分已被折叠，从这里接着说。）")
+        );
+        assert_eq!(msgs[1]["role"], json!("assistant"));
+        assert_eq!(msgs[1]["content"][0]["text"], json!("**自动交接**摘要"));
+        assert_eq!(msgs[2]["role"], json!("user"));
     }
 }

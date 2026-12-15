@@ -1147,7 +1147,7 @@ fn design_color_direction_block(direction: DesignColorDirection) -> String {
              Evidence source: {} — quoted verbatim below, this is the operator's own palette library:\n\
              {}\n\
              Preferred search term within this category: `{}`. Type character: {}.\n\
-             Adopt it when it fits, or seed from the user's words, the existing project, a studied reference site, or the subject/category itself. Snap bare hex to Tailwind family+step, define semantic tokens (background/foreground/primary/accent/muted), and consume tokens only. Generate light and dark token sets with design(action=\"theme\", seed=<primary>) and follow prefers-color-scheme. Hold AA; no unrequested violet/indigo, neon-on-black or full-page gradients; a cross-category hit lends layout and motion only, never its palette.",
+             Adopt it when it fits, or seed from the user's words, the existing project, a studied reference site, or the subject/category itself. On the Tailwind branch, snap bare hex to Tailwind family+step; define semantic tokens (background/foreground/primary/accent/muted), and consume tokens only. Generate light and dark token sets with design(action=\"theme\", seed=<primary>) and follow prefers-color-scheme. Hold AA; no unrequested violet/indigo, neon-on-black or full-page gradients; a cross-category hit lends layout and motion only, never its palette.",
             direction.category, direction.id, direction.source, line,
             direction.blueprint_query, direction.typography,
         );

@@ -1330,6 +1330,34 @@ _ws_already = brain.prepare({"messages": [{"role": "user", "content": "--- 项�
 ok("项目约定（自动读取自工作区根目录" not in _j19.dumps(_ws_already["messages"], ensure_ascii=False),
    "客户端已注入项目约定时不重复注入")
 
+# 21.5 Anthropic 首条非 user 消息自动补齐恒定桥接 user 轮，合法对话原样透传
+_anth_valid = brain.prepare_anthropic(
+    {"messages": [{"role": "user", "content": "开始"}, {"role": "assistant", "content": "收到"}]},
+    {"x-ide-mode": "agent", "x-ide-tools": "read_file"},
+)
+ok(len(_anth_valid["messages"]) == 2 and _anth_valid["messages"][0]["role"] == "user"
+   and _anth_valid["messages"][0]["content"] == "开始",
+   "prepare_anthropic 对已以 user 开头的对话不改动消息前缀")
+
+_anth_asst_first = brain.prepare_anthropic(
+    {"messages": [{"role": "assistant", "content": "交接摘要"}, {"role": "user", "content": "继续"}]},
+    {"x-ide-mode": "agent", "x-ide-tools": "read_file"},
+)
+ok(len(_anth_asst_first["messages"]) == 3
+   and _anth_asst_first["messages"][0]["role"] == "user"
+   and _anth_asst_first["messages"][0]["content"][0]["text"] == brain._ANTHROPIC_FIRST_USER_BRIDGE
+   and _anth_asst_first["messages"][1]["role"] == "assistant",
+   "prepare_anthropic 对 assistant 开头的对话自动前置恒定 user 桥接")
+
+_anth_aux_asst_first = brain.prepare_anthropic(
+    {"system": "AUX", "messages": [{"role": "assistant", "content": "摘要"}]},
+    {"x-ide-aux": "1"},
+)
+ok(len(_anth_aux_asst_first["messages"]) == 2
+   and _anth_aux_asst_first["messages"][0]["role"] == "user"
+   and _anth_aux_asst_first["messages"][0]["content"][0]["text"] == brain._ANTHROPIC_FIRST_USER_BRIDGE,
+   "prepare_anthropic aux 分支同样兜底首条非 user")
+
 print(f"\n==== RESULT: {P} passed, {F} failed ====")
 print(f"{P}/{P + F} passed")
 sys.exit(0 if F==0 else 1)

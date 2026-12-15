@@ -1491,3 +1491,204 @@ test('冻结宿主 lnr/eM：复现 a9ed46a3 说明文不误提取，隐式子目
     assert.match(prompts[2], /待通过必检项：cd "\/临时 项目\/root\/product\/app" && npm test。/);
   }
 });
+
+test('createContextHost 自动交接：仅在成功且无排队/交互/后台时触发，单次渲染且带首条 user 桥接', async () => {
+  const longHistory = [
+    { role: 'user', content: '请修复全部阻塞点并保持双协议合法。' },
+    { role: 'assistant', content: '已检查 protocol.rs 与 brain.py。' },
+    { role: 'user', content: '继续处理自动交接与前端接线。' },
+    { role: 'assistant', content: '正在修复异步竞态与参数透传。' },
+    { role: 'user', content: '补充单测。' },
+    { role: 'assistant', content: '已完成。' },
+  ];
+
+  // 1) roundDriver 成功路径：正常触发；失败/incomplete/unattended/notice/排队消息/非当前会话均不触发
+  for (const scenario of [
+    { name: 'success', expectHandoff: true },
+    { name: 'incomplete', outcome: 'incomplete', reason: 'CHECK_MISSING', expectHandoff: false },
+    { name: 'unattended', unattended: true, expectHandoff: false },
+    { name: 'notice', notice: { text: 'timer' }, expectHandoff: false },
+    { name: 'pendingSends', pendingSends: [{ text: '下一条' }], expectHandoff: false },
+    { name: 'followupDrain', followupDrain: true, expectHandoff: false },
+    { name: 'steerQueue', steerQueue: [{ text: '插话' }], expectHandoff: false },
+    { name: 'notCurrent', isCurrent: false, expectHandoff: false },
+    { name: 'thrown', throwErr: true, expectHandoff: false },
+  ]) {
+    let handoffs = 0;
+    let unit;
+    unit = fixture({
+      isCurrent: () => scenario.isCurrent ?? true,
+      autoHandoff: async () => { handoffs++; return { id: 'next-1' }; },
+      roundDriver: () => ({
+        maxRounds: 2,
+        authorize: () => true,
+        perform: async () => ({ ok: true }),
+        model: async () => {
+          if (scenario.throwErr) throw new Error('network boom');
+          if (scenario.steerQueue) unit.session._steerQueue = [{ text: '后插话' }];
+          if (scenario.outcome === 'incomplete') {
+            return [{ kind: 'token', delta: '未跑测试' }, { kind: 'finishReason', reason: 'stop' }, { kind: 'done' }];
+          }
+          return [{ kind: 'token', delta: '完成' }, { kind: 'finishReason', reason: 'stop' }, { kind: 'done' }];
+        },
+      }),
+    });
+    unit.session.name = '会话A';
+    unit.session.memory = { recent: [...longHistory] };
+    unit.session._ctxRealFloor = { total: 950 };
+    if (scenario.pendingSends) unit.session._pendingSends = scenario.pendingSends;
+    if (scenario.followupDrain) unit.session._followupDrainInFlight = true;
+    const typed = scenario.outcome === 'incomplete' ? '运行 `npm test` 后完成' : '修改并说明';
+    await unit.host.prepare(unit.session, typed, { unattended: scenario.unattended, notice: scenario.notice }, unit.config);
+    const runOpts = {
+      session: unit.session,
+      root: unit.session.project,
+      config: { ...unit.config, autoHandoffLimit: 1000, autoHandoffRatio: 0.75 },
+      mode: 'agent',
+      notice: scenario.notice,
+      messages: [],
+    };
+    const ctx = frozenFunctions(unit, { __olWave3LegacyRun: () => assert.fail('legacy selected') });
+    if (scenario.throwErr) {
+      await assert.rejects(ctx.lnr(runOpts), /network boom/);
+    } else {
+      await ctx.lnr(runOpts);
+    }
+    assert.equal(handoffs, scenario.expectHandoff ? 1 : 0, scenario.name);
+  }
+
+  // 2) 旧循环路径：awaitingUserReply / planOffer / lastError / cancelledByUser 不触发；异步失败必须清理 _autoHandoffPending
+  for (const badState of [
+    { _lastRunState: { outcome: 'awaiting_user' } },
+    { _lastRunState: { awaitingUserReply: true } },
+    { _lastRunState: { mode: 'plan' } },
+    { memoryExtra: { role: 'assistant', content: '方案', _ideMeta: { planOffer: true } } },
+    { _lastRunState: { outcome: 'failed', error: 'boom' } },
+    { _lastRunState: { cancelledByUser: true } },
+    { lastError: 'err' },
+  ]) {
+    let handoffs = 0;
+    const unit = fixture({
+      isCurrent: () => true,
+      autoHandoff: async () => { handoffs++; return { id: 'next-2' }; },
+    });
+    unit.session.name = '旧循环';
+    unit.session.memory = { recent: [...longHistory, ...(badState.memoryExtra ? [badState.memoryExtra] : [])] };
+    unit.session._ctxRealFloor = { total: 950 };
+    if (badState._lastRunState) unit.session._lastRunState = badState._lastRunState;
+    if (badState.lastError) unit.session.lastError = badState.lastError;
+    await unit.host.prepare(unit.session, '继续', {}, unit.config);
+    const ctx = frozenFunctions(unit, { __olWave3LegacyRun: async () => {} });
+    await ctx.lnr({
+      session: unit.session,
+      root: unit.session.project,
+      config: { ...unit.config, autoHandoffLimit: 1000, autoHandoffRatio: 0.75 },
+      messages: [],
+    });
+    assert.equal(handoffs, 0);
+  }
+
+  // _autoHandoffPending 在异步失败后必须被清理
+  {
+    const unit = fixture({
+      isCurrent: () => true,
+      autoHandoff: async () => { throw new Error('create failed'); },
+    });
+    unit.session.name = '失败清理';
+    unit.session.memory = { recent: [...longHistory] };
+    unit.session._ctxRealFloor = { total: 950 };
+    await unit.host.prepare(unit.session, '继续', {}, unit.config);
+    const ctx = frozenFunctions(unit, { __olWave3LegacyRun: async () => {} });
+    await ctx.lnr({
+      session: unit.session,
+      root: unit.session.project,
+      config: { ...unit.config, autoHandoffLimit: 1000, autoHandoffRatio: 0.75 },
+      messages: [],
+    });
+    assert.equal(unit.session._autoHandoffPending, false);
+    assert.equal(Boolean(unit.session._autoHandoffDone), false);
+  }
+
+  // 3) 从已补丁 dist 提取真实 HOST（含 t$/QQ/XQ/q$ 异步竞态）：严格渲染 1 个助手气泡，且 memory 首条为 user 桥接
+  const hostStart = bundle.indexOf('/* __OL_CONTEXT_HOST_START__ */');
+  const hostEnd = bundle.indexOf('/* __OL_CONTEXT_HOST_END__ */');
+  assert.ok(hostStart >= 0 && hostEnd > hostStart, 'dist main bundle must carry HOST anchors');
+  const hostSection = bundle.slice(hostStart, hostEnd);
+  let capturedDeps = null;
+  const createdSessions = [];
+  const tCalls = [];
+  let pCalls = 0;
+  let qqPromise = null;
+  const simSessions = [];
+  function renderMsg(role, content, sess) {
+    sess.container.children.push({ role, content, className: 'msg ' + role });
+  }
+  async function simQQ(idx) {
+    await Promise.resolve(); // 模拟 await EQ() 异步微任务
+    const s = simSessions[idx];
+    if (!s || s._rendered) return;
+    s._rendered = true;
+    for (const m of s.memory.recent) {
+      if (m.role !== 'assistant' && m._ideMeta?.notice?.quiet) continue;
+      renderMsg(m.role, m.content, s);
+    }
+  }
+  const hostCtx = vm.createContext({
+    __olCreateContextHost: d => { capturedDeps = d; return {}; },
+    B3: () => true, G3: () => false, l1: async () => ({}), s1: () => ({}), z3: {}, d2: '',
+    __olSettingsPath: () => 'settings.json', J: { homeDir: async () => '/tmp', invoke: async () => ({}) },
+    eqe: c => c?.type, E4: () => true,
+    Q: () => simSessions[0],
+    $: () => {},
+    p$: () => { pCalls++; },
+    q$: (role, text, sess) => renderMsg(role, text, sess),
+    t$: (title, mode, project, reuse) => {
+      tCalls.push({ title, mode, project, reuse });
+      const created = {
+        id: 'created-1', name: title, mode, project,
+        container: { children: [], querySelector: () => created.container.children[0] || null },
+        memory: { recent: [], push(m) { this.recent.push(m); } },
+      };
+      simSessions.push(created);
+      createdSessions.push(created);
+      qqPromise = simQQ(simSessions.length - 1);
+      return created;
+    },
+    E$: () => 1000, oZ: () => 1000,
+    eM: async () => {}, N8e: () => {}, x5e: () => {}, C3e: { start: () => {} },
+    window: {}, document: {}, console, Promise, JSON, Set, Array, Number, String, Boolean, Error, Date,
+  });
+  vm.runInContext(hostSection + ';__olContextHost();', hostCtx);
+  assert.ok(capturedDeps && typeof capturedDeps.autoHandoff === 'function');
+  const sourceSession = {
+    id: 'orig-1', name: '原项目会话', mode: 'agent', project: '/tmp/my-repo',
+    goal: { title: 'Keep Goal', steps: ['s1'] },
+    _runGen: 1, memory: { recent: [...longHistory] }, _ctxRealFloor: { total: 950 },
+  };
+  simSessions.push(sourceSession);
+  const host = createContextHost({
+    setting: () => true, memoryEnabled: () => false, refreshSettings: async () => {},
+    invoke: async () => ({ enabled: false }),
+    request: async () => ({ ok: true, context: '', diagnostics: [] }),
+    notify: () => {}, manualPersistence: () => false, toolName: c => c.type, succeeded: () => true,
+    isCurrent: capturedDeps.isCurrent,
+    contextLimit: capturedDeps.contextLimit,
+    autoHandoff: capturedDeps.autoHandoff,
+  });
+  await host.prepare(sourceSession, '继续', {}, {});
+  await host.run({ session: sourceSession, root: sourceSession.project, config: { autoHandoffLimit: 1000, autoHandoffRatio: 0.75 }, messages: [] }, async () => 'ok');
+  await qqPromise;
+  assert.equal(tCalls.length, 1);
+  assert.deepEqual(tCalls[0], { title: '原项目会话 · 续', mode: 'agent', project: '/tmp/my-repo', reuse: false });
+  const created = createdSessions[0];
+  assert.deepEqual(created.goal, { title: 'Keep Goal', steps: ['s1'] });
+  assert.equal(created.memory.recent.length, 2);
+  assert.equal(created.memory.recent[0].role, 'user', '新会话首条必须是 user 桥接');
+  assert.equal(created.memory.recent[0]._ideMeta?.notice?.quiet, true);
+  assert.equal(created.memory.recent[1].role, 'assistant');
+  assert.equal(created.container.children.length, 1, '异步 QQ/XQ 竞态下 DOM 只能渲染 1 次交接气泡');
+  assert.equal(created.container.children[0].role, 'assistant');
+  assert.equal(sourceSession._autoHandoffDone, true);
+  assert.equal(sourceSession._lastRunState?.autoHandoffDone, true);
+  assert.equal(pCalls, 1);
+});

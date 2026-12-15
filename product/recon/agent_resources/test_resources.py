@@ -57,9 +57,13 @@ EVIDENCE = audit.PRODUCT.parent / 'design/status/evidence/agent_resources_202612
 
 
 def run():
-    """正常模式写脱敏证据；变异模式只确认守卫能抓到被放回的索引错误。"""
-    mutate = sys.argv[1:] == ['--mutate']
-    if sys.argv[1:] not in ([], ['--mutate']):
+    """默认只读验证，不改写 Git 跟踪证据；传 --write-evidence（或设 OPENLUMIND_WRITE_EVIDENCE=1）才写回。"""
+    args = sys.argv[1:]
+    mutate = args == ['--mutate']
+    write_evidence = args == ['--write-evidence'] or (
+        args == [] and sys.modules['os'].environ.get('OPENLUMIND_WRITE_EVIDENCE') == '1'
+    )
+    if args not in ([], ['--mutate'], ['--write-evidence']):
         print('FAIL unsupported arguments')
         print('0/1 passed')
         return 1
@@ -80,22 +84,23 @@ def run():
         for label in failures:
             print('FAIL', label)
         passed = len(results) - len(failures)
-        payload = {'schema': 1, 'observed_at': '2026-12-13', 'mode': 'offline',
-                   'checks': {'passed': passed, 'total': len(results), 'failures': failures},
-                   'R01': report['R01'], 'R02': {k: v for k, v in report['R02'].items() if k != 'rows'},
-                   'R03': {k: v for k, v in report['R03'].items() if k != 'rows'}, 'R04': report['R04'],
-                   'R05': {'snapshot_paths': report['R05']['snapshot_paths'], 'paths_matched': report['R05']['paths_matched'],
-                           'local': report['R05']['local'], 'in_build': report['R05']['in_build'],
-                           'chunks': report['R05']['chunks'], 'unindexed': report['R05']['unindexed'],
-                           'duplicates': report['R05']['duplicates'],
-                           'domains': {k: {x: v for x, v in row.items() if x != 'query'}
-                                      for k, row in report['R05']['domains'].items()}},
-                   'R06': report['R06'], 'R07': report['R07'], 'R08': report['R08'],
-                   'external_conditions': {'R04': 'owner-provided isolated MCP configuration required',
-                                           'R06': 'template rights/version manifest required for full-library claim',
-                                           'R08': 'account owner must handle credential disposition'}}
-        EVIDENCE.parent.mkdir(parents=True, exist_ok=True)
-        EVIDENCE.write_text(json.dumps(payload, ensure_ascii=False, sort_keys=True, indent=2) + '\n', encoding='utf-8')
+        if write_evidence:
+            payload = {'schema': 1, 'observed_at': '2026-12-13', 'mode': 'offline',
+                       'checks': {'passed': passed, 'total': len(results), 'failures': failures},
+                       'R01': report['R01'], 'R02': {k: v for k, v in report['R02'].items() if k != 'rows'},
+                       'R03': {k: v for k, v in report['R03'].items() if k != 'rows'}, 'R04': report['R04'],
+                       'R05': {'snapshot_paths': report['R05']['snapshot_paths'], 'paths_matched': report['R05']['paths_matched'],
+                               'local': report['R05']['local'], 'in_build': report['R05']['in_build'],
+                               'chunks': report['R05']['chunks'], 'unindexed': report['R05']['unindexed'],
+                               'duplicates': report['R05']['duplicates'],
+                               'domains': {k: {x: v for x, v in row.items() if x != 'query'}
+                                          for k, row in report['R05']['domains'].items()}},
+                       'R06': report['R06'], 'R07': report['R07'], 'R08': report['R08'],
+                       'external_conditions': {'R04': 'owner-provided isolated MCP configuration required',
+                                               'R06': 'template rights/version manifest required for full-library claim',
+                                               'R08': 'account owner must handle credential disposition'}}
+            EVIDENCE.parent.mkdir(parents=True, exist_ok=True)
+            EVIDENCE.write_text(json.dumps(payload, ensure_ascii=False, sort_keys=True, indent=2) + '\n', encoding='utf-8')
         print(f'{passed}/{len(results)} passed')
         return int(bool(failures) or not results)
     except Exception as exc:

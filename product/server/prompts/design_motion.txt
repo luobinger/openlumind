@@ -15,6 +15,6 @@
 
 ## Compose, do not pile up
 
-One signature moment + reusable section reveals + micro-interaction feedback. Never a scrub-pinned story, parallax, tilt, marquee, particles, or blanket section fade-up. One easing (`cubic-bezier(0.16,1,0.3,1)`), one scale: 120ms feedback, 200ms transitions, 300–500ms entrances.
+One signature moment + reusable section reveals + micro-interaction feedback. Never pile a scrub-pinned story, parallax, tilt, marquee and particles on one page, and never use blanket section fade-up. One easing (`cubic-bezier(0.16,1,0.3,1)`), one scale: 120ms feedback, 200ms transitions, 300–500ms entrances.
 
 Every effect ships three things or it does not ship: a mobile story (drop pin/parallax/tilt/autoplay below 768px, reveal ~12px), a `prefers-reduced-motion` fallback keeping the information and dropping the movement, and a keyboard/assistive path — split text keeps its `aria-label`, hover-only effects are never the sole affordance, anything autoplaying can be paused.

@@ -9,7 +9,7 @@ description: "OpenLumind 自带的原生界面规范：SwiftUI / UIKit / AppKit�
 
 ## 0. 开始前
 - 先认清目标平台，再读项目里这次对话已经写过的界面文件，照这份规范和平台的规矩对一遍；已有的文件沿用，不重做。
-- Python 写的桌面程序（Flet / PySide）有现成的大厂组件库底子：`scaffold(action="web", path=<目录>, style="material" | "apple" | "fluent", framework="flet" | "pyside")`；哪种情况用哪个看 `design(action="kit")` 的回执；别用裸 tkinter 或手写一大段样式表画控件。
+- Python 写的桌面程序（Flet / PySide）有现成的大厂组件库底子：`scaffold(action="web", path=<目录>, style="material" | "apple" | "fluent", framework="flet" | "pyside")`（macOS 用 `apple`，Windows 用 `fluent`，跨平台默认 `material`，直接走本地脚手架而不走网页套件查询）；别用裸 tkinter 或手写一大段样式表画控件。
 - 从零做多页面、多弹窗界面时，第一步只先落 1 个主屏骨架并跑起来看，副页面、次级列表、弹窗和边缘反模式留到首屏文件落盘后再逐屏迭代——不要在动第一刀之前把所有页面在思考里一次想全。
 
 ## 1. 先认平台，用平台自己的设计语言

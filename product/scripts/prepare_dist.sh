@@ -173,6 +173,8 @@ if [ "$MODE" = "apply" ]; then
   # 高级/逆向动作与 app/system 桌面路径保持原样。
   say "machine probe routing (machine -> machine_probe_command)"
   OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_machine_probe.py"
+  say "dist wiring (Flet/PySide dKt, scaffold path/preset, auth_matrix clear)"
+  OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_dist_wiring.py"
 
   # 5) 强调色与正文排版的覆盖表 + 从纯净上游 index.html 幂等注入全部运行时脚本与样式。
   #    ol_*.js 必须严格排在 <script type="module" ...> 之前，ol-theme.css 排在 </head> 之前，
@@ -322,6 +324,9 @@ OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_browser_wave3.py" --check
 # 未打补丁的基线在 Node 桩里会立刻红（machine_status 未注册）。
 OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_machine_probe.py" --check
 OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/test_machine_probe.py"
+OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_dist_wiring.py" --check
+OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/test_dist_wiring.py"
+OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/test_auto_handoff.py"
 cmp -s "$ROOT/product/app/src/agent/test-flow-image.js" "$DIST/assets/test-flow-image.js" || die "dist test-flow-image.js differs from source"
 cmp -s "$ROOT/product/app/src/agent/test-flow.js" "$DIST/assets/test-flow.js" || die "dist test-flow.js differs from source"
 cmp -s "$PATCHES/ol_test_flow.js" "$DIST/assets/ol_test_flow.js" || die "dist ol_test_flow.js differs from release source"
@@ -345,7 +350,7 @@ grep -q '/assets/ol-theme.css' "$DIST/index.html" || die "index.html does not lo
 # 6) accent sweep: no hardcoded info-blue left in dist css/js
 "$PY" "$PATCHES/patch_accent.py" "$DIST/assets" --check >/dev/null || die "hardcoded #1a73e8 left in dist assets (accent not unified)"
 # 6b) 0.14.32 patched ES module chunks parse cleanly
-for chunk in "$DIST"/assets/main-*.js "$DIST"/assets/desktop-mode-*.js "$DIST"/assets/film-format-*.js "$DIST"/assets/i18n-*.js "$DIST"/assets/overlay-*.js "$DIST"/assets/package-*.js; do
+for chunk in "$DIST"/assets/main-*.js "$DIST"/assets/msg-time-*.js "$DIST"/assets/desktop-mode-*.js "$DIST"/assets/film-format-*.js "$DIST"/assets/i18n-*.js "$DIST"/assets/overlay-*.js "$DIST"/assets/package-*.js; do
   [ -f "$chunk" ] || continue
   node --input-type=module --check < "$chunk" || die "chunk has a syntax error: $(basename "$chunk")"
 done

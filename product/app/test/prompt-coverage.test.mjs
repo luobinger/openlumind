@@ -158,7 +158,8 @@ const RETIRED_SHA = {
   next_action: ["6825461eb0e92fdd", "ide/src/main.js 的 _ASK_PREDICT_SYSTEM"],
   compact: ["8f932b79ccd35757", 'ide/src/main.js 里 _P(\"compact\", …) 的第二参数'],
   research_prompt: ["67f50abfe717ef24", 'ide/src/main.js 里 _P(\"research_prompt\", …) 的第二参数（已同步 87 工具名）'],
-  design_research_prompt: ["5c13d54eba296a6a", 'ide/src/main.js 里 _P(\"design_research_prompt\", …) 的第二参数'],
+  // 2026-12-15 同步：修正第 4 行由只读子智能体在返回蓝图中输出供主智能体写入 reference/notes.md 的要点，并已同步至 main.js _P("design_research_prompt", …)。
+  design_research_prompt: ["2a25c04ee58d258b", 'ide/src/main.js 里 _P(\"design_research_prompt\", …) 的第二参数'],
   edit_rewrite: ["0bbe60046596aebc", 'ide/src/main.js 里 _P(\"edit_rewrite\", …) 的第二参数'],
   edit_transform: ["94169a59438d84a2", 'ide/src/main.js 里 _P(\"edit_transform\", …) 的第二参数'],
   // 2026-08-26 刻意同步：活版本（ide/src/main.js 的 _SUBAGENT_SYSTEM）里那句
