@@ -65,3 +65,13 @@
   - 守卫 `test_cross_layer_contracts.py` 校验工具目录动作/参数与 Rust 命令注册一致；变异验证（临时删掉 console 动作）转红，恢复通过。
 - 验证：真实 Chrome 端到端测试 `browser::ext::tests::real_chrome_console_network_emulate_and_init_script` 通过（本地 HTTP 夹具实测 console、network 列表/详情、dark+Asia/Shanghai+zh-CN 模拟、init script 注入后导航生效与 clear）；`browser::ext::` 单测通过；`test_cross_layer_contracts.py` 6/6；`run_offline.sh` 123 files / 965/965 Python + 19 Node = 984/984 ALL GREEN。
 - 未做：browser downloads 列表（headless_chrome 未暴露浏览器级 CDP 会话，需要另补 Browser.setDownloadBehavior/下载事件通道）；route/probe/rpc/extensions 等仍待后续批次。未重装、未推送、未触碰 dev/main。
+
+
+## 同日晚 · P1 浏览器扩展动作第二批（route / downloads）
+
+- `browser_route`：fetch 与 XHR 请求改写（按 url 子串/正则匹配，支持合成 status/body/bodyPath/requestHeaders/block，hits 统计命中，clear 清空）；规则用 CDP init script 持久化到后续文档，当前页立即生效。`browser_observer.js` 增加匹配路由、响应头合成与 XHR 合成响应/阻断。
+- `browser_downloads`：在 `configure_new_tab` 与命令内通过 `Page.setDownloadBehavior` 把 Chrome 下载落到会话专属 `downloads/` 目录，按时间倒序列出文件（含 `.crdownload` partial 标记），支持 waitMs。
+- schema 增加 `route`/`downloads` 动作及 block/body/bodyPath/requestHeaders/contentType/clear/status 参数；跨层守卫覆盖新命令并做变异验证（删掉动作转红，恢复通过）。
+- 真实 Chrome 端到端测试扩展验证：fetch/XHR 被 route 改写为 503 + 自定义正文且 hits=2，点击下载链接后 downloads 列出 fixture.txt；全部通过。
+- 验证：`browser::ext::` 单测、真实 Chrome 端到端测试通过；`test_cross_layer_contracts.py` 6/6；`run_offline.sh` 984/984 ALL GREEN。
+- 仍未做：browser probe/rpc/extensions、抓包代理的 proxy_set_rules / capture_replay_cmd / proxy_ws_send / ensure_capture_tool；未重装、未推送、未触碰 dev/main。

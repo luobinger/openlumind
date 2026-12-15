@@ -721,5 +721,27 @@
       "browser_extensions"
     ],
     "installed": "未重装；dev/main 未触碰；未推送"
+  },
+  "p1_browser_ext_batch2_2026_12_15": {
+    "branch": "feat/skills-delivery-bundle",
+    "commands": [
+      "browser_route",
+      "browser_downloads"
+    ],
+    "verified": {
+      "real_chrome_e2e": "route fetch/XHR + downloads passed",
+      "contract_tests": "6/6 passed (mutation red then restored)",
+      "run_offline": "123 files / 965 Python + 19 Node = 984/984 ALL GREEN"
+    },
+    "deferred": [
+      "browser_probe",
+      "browser_rpc",
+      "browser_extensions",
+      "proxy_set_rules",
+      "capture_replay_cmd",
+      "proxy_ws_send",
+      "ensure_capture_tool"
+    ],
+    "installed": "未重装；dev/main 未触碰；未推送"
   }
 }
