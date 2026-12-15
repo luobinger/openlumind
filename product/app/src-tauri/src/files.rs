@@ -4069,6 +4069,8 @@ mod tests {
 
     #[test]
     fn creating_a_project_binds_it_as_a_workspace_root() {
+        let _roots_guard = roots_serial();
+        let _serial = crate::test_env::EnvGuard::serial();
         // 真跑一次：建目录 → 注册成工作区根 → 目录里能写文件。
         // 只断言"参数校验能拒"是不够的——这个工具存在的意义是让没有工作区的智能体开得了工。
         let name = format!("mrday-test-{}", std::process::id());
@@ -4493,6 +4495,7 @@ mod tests {
     /// `writeReceiptText` 逐字一致。
     #[test]
     fn diagnosed_write_reports_created_rewritten_and_utf8_bytes() {
+        let _roots_guard = roots_serial();
         let root = std::env::temp_dir().join(format!("p03-write-receipt-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&root).unwrap();
         register_workspace_root(root.to_string_lossy().into_owned()).unwrap();
@@ -4928,6 +4931,7 @@ mod tests {
     #[test]
     fn dangling_symlink_outside_workspace_is_rejected_by_boundary_and_copy() {
         use std::os::unix::fs::symlink;
+        let _roots_guard = roots_serial();
         let ws = temp_file("dangling-ws");
         std::fs::create_dir_all(&ws).unwrap();
         register_workspace_root(ws.to_string_lossy().into_owned()).unwrap();
@@ -5186,6 +5190,7 @@ mod tests {
 
     #[test]
     fn ensure_and_register_workspace_root_creates_valid_dir_and_blocks_unsafe_targets() {
+        let _roots_guard = roots_serial();
         let fake_home = std::env::temp_dir().join(format!(
             "ol_ensure_ws_{}_{:?}",
             std::process::id(),
