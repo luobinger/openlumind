@@ -4,18 +4,18 @@
   "binary_name": "lumind-ide",
   "installed_app_path": "~/Applications/OpenLumind.app",
   "installed_binary_name": "lumind-ide",
-  "installed_sha256": "011ea9ef0306be806d5076360fc3f6de0dce83cd5ae0eb185fd9ff65fac120a7",
-  "installed_sha256_short": "011ea9ef…",
+  "installed_sha256": "83395985a6393b969a5ce3767da976af9f755a5c04b82660c029d883222a2b37",
+  "installed_sha256_short": "83395985…",
   "installed_date": "2026-12-15",
-  "rollback_backup": "OpenLumind.app.bak-20261215-104653",
+  "rollback_backup": "OpenLumind.app.bak-20261215-205744",
   "latest_session_log": "design/status/session_log_2026-12-15_ui-design补全与设计规则对齐.md",
-  "latest_session_title": "ui-design 补全、多批次能力对齐、教学浮层 ACL、三轨根因修复与提示词专项审计全门禁收口",
+  "latest_session_title": "feat/skills-delivery-bundle d0879bcf 覆盖安装、真机冒烟与全面审计收口",
   "source_branch": "feat/skills-delivery-bundle",
-  "installed_source_commit": "e6c58be3e71d055a5a2ff98f3a3b42ca995d041a",
+  "installed_source_commit": "d0879bcf",
   "latest_code_commit": "51767675",
-  "source_base_commit": "e6c58be3e71d055a5a2ff98f3a3b42ca995d041a",
-  "status_closeout_commit": "51767675",
-  "head_policy": "已装应用 ~/Applications/OpenLumind.app（lumind-ide 011ea9ef…，openlumind-brain aec91771…）仍自 feat/skills-delivery-bundle @ e6c58be 构建；当前源码 feat/skills-delivery-bundle 已领先已装包（代码基线 51767675，含下午多批次推进 + c1080b24 + 三轨根因修复 + 跨轨接口对齐 + EnvGuard + 提示词 P0/P1/P2 审计修复，以及本次状态文档收口）。未重装、未推送；dev (7a0caad) 与 main (6dc2a70) 自 2026-12-15 起冻结，禁止改动、合并、推送。",
+  "source_base_commit": "d0879bcf",
+  "status_closeout_commit": "d0879bcf",
+  "head_policy": "已装应用 ~/Applications/OpenLumind.app（lumind-ide 83395985…，openlumind-brain c3d92e08…）自 feat/skills-delivery-bundle @ d0879bcf 构建并覆盖安装（代码基线 51767675，含下午多批次推进 + c1080b24 + 三轨根因修复 + 跨轨接口对齐 + EnvGuard + 提示词 P0/P1/P2 审计修复 + d0879bcf 状态收口）。与源码零代码差集（仅本次状态文档收口提交）；未推送；dev (7a0caad1) 与 main (6dc2a70e) 自 2026-12-15 起冻结，禁止改动、合并、推送。",
   "branch_freeze": {
     "since": "2026-12-15",
     "scope": [
@@ -34,8 +34,28 @@
     ],
     "approved_by": "用户（2026-12-15 指令；解冻/合并到 dev 须用户另行明确批准）"
   },
-  "source_delivery": "已装应用仍自 feat/skills-delivery-bundle @ e6c58be 构建（lumind-ide 011ea9ef…、openlumind-brain aec91771…）；当前源码已推进至 51767675，未重装、未推送、未合入 dev/main。",
-  "source_vs_installed": "源码已领先已装包：已装包为 e6c58be（011ea9ef…），当前 feat/skills-delivery-bundle 代码基线已至 51767675（包含下午 17 笔推进提交 + c1080b24 + 2edbfc9e..f60ec628 三轨根因修复/跨轨对齐/EnvGuard + 51767675 提示词 P0/P1/P2 审计修复，另附本次状态文档收口提交）。dev 7a0caad / main 6dc2a70 冻结且未包含该分支。",
+  "source_delivery": "已装应用自 feat/skills-delivery-bundle @ d0879bcf 构建并覆盖安装（lumind-ide 83395985…、openlumind-brain c3d92e08…）；未推送、未合入 dev/main。",
+  "source_vs_installed": "零代码差集（仅本次状态文档收口提交）：已装包即自 feat/skills-delivery-bundle @ d0879bcf 构建（lumind-ide 83395985…、openlumind-brain c3d92e08…，代码基线 51767675）。dev 7a0caad1 / main 6dc2a70e 冻结且未包含该分支。",
+  "d0879bcf_install_and_smoke": {
+    "verified_at": "2026-12-15",
+    "status": "built, installed, verified and live smoke tested from feat/skills-delivery-bundle @ d0879bcf; dev/main frozen, not pushed",
+    "source_commit": "d0879bcf",
+    "previous_installed_sha256": "011ea9ef0306be806d5076360fc3f6de0dce83cd5ae0eb185fd9ff65fac120a7",
+    "previous_brain_sha256": "aec917719d4ee97005c8f344a61ca50c53edcbc6489556454f25c41ff75c4bc2",
+    "installed_sha256": "83395985a6393b969a5ce3767da976af9f755a5c04b82660c029d883222a2b37",
+    "brain_sha256": "c3d92e081014c924a73aa8156b5b992cb7a16f1e2cbe0a7090062af31a07c13e",
+    "rollback_backup": "OpenLumind.app.bak-20261215-205744",
+    "install_verify": "install_app.sh build (exit 0, 419s) / install (exit 0, 3s) / verify (exit 0, 0s); bundle ai.openlumind v1.2.0; authority Lumind Local Signing; --check-resources 1624 files / 116 bundled_skills / 92 tools (tools_legacy_v3 144, tools_v2 142) / 2046 knowledge_chunks / resource_version 0e2b1f9abdb86be3f570e7c879eaccfb60dc40c991118a6b8f5a964af48c536c; browser-host chrome-extension://fbeopeefklpncoppagkjephphmmjknfa/; test_bundled_host 3/3 passed",
+    "bundled_code_verification": "lumind-ide contains local_concurrency_qa, browser_resolve_ref, browser_console, browser_network, browser_emulate, browser_init_script, browser_route, browser_downloads, browser_check, browser_peek, mobile_sim_screenshot, COMPUTER_CHROME_GUARD, HID_UNSUPPORTED, AX_UNAVAILABLE, teach-overlay",
+    "live_smoke": {
+      "health": "HTTP 200; status ok; managed true; runtime_protocol 1; tools 92; tools_legacy_v3 144; knowledge_chunks 2046; version 0dc6858f668a08c5; pid 17025 (ready in ~2s)",
+      "no_token_auth": "GET /api/custom-models -> HTTP 401 local_runtime_unauthorized",
+      "custom_models_config": "absent before and after install/smoke",
+      "crash_log": "crash.log 195 lines / 4931 B (mtime 2026-12-15 19:42:07) and crash-events.jsonl 117 lines / 8271 B unchanged (0 new entries)",
+      "runtime_fast_check": "OPENLUMIND_E2E_BRAIN=.../openlumind-brain test_runtime.py 7/7 passed (full OPENLUMIND_CHAT_E2E=1 skipped for lightweight smoke)",
+      "app_state_after_smoke": "cleanly quit via AppleScript in ~2s; no residual lumind-ide/openlumind-brain process; port 8787 free"
+    }
+  },
   "e6c58be_install_and_smoke": {
     "verified_at": "2026-12-15",
     "status": "fast-forward merged on feat/skills-delivery-bundle (e6c58be); built, installed, verified and live smoke tested; dev/main frozen, not pushed",
@@ -836,8 +856,8 @@
   "track_d_full_audit_closure_2026_12_15": {
     "verified_at": "2026-12-15",
     "branch": "feat/skills-delivery-bundle",
-    "installed_source_commit": "e6c58be3e71d055a5a2ff98f3a3b42ca995d041a",
-    "installed_sha256_short": "011ea9ef…",
+    "installed_source_commit": "d0879bcf",
+    "installed_sha256_short": "83395985…",
     "base_commit": "c1080b24",
     "latest_code_commit": "51767675",
     "commits": [
@@ -858,7 +878,7 @@
       "run_offline_sh": "126 files / 1002 python + 19 node = 1021/1021 ALL GREEN"
     },
     "prompt_audit_fixes": "P0-1 伪系统标签中和 (<system-reminder>/〔系统编排提示…〕/【系统编排提示…】); P0-2 workspace_convention_block 禁符号链接读盘与标签中和; P0-3 prompts.rs Mr. Day One -> OpenLumind; P1-1/P2-2 Anthropic system 去重/忽略 tool 与 assistant/tool_use git 检测; P1-3 context_extras 正序与 advisor 双端一致（尊重显式 x-ide-tools）; P1-4 design_tokens Tailwind 分支限定; P1-5 audio/animation/design_research_prompt 无效工具名清理并同步 skill_snapshot.json 与 prompt-coverage.test.mjs; P2-3 mcp_config_block __openlumind 优先; P2-4 system_invariants 消除代词歧义; 同步修复 test_cross_layer_contracts.py 与 test_assemble_keys.py。",
-    "not_installed": true,
+    "not_installed": false,
     "not_pushed": true,
     "dev_main_frozen": true
   }

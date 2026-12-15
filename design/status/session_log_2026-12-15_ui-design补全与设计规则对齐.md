@@ -135,3 +135,25 @@
   6. `test_brain.py`：**270/270 passed**
   7. `bash product/recon/run_offline.sh`：**126 files / 1002 Python + 19 Node = 1021/1021 ALL GREEN**（含 `test_teach_overlay.py` 4/4、`test_rust_oracle_parity.py` 1/1、`test_skills.py` 4/4）
 - 交付状态：仅在本地 `feat/skills-delivery-bundle` 提交；未重装、未 `git push`；`dev` (`7a0caad`) 与 `main` (`6dc2a70`) 冻结未动。
+
+## 2026-12-15 晚 · `feat/skills-delivery-bundle` `d0879bcf` 覆盖安装与真机冒烟
+
+- **构建来源**：`feat/skills-delivery-bundle` @ `d0879bcf`（代码基线 `51767675`）；`dev` (`7a0caad1`) 与 `main` (`6dc2a70e`) 冻结未动，未执行 `git push`。
+- **构建 / 安装 / 校验**：
+  - `bash product/scripts/install_app.sh build`：`exit 0`，耗时 `419s`（6m59s）；`test_bundled_host` `3/3 passed`。
+  - `bash product/scripts/install_app.sh install`：`exit 0`，耗时 `3s`；旧备份 `OpenLumind.app.bak-20261215-104653` 已由清理脚本回收，新回滚点 `OpenLumind.app.bak-20261215-205744`。
+  - `bash product/scripts/install_app.sh verify`：`exit 0`，耗时 `0s`；bundle `ai.openlumind` v`1.2.0`，签名 `Lumind Local Signing`。
+- **产物 SHA256 与资源校验**：
+  - 旧 `lumind-ide`：`011ea9ef0306be806d5076360fc3f6de0dce83cd5ae0eb185fd9ff65fac120a7` → 新 `lumind-ide`：`83395985a6393b969a5ce3767da976af9f755a5c04b82660c029d883222a2b37`（`83395985…`）。
+  - 旧 `openlumind-brain`：`aec917719d4ee97005c8f344a61ca50c53edcbc6489556454f25c41ff75c4bc2` → 新 `openlumind-brain`：`c3d92e081014c924a73aa8156b5b992cb7a16f1e2cbe0a7090062af31a07c13e`（`c3d92e08…`）。
+  - `--check-resources`：`1624` files / `116` bundled_skills / `92` tools（`tools_legacy_v3: 144`、`tools_v2: 142`）/ `2046` knowledge_chunks / `resource_version` `0e2b1f9abdb86be3f570e7c879eaccfb60dc40c991118a6b8f5a964af48c536c`。
+  - `lumind-ide` 符号/字面量核验：命中 `local_concurrency_qa`、`browser_resolve_ref`、`browser_console`、`browser_network`、`browser_emulate`、`browser_init_script`、`browser_route`、`browser_downloads`、`browser_check`、`browser_peek`、`mobile_sim_screenshot`、`COMPUTER_CHROME_GUARD`、`HID_UNSUPPORTED`、`AX_UNAVAILABLE`、`teach-overlay`。
+- **真机冒烟**：
+  - `open -a ~/Applications/OpenLumind.app` 后约 2s `/health` 就绪：HTTP 200，`status: ok`、`managed: true`、`runtime_protocol: 1`、`tools: 92`、`tools_legacy_v3: 144`、`knowledge_chunks: 2046`、`version: 0dc6858f668a08c5`、`pid: 17025`。
+  - 无令牌 `GET http://127.0.0.1:8787/api/custom-models` → HTTP 401 `{"error": "local_runtime_unauthorized"}`。
+  - `~/.openlumind/custom-models.json` 安装前后均不存在（未改动）。
+  - `crash.log`（195 行 / 4931 B，mtime `2026-12-15 19:42:07`）与 `crash-events.jsonl`（117 行 / 8271 B）零新增。
+  - AppleScript 正常退出（约 2s），确认无残留 `lumind-ide` / `openlumind-brain` 进程，`:8787` 端口已释放。
+- **轻量复核**：
+  - `OPENLUMIND_E2E_BRAIN=~/Applications/OpenLumind.app/Contents/MacOS/openlumind-brain product/local_brain_gateway/.venv/bin/python product/recon/agent_runtime/test_runtime.py`：`7/7 passed`（轻量冒烟未跑耗时 ~9 分钟的 `OPENLUMIND_CHAT_E2E=1`）。
+
