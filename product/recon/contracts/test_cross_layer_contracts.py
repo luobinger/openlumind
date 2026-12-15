@@ -514,14 +514,19 @@ class CrossLayerContractTests(unittest.TestCase):
 
         src_dir = PRODUCT / "app" / "src-tauri" / "src"
         net_src = (src_dir / "net.rs").read_text(encoding="utf-8").split("#[cfg(test)]")[0]
-        self.assertIn("pub async fn local_concurrency_qa(", net_src)
-        self.assertIn("options: Option<HttpRequestOptions>", net_src)
-        self.assertIn("set_cookies", net_src)
+        ext_src = (src_dir / "http_ext.rs").read_text(encoding="utf-8").split("#[cfg(test)]")[0]
+        self.assertIn("pub(crate) fn decode_body_text(", net_src)
+        self.assertIn("pub async fn http_request(", ext_src)
+        self.assertIn("pub async fn local_concurrency_qa(", ext_src)
+        self.assertIn("options: Option<HttpRequestOptions>", ext_src)
+        self.assertIn("set_cookies", ext_src)
         lib_src = (src_dir / "lib.rs").read_text(encoding="utf-8")
-        self.assertIn("net::local_concurrency_qa", lib_src)
-        web_src = (src_dir / "web_scaffold.rs").read_text(encoding="utf-8")
+        self.assertIn("http_ext::local_concurrency_qa", lib_src)
+        self.assertIn("mod http_ext;", lib_src)
+        web_src = (src_dir / "web_scaffold_python.rs").read_text(encoding="utf-8")
         self.assertIn("const FLET_APP", web_src)
         self.assertIn("const PYSIDE_APP", web_src)
+        self.assertIn("web_scaffold_python::build_python_scaffold", (src_dir / "web_scaffold.rs").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

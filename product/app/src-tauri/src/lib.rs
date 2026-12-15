@@ -53,6 +53,7 @@ mod embedded_browser;
 mod media_tools;
 mod mse;
 mod net;
+mod http_ext;
 mod net_guard;
 mod office_xlsx;
 mod openlumind_ext;
@@ -92,6 +93,7 @@ mod test_env;
 mod visualize_frame;
 mod watcher;
 mod web_scaffold;
+mod web_scaffold_python;
 
 // DevTools remain compiled in for manual use, but the application window must
 // stay focused on startup instead of forcing the inspector open.
@@ -645,8 +647,8 @@ pub fn run() {
             ai::cancel_ai,
             ai::web_fetch,
             ai::web_search,
-            net::http_request,
-            net::local_concurrency_qa,
+            http_ext::http_request,
+            http_ext::local_concurrency_qa,
             net::download_file,
             net::generate_image_chat,
             proxy::proxy_available,
