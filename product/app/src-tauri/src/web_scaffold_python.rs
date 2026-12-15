@@ -6,9 +6,51 @@ pub struct PythonScaffold {
     pub style: &'static str,
     pub main_py: String,
     pub requirements: &'static str,
+    pub gitignore: &'static str,
+    pub readme: String,
     pub tokens_css: String,
     pub next: String,
     pub note: String,
+}
+
+pub const PYTHON_GITIGNORE: &str =
+    ".venv/\nvenv/\n__pycache__/\n*.py[cod]\n*$py.class\n.DS_Store\n*.local\n";
+
+fn escape_python_string(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for ch in raw.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '\0' => out.push_str("\\0"),
+            c if c.is_control() => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+fn python_readme(proj: &str, is_flet: bool, style_key: &str) -> String {
+    let stack = if is_flet { "Flet" } else { "PySide6" };
+    format!(
+        r#"# {proj}
+
+{stack} desktop app starter (`{style_key}` preset).
+
+```bash
+python3 -m venv .venv
+. .venv/bin/activate
+pip install -r requirements.txt
+python main.py
+```
+
+- Entry point: `main.py`
+- Dependencies: `requirements.txt`
+"#
+    )
 }
 
 fn python_style_key(raw: &str) -> (&'static str, &'static str) {
@@ -112,8 +154,9 @@ if __name__ == "__main__":
 pub fn build_python_scaffold(proj: &str, is_flet: bool, preset: &str, learned: &str) -> PythonScaffold {
     let (style_key, accent) = python_style_key(preset);
     let template = if is_flet { FLET_APP } else { PYSIDE_APP };
+    let escaped_proj = escape_python_string(proj);
     let main_py = template
-        .replace("__PROJECT__", proj)
+        .replace("__PROJECT__", &escaped_proj)
         .replace("__ACCENT__", accent);
     let mut note = format!(
         "已铺好 {} 桌面脚手架（main.py + requirements.txt；视觉预设 {}，主色 {}）。{} 改主窗口结构与控件即用；运行：python3 -m venv .venv && . .venv/bin/activate && pip install -r requirements.txt && python main.py。",
@@ -130,7 +173,9 @@ pub fn build_python_scaffold(proj: &str, is_flet: bool, preset: &str, learned: &
         framework: if is_flet { "flet" } else { "pyside6" },
         style: style_key,
         main_py,
-        requirements: if is_flet { "flet>=0.24\n" } else { "PySide6>=6.6\n" },
+        requirements: if is_flet { "flet>=0.24,<1.0\n" } else { "PySide6>=6.6\n" },
+        gitignore: PYTHON_GITIGNORE,
+        readme: python_readme(proj, is_flet, style_key),
         tokens_css,
         next: format!("cd {proj} && python3 -m venv .venv && . .venv/bin/activate && pip install -r requirements.txt && python main.py"),
         note,

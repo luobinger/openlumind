@@ -9,13 +9,10 @@
 //! BLOCKS link-local / cloud-metadata (169.254.0.0/16, fe80::/10), which have no
 //! legitimate agent use and are the classic SSRF target.
 
-use std::collections::HashMap;
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
 use tokio::io::AsyncWriteExt;
 
 pub(crate) const MAX_BODY: usize = 5 * 1024 * 1024; // cap on the response body we buffer

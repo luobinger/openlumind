@@ -5,8 +5,54 @@
 // starts from the same high-quality, non-AI-slop base. The agent then builds
 // pages on top (npm install + npm run dev).
 
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use tokio::fs;
+
+const MAX_TOKENS_CSS_BYTES: usize = 64 * 1024;
+
+fn validate_tokens_css(css: &str) -> Result<(), String> {
+    if css.len() > MAX_TOKENS_CSS_BYTES {
+        return Err(format!(
+            "tokens_css 超过 {} KiB 上限（当前 {} 字节）",
+            MAX_TOKENS_CSS_BYTES / 1024,
+            css.len()
+        ));
+    }
+    let import_re = regex::Regex::new(r"(?i)@\s*import\b").unwrap();
+    if import_re.is_match(css) {
+        return Err("tokens_css 不允许包含 @import 规则".into());
+    }
+    let ext_url_re = regex::Regex::new(r#"(?i)url\s*\(\s*['"]?\s*(?:https?:|//)"#).unwrap();
+    if ext_url_re.is_match(css) {
+        return Err("tokens_css 不允许引用外链 url(http://|https://)".into());
+    }
+    Ok(())
+}
+
+fn validate_scaffold_workspace(workspace: &str, proj: &str) -> Result<PathBuf, String> {
+    let trimmed = workspace.trim();
+    if trimmed.is_empty() {
+        return Err("工作区路径不能为空".into());
+    }
+    let raw = Path::new(trimmed);
+    if raw.components().any(|c| matches!(c, Component::ParentDir)) {
+        return Err(format!("工作区路径不能包含 ..: {workspace}"));
+    }
+    if !raw.exists() {
+        return Err(format!("工作区不存在: {workspace}"));
+    }
+    let canonical = std::fs::canonicalize(raw)
+        .map_err(|e| format!("工作区路径规范化失败: {workspace} ({e})"))?;
+    if !canonical.is_dir() {
+        return Err(format!("工作区不是目录: {workspace}"));
+    }
+    let guarded_root = crate::files::require_inside_workspace(&canonical.to_string_lossy(), true)
+        .map_err(|e| format!("工作区路径被安全边界拒绝: {e}"))?;
+    let dir = guarded_root.join(proj);
+    crate::files::require_inside_workspace(&dir.to_string_lossy(), true)
+        .map_err(|e| format!("项目目标路径被安全边界拒绝: {e}"))?;
+    Ok(dir)
+}
 
 fn slug(name: &str) -> String {
     let s: String = name
@@ -41,6 +87,12 @@ pub async fn web_scaffold(
     let fw = framework.unwrap_or_default().trim().to_lowercase();
     let preset = style.unwrap_or_default().trim().to_lowercase();
     let learned = tokens_css.unwrap_or_default();
+    if matches!(fw.as_str(), "svelte" | "sveltekit") {
+        return Err(format!(
+            "暂不支持 {fw} 脚手架（当前仅支持 react / vue / material3 / tdesign / flet / pyside6）"
+        ));
+    }
+    validate_tokens_css(&learned)?;
     let is_flet = fw == "flet";
     let is_pyside = matches!(fw.as_str(), "pyside" | "pyside6" | "qt");
     // Big-tech presets ship the company's official library, not a hand-imitation.
@@ -64,15 +116,11 @@ pub async fn web_scaffold(
         // called this tool with no framework silently got a Vue project.
         !matches!(
             fw.as_str(),
-            "vue" | "vuejs" | "vue.js" | "vue3" | "nuxt" | "svelte" | "sveltekit"
+            "vue" | "vuejs" | "vue.js" | "vue3" | "nuxt"
         )
     };
 
-    let root = PathBuf::from(&workspace);
-    if !root.exists() {
-        return Err(format!("工作区不存在: {workspace}"));
-    }
-    let dir = root.join(&proj);
+    let dir = validate_scaffold_workspace(&workspace, &proj)?;
     if dir.exists() {
         return Err(format!("目录已存在: {proj}（换个名字或先删除）"));
     }
@@ -94,13 +142,12 @@ pub async fn web_scaffold(
         .await
         .map_err(|e| format!("创建项目目录失败: {e}"))?;
 
-    put(&dir, ".gitignore", GITIGNORE).await?;
-    put(&dir, "README.md", &readme(&proj)).await?;
-
     let mut files: Vec<&str> = vec!["README.md", ".gitignore"];
 
     if is_flet || is_pyside {
         let project = crate::web_scaffold_python::build_python_scaffold(&proj, is_flet, &preset, &learned);
+        put(&dir, ".gitignore", project.gitignore).await?;
+        put(&dir, "README.md", &project.readme).await?;
         put(&dir, "main.py", &project.main_py).await?;
         put(&dir, "requirements.txt", project.requirements).await?;
         files.extend(["main.py", "requirements.txt"]);
@@ -117,6 +164,9 @@ pub async fn web_scaffold(
             "note": project.note
         }));
     }
+
+    put(&dir, ".gitignore", GITIGNORE).await?;
+    put(&dir, "README.md", &readme(&proj)).await?;
 
     // Learned tokens from learn_design get wired in as a real override layer,
     // not left as a dead reference doc.
@@ -911,7 +961,14 @@ mod tests {
         assert!(main.contains("ft.app(target=main)"));
         assert!(main.contains("#007AFF"));
         let req = std::fs::read_to_string(ws.join("flet-demo/requirements.txt")).unwrap();
-        assert!(req.contains("flet"));
+        assert_eq!(req, "flet>=0.24,<1.0\n");
+        let gi = std::fs::read_to_string(ws.join("flet-demo/.gitignore")).unwrap();
+        assert!(gi.contains(".venv/"));
+        assert!(gi.contains("__pycache__/"));
+        assert!(!gi.contains("node_modules"));
+        let rm = std::fs::read_to_string(ws.join("flet-demo/README.md")).unwrap();
+        assert!(rm.contains("pip install -r requirements.txt"));
+        assert!(!rm.contains("npm install"));
         std::fs::remove_dir_all(&ws).ok();
 
         let ws = tmp_ws("pyside");
@@ -924,6 +981,9 @@ mod tests {
         let main = std::fs::read_to_string(ws.join("qt-demo/main.py")).unwrap();
         assert!(main.contains("QApplication"));
         assert!(main.contains("#0F6CBD"));
+        let gi = std::fs::read_to_string(ws.join("qt-demo/.gitignore")).unwrap();
+        assert!(gi.contains("*.py[cod]"));
+        assert!(!gi.contains("node_modules"));
         std::fs::remove_dir_all(&ws).ok();
     }
 
@@ -945,5 +1005,116 @@ mod tests {
         let learned = std::fs::read_to_string(ws.join("site/src/reference-tokens.css")).unwrap();
         assert!(learned.contains("--learned-1"));
         std::fs::remove_dir_all(&ws).ok();
+    }
+
+    #[tokio::test]
+    async fn svelte_framework_returns_explicit_error_instead_of_vue() {
+        let ws = tmp_ws("svelte");
+        let err = web_scaffold(
+            "app".into(),
+            ws.to_string_lossy().into_owned(),
+            Some("svelte".into()),
+            None,
+            None,
+        )
+        .await
+        .unwrap_err();
+        assert!(err.contains("svelte"), "{err}");
+        assert!(!ws.join("app").exists());
+        std::fs::remove_dir_all(&ws).ok();
+    }
+
+    #[tokio::test]
+    async fn tokens_css_rejects_oversized_import_and_external_urls() {
+        let ws = tmp_ws("cssguard");
+        let too_big = format!(":root {{ --a: \"{}\"; }}", "x".repeat(MAX_TOKENS_CSS_BYTES + 1));
+        assert!(web_scaffold(
+            "big".into(),
+            ws.to_string_lossy().into_owned(),
+            None,
+            None,
+            Some(too_big),
+        )
+        .await
+        .is_err());
+
+        for bad_css in [
+            "@import url('https://evil.test/a.css');",
+            "@IMPORT './x.css';",
+            "body { background: url(https://evil.test/bg.png); }",
+            "body { background: url(\"http://evil.test/bg.png\"); }",
+            "body { background: url(//evil.test/bg.png); }",
+        ] {
+            let res = web_scaffold(
+                "bad".into(),
+                ws.to_string_lossy().into_owned(),
+                None,
+                None,
+                Some(bad_css.into()),
+            )
+            .await;
+            assert!(res.is_err(), "expected css rejection for: {bad_css}");
+            assert!(!ws.join("bad").exists());
+        }
+        std::fs::remove_dir_all(&ws).ok();
+    }
+
+    #[tokio::test]
+    async fn workspace_boundary_rejects_sensitive_and_system_dirs() {
+        let _roots = crate::files::roots_serial();
+        let base = std::env::temp_dir().join(format!("ws_guard_{}", uuid::Uuid::new_v4()));
+        let fake_home = base.join("home");
+        let ssh_dir = fake_home.join(".ssh");
+        let aws_dir = fake_home.join(".aws");
+        let gnupg_dir = fake_home.join(".gnupg");
+        let ol_dir = fake_home.join(".openlumind");
+        let launch_dir = fake_home.join("Library/LaunchAgents");
+        for d in [&ssh_dir, &aws_dir, &gnupg_dir, &ol_dir, &launch_dir] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        {
+            let _env = crate::test_env::EnvGuard::set(&[(
+                "HOME",
+                Some(fake_home.to_str().unwrap()),
+            )]);
+            for sensitive in [&ssh_dir, &aws_dir, &gnupg_dir, &ol_dir, &launch_dir] {
+                let res = web_scaffold(
+                    "evil-site".into(),
+                    sensitive.to_string_lossy().into_owned(),
+                    None,
+                    None,
+                    None,
+                )
+                .await;
+                assert!(res.is_err(), "must reject sensitive dir {}", sensitive.display());
+            }
+        }
+        if Path::new("/etc").is_dir() {
+            assert!(
+                web_scaffold("etc-site".into(), "/etc".into(), None, None, None)
+                    .await
+                    .is_err()
+            );
+        }
+        assert!(
+            web_scaffold(
+                "dotdot".into(),
+                format!("{}/../home", fake_home.display()),
+                None,
+                None,
+                None,
+            )
+            .await
+            .is_err()
+        );
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn python_scaffold_escapes_project_name_and_pins_flet_range() {
+        let proj = r#"my"app\line1"#;
+        let out = crate::web_scaffold_python::build_python_scaffold(proj, true, "apple", "");
+        assert!(out.main_py.contains(r#"PROJECT = "my\"app\\line1""#), "{}", out.main_py);
+        assert_eq!(out.requirements, "flet>=0.24,<1.0\n");
     }
 }

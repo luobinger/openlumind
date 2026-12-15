@@ -408,11 +408,13 @@ test("两条拉取路径都把响应头交出去——不然 x-ratelimit-* 根�
 test("Rust 侧确实回传响应头——这个判据的原料是那张表", async () => {
   const { readFileSync } = await import("node:fs");
   const { fileURLToPath } = await import("node:url");
+  const httpExt = readFileSync(new URL("../src-tauri/src/http_ext.rs", import.meta.url), "utf8");
   const net = readFileSync(new URL("../src-tauri/src/net.rs", import.meta.url), "utf8");
   void fileURLToPath;
-  assert.match(net, /pub async fn http_request/);
-  assert.match(net, /for \(k, v\) in resp\.headers\(\)\.iter\(\)/, "http_request 必须把整张响应头表带回来");
-  assert.match(net, /headers: hmap/);
+  assert.ok(net.includes("pub(crate) fn decode_body_text"), "net.rs 应保留公共响应解码能力");
+  assert.match(httpExt, /pub async fn http_request/);
+  assert.match(httpExt, /for \(k, v\) in resp\.headers\(\)\.iter\(\)/, "http_request 必须把整张响应头表带回来");
+  assert.match(httpExt, /headers: hmap/);
 });
 
 test("预取和批量校验都按余额退避，撞上限流就停", () => {

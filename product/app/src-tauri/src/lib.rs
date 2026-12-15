@@ -15,7 +15,6 @@ mod ai;
 mod auth;
 mod automation;
 mod browser;
-#[allow(dead_code)]
 mod mobile;
 mod browser_parity;
 mod cleanup;
@@ -1140,6 +1139,7 @@ pub fn run() {
                         mcp::stop_all();
                         rea_module::teardown_on_exit();
                         automation::stop();
+                        mobile::stop();
                         local_brain::stop();
                         browser::close_all_blocking(std::time::Duration::from_secs(3));
                         std::process::exit(0);
