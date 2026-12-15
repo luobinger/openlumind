@@ -7,9 +7,9 @@
 | 维度 | 当前真相 | 说明 |
 | :--- | :--- | :--- |
 | **当前分支与远端同步** | `dev` / `origin/dev` 为 `7a0caad`，`main` / `origin/main` 为 `6dc2a70`，两提交树均为 `0f54bea`。实时尖端按 [07 分支交付流程](../development/07_分支提交与交付流程.md) 核对 | 共享 `pre-push` 已安装。短分支按规范合回 `dev`；`main` 只接收另行授权的单笔发布快照 |
-| **已装应用（`~/Applications/OpenLumind.app`）** | 版本 **`1.2.0`**，`lumind-ide` **`7a31f4ec…`**（回滚点 `OpenLumind.app.bak-20261212-220308`，内含上一包 `1c758e65…`，实测） | 2026-12-12 自 `main` `8006ca4` 重建并覆盖安装，含 Track 2 与插件页只读配置/OL 品牌图标；`build` + `install` + `verify` 全绿。`--check-resources`：`1574` 文件 / `93` 技能 / `92` 工具 / `2046` 知识块，资源 `8198037c…`（`prompts_v3` 36 模块） |
-| **源码 vs 已装包差集** | **已对齐**：已装 `7a31f4ec…`（`8006ca4`）与 `product/` 树一致；合并后本地 `dev` 的 product 树等于 `main` `80504eb`，无已知源码领先差集 | Track 2（B01 / A02 / C01 / C02）与插件页只读配置、OL 品牌图标均已包含在已装包；本轮未重装、未执行 `install_app.sh install` |
-| **隔离候选工作树** | `kettu/skill-dev-7a0caad` 以功能父 `dd74a0f` 与 `dev 7a0caad` 完成基线合并；候选包含 116 个内置技能及 Agent runtime 文档、前端和网关代码 | 本地待交付提交，尚未回快进到主工作树的功能分支；未推送或安装 |
+| **已装应用（`~/Applications/OpenLumind.app`）** | 版本 **`1.2.0`**，`lumind-ide` **`78c301db…`**（回滚点 `OpenLumind.app.bak-20261215-083846`，内含上一包 `lumind-ide` `8a346577…`，实测）；`openlumind-brain` `0250929b…` | 2026-12-15 自 `feat/skills-delivery-bundle` `dd1aa66` 构建并覆盖安装，含交付类技能（116）、Agent runtime（A11–A15）与网关四层上下文预算闭环等；`build` + `install` + `verify` 与 `/health` 冒烟全绿。验证：`cargo test --locked --lib` `907 passed / 0 failed / 21 ignored`；前端 `node --test test/agent-runtime-evidence.test.mjs test/wave3-context-host.test.mjs` `81 tests / 80 pass / 0 fail / 1 skip` |
+| **源码 vs 已装包差集** | **已对齐**：已装 `78c301db…`（`feat/skills-delivery-bundle` `dd1aa66`）与 `product/` 树一致；本地 `dev` `7a0caad` / `main` `6dc2a70` 尚未包含该分支 53 个提交，已装包领先主线 | 已装包含交付类技能、Agent runtime（A11–A15）、A13 续传、网关四层上下文预算闭环等 feat 分支能力；主线仍是上一装包 `7a31f4ec…`（`8006ca4`）的源码基线 |
+| **隔离候选工作树** | `kettu/skill-dev-7a0caad` 已由 `feat/skills-delivery-bundle` 承接；主检出当前在 `feat/skills-delivery-bundle` `dd1aa66`（含 116 个内置技能及 Agent runtime 文档、前端和网关代码） | 2026-12-15 已自该分支构建并覆盖安装（`78c301db…`）；未推送、未合并 `dev`/`main` |
 | **工作区本地非提交目录/文件（勿删勿提交）** | `reverse-engineering/`（~252 MB）、`.zcode-site.json`、`website/tutorial/*` | 属于用户本地保留或其它并行通道产出，严禁纳入 `git commit` 或覆盖清理 |
 
 ## 2. 新 Agent 接手标准动作（3 步）
@@ -28,6 +28,7 @@
 
 ## 3. 进展与待用户指令动作
 
+- [x] **feat/skills-delivery-bundle 构建覆盖安装（2026-12-15）**：自 `feat/skills-delivery-bundle` `dd1aa669acaa7a1a0cebbccba915bab78e8c4e0f` 构建并覆盖安装到 `~/Applications/OpenLumind.app`。新 `lumind-ide` sha256 `78c301db20f23fb917f04954a1011514a096d73ffbbc4031c922b18f570eb0f6`（`78c301db…`），新 `openlumind-brain` sha256 `0250929b6eb503bd1a499119c0303db4d16e18a0975287c2bb1f7394717bc765`（`0250929b…`）；回滚备份 `OpenLumind.app.bak-20261215-083846`（旧 `lumind-ide` `8a346577…`，实测）。验证：`cargo test --locked --lib` `907 passed / 0 failed / 21 ignored`；前端 `node --test test/agent-runtime-evidence.test.mjs test/wave3-context-host.test.mjs` `81 tests / 80 pass / 0 fail / 1 skip`；`install_app.sh verify` 与 `/health` 冒烟通过。本轮仅回填状态文档，未推送、未合并 `dev`/`main`、未再次重装。
 - [x] **隔离功能分支基线对齐（2026-12-14）**：候选以 `dd74a0f` 为功能父合入 `dev 7a0caad`，而 `main 6dc2a70` 与该 dev 提交树相同。候选保留 116 个内置技能、`agent_runtime` 实现及相应文档；已装包指纹仍为 `7a31f4ec…`，不代表候选已安装。本次精确门禁结果及提交身份以交接回报为准。
 - [x] **开发线同步（2026-12-14）** 已验收的 `8af97f6` 使 `origin/dev` 从 `74c7d2c` 快进，`git ls-remote` 回读一致。共享门禁及其回归见 [07](../development/07_分支提交与交付流程.md)。
 - [x] **main → dev 单向合并（2026-12-14）**：本地 `dev` 从 `f358702` 建集成分支，保留回退点 `refs/backup/openlumind-20261214/{dev,main}`，以 `dev` 为第一父、`main` `80504eb` 为第二父生成双亲合并提交 `8af97f6`。`product/` 树与 `main` 完全一致；文档保留 main 的 `7a31f4ec` 安装状态与最新归档，同时恢复 dev 已交付的 Wave2/Wave3 状态与 Final 日志路径。验证全绿：`prepare_dist` apply/`--check`、npm `4056/0/2`、Rust `883/0/20`、automation `94/0/13`、网关 `143/143` 等、离线 `117 文件 / 765/765`。合并验收时未 push、未改 `main`、未重装。
