@@ -5,9 +5,11 @@ import sys
 from pathlib import Path
 from unittest.mock import patch
 
+import tempfile
 import httpx
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "local_brain_gateway"))
+import context_policy
 import gateway
 
 
@@ -30,8 +32,10 @@ def test_original_keys_survive_guide_insertion():
             response.raise_for_status()
             return response.json()["messages"]
 
-    with patch.dict(os.environ, OPENLUMIND_PROMPT_GRAPH="v3", MICHAEL_UI_GUIDE="auto",
-                    AUTO_KNOWLEDGE="0", DESIGN_CHANNEL="0"):
+    with tempfile.TemporaryDirectory() as tmpdir, \
+            patch.object(context_policy, "data_root", return_value=Path(tmpdir)), \
+            patch.dict(os.environ, OPENLUMIND_PROMPT_GRAPH="v3", MICHAEL_UI_GUIDE="auto",
+                       AUTO_KNOWLEDGE="0", DESIGN_CHANNEL="0"):
         assembled = asyncio.run(request())
     roles = [m["role"] for m in assembled]
     assert roles == ["system", "user", "assistant", "tool", "user", "user"], roles

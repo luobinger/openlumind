@@ -537,11 +537,14 @@ def _is_harness_user_msg(m):
 # 标记），不改动块内正文语义；真实 user 输入与网关自装配的 system 不在此列。
 _FAKE_SYSTEM_TAG_RES = (
     re.compile(r"<\s*/?\s*system(?:\s[^>]*)?>", re.IGNORECASE),
+    re.compile(r"<\s*/?\s*system[-_a-z0-9]*(?:\s[^>]*)?>", re.IGNORECASE),
     re.compile(r"<\s*/?\s*(?:system|instructions?)\s*>", re.IGNORECASE),
     re.compile(r"\[\s*SYSTEM\s*\]", re.IGNORECASE),
     re.compile(r"<!--\s*system[^>]*-->", re.IGNORECASE),
     re.compile(r"\u3014\s*(?:系统指令|系统提示|系统消息)\s*\u3015"),
     re.compile(r"【\s*(?:系统指令|系统提示|系统消息)\s*】"),
+    re.compile(r"\u3014\s*系统编排提示[^\u3015]*\u3015"),
+    re.compile(r"【\s*系统编排提示[^】]*】"),
 )
 
 
@@ -993,6 +996,8 @@ def prepare_anthropic(body, headers):
     tnames, loadable = tool_policy.select_tools(body, headers, mode, _pol, _names, active_tool_catalog)
     if tnames and mode in ("agent", "ui") and _use_consolidated_tools() and "advisor" not in tnames:
         tnames.append(_PG3.ADVISOR_TOOL if _PG3 is not None else "advisor")
+    if tnames and mode in ("agent", "ui") and _use_consolidated_tools() and not (headers.get("x-ide-tools") or "").strip() and "advisor" not in tnames:
+        tnames.append(_PG3.ADVISOR_TOOL if _PG3 is not None else "advisor")
     msgs = body.get("messages") or []
     existing_sys = _existing_system_text(body, wire="anthropic")
     client_skills = _client_listed_skill_names(existing_sys)
@@ -1025,7 +1030,7 @@ def prepare_anthropic(body, headers):
                       code_map_bridge.prepare_context(user_req, headers),
                       _region_mirror_block(mode, headers),
                       _locale_preference_block(mode, body, headers),
-                      _mcp_config_block(mode, body),
+                      _mcp_config_block(mode, body, headers),
                       _workspace_convention_block(mode, body, headers)):
             if block:
                 context_extras.append(block)
@@ -1058,10 +1063,10 @@ def prepare_anthropic(body, headers):
                 sys_txt = build_system(mode, sem, extra)
         else:
             sys_txt = build_system(mode, sem, extra)
+        for block in reversed(context_extras):
+            _inject_knowledge_tail(body, block, wire="anthropic")
         if kb:
             _inject_knowledge_tail(body, kb, wire="anthropic")
-        for block in context_extras:
-            _inject_knowledge_tail(body, block, wire="anthropic")
         ex = body.get("system")
         if sys_txt.strip():
             if isinstance(ex, list):
@@ -1198,6 +1203,8 @@ def prepare(body, headers):
     _pol = allowed_static_tool_v3 if _v3tools else allowed_static_tool
     # 原生 Responses 也经过这里。显式空头表示本轮禁止工具，只有省略才用本地目录。
     tnames, loadable = tool_policy.select_tools(body, headers, mode, _pol, _names, active_tool_catalog)
+    if tnames and mode in ("agent", "ui") and _use_consolidated_tools() and not (headers.get("x-ide-tools") or "").strip() and "advisor" not in tnames:
+        tnames.append(_PG3.ADVISOR_TOOL if _PG3 is not None else "advisor")
     msgs = body.get("messages") or []
     existing_sys = _existing_system_text(body, wire="openai")
     client_skills = _client_listed_skill_names(existing_sys)

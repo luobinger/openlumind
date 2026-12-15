@@ -27,16 +27,46 @@ def _msg_text(m):
     if isinstance(c, str):
         return c
     if isinstance(c, list):
-        return " ".join(p.get("text", "") for p in c if isinstance(p, dict))
+        return " ".join(
+            p.get("text", "")
+            for p in c
+            if isinstance(p, dict) and p.get("type") != "tool_result"
+        )
+    return ""
+
+
+def _system_text(body):
+    sys_val = body.get("system") if isinstance(body, dict) else None
+    if isinstance(sys_val, str):
+        return sys_val
+    if isinstance(sys_val, list):
+        return "\n".join(
+            p.get("text", "")
+            for p in sys_val
+            if isinstance(p, dict) and p.get("type") in (None, "text")
+        )
     return ""
 
 
 def message_blob(body):
-    """Concatenate all message texts so a fallback can check whether a block is already present."""
-    msgs = body.get("messages") if isinstance(body, dict) else None
-    if not isinstance(msgs, list):
+    """Concatenate system + non-tool/non-assistant message texts for fallback dedup."""
+    if not isinstance(body, dict):
         return ""
-    return "\n".join(_msg_text(m) for m in msgs if isinstance(m, dict))
+    parts = []
+    sys_txt = _system_text(body)
+    if sys_txt:
+        parts.append(sys_txt)
+    msgs = body.get("messages")
+    if isinstance(msgs, list):
+        for m in msgs:
+            if not isinstance(m, dict):
+                continue
+            if m.get("role") in ("tool", "assistant", "function"):
+                continue
+            txt = _msg_text(m)
+            if txt:
+                parts.append(txt)
+    return "\n".join(parts)
 
 
 def tool_names_in(body, headers):
@@ -69,6 +99,13 @@ def _has_git_tool_call(body):
             name = (fn or {}).get("name") if isinstance(fn, dict) else None
             if isinstance(name, str) and (name in _GIT_TOOL_NAMES or name.startswith("git_")):
                 return True
+        content = m.get("content")
+        if isinstance(content, list):
+            for block in content:
+                if isinstance(block, dict) and block.get("type") == "tool_use":
+                    name = block.get("name")
+                    if isinstance(name, str) and (name in _GIT_TOOL_NAMES or name.startswith("git_")):
+                        return True
     return False
 
 
@@ -148,7 +185,7 @@ def locale_preference_block(mode, body, headers):
     )
 
 
-def mcp_config_block(mode, body):
+def mcp_config_block(mode, body, headers=None):
     """List configured, enabled MCP services when the client did not already report them.
 
     The desktop/web client injects a live availability block; clients that talk to the
@@ -158,7 +195,9 @@ def mcp_config_block(mode, body):
     if mode == "chat":
         return None
     blob = message_blob(body)
-    if "已连接的 MCP 服务" in blob or "MCP 服务连接失败" in blob or "mcp__" in blob:
+    if "已连接的 MCP 服务" in blob or "MCP 服务连接失败" in blob:
+        return None
+    if any(n.startswith("mcp__") for n in tool_names_in(body, headers or {})):
         return None
     config = context_policy.read_object(context_policy.data_root() / "mcp.json")
     servers = config.get("mcpServers", config.get("servers"))
@@ -172,8 +211,9 @@ def mcp_config_block(mode, body):
         spec = servers.get(name)
         desc = ""
         if isinstance(spec, dict):
-            meta = spec.get("__michael") if isinstance(spec.get("__michael"), dict) else {}
-            raw = meta.get("desc") or spec.get("description") or ""
+            ol_meta = spec.get("__openlumind") if isinstance(spec.get("__openlumind"), dict) else {}
+            legacy_meta = spec.get("__michael") if isinstance(spec.get("__michael"), dict) else {}
+            raw = ol_meta.get("desc") or spec.get("description") or legacy_meta.get("desc") or ""
             desc = re.sub(r"[\x00-\x1f\x7f\u2028\u2029]+", " ", str(raw)).strip()[:120]
         safe_name = context_policy.safe_label(name)
         lines.append(f"- {safe_name}" + (f": {desc}" if desc else ""))
@@ -206,16 +246,23 @@ def workspace_convention_block(mode, body, headers):
     root_path = pathlib.Path(root)
     if not root_path.is_dir():
         return None
+    resolved_root = root_path.resolve()
     parts = []
+    import brain as _brain
     for name in ("AGENTS.md", "CLAUDE.md", ".cursorrules"):
         candidate = root_path / name
         try:
-            if not candidate.is_file() or candidate.stat().st_size > 12_000:
+            if candidate.is_symlink() or not candidate.is_file():
+                continue
+            if not candidate.resolve().is_relative_to(resolved_root):
+                continue
+            if candidate.stat().st_size > 12_000:
                 continue
             text = candidate.read_text(encoding="utf-8", errors="replace").strip()
-        except OSError:
+        except (OSError, ValueError):
             continue
         if text:
+            text = _brain._neutralize_fake_system_tags(text)
             parts.append(f"## {name}\n{text[:8000]}")
     if not parts:
         return None

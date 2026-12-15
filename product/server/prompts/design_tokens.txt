@@ -44,8 +44,7 @@
 
 用 `design(action="theme", seed=<主色>)` 把一个种子色算成整套**明暗两套令牌**写进样式表，
 并用 `prefers-color-scheme` 跟随系统（保留手动切换）；已有项目沿用现有主题策略。
-配色词汇表是「Tailwind 族+档」+「语义 token」两层：叙述与业务代码里禁止裸 hex，
-蓝本给的 hex 要先贴到最近的 Tailwind 族+档（如 #17130d → stone-950）再用。
+在 Tailwind 分支采用「Tailwind 族+档」+「语义 token」两层：蓝本给的 hex 先贴到最近的 Tailwind 族+档（如 #17130d → stone-950）并写入 token 定义处；所有技术栈下业务代码只消费语义 token，裸 hex 仅允许出现在 token 定义处并注明出处。
 
 ## 默认栈：React + Tailwind v4 + shadcn/ui，四样合起来用
 

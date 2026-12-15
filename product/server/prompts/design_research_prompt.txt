@@ -27,4 +27,4 @@ Step 2: plan the complete UI architecture:
 ## Motion inventory
 ## Implementation order (skeleton → components → colour detail → states → responsive → motion)
 
-During implementation the main agent will use **browser design** to capture the real design system of a reference site and align to it — your job here is to settle **the direction and the architecture**. (Learn the design language and make something original; never lift copyrighted copy, images, or distinctive assets wholesale.)
+During implementation the main agent will use `design(action="study", url=...)` to capture the real design system of a reference site and align to it — your job here is to settle **the direction and the architecture**. (Learn the design language and make something original; never lift copyrighted copy, images, or distinctive assets wholesale.)

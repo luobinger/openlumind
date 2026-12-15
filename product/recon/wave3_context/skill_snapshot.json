@@ -31,7 +31,7 @@
   "files": {
     "animation/SKILL.md": {
       "source_sha256": "163540b0832e3501e21f4b090f26d87f4f4f88b7ba2edddfb92eba30076e2cc7",
-      "adapted_sha256": "2517bee8d3b3754bcf33d761cef969dddbf0d649dc9b6b1739021f982d983154"
+      "adapted_sha256": "bdbf439b705f345fa3cf01f79fbe8dbfd5cbaa74bcf61a70fa8cadedc2f4c1d3"
     },
     "animation/scripts/_film_boot.py": {
       "source_sha256": "25a939c9dd23b38992ad3e1593b094036249f533f24bd27ece50f02d309cba15",
@@ -131,7 +131,7 @@
     },
     "audio/SKILL.md": {
       "source_sha256": "45e6d75faa7cc4e6e8802b6fee7d896da207de7b233020cc8ebc1ffa7428afc3",
-      "adapted_sha256": "aee014ac95ce2ccf29d78f1d3f181086844f3b6aaa112d5b71444e1b354dbb81"
+      "adapted_sha256": "664b4caec1665712935c48fd1925ca056f42e01a7002074f51b0030d39ea1d86"
     },
     "audio/scripts/beat_detect.py": {
       "source_sha256": "b5f07e4c136be8fffe88c96944dc8c3b04641759e074a7bee2d4149f028d1830",

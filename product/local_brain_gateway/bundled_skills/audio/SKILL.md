@@ -1,6 +1,6 @@
 ---
 name: audio
-description: Sound for anything you make — search real mixed songs & recorded SFX (`lookup` source `music` / `sfx`), auto-slice the highest-energy chorus drop (`beat_detect.py` / `music_fetch.py`), synthesize trailer foley & sound design (whooshes, sub-drops, impacts, risers, ambient drones — zero voiceover needed), or compose an original score with GeneralUser GS (259 sampled instruments and 11 drum kits), mastered to -14 LUFS and checked by numbers. Read before adding music, beat-synced edits or sound effects to a video, animation or game.
+description: Sound for anything you make — extract BGM & beat profile from user media or reference videos (`beat_detect.py` / `music_fetch.py`), synthesize trailer foley & sound design (whooshes, sub-drops, impacts, risers, ambient drones — zero voiceover needed), or compose an original score with GeneralUser GS (259 sampled instruments and 11 drum kits), mastered to -14 LUFS and checked by numbers. Read before adding music, beat-synced edits or sound effects to a video, animation or game.
 ---
 
 ## OpenLumind runtime contract
@@ -13,9 +13,8 @@ These resources are adapted from the 0.14.32 snapshot. Read source and verify ou
 Reading this skill makes the SoundFont renderer, foley synthesizer, beat detector and ffmpeg available (installed in the IDE's own runtime folder); the note at the top says which Node, Python and ffmpeg to use.
 
 ## Pick the right audio layer
-- **Real finished songs & recorded physical SFX (zero API key)** — reach for real mixed tracks first when a promo, travel reel or showcase wants authentic band/electronic/orchestral texture or real foley recordings:
-  - `lookup(source="music", query="cinematic electronic", commercial=true)` searches 640k+ full mixed tracks (Jamendo / Openverse) with direct MP3 URLs, duration, tags and CC licence badges; save the chosen URL with `download_file` (and if your current model is Gemini, `read_file` listens to the audio directly to verify mood and vocals).
-  - `lookup(source="sfx", query="deep whoosh")` searches 590k+ real recorded sound effects (Freesound CDN MP3s: rain, footsteps, camera shutter, metal hits, room tone).
+- **Real finished songs & recorded physical SFX (user media or bundled scripts)** — use the user's own audio/video assets or extract clean audio with this skill's scripts (note: `lookup(source="music"|"sfx")` is not present in the local runtime tool catalog):
+  - Supply local `.mp3`/`.wav`/`.mp4`/`.mov` assets from the workspace, or generate layered foley/music locally with `scripts/foley.py` / `scripts/render.mjs`.
   - **Domestic platforms & reference videos (`scripts/music_fetch.py` & `mybrowser`)**: extract clean 48 kHz BGM + beat profile from a user's reference video (`.mp4`/`.mov`) or public non-VIP NetEase song URL via `music_fetch.py`. For login-gated commercial libraries (NetEase Beat Studio / 网易云商用授权, Kugou Qiyinda / 齐音达, Jianying曲库), drive the user's already-signed-in browser via `browser(action="mybrowser")` — **never** crack `.ncm`/`.kgm`/`.qmc*` encrypted caches (`beat_detect.py` and `music_fetch.py` detect their magic bytes upfront and report clearly).
 - **A product promo, launch trailer or visual reel WITHOUT voiceover** — do NOT force robotic TTS narration onto a sleek promo! Carry momentum with **real chorus-sliced BGM + cinematic sound design (`scripts/foley.py`)**, or inside a `*.film.html` code film's `"bgm"` + `"cues"` spec:
   - `drone` / `pad` — deep, breathing harmonic room bed so there is zero dead silence;
