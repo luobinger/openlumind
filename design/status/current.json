@@ -13,7 +13,22 @@
   "source_branch": "feat/skills-delivery-bundle",
   "source_base_commit": "dd1aa669acaa7a1a0cebbccba915bab78e8c4e0f",
   "status_closeout_commit": "dd1aa669acaa7a1a0cebbccba915bab78e8c4e0f",
-  "head_policy": "已装应用对应 source_base_commit (dd1aa66，feat/skills-delivery-bundle)；dev 基线为 7a0caad（main 6dc2a70 树相同），已装包领先 dev/main 53 个提交，尚未合入。",
+  "head_policy": "已装应用对应 source_base_commit (dd1aa66，feat/skills-delivery-bundle)；dev 基线为 7a0caad（main 6dc2a70 树相同），已装包领先 dev/main 53 个提交，尚未合入。自 2026-12-15 起 dev 与 main 已冻结：禁止改动、合并、推送，所有修复仅在 feat/skills-delivery-bundle 上进行，解冻/合并到 dev 须用户明确批准（见 branch_freeze）。",
+  "branch_freeze": {
+    "since": "2026-12-15",
+    "scope": ["dev", "main"],
+    "status": "frozen",
+    "reason": "已装版本（feat/skills-delivery-bundle @ dd1aa66）非常不稳定",
+    "rule": "dev 与 main 自 2026-12-15 起冻结，禁止改动、合并、推送；所有修复只在 feat/skills-delivery-bundle 上进行；解冻或合并到 dev 需用户明确批准。",
+    "merge_gate": [
+      "Rust 单测（cargo test --locked --lib）全绿",
+      "前端回归（product/app npm test）全绿",
+      "完整 run_offline.sh 全绿",
+      "真实桌面宿主关键链路验证通过",
+      "无已知 P0/P1"
+    ],
+    "approved_by": "用户（2026-12-15 指令；解冻/合并到 dev 须用户另行明确批准）"
+  },
   "source_delivery": "feat/skills-delivery-bundle HEAD（dd1aa669acaa7a1a0cebbccba915bab78e8c4e0f，基于 dev 7a0caad）；已装 ~/Applications/OpenLumind.app 为同一提交构建的 lumind-ide sha 78c301db…、openlumind-brain sha 0250929b…",
   "source_vs_installed": "已装包 78c301db…（dd1aa66，含交付类技能 116、Agent runtime 与 A11–A15、网关四层上下文预算闭环、A13 续传等 feat 分支能力），与 feat/skills-delivery-bundle 源码一致；dev 7a0caad / main 6dc2a70 尚未包含该分支 53 个提交，已装包领先主线。",
   "worktree_candidate": {

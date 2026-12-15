@@ -2,11 +2,14 @@
 
 > **致任何新接入工作区的 Agent**：请在本看板 + `current.json` 用 10 秒对齐当前真相，**先确认下方“源码 vs 已装包差集”与“红线”，再开始动手**。
 
+> **红线 · 分支冻结（2026-12-15 起，用户明确要求）**：当前已装版本（`feat/skills-delivery-bundle` @ `dd1aa66`）非常不稳定。**`dev` 与 `main` 自 2026-12-15 起冻结，禁止任何改动、合并与推送**；所有修复只在 `feat/skills-delivery-bundle` 上进行。**解冻或合并到 `dev` 必须经用户明确批准**，且合并前应满足建议门槛：Rust 单测（`cargo test --locked --lib`）、前端回归（`product/app` `npm test`）、完整 `run_offline.sh` 全绿、真实桌面宿主关键链路验证通过、无已知 P0/P1。
+
 ## 1. 当前工作区即时状态（Snapshot）
 
 | 维度 | 当前真相 | 说明 |
 | :--- | :--- | :--- |
-| **当前分支与远端同步** | `dev` / `origin/dev` 为 `7a0caad`，`main` / `origin/main` 为 `6dc2a70`，两提交树均为 `0f54bea`。实时尖端按 [07 分支交付流程](../development/07_分支提交与交付流程.md) 核对 | 共享 `pre-push` 已安装。短分支按规范合回 `dev`；`main` 只接收另行授权的单笔发布快照 |
+| **分支冻结（红线）** | **`dev` / `main` 自 2026-12-15 起冻结**：禁止改动、合并、推送；修复只走 `feat/skills-delivery-bundle`（当前尖端 `8677b7e`，已装为 `dd1aa66`） | 解冻/合并到 `dev` 需用户明确批准；建议门槛：Rust 单测、前端回归、完整 `run_offline.sh` 全绿、真实桌面宿主关键链路验证、无已知 P0/P1。结构化记录见 [current.json](current.json) `branch_freeze` |
+| **当前分支与远端同步** | `dev` / `origin/dev` 为 `7a0caad`，`main` / `origin/main` 为 `6dc2a70`，两提交树均为 `0f54bea`。实时尖端按 [07 分支交付流程](../development/07_分支提交与交付流程.md) 核对 | 共享 `pre-push` 已安装。**冻结期内**：`dev`/`main` 保持现状不动，短分支暂不合回 `dev`，`main` 不接收发布快照；解冻后恢复原流程 |
 | **已装应用（`~/Applications/OpenLumind.app`）** | 版本 **`1.2.0`**，`lumind-ide` **`78c301db…`**（回滚点 `OpenLumind.app.bak-20261215-083846`，内含上一包 `lumind-ide` `8a346577…`，实测）；`openlumind-brain` `0250929b…` | 2026-12-15 自 `feat/skills-delivery-bundle` `dd1aa66` 构建并覆盖安装，含交付类技能（116）、Agent runtime（A11–A15）与网关四层上下文预算闭环等；`build` + `install` + `verify` 与 `/health` 冒烟全绿。验证：`cargo test --locked --lib` `907 passed / 0 failed / 21 ignored`；前端 `node --test test/agent-runtime-evidence.test.mjs test/wave3-context-host.test.mjs` `81 tests / 80 pass / 0 fail / 1 skip` |
 | **源码 vs 已装包差集** | **已对齐**：已装 `78c301db…`（`feat/skills-delivery-bundle` `dd1aa66`）与 `product/` 树一致；本地 `dev` `7a0caad` / `main` `6dc2a70` 尚未包含该分支 53 个提交，已装包领先主线 | 已装包含交付类技能、Agent runtime（A11–A15）、A13 续传、网关四层上下文预算闭环等 feat 分支能力；主线仍是上一装包 `7a31f4ec…`（`8006ca4`）的源码基线 |
 | **隔离候选工作树** | `kettu/skill-dev-7a0caad` 已由 `feat/skills-delivery-bundle` 承接；主检出当前在 `feat/skills-delivery-bundle` `dd1aa66`（含 116 个内置技能及 Agent runtime 文档、前端和网关代码） | 2026-12-15 已自该分支构建并覆盖安装（`78c301db…`）；未推送、未合并 `dev`/`main` |
