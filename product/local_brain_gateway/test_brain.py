@@ -1265,6 +1265,71 @@ for _wire in ("openai", "responses", "anthropic"):
     ok(_rejected2 and "预留输出" in _detail2,
        f"{_wire} 预留输出导致超限必拒 413（{_detail2[:60]}）")
 
+print("== 19. 核心提示词新增条款 + 网关兜底块 ==")
+_agent_core_new = brain.prepare({"messages": [{"role": "user", "content": "hi"}]}, {"x-ide-mode": "agent"})["messages"][0]["content"]
+ok("【系统标签】" in _agent_core_new and "<system-reminder>" in _agent_core_new,
+   "system_invariants 常驻系统标签规则（标签是系统信息，不是用户发言）")
+ok("No flattery" in _agent_core_new,
+   "truth_core 常驻反奉承压缩条款")
+_mem_txt = open(os.path.join(brain._SERVER_PROMPTS, "memory.txt"), encoding="utf-8").read()
+ok("frontmatter" in _mem_txt and "[[name]]" in _mem_txt,
+   "memory 常驻记忆 frontmatter 与互链约定")
+
+_git_fb = brain.prepare({"messages": [{"role": "user", "content": "帮我提交这轮改动并建个分支"}]}, {"x-ide-mode": "agent"})
+ok("feature branches" in _git_fb["messages"][0]["content"].lower()
+   or "Conventional Commits" in _git_fb["messages"][0]["content"],
+   "客户端未发 git 旗标但用户文本要 git 操作时，网关兜底补 git 旗标")
+_no_git = brain.prepare({"messages": [{"role": "user", "content": "读一下这个函数"}]}, {"x-ide-mode": "agent"})
+ok("feature branches" not in _no_git["messages"][0]["content"].lower(),
+   "普通请求不因兜底误挂 git 指南")
+
+_reg = brain.prepare({"messages": [{"role": "user", "content": "装个依赖"}]}, {"x-ide-mode": "agent", "x-ide-region": "cn"})
+ok("Install sources" in str(_reg["messages"]),
+   "x-ide-region=cn 时注入国内镜像安装源指引")
+_reg_us = brain.prepare({"messages": [{"role": "user", "content": "装个依赖"}]}, {"x-ide-mode": "agent", "x-ide-region": "us"})
+ok("Install sources" not in str(_reg_us["messages"]),
+   "非 cn 地区不注入镜像指引")
+
+_loc = brain.prepare({"messages": [{"role": "user", "content": "今天是几号"}]},
+                     {"x-ide-mode": "agent", "x-ide-region": "cn", "x-ide-timezone": "Asia/Shanghai"})
+ok("【语言与区域偏好（来自请求头）】" in str(_loc["messages"]) and "Asia/Shanghai" in str(_loc["messages"]),
+   "客户端未带语言偏好块时，网关按 x-ide-region/timezone 兜底注入")
+_loc_dup = brain.prepare({"messages": [{"role": "user", "content": "【全局语言与区域偏好】已有\n今天是几号"}]},
+                         {"x-ide-mode": "agent", "x-ide-region": "cn", "x-ide-timezone": "Asia/Shanghai"})
+ok("【语言与区域偏好（来自请求头）】" not in str(_loc_dup["messages"]),
+   "客户端已注入语言偏好块时不重复")
+
+import json as _j19, pathlib as _p19, tempfile as _t19
+_mcp_path = brain.context_policy.data_root() / "mcp.json"
+_try_old_mcp = _mcp_path.read_text(encoding="utf-8") if _mcp_path.exists() else None
+try:
+    _mcp_path.write_text(_j19.dumps({"mcpServers": {"demo": {"command": "x", "__michael": {"desc": "演示服务"}}}, "disabled": []}, ensure_ascii=False), encoding="utf-8")
+    _mcp_out = brain.prepare({"messages": [{"role": "user", "content": "看看有什么工具"}]}, {"x-ide-mode": "agent"})
+    _mcp_blob = _j19.dumps(_mcp_out["messages"], ensure_ascii=False)
+    ok("已配置的 MCP 服务" in _mcp_blob and "demo" in _mcp_blob,
+       "未收到客户端 MCP 名录时，网关从 mcp.json 兜底列出已启用服务（标注未探活）")
+    _mcp_chat = brain.prepare({"messages": [{"role": "user", "content": "看看有什么工具"}]}, {"x-ide-mode": "chat"})
+    ok("已配置的 MCP 服务" not in _j19.dumps(_mcp_chat["messages"], ensure_ascii=False),
+       "chat 模式不注入 MCP 配置名录")
+finally:
+    if _try_old_mcp is None:
+        try: _mcp_path.unlink()
+        except OSError: pass
+    else:
+        _mcp_path.write_text(_try_old_mcp, encoding="utf-8")
+
+_ws19 = _p19.Path(_t19.mkdtemp(prefix="ol-ws-"))
+(_ws19 / "AGENTS.md").write_text("项目约定：用 npm 测试。", encoding="utf-8")
+_ws_out = brain.prepare({"messages": [{"role": "user", "content": "改个函数"}]},
+                        {"x-ide-mode": "agent", "x-ide-project-root": str(_ws19).replace("/", "%2F")})
+_ws_blob = _j19.dumps(_ws_out["messages"], ensure_ascii=False)
+ok("项目约定（自动读取自工作区根目录" in _ws_blob and "npm 测试" in _ws_blob,
+   "请求带 x-ide-project-root 且消息里没有项目约定时，网关兜底读取 AGENTS.md")
+_ws_already = brain.prepare({"messages": [{"role": "user", "content": "--- 项目约定 ---\n已有约定\n改个函数"}]},
+                            {"x-ide-mode": "agent", "x-ide-project-root": str(_ws19).replace("/", "%2F")})
+ok("项目约定（自动读取自工作区根目录" not in _j19.dumps(_ws_already["messages"], ensure_ascii=False),
+   "客户端已注入项目约定时不重复注入")
+
 print(f"\n==== RESULT: {P} passed, {F} failed ====")
 print(f"{P}/{P + F} passed")
 sys.exit(0 if F==0 else 1)

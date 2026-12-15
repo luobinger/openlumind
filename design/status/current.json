@@ -802,5 +802,33 @@
     ],
     "verification": "test_auto_handoff 2/2, runtime host trigger test passed, prepare_dist --check passed, run_offline 986/986 ALL GREEN",
     "not_installed": true
+  },
+  "teach_overlay_acl_fix_2026_12_15": {
+    "branch": "feat/skills-delivery-bundle",
+    "change": "Tauri capability windows 加入 teach-overlay，新增 core:window:allow-show；同步 gen/schemas/capabilities.json；新增 release/frontend/test_teach_overlay.py 守卫（含变异验证）。",
+    "files": [
+      "product/app/src-tauri/capabilities/default.json",
+      "product/app/src-tauri/gen/schemas/capabilities.json",
+      "product/release/frontend/test_teach_overlay.py"
+    ],
+    "verification": "test_teach_overlay.py 4/4, test_close_to_background.py 4/4, cargo check --locked exit 0, 编译出的能力快照含 teach-overlay 与 allow-show",
+    "not_installed": true
+  },
+  "prompt_alignment_2026_12_15": {
+    "branch": "feat/skills-delivery-bundle",
+    "change": "system_invariants/agent_core/truth_core/memory 提示词对齐，新增 prompt_fallbacks.py 并将 git/镜像/locale/MCP/工作区约定兜底接入 brain.py；prompts.rs 调整 git 工具兜底与预算。",
+    "files": [
+      "product/server/prompts/system_invariants.txt",
+      "product/server/prompts/agent_core.txt",
+      "product/server/prompts/truth_core.txt",
+      "product/server/prompts/memory.txt",
+      "product/local_brain_gateway/prompt_fallbacks.py",
+      "product/local_brain_gateway/brain.py",
+      "product/local_brain_gateway/test_brain.py",
+      "product/recon/prompts_v3/test_prompt_graph_v3.py",
+      "product/server/src/prompts.rs"
+    ],
+    "verification": "test_prompt_graph_v3.py 17/17, test_brain.py 255/255, prompts::tests 108/108",
+    "not_installed": true
   }
 }

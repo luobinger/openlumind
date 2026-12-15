@@ -95,3 +95,9 @@
 - 修复 `mobile.rs` 的 Xcode 解析：xcode-select 指向 CommandLineTools 时优先改用 `/Applications/Xcode.app/Contents/Developer`，所有 xcrun 调用带 DEVELOPER_DIR；真实测试确认 coresim 可用（4/4 mobile 测试通过）。
 - 新增 `browser_resolve_ref` 并注册 lib.rs，返回 `{selector, refused, stale_ref}`；真实 Chrome 端到端验证 stale ref 返回 refused=true。
 - 契约 + 变异验证通过；`run_offline.sh` 984/984 ALL GREEN。未重装、未推送。
+
+## 同日晚 · 提示词对齐与教学浮层能力补全
+
+- **提示词对齐（前序）**：`product/server/prompts/system_invariants.txt` 补【系统标签】规则；`agent_core.txt` 补自然口吻与问题形状=改动、精简冗句；`truth_core.txt` 补反奉承压缩条款；`memory.txt` 补记忆 YAML frontmatter 模板与索引约定。网关侧新增 `product/local_brain_gateway/prompt_fallbacks.py`，收纳 git 旗标、地区镜像、locale、MCP 配置、工作区 AGENTS.md 兜底块，`brain.py` 接入调用；`product/server/src/prompts.rs` 新增 git 工具兜底与预算微调；同步调整 `test_brain.py`、`test_prompt_graph_v3.py`。验证：`test_prompt_graph_v3.py` 17/17、`test_brain.py` 255/255、`prompts::tests` 108/108。
+- **教学浮层能力补全**：OL 已带 0.14.32 前端基线中的完整 teach 执行器、浮层页与 `teach_self_pid` 命令；缺口在 Tauri 2 能力白名单。`product/app/src-tauri/capabilities/default.json` 的 `windows` 加入 `teach-overlay`，权限加入 `core:window:allow-show`（主窗口恢复需要），同步生成快照 `src-tauri/gen/schemas/capabilities.json`；新增守卫 `product/release/frontend/test_teach_overlay.py`（窗口名单、权限项、浮层资源齐全、`teach_self_pid` 注册，含变异验证），已被 `run_offline.sh` 自动纳入。
+- 验证：`test_teach_overlay.py` 4/4、`test_close_to_background.py` 4/4、`cargo check --locked` 退出 0，编译出的能力快照含 `teach-overlay` 与 `allow-show`。未重装、未推送；`dev`/`main` 未触碰。

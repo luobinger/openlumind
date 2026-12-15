@@ -966,7 +966,7 @@ def prepare_anthropic(body, headers):
         return _restrict_aux_tools(body, headers)
     _neutralize_external_segments(body, wire="anthropic")
     mode = (headers.get("x-ide-mode") or "").strip() or "agent"
-    sem = set(_semantic_names(headers))
+    sem = _supplement_semantic_flags(set(_semantic_names(headers)), body, headers)
     # 与 prepare() 同一套版本判据：v3 开着时 Anthropic 也必须是 v3 提示词 + 144 工具表。
     # 旧实现固定走 v2，于是同一客户端只因协议不同就少掉 load_guide / office_*，
     # 系统提示词也换成另一套；这是协议分叉，不是兼容。
@@ -1005,7 +1005,11 @@ def prepare_anthropic(body, headers):
         context_extras = []
         for block in (context_policy.product_block(user_req, body, headers),
                       context_policy.memory_block(user_req, body, headers),
-                      code_map_bridge.prepare_context(user_req, headers)):
+                      code_map_bridge.prepare_context(user_req, headers),
+                      _region_mirror_block(mode, headers),
+                      _locale_preference_block(mode, body, headers),
+                      _mcp_config_block(mode, body),
+                      _workspace_convention_block(mode, body, headers)):
             if block:
                 context_extras.append(block)
         kb = None
@@ -1113,6 +1117,25 @@ def _semantic_names(headers):
     return [s.strip() for s in raw.split(",") if s.strip()]
 
 
+# Gateway-side prompt-context fallbacks live in prompt_fallbacks.py; keep thin aliases here
+# for callers/tests that still reference the old private names.
+import prompt_fallbacks as _PF
+
+_GIT_FLAG_RE = _PF._GIT_FLAG_RE
+_GIT_TOOL_NAMES = _PF._GIT_TOOL_NAMES
+_tool_names_in = _PF.tool_names_in
+_has_git_tool_call = _PF._has_git_tool_call
+_messages_blob = _PF.message_blob
+_region_mirror_block = _PF.region_mirror_block
+_locale_preference_block = _PF.locale_preference_block
+_mcp_config_block = _PF.mcp_config_block
+_workspace_convention_block = _PF.workspace_convention_block
+
+
+def _supplement_semantic_flags(sem, body, headers):
+    return _PF.supplement_semantic_flags(sem, body, headers, latest_user_request(body) or "")
+
+
 def _voice_block(kind):
     """The single source of truth for the conversation-style setting.
 
@@ -1149,7 +1172,7 @@ def prepare(body, headers):
     _neutralize_external_segments(body, wire="openai")
     _health_tail(body)
     mode = (headers.get("x-ide-mode") or "").strip() or "agent"
-    sem = set(_semantic_names(headers))
+    sem = _supplement_semantic_flags(set(_semantic_names(headers)), body, headers)
     # Tool catalog + policy: v3 path uses the 0.14.31 server tools.json (144) + prompts.rs
     # policy; v2 keeps the approved 0908 catalog (142) + legacy policy.
     _v3tools = _v3_enabled() and bool(TOOL_BY_NAME_V3)
@@ -1197,7 +1220,11 @@ def prepare(body, headers):
     context_extras = []
     for block in (context_policy.product_block(latest_user_request(body), body, headers),
                   context_policy.memory_block(latest_user_request(body), body, headers),
-                  code_map_bridge.prepare_context(latest_user_request(body), headers)):
+                  code_map_bridge.prepare_context(latest_user_request(body), headers),
+                  _region_mirror_block(mode, headers),
+                  _locale_preference_block(mode, body, headers),
+                  _mcp_config_block(mode, body),
+                  _workspace_convention_block(mode, body, headers)):
         if block:
             context_extras.append(block)
     kb = None

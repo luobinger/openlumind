@@ -371,10 +371,10 @@ def test_images_pull_tail_and_prompt_char_budgets():
 
     # 统一按字符数设预算上限，防止 core / 重型模式继续无序膨胀
     budgets = [
-        ("agent", set(), 16_500),
-        ("agent", {"engineering"}, 21_000),
-        ("agent", {"research"}, 25_500),
-        ("agent", {"design"}, 25_500),
+        ("agent", set(), 16_800),
+        ("agent", {"engineering"}, 21_300),
+        ("agent", {"research"}, 26_000),
+        ("agent", {"design"}, 26_000),
     ]
     for mode, flags, cap in budgets:
         txt, _ = G.build_system(g, mode, flags, None, d)

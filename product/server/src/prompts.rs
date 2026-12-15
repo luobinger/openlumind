@@ -3675,6 +3675,54 @@ fn looks_like_git_task(q: &str) -> bool {
     .any(|term| lower.contains(term))
 }
 
+/// True when the client did not flag `git`, the conversation has not yet made a git tool call
+/// (once it has, the graph's tail path already delivers the git guide), and this turn's
+/// requested tool names (`x-ide-tools` / `tools`) include a git tool. Structured signal only:
+/// production routing never scans user prose (that stays for retrieval).
+fn request_has_git_tool_work(headers: &HeaderMap, body: &serde_json::Value) -> bool {
+    fn git_tool_name(name: &str) -> bool {
+        matches!(
+            name,
+            "git" | "gh" | "git_commit" | "git_branch" | "git_push" | "git_pull" | "git_stash"
+                | "git_stash_pop" | "git_clone" | "gh_pr_create" | "gh_pr_reply"
+        ) || name.starts_with("git_")
+    }
+    if let Some(messages) = body.get("messages").and_then(|v| v.as_array()) {
+        for message in messages {
+            if let Some(calls) = message.get("tool_calls").and_then(|v| v.as_array()) {
+                for call in calls {
+                    let name = call
+                        .get("function")
+                        .and_then(|f| f.get("name"))
+                        .and_then(|n| n.as_str());
+                    if name.is_some_and(git_tool_name) {
+                        // 已有 git 工具调用 → 由 tail 指南在该调用后贴一次，不能再塞进系统前缀。
+                        return false;
+                    }
+                }
+            }
+        }
+    }
+    if let Some(raw) = headers.get("x-ide-tools").and_then(|v| v.to_str().ok()) {
+        if raw.split(',').map(str::trim).any(git_tool_name) {
+            return true;
+        }
+    }
+    if let Some(tools) = body.get("tools").and_then(|v| v.as_array()) {
+        for tool in tools {
+            let name = tool
+                .get("function")
+                .and_then(|f| f.get("name"))
+                .or_else(|| tool.get("name"))
+                .and_then(|n| n.as_str());
+            if name.is_some_and(git_tool_name) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 #[cfg(test)]
 fn looks_like_ui_implementation_task(q: &str) -> bool {
     let lower = q.to_lowercase();
@@ -4302,6 +4350,12 @@ pub fn assemble_into(headers: &HeaderMap, body: &mut serde_json::Value) -> Resul
             routing_flags.insert("design".to_string());
         }
         _ => {}
+    }
+    // 结构化兜底：客户端没报 `git` 旗标时，本轮工具名或已在历史里的工具调用本身就是
+    // git 工作证据。只看工具（不是用户正文词表），所以不会把普通请求误挂成 git 任务；
+    // 图谱 git 模块的 head/tail 条件仍是“到底加载什么”的唯一决定点。
+    if !routing_flags.contains("git") && request_has_git_tool_work(headers, body) {
+        routing_flags.insert("git".to_string());
     }
     let mut loaded_modules: HashSet<String> = HashSet::new();
     for spec in crate::prompt_modules::head_modules(&graph, mode, &routing_flags) {
@@ -6661,7 +6715,8 @@ mod tests {
         assert!(!core.contains("# Loaded per task: engineering implementation, debugging, and verification"));
         // 必须层的字符预算（纳入 reader_state 与 memory 后实测 ≈15.4K chars / 18.9KB；防止无序膨胀）。
         let core_chars: usize = graph.core.iter().map(|name| read_prompt(name).unwrap().chars().count()).sum();
-        assert!(core_chars <= 16_500, "agent core grew to {core_chars} chars — 必须层预算上限 16,500 chars");
+        // 2026-12-15 系统标签规则与反奉承常驻条款并入 core 后，预算从 16,500 调到 16,800。
+        assert!(core_chars <= 16_800, "agent core grew to {core_chars} chars — 必须层预算上限 16,800 chars");
 
         let mut sys = String::new();
         let mut blocks = Vec::new();
@@ -8872,7 +8927,10 @@ mod tests {
             // reasoning 的换路/短追问/正文进度等）实测 ~8_584 token。这些全部落在
             // **每个模式都吃的常驻层**，不是 UI 层 —— 下面那几条"不含 michael-design
             // 各层"的断言仍是这一条真正的保证，且仍然成立。记账后抬到 8_700。
-            automation_tokens < 8_700,
+            // 8_800：2026-12-15，常驻层增补【系统标签】规则（system_invariants）与
+            // No flattery 压缩条款（truth_core），并精简了 agent_core 的冗句腾预算，
+            // 实测 ~8_729 token。同样属于常驻层，不是 UI 税，故抬到 8_800。
+            automation_tokens < 8_800,
             "automation prompt should not pay the UI tax: ~{automation_tokens} tokens ({} bytes)",
             automation_system.len()
         );
