@@ -1,13 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, readFileSync, writeFileSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createContextHost } from '../../release/frontend/ol_context_wave3.js';
 import { createLedger } from '../../release/frontend/agent/decision.js';
 import { createJournal } from '../../release/frontend/agent/journal.js';
 import { runtimeFor } from '../../release/frontend/agent/runtime.js';
-import { inspectReceipt, requiredChecks, isWriting, isCommand, keepsEvidence, extractSteerText, goalUpdate } from '../../release/frontend/agent/evidence.js';
+import { inspectReceipt, requiredChecks, isWriting, isCommand, keepsEvidence, extractSteerText, goalUpdate, workspaceMutationFor } from '../../release/frontend/agent/evidence.js';
 
 /** 使用实际会话宿主，按工具返回顺序观察任务可见状态。 */
 async function sessionCase(check, onStop = () => ({ok:true}), typed='修正 sum.mjs 并运行 `node --test sum.test.mjs`', overrides={}) {
@@ -645,7 +645,8 @@ function createSqliteLikeJournal(dbPath) {
         const step = latest.steps.find(s => s.stepId === String(req.data.stepId) && s.state === 'intent');
         if (!step) throw new Error('STEP_NOT_FOUND');
         const unknown = req.data.attempted && (req.data.mutated == null || req.data.reason === 'RESULT_UNKNOWN');
-        if (req.data.mutated === true) latest.changeRev += 1;
+        const workspaceMutated = req.data.workspaceMutated === undefined ? req.data.mutated === true : req.data.workspaceMutated === true;
+        if (workspaceMutated) latest.changeRev += 1;
         step.state = unknown ? 'unknown' : 'received';
         if (unknown) { latest.state = 'reconcile'; latest.reason = 'RESULT_UNKNOWN'; }
       } else if (req.op === 'finish') {
@@ -1483,3 +1484,124 @@ test('验证失败或不可用且带 mutated 仍递增修订且不放行',()=>se
   assert.equal(host.acceptance(run,{id:'5'},null).allow,false);
   assert.notEqual((await host.beforeStop(run)).outcome,'success');
 }));
+
+// 真机 run 54da11e8：唯一写操作是 write_file 到 /var/folders/.../mrdayone-scratch/.../ocr.swift，
+// 没有任何工作区文件被改，旧账本却把文件系统写入等同于工作区变更，推进 rev 并武装验证义务，
+// 最终自动补救耗尽弹 CHECK_MISSING。外部写入仍要如实记账，但不得推进工作区证据修订。
+test('外部 scratch 写入不推进工作区修订、不武装验证义务，但如实记录 mutated 与摘要', async () => {
+  const records=[], summaries=[], warnings=[];
+  let seq=0;
+  const invoke=async (op,{request}={})=>{
+    if(op==='rea_module_state') return {};
+    records.push(request);
+    if(request.op==='recover') return {seq:0,generation:1,runId:'x',pending:false};
+    if(request.op==='begin') { seq=1; return {seq,generation:1,runId:'x',pending:false}; }
+    if(request.op==='sync_ledger') return {seq,generation:1,runId:'x',pending:false,ledger:request.data};
+    seq++;
+    return {seq,generation:1,runId:'x',pending:false};
+  };
+  const scratch='/var/folders/ab/cd/T/mrdayone-scratch/mxnzlwt1450h/ocr.swift';
+  await sessionCase(async ({host,run,step})=>{
+    const receipt=await step({type:'write',path:scratch,content:'print("ocr")'},{ok:true,mutated:true,path:scratch});
+    assert.equal(receipt.mutated,true,'实际写入仍如实返回 mutated');
+    const snap=host.ledgerSnapshot(run);
+    assert.equal(snap.rev,0,'外部写入不得推进工作区修订');
+    assert.equal(snap.changeRev,0);
+    assert.equal(snap.verdict,'not_required');
+    assert.equal(snap.reason,null);
+    assert.equal(host.acceptance(run,{id:'1'},{allow:true}).allow,true);
+    const decision=await host.beforeStop(run);
+    assert.equal(decision.action,'finish');
+    assert.equal(decision.outcome,'success');
+    assert.equal(decision.reason,null);
+  },undefined,'写一个临时 OCR 脚本读取图片文字',{recordRuns:true,invoke,summary:r=>summaries.push(r),notify:m=>warnings.push(m)});
+  const intent=records.find(r=>r.op==='intent');
+  assert.equal(intent.data.effect,'write','外部写入仍记入运行日记意图');
+  const receipt=records.filter(r=>r.op==='receipt').at(-1).data;
+  assert.equal(receipt.mutated,true,'日记回执保留真实写入事实');
+  assert.equal(receipt.workspaceMutated,false,'工作区变更标记必须为 false');
+  assert.equal(receipt.verification,'not_required');
+  assert.equal(receipt.changeRev,0);
+  assert.deepEqual(summaries[0].files,[scratch],'外部写入进入运行摘要文件列表');
+  assert.match(summaries[0].did.join('\n'),/write/);
+  assert.deepEqual(warnings,[]);
+});
+
+test('外部写入不作废已验证证据，验证后的工作区写入仍 CHECK_STALE', ()=>sessionCase(async ({host,run,edit,verify,step})=>{
+  await edit();
+  await verify(pass);
+  assert.equal(host.ledgerSnapshot(run).verdict,'verified');
+  const scratch='/var/folders/ab/cd/T/mrdayone-scratch/mxnzlwt1450h/ocr.swift';
+  const external=await step({type:'write',path:scratch,content:'print(1)'},{ok:true,mutated:true,path:scratch});
+  assert.equal(external.mutated,true);
+  assert.equal(host.ledgerSnapshot(run).verdict,'verified','外部写入不得使工作区证据过期');
+  assert.equal((await host.beforeStop(run)).outcome,'success');
+  await edit();
+  assert.equal(host.acceptance(run,{id:'2'},null).reason,'CHECK_STALE');
+  await verify(pass);
+  assert.equal((await host.beforeStop(run)).outcome,'success');
+},undefined,'修正 sum.mjs 并运行 `node --test sum.test.mjs`'));
+
+test('工作区写入边界：相对/绝对/符号链接别名/移动删除/多根/命令/未知目标仍触发验证', async t => {
+  const dir=mkdtempSync(join(tmpdir(),'ol-ws-boundary-'));
+  const root=join(dir,'ws'), other=join(dir,'other');
+  mkdirSync(join(root,'src'),{recursive:true});
+  mkdirSync(join(other,'src'),{recursive:true});
+  const alias=join(dir,'alias');
+  symlinkSync(root,alias,'dir');
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const external='/var/folders/ab/cd/T/mrdayone-scratch/run-boundary/out.js';
+  const runCase=async (workspaceRoots,typed,check,overrides={})=>{
+    const session={id:'boundary',project:root,memory:[],...(workspaceRoots?{workspaceRoots}:{})};
+    const run={session,mode:'agent'};
+    const host=createContextHost({request:async(_,e)=>e.event==='Stop'?{ok:true}:{ok:true},
+      setting:()=>undefined,memoryEnabled:()=>false,refreshSettings:async()=>{},invoke:async()=>({}),
+      toolName:c=>c.type,succeeded:(_,r)=>r.ok===true,notify:()=>{},...overrides});
+    await host.run({session,root,config:{},typed},async()=>{
+      host.bind(run);
+      const step=(call,r)=>host.tool({},call,root,run,async()=>r);
+      await check({host,run,step});
+    });
+  };
+  for (const [label,call,result] of [
+    ['相对路径',{type:'write',path:'src/relative.js',content:'x'},{ok:true,mutated:true}],
+    ['工作区内绝对路径',{type:'write',path:join(root,'src/absolute.js'),content:'x'},{ok:true,mutated:true}],
+    ['符号链接别名',{type:'write',path:join(alias,'src/link-alias.js'),content:'x'},{ok:true,mutated:true}],
+    ['移动源在工作区',{type:'move',path:'src/from.js',to:external},{ok:true,mutated:true}],
+    ['复制目标在工作区',{type:'copy',path:external,to:'src/to.js'},{ok:true,mutated:true}],
+    ['删除工作区内文件',{type:'delete',path:'src/gone.js'},{ok:true,mutated:true}],
+    ['命令写入',{type:'cmd',command:'touch src/from-cmd.js'},{ok:true,exitCode:0,mutated:true,content:'ok'}],
+    ['未知目标',{type:'write',path:'',content:'x'},{ok:true,mutated:true}],
+  ]) {
+    await runCase(null,'修改文件',async ({host,run,step})=>{
+      await step(call,result);
+      assert.equal((await host.beforeStop(run)).reason,'CHECK_MISSING',label);
+      assert.equal(host.ledgerSnapshot(run).verdict,'unverified',label);
+    });
+  }
+  // 多工作区根：写入第二个根内仍必须触发验证。
+  await runCase([root,other],'修改文件',async ({host,run,step})=>{
+    await step({type:'write',path:join(other,'src/second-root.js'),content:'x'},{ok:true,mutated:true});
+    assert.equal((await host.beforeStop(run)).reason,'CHECK_MISSING','多工作区根');
+  });
+  // 解析器无法证明目标在外部时按未知处理，绝不放水。
+  await runCase(null,'写临时脚本',async ({host,run,step})=>{
+    await step({type:'write',path:external,content:'x'},{ok:true,mutated:true});
+    assert.equal((await host.beforeStop(run)).reason,'CHECK_MISSING','解析器返回未知');
+  },{resolveWorkspaceTargets:async()=>null});
+  // 全部目标都证明在外部时才放行（move 两端均在外部）。
+  await runCase(null,'整理临时文件',async ({host,run,step})=>{
+    await step({type:'move',path:external,to:'/var/folders/ab/cd/T/mrdayone-scratch/run-boundary/moved.js'},{ok:true,mutated:true});
+    assert.equal((await host.beforeStop(run)).outcome,'success','纯外部 move 不应武装验证');
+  });
+});
+
+test('工作区边界判定防字符串前缀绕过、相对路径逃逸与 ~ 未证明目标', async () => {
+  const roots=['/project'];
+  assert.equal(await workspaceMutationFor({type:'write',path:'/project-evil/a.js'},true,{roots}),false);
+  assert.equal(await workspaceMutationFor({type:'write',path:'/project/src/a.js'},true,{roots}),true);
+  assert.equal(await workspaceMutationFor({type:'write',path:'/project2/src/a.js'},true,{roots}),false);
+  assert.equal(await workspaceMutationFor({type:'write',path:'../outside/a.js'},true,{roots}),true);
+  assert.equal(await workspaceMutationFor({type:'write',path:'~/proj/a.js'},true,{roots}),true);
+  assert.equal(await workspaceMutationFor({type:'write',path:'src/a.js'},false,{roots}),false);
+});

@@ -497,6 +497,10 @@ export function createContextHost(deps) {
       notify: message => warn(message, session), succeeded: deps.succeeded,
       refreshTasks: deps.refreshTasks,
       publish: deps.publish,
+      // 真实写入落点解析（符号链接/规范化/多工作区根）由宿主后端提供；缺失时回退组件边界判定。
+      resolveTargets: typeof deps.resolveWorkspaceTargets === 'function'
+        ? (roots, paths) => deps.resolveWorkspaceTargets(roots, paths)
+        : undefined,
       // 插话队列由会话持有；独立轮次没有原循环的每轮取队列步骤，必须从这里接走。
       // source 保留原队列条目：工具执行前的 syncQueuedSteers 可能已经为同一条插话
       // 递增过 goalRev，轮次再取走时必须按同一条目去重，不能重复计数。
@@ -618,6 +622,15 @@ export function createContextHost(deps) {
     }).filter(value => !value.startsWith("/") && !/^[A-Za-z]:/.test(value) && !value.split("/").includes("..")))];
   }
 
+  /** 运行摘要记录真实写入：工作区内仍记相对路径，外部写入保留其真实目标（截断）。 */
+  function summaryTargets(root, call) {
+    const local = targets(root, call);
+    if (local.length) return local;
+    const candidates = [call?.path, call?.from, call?.to, call?.dest, ...(Array.isArray(call?.paths) ? call.paths : [])];
+    const external = candidates.find(value => typeof value === "string" && value.trim());
+    return external ? [external.trim().slice(0, 300)] : [];
+  }
+
   async function tool(step, call, root, run, execute, withReceipt=false) {
     const snapshot = runs.get(run) || state(run?.session);
     if (!snapshot) return execute();
@@ -673,11 +686,12 @@ export function createContextHost(deps) {
     const {attempted, mutated, result} = receipt;
     // 已落盘的变更先记入本轮摘要。停止会阻止后续宿主事件，不能抹掉已有回执。
     if (mutated) {
+      const recorded = summaryTargets(snapshot.root, call);
       if (!(snapshot.changedFiles instanceof Set)) snapshot.changedFiles = new Set();
-      for (const t of details.targets) snapshot.changedFiles.add(t);
+      for (const t of recorded) snapshot.changedFiles.add(t);
       if (!Array.isArray(snapshot.did)) snapshot.did = [];
       const label = details.tool || call?.type || "tool";
-      snapshot.did.push(details.targets[0] ? label + " " + details.targets[0] : label);
+      snapshot.did.push(recorded[0] ? label + " " + recorded[0] : label);
     }
     if (attempted && live(snapshot)) {
       try { await event(snapshot, 'PostToolUse', { ...details, success: mutated }); }

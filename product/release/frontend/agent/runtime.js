@@ -1,5 +1,5 @@
 import { createLedger, nextDecision, taskDecision, mergeToolIdentity, requireToolCallIds } from './decision.js';
-import { inspectReceipt, isCommand, isWriting, keepsEvidence, isDocOnlyWrite } from './evidence.js';
+import { inspectReceipt, isCommand, isWriting, keepsEvidence, isDocOnlyWrite, workspaceMutationFor } from './evidence.js';
 
 /** 消费一次已结束的模型流。完整的参数不等于完整的调用，终止原因和结束帧缺一不可。 */
 async function readRound(events, signal) {
@@ -34,8 +34,15 @@ async function readRound(events, signal) {
 }
 
 /** 一次运行一个控制器。保留原生授权路径，数据库只存枚举、相对目标与修订。 */
-export function runtimeFor({session, root, prompt, origin}, {journal, live, stop, notify, succeeded, policy, refreshTasks, confirmAbandon, toolPending, dispatch, steering, publish}) {
+export function runtimeFor({session, root, prompt, origin}, {journal, live, stop, notify, succeeded, policy, refreshTasks, confirmAbandon, toolPending, dispatch, steering, publish, resolveTargets}) {
   const ledger = createLedger(prompt, root);
+  const workspaceRoots = () => {
+    const list = [];
+    const add = value => { if (typeof value === 'string' && value.trim()) list.push(value); };
+    add(root);
+    if (Array.isArray(session?.workspaceRoots)) for (const item of session.workspaceRoots) add(item);
+    return [...new Set(list)];
+  };
   const scope = {sessionId:String(session.id),root,origin};
   const controller = new AbortController();
   const retries = new Map();
@@ -267,7 +274,7 @@ export function runtimeFor({session, root, prompt, origin}, {journal, live, stop
     lastTrackedStepId=stepId;
     const tracked=journal && (write||command||call.type==='workflow');
     active.add(ticket);
-    let sent=false, attempted=false, mutated=false, result, ok=false, check;
+    let sent=false, attempted=false, mutated=false, workspaceMutated=false, result, ok=false, check;
     try {
       if (tracked) {
         if (blocked) throw new Error(blocked);
@@ -295,6 +302,7 @@ export function runtimeFor({session, root, prompt, origin}, {journal, live, stop
       const background = command && result?.running===true;
       if (attempted && effect && !background && (result == null || result.completed===false || result.running===true)) {
         mutated=result?.mutated===true || Number(result?.changedFiles)>0;
+        workspaceMutated=mutated;
         ledger.changed();
         revoke('RESULT_UNKNOWN');
         return {result:{...result,ok:false,failure:{attempted,code:'RESULT_UNKNOWN'}},attempted,mutated,ok:false};
@@ -318,11 +326,14 @@ export function runtimeFor({session, root, prompt, origin}, {journal, live, stop
         mutated=false;
       }
       const docOnly=mutated && isDocOnlyWrite(call, targets);
+      // 实际写入（日记/摘要/回执 mutated）与工作区受验证内容变更（change_rev/验证义务）分开：
+      // 只有解析后的目标全部证明在工作区外时才不推进修订；命令、未知目标、解析失败一律严格。
+      workspaceMutated=mutated && (recheckRequired || await workspaceMutationFor(call,mutated,{roots:workspaceRoots(),resolveTargets}));
       if (ok && !check?.reason && (check?.kind==='preview' || ((result?.actualUrl || result?.browserUrl) && run?._devServer?.url))) {
         ledger.clearPageIssue();
       }
       if (alive()) {
-        ledger.record(ticket,check,mutated,recheckRequired,{docOnly});
+        ledger.record(ticket,check,workspaceMutated,recheckRequired,{docOnly});
         if (check && !check.reason) lastUnrecognizedCmd=null;
         else if (command && !check && call.type!=='git') {
           const cmdText=String(call.command || call.cmd || (call.type==='devpreview' ? `preview(${call.action||'start'})` : call.type)).trim().slice(0,120);
@@ -334,7 +345,7 @@ export function runtimeFor({session, root, prompt, origin}, {journal, live, stop
       try {
         const v=verdict(run);
         // 执行器断联比缺少测试更紧急，否则重开后会把结果未知的写入当成可重试。
-        if (sent) await journal.receipt(handle,{stepId,attempted,mutated,ok,...v,reason:blocked||check?.reason||v.reason});
+        if (sent) await journal.receipt(handle,{stepId,attempted,mutated,workspaceMutated,ok,...v,reason:blocked||check?.reason||v.reason});
         if (sent && handle && !cancelled && blocked!=='RESULT_UNKNOWN' && (mutated||check)) {
           await syncLedgerNow();
         }

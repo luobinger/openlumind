@@ -908,3 +908,67 @@ async fn frontend_contract_enums_long_ids_and_reconcile_expected_seq() {
     assert_eq!(applied["changeRev"], 1);
     pool.close().await;
 }
+
+// 外部写入（如 /var/folders scratch）必须如实记 mutated，但不能推进工作区 change_rev；
+// 只有 workspaceMutated=true 才递增修订，旧客户端省略该字段时保持原行为。
+#[tokio::test]
+async fn receipt_splits_actual_write_from_workspace_change() {
+    let (dir, pool) = fixture().await;
+    let mut h = dispatch(&pool, "main", request(&dir, &Value::Null, "begin", json!({}))).await.unwrap();
+    let i1 = dispatch(&pool, "main", request(&dir, &h, "intent", json!({"stepId":"s1","effect":"write"}))).await.unwrap();
+    h["seq"] = i1["seq"].clone();
+    let external = dispatch(
+        &pool,
+        "main",
+        request(&dir, &h, "receipt", json!({
+            "stepId":"s1","attempted":true,"mutated":true,"workspaceMutated":false,
+            "ok":true,"verification":"not_required"
+        })),
+    )
+    .await
+    .unwrap();
+    assert_eq!(external["changeRev"], 0, "external write must not advance change_rev");
+    assert_eq!(external["seq"], 3);
+    let details: String = sqlx::query_scalar("SELECT details_json FROM agent_events WHERE run_id=? AND seq=?")
+        .bind(h["runId"].as_str())
+        .bind(external["seq"].as_i64())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let event: Value = serde_json::from_str(&details).unwrap();
+    assert_eq!(event["mutated"], json!(true));
+    assert_eq!(event["workspaceMutated"], json!(false));
+
+    h["seq"] = external["seq"].clone();
+    let i2 = dispatch(&pool, "main", request(&dir, &h, "intent", json!({"stepId":"s2","effect":"write"}))).await.unwrap();
+    h["seq"] = i2["seq"].clone();
+    let workspace = dispatch(
+        &pool,
+        "main",
+        request(&dir, &h, "receipt", json!({
+            "stepId":"s2","attempted":true,"mutated":true,"workspaceMutated":true,
+            "ok":true,"verification":"unverified"
+        })),
+    )
+    .await
+    .unwrap();
+    assert_eq!(workspace["changeRev"], 1, "workspace write advances change_rev");
+
+    h["seq"] = workspace["seq"].clone();
+    let i3 = dispatch(&pool, "main", request(&dir, &h, "intent", json!({"stepId":"s3","effect":"write"}))).await.unwrap();
+    h["seq"] = i3["seq"].clone();
+    assert_eq!(
+        dispatch(
+            &pool,
+            "main",
+            request(&dir, &h, "receipt", json!({
+                "stepId":"s3","attempted":true,"mutated":false,"workspaceMutated":true,
+                "ok":true,"verification":"unverified"
+            })),
+        )
+        .await
+        .unwrap_err(),
+        "PROTOCOL_MISMATCH"
+    );
+    pool.close().await;
+}

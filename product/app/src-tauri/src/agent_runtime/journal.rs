@@ -328,18 +328,23 @@ async fn append(tx:&mut Tx,req:&Value,owner:&str,key:&str,now:i64)->Reply {
         "receipt"=>{
             let attempted=data["attempted"].as_bool().ok_or("PROTOCOL_MISMATCH")?;
             let mutated=data["mutated"].as_bool();
+            let workspace_mutated=match data.get("workspaceMutated") {
+                None | Some(Value::Null) => mutated,
+                Some(value) => Some(value.as_bool().ok_or("PROTOCOL_MISMATCH")?),
+            };
             let ok=data["ok"].as_bool().ok_or("PROTOCOL_MISMATCH")?;
             let verification=field(data,"verification")?;
-            if !matches!(verification,"not_required"|"unverified"|"verified"|"failed"|"stale") || (!attempted && mutated==Some(true)){return Err("PROTOCOL_MISMATCH".into())}
+            if !matches!(verification,"not_required"|"unverified"|"verified"|"failed"|"stale") || (!attempted && mutated==Some(true)) || (workspace_mutated==Some(true) && mutated!=Some(true)){return Err("PROTOCOL_MISMATCH".into())}
             let unknown=attempted && (mutated.is_none() || reason==Some("RESULT_UNKNOWN"));
-            if mutated==Some(true){rev+=1;}
+            // 只有工作区受验证内容变更才推进 change_rev；外部写入的 mutated 仍如实入账。
+            if workspace_mutated==Some(true){rev+=1;}
             let n=sqlx::query("UPDATE agent_steps SET state=?,end_rev=?,receipt_ref=? WHERE run_id=? AND step_id=? AND state='intent'")
                 .bind(if unknown{"unknown"}else{"received"}).bind(rev).bind(next).bind(run).bind(&step).execute(&mut **tx).await.map_err(db)?.rows_affected();
             if n!=1 {return Err("STEP_NOT_FOUND".into())}
             if !unknown {pending-=1;}
             if unknown {state="reconcile".into();reason=Some("RESULT_UNKNOWN");}
             if state=="cancelling" && pending==0 {state="cancelled".into();outcome=Some("cancelled");reason=Some("CANCELLED");}
-            details=json!({"v":1,"step":step,"attempted":attempted,"mutated":mutated,"ok":ok,"verification":verification,"changeRev":rev,"reason":reason});
+            details=json!({"v":1,"step":step,"attempted":attempted,"mutated":mutated,"workspaceMutated":workspace_mutated,"ok":ok,"verification":verification,"changeRev":rev,"reason":reason});
         }
         "finish"|"cancel"=>{
             if op=="cancel" || data["outcome"]=="cancelled" {

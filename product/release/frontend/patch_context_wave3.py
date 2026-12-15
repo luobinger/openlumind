@@ -75,6 +75,13 @@ function __olContextHost(){return __olWave3Host||=(__olCreateContextHost({
   },
   manualPersistence:(run,call)=>/记住|保存.{0,12}(?:记忆|技能)|remember|save.{0,12}(?:memory|skill)/i.test(String(run?._typedText||run?._originalText||'')),
   toolName:call=>eqe(call),succeeded:(call,result)=>E4(call,result),
+  // 与文件工具同一套 Rust 路径解析/工作区根边界（含符号链接与多根）；失败时返回 null 由前端保守处理。
+  resolveWorkspaceTargets:async (roots,paths)=>{
+    try{
+      const result=await J.invoke('classify_workspace_targets',{paths});
+      return Array.isArray(result)?result.map(item=>({inside:item?.inside===true,known:item?.known===true})):null;
+    }catch{return null;}
+  },
   summary:(record)=>J.invoke('session_summary_write',{record}).catch(()=>{})
 }));}
 async function lnr(options){return __olContextHost().run(options,__olWave3LegacyRun);}

@@ -352,7 +352,8 @@ function createDiskJournal(dbPath) {
     else if (request.op==='receipt') {
       const step = latest.steps.find(s=>s.stepId===String(request.data.stepId)&&s.state==='intent');
       const unknown = request.data.attempted && (request.data.mutated==null || request.data.reason==='RESULT_UNKNOWN');
-      if (request.data.mutated===true) latest.changeRev+=1;
+      const workspaceMutated = request.data.workspaceMutated===undefined ? request.data.mutated===true : request.data.workspaceMutated===true;
+      if (workspaceMutated) latest.changeRev+=1;
       if (step) step.state=unknown?'unknown':'received';
       if (unknown) { latest.state='reconcile'; latest.reason='RESULT_UNKNOWN'; }
     } else if (request.op==='finish') {

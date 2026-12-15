@@ -99,8 +99,9 @@ export function createLedger(prompt, root, options = {}) {
     const order = ++serial;
     return { rev, goalRev, order, stepId: String(order) };
   }
-  function record(ticket, check, mutated, recheckRequired = false, meta = {}) {
-    if (mutated) {
+  /** workspaceMutated 只表示工作区受验证内容变更；外部写入的事实由日记/摘要单独记录。 */
+  function record(ticket, check, workspaceMutated, recheckRequired = false, meta = {}) {
+    if (workspaceMutated) {
       rev++;
       if (!meta?.docOnly) verifyRequired = true;
     }

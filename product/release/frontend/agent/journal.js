@@ -180,7 +180,7 @@ export function createJournal(invoke) {
   return {
     begin,
     intent: (h,{stepId,type,targets,effect}) => submit(h,'intent',{stepId:String(stepId),type,targets,effect}),
-    receipt: (h,{stepId,attempted,mutated,ok,reason,verification,changeRev}) => submit(h,'receipt',{stepId:String(stepId),attempted,mutated,ok,reason,verification,changeRev}),
+    receipt: (h,{stepId,attempted,mutated,workspaceMutated,ok,reason,verification,changeRev}) => submit(h,'receipt',{stepId:String(stepId),attempted,mutated,...(typeof workspaceMutated==='boolean'?{workspaceMutated}:{}),ok,reason,verification,changeRev}),
     finish: (h,{outcome,reason}) => submit(h,'finish',{outcome,reason}),
     cancel: h => submit(h,'cancel'),
     syncLedger,

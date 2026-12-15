@@ -555,6 +555,7 @@ pub fn run() {
             files::rename_path,
             files::copy_path,
             files::path_kinds,
+            files::classify_workspace_targets,
             files::path_mtimes,
             files::import_path,
             files::delete_path,

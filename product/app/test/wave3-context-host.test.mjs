@@ -715,7 +715,8 @@ function createFileJournalDb(dbPath) {
     else if (req.op === 'receipt') {
       const step = latest.steps.find(s => s.stepId === String(req.data.stepId) && s.state === 'intent');
       const unknown = req.data.attempted && (req.data.mutated == null || req.data.reason === 'RESULT_UNKNOWN');
-      if (req.data.mutated === true) latest.changeRev += 1;
+      const workspaceMutated = req.data.workspaceMutated === undefined ? req.data.mutated === true : req.data.workspaceMutated === true;
+      if (workspaceMutated) latest.changeRev += 1;
       if (step) step.state = unknown ? 'unknown' : 'received';
       if (unknown) { latest.state = 'reconcile'; latest.reason = 'RESULT_UNKNOWN'; }
     } else if (req.op === 'finish') {
@@ -1366,4 +1367,61 @@ test('冻结宿主 lnr/eM：验证命令自身带 mutated 副产物不触发 CHE
   const stored = Object.values(JSON.parse(fs.readFileSync(dbPath, 'utf8')).runs)[0].at(-1);
   assert.equal(stored.changeRev, 1, 'Rust change_rev 与证据 rev 一致');
   assert.equal(stored.ledger.evidence[0].changeRev, 1);
+});
+
+// 真机 run 54da11e8：唯一写操作是 write_file 到 /var/folders/.../mrdayone-scratch/.../ocr.swift。
+// 冻结宿主必须把真实写入记入回执/摘要，同时不推进账本修订、不武装验证义务、不自动重跑。
+test('冻结宿主 lnr/eM：外部 scratch 写入不触发 CHECK_MISSING，工作区证据修订与 Rust change_rev 保持 0', async () => {
+  const dir = fs.mkdtempSync(path.join(scratch, 'external-scratch-'));
+  const dbPath = path.join(dir, 'external.json');
+  const base = createFileJournalDb(dbPath)('owner-1');
+  const requests = [];
+  const invoke = async (command, payload = {}) => {
+    if (command === 'agent_journal') requests.push(structuredClone(payload.request));
+    return base(command, payload);
+  };
+  const scratchFile = '/var/folders/ab/cd/T/mrdayone-scratch/mxnzlwt1450h/ocr.swift';
+  const summaries = [];
+  let round = 0;
+  const unit = fixture({
+    recordRuns: true,
+    invoke,
+    summary: record => summaries.push(record),
+    roundDriver: () => ({
+      maxRounds: 4,
+      authorize: () => true,
+      perform: async call => call.type === 'write_file' && call.path === scratchFile
+        ? { ok: true, mutated: true, path: scratchFile }
+        : { ok: true, mutated: true },
+      model: async () => {
+        round += 1;
+        if (round === 1) return [
+          { kind: 'toolCall', index: 0, id: 'w1', name: 'write_file', arguments: JSON.stringify({ path: scratchFile, content: 'print("ocr")' }) },
+          { kind: 'finishReason', reason: 'tool_calls' }, { kind: 'done' }
+        ];
+        return [{ kind: 'token', delta: '完成' }, { kind: 'finishReason', reason: 'stop' }, { kind: 'done' }];
+      }
+    })
+  });
+  const ctx = frozenFunctions(unit, { __olWave3LegacyRun: () => assert.fail('legacy selected') });
+  await unit.host.prepare(unit.session, '写一个临时 OCR 脚本读取图片文字', {}, unit.config);
+  const decision = await ctx.lnr({ session: unit.session, root: unit.session.project, config: unit.config, mode: 'agent', messages: [] });
+  assert.equal(decision.outcome, 'success');
+  assert.equal(decision.reason, null);
+  assert.equal(round, 2, '外部写入后不得因 CHECK_MISSING 自动重跑');
+  const snap = unit.host.ledgerSnapshot(unit.session);
+  assert.equal(snap.rev, 0);
+  assert.equal(snap.changeRev, 0);
+  assert.equal(snap.verdict, 'not_required');
+  assert.equal(snap.reason, null);
+  const receipt = requests.filter(request => request.op === 'receipt').at(-1).data;
+  assert.equal(receipt.mutated, true, '外部写入仍如实记录 mutated');
+  assert.equal(receipt.workspaceMutated, false);
+  assert.equal(receipt.verification, 'not_required');
+  assert.equal(receipt.changeRev, 0);
+  const stored = Object.values(JSON.parse(fs.readFileSync(dbPath, 'utf8')).runs)[0].at(-1);
+  assert.equal(stored.changeRev, 0, '外部写入不得推进 Rust change_rev');
+  assert.equal(summaries.length, 1);
+  assert.deepEqual(summaries[0].files, [scratchFile]);
+  assert.match(summaries[0].did.join('\n'), /write_file/);
 });

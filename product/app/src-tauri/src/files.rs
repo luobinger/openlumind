@@ -1098,6 +1098,44 @@ pub fn require_inside_workspace(target: &str, is_write_op: bool) -> Result<PathB
 }
 
 #[derive(Serialize)]
+pub struct WorkspaceTargetClass {
+    inside: bool,
+    known: bool,
+}
+
+/// 判定写入目标是否位于「被验证的工作区」内，供运行账本区分外部写入与工作区变更。
+///
+/// 路径解析复用 `resolve_path_with_dangling_symlinks`（与所有文件工具同一套符号链接/
+/// 规范化规则），边界与写闸一致：只认显式工作区根，排除 bootstrap 加入的 HOME；临时目录
+/// 前缀虽然允许写入，但属于工作区之外。根表为空、路径为空或解析失败一律 fail-closed
+/// （`known=false`），由前端按工作区变更处理，绝不放水。
+#[tauri::command(async)]
+pub fn classify_workspace_targets(paths: Vec<String>) -> Vec<WorkspaceTargetClass> {
+    let roots = ALLOWED_ROOTS.lock().map(|roots| roots.clone()).unwrap_or_default();
+    let home_raw = home_dir().map(PathBuf::from);
+    let home_canonical = home_raw.as_ref().and_then(|home| std::fs::canonicalize(home).ok());
+    let workspace_roots: Vec<PathBuf> = roots
+        .into_iter()
+        .filter(|root| Some(root) != home_raw.as_ref() && Some(root) != home_canonical.as_ref())
+        .collect();
+    paths
+        .iter()
+        .map(|raw| {
+            if raw.trim().is_empty() || workspace_roots.is_empty() {
+                return WorkspaceTargetClass { inside: true, known: false };
+            }
+            match resolve_path_with_dangling_symlinks(Path::new(raw), 0) {
+                Ok(resolved) => WorkspaceTargetClass {
+                    inside: workspace_roots.iter().any(|root| resolved.starts_with(root)),
+                    known: true,
+                },
+                Err(_) => WorkspaceTargetClass { inside: true, known: false },
+            }
+        })
+        .collect()
+}
+
+#[derive(Serialize)]
 pub struct DirEntry {
     name: String,
     path: String,
@@ -5219,5 +5257,50 @@ mod tests {
         assert!(ensure_and_register_workspace_root("/etc/ol_nonexistent_subdir".into()).is_err());
 
         let _ = std::fs::remove_dir_all(&fake_home);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn classify_workspace_targets_reuses_symlink_boundary_and_treats_temp_as_external() {
+        use std::os::unix::fs::symlink;
+        let _roots_guard = roots_serial();
+        let base = std::env::temp_dir().join(format!("mrday-classify-{}", uuid::Uuid::new_v4()));
+        let ws = base.join("ws");
+        let other = base.join("other");
+        std::fs::create_dir_all(ws.join("src")).unwrap();
+        std::fs::create_dir_all(other.join("src")).unwrap();
+        super::register_workspace_root(ws.to_string_lossy().into_owned()).unwrap();
+        super::register_workspace_root(other.to_string_lossy().into_owned()).unwrap();
+        let alias = base.join("alias");
+        symlink(&ws, &alias).unwrap();
+        let outside = base.join("outside.txt");
+        std::fs::write(&outside, "x").unwrap();
+        let escaped = ws.join("link-out.txt");
+        symlink(&outside, &escaped).unwrap();
+        let scratch = std::env::temp_dir().join("mrdayone-scratch/run/ocr.swift");
+
+        let targets = vec![
+            ws.join("src/new.js").to_string_lossy().into_owned(),
+            alias.join("src/alias.js").to_string_lossy().into_owned(),
+            other.join("src/second.js").to_string_lossy().into_owned(),
+            escaped.to_string_lossy().into_owned(),
+            scratch.to_string_lossy().into_owned(),
+        ];
+        let classes = super::classify_workspace_targets(targets);
+        assert!(classes[0].known && classes[0].inside, "workspace absolute/nonexistent target");
+        assert!(classes[1].known && classes[1].inside, "symlink alias to workspace must be inside");
+        assert!(classes[2].known && classes[2].inside, "second workspace root must be inside");
+        assert!(classes[3].known && !classes[3].inside, "symlink escaping workspace must be outside");
+        assert!(classes[4].known && !classes[4].inside, "temp scratch is outside workspace");
+
+        let unknown = super::classify_workspace_targets(vec!["".into()]);
+        assert!(!unknown[0].known && unknown[0].inside, "empty target must fail closed");
+
+        let ws_canon = std::fs::canonicalize(&ws).unwrap();
+        let other_canon = std::fs::canonicalize(&other).unwrap();
+        if let Ok(mut roots) = super::ALLOWED_ROOTS.lock() {
+            roots.retain(|root| root != &ws && root != &ws_canon && root != &other && root != &other_canon);
+        }
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

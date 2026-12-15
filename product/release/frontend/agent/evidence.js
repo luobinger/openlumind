@@ -51,6 +51,191 @@ export const keepsEvidence = call => {
   if (type === 'sessionworktree') return call.action === 'exit' && call.mode !== 'remove';
   return type === 'saveskill';
 };
+/**
+ * 文件路径规范化与工作区边界判定。
+ * 口径对齐 product/app/src/agent/paths.js 与 Rust files::require_inside_workspace：
+ * 字符串规范化只用于生成候选绝对路径；真正是否落在工作区由宿主解析器（符号链接/规范化）
+ * 判定；无宿主解析器时在 Node 环境用同口径 fs 回退，浏览器最后才按组件边界比较，绝不使用
+ * 前缀字符串匹配。
+ */
+function toPosixPath(value) { return typeof value === 'string' ? value.replace(/\\/g, '/') : value; }
+function normalizeFsPath(path) {
+  if (typeof path !== 'string') return path;
+  let value = toPosixPath(path);
+  if (!value) return value;
+  let prefix = '';
+  if (/^[A-Za-z]:\//.test(value)) { prefix = value.slice(0, 2) + '/'; value = value.slice(3); }
+  else if (value.startsWith('//')) { prefix = '//'; value = value.replace(/^\/+/, ''); }
+  else if (value.startsWith('/')) { prefix = '/'; value = value.replace(/^\/+/, ''); }
+  const parts = [];
+  for (const part of value.split('/')) {
+    if (!part || part === '.') continue;
+    if (part === '..') {
+      if (parts.length && parts[parts.length - 1] !== '..') parts.pop();
+      else if (!prefix) parts.push(part);
+      continue;
+    }
+    parts.push(part);
+  }
+  return prefix + parts.join('/');
+}
+function isAbsoluteFsPath(path) {
+  const normalized = normalizeFsPath(String(path || ''));
+  return !!normalized && (normalized.startsWith('/') || normalized.startsWith('//') || /^[A-Za-z]:\//.test(normalized));
+}
+function pathIdentity(path) {
+  const normalized = normalizeFsPath(String(path || ''));
+  const caseInsensitive = /^[A-Za-z]:\//.test(normalized) || normalized.startsWith('//') ||
+    (typeof navigator !== 'undefined' && /Mac|Win/i.test(`${navigator.platform || ''} ${navigator.userAgent || ''}`));
+  return caseInsensitive ? normalized.toLowerCase() : normalized;
+}
+function pathIsAtOrUnder(candidate, parent) {
+  const child = pathIdentity(candidate);
+  const base = pathIdentity(parent);
+  if (!child || !base) return false;
+  return child === base || child.startsWith(base.endsWith('/') ? base : `${base}/`);
+}
+function normalizeWorkspaceRoot(root) {
+  const normalized = normalizeFsPath(String(root || ''));
+  if (!normalized || !isAbsoluteFsPath(normalized)) return '';
+  return normalized === '/' ? normalized : normalized.replace(/\/+$/, '');
+}
+function resolveMutationCandidate(raw, roots) {
+  const text = String(raw || '').trim();
+  if (!text) return { path: '', relative: false, unresolved: true };
+  // `~` 的展开依赖 HOME，无法仅凭字符串证明是否位于工作区：保守按工作区变更处理。
+  if (/^~((\/|\\)|$)/.test(text)) return { path: '', relative: true, unresolved: true };
+  const normalized = normalizeFsPath(text);
+  if (isAbsoluteFsPath(normalized)) return { path: normalized, relative: false, unresolved: false };
+  const clean = normalized.replace(/^\.\//, '').replace(/^\/+/, '');
+  if (!clean) return { path: '', relative: true, unresolved: true };
+  if (!roots.length) return { path: '', relative: true, unresolved: true };
+  const head = clean.split('/', 1)[0] || '';
+  for (const root of roots) {
+    const base = root.split('/').pop() || '';
+    if (base && (head === base || head.toLowerCase() === base.toLowerCase())) {
+      const rest = clean.slice(head.length).replace(/^\/+/, '');
+      return { path: normalizeFsPath(rest ? `${root}/${rest}` : root), relative: true, unresolved: false };
+    }
+  }
+  return { path: normalizeFsPath(`${roots[0]}/${clean}`), relative: true, unresolved: false };
+}
+
+function nodeFsModule() {
+  if (typeof process === 'undefined' || typeof process.getBuiltinModule !== 'function') return null;
+  try { return process.getBuiltinModule('node:fs'); } catch { return null; }
+}
+/** 与 Rust files::resolve_path_with_dangling_symlinks 同口径的 Node 测试/本地回退。 */
+function resolveWithSymlinks(fs, target, depth = 0) {
+  if (depth > 16) throw new Error('ELOOP');
+  let meta = null;
+  try { meta = fs.lstatSync(target); } catch { meta = null; }
+  if (meta) {
+    try { return normalizeFsPath(fs.realpathSync(target)); } catch { /* dangling symlink */ }
+    if (meta.isSymbolicLink()) {
+      const link = String(fs.readlinkSync(target));
+      const parent = target.includes('/') ? target.slice(0, target.lastIndexOf('/')) || '/' : '.';
+      const next = isAbsoluteFsPath(link) ? link : normalizeFsPath(`${parent}/${link}`);
+      return resolveWithSymlinks(fs, next, depth + 1);
+    }
+    return normalizeFsPath(fs.realpathSync(target));
+  }
+  let base = target;
+  const pending = [];
+  for (;;) {
+    let exists = false;
+    try { fs.lstatSync(base); exists = true; } catch { exists = false; }
+    if (exists) break;
+    const name = base.slice(base.lastIndexOf('/') + 1);
+    if (name) pending.push(name);
+    const cut = base.lastIndexOf('/');
+    if (cut <= 0) { base = '/'; break; }
+    base = base.slice(0, cut);
+  }
+  let resolved;
+  try {
+    const baseMeta = fs.lstatSync(base);
+    resolved = baseMeta.isSymbolicLink() ? resolveWithSymlinks(fs, base, depth + 1) : normalizeFsPath(fs.realpathSync(base));
+  } catch { resolved = normalizeFsPath(base); }
+  for (const seg of pending.reverse()) {
+    if (!seg || seg === '.') continue;
+    if (seg === '..') { resolved = resolved.replace(/\/[^/]*$/, '') || '/'; continue; }
+    resolved = resolved.endsWith('/') ? resolved + seg : `${resolved}/${seg}`;
+  }
+  return normalizeFsPath(resolved);
+}
+function nodeResolveTargets(roots, paths) {
+  const fs = nodeFsModule();
+  if (!fs) return null;
+  const resolvedRoots = roots.map(root => {
+    try { return resolveWithSymlinks(fs, root); } catch { return normalizeWorkspaceRoot(root); }
+  });
+  return paths.map(path => {
+    try {
+      const resolved = resolveWithSymlinks(fs, path);
+      return { inside: resolvedRoots.some(root => pathIsAtOrUnder(resolved, root)), known: true };
+    } catch {
+      return { inside: true, known: false };
+    }
+  });
+}
+
+/** 写入类工具真正指向的路径参数（move/copy 的源与目标都在内）。 */
+export function mutationTargets(call) {
+  if (!call || typeof call !== 'object') return [];
+  const values = [];
+  const add = value => { if (typeof value === 'string' && value.trim()) values.push(value); };
+  add(call.path); add(call.from); add(call.to); add(call.dest);
+  if (Array.isArray(call.paths)) for (const value of call.paths) add(value);
+  return [...new Set(values)];
+}
+
+/**
+ * 判定一次真实写入是否改变了工作区受验证内容。
+ * 只有全部目标都经解析器证明位于工作区之外时才返回 false；命令、worker、未知/空目标、
+ * 解析失败、相对路径逃逸等一律返回 true（严格触发验证）。实际写入事实仍由调用方单独记账。
+ */
+export async function workspaceMutationFor(call, mutated, { roots = [], resolveTargets } = {}) {
+  if (!mutated) return false;
+  if (!call || typeof call !== 'object') return true;
+  if (isCommand(call)) return true;
+  if (keepsEvidence(call)) return true;
+  if (call.type === 'worker' || call.type === 'workflow') return true;
+  if (!isWriting(call)) return true;
+  const rawTargets = mutationTargets(call);
+  if (!rawTargets.length) return true;
+  const cleanRoots = [...new Set((Array.isArray(roots) ? roots : []).map(normalizeWorkspaceRoot).filter(Boolean))];
+  if (!cleanRoots.length) return true;
+  const candidates = rawTargets.map(raw => ({ raw, ...resolveMutationCandidate(raw, cleanRoots) }));
+  if (candidates.some(item => item.unresolved || !item.path)) return true;
+  // 相对路径按工作区语义解析；逃逸到根外时无法按外部写入放行，保守按工作区变更处理。
+  if (candidates.some(item => item.relative && !cleanRoots.some(root => pathIsAtOrUnder(item.path, root)))) return true;
+  const targetPaths = candidates.map(item => item.path);
+  if (typeof resolveTargets === 'function') {
+    let resolved;
+    try { resolved = await resolveTargets(cleanRoots, targetPaths); }
+    catch { return true; }
+    if (!Array.isArray(resolved) || resolved.length !== candidates.length) return true;
+    for (const item of resolved) {
+      if (!item || item.known !== true || item.inside !== false) return true;
+    }
+    return false;
+  }
+  const nodeResolved = nodeResolveTargets(cleanRoots, targetPaths);
+  if (nodeResolved) {
+    for (const item of nodeResolved) {
+      if (!item || item.known !== true || item.inside !== false) return true;
+    }
+    return false;
+  }
+  for (const item of candidates) {
+    if (cleanRoots.some(root => pathIsAtOrUnder(item.path, root))) return true;
+    // 没有解析器时，相对路径逃逸无法证明真实落点在外部；按工作区变更保守处理。
+    if (item.relative) return true;
+  }
+  return false;
+}
+
 export const isCommand = call => {
   const type = call?.type;
   if (type === 'git') return !isWriting(call); // status/log/diff 只读，不算待核对命令
