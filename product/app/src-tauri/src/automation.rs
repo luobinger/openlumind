@@ -438,17 +438,49 @@ fn guard_user_chrome(method: &str, params: &serde_json::Value, frontmost: Option
     guard_user_chrome_with_pid(method, params, frontmost, None)
 }
 
-fn png_dimensions_from_file(path: &std::path::Path) -> Option<(u32, u32)> {
-    use std::io::Read;
-    let mut file = std::fs::File::open(path).ok()?;
-    let mut buf = [0u8; 24];
-    file.read_exact(&mut buf).ok()?;
-    if &buf[0..8] != b"\x89PNG\r\n\x1a\n" {
-        return None;
+fn find_sim_device_state(parsed: &serde_json::Value, udid: &str) -> Option<String> {
+    let want_booted = udid.eq_ignore_ascii_case("booted");
+    let runtimes = parsed.get("devices").and_then(|v| v.as_object())?;
+    for devices in runtimes.values().filter_map(|v| v.as_array()) {
+        for dev in devices {
+            let state = dev.get("state").and_then(|s| s.as_str());
+            let matched = if want_booted {
+                state == Some("Booted")
+            } else {
+                dev.get("udid").and_then(|u| u.as_str()) == Some(udid)
+            };
+            if matched {
+                return state.map(str::to_string);
+            }
+        }
     }
-    let w = u32::from_be_bytes([buf[16], buf[17], buf[18], buf[19]]);
-    let h = u32::from_be_bytes([buf[20], buf[21], buf[22], buf[23]]);
-    Some((w, h))
+    None
+}
+
+fn sim_dims_to_info_response(res: Result<serde_json::Value, String>) -> serde_json::Value {
+    match res {
+        Ok(v) if v.get("ok").and_then(|b| b.as_bool()) == Some(true) => serde_json::json!({
+            "ok": true,
+            "screen": {
+                "width_pt": v.get("width_pt").cloned().unwrap_or(serde_json::Value::Null),
+                "height_pt": v.get("height_pt").cloned().unwrap_or(serde_json::Value::Null),
+                "scale": v.get("scale").cloned().unwrap_or(serde_json::Value::Null),
+            }
+        }),
+        Ok(v) if v.get("missing_xcode").and_then(|b| b.as_bool()) == Some(true) => {
+            serde_json::json!({"ok": false, "code": "NO_XCODE", "error": "Xcode or xcrun missing"})
+        }
+        Ok(v) => {
+            let err = v
+                .get("rejected")
+                .or_else(|| v.get("stderr"))
+                .and_then(|s| s.as_str())
+                .filter(|s| !s.is_empty())
+                .unwrap_or("simctl screenshot failed");
+            serde_json::json!({"ok": false, "code": "SERVICE", "error": err})
+        }
+        Err(e) => serde_json::json!({"ok": false, "code": "SERVICE", "error": e}),
+    }
 }
 
 async fn local_sim_rpc(method: &str, params: &serde_json::Value) -> Option<serde_json::Value> {
@@ -475,59 +507,18 @@ async fn local_sim_rpc(method: &str, params: &serde_json::Value) -> Option<serde
                 return Some(serde_json::json!({"ok": false, "code": "NO_XCODE", "error": "Xcode or xcrun missing"}));
             }
             let stdout = list_res.get("stdout").and_then(|v| v.as_str()).unwrap_or("");
-            let mut found_state: Option<String> = None;
-            let mut found_dtype: Option<String> = None;
-            if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(stdout) {
-                if let Some(runtimes) = parsed.get("devices").and_then(|v| v.as_object()) {
-                    for devices in runtimes.values().filter_map(|v| v.as_array()) {
-                        if let Some(dev) = devices.iter().find(|d| d.get("udid").and_then(|u| u.as_str()) == Some(udid)) {
-                            found_state = dev.get("state").and_then(|s| s.as_str()).map(str::to_string);
-                            found_dtype = dev.get("deviceTypeIdentifier").and_then(|s| s.as_str()).map(str::to_string);
-                            break;
-                        }
-                    }
-                }
-            }
+            let found_state = serde_json::from_str::<serde_json::Value>(stdout)
+                .ok()
+                .and_then(|parsed| find_sim_device_state(&parsed, udid));
             let Some(state) = found_state else {
                 return Some(serde_json::json!({"ok": false, "code": "NOT_FOUND", "error": format!("simulator {udid} not found")}));
             };
             if state != "Booted" {
                 return Some(serde_json::json!({"ok": false, "code": "NOT_BOOTED", "error": format!("simulator {udid} state={state}")}));
             }
-            let scale = if found_dtype.as_deref().is_some_and(|d| d.contains("iPad") || d.contains("Duo")) {
-                2.0
-            } else {
-                3.0
-            };
-            // 只拍临时文件读 24 字节 PNG IHDR 宽高后立即删除，不做整图 base64 编码。
-            let tmp = std::env::temp_dir().join(format!("openlumind-siminfo-{}.png", uuid::Uuid::new_v4()));
-            let tmp_s = tmp.to_string_lossy().to_string();
-            let shot = crate::mobile::mobile_simctl(
-                vec!["io".into(), udid.to_string(), "screenshot".into(), tmp_s],
-                Some(10_000),
-                None,
-            )
-            .await;
-            let dims = png_dimensions_from_file(&tmp);
-            let _ = std::fs::remove_file(&tmp);
-            match (shot, dims) {
-                (Ok(v), Some((w, h))) if v.get("ok").and_then(|b| b.as_bool()) == Some(true) => {
-                    Some(serde_json::json!({
-                        "ok": true,
-                        "screen": {
-                            "width_pt": (f64::from(w) / scale).round(),
-                            "height_pt": (f64::from(h) / scale).round(),
-                            "scale": scale
-                        }
-                    }))
-                }
-                (Ok(v), _) => Some(serde_json::json!({
-                    "ok": false,
-                    "code": "SERVICE",
-                    "error": v.get("stderr").and_then(|s| s.as_str()).unwrap_or("simctl screenshot failed")
-                })),
-                (Err(e), _) => Some(serde_json::json!({"ok": false, "code": "SERVICE", "error": e})),
-            }
+            // 复用 mobile::sim_device_dims（避免绕开或撞上 mobile_simctl 的 io 拦截，并复用精确设备倍率表）。
+            let dims = crate::mobile::sim_device_dims(udid).await;
+            Some(sim_dims_to_info_response(dims))
         }
         "sim.hid" => Some(serde_json::json!({
             "ok": false,
@@ -698,6 +689,54 @@ mod tests {
         assert_eq!(bad.get("code").and_then(|v| v.as_str()), Some("BAD_PARAMS"));
 
         assert!(super::local_sim_rpc("mouse.click", &serde_json::json!({})).await.is_none());
+    }
+
+    #[test]
+    fn sim_info_maps_sim_device_dims_and_resolves_booted_state() {
+        let parsed = serde_json::json!({
+            "devices": {
+                "com.apple.CoreSimulator.SimRuntime.iOS-18-0": [
+                    {"udid": "11111111-1111-1111-1111-111111111111", "state": "Shutdown"},
+                    {"udid": "22222222-2222-2222-2222-222222222222", "state": "Booted"}
+                ]
+            }
+        });
+        assert_eq!(
+            super::find_sim_device_state(&parsed, "11111111-1111-1111-1111-111111111111").as_deref(),
+            Some("Shutdown")
+        );
+        assert_eq!(
+            super::find_sim_device_state(&parsed, "booted").as_deref(),
+            Some("Booted")
+        );
+        assert_eq!(
+            super::find_sim_device_state(&parsed, "33333333-3333-3333-3333-333333333333"),
+            None
+        );
+
+        let ok = super::sim_dims_to_info_response(Ok(serde_json::json!({
+            "ok": true,
+            "width": 750,
+            "height": 1334,
+            "scale": 2.0,
+            "width_pt": 375.0,
+            "height_pt": 667.0
+        })));
+        assert_eq!(ok["ok"], true);
+        assert_eq!(ok["screen"]["width_pt"], 375.0);
+        assert_eq!(ok["screen"]["height_pt"], 667.0);
+        assert_eq!(ok["screen"]["scale"], 2.0);
+
+        let no_xcode = super::sim_dims_to_info_response(Ok(serde_json::json!({"ok": false, "missing_xcode": true})));
+        assert_eq!(no_xcode["code"], "NO_XCODE");
+
+        let rejected = super::sim_dims_to_info_response(Ok(serde_json::json!({"ok": false, "rejected": "bad udid"})));
+        assert_eq!(rejected["code"], "SERVICE");
+        assert_eq!(rejected["error"], "bad udid");
+
+        let err = super::sim_dims_to_info_response(Err("boom".into()));
+        assert_eq!(err["code"], "SERVICE");
+        assert_eq!(err["error"], "boom");
     }
 
     #[test]

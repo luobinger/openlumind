@@ -1207,7 +1207,6 @@ async fn capture_sim_screenshot(
 }
 
 /// 轻量获取 iOS 模拟器屏幕像素与逻辑点尺寸（跳过缩放重编码与 base64 编码）。
-#[allow(dead_code)]
 pub async fn sim_device_dims(udid: &str) -> Result<Value, String> {
     capture_sim_screenshot(udid, None, false).await
 }
