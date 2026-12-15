@@ -18,6 +18,10 @@ mod download;
 pub(crate) mod ext;
 #[path = "browser_route.rs"]
 pub(crate) mod route;
+#[path = "browser_probe.rs"]
+pub(crate) mod probe;
+#[path = "browser_plugins.rs"]
+pub(crate) mod plugins;
 
 #[cfg(test)]
 pub(crate) static LAUNCH_ATTEMPTS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -615,7 +619,7 @@ pub fn set_extension_dirs(dirs: Vec<String>) {
     }
 }
 
-fn extension_dirs() -> Vec<String> {
+pub(crate) fn extension_dirs() -> Vec<String> {
     if let Ok(slot) = EXTENSION_DIRS.lock() {
         if !slot.is_empty() {
             return slot.clone();

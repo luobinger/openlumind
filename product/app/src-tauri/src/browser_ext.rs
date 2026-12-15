@@ -542,6 +542,33 @@ mod tests {
             assert!(route_list.contains("hits=2"), "route list={route_list}");
             super::super::route::browser_route(None, None, None, None, None, None, None, Some(true), on.clone()).await.unwrap();
 
+            let probe = super::super::probe::browser_probe(
+                Some("arm".into()), Some("/api/probe".into()), None, None, None, None,
+                Some(vec!["1+1".into()]), Some(10), Some("p1".into()), Some("x-sign".into()),
+                None, None, None, on.clone(),
+            ).await.unwrap().result.unwrap_or_default();
+            assert!(probe.contains("p1"), "probe arm={probe}");
+            let _ = super::super::browser_eval(
+                "fetch('/api/probe',{headers:{'x-sign':'abc'}}).then(r=>r.text())".into(),
+                on.clone(),
+            ).await.unwrap();
+            let probe_hits = super::super::probe::browser_probe(
+                Some("list".into()), None, None, None, None, None, None, None, None, None, None, None, None, on.clone(),
+            ).await.unwrap().result.unwrap_or_default();
+            assert!(probe_hits.contains("/api/probe"), "probe hits={probe_hits}");
+            super::super::probe::browser_probe(
+                Some("clear".into()), None, None, None, None, None, None, None, None, None, None, None, None, on.clone(),
+            ).await.unwrap();
+
+            let exposed = super::super::probe::browser_rpc(
+                Some("expose".into()), Some("add".into()), Some("function(a,b){return a+b;}".into()), None, None, on.clone(),
+            ).await.unwrap().result.unwrap_or_default();
+            assert!(exposed.contains("add"), "rpc expose={exposed}");
+            let called = super::super::probe::browser_rpc(
+                Some("call".into()), Some("add".into()), None, Some(vec![json!(2), json!(3)]), None, on.clone(),
+            ).await.unwrap().result.unwrap_or_default();
+            assert!(called.contains("\"ok\":true") && called.contains("5"), "rpc call={called}");
+
             super::super::browser_eval(
                 "(()=>{const a=document.createElement('a');a.href='/file';a.download='fixture.txt';document.body.appendChild(a);a.click();a.remove();return 'clicked';})()".into(),
                 on.clone(),

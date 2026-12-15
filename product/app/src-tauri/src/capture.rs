@@ -118,6 +118,10 @@ pub const BROWSER_KINDS: &[BrowserKind] = &[
         bundle_id: "com.brave.browser", win_progid: "BraveHTML", linux_desktop: "brave-browser" },
     BrowserKind { id: "chromium", label: "Chromium", process_name: "Chromium",
         bundle_id: "org.chromium.chromium", win_progid: "ChromiumHTM", linux_desktop: "chromium" },
+    BrowserKind { id: "egolite", label: "ego lite", process_name: "ego lite",
+        bundle_id: "com.citrolabs.ego.lite", win_progid: "EgoLiteHTML", linux_desktop: "ego-lite" },
+    BrowserKind { id: "builtin", label: "OpenLumind 自带浏览器", process_name: "OpenLumind Chromium",
+        bundle_id: "com.openlumind.browser", win_progid: "OpenLumindBrowserHTML", linux_desktop: "openlumind-browser" },
 ];
 
 /// 某个浏览器在本机可能的可执行文件位置。
@@ -129,12 +133,43 @@ fn candidate_paths(id: &str) -> Vec<String> {
             "edge" => "Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
             "brave" => "Brave Browser.app/Contents/MacOS/Brave Browser",
             "chromium" => "Chromium.app/Contents/MacOS/Chromium",
+            "egolite" => "ego lite.app/Contents/MacOS/ego lite",
+            "builtin" => "openlumind-browser.app/Contents/MacOS/openlumind-browser",
             _ => return Vec::new(),
         };
         // 系统级和用户级都找：装到 ~/Applications 的浏览器以前一律找不到。
-        let mut out = vec![format!("/Applications/{app}")];
+        let mut out = Vec::new();
+        if id == "egolite" {
+            out.push("/Applications/ego lite.app/Contents/MacOS/ego lite".to_string());
+        }
+        if id == "builtin" {
+            if let Ok(custom) = std::env::var("OPENLUMIND_BUNDLED_BROWSER") {
+                if !custom.trim().is_empty() {
+                    out.push(custom.trim().to_string());
+                }
+            }
+            out.push(
+                "/Applications/OpenLumind.app/Contents/Resources/browser/Chromium.app/Contents/MacOS/Chromium"
+                    .to_string(),
+            );
+        }
+        out.push(format!("/Applications/{app}"));
         if let Some(home) = std::env::var_os("HOME") {
-            out.push(format!("{}/Applications/{app}", Path::new(&home).display()));
+            let home = Path::new(&home);
+            out.push(format!("{}/Applications/{app}", home.display()));
+            if id == "egolite" {
+                out.push(format!("{}/Applications/ego lite.app/Contents/MacOS/ego lite", home.display()));
+            }
+            if id == "builtin" {
+                out.push(format!(
+                    "{}/Applications/OpenLumind.app/Contents/Resources/browser/Chromium.app/Contents/MacOS/Chromium",
+                    home.display()
+                ));
+                out.push(format!(
+                    "{}/.openlumind/browser/Chromium.app/Contents/MacOS/Chromium",
+                    home.display()
+                ));
+            }
         }
         out
     }

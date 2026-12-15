@@ -5,6 +5,7 @@
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 
+use headless_chrome::protocol::cdp::Network::SetBlockedURLs;
 use headless_chrome::protocol::cdp::Page::{AddScriptToEvaluateOnNewDocument, RemoveScriptToEvaluateOnNewDocument};
 use serde::Serialize;
 use serde_json::Value;
@@ -66,7 +67,8 @@ pub async fn browser_route(
                 let _ = tab.call_method(RemoveScriptToEvaluateOnNewDocument { identifier });
             }
             let _ = tab.evaluate("window.__MROUTE__ = []; 'ok'", false);
-            return Ok(Some("已清空请求改写规则。".into()));
+            let _ = tab.call_method(SetBlockedURLs { urls: Vec::new() });
+            return Ok(Some("已清空请求改写规则与资源阻断。".into()));
         }
 
         let url = url.as_deref().map(str::trim).filter(|u| !u.is_empty()).map(str::to_string);
@@ -110,7 +112,7 @@ pub async fn browser_route(
         };
         let status = status.map(|s| s.clamp(200, 599));
         let block = block.unwrap_or(false);
-        let rules_json = {
+        let (rules_json, blocked_urls) = {
             let mut states = ROUTE_STATES.lock().map_err(|_| "route state lock poisoned")?;
             let state = states.entry(handle).or_default();
             if state.rules.len() >= 50 {
@@ -126,7 +128,15 @@ pub async fn browser_route(
                 headers: request_headers.clone(),
                 block,
             });
-            serde_json::to_string(&state.rules).map_err(|e| e.to_string())?
+            let blocked: Vec<String> = state
+                .rules
+                .iter()
+                .filter(|r| r.block && r.url != "*")
+                .map(|r| {
+                    if r.url.contains('*') { r.url.clone() } else { format!("*{}*", r.url) }
+                })
+                .collect();
+            (serde_json::to_string(&state.rules).map_err(|e| e.to_string())?, blocked)
         };
         let source = format!("window.__MROUTE__ = {rules_json};");
         let old_script = {
@@ -151,7 +161,13 @@ pub async fn browser_route(
             }
         }
         let _ = tab.evaluate(&format!("window.__MROUTE__ = {rules_json}; 'ok'"), false);
-        Ok(Some(format!("已添加请求改写规则 {url}（后续 fetch 命中规则时生效）。")))
+        let _ = tab.call_method(SetBlockedURLs { urls: blocked_urls });
+        let scope_note = if block {
+            "（阻断同时覆盖图片/脚本/样式等资源；改写响应仍对 fetch/XHR 生效）"
+        } else {
+            "（后续 fetch/XHR 命中规则时改写生效）"
+        };
+        Ok(Some(format!("已添加请求改写规则 {url}{scope_note}。")))
     })
     .await
 }

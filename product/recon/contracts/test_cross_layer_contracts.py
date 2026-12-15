@@ -529,19 +529,34 @@ class CrossLayerContractTests(unittest.TestCase):
         self.assertIn("web_scaffold_python::build_python_scaffold", (src_dir / "web_scaffold.rs").read_text(encoding="utf-8"))
 
         browser_props = catalog["browser"]["parameters"]["properties"]
-        for action in ("console", "emulate", "init_script", "route", "downloads"):
+        for action in ("console", "emulate", "init_script", "route", "downloads", "probe", "rpc", "extensions"):
             self.assertIn(action, browser_props["action"]["enum"], f"browser schema 缺动作 {action}")
-        for key in ("scheme", "network", "timezone", "locale", "latitude", "longitude", "userAgent", "reset", "source", "world", "errorsOnly", "problemsOnly", "pick", "block", "body", "bodyPath", "requestHeaders", "contentType", "clear"):
+        for key in ("scheme", "network", "timezone", "locale", "latitude", "longitude", "userAgent", "reset", "source", "world", "errorsOnly", "problemsOnly", "pick", "block", "body", "bodyPath", "requestHeaders", "contentType", "clear", "urlPattern", "xhrUrl", "line", "column", "condition", "expressions", "maxHits", "signHeader", "triggerExpr", "search", "exposeRpc", "expression", "args", "name", "rpcArgs"):
             self.assertIn(key, browser_props, f"browser schema 缺参数 {key}")
         ext_browser = (src_dir / "browser_ext.rs").read_text(encoding="utf-8").split("#[cfg(test)]")[0]
         route_browser = (src_dir / "browser_route.rs").read_text(encoding="utf-8").split("#[cfg(test)]")[0]
+        probe_browser = (src_dir / "browser_probe.rs").read_text(encoding="utf-8").split("#[cfg(test)]")[0]
+        plugins_browser = (src_dir / "browser_plugins.rs").read_text(encoding="utf-8").split("#[cfg(test)]")[0]
         for command in ("browser_console", "browser_network", "browser_emulate", "browser_init_script"):
             self.assertIn(f"pub async fn {command}(", ext_browser, f"browser_ext 缺命令 {command}")
         for command in ("browser_route", "browser_downloads"):
             self.assertIn(f"pub async fn {command}(", route_browser, f"browser_route 缺命令 {command}")
             self.assertIn(f"browser::route::{command}", lib_src, f"lib.rs 未注册 {command}")
-        self.assertIn('pub(crate) mod ext;', (src_dir / "browser.rs").read_text(encoding="utf-8"))
-        self.assertIn('pub(crate) mod route;', (src_dir / "browser.rs").read_text(encoding="utf-8"))
+        for command in ("browser_probe", "browser_rpc"):
+            self.assertIn(f"pub async fn {command}(", probe_browser, f"browser_probe 缺命令 {command}")
+            self.assertIn(f"browser::probe::{command}", lib_src, f"lib.rs 未注册 {command}")
+        self.assertIn("pub async fn browser_extensions(", plugins_browser, "browser_plugins 缺命令 browser_extensions")
+        self.assertIn("browser::plugins::browser_extensions", lib_src, "lib.rs 未注册 browser_extensions")
+        browser_rs = (src_dir / "browser.rs").read_text(encoding="utf-8")
+        for module in ("pub(crate) mod ext;", "pub(crate) mod route;", "pub(crate) mod probe;", "pub(crate) mod plugins;"):
+            self.assertIn(module, browser_rs)
+        mobile_src = (src_dir / "mobile.rs").read_text(encoding="utf-8").split("#[cfg(test)]")[0]
+        for command in ("mobile_adb", "mobile_screencap", "mobile_sdk", "mobile_emulator_start", "mobile_emulator_status", "mobile_helper_push", "mobile_xcode", "mobile_simctl", "mobile_sim_screenshot", "mobile_sim_crashes", "mobile_push_image"):
+            self.assertIn(f"pub async fn {command}(", mobile_src, f"mobile.rs 缺命令 {command}")
+            self.assertIn(f"mobile::{command}", lib_src, f"lib.rs 未注册 {command}")
+        catalog_mobile = catalog["mobile"]["parameters"]["properties"]
+        for action in ("devices", "boot", "install", "launch", "screenshot", "tap", "swipe", "type", "key", "logs", "open_url", "shutdown", "batch", "album"):
+            self.assertIn(action, catalog_mobile["action"]["enum"], f"mobile schema 缺动作 {action}")
 
 
 if __name__ == "__main__":

@@ -15,6 +15,8 @@ mod ai;
 mod auth;
 mod automation;
 mod browser;
+#[allow(dead_code)]
+mod mobile;
 mod browser_parity;
 mod cleanup;
 mod capture;
@@ -726,6 +728,20 @@ pub fn run() {
             browser::ext::browser_init_script,
             browser::route::browser_route,
             browser::route::browser_downloads,
+            browser::probe::browser_probe,
+            browser::probe::browser_rpc,
+            browser::plugins::browser_extensions,
+            mobile::mobile_adb,
+            mobile::mobile_screencap,
+            mobile::mobile_sdk,
+            mobile::mobile_emulator_start,
+            mobile::mobile_emulator_status,
+            mobile::mobile_helper_push,
+            mobile::mobile_xcode,
+            mobile::mobile_simctl,
+            mobile::mobile_sim_screenshot,
+            mobile::mobile_sim_crashes,
+            mobile::mobile_push_image,
             sysctl::system_open_app,
             sysctl::system_list_apps,
             sysctl::system_app_windows,

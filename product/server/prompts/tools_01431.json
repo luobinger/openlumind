@@ -715,7 +715,10 @@
               "back",
               "forward",
               "reload",
-              "tab"
+              "tab",
+              "probe",
+              "rpc",
+              "extensions"
             ]
           },
           "port": {
@@ -945,6 +948,71 @@
           "clear": {
             "type": "boolean",
             "description": "For route: remove all request rewrite rules."
+          },
+          "urlPattern": {
+            "type": "string",
+            "description": "For probe: URL regex or substring to match fetch/XHR requests."
+          },
+          "xhrUrl": {
+            "type": "string",
+            "description": "For probe: XHR URL regex or substring to match."
+          },
+          "line": {
+            "type": "integer",
+            "description": "For probe: source line hint recorded with hits."
+          },
+          "column": {
+            "type": "integer",
+            "description": "For probe: source column hint recorded with hits."
+          },
+          "condition": {
+            "type": "string",
+            "description": "For probe: optional condition recorded with the probe."
+          },
+          "expressions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "For probe: page expressions evaluated on each matched request."
+          },
+          "maxHits": {
+            "type": "integer",
+            "description": "For probe: maximum hits recorded per rule."
+          },
+          "signHeader": {
+            "type": "string",
+            "description": "For probe: request header name to check for presence (signature debugging)."
+          },
+          "triggerExpr": {
+            "type": "string",
+            "description": "For probe: page expression evaluated when a request matches."
+          },
+          "search": {
+            "type": "string",
+            "description": "For probe: optional text to search in matched requests."
+          },
+          "exposeRpc": {
+            "type": "string",
+            "description": "For probe: expose the matched function name for rpc calls."
+          },
+          "expression": {
+            "type": "string",
+            "description": "For rpc: page function expression to expose."
+          },
+          "args": {
+            "type": "array",
+            "items": {},
+            "description": "For rpc: arguments passed to the exposed page function."
+          },
+          "name": {
+            "type": "string",
+            "description": "For rpc: name of the exposed page function."
+          },
+          "rpcArgs": {
+            "type": "array",
+            "items": {},
+            "description": "Alias for rpc arguments."
           }
         },
         "required": []
