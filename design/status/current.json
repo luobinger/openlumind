@@ -63,14 +63,14 @@
   },
   "self_improve_archive": {
     "archived_at": "2026-12-15",
-    "status": "self-improve branch cleaned up and archived; backup ref retained",
+    "status": "self-improve branch cleaned up and archived; backup branch deleted per user request (no longer retained); only archive tag retained",
     "branch_deleted": "self-improve",
     "worktree_removed": true,
     "tag": "archive/self-improve-6bb178a",
     "tag_commit": "6bb178a65b63159886327059bf6b0b8ede37f11a",
     "tag_note": "归档 tag 的 product/ 与 feat 当前代码一致，只独有 self-improve/ 9 份过程记录",
     "residual_cleanup": "残留 kettu/selfimprove 工作树与分支也已清理",
-    "backup_ref_retained": "backup/self-improve-pre-converge-ffd2547"
+    "backup_ref_deleted": "backup/self-improve-pre-converge-ffd2547"
   },
   "worktree_candidate": {
     "verified_at": "2026-12-14",

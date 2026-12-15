@@ -23,7 +23,7 @@
 ## self-improve 分支归档
 
 - `self-improve` 分支及其 worktree 已清理；归档 tag `archive/self-improve-6bb178a` 指向 `6bb178a65b63159886327059bf6b0b8ede37f11a`，其 `product/` 与 feat 一致，只独有 `self-improve/` 9 份记录。
-- 残留 `kettu/selfimprove` 工作树与分支已清理；旧备份引用 `backup/self-improve-pre-converge-ffd2547` 保留。
+- 残留 `kettu/selfimprove` 工作树与分支已清理；旧备份分支 `backup/self-improve-pre-converge-ffd2547` 已按用户要求删除，不再保留；仅保留归档 tag `archive/self-improve-6bb178a`。
 
 ## 状态文档与归档
 
