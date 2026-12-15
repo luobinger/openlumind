@@ -759,5 +759,15 @@
     "verification": "mobile 2/2, real Chrome e2e passed, cross-layer contract + mutation passed, run_offline 984/984 ALL GREEN",
     "not_installed": true,
     "known_gap": "iOS 模拟器点击/输入依赖 CoreSimulator HID 服务，本批未实现"
+  },
+  "mdo_parity_batch4_2026_12_15": {
+    "branch": "feat/skills-delivery-bundle",
+    "browser_commands": [
+      "browser_check",
+      "browser_peek"
+    ],
+    "computer_chrome_guard": "automation_call blocks explicit user Chrome app targets and focus-grabbing input when Chrome is frontmost",
+    "verification": "chrome guard unit passed, real Chrome e2e passed, cross-layer + mutation passed, run_offline 984/984 ALL GREEN",
+    "not_installed": true
   }
 }

@@ -316,6 +316,58 @@ async fn read_rpc_response(mut response: reqwest::Response) -> Result<serde_json
     serde_json::from_slice(&body).map_err(|error| format!("解析自动化服务响应失败: {error}"))
 }
 
+fn is_chrome_app_name(name: &str) -> bool {
+    let lower = name.trim().to_lowercase();
+    lower.contains("google chrome")
+        || matches!(lower.as_str(), "chrome" | "chromium" | "chrome beta" | "chrome canary")
+}
+
+/// 会抢占当前焦点或直接向当前前台窗口发键鼠的方法；读操作（截屏/列窗口/找元素）不拦。
+fn method_touches_desktop_focus(method: &str) -> bool {
+    method.starts_with("mouse.")
+        || method.starts_with("keyboard.")
+        || method == "screen.act"
+        || matches!(
+            method,
+            "app.click" | "app.type" | "app.drag" | "app.scroll" | "app.bring_to_current_space"
+        )
+}
+
+fn frontmost_app_name() -> Option<String> {
+    let out = crate::process_util::command("osascript")
+        .args([
+            "-e",
+            "tell application \"System Events\" to get name of first application process whose frontmost is true",
+        ])
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let name = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    (!name.is_empty()).then_some(name)
+}
+
+/// computer use 红线：不接管、不抢占用户正在使用的 Chrome。
+/// 显式指向 Chrome 的 app.* 动作直接拒绝；抢焦点的键鼠动作在前台是 Chrome 时拒绝。
+fn guard_user_chrome(method: &str, params: &serde_json::Value, frontmost: Option<&str>) -> Result<(), String> {
+    let explicit_chrome = params
+        .get("app")
+        .and_then(|v| v.as_str())
+        .is_some_and(is_chrome_app_name);
+    if explicit_chrome {
+        return Err(format!(
+            "COMPUTER_CHROME_GUARD: computer use 不接管用户正在使用的 Chrome（method={method}）。请改用 browser 工具在 OL 自己的浏览器/ego-lite 独立实例里操作，网页操作不要占用用户 Chrome 窗口。"
+        ));
+    }
+    if method_touches_desktop_focus(method) && frontmost.is_some_and(is_chrome_app_name) {
+        return Err(format!(
+            "COMPUTER_CHROME_GUARD: 当前前台是用户正在使用的 Chrome，拒绝发送 {method} 键鼠事件。请先把目标应用切到前台，或改用 browser 工具在独立浏览器实例里操作。"
+        ));
+    }
+    Ok(())
+}
+
 /// 智能体驱动桌面自动化框架的统一入口。method 例：
 /// `browser.goto` / `browser.click` / `mouse.click` / `keyboard.type` / `system.init`
 /// / `recorder.save` / `recorder.replay` / `recorder.list`。params 是对应的 JSON 参数。
@@ -324,6 +376,10 @@ pub async fn automation_call(
     method: String,
     params: serde_json::Value,
 ) -> Result<serde_json::Value, String> {
+    let frontmost = method_touches_desktop_focus(&method)
+        .then(frontmost_app_name)
+        .flatten();
+    guard_user_chrome(&method, &params, frontmost.as_deref())?;
     ensure_server().await?;
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(120))
@@ -425,6 +481,29 @@ mod tests {
         let mut child = command.spawn().expect("test child should start");
         terminate_child(&mut child);
         assert!(child.try_wait().unwrap().is_some());
+    }
+
+    #[test]
+    fn chrome_guard_blocks_user_chrome_but_not_readonly_or_own_browser() {
+        use super::{guard_user_chrome, is_chrome_app_name};
+        let empty = serde_json::json!({});
+        assert!(is_chrome_app_name("Google Chrome"));
+        assert!(is_chrome_app_name("chrome"));
+        assert!(!is_chrome_app_name("Safari"));
+        // 前台是用户 Chrome：抢焦点键鼠一律拒绝
+        assert!(guard_user_chrome("mouse.click", &empty, Some("Google Chrome")).is_err());
+        assert!(guard_user_chrome("keyboard.type", &empty, Some("Google Chrome")).is_err());
+        assert!(guard_user_chrome("screen.act", &empty, Some("Google Chrome")).is_err());
+        // 读操作和浏览器自身动作放行
+        assert!(guard_user_chrome("screen.capture", &empty, Some("Google Chrome")).is_ok());
+        assert!(guard_user_chrome("browser.goto", &empty, Some("Google Chrome")).is_ok());
+        // 前台不是 Chrome 时允许操作其他应用
+        assert!(guard_user_chrome("mouse.click", &empty, Some("Notes")).is_ok());
+        // 显式指定 Chrome 的 app 动作即使前台不是 Chrome 也拒绝
+        let chrome = serde_json::json!({"app": "Google Chrome"});
+        assert!(guard_user_chrome("app.click", &chrome, Some("Notes")).is_err());
+        let notes = serde_json::json!({"app": "Notes"});
+        assert!(guard_user_chrome("app.click", &notes, Some("Notes")).is_ok());
     }
 }
 

@@ -106,3 +106,9 @@
 - 浏览器来源新增 `egolite`（本机 `/Applications/ego lite.app`）与 `builtin`（`OPENLUMIND_BUNDLED_BROWSER` 或应用 Resources），默认自动顺序未改，可由 `MICHAEL_BROWSER` 指定。
 - 移动端新增 `mobile.rs` 11 个后端命令，前端已有 mobile 工具编排可真正触达 adb/emulator/xcrun simctl；Android 截图/点击/输入/安装/日志/批量可用，iOS 模拟器截图/安装/启动/日志可用，iOS 触摸输入仍缺 CoreSimulator HID 服务。
 - 验证：mobile 单测 2/2、真实 Chrome 端到端通过、跨层契约 + 变异验证通过、`run_offline.sh` 984/984 ALL GREEN；仅功能分支，未重装、未推送。
+
+## 2026-12-15 第四批（自动化补洞与 computer use Chrome 红线）
+
+- `browser_check` / `browser_peek` 后端命令补齐并注册；check 合并页面检测脚本与控制台/网络异常，peek 供 computer 脚本在自动化浏览器内求值。
+- `automation_call` 入口加入用户 Chrome 红线：显式指向 Chrome 的 app.* 动作直接拒绝；前台是 Google Chrome/Chrome/Chromium 时拒绝 mouse.*/keyboard.*/screen.act 等抢焦点操作；读操作与 browser.* 独立实例放行，返回 `COMPUTER_CHROME_GUARD`。
+- 验证：Chrome 守卫单测通过、真实 Chrome 端到端（含 check）通过、跨层契约与守卫变异验证通过、`run_offline.sh` 984/984 ALL GREEN；仅功能分支，未重装、未推送。

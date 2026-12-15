@@ -323,3 +323,97 @@ try {{
     })
     .await
 }
+
+/// 页面体检：执行前端给的检测脚本，并合并页面观察器里的控制台/网络异常，
+/// 由后端统一给出健康结论（前后端两个 healthy 会互相打架）。
+#[tauri::command]
+pub async fn browser_check(script: Option<String>, on: Option<Value>) -> Result<BrowserState, String> {
+    let script = script.unwrap_or_else(|| {
+        "JSON.stringify({url:location.href,title:document.title||'',blank:!document.body,visualDefects:[]})".into()
+    });
+    with_tab(on, move |tab, _scope| {
+        let raw = super::eval_string(tab, &script).unwrap_or_else(|| "{}".into());
+        let page: Value = serde_json::from_str(&raw).unwrap_or_else(|_| json!({"raw": raw}));
+        let signal_raw = super::eval_string(
+            tab,
+            "JSON.stringify({console:(window.__MCON__||[]),errors:(window.__MERR__||[]),network:(window.__MNETLOG__||[])})",
+        )
+        .unwrap_or_else(|| "{}".into());
+        let signal: Value = serde_json::from_str(&signal_raw).unwrap_or(Value::Null);
+        let mut console_lines = Vec::new();
+        for entry in signal.get("console").and_then(Value::as_array).into_iter().flatten() {
+            let level = entry.get("level").and_then(Value::as_str).unwrap_or("");
+            if matches!(level, "error" | "warn") {
+                console_lines.push(format!("[{level}] {}", entry.get("text").and_then(Value::as_str).unwrap_or("")));
+            }
+        }
+        for entry in signal.get("errors").and_then(Value::as_array).into_iter().flatten() {
+            let kind = entry.get("kind").and_then(Value::as_str).unwrap_or("error");
+            let message = entry.get("message").and_then(Value::as_str).unwrap_or("");
+            if !message.is_empty() && !console_lines.iter().any(|l| l.contains(message)) {
+                console_lines.push(format!("[{kind}] {message}"));
+            }
+        }
+        let mut network_lines = Vec::new();
+        for entry in signal.get("network").and_then(Value::as_array).into_iter().flatten() {
+            let status = entry.get("status").and_then(Value::as_u64).unwrap_or(0);
+            if status == 0 || status >= 400 {
+                network_lines.push(format!(
+                    "{} {} -> {}",
+                    entry.get("method").and_then(Value::as_str).unwrap_or("GET"),
+                    entry.get("urlPath").and_then(Value::as_str).unwrap_or(""),
+                    status
+                ));
+            }
+        }
+        let defects = page
+            .get("visualDefects")
+            .and_then(Value::as_array)
+            .map(|v| v.len())
+            .unwrap_or(0);
+        let blank = page.get("blank").and_then(Value::as_bool).unwrap_or(false);
+        let problems = defects + console_lines.len() + network_lines.len() + usize::from(blank);
+        let mut out = vec![format!(
+            "页面检查：{}",
+            if problems == 0 { "通过".to_string() } else { format!("发现 {problems} 个问题") }
+        )];
+        if let Some(url) = page.get("url").and_then(Value::as_str) {
+            out.push(format!("页面：{}", url));
+        }
+        if blank {
+            out.push("页面为空白（about:blank 或无可见内容）。".into());
+        }
+        if defects > 0 {
+            out.push(format!("视觉缺陷 {} 项：{}", defects, page.get("visualDefects").cloned().unwrap_or(Value::Null)));
+        }
+        if !network_lines.is_empty() {
+            out.push(format!("网络异常 {} 条：\n{}", network_lines.len(), network_lines.join("\n")));
+        }
+        if !console_lines.is_empty() {
+            out.push(format!("控制台错误/警告 {} 条：\n{}", console_lines.len(), console_lines.join("\n")));
+        }
+        if problems == 0 {
+            out.push("没有发现视觉缺陷、网络错误或控制台错误。".into());
+        }
+        Ok(Some(out.join("\n")))
+    })
+    .await
+}
+
+/// computer use 的页面窥探：在自动化浏览器标签页里执行脚本并返回原始结果。
+#[tauri::command]
+pub async fn browser_peek(script: Option<String>, on: Option<Value>) -> Result<BrowserState, String> {
+    let script = script.unwrap_or_else(|| "document.title".into());
+    with_tab(on, move |tab, _scope| {
+        let value = tab
+            .evaluate(&script, true)
+            .map_err(|e| format!("browser_peek 求值失败：{e}"))?;
+        let text = match value.value {
+            Some(Value::String(s)) => s,
+            Some(other) => other.to_string(),
+            None => String::new(),
+        };
+        Ok(Some(text))
+    })
+    .await
+}

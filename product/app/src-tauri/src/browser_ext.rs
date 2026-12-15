@@ -569,6 +569,12 @@ mod tests {
             ).await.unwrap().result.unwrap_or_default();
             assert!(called.contains("\"ok\":true") && called.contains("5"), "rpc call={called}");
 
+            let checked = super::super::probe::browser_check(
+                Some("JSON.stringify({url:location.href,blank:false,visualDefects:[]})".into()),
+                on.clone(),
+            ).await.unwrap().result.unwrap_or_default();
+            assert!(checked.contains("页面检查"), "check={checked}");
+
             super::super::browser_eval(
                 "(()=>{const a=document.createElement('a');a.href='/file';a.download='fixture.txt';document.body.appendChild(a);a.click();a.remove();return 'clicked';})()".into(),
                 on.clone(),

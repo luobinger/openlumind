@@ -730,6 +730,8 @@ pub fn run() {
             browser::route::browser_downloads,
             browser::probe::browser_probe,
             browser::probe::browser_rpc,
+            browser::probe::browser_check,
+            browser::probe::browser_peek,
             browser::plugins::browser_extensions,
             mobile::mobile_adb,
             mobile::mobile_screencap,
