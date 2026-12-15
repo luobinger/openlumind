@@ -231,6 +231,108 @@ export function publicConfig(config = {}) {
   return result;
 }
 
+export const AUTO_HANDOFF_RATIO = 0.75;
+// 180000 给 1M 档模型封顶：主包本地压缩在 24 万 token 才兜底，交接必须留出一轮余量；
+// 128k/200k 模型按 0.75*窗口会更早触发（96k/150k）。
+export const AUTO_HANDOFF_CAP_TOKENS = 180000;
+
+/** 与主包同口径的粗略 token 估算：CJK 约 1 token/字，其余约 4 字符/token。 */
+export function estimateHandoffTokens(value) {
+  let text = "";
+  if (typeof value === "string") text = value;
+  else if (Array.isArray(value)) {
+    for (const message of value) {
+      const content = message?.content;
+      if (typeof content === "string") text += content;
+      else if (Array.isArray(content)) for (const part of content) if (part?.type === "text") text += part.text || "";
+      if (Array.isArray(message?.tool_calls)) for (const call of message.tool_calls) text += (call?.function?.arguments || "");
+    }
+  }
+  let cjk = 0;
+  for (let index = 0; index < text.length; index++) {
+    const code = text.charCodeAt(index);
+    if ((code >= 0x2e80 && code <= 0x9fff) || (code >= 0xac00 && code <= 0xd7a3) || (code >= 0xf900 && code <= 0xfaff) || (code >= 0xff00 && code <= 0xffef)) cjk++;
+  }
+  return Math.round(cjk + (text.length - cjk) / 4);
+}
+
+export function handoffModelLimit(modelId) {
+  const id = String(modelId || "").toLowerCase();
+  if (!id) return 128000;
+  if (/gemini/.test(id)) return 1000000;
+  if (/claude|sonnet|opus|haiku|fable/.test(id)) {
+    if (/opus-4-[678]|opus-5|sonnet-4-6|sonnet-5|fable-5|mythos-5/.test(id)) return 1000000;
+    return 200000;
+  }
+  if (/minimax/.test(id)) return 1000000;
+  if (/grok|xai|kimi|moonshot|k2/.test(id)) return 256000;
+  if (/qwen|glm|deepseek/.test(id)) return 128000;
+  if (/gpt-5|codex/.test(id)) return 400000;
+  if (/gpt-4\.1|gpt-4o|o\d/.test(id)) return 128000;
+  return 128000;
+}
+
+function handoffHistory(session) {
+  try {
+    const assembled = session?.memory?.assemble?.();
+    if (Array.isArray(assembled)) return assembled;
+  } catch { /* 兜底用内存数组 */ }
+  for (const candidate of [session?.memory?.recent, session?.history]) {
+    if (Array.isArray(candidate)) return candidate;
+  }
+  return [];
+}
+
+function clipForHandoff(value, max) {
+  const text = String(value || "").replace(/\s+/g, " ").trim();
+  return text.length > max ? text.slice(0, max - 1) + "…" : text;
+}
+
+/**
+ * 上下文接近模型窗口时生成自动交接包；正常长度返回 null。
+ * 只读快照，不碰 DOM，便于单测和变异验证。
+ */
+export function buildAutoHandoffPacket(session, snapshot = {}, config = {}) {
+  if (!session || session._autoHandoffDone) return null;
+  const messages = handoffHistory(session);
+  if (messages.length < 6) return null;
+  const real = Math.max(0, Number(session?._ctxRealFloor?.total) || 0, Number(session?.ctxFloor?.total) || 0);
+  const estimated = estimateHandoffTokens(messages);
+  const used = Math.max(real, estimated);
+  const model = String(config?.model || config?.gatewayModel || session?.model || "");
+  const explicitLimit = Math.max(0, Number(config?.autoHandoffLimit || config?.contextWindow || session?._ctxLimit) || 0);
+  const limit = explicitLimit > 0 ? explicitLimit : handoffModelLimit(model);
+  const ratio = Number.isFinite(Number(config?.autoHandoffRatio)) ? Number(config.autoHandoffRatio) : AUTO_HANDOFF_RATIO;
+  const triggerAt = Math.min(Math.round(limit * ratio), AUTO_HANDOFF_CAP_TOKENS);
+  if (used < triggerAt) return null;
+
+  const users = [], assistants = [];
+  for (const message of messages) {
+    const content = typeof message?.content === "string"
+      ? message.content
+      : Array.isArray(message?.content)
+        ? message.content.filter(part => part?.type === "text").map(part => part.text || "").join("\n")
+        : "";
+    if (!content.trim()) continue;
+    if (message.role === "user") users.push(clipForHandoff(content, 500));
+    else if (message.role === "assistant") assistants.push(clipForHandoff(content, 320));
+  }
+  const files = [];
+  if (snapshot?.changedFiles instanceof Set) files.push(...snapshot.changedFiles);
+  else if (Array.isArray(snapshot?.changedFiles)) files.push(...snapshot.changedFiles);
+  if (Array.isArray(snapshot?.did)) files.push(...snapshot.did);
+  const uniqueFiles = [...new Set(files.map(item => String(item || "").trim()).filter(Boolean))].slice(-12);
+  const baseName = clipForHandoff(session.name || session.title || "会话", 36) || "会话";
+  const summary = [
+    "**自动交接**（上一会话上下文接近上限，已自动切换到新会话继续）",
+    "当前任务与用户要求：\n" + (users.length ? users.slice(-4).map(text => "- " + text).join("\n") : "（无）"),
+    "已完成与关键结论：\n" + (assistants.length ? assistants.slice(-6).map(text => "- " + text).join("\n") : "（无）"),
+    "涉及文件：" + (uniqueFiles.length ? uniqueFiles.map(item => "`" + item + "`").join("、") : "（无）"),
+    "下一步：接着上面的状态继续未完成任务；需要文件细节时重新读取工作区。",
+  ].join("\n\n");
+  return { title: baseName + " · 续", summary, used, limit, triggerAt, messages: messages.length };
+}
+
 export function createContextHost(deps) {
   const sessions = new WeakMap();
   const runs = new WeakMap();
@@ -609,6 +711,17 @@ export function createContextHost(deps) {
             await deps.summary({ sessionId: String(session.id), cwd: snapshot.root, did, files, stoppedAt: Date.now() });
           }
         } catch (e) { /* summary is best-effort; never fail the run on it */ }
+        // 自动交接：只在本轮成功收尾且用户仍在看当前会话时触发；失败不影响本轮结果。
+        if (!failure && !snapshot.cancelled && state(session) === snapshot &&
+            typeof deps.autoHandoff === "function" && deps.isCurrent?.(session) !== false) {
+          try {
+            const packet = buildAutoHandoffPacket(session, snapshot, options.config || {});
+            if (packet) {
+              const created = await deps.autoHandoff(packet, session);
+              if (created) session._autoHandoffDone = true;
+            }
+          } catch (error) { /* auto-handoff is best-effort; never fail the turn on it */ }
+        }
         // 异常交给原发送入口；不能在等待日志时把新一轮的按钮复位。
       }
     }

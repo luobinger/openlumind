@@ -791,5 +791,16 @@
     "ios_sim": "screenshot scale derived from device type; sim.info uses simctl; sim.hid/sim.ui return explicit HID_UNSUPPORTED/AX_UNAVAILABLE",
     "verification": "mobile 4/4, automation 8/8, contract passed, run_offline 984/984 ALL GREEN",
     "not_installed": true
+  },
+  "mdo_parity_batch8_auto_handoff_2026_12_15": {
+    "branch": "feat/skills-delivery-bundle",
+    "auto_handoff": "end-of-turn context threshold (75% window, cap 180k tokens) creates continuation session with summary and switches to it",
+    "files": [
+      "product/release/frontend/ol_context_wave3.js",
+      "product/release/frontend/patch_context_wave3.py",
+      "product/release/frontend/test_auto_handoff.py"
+    ],
+    "verification": "test_auto_handoff 2/2, runtime host trigger test passed, prepare_dist --check passed, run_offline 986/986 ALL GREEN",
+    "not_installed": true
   }
 }

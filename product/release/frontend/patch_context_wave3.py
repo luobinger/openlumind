@@ -82,7 +82,21 @@ function __olContextHost(){return __olWave3Host||=(__olCreateContextHost({
       return Array.isArray(result)?result.map(item=>({inside:item?.inside===true,known:item?.known===true})):null;
     }catch{return null;}
   },
-  summary:(record)=>J.invoke('session_summary_write',{record}).catch(()=>{})
+  summary:(record)=>J.invoke('session_summary_write',{record}).catch(()=>{}),
+  isCurrent:session=>{try{return Q()===session;}catch{return true;}},
+  autoHandoff:(packet,session)=>{
+    try{
+      const created=t$(String(packet?.title||'会话 · 续'),'agent');
+      if(!created)return null;
+      const text=String(packet?.summary||'');
+      try{q$('assistant',text,created);}catch{}
+      try{created.memory?.push?.({role:'assistant',content:text});}catch{}
+      try{session&&(session._autoHandoffDone=true);}catch{}
+      try{typeof p$==='function'&&p$();}catch{}
+      try{typeof $==='function'&&$('已自动切换到新会话：'+(packet?.title||''));}catch{}
+      return created;
+    }catch(e){console.warn('[auto-handoff]',e);return null;}
+  }
 }));}
 async function lnr(options){return __olContextHost().run(options,__olWave3LegacyRun);}
 var __olWave3HealthExecute=eM;

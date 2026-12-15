@@ -129,3 +129,9 @@
 - `mobile_sim_screenshot` 由设备类型推导屏幕倍率（iPhone 3x / iPad 与 Duo 2x），返回 width_pt/height_pt，修复点坐标按 1x 换算偏到屏外的问题。
 - `automation_call` 对前端 iOS 模拟器直接调用的 `sim.info`/`sim.hid`/`sim.ui` 本地应答：sim.info 用 simctl 真取屏幕尺寸与倍率；sim.hid 返回 `HID_UNSUPPORTED`，sim.ui 返回 `AX_UNAVAILABLE`，不再落成「自动化服务没有回应」。真实 CoreSimulator HID 与辅助功能树需随包自动化服务另行实现，仍是已知缺口。
 - 验证：mobile 4/4、automation 8/8、契约通过、`run_offline.sh` 984/984 ALL GREEN；未重装、未推送。
+
+## 2026-12-15 第八批（上下文过长自动交接新会话）
+
+- 发布前端上下文宿主新增自动交接：每轮结束后按估算 token 与模型窗口（0.75 倍，1M 档封顶 180k）判断，超过阈值且用户仍停留当前会话时自动新建「原会话名 · 续」，把用户要求、助手结论、涉及文件整理成交接摘要写入新会话并切过去；旧会话标记已交接，不重复触发。
+- 宿主桥接用正式包已有的 t$/q$/p$ 新建会话、写消息、保存历史；失败不影响本轮结果。
+- 验证：test_auto_handoff.py 2/2（判定/摘要/接线）、宿主真实跑一轮触发自动交接单测、prepare_dist --check 通过、run_offline.sh 986/986 ALL GREEN；未重装、未推送。
