@@ -56,3 +56,13 @@
 2. 补 P1 工具深度：browser 缺失动作、capture 的 auth_matrix/抓包 diff、http_request 并发槽位、lookup music/sfx、scaffold 参数声明与 game 模板、design 动作/参数。每项都按“同一句提示词在 OL 跑出真实结果”验收。
 3. P2：machine/debug_control 扩展动作、旧扩展工具空壳清理或实现、hooks/plugin/site-apis 等运行时机制。
 4. 独立于技能表的总案工单（`design/architecture/agent-runtime/tickets/`）按原顺序推进；不重复建计划。
+
+## 6. 已落地（2026-12-15，feat/skills-delivery-bundle）
+
+- P0 技能文字修正已提交 `3230ce2`（find-bugs、wechat-article、xiaohongshu、video-edit、run/verify/driver、workflow-authoring、game-dev、native-ui-design、slides 与守卫）。
+- P1 第一批（本轮，代码）：
+  - `http_request`（Rust `net.rs` + schema）：补齐 `body_hex` / `body_b64`、`follow_redirects`（最多 5 跳且逐跳重新过 egress 校验）、`proxy`、`impersonate`（补浏览器默认头）、`session_id`，响应增加 `final_url` 与多条 `set_cookies`；新增 `net::local_concurrency_qa` 命令（仅回环，2–32 并发，返回状态分布/业务成功/软拒绝/响应差异）。前端 0.14.32 dist 已自带对应 HTTP 执行器与多身份槽，schema 与 Rust 已同步接通。
+  - `capture` schema 开放 `auth_matrix`（slots/role_headers/clear）——由前端 `msg-time` 的越权矩阵实现调用 `http_request` 身份槽完成，不依赖抓包代理运行时。
+  - `scaffold` schema 补齐 `engine` / `framework` / `style` / `tokens_css` / `create`，Rust `web_scaffold` 新增 Flet 与 PySide6 桌面脚手架（material/apple/fluent 预设），兑现 `native-ui-design` 里已有的入口。
+  - 新增契约守卫 `test_cross_layer_contracts.py::test_http_capture_scaffold_schema_matches_rust_executors`（已做变异验证）。
+- 仍未做（继续 P1/P2）：browser 缺失动作（需补 Rust 的 console/network/route/init_script/emulate/downloads 等命令与 schema）、capture 抓包代理运行时（start/flows/replay 目前是兼容桩）、lookup music/sfx 来源、game 七套 studio 基座与引擎自动安装、design 12 动作完整实现。

@@ -489,6 +489,40 @@ class CrossLayerContractTests(unittest.TestCase):
         self.assertIn("git_diff", find_144_only_references_in_text("Check `git_diff` before commit.", only144))
         self.assertIn("system", find_144_only_references_in_text("Call browser/automation/system/MCP.", only144))
 
+    def test_http_capture_scaffold_schema_matches_rust_executors(self) -> None:
+        """2026-12-15 P1：工具目录必须先声明且只声明 Rust/前端已真正接通的参数。
+        抓到的历史缺陷：模型看到的 http_request 只有 cookie/session 三枚举，前端已发送
+        concurrency_check/options/session slot；capture 缺 auth_matrix；scaffold 缺
+        engine/framework/style，导致 HTTP 并发、越权矩阵和游戏/Flet/PySide 基座都调不出来。"""
+        catalog = {t["function"]["name"]: t["function"] for t in json.loads(TOOLS_01431_JSON.read_text(encoding="utf-8"))}
+
+        http_props = catalog["http_request"]["parameters"]["properties"]
+        for key in ("session", "body_hex", "body_b64", "proxy", "impersonate", "follow_redirects", "concurrency_check"):
+            self.assertIn(key, http_props, f"http_request schema 缺 {key}")
+        self.assertNotIn("enum", http_props["session"], "session 必须允许 slot:<name>")
+        self.assertEqual(http_props["concurrency_check"]["maximum"], 32)
+
+        capture = catalog["capture"]["parameters"]["properties"]
+        self.assertIn("auth_matrix", capture["action"]["enum"])
+        self.assertIn("slots", capture)
+
+        scaffold_props = catalog["scaffold"]["parameters"]["properties"]
+        for key in ("engine", "framework", "style", "tokens_css"):
+            self.assertIn(key, scaffold_props, f"scaffold schema 缺 {key}")
+        for fw in ("flet", "pyside"):
+            self.assertIn(fw, scaffold_props["framework"]["enum"])
+
+        src_dir = PRODUCT / "app" / "src-tauri" / "src"
+        net_src = (src_dir / "net.rs").read_text(encoding="utf-8").split("#[cfg(test)]")[0]
+        self.assertIn("pub async fn local_concurrency_qa(", net_src)
+        self.assertIn("options: Option<HttpRequestOptions>", net_src)
+        self.assertIn("set_cookies", net_src)
+        lib_src = (src_dir / "lib.rs").read_text(encoding="utf-8")
+        self.assertIn("net::local_concurrency_qa", lib_src)
+        web_src = (src_dir / "web_scaffold.rs").read_text(encoding="utf-8")
+        self.assertIn("const FLET_APP", web_src)
+        self.assertIn("const PYSIDE_APP", web_src)
+
 
 if __name__ == "__main__":
     suite = unittest.defaultTestLoader.loadTestsFromTestCase(CrossLayerContractTests)

@@ -40,6 +40,9 @@ pub async fn web_scaffold(
     let proj = slug(&name);
     let fw = framework.unwrap_or_default().trim().to_lowercase();
     let preset = style.unwrap_or_default().trim().to_lowercase();
+    let learned = tokens_css.unwrap_or_default();
+    let is_flet = fw == "flet";
+    let is_pyside = matches!(fw.as_str(), "pyside" | "pyside6" | "qt");
     // Big-tech presets ship the company's official library, not a hand-imitation.
     let is_material = matches!(
         preset.as_str(),
@@ -96,9 +99,45 @@ pub async fn web_scaffold(
 
     let mut files: Vec<&str> = vec!["README.md", ".gitignore"];
 
+    if is_flet || is_pyside {
+        let (style_key, accent) = python_style_key(&preset);
+        let template = if is_flet { FLET_APP } else { PYSIDE_APP };
+        let body = template
+            .replace("__PROJECT__", &proj)
+            .replace("__ACCENT__", accent);
+        put(&dir, "main.py", &body).await?;
+        let requirements = if is_flet { "flet>=0.24\n" } else { "PySide6>=6.6\n" };
+        put(&dir, "requirements.txt", requirements).await?;
+        files.extend(["main.py", "requirements.txt"]);
+        let has_learned = !learned.trim().is_empty();
+        if has_learned {
+            put(&dir, "tokens.css", &learned).await?;
+            files.push("tokens.css");
+        }
+        let framework_name = if is_flet { "flet" } else { "pyside6" };
+        let note = format!(
+            "已铺好 {} 桌面脚手架（main.py + requirements.txt；视觉预设 {}，主色 {}）。{} 改主窗口结构与控件即用；运行：python3 -m venv .venv && . .venv/bin/activate && pip install -r requirements.txt && python main.py。",
+            if is_flet { "Flet" } else { "PySide6" },
+            style_key,
+            accent,
+            if is_flet { "用 Flet 自带的 Material/Cupertino 控件，不要手绘控件。" } else { "用 Qt 官方控件与布局管理器，不要用裸绝对坐标硬摆。" }
+        );
+        let mut note = note;
+        if has_learned {
+            note.push_str(" 已附带 tokens.css；把其中的 --learned-* 映射到主题颜色。");
+        }
+        return Ok(serde_json::json!({
+            "path": proj,
+            "framework": framework_name,
+            "style": style_key,
+            "files": files,
+            "next": format!("cd {proj} && python3 -m venv .venv && . .venv/bin/activate && pip install -r requirements.txt && python main.py"),
+            "note": note
+        }));
+    }
+
     // Learned tokens from learn_design get wired in as a real override layer,
     // not left as a dead reference doc.
-    let learned = tokens_css.unwrap_or_default();
     let has_learned = !learned.trim().is_empty();
 
     let note: String;
@@ -206,6 +245,103 @@ pub async fn web_scaffold(
         "note": note
     }))
 }
+
+fn python_style_key(raw: &str) -> (&'static str, &'static str) {
+    match raw.trim().to_lowercase().as_str() {
+        "apple" | "macos" | "ios" => ("apple", "#007AFF"),
+        "fluent" | "winui" | "windows" => ("fluent", "#0F6CBD"),
+        _ => ("material", "#2563EB"),
+    }
+}
+
+const FLET_APP: &str = r#"import flet as ft
+
+PROJECT = "__PROJECT__"
+ACCENT = "__ACCENT__"
+
+def main(page: ft.Page):
+    page.title = PROJECT
+    page.theme_mode = ft.ThemeMode.SYSTEM
+    page.theme = ft.Theme(color_scheme_seed=ACCENT)
+    page.padding = 24
+
+    def add_item(_e):
+        page.add(ft.Text("New item"))
+
+    page.add(
+        ft.Row(
+            [
+                ft.Text(PROJECT, size=28, weight=ft.FontWeight.BOLD),
+                ft.Container(expand=True),
+                ft.FilledButton("New item", on_click=add_item),
+            ],
+            alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+        ),
+        ft.Divider(),
+        ft.Text("Replace this starter screen with the real first screen."),
+    )
+
+if __name__ == "__main__":
+    ft.app(target=main)
+"#;
+
+const PYSIDE_APP: &str = r#"import sys
+
+from PySide6.QtWidgets import (
+    QApplication,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QMainWindow,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+PROJECT = "__PROJECT__"
+ACCENT = "__ACCENT__"
+
+def build_window() -> QMainWindow:
+    window = QMainWindow()
+    window.setWindowTitle(PROJECT)
+    window.resize(960, 640)
+    root = QWidget()
+    layout = QVBoxLayout(root)
+    header = QHBoxLayout()
+    title = QLabel(PROJECT)
+    title.setObjectName("title")
+    action = QPushButton("New item")
+    action.setObjectName("primary")
+    header.addWidget(title)
+    header.addStretch(1)
+    header.addWidget(action)
+    layout.addLayout(header)
+    divider = QFrame()
+    divider.setFrameShape(QFrame.Shape.HLine)
+    layout.addWidget(divider)
+    hint = QLabel("Replace this starter screen with the real first screen.")
+    hint.setObjectName("hint")
+    layout.addWidget(hint)
+    layout.addStretch(1)
+    window.setCentralWidget(root)
+    window.setStyleSheet(
+        f"QPushButton#primary {{ background: {ACCENT}; color: white; border-radius: 8px; padding: 8px 14px; }}"
+        f"QLabel#title {{ font-size: 24px; font-weight: 600; }}"
+        f"QLabel#hint {{ color: palette(mid); }}"
+    )
+    action.clicked.connect(lambda _checked: layout.insertWidget(layout.count() - 1, QLabel("New item")))
+    return window
+
+def main() -> None:
+    app = QApplication(sys.argv)
+    app.setStyle("Fusion")
+    window = build_window()
+    window.show()
+    sys.exit(app.exec())
+
+if __name__ == "__main__":
+    main()
+"#;
 
 // ── curated templates ──────────────────────────────────────────────
 
@@ -874,6 +1010,35 @@ mod tests {
         assert!(pkg.contains("tdesign-vue-next"));
         let main = std::fs::read_to_string(ws.join("site/src/main.js")).unwrap();
         assert!(main.contains("tdesign-vue-next/es/style/index.css"));
+        std::fs::remove_dir_all(&ws).ok();
+    }
+
+    #[tokio::test]
+    async fn flet_and_pyside_scaffolds_create_runnable_python_projects() {
+        let ws = tmp_ws("flet");
+        let r = web_scaffold(
+            "flet-demo".into(), ws.to_string_lossy().into_owned(),
+            Some("flet".into()), Some("apple".into()), None,
+        ).await.unwrap();
+        assert_eq!(r["framework"], "flet");
+        assert_eq!(r["style"], "apple");
+        let main = std::fs::read_to_string(ws.join("flet-demo/main.py")).unwrap();
+        assert!(main.contains("ft.app(target=main)"));
+        assert!(main.contains("#007AFF"));
+        let req = std::fs::read_to_string(ws.join("flet-demo/requirements.txt")).unwrap();
+        assert!(req.contains("flet"));
+        std::fs::remove_dir_all(&ws).ok();
+
+        let ws = tmp_ws("pyside");
+        let r = web_scaffold(
+            "qt-demo".into(), ws.to_string_lossy().into_owned(),
+            Some("pyside".into()), Some("fluent".into()), None,
+        ).await.unwrap();
+        assert_eq!(r["framework"], "pyside6");
+        assert_eq!(r["style"], "fluent");
+        let main = std::fs::read_to_string(ws.join("qt-demo/main.py")).unwrap();
+        assert!(main.contains("QApplication"));
+        assert!(main.contains("#0F6CBD"));
         std::fs::remove_dir_all(&ws).ok();
     }
 

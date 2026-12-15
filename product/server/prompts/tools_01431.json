@@ -854,7 +854,7 @@
     "type": "function",
     "function": {
       "name": "capture",
-      "description": "Local HTTP/HTTPS traffic capture proxy for debugging and verification (action=start|flows|stop|replay).",
+      "description": "Local HTTP/HTTPS traffic capture proxy for debugging and verification (action=start|flows|stop|replay|auth_matrix). auth_matrix replays the same request under several identity cookie slots (e.g. slots=[\"user_b\",\"anon\"]) and compares responses with the baseline to detect cross-tenant IDOR / privilege escalation.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -864,7 +864,8 @@
               "start",
               "flows",
               "stop",
-              "replay"
+              "replay",
+              "auth_matrix"
             ],
             "description": "Capture operation."
           },
@@ -911,6 +912,21 @@
           "body": {
             "type": "string",
             "description": "Override request body (action=replay)."
+          },
+          "slots": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Identity cookie slots to compare against the baseline (action=auth_matrix), e.g. [\"user_b\",\"anon\"]. \"anon\" strips credentials, other names use that slot's cookies/headers."
+          },
+          "role_headers": {
+            "type": "object",
+            "description": "Per-slot explicit header overrides for auth_matrix, e.g. {\"user_b\":{\"Cookie\":\"sid=...\"}}."
+          },
+          "clear": {
+            "type": "boolean",
+            "description": "Clear cached multi-identity slot evidence (action=auth_matrix)."
           }
         },
         "required": [
@@ -2209,7 +2225,7 @@
     "type": "function",
     "function": {
       "name": "http_request",
-      "description": "Send an HTTP request (GET/POST/PUT/PATCH/DELETE/HEAD) with optional headers and body; returns the status code, response headers and body text (up to 5 MB). For testing a service you started (http://127.0.0.1:<port>/…), calling any REST API, or firing a webhook. localhost and the LAN are allowed; link-local and cloud-metadata addresses (169.254.x.x) are blocked; http/https only. To read a page as text use web_fetch; to find pages use web_search.",
+      "description": "Send an HTTP request (GET/POST/PUT/PATCH/DELETE/HEAD) with optional headers and body; returns the status code, response headers and body text (up to 5 MB). For testing a service you started (http://127.0.0.1:<port>/…), calling any REST API, or firing a webhook. localhost and the LAN are allowed; link-local and cloud-metadata addresses (169.254.x.x) are blocked; http/https only. To read a page as text use web_fetch; to find pages use web_search. Use session=\"slot:<name>\" for isolated multi-identity cookie slots, body_hex/body_b64 for binary bodies, follow_redirects=true to follow up to 5 re-validated hops, and concurrency_check=N (2-32) for concurrent localhost transaction QA.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -2246,13 +2262,41 @@
           },
           "session": {
             "type": "string",
-            "enum": [
-              "auto",
-              "browser",
-              "none"
-            ]
+            "description": "auto (use current login context), browser, none, or slot:<name> for an isolated identity cookie slot (e.g. slot:user_a); combine with cookie/cookies for multi-identity checks."
           },
           "body": {},
+          "body_hex": {
+            "type": "string",
+            "description": "Raw request body as hex (takes precedence over body; for binary payloads)."
+          },
+          "body_b64": {
+            "type": "string",
+            "description": "Raw request body as base64 (used when body_hex is absent; for binary payloads)."
+          },
+          "proxy": {
+            "type": "string",
+            "description": "Outbound proxy URL (SOCKS5 preferred for domain targets)."
+          },
+          "impersonate": {
+            "type": "string",
+            "enum": [
+              "chrome",
+              "firefox",
+              "safari",
+              "none"
+            ],
+            "description": "Browser profile defaults for User-Agent / Accept headers; explicit headers win."
+          },
+          "follow_redirects": {
+            "type": "boolean",
+            "description": "Follow up to 5 redirects, re-validating every hop against the egress guard."
+          },
+          "concurrency_check": {
+            "type": "integer",
+            "minimum": 2,
+            "maximum": 32,
+            "description": "Localhost (127.0.0.1/localhost/::1) only: fire N simultaneous identical requests and report status counts, effective 2xx business successes, soft denials and body differences."
+          },
           "timeout_secs": {
             "type": "integer"
           }
@@ -4416,7 +4460,7 @@
     "type": "function",
     "function": {
       "name": "scaffold",
-      "description": "Scaffold a new web or game project template, or deploy a static site (action=web|game|deploy).",
+      "description": "Scaffold a new web or game project template, create an empty project, or deploy a static site (action=web|game|create|deploy). Actual shipped bases: web = React + Tailwind v4 + shadcn/ui by default (or Vue / Material MUI / TDesign), game = godot / threejs / babylon / phaser.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -4425,6 +4469,7 @@
             "enum": [
               "web",
               "game",
+              "create",
               "deploy"
             ],
             "description": "Scaffold or deploy target."
@@ -4435,11 +4480,40 @@
           },
           "preset": {
             "type": "string",
-            "description": "Template or framework preset."
+            "description": "Template or framework preset (legacy alias for framework/style)."
           },
           "name": {
             "type": "string",
             "description": "Project or site name."
+          },
+          "engine": {
+            "type": "string",
+            "enum": [
+              "godot",
+              "threejs",
+              "babylon",
+              "phaser"
+            ],
+            "description": "Game engine base (action=game)."
+          },
+          "framework": {
+            "type": "string",
+            "enum": [
+              "react",
+              "vue",
+              "svelte",
+              "flet",
+              "pyside"
+            ],
+            "description": "Web/desktop framework base (action=web): react (default), vue, svelte, or Python desktop frameworks flet / pyside (PySide6)."
+          },
+          "style": {
+            "type": "string",
+            "description": "Design preset (action=web): material (Material 3 / MUI), tdesign (Vue TDesign), or empty for the Michael Design shadcn base. For framework=flet/pyside: material | apple | fluent selects the desktop visual preset."
+          },
+          "tokens_css": {
+            "type": "string",
+            "description": "Extra CSS custom properties appended to the scaffolded theme tokens (action=web)."
           }
         },
         "required": [

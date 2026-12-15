@@ -646,6 +646,7 @@ pub fn run() {
             ai::web_fetch,
             ai::web_search,
             net::http_request,
+            net::local_concurrency_qa,
             net::download_file,
             net::generate_image_chat,
             proxy::proxy_available,

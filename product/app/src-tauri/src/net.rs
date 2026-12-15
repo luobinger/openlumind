@@ -15,7 +15,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use futures_util::StreamExt;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
 use tokio::io::AsyncWriteExt;
 
 const MAX_BODY: usize = 5 * 1024 * 1024; // cap on the response body we buffer
@@ -37,11 +38,31 @@ pub struct HttpResponse {
     redirect_location: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     redirect_url: Option<String>,
+    /// 实际拿到响应的地址（跟随重定向后）；前端会话槽用它在正确的源下保存 Cookie。
+    final_url: String,
+    /// 每个 Set-Cookie 头的原样值，供前端身份会话槽逐条入库（reqwest 的 HeaderMap
+    /// 迭代会把同名头折进 HashMap，拿不到多条，所以单独收一份数组）。
+    set_cookies: Vec<String>,
     body: String,
     truncated: bool,
     content_type: String,
     body_encoding: String,
 }
+
+/// 前端 `http_request` 的扩展选项（camelCase 与模型工具参数一致）。
+#[derive(Debug, Clone, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct HttpRequestOptions {
+    body_hex: Option<String>,
+    body_b64: Option<String>,
+    follow_redirects: Option<bool>,
+    impersonate: Option<String>,
+    #[allow(dead_code)]
+    dissect_binary: Option<bool>,
+}
+
+const MAX_REQUEST_BODY: usize = 10 * 1024 * 1024;
+const MAX_REDIRECT_HOPS: usize = 5;
 
 /// Block SSRF targets (cloud metadata, link-local, multicast, broadcast, unspecified,
 /// and non-loopback RFC 1918 private LAN). Loopback (`127/8`, `::1`) is allowed only for
@@ -296,8 +317,67 @@ fn decode_body_text(buf: Vec<u8>, content_type: &str) -> (String, String) {
     }
 }
 
+fn decode_hex_body(raw: &str, limit: usize) -> Result<Vec<u8>, String> {
+    let cleaned: Vec<u8> = raw.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
+    if cleaned.len() % 2 != 0 {
+        return Err("body_hex 长度必须为偶数（每字节两位十六进制）".into());
+    }
+    if cleaned.len() / 2 > limit {
+        return Err(format!("请求体超过 {limit} 字节上限"));
+    }
+    let mut out = Vec::with_capacity(cleaned.len() / 2);
+    for pair in cleaned.chunks(2) {
+        let pair = std::str::from_utf8(pair).map_err(|_| "body_hex 含非 ASCII 字符".to_string())?;
+        out.push(u8::from_str_radix(pair, 16).map_err(|_| format!("body_hex 非法字节: {pair}"))?);
+    }
+    Ok(out)
+}
+
+/// 请求头里用户显式给的值永远优先；impersonate 只补浏览器常见默认头并启用对应 UA。
+///
+/// 这层不做 TLS 指纹伪装（reqwest 的握手固定走 rustls），但足以通过只检查 UA / 头顺序的
+/// 端点；需要一个真正浏览器指纹时仍应走 browser 工具。
+fn impersonation_defaults(kind: &str) -> Option<(&'static str, Vec<(&'static str, &'static str)>)> {
+    match kind.trim().to_ascii_lowercase().as_str() {
+        "chrome" => Some((
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+            vec![
+                ("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8"),
+                ("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8"),
+                ("sec-ch-ua", "\"Chromium\";v=\"131\", \"Google Chrome\";v=\"131\", \"Not-A.Brand\";v=\"24\""),
+                ("sec-ch-ua-mobile", "?0"),
+                ("sec-ch-ua-platform", "\"macOS\""),
+            ],
+        )),
+        "firefox" => Some((
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:133.0) Gecko/20100101 Firefox/133.0",
+            vec![
+                ("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"),
+                ("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8"),
+            ],
+        )),
+        "safari" => Some((
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15",
+            vec![
+                ("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"),
+                ("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8"),
+            ],
+        )),
+        _ => None,
+    }
+}
+
+fn header_present(headers: &HashMap<String, String>, name: &str) -> bool {
+    headers.keys().any(|k| k.eq_ignore_ascii_case(name))
+}
+
 /// Call any HTTP API. `method` = GET/POST/PUT/PATCH/DELETE/HEAD. Optional headers
 /// and request body. Returns status + headers + body (text, truncated to 5 MB).
+///
+/// 前端 0.14.32 的 HTTP 执行器会传 `options`（二进制 body / 重定向 / UA 伪装）与
+/// `session_id`，并把响应里的 `set_cookies` + `final_url` 用于身份会话槽同步。
+/// 重定向跟随必须先重新走 net_guard 校验再发下一跳，不能交给 reqwest 自动跟随，
+/// 否则一个 302 就能把本机回环请求弹到内网或云元数据地址（SSRF）。
 #[tauri::command]
 pub async fn http_request(
     method: String,
@@ -307,77 +387,307 @@ pub async fn http_request(
     timeout_secs: Option<u64>,
     proxy_url: Option<String>,
     follow_system_proxy: Option<bool>,
+    proxy: Option<String>,
+    session_id: Option<String>,
+    options: Option<HttpRequestOptions>,
 ) -> Result<HttpResponse, String> {
+    let _ = session_id;
+    let m = method.trim().to_uppercase();
+    let mut method = reqwest::Method::from_bytes(m.as_bytes())
+        .map_err(|_| format!("不支持的 HTTP 方法: {m}"))?;
+    let to = timeout_secs.unwrap_or(30).clamp(1, 120);
+
+    let opts = options.unwrap_or_default();
+    let follow_redirects = opts.follow_redirects.unwrap_or(false);
+    let raw_body = body.map(|b| {
+        if b.len() > MAX_REQUEST_BODY {
+            Err(format!("请求体超过 {MAX_REQUEST_BODY} 字节上限"))
+        } else {
+            Ok(b.into_bytes())
+        }
+    }).transpose()?;
+    let mut request_body: Option<Vec<u8>> = if let Some(hex) = opts.body_hex.as_deref().filter(|s| !s.is_empty()) {
+        Some(decode_hex_body(hex, MAX_REQUEST_BODY)?)
+    } else if let Some(b64) = opts.body_b64.as_deref().filter(|s| !s.is_empty()) {
+        Some(b64_decode_limited(b64, MAX_REQUEST_BODY)?)
+    } else {
+        raw_body
+    };
+
+    let mut user_headers = headers.unwrap_or_default();
+    let mut defaults: Vec<(&'static str, &'static str)> = Vec::new();
+    let mut default_ua = "OpenLumind-Agent/1.0";
+    if let Some(kind) = opts.impersonate.as_deref() {
+        if let Some((ua, extra)) = impersonation_defaults(kind) {
+            default_ua = ua;
+            defaults.extend(extra);
+        }
+    }
+    if !header_present(&user_headers, "user-agent") {
+        user_headers.insert("User-Agent".into(), default_ua.into());
+    }
+    for (k, v) in defaults {
+        if !header_present(&user_headers, k) {
+            user_headers.insert(k.to_string(), v.to_string());
+        }
+    }
+
+    let proxy = crate::proxy::outbound_proxy(
+        proxy.or(proxy_url).as_deref(),
+        follow_system_proxy.unwrap_or(false),
+    )?;
+    let mut current_url = url;
+    let mut hops = 0usize;
+    let mut redirect_cookies: Vec<String> = Vec::new();
+
+    loop {
+        let target = crate::net_guard::resolve_and_validate(
+            &current_url,
+            crate::net_guard::EgressPolicy::AllowLoopback,
+        )
+        .await?;
+        let client = crate::net_guard::build_proxy_pinned_client(
+            &target,
+            Duration::from_secs(to),
+            proxy.as_deref(),
+        )?;
+        let mut req = client.request(method.clone(), target.url.clone());
+        for (k, v) in &user_headers {
+            if k.eq_ignore_ascii_case("host") || k.eq_ignore_ascii_case("content-length") {
+                continue;
+            }
+            req = req.header(k.as_str(), v.as_str());
+        }
+        if let Some(bytes) = &request_body {
+            if !bytes.is_empty() {
+                req = req.body(bytes.clone());
+            }
+        }
+
+        let resp = req.send().await.map_err(|e| e.to_string())?;
+        let status = resp.status();
+        let redirect_location = header_value(resp.headers(), reqwest::header::LOCATION);
+        let next_url = redirect_target(&target.url, redirect_location.as_deref());
+        if follow_redirects && status.is_redirection() && next_url.is_some() && hops < MAX_REDIRECT_HOPS {
+            let next = next_url.clone().unwrap();
+            if let Ok(parsed) = reqwest::Url::parse(&next) {
+                if matches!(parsed.scheme(), "http" | "https") {
+                    if matches!(status.as_u16(), 301 | 302 | 303)
+                        && method != reqwest::Method::GET
+                        && method != reqwest::Method::HEAD
+                    {
+                        method = reqwest::Method::GET;
+                        request_body = None;
+                    }
+                    if status.as_u16() == 303 {
+                        method = reqwest::Method::GET;
+                        request_body = None;
+                    }
+                    for value in resp.headers().get_all(reqwest::header::SET_COOKIE).iter() {
+                        if let Ok(s) = value.to_str() {
+                            redirect_cookies.push(s.to_string());
+                        }
+                    }
+                    current_url = next;
+                    hops += 1;
+                    continue;
+                }
+            }
+        }
+
+        let content_type = resp
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("")
+            .to_string();
+        let redirect_url = redirect_target(&target.url, redirect_location.as_deref());
+        let final_url = target.url.to_string();
+        let mut set_cookies = redirect_cookies;
+        for value in resp.headers().get_all(reqwest::header::SET_COOKIE).iter() {
+            if let Ok(s) = value.to_str() {
+                set_cookies.push(s.to_string());
+            }
+        }
+        let mut hmap = HashMap::new();
+        for (k, v) in resp.headers().iter() {
+            if let Ok(s) = v.to_str() {
+                hmap.entry(k.as_str().to_string())
+                    .and_modify(|old: &mut String| {
+                        old.push('\n');
+                        old.push_str(s);
+                    })
+                    .or_insert_with(|| s.to_string());
+            }
+        }
+
+        let mut buf: Vec<u8> = Vec::new();
+        let mut truncated = false;
+        let mut stream = resp.bytes_stream();
+        while let Some(chunk) = stream.next().await {
+            let chunk = chunk.map_err(|e| e.to_string())?;
+            if buf.len() + chunk.len() > MAX_BODY {
+                let take = MAX_BODY.saturating_sub(buf.len());
+                buf.extend_from_slice(&chunk[..take]);
+                truncated = true;
+                break;
+            }
+            buf.extend_from_slice(&chunk);
+        }
+        let (body_text, body_encoding) = decode_body_text(buf, &content_type);
+
+        return Ok(HttpResponse {
+            status: status.as_u16(),
+            ok: status.is_success(),
+            status_text: status.canonical_reason().unwrap_or("").to_string(),
+            headers: hmap,
+            redirect_location,
+            redirect_url,
+            final_url,
+            set_cookies,
+            body: body_text,
+            truncated,
+            content_type,
+            body_encoding,
+        });
+    }
+}
+
+#[derive(Serialize)]
+struct ConcurrencySample {
+    status: u16,
+    #[serde(rename = "bodyPreview")]
+    body_preview: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<String>,
+    #[serde(rename = "sentAtUs")]
+    sent_at_us: u64,
+}
+
+fn json_business_success(body: &str) -> bool {
+    match serde_json::from_str::<Value>(body) {
+        Ok(Value::Object(map)) => !matches!(map.get("ok"), Some(Value::Bool(false)))
+            && !matches!(map.get("success"), Some(Value::Bool(false))),
+        _ => true,
+    }
+}
+
+/// 本地回环并发一致性 QA：同时发出 count 个请求，统计 2xx / 业务成功 / 软拒绝与响应差异。
+/// 只接受 loopback，避免被当成对任意主机的并发压测工具。
+#[tauri::command]
+pub async fn local_concurrency_qa(
+    method: String,
+    url: String,
+    headers: Option<HashMap<String, String>>,
+    body: Option<String>,
+    count: Option<u32>,
+    timeout_secs: Option<u64>,
+    last_byte_sync: Option<bool>,
+) -> Result<Value, String> {
+    let parsed = reqwest::Url::parse(&url).map_err(|e| format!("无效的 URL: {e}"))?;
+    let host = parsed.host_str().ok_or_else(|| "URL 缺少主机名".to_string())?;
+    let is_loopback = host.eq_ignore_ascii_case("localhost")
+        || host
+            .trim_matches(['[', ']'])
+            .parse::<IpAddr>()
+            .map(|ip| ip.is_loopback())
+            .unwrap_or(false);
+    if !is_loopback {
+        return Err("local_concurrency_qa 只允许本机回环地址（127.0.0.1 / localhost / ::1）".into());
+    }
+    let total = count.unwrap_or(10).clamp(2, 32) as usize;
+    let m = method.trim().to_uppercase();
+    let method = reqwest::Method::from_bytes(m.as_bytes())
+        .map_err(|_| format!("不支持的 HTTP 方法: {m}"))?;
     let target = crate::net_guard::resolve_and_validate(
         &url,
         crate::net_guard::EgressPolicy::AllowLoopback,
     )
     .await?;
-    let m = method.trim().to_uppercase();
-    let method = reqwest::Method::from_bytes(m.as_bytes())
-        .map_err(|_| format!("不支持的 HTTP 方法: {m}"))?;
-    let to = timeout_secs.unwrap_or(30).clamp(1, 120);
+    let timeout = Duration::from_secs(timeout_secs.unwrap_or(30).clamp(1, 120));
+    let client = crate::net_guard::build_pinned_client(&target, timeout)?;
+    let headers = std::sync::Arc::new(headers.unwrap_or_default());
+    let body = std::sync::Arc::new(body);
+    let barrier = std::sync::Arc::new(tokio::sync::Barrier::new(total + 1));
+    let origin = std::time::Instant::now();
 
-    let proxy = crate::proxy::outbound_proxy(proxy_url.as_deref(), follow_system_proxy.unwrap_or(false))?;
-    let client = crate::net_guard::build_proxy_pinned_client(&target, Duration::from_secs(to), proxy.as_deref())?;
+    let mut tasks = Vec::with_capacity(total);
+    for _ in 0..total {
+        let client = client.clone();
+        let target_url = target.url.clone();
+        let method = method.clone();
+        let headers = headers.clone();
+        let body = body.clone();
+        let barrier = barrier.clone();
+        tasks.push(tokio::spawn(async move {
+            barrier.wait().await;
+            let sent_at_us = origin.elapsed().as_micros() as u64;
+            let mut req = client.request(method, target_url);
+            for (k, v) in headers.iter() {
+                req = req.header(k.as_str(), v.as_str());
+            }
+            if let Some(b) = body.as_ref() {
+                req = req.body(b.clone());
+            }
+            match req.send().await {
+                Ok(resp) => {
+                    let status = resp.status().as_u16();
+                    let content_type = resp.headers().get(reqwest::header::CONTENT_TYPE)
+                        .and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
+                    let bytes = response_bytes_limited(resp, 64 * 1024, "并发探测")
+                        .await
+                        .unwrap_or_default();
+                    let (text, _) = decode_body_text(bytes, &content_type);
+                    let body_preview: String = text.chars().take(4096).collect();
+                    ConcurrencySample { status, body_preview, error: None, sent_at_us }
+                }
+                Err(e) => ConcurrencySample {
+                    status: 0,
+                    body_preview: String::new(),
+                    error: Some(e.to_string()),
+                    sent_at_us,
+                },
+            }
+        }));
+    }
+    barrier.wait().await;
+    let mut samples = Vec::with_capacity(total);
+    for task in tasks {
+        samples.push(task.await.map_err(|e| format!("并发任务失败: {e}"))?);
+    }
 
-    let request_url = target.url.clone();
-    let mut req = client
-        .request(method, target.url)
-        .header(reqwest::header::USER_AGENT, "OpenLumind-Agent/1.0");
-    if let Some(hs) = headers {
-        for (k, v) in hs {
-            req = req.header(k, v);
+    let mut status_counts: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
+    let mut http2xx = 0usize;
+    let mut business_success = 0usize;
+    let mut distinct_bodies = std::collections::HashSet::new();
+    let mut min_sent = u64::MAX;
+    let mut max_sent = 0u64;
+    for sample in &samples {
+        *status_counts.entry(sample.status.to_string()).or_insert(0) += 1;
+        min_sent = min_sent.min(sample.sent_at_us);
+        max_sent = max_sent.max(sample.sent_at_us);
+        distinct_bodies.insert(sample.body_preview.clone());
+        if (200..300).contains(&sample.status) {
+            http2xx += 1;
+            if json_business_success(&sample.body_preview) {
+                business_success += 1;
+            }
         }
     }
-    if let Some(b) = body {
-        req = req.body(b);
-    }
-
-    let resp = req.send().await.map_err(|e| e.to_string())?;
-    let status = resp.status();
-    let content_type = resp
-        .headers()
-        .get(reqwest::header::CONTENT_TYPE)
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("")
-        .to_string();
-    let redirect_location = header_value(resp.headers(), reqwest::header::LOCATION);
-    let redirect_url = redirect_target(&request_url, redirect_location.as_deref());
-    let mut hmap = HashMap::new();
-    for (k, v) in resp.headers().iter() {
-        if let Ok(s) = v.to_str() {
-            hmap.insert(k.as_str().to_string(), s.to_string());
-        }
-    }
-
-    let mut buf: Vec<u8> = Vec::new();
-    let mut truncated = false;
-    let mut stream = resp.bytes_stream();
-    while let Some(chunk) = stream.next().await {
-        let chunk = chunk.map_err(|e| e.to_string())?;
-        if buf.len() + chunk.len() > MAX_BODY {
-            let take = MAX_BODY.saturating_sub(buf.len());
-            buf.extend_from_slice(&chunk[..take]);
-            truncated = true;
-            break;
-        }
-        buf.extend_from_slice(&chunk);
-    }
-    let (body_text, body_encoding) = decode_body_text(buf, &content_type);
-
-    Ok(HttpResponse {
-        status: status.as_u16(),
-        ok: status.is_success(),
-        status_text: status.canonical_reason().unwrap_or("").to_string(),
-        headers: hmap,
-        redirect_location,
-        redirect_url,
-        body: body_text,
-        truncated,
-        content_type,
-        body_encoding,
-    })
+    let dispatch_window = if samples.is_empty() { 0 } else { max_sent - min_sent };
+    let soft_deny = http2xx.saturating_sub(business_success);
+    Ok(json!({
+        "ok": true,
+        "count": samples.len(),
+        "syncMode": if last_byte_sync.unwrap_or(true) { "tokio_barrier_concurrent" } else { "tokio_barrier_dispatch" },
+        "dispatchWindowUs": dispatch_window,
+        "statusCounts": status_counts,
+        "http2xxCount": http2xx,
+        "businessSuccessCount": business_success,
+        "softDenyCount": soft_deny,
+        "distinctBodyCount": distinct_bodies.len(),
+        "samples": samples,
+    }))
 }
 
 /// 下载不覆盖已有文件。
@@ -1813,5 +2123,167 @@ mod image_billing_tests {
         assert!(super::addr_blocked(mapped_unspec));
         let mapped_public: std::net::IpAddr = "::ffff:93.184.216.34".parse().unwrap();
         assert!(!super::addr_blocked(mapped_public));
+    }
+}
+
+#[cfg(test)]
+mod http_extension_tests {
+    use super::*;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    fn hex_encode(bytes: &[u8]) -> String {
+        bytes.iter().map(|b| format!("{b:02x}")).collect()
+    }
+
+    fn header_from_head(head: &str, name: &str) -> Option<String> {
+        head.lines().find_map(|line| {
+            let (k, v) = line.split_once(':')?;
+            k.trim().eq_ignore_ascii_case(name).then(|| v.trim().to_string())
+        })
+    }
+
+    /// 最小本地回环 HTTP 服务：按路径回固定响应，足够验证重定向、二进制请求体和并发统计。
+    async fn spawn_loopback_server(expected: usize) -> (String, tokio::task::JoinHandle<()>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let handle = tokio::spawn(async move {
+            for _ in 0..expected {
+                let Ok((mut socket, _)) = listener.accept().await else { break };
+                let mut data = Vec::new();
+                let mut buf = [0u8; 8192];
+                let mut body_len = 0usize;
+                let mut header_end = None;
+                loop {
+                    let n = socket.read(&mut buf).await.unwrap_or(0);
+                    if n == 0 { break; }
+                    data.extend_from_slice(&buf[..n]);
+                    if header_end.is_none() {
+                        if let Some(pos) = data.windows(4).position(|w| w == b"\r\n\r\n") {
+                            let head = String::from_utf8_lossy(&data[..pos]);
+                            body_len = header_from_head(&head, "content-length")
+                                .and_then(|v| v.parse().ok()).unwrap_or(0);
+                            header_end = Some(pos + 4);
+                        }
+                    }
+                    if let Some(start) = header_end {
+                        if data.len() >= start + body_len { break; }
+                    }
+                }
+                let Some(start) = header_end else { continue };
+                let head = String::from_utf8_lossy(&data[..start]);
+                let path = head.lines().next().unwrap_or("").split_whitespace().nth(1).unwrap_or("/");
+                let request_body = &data[start..data.len().min(start + body_len)];
+                let response = match path {
+                    "/echo" => {
+                        let ua = header_from_head(&head, "user-agent").unwrap_or_default();
+                        let payload = json!({"bodyHex": hex_encode(request_body), "userAgent": ua}).to_string();
+                        format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nSet-Cookie: a=1; Path=/\r\nSet-Cookie: b=2; Path=/\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", payload.len(), payload)
+                    }
+                    "/redirect" => "HTTP/1.1 302 Found\r\nLocation: /final\r\nSet-Cookie: hop=1; Path=/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_string(),
+                    "/final" => {
+                        let body = "final";
+                        format!("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nSet-Cookie: end=1; Path=/\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body)
+                    }
+                    "/deny" => {
+                        let body = "{\"ok\":false}";
+                        format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body)
+                    }
+                    _ => {
+                        let body = "{\"ok\":true}";
+                        format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body)
+                    }
+                };
+                let _ = socket.write_all(response.as_bytes()).await;
+                let _ = socket.shutdown().await;
+            }
+        });
+        (format!("http://{addr}"), handle)
+    }
+
+    #[test]
+    fn decode_hex_body_parses_bytes_and_rejects_bad_input() {
+        assert_eq!(decode_hex_body("00 01 ff", 3).unwrap(), vec![0u8, 1u8, 255u8]);
+        assert!(decode_hex_body("abc", 10).is_err());
+        assert!(decode_hex_body("zz", 10).is_err());
+        assert!(decode_hex_body("0001", 1).is_err());
+    }
+
+    #[tokio::test]
+    async fn http_request_sends_hex_body_and_returns_session_cookie_metadata() {
+        let (base, server) = spawn_loopback_server(1).await;
+        let mut headers = HashMap::new();
+        headers.insert("X-Trace".into(), "t1".into());
+        let options = HttpRequestOptions {
+            body_hex: Some("0001ff".into()),
+            impersonate: Some("chrome".into()),
+            ..Default::default()
+        };
+        let resp = http_request(
+            "POST".into(), format!("{base}/echo"), Some(headers), Some("ignored".into()),
+            Some(5), None, None, None, Some("slot:user_a".into()), Some(options),
+        ).await.unwrap();
+        server.await.unwrap();
+        assert_eq!(resp.status, 200);
+        assert_eq!(resp.final_url, format!("{base}/echo"));
+        assert_eq!(resp.set_cookies.len(), 2);
+        assert!(resp.set_cookies.iter().any(|c| c.starts_with("a=1")));
+        let parsed: Value = serde_json::from_str(&resp.body).unwrap();
+        assert_eq!(parsed["bodyHex"], "0001ff");
+        assert!(parsed["userAgent"].as_str().unwrap().contains("Chrome/"));
+    }
+
+    #[tokio::test]
+    async fn http_request_follows_redirects_with_revalidation_and_collects_cookies() {
+        let (base, server) = spawn_loopback_server(2).await;
+        let options = HttpRequestOptions { follow_redirects: Some(true), ..Default::default() };
+        let resp = http_request(
+            "GET".into(), format!("{base}/redirect"), None, None,
+            Some(5), None, None, None, None, Some(options),
+        ).await.unwrap();
+        server.await.unwrap();
+        assert_eq!(resp.status, 200);
+        assert_eq!(resp.body, "final");
+        assert_eq!(resp.final_url, format!("{base}/final"));
+        assert!(resp.set_cookies.iter().any(|c| c.starts_with("hop=1")));
+        assert!(resp.set_cookies.iter().any(|c| c.starts_with("end=1")));
+    }
+
+    #[tokio::test]
+    async fn http_request_without_follow_returns_redirect_location() {
+        let (base, server) = spawn_loopback_server(1).await;
+        let resp = http_request(
+            "GET".into(), format!("{base}/redirect"), None, None,
+            Some(5), None, None, None, None, None,
+        ).await.unwrap();
+        server.await.unwrap();
+        assert_eq!(resp.status, 302);
+        assert_eq!(resp.redirect_location.as_deref(), Some("/final"));
+        assert_eq!(resp.redirect_url, Some(format!("{base}/final")));
+    }
+
+    #[tokio::test]
+    async fn local_concurrency_qa_counts_business_success_and_rejects_remote_hosts() {
+        assert!(local_concurrency_qa(
+            "GET".into(), "http://example.com/".into(), None, None, Some(2), Some(1), None,
+        ).await.is_err());
+        let (base, server) = spawn_loopback_server(4).await;
+        let result = local_concurrency_qa(
+            "GET".into(), format!("{base}/ok"), None, None, Some(4), Some(5), Some(true),
+        ).await.unwrap();
+        server.await.unwrap();
+        assert_eq!(result["count"], 4);
+        assert_eq!(result["http2xxCount"], 4);
+        assert_eq!(result["businessSuccessCount"], 4);
+        assert_eq!(result["softDenyCount"], 0);
+        assert_eq!(result["samples"].as_array().unwrap().len(), 4);
+
+        let (base, server) = spawn_loopback_server(2).await;
+        let denied = local_concurrency_qa(
+            "POST".into(), format!("{base}/deny"), None, Some("x".into()), Some(2), Some(5), None,
+        ).await.unwrap();
+        server.await.unwrap();
+        assert_eq!(denied["http2xxCount"], 2);
+        assert_eq!(denied["businessSuccessCount"], 0);
+        assert_eq!(denied["softDenyCount"], 2);
     }
 }

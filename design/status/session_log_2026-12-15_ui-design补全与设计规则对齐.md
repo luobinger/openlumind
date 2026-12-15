@@ -39,3 +39,15 @@
 - 新增守卫 `product/recon/skills2/test_bundled_skills.py::test_builtin_delivery_skills_match_ol_runtime`（变异验证：把 `find-bugs` 的 `.openlumind/verify.md` 改回 `.mrdayone/verify.md` 时测试转红，恢复后通过）。
 
 验证：`test_bundled_skills.py` 7/7 passed；`run_offline.sh` 123 files / 964/964 Python + 19 Node = 983/983 ALL GREEN。另记录只读能力差集表 `design/status/evidence/mdo_capability_gap_2026-12-15.md`（工具动作/参数差距、技能差距、待补实现优先级）。
+
+## 同日 · P1 第一批：HTTP 并发/身份槽、auth_matrix 入口、脚手架参数与 Flet/PySide 基座（代码）
+
+依据能力差集表，先补“正式 dist 前端已支持或成本可控”的 P1 项：
+
+- **Rust `net.rs`**：`http_request` 接收前端 HTTP 执行器已传的 `options`（`bodyHex`/`bodyB64`/`followRedirects`/`impersonate`/`dissectBinary`）、`proxy` 与 `session_id`；二进制 body 解码复用 `b64_decode_limited` 新增 `decode_hex_body`；重定向手动跟随最多 5 跳，每跳重新走 `net_guard::resolve_and_validate`（防 302 SSRF），301/302/303 按语义改 GET 并丢 body，收集各跳 `Set-Cookie`；响应新增 `final_url` 与 `set_cookies` 数组供前端身份会话槽同步。`impersonate` 只补 UA/Accept/语言等默认头（不做 TLS 指纹，显式头优先）。
+- **新增 `net::local_concurrency_qa`**：仅允许 127.0.0.1/localhost/::1，2–32 并发（`tokio::sync::Barrier` 同步发车），统计 `statusCounts`、`http2xxCount`、`businessSuccessCount`、`softDenyCount`、`distinctBodyCount` 与样本预览；前端 `http_request(concurrency_check=…)` 会直接调用它。
+- **工具 schema `tools_01431.json`**：`http_request` 补 `body_hex`/`body_b64`/`proxy`/`impersonate`/`follow_redirects`/`concurrency_check`，`session` 去掉三枚举改为允许 `slot:<name>`；`capture` 增加 `auth_matrix` 与 `slots`/`role_headers`/`clear`（正式 dist 的 `auth_matrix` 逻辑由前端用不同身份槽调用 `http_request` 完成）；`scaffold` 补 `engine`/`framework`/`style`/`tokens_css` 与 `create`。
+- **Rust `web_scaffold.rs`**：新增 `framework=flet` / `pyside`（PySide6）桌面脚手架，生成可运行的 `main.py` + `requirements.txt`（material/apple/fluent 预设改主色），兑现 native-ui-design 已写的入口。
+- **守卫**：`test_cross_layer_contracts.py` 新增 `test_http_capture_scaffold_schema_matches_rust_executors`，并做变异验证（改掉 schema 键后测试转红，恢复通过）。
+
+验证：`cargo test --locked --lib net::` 35/35、`web_scaffold::` 4/4；完整 `cargo test --locked --lib` 913 passed / 2 failed（失败项 `machine::tests::read_actions_return_ok_and_text` 与 `shell_env::wave2_shell_tests::zshrc_timeout_reaps_its_background_process_group`，均为当前沙箱 `Operation not permitted` 无法 spawn `ps`/进程组，与本次改动无关）；`test_cross_layer_contracts.py` 6/6；`run_offline.sh` 123 files / 965/965 Python + 19 Node = 984/984 ALL GREEN；`prepare_dist.sh --check` 3/3 OK。未重装、未触碰 `dev`/`main`。
