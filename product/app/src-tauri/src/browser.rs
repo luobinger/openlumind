@@ -3591,8 +3591,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let dir_str = dir.to_string_lossy().to_string();
 
-        let prev_env = std::env::var_os("MICHAEL_BROWSER_EXTENSIONS");
-        std::env::set_var("MICHAEL_BROWSER_EXTENSIONS", &dir_str);
+        let _env = crate::test_env::EnvGuard::set(&[("MICHAEL_BROWSER_EXTENSIONS", Some(&dir_str))]);
         if let Ok(mut slot) = EXTENSION_DIRS.lock() {
             *slot = None;
         }
@@ -3615,10 +3614,6 @@ mod tests {
         let _ = scope::release(s2.handle);
         if let Ok(mut slot) = EXTENSION_DIRS.lock() {
             *slot = None;
-        }
-        match prev_env {
-            Some(v) => std::env::set_var("MICHAEL_BROWSER_EXTENSIONS", v),
-            None => std::env::remove_var("MICHAEL_BROWSER_EXTENSIONS"),
         }
         let _ = std::fs::remove_dir_all(&dir);
     }
