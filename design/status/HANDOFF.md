@@ -118,3 +118,8 @@
 - mobile.rs：`preferred_xcode_developer_dir()` 优先识别 `/Applications/Xcode.app/Contents/Developer`（本机 xcode-select 指向 CLT 时 simctl 以前全找不到）；xcrun 调用统一注入 `DEVELOPER_DIR`，`mobile_xcode` 在装完整 Xcode 的机器上返回 `coresim:true`；新增真实 Xcode 检测测试。
 - browser_probe 新增 `browser_resolve_ref`：把 `[data-mnode]`/`[data-mref]` 解析到当前元素，元素消失/不可见/选择器非法时返回 `refused` + `stale_ref`；lib.rs 注册、跨层守卫、真实 Chrome 端到端覆盖。
 - 验证：mobile 4/4、真实 Chrome e2e 通过、契约 + resolve_ref 变异验证通过、`run_offline.sh` 984/984 ALL GREEN；未重装、未推送。
+
+## 2026-12-15 第六批（mobile pull/forward 声明补齐）
+
+- tools_01431.json 的 mobile 动作补上前端已支持的 `pull` / `forward`，并声明 remote_path/dest_name/port/remote_port/reverse/clear/reset；跨层守卫覆盖并做变异验证。
+- 验证：契约测试通过、`run_offline.sh` 984/984 ALL GREEN；未重装、未推送。

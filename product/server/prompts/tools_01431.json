@@ -2876,7 +2876,9 @@
               "open_url",
               "shutdown",
               "batch",
-              "album"
+              "album",
+              "pull",
+              "forward"
             ]
           },
           "source": {
@@ -3170,6 +3172,34 @@
                 "action"
               ]
             }
+          },
+          "remote_path": {
+            "type": "string",
+            "description": "For pull: remote path or package name to copy from the Android device."
+          },
+          "dest_name": {
+            "type": "string",
+            "description": "For pull: optional filename in the workspace mobile dump directory."
+          },
+          "port": {
+            "type": "integer",
+            "description": "For forward: local TCP port (1024-65535)."
+          },
+          "remote_port": {
+            "type": "integer",
+            "description": "For forward: remote TCP port (defaults to local port)."
+          },
+          "reverse": {
+            "type": "boolean",
+            "description": "For forward: use adb reverse instead of forward."
+          },
+          "clear": {
+            "type": "boolean",
+            "description": "For forward: remove all mappings (alias reset)."
+          },
+          "reset": {
+            "type": "boolean",
+            "description": "For forward: remove all mappings (alias clear)."
           }
         },
         "required": [

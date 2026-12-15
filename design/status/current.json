@@ -776,5 +776,14 @@
     "browser_command": "browser_resolve_ref",
     "verification": "mobile 4/4, real Chrome e2e passed, cross-layer + mutation passed, run_offline 984/984 ALL GREEN",
     "not_installed": true
+  },
+  "mdo_parity_batch6_2026_12_15": {
+    "branch": "feat/skills-delivery-bundle",
+    "mobile_actions_added": [
+      "pull",
+      "forward"
+    ],
+    "verification": "contract + mutation passed, run_offline 984/984 ALL GREEN",
+    "not_installed": true
   }
 }

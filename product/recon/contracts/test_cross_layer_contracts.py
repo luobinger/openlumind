@@ -558,8 +558,10 @@ class CrossLayerContractTests(unittest.TestCase):
             self.assertIn(f"pub async fn {command}(", mobile_src, f"mobile.rs 缺命令 {command}")
             self.assertIn(f"mobile::{command}", lib_src, f"lib.rs 未注册 {command}")
         catalog_mobile = catalog["mobile"]["parameters"]["properties"]
-        for action in ("devices", "boot", "install", "launch", "screenshot", "tap", "swipe", "type", "key", "logs", "open_url", "shutdown", "batch", "album"):
+        for action in ("devices", "boot", "install", "launch", "screenshot", "tap", "swipe", "type", "key", "logs", "open_url", "shutdown", "batch", "album", "pull", "forward"):
             self.assertIn(action, catalog_mobile["action"]["enum"], f"mobile schema 缺动作 {action}")
+        for key in ("remote_path", "dest_name", "port", "remote_port", "reverse", "clear", "reset"):
+            self.assertIn(key, catalog_mobile, f"mobile schema 缺参数 {key}")
 
 
 if __name__ == "__main__":
