@@ -1605,3 +1605,191 @@ test('工作区边界判定防字符串前缀绕过、相对路径逃逸与 ~ �
   assert.equal(await workspaceMutationFor({type:'write',path:'~/proj/a.js'},true,{roots}),true);
   assert.equal(await workspaceMutationFor({type:'write',path:'src/a.js'},false,{roots}),false);
 });
+
+test('a9ed46a3 复现：说明文、未完成状态、历史回顾与门槛引述不误提取必检项，正向请求保持准确', () => {
+  const root = '/work';
+  // 反向：说明文、未完成状态陈述、历史回顾、门槛/清单引述
+  const ignoredPrompts = [
+    '只解释 `npm test` 命令，请勿执行',
+    '`npm test` 是否通过？',
+    '建议门槛：Rust 单测（`cargo test --locked --lib`）、前端回归（`product/app` `npm test`）、完整 `run_offline.sh` 全绿',
+    '建议门槛：Rust 单测（`cargo test --locked --lib`）、前端回归（`product/app` `npm test`）、完整 `run_offline.sh` 全绿、还没在 `9dadbfa` 树上补全确认',
+    'Rust 单测（`cargo test --locked --lib`）、前端回归（`product/app` `npm test`）、完整 `run_offline.sh` 全绿、还没在 `9dadbfa` 树上补全确认',
+    '还没在 `9dadbfa` 树上补全确认',
+    '尚未运行 `npm test` 确认',
+    '之前在 `dd1aa66` 上跑通了 `cargo test --locked --lib`、`npm test` 和 `run_offline.sh`',
+    '用户消息里带了类似“建议门槛：Rust 单测（`cargo test --locked --lib`）、前端回归（`product/app` `npm test`）、完整 `run_offline.sh` 全绿”和“还没在 `9dadbfa` 树上补全确认”的说明文',
+  ];
+  for (const text of ignoredPrompts) {
+    assert.equal(requiredChecks(text, root).size, 0, `不应提取：${text}`);
+  }
+
+  // 正向：已有回归与真实请求保持准确
+  assert.equal(requiredChecks('能跑一下 `npm test` 吗？', root).size, 1);
+  assert.equal(requiredChecks('跑一下 `npm test` 并通过', root).size, 1);
+  assert.equal(requiredChecks('在 `cd product/app && npm test` 通过前不要停', root).size, 1);
+  assert.equal(requiredChecks('修改说明并运行 `npm test`', root).size, 1);
+  assert.equal(requiredChecks('请运行 `npm test`、`cargo test`', root).size, 2);
+  assert.equal(requiredChecks('在 `npm test`、`cargo test` 通过前不要停', root).size, 2);
+
+  // 混合文本：说明文与真实执行要求同在一段，只提取真实要求的命令
+  const mixed = requiredChecks(
+    '建议门槛：Rust 单测（`cargo test --locked --lib`）、前端回归（`product/app` `npm test`）、完整 `run_offline.sh` 全绿，还没在 `9dadbfa` 树上补全确认。请修复后运行 `npm test` 并通过。',
+    root
+  );
+  assert.deepEqual([...mixed], [JSON.stringify([root, 'npm test'])]);
+});
+
+test('隐式根目录与显式 cd 目录区分：子目录跑通可满足隐式要求，根外与异目录冒充仍被严拒', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'ol-dir-scope-'));
+  const ws = join(dir, 'ws');
+  const outside = join(dir, 'outside');
+  mkdirSync(join(ws, 'product/app'), { recursive: true });
+  mkdirSync(join(ws, 'product/app/src-tauri'), { recursive: true });
+  mkdirSync(join(ws, 'other'), { recursive: true });
+  mkdirSync(outside, { recursive: true });
+  symlinkSync(outside, join(ws, 'escape-link'), 'dir');
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+
+  const cargoPass = { ok: true, exitCode: 0, content: 'test result: ok. 12 passed; 0 failed;' };
+
+  // 1) 隐式根目录要求 npm test 与 cargo test --locked --lib，分别在子目录跑通即满足
+  {
+    const session = { id: 'implicit-subdir', project: ws, memory: [] };
+    const run = { session, mode: 'agent' };
+    const host = createContextHost({
+      request: async () => ({ ok: true }),
+      setting: () => undefined, memoryEnabled: () => false, refreshSettings: async () => {},
+      invoke: async () => ({}), toolName: c => c.type, succeeded: (_, r) => r.ok === true, notify: () => {}
+    });
+    await host.run({ session, root: ws, config: {}, typed: '请修复并运行 `npm test`、`cargo test --locked --lib`' }, async () => {
+      host.bind(run);
+      // 根外目录 /tmp/fake 绝对不能冒充
+      await host.tool({}, { type: 'bash', command: 'cd /tmp/fake && npm test' }, ws, run, async () => pass);
+      assert.equal((await host.beforeStop(run)).reason, 'CHECK_MISSING', '根外目录不得满足隐式根目录检查');
+      // 工作区内符号链接逃逸到外部目录同样不能冒充
+      await host.tool({}, { type: 'bash', command: 'npm test', cwd: 'escape-link' }, ws, run, async () => pass);
+      assert.equal((await host.beforeStop(run)).reason, 'CHECK_MISSING', '符号链接逃逸到工作区外不得满足');
+      // 真实子目录 product/app 与 product/app/src-tauri 跑通满足
+      await host.tool({}, { type: 'bash', command: 'npm test', cwd: 'product/app' }, ws, run, async () => pass);
+      assert.equal((await host.beforeStop(run)).reason, 'CHECK_MISSING', '还缺 cargo test');
+      await host.tool({}, { type: 'bash', command: 'cargo test --locked --lib', cwd: 'product/app/src-tauri' }, ws, run, async () => cargoPass);
+      const decision = await host.beforeStop(run);
+      assert.equal(decision.outcome, 'success');
+      assert.equal(decision.reason, null);
+    });
+  }
+
+  // 2) 前缀相似的根外目录（/work-evil vs /work）不得满足隐式根目录检查
+  {
+    const ledger = createLedger('请运行 `npm test`', '/work');
+    const t1 = ledger.start();
+    ledger.record(t1, inspectReceipt({ type: 'bash', command: 'npm test', cwd: '/work-evil' }, pass, '/work'), false);
+    assert.equal(ledger.verdict().reason, 'CHECK_MISSING');
+  }
+
+  // 3) 显式 cd product/app && npm test 保持严格 [dir, command] 精确匹配，根目录和其他子目录均不能冒充
+  {
+    const ledger = createLedger('请运行 `cd product/app && npm test`', ws);
+    ledger.record(ledger.start(), inspectReceipt({ type: 'bash', command: 'npm test' }, pass, ws), false);
+    assert.equal(ledger.verdict().reason, 'CHECK_MISSING', '根目录不能冒充显式 product/app');
+    ledger.record(ledger.start(), inspectReceipt({ type: 'bash', command: 'npm test', cwd: 'other' }, pass, ws), false);
+    assert.equal(ledger.verdict().reason, 'CHECK_MISSING', '其他子目录不能冒充显式 product/app');
+    ledger.record(ledger.start(), inspectReceipt({ type: 'bash', command: 'cd /tmp/fake && npm test' }, pass, ws), false);
+    assert.equal(ledger.verdict().reason, 'CHECK_MISSING', '/tmp/fake 不能冒充显式 product/app');
+    ledger.record(ledger.start(), inspectReceipt({ type: 'bash', command: 'npm test', cwd: 'product/app' }, pass, ws), false);
+    assert.equal(ledger.verdict().verification, 'verified');
+  }
+
+  // 4) recheckRequired 锁定实际执行过的原目录，不能换目录冒充（即使原目录也是工作区根目录）
+  {
+    const ledger = createLedger('修正 sum.mjs 并运行 `npm test`', ws);
+    const failedInApp = inspectReceipt({ type: 'bash', command: 'npm test', cwd: 'product/app' }, {
+      ok: false, exitCode: 1, mutated: true, recheckRequired: true, content: 'ℹ fail 1'
+    }, ws);
+    ledger.record(ledger.start(), failedInApp, true, true);
+    ledger.record(ledger.start(), inspectReceipt({ type: 'bash', command: 'npm test', cwd: 'other' }, pass, ws), false);
+    assert.equal(ledger.verdict().reason, 'CHECK_STALE', 'recheckRequired 必须锁定原目录 product/app');
+    ledger.record(ledger.start(), inspectReceipt({ type: 'bash', command: 'npm test', cwd: 'product/app' }, pass, ws), false);
+    assert.equal(ledger.verdict().verification, 'verified');
+  }
+
+  // 5) snapshot -> hydrate 跨重启保持 explicitDir 语义
+  {
+    const ledger = createLedger('请运行 `npm test`', ws);
+    ledger.changed();
+    const restored = createLedger('继续', ws);
+    restored.hydrate(JSON.parse(JSON.stringify(ledger.snapshot())));
+    restored.record(restored.start(), inspectReceipt({ type: 'bash', command: 'npm test', cwd: 'product/app' }, pass, ws), false);
+    assert.equal(restored.verdict().verification, 'verified');
+  }
+});
+
+test('裸脚本名 run_offline.sh 与工作区内 bash/sh/zsh <相对路径>/run_offline.sh 匹配并拒绝越界冒充', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'ol-bare-script-'));
+  const ws = join(dir, 'ws');
+  const outside = join(dir, 'outside');
+  mkdirSync(join(ws, 'product/recon'), { recursive: true });
+  mkdirSync(join(ws, 'other'), { recursive: true });
+  mkdirSync(outside, { recursive: true });
+  writeFileSync(join(ws, 'product/recon/run_offline.sh'), '#!/bin/sh\n');
+  writeFileSync(join(ws, 'product/recon/other_script.sh'), '#!/bin/sh\n');
+  writeFileSync(join(outside, 'run_offline.sh'), '#!/bin/sh\n');
+  symlinkSync(join(outside, 'run_offline.sh'), join(ws, 'other/link_outside.sh'));
+  symlinkSync(join(ws, 'product/recon/other_script.sh'), join(ws, 'other/run_offline.sh'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+
+  const offlinePass = { ok: true, exitCode: 0, content: '980/980\nALL GREEN' };
+
+  for (const okCmd of [
+    'bash product/recon/run_offline.sh',
+    'sh ./product/recon/run_offline.sh',
+    'zsh product/recon/run_offline.sh',
+  ]) {
+    const ledger = createLedger('请运行 `run_offline.sh` 并通过', ws);
+    ledger.record(ledger.start(), inspectReceipt({ type: 'bash', command: okCmd }, offlinePass, ws), false);
+    assert.equal(ledger.verdict().verification, 'verified', okCmd);
+  }
+
+  for (const badCall of [
+    { type: 'bash', command: `bash ${join(outside, 'run_offline.sh')}` },
+    { type: 'bash', command: 'bash ../outside/run_offline.sh' },
+    { type: 'bash', command: 'bash product/recon/run_offline.sh --list' },
+    { type: 'bash', command: 'bash product/recon/other_script.sh' },
+    { type: 'bash', command: 'bash other/link_outside.sh' },
+    { type: 'bash', command: 'bash other/run_offline.sh' },
+    { type: 'bash', command: 'bash product/recon/run_offline.sh && echo ok' },
+  ]) {
+    const ledger = createLedger('请运行 `run_offline.sh` 并通过', ws);
+    ledger.record(ledger.start(), inspectReceipt(badCall, offlinePass, ws), false);
+    assert.notEqual(ledger.verdict().verification, 'verified', `不应放行：${badCall.command}`);
+  }
+
+  // 若用户明确要求完整路径脚本，工作区内同名不同脚本不得冒充
+  const explicitPathLedger = createLedger('请运行 `bash product/recon/run_offline.sh`', ws);
+  explicitPathLedger.record(explicitPathLedger.start(), inspectReceipt({ type: 'bash', command: 'bash product/other/run_offline.sh' }, offlinePass, ws), false);
+  assert.equal(explicitPathLedger.verdict().reason, 'CHECK_MISSING');
+
+  // 若用户显式指定外部目录运行裸脚本，工作区内脚本不得冒充
+  const externalDirLedger = createLedger(`请运行 \`cd ${outside} && run_offline.sh\``, ws);
+  externalDirLedger.record(externalDirLedger.start(), inspectReceipt({ type: 'bash', command: 'bash product/recon/run_offline.sh' }, offlinePass, ws), false);
+  assert.equal(externalDirLedger.verdict().reason, 'CHECK_MISSING');
+});
+
+test('runtime beforeStop 自动补救提示透出期望目录且不复报已通过的隐式子目录必检项', async () => {
+  await sessionCase(async ({ host, run }) => {
+    const decision = await host.beforeStop(run);
+    assert.equal(decision.action, 'continue');
+    assert.equal(decision.reason, 'CHECK_MISSING');
+    assert.match(decision.content, /待通过必检项：cd \/project\/product\/app && npm test。/);
+  }, undefined, '在 `cd product/app && npm test` 通过前不要停');
+
+  await sessionCase(async ({ host, run, step }) => {
+    await step({ type: 'bash', command: 'npm test', cwd: 'product/app' }, pass);
+    const decision = await host.beforeStop(run);
+    assert.equal(decision.action, 'continue');
+    assert.equal(decision.reason, 'CHECK_MISSING');
+    assert.match(decision.content, /待通过必检项：cargo test --locked --lib。/);
+    assert.doesNotMatch(decision.content, /待通过必检项：[^。]*npm test/);
+  }, undefined, '请运行 `npm test` 和 `cargo test --locked --lib`');
+});

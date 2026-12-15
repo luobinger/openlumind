@@ -1425,3 +1425,69 @@ test('冻结宿主 lnr/eM：外部 scratch 写入不触发 CHECK_MISSING，工�
   assert.deepEqual(summaries[0].files, [scratchFile]);
   assert.match(summaries[0].did.join('\n'), /write_file/);
 });
+
+test('冻结宿主 lnr/eM：复现 a9ed46a3 说明文不误提取，隐式子目录与裸脚本匹配，补救提示透出期望 dir', async () => {
+  const npmPass = { ok: true, exitCode: 0, content: 'ℹ tests 1\nℹ pass 1\nℹ fail 0' };
+  const cargoPass = { ok: true, exitCode: 0, content: 'test result: ok. 907 passed; 0 failed;' };
+  const offlinePass = { ok: true, exitCode: 0, content: '980/980\nALL GREEN' };
+  const toolCall = (id, name, args) => ({ kind: 'toolCall', index: 0, id, name, arguments: JSON.stringify(args) });
+  const doneCalls = [{ kind: 'finishReason', reason: 'tool_calls' }, { kind: 'done' }];
+
+  // 1) 复现 a9ed46a3：含“建议门槛：...”“还没在 `9dadbfa` 树上补全确认”说明文，另要求跑通三项；
+  //    分别在 product/app、product/app/src-tauri 与根目录执行 bash product/recon/run_offline.sh 后一次收口成功。
+  {
+    let round = 0;
+    const unit = fixture({
+      roundDriver: () => ({
+        maxRounds: 6,
+        authorize: () => true,
+        perform: async call => {
+          if (call.command.includes('cargo')) return cargoPass;
+          if (call.command.includes('run_offline.sh')) return offlinePass;
+          return npmPass;
+        },
+        model: async () => {
+          round += 1;
+          if (round === 1) return [toolCall('c1', 'bash', { command: 'cargo test --locked --lib', cwd: 'product/app/src-tauri' }), ...doneCalls];
+          if (round === 2) return [toolCall('c2', 'bash', { command: 'npm test', cwd: 'product/app' }), ...doneCalls];
+          if (round === 3) return [toolCall('c3', 'bash', { command: 'bash product/recon/run_offline.sh' }), ...doneCalls];
+          return [{ kind: 'token', delta: '全绿' }, { kind: 'finishReason', reason: 'stop' }, { kind: 'done' }];
+        }
+      })
+    });
+    const ctx = frozenFunctions(unit, { __olWave3LegacyRun: () => assert.fail('legacy selected') });
+    const prompt = '背景说明：建议门槛：Rust 单测（`cargo test --locked --lib`）、前端回归（`product/app` `npm test`）、完整 `run_offline.sh` 全绿，还没在 `9dadbfa` 树上补全确认。请跑通 `cargo test --locked --lib`、`npm test`、`run_offline.sh`。';
+    await unit.host.prepare(unit.session, prompt, {}, unit.config);
+    const decision = await ctx.lnr({ session: unit.session, root: unit.session.project, config: unit.config, mode: 'agent', messages: [] });
+    assert.equal(decision.outcome, 'success');
+    assert.equal(decision.reason, null);
+    assert.equal(round, 4);
+  }
+
+  // 2) 显式 cd product/app && npm test：先在 /tmp/fake 跑失败并被拒，补救提示必须明确带出期望目录，按提示补跑后成功
+  {
+    const prompts = [];
+    let round = 0;
+    const unit = fixture({
+      roundDriver: () => ({
+        maxRounds: 6,
+        authorize: () => true,
+        perform: async () => npmPass,
+        model: async messages => {
+          round += 1;
+          prompts.push(messages.at(-1)?.content || '');
+          if (round === 1) return [toolCall('f1', 'bash', { command: 'cd /tmp/fake && npm test' }), ...doneCalls];
+          if (round === 2) return [{ kind: 'token', delta: '已完成' }, { kind: 'finishReason', reason: 'stop' }, { kind: 'done' }];
+          if (round === 3) return [toolCall('p1', 'bash', { command: 'npm test', cwd: 'product/app' }), ...doneCalls];
+          return [{ kind: 'token', delta: '已在正确目录通过' }, { kind: 'finishReason', reason: 'stop' }, { kind: 'done' }];
+        }
+      })
+    });
+    const ctx = frozenFunctions(unit, { __olWave3LegacyRun: () => assert.fail('legacy selected') });
+    await unit.host.prepare(unit.session, '在 `cd product/app && npm test` 通过前不要停', {}, unit.config);
+    const decision = await ctx.lnr({ session: unit.session, root: unit.session.project, config: unit.config, mode: 'agent', messages: [] });
+    assert.equal(decision.outcome, 'success');
+    assert.equal(round, 4);
+    assert.match(prompts[2], /待通过必检项：cd "\/临时 项目\/root\/product\/app" && npm test。/);
+  }
+});

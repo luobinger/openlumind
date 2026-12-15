@@ -282,6 +282,156 @@ function normalizeDir(path, win = /^[A-Za-z]:[\\/]/.test(String(path || ''))) {
   return drive + sep + parts.join(sep);
 }
 
+const isWinDir = path => /^[A-Za-z]:[\\/]/.test(String(path || '')) || String(path || '').startsWith('\\\\');
+
+function dirIdentity(path) {
+  const win = isWinDir(path);
+  const normalized = normalizeDir(String(path || ''), win);
+  const caseInsensitive = win ||
+    (typeof navigator !== 'undefined' && /Mac|Win/i.test(`${navigator.platform || ''} ${navigator.userAgent || ''}`));
+  return caseInsensitive ? normalized.toLowerCase() : normalized;
+}
+
+function isUnexpandedHome(path) {
+  const text = String(path || '').trim();
+  return /^~(?:[\\/]|$)/.test(text) || /^\/~(?:\/|$)/.test(text);
+}
+
+/** 解析命令/脚本真实路径（保留 POSIX 反斜杠文件名语义，防符号链接逃逸与 macOS /tmp 别名偏差）。 */
+function resolveRealCommandPath(target) {
+  const win = isWinDir(target);
+  const normalized = normalizeDir(String(target || ''), win);
+  if (win || !normalized || isUnexpandedHome(normalized)) return normalized;
+  const fs = nodeFsModule();
+  if (!fs) return normalized;
+  const resolvePosix = (p, depth = 0) => {
+    if (depth > 16) throw new Error('ELOOP');
+    let meta = null;
+    try { meta = fs.lstatSync(p); } catch { meta = null; }
+    if (meta) {
+      try { return normalizeDir(fs.realpathSync(p), false); } catch { /* dangling symlink */ }
+      if (meta.isSymbolicLink()) {
+        const link = String(fs.readlinkSync(p));
+        const parent = p.includes('/') ? p.slice(0, p.lastIndexOf('/')) || '/' : '.';
+        const next = link.startsWith('/') ? normalizeDir(link, false) : normalizeDir(`${parent}/${link}`, false);
+        return resolvePosix(next, depth + 1);
+      }
+      return normalizeDir(fs.realpathSync(p), false);
+    }
+    let base = p;
+    const pending = [];
+    for (;;) {
+      let exists = false;
+      try { fs.lstatSync(base); exists = true; } catch { exists = false; }
+      if (exists) break;
+      const name = base.slice(base.lastIndexOf('/') + 1);
+      if (name) pending.push(name);
+      const cut = base.lastIndexOf('/');
+      if (cut <= 0) { base = '/'; break; }
+      base = base.slice(0, cut);
+    }
+    let resolved;
+    try {
+      const baseMeta = fs.lstatSync(base);
+      resolved = baseMeta.isSymbolicLink() ? resolvePosix(base, depth + 1) : normalizeDir(fs.realpathSync(base), false);
+    } catch { resolved = normalizeDir(base, false); }
+    for (const seg of pending.reverse()) {
+      if (!seg || seg === '.') continue;
+      if (seg === '..') { resolved = resolved.replace(/\/[^/]*$/, '') || '/'; continue; }
+      resolved = resolved.endsWith('/') ? resolved + seg : `${resolved}/${seg}`;
+    }
+    return normalizeDir(resolved, false);
+  };
+  try { return resolvePosix(normalized); } catch { return normalized; }
+}
+
+function dirIsAtOrUnder(candidate, parent) {
+  if (!candidate || !parent || isUnexpandedHome(candidate) || isUnexpandedHome(parent)) return false;
+  const realChild = resolveRealCommandPath(candidate);
+  const realBase = resolveRealCommandPath(parent);
+  const child = dirIdentity(realChild);
+  const base = dirIdentity(realBase);
+  if (!child || !base) return false;
+  const sep = isWinDir(realBase) ? '\\' : '/';
+  return child === base || child.startsWith(base.endsWith(sep) ? base : `${base}${sep}`);
+}
+
+export function parseSubjectKey(key, fallbackDir = '') {
+  try {
+    const parsed = JSON.parse(key);
+    if (Array.isArray(parsed) && parsed.length >= 2) {
+      return { dir: String(parsed[0] || ''), command: String(parsed[1] || '') };
+    }
+  } catch { /* 兼容非 JSON 键 */ }
+  return { dir: String(fallbackDir || ''), command: String(key || '') };
+}
+
+function isBareShellVerifyScript(command) {
+  const text = String(command || '').trim();
+  if (!text || /[\s/\\]/.test(text)) return false;
+  return SHELL_VERIFY_SCRIPT.test(text);
+}
+
+function shellScriptMatchesBareCheck(actualCommand, actualDir, bareScript, root) {
+  const cmd = String(actualCommand || '').trim();
+  if (!cmd || /[;&|<>`$\n]/.test(cmd)) return false;
+  const tokens = tokenizeHead(stripEnvPrefix(cmd), 12);
+  if (tokens.length < 2) return false;
+  const bin = baseBin(tokens[0]);
+  if (bin !== 'bash' && bin !== 'sh' && bin !== 'zsh') return false;
+  let scriptIdx = -1;
+  for (let i = 1; i < tokens.length; i++) {
+    const tok = tokens[i];
+    if (tok === '-c' || tok.startsWith('-c')) return false;
+    if (tok.startsWith('-')) continue;
+    scriptIdx = i;
+    break;
+  }
+  if (scriptIdx === -1 || scriptIdx !== tokens.length - 1) return false;
+  const scriptArg = tokens[scriptIdx];
+  if (!scriptArg || isUnexpandedHome(scriptArg)) return false;
+  const scriptBase = scriptArg.replace(/^.*[/\\]/, '');
+  if (scriptBase !== bareScript) return false;
+  const resolved = resolveDir(actualDir, scriptArg);
+  if (!dirIsAtOrUnder(resolved, root)) return false;
+  const realResolved = resolveRealCommandPath(resolved);
+  const realBase = realResolved.replace(/^.*[/\\]/, '');
+  return realBase === bareScript;
+}
+
+/** 判断实际执行的检查回执是否满足期望必检项；显式目录与回退重验保持严格精确匹配。 */
+export function checkMatchesEvidence(expected, evidenceKey, root) {
+  if (!expected || !evidenceKey) return false;
+  const expectedDir = String(expected.dir || '');
+  const expectedCmd = String(expected.command || '');
+  if (!expectedCmd) return false;
+  const actual = parseSubjectKey(evidenceKey, root);
+  if (dirIdentity(actual.dir) === dirIdentity(expectedDir) && actual.command === expectedCmd) {
+    return true;
+  }
+  if (expected.explicitDir !== false) return false;
+  if (!dirIsAtOrUnder(actual.dir, root)) return false;
+  if (actual.command === expectedCmd) return true;
+  if (isBareShellVerifyScript(expectedCmd) && dirIsAtOrUnder(expectedDir, root)) {
+    return shellScriptMatchesBareCheck(actual.command, actual.dir, expectedCmd, root);
+  }
+  return false;
+}
+
+/** 格式化待通过必检项提示：若期望目录与工作区根不同，明确带出 `cd <dir> && <command>`。 */
+export function formatExpectedCommand(expected, root, kind) {
+  const command = String(expected?.command || '').trim();
+  if (!command) return '';
+  if (kind === 'preview' || /^(?:devpreview|browser):/.test(command)) return command;
+  const dir = expected?.dir ? normalizeDir(expected.dir) : '';
+  const baseRoot = normalizeDir(root);
+  if (dir && baseRoot && dirIdentity(dir) !== dirIdentity(baseRoot)) {
+    const quoted = /[\s"'\\]/.test(dir) ? `"${dir.replace(/["\\]/g, '\\$&')}"` : dir;
+    return `cd ${quoted} && ${command}`;
+  }
+  return command;
+}
+
 /**
  * 把 `cd` 的目标解析成绝对路径。**不能只剥掉前缀**：那会让 `cd /tmp/fake && npm test`
  * 与用户要求的 `cd product/app && npm test` 产生同一个键，换目录跑同名命令就冒充了原检查；
@@ -515,64 +665,161 @@ export function extractSteerText(item) {
   return text;
 }
 
-/** 只采集用户在本轮明确给出的命令，模型补充的成功记录不能替换它们。 */
-export function requiredChecks(prompt, root) {
-  const items = new Set();
+const PROHIBITED_RUN = /(?:不要|不用|不需要|无需|别|请勿|禁止)\s*(?:执行|运行|跑)|\b(?:do not|don't)\s+(?:run|execute)\b/i;
+const THRESHOLD_OR_STATUS_LABEL = /(?:门槛|标准|清单|基线|规范|红线|检查项|(?:参考|标准回归|常用|示例)命令)\s*[：:]|(?:^|[\s(（【\[“"「])(?:背景|现状|当前状态|当前进展|状态|进展|历史|历史记录|回顾|复盘|复现|复现场景|实测|实测结果|验证记录|检查记录|日志|报错|补充说明|说明文|注释|示例|举例|例如|比如|suggested\s+gate|gate|checklist|criteria|standard|baseline|status|history|note|example|background)\s*[：:]/i;
+const UNFINISHED_STATUS = /(?:还没|尚未|还未|暂未|未曾|仍未|没能|未能|来不及|还缺)(?:来得及|在[^，。；\n]{0,36})?(?:执行|运行|跑|验收|验证|测试|补全|确认|通过)|(?:^|[\s(（【\[“"「，,])(?:未|没)(?:能|曾)?(?:在[^，。；\n]{0,36})?(?:执行|运行|跑过?|验收|验证|测试|补全|确认|通过)|待(?:补全|确认|验证)|\b(?:not\s+yet|haven't|hasn't|didn't|did\s+not|have\s+not|has\s+not|never|unverified|unconfirmed)\b/i;
+const HISTORICAL_REPORT = /(?:之前|刚才|刚刚|上次|昨天|历史|原本|本来|实测|上轮|上一轮|上一次|已经?|曾|曾经)\s*(?:在[^\s，。；\n]{1,36}\s*)?(?:已)?(?:执行|运行|跑|验收|验证|测试|通过)|(?:跑过|跑了|跑通了|运行过|运行了|执行过|执行了|验证过|验证了|测试过|测试了|通过了|全绿了|失败了|挂了)|\b(?:previously|earlier|already|just)\s+(?:ran|executed|verified|tested|passed)\b/i;
+const EXPLANATORY_CONTEXT = /(?:只|仅|先)?(?:解释|介绍|阐述|梳理|总结|描述)(?:一下)?|(?:^|[\s，,；;：:、])(?:说明文|说明一下|解释说明|补充说明)|(?:类似|例如|比如|譬如|诸如|仿照|举例|示例|例子)\s*[“"「`]?|命令的(?:作用|含义|用法|区别|参数|意思)|(?:日志|输出|报错|文档|消息)(?:里|中)?(?:带了|写了|写着|提到|显示|包含)|\b(?:explain|describe|meaning|for\s+example|such\s+as)\b/i;
+const LEADING_ACTION = /(?:执行|运行|验收|验证|测试|跑|\b(?:run|execute|verify|test)\b)/i;
+const TRAILING_ACTION = /(?:跑一下|跑一遍|运行一下|执行一下)/;
+const TRAILING_PASS = /(?:通过|确认|确保|直到|\b(?:pass|until)\b)/i;
+const QUESTIONING_END = /(?:吗|呢|多少|如何|怎么)\s*$/;
+const QUESTIONING_BODY = /(?:是否|有没有|为什么|为何|通不通过|行不行)/;
+
+function segmentIsRejected(seg) {
+  return PROHIBITED_RUN.test(seg)
+    || THRESHOLD_OR_STATUS_LABEL.test(seg)
+    || UNFINISHED_STATUS.test(seg)
+    || HISTORICAL_REPORT.test(seg)
+    || EXPLANATORY_CONTEXT.test(seg);
+}
+
+/** 解析必检项及其目录是否显式指定（`cd <dir> && ...` 严格锁目录，未写 `cd` 允许工作区根或子目录）。 */
+export function parseRequiredChecks(prompt, root) {
+  const byKey = new Map();
   const request = String(prompt);
   // 否定只作用于它所在的分句：整段出现“不要运行 X”不应连带清空同一句里
-  // “只要跑 `npm test`”这条必检项。旧实现一票否决，验收会比用户要求松。
+  // “只要跑 `npm test`”这条必检项；同时顿号分片避免未完成状态/说明语境向相邻反引号传染。
   for (const clause of request.split(/[。！？\n;；,，]/)) {
     const text = clause.trim();
-    if (!text) continue;
-    if (/(?:不要|不用|不需要|无需|别|请勿|禁止)\s*(?:执行|运行|跑)|\b(?:do not|don't)\s+(?:run|execute)\b/i.test(text)) continue;
+    if (!text || segmentIsRejected(text)) continue;
+
+    const segments = text.split('、');
     let hadBacktick = false;
-    for (const match of text.matchAll(/`([^`\n]{1,1024})`/g)) {
+    let inheritedAction = false;
+
+    for (let segIdx = 0; segIdx < segments.length; segIdx++) {
+      const seg = segments[segIdx].trim();
+      if (!seg) continue;
+      if (segmentIsRejected(seg)) {
+        inheritedAction = false;
+        continue;
+      }
+
+      const matches = [...seg.matchAll(/`([^`\n]{1,1024})`/g)];
+      if (!matches.length) {
+        inheritedAction = false;
+        continue;
+      }
       hadBacktick = true;
-      const cmd = match[1].trim();
-      const prefix = text.slice(0, match.index);
-      const suffix = text.slice(match.index + match[0].length);
-      // 命令前的“运行/测试”或命令后的“通过前/确认/确保”都表示用户要求它跑成功。
-      // 只认 prefix 会漏掉“在 `cd x && npm test` 通过前不要停”这种说法。
-      // 问句不是要求，但“能跑一下 `npm test` 吗”明确让跑，仍要登记——先看动作词，
-      // 再判问句；“通过率是多少”“为什么没通过”“通不通过”这类才排除。
-      const action = /(?:执行|运行|验收|验证|测试|跑|\b(?:run|execute|verify|test)\b)/i.test(prefix)
-        || (/(?:跑一下|跑一遍|运行一下|执行一下)/.test(suffix) && !/(?:解释|说明|介绍|怎么|如何|为什么|为何)/.test(prefix));
-      const questioning = !action && (/(?:吗|呢|多少|如何|怎么)\s*$/.test(text)
-        || /(?:是否|有没有|为什么|为何|通不通过|行不行)/.test(text));
-      const asked = !questioning && (action
-        || /(?:通过|确认|确保|直到|\b(?:pass|until)\b)/i.test(suffix));
-      const { dir, command: body } = splitCd(cmd);
-      if (subject(body) && asked)
-        items.add(JSON.stringify([dir ? resolveDir(root, dir) : normalizeDir(root), body]));
+
+      const firstLead = seg.slice(0, matches[0].index).trim();
+      const pureListContinuation = segIdx > 0 && /^(?:[（(]?|(?:和|与|及|以及)\s*)$/.test(firstLead);
+
+      let sharedTrailingPass = false;
+      for (let j = segIdx + 1; j < segments.length; j++) {
+        const nextSeg = segments[j].trim();
+        if (!nextSeg || segmentIsRejected(nextSeg)) break;
+        const nextMatches = [...nextSeg.matchAll(/`([^`\n]{1,1024})`/g)];
+        if (!nextMatches.length) break;
+        const nextLead = nextSeg.slice(0, nextMatches[0].index).trim();
+        if (!/^(?:[（(]?|(?:和|与|及|以及)\s*)$/.test(nextLead)) break;
+        const nextTail = nextSeg.slice(nextMatches.at(-1).index + nextMatches.at(-1)[0].length);
+        if (TRAILING_PASS.test(nextTail)) {
+          sharedTrailingPass = true;
+          break;
+        }
+      }
+
+      let segAction = false;
+      for (let mIdx = 0; mIdx < matches.length; mIdx++) {
+        const match = matches[mIdx];
+        const cmd = match[1].trim();
+        const nextStart = mIdx + 1 < matches.length ? matches[mIdx + 1].index : seg.length;
+        const prefix = seg.slice(0, match.index);
+        const localSuffix = seg.slice(match.index + match[0].length, nextStart);
+        const { dir, command: body } = splitCd(cmd);
+
+        const ownAction = LEADING_ACTION.test(prefix)
+          || (TRAILING_ACTION.test(localSuffix) && !/(?:解释|说明|介绍|怎么|如何|为什么|为何)/.test(prefix));
+        const action = ownAction || (inheritedAction && (pureListContinuation || mIdx > 0));
+        if (ownAction) segAction = true;
+
+        const questioning = !action && (QUESTIONING_END.test(seg) || QUESTIONING_BODY.test(seg));
+        const tailBetween = seg.slice(match.index + match[0].length, matches.at(-1).index + matches.at(-1)[0].length);
+        const tailAfterAll = seg.slice(matches.at(-1).index + matches.at(-1)[0].length);
+        const between = seg.slice(match.index + match[0].length).trim();
+        const tailPass = TRAILING_PASS.test(localSuffix)
+          || (mIdx < matches.length - 1 && /^\s*(?:(?:和|与|及|以及|or|and)\s*`[^`\n]+`\s*)+$/i.test(tailBetween) && TRAILING_PASS.test(tailAfterAll))
+          || (sharedTrailingPass && !between.replace(/`[^`\n]*`/g, '').replace(/[（()）\s和与及以及]/g, ''));
+
+        const asked = !questioning && (action || tailPass);
+        if (subject(body) && asked) {
+          const explicitDir = Boolean(dir);
+          const resolvedDir = dir ? resolveDir(root, dir) : normalizeDir(root);
+          const key = JSON.stringify([resolvedDir, body]);
+          const prev = byKey.get(key);
+          byKey.set(key, {
+            key,
+            dir: resolvedDir,
+            command: body,
+            explicitDir: prev ? (prev.explicitDir || explicitDir) : explicitDir
+          });
+        }
+      }
+      inheritedAction = segAction || (inheritedAction && pureListContinuation);
     }
+
     if (!hadBacktick && !/(?:刚才|之前|为什么|为何|解释|说明|介绍|含义|报错|挂了|失败了|通过率|是否|有没有|吗|呢|多少|如何|怎么)/.test(text)) {
       for (const match of text.matchAll(PLAIN_VERIFY_CMD)) {
         const { dir, command: body } = splitCd(match[1].trim());
-        if (subject(body))
-          items.add(JSON.stringify([dir ? resolveDir(root, dir) : normalizeDir(root), body]));
+        if (subject(body)) {
+          const explicitDir = Boolean(dir);
+          const resolvedDir = dir ? resolveDir(root, dir) : normalizeDir(root);
+          const key = JSON.stringify([resolvedDir, body]);
+          const prev = byKey.get(key);
+          byKey.set(key, {
+            key,
+            dir: resolvedDir,
+            command: body,
+            explicitDir: prev ? (prev.explicitDir || explicitDir) : explicitDir
+          });
+        }
       }
     }
   }
-  return items;
+  return [...byKey.values()];
+}
+
+/** 只采集用户在本轮明确给出的命令，模型补充的成功记录不能替换它们。 */
+export function requiredChecks(prompt, root) {
+  return new Set(parseRequiredChecks(prompt, root).map(item => item.key));
 }
 
 /** 解析插话是否新增必检项或明确要求重验，普通补充解释不递增 goalRev。 */
 export function goalUpdate(items, root) {
   const list = Array.isArray(items) ? items : [items];
-  const checks = new Set();
+  const specs = new Map();
   let reverify = false;
   for (const item of list) {
     const text = extractSteerText(item);
     if (!text) continue;
-    const parsed = requiredChecks(text, root);
-    for (const key of parsed) checks.add(key);
-    if (!parsed.size &&
+    const parsed = parseRequiredChecks(text, root);
+    for (const spec of parsed) {
+      const prev = specs.get(spec.key);
+      specs.set(spec.key, {
+        ...spec,
+        explicitDir: prev ? (prev.explicitDir || spec.explicitDir) : spec.explicitDir
+      });
+    }
+    if (!parsed.length &&
         !/(?:不要|不用|不需要|无需|别|请勿|禁止|解释|说明|介绍|为什么|为何|吗|呢|？|\?)/.test(text) &&
         /(?:(?:重新|再(?:次|去)?)(?:验证|验收|跑一遍测试|运行测试|测试一遍|检查一遍)|re-?verify|re-?run\s+tests?)/i.test(text)) {
       reverify = true;
     }
   }
-  return { changed: checks.size > 0 || reverify, checks, reverify };
+  const checks = new Set(specs.keys());
+  return { changed: checks.size > 0 || reverify, checks, checkSpecs: [...specs.values()], reverify };
 }
 
 /** 测试框架输出具有优先权，0 次执行、全跳过或截断的输出都不能证明通过。 */

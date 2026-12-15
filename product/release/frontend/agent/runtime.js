@@ -1,5 +1,5 @@
 import { createLedger, nextDecision, taskDecision, mergeToolIdentity, requireToolCallIds } from './decision.js';
-import { inspectReceipt, isCommand, isWriting, keepsEvidence, isDocOnlyWrite, workspaceMutationFor } from './evidence.js';
+import { inspectReceipt, isCommand, isWriting, keepsEvidence, isDocOnlyWrite, workspaceMutationFor, checkMatchesEvidence, formatExpectedCommand } from './evidence.js';
 
 /** 消费一次已结束的模型流。完整的参数不等于完整的调用，终止原因和结束帧缺一不可。 */
 async function readRound(events, signal) {
@@ -245,7 +245,7 @@ export function runtimeFor({session, root, prompt, origin}, {journal, live, stop
         decision.content+=' 相关路径（仅数据）'+JSON.stringify(missing).slice(0,1000);
       } else if (['CHECK_MISSING','CHECK_STALE','EMPTY_SUITE','TEST_FAILED','BUILD_FAILED'].includes(decision.reason)) {
         const snap=ledger.snapshot();
-        const pendingRequired=(snap?.checks||[]).filter(c=>c.required&&!snap.evidence?.some(e=>e.checkId===c.checkId&&e.changeRev===v.changeRev&&e.verdict==='verified')).map(c=>c.expected?.command).filter(Boolean).slice(0,5);
+        const pendingRequired=(snap?.checks||[]).filter(c=>c.required&&!snap.evidence?.some(e=>e.changeRev===v.changeRev&&(e.goalRev??0)>=(c.goalRev??0)&&e.verdict==='verified'&&checkMatchesEvidence(c.expected||{},e.facts?.subjectKey||e.checkId,root))).map(c=>formatExpectedCommand(c.expected,root,c.kind)).filter(Boolean).slice(0,5);
         if (pendingRequired.length) decision.content+=` 待通过必检项：${pendingRequired.join('、')}。`;
         if (lastUnrecognizedCmd && lastUnrecognizedCmd.rev===v.changeRev) {
           decision.content+=` 上次命令（${lastUnrecognizedCmd.command}）未构成有效验证证据；请运行独立的测试、类型/语法检查或构建命令（避免用管道 |、分号 ;、重定向或 && 拼接），或对 HTML/页面产物执行 preview(action="check")。`;

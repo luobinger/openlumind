@@ -1,4 +1,4 @@
-import { goalUpdate, requiredChecks, checkKind } from './evidence.js';
+import { goalUpdate, parseRequiredChecks, parseSubjectKey, checkMatchesEvidence, checkKind } from './evidence.js';
 
 /** 续参可省略或复述编号。事件回调中的异常可能被吞掉，冲突须保留到整批检查。 */
 export function mergeToolIdentity(entry, part) {
@@ -39,23 +39,21 @@ const messages = {
 
 const toNonNegInt = v => (Number.isSafeInteger(v) && v >= 0 ? v : 0);
 
-function parseSubjectKey(key, fallbackDir) {
-  try {
-    const parsed = JSON.parse(key);
-    if (Array.isArray(parsed) && parsed.length >= 2) {
-      return { dir: String(parsed[0] || ''), command: String(parsed[1] || '') };
-    }
-  } catch { /* 兼容非 JSON 键 */ }
-  return { dir: String(fallbackDir || ''), command: String(key || '') };
-}
-
 /** 在执行之外维护修订，只接受宿主观察到的变化与回执。启动号用于丢弃晚到的旧检查。 */
 export function createLedger(prompt, root, options = {}) {
   const taskId = String(options?.taskId || 'root');
   let baselineRev = toNonNegInt(options?.baselineRev);
   let goalRev = 0, minVerifyGoalRev = 0;
   const required = new Map();
-  for (const key of requiredChecks(prompt, root)) required.set(key, goalRev);
+  const requiredExplicitDir = new Map();
+  for (const spec of parseRequiredChecks(prompt, root)) {
+    required.set(spec.key, goalRev);
+    requiredExplicitDir.set(spec.key, (requiredExplicitDir.get(spec.key) === true) || spec.explicitDir);
+  }
+  const reqSpecFor = key => {
+    const { dir, command } = parseSubjectKey(key, root);
+    return { key, dir, command, explicitDir: requiredExplicitDir.get(key) !== false };
+  };
   const results = new Map(), reports = new Set(), seenSteers = new WeakSet();
   let rev = 0, serial = 0, pageIssue = null, verifyRequired = false;
   function changed() { rev++; verifyRequired = true; }
@@ -92,7 +90,10 @@ export function createLedger(prompt, root, options = {}) {
       minVerifyGoalRev = goalRev;
       for (const key of required.keys()) required.set(key, goalRev);
     }
-    for (const key of update.checks) required.set(key, goalRev);
+    for (const spec of update.checkSpecs || []) {
+      required.set(spec.key, goalRev);
+      requiredExplicitDir.set(spec.key, (requiredExplicitDir.get(spec.key) === true) || spec.explicitDir);
+    }
     return { changed: true, goalRev };
   }
   function start() {
@@ -107,7 +108,10 @@ export function createLedger(prompt, root, options = {}) {
     }
     if (recheckRequired) verifyRequired = true;
     // 回退发生在本次检查结束后，其结果属于旧修订。新修订必须重跑原目录的同一命令。
-    if (recheckRequired && check?.key) required.set(check.key, Math.max(required.get(check.key) ?? 0, goalRev));
+    if (recheckRequired && check?.key) {
+      required.set(check.key, Math.max(required.get(check.key) ?? 0, goalRev));
+      requiredExplicitDir.set(check.key, true);
+    }
     if (!check) return;
     if (!check.key) { pageIssue = check.reason; return; }
     const previous = results.get(check.key);
@@ -126,11 +130,22 @@ export function createLedger(prompt, root, options = {}) {
     const failed = current.find(v => v.reason === 'TEST_FAILED' || v.reason === 'BUILD_FAILED');
     if (failed) return { verification: 'failed', reason: failed.reason, changeRev: rev, goalRev };
     const unknown = current.find(v => v.reason);
-    const missing = [...required.entries()].filter(([k, reqGoal]) => {
-      const r = results.get(k);
-      return !r || r.rev !== rev || (r.goalRev ?? 0) < reqGoal;
-    });
-    const stale = missing.some(([k]) => results.has(k)) || (!current.length && all.length > 0);
+    const isSatisfied = (reqSpec, reqGoal) => {
+      for (const [evKey, r] of results.entries()) {
+        if (r.rev === rev && (r.goalRev ?? 0) >= reqGoal && !r.reason && checkMatchesEvidence(reqSpec, evKey, root)) {
+          return true;
+        }
+      }
+      return false;
+    };
+    const hasAnyMatch = reqSpec => {
+      for (const evKey of results.keys()) {
+        if (checkMatchesEvidence(reqSpec, evKey, root)) return true;
+      }
+      return false;
+    };
+    const missing = [...required.entries()].filter(([k, reqGoal]) => !isSatisfied(reqSpecFor(k), reqGoal));
+    const stale = missing.some(([k]) => hasAnyMatch(reqSpecFor(k))) || (!current.length && all.length > 0);
     const mustVerify = verifyRequired || minVerifyGoalRev > 0 || all.length > 0;
     if (pageIssue || unknown) return { verification: 'unverified', reason: pageIssue || unknown.reason, changeRev: rev, goalRev };
     if (missing.length || (!current.length && ((mustVerify && rev > 0) || minVerifyGoalRev > 0))) {
@@ -145,6 +160,7 @@ export function createLedger(prompt, root, options = {}) {
     const emitted = new Set();
     for (const [key, reqGoal] of required.entries()) {
       const { dir, command } = parseSubjectKey(key, root);
+      const explicitDir = requiredExplicitDir.get(key) !== false;
       emitted.add(`${key}\0${reqGoal}`);
       checks.push({
         checkId: key,
@@ -155,6 +171,7 @@ export function createLedger(prompt, root, options = {}) {
         expected: {
           dir,
           command,
+          ...(explicitDir === false ? { explicitDir: false } : {}),
           ...(minVerifyGoalRev > 0 ? { minVerifyGoalRev } : {})
         }
       });
@@ -255,6 +272,8 @@ export function createLedger(prompt, root, options = {}) {
       if (expectedMin > nextMinVerify) nextMinVerify = expectedMin;
       if (item.required === true || item.required === 1) {
         required.set(key, Math.max(required.get(key) ?? 0, toNonNegInt(item.goalRev)));
+        const isExplicit = item?.expected?.explicitDir !== false;
+        requiredExplicitDir.set(key, (requiredExplicitDir.get(key) === true) || isExplicit);
       }
     }
     minVerifyGoalRev = Math.max(minVerifyGoalRev, nextMinVerify);
