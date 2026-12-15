@@ -743,5 +743,21 @@
       "ensure_capture_tool"
     ],
     "installed": "未重装；dev/main 未触碰；未推送"
+  },
+  "mdo_parity_batch3_2026_12_15": {
+    "branch": "feat/skills-delivery-bundle",
+    "browser_actions": [
+      "probe",
+      "rpc",
+      "extensions"
+    ],
+    "browser_sources": [
+      "egolite",
+      "builtin"
+    ],
+    "mobile_backend": "mobile_adb/screencap/sdk/emulator_start/emulator_status/helper_push/xcode/simctl/sim_screenshot/sim_crashes/push_image",
+    "verification": "mobile 2/2, real Chrome e2e passed, cross-layer contract + mutation passed, run_offline 984/984 ALL GREEN",
+    "not_installed": true,
+    "known_gap": "iOS 模拟器点击/输入依赖 CoreSimulator HID 服务，本批未实现"
   }
 }

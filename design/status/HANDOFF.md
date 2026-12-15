@@ -99,3 +99,10 @@
 6. **P2-1 数据策略 `ask_tools` / `deny_tools` 与 P2-3 多智能体 `to/fork/name/wait/isolation`、`~/.openlumind/agents/*.md`**：**未开始**（`not_started`）。
 7. **明确 N/A（不引入 / 单机不适用）**：`deploy_site`、`remote` relay/pay/pause、云账号/钱包/邮件/iOS 模拟器/计费、`devices` 15 个云端 action、`run_cmd`、`machine` 14 个逆向/防篡改 action（保持 `supported:false`）、`answer_check` 默认全开、MDO 品牌署名。
 8. **Track 2 合入后尚未复跑项**（勿写成已复跑）：`automation-framework` 单测、真实 WKWebView 内嵌网页点击 E2E、公网模型/代理端到端聊天（重装覆盖已在后续 `7a31f4ec…` 与 `dd1aa66` 安装中完成；`npm test` 4056/0/2、`cargo test --lib` 880/0/20 与 `run_offline.sh` 764/764 已在 Track 2 合并树实跑全绿）。
+
+## 2026-12-15 第三批（浏览器 probe/rpc/extensions、来源、移动端后端）
+
+- 浏览器新增 `probe` / `rpc` / `extensions` 三动作（schema、Rust 命令、lib.rs 注册、跨层守卫、真实 Chrome 用例齐全）；`route` 阻断扩展到 CDP `Network.setBlockedURLs`（静态资源），响应改写仍限 fetch/XHR。
+- 浏览器来源新增 `egolite`（本机 `/Applications/ego lite.app`）与 `builtin`（`OPENLUMIND_BUNDLED_BROWSER` 或应用 Resources），默认自动顺序未改，可由 `MICHAEL_BROWSER` 指定。
+- 移动端新增 `mobile.rs` 11 个后端命令，前端已有 mobile 工具编排可真正触达 adb/emulator/xcrun simctl；Android 截图/点击/输入/安装/日志/批量可用，iOS 模拟器截图/安装/启动/日志可用，iOS 触摸输入仍缺 CoreSimulator HID 服务。
+- 验证：mobile 单测 2/2、真实 Chrome 端到端通过、跨层契约 + 变异验证通过、`run_offline.sh` 984/984 ALL GREEN；仅功能分支，未重装、未推送。

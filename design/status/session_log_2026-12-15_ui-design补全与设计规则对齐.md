@@ -75,3 +75,11 @@
 - 真实 Chrome 端到端测试扩展验证：fetch/XHR 被 route 改写为 503 + 自定义正文且 hits=2，点击下载链接后 downloads 列出 fixture.txt；全部通过。
 - 验证：`browser::ext::` 单测、真实 Chrome 端到端测试通过；`test_cross_layer_contracts.py` 6/6；`run_offline.sh` 984/984 ALL GREEN。
 - 仍未做：browser probe/rpc/extensions、抓包代理的 proxy_set_rules / capture_replay_cmd / proxy_ws_send / ensure_capture_tool；未重装、未推送、未触碰 dev/main。
+
+## 第三批：浏览器 probe/rpc/extensions、ego lite/内置浏览器来源、移动端后端
+
+- 浏览器：新增 `browser_probe`（fetch/XHR 页面探针、触发表达式、签名头检查、命中列表）、`browser_rpc`（页面函数 expose/call/list/clear）、`browser_extensions`（解包扩展 list/load/remove/clear，load/remove 走 CDP Extensions.loadUnpacked/Uninstall，并保留启动目录登记）；browser `route` 的阻断规则同步调用 `Network.setBlockedURLs` 覆盖图片/脚本/样式等静态资源，改写仍覆盖 fetch/XHR。
+- 浏览器来源：`capture::BROWSER_KINDS` 增加 `egolite`（本机 `/Applications/ego lite.app/Contents/MacOS/ego lite`）与 `builtin`（`OPENLUMIND_BUNDLED_BROWSER` 或应用 Resources 内置 Chromium 路径），不改变默认自动选择顺序，可显式配置 `MICHAEL_BROWSER=egolite|builtin`。
+- 移动端：新增 `mobile.rs`，注册 `mobile_adb`/`mobile_screencap`/`mobile_sdk`/`mobile_emulator_start`/`mobile_emulator_status`/`mobile_helper_push`/`mobile_xcode`/`mobile_simctl`/`mobile_sim_screenshot`/`mobile_sim_crashes`/`mobile_push_image`，对接前端已有 mobile 工具编排（devices/boot/tap/swipe/type/key/logs/install/launch/batch 等）；Android 走 adb/emulator，iOS 走 xcrun simctl 模拟器，不接真 iPhone。
+- 验证：`cargo test --locked --lib mobile::` 2/2；`browser::ext::tests::network_profiles` 1/1；真实 Chrome 端到端测试通过（含 probe 命中与 rpc 调用）；跨层契约测试通过且 probe 动作移除变异验证转红；`run_offline.sh` 123 files / 984 断言 ALL GREEN。
+- 已知边界：iOS 模拟器点击/输入仍依赖现有 `automation_call`/CoreSimulator HID 服务，本批未补 HID 实现；mobile `pull`/`forward`/iOS UI find 等未接入的后端细节按前端报错提示，不伪装成功。
