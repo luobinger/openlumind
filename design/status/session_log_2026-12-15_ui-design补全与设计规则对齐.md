@@ -2,9 +2,11 @@
 
 ## 2026-12-16 后续里程碑 · 正式客户端 UI
 
+已提交 `cde5aa5e feat(ui): 改造 IDE 与 Agent 双模式界面和阅读设置` 与 `82510c6e docs(status)`。随后执行 `install_app.sh build/install/verify`，自 `feat/skills-delivery-bundle @ cde5aa5e` 构建并覆盖安装 `~/Applications/OpenLumind.app`：`lumind-ide` sha256 `6bc1ff7919f0d1304f60ba41ee075e63573b19c919ce1ef28fec71a7c252905f`，`openlumind-brain` sha256 `faa8e70a8f88c6f4beb7de8dc1ae06f7239c813ff7420b01824df28db6e55b57`，回滚备份 `OpenLumind.app.bak-20261216-071956`；未推送、未合并。
+
 `product/release/frontend/ui/` 中的工作区、阅读和控件样式由 `prepare_dist.sh` 按顺序组装，阅读设置从两种布局的会话标题栏进入。暖橘、青绿原色在白底降低明度，深色沿用原色。偏好独立存储，不修改消息原文。
 
-正式前端生成成功。发布检查用临时副本验证，缺样式、脚本重复、注释掉脚本及交换顺序均被拒绝。前端回归 4137 通过、1 跳过。浏览器从 IDE 切换至 Agent，18px 和舒适密度保留，反转配色、石墨代码底和恢复默认生效。此为前端演示工作区，未接入 8787，未运行原生应用、未覆盖安装，真实会话回放和实时模型输出待验。
+正式前端生成成功。发布检查用临时副本验证，缺样式、脚本重复、注释掉脚本及交换顺序均被拒绝。前端回归 4137 通过、1 跳过。浏览器从 IDE 切换至 Agent，18px 和舒适密度保留，反转配色、石墨代码底和恢复默认生效。此前前端预览未接入 8787，真实会话回放和实时模型输出待验；随后已构建并覆盖安装到 `~/Applications/OpenLumind.app`。
 
 ## 背景
 
