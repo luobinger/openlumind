@@ -21,7 +21,7 @@ Use this when the user wants a 小红书 note (种草, 探店, 干货, 教程, �
 - One HTML file per page, the page body exactly 1080×1440 CSS px with `overflow:hidden`. Capture it with screenshot: `url` the file, `width: 1080`, `height: 1440`, `out: "02.png"`. That file is the deliverable; look at the image that comes back before you go on.
 - Style: padding 64–96px; body text 40–52px, headings 72–110px, line-height about 1.5; one accent color and one light background tint; numbered points; at most about 120 characters of text per page. One template for every page (same header strip, same colors, a page number).
 - Fonts: system fonts only (`-apple-system, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif`). Do not load web fonts — the capture runs offline.
-- Photos inside a page: real ones from photo_search (downloaded next to the HTML) or generated ones. Never fake product photos, before/after shots or screenshots of reviews.
+- Photos inside a page: real ones from `lookup(source="photos", query=...)` (download with `download_file` next to the HTML) or generated ones. Never fake product photos, before/after shots or screenshots of reviews.
 
 ## Title, body, tags
 - Title: up to 20 characters (the app cuts the rest). Concrete and personal — a number, a result, who it is for ("油皮夏天不闷痘的 3 步"). Give three with different angles.

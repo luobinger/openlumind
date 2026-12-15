@@ -31,7 +31,7 @@ The editor drops `<style>`, classes, ids and scripts and keeps styles written on
 
 ## Cover and pictures
 - The cover is uploaded separately in the editor: 900×383 (2.35:1) for the feed, and a 1:1 crop for sharing — keep the subject and any title text inside the center square. When the user wants one, make it with the generate tool at that exact size, with short title text only.
-- Pictures in the article: generated illustrations, or real photos (photo_search, then download into the folder) when the article is about real things. Never invent screenshots, data or charts — draw a chart only from numbers you have.
+- Pictures in the article: generated illustrations, or real photos (`lookup(source="photos", query=...)`, then `download_file` into the folder) when the article is about real things. Never invent screenshots, data or charts — draw a chart only from numbers you have.
 
 ## Text
 - Title: up to 64 characters, best 15–30; specific — the benefit, the news, the number. No clickbait the body does not deliver. Offer two or three.

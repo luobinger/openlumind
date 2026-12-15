@@ -129,6 +129,31 @@ def test_bundled_ui_design_is_complete_and_matches_current_rules():
     assert "Manrope / Inter / Plus Jakarta Sans" not in text
 
 
+def test_builtin_delivery_skills_match_ol_runtime():
+    """IDE 内置通道并入的交付类技能曾带着 OL 没有的工具（capture auth_matrix、http_request 并发槽位、
+    photo_search、lookup music/sfx）、旧 .mrdayone 项目目录和 MDO 专属 JS workflow 写法。
+    这条钉住已按 OL 实际工具与路径修正，防止再被 IDE 侧原文覆盖回去。"""
+    base = L.BUNDLED_SKILLS_DIR
+    read = lambda n: open(os.path.join(base, n, "SKILL.md"), encoding="utf-8").read()
+    fb = read("find-bugs")
+    assert "auth_matrix" not in fb and "concurrency_check" not in fb
+    assert 'read_skill("security-review")' in fb
+    assert ".mrdayone/" not in fb and ".openlumind/verify.md" in fb
+    for n in ("run", "verify", "driver"):
+        t = read(n)
+        assert ".mrdayone/" not in t and ".openlumind/" in t
+    for n in ("wechat-article", "xiaohongshu"):
+        t = read(n)
+        assert "photo_search" not in t and 'lookup(source="photos"' in t
+    assert "本机 `lookup` 当前没有 music / sfx 来源" in read("video-edit")
+    wa = read("workflow-authoring")
+    assert "declarative JSON or safe YAML" in wa and "pipeline(DIMENSIONS" not in wa
+    assert "not implemented here" in read("game-dev")
+    nui = read("native-ui-design")
+    assert "flet" in nui and "主屏骨架" in nui
+    assert "fonts.googleapis.com" not in read("slides")
+
+
 if __name__ == "__main__":
     fs = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     for f in fs:

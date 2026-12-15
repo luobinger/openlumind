@@ -1,6 +1,6 @@
 ---
 name: verify
-description: "交付一处不小的改动之前读一次（命令行程序、服务、网页、桌面程序、库都算；这段对话里读过就不用再读）。讲怎么把改动真正跑起来看——跑命令、发请求、在浏览器里点、写一小段调用公开接口的脚本——再试几个用户会弄错的情况，把输出当证据；第一次摸清这个项目怎么启动就记进 .mrdayone/verify.md，下次直接用。改一两行、只改了文档、注释或测试文件不用读。"
+description: "交付一处不小的改动之前读一次（命令行程序、服务、网页、桌面程序、库都算；这段对话里读过就不用再读）。讲怎么把改动真正跑起来看——跑命令、发请求、在浏览器里点、写一小段调用公开接口的脚本——再试几个用户会弄错的情况，把输出当证据；第一次摸清这个项目怎么启动就记进 .openlumind/verify.md，下次直接用。改一两行、只改了文档、注释或测试文件不用读。"
 ---
 
 # Verifying a change
@@ -16,7 +16,7 @@ Know exactly what you are verifying: the files you changed in this task, or in a
 The surface is where a user, a person or another program, meets the change. Observe there:
 - a command-line program or script: run it the way it is run (bash / pwsh), with the arguments that reach the change; an interactive one goes in a terminal tab (terminal start, then read), where you type what a user would type
 - a server or API: start it in a terminal tab, wait until it answers, send the real request (curl or a short script) and read the response
-- a web page or front end: open it — with `preview` action start when you have that tool (its servers live in the project's launch file, `.mrdayone/launch.json`; add the entry the first time you work out how to start it), otherwise start the dev server in a terminal tab — and use it in the IDE browser: click, type, submit. With `preview`, check once for what a machine can see is broken at desktop and phone width. The page text or a screenshot is the evidence
+- a web page or front end: open it — with `preview` action start when you have that tool (its servers live in the project's launch file, `.openlumind/launch.json`; add the entry the first time you work out how to start it), otherwise start the dev server in a terminal tab — and use it in the IDE browser: click, type, submit. With `preview`, check once for what a machine can see is broken at desktop and phone width. The page text or a screenshot is the evidence
 - a desktop or mobile app: launch it and look at its real window, the way the `run` skill describes for its kind (`app` screenshot of the window, browser attach for Electron, `mobile` for a phone); the dev server's address is not the window
 - a library: a short scratch script that imports the package the way a user would, through its public entry rather than ./src internals, and prints what comes back
 - a data or batch job: run it on a real input and read the output
@@ -24,8 +24,8 @@ The surface is where a user, a person or another program, meets the change. Obse
 An internal function is not a surface: follow its callers until you reach one of the above. When nothing can run at all (docs, comments, config the program never reads, type declarations only), say so in one line and stop. Do not run tests to fill the space.
 
 ## 3. Get a handle
-First look for `.mrdayone/verify.md` at the project root: a recipe an earlier session left for this project, with how to build, start and drive it and what tripped it up. Use it, and when it points at a driver in `.mrdayone/driver/` — a program that starts this project and drives it — that driver is your handle. Without one, work it out from the README, package.json scripts, Makefile, Dockerfile or the entry file. When the declared dependencies are all that is missing, install them with the project's own package manager. If it still does not run after a fair try, stop and say exactly where it stopped, with the command and its output.
-After you got it running from nothing, write `.mrdayone/verify.md`: the commands that worked, the flows worth driving, the gotchas. Keep it short and plain. A driver you had to write to reach the surface stays in `.mrdayone/driver/` with verify.md pointing at it; it is not a scratch script to delete. When a recipe already exists, edit it only where it steered you wrong — a command that failed, a step it was missing — and never rewrite it for style.
+First look for `.openlumind/verify.md` at the project root: a recipe an earlier session left for this project, with how to build, start and drive it and what tripped it up. Use it, and when it points at a driver in `.openlumind/driver/` — a program that starts this project and drives it — that driver is your handle. Without one, work it out from the README, package.json scripts, Makefile, Dockerfile or the entry file. When the declared dependencies are all that is missing, install them with the project's own package manager. If it still does not run after a fair try, stop and say exactly where it stopped, with the command and its output.
+After you got it running from nothing, write `.openlumind/verify.md`: the commands that worked, the flows worth driving, the gotchas. Keep it short and plain. A driver you had to write to reach the surface stays in `.openlumind/driver/` with verify.md pointing at it; it is not a scratch script to delete. When a recipe already exists, edit it only where it steered you wrong — a command that failed, a step it was missing — and never rewrite it for style.
 
 ## 4. Drive it
 Take the smallest path that makes the changed code execute. Changed a flag: run with it. Changed a handler: hit that route. Changed error handling: trigger the error. Changed a page: open it and do what the change is for.

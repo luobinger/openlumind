@@ -23,3 +23,19 @@
 - `bash product/recon/run_offline.sh`：123 files, 963/963 python + 19 node = 982/982 ALL GREEN。
 
 已装包保持 `~/Applications/OpenLumind.app` 当前版本（`lumind-ide` `011ea9ef0306be806d5076360fc3f6de0dce83cd5ae0eb185fd9ff65fac120a7`，未重新打包/安装）；`dev` / `main` 冻结未触碰。
+
+## 同日下午 · 交付类内置技能 P0 修正（22 个技能审阅后的第一批）
+
+22 个内置通道技能逐项审阅后，先修 P0 级环境不匹配（只改技能文字与守卫，不改程序能力）：
+
+- `find-bugs`：去掉 OL 没有的 `capture(action="auth_matrix")` 与 `http_request(session="slot:…", concurrency_check=…)` 写法；两个安全脚本改为先用 `read_skill("security-review")` 取回技能目录再运行其 `scripts/`；`.mrdayone/verify.md` 改 `.openlumind/verify.md`。
+- `wechat-article`、`xiaohongshu`：`photo_search` 改为 `lookup(source="photos")` + `download_file`。
+- `video-edit`：`lookup(source="music"|"sfx")` 改为条件说明（本机当前无这两个来源），主路径用 audio 技能的 `music_fetch.py` 或用户素材。
+- `run`、`verify`、`driver`：全部 `.mrdayone/` 路径改为 `.openlumind/`（`launch.json`、`verify.md`、`driver/`）。
+- `workflow-authoring`：从 MDO 专属 JS 写法（`export const meta`、`agent()`、`pipeline()`）改写为 OL `workflow` 实际支持的声明式 JSON/YAML（phases / steps / parallel / delegate / run / check / report，`{{args.x}}` 模板、受限 check 表达式），附 JSON 示例。
+- `game-dev`：注明 OL `scaffold(action="game")` 只有 godot/threejs/babylon/phaser 朴素基座，其余母版、Godot/Unreal 自动安装与工具连接本机未实现，要求如实说明。
+- `native-ui-design`：补回 Python 桌面 `scaffold(material|apple|fluent, flet|pyside)`、先核对本次已写界面、先落主屏骨架再逐屏迭代。
+- `slides`：取消 Google Fonts `<link>` 许可，统一为系统字体或工作区本地 `@font-face`，与 ui-design 一致。
+- 新增守卫 `product/recon/skills2/test_bundled_skills.py::test_builtin_delivery_skills_match_ol_runtime`（变异验证：把 `find-bugs` 的 `.openlumind/verify.md` 改回 `.mrdayone/verify.md` 时测试转红，恢复后通过）。
+
+验证：`test_bundled_skills.py` 7/7 passed；`run_offline.sh` 123 files / 964/964 Python + 19 Node = 983/983 ALL GREEN。另记录只读能力差集表 `design/status/evidence/mdo_capability_gap_2026-12-15.md`（工具动作/参数差距、技能差距、待补实现优先级）。
