@@ -8,12 +8,12 @@
   "installed_sha256_short": "78c301db…",
   "installed_date": "2026-12-15",
   "rollback_backup": "OpenLumind.app.bak-20261215-083846",
-  "latest_session_log": "design/status/session_log_2026-12-15_feat分支交付包覆盖安装.md",
-  "latest_session_title": "feat/skills-delivery-bundle 交付包覆盖安装",
+  "latest_session_log": "design/status/session_log_2026-12-15_CHECK_MISSING误报根治与self分支归档.md",
+  "latest_session_title": "CHECK_MISSING 误报根治与 self 分支归档",
   "source_branch": "feat/skills-delivery-bundle",
   "source_base_commit": "dd1aa669acaa7a1a0cebbccba915bab78e8c4e0f",
-  "status_closeout_commit": "dd1aa669acaa7a1a0cebbccba915bab78e8c4e0f",
-  "head_policy": "已装应用对应 source_base_commit (dd1aa66，feat/skills-delivery-bundle)；dev 基线为 7a0caad（main 6dc2a70 树相同），已装包领先 dev/main 53 个提交，尚未合入。自 2026-12-15 起 dev 与 main 已冻结：禁止改动、合并、推送，所有修复仅在 feat/skills-delivery-bundle 上进行，解冻/合并到 dev 须用户明确批准（见 branch_freeze）。",
+  "status_closeout_commit": "9dadbfa1d1a13baa86734a60b641ef375131d953",
+  "head_policy": "feat/skills-delivery-bundle 当前源码 HEAD 为 9dadbfa（含 CHECK_MISSING 误报根治修复），已装应用仍对应 source_base_commit (dd1aa66，同一分支上一代码提交)，源码领先已装包 1 笔代码修复（另有 3 笔状态文档提交），尚未重装；dev 基线为 7a0caad（main 6dc2a70 树相同），已装包领先 dev/main 53 个提交、当前 feat HEAD 领先 57 个提交，均尚未合入。自 2026-12-15 起 dev 与 main 已冻结：禁止改动、合并、推送，所有修复仅在 feat/skills-delivery-bundle 上进行，解冻/合并到 dev 须用户明确批准（见 branch_freeze）。",
   "branch_freeze": {
     "since": "2026-12-15",
     "scope": ["dev", "main"],
@@ -29,8 +29,49 @@
     ],
     "approved_by": "用户（2026-12-15 指令；解冻/合并到 dev 须用户另行明确批准）"
   },
-  "source_delivery": "feat/skills-delivery-bundle HEAD（dd1aa669acaa7a1a0cebbccba915bab78e8c4e0f，基于 dev 7a0caad）；已装 ~/Applications/OpenLumind.app 为同一提交构建的 lumind-ide sha 78c301db…、openlumind-brain sha 0250929b…",
-  "source_vs_installed": "已装包 78c301db…（dd1aa66，含交付类技能 116、Agent runtime 与 A11–A15、网关四层上下文预算闭环、A13 续传等 feat 分支能力），与 feat/skills-delivery-bundle 源码一致；dev 7a0caad / main 6dc2a70 尚未包含该分支 53 个提交，已装包领先主线。",
+  "source_delivery": "feat/skills-delivery-bundle 当前源码 HEAD 为 9dadbfa1d1a13baa86734a60b641ef375131d953（基于 dev 7a0caad）；已装 ~/Applications/OpenLumind.app 仍为上一代码提交 dd1aa669acaa7a1a0cebbccba915bab78e8c4e0f 构建的 lumind-ide sha 78c301db…、openlumind-brain sha 0250929b…，源码领先 1 笔 CHECK_MISSING 修复，尚未重装。",
+  "source_vs_installed": "已装包 78c301db…（dd1aa66，含交付类技能 116、Agent runtime 与 A11–A15、网关四层上下文预算闭环、A13 续传等 feat 分支能力）与当前 feat HEAD 9dadbfa 相比仅差 1 笔代码提交（9dadbfa：区分外部写入与工作区变更，根治 CHECK_MISSING 误报），尚未重装；dev 7a0caad / main 6dc2a70 冻结且尚未包含该分支（已装包领先主线 53 个提交，当前源码领先 57 个提交）。",
+  "check_missing_fix": {
+    "verified_at": "2026-12-15",
+    "status": "fixed and locally committed on feat/skills-delivery-bundle (9dadbfa); not installed, not pushed, dev/main frozen",
+    "commit": "9dadbfa1d1a13baa86734a60b641ef375131d953",
+    "parent_installed_source": "dd1aa669acaa7a1a0cebbccba915bab78e8c4e0f",
+    "root_cause": "运行账本把任意文件系统写入都等同于工作区受验证内容变更，外部 scratch 写入也会推进账本 rev、武装验证义务并推进 Rust change_rev，导致后续误报 CHECK_MISSING",
+    "fix": [
+      "按解析后的真实写入目标与工作区边界判定 workspaceMutated；外部 scratch 写入仍如实记 mutated/进摘要，但不推进账本 rev、不武装验证义务、不推进 Rust change_rev",
+      "复用 Rust files 路径解析/写闸（符号链接、规范化、多工作区根）；命令、worker、未知/无法证明目标与相对路径逃逸保持严格",
+      "日记 receipt 增加 workspaceMutated 字段并与 Rust change_rev 分离，保留旧客户端默认语义"
+    ],
+    "files": [
+      "product/app/src-tauri/src/agent_runtime/journal.rs",
+      "product/app/src-tauri/src/agent_runtime/tests.rs",
+      "product/app/src-tauri/src/files.rs",
+      "product/app/src-tauri/src/lib.rs",
+      "product/app/test/agent-runtime-evidence.test.mjs",
+      "product/app/test/wave3-context-host.test.mjs",
+      "product/recon/agent_runtime/rounds.mjs",
+      "product/release/frontend/agent/decision.js",
+      "product/release/frontend/agent/evidence.js",
+      "product/release/frontend/agent/journal.js",
+      "product/release/frontend/agent/runtime.js",
+      "product/release/frontend/ol_context_wave3.js",
+      "product/release/frontend/patch_context_wave3.py"
+    ],
+    "tests": "node 86/86；runtime 7/7；cargo agent_runtime 14/14；files 47/47；run_offline.sh 123 files / 961/961 Python + 19 Node = 980/980 ALL GREEN",
+    "mutation_evidence": "两处变异自检均转红，恢复后全绿",
+    "install_state": "未重装；~/Applications/OpenLumind.app 仍为 dd1aa66 构建的 lumind-ide 78c301db…"
+  },
+  "self_improve_archive": {
+    "archived_at": "2026-12-15",
+    "status": "self-improve branch cleaned up and archived; backup ref retained",
+    "branch_deleted": "self-improve",
+    "worktree_removed": true,
+    "tag": "archive/self-improve-6bb178a",
+    "tag_commit": "6bb178a65b63159886327059bf6b0b8ede37f11a",
+    "tag_note": "归档 tag 的 product/ 与 feat 当前代码一致，只独有 self-improve/ 9 份过程记录",
+    "residual_cleanup": "残留 kettu/selfimprove 工作树与分支也已清理",
+    "backup_ref_retained": "backup/self-improve-pre-converge-ffd2547"
+  },
   "worktree_candidate": {
     "verified_at": "2026-12-14",
     "branch": "kettu/skill-dev-7a0caad",
