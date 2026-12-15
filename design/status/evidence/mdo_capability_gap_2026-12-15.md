@@ -66,3 +66,5 @@
   - `scaffold` schema 补齐 `engine` / `framework` / `style` / `tokens_css` / `create`，Rust `web_scaffold` 新增 Flet 与 PySide6 桌面脚手架（material/apple/fluent 预设），兑现 `native-ui-design` 里已有的入口。
   - 新增契约守卫 `test_cross_layer_contracts.py::test_http_capture_scaffold_schema_matches_rust_executors`（已做变异验证）。
 - 仍未做（继续 P1/P2）：browser 缺失动作（需补 Rust 的 console/network/route/init_script/emulate/downloads 等命令与 schema）、capture 抓包代理运行时（start/flows/replay 目前是兼容桩）、lookup music/sfx 来源、game 七套 studio 基座与引擎自动安装、design 12 动作完整实现。
+
+- P1 浏览器扩展第一批（2026-12-15 晚）：browser 动作 `console`、`network`（持久日志 + 请求详情/响应预览）、`emulate`（配色/节流/时区/语言/地理/UA）、`init_script`（add/list/remove/clear）已在 Rust 与工具 schema 接通，真实 Chrome 端到端测试通过；`downloads`、`route`、`probe`、`rpc`、`extensions` 等仍待后续批次。

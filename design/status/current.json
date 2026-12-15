@@ -9,7 +9,7 @@
   "installed_date": "2026-12-15",
   "rollback_backup": "OpenLumind.app.bak-20261215-104653",
   "latest_session_log": "design/status/session_log_2026-12-15_ui-design补全与设计规则对齐.md",
-  "latest_session_title": "ui-design 补全、技能 P0 修正与 P1 第一批能力接线",
+  "latest_session_title": "ui-design 补全、技能 P0 修正与 P1 HTTP/浏览器扩展动作接入",
   "source_branch": "feat/skills-delivery-bundle",
   "source_base_commit": "e6c58be3e71d055a5a2ff98f3a3b42ca995d041a",
   "status_closeout_commit": "e6c58be3e71d055a5a2ff98f3a3b42ca995d041a",
@@ -691,5 +691,35 @@
     },
     "installed": "未重装；已装包保持 lumind-ide 011ea9ef…",
     "branch_freeze": "dev / main 未触碰"
+  },
+  "p1_browser_ext_2026_12_15": {
+    "branch": "feat/skills-delivery-bundle",
+    "commands": [
+      "browser_console",
+      "browser_network",
+      "browser_emulate",
+      "browser_init_script"
+    ],
+    "files": [
+      "product/app/src-tauri/src/browser_ext.rs",
+      "product/app/src-tauri/src/browser_observer.js",
+      "product/app/src-tauri/src/browser.rs",
+      "product/app/src-tauri/src/lib.rs",
+      "product/server/prompts/tools_01431.json",
+      "product/recon/contracts/test_cross_layer_contracts.py"
+    ],
+    "verified": {
+      "real_chrome_e2e": "browser::ext::tests::real_chrome_console_network_emulate_and_init_script passed",
+      "contract_tests": "6/6 passed (mutation red then restored)",
+      "run_offline": "123 files / 965 Python + 19 Node = 984/984 ALL GREEN"
+    },
+    "deferred": [
+      "browser_downloads",
+      "browser_route",
+      "browser_probe",
+      "browser_rpc",
+      "browser_extensions"
+    ],
+    "installed": "未重装；dev/main 未触碰；未推送"
   }
 }

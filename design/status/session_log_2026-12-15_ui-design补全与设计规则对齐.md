@@ -51,3 +51,17 @@
 - **守卫**：`test_cross_layer_contracts.py` 新增 `test_http_capture_scaffold_schema_matches_rust_executors`，并做变异验证（改掉 schema 键后测试转红，恢复通过）。
 
 验证：`cargo test --locked --lib net::` 35/35、`web_scaffold::` 4/4；完整 `cargo test --locked --lib` 913 passed / 2 failed（失败项 `machine::tests::read_actions_return_ok_and_text` 与 `shell_env::wave2_shell_tests::zshrc_timeout_reaps_its_background_process_group`，均为当前沙箱 `Operation not permitted` 无法 spawn `ps`/进程组，与本次改动无关）；`test_cross_layer_contracts.py` 6/6；`run_offline.sh` 123 files / 965/965 Python + 19 Node = 984/984 ALL GREEN；`prepare_dist.sh --check` 3/3 OK。未重装、未触碰 `dev`/`main`。
+
+
+## 同日晚 · P1 浏览器扩展动作第一批（console / network / emulate / init_script）
+
+- 新增 `product/app/src-tauri/src/browser_ext.rs`（挂为 `browser::ext`，4 个命令注册进 `lib.rs`）：
+  - `browser_console(errorsOnly, on)`：读取页面观察器的 console 记录 + 脚本/资源/未处理拒绝错误；默认只看错误/警告，`errorsOnly=false` 展示全部。
+  - `browser_network(pick, problemsOnly, on)`：新增持久网络日志 `__MNETLOG__`（诊断快照会 `splice` 清空 `__MNET__`，因此单独保留一份供网络面板读）；列 id/method/status/urlPath/type/duration，`pick` 返回请求详情与响应正文预览（fetch/XHR 截断 2000 字）。
+  - `browser_emulate(scheme, network, timezone, locale, latitude, longitude, userAgent, reset, on)`：CDP Emulation 配色/时区/语言/地理位置/UA 与 Network 节流（offline/slow3g/fast3g/4g/none 或对象），`reset` 复原全部。
+  - `browser_init_script(op, source, label, id, world_name, on)`：CDP 新文档前注入脚本，支持 add/list/remove/clear，按 `scope.handle` 保存在进程内。
+  - `browser_observer.js`：增加 `__MCON__` 控制台记录、错误 message、网络 id/urlPath/durationMs/bodyPreview 与 `__MNETLOG__`，原有 `__MERR__`/`__MNET__` 诊断形状保留。
+  - `tools_01431.json`：browser action 枚举增加 console/emulate/init_script，新增对应参数；`op` 枚举补 add/remove/clear。
+  - 守卫 `test_cross_layer_contracts.py` 校验工具目录动作/参数与 Rust 命令注册一致；变异验证（临时删掉 console 动作）转红，恢复通过。
+- 验证：真实 Chrome 端到端测试 `browser::ext::tests::real_chrome_console_network_emulate_and_init_script` 通过（本地 HTTP 夹具实测 console、network 列表/详情、dark+Asia/Shanghai+zh-CN 模拟、init script 注入后导航生效与 clear）；`browser::ext::` 单测通过；`test_cross_layer_contracts.py` 6/6；`run_offline.sh` 123 files / 965/965 Python + 19 Node = 984/984 ALL GREEN。
+- 未做：browser downloads 列表（headless_chrome 未暴露浏览器级 CDP 会话，需要另补 Browser.setDownloadBehavior/下载事件通道）；route/probe/rpc/extensions 等仍待后续批次。未重装、未推送、未触碰 dev/main。
