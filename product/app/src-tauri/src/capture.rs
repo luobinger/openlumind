@@ -120,7 +120,7 @@ pub const BROWSER_KINDS: &[BrowserKind] = &[
         bundle_id: "org.chromium.chromium", win_progid: "ChromiumHTM", linux_desktop: "chromium" },
     BrowserKind { id: "egolite", label: "ego lite", process_name: "ego lite",
         bundle_id: "com.citrolabs.ego.lite", win_progid: "EgoLiteHTML", linux_desktop: "ego-lite" },
-    BrowserKind { id: "builtin", label: "OpenLumind 自带浏览器", process_name: "OpenLumind Chromium",
+    BrowserKind { id: "builtin", label: "OpenLumind 自带浏览器", process_name: "Chromium",
         bundle_id: "com.openlumind.browser", win_progid: "OpenLumindBrowserHTML", linux_desktop: "openlumind-browser" },
 ];
 
@@ -139,9 +139,6 @@ fn candidate_paths(id: &str) -> Vec<String> {
         };
         // 系统级和用户级都找：装到 ~/Applications 的浏览器以前一律找不到。
         let mut out = Vec::new();
-        if id == "egolite" {
-            out.push("/Applications/ego lite.app/Contents/MacOS/ego lite".to_string());
-        }
         if id == "builtin" {
             if let Ok(custom) = std::env::var("OPENLUMIND_BUNDLED_BROWSER") {
                 if !custom.trim().is_empty() {
@@ -157,9 +154,6 @@ fn candidate_paths(id: &str) -> Vec<String> {
         if let Some(home) = std::env::var_os("HOME") {
             let home = Path::new(&home);
             out.push(format!("{}/Applications/{app}", home.display()));
-            if id == "egolite" {
-                out.push(format!("{}/Applications/ego lite.app/Contents/MacOS/ego lite", home.display()));
-            }
             if id == "builtin" {
                 out.push(format!(
                     "{}/Applications/OpenLumind.app/Contents/Resources/browser/Chromium.app/Contents/MacOS/Chromium",
@@ -186,6 +180,22 @@ fn candidate_paths(id: &str) -> Vec<String> {
         let under_local = |rel: &str| -> Option<String> {
             local.as_ref().map(|l| format!(r"{l}\{rel}"))
         };
+        let mut out: Vec<String> = Vec::new();
+        if id == "builtin" {
+            if let Ok(custom) = std::env::var("OPENLUMIND_BUNDLED_BROWSER") {
+                if !custom.trim().is_empty() {
+                    out.push(custom.trim().to_string());
+                }
+            }
+            if let Ok(exe) = std::env::current_exe() {
+                if let Some(dir) = exe.parent() {
+                    out.push(dir.join("browser").join("chrome.exe").to_string_lossy().to_string());
+                }
+            }
+            if let Some(profile) = std::env::var("USERPROFILE").ok() {
+                out.push(format!(r"{profile}\.openlumind\browser\chrome.exe"));
+            }
+        }
         let (fixed, user): (&[&str], &[&str]) = match id {
             "chrome" => (
                 &[
@@ -212,37 +222,82 @@ fn candidate_paths(id: &str) -> Vec<String> {
                 &[r"C:\Program Files\Chromium\Application\chrome.exe"],
                 &[r"Chromium\Application\chrome.exe", r"Chromium\chrome.exe"],
             ),
+            "egolite" => (
+                &[r"C:\Program Files\ego lite\ego lite.exe"],
+                &[r"ego lite\ego lite.exe", r"Programs\ego lite\ego lite.exe"],
+            ),
+            "builtin" => (
+                &[r"C:\Program Files\OpenLumind\browser\chrome.exe"],
+                &[r"OpenLumind\browser\chrome.exe"],
+            ),
             _ => (&[], &[]),
         };
-        let mut out: Vec<String> = fixed.iter().map(|s| (*s).to_string()).collect();
+        out.extend(fixed.iter().map(|s| (*s).to_string()));
         out.extend(user.iter().filter_map(|rel| under_local(rel)));
         out
     }
     #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
     {
+        let mut out: Vec<String> = Vec::new();
+        if id == "builtin" {
+            if let Ok(custom) = std::env::var("OPENLUMIND_BUNDLED_BROWSER") {
+                if !custom.trim().is_empty() {
+                    out.push(custom.trim().to_string());
+                }
+            }
+            if let Ok(exe) = std::env::current_exe() {
+                if let Some(dir) = exe.parent() {
+                    out.push(dir.join("browser").join("chrome").to_string_lossy().to_string());
+                }
+            }
+            if let Some(home) = std::env::var_os("HOME") {
+                out.push(format!("{}/.openlumind/browser/chrome", Path::new(&home).display()));
+            }
+        }
         match id {
-            "chrome" => vec![
+            "chrome" => out.extend([
                 "google-chrome".into(),
                 "google-chrome-stable".into(),
                 "chrome".into(),
-            ],
-            "edge" => vec!["microsoft-edge".into(), "microsoft-edge-stable".into()],
-            "brave" => vec!["brave-browser".into(), "brave".into()],
-            "chromium" => vec!["chromium".into(), "chromium-browser".into()],
-            _ => Vec::new(),
+            ]),
+            "edge" => out.extend(["microsoft-edge".into(), "microsoft-edge-stable".into()]),
+            "brave" => out.extend(["brave-browser".into(), "brave".into()]),
+            "chromium" => out.extend(["chromium".into(), "chromium-browser".into()]),
+            "egolite" => out.extend(["ego-lite".into(), "ego-lite-browser".into()]),
+            "builtin" => out.extend(["openlumind-browser".into(), "/opt/openlumind/browser/chrome".into()]),
+            _ => return Vec::new(),
         }
+        out
+    }
+}
+
+fn is_executable_file(path: &Path) -> bool {
+    let Ok(meta) = std::fs::metadata(path) else {
+        return false;
+    };
+    if !meta.is_file() {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        (meta.permissions().mode() & 0o111) != 0
+    }
+    #[cfg(not(unix))]
+    {
+        true
     }
 }
 
 /// 把一个候选项解析成真实存在的可执行文件路径。
 fn existing_executable(c: &str) -> Option<String> {
     if c.contains('/') || c.contains('\\') {
-        return Path::new(c).exists().then(|| c.to_string());
+        return is_executable_file(Path::new(c)).then(|| c.to_string());
     }
     #[cfg(not(windows))]
     {
         let resolved = crate::process_util::resolve_command(c, None);
-        if resolved.contains('/') && Path::new(&resolved).exists() {
+        if resolved.contains('/') && is_executable_file(Path::new(&resolved)) {
             return Some(resolved);
         }
     }
@@ -761,5 +816,30 @@ mod tests {
         set_browser_pref(Some("netscape".into()));
         assert!(browser_pref().is_none() || std::env::var("MICHAEL_BROWSER").is_ok());
         set_browser_pref(None);
+    }
+
+    #[test]
+    fn egolite_candidate_paths_have_no_duplicates_and_executable_check_requires_exec_file() {
+        let ego = candidate_paths("egolite");
+        let mut deduped = ego.clone();
+        deduped.sort();
+        deduped.dedup();
+        assert_eq!(ego.len(), deduped.len(), "egolite candidate paths duplicated: {ego:?}");
+
+        let dir = std::env::temp_dir().join(format!("ol-cap-exec-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(existing_executable(dir.to_str().unwrap()).is_none(), "directory must not count as executable");
+
+        let plain = dir.join("not-exec");
+        std::fs::write(&plain, b"#!/bin/sh\n").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&plain, std::fs::Permissions::from_mode(0o644)).unwrap();
+            assert!(existing_executable(plain.to_str().unwrap()).is_none(), "non-exec file must fail");
+            std::fs::set_permissions(&plain, std::fs::Permissions::from_mode(0o755)).unwrap();
+            assert_eq!(existing_executable(plain.to_str().unwrap()).as_deref(), plain.to_str());
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

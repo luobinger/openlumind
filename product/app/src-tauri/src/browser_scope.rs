@@ -100,31 +100,46 @@ pub fn resolve(on: Option<&Value>, conv: Option<&str>) -> Result<Arc<Scope>, Str
 }
 
 pub fn release(handle: u64) -> Result<Arc<Scope>, String> {
-    REGISTRY.lock().map_err(|_| "browser scope lock poisoned")?.release(handle)
+    let scope = REGISTRY.lock().map_err(|_| "browser scope lock poisoned")?.release(handle)?;
+    super::cleanup_scope_state(scope.handle);
+    Ok(scope)
 }
 
 pub fn drain() -> Vec<Arc<Scope>> {
-    let Ok(mut registry) = REGISTRY.lock() else { return Vec::new() };
-    registry.scopes.drain().map(|(_, scope)| {
-        scope.active.store(false, Ordering::Release);
-        scope
-    }).collect()
+    let scopes: Vec<Arc<Scope>> = {
+        let Ok(mut registry) = REGISTRY.lock() else { return Vec::new() };
+        registry.scopes.drain().map(|(_, scope)| {
+            scope.active.store(false, Ordering::Release);
+            scope
+        }).collect()
+    };
+    for scope in &scopes {
+        super::cleanup_scope_state(scope.handle);
+    }
+    scopes
 }
 
 pub fn page(op: &str, conv: Option<&str>, id: Option<&Value>, label: Option<&str>) -> Result<Value, String> {
     let conv = conv.ok_or("browser_page requires a conversation id")?;
-    let mut registry = REGISTRY.lock().map_err(|_| "browser scope lock poisoned")?;
-    let scope = match op {
-        "get" => registry.page(conv, true)?,
-        "peek" | "hello" | "busy" | "idle" => registry.resolve(id, Some(conv))?,
-        "release" => {
-            let scope = registry.resolve(id, Some(conv))?;
-            let scope = registry.release(scope.handle)?;
-            super::retire(scope.clone());
-            scope
+    let mut released_handle = None;
+    let scope = {
+        let mut registry = REGISTRY.lock().map_err(|_| "browser scope lock poisoned")?;
+        match op {
+            "get" => registry.page(conv, true)?,
+            "peek" | "hello" | "busy" | "idle" => registry.resolve(id, Some(conv))?,
+            "release" => {
+                let scope = registry.resolve(id, Some(conv))?;
+                let scope = registry.release(scope.handle)?;
+                released_handle = Some(scope.handle);
+                super::retire(scope.clone());
+                scope
+            }
+            _ => return Err("unsupported browser_page operation".into()),
         }
-        _ => return Err("unsupported browser_page operation".into()),
     };
+    if let Some(handle) = released_handle {
+        super::cleanup_scope_state(handle);
+    }
     Ok(json!({"ok":true,"local":true,"on":scope.handle,"conv":conv,"label":label.unwrap_or(""),"main":false}))
 }
 

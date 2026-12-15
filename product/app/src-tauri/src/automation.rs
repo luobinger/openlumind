@@ -317,9 +317,23 @@ async fn read_rpc_response(mut response: reqwest::Response) -> Result<serde_json
 }
 
 fn is_chrome_app_name(name: &str) -> bool {
-    let lower = name.trim().to_lowercase();
+    let lower = name.trim().to_ascii_lowercase();
+    if lower.is_empty() {
+        return false;
+    }
+    let tail = lower.rsplit(['/', '\\']).next().unwrap_or(&lower);
+    let stem = tail.strip_suffix(".exe").unwrap_or(tail);
     lower.contains("google chrome")
-        || matches!(lower.as_str(), "chrome" | "chromium" | "chrome beta" | "chrome canary")
+        || lower.contains("chrome dev")
+        || lower.contains("chrome beta")
+        || lower.contains("chrome canary")
+        || lower.contains("chrome for testing")
+        || lower.contains("com.google.chrome")
+        || lower.contains("org.chromium.chromium")
+        || matches!(
+            stem,
+            "chrome" | "google-chrome" | "google-chrome-stable" | "chromium" | "chromium-browser"
+        )
 }
 
 /// 会抢占当前焦点或直接向当前前台窗口发键鼠的方法；读操作（截屏/列窗口/找元素）不拦。
@@ -329,90 +343,207 @@ fn method_touches_desktop_focus(method: &str) -> bool {
         || method == "screen.act"
         || matches!(
             method,
-            "app.click" | "app.type" | "app.drag" | "app.scroll" | "app.bring_to_current_space"
+            "app.click"
+                | "app.type"
+                | "app.drag"
+                | "app.scroll"
+                | "app.menu"
+                | "app.bring_to_current_space"
+                | "window.activate"
+                | "window.minimize"
+                | "window.restore"
         )
 }
 
 fn frontmost_app_name() -> Option<String> {
-    let out = crate::process_util::command("osascript")
-        .args([
-            "-e",
-            "tell application \"System Events\" to get name of first application process whose frontmost is true",
-        ])
-        .output()
-        .ok()?;
-    if !out.status.success() {
-        return None;
+    #[cfg(target_os = "macos")]
+    {
+        let out = crate::process_util::command("osascript")
+            .args([
+                "-e",
+                "tell application \"System Events\" to get name of first application process whose frontmost is true",
+            ])
+            .output()
+            .ok()?;
+        if !out.status.success() {
+            return None;
+        }
+        let name = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        (!name.is_empty()).then_some(name)
     }
-    let name = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    (!name.is_empty()).then_some(name)
+    #[cfg(not(target_os = "macos"))]
+    {
+        None
+    }
 }
 
-/// computer use 红线：不接管、不抢占用户正在使用的 Chrome。
-/// 显式指向 Chrome 的 app.* 动作直接拒绝；抢焦点的键鼠动作在前台是 Chrome 时拒绝。
-fn guard_user_chrome(method: &str, params: &serde_json::Value, frontmost: Option<&str>) -> Result<(), String> {
-    let explicit_chrome = params
-        .get("app")
-        .and_then(|v| v.as_str())
-        .is_some_and(is_chrome_app_name);
+fn process_name_for_pid(pid: i64) -> Option<String> {
+    if pid <= 0 {
+        return None;
+    }
+    #[cfg(unix)]
+    {
+        let out = crate::process_util::command("ps")
+            .args(["-p", &pid.to_string(), "-o", "comm="])
+            .output()
+            .ok()?;
+        if !out.status.success() {
+            return None;
+        }
+        let name = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        (!name.is_empty()).then_some(name)
+    }
+    #[cfg(windows)]
+    {
+        let out = crate::process_util::command("tasklist")
+            .args(["/FI", &format!("PID eq {pid}"), "/FO", "CSV", "/NH"])
+            .output()
+            .ok()?;
+        if !out.status.success() {
+            return None;
+        }
+        let line = String::from_utf8_lossy(&out.stdout).lines().next()?.trim().to_string();
+        let name = line.split(',').next()?.trim_matches('"').trim().to_string();
+        (!name.is_empty()).then_some(name)
+    }
+}
+
+fn guard_user_chrome_with_pid(
+    method: &str,
+    params: &serde_json::Value,
+    frontmost: Option<&str>,
+    pid_app: Option<&str>,
+) -> Result<(), String> {
+    let explicit_chrome = !method.starts_with("browser.")
+        && (["app", "title", "name", "bundle"]
+            .iter()
+            .any(|key| params.get(*key).and_then(|v| v.as_str()).is_some_and(is_chrome_app_name))
+            || pid_app.is_some_and(is_chrome_app_name));
     if explicit_chrome {
         return Err(format!(
-            "COMPUTER_CHROME_GUARD: computer use 不接管用户正在使用的 Chrome（method={method}）。请改用 browser 工具在 OL 自己的浏览器/ego-lite 独立实例里操作，网页操作不要占用用户 Chrome 窗口。"
+            "COMPUTER_CHROME_GUARD: target is user Chrome ({method}); use browser tool"
         ));
     }
     if method_touches_desktop_focus(method) && frontmost.is_some_and(is_chrome_app_name) {
         return Err(format!(
-            "COMPUTER_CHROME_GUARD: 当前前台是用户正在使用的 Chrome，拒绝发送 {method} 键鼠事件。请先把目标应用切到前台，或改用 browser 工具在独立浏览器实例里操作。"
+            "COMPUTER_CHROME_GUARD: frontmost app is user Chrome ({method}); use browser tool"
         ));
     }
     Ok(())
 }
 
+/// computer use 红线：不接管、不抢占用户正在使用的 Chrome。
+/// 显式指向 Chrome 的动作直接拒绝；抢焦点的键鼠动作在前台是 Chrome 时拒绝。
+fn guard_user_chrome(method: &str, params: &serde_json::Value, frontmost: Option<&str>) -> Result<(), String> {
+    guard_user_chrome_with_pid(method, params, frontmost, None)
+}
+
+fn png_dimensions_from_file(path: &std::path::Path) -> Option<(u32, u32)> {
+    use std::io::Read;
+    let mut file = std::fs::File::open(path).ok()?;
+    let mut buf = [0u8; 24];
+    file.read_exact(&mut buf).ok()?;
+    if &buf[0..8] != b"\x89PNG\r\n\x1a\n" {
+        return None;
+    }
+    let w = u32::from_be_bytes([buf[16], buf[17], buf[18], buf[19]]);
+    let h = u32::from_be_bytes([buf[20], buf[21], buf[22], buf[23]]);
+    Some((w, h))
+}
 
 async fn local_sim_rpc(method: &str, params: &serde_json::Value) -> Option<serde_json::Value> {
     if !method.starts_with("sim.") {
         return None;
     }
-    let udid = params.get("udid").and_then(|v| v.as_str()).unwrap_or("");
+    let udid = params.get("udid").and_then(|v| v.as_str()).map(str::trim).unwrap_or("");
     match method {
         "sim.info" => {
             if udid.is_empty() {
-                return Some(serde_json::json!({"ok": false, "code": "BAD_PARAMS", "error": "缺少 udid"}));
+                return Some(serde_json::json!({"ok": false, "code": "BAD_PARAMS", "error": "missing udid"}));
             }
-            match crate::mobile::mobile_sim_screenshot(udid.to_string(), None).await {
-                Ok(shot) if shot.get("ok").and_then(|v| v.as_bool()) == Some(true) => {
-                    let scale = shot.get("scale").and_then(|v| v.as_f64()).unwrap_or(1.0);
+            let list_res = match crate::mobile::mobile_simctl(
+                vec!["list".into(), "devices".into(), "-j".into()],
+                Some(5000),
+                None,
+            )
+            .await
+            {
+                Ok(v) => v,
+                Err(e) => return Some(serde_json::json!({"ok": false, "code": "SERVICE", "error": e})),
+            };
+            if list_res.get("missing_xcode").and_then(|v| v.as_bool()) == Some(true) {
+                return Some(serde_json::json!({"ok": false, "code": "NO_XCODE", "error": "Xcode or xcrun missing"}));
+            }
+            let stdout = list_res.get("stdout").and_then(|v| v.as_str()).unwrap_or("");
+            let mut found_state: Option<String> = None;
+            let mut found_dtype: Option<String> = None;
+            if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(stdout) {
+                if let Some(runtimes) = parsed.get("devices").and_then(|v| v.as_object()) {
+                    for devices in runtimes.values().filter_map(|v| v.as_array()) {
+                        if let Some(dev) = devices.iter().find(|d| d.get("udid").and_then(|u| u.as_str()) == Some(udid)) {
+                            found_state = dev.get("state").and_then(|s| s.as_str()).map(str::to_string);
+                            found_dtype = dev.get("deviceTypeIdentifier").and_then(|s| s.as_str()).map(str::to_string);
+                            break;
+                        }
+                    }
+                }
+            }
+            let Some(state) = found_state else {
+                return Some(serde_json::json!({"ok": false, "code": "NOT_FOUND", "error": format!("simulator {udid} not found")}));
+            };
+            if state != "Booted" {
+                return Some(serde_json::json!({"ok": false, "code": "NOT_BOOTED", "error": format!("simulator {udid} state={state}")}));
+            }
+            let scale = if found_dtype.as_deref().is_some_and(|d| d.contains("iPad") || d.contains("Duo")) {
+                2.0
+            } else {
+                3.0
+            };
+            // 只拍临时文件读 24 字节 PNG IHDR 宽高后立即删除，不做整图 base64 编码。
+            let tmp = std::env::temp_dir().join(format!("openlumind-siminfo-{}.png", uuid::Uuid::new_v4()));
+            let tmp_s = tmp.to_string_lossy().to_string();
+            let shot = crate::mobile::mobile_simctl(
+                vec!["io".into(), udid.to_string(), "screenshot".into(), tmp_s],
+                Some(10_000),
+                None,
+            )
+            .await;
+            let dims = png_dimensions_from_file(&tmp);
+            let _ = std::fs::remove_file(&tmp);
+            match (shot, dims) {
+                (Ok(v), Some((w, h))) if v.get("ok").and_then(|b| b.as_bool()) == Some(true) => {
                     Some(serde_json::json!({
                         "ok": true,
                         "screen": {
-                            "width_pt": shot.get("width_pt").and_then(|v| v.as_f64()).unwrap_or(0.0),
-                            "height_pt": shot.get("height_pt").and_then(|v| v.as_f64()).unwrap_or(0.0),
+                            "width_pt": (f64::from(w) / scale).round(),
+                            "height_pt": (f64::from(h) / scale).round(),
                             "scale": scale
                         }
                     }))
                 }
-                Ok(shot) if shot.get("missing_xcode").and_then(|v| v.as_bool()) == Some(true) => {
-                    Some(serde_json::json!({"ok": false, "code": "NO_XCODE", "error": "未找到 Xcode 或 xcrun"}))
-                }
-                Ok(shot) => Some(serde_json::json!({
+                (Ok(v), _) => Some(serde_json::json!({
                     "ok": false,
                     "code": "SERVICE",
-                    "error": shot.get("stderr").and_then(|v| v.as_str()).unwrap_or("simctl 截图失败")
+                    "error": v.get("stderr").and_then(|s| s.as_str()).unwrap_or("simctl screenshot failed")
                 })),
-                Err(e) => Some(serde_json::json!({"ok": false, "code": "SERVICE", "error": e})),
+                (Err(e), _) => Some(serde_json::json!({"ok": false, "code": "SERVICE", "error": e})),
             }
         }
         "sim.hid" => Some(serde_json::json!({
             "ok": false,
             "code": "HID_UNSUPPORTED",
-            "error": "当前随包自动化服务没有 CoreSimulator HID 输入通道（simctl 未提供点击/按键接口）；截图、安装、启动、日志可用，点击请按截图坐标由用户手动操作。"
+            "error": "HID_UNSUPPORTED: simctl lacks CoreSimulator HID input"
         })),
         "sim.ui" => Some(serde_json::json!({
             "ok": false,
             "code": "AX_UNAVAILABLE",
-            "error": "当前随包自动化服务没有模拟器辅助功能树读取通道；请按截图给坐标。"
+            "error": "AX_UNAVAILABLE: simulator accessibility tree unavailable"
         })),
-        _ => None,
+        _ => Some(serde_json::json!({
+            "ok": false,
+            "code": "SIM_UNSUPPORTED",
+            "error": format!("SIM_UNSUPPORTED: {method}")
+        })),
     }
 }
 
@@ -424,10 +555,22 @@ pub async fn automation_call(
     method: String,
     params: serde_json::Value,
 ) -> Result<serde_json::Value, String> {
-    let frontmost = method_touches_desktop_focus(&method)
-        .then(frontmost_app_name)
+    let touches_focus = method_touches_desktop_focus(&method);
+    let target_pid = (!method.starts_with("browser."))
+        .then(|| params.get("pid").and_then(|v| v.as_i64()).filter(|p| *p > 0))
         .flatten();
-    guard_user_chrome(&method, &params, frontmost.as_deref())?;
+    let (frontmost, pid_app) = if touches_focus || target_pid.is_some() {
+        tokio::task::spawn_blocking(move || {
+            let f = if touches_focus { frontmost_app_name() } else { None };
+            let p = target_pid.and_then(process_name_for_pid);
+            (f, p)
+        })
+        .await
+        .map_err(|e| e.to_string())?
+    } else {
+        (None, None)
+    };
+    guard_user_chrome_with_pid(&method, &params, frontmost.as_deref(), pid_app.as_deref())?;
     // iOS 模拟器的 sim.* 由前端直接经 automation_call 调用；自动化服务没有这些方法时，
     // 在这里用 simctl 给出真实结果或明确错误码，不能让前端落到「服务没有回应」。
     if let Some(result) = local_sim_rpc(&method, &params).await {
@@ -578,6 +721,16 @@ mod tests {
         assert!(guard_user_chrome("app.click", &chrome, Some("Notes")).is_err());
         let notes = serde_json::json!({"app": "Notes"});
         assert!(guard_user_chrome("app.click", &notes, Some("Notes")).is_ok());
+
+        // 扩充后的标识表、window.* / app.menu、title/name/bundle/pid 均受拦截
+        for name in ["Chrome Dev", "Chrome for Testing", "chrome.exe", "google-chrome", "com.google.Chrome", "org.chromium.chromium"] {
+            assert!(is_chrome_app_name(name), "must recognize {name}");
+        }
+        for method in ["window.activate", "window.minimize", "window.restore", "app.menu"] {
+            assert!(guard_user_chrome(method, &empty, Some("Google Chrome")).is_err(), "{method}");
+            assert!(guard_user_chrome(method, &serde_json::json!({"title": "Chrome Dev"}), Some("Notes")).is_err(), "{method}");
+        }
+        assert!(super::guard_user_chrome_with_pid("app.click", &serde_json::json!({"pid": 1234}), Some("Notes"), Some("Google Chrome")).is_err());
     }
 }
 

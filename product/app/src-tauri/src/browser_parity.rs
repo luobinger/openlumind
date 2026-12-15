@@ -95,6 +95,7 @@ pub fn browser_close_session(id: Option<Value>) -> Result<Value, String> {
     }
     let scope = crate::browser::scope::resolve(id.as_ref(), None)?;
     let scope = crate::browser::scope::release(scope.handle)?;
+    crate::browser::cleanup_scope_state(scope.handle);
     MIRROR_ACTIVE.lock().map_err(|_| "mirror lock poisoned")?
         .retain(|_, mirror| !mirror.owner.upgrade().is_some_and(|owner| Arc::ptr_eq(&owner, &scope)));
     crate::browser::retire(scope);

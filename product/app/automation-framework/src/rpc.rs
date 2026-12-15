@@ -440,6 +440,7 @@ impl RpcServer {
     /// （`lock().unwrap()` 在中毒时 panic，而中毒会连环杀掉整个 sidecar）。
     #[cfg(all(feature = "system", any(target_os = "macos", target_os = "windows")))]
     fn screen_method(method: &str, params: serde_json::Value) -> Result<serde_json::Value> {
+        Self::enforce_chrome_guard(method, &params, None)?;
         match method {
             #[cfg(all(feature = "system", any(target_os = "macos", target_os = "windows")))]
             "screen.elements" | "screen.probe" => {
@@ -1071,6 +1072,275 @@ if let data = try? JSONSerialization.data(withJSONObject: out), let s = String(d
         })
     }
 
+    fn is_chrome_identifier(name: &str) -> bool {
+        let lower = name.trim().to_ascii_lowercase();
+        if lower.is_empty() {
+            return false;
+        }
+        let tail = lower.rsplit(['/', '\\']).next().unwrap_or(&lower);
+        let stem = tail.strip_suffix(".exe").unwrap_or(tail);
+        lower.contains("google chrome")
+            || lower.contains("chrome dev")
+            || lower.contains("chrome beta")
+            || lower.contains("chrome canary")
+            || lower.contains("chrome for testing")
+            || lower.contains("com.google.chrome")
+            || lower.contains("org.chromium.chromium")
+            || matches!(
+                stem,
+                "chrome" | "google-chrome" | "google-chrome-stable" | "chromium" | "chromium-browser"
+            )
+    }
+
+    fn method_touches_desktop_focus(method: &str) -> bool {
+        method.starts_with("mouse.")
+            || method.starts_with("keyboard.")
+            || method == "screen.act"
+            || matches!(
+                method,
+                "app.click"
+                    | "app.type"
+                    | "app.drag"
+                    | "app.scroll"
+                    | "app.menu"
+                    | "app.bring_to_current_space"
+                    | "window.activate"
+                    | "window.minimize"
+                    | "window.restore"
+            )
+    }
+
+    fn mouse_target_coords(method: &str, params: &serde_json::Value) -> Vec<(f64, f64)> {
+        let coord = |key: &str| -> Option<f64> {
+            let v = params.get(key)?;
+            v.as_f64().or_else(|| v.as_str().and_then(|s| s.trim().parse::<f64>().ok()))
+        };
+        if method == "mouse.drag" {
+            let pick = |names: &[&str]| names.iter().find_map(|k| coord(k));
+            let mut pts = Vec::new();
+            if let (Some(x), Some(y)) = (
+                pick(&["from_x", "x", "start_x", "startX", "fromX"]),
+                pick(&["from_y", "y", "start_y", "startY", "fromY"]),
+            ) {
+                pts.push((x, y));
+            }
+            if let (Some(x), Some(y)) = (
+                pick(&["to_x", "toX", "end_x", "endX"]),
+                pick(&["to_y", "toY", "end_y", "endY"]),
+            ) {
+                pts.push((x, y));
+            }
+            return pts;
+        }
+        if let (Some(x), Some(y)) = (coord("x"), coord("y")) {
+            return vec![(x, y)];
+        }
+        Vec::new()
+    }
+
+    fn guard_chrome_request<F>(
+        method: &str,
+        params: &serde_json::Value,
+        frontmost_names: &[String],
+        explicit_pid_names: &[String],
+        window_stack: &[crate::vision::WinRect],
+        cursor_pos: Option<(f64, f64)>,
+        mut pid_names: F,
+    ) -> Result<()>
+    where
+        F: FnMut(i32) -> Vec<String>,
+    {
+        if method.starts_with("browser.") {
+            return Ok(());
+        }
+        let explicit_chrome = ["app", "title", "name", "bundle"]
+            .iter()
+            .any(|k| params.get(*k).and_then(|v| v.as_str()).is_some_and(Self::is_chrome_identifier))
+            || explicit_pid_names.iter().any(|n| Self::is_chrome_identifier(n));
+        if explicit_chrome {
+            return Err(Error::System(format!(
+                "COMPUTER_CHROME_GUARD: target is user Chrome ({method})"
+            )));
+        }
+        if Self::method_touches_desktop_focus(method)
+            && frontmost_names.iter().any(|n| Self::is_chrome_identifier(n))
+        {
+            return Err(Error::System(format!(
+                "COMPUTER_CHROME_GUARD: frontmost app is user Chrome ({method})"
+            )));
+        }
+        if method.starts_with("mouse.") && method != "mouse.position" {
+            let mut points = Self::mouse_target_coords(method, params);
+            if points.is_empty() {
+                if let Some(pos) = cursor_pos {
+                    points.push(pos);
+                }
+            }
+            for (px, py) in points {
+                if let Some(top) = window_stack.iter().find(|w| w.contains(px, py)) {
+                    if pid_names(top.pid).iter().any(|n| Self::is_chrome_identifier(n)) {
+                        return Err(Error::System(format!(
+                            "COMPUTER_CHROME_GUARD: mouse coordinates ({px},{py}) hit user Chrome window ({method})"
+                        )));
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[cfg(feature = "system")]
+    fn enforce_chrome_guard(
+        method: &str,
+        params: &serde_json::Value,
+        cursor_pos: Option<(f64, f64)>,
+    ) -> Result<()> {
+        if method.starts_with("browser.") {
+            return Ok(());
+        }
+        let mut frontmost_names: Vec<String> = Vec::new();
+        let mut explicit_pid_names: Vec<String> = Vec::new();
+        let mut stack: Vec<crate::vision::WinRect> = Vec::new();
+
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
+        {
+            if let Some(pid) = crate::platform::tree::frontmost_pid() {
+                if let Some(name) = crate::platform::tree::name_of(pid) {
+                    frontmost_names.push(name);
+                }
+                if let Some(exe) = crate::platform::tree::exe_path_of(pid) {
+                    frontmost_names.push(exe);
+                }
+            }
+            if let Some(pid) = params.get("pid").and_then(|v| v.as_i64()).filter(|p| *p > 0) {
+                let p = pid as i32;
+                if let Some(name) = crate::platform::tree::name_of(p) {
+                    explicit_pid_names.push(name);
+                }
+                if let Some(exe) = crate::platform::tree::exe_path_of(p) {
+                    explicit_pid_names.push(exe);
+                }
+            }
+            if matches!(
+                method,
+                "app.click"
+                    | "app.type"
+                    | "app.scroll"
+                    | "app.drag"
+                    | "app.menu"
+                    | "app.bring_to_current_space"
+                    | "screen.act"
+            ) {
+                if let Ok(resolved) = Self::resolve_ax_pid(params) {
+                    if let Some(name) = crate::platform::tree::name_of(resolved) {
+                        explicit_pid_names.push(name);
+                    }
+                    if let Some(exe) = crate::platform::tree::exe_path_of(resolved) {
+                        explicit_pid_names.push(exe);
+                    }
+                }
+            }
+            if matches!(method, "window.activate" | "window.minimize" | "window.restore") {
+                let needle = ["title", "app", "name"]
+                    .iter()
+                    .find_map(|k| params.get(*k).and_then(|v| v.as_str()))
+                    .map(str::trim)
+                    .unwrap_or("")
+                    .to_ascii_lowercase();
+                if !needle.is_empty() {
+                    if let Ok(wins) = crate::platform::get_window_controller().enumerate_windows() {
+                        for w in wins {
+                            if w.title.to_ascii_lowercase().contains(&needle)
+                                || w.process_name.to_ascii_lowercase().contains(&needle)
+                            {
+                                explicit_pid_names.push(w.process_name);
+                                explicit_pid_names.push(w.title);
+                            }
+                        }
+                    }
+                }
+            }
+            if frontmost_names.is_empty() {
+                if let Ok(wins) = crate::platform::get_window_controller().enumerate_windows() {
+                    for w in wins.into_iter().filter(|w| w.is_frontmost) {
+                        frontmost_names.push(w.process_name);
+                        frontmost_names.push(w.title);
+                    }
+                }
+            }
+            if method.starts_with("mouse.") && method != "mouse.position" {
+                stack = crate::system::window_stack();
+            }
+            Self::guard_chrome_request(
+                method,
+                params,
+                &frontmost_names,
+                &explicit_pid_names,
+                &stack,
+                cursor_pos,
+                |pid| {
+                    let mut names = Vec::new();
+                    if let Some(name) = crate::platform::tree::name_of(pid) {
+                        names.push(name);
+                    }
+                    if let Some(exe) = crate::platform::tree::exe_path_of(pid) {
+                        names.push(exe);
+                    }
+                    names
+                },
+            )
+        }
+
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        {
+            let _ = &mut stack;
+            if let Ok(wins) = crate::platform::get_window_controller().enumerate_windows() {
+                for w in &wins {
+                    if w.is_frontmost {
+                        frontmost_names.push(w.process_name.clone());
+                        frontmost_names.push(w.title.clone());
+                    }
+                }
+                if matches!(method, "window.activate" | "window.minimize" | "window.restore") {
+                    let needle = ["title", "app", "name"]
+                        .iter()
+                        .find_map(|k| params.get(*k).and_then(|v| v.as_str()))
+                        .map(str::trim)
+                        .unwrap_or("")
+                        .to_ascii_lowercase();
+                    if !needle.is_empty() {
+                        for w in &wins {
+                            if w.title.to_ascii_lowercase().contains(&needle)
+                                || w.process_name.to_ascii_lowercase().contains(&needle)
+                            {
+                                explicit_pid_names.push(w.process_name.clone());
+                                explicit_pid_names.push(w.title.clone());
+                            }
+                        }
+                    }
+                }
+            }
+            Self::guard_chrome_request(
+                method,
+                params,
+                &frontmost_names,
+                &explicit_pid_names,
+                &stack,
+                cursor_pos,
+                |_| Vec::new(),
+            )
+        }
+    }
+
+    #[cfg(not(feature = "system"))]
+    fn enforce_chrome_guard(
+        method: &str,
+        params: &serde_json::Value,
+        cursor_pos: Option<(f64, f64)>,
+    ) -> Result<()> {
+        Self::guard_chrome_request(method, params, &[], &[], &[], cursor_pos, |_| Vec::new())
+    }
+
     fn execute_method(&self, method: &str, params: serde_json::Value) -> Result<serde_json::Value> {
         // 分流放在拿锁之前。走到这里的 screen.* 只可能来自 recorder.replay 的
         // re-dispatch（正常路径在 accept 那一层就被挪走了）。详见 screen_method 上面那段。
@@ -1085,6 +1355,18 @@ if let data = try? JSONSerialization.data(withJSONObject: out), let s = String(d
             return Self::screen_method(method, params);
         }
         let mut agent = self.agent.lock().unwrap();
+        #[cfg(feature = "system")]
+        let cursor_pos = if method.starts_with("mouse.")
+            && method != "mouse.position"
+            && Self::mouse_target_coords(method, &params).is_empty()
+        {
+            agent.mouse_location().ok().map(|(x, y)| (x as f64, y as f64))
+        } else {
+            None
+        };
+        #[cfg(not(feature = "system"))]
+        let cursor_pos = None;
+        Self::enforce_chrome_guard(method, &params, cursor_pos)?;
         
         match method {
             // 浏览器方法
@@ -2585,5 +2867,110 @@ mod browser_receipt_tests {
             !body.contains("Persistent profile"),
             "又在这条分发里按请求参数编 note 了: {body}"
         );
+    }
+}
+
+#[cfg(test)]
+mod chrome_guard_tests {
+    use super::RpcServer;
+    use crate::vision::WinRect;
+    use serde_json::json;
+
+    #[test]
+    fn guard_blocks_chrome_by_name_pid_frontmost_and_split_screen_mouse_coords() {
+        let stack = vec![
+            WinRect { pid: 100, x: 0.0, y: 0.0, w: 600.0, h: 900.0 },
+            WinRect { pid: 200, x: 600.0, y: 0.0, w: 600.0, h: 900.0 },
+        ];
+        let pid_lookup = |pid: i32| match pid {
+            100 => vec!["Notes".to_string()],
+            200 => vec!["Google Chrome".to_string(), "com.google.Chrome".to_string()],
+            _ => Vec::new(),
+        };
+
+        // 1. 显式 window.* / app.menu / pid 指向 Chrome 一律拦
+        for m in ["window.activate", "window.minimize", "window.restore", "app.menu"] {
+            assert!(
+                RpcServer::guard_chrome_request(
+                    m,
+                    &json!({"title": "Chrome for Testing"}),
+                    &["Notes".into()],
+                    &[],
+                    &stack,
+                    None,
+                    pid_lookup,
+                )
+                .is_err(),
+                "{m} should reject Chrome title"
+            );
+        }
+        assert!(RpcServer::guard_chrome_request(
+            "app.click",
+            &json!({"pid": 200}),
+            &["Notes".into()],
+            &["Google Chrome".into()],
+            &stack,
+            None,
+            pid_lookup,
+        )
+        .is_err());
+
+        // 2. 分屏场景：前台是 Notes，但 mouse.click 坐标落在右侧 Chrome 窗口上 -> 拦
+        assert!(RpcServer::guard_chrome_request(
+            "mouse.click",
+            &json!({"x": 750, "y": 300}),
+            &["Notes".into()],
+            &[],
+            &stack,
+            None,
+            pid_lookup,
+        )
+        .is_err());
+
+        // 3. 分屏场景：坐标落在左侧 Notes 窗口上 -> 放行
+        assert!(RpcServer::guard_chrome_request(
+            "mouse.click",
+            &json!({"x": 200, "y": 300}),
+            &["Notes".into()],
+            &[],
+            &stack,
+            None,
+            pid_lookup,
+        )
+        .is_ok());
+
+        // 4. mouse.drag 终点落在 Chrome 窗口 -> 拦
+        assert!(RpcServer::guard_chrome_request(
+            "mouse.drag",
+            &json!({"x": 200, "y": 300, "toX": 800, "toY": 400}),
+            &["Notes".into()],
+            &[],
+            &stack,
+            None,
+            pid_lookup,
+        )
+        .is_err());
+
+        // 5. browser.* 与只读 screen.capture 放行
+        assert!(RpcServer::guard_chrome_request(
+            "browser.goto",
+            &json!({"url": "https://example.com"}),
+            &["Google Chrome".into()],
+            &[],
+            &stack,
+            None,
+            pid_lookup,
+        )
+        .is_ok());
+        assert!(RpcServer::guard_chrome_request(
+            "screen.capture",
+            &json!({}),
+            &["Google Chrome".into()],
+            &[],
+            &stack,
+            None,
+            pid_lookup,
+        )
+        .is_ok());
     }
 }

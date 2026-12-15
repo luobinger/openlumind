@@ -111,6 +111,7 @@ struct AutomationState {
     last_mouse: Mutex<Option<(f64, f64)>>,
     draw_marks: AtomicBool,
     diagnostics: Mutex<diagnostics::Diagnostics>,
+    extension_dirs: Mutex<Option<Vec<String>>>,
 }
 
 impl Default for AutomationState {
@@ -122,6 +123,7 @@ impl Default for AutomationState {
             window_opened: AtomicBool::new(false), last_mouse: Mutex::new(None),
             draw_marks: AtomicBool::new(true),
             diagnostics: Mutex::new(diagnostics::Diagnostics::default()),
+            extension_dirs: Mutex::new(None),
         }
     }
 }
@@ -195,6 +197,8 @@ fn configure_new_tab(scope: &Arc<scope::Scope>, tab: &Arc<Tab>) -> Result<(), St
         run_immediately: Some(true),
     })
     .map_err(|e| format!("安装页面错误观测器失败: {e}"))?;
+    ext::replay_init_scripts(scope.handle, tab)?;
+    route::replay_routes(scope.handle, tab)?;
     // JS 对话框会把整个页面挂起：之后每一条 CDP 调用都超时，看起来像「点了没反应、截图拿不到」，
     // 模型只能反复重试。这里自动按确定（prompt 用它的默认值），把它说了什么记进 LAST_DIALOG，
     // 下一次快照带给模型。用 Weak 不用 Arc：监听器存在 tab 自己身上，拿 Arc 会成环、tab 永远释放不掉。
@@ -604,36 +608,50 @@ fn profile_dir_name(kind_id: &str) -> String {
 }
 
 /// 用户配置要加载的浏览器扩展目录（未打包的目录，不是 .crx）。
-static EXTENSION_DIRS: LazyLock<Mutex<Vec<String>>> = LazyLock::new(|| Mutex::new(Vec::new()));
+/// `None` 表示尚未显式配置，回退读取环境变量；`Some(vec![])` 表示显式清空，不再回退环境变量。
+static EXTENSION_DIRS: LazyLock<Mutex<Option<Vec<String>>>> = LazyLock::new(|| Mutex::new(None));
+
+fn filter_valid_extension_dirs(dirs: Vec<String>) -> Vec<String> {
+    dirs.into_iter()
+        .map(|d| d.trim().to_string())
+        .filter(|d| !d.is_empty() && std::path::Path::new(d).is_dir())
+        .collect()
+}
 
 /// 设定要加载的扩展目录列表。只保留真实存在的目录——传进来一个不存在的路径，
 /// 浏览器要么整个启动失败、要么默默忽略，两种都比在这里先筛掉更难查。
 pub fn set_extension_dirs(dirs: Vec<String>) {
-    let kept: Vec<String> = dirs
-        .into_iter()
-        .map(|d| d.trim().to_string())
-        .filter(|d| !d.is_empty() && std::path::Path::new(d).is_dir())
-        .collect();
+    let kept = filter_valid_extension_dirs(dirs);
     if let Ok(mut slot) = EXTENSION_DIRS.lock() {
-        *slot = kept;
+        *slot = Some(kept);
     }
 }
 
 pub(crate) fn extension_dirs() -> Vec<String> {
     if let Ok(slot) = EXTENSION_DIRS.lock() {
-        if !slot.is_empty() {
-            return slot.clone();
+        if let Some(dirs) = slot.as_ref() {
+            return dirs.clone();
         }
     }
     std::env::var("MICHAEL_BROWSER_EXTENSIONS")
         .ok()
-        .map(|v| {
-            v.split(',')
-                .map(|s| s.trim().to_string())
-                .filter(|s| !s.is_empty() && std::path::Path::new(s).is_dir())
-                .collect()
-        })
+        .map(|v| filter_valid_extension_dirs(v.split(',').map(str::to_string).collect()))
         .unwrap_or_default()
+}
+
+pub(crate) fn set_scope_extension_dirs(scope: &scope::Scope, dirs: Option<Vec<String>>) {
+    if let Ok(mut slot) = scope.automation.extension_dirs.lock() {
+        *slot = dirs.map(filter_valid_extension_dirs);
+    }
+}
+
+pub(crate) fn extension_dirs_for_scope(scope: &scope::Scope) -> Vec<String> {
+    if let Ok(slot) = scope.automation.extension_dirs.lock() {
+        if let Some(dirs) = slot.as_ref() {
+            return dirs.clone();
+        }
+    }
+    extension_dirs()
 }
 
 fn launch(scope: &Arc<scope::Scope>) -> Result<Session, String> {
@@ -643,7 +661,7 @@ fn launch(scope: &Arc<scope::Scope>) -> Result<Session, String> {
         crate::capture::browser_pref().as_deref(),
     )
     .ok_or("未找到 Chrome / Edge / Brave / Chromium，无法启动浏览器自动化。请先安装其一。")?;
-    let exts = extension_dirs();
+    let exts = extension_dirs_for_scope(scope);
     // Make intranet/localhost dev servers reachable: ignore self-signed certs and
     // bypass any system/corporate proxy for private addresses (so "内网不能访问"
     // doesn't happen), while still letting public sites use the proxy.
@@ -1521,7 +1539,7 @@ fn snapshot(scope: &scope::Scope, tab: &Tab, result: Option<String>) -> Result<B
     let dialog = scope.automation.last_dialog.lock().ok().and_then(|mut slot| slot.take());
     let opened_tab = scope.automation.opened_tab.lock().ok().and_then(|mut slot| slot.take());
     let overlay_dismissed = scope.automation.overlay_dismissed.lock().ok().and_then(|mut slot| slot.take());
-    let raw = tab.evaluate("({errors:(window.__MERR__||[]).slice(0,80),firstError:window.__MFIRST__||null,network:(window.__MNET__||[]).splice(0,80),readyState:document.readyState,visibility:document.visibilityState})", false)
+    let raw = tab.evaluate("(()=>{const n=window.__MNET__||[],at=window.__MNET_AT__||0,fresh=n.filter(e=>e&&e.id>at);if(fresh.length)window.__MNET_AT__=fresh[fresh.length-1].id;return {errors:(window.__MERR__||[]).slice(0,80),firstError:window.__MFIRST__||null,network:fresh.slice(0,80),readyState:document.readyState,visibility:document.visibilityState};})()", false)
         .ok().and_then(|result| result.value).unwrap_or(serde_json::Value::Null);
     let diagnostics = scope.automation.diagnostics.lock().map_err(|_| "browser diagnostics lock poisoned")?
         .snapshot(tab.get_target_id(), &url, &raw, std::time::Instant::now());
@@ -3060,6 +3078,7 @@ end tell"#,
 pub async fn browser_close(on: Option<serde_json::Value>) -> Result<(), String> {
     let scope = scope::resolve(on.as_ref(), None)?;
     let scope = scope::release(scope.handle)?;
+    cleanup_scope_state(scope.handle);
     crate::embedded_browser::close_scope(&scope);
     tauri::async_runtime::spawn_blocking(move || {
         let session = take_browser_session(&scope);
@@ -3125,7 +3144,15 @@ pub fn close_all() {
     }
 }
 
+pub(crate) fn cleanup_scope_state(handle: u64) {
+    ext::cleanup_scope(handle);
+    route::cleanup_scope(handle);
+    probe::cleanup_scope(handle);
+    plugins::cleanup_scope(handle);
+}
+
 pub fn retire(scope: Arc<scope::Scope>) {
+    cleanup_scope_state(scope.handle);
     crate::embedded_browser::close_scope(&scope);
     crate::openlumind_browser::release_scope(scope.clone());
     let session = take_browser_session(&scope);
@@ -3548,6 +3575,52 @@ mod tests {
         assert!(!PAGE_OBSERVER_SCRIPT.contains("reqBody"));
         assert!(!PAGE_OBSERVER_SCRIPT.contains("responseText"));
         assert!(!PAGE_OBSERVER_SCRIPT.contains("setRequestHeader"));
+    }
+
+    #[test]
+    fn page_observer_aligns_michael_flag_and_avoids_body_reads_or_mnetlog_duplication() {
+        assert!(PAGE_OBSERVER_SCRIPT.contains("__MICHAEL_IDE_OBSERVER__"));
+        assert!(!PAGE_OBSERVER_SCRIPT.contains("__MNETLOG__"));
+        assert!(!PAGE_OBSERVER_SCRIPT.contains("response.clone().text"));
+        assert!(!PAGE_OBSERVER_SCRIPT.contains("__MROUTE__"));
+    }
+
+    #[test]
+    fn extension_dirs_clear_does_not_revert_to_env_and_scopes_are_isolated() {
+        let dir = std::env::temp_dir().join(format!("ol-ext-scope-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let dir_str = dir.to_string_lossy().to_string();
+
+        let prev_env = std::env::var_os("MICHAEL_BROWSER_EXTENSIONS");
+        std::env::set_var("MICHAEL_BROWSER_EXTENSIONS", &dir_str);
+        if let Ok(mut slot) = EXTENSION_DIRS.lock() {
+            *slot = None;
+        }
+        assert_eq!(extension_dirs(), vec![dir_str.clone()]);
+
+        // 显式清空后不得回退到环境变量
+        set_extension_dirs(Vec::new());
+        assert!(extension_dirs().is_empty());
+
+        // 会话级隔离
+        let p1 = scope::page("get", Some("ext-iso-1"), None, None).unwrap();
+        let p2 = scope::page("get", Some("ext-iso-2"), None, None).unwrap();
+        let s1 = scope::resolve(p1.get("on"), None).unwrap();
+        let s2 = scope::resolve(p2.get("on"), None).unwrap();
+        set_scope_extension_dirs(&s1, Some(vec![dir_str.clone()]));
+        assert_eq!(extension_dirs_for_scope(&s1), vec![dir_str]);
+        assert!(extension_dirs_for_scope(&s2).is_empty());
+
+        let _ = scope::release(s1.handle);
+        let _ = scope::release(s2.handle);
+        if let Ok(mut slot) = EXTENSION_DIRS.lock() {
+            *slot = None;
+        }
+        match prev_env {
+            Some(v) => std::env::set_var("MICHAEL_BROWSER_EXTENSIONS", v),
+            None => std::env::remove_var("MICHAEL_BROWSER_EXTENSIONS"),
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

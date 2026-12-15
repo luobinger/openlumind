@@ -4,6 +4,7 @@
 //! 拆成子模块是因为 browser.rs 已经过大，且这些动作只依赖 with_tab 与协议类型。
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex};
 
 use headless_chrome::protocol::cdp::Emulation::{
@@ -12,9 +13,12 @@ use headless_chrome::protocol::cdp::Emulation::{
 };
 use headless_chrome::protocol::cdp::Network::{ConnectionType, EmulateNetworkConditions};
 use headless_chrome::protocol::cdp::Page::{AddScriptToEvaluateOnNewDocument, RemoveScriptToEvaluateOnNewDocument};
+use headless_chrome::Tab;
 use serde_json::{json, Value};
 
 use super::{with_tab, BrowserState};
+
+const MAX_INIT_SCRIPTS: usize = 32;
 
 #[derive(Clone)]
 struct InitScript {
@@ -27,12 +31,129 @@ struct InitScript {
 
 static INIT_SCRIPTS: LazyLock<Mutex<HashMap<u64, Vec<InitScript>>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
+static INIT_SCRIPT_SEQ: AtomicU64 = AtomicU64::new(1);
+
+pub(crate) fn cleanup_scope(handle: u64) {
+    if let Ok(mut scripts) = INIT_SCRIPTS.lock() {
+        scripts.remove(&handle);
+    }
+}
+
+pub(crate) fn replay_init_scripts(handle: u64, tab: &Tab) -> Result<(), String> {
+    let snapshot = {
+        let scripts = INIT_SCRIPTS.lock().map_err(|_| "init script lock poisoned")?;
+        scripts.get(&handle).cloned().unwrap_or_default()
+    };
+    if snapshot.is_empty() {
+        return Ok(());
+    }
+    let mut new_ids: Vec<(String, String)> = Vec::with_capacity(snapshot.len());
+    for script in &snapshot {
+        let added = tab
+            .call_method(AddScriptToEvaluateOnNewDocument {
+                source: script.source.clone(),
+                world_name: script.world_name.clone(),
+                include_command_line_api: None,
+                run_immediately: Some(true),
+            })
+            .map_err(|e| format!("重放初始化脚本 {} 失败: {e}", script.id))?;
+        new_ids.push((script.id.clone(), added.identifier));
+    }
+    let mut scripts = INIT_SCRIPTS.lock().map_err(|_| "init script lock poisoned")?;
+    if let Some(list) = scripts.get_mut(&handle) {
+        for (id, cdp_id) in new_ids {
+            if let Some(item) = list.iter_mut().find(|s| s.id == id) {
+                item.cdp_identifier = cdp_id;
+            }
+        }
+    }
+    Ok(())
+}
 
 fn json_string(value: &Value) -> String {
     value.as_str().map(|s| s.to_string()).unwrap_or_else(|| value.to_string())
 }
 
-/// 控制台：返回页面记录到的 console 输出与错误事件（控制台、脚本、资源加载失败）。
+fn format_console_report(console: &[Value], errors: &[Value], errors_only: bool) -> Result<String, String> {
+    let mut entries: Vec<Value> = Vec::new();
+    let mut error_texts: Vec<String> = Vec::new();
+
+    for entry in console {
+        let level = entry.get("level").and_then(Value::as_str).unwrap_or("log");
+        if errors_only && !matches!(level, "error" | "warn") {
+            continue;
+        }
+        let text = entry.get("text").and_then(Value::as_str).unwrap_or("").to_string();
+        let at = entry.get("at").and_then(Value::as_u64).unwrap_or(0);
+        if level == "error" && !text.is_empty() {
+            error_texts.push(text.clone());
+        }
+        entries.push(json!({
+            "level": level,
+            "from": "console",
+            "text": text,
+            "at": at,
+        }));
+    }
+
+    for entry in errors {
+        let kind = entry.get("kind").and_then(Value::as_str).unwrap_or("error");
+        if errors_only && !matches!(kind, "console" | "script" | "resource" | "rejection") {
+            continue;
+        }
+        let error = entry.get("error").and_then(Value::as_str).unwrap_or("Error");
+        let message = entry.get("message").and_then(Value::as_str).unwrap_or("");
+        if kind == "console"
+            && !message.is_empty()
+            && error_texts.iter().any(|existing| existing == message || existing.contains(message))
+        {
+            continue;
+        }
+        let text = if message.is_empty() {
+            error.to_string()
+        } else {
+            format!("{error}: {message}")
+        };
+        entries.push(json!({
+            "level": "error",
+            "from": kind,
+            "text": text,
+            "at": entry.get("at").and_then(Value::as_u64).unwrap_or(0),
+        }));
+    }
+
+    let error_count = entries
+        .iter()
+        .filter(|e| e.get("level").and_then(Value::as_str) == Some("error"))
+        .count();
+    let warn_count = entries
+        .iter()
+        .filter(|e| e.get("level").and_then(Value::as_str) == Some("warn"))
+        .count();
+    let summary = if entries.is_empty() {
+        if errors_only {
+            "控制台没有错误或警告。".to_string()
+        } else {
+            "控制台没有记录。".to_string()
+        }
+    } else {
+        format!(
+            "控制台共 {} 条（errors={}, warnings={}）",
+            entries.len(),
+            error_count,
+            warn_count
+        )
+    };
+    serde_json::to_string(&json!({
+        "errors": error_count,
+        "warnings": warn_count,
+        "entries": entries,
+        "summary": summary,
+    }))
+    .map_err(|e| e.to_string())
+}
+
+/// 控制台：返回页面记录到的 console 输出与错误事件（结构化 JSON，含 errors/warnings/entries/summary）。
 #[tauri::command]
 pub async fn browser_console(errors_only: Option<bool>, on: Option<Value>) -> Result<BrowserState, String> {
     let errors_only = errors_only.unwrap_or(true);
@@ -45,47 +166,13 @@ pub async fn browser_console(errors_only: Option<bool>, on: Option<Value>) -> Re
         let value: Value = serde_json::from_str(&raw).unwrap_or(Value::Null);
         let console = value.get("console").and_then(Value::as_array).cloned().unwrap_or_default();
         let errors = value.get("errors").and_then(Value::as_array).cloned().unwrap_or_default();
-        let mut lines: Vec<String> = Vec::new();
-        for entry in &console {
-            let level = entry.get("level").and_then(Value::as_str).unwrap_or("log");
-            if errors_only && !matches!(level, "error" | "warn") {
-                continue;
-            }
-            let text = entry.get("text").and_then(Value::as_str).unwrap_or("");
-            lines.push(format!("[{level}] {text}"));
-        }
-        if !errors_only || lines.is_empty() {
-            for entry in &errors {
-                let kind = entry.get("kind").and_then(Value::as_str).unwrap_or("error");
-                if errors_only && !matches!(kind, "console" | "script" | "resource" | "rejection") {
-                    continue;
-                }
-                let error = entry.get("error").and_then(Value::as_str).unwrap_or("Error");
-                let message = entry.get("message").and_then(Value::as_str).unwrap_or("");
-                if errors_only && kind == "console" && lines.iter().any(|l| l.contains(message)) {
-                    continue;
-                }
-                lines.push(if message.is_empty() {
-                    format!("[{kind}] {error}")
-                } else {
-                    format!("[{kind}] {error}: {message}")
-                });
-            }
-        }
-        if lines.is_empty() {
-            Ok(Some(if errors_only {
-                "控制台没有错误或警告。".to_string()
-            } else {
-                "控制台没有记录。".to_string()
-            }))
-        } else {
-            Ok(Some(format!("控制台最近 {} 条：\n{}", lines.len(), lines.join("\n"))))
-        }
+        let out = format_console_report(&console, &errors, errors_only)?;
+        Ok(Some(out))
     })
     .await
 }
 
-/// 网络面板：列出页面 fetch / XHR 请求；pick 传条目 id 时返回该条详情与响应预览。
+/// 网络面板：列出页面 fetch / XHR 请求；pick 为纯数字时返回条目详情，否则按 urlPath/origin 子串过滤。
 #[tauri::command]
 pub async fn browser_network(
     pick: Option<String>,
@@ -94,35 +181,57 @@ pub async fn browser_network(
 ) -> Result<BrowserState, String> {
     let problems_only = problems_only.unwrap_or(false);
     with_tab(on, move |tab, _scope| {
-        let raw = super::eval_string(tab, "JSON.stringify(window.__MNETLOG__||window.__MNET__||[])").unwrap_or_else(|| "[]".into());
+        let raw = super::eval_string(tab, "JSON.stringify(window.__MNET__||[])").unwrap_or_else(|| "[]".into());
         let entries: Vec<Value> = serde_json::from_str(&raw).unwrap_or_default();
-        if let Some(pick) = pick.as_deref().map(str::trim).filter(|p| !p.is_empty()) {
-            let found = entries.iter().find(|entry| {
-                entry.get("id").map(json_string).as_deref() == Some(pick)
-            });
-            return match found {
-                Some(entry) => Ok(Some(format!(
-                    "请求 #{} 详情：\n{}",
-                    entry.get("id").map(json_string).unwrap_or_default(),
-                    serde_json::to_string_pretty(entry).unwrap_or_default()
-                ))),
-                None => Ok(Some(format!(
-                    "没有找到网络请求 id={pick}。先 browser(action=\"network\") 看条目清单。"
-                ))),
-            };
+        let pick_trimmed = pick.as_deref().map(str::trim).filter(|p| !p.is_empty());
+        if let Some(pick_str) = pick_trimmed {
+            if pick_str.chars().all(|c| c.is_ascii_digit()) {
+                let found = entries.iter().find(|entry| {
+                    entry.get("id").map(json_string).as_deref() == Some(pick_str)
+                });
+                return match found {
+                    Some(entry) => Ok(Some(format!(
+                        "请求 #{} 详情：\n{}",
+                        entry.get("id").map(json_string).unwrap_or_default(),
+                        serde_json::to_string_pretty(entry).unwrap_or_default()
+                    ))),
+                    None => Ok(Some(format!(
+                        "没有找到网络请求 id={pick_str}。先 browser(action=\"network\") 看条目清单。"
+                    ))),
+                };
+            }
         }
+        let needle = pick_trimmed.map(|s| s.to_ascii_lowercase());
         let visible: Vec<&Value> = entries
             .iter()
             .filter(|entry| {
-                if !problems_only {
-                    return true;
+                if problems_only {
+                    let status = entry.get("status").and_then(Value::as_u64).unwrap_or(0);
+                    if !(status == 0 || status >= 400) {
+                        return false;
+                    }
                 }
-                let status = entry.get("status").and_then(Value::as_u64).unwrap_or(0);
-                status == 0 || status >= 400
+                if let Some(ref q) = needle {
+                    let url_path = entry
+                        .get("urlPath")
+                        .or_else(|| entry.get("path"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_ascii_lowercase();
+                    let origin = entry
+                        .get("origin")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_ascii_lowercase();
+                    return url_path.contains(q) || origin.contains(q);
+                }
+                true
             })
             .collect();
         if visible.is_empty() {
-            return Ok(Some(if problems_only {
+            return Ok(Some(if let Some(q) = pick_trimmed {
+                format!("网络面板没有匹配 \"{q}\" 的请求。")
+            } else if problems_only {
                 "网络面板没有失败请求（状态 0 或 >=400）。".to_string()
             } else {
                 "网络面板没有记录到 fetch / XHR 请求。".to_string()
@@ -143,15 +252,37 @@ pub async fn browser_network(
             let tail = duration.map(|ms| format!(" {ms}ms")).unwrap_or_default();
             lines.push(format!("#{id} {method} {status} {path} [{kind}]{tail}"));
         }
+        let filter_note = match (problems_only, pick_trimmed) {
+            (true, Some(q)) => format!("（仅失败请求，过滤 {q}）"),
+            (true, None) => "（仅失败请求）".to_string(),
+            (false, Some(q)) => format!("（过滤 {q}）"),
+            (false, None) => String::new(),
+        };
         let header = format!(
-            "网络面板：共 {} 条记录{}，最近 {} 条（用 browser(action=\"network\", id=<id>) 看详情）：",
+            "网络面板：共 {} 条记录{}，匹配 {} 条（用 browser(action=\"network\", id=<id>) 看详情）：",
             entries.len(),
-            if problems_only { "（仅失败请求）" } else { "" },
+            filter_note,
             visible.len().min(60)
         );
         Ok(Some(format!("{header}\n{}", lines.join("\n"))))
     })
     .await
+}
+
+fn validate_geolocation(latitude: Option<f64>, longitude: Option<f64>) -> Result<Option<(f64, f64)>, String> {
+    match (latitude, longitude) {
+        (None, None) => Ok(None),
+        (Some(_), None) | (None, Some(_)) => Err("latitude 和 longitude 必须成对提供".into()),
+        (Some(lat), Some(lng)) => {
+            if !lat.is_finite() || !(-90.0..=90.0).contains(&lat) {
+                return Err("latitude 必须是 -90 到 90 之间的有限数字".into());
+            }
+            if !lng.is_finite() || !(-180.0..=180.0).contains(&lng) {
+                return Err("longitude 必须是 -180 到 180 之间的有限数字".into());
+            }
+            Ok(Some((lat, lng)))
+        }
+    }
 }
 
 /// 浏览器环境模拟：配色方案、网络节流、时区、语言、地理位置、UA。reset=true 复原。
@@ -168,29 +299,44 @@ pub async fn browser_emulate(
     on: Option<Value>,
 ) -> Result<BrowserState, String> {
     let reset = reset.unwrap_or(false);
+    let coords = if reset {
+        None
+    } else {
+        validate_geolocation(latitude, longitude)?
+    };
     with_tab(on, move |tab, _scope| {
         let mut applied: Vec<String> = Vec::new();
         if reset {
-            tab.call_method(SetEmulatedMedia { media: Some(String::new()), features: Some(Vec::new()) })
-                .map_err(|e| format!("重置配色方案失败: {e}"))?;
-            tab.call_method(SetTimezoneOverride { timezone_id: String::new() })
-                .map_err(|e| format!("重置时区失败: {e}"))?;
-            tab.call_method(SetLocaleOverride { locale: Some(String::new()) })
-                .map_err(|e| format!("重置语言失败: {e}"))?;
-            tab.call_method(SetGeolocationOverride {
+            let mut errors: Vec<String> = Vec::new();
+            if let Err(e) = tab.call_method(SetEmulatedMedia { media: Some(String::new()), features: Some(Vec::new()) }) {
+                errors.push(format!("重置配色方案失败: {e}"));
+            }
+            if let Err(e) = tab.call_method(SetTimezoneOverride { timezone_id: String::new() }) {
+                errors.push(format!("重置时区失败: {e}"));
+            }
+            if let Err(e) = tab.call_method(SetLocaleOverride { locale: Some(String::new()) }) {
+                errors.push(format!("重置语言失败: {e}"));
+            }
+            if let Err(e) = tab.call_method(SetGeolocationOverride {
                 latitude: None, longitude: None, accuracy: None, altitude: None,
                 altitude_accuracy: None, heading: None, speed: None,
-            })
-            .map_err(|e| format!("重置地理位置失败: {e}"))?;
-            tab.call_method(SetUserAgentOverride {
+            }) {
+                errors.push(format!("重置地理位置失败: {e}"));
+            }
+            if let Err(e) = tab.call_method(SetUserAgentOverride {
                 user_agent: String::new(), accept_language: None, platform: None, user_agent_metadata: None,
-            })
-            .map_err(|e| format!("重置 UA 失败: {e}"))?;
-            tab.call_method(EmulateNetworkConditions {
+            }) {
+                errors.push(format!("重置 UA 失败: {e}"));
+            }
+            if let Err(e) = tab.call_method(EmulateNetworkConditions {
                 offline: false, latency: 0.0, download_throughput: -1.0, upload_throughput: -1.0,
                 connection_Type: None, packet_loss: None, packet_queue_length: None, packet_reordering: None,
-            })
-            .map_err(|e| format!("重置网络节流失败: {e}"))?;
+            }) {
+                errors.push(format!("重置网络节流失败: {e}"));
+            }
+            if !errors.is_empty() {
+                return Err(errors.join("；"));
+            }
             applied.push("已重置全部模拟项".to_string());
         } else {
             if let Some(scheme) = scheme.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
@@ -215,7 +361,7 @@ pub async fn browser_emulate(
                     .map_err(|e| format!("设置语言失败: {e}"))?;
                 applied.push(format!("locale={loc}"));
             }
-            if let (Some(lat), Some(lng)) = (latitude, longitude) {
+            if let Some((lat, lng)) = coords {
                 tab.call_method(SetGeolocationOverride {
                     latitude: Some(lat), longitude: Some(lng), accuracy: Some(10.0),
                     altitude: None, altitude_accuracy: None, heading: None, speed: None,
@@ -301,6 +447,12 @@ pub async fn browser_init_script(
                 if source.len() > 256 * 1024 {
                     return Err("初始化脚本超过 256 KB 上限".into());
                 }
+                {
+                    let scripts = INIT_SCRIPTS.lock().map_err(|_| "init script lock poisoned")?;
+                    if scripts.get(&handle).is_some_and(|list| list.len() >= MAX_INIT_SCRIPTS) {
+                        return Err(format!("单会话初始化脚本最多 {MAX_INIT_SCRIPTS} 条，请先 remove 或 clear"));
+                    }
+                }
                 let cdp = tab
                     .call_method(AddScriptToEvaluateOnNewDocument {
                         source: source.clone(),
@@ -311,7 +463,12 @@ pub async fn browser_init_script(
                     .map_err(|e| format!("注入初始化脚本失败: {e}"))?;
                 let mut scripts = INIT_SCRIPTS.lock().map_err(|_| "init script lock poisoned")?;
                 let list = scripts.entry(handle).or_default();
-                let entry_id = id.clone().unwrap_or_else(|| format!("s{}", list.len() + 1));
+                let entry_id = id
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string)
+                    .unwrap_or_else(|| format!("s{}", INIT_SCRIPT_SEQ.fetch_add(1, Ordering::Relaxed)));
                 let entry = InitScript {
                     id: entry_id.clone(),
                     label: label.clone().unwrap_or_else(|| entry_id.clone()),
@@ -341,20 +498,24 @@ pub async fn browser_init_script(
             "remove" | "delete" => {
                 let target = id.clone().or_else(|| label.clone())
                     .ok_or_else(|| "init_script remove 需要 id 或 label".to_string())?;
-                let mut scripts = INIT_SCRIPTS.lock().map_err(|_| "init script lock poisoned")?;
-                let list = scripts.entry(handle).or_default();
-                let Some(pos) = list.iter().position(|s| s.id == target || s.label == target) else {
-                    return Ok(Some(format!("没有找到初始化脚本 id/label={target}")));
+                let removed = {
+                    let mut scripts = INIT_SCRIPTS.lock().map_err(|_| "init script lock poisoned")?;
+                    let list = scripts.entry(handle).or_default();
+                    let Some(pos) = list.iter().position(|s| s.id == target || s.label == target) else {
+                        return Ok(Some(format!("没有找到初始化脚本 id/label={target}")));
+                    };
+                    list.remove(pos)
                 };
-                let removed = list.remove(pos);
                 let _ = tab.call_method(RemoveScriptToEvaluateOnNewDocument {
                     identifier: removed.cdp_identifier,
                 });
                 Ok(Some(format!("已移除初始化脚本 id={} label={}", removed.id, removed.label)))
             }
             "clear" | "reset" => {
-                let mut scripts = INIT_SCRIPTS.lock().map_err(|_| "init script lock poisoned")?;
-                let list = scripts.remove(&handle).unwrap_or_default();
+                let list = {
+                    let mut scripts = INIT_SCRIPTS.lock().map_err(|_| "init script lock poisoned")?;
+                    scripts.remove(&handle).unwrap_or_default()
+                };
                 let mut removed = 0usize;
                 for script in list {
                     if tab.call_method(RemoveScriptToEvaluateOnNewDocument {
@@ -399,6 +560,33 @@ mod tests {
 
         assert!(network_profile_for_test(&json!("bogus")).is_err());
         assert!(network_profile_for_test(&json!(42)).is_err());
+    }
+
+    #[test]
+    fn console_report_returns_json_and_never_skips_merr_when_warn_present() {
+        let console = vec![json!({"level": "warn", "text": "deprecated api", "at": 100})];
+        let errors = vec![json!({"kind": "script", "error": "TypeError", "message": "boom"})];
+        let out = format_console_report(&console, &errors, true).unwrap();
+        let parsed: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(parsed["errors"], 1);
+        assert_eq!(parsed["warnings"], 1);
+        let entries = parsed["entries"].as_array().unwrap();
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0]["level"], "warn");
+        assert_eq!(entries[1]["level"], "error");
+        assert_eq!(entries[1]["from"], "script");
+        assert!(entries[1]["text"].as_str().unwrap().contains("boom"));
+    }
+
+    #[test]
+    fn emulate_rejects_half_coordinates_and_out_of_range_values() {
+        assert!(validate_geolocation(None, None).unwrap().is_none());
+        assert!(validate_geolocation(Some(31.2), None).is_err());
+        assert!(validate_geolocation(None, Some(121.5)).is_err());
+        assert!(validate_geolocation(Some(95.0), Some(121.5)).is_err());
+        assert!(validate_geolocation(Some(31.2), Some(200.0)).is_err());
+        assert!(validate_geolocation(Some(f64::NAN), Some(121.5)).is_err());
+        assert_eq!(validate_geolocation(Some(31.2), Some(121.5)).unwrap(), Some((31.2, 121.5)));
     }
 
     #[test]
@@ -486,7 +674,7 @@ mod tests {
                 .find_map(|line| line.strip_prefix('#').and_then(|rest| rest.split_whitespace().next()).map(str::to_string))
                 .expect("network 列表应带 id");
             let detail = browser_network(Some(pick_id), None, on.clone()).await.unwrap().result.unwrap_or_default();
-            assert!(detail.contains("bodyPreview") || detail.contains("\"ok\":true"), "detail={detail}");
+            assert!(detail.contains("/api/thing"), "detail={detail}");
 
             let emulated = browser_emulate(
                 Some("dark".into()),
@@ -526,6 +714,7 @@ mod tests {
                 Some(false),
                 Some(false),
                 on.clone(),
+                None,
             ).await.unwrap().result.unwrap_or_default();
             assert!(routed.contains("/api/thing"), "route add={routed}");
             let forced = super::super::browser_eval(
@@ -538,9 +727,9 @@ mod tests {
                 on.clone(),
             ).await.unwrap().result.unwrap_or_default();
             assert!(xhr_forced.contains("503") && xhr_forced.contains("forced"), "route xhr={xhr_forced}");
-            let route_list = super::super::route::browser_route(None, None, None, None, None, None, None, None, on.clone()).await.unwrap().result.unwrap_or_default();
+            let route_list = super::super::route::browser_route(None, None, None, None, None, None, None, None, on.clone(), None).await.unwrap().result.unwrap_or_default();
             assert!(route_list.contains("hits=2"), "route list={route_list}");
-            super::super::route::browser_route(None, None, None, None, None, None, None, Some(true), on.clone()).await.unwrap();
+            super::super::route::browser_route(None, None, None, None, None, None, None, Some(true), on.clone(), None).await.unwrap();
 
             let probe = super::super::probe::browser_probe(
                 Some("arm".into()), Some("/api/probe".into()), None, None, None, None,
