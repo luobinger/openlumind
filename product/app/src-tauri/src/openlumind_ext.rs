@@ -150,6 +150,7 @@ mod tests {
 
     #[test]
     fn copy_image_rejects_paths_outside_workspace() {
+        let _roots_guard = crate::files::roots_serial();
         assert!(ol_copy_image("/etc/passwd".into()).is_err());
     }
 }

@@ -164,6 +164,7 @@ mod tests {
 
     #[test]
     fn compat_file_ops_enforce_workspace_boundary() {
+        let _roots_guard = crate::files::roots_serial();
         let outside = "/etc/openlumind-should-not-write";
         assert!(append_file(outside.into(), "x".into()).is_err());
         let patch = apply_patch(json!({"path": outside, "content": "x"}));

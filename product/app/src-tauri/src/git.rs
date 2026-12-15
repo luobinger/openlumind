@@ -2629,6 +2629,7 @@ mod git_show_tests {
 
     #[test]
     fn git_show_reaches_into_history_which_diff_and_blame_cannot() {
+        let _roots_guard = crate::files::roots_serial();
         let dir = tmp_repo("hist");
         let root = dir.to_string_lossy().to_string();
         crate::files::register_workspace_root(root.clone()).ok();
@@ -2900,6 +2901,7 @@ mod git_conflict_resolution_tests {
     /// 固化进历史，而且看不出哪里错了。
     #[test]
     fn accepting_the_deleting_side_removes_the_file_instead_of_staging_an_empty_one() {
+        let _roots_guard = crate::files::roots_serial();
         let repo = Repo::new("moddel");
         std::fs::write(repo.dir.join("foo.txt"), "base\n").unwrap();
         repo.git(&["add", "-A"]);
@@ -2943,6 +2945,7 @@ mod git_conflict_resolution_tests {
     /// 现在按原始字节读写，选中那一侧的 blob 必须**一个字节不差**地落到磁盘和索引里。
     #[test]
     fn a_conflicted_binary_file_is_restored_byte_for_byte() {
+        let _roots_guard = crate::files::roots_serial();
         let repo = Repo::new("binary");
         let mut base = b"\x89PNG\r\n\x1a\n".to_vec();
         base.extend_from_slice(&[0x00, 0x01, 0xFF, 0xFE, b'b', b'a', b's', b'e']);
@@ -2995,6 +2998,7 @@ mod git_conflict_resolution_tests {
     /// 丢的是一个跟这次冲突毫无关系的文件。
     #[test]
     fn resolving_a_path_with_glob_characters_does_not_take_its_neighbours_with_it() {
+        let _roots_guard = crate::files::roots_serial();
         let repo = Repo::new("glob");
         std::fs::write(repo.dir.join("a*.txt"), "base\n").unwrap();
         std::fs::write(repo.dir.join("ab.txt"), "innocent\n").unwrap();
@@ -3040,6 +3044,7 @@ mod git_conflict_resolution_tests {
     /// 这是①那条的另一半：不看退出码时，这种调用同样会写一个空文件然后返回 Ok。
     #[test]
     fn resolving_a_file_that_is_not_conflicted_fails_loudly() {
+        let _roots_guard = crate::files::roots_serial();
         let repo = Repo::new("noconflict");
         std::fs::write(repo.dir.join("a.txt"), "hello\n").unwrap();
         repo.git(&["add", "-A"]);
@@ -3064,6 +3069,7 @@ mod git_conflict_resolution_tests {
     /// 报的却是「当前不是冲突状态」——而同一个面板上一行正把它显示为冲突文件。
     #[test]
     fn a_conflict_resolves_when_the_opened_folder_is_a_subdirectory_of_the_repo() {
+        let _roots_guard = crate::files::roots_serial();
         let repo = Repo::new("subdir");
         std::fs::create_dir_all(repo.dir.join("sub")).unwrap();
         std::fs::write(repo.dir.join("sub/bar.txt"), "base\n").unwrap();
@@ -3130,6 +3136,7 @@ mod git_conflict_resolution_tests {
     /// 只断言 Ok 是抓不到的。
     #[test]
     fn merge_versions_reads_the_working_copy_when_the_opened_folder_is_a_subdirectory() {
+        let _roots_guard = crate::files::roots_serial();
         let repo = Repo::new("subdir-merge-versions");
         std::fs::create_dir_all(repo.dir.join("sub")).unwrap();
         std::fs::write(repo.dir.join("sub/bar.txt"), "base\n").unwrap();

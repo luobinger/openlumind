@@ -348,6 +348,7 @@ mod tests {
 
     #[test]
     fn npm_real_imports_distinguish_declared_installed_alias_optional_and_comments() {
+        let _roots_guard = crate::files::roots_serial();
         let root = fixture();
         std::fs::write(root.join("package.json"), r##"{"name":"self-package","dependencies":{"present":"1","missing":"1"},"optionalDependencies":{"optional":"1"},"imports":{"#local":"./a.js"}}"##).unwrap();
         std::fs::write(root.join("tsconfig.json"), r#"{ // JSONC alias
@@ -371,6 +372,7 @@ mod tests {
 
     #[test]
     fn pip_imports_use_real_metadata_mapping_and_exempt_builtin_relative_local_optional() {
+        let _roots_guard = crate::files::roots_serial();
         let root = fixture();
         std::fs::write(root.join("requirements.txt"), "Pillow>=10\nrequests>=2\n").unwrap();
         std::fs::write(root.join("local.py"), "").unwrap();
@@ -386,6 +388,7 @@ mod tests {
 
     #[test]
     fn pyproject_optional_groups_and_multiline_dependencies_are_not_guessed_as_packages() {
+        let _roots_guard = crate::files::roots_serial();
         let root = fixture();
         std::fs::write(root.join("pyproject.toml"), "[project]\nname = 'fixture'\ndependencies = [\n 'required-package>=1',\n]\n[project.optional-dependencies]\nextra = ['optional-package>=2']\n").unwrap();
         let report = import_diagnostics(&root, &root.join("entry.py"), "import required_package\nimport optional_package\n");
@@ -396,6 +399,7 @@ mod tests {
 
     #[test]
     fn health_tool_reaches_import_analysis_and_diagnosed_write_keeps_cas() {
+        let _roots_guard = crate::files::roots_serial();
         let root = fixture();
         std::fs::write(root.join("package.json"), r#"{"dependencies":{"missing":"1"}}"#).unwrap();
         let file = root.join("main.js");
@@ -410,6 +414,7 @@ mod tests {
 
     #[test]
     fn real_file_tools_reject_explicit_omission_and_preserve_b5_exactness() {
+        let _roots_guard = crate::files::roots_serial();
         let root = fixture();
         let file = root.join("main.js").to_string_lossy().into_owned();
         let original = "const first = 1;\r\nconst second = 2;\nconst third = 3;\r\n";
@@ -430,6 +435,7 @@ mod tests {
 
     #[test]
     fn write_diagnostics_flags_are_advisory_and_700_plus_80_is_exact() {
+        let _roots_guard = crate::files::roots_serial();
         let root = fixture();
         let file = root.join("main.js");
         std::fs::write(&file, "const row = 1;\n".repeat(700)).unwrap();

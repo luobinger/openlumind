@@ -132,6 +132,7 @@ mod tests {
     #[cfg(unix)]
     #[tokio::test]
     async fn controlled_download_reaches_local_fixture_and_refuses_unsafe_or_expired_requests() {
+        let _roots_guard = crate::files::roots_serial();
         use std::net::TcpListener;
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/wave3-browser/download").join(uuid::Uuid::new_v4().to_string());
         std::fs::create_dir_all(&root).unwrap();

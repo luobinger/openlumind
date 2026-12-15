@@ -3724,6 +3724,7 @@ mod browser_e2e_real_chrome {
     #[test]
     #[ignore = "launches two explicitly isolated headless Chromium processes"]
     fn two_real_scopes_navigate_export_and_old_close_race() {
+        let _roots_guard = crate::files::roots_serial();
         // 两个对话必须走真实 IPC 核心；mock 的独立字典抓不住全局 tab 泄漏。
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/wave3-browser/real-scopes").join(uuid::Uuid::new_v4().to_string());
         std::fs::create_dir_all(&root).unwrap();
@@ -3869,6 +3870,7 @@ mod browser_e2e_real_chrome {
 
     #[test]
     fn browser_pdf_validates_path_options_and_pdf_magic() {
+        let _roots_guard = crate::files::roots_serial();
         assert!(validate_pdf_path("").is_err());
         assert!(validate_pdf_path("   ").is_err());
         assert!(validate_pdf_path("/etc/openlumind-pdf-should-fail.pdf").is_err());

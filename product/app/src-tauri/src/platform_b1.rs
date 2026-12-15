@@ -858,6 +858,8 @@ mod tests {
 
     #[test]
     fn codebase_health_scan_and_honest_office_and_update_status() {
+        // 先根表锁、后环境锁：与 files/net 同序，避免并行清空根表或换 HOME 的窗口。
+        let _roots_guard = crate::files::roots_serial();
         let home = temp_dir("scan_home");
         let ws = home.join("repo");
         std::fs::create_dir_all(&ws).unwrap();
