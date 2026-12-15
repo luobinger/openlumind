@@ -732,6 +732,7 @@ pub fn run() {
             browser::probe::browser_rpc,
             browser::probe::browser_check,
             browser::probe::browser_peek,
+            browser::probe::browser_resolve_ref,
             browser::plugins::browser_extensions,
             mobile::mobile_adb,
             mobile::mobile_screencap,

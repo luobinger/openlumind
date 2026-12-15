@@ -417,3 +417,38 @@ pub async fn browser_peek(script: Option<String>, on: Option<Value>) -> Result<B
     })
     .await
 }
+
+/// 把前端传来的 `[data-mnode="n"]` / `[data-mref="n"]` 引用解析到当前页面元素；
+/// 元素已消失时返回 refused + stale_ref，让上层提示「重新截图/查找」而不是点到别处。
+#[tauri::command]
+pub async fn browser_resolve_ref(selector: String, on: Option<Value>) -> Result<Value, String> {
+    let selector = selector.trim().to_string();
+    if selector.is_empty() {
+        return Ok(json!({"selector": selector, "refused": false}));
+    }
+    let scope = super::scope::resolve(on.as_ref(), None)?;
+    tauri::async_runtime::spawn_blocking(move || -> Result<Value, String> {
+        let _operation = scope
+            .automation
+            .operation
+            .lock()
+            .map_err(|_| "browser operation state poisoned")?;
+        let tab = super::current_or_launch_tab(&scope)?;
+        let sel_literal = serde_json::to_string(&selector).map_err(|e| e.to_string())?;
+        let js = format!(
+            r#"(()=>{{
+const sel = {sel_literal};
+let el = null;
+try {{ el = document.querySelector(sel); }} catch (e) {{ return JSON.stringify({{selector:sel, refused:true, stale_ref:{{node:0, why:'bad_selector', was:sel, detail:String(e)}}}}); }}
+if (!el) return JSON.stringify({{selector:sel, refused:true, stale_ref:{{node:0, why:'element_gone', was:sel}}}});
+const r = el.getBoundingClientRect();
+if (r.width <= 0 && r.height <= 0) return JSON.stringify({{selector:sel, refused:true, stale_ref:{{node:0, why:'not_visible', was:sel}}}});
+return JSON.stringify({{selector:sel, refused:false, found:true, text:String(el.innerText||el.textContent||'').slice(0,200), rect:{{x:r.x,y:r.y,width:r.width,height:r.height}}}});
+}})()"#
+        );
+        let raw = super::eval_string(&tab, &js).unwrap_or_else(|| "{}".into());
+        Ok(serde_json::from_str(&raw).unwrap_or_else(|_| json!({"selector": selector, "refused": false})))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}

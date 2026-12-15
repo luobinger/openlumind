@@ -542,7 +542,7 @@ class CrossLayerContractTests(unittest.TestCase):
         for command in ("browser_route", "browser_downloads"):
             self.assertIn(f"pub async fn {command}(", route_browser, f"browser_route 缺命令 {command}")
             self.assertIn(f"browser::route::{command}", lib_src, f"lib.rs 未注册 {command}")
-        for command in ("browser_probe", "browser_rpc", "browser_check", "browser_peek"):
+        for command in ("browser_probe", "browser_rpc", "browser_check", "browser_peek", "browser_resolve_ref"):
             self.assertIn(f"pub async fn {command}(", probe_browser, f"browser_probe 缺命令 {command}")
             self.assertIn(f"browser::probe::{command}", lib_src, f"lib.rs 未注册 {command}")
         automation_src = (src_dir / "automation.rs").read_text(encoding="utf-8").split("#[cfg(test)]")[0]

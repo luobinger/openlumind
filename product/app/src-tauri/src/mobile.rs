@@ -120,7 +120,20 @@ fn run_with_timeout(
     timeout_ms: Option<u64>,
     stdin: Option<&str>,
 ) -> (Option<i32>, String, String, bool, Option<String>) {
+    run_with_timeout_env(program, args, timeout_ms, stdin, None)
+}
+
+fn run_with_timeout_env(
+    program: &str,
+    args: &[String],
+    timeout_ms: Option<u64>,
+    stdin: Option<&str>,
+    env: Option<(&str, String)>,
+) -> (Option<i32>, String, String, bool, Option<String>) {
     let mut cmd = Command::new(program);
+    if let Some((key, value)) = env {
+        cmd.env(key, value);
+    }
     cmd.args(args)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -381,9 +394,41 @@ pub async fn mobile_screencap(serial: String, max_side: Option<u32>) -> Result<V
     }))
 }
 
+fn preferred_xcode_developer_dir() -> Option<String> {
+    // 本机可能只把 CommandLineTools 设为 active dir，但 /Applications/Xcode.app 装着完整
+    // Xcode 和模拟器运行时；只信 xcode-select -p 会让 simctl 全部报 not a developer tool。
+    let full = Path::new("/Applications/Xcode.app/Contents/Developer");
+    if full.is_dir() {
+        return Some(full.to_string_lossy().to_string());
+    }
+    let (code, stdout, _, _, _) = run_with_timeout(
+        &crate::process_util::resolve_command("xcode-select", None),
+        &["-p".to_string()],
+        Some(5000),
+        None,
+    );
+    if code == Some(0) {
+        let dir = stdout.trim().to_string();
+        if !dir.is_empty() {
+            return Some(dir);
+        }
+    }
+    None
+}
+
 fn find_xcrun() -> Option<String> {
     let resolved = crate::process_util::resolve_command("xcrun", None);
     (resolved.contains('/') && Path::new(&resolved).exists()).then_some(resolved)
+}
+
+fn run_xcrun(
+    xcrun: &str,
+    args: &[String],
+    timeout_ms: Option<u64>,
+    stdin: Option<&str>,
+) -> (Option<i32>, String, String, bool, Option<String>) {
+    let env = preferred_xcode_developer_dir().map(|dir| ("DEVELOPER_DIR", dir));
+    run_with_timeout_env(xcrun, args, timeout_ms, stdin, env)
 }
 
 /// 查询 Xcode 与 iOS 模拟器运行时是否就绪。
@@ -393,28 +438,17 @@ pub async fn mobile_xcode() -> Result<Value, String> {
     if !macos {
         return Ok(json!({"macos": false}));
     }
-    let dev = run_with_timeout(
-        &crate::process_util::resolve_command("xcode-select", None),
-        &["-p".to_string()],
-        Some(5000),
-        None,
-    );
-    let developer_dir = if dev.0 == Some(0) {
-        Some(dev.1.trim().to_string()).filter(|s| !s.is_empty())
-    } else {
-        // 命令行工具路径不算完整 Xcode；检查默认 App 是否装了 iOS 模拟器运行时目录。
-        let default = Path::new("/Applications/Xcode.app/Contents/Developer");
-        default.is_dir().then(|| default.to_string_lossy().to_string())
-    };
-    let coresim = find_xcrun().is_some()
-        && run_with_timeout(
-            &crate::process_util::resolve_command("xcrun", None),
+    let developer_dir = preferred_xcode_developer_dir();
+    let coresim = find_xcrun().is_some_and(|xcrun| {
+        run_xcrun(
+            &xcrun,
             &["simctl".to_string(), "list".to_string(), "devices".to_string()],
             Some(8000),
             None,
         )
         .0
-        == Some(0);
+            == Some(0)
+    });
     Ok(json!({
         "macos": true,
         "developer_dir": developer_dir,
@@ -435,7 +469,7 @@ pub async fn mobile_simctl(
     let mut full = vec!["simctl".to_string()];
     full.extend(args);
     let (code, stdout, stderr, timed_out, spawn_error) =
-        run_with_timeout(&xcrun, &full, timeout_ms, stdin.as_deref());
+        run_xcrun(&xcrun, &full, timeout_ms, stdin.as_deref());
     Ok(json!({
         "ok": spawn_error.is_none() && !timed_out && code == Some(0),
         "code": code,
@@ -463,7 +497,7 @@ pub async fn mobile_sim_screenshot(udid: String, max_side: Option<u32>) -> Resul
         path_s.clone(),
     ];
     let (code, _stdout, stderr, timed_out, spawn_error) =
-        run_with_timeout(&xcrun, &args, Some(20_000), None);
+        run_xcrun(&xcrun, &args, Some(20_000), None);
     if spawn_error.is_some() || timed_out || code != Some(0) {
         let _ = std::fs::remove_file(&path);
         return Ok(json!({
@@ -585,7 +619,7 @@ pub async fn mobile_push_image(
             path.to_string_lossy().to_string(),
         ];
         let (code, stdout, stderr, timed_out, spawn_error) =
-            run_with_timeout(&xcrun, &args, Some(20_000), None);
+            run_xcrun(&xcrun, &args, Some(20_000), None);
         json!({
             "ok": spawn_error.is_none() && !timed_out && code == Some(0),
             "code": if spawn_error.is_none() && !timed_out && code == Some(0) { Value::Null } else { json!("ALBUM_PUSH_FAILED") },
@@ -654,6 +688,25 @@ mod tests {
         bytes.extend_from_slice(&1170u32.to_be_bytes());
         assert_eq!(png_dims(&bytes), Some((540, 1170)));
         assert_eq!(png_dims(b"not a png"), None);
+    }
+
+    #[tokio::test]
+    async fn macos_full_xcode_exposes_coresim_when_xcode_installed() {
+        if !Path::new("/Applications/Xcode.app/Contents/Developer").is_dir() {
+            return;
+        }
+        let value = mobile_xcode().await.expect("mobile_xcode");
+        assert_eq!(value.get("coresim").and_then(Value::as_bool), Some(true), "value={value}");
+        let dir = value.get("developer_dir").and_then(Value::as_str).unwrap_or("");
+        assert!(dir.contains("Xcode.app"), "developer_dir={dir}");
+    }
+
+    #[test]
+    fn preferred_xcode_dir_prefers_full_xcode_when_installed() {
+        if Path::new("/Applications/Xcode.app/Contents/Developer").is_dir() {
+            let dir = preferred_xcode_developer_dir().expect("应识别完整 Xcode");
+            assert!(dir.contains("Xcode.app"), "dir={dir}");
+        }
     }
 
     #[test]

@@ -89,3 +89,9 @@
 - 新增 `browser_check`（执行页面检测脚本并合并观察器的网络/控制台异常）与 `browser_peek`（computer 脚本求值）并注册到 lib.rs。
 - `automation_call` 入口加入 `guard_user_chrome`：显式 `app` 为 Google Chrome/Chrome/Chromium 的动作直接拒绝；检测到前台是 Chrome 时拒绝 `mouse.*`/`keyboard.*`/`screen.act`/`app.click/type/...` 等抢焦点操作；`screen.capture`/`app.windows` 等读操作与 `browser.*` 独立实例放行，错误码 `COMPUTER_CHROME_GUARD`。
 - 验证：Chrome 守卫单测通过、真实 Chrome 端到端（含 check）通过、跨层契约与守卫变异验证通过、`run_offline.sh` 984/984 ALL GREEN。未重装、未推送。
+
+## 第五批：Xcode 模拟器入口修复与 browser_resolve_ref
+
+- 修复 `mobile.rs` 的 Xcode 解析：xcode-select 指向 CommandLineTools 时优先改用 `/Applications/Xcode.app/Contents/Developer`，所有 xcrun 调用带 DEVELOPER_DIR；真实测试确认 coresim 可用（4/4 mobile 测试通过）。
+- 新增 `browser_resolve_ref` 并注册 lib.rs，返回 `{selector, refused, stale_ref}`；真实 Chrome 端到端验证 stale ref 返回 refused=true。
+- 契约 + 变异验证通过；`run_offline.sh` 984/984 ALL GREEN。未重装、未推送。

@@ -575,6 +575,12 @@ mod tests {
             ).await.unwrap().result.unwrap_or_default();
             assert!(checked.contains("页面检查"), "check={checked}");
 
+            let resolved = super::super::probe::browser_resolve_ref(
+                "[data-mnode=\"999\"]".into(),
+                on.clone(),
+            ).await.unwrap();
+            assert_eq!(resolved.get("refused").and_then(serde_json::Value::as_bool), Some(true), "resolve={resolved}");
+
             super::super::browser_eval(
                 "(()=>{const a=document.createElement('a');a.href='/file';a.download='fixture.txt';document.body.appendChild(a);a.click();a.remove();return 'clicked';})()".into(),
                 on.clone(),

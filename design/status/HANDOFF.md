@@ -112,3 +112,9 @@
 - `browser_check` / `browser_peek` 后端命令补齐并注册；check 合并页面检测脚本与控制台/网络异常，peek 供 computer 脚本在自动化浏览器内求值。
 - `automation_call` 入口加入用户 Chrome 红线：显式指向 Chrome 的 app.* 动作直接拒绝；前台是 Google Chrome/Chrome/Chromium 时拒绝 mouse.*/keyboard.*/screen.act 等抢焦点操作；读操作与 browser.* 独立实例放行，返回 `COMPUTER_CHROME_GUARD`。
 - 验证：Chrome 守卫单测通过、真实 Chrome 端到端（含 check）通过、跨层契约与守卫变异验证通过、`run_offline.sh` 984/984 ALL GREEN；仅功能分支，未重装、未推送。
+
+## 2026-12-15 第五批（Xcode 检测修复 + browser_resolve_ref）
+
+- mobile.rs：`preferred_xcode_developer_dir()` 优先识别 `/Applications/Xcode.app/Contents/Developer`（本机 xcode-select 指向 CLT 时 simctl 以前全找不到）；xcrun 调用统一注入 `DEVELOPER_DIR`，`mobile_xcode` 在装完整 Xcode 的机器上返回 `coresim:true`；新增真实 Xcode 检测测试。
+- browser_probe 新增 `browser_resolve_ref`：把 `[data-mnode]`/`[data-mref]` 解析到当前元素，元素消失/不可见/选择器非法时返回 `refused` + `stale_ref`；lib.rs 注册、跨层守卫、真实 Chrome 端到端覆盖。
+- 验证：mobile 4/4、真实 Chrome e2e 通过、契约 + resolve_ref 变异验证通过、`run_offline.sh` 984/984 ALL GREEN；未重装、未推送。
