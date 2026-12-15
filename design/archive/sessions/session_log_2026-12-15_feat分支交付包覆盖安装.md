@@ -1,6 +1,6 @@
 # 会话日志：feat/skills-delivery-bundle 交付包覆盖安装（2026-12-15）
 
-已装应用指纹：`lumind-ide` `78c301db20f23fb917f04954a1011514a096d73ffbbc4031c922b18f570eb0f6`（`78c301db…`），`openlumind-brain` `0250929b6eb503bd1a499119c0303db4d16e18a0975287c2bb1f7394717bc765`（`0250929b…`）；单一状态事实源见 [current.json](current.json)。
+已装应用指纹：`lumind-ide` `78c301db20f23fb917f04954a1011514a096d73ffbbc4031c922b18f570eb0f6`（`78c301db…`），`openlumind-brain` `0250929b6eb503bd1a499119c0303db4d16e18a0975287c2bb1f7394717bc765`（`0250929b…`）；单一状态事实源见 [current.json](../../status/current.json)。
 
 ## 构建与覆盖安装
 

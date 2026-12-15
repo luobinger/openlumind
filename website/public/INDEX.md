@@ -26,8 +26,9 @@
 
 - **产品基线**：**v1.2.0**（基于完整对齐的技术架构并合入调研前置行为双层驱动与主线程连搜隔离硬护栏，当前源码已完成路线 B1：`mdo 0.14.32` 前端基线换代与 Tier-1 IPC 收口，并叠加 B2 Wave 1–3：安全加固、终端/代理/AI 传输、网关自愈与模型生态、Code Map、桌面宿主上下文与浏览器会话隔离；二进制 `lumind-ide`，bundle id `ai.openlumind`）；实时已装包 SHA、回滚点、测试通过数与源码差集统一以单一事实源 [`design/status/current.json`](design/status/current.json) 与 [`design/status/HANDOFF.md`](design/status/HANDOFF.md) 为准。
 - **最新里程碑**：
+  - [e6c58be 合入与覆盖安装及真机冒烟](design/status/session_log_2026-12-15_e6c58be合入与覆盖安装及真机冒烟.md)（`feat/skills-delivery-bundle` 快进至 `e6c58be` 并构建覆盖安装 `~/Applications/OpenLumind.app`，随包代码核查与真机 `/health` 冒烟通过，`dev`/`main` 仍冻结；指纹见 [`current.json`](design/status/current.json)）。
   - [CHECK_MISSING 误报根治与 self 分支归档](design/status/session_log_2026-12-15_CHECK_MISSING误报根治与self分支归档.md)（`9dadbfa` 区分外部写入与工作区变更，根治 `CHECK_MISSING` 误报；`self-improve` 分支归档清理；未重装、未 push、`dev`/`main` 冻结）。
-  - [feat/skills-delivery-bundle 交付包覆盖安装](design/status/session_log_2026-12-15_feat分支交付包覆盖安装.md)（自 `dd1aa66` 构建覆盖安装，已装包含交付类技能 116、Agent runtime A11–A15 等；指纹见 [`current.json`](design/status/current.json)）。
+  - [feat/skills-delivery-bundle 交付包覆盖安装](design/archive/sessions/session_log_2026-12-15_feat分支交付包覆盖安装.md)（自 `dd1aa66` 构建覆盖安装，已装包含交付类技能 116、Agent runtime A11–A15 等；指纹见 [`current.json`](design/status/current.json)）。
   - [审核复核整改与周收尾](design/archive/sessions/session_log_2026-12-13_审核复核整改与周收尾.md)（隔离工作树以 `dd74a0f` 功能分支为一侧、`dev` `7a0caad` 为另一侧完成基线合并；候选含 116 个内置技能及 Agent runtime 文档与代码）。
   - [交付类技能并入与五类资源搬迁](design/archive/sessions/session_log_2026-12-12_交付类技能并入.md)（候选 116 个内置技能；后由 `feat/skills-delivery-bundle` 承接并安装）。
   - [插件页用户配置读取修复与应用内品牌图标](design/archive/sessions/session_log_2026-12-12_插件页用户配置与品牌图标修复.md)（`plugin_user_config_read` 接线与 OL 品牌图标随当前已装包发布，真机复测通过；指纹见 [`current.json`](design/status/current.json)）。
