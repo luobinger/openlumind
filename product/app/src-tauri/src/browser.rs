@@ -16,6 +16,8 @@ mod diagnostics;
 mod download;
 #[path = "browser_ext.rs"]
 pub(crate) mod ext;
+#[path = "browser_route.rs"]
+pub(crate) mod route;
 
 #[cfg(test)]
 pub(crate) static LAUNCH_ATTEMPTS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);

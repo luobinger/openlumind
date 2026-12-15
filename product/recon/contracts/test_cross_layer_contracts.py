@@ -534,10 +534,14 @@ class CrossLayerContractTests(unittest.TestCase):
         for key in ("scheme", "network", "timezone", "locale", "latitude", "longitude", "userAgent", "reset", "source", "world", "errorsOnly", "problemsOnly", "pick", "block", "body", "bodyPath", "requestHeaders", "contentType", "clear"):
             self.assertIn(key, browser_props, f"browser schema 缺参数 {key}")
         ext_browser = (src_dir / "browser_ext.rs").read_text(encoding="utf-8").split("#[cfg(test)]")[0]
-        for command in ("browser_console", "browser_network", "browser_emulate", "browser_init_script", "browser_route", "browser_downloads"):
+        route_browser = (src_dir / "browser_route.rs").read_text(encoding="utf-8").split("#[cfg(test)]")[0]
+        for command in ("browser_console", "browser_network", "browser_emulate", "browser_init_script"):
             self.assertIn(f"pub async fn {command}(", ext_browser, f"browser_ext 缺命令 {command}")
-            self.assertIn(f"browser::ext::{command}", lib_src, f"lib.rs 未注册 {command}")
+        for command in ("browser_route", "browser_downloads"):
+            self.assertIn(f"pub async fn {command}(", route_browser, f"browser_route 缺命令 {command}")
+            self.assertIn(f"browser::route::{command}", lib_src, f"lib.rs 未注册 {command}")
         self.assertIn('pub(crate) mod ext;', (src_dir / "browser.rs").read_text(encoding="utf-8"))
+        self.assertIn('pub(crate) mod route;', (src_dir / "browser.rs").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":
