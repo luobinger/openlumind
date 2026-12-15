@@ -724,6 +724,8 @@ pub fn run() {
             browser::ext::browser_network,
             browser::ext::browser_emulate,
             browser::ext::browser_init_script,
+            browser::ext::browser_route,
+            browser::ext::browser_downloads,
             sysctl::system_open_app,
             sysctl::system_list_apps,
             sysctl::system_app_windows,

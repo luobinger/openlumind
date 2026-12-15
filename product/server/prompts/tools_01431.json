@@ -698,6 +698,8 @@
               "console",
               "emulate",
               "init_script",
+              "route",
+              "downloads",
               "inspect",
               "nodes",
               "read",
@@ -915,6 +917,34 @@
           "world": {
             "type": "string",
             "description": "For init_script: optional isolated world name."
+          },
+          "status": {
+            "type": "integer",
+            "description": "For route: synthetic HTTP status code for matched fetch/XHR requests."
+          },
+          "body": {
+            "type": "string",
+            "description": "For route: synthetic response body for matched requests."
+          },
+          "bodyPath": {
+            "type": "string",
+            "description": "For route: file path whose contents become the synthetic response body."
+          },
+          "requestHeaders": {
+            "type": "object",
+            "description": "For route: response headers to return with the synthetic response (e.g. contentType)."
+          },
+          "contentType": {
+            "type": "string",
+            "description": "For route: Content-Type of the synthetic response (default application/json)."
+          },
+          "block": {
+            "type": "boolean",
+            "description": "For route: block matched requests instead of fulfilling them."
+          },
+          "clear": {
+            "type": "boolean",
+            "description": "For route: remove all request rewrite rules."
           }
         },
         "required": []

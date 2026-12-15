@@ -82,11 +82,38 @@
     if (!entry || typeof text !== 'string' || !text) return;
     entry.bodyPreview = text.slice(0, 2000);
   };
+  const matchRoute = rawUrl => {
+    if (!Array.isArray(window.__MROUTE__)) return null;
+    let full = String(rawUrl || '');
+    try { full = new URL(full, location.href).href; } catch (_) {}
+    return window.__MROUTE__.find(rule => {
+      if (!rule || !rule.url) return false;
+      if (rule.url === '*') return true;
+      try { if (new RegExp(rule.url, 'i').test(full)) return true; } catch (_) {}
+      return full.includes(String(rule.url));
+    }) || null;
+  };
   if (window.fetch) {
     const original = window.fetch;
     window.fetch = function (input, init) {
-      const target = route(typeof input === 'string' || input instanceof URL ? input : input && input.url);
+      const rawUrl = typeof input === 'string' || input instanceof URL ? input : input && input.url;
       const method = init && init.method || input && input.method || 'GET';
+      const target = route(rawUrl);
+      const matched = matchRoute(rawUrl);
+      if (matched) {
+        matched.hits = (matched.hits || 0) + 1;
+        if (matched.block) {
+          record(target, method, 0, '', { durationMs: 0, route: true, error: 'blocked by route' });
+          return Promise.reject(new TypeError('Failed to fetch (blocked by route)'));
+        }
+        const status = Number(matched.status) || 200;
+        const body = [204, 304].includes(status) ? '' : (matched.body == null ? '' : String(matched.body));
+        const contentType = matched.contentType || 'application/json';
+        const headers = Object.assign({ 'content-type': contentType }, matched.headers && typeof matched.headers === 'object' ? matched.headers : {});
+        const entry = record(target, method, status, contentType, { durationMs: 0, route: true });
+        preview(entry, body);
+        return Promise.resolve(new Response(body, { status, headers }));
+      }
       const startedAt = Date.now();
       return original.apply(this, arguments).then(response => {
         const entry = record(target, method, response.status, response.headers.get('content-type'), {
@@ -108,12 +135,52 @@
     const open = Xhr.prototype.open;
     const send = Xhr.prototype.send;
     Xhr.prototype.open = function (method, url) {
-      metadata.set(this, { target: route(url), method });
+      metadata.set(this, { target: route(url), method, url: String(url || '') });
       return open.apply(this, arguments);
     };
     Xhr.prototype.send = function () {
       const entry = metadata.get(this);
       const startedAt = Date.now();
+      const matched = entry ? matchRoute(entry.url) : null;
+      if (matched) {
+        matched.hits = (matched.hits || 0) + 1;
+        const xhr = this;
+        setTimeout(() => {
+          if (matched.block) {
+            record(entry.target, entry.method, 0, '', { durationMs: 0, route: true, error: 'blocked by route' });
+            Object.defineProperty(xhr, 'readyState', { value: 4, configurable: true });
+            Object.defineProperty(xhr, 'status', { value: 0, configurable: true });
+            Object.defineProperty(xhr, 'responseText', { value: '', configurable: true });
+            xhr.dispatchEvent(new Event('error'));
+            xhr.dispatchEvent(new Event('loadend'));
+            return;
+          }
+          const status = Number(matched.status) || 200;
+          const body = [204, 304].includes(status) ? '' : (matched.body == null ? '' : String(matched.body));
+          const contentType = matched.contentType || 'application/json';
+          const headers = Object.assign({ 'content-type': contentType }, matched.headers && typeof matched.headers === 'object' ? matched.headers : {});
+          const recorded = record(entry.target, entry.method, status, contentType, { durationMs: 0, route: true });
+          preview(recorded, body);
+          Object.defineProperty(xhr, 'readyState', { value: 4, configurable: true });
+          Object.defineProperty(xhr, 'status', { value: status, configurable: true });
+          Object.defineProperty(xhr, 'statusText', { value: 'OK', configurable: true });
+          Object.defineProperty(xhr, 'responseText', { value: body, configurable: true });
+          let response = body;
+          if (xhr.responseType === 'json') {
+            try { response = JSON.parse(body); } catch (_) { response = null; }
+          }
+          Object.defineProperty(xhr, 'response', { value: response, configurable: true });
+          xhr.getResponseHeader = name => {
+            const key = String(name).toLowerCase();
+            const found = Object.keys(headers).find(k => k.toLowerCase() === key);
+            return found ? String(headers[found]) : null;
+          };
+          xhr.getAllResponseHeaders = () => Object.entries(headers).map(([k, v]) => `${k}: ${v}`).join('\r\n') + '\r\n';
+          xhr.dispatchEvent(new Event('load'));
+          xhr.dispatchEvent(new Event('loadend'));
+        }, 0);
+        return;
+      }
       this.addEventListener('loadend', () => {
         if (!entry) return;
         const recorded = record(entry.target, entry.method, this.status || 0, this.getResponseHeader('content-type'), {

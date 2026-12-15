@@ -156,8 +156,32 @@ fn set_session_note(scope: &scope::Scope, note: String) {
 // response headers/bodies. URLs are stripped of query strings and fragments.
 const PAGE_OBSERVER_SCRIPT: &str = include_str!("browser_observer.js");
 
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PageSetDownloadBehavior {
+    behavior: String,
+    download_path: String,
+}
+
+impl headless_chrome::protocol::cdp::types::Method for PageSetDownloadBehavior {
+    const NAME: &'static str = "Page.setDownloadBehavior";
+    type ReturnObject = serde_json::Value;
+}
+
+pub(super) fn configure_download_behavior(tab: &Tab, dir: &std::path::Path) -> Result<(), String> {
+    tab.call_method(PageSetDownloadBehavior {
+        behavior: "allow".into(),
+        download_path: dir.to_string_lossy().into_owned(),
+    })
+    .map(|_| ())
+    .map_err(|e| format!("设置浏览器下载目录失败: {e}"))
+}
+
 fn configure_new_tab(scope: &Arc<scope::Scope>, tab: &Arc<Tab>) -> Result<(), String> {
     tab.set_default_timeout(Duration::from_secs(30));
+    let downloads = scope.profile_path().join("downloads");
+    let _ = std::fs::create_dir_all(&downloads);
+    let _ = configure_download_behavior(tab, &downloads);
     tab.call_method(AddScriptToEvaluateOnNewDocument {
         source: PAGE_OBSERVER_SCRIPT.to_string(),
         world_name: None,
