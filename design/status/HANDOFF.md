@@ -10,9 +10,9 @@
 | :--- | :--- | :--- |
 | **分支冻结（红线）** | **`dev` / `main` 自 2026-12-15 起冻结**：禁止改动、合并、推送；修复只走 `feat/skills-delivery-bundle`（当前已快进合入 `e6c58be` 并构建覆盖安装） | 解冻/合并到 `dev` 需用户明确批准；建议门槛：Rust 单测、前端回归、完整 `run_offline.sh` 全绿、真实桌面宿主关键链路验证、无已知 P0/P1。结构化记录见 [current.json](current.json) `branch_freeze` |
 | **当前分支与远端同步** | `dev` / `origin/dev` 为 `7a0caad`，`main` / `origin/main` 为 `6dc2a70`，两提交树均为 `0f54bea`。实时尖端按 [07 分支交付流程](../development/07_分支提交与交付流程.md) 核对 | 共享 `pre-push` 已安装。**冻结期内**：`dev`/`main` 保持现状不动，短分支暂不合回 `dev`，`main` 不接收发布快照；解冻后恢复原流程 |
-| **已装应用（`~/Applications/OpenLumind.app`）** | 版本 **`1.2.0`**，`lumind-ide` **`011ea9ef…`**（回滚点 `OpenLumind.app.bak-20261215-104653`，内含上一包 `lumind-ide` `78c301db…`）；`openlumind-brain` `aec91771…` | 2026-12-15 自 `feat/skills-delivery-bundle` `e6c58be` 构建并覆盖安装，包含交付类技能（116）、Agent runtime（A11–A15）、网关四层上下文预算闭环、`9dadbfa` CHECK_MISSING 误报根治与 `e6c58be` 必检项/隐式子目录/裸脚本匹配修复；`build`（345s）+ `install`（3s）+ `verify`（1s）、`/health` 冒烟、`test_runtime.py` `26/26 passed`、`npm test` `4136 pass / 0 fail / 1 skipped`、`run_offline.sh` `123 files / 980/980 ALL GREEN` |
-| **源码 vs 已装包差集** | **零代码差集**：当前已装包 `011ea9ef…` 即自 `feat/skills-delivery-bundle` `e6c58be` 构建（其后仅本次状态文档收口提交）；`dev` `7a0caad` / `main` `6dc2a70` 冻结，尚未包含该分支（`e6c58be` 领先主线 60 个提交，本次收口后领先 61 个提交） | `lumind-ide` 内实测包含 `classify_workspace_targets`、`workspaceMutated` 及 brotli 解压一致的 `/assets/agent/{evidence,decision,runtime}.js`（`checkMatchesEvidence` / `explicitDir` / `formatExpectedCommand`） |
-| **主检出与隔离候选** | 主检出当前在 `feat/skills-delivery-bundle`（代码基线 `e6c58be` + 本次状态文档收口）；临时 worktree `kettu-agent-runtime-90bf5530` 与分支 `kettu/agent-runtime` 已清理；`kettu/skill-dev-7a0caad` 已由 `feat/skills-delivery-bundle` 承接 | 已装包为 2026-12-15 自 `e6c58be` 构建并覆盖安装（`011ea9ef…`）；未推送、未合并 `dev`/`main`。`self-improve` 分支及其 worktree 已归档清理：tag `archive/self-improve-6bb178a`（`6bb178a`，`product/` 与 feat 一致，仅独有 `self-improve/` 9 份记录），残留 `kettu/selfimprove` 工作树/分支已清理；旧备份分支 `backup/self-improve-pre-converge-ffd2547` 已按用户要求删除，不再保留；仅保留归档 tag `archive/self-improve-6bb178a` |
+| **已装应用（`~/Applications/OpenLumind.app`）** | 版本 **`1.2.0`**，`lumind-ide` **`011ea9ef…`**（回滚点 `OpenLumind.app.bak-20261215-104653`，内含上一包 `lumind-ide` `78c301db…`）；`openlumind-brain` `aec91771…` | 2026-12-15 上午自 `feat/skills-delivery-bundle` `e6c58be` 构建并覆盖安装（含交付类技能 116、Agent runtime A11–A15、网关四层上下文预算闭环、`9dadbfa` CHECK_MISSING 误报根治与 `e6c58be` 必检项/隐式子目录/裸脚本匹配修复）。**未针对下午及本轮三轨修复/提示词审计修复重装** |
+| **源码 vs 已装包差集** | **源码已领先已装包**（已装包仍为 `e6c58be` / `011ea9ef…`；当前 `feat/skills-delivery-bundle` 代码基线已推进至 `51767675`，包含下午 17 笔推进提交 + `c1080b24` + 三轨根因修复 + 跨轨接口对齐 + `EnvGuard` + 提示词 P0/P1/P2 审计修复，以及本次状态收口提交） | 未重装、未合入 `dev`/`main`、`dev` (`7a0caad`) / `main` (`6dc2a70`) 仍维持冻结 |
+| **主检出与隔离候选** | 主检出在 `feat/skills-delivery-bundle`（将快进合入 `51767675` 及本次状态收口）；临时 worktree `kettu-track-a-*` / `b-*` / `c-*` 及旧中断 Track D worktree 将于收尾清理 | 已装包仍为 `011ea9ef…`（`e6c58be`）；未推送、未合并 `dev`/`main`。`self-improve` 已归档至 tag `archive/self-improve-6bb178a` |
 | **工作区本地非提交目录/文件（勿删勿提交）** | `reverse-engineering/`（~252 MB）、`.zcode-site.json`、`website/tutorial/*`（用户本地保留）；当前 `git status` 可见的 5 项未跟踪用户文件：`.pnpm-store/`、`generated/`、`images/`、`年底工作汇报.pptx`、`年底工作汇报.slides.html`；测试副产物修改：`design/status/evidence/agent_resources_20261213.json` | 属于用户本地保留、其它并行通道产出或测试副产物，严禁纳入 `git commit`、删除或覆盖 |
 
 ## 2. 新 Agent 接手标准动作（3 步）
@@ -31,7 +31,14 @@
 
 ## 3. 进展与待用户指令动作
 
-- [x] **教学浮层 ACL 补全与提示词对齐（2026-12-15 晚）**：`product/app/src-tauri/capabilities/default.json` 加入 `teach-overlay` 窗口与 `core:window:allow-show` 权限（同步 `gen/schemas/capabilities.json`），新增守卫 `product/release/frontend/test_teach_overlay.py`（4/4，变异验证）；提示词/网关对齐（`prompts/*.txt`、`prompts.rs`、`prompt_fallbacks.py`、`brain.py` 及测试）通过 `test_prompt_graph_v3.py` 17/17、`test_brain.py` 255/255、`prompts::tests` 108/108；`cargo check --locked` 退出 0。未重装、未推送；`dev`/`main` 仍冻结。详见当日日志。
+- [x] **全面深度审计、三轨根因修复与提示词专项审计全门禁收口（2026-12-15 晚）**：基于 `feat/skills-delivery-bundle` `c1080b24` 按序 cherry-pick 三轨根因修复 + 跨轨接口对齐 + `EnvGuard` 锁（`2edbfc9e` Track A `http_ext`/mobile/`web_scaffold`、`bcc493ef` Track B `browser` observer/route/probe/plugins 与 Chrome 守卫、`2f2c9699` Track C dist 接线/自动交接返工/技能提示词契约守卫、`b808bd63` automation/mobile 跨轨对齐、`f60ec628` `browser.rs` `EnvGuard` 锁），并完成 `c1080b24` 提示词深度审计的 P0/P1/P2 根因修复（`51767675`：补齐 `<system-reminder>` 与 `〔系统编排提示…〕` 伪标签中和、`workspace_convention_block` 禁符号链接读盘泄密、清除 `prompts.rs` Mr. Day One 残留、修复 Anthropic `system` 去重与 `tool_use` 检测、`context_extras` 顺序与 `advisor` 双端一致、`design_tokens.txt` Tailwind 分支限定、`audio`/`animation`/`design_research_prompt` 无效工具名清理并同步 `skill_snapshot.json` 与 `prompt-coverage.test.mjs`）；另修复 `test_cross_layer_contracts.py`（`guard_user_chrome_with_pid`）与 `test_assemble_keys.py`（隔离 `data_root` 防主机 `~/.lumind/mcp.json` 污染）。七项联合门禁全绿：`prepare_dist.sh --check` exit 0、`npm test` **4136 pass / 0 fail / 2 skipped**（4138）、`src-tauri` **957 pass / 0 fail / 22 ignored**、`automation-framework` **95 pass / 0 fail / 13 ignored**（doc-test 1）、`product/server` **1171 pass / 0 fail / 2 ignored**、`test_brain.py` **270/270**、`run_offline.sh` **126 files / 1002 Python + 19 Node = 1021/1021 ALL GREEN**（含 `test_teach_overlay.py` 4/4、`test_rust_oracle_parity.py` 1/1）。未重装、未推送、`dev`/`main` 冻结。
+- [x] **第八批 · 上下文过长自动交接新会话（2026-12-15）**：发布前端上下文宿主新增自动交接（0.75×窗口、1M 档封顶 180k），达阈值且用户仍停留当前会话时自动新建「原会话名 · 续」写入摘要并切换，旧会话标记已交接不重复触发。验证：`test_auto_handoff.py` 2/2、`prepare_dist --check` exit 0、`run_offline.sh` 986/986（后经本轮收口提升至 1021/1021）。未重装、未推送。
+- [x] **第七批 · iOS 模拟器 `sim.*` 响应与截图倍率（2026-12-15）**：`mobile_sim_screenshot` 按设备类型推导倍率（iPhone 3x / iPad 与 Duo 2x）返回 `width_pt`/`height_pt`；`automation_call` 本地应答 `sim.info`（simctl 真实尺寸与倍率）、`sim.hid`（`HID_UNSUPPORTED`）、`sim.ui`（`AX_UNAVAILABLE`）。CoreSimulator HID 与 AX 树仍为已知缺口。
+- [x] **第六批 · mobile `pull` / `forward` 声明补齐（2026-12-15）**：`tools_01431.json` 的 `mobile` 补齐 `pull`/`forward` 及参数，跨层守卫覆盖并做变异验证。
+- [x] **第五批 · Xcode 检测修复与 `browser_resolve_ref`（2026-12-15）**：`mobile.rs` 优先识别 `/Applications/Xcode.app/Contents/Developer` 并注入 `DEVELOPER_DIR`；`browser_probe` 新增 `browser_resolve_ref`（返回 `refused`/`stale_ref`）。
+- [x] **第四批 · 自动化补洞与 computer use Chrome 红线（2026-12-15）**：补齐并注册 `browser_check`/`browser_peek`；`automation_call` 加入用户 Chrome 红线（`COMPUTER_CHROME_GUARD`，本轮 Track B 升级为 `guard_user_chrome_with_pid`）。
+- [x] **第三批 · 浏览器 `probe`/`rpc`/`extensions`、来源与移动端后端（2026-12-15）**：`browser` 新增 `probe`/`rpc`/`extensions` 及 `route` 静态资源阻断；来源新增 `egolite`/`builtin`；新增 `mobile.rs` 11 个命令对接 adb/emulator/xcrun simctl。
+- [x] **教学浮层 ACL 补全与提示词对齐（2026-12-15 晚，`c1080b24`）**：`product/app/src-tauri/capabilities/default.json` 加入 `teach-overlay` 窗口与 `core:window:allow-show` 权限（同步 `gen/schemas/capabilities.json`），新增守卫 `product/release/frontend/test_teach_overlay.py`（4/4，变异验证）；提示词/网关对齐（`prompts/*.txt`、`prompts.rs`、`prompt_fallbacks.py`、`brain.py` 及测试）通过 `test_prompt_graph_v3.py` 17/17、`test_brain.py` 255/255（本轮扩充至 270/270）、`prompts::tests` 108/108。未重装、未推送；`dev`/`main` 仍冻结。详见当日日志。
 - [x] **P1 浏览器扩展动作第二批：route / downloads（2026-12-15 晚）**：`browser_route`（fetch/XHR 改写、status/body/bodyPath/headers/block、hits 统计与 clear）、`browser_downloads`（会话专属下载目录 + Page.setDownloadBehavior + 文件列表）；schema 与跨层守卫同步（变异验证），真实 Chrome 端到端测试通过；`run_offline.sh` 984/984 ALL GREEN。剩余 probe/rpc/extensions 与抓包改包/重放命令未做；未重装、未推送。
 - [x] **P1 浏览器扩展动作第一批：console / network / emulate / init_script（2026-12-15 晚）**：新增 `browser_ext.rs`（挂 `browser::ext`）并注册 4 个命令；观察脚本补 `__MCON__`/`__MNETLOG__`（诊断会清空 `__MNET__`，网络面板改读持久日志）与请求预览；schema 增加 3 个 action 及参数，跨层守卫做变异验证；真实 Chrome 端到端测试通过，`run_offline.sh` 984/984 ALL GREEN。未做 downloads/route/probe，未重装、未推送。
 - [x] **P1 第一批：HTTP 并发/身份槽、auth_matrix、脚手架参数与 Flet/PySide 基座（2026-12-15 晚）**：`cargo test --lib` 913 通过、2 项沙箱环境失败（`machine` 调 `ps`、`shell_env` 进程组，`Operation not permitted`，与改动无关），`net::` 35/35、`web_scaffold::` 4/4；`test_cross_layer_contracts.py` 6/6（新守卫变异验证转红后恢复）；`run_offline.sh` 984/984 ALL GREEN；`prepare_dist.sh --check` 3/3。改动：Rust `http_request` 支持二进制 body、重定向（逐跳校验）、`set_cookies`/`final_url`、impersonate 默认头；新增仅回环 `local_concurrency_qa`；schema 开放 HTTP 扩展参数、`capture(action="auth_matrix")`、`scaffold` 的 engine/framework/style/tokens_css 与 Flet/PySide 桌面脚手架。未重装、未推送。
@@ -94,45 +101,9 @@
 
 1. **P1-2 `permissionMode` 四档**（`plan` 过滤写/执行工具）：**需产品拍板**（`needs_decision`）。
 2. **`task_acceptance` 开关**（`task_update(completed)` 强校验验证证据；`/api/ide-prompts` 未下发 flags）：**未开始**（`not_started`）。
-3. **`browser` +20 action**：`tools_01431.json` 目录仍为 49 action，需逐 action 核后端执行分支后按实接入：**未开始**（`not_started`）。
+3. **`browser` 扩展动作**：**`in_progress`**（`tools_01431.json` 已接通 57 个 action，并注册 12 个 Rust 扩展命令：`browser_console`/`network`/`emulate`/`init_script`/`route`/`downloads`/`probe`/`rpc`/`extensions`/`check`/`peek`/`resolve_ref`；其余未接动作按实继续核对）。
 4. **`devices` 单机 4 项**（`status` / `activity` / `inventory` / `copy_setup`）：目录含 17 action，前后端无映射：**未开始**（`not_started`）。
 5. **P1-5 `assembly*` / `doc_reconcile`**：需与 OL `plugin` / `schedule` 体系及 `docReconcile` 做映射决策：**需拍板**（`needs_decision`）。
 6. **P2-1 数据策略 `ask_tools` / `deny_tools` 与 P2-3 多智能体 `to/fork/name/wait/isolation`、`~/.openlumind/agents/*.md`**：**未开始**（`not_started`）。
-7. **明确 N/A（不引入 / 单机不适用）**：`deploy_site`、`remote` relay/pay/pause、云账号/钱包/邮件/iOS 模拟器/计费、`devices` 15 个云端 action、`run_cmd`、`machine` 14 个逆向/防篡改 action（保持 `supported:false`）、`answer_check` 默认全开、MDO 品牌署名。
-8. **Track 2 合入后尚未复跑项**（勿写成已复跑）：`automation-framework` 单测、真实 WKWebView 内嵌网页点击 E2E、公网模型/代理端到端聊天（重装覆盖已在后续 `7a31f4ec…` 与 `dd1aa66` 安装中完成；`npm test` 4056/0/2、`cargo test --lib` 880/0/20 与 `run_offline.sh` 764/764 已在 Track 2 合并树实跑全绿）。
-
-## 2026-12-15 第三批（浏览器 probe/rpc/extensions、来源、移动端后端）
-
-- 浏览器新增 `probe` / `rpc` / `extensions` 三动作（schema、Rust 命令、lib.rs 注册、跨层守卫、真实 Chrome 用例齐全）；`route` 阻断扩展到 CDP `Network.setBlockedURLs`（静态资源），响应改写仍限 fetch/XHR。
-- 浏览器来源新增 `egolite`（本机 `/Applications/ego lite.app`）与 `builtin`（`OPENLUMIND_BUNDLED_BROWSER` 或应用 Resources），默认自动顺序未改，可由 `MICHAEL_BROWSER` 指定。
-- 移动端新增 `mobile.rs` 11 个后端命令，前端已有 mobile 工具编排可真正触达 adb/emulator/xcrun simctl；Android 截图/点击/输入/安装/日志/批量可用，iOS 模拟器截图/安装/启动/日志可用，iOS 触摸输入仍缺 CoreSimulator HID 服务。
-- 验证：mobile 单测 2/2、真实 Chrome 端到端通过、跨层契约 + 变异验证通过、`run_offline.sh` 984/984 ALL GREEN；仅功能分支，未重装、未推送。
-
-## 2026-12-15 第四批（自动化补洞与 computer use Chrome 红线）
-
-- `browser_check` / `browser_peek` 后端命令补齐并注册；check 合并页面检测脚本与控制台/网络异常，peek 供 computer 脚本在自动化浏览器内求值。
-- `automation_call` 入口加入用户 Chrome 红线：显式指向 Chrome 的 app.* 动作直接拒绝；前台是 Google Chrome/Chrome/Chromium 时拒绝 mouse.*/keyboard.*/screen.act 等抢焦点操作；读操作与 browser.* 独立实例放行，返回 `COMPUTER_CHROME_GUARD`。
-- 验证：Chrome 守卫单测通过、真实 Chrome 端到端（含 check）通过、跨层契约与守卫变异验证通过、`run_offline.sh` 984/984 ALL GREEN；仅功能分支，未重装、未推送。
-
-## 2026-12-15 第五批（Xcode 检测修复 + browser_resolve_ref）
-
-- mobile.rs：`preferred_xcode_developer_dir()` 优先识别 `/Applications/Xcode.app/Contents/Developer`（本机 xcode-select 指向 CLT 时 simctl 以前全找不到）；xcrun 调用统一注入 `DEVELOPER_DIR`，`mobile_xcode` 在装完整 Xcode 的机器上返回 `coresim:true`；新增真实 Xcode 检测测试。
-- browser_probe 新增 `browser_resolve_ref`：把 `[data-mnode]`/`[data-mref]` 解析到当前元素，元素消失/不可见/选择器非法时返回 `refused` + `stale_ref`；lib.rs 注册、跨层守卫、真实 Chrome 端到端覆盖。
-- 验证：mobile 4/4、真实 Chrome e2e 通过、契约 + resolve_ref 变异验证通过、`run_offline.sh` 984/984 ALL GREEN；未重装、未推送。
-
-## 2026-12-15 第六批（mobile pull/forward 声明补齐）
-
-- tools_01431.json 的 mobile 动作补上前端已支持的 `pull` / `forward`，并声明 remote_path/dest_name/port/remote_port/reverse/clear/reset；跨层守卫覆盖并做变异验证。
-- 验证：契约测试通过、`run_offline.sh` 984/984 ALL GREEN；未重装、未推送。
-
-## 2026-12-15 第七批（iOS 模拟器 sim.* 响应与截图倍率）
-
-- `mobile_sim_screenshot` 由设备类型推导屏幕倍率（iPhone 3x / iPad 与 Duo 2x），返回 width_pt/height_pt，修复点坐标按 1x 换算偏到屏外的问题。
-- `automation_call` 对前端 iOS 模拟器直接调用的 `sim.info`/`sim.hid`/`sim.ui` 本地应答：sim.info 用 simctl 真取屏幕尺寸与倍率；sim.hid 返回 `HID_UNSUPPORTED`，sim.ui 返回 `AX_UNAVAILABLE`，不再落成「自动化服务没有回应」。真实 CoreSimulator HID 与辅助功能树需随包自动化服务另行实现，仍是已知缺口。
-- 验证：mobile 4/4、automation 8/8、契约通过、`run_offline.sh` 984/984 ALL GREEN；未重装、未推送。
-
-## 2026-12-15 第八批（上下文过长自动交接新会话）
-
-- 发布前端上下文宿主新增自动交接：每轮结束后按估算 token 与模型窗口（0.75 倍，1M 档封顶 180k）判断，超过阈值且用户仍停留当前会话时自动新建「原会话名 · 续」，把用户要求、助手结论、涉及文件整理成交接摘要写入新会话并切过去；旧会话标记已交接，不重复触发。
-- 宿主桥接用正式包已有的 t$/q$/p$ 新建会话、写消息、保存历史；失败不影响本轮结果。
-- 验证：test_auto_handoff.py 2/2（判定/摘要/接线）、宿主真实跑一轮触发自动交接单测、prepare_dist --check 通过、run_offline.sh 986/986 ALL GREEN；未重装、未推送。
+7. **明确 N/A（不引入 / 单机不适用）**：`deploy_site`、`remote` relay/pay/pause、云账号/钱包/邮件/计费、`devices` 15 个云端 action、`run_cmd`、`machine` 14 个逆向/防篡改 action（保持 `supported:false`）、`answer_check` 默认全开、MDO 品牌署名。（注：iOS 模拟器已接入 `simctl` 基础能力与 `sim.info`/`mobile_sim_screenshot`，仅余 CoreSimulator HID 输入与辅助功能树 `AX_UNAVAILABLE` 缺口。）
+8. **Track 2 合入后尚未复跑项**（勿写成已复跑）：真实 WKWebView 内嵌网页点击 E2E、公网模型/代理端到端聊天（`automation-framework` 95/0/13、`npm test` 4136/0/2、`cargo test --lib` 957/0/22、`product/server` 1171/0/2 与 `run_offline.sh` 1021/1021 均已在本轮 `51767675` 全量实跑全绿）。

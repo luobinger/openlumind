@@ -1,4 +1,6 @@
-# MDO 0.14.32 与 OpenLumind 能力差集（2026-12-15，只读）
+# MDO 0.14.32 与 OpenLumind 能力差集（2026-12-15，15:24 初诊只读快照）
+
+> **快照说明**：本文 **§1–§5 为 2026-12-15 15:24 初诊时的只读静态快照**，保留作基线对照；后续已落地修复与最新状态统一以 **§6**、`design/status/current.json` 与 `design/status/HANDOFF.md` 为准。
 
 说明：这是一张能力差集表，不改代码。MDO 侧依据本会话实际可见的工具定义（48 个内置工具 + 5 个 MCP 服务共 23 个工具 + 3 个用户扩展工具）与系统技能清单；OL 侧依据 `product/local_brain_gateway/brain.py` 的 `active_tool_catalog()`（92 个工具）、`bundled_skills`（116 个技能目录）与现有源码。多租户、计费、云端账号/模型分发不属于本地单机自用范围，不列入。
 
@@ -65,8 +67,9 @@
   - `capture` schema 开放 `auth_matrix`（slots/role_headers/clear）——由前端 `msg-time` 的越权矩阵实现调用 `http_request` 身份槽完成，不依赖抓包代理运行时。
   - `scaffold` schema 补齐 `engine` / `framework` / `style` / `tokens_css` / `create`，Rust `web_scaffold` 新增 Flet 与 PySide6 桌面脚手架（material/apple/fluent 预设），兑现 `native-ui-design` 里已有的入口。
   - 新增契约守卫 `test_cross_layer_contracts.py::test_http_capture_scaffold_schema_matches_rust_executors`（已做变异验证）。
-- 仍未做（继续 P1/P2）：browser 缺失动作（需补 Rust 的 console/network/route/init_script/emulate/downloads 等命令与 schema）、capture 抓包代理运行时（start/flows/replay 目前是兼容桩）、lookup music/sfx 来源、game 七套 studio 基座与引擎自动安装、design 12 动作完整实现。
-
-- P1 浏览器扩展第一批（2026-12-15 晚）：browser 动作 `console`、`network`（持久日志 + 请求详情/响应预览）、`emulate`（配色/节流/时区/语言/地理/UA）、`init_script`（add/list/remove/clear）已在 Rust 与工具 schema 接通，真实 Chrome 端到端测试通过；`downloads`、`route`、`probe`、`rpc`、`extensions` 等仍待后续批次。
-
-- P1 浏览器扩展第二批（2026-12-15 晚）：`route`（fetch/XHR 请求改写/阻断 + hits + clear）与 `downloads`（会话下载目录列表）已接通，真实 Chrome 端到端测试通过；`probe`、`rpc`、`extensions` 仍待后续。
+- P1 浏览器扩展第一批（2026-12-15 晚）：browser 动作 `console`、`network`（持久日志 + 请求详情/响应预览）、`emulate`（配色/节流/时区/语言/地理/UA）、`init_script`（add/list/remove/clear）已在 Rust 与工具 schema 接通，真实 Chrome 端到端测试通过。
+- P1 浏览器扩展第二批（2026-12-15 晚）：`route`（fetch/XHR 请求改写/阻断 + hits + clear）与 `downloads`（会话下载目录列表）已接通，真实 Chrome 端到端测试通过。
+- 第三～五批（2026-12-15 晚）：`browser` 补齐 `probe`、`rpc`、`extensions`、`check`、`peek`、`resolve_ref`（当前 `tools_01431.json` 57 action + 12 个 Rust 扩展命令），来源新增 `egolite`/`builtin`；`mobile.rs` 新增 11 个命令并修复 Xcode `DEVELOPER_DIR` 检测；`automation_call` 加入用户 Chrome 红线（`COMPUTER_CHROME_GUARD`）。
+- 第六～八批（2026-12-15 晚）：`mobile` schema 补齐 `pull`/`forward`；iOS 模拟器补截图倍率与 `sim.info`/`sim.hid`(`HID_UNSUPPORTED`)/`sim.ui`(`AX_UNAVAILABLE`)；发布前端上下文宿主新增超长自动交接新会话。
+- 教学浮层 ACL 与提示词全面加固（2026-12-15 晚，`c1080b24` + `2edbfc9e..f60ec628` + `51767675`）：补齐 `teach-overlay` ACL 与 `test_teach_overlay.py`；完成三轨根因修复（`http_ext` 重定向/mobile 异步与安全/`web_scaffold` 边界、browser observer/route/probe/plugins 与 `guard_user_chrome_with_pid`、dist 接线/自动交接返工/技能提示词契约守卫、`EnvGuard` 锁）及提示词 P0/P1/P2 审计修复（伪系统标签中和、禁符号链接泄密、清 Mr. Day One 残留、双端 `context_extras` 与 `advisor` 一致、`audio`/`animation`/`design_research_prompt` 无效工具名清理）。七项联合门禁全绿（`run_offline.sh` 126 files / 1021/1021 ALL GREEN）。
+- 仍未做（继续 P1/P2）：`capture` 抓包代理运行时（`start`/`flows`/`replay` 仍为兼容桩）、`lookup` music/sfx 来源、`game` 七套 studio 基座与引擎自动安装、`design` 12 动作完整实现、iOS CoreSimulator HID 与辅助功能树（`AX_UNAVAILABLE`）。

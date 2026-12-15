@@ -9,11 +9,13 @@
   "installed_date": "2026-12-15",
   "rollback_backup": "OpenLumind.app.bak-20261215-104653",
   "latest_session_log": "design/status/session_log_2026-12-15_ui-design补全与设计规则对齐.md",
-  "latest_session_title": "ui-design 补全、技能 P0 修正与 P1 HTTP/浏览器扩展动作接入",
+  "latest_session_title": "ui-design 补全、多批次能力对齐、教学浮层 ACL、三轨根因修复与提示词专项审计全门禁收口",
   "source_branch": "feat/skills-delivery-bundle",
+  "installed_source_commit": "e6c58be3e71d055a5a2ff98f3a3b42ca995d041a",
+  "latest_code_commit": "51767675",
   "source_base_commit": "e6c58be3e71d055a5a2ff98f3a3b42ca995d041a",
-  "status_closeout_commit": "e6c58be3e71d055a5a2ff98f3a3b42ca995d041a",
-  "head_policy": "feat/skills-delivery-bundle 当前源码已完成 e6c58be 快进合入（含 9dadbfa CHECK_MISSING 误报根治与 e6c58be 必检项提取/隐式子目录/裸脚本匹配修复）并构建覆盖安装到 ~/Applications/OpenLumind.app（lumind-ide 011ea9ef…，openlumind-brain aec91771…），已装应用与 e6c58be 源码零代码差集（其后仅本次状态文档收口提交）；dev 基线为 7a0caad（main 6dc2a70 树相同），当前 feat 领先 dev/main 60+ 提交，均尚未合入。自 2026-12-15 起 dev 与 main 已冻结：禁止改动、合并、推送，所有修复仅在 feat/skills-delivery-bundle 上进行，解冻/合并到 dev 须用户明确批准（见 branch_freeze）。",
+  "status_closeout_commit": "51767675",
+  "head_policy": "已装应用 ~/Applications/OpenLumind.app（lumind-ide 011ea9ef…，openlumind-brain aec91771…）仍自 feat/skills-delivery-bundle @ e6c58be 构建；当前源码 feat/skills-delivery-bundle 已领先已装包（代码基线 51767675，含下午多批次推进 + c1080b24 + 三轨根因修复 + 跨轨接口对齐 + EnvGuard + 提示词 P0/P1/P2 审计修复，以及本次状态文档收口）。未重装、未推送；dev (7a0caad) 与 main (6dc2a70) 自 2026-12-15 起冻结，禁止改动、合并、推送。",
   "branch_freeze": {
     "since": "2026-12-15",
     "scope": [
@@ -32,8 +34,8 @@
     ],
     "approved_by": "用户（2026-12-15 指令；解冻/合并到 dev 须用户另行明确批准）"
   },
-  "source_delivery": "feat/skills-delivery-bundle 当前源码基于 dev 7a0caad 已快进至 e6c58be3e71d055a5a2ff98f3a3b42ca995d041a 并完成构建覆盖安装（lumind-ide sha 011ea9ef…、openlumind-brain sha aec91771…），已装应用与源码树 product/ 零差集（其后仅状态文档收口）。",
-  "source_vs_installed": "已装包 011ea9ef…（自 e6c58be 构建，含交付类技能 116、Agent runtime 与 A11–A15、网关四层上下文预算闭环、A13 续传、9dadbfa CHECK_MISSING 误报根治及 e6c58be 必检项/隐式子目录/裸脚本匹配修复）与当前 feat/skills-delivery-bundle 代码树一致；dev 7a0caad / main 6dc2a70 冻结且尚未包含该分支（feat 领先主线 60 个代码/历史提交，含本次状态收口共 61 个提交）。",
+  "source_delivery": "已装应用仍自 feat/skills-delivery-bundle @ e6c58be 构建（lumind-ide 011ea9ef…、openlumind-brain aec91771…）；当前源码已推进至 51767675，未重装、未推送、未合入 dev/main。",
+  "source_vs_installed": "源码已领先已装包：已装包为 e6c58be（011ea9ef…），当前 feat/skills-delivery-bundle 代码基线已至 51767675（包含下午 17 笔推进提交 + c1080b24 + 2edbfc9e..f60ec628 三轨根因修复/跨轨对齐/EnvGuard + 51767675 提示词 P0/P1/P2 审计修复，另附本次状态文档收口提交）。dev 7a0caad / main 6dc2a70 冻结且未包含该分支。",
   "e6c58be_install_and_smoke": {
     "verified_at": "2026-12-15",
     "status": "fast-forward merged on feat/skills-delivery-bundle (e6c58be); built, installed, verified and live smoke tested; dev/main frozen, not pushed",
@@ -352,9 +354,9 @@
     },
     {
       "id": "browser_actions_plus20",
-      "item": "browser +20 action 增量",
-      "status": "not_started",
-      "note": "tools_01431.json 目录仍为 49 action，需逐 action 核对后端实现后按实接入"
+      "item": "browser 扩展动作",
+      "status": "in_progress",
+      "note": "tools_01431.json 已接通 57 个 action，并注册 12 个 Rust 扩展命令（console/network/emulate/init_script/route/downloads/probe/rpc/extensions/check/peek/resolve_ref）；其余未接动作按实继续核对"
     },
     {
       "id": "devices_local_4",
@@ -381,7 +383,7 @@
       "items": [
         "deploy_site（MDO 云端域名）",
         "remote relay/pay/pause/token/list/resume/remove",
-        "云账号 / 钱包 / 邮件 / iOS 模拟器 / 计费",
+        "云账号 / 钱包 / 邮件 / 计费（注：iOS 模拟器已接入 simctl 基础能力与 sim.info/mobile_sim_screenshot，仅余 CoreSimulator HID 与 AX_UNAVAILABLE 缺口）",
         "devices 15 个云端 action",
         "run_cmd（与 bash/pwsh 重复）",
         "machine 14 个逆向/防篡改 action（保持 supported:false）",
@@ -830,5 +832,34 @@
     ],
     "verification": "test_prompt_graph_v3.py 17/17, test_brain.py 255/255, prompts::tests 108/108",
     "not_installed": true
+  },
+  "track_d_full_audit_closure_2026_12_15": {
+    "verified_at": "2026-12-15",
+    "branch": "feat/skills-delivery-bundle",
+    "installed_source_commit": "e6c58be3e71d055a5a2ff98f3a3b42ca995d041a",
+    "installed_sha256_short": "011ea9ef…",
+    "base_commit": "c1080b24",
+    "latest_code_commit": "51767675",
+    "commits": [
+      "2edbfc9e fix(track-a): harden http_ext redirects, mobile async/security, and web_scaffold boundaries",
+      "bcc493ef fix(track-b): harden browser observer/route/probe/plugins and Chrome guard",
+      "2f2c9699 fix(track-c): 修复 dist 接线、自动交接返工与技能提示词契约守卫",
+      "b808bd63 fix(integration): 对齐 automation 与 mobile 跨轨接口",
+      "f60ec628 fix(test): browser 扩展环境变量测试改走 EnvGuard 共享锁",
+      "51767675 fix(prompts): 修复提示词注入绕过、符号链接泄密、品牌残留与双端装配缺陷"
+    ],
+    "gates": {
+      "prepare_dist_check": "exit 0",
+      "npm_test": "4138 tests / 4136 pass / 0 fail / 2 skipped",
+      "src_tauri_cargo_test_lib": "957 passed / 0 failed / 22 ignored",
+      "automation_framework_cargo_test": "95 passed / 0 failed / 13 ignored (doc-test 1 passed / 0 failed)",
+      "server_cargo_test_locked": "1171 passed / 0 failed / 2 ignored",
+      "test_brain_py": "270/270 passed",
+      "run_offline_sh": "126 files / 1002 python + 19 node = 1021/1021 ALL GREEN"
+    },
+    "prompt_audit_fixes": "P0-1 伪系统标签中和 (<system-reminder>/〔系统编排提示…〕/【系统编排提示…】); P0-2 workspace_convention_block 禁符号链接读盘与标签中和; P0-3 prompts.rs Mr. Day One -> OpenLumind; P1-1/P2-2 Anthropic system 去重/忽略 tool 与 assistant/tool_use git 检测; P1-3 context_extras 正序与 advisor 双端一致（尊重显式 x-ide-tools）; P1-4 design_tokens Tailwind 分支限定; P1-5 audio/animation/design_research_prompt 无效工具名清理并同步 skill_snapshot.json 与 prompt-coverage.test.mjs; P2-3 mcp_config_block __openlumind 优先; P2-4 system_invariants 消除代词歧义; 同步修复 test_cross_layer_contracts.py 与 test_assemble_keys.py。",
+    "not_installed": true,
+    "not_pushed": true,
+    "dev_main_frozen": true
   }
 }

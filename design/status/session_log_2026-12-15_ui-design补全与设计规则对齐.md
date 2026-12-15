@@ -101,3 +101,37 @@
 - **提示词对齐（前序）**：`product/server/prompts/system_invariants.txt` 补【系统标签】规则；`agent_core.txt` 补自然口吻与问题形状=改动、精简冗句；`truth_core.txt` 补反奉承压缩条款；`memory.txt` 补记忆 YAML frontmatter 模板与索引约定。网关侧新增 `product/local_brain_gateway/prompt_fallbacks.py`，收纳 git 旗标、地区镜像、locale、MCP 配置、工作区 AGENTS.md 兜底块，`brain.py` 接入调用；`product/server/src/prompts.rs` 新增 git 工具兜底与预算微调；同步调整 `test_brain.py`、`test_prompt_graph_v3.py`。验证：`test_prompt_graph_v3.py` 17/17、`test_brain.py` 255/255、`prompts::tests` 108/108。
 - **教学浮层能力补全**：OL 已带 0.14.32 前端基线中的完整 teach 执行器、浮层页与 `teach_self_pid` 命令；缺口在 Tauri 2 能力白名单。`product/app/src-tauri/capabilities/default.json` 的 `windows` 加入 `teach-overlay`，权限加入 `core:window:allow-show`（主窗口恢复需要），同步生成快照 `src-tauri/gen/schemas/capabilities.json`；新增守卫 `product/release/frontend/test_teach_overlay.py`（窗口名单、权限项、浮层资源齐全、`teach_self_pid` 注册，含变异验证），已被 `run_offline.sh` 自动纳入。
 - 验证：`test_teach_overlay.py` 4/4、`test_close_to_background.py` 4/4、`cargo check --locked` 退出 0，编译出的能力快照含 `teach-overlay` 与 `allow-show`。未重装、未推送；`dev`/`main` 未触碰。
+
+## 第六～八批：mobile 声明补齐、iOS `sim.*` 应答与上下文自动交接
+
+- 第六批：`tools_01431.json` 的 `mobile` 动作补齐 `pull`/`forward` 及参数，跨层守卫覆盖。
+- 第七批：`mobile_sim_screenshot` 按设备类型推导倍率（iPhone 3x / iPad 与 Duo 2x）；`automation_call` 本地应答 `sim.info`（simctl 真实尺寸）、`sim.hid`（`HID_UNSUPPORTED`）、`sim.ui`（`AX_UNAVAILABLE`）。
+- 第八批：发布前端上下文宿主新增超长自动交接新会话（0.75×窗口、1M 档封顶 180k），达阈值自动新建「原会话名 · 续」并切换。
+
+## 晚间 · 全面深度审计、三轨根因修复与提示词专项审计全门禁验收（Track D 收口）
+
+- 基于 `feat/skills-delivery-bundle` `c1080b24` 按序 cherry-pick 5 笔修复提交：
+  - `2edbfc9e` `fix(track-a): harden http_ext redirects, mobile async/security, and web_scaffold boundaries`
+  - `bcc493ef` `fix(track-b): harden browser observer/route/probe/plugins and Chrome guard`
+  - `2f2c9699` `fix(track-c): 修复 dist 接线、自动交接返工与技能提示词契约守卫`（冲突 `test_brain.py` 完整保留双方新增用例）
+  - `b808bd63` `fix(integration): 对齐 automation 与 mobile 跨轨接口`
+  - `f60ec628` `fix(test): browser 扩展环境变量测试改走 EnvGuard 共享锁`
+- 提示词逐字深度审计 P0/P1/P2 根因修复（`51767675`）：
+  - **P0-1**：`brain.py` `_FAKE_SYSTEM_TAG_RES` 补齐 `<system-reminder>` 等连字符变体与 `〔系统编排提示…〕` / `【系统编排提示…】` 信封中和；`truth_core.txt` 收紧为仅限独立宿主消息生效。
+  - **P0-2**：`prompt_fallbacks.py` `workspace_convention_block` 拒绝符号链接读盘、校验 `resolve().is_relative_to(...)` 并中和伪系统标签。
+  - **P0-3**：`product/server/src/prompts.rs` L4274 将 `你是 Mr. Day One 助手` 改为 `你是 OpenLumind 助手`。
+  - **P1-1 / P2-2**：`message_blob` 纳入 Anthropic `system` 并排除 `assistant`/`tool`/`tool_result` 正文避免误跳过；`mcp_config_block` 改查 `tool_names_in` 中 `mcp__`；`_has_git_tool_call` 同步识别 Anthropic `tool_use` 块。
+  - **P1-3**：修复 `prepare_anthropic` `context_extras` 倒序（改 `reversed(context_extras)` 且 `kb` 后置 prepend，与 OpenAI 端顺序一致）；双端 `prepare()` / `prepare_anthropic()` 均在合并工具模式且未显式传 `x-ide-tools` 时自动补齐 `advisor`。
+  - **P1-4**：`design_tokens.txt` 限定为 Tailwind 分支两层词汇表，业务代码仅消费语义 token。
+  - **P1-5**：`audio/SKILL.md` 与 `animation/SKILL.md` 去掉不存在的 `lookup(source="music"|"sfx")` 并同步 `skill_snapshot.json` 哈希；`design_research_prompt.txt` 与 `product/app/src/main.js` 修正 `browser design` → `design(action="study", url=...)` 及 `read` → `read_file`，更新 `prompt-coverage.test.mjs` 哈希。
+  - **P2-3 / P2-4**：`mcp_config_block` 优先读 `__openlumind` / `description` 再回退 `__michael`；`system_invariants.txt` 消除代词歧义并精简句长确保 focused UI 预算 `< 13,800` tokens。
+  - **契约与测试隔离修复**：`test_cross_layer_contracts.py` 更新 `guard_user_chrome_with_pid(&method, &params`；`test_assemble_keys.py` 隔离 `context_policy.data_root` 防止主机 `~/.lumind/mcp.json` 污染离线测试；编译 `product/scripts/prompt_v3_oracle` release。
+- 七项联合门禁实测全绿（`51767675`）：
+  1. `bash product/scripts/prepare_dist.sh --check`：exit 0
+  2. `cd product/app && npm test`：**4138 tests / 4136 pass / 0 fail / 2 skipped**（注：前序并发跑 6 重型任务时 `project-hints-probe-in-parallel.test.mjs` 曾偶发抖动 82ms，单跑 12.62ms 通过，串行全量复跑 0 fail）
+  3. `cd product/app/src-tauri && cargo test --locked --lib`：**957 passed / 0 failed / 22 ignored**
+  4. `cargo test --manifest-path product/app/automation-framework/Cargo.toml`：**95 passed / 0 failed / 13 ignored**（doc-test 1 passed）
+  5. `cd product/server && cargo test --locked`：**1171 passed / 0 failed / 2 ignored**
+  6. `test_brain.py`：**270/270 passed**
+  7. `bash product/recon/run_offline.sh`：**126 files / 1002 Python + 19 Node = 1021/1021 ALL GREEN**（含 `test_teach_overlay.py` 4/4、`test_rust_oracle_parity.py` 1/1、`test_skills.py` 4/4）
+- 交付状态：仅在本地 `feat/skills-delivery-bundle` 提交；未重装、未 `git push`；`dev` (`7a0caad`) 与 `main` (`6dc2a70`) 冻结未动。
