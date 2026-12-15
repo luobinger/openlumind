@@ -546,7 +546,7 @@ class CrossLayerContractTests(unittest.TestCase):
             self.assertIn(f"pub async fn {command}(", probe_browser, f"browser_probe 缺命令 {command}")
             self.assertIn(f"browser::probe::{command}", lib_src, f"lib.rs 未注册 {command}")
         automation_src = (src_dir / "automation.rs").read_text(encoding="utf-8").split("#[cfg(test)]")[0]
-        for marker in ("fn guard_user_chrome(", "COMPUTER_CHROME_GUARD", "guard_user_chrome(&method, &params"):
+        for marker in ("fn guard_user_chrome(", "COMPUTER_CHROME_GUARD", "guard_user_chrome(&method, &params", "local_sim_rpc(", "HID_UNSUPPORTED", "AX_UNAVAILABLE"):
             self.assertIn(marker, automation_src, f"automation.rs 缺 computer use Chrome 红线: {marker}")
         self.assertIn("pub async fn browser_extensions(", plugins_browser, "browser_plugins 缺命令 browser_extensions")
         self.assertIn("browser::plugins::browser_extensions", lib_src, "lib.rs 未注册 browser_extensions")

@@ -785,5 +785,11 @@
     ],
     "verification": "contract + mutation passed, run_offline 984/984 ALL GREEN",
     "not_installed": true
+  },
+  "mdo_parity_batch7_2026_12_15": {
+    "branch": "feat/skills-delivery-bundle",
+    "ios_sim": "screenshot scale derived from device type; sim.info uses simctl; sim.hid/sim.ui return explicit HID_UNSUPPORTED/AX_UNAVAILABLE",
+    "verification": "mobile 4/4, automation 8/8, contract passed, run_offline 984/984 ALL GREEN",
+    "not_installed": true
   }
 }

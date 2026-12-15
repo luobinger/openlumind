@@ -123,3 +123,9 @@
 
 - tools_01431.json 的 mobile 动作补上前端已支持的 `pull` / `forward`，并声明 remote_path/dest_name/port/remote_port/reverse/clear/reset；跨层守卫覆盖并做变异验证。
 - 验证：契约测试通过、`run_offline.sh` 984/984 ALL GREEN；未重装、未推送。
+
+## 2026-12-15 第七批（iOS 模拟器 sim.* 响应与截图倍率）
+
+- `mobile_sim_screenshot` 由设备类型推导屏幕倍率（iPhone 3x / iPad 与 Duo 2x），返回 width_pt/height_pt，修复点坐标按 1x 换算偏到屏外的问题。
+- `automation_call` 对前端 iOS 模拟器直接调用的 `sim.info`/`sim.hid`/`sim.ui` 本地应答：sim.info 用 simctl 真取屏幕尺寸与倍率；sim.hid 返回 `HID_UNSUPPORTED`，sim.ui 返回 `AX_UNAVAILABLE`，不再落成「自动化服务没有回应」。真实 CoreSimulator HID 与辅助功能树需随包自动化服务另行实现，仍是已知缺口。
+- 验证：mobile 4/4、automation 8/8、契约通过、`run_offline.sh` 984/984 ALL GREEN；未重装、未推送。

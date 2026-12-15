@@ -368,6 +368,54 @@ fn guard_user_chrome(method: &str, params: &serde_json::Value, frontmost: Option
     Ok(())
 }
 
+
+async fn local_sim_rpc(method: &str, params: &serde_json::Value) -> Option<serde_json::Value> {
+    if !method.starts_with("sim.") {
+        return None;
+    }
+    let udid = params.get("udid").and_then(|v| v.as_str()).unwrap_or("");
+    match method {
+        "sim.info" => {
+            if udid.is_empty() {
+                return Some(serde_json::json!({"ok": false, "code": "BAD_PARAMS", "error": "缺少 udid"}));
+            }
+            match crate::mobile::mobile_sim_screenshot(udid.to_string(), None).await {
+                Ok(shot) if shot.get("ok").and_then(|v| v.as_bool()) == Some(true) => {
+                    let scale = shot.get("scale").and_then(|v| v.as_f64()).unwrap_or(1.0);
+                    Some(serde_json::json!({
+                        "ok": true,
+                        "screen": {
+                            "width_pt": shot.get("width_pt").and_then(|v| v.as_f64()).unwrap_or(0.0),
+                            "height_pt": shot.get("height_pt").and_then(|v| v.as_f64()).unwrap_or(0.0),
+                            "scale": scale
+                        }
+                    }))
+                }
+                Ok(shot) if shot.get("missing_xcode").and_then(|v| v.as_bool()) == Some(true) => {
+                    Some(serde_json::json!({"ok": false, "code": "NO_XCODE", "error": "未找到 Xcode 或 xcrun"}))
+                }
+                Ok(shot) => Some(serde_json::json!({
+                    "ok": false,
+                    "code": "SERVICE",
+                    "error": shot.get("stderr").and_then(|v| v.as_str()).unwrap_or("simctl 截图失败")
+                })),
+                Err(e) => Some(serde_json::json!({"ok": false, "code": "SERVICE", "error": e})),
+            }
+        }
+        "sim.hid" => Some(serde_json::json!({
+            "ok": false,
+            "code": "HID_UNSUPPORTED",
+            "error": "当前随包自动化服务没有 CoreSimulator HID 输入通道（simctl 未提供点击/按键接口）；截图、安装、启动、日志可用，点击请按截图坐标由用户手动操作。"
+        })),
+        "sim.ui" => Some(serde_json::json!({
+            "ok": false,
+            "code": "AX_UNAVAILABLE",
+            "error": "当前随包自动化服务没有模拟器辅助功能树读取通道；请按截图给坐标。"
+        })),
+        _ => None,
+    }
+}
+
 /// 智能体驱动桌面自动化框架的统一入口。method 例：
 /// `browser.goto` / `browser.click` / `mouse.click` / `keyboard.type` / `system.init`
 /// / `recorder.save` / `recorder.replay` / `recorder.list`。params 是对应的 JSON 参数。
@@ -380,6 +428,11 @@ pub async fn automation_call(
         .then(frontmost_app_name)
         .flatten();
     guard_user_chrome(&method, &params, frontmost.as_deref())?;
+    // iOS 模拟器的 sim.* 由前端直接经 automation_call 调用；自动化服务没有这些方法时，
+    // 在这里用 simctl 给出真实结果或明确错误码，不能让前端落到「服务没有回应」。
+    if let Some(result) = local_sim_rpc(&method, &params).await {
+        return Ok(result);
+    }
     ensure_server().await?;
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(120))
@@ -481,6 +534,27 @@ mod tests {
         let mut child = command.spawn().expect("test child should start");
         terminate_child(&mut child);
         assert!(child.try_wait().unwrap().is_some());
+    }
+
+    #[tokio::test]
+    async fn local_sim_rpc_gives_explicit_codes_not_service_missing() {
+        let hid = super::local_sim_rpc("sim.hid", &serde_json::json!({"udid":"X","events":[]}))
+            .await
+            .expect("sim.hid handled locally");
+        assert_eq!(hid.get("ok").and_then(|v| v.as_bool()), Some(false));
+        assert_eq!(hid.get("code").and_then(|v| v.as_str()), Some("HID_UNSUPPORTED"));
+
+        let ui = super::local_sim_rpc("sim.ui", &serde_json::json!({"udid":"X"}))
+            .await
+            .expect("sim.ui handled locally");
+        assert_eq!(ui.get("code").and_then(|v| v.as_str()), Some("AX_UNAVAILABLE"));
+
+        let bad = super::local_sim_rpc("sim.info", &serde_json::json!({}))
+            .await
+            .expect("sim.info handled locally");
+        assert_eq!(bad.get("code").and_then(|v| v.as_str()), Some("BAD_PARAMS"));
+
+        assert!(super::local_sim_rpc("mouse.click", &serde_json::json!({})).await.is_none());
     }
 
     #[test]

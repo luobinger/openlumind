@@ -481,6 +481,36 @@ pub async fn mobile_simctl(
 
 /// iOS 模拟器截图：xcrun simctl io <udid> screenshot。
 #[tauri::command]
+/// 从 simctl 设备类型推导屏幕倍率：iPad/折叠屏 2x，其余 iPhone 3x。
+/// 截图接口的 width/height 是像素，前端点坐标换算依赖倍数；写死 1 会让点击坐标偏到屏外。
+pub fn sim_device_scale(udid: &str) -> f64 {
+    let Some(xcrun) = find_xcrun() else { return 1.0; };
+    let args = vec![
+        "simctl".to_string(),
+        "list".to_string(),
+        "devices".to_string(),
+        "-j".to_string(),
+    ];
+    let (code, stdout, _, _, _) = run_xcrun(&xcrun, &args, Some(8000), None);
+    if code != Some(0) { return 1.0; }
+    let Ok(v) = serde_json::from_str::<Value>(&stdout) else { return 1.0; };
+    let mut dtype = None;
+    if let Some(runtimes) = v.get("devices").and_then(Value::as_object) {
+        for devices in runtimes.values().filter_map(Value::as_array) {
+            for d in devices {
+                if d.get("udid").and_then(Value::as_str) == Some(udid) {
+                    dtype = d.get("deviceTypeIdentifier").and_then(Value::as_str).map(str::to_string);
+                    break;
+                }
+            }
+            if dtype.is_some() { break; }
+        }
+    }
+    let Some(dtype) = dtype else { return 1.0; };
+    if dtype.contains("iPad") || dtype.contains("Duo") { 2.0 } else { 3.0 }
+}
+
+#[tauri::command]
 pub async fn mobile_sim_screenshot(udid: String, max_side: Option<u32>) -> Result<Value, String> {
     let _ = max_side;
     let Some(xcrun) = find_xcrun() else {
@@ -517,6 +547,7 @@ pub async fn mobile_sim_screenshot(udid: String, max_side: Option<u32>) -> Resul
         return Ok(json!({"ok": false, "not_png": true}));
     };
     let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
+    let scale = sim_device_scale(&udid);
     Ok(json!({
         "ok": true,
         "data_url": format!("data:image/png;base64,{b64}"),
@@ -524,7 +555,9 @@ pub async fn mobile_sim_screenshot(udid: String, max_side: Option<u32>) -> Resul
         "height": h,
         "image_width": w,
         "image_height": h,
-        "scale": 1,
+        "scale": scale,
+        "width_pt": (w as f64 / scale).round(),
+        "height_pt": (h as f64 / scale).round(),
         "all_black": false,
     }))
 }
