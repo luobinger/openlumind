@@ -83,3 +83,9 @@
 - 移动端：新增 `mobile.rs`，注册 `mobile_adb`/`mobile_screencap`/`mobile_sdk`/`mobile_emulator_start`/`mobile_emulator_status`/`mobile_helper_push`/`mobile_xcode`/`mobile_simctl`/`mobile_sim_screenshot`/`mobile_sim_crashes`/`mobile_push_image`，对接前端已有 mobile 工具编排（devices/boot/tap/swipe/type/key/logs/install/launch/batch 等）；Android 走 adb/emulator，iOS 走 xcrun simctl 模拟器，不接真 iPhone。
 - 验证：`cargo test --locked --lib mobile::` 2/2；`browser::ext::tests::network_profiles` 1/1；真实 Chrome 端到端测试通过（含 probe 命中与 rpc 调用）；跨层契约测试通过且 probe 动作移除变异验证转红；`run_offline.sh` 123 files / 984 断言 ALL GREEN。
 - 已知边界：iOS 模拟器点击/输入仍依赖现有 `automation_call`/CoreSimulator HID 服务，本批未补 HID 实现；mobile `pull`/`forward`/iOS UI find 等未接入的后端细节按前端报错提示，不伪装成功。
+
+## 第四批：自动化补洞与 computer use 不抢用户 Chrome
+
+- 新增 `browser_check`（执行页面检测脚本并合并观察器的网络/控制台异常）与 `browser_peek`（computer 脚本求值）并注册到 lib.rs。
+- `automation_call` 入口加入 `guard_user_chrome`：显式 `app` 为 Google Chrome/Chrome/Chromium 的动作直接拒绝；检测到前台是 Chrome 时拒绝 `mouse.*`/`keyboard.*`/`screen.act`/`app.click/type/...` 等抢焦点操作；`screen.capture`/`app.windows` 等读操作与 `browser.*` 独立实例放行，错误码 `COMPUTER_CHROME_GUARD`。
+- 验证：Chrome 守卫单测通过、真实 Chrome 端到端（含 check）通过、跨层契约与守卫变异验证通过、`run_offline.sh` 984/984 ALL GREEN。未重装、未推送。
