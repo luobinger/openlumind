@@ -695,6 +695,9 @@
               "screenshot",
               "design",
               "network",
+              "console",
+              "emulate",
+              "init_script",
               "inspect",
               "nodes",
               "read",
@@ -827,8 +830,12 @@
               "list",
               "new",
               "switch",
-              "close"
-            ]
+              "close",
+              "add",
+              "remove",
+              "clear"
+            ],
+            "description": "For tab: list/new/switch/close. For init_script: add/remove/clear (default list or add when script is given)."
           },
           "offset": {
             "type": "integer"
@@ -844,6 +851,70 @@
           },
           "tab": {
             "type": "integer"
+          },
+          "id": {
+            "type": "string",
+            "description": "For network: request id from the list, returns that request's details and response preview. For init_script remove: script id or label."
+          },
+          "pick": {
+            "type": "string",
+            "description": "For network: alias of id / index of the request to inspect."
+          },
+          "problemsOnly": {
+            "type": "boolean",
+            "description": "For network: only failed requests (status 0 or >=400)."
+          },
+          "errorsOnly": {
+            "type": "boolean",
+            "description": "For console: defaults true (errors/warnings and load failures); false includes all console messages."
+          },
+          "scheme": {
+            "type": "string",
+            "enum": [
+              "dark",
+              "light",
+              "no-preference"
+            ],
+            "description": "For emulate: prefers-color-scheme override."
+          },
+          "network": {
+            "description": "For emulate: network profile name (offline / slow3g / fast3g / 4g / none) or object {latency, downloadThroughput, uploadThroughput, offline}."
+          },
+          "timezone": {
+            "type": "string",
+            "description": "For emulate: IANA timezone id, e.g. Asia/Shanghai."
+          },
+          "locale": {
+            "type": "string",
+            "description": "For emulate: locale, e.g. zh-CN."
+          },
+          "latitude": {
+            "type": "number",
+            "description": "For emulate: geolocation latitude (pair with longitude)."
+          },
+          "longitude": {
+            "type": "number",
+            "description": "For emulate: geolocation longitude (pair with latitude)."
+          },
+          "userAgent": {
+            "type": "string",
+            "description": "For emulate: user agent override."
+          },
+          "reset": {
+            "type": "boolean",
+            "description": "For emulate: clear all overrides."
+          },
+          "source": {
+            "type": "string",
+            "description": "For init_script: script source to inject before documents are created (alias script)."
+          },
+          "label": {
+            "type": "string",
+            "description": "For init_script: human-readable label (or removal target)."
+          },
+          "world": {
+            "type": "string",
+            "description": "For init_script: optional isolated world name."
           }
         },
         "required": []

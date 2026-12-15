@@ -528,6 +528,17 @@ class CrossLayerContractTests(unittest.TestCase):
         self.assertIn("const PYSIDE_APP", web_src)
         self.assertIn("web_scaffold_python::build_python_scaffold", (src_dir / "web_scaffold.rs").read_text(encoding="utf-8"))
 
+        browser_props = catalog["browser"]["parameters"]["properties"]
+        for action in ("console", "emulate", "init_script"):
+            self.assertIn(action, browser_props["action"]["enum"], f"browser schema 缺动作 {action}")
+        for key in ("scheme", "network", "timezone", "locale", "latitude", "longitude", "userAgent", "reset", "source", "world", "errorsOnly", "problemsOnly", "pick"):
+            self.assertIn(key, browser_props, f"browser schema 缺参数 {key}")
+        ext_browser = (src_dir / "browser_ext.rs").read_text(encoding="utf-8").split("#[cfg(test)]")[0]
+        for command in ("browser_console", "browser_network", "browser_emulate", "browser_init_script"):
+            self.assertIn(f"pub async fn {command}(", ext_browser, f"browser_ext 缺命令 {command}")
+            self.assertIn(f"browser::ext::{command}", lib_src, f"lib.rs 未注册 {command}")
+        self.assertIn('pub(crate) mod ext;', (src_dir / "browser.rs").read_text(encoding="utf-8"))
+
 
 if __name__ == "__main__":
     suite = unittest.defaultTestLoader.loadTestsFromTestCase(CrossLayerContractTests)
