@@ -9,15 +9,14 @@ Verifies on the real shipped dist bundles:
    with the 14–20 px range wired to the shared reading settings state.
 3. The editor font-size label is renamed to 编辑器字号 in Simplified Chinese while
    the appearance reading-size row stays 正文字号.
-4. UI font switching, light custom-skin selector, layered metric/clock boundaries.
-5. Idempotency + mutation guards against the pinned frontend baseline.
+4. UI font switching, light custom-skin selector, DOM-only heading/lead semantics.
+5. Three-color reading palettes shipped in source and dist, and regex highlighting removed.
+6. Idempotency + mutation guards against the pinned frontend baseline.
 """
 from __future__ import annotations
 
-import json
 import os
 import re
-import subprocess
 import sys
 import unittest
 import zipfile
@@ -78,45 +77,136 @@ class ReadingSettingsRowTests(unittest.TestCase):
         self.assertIn('"feature.settings.fontSize.label":`编辑器字号`', i18n)
         self.assertNotIn('"feature.settings.fontSize.label":`字号`', i18n)
 
-    def test_highlight_rules_no_false_positives(self) -> None:
-        """跑 preferences.js 里真实的 lead/clock/metric 规则，钉住全部正反例。"""
-        src = (HERE / "ui" / "preferences.js").read_text(encoding="utf-8")
-        start = src.index("  const guide =")
-        end = src.index("  const pending = new Set();")
-        rules = src[start:end]
-        script = "(() => {" + rules + r"""
-          const leadWord = s => (lead.exec(s) || [null, ''])[1] || '';
-          const vals = s => [...s.matchAll(metric)].filter(m => acceptMetric(s, m)).map(m => m[0]);
-          const times = s => [...s.matchAll(clock)].filter(m => acceptClock(s, m)).map(m => m[0]);
-          const fails = [];
-          const eq = (name, actual, expected) => {
-            if (JSON.stringify(actual) !== JSON.stringify(expected)) {
-              fails.push(`${name}: got ${JSON.stringify(actual)}, want ${JSON.stringify(expected)}`);
-            }
-          };
-          for (const s of ['今天天气很不错，我们去公园散步。', '我刚刚检查了代码，发现里面有三个问题。', '打开 README 文件', '修改 CSS 后', '早上好，lumind。', '数据来源 wttr.in（WorldWeatherOnline）'])
-            if (leadWord(s)) fails.push('lead:' + s);
-          if (leadWord('刚查到的数据：潍坊') !== '刚查到的数据：') fails.push('lead-ok');
-          eq('metric-compounds', vals('50元素数组、3件套工具、2026年报、2次元文化、1人均GDP、3A大作、5A景区、2W预算、1990s风格、2020s设计。'), []);
-          eq('metric-old-compounds', vals('2026年度总结、3个人工智能模块、10倍率放大器、5次方运算、1条件触发、4页面。'), []);
-          eq('metric-engineering', vals('刚查到的数据：压力 18 bar、电机 500 W、电压 24 V、电流 10 A、延迟 100 s、256 MiB。'), ['18 bar', '500 W', '24 V', '10 A', '100 s', '256 MiB']);
-          eq('metric-weather', vals('30秒后自动重试，零下 4 度到 1 度之间，湿度 63%，风速 10 公里/小时，范围 0–4%，压力 12.5 MPa。'), ['30秒', '零下 4 度', '1 度', '63%', '10 公里/小时', '0–4%', '12.5 MPa']);
-          eq('metric-units', vals('400V 母线、2.5 bar、3 kHz 采样、4 MiB 缓存、12 μm 颗粒、50 N·m'), ['400V', '2.5 bar', '3 kHz', '4 MiB', '12 μm', '50 N·m']);
-          eq('clock-ratio', times('屏幕比例 16:10 或 1:20 缩放，画幅 21:09。'), []);
-          eq('clock-ratio-list', times('比例保持16:10或1:20；可选比例 16:10，16:09，21:09，1:20；会议14:00开始。'), ['14:00']);
-          eq('clock-ratio-enum', times('16:10 或 1:20'), []);
-          eq('clock-step', times('步骤1：30秒后自动重试'), []);
-          eq('clock-numbering', times('第1：20，图1：10'), []);
-          eq('clock-chinese', times('上午8:30开会，下午14:00评审，18:30结束。'), ['8:30', '14:00', '18:30']);
-          eq('clock-sun', times('日出7:09、日落16:49。'), ['7:09', '16:49']);
-          eq('clock-space', times('在 08:15 更新'), ['08:15']);
-          eq('clock-suffix', times('18:30结束'), ['18:30']);
-          console.log(JSON.stringify(fails));
-        })()"""
-        proc = subprocess.run(["node", "-e", script], text=True, capture_output=True)
-        self.assertEqual(proc.returncode, 0, proc.stderr)
-        fails = json.loads(proc.stdout.strip())
-        self.assertEqual(fails, [])
+    def test_regex_highlight_removed_and_three_color_palettes_shipped(self) -> None:
+        """源码与 dist 必须彻底移除正则猜词上色，并完整交付三套三色配色与单色。"""
+        ui = HERE / "ui"
+        prefs_js = (ui / "preferences.js").read_text(encoding="utf-8")
+        prefs_css = _strip_css_comments((ui / "preferences.css").read_text(encoding="utf-8"))
+        reading_css = _strip_css_comments((ui / "reading.css").read_text(encoding="utf-8"))
+        dist_prefs = (DIST / "assets" / "ol-preferences.js").read_text(encoding="utf-8")
+        dist_css = _strip_css_comments((DIST / "assets" / "ol-workbench.css").read_text(encoding="utf-8"))
+
+        banned = (
+            "CSS.highlights", "::highlight(", "new Highlight", "StaticRange",
+            "ol-reading-label", "ol-reading-value", "ol-reading-time", "data-ol-guide",
+            "acceptMetric", "acceptClock", "const metric =", "const clock =",
+            "const lead =", "const guide =", "分层阅读", "暖橘 / 青绿", "青绿 / 暖橘",
+        )
+        for name, text in (
+            ("preferences.js", prefs_js),
+            ("preferences.css", prefs_css),
+            ("reading.css", reading_css),
+            ("dist ol-preferences.js", dist_prefs),
+            ("dist ol-workbench.css", dist_css),
+        ):
+            for token in banned:
+                self.assertNotIn(token, text, f"{name} still contains {token!r}")
+
+        for name, text in (("source", prefs_js), ("dist", dist_prefs)):
+            self.assertIn("palette: ['正文配色', ['松烟赤铜', '书卷琥珀', '靛岚丹砂', '单色']]", text, name)
+            self.assertIn("palette: '松烟赤铜'", text, name)
+            self.assertIn("data-ol-heading", text, name)
+            self.assertIn("data-ol-lead", text, name)
+            self.assertIn("effectiveChildren", text, name)
+            for token in ('[contenteditable="true"]', ".agent-tool-step", ".think-card", "pre", ".monaco-editor", ".xterm"):
+                self.assertIn(token, text, name)
+
+        # 实时预览使用标准 Markdown HTML 展示三色层次。
+        for token in ("<h1>", "<h2>", "<mark>", "<li><strong>", "href=\"#\"", "<blockquote>", "<table>", "<code>", "ol-reading-preview-label"):
+            self.assertIn(token, prefs_js)
+
+        palettes = {
+            "松烟赤铜": {
+                "light": [
+                    ("--ol-title", "#1F3A4D"), ("--ol-section", "#1F6E61"),
+                    ("--ol-marker", "var(--ol-section)"), ("--ol-emphasis", "#A44A28"),
+                    ("--ol-quote-bg", "#eef4f3"), ("--ol-table-head", "#edf2f5"),
+                    ("--ol-snippet-bg", "#eff0f3"), ("--ol-mark-bg", "rgba(164, 74, 40, 0.10)"),
+                    ("--ol-prose-link", "var(--ol-section)"),
+                ],
+                "dark": [
+                    ("--ol-title", "#9BB8CE"), ("--ol-section", "#6EC0AE"),
+                    ("--ol-marker", "var(--ol-section)"), ("--ol-emphasis", "#DF9E6F"),
+                    ("--ol-quote-bg", "#15211f"), ("--ol-table-head", "#172027"),
+                    ("--ol-snippet-bg", "#1d1e22"), ("--ol-mark-bg", "rgba(223, 158, 111, 0.14)"),
+                ],
+            },
+            "书卷琥珀": {
+                "light": [
+                    ("--ol-title", "#3D2E22"), ("--ol-section", "#4B6945"),
+                    ("--ol-marker", "var(--ol-section)"), ("--ol-emphasis", "#9B5318"),
+                    ("--ol-quote-bg", "#f2f4ee"), ("--ol-table-head", "#f4f1ec"),
+                    ("--ol-snippet-bg", "#f2f0ec"), ("--ol-mark-bg", "rgba(155, 83, 24, 0.10)"),
+                    ("--ol-prose-link", "var(--ol-section)"),
+                ],
+                "dark": [
+                    ("--ol-title", "#E5D8C5"), ("--ol-section", "#9AB38E"),
+                    ("--ol-marker", "var(--ol-section)"), ("--ol-emphasis", "#E2A866"),
+                    ("--ol-quote-bg", "#1a2018"), ("--ol-table-head", "#211e19"),
+                    ("--ol-snippet-bg", "#1f1e1c"), ("--ol-mark-bg", "rgba(226, 168, 102, 0.14)"),
+                ],
+            },
+            "靛岚丹砂": {
+                "light": [
+                    ("--ol-title", "#273A69"), ("--ol-section", "#604F8B"),
+                    ("--ol-marker", "var(--ol-section)"), ("--ol-emphasis", "#A83D4C"),
+                    ("--ol-quote-bg", "#f2f0f7"), ("--ol-table-head", "#eef0f7"),
+                    ("--ol-snippet-bg", "#f1f0f5"), ("--ol-mark-bg", "rgba(168, 61, 76, 0.09)"),
+                    ("--ol-prose-link", "var(--ol-section)"),
+                ],
+                "dark": [
+                    ("--ol-title", "#9AB4E3"), ("--ol-section", "#B7A6DC"),
+                    ("--ol-marker", "var(--ol-section)"), ("--ol-emphasis", "#E2929A"),
+                    ("--ol-quote-bg", "#1d1a26"), ("--ol-table-head", "#181e2b"),
+                    ("--ol-snippet-bg", "#1e1d24"), ("--ol-mark-bg", "rgba(226, 146, 154, 0.14)"),
+                ],
+            },
+            "单色": {
+                "light": [
+                    ("--ol-title", "var(--ol-ink)"), ("--ol-section", "var(--ol-ink)"),
+                    ("--ol-marker", "var(--ol-muted)"), ("--ol-emphasis", "var(--ol-ink)"),
+                    ("--ol-quote-bg", "var(--ol-soft)"), ("--ol-quote-border", "var(--ol-line)"),
+                    ("--ol-table-head", "var(--ol-soft)"), ("--ol-snippet-bg", "var(--ol-soft)"),
+                    ("--ol-mark-bg", "var(--ol-selected)"), ("--ol-prose-link", "var(--ol-link)"),
+                ],
+            },
+        }
+        for css_name, css in (("preferences.css", prefs_css), ("dist ol-workbench.css", dist_css)):
+            for palette, modes in palettes.items():
+                light_selector = f':root:root[data-ol-palette="{palette}"]'
+                for mode, declarations in modes.items():
+                    selector = light_selector if mode == "light" else (
+                        f'{light_selector}:is([data-theme="dark"], .dark:not([data-theme="light"]))'
+                    )
+                    marker = selector + " {"
+                    self.assertIn(marker, css, f"{css_name} missing {selector}")
+                    start = css.index(marker) + len(marker)
+                    end = css.index("}", start)
+                    block = " ".join(css[start:end].split())
+                    for prop, value in declarations:
+                        self.assertIn(f"{prop}: {value};", block, f"{css_name} {selector} missing {prop}")
+
+        reading_flat = " ".join(reading_css.split())
+        for expected in (
+            "& > h1 { color: var(--ol-title); font-size: 1.3125em; font-weight: 650;",
+            "& > h2 { color: var(--ol-title); font-size: 1.125em; font-weight: 650;",
+            "& > p[data-ol-heading] > strong:first-child { color: var(--ol-title); font-size: 1.08em; font-weight: 650; }",
+            "& > p[data-ol-lead] > strong:first-child,",
+            "& > :is(ul, ol) li[data-ol-lead] > strong:first-child,",
+            "& > :is(ul, ol) li[data-ol-lead] > p:first-child > strong:first-child { color: var(--ol-section); font-size: 1em; font-weight: 600; }",
+            "background: var(--ol-mark-bg, var(--ol-warm-bg)); color: var(--ol-emphasis, var(--ol-ink));",
+            "border-left: 3px solid var(--ol-quote-border, var(--ol-section));",
+            "border-radius: 0 var(--ol-radius) var(--ol-radius) 0;",
+            "color: var(--ol-prose-link, var(--ol-link));",
+        ):
+            self.assertIn(expected, reading_flat)
+        mark_block = re.search(
+            r"& > :is\(p, ul, ol\) :is\(mark:not\(\[class\]\), strong em, em strong\),.*?box-decoration-break: clone;\s*\}",
+            reading_css, flags=re.S,
+        )
+        self.assertIsNotNone(mark_block, "mark rule missing in reading.css")
+        self.assertNotIn("--ol-cool-bg", mark_block.group(0))
+        self.assertNotIn("--ol-cool", mark_block.group(0))
 
     def test_ui_font_chain_and_custom_skin_selector(self) -> None:
         """静态守卫：字体变量必须穿透 .feature-panel，皮肤亮色不依赖显式 light。"""

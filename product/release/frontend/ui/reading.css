@@ -47,21 +47,13 @@
     text-wrap: balance;
     margin: calc(var(--ol-gap) + 8px) 0 6px;
   }
-  & > h1 { color: var(--ol-title); font-size: 1.3125em; margin: calc(var(--ol-gap) + 12px) 0 8px; }
-  & > h2 { color: var(--ol-section); font-size: 1.125em; margin: calc(var(--ol-gap) + 10px) 0 8px; }
+  & > h1 { color: var(--ol-title); font-size: 1.3125em; font-weight: 650; margin: calc(var(--ol-gap) + 12px) 0 8px; }
+  & > h2 { color: var(--ol-title); font-size: 1.125em; font-weight: 650; margin: calc(var(--ol-gap) + 10px) 0 8px; }
   & > h3 { font-size: 1em; margin: calc(var(--ol-gap) + 8px) 0 6px; }
   & > :is(h1, h2, h3, h4, h5, h6) :is(strong, b, em) { color: inherit; font-weight: inherit; }
   & > :is(h1, h2, h3, h4, h5, h6):first-child { margin-top: 0; }
   & > :is(p, ul, ol):not(:last-child) { margin: 0 0 var(--ol-gap); }
   & > :is(p, ul, ol):last-child { margin-bottom: 0; }
-  & > p[data-ol-guide] {
-    color: var(--ol-title);
-    font-weight: 600;
-    font-size: 1.0625em;
-    line-height: 1.55;
-    margin-bottom: 6px;
-    &:not(:first-child) { margin-top: calc(var(--ol-gap) + 8px); }
-  }
   & > :is(ul, ol) { padding-inline-start: 1.8em; }
   & > :is(ul, ol) li { margin-block: calc(var(--ol-gap) * .75); padding-inline-start: .25em; }
   & > :is(ul, ol) li::marker { color: var(--ol-marker, var(--ol-muted)); font-weight: 500; font-variant-numeric: tabular-nums; }
@@ -71,19 +63,23 @@
   /* 高亮仅限原文明确标注的重点，不能把工具结果、搜索命中或错误误染成普通正文。 */
   & > :is(p, ul, ol, blockquote) strong,
   & > strong { color: var(--ol-emphasis, var(--ol-ink)); font-weight: 600; }
-  /* 段首与列表引导词承担小标题的作用，行内强调仍用原字号和暖色。 */
+  /* 独立整段加粗是标题，段首/列表首加粗是导视词，其余句中粗体只作强调。 */
+  & > p[data-ol-heading] > strong:first-child {
+    color: var(--ol-title);
+    font-size: 1.08em;
+    font-weight: 650;
+  }
   & > p[data-ol-lead] > strong:first-child,
   & > :is(ul, ol) li[data-ol-lead] > strong:first-child,
   & > :is(ul, ol) li[data-ol-lead] > p:first-child > strong:first-child {
     color: var(--ol-section);
-    font-size: 1.0625em;
-    font-weight: 700;
+    font-size: 1em;
+    font-weight: 600;
   }
-  & > p[data-ol-lead] > strong:first-child { color: var(--ol-title); font-size: 1.125em; }
   & > :is(p, ul, ol) :is(mark:not([class]), strong em, em strong),
   & > mark:not([class]) {
-    background: var(--ol-cool-bg);
-    color: var(--ol-cool);
+    background: var(--ol-mark-bg, var(--ol-warm-bg));
+    color: var(--ol-emphasis, var(--ol-ink));
     font-style: normal;
     font-weight: 600;
     padding: .06em .25em;
@@ -95,8 +91,9 @@
     background: var(--ol-quote-bg, var(--ol-soft));
     color: var(--ol-text);
     border: 0;
+    border-left: 3px solid var(--ol-quote-border, var(--ol-section));
     box-shadow: none;
-    border-radius: var(--ol-radius);
+    border-radius: 0 var(--ol-radius) var(--ol-radius) 0;
     margin: var(--ol-gap) 0;
     padding: .65em 1em;
     font-size: .94em;
@@ -105,7 +102,7 @@
   & > blockquote p + p { margin-top: .55em; }
   & > :is(p, ul, ol, blockquote, .md-table, table) a[href],
   & > a[href] {
-    color: var(--ol-link);
+    color: var(--ol-prose-link, var(--ol-link));
     text-decoration: underline;
     text-underline-offset: .18em;
     text-decoration-thickness: 1px;

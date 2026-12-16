@@ -1,30 +1,82 @@
 /* 使用属性选择切换字体和色彩，主题切换会重新解析引用的色板。 */
 :root[data-ol-font="宋体"] { --ol-font: 'Songti SC', 'STSong', 'SimSun', 'Noto Serif SC', 'Noto Serif CJK SC', serif; }
 :root[data-ol-font="楷体"] { --ol-font: 'Kaiti SC', 'STKaiti', 'KaiTi', 'Noto Serif CJK SC', serif; }
-:root:root[data-ol-palette="暖橘 / 青绿"] { --ol-title: var(--ol-warm); --ol-section: var(--ol-cool); }
-:root:root[data-ol-palette="青绿 / 暖橘"] { --ol-title: var(--ol-cool); --ol-section: var(--ol-warm); }
 /* 层级色与控件强调色解耦，避免切换主色后小号正文失去对比度。 */
-:root:root[data-ol-palette="分层阅读"] {
-  --ol-title: #204975;
-  --ol-section: #00695d;
+:root:root[data-ol-palette="松烟赤铜"] {
+  --ol-title: #1F3A4D;
+  --ol-section: #1F6E61;
   --ol-marker: var(--ol-section);
-  --ol-emphasis: #99451c;
-  --ol-quote-bg: #ebf4f1;
-  --ol-table-head: #e8eff8;
-  --ol-snippet-bg: #eeedf5;
+  --ol-emphasis: #A44A28;
+  --ol-quote-bg: #eef4f3;
+  --ol-table-head: #edf2f5;
+  --ol-snippet-bg: #eff0f3;
+  --ol-mark-bg: rgba(164, 74, 40, 0.10);
+  --ol-prose-link: var(--ol-section);
 }
-:root:root[data-ol-palette="分层阅读"]:is([data-theme="dark"], .dark:not([data-theme="light"])) {
-  --ol-title: #a7ceff;
-  --ol-section: #77dbc2;
-  --ol-emphasis: #ffbc87;
-  --ol-quote-bg: #142a27;
-  --ol-table-head: #1b2b40;
-  --ol-snippet-bg: #252432;
+:root:root[data-ol-palette="松烟赤铜"]:is([data-theme="dark"], .dark:not([data-theme="light"])) {
+  --ol-title: #9BB8CE;
+  --ol-section: #6EC0AE;
+  --ol-marker: var(--ol-section);
+  --ol-emphasis: #DF9E6F;
+  --ol-quote-bg: #15211f;
+  --ol-table-head: #172027;
+  --ol-snippet-bg: #1d1e22;
+  --ol-mark-bg: rgba(223, 158, 111, 0.14);
 }
-::highlight(ol-reading-label) { color: var(--ol-section); }
-::highlight(ol-reading-value) { color: var(--ol-emphasis); }
-::highlight(ol-reading-time) { color: var(--ol-title); }
-:root:root[data-ol-palette="单色"] { --ol-title: var(--ol-ink); --ol-section: var(--ol-ink); }
+:root:root[data-ol-palette="书卷琥珀"] {
+  --ol-title: #3D2E22;
+  --ol-section: #4B6945;
+  --ol-marker: var(--ol-section);
+  --ol-emphasis: #9B5318;
+  --ol-quote-bg: #f2f4ee;
+  --ol-table-head: #f4f1ec;
+  --ol-snippet-bg: #f2f0ec;
+  --ol-mark-bg: rgba(155, 83, 24, 0.10);
+  --ol-prose-link: var(--ol-section);
+}
+:root:root[data-ol-palette="书卷琥珀"]:is([data-theme="dark"], .dark:not([data-theme="light"])) {
+  --ol-title: #E5D8C5;
+  --ol-section: #9AB38E;
+  --ol-marker: var(--ol-section);
+  --ol-emphasis: #E2A866;
+  --ol-quote-bg: #1a2018;
+  --ol-table-head: #211e19;
+  --ol-snippet-bg: #1f1e1c;
+  --ol-mark-bg: rgba(226, 168, 102, 0.14);
+}
+:root:root[data-ol-palette="靛岚丹砂"] {
+  --ol-title: #273A69;
+  --ol-section: #604F8B;
+  --ol-marker: var(--ol-section);
+  --ol-emphasis: #A83D4C;
+  --ol-quote-bg: #f2f0f7;
+  --ol-table-head: #eef0f7;
+  --ol-snippet-bg: #f1f0f5;
+  --ol-mark-bg: rgba(168, 61, 76, 0.09);
+  --ol-prose-link: var(--ol-section);
+}
+:root:root[data-ol-palette="靛岚丹砂"]:is([data-theme="dark"], .dark:not([data-theme="light"])) {
+  --ol-title: #9AB4E3;
+  --ol-section: #B7A6DC;
+  --ol-marker: var(--ol-section);
+  --ol-emphasis: #E2929A;
+  --ol-quote-bg: #1d1a26;
+  --ol-table-head: #181e2b;
+  --ol-snippet-bg: #1e1d24;
+  --ol-mark-bg: rgba(226, 146, 154, 0.14);
+}
+:root:root[data-ol-palette="单色"] {
+  --ol-title: var(--ol-ink);
+  --ol-section: var(--ol-ink);
+  --ol-marker: var(--ol-muted);
+  --ol-emphasis: var(--ol-ink);
+  --ol-quote-bg: var(--ol-soft);
+  --ol-quote-border: var(--ol-line);
+  --ol-table-head: var(--ol-soft);
+  --ol-snippet-bg: var(--ol-soft);
+  --ol-mark-bg: var(--ol-selected);
+  --ol-prose-link: var(--ol-link);
+}
 :root[data-ol-code="石墨"] { --ol-pre-bg: #1b1e22; --ol-pre-fg: #edf1f3; }
 :root[data-ol-code="瓷白"] { --ol-pre-bg: #f6f8fa; --ol-pre-fg: #202326; }
 :root:is([data-ol-code="石墨"], [data-ol-code="瓷白"]) .msg.assistant .msg__body :is(pre, pre code, .code-card__body) {
@@ -100,7 +152,7 @@
 #ol-reading :is(select, button):focus-visible { outline: 2px solid var(--ol-cool); outline-offset: 2px; }
 #ol-reading button:active { box-shadow: var(--ol-inset); }
 #ol-reading .ol-reading-preview { min-width: 0; padding: 20px; background: var(--ol-paper); }
-#ol-reading .ol-reading-label { font-size: 12px; color: var(--ol-muted); margin-bottom: 16px; }
+#ol-reading .ol-reading-preview-label { font-size: 12px; color: var(--ol-muted); margin-bottom: 16px; }
 #ol-reading .msg.assistant { display: block; margin: 0; padding: 0; }
 #ol-reading .msg__body { max-width: min(100%, var(--ol-width)); margin-inline: auto; padding: 0; font-size: var(--ol-size); }
 @media (max-width: 700px) {
