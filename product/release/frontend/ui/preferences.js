@@ -346,6 +346,7 @@
             <tbody><tr><td>初测</td><td align="right">32 °C</td><td align="right">60 L/min</td></tr>
             <tr><td>复测</td><td align="right">40 °C</td><td align="right">56 L/min</td></tr></tbody></table></div>
             <p>可用 <code>ΔQ = Q₂ − Q₁</code> 复算差值。</p>
+            <pre><code>ΔQ = Q₂ − Q₁</code></pre>
           </div></div></div>
         </section>
       </div>

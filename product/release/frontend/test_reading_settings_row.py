@@ -112,7 +112,7 @@ class ReadingSettingsRowTests(unittest.TestCase):
                 self.assertIn(token, text, name)
 
         # 实时预览使用标准 Markdown HTML 展示三色层次。
-        for token in ("<h1>", "<h2>", "<mark>", "<li><strong>", "href=\"#\"", "<blockquote>", "<table>", "<code>", "ol-reading-preview-label"):
+        for token in ("<h1>", "<h2>", "<mark>", "<li><strong>", "href=\"#\"", "<blockquote>", "<table>", "<code>", "<pre><code>", "ol-reading-preview-label"):
             self.assertIn(token, prefs_js)
 
         palettes = {

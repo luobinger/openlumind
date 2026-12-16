@@ -193,7 +193,19 @@ addEventListener('load', async () => {
     const previewLink = preview.querySelector('a[href="#"]');
     const previewQuote = preview.querySelector('blockquote');
     const previewTh = preview.querySelector('th');
-    const previewCode = preview.querySelector('code');
+    const previewCode = preview.querySelector('p > code');
+    const previewPreCode = preview.querySelector('pre > code');
+    check(!!previewCode && !!previewPreCode, '预览缺少行内或块级 code');
+    const codeSelect = dialog.querySelector('select[name=code]');
+    const setCode = name => {
+      codeSelect.value = name;
+      codeSelect.dispatchEvent(new Event('change'));
+    };
+    setCode('石墨');
+    check(bgOf(previewPreCode) === 'rgb(27, 30, 34)' && colorOf(previewPreCode) === 'rgb(237, 241, 243)', '预览 pre code 未应用石墨代码主题');
+    setCode('瓷白');
+    check(bgOf(previewPreCode) === 'rgb(246, 248, 250)' && colorOf(previewPreCode) === 'rgb(32, 35, 38)', '预览 pre code 未应用瓷白代码主题');
+    setCode('跟随界面');
 
     const palettes = {
       '松烟赤铜': {
