@@ -490,6 +490,8 @@ try:
        f"512K 窗口按 35% 抬线到 179200（实得 {_window_budget('512000')}）")
     ok(_window_budget("1000000") == 320000 and _window_budget("20000000") == 320000,
        "1M 及以上窗口预算封顶 320000")
+    ok(brain.request_context_budget({"X-IDE-CONTEXT-WINDOW": "1000000"}) == 320000,
+       "普通 dict 头名大小写不影响窗口预算解析")
     _bad_windows = ("", "-1000000", "999", "20000001", "1000x", "35000.5", None)
     ok(all(_window_budget(raw) == 150000 for raw in _bad_windows),
        "非法或越界 x-ide-context-window 一律回退 150000")
@@ -580,7 +582,8 @@ try:
                  else {"choices": [{"message": {"content": "ok"}}]})
         return _httpx.Response(200, json=reply, request=request)
 
-    async def _post_budget_route(window, content, history=True):
+    async def _post_budget_route(window, content, history=True,
+                                 path="/v1/chat/completions", shape="openai"):
         headers = {
             "x-ide-aux": "compact",
             "x-ide-byo-base": "http://127.0.0.1:3425/v1",
@@ -590,17 +593,22 @@ try:
         }
         if window is not None:
             headers["x-ide-context-window"] = window
-        payload = {
-            "model": "budget-probe",
-            "wallAutoAdvisor": False,
-            "messages": ([{"role": "user", "content": content},
-                          {"role": "assistant", "content": "好"},
-                          {"role": "user", "content": "继续"}]
-                         if history else [{"role": "user", "content": content}]),
-        }
+        messages = ([{"role": "user", "content": content},
+                     {"role": "assistant", "content": "好"},
+                     {"role": "user", "content": "继续"}]
+                    if history else [{"role": "user", "content": content}])
+        if shape == "responses":
+            payload = {"model": "budget-probe", "wallAutoAdvisor": False,
+                       "input": messages}
+        elif shape == "anthropic":
+            payload = {"model": "budget-probe", "max_tokens": 1024,
+                       "messages": messages}
+        else:
+            payload = {"model": "budget-probe", "wallAutoAdvisor": False,
+                       "messages": messages}
         async with _httpx.AsyncClient(transport=_httpx.ASGITransport(app=_gw.app),
                                       base_url="http://local") as client:
-            return await client.post("/v1/chat/completions", json=payload, headers=headers)
+            return await client.post(path, json=payload, headers=headers)
 
     with patch.object(_httpx.AsyncHTTPTransport, "handle_async_request", _fake_budget_transport):
         _route_window = _asyncio.run(_post_budget_route("1000000", _budget_old))
@@ -609,6 +617,12 @@ try:
         _route_default_body = _route_calls.pop() if _route_calls else {}
         _route_cap = _asyncio.run(_post_budget_route("20000000", _budget_hard_text, history=False))
         _route_cap_calls = len(_route_calls)
+        _route_responses = _asyncio.run(_post_budget_route(
+            "1000000", _budget_old, path="/v1/responses", shape="responses"))
+        _route_responses_body = _route_calls.pop() if _route_calls else {}
+        _route_anthropic = _asyncio.run(_post_budget_route(
+            "1000000", _budget_old, path="/v1/messages", shape="anthropic"))
+        _route_anthropic_body = _route_calls.pop() if _route_calls else {}
     _route_window_old = ((_route_window_body.get("messages")
                           or _route_window_body.get("input") or [{}])[0].get("content", ""))
     _route_default_old = ((_route_default_body.get("messages")
@@ -620,6 +634,12 @@ try:
        "网关无窗口头时仍按默认 150K 预算折叠历史")
     ok(_route_cap.status_code == 413 and _route_cap_calls == 0,
        "网关 20M 窗口头仍按 480K 硬帽拒绝 500K 请求且不触达上游")
+    ok(_route_responses.status_code == 200
+       and _budget_old in _json.dumps(_route_responses_body, ensure_ascii=False),
+       "网关 /v1/responses 同样传递 1M 窗口预算并保留 260K 输入")
+    ok(_route_anthropic.status_code == 200
+       and _budget_old in _json.dumps(_route_anthropic_body, ensure_ascii=False),
+       "网关 /v1/messages 同样传递 1M 窗口预算并保留 260K 历史")
 finally:
     brain.CONTEXT_BUDGET = _saved_budget_constant
     if _saved_budget_env is None:

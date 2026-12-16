@@ -9,7 +9,9 @@ turning one slow compaction into a multi-minute timeout storm.
 
 This patch keeps the normal chat path untouched.  Only compact calls are
 stripped to config-only text, and only compact retries use the bounded ladder
-with explicit 3s/15s backoff bounds.
+with explicit 3s/15s backoff bounds.  The gateway-busy and 429 ladders are
+capped too: otherwise a compact call could still spin through 92 busy retries
+or the independent two-retry rate-limit branch and bypass retryLimit.
 """
 from __future__ import annotations
 
@@ -18,32 +20,155 @@ import glob
 import os
 from pathlib import Path
 
-MARK = "/*openlumind-compact-runtime-v1*/"
-RETRY_MARK = "/*openlumind-compact-retry-v1*/"
+MARK = "/*openlumind-compact-runtime-v4*/"
+RETRY_MARK = "/*openlumind-compact-retry-v2*/"
+CONTEXT_MARK = "/*openlumind-context-window-v2*/"
+STALE_MARKS = (
+    "/*openlumind-compact-runtime-v3*/",
+    "/*openlumind-compact-runtime-v2*/",
+    "/*openlumind-compact-runtime-v1*/",
+    "/*openlumind-compact-retry-v1*/",
+    "/*openlumind-context-window-v1*/",
+)
 
 HELPERS = MARK + r"""
-function __olCompactConfig(_olConfig){
+function __olRequestContextWindow(_olConfig,_olSession){
+  const _olCfg=_olConfig&&typeof _olConfig==='object'?_olConfig:{};
+  const _olExplicit=Math.round(Number(_olCfg['ideContextWindow']));
+  if(Number.isFinite(_olExplicit)&&_olExplicit>=1000&&_olExplicit<=20000000)return _olExplicit;
+  const _olId=String(_olCfg['customModelId']||_olCfg['platformDirectVia']?.['model']||_olCfg['model']||'').trim();
+  if(!_olId)return 0;
+  try{
+    const _olWindow=typeof oZ==='function'?Math.round(Number(oZ(_olId,_olSession||null))):0;
+    return Number.isFinite(_olWindow)&&_olWindow>=1000&&_olWindow<=20000000?_olWindow:0;
+  }catch{return 0;}
+}
+function __olApplyContextWindow(_olConfig,_olSession){
+  if(!_olConfig||typeof _olConfig!=='object')return _olConfig;
+  const _olWindow=__olRequestContextWindow(_olConfig,_olSession);
+  if(_olWindow>0)_olConfig['ideContextWindow']=_olWindow;
+  return _olConfig;
+}
+function __olAddContextWindowHeader(_olHeaders,_olConfig,_olSession){
+  const _olWindow=__olRequestContextWindow(_olConfig,_olSession);
+  if(_olWindow>0)_olHeaders['x-ide-context-window']=String(_olWindow);
+  return _olHeaders;
+}
+""" + CONTEXT_MARK + r"""
+function __olCompactConfig(_olConfig,_olSession){
   const _olOut={...(_olConfig||{})};
   for(const _olKey of ['reasoning_effort','reasoningEffort','thinking','thinking_config','thinkingConfig','thinking_effort','thinkingEffort','thinking_budget','thinkingBudget','thinking_level','thinkingLevel']){
     delete _olOut[_olKey];
   }
+  const _olWindow=__olRequestContextWindow(_olOut,_olSession||null);
+  if(_olWindow>0)_olOut['ideContextWindow']=_olWindow;
   _olOut['ideAux']='compact';
   return _olOut;
 }
 function __olCompactRetryOptions(_olStepKind,_olConfig){
-  if(_olStepKind!=='compact'&&_olConfig?.['ideAux']!=='compact')return {};
-  return {'retryLimit':1,'resumeLimit':0,'stallRetryLimit':0,'quietRetries':0,'retryBaseMs':3000,'retryMaxMs':15000};
+  const _olKind=String(_olStepKind||'').trim().toLowerCase();
+  const _olAux=String(_olConfig?.['ideAux']||'').trim().toLowerCase();
+  if(_olKind!=='compact'&&_olAux!=='compact'&&!/^compact-c\d+$/.test(_olAux))return {};
+  return {'retryLimit':1,'resumeLimit':0,'stallRetryLimit':0,'quietRetries':0,'retryBaseMs':3000,'retryMaxMs':15000,'gatewayBusyLimit':1,'rateLimitLimit':1};
 }
 """
 
+RETRY_SIGNATURE_OLD = (
+    "quietMs:_0x250eb0=0x4fa9+0x1e*0x990+0x5bf*-0x17}={})"
+)
+RETRY_SIGNATURE_NEW = (
+    "quietMs:_0x250eb0=0x4fa9+0x1e*0x990+0x5bf*-0x17,"
+    "retryBaseMs:_0xolRetryBaseMs=tHn,retryMaxMs:_0xolRetryMaxMs=nHn,"
+    "gatewayBusyLimit:_0xolGatewayBusyLimit=0x5c,"
+    "rateLimitLimit:_0xolRateLimitLimit=rHn}={})"
+)
+GATEWAY_BUSY_GUARD_OLD = (
+    "let _0x21f78a=!_0x2ba7de&&!_0x55b28e&&typeof _0x439562=='function'&&"
+    "typeof _0x48d8b1==_0x8501a2(0x5e05)&&"
+    "_0x439562(_0x3702b9,_0x165ed1)==='gateway_busy'?"
+    "_0x48d8b1(_0x328b95):-0x7ae+0x267b*-0x1+0x2e29;"
+)
+GATEWAY_BUSY_GUARD_NEW = (
+    "let _0xolGatewayBusy=!_0x2ba7de&&!_0x55b28e&&"
+    "typeof _0x439562=='function'&&"
+    "_0x439562(_0x3702b9,_0x165ed1)==='gateway_busy',"
+    "_0x21f78a=_0xolGatewayBusy&&_0x328b95<_0xolGatewayBusyLimit&&"
+    "typeof _0x48d8b1==_0x8501a2(0x5e05)?"
+    "_0x48d8b1(_0x328b95):-0x7ae+0x267b*-0x1+0x2e29;"
+)
+GATEWAY_BUSY_RETRY_OLD = (
+    "'retryLimit':0x0,'nextAttempt':"
+    "_0x6333ba+(0x8c2*-0x4+-0x311+0x261a*0x1),"
+    "'error':_0x3702b9,'delayMs':_0x21f78a"
+)
+GATEWAY_BUSY_RETRY_NEW = GATEWAY_BUSY_RETRY_OLD.replace(
+    "'retryLimit':0x0", "'retryLimit':_0xolGatewayBusyLimit", 1
+)
+NORMAL_RETRY_GUARD_OLD = (
+    "if(!_0x2ba7de&&!_0x55b28e&&_0x464787<_0x8eaac8&&"
+    "!(_0x464787>=_0x5ab28c"
+)
+NORMAL_RETRY_GUARD_NEW = NORMAL_RETRY_GUARD_OLD.replace(
+    "&&_0x464787<_0x8eaac8", "&&!_0xolGatewayBusy&&_0x464787<_0x8eaac8", 1
+)
+RATE_LIMIT_GUARD_OLD = "_0x9a670<rHn&&_0x41d257(_0x3702b9,_0x165ed1)"
+RATE_LIMIT_GUARD_NEW = "_0x9a670<_0xolRateLimitLimit&&_0x41d257(_0x3702b9,_0x165ed1)"
+RATE_LIMIT_RETRY_OLD = "'retryLimit':rHn,'nextAttempt'"
+RATE_LIMIT_RETRY_NEW = "'retryLimit':_0xolRateLimitLimit,'nextAttempt'"
+AX_WRAPPER = (
+    "function aX(_olConfig,..._olArgs){"
+    "__olApplyContextWindow(_olConfig,null);"
+    "return __olLegacyAX(_olConfig,..._olArgs);}"
+)
+AZ_WRAPPER = (
+    "function AZ(_olConfig,..._olArgs){"
+    "const _olResult=__olLegacyAZ(_olConfig,..._olArgs);"
+    "__olApplyContextWindow(_olResult,null);"
+    "return _olResult;}"
+)
+G4_WRAPPER = (
+    "async function G4(_olOptions,..._olArgs){"
+    "if(_olOptions&&typeof _olOptions==='object')"
+    "__olApplyContextWindow(_olOptions['config'],_olOptions['session']||null);"
+    "return __olLegacyG4(_olOptions,..._olArgs);}"
+)
+DSE_HEADERS_OLD = (
+    "let _0x460393=_0x3134b7||{},_0x160ef9={'Content-Type':_0x41ae60(0x3d7d),"
+    "'Authorization':_0x41ae60(0x1429)+String(_0x1734c1||'')};"
+)
+DSE_HEADERS_NEW = (
+    DSE_HEADERS_OLD + "__olAddContextWindowHeader(_0x160ef9,_0x460393);"
+)
+YHN_HEADERS_OLD = (
+    "let _0x1b0eb3={'Content-Type':_0x3200df(0x3d7d),"
+    "'Authorization':_0x3200df(0x1429)+(_0x59b25b||'')};"
+)
+YHN_HEADERS_NEW = (
+    YHN_HEADERS_OLD + "__olAddContextWindowHeader(_0x1b0eb3,_0x10e0ec);"
+)
+
 REPLACEMENTS = (
+    (
+        "function AZ(",
+        AZ_WRAPPER + "function __olLegacyAZ(",
+    ),
+    (
+        "function aX(",
+        AX_WRAPPER + "function __olLegacyAX(",
+    ),
+    (
+        "async function G4(",
+        G4_WRAPPER + "async function __olLegacyG4(",
+    ),
     (
         "async function U5n(",
         HELPERS + "async function U5n(",
     ),
+    (DSE_HEADERS_OLD, DSE_HEADERS_NEW),
+    (YHN_HEADERS_OLD, YHN_HEADERS_NEW),
     (
         "'config':Zrn(_0x140524,_0x286221),",
-        "'config':__olCompactConfig(Zrn(_0x140524,_0x286221)),",
+        "'config':__olCompactConfig(Zrn(_0x140524,_0x286221),_0x28bbd8),",
     ),
     (
         "'toolSchemas':Array['isArray'](_0x1df70d)?_0x1df70d:[],",
@@ -63,16 +188,15 @@ REPLACEMENTS = (
     ),
     (
         "aX({...Zrn(_0x140524,_0x286221),'ideAux':_0x14394a(0x1d5b)},_0x39a11a,_rn)",
-        "aX(__olCompactConfig(Zrn(_0x140524,_0x286221)),_0x39a11a,_rn)",
+        "aX(__olCompactConfig(Zrn(_0x140524,_0x286221),_0x28bbd8),_0x39a11a,_rn)",
     ),
     (
         "'isLive':_0x218dbb,'onContextOverflow':",
         f"'isLive':_0x218dbb,{RETRY_MARK}...__olCompactRetryOptions(_0x69ccee,_0x35be0b),'onContextOverflow':",
     ),
     (
-        "quietMs:_0x250eb0=0x4fa9+0x1e*0x990+0x5bf*-0x17}={})",
-        "quietMs:_0x250eb0=0x4fa9+0x1e*0x990+0x5bf*-0x17,"
-        "retryBaseMs:_0xolRetryBaseMs=tHn,retryMaxMs:_0xolRetryMaxMs=nHn}={})",
+        RETRY_SIGNATURE_OLD,
+        RETRY_SIGNATURE_NEW,
     ),
     (
         "let _0x2fbcde=Math[_0x198b05(0x2b7f)](nHn,tHn*"
@@ -80,24 +204,55 @@ REPLACEMENTS = (
         "let _0x2fbcde=Math[_0x198b05(0x2b7f)]"
         "(_0xolRetryMaxMs,_0xolRetryBaseMs*(2**_0x5dcc5e));",
     ),
+    (GATEWAY_BUSY_GUARD_OLD, GATEWAY_BUSY_GUARD_NEW),
+    (GATEWAY_BUSY_RETRY_OLD, GATEWAY_BUSY_RETRY_NEW),
+    (NORMAL_RETRY_GUARD_OLD, NORMAL_RETRY_GUARD_NEW),
+    (RATE_LIMIT_GUARD_OLD, RATE_LIMIT_GUARD_NEW),
+    (RATE_LIMIT_RETRY_OLD, RATE_LIMIT_RETRY_NEW),
 )
 
 
 def verify_patched(source: str) -> None:
     """Fail closed when any lightweight-compact or bounded-retry link is missing."""
-    if source.count(MARK) != 1 or source.count(RETRY_MARK) != 1:
+    if (
+        source.count(MARK) != 1
+        or source.count(RETRY_MARK) != 1
+        or source.count(CONTEXT_MARK) != 1
+    ):
         raise ValueError("compact runtime patch marker missing or duplicated")
     for old, new in REPLACEMENTS:
         if source.count(new) != 1 or (old not in new and source.count(old) != 0):
             raise ValueError(f"compact runtime anchor mismatch: {new[:100]}")
     for required in (
         "__olCompactConfig",
+        "'config':__olCompactConfig(Zrn(_0x140524,_0x286221),_0x28bbd8)",
+        "aX(__olCompactConfig(Zrn(_0x140524,_0x286221),_0x28bbd8),_0x39a11a,_rn)",
         "__olCompactRetryOptions",
+        "__olRequestContextWindow",
+        "__olApplyContextWindow",
+        "__olAddContextWindowHeader",
+        "function AZ(_olConfig,..._olArgs)",
+        "const _olResult=__olLegacyAZ(_olConfig,..._olArgs)",
+        "__olApplyContextWindow(_olResult,null)",
+        "_olCfg['platformDirectVia']?.['model']",
+        "function aX(_olConfig,..._olArgs)",
+        "return __olLegacyAX(_olConfig,..._olArgs)",
+        "async function G4(_olOptions,..._olArgs)",
+        "return __olLegacyG4(_olOptions,..._olArgs)",
+        "__olAddContextWindowHeader(_0x160ef9,_0x460393)",
+        "__olAddContextWindowHeader(_0x1b0eb3,_0x10e0ec)",
         "'toolSchemas':[]",
         "'toolRegistry':null",
         "'ideMode':void 0",
         "'skillsBlock':''",
         "_0xolRetryBaseMs*(2**_0x5dcc5e)",
+        "gatewayBusyLimit:_0xolGatewayBusyLimit=0x5c",
+        "rateLimitLimit:_0xolRateLimitLimit=rHn",
+        "_0xolGatewayBusy&&_0x328b95<_0xolGatewayBusyLimit",
+        "!_0xolGatewayBusy&&_0x464787<_0x8eaac8",
+        "_0x9a670<_0xolRateLimitLimit",
+        "'retryLimit':_0xolGatewayBusyLimit",
+        "'retryLimit':_0xolRateLimitLimit",
     ):
         if required not in source:
             raise ValueError(f"compact runtime missing anchor: {required}")
@@ -105,6 +260,8 @@ def verify_patched(source: str) -> None:
 
 def patch(source: str) -> str:
     """Apply all compact-runtime edits once; a re-apply only verifies the result."""
+    if any(mark in source for mark in STALE_MARKS):
+        raise ValueError("stale compact runtime patch must be rebuilt from baseline")
     if MARK in source:
         verify_patched(source)
         return source

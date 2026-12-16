@@ -57,6 +57,32 @@ EXPECTED_WIDE_THRESHOLD = {
     "irn": 784000,
     "frn": 967000,
 }
+EXPECTED_WIN_LIFT = {
+    "afterCompact": {
+        "window": 320000,
+        "roof": 1000000,
+        "stateWide": 420000,
+        "result": {
+            "compacted": False,
+            "reason": "widened",
+            "tokens": 300000,
+            "threshold": 387000,
+            "widened": "lift",
+        },
+    },
+    "thrashing": {
+        "window": 320000,
+        "roof": 1000000,
+        "stateWide": 354000,
+        "result": {
+            "compacted": False,
+            "reason": "widened",
+            "tokens": 300000,
+            "threshold": 321000,
+            "widened": "lift",
+        },
+    },
+}
 _DECODER_PARTS: tuple[str, str, str] | None = None
 _TABLE_CACHE: dict[tuple[int, ...], dict[str, str]] = {}
 
@@ -89,18 +115,8 @@ def _slice(source: str, start: str, end: str) -> str:
     return source[begin:finish]
 
 
-def _decode_functions(source: str) -> str:
-    """Return the real JN/jrn/ZN/Prn/Frn/Irn functions with decoder calls resolved."""
+def _decode_code(source: str, code: str) -> str:
     global _DECODER_PARTS
-    chunks = [
-        _slice(source, "function jrn(", "function ZN("),
-        _slice(source, "function ZN(", "function QN("),
-        _slice(source, "function JN(", "function YN("),
-        _slice(source, "function Prn(", "function Frn("),
-        _slice(source, "function Frn(", "function Irn("),
-        _slice(source, "function Irn(", "function Lrn("),
-    ]
-    code = "\n".join(chunks)
     assignments = re.findall(r"(\w+)=(_0x[0-9a-fA-F]+)", code)
     aliases = {"_0x19bce0"}
     changed = True
@@ -129,6 +145,19 @@ def _decode_functions(source: str) -> str:
         return json.dumps(value, ensure_ascii=False) if value is not None else match.group(0)
 
     return call_re.sub(replace, code)
+
+
+def _decode_functions(source: str) -> str:
+    """Return the real JN/jrn/ZN/Prn/Frn/Irn functions with decoder calls resolved."""
+    chunks = [
+        _slice(source, "function jrn(", "function ZN("),
+        _slice(source, "function ZN(", "function QN("),
+        _slice(source, "function JN(", "function YN("),
+        _slice(source, "function Prn(", "function Frn("),
+        _slice(source, "function Frn(", "function Irn("),
+        _slice(source, "function Irn(", "function Lrn("),
+    ]
+    return _decode_code(source, "\n".join(chunks))
 
 
 def evaluate_window(source: str) -> dict:
@@ -180,6 +209,75 @@ def evaluate_window(source: str) -> dict:
     if result.returncode:
         raise AssertionError(f"node harness failed: {result.stderr[:2000]}")
     return json.loads(result.stdout)
+
+
+def evaluate_win_lift(source: str) -> dict:
+    functions = _decode_functions(source)
+    nrn = _decode_code(source, _slice(source, "function Nrn(", "function Prn("))
+    win = _decode_code(source, _slice(source, "async function win(", "var Tin="))
+    node_source = (
+        "const fs=require('fs');\n"
+        "const payload=JSON.parse(fs.readFileSync(0,'utf8'));\n"
+        "const _0x19bce0=()=>'';\n"
+        "var xrn=500000,urn=20000,lrn=13000,drn=0.2,Mrn=0.6,frn=1e9;\n"
+        + functions
+        + "\n"
+        + nrn
+        + "\n"
+        + win
+        + "\n"
+        "let currentTokens=0;\n"
+        "const Lrn=()=>({sinceCompact:0,failures:0,rapid:0,forceCompact:''});\n"
+        "const Wrn=()=>5000;\n"
+        "const Vrn=()=>({tokens:currentTokens,source:'estimate'});\n"
+        "const tP=()=>null,mrn=()=>null,Sin=()=>null,xin=()=>null,Cin=()=>null,"
+        "eht=()=>[],Rrn=()=>'',hin=()=>({saved:0,cleared:[]}),din=()=>'',"
+        "vE=()=>0,YSt=()=>[],XN=()=>0,crn=x=>x,oP=()=>{},p$=()=>{},q3=()=>{},$=()=>{};\n"
+        "async function scenario(afterCompact,rapid,tokens){\n"
+        " currentTokens=tokens;\n"
+        " const state={guard:{failures:0,rapid,sinceCompact:0,forceCompact:''},"
+        "session:null,wide:0,afterCompact,anchor:null,requestBytes:0,pre:null};\n"
+        " const window=ZN(payload.window,'auto');\n"
+        " const result=await win({messages:[],state,window,ceiling:window,"
+        "roof:ZN(payload.window,'auto',{wide:true}),model:'workbuddy/deepseek-v4.1-flash',"
+        "summarize:async()=>'',live:()=>true,precompute:false,clear:false,"
+        "carry:false,transcript:false,armOnly:false,final:false});\n"
+        " return {window,roof:ZN(payload.window,'auto',{wide:true}),result,"
+        "stateWide:state.wide,guard:state.guard};\n"
+        "}\n"
+        "(async()=>console.log(JSON.stringify({"
+        "afterCompact:await scenario(240000,0,300000),"
+        "thrashing:await scenario(200000,2,300000)})))().catch(err=>{"
+        "console.error(err);process.exit(1);});\n"
+    )
+    with tempfile.TemporaryDirectory(prefix="ol-compact-win-") as tmp:
+        script = Path(tmp) / "check.cjs"
+        script.write_text(node_source, encoding="utf-8")
+        result = subprocess.run(
+            ["node", str(script)],
+            input=json.dumps({"window": 1000000}),
+            text=True,
+            capture_output=True,
+            timeout=30,
+        )
+    if result.returncode:
+        raise AssertionError(f"node win harness failed: {result.stderr[:2000]}")
+    return json.loads(result.stdout)
+
+
+def assert_win_lift_contract(result: dict) -> None:
+    for name, expected in EXPECTED_WIN_LIFT.items():
+        item = result.get(name)
+        if not item:
+            raise AssertionError(f"missing win scenario {name}: {result}")
+        actual = {
+            "window": item["window"],
+            "roof": item["roof"],
+            "stateWide": item["stateWide"],
+            "result": item["result"],
+        }
+        if actual != expected or item["guard"]["rapid"] != 0:
+            raise AssertionError(f"win {name} lift differs: {item}")
 
 
 def assert_contract(result: dict) -> None:
@@ -252,10 +350,31 @@ class CompactWindowTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "l4"):
             managed.wire_compact_ceiling(without_ceiling)
 
+    def test_win_after_compact_and_thrashing_lift_runtime_and_mutations(self) -> None:
+        baseline = baseline_text()
+        patched = managed.wire_compact_ceiling(baseline)
+        assert_win_lift_contract(evaluate_win_lift(patched))
+
+        with self.assertRaises(AssertionError):
+            assert_win_lift_contract(evaluate_win_lift(baseline))
+
+        legacy_128k = patched.replace(
+            managed.COMPACT_CEILING_NEW, managed.COMPACT_CEILING_V1, 1
+        )
+        self.assertNotEqual(legacy_128k, patched)
+        with self.assertRaises(AssertionError):
+            assert_win_lift_contract(evaluate_win_lift(legacy_128k))
+
+        no_wide = patched.replace(WIDE_BRANCH, "", 1)
+        self.assertNotEqual(no_wide, patched)
+        with self.assertRaises(AssertionError):
+            assert_win_lift_contract(evaluate_win_lift(no_wide))
+
     def test_prepared_dist_runtime_contract(self) -> None:
         source = actual_text()
         self.assertEqual(managed.wire_compact_ceiling(source), source)
         assert_contract(evaluate_window(source))
+        assert_win_lift_contract(evaluate_win_lift(source))
 
 
 if __name__ == "__main__":

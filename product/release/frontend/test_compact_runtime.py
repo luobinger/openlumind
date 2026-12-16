@@ -128,6 +128,147 @@ def _run_node(script_text: str, payload: dict) -> dict:
     return json.loads(result.stdout)
 
 
+def _context_window_script(source: str) -> str:
+    helpers = _slice(source, compact.MARK, "async function U5n(")
+    az = _slice(source, "function AZ(", "function __olLegacyAZ(")
+    ax = _slice(source, "function aX(", "function __olLegacyAX(")
+    g4 = _slice(source, "async function G4(", "async function __olLegacyG4(")
+    dse = _slice(source, "function DSe(", "var OSe=")
+    web = _slice(source, "let _0x1b0eb3=", "let _0x454a0d=")
+    runtime = _decode_code(source, "\n".join((helpers, az, ax, g4, dse)))
+    web_block = _decode_code(source, "const _0x3200df=_0x19bce0;" + web)
+    return (
+        "const fs=require('fs');\n"
+        "const payload=JSON.parse(fs.readFileSync(0,'utf8'));\n"
+        "const _0x19bce0=()=>'';\n"
+        "const qxe=value=>value?Buffer.from(String(value)).toString('base64'):'';\n"
+        "const Yxe='x-ide-attribution';\n"
+        "const t$n={has:()=>false};\n"
+        "const oZCalls=[];\n"
+        "function oZ(id,session){\n"
+        " if(id==='boom')throw new Error('boom');\n"
+        " oZCalls.push({id,session:session&&session.id||null});\n"
+        " return ({'m1':1000000,'custom:m1':128000})[id]||0;\n"
+        "}\n"
+        "function __olLegacyAZ(config){return {...config,normalized:true};}\n"
+        "function __olLegacyAX(config,...args){return {config:{...config},args};}\n"
+        "async function __olLegacyG4(options,...args){"
+        "return {config:{...options.config},session:options.session&&options.session.id||null,args};}\n"
+        + runtime
+        + "\nfunction buildWebHeaders(_0x10e0ec,_0x59b25b){\n"
+        + web_block
+        + "\nreturn _0x1b0eb3;}\n"
+        "const helper={\n"
+        " explicit:__olRequestContextWindow({model:'m1',ideContextWindow:250000.6},null),\n"
+        " fallback:__olRequestContextWindow({model:'m1'},null),\n"
+        " invalidSmall:__olRequestContextWindow({model:'m1',ideContextWindow:999},null),\n"
+        " invalidHuge:__olRequestContextWindow({model:'m1',ideContextWindow:20000001},null),\n"
+        " noModel:__olRequestContextWindow({},null),\n"
+        " via:__olRequestContextWindow({platformDirectVia:{model:'m1'}},null),\n"
+        " thrown:__olRequestContextWindow({model:'boom'},null)\n"
+        "};\n"
+        "const azStart=oZCalls.length;\n"
+        "const az=AZ({platformDirectVia:{model:'m1'}});\n"
+        "const azCalls=oZCalls.slice(azStart);\n"
+        "const azExplicitStart=oZCalls.length;\n"
+        "const azExplicit=AZ({model:'m1',ideContextWindow:300000});\n"
+        "const azExplicitCalls=oZCalls.length-azExplicitStart;\n"
+        "const azInvalid=AZ({model:'m1',ideContextWindow:999});\n"
+        "const axStart=oZCalls.length;\n"
+        "const ax=aX({model:'m1',safe:'keep'},'msg',64);\n"
+        "const axCalls=oZCalls.slice(axStart);\n"
+        "const explicitStart=oZCalls.length;\n"
+        "const axExplicit=aX({model:'m1',safe:'keep',ideContextWindow:300000},'msg',64);\n"
+        "const explicitCalls=oZCalls.length-explicitStart;\n"
+        "const g4=await G4({config:{customModelId:'custom:m1',model:'m1'},"
+        "session:{id:'s1'},messages:[]},'arg');\n"
+        "const g4Call=oZCalls[oZCalls.length-1];\n"
+        "const g4NoModel=await G4({config:{},session:null},'arg');\n"
+        "const dseModel=DSe({model:'m1'},{skeleton:true,token:'tok',client:'cli',now:123});\n"
+        "const dseExplicit=DSe({model:'m1',ideContextWindow:300000},"
+        "{skeleton:true,token:'tok',client:'cli',now:123});\n"
+        "const dseUnknown=DSe({model:'unknown'},"
+        "{skeleton:true,token:'tok',client:'cli',now:123});\n"
+        "const webModel=buildWebHeaders({model:'m1'},'tok');\n"
+        "const webExplicit=buildWebHeaders({model:'m1',ideContextWindow:300000},'tok');\n"
+        "const webUnknown=buildWebHeaders({model:'unknown'},'tok');\n"
+        "console.log(JSON.stringify({\n"
+        " helpers:helper,\n"
+        " wrappers:{\n"
+        "  az:{window:az.ideContextWindow,normalized:az.normalized},\n"
+        "  azExplicit:{window:azExplicit.ideContextWindow,normalized:azExplicit.normalized},\n"
+        "  azInvalid:{window:azInvalid.ideContextWindow},\n"
+        "  ax:{window:ax.config.ideContextWindow,safe:ax.config.safe,args:ax.args},\n"
+        "  axExplicit:{window:axExplicit.config.ideContextWindow,safe:axExplicit.config.safe},\n"
+        "  g4:{window:g4.config.ideContextWindow,customModelId:g4.config.customModelId,"
+        "session:g4.session,args:g4.args},\n"
+        "  g4NoModel:{hasWindow:Object.prototype.hasOwnProperty.call("
+        "g4NoModel.config,'ideContextWindow')}\n"
+        " },\n"
+        " calls:{az:azCalls,azExplicit:azExplicitCalls,ax:axCalls,explicit:explicitCalls,g4:g4Call},\n"
+        " headers:{\n"
+        "  dseModel:dseModel['x-ide-context-window']??null,\n"
+        "  dseExplicit:dseExplicit['x-ide-context-window']??null,\n"
+        "  dseUnknown:dseUnknown['x-ide-context-window']??null,\n"
+        "  webModel:webModel['x-ide-context-window']??null,\n"
+        "  webExplicit:webExplicit['x-ide-context-window']??null,\n"
+        "  webUnknown:webUnknown['x-ide-context-window']??null\n"
+        " }\n"
+        "}));\n"
+    )
+
+
+def evaluate_context_window(source: str) -> dict:
+    return _run_node(_context_window_script(source), {})
+
+
+def assert_context_window_contract(result: dict) -> None:
+    expected = {
+        "helpers": {
+            "explicit": 250001,
+            "fallback": 1000000,
+            "invalidSmall": 1000000,
+            "invalidHuge": 1000000,
+            "noModel": 0,
+            "via": 1000000,
+            "thrown": 0,
+        },
+        "wrappers": {
+            "az": {"window": 1000000, "normalized": True},
+            "azExplicit": {"window": 300000, "normalized": True},
+            "azInvalid": {"window": 1000000},
+            "ax": {"window": 1000000, "safe": "keep", "args": ["msg", 64]},
+            "axExplicit": {"window": 300000, "safe": "keep"},
+            "g4": {
+                "window": 128000,
+                "customModelId": "custom:m1",
+                "session": "s1",
+                "args": ["arg"],
+            },
+            "g4NoModel": {"hasWindow": False},
+        },
+        "calls": {
+            "az": [{"id": "m1", "session": None}],
+            "azExplicit": 0,
+            "ax": [{"id": "m1", "session": None}],
+            "explicit": 0,
+            "g4": {"id": "custom:m1", "session": "s1"},
+        },
+        "headers": {
+            "dseModel": "1000000",
+            "dseExplicit": "300000",
+            "dseUnknown": None,
+            "webModel": "1000000",
+            "webExplicit": "300000",
+            "webUnknown": None,
+        },
+    }
+    if result != expected:
+        raise AssertionError(
+            f"context-window propagation differs:\n{result}\n!=\n{expected}"
+        )
+
+
 def _post_compact_script(source: str) -> str:
     code = "\n".join(
         (
@@ -215,6 +356,8 @@ def _u5n_script(source: str) -> str:
         "const J={cancelAi(){}};\n"
         "function X2(){return {};}\n"
         "function orn(){return 'INSTRUCTIONS';}\n"
+        "function oZ(id,session){return id==='workbuddy/deepseek-v4.1-flash'"
+        "&&session?.id==='compact-session'?1000000:0;}\n"
         "let captured=null,fallback=null,failG4=false;\n"
         "async function G4(opts){captured=opts;if(failG4)throw new Error('g4');"
         "return {text:'summary',error:'',outputCapped:false,toolCalls:[]};}\n"
@@ -231,12 +374,14 @@ def _u5n_script(source: str) -> str:
         "const schemas=Array.from({length:92},(_,i)=>({name:'tool_'+i}));\n"
         "const keys=payload.keys;\n"
         "function inspect(cfg){return {ideAux:cfg.ideAux,preserved:cfg.model==='workbuddy/deepseek-v4.1-flash'&&cfg.safe==='keep',"
+        "contextWindow:cfg.ideContextWindow||0,"
         "present:keys.filter(k=>Object.prototype.hasOwnProperty.call(cfg,k)),"
         "jsonHas:keys.some(k=>JSON.stringify(cfg).includes('\"'+k+'\"'))};}\n"
         "async function one(fail){\n"
         " failG4=fail;captured=null;fallback=null;\n"
         " const out=await U5n(provider,[{role:'user',content:'earlier'}],{cut:2,update:false},config,"
-        "{session:null,root:'/tmp',toolSchemas:schemas,stepKind:'main',window:320000,fit:1,background:false,pre:null});\n"
+        "{session:{id:'compact-session'},root:'/tmp',toolSchemas:schemas,stepKind:'main',"
+        "window:320000,fit:1,background:false,pre:null});\n"
         " return {out,g4:captured&&{config:inspect(captured.config),toolSchemas:captured.toolSchemas&&captured.toolSchemas.length,"
         "toolRegistry:captured.toolRegistry,ideMode:captured.ideMode===undefined,skillsBlock:captured.skillsBlock,meterScope:captured.meterScope},"
         "fallback:fallback&&{config:inspect(fallback.cfg)}};\n"
@@ -253,6 +398,7 @@ def assert_u5n_contract(result: dict) -> None:
     clean_config = {
         "ideAux": "compact",
         "preserved": True,
+        "contextWindow": 1000000,
         "present": [],
         "jsonHas": False,
     }
@@ -281,27 +427,41 @@ def _x7n_script(source: str) -> str:
         "const fs=require('fs');\n"
         "const payload=JSON.parse(fs.readFileSync(0,'utf8'));\n"
         "const _0x19bce0=()=>'';\n"
-        "var tHn=500,nHn=30000,$Vn=6,eHn=5,rHn=2,aHn=1000;\n"
-        "function _0x1b36d0(){return true;}\n"
-        "function _0x41d257(){return false;}\n"
+        "var tHn=500,nHn=30000,$Vn=6,eHn=5,rHn=2,aHn=15000;\n"
+        "function _0x1b36d0(message,status){return !(/rate limit|429/i.test(String(message||''))||Number(status)===429);}\n"
+        "function _0x41d257(message,status){return /rate limit|429/i.test(String(message||''))||Number(status)===429;}\n"
         "function _0x582a20(){return false;}\n"
+        "function _0x439562(message,status){"
+        "if(/gateway-inflight|gateway_busy/i.test(String(message||'')))return 'gateway_busy';"
+        "if(/rate limit|429/i.test(String(message||''))||Number(status)===429)return 'rate_limited';"
+        "if(/auth/i.test(String(message||'')))return 'auth';return 'network';}\n"
+        "function _0x48d8b1(retry){const table=[2000,3000,5000,8000,10000];"
+        "return retry<92?(table[retry]??10000):0;}\n"
         "let virtualNow=1000;\n"
         "Date.now=()=>virtualNow;\n"
         "Math.random=()=>0.5;\n"
         "globalThis.setTimeout=(fn,ms)=>{virtualNow+=Number(ms)||0;fn();return 0;};\n"
         + code
         + "\n"
-        "async function run(extra){\n"
+        "async function run(extra,kind='network'){\n"
         " let attempts=0;const retries=[];\n"
-        " const result=await X7n({invoke:async()=>{attempts++;throw new Error('network reset');},"
+        " const message=kind==='busy'?'gateway-inflight':kind==='rate'?'rate limit':'network reset';\n"
+        " const result=await X7n({invoke:async()=>{attempts++;throw new Error(message);},"
         "isLive:()=>true,onRetry:e=>retries.push(e),...extra});\n"
-        " return {attempts,retries:retries.map(e=>e.delayMs),resultAttempts:result.attempts};\n"
+        " return {attempts,retries:retries.map(e=>e.delayMs),resultAttempts:result.attempts,events:retries};\n"
         "}\n"
         "const compactOpts=__olCompactRetryOptions('main',{ideAux:'compact'});\n"
+        "const compactCapOpts=__olCompactRetryOptions('main',{ideAux:' Compact-C16000 '});\n"
+        "const compactStepOpts=__olCompactRetryOptions(' Compact ',{});\n"
         "const normalOpts=__olCompactRetryOptions('main',{ideAux:'none'});\n"
-        "const out={compactOpts,normalOpts,compact:await run(compactOpts),"
+        "const out={compactOpts,compactCapOpts,compactStepOpts,normalOpts,compact:await run(compactOpts),"
         "normal:await run(normalOpts),"
-        "explicit:await run({retryLimit:4,resumeLimit:0,stallRetryLimit:0,quietRetries:0,retryBaseMs:3000,retryMaxMs:15000})};\n"
+        "explicit:await run({retryLimit:4,resumeLimit:0,stallRetryLimit:0,quietRetries:0,retryBaseMs:3000,retryMaxMs:15000}),"
+        "compactBusy:await run(compactOpts,'busy'),"
+        "normalBusy:await run(normalOpts,'busy'),"
+        "compactRate:await run(compactOpts,'rate'),"
+        "normalRate:await run(normalOpts,'rate'),"
+        "busyExcludesNormal:await run({...compactOpts,retryLimit:4,rateLimitLimit:0},'busy')};\n"
         "console.log(JSON.stringify(out));\n"
     )
 
@@ -318,8 +478,15 @@ def assert_x7n_contract(result: dict) -> None:
         "quietRetries": 0,
         "retryBaseMs": 3000,
         "retryMaxMs": 15000,
+        "gatewayBusyLimit": 1,
+        "rateLimitLimit": 1,
     }
-    if result["compactOpts"] != expected_compact_opts or result["normalOpts"] != {}:
+    if (
+        result["compactOpts"] != expected_compact_opts
+        or result["compactCapOpts"] != expected_compact_opts
+        or result["compactStepOpts"] != expected_compact_opts
+        or result["normalOpts"] != {}
+    ):
         raise AssertionError(f"compact retry options differ: {result}")
     if (
         result["compact"]["attempts"] != 2
@@ -339,6 +506,38 @@ def assert_x7n_contract(result: dict) -> None:
         or result["explicit"]["retries"] != [2250, 4500, 9000, 11250]
     ):
         raise AssertionError(f"retryBaseMs/retryMaxMs are not honored: {result['explicit']}")
+    if (
+        result["compactBusy"]["attempts"] != 2
+        or result["compactBusy"]["resultAttempts"] != 2
+        or result["compactBusy"]["retries"] != [2000]
+        or result["compactBusy"]["events"][0].get("retryLimit") != 1
+    ):
+        raise AssertionError(f"compact gateway_busy retries are not bounded: {result['compactBusy']}")
+    if (
+        result["normalBusy"]["attempts"] != 93
+        or len(result["normalBusy"]["retries"]) != 92
+        or result["normalBusy"]["retries"][:3] != [2000, 3000, 5000]
+        or result["normalBusy"]["retries"][-1] != 10000
+    ):
+        raise AssertionError(f"normal gateway_busy retry defaults changed: {result['normalBusy']}")
+    if (
+        result["compactRate"]["attempts"] != 2
+        or result["compactRate"]["resultAttempts"] != 2
+        or result["compactRate"]["retries"] != [15000]
+        or result["compactRate"]["events"][0].get("retryLimit") != 1
+    ):
+        raise AssertionError(f"compact 429 retries are not bounded: {result['compactRate']}")
+    if (
+        result["normalRate"]["attempts"] != 3
+        or result["normalRate"]["resultAttempts"] != 3
+        or result["normalRate"]["retries"] != [15000, 30000]
+    ):
+        raise AssertionError(f"normal 429 retry defaults changed: {result['normalRate']}")
+    if result["busyExcludesNormal"]["attempts"] != 2:
+        raise AssertionError(
+            "gateway_busy exhaustion must not fall through to the normal retry ladder: "
+            f"{result['busyExcludesNormal']}"
+        )
 
 
 def assert_source_contract(source: str) -> None:
@@ -361,6 +560,80 @@ class CompactRuntimeTests(unittest.TestCase):
         self.assertIn("'toolSchemas':[]", self.patched)
         self.assertIn("'skillsBlock':''", self.patched)
         self.assertIn("...__olCompactRetryOptions(_0x69ccee,_0x35be0b)", self.patched)
+
+    def test_context_window_propagation_runtime_and_mutations(self) -> None:
+        assert_context_window_contract(evaluate_context_window(self.patched))
+
+        fixed_window = self.patched.replace(
+            "const _olWindow=typeof oZ==='function'?Math.round(Number(oZ(_olId,_olSession||null))):0;",
+            "const _olWindow=320000;",
+            1,
+        )
+        self.assertNotEqual(fixed_window, self.patched)
+        with self.assertRaises(AssertionError):
+            assert_context_window_contract(evaluate_context_window(fixed_window))
+
+        no_az_apply = self.patched.replace(
+            "__olApplyContextWindow(_olResult,null);",
+            "void 0;",
+            1,
+        )
+        self.assertNotEqual(no_az_apply, self.patched)
+        with self.assertRaises(ValueError):
+            compact.verify_patched(no_az_apply)
+        with self.assertRaises(AssertionError):
+            assert_context_window_contract(evaluate_context_window(no_az_apply))
+
+        wrong_via_key = self.patched.replace(
+            "_olCfg['platformDirectVia']?.['model']||",
+            "",
+            1,
+        )
+        self.assertNotEqual(wrong_via_key, self.patched)
+        with self.assertRaises(ValueError):
+            compact.verify_patched(wrong_via_key)
+        with self.assertRaises(AssertionError):
+            assert_context_window_contract(evaluate_context_window(wrong_via_key))
+
+        no_ax_apply = self.patched.replace(
+            "__olApplyContextWindow(_olConfig,null);",
+            "void 0;",
+            1,
+        )
+        self.assertNotEqual(no_ax_apply, self.patched)
+        with self.assertRaises(AssertionError):
+            assert_context_window_contract(evaluate_context_window(no_ax_apply))
+
+        no_g4_apply = self.patched.replace(
+            "__olApplyContextWindow(_olOptions['config'],_olOptions['session']||null);",
+            "void 0;",
+            1,
+        )
+        self.assertNotEqual(no_g4_apply, self.patched)
+        with self.assertRaises(AssertionError):
+            assert_context_window_contract(evaluate_context_window(no_g4_apply))
+
+        missing_dse_header = self.patched.replace(
+            compact.DSE_HEADERS_NEW,
+            compact.DSE_HEADERS_OLD,
+            1,
+        )
+        self.assertNotEqual(missing_dse_header, self.patched)
+        with self.assertRaises(ValueError):
+            compact.verify_patched(missing_dse_header)
+        with self.assertRaises(AssertionError):
+            assert_context_window_contract(evaluate_context_window(missing_dse_header))
+
+        missing_web_header = self.patched.replace(
+            compact.YHN_HEADERS_NEW,
+            compact.YHN_HEADERS_OLD,
+            1,
+        )
+        self.assertNotEqual(missing_web_header, self.patched)
+        with self.assertRaises(ValueError):
+            compact.verify_patched(missing_web_header)
+        with self.assertRaises(AssertionError):
+            assert_context_window_contract(evaluate_context_window(missing_web_header))
 
     def test_post_compact_window_budget_runtime_and_mutations(self) -> None:
         result = evaluate_post_compact(self.patched)
@@ -405,6 +678,24 @@ class CompactRuntimeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             compact.verify_patched(with_skills)
 
+        no_compact_window = self.patched.replace(
+            "_olOut['ideContextWindow']=_olWindow;",
+            "void 0;",
+            1,
+        )
+        self.assertNotEqual(no_compact_window, self.patched)
+        with self.assertRaises(AssertionError):
+            assert_u5n_contract(evaluate_u5n(no_compact_window))
+
+        without_compact_session = self.patched.replace(
+            "'config':__olCompactConfig(Zrn(_0x140524,_0x286221),_0x28bbd8),",
+            "'config':__olCompactConfig(Zrn(_0x140524,_0x286221)),",
+            1,
+        )
+        self.assertNotEqual(without_compact_session, self.patched)
+        with self.assertRaises(AssertionError):
+            assert_u5n_contract(evaluate_u5n(without_compact_session))
+
     def test_x7n_compact_retry_and_backoff_runtime_and_mutations(self) -> None:
         result = evaluate_x7n(self.patched)
         assert_x7n_contract(result)
@@ -429,6 +720,42 @@ class CompactRuntimeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             compact.verify_patched(missing_retry_spread)
 
+        unbounded_busy = self.patched.replace(
+            "&&_0x328b95<_0xolGatewayBusyLimit&&",
+            "&&_0x328b95<0x5c&&",
+            1,
+        )
+        self.assertNotEqual(unbounded_busy, self.patched)
+        with self.assertRaises(AssertionError):
+            assert_x7n_contract(evaluate_x7n(unbounded_busy))
+
+        unbounded_rate = self.patched.replace(
+            "_0x9a670<_0xolRateLimitLimit&&_0x41d257",
+            "_0x9a670<rHn&&_0x41d257",
+            1,
+        )
+        self.assertNotEqual(unbounded_rate, self.patched)
+        with self.assertRaises(AssertionError):
+            assert_x7n_contract(evaluate_x7n(unbounded_rate))
+
+        busy_falls_through = self.patched.replace(
+            "&&!_0xolGatewayBusy&&_0x464787<_0x8eaac8",
+            "&&_0x464787<_0x8eaac8",
+            1,
+        )
+        self.assertNotEqual(busy_falls_through, self.patched)
+        with self.assertRaises(AssertionError):
+            assert_x7n_contract(evaluate_x7n(busy_falls_through))
+
+        missing_compact_cap = self.patched.replace(
+            "&&!/^compact-c\\d+$/.test(_olAux)",
+            "",
+            1,
+        )
+        self.assertNotEqual(missing_compact_cap, self.patched)
+        with self.assertRaises(AssertionError):
+            assert_x7n_contract(evaluate_x7n(missing_compact_cap))
+
     def test_partial_or_stale_patch_is_rejected(self) -> None:
         unpatched = managed.wire_post_compact_budget(
             managed.wire_compact_ceiling(self.baseline)
@@ -440,6 +767,12 @@ class CompactRuntimeTests(unittest.TestCase):
         )
         with self.assertRaisesRegex(ValueError, "stale"):
             managed.wire_compact_ceiling(stale)
+        stale_runtime = self.patched.replace(
+            compact.MARK, "/*openlumind-compact-runtime-v1*/", 1
+        )
+        self.assertNotEqual(stale_runtime, self.patched)
+        with self.assertRaisesRegex(ValueError, "stale"):
+            compact.patch(stale_runtime)
 
     def test_prepared_dist_contains_all_compact_runtime_patches(self) -> None:
         source = actual_text()
@@ -450,6 +783,7 @@ class CompactRuntimeTests(unittest.TestCase):
         )
         assert_post_compact_contract(evaluate_post_compact(source))
         assert_u5n_contract(evaluate_u5n(source))
+        assert_context_window_contract(evaluate_context_window(source))
         assert_x7n_contract(evaluate_x7n(source))
 
 

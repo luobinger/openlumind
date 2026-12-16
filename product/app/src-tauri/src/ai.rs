@@ -538,7 +538,8 @@ pub async fn ai_complete(
     if let Some(ref provider) = config.provider { payload["provider"] = provider.clone(); }
     if let Some(effort) = requested_effort(&config) { payload["reasoning_effort"] = effort.into(); }
 
-    let timeouts = StreamTimeouts::for_request(&config, request_body_bytes(&payload));
+    let timeouts =
+        StreamTimeouts::for_request(&config, request_body_bytes_for_config(&config, &payload));
     let completion_timeout = timeouts.response_headers;
     let client = &*HTTP;
     let wire = crate::protocol::Wire::of(config.protocol.as_deref());
@@ -563,7 +564,7 @@ pub async fn ai_complete(
     // 它了，只有这条一直把它扔掉。客户端两种形状都认（旧构建回字符串），所以这是加法。
     let (content, finish) = read_sse_text(
         resp,
-        timeouts.stall.max(Duration::from_secs(120)),
+        completion_body_timeout(timeouts),
         cancel_flag.as_deref(),
     )
     .await?;
@@ -672,20 +673,30 @@ fn is_compact_step(config: &AiConfig) -> bool {
     config
         .ide_step_kind
         .as_deref()
-        .map(str::trim)
-        .is_some_and(|kind| kind.eq_ignore_ascii_case("compact"))
+        .map(normalized_ide_label)
+        .is_some_and(|kind| kind == "compact")
 }
 
 fn is_aux_request(config: &AiConfig) -> bool {
     config.ide_aux.is_some() || is_compact_step(config)
 }
 
+fn normalized_ide_label(value: &str) -> String {
+    value.trim().to_ascii_lowercase()
+}
+
+fn is_compact_aux(value: &str) -> bool {
+    let normalized = normalized_ide_label(value);
+    normalized == "compact"
+        || normalized
+            .strip_prefix("compact-c")
+            .is_some_and(|cap| {
+                !cap.is_empty() && cap.bytes().all(|byte| byte.is_ascii_digit())
+            })
+}
+
 fn is_compact_request(config: &AiConfig) -> bool {
-    config
-        .ide_aux
-        .as_deref()
-        .map(str::trim)
-        .is_some_and(|aux| aux.eq_ignore_ascii_case("compact"))
+    config.ide_aux.as_deref().is_some_and(is_compact_aux)
         || is_compact_step(config)
 }
 
@@ -702,6 +713,34 @@ fn strip_aux_reasoning(config: &mut AiConfig) {
 
 fn request_body_bytes(payload: &serde_json::Value) -> usize {
     serde_json::to_vec(payload).map_or(0, |bytes| bytes.len())
+}
+
+fn request_body_bytes_for_config(config: &AiConfig, payload: &serde_json::Value) -> usize {
+    use crate::protocol::{translate_request, Wire};
+
+    let mut bytes = request_body_bytes(payload);
+    let configured = Wire::of(config.protocol.as_deref());
+    let custom_openai = configured == Wire::OpenAi
+        && !is_our_gateway(&config.base_url)
+        && config.custom_model_id.is_some();
+    let candidate = if configured == Wire::OpenAi && custom_openai {
+        Wire::XaiResponses
+    } else {
+        configured
+    };
+    if candidate != Wire::OpenAi {
+        if let Ok(translated) = translate_request(candidate, payload) {
+            bytes = bytes.max(request_body_bytes(&translated));
+        }
+    }
+    bytes
+}
+
+fn completion_body_timeout(timeouts: StreamTimeouts) -> Duration {
+    timeouts
+        .first_progress
+        .max(timeouts.stall)
+        .max(Duration::from_secs(120))
 }
 
 static RESPONSE_CAPABILITIES: LazyLock<Mutex<HashMap<String, (bool, Instant)>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
@@ -1418,12 +1457,25 @@ fn with_ide_headers(rb: reqwest::RequestBuilder, config: &AiConfig) -> reqwest::
     {
         rb = rb.header("x-ide-step-index", step_index.to_string());
     }
-    if let Some(step_kind) = config.ide_step_kind.as_deref().filter(|value| {
-        matches!(
-            *value,
-            "intent" | "main" | "aux" | "subagent" | "repair" | "learning" | "chat" | "compact" | "fork"
-        )
-    }) {
+    if let Some(step_kind) = config
+        .ide_step_kind
+        .as_deref()
+        .map(normalized_ide_label)
+        .filter(|value| {
+            matches!(
+                value.as_str(),
+                "intent"
+                    | "main"
+                    | "aux"
+                    | "subagent"
+                    | "repair"
+                    | "learning"
+                    | "chat"
+                    | "compact"
+                    | "fork"
+            )
+        })
+    {
         rb = rb.header("x-ide-step-kind", step_kind);
     }
     if config.ide_power_route == Some(true) {
@@ -1448,12 +1500,17 @@ fn with_ide_headers(rb: reqwest::RequestBuilder, config: &AiConfig) -> reqwest::
     }
     // 辅助调用的身份标记。值是客户端自己定的短枚举（intent / fastroute …），按 run id 同一套
     // 字符集过滤，别的形状一律不发——网关只看有没有这个头。
-    if let Some(aux) = config.ide_aux.as_deref().filter(|value| {
-        (1..=32).contains(&value.len())
-            && value
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
-    }) {
+    if let Some(aux) = config
+        .ide_aux
+        .as_deref()
+        .map(normalized_ide_label)
+        .filter(|value| {
+            (1..=32).contains(&value.len())
+                && value
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+        })
+    {
         rb = rb.header("x-ide-aux", aux);
     }
     if let Some(t) = config.ide_tools.as_deref().filter(|s| !s.is_empty()) {
@@ -1921,8 +1978,9 @@ impl StreamProgressDeadline {
             (limit, self.last_progress)
         } else {
             // Response headers, SSE comments, and empty control frames do not buy
-            // another timeout window. One physical attempt has sixty seconds from
-            // request start to its first real reasoning/text/tool event.
+            // another timeout window. One physical attempt gets the tier's full
+            // first-progress window from request start to its first real
+            // reasoning/text/tool event.
             (self.timeouts.first_progress, self.last_progress)
         }
     }
@@ -2235,6 +2293,32 @@ mod ide_header_tests {
                 step_kind,
                 "{step_kind} must reach the gateway; an omitted kind makes compact look like a main Agent turn"
             );
+        }
+    }
+
+    #[test]
+    fn normalizes_compact_aux_and_step_kind_headers() {
+        let mut cfg = config();
+        cfg.ide_step_kind = Some(" Compact ".into());
+        cfg.ide_aux = Some(" Compact-C16000 ".into());
+        let request = with_ide_headers(reqwest::Client::new().get("https://example.invalid"), &cfg)
+            .build()
+            .unwrap();
+        assert_eq!(request.headers()["x-ide-step-kind"], "compact");
+        assert_eq!(request.headers()["x-ide-aux"], "compact-c16000");
+    }
+
+    #[test]
+    fn compact_aux_cap_classification_is_strict_and_case_insensitive() {
+        for aux in ["compact", " COMPACT ", "compact-c16000", " Compact-C4096 "] {
+            let mut cfg = config();
+            cfg.ide_aux = Some(aux.into());
+            assert!(is_compact_request(&cfg), "{aux:?} must classify as compact");
+        }
+        for aux in ["compact-c", "compact-c16k", "compact-c-1", "compact-c0x10", "none"] {
+            let mut cfg = config();
+            cfg.ide_aux = Some(aux.into());
+            assert!(!is_compact_request(&cfg), "{aux:?} must not classify as compact");
         }
     }
 
@@ -3196,6 +3280,154 @@ mod stream_timeout_tests {
     }
 
     #[test]
+    fn translated_wire_body_counts_toward_the_large_request_boundary() {
+        let mut cfg = config(Some("medium"), None);
+        cfg.protocol = Some("anthropic".into());
+        let empty = serde_json::json!({
+            "model": "test-model",
+            "messages": [{"role": "user", "content": ""}]
+        });
+        let translated_empty =
+            crate::protocol::translate_request(crate::protocol::Wire::Anthropic, &empty).unwrap();
+        let raw_overhead = request_body_bytes(&empty);
+        let translated_overhead = request_body_bytes(&translated_empty);
+        assert!(
+            translated_overhead > raw_overhead,
+            "Anthropic wire adds required fields, so the translated body can cross the threshold first"
+        );
+
+        let content_len = LARGE_REQUEST_BODY_BYTES.saturating_sub(translated_overhead);
+        let payload = serde_json::json!({
+            "model": "test-model",
+            "messages": [{"role": "user", "content": "x".repeat(content_len)}]
+        });
+        let raw = request_body_bytes(&payload);
+        let translated = request_body_bytes(
+            &crate::protocol::translate_request(crate::protocol::Wire::Anthropic, &payload)
+                .unwrap(),
+        );
+        assert!(raw < LARGE_REQUEST_BODY_BYTES);
+        assert!(translated >= LARGE_REQUEST_BODY_BYTES);
+        assert_eq!(request_body_bytes_for_config(&cfg, &payload), translated);
+        assert_eq!(
+            StreamTimeouts::for_request_with_env(&cfg, raw, |_| None),
+            timeouts(Some("medium"), None),
+            "the untranslated OpenAI shape would stay on the standard deadline"
+        );
+        assert_eq!(
+            StreamTimeouts::for_request_with_env(
+                &cfg,
+                request_body_bytes_for_config(&cfg, &payload),
+                |_| None,
+            ),
+            StreamTimeouts {
+                response_headers: Duration::from_secs(180),
+                first_progress: Duration::from_secs(240),
+                empty_stream: Duration::from_secs(240),
+                stall: Duration::from_secs(180),
+                content_backstop: Duration::from_secs(THINKING_CONTENT_BACKSTOP_SECS),
+            }
+        );
+    }
+
+    #[test]
+    fn custom_openai_responses_candidate_counts_toward_large_boundary() {
+        let mut cfg = config(Some("medium"), None);
+        cfg.base_url = "https://relay.invalid/v1".into();
+        cfg.custom_model_id = Some("custom:test-model".into());
+        cfg.protocol = Some("openai".into());
+        let empty = serde_json::json!({
+            "model": "test-model",
+            "messages": [
+                {"role": "user", "content": ""},
+                {"role": "tool", "tool_call_id": "call_1", "content": ""}
+            ]
+        });
+        let raw_overhead = request_body_bytes(&empty);
+        let translated_empty = crate::protocol::translate_request(
+            crate::protocol::Wire::XaiResponses,
+            &empty,
+        )
+        .unwrap();
+        let translated_overhead = request_body_bytes(&translated_empty);
+        assert!(
+            translated_overhead > raw_overhead,
+            "tool-result translation expands the candidate body across the threshold first"
+        );
+        let content_len = LARGE_REQUEST_BODY_BYTES.saturating_sub(translated_overhead);
+        let payload = serde_json::json!({
+            "model": "test-model",
+            "messages": [
+                {"role": "user", "content": "x".repeat(content_len)},
+                {"role": "tool", "tool_call_id": "call_1", "content": ""}
+            ]
+        });
+        let raw = request_body_bytes(&payload);
+        let translated = request_body_bytes(
+            &crate::protocol::translate_request(
+                crate::protocol::Wire::XaiResponses,
+                &payload,
+            )
+            .unwrap(),
+        );
+        assert!(raw < LARGE_REQUEST_BODY_BYTES);
+        assert!(translated >= LARGE_REQUEST_BODY_BYTES);
+        assert_eq!(request_body_bytes_for_config(&cfg, &payload), translated);
+    }
+
+    #[test]
+    fn completion_body_timeout_tracks_compact_and_thinking_tiers() {
+        assert_eq!(
+            completion_body_timeout(timeouts(Some("medium"), None)),
+            Duration::from_secs(120)
+        );
+        assert_eq!(
+            completion_body_timeout(timeouts(Some("high"), None)),
+            Duration::from_secs(120)
+        );
+        assert_eq!(
+            completion_body_timeout(timeouts(Some("max"), None)),
+            Duration::from_secs(180)
+        );
+
+        let mut compact = config(None, None);
+        compact.ide_aux = Some(" Compact-C16000 ".into());
+        let compact_timeouts = StreamTimeouts::for_request_with_env(&compact, 0, |_| None);
+        assert_eq!(
+            completion_body_timeout(compact_timeouts),
+            Duration::from_secs(240),
+            "compact-c<cap> must inherit the compact body deadline, not the 120-second default"
+        );
+    }
+
+    #[test]
+    fn aux_strip_clears_every_reasoning_field_but_fork_keeps_them() {
+        let mut aux = config(Some("max"), Some(4096));
+        aux.thinking_effort = Some("max".into());
+        aux.thinking = Some(serde_json::json!({"type": "enabled"}));
+        aux.thinking_config = Some(serde_json::json!({"type": "enabled"}));
+        aux.ide_aux = Some(" ".into());
+        strip_aux_reasoning(&mut aux);
+        assert!(aux.reasoning_effort.is_none());
+        assert!(aux.thinking_effort.is_none());
+        assert!(aux.thinking_budget.is_none());
+        assert!(aux.thinking.is_none());
+        assert!(aux.thinking_config.is_none());
+
+        let mut fork = config(Some("max"), Some(4096));
+        fork.thinking_effort = Some("max".into());
+        fork.thinking = Some(serde_json::json!({"type": "enabled"}));
+        fork.thinking_config = Some(serde_json::json!({"type": "enabled"}));
+        fork.ide_step_kind = Some(" Fork ".into());
+        strip_aux_reasoning(&mut fork);
+        assert_eq!(fork.reasoning_effort.as_deref(), Some("max"));
+        assert_eq!(fork.thinking_effort.as_deref(), Some("max"));
+        assert_eq!(fork.thinking_budget, Some(4096));
+        assert!(fork.thinking.is_some());
+        assert!(fork.thinking_config.is_some());
+    }
+
+    #[test]
     fn adaptive_thinking_uses_high_deadlines_without_a_legacy_budget() {
         let mut cfg = config(Some("medium"), None);
         cfg.thinking = Some(serde_json::json!({"type": "adaptive"}));
@@ -3532,7 +3764,7 @@ mod stream_timeout_tests {
             "apiKey": "fixture",
             "model": "fixture",
             "protocol": "openai",
-            "ideStepKind": "compact",
+            "ideStepKind": " Compact ",
             "reasoningEffort": "max",
             "thinkingEffort": "max",
             "thinkingBudget": 4096,
@@ -3559,6 +3791,46 @@ mod stream_timeout_tests {
             request_header(headers, "x-ide-response-budget-ms"),
             Some("180000"),
             "compact step without ide_aux must still use the long header budget"
+        );
+        assert_no_reasoning_fields(&payload);
+    }
+
+    #[tokio::test]
+    async fn ai_complete_compact_aux_cap_is_canonicalized_and_strips_reasoning() {
+        let (base_url, request_rx, server) = single_ok_server();
+        let cfg: AiConfig = serde_json::from_value(serde_json::json!({
+            "baseUrl": base_url,
+            "apiKey": "fixture",
+            "model": "fixture",
+            "protocol": "openai",
+            "ideStepKind": "main",
+            "ideAux": " Compact-C16000 ",
+            "reasoningEffort": "max",
+            "thinkingEffort": "max",
+            "thinkingBudget": 4096,
+            "thinking": {"type": "enabled", "budget_tokens": 4096},
+            "thinkingConfig": {"type": "enabled", "budget": 2048}
+        }))
+        .unwrap();
+
+        let result = ai_complete(
+            cfg,
+            vec![serde_json::json!({"role": "user", "content": "summarize"})],
+            64,
+        )
+        .await
+        .unwrap();
+        assert_eq!(result["text"], "ok");
+
+        let raw = request_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        server.join().unwrap();
+        let (headers, payload) = captured_request(&raw);
+        assert_eq!(request_header(headers, "x-ide-aux"), Some("compact-c16000"));
+        assert_eq!(request_header(headers, "x-ide-step-kind"), Some("main"));
+        assert_eq!(
+            request_header(headers, "x-ide-response-budget-ms"),
+            Some("180000"),
+            "compact-c<cap> must not fall back to the 60-second response budget"
         );
         assert_no_reasoning_fields(&payload);
     }
@@ -3643,6 +3915,47 @@ mod stream_timeout_tests {
             Some("180000")
         );
         assert_no_reasoning_fields(&payload);
+    }
+
+    #[tokio::test]
+    async fn fork_step_kind_keeps_reasoning_and_uses_the_extended_budget() {
+        let (base_url, request_rx, server) = single_ok_server();
+        let cfg: AiConfig = serde_json::from_value(serde_json::json!({
+            "baseUrl": base_url,
+            "apiKey": "fixture",
+            "model": "fixture",
+            "protocol": "openai",
+            "ideStepKind": " Fork ",
+            "reasoningEffort": "max",
+            "thinkingEffort": "max",
+            "thinkingBudget": 4096,
+            "thinking": {"type": "enabled", "budget_tokens": 4096},
+            "thinkingConfig": {"type": "enabled", "budget": 2048}
+        }))
+        .unwrap();
+
+        ai_chat_stream(
+            cfg,
+            vec![serde_json::json!({"role": "user", "content": "fork context"})],
+            Some(vec![]),
+            Channel::new(|_| Ok(())),
+        )
+        .await
+        .unwrap();
+
+        let raw = request_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        server.join().unwrap();
+        let (headers, payload) = captured_request(&raw);
+        assert_eq!(request_header(headers, "x-ide-step-kind"), Some("fork"));
+        assert_eq!(
+            request_header(headers, "x-ide-response-budget-ms"),
+            Some("120000"),
+            "fork is a normal deep-thinking call, not a compact auxiliary call"
+        );
+        assert_eq!(payload["reasoning_effort"], "max");
+        assert_eq!(payload["thinking_budget"], 4096);
+        assert_eq!(payload["thinking"]["budget_tokens"], 4096);
+        assert_eq!(payload["thinking_config"]["budget"], 2048);
     }
 
     #[tokio::test]
@@ -4658,7 +4971,8 @@ async fn ai_chat_stream(
         }
     };
 
-    let timeouts = StreamTimeouts::for_request(&config, request_body_bytes(&chat_payload));
+    let timeouts =
+        StreamTimeouts::for_request(&config, request_body_bytes_for_config(&config, &chat_payload));
     let _ = payload;
     let resp_result = post_negotiated(&config, &chat_payload, timeouts.response_headers, cancel_flag.as_deref()).await;
     let (resp, wire) = match resp_result {

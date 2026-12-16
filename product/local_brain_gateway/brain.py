@@ -1366,6 +1366,25 @@ def _context_hard_limit(budget):
     return min(_CONTEXT_HARD_CAP, int(budget * _CONTEXT_HARD_MULTIPLE))
 
 
+def _header_value(headers, name):
+    if headers is None:
+        return None
+    try:
+        value = headers.get(name)
+        if value is not None:
+            return value
+    except (AttributeError, TypeError):
+        pass
+    try:
+        lower = name.lower()
+        for key, value in headers.items():
+            if str(key).lower() == lower:
+                return value
+    except (AttributeError, TypeError):
+        pass
+    return None
+
+
 def request_context_budget(headers=None):
     """Resolve one request's economic budget without mutating process-wide state.
 
@@ -1379,11 +1398,8 @@ def request_context_budget(headers=None):
     if explicit is not None:
         return explicit
     base = max(16000, int(CONTEXT_BUDGET))
-    if headers is None:
-        return base
-    try:
-        raw = headers.get("x-ide-context-window")
-    except (AttributeError, TypeError):
+    raw = _header_value(headers, "x-ide-context-window")
+    if raw is None:
         return base
     text = str(raw or "").strip()
     if not text.isascii() or not text.isdigit():

@@ -13927,8 +13927,11 @@ test("model retries keep the standard deadline and expose longer Rust compaction
   assert.match(TAURI_AI, /const HIGH_RESPONSE_HEADERS_TIMEOUT_SECS: u64 = 90;/);
   assert.match(TAURI_AI, /const EXTENDED_RESPONSE_HEADERS_TIMEOUT_SECS: u64 = 120;/);
   assert.match(TAURI_AI, /const COMPACT_RESPONSE_HEADERS_TIMEOUT_SECS: u64 = 180;/);
-  assert.match(TAURI_AI, /StreamTimeouts::for_request\(&config, request_body_bytes\(&/,
-    "desktop timeouts must use the real request-size tier instead of one global 60-second deadline");
+  assert.match(
+    TAURI_AI,
+    /StreamTimeouts::for_request\(&config, request_body_bytes_for_config\(&config, &/,
+    "desktop timeouts must measure the translated request body instead of one global 60-second deadline",
+  );
   const browserTimeouts = load("_browserAiStreamTimeouts", { _AI_MODEL_ATTEMPT_TIMEOUT_MS: 60_000 });
   assert.deepEqual(browserTimeouts({ thinkingEffort: "medium" }), { firstProgressMs: 60_000, emptyStreamMs: 60_000, stallMs: 60_000 });
   assert.deepEqual(browserTimeouts({ thinkingEffort: "high" }), { firstProgressMs: 60_000, emptyStreamMs: 60_000, stallMs: 90_000 });
