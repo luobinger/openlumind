@@ -1,11 +1,11 @@
 /* 只绘制面板表面，不给布局容器增加内外边距、变换或新裁剪区。
    拖动分隔条、原生窗口按钮和嵌入式浏览器都依赖原有的坐标系。 */
 :root:not([data-game="on"]) {
-  --ol-well: linear-gradient(160deg, var(--ol-rail), var(--ol-frame));
+  --ol-well: var(--ol-rail);
   --ol-sheet: var(--ol-paper);
-  --ol-trim: inset 0 0 0 1px var(--ol-line), var(--ol-highlight), var(--ol-shadow);
-  --ol-active: linear-gradient(166deg, var(--ol-cap), color-mix(in srgb, var(--ol-cool-bg) 56%, var(--ol-paper)));
-  --ol-hover: color-mix(in srgb, var(--ol-cap) 58%, transparent);
+  --ol-trim: inset 0 0 0 1px var(--ol-line);
+  --ol-active: var(--ol-selected);
+  --ol-hover: color-mix(in srgb, var(--ol-ink) 6%, transparent);
   --ol-surface-blur: none;
 }
 
@@ -13,9 +13,7 @@
 @media not all and (prefers-reduced-transparency: reduce) {
   :root[data-skin="on"]:not([data-game="on"]) {
     --ol-veil: clamp(66%, var(--skin-panel-a, 76%), 100%);
-    --ol-well: linear-gradient(160deg,
-        color-mix(in srgb, var(--ol-rail) var(--ol-veil), transparent),
-        color-mix(in srgb, var(--ol-frame) var(--ol-veil), transparent));
+    --ol-well: color-mix(in srgb, var(--ol-rail) var(--ol-veil), transparent);
     --ol-sheet: color-mix(in srgb, var(--ol-paper) max(93%, var(--ol-veil)), transparent);
     --ol-surface-blur: var(--skin-blur, var(--ol-blur));
   }
@@ -71,19 +69,23 @@
   color: var(--ol-ink);
   font-weight: 600;
 }
+:root[data-ui-mode="desktop"]:not([data-game="on"]) :is(.desk-side-btn, .desk-sess, .desk-folder__head) {
+  font-size: 13px;
+}
 :root[data-ui-mode="desktop"]:not([data-game="on"]) .desk-account {
   border-color: var(--ol-line);
-  box-shadow: var(--ol-highlight);
+  box-shadow: none;
 }
 :root[data-ui-mode="desktop"]:not([data-game="on"]) .desk-pane-head {
-  background: var(--ol-key);
-  box-shadow: var(--ol-highlight);
+  background: var(--ol-well);
+  box-shadow: none;
   border-color: var(--ol-line);
 }
 
 /* IDE 原生标题栏下的菜单定位和面板宽度由宿主负责。分栏用内描边，避免挤压编辑器。 */
 :root:not([data-ui-mode="desktop"]):not([data-game="on"])[data-ide-skin="v2"] {
-  --ide-tab-line: var(--ol-cool);
+  --ide-page: var(--ol-rail);
+  --ide-tab-line: var(--ol-muted);
 }
 :root:not([data-ui-mode="desktop"]):not([data-game="on"]) :is(.titlebar, .statusbar, .layout .panel.explorer) {
   background: var(--ol-well);
@@ -102,10 +104,10 @@
   box-shadow: var(--ol-highlight), inset 0 -1px 0 var(--ol-line);
 }
 :root:not([data-ui-mode="desktop"]):not([data-game="on"]) :is(#chatTabBar .chat-tab.is-active, #tabs .tab.is-active, .explorer .seg__btn.is-active) {
-  color: var(--ol-cool);
+  color: var(--ol-ink);
   background: var(--ol-active);
-  border-bottom-color: var(--ol-cool);
-  box-shadow: inset 0 -2px 0 var(--ol-cool);
+  border-bottom-color: transparent;
+  box-shadow: inset 0 -2px 0 var(--ol-muted);
   font-weight: 600;
 }
 :root:not([data-game="on"]) .layout .panel-sash:hover,
@@ -114,10 +116,10 @@
   background: var(--ol-jade);
 }
 :root:not([data-game="on"]) .layout .terminal-panel {
-  --term-head-1: var(--ol-cap);
-  --term-head-2: var(--ol-soft);
-  --term-accent: var(--ol-cool);
-  --term-accent-soft: var(--ol-cool-bg);
+  --term-head-1: var(--ol-rail);
+  --term-head-2: var(--ol-rail);
+  --term-accent: var(--ol-ink);
+  --term-accent-soft: var(--ol-selected);
   --term-accent-border: var(--ol-line);
   border-top-color: var(--ol-line);
   box-shadow: var(--ol-inset);
@@ -132,7 +134,7 @@
   transition: background-color var(--ol-fast), color var(--ol-fast), box-shadow var(--ol-fast);
 }
 :root:not([data-game="on"]) :is(.tree, .desk-files__body) .row.is-active {
-  color: var(--ol-cool);
+  color: var(--ol-ink);
   font-weight: 600;
 }
 :root:not([data-game="on"]) :is(.tree, .desk-files__body) .row.is-active::before {
@@ -140,11 +142,11 @@
   box-shadow: var(--ol-highlight);
 }
 :root:not([data-game="on"]) :is(.tree, .desk-files__body) .row.is-selected::before {
-  background: color-mix(in srgb, var(--ol-jade) 13%, transparent);
+  background: var(--ol-selected);
 }
 :root:not([data-game="on"]) :is(.tree, .desk-files__body) .row.is-selected.is-active::before {
-  background: var(--ol-cool-bg);
-  box-shadow: inset 0 -1px 0 var(--ol-cool);
+  background: var(--ol-selected);
+  box-shadow: inset 2px 0 var(--ol-cool);
 }
 :root:not([data-game="on"]) :is(.row-drag-ghost, .desk-drag-ghost) {
   background: var(--ol-glass);
@@ -162,7 +164,7 @@
 :root[data-ui-mode="desktop"]:not([data-game="on"]) #chatTabBar .chat-tab.is-active,
 :root[data-ui-mode="desktop"]:not([data-game="on"]) .desk-pane-head > #tabs .tab.is-active,
 :root:not([data-game="on"]) .layout .terminal-panel .term-tab.is-active {
-  color: var(--ol-cool);
+  color: var(--ol-ink);
   background: var(--ol-active);
   box-shadow: var(--ol-trim);
   font-weight: 600;
@@ -172,12 +174,12 @@
   transition: box-shadow var(--ol-press);
 }
 :root:not([data-game="on"]) .editorwrap .welcome {
-  background: radial-gradient(ellipse at 50% 36%, color-mix(in srgb, var(--ol-jade) 5%, transparent), transparent 60%), var(--ol-paper);
+  background: var(--ol-sheet);
 }
 :root:not([data-game="on"]) .editorwrap .welcome h1,
 :root:not([data-game="on"]) .panel.assistant .chat-opening__title {
   font-family: var(--ol-ui);
-  font-weight: 650;
+  font-weight: 600;
   color: var(--ol-ink);
   text-wrap: balance;
   line-height: 1.35;
@@ -199,7 +201,7 @@
   background: var(--ol-primary);
   color: var(--ol-on-action);
   border-radius: var(--ol-radius);
-  box-shadow: var(--ol-highlight), var(--ol-shadow), 0 2px 0 color-mix(in srgb, var(--ol-action), black 30%);
+  box-shadow: var(--ol-shadow);
   transition: box-shadow var(--ol-fast), filter var(--ol-fast);
 }
 :root:not([data-game="on"]) .layout :is(.welcome, .empty) button.bg-primary:enabled:hover {

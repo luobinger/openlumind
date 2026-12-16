@@ -1,0 +1,7 @@
+Solar icons — 480 Design
+https://www.figma.com/community/file/1166831539721848736
+Source: https://cdn.jsdelivr.net/npm/@iconify-json/solar@1.2.10/icons.json
+License: Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+Modifications: selected SVG geometry for the OpenLumind symbol sprite;
+rendered with theme colors, with mirrored variants for the right sidebar.

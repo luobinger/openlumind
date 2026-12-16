@@ -43,7 +43,7 @@ assemble_ui() {
   printf '@layer olPalette {\n'
   cat "$PATCHES/ui/palette.css" || return 1
   printf '\n}\n'
-  cat "$PATCHES/ui/"{material,workspace,reading,controls,preferences}.css
+  cat "$PATCHES/ui/"{material,workspace,reading,controls,preferences,settings}.css
 }
 
 # 首次选布局时图片来自本地 /assets（0.14.32 起直接内置在 frontend-baseline.zip 中）。
@@ -191,6 +191,8 @@ if [ "$MODE" = "apply" ]; then
   cp "$PATCHES/ol-theme.css" "$DIST/assets/ol-theme.css"
   assemble_ui > "$DIST/assets/ol-workbench.css"
   cp "$PATCHES/ui/preferences.js" "$DIST/assets/ol-preferences.js"
+  cp "$PATCHES/ui/icons.js" "$DIST/assets/ol-icons.js"
+  cp "$PATCHES/ui/SOLAR-LICENSE.txt" "$DIST/assets/SOLAR-LICENSE.txt"
   "$PY" - "$DIST/index.html" <<'PY'
 from pathlib import Path
 import re, sys
@@ -212,7 +214,8 @@ agentbar = '<script src="/assets/ol_agentbar.js"></script>'
 
 workbench = '<link rel="stylesheet" href="/assets/ol-workbench.css">'
 preferences = '<script defer src="/assets/ol-preferences.js"></script>'
-for tag in [*head_scripts, theme_link, workbench, preferences, agentbar]:
+icons = '<script defer src="/assets/ol-icons.js"></script>'
+for tag in [*head_scripts, theme_link, workbench, icons, preferences, agentbar]:
     html = re.sub(rf'[ \t]*{re.escape(tag)}\n?', '', html)
 
 m_mod = re.search(r'<script\s+type="module"(?=[\s>])', html)
@@ -223,7 +226,7 @@ html = html[:m_mod.start()] + head_block + html[m_mod.start():]
 
 if '</head>' not in html or '</body>' not in html:
     sys.exit('missing </head> or </body> in index.html')
-html = html.replace('</head>', f'    {theme_link}\n    {workbench}\n    {preferences}\n  </head>', 1)
+html = html.replace('</head>', f'    {theme_link}\n    {workbench}\n    {icons}\n    {preferences}\n  </head>', 1)
 html = html.replace('</body>', f'    {agentbar}\n  </body>', 1)
 p.write_text(html, encoding='utf-8')
 PY
@@ -235,6 +238,39 @@ PY
   say "bootstrap copied ($(wc -c < "$DIST/assets/ol_bootstrap.js" | tr -d ' ') bytes)"
   say "agentbar copied ($(wc -c < "$DIST/assets/ol_agentbar.js" | tr -d ' ') bytes)"
 fi
+
+# 直接调整简体中文语言表，搜索索引与设置页共用一份文案。
+"$PY" - "$DIST/assets" "$MODE" <<'PY'
+from pathlib import Path
+import sys
+
+texts = {
+    'feature.settings.chatTimeline.label': ('时间线', '显示对话时间线'),
+    'feature.settings.chatTimeline.hint': ('在智能体模式的对话右侧显示一条时间线，你每发一句话一格：指针移上去看是哪一句，点一下跳过去。', '在智能体模式的对话右侧显示时间线。悬停预览消息，点击跳转。'),
+    'feature.settings.autoResumeRuns.label': ('意外退出后自动接着跑', '自动恢复未完成任务'),
+    'feature.settings.autoResumeRuns.hint': ('软件崩溃、被系统结束，或者在 AI 干活时被退出、更新，重新打开后自动接着做没做完的那一轮（24 小时内）。接着跑时又连着被打断两次就停下，等你发话。', '退出或更新后重新打开，自动继续过去 24 小时内中断的那轮任务。连续两次恢复中断后暂停，等你发送消息再继续。'),
+    'team.labs.brief': ('小戴将可拆分的任务分派给多个子智能体并行处理。', '开启后，OpenLumind 可将任务拆分给多个子智能体并行处理。'),
+    'feature.appearance.light.desc': ('Google 风格的干净浅色界面，适合白天和长时间阅读。', '柔和的浅灰背景，适合明亮环境。'),
+    'feature.appearance.dark.desc': ('接近 Cursor 的黑色专注风格，适合写代码和夜间使用。', '中性深灰背景，适合弱光环境。'),
+}
+for path in Path(sys.argv[1]).glob('i18n-*.js'):
+    source = path.read_text(encoding='utf-8')
+    if '"feature.settings.autoResumeRuns.label":`意外退出后自动接着跑`' not in source and '"feature.settings.autoResumeRuns.label":`自动恢复未完成任务`' not in source:
+        continue
+    updated = source
+    for key, (before, after) in texts.items():
+        expected = f'"{key}":`{after}`'
+        updated = updated.replace(f'"{key}":`{before}`', expected)
+        if expected not in updated:
+            sys.exit(f'Settings text not found: {key}')
+    if source != updated:
+        if sys.argv[2] == 'check':
+            sys.exit('Settings labels stale')
+        path.write_text(updated, encoding='utf-8')
+    break
+else:
+    sys.exit('Missing Simplified Chinese settings labels')
+PY
 
 say "verify"
 OPENLUMIND_DIST="$DIST" "$PY" "$MANAGED/patch_managed_models.py" --check
@@ -362,6 +398,9 @@ grep -q '/assets/ol-theme.css' "$DIST/index.html" || die "index.html does not lo
 assemble_ui | cmp -s - "$DIST/assets/ol-workbench.css" || die "workbench styles absent or stale"
 cmp -s "$PATCHES/ui/preferences.js" "$DIST/assets/ol-preferences.js" || die "reading preferences absent or stale"
 node --check "$DIST/assets/ol-preferences.js"
+cmp -s "$PATCHES/ui/icons.js" "$DIST/assets/ol-icons.js" || die "Solar icons absent or stale"
+cmp -s "$PATCHES/ui/SOLAR-LICENSE.txt" "$DIST/assets/SOLAR-LICENSE.txt" || die "Solar credits absent or stale"
+node --check "$DIST/assets/ol-icons.js"
 "$PY" - "$DIST/index.html" <<'PY'
 from pathlib import Path
 import re, sys
@@ -369,6 +408,7 @@ import re, sys
 html = re.sub(r'<!--.*?-->', '', Path(sys.argv[1]).read_text(), flags=re.S)
 tags = ['<link rel="stylesheet" href="/assets/ol-theme.css">',
         '<link rel="stylesheet" href="/assets/ol-workbench.css">',
+        '<script defer src="/assets/ol-icons.js"></script>',
         '<script defer src="/assets/ol-preferences.js"></script>', '</head>']
 if any(html.count(tag) != 1 for tag in tags) or any(html.index(a) >= html.index(b) for a, b in zip(tags, tags[1:])):
     sys.exit('workbench styles and preferences must follow the base theme exactly once')

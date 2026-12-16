@@ -1,0 +1,236 @@
+/* 全窗口设置只接管标题栏以下的区域；保留宿主的拖动区、预览提示和关闭逻辑。 */
+:root:not([data-game="on"]) .feature-panel {
+  --font: var(--ol-ui);
+  --feature-sheet: var(--ol-paper);
+  --feature-bg: var(--ol-paper);
+  --feature-rail: var(--ol-rail);
+  --feature-card: var(--ol-card);
+  --feature-control: var(--ol-card);
+  --feature-text: var(--ol-text);
+  --feature-dim: var(--ol-muted);
+  --feature-blue: var(--ol-cool);
+  --feature-active: var(--ol-selected);
+  --feature-sel: var(--ol-selected);
+  --feature-hover: color-mix(in srgb, var(--ol-ink) 5%, transparent);
+  --feature-border: var(--ol-line);
+  --feature-border-strong: color-mix(in srgb, var(--ol-ink) 21%, transparent);
+  --feature-field-ring: var(--feature-border-strong);
+  --feature-field-placeholder: var(--ol-muted);
+  --feature-field-ring-focus: var(--ol-cool);
+  --feature-field-halo: color-mix(in srgb, var(--ol-cool) 16%, transparent);
+  padding: 0;
+  font: 400 14px/1.55 var(--ol-ui);
+}
+:root:not([data-game="on"]) .feature-panel .feature-panel__sheet {
+  width: 100%;
+  height: 100%;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  background: var(--feature-bg);
+}
+:root:not([data-game="on"]) .feature-panel__main {
+  grid-template-columns: clamp(220px, 19vw, 240px) minmax(0, 1fr);
+}
+:root:not([data-game="on"]) .feature-panel__rail {
+  min-width: 0;
+  background: var(--feature-rail);
+  border-right: 1px solid var(--feature-border);
+}
+:root:not([data-game="on"]) .feature-panel {
+  & .feature-search {
+    height: 34px;
+    flex: none;
+    margin: 14px 12px 10px;
+    background: var(--ol-card);
+    border-radius: 9px;
+    box-shadow: var(--ol-inset);
+  }
+  & .feature-search__input { font: 400 13px/1.4 var(--ol-ui); }
+  & :is(.feature-panel__tabs, .feature-search__results) {
+    overscroll-behavior: contain;
+    padding: 0 10px 18px;
+    scroll-padding-block: 8px;
+    scrollbar-width: thin;
+  }
+  & .feature-tab__group {
+    margin: 19px 10px 6px;
+    font: 500 12px/18px var(--ol-ui);
+  }
+  & .feature-tab__group:first-child { margin-top: 6px; }
+  & :is(.feature-tab, .feature-search__hit) {
+    min-height: 36px;
+    height: auto;
+    padding: 7px 10px;
+    border-radius: 8px;
+    color: var(--ol-text);
+    margin-bottom: 2px;
+    overflow-wrap: anywhere;
+    font: 400 14px/20px var(--ol-ui);
+  }
+  & .feature-tab .ic { width: 17px; height: 17px; }
+  & :is(.feature-tab, .feature-search__hit):hover:not(.is-active) {
+    color: var(--ol-ink);
+    background: var(--feature-hover);
+  }
+  & :is(.feature-tab, .feature-search__hit).is-active {
+    font-weight: 600;
+    color: var(--ol-ink);
+    background: var(--ol-selected);
+    box-shadow: inset 0 0 0 1px var(--ol-line);
+  }
+  & .feature-tab.is-active .ic { color: var(--ol-cool); }
+  & .feature-search__where { font-size: 12px; }
+  & .feature-panel__body {
+    min-height: 0;
+    padding: 48px clamp(20px, 5vw, 80px) 64px;
+    background: var(--feature-bg);
+    color: var(--ol-text);
+    font-family: var(--ol-ui);
+    overscroll-behavior: contain;
+    scroll-padding-block: 28px;
+    container: ol-settings / inline-size;
+  }
+  & .feature-panel__body > :is(.tool-head, .settings-group, .tool-actions, .appearance-theme-grid,
+      .tool-list, .acct, .about-page, .mm-page, .memory-page, .acct-billing, .ads-page, .shortcuts-list,
+      .you-section, .pz-page, .asm-island) {
+    max-width: min(880px, 100%);
+    margin-inline: auto;
+  }
+  & .tool-head { margin-bottom: 24px; }
+  & .tool-head h2 { font: 600 22px/1.4 var(--ol-ui); color: var(--ol-ink); }
+  & :is(.tool-head p, .tool-note) { font: 400 13px/1.6 var(--ol-ui); color: var(--ol-muted); }
+  /* 只装饰有实际内容的顶层组，避免模型页里的嵌套小组出现双层边框。 */
+  & .feature-panel__body > .settings-group:has(> :not([hidden])) {
+    background: var(--ol-card);
+    margin-bottom: 20px;
+    border: 1px solid var(--feature-border);
+    border-radius: 14px;
+    padding: 4px 20px;
+    box-shadow: 0 1px 2px rgb(0 0 0 / .04);
+  }
+  & .settings-group__title {
+    font: 600 15px/1.5 var(--ol-ui);
+    color: var(--ol-ink);
+  }
+  & .settings-group > .settings-group__title { margin: 12px 0 2px; }
+  & .settings-row { min-height: 54px; gap: 18px; padding-block: 13px; }
+  & .settings-row__label { font: 500 14px/1.5 var(--ol-ui); }
+  & :is(.settings-row__hint, .settings-row__detail) {
+    font: 400 13px/1.6 var(--ol-ui);
+    color: var(--ol-muted);
+    overflow-wrap: anywhere;
+  }
+  & .settings-row__control { min-width: 0; max-width: 100%; }
+  & .settings-row__more { color: var(--ol-cool); }
+  & .feature-panel__body :is(.settings-input, .btn, .ctp-btn, .mnum) {
+    min-height: 32px;
+    font-family: var(--ol-ui);
+    font-size: 13px;
+    border-radius: 8px;
+    max-width: 100%;
+  }
+  & :is(.settings-input, .mnum) { color: var(--ol-text); background: var(--ol-paper); }
+  & .feature-panel__body :is(.btn--primary, .ctp-btn--primary):not(:disabled) {
+    background: var(--ol-action);
+    color: var(--ol-on-action);
+    border-color: transparent;
+  }
+  & .feature-panel__body :is(.btn--primary, .ctp-btn--primary):enabled:hover { filter: brightness(1.07); }
+  & .feature-panel__body .settings-toggle {
+    width: 36px;
+    height: 22px;
+    flex: 0 0 36px;
+    background: color-mix(in srgb, var(--ol-ink) 34%, var(--ol-card));
+    border: 0;
+    box-shadow: var(--ol-inset);
+  }
+  & .feature-panel__body .settings-row__control > .settings-toggle { flex: 0 0 36px; }
+  & .feature-panel__body .settings-toggle .settings-toggle__knob {
+    width: 18px;
+    height: 18px;
+    background: white;
+    left: 2px;
+    top: 2px;
+    box-shadow: 0 1px 3px rgb(0 0 0 / .23);
+  }
+  & .feature-panel__body .settings-toggle.is-on { background: var(--ol-action); }
+  & .feature-panel__body .settings-toggle.is-on .settings-toggle__knob {
+    background: var(--ol-on-action);
+    transform: translateX(14px);
+  }
+  & :is(.feature-tab, .feature-search__hit, .settings-toggle, .feature-panel__close):focus-visible {
+    outline: 2px solid var(--ol-cool);
+    outline-offset: -2px;
+  }
+}
+/* 以实际表单可用宽度换行。定额表本身有网格布局，不改其字段顺序。 */
+@container ol-settings (max-width: 560px) {
+  :root:not([data-game="on"]) .feature-panel .feature-panel__body {
+    & > .settings-group:has(> :not([hidden])) { padding-inline: 14px; }
+    & .settings-row:not(.acct-metric):not(.settings-row--apps) {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 8px;
+      & > .settings-row__control {
+        flex: none;
+        justify-content: flex-start;
+        flex-wrap: wrap;
+      }
+      & :is(.app-icon-actions, .skin-actions) { flex-wrap: wrap; }
+    }
+    & .settings-row__meta { padding-right: 0; }
+    & .settings-row__control > .settings-input { min-width: 0; }
+    & .settings-row__control > .mselect { max-width: 100%; }
+    & :is(.tool-row, .tool-card, .tool-actions, .pz-section__head) { flex-wrap: wrap; }
+  }
+}
+@media (max-width: 840px) {
+  :root:not([data-game="on"]) .feature-panel {
+    & .feature-panel__main { grid-template-columns: clamp(144px, 25vw, 194px) minmax(0, 1fr); }
+    & .feature-panel__body { padding: 48px 14px 32px; }
+    & .feature-tab { justify-content: flex-start; gap: 7px; padding-inline: 7px; font-size: 13px; }
+    & :is(.feature-tab span, .feature-tab__group) { display: block; }
+    & .feature-search { display: flex; margin-inline: 8px; }
+    &.is-searching .feature-panel__tabs { display: none; }
+    &.is-searching .feature-search__results:not([hidden]) { display: block; }
+    & .feature-search__empty { overflow-wrap: anywhere; }
+  }
+}
+/* 模型列表、渠道配置和价格抽屉共享同一批颜色，保留四页表单本身的切换和滚动。 */
+:root:not([data-game="on"]) :is(.cm-card, .cmk, .cmr) {
+  --or-sans: var(--ol-ui);
+  --or-fg: var(--ol-text);
+  --or-muted: var(--ol-muted);
+  --or-faint: var(--ol-muted);
+  --or-border: var(--ol-line);
+  --or-muted-bg: var(--ol-soft);
+  --or-hover: var(--ol-hover);
+  --cm-edge: var(--ol-line);
+  --cm-page: var(--ol-paper);
+  --cm-box: var(--ol-card);
+  --cm-focus: var(--ol-cool);
+  --text: var(--ol-text);
+  --panel-2: var(--ol-card);
+  font-family: var(--ol-ui);
+  & .cm-title { color: var(--ol-ink); font: 600 18px/1.4 var(--ol-ui); }
+  & .cm-side { background: var(--ol-rail); }
+  & .cm-nav__i { border-radius: 8px; }
+  & .cm-nav__i:hover:not(.is-on) { background: color-mix(in srgb, var(--ol-ink) 5%, transparent); }
+  & .cm-nav__i.is-on {
+    background: var(--ol-selected);
+    color: var(--ol-ink);
+    box-shadow: inset 0 0 0 1px var(--ol-line);
+  }
+  & .cm-nav__i.is-on:not(.is-err) > svg { color: var(--ol-cool); }
+  & .cm-nav__i.is-on .cm-nav__name { font-weight: 600; }
+  & .cm-box { border-radius: 12px; background: var(--ol-card); }
+  & .cm-field__label { font: 500 14px/1.5 var(--ol-ui); }
+  & :is(.cm-field__hint, .cm-sec__d, .cm-hint, .cm-choice__d) {
+    color: var(--ol-muted);
+    font: 400 13px/1.6 var(--ol-ui);
+    overflow-wrap: anywhere;
+  }
+  & .cm-field input { min-width: 0; max-width: 100%; }
+  & .cm-actions { background: var(--ol-paper); border-color: var(--ol-line); }
+}

@@ -1,11 +1,11 @@
-/* OpenLumind 主题覆盖 —— 强调色 #d97757 + 消息正文阅读层级。
+/* OpenLumind 主题覆盖 —— 中性工作区、青绿操作色与消息正文阅读层级。
  *
  * 为什么是这个文件：product/app/dist 是逆向解包的官方前端，直接改
  * assets/*.css 会在下次 unpack_final.py 时静默丢失。这份表由
  * prepare_dist.sh 拷进 dist/assets/ 并在 </head> 前挂 link，重跑脚本即恢复。
  *
  * 只做三件事：
- *   1. 把官方蓝（--accent 及其配套）换成暖橘 #d97757，亮/暗两套都定义；
+ *   1. 将全局操作色设为青绿，暖橘仅作为单独提示色；
  *   2. 拉开消息正文的字号、行高、段距、标题阶梯和代码配色；
  *   3. 开启自定义软件皮肤（[data-skin="on"]）时消除嵌套面板 2～3 层半透明底叠加
  *      与暗色硬编码实底（.composer / .composer__box / .code-card / --ide-page），
@@ -20,38 +20,36 @@
 
 /* ---------- 强调色体系 ---------- */
 
-/* 亮色：--accent 用于描边、下划线、图标；文字类（链接、内联代码）
- * 用加深的 --ol-link / --ol-code-fg，因为 #d97757 在白底上对比度约 2.9:1，
- * 13px 的链接字读不清。实底按钮用 --accent-solid（白字对比 4.7:1）。 */
+/* 亮色：青绿用于操作与焦点；小字链接使用加深变体，正文标题和代码保持中性。 */
 :root {
-  --accent: #d97757;
-  --accent-solid: #bc5a37;
+  --accent: #0ac8a1;
+  --accent-solid: #007460;
   --accent-on: #ffffff;
-  --accent-soft: rgba(217, 119, 87, 0.14);
-  --accent-2: #e0a35c;
-  --ol-heading: #1b1917;
-  --ol-link: #b04f2a;
-  --ol-code-fg: #a94b27;
-  --ol-code-bg: rgba(217, 119, 87, 0.12);
+  --accent-soft: rgba(10, 200, 161, 0.14);
+  --accent-2: #d97757;
+  --ol-heading: #18181a;
+  --ol-link: #006b58;
+  --ol-code-fg: #303033;
+  --ol-code-bg: rgba(24, 24, 26, 0.07);
 }
 
-/* 暗色：#d97757 在 #0f0f10 上对比度约 5.4:1，可以直接当正文强调色；
- * 代码文字再提亮一档，避免和代码块底混在一起。 */
+/* 暗色正文和代码维持中性；亮青绿仅用于操作、焦点与链接。 */
 :root[data-theme="dark"] {
-  --accent: #d97757;
-  --accent-solid: #c4643f;
-  --accent-on: #1c110c;
-  --accent-soft: rgba(217, 119, 87, 0.18);
-  --accent-2: #e9b07a;
-  --ol-heading: #f2ede8;
-  --ol-link: #e9a583;
-  --ol-code-fg: #ecab8a;
-  --ol-code-bg: rgba(217, 119, 87, 0.16);
+  --accent: #0ac8a1;
+  --accent-solid: #0ac8a1;
+  --accent-on: #082c26;
+  --accent-soft: rgba(10, 200, 161, 0.18);
+  --accent-2: #d97757;
+  --ol-heading: #ededed;
+  --ol-link: #68e3c7;
+  --ol-code-fg: #d0d0d0;
+  --ol-code-bg: rgba(255, 255, 255, 0.08);
 }
 
-/* 官方把用户气泡的渐变终点写死成蓝色 #0a6fe0，只换 --accent 会留下蓝尾。 */
+/* 用户气泡使用中性卡片面，避免整段输入文字被品牌色染底。 */
 .msg.user .msg__body {
-  background: linear-gradient(180deg, var(--accent), var(--accent-solid));
+  background: var(--ol-soft, var(--panel-2, var(--panel)));
+  color: var(--ol-ink, var(--text));
 }
 
 /* ---------- 消息正文：字号、行高 ---------- */
@@ -168,8 +166,7 @@
 
 /* ---------- 内联代码与代码块 ---------- */
 
-/* 官方是灰底 var(--hover)，一屏里出现七八个代码词时整段变成补丁布。
- * 换成橘色淡底 + 加深字，代码词有了自己的颜色，但仍是从属。 */
+/* 行内代码采用淡灰底，长段避免高饱和底色干扰阅读。 */
 .msg__body code {
   background: var(--ol-code-bg);
   color: var(--ol-code-fg);
@@ -245,16 +242,10 @@
   color: var(--ol-heading);
 }
 
-/* 用户气泡在橘底上，代码和链接继续用白字系。 */
-.msg.user .msg__body code {
-  background: rgba(255, 255, 255, 0.22);
-  color: #fff;
-}
-
-.msg.user .msg__body a,
+/* 消息中的强调字跟随气泡前景，代码和链接继承上面的通用规则。 */
 .msg.user .msg__body strong,
 .msg.user .msg__body b {
-  color: #fff;
+  color: inherit;
 }
 
 /* ---------- 自定义软件皮肤：消除多层叠加，统一亮/暗双模式透出 ---------- */
@@ -562,9 +553,9 @@
 }
 
 .ol-rea-btn--primary {
-  background: var(--accent, #ea580c);
-  border-color: var(--accent, #ea580c);
-  color: #fff;
+  background: var(--accent-solid);
+  border-color: var(--accent-solid);
+  color: var(--accent-on);
 }
 
 .ol-rea-btn--danger {

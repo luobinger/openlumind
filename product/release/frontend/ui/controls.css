@@ -3,13 +3,13 @@
 :root:not([data-ui-mode="game"]) #composer {
   background: transparent;
   border-top-color: transparent;
-  --ol-key-depth: 0 2px 0 color-mix(in srgb, var(--ol-action) 72%, black);
+  --ol-key-depth: inset 0 -1px 0 rgb(0 0 0 / .12);
 }
 :root:not([data-ui-mode="game"]) #composer .composer__box {
   min-width: 0;
-  border-radius: 17px;
+  border-radius: 18px;
   border-color: color-mix(in srgb, var(--ol-ink) 19%, transparent);
-  background: linear-gradient(166deg, var(--ol-cap), var(--ol-paper) 55%, var(--ol-soft));
+  background: var(--ol-card);
   box-shadow: var(--ol-highlight), var(--ol-float);
   transition: border-color var(--ol-fast), box-shadow var(--ol-fast);
 }
@@ -20,6 +20,10 @@
 :root:not([data-ui-mode="game"]) #composer .composer__box.drop-target {
   background: var(--ol-cool-bg);
   border-color: var(--ol-cool);
+}
+/* 输入文本与语法高亮层必须共用度量，避免放大后光标和标注错位。 */
+:root:not([data-ui-mode="game"]) #composer :is(#prompt, .prompt-hl) {
+  font: 400 15px/1.5 var(--ol-ui);
 }
 :root:not([data-ui-mode="game"]) #composer #prompt { color: var(--ol-ink); }
 :root:not([data-ui-mode="game"]) #composer #prompt.is-empty::before { color: var(--ol-muted); }
@@ -39,10 +43,10 @@
 
 /* 录音、转写与停止都有独立图标及状态色。不要把停止环当作绿色的发送键。 */
 :root:not([data-ui-mode="game"]) #composer :is(.mode-picker__btn, .model-picker__btn) {
-  background: var(--ol-key);
-  color: var(--ol-ink);
-  border-color: var(--ol-line);
-  box-shadow: var(--ol-highlight), var(--ol-shadow);
+  background: transparent;
+  color: var(--ol-text);
+  border-color: transparent;
+  box-shadow: none;
   border-radius: var(--ol-radius);
 }
 :root:not([data-ui-mode="game"]) #composer :is(.composer-attach, .voice-btn:not(.is-recording, .is-transcribing)) {
@@ -50,17 +54,17 @@
   border-radius: var(--ol-radius);
 }
 :root:not([data-ui-mode="game"]) #composer :is(.mode-picker__btn, .model-picker__btn, .composer-attach, .voice-btn:not(.is-recording, .is-transcribing)):enabled:hover {
-  color: var(--ol-cool);
-  background: var(--ol-cool-bg);
+  color: var(--ol-ink);
+  background: var(--ol-hover);
 }
 :root:not([data-ui-mode="game"]) #composer .is-open :is(.mode-picker__btn, .model-picker__btn) {
-  color: var(--ol-cool);
-  border-color: var(--ol-cool);
-  background: var(--ol-cool-bg);
-  box-shadow: var(--ol-inset);
+  color: var(--ol-ink);
+  border-color: var(--ol-line);
+  background: var(--ol-selected);
+  box-shadow: none;
 }
 :root:not([data-ui-mode="game"]) #composer .send:not(.is-stop) {
-  border-radius: 10px;
+  border-radius: 50%;
   background: var(--ol-primary);
   color: var(--ol-on-action);
   box-shadow: var(--ol-highlight), var(--ol-key-depth), var(--ol-shadow);
@@ -78,8 +82,8 @@
 :root:not([data-ui-mode="game"]) #composer.composer:has(#prompt.is-empty):not(:has(.prompt-image-preview)) .send:not(.is-stop),
 :root:not([data-ui-mode="game"]) #composer .send:disabled {
   color: var(--ol-muted);
-  background: var(--ol-rail);
-  box-shadow: var(--ol-inset);
+  background: var(--ol-selected);
+  box-shadow: none;
   filter: none;
 }
 
@@ -88,7 +92,8 @@
 :root:not([data-ui-mode="game"]) :is(.menu:not(.monaco-menu), .settings-dropdown, .mode-menu, .model-info-card,
   .desk-menu, .desk-ctx, .doc-menu, .dc-menu, .deck-menu, .palette__panel, .feature-search__results,
   .mpm-menu__list, .msg__more-menu, .composer-suggest) {
-  color: var(--ol-ink);
+  font-family: var(--ol-ui);
+  color: var(--ol-text);
   background: var(--ol-glass);
   border-color: var(--ol-line);
   border-radius: var(--ol-panel-radius);
@@ -103,8 +108,8 @@
   .desk-ctx__item, .mode-menu__item, .doc-menu__item, .dc-menu__item, .deck-menu__item,
   .feature-search__hit, .palette__item):not(:disabled, .is-disabled, [aria-disabled="true"], .menu__item--danger,
   .settings-dropdown__item--danger, .is-danger):is(:hover, .is-kb, .is-active, [aria-checked="true"]) {
-  background: var(--ol-cool-bg);
-  color: var(--ol-cool);
+  background: var(--ol-selected);
+  color: var(--ol-ink);
 }
 :root:not([data-ui-mode="game"]) .menu--tb .menu__item:not(.is-disabled, .menu__item--danger):hover :is(.ic, .meta) {
   color: inherit;
@@ -120,27 +125,27 @@
   --feature-sheet: var(--ol-paper);
   --feature-bg: var(--ol-paper);
   --feature-rail: var(--ol-rail);
-  --feature-card: var(--ol-soft);
+  --feature-card: var(--ol-card);
   --feature-control: var(--ol-paper);
   --feature-border: var(--ol-line);
   --feature-border-strong: color-mix(in srgb, var(--ol-ink) 26%, transparent);
   --feature-text: var(--ol-ink);
   --feature-dim: var(--ol-muted);
   --feature-blue: var(--ol-cool);
-  --feature-active: var(--ol-cool-bg);
+  --feature-active: var(--ol-selected);
   --feature-hover: color-mix(in srgb, var(--ol-ink) 6%, transparent);
-  --feature-sel: var(--ol-cool-bg);
+  --feature-sel: var(--ol-selected);
   --feature-field-ring-focus: var(--ol-cool);
   --feature-field-halo: color-mix(in srgb, var(--ol-jade) 20%, transparent);
 }
 :root:not([data-ui-mode="game"]) :is(.cm-card, .cm-card.is-form, .cm-card :is(.cmr, .cmo, .cmk)) {
   --or-page: var(--ol-paper);
-  --or-card: var(--ol-soft);
+  --or-card: var(--ol-card);
   --or-muted: var(--ol-muted);
   --or-border: var(--ol-line);
   --cm-focus: var(--ol-cool);
   --cm-well: var(--ol-paper);
-  --cm-box: var(--ol-soft);
+  --cm-box: var(--ol-card);
   --cm-page: var(--ol-paper);
 }
 :root:not([data-ui-mode="game"]) :is(.feature-panel__sheet, .cm-card, .remote-dialog, .about-dialog,
@@ -150,20 +155,20 @@
 }
 :root:not([data-ui-mode="game"]) :is(.cm-side, .feature-panel__rail) { background: var(--ol-rail); }
 :root:not([data-ui-mode="game"]) :is(.cm-nav__i.is-on, .feature-tab.is-active) {
-  background: var(--ol-key);
-  color: var(--ol-cool);
-  box-shadow: var(--ol-highlight), var(--ol-shadow);
+  background: var(--ol-selected);
+  color: var(--ol-ink);
+  box-shadow: none;
 }
 :root:not([data-ui-mode="game"]) .feature-tab.is-active .ic { color: inherit; }
-:root:not([data-ui-mode="game"]) :is(.feature-panel__title, .cm-title) { color: var(--ol-warm); }
-:root:not([data-ui-mode="game"]) :is(.settings-group__title, .cm-sec__t) { color: var(--ol-cool); }
+:root:not([data-ui-mode="game"]) :is(.feature-panel__title, .cm-title) { color: var(--ol-ink); }
+:root:not([data-ui-mode="game"]) :is(.settings-group__title, .cm-sec__t) { color: var(--ol-ink); }
 :root:not([data-ui-mode="game"]) :is(.skill-row, .mcp-row, .cm-box) {
   box-shadow: var(--ol-highlight), var(--ol-shadow);
   border-radius: var(--ol-panel-radius);
 }
 :root:not([data-ui-mode="game"]) :is(.skill-row, .mcp-row):is(:hover, :focus-within, .is-active) {
-  background: var(--ol-cool-bg);
-  border-color: var(--ol-cool);
+  background: var(--ol-hover);
+  border-color: var(--ol-line);
 }
 :root:not([data-ui-mode="game"]) :is(.feature-search, .settings-input, .cm-field input:not([type="checkbox"], [type="radio"]), .cm-msearch__in) {
   box-shadow: var(--ol-inset);
