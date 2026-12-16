@@ -10,10 +10,10 @@
     width: ['阅读宽度', [34, 38, 42, 48, 56], ' 字'],
     leading: ['行距', [1.5, 1.6, 1.7, 1.8, 1.9, 2], ' 倍'],
     gap: ['段间距', [8, 10, 12, 14, 16, 18, 20, 24], ' px'],
-    palette: ['正文配色', ['松烟赤铜', '书卷琥珀', '靛岚丹砂', '单色']],
+    palette: ['正文配色', ['画廊三原', '宋瓷绯陶', '霁紫鎏金', '单色']],
     code: ['代码主题', ['跟随界面', '瓷白', '石墨']],
   };
-  const defaults = { font: '系统黑体', size: 16, width: 42, leading: 1.7, gap: 12, palette: '松烟赤铜', code: '跟随界面' };
+  const defaults = { font: '系统黑体', size: 16, width: 42, leading: 1.7, gap: 12, palette: '画廊三原', code: '跟随界面' };
   const densities = { '紧凑': [1.6, 10], '标准': [1.7, 12], '舒适': [2, 18] };
   const state = { ...defaults };
 
@@ -33,6 +33,7 @@
     root.dataset.olFont = state.font;
     root.dataset.olPalette = state.palette;
     root.dataset.olCode = state.code;
+    syncMetaHighlight();
   }
   // 不拆分文本节点：历史搜索、复制和增量渲染都依赖原来的节点边界。
   // 只按 Markdown DOM 结构标注标题与导视词，不再扫描纯文本。
@@ -41,6 +42,12 @@
   // 嵌套列表（ul > li > ul > li）也要参与导视词标注，所以列表项用后代匹配。
   const candidates = `${sections} > p, ${sections} :is(ul, ol) li`;
   const ignored = '[contenteditable="true"], .agent-tool-step, .think-card, pre, .monaco-editor, .xterm';
+  // 第四色高亮只认“导视词 strong 后紧邻的括号元信息”这一处位置结构，
+  // 不扫描正文内容，避免数字、单位或英文词被误染色。
+  const metaHighlight = globalThis.Highlight && globalThis.StaticRange && typeof CSS !== 'undefined' && CSS.highlights ? new Highlight() : null;
+  const metaRanges = new WeakMap();
+  const metaTracked = new Set();
+  const metaPattern = /^\s*([（(][^（）()\n]{1,60}[）)])/;
   const pending = new Set();
   let scheduled = false;
 
@@ -50,6 +57,73 @@
       child.nodeType === Node.ELEMENT_NODE ||
       (child.nodeType === Node.TEXT_NODE && /\S/.test(child.data))
     );
+  }
+
+  function metaEnabled() {
+    return !!metaHighlight && state.palette !== '单色' && root.dataset.game !== 'on';
+  }
+
+  function clearMetaFor(li) {
+    const range = metaRanges.get(li);
+    if (range) {
+      metaHighlight?.delete(range);
+      metaRanges.delete(li);
+    }
+    metaTracked.delete(li);
+  }
+
+  function clearAllMeta() {
+    for (const li of metaTracked) metaRanges.delete(li);
+    metaTracked.clear();
+    metaHighlight?.clear();
+  }
+
+  /** 为单个列表项重建第四色范围：首有效子节点必须是 STRONG，紧随其后必须是文本节点且以成对括号开头。 */
+  function refreshMeta(li) {
+    clearMetaFor(li);
+    if (!metaEnabled() || !li.isConnected || !li.hasAttribute('data-ol-lead') || li.closest(ignored)) return;
+    const children = effectiveChildren(li);
+    const loose = children[0]?.nodeType === Node.ELEMENT_NODE && children[0].tagName === 'P';
+    const content = loose ? effectiveChildren(children[0]) : children;
+    if (content.length < 2 || content[0].nodeType !== Node.ELEMENT_NODE || content[0].tagName !== 'STRONG') return;
+    const next = content[1];
+    if (next.nodeType !== Node.TEXT_NODE) return;
+    const match = metaPattern.exec(next.data);
+    if (!match) return;
+    const start = match[0].length - match[1].length;
+    const range = new StaticRange({
+      startContainer: next,
+      startOffset: start,
+      endContainer: next,
+      endOffset: start + match[1].length,
+    });
+    metaHighlight.add(range);
+    metaRanges.set(li, range);
+    metaTracked.add(li);
+  }
+
+  /** 配色或游戏模式变化时整体同步注册表；单色与游戏模式清空并注销高亮名。 */
+  function syncMetaHighlight() {
+    if (!metaHighlight) return;
+    const registry = typeof CSS !== 'undefined' && CSS.highlights;
+    if (!registry) {
+      clearAllMeta();
+      return;
+    }
+    if (!metaEnabled()) {
+      clearAllMeta();
+      CSS.highlights.delete('ol-reading-meta');
+      return;
+    }
+    clearAllMeta();
+    CSS.highlights.set('ol-reading-meta', metaHighlight);
+    document.querySelectorAll(`${sections} :is(ul, ol) li[data-ol-lead]`).forEach(refreshMeta);
+  }
+
+  function clearMetaSubtree(node) {
+    if (node.nodeType !== Node.ELEMENT_NODE) return;
+    if (node.matches('li')) clearMetaFor(node);
+    node.querySelectorAll?.('li').forEach(clearMetaFor);
   }
 
   /** 独立整段加粗只算小标题；段首加粗且其后仍有有效内容才算导视词。 */
@@ -93,7 +167,10 @@
       if (parent?.closest?.(ignored)) continue;
       const block = parent?.closest('li, p');
       if (block) pending.add(block.closest('li') || block);
-      record.removedNodes.forEach(node => { if (keepNode(node)) collect(node); });
+      record.removedNodes.forEach(node => {
+        clearMetaSubtree(node);
+        if (keepNode(node)) collect(node);
+      });
       record.addedNodes.forEach(node => { if (keepNode(node)) collect(node); });
     }
     if (scheduled || !pending.size) return;
@@ -101,6 +178,10 @@
     queueMicrotask(() => {
       scheduled = false;
       pending.forEach(markProse);
+      for (const block of pending) {
+        const li = block.tagName === 'LI' ? block : block.closest?.('li');
+        if (li) refreshMeta(li);
+      }
       pending.clear();
     });
   });
@@ -220,6 +301,7 @@
     }
   }, true);
   new MutationObserver(records => {
+    if (records.some(record => record.attributeName === 'data-game')) syncMetaHighlight();
     if (follow && records.some(record => record.attributeName === 'data-game')) chooseTheme('system');
     else refreshQuick();
   }).observe(root, { attributes: true, attributeFilter: ['data-theme', 'data-game'] });
@@ -339,8 +421,8 @@
             <p>复测结果：出口压力相同时，第二次流量降低了 <strong>6.7%</strong>，两次油温相差 8 °C。</p>
             <h2>如何排除温度影响</h2>
             <p><strong>复测顺序</strong></p>
-            <p>先统一测试条件，再比较不同油温下的流量，<mark>关键结论</mark>需结合 <a href="#">测试记录</a> 判断。</p>
-            <ul><li><strong>转速：</strong>两次均稳定在相同转速。</li><li><strong>油温：</strong>待温度稳定后记录流量。</li></ul>
+            <p>先统一测试条件，再比较不同油温下的流量，<mark>关键结论</mark>需结合 <a href="#">测试记录</a> 判断，<em>温升影响</em>不可忽略，<u>复测顺序</u>须保持一致，<strong><em>核心假设</em></strong>要写明。</p>
+            <ul><li><strong>转速校验</strong>（精度 ±0.2%）：两次均稳定在相同转速。</li><li><strong>油温：</strong>待温度稳定后记录流量。</li></ul>
             <blockquote>仅凭两次流量差，不能判定泵已磨损。</blockquote>
             <div class="md-table"><table><thead><tr><th>工况</th><th align="right">温度</th><th align="right">流量</th></tr></thead>
             <tbody><tr><td>初测</td><td align="right">32 °C</td><td align="right">60 L/min</td></tr>

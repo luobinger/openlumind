@@ -10,7 +10,9 @@ Verifies on the real shipped dist bundles:
 3. The editor font-size label is renamed to 编辑器字号 in Simplified Chinese while
    the appearance reading-size row stays 正文字号.
 4. UI font switching, light custom-skin selector, DOM-only heading/lead semantics.
-5. Three-color reading palettes shipped in source and dist, and regex highlighting removed.
+5. Four-color reading palettes (three multi-color + monochrome) shipped in source
+   and dist, the single structured list-meta highlight registered as
+   `ol-reading-meta`, and regex highlighting removed.
 6. Idempotency + mutation guards against the pinned frontend baseline.
 """
 from __future__ import annotations
@@ -77,8 +79,8 @@ class ReadingSettingsRowTests(unittest.TestCase):
         self.assertIn('"feature.settings.fontSize.label":`编辑器字号`', i18n)
         self.assertNotIn('"feature.settings.fontSize.label":`字号`', i18n)
 
-    def test_regex_highlight_removed_and_three_color_palettes_shipped(self) -> None:
-        """源码与 dist 必须彻底移除正则猜词上色，并完整交付三套三色配色与单色。"""
+    def test_structured_meta_highlight_and_four_color_palettes_shipped(self) -> None:
+        """源码与 dist 必须移除正则猜词上色，只保留结构化第四色，并完整交付四档配色。"""
         ui = HERE / "ui"
         prefs_js = (ui / "preferences.js").read_text(encoding="utf-8")
         prefs_css = _strip_css_comments((ui / "preferences.css").read_text(encoding="utf-8"))
@@ -86,88 +88,107 @@ class ReadingSettingsRowTests(unittest.TestCase):
         dist_prefs = (DIST / "assets" / "ol-preferences.js").read_text(encoding="utf-8")
         dist_css = _strip_css_comments((DIST / "assets" / "ol-workbench.css").read_text(encoding="utf-8"))
 
-        banned = (
-            "CSS.highlights", "::highlight(", "new Highlight", "StaticRange",
+        banned_common = (
             "ol-reading-label", "ol-reading-value", "ol-reading-time", "data-ol-guide",
             "acceptMetric", "acceptClock", "const metric =", "const clock =",
             "const lead =", "const guide =", "分层阅读", "暖橘 / 青绿", "青绿 / 暖橘",
+            "松烟赤铜", "书卷琥珀", "靛岚丹砂",
         )
-        for name, text in (
-            ("preferences.js", prefs_js),
-            ("preferences.css", prefs_css),
-            ("reading.css", reading_css),
-            ("dist ol-preferences.js", dist_prefs),
-            ("dist ol-workbench.css", dist_css),
+        banned_js = ("metric", "clock")
+        for name, text, extra in (
+            ("preferences.js", prefs_js, banned_js),
+            ("preferences.css", prefs_css, ()),
+            ("reading.css", reading_css, ()),
+            ("dist ol-preferences.js", dist_prefs, banned_js),
+            ("dist ol-workbench.css", dist_css, ()),
         ):
-            for token in banned:
+            for token in (*banned_common, *extra):
                 self.assertNotIn(token, text, f"{name} still contains {token!r}")
 
         for name, text in (("source", prefs_js), ("dist", dist_prefs)):
-            self.assertIn("palette: ['正文配色', ['松烟赤铜', '书卷琥珀', '靛岚丹砂', '单色']]", text, name)
-            self.assertIn("palette: '松烟赤铜'", text, name)
+            self.assertIn("palette: ['正文配色', ['画廊三原', '宋瓷绯陶', '霁紫鎏金', '单色']]", text, name)
+            self.assertIn("palette: '画廊三原'", text, name)
             self.assertIn("data-ol-heading", text, name)
             self.assertIn("data-ol-lead", text, name)
             self.assertIn("effectiveChildren", text, name)
+            # 唯一结构化第四色：ol-reading-meta，单色与游戏模式关闭。
+            self.assertIn("ol-reading-meta", text, name)
+            self.assertIn("CSS.highlights", text, name)
+            self.assertIn("new Highlight", text, name)
+            self.assertIn("StaticRange", text, name)
+            self.assertIn("WeakMap", text, name)
+            self.assertIn(r"/^\s*([（(][^（）()\n]{1,60}[）)])/", text, name)
+            self.assertIn("state.palette !== '单色'", text, name)
+            self.assertIn("root.dataset.game !== 'on'", text, name)
+            self.assertEqual(re.findall(r"highlights\.set\('([^']+)'", text), ["ol-reading-meta"], name)
             for token in ('[contenteditable="true"]', ".agent-tool-step", ".think-card", "pre", ".monaco-editor", ".xterm"):
                 self.assertIn(token, text, name)
 
-        # 实时预览使用标准 Markdown HTML 展示三色层次。
-        for token in ("<h1>", "<h2>", "<mark>", "<li><strong>", "href=\"#\"", "<blockquote>", "<table>", "<code>", "<pre><code>", "ol-reading-preview-label"):
+        # 实时预览使用标准 Markdown HTML 展示四色与字形/块级层次。
+        for token in (
+            "<h1>", "<h2>", "<mark>", "<em>", "<strong><em>", "<u>", "<li><strong>",
+            "（精度 ±0.2%）", "href=\"#\"", "<blockquote>", "<table>", "<code>",
+            "<pre><code>", "ol-reading-preview-label",
+        ):
             self.assertIn(token, prefs_js)
 
         palettes = {
-            "松烟赤铜": {
+            "画廊三原": {
                 "light": [
-                    ("--ol-title", "#1F3A4D"), ("--ol-section", "#1F6E61"),
-                    ("--ol-marker", "var(--ol-section)"), ("--ol-emphasis", "#A44A28"),
-                    ("--ol-quote-bg", "#eef4f3"), ("--ol-table-head", "#edf2f5"),
-                    ("--ol-snippet-bg", "#eff0f3"), ("--ol-mark-bg", "rgba(164, 74, 40, 0.10)"),
-                    ("--ol-prose-link", "var(--ol-section)"),
+                    ("--ol-title", "#1E4D8C"), ("--ol-section", "#3E6B38"),
+                    ("--ol-marker", "var(--ol-section)"), ("--ol-emphasis", "#9E3346"),
+                    ("--ol-meta", "#8A6118"), ("--ol-prose-link", "var(--ol-meta)"),
+                    ("--ol-quote-bg", "#eff4ed"), ("--ol-table-head", "#ebf1f8"),
+                    ("--ol-snippet-bg", "#f0f0f3"), ("--ol-mark-bg", "rgba(158, 51, 70, 0.09)"),
                 ],
                 "dark": [
-                    ("--ol-title", "#9BB8CE"), ("--ol-section", "#6EC0AE"),
-                    ("--ol-marker", "var(--ol-section)"), ("--ol-emphasis", "#DF9E6F"),
-                    ("--ol-quote-bg", "#15211f"), ("--ol-table-head", "#172027"),
-                    ("--ol-snippet-bg", "#1d1e22"), ("--ol-mark-bg", "rgba(223, 158, 111, 0.14)"),
+                    ("--ol-title", "#95BFF0"), ("--ol-section", "#93BE85"),
+                    ("--ol-marker", "var(--ol-section)"), ("--ol-emphasis", "#E68596"),
+                    ("--ol-meta", "#D9BA7B"),
+                    ("--ol-quote-bg", "#172116"), ("--ol-table-head", "#161f2b"),
+                    ("--ol-snippet-bg", "#1e1e22"), ("--ol-mark-bg", "rgba(230, 133, 150, 0.14)"),
                 ],
             },
-            "书卷琥珀": {
+            "宋瓷绯陶": {
                 "light": [
-                    ("--ol-title", "#3D2E22"), ("--ol-section", "#4B6945"),
-                    ("--ol-marker", "var(--ol-section)"), ("--ol-emphasis", "#9B5318"),
-                    ("--ol-quote-bg", "#f2f4ee"), ("--ol-table-head", "#f4f1ec"),
-                    ("--ol-snippet-bg", "#f2f0ec"), ("--ol-mark-bg", "rgba(155, 83, 24, 0.10)"),
-                    ("--ol-prose-link", "var(--ol-section)"),
+                    ("--ol-title", "#1F3B5C"), ("--ol-section", "#1A6D60"),
+                    ("--ol-marker", "var(--ol-section)"), ("--ol-emphasis", "#B54128"),
+                    ("--ol-meta", "#8A621B"), ("--ol-prose-link", "var(--ol-meta)"),
+                    ("--ol-quote-bg", "#edf4f2"), ("--ol-table-head", "#edf1f5"),
+                    ("--ol-snippet-bg", "#f0eff3"), ("--ol-mark-bg", "rgba(181, 65, 40, 0.09)"),
                 ],
                 "dark": [
-                    ("--ol-title", "#E5D8C5"), ("--ol-section", "#9AB38E"),
-                    ("--ol-marker", "var(--ol-section)"), ("--ol-emphasis", "#E2A866"),
-                    ("--ol-quote-bg", "#1a2018"), ("--ol-table-head", "#211e19"),
-                    ("--ol-snippet-bg", "#1f1e1c"), ("--ol-mark-bg", "rgba(226, 168, 102, 0.14)"),
+                    ("--ol-title", "#E4ECF4"), ("--ol-section", "#66C4B0"),
+                    ("--ol-marker", "var(--ol-section)"), ("--ol-emphasis", "#E88B72"),
+                    ("--ol-meta", "#D9BE82"),
+                    ("--ol-quote-bg", "#142220"), ("--ol-table-head", "#191f26"),
+                    ("--ol-snippet-bg", "#1d1e22"), ("--ol-mark-bg", "rgba(232, 139, 114, 0.14)"),
                 ],
             },
-            "靛岚丹砂": {
+            "霁紫鎏金": {
                 "light": [
-                    ("--ol-title", "#273A69"), ("--ol-section", "#604F8B"),
-                    ("--ol-marker", "var(--ol-section)"), ("--ol-emphasis", "#A83D4C"),
-                    ("--ol-quote-bg", "#f2f0f7"), ("--ol-table-head", "#eef0f7"),
-                    ("--ol-snippet-bg", "#f1f0f5"), ("--ol-mark-bg", "rgba(168, 61, 76, 0.09)"),
-                    ("--ol-prose-link", "var(--ol-section)"),
+                    ("--ol-title", "#3B387A"), ("--ol-section", "#1B6B60"),
+                    ("--ol-marker", "var(--ol-section)"), ("--ol-emphasis", "#91580E"),
+                    ("--ol-meta", "#9C4256"), ("--ol-prose-link", "var(--ol-meta)"),
+                    ("--ol-quote-bg", "#edf4f2"), ("--ol-table-head", "#efeff7"),
+                    ("--ol-snippet-bg", "#f1f0f4"), ("--ol-mark-bg", "rgba(145, 88, 14, 0.10)"),
                 ],
                 "dark": [
-                    ("--ol-title", "#9AB4E3"), ("--ol-section", "#B7A6DC"),
-                    ("--ol-marker", "var(--ol-section)"), ("--ol-emphasis", "#E2929A"),
-                    ("--ol-quote-bg", "#1d1a26"), ("--ol-table-head", "#181e2b"),
-                    ("--ol-snippet-bg", "#1e1d24"), ("--ol-mark-bg", "rgba(226, 146, 154, 0.14)"),
+                    ("--ol-title", "#B2B8F2"), ("--ol-section", "#68C2B0"),
+                    ("--ol-marker", "var(--ol-section)"), ("--ol-emphasis", "#E5B96B"),
+                    ("--ol-meta", "#DC96A4"),
+                    ("--ol-quote-bg", "#142220"), ("--ol-table-head", "#1a1b2b"),
+                    ("--ol-snippet-bg", "#1e1e24"), ("--ol-mark-bg", "rgba(229, 185, 107, 0.14)"),
                 ],
             },
             "单色": {
                 "light": [
                     ("--ol-title", "var(--ol-ink)"), ("--ol-section", "var(--ol-ink)"),
                     ("--ol-marker", "var(--ol-muted)"), ("--ol-emphasis", "var(--ol-ink)"),
+                    ("--ol-meta", "var(--ol-muted)"), ("--ol-prose-link", "var(--ol-link)"),
                     ("--ol-quote-bg", "var(--ol-soft)"), ("--ol-quote-border", "var(--ol-line)"),
                     ("--ol-table-head", "var(--ol-soft)"), ("--ol-snippet-bg", "var(--ol-soft)"),
-                    ("--ol-mark-bg", "var(--ol-selected)"), ("--ol-prose-link", "var(--ol-link)"),
+                    ("--ol-mark-bg", "var(--ol-selected)"),
                 ],
             },
         }
@@ -185,28 +206,52 @@ class ReadingSettingsRowTests(unittest.TestCase):
                     block = " ".join(css[start:end].split())
                     for prop, value in declarations:
                         self.assertIn(f"{prop}: {value};", block, f"{css_name} {selector} missing {prop}")
+            self.assertIn("::highlight(ol-reading-meta) { color: var(--ol-meta); }", css, css_name)
 
         reading_flat = " ".join(reading_css.split())
         for expected in (
-            "& > h1 { color: var(--ol-title); font-size: 1.3125em; font-weight: 650;",
-            "& > h2 { color: var(--ol-title); font-size: 1.125em; font-weight: 650;",
-            "& > p[data-ol-heading] > strong:first-child { color: var(--ol-title); font-size: 1.08em; font-weight: 650; }",
+            "& > h1 { color: var(--ol-title); font-size: 1.3125em; font-weight: 700;",
+            "& > h2 { color: var(--ol-title); font-size: 1.125em; font-weight: 700;",
+            "& > h2:not(:first-child) { margin-top: calc(var(--ol-gap) + 14px); padding-top: 12px; border-top: 1px solid var(--ol-line); }",
+            "& > :is(p, ul, ol, blockquote) strong, & > strong { color: var(--ol-emphasis, var(--ol-ink)); font-weight: 650; }",
+            "& > p[data-ol-heading] > strong:first-child { color: var(--ol-title); font-size: 1.08em; font-weight: 700; }",
             "& > p[data-ol-lead] > strong:first-child,",
             "& > :is(ul, ol) li[data-ol-lead] > strong:first-child,",
             "& > :is(ul, ol) li[data-ol-lead] > p:first-child > strong:first-child { color: var(--ol-section); font-size: 1em; font-weight: 600; }",
-            "background: var(--ol-mark-bg, var(--ol-warm-bg)); color: var(--ol-emphasis, var(--ol-ink));",
+            "& > :is(p, ul, ol, blockquote, .md-table, table) em, & > em { font-style: italic; color: var(--ol-ink); }",
+            "& > :is(p, ul, ol, blockquote, .md-table, table) a[href], & > a[href] { color: var(--ol-prose-link, var(--ol-link)); text-decoration: underline; text-underline-offset: .22em; text-decoration-thickness: 1px; }",
+            "& > :is(p, ul, ol, blockquote, .md-table, table) :is(u, ins), & > :is(u, ins) { text-decoration: underline; text-decoration-color: var(--ol-emphasis, var(--ol-ink)); text-underline-offset: .22em; text-decoration-thickness: 1.5px; }",
             "border-left: 3px solid var(--ol-quote-border, var(--ol-section));",
             "border-radius: 0 var(--ol-radius) var(--ol-radius) 0;",
-            "color: var(--ol-prose-link, var(--ol-link));",
+            "margin: calc(var(--ol-gap) + 4px) 0; padding: .7em 1.05em;",
+            "margin: calc(var(--ol-gap) + 4px) 0; border-radius: 8px; border: 1px solid var(--ol-line);",
         ):
             self.assertIn(expected, reading_flat)
         mark_block = re.search(
-            r"& > :is\(p, ul, ol\) :is\(mark:not\(\[class\]\), strong em, em strong\),.*?box-decoration-break: clone;\s*\}",
+            r"& > :is\(p, ul, ol, blockquote, \.md-table, table\) mark:not\(\[class\]\),\s*"
+            r"& > mark:not\(\[class\]\) \{.*?box-decoration-break: clone;\s*\}",
             reading_css, flags=re.S,
         )
         self.assertIsNotNone(mark_block, "mark rule missing in reading.css")
-        self.assertNotIn("--ol-cool-bg", mark_block.group(0))
-        self.assertNotIn("--ol-cool", mark_block.group(0))
+        self.assertIn("font-style: normal;", mark_block.group(0))
+        self.assertIn("font-weight: 650;", mark_block.group(0))
+        strong_em_block = re.search(
+            r"& > :is\(p, ul, ol, blockquote, \.md-table, table\) :is\(strong em, em strong\),\s*"
+            r"& > :is\(strong em, em strong\) \{.*?box-decoration-break: clone;\s*\}",
+            reading_css, flags=re.S,
+        )
+        self.assertIsNotNone(strong_em_block, "strong em rule missing in reading.css")
+        self.assertIn("font-style: italic;", strong_em_block.group(0))
+        self.assertNotIn("font-style: normal", strong_em_block.group(0))
+        for expected in (
+            "background: var(--ol-mark-bg, var(--ol-warm-bg));",
+            "color: var(--ol-emphasis, var(--ol-ink));",
+            "font-weight: 650;",
+        ):
+            self.assertIn(expected, strong_em_block.group(0))
+        for block in (mark_block.group(0), strong_em_block.group(0)):
+            self.assertNotIn("--ol-cool-bg", block)
+            self.assertNotIn("--ol-cool", block)
 
     def test_ui_font_chain_and_custom_skin_selector(self) -> None:
         """静态守卫：字体变量必须穿透 .feature-panel，皮肤亮色不依赖显式 light。"""

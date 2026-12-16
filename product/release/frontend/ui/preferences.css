@@ -2,81 +2,90 @@
 :root[data-ol-font="宋体"] { --ol-font: 'Songti SC', 'STSong', 'SimSun', 'Noto Serif SC', 'Noto Serif CJK SC', serif; }
 :root[data-ol-font="楷体"] { --ol-font: 'Kaiti SC', 'STKaiti', 'KaiTi', 'Noto Serif CJK SC', serif; }
 /* 层级色与控件强调色解耦，避免切换主色后小号正文失去对比度。 */
-:root:root[data-ol-palette="松烟赤铜"] {
-  --ol-title: #1F3A4D;
-  --ol-section: #1F6E61;
+:root:root[data-ol-palette="画廊三原"] {
+  --ol-title: #1E4D8C;
+  --ol-section: #3E6B38;
   --ol-marker: var(--ol-section);
-  --ol-emphasis: #A44A28;
-  --ol-quote-bg: #eef4f3;
-  --ol-table-head: #edf2f5;
-  --ol-snippet-bg: #eff0f3;
-  --ol-mark-bg: rgba(164, 74, 40, 0.10);
-  --ol-prose-link: var(--ol-section);
+  --ol-emphasis: #9E3346;
+  --ol-meta: #8A6118;
+  --ol-prose-link: var(--ol-meta);
+  --ol-quote-bg: #eff4ed;
+  --ol-table-head: #ebf1f8;
+  --ol-snippet-bg: #f0f0f3;
+  --ol-mark-bg: rgba(158, 51, 70, 0.09);
 }
-:root:root[data-ol-palette="松烟赤铜"]:is([data-theme="dark"], .dark:not([data-theme="light"])) {
-  --ol-title: #9BB8CE;
-  --ol-section: #6EC0AE;
+:root:root[data-ol-palette="画廊三原"]:is([data-theme="dark"], .dark:not([data-theme="light"])) {
+  --ol-title: #95BFF0;
+  --ol-section: #93BE85;
   --ol-marker: var(--ol-section);
-  --ol-emphasis: #DF9E6F;
-  --ol-quote-bg: #15211f;
-  --ol-table-head: #172027;
+  --ol-emphasis: #E68596;
+  --ol-meta: #D9BA7B;
+  --ol-quote-bg: #172116;
+  --ol-table-head: #161f2b;
+  --ol-snippet-bg: #1e1e22;
+  --ol-mark-bg: rgba(230, 133, 150, 0.14);
+}
+:root:root[data-ol-palette="宋瓷绯陶"] {
+  --ol-title: #1F3B5C;
+  --ol-section: #1A6D60;
+  --ol-marker: var(--ol-section);
+  --ol-emphasis: #B54128;
+  --ol-meta: #8A621B;
+  --ol-prose-link: var(--ol-meta);
+  --ol-quote-bg: #edf4f2;
+  --ol-table-head: #edf1f5;
+  --ol-snippet-bg: #f0eff3;
+  --ol-mark-bg: rgba(181, 65, 40, 0.09);
+}
+:root:root[data-ol-palette="宋瓷绯陶"]:is([data-theme="dark"], .dark:not([data-theme="light"])) {
+  --ol-title: #E4ECF4;
+  --ol-section: #66C4B0;
+  --ol-marker: var(--ol-section);
+  --ol-emphasis: #E88B72;
+  --ol-meta: #D9BE82;
+  --ol-quote-bg: #142220;
+  --ol-table-head: #191f26;
   --ol-snippet-bg: #1d1e22;
-  --ol-mark-bg: rgba(223, 158, 111, 0.14);
+  --ol-mark-bg: rgba(232, 139, 114, 0.14);
 }
-:root:root[data-ol-palette="书卷琥珀"] {
-  --ol-title: #3D2E22;
-  --ol-section: #4B6945;
+:root:root[data-ol-palette="霁紫鎏金"] {
+  --ol-title: #3B387A;
+  --ol-section: #1B6B60;
   --ol-marker: var(--ol-section);
-  --ol-emphasis: #9B5318;
-  --ol-quote-bg: #f2f4ee;
-  --ol-table-head: #f4f1ec;
-  --ol-snippet-bg: #f2f0ec;
-  --ol-mark-bg: rgba(155, 83, 24, 0.10);
-  --ol-prose-link: var(--ol-section);
+  --ol-emphasis: #91580E;
+  --ol-meta: #9C4256;
+  --ol-prose-link: var(--ol-meta);
+  --ol-quote-bg: #edf4f2;
+  --ol-table-head: #efeff7;
+  --ol-snippet-bg: #f1f0f4;
+  --ol-mark-bg: rgba(145, 88, 14, 0.10);
 }
-:root:root[data-ol-palette="书卷琥珀"]:is([data-theme="dark"], .dark:not([data-theme="light"])) {
-  --ol-title: #E5D8C5;
-  --ol-section: #9AB38E;
+:root:root[data-ol-palette="霁紫鎏金"]:is([data-theme="dark"], .dark:not([data-theme="light"])) {
+  --ol-title: #B2B8F2;
+  --ol-section: #68C2B0;
   --ol-marker: var(--ol-section);
-  --ol-emphasis: #E2A866;
-  --ol-quote-bg: #1a2018;
-  --ol-table-head: #211e19;
-  --ol-snippet-bg: #1f1e1c;
-  --ol-mark-bg: rgba(226, 168, 102, 0.14);
-}
-:root:root[data-ol-palette="靛岚丹砂"] {
-  --ol-title: #273A69;
-  --ol-section: #604F8B;
-  --ol-marker: var(--ol-section);
-  --ol-emphasis: #A83D4C;
-  --ol-quote-bg: #f2f0f7;
-  --ol-table-head: #eef0f7;
-  --ol-snippet-bg: #f1f0f5;
-  --ol-mark-bg: rgba(168, 61, 76, 0.09);
-  --ol-prose-link: var(--ol-section);
-}
-:root:root[data-ol-palette="靛岚丹砂"]:is([data-theme="dark"], .dark:not([data-theme="light"])) {
-  --ol-title: #9AB4E3;
-  --ol-section: #B7A6DC;
-  --ol-marker: var(--ol-section);
-  --ol-emphasis: #E2929A;
-  --ol-quote-bg: #1d1a26;
-  --ol-table-head: #181e2b;
-  --ol-snippet-bg: #1e1d24;
-  --ol-mark-bg: rgba(226, 146, 154, 0.14);
+  --ol-emphasis: #E5B96B;
+  --ol-meta: #DC96A4;
+  --ol-quote-bg: #142220;
+  --ol-table-head: #1a1b2b;
+  --ol-snippet-bg: #1e1e24;
+  --ol-mark-bg: rgba(229, 185, 107, 0.14);
 }
 :root:root[data-ol-palette="单色"] {
   --ol-title: var(--ol-ink);
   --ol-section: var(--ol-ink);
   --ol-marker: var(--ol-muted);
   --ol-emphasis: var(--ol-ink);
+  --ol-meta: var(--ol-muted);
+  --ol-prose-link: var(--ol-link);
   --ol-quote-bg: var(--ol-soft);
   --ol-quote-border: var(--ol-line);
   --ol-table-head: var(--ol-soft);
   --ol-snippet-bg: var(--ol-soft);
   --ol-mark-bg: var(--ol-selected);
-  --ol-prose-link: var(--ol-link);
 }
+/* 第四色只用于列表首导视紧跟的括号元信息，由结构化位置规则选出，不扫描普通文本。 */
+::highlight(ol-reading-meta) { color: var(--ol-meta); }
 :root[data-ol-code="石墨"] { --ol-pre-bg: #1b1e22; --ol-pre-fg: #edf1f3; }
 :root[data-ol-code="瓷白"] { --ol-pre-bg: #f6f8fa; --ol-pre-fg: #202326; }
 :root:is([data-ol-code="石墨"], [data-ol-code="瓷白"]) .msg.assistant .msg__body :is(pre, pre code, .code-card__body) {

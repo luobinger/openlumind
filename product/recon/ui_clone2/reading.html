@@ -12,12 +12,21 @@
   .msg { margin-block: 20px; }
   p { margin: 0; }
   .msg.user { display: flex; justify-content: end; }
+  .ol-preview-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; box-sizing: border-box; max-width: 100%; margin: 0 0 18px; padding: 8px 10px; border: 1px solid var(--ol-line); border-radius: 10px; background: var(--ol-card); color: var(--ol-muted); font-size: 12px; }
+  .ol-preview-bar__label { font-weight: 600; color: var(--ol-text); }
+  .ol-preview-seg { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 2px; border: 1px solid var(--ol-line); border-radius: 8px; background: var(--ol-paper); }
+  .ol-preview-bar button { appearance: none; border: 0; border-radius: 6px; padding: 4px 8px; background: transparent; color: var(--ol-text); font: inherit; cursor: pointer; }
+  .ol-preview-bar button[aria-pressed="true"] { background: var(--ol-selected); color: var(--ol-ink); font-weight: 600; }
+  .ol-preview-bar button:focus-visible { outline: 2px solid var(--ol-cool); outline-offset: 1px; }
 </style>
 <script>
-  // 独立页面用内存存储模拟旧版本保存的配色：不在旧选项内的值必须回退到「松烟赤铜」。
+  // 独立页面用内存存储模拟旧版本保存的配色：不在旧选项内的值必须回退到「画廊三原」。
+  // 默认模拟「松烟赤铜」；用 #legacy=分层阅读 再跑一遍验证另一旧值。
+  const olLegacyPalette = decodeURIComponent(location.hash) === '#legacy=分层阅读' ? '分层阅读' : '松烟赤铜';
+  window.olLegacyPalette = olLegacyPalette;
   const olStoredValues = new Map([
     ['openlumind.reading.v1', JSON.stringify({
-      font: '系统黑体', size: 16, width: 42, leading: 1.7, gap: 12, palette: '分层阅读', code: '跟随界面',
+      font: '系统黑体', size: 16, width: 42, leading: 1.7, gap: 12, palette: olLegacyPalette, code: '跟随界面',
     })],
   ]);
   Object.defineProperty(window, 'localStorage', {
@@ -31,6 +40,19 @@
 </script>
 <script defer src="../../release/frontend/ui/preferences.js"></script>
 <body>
+<header class="ol-preview-bar" aria-label="网页预览工具条">
+  <span class="ol-preview-bar__label">预览</span>
+  <div class="ol-preview-seg" role="group" aria-label="明暗主题">
+    <button type="button" data-preview-theme="light" aria-pressed="true">亮色</button>
+    <button type="button" data-preview-theme="dark" aria-pressed="false">暗色</button>
+  </div>
+  <div class="ol-preview-seg" role="group" aria-label="正文配色">
+    <button type="button" data-preview-palette="画廊三原" aria-pressed="true">画廊三原</button>
+    <button type="button" data-preview-palette="宋瓷绯陶" aria-pressed="false">宋瓷绯陶</button>
+    <button type="button" data-preview-palette="霁紫鎏金" aria-pressed="false">霁紫鎏金</button>
+    <button type="button" data-preview-palette="单色" aria-pressed="false">单色</button>
+  </div>
+</header>
 <main class="chat"><div class="chat-session-container">
   <div class="msg assistant"><div class="msg__body" id="weather">
     <p><strong>潍坊 · 山东</strong> 2026-12-16（星期三）实况与预报（08:15 更新）</p>
@@ -65,6 +87,18 @@
     <p id="plain-6">今天全天在零下 4 度到 1 度之间，降水概率 0–4%，日出 7:09、日落 16:49。</p>
     <ul><li id="plain-7">转速 1500 rpm，压力 12.5 MPa，比例 16:10 或 1:20</li></ul>
   </div></div></div>
+  <div class="msg assistant"><div class="msg__body"><div class="agent-seg" id="discovery">
+    <h2 id="discovery-h2">开源项目速览</h2>
+    <ul>
+      <li id="case-freefall"><strong>walidboulanouar/freefall</strong>（昨天建，8.7k★，MIT 许可）——macOS 上一个可交互的流式 UI 框架</li>
+      <li id="case-keytremor"><strong>ds-kimi/keytremor</strong>（529★）——每秒采样 800 次，告警阈值约 63%</li>
+      <li id="case-fish"><strong>fishaudio/fish-realtime</strong>（183★）——08:15 更新前可用的实时语音模型</li>
+      <li id="case-later"><strong>油温：</strong>待温度稳定后（约 10 分钟）记录流量。</li>
+      <li id="case-loose"><p><strong>巡检：</strong>（每班一次）先记录出口压力（表压）。</p></li>
+      <li id="case-space"><strong>间隙：</strong>  （含前导空格）说明</li>
+    </ul>
+    <p id="case-prose">（正文括号）不参与第四色；每秒采样 800 次，告警阈值 63%，08:15 更新，macOS 客户端。</p>
+  </div></div></div>
   <div class="msg assistant"><div class="msg__body"><div class="agent-seg" id="semantic">
     <h1 id="s-h1">泵站流量复测</h1>
     <h2 id="s-h2">如何排除温度影响</h2>
@@ -73,7 +107,8 @@
     <p id="s-heading-space">  <strong>带空白与注释的小标题</strong> <!-- 忽略注释 --> </p>
     <p id="s-lead"><strong>出门建议：</strong>注意防风</p>
     <p id="s-inline">流量下降 <strong>6.7%</strong></p>
-    <p id="s-mark">关键 <mark>标记</mark> 与 <strong><em>强调</em></strong></p>
+    <p id="s-mark">关键 <mark id="s-mark-mark">标记</mark> 与 <strong><em id="s-strong-em">强调</em></strong>，<em id="s-em">温升影响</em>不可忽略，<u id="s-u">复测顺序</u>须保持一致</p>
+    <p id="s-prose-paren">（正文括号）不参与第四色：出口压力（表压）需同时记录。</p>
     <ul>
       <li id="s-li-lead"><strong>转速：</strong>1500 rpm</li>
       <li id="s-li-inline">室外 <strong>很冷</strong></li>
@@ -89,6 +124,7 @@
       </tbody>
     </table></div>
     <p id="s-code-p">可用 <code>ΔQ = Q₂ − Q₁</code> 复算差值。</p>
+    <pre id="s-pre"><code id="s-pre-code">ΔQ = Q₂ − Q₁</code></pre>
   </div></div></div>
   <div class="msg assistant"><div class="msg__body"><div class="agent-seg" id="ignored">
     <p contenteditable="true" id="ig-edit"><strong>可编辑</strong> 正文</p>
@@ -102,6 +138,52 @@
 </div></main>
 <div id="settingsDropdown" hidden></div>
 <script>
+// 顶部工具条仅用于手动网页预览：一键切换明暗与 4 档配色，自动复用真实阅读设置状态。
+(() => {
+  const root = document.documentElement;
+  const bar = document.querySelector('.ol-preview-bar');
+  const sync = () => {
+    for (const button of bar.querySelectorAll('[data-preview-theme]')) {
+      button.setAttribute('aria-pressed', String(button.dataset.previewTheme === root.dataset.theme));
+    }
+    for (const button of bar.querySelectorAll('[data-preview-palette]')) {
+      button.setAttribute('aria-pressed', String(button.dataset.previewPalette === root.dataset.olPalette));
+    }
+  };
+  const choosePalette = palette => {
+    const open = document.querySelector('#ol-reading');
+    if (open?.open) {
+      const select = open.querySelector('select[name=palette]');
+      select.value = palette;
+      select.dispatchEvent(new Event('change'));
+      return;
+    }
+    const opener = document.querySelector('.ol-quick-open');
+    if (!opener) {
+      root.dataset.olPalette = palette;
+      sync();
+      return;
+    }
+    opener.click();
+    const dialog = document.querySelector('#ol-reading');
+    if (!dialog) return;
+    const select = dialog.querySelector('select[name=palette]');
+    select.value = palette;
+    select.dispatchEvent(new Event('change'));
+    dialog.querySelector('footer button:last-child')?.click();
+  };
+  bar.addEventListener('click', event => {
+    const button = event.target.closest('button');
+    if (!button) return;
+    if (button.dataset.previewTheme) root.dataset.theme = button.dataset.previewTheme;
+    else if (button.dataset.previewPalette) choosePalette(button.dataset.previewPalette);
+    sync();
+  });
+  new MutationObserver(sync).observe(root, { attributes: true, attributeFilter: ['data-theme', 'data-ol-palette'] });
+  sync();
+})();
+</script>
+<script>
 // 独立回归页直接载入正式源码，正常结果显示在页底。
 addEventListener('load', async () => {
   const result = document.querySelector('#result');
@@ -114,15 +196,48 @@ addEventListener('load', async () => {
   const colorOf = el => getComputedStyle(el).color;
   const bgOf = el => getComputedStyle(el).backgroundColor;
   const highlightNames = () => typeof CSS !== 'undefined' && CSS.highlights ? Array.from(CSS.highlights.keys()) : [];
+  const metaHighlight = () => typeof CSS !== 'undefined' && CSS.highlights ? CSS.highlights.get('ol-reading-meta') : null;
+  const metaTexts = () => {
+    const highlight = metaHighlight();
+    if (!highlight) return [];
+    return Array.from(highlight).map(range => {
+      const start = range.startContainer;
+      if (start === range.endContainer && start.nodeType === Node.TEXT_NODE) {
+        return start.data.slice(range.startOffset, range.endOffset);
+      }
+      return '';
+    });
+  };
+  const sameTexts = (actual, expected) =>
+    JSON.stringify(actual.slice().sort()) === JSON.stringify(expected.slice().sort());
   const assertNoRegexHighlight = label => {
-    const names = highlightNames();
-    check(!names.some(name => /^ol-reading-(label|value|time)$/.test(name)), `${label}: CSS.highlights 仍存在正则高亮`);
+    check(!highlightNames().some(name => /^ol-reading-(label|value|time)$/.test(name)), `${label}: CSS.highlights 仍存在旧正则高亮`);
     check(document.querySelector('[data-ol-guide]') === null, `${label}: 仍存在 data-ol-guide`);
   };
+  const baseMeta = [
+    '（昨天建，8.7k★，MIT 许可）',
+    '（529★）',
+    '（183★）',
+    '（每班一次）',
+    '（含前导空格）',
+  ];
+  const openMeta = baseMeta.concat(['（精度 ±0.2%）']);
   try {
     assertNoRegexHighlight('初始加载');
-    check(root.dataset.olPalette === '松烟赤铜', '旧存储配色未回退到松烟赤铜');
-    check(localStorage.getItem('openlumind.reading.v1').includes('分层阅读'), '测试初始存储未包含旧配色');
+    check(window.olLegacyPalette === '松烟赤铜' || window.olLegacyPalette === '分层阅读', '测试初始存储不是旧配色');
+    check(root.dataset.olPalette === '画廊三原', `旧存储配色 ${window.olLegacyPalette} 未回退到画廊三原`);
+    check(localStorage.getItem('openlumind.reading.v1').includes(window.olLegacyPalette), '测试初始存储未包含旧配色');
+
+    // 第四色只命中列表首导视词紧跟的成对括号元信息，范围精确且不含前导空格。
+    check(highlightNames().includes('ol-reading-meta'), '初始未注册 ol-reading-meta 高亮');
+    check(sameTexts(metaTexts(), baseMeta), '初始第四色高亮范围不符: ' + JSON.stringify(metaTexts()));
+    check(!metaTexts().some(text => /^\s/.test(text)), '第四色包含前导空格');
+    check(!metaTexts().some(text => /800 次|63%|08:15|macOS/.test(text)), '第四色误染数字、单位、时刻或英文');
+    check(!metaTexts().some(text => /表压|约 10 分钟|正文括号/.test(text)), '第四色命中正文或后置括号');
+    for (const range of Array.from(metaHighlight() || [])) {
+      const li = range.startContainer.parentElement?.closest('li');
+      check(!!li && li.hasAttribute('data-ol-lead'), '第四色范围落在非列表导视节点');
+    }
 
     // 纯 DOM 结构判定：独立整段加粗为标题，段首/列表首加粗且后有内容为导视词，其余不标。
     const attrs = (selector, heading, lead) => {
@@ -141,6 +256,13 @@ addEventListener('load', async () => {
     attrs('#plain-1', false, false);
     attrs('#plain-5', false, false);
     attrs('#plain-7', false, false);
+    attrs('#case-freefall', false, true);
+    attrs('#case-keytremor', false, true);
+    attrs('#case-fish', false, true);
+    attrs('#case-later', false, true);
+    attrs('#case-loose', false, true);
+    attrs('#case-space', false, true);
+    attrs('#case-prose', false, false);
     for (const id of ['ig-edit', 'ig-tool', 'ig-think', 'ig-xterm', 'ig-monaco', 'ig-pre']) {
       const el = document.getElementById(id);
       check(!el.hasAttribute('data-ol-heading') && !el.hasAttribute('data-ol-lead'), `忽略区域被标注: ${id}`);
@@ -154,30 +276,46 @@ addEventListener('load', async () => {
     check(document.querySelector('#plain').textContent.includes('刚查到的数据：'), '负例中文冒号缺失');
     check(document.querySelector('#plain').textContent.includes('第一步是统一测试条件。'), '负例首段句式缺失');
 
-    // 三色层级骨架：标题/导视词/句中强调的字重与字号。
-    check(weight('#s-h1') === 650 && weight('#s-h2') === 650, '标题字重不符');
+    // 字形与块级层次骨架：标题/导视词/句中强调的字重与字号。
+    check(weight('#s-h1') === 700 && weight('#s-h2') === 700, '标题字重不符');
     check(size('#s-heading > strong') > size('#s-heading'), '独立小标题未放大');
-    check(weight('#s-heading > strong') === 650, '独立小标题字重不符');
+    check(weight('#s-heading > strong') === 700, '独立小标题字重不符');
     check(size('#s-lead > strong') === size('#s-lead') && weight('#s-lead > strong') === 600, '导视词样式不符');
     check(size('#s-li-lead > strong') === size('#s-li-lead') && weight('#s-li-lead > strong') === 600, '列表导视词样式不符');
     check(size('#s-li-loose > p > strong') === size('#s-li-loose'), '松列表导视词样式不符');
-    check(size('#s-inline > strong') === size('#s-inline') && weight('#s-inline > strong') === 600, '句中强调样式不符');
+    check(size('#s-inline > strong') === size('#s-inline') && weight('#s-inline > strong') === 650, '句中强调样式不符');
     check(size('#s-li-inline > strong') === size('#s-li-inline'), '列表句中强调样式不符');
+    check(style('#s-em').fontStyle === 'italic', '正文 em 未保持斜体');
+    check(style('#s-strong-em').fontStyle === 'italic' && weight('#s-strong-em') === 650, '粗斜体样式不符');
+    check(style('#s-mark mark').fontStyle === 'normal' && weight('#s-mark mark') === 650, 'mark 样式不符');
+    check(style('#s-u').textDecorationLine.includes('underline'), '下划线样式不符');
+    const h2Style = style('#s-h2');
+    check(h2Style.borderTopStyle === 'solid' && h2Style.borderTopWidth === '1px' && h2Style.paddingTop === '12px', 'h2 章节顶线不符');
+    check(style('#discovery-h2').borderTopWidth === '0px', '首个 h2 不应出现章节顶线');
+    const quoteStyle = style('#s-quote');
+    check(quoteStyle.marginTop === '16px' && parseFloat(quoteStyle.paddingLeft) > 12, '引用块级呼吸感不符');
+    const tableStyle = style('#weather .md-table');
+    check(tableStyle.borderTopStyle === 'solid' && tableStyle.borderTopWidth === '1px' && tableStyle.marginTop === '16px', '表格块级边界不符');
     check(weight('#instructions strong code') > weight('#instructions code') && weight('#instructions code strong') > weight('#instructions code'), '路径字重');
     check(weight('#weather td:first-child') > weight('#weather td:last-child') && size('#weather td strong') > size('#weather td'), '表格层级');
 
-    // 打开阅读设置：检查选项顺序、默认回退与实时预览结构。
+    // 打开阅读设置：检查选项顺序、旧值回退与实时预览结构。
     document.querySelector('.ol-quick-open').click();
     const dialog = document.querySelector('#ol-reading');
     check(!!dialog && dialog.open, '阅读设置弹窗未打开');
     await tick();
     const paletteSelect = dialog.querySelector('select[name=palette]');
     const optionNames = Array.from(paletteSelect.options).map(option => option.value);
-    check(optionNames.join('|') === '松烟赤铜|书卷琥珀|靛岚丹砂|单色', '配色选项不符: ' + optionNames.join('|'));
-    check(paletteSelect.value === '松烟赤铜', '默认配色下拉未显示松烟赤铜');
+    check(optionNames.join('|') === '画廊三原|宋瓷绯陶|霁紫鎏金|单色', '配色选项不符: ' + optionNames.join('|'));
+    check(paletteSelect.value === '画廊三原', '默认配色下拉未显示画廊三原');
+    check(!optionNames.includes('松烟赤铜') && !optionNames.includes('分层阅读'), '旧配色仍出现在选项内');
+    check(sameTexts(metaTexts(), openMeta), '打开预览后第四色高亮范围不符: ' + JSON.stringify(metaTexts()));
     const preview = dialog.querySelector('.ol-reading-preview .agent-seg');
     check(!!preview.querySelector('h1') && !!preview.querySelector('h2'), '预览缺少标题');
     check(!!preview.querySelector('mark'), '预览缺少 mark');
+    check(!!preview.querySelector('em'), '预览缺少 em');
+    check(!!preview.querySelector('strong em'), '预览缺少粗斜体');
+    check(!!preview.querySelector('u'), '预览缺少下划线');
     check(!!preview.querySelector('a[href="#"]'), '预览缺少链接');
     check(!!preview.querySelector('blockquote'), '预览缺少引用');
     check(!!preview.querySelector('table'), '预览缺少表格');
@@ -187,15 +325,23 @@ addEventListener('load', async () => {
     const previewInlineStrong = preview.querySelector('p > strong');
     check(!!previewHeadingStrong, '预览缺少独立加粗小标题');
     check(!!previewLeadStrong && previewLeadStrong.closest('li').hasAttribute('data-ol-lead'), '预览列表导视词未标注');
+    check(previewLeadStrong.closest('li').textContent.includes('（精度 ±0.2%）'), '预览缺少列表括号元信息');
     check(!!previewInlineStrong && !previewInlineStrong.closest('p').hasAttribute('data-ol-heading'), '预览句中强调误判');
     const previewH1 = preview.querySelector('h1');
+    const previewH2 = preview.querySelector('h2');
     const previewMark = preview.querySelector('mark');
+    const previewEm = Array.from(preview.querySelectorAll('em')).find(el => el.parentElement.tagName !== 'STRONG');
+    const previewStrongEm = preview.querySelector('strong em');
+    const previewU = preview.querySelector('u');
     const previewLink = preview.querySelector('a[href="#"]');
     const previewQuote = preview.querySelector('blockquote');
     const previewTh = preview.querySelector('th');
     const previewCode = preview.querySelector('p > code');
     const previewPreCode = preview.querySelector('pre > code');
     check(!!previewCode && !!previewPreCode, '预览缺少行内或块级 code');
+    check(getComputedStyle(previewH2).borderTopWidth === '1px', '预览 h2 缺少章节顶线');
+    const sPreCode = document.querySelector('#s-pre-code');
+    check(!!sPreCode, '回归页缺少 pre > code');
     const codeSelect = dialog.querySelector('select[name=code]');
     const setCode = name => {
       codeSelect.value = name;
@@ -203,26 +349,28 @@ addEventListener('load', async () => {
     };
     setCode('石墨');
     check(bgOf(previewPreCode) === 'rgb(27, 30, 34)' && colorOf(previewPreCode) === 'rgb(237, 241, 243)', '预览 pre code 未应用石墨代码主题');
+    check(bgOf(sPreCode) === 'rgb(27, 30, 34)' && colorOf(sPreCode) === 'rgb(237, 241, 243)', '正文 pre code 未应用石墨代码主题');
     setCode('瓷白');
     check(bgOf(previewPreCode) === 'rgb(246, 248, 250)' && colorOf(previewPreCode) === 'rgb(32, 35, 38)', '预览 pre code 未应用瓷白代码主题');
+    check(bgOf(sPreCode) === 'rgb(246, 248, 250)' && colorOf(sPreCode) === 'rgb(32, 35, 38)', '正文 pre code 未应用瓷白代码主题');
     setCode('跟随界面');
 
     const palettes = {
-      '松烟赤铜': {
-        light: { title: 'rgb(31, 58, 77)', section: 'rgb(31, 110, 97)', emphasis: 'rgb(164, 74, 40)', quote: 'rgb(238, 244, 243)', quoteBorder: 'rgb(31, 110, 97)', tableHead: 'rgb(237, 242, 245)', snippet: 'rgb(239, 240, 243)', markBg: 'rgba(164, 74, 40, 0.1)', link: 'rgb(31, 110, 97)', ink: 'rgb(24, 24, 26)' },
-        dark: { title: 'rgb(155, 184, 206)', section: 'rgb(110, 192, 174)', emphasis: 'rgb(223, 158, 111)', quote: 'rgb(21, 33, 31)', quoteBorder: 'rgb(110, 192, 174)', tableHead: 'rgb(23, 32, 39)', snippet: 'rgb(29, 30, 34)', markBg: 'rgba(223, 158, 111, 0.14)', link: 'rgb(110, 192, 174)', ink: 'rgb(237, 237, 237)' },
+      '画廊三原': {
+        light: { title: 'rgb(30, 77, 140)', section: 'rgb(62, 107, 56)', emphasis: 'rgb(158, 51, 70)', meta: 'rgb(138, 97, 24)', link: 'rgb(138, 97, 24)', quote: 'rgb(239, 244, 237)', quoteBorder: 'rgb(62, 107, 56)', tableHead: 'rgb(235, 241, 248)', snippet: 'rgb(240, 240, 243)', markBg: 'rgba(158, 51, 70, 0.09)', ink: 'rgb(24, 24, 26)' },
+        dark: { title: 'rgb(149, 191, 240)', section: 'rgb(147, 190, 133)', emphasis: 'rgb(230, 133, 150)', meta: 'rgb(217, 186, 123)', link: 'rgb(217, 186, 123)', quote: 'rgb(23, 33, 22)', quoteBorder: 'rgb(147, 190, 133)', tableHead: 'rgb(22, 31, 43)', snippet: 'rgb(30, 30, 34)', markBg: 'rgba(230, 133, 150, 0.14)', ink: 'rgb(237, 237, 237)' },
       },
-      '书卷琥珀': {
-        light: { title: 'rgb(61, 46, 34)', section: 'rgb(75, 105, 69)', emphasis: 'rgb(155, 83, 24)', quote: 'rgb(242, 244, 238)', quoteBorder: 'rgb(75, 105, 69)', tableHead: 'rgb(244, 241, 236)', snippet: 'rgb(242, 240, 236)', markBg: 'rgba(155, 83, 24, 0.1)', link: 'rgb(75, 105, 69)', ink: 'rgb(24, 24, 26)' },
-        dark: { title: 'rgb(229, 216, 197)', section: 'rgb(154, 179, 142)', emphasis: 'rgb(226, 168, 102)', quote: 'rgb(26, 32, 24)', quoteBorder: 'rgb(154, 179, 142)', tableHead: 'rgb(33, 30, 25)', snippet: 'rgb(31, 30, 28)', markBg: 'rgba(226, 168, 102, 0.14)', link: 'rgb(154, 179, 142)', ink: 'rgb(237, 237, 237)' },
+      '宋瓷绯陶': {
+        light: { title: 'rgb(31, 59, 92)', section: 'rgb(26, 109, 96)', emphasis: 'rgb(181, 65, 40)', meta: 'rgb(138, 98, 27)', link: 'rgb(138, 98, 27)', quote: 'rgb(237, 244, 242)', quoteBorder: 'rgb(26, 109, 96)', tableHead: 'rgb(237, 241, 245)', snippet: 'rgb(240, 239, 243)', markBg: 'rgba(181, 65, 40, 0.09)', ink: 'rgb(24, 24, 26)' },
+        dark: { title: 'rgb(228, 236, 244)', section: 'rgb(102, 196, 176)', emphasis: 'rgb(232, 139, 114)', meta: 'rgb(217, 190, 130)', link: 'rgb(217, 190, 130)', quote: 'rgb(20, 34, 32)', quoteBorder: 'rgb(102, 196, 176)', tableHead: 'rgb(25, 31, 38)', snippet: 'rgb(29, 30, 34)', markBg: 'rgba(232, 139, 114, 0.14)', ink: 'rgb(237, 237, 237)' },
       },
-      '靛岚丹砂': {
-        light: { title: 'rgb(39, 58, 105)', section: 'rgb(96, 79, 139)', emphasis: 'rgb(168, 61, 76)', quote: 'rgb(242, 240, 247)', quoteBorder: 'rgb(96, 79, 139)', tableHead: 'rgb(238, 240, 247)', snippet: 'rgb(241, 240, 245)', markBg: 'rgba(168, 61, 76, 0.09)', link: 'rgb(96, 79, 139)', ink: 'rgb(24, 24, 26)' },
-        dark: { title: 'rgb(154, 180, 227)', section: 'rgb(183, 166, 220)', emphasis: 'rgb(226, 146, 154)', quote: 'rgb(29, 26, 38)', quoteBorder: 'rgb(183, 166, 220)', tableHead: 'rgb(24, 30, 43)', snippet: 'rgb(30, 29, 36)', markBg: 'rgba(226, 146, 154, 0.14)', link: 'rgb(183, 166, 220)', ink: 'rgb(237, 237, 237)' },
+      '霁紫鎏金': {
+        light: { title: 'rgb(59, 56, 122)', section: 'rgb(27, 107, 96)', emphasis: 'rgb(145, 88, 14)', meta: 'rgb(156, 66, 86)', link: 'rgb(156, 66, 86)', quote: 'rgb(237, 244, 242)', quoteBorder: 'rgb(27, 107, 96)', tableHead: 'rgb(239, 239, 247)', snippet: 'rgb(241, 240, 244)', markBg: 'rgba(145, 88, 14, 0.1)', ink: 'rgb(24, 24, 26)' },
+        dark: { title: 'rgb(178, 184, 242)', section: 'rgb(104, 194, 176)', emphasis: 'rgb(229, 185, 107)', meta: 'rgb(220, 150, 164)', link: 'rgb(220, 150, 164)', quote: 'rgb(20, 34, 32)', quoteBorder: 'rgb(104, 194, 176)', tableHead: 'rgb(26, 27, 43)', snippet: 'rgb(30, 30, 36)', markBg: 'rgba(229, 185, 107, 0.14)', ink: 'rgb(237, 237, 237)' },
       },
       '单色': {
-        light: { title: 'rgb(24, 24, 26)', section: 'rgb(24, 24, 26)', emphasis: 'rgb(24, 24, 26)', quote: 'rgb(237, 237, 237)', quoteBorder: 'rgba(24, 24, 26, 0.12)', tableHead: 'rgb(237, 237, 237)', snippet: 'rgb(237, 237, 237)', markBg: 'rgb(224, 224, 224)', link: 'rgb(0, 116, 94)', ink: 'rgb(24, 24, 26)' },
-        dark: { title: 'rgb(237, 237, 237)', section: 'rgb(237, 237, 237)', emphasis: 'rgb(237, 237, 237)', quote: 'rgb(36, 36, 36)', quoteBorder: 'rgba(255, 255, 255, 0.11)', tableHead: 'rgb(36, 36, 36)', snippet: 'rgb(36, 36, 36)', markBg: 'rgb(48, 48, 48)', link: 'rgb(104, 227, 199)', ink: 'rgb(237, 237, 237)' },
+        light: { title: 'rgb(24, 24, 26)', section: 'rgb(24, 24, 26)', emphasis: 'rgb(24, 24, 26)', meta: 'rgb(98, 98, 102)', link: 'rgb(0, 116, 94)', quote: 'rgb(237, 237, 237)', quoteBorder: 'rgba(24, 24, 26, 0.12)', tableHead: 'rgb(237, 237, 237)', snippet: 'rgb(237, 237, 237)', markBg: 'rgb(224, 224, 224)', ink: 'rgb(24, 24, 26)' },
+        dark: { title: 'rgb(237, 237, 237)', section: 'rgb(237, 237, 237)', emphasis: 'rgb(237, 237, 237)', meta: 'rgb(164, 164, 164)', link: 'rgb(104, 227, 199)', quote: 'rgb(36, 36, 36)', quoteBorder: 'rgba(255, 255, 255, 0.11)', tableHead: 'rgb(36, 36, 36)', snippet: 'rgb(36, 36, 36)', markBg: 'rgb(48, 48, 48)', ink: 'rgb(237, 237, 237)' },
       },
     };
     const setTheme = dark => { root.dataset.theme = dark ? 'dark' : 'light'; };
@@ -238,39 +386,72 @@ addEventListener('load', async () => {
         check(root.dataset.olPalette === name, `配色属性未切换: ${name}`);
         const headline = [colorOf(document.querySelector('#s-h1')), colorOf(document.querySelector('#s-h2')), colorOf(document.querySelector('#s-heading > strong'))];
         const section = [colorOf(document.querySelector('#s-lead > strong')), colorOf(document.querySelector('#s-li-lead > strong')), colorOf(document.querySelector('#s-li-loose > p > strong'))];
-        const emphasis = [colorOf(document.querySelector('#s-inline > strong')), colorOf(document.querySelector('#s-li-inline > strong')), colorOf(document.querySelector('#s-td-strong')), colorOf(document.querySelector('#s-mark mark')), colorOf(document.querySelector('#s-mark strong em'))];
+        const emphasis = [colorOf(document.querySelector('#s-inline > strong')), colorOf(document.querySelector('#s-li-inline > strong')), colorOf(document.querySelector('#s-td-strong')), colorOf(document.querySelector('#s-mark mark')), colorOf(document.querySelector('#s-strong-em'))];
         check(headline.every(value => value === spec.title) && section.every(value => value === spec.section) && emphasis.every(value => value === spec.emphasis),
           `${name}/${mode} 三色槽位不符: ${headline[0]} / ${section[0]} / ${emphasis[0]}`);
         if (name === '单色') {
           check(spec.title === spec.section && spec.section === spec.emphasis && spec.title === spec.ink, '单色三色应同墨色');
+          check(!CSS.highlights.has('ol-reading-meta') && metaTexts().length === 0, `${name}/${mode} 单色未清空第四色高亮`);
         } else {
           check(new Set([spec.title, spec.section, spec.emphasis]).size === 3, `${name}/${mode} 三色未区分`);
+          check(spec.link === spec.meta, `${name}/${mode} 链接应使用第四色`);
+          check(CSS.highlights.has('ol-reading-meta') && sameTexts(metaTexts(), openMeta), `${name}/${mode} 第四色高亮未保持: ` + JSON.stringify(metaTexts()));
+        }
+        if (name === '画廊三原' && mode === 'light') {
+          check(headline[0] === 'rgb(30, 77, 140)', '亮色画廊三原标题必须为 #1E4D8C');
+          check(headline[0] !== 'rgb(149, 191, 240)', '亮色画廊三原标题误用暗色浅蓝');
         }
         check(colorOf(document.querySelector('#s-h3')) === spec.ink, `${name}/${mode} h3 字色不符`);
-        check(colorOf(document.querySelector('#s-link')) === spec.link, `${name}/${mode} 链接字色不符`);
+        check(colorOf(document.querySelector('#s-em')) === spec.ink && style('#s-em').fontStyle === 'italic', `${name}/${mode} 斜体样式不符`);
+        check(colorOf(document.querySelector('#s-strong-em')) === spec.emphasis && bgOf(document.querySelector('#s-strong-em')) === spec.markBg && style('#s-strong-em').fontStyle === 'italic', `${name}/${mode} 粗斜体样式不符`);
+        const uStyle = style('#s-u');
+        check(uStyle.textDecorationLine.includes('underline') && uStyle.textDecorationColor === spec.emphasis && parseFloat(uStyle.textDecorationThickness) === 1.5, `${name}/${mode} 下划线样式不符`);
+        const linkStyle = style('#s-link');
+        check(linkStyle.color === spec.link && linkStyle.textDecorationLine.includes('underline') && parseFloat(linkStyle.textDecorationThickness) === 1, `${name}/${mode} 链接样式不符`);
+        check(Math.abs(parseFloat(linkStyle.textUnderlineOffset) / parseFloat(linkStyle.fontSize) - 0.22) < 0.02, `${name}/${mode} 链接下划线偏移不符`);
         check(bgOf(document.querySelector('#s-quote')) === spec.quote, `${name}/${mode} 引用底色不符`);
         check(getComputedStyle(document.querySelector('#s-quote')).borderLeftColor === spec.quoteBorder, `${name}/${mode} 引用边框不符`);
         check(getComputedStyle(document.querySelector('#s-quote')).borderLeftWidth === '3px', `${name}/${mode} 引用边框宽度不符`);
         check(bgOf(document.querySelector('#s-th')) === spec.tableHead, `${name}/${mode} 表头底色不符`);
         check(bgOf(document.querySelector('#s-code-p code')) === spec.snippet, `${name}/${mode} 行内代码底色不符`);
-        check(bgOf(document.querySelector('#s-mark mark')) === spec.markBg, `${name}/${mode} mark 底色不符`);
+        check(bgOf(document.querySelector('#s-mark mark')) === spec.markBg && colorOf(document.querySelector('#s-mark mark')) === spec.emphasis, `${name}/${mode} mark 样式不符`);
         // 实时预览随 4 档配色与明暗主题立即更新。
         check(colorOf(previewH1) === spec.title && colorOf(previewHeadingStrong) === spec.title, `${name}/${mode} 预览标题未同步`);
         check(colorOf(previewLeadStrong) === spec.section, `${name}/${mode} 预览导视未同步`);
         check(colorOf(previewInlineStrong) === spec.emphasis, `${name}/${mode} 预览句中强调未同步`);
         check(colorOf(previewMark) === spec.emphasis && bgOf(previewMark) === spec.markBg, `${name}/${mode} 预览 mark 未同步`);
+        check(colorOf(previewEm) === spec.ink && getComputedStyle(previewEm).fontStyle === 'italic', `${name}/${mode} 预览斜体未同步`);
+        check(colorOf(previewStrongEm) === spec.emphasis && bgOf(previewStrongEm) === spec.markBg && getComputedStyle(previewStrongEm).fontStyle === 'italic', `${name}/${mode} 预览粗斜体未同步`);
+        const previewUStyle = getComputedStyle(previewU);
+        check(previewUStyle.textDecorationLine.includes('underline') && previewUStyle.textDecorationColor === spec.emphasis, `${name}/${mode} 预览下划线未同步`);
         check(colorOf(previewLink) === spec.link, `${name}/${mode} 预览链接未同步`);
         check(bgOf(previewQuote) === spec.quote, `${name}/${mode} 预览引用未同步`);
         check(bgOf(previewTh) === spec.tableHead, `${name}/${mode} 预览表头未同步`);
         check(bgOf(previewCode) === spec.snippet, `${name}/${mode} 预览 code 未同步`);
       }
     }
+    setTheme(false);
+    // 循环结束停在单色：切回画廊三原必须恢复第四色高亮。
+    check(root.dataset.olPalette === '单色' && !CSS.highlights.has('ol-reading-meta'), '单色应注销第四色高亮');
+    setPalette('画廊三原');
+    check(CSS.highlights.has('ol-reading-meta') && sameTexts(metaTexts(), openMeta), '切回画廊三原未恢复第四色高亮');
     setPalette('单色');
     dialog.querySelector('footer button').click();
-    check(paletteSelect.value === '松烟赤铜' && root.dataset.olPalette === '松烟赤铜', '恢复默认未回到松烟赤铜');
+    check(paletteSelect.value === '画廊三原' && root.dataset.olPalette === '画廊三原', '恢复默认未回到画廊三原');
+    check(CSS.highlights.has('ol-reading-meta') && sameTexts(metaTexts(), openMeta), '恢复默认后第四色高亮未恢复');
     dialog.querySelector('footer button:last-child').click();
     await tick();
+    check(document.querySelector('#ol-reading') === null, '阅读设置弹窗未关闭');
+    check(sameTexts(metaTexts(), baseMeta), '关闭预览后第四色残留: ' + JSON.stringify(metaTexts()));
     setTheme(false);
+
+    // 游戏模式清空并注销第四色高亮，退出后恢复。
+    root.dataset.game = 'on';
+    await tick();
+    check(!CSS.highlights.has('ol-reading-meta') && metaTexts().length === 0, '游戏模式未清空第四色高亮');
+    delete root.dataset.game;
+    await tick();
+    check(CSS.highlights.has('ol-reading-meta') && sameTexts(metaTexts(), baseMeta), '退出游戏模式未恢复第四色高亮');
 
     // 流式 DOM 变动：新增段落与文本节点更新都必须同步语义标注，且不拆分文本节点。
     const stream = document.createElement('div');
@@ -278,7 +459,11 @@ addEventListener('load', async () => {
       <p id="stream-head"><strong>流式标题</strong></p>
       <p id="stream-lead">前文 <strong>导视：</strong>后续说明</p>
       <p id="stream-plain">100 个任务解出 37 个，08:15 更新</p>
-      <ul><li id="stream-li">室外 <strong>很冷</strong> 注意保暖</li></ul>
+      <ul>
+        <li id="stream-li">室外 <strong>很冷</strong> 注意保暖</li>
+        <li id="stream-meta"><strong>流式条目</strong>（流式元信息）——说明</li>
+        <li id="stream-drop"><strong>待删条目</strong>（待删元信息）——说明</li>
+      </ul>
     </div></div></div>`;
     document.querySelector('.chat').append(stream);
     await tick();
@@ -286,11 +471,26 @@ addEventListener('load', async () => {
     const streamLead = stream.querySelector('#stream-lead');
     const streamPlain = stream.querySelector('#stream-plain');
     const streamLi = stream.querySelector('#stream-li');
+    const streamMeta = stream.querySelector('#stream-meta');
+    const streamDrop = stream.querySelector('#stream-drop');
     check(streamHead.hasAttribute('data-ol-heading') && !streamHead.hasAttribute('data-ol-lead'), '流式插入标题判定失败');
     check(!streamLead.hasAttribute('data-ol-lead') && !streamLead.hasAttribute('data-ol-heading'), '流式插入段首误判');
     check(!streamPlain.hasAttribute('data-ol-heading') && !streamPlain.hasAttribute('data-ol-lead'), '流式纯文本误标');
     check(!streamLi.hasAttribute('data-ol-lead'), '流式列表插入误判');
+    check(streamMeta.hasAttribute('data-ol-lead'), '流式列表导视未标注');
+    check(metaTexts().includes('（流式元信息）') && metaTexts().includes('（待删元信息）'), '流式插入未生成第四色高亮');
     assertNoRegexHighlight('流式插入');
+    streamDrop.remove();
+    await tick();
+    check(!metaTexts().includes('（待删元信息）'), '列表节点移除后第四色残留');
+    const metaText = Array.from(streamMeta.childNodes).find(node => node.nodeType === Node.TEXT_NODE && node.data.includes('（流式元信息）'));
+    check(!!metaText, '流式列表缺少元信息文本节点');
+    metaText.data = '——说明';
+    await tick();
+    check(!metaTexts().includes('（流式元信息）'), '流式文本移除括号后第四色残留');
+    metaText.data = '（流式元信息）——说明';
+    await tick();
+    check(metaTexts().includes('（流式元信息）'), '流式文本恢复括号后第四色未恢复');
     const headTail = document.createTextNode(' 补充');
     streamHead.append(headTail);
     await tick();
@@ -322,6 +522,7 @@ addEventListener('load', async () => {
     check(streamLead.firstChild === leadPrefix && streamLi.firstChild === liPrefix, '流式正文节点被替换');
     stream.remove();
     await tick();
+    check(sameTexts(metaTexts(), baseMeta), '流式容器移除后第四色残留: ' + JSON.stringify(metaTexts()));
 
     // 系统设置 → 外观 的正文字号设置行：可被设置搜索发现，步进/输入与其他入口同步。
     const settings = document.createElement('div');
@@ -353,13 +554,17 @@ addEventListener('load', async () => {
     settings.remove();
     wrongPage.remove();
 
+    // 顶部工具条不参与自动化断言，也不得撑出横向溢出。
+    const previewBar = document.querySelector('.ol-preview-bar');
+    check(!!previewBar && previewBar.querySelectorAll('[data-preview-palette]').length === 4, '预览工具条配色按钮不符');
+
     // 窄栏横向溢出检查。
     const widths = Array.from(document.querySelectorAll('main, #instructions li, #weather .md-table, #semantic .md-table'), el => el.scrollWidth - el.clientWidth);
     const maxOverflow = Math.max(0, ...widths);
     check(maxOverflow <= 1, `窄栏横向溢出: ${maxOverflow}px`);
     check(document.documentElement.scrollWidth <= document.documentElement.clientWidth, `页面横向溢出: ${document.documentElement.scrollWidth} > ${document.documentElement.clientWidth}`);
     result.hidden = false;
-    result.value = `PASS · 正文 ${document.querySelector('main').clientWidth}px · 横向溢出 ${maxOverflow}px`;
+    result.value = `PASS · 正文 ${document.querySelector('main').clientWidth}px · 横向溢出 ${maxOverflow}px · 配色 4 档 · 旧值 ${window.olLegacyPalette}`;
   } catch (error) {
     console.error(error);
     result.hidden = false;
