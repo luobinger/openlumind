@@ -1,6 +1,6 @@
 # 2026-12-15 ui-design 补全与设计提示词对齐
 
-## 2026-12-16 第二轮 UI 整改 · 仅工作区源码
+## 2026-12-16 第二轮 UI 整改 · 仅工作区源码（已由下方安装记录取代）
 
 已装基线仍为 `cde5aa5e`。第二轮改动覆盖中性工作区、明暗分层阅读、快捷菜单、全窗口系统设置与 60 个通用图标 ID 的本地 Solar 映射，未提交、未重建、未打包、未安装。用户明确暂停重建，因此未运行 `prepare_dist.sh` 或会重建 `dist` 的 `run_offline.sh`。
 
@@ -173,3 +173,10 @@
 - **轻量复核**：
   - `OPENLUMIND_E2E_BRAIN=~/Applications/OpenLumind.app/Contents/MacOS/openlumind-brain product/local_brain_gateway/.venv/bin/python product/recon/agent_runtime/test_runtime.py`：`7/7 passed`（轻量冒烟未跑耗时 ~9 分钟的 `OPENLUMIND_CHAT_E2E=1`）。
 
+## 2026-12-16 第二轮 UI 整改 · 已提交、重建并覆盖安装
+
+- 提交：`9fafacf6 feat(ui): 第二轮界面整改——中性材质、分层阅读、系统设置与 Solar 图标`，随后 `c14ea5aa docs(status)` 同步状态。仅在 `feat/skills-delivery-bundle`，未推送、未合并。
+- 构建：`bash product/scripts/install_app.sh build` 退出 0（约 5 分钟，含前端 `dist` 重建），`prepare_dist.sh --check` 退出 0。
+- 覆盖安装：`bash product/scripts/install_app.sh install` 输出 `[install_app] ok`；回滚点 `OpenLumind.app.bak-20261216-081141`。
+- 已装：`lumind-ide` sha256 `eedb475c4e181f797a9d83d12720ea66383239b96d0d4a920679d1b32689f222`，`openlumind-brain` sha256 `1257588d86c5ee78165d8d71521b62be84cdc9b38d0815a96aaf48346b86cdec`；二进制内已含 `ol-icons.js`。
+- 未做：原生窗口真机交互验收与 Agent 完整流程验收。

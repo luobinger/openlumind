@@ -2,7 +2,7 @@
 
 > **致任何新接入工作区的 Agent**：请在本看板 + `current.json` 用 10 秒对齐当前真相，**先确认下方“源码 vs 已装包差集”与“红线”，再开始动手**。
 
-> **红线 · 分支冻结（2026-12-15 起，用户明确要求）**：前期已装版本（`feat/skills-delivery-bundle` @ `dd1aa66`）非常不稳定，当前已装基线为 `cde5aa5e`，但 **`dev` 与 `main` 自 2026-12-15 起仍保持冻结，禁止任何改动、合并与推送**；所有修复只在 `feat/skills-delivery-bundle` 上进行。**解冻或合并到 `dev` 必须经用户明确批准**，且合并前应满足建议门槛：Rust 单测（`cargo test --locked --lib`）、前端回归（`product/app` `npm test`）、完整 `run_offline.sh` 全绿、真实桌面宿主关键链路验证通过、无已知 P0/P1。
+> **红线 · 分支冻结（2026-12-15 起，用户明确要求）**：前期已装版本（`feat/skills-delivery-bundle` @ `dd1aa66`）非常不稳定，当前已装基线为 `9fafacf6`（第二轮 UI 整改），但 **`dev` 与 `main` 自 2026-12-15 起仍保持冻结，禁止任何改动、合并与推送**；所有修复只在 `feat/skills-delivery-bundle` 上进行。**解冻或合并到 `dev` 必须经用户明确批准**，且合并前应满足建议门槛：Rust 单测（`cargo test --locked --lib`）、前端回归（`product/app` `npm test`）、完整 `run_offline.sh` 全绿、真实桌面宿主关键链路验证通过、无已知 P0/P1。
 
 ## 1. 当前工作区即时状态（Snapshot）
 
@@ -10,9 +10,9 @@
 | :--- | :--- | :--- |
 | **分支冻结（红线）** | **`dev` / `main` 自 2026-12-15 起冻结**：禁止改动、合并、推送；修复只走 `feat/skills-delivery-bundle`（当前已快进合入 `e6c58be` 并构建覆盖安装） | 解冻/合并到 `dev` 需用户明确批准；建议门槛：Rust 单测、前端回归、完整 `run_offline.sh` 全绿、真实桌面宿主关键链路验证、无已知 P0/P1。结构化记录见 [current.json](current.json) `branch_freeze` |
 | **当前分支与远端同步** | `dev` / `origin/dev` 为 `7a0caad`，`main` / `origin/main` 为 `6dc2a70`，两提交树均为 `0f54bea`。实时尖端按 [07 分支交付流程](../development/07_分支提交与交付流程.md) 核对 | 共享 `pre-push` 已安装。**冻结期内**：`dev`/`main` 保持现状不动，短分支暂不合回 `dev`，`main` 不接收发布快照；解冻后恢复原流程 |
-| **已装应用（`~/Applications/OpenLumind.app`）** | 版本 **`1.2.0`**，`lumind-ide` **`6bc1ff79…`**（回滚点 `OpenLumind.app.bak-20261216-071956`，内含上一包 `lumind-ide` `83395985…`）；`openlumind-brain` `faa8e70a…` | 2026-12-16 自 `feat/skills-delivery-bundle` `cde5aa5e` 构建并覆盖安装，含 IDE / Agent 双模式界面、正文排版与阅读设置；`install_app.sh build/install/verify` 均退出 0，二进制哈希一致 |
-| **源码 vs 已装包差集** | 2026-12-16 第二轮 UI 仅在工作区，未提交、未重建、未打包、未安装；已装仍为 `cde5aa5e`（`6bc1ff79…`） | 中性工作区、明暗分层阅读、快捷菜单、系统设置与 Solar 图标尚未进入 `dist`。按用户要求暂停重建；[验证范围与待验项](session_log_2026-12-15_ui-design补全与设计规则对齐.md) |
-| **主检出与隔离候选** | 主检出在 `feat/skills-delivery-bundle`（最新提交 `82510c6e` 及其后的状态回填）；临时 worktree `kettu-track-a-*` / `b-*` / `c-*` 及旧中断 Track D worktree 将于收尾清理 | 已装包为 `6bc1ff79…`（`cde5aa5e`）；未推送、未合并 `dev`/`main`。`self-improve` 已归档至 tag `archive/self-improve-6bb178a` |
+| **已装应用（`~/Applications/OpenLumind.app`）** | 版本 **`1.2.0`**，`lumind-ide` **`eedb475c…`**（回滚点 `OpenLumind.app.bak-20261216-081141`）；`openlumind-brain` `1257588d…` | 2026-12-16 自 `feat/skills-delivery-bundle` `9fafacf6` 构建并覆盖安装，含第二轮 UI 整改（中性工作区、明暗分层阅读、快捷菜单、全窗口系统设置、Solar 图标）；`install_app.sh build/install/verify` 均退出 0，`prepare_dist.sh --check` 退出 0 |
+| **源码 vs 已装包差集** | 零代码差集：`9fafacf6`（代码）+ 其后状态文档提交已构建并覆盖安装 | 中性工作区、明暗分层阅读、快捷菜单、系统设置与 Solar 图标均已进入 `dist` 与已装包；原生窗口和 Agent 完整流程仍待验，[验证范围与待验项](session_log_2026-12-15_ui-design补全与设计规则对齐.md) |
+| **主检出与隔离候选** | 主检出在 `feat/skills-delivery-bundle`（最新提交 `c14ea5aa` 及其后的状态回填）；临时 worktree `kettu-track-a-*` / `b-*` / `c-*` 及旧中断 Track D worktree 将于收尾清理 | 已装包为 `6bc1ff79…`（`cde5aa5e`）；未推送、未合并 `dev`/`main`。`self-improve` 已归档至 tag `archive/self-improve-6bb178a` |
 | **工作区本地非提交目录/文件（勿删勿提交）** | `reverse-engineering/`（~252 MB）、`.zcode-site.json`、`website/tutorial/*`（用户本地保留）；当前 `git status` 可见的 5 项未跟踪用户文件：`.pnpm-store/`、`generated/`、`images/`、`年底工作汇报.pptx`、`年底工作汇报.slides.html`；测试副产物修改：`design/status/evidence/agent_resources_20261213.json` | 属于用户本地保留、其它并行通道产出或测试副产物，严禁纳入 `git commit`、删除或覆盖 |
 
 ## 2. 新 Agent 接手标准动作（3 步）
