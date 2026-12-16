@@ -1,4 +1,4 @@
-import { createLedger, nextDecision, taskDecision, mergeToolIdentity, requireToolCallIds } from './decision.js';
+import { createLedger, nextDecision, taskDecision, mergeToolIdentity, requireToolCallIds, isTermtaskStarting, isExecutionUnknown } from './decision.js';
 import { inspectReceipt, isCommand, isWriting, keepsEvidence, isDocOnlyWrite, workspaceMutationFor, checkMatchesEvidence, formatExpectedCommand } from './evidence.js';
 
 /** 消费一次已结束的模型流。完整的参数不等于完整的调用，终止原因和结束帧缺一不可。 */
@@ -49,11 +49,30 @@ export function runtimeFor({session, root, prompt, origin}, {journal, live, stop
   const active = new Set();
   const accepted = new Map();
   let opening, openingFailed = false, handle, blocked, finalResult, lastRun, lastRecovery = null, pendingRecovery = null, lastTrackedStepId = null, lastSyncedJson = null, pendingSync = Promise.resolve(), total = 0, cancelled = false, lastUnrecognizedCmd = null;
+  // 日记的状态机冲突（代次过期、已在 reconcile、取消中、已取消）不是存储故障：
+  // 旧实现把它们一律 revoke('STORE_UNAVAILABLE')，覆盖 RESULT_UNKNOWN 并误报
+  // “无法保存运行记录，已暂停写入。”，还会与 open() 重复弹出阻塞提示。
+  const stateConflictCodes = ['STALE_GENERATION','RESULT_UNKNOWN','CANCEL_PENDING','CANCELLED','STALE_SEQUENCE','STEP_NOT_FOUND','EVENT_CONFLICT','STEP_ALREADY_RECORDED','PROTOCOL_MISMATCH','USER_DENIED'];
+  const isStateConflict = error => {
+    const text = String(error?.message || error || '').trim();
+    return stateConflictCodes.some(code => text === code || text.includes(code));
+  };
   const alive = () => !cancelled && live();
   function revoke(reason) {
+    if (!reason || blocked) return; // 首个阻塞原因即锁定；不覆盖既有 RESULT_UNKNOWN，也不重复告警
     blocked = reason;
     notify(reason==='RESULT_UNKNOWN'?'上次操作结果未确认，已暂停写入，请先检查实际变化。':'无法保存运行记录，已暂停写入。');
   }
+  function reportStoreFailure(error) {
+    if (!alive() || blocked || isStateConflict(error)) return;
+    revoke('STORE_UNAVAILABLE');
+  }
+  const cancelsJournal = () => {
+    // 已进入 RESULT_UNKNOWN / reconcile 等阻塞态或已收尾的句柄不再送 cancel：
+    // journal.rs 只允许 running 状态 cancel，reconcile/terminal 会回 STALE_GENERATION。
+    if (!handle || blocked) return false;
+    return true;
+  };
   function shouldHydrateRecovery(recovered) {
     if (!recovered?.ledger) return false;
     if (recovered.pending) return true;
@@ -77,7 +96,7 @@ export function runtimeFor({session, root, prompt, origin}, {journal, live, stop
       lastSyncedJson = json;
       return res;
     } catch (error) {
-      if (alive() && !blocked) revoke('STORE_UNAVAILABLE');
+      reportStoreFailure(error);
       throw error;
     }
   }
@@ -173,7 +192,8 @@ export function runtimeFor({session, root, prompt, origin}, {journal, live, stop
     if (cancelled) return;
     cancelled=true;
     controller.abort();
-    if (handle) journal.cancel(handle).catch(()=>revoke('STORE_UNAVAILABLE'));
+    if (!cancelsJournal()) return;
+    journal.cancel(handle).catch(error => { reportStoreFailure(error); });
   }
   function pending(run) {
     return toolPending?.() || active.size>0 || run?._olDelegations?.size>0 || (run?._subAgentJobs instanceof Map && [...run._subAgentJobs.values()].some(job=>job.status==='running'||job.consumed===false));
@@ -272,19 +292,21 @@ export function runtimeFor({session, root, prompt, origin}, {journal, live, stop
     const content=write && !keepsEvidence(call);
     const stepId=String(ticket.order);
     lastTrackedStepId=stepId;
-    const tracked=journal && (write||command||call.type==='workflow');
+    const effect = write || command || call.type==='workflow';
+    const tracked=journal && effect;
     active.add(ticket);
     let sent=false, attempted=false, mutated=false, workspaceMutated=false, result, ok=false, check;
     try {
+      // 阻塞保护不依赖日记是否可用：没有日记记录时，丢失回执同样会锁住后续写入。
+      if (effect && blocked) throw new Error(blocked);
       if (tracked) {
-        if (blocked) throw new Error(blocked);
         try {
           const h=await openOnce();
           if (!alive()) throw new Error('CANCELLED');
           await journal.intent(h,{stepId,type:call.type,targets,effect:write?'write':'command'});
           sent=true;
         } catch (error) {
-          if (alive()&&!blocked) revoke('STORE_UNAVAILABLE');
+          reportStoreFailure(error);
           throw error;
         }
       }
@@ -298,14 +320,20 @@ export function runtimeFor({session, root, prompt, origin}, {journal, live, stop
       attempted=result?.failure?.attempted!==false && result?.attempted!==false;
       // Rust 在 receipt 时就会清掉未决步骤，等到 finish 才标未知已来不及。
       // 后台命令有独立退出通知，不能把正常的 running 回执当作失联。
-      const effect = write || command || call.type==='workflow';
+      // 终端启动等待（not_started）命令已写入仍存活的 PTY，只等回显：既不是失联，
+      // 也不能算完成或有效验证证据；shell_exited 与真正的 incomplete 仍是失联。
       const background = command && result?.running===true;
-      if (attempted && effect && !background && (result == null || result.completed===false || result.running===true)) {
+      const starting = command && isTermtaskStarting(result);
+      if (attempted && effect && !background && isExecutionUnknown(result)) {
         mutated=result?.mutated===true || Number(result?.changedFiles)>0;
         workspaceMutated=mutated;
         ledger.changed();
         revoke('RESULT_UNKNOWN');
         return {result:{...result,ok:false,failure:{attempted,code:'RESULT_UNKNOWN'}},attempted,mutated,ok:false};
+      }
+      if (starting) {
+        ledger.pendingStart();
+        result={...result,ok:false};
       }
       ok=attempted && succeeded(call,result)===true && !result?.failure && result?.ok!==false;
       const recheckRequired=attempted && result?.recheckRequired === true;
@@ -349,7 +377,12 @@ export function runtimeFor({session, root, prompt, origin}, {journal, live, stop
         if (sent && handle && !cancelled && blocked!=='RESULT_UNKNOWN' && (mutated||check)) {
           await syncLedgerNow();
         }
-      } catch (error) { revoke('STORE_UNAVAILABLE'); throw error; }
+      } catch (error) {
+        reportStoreFailure(error);
+        // 已有阻塞时，日记状态机冲突不得把 RESULT_UNKNOWN 结果变成新的错误，
+        // 也不得覆盖阻塞原因；真正的存储故障或无阻塞的冲突仍向上抛出。
+        if (!(blocked && isStateConflict(error))) throw error;
+      }
       finally { active.delete(ticket); }
     }
   }
@@ -466,11 +499,12 @@ export function runtimeFor({session, root, prompt, origin}, {journal, live, stop
         for (const [i,reply] of replies.entries()) {
           if (reply.status === 'rejected') throw reply.reason;
           const {result,ok} = reply.value;
-          if (blocked==='RESULT_UNKNOWN' || result?.running || result?.cancelled || result?.completed===false || !result) {
+          if (blocked==='RESULT_UNKNOWN' || result?.cancelled || isExecutionUnknown(result)) {
             return finalResult={action:'reconcile',outcome:'incomplete',reason:'RESULT_UNKNOWN'};
           }
           history.push({role:'tool',tool_call_id:group[i].id,content:String(result.content ?? result.stdout ?? '')});
-          if (!ok) return finalResult={action:'finish',outcome:'incomplete',reason:result.failure?.code || 'TOOL_FAILED'};
+          // 启动等待中的终端不是失败：把等待回显的说明交回模型继续本轮，但不得完成。
+          if (!ok && !isTermtaskStarting(result)) return finalResult={action:'finish',outcome:'incomplete',reason:result.failure?.code || 'TOOL_FAILED'};
         }
         first = end;
       }

@@ -55,8 +55,10 @@ export function createLedger(prompt, root, options = {}) {
     return { key, dir, command, explicitDir: requiredExplicitDir.get(key) !== false };
   };
   const results = new Map(), reports = new Set(), seenSteers = new WeakSet();
-  let rev = 0, serial = 0, pageIssue = null, verifyRequired = false;
+  let rev = 0, serial = 0, pageIssue = null, verifyRequired = false, startPending = false;
   function changed() { rev++; verifyRequired = true; }
+  /** 终端启动等待（not_started）只阻塞本轮“已完成/已验证”，不写验证证据、不落盘。 */
+  function pendingStart() { startPending = true; }
   function setRev(nextRev) {
     if (Number.isSafeInteger(nextRev) && nextRev > rev) { rev = nextRev; verifyRequired = true; }
   }
@@ -147,7 +149,7 @@ export function createLedger(prompt, root, options = {}) {
     const missing = [...required.entries()].filter(([k, reqGoal]) => !isSatisfied(reqSpecFor(k), reqGoal));
     const stale = missing.some(([k]) => hasAnyMatch(reqSpecFor(k))) || (!current.length && all.length > 0);
     const mustVerify = verifyRequired || minVerifyGoalRev > 0 || all.length > 0;
-    if (pageIssue || unknown) return { verification: 'unverified', reason: pageIssue || unknown.reason, changeRev: rev, goalRev };
+    if (pageIssue || unknown || startPending) return { verification: 'unverified', reason: pageIssue || unknown?.reason || (startPending ? 'CHECK_UNAVAILABLE' : null), changeRev: rev, goalRev };
     if (missing.length || (!current.length && ((mustVerify && rev > 0) || minVerifyGoalRev > 0))) {
       return { verification: stale ? 'stale' : 'unverified', reason: stale ? 'CHECK_STALE' : 'CHECK_MISSING', changeRev: rev, goalRev };
     }
@@ -227,7 +229,7 @@ export function createLedger(prompt, root, options = {}) {
       ? opts.workState
       : (v.verification === 'verified' || (opts?.settled && v.verification === 'not_required'))
         ? 'completed'
-        : (rev > baselineRev || results.size > 0 || goalRev > 0 || required.size > 0 || pageIssue)
+        : (rev > baselineRev || results.size > 0 || goalRev > 0 || required.size > 0 || pageIssue || startPending)
           ? 'in_progress'
           : 'pending';
     return {
@@ -322,12 +324,30 @@ export function createLedger(prompt, root, options = {}) {
     hydrate(options.initialSnapshot, { changeRev: options.changeRev });
   }
   return {
-    changed, setRev, harvest, steer, start, record, verdict, snapshot, hydrate,
+    changed, setRev, pendingStart, harvest, steer, start, record, verdict, snapshot, hydrate,
     rev: () => rev,
     goalRev: () => goalRev,
     clearPageIssue: () => { pageIssue = null; }
   };
 }
+
+/**
+ * 终端启动等待（not_started）：命令已写入仍存活的 PTY，只是尚未出现命令回显。
+ * 这不是执行失联，也不能当作命令已完成或有效验证证据。
+ */
+export const isTermtaskStarting = result => result?.termtaskStarting === true;
+
+/**
+ * 真正执行失联/异常中断：没有回执、shell 在回显前退出，或非启动等待的
+ * incomplete/running 结果。not_started 必须走独立分支，避免被乱塞进
+ * RESULT_UNKNOWN 锁死会话。
+ */
+export const isExecutionUnknown = result => {
+  if (result == null) return true;
+  if (result.shellExited === true) return true;
+  if (isTermtaskStarting(result)) return false;
+  return result.completed === false || result.running === true;
+};
 
 /** 只计算决策，不在这里发请求。每次停止只允许一个动作，取消后的回调不能产生补救请求。 */
 export function nextDecision({live,denied,blocked,jobs,map,verdict,attempts,total,mode}) {

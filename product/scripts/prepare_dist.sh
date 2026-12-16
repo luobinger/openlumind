@@ -129,6 +129,8 @@ if [ "$MODE" = "apply" ]; then
   OPENLUMIND_DIST="$DIST" "$PY" "$MANAGED/patch_managed_models.py"
   say "compact runtime (lightweight aux request + bounded retry)"
   OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_compact_runtime.py"
+  say "termtask not_started classification"
+  OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_termtask_not_started.py"
   say "skill fallback"
   OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_skill_fallback.py"
   say "conversation replay contract"
@@ -310,6 +312,8 @@ PY
 say "verify"
 OPENLUMIND_DIST="$DIST" "$PY" "$MANAGED/patch_managed_models.py" --check
 OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_compact_runtime.py" --check
+OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_termtask_not_started.py" --check
+OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/test_termtask_not_started.py"
 OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_skill_fallback.py" --check
 # 壳必须接住发布前端的整轮快照；只测旧 src 会漏掉重开后每段都带操作栏。
 OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_replay.py" --check

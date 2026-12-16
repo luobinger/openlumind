@@ -1793,3 +1793,121 @@ test('runtime beforeStop 自动补救提示透出期望目录且不复报已通�
     assert.doesNotMatch(decision.content, /待通过必检项：[^。]*npm test/);
   }, undefined, '请运行 `npm test` 和 `cargo test --locked --lib`');
 });
+
+test('外部脚本与桌面操作按写入归类，只读查询不归类', () => {
+  for (const action of ['script', 'type', 'click', 'key', 'open', 'focus', 'batch', 'perform', 'menu', 'login']) {
+    assert.equal(isWriting({ type: 'app', action }), true, `app ${action} 修改外部状态`);
+  }
+  for (const action of ['apps', 'windows']) {
+    assert.equal(isWriting({ type: 'app', action }), false, `app ${action} 是只读查询`);
+  }
+  assert.equal(isWriting({ type: 'system', op: 'run_applescript' }), true);
+  assert.equal(isWriting({ type: 'system', op: 'open_app' }), true);
+  assert.equal(isWriting({ type: 'system', op: 'apps' }), false);
+  assert.equal(isWriting({ type: 'automation', method: 'keyboard.type' }), true);
+  assert.equal(isWriting({ type: 'automation', method: 'screen.capture' }), false);
+  assert.equal(isWriting({ type: 'uiclick', action: 'press' }), true);
+});
+
+test('termtask not_started 启动等待不锁死会话且不计完成/验证证据；shell_exited 与未完成仍判 RESULT_UNKNOWN', async () => {
+  const records = [];
+  let seq = 0;
+  const invoke = async (op, { request } = {}) => {
+    if (op === 'rea_module_state') return {};
+    records.push(request);
+    if (request.op === 'recover') return { seq: 0, generation: 1, runId: 'x', pending: false };
+    if (request.op === 'begin') { seq = 1; return { seq, generation: 1, runId: 'x', pending: false }; }
+    if (request.op === 'sync_ledger') return { seq, generation: 1, runId: 'x', pending: false, ledger: request.data };
+    seq++;
+    return { seq, generation: 1, runId: 'x', pending: false };
+  };
+  const notices = [];
+  const session = { id: 'termtask-start', project: '/project', memory: [] };
+  const run = { session, mode: 'agent' };
+  const runtime = runtimeFor({ session, root: '/project', prompt: '运行 `npm test`', origin: 'interactive' }, {
+    journal: createJournal(invoke), live: () => true, stop: async () => ({ ok: true }),
+    notify: message => notices.push(message), succeeded: (_, result) => result?.ok === true
+  });
+  runtime.bind(run);
+  await runtime.open();
+
+  const starting = {
+    type: 'termtask', path: 'npm test', command: 'npm test', cwd: '/project',
+    running: false, completed: false, termtaskStarting: true, shellExited: false, ok: false,
+    exitCode: null, stdout: '', stderr: '',
+    content: '命令已写进 IDE 终端「npm test」，但等了 20 秒 shell 还没开始执行它（输出里没有这条命令的回显——终端还在启动）。这不是命令失败：别重发同一条命令，过一会儿用 terminal(action=read) 看它起没起来。'
+  };
+  const started = await runtime.execute(run, { type: 'termtask', command: 'npm test' }, [], async () => starting);
+  assert.equal(started.ok, false, 'not_started 不得算执行成功/已完成');
+  assert.equal(started.mutated, false);
+  assert.equal(started.result.ok, false);
+  assert.equal(started.result.termtaskStarting, true);
+  assert.equal(started.result.completed, false);
+  assert.deepEqual(notices, [], 'not_started 不得触发 RESULT_UNKNOWN 锁死');
+  const pendingVerdict = runtime.verdict(run);
+  assert.equal(pendingVerdict.verification, 'unverified', '启动等待不得成为有效验证证据');
+  assert.equal(pendingVerdict.reason, 'CHECK_UNAVAILABLE', '不能错放成 CHECK_MISSING 或已验证');
+  const startReceipt = records.filter(request => request.op === 'receipt').at(-1).data;
+  assert.equal(startReceipt.mutated, false);
+  assert.equal(startReceipt.reason, 'CHECK_UNAVAILABLE');
+  assert.notEqual(startReceipt.reason, 'RESULT_UNKNOWN');
+
+  // 没有进入阻塞态：只读与真实写入都仍可继续执行。
+  const apps = await runtime.execute(run, { type: 'app', action: 'apps' }, [], async () => ({ ok: true, content: 'Finder' }));
+  assert.equal(apps.ok, true);
+  const edit = await runtime.execute(run, { type: 'edit', path: 'a.js' }, ['a.js'], async () => ({ ok: true, mutated: true }));
+  assert.equal(edit.ok, true);
+  assert.deepEqual(notices, []);
+
+  // shell_exited 是真正的异常提前退出，仍应判 RESULT_UNKNOWN 并锁住后续写入/脚本。
+  const shellExited = await runtime.execute(run, { type: 'termtask', command: 'echo x' }, [], async () => ({
+    type: 'termtask', path: 'echo x', command: 'echo x', running: false, completed: true,
+    termtaskStarting: false, shellExited: true, ok: false, content: '[ERROR] shell 已退出，命令未执行'
+  }));
+  assert.equal(shellExited.ok, false);
+  assert.equal(shellExited.result.failure.code, 'RESULT_UNKNOWN');
+  assert.deepEqual(notices, ['上次操作结果未确认，已暂停写入，请先检查实际变化。']);
+  let scriptRuns = 0;
+  await assert.rejects(
+    runtime.execute(run, { type: 'app', app: 'Terminal', action: 'script', script: 'touch x' }, [], async () => { scriptRuns++; return { ok: true }; }),
+    /RESULT_UNKNOWN/
+  );
+  assert.equal(scriptRuns, 0, '阻塞后 app(script) 必须在执行前被拦住');
+  await assert.rejects(
+    runtime.execute(run, { type: 'write', path: 'b.js', content: 'x' }, ['b.js'], async () => ({ ok: true, mutated: true })),
+    /RESULT_UNKNOWN/
+  );
+  assert.deepEqual(notices, ['上次操作结果未确认，已暂停写入，请先检查实际变化。'], '重复阻塞不得重复告警');
+});
+
+test('drive 遇到 termtask not_started 不进入 reconcile，交回模型继续且收尾不判成功', async () => {
+  const session = { id: 'drive-termtask', project: '/project', memory: [] };
+  const run = { session, mode: 'agent' };
+  const notices = [];
+  const runtime = runtimeFor({ session, root: '/project', prompt: '启动本地服务', origin: 'interactive' }, {
+    live: () => true, stop: async () => ({ ok: true }),
+    notify: message => notices.push(message), succeeded: (_, result) => result?.ok === true
+  });
+  runtime.bind(run);
+  const tool = (id, name, args) => ({ kind: 'toolCall', index: 0, id, name, arguments: JSON.stringify(args) });
+  const doneCalls = [{ kind: 'finishReason', reason: 'tool_calls' }, { kind: 'done' }];
+  const starting = {
+    type: 'termtask', path: 'node server.js', command: 'node server.js', running: false, completed: false,
+    termtaskStarting: true, shellExited: false, ok: false, content: '终端还在启动，过一会儿用 terminal(action=read) 看它起没起来。'
+  };
+  let rounds = 0;
+  const decision = await runtime.drive(run, {
+    maxRounds: 3, authorize: () => true,
+    perform: async () => starting,
+    model: async () => {
+      rounds += 1;
+      if (rounds === 1) return [tool('t-start', 'termtask', { command: 'node server.js' }), ...doneCalls];
+      return [{ kind: 'token', delta: '先看终端回显' }, { kind: 'finishReason', reason: 'stop' }, { kind: 'done' }];
+    }
+  });
+  assert.equal(rounds, 2, 'not_started 必须把等待说明交回模型继续下一轮，而不是终止为 RESULT_UNKNOWN');
+  assert.equal(decision.action, 'finish');
+  assert.equal(decision.outcome, 'incomplete', '启动等待不能算任务完成');
+  assert.equal(decision.reason, 'CHECK_UNAVAILABLE', '非检查类启动等待也不得冒充通过或错报 CHECK_MISSING');
+  assert.equal(notices.some(message => message.includes('上次操作结果未确认')), false);
+});

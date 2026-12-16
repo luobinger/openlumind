@@ -1,5 +1,6 @@
 import { runtimeFor } from './agent/runtime.js';
 import { createJournal } from './agent/journal.js';
+import { isWriting, isCommand } from './agent/evidence.js';
 
 const FLAGS = ["productDocs", "autoMemoryExtraction", "autoSkillCrystallize", "commercialWriteNote", "fileBloatNote", "boundaryCaseNote"];
 const PRIVATE_FIELDS = ["ideProjectRoot", "ideTaskOrigin", "ideFeatureFlags", "ideContextEvents"];
@@ -842,14 +843,20 @@ export function createContextHost(deps) {
 
   async function tool(step, call, root, run, execute, withReceipt=false) {
     const snapshot = runs.get(run) || state(run?.session);
-    if (!snapshot) return execute();
-    if (!live(snapshot)) throw new Error("任务已取消，工具未执行");
-    if (snapshot.closing) throw new Error('本轮已进入收尾，工具未执行');
     // 拦截发生在执行器之前。旧循环取工具结果，独立循环还需要明确的「未尝试」回执。
     function refused(code, content) {
       const result = { type: call.type, ok: false, content, failure: { attempted: false, code } };
       return withReceipt ? { result, attempted: false, mutated: false, ok: false } : result;
     }
+    // 快照缺失时不能把写入/命令/外部脚本裸放行：此时无法核对 RESULT_UNKNOWN 阻塞态。
+    // 纯只读查询（如 app 的 apps/windows）仍可放行，其余一律以「未尝试」拒绝。
+    if (!snapshot) {
+      const effectful = isWriting(call) || isCommand(call) || call?.type === 'workflow';
+      if (effectful) return refused('RESULT_UNKNOWN', '[BLOCKED] 运行状态待核对，写入/命令/脚本调用已暂停。');
+      return execute();
+    }
+    if (!live(snapshot)) throw new Error("任务已取消，工具未执行");
+    if (snapshot.closing) throw new Error('本轮已进入收尾，工具未执行');
     if ((call?.type === "memory" || call?.type === "saveskill") &&
         (snapshot.unattended || !deps.manualPersistence(run, call))) {
       return refused('persistent_write_not_authorized', '[BLOCKED] 持久化记忆/技能需要用户明确保存指令');
@@ -885,7 +892,13 @@ export function createContextHost(deps) {
     if (!live(snapshot)) throw new Error("任务已取消，工具未执行");
     let receipt;
     try {
-      if (!snapshot.runtime) return {result:await execute()};
+      if (!snapshot.runtime) {
+        if (isWriting(call) || isCommand(call) || call?.type === 'workflow') {
+          receipt = { attempted: false, mutated: false, ok: false, result: { type: call.type, ok: false, content: '[BLOCKED] 运行控制器尚未就绪，写入/命令/脚本调用已暂停。', failure: { attempted: false, code: 'RESULT_UNKNOWN' } } };
+          return receipt;
+        }
+        return {result:await execute()};
+      }
       receipt = await snapshot.runtime.execute(run,call,details.targets,execute);
     }
     catch (error) {

@@ -22,6 +22,14 @@ const writes = new Set(['write','edit','multiedit','delete','move','copy','mkdir
 const gitMutations = new Set(['clone','commit','push','pull','stash','stash_pop','merge','merge_abort']);
 // 正式包的 gh 只读操作；其余（含 pr_merge_auto、pr_reply）都按写处理。
 const ghReads = new Set(['pr_view','pr_review_comments','pr_checks','actions_log','pr_diff','pr_list','issue_list','release_list','run_list']);
+// 正式包把 app（后台操作应用）与 system/automation/uiclick 作为独立类型，
+// 不在这张写入名单里；其中 app(action="script") 能执行任意脚本并改文件。
+// 只把明确无副作用的只读查询动作排除在外，其余一律按写入/外部副作用追踪，
+// 否则 RESULT_UNKNOWN 已暂停写入时仍可借 app(script) 绕过阻塞。
+const appReadOnlyActions = new Set(['apps', 'windows', 'read', 'find', 'menus', 'screenshot']);
+const systemReadOnlyOps = new Set(['frontmost', 'apps', 'windows', 'menu_items']);
+const automationReadOnlyMethod = /(?:^|\.)(?:get|read|list|status|inspect|nodes|check|screenshot|capture|position|info|wait|ocr|resolve|probe|elements|marked|displays)$/i;
+const callAction = call => String(call?.action || call?.args?.action || call?.op || '').trim().toLowerCase();
 export const isWriting = call => {
   const type = call?.type;
   if (type === 'git') return gitMutations.has(call.op) || (call.op === 'branch' && !!call.branch);
@@ -34,6 +42,10 @@ export const isWriting = call => {
   // gh 的写判定按只读白名单反判：正式包合并 PR 的 op 是 pr_merge_auto，
   // 用“动词结尾”匹配会漏掉它。未知 op 宁可多记，只把明确的读操作排除。
   if (type === 'gh') return !ghReads.has(String(call.op || ''));
+  if (type === 'app') return !appReadOnlyActions.has(callAction(call));
+  if (type === 'system') return !systemReadOnlyOps.has(callAction(call));
+  if (type === 'automation' || type === 'computer') return !automationReadOnlyMethod.test(String(call?.method || call?.action || '').trim());
+  if (type === 'uiclick') return true;
   return writes.has(type);
 };
 /**
@@ -920,7 +932,10 @@ export function inspectReceipt(call, r, root, server) {
   const key = JSON.stringify(dir ? [resolveDir(base, dir), body] : [base, body]);
   const code=r?.exitCode ?? r?.code;
   let reason=null;
-  if (!r || r.cancelled || r.timedOut || r.running || r.completed===false) reason='CHECK_UNAVAILABLE';
+  // 终端启动等待中的命令没有回显、没有退出码，不能构成有效验证证据，
+  // 也不能被记成 TEST_FAILED/CHECK_MISSING；按不可用处理，等真正跑完再取证。
+  const termtaskStarting = r?.termtaskStarting === true || r?.starting === true;
+  if (!r || r.cancelled || r.timedOut || r.running || termtaskStarting || r.completed===false) reason='CHECK_UNAVAILABLE';
   else if (r.failure || r.ok===false || (Number.isInteger(code) && code!==0)) reason=kind==='test'?'TEST_FAILED':'BUILD_FAILED';
   else if (kind==='test') reason=testReport(r);
   else reason=buildReport(r, checkType);

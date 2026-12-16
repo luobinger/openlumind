@@ -703,6 +703,9 @@ function createFileJournalDb(dbPath) {
     }
     if (latest.owner !== owner) throw new Error('STALE_GENERATION');
     if (req.expectedSeq !== latest.seq) throw new Error('STALE_SEQUENCE');
+    // 与 journal.rs append 一致：只有 running 状态允许 cancel；reconcile/terminal
+    // 收到 cancel 会回 STALE_GENERATION，用来抓 prepare() 对阻塞态旧运行重发 cancel 的回归。
+    if (req.op === 'cancel' && latest.state !== 'running') throw new Error('STALE_GENERATION');
     if (req.op === 'sync_ledger') {
       const d = req.data || {};
       latest.goalRev = Number.isSafeInteger(d.goalRev) ? d.goalRev : latest.goalRev;
@@ -721,9 +724,13 @@ function createFileJournalDb(dbPath) {
       if (unknown) { latest.state = 'reconcile'; latest.reason = 'RESULT_UNKNOWN'; }
     } else if (req.op === 'finish') {
       latest.state = 'terminal'; latest.outcome = req.data.outcome; latest.reason = req.data.reason ?? null;
+    } else if (req.op === 'cancel') {
+      const stillPending = latest.steps.some(s => s.state === 'intent' || s.state === 'unknown');
+      latest.state = stillPending ? 'cancelling' : 'cancelled';
+      if (!stillPending) latest.outcome = 'cancelled';
     }
     save(db);
-    return { pending: latest.state === 'reconcile' || latest.steps.some(s => s.state === 'intent' || s.state === 'unknown'), runId: latest.runId, generation: latest.generation, seq: latest.seq, changeRev: latest.changeRev, goalRev: latest.goalRev };
+    return { pending: latest.state === 'reconcile' || latest.state === 'cancelling' || latest.steps.some(s => s.state === 'intent' || s.state === 'unknown'), runId: latest.runId, generation: latest.generation, seq: latest.seq, changeRev: latest.changeRev, goalRev: latest.goalRev };
   };
 }
 
@@ -1691,4 +1698,114 @@ test('createContextHost 自动交接：仅在成功且无排队/交互/后台时
   assert.equal(sourceSession._autoHandoffDone, true);
   assert.equal(sourceSession._lastRunState?.autoHandoffDone, true);
   assert.equal(pCalls, 1);
+});
+
+// 连续两轮会话回归（2026-12-16 线 2）：
+// 第 1 轮写入丢失回执 → RESULT_UNKNOWN 进入 reconcile；第 2 轮 prepare() 接续时，
+// 旧运行处于阻塞态，不得再向日记重发 cancel（journal.rs 以 STALE_GENERATION 拒绝，
+// 旧实现把它误报成“无法保存运行记录，已暂停写入。”并覆盖既有阻塞），open() 只提示
+// 一次；阻塞期间写入/外部脚本（app script）必须真实拦住，只读查询（app apps）可用。
+test('连续两轮会话：RESULT_UNKNOWN 阻塞后 prepare 不重发无效 cancel、不误报存储不可用且脚本旁路被拦', async () => {
+  const dir = fs.mkdtempSync(path.join(scratch, 'two-turn-reconcile-'));
+  const dbPath = path.join(dir, 'session.json');
+  const base = createFileJournalDb(dbPath)('owner-1');
+  const requests = [];
+  const invoke = async (command, payload = {}) => {
+    if (command === 'agent_journal') requests.push(structuredClone(payload.request));
+    return base(command, payload);
+  };
+  const notices = [];
+  const dom = createRecoveryDom();
+  const counts = { blockedScript: 0, allowedApps: 0, missingScript: 0, missingApps: 0 };
+  const unit = fixture({
+    recordRuns: true,
+    invoke,
+    document: dom,
+    notify: text => notices.push(text)
+  });
+  unit.session.container = { getClientRects: () => [1] };
+  let turnIndex = 0;
+  const context = frozenFunctions(unit, {
+    __olWave3LegacyRun: async options => {
+      turnIndex += 1;
+      const run = { session: options.session, mode: 'agent' };
+      unit.host.bind(run);
+      if (turnIndex === 1) {
+        const lost = await unit.host.tool(null, { type: 'write', path: 'sum.mjs', content: 'x' }, options.root, run,
+          async () => ({ ok: true, completed: false }));
+        assert.equal(lost.failure?.code, 'RESULT_UNKNOWN', '写入丢失回执必须进入 RESULT_UNKNOWN');
+        // 同一运行在阻塞态下继续调用外部脚本：必须拒绝且不执行。
+        await assert.rejects(
+          unit.host.tool(null, { type: 'app', app: 'Terminal', action: 'script', script: 'do shell script "touch x"' }, options.root, run,
+            async () => { counts.blockedScript += 1; return { ok: true, content: 'script ran' }; }),
+          /RESULT_UNKNOWN/
+        );
+        assert.equal(counts.blockedScript, 0, '阻塞后 app(script) 旁路必须被拦住');
+        const apps = await unit.host.tool(null, { type: 'app', action: 'apps' }, options.root, run,
+          async () => { counts.allowedApps += 1; return { ok: true, content: 'Finder' }; });
+        assert.equal(apps.ok, true, '只读 app(apps) 查询保持可用');
+        assert.equal(counts.allowedApps, 1);
+        // 快照缺失时写入/脚本不得裸放行；只读查询按需保持可用。
+        const unbound = { session: { id: 'unprepared-session' } };
+        const missingScript = await unit.host.tool(null, { type: 'app', app: 'Terminal', action: 'script', script: 'x' }, options.root, unbound,
+          async () => { counts.missingScript += 1; return { ok: true, content: 'ran' }; });
+        assert.equal(missingScript.ok, false);
+        assert.equal(missingScript.failure?.attempted, false);
+        assert.equal(missingScript.failure?.code, 'RESULT_UNKNOWN');
+        assert.equal(counts.missingScript, 0, '快照缺失时外部脚本不得裸放行');
+        const missingWrite = await unit.host.tool(null, { type: 'write', path: 'a.js', content: 'x' }, options.root, unbound,
+          async () => { counts.missingScript += 1; return { ok: true }; });
+        assert.equal(missingWrite.failure?.code, 'RESULT_UNKNOWN');
+        assert.equal(counts.missingScript, 0, '快照缺失时写入不得裸放行');
+        const missingApps = await unit.host.tool(null, { type: 'app', action: 'apps' }, options.root, unbound,
+          async () => { counts.missingApps += 1; return { ok: true, content: 'Finder' }; });
+        assert.equal(missingApps.ok, true);
+        assert.equal(counts.missingApps, 1, '只读查询在快照缺失时保持可用');
+        return { phase: 'blocked' };
+      }
+      return { phase: 'recovered' };
+    }
+  });
+
+  await unit.host.prepare(unit.session, '先改 sum.mjs 再运行 `npm test`', {}, unit.config);
+  const first = await context.lnr({ session: unit.session, root: unit.session.project, config: unit.config, mode: 'agent', messages: [] });
+  assert.equal(first.phase, 'blocked');
+  assert.equal(notices.filter(text => text.includes('无法保存运行记录')).length, 0);
+  assert.equal(notices.filter(text => text.includes('上次操作结果未确认')).length, 1, '第 1 轮只提示一次阻塞');
+
+  const beforeSecond = requests.length;
+  await unit.host.prepare(unit.session, '继续核对并恢复', {}, unit.config);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(requests.slice(beforeSecond).some(request => request.op === 'cancel'), false,
+    'prepare 不得对 reconcile 阻塞态旧运行重发 cancel');
+  assert.equal(notices.filter(text => text.includes('无法保存运行记录')).length, 0,
+    'prepare 不得误报“无法保存运行记录，已暂停写入。”');
+  assert.equal(notices.filter(text => text.includes('上次操作结果未确认')).length, 1,
+    'prepare 阶段不得重复弹出阻塞提示');
+
+  const second = context.lnr({ session: unit.session, root: unit.session.project, config: unit.config, mode: 'agent', messages: [] });
+  const backdrop = await waitForDialog(dom);
+  assert.match(backdrop.textContent, /上次运行需要核对/);
+  const during = notices.slice();
+  assert.equal(during.filter(text => text.includes('无法保存运行记录')).length, 0);
+  assert.equal(during.filter(text => text.includes('上次操作结果未确认')).length, 2,
+    '第 2 轮 open() 只提示一次，不重复弹出两次');
+  // 等待用户核查期间仍处于阻塞态，写入/脚本必须继续被拦住。
+  const waitingRun = { session: unit.session };
+  await assert.rejects(
+    unit.host.tool(null, { type: 'app', app: 'Terminal', action: 'script' }, unit.session.project, waitingRun,
+      async () => { counts.blockedScript += 1; return { ok: true }; }),
+    /RESULT_UNKNOWN/
+  );
+  assert.equal(counts.blockedScript, 0, '核查等待期间 app(script) 仍被拦住');
+  recoveryActionButton(dom, 'not_applied').click();
+  const recovered = await second;
+  assert.equal(recovered.phase, 'recovered', '核对收敛后第 2 轮恢复执行');
+  assert.equal(requests.some(request => request.op === 'cancel'), false, '全程不得发送无效 cancel');
+  assert.equal(requests.filter(request => request.op === 'reconcile_step').length, 1);
+  assert.equal(requests.filter(request => request.op === 'reconcile_step')[0].data.resolution, 'not_applied');
+  assert.equal(requests.filter(request => request.op === 'begin').length, 2, '第 2 轮核对收敛后开出新运行日记');
+  assert.equal(notices.filter(text => text.includes('无法保存运行记录')).length, 0);
+  assert.equal(notices.filter(text => text.includes('上次操作结果未确认')).length, 2,
+    '两轮各一次阻塞提示，第 2 轮内部不重复');
 });
