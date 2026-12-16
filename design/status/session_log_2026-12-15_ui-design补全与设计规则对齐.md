@@ -1,5 +1,54 @@
 # 2026-12-15 ui-design 补全与设计提示词对齐
 
+## 2026-12-16 收口提交、构建覆盖安装与真机冒烟（`3a207e8e` · `e7659847…`）
+
+- 提交：在主检出 `/Users/luobinger/projects/10.openlumind`（分支 `feat/skills-delivery-bundle`）仅显式暂存并提交 15 个代码与测试文件，提交 `3a207e8ebf709c1a3ace07398eb9a6740f54fe51`（`feat(ui): 完善正文分层阅读、系统设置正文字号与界面字体链路`）；5 项用户本地未跟踪文件未触碰、未提交，未推送，未改动 `dev` / `main`。
+- 预检：`bash product/scripts/prepare_dist.sh --check` exit 0；`product/local_brain_gateway/.venv/bin/python product/release/frontend/test_reading_settings_row.py` 7/7 passed。
+- 构建/安装/校验：`bash product/scripts/install_app.sh build` exit 0，369s（`time real 368.13s`）；`install` exit 0，3s（`time real 2.96s`）；`verify` exit 0，1s（`time real 0.87s`）。新 `lumind-ide` sha256 `e76598473a360914bc2ba6ef7b8475ce4071eeb44e0835340e172c1615fd188e`（`e7659847…`），`openlumind-brain` sha256 `f171aa4ab95280bc10ad3a57cdd292eabdc463e04f4c094c43f9a48c91a1fe3f`（`f171aa4a…`），回滚备份 `OpenLumind.app.bak-20261216-101255`（上一包 `lumind-ide` `eedb475c…` / `openlumind-brain` `1257588d…`）。
+- 随包资源与特征：`--check-resources` 为 `1624` 文件 / `116` bundled_skills / `92` tools（`tools_legacy_v3: 144`、`tools_v2: 142`）/ `2046` knowledge_chunks / `resource_version` `0e2b1f9abdb86be3f570e7c879eaccfb60dc40c991118a6b8f5a964af48c536c`。`product/app/dist` 命中 `--ol-ui-system`（`ol-workbench.css`）、`acceptMetric` / `__olReadingSettingsRow`（`ol-preferences.js` / `main-CGE5mEQB.js`）、`编辑器字号`（`nls.messages.zh-cn-*.js` / `i18n-*.js`）；安装包无独立 dist，Tauri 将前端压缩嵌入 `lumind-ide`，已装二进制哈希与构建包一致且内嵌同批资源名。
+- 真机冒烟：`open -a ~/Applications/OpenLumind.app` exit 0，约 2.0s `/health` 就绪（HTTP 200：`status: ok`、`gateway: local-brain`、`managed: true`、`runtime_protocol: 1`、`tools: 92`、`tools_legacy_v3: 144`、`knowledge_chunks: 2046`、`version: 0dc6858f668a08c5`、`pid: 99612`）；无令牌 `GET http://127.0.0.1:8787/api/custom-models` 返回 HTTP 401 `{"error": "local_runtime_unauthorized"}`；`~/.openlumind/custom-models.json` 安装前后都不存在；`~/.openlumind/crash.log` 207 行 / 5154 B、`crash-events.jsonl` 129 行 / 9128 B 前后一致（0 新增）；AppleScript quit exit 0，3s 后无残留 `lumind-ide` / `openlumind-brain`，`:8787` 已释放。
+- 文档验证：`test_status_consistency.py` 2/2 passed、`prepare_dist.sh --check` exit 0、`python3 -m json.tool design/status/current.json` exit 0；未推送、未合并 `dev` / `main`。
+
+## 2026-12-16 收口根因修复（字体链路 / 分层正则 / 亮色皮肤 · 源码与 dist 已重建）
+
+- 界面字体：核实原生 `ui-font-2crJxZ-f.css` 在默认 new 下为 `:root` 设 Newsreader、为 `.feature-panel` 设 Noto Sans SC，classic 回落 `app-MtUuuCUb.css` 系统栈；删除 `settings.css` 的 `--font: var(--ol-ui)` 自环覆写，`material.css` 抽出 `--ol-ui-system` 并让 `--ol-ui` 联动 `--font`，在 `:root .feature-panel` 同步重声明以避开自定义属性提前求值；`--ol-font` 仍默认跟随 `--ol-ui`，宋体/楷体继续独立覆盖。
+- 分层阅读：删除 `unitRejects` 黑名单，中文单字单位改为正向边界（行尾、非汉字或明确独立连接/量词）；`s` 排除四位年代，`A`/`W` 排除紧跟汉字的流行词；单位按实际匹配宽度排序，修复 `km/h`、`m/s`、`ms`。`clock` 前导改为 `(?<![A-Za-z0-9_.:/])` 允许紧贴汉字，按编号前缀、比例关键词和无时间锚点的冒号枚举排除误判；保留区间排序去重。
+- 亮色皮肤：`reading.css` 代码卡片亮色选择器统一为 `:root:root[data-skin="on"]:not([data-theme="dark"]):not([data-game="on"])`，与 `controls.css`、`ol-theme.css` 一致。
+- 回归：`test_reading_settings_row.py` 扩至 7 项，`reading.html` 同步补全部正例与反例；`prepare_dist.sh` apply 与 `--check` 均退出 0；真实 Chrome 中 `reading.html` 在 390 / 820 / 1280 px 明暗六档全 PASS、横向溢出均为 0；重建 `dist` 实测 `:root` / `.titlebar` / `.desk-side` / `#prompt` 由 Newsreader 切到系统栈，`.feature-panel` 由 Noto Sans SC 切到系统栈，宋体/楷体独立生效，亮色皮肤代码卡片无 theme 与显式 light 两态均为 `0.82` 半透；`npm test` 4138 项中 4137 pass / 0 fail / 1 skipped，`test_status_consistency.py` 2/2；字体链路、皮肤选择器、metric、clock 守卫均完成变异验证（放回旧缺陷转红后恢复）。当时未提交、未推送、未重装；随后已在顶部 2026-12-16 收口记录中提交、构建并覆盖安装，`dev` / `main` 未触碰。
+
+## 2026-12-16 审核整改（Gemini 复审 8 项 · 源码与 dist 已更新，已装包仍为 9fafacf6）
+
+- 分层阅读：`lead` 收紧为 2–10 汉字冒号短标签（不再因逗号/句号/中英空格把普通分句染绿）；`metric` 增加单字单位复合词拒配（年度/倍率/次方/条件/页面/个人等）并补齐工程单位（bar/V/W/A/s/kHz/MHz/GHz/MiB/GiB/μm/N·m/秒等）；`clock` 排除步骤编号与比例（16:10、1:20、步骤1：30）；三类高亮统一按区间去重排序防重叠；列表项改后代匹配支持嵌套列表。
+- 游戏模式：`controls.css` 48 处、`material.css` 3 处、`preferences.css` 1 处 `data-ui-mode="game"` 全部改为真实属性 `data-game="on"`（实测设置该属性后 `Aa` 按钮隐藏）。
+- 界面字体：`material.css` 不再覆盖 `--font`，实测 `data-ui-font=classic` 恢复系统字体、默认回到 Newsreader。
+- 自定义皮肤：`controls.css` 输入框、`reading.css` 代码卡片、`workspace.css` 面板伪元素补上高权重 `[data-skin="on"]` 半透/磨砂规则。
+- 外观页对齐与竞态：阅读设置按钮并入「正文阅读」分组第二行（CSS 不再单独悬浮），`readingSettingsRow` 仅在 `.appearance-theme-grid` 存在时插入；实测 1280 宽下分组、主题网格与后续卡片同为 880px 且左对齐 320，正文溢出 0；无网格容器不插入。
+- 性能：移除全页 MutationObserver 对 `.appearance-theme-grid` 的扫描（两个入口挂载后直接返回）；高亮观察器对 `.monaco-editor/.xterm/pre/工具步骤/思考卡片` 的 added/removed 都跳过。
+- 色板与强调色：`palette.css` 精简为 `--brand`（删除未用变量与 `@theme inline`），`prepare_dist.sh` 去掉 `@layer olPalette`；`patch_accent.py` 由旧暖橘改为青绿 `#007460`/`rgba(0,116,96,…)`，并清理 `ol_agentbar.js`/`ol_context_wave3.js` 的旧暖橘回退色；其余 7 种语言的编辑器字号同步更名。
+- 验证：`prepare_dist.sh` apply 与 `--check` 均退出 0；`test_reading_settings_row.py` 6/6（含真正则反例与上述静态守卫）；`reading.html` 新增反例/嵌套列表断言后 `PASS`；重建 dist 实测搜索命中「正文字号 / 阅读设置」、界面字体切换生效；`npm test` 4137 通过 / 0 失败 / 1 跳过；`test_status_consistency.py` 2/2；`current.json` 的 `source_base_commit` / `status_closeout_commit` 更正为 `f19a2a38`。未打包、未重装、未推送，`dev`/`main` 未触碰。
+
+## 2026-12-16 正文区字号在系统设置可调（全面修复 · 源码与 dist 已更新，已装包仍为 9fafacf6）
+
+- 根因：系统设置里「编辑器 → 字体 → 字号」只调 Monaco 代码编辑器（`applyEditorPrefs` → `monacoEditor.updateOptions`），不影响聊天正文的 `--ol-size`；正文字号此前只能在「外观」页的「阅读设置」按钮弹窗和齿轮菜单「对话字号」里改，设置搜索也找不到。
+- 改动：
+  - `product/release/frontend/ui/preferences.js`：新增 `__olReadingSettingsRow`，在系统设置「外观」页插入「正文阅读 → 正文字号」设置行（`data-search-label="正文字号"`，14–20 px 步进器 + 数字输入框），与阅读设置弹窗、快捷菜单共用 `openlumind.reading.v1`；其他入口改字号后同步行内数值，越界值回退，仅正在键入时不打断。
+  - `product/release/frontend/patch_reading_settings_row.py`：给主界面脚本两处 `'appearance':zor` 注册点（可见面板渲染与设置搜索的离线索引容器）包一层，渲染后调用 `__olReadingSettingsRow`。
+  - `product/scripts/prepare_dist.sh`：接入新补丁与校验；简体中文 `feature.settings.fontSize.label` 由「字号」改名「编辑器字号」。
+  - `product/release/frontend/test_reading_settings_row.py`（4/4）与 `product/recon/ui_clone2/reading.html` 增加守卫与设置行同步断言。
+- 验证（本轮实测）：
+  - `bash product/scripts/prepare_dist.sh` 与 `--check` 均退出 0。
+  - 浏览器打开 `product/recon/ui_clone2/reading.html`：`PASS · 正文 192px · 横向溢出 0px`。
+  - 重建后的 `dist` 经 `http://127.0.0.1:5199/` 实测：外观页出现「正文阅读 / 正文字号」行；步进 + 使 19→20 px，`--ol-size` 与存储同步，20 时增大按钮禁用；输入 14 生效、99 回退，正文元素计算字号 14px；快捷菜单 14→15 与阅读设置弹窗设为 18 均同步到设置行；设置搜索「正文字号 / 字号 / 正文 / 字体大小 / 对话字号」均命中「正文字号 外观 · 正文阅读」，点击跳到外观页并高亮该行；搜「字号」同时列出「编辑器字号 编辑器 · 字体」；编辑器页原「字号」已更名；390 px 视口文档/面板/行溢出均为 0。
+- 未做：未执行 `install_app.sh build/install`，已装包仍为 `9fafacf6`（`lumind-ide` sha256 `eedb475c4e181f797a9d83d12720ea66383239b96d0d4a920679d1b32689f222`）；仅重建 `product/app/dist`，未打包、未安装、未推送；`dev` / `main` 未触碰。
+
+## 2026-12-16 正文字色与排版层次 · 仅源码
+
+默认「分层阅读」在普通回答中用青绿标出短引导语、暖橘标出带单位数值、蓝色标出时刻。区分段首和列表小标题与句中粗体，修正句中粗体误判为小标题的问题；突出表格重点，长路径可换行。
+
+浏览器直接打开 `product/recon/ui_clone2/reading.html`，旧脚本变异按预期报「普通段落缺少引导语」。最终版 820×1250 明暗均 PASS（正文 772 px），390 px 窄屏正文 342 px，两档横向溢出均为 0。最终脚本调整后复跑 `product/app` 的 `npm test` 退出 0，4137 通过、0 失败、1 跳过；测试前后 `dist` 文件路径、大小和修改时间指纹一致。
+
+已装包仍为 `9fafacf6`（复核 `lumind-ide` 为 `eedb475c…`，`openlumind-brain` 为 `1257588d…`）。本轮未重建、打包或安装，未运行会重建 `dist` 的完整离线门禁，原生窗口待验。
+
 ## 2026-12-16 第二轮 UI 整改 · 仅工作区源码（已由下方安装记录取代）
 
 已装基线仍为 `cde5aa5e`。第二轮改动覆盖中性工作区、明暗分层阅读、快捷菜单、全窗口系统设置与 60 个通用图标 ID 的本地 Solar 映射，未提交、未重建、未打包、未安装。用户明确暂停重建，因此未运行 `prepare_dist.sh` 或会重建 `dist` 的 `run_offline.sh`。
