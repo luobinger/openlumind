@@ -8,13 +8,13 @@
   "installed_sha256_short": "943e22fa…",
   "installed_date": "2026-12-16",
   "rollback_backup": "OpenLumind.app.bak-20261216-162404",
-  "latest_session_log": "design/status/session_log_2026-12-16_对话压缩根因修复与超时重试闭环.md",
-  "latest_session_title": "2026-12-16 对话压缩窗口、轻量请求、网关预算与超时重试根因修复（kettu/openlumind-60s 1662de0，全门禁通过，未安装未推送）",
+  "latest_session_log": "design/status/session_log_2026-12-16_termtask启动误判与阻塞态旁路根因修复.md",
+  "latest_session_title": "2026-12-16 线 2：termtask not_started 误判、reconcile cancel 误报与阻塞态脚本旁路根因修复（kettu/2termtask-resultunknown-storeunavailable 46bd333，全门禁通过，未安装未推送）",
   "source_branch": "feat/skills-delivery-bundle",
   "installed_source_commit": "fc759314",
-  "latest_code_commit": "1662de0258859615e9f361e0133cc71dd1fddfcb",
-  "active_worktree_branch": "kettu/openlumind-60s",
-  "active_worktree_base_commit": "a84578b1ca83d11c0465fe65b02f741d2b4bbe02",
+  "latest_code_commit": "46bd333371c3f1fcd452e604190ea44816286217",
+  "active_worktree_branch": "kettu/2termtask-resultunknown-storeunavailable",
+  "active_worktree_base_commit": "4e0161f5365e49d14307711beae5e8266bd8e7ef",
   "source_base_commit": "fc759314",
   "status_closeout_commit": "7358758c",
   "head_policy": "已装应用 ~/Applications/OpenLumind.app（lumind-ide 943e22fa…，openlumind-brain b8bc5e7a…）自 feat/skills-delivery-bundle @ fc759314 的干净独立 worktree 构建并覆盖安装，不含主工作区未提交代码；包含 2026-12-16 正文四色阅读配色、8 类信息卡片与 30 张 3D 图标、外观页旧字体开关移除；未推送；dev (7a0caad1) 与 main (6dc2a70e) 保持冻结；主工作区仍有未提交的图片验收/修复改动待后续单独收口。",
@@ -76,6 +76,51 @@
       "Rust MAX_STREAM_RESUMES=2 独立于前端 compact retryLimit=1，属于有界但额外的续传次数",
       "AZ/G4 wrapper 会向传入 config 写入 ideContextWindow；当前调用通常使用新 config，尚未发现状态污染",
       "128K 及以下小模型自动压缩上限保持不变，但 MSt/OSt 恢复预算会按有效窗口收紧，属于有意行为变化"
+    ],
+    "boundaries": "未执行 install_app.sh install、未执行 git push、未触碰 dev/main、未修改 reverse-engineering/.zcode-site.json/website/tutorial/~/.mrdayone/~/.lumind/~/.openlumind"
+  },
+  "line2_termtask_reconcile_fix_2026_12_16": {
+    "verified_at": "2026-12-16",
+    "status": "fixed and committed in isolated worktree kettu/2termtask-resultunknown-storeunavailable; all required gates passed; not installed or pushed; dev/main untouched",
+    "branch": "kettu/2termtask-resultunknown-storeunavailable",
+    "base_commit": "4e0161f5365e49d14307711beae5e8266bd8e7ef",
+    "code_commit": "46bd333371c3f1fcd452e604190ea44816286217",
+    "session_log": "design/status/session_log_2026-12-16_termtask启动误判与阻塞态旁路根因修复.md",
+    "root_causes": [
+      "正式包 main-CGE5mEQB.js 的 termtask not_started 分支返回 running:false/completed:false 但正文明确不是命令失败；runtime.js 的 completed===false && !running 失联判定把它当成执行失联并 revoke(RESULT_UNKNOWN) 锁入 reconcile",
+      "prepare() 无条件对阻塞态旧运行调用 cancel() 发 journal.cancel，被 journal.rs 以 STALE_GENERATION 拒绝；runtime.js cancel/intent/finally 把任意拒绝误报 STORE_UNAVAILABLE 并覆盖既有 RESULT_UNKNOWN、重复告警",
+      "阻塞拦截只在 tracked = journal && (write||command||workflow) 下生效；app(script/type/click) 等外部脚本未归入写入，tool() 在快照缺失时直接 execute() 绕过运行控制器"
+    ],
+    "fixes": {
+      "termtask_patch": "新增 patch_termtask_not_started.py：not_started/shell_exited 分支返回对象补 termtaskStarting(仅 not_started)、shellExited(仅 shell_exited)、ok:false 并保留原文案；prepare_dist apply/--check 接线",
+      "result_classification": "decision.js/evidence.js/runtime.js 新增 isTermtaskStarting/isExecutionUnknown：not_started 不判 RESULT_UNKNOWN、ok=false、不记 mutated、inspectReceipt 永不当作有效验证证据（CHECK_UNAVAILABLE，不是已通过也不是 CHECK_MISSING）、本轮 ledger pendingStart 阻止完成；result==null/shell_exited/非 not_started 的 completed===false && !running 仍判 RESULT_UNKNOWN",
+      "reconcile_cancel_and_store_errors": "状态机冲突码不再误报 STORE_UNAVAILABLE；revoke 首个阻塞原因锁定且幂等；已阻塞/无句柄旧运行不再发 journal.cancel；finally 中既有阻塞下的状态冲突不再覆盖结果或抛新错",
+      "blocked_bypass": "execute() 阻塞拦截不依赖日记；app 非只读动作及 system/automation/uiclick 副作用归入 isWriting；app apps/windows 等只读查询保持可用；快照缺失或运行控制器未就绪时写入/命令/工作流/脚本 fail-closed(attempted:false, RESULT_UNKNOWN)",
+      "tests": "新增 release/frontend/test_termtask_not_started.py(4 项含 5 组变异转红自检，接入 prepare_dist --check 与 run_offline 自动发现)；wave3-context-host 新增连续两轮会话回归；agent-runtime-evidence 新增工具归类、not_started/shell_exited 与 drive 回归"
+    },
+    "files": [
+      "product/release/frontend/patch_termtask_not_started.py",
+      "product/release/frontend/test_termtask_not_started.py",
+      "product/release/frontend/agent/decision.js",
+      "product/release/frontend/agent/evidence.js",
+      "product/release/frontend/agent/runtime.js",
+      "product/release/frontend/ol_context_wave3.js",
+      "product/scripts/prepare_dist.sh",
+      "product/app/test/agent-runtime-evidence.test.mjs",
+      "product/app/test/wave3-context-host.test.mjs"
+    ],
+    "tests": {
+      "prepare_dist": "apply exit 0 (30.90s) / --check exit 0 (26.96s)",
+      "npm_test": "4140 passed / 0 failed / 2 skipped (total 4142, 46.59s)",
+      "cargo_test_lib": "973 passed / 0 failed / 22 ignored (total 995, test time 14.39s)",
+      "gateway": "test_brain.py 291/291 (10.10s)",
+      "offline_gate": "130 files / 1050 Python + 19 Node = 1069/1069 ALL GREEN (222.13s)",
+      "targeted": "test_termtask_not_started 4/4; wave3-context-host + agent-runtime-evidence 95 pass / 0 fail / 1 skipped; rounds.mjs 13/13"
+    },
+    "mutation_evidence": "test_termtask_not_started 删除 termtaskStarting、翻转 not_started/shell_exited、删除 ok:false、删除标记五组变异均使 --check 转红后还原全绿；连续两轮回归在旧 cancel/快照旁路下会触发无效 cancel 或执行脚本而转红",
+    "residual_risks": [
+      "未执行覆盖安装与真机桌面行为复测；仅源码、dist 补丁、单测与离线门禁验证",
+      "Windows 慢启动约 20 秒的真实 termtask not_started 场景未实测，契约由补丁字段与宿主单测覆盖"
     ],
     "boundaries": "未执行 install_app.sh install、未执行 git push、未触碰 dev/main、未修改 reverse-engineering/.zcode-site.json/website/tutorial/~/.mrdayone/~/.lumind/~/.openlumind"
   },
