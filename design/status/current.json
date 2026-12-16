@@ -9,7 +9,7 @@
   "installed_date": "2026-12-16",
   "rollback_backup": "OpenLumind.app.bak-20261216-071956",
   "latest_session_log": "design/status/session_log_2026-12-15_ui-design补全与设计规则对齐.md",
-  "latest_session_title": "2026-12-16 IDE / Agent 双模式工作区与阅读设置已安装",
+  "latest_session_title": "2026-12-16 工作区与设置 UI 第二轮整改（仅工作区源码，未提交、未重建、未打包、未安装）",
   "source_branch": "feat/skills-delivery-bundle",
   "installed_source_commit": "cde5aa5e",
   "latest_code_commit": "cde5aa5e",
@@ -34,8 +34,8 @@
     ],
     "approved_by": "用户（2026-12-15 指令；解冻/合并到 dev 须用户另行明确批准）"
   },
-  "source_delivery": "已装应用自 feat/skills-delivery-bundle @ cde5aa5e 构建并覆盖安装（lumind-ide 6bc1ff79…、openlumind-brain faa8e70a…）；未推送、未合入 dev/main。",
-  "source_vs_installed": "零代码差集：已装包自 feat/skills-delivery-bundle @ cde5aa5e 构建（lumind-ide 6bc1ff79…、openlumind-brain faa8e70a…），包含 2026-12-16 双模式界面与阅读设置。dev 7a0caad1 / main 6dc2a70e 冻结且未包含该分支。",
+  "source_delivery": "已装应用自 feat/skills-delivery-bundle @ cde5aa5e 构建并覆盖安装（lumind-ide 6bc1ff79…、openlumind-brain faa8e70a…）；未推送、未合入 dev/main。 第二轮 UI 变更仅在工作区，未提交、未重建、未打包、未安装。",
+  "source_vs_installed": "已装包仍为 feat/skills-delivery-bundle @ cde5aa5e（lumind-ide 6bc1ff79…、openlumind-brain faa8e70a…）。2026-12-16 未提交的中性工作区、明暗分层阅读、快捷菜单、系统设置及 60 个 Solar 图标 ID 映射尚未进入 dist 和已装包。dev 7a0caad1 / main 6dc2a70e 冻结。",
   "d0879bcf_install_and_smoke": {
     "verified_at": "2026-12-15",
     "status": "built, installed, verified and live smoke tested from feat/skills-delivery-bundle @ d0879bcf; dev/main frozen, not pushed",

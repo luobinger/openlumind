@@ -1,5 +1,13 @@
 # 2026-12-15 ui-design 补全与设计提示词对齐
 
+## 2026-12-16 第二轮 UI 整改 · 仅工作区源码
+
+已装基线仍为 `cde5aa5e`。第二轮改动覆盖中性工作区、明暗分层阅读、快捷菜单、全窗口系统设置与 60 个通用图标 ID 的本地 Solar 映射，未提交、未重建、未打包、未安装。用户明确暂停重建，因此未运行 `prepare_dist.sh` 或会重建 `dist` 的 `run_offline.sh`。
+
+- 前端回归：`npm test` 4137 通过、1 跳过、0 失败。检查前后 `dist` 路径、大小及修改时间指纹相同。
+- 隔离浏览器在现有页面直接加载新源码：齿轮菜单切换明暗、键盘打开阅读预览；系统设置显示 19 个导航入口，常规页在 1300px / 740px 宽度下无横向溢出，外观和模型管理页均能打开。
+- 未连本地网关，未验证模型读写。原生窗口与 Agent 完整流程仍待验。下方的构建、安装及验证记录只适用于上一轮。
+
 ## 2026-12-16 后续里程碑 · 正式客户端 UI
 
 已提交 `cde5aa5e feat(ui): 改造 IDE 与 Agent 双模式界面和阅读设置` 与 `82510c6e docs(status)`。随后执行 `install_app.sh build/install/verify`，自 `feat/skills-delivery-bundle @ cde5aa5e` 构建并覆盖安装 `~/Applications/OpenLumind.app`：`lumind-ide` sha256 `6bc1ff7919f0d1304f60ba41ee075e63573b19c919ce1ef28fec71a7c252905f`，`openlumind-brain` sha256 `faa8e70a8f88c6f4beb7de8dc1ae06f7239c813ff7420b01824df28db6e55b57`，回滚备份 `OpenLumind.app.bak-20261216-071956`；未推送、未合并。
