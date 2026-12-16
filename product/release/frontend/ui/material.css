@@ -1,9 +1,9 @@
 /* 工作区使用中性层次；输入、浮层高于阅读区。品牌色只表达操作和状态。 */
 :root {
   --ol-ui-system: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
-  --ol-ui: var(--font, var(--ol-ui-system));
+  --ol-ui: var(--ol-ui-system);
   --ol-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
-  /* 系统黑体不单独锁死字体栈，跟随界面字体；宋体/楷体仍由 data-ol-font 独立覆写。 */
+  /* 系统黑体与界面共用系统字体栈；宋体/楷体只由 data-ol-font 独立覆写正文变量。 */
   --ol-font: var(--ol-ui);
   --ol-size: 16px;
   --ol-leading: 1.7;
@@ -47,9 +47,19 @@
   --ol-panel-radius: 14px;
   --ol-thumb: color-mix(in srgb, var(--ol-muted) 48%, transparent);
 }
-/* 原生 ui-font 会在 .feature-panel 上重定义 --font；自定义属性在 :root 已求值，
-   不在面板同步重声明会让设置页停留在根级 Newsreader 而无法切到面板字体。 */
-:root .feature-panel {
+/* 基线 ui-font 样式表仍会给旧“新字体”注入 Newsreader；非游戏模式统一锁回系统无衬线，
+   面板与浮层选择器权重与 ui-font 相同且本表后加载，避免任何入口被暗中改回衬线。 */
+:root:not([data-game="on"]) {
+  --font: var(--ol-ui-system);
+}
+:root:root:root:not([data-game="on"]) :is(.feature-panel, .rtg-picker__menu) {
+  --font: var(--ol-ui-system);
+  --font-ui: var(--ol-ui-system);
+  --font-sans: var(--ol-ui-system);
+  font-family: var(--ol-ui-system);
+}
+/* 游戏模式原本跟随自己的像素字体；锁界面字体时不能把它一并抹掉。 */
+:root[data-game="on"] {
   --ol-ui: var(--font, var(--ol-ui-system));
 }
 :root[data-theme="dark"], :root.dark:not([data-theme="light"]) {
@@ -78,7 +88,6 @@
 }
 /* 旧皮肤也通过 accent 给标签、图标和实底按钮取色，必须区分两类前景。 */
 :root:root:not([data-game="on"]) {
-  /* 不在这里覆盖 --font：界面字体开关（ui-font 的 data-ui-font=classic）要能生效。 */
   --text: var(--ol-text);
   --text-dim: var(--ol-muted);
   --line: var(--ol-line);

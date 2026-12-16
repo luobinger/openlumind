@@ -5,11 +5,14 @@ Verifies on the real shipped dist bundles:
 1. main-*.js wraps both appearance-tab render registrations so the
    `__olReadingSettingsRow` hook runs for the visible panel and for the settings
    search index built in a detached container.
-2. The shipped ol-preferences.js mounts a searchable 正文字号 row (data-search-label)
-   with the 14–20 px range wired to the shared reading settings state.
+2. The shipped ol-preferences.js removes the legacy restart-only uiFont row (both
+   native-select simulations and the real mselect row), drops an emptied
+   settings-group, and mounts searchable 正文字号 + 阅读设置 rows for the visible
+   panel and the detached search index.
 3. The editor font-size label is renamed to 编辑器字号 in Simplified Chinese while
    the appearance reading-size row stays 正文字号.
-4. UI font switching, light custom-skin selector, DOM-only heading/lead semantics.
+4. Non-game UI and default body text resolve through --ol-ui-system; Songti/Kaiti
+   only override --ol-font, while game mode and the light custom-skin selector stay intact.
 5. Four-color reading palettes (three multi-color + monochrome) shipped in source
    and dist, the single structured list-meta highlight registered as
    `ol-reading-meta`, and regex highlighting removed.
@@ -67,6 +70,66 @@ def _strip_css_comments(text: str) -> str:
 
 
 class ReadingSettingsRowTests(unittest.TestCase):
+    def test_legacy_ui_font_row_predicate_matches_only_the_removed_switch(self) -> None:
+        """Extract the shipped predicate and prove it matches old uiFont rows without eating neighbors."""
+        prefs = (HERE / "ui" / "preferences.js").read_text(encoding="utf-8")
+        start = prefs.index("function isLegacyUiFontRow(")
+        brace = prefs.index("{", start)
+        depth = 0
+        end = brace
+        for index in range(brace, len(prefs)):
+            if prefs[index] == "{":
+                depth += 1
+            elif prefs[index] == "}":
+                depth -= 1
+                if depth == 0:
+                    end = index + 1
+                    break
+        function_source = prefs[start:end]
+        script = textwrap.dedent(r"""
+            const assert = require("node:assert/strict");
+            const isLegacyUiFontRow = new Function(
+              __FUNCTION_SOURCE__ + "; return isLegacyUiFontRow;"
+            )();
+            const row = ({ options = [], hint = "", mselect = false }) => ({
+              querySelectorAll(selector) {
+                return selector === "select option" ? options.map(value => ({ value })) : [];
+              },
+              querySelector(selector) {
+                if (selector === ".settings-row__hint") return hint ? { textContent: hint } : null;
+                if (selector === ".mselect .mselect__btn[aria-haspopup=\"listbox\"] .mselect__label") {
+                  return mselect ? {} : null;
+                }
+                return null;
+              },
+            });
+            assert.equal(isLegacyUiFontRow(row({ options: ["new", "classic"] })), true);
+            assert.equal(isLegacyUiFontRow(row({ options: ["new", "other", "classic"] })), true);
+            assert.equal(isLegacyUiFontRow(row({
+              hint: "新字体：英文 Newsreader、中文 Noto Sans SC。切换后重启软件生效",
+              mselect: true,
+            })), true);
+            assert.equal(isLegacyUiFontRow(row({ options: ["new"] })), false);
+            assert.equal(isLegacyUiFontRow(row({ options: ["classic"] })), false);
+            assert.equal(isLegacyUiFontRow(row({ hint: "布局、新外观与界面缩放" })), false);
+            assert.equal(isLegacyUiFontRow(row({
+              hint: "英文 Newsreader 与 Noto Sans SC",
+              mselect: false,
+            })), false);
+            assert.equal(isLegacyUiFontRow(row({ hint: "英文 Newsreader", mselect: true })), false);
+            console.log("PASS legacy uiFont row predicate");
+        """).replace("__FUNCTION_SOURCE__", json.dumps(function_source))
+        proc = subprocess.run(
+            ["node", "-e", script],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
+        self.assertEqual(proc.returncode, 0, f"node failed:\n{proc.stdout}\n{proc.stderr}")
+        self.assertIn("PASS legacy uiFont row predicate", proc.stdout)
+        self.assertIn("selectValues.includes('new') && selectValues.includes('classic')", function_source)
+        self.assertIn("hint.includes('Newsreader') && hint.includes('Noto Sans SC')", function_source)
+
     def test_dist_wraps_both_appearance_render_registrations(self) -> None:
         main_src = prsr.find_main(DIST).read_text(encoding="utf-8")
         self.assertEqual(main_src.count(prsr.NEW), 2)
@@ -79,8 +142,24 @@ class ReadingSettingsRowTests(unittest.TestCase):
         dist_prefs = (DIST / "assets" / "ol-preferences.js").read_text(encoding="utf-8")
         src_prefs = (HERE / "ui" / "preferences.js").read_text(encoding="utf-8")
         self.assertEqual(dist_prefs, src_prefs)
+        # 可见外观页与离线搜索索引共用该钩子；旧重启字体行必须在幂等返回前被移除。
+        self.assertIn("function isLegacyUiFontRow(row)", dist_prefs)
+        self.assertIn("selectValues.includes('new') && selectValues.includes('classic')", dist_prefs)
+        self.assertIn("hint.includes('Newsreader') && hint.includes('Noto Sans SC')", dist_prefs)
+        self.assertIn('.mselect .mselect__btn[aria-haspopup="listbox"] .mselect__label', dist_prefs)
+        self.assertIn("const group = row.closest('.settings-group');", dist_prefs)
+        self.assertIn("if (group && !group.querySelector('.settings-row')) group.remove();", dist_prefs)
+        legacy_cleanup = dist_prefs.index("if (!isLegacyUiFontRow(row)) continue;")
+        idempotent_return = dist_prefs.index("if (container.querySelector('.ol-reading-group')) return;")
+        self.assertLess(
+            legacy_cleanup,
+            idempotent_return,
+            "legacy uiFont cleanup must run before the reading-group idempotency return",
+        )
         self.assertIn("globalThis.__olReadingSettingsRow = readingSettingsRow;", dist_prefs)
         self.assertIn('data-search-label="正文字号"', dist_prefs)
+        self.assertIn('data-search-label="阅读设置"', dist_prefs)
+        self.assertIn("data-search-hint=\"阅读设置 正文阅读 正文字体", dist_prefs)
         self.assertIn('class="settings-row ol-reading-size-row"', dist_prefs)
         self.assertIn('min="14" max="20"', dist_prefs)
         self.assertIn("setSize(state.size + Number(button.dataset.olStep))", dist_prefs)
@@ -265,25 +344,57 @@ class ReadingSettingsRowTests(unittest.TestCase):
             self.assertNotIn("--ol-cool", block)
 
     def test_ui_font_chain_and_custom_skin_selector(self) -> None:
-        """静态守卫：字体变量必须穿透 .feature-panel，皮肤亮色不依赖显式 light。"""
+        """静态守卫：旧 uiFont 重启开关不再穿透，界面与默认正文锁到系统无衬线。"""
         ui = HERE / "ui"
         material = _strip_css_comments((ui / "material.css").read_text(encoding="utf-8"))
         self.assertIn("--ol-ui-system:", material)
-        self.assertEqual(material.count("--ol-ui: var(--font, var(--ol-ui-system));"), 2)
-        self.assertIn(":root .feature-panel", material)
-        self.assertIn("--ol-font: var(--ol-ui);", material)
+        self.assertEqual(material.count("--ol-ui: var(--ol-ui-system);"), 1)
+        self.assertEqual(material.count("--ol-font: var(--ol-ui);"), 1)
+        self.assertIn('--font: var(--ol-ui-system);', material)
+        self.assertIn(':root[data-game="on"]', material)
+        self.assertIn('--ol-ui: var(--font, var(--ol-ui-system));', material)
+        self.assertIn(':root:root:root:not([data-game="on"]) :is(.feature-panel, .rtg-picker__menu)', material)
+        self.assertNotIn(":root .feature-panel", material)
+        self.assertNotIn("data-ui-font", material)
+        self.assertNotIn("Newsreader", material)
+
+        for name in ("material.css", "preferences.css", "reading.css", "settings.css"):
+            css = _strip_css_comments((ui / name).read_text(encoding="utf-8"))
+            self.assertNotIn("data-ui-font", css, name)
+            self.assertNotIn("Newsreader", css, name)
 
         settings = _strip_css_comments((ui / "settings.css").read_text(encoding="utf-8"))
         self.assertNotIn("--font: var(--ol-ui)", settings)
+
+        preferences = _strip_css_comments((ui / "preferences.css").read_text(encoding="utf-8"))
+        self.assertEqual(preferences.count("--ol-font:"), 2)
+        self.assertIn(':root[data-ol-font="宋体"] { --ol-font:', preferences)
+        self.assertIn(':root[data-ol-font="楷体"] { --ol-font:', preferences)
+        self.assertNotIn("--ol-ui:", preferences)
 
         reading = _strip_css_comments((ui / "reading.css").read_text(encoding="utf-8"))
         self.assertIn(':root:root[data-skin="on"]:not([data-theme="dark"]):not([data-game="on"])', reading)
         self.assertNotIn('[data-skin="on"][data-theme="light"]', reading)
 
+        theme = _strip_css_comments((HERE / "ol-theme.css").read_text(encoding="utf-8"))
+        self.assertNotIn("var(--font", theme)
+
         dist_css = _strip_css_comments((DIST / "assets" / "ol-workbench.css").read_text(encoding="utf-8"))
-        self.assertEqual(dist_css.count("--ol-ui: var(--font, var(--ol-ui-system));"), 2)
+        self.assertEqual(dist_css.count("--ol-ui: var(--ol-ui-system);"), 1)
+        self.assertEqual(dist_css.count("--ol-font: var(--ol-ui);"), 1)
+        self.assertNotIn("data-ui-font", dist_css)
+        self.assertNotIn("Newsreader", dist_css)
         self.assertNotIn("--font: var(--ol-ui)", dist_css)
         self.assertIn(':root:root[data-skin="on"]:not([data-theme="dark"]):not([data-game="on"])', dist_css)
+
+        html = (DIST / "index.html").read_text(encoding="utf-8")
+        legacy_font = re.search(r'href="/assets/ui-font-[^"]+\.css"', html)
+        self.assertIsNotNone(legacy_font, "baseline ui-font stylesheet link missing")
+        self.assertLess(
+            html.index(legacy_font.group(0)),
+            html.index('href="/assets/ol-workbench.css"'),
+            "font lock must load after the baseline ui-font stylesheet",
+        )
 
     def test_review_guards_game_mode_font_skin_palette_accent(self) -> None:
         ui = HERE / "ui"
@@ -293,9 +404,12 @@ class ReadingSettingsRowTests(unittest.TestCase):
         prefs_css = (ui / "preferences.css").read_text(encoding="utf-8")
         self.assertIn(':root[data-game="on"] .ol-reading-button { display: none; }', prefs_css)
 
-        # 界面字体开关：material.css 不得再覆盖 --font。
+        # 界面字体锁：material.css 只允许游戏模式回落基线字体，常规界面不再跟随 --font。
         material = (ui / "material.css").read_text(encoding="utf-8")
         self.assertNotIn("--font: var(--ol-ui)", material)
+        self.assertIn(':root:not([data-game="on"])', material)
+        self.assertIn('--font: var(--ol-ui-system);', material)
+        self.assertIn(':root[data-game="on"]', material)
         # 自定义皮肤半透规则仍被后加载的样式表保留。
         self.assertIn('[data-skin="on"]', (ui / "controls.css").read_text(encoding="utf-8"))
         self.assertIn("var(--editor-bg-opaque) 82%", (ui / "reading.css").read_text(encoding="utf-8"))

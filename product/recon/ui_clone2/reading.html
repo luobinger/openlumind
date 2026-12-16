@@ -449,6 +449,34 @@ addEventListener('load', async () => {
     check(getComputedStyle(previewH2).borderTopWidth === '1px', '预览 h2 缺少章节顶线');
     const sPreCode = document.querySelector('#s-pre-code');
     check(!!sPreCode, '回归页缺少 pre > code');
+    const rootVar = name => getComputedStyle(root).getPropertyValue(name).trim();
+    const fontSelect = dialog.querySelector('select[name=font]');
+    const fontNames = Array.from(fontSelect.options).map(option => option.value);
+    check(fontNames.join('|') === '系统黑体|宋体|楷体', '正文字体选项不符: ' + fontNames.join('|'));
+    const uiFont = () => getComputedStyle(document.querySelector('.ol-preview-bar')).fontFamily;
+    const bodyFont = () => getComputedStyle(document.querySelector('#s-inline')).fontFamily;
+    const systemUi = uiFont();
+    const systemBody = bodyFont();
+    check(rootVar('--ol-ui') === rootVar('--ol-ui-system'), '--ol-ui 未锁定系统无衬线: ' + rootVar('--ol-ui'));
+    check(rootVar('--ol-font') === rootVar('--ol-ui-system'), '--ol-font 未收敛到系统无衬线: ' + rootVar('--ol-font'));
+    check(systemUi === systemBody && !/Newsreader|Songti|Kaiti/.test(systemUi), '系统黑体未统一使用系统无衬线: ' + systemBody);
+    const setFont = name => {
+      fontSelect.value = name;
+      fontSelect.dispatchEvent(new Event('change'));
+    };
+    setFont('宋体');
+    check(/Songti|STSong|SimSun/.test(bodyFont()), '宋体未覆盖正文字体: ' + bodyFont());
+    check(uiFont() === systemUi, '宋体误改外围界面字体: ' + uiFont());
+    setFont('楷体');
+    check(/Kaiti|STKaiti|KaiTi/.test(bodyFont()), '楷体未覆盖正文字体: ' + bodyFont());
+    check(uiFont() === systemUi, '楷体误改外围界面字体: ' + uiFont());
+    setFont('系统黑体');
+    check(bodyFont() === systemUi && !/Newsreader|Songti|Kaiti/.test(bodyFont()), '系统黑体未恢复干净无衬线: ' + bodyFont());
+    root.dataset.skin = 'on';
+    root.dataset.theme = 'dark';
+    check(uiFont() === systemUi && bodyFont() === systemUi, '皮肤或暗色主题改变了字体链路');
+    root.dataset.theme = 'light';
+    delete root.dataset.skin;
     const codeSelect = dialog.querySelector('select[name=code]');
     const setCode = name => {
       codeSelect.value = name;
@@ -552,13 +580,18 @@ addEventListener('load', async () => {
     check(sameTexts(metaTexts(), baseMeta), '关闭预览后第四色残留: ' + JSON.stringify(metaTexts()));
     setTheme(false);
 
-    // 游戏模式清空并注销第四色高亮，退出后恢复。
+    // 游戏模式清空并注销第四色高亮，同时保留自身字体；退出后全部恢复。
+    const normalUiFont = uiFont();
+    root.style.setProperty('--font', '"Fusion Pixel 12", monospace');
     root.dataset.game = 'on';
     await tick();
     check(!CSS.highlights.has('ol-reading-meta') && metaTexts().length === 0, '游戏模式未清空第四色高亮');
+    check(uiFont().includes('Fusion Pixel 12'), '游戏模式像素字体被界面字体锁覆盖: ' + uiFont());
     delete root.dataset.game;
+    root.style.removeProperty('--font');
     await tick();
     check(CSS.highlights.has('ol-reading-meta') && sameTexts(metaTexts(), baseMeta), '退出游戏模式未恢复第四色高亮');
+    check(uiFont() === normalUiFont, '退出游戏模式未恢复系统无衬线: ' + uiFont());
 
     // 流式 DOM 变动：新增段落与文本节点更新都必须同步语义标注，且不拆分文本节点。
     const stream = document.createElement('div');
@@ -635,7 +668,36 @@ addEventListener('load', async () => {
     const settings = document.createElement('div');
     const grid = document.createElement('div');
     grid.className = 'appearance-theme-grid';
-    settings.append(grid);
+    const legacySelectGroup = document.createElement('div');
+    legacySelectGroup.className = 'settings-group ui-mode-settings';
+    legacySelectGroup.innerHTML = `
+      <h3 class="settings-group__title">界面模式</h3>
+      <div class="settings-row settings-row--legacy-select">
+        <div class="settings-row__meta">
+          <span class="settings-row__label">字体</span>
+          <span class="settings-row__hint">旧字体开关</span>
+        </div>
+        <div class="settings-row__control">
+          <select>
+            <option value="new">新字体</option>
+            <option value="classic">旧版字体</option>
+          </select>
+        </div>
+      </div>`;
+    const legacyMselectGroup = document.createElement('div');
+    legacyMselectGroup.className = 'settings-group kept-ui-mode';
+    legacyMselectGroup.innerHTML = `
+      <div class="settings-row kept-layout-row"><span class="settings-row__label">界面缩放</span></div>
+      <div class="settings-row kept-legacy-mselect-row">
+        <div class="settings-row__meta">
+          <span class="settings-row__label">字体</span>
+          <span class="settings-row__hint">新字体：英文 Newsreader、中文 Noto Sans SC。切换后重启软件生效</span>
+        </div>
+        <div class="settings-row__control">
+          <div class="mselect"><button type="button" class="settings-input mselect__btn" aria-haspopup="listbox" aria-expanded="false"><span class="mselect__label">新字体</span></button></div>
+        </div>
+      </div>`;
+    settings.append(grid, legacySelectGroup, legacyMselectGroup);
     document.body.append(settings);
     window.__olReadingSettingsRow(settings);
     window.__olReadingSettingsRow(settings);
@@ -644,7 +706,14 @@ addEventListener('load', async () => {
     check(!wrongPage.querySelector('.ol-reading-group'), '无外观网格的页面被误插正文阅读组');
     const sizeRow = settings.querySelector('.ol-reading-size-row');
     check(settings.querySelectorAll('.ol-reading-group').length === 1, '正文字号设置行重复');
+    check(settings.querySelector('.ol-reading-group .settings-group__title')?.textContent === '正文阅读', '正文阅读分组标题不符');
     check(sizeRow?.dataset.searchLabel === '正文字号' && sizeRow.dataset.searchHint.includes('字号'), '正文字号未接入设置搜索');
+    const openRow = settings.querySelector('.ol-reading-open-row');
+    check(openRow?.dataset.searchLabel === '阅读设置' && openRow.dataset.searchHint.includes('正文字体'), '阅读设置行未接入设置搜索');
+    check(!settings.querySelector('.settings-row--legacy-select'), '模拟旧字体 select 行未移除');
+    check(!settings.querySelector('.kept-legacy-mselect-row'), '真实 mselect 旧字体行未移除');
+    check(!settings.querySelector('.ui-mode-settings'), '旧字体行挖空后的父分组残留');
+    check(!!settings.querySelector('.kept-ui-mode .kept-layout-row'), '移除旧字体行误删同组其他设置行');
     const sizeInput = sizeRow.querySelector('input');
     check(sizeInput.value === '16' && !sizeRow.querySelector('[data-ol-step="-1"]').disabled, '初始字号不同步');
     sizeRow.querySelector('[data-ol-step="1"]').click();

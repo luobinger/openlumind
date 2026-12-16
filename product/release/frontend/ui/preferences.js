@@ -222,7 +222,7 @@
   appearance.addEventListener('click', openPreferences);
   const scheme = matchMedia('(prefers-color-scheme: dark)');
   const followKey = 'openlumind.followSystem';
-  // 与正式版 ui-font 共用主题键。跟随系统时仍写入已解析的主题，供下次启动首帧读取。
+  // 与基线界面共用主题键。跟随系统时仍写入已解析的主题，供下次启动首帧读取。
   const themeKey = 'michael-ide.ui-theme';
   let follow = false;
   try { follow = localStorage.getItem(followKey) === '1'; } catch { /* 仅在当前窗口生效。 */ }
@@ -328,13 +328,29 @@
     }
   }
 
-  /** 外观页每次渲染（含设置搜索在脱离文档的容器里建索引）都会调用，补上正文阅读设置组。 */
+  // 旧 uiFont 行是基线外观页里仍需重启的 mselect；精确识别原生 select 模拟行和真实 mselect，
+  // 避免误删主题、皮肤、缩放等普通设置行。
+  function isLegacyUiFontRow(row) {
+    const selectValues = Array.from(row.querySelectorAll('select option'), option => option.value);
+    if (selectValues.includes('new') && selectValues.includes('classic')) return true;
+    const hint = row.querySelector('.settings-row__hint')?.textContent || '';
+    return hint.includes('Newsreader') && hint.includes('Noto Sans SC') &&
+      !!row.querySelector('.mselect .mselect__btn[aria-haspopup="listbox"] .mselect__label');
+  }
+
+  /** 外观页每次渲染（含设置搜索在脱离文档的容器里建索引）都会调用：先删旧字体行，再补正文阅读组。 */
   function readingSettingsRow(container) {
     if (!container || typeof container.querySelector !== 'function') return;
-    if (container.querySelector('.ol-reading-group')) return;
     // 只认外观页：异步渲染返回时用户可能已切到别的页签，不能在编辑器页末尾硬塞。
     const grid = container.querySelector('.appearance-theme-grid');
     if (!grid) return;
+    for (const row of Array.from(container.querySelectorAll('.settings-row'))) {
+      if (!isLegacyUiFontRow(row)) continue;
+      const group = row.closest('.settings-group');
+      row.remove();
+      if (group && !group.querySelector('.settings-row')) group.remove();
+    }
+    if (container.querySelector('.ol-reading-group')) return;
     const group = document.createElement('div');
     group.className = 'settings-group ol-reading-group';
     group.innerHTML = `

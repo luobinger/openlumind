@@ -624,7 +624,7 @@
   border: 0;
   background: color-mix(in srgb, var(--text, #1f2328) 6%, transparent);
   color: var(--text, #1f2328);
-  font: 400 12.5px/1 var(--font, -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif);
+  font: 400 12.5px/1 var(--ol-ui);
   text-transform: none;
   letter-spacing: normal;
   white-space: nowrap;
