@@ -4,8 +4,8 @@
 
 - 隔离 worktree 分支：`kettu/2termtask-resultunknown-storeunavailable`；任务指定基线 `4e0161f5365e49d14307711beae5e8266bd8e7ef`（线 1 `kettu/openlumind-60s` 的最终状态提交，未改动线 1 已修复的压缩与超时逻辑）。
 - 代码提交：`46bd333371c3f1fcd452e604190ea44816286217`（`fix(agent): 修复 termtask 启动等待误判与阻塞态旁路`）。
-- 本轮只改源码、发布前端补丁、测试与状态文档；未执行 `install_app.sh install`，未执行 `git push`，未触碰冻结的 `dev` / `main`。
-- 已装应用保持 `~/Applications/OpenLumind.app`（`lumind-ide` SHA-256 `943e22fa8d0396b83ff7b3e617ccd3657f0af9be7157bdb526ed868be0c9d0fc`，`943e22fa…`）；本轮修复尚未装入。
+- 代码、测试与状态文档全部在隔离分支完成后，按用户当轮明确授权执行 `install_app.sh build` / `install` / `verify` 覆盖安装；未执行 `git push`，未触碰冻结的 `dev` / `main`。
+- 已装应用已更新为 `~/Applications/OpenLumind.app`（`lumind-ide` SHA-256 `f97f8dadb673f32d48654ac79b721d948895342cc88c30c1615e51fb57d0f7a7`，`f97f8dad…`）；前一轮 `943e22fa8d0396b83ff7b3e617ccd3657f0af9be7157bdb526ed868be0c9d0fc` 成为历史已装基线。
 - 红线文件 `reverse-engineering/`、`.zcode-site.json`、`website/tutorial/*`、`~/.mrdayone/`、`~/.lumind/`、`~/.openlumind/` 均未修改或提交。
 
 ## 根因
@@ -34,8 +34,21 @@
 
 变异自测：`test_termtask_not_started.py` 对删除 `termtaskStarting`、翻转 `not_started`/`shell_exited`、删除 `ok:false`、删除标记五组变异均使 `--check` 转红，还原后转绿。
 
+
+## 覆盖安装与实包核验（2026-12-16 22:21，用户明确授权）
+
+- 构建源：隔离 worktree `kettu/2termtask-resultunknown-storeunavailable` @ `7212b8b6`（product 代码 `46bd333`）；执行前分支与工作区干净，无运行中的 `OpenLumind` / `lumind-ide` / `openlumind-brain` 进程。
+- 构建/安装/校验：`bash product/scripts/install_app.sh build` exit 0（452.96s）；`install` exit 0（2.98s）；`verify` exit 0。新安装路径 `~/Applications/OpenLumind.app`，bundle id `ai.openlumind`，版本 `1.2.0`。
+- 已装二进制：`lumind-ide` SHA-256 `f97f8dadb673f32d48654ac79b721d948895342cc88c30c1615e51fb57d0f7a7`（与构建产物 `product/app/target/release/bundle/macos/OpenLumind.app/Contents/MacOS/lumind-ide` 哈希一致）；`openlumind-brain` `b25bcb47ee32d32e876d78ecea7101754b324c212df497624818a83a12fd5b5c`；`openlumind-browser-host` `72e190adc88efe237042d95d6f8be0675da5a2cd96adb72a8837bad8deba6766`。
+- 签名：`Authority=Lumind Local Signing`，`Identifier=ai.openlumind`，arm64 thin；`codesign --verify --deep --strict ~/Applications/OpenLumind.app` 通过；designated requirement 使用稳定证书叶 `H"49d2b75b3acc127477f568c156288126a2b81198"`。
+- 随包资源与扩展：`openlumind-brain --check-resources` 输出 `{bundled_skills:116, files:1624, knowledge_chunks:2046, resource_version:"e230904f83bf23bea19d3af2c23c84afaff4083ab7f56a8c1dccb96ea53358a1", tools:92, tools_legacy_v3:144, tools_v2:142}`；`openlumind-browser-host --check-extension` 输出 `chrome-extension://fbeopeefklpncoppagkjephphmmjknfa/`。
+- 回滚备份与残留：本次 `install` 生成 `OpenLumind.app.bak-20261216-222105`；`clean_build_artifacts.sh --yes` 保留最新一份并清理旧备份 `OpenLumind.app.bak-20261216-162404`。`~/Applications/` 仅有 `OpenLumind.app` 与 `OpenLumind.app.bak-20261216-222105`，无 `.new` 或更旧 `.app`；`/Applications/` 无 OpenLumind；LaunchServices 仅注册 `~/Applications/OpenLumind.app`。构建工作树内 `product/app/target/release/bundle/macos/OpenLumind.app` 为脚本约定的保留构建产物。
+- 补丁实包标记：构建生成的 `product/app/dist/assets/main-CGE5mEQB.js`（mtime 22:13:31，先于 tauri 构建 22:20:57）含线 1 `/*openlumind-compact-window-v2*/`、`/*openlumind-compact-runtime-v4*/` 与 `wide` 真值分支 `_0x274cac===!(-0x1bde+-0x1f31+0x1*0x3b0f)`（求值为 `=== true`），以及线 2 `/*openlumind-termtask-start-v1*/` 与 `'termtaskStarting':_0xdd9d56`、`'shellExited':!_0xdd9d56`、`'ok':false`；`dist/assets/agent/decision.js` 与 `runtime.js` 含 `isTermtaskStarting` / `isExecutionUnknown` / `pendingStart`。Tauri 包将前端压缩嵌入 `lumind-ide`，已装二进制与构建包哈希一致。
+- 用户数据只读核验（未写入、未清理）：`~/Library/Application Support/ai.openlumind/conversations.sqlite3` 332,316,672 B（mtime Dec 16 20:41:26）、`conversations.sqlite3-shm` 32768 B、`conversations.sqlite3-wal` 0 B（mtime Dec 16 21:24:31）、`custom-models.json` 1774 B（mtime Dec 15 12:29:46）、`session.json` 2,336,835 B（mtime Dec 16 21:26:07）、`memory-episodes.json` 526,063 B（mtime Dec 16 21:26:07）均在且安装前后一致；《星海誓约》保留现场文件 `~/.openlumind/memory/sessions/af8a49df92dcf5cb/mxpvfjhe28h5.md`（4393 B，mtime 20:33:58）、`~/.openlumind/projects/af8a49df92dcf5cbd1298d26/activity.jsonl`（35427 B，mtime 20:33:59）与 `.../sessions/e9c3c369...json`（912 B，mtime 20:33:59）均保留；`~/.openlumind`、`~/.lumind`、`mcp.json`、`crash.log` mtime 未变。
+- 状态文档门禁：`python3 product/recon/hygiene/test_status_consistency.py` 2/2 passed；`python3 product/recon/hygiene/test_doc_links.py` 3/3 passed（活跃日志 2 份、无断链）。
+
 ## 未覆盖项与残余风险
 
-- 本轮未执行覆盖安装与真机桌面行为复测；仅做源码、dist 补丁、单测与离线门禁验证。
-- `termtask not_started` 在正式桌面宿主中的 Windows 慢启动真实 20 秒场景未实测；契约由补丁字段与宿主模块单测覆盖。
+- 已完成官方覆盖安装、签名/资源/扩展/补丁标记与只读用户数据核验；覆盖安装后未启动桌面应用做真实交互或 `/health` 真机冒烟（用户本轮要求仅构建安装与核验）。
+- `termtask not_started` 在正式桌面宿主中的 Windows 慢启动真实 20 秒场景未实测；契约由补丁字段、dist 标记与宿主模块单测覆盖。
 - 其余外部副作用工具若未列入 `evidence.js` 归类，冻结前端仍按既有行为处理，后续如发现新旁路需沿用同一 fail-closed 口径补齐。

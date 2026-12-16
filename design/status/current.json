@@ -4,20 +4,20 @@
   "binary_name": "lumind-ide",
   "installed_app_path": "~/Applications/OpenLumind.app",
   "installed_binary_name": "lumind-ide",
-  "installed_sha256": "943e22fa8d0396b83ff7b3e617ccd3657f0af9be7157bdb526ed868be0c9d0fc",
-  "installed_sha256_short": "943e22fa…",
+  "installed_sha256": "f97f8dadb673f32d48654ac79b721d948895342cc88c30c1615e51fb57d0f7a7",
+  "installed_sha256_short": "f97f8dad…",
   "installed_date": "2026-12-16",
-  "rollback_backup": "OpenLumind.app.bak-20261216-162404",
+  "rollback_backup": "OpenLumind.app.bak-20261216-222105",
   "latest_session_log": "design/status/session_log_2026-12-16_termtask启动误判与阻塞态旁路根因修复.md",
-  "latest_session_title": "2026-12-16 线 2：termtask not_started 误判、reconcile cancel 误报与阻塞态脚本旁路根因修复（kettu/2termtask-resultunknown-storeunavailable 46bd333，全门禁通过，未安装未推送）",
-  "source_branch": "feat/skills-delivery-bundle",
-  "installed_source_commit": "fc759314",
+  "latest_session_title": "2026-12-16 线 2：termtask not_started 误判、reconcile cancel 误报与阻塞态脚本旁路根因修复（kettu/2termtask-resultunknown-storeunavailable 46bd333，全门禁通过并已覆盖安装，未推送）",
+  "source_branch": "kettu/2termtask-resultunknown-storeunavailable",
+  "installed_source_commit": "7212b8b63aef871fb08ddae3e44b1b76c91302df",
   "latest_code_commit": "46bd333371c3f1fcd452e604190ea44816286217",
   "active_worktree_branch": "kettu/2termtask-resultunknown-storeunavailable",
   "active_worktree_base_commit": "4e0161f5365e49d14307711beae5e8266bd8e7ef",
-  "source_base_commit": "fc759314",
+  "source_base_commit": "4e0161f5365e49d14307711beae5e8266bd8e7ef",
   "status_closeout_commit": "7358758c",
-  "head_policy": "已装应用 ~/Applications/OpenLumind.app（lumind-ide 943e22fa…，openlumind-brain b8bc5e7a…）自 feat/skills-delivery-bundle @ fc759314 的干净独立 worktree 构建并覆盖安装，不含主工作区未提交代码；包含 2026-12-16 正文四色阅读配色、8 类信息卡片与 30 张 3D 图标、外观页旧字体开关移除；未推送；dev (7a0caad1) 与 main (6dc2a70e) 保持冻结；主工作区仍有未提交的图片验收/修复改动待后续单独收口。",
+  "head_policy": "已装应用 ~/Applications/OpenLumind.app（lumind-ide f97f8dad…，openlumind-brain b25bcb47…）自隔离 worktree 分支 kettu/2termtask-resultunknown-storeunavailable @ 7212b8b6（代码 46bd333，基于线 1 4e0161f5）构建并覆盖安装，包含线 1 压缩窗口/超时重试修复与线 2 termtask not_started/阻塞态旁路修复；未推送；dev (7a0caad1) 与 main (6dc2a70e) 保持冻结；用户主工作区未提交改动未纳入本包。",
   "repair_policy_2026_12_16": {
     "date": "2026-12-16",
     "scope": "source and dist",
@@ -28,7 +28,7 @@
     "observed": "原测试失败→静态检查未验收→单例复测未验收→同目录回归后通过",
     "limits": "依赖修复意图识别和测试回执；未做桌面安装包、真实模型和跨重启实测。"
   },
-  "installed_worktree_changes": "none: installed from clean independent worktree at fc759314; main worktree uncommitted image-artifact/prompt changes excluded",
+  "installed_worktree_changes": "none: installed from clean isolated worktree kettu/2termtask-resultunknown-storeunavailable at 7212b8b6 (code 46bd333); main workspace uncommitted changes excluded",
   "compaction_stability_fix_2026_12_16": {
     "verified_at": "2026-12-16",
     "status": "fixed and committed in isolated worktree kettu/openlumind-60s; all required gates passed; not installed or pushed; dev/main untouched",
@@ -81,7 +81,7 @@
   },
   "line2_termtask_reconcile_fix_2026_12_16": {
     "verified_at": "2026-12-16",
-    "status": "fixed and committed in isolated worktree kettu/2termtask-resultunknown-storeunavailable; all required gates passed; not installed or pushed; dev/main untouched",
+    "status": "fixed, committed and installed in isolated worktree kettu/2termtask-resultunknown-storeunavailable; all required gates passed; not pushed; dev/main untouched",
     "branch": "kettu/2termtask-resultunknown-storeunavailable",
     "base_commit": "4e0161f5365e49d14307711beae5e8266bd8e7ef",
     "code_commit": "46bd333371c3f1fcd452e604190ea44816286217",
@@ -119,10 +119,27 @@
     },
     "mutation_evidence": "test_termtask_not_started 删除 termtaskStarting、翻转 not_started/shell_exited、删除 ok:false、删除标记五组变异均使 --check 转红后还原全绿；连续两轮回归在旧 cancel/快照旁路下会触发无效 cancel 或执行脚本而转红",
     "residual_risks": [
-      "未执行覆盖安装与真机桌面行为复测；仅源码、dist 补丁、单测与离线门禁验证",
-      "Windows 慢启动约 20 秒的真实 termtask not_started 场景未实测，契约由补丁字段与宿主单测覆盖"
+      "覆盖安装后未启动桌面应用做真实交互/真机 /health 冒烟，仅完成官方 verify、产物与只读用户数据核验",
+      "Windows 慢启动约 20 秒的真实 termtask not_started 场景未实测，契约由补丁字段、dist 标记与宿主单测覆盖"
     ],
-    "boundaries": "未执行 install_app.sh install、未执行 git push、未触碰 dev/main、未修改 reverse-engineering/.zcode-site.json/website/tutorial/~/.mrdayone/~/.lumind/~/.openlumind"
+    "boundaries": "按用户明确授权执行 install_app.sh build/install/verify 覆盖安装；未执行 git push、未触碰 dev/main；用户数据 ~/Library/Application Support/ai.openlumind/、~/.openlumind/、~/.lumind/ 只读核验且未写入未清理；未修改 reverse-engineering/.zcode-site.json/website/tutorial/~/.mrdayone",
+    "installed_at": "2026-12-16 22:21:05",
+    "installed_app_path": "~/Applications/OpenLumind.app",
+    "installed_sha256": "f97f8dadb673f32d48654ac79b721d948895342cc88c30c1615e51fb57d0f7a7",
+    "installed_sha256_short": "f97f8dad…",
+    "installed_brain_sha256": "b25bcb47ee32d32e876d78ecea7101754b324c212df497624818a83a12fd5b5c",
+    "installed_browser_host_sha256": "72e190adc88efe237042d95d6f8be0675da5a2cd96adb72a8837bad8deba6766",
+    "rollback_backup": "OpenLumind.app.bak-20261216-222105",
+    "install_verify": {
+      "build": "install_app.sh build exit 0 (452.96s, 2026-12-16 22:21)",
+      "install": "install_app.sh install exit 0 (2.98s); old backup OpenLumind.app.bak-20261216-162404 removed by clean_build_artifacts --yes",
+      "verify": "install_app.sh verify exit 0; codesign --verify --deep --strict ok; authority Lumind Local Signing; bundle id ai.openlumind; arm64 thin; designated requirement certificate leaf H\"49d2b75b3acc127477f568c156288126a2b81198\"",
+      "brain_resources": "openlumind-brain --check-resources: 1624 files / 116 bundled_skills / 92 tools / tools_legacy_v3 144 / tools_v2 142 / 2046 knowledge_chunks / resource_version e230904f83bf23bea19d3af2c23c84afaff4083ab7f56a8c1dccb96ea53358a1",
+      "browser_host": "openlumind-browser-host --check-extension: chrome-extension://fbeopeefklpncoppagkjephphmmjknfa/",
+      "bundled_frontend_markers": "product/app/dist/assets/main-CGE5mEQB.js contains openlumind-compact-window-v2, openlumind-compact-runtime-v4, wide check equivalent (_0x274cac===!(-0x1bde+-0x1f31+0x1*0x3b0f) === true), openlumind-termtask-start-v1, termtaskStarting field; dist/assets/agent/{decision,runtime}.js contain isTermtaskStarting/isExecutionUnknown/pendingStart; installed lumind-ide hash equals built bundle hash; dist built 22:13:31 before tauri build finished 22:20:57",
+      "residuals": "~/Applications has OpenLumind.app + OpenLumind.app.bak-20261216-222105 only (no .new/older .app); /Applications has no OpenLumind; LaunchServices registers only installed ~/Applications/OpenLumind.app",
+      "user_data": "read-only verified unchanged: conversations.sqlite3 332316672 B mtime Dec 16 20:41:26; custom-models.json 1774 B mtime Dec 15 12:29:46; ~/.openlumind memory/sessions/.../mxpvfjhe28h5.md, projects/.../activity.jsonl, session json present with mtime 20:33:58-59 unchanged"
+    }
   },
   "branch_freeze": {
     "since": "2026-12-15",
@@ -131,7 +148,7 @@
       "main"
     ],
     "status": "frozen",
-    "reason": "前期已装版本（feat/skills-delivery-bundle @ dd1aa66）存在稳定性缺陷；当前已更新安装至 fc759314（lumind-ide 943e22fa…）并保留冻结门禁直到全量收口验收；主工作区仍有未提交的图片验收/修复改动待后续单独收口",
+    "reason": "dev 与 main 自 2026-12-15 起冻结，禁止改动、合并、推送；当前已装包为 kettu/2termtask-resultunknown-storeunavailable @ 7212b8b6（代码 46bd333，lumind-ide f97f8dad…），包含线 1/线 2 修复；解冻或合并到 dev 需用户明确批准。",
     "rule": "dev 与 main 自 2026-12-15 起冻结，禁止改动、合并、推送；所有修复只在 feat/skills-delivery-bundle 上进行；解冻或合并到 dev 需用户明确批准。",
     "merge_gate": [
       "Rust 单测（cargo test --locked --lib）全绿",
@@ -142,8 +159,8 @@
     ],
     "approved_by": "用户（2026-12-15 指令；解冻/合并到 dev 须用户另行明确批准）"
   },
-  "source_delivery": "已装应用自 feat/skills-delivery-bundle @ fc759314（fc759314cac57c44a6759a59a85eda37c40ddae5）的干净独立 worktree 构建并覆盖安装（lumind-ide 943e22fa…、openlumind-brain b8bc5e7a…），回滚点 OpenLumind.app.bak-20261216-162404；未推送、未合入 dev/main。",
-  "source_vs_installed": "安装源与已装包对齐：已装包自干净独立 worktree @ fc759314（fc759314cac57c44a6759a59a85eda37c40ddae5）构建，包含 820110ac / c77cbb6b / 2abf77ed / f01db95b / fc759314 全部提交；主工作区另有未提交的图片验收/修复改动，未纳入本包，待后续单独收口；dev 7a0caad1 / main 6dc2a70e 冻结且未包含该分支，未推送。",
+  "source_delivery": "已装应用自隔离 worktree kettu/2termtask-resultunknown-storeunavailable @ 7212b8b6（代码提交 46bd333371c3f1fcd452e604190ea44816286217，基于线 1 4e0161f5365e49d14307711beae5e8266bd8e7ef）的干净独立 worktree 构建并覆盖安装（lumind-ide f97f8dad…、openlumind-brain b25bcb47…、openlumind-browser-host 72e190ad…），回滚点 OpenLumind.app.bak-20261216-222105；未推送、未合入 dev/main。",
+  "source_vs_installed": "安装源与已装包对齐：已装包自干净独立 worktree @ 7212b8b6（product 代码 46bd333）构建，包含线 1 4e0161f5 与线 2 46bd333 全部修复；主工作区未提交改动未纳入本包；dev 7a0caad1 / main 6dc2a70e 冻结且未包含该分支，未推送。",
   "image_artifact_verification": {
     "verified_at": "2026-12-16",
     "status": "historical: fixed in working tree at that time; the 11:26 install was superseded by the 16:24 clean-worktree install from fc759314",
