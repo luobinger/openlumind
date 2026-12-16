@@ -1,6 +1,6 @@
 /* 使用属性选择切换字体和色彩，主题切换会重新解析引用的色板。 */
-:root[data-ol-font="宋体"] { --ol-font: 'Songti SC', 'STSong', 'Noto Serif SC', serif; }
-:root[data-ol-font="楷体"] { --ol-font: 'Kaiti SC', 'STKaiti', 'KaiTi', serif; }
+:root[data-ol-font="宋体"] { --ol-font: 'Songti SC', 'STSong', 'SimSun', 'Noto Serif SC', 'Noto Serif CJK SC', serif; }
+:root[data-ol-font="楷体"] { --ol-font: 'Kaiti SC', 'STKaiti', 'KaiTi', 'Noto Serif CJK SC', serif; }
 :root:root[data-ol-palette="暖橘 / 青绿"] { --ol-title: var(--ol-warm); --ol-section: var(--ol-cool); }
 :root:root[data-ol-palette="青绿 / 暖橘"] { --ol-title: var(--ol-cool); --ol-section: var(--ol-warm); }
 /* 层级色与控件强调色解耦，避免切换主色后小号正文失去对比度。 */
@@ -22,6 +22,8 @@
   --ol-snippet-bg: #252432;
 }
 ::highlight(ol-reading-label) { color: var(--ol-section); }
+::highlight(ol-reading-value) { color: var(--ol-emphasis); }
+::highlight(ol-reading-time) { color: var(--ol-title); }
 :root:root[data-ol-palette="单色"] { --ol-title: var(--ol-ink); --ol-section: var(--ol-ink); }
 :root[data-ol-code="石墨"] { --ol-pre-bg: #1b1e22; --ol-pre-fg: #edf1f3; }
 :root[data-ol-code="瓷白"] { --ol-pre-bg: #f6f8fa; --ol-pre-fg: #202326; }
@@ -29,7 +31,7 @@
   background: var(--ol-pre-bg) !important;
   color: var(--ol-pre-fg) !important;
 }
-:root[data-ui-mode="game"] .ol-reading-button { display: none; }
+:root[data-game="on"] .ol-reading-button { display: none; }
 :root .assistant__actions button.ol-reading-button {
   font: 600 14px/1 var(--ol-ui);
   min-width: 26px;
@@ -163,9 +165,13 @@
 .ol-quick button[aria-pressed="true"]:enabled { background: var(--ol-selected); font-weight: 600; color: var(--ol-ink); }
 .ol-quick button:focus-visible, button.ol-appearance-reading:focus-visible { outline: 2px solid var(--ol-cool); outline-offset: 1px; }
 button.ol-appearance-reading {
-  display: block;
-  margin: 0 0 20px;
-  padding: 8px 14px;
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  margin: 0;
+  padding: 6px 12px;
   background: var(--ol-card);
   border: 1px solid var(--ol-line);
+  border-radius: 8px;
+  box-shadow: var(--ol-highlight);
 }

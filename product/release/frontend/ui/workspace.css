@@ -58,8 +58,8 @@
   background: var(--ol-sheet);
   border-radius: var(--ol-panel-radius);
   box-shadow: var(--ol-trim);
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
+  -webkit-backdrop-filter: var(--ol-surface-blur);
+  backdrop-filter: var(--ol-surface-blur);
 }
 :root[data-ui-mode="desktop"]:not([data-game="on"]) :is(.desk-sec__label, .desk-side-label, .desk-sess__age, .desk-account__plan) {
   color: var(--ol-muted);

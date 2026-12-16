@@ -5,14 +5,13 @@
 思考卡片标题、焦点环等组件把 #1a73e8 直接写在属性值里（dist 里共 78 处），
 只换变量会留下橘色主界面 + 蓝色按钮和焦点框的混搭。
 
-替换规则：
-  *.css: #1a73e8 -> var(--accent), #1a73e8RR -> rgba(217,119,87,RR/255)
-  *.js:  #1a73e8 -> #d97757,      #1a73e8RR -> rgba(217,119,87,RR/255)
+替换规则（青绿主色，与 ui/material.css 的 --ol-action / --ol-cool 同系）：
+  *.css: #1a73e8 -> var(--accent), #1a73e8RR -> rgba(0,116,96,RR/255)
+  *.js:  #1a73e8 -> #007460,      #1a73e8RR -> rgba(0,116,96,RR/255)
 （JS 内联 HTML/SVG 字面量同时覆盖，保证 0.14.32 所有 chunk 无 #1a73e8 蓝色残留）
-两套主题的 --accent 都是 #d97757，所以 8 位 hex 直接折成固定 rgba 即可，
-不需要 color-mix（WKWebView 对它的支持不如 rgba 稳）。
+8 位 hex 直接折成固定 rgba，不需要 color-mix（WKWebView 对它的支持不如 rgba 稳）。
 
---check 模式：只要 CSS 或 JS 里还有 #1a73e8 残留就非零退出，给 prepare_dist.sh 做闸。
+--check 模式：CSS/JS 里还有 #1a73e8 残留，或还留有上一版暖橘 rgba(217,119,87,…) 残留，就非零退出。
 """
 from __future__ import annotations
 
@@ -22,8 +21,8 @@ import sys
 from pathlib import Path
 
 ACCENT = "var(--accent)"
-ACCENT_HEX = "#d97757"
-RGBA = "rgba(217,119,87,{:.3f})"
+ACCENT_HEX = "#007460"
+RGBA = "rgba(0,116,96,{:.3f})"
 EIGHT = re.compile(r"#1a73e8([0-9a-fA-F]{2})(?=[\s,;)}!\"'\\])", re.IGNORECASE)
 SIX = re.compile(r"#1a73e8(?![0-9a-fA-F])", re.IGNORECASE)
 
@@ -60,9 +59,11 @@ def main() -> int:
         text = path.read_text(encoding="utf-8", errors="ignore")
         if args.check:
             left = len(EIGHT.findall(text)) + len(SIX.findall(text))
-            if left:
-                print(f"{path.name}: {left} hardcoded #1a73e8 left", file=sys.stderr)
-                remaining += left
+            # 旧的暖橘 rgba 来自上一版 patch_accent；#d97757 本身是合法 token（--ol-copper），只查 rgba 形式。
+            stale = len(re.findall(r"rgba\(217,\s*119,\s*87,", text))
+            if left or stale:
+                print(f"{path.name}: {left} hardcoded #1a73e8 left, {stale} stale warm rgba", file=sys.stderr)
+                remaining += left + stale
             continue
         new, n = patch_text(text, accent_val)
         if n:

@@ -38,11 +38,9 @@ fi
 [ -d "$DIST/assets" ] || die "no $DIST/assets — prepare the OpenLumind release frontend first"
 command -v node >/dev/null || die "node not found (needed for node --check)"
 
-# 将生成色板置于低优先级层，避免覆盖桌面原有的语义色。两种布局从同一入口加载。
+# 色板只剩 --brand，不再包 @layer olPalette（后声明的 layer 会高于 tailwind 原有层，与“低优先级”意图相反）。
 assemble_ui() {
-  printf '@layer olPalette {\n'
   cat "$PATCHES/ui/palette.css" || return 1
-  printf '\n}\n'
   cat "$PATCHES/ui/"{material,workspace,reading,controls,preferences,settings}.css
 }
 
@@ -183,6 +181,9 @@ if [ "$MODE" = "apply" ]; then
   OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_machine_probe.py"
   say "dist wiring (Flet/PySide dKt, scaffold path/preset, auth_matrix clear)"
   OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_dist_wiring.py"
+  # 外观页渲染钩子：渲染后由 ol-preferences.js 挂上「正文字号」设置行，供设置搜索发现。
+  say "reading settings row (appearance hook)"
+  OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_reading_settings_row.py"
 
   # 5) 强调色与正文排版的覆盖表 + 从纯净上游 index.html 幂等注入全部运行时脚本与样式。
   #    ol_*.js 必须严格排在 <script type="module" ...> 之前，ol-theme.css 排在 </head> 之前，
@@ -252,6 +253,8 @@ texts = {
     'team.labs.brief': ('小戴将可拆分的任务分派给多个子智能体并行处理。', '开启后，OpenLumind 可将任务拆分给多个子智能体并行处理。'),
     'feature.appearance.light.desc': ('Google 风格的干净浅色界面，适合白天和长时间阅读。', '柔和的浅灰背景，适合明亮环境。'),
     'feature.appearance.dark.desc': ('接近 Cursor 的黑色专注风格，适合写代码和夜间使用。', '中性深灰背景，适合弱光环境。'),
+    # 这个键只服务「编辑器」页的代码字号；改名避免与外观页的「正文字号」混淆。
+    'feature.settings.fontSize.label': ('字号', '编辑器字号'),
 }
 for path in Path(sys.argv[1]).glob('i18n-*.js'):
     source = path.read_text(encoding='utf-8')
@@ -270,6 +273,32 @@ for path in Path(sys.argv[1]).glob('i18n-*.js'):
     break
 else:
     sys.exit('Missing Simplified Chinese settings labels')
+
+# 其余语言的「字号」也限定为编辑器作用域，避免同一个搜索结果里两种字号分不清。
+labels = [
+    ('Font size', 'Editor font size'),
+    ('フォントサイズ', 'エディターのフォントサイズ'),
+    ('Schriftgrad', 'Editor-Schriftgröße'),
+    ('Tamaño de fuente', 'Tamaño de fuente del editor'),
+    ('글꼴 크기', '편집기 글꼴 크기'),
+    ('Tamanho da fonte', 'Tamanho da fonte do editor'),
+    ('Размер шрифта', 'Размер шрифта редактора'),
+]
+key = 'feature.settings.fontSize.label'
+for path in Path(sys.argv[1]).glob('i18n-*.js'):
+    source = path.read_text(encoding='utf-8')
+    if key not in source:
+        continue
+    updated = source
+    for before, after in labels:
+        old = f'"{key}":`{before}`'
+        new = f'"{key}":`{after}`'
+        if old in updated:
+            updated = updated.replace(old, new)
+    if updated != source:
+        if sys.argv[2] == 'check':
+            sys.exit(f'Settings labels stale in {path.name}')
+        path.write_text(updated, encoding='utf-8')
 PY
 
 say "verify"
@@ -374,6 +403,8 @@ OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_machine_probe.py" --check
 OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/test_machine_probe.py"
 OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_dist_wiring.py" --check
 OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/test_dist_wiring.py"
+OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_reading_settings_row.py" --check
+OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/test_reading_settings_row.py"
 OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/test_auto_handoff.py"
 cmp -s "$ROOT/product/app/src/agent/test-flow-image.js" "$DIST/assets/test-flow-image.js" || die "dist test-flow-image.js differs from source"
 cmp -s "$ROOT/product/app/src/agent/test-flow.js" "$DIST/assets/test-flow.js" || die "dist test-flow.js differs from source"

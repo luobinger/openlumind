@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>普通回答字色回归</title>
+<link rel="stylesheet" href="../../release/frontend/ui/material.css">
+<link rel="stylesheet" href="../../release/frontend/ui/reading.css">
+<link rel="stylesheet" href="../../release/frontend/ui/preferences.css">
+<style>
+  body { background: var(--ol-paper); color: var(--ol-text); margin: 24px; font: 14px var(--ol-ui); }
+  @media (max-width: 540px) { main { max-width: 342px; } }
+  .msg { margin-block: 20px; }
+  p { margin: 0; }
+  .msg.user { display: flex; justify-content: end; }
+</style>
+<script>document.documentElement.dataset.theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';</script>
+<script>
+  // 独立页面不读取也不修改本机的阅读偏好，避免用户切成单色后误报。
+  Object.defineProperty(window, 'localStorage', { value: { getItem: () => null, setItem() {} } });
+</script>
+<script defer src="../../release/frontend/ui/preferences.js"></script>
+<body>
+<main class="chat"><div class="chat-session-container">
+  <div class="msg assistant"><div class="msg__body" id="weather">
+    <p><strong>潍坊 · 山东</strong> 2026-12-16（星期三）实况与预报（08:15 更新）</p>
+    <div class="md-table"><table>
+      <thead><tr><th>项目</th><th>数据</th></tr></thead>
+      <tbody>
+        <tr><td>当前气温</td><td><strong>−4°C</strong>（实测 −4.2°C），体感 <strong>−9°C</strong></td></tr>
+        <tr><td>天气</td><td>轻霾，全天多云到阴</td></tr>
+        <tr><td>湿度</td><td>63%</td></tr>
+        <tr><td>风力</td><td>西北风，约 10 公里/小时</td></tr>
+      </tbody>
+    </table></div>
+    <p><strong>出门建议：</strong>体感温度比气温低，出门穿厚一点，注意防风。</p>
+  </div></div>
+  <div class="msg assistant"><div class="msg__body"><div class="agent-card-group"><div class="agent-seg" id="instructions">
+    <ul>
+      <li><strong>工具只有一个：</strong> <code>generate_image(prompt, size?, seed?, n?, ref_image?, provider?, provider_params?)</code> 生成图片，参数按需填写。</li>
+      <li><p><strong>配置在：</strong> <strong><code>~/.config/image-gateway/providers.yaml</code></strong> 中指定服务商，修改后<strong>重新加载配置</strong>。</p></li>
+      <li><strong>模型选择：</strong>未指定 <code>model</code> 时，使用 <code><strong>default_model</strong></code>。</li>
+    </ul>
+  </div></div></div></div>
+  <div class="msg user"><div class="msg__body"><p>早上好</p></div></div>
+  <div class="msg assistant"><div class="msg__body">
+    <p>早上好，lumind。今天想做点什么？工作区里还有几处未提交的新产出：年度汇报演示稿、鹈鹕骑车页面、澜图出海的网页等。你可以直接点名从哪件做起。</p>
+  </div></div>
+  <div class="msg user"><div class="msg__body"><p>今天山东潍坊的天气如何？</p></div></div>
+  <div class="msg assistant"><div class="msg__body"><div class="agent-card-group"><div class="agent-seg">
+    <p>刚查到的数据：潍坊现在零下 4 度，体感约零下 9 度，天气是轻霾，湿度 63%，刮西北风，大约 10 公里/小时。</p>
+    <p>今天全天在零下 4 度到 1 度之间，以多云到阴为主，白天最高 0 到 1 度，感觉也就零下 3 度上下，体感一直很冷。降水概率低（降雨 0–4%），但上午和傍晚有 20% 左右的零星飘雪可能；紫外线指数 2，日照大约 5 小时，日出 7:09、日落 16:49。出门还是得穿厚一点，风虽然不大，但体感明显低于气温。</p>
+    <p>数据来源 wttr.in（WorldWeatherOnline），更新到今天上午。</p>
+  </div></div></div></div>
+  <output id="result" hidden></output>
+</div></main>
+<div id="settingsDropdown" hidden></div>
+<script>
+// 独立回归页直接载入正式源码，正常结果显示在页底。
+addEventListener('load', async () => {
+  const result = document.querySelector('#result');
+  const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+  const check = (condition, message) => { if (!condition) throw Error(message); };
+  const words = role => Array.from(CSS.highlights.get('ol-reading-' + role) || [],
+    r => r.startContainer.data.slice(r.startOffset, r.endOffset));
+  try {
+    // 仅给 Markdown 标签着色时，普通回答的第一条检查就会失败。
+    check(words('label').includes('刚查到的数据：') && !words('label').includes('早上好，'), '普通段落引导语规则不符');
+    check(['零下 4 度', '63%', '10 公里/小时', '0–4%', '0 到 1 度'].every(v => words('value').includes(v)), '指标或范围缺失');
+    check(words('time').join() === '08:15,7:09,16:49', '时间未独立识别');
+    // 行内 code 的 font 简写曾吞掉外部 strong 的字重。用渲染结果同时检查两种嵌套及表格层级。
+    const style = selector => getComputedStyle(document.querySelector(selector));
+    const size = selector => parseFloat(style(selector).fontSize);
+    const weight = selector => Number(style(selector).fontWeight);
+    const failures = [];
+    if (!(size('#weather p strong') > size('#weather p') && size('#instructions li > strong') > size('#instructions p > strong:last-child'))) failures.push('小标题');
+    if (!(weight('#weather td:first-child') > weight('#weather td:last-child') && size('#weather td strong') > size('#weather td'))) failures.push('表格层级');
+    if (!(weight('#instructions strong code') > weight('#instructions code') && weight('#instructions code strong') > weight('#instructions code'))) failures.push('路径字重');
+    if (document.documentElement.scrollWidth > document.documentElement.clientWidth) failures.push('正文溢出');
+    // :first-child 忽略前面的文本，段落和列表中的首个元素并不一定是开头。
+    const examples = document.createElement('div');
+    examples.className = 'agent-seg';
+    examples.innerHTML = '<p>今天体感 <strong>很冷</strong></p><ul><li>室外 <strong>很冷</strong></li><li>  <p>  <strong>建议：</strong>添衣</p></li></ul>';
+    document.querySelector('#weather').append(examples);
+    await tick();
+    const [inline, item, title] = examples.querySelectorAll('strong');
+    const isTitle = element => parseFloat(getComputedStyle(element).fontSize) > parseFloat(getComputedStyle(element.parentElement).fontSize);
+    if (isTitle(inline)) failures.push('段中误判');
+    if (isTitle(item)) failures.push('列表误判');
+    if (!isTitle(title)) failures.push('松列表开头');
+    const widths = Array.from(document.querySelectorAll('main, #instructions li, #weather .md-table'), el => el.scrollWidth - el.clientWidth);
+    if (Math.max(...widths) > 1) failures.push('窄栏横向溢出');
+    check(!failures.length, failures.join('、'));
+    const sample = document.querySelector('.agent-seg p');
+    const colors = ['label', 'value', 'time'].map(role => getComputedStyle(sample, `::highlight(ol-reading-${role})`).color);
+    check(new Set([getComputedStyle(sample).color, ...colors]).size === 4, '正文与三类信息的字色未区分');
+    const box = document.createElement('div');
+    box.innerHTML = `<div class="msg user"><div class="msg__body"><p>用户：81%</p></div></div>
+      <div class="msg assistant"><div class="msg__body"><div class="agent-seg">
+        <p>实测：80%</p><p><code>82%</code><a href="#">83%</a><mark class="hit">84%</mark><strong>85%</strong></p>
+        <ul><li><p>复测：17.8 MPa</p></li></ul>
+      </div><div class="agent-tool-step"><p>86%</p></div><div class="think-card"><p>87%</p></div></div></div>`;
+    const node = box.querySelector('.agent-seg p').firstChild;
+    const before = box.innerHTML;
+    document.querySelector('.chat').append(box);
+    await tick();
+    check(words('value').includes('80%') && words('label').includes('复测：') && words('value').includes('17.8 MPa'), '新增片段或松列表缺失');
+    check(!words('value').some(v => /^8[1-7]%$/.test(v)), '越界着色');
+    check(before === box.innerHTML && node === box.querySelector('.agent-seg p').firstChild, '正文节点被改写');
+    node.data = '实测：92%';
+    await tick();
+    check(words('value').includes('92%') && !words('value').includes('80%'), '流式更新失败');
+    box.remove();
+    await tick();
+    check(!words('value').includes('92%'), '已关闭的会话残留');
+    document.querySelector('.ol-quick-open').click();
+    const select = document.querySelector('#ol-reading select[name=palette]');
+    select.value = '单色';
+    select.dispatchEvent(new Event('change'));
+    check(['label', 'value', 'time'].every(role => !words(role).length), '切回单色仍有高亮');
+    check(!isTitle(inline) && !isTitle(item) && isTitle(title), '单色层级丢失');
+    for (const element of [inline, item]) element.previousSibling.data = '  ';
+    await tick();
+    check(isTitle(inline) && isTitle(item), '单色流式开头失效');
+    for (const element of [inline, item]) element.previousSibling.data = '体感 ';
+    await tick();
+    check(!isTitle(inline) && !isTitle(item), '流式正文仍为标题');
+    examples.remove();
+    select.value = '分层阅读';
+    select.dispatchEvent(new Event('change'));
+    check(words('value').includes('63%'), '再次启用失败');
+    document.querySelector('#ol-reading').close();
+    // 系统设置 → 外观 的正文字号设置行：可被设置搜索发现，步进/输入与其他入口同步。
+    const settings = document.createElement('div');
+    const grid = document.createElement('div');
+    grid.className = 'appearance-theme-grid';
+    settings.append(grid);
+    document.body.append(settings);
+    window.__olReadingSettingsRow(settings);
+    window.__olReadingSettingsRow(settings);
+    const wrongPage = document.createElement('div');
+    window.__olReadingSettingsRow(wrongPage);
+    check(!wrongPage.querySelector('.ol-reading-group'), '无外观网格的页面被误插正文阅读组');
+    const sizeRow = settings.querySelector('.ol-reading-size-row');
+    check(settings.querySelectorAll('.ol-reading-group').length === 1, '正文字号设置行重复');
+    check(sizeRow?.dataset.searchLabel === '正文字号' && sizeRow.dataset.searchHint.includes('字号'), '正文字号未接入设置搜索');
+    const sizeInput = sizeRow.querySelector('input');
+    check(sizeInput.value === '16' && !sizeRow.querySelector('[data-ol-step="-1"]').disabled, '初始字号不同步');
+    sizeRow.querySelector('[data-ol-step="1"]').click();
+    check(document.documentElement.style.getPropertyValue('--ol-size') === '17px' && sizeInput.value === '17', '步进未改字号');
+    sizeInput.value = '18';
+    sizeInput.dispatchEvent(new Event('change'));
+    check(document.documentElement.style.getPropertyValue('--ol-size') === '18px', '输入未改字号');
+    sizeInput.value = '99';
+    sizeInput.dispatchEvent(new Event('change'));
+    check(sizeInput.value === '18', '越界值未回退');
+    document.querySelector('.ol-quick [data-step="-1"]').click();
+    check(sizeInput.value === '17' && document.documentElement.style.getPropertyValue('--ol-size') === '17px', '快捷菜单与设置行不同步');
+    check(!!settings.querySelector('.ol-reading-open-row .ol-appearance-reading'), '阅读设置按钮未并入正文阅读组');
+    // 反例守卫：普通分句、复合词、步骤编号与比例不能涂色，避免花屏和撕裂。
+    const counter = document.createElement('div');
+    counter.innerHTML = `<div class="msg assistant"><div class="msg__body"><div class="agent-seg">
+      <p id="c1">今天天气很不错，我们去公园散步。</p>
+      <p id="c2">我刚刚检查了代码，发现里面有三个问题。</p>
+      <p id="c3">打开 README 文件</p>
+      <p id="c4">修改 CSS 后</p>
+      <p id="c5">步骤1：30秒后自动重试，比例保持16:10或1:20。</p>
+      <p id="c6">2026年度总结</p>
+      <p id="c7">3个人工智能模块</p>
+      <p id="c8">10倍率放大器</p>
+      <p id="c9">5次方运算</p>
+      <p id="c10">1条件触发</p>
+      <p id="c11">4页面</p>
+      <p id="c12">400V 母线、2.5 bar、3 kHz 采样、4 MiB 缓存、12 μm 颗粒、50 N·m</p>
+      <p id="c13">在 08:15 更新</p>
+      <ul><li>外层<ul><li id="c14">内层：12.5 MPa</li></ul></li></ul>
+      <p id="c15">上午8:30开会，下午14:00评审，18:30结束。</p>
+      <p id="c16">日出7:09、日落16:49。</p>
+      <p id="c17">屏幕比例 16:10 或 1:20 缩放，画幅 21:09。</p>
+      <p id="c18">50元素数组、3件套工具、2026年报、2次元文化、1人均GDP、3A大作、5A景区、2W预算、1990s风格、2020s设计。</p>
+      <p id="c19">2026年度总结、3个人工智能模块、10倍率放大器、5次方运算、1条件触发、4页面。</p>
+      <p id="c20">刚查到的数据：压力 18 bar、电机 500 W、电压 24 V、电流 10 A、延迟 100 s、256 MiB。</p>
+      <p id="c21">30秒后自动重试，零下 4 度到 1 度之间，湿度 63%，风速 10 公里/小时，范围 0–4%，压力 12.5 MPa。</p>
+      <p id="c22">16:10 或 1:20</p>
+      <p id="c23">第1：20，图1：10</p>
+    </div></div></div>`;
+    document.querySelector('.chat').append(counter);
+    await tick();
+    const spansIn = (role, el) => [...(CSS.highlights.get('ol-reading-' + role) || [])]
+      .filter(r => el.contains(r.startContainer))
+      .map(r => r.startContainer.data.slice(r.startOffset, r.endOffset));
+    for (const id of ['c1', 'c2', 'c3', 'c4']) {
+      const el = counter.querySelector('#' + id);
+      check(!spansIn('label', el).length && !spansIn('value', el).length && !spansIn('time', el).length, `普通句被涂色: ${id}`);
+    }
+    const c5 = counter.querySelector('#c5');
+    check(!spansIn('time', c5).length, '步骤编号或比例被当时间');
+    check(spansIn('value', c5).includes('30秒'), '有效时长被误删');
+    for (const id of ['c6', 'c7', 'c8', 'c9', 'c10', 'c11']) {
+      check(!spansIn('value', counter.querySelector('#' + id)).length, `复合词被劈开: ${id}`);
+    }
+    check(['400V', '2.5 bar', '3 kHz', '4 MiB', '12 μm', '50 N·m'].every(v => spansIn('value', counter.querySelector('#c12')).includes(v)), '工程单位缺失');
+    check(spansIn('time', counter.querySelector('#c13')).includes('08:15'), '普通时刻缺失');
+    check(spansIn('value', counter.querySelector('#c14')).includes('12.5 MPa'), '嵌套列表未高亮');
+    check(spansIn('time', counter.querySelector('#c15')).join() === '8:30,14:00,18:30', '中文紧贴时刻漏判');
+    check(spansIn('time', counter.querySelector('#c16')).join() === '7:09,16:49', '日出日落时刻漏判');
+    check(!spansIn('time', counter.querySelector('#c17')).length, '屏幕比例或画幅被误判为时间');
+    check(!spansIn('value', counter.querySelector('#c18')).length, '新增中文复合词被劈开');
+    check(!spansIn('value', counter.querySelector('#c19')).length, '旧中文复合词被劈开');
+    check(['18 bar', '500 W', '24 V', '10 A', '100 s', '256 MiB'].every(v => spansIn('value', counter.querySelector('#c20')).includes(v)), '工程数值漏判');
+    check(['30秒', '零下 4 度', '1 度', '63%', '10 公里/小时', '0–4%', '12.5 MPa'].every(v => spansIn('value', counter.querySelector('#c21')).includes(v)), '范围或正例数值漏判');
+    check(!spansIn('time', counter.querySelector('#c22')).length, '无关键词比例枚举被误判为时间');
+    check(!spansIn('time', counter.querySelector('#c23')).length, '章节编号冒号被误判为时间');
+    counter.remove();
+    await tick();
+    result.hidden = false;
+    result.value = `PASS · 正文 ${document.querySelector('main').clientWidth}px · 横向溢出 ${Math.max(...widths)}px`;
+  } catch (error) {
+    result.hidden = false;
+    result.value = 'FAIL: ' + error.message;
+  }
+});
+</script>
+</body></html>

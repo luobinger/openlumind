@@ -1,6 +1,5 @@
 /* 全窗口设置只接管标题栏以下的区域；保留宿主的拖动区、预览提示和关闭逻辑。 */
 :root:not([data-game="on"]) .feature-panel {
-  --font: var(--ol-ui);
   --feature-sheet: var(--ol-paper);
   --feature-bg: var(--ol-paper);
   --feature-rail: var(--ol-rail);
