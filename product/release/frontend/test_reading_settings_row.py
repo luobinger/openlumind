@@ -17,9 +17,13 @@ Verifies on the real shipped dist bundles:
 """
 from __future__ import annotations
 
+import json
 import os
 import re
+import shutil
+import subprocess
 import sys
+import textwrap
 import unittest
 import zipfile
 from pathlib import Path
@@ -31,6 +35,13 @@ sys.path.insert(0, str(HERE))
 import patch_reading_settings_row as prsr  # noqa: E402
 
 DIST = Path(os.environ.get("OPENLUMIND_DIST") or (ROOT / "product" / "app" / "dist"))
+
+EXPECTED_ICONS3D = (
+    "battery", "bell", "book", "bulb", "calendar", "chart", "check", "clock",
+    "cloud", "code", "compass", "danger", "database", "doc", "gear", "globe",
+    "info", "lock", "microchip", "rain", "rocket", "search", "shield", "sparkle",
+    "sun", "target", "thermometer", "trophy", "warning", "wrench",
+)
 
 
 def _baseline_main() -> str:
@@ -328,8 +339,319 @@ class ReadingSettingsRowTests(unittest.TestCase):
             prsr.patch_main(half)
 
 
+class InfoCardsSystemTests(unittest.TestCase):
+    """Guards for the 8 body-reading cards, 30 3D icons and prompt contract."""
+
+    @staticmethod
+    def _flatten_css(text: str) -> str:
+        return " ".join(_strip_css_comments(text).split())
+
+    def _run_node(self, args: list[str]) -> str:
+        node = shutil.which("node")
+        self.assertIsNotNone(node, "node not found (needed for info-card contract tests)")
+        proc = subprocess.run(
+            [node, *args], capture_output=True, text=True, encoding="utf-8"
+        )
+        self.assertEqual(
+            proc.returncode,
+            0,
+            f"node failed ({proc.returncode}):\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}",
+        )
+        return proc.stdout
+
+    def test_dist_cards_script_styles_icons_and_index_order(self) -> None:
+        """A cards source that never reaches dist is dead weight, not a shipped feature."""
+        src_cards = HERE / "ui" / "cards.js"
+        dist_cards = DIST / "assets" / "ol-cards.js"
+        self.assertTrue(src_cards.is_file(), "missing release info-card renderer")
+        self.assertTrue(dist_cards.is_file(), "dist is missing ol-cards.js")
+        self.assertEqual(
+            dist_cards.read_bytes(), src_cards.read_bytes(),
+            "dist ol-cards.js differs from release/frontend/ui/cards.js",
+        )
+        self._run_node(["--check", str(dist_cards)])
+
+        src_css = HERE / "ui" / "cards.css"
+        workbench = DIST / "assets" / "ol-workbench.css"
+        self.assertTrue(src_css.is_file(), "missing release info-card stylesheet")
+        self.assertTrue(workbench.is_file(), "dist is missing ol-workbench.css")
+        src_css_flat = self._flatten_css(src_css.read_text(encoding="utf-8"))
+        dist_css_flat = self._flatten_css(workbench.read_text(encoding="utf-8"))
+        key_rules = (
+            ".ol-callout",
+            ".ol-summary",
+            ".ol-kpi__grid",
+            ".ol-cards__grid",
+            ".ol-spec__grid",
+            ".ol-compare__grid",
+            ".ol-steps__list",
+            ".ol-check__list",
+            "var(--ol-line)",
+            "var(--ol-card)",
+            "color-mix(in srgb, var(--ol-title)",
+            "min-width: 0",
+            "overflow-wrap: anywhere",
+            '[data-skin="on"]',
+        )
+        for needle in key_rules:
+            self.assertIn(needle, src_css_flat, f"cards.css missing key rule {needle!r}")
+            self.assertIn(
+                needle, dist_css_flat,
+                f"dist ol-workbench.css missing cards.css key rule {needle!r}",
+            )
+        self.assertNotRegex(
+            src_css_flat, r"#[0-9a-fA-F]{3,8}\b|rgba?\(",
+            "cards.css must derive all colors from the shared palette variables",
+        )
+        self.assertRegex(
+            src_css_flat, r"(?:@media[^{}]*max-width|@container)",
+            "cards.css has no narrow-column responsive rule",
+        )
+
+        # 30 is the curated release set; a wildcard copy of the 15 GB source tree would
+        # silently turn this guard green while bloating every packaged app.
+        src_icons = HERE / "ui" / "icons3d"
+        dist_icons = DIST / "assets" / "ol-icons3d"
+        self.assertTrue(src_icons.is_dir(), "missing release/ui/icons3d")
+        self.assertTrue(dist_icons.is_dir(), "dist is missing assets/ol-icons3d")
+        self.assertEqual(
+            tuple(sorted(p.stem for p in src_icons.glob("*.webp"))),
+            EXPECTED_ICONS3D,
+        )
+        manifest = json.loads((src_icons / "manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(tuple(sorted(manifest)), EXPECTED_ICONS3D)
+        self.assertTrue(
+            all(source.endswith(".png") for source in manifest.values()),
+            "icons3d manifest must map every curated id to its source PNG",
+        )
+        self.assertEqual(
+            tuple(sorted(p.stem for p in dist_icons.glob("*.webp"))),
+            EXPECTED_ICONS3D,
+            "dist must contain exactly the curated 30 info-card WebP icons",
+        )
+        for icon_id in EXPECTED_ICONS3D:
+            source = src_icons / f"{icon_id}.webp"
+            target = dist_icons / f"{icon_id}.webp"
+            source_bytes = source.read_bytes()
+            target_bytes = target.read_bytes()
+            self.assertEqual(
+                target_bytes, source_bytes,
+                f"dist 3D icon differs from source: {icon_id}.webp",
+            )
+            self.assertGreaterEqual(len(target_bytes), 12, f"truncated WebP: {icon_id}.webp")
+            self.assertEqual(target_bytes[:4], b"RIFF", f"bad RIFF header: {icon_id}.webp")
+            self.assertEqual(target_bytes[8:12], b"WEBP", f"bad WEBP header: {icon_id}.webp")
+
+        html = (DIST / "index.html").read_text(encoding="utf-8")
+        ordered_scripts = (
+            '<script defer src="/assets/ol-icons.js"></script>',
+            '<script defer src="/assets/ol-preferences.js"></script>',
+            '<script defer src="/assets/ol-cards.js"></script>',
+        )
+        for tag in ordered_scripts:
+            self.assertEqual(html.count(tag), 1, f"index.html should load {tag} exactly once")
+        positions = [html.index(tag) for tag in ordered_scripts]
+        self.assertEqual(
+            positions, sorted(positions),
+            "index.html card scripts must load ol-icons → ol-preferences → ol-cards",
+        )
+        self.assertLess(
+            positions[-1], html.index("</head>"),
+            "deferred card scripts must be declared in the document head",
+        )
+
+    def test_cards_parser_positive_negative_tolerance_and_xss_safety(self) -> None:
+        """Run the exact shipped parser in Node; a browser-only parser drifts untested."""
+        cards_path = HERE / "ui" / "cards.js"
+        script = textwrap.dedent(r"""
+            const assert = require("node:assert/strict");
+            const cards = require(process.argv[1]);
+            const expectedIcons = JSON.parse(process.argv[2]);
+
+            assert.deepEqual(
+              cards.FENCE_TYPES.slice().sort(),
+              ["cards", "check", "compare", "kpi", "spec", "steps", "summary"],
+            );
+            assert.deepEqual(cards.ICONS3D.slice().sort(), expectedIcons.slice().sort());
+            assert.equal(cards.parseFenceType("language-ol-kpi"), "kpi");
+            assert.equal(cards.parseFenceType("ol-summary"), "summary");
+            assert.equal(cards.parseFenceType("ol-compare"), "compare");
+            assert.equal(cards.parseFenceType("plain-text"), null);
+
+            const summary = cards.parseFence(
+              "summary",
+              "title: 液压站复测\nmeta: 14:30\ndesc: **压力稳定**\ntags: 液压、复测,基准\nicon: gear",
+            );
+            assert.equal(summary.title, "液压站复测");
+            assert.equal(summary.meta, "14:30");
+            assert.equal(summary.desc, "**压力稳定**");
+            assert.deepEqual(summary.tags, ["液压", "复测", "基准"]);
+            assert.equal(summary.icon, "gear");
+
+            const summaryFullwidth = cards.parseFence(
+              "summary", "title：天气\ndesc：晴\ntags：出行、户外\nicon：sun",
+            );
+            assert.equal(summaryFullwidth.title, "天气");
+            assert.deepEqual(summaryFullwidth.tags, ["出行", "户外"]);
+
+            const kpi = cards.parseFence(
+              "kpi", "出口压力｜31.6 MPa｜额定 35 MPa｜accent｜rocket",
+            );
+            assert.deepEqual(kpi, [{
+              label: "出口压力",
+              value: "31.6 MPa",
+              note: "额定 35 MPa",
+              accent: "accent",
+              icon: "rocket",
+            }]);
+
+            const cardRows = cards.parseFence(
+              "cards",
+              "项目甲｜推荐,开源｜**稳定**｜v2｜https://example.com/a｜rocket",
+            );
+            assert.equal(cardRows[0].title, "项目甲");
+            assert.deepEqual(cardRows[0].badges, ["推荐", "开源"]);
+            assert.equal(cardRows[0].desc, "**稳定**");
+            assert.equal(cardRows[0].meta, "v2");
+            assert.equal(cardRows[0].url, "https://example.com/a");
+            assert.equal(cardRows[0].icon, "rocket");
+
+            const cardBlocks = cards.parseFence(
+              "cards",
+              "- title: 项目乙\n  badges: 推荐、开源\n  desc: 简介\n  meta: v1\n  url: https://example.com/b\n  icon: gear",
+            );
+            assert.equal(cardBlocks[0].title, "项目乙");
+            assert.deepEqual(cardBlocks[0].badges, ["推荐", "开源"]);
+            assert.equal(cardBlocks[0].meta, "v1");
+
+            const spec = cards.parseFence(
+              "spec",
+              "title：柱塞泵\nbadge：一级\nicon：microchip\n行程｜100 mm\n压力：35 MPa",
+            );
+            assert.equal(spec.title, "柱塞泵");
+            assert.equal(spec.badge, "一级");
+            assert.equal(spec.icon, "microchip");
+            assert.deepEqual(spec.rows, [
+              { key: "行程", value: "100 mm" },
+              { key: "压力", value: "35 MPa" },
+            ]);
+
+            const compare = cards.parseFence(
+              "compare",
+              "[方案甲 | 推荐]\n- 维护简单\n[方案乙]\n- 精度更高",
+            );
+            assert.equal(compare.columns.length, 2);
+            assert.equal(compare.columns[0].recommended, true);
+            assert.equal(compare.columns[1].recommended, false);
+
+            const steps = cards.parseFence(
+              "steps",
+              "done｜现场确认｜D1｜状态正常\nactive｜校准｜D2\nwarn｜旁路｜D3\npending｜复测",
+            );
+            assert.deepEqual(steps.map((item) => item.status), ["done", "active", "warn", "pending"]);
+            assert.equal(steps[0].meta, "D1");
+            assert.equal(steps[0].desc, "状态正常");
+
+            const check = cards.parseFence(
+              "check",
+              "pass｜密封｜无渗漏\nwarn｜温升｜接近阈值\nfail｜流量｜低于下限\nskip｜空载",
+            );
+            assert.deepEqual(check.map((item) => item.status), ["pass", "warn", "fail", "skip"]);
+            assert.equal(check[1].note, "接近阈值");
+
+            // 0 valid rows must degrade to null instead of rendering an empty shell.
+            for (const type of cards.FENCE_TYPES) {
+              assert.equal(cards.parseFence(type, ""), null, `${type}: empty input`);
+              assert.equal(cards.parseFence(type, "这不是合法协议行"), null, `${type}: malformed input`);
+            }
+            assert.equal(cards.parseFence("summary", "foo: bar"), null);
+            assert.equal(cards.parseFence("compare", "[唯一栏]\n- 要点"), null);
+            assert.equal(cards.parseFence("steps", "unknown|标题"), null);
+            assert.equal(cards.parseFence("check", "unknown|检查项"), null);
+            assert.equal(cards.parseFence("bogus", "x"), null);
+
+            for (const good of [
+              "http://localhost:3000/path",
+              "https://example.com/a?x=1#frag",
+            ]) assert.equal(cards.safeHref(good), good);
+            for (const bad of [
+              "javascript:alert(1)",
+              "JaVaScRiPt:alert(1)",
+              "data:text/html,<script>alert(1)</script>",
+              "file:///etc/passwd",
+              "ftp://example.com/x",
+              "//evil.example/x",
+              "https://example.com/a b",
+              " https://example.com/a\njavascript:alert(1)",
+              "",
+            ]) assert.equal(cards.safeHref(bad), null, `unsafe href allowed: ${bad}`);
+
+            const tokens = cards.tokenizeInline(
+              "<img src=x onerror=alert(1)> **粗体** `<svg onload=alert(1)>`",
+            );
+            assert.ok(tokens.every((token) =>
+              Object.keys(token).sort().join(",") === "text,type"
+              && ["text", "strong", "code"].includes(token.type)));
+            assert.equal(tokens.find((token) => token.type === "strong").text, "粗体");
+            assert.equal(tokens.find((token) => token.type === "code").text, "<svg onload=alert(1)>");
+            assert.ok(tokens.some((token) => token.text.includes("<img src=x onerror=alert(1)>")));
+
+            console.log("PASS cards parser");
+        """)
+        output = self._run_node(
+            ["-e", script, str(cards_path), json.dumps(EXPECTED_ICONS3D)]
+        )
+        self.assertIn("PASS cards parser", output)
+
+        source = cards_path.read_text(encoding="utf-8")
+        self.assertNotIn(
+            "innerHTML", source,
+            "cards.js must build user/model content with DOM nodes, never innerHTML",
+        )
+        self.assertIn("createElement", source, "cards.js should use safe DOM construction")
+        self.assertIn("textContent", source, "cards.js should write untrusted text via textContent")
+
+    def test_answer_core_declares_structured_card_contract(self) -> None:
+        """The renderer only fires when the shared answer prompt actually asks for it."""
+        prompt = (ROOT / "product" / "server" / "prompts" / "answer_core.txt").read_text(
+            encoding="utf-8"
+        )
+        # The appended contract is the final top-level bullet; keep it inside the stated
+        # 350–500-char compact budget so the always-on prompt does not silently bloat.
+        structured = re.split(r"\n(?=- )", prompt.rstrip())[-1].strip()
+        self.assertGreaterEqual(len(structured), 350)
+        self.assertLessEqual(len(structured), 500)
+        self.assertRegex(structured, r"4(?:\+|行以上)")
+        self.assertIn("**加粗**", structured)
+        self.assertRegex(structured, r"简单问答.*不套卡")
+        self.assertRegex(structured, r"1\s*[–-]\s*2\s*组")
+        self.assertIn("8类", structured)
+
+        for fence_type in (
+            "ol-summary", "ol-kpi", "ol-cards", "ol-spec",
+            "ol-compare", "ol-steps", "ol-check",
+        ):
+            self.assertIn(f"`{fence_type}`", structured, f"missing {fence_type} syntax")
+        self.assertIn("> [!NOTE/TIP/WARNING/CAUTION", structured)
+        self.assertIn("`- title:`", structured)
+
+        icon_line = next(
+            line for line in reversed(structured.splitlines()) if "3D图标" in line
+        )
+        listed_icons = re.findall(r"\b[a-z][a-z0-9_-]*\b", icon_line.split("3D图标", 1)[1])
+        self.assertGreaterEqual(len(listed_icons), 5, "icon whitelist is too thin to be useful")
+        self.assertTrue(
+            set(listed_icons).issubset(EXPECTED_ICONS3D),
+            f"prompt names icons outside the 30-icon whitelist: {sorted(set(listed_icons) - set(EXPECTED_ICONS3D))}",
+        )
+        for icon_id in ("bulb", "warning", "gear", "rocket", "shield"):
+            self.assertIn(icon_id, listed_icons)
+
+
 if __name__ == "__main__":
-    suite = unittest.defaultTestLoader.loadTestsFromTestCase(ReadingSettingsRowTests)
+    suite = unittest.TestSuite()
+    for case in (ReadingSettingsRowTests, InfoCardsSystemTests):
+        suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(case))
     result = unittest.TextTestRunner(verbosity=2).run(suite)
     passed = result.testsRun - len(result.failures) - len(result.errors)
     print(f"{passed}/{result.testsRun} passed")

@@ -1,11 +1,12 @@
 <!doctype html>
-<html lang="zh-CN" data-theme="light">
+<html lang="zh-CN" data-theme="light" data-ol-icons3d-base="../../release/frontend/ui/icons3d">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>普通回答字色回归</title>
 <link rel="stylesheet" href="../../release/frontend/ui/material.css">
 <link rel="stylesheet" href="../../release/frontend/ui/reading.css">
 <link rel="stylesheet" href="../../release/frontend/ui/preferences.css">
+<link rel="stylesheet" href="../../release/frontend/ui/cards.css">
 <style>
   body { background: var(--ol-paper); color: var(--ol-text); margin: 24px; font: 14px var(--ol-ui); }
   @media (max-width: 540px) { main { max-width: 342px; } }
@@ -39,6 +40,7 @@
   });
 </script>
 <script defer src="../../release/frontend/ui/preferences.js"></script>
+<script defer src="../../release/frontend/ui/cards.js"></script>
 <body>
 <header class="ol-preview-bar" aria-label="网页预览工具条">
   <span class="ol-preview-bar__label">预览</span>
@@ -134,6 +136,103 @@
     <div class="monaco-editor"><ul><li id="ig-monaco"><strong>编辑器</strong> 内容</li></ul></div>
     <pre id="ig-pre"><strong>代码</strong></pre>
   </div></div></div>
+  <div class="msg assistant"><div class="msg__body"><div class="agent-card-group"><div class="agent-seg" id="info-cards">
+    <div class="code-card" id="case-summary" data-lang="plaintext">
+      <div class="code-card__head"><span class="code-card__lang"><span>OL-SUMMARY</span></span></div>
+      <pre class="code-card__body"><code>title：潍坊 · 山东（2026-12-16）
+meta: 08:15 更新 · 晴转多云
+desc: 体感 **−9°C**，户外注意防风；午后云量增加。
+tags: 天气, 山东, 出行
+icon: cloud</code></pre>
+    </div>
+    <div class="code-card" id="case-kpi" data-lang="ol-kpi">
+      <div class="code-card__head"><span class="code-card__lang"><span>OL-KPI</span></span></div>
+      <pre class="code-card__body"><code>复测流量｜56.0 L/min｜较初测 **−6.7%**｜accent｜chart
+出口压力｜12.5 MPa｜保压稳定｜title｜gear
+油温｜40 °C｜达到热平衡｜warn｜thermometer
+复测结论｜**需复核**｜同工况对照｜good｜target</code></pre>
+    </div>
+    <div id="callouts">
+      <blockquote id="callout-note"><p>[!NOTE] 读数边界</p><p>两次流量差还受 <strong>油温</strong> 和 <a href="https://github.com/">泄漏</a> 影响，先记录 <code>ΔT</code>。</p></blockquote>
+      <blockquote id="callout-tip"><p>[!tip] <strong>实操建议</strong></p><p>先稳定 10 分钟再采样。</p></blockquote>
+      <blockquote id="callout-warning"><p>[!WARNING] 禁止带压拆卸<br>先把系统泄压到 0 MPa。</p></blockquote>
+      <blockquote id="callout-caution"><p>[!CAUTION] 高压风险</p><p>复测时远离高压软管接头。</p></blockquote>
+      <blockquote id="callout-important"><p>[!IMPORTANT] 先保安全</p><p>安全阀与急停必须处于可用状态。</p></blockquote>
+      <blockquote id="callout-summary"><p>[!SUMMARY] 本轮结论</p><p>先恒温，再同工况复测。</p></blockquote>
+    </div>
+    <div class="code-card" id="case-cards" data-lang="plaintext">
+      <div class="code-card__head"><span class="code-card__lang"><span>OL-CARDS</span></span></div>
+      <pre class="code-card__body"><code>- title: FastAPI
+  badges: MIT, Python
+  desc: 高性能 **API 框架**，适合快速落地服务端原型。
+  meta: 90k ★ · 活跃维护
+  url: https://github.com/fastapi/fastapi
+  icon: rocket
+- title: Kubernetes
+  badges: Apache-2.0, Go
+  desc: 容器编排与弹性调度平台，生态成熟。
+  meta: 115k ★ · 社区项目
+  url: https://github.com/kubernetes/kubernetes
+  icon: globe</code></pre>
+    </div>
+    <div class="code-card" id="case-spec" data-lang="plaintext">
+      <div class="code-card__head"><span class="code-card__lang"><span>OL-SPEC</span></span></div>
+      <pre class="code-card__body"><code>title: 柱塞泵复测边界
+badge: Rev. B
+icon: microchip
+额定压力：31.5 MPa
+排量 | 63 mL/r
+最高转速 | 3000 rpm
+介质 | ISO VG 46
+油温窗口 | 40–60 °C</code></pre>
+    </div>
+    <div class="code-card" id="case-compare" data-lang="ol-compare">
+      <div class="code-card__head"><span class="code-card__lang"><span>OL-COMPARE</span></span></div>
+      <pre class="code-card__body"><code>[恒温复测 | 推荐]
+- 油温稳定在 **40 °C**
+- 同工况连续采样三次
+[直接复测]
+- 省时间，但温升混杂
+- 结论置信度偏低</code></pre>
+    </div>
+    <div class="code-card" id="case-steps" data-lang="plaintext">
+      <div class="code-card__head"><span class="code-card__lang"><span>OL-STEPS</span></span></div>
+      <pre class="code-card__body"><code>done | 统一工况 | 08:15 | 油温 **40 °C**，压力 12.5 MPa
+active | 采集三组数据 | 08:30 | 每组间隔 2 分钟
+warn | 检查泄漏 | 复测后 | 先确认压力无漂移
+pending | 出具结论 | 待完成 | 对比初测与复测</code></pre>
+    </div>
+    <div class="code-card" id="case-check" data-lang="ol-check">
+      <div class="code-card__head"><span class="code-card__lang"><span>OL-CHECK</span></span></div>
+      <pre class="code-card__body"><code>pass | 安全泄压 | 0 MPa 已确认
+warn | 油温稳定 | 还需等待 4 分钟
+fail | 压力漂移 | 10 分钟下降 0.8 MPa
+skip | 外观检查 | 本轮暂不执行</code></pre>
+    </div>
+  </div></div></div></div>
+  <div class="msg assistant"><div class="msg__body"><div class="agent-seg" id="card-edge-cases">
+    <div class="code-card" id="malformed-kpi" data-lang="ol-kpi">
+      <div class="code-card__head"><span class="code-card__lang"><span>OL-KPI</span></span></div>
+      <pre class="code-card__body"><code>这一行没有管道符号，必须原样保留。</code></pre>
+    </div>
+    <div class="code-card" id="unknown-icon-card" data-lang="ol-summary">
+      <div class="code-card__head"><span class="code-card__lang"><span>OL-SUMMARY</span></span></div>
+      <pre class="code-card__body"><code>title: 未知图标回退
+desc: 未列入白名单的图标应降级为 Solar 线性 SVG。
+icon: unicorn</code></pre>
+    </div>
+    <div class="code-card" id="xss-card" data-lang="ol-cards">
+      <div class="code-card__head"><span class="code-card__lang"><span>OL-CARDS</span></span></div>
+      <pre class="code-card__body"><code>危险链接 | 标签 | &lt;img src=x onerror=alert(1)&gt; | 安全测试 | javascript:alert(1) | info
+安全项目 | 标签 | **合法文本** | 元信息 | https://github.com/ | check</code></pre>
+    </div>
+    <div class="code-card code-card--streaming" id="streaming-card" data-lang="plaintext">
+      <div class="code-card__head"><span class="code-card__lang"><span>OL-SUMMARY</span></span></div>
+      <pre class="code-card__body"><code>title: 流式卡片
+desc: 移除 streaming 类后再渲染。
+icon: sparkle</code></pre>
+    </div>
+  </div></div></div>
   <output id="result" hidden></output>
 </div></main>
 <div id="settingsDropdown" hidden></div>
@@ -189,6 +288,14 @@ addEventListener('load', async () => {
   const result = document.querySelector('#result');
   const root = document.documentElement;
   const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+  const waitUntil = async (predicate, timeout = 3000) => {
+    const started = Date.now();
+    while (!predicate()) {
+      if (Date.now() - started > timeout) return false;
+      await new Promise(resolve => setTimeout(resolve, 16));
+    }
+    return true;
+  };
   const check = (condition, message) => { if (!condition) throw Error(message); };
   const style = selector => getComputedStyle(document.querySelector(selector));
   const size = selector => parseFloat(style(selector).fontSize);
@@ -440,8 +547,8 @@ addEventListener('load', async () => {
     check(paletteSelect.value === '画廊三原' && root.dataset.olPalette === '画廊三原', '恢复默认未回到画廊三原');
     check(CSS.highlights.has('ol-reading-meta') && sameTexts(metaTexts(), openMeta), '恢复默认后第四色高亮未恢复');
     dialog.querySelector('footer button:last-child').click();
+    check(await waitUntil(() => !document.querySelector('#ol-reading')), '阅读设置弹窗未关闭');
     await tick();
-    check(document.querySelector('#ol-reading') === null, '阅读设置弹窗未关闭');
     check(sameTexts(metaTexts(), baseMeta), '关闭预览后第四色残留: ' + JSON.stringify(metaTexts()));
     setTheme(false);
 
@@ -558,13 +665,154 @@ addEventListener('load', async () => {
     const previewBar = document.querySelector('.ol-preview-bar');
     check(!!previewBar && previewBar.querySelectorAll('[data-preview-palette]').length === 4, '预览工具条配色按钮不符');
 
-    // 窄栏横向溢出检查。
-    const widths = Array.from(document.querySelectorAll('main, #instructions li, #weather .md-table, #semantic .md-table'), el => el.scrollWidth - el.clientWidth);
-    const maxOverflow = Math.max(0, ...widths);
-    check(maxOverflow <= 1, `窄栏横向溢出: ${maxOverflow}px`);
-    check(document.documentElement.scrollWidth <= document.documentElement.clientWidth, `页面横向溢出: ${document.documentElement.scrollWidth} > ${document.documentElement.clientWidth}`);
+    // 正文信息卡片：8 类真实场景 + 降级/安全/流式稳定性。
+    const waitImages = async root => {
+      const images = Array.from(root.querySelectorAll('img.ol-icon3d'));
+      await Promise.all(images.map(img => {
+        if (img.complete) return Promise.resolve();
+        return new Promise(resolve => {
+          const done = () => resolve();
+          img.addEventListener('load', done, { once: true });
+          img.addEventListener('error', done, { once: true });
+          setTimeout(done, 3000);
+        });
+      }));
+    };
+    const gridColumns = selector => {
+      const value = getComputedStyle(document.querySelector(selector)).gridTemplateColumns;
+      return value.split(' ').filter(part => part && part !== 'none').length;
+    };
+
+    check(!!document.querySelector('#info-cards .ol-card--summary'), 'ol-summary 未渲染');
+    check(!!document.querySelector('#info-cards .ol-card--kpi'), 'ol-kpi 未渲染');
+    check(!!document.querySelector('#info-cards .ol-card--cards'), 'ol-cards 未渲染');
+    check(!!document.querySelector('#info-cards .ol-card--spec'), 'ol-spec 未渲染');
+    check(!!document.querySelector('#info-cards .ol-card--compare'), 'ol-compare 未渲染');
+    check(!!document.querySelector('#info-cards .ol-card--steps'), 'ol-steps 未渲染');
+    check(!!document.querySelector('#info-cards .ol-card--check'), 'ol-check 未渲染');
+    check(document.querySelectorAll('#callouts blockquote.ol-callout').length === 6, 'Callout 未全部识别');
+
+    const summaryCard = document.querySelector('#info-cards .ol-card--summary');
+    check(summaryCard.querySelector('.ol-card__title').textContent.includes('潍坊'), '摘要标题未识别全角冒号');
+    check(summaryCard.querySelectorAll('.ol-card__tag').length === 3, '摘要标签数量不符');
+    check(summaryCard.querySelector('img.ol-icon3d[data-ol-icon="cloud"]'), '摘要 3D 图标缺失');
+    const kpiItems = Array.from(document.querySelectorAll('#info-cards .ol-kpi__item'));
+    check(kpiItems.length === 4 && kpiItems[0].dataset.accent === 'accent', 'KPI 项或强调色不符');
+    check(getComputedStyle(kpiItems[0].querySelector('.ol-kpi__value')).fontVariantNumeric.includes('tabular-nums'), 'KPI 数值未启用等宽数字');
+    check(!!document.querySelector('#callout-note strong') && !!document.querySelector('#callout-note a[href="https://github.com/"]') && !!document.querySelector('#callout-note code'), 'Callout 未保留安全子元素');
+    check(document.querySelector('#callout-tip .ol-callout__title').textContent.trim() === '实操建议' && !!document.querySelector('#callout-tip .ol-callout__title strong'), 'Callout 自定义标题未保留格式');
+    check(document.querySelector('#callout-warning .ol-callout__title').textContent.trim() === '禁止带压拆卸' && document.querySelector('#callout-warning').textContent.includes('先把系统泄压到 0 MPa'), 'Callout 换行标题与正文未分离');
+    const calloutKinds = Array.from(document.querySelectorAll('#callouts blockquote')).map(el => el.dataset.kind);
+    check(calloutKinds.join(',') === 'note,tip,warning,caution,important,summary', 'Callout 类型序列不符: ' + calloutKinds.join(','));
+    const calloutStyles = {
+      note: colorOf(document.querySelector('#s-h1')),
+      tip: colorOf(document.querySelector('#s-lead > strong')),
+      warning: colorOf(document.querySelector('#s-link')),
+      caution: colorOf(document.querySelector('#s-inline > strong')),
+      important: colorOf(document.querySelector('#s-link')),
+      summary: colorOf(document.querySelector('#s-h1')),
+    };
+    for (const [kind, expected] of Object.entries(calloutStyles)) {
+      const callout = document.querySelector(`#callout-${kind}`);
+      check(colorOf(callout.querySelector('.ol-callout__title')) === expected, `Callout ${kind} 主题色不符`);
+      check(getComputedStyle(callout).borderLeftWidth === '3px', `Callout ${kind} 左侧主题条不符`);
+      const icon = callout.querySelector('.ol-callout__icon');
+      check(icon?.localName === 'svg' && icon.getAttribute('width') === '15', `Callout ${kind} 缺少 15px Solar SVG`);
+    }
+
+    const projectCards = Array.from(document.querySelectorAll('#info-cards .ol-cards__item'));
+    check(projectCards.length === 2, 'ol-cards 项目数不符');
+    check(projectCards[0].querySelector('a').href === 'https://github.com/fastapi/fastapi', 'ol-cards 外链不符');
+    check(projectCards[0].querySelector('a').rel.includes('noopener'), 'ol-cards 外链缺少 noopener');
+    check(projectCards[0].querySelectorAll('.ol-cards__badge').length === 2, 'ol-cards 徽章数量不符');
+    check(colorOf(projectCards[0].querySelector('.ol-cards__badge')) === calloutStyles.warning, 'ol-cards 徽章未使用第四色');
+
+    const specCard = document.querySelector('#info-cards .ol-card--spec');
+    check(specCard.querySelector('.ol-spec__title').textContent.includes('柱塞泵'), 'ol-spec 标题未解析');
+    check(specCard.querySelectorAll('.ol-spec__row').length === 5, 'ol-spec 规格行数不符');
+    check(specCard.querySelector('dt').textContent === '额定压力', 'ol-spec 全角冒号未解析');
+    check(specCard.querySelector('img.ol-icon3d[data-ol-icon="microchip"]'), 'ol-spec 头部 3D 图标缺失');
+
+    const compareColumns = Array.from(document.querySelectorAll('#info-cards .ol-compare__col'));
+    check(compareColumns.length === 2 && compareColumns[0].dataset.recommended === 'true', 'ol-compare 推荐栏不符');
+    check(compareColumns[0].querySelectorAll('li').length === 2 && compareColumns[0].querySelector('.ol-compare__badge').textContent === '推荐', 'ol-compare 要点或推荐标签缺失');
+
+    const steps = Array.from(document.querySelectorAll('#info-cards .ol-step'));
+    check(steps.map(el => el.dataset.state).join(',') === 'done,active,warn,pending', 'ol-steps 状态序列不符');
+    check(steps.every(step => step.querySelector('.ol-step__marker svg')), 'ol-steps 状态图标缺失');
+
+    const checks = Array.from(document.querySelectorAll('#info-cards .ol-check__item'));
+    check(checks.map(el => el.dataset.status).join(',') === 'pass,warn,fail,skip', 'ol-check 状态序列不符');
+    check(checks.every(item => item.querySelector('.ol-check__marker svg')), 'ol-check 状态图标缺失');
+
+    const malformed = document.querySelector('#malformed-kpi');
+    check(malformed?.classList.contains('code-card') && !malformed.classList.contains('ol-card'), '畸形围栏未静默保留原代码块');
+    check(malformed.textContent.includes('这一行没有管道符号'), '畸形围栏吞字');
+
+    const unknownCard = document.querySelector('#card-edge-cases .ol-card--summary');
+    const unknownFallback = unknownCard?.querySelector('.ol-icon-fallback[data-requested-icon="unicorn"]');
+    check(unknownFallback?.localName === 'svg' && !unknownFallback.closest('.ol-card').querySelector('img'), '未知图标未降级为 Solar SVG');
+
+    const xssCard = document.querySelector('#card-edge-cases .ol-card--cards');
+    check(!!xssCard, 'XSS 卡片用例未渲染');
+    check(!xssCard.querySelector('img[src="x"]') && !xssCard.textContent.includes('window.__xss'), '渲染器执行了事件属性载荷');
+    check(xssCard.querySelector('.ol-cards__desc').textContent.includes('<img src=x onerror=alert(1)>'), 'XSS 载荷未按纯文本保留');
+    check(!Array.from(xssCard.querySelectorAll('a')).some(link => /^javascript:/i.test(link.href)), 'javascript: 链接未被拦截');
+    check(!!xssCard.querySelector('a[href="https://github.com/"]'), '合法 https 链接被误拦');
+
+    let streaming = document.querySelector('#streaming-card');
+    check(streaming?.classList.contains('code-card--streaming'), '流式卡片在 streaming 期间提前渲染');
+    streaming.classList.remove('code-card--streaming');
+    await tick();
+    check(!document.querySelector('#streaming-card'), '移除 streaming 类后卡片未自动渲染');
+    const renderedSummaries = document.querySelectorAll('#card-edge-cases .ol-card--summary');
+    check(renderedSummaries.length === 2, '流式结束后的摘要卡片数量不符');
+    await waitImages(document);
+
+    const displayedIcons = Array.from(document.querySelectorAll('img.ol-icon3d'));
+    check(displayedIcons.length >= 11, `展示的 3D WebP 数量不足: ${displayedIcons.length}`);
+    for (const img of displayedIcons) {
+      check(img.complete && img.naturalWidth > 0, `3D WebP 未加载: ${img.dataset.olIcon}`);
+    }
+    const syntheticTarget = displayedIcons.find(img => img.dataset.olIcon === 'cloud');
+    check(!!syntheticTarget, '缺少 onerror 回退用例目标');
+    syntheticTarget.dispatchEvent(new Event('error'));
+    await tick();
+    check(!document.querySelector('#info-cards .ol-icon3d[data-ol-icon="cloud"]'), 'onerror 后破图仍留在 DOM');
+    check(!!document.querySelector('#info-cards .ol-icon-fallback[data-requested-icon="cloud"]'), 'onerror 后未回退 Solar SVG');
+
+    const gameProbe = document.createElement('div');
+    gameProbe.className = 'msg assistant';
+    gameProbe.innerHTML = '<div class="msg__body"><div class="code-card" data-lang="ol-summary"><pre class="code-card__body"><code>title: 游戏模式</code></pre></div></div>';
+    root.dataset.game = 'on';
+    document.querySelector('.chat-session-container').append(gameProbe);
+    await tick();
+    check(gameProbe.querySelector('.code-card') && !gameProbe.querySelector('.ol-card'), '游戏模式下信息卡片仍被启用');
+    gameProbe.remove();
+    delete root.dataset.game;
+    await tick();
+    check(!document.querySelector('.ol-card .msg'), '测试探针未清理');
+
+    if (window.innerWidth <= 500) {
+      check(gridColumns('#info-cards .ol-kpi__grid') === 2, '窄栏 KPI 未折为 2 列');
+      check(gridColumns('#info-cards .ol-cards__grid') === 1, '窄栏项目卡片未折为 1 列');
+      check(gridColumns('#info-cards .ol-spec__grid') === 1, '窄栏规格卡未折为 1 列');
+      check(gridColumns('#info-cards .ol-compare__grid') === 1, '窄栏对比卡未折为 1 列');
+    } else {
+      check(gridColumns('#info-cards .ol-kpi__grid') === 4, '桌面 KPI 未保持 4 列');
+      check(gridColumns('#info-cards .ol-cards__grid') === 2, '桌面项目卡片未保持 2 列');
+      check(gridColumns('#info-cards .ol-spec__grid') === 2, '桌面规格卡未保持 2 列');
+      check(gridColumns('#info-cards .ol-compare__grid') === 2, '桌面对比卡未保持 2 列');
+    }
+
+    // 窄栏与桌面均要求卡片自身及所有子项 0px 横向溢出。
+    const overflowNodes = Array.from(document.querySelectorAll('main, .ol-card, .ol-callout, .ol-card *, .ol-callout *, #instructions li, #weather .md-table, #semantic .md-table'));
+    const widths = overflowNodes.map(el => el.scrollWidth - el.clientWidth);
+    const pageOverflow = document.documentElement.scrollWidth - document.documentElement.clientWidth;
+    const maxOverflow = Math.max(0, pageOverflow, ...widths);
+    check(maxOverflow === 0, `横向溢出: ${maxOverflow}px`);
     result.hidden = false;
-    result.value = `PASS · 正文 ${document.querySelector('main').clientWidth}px · 横向溢出 ${maxOverflow}px · 配色 4 档 · 旧值 ${window.olLegacyPalette}`;
+    result.value = `PASS · 正文 ${document.querySelector('main').clientWidth}px · 横向溢出 ${maxOverflow}px · 信息卡 8 类 · 配色 4 档 · 旧值 ${window.olLegacyPalette}`;
   } catch (error) {
     console.error(error);
     result.hidden = false;

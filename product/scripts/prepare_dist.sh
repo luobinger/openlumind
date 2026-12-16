@@ -41,7 +41,7 @@ command -v node >/dev/null || die "node not found (needed for node --check)"
 # 色板只剩 --brand，不再包 @layer olPalette（后声明的 layer 会高于 tailwind 原有层，与“低优先级”意图相反）。
 assemble_ui() {
   cat "$PATCHES/ui/palette.css" || return 1
-  cat "$PATCHES/ui/"{material,workspace,reading,controls,preferences,settings}.css
+  cat "$PATCHES/ui/"{material,workspace,reading,controls,preferences,cards,settings}.css
 }
 
 # 首次选布局时图片来自本地 /assets（0.14.32 起直接内置在 frontend-baseline.zip 中）。
@@ -193,6 +193,9 @@ if [ "$MODE" = "apply" ]; then
   assemble_ui > "$DIST/assets/ol-workbench.css"
   cp "$PATCHES/ui/preferences.js" "$DIST/assets/ol-preferences.js"
   cp "$PATCHES/ui/icons.js" "$DIST/assets/ol-icons.js"
+  cp "$PATCHES/ui/cards.js" "$DIST/assets/ol-cards.js"
+  mkdir -p "$DIST/assets/ol-icons3d"
+  cp "$PATCHES"/ui/icons3d/*.webp "$DIST/assets/ol-icons3d/"
   cp "$PATCHES/ui/SOLAR-LICENSE.txt" "$DIST/assets/SOLAR-LICENSE.txt"
   "$PY" - "$DIST/index.html" <<'PY'
 from pathlib import Path
@@ -216,7 +219,8 @@ agentbar = '<script src="/assets/ol_agentbar.js"></script>'
 workbench = '<link rel="stylesheet" href="/assets/ol-workbench.css">'
 preferences = '<script defer src="/assets/ol-preferences.js"></script>'
 icons = '<script defer src="/assets/ol-icons.js"></script>'
-for tag in [*head_scripts, theme_link, workbench, icons, preferences, agentbar]:
+cards = '<script defer src="/assets/ol-cards.js"></script>'
+for tag in [*head_scripts, theme_link, workbench, icons, preferences, cards, agentbar]:
     html = re.sub(rf'[ \t]*{re.escape(tag)}\n?', '', html)
 
 m_mod = re.search(r'<script\s+type="module"(?=[\s>])', html)
@@ -227,7 +231,7 @@ html = html[:m_mod.start()] + head_block + html[m_mod.start():]
 
 if '</head>' not in html or '</body>' not in html:
     sys.exit('missing </head> or </body> in index.html')
-html = html.replace('</head>', f'    {theme_link}\n    {workbench}\n    {icons}\n    {preferences}\n  </head>', 1)
+html = html.replace('</head>', f'    {theme_link}\n    {workbench}\n    {icons}\n    {preferences}\n    {cards}\n  </head>', 1)
 html = html.replace('</body>', f'    {agentbar}\n  </body>', 1)
 p.write_text(html, encoding='utf-8')
 PY
@@ -432,6 +436,26 @@ node --check "$DIST/assets/ol-preferences.js"
 cmp -s "$PATCHES/ui/icons.js" "$DIST/assets/ol-icons.js" || die "Solar icons absent or stale"
 cmp -s "$PATCHES/ui/SOLAR-LICENSE.txt" "$DIST/assets/SOLAR-LICENSE.txt" || die "Solar credits absent or stale"
 node --check "$DIST/assets/ol-icons.js"
+cmp -s "$PATCHES/ui/cards.js" "$DIST/assets/ol-cards.js" || die "info cards script absent or stale"
+node --check "$DIST/assets/ol-cards.js"
+"$PY" - "$PATCHES/ui/icons3d" "$DIST/assets/ol-icons3d" <<'PY'
+from pathlib import Path
+import sys
+sources = sorted(Path(sys.argv[1]).glob('*.webp'))
+dist = Path(sys.argv[2])
+if len(sources) != 30:
+    sys.exit(f'info cards: expected 30 source 3D icons, found {len(sources)}')
+for source in sources:
+    target = dist / source.name
+    if not target.is_file():
+        sys.exit(f'info cards: missing dist 3D icon {source.name}')
+    source_bytes = source.read_bytes()
+    target_bytes = target.read_bytes()
+    if source_bytes != target_bytes:
+        sys.exit(f'info cards: dist 3D icon differs from source {source.name}')
+    if len(target_bytes) < 12 or target_bytes[:4] != b'RIFF' or target_bytes[8:12] != b'WEBP':
+        sys.exit(f'info cards: invalid WebP header {source.name}')
+PY
 "$PY" - "$DIST/index.html" <<'PY'
 from pathlib import Path
 import re, sys
@@ -440,9 +464,10 @@ html = re.sub(r'<!--.*?-->', '', Path(sys.argv[1]).read_text(), flags=re.S)
 tags = ['<link rel="stylesheet" href="/assets/ol-theme.css">',
         '<link rel="stylesheet" href="/assets/ol-workbench.css">',
         '<script defer src="/assets/ol-icons.js"></script>',
-        '<script defer src="/assets/ol-preferences.js"></script>', '</head>']
+        '<script defer src="/assets/ol-preferences.js"></script>',
+        '<script defer src="/assets/ol-cards.js"></script>', '</head>']
 if any(html.count(tag) != 1 for tag in tags) or any(html.index(a) >= html.index(b) for a, b in zip(tags, tags[1:])):
-    sys.exit('workbench styles and preferences must follow the base theme exactly once')
+    sys.exit('workbench styles, preferences and info cards must follow the base theme exactly once')
 PY
 # 6) accent sweep: no hardcoded info-blue left in dist css/js
 "$PY" "$PATCHES/patch_accent.py" "$DIST/assets" --check >/dev/null || die "hardcoded #1a73e8 left in dist assets (accent not unified)"
