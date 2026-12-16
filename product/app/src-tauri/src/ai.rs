@@ -7,28 +7,37 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::ipc::Channel;
 
 const RESPONSE_HEADERS_TIMEOUT_SECS: u64 = 60;
+const HIGH_RESPONSE_HEADERS_TIMEOUT_SECS: u64 = 90;
+const EXTENDED_RESPONSE_HEADERS_TIMEOUT_SECS: u64 = 120;
+const COMPACT_RESPONSE_HEADERS_TIMEOUT_SECS: u64 = 180;
 const STANDARD_FIRST_STREAM_PROGRESS_TIMEOUT_SECS: u64 = 60;
 const STANDARD_EMPTY_STREAM_PROGRESS_TIMEOUT_SECS: u64 = 60;
 const STANDARD_STREAM_STALL_TIMEOUT_SECS: u64 = 60;
-const HIGH_FIRST_STREAM_PROGRESS_TIMEOUT_SECS: u64 = 60;
-const HIGH_EMPTY_STREAM_PROGRESS_TIMEOUT_SECS: u64 = 60;
+const HIGH_FIRST_STREAM_PROGRESS_TIMEOUT_SECS: u64 = 120;
+const HIGH_EMPTY_STREAM_PROGRESS_TIMEOUT_SECS: u64 = 120;
 const HIGH_STREAM_STALL_TIMEOUT_SECS: u64 = 90;
-const EXTENDED_FIRST_STREAM_PROGRESS_TIMEOUT_SECS: u64 = 60;
-const EXTENDED_EMPTY_STREAM_PROGRESS_TIMEOUT_SECS: u64 = 60;
+const EXTENDED_FIRST_STREAM_PROGRESS_TIMEOUT_SECS: u64 = 180;
+const EXTENDED_EMPTY_STREAM_PROGRESS_TIMEOUT_SECS: u64 = 180;
 const EXTENDED_STREAM_STALL_TIMEOUT_SECS: u64 = 120;
+const COMPACT_FIRST_STREAM_PROGRESS_TIMEOUT_SECS: u64 = 240;
+const COMPACT_EMPTY_STREAM_PROGRESS_TIMEOUT_SECS: u64 = 240;
+const COMPACT_STREAM_STALL_TIMEOUT_SECS: u64 = 180;
+/// 大输入与 compact 共用长档：1M 模型压缩前常带 25 万 token 以上历史，上游 prefill
+/// 实测 TTFB 会越过旧的 60 秒死线。阈值取 256 KiB，既覆盖压缩请求，也覆盖附带图片或
+/// 长文件的大对话，同时不把普通短消息一起拖进长等待。
+const LARGE_REQUEST_BODY_BYTES: usize = 256 * 1024;
 /// 「连接还活着，但模型半天不吐字」时的兜底上限。
 ///
 /// 上面那些 stall 档位回答的是**连接是不是死了**，而这个问题只有在一个字节都收不到时才
 /// 成立。网关每 15 秒推一次 SSE 心跳（`: ping`）正是为了穿过运营商 NAT——心跳照常到达时，
-/// 连接显然是好的，模型只是在憋一段长输出或在想。此时用 90 秒把它掐掉，等于客户端替
+/// 连接显然是好的，模型只是在憋一段长输出或在想。此时用固定短窗口把它掐掉，等于客户端替
 /// 网关做了它做不了的判断：只有网关分得清"上游沉默"和"连接断了"，也只有它能给出真实
 /// 原因（`upstream stream stalled for N seconds`）。客户端抢先开枪，那句诊断就永远到不了
 /// 用户手里，用户看到的是一句无从下手的"连接中断"。
 ///
-/// 所以有字节在流动时改用这一档。取值高于网关对普通请求的空闲守卫（180s），
-/// 让网关先说话；思考类请求网关给到 600s，但让用户对着一个没有任何输出的界面等十分钟
-/// 同样不可接受，所以这里封在 300 秒——一个"连接活着却五分钟零产出"的请求，客户端有理由
-/// 自己收手。这是刻意的取舍，不是照抄网关的数。
+/// 所以有字节在流动时改用各档的兜底窗口：标准 200 秒，思考/compact/大输入 300 秒。
+/// compact 的请求体本身可能很大，但模型已经不再带着推理设置和 Agent 工具总结，因此仍用
+/// 同一档兜底，避免把慢响应当成无限流。
 const STANDARD_CONTENT_BACKSTOP_SECS: u64 = 200;
 const THINKING_CONTENT_BACKSTOP_SECS: u64 = 300;
 /// 多久收不到任何字节就认定连接真的没了。网关心跳 15 秒一次，连丢 4 次不是抖动。
@@ -39,9 +48,9 @@ const EMPTY_STREAM_PROGRESS_TIMEOUT_ENV: &str = "MICHAEL_AI_EMPTY_STREAM_TIMEOUT
 const STREAM_STALL_TIMEOUT_ENV: &str = "MICHAEL_AI_STREAM_STALL_TIMEOUT_SECS";
 
 const FIRST_STREAM_PROGRESS_TIMEOUT_MIN_SECS: u64 = 60;
-const FIRST_STREAM_PROGRESS_TIMEOUT_MAX_SECS: u64 = 60;
+const FIRST_STREAM_PROGRESS_TIMEOUT_MAX_SECS: u64 = 600;
 const EMPTY_STREAM_PROGRESS_TIMEOUT_MIN_SECS: u64 = 60;
-const EMPTY_STREAM_PROGRESS_TIMEOUT_MAX_SECS: u64 = 60;
+const EMPTY_STREAM_PROGRESS_TIMEOUT_MAX_SECS: u64 = 600;
 const STREAM_STALL_TIMEOUT_MIN_SECS: u64 = 15;
 const STREAM_STALL_TIMEOUT_MAX_SECS: u64 = 300;
 const STREAM_READ_POLL: Duration = Duration::from_secs(2);
@@ -513,6 +522,7 @@ pub async fn ai_complete(
     if config.stream_resume.is_none() {
         config.stream_resume = Some(false);
     }
+    strip_aux_reasoning(&mut config);
     let (messages, redaction) = redact_relay_messages(&config, messages)?;
     let cancel_id = cancellation_id(&config);
     let cancel_flag = cancel_id.as_deref().map(register_cancel).transpose()?;
@@ -528,7 +538,8 @@ pub async fn ai_complete(
     if let Some(ref provider) = config.provider { payload["provider"] = provider.clone(); }
     if let Some(effort) = requested_effort(&config) { payload["reasoning_effort"] = effort.into(); }
 
-    let completion_timeout = StreamTimeouts::for_config(&config).response_headers;
+    let timeouts = StreamTimeouts::for_request(&config, request_body_bytes(&payload));
+    let completion_timeout = timeouts.response_headers;
     let client = &*HTTP;
     let wire = crate::protocol::Wire::of(config.protocol.as_deref());
     let url = crate::protocol::endpoint_url(wire, &config.base_url)?;
@@ -552,7 +563,7 @@ pub async fn ai_complete(
     // 它了，只有这条一直把它扔掉。客户端两种形状都认（旧构建回字符串），所以这是加法。
     let (content, finish) = read_sse_text(
         resp,
-        StreamTimeouts::for_config(&config).stall.max(Duration::from_secs(120)),
+        timeouts.stall.max(Duration::from_secs(120)),
         cancel_flag.as_deref(),
     )
     .await?;
@@ -655,6 +666,42 @@ fn route_http_error(config: &AiConfig, status: reqwest::StatusCode, body: &str) 
 fn requested_effort(config: &AiConfig) -> Option<&str> {
     config.thinking_effort.as_deref().filter(|effort| matches!(*effort, "max" | "xhigh"))
         .or(config.reasoning_effort.as_deref()).filter(|effort| !effort.is_empty())
+}
+
+fn is_compact_step(config: &AiConfig) -> bool {
+    config
+        .ide_step_kind
+        .as_deref()
+        .map(str::trim)
+        .is_some_and(|kind| kind.eq_ignore_ascii_case("compact"))
+}
+
+fn is_aux_request(config: &AiConfig) -> bool {
+    config.ide_aux.is_some() || is_compact_step(config)
+}
+
+fn is_compact_request(config: &AiConfig) -> bool {
+    config
+        .ide_aux
+        .as_deref()
+        .map(str::trim)
+        .is_some_and(|aux| aux.eq_ignore_ascii_case("compact"))
+        || is_compact_step(config)
+}
+
+fn strip_aux_reasoning(config: &mut AiConfig) {
+    if !is_aux_request(config) {
+        return;
+    }
+    config.reasoning_effort = None;
+    config.thinking_effort = None;
+    config.thinking_budget = None;
+    config.thinking = None;
+    config.thinking_config = None;
+}
+
+fn request_body_bytes(payload: &serde_json::Value) -> usize {
+    serde_json::to_vec(payload).map_or(0, |bytes| bytes.len())
 }
 
 static RESPONSE_CAPABILITIES: LazyLock<Mutex<HashMap<String, (bool, Instant)>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
@@ -844,7 +891,8 @@ fn deliver_relay_events(events: Vec<serde_json::Value>, redaction: &crate::secre
     Ok(())
 }
 
-async fn ai_chat_inner(config: AiConfig, messages: Vec<serde_json::Value>, tools: Option<Vec<serde_json::Value>>, on_event: Channel<AiEvent>) -> Result<(), String> {
+async fn ai_chat_inner(mut config: AiConfig, messages: Vec<serde_json::Value>, tools: Option<Vec<serde_json::Value>>, on_event: Channel<AiEvent>) -> Result<(), String> {
+    strip_aux_reasoning(&mut config);
     if !requires_relay_redaction(&config) { return ai_chat_stream(config, messages, tools, on_event).await; }
     let (messages, mut redaction) = redact_relay_messages(&config, messages)?;
     let mut tools_value = serde_json::json!(tools);
@@ -1373,7 +1421,7 @@ fn with_ide_headers(rb: reqwest::RequestBuilder, config: &AiConfig) -> reqwest::
     if let Some(step_kind) = config.ide_step_kind.as_deref().filter(|value| {
         matches!(
             *value,
-            "intent" | "main" | "aux" | "subagent" | "repair" | "learning" | "chat"
+            "intent" | "main" | "aux" | "subagent" | "repair" | "learning" | "chat" | "compact" | "fork"
         )
     }) {
         rb = rb.header("x-ide-step-kind", step_kind);
@@ -1641,11 +1689,11 @@ struct StreamTimeouts {
 }
 
 impl StreamTimeouts {
-    fn for_config(config: &AiConfig) -> Self {
-        Self::for_config_with_env(config, |name| std::env::var(name).ok())
+    fn for_request(config: &AiConfig, request_bytes: usize) -> Self {
+        Self::for_request_with_env(config, request_bytes, |name| std::env::var(name).ok())
     }
 
-    fn for_config_with_env<F>(config: &AiConfig, read_env: F) -> Self
+    fn for_request_with_env<F>(config: &AiConfig, request_bytes: usize, read_env: F) -> Self
     where
         F: Fn(&str) -> Option<String>,
     {
@@ -1664,41 +1712,56 @@ impl StreamTimeouts {
             .and_then(|value| value.as_str())
             .is_some_and(|kind| {
                 kind.eq_ignore_ascii_case("enabled") || kind.eq_ignore_ascii_case("adaptive")
-            })
-            || config.thinking_config.is_some();
+            });
+        let thinking_config_enabled = config.thinking_config.as_ref().is_some_and(|value| {
+            value
+                .get("type")
+                .and_then(serde_json::Value::as_str)
+                .map(|kind| !kind.eq_ignore_ascii_case("disabled"))
+                .unwrap_or(true)
+        });
         let has_thinking_budget = config.thinking_budget.is_some_and(|budget| budget > 0);
         let deep =
             |value: &str| value.eq_ignore_ascii_case("max") || value.eq_ignore_ascii_case("xhigh");
+        let compact_or_large =
+            is_compact_request(config) || request_bytes >= LARGE_REQUEST_BODY_BYTES;
         // xhigh 与 max 同档：gpt-5.6 系把 xhigh 原样透传，此前它掉进 35s 标准窗——深度思考
         // 本身就是长时间无输出，窗口太短会被无进度看门狗掐掉再重试，用户设的思考深度形同虚设。
-        let defaults = if has_thinking_budget || deep(effort) || deep(ui_effort) {
-            (
-                RESPONSE_HEADERS_TIMEOUT_SECS,
-                EXTENDED_FIRST_STREAM_PROGRESS_TIMEOUT_SECS,
-                EXTENDED_EMPTY_STREAM_PROGRESS_TIMEOUT_SECS,
-                EXTENDED_STREAM_STALL_TIMEOUT_SECS,
-                THINKING_CONTENT_BACKSTOP_SECS,
-            )
-        } else if effort.eq_ignore_ascii_case("high")
+        let high = effort.eq_ignore_ascii_case("high")
             || ui_effort.eq_ignore_ascii_case("high")
-            || thinking_enabled
-        {
-            (
-                RESPONSE_HEADERS_TIMEOUT_SECS,
-                HIGH_FIRST_STREAM_PROGRESS_TIMEOUT_SECS,
-                HIGH_EMPTY_STREAM_PROGRESS_TIMEOUT_SECS,
-                HIGH_STREAM_STALL_TIMEOUT_SECS,
-                THINKING_CONTENT_BACKSTOP_SECS,
-            )
-        } else {
-            (
-                RESPONSE_HEADERS_TIMEOUT_SECS,
-                STANDARD_FIRST_STREAM_PROGRESS_TIMEOUT_SECS,
-                STANDARD_EMPTY_STREAM_PROGRESS_TIMEOUT_SECS,
-                STANDARD_STREAM_STALL_TIMEOUT_SECS,
-                STANDARD_CONTENT_BACKSTOP_SECS,
-            )
-        };
+            || thinking_enabled;
+        let extended = has_thinking_budget
+            || deep(effort)
+            || deep(ui_effort)
+            || thinking_config_enabled;
+        let mut defaults = (
+            RESPONSE_HEADERS_TIMEOUT_SECS,
+            STANDARD_FIRST_STREAM_PROGRESS_TIMEOUT_SECS,
+            STANDARD_EMPTY_STREAM_PROGRESS_TIMEOUT_SECS,
+            STANDARD_STREAM_STALL_TIMEOUT_SECS,
+            STANDARD_CONTENT_BACKSTOP_SECS,
+        );
+        if high {
+            defaults.0 = defaults.0.max(HIGH_RESPONSE_HEADERS_TIMEOUT_SECS);
+            defaults.1 = defaults.1.max(HIGH_FIRST_STREAM_PROGRESS_TIMEOUT_SECS);
+            defaults.2 = defaults.2.max(HIGH_EMPTY_STREAM_PROGRESS_TIMEOUT_SECS);
+            defaults.3 = defaults.3.max(HIGH_STREAM_STALL_TIMEOUT_SECS);
+            defaults.4 = defaults.4.max(THINKING_CONTENT_BACKSTOP_SECS);
+        }
+        if extended {
+            defaults.0 = defaults.0.max(EXTENDED_RESPONSE_HEADERS_TIMEOUT_SECS);
+            defaults.1 = defaults.1.max(EXTENDED_FIRST_STREAM_PROGRESS_TIMEOUT_SECS);
+            defaults.2 = defaults.2.max(EXTENDED_EMPTY_STREAM_PROGRESS_TIMEOUT_SECS);
+            defaults.3 = defaults.3.max(EXTENDED_STREAM_STALL_TIMEOUT_SECS);
+            defaults.4 = defaults.4.max(THINKING_CONTENT_BACKSTOP_SECS);
+        }
+        if compact_or_large {
+            defaults.0 = defaults.0.max(COMPACT_RESPONSE_HEADERS_TIMEOUT_SECS);
+            defaults.1 = defaults.1.max(COMPACT_FIRST_STREAM_PROGRESS_TIMEOUT_SECS);
+            defaults.2 = defaults.2.max(COMPACT_EMPTY_STREAM_PROGRESS_TIMEOUT_SECS);
+            defaults.3 = defaults.3.max(COMPACT_STREAM_STALL_TIMEOUT_SECS);
+            defaults.4 = defaults.4.max(THINKING_CONTENT_BACKSTOP_SECS);
+        }
 
         Self {
             response_headers: Duration::from_secs(defaults.0),
@@ -2157,6 +2220,22 @@ mod ide_header_tests {
         );
         assert_eq!(request.headers()["x-ide-timezone"], "America/Los_Angeles");
         assert_eq!(request.headers()["x-ide-utc-offset-minutes"], "-420");
+    }
+
+    #[test]
+    fn relays_compact_and_fork_step_kinds() {
+        for step_kind in ["compact", "fork"] {
+            let mut cfg = config();
+            cfg.ide_step_kind = Some(step_kind.into());
+            let request = with_ide_headers(reqwest::Client::new().get("https://example.invalid"), &cfg)
+                .build()
+                .unwrap();
+            assert_eq!(
+                request.headers()["x-ide-step-kind"],
+                step_kind,
+                "{step_kind} must reach the gateway; an omitted kind makes compact look like a main Agent turn"
+            );
+        }
     }
 
     #[test]
@@ -2669,7 +2748,11 @@ mod stream_timeout_tests {
     }
 
     fn timeouts(reasoning_effort: Option<&str>, thinking_budget: Option<u32>) -> StreamTimeouts {
-        StreamTimeouts::for_config_with_env(&config(reasoning_effort, thinking_budget), |_| None)
+        StreamTimeouts::for_request_with_env(
+            &config(reasoning_effort, thinking_budget),
+            0,
+            |_| None,
+        )
     }
 
     fn read_http_request(socket: &mut std::net::TcpStream) -> String {
@@ -2700,6 +2783,59 @@ mod stream_timeout_tests {
             }
         }
         String::from_utf8_lossy(&request).into_owned()
+    }
+
+    fn single_ok_server() -> (
+        String,
+        std::sync::mpsc::Receiver<String>,
+        std::thread::JoinHandle<()>,
+    ) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let (request_tx, request_rx) = std::sync::mpsc::channel();
+        let server = std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            let request = read_http_request(&mut socket);
+            request_tx.send(request).unwrap();
+            let body = b"data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\ndata: [DONE]\n\n";
+            let headers = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            socket.write_all(headers.as_bytes()).unwrap();
+            socket.write_all(body).unwrap();
+            socket.flush().unwrap();
+        });
+        (format!("http://{address}"), request_rx, server)
+    }
+
+    fn captured_request(raw: &str) -> (&str, serde_json::Value) {
+        let (headers, body) = raw
+            .split_once("\r\n\r\n")
+            .expect("captured HTTP request must have a header/body split");
+        let payload = serde_json::from_str(body).expect("request body must be JSON");
+        (headers, payload)
+    }
+
+    fn request_header<'a>(headers: &'a str, name: &str) -> Option<&'a str> {
+        headers.lines().find_map(|line| {
+            let (key, value) = line.split_once(':')?;
+            key.trim().eq_ignore_ascii_case(name).then(|| value.trim())
+        })
+    }
+
+    fn assert_no_reasoning_fields(payload: &serde_json::Value) {
+        for field in [
+            "reasoning_effort",
+            "thinking_budget",
+            "thinking",
+            "thinking_config",
+        ] {
+            assert!(
+                payload.get(field).is_none(),
+                "aux/compact request leaked reasoning field {field}: {payload}"
+            );
+        }
     }
 
     /// 把一段 SSE 原文喂给 read_sse_text，拿回它拼出来的完整文本。
@@ -2982,17 +3118,17 @@ mod stream_timeout_tests {
         assert_eq!(
             timeouts(Some("high"), None),
             StreamTimeouts {
-                response_headers: Duration::from_secs(60),
-                first_progress: Duration::from_secs(60),
-                empty_stream: Duration::from_secs(60),
+                response_headers: Duration::from_secs(90),
+                first_progress: Duration::from_secs(120),
+                empty_stream: Duration::from_secs(120),
                 stall: Duration::from_secs(90),
                 content_backstop: Duration::from_secs(THINKING_CONTENT_BACKSTOP_SECS),
             }
         );
         let extended = StreamTimeouts {
-            response_headers: Duration::from_secs(60),
-            first_progress: Duration::from_secs(60),
-            empty_stream: Duration::from_secs(60),
+            response_headers: Duration::from_secs(120),
+            first_progress: Duration::from_secs(180),
+            empty_stream: Duration::from_secs(180),
             stall: Duration::from_secs(120),
             content_backstop: Duration::from_secs(THINKING_CONTENT_BACKSTOP_SECS),
         };
@@ -3002,6 +3138,61 @@ mod stream_timeout_tests {
         assert_eq!(timeouts(Some("XHigh"), None), extended); // 大小写不敏感
         assert_eq!(timeouts(Some("high"), Some(32_000)), extended);
         assert_eq!(timeouts(Some("medium"), Some(1)), extended);
+
+        let mut thinking_config = config(None, None);
+        thinking_config.thinking_config =
+            Some(serde_json::json!({"type": "enabled", "budget": 4096}));
+        assert_eq!(
+            StreamTimeouts::for_request_with_env(&thinking_config, 0, |_| None),
+            extended
+        );
+    }
+
+    #[test]
+    fn compact_and_large_requests_use_long_deadlines_and_keep_the_256k_boundary() {
+        let compact = StreamTimeouts {
+            response_headers: Duration::from_secs(180),
+            first_progress: Duration::from_secs(240),
+            empty_stream: Duration::from_secs(240),
+            stall: Duration::from_secs(180),
+            content_backstop: Duration::from_secs(THINKING_CONTENT_BACKSTOP_SECS),
+        };
+        let mut cfg = config(Some("medium"), None);
+        cfg.ide_step_kind = Some("compact".into());
+        assert_eq!(
+            StreamTimeouts::for_request_with_env(&cfg, 0, |_| None),
+            compact
+        );
+
+        let standard = timeouts(Some("medium"), None);
+        assert_eq!(
+            StreamTimeouts::for_request_with_env(
+                &config(Some("medium"), None),
+                LARGE_REQUEST_BODY_BYTES - 1,
+                |_| None,
+            ),
+            standard,
+            "one byte below the large-request boundary must stay on the standard tier"
+        );
+        assert_eq!(
+            StreamTimeouts::for_request_with_env(
+                &config(Some("medium"), None),
+                LARGE_REQUEST_BODY_BYTES,
+                |_| None,
+            ),
+            compact,
+            "a compact-sized input must not keep the 60-second prefill deadline"
+        );
+
+        // 深思考再叠加超长输入时逐项取更长值，不能被较早的分支覆盖回短档。
+        assert_eq!(
+            StreamTimeouts::for_request_with_env(
+                &config(Some("max"), None),
+                LARGE_REQUEST_BODY_BYTES,
+                |_| None,
+            ),
+            compact
+        );
     }
 
     #[test]
@@ -3010,11 +3201,11 @@ mod stream_timeout_tests {
         cfg.thinking = Some(serde_json::json!({"type": "adaptive"}));
 
         assert_eq!(
-            StreamTimeouts::for_config_with_env(&cfg, |_| None),
+            StreamTimeouts::for_request_with_env(&cfg, 0, |_| None),
             StreamTimeouts {
-                response_headers: Duration::from_secs(60),
-                first_progress: Duration::from_secs(60),
-                empty_stream: Duration::from_secs(60),
+                response_headers: Duration::from_secs(90),
+                first_progress: Duration::from_secs(120),
+                empty_stream: Duration::from_secs(120),
                 stall: Duration::from_secs(90),
                 content_backstop: Duration::from_secs(THINKING_CONTENT_BACKSTOP_SECS),
             },
@@ -3029,14 +3220,16 @@ mod stream_timeout_tests {
             (EMPTY_STREAM_PROGRESS_TIMEOUT_ENV, "3".to_string()),
             (STREAM_STALL_TIMEOUT_ENV, "61".to_string()),
         ]);
-        let overridden = StreamTimeouts::for_config_with_env(&config(Some("high"), None), |name| {
-            values.get(name).cloned()
-        });
+        let overridden = StreamTimeouts::for_request_with_env(
+            &config(Some("high"), None),
+            0,
+            |name| values.get(name).cloned(),
+        );
         assert_eq!(
             overridden,
             StreamTimeouts {
-                response_headers: Duration::from_secs(60),
-                first_progress: Duration::from_secs(60),
+                response_headers: Duration::from_secs(90),
+                first_progress: Duration::from_secs(600),
                 empty_stream: Duration::from_secs(60),
                 stall: Duration::from_secs(61),
                 content_backstop: Duration::from_secs(THINKING_CONTENT_BACKSTOP_SECS),
@@ -3052,9 +3245,11 @@ mod stream_timeout_tests {
             (STREAM_STALL_TIMEOUT_ENV, "-10".to_string()),
         ]);
         assert_eq!(
-            StreamTimeouts::for_config_with_env(&config(Some("medium"), None), |name| {
-                invalid.get(name).cloned()
-            }),
+            StreamTimeouts::for_request_with_env(
+                &config(Some("medium"), None),
+                0,
+                |name| invalid.get(name).cloned(),
+            ),
             timeouts(Some("medium"), None),
             "invalid overrides must preserve the selected profile defaults"
         );
@@ -3088,7 +3283,7 @@ mod stream_timeout_tests {
 
         assert_eq!(
             progress.remaining(started + Duration::from_secs(40)),
-            Some(Duration::from_secs(20)),
+            Some(timeouts.first_progress - Duration::from_secs(40)),
             "before any bytes arrive, high reasoning may still wait for first progress"
         );
 
@@ -3327,6 +3522,237 @@ mod stream_timeout_tests {
             "AI request timed out waiting for response headers after 0.02 seconds (per-attempt 0.02-second deadline)"
         );
         server.join().unwrap();
+    }
+
+    #[tokio::test]
+    async fn ai_complete_compact_step_strips_reasoning_without_ide_aux() {
+        let (base_url, request_rx, server) = single_ok_server();
+        let cfg: AiConfig = serde_json::from_value(serde_json::json!({
+            "baseUrl": base_url,
+            "apiKey": "fixture",
+            "model": "fixture",
+            "protocol": "openai",
+            "ideStepKind": "compact",
+            "reasoningEffort": "max",
+            "thinkingEffort": "max",
+            "thinkingBudget": 4096,
+            "thinking": {"type": "enabled", "budget_tokens": 4096},
+            "thinkingConfig": {"type": "enabled", "budget": 2048}
+        }))
+        .unwrap();
+
+        let result = ai_complete(
+            cfg,
+            vec![serde_json::json!({"role": "user", "content": "summarize"})],
+            64,
+        )
+        .await
+        .unwrap();
+        assert_eq!(result["text"], "ok");
+
+        let raw = request_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        server.join().unwrap();
+        let (headers, payload) = captured_request(&raw);
+        assert_eq!(request_header(headers, "x-ide-step-kind"), Some("compact"));
+        assert_eq!(request_header(headers, "x-ide-aux"), None);
+        assert_eq!(
+            request_header(headers, "x-ide-response-budget-ms"),
+            Some("180000"),
+            "compact step without ide_aux must still use the long header budget"
+        );
+        assert_no_reasoning_fields(&payload);
+    }
+
+    #[tokio::test]
+    async fn ai_chat_with_tools_compact_aux_strips_reasoning_before_streaming() {
+        let (base_url, request_rx, server) = single_ok_server();
+        let cfg: AiConfig = serde_json::from_value(serde_json::json!({
+            "baseUrl": base_url,
+            "apiKey": "fixture",
+            "model": "fixture",
+            "protocol": "openai",
+            "ideAux": "compact",
+            "ideStepKind": "main",
+            "reasoningEffort": "xhigh",
+            "thinkingEffort": "xhigh",
+            "thinkingBudget": 8192,
+            "thinking": {"type": "enabled", "budget_tokens": 8192},
+            "thinkingConfig": {"type": "enabled", "budget": 4096}
+        }))
+        .unwrap();
+        let channel: Channel<AiEvent> = Channel::new(|_| Ok(()));
+        let tools = vec![serde_json::json!({
+            "type": "function",
+            "function": {"name": "read_file", "parameters": {"type": "object"}}
+        })];
+
+        ai_chat_with_tools(
+            cfg,
+            vec![serde_json::json!({"role": "user", "content": "summarize"})],
+            tools,
+            channel,
+        )
+        .await
+        .unwrap();
+
+        let raw = request_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        server.join().unwrap();
+        let (headers, payload) = captured_request(&raw);
+        assert_eq!(request_header(headers, "x-ide-aux"), Some("compact"));
+        assert_eq!(
+            request_header(headers, "x-ide-response-budget-ms"),
+            Some("180000")
+        );
+        assert_eq!(payload["tools"].as_array().map(Vec::len), Some(1));
+        assert_no_reasoning_fields(&payload);
+    }
+
+    #[tokio::test]
+    async fn ai_chat_stream_compact_step_strips_reasoning_without_ide_aux() {
+        let (base_url, request_rx, server) = single_ok_server();
+        let cfg: AiConfig = serde_json::from_value(serde_json::json!({
+            "baseUrl": base_url,
+            "apiKey": "fixture",
+            "model": "fixture",
+            "protocol": "openai",
+            "ideStepKind": "compact",
+            "reasoningEffort": "max",
+            "thinkingEffort": "max",
+            "thinkingBudget": 4096,
+            "thinking": {"type": "enabled", "budget_tokens": 4096},
+            "thinkingConfig": {"type": "enabled", "budget": 2048}
+        }))
+        .unwrap();
+
+        ai_chat_stream(
+            cfg,
+            vec![serde_json::json!({"role": "user", "content": "summarize"})],
+            Some(vec![]),
+            Channel::new(|_| Ok(())),
+        )
+        .await
+        .unwrap();
+
+        let raw = request_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        server.join().unwrap();
+        let (headers, payload) = captured_request(&raw);
+        assert_eq!(request_header(headers, "x-ide-step-kind"), Some("compact"));
+        assert_eq!(request_header(headers, "x-ide-aux"), None);
+        assert_eq!(
+            request_header(headers, "x-ide-response-budget-ms"),
+            Some("180000")
+        );
+        assert_no_reasoning_fields(&payload);
+    }
+
+    #[tokio::test]
+    async fn any_aux_request_strips_reasoning_without_widening_short_calls() {
+        let (base_url, request_rx, server) = single_ok_server();
+        let cfg: AiConfig = serde_json::from_value(serde_json::json!({
+            "baseUrl": base_url,
+            "apiKey": "fixture",
+            "model": "fixture",
+            "protocol": "openai",
+            "ideAux": "intent",
+            "ideStepKind": "main",
+            "reasoningEffort": "max",
+            "thinkingEffort": "max",
+            "thinkingBudget": 4096,
+            "thinking": {"type": "adaptive"},
+            "thinkingConfig": {"type": "enabled"}
+        }))
+        .unwrap();
+
+        ai_chat_with_tools(
+            cfg,
+            vec![serde_json::json!({"role": "user", "content": "route this"})],
+            vec![],
+            Channel::new(|_| Ok(())),
+        )
+        .await
+        .unwrap();
+
+        let raw = request_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        server.join().unwrap();
+        let (headers, payload) = captured_request(&raw);
+        assert_eq!(request_header(headers, "x-ide-aux"), Some("intent"));
+        assert_eq!(
+            request_header(headers, "x-ide-response-budget-ms"),
+            Some("60000"),
+            "a non-compact auxiliary call should not pay the compact wait budget"
+        );
+        assert_no_reasoning_fields(&payload);
+        assert!(
+            payload.get("tools").is_none(),
+            "an empty tool list must omit the tools key entirely"
+        );
+    }
+
+    #[tokio::test]
+    async fn normal_deep_thinking_keeps_reasoning_and_uses_extended_budget() {
+        let (base_url, request_rx, server) = single_ok_server();
+        let cfg: AiConfig = serde_json::from_value(serde_json::json!({
+            "baseUrl": base_url,
+            "apiKey": "fixture",
+            "model": "fixture",
+            "protocol": "openai",
+            "ideStepKind": "main",
+            "reasoningEffort": "max",
+            "thinkingEffort": "max",
+            "thinkingBudget": 2048,
+            "thinking": {"type": "enabled", "budget_tokens": 2048},
+            "thinkingConfig": {"type": "enabled"}
+        }))
+        .unwrap();
+
+        ai_chat_with_tools(
+            cfg,
+            vec![serde_json::json!({"role": "user", "content": "think deeply"})],
+            vec![],
+            Channel::new(|_| Ok(())),
+        )
+        .await
+        .unwrap();
+
+        let raw = request_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        server.join().unwrap();
+        let (headers, payload) = captured_request(&raw);
+        assert_eq!(
+            request_header(headers, "x-ide-response-budget-ms"),
+            Some("120000")
+        );
+        assert_eq!(payload["reasoning_effort"], "max");
+        assert_eq!(payload["thinking_budget"], 2048);
+        assert_eq!(payload["thinking"]["type"], "enabled");
+        assert_eq!(payload["thinking_config"]["type"], "enabled");
+    }
+
+    #[tokio::test]
+    async fn large_main_request_uses_long_header_budget() {
+        let (base_url, request_rx, server) = single_ok_server();
+        let mut cfg = config(None, None);
+        cfg.base_url = base_url;
+
+        ai_chat_with_tools(
+            cfg,
+            vec![serde_json::json!({
+                "role": "user",
+                "content": "x".repeat(LARGE_REQUEST_BODY_BYTES)
+            })],
+            vec![],
+            Channel::new(|_| Ok(())),
+        )
+        .await
+        .unwrap();
+
+        let raw = request_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        server.join().unwrap();
+        let (headers, _payload) = captured_request(&raw);
+        assert_eq!(
+            request_header(headers, "x-ide-response-budget-ms"),
+            Some("180000"),
+            "request-size tier must reach the wire budget header"
+        );
     }
 
     #[tokio::test]
@@ -4138,7 +4564,7 @@ async fn ai_chat_stream(
     tools: Option<Vec<serde_json::Value>>,
     on_event: Channel<AiEvent>,
 ) -> Result<(), String> {
-    let timeouts = StreamTimeouts::for_config(&config);
+    strip_aux_reasoning(&mut config);
     let wire = crate::protocol::Wire::of(config.protocol.as_deref());
     let stream_started = Instant::now();
     // Register cancellation before DNS/connect/header wait. Previously registration
@@ -4232,6 +4658,7 @@ async fn ai_chat_stream(
         }
     };
 
+    let timeouts = StreamTimeouts::for_request(&config, request_body_bytes(&chat_payload));
     let _ = payload;
     let resp_result = post_negotiated(&config, &chat_payload, timeouts.response_headers, cancel_flag.as_deref()).await;
     let (resp, wire) = match resp_result {

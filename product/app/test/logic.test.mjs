@@ -13905,7 +13905,7 @@ test("read logs tool is exposed as read-only evidence", () => {
   assert.match(readLogsTool.function.description, /只读证据工具|read-only evidence/i);
 });
 
-test("each of the ten model retries gets one sixty-second pre-progress deadline", () => {
+test("model retries keep the standard deadline and expose longer Rust compaction/reasoning tiers", () => {
   const stalled = load("_isStalledAiError");
   assert.equal(stalled("模型在 60 秒内没有生成有效内容，已停止本轮，请重试。"), true);
   assert.equal(stalled("模型连续 60 秒没有继续生成有效内容，已停止本轮，请重试。"), true);
@@ -13924,8 +13924,11 @@ test("each of the ten model retries gets one sixty-second pre-progress deadline"
   assert.match(TAURI_AI, /const RESPONSE_HEADERS_TIMEOUT_SECS: u64 = 60;/);
   assert.match(TAURI_AI, /const STANDARD_FIRST_STREAM_PROGRESS_TIMEOUT_SECS: u64 = 60;/);
   assert.match(TAURI_AI, /const STANDARD_EMPTY_STREAM_PROGRESS_TIMEOUT_SECS: u64 = 60;/);
-  assert.doesNotMatch(TAURI_AI, /HIGH_RESPONSE_HEADERS_TIMEOUT_SECS|EXTENDED_RESPONSE_HEADERS_TIMEOUT_SECS/,
-    "reasoning effort must not change the per-attempt response-header deadline");
+  assert.match(TAURI_AI, /const HIGH_RESPONSE_HEADERS_TIMEOUT_SECS: u64 = 90;/);
+  assert.match(TAURI_AI, /const EXTENDED_RESPONSE_HEADERS_TIMEOUT_SECS: u64 = 120;/);
+  assert.match(TAURI_AI, /const COMPACT_RESPONSE_HEADERS_TIMEOUT_SECS: u64 = 180;/);
+  assert.match(TAURI_AI, /StreamTimeouts::for_request\(&config, request_body_bytes\(&/,
+    "desktop timeouts must use the real request-size tier instead of one global 60-second deadline");
   const browserTimeouts = load("_browserAiStreamTimeouts", { _AI_MODEL_ATTEMPT_TIMEOUT_MS: 60_000 });
   assert.deepEqual(browserTimeouts({ thinkingEffort: "medium" }), { firstProgressMs: 60_000, emptyStreamMs: 60_000, stallMs: 60_000 });
   assert.deepEqual(browserTimeouts({ thinkingEffort: "high" }), { firstProgressMs: 60_000, emptyStreamMs: 60_000, stallMs: 90_000 });

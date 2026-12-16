@@ -127,6 +127,8 @@ if [ "$MODE" = "apply" ]; then
   OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_about_metadata.py"
   say "managed model store"
   OPENLUMIND_DIST="$DIST" "$PY" "$MANAGED/patch_managed_models.py"
+  say "compact runtime (lightweight aux request + bounded retry)"
+  OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_compact_runtime.py"
   say "skill fallback"
   OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_skill_fallback.py"
   say "conversation replay contract"
@@ -307,6 +309,7 @@ PY
 
 say "verify"
 OPENLUMIND_DIST="$DIST" "$PY" "$MANAGED/patch_managed_models.py" --check
+OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_compact_runtime.py" --check
 OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_skill_fallback.py" --check
 # 壳必须接住发布前端的整轮快照；只测旧 src 会漏掉重开后每段都带操作栏。
 OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_replay.py" --check
@@ -373,6 +376,8 @@ cmp -s "$PATCHES/ol_model_dialog.js" "$DIST/assets/ol_model_dialog.js" || die "m
 node --input-type=module --check < "$DIST/assets/ol_model_dialog.js" || die "model manager source has a syntax error"
 OPENLUMIND_DIST="$DIST" node "$MANAGED/test_managed.cjs"
 OPENLUMIND_DIST="$DIST" "$PY" "$MANAGED/test_bundle_store.py"
+OPENLUMIND_DIST="$DIST" "$PY" "$MANAGED/test_compact_window.py"
+OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/test_compact_runtime.py"
 cmp -s "$PATCHES/ol_model_discovery.js" "$DIST/assets/ol_model_discovery.js" || die "dist model discovery differs from source"
 OPENLUMIND_DIST="$DIST" node --test "$PATCHES/test_model_discovery.mjs"
 OPENLUMIND_DIST="$DIST" "$PY" "$MANAGED/test_relay_discovery.py"

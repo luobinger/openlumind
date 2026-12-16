@@ -27,12 +27,84 @@ COMPACT_CEILING_OLD = (
     "Math[_0x3e304f(0x7cb6)](_0x512784>=0x1ef21*-0xd+0x14d831+-0x4*-0x4e3af?"
     "Math[_0x3e304f(0x2b7f)](_0x512784,xrn):_0x512784,JN(_0x274cac));"
 )
-# 默认自动压缩上限收紧到 128k（触发点约 108k、后台预压缩约 96k），避免 1M 窗口模型
-# 一路攒到 50 万～98 万 token 都不压缩；用户手动指定的数字上限仍完全尊重。
-COMPACT_CEILING_NEW = (
-    "/*openlumind-compact-ceiling-v1*/return typeof _0x3322fe==_0x3e304f(0x316b)?"
+# v1 曾把所有 auto 窗口硬压到 128k；它同时卡死了 ceiling/roof 的 wide 分支，
+# 让 1M 模型在约 95k 就压缩且 thrashing 后无法抬线。v2 必须显式拒绝旧标记，避免
+# prepare_dist --check 把旧产物误判为已修。
+COMPACT_CEILING_V1_MARK = "/*openlumind-compact-ceiling-v1*/"
+COMPACT_CEILING_V1 = (
+    COMPACT_CEILING_V1_MARK + "return typeof _0x3322fe==_0x3e304f(0x316b)?"
     "Math[_0x3e304f(0x2b7f)](_0x512784,_0x3322fe):"
     "Math[_0x3e304f(0x2b7f)](_0x512784,128000);"
+)
+# 显式数字设置仍优先；wide===true 返回完整窗口，供 after-compact/lift/thrashing 抬线；
+# 默认 auto 对超过 128k 的窗口取 35% 并夹在 128k~320k，128k 及以下保持原窗口。
+COMPACT_CEILING_NEW = (
+    "/*openlumind-compact-window-v2*/return typeof _0x3322fe==_0x3e304f(0x316b)?"
+    "Math[_0x3e304f(0x2b7f)](_0x512784,_0x3322fe):"
+    "_0x274cac===!(-0x1bde+-0x1f31+0x1*0x3b0f)?_0x512784:"
+    "Math[_0x3e304f(0x2b7f)](_0x512784,JN(_0x274cac)||"
+    "Math[_0x3e304f(0x2b7f)](320000,Math[_0x3e304f(0x7cb6)](128000,"
+    "Math[_0x3e304f(0x40d1)](_0x512784*0.35))));"
+)
+L4_CEILING_OLD = (
+    "'ceiling':ZN(E$(_0x171b6a,_0x16aabc||_0x2aabcc||null),c4(_0x171b6a),"
+    "{'wide':!(-0xf17+-0x1c10+0x2b27)})"
+)
+L4_CEILING_NEW = "'ceiling':ZN(E$(_0x171b6a,_0x16aabc||_0x2aabcc||null),c4(_0x171b6a))"
+
+POST_COMPACT_BUDGET_MARK = '/*openlumind-post-compact-budget-v1*/'
+BEFORE_APPLY_CALL_OLD = (
+    "typeof _0x157b7a==_0x411c00(0x5e05)&&_0x157b7a(_0x310c92);"
+)
+BEFORE_APPLY_CALL_NEW = (
+    "typeof _0x157b7a==_0x411c00(0x5e05)&&_0x157b7a(_0x310c92,_0x3102ba());"
+)
+L4_BEFORE_APPLY_OLD = "'beforeApply':_0x565b47=>{"
+L4_BEFORE_APPLY_NEW = "'beforeApply':(_0x565b47,_0xolCompactWindow)=>{"
+PST_CALL_OLD = (
+    "PSt(_0xa71e7f,_0x1cd0f9,Jrn(_0x565b47[_0x4a4f21(0x626f)]),_0x3457ab=>"
+    "K4(j3(_0x3457ab,_0x4e005a),_0x4e005a)||_0x3457ab);"
+)
+PST_CALL_NEW = (
+    "PSt(_0xa71e7f,_0x1cd0f9,Jrn(_0x565b47[_0x4a4f21(0x626f)]),_0x3457ab=>"
+    "K4(j3(_0x3457ab,_0x4e005a),_0x4e005a)||_0x3457ab,_0xolCompactWindow);"
+)
+PST_SIG_OLD = "function PSt(_0x765888,_0x4932d0,_0x29c319,_0x368e34){"
+PST_SIG_NEW = (
+    "function PSt(_0x765888,_0x4932d0,_0x29c319,_0x368e34,_0xolCompactWindow=0){"
+)
+PST_STATE_OLD = (
+    "{'paths':jSt(_0x4932d0,_0x29c319,{'normalize':_0x368e34})}"
+)
+PST_STATE_NEW = (
+    "{'paths':jSt(_0x4932d0,_0x29c319,{'normalize':_0x368e34}),"
+    "'_olWindow':_0xolCompactWindow}"
+)
+FST_MST_OLD = "let _0x586702=MSt(_0xfc7cb);"
+FST_MST_NEW = (
+    "let _0x586702=MSt(_0xfc7cb,{'window':JN(_0x15ff4a['_olWindow'])});"
+)
+MST_SIG_OLD = (
+    "function MSt(_0x5211e1,{fileTokens:_0xdb354c=DSt,"
+    "totalTokens:_0x214d5c=OSt}={}){const _0x4c007f=_0x19bce0;"
+)
+MST_SIG_NEW = (
+    f"{POST_COMPACT_BUDGET_MARK}"
+    "function MSt(_0x5211e1,{fileTokens:_0xdb354c=DSt,"
+    "totalTokens:_0x214d5c=OSt,window:_0xolWindow=0}={}){const _0x4c007f=_0x19bce0;"
+    "if(_0xolWindow){"
+    "_0xdb354c=Math['max'](1000,Math['min'](_0xdb354c,Math['round'](_0xolWindow*0.03)));"
+    "_0x214d5c=Math['max'](_0xdb354c,Math['min'](_0x214d5c,Math['round'](_0xolWindow*0.15)));"
+    "}"
+)
+POST_COMPACT_REPLACEMENTS = (
+    (BEFORE_APPLY_CALL_OLD, BEFORE_APPLY_CALL_NEW),
+    (L4_BEFORE_APPLY_OLD, L4_BEFORE_APPLY_NEW),
+    (PST_CALL_OLD, PST_CALL_NEW),
+    (PST_SIG_OLD, PST_SIG_NEW),
+    (PST_STATE_OLD, PST_STATE_NEW),
+    (FST_MST_OLD, FST_MST_NEW),
+    (MST_SIG_OLD, MST_SIG_NEW),
 )
 
 
@@ -109,13 +181,44 @@ def wire_model_discovery(source: str) -> str:
 
 
 def wire_compact_ceiling(source: str) -> str:
-    """将 1M 大窗口模型的默认自动摘要压缩上限从 500k/1M 收紧到 128k（显式数字设置不变）。"""
-    counts = (source.count(COMPACT_CEILING_OLD), source.count(COMPACT_CEILING_NEW))
-    if counts == (0, 1):
-        return source
-    if counts != (1, 0):
+    """恢复 wide 完整窗口，并让 l4 的 ceiling 走默认 auto、roof 继续可抬到完整窗口。"""
+    if COMPACT_CEILING_V1_MARK in source:
+        raise ValueError('stale openlumind-compact-ceiling-v1 patch must be rebuilt from baseline')
+    old = source.count(COMPACT_CEILING_OLD)
+    new = source.count(COMPACT_CEILING_NEW)
+    if (old, new) == (1, 0):
+        source = source.replace(COMPACT_CEILING_OLD, COMPACT_CEILING_NEW, 1)
+    elif (old, new) != (0, 1):
         raise ValueError('expected exactly one auto-compact ceiling expression in compact helper')
-    return source.replace(COMPACT_CEILING_OLD, COMPACT_CEILING_NEW, 1)
+    ceiling_old = source.count(L4_CEILING_OLD)
+    ceiling_new = source.count(L4_CEILING_NEW)
+    if (ceiling_old, ceiling_new) == (1, 0):
+        source = source.replace(L4_CEILING_OLD, L4_CEILING_NEW, 1)
+    elif (ceiling_old, ceiling_new) != (0, 1):
+        raise ValueError('expected exactly one l4 auto-compact ceiling call')
+    return source
+
+
+def verify_post_compact_budget(source: str) -> None:
+    """校验有效窗口从 win 一路传到 MSt，且旧固定预算路径没有残留。"""
+    if source.count(POST_COMPACT_BUDGET_MARK) != 1:
+        raise ValueError('post-compact budget marker missing or duplicated')
+    for old, new in POST_COMPACT_REPLACEMENTS:
+        if source.count(new) != 1 or (old not in new and source.count(old) != 0):
+            raise ValueError(f'post-compact budget anchor mismatch: {new[:80]}')
+
+
+def wire_post_compact_budget(source: str) -> str:
+    """把 win 当前有效压缩窗口传到 PSt/FSt/MSt，动态限制压后文件恢复预算。"""
+    if POST_COMPACT_BUDGET_MARK in source:
+        verify_post_compact_budget(source)
+        return source
+    for old, new in POST_COMPACT_REPLACEMENTS:
+        if source.count(old) != 1:
+            raise ValueError(f'post-compact budget anchor count != 1: {old[:80]}')
+        source = source.replace(old, new, 1)
+    verify_post_compact_budget(source)
+    return source
 
 
 def main():
@@ -128,7 +231,9 @@ def main():
         raise SystemExit('expected one 0.14.32 main bundle')
     path = candidates[0]
     source = path.read_text()
-    result = wire_compact_ceiling(wire_model_discovery(wire_model_dialog(patch(source))))
+    result = wire_post_compact_budget(
+        wire_compact_ceiling(wire_model_discovery(wire_model_dialog(patch(source))))
+    )
     if args.check:
         if source != result or MARK not in source:
             raise SystemExit('managed model patch or model manager source entry missing')

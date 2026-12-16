@@ -469,6 +469,164 @@ ok(len(_asm_resp.get("tools") or []) == 2,
 ok(brain.CONTEXT_BUDGET == 150000 or bool(os.environ.get("OPENLUMIND_CONTEXT_BUDGET")),
    f"默认 CONTEXT_BUDGET 已收紧至 150000（实得 {brain.CONTEXT_BUDGET}）")
 
+# 变异守卫：request_context_budget 忽略 x-ide-context-window 时映射与 260K 路由断言转红；
+# 去掉 320K 窗口封顶时 1M/20M 映射转红；去掉 480K 绝对硬帽时 600K 显式预算下的 500K 拒绝
+# 转红；_finalize 不传同一预算时 260K 路由会先被默认 225K 硬线折叠；agent_policy 只算硬线
+# 却不把 budget 交给 fit_context_budget 时，300K 模型 + 64K 预留的完整旧消息断言转红。
+print("== 13.4 大窗口预算联动：x-ide-context-window 抬线至 320K、硬帽 480K ==")
+_saved_budget_env = os.environ.pop("OPENLUMIND_CONTEXT_BUDGET", None)
+_saved_budget_constant = brain.CONTEXT_BUDGET
+brain.CONTEXT_BUDGET = 150000
+try:
+    def _window_budget(raw):
+        headers = {} if raw is None else {"x-ide-context-window": raw}
+        return brain.request_context_budget(headers)
+
+    ok(brain.request_context_budget({}) == 150000,
+       "无窗口头时预算保持 150000")
+    ok(_window_budget("128000") == 150000 and _window_budget("256000") == 150000,
+       "128K / 256K 小窗口预算保持 150000")
+    ok(_window_budget("512000") == 179200,
+       f"512K 窗口按 35% 抬线到 179200（实得 {_window_budget('512000')}）")
+    ok(_window_budget("1000000") == 320000 and _window_budget("20000000") == 320000,
+       "1M 及以上窗口预算封顶 320000")
+    _bad_windows = ("", "-1000000", "999", "20000001", "1000x", "35000.5", None)
+    ok(all(_window_budget(raw) == 150000 for raw in _bad_windows),
+       "非法或越界 x-ide-context-window 一律回退 150000")
+    with patch.dict(os.environ, {"OPENLUMIND_CONTEXT_BUDGET": "180000"}):
+        ok(brain.request_context_budget({"x-ide-context-window": "1000000"}) == 180000,
+           "显式 OPENLUMIND_CONTEXT_BUDGET 优先于 1M 窗口头")
+    ok(brain._context_hard_limit(320000) == 480000
+       and brain._context_hard_limit(600000) == 480000,
+       "预算硬线为 1.5 倍并封顶 480000")
+
+    _budget_old = "旧" * 260000
+    _budget_messages = [{"role": "user", "content": _budget_old},
+                        {"role": "assistant", "content": "好"},
+                        {"role": "user", "content": "继续"}]
+    _budget_window_body = brain.enforce_context_budget(
+        {"messages": _json.loads(_json.dumps(_budget_messages))},
+        "openai", headers={"x-ide-context-window": "1000000"})
+    _budget_default_body = brain.enforce_context_budget(
+        {"messages": _json.loads(_json.dumps(_budget_messages))}, "openai")
+    ok(_budget_window_body["messages"][0]["content"] == _budget_old,
+       "1M 窗口头下 260K 旧历史不被默认 150K 预算提前折叠")
+    ok(len(_budget_default_body["messages"][0]["content"]) < 5000
+       and "已省略" in _budget_default_body["messages"][0]["content"],
+       "无窗口头时同一请求仍被默认 150K 预算折叠")
+
+    _budget_hard_text = "超" * 500000
+    _budget_hard_rejected = False
+    try:
+        brain.enforce_context_budget(
+            {"messages": [{"role": "user", "content": _budget_hard_text}]},
+            "openai", headers={"x-ide-context-window": "20000000"})
+    except ValueError:
+        _budget_hard_rejected = True
+    ok(_budget_hard_rejected,
+       "20M 窗口头仍受 320K/480K 硬帽约束，500K 最新输入必拒")
+    _budget_explicit_hard_rejected = False
+    with patch.dict(os.environ, {"OPENLUMIND_CONTEXT_BUDGET": "600000"}):
+        try:
+            brain.enforce_context_budget(
+                {"messages": [{"role": "user", "content": _budget_hard_text}]}, "openai")
+        except ValueError:
+            _budget_explicit_hard_rejected = True
+    ok(_budget_explicit_hard_rejected,
+       "显式预算高于 480K 硬帽时，500K 最新输入仍必须拒绝")
+
+    def _long_budget_history():
+        msgs = [{"role": ("user" if i % 2 == 0 else "assistant"),
+                 "content": f"{i:03d}" + ("长" * 2997)} for i in range(120)]
+        return {"messages": msgs + [{"role": "assistant", "content": "准备收尾"},
+                                    {"role": "user", "content": "继续"}]}
+
+    _fit_dynamic_body = _long_budget_history()
+    _fit_default_body = _long_budget_history()
+    _fit_dynamic_used = brain.fit_context_budget(_fit_dynamic_body, 240000, budget=320000)
+    _fit_default_used = brain.fit_context_budget(_fit_default_body, 240000)
+    _fit_dynamic_kept = any(len(m.get("content", "")) == 3000
+                            for m in _fit_dynamic_body["messages"][:120])
+    _fit_default_kept = any(len(m.get("content", "")) == 3000
+                            for m in _fit_default_body["messages"][:120])
+    ok(_fit_dynamic_kept and _fit_dynamic_used > _fit_default_used,
+       f"fit_context_budget 显式 320K 预算保留更多旧历史（dynamic={_fit_dynamic_used}, default={_fit_default_used}）")
+    ok(not _fit_default_kept,
+       "fit_context_budget 未显式传预算时仍按默认 150K 折叠")
+
+    _policy_dynamic = _long_budget_history()
+    _policy_default = _long_budget_history()
+    _policy_dynamic["max_output_tokens"] = 65536
+    _policy_default["max_output_tokens"] = 65536
+    _policy_entry = {"context": 300000}
+    import agent_policy as _agent_policy_budget
+    _agent_policy_budget.check_budget(_policy_dynamic, _policy_entry, budget=320000)
+    _agent_policy_budget.check_budget(_policy_default, _policy_entry)
+    _policy_dynamic_kept = any(len(m.get("content", "")) == 3000
+                               for m in _policy_dynamic["messages"][:120])
+    _policy_default_kept = any(len(m.get("content", "")) == 3000
+                               for m in _policy_default["messages"][:120])
+    ok(_policy_dynamic_kept and not _policy_default_kept,
+       "agent_policy.check_budget 将显式预算同时用于硬线计算与 fit_context_budget")
+    ok(brain.estimate_request_tokens(_policy_dynamic) + 65536 <= 300000,
+       "agent_policy 动态预算下仍遵守模型 300K 窗口含预留输出")
+
+    _route_calls = []
+
+    async def _fake_budget_transport(_transport, request):
+        _route_calls.append(_json.loads(request.content))
+        reply = ({"id": "resp_budget", "object": "response", "output_text": "ok"}
+                 if request.url.path.endswith("/responses")
+                 else {"choices": [{"message": {"content": "ok"}}]})
+        return _httpx.Response(200, json=reply, request=request)
+
+    async def _post_budget_route(window, content, history=True):
+        headers = {
+            "x-ide-aux": "compact",
+            "x-ide-byo-base": "http://127.0.0.1:3425/v1",
+            "x-ide-byo-proto": "openai",
+            "x-ide-byo-key": "sk-budget-local",
+            "x-ide-byo-model": "budget-probe",
+        }
+        if window is not None:
+            headers["x-ide-context-window"] = window
+        payload = {
+            "model": "budget-probe",
+            "wallAutoAdvisor": False,
+            "messages": ([{"role": "user", "content": content},
+                          {"role": "assistant", "content": "好"},
+                          {"role": "user", "content": "继续"}]
+                         if history else [{"role": "user", "content": content}]),
+        }
+        async with _httpx.AsyncClient(transport=_httpx.ASGITransport(app=_gw.app),
+                                      base_url="http://local") as client:
+            return await client.post("/v1/chat/completions", json=payload, headers=headers)
+
+    with patch.object(_httpx.AsyncHTTPTransport, "handle_async_request", _fake_budget_transport):
+        _route_window = _asyncio.run(_post_budget_route("1000000", _budget_old))
+        _route_window_body = _route_calls.pop() if _route_calls else {}
+        _route_default = _asyncio.run(_post_budget_route(None, _budget_old))
+        _route_default_body = _route_calls.pop() if _route_calls else {}
+        _route_cap = _asyncio.run(_post_budget_route("20000000", _budget_hard_text, history=False))
+        _route_cap_calls = len(_route_calls)
+    _route_window_old = ((_route_window_body.get("messages")
+                          or _route_window_body.get("input") or [{}])[0].get("content", ""))
+    _route_default_old = ((_route_default_body.get("messages")
+                           or _route_default_body.get("input") or [{}])[0].get("content", ""))
+    ok(_route_window.status_code == 200 and _route_window_old == _budget_old,
+       "网关 /v1/chat/completions 全链路传递 1M 窗口预算并保留 260K 历史")
+    ok(_route_default.status_code == 200 and len(_route_default_old) < 5000
+       and "已省略" in _route_default_old,
+       "网关无窗口头时仍按默认 150K 预算折叠历史")
+    ok(_route_cap.status_code == 413 and _route_cap_calls == 0,
+       "网关 20M 窗口头仍按 480K 硬帽拒绝 500K 请求且不触达上游")
+finally:
+    brain.CONTEXT_BUDGET = _saved_budget_constant
+    if _saved_budget_env is None:
+        os.environ.pop("OPENLUMIND_CONTEXT_BUDGET", None)
+    else:
+        os.environ["OPENLUMIND_CONTEXT_BUDGET"] = _saved_budget_env
+
 print("== 14. BYO 上游地址全路径校验（转发 + 发现 + 注册表） ==")
 import models as _models
 async def _check_byo_validation():

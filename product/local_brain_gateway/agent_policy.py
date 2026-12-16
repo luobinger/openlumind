@@ -68,13 +68,14 @@ def evidence(messages, headers):
     return key, digest(results[-8:]), summary, facts['consults']
 
 
-def check_budget(body, entry):
+def check_budget(body, entry, budget=None):
     """装配、转协议或插入建议后都要按实际请求重算，不能把预留输出当成可用输入。"""
-    limits = [int(brain.CONTEXT_BUDGET * brain._CONTEXT_HARD_MULTIPLE)]
+    effective_budget = brain.request_context_budget() if budget is None else max(16000, int(budget))
+    limits = [brain._context_hard_limit(effective_budget)]
     limits.extend(entry[k] for k in ('context','reportedContext') if type(entry.get(k)) is int and entry[k] > 0)
     reserve = max([0] + [body[k] for k in ('max_output_tokens','max_tokens','max_completion_tokens') if type(body.get(k)) is int])
     limit = min(limits)
-    brain.fit_context_budget(body, limit - reserve)
+    brain.fit_context_budget(body, limit - reserve, budget=effective_budget)
     used = brain.estimate_request_tokens(body)
     if used + reserve > limit:
         raise ValueError(f'最终请求含预留输出超过上下文上限 {limit} tok（估算输入 {used}，预留输出 {reserve}）')

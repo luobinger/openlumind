@@ -846,17 +846,17 @@ async def _guarded_send(client, request, *, stream=False):
             await response.aclose()
 
 
-def _budget(body, entry):
+def _budget(body, entry, budget=None):
     try:
-        agent_policy.check_budget(body, entry)
+        agent_policy.check_budget(body, entry, budget=budget)
     except ValueError as exc:
         raise HTTPException(413, str(exc)) from None
 
 
-async def _finalize(body, view, wire, h, entry):
+async def _finalize(body, view, wire, h, entry, budget=None):
     """回退只换编码，不重新咨询。拒绝超限请求要先于任何计费调用。"""
     enabled = body.pop('wallAutoAdvisor', None)
-    _budget(body, entry)
+    _budget(body, entry, budget)
     decision = {'model':body.get('model'), 'messages':view, 'wallAutoAdvisor':enabled}
     if (h.get('x-ide-aux') or h.get('x-ide-byo-base') or not context_policy.flag('wallAutoAdvisor', True)
             or not brain.advisor_needed(decision, h)):
@@ -868,7 +868,7 @@ async def _finalize(body, view, wire, h, entry):
         body['system'] = system + [{'type':'text', 'text':note}] if isinstance(system, list) else system + '\n' + note
     else:
         body['input' if wire == 'responses' else 'messages'].append({'role':'system', 'content':note})
-    _budget(body, entry)
+    _budget(body, entry, budget)
 _STREAM_RESUME_TTL_SECS = 300.0
 _STREAM_RESUME_MAX_BYTES_PER_RUN = _STREAM_MAX_BYTES
 _STREAM_RESUME_MAX_TOTAL_BYTES = 64 * 1024 * 1024
@@ -1066,9 +1066,11 @@ async def _start_resumable_stream(
 @app.post("/v1/chat/completions")
 async def chat(request: Request):
     body = await _read_json_object(request); h = request.headers
+    budget = brain.request_context_budget(h)
     try:
         view = agent_policy.history(body, 'openai')
-        body = brain.enforce_context_budget(brain.apply_idle_tool_clearing(brain.prepare(body, h), "openai", h), "openai")
+        body = brain.enforce_context_budget(
+            brain.apply_idle_tool_clearing(brain.prepare(body, h), "openai", h), "openai", budget=budget)
     except ValueError as e:
         # 预算是拒绝理由，不是 500：用户需要看到「哪一段太大」，而不是一句服务错误。
         raise HTTPException(413, str(e)) from None
@@ -1082,7 +1084,7 @@ async def chat(request: Request):
     if entry.get("provider"):
         body["provider"] = model_registry.provider_preferences(entry["provider"])
     _require_key_or_local(base, key, requested)
-    await _finalize(body, view, 'openai', h, entry)
+    await _finalize(body, view, 'openai', h, entry, budget)
     original_body = body
     responses_first = wire == P.OPENAI and model_registry.prefer_responses(entry)
     if responses_first:
@@ -1092,7 +1094,7 @@ async def chat(request: Request):
         # side decodes back below. This is what makes an anthropic/xai registry
         # entry speak its real protocol instead of 404ing /chat/completions.
         body = P.translate_request(wire, body)
-        _budget(body, entry)
+        _budget(body, entry, budget)
     # 公网模型空密钥直接 400（避免 httpx 抛 Illegal header value b'Bearer ' 变 500）；
     # 本机回环/内网私网服务放行无密钥且不附带 Authorization / x-api-key 头。
     _require_key_or_local(base, key, requested)
@@ -1182,10 +1184,13 @@ async def chat(request: Request):
 @app.post("/v1/responses")
 async def responses(request: Request):
     body = await _read_json_object(request); h = request.headers
+    budget = brain.request_context_budget(h)
     try:
         view = agent_policy.history(body, 'responses')
         requested = body.get('model')
-        body = brain.enforce_context_budget(brain.apply_idle_tool_clearing(brain.prepare_responses(body, h), "responses", h), "responses")
+        body = brain.enforce_context_budget(
+            brain.apply_idle_tool_clearing(brain.prepare_responses(body, h), "responses", h),
+            "responses", budget=budget)
     except ValueError as e:
         raise HTTPException(413, str(e)) from None
     if runtime.MANAGED:
@@ -1206,7 +1211,7 @@ async def responses(request: Request):
             raise HTTPException(400, str(e)) from None
     _require_key_or_local(base, key, str(body.get("model") or ""))
     entry = next((item for item in model_registry.list_models()['items'] if requested in (item.get('name'), item.get('id'))), {})
-    await _finalize(body, view, 'responses', h, entry)
+    await _finalize(body, view, 'responses', h, entry, budget)
     client = _make_upstream_client(base, proxy=proxy, timeout=_UPSTREAM_TIMEOUT)
     # 两种 wire 的请求体都已是 Responses 形状：OPENAI 兼容上游同样走 /responses，
     # 端点缺失时 _relay_native 原样透传 404/405/501，客户端据此回退 chat。
@@ -1218,10 +1223,13 @@ async def responses(request: Request):
 @app.post("/v1/messages")
 async def messages(request: Request):
     body = await _read_json_object(request); h = request.headers
+    budget = brain.request_context_budget(h)
     try:
         view = agent_policy.history(body, 'anthropic')
         requested = body.get('model')
-        body = brain.enforce_context_budget(brain.apply_idle_tool_clearing(brain.prepare_anthropic(body, h), "anthropic", h), "anthropic")
+        body = brain.enforce_context_budget(
+            brain.apply_idle_tool_clearing(brain.prepare_anthropic(body, h), "anthropic", h),
+            "anthropic", budget=budget)
     except ValueError as e:
         raise HTTPException(413, str(e)) from None
     if runtime.MANAGED:
@@ -1238,7 +1246,7 @@ async def messages(request: Request):
             raise HTTPException(400, str(e)) from None
     _require_key_or_local(base, key, str(body.get("model") or ""))
     entry = next((item for item in model_registry.list_models()['items'] if requested in (item.get('name'), item.get('id'))), {})
-    await _finalize(body, view, 'anthropic', h, entry)
+    await _finalize(body, view, 'anthropic', h, entry, budget)
     client = _make_upstream_client(base, proxy=proxy, timeout=_UPSTREAM_TIMEOUT)
     req = client.build_request("POST", P.endpoint_url(P.ANTHROPIC, base), json=body,
         headers=_build_upstream_headers(P.ANTHROPIC, key))

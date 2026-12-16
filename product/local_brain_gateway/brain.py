@@ -1332,20 +1332,68 @@ def advisor_needed(body, headers):
 # 客户端（尤其冻结的旧版前端）不保证会压历史：实测一个 59 分钟的会话一路堆到 46.7 万
 # token，280 次请求共 102M 输入，其中一半是每轮全量重传。网关是最后一道，超过预算就
 # 从最老的消息开始折叠——只截字符串正文，保留 system 与最近几条，标记里写明「需要时
-# 重新读取」。预算是**整个请求的经济上限**（固定前缀也在内），不是模型窗口的比例：
-# 100 万窗口的 0.8 倍对单轮成本毫无约束，那正是上下文能涨到 46.7 万的原因。
-# 固定前缀（系统提示 + 工具表）实测就能占到 23 万左右；它超预算时折历史没有意义，
-# 该降的是前缀本身。
-CONTEXT_BUDGET = max(16000, int(os.environ.get("OPENLUMIND_CONTEXT_BUDGET", "150000") or 150000))
+# 重新读取」。默认 15 万是整个请求的经济上限（固定前缀也在内）；100 万窗口若按 0.8
+# 倍放任，单轮成本仍会涨到 80 万。固定前缀（系统提示 + 工具表）实测就能占约 23 万，
+# 它超预算时折历史没有意义，该降的是前缀本身。
+_DEFAULT_CONTEXT_BUDGET = 150000
+_CONTEXT_WINDOW_BUDGET_CAP = 320000
+_CONTEXT_HARD_CAP = 480000
+_CONTEXT_WINDOW_MIN = 1000
+_CONTEXT_WINDOW_MAX = 20_000_000
+_CONTEXT_WINDOW_BUDGET_RATIO = 0.35
+
+
+def _explicit_context_budget():
+    raw = str(os.environ.get("OPENLUMIND_CONTEXT_BUDGET") or "").strip()
+    return max(16000, int(raw)) if raw else None
+
+
+CONTEXT_BUDGET = _explicit_context_budget() or _DEFAULT_CONTEXT_BUDGET
 # 折完还是超预算的容忍倍数。预算本身是"该开始压缩"的线，不是物理上限；这一条才是
 # 真正的上限——越过去就拒绝转发，免得每轮把几十万 token 全量重传给上游。
-# 取 1.5：留出一次大工具结果（几万字符）的余量，又不至于让预算彻底失效。
+# 取 1.5 并硬封顶 48 万：既留出一次大工具结果的余量，又不允许 100 万窗口把单轮
+# 请求重新放到无界透支。客户端放宽自动压缩上限时，网关按 x-ide-context-window
+# 同步抬线到至多 32 万，避免前端 32 万还没压缩、网关 15 万就先折历史。
 _CONTEXT_HARD_MULTIPLE = 1.5
 _CONTEXT_KEEP_RECENT = 8
 _CONTEXT_KEEP_CHARS = 1500
 _CONTEXT_TIGHT_CHARS = 300
 _MESSAGE_STRUCTURE_TOKENS = 8
 _CONTEXT_OMITTED_PREFIX = "[较早的"
+
+
+def _context_hard_limit(budget):
+    return min(_CONTEXT_HARD_CAP, int(budget * _CONTEXT_HARD_MULTIPLE))
+
+
+def request_context_budget(headers=None):
+    """Resolve one request's economic budget without mutating process-wide state.
+
+    OPENLUMIND_CONTEXT_BUDGET stays the explicit operator override. Without it,
+    a valid desktop context-window hint may raise the 150K line to 35% of the
+    model window, capped at 320K. Small windows therefore keep the historical
+    150K line, while 1M models no longer get folded on every turn before the
+    client's auto-compaction threshold runs.
+    """
+    explicit = _explicit_context_budget()
+    if explicit is not None:
+        return explicit
+    base = max(16000, int(CONTEXT_BUDGET))
+    if headers is None:
+        return base
+    try:
+        raw = headers.get("x-ide-context-window")
+    except (AttributeError, TypeError):
+        return base
+    text = str(raw or "").strip()
+    if not text.isascii() or not text.isdigit():
+        return base
+    window = int(text)
+    if window < _CONTEXT_WINDOW_MIN or window > _CONTEXT_WINDOW_MAX:
+        return base
+    aligned = min(_CONTEXT_WINDOW_BUDGET_CAP,
+                  max(_DEFAULT_CONTEXT_BUDGET, round(window * _CONTEXT_WINDOW_BUDGET_RATIO)))
+    return max(base, aligned)
 
 
 def _estimate_tokens(text):
@@ -2449,10 +2497,11 @@ def _eliminate_to_fit(body, wire, available):
             return total
 
 
-def fit_context_budget(body, available):
+def fit_context_budget(body, available, budget=None):
     """在最终请求含预留输出超限前，安全折叠/整轮淘汰三协议历史（绝不截断最新用户输入）。"""
     if not isinstance(body, dict):
         return estimate_request_tokens(body)
+    effective_budget = request_context_budget() if budget is None else max(16000, int(budget))
     wire = _infer_wire(body)
     total = estimate_request_tokens(body, wire)
     if available <= 0:
@@ -2460,7 +2509,7 @@ def fit_context_budget(body, available):
     json_total = _json_tokens(body)
     if total <= available and json_total <= available:
         return total
-    target1 = min(available, CONTEXT_BUDGET)
+    target1 = min(available, effective_budget)
     if total <= target1 and json_total > available:
         target1 = max(1, total - (json_total - available))
     total = _fold_to_target(body, wire, target1, level=1)
@@ -2477,7 +2526,7 @@ def fit_context_budget(body, available):
     return total
 
 
-def enforce_context_budget(body, wire=None):
+def enforce_context_budget(body, wire=None, headers=None, budget=None):
     """转发前的宿主侧兜底：统一计量、两级折叠，再按原子轮次组整轮淘汰。
 
     三条入口的消息形态不同，计量必须跟着形态走，否则"预算"只在 OpenAI chat 上成立：
@@ -2491,9 +2540,13 @@ def enforce_context_budget(body, wire=None):
     if not isinstance(body, dict):
         return body
     wire = _infer_wire(body, wire)
-    hard = int(CONTEXT_BUDGET * _CONTEXT_HARD_MULTIPLE)
+    effective_budget = request_context_budget(headers) if budget is None else max(16000, int(budget))
+    hard = _context_hard_limit(effective_budget)
+    # The hard cap is absolute even when an operator override is larger; otherwise
+    # `total <= budget` would short-circuit past the 480K rejection boundary.
+    effective_budget = min(effective_budget, hard)
     total = estimate_request_tokens(body, wire)
-    if total <= CONTEXT_BUDGET:
+    if total <= effective_budget:
         return body
     if wire == "responses" and not isinstance(body.get("input"), list):
         if total > hard:
@@ -2503,10 +2556,10 @@ def enforce_context_budget(body, wire=None):
     if not isinstance(items, list) or not items:
         if total > hard:
             raise ValueError(f"本次请求约 {total} tok，其中固定前缀（提示词 + 工具表）{fixed} tok 已超预算 "
-                             f"{CONTEXT_BUDGET}：请减少工具或缩短提示词")
+                             f"{effective_budget}：请减少工具或缩短提示词")
         return body
-    if fixed >= CONTEXT_BUDGET:
-        print(f"[context-budget] 固定前缀 {fixed} tok 已超预算 {CONTEXT_BUDGET}，跳过折叠（该降前缀本身）", flush=True)
+    if fixed >= effective_budget:
+        print(f"[context-budget] 固定前缀 {fixed} tok 已超预算 {effective_budget}，跳过折叠（该降前缀本身）", flush=True)
         if total > hard or _json_tokens(body) > hard:
             total = _fold_to_target(body, wire, hard, level=2)
             if total > hard or _json_tokens(body) > hard:
@@ -2514,11 +2567,11 @@ def enforce_context_budget(body, wire=None):
             total = estimate_request_tokens(body, wire)
         if total > hard:
             raise ValueError(f"本次请求约 {total} tok，其中固定前缀（提示词 + 工具表）{fixed} tok 已超预算 "
-                             f"{CONTEXT_BUDGET}：请减少工具或缩短提示词")
+                             f"{effective_budget}：请减少工具或缩短提示词")
         return body
 
     before = total
-    total = _fold_to_target(body, wire, min(hard, CONTEXT_BUDGET), level=1)
+    total = _fold_to_target(body, wire, min(hard, effective_budget), level=1)
     json_total = _json_tokens(body)
     if total > hard or json_total > hard:
         target = hard
@@ -2531,9 +2584,9 @@ def enforce_context_budget(body, wire=None):
             total = estimate_request_tokens(body, wire)
     total = estimate_request_tokens(body, wire)
     if total < before:
-        print(f"[context-budget] {before} -> {total} tok (fixed {fixed}, budget {CONTEXT_BUDGET}, {len(items)} msgs)", flush=True)
+        print(f"[context-budget] {before} -> {total} tok (fixed {fixed}, budget {effective_budget}, {len(items)} msgs)", flush=True)
     if total > hard:
-        raise ValueError(f"本次请求约 {total} tok，折叠后仍超过上限 {hard} tok（预算 {CONTEXT_BUDGET}）："
+        raise ValueError(f"本次请求约 {total} tok，折叠后仍超过上限 {hard} tok（预算 {effective_budget}）："
                          "先删掉不需要的旧对话，或缩短这条工具输出")
     return body
 
