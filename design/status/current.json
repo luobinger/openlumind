@@ -8,11 +8,13 @@
   "installed_sha256_short": "943e22fa…",
   "installed_date": "2026-12-16",
   "rollback_backup": "OpenLumind.app.bak-20261216-162404",
-  "latest_session_log": "design/status/session_log_2026-12-16_正文四色排版与8类信息卡片收口.md",
-  "latest_session_title": "2026-12-16 正文四色阅读配色、8 类信息卡片与 30 张 3D 图标、外观页旧字体开关移除（fc759314）干净 worktree 构建覆盖安装与真机冒烟",
+  "latest_session_log": "design/status/session_log_2026-12-16_对话压缩根因修复与超时重试闭环.md",
+  "latest_session_title": "2026-12-16 对话压缩窗口、轻量请求、网关预算与超时重试根因修复（kettu/openlumind-60s a1dc69c，全门禁通过，未安装未推送）",
   "source_branch": "feat/skills-delivery-bundle",
   "installed_source_commit": "fc759314",
-  "latest_code_commit": "fc759314",
+  "latest_code_commit": "a1dc69c4469a77661f2e017d38fabb09b5faa3fd",
+  "active_worktree_branch": "kettu/openlumind-60s",
+  "active_worktree_base_commit": "a84578b1ca83d11c0465fe65b02f741d2b4bbe02",
   "source_base_commit": "fc759314",
   "status_closeout_commit": "7358758c",
   "head_policy": "已装应用 ~/Applications/OpenLumind.app（lumind-ide 943e22fa…，openlumind-brain b8bc5e7a…）自 feat/skills-delivery-bundle @ fc759314 的干净独立 worktree 构建并覆盖安装，不含主工作区未提交代码；包含 2026-12-16 正文四色阅读配色、8 类信息卡片与 30 张 3D 图标、外观页旧字体开关移除；未推送；dev (7a0caad1) 与 main (6dc2a70e) 保持冻结；主工作区仍有未提交的图片验收/修复改动待后续单独收口。",
@@ -27,6 +29,49 @@
     "limits": "依赖修复意图识别和测试回执；未做桌面安装包、真实模型和跨重启实测。"
   },
   "installed_worktree_changes": "none: installed from clean independent worktree at fc759314; main worktree uncommitted image-artifact/prompt changes excluded",
+  "compaction_stability_fix_2026_12_16": {
+    "verified_at": "2026-12-16",
+    "status": "fixed and committed in isolated worktree kettu/openlumind-60s; all required gates passed; not installed or pushed; dev/main untouched",
+    "branch": "kettu/openlumind-60s",
+    "base_commit": "a84578b1ca83d11c0465fe65b02f741d2b4bbe02",
+    "code_commit": "a1dc69c4469a77661f2e017d38fabb09b5faa3fd",
+    "session_log": "design/status/session_log_2026-12-16_对话压缩根因修复与超时重试闭环.md",
+    "root_causes": [
+      "ZN 的 openlumind-compact-ceiling-v1 把自动压缩线锁到 128K 并删除 wide===true，win 的 after-compact/lift/thrashing 抬线失效",
+      "压后固定前缀、Wrn 保留区与 MSt/OSt 固定 5K/50K 文件恢复预算叠加；网关又固定 150K 预算/225K 硬线",
+      "U5n 总结请求仍携带 92 工具、skillsBlock、ideMode 与 reasoning，ai.rs 的 step-kind 白名单漏 compact/fork 且未在 aux 路径剥离推理",
+      "ai.rs 响应头/首包硬死线 60 秒，X7n 默认多重试，把一次大输入压缩放大成超时重试风暴"
+    ],
+    "fixes": {
+      "frontend_window_and_restore": "ZN 恢复 wide===true；显式数字优先；auto 取 35% 并夹在 128K~320K；ceiling 走 auto、roof 保留 wide；当前有效窗口贯穿 win→PSt→FSt→MSt，恢复预算封顶窗口 3%/15%",
+      "gateway_budget": "显式 OPENLUMIND_CONTEXT_BUDGET 优先；无显式覆盖时按合法 x-ide-context-window 取 min(320K,max(150K,35%))；预算贯穿 enforce/fit/finalize/转协议/agent_policy，硬线 1.5x 且绝对封顶 480K",
+      "compact_lightweight": "U5n 主路径与 fallback 强制 ideAux=compact，清空 tools/registry/skills/ideMode 并剥离 11 个 reasoning/thinking 键；Rust step-kind 放行 compact/fork，aux/compact 三入口统一剥离推理",
+      "timeout_and_retry": "Rust 标准 60/60/60/60、high 90/120/120/90、extended 120/180/180/120、compact 或 >=256KiB 180/240/240/180；compact 限定 1 次重试、无续写、3s/15s 退避"
+    },
+    "files": [
+      "product/release/managed_bootstrap/patch_managed_models.py",
+      "product/release/frontend/patch_compact_runtime.py",
+      "product/scripts/prepare_dist.sh",
+      "product/local_brain_gateway/brain.py",
+      "product/local_brain_gateway/gateway.py",
+      "product/local_brain_gateway/agent_policy.py",
+      "product/app/src-tauri/src/ai.rs",
+      "product/app/test/logic.test.mjs",
+      "product/local_brain_gateway/test_brain.py",
+      "product/release/managed_bootstrap/test_compact_window.py",
+      "product/release/frontend/test_compact_runtime.py"
+    ],
+    "tests": {
+      "prepare_dist": "apply exit 0 (27.49s) / --check exit 0 (25.34s)",
+      "npm_test": "4136 passed / 0 failed / 2 skipped (total 4138, 48.55s)",
+      "cargo_test_lib": "965 passed / 0 failed / 22 ignored (total 987, 15.36s)",
+      "gateway": "test_brain.py 288/288; openai_responses 23/23; stream_resume 25/25; lc1 10/10; agent_policy 16/16",
+      "offline_gate": "129 files / 1041 Python + 19 Node = 1060/1060 ALL GREEN (3m26.25s)",
+      "targeted": "test_compact_window 4/4; test_compact_runtime 6/6; cargo ai:: 109/109"
+    },
+    "mutation_evidence": "前端 128K 回归/删 wide/忽略显式数字/旧 v1/断 PSt 窗口/恢复 92 工具或推理/放宽 retry 或旧退避均转红；Rust 删 compact/fork 白名单/收窄剥离条件/>256KiB/恢复 60s 均转红；网关忽略窗口头/去 320K 或 480K 封顶/断 _finalize 或 agent_policy 预算均转红；全部还原后全绿",
+    "boundaries": "未执行 install_app.sh install、未执行 git push、未触碰 dev/main、未修改 reverse-engineering/.zcode-site.json/website/tutorial/~/.mrdayone/~/.lumind/~/.openlumind"
+  },
   "branch_freeze": {
     "since": "2026-12-15",
     "scope": [
