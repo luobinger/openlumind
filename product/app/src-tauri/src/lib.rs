@@ -95,6 +95,7 @@ mod visualize_frame;
 mod watcher;
 mod web_scaffold;
 mod web_scaffold_python;
+mod window_material;
 
 // DevTools remain compiled in for manual use, but the application window must
 // stay focused on startup instead of forcing the inspector open.
@@ -418,7 +419,11 @@ pub fn run() {
             // 默认窗口若先建好，bootstrap 会在端口身份验证前发送本地令牌。
             let main_config = app.config().app.windows.iter().find(|w| w.label == "main")
                 .ok_or_else(|| std::io::Error::other("主窗口配置缺失"))?;
-            let _main = tauri::WebviewWindowBuilder::from_config(app.handle(), main_config)?.build()?;
+            let main_builder = tauri::WebviewWindowBuilder::from_config(app.handle(), main_config)?;
+            // macOS：窗口透明 + 系统 Sidebar 材质；网页确认材质在位后才把外框改成半透明，见 window_material.rs。
+            #[cfg(target_os = "macos")]
+            let main_builder = window_material::apply(main_builder);
+            let _main = main_builder.build()?;
             files::bootstrap_home_root();
             // native host 由 Chrome 拉起，不继承 App 环境；双方靠应用目录里的 0600 凭据相认。
             // 启动时就落盘，诊断脚本不必等第一次浏览器工具调用。
@@ -1088,6 +1093,7 @@ pub fn run() {
             visualize_frame::visualize_frame_open,
             visualize_frame::visualize_frame_close,
             hide_main_window,
+            window_material::window_material_sync,
             media_tools::music_now,
             media_tools::photo_search,
             rea_module::rea_module_state,

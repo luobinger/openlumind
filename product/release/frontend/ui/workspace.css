@@ -221,3 +221,36 @@
     translate: 0 1px;
   }
 }
+
+/* 原生材质（macOS 主窗口）：window-material.js 拿到宿主“材质在位”的回执后才挂 data-ol-material，
+   且只接管当前模式的 v2 布局皮肤；壁纸皮肤、游戏模式与 legacy 布局各有底图，不叠材质。
+   窗口底色只在根元素铺一层 --ol-glaze，外框表面一律透空：两层半透明叠在一起会把材质盖死，
+   侧栏和页底也会出现色差。正文卡片、编辑器、终端、文件窗格头与浮层保持实底——层次是
+   “材质在后、内容在前”，外框不再向内容投影，改由 Agent 的内容卡片自己浮起。 */
+:root:is([data-ui-mode="desktop"][data-desk-skin="v2"], :not([data-ui-mode="desktop"])[data-ide-skin="v2"])[data-ol-material="on"]:not([data-skin="on"]):not([data-game="on"]) {
+  --ol-glaze: color-mix(in srgb, var(--ol-rail) 64%, transparent);
+  --desk-page: transparent;
+  --ide-page: transparent;
+  background: var(--ol-glaze);
+}
+:root:is([data-ui-mode="desktop"][data-desk-skin="v2"], :not([data-ui-mode="desktop"])[data-ide-skin="v2"])[data-ol-material="on"]:not([data-skin="on"]):not([data-game="on"]) body {
+  background: transparent;
+}
+/* 外框里的选中与激活改成半透明墨色：叠在材质上仍比底面深一档，且不随壁纸色相漂移。 */
+:root:is([data-ui-mode="desktop"][data-desk-skin="v2"], :not([data-ui-mode="desktop"])[data-ide-skin="v2"])[data-ol-material="on"]:not([data-skin="on"]):not([data-game="on"]):not([data-ui-mode="desktop"]) :is(.titlebar, .statusbar, .layout .panel.explorer),
+:root:is([data-ui-mode="desktop"][data-desk-skin="v2"], :not([data-ui-mode="desktop"])[data-ide-skin="v2"])[data-ol-material="on"]:not([data-skin="on"]):not([data-game="on"])[data-ui-mode="desktop"] .panel.assistant > .desk-side {
+  --ol-active: color-mix(in srgb, var(--ol-ink) 10%, transparent);
+  --ol-selected: var(--ol-active);
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+}
+:root:is([data-ui-mode="desktop"][data-desk-skin="v2"], :not([data-ui-mode="desktop"])[data-ide-skin="v2"])[data-ol-material="on"]:not([data-skin="on"]):not([data-game="on"])[data-ui-mode="desktop"] .panel.assistant::before {
+  box-shadow: var(--ol-trim), var(--ol-sidebar);
+}
+/* 设置等整窗浮层打开时，Agent 标题栏会铺满整宽、压在内容卡片上方：恢复实底页色。
+   否则标题栏透出卡片圆角，再叠一层浮层遮罩就成了两种灰。 */
+:root:is([data-ui-mode="desktop"][data-desk-skin="v2"], :not([data-ui-mode="desktop"])[data-ide-skin="v2"])[data-ol-material="on"]:not([data-skin="on"]):not([data-game="on"])[data-ui-mode="desktop"] body:is(.has-feature-panel, .has-mpm-overlay) {
+  --desk-page: var(--ol-rail);
+}

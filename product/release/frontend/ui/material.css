@@ -25,7 +25,8 @@
   --ol-rail: #e8e7e7;
   --ol-paper: #faf9f9;
   --ol-card: #fff;
-  --ol-selected: #e8e8e8;
+  /* 选中块必须比侧栏底更深：OKLab ΔL≈0.046（与旧版 0.049 同档），否则文件树和会话选中态看不出来。 */
+  --ol-selected: #d9d8d8;
   --ol-soft: #f0f0f0;
   --ol-cap: #fff;
   --ol-glass: rgb(255 255 255 / .94);
