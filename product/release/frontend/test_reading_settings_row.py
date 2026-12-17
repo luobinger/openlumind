@@ -734,10 +734,11 @@ class InfoCardsSystemTests(unittest.TestCase):
             encoding="utf-8"
         )
         # The appended contract is the final top-level bullet; keep it inside the stated
-        # 350–500-char compact budget so the always-on prompt does not silently bloat.
+        # 600–800-char compact budget (hard contract + markup mapping + one micro example)
+        # so the always-on prompt does not silently bloat.
         structured = re.split(r"\n(?=- )", prompt.rstrip())[-1].strip()
-        self.assertGreaterEqual(len(structured), 350)
-        self.assertLessEqual(len(structured), 500)
+        self.assertGreaterEqual(len(structured), 600)
+        self.assertLessEqual(len(structured), 800)
         self.assertRegex(structured, r"4(?:\+|行以上)")
         self.assertIn("**加粗**", structured)
         self.assertRegex(structured, r"简单问答.*不套卡")
@@ -747,6 +748,16 @@ class InfoCardsSystemTests(unittest.TestCase):
         self.assertIn("列表", structured)
         self.assertRegex(structured, r"稍复杂回复或交付说明.*分层")
         self.assertIn("避免4+行无层次纯文本", structured)
+        # Light models obey an explicit hierarchy contract, not a vague "format nicely".
+        self.assertIn("结构化输出（硬契约）", structured)
+        self.assertIn("口语简洁 ≠ 一整块无格式纯文本", structured)
+        self.assertIn("**必须**用 Markdown 分层", structured)
+        self.assertIn("`##` 小标题", structured)
+        self.assertIn("纯文本墙", structured)
+        self.assertIn("导视词", structured)
+        for tone_name in ("标题蓝", "导视绿", "重点红", "棕金"):
+            self.assertIn(tone_name, structured, f"missing four-color mapping {tone_name}")
+        self.assertIn("格式示例", structured)
 
         for fence_type in (
             "ol-summary", "ol-kpi", "ol-cards", "ol-spec",

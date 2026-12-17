@@ -669,6 +669,49 @@ def test_correction_discipline_in_agent_core():
     assert "Partial work is not completion" not in ac
 
 
+def test_format_contract_is_explicit_and_never_suppressed():
+    g, d = G.load_default_graph()
+    agent_core = open(os.path.join(d, "agent_core.txt"), encoding="utf-8").read()
+    answer_core = open(os.path.join(d, "answer_core.txt"), encoding="utf-8").read()
+    voice = open(os.path.join(d, "voice.txt"), encoding="utf-8").read()
+    professional = open(os.path.join(d, "answer_professional.txt"), encoding="utf-8").read()
+    # "write plainly" reads as a ban on Markdown headers/bold/lists to light models;
+    # keep the colleague tone but say explicitly that tone is not layout.
+    assert "write plainly" not in agent_core
+    assert "talk like a colleague at the desk" in agent_core
+    assert "Plain speech is tone, not layout" in agent_core
+    assert "Markdown structure below" in agent_core
+    # The always-on contract must name the trigger, the mandatory markup, the four-color
+    # markup mapping, the card syntaxes, and the short-reply exception.
+    for needle in (
+        "结构化输出（硬契约）",
+        "口语简洁 ≠ 一整块无格式纯文本",
+        "回复超过 3–4 行",
+        "**必须**用 Markdown 分层",
+        "`##` 小标题分层（标题蓝",
+        "整行加粗只作子标题",
+        "段首/列表首 `**加粗**` 导视词（导视绿）",
+        "`**重点**`（重点红）",
+        "链接或 `**导视词**（元信息）`（棕金）",
+        "禁止输出多段 0 标记的纯文本墙",
+        "简单问答不套卡",
+        "寒暄保持简短",
+        "格式示例",
+        "```ol-compare",
+        "`done/active/warn/pending|标题|阶段|说明`",
+        "`pass/warn/fail/skip|项|备注`",
+    ):
+        assert needle in answer_core, f"answer_core missing format contract marker: {needle}"
+    for card in ("ol-compare", "ol-steps", "ol-cards", "ol-summary", "ol-kpi", "ol-spec", "ol-check"):
+        assert f"`{card}`" in answer_core, f"answer_core missing card syntax: {card}"
+    # Other surfaces must not contradict the contract for multi-point answers.
+    assert "Do not add headings, bold, or a list to a short answer" not in voice
+    assert "one-to-two-line answer" in voice
+    assert "still uses the Markdown hierarchy" in voice
+    assert "never deliver a bare multi-paragraph plain-text wall" in professional
+    assert "`##` sub-headings" in professional
+
+
 if __name__ == "__main__":
     fs = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     for f in fs:

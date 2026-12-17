@@ -1453,6 +1453,17 @@ _mem_txt = open(os.path.join(brain._SERVER_PROMPTS, "memory.txt"), encoding="utf
 ok("frontmatter" in _mem_txt and "[[name]]" in _mem_txt,
    "memory 常驻记忆 frontmatter 与互链约定")
 
+# 18.5 对话风格只管语气，不再压制 Markdown 分层（natural 曾在末尾写「no markdown headings, no bold」）
+_vb_natural = brain._voice_block("natural")
+ok("no markdown headings" not in _vb_natural and "Markdown hierarchy" in _vb_natural
+   and "colleague sitting next to the user" in _vb_natural,
+   "natural 对话风格保留口语语气但不压制 Markdown 分层")
+_nat_out = brain.prepare({"messages": [{"role": "user", "content": "给我一套官网方案"}]},
+                         {"x-ide-mode": "agent", "x-ide-voice": "natural"})
+_nat_sys = _nat_out["messages"][0]["content"]
+ok("结构化输出（硬契约）" in _nat_sys and "Markdown hierarchy" in _nat_sys,
+   "natural 风格的 agent system 同时保留结构硬契约与不压制排版的语气块")
+
 _git_fb = brain.prepare({"messages": [{"role": "user", "content": "帮我提交这轮改动并建个分支"}]}, {"x-ide-mode": "agent"})
 ok("feature branches" in _git_fb["messages"][0]["content"].lower()
    or "Conventional Commits" in _git_fb["messages"][0]["content"],
