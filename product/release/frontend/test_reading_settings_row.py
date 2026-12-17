@@ -27,8 +27,11 @@ import shutil
 import subprocess
 import sys
 import textwrap
+import threading
 import unittest
 import zipfile
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -740,6 +743,10 @@ class InfoCardsSystemTests(unittest.TestCase):
         self.assertRegex(structured, r"简单问答.*不套卡")
         self.assertRegex(structured, r"1\s*[–-]\s*2\s*组")
         self.assertIn("8类", structured)
+        self.assertIn("小标题", structured)
+        self.assertIn("列表", structured)
+        self.assertRegex(structured, r"稍复杂回复或交付说明.*分层")
+        self.assertIn("避免4+行无层次纯文本", structured)
 
         for fence_type in (
             "ol-summary", "ol-kpi", "ol-cards", "ol-spec",
@@ -762,9 +769,336 @@ class InfoCardsSystemTests(unittest.TestCase):
             self.assertIn(icon_id, listed_icons)
 
 
+class ReadingVisualRegressionTests(unittest.TestCase):
+    """Guards for 0.14.32 real-package reading colors, quote/callout pseudo bars and h3-h6 hierarchy."""
+
+    @staticmethod
+    def _flat_css(path: Path) -> str:
+        return " ".join(_strip_css_comments(path.read_text(encoding="utf-8")).split())
+
+    def test_source_and_dist_define_link_quote_heading_and_native_callout_overrides(self) -> None:
+        reading_src = (HERE / "ui" / "reading.css").read_text(encoding="utf-8")
+        reading_flat = " ".join(_strip_css_comments(reading_src).split())
+        cards_flat = self._flat_css(HERE / "ui" / "cards.css")
+        workbench_flat = self._flat_css(DIST / "assets" / "ol-workbench.css")
+
+        for needle in (
+            "& > h3 { color: var(--ol-title); font-size: 1.0625em; font-weight: 650;",
+            "& > h4 { color: var(--ol-section); font-size: 1em; font-weight: 650;",
+            "& > h5 { color: var(--ol-ink); font-size: .95em; font-weight: 650;",
+            "& > h6 { color: var(--ol-muted); font-size: .9em; font-weight: 600; letter-spacing: .02em;",
+            "& > blockquote::before { content: none; }",
+            "a[href]:not([class]):not([role=\"button\"])",
+            "a.url-card[href]:not([role=\"button\"])",
+            "color: var(--ol-prose-link, var(--ol-link)) !important;",
+            "text-decoration-color: currentColor !important;",
+            "& .ol-callout a[href]:not([class]):not([role=\"button\"])",
+        ):
+            self.assertIn(needle, reading_flat, f"reading.css missing {needle!r}")
+            self.assertIn(needle, workbench_flat, f"dist ol-workbench.css missing {needle!r}")
+
+        for needle in (
+            ":root:root:not([data-game=\"on\"]) :is(.chat, .ol-reading-preview) .msg.assistant .msg__body blockquote.md-callout.md-callout {",
+            "border-left: 3px solid var(--ol-card-tone);",
+            ":is(blockquote.md-callout, blockquote.ol-callout, .ol-callout)::before { content: none; }",
+            ":is(.md-callout__title, .md-callout__head)::before { content: none; }",
+            "blockquote.md-callout.md-callout--note",
+            "blockquote.md-callout.md-callout--tip",
+            "blockquote.md-callout.md-callout--warning",
+            "blockquote.md-callout.md-callout--important",
+            "blockquote.md-callout.md-callout--caution",
+            "blockquote.md-callout) { --ol-local-card: color-mix(in srgb, var(--ol-card) 82%, transparent); }",
+        ):
+            self.assertIn(needle, cards_flat, f"cards.css missing {needle!r}")
+            self.assertIn(needle, workbench_flat, f"dist ol-workbench.css missing {needle!r}")
+
+        cards_js = (HERE / "ui" / "cards.js").read_text(encoding="utf-8")
+        for token in (
+            "md-callout--",
+            "md-callout__title",
+            "md-callout__head",
+            "CALLOUT_DEFAULT_TITLES",
+            "nativeCalloutKind",
+            "processNativeCallout",
+            "startsWith('md-callout--')",
+            "blockquote.classList.add('ol-callout')",
+        ):
+            self.assertIn(token, cards_js, f"cards.js missing native callout handling {token!r}")
+        self.assertNotIn("innerHTML", cards_js)
+
+    def test_real_dist_styles_and_native_callout_in_headless_browser(self) -> None:
+        try:
+            from playwright.sync_api import sync_playwright
+        except Exception as exc:  # pragma: no cover - depends on host Python
+            self.skipTest(f"playwright unavailable: {exc}")
+
+        index_path = DIST / "index.html"
+        self.assertTrue(index_path.is_file(), "dist index.html missing; run prepare_dist.sh first")
+        index_html = index_path.read_text(encoding="utf-8")
+        stylesheets = []
+        for tag in re.findall(r"<link\b[^>]*>", index_html):
+            if 'rel="stylesheet"' not in tag:
+                continue
+            match = re.search(r'href="([^"]+)"', tag)
+            if match:
+                stylesheets.append(match.group(1))
+        self.assertTrue(any("app-" in href for href in stylesheets), stylesheets)
+        self.assertTrue(any("ui-font-" in href for href in stylesheets), stylesheets)
+        self.assertIn("/assets/ol-theme.css", stylesheets)
+        self.assertIn("/assets/ol-workbench.css", stylesheets)
+
+        fixture = f"""<!doctype html>
+<html lang="zh-CN" data-theme="light" data-ui-mode="desktop" data-ol-palette="画廊三原">
+<head><meta charset="utf-8">
+{''.join(f'<link rel="stylesheet" href="{href}">' for href in stylesheets)}
+<style>body{{margin:24px;background:#fff}}.chat-session-container{{max-width:760px}}#probe a{{transition:none!important}}</style>
+</head><body><main class="chat"><div class="chat-session-container">
+<div class="msg assistant"><div class="msg__body"><div class="agent-seg" id="probe">
+<h1 id="h1">一级标题</h1><h2 id="h2">二级标题</h2><h3 id="h3">三级标题</h3>
+<h4 id="h4">四级标题</h4><h5 id="h5">五级标题</h5><h6 id="h6">六级标题</h6>
+<p id="para">正文 <a id="plain-link" href="https://example.com/a">普通链接</a> 与
+<a id="url-card" class="url-card" href="https://example.com/b">卡片链接</a>。</p>
+<blockquote id="quote"><p>普通引用块。</p></blockquote>
+<blockquote id="native-note" class="md-callout md-callout--note"><div class="md-callout__title">读数边界</div><p>受 <strong>油温</strong> 和 <a id="callout-link" href="https://github.com/">泄漏</a> 影响。</p></blockquote>
+<blockquote id="native-tip" class="md-callout md-callout--tip"><div class="md-callout__title">Tip</div><p>先稳定 10 分钟再采样。</p></blockquote>
+<blockquote id="native-warning" class="md-callout md-callout--warning"><div class="md-callout__title"><strong>禁止带压拆卸</strong></div><p>先把系统泄压到 0 MPa。</p></blockquote>
+<blockquote id="native-caution" class="md-callout md-callout--caution"><div class="md-callout__head">高压风险</div><p>复测时远离高压软管接头。</p></blockquote>
+<blockquote id="native-important" class="md-callout md-callout--important"><div class="md-callout__head"><span class="md-callout__title">先保安全</span></div><p>安全阀与急停必须处于可用状态。</p></blockquote>
+<div class="agent-tool-step"><blockquote id="raw-native" class="md-callout md-callout--tip"><div class="md-callout__title">Tip</div><p>未被脚本接管时的原生样式。</p></blockquote></div>
+</div></div></div>
+</div></main>
+<script src="/assets/ol-icons.js"></script>
+<script src="/assets/ol-preferences.js"></script>
+<script src="/assets/ol-cards.js"></script>
+</body></html>"""
+
+        class ProbeHandler(SimpleHTTPRequestHandler):
+            def do_GET(self) -> None:  # noqa: N802
+                if self.path == "/__probe__":
+                    data = fixture.encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/html; charset=utf-8")
+                    self.send_header("Content-Length", str(len(data)))
+                    self.end_headers()
+                    self.wfile.write(data)
+                    return
+                super().do_GET()
+
+            def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+                return
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), partial(ProbeHandler, directory=str(DIST)))
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            with sync_playwright() as playwright:
+                try:
+                    browser = playwright.chromium.launch(channel="chrome", headless=True)
+                except Exception as exc:  # pragma: no cover - depends on host Chrome
+                    self.skipTest(f"headless Chrome unavailable: {exc}")
+                try:
+                    page = browser.new_page(viewport={"width": 1000, "height": 900})
+                    page.goto(f"http://127.0.0.1:{server.server_address[1]}/__probe__", wait_until="networkidle")
+                    page.wait_for_function(
+                        "() => document.querySelectorAll('#probe blockquote.ol-callout').length === 5",
+                        timeout=10000,
+                    )
+                    script = r"""
+                    () => {
+                      const root = document.documentElement;
+                      const cs = (el) => getComputedStyle(el);
+                      const probeColor = (expr) => {
+                        const node = document.createElement('span');
+                        node.style.cssText = 'position:absolute;visibility:hidden;color:' + expr;
+                        document.body.appendChild(node);
+                        const value = getComputedStyle(node).color;
+                        node.remove();
+                        return value;
+                      };
+                      const varColor = (name) => probeColor('var(' + name + ')');
+                      const toneVar = {
+                        note: '--ol-title', tip: '--ol-section', warning: '--ol-meta',
+                        important: '--ol-meta', caution: '--ol-emphasis',
+                      };
+                      const callouts = () => Array.from(document.querySelectorAll('#probe blockquote.ol-callout')).map((el) => {
+                        const title = el.querySelector('.ol-callout__title');
+                        return {
+                          id: el.id,
+                          kind: el.dataset.kind || null,
+                          olCallout: el.dataset.olCallout || null,
+                          role: el.getAttribute('role'),
+                          aria: el.getAttribute('aria-label') || '',
+                          className: el.className,
+                          title: title ? title.textContent.trim() : '',
+                          titleStrong: Boolean(el.querySelector('.ol-callout__title strong')),
+                          firstChild: el.firstElementChild?.className || '',
+                          beforeContent: getComputedStyle(el, '::before').content,
+                          borderLeftWidth: cs(el).borderLeftWidth,
+                          borderLeftColor: cs(el).borderLeftColor,
+                          titleColor: title ? cs(title).color : null,
+                          expectedTone: toneVar[el.dataset.kind] ? varColor(toneVar[el.dataset.kind]) : null,
+                          iconWidth: el.querySelector('.ol-callout__icon')?.getAttribute('width') || null,
+                          iconTag: el.querySelector('.ol-callout__icon')?.localName || null,
+                          leftoverHead: Boolean(el.querySelector('.md-callout__title, .md-callout__head')),
+                          mdClass: Array.from(el.classList).some((name) => name.startsWith('md-callout')),
+                          headCount: el.querySelectorAll('.ol-callout__head').length,
+                        };
+                      });
+                      const scenarios = [];
+                      for (const [mode, skin] of [['desktop', ''], ['ide', 'v2']]) {
+                        if (mode === 'desktop') {
+                          root.dataset.uiMode = 'desktop';
+                          delete root.dataset.ideSkin;
+                        } else {
+                          root.dataset.uiMode = 'ide';
+                          root.dataset.ideSkin = skin;
+                        }
+                        for (const palette of ['画廊三原', '宋瓷绯陶', '霁紫鎏金', '单色']) {
+                          for (const theme of ['light', 'dark']) {
+                            root.dataset.olPalette = palette;
+                            root.dataset.theme = theme;
+                            const link = document.querySelector('#probe #plain-link');
+                            const heading = (id) => document.querySelector('#probe #' + id);
+                            const headingSpec = (id, varName) => {
+                              const el = heading(id);
+                              return {
+                                color: cs(el).color,
+                                size: parseFloat(cs(el).fontSize),
+                                weight: Number(cs(el).fontWeight),
+                                expected: varColor(varName),
+                              };
+                            };
+                            scenarios.push({
+                              mode, skin, palette, theme,
+                              proseLink: varColor('--ol-prose-link'),
+                              linkColor: cs(link).color,
+                              urlCardColor: cs(document.querySelector('#probe #url-card')).color,
+                              calloutLinkColor: cs(document.querySelector('#probe #callout-link')).color,
+                              linkLine: cs(link).textDecorationLine,
+                              linkThickness: parseFloat(cs(link).textDecorationThickness),
+                              linkOffset: parseFloat(cs(link).textUnderlineOffset),
+                              linkSize: parseFloat(cs(link).fontSize),
+                              quoteBefore: getComputedStyle(document.querySelector('#probe #quote'), '::before').content,
+                              headings: {
+                                h3: headingSpec('h3', '--ol-title'),
+                                h4: headingSpec('h4', '--ol-section'),
+                                h5: headingSpec('h5', '--ol-ink'),
+                                h6: headingSpec('h6', '--ol-muted'),
+                              },
+                              callouts: callouts(),
+                            });
+                          }
+                        }
+                      }
+                      root.dataset.uiMode = 'desktop';
+                      delete root.dataset.ideSkin;
+                      root.dataset.olPalette = '画廊三原';
+                      root.dataset.theme = 'light';
+                      const raw = document.querySelector('#probe #raw-native');
+                      const rawTitle = raw.querySelector('.md-callout__title');
+                      return {
+                        scenarios,
+                        converted: callouts(),
+                        raw: {
+                          className: raw.className,
+                          beforeContent: getComputedStyle(raw, '::before').content,
+                          titleBefore: rawTitle ? getComputedStyle(rawTitle, '::before').content : null,
+                          titleColor: rawTitle ? cs(rawTitle).color : null,
+                          borderLeftColor: cs(raw).borderLeftColor,
+                          borderLeftWidth: cs(raw).borderLeftWidth,
+                          expectedTone: varColor('--ol-section'),
+                        },
+                      };
+                    }
+                    """
+                    data = page.evaluate(script)
+                    page.hover("#probe #plain-link")
+                    page.wait_for_timeout(120)
+                    hover = page.evaluate(
+                        """() => {
+                          const link = document.querySelector('#probe #plain-link');
+                          const probe = document.createElement('span');
+                          probe.style.cssText = 'position:absolute;visibility:hidden;color:var(--ol-prose-link)';
+                          document.body.appendChild(probe);
+                          const expected = getComputedStyle(probe).color;
+                          probe.remove();
+                          return {
+                            color: getComputedStyle(link).color,
+                            thickness: parseFloat(getComputedStyle(link).textDecorationThickness),
+                            expected,
+                          };
+                        }"""
+                    )
+                finally:
+                    browser.close()
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=5)
+
+        self.assertEqual(len(data["scenarios"]), 16)
+        expected_ids = ["native-note", "native-tip", "native-warning", "native-caution", "native-important"]
+        expected_kinds = ["note", "tip", "warning", "caution", "important"]
+        expected_titles = ["读数边界", "提示", "禁止带压拆卸", "高压风险", "先保安全"]
+        for scenario in data["scenarios"]:
+            label = f"{scenario['mode']}/{scenario['palette']}/{scenario['theme']}"
+            self.assertEqual(scenario["linkColor"], scenario["proseLink"], f"{label} link color")
+            self.assertEqual(scenario["urlCardColor"], scenario["proseLink"], f"{label} url-card color")
+            self.assertEqual(scenario["calloutLinkColor"], scenario["proseLink"], f"{label} callout link color")
+            self.assertIn("underline", scenario["linkLine"], label)
+            self.assertAlmostEqual(scenario["linkThickness"], 1.0, msg=label)
+            self.assertAlmostEqual(scenario["linkOffset"] / scenario["linkSize"], 0.22, delta=0.02, msg=label)
+            self.assertEqual(scenario["quoteBefore"], "none", f"{label} quote pseudo bar")
+
+            headings = scenario["headings"]
+            self.assertEqual(headings["h3"]["color"], headings["h3"]["expected"], f"{label} h3 color")
+            self.assertEqual(headings["h4"]["color"], headings["h4"]["expected"], f"{label} h4 color")
+            self.assertEqual(headings["h5"]["color"], headings["h5"]["expected"], f"{label} h5 color")
+            self.assertEqual(headings["h6"]["color"], headings["h6"]["expected"], f"{label} h6 color")
+            self.assertEqual(headings["h3"]["weight"], 650, label)
+            self.assertEqual(headings["h4"]["weight"], 650, label)
+            self.assertEqual(headings["h5"]["weight"], 650, label)
+            self.assertEqual(headings["h6"]["weight"], 600, label)
+            sizes = [headings[key]["size"] for key in ("h3", "h4", "h5", "h6")]
+            self.assertTrue(sizes[0] > sizes[1] > sizes[2] > sizes[3], f"{label} heading sizes {sizes}")
+            self.assertGreater(sizes[0], 16.0, f"{label} h3 must exceed body size")
+
+            self.assertEqual([item["id"] for item in scenario["callouts"]], expected_ids, label)
+            for item, kind, title in zip(scenario["callouts"], expected_kinds, expected_titles):
+                self.assertEqual(item["kind"], kind, label)
+                self.assertEqual(item["olCallout"], kind, label)
+                self.assertEqual(item["role"], "note", label)
+                self.assertEqual(item["title"], title, label)
+                self.assertIn(kind.upper(), item["aria"], label)
+                self.assertEqual(item["beforeContent"], "none", f"{label} {kind} pseudo bar")
+                self.assertEqual(item["borderLeftWidth"], "3px", f"{label} {kind} border")
+                self.assertEqual(item["borderLeftColor"], item["expectedTone"], f"{label} {kind} border color")
+                self.assertEqual(item["titleColor"], item["expectedTone"], f"{label} {kind} title color")
+                self.assertEqual(item["iconTag"], "svg", f"{label} {kind} icon")
+                self.assertEqual(item["iconWidth"], "15", f"{label} {kind} icon size")
+                self.assertIn("ol-callout__head", item["firstChild"], f"{label} {kind} header")
+                self.assertFalse(item["leftoverHead"], f"{label} {kind} upstream head leftover")
+                self.assertFalse(item["mdClass"], f"{label} {kind} upstream class leftover")
+                self.assertEqual(item["headCount"], 1, f"{label} {kind} header count")
+
+        converted = {item["id"]: item for item in data["converted"]}
+        self.assertTrue(converted["native-warning"]["titleStrong"], "custom strong callout title must survive")
+        self.assertEqual(converted["native-tip"]["title"], "提示")
+        raw = data["raw"]
+        self.assertIn("md-callout md-callout--tip", raw["className"], "ignored native callout should stay untouched by cards.js")
+        self.assertIn("md-callout", raw["className"])
+        self.assertEqual(raw["beforeContent"], "none", "raw native callout pseudo bar must be suppressed")
+        self.assertEqual(raw["titleBefore"], "none", "raw native callout icon pseudo must be suppressed")
+        self.assertEqual(raw["borderLeftWidth"], "3px")
+        self.assertEqual(raw["borderLeftColor"], raw["expectedTone"])
+        self.assertEqual(raw["titleColor"], raw["expectedTone"])
+        self.assertEqual(hover["color"], hover["expected"], "hover must keep fourth-color link")
+        self.assertAlmostEqual(hover["thickness"], 2.0, msg="hover underline thickness")
+
+
 if __name__ == "__main__":
     suite = unittest.TestSuite()
-    for case in (ReadingSettingsRowTests, InfoCardsSystemTests):
+    for case in (ReadingSettingsRowTests, InfoCardsSystemTests, ReadingVisualRegressionTests):
         suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(case))
     result = unittest.TextTestRunner(verbosity=2).run(suite)
     passed = result.testsRun - len(result.failures) - len(result.errors)

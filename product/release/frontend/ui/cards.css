@@ -7,7 +7,7 @@
   word-break: break-word;
 }
 
-:root:not([data-game="on"]) :is(.ol-card[data-ol-card], .ol-callout[data-ol-callout]) {
+:root:not([data-game="on"]) :is(.ol-card[data-ol-card], .ol-callout[data-ol-callout], blockquote.md-callout) {
   --ol-card-tone: var(--ol-title);
   --ol-card-wash: color-mix(in srgb, var(--ol-card-tone) 8%, transparent);
   --ol-local-card: var(--ol-card);
@@ -23,20 +23,24 @@
 }
 
 :root:not([data-game="on"]) .ol-callout[data-ol-callout][data-kind="note"],
-:root:not([data-game="on"]) .ol-callout[data-ol-callout][data-kind="summary"] {
+:root:not([data-game="on"]) .ol-callout[data-ol-callout][data-kind="summary"],
+:root:not([data-game="on"]) :is(blockquote.md-callout.md-callout--note, blockquote.md-callout.md-callout--info, blockquote.md-callout.md-callout--summary) {
   --ol-card-tone: var(--ol-title);
 }
 
-:root:not([data-game="on"]) .ol-callout[data-ol-callout][data-kind="tip"] {
+:root:not([data-game="on"]) .ol-callout[data-ol-callout][data-kind="tip"],
+:root:not([data-game="on"]) :is(blockquote.md-callout.md-callout--tip, blockquote.md-callout.md-callout--hint) {
   --ol-card-tone: var(--ol-section);
 }
 
 :root:not([data-game="on"]) .ol-callout[data-ol-callout][data-kind="warning"],
-:root:not([data-game="on"]) .ol-callout[data-ol-callout][data-kind="important"] {
+:root:not([data-game="on"]) .ol-callout[data-ol-callout][data-kind="important"],
+:root:not([data-game="on"]) :is(blockquote.md-callout.md-callout--warning, blockquote.md-callout.md-callout--attention, blockquote.md-callout.md-callout--important) {
   --ol-card-tone: var(--ol-meta);
 }
 
-:root:not([data-game="on"]) .ol-callout[data-ol-callout][data-kind="caution"] {
+:root:not([data-game="on"]) .ol-callout[data-ol-callout][data-kind="caution"],
+:root:not([data-game="on"]) :is(blockquote.md-callout.md-callout--caution, blockquote.md-callout.md-callout--danger, blockquote.md-callout.md-callout--error) {
   --ol-card-tone: var(--ol-emphasis);
 }
 
@@ -72,7 +76,46 @@
   text-align: start;
 }
 
-:root:root[data-skin="on"] :is(.chat, .ol-reading-preview) .msg.assistant .msg__body :is(.ol-card[data-ol-card], .ol-callout[data-ol-callout][role="note"]) {
+/* 0.14.32 上游 Markdown 直接输出 blockquote.md-callout：压过 app-*.css 的重复类名与伪元素竖线/图标，
+   转换前也使用四色变量和同一卡片外壳。 */
+:root:root:not([data-game="on"]) :is(.chat, .ol-reading-preview) .msg.assistant .msg__body blockquote.md-callout.md-callout {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  margin: calc(var(--ol-gap) + 2px) 0;
+  padding: 11px 14px 11px 13px;
+  border: 1px solid var(--ol-line);
+  border-left: 3px solid var(--ol-card-tone);
+  border-radius: 10px;
+  background: linear-gradient(var(--ol-card-wash), var(--ol-card-wash)), var(--ol-local-card);
+  box-shadow: none;
+  color: var(--ol-text);
+  font-family: var(--ol-font);
+  font-size: max(13px, calc(var(--ol-size) - 1px));
+  font-weight: 400;
+  line-height: 1.65;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+:root:root:not([data-game="on"]) :is(.chat, .ol-reading-preview) .msg.assistant .msg__body :is(blockquote.md-callout, blockquote.ol-callout, .ol-callout)::before {
+  content: none;
+}
+
+:root:not([data-game="on"]) :is(blockquote.md-callout, .ol-callout) :is(.md-callout__title, .md-callout__head) {
+  margin: 0 0 4px;
+  color: var(--ol-card-tone);
+  font-size: .94em;
+  font-weight: 650;
+  line-height: 1.45;
+}
+
+:root:root:not([data-game="on"]) :is(blockquote.md-callout, .ol-callout) :is(.md-callout__title, .md-callout__head)::before {
+  content: none;
+}
+
+:root:root[data-skin="on"] :is(.chat, .ol-reading-preview) .msg.assistant .msg__body :is(.ol-card[data-ol-card], .ol-callout[data-ol-callout][role="note"], blockquote.md-callout) {
   --ol-local-card: color-mix(in srgb, var(--ol-card) 82%, transparent);
 }
 
@@ -90,7 +133,7 @@
   stroke: currentColor;
 }
 
-:root:not([data-game="on"]) :is(.ol-card, .ol-callout) strong {
+:root:not([data-game="on"]) :is(.ol-card, .ol-callout, blockquote.md-callout) strong {
   color: var(--ol-emphasis);
   font-weight: 650;
 }

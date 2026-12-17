@@ -707,6 +707,32 @@
     summary: ['doc', '摘要'],
   };
 
+  // 上游 0.14.32 Markdown 已把 > [!NOTE] 渲染为 blockquote.md-callout--note，
+  // 并在首个子元素给出默认或自定义标题（不同版本使用 __title / __head 两种类名）。
+  const CALLOUT_DEFAULT_TITLES = {
+    note: ['note', '说明'],
+    tip: ['tip', '提示'],
+    warning: ['warning', '注意'],
+    caution: ['caution', '警示'],
+    important: ['important', '重要'],
+    summary: ['summary', '摘要'],
+  };
+  const CALLOUT_KIND_ALIASES = {
+    info: 'note',
+    hint: 'tip',
+    attention: 'warning',
+    danger: 'caution',
+    error: 'caution',
+  };
+
+  function nativeCalloutKind(blockquote) {
+    const match = /\bmd-callout--([a-z]+)\b/i.exec(blockquote.className || '');
+    if (!match) return null;
+    const raw = match[1].toLowerCase();
+    const kind = CALLOUT_KIND_ALIASES[raw] || raw;
+    return Object.prototype.hasOwnProperty.call(CALLOUT_META, kind) ? kind : null;
+  }
+
   function firstTextNode(root) {
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     let current;
@@ -723,8 +749,62 @@
     });
   }
 
+  function nativeCalloutTitleSource(blockquote) {
+    const head = Array.from(blockquote.children).find((child) => (
+      child.classList.contains('md-callout__head') || child.classList.contains('md-callout__title')
+    ));
+    if (!head) return { head: null, host: null };
+    const nested = head.classList.contains('md-callout__head') ? head.querySelector('.md-callout__title') : null;
+    return { head, host: nested || head };
+  }
+
+  function processNativeCallout(blockquote, kind) {
+    const [iconName, defaultTitle] = CALLOUT_META[kind];
+    const { head, host } = nativeCalloutTitleSource(blockquote);
+    const rawNodes = host ? Array.from(host.childNodes) : [];
+    const titleNodes = rawNodes.filter((child) => {
+      if (child.nodeType !== Node.ELEMENT_NODE) return true;
+      if (child.localName === 'svg' || child.localName === 'img') return false;
+      const className = typeof child.className === 'string' ? child.className : '';
+      return !/(?:^|[-_])icon(?:$|[-_])/i.test(className);
+    });
+    const titleText = (host ? host.textContent || '' : '').trim().replace(/\s+/g, ' ');
+    const defaults = new Set((CALLOUT_DEFAULT_TITLES[kind] || [defaultTitle]).map((label) => label.toLowerCase()));
+    const hasMarkup = titleNodes.some((child) => child.nodeType === Node.ELEMENT_NODE);
+    const hasCustomTitle = Boolean(titleText) && (hasMarkup || !defaults.has(titleText.toLowerCase()));
+
+    if (head) head.remove();
+
+    const header = node('header', 'ol-callout__head');
+    const icon = solarIcon(iconName, 15);
+    icon.classList.add('ol-callout__icon');
+    header.appendChild(icon);
+    const title = node('span', 'ol-callout__title');
+    if (hasCustomTitle) {
+      for (const child of titleNodes) title.appendChild(child);
+    } else {
+      title.textContent = defaultTitle;
+    }
+    header.appendChild(title);
+
+    blockquote.classList.add('ol-callout');
+    for (const className of Array.from(blockquote.classList)) {
+      if (className === 'md-callout' || className.startsWith('md-callout--')) blockquote.classList.remove(className);
+    }
+    blockquote.dataset.olCallout = kind;
+    blockquote.dataset.kind = kind;
+    blockquote.setAttribute('role', 'note');
+    blockquote.setAttribute('aria-label', `${kind.toUpperCase()}: ${title.textContent.trim()}`);
+    blockquote.insertBefore(header, blockquote.firstChild);
+  }
+
   function processCallout(blockquote) {
     if (!blockquote.isConnected || ignored(blockquote) || blockquote.hasAttribute('data-ol-callout')) return;
+    const nativeKind = nativeCalloutKind(blockquote);
+    if (nativeKind) {
+      processNativeCallout(blockquote, nativeKind);
+      return;
+    }
     let first = null;
     for (const child of blockquote.childNodes) {
       if (child.nodeType === Node.TEXT_NODE && child.data.trim()) {

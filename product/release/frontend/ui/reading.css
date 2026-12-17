@@ -50,7 +50,10 @@
   & > h1 { color: var(--ol-title); font-size: 1.3125em; font-weight: 700; margin: calc(var(--ol-gap) + 12px) 0 8px; }
   & > h2 { color: var(--ol-title); font-size: 1.125em; font-weight: 700; margin: calc(var(--ol-gap) + 10px) 0 8px; }
   & > h2:not(:first-child) { margin-top: calc(var(--ol-gap) + 14px); padding-top: 12px; border-top: 1px solid var(--ol-line); }
-  & > h3 { font-size: 1em; margin: calc(var(--ol-gap) + 8px) 0 6px; }
+  & > h3 { color: var(--ol-title); font-size: 1.0625em; font-weight: 650; margin: calc(var(--ol-gap) + 8px) 0 6px; }
+  & > h4 { color: var(--ol-section); font-size: 1em; font-weight: 650; margin: calc(var(--ol-gap) + 6px) 0 5px; }
+  & > h5 { color: var(--ol-ink); font-size: .95em; font-weight: 650; margin: calc(var(--ol-gap) + 4px) 0 4px; }
+  & > h6 { color: var(--ol-muted); font-size: .9em; font-weight: 600; letter-spacing: .02em; margin: calc(var(--ol-gap) + 2px) 0 4px; }
   & > :is(h1, h2, h3, h4, h5, h6) :is(strong, b, em) { color: inherit; font-weight: inherit; }
   & > :is(h1, h2, h3, h4, h5, h6):first-child { margin-top: 0; }
   & > :is(p, ul, ol):not(:last-child) { margin: 0 0 var(--ol-gap); }
@@ -116,10 +119,29 @@
   }
   & > blockquote p { margin: 0; }
   & > blockquote p + p { margin-top: .55em; }
+  /* 上游 app/ui-font 样式用 blockquote:before 画 3px 竖线，这里只保留边框竖线，避免双竖线。 */
+  & > blockquote::before { content: none; }
   & > :is(p, ul, ol, blockquote, .md-table, table) a[href],
   & > a[href] {
     color: var(--ol-prose-link, var(--ol-link));
     text-decoration: underline;
+    text-underline-offset: .22em;
+    text-decoration-thickness: 1px;
+  }
+  /* 上游 ui-font 在桌面与 IDE v2 模式以 !important 锁 --accent；提升特异性并用同层 !important 恢复第四色。 */
+  & > :is(p, ul, ol, blockquote, .md-table, table) a[href]:not([class]):not([role="button"]),
+  & > a[href]:not([class]):not([role="button"]),
+  & > :is(p, ul, ol, blockquote, .md-table, table) a.url-card[href]:not([role="button"]),
+  & > a.url-card[href]:not([role="button"]) {
+    color: var(--ol-prose-link, var(--ol-link)) !important;
+    text-decoration-line: underline !important;
+    text-decoration-color: currentColor !important;
+  }
+  & .ol-callout a[href]:not([class]):not([role="button"]),
+  & .ol-callout a.url-card[href]:not([role="button"]) {
+    color: var(--ol-prose-link, var(--ol-link)) !important;
+    text-decoration: underline !important;
+    text-decoration-color: currentColor !important;
     text-underline-offset: .22em;
     text-decoration-thickness: 1px;
   }

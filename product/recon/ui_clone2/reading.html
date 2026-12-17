@@ -105,6 +105,9 @@
     <h1 id="s-h1">泵站流量复测</h1>
     <h2 id="s-h2">如何排除温度影响</h2>
     <h3 id="s-h3">三级标题</h3>
+    <h4 id="s-h4">四级标题</h4>
+    <h5 id="s-h5">五级标题</h5>
+    <h6 id="s-h6">六级标题</h6>
     <p id="s-heading"><strong>独立整段加粗小标题</strong></p>
     <p id="s-heading-space">  <strong>带空白与注释的小标题</strong> <!-- 忽略注释 --> </p>
     <p id="s-lead"><strong>出门建议：</strong>注意防风</p>
@@ -159,6 +162,13 @@ icon: cloud</code></pre>
       <blockquote id="callout-caution"><p>[!CAUTION] 高压风险</p><p>复测时远离高压软管接头。</p></blockquote>
       <blockquote id="callout-important"><p>[!IMPORTANT] 先保安全</p><p>安全阀与急停必须处于可用状态。</p></blockquote>
       <blockquote id="callout-summary"><p>[!SUMMARY] 本轮结论</p><p>先恒温，再同工况复测。</p></blockquote>
+    </div>
+    <div id="native-callouts">
+      <blockquote id="native-callout-note" class="md-callout md-callout--note"><div class="md-callout__title">读数边界</div><p>两次流量差还受 <strong>油温</strong> 和 <a id="native-callout-link" href="https://github.com/">泄漏</a> 影响，先记录 <code>ΔT</code>。</p></blockquote>
+      <blockquote id="native-callout-tip" class="md-callout md-callout--tip"><div class="md-callout__title">Tip</div><p>先稳定 10 分钟再采样。</p></blockquote>
+      <blockquote id="native-callout-warning" class="md-callout md-callout--warning"><div class="md-callout__title"><strong>禁止带压拆卸</strong></div><p>先把系统泄压到 0 MPa。</p></blockquote>
+      <blockquote id="native-callout-caution" class="md-callout md-callout--caution"><div class="md-callout__head">高压风险</div><p>复测时远离高压软管接头。</p></blockquote>
+      <blockquote id="native-callout-important" class="md-callout md-callout--important"><div class="md-callout__head"><span class="md-callout__title">先保安全</span></div><p>安全阀与急停必须处于可用状态。</p></blockquote>
     </div>
     <div class="code-card" id="case-cards" data-lang="plaintext">
       <div class="code-card__head"><span class="code-card__lang"><span>OL-CARDS</span></span></div>
@@ -385,6 +395,9 @@ addEventListener('load', async () => {
 
     // 字形与块级层次骨架：标题/导视词/句中强调的字重与字号。
     check(weight('#s-h1') === 700 && weight('#s-h2') === 700, '标题字重不符');
+    check(size('#s-h3') > size('#s-inline') && weight('#s-h3') === 650, 'h3 字号或字重层级不符');
+    check(weight('#s-h4') === 650 && weight('#s-h5') === 650 && weight('#s-h6') === 600, 'h4-h6 字重层级不符');
+    check(size('#s-h3') > size('#s-h4') && size('#s-h4') > size('#s-h5') && size('#s-h5') > size('#s-h6'), 'h3-h6 字号未逐级递减');
     check(size('#s-heading > strong') > size('#s-heading'), '独立小标题未放大');
     check(weight('#s-heading > strong') === 700, '独立小标题字重不符');
     check(size('#s-lead > strong') === size('#s-lead') && weight('#s-lead > strong') === 600, '导视词样式不符');
@@ -401,6 +414,7 @@ addEventListener('load', async () => {
     check(style('#discovery-h2').borderTopWidth === '0px', '首个 h2 不应出现章节顶线');
     const quoteStyle = style('#s-quote');
     check(quoteStyle.marginTop === '16px' && parseFloat(quoteStyle.paddingLeft) > 12, '引用块级呼吸感不符');
+    check(getComputedStyle(document.querySelector('#s-quote'), '::before').content === 'none', '普通引用仍绘制上游伪元素竖线');
     const tableStyle = style('#weather .md-table');
     check(tableStyle.borderTopStyle === 'solid' && tableStyle.borderTopWidth === '1px' && tableStyle.marginTop === '16px', '表格块级边界不符');
     check(weight('#instructions strong code') > weight('#instructions code') && weight('#instructions code strong') > weight('#instructions code'), '路径字重');
@@ -492,20 +506,20 @@ addEventListener('load', async () => {
 
     const palettes = {
       '画廊三原': {
-        light: { title: 'rgb(30, 77, 140)', section: 'rgb(62, 107, 56)', emphasis: 'rgb(158, 51, 70)', meta: 'rgb(138, 97, 24)', link: 'rgb(138, 97, 24)', quote: 'rgb(239, 244, 237)', quoteBorder: 'rgb(62, 107, 56)', tableHead: 'rgb(235, 241, 248)', snippet: 'rgb(240, 240, 243)', markBg: 'rgba(158, 51, 70, 0.09)', ink: 'rgb(24, 24, 26)' },
-        dark: { title: 'rgb(149, 191, 240)', section: 'rgb(147, 190, 133)', emphasis: 'rgb(230, 133, 150)', meta: 'rgb(217, 186, 123)', link: 'rgb(217, 186, 123)', quote: 'rgb(23, 33, 22)', quoteBorder: 'rgb(147, 190, 133)', tableHead: 'rgb(22, 31, 43)', snippet: 'rgb(30, 30, 34)', markBg: 'rgba(230, 133, 150, 0.14)', ink: 'rgb(237, 237, 237)' },
+        light: { title: 'rgb(30, 77, 140)', section: 'rgb(62, 107, 56)', emphasis: 'rgb(158, 51, 70)', meta: 'rgb(138, 97, 24)', link: 'rgb(138, 97, 24)', quote: 'rgb(239, 244, 237)', quoteBorder: 'rgb(62, 107, 56)', tableHead: 'rgb(235, 241, 248)', snippet: 'rgb(240, 240, 243)', markBg: 'rgba(158, 51, 70, 0.09)', muted: 'rgb(98, 98, 102)', ink: 'rgb(24, 24, 26)' },
+        dark: { title: 'rgb(149, 191, 240)', section: 'rgb(147, 190, 133)', emphasis: 'rgb(230, 133, 150)', meta: 'rgb(217, 186, 123)', link: 'rgb(217, 186, 123)', quote: 'rgb(23, 33, 22)', quoteBorder: 'rgb(147, 190, 133)', tableHead: 'rgb(22, 31, 43)', snippet: 'rgb(30, 30, 34)', markBg: 'rgba(230, 133, 150, 0.14)', muted: 'rgb(164, 164, 164)', ink: 'rgb(237, 237, 237)' },
       },
       '宋瓷绯陶': {
-        light: { title: 'rgb(31, 59, 92)', section: 'rgb(26, 109, 96)', emphasis: 'rgb(181, 65, 40)', meta: 'rgb(138, 98, 27)', link: 'rgb(138, 98, 27)', quote: 'rgb(237, 244, 242)', quoteBorder: 'rgb(26, 109, 96)', tableHead: 'rgb(237, 241, 245)', snippet: 'rgb(240, 239, 243)', markBg: 'rgba(181, 65, 40, 0.09)', ink: 'rgb(24, 24, 26)' },
-        dark: { title: 'rgb(228, 236, 244)', section: 'rgb(102, 196, 176)', emphasis: 'rgb(232, 139, 114)', meta: 'rgb(217, 190, 130)', link: 'rgb(217, 190, 130)', quote: 'rgb(20, 34, 32)', quoteBorder: 'rgb(102, 196, 176)', tableHead: 'rgb(25, 31, 38)', snippet: 'rgb(29, 30, 34)', markBg: 'rgba(232, 139, 114, 0.14)', ink: 'rgb(237, 237, 237)' },
+        light: { title: 'rgb(31, 59, 92)', section: 'rgb(26, 109, 96)', emphasis: 'rgb(181, 65, 40)', meta: 'rgb(138, 98, 27)', link: 'rgb(138, 98, 27)', quote: 'rgb(237, 244, 242)', quoteBorder: 'rgb(26, 109, 96)', tableHead: 'rgb(237, 241, 245)', snippet: 'rgb(240, 239, 243)', markBg: 'rgba(181, 65, 40, 0.09)', muted: 'rgb(98, 98, 102)', ink: 'rgb(24, 24, 26)' },
+        dark: { title: 'rgb(228, 236, 244)', section: 'rgb(102, 196, 176)', emphasis: 'rgb(232, 139, 114)', meta: 'rgb(217, 190, 130)', link: 'rgb(217, 190, 130)', quote: 'rgb(20, 34, 32)', quoteBorder: 'rgb(102, 196, 176)', tableHead: 'rgb(25, 31, 38)', snippet: 'rgb(29, 30, 34)', markBg: 'rgba(232, 139, 114, 0.14)', muted: 'rgb(164, 164, 164)', ink: 'rgb(237, 237, 237)' },
       },
       '霁紫鎏金': {
-        light: { title: 'rgb(59, 56, 122)', section: 'rgb(27, 107, 96)', emphasis: 'rgb(145, 88, 14)', meta: 'rgb(156, 66, 86)', link: 'rgb(156, 66, 86)', quote: 'rgb(237, 244, 242)', quoteBorder: 'rgb(27, 107, 96)', tableHead: 'rgb(239, 239, 247)', snippet: 'rgb(241, 240, 244)', markBg: 'rgba(145, 88, 14, 0.1)', ink: 'rgb(24, 24, 26)' },
-        dark: { title: 'rgb(178, 184, 242)', section: 'rgb(104, 194, 176)', emphasis: 'rgb(229, 185, 107)', meta: 'rgb(220, 150, 164)', link: 'rgb(220, 150, 164)', quote: 'rgb(20, 34, 32)', quoteBorder: 'rgb(104, 194, 176)', tableHead: 'rgb(26, 27, 43)', snippet: 'rgb(30, 30, 36)', markBg: 'rgba(229, 185, 107, 0.14)', ink: 'rgb(237, 237, 237)' },
+        light: { title: 'rgb(59, 56, 122)', section: 'rgb(27, 107, 96)', emphasis: 'rgb(145, 88, 14)', meta: 'rgb(156, 66, 86)', link: 'rgb(156, 66, 86)', quote: 'rgb(237, 244, 242)', quoteBorder: 'rgb(27, 107, 96)', tableHead: 'rgb(239, 239, 247)', snippet: 'rgb(241, 240, 244)', markBg: 'rgba(145, 88, 14, 0.1)', muted: 'rgb(98, 98, 102)', ink: 'rgb(24, 24, 26)' },
+        dark: { title: 'rgb(178, 184, 242)', section: 'rgb(104, 194, 176)', emphasis: 'rgb(229, 185, 107)', meta: 'rgb(220, 150, 164)', link: 'rgb(220, 150, 164)', quote: 'rgb(20, 34, 32)', quoteBorder: 'rgb(104, 194, 176)', tableHead: 'rgb(26, 27, 43)', snippet: 'rgb(30, 30, 36)', markBg: 'rgba(229, 185, 107, 0.14)', muted: 'rgb(164, 164, 164)', ink: 'rgb(237, 237, 237)' },
       },
       '单色': {
-        light: { title: 'rgb(24, 24, 26)', section: 'rgb(24, 24, 26)', emphasis: 'rgb(24, 24, 26)', meta: 'rgb(98, 98, 102)', link: 'rgb(0, 116, 94)', quote: 'rgb(237, 237, 237)', quoteBorder: 'rgba(24, 24, 26, 0.12)', tableHead: 'rgb(237, 237, 237)', snippet: 'rgb(237, 237, 237)', markBg: 'rgb(224, 224, 224)', ink: 'rgb(24, 24, 26)' },
-        dark: { title: 'rgb(237, 237, 237)', section: 'rgb(237, 237, 237)', emphasis: 'rgb(237, 237, 237)', meta: 'rgb(164, 164, 164)', link: 'rgb(104, 227, 199)', quote: 'rgb(36, 36, 36)', quoteBorder: 'rgba(255, 255, 255, 0.11)', tableHead: 'rgb(36, 36, 36)', snippet: 'rgb(36, 36, 36)', markBg: 'rgb(48, 48, 48)', ink: 'rgb(237, 237, 237)' },
+        light: { title: 'rgb(24, 24, 26)', section: 'rgb(24, 24, 26)', emphasis: 'rgb(24, 24, 26)', meta: 'rgb(98, 98, 102)', link: 'rgb(0, 116, 94)', quote: 'rgb(237, 237, 237)', quoteBorder: 'rgba(24, 24, 26, 0.12)', tableHead: 'rgb(237, 237, 237)', snippet: 'rgb(237, 237, 237)', markBg: 'rgb(224, 224, 224)', muted: 'rgb(98, 98, 102)', ink: 'rgb(24, 24, 26)' },
+        dark: { title: 'rgb(237, 237, 237)', section: 'rgb(237, 237, 237)', emphasis: 'rgb(237, 237, 237)', meta: 'rgb(164, 164, 164)', link: 'rgb(104, 227, 199)', quote: 'rgb(36, 36, 36)', quoteBorder: 'rgba(255, 255, 255, 0.11)', tableHead: 'rgb(36, 36, 36)', snippet: 'rgb(36, 36, 36)', markBg: 'rgb(48, 48, 48)', muted: 'rgb(164, 164, 164)', ink: 'rgb(237, 237, 237)' },
       },
     };
     const setTheme = dark => { root.dataset.theme = dark ? 'dark' : 'light'; };
@@ -536,7 +550,12 @@ addEventListener('load', async () => {
           check(headline[0] === 'rgb(30, 77, 140)', '亮色画廊三原标题必须为 #1E4D8C');
           check(headline[0] !== 'rgb(149, 191, 240)', '亮色画廊三原标题误用暗色浅蓝');
         }
-        check(colorOf(document.querySelector('#s-h3')) === spec.ink, `${name}/${mode} h3 字色不符`);
+        check(colorOf(document.querySelector('#s-h3')) === spec.title && colorOf(document.querySelector('#s-h4')) === spec.section && colorOf(document.querySelector('#s-h5')) === spec.ink && colorOf(document.querySelector('#s-h6')) === spec.muted, `${name}/${mode} h3-h6 字色层级不符`);
+        check(colorOf(document.querySelector('#native-callout-link')) === spec.link, `${name}/${mode} 原生 Callout 链接第四色不符`);
+        for (const [kind, expected] of [['note', spec.title], ['tip', spec.section], ['warning', spec.meta], ['important', spec.meta], ['caution', spec.emphasis]]) {
+          const native = document.querySelector(`#native-callout-${kind}`);
+          check(colorOf(native.querySelector('.ol-callout__title')) === expected && getComputedStyle(native).borderLeftColor === expected, `${name}/${mode} 原生 Callout ${kind} 分色不符`);
+        }
         check(colorOf(document.querySelector('#s-em')) === spec.ink && style('#s-em').fontStyle === 'italic', `${name}/${mode} 斜体样式不符`);
         check(colorOf(document.querySelector('#s-strong-em')) === spec.emphasis && bgOf(document.querySelector('#s-strong-em')) === spec.markBg && style('#s-strong-em').fontStyle === 'italic', `${name}/${mode} 粗斜体样式不符`);
         const uStyle = style('#s-u');
@@ -773,6 +792,31 @@ addEventListener('load', async () => {
     check(document.querySelector('#callout-warning .ol-callout__title').textContent.trim() === '禁止带压拆卸' && document.querySelector('#callout-warning').textContent.includes('先把系统泄压到 0 MPa'), 'Callout 换行标题与正文未分离');
     const calloutKinds = Array.from(document.querySelectorAll('#callouts blockquote')).map(el => el.dataset.kind);
     check(calloutKinds.join(',') === 'note,tip,warning,caution,important,summary', 'Callout 类型序列不符: ' + calloutKinds.join(','));
+    const nativeCallouts = Array.from(document.querySelectorAll('#native-callouts blockquote'));
+    check(nativeCallouts.length === 5 && nativeCallouts.every(el => el.classList.contains('ol-callout') && el.dataset.olCallout === el.dataset.kind), '0.14.32 原生 md-callout 未转换为 ol-callout');
+    check(nativeCallouts.map(el => el.dataset.kind).join(',') === 'note,tip,warning,caution,important', '原生 Callout 类型序列不符');
+    check(!document.querySelector('#native-callouts .md-callout__title, #native-callouts .md-callout__head'), '原生 Callout 头部残留');
+    check(nativeCallouts.every(el => !el.classList.contains('md-callout') && !Array.from(el.classList).some(name => name.startsWith('md-callout--'))), '原生 Callout 上游类名残留');
+    const nativeNote = document.querySelector('#native-callout-note');
+    check(nativeNote.querySelector('.ol-callout__title').textContent.trim() === '读数边界', '原生 Callout 自定义标题未保留');
+    check(!!nativeNote.querySelector('strong') && !!nativeNote.querySelector('a[href="https://github.com/"]') && !!nativeNote.querySelector('code'), '原生 Callout 未保留安全子元素');
+    check(document.querySelector('#native-callout-tip .ol-callout__title').textContent.trim() === '提示', '原生默认标题未映射为中文默认标题');
+    check(!!document.querySelector('#native-callout-warning .ol-callout__title strong'), '原生 Callout 加粗标题未保留');
+    check(document.querySelector('#native-callout-caution .ol-callout__title').textContent.trim() === '高压风险', '原生 md-callout__head 标题未识别');
+    check(document.querySelector('#native-callout-important .ol-callout__title').textContent.trim() === '先保安全', '原生 md-callout__head 嵌套标题未识别');
+    const nativeCalloutStyles = {
+      note: colorOf(document.querySelector('#s-h1')),
+      tip: colorOf(document.querySelector('#s-lead > strong')),
+      warning: colorOf(document.querySelector('#s-link')),
+      caution: colorOf(document.querySelector('#s-inline > strong')),
+      important: colorOf(document.querySelector('#s-link')),
+    };
+    for (const callout of nativeCallouts) {
+      check(getComputedStyle(callout, '::before').content === 'none', '原生 Callout 仍绘制上游伪元素竖线');
+      check(colorOf(callout.querySelector('.ol-callout__title')) === nativeCalloutStyles[callout.dataset.kind], '原生 Callout 主题色不符');
+      const icon = callout.querySelector('.ol-callout__icon');
+      check(icon?.localName === 'svg' && icon.getAttribute('width') === '15', '原生 Callout 缺少 15px Solar SVG');
+    }
     const calloutStyles = {
       note: colorOf(document.querySelector('#s-h1')),
       tip: colorOf(document.querySelector('#s-lead > strong')),
