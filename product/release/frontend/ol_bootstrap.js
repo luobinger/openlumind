@@ -550,14 +550,45 @@
       return 'archive error';
     }
   }
-  function snapshotSummaryCounts(args) {
+  function archiveChannelFor(cmd, args) {
+    if (cmd === 'conversation_snapshot_save') return 'checkpoint:main';
+    if (cmd === 'conversation_window_snapshot_save') return 'checkpoint:window';
+    if (cmd === 'chat_mirror_write') {
+      var part = args && typeof args.part === 'string' && args.part ? args.part : 'unknown';
+      return 'mirror:' + part;
+    }
+    if (cmd === 'chat_mirror_read') return 'mirror:read';
+    if (cmd === 'conversation_transcript_append_batch') return 'journal';
+    return '';
+  }
+  function archiveMetaFor(cmd, args) {
     var snap = args && typeof args === 'object' && args.snapshot && typeof args.snapshot === 'object'
       ? args.snapshot
       : null;
-    return {
-      sessions: snap && Array.isArray(snap.sessions) ? snap.sessions.length : 0,
-      closed: snap && Array.isArray(snap.closedSessions) ? snap.closedSessions.length : 0
-    };
+    if (cmd === 'conversation_snapshot_save' || cmd === 'conversation_window_snapshot_save') {
+      var snapBytes = 0;
+      try { if (snap) snapBytes = JSON.stringify(snap).length; } catch (e) {}
+      return {
+        sessions: snap && Array.isArray(snap.sessions) ? snap.sessions.length : 0,
+        closed: snap && Array.isArray(snap.closedSessions) ? snap.closedSessions.length : 0,
+        payloadBytes: snapBytes
+      };
+    }
+    if (cmd === 'chat_mirror_write') {
+      return {
+        sessions: 0,
+        closed: 0,
+        payloadBytes: args && typeof args.body === 'string' ? args.body.length : 0
+      };
+    }
+    if (cmd === 'conversation_transcript_append_batch') {
+      var evBytes = 0;
+      try {
+        if (args && Array.isArray(args.events)) evBytes = JSON.stringify(args.events).length;
+      } catch (e) {}
+      return { sessions: 1, closed: 0, payloadBytes: evBytes };
+    }
+    return { sessions: 0, closed: 0, payloadBytes: 0 };
   }
   var orig = ti.invoke;
   ti.invoke = function (cmd, args) {
@@ -566,23 +597,50 @@
     if (/title/i.test(c0) && args && typeof args === 'object') args = rebrand(args);
     var p = orig.call(this, cmd, args);
     try {
-      if (c0 === 'conversation_snapshot_save' || c0 === 'conversation_window_snapshot_save') {
+      var channel = archiveChannelFor(c0, args);
+      if (channel) {
         if (!p || typeof p.then !== 'function') return p;
-        var counts = snapshotSummaryCounts(args);
+        var startedAt = typeof Date !== 'undefined' ? Date.now() : 0;
+        var meta = archiveMetaFor(c0, args);
         return p.then(
           function (res) {
-            try { window.__OL_LAST_ARCHIVE_ERROR__ = null; } catch (e) {}
+            try {
+              var last = window.__OL_LAST_ARCHIVE_ERROR__;
+              if (last && last.command === c0 && last.channel === channel) {
+                window.__OL_LAST_ARCHIVE_ERROR__ = null;
+              }
+              if (window.__OL_ARCHIVE_ERRORS_BY_CHANNEL__ && typeof window.__OL_ARCHIVE_ERRORS_BY_CHANNEL__ === 'object') {
+                delete window.__OL_ARCHIVE_ERRORS_BY_CHANNEL__[channel];
+              }
+            } catch (e) {}
             return res;
           },
           function (err) {
+            var endedAt = typeof Date !== 'undefined' ? Date.now() : 0;
             var diag = {
-              at: typeof Date !== 'undefined' ? Date.now() : 0,
+              at: endedAt,
               command: c0,
-              sessions: counts.sessions,
-              closedSessions: counts.closed,
+              channel: channel,
+              sessions: meta.sessions,
+              closedSessions: meta.closed,
+              payloadBytes: meta.payloadBytes,
+              durationMs: startedAt && endedAt >= startedAt ? endedAt - startedAt : 0,
               message: sanitizeArchiveErrorMessage(err)
             };
             try { window.__OL_LAST_ARCHIVE_ERROR__ = diag; } catch (e) {}
+            try {
+              if (!Array.isArray(window.__OL_ARCHIVE_ERRORS__)) window.__OL_ARCHIVE_ERRORS__ = [];
+              window.__OL_ARCHIVE_ERRORS__.push(diag);
+              if (window.__OL_ARCHIVE_ERRORS__.length > 32) {
+                window.__OL_ARCHIVE_ERRORS__.splice(0, window.__OL_ARCHIVE_ERRORS__.length - 32);
+              }
+            } catch (e) {}
+            try {
+              if (!window.__OL_ARCHIVE_ERRORS_BY_CHANNEL__ || typeof window.__OL_ARCHIVE_ERRORS_BY_CHANNEL__ !== 'object') {
+                window.__OL_ARCHIVE_ERRORS_BY_CHANNEL__ = {};
+              }
+              window.__OL_ARCHIVE_ERRORS_BY_CHANNEL__[channel] = diag;
+            } catch (e) {}
             try { console.warn('[archive] ' + c0 + ' failed:', diag); } catch (e) {}
             return Promise.reject(err);
           }

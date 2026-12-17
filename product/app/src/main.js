@@ -19443,18 +19443,34 @@ async function _persistChatHistoryOnce(freshSnapshots, lightweightOnly = false) 
   try {
     await _flushTranscriptJournal();
     await backend.conversationSnapshotSave(canonical);
-    if (typeof window !== "undefined") window.__OL_LAST_ARCHIVE_ERROR__ = null;
+    if (
+      typeof window !== "undefined" &&
+      window.__OL_LAST_ARCHIVE_ERROR__ &&
+      window.__OL_LAST_ARCHIVE_ERROR__.command === "conversation_snapshot_save" &&
+      (!window.__OL_LAST_ARCHIVE_ERROR__.channel ||
+        window.__OL_LAST_ARCHIVE_ERROR__.channel === "checkpoint:main")
+    ) {
+      window.__OL_LAST_ARCHIVE_ERROR__ = null;
+    }
     for (const session of _chatSessions) if (session) session._transcriptNeedsCheckpoint = false;
     return;
   } catch (error) {
     if (typeof window !== "undefined") {
-      window.__OL_LAST_ARCHIVE_ERROR__ = {
-        at: Date.now(),
-        command: "conversation_snapshot_save",
-        sessions: Array.isArray(canonical.sessions) ? canonical.sessions.length : 0,
-        closedSessions: Array.isArray(canonical.closedSessions) ? canonical.closedSessions.length : 0,
-        message: String(error?.message || error || "unknown").slice(0, 240),
-      };
+      const prev = window.__OL_LAST_ARCHIVE_ERROR__;
+      if (
+        !prev ||
+        (prev.command === "conversation_snapshot_save" &&
+          (!prev.channel || prev.channel === "checkpoint:main"))
+      ) {
+        window.__OL_LAST_ARCHIVE_ERROR__ = {
+          at: Date.now(),
+          command: "conversation_snapshot_save",
+          channel: "checkpoint:main",
+          sessions: Array.isArray(canonical.sessions) ? canonical.sessions.length : 0,
+          closedSessions: Array.isArray(canonical.closedSessions) ? canonical.closedSessions.length : 0,
+          message: String(error?.message || error || "unknown").slice(0, 240),
+        };
+      }
     }
     console.warn("[chat] SQLite checkpoint failed; writing compatibility store:", error);
   }

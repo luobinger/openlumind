@@ -1257,8 +1257,10 @@ fn sanitize_archive_error_code(stage: &str, raw_error: &str) -> String {
 }
 
 fn sanitize_archive_scope(scope: &str) -> String {
-    if scope == SNAPSHOT_SCOPE {
-        return SNAPSHOT_SCOPE.to_string();
+    if scope == SNAPSHOT_SCOPE
+        || matches!(scope, "open" | "closed" | "roster" | "journal")
+    {
+        return scope.to_string();
     }
     if let Some(label) = scope.strip_prefix("window:") {
         let clean: String = label
@@ -1287,7 +1289,7 @@ fn snapshot_session_count(snapshot: &Value) -> usize {
     open + closed
 }
 
-fn record_archive_error(
+pub(crate) fn record_archive_error(
     diag_dir: Option<&std::path::Path>,
     command: &str,
     scope: &str,
@@ -2301,8 +2303,44 @@ pub async fn conversation_transcript_append_batch(
     session: Value,
     events: Vec<ConversationTranscriptEventInput>,
 ) -> Result<ConversationTranscriptAppendBatch, String> {
-    let pool = pool(&app).await?;
-    append_transcript_batch(&pool, &session, &events).await
+    let started = Instant::now();
+    let diag_dir = app.path().app_data_dir().ok();
+    let payload_bytes: usize = events
+        .iter()
+        .map(|ev| serde_json::to_vec(&ev.message).map_or(0, |b| b.len()))
+        .sum();
+    let pool = match pool(&app).await {
+        Ok(p) => p,
+        Err(err) => {
+            record_archive_error(
+                diag_dir.as_deref(),
+                "conversation_transcript_append_batch",
+                "journal",
+                "pool_open",
+                &err,
+                payload_bytes,
+                1,
+                started.elapsed().as_millis() as u64,
+            );
+            return Err(err);
+        }
+    };
+    match append_transcript_batch(&pool, &session, &events).await {
+        Ok(res) => Ok(res),
+        Err(err) => {
+            record_archive_error(
+                diag_dir.as_deref(),
+                "conversation_transcript_append_batch",
+                "journal",
+                "journal_append",
+                &err,
+                payload_bytes,
+                1,
+                started.elapsed().as_millis() as u64,
+            );
+            Err(err)
+        }
+    }
 }
 
 async fn fork_session(

@@ -37,6 +37,9 @@ LIB_RS = PRODUCT / "app" / "src-tauri" / "src" / "lib.rs"
 
 sys.path.insert(0, str(HERE))
 import patch_brand_table  # noqa: E402
+import patch_machine_probe  # noqa: E402
+
+SRC_TAURI = PRODUCT / "app" / "src-tauri" / "src"
 
 GUARDED_PREFIXES = (
     "conversation_",
@@ -127,6 +130,7 @@ GUARDED_PREFIXES = (
     "music_now",
     "photo_search",
     "rea_",
+    "chat_mirror_",
     # 0.14.32 Tier 1 (implemented in B1)
     "ui_geo_country",
     "ui_language_",
@@ -333,6 +337,8 @@ class IpcCommandParityTests(unittest.TestCase):
             "prepare_update_install",
             "local_models_discover",
             "plugin_user_config_read",
+            "chat_mirror_write",
+            "chat_mirror_read",
         ):
             self.assertIn(cmd, self.dist_cmds, f"extractor missed {cmd} from dist")
             self.assertIn(cmd, self.handlers, f"{cmd} missing from lib.rs generate_handler!")
@@ -387,10 +393,195 @@ class IpcCommandParityTests(unittest.TestCase):
             "disk_free",
             "local_models_discover",
             "plugin_user_config_read",
+            "chat_mirror_write",
+            "chat_mirror_read",
         ):
             mutated = set(self.handlers) - {critical}
             unexpected, _ = find_parity_gaps(self.dist_cmds, mutated)
             self.assertIn(critical, unexpected, f"mutation removing {critical} survived!")
+
+    def test_ipc_parameter_contracts_match_dist(self) -> None:
+        contracts = check_parameter_contracts(DIST, SRC_TAURI)
+        self.assertEqual(
+            contracts,
+            [],
+            f"IPC parameter contract mismatch(es) between dist and Rust: {contracts}",
+        )
+
+    def test_mutation_breaking_parameter_contract_is_caught(self) -> None:
+        chat_mirror_src = (SRC_TAURI / "chat_mirror.rs").read_text(encoding="utf-8")
+        broken_write = re.sub(
+            r"pub fn chat_mirror_write\([^)]*\)",
+            "pub fn chat_mirror_write(payload: Value)",
+            chat_mirror_src,
+            count=1,
+            flags=re.S,
+        )
+        self.assertNotEqual(broken_write, chat_mirror_src)
+        mismatches_write = check_parameter_contracts(
+            DIST,
+            SRC_TAURI,
+            rust_overrides={"chat_mirror.rs": broken_write},
+        )
+        self.assertTrue(
+            any("chat_mirror_write" in m for m in mismatches_write),
+            f"mutation reverting chat_mirror_write(payload: Value) survived: {mismatches_write}",
+        )
+
+        broken_read = re.sub(
+            r"pub fn chat_mirror_read\([^)]*\)",
+            "pub fn chat_mirror_read(which: String)",
+            chat_mirror_src,
+            count=1,
+            flags=re.S,
+        )
+        self.assertNotEqual(broken_read, chat_mirror_src)
+        mismatches_read = check_parameter_contracts(
+            DIST,
+            SRC_TAURI,
+            rust_overrides={"chat_mirror.rs": broken_read},
+        )
+        self.assertTrue(
+            any("chat_mirror_read" in m for m in mismatches_read),
+            f"mutation reverting chat_mirror_read(which: String) survived: {mismatches_read}",
+        )
+
+
+def _snake_to_camel(name: str) -> str:
+    parts = name.split("_")
+    return parts[0] + "".join(p[:1].upper() + p[1:] for p in parts[1:] if p)
+
+
+def parse_rust_command_params(
+    rust_sources: dict[str, str],
+) -> dict[str, tuple[set[str], set[str]]]:
+    """Return {cmd: (required_camel_params, optional_camel_params)} for #[tauri::command] fns."""
+    tauri_injected_types = {"AppHandle", "WebviewWindow", "Window"}
+    out: dict[str, tuple[set[str], set[str]]] = {}
+    sig_re = re.compile(
+        r"#\[tauri::command[^\]]*\]\s*pub\s+(?:async\s+)?fn\s+([a-z0-9_]+)\s*\((.*?)\)\s*(?:->|\{)",
+        re.S,
+    )
+    for text in rust_sources.values():
+        for m in sig_re.finditer(text):
+            cmd, raw_params = m.group(1), m.group(2)
+            req: set[str] = set()
+            opt: set[str] = set()
+            # Split top-level comma-separated parameters (respecting <>).
+            depth = 0
+            cur: list[str] = []
+            parts: list[str] = []
+            for ch in raw_params:
+                if ch in "<(":
+                    depth += 1
+                elif ch in ">)":
+                    depth = max(0, depth - 1)
+                if ch == "," and depth == 0:
+                    parts.append("".join(cur))
+                    cur = []
+                else:
+                    cur.append(ch)
+            if "".join(cur).strip():
+                parts.append("".join(cur))
+            for part in parts:
+                cleaned = re.sub(r"#\[[^\]]*\]", "", part).strip()
+                if not cleaned or ":" not in cleaned:
+                    continue
+                pname, ptype = [s.strip() for s in cleaned.split(":", 1)]
+                pname = pname.removeprefix("mut ").strip()
+                base_type = ptype.split("<", 1)[0].split("::")[-1].strip()
+                if base_type in tauri_injected_types or base_type == "State":
+                    continue
+                camel = _snake_to_camel(pname)
+                if ptype.startswith("Option<") or ptype.startswith("std::option::Option<"):
+                    opt.add(camel)
+                else:
+                    req.add(camel)
+            out[cmd] = (req, opt)
+    return out
+
+
+def extract_dist_command_arg_keys(dist_dir: pathlib.Path, commands: set[str]) -> dict[str, list[set[str]]]:
+    """Parse invoke call sites in dist main-*.js (plain and obfuscated string-table calls)."""
+    bundle = patch_machine_probe.find_main_bundle(dist_dir)
+    src = bundle.read_text(encoding="utf-8", errors="ignore")
+    table, _, _, offset = patch_machine_probe._decode_string_table(src)
+    cmd_tokens: dict[str, list[str]] = {}
+    for cmd in commands:
+        tokens = [f"'{cmd}'", f'"{cmd}"']
+        for idx, val in enumerate(table):
+            if val == cmd:
+                tokens.append(hex(idx + offset))
+        cmd_tokens[cmd] = tokens
+
+    found: dict[str, list[set[str]]] = {cmd: [] for cmd in commands}
+    for cmd, tokens in cmd_tokens.items():
+        for tok in tokens:
+            if tok.startswith("0x"):
+                pat = re.compile(
+                    r"(?:_0x[0-9a-f]+\(|\[_0x[0-9a-f]+\([^)]*\)\]\()\s*"
+                    r"_0x[0-9a-f]+\(\s*" + re.escape(tok) + r"\s*\)\s*(?:,\s*\{([^}]*)\})?\)"
+                )
+            else:
+                pat = re.compile(
+                    r"(?:_0x[0-9a-f]+\(|\[_0x[0-9a-f]+\([^)]*\)\]\()\s*"
+                    + re.escape(tok)
+                    + r"\s*(?:,\s*\{([^}]*)\})?\)"
+                )
+            for m in pat.finditer(src):
+                obj_body = m.group(1)
+                if obj_body is None:
+                    found[cmd].append(set())
+                else:
+                    keys = set(re.findall(r"['\"]([A-Za-z0-9_]+)['\"]\s*:", obj_body))
+                    found[cmd].append(keys)
+    return found
+
+
+def check_parameter_contracts(
+    dist_dir: pathlib.Path,
+    src_tauri: pathlib.Path,
+    rust_overrides: dict[str, str] | None = None,
+) -> list[str]:
+    contract_commands = {
+        "chat_mirror_write",
+        "chat_mirror_read",
+        "conversation_snapshot_save",
+        "conversation_window_snapshot_save",
+        "conversation_transcript_append_batch",
+        "stream_draft_append",
+        "stream_draft_snapshot",
+        "stream_draft_read_all",
+        "stream_draft_clear",
+    }
+    rust_files = ["chat_mirror.rs", "conversation_store.rs", "stream_draft.rs"]
+    rust_sources = {
+        name: (rust_overrides or {}).get(name, (src_tauri / name).read_text(encoding="utf-8"))
+        for name in rust_files
+    }
+    rust_params = parse_rust_command_params(rust_sources)
+    dist_calls = extract_dist_command_arg_keys(dist_dir, contract_commands)
+
+    errors: list[str] = []
+    for cmd in sorted(contract_commands):
+        if cmd not in rust_params:
+            errors.append(f"{cmd}: missing #[tauri::command] signature in Rust")
+            continue
+        calls = dist_calls.get(cmd, [])
+        if not calls:
+            errors.append(f"{cmd}: no invoke call site extracted from dist")
+            continue
+        req, opt = rust_params[cmd]
+        allowed = req | opt
+        for keys in calls:
+            missing_req = sorted(req - keys)
+            extra_keys = sorted(keys - allowed)
+            if missing_req or extra_keys:
+                errors.append(
+                    f"{cmd}: dist keys={sorted(keys)} vs rust required={sorted(req)} optional={sorted(opt)} "
+                    f"(missing_req={missing_req}, extra={extra_keys})"
+                )
+    return errors
 
 
 if __name__ == "__main__":

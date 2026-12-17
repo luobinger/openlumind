@@ -12,12 +12,18 @@
 //!   - files are written 0600 under a 0700 directory, atomically (tmp + rename);
 //!   - `roster.json.gz` holds only ids/indexes, never message bodies.
 
-use std::io::Write;
+use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Instant;
 
 use flate2::write::GzEncoder;
 use flate2::Compression;
 use serde_json::{json, Value};
+use tauri::{AppHandle, Manager};
+
+const CHAT_MIRROR_CRYPTO_TABLE: &str = "chat_mirror";
+static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
 fn now_millis() -> i64 {
     std::time::SystemTime::now()
@@ -102,7 +108,7 @@ pub fn split_mirror(payload: &Value, now: i64) -> (Value, Value, Value) {
     (open_doc, closed_doc, roster_doc)
 }
 
-fn write_gz(path: &Path, value: &Value) -> Result<(), String> {
+fn write_gz_bytes(path: &Path, raw: &[u8]) -> Result<(), String> {
     let parent = path
         .parent()
         .ok_or_else(|| "chat mirror path has no parent".to_string())?;
@@ -113,20 +119,21 @@ fn write_gz(path: &Path, value: &Value) -> Result<(), String> {
         use std::os::unix::fs::PermissionsExt;
         let _ = std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700));
     }
-    let pretty = serde_json::to_vec(value).map_err(|e| format!("chat mirror serialize failed: {e}"))?;
     let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
     encoder
-        .write_all(&pretty)
+        .write_all(raw)
         .map_err(|e| format!("chat mirror gzip failed: {e}"))?;
     let bytes = encoder
         .finish()
         .map_err(|e| format!("chat mirror gzip finish failed: {e}"))?;
 
+    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
     let tmp = parent.join(format!(
-        ".{}.{}.{}.tmp",
+        ".{}.{}.{}.{}.tmp",
         path.file_name().and_then(|n| n.to_str()).unwrap_or("mirror"),
         std::process::id(),
-        now_millis()
+        now_millis(),
+        seq
     ));
     std::fs::write(&tmp, &bytes).map_err(|e| format!("chat mirror temp write failed: {e}"))?;
     crate::data_permissions::secure_file(&tmp);
@@ -136,6 +143,12 @@ fn write_gz(path: &Path, value: &Value) -> Result<(), String> {
     })?;
     crate::data_permissions::secure_file(path);
     Ok(())
+}
+
+fn write_gz(path: &Path, value: &Value) -> Result<(), String> {
+    let pretty =
+        serde_json::to_vec(value).map_err(|e| format!("chat mirror serialize failed: {e}"))?;
+    write_gz_bytes(path, &pretty)
 }
 
 pub fn write_mirror_to(dir: &Path, payload: &Value) -> Result<MirrorPaths, String> {
@@ -174,16 +187,225 @@ pub fn read_mirror_from(dir: &Path, which: &str) -> Result<Value, String> {
     serde_json::from_str(&text).map_err(|e| format!("chat mirror {name} not valid JSON: {e}"))
 }
 
-#[tauri::command]
-pub fn chat_mirror_write(payload: Value) -> Result<MirrorPaths, String> {
-    let dir = mirror_dir()?;
-    write_mirror_to(&dir, &payload)
+/// Recovery mirror payload returned to the frontend (`open`, `closed`, `roster` JSON strings).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatMirrorReadPayload {
+    pub open: Option<String>,
+    pub closed: Option<String>,
+    pub roster: Option<String>,
+}
+
+fn recovery_file_name(part: &str) -> Result<&'static str, String> {
+    match part {
+        "open" => Ok("open.json.gz"),
+        "closed" => Ok("closed.json.gz"),
+        "roster" => Ok("roster.json.gz"),
+        other => Err(format!("invalid chat-mirror part: {other}")),
+    }
+}
+
+pub fn recovery_mirror_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    let app_data = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| format!("app data dir unavailable: {e}"))?;
+    Ok(app_data.join("chat-mirror-recovery"))
+}
+
+pub fn write_recovery_part_in(
+    dir: &Path,
+    diag_dir: Option<&Path>,
+    part: &str,
+    saved_at: Option<i64>,
+    body: &str,
+) -> Result<Value, String> {
+    let started = Instant::now();
+    let payload_bytes = body.len();
+    let file_name = match recovery_file_name(part) {
+        Ok(name) => name,
+        Err(err) => {
+            crate::conversation_store::record_archive_error(
+                diag_dir,
+                "chat_mirror_write",
+                part,
+                "validate_part",
+                &err,
+                payload_bytes,
+                0,
+                started.elapsed().as_millis() as u64,
+            );
+            return Err(err);
+        }
+    };
+
+    let stored = if crate::local_crypto::enabled() {
+        match crate::local_crypto::seal(body, CHAT_MIRROR_CRYPTO_TABLE) {
+            Ok(sealed) => sealed,
+            Err(err) => {
+                crate::conversation_store::record_archive_error(
+                    diag_dir,
+                    "chat_mirror_write",
+                    part,
+                    "encrypt",
+                    &err,
+                    payload_bytes,
+                    0,
+                    started.elapsed().as_millis() as u64,
+                );
+                return Err(err);
+            }
+        }
+    } else {
+        body.to_string()
+    };
+
+    let target = dir.join(file_name);
+    if let Err(err) = write_gz_bytes(&target, stored.as_bytes()) {
+        crate::conversation_store::record_archive_error(
+            diag_dir,
+            "chat_mirror_write",
+            part,
+            "write",
+            &err,
+            payload_bytes,
+            0,
+            started.elapsed().as_millis() as u64,
+        );
+        return Err(err);
+    }
+
+    Ok(json!({
+        "ok": true,
+        "part": part,
+        "savedAt": saved_at.unwrap_or(0),
+    }))
+}
+
+fn read_recovery_part_in(
+    dir: &Path,
+    diag_dir: Option<&Path>,
+    part: &str,
+) -> Result<Option<String>, String> {
+    let started = Instant::now();
+    let file_name = recovery_file_name(part)?;
+    let path = dir.join(file_name);
+    let file = match std::fs::File::open(&path) {
+        Ok(f) => f,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(e) => {
+            let err = format!("chat mirror recovery {file_name} not readable: {e}");
+            crate::conversation_store::record_archive_error(
+                diag_dir,
+                "chat_mirror_read",
+                part,
+                "read",
+                &err,
+                0,
+                0,
+                started.elapsed().as_millis() as u64,
+            );
+            return Err(err);
+        }
+    };
+
+    let mut decoder = flate2::read::GzDecoder::new(file);
+    let mut stored = String::new();
+    if let Err(e) = std::io::Read::read_to_string(&mut decoder, &mut stored) {
+        let err = format!("chat mirror recovery {file_name} not valid gzip: {e}");
+        crate::conversation_store::record_archive_error(
+            diag_dir,
+            "chat_mirror_read",
+            part,
+            "decompress",
+            &err,
+            0,
+            0,
+            started.elapsed().as_millis() as u64,
+        );
+        return Err(err);
+    }
+
+    if stored.starts_with("lc1:") {
+        match crate::local_crypto::open(&stored, CHAT_MIRROR_CRYPTO_TABLE) {
+            Ok(plain) => Ok(Some(plain)),
+            Err(err) => {
+                crate::conversation_store::record_archive_error(
+                    diag_dir,
+                    "chat_mirror_read",
+                    part,
+                    "decrypt",
+                    &err,
+                    stored.len(),
+                    0,
+                    started.elapsed().as_millis() as u64,
+                );
+                Err(err)
+            }
+        }
+    } else {
+        Ok(Some(stored))
+    }
+}
+
+pub fn read_recovery_in(
+    dir: &Path,
+    diag_dir: Option<&Path>,
+) -> Result<ChatMirrorReadPayload, String> {
+    Ok(ChatMirrorReadPayload {
+        open: read_recovery_part_in(dir, diag_dir, "open")?,
+        closed: read_recovery_part_in(dir, diag_dir, "closed")?,
+        roster: read_recovery_part_in(dir, diag_dir, "roster")?,
+    })
 }
 
 #[tauri::command]
-pub fn chat_mirror_read(which: String) -> Result<Value, String> {
-    let dir = mirror_dir()?;
-    read_mirror_from(&dir, &which)
+pub fn chat_mirror_write(
+    app: AppHandle,
+    part: String,
+    saved_at: Option<i64>,
+    body: String,
+) -> Result<Value, String> {
+    let diag_dir = app.path().app_data_dir().ok();
+    let dir = match recovery_mirror_dir(&app) {
+        Ok(d) => d,
+        Err(err) => {
+            crate::conversation_store::record_archive_error(
+                diag_dir.as_deref(),
+                "chat_mirror_write",
+                &part,
+                "dir",
+                &err,
+                body.len(),
+                0,
+                0,
+            );
+            return Err(err);
+        }
+    };
+    write_recovery_part_in(&dir, diag_dir.as_deref(), &part, saved_at, &body)
+}
+
+#[tauri::command]
+pub fn chat_mirror_read(app: AppHandle) -> Result<ChatMirrorReadPayload, String> {
+    let diag_dir = app.path().app_data_dir().ok();
+    let dir = match recovery_mirror_dir(&app) {
+        Ok(d) => d,
+        Err(err) => {
+            crate::conversation_store::record_archive_error(
+                diag_dir.as_deref(),
+                "chat_mirror_read",
+                "other",
+                "dir",
+                &err,
+                0,
+                0,
+                0,
+            );
+            return Err(err);
+        }
+    };
+    read_recovery_in(&dir, diag_dir.as_deref())
 }
 
 #[cfg(test)]
@@ -260,5 +482,111 @@ mod tests {
         assert_eq!(paths.open_count, 0);
         assert_eq!(paths.closed_count, 0);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn recovery_roundtrip_encrypts_at_rest_and_isolates_from_roster_mirror() {
+        crate::local_crypto::ensure_test_key();
+        let root = std::env::temp_dir().join(format!("ol-chat-recovery-{}", std::process::id()));
+        let recovery_dir = root.join("chat-mirror-recovery");
+        let roster_dir = root.join("chat-mirror").join("tauri___localhost");
+        let _ = std::fs::remove_dir_all(&root);
+
+        // Roster mirror in chat-mirror/tauri___localhost must never leak into recovery read.
+        write_mirror_to(&roster_dir, &payload()).unwrap();
+        let empty = read_recovery_in(&recovery_dir, Some(&root)).unwrap();
+        assert_eq!(
+            empty,
+            ChatMirrorReadPayload {
+                open: None,
+                closed: None,
+                roster: None,
+            }
+        );
+
+        let secret_body = r#"{"sessions":[{"id":"s-normal","memory":{"turns":[{"user":"confidential-user-text"}]}}],"savedAt":1700000001}"#;
+        let res = write_recovery_part_in(
+            &recovery_dir,
+            Some(&root),
+            "open",
+            Some(1_700_000_001),
+            secret_body,
+        )
+        .unwrap();
+        assert_eq!(res["ok"], true);
+        assert_eq!(res["part"], "open");
+        assert_eq!(res["savedAt"], 1_700_000_001);
+
+        // Verify disk file is gzipped ciphertext ("lc1:...") with zero plaintext leakage.
+        let file = std::fs::File::open(recovery_dir.join("open.json.gz")).unwrap();
+        let mut decoder = flate2::read::GzDecoder::new(file);
+        let mut on_disk = String::new();
+        std::io::Read::read_to_string(&mut decoder, &mut on_disk).unwrap();
+        assert!(on_disk.starts_with("lc1:"), "expected lc1: ciphertext, got {on_disk}");
+        assert!(!on_disk.contains("confidential-user-text"));
+
+        let read_back = read_recovery_in(&recovery_dir, Some(&root)).unwrap();
+        assert_eq!(read_back.open.as_deref(), Some(secret_body));
+        assert_eq!(read_back.closed, None);
+        assert_eq!(read_back.roster, None);
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn recovery_rejects_invalid_part_and_records_redacted_archive_error() {
+        let root = std::env::temp_dir().join(format!("ol-chat-recovery-err-{}", std::process::id()));
+        let recovery_dir = root.join("chat-mirror-recovery");
+        let _ = std::fs::remove_dir_all(&root);
+
+        let err = write_recovery_part_in(
+            &recovery_dir,
+            Some(&root),
+            "../evil",
+            Some(123),
+            r#"{"secret":"should-never-be-logged"}"#,
+        )
+        .unwrap_err();
+        assert!(err.contains("invalid chat-mirror part"), "{err}");
+
+        let log = std::fs::read_to_string(root.join("archive-errors.jsonl")).unwrap();
+        assert!(log.contains("\"command\":\"chat_mirror_write\""));
+        assert!(log.contains("\"stage\":\"validate_part\""));
+        assert!(log.contains("\"scope\":\"other\""));
+        assert!(!log.contains("should-never-be-logged"));
+
+        // Corrupt gzip in recovery dir should also record archive error on read.
+        std::fs::create_dir_all(&recovery_dir).unwrap();
+        std::fs::write(recovery_dir.join("closed.json.gz"), b"not-gzip").unwrap();
+        assert!(read_recovery_in(&recovery_dir, Some(&root)).is_err());
+        let log2 = std::fs::read_to_string(root.join("archive-errors.jsonl")).unwrap();
+        assert!(log2.contains("\"command\":\"chat_mirror_read\""));
+        assert!(log2.contains("\"scope\":\"closed\""));
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn concurrent_recovery_writes_do_not_collide_on_tmp_names() {
+        crate::local_crypto::ensure_test_key();
+        let root = std::env::temp_dir().join(format!("ol-chat-recovery-conc-{}", std::process::id()));
+        let recovery_dir = root.join("chat-mirror-recovery");
+        let _ = std::fs::remove_dir_all(&root);
+
+        let mut handles = Vec::new();
+        for i in 0..12 {
+            let d = recovery_dir.clone();
+            let diag = root.clone();
+            handles.push(std::thread::spawn(move || {
+                let body = format!(r#"{{"sessions":[{{"id":"s-{i}"}}],"savedAt":{i}}}"#);
+                write_recovery_part_in(&d, Some(&diag), "open", Some(i), &body)
+            }));
+        }
+        for h in handles {
+            assert!(h.join().unwrap().is_ok());
+        }
+        let read_back = read_recovery_in(&recovery_dir, Some(&root)).unwrap();
+        assert!(read_back.open.is_some());
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
