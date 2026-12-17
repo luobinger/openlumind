@@ -4,20 +4,20 @@
   "binary_name": "lumind-ide",
   "installed_app_path": "~/Applications/OpenLumind.app",
   "installed_binary_name": "lumind-ide",
-  "installed_sha256": "f97f8dadb673f32d48654ac79b721d948895342cc88c30c1615e51fb57d0f7a7",
-  "installed_sha256_short": "f97f8dad…",
-  "installed_date": "2026-12-16",
-  "rollback_backup": "OpenLumind.app.bak-20261216-222105",
-  "latest_session_log": "design/status/session_log_2026-12-16_termtask启动误判与阻塞态旁路根因修复.md",
-  "latest_session_title": "2026-12-16 线 2：termtask not_started 误判、reconcile cancel 误报与阻塞态脚本旁路根因修复（kettu/2termtask-resultunknown-storeunavailable 46bd333，全门禁通过并已覆盖安装，未推送）",
-  "source_branch": "kettu/2termtask-resultunknown-storeunavailable",
-  "installed_source_commit": "7212b8b63aef871fb08ddae3e44b1b76c91302df",
-  "latest_code_commit": "46bd333371c3f1fcd452e604190ea44816286217",
-  "active_worktree_branch": "kettu/2termtask-resultunknown-storeunavailable",
-  "active_worktree_base_commit": "4e0161f5365e49d14307711beae5e8266bd8e7ef",
-  "source_base_commit": "4e0161f5365e49d14307711beae5e8266bd8e7ef",
-  "status_closeout_commit": "7358758c",
-  "head_policy": "已装应用 ~/Applications/OpenLumind.app（lumind-ide f97f8dad…，openlumind-brain b25bcb47…）自隔离 worktree 分支 kettu/2termtask-resultunknown-storeunavailable @ 7212b8b6（代码 46bd333，基于线 1 4e0161f5）构建并覆盖安装，包含线 1 压缩窗口/超时重试修复与线 2 termtask not_started/阻塞态旁路修复；未推送；dev (7a0caad1) 与 main (6dc2a70e) 保持冻结；用户主工作区未提交改动未纳入本包。",
+  "installed_sha256": "c1f85c9a84c207906875a446ab0ac01549eb65ed5cf8f036363542a8aaf29ae7",
+  "installed_sha256_short": "c1f85c9a…",
+  "installed_date": "2026-12-17",
+  "rollback_backup": "OpenLumind.app.bak-20261217-110115",
+  "latest_session_log": "design/status/session_log_2026-12-17_双轨集成覆盖安装与网页验收收口.md",
+  "latest_session_title": "2026-12-17 双轨集成、网页预览验收、全量门禁、覆盖安装与真机冒烟（kettu/openlumindapp 0f9c2385→ae7e9e8d，未推送）",
+  "source_branch": "kettu/openlumindapp",
+  "installed_source_commit": "ae7e9e8d9dcad28b0af218d874d57226199798da",
+  "latest_code_commit": "ae7e9e8d9dcad28b0af218d874d57226199798da",
+  "active_worktree_branch": "kettu/openlumindapp",
+  "active_worktree_base_commit": "ee84a84ed3d37c96cc218019d327d8b9beb265a1",
+  "source_base_commit": "ee84a84ed3d37c96cc218019d327d8b9beb265a1",
+  "status_closeout_commit": "ee84a84e",
+  "head_policy": "已装应用 ~/Applications/OpenLumind.app（lumind-ide c1f85c9a…，openlumind-brain d28b77b5…，openlumind-browser-host 24f47e00…）自隔离 worktree 分支 kettu/openlumindapp @ ae7e9e8d 构建并覆盖安装；该分支从 ee84a84e 对齐后依次合入 Track 1 0f9c2385 与 Track 2 ae7e9e8d；已通过网页预览、全量离线门禁、跨端单测与真机冒烟；未推送；dev (7a0caad1) 与 main (6dc2a70e) 保持冻结；用户主工作区未提交改动未纳入本包。",
   "repair_policy_2026_12_16": {
     "date": "2026-12-16",
     "scope": "source and dist",
@@ -28,14 +28,14 @@
     "observed": "原测试失败→静态检查未验收→单例复测未验收→同目录回归后通过",
     "limits": "依赖修复意图识别和测试回执；未做桌面安装包、真实模型和跨重启实测。"
   },
-  "installed_worktree_changes": "none: installed from clean isolated worktree kettu/2termtask-resultunknown-storeunavailable at 7212b8b6 (code 46bd333); main workspace uncommitted changes excluded",
+  "installed_worktree_changes": "none: installed from clean isolated worktree kettu/openlumindapp at ae7e9e8d (integration of 0f9c2385 + ae7e9e8d on ee84a84e); main workspace uncommitted changes excluded",
   "compaction_stability_fix_2026_12_16": {
     "verified_at": "2026-12-16",
     "status": "fixed and committed in isolated worktree kettu/openlumind-60s; all required gates passed; not installed or pushed; dev/main untouched",
     "branch": "kettu/openlumind-60s",
     "base_commit": "a84578b1ca83d11c0465fe65b02f741d2b4bbe02",
     "code_commit": "1662de0258859615e9f361e0133cc71dd1fddfcb",
-    "session_log": "design/status/session_log_2026-12-16_对话压缩根因修复与超时重试闭环.md",
+    "session_log": "design/archive/sessions/session_log_2026-12-16_对话压缩根因修复与超时重试闭环.md",
     "root_causes": [
       "ZN 的 openlumind-compact-ceiling-v1 把自动压缩线锁到 128K 并删除 wide===true，win 的 after-compact/lift/thrashing 抬线失效",
       "压后固定前缀、Wrn 保留区与 MSt/OSt 固定 5K/50K 文件恢复预算叠加；网关又固定 150K 预算/225K 硬线",
@@ -141,6 +141,70 @@
       "user_data": "read-only verified unchanged: conversations.sqlite3 332316672 B mtime Dec 16 20:41:26; custom-models.json 1774 B mtime Dec 15 12:29:46; ~/.openlumind memory/sessions/.../mxpvfjhe28h5.md, projects/.../activity.jsonl, session json present with mtime 20:33:58-59 unchanged"
     }
   },
+  "dual_track_integration_and_install_2026_12_17": {
+    "verified_at": "2026-12-17",
+    "status": "cherry-picked, web-preview verified, all required gates passed, built, installed and smoke tested in isolated worktree kettu/openlumindapp; not pushed; dev/main untouched",
+    "branch": "kettu/openlumindapp",
+    "base_commit": "ee84a84ed3d37c96cc218019d327d8b9beb265a1",
+    "integration_commits": [
+      {
+        "sha": "0f9c2385a97caef0dbf80d360be3888f5738d443",
+        "source_commit": "54b500dba25530b6404df414c93cb7d4aacf2d6d",
+        "title": "fix(ui): 修复 0.14.32 正文四色、引用双线与原生 Callout 接管"
+      },
+      {
+        "sha": "ae7e9e8d9dcad28b0af218d874d57226199798da",
+        "source_commit": "6b9098573ef57a7ea6b1faba16c2f396941c50f4",
+        "title": "fix(agent): 补齐交互提示动态加载与插话重验闭环"
+      }
+    ],
+    "code_commit": "ae7e9e8d9dcad28b0af218d874d57226199798da",
+    "session_log": "design/status/session_log_2026-12-17_双轨集成覆盖安装与网页验收收口.md",
+    "web_preview": {
+      "prepare_dist": "apply exit 0; --check exit 0",
+      "reading_settings_playwright": "13/13 passed (1.99s); test_real_dist_styles_and_native_callout_in_headless_browser ran, covering real dist stylesheet set and 16 mode/palette/theme scenarios",
+      "reading_html": "6 scenarios (1280/820/390 x legacy 松烟赤铜/分层阅读): all PASS, 0px overflow, 8 card classes, 4 palettes, 0 console/page/HTTP errors",
+      "dist_page": "1280/820/390: 24 palette/theme scenarios, 7 data card kinds + Callout fixture rendered, 0px page/card overflow, 0 console/page/HTTP errors; preview route stubbed unauthenticated /api/* and favicon",
+      "cleanup": "temporary preview servers 5197/5198 stopped and ports released; Kettu preview tab closed; user Chrome untouched"
+    },
+    "tests": {
+      "prompt_graph_v3": "22/22 passed (<1s)",
+      "test_brain": "305/305 passed (10s, gateway .venv)",
+      "test_bundled_skills": "8/8 passed (<1s)",
+      "node_runtime_context": "103 tests: 102 passed / 0 failed / 1 skipped (3s)",
+      "npm_test": "4149 tests: 4147 passed / 0 failed / 2 skipped (45s)",
+      "cargo_agent_runtime": "14 passed / 0 failed / 0 ignored (981 filtered, 62s)",
+      "cargo_server_prompt_modules": "7 passed / 0 failed / 0 ignored (1166 filtered, 34s)",
+      "offline_gate": "130 files / 1072 Python + 19 Node = 1091/1091 ALL GREEN (209s; floor 115/722)"
+    },
+    "install_verify": {
+      "build": "install_app.sh build exit 0 (450s)",
+      "install": "install_app.sh install exit 0 (3s); previous OpenLumind.app.bak-20261216-222105 removed by clean_build_artifacts --yes",
+      "verify": "install_app.sh verify exit 0 (1s); codesign --verify --deep --strict ok; authority Lumind Local Signing; bundle id ai.openlumind; arm64",
+      "installed_sha256": "c1f85c9a84c207906875a446ab0ac01549eb65ed5cf8f036363542a8aaf29ae7",
+      "installed_brain_sha256": "d28b77b5d6fc45d380f12d6c84cb3c346a0ccd98d523f48fc52fbdeb4b92e13c",
+      "installed_browser_host_sha256": "24f47e009a5775f2ab9cd9aec6d39865f053fd73fbb421f5ac116825214950a3",
+      "rollback_backup": "OpenLumind.app.bak-20261217-110115",
+      "brain_resources": "1624 files / 116 bundled_skills / 92 tools / tools_legacy_v3 144 / tools_v2 142 / 2046 knowledge_chunks / resource_version 77f2d6948903f80474fedca26d701404f1d4663dd5bac04d0e69c8f062eda216",
+      "browser_host": "chrome-extension://fbeopeefklpncoppagkjephphmmjknfa/",
+      "embedded_resources": "394/395 dist files matched Tauri codegen assets by content hash (remaining file is Tauri-rewritten index HTML); ol-cards.js/ol-workbench.css/main-CGE5mEQB.js/agent/{decision,evidence,runtime}.js/ol_context_wave3.js are dependencies of installed lumind-ide; extracted _MEI prompt_graph.json and slides/SKILL.md byte-match source"
+    },
+    "live_smoke": {
+      "launch": "open -a ~/Applications/OpenLumind.app; /health ready in 2s",
+      "health": "HTTP 200: status ok, gateway local-brain, managed true, runtime_protocol 1, tools 92, tools_legacy_v3 144, knowledge_chunks 2046, version 0dc6858f668a08c5, pid 16062",
+      "process_paths": "lumind-ide PID 15967; openlumind-brain PIDs 16058/16062; all under ~/Applications/OpenLumind.app/Contents/MacOS/",
+      "no_token_auth": "GET /api/custom-models -> HTTP 401 {\"error\": \"local_runtime_unauthorized\"}",
+      "crash_log": "crash.log 447 lines / 9656 B and crash-events.jsonl 369 lines / 26340 B unchanged (0 new)",
+      "cleanup": "AppleScript graceful quit; no residual lumind-ide/openlumind-brain; port 8787 released; worktree .app residues removed; ~/Applications keeps only OpenLumind.app and OpenLumind.app.bak-20261217-110115; LaunchServices registers only installed app"
+    },
+    "user_data": "~/.openlumind manifest stayed at 375 files with no additions/removals; mcp.json, ui-language.json, rea-module.json, habits.md and rules.md byte-identical; custom-models.json and conversations.sqlite3 byte-identical; normal app startup refreshed heartbeat/pid in 70 session JSON and 3 chat-mirror archives without data loss",
+    "residual_risks": [
+      "真机冒烟覆盖安装身份、进程路径、/health、无令牌 401、崩溃日志与资源实包核验；未做真实桌面窗口逐项交互 E2E，视觉与交互矩阵由 reading.html、真实 dist 预览及发布守卫覆盖",
+      "真实 dist 网页预览对无托管令牌的 /api/* 使用空目录夹具；真实无令牌 401 仅由安装后桌面真机冒烟验证",
+      "Windows/Linux 与真实外部模型调用未验证"
+    ],
+    "boundaries": "按用户明确授权执行 install_app.sh build/install/verify 覆盖安装；未执行 git push、未触碰 dev/main、未触碰主工作区未提交改动；清理 worktree 构建 .app 残留并关闭临时预览服务"
+  },
   "branch_freeze": {
     "since": "2026-12-15",
     "scope": [
@@ -148,8 +212,8 @@
       "main"
     ],
     "status": "frozen",
-    "reason": "dev 与 main 自 2026-12-15 起冻结，禁止改动、合并、推送；当前已装包为 kettu/2termtask-resultunknown-storeunavailable @ 7212b8b6（代码 46bd333，lumind-ide f97f8dad…），包含线 1/线 2 修复；解冻或合并到 dev 需用户明确批准。",
-    "rule": "dev 与 main 自 2026-12-15 起冻结，禁止改动、合并、推送；所有修复只在 feat/skills-delivery-bundle 上进行；解冻或合并到 dev 需用户明确批准。",
+    "reason": "dev 与 main 自 2026-12-15 起冻结，禁止改动、合并、推送；当前已装包为隔离 worktree 分支 kettu/openlumindapp @ ae7e9e8d（基线 ee84a84e + Track 1 0f9c2385 + Track 2 ae7e9e8d，lumind-ide c1f85c9a…），已通过网页预览、全量门禁与真机冒烟；解冻或合并到 dev 需用户明确批准。",
+    "rule": "dev 与 main 自 2026-12-15 起冻结，禁止改动、合并、推送；本轮所有修复与交付只在隔离 worktree 分支 kettu/openlumindapp 上进行；解冻或合并到 dev 需用户明确批准。",
     "merge_gate": [
       "Rust 单测（cargo test --locked --lib）全绿",
       "前端回归（product/app npm test）全绿",
@@ -159,8 +223,8 @@
     ],
     "approved_by": "用户（2026-12-15 指令；解冻/合并到 dev 须用户另行明确批准）"
   },
-  "source_delivery": "已装应用自隔离 worktree kettu/2termtask-resultunknown-storeunavailable @ 7212b8b6（代码提交 46bd333371c3f1fcd452e604190ea44816286217，基于线 1 4e0161f5365e49d14307711beae5e8266bd8e7ef）的干净独立 worktree 构建并覆盖安装（lumind-ide f97f8dad…、openlumind-brain b25bcb47…、openlumind-browser-host 72e190ad…），回滚点 OpenLumind.app.bak-20261216-222105；未推送、未合入 dev/main。",
-  "source_vs_installed": "安装源与已装包对齐：已装包自干净独立 worktree @ 7212b8b6（product 代码 46bd333）构建，包含线 1 4e0161f5 与线 2 46bd333 全部修复；主工作区未提交改动未纳入本包；dev 7a0caad1 / main 6dc2a70e 冻结且未包含该分支，未推送。",
+  "source_delivery": "已装应用自隔离 worktree kettu/openlumindapp @ ae7e9e8d9dcad28b0af218d874d57226199798da（对齐 ee84a84e 后合入 0f9c2385a97caef0dbf80d360be3888f5738d443 与 ae7e9e8d9dcad28b0af218d874d57226199798da）的干净独立 worktree 构建并覆盖安装（lumind-ide c1f85c9a…、openlumind-brain d28b77b5…、openlumind-browser-host 24f47e00…），回滚点 OpenLumind.app.bak-20261217-110115；未推送、未合入 dev/main。",
+  "source_vs_installed": "安装源与已装包对齐：已装包自干净独立 worktree kettu/openlumindapp @ ae7e9e8d 构建，包含 ee84a84e 基线与 Track 1 0f9c2385 / Track 2 ae7e9e8d 全部修复；主工作区未提交改动未纳入本包；dev 7a0caad1 / main 6dc2a70e 冻结且未包含该分支，未推送。",
   "image_artifact_verification": {
     "verified_at": "2026-12-16",
     "status": "historical: fixed in working tree at that time; the 11:26 install was superseded by the 16:24 clean-worktree install from fc759314",
@@ -459,93 +523,76 @@
     "offline_recheck": "exit 0 ALL GREEN; 115 files; 703/703 Python + 19/19 Node = 722/722; floor 115/722; SSOT consistency and 0 broken links passed"
   },
   "latest_verified_measurements": {
-    "note": "插件页/品牌图标修复提交 8006ca4（源自 fbdc58e）已完成全量 Rust --lib、npm test、IPC parity、prepare_dist apply/check 与 run_offline.sh 实跑；2026-12-14 main→dev 合并树（product/ = main 80504eb）复跑了 npm、Rust、automation、网关与离线门禁，server_prompts 未复跑。",
-    "offline_gate": {
-      "commit": "8006ca42283f2b3f9b872fb2560296fee0515ccb",
-      "files": 117,
-      "python_passed": 746,
-      "node_passed": 19,
-      "assertions_passed": 765,
-      "assertions_total": 765,
-      "status": "ALL GREEN"
+    "verified_at": "2026-12-17",
+    "note": "2026-12-17 双轨集成分支 kettu/openlumindapp @ ae7e9e8d 的网页预览、跨端单测、完整离线门禁与覆盖安装实测；历史基线记录见各里程碑字段。",
+    "web_preview": {
+      "reading_html": "6 scenarios PASS; 0px overflow; 8 card classes; 4 palettes; 0 console/page/HTTP errors",
+      "dist_page": "3 viewports x 4 palettes x light/dark = 24 scenarios; 7 data cards + Callout; 0px overflow; 0 console/page/HTTP errors",
+      "reading_settings_playwright": "13/13 passed; real dist browser case executed (16 scenarios)"
     },
-    "npm_test": {
-      "commit": "8006ca42283f2b3f9b872fb2560296fee0515ccb",
-      "merged_into": "8006ca4",
-      "passed": 4056,
-      "failed": 0,
-      "skipped": 2,
-      "total": 4058
-    },
-    "cargo_test_lib": {
-      "commit": "8006ca42283f2b3f9b872fb2560296fee0515ccb",
-      "note": "独立 session 实跑 --test-threads=1，含 Track 2 与插件配置读取三条新单测",
-      "passed": 883,
-      "failed": 0,
-      "ignored": 20
-    },
-    "automation_test_lib": {
-      "status": "rerun_on_merge_20261214",
-      "commit": "merge tree product/ = 8006ca4 = main 80504eb",
-      "passed": 94,
-      "failed": 0,
-      "ignored": 13,
-      "latest_historical_wave3": {
-        "commit": "d556087 (Wave 3)",
-        "passed": 94,
-        "failed": 0,
-        "ignored": 13
-      }
-    },
-    "server_prompts": {
-      "status": "not_rerun_on_94fa313",
-      "latest_recorded": {
-        "source": "historical branch 934b4ed (prompts.rs 与 origin/main 相比未改；prompts/ 与 tools_01431.json 在 5717a9d 有后继精修)",
-        "passed": 108,
-        "failed": 0
-      }
+    "prompt_graph_v3": {
+      "passed": 22,
+      "total": 22
     },
     "test_brain": {
-      "commit": "94fa3133f4afb6047800f6973ba50d0772e1b106",
-      "note": "含在 run_offline.sh 中实跑（亦在 934b4ed 独立跑过 143/143；test_brain.py 与 934b4ed 相同）",
-      "passed": 143,
-      "total": 143
+      "passed": 305,
+      "total": 305,
+      "seconds": 10
     },
-    "eval_agent_behavior_gateway": {
-      "commit": "cf6b5f8830b6bd9084e43f4fc3b3ceeef2267c68",
-      "passed": 5,
-      "total": 5
+    "test_bundled_skills": {
+      "passed": 8,
+      "total": 8
     },
-    "merge_20261214": {
-      "verified_at": "2026-12-14",
-      "verified_merge_pushed_to_origin_dev": "8af97f62e65166242e6935998accb1b07dbedaac",
-      "merge": "local dev f358702 (first parent) + main 80504eb (second parent); product/ tree equals main",
-      "prepare_dist": "apply exit 0 (16.3s); --check exit 0 (13.3s)",
-      "npm_test": {
-        "passed": 4056,
-        "failed": 0,
-        "skipped": 2,
-        "total": 4058
-      },
-      "cargo_test_lib": {
-        "passed": 883,
-        "failed": 0,
-        "ignored": 20
-      },
-      "automation_test_lib": {
-        "passed": 94,
-        "failed": 0,
-        "ignored": 13
-      },
-      "gateway_tests": "test_brain 143/143; test_lc1 10/10; test_openai_responses 23/23; test_stream_resume 25/25",
-      "offline_gate": {
-        "files": 117,
-        "python_passed": 746,
-        "node_passed": 19,
-        "assertions_passed": 765,
-        "assertions_total": 765,
-        "status": "ALL GREEN"
-      }
+    "node_targeted": {
+      "passed": 102,
+      "failed": 0,
+      "skipped": 1,
+      "total": 103,
+      "seconds": 3
+    },
+    "npm_test": {
+      "commit": "ae7e9e8d9dcad28b0af218d874d57226199798da",
+      "passed": 4147,
+      "failed": 0,
+      "skipped": 2,
+      "total": 4149,
+      "seconds": 45
+    },
+    "cargo_agent_runtime": {
+      "commit": "ae7e9e8d9dcad28b0af218d874d57226199798da",
+      "passed": 14,
+      "failed": 0,
+      "ignored": 0,
+      "filtered": 981,
+      "seconds": 62
+    },
+    "server_prompt_modules": {
+      "commit": "ae7e9e8d9dcad28b0af218d874d57226199798da",
+      "passed": 7,
+      "failed": 0,
+      "ignored": 0,
+      "filtered": 1166,
+      "seconds": 34
+    },
+    "offline_gate": {
+      "commit": "ae7e9e8d9dcad28b0af218d874d57226199798da",
+      "files": 130,
+      "python_passed": 1072,
+      "node_passed": 19,
+      "assertions_passed": 1091,
+      "assertions_total": 1091,
+      "floor_files": 115,
+      "floor_assertions": 722,
+      "status": "ALL GREEN",
+      "seconds": 209
+    },
+    "install_smoke": {
+      "installed_sha256": "c1f85c9a84c207906875a446ab0ac01549eb65ed5cf8f036363542a8aaf29ae7",
+      "installed_brain_sha256": "d28b77b5d6fc45d380f12d6c84cb3c346a0ccd98d523f48fc52fbdeb4b92e13c",
+      "rollback_backup": "OpenLumind.app.bak-20261217-110115",
+      "health": "HTTP 200; tools=92; knowledge_chunks=2046; tools_legacy_v3=144; version=0dc6858f668a08c5",
+      "no_token_auth": "401 local_runtime_unauthorized",
+      "crash_new": 0
     }
   },
   "remaining_optional_01432": [
