@@ -41,7 +41,7 @@ command -v node >/dev/null || die "node not found (needed for node --check)"
 # 色板只剩 --brand，不再包 @layer olPalette（后声明的 layer 会高于 tailwind 原有层，与“低优先级”意图相反）。
 assemble_ui() {
   cat "$PATCHES/ui/palette.css" || return 1
-  cat "$PATCHES/ui/"{material,workspace,reading,controls,preferences,cards,settings}.css
+  cat "$PATCHES/ui/"{material,workspace,sidebar,reading,controls,preferences,cards,settings}.css
 }
 
 # 首次选布局时图片来自本地 /assets（0.14.32 起直接内置在 frontend-baseline.zip 中）。
@@ -200,6 +200,7 @@ if [ "$MODE" = "apply" ]; then
   cp "$PATCHES/ui/cards.js" "$DIST/assets/ol-cards.js"
   # macOS 主窗口原生材质：拿到宿主回执才切半透明外框，见 src-tauri/src/window_material.rs。
   cp "$PATCHES/ui/window-material.js" "$DIST/assets/ol-window-material.js"
+  cp "$PATCHES/ui/sidebar.js" "$DIST/assets/ol-sidebar.js"
   mkdir -p "$DIST/assets/ol-icons3d"
   cp "$PATCHES"/ui/icons3d/*.webp "$DIST/assets/ol-icons3d/"
   cp "$PATCHES/ui/SOLAR-LICENSE.txt" "$DIST/assets/SOLAR-LICENSE.txt"
@@ -227,7 +228,8 @@ preferences = '<script defer src="/assets/ol-preferences.js"></script>'
 icons = '<script defer src="/assets/ol-icons.js"></script>'
 cards = '<script defer src="/assets/ol-cards.js"></script>'
 material = '<script defer src="/assets/ol-window-material.js"></script>'
-for tag in [*head_scripts, theme_link, workbench, icons, preferences, cards, material, agentbar]:
+sidebar = '<script defer src="/assets/ol-sidebar.js"></script>'
+for tag in [*head_scripts, theme_link, workbench, icons, preferences, cards, material, sidebar, agentbar]:
     html = re.sub(rf'[ \t]*{re.escape(tag)}\n?', '', html)
 
 m_mod = re.search(r'<script\s+type="module"(?=[\s>])', html)
@@ -238,7 +240,7 @@ html = html[:m_mod.start()] + head_block + html[m_mod.start():]
 
 if '</head>' not in html or '</body>' not in html:
     sys.exit('missing </head> or </body> in index.html')
-html = html.replace('</head>', f'    {theme_link}\n    {workbench}\n    {icons}\n    {preferences}\n    {cards}\n    {material}\n  </head>', 1)
+html = html.replace('</head>', f'    {theme_link}\n    {workbench}\n    {icons}\n    {preferences}\n    {cards}\n    {material}\n    {sidebar}\n  </head>', 1)
 html = html.replace('</body>', f'    {agentbar}\n  </body>', 1)
 p.write_text(html, encoding='utf-8')
 PY
@@ -452,7 +454,10 @@ cmp -s "$PATCHES/ui/cards.js" "$DIST/assets/ol-cards.js" || die "info cards scri
 node --check "$DIST/assets/ol-cards.js"
 cmp -s "$PATCHES/ui/window-material.js" "$DIST/assets/ol-window-material.js" || die "window material sync absent or stale"
 node --check "$DIST/assets/ol-window-material.js"
+cmp -s "$PATCHES/ui/sidebar.js" "$DIST/assets/ol-sidebar.js" || die "sidebar enhancer absent or stale"
+node --check "$DIST/assets/ol-sidebar.js"
 OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/test_window_material.py"
+OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/test_sidebar_refactor.py"
 "$PY" - "$PATCHES/ui/icons3d" "$DIST/assets/ol-icons3d" <<'PY'
 from pathlib import Path
 import sys
@@ -481,7 +486,8 @@ tags = ['<link rel="stylesheet" href="/assets/ol-theme.css">',
         '<script defer src="/assets/ol-icons.js"></script>',
         '<script defer src="/assets/ol-preferences.js"></script>',
         '<script defer src="/assets/ol-cards.js"></script>',
-        '<script defer src="/assets/ol-window-material.js"></script>', '</head>']
+        '<script defer src="/assets/ol-window-material.js"></script>',
+        '<script defer src="/assets/ol-sidebar.js"></script>', '</head>']
 if any(html.count(tag) != 1 for tag in tags) or any(html.index(a) >= html.index(b) for a, b in zip(tags, tags[1:])):
     sys.exit('workbench styles, preferences, info cards and window material must follow the base theme exactly once')
 PY

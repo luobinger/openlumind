@@ -1,6 +1,6 @@
 # 2026-12-17 Phase 1 表面层次优化与 Phase 2.1 macOS 原生窗口材质收口
 
-> 分支：Phase 1 提交于 `feat/skills-delivery-bundle`（`8bb9d361`），Phase 2.1 提交于隔离 worktree `kettu/ui-phase2-transparency`（代码提交 `ec36f440`）；未改动 `dev` / `main`，未 `git push`，未重装 `~/Applications/OpenLumind.app`。
+> 分支：Phase 1 提交于 `feat/skills-delivery-bundle`（`8bb9d361`），Phase 2.1（`ec36f440`）与 Phase 2.2 侧栏重构提交于隔离 worktree `kettu/ui-phase2-transparency`；未改动 `dev` / `main`，未 `git push`，未重装 `~/Applications/OpenLumind.app`。
 
 ## 范围与已装包差集
 
@@ -8,7 +8,8 @@
 - **相对已装包的源码领先部分**：
   1. 图片成品验收误报修复（`239bd42c`，`agent_artifact_probe` 等）；
   2. **Phase 1（`8bb9d361`）**：[`material.css`](../../product/release/frontend/ui/material.css) 与 [`workspace.css`](../../product/release/frontend/ui/workspace.css) 拉开明暗两套配色的表面明度差，新增 `--ol-sidebar` 双层阴影并应用于 Agent 侧栏与 IDE 资源管理器，为hover/选中态补齐 `6px` 圆角与内描边；
-  3. **Phase 2.1（`ec36f440`）**：macOS 主窗口原生透明与 Sidebar 材质链路（详见 [ADR-008](../decisions/ADR-008_macos-native-window-material.md)）。
+  3. **Phase 2.1（`ec36f440`）**：macOS 主窗口原生透明与 Sidebar 材质链路（详见 [ADR-008](../decisions/ADR-008_macos-native-window-material.md)）；
+  4. **Phase 2.2（本轮收口提交）**：Agent 智能体模式与 IDE 编辑模式双侧栏重构与时间分组增强（[`sidebar.css`](../../product/release/frontend/ui/sidebar.css)、[`sidebar.js`](../../product/release/frontend/ui/sidebar.js)、[`test_sidebar_refactor.py`](../../product/release/frontend/test_sidebar_refactor.py)）。
 - **未触碰主检出并发工作区**：主检出 `/Users/luobinger/projects/10.openlumind` 内的 `website/` 改版与既有未提交文件保持原状未触碰。
 
 ## 本轮改动清单（Phase 2.1）
@@ -35,5 +36,18 @@
   - `cd product/app/src-tauri && cargo test --locked --lib`（脱离交互 PTY 的 `setsid` 会话）：**975 passed / 0 failed / 23 ignored**（14.21s，含 `window_material::tests::theme_accepts_only_light_and_dark`；另记录在交互 PTY 中直接运行会因既有 `probe_shell` 使用 `.process_group(0)` 触发 `SIGTTOU` 导致 `lsp`/`shell_env` 2 条既有计时敏感用例超时，非本次改动引入）
   - `bash product/recon/run_offline.sh`：**131 files, 1162/1162 Python + 19/19 Node = 1181/1181 ALL GREEN**（含文档一致性 `2/2`、活跃文档 0 断链 `3/3`、仓库卫生 `3/3`）
 - **尚未包含在本轮提交的后续工作**：
-  - Phase 2.2（Agent/IDE 侧栏时间分组、可折叠重构）与 Phase 2.3（设置页左右分栏与高级参数折叠）尚未开始；
+  - Phase 2.3（设置页左右分栏与高级参数折叠）尚未开始；
   - 尚未重编安装 `~/Applications/OpenLumind.app` 进行真机桌面壁纸实窗目视验收。
+
+## 本轮改动清单（Phase 2.2 双模式侧栏重构）
+
+1. **统一样式精修（[`sidebar.css`](../../product/release/frontend/ui/sidebar.css)）**：
+   - 严格不使用 `data-ol-material` / `--ol-glaze` 且不覆盖 `.desk-side` / `.layout .panel.explorer` 透明外框背景，与 Phase 2.1 macOS 原生材质完全兼容并全项避让 `data-game="on"`。
+   - **Agent 智能体模式**：拉开 `.desk-side-head` 主/次动作层级（`+ 新会话` 提升卡片 vs `全部会话` 轻量行 + 底部 inset 细分割线）、收紧 `.desk-sec` 标题与工具按钮、统一 `.desk-folder__head` / `.desk-sess` 垂直韵律与左侧 `.is-active::after` 状态指示条、悬停揭示关闭按钮并隐去时间防抖动、精修 `.ol-time-group` 分组头与 `.desk-foot` / `.desk-account` 底栏。
+   - **IDE 编辑模式**：将 `#sideTabs.seg` 由旧式 `2px` 底部灰线升级为现代分段胶囊切换器（同步去掉 `.explorer > .panel__head` 固定 `34px` 截断并清掉 IDE 右侧 `#chatTabBar .chat-tab.is-active` 的底部灰线），同步精修 `.explorer__bar`、`.explorer__root`、`#tree .row`（`24px` 行高与柔和 `.children::after` 缩进引导线）、`.git-timeline__row` 与 `.explorer .empty`。
+2. **近期对话按时间段可折叠分组（[`sidebar.js`](../../product/release/frontend/ui/sidebar.js)）**：
+   - 在 `data-group="chat"` 下无损监听 `.desk-folders` / `.desk-chats` 变更，将 `.desk-sess` 按 `.desk-sess__age` 自动归入「今天 / 昨天 / 本周 / 更早」可折叠 `.ol-time-group`（保留原始 `.desk-sess` 节点、`data-key`、右键菜单与拖拽，`localStorage` 持久化 `ol_sidebar_time_collapsed_v1`）。
+   - 修复实测暴露的交互细节：`.ol-time-group__head` 在 `pointerdown` 阻断冒泡，防止 `desktop-mode` 对 `.desk-folders` 的全局捕获态单次 click 拦截吞掉紧随其后的折叠点击；`data-game="on"` 或非 `desktop` 模式自动拆组还原。
+3. **接线与回归守卫**：
+   - [`prepare_dist.sh`](../../product/scripts/prepare_dist.sh) 将 `sidebar.css` 编入 `ol-workbench.css`，写入并校验 `/assets/ol-sidebar.js` 顺序，并在 `--check` 中执行 [`test_sidebar_refactor.py`](../../product/release/frontend/test_sidebar_refactor.py)。
+   - 新增 `test_sidebar_refactor.py`：包含接线与材质隔离校验、Node VM 轻量 DOM 时间分组/折叠/游戏旁路单测、以及 Headless Chrome 真实 `dist` 双模式明暗与窄屏实测（并完成 2 项变异转红自检后还原全绿）：`test_sidebar_refactor.py` 3/3、`test_window_material.py` 10/10、`test_reading_settings_row.py` 13/13、`npm test` 4154 passed / 0 failed / 2 skipped、`cargo test --locked --lib`（`setsid`）975 passed / 0 failed / 23 ignored。
