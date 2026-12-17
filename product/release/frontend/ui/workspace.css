@@ -53,6 +53,7 @@
   background: var(--ol-well);
   -webkit-backdrop-filter: var(--ol-surface-blur);
   backdrop-filter: var(--ol-surface-blur);
+  box-shadow: var(--ol-sidebar);
 }
 :root:root[data-ui-mode="desktop"][data-desk-skin="v2"]:not([data-game="on"]) .panel.assistant::before {
   background: var(--ol-sheet);
@@ -91,6 +92,7 @@
   background: var(--ol-well);
   -webkit-backdrop-filter: var(--ol-surface-blur);
   backdrop-filter: var(--ol-surface-blur);
+  box-shadow: var(--ol-sidebar);
   border-color: var(--ol-line);
 }
 :root:not([data-ui-mode="desktop"]):not([data-game="on"])[data-ide-skin="v2"] .layout .panel.assistant,
@@ -157,6 +159,7 @@
 :root:not([data-game="on"]) :is(.uim-seg, .desk-tbtn, .desk-side-btn, .desk-folder__head, .desk-sess, .titlebar .tbtn, .titlebar .tb-menu__btn, .desk-files__hit):not(:disabled):hover,
 :root[data-ui-mode="desktop"]:not([data-game="on"]) #chatTabBar .chat-tab:hover {
   background: var(--ol-hover);
+  border-radius: 6px;
   color: var(--ol-ink);
 }
 :root:not([data-game="on"]) .uim-switch .uim-seg.is-on,
@@ -166,7 +169,8 @@
 :root:not([data-game="on"]) .layout .terminal-panel .term-tab.is-active {
   color: var(--ol-ink);
   background: var(--ol-active);
-  box-shadow: var(--ol-trim);
+  box-shadow: inset 0 0 0 1px var(--ol-line);
+  border-radius: 6px;
   font-weight: 600;
 }
 :root:not([data-game="on"]) :is(.uim-seg, .desk-side-btn, .desk-sess, .desk-tbtn, .titlebar .tbtn):enabled:active {
