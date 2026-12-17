@@ -8,6 +8,7 @@ use uuid::Uuid;
 
 use std::path::{Component, Path, PathBuf};
 
+pub(crate) mod artifacts;
 mod journal;
 pub(crate) mod schedule;
 use journal::dispatch;

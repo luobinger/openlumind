@@ -567,6 +567,7 @@ pub fn run() {
             files::replace_in_file,
             files::replace_in_project,
             agent_runtime::agent_journal,
+            agent_runtime::artifacts::agent_artifact_probe,
             conversation_store::conversation_snapshot_save,
             conversation_store::conversation_snapshot_load,
             conversation_store::conversation_window_snapshot_save,

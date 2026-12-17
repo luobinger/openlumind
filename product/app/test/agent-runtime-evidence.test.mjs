@@ -26,6 +26,138 @@ async function sessionCase(check, onStop = () => ({ok:true}), typed='修正 sum.
 }
 const pass={ok:true,exitCode:0,content:'ℹ tests 1\nℹ pass 1\nℹ fail 0'};
 
+// 修复再验：仅语法通过和另外一组绿灯，不能证明原来报错的行为已经恢复。
+test('修复任务：原场景复验及回归缺一不可，重新写入后证据作废', async () => {
+  await sessionCase(async ({host,run,edit,verify})=>{
+    const close=()=>host.acceptance(run,{id:'repair'},{allow:true});
+    await verify({ok:false,exitCode:1,content:'1 failed'});
+    await edit();
+    await verify({ok:true,exitCode:0},'node --check sum.mjs');
+    assert.equal(close().allow,false);
+    assert.match(close().feedback,/原场景/);
+    await verify({...pass,content:'8 passed'},'node --test account.test.mjs');
+    const stop=await host.beforeStop(run);
+    assert.equal(stop.action,'continue');
+    assert.match(stop.content,/原场景/);
+    assert.doesNotMatch(stop.content,/语法检查/);
+    await verify(pass);
+    assert.match(close().feedback,/回归/);
+    await verify({...pass,content:'2 passed'});
+    assert.equal(close().allow,true);
+    assert.equal((await host.beforeStop(run)).outcome,'success');
+    await edit();
+    assert.equal(close().reason,'CHECK_STALE');
+    await verify(pass,'npm test');
+    assert.equal(close().allow,false);
+  },undefined,'请修复 sum 的负数计算报错');
+});
+
+// 插话后重开不能把修复降级为普通任务，也不能把无证据的自报当作有效回执。
+test('修复任务：插话与账本恢复保留原场景，无法复验时明确未完成', async () => {
+  await sessionCase(async ({host,run,edit,verify})=>{
+    assert.equal(host.steer(run,[{text:'只排查，不要修复'}]).changed,false);
+    assert.equal(host.steer(run,[{text:'现在修复这个 bug'}]).changed,true);
+    await verify({ok:false,exitCode:1,content:'1 failed'});
+    await edit();
+    await verify({...pass,content:'12 passed'},'node --test other.test.mjs');
+    const resumed=createLedger('继续','/project',{initialSnapshot:host.ledgerSnapshot(run)});
+    assert.equal(resumed.verdict().verification,'unverified');
+    resumed.record(resumed.start(),inspectReceipt({type:'cmd',command:'node --test sum.test.mjs'},{...pass,content:'2 passed'},'/project'),false);
+    assert.equal(resumed.verdict().verification,'verified');
+    assert.equal(createLedger('继续','/project',{initialSnapshot:resumed.snapshot()}).verdict().verification,'verified');
+    for (let i=0;i<2;i++) assert.equal((await host.beforeStop(run)).action,'continue');
+    const refusal=await host.beforeStop(run);
+    assert.equal(refusal.outcome,'incomplete');
+    assert.match(refusal.content,/阻塞/);
+  },undefined,'请分析 sum 的问题');
+});
+
+// 变更目标后，旧失败或旧必检项即使在新修订重跑，也不能冒充新的故障场景。
+for (const source of ['原失败', '定向命令']) {
+  test(`修复目标切换：${source}不可跨目标复用，普通重验和恢复保留当前目标`, async () => {
+    const cmdA='node --test sum.test.mjs', cmdB='node --test login.test.mjs';
+    const green={...pass,content:'2 passed'};
+    const red={ok:false,exitCode:1,content:'1 failed'};
+    await sessionCase(async ({host,run,edit,verify})=>{
+      if (source==='原失败') await verify(red,cmdA);
+      await edit();
+      await verify(green,cmdA);
+      assert.equal(host.acceptance(run,{id:'A'},{allow:true}).allow,true);
+      host.steer(run,[{text:'重新验证'}]);
+      await verify(green,cmdA);
+      assert.equal(host.acceptance(run,{id:'A'},{allow:true}).allow,true);
+      host.steer(run,[{text:'改修 B 的登录失败'}]);
+      await edit();
+      await verify(green,cmdA);
+      const restored=createLedger('继续','/project',{initialSnapshot:host.ledgerSnapshot(run)});
+      assert.equal(host.acceptance(run,{id:'B'},{allow:true}).allow,false);
+      assert.equal(restored.verdict().verification,'unverified');
+      await verify(red,cmdB);
+      await verify(green,cmdB);
+      assert.equal(host.acceptance(run,{id:'B'},{allow:true}).allow,false,'修复写入前的重跑不能充当写入后的复验');
+      await edit();
+      await verify(green,cmdA);
+      assert.equal(host.acceptance(run,{id:'B'},{allow:true}).allow,false);
+      await verify(green,cmdB);
+      assert.equal((await host.beforeStop(run)).outcome,'success');
+    },undefined,source==='原失败'?'修复 A':'修复 A 并运行 `node --test sum.test.mjs`');
+  });
+}
+
+// “不要修改界面”仅限制修复范围；按钮名称里的 Fix 没有修复含义。
+for (const [typed,allowed] of [['修复登录失败，不要修改界面',false],['新增一个名为 Fix 的按钮',true]]) {
+  test(`修复语义：${typed}`,()=>sessionCase(async ({host,run,edit,verify})=>{
+    await edit();
+    await verify({ok:true,exitCode:0},'node --check sum.mjs');
+    assert.equal(host.acceptance(run,{id:'1'},{allow:true}).allow,allowed);
+  },undefined,typed));
+}
+
+// 天气卡片：临时 HTML 在交付前已清理，普通命令的 exit 0 不能代替真实文件验证。
+test('天气卡片：收尾按当前成品验收，重写、混改或必检项未通过不得沿用', async () => {
+  const file={path:'图像/天气.png',sha256:'a'.repeat(64),bytes:7433928,width:2160,height:2880};
+  const verified={status:'verified',files:[file]};
+  let reply=verified;
+  const calls=[];
+  const invoke=async (name,args)=>{
+    if(name!=='agent_artifact_probe') return {};
+    calls.push(args.action);
+    if(args.action==='begin') return {token:'baseline'};
+    assert.equal(args.token,'baseline');
+    return reply;
+  };
+  await sessionCase(async ({host,run,step})=>{
+    await step({type:'write',path:'temp.html'},{ok:true,mutated:true});
+    for(const command of ['render temp.html','export-image','rm temp.html','sips -g format 图像/天气.png','python3 -c "im.verify()"'])
+      await step({type:'cmd',command},{ok:true,exitCode:0,changedFiles:/^(render|export|rm)/.test(command)?1:0});
+    const stop=await host.beforeStop(run);
+    assert.equal(stop.outcome,'success',stop.content);
+    assert.deepEqual(calls,['begin','verify']);
+    const snap=host.ledgerSnapshot(run);
+    assert.equal(snap.changeRev,4);
+    assert.equal(snap.evidence[0].facts.kind,'artifact');
+    assert.equal(snap.evidence[0].facts.files[0].sha256,file.sha256);
+    reply={status:'invalid',problem:file.path};
+    assert.equal((await host.beforeStop(run)).reason,'ARTIFACT_MISMATCH');
+    reply=verified;
+    assert.equal((await host.beforeStop(run)).outcome,'success');
+    await step({type:'edit',path:'app.js'},{ok:true,mutated:true});
+    for(reply of [{status:'mixed'},{status:'empty'},{status:'verified',files:[]},{status:'unavailable'}]) {
+      assert.ok((await host.beforeStop(run)).reason);
+    }
+  },undefined,'生成一张天气卡片',{invoke});
+  assert.equal(calls.at(-1),'release');
+  reply=verified;
+  await sessionCase(async ({host,run,step,verify})=>{
+    await step({type:'cmd',command:'render'},{ok:true,changedFiles:1});
+    assert.equal((await host.beforeStop(run)).reason,'CHECK_MISSING');
+    await verify({ok:false,exitCode:1},'npm test');
+    assert.equal((await host.beforeStop(run)).reason,'TEST_FAILED');
+    await verify(pass,'npm test');
+    assert.equal((await host.beforeStop(run)).outcome,'success');
+  },undefined,'生成一张天气卡片并运行 `npm test`',{invoke});
+});
+
 test('解释命令不要求运行',()=>{
   assert.equal(requiredChecks('只解释 `npm test` 命令，请勿执行','/work').size,0);
   return sessionCase(async ({host,run})=>{
@@ -44,7 +176,7 @@ test('写入丢失回执后阻止再次执行，日记保留未知状态',async(
   const records=[];
   let seq=0;
   const invoke=async (op,{request}={})=>{
-    if(op==='rea_module_state') return {};
+    if(op==='rea_module_state' || op==='agent_artifact_probe') return {};
     records.push(request);
     if(request.op==='recover') return {seq:0,generation:1,runId:'x',pending:false};
     if(request.op==='begin') { seq=1; return {seq,generation:1,runId:'x',pending:false}; }
@@ -366,7 +498,7 @@ test('提交、推送、PR 操作、退出工作树、存技能只记日记，�
   const records=[];
   let seq=0;
   const invoke=async(op,{request}={})=>{
-    if(op==='rea_module_state') return {};
+    if(op==='rea_module_state' || op==='agent_artifact_probe') return {};
     records.push(request);
     if(request.op==='recover') return {seq:0,generation:1,runId:'x',pending:false};
     if(request.op==='begin') { seq=1; return {seq,generation:1,runId:'x',pending:false}; }
@@ -413,7 +545,7 @@ test('只记日记不等于放宽保护：推送丢了回执仍暂停写入，�
   const records=[];
   let seq=0;
   const invoke=async(op,{request}={})=>{
-    if(op==='rea_module_state') return {};
+    if(op==='rea_module_state' || op==='agent_artifact_probe') return {};
     records.push(request);
     if(request.op==='recover') return {seq:0,generation:1,runId:'x',pending:false};
     if(request.op==='begin') { seq=1; return {seq,generation:1,runId:'x',pending:false}; }
@@ -1492,7 +1624,7 @@ test('外部 scratch 写入不推进工作区修订、不武装验证义务，�
   const records=[], summaries=[], warnings=[];
   let seq=0;
   const invoke=async (op,{request}={})=>{
-    if(op==='rea_module_state') return {};
+    if(op==='rea_module_state' || op==='agent_artifact_probe') return {};
     records.push(request);
     if(request.op==='recover') return {seq:0,generation:1,runId:'x',pending:false};
     if(request.op==='begin') { seq=1; return {seq,generation:1,runId:'x',pending:false}; }

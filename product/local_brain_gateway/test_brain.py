@@ -1772,6 +1772,90 @@ with _patch.dict(os.environ, {"OPENLUMIND_PROMPT_GRAPH": "v3", "MICHAEL_UI_GUIDE
     ok(all(_anth_roles[i] != _anth_roles[i+1] for i in range(len(_anth_roles)-1)),
        f"Anthropic 动态补载不产生连续同角色消息 ({_anth_roles})")
 
+# 旧版回退、已有客户端人格和按角色取出的本地缓存都曾漏掉核心修复约束。
+print("== 修复契约在任务系统消息中恰好一次 ==")
+_truth = (brain._SERVER_PROMPTS / 'truth_core.txt').read_text(encoding='utf-8')
+_start, _end = '<repair_policy>', '</repair_policy>'
+_contract = _start + _truth.partition(_start)[2].partition(_end)[0] + _end
+
+def _once(text):
+    return text.count(_start) == text.count(_end) == text.count(_contract) == 1
+
+_graph_env = os.environ.get('OPENLUMIND_PROMPT_GRAPH')
+try:
+    for graph in ('v3', 'v2'):
+        os.environ['OPENLUMIND_PROMPT_GRAPH'] = graph
+        directory = brain.ide_prompts_map()
+        for mode in ('agent', 'plan', 'chat', 'explorer', 'reviewer', 'subagent_system', 'worker_system'):
+            ok(_once(directory.get(mode, '')), f'{graph} 本地角色 {mode}')
+            hdr = {'x-ide-mode': 'subagent' if mode.endswith('_system') else mode, 'x-ide-tools': 'read_file'}
+            if mode == 'worker_system':
+                hdr['x-ide-subagent-role'] = 'worker'
+            user = {'role': 'user', 'content': '修复配置丢失问题'}
+            oai = brain.prepare({'messages': [dict(user)]}, hdr)
+            ok(_once(oai['messages'][0]['content']), f'{graph} OpenAI {mode}')
+            anth = brain.prepare_anthropic({'messages': [dict(user)]}, hdr)
+            ok(_once(anth['system']), f'{graph} Anthropic {mode}')
+            resp = brain.prepare_responses({'input': [dict(user)]}, hdr)
+            ok(_once(resp['input'][0]['content']), f'{graph} Responses {mode}')
+finally:
+    if _graph_env is None:
+        os.environ.pop('OPENLUMIND_PROMPT_GRAPH')
+    else:
+        os.environ['OPENLUMIND_PROMPT_GRAPH'] = _graph_env
+
+# 无头重入可能拿到旧缓存。只替换契约，不改变工具子集、客户端身份或纯辅助请求。
+_stale = '<agent_core>cached</agent_core>\n<repair_policy>retired</repair_policy>'
+_legacy = '<agent_core>cached</agent_core>'
+for cached in (_legacy, _stale, _stale + _contract):
+    replay = brain.prepare({'messages': [{'role': 'system', 'content': cached}, dict(user)]}, {})
+    text = replay['messages'][0]['content']
+    ok(_once(text) and text.startswith(_legacy) and not replay.get('tools'), 'OpenAI 预装配重入刷新，不重装工具')
+    replay = brain.prepare_anthropic({'system': [{'type': 'text', 'text': cached}], 'messages': [dict(user)]}, {})
+    ok(_once(replay['system'][0]['text']) and not replay.get('tools'), 'Anthropic 分块预装配重入刷新')
+    replay = brain.prepare_responses({'input': [{'role': 'system', 'content': cached}, dict(user)]}, {})
+    ok(_once(replay['input'][0]['content']), 'Responses 预装配重入刷新')
+    replay = brain.prepare_responses({'instructions': cached, 'input': [dict(user)]}, {'x-ide-mode': 'agent', 'x-ide-tools': ''})
+    ok(_once(replay['instructions'] + replay['input'][0]['content']), 'Responses instructions 不得与系统消息携带冲突副本')
+for subrole in ('research', 'worker'):
+    hdr = {'x-ide-mode': 'subagent', 'x-ide-subagent-role': subrole, 'x-ide-tools': ''}
+    incoming = [{'type': 'text', 'text': 'LOCAL ROLE', 'cache_control': {'type': 'ephemeral'}}]
+    oa = brain.prepare({'messages': [{'role': 'system', 'content': _copy.deepcopy(incoming)}, dict(user)]}, hdr)
+    an = brain.prepare_anthropic({'system': _copy.deepcopy(incoming), 'messages': [dict(user)]}, hdr)
+    for piece in (oa['messages'][0]['content'][0], an['system'][0]):
+        ok(piece['text'].startswith('LOCAL ROLE') and _once(piece['text']) and piece['cache_control'] == incoming[0]['cache_control'],
+           f'已有 {subrole} 人格保留缓存元数据且继承修复契约')
+aux = brain.prepare({'messages': [{'role': 'system', 'content': _legacy}, dict(user)]}, {'x-ide-aux': 'intent'})
+ok(aux['messages'][0]['content'] == _legacy, '显式辅助分类仍然原样透传')
+
+# 按键恢复完整原消息时客户端只接纳前缀，追加在 system 末尾的规则会消失。
+async def _check_policy_assembly():
+    async with _httpx.AsyncClient(transport=_httpx.ASGITransport(app=_gw.app), base_url='http://local') as client:
+        catalog = await client.get('/api/ide-prompts')
+        catalog.raise_for_status()
+        prompts = catalog.json()['prompts']
+        ok(_once(prompts['compact']), '压缩交接携带常驻规则中的未解事项要求')
+        for mode in ('agent', 'subagent'):
+            original = [{'role': 'system', 'content': 'LOCAL ROLE'}, {'role': 'user', 'content': '修复配置丢失问题'}]
+            result = await client.post('/api/ide/assemble', json={'messages': original},
+                                       headers={'x-ide-mode': mode, 'x-ide-tools': 'read_file'})
+            result.raise_for_status()
+            messages = result.json()['messages']
+            restored = []
+            for item in messages:
+                if 'x_ide_k' not in item:
+                    restored.append(item)
+                    continue
+                src = original[item['x_ide_k']]
+                content = item.get('content', '')
+                restored.append(item if content.endswith(src['content']) else src)
+            text = ''.join(m['content'] for m in restored if m['role'] == 'system')
+            ok(_once(text) and text.count('LOCAL ROLE') == 1 and
+               [m['x_ide_k'] for m in messages if 'x_ide_k' in m] == [0, 1],
+               f'{mode} 预装配恢复原消息后仍准确继承')
+
+_asyncio.run(_check_policy_assembly())
+
 print(f"\n==== RESULT: {P} passed, {F} failed ====")
 print(f"{P}/{P + F} passed")
 sys.exit(0 if F==0 else 1)

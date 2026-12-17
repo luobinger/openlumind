@@ -474,6 +474,33 @@ def test_honesty_rules_have_one_canonical_home():
         assert sys_txt.count("Partial work is not completion") == 1, mode
 
 
+def test_repair_policy_is_resident_even_without_debug_routing():
+    # 非 debug 任务中途也会遇到故障；不能等调试指南被选中后才告诉模型验收底线。
+    g, d = G.load_default_graph()
+    core = G.read_prompt_for("truth_core", None, d)
+    start, end = "<repair_policy>", "</repair_policy>"
+    assert core.count(start) == core.count(end) == 1, "missing or duplicate repair policy"
+    policy = core.split(start)[1].split(end)[0]
+    for concept in ("root cause", "Never mask", "original failure", "regression", "blockers"):
+        assert concept in policy, concept
+    for mode in ("agent", "chat", "plan", "explorer", "reviewer"):
+        for flags in (set(), {"engineering", "debug"}):
+            text, _ = G.build_system(g, mode, flags, "gpt-4o", d)
+            assert text.count(start) == text.count(end) == text.count(start + policy + end) == 1, (mode, flags)
+
+
+def test_repair_guides_preserve_verification_and_scope():
+    # 曾经 debug 允许二选一、模型补充要求读三次就动手、交付指南允许顺手改无关问题。
+    g, d = G.load_default_graph()
+    text, blocks = G.build_system(g, "agent", {"engineering", "debug"}, "gpt-4o", d)
+    assert "debugging" in blocks and "engineering_core" in blocks and G.MODEL_NOTES_MODULE in blocks
+    assert "same failing path or a focused regression" not in text
+    assert "Three reads without an edit" not in text
+    delivery = G.read_prompt_for("delivery_contract", None, d)
+    assert "Verify your work however you like" not in delivery
+    assert "changing anyway, fix it" not in delivery
+
+
 def test_tail_min_calls_and_not_called_guard_preserves_prefix_cache():
     g = _synthetic_graph()
     g["modules"].append({

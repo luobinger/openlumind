@@ -34,7 +34,7 @@ async function readRound(events, signal) {
 }
 
 /** 一次运行一个控制器。保留原生授权路径，数据库只存枚举、相对目标与修订。 */
-export function runtimeFor({session, root, prompt, origin}, {journal, live, stop, notify, succeeded, policy, refreshTasks, confirmAbandon, toolPending, dispatch, steering, publish, resolveTargets}) {
+export function runtimeFor({session, root, prompt, origin}, {journal, live, stop, notify, succeeded, policy, refreshTasks, confirmAbandon, toolPending, dispatch, steering, publish, resolveTargets, probeArtifact}) {
   const ledger = createLedger(prompt, root);
   const workspaceRoots = () => {
     const list = [];
@@ -46,6 +46,30 @@ export function runtimeFor({session, root, prompt, origin}, {journal, live, stop
   const scope = {sessionId:String(session.id),root,origin};
   const controller = new AbortController();
   const retries = new Map();
+  let baseline, artifactToken, artifactProblem, verificationEpoch=0, disableArtifact=false;
+  // 同批并行命令必须等待同一份写前快照。失败时禁止再从写入后的状态开始。
+  async function probe(action) {
+    try { return await probeArtifact({...scope,action,token:artifactToken ?? null}); }
+    catch { return {status:'unavailable'}; }
+  }
+  async function beginArtifact() {
+    if (!probeArtifact || workspaceRoots().length!==1 || ledger.rev()!==0 || disableArtifact) return;
+    baseline ??= probe('begin').then(r=>{ if (typeof r?.token==='string' && r.token) artifactToken=r.token; });
+    await baseline;
+  }
+  /** 当前根的净变化只能为本轮本根作证，不能抵消跨轮未验、委派和回退要求。 */
+  async function checkArtifact(run) {
+    if (!artifactToken || !ledger.rev() || !canCheckStop(run)) return;
+    const epoch=++verificationEpoch;
+    ledger.replaceArtifact();
+    artifactProblem=null;
+    if (disableArtifact || workspaceRoots().length!==1 || run?._olDelegationReports?.some(r=>r.mutated)) return;
+    const ticket=ledger.start();
+    const reply=await probe('verify');
+    if (epoch!==verificationEpoch || !canCheckStop(run) || ledger.rev()!==ticket.rev || ledger.goalRev()!==ticket.goalRev) return;
+    ledger.replaceArtifact(ticket,reply);
+    if (reply?.status==='invalid') artifactProblem=String(reply.problem||'').slice(0,240);
+  }
   const active = new Set();
   const accepted = new Map();
   let opening, openingFailed = false, handle, blocked, finalResult, lastRun, lastRecovery = null, pendingRecovery = null, lastTrackedStepId = null, lastSyncedJson = null, pendingSync = Promise.resolve(), total = 0, cancelled = false, lastUnrecognizedCmd = null;
@@ -262,6 +286,7 @@ export function runtimeFor({session, root, prompt, origin}, {journal, live, stop
     if (canCheckStop(run)) {
       try { map=await stop(); } catch { map={ok:false}; }
     }
+    if (artifactToken && rev>0 && rev===ledger.rev()) await checkArtifact(run);
     const v=verdict(run);
     if (handle && !cancelled && blocked!=='RESULT_UNKNOWN') {
       try { await syncLedgerNow(); } catch { /* 故障已在 syncLedgerNow 内记为 STORE_UNAVAILABLE */ }
@@ -274,6 +299,9 @@ export function runtimeFor({session, root, prompt, origin}, {journal, live, stop
     const key=JSON.stringify([v.goalRev,v.changeRev,v.reason,missing]);
     const attempts=retries.get(key)||0;
     const decision=nextDecision({live:alive(),denied:denied(run),blocked,jobs:pending(run),map,verdict:v,attempts,total,mode:run.mode});
+    if (decision.reason==='ARTIFACT_MISMATCH' && artifactProblem) {
+      decision.content=`[ARTIFACT_MISMATCH] 文件完整性检查失败，请重新导出并检查 ${JSON.stringify(artifactProblem)}。`;
+    }
     if (decision.action==='continue') {
       retries.set(key,attempts+1); total++;
       if (decision.reason==='REQUIRED_GROUP_MISSING') {
@@ -282,7 +310,10 @@ export function runtimeFor({session, root, prompt, origin}, {journal, live, stop
         const snap=ledger.snapshot();
         const pendingRequired=(snap?.checks||[]).filter(c=>c.required&&!snap.evidence?.some(e=>e.changeRev===v.changeRev&&(e.goalRev??0)>=(c.goalRev??0)&&e.verdict==='verified'&&checkMatchesEvidence(c.expected||{},e.facts?.subjectKey||e.checkId,root))).map(c=>formatExpectedCommand(c.expected,root,c.kind)).filter(Boolean).slice(0,5);
         if (pendingRequired.length) decision.content+=` 待通过必检项：${pendingRequired.join('、')}。`;
-        if (lastUnrecognizedCmd && lastUnrecognizedCmd.rev===v.changeRev) {
+        if (v.repairHint) {
+          // 修复任务已按原场景给出补救路径，不能再建议以静态检查收尾。
+          lastUnrecognizedCmd=null;
+        } else if (lastUnrecognizedCmd && lastUnrecognizedCmd.rev===v.changeRev) {
           const previewAction = v.interactionRequired
             ? '对交互页面执行 browser 交互并 assert 关键状态（仅截图或 check 不够）'
             : '对 HTML/页面产物执行 preview(action="check")';
@@ -332,6 +363,11 @@ export function runtimeFor({session, root, prompt, origin}, {journal, live, stop
           reportStoreFailure(error);
           throw error;
         }
+      }
+      if ((content || command || call.type==='workflow') && probeArtifact) {
+        verificationEpoch++;
+        if (!baseline) await beginArtifact();
+        else if (!artifactToken) await baseline;
       }
       if (!alive()) throw new Error('CANCELLED');
       attempted=true;
@@ -385,6 +421,7 @@ export function runtimeFor({session, root, prompt, origin}, {journal, live, stop
         ledger.clearPageIssue();
       }
       if (alive()) {
+        if (recheckRequired) disableArtifact=true;
         ledger.record(ticket,check,workspaceMutated,recheckRequired,{docOnly});
         if (check && !check.reason) lastUnrecognizedCmd=null;
         else if (command && !check && call.type!=='git') {
@@ -412,6 +449,8 @@ export function runtimeFor({session, root, prompt, origin}, {journal, live, stop
   }
   async function finish(error) {
     await pendingSync;
+    if (baseline) await baseline;
+    if (artifactToken) { await probe('release'); artifactToken=null; }
     if (!handle || cancelled || blocked==='RESULT_UNKNOWN') return;
     const reason=blocked || finalResult?.reason || (lastRun?._incompleteReason?'INCOMPLETE':null);
     const outcome=error?'failed':!alive()?'cancelled':reason?'incomplete':finalResult?.outcome||'incomplete';
@@ -537,7 +576,7 @@ export function runtimeFor({session, root, prompt, origin}, {journal, live, stop
   }
   return {
     open: () => openOnce(),
-    drive, execute, preview, acceptance, beforeStop, canCheckStop, bind, steer, cancel, finish, reconcileStep, verdict,
+    drive, execute, preview, acceptance, beforeStop, checkArtifact, canCheckStop, bind, steer, cancel, finish, reconcileStep, verdict,
     snapshot: () => ledger.snapshot(),
     recovered: () => lastRecovery,
     signal: controller.signal

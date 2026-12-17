@@ -49,7 +49,6 @@ TOOL_BY_NAME = {}
 for t in _TOOLS:
     fn = t.get("function", t); n = fn.get("name")
     if n: TOOL_BY_NAME[n] = t
-VERSION = hashlib.sha256("".join(_load(n + ".txt") for n in PROMPT_NAMES).encode()).hexdigest()[:16]
 
 # ---------- v3 tool catalog (0.14.31 server/prompts/tools.json, 144) + prompts.rs policy ----------
 # The v2 path uses the approved 0908 catalog (142). The v3 path uses the server's
@@ -59,6 +58,72 @@ VERSION = hashlib.sha256("".join(_load(n + ".txt") for n in PROMPT_NAMES).encode
 # v3 prompt/tools source: env override lets the frozen bundle point at its bundled
 # `prompts_v3/` (OPENLUMIND_PROMPTS_V3_DIR); dev falls back to product/server/prompts.
 _SERVER_PROMPTS = pathlib.Path(os.environ.get("OPENLUMIND_PROMPTS_V3_DIR") or (_HERE.parent / "server" / "prompts"))
+
+
+_REPAIR_BLOCK = re.compile(r'<repair_policy>.*?</repair_policy>', re.S)
+
+
+def _read_repair_policy():
+    # v2 回退只换装配图，不得回退全局契约。资源损坏必须在启动时暴露。
+    source = _SERVER_PROMPTS / 'truth_core.txt'
+    # 隔离部署可只链接 legacy_resources。只沿真实产品根读取同一文件，
+    # 不改变 v2 工具、图与知识目录的选择，也不替显式指定的损坏资源兜底。
+    if ('OPENLUMIND_PROMPTS_V3_DIR' not in os.environ and not _SERVER_PROMPTS.exists()
+            and _LEGACY_RESOURCES.is_symlink()):
+        source = _LEGACY_RESOURCES.resolve(strict=True).parents[1] / 'server/prompts/truth_core.txt'
+    text = source.read_text(encoding='utf-8')
+    if text.count('<repair_policy>') == text.count('</repair_policy>') == 1:
+        block = _REPAIR_BLOCK.search(text)
+        if block and block[0][len('<repair_policy>'):-len('</repair_policy>')].strip():
+            return block[0]
+    raise RuntimeError('truth_core.txt: expected one nonempty repair_policy')
+
+
+_REPAIR_POLICY = _read_repair_policy()
+# 老客户端按 version 复用角色缓存；旧指纹只计算了 v2，升级后仍可能取到旧角色。
+VERSION = hashlib.sha256((''.join(_load(n + '.txt') for n in PROMPT_NAMES) + _REPAIR_POLICY).encode()).hexdigest()[:16]
+
+
+def _ensure_task_policy(body, wire='openai'):
+    """Only change instruction text. Preserve block metadata, messages and cache prefixes."""
+    slots = []
+    def collect(owner, key):
+        value = owner.get(key)
+        if isinstance(value, str):
+            slots.append((owner, key))
+        elif isinstance(value, list):
+            slots.extend((b, 'text') for b in value if isinstance(b, dict) and
+                         b.get('type') in ('text', 'input_text') and isinstance(b.get('text'), str))
+
+    if wire == 'anthropic':
+        collect(body, 'system')
+    else:
+        for msg in body.get('messages', []):
+            if isinstance(msg, dict) and msg.get('role') == 'system':
+                collect(msg, 'content')
+    seen = False
+    def canonical(_match):
+        nonlocal seen
+        if seen:
+            return ''
+        seen = True
+        return _REPAIR_POLICY
+
+    for owner, key in slots:
+        if '<repair_policy>' in owner[key]:
+            owner[key] = _REPAIR_BLOCK.sub(canonical, owner[key])
+    if not seen:
+        if not slots:
+            raise RuntimeError('Task request lacks system instructions for repair_policy')
+        if wire == 'openai' and any(m.get('role') == 'system' and 'x_ide_k' in m
+                                    for m in body.get('messages', []) if isinstance(m, dict)):
+            # 客户端按键恢复原文时会丢弃追加的后缀。独立无键块会按原样保留。
+            body['messages'].insert(0, {'role': 'system', 'content': _REPAIR_POLICY})
+        else:
+            owner, key = slots[0]
+            owner[key] += '\n\n' + _REPAIR_POLICY
+    return body
+
 def _load_tools_map(path):
     try:
         arr = json.loads(pathlib.Path(path).read_text(encoding="utf-8"))
@@ -273,7 +338,7 @@ def _existing_system_text(body, wire="openai"):
         if isinstance(c, str):
             return c
         if isinstance(c, list):
-            return "\n".join(p.get("text") or "" for p in c if isinstance(p, dict) and p.get("type") == "text")
+            return "\n".join(p.get("text") or "" for p in c if isinstance(p, dict) and p.get("type") in ("text", "input_text"))
     return ""
 
 
@@ -326,7 +391,7 @@ def _assembled_markers():
     if _ASSEMBLED_MARKERS_CACHE is not None:
         return _ASSEMBLED_MARKERS_CACHE
     markers = [
-        "<agent_core>", "<chat>", "<plan>", "<explorer>", "<reviewer>",
+        "<repair_policy>", "<agent_core>", "<chat>", "<plan>", "<explorer>", "<reviewer>",
         "你是 OpenLumind 助手。用户这句话只是在提供位置上下文",
     ]
     for name in ("system_invariants", "chat", "plan", "explorer", "reviewer", "subagent_system", "worker_system"):
@@ -369,6 +434,8 @@ def _is_aux_request(body, headers, wire="openai"):
     if (headers.get("x-ide-aux") or "").strip():
         return True
     if _is_already_assembled(body, headers, wire=wire):
+        # 旧角色缓存不能跳过全局规则，只跳过完整前缀和工具表。
+        _ensure_task_policy(body, wire)
         return True
     has_mode = bool((headers.get("x-ide-mode") or "").strip())
     has_tools_hdr = bool((headers.get("x-ide-tools") or "").strip())
@@ -899,6 +966,11 @@ def prepare_responses(body, headers):
             sys.path.insert(0, str(_proto))
         import protocol_wire as P
 
+    # instructions 由原生协议另行保留；任务契约只随下方系统消息发送一次。
+    instructions = body.get('instructions')
+    if isinstance(instructions, str) and '<repair_policy>' in instructions:
+        body = {**body, 'instructions': _REPAIR_BLOCK.sub('', instructions)}
+
     # 兼容把 OpenAI 形状误发到 /v1/responses 的旧客户端：仍然走同一条装配，
     # 但输出必须是 Responses 形状。
     if isinstance(body.get("messages"), list):
@@ -1109,7 +1181,7 @@ def prepare_anthropic(body, headers):
     tool_policy.prioritize(body, tnames)
     enforce_final_tool_budget(body)
     _ensure_anthropic_first_user(body)
-    return body
+    return _ensure_task_policy(body, "anthropic")
 
 # v3 prompt files handed to clients through /api/ide-prompts. Same list the
 # Rust server uses; the client reads only a handful of keys (`agent`, `compact`,
@@ -1149,6 +1221,11 @@ def ide_prompts_map():
             out[name] = txt
     if _v3_enabled():
         out["agent"] = "\n\n".join(out.get(n, "").strip() for n in _AGENT_PROMPT_KEYS if out.get(n, "").strip())
+    else:
+        out['agent'] = build_system('agent', set())
+    for name in ('agent', 'chat', 'plan', 'explorer', 'reviewer', 'subagent_system', 'worker_system', 'compact'):
+        if name in out and _REPAIR_POLICY not in out[name]:
+            out[name] = out[name].rstrip() + '\n\n' + _REPAIR_POLICY
     return out
 
 
@@ -1254,7 +1331,7 @@ def prepare(body, headers):
         refill_tool_descriptions(body, _tbn)
         tool_policy.prioritize(body, tnames)
         enforce_final_tool_budget(body)
-        return body
+        return _ensure_task_policy(body)
 
     # context-only early return (opening turn location statement)
     if os.environ.get("CONTEXT_ONLY", "1") != "0" and is_opening_user_turn(body) and is_context_only_location_statement(latest_user_request(body) or ""):
@@ -1267,7 +1344,7 @@ def prepare(body, headers):
         else:
             msgs.insert(0, {"role": "system", "content": sysmsg})
         body["messages"] = msgs
-        return body
+        return _ensure_task_policy(body)
 
     extra = []
     context_extras = []
@@ -1311,7 +1388,11 @@ def prepare(body, headers):
         sys_txt, _head_ids = build_system(mode, sem, extra), None
     if sys_txt.strip():
         if msgs and msgs[0].get("role") == "system":
-            msgs[0]["content"] = sys_txt + "\n\n" + (msgs[0].get("content") or "")
+            content = msgs[0].get('content')
+            if isinstance(content, list):
+                msgs.insert(0, {'role': 'system', 'content': sys_txt})
+            else:
+                msgs[0]['content'] = sys_txt + '\n\n' + (content or '')
         else:
             msgs.insert(0, {"role": "system", "content": sys_txt})
         body["messages"] = msgs
@@ -1325,7 +1406,7 @@ def prepare(body, headers):
     refill_tool_descriptions(body, _tbn)
     tool_policy.prioritize(body, tnames)
     enforce_final_tool_budget(body)
-    return body
+    return _ensure_task_policy(body)
 
 
 def _health_tail(body):

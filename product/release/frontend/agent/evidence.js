@@ -1111,6 +1111,16 @@ function previewFailure(call, r, action, strength) {
   return null;
 }
 
+/** 只提取回执中实际通过的用例数；普通 OK、编译成功不能证明回归覆盖。 */
+function passedCases(result) {
+  if (result.testReport) return result.testReport.passed;
+  const text = String(result.combined || result.content || result.stdout || '') + '\n' + String(result.stderr || '');
+  const count = /^\s*[ℹ#]?\s*pass\s+(\d+)\s*$/im.exec(text) || /\b(\d+)\s+pass(?:ed)?\b/i.exec(text) || /\bpassed\s*[:=]\s*(\d+)/i.exec(text);
+  if (count) return Number(count[1]);
+  const python = /\bRan (\d+) tests? in [^\n]+\s+OK(?:\s+\(skipped=(\d+)\))?/i.exec(text);
+  return python ? Number(python[1]) - Number(python[2] || 0) : 0;
+}
+
 /** 只认本次真实进程或页面回执。没有证据和明确失败必须分开。 */
 export function inspectReceipt(call, r, root, server) {
   if (r?.failure?.attempted===false || r?.attempted===false) return null;
@@ -1168,5 +1178,6 @@ export function inspectReceipt(call, r, root, server) {
   // 组合命令（&&、管道、重定向）默认不算可靠证据；但 `cd <目录> && <测试>` 的
   // 首个 cd 只是切换目录，剥掉后再判断，否则在子目录跑测试永远记成不可用。
   if (!reason && (code!==0 || /[;&|<>`$\n]/.test(stripCwd(command)))) reason='CHECK_UNAVAILABLE';
-  return {key,kind,reason};
+  const passed = kind==='test' && !reason && !r.truncated ? passedCases(r) : 0;
+  return {key,kind,reason,...(passed>0 ? {passed} : {})};
 }

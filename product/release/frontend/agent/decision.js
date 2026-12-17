@@ -1,4 +1,4 @@
-import { goalUpdate, goalRequiresInteraction, isSlidesDeckPrompt, parseRequiredChecks, parseSubjectKey, checkMatchesEvidence, checkKind } from './evidence.js';
+import { extractSteerText, goalUpdate, goalRequiresInteraction, isSlidesDeckPrompt, parseRequiredChecks, parseSubjectKey, checkMatchesEvidence, checkKind } from './evidence.js';
 
 /** 续参可省略或复述编号。事件回调中的异常可能被吞掉，冲突须保留到整批检查。 */
 export function mergeToolIdentity(entry, part) {
@@ -39,6 +39,15 @@ const messages = {
 
 const toNonNegInt = v => (Number.isSafeInteger(v) && v >= 0 ? v : 0);
 
+/** 只从用户本人的修复指令开启额外验收，避免文档引用、只读诊断或工具通知改变任务。 */
+function requestsRepair(item) {
+  const text = extractSteerText(item).replace(/```[\s\S]*?```|`[^`]*`/g, ' ');
+  return text.split(/[，,。！？!?；;\n]/).some(sentence =>
+    !/(?:只(?:读|分析|排查|解释|检查)|(?:不要|不用|无需|禁止|先别|暂不|请勿).{0,12}(?:修|改)|如何修|怎么修|修复方案|修复记录|\b(?:read.only|do not fix|how to fix)\b)/i.test(sentence) &&
+    /(?:修复|改修|修好|修一下|改好|修正.{0,25}(?:错误|报错|问题|故障|bug)|解决.{0,30}(?:问题|故障|异常|报错|bug)|\b(?:fix|repair|bugfix)\b)/i.test(
+      sentence.replace(/(?:名为|命名为|叫作?|\bnamed\b|\bcalled\b)\s*[“"']?(?:fix|repair|bugfix)\b/gi, ' ')));
+}
+
 /** 在执行之外维护修订，只接受宿主观察到的变化与回执。启动号用于丢弃晚到的旧检查。 */
 export function createLedger(prompt, root, options = {}) {
   const taskId = String(options?.taskId || 'root');
@@ -46,10 +55,17 @@ export function createLedger(prompt, root, options = {}) {
   let goalRev = 0, minVerifyGoalRev = 0;
   let interactionRequired = goalRequiresInteraction(prompt);
   const slidesContext = isSlidesDeckPrompt(prompt);
+  let repair = requestsRepair(prompt);
+  // 普通重验会推进 goalRev，但只有切换修复目标才需要隔离旧故障和旧定向命令。
+  let repairGoal = 0;
+  const requestedAt = new Map();
+  // 日记只保存检查与回执的扩展字段；即使还没有运行过测试，重开也不能丢掉修复要求。
+  const repairKey = JSON.stringify([root, 'repair:verification']);
   const required = new Map();
   const requiredExplicitDir = new Map();
   for (const spec of parseRequiredChecks(prompt, root)) {
     required.set(spec.key, goalRev);
+    requestedAt.set(spec.key, goalRev);
     requiredExplicitDir.set(spec.key, (requiredExplicitDir.get(spec.key) === true) || spec.explicitDir);
   }
   const reqSpecFor = key => {
@@ -88,6 +104,11 @@ export function createLedger(prompt, root, options = {}) {
     }
     if (!fresh.length) return { changed: false, goalRev };
     const update = goalUpdate(fresh, root, { slidesContext });
+    if (fresh.some(requestsRepair)) {
+      repair = true;
+      repairGoal = goalRev + 1;
+      update.changed = update.reverify = true;
+    }
     if (!update.changed) return { changed: false, goalRev };
     goalRev++;
     if (update.interaction) interactionRequired = true;
@@ -97,6 +118,7 @@ export function createLedger(prompt, root, options = {}) {
     }
     for (const spec of update.checkSpecs || []) {
       required.set(spec.key, goalRev);
+      requestedAt.set(spec.key, goalRev);
       requiredExplicitDir.set(spec.key, (requiredExplicitDir.get(spec.key) === true) || spec.explicitDir);
     }
     return { changed: true, goalRev };
@@ -127,6 +149,10 @@ export function createLedger(prompt, root, options = {}) {
       kind: check.kind ?? null,
       strength: check.strength ?? null,
       interaction: check.interaction === true || check.strength === 'assert',
+      passed: check.passed ?? 0,
+      // 原场景以实际失败过的目录+命令为锚点，重跑覆盖旧回执时仍需保留。
+      failedRev: check.reason==='TEST_FAILED' ? ticket.rev : previous?.failedRev,
+      failedGoal: check.reason==='TEST_FAILED' ? ticket.goalRev : previous?.failedGoal,
       reason: check.reason ?? null,
       capturedMs: ticket.capturedMs ?? Date.now()
     });
@@ -136,6 +162,49 @@ export function createLedger(prompt, root, options = {}) {
   const verifiesInteraction = item => item.kind === 'preview'
     ? item.strength === 'assert' || item.interaction === true
     : item.kind === 'test';
+  // 文件检查只证明同一轮当前净变化，不能让历史记录、测试命令或插话代替它。
+  const artifactKey = JSON.stringify([root, 'artifact:workspace']);
+  function replaceArtifact(ticket, reply) {
+    results.delete(artifactKey);
+    if (!ticket || ticket.rev !== rev || ticket.goalRev !== goalRev) return;
+    const files = reply?.files;
+    const valid = reply?.status === 'verified' && Array.isArray(files) && files.length > 0 &&
+      files.every(f => typeof f?.path === 'string' && f.path && /^[a-f0-9]{64}$/.test(f.sha256) && Number.isSafeInteger(f.bytes) && f.bytes > 0);
+    if (!valid && reply?.status !== 'invalid') return;
+    results.set(artifactKey, {...ticket, kind:'artifact', capturedMs:Date.now(),
+      reason:valid ? null : 'ARTIFACT_MISMATCH', files:valid ? files : []});
+  }
+  /** 仅在修复发生工作区变更后收紧。失败过的原检查优先于泛化的用户必检项。 */
+  function repairGap() {
+    if (!repair || !rev || !verifyRequired) return null;
+    const tests = [], failures = [];
+    for (const [key, result] of results) {
+      if (result.kind !== 'test') continue;
+      const {dir, command} = parseSubjectKey(key, root);
+      if (!checkMatchesEvidence({dir:root, command, explicitDir:false}, key, root)) continue;
+      const passed = result.rev===rev && result.goalRev===goalRev && !result.reason && result.passed>0;
+      const test = {key,dir,command,passed,count:result.passed};
+      if (result.failedRev!=null && result.failedGoal>=repairGoal) {
+        // 同一修订失败后直接重跑变绿，仍未证明修复写入之后原场景通过。
+        failures.push({...test, passed:passed && result.failedRev<rev});
+      }
+      if (passed) tests.push(test);
+    }
+    const requested = test => [...requestedAt].some(([key, goal]) =>
+      goal>=repairGoal && checkMatchesEvidence(reqSpecFor(key), test.key, root));
+    const fullSuite = command => /^(?:(?:npm|yarn|pnpm|bun)(?: run)? test|node --test|cargo test(?: --locked)?(?: --lib)?|pytest|go test \.\/\.\.\.)$/.test(command);
+    const originals = failures.length ? failures : tests.filter(test => requested(test) && !fullSuite(test.command));
+    if (!originals.length || originals.some(test => !test.passed)) {
+      return '缺少原场景复验：在原目录重跑修复前失败的测试或用户指定的复现测试，再运行相关回归。无法验证时保留问题并说明阻塞。';
+    }
+    // 同一条原检查实际跑过多个用例，或同目录再跑整套测试；无关文件单测不能顶替回归。
+    const hasRegression = test => test.count>1 || tests.some(other =>
+      other.key!==test.key && (requested(other) || (other.dir===test.dir && fullSuite(other.command))));
+    if (!originals.every(hasRegression)) {
+      return '原场景已复验，仍缺相关回归：在同一目录运行完整测试套件，或运行用户指定的相关回归测试。';
+    }
+    return null;
+  }
   function verdict() {
     const all = [...results.values()];
     const current = all.filter(v => v.rev === rev && (v.goalRev ?? 0) >= minVerifyGoalRev);
@@ -165,9 +234,10 @@ export function createLedger(prompt, root, options = {}) {
       || (!current.length && all.length > 0)
       || (interactionRequired && !interactionVerified && all.some(verifiesInteraction));
     const mustVerify = verifyRequired || minVerifyGoalRev > 0 || all.length > 0;
+    const repairHint = repairGap();
     if (pageIssue || unknown || startPending) return { verification: 'unverified', reason: pageIssue || unknown?.reason || (startPending ? 'CHECK_UNAVAILABLE' : null), changeRev: rev, goalRev, ...interactionMeta };
-    if (missing.length || (!current.length && ((mustVerify && rev > 0) || minVerifyGoalRev > 0))) {
-      return { verification: stale ? 'stale' : 'unverified', reason: stale ? 'CHECK_STALE' : 'CHECK_MISSING', changeRev: rev, goalRev, ...interactionMeta };
+    if (repairHint || missing.length || (!current.length && ((mustVerify && rev > 0) || minVerifyGoalRev > 0))) {
+      return { verification: stale ? 'stale' : 'unverified', reason: stale ? 'CHECK_STALE' : 'CHECK_MISSING', changeRev: rev, goalRev, ...interactionMeta, ...(repairHint ? {repairHint} : {}) };
     }
     if (interactionRequired && !interactionVerified) {
       return { verification: stale ? 'stale' : 'unverified', reason: stale ? 'CHECK_STALE' : 'CHECK_MISSING', changeRev: rev, goalRev, ...interactionMeta };
@@ -178,6 +248,8 @@ export function createLedger(prompt, root, options = {}) {
   function snapshot(opts = {}) {
     const v = verdict();
     const checks = [];
+    if (repair) checks.push({checkId:repairKey, subjectKey:repairKey, goalRev,
+      kind:'test', required:false, expected:{repair:true, repairGoal, minVerifyGoalRev}});
     const emitted = new Set();
     for (const [key, reqGoal] of required.entries()) {
       const { dir, command } = parseSubjectKey(key, root);
@@ -193,6 +265,7 @@ export function createLedger(prompt, root, options = {}) {
           dir,
           command,
           ...(explicitDir === false ? { explicitDir: false } : {}),
+          ...(repair && requestedAt.has(key) ? { requestedAt:requestedAt.get(key) } : {}),
           ...(minVerifyGoalRev > 0 ? { minVerifyGoalRev } : {}),
           ...(interactionRequired ? { interactionRequired: true } : {})
         }
@@ -243,6 +316,9 @@ export function createLedger(prompt, root, options = {}) {
           ...(r.kind ? { kind: r.kind } : {}),
           ...(r.strength ? { strength: r.strength } : {}),
           ...(r.interaction ? { interaction: true } : {}),
+          ...(r.passed ? { passed:r.passed } : {}),
+          ...(r.failedRev!=null ? { failedRev:r.failedRev, failedGoal:r.failedGoal } : {}),
+          ...(r.files ? { files:r.files } : {}),
           ...(interactionRequired ? { interactionRequired: true } : {})
         },
         capturedMs: toNonNegInt(r.capturedMs)
@@ -296,11 +372,18 @@ export function createLedger(prompt, root, options = {}) {
       const key = String(item?.subjectKey || item?.checkId || '');
       if (!key) continue;
       if (item.checkId) checkKeyById.set(String(item.checkId), key);
+      if (key===repairKey && item.expected?.repair===true) {
+        repair=true;
+        repairGoal=Math.max(repairGoal,toNonNegInt(item.expected.repairGoal));
+      }
       const expectedMin = toNonNegInt(item?.expected?.minVerifyGoalRev);
       if (expectedMin > nextMinVerify) nextMinVerify = expectedMin;
       if (item?.expected?.interactionRequired === true) interactionRequired = true;
       if (item.required === true || item.required === 1) {
         required.set(key, Math.max(required.get(key) ?? 0, toNonNegInt(item.goalRev)));
+        if (item?.expected?.requestedAt!=null) {
+          requestedAt.set(key,Math.max(requestedAt.get(key) ?? 0,toNonNegInt(item.expected.requestedAt)));
+        }
         const isExplicit = item?.expected?.explicitDir !== false;
         requiredExplicitDir.set(key, (requiredExplicitDir.get(key) === true) || isExplicit);
       }
@@ -314,7 +397,7 @@ export function createLedger(prompt, root, options = {}) {
     }
     for (const ev of (Array.isArray(savedSnapshot.evidence) ? savedSnapshot.evidence : [])) {
       const key = String(ev?.facts?.subjectKey || checkKeyById.get(String(ev?.checkId || '')) || ev?.checkId || '');
-      if (!key) continue;
+      if (!key || ev?.facts?.kind === 'artifact' || key === artifactKey) continue;
       const evRev = toNonNegInt(ev.changeRev ?? ev.facts?.rev);
       const evGoal = toNonNegInt(ev.goalRev ?? ev.facts?.goalRev);
       if (ev?.facts?.interactionRequired === true) interactionRequired = true;
@@ -337,6 +420,9 @@ export function createLedger(prompt, root, options = {}) {
         kind: ev.facts?.kind ?? null,
         strength: evStrength,
         interaction: ev.facts?.interaction === true || evStrength === 'assert',
+        passed: toNonNegInt(ev.facts?.passed),
+        failedRev: ev.facts?.failedRev ?? (evReason==='TEST_FAILED' ? evRev : undefined),
+        failedGoal: ev.facts?.failedGoal ?? (evReason==='TEST_FAILED' ? evGoal : 0),
         capturedMs: toNonNegInt(ev.capturedMs)
       });
     }
@@ -355,7 +441,7 @@ export function createLedger(prompt, root, options = {}) {
     hydrate(options.initialSnapshot, { changeRev: options.changeRev });
   }
   return {
-    changed, setRev, pendingStart, harvest, steer, start, record, verdict, snapshot, hydrate,
+    changed, setRev, pendingStart, harvest, steer, start, record, verdict, snapshot, hydrate, replaceArtifact,
     requireInteraction: () => {
       if (interactionRequired) return false;
       interactionRequired = true;
@@ -394,7 +480,7 @@ export function nextDecision({live,denied,blocked,jobs,map,verdict,attempts,tota
   const retry = live && !denied && !blocked && !jobs && (mode==='agent'||mode==='ui') &&
     (!mapFailed || missing) && !['CHECK_UNAVAILABLE','ARTIFACT_MISMATCH'].includes(reason);
   if (!reason) return {action:'finish',outcome:'success',reason:null};
-  const content = `[${reason}] ${messages[reason] || '仍有未完成事项。'}`;
+  const content = `[${reason}] ${(reason===verdict.reason && verdict.repairHint) || messages[reason] || '仍有未完成事项。'}`;
   if (retry && attempts<2 && total<8) return {action:'continue',reason,content,outcome:null};
   return {action:!live?'cancel':jobs?'wait_jobs':blocked?'reconcile':denied?'wait_user':'finish',
     reason,content:content+(retry?' '+messages.RETRY_LIMIT:''),outcome:live?'incomplete':'cancelled'};
@@ -403,7 +489,7 @@ export function nextDecision({live,denied,blocked,jobs,map,verdict,attempts,tota
 /** 保留原生验收的拒绝和其他钩子的决定。只有新旧规则均允许才可写回任务。 */
 export function taskDecision(verdict, legacy, reason) {
   const problem = reason || verdict.reason;
-  if (problem) return {allow:false,mark:verdict.verification,reason:problem,feedback:`[${problem}] ${messages[problem]}`};
+  if (problem) return {allow:false,mark:verdict.verification,reason:problem,feedback:`[${problem}] ${(!reason && verdict.repairHint) || messages[problem]}`};
   if (legacy?.allow===false || verdict.verification==='not_required') return legacy;
   return {...legacy,allow:true,mark:verdict.verification};
 }

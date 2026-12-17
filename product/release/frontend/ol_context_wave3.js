@@ -545,6 +545,7 @@ export function createContextHost(deps) {
     const snapshot = runs.get(run);
     if (!snapshot?.runtime) return legacy;
     syncQueuedSteers(snapshot, run);
+    if (snapshot.runtime.snapshot().changeRev) await snapshot.runtime.checkArtifact(run);
     const first = snapshot.runtime.preview(run, legacy);
     if (!first?.allow || !run._olVerification?.changeRev) return acceptance(run, task, legacy);
     const revision = run._olVerification.changeRev;
@@ -709,6 +710,8 @@ export function createContextHost(deps) {
     if (!live(snapshot)) throw new Error('任务已取消');
     snapshot.runtime = runtimeFor(snapshot, {
       journal: deps.recordRuns ? createJournal(deps.invoke) : undefined,
+      probeArtifact: typeof deps.invoke === 'function'
+        ? args => deps.invoke('agent_artifact_probe', args) : undefined,
       live: () => live(snapshot), stop: () => checkStop(snapshot), policy,
       toolPending: () => snapshot.pendingTools > 0,
       dispatch: (run,call,perform) => tool(null,call,snapshot.root,run,perform,true),
