@@ -153,6 +153,21 @@ def test_builtin_delivery_skills_match_ol_runtime():
     assert "fonts.googleapis.com" not in read("slides")
 
 
+def test_slides_skill_splits_clickable_pages_from_exported_decks():
+    """Slides 的 .slides.html 会剥离脚本、x-embed 不可点击；用户要真实交互时必须分流到独立 HTML，
+    不能把可拖动/状态联动硬塞回演示稿，也不能把标准演示稿的浏览器禁令误套到独立交互页。"""
+    slides = open(os.path.join(L.BUNDLED_SKILLS_DIR, "slides", "SKILL.md"), encoding="utf-8").read()
+    for needle, why in [
+        ("standalone `.html` page", "缺独立交互 HTML 产物"),
+        ("operating the requested interactions", "缺真实浏览器交互验收"),
+        ("clickable controls, dragging", "缺可点击/可拖动交互识别"),
+        ("`<name>.pptx` export beside the interactive page", "缺交互 HTML 与标准演示稿双产物交付"),
+        ("Do not put scripts or event handlers into `.slides.html`", "缺禁止把脚本塞进会剥离脚本的 .slides.html"),
+        ("no-browser check applies to the standard deck", "缺标准演示稿禁令与独立交互页验收的边界"),
+    ]:
+        assert needle in slides, f"slides 技能缺 `{needle}`：{why}"
+
+
 if __name__ == "__main__":
     fs = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     for f in fs:

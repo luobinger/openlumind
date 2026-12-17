@@ -501,14 +501,20 @@ export function createContextHost(deps) {
     const objects = queue.filter(item => item && typeof item === 'object');
     if (!objects.length) return;
     const update = snapshot.runtime.steer(objects);
-    if (update?.changed) snapshot.checking = null;
+    if (update?.changed) {
+      snapshot.checking = null;
+      snapshot.stopResult = null;
+    }
   }
 
   function steer(target, items) {
     const snapshot = runs.get(target) || state(target?.session || target);
     if (!snapshot?.runtime || !live(snapshot)) return { changed: false, goalRev: 0 };
     const update = snapshot.runtime.steer(items);
-    if (update?.changed) snapshot.checking = null;
+    if (update?.changed) {
+      snapshot.checking = null;
+      snapshot.stopResult = null;
+    }
     return update;
   }
 
@@ -542,14 +548,18 @@ export function createContextHost(deps) {
     const first = snapshot.runtime.preview(run, legacy);
     if (!first?.allow || !run._olVerification?.changeRev) return acceptance(run, task, legacy);
     const revision = run._olVerification.changeRev;
+    const goalRevision = run._olVerification.goalRev;
     const checking = checkStop(snapshot);
     let map;
     try { map = await checking; } catch { map = {ok:false}; }
+    syncQueuedSteers(snapshot, run);
     snapshot.runtime.preview(run, legacy);
-    // 与 beforeStop 同一失效口径：只有修订变化（真实写入）才作废地图结果。
+    // 与 beforeStop 同一失效口径：真实写入直接作废地图；只有目标修订变化时丢弃旧地图，
+    // 让最新 verdict 决定是否 stale，不把可重验的目标变化误报成 CHECK_UNAVAILABLE。
     // 等待期间的一次只读工具会清掉 checkStop 缓存，但仓库内容没变；用缓存身份判断
     // 会把“已验证 + 地图通过”误判成 CHECK_UNAVAILABLE，两个入口对同一轮给出不同裁决。
     if (revision !== run._olVerification.changeRev) map = {ok:false};
+    else if (goalRevision !== run._olVerification.goalRev) map = null;
     return snapshot.runtime.acceptance(run, task, legacy, map);
   }
 

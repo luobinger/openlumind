@@ -1809,3 +1809,61 @@ test('连续两轮会话：RESULT_UNKNOWN 阻塞后 prepare 不重发无效 canc
   assert.equal(notices.filter(text => text.includes('上次操作结果未确认')).length, 2,
     '两轮各一次阻塞提示，第 2 轮内部不重复');
 });
+
+test('冻结宿主：工具前同步功能插话 goalRev 一次，交互任务静态截图判 CHECK_MISSING，browser assert 后收敛', async () => {
+  const url = 'http://127.0.0.1:62445/index.html';
+  let round = 0;
+  const unit = fixture({
+    roundDriver: () => ({
+      maxRounds: 6,
+      authorize: () => true,
+      perform: async call => {
+        if (call.type === 'write_file') return { ok: true, mutated: true };
+        if (call.type === 'browser' && call.action === 'screenshot') {
+          return { type: 'browser', path: 'screenshot', browserUrl: url, ok: true, content: '截图' };
+        }
+        if (call.type === 'browser' && call.action === 'assert') {
+          return {
+            type: 'browser', path: 'assert', action: 'assert', browserUrl: url, ok: true,
+            browserResult: '{"exists":true,"visible":true}', content: '{"exists":true,"visible":true}'
+          };
+        }
+        assert.fail(`unexpected tool ${call.type}/${call.action || ''}`);
+      },
+      model: async () => {
+        round++;
+        if (round === 1) return [
+          { kind: 'toolCall', index: 0, id: 'w1', name: 'write_file', arguments: JSON.stringify({
+            path: 'index.html', content: '<html><body><div id="out">0</div></body></html>'
+          }) },
+          { kind: 'finishReason', reason: 'tool_calls' }, { kind: 'done' }
+        ];
+        if (round === 2) {
+          unit.session._steerQueue = [{ text: '加上可拖动滑块并联动筛选', semanticText: '加上可拖动滑块并联动筛选' }];
+          return [
+            { kind: 'toolCall', index: 0, id: 's1', name: 'browser', arguments: JSON.stringify({ action: 'screenshot', url }) },
+            { kind: 'finishReason', reason: 'tool_calls' }, { kind: 'done' }
+          ];
+        }
+        if (round === 3) return [{ kind: 'token', delta: '完成' }, { kind: 'finishReason', reason: 'stop' }, { kind: 'done' }];
+        if (round === 4) return [
+          { kind: 'toolCall', index: 0, id: 'a1', name: 'browser', arguments: JSON.stringify({
+            action: 'assert', url, selector: '#out', text: '75'
+          }) },
+          { kind: 'finishReason', reason: 'tool_calls' }, { kind: 'done' }
+        ];
+        return [{ kind: 'token', delta: '已通过交互验证' }, { kind: 'finishReason', reason: 'stop' }, { kind: 'done' }];
+      }
+    })
+  });
+  const ctx = frozenFunctions(unit, { __olWave3LegacyRun: () => assert.fail('legacy selected') });
+  await unit.host.prepare(unit.session, '修改页面', {}, unit.config);
+  const decision = await ctx.lnr({ session: unit.session, root: unit.session.project, config: unit.config, mode: 'agent', messages: [] });
+  assert.equal(decision.outcome, 'success');
+  assert.equal(round, 5, '静态截图后必须收到 CHECK_MISSING 并补一次真实交互断言');
+  const snap = unit.host.ledgerSnapshot(unit.session);
+  assert.equal(snap.goalRev, 1, 'syncQueuedSteers 与轮次取走只能计一次');
+  assert.equal(snap.interactionRequired, true);
+  assert.equal(snap.verdict, 'verified');
+  assert.equal(snap.evidence.some(item => item.facts?.strength === 'assert'), true);
+});

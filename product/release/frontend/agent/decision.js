@@ -1,4 +1,4 @@
-import { goalUpdate, parseRequiredChecks, parseSubjectKey, checkMatchesEvidence, checkKind } from './evidence.js';
+import { goalUpdate, goalRequiresInteraction, isSlidesDeckPrompt, parseRequiredChecks, parseSubjectKey, checkMatchesEvidence, checkKind } from './evidence.js';
 
 /** 续参可省略或复述编号。事件回调中的异常可能被吞掉，冲突须保留到整批检查。 */
 export function mergeToolIdentity(entry, part) {
@@ -44,6 +44,8 @@ export function createLedger(prompt, root, options = {}) {
   const taskId = String(options?.taskId || 'root');
   let baselineRev = toNonNegInt(options?.baselineRev);
   let goalRev = 0, minVerifyGoalRev = 0;
+  let interactionRequired = goalRequiresInteraction(prompt);
+  const slidesContext = isSlidesDeckPrompt(prompt);
   const required = new Map();
   const requiredExplicitDir = new Map();
   for (const spec of parseRequiredChecks(prompt, root)) {
@@ -85,9 +87,10 @@ export function createLedger(prompt, root, options = {}) {
       fresh.push(item);
     }
     if (!fresh.length) return { changed: false, goalRev };
-    const update = goalUpdate(fresh, root);
+    const update = goalUpdate(fresh, root, { slidesContext });
     if (!update.changed) return { changed: false, goalRev };
     goalRev++;
+    if (update.interaction) interactionRequired = true;
     if (update.reverify) {
       minVerifyGoalRev = goalRev;
       for (const key of required.keys()) required.set(key, goalRev);
@@ -122,15 +125,24 @@ export function createLedger(prompt, root, options = {}) {
       ...ticket,
       stepId: ticket.stepId ?? String(ticket.order),
       kind: check.kind ?? null,
+      strength: check.strength ?? null,
+      interaction: check.interaction === true || check.strength === 'assert',
       reason: check.reason ?? null,
       capturedMs: ticket.capturedMs ?? Date.now()
     });
   }
+  // 交互目标需要真实交互证据：只有测试命令或带断言的浏览器预览能证明交互；
+  // build/typecheck 或静态截图不能因为“有证据”就顶替交互验收。
+  const verifiesInteraction = item => item.kind === 'preview'
+    ? item.strength === 'assert' || item.interaction === true
+    : item.kind === 'test';
   function verdict() {
     const all = [...results.values()];
     const current = all.filter(v => v.rev === rev && (v.goalRev ?? 0) >= minVerifyGoalRev);
     const failed = current.find(v => v.reason === 'TEST_FAILED' || v.reason === 'BUILD_FAILED');
-    if (failed) return { verification: 'failed', reason: failed.reason, changeRev: rev, goalRev };
+    const interactionVerified = !interactionRequired || current.some(item => !item.reason && verifiesInteraction(item));
+    const interactionMeta = interactionRequired ? { interactionRequired: true, interactionVerified } : {};
+    if (failed) return { verification: 'failed', reason: failed.reason, changeRev: rev, goalRev, ...interactionMeta };
     const unknown = current.find(v => v.reason);
     const isSatisfied = (reqSpec, reqGoal) => {
       for (const [evKey, r] of results.entries()) {
@@ -147,13 +159,20 @@ export function createLedger(prompt, root, options = {}) {
       return false;
     };
     const missing = [...required.entries()].filter(([k, reqGoal]) => !isSatisfied(reqSpecFor(k), reqGoal));
-    const stale = missing.some(([k]) => hasAnyMatch(reqSpecFor(k))) || (!current.length && all.length > 0);
+    // 静态截图/健康检查不能冒充交互验收；但若旧修订里曾有过真实断言，这次退回
+    // 静态证据应判 CHECK_STALE，而不是把旧交互成果说成从未验证过。
+    const stale = missing.some(([k]) => hasAnyMatch(reqSpecFor(k)))
+      || (!current.length && all.length > 0)
+      || (interactionRequired && !interactionVerified && all.some(verifiesInteraction));
     const mustVerify = verifyRequired || minVerifyGoalRev > 0 || all.length > 0;
-    if (pageIssue || unknown || startPending) return { verification: 'unverified', reason: pageIssue || unknown?.reason || (startPending ? 'CHECK_UNAVAILABLE' : null), changeRev: rev, goalRev };
+    if (pageIssue || unknown || startPending) return { verification: 'unverified', reason: pageIssue || unknown?.reason || (startPending ? 'CHECK_UNAVAILABLE' : null), changeRev: rev, goalRev, ...interactionMeta };
     if (missing.length || (!current.length && ((mustVerify && rev > 0) || minVerifyGoalRev > 0))) {
-      return { verification: stale ? 'stale' : 'unverified', reason: stale ? 'CHECK_STALE' : 'CHECK_MISSING', changeRev: rev, goalRev };
+      return { verification: stale ? 'stale' : 'unverified', reason: stale ? 'CHECK_STALE' : 'CHECK_MISSING', changeRev: rev, goalRev, ...interactionMeta };
     }
-    return { verification: current.length ? 'verified' : 'not_required', reason: null, changeRev: rev, goalRev };
+    if (interactionRequired && !interactionVerified) {
+      return { verification: stale ? 'stale' : 'unverified', reason: stale ? 'CHECK_STALE' : 'CHECK_MISSING', changeRev: rev, goalRev, ...interactionMeta };
+    }
+    return { verification: current.length ? 'verified' : 'not_required', reason: null, changeRev: rev, goalRev, ...interactionMeta };
   }
   /** 导出可 JSON 序列化的账本投影，严格对齐 agent_journal sync_ledger 契约。 */
   function snapshot(opts = {}) {
@@ -174,7 +193,8 @@ export function createLedger(prompt, root, options = {}) {
           dir,
           command,
           ...(explicitDir === false ? { explicitDir: false } : {}),
-          ...(minVerifyGoalRev > 0 ? { minVerifyGoalRev } : {})
+          ...(minVerifyGoalRev > 0 ? { minVerifyGoalRev } : {}),
+          ...(interactionRequired ? { interactionRequired: true } : {})
         }
       });
     }
@@ -192,7 +212,8 @@ export function createLedger(prompt, root, options = {}) {
         expected: {
           dir,
           command,
-          ...(minVerifyGoalRev > 0 ? { minVerifyGoalRev } : {})
+          ...(minVerifyGoalRev > 0 ? { minVerifyGoalRev } : {}),
+          ...(interactionRequired ? { interactionRequired: true } : {})
         }
       });
     }
@@ -219,7 +240,10 @@ export function createLedger(prompt, root, options = {}) {
           rev: evRev,
           goalRev: evGoal,
           reason: r.reason ?? null,
-          ...(r.kind ? { kind: r.kind } : {})
+          ...(r.kind ? { kind: r.kind } : {}),
+          ...(r.strength ? { strength: r.strength } : {}),
+          ...(r.interaction ? { interaction: true } : {}),
+          ...(interactionRequired ? { interactionRequired: true } : {})
         },
         capturedMs: toNonNegInt(r.capturedMs)
       });
@@ -235,6 +259,7 @@ export function createLedger(prompt, root, options = {}) {
     return {
       taskId,
       goalRev,
+      ...(interactionRequired ? { interactionRequired: true } : {}),
       baselineRev,
       rev,
       changeRev: rev,
@@ -256,6 +281,7 @@ export function createLedger(prompt, root, options = {}) {
     }
     rev = Math.max(rev, toNonNegInt(savedSnapshot.rev ?? savedSnapshot.changeRev));
     goalRev = Math.max(goalRev, toNonNegInt(savedSnapshot.goalRev));
+    if (savedSnapshot.interactionRequired === true) interactionRequired = true;
     if (Number.isSafeInteger(savedSnapshot.baselineRev) && savedSnapshot.baselineRev >= 0) {
       baselineRev = savedSnapshot.baselineRev;
     }
@@ -272,6 +298,7 @@ export function createLedger(prompt, root, options = {}) {
       if (item.checkId) checkKeyById.set(String(item.checkId), key);
       const expectedMin = toNonNegInt(item?.expected?.minVerifyGoalRev);
       if (expectedMin > nextMinVerify) nextMinVerify = expectedMin;
+      if (item?.expected?.interactionRequired === true) interactionRequired = true;
       if (item.required === true || item.required === 1) {
         required.set(key, Math.max(required.get(key) ?? 0, toNonNegInt(item.goalRev)));
         const isExplicit = item?.expected?.explicitDir !== false;
@@ -290,6 +317,8 @@ export function createLedger(prompt, root, options = {}) {
       if (!key) continue;
       const evRev = toNonNegInt(ev.changeRev ?? ev.facts?.rev);
       const evGoal = toNonNegInt(ev.goalRev ?? ev.facts?.goalRev);
+      if (ev?.facts?.interactionRequired === true) interactionRequired = true;
+      const evStrength = typeof ev?.facts?.strength === 'string' ? ev.facts.strength : null;
       const parsedOrder = Number(ev.facts?.order ?? ev.stepId);
       const evOrder = Number.isSafeInteger(parsedOrder) && parsedOrder > 0 ? parsedOrder : ++serial;
       if (evOrder > serial) serial = evOrder;
@@ -306,6 +335,8 @@ export function createLedger(prompt, root, options = {}) {
         reason: evReason,
         stepId: String(ev.stepId ?? evOrder),
         kind: ev.facts?.kind ?? null,
+        strength: evStrength,
+        interaction: ev.facts?.interaction === true || evStrength === 'assert',
         capturedMs: toNonNegInt(ev.capturedMs)
       });
     }
@@ -325,6 +356,11 @@ export function createLedger(prompt, root, options = {}) {
   }
   return {
     changed, setRev, pendingStart, harvest, steer, start, record, verdict, snapshot, hydrate,
+    requireInteraction: () => {
+      if (interactionRequired) return false;
+      interactionRequired = true;
+      return true;
+    },
     rev: () => rev,
     goalRev: () => goalRev,
     clearPageIssue: () => { pageIssue = null; }

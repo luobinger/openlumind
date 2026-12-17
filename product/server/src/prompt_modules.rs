@@ -316,6 +316,176 @@ fn is_tool_result_message(message: &serde_json::Value) -> bool {
     }
 }
 
+fn module_mode_allowed(spec: &ModuleSpec, mode: &str) -> bool {
+    let head_ok = spec
+        .head
+        .as_ref()
+        .is_some_and(|head| mode_allowed(&head.modes, mode));
+    let tail_ok = spec
+        .tail
+        .as_ref()
+        .is_some_and(|tail| mode_allowed(&tail.modes, mode));
+    if spec.head.is_none() && spec.tail.is_none() {
+        return mode == "agent";
+    }
+    head_ok || tail_ok
+}
+
+fn module_requires(spec: &ModuleSpec) -> Vec<String> {
+    let mut out = Vec::new();
+    for req in spec
+        .head
+        .iter()
+        .flat_map(|head| &head.requires)
+        .chain(spec.tail.iter().flat_map(|tail| &tail.requires))
+    {
+        if !out.contains(req) {
+            out.push(req.clone());
+        }
+    }
+    out
+}
+
+fn not_called_blocked(tail: &TailCond, seen_tools: &HashSet<String>) -> bool {
+    !tail.not_called.is_empty()
+        && tail
+            .not_called
+            .iter()
+            .any(|p| seen_tools.iter().any(|t| tool_matches(p, t)))
+}
+
+fn tail_threshold(tail: &TailCond) -> usize {
+    tail.min_calls.unwrap_or(1).max(1)
+}
+
+fn tail_trigger_satisfied(
+    spec: &ModuleSpec,
+    mode: &str,
+    seen_tools: &HashSet<String>,
+    match_counts: &HashMap<String, usize>,
+) -> bool {
+    let Some(tail) = &spec.tail else { return false };
+    if !mode_allowed(&tail.modes, mode) || not_called_blocked(tail, seen_tools) {
+        return false;
+    }
+    match_counts.get(&spec.id).copied().unwrap_or(0) >= tail_threshold(tail)
+}
+
+fn dependency_enterable(
+    spec: &ModuleSpec,
+    mode: &str,
+    seen_tools: &HashSet<String>,
+    match_counts: &HashMap<String, usize>,
+) -> bool {
+    if !module_mode_allowed(spec, mode) {
+        return false;
+    }
+    if let Some(tail) = &spec.tail {
+        if not_called_blocked(tail, seen_tools) {
+            return false;
+        }
+        if tail.min_calls.is_some()
+            && match_counts.get(&spec.id).copied().unwrap_or(0) < tail_threshold(tail)
+        {
+            return false;
+        }
+    }
+    true
+}
+
+fn collect_tail_dependency(
+    mid: &str,
+    graph: &PromptGraph,
+    mode: &str,
+    seen_tools: &HashSet<String>,
+    match_counts: &HashMap<String, usize>,
+    delivered: &HashSet<String>,
+    batch_added: &HashSet<String>,
+    stack: &mut HashSet<String>,
+) -> Option<HashSet<String>> {
+    if delivered.contains(mid) || batch_added.contains(mid) {
+        return Some(HashSet::new());
+    }
+    if !stack.insert(mid.to_string()) {
+        return None;
+    }
+    let result: Option<HashSet<String>> = (|| {
+        let spec = graph.module(mid)?;
+        if !dependency_enterable(spec, mode, seen_tools, match_counts) {
+            return None;
+        }
+        let mut needed = HashSet::new();
+        for req in module_requires(spec) {
+            if delivered.contains(&req) || batch_added.contains(&req) {
+                continue;
+            }
+            let got = collect_tail_dependency(
+                &req,
+                graph,
+                mode,
+                seen_tools,
+                match_counts,
+                delivered,
+                batch_added,
+                stack,
+            )?;
+            needed.extend(got);
+        }
+        needed.insert(mid.to_string());
+        Some(needed)
+    })();
+    stack.remove(mid);
+    result
+}
+
+fn topo_order_tail(
+    graph: &PromptGraph,
+    selected: &HashSet<String>,
+    satisfied: &HashSet<String>,
+) -> Vec<String> {
+    fn visit(
+        mid: &str,
+        graph: &PromptGraph,
+        selected: &HashSet<String>,
+        satisfied: &HashSet<String>,
+        state: &mut HashMap<String, u8>,
+        out: &mut Vec<String>,
+    ) -> bool {
+        match state.get(mid).copied().unwrap_or(0) {
+            2 => return out.iter().any(|id| id == mid),
+            3 | 1 => return false,
+            _ => {}
+        }
+        let Some(spec) = graph.module(mid) else { return false };
+        state.insert(mid.to_string(), 1);
+        let mut ok = true;
+        for req in module_requires(spec) {
+            if selected.contains(&req) {
+                if !visit(&req, graph, selected, satisfied, state, out) {
+                    ok = false;
+                    break;
+                }
+            } else if !satisfied.contains(&req) {
+                ok = false;
+                break;
+            }
+        }
+        state.insert(mid.to_string(), if ok { 2 } else { 3 });
+        if ok {
+            out.push(mid.to_string());
+        }
+        ok
+    }
+    let mut out = Vec::new();
+    let mut state = HashMap::new();
+    for spec in &graph.modules {
+        if selected.contains(&spec.id) {
+            visit(&spec.id, graph, selected, satisfied, &mut state, &mut out);
+        }
+    }
+    out
+}
+
 /// 按对话内容算出这一轮要贴在尾部的模块：每个模块只在**第一次**命中的那串工具结果后面出现一次。
 /// `loaded` 是头里已经有的模块 id。结果按 anchor 升序，同一 anchor 的模块按目录顺序。
 pub(crate) fn plan_tail(
@@ -344,7 +514,7 @@ pub(crate) fn plan_tail(
         for call in &calls {
             seen_tools.insert(call.name.clone());
         }
-        let mut here: Vec<String> = Vec::new();
+        let mut guide_here: Vec<String> = Vec::new();
         let mut unknown: Vec<String> = Vec::new();
         for call in &calls {
             if call.name == LOAD_GUIDE_TOOL {
@@ -358,7 +528,7 @@ pub(crate) fn plan_tail(
                 match graph.module(&id) {
                     Some(spec) if spec.pull.is_some() || spec.head.is_some() || spec.tail.is_some() => {
                         if delivered.insert(spec.id.clone()) {
-                            here.push(spec.id.clone());
+                            guide_here.push(spec.id.clone());
                         }
                     }
                     _ => {
@@ -369,31 +539,60 @@ pub(crate) fn plan_tail(
                 }
                 continue;
             }
+        }
+        let mut matching_here: HashMap<String, usize> = HashMap::new();
+        for call in &calls {
+            if call.name == LOAD_GUIDE_TOOL {
+                continue;
+            }
             for spec in &graph.modules {
                 let Some(tail) = &spec.tail else { continue };
                 if delivered.contains(&spec.id) || !mode_allowed(&tail.modes, mode) {
                     continue;
                 }
-                if !tail.not_called.is_empty()
-                    && tail
-                        .not_called
-                        .iter()
-                        .any(|p| seen_tools.iter().any(|t| tool_matches(p, t)))
-                {
-                    continue;
-                }
-                if !tail.requires.iter().all(|r| delivered.contains(r)) {
+                if not_called_blocked(tail, &seen_tools) {
                     continue;
                 }
                 if tail_matches(tail, call) {
-                    let count = match_counts.entry(spec.id.clone()).or_insert(0);
-                    *count += 1;
-                    let threshold = tail.min_calls.unwrap_or(1).max(1);
-                    if *count >= threshold {
-                        delivered.insert(spec.id.clone());
-                        here.push(spec.id.clone());
-                    }
+                    *matching_here.entry(spec.id.clone()).or_insert(0) += 1;
                 }
+            }
+        }
+        for (mid, count) in &matching_here {
+            *match_counts.entry(mid.clone()).or_insert(0) += *count;
+        }
+        // requires 闭包：命中尾部的模块若缺父层，自动补 mode 允许且未被
+        // not_called/min_calls 挡住的依赖；父层被挡住时子模块继续等待后续批次。
+        let roots: Vec<String> = graph
+            .modules
+            .iter()
+            .filter(|spec| {
+                !delivered.contains(&spec.id)
+                    && tail_trigger_satisfied(spec, mode, &seen_tools, &match_counts)
+            })
+            .map(|spec| spec.id.clone())
+            .collect();
+        let mut batch_added: HashSet<String> = HashSet::new();
+        for root in &roots {
+            let mut stack = HashSet::new();
+            if let Some(needed) = collect_tail_dependency(
+                root,
+                graph,
+                mode,
+                &seen_tools,
+                &match_counts,
+                &delivered,
+                &batch_added,
+                &mut stack,
+            ) {
+                batch_added.extend(needed);
+            }
+        }
+        delivered.extend(batch_added.iter().cloned());
+        let mut here = topo_order_tail(graph, &batch_added, &delivered);
+        for mid in guide_here {
+            if !here.contains(&mid) {
+                here.push(mid);
             }
         }
         if !here.is_empty() || !unknown.is_empty() {
@@ -498,8 +697,8 @@ mod tests {
         // 路径条件：写 .tsx 才算界面，写 .rs 不算。
         assert_eq!(ids(plan_tail(&g, "agent", &one(call("write_file", json!({"path": "src/App.TSX", "content": ""}))), &HashSet::new())), vec!["design"]);
         assert!(ids(plan_tail(&g, "agent", &one(call("write_file", json!({"path": "src/main.rs", "content": ""}))), &HashSet::new())).is_empty());
-        // requires：没先拿到 design，browser 不触发验收层；头里有 design 就触发。
-        assert!(ids(plan_tail(&g, "agent", &one(call("browser", json!({"action": "navigate"}))), &HashSet::new())).is_empty());
+        // requires：browser 命中验收层但缺 design 时自动补齐父层；已在头里则不重复。
+        assert_eq!(ids(plan_tail(&g, "agent", &one(call("browser", json!({"action": "navigate"}))), &HashSet::new())), vec!["design", "design_review"]);
         assert_eq!(ids(plan_tail(&g, "agent", &one(call("browser", json!({"action": "navigate"}))), &flags(&["design"]))), vec!["design_review"]);
         // chat 模式没有尾部投递（tail.modes 为空 = 只有 agent）。
         assert!(plan_tail(&g, "chat", &one(call("git_commit", json!({}))), &HashSet::new()).is_empty());

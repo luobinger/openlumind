@@ -53,9 +53,11 @@ def test_head_follows_flags_modes_requires_and_exclusions():
     assert _ids(G.head_modules(g, "agent", {"engineering", "git"})) == ["engineering", "git"]
     assert _ids(G.head_modules(g, "agent", {"unjudged"})) == ["engineering"]
     assert _ids(G.head_modules(g, "agent", set())) == []
-    assert _ids(G.head_modules(g, "agent", {"design_review"})) == []          # requires design first
+    # 子旗标先到时自动补齐 requires 依赖；否则 requires 链会把整个设计层永久卡死。
+    assert _ids(G.head_modules(g, "agent", {"design_review"})) == ["design", "design_review"]
     assert _ids(G.head_modules(g, "agent", {"design", "design_review"})) == ["design", "design_review"]
     assert _ids(G.head_modules(g, "plan", {"design", "git"})) == ["design"]   # git is agent-only
+    assert _ids(G.head_modules(g, "plan", {"design_review"})) == []           # 子层不允许该模式，不反向拉 design
     assert _ids(G.head_modules(g, "agent", {"defects_write"})) == ["defects_write"]
     assert _ids(G.head_modules(g, "agent", {"defects_write", "defects"})) == []  # mutually exclusive
 
@@ -94,7 +96,8 @@ def test_tail_matches_prefix_globs_commands_paths_requires():
     assert ids(G.plan_tail(g, "agent", one(_call("run_cmd", {"command": "git status"})), set())) == []
     assert ids(G.plan_tail(g, "agent", one(_call("write_file", {"path": "src/App.TSX", "content": ""})), set())) == ["design"]
     assert ids(G.plan_tail(g, "agent", one(_call("write_file", {"path": "src/main.rs", "content": ""})), set())) == []
-    assert ids(G.plan_tail(g, "agent", one(_call("browser", {"action": "navigate"})), set())) == []
+    # browser 命中 design_review 且 design 未加载：requires 闭包自动把 design 补在同一批前面。
+    assert ids(G.plan_tail(g, "agent", one(_call("browser", {"action": "navigate"})), set())) == ["design", "design_review"]
     assert ids(G.plan_tail(g, "agent", one(_call("browser", {"action": "navigate"})), {"design"})) == ["design_review"]
 
 
@@ -110,6 +113,267 @@ def test_validate_rejects_bad_graph():
         G.validate(g2); raise AssertionError("must reject undeliverable module")
     except G.GraphError:
         pass
+    g3 = _synthetic_graph()
+    g3["signal_rules"] = {"ui": ["页面"]}
+    g3["modules"] = list(g3["modules"]) + [{
+        "id": "signal_unknown", "files": ["x"], "tail": {"signals": ["motion"]},
+    }]
+    try:
+        G.validate(g3); raise AssertionError("must reject tail.signals without a matching rule")
+    except G.GraphError:
+        pass
+    g4 = _synthetic_graph()
+    g4["modules"] = list(g4["modules"]) + [{
+        "id": "signal_no_rules", "files": ["x"], "tail": {"signals": ["ui"]},
+    }]
+    try:
+        G.validate(g4); raise AssertionError("must reject tail.signals when signal_rules is absent")
+    except G.GraphError:
+        pass
+
+
+def test_real_graph_design_tail_dependency_closure():
+    g, _ = G.load_default_graph()
+    # 空 loaded、无语义 hints，仅 browser 调用：design_review 命中后自动补齐 design，
+    # 同一个 anchor 只投递一次，且父层在前。
+    browser_only = [
+        {"role": "user", "content": "检查页面"},
+        _call("browser", {"action": "navigate", "url": "http://localhost:3000"}),
+        {"role": "tool", "tool_call_id": "c1", "content": "ok"},
+    ]
+    alone_plans = G.plan_tail(g, "agent", browser_only, set())
+    assert len(alone_plans) == 1 and alone_plans[0].anchor == 3, alone_plans
+    alone_mods = alone_plans[0].modules
+    assert alone_mods.count("design") == 1 and alone_mods.count("design_review") == 1, alone_mods
+    assert alone_mods.index("design") < alone_mods.index("design_review"), alone_mods
+
+    # 首轮语义没有 design 旗标，只写前端文件：文件尾触发 design，再按 requires 闭包补齐
+    # motion/data/implementation，顺序必须是 design 在前。
+    write_msgs = [
+        {"role": "user", "content": "创建一个页面"},
+        _call("write_file", {"path": "Demo.HTML", "content": "<input type=range>"}),
+        {"role": "tool", "tool_call_id": "c1", "content": "ok"},
+    ]
+    plans = G.plan_tail(g, "agent", write_msgs, set())
+    assert len(plans) == 1, plans
+    first = plans[0].modules
+    for mid in ("design", "design_implementation", "design_data", "design_motion"):
+        assert mid in first, (mid, first)
+    assert "design_review" not in first
+    assert first.index("design") < min(first.index(mid) for mid in ("design_implementation", "design_data", "design_motion"))
+
+    # 随后浏览器验收触发 design_review；此前已投递的设计模块不得重复。
+    browser_msgs = write_msgs + [
+        _call("browser", {"action": "navigate", "url": "http://localhost:3000"}),
+        {"role": "tool", "tool_call_id": "c1", "content": "ok"},
+    ]
+    plans2 = G.plan_tail(g, "agent", browser_msgs, set())
+    flat = [mid for plan in plans2 for mid in plan.modules]
+    assert len(plans2) == 2 and "design_review" in plans2[1].modules, plans2
+    assert flat.count("design") == 1 and flat.count("design_motion") == 1, flat
+    assert plans2[0] == plans[0], "追加后续消息不得改变早先锚点"
+
+    # 同一批工具调用里 browser 先于 write_file，仍要在本批做 requires 闭包。
+    batch = [
+        {"role": "user", "content": "创建并检查页面"},
+        {"role": "assistant", "content": "", "tool_calls": [
+            {"id": "a", "type": "function", "function": {"name": "browser", "arguments": G.json.dumps({"action": "navigate", "url": "http://localhost:3000"})}},
+            {"id": "b", "type": "function", "function": {"name": "write_file", "arguments": G.json.dumps({"path": "index.html", "content": "<div/>"})}},
+        ]},
+        {"role": "tool", "tool_call_id": "a", "content": "ok"},
+        {"role": "tool", "tool_call_id": "b", "content": "ok"},
+    ]
+    batch_plan = G.plan_tail(g, "agent", batch, set())[0]
+    assert "design" in batch_plan.modules and "design_review" in batch_plan.modules, batch_plan
+    assert batch_plan.modules.index("design") < batch_plan.modules.index("design_review")
+
+    # 跨批次：前一批 browser 命中但 design 未投递，后一批写文件补上 design 后，
+    # 先前的 design_review 必须在本批追补投递而不是被标成已交付却丢失正文。
+    after_browser = [
+        {"role": "user", "content": "检查页面后再写页面"},
+        _call("browser", {"action": "navigate", "url": "http://localhost:3000"}),
+        {"role": "tool", "tool_call_id": "c1", "content": "ok"},
+        _call("write_file", {"path": "index.html", "content": "<div/>"}),
+        {"role": "tool", "tool_call_id": "c1", "content": "ok"},
+    ]
+    after_plans = G.plan_tail(g, "agent", after_browser, set())
+    assert any("design_review" in p.modules for p in after_plans), after_plans
+    assert all("design" not in p.modules or p.modules.index("design") <= p.modules.index("design_review")
+               for p in after_plans if "design_review" in p.modules)
+
+
+def test_real_graph_semantic_signals_and_steering_tail():
+    g, _ = G.load_default_graph()
+    text = "把当前页面加上可拖动滑块、筛选联动和动画效果"
+    hits = G.signal_rule_hits(g, text)
+    signals, ui_context = G.resolve_semantic_signals(hits)
+    assert ui_context is True
+    assert {"ui", "motion", "data", "interaction"} <= signals, signals
+
+    plans = G.plan_tail(
+        g, "agent", [{"role": "user", "content": text}], set(),
+        signals_by_index={0: signals},
+    )
+    assert len(plans) == 1 and plans[0].anchor == 1, plans
+    mods = plans[0].modules
+    for mid in ("design", "design_data", "design_review", "design_motion"):
+        assert mid in mods, (mid, mods)
+    assert mods[0] == "design", "requires 依赖必须先于子层投递"
+    assert mods.index("design_data") < mods.index("design_motion")
+    plan_plans = G.plan_tail(
+        g, "plan", [{"role": "user", "content": text}], set(),
+        signals_by_index={0: signals},
+    )
+    assert plan_plans and plan_plans[0].modules[0] == "design", plan_plans
+
+    # 已经由 head 或前一条消息投递过 design 时，不重复贴它。
+    plans_loaded = G.plan_tail(
+        g, "agent", [{"role": "user", "content": text}], {"design"},
+        signals_by_index={0: signals},
+    )
+    assert "design" not in plans_loaded[0].modules
+    assert {"design_data", "design_review", "design_motion"} <= set(plans_loaded[0].modules)
+
+    # 中途插话只补新增层级；插话锚点之前已投递的 design 不再重复。
+    first_text = "先做一个页面"
+    steer_text = "[MICHAEL_USER_STEERING]\n\n再加筛选联动和动画效果"
+    s0 = G.detect_semantic_signals(g, first_text)
+    s1 = G.detect_semantic_signals(g, steer_text, ui_context=True)
+    assert "ui" in s0 and {"data", "interaction", "motion", "ui"} <= s1, (s0, s1)
+    steer_msgs = [
+        {"role": "user", "content": first_text},
+        {"role": "assistant", "content": "好的"},
+        {"role": "user", "content": steer_text},
+    ]
+    steer_plans = G.plan_tail(g, "agent", steer_msgs, set(), signals_by_index={0: s0, 2: s1})
+    assert [p.anchor for p in steer_plans] == [1, 3], steer_plans
+    assert steer_plans[0].modules == ["design"], steer_plans
+    assert set(steer_plans[1].modules) == {"design_data", "design_review", "design_motion"}, steer_plans
+
+    # 防误报：只读查看、源文件读取、后端筛选、普通状态知识都不应挂设计套件。
+    for neutral in (
+        "查看页面样式",
+        "读取 src/App.tsx",
+        "给后端接口加筛选和数据状态",
+        "React state management 是什么",
+    ):
+        assert G.detect_semantic_signals(g, neutral) == set(), neutral
+    assert G.detect_semantic_signals(g, "改成深色模式") == {"ui"}
+    assert "ui" in G.detect_semantic_signals(g, "再加筛选联动", ui_context=True)
+
+    # 只读工具与后端源码写入不触发设计尾部（writing 仍可因写文件命中，但不能有 design*）。
+    read_msgs = [
+        {"role": "user", "content": "读取 src/App.tsx"},
+        _call("read_file", {"path": "src/App.tsx"}),
+        {"role": "tool", "tool_call_id": "c1", "content": "ok"},
+    ]
+    assert G.plan_tail(g, "agent", read_msgs, set()) == []
+    rs_msgs = [
+        {"role": "user", "content": "改后端接口"},
+        _call("write_file", {"path": "src/main.rs", "content": "fn main() {}"}),
+        {"role": "tool", "tool_call_id": "c1", "content": "ok"},
+    ]
+    assert not any(mid.startswith("design") for p in G.plan_tail(g, "agent", rs_msgs, set()) for mid in p.modules)
+
+    # 语义尾部锚点不随后续消息漂移（前缀缓存不变）。
+    extended = [{"role": "user", "content": text}, {"role": "assistant", "content": "好的"}]
+    assert G.plan_tail(g, "agent", extended, set(), signals_by_index={0: signals}) == plans
+
+
+def test_real_graph_head_and_tail_requires_do_not_stall():
+    g, _ = G.load_default_graph()
+    for child in ("design_implementation", "design_data", "design_review", "design_motion"):
+        ids = _ids(G.head_modules(g, "agent", {child}))
+        assert ids and ids[0] == "design" and child in ids, (child, ids)
+    # 只给子层语义旗标（父层缺失）时，build_system 仍把 design core 先装配进去。
+    sys_txt, blocks = G.build_system(g, "agent", {"design_motion"}, None, G.DEFAULT_PROMPTS_V3)
+    assert "design_core" in blocks and "design_motion" in blocks, blocks
+    assert sys_txt.index("michael-design core") < sys_txt.index("michael-design motion layer")
+    # load_guide 是显式取指南，不能因父层未投递被 requires 拓扑过滤掉。
+    guide_msgs = [
+        {"role": "user", "content": "给我验收指南"},
+        _call("load_guide", {"id": "design_review"}),
+        {"role": "tool", "tool_call_id": "c1", "content": "ok"},
+    ]
+    assert [m for p in G.plan_tail(g, "agent", guide_msgs, set()) for m in p.modules] == ["design_review"]
+
+
+def test_tail_requires_closure_does_not_force_blocked_dependencies():
+    def graph_with(design_tail, review_tail):
+        return {
+            "version": 3,
+            "core": ["core"],
+            "modes": {"chat": ["chat"], "plan": ["plan"], "explorer": ["explorer"], "reviewer": ["reviewer"]},
+            "modules": [
+                {"id": "design", "files": ["design_core"], "tail": design_tail, "pull": "ui"},
+                {"id": "design_review", "files": ["design_verification"], "tail": review_tail, "pull": "verify"},
+            ],
+        }
+
+    def one(m):
+        return [{"role": "user", "content": "x"}, m, {"role": "tool", "tool_call_id": "c1", "content": "ok"}]
+
+    # 依赖被 not_called 挡住：即使 browser 命中 design_review，也绝不强行补 design。
+    blocked = graph_with(
+        {"modes": ["agent"], "tools": ["write_file"], "not_called": ["browser"]},
+        {"modes": ["agent"], "tools": ["browser"], "requires": ["design"]},
+    )
+    G.validate(blocked)
+    assert G.plan_tail(blocked, "agent", one(_call("browser", {"action": "navigate"})), set()) == []
+    blocked_later = one(_call("browser", {"action": "navigate"})) + [
+        _call("write_file", {"path": "a.html", "content": ""}),
+        {"role": "tool", "tool_call_id": "c1", "content": "ok"},
+    ]
+    # seen_tools 累积后 not_called 仍然永久挡住 design，design_review 继续等待。
+    assert G.plan_tail(blocked, "agent", blocked_later, set()) == []
+
+    # 依赖被显式 min_calls 挡住：browser 单独命中时不强行补；等 design 自己累计到阈值后，
+    # 先前命中的 design_review 与 design 在同一批补齐，且 design 在前。
+    gated = graph_with(
+        {"modes": ["agent"], "tools": ["write_file"], "min_calls": 2},
+        {"modes": ["agent"], "tools": ["browser"], "requires": ["design"]},
+    )
+    G.validate(gated)
+    assert G.plan_tail(gated, "agent", one(_call("browser", {"action": "navigate"})), set()) == []
+    gated_msgs = one(_call("browser", {"action": "navigate"})) + [
+        {"role": "assistant", "content": "", "tool_calls": [
+            {"id": "w1", "type": "function", "function": {"name": "write_file", "arguments": G.json.dumps({"path": "a.html", "content": ""})}},
+            {"id": "w2", "type": "function", "function": {"name": "write_file", "arguments": G.json.dumps({"path": "b.html", "content": ""})}},
+        ]},
+        {"role": "tool", "tool_call_id": "w1", "content": "ok"},
+        {"role": "tool", "tool_call_id": "w2", "content": "ok"},
+    ]
+    gated_plans = G.plan_tail(gated, "agent", gated_msgs, set())
+    assert len(gated_plans) == 1 and gated_plans[0].anchor == 6, gated_plans
+    assert gated_plans[0].modules == ["design", "design_review"], gated_plans
+
+
+def test_real_graph_mixed_signal_file_browser_tail_has_no_duplicates():
+    g, _ = G.load_default_graph()
+    first = "先做一个页面"
+    steer = "[MICHAEL_USER_STEERING]\n\n再加筛选联动和动画效果"
+    hints = {
+        0: G.detect_semantic_signals(g, first),
+        5: G.detect_semantic_signals(g, steer, ui_context=True),
+    }
+    msgs = [
+        {"role": "user", "content": first},
+        _call("write_file", {"path": "demo.html", "content": "<input type=range>"}),
+        {"role": "tool", "tool_call_id": "c1", "content": "ok"},
+        _call("browser", {"action": "navigate", "url": "http://localhost:3000"}),
+        {"role": "tool", "tool_call_id": "c1", "content": "ok"},
+        {"role": "user", "content": steer},
+    ]
+    plans = G.plan_tail(g, "agent", msgs, set(), signals_by_index=hints)
+    assert [p.anchor for p in plans] == [1, 3, 5], plans
+    flat = [mid for p in plans for mid in p.modules]
+    assert len(flat) == len(set(flat)), flat
+    for mid in ("design", "writing", "design_implementation", "design_data",
+                "design_motion", "automation", "design_review"):
+        assert mid in flat, (mid, flat)
+    # 追加不命中新规则的后续消息，既有锚点与内容逐字节不变。
+    extended = msgs + [{"role": "assistant", "content": "好了"}]
+    assert G.plan_tail(g, "agent", extended, set(), signals_by_index=hints) == plans
 
 
 def test_prompt_family_mapping():

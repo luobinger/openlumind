@@ -23,6 +23,12 @@ Derived body support: `derived="defect_classes_writing"` is ported via
 `derived_defect_classes_writing()` (matching `prompts.rs::defect_classes_for_writing`).
 Other unsupported `derived` values raise `DerivedUnsupported` at `validate()`/`module_text()`.
 
+Local gateway hardening beyond the Rust port:
+  - requires 依赖闭包：子旗标/同批工具命中缺失父层时自动补齐并按拓扑排序，避免
+    design_motion/data/review 因 design 不在场永久卡死；
+  - `signal_rules` + `tail.signals`：运行中用户插话/语义信号在对应 user 消息后补载
+    指南，不改写 messages[0]（前缀缓存稳定）；Rust 端会忽略这些可选字段。
+
 Plaintext note: the repo's `product/server/prompts/*.txt` and `prompt_graph.json` are
 plaintext (verified), so no prompt_crypto decryption is needed for local use.
 """
@@ -32,6 +38,7 @@ import json
 import os
 import re
 from dataclasses import dataclass, field
+from functools import lru_cache
 from typing import Any, Callable, Iterable
 
 GRAPH_VERSION = 3
@@ -43,6 +50,7 @@ MODEL_NOTES_MODULE = "model_notes"
 PATH_ARGS = ("path", "paths", "file", "files", "dest", "target", "filename")
 SUPPORTED_DERIVED = frozenset({"defect_classes_writing"})
 _ID_RE = re.compile(r"^[a-z0-9_]+$")
+_INTERNAL_SIGNAL_NAMES = frozenset({"action", "backend"})
 
 
 class GraphError(ValueError):
@@ -75,6 +83,17 @@ def validate(graph: dict) -> None:
     for mode in ("chat", "plan", "explorer", "reviewer"):
         if not modes.get(mode):
             raise GraphError(f"prompt graph mode {mode} is missing or empty")
+    signal_rules = graph.get("signal_rules")
+    if signal_rules is not None:
+        if not isinstance(signal_rules, dict):
+            raise GraphError("prompt graph signal_rules must be an object")
+        for name, terms in signal_rules.items():
+            if not isinstance(name, str) or not _ID_RE.match(name):
+                raise GraphError(f"prompt graph signal name is not [a-z0-9_]: {name!r}")
+            if not isinstance(terms, list) or not terms or any(
+                not isinstance(term, str) or not term.strip() for term in terms
+            ):
+                raise GraphError(f"prompt graph signal {name} must have a non-empty list of terms")
     seen = set()
     ids = {m.get("id") for m in graph.get("modules") or []}
     for m in graph.get("modules") or []:
@@ -95,13 +114,24 @@ def validate(graph: dict) -> None:
             mc = tail.get("min_calls")
             if not isinstance(mc, int) or isinstance(mc, bool) or mc < 1:
                 raise GraphError(f"prompt module {mid} has invalid tail.min_calls: {mc!r}")
+        tail_signals = tail.get("signals") or []
+        if not isinstance(tail_signals, list) or any(
+            not isinstance(sig, str) or not _ID_RE.match(sig) for sig in tail_signals
+        ):
+            raise GraphError(f"prompt module {mid} has invalid tail.signals: {tail_signals!r}")
+        if tail_signals:
+            if not isinstance(signal_rules, dict):
+                raise GraphError(f"prompt module {mid} uses tail.signals but graph has no signal_rules")
+            missing = [sig for sig in tail_signals if sig not in signal_rules]
+            if missing:
+                raise GraphError(f"prompt module {mid} uses unknown signal(s): {', '.join(missing)}")
         reqs = list((m.get("head") or {}).get("requires") or []) + list(tail.get("requires") or [])
         for req in reqs:
             if req not in ids:
                 raise GraphError(f"prompt module {mid} requires unknown module {req}")
 
 
-# ---------- head selection (port of head_modules) ----------
+# ---------- head selection (port of head_modules + requires closure) ----------
 def _mode_allowed(modes: Iterable[str], mode: str) -> bool:
     modes = list(modes or [])
     if not modes:
@@ -109,26 +139,120 @@ def _mode_allowed(modes: Iterable[str], mode: str) -> bool:
     return mode in modes
 
 
-def head_modules(graph: dict, mode: str, flags: set[str]) -> list[dict]:
-    out: list[dict] = []
-    loaded: set[str] = set()
-    for m in graph.get("modules") or []:
-        head = m.get("head")
-        if not head:
-            continue
-        if not _mode_allowed(head.get("modes"), mode):
-            continue
-        if any(f in flags for f in (head.get("not_flags") or [])):
-            continue
-        by_flag = any(f in flags for f in (head.get("flags") or []))
-        by_default = bool(head.get("unjudged_default")) and ("unjudged" in flags)
-        if not (by_flag or by_default):
-            continue
-        if not all(r in loaded for r in (head.get("requires") or [])):
-            continue
-        loaded.add(m["id"])
-        out.append(m)
+def _module_mode_allowed(spec: dict, mode: str) -> bool:
+    head = spec.get("head") or {}
+    tail = spec.get("tail") or {}
+    if not head and not tail:
+        return mode == "agent"
+    return bool(
+        (head and _mode_allowed(head.get("modes"), mode))
+        or (tail and _mode_allowed(tail.get("modes"), mode))
+    )
+
+
+def _module_requires(spec: dict) -> list[str]:
+    out: list[str] = []
+    for field in ("head", "tail"):
+        for req in (spec.get(field) or {}).get("requires") or []:
+            if req not in out:
+                out.append(req)
     return out
+
+
+def _head_requested(m: dict, mode: str, flags: set[str]) -> bool:
+    head = m.get("head")
+    if not head:
+        return False
+    if not _mode_allowed(head.get("modes"), mode):
+        return False
+    if any(f in flags for f in (head.get("not_flags") or [])):
+        return False
+    by_flag = any(f in flags for f in (head.get("flags") or []))
+    by_default = bool(head.get("unjudged_default")) and ("unjudged" in flags)
+    return by_flag or by_default
+
+
+def _head_dependency_allowed(m: dict, mode: str, flags: set[str]) -> bool:
+    head = m.get("head")
+    if not head:
+        return False
+    if not _mode_allowed(head.get("modes"), mode):
+        return False
+    return not any(f in flags for f in (head.get("not_flags") or []))
+
+
+def _topo_ordered(
+    modules: list[dict],
+    selected: set[str],
+    require_field: str,
+    satisfied: set[str] | None = None,
+) -> list[dict]:
+    """Return selected modules with each `requires` dependency before its dependents.
+
+    图里本来按目录顺序排好，但一旦靠行为信号/批次内多次调用触发，某个模块先命中、
+    它要求的 `design` 后命中时，单遍遍历会永久跳过它。按依赖拓扑重排后，同一次投递里
+    `design` 一定在前，且没有依赖的模块仍保持目录顺序（前缀缓存需要可复现的顺序）。
+    """
+    by_id = {m["id"]: m for m in modules}
+    satisfied = set(satisfied or ())
+    out: list[dict] = []
+    state: dict[str, int] = {}
+    emitted: set[str] = set()
+
+    def visit(mid: str) -> bool:
+        status = state.get(mid)
+        if status == 2:
+            return mid in emitted
+        if status == 3:
+            return False
+        if status == 1:
+            return False
+        spec = by_id.get(mid)
+        if spec is None:
+            return False
+        state[mid] = 1
+        reqs = _module_requires(spec) if require_field == "all" else (
+            (spec.get(require_field) or {}).get("requires") or []
+        )
+        ok = True
+        for req in reqs:
+            if req in selected:
+                if not visit(req):
+                    ok = False
+                    break
+            elif req not in satisfied:
+                ok = False
+                break
+        state[mid] = 2 if ok else 3
+        if ok:
+            emitted.add(mid)
+            out.append(spec)
+        return ok
+
+    for m in modules:
+        if m["id"] in selected:
+            visit(m["id"])
+    return out
+
+
+def head_modules(graph: dict, mode: str, flags: set[str]) -> list[dict]:
+    modules = graph.get("modules") or []
+    by_id = {m["id"]: m for m in modules}
+    wanted = {m["id"] for m in modules if _head_requested(m, mode, flags)}
+    changed = True
+    while changed:
+        changed = False
+        for mid in list(wanted):
+            spec = by_id.get(mid) or {}
+            for req in (spec.get("head") or {}).get("requires") or []:
+                if req in wanted:
+                    continue
+                dep = by_id.get(req)
+                if dep is not None and _head_dependency_allowed(dep, mode, flags):
+                    wanted.add(req)
+                    changed = True
+    selected = {mid for mid in wanted if mid in by_id and _head_dependency_allowed(by_id[mid], mode, flags)}
+    return _topo_ordered(modules, selected, "head")
 
 
 # ---------- tail matching (port of tail_matches + helpers) ----------
@@ -196,6 +320,93 @@ def _tail_matches(tail: dict, call: CallView) -> bool:
     return False
 
 
+@lru_cache(maxsize=None)
+def _ascii_term_pattern(term: str) -> re.Pattern[str]:
+    parts = [re.escape(part) for part in re.split(r"[\s_-]+", term) if part]
+    return re.compile(r"(?<![a-z0-9])" + r"[\s_-]+".join(parts) + r"(?![a-z0-9])")
+
+
+def _term_matches(text: str, term: str) -> bool:
+    term = str(term or "").strip().casefold()
+    if not term:
+        return False
+    if re.search(r"[a-z0-9]", term):
+        # 英文词按词边界匹配，避免 `ui` 命中 build、`api` 命中 capital；连字符/空格
+        # 视为可互换分隔符，覆盖 "front end" 与 "front-end" 两种写法。
+        return _ascii_term_pattern(term).search(text) is not None
+    return term in text
+
+
+def signal_rule_hits(graph: dict, text: str) -> set[str]:
+    rules = graph.get("signal_rules")
+    if not isinstance(rules, dict) or not isinstance(text, str) or not text.strip():
+        return set()
+    haystack = text.casefold()
+    return {
+        name for name, terms in rules.items()
+        if isinstance(terms, list) and any(_term_matches(haystack, term) for term in terms)
+    }
+
+
+def resolve_semantic_signals(hits: Iterable[str], ui_context: bool = False) -> tuple[set[str], bool]:
+    """把词面命中收敛成可投递的设计信号，并返回下一轮的 UI 上下文。
+
+    两个防误报边界：
+    - 纯 Web 浏览/后端任务（只命中 review/backend/data）不得因为出现"筛选""状态"就挂设计层；
+    - "查看页面样式"这类只读动作只继承 UI 上下文，本身不触发补载，避免每句只读对话都追加指南。
+    """
+    hit = set(hits or ())
+    explicit_ui = "ui" in hit
+    if "backend" in hit and not explicit_ui:
+        return set(), False
+    has_ui = explicit_ui or (ui_context and "backend" not in hit)
+    next_ui_context = has_ui
+    if not has_ui:
+        return set(), next_ui_context
+    if "action" not in hit and not (hit & {"motion", "data", "interaction", "review"}):
+        return set(), next_ui_context
+    signals = hit - _INTERNAL_SIGNAL_NAMES
+    signals.add("ui")
+    return signals, next_ui_context
+
+
+def detect_semantic_signals(graph: dict, text: str, *, ui_context: bool = False) -> set[str]:
+    signals, _ = resolve_semantic_signals(signal_rule_hits(graph, text), ui_context=ui_context)
+    return signals
+
+
+def _signal_module_ids(graph: dict, mode: str, signals: Iterable[str]) -> list[str]:
+    sigs = set(signals or ())
+    if not sigs:
+        return []
+    modules = graph.get("modules") or []
+    by_id = {m["id"]: m for m in modules}
+    selected = set()
+    for m in modules:
+        tail = m.get("tail") or {}
+        if tail and _mode_allowed(tail.get("modes"), mode) and (set(tail.get("signals") or []) & sigs):
+            selected.add(m["id"])
+    if not selected:
+        return []
+    changed = True
+    while changed:
+        changed = False
+        for mid in list(selected):
+            spec = by_id.get(mid) or {}
+            for req in _module_requires(spec):
+                if req in selected or req not in by_id:
+                    continue
+                dep = by_id[req]
+                head = dep.get("head") or {}
+                tail = dep.get("tail") or {}
+                if (head and _mode_allowed(head.get("modes"), mode)) or (
+                    tail and _mode_allowed(tail.get("modes"), mode)
+                ):
+                    selected.add(req)
+                    changed = True
+    return [m["id"] for m in _topo_ordered(modules, selected, "all")]
+
+
 def _calls_of(message: dict) -> list[CallView]:
     out: list[CallView] = []
     for c in message.get("tool_calls") or []:
@@ -233,16 +444,71 @@ def _is_tool_result_message(message: dict) -> bool:
     return False
 
 
-def plan_tail(graph: dict, mode: str, messages: list[dict], loaded: set[str]) -> list[TailPlan]:
+def plan_tail(
+    graph: dict,
+    mode: str,
+    messages: list[dict],
+    loaded: set[str],
+    signals_by_index: dict[int, Iterable[str]] | None = None,
+) -> list[TailPlan]:
     delivered = set(loaded)
     seen_tools: set[str] = set()
     match_counts: dict[str, int] = {}
     plans: list[TailPlan] = []
-    by_id = {m["id"]: m for m in (graph.get("modules") or [])}
+    modules = graph.get("modules") or []
+    by_id = {m["id"]: m for m in modules}
+
+    def _not_called_blocked(tail: dict) -> bool:
+        not_called = tail.get("not_called") or []
+        return bool(not_called and any(
+            _tool_matches(p, t) for p in not_called for t in seen_tools
+        ))
+
+    def _tail_threshold(tail: dict) -> int:
+        min_calls = tail.get("min_calls")
+        return min_calls if isinstance(min_calls, int) and min_calls >= 1 else 1
+
+    def _tail_trigger_satisfied(spec: dict) -> bool:
+        tail = spec.get("tail") or {}
+        if not tail or not _mode_allowed(tail.get("modes"), mode):
+            return False
+        if _not_called_blocked(tail):
+            return False
+        return match_counts.get(spec["id"], 0) >= _tail_threshold(tail)
+
+    def _dependency_enterable(spec: dict) -> bool:
+        tail = spec.get("tail") or {}
+        if not _module_mode_allowed(spec, mode):
+            return False
+        if _not_called_blocked(tail):
+            return False
+        # 只有显式声明 min_calls 才构成依赖的硬门槛：design 这类兜底父层没有
+        # min_calls，浏览器单独命中时仍应自动补进；带阈值的模块必须等自己的命中数够。
+        if "min_calls" in tail and match_counts.get(spec["id"], 0) < _tail_threshold(tail):
+            return False
+        return True
+
     i = 0
     n = len(messages)
     while i < n:
         m = messages[i]
+        if m.get("role") != "assistant":
+            sigs = signals_by_index.get(i) if isinstance(signals_by_index, dict) else None
+            if m.get("role") == "user" and sigs:
+                here_sig: list[str] = []
+                for mid in _signal_module_ids(graph, mode, sigs):
+                    if mid in delivered:
+                        continue
+                    spec = by_id.get(mid) or {}
+                    tail = spec.get("tail") or {}
+                    if _not_called_blocked(tail):
+                        continue
+                    delivered.add(mid)
+                    here_sig.append(mid)
+                if here_sig:
+                    plans.append(TailPlan(anchor=i + 1, modules=here_sig, unknown=[]))
+            i += 1
+            continue
         calls = _calls_of(m) if m.get("role") == "assistant" else []
         if not calls:
             i += 1
@@ -254,6 +520,8 @@ def plan_tail(graph: dict, mode: str, messages: list[dict], loaded: set[str]) ->
             seen_tools.add(call.name)
         here: list[str] = []
         unknown: list[str] = []
+        # load_guide 是模型的显式动作，仍按调用顺序立即投递；它也可以成为同一批其他
+        # 尾部的 requires 依赖。
         for call in calls:
             if call.name == LOAD_GUIDE_TOOL:
                 args = call.args if isinstance(call.args, dict) else {}
@@ -273,25 +541,66 @@ def plan_tail(graph: dict, mode: str, messages: list[dict], loaded: set[str]) ->
                     if rid not in unknown:
                         unknown.append(rid)
                 continue
-            for spec in graph.get("modules") or []:
+        # 先数这一批调用的命中次数，再在整批上做 requires 闭包。旧实现按调用逐条判断，
+        # 浏览器先于 write_file 时 design_review 会被永久跳过；而且 `design` 须先到，
+        # 才轮到 motion/data/review。闭包让同一批调用无论顺序都能满足依赖。
+        matching_here: dict[str, int] = {}
+        for call in calls:
+            if call.name == LOAD_GUIDE_TOOL:
+                continue
+            for spec in modules:
                 tail = spec.get("tail")
-                if not tail:
+                if not tail or spec["id"] in delivered or not _mode_allowed(tail.get("modes"), mode):
                     continue
-                if spec["id"] in delivered or not _mode_allowed(tail.get("modes"), mode):
-                    continue
-                not_called = tail.get("not_called") or []
-                if not_called and any(_tool_matches(p, t) for p in not_called for t in seen_tools):
-                    continue
-                if not all(r in delivered for r in (tail.get("requires") or [])):
+                if _not_called_blocked(tail):
                     continue
                 if _tail_matches(tail, call):
                     mid = spec["id"]
-                    match_counts[mid] = match_counts.get(mid, 0) + 1
-                    min_calls = tail.get("min_calls")
-                    threshold = min_calls if isinstance(min_calls, int) and min_calls >= 1 else 1
-                    if match_counts[mid] >= threshold:
-                        delivered.add(mid)
-                        here.append(mid)
+                    matching_here[mid] = matching_here.get(mid, 0) + 1
+        for mid, count in matching_here.items():
+            match_counts[mid] = match_counts.get(mid, 0) + count
+        # 已满足 tail 命中（含累计 match_counts 达标）的模块做 requires 闭包：
+        # 父层若 mode 允许且未被 not_called/min_calls 明确挡住，自动补进本批并排在前；
+        # 父层被挡住时子模块不投递但保留命中计数，等待后续批次父层解锁。
+        roots = [
+            spec["id"] for spec in modules
+            if spec["id"] not in delivered and _tail_trigger_satisfied(spec)
+        ]
+        batch_added: set[str] = set()
+
+        def _collect(mid: str, stack: frozenset[str]) -> set[str] | None:
+            if mid in delivered or mid in batch_added:
+                return set()
+            if mid in stack:
+                return None
+            spec = by_id.get(mid)
+            if spec is None or not _dependency_enterable(spec):
+                return None
+            needed: set[str] = set()
+            for req in _module_requires(spec):
+                if req in delivered or req in batch_added:
+                    continue
+                got = _collect(req, stack | {mid})
+                if got is None:
+                    return None
+                needed |= got
+            needed.add(mid)
+            return needed
+
+        for root in roots:
+            needed = _collect(root, frozenset())
+            if needed is not None:
+                batch_added |= needed
+        delivered.update(batch_added)
+        newly_delivered = batch_added
+        # 尾部触发必须满足 requires；load_guide 是模型显式取指南，保持旧契约直接投递，
+        # 不能因为父层还没投递就被拓扑过滤掉。
+        ordered_tail = [
+            spec["id"] for spec in _topo_ordered(
+                modules, newly_delivered, "all", satisfied=delivered
+            )
+        ]
+        here = ordered_tail + [mid for mid in here if mid not in ordered_tail]
         if here or unknown:
             plans.append(TailPlan(anchor=anchor, modules=here, unknown=unknown))
         i = max(anchor, i + 1)

@@ -1,5 +1,5 @@
 import { createLedger, nextDecision, taskDecision, mergeToolIdentity, requireToolCallIds, isTermtaskStarting, isExecutionUnknown } from './decision.js';
-import { inspectReceipt, isCommand, isWriting, keepsEvidence, isDocOnlyWrite, workspaceMutationFor, checkMatchesEvidence, formatExpectedCommand } from './evidence.js';
+import { inspectReceipt, isCommand, isWriting, keepsEvidence, isDocOnlyWrite, callRequiresInteraction, workspaceMutationFor, checkMatchesEvidence, formatExpectedCommand } from './evidence.js';
 
 /** 消费一次已结束的模型流。完整的参数不等于完整的调用，终止原因和结束帧缺一不可。 */
 async function readRound(events, signal) {
@@ -218,16 +218,26 @@ export function runtimeFor({session, root, prompt, origin}, {journal, live, stop
     }
     return value;
   }
+  const interactionHint = value => value?.interactionRequired && value?.interactionVerified === false
+    ? ' 当前目标包含交互/动效/数据联动：静态截图或仅页面 check 不能作为交互验收证据；请用 browser 执行真实交互并 assert 关键状态，或用带 expect* 的 batch 验证。'
+    : '';
+  const addInteractionHint = (text, value) => {
+    const hint = interactionHint(value);
+    return hint && !/(?:交互\/动效\/数据联动|交互页面执行 browser)/.test(String(text || '')) ? String(text || '') + hint : text;
+  };
   /** 预判不写任务，异步检查返回后用最新修订重新判断。 */
   function preview(run, legacy, map) {
     const v=verdict(run);
     const reason=!alive()?'CANCELLED':blocked || (pending(run)?'JOB_PENDING':null);
     const decision=taskDecision(v,legacy,reason);
-    if (!decision?.allow || !map || map.ok===true || map.status==='code-map-unavailable') return decision;
+    const withHint = value => value && value.allow === false && value.feedback
+      ? { ...value, feedback: addInteractionHint(value.feedback, v) }
+      : value;
+    if (!decision?.allow || !map || map.ok===true || map.status==='code-map-unavailable') return withHint(decision);
     const missing=Array.isArray(map.missing) && map.missing.length && map.diagnostics?.some(d=>d.code==='required_group_missing');
     const refused=taskDecision(v,legacy,missing?'REQUIRED_GROUP_MISSING':'CHECK_UNAVAILABLE');
     if (missing) refused.feedback+=' 相关路径（仅数据）'+JSON.stringify(map.missing.slice(0,10)).slice(0,1000);
-    return refused;
+    return withHint(refused);
   }
   function acceptance(run, task, legacy, map) {
     const decision=preview(run,legacy,map);
@@ -246,7 +256,9 @@ export function runtimeFor({session, root, prompt, origin}, {journal, live, stop
   async function beforeStop(run) {
     await pendingSync;
     let map;
-    const rev=verdict(run).changeRev;
+    const before=verdict(run);
+    const rev=before.changeRev;
+    const goal=before.goalRev;
     if (canCheckStop(run)) {
       try { map=await stop(); } catch { map={ok:false}; }
     }
@@ -254,7 +266,10 @@ export function runtimeFor({session, root, prompt, origin}, {journal, live, stop
     if (handle && !cancelled && blocked!=='RESULT_UNKNOWN') {
       try { await syncLedgerNow(); } catch { /* 故障已在 syncLedgerNow 内记为 STORE_UNAVAILABLE */ }
     }
+    // Stop 在途时若只推进了目标修订，丢弃旧地图让 verdict 决定 CHECK_STALE/重验，
+    // 不要把可补救的目标变化误报成 CHECK_UNAVAILABLE；工作区真变了才直接作废地图。
     if (map && rev!==v.changeRev) map={ok:false};
+    else if (map && goal!==v.goalRev) map=null;
     const missing=Array.isArray(map?.missing)?map.missing.slice(0,10):[];
     const key=JSON.stringify([v.goalRev,v.changeRev,v.reason,missing]);
     const attempts=retries.get(key)||0;
@@ -268,15 +283,23 @@ export function runtimeFor({session, root, prompt, origin}, {journal, live, stop
         const pendingRequired=(snap?.checks||[]).filter(c=>c.required&&!snap.evidence?.some(e=>e.changeRev===v.changeRev&&(e.goalRev??0)>=(c.goalRev??0)&&e.verdict==='verified'&&checkMatchesEvidence(c.expected||{},e.facts?.subjectKey||e.checkId,root))).map(c=>formatExpectedCommand(c.expected,root,c.kind)).filter(Boolean).slice(0,5);
         if (pendingRequired.length) decision.content+=` 待通过必检项：${pendingRequired.join('、')}。`;
         if (lastUnrecognizedCmd && lastUnrecognizedCmd.rev===v.changeRev) {
-          decision.content+=` 上次命令（${lastUnrecognizedCmd.command}）未构成有效验证证据；请运行独立的测试、类型/语法检查或构建命令（避免用管道 |、分号 ;、重定向或 && 拼接），或对 HTML/页面产物执行 preview(action="check")。`;
+          const previewAction = v.interactionRequired
+            ? '对交互页面执行 browser 交互并 assert 关键状态（仅截图或 check 不够）'
+            : '对 HTML/页面产物执行 preview(action="check")';
+          decision.content+=` 上次命令（${lastUnrecognizedCmd.command}）未构成有效验证证据；请运行独立的测试、类型/语法检查或构建命令（避免用管道 |、分号 ;、重定向或 && 拼接），或${previewAction}。`;
         } else if (decision.reason==='EMPTY_SUITE') {
           decision.content+=' 测试输出未包含非 0 通过计数，请检查测试发现路径或改跑实际执行用例的验证命令。';
         } else if (decision.reason==='CHECK_MISSING' || decision.reason==='CHECK_STALE') {
-          decision.content+=' 请针对当前改动运行独立的测试、类型/语法检查或构建命令（如 npm test / pytest / cargo test / cargo check / tsc --noEmit / node --check，避免管道或重定向拼接），或对 HTML/页面产物执行 preview(action="check")。';
+          const previewAction = v.interactionRequired
+            ? '对交互页面执行 browser 真实交互并 assert 关键状态（仅截图或 check 不够）'
+            : '对 HTML/页面产物执行 preview(action="check")';
+          decision.content+=` 请针对当前改动运行独立的测试、类型/语法检查或构建命令（如 npm test / pytest / cargo test / cargo check / tsc --noEmit / node --check，避免管道或重定向拼接），或${previewAction}。`;
         }
+        decision.content=addInteractionHint(decision.content, v);
       }
     } else if (alive() && decision.reason && decision.action!=='wait_jobs') {
       run._incompleteReason ||= decision.reason;
+      decision.content=addInteractionHint(decision.content, v);
       if (map?.ok!==false) notify(decision.content);
     }
     finalResult=decision;
@@ -357,6 +380,7 @@ export function runtimeFor({session, root, prompt, origin}, {journal, live, stop
       // 实际写入（日记/摘要/回执 mutated）与工作区受验证内容变更（change_rev/验证义务）分开：
       // 只有解析后的目标全部证明在工作区外时才不推进修订；命令、未知目标、解析失败一律严格。
       workspaceMutated=mutated && (recheckRequired || await workspaceMutationFor(call,mutated,{roots:workspaceRoots(),resolveTargets}));
+      if (workspaceMutated && callRequiresInteraction(call, targets)) ledger.requireInteraction();
       if (ok && !check?.reason && (check?.kind==='preview' || ((result?.actualUrl || result?.browserUrl) && run?._devServer?.url))) {
         ledger.clearPageIssue();
       }

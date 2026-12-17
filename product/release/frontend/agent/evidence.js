@@ -254,6 +254,33 @@ export const isCommand = call => {
   if (type === 'worktree') return false;
   return commands.has(type);
 };
+const INTERACTION_FILE = /\.(?:html?|js|jsx|ts|tsx|vue|svelte)$/i;
+const INTERACTION_CONTENT = /(?:<script\b|addEventListener\s*\(|\bon(?:click|input|change|drag|drop|mousedown|mouseup|mousemove|touchstart|touchmove|keydown|keyup|submit)\s*=|\bon:(?:click|input|change|drag\w*)\s*=|\bv-on:|\b@(?:click|input|change)\s*=|\bdraggable\s*=|\btype\s*=\s*["']range["']|\brole\s*=\s*["']slider["']|\buseState\s*\(|\brequestAnimationFrame\s*\(|\bsetInterval\s*\(|document\.querySelector)/i;
+const CONTENT_FIELDS = ['content', 'new_string', 'newString', 'new_str', 'new_text', 'newText', 'replacement', 'replaceString', 'replaceWith', 'text'];
+
+function callContentTexts(call) {
+  const texts = [];
+  for (const key of CONTENT_FIELDS) {
+    if (typeof call?.[key] === 'string') texts.push(call[key]);
+  }
+  for (const item of (Array.isArray(call?.edits) ? call.edits : [])) {
+    for (const key of CONTENT_FIELDS) {
+      if (typeof item?.[key] === 'string') texts.push(item[key]);
+    }
+  }
+  return texts;
+}
+
+/** 写入真实前端文件且新增了明确的脚本/事件/滑块信号时，也要进入交互验收，而不能只看静态截图。 */
+export function callRequiresInteraction(call, targets = []) {
+  if (!call || typeof call !== 'object' || !isWriting(call)) return false;
+  const paths = [...(Array.isArray(targets) ? targets : []), call.path, call.to, call.dest, ...(Array.isArray(call.paths) ? call.paths : [])]
+    .filter(value => typeof value === 'string' && value.trim());
+  if (!paths.length) return false;
+  if (paths.some(value => /\.slides\.html?$/i.test(value.trim()))) return false;
+  if (!paths.some(value => INTERACTION_FILE.test(value.trim()))) return false;
+  return callContentTexts(call).some(text => INTERACTION_CONTENT.test(text));
+}
 /** 仅当所有写入目标都明确是非执行文档/素材时才免除默认测试门槛；未知路径或源码一律严格校验。 */
 export function isDocOnlyWrite(call, targets = []) {
   if (!call || !isWriting(call) || keepsEvidence(call)) return false;
@@ -808,11 +835,110 @@ export function requiredChecks(prompt, root) {
   return new Set(parseRequiredChecks(prompt, root).map(item => item.key));
 }
 
-/** 解析插话是否新增必检项或明确要求重验，普通补充解释不递增 goalRev。 */
-export function goalUpdate(items, root) {
+// 目标变更判据只认可落地的改动，不认“好看一点/优化一下”这类主观语气词：
+// 每来一句评价就递增 goalRev，会让旧预览永远作废并陷入自动重跑死循环。
+const GOAL_NEGATION = /(?:不要|不用|不需要|无需|不必|请勿|禁止|禁用|忽略|跳过|撤回|取消|算了|不用管|别管|先不改|保持不变|保持原样|维持原样|不涉及|无关|不做|不加|不改|不实现|不换|不动)|(?:^|[^特区分类])别(?:再|动|加|改|重跑|管|弄|碰|调|换|误|忘|写|实现)|\b(?:don't|do not|no need to|skip|ignore|cancel|revert|leave (?:it|that|this)|keep (?:it|that|this) as is)\b/i;
+const GOAL_PRESERVE = /^(?:请|麻烦)?(?:先)?(?:保留|保持|维持|沿用|继续用|继续保留)/;
+const GOAL_QUESTION = /[?？]|(?:吗|呢|么)\s*[。.!！]*$|(?:为什么|为何|怎么|如何|怎么样|怎样|什么|是否|有没有|是不是|行不行|能否|能不能|可不可以|多少|哪里|哪个|哪种)|^(?:why|how|what|which|when|where|who|is|are|am|was|were|do|does|did|can|could|would|will|should|may|might)\b|\b(?:does|do we|is it)\b/i;
+const GOAL_POLITE_START = /^(?:你?能|可以|能否|可不可以|能不能|麻烦|请|帮我|帮忙|(?:can|could|would|will)\s+you\b|please\b)/i;
+const GOAL_POLITE_END = /(?:可以吗|行吗|好吗|好不好|可不可以)[？?]?\s*$/;
+const GOAL_EXPLANATION = /^(?:你?能|可以|能否|可不可以|能不能|麻烦|请|帮我|帮忙)?\s*(?:解释|说明|介绍|分析|讲讲|讲一下|说一下)(?:一下|下)?|(?:只|仅)(?:做|做的是|进行)?(?:解释|说明|介绍)|^补充说明[:：]\s*(?:这里|以下)?(?:只|仅)?(?:做)?(?:解释|说明)|^说明[:：]\s*(?:这里|以下)?(?:只|仅)?(?:做)?(?:解释|说明)|^(?:(?:can|could|would|will)\s+you\s+|please\s+)?(?:explain|describe)\b|\b(?:what does|what is|how does|why does)\b/i;
+const GOAL_HISTORY = /^已(?:经)?[^，。！？]{0,24}(?:加上|添加|新增|增加|实现|改成|改为|换成|做成|做|写|完成|修复|更新|加|改)[^，。！？]{0,24}(?:了|过|$)|(?:已经|刚才|刚刚|之前|上次|此前)[^，。！？]{0,24}(?:加上|添加|新增|增加|实现|改成|改为|换成|做成|做|写|完成|修复|更新|加|改)[^，。！？]{0,24}(?:了|过|$)|^(?:目前|现在|当前)(?:已经|有|是|已有|存在|可以|能|已)|(?:现在|目前|当前)[^，。！？]{0,24}(?:已经|已能|已可|已正常|正常|生效|好了|完成|通过|可用|可以了)[^，。！？]{0,8}(?:了|。|$)|\b(?:already|just|previously|earlier)\s+(?:added|implemented|changed|made|updated|fixed|did)\b/i;
+const GOAL_VAGUE_ONLY = /^(?:请|麻烦|帮我|帮忙)?(?:(?:把|将)?(?:这个|它|整体|整个|界面|页面|样式|视觉|外观|颜色|配色|布局|按钮|卡片|动画|滑块|组件)?(?:再|稍微|尽量|整体)?(?:优化|美化|调整|改进|润色|完善|提升|打磨|改|弄|做)(?:一下|一点|一些|得|得再)?(?:更|再)?(?:好看|漂亮|美观|优雅|高级|干净|简洁|现代|大气|协调|精致|舒服|自然|流畅|丝滑|有质感|不错|更好|好)?(?:一点|一些|些|吧|下)?|(?:优化|美化|调整|改进|润色|完善|提升|打磨|改|弄|做)(?:一下|一点|一些)?(?:这个|它|整体|整个|界面|页面|样式|视觉|外观|颜色|配色|布局|按钮|卡片|动画|滑块|组件)?)[。.!！]*$/;
+const GOAL_SUBJECTIVE_ONLY = /^(?:请|麻烦)?(?:再)?(?:更|有点)?(?:好看|漂亮|美观|优雅|高级|干净|简洁|现代|大气|协调|精致|舒服|自然|流畅|丝滑|有质感|不错|更好)(?:一点|一些|些)?[。.!！]*$/;
+const GOAL_ACTION_CUE = /(?:加上|添加|新增|增加|加个|加一个|再加|加一点|加些|加入|补上|补个|补一个|补一点|补充(?!说明|解释)|实现|支持|接入|做成|做|写(?:一个|个)?|弄(?:一个|个)?|改成|改为|改用|换成|换为|换个|替换为|变成|设置为|设成|切换成|切换到|启用|开放|导出为|保存为|重构为|升级为|调整为|调成|调整|修改|优化|改进|完善|增强|去掉|移除|删除|修复|修正|修好|绑定|连接起来|关联起来|联动起来|联动|改一下|改一改|改改|改个|改一个|(?:直接|先|再|重新|只)改|实时(?:更新|刷新|联动|搜索|筛选|过滤|计算)|自动(?:更新|刷新|联动)|状态同步|(?:点击(?!率)|拖动|拖拽|滑动|滚动|悬停|hover|切换|输入)[^，。！？]{0,16}(?:时|后|就|会|控制|驱动|更新|改变|切换|调整|显示|计算|变色|展开|放大))|(?:把|将)[^，。！？]{0,40}(?:改|加|换|变|做|设|删|移|修|调|联动|绑定)|\b(?:add|implement|support|enable|make|build|create|change|replace|convert|switch|set|expose|turn|remove|delete|fix|wire|hook|allow|animate)\b/i;
+const GOAL_REQUIREMENT_CUE = /(?:需要|要求|必须|应该|(?<![觉记显免获值懂使])得|(?<![主重只])要)(?:能|可以|可|支持|有)?|(?:让|使(?!用))[^，。！？]{0,24}(?:能|可以|可|支持|有|变成|变为|变|更)|\b(?:need(?:s|ed)?|should|must|require(?:s|d)?)\b/i;
+const GOAL_ONLY_REQUEST = /^(?:只要|只需|只需要|仅需|仅要|仅保留|只(?:改|加|做|更新|调整|保留))/;
+const GOAL_INTERACTION = /(?:动画|动效|过渡|交互|拖动|拖拽|拖放|滑块|滑杆|滑条|滑动|滚动|筛选|过滤|联动|状态(?:切换|同步|更新|联动)|实时(?:更新|刷新|联动|数据)|悬停|缩放|排序|播放|暂停|折叠|展开|轮播|手风琴|标签页|弹窗|模态|对话框|下拉|输入框|表单|键盘|快捷键|可点击|点击(?!率)|\b(?:interactive|draggable|drag(?:ging)?|slider|filter(?:ing|able)?|link(?:age)?|animation|animate|motion|transition|hover|scroll|sortable|clickable|keyboard|shortcut|state\s*(?:sync|switch)|real-?time)\b)/i;
+const GOAL_LIVE_INTERACTION = /(?:交互|拖动|拖拽|拖放|滑块|滑杆|滑条|滑动|滚动|筛选|过滤|联动|状态(?:切换|同步|更新|联动)|实时(?:更新|刷新|联动|数据)|悬停|缩放|排序|播放|暂停|轮播|手风琴|标签页|弹窗|模态|对话框|下拉|输入框|表单|键盘|快捷键|可点击|点击(?:后|时|触发|控制|切换|展开|折叠|放大|跳转)|\b(?:interactive|draggable|drag(?:ging)?|slider|filter(?:ing|able)?|link(?:age)?|hover|scroll|sortable|clickable|keyboard|shortcut|state\s*(?:sync|switch)|real-?time)\b)/i;
+const GOAL_SLIDES = /(?:\.slides\.html|\bpptx?\b|幻灯片|演示稿|演示文稿|课件|路演|汇报\s*PPT|\bdeck\b)/i;
+const GOAL_BEHAVIOR = /(?:可?点击|可?拖动|可?拖拽|可?滑动|可?筛选|可?过滤|筛选|过滤|联动|同步|实时(?:更新|刷新)|状态(?:切换|同步|更新)|悬停|缩放|排序|播放|暂停|折叠|展开|轮播|切换|交互|拖动|拖拽|滚动|跟随|驱动|配合|更新|刷新|导出|导入|上传|下载|搜索|分页|\b(?:interactive|draggable|filter(?:ing|able)?|link|sync|update|animate|play|pause|toggle|sort|search|export|import|clickable|scroll)\b)/i;
+const GOAL_SYMPTOM = /(?:拖不动|拖不了|点不动|点不了|没反应|无响应|无法(?:拖动|点击|滑动|筛选|联动|播放)|不联动|没有?动画|失效|卡住|错位|溢出|白屏)/;
+const GOAL_CONCRETE_TARGET = /(?:动画|动效|交互|滑块|滑杆|滑条|筛选|过滤|联动|按钮|弹窗|模态|对话框|表单|输入框|下拉|菜单|导航|卡片|列表|图表|表格|标签页|播放器|标题|文字|字体|字号|颜色|配色|主题|深色|暗色|浅色|亮色|布局|样式|图标|图片|页面|网页|界面|组件|模块|功能|状态|数据|接口|路由|文件|字段|导出|导入|下载|上传|排序|搜索|分页|响应式|移动端|桌面端|两栏|三栏|居中|报错|错误|异常|bug|测试|性能|键盘|快捷键|本地存储|持久化|缓存|`[^`\n]+`|[^\s/]+\.(?:html|htm|js|jsx|ts|tsx|mjs|cjs|vue|svelte|css|scss|json|csv|md)|\b(?:button|slider|filter|filtering|filterable|chart|table|card|nav|menu|header|title|color|theme|layout|style|font|icon|image|modal|dialog|form|input|select|dropdown|tab|tabs|page|website|webpage|ui|ux|component|module|feature|export|import|download|upload|search|sort|pagination|json|csv|excel|pdf|api|route|data|state|animation|motion|transition|interaction|interactive|drag|dragging|droppable|draggable|clickable|scroll|keyboard|shortcut|file|bug|error|test|readme)\b)/i;
+const GOAL_CONCRETE_VALUE = /(?:红色|蓝色|绿色|黑色|白色|灰色|紫色|橙色|黄色|粉色|青色|透明|深色|暗色|亮色|浅色|两栏|三栏|左对齐|右对齐|居中|响应式|移动端|桌面端|JSON|CSV|Excel|PDF|本地存储|服务端|实时|异步|可访问|无障碍|\b\d+(?:\.\d+)?\s*(?:ms|s|px|fps|%|秒|毫秒|像素|帧|倍)\b)/i;
+const GOAL_SUBJECTIVE = /(?:好看|漂亮|美观|优雅|高级|干净|简洁|现代|大气|协调|精致|舒服|自然|流畅|丝滑|有质感|不错|更好)/;
+const GOAL_EXPLICIT_REVERIFY = /(?:(?:重新|再(?:次|去)?)(?:验证|验收|检查|确认|测试|跑(?:一遍|一次|一下)?(?:测试|验收)?|预览|运行(?:测试)?|看(?:一下)?(?:页面|预览|效果))|re-?verify|re-?run\s+(?:the\s+)?(?:tests?|checks?)|(?:verify|check)\s+again)/i;
+
+function goalClauses(text) {
+  const out = [];
+  for (const part of String(text || '').split(/[。！？!?；;\n，,]+/)) {
+    const chunks = part.split(/(?:但是|(?<!不)但|不过|可是|而是|同时|另外|并且|然后|(?<!合)并(?!行|联|发|列))/);
+    for (const chunk of chunks) {
+      const trimmed = chunk.trim();
+      if (!trimmed) continue;
+      if (GOAL_NEGATION.test(trimmed)) {
+        out.push(...trimmed.split(/(?=(?:直接|改为|转而|只(?:需|要)))/).map(value => value.trim()).filter(Boolean));
+      } else {
+        out.push(trimmed);
+      }
+    }
+  }
+  return out;
+}
+
+function goalClauseIgnored(clause, { initial = false } = {}) {
+  if (!clause) return true;
+  if (GOAL_NEGATION.test(clause) || GOAL_PRESERVE.test(clause)) return true;
+  if (GOAL_SUBJECTIVE_ONLY.test(clause) || GOAL_VAGUE_ONLY.test(clause)) return true;
+  if (GOAL_SUBJECTIVE.test(clause) && !GOAL_ACTION_CUE.test(clause) && !GOAL_BEHAVIOR.test(clause) && !GOAL_CONCRETE_VALUE.test(clause)) return true;
+  if (GOAL_EXPLANATION.test(clause) || GOAL_HISTORY.test(clause)) return true;
+  if (GOAL_QUESTION.test(clause)) {
+    const polite = GOAL_POLITE_START.test(clause) || GOAL_POLITE_END.test(clause);
+    if (!polite || !GOAL_ACTION_CUE.test(clause)) return true;
+  }
+  if (/^(?:解释|说明|介绍|分析|讲一下|说一下)/.test(clause) && !GOAL_ACTION_CUE.test(clause)) return true;
+  return false;
+}
+
+function analyzeGoalChange(text, { initial = false } = {}) {
+  let goalChange = false;
+  let interaction = false;
+  let liveInteraction = false;
+  for (const clause of goalClauses(text)) {
+    if (goalClauseIgnored(clause, { initial })) continue;
+    const hasInteraction = GOAL_INTERACTION.test(clause);
+    const hasSymptom = GOAL_SYMPTOM.test(clause);
+    const hasTarget = GOAL_CONCRETE_TARGET.test(clause);
+    const hasValue = GOAL_CONCRETE_VALUE.test(clause);
+    const hasBehavior = GOAL_BEHAVIOR.test(clause);
+    const action = GOAL_ACTION_CUE.test(clause);
+    const requirement = GOAL_REQUIREMENT_CUE.test(clause) || GOAL_ONLY_REQUEST.test(clause);
+    const symptomInteraction = hasSymptom && /(?:拖动|拖拽|点击|滑块|筛选|联动|动画|交互|按钮)/.test(clause);
+    const hasLiveInteraction = GOAL_LIVE_INTERACTION.test(clause);
+    const changed = (action && (hasTarget || hasValue || hasInteraction)) || (requirement && (hasBehavior || hasValue || hasTarget)) || hasSymptom;
+    if (!changed) continue;
+    goalChange = true;
+    if (hasInteraction || symptomInteraction) interaction = true;
+    if (hasLiveInteraction || symptomInteraction) liveInteraction = true;
+  }
+  return { goalChange, interaction, liveInteraction };
+}
+
+/** 初始目标是否明确包含交互/动效/状态联动，完成前不能只拿静态截图充数。 */
+export function goalRequiresInteraction(prompt) {
+  const text = String(prompt || '');
+  const analysis = analyzeGoalChange(text, { initial: true });
+  // 标准演示稿的 data-build-in/data-transition 属于导出安全的版式动画，不要求浏览器
+  // 点击验证；只有明确要求可点击/拖动/联动等现场交互时，才按独立交互网页验收。
+  if (GOAL_SLIDES.test(text) && !analysis.liveInteraction) return false;
+  // 只索取方案/说明/评审文档而非可运行页面时，不应在收尾阶段强制跑浏览器交互。
+  if (/(?:方案|计划|设计稿|需求文档|规格|思路|选型|评审|评估|调研|教程|文章|博客|报告|\bplan\b|\bproposal\b|\bspec\b|\bdesign doc\b|\btutorial\b|\breview\b|\breport\b)/i.test(text)
+      && !/(?:实现|落地|写(?:代码|页面)|开发|编码|做成|做出来|搭建|运行|测试|验收|原型|prototype|\bimplement\b|\bbuild\b|\bmake it\b|\bship\b)/i.test(text)) return false;
+  return analysis.interaction;
+}
+
+/** 演示稿上下文里，纯动画文案不强制浏览器交互，除非插话提出了真实交互行为。 */
+export function isSlidesDeckPrompt(prompt) {
+  return GOAL_SLIDES.test(String(prompt || ''));
+}
+
+/** 解析插话是否新增必检项、推进目标修订或改变交互验收要求。 */
+export function goalUpdate(items, root, options = {}) {
   const list = Array.isArray(items) ? items : [items];
   const specs = new Map();
   let reverify = false;
+  let interaction = false;
+  let liveInteraction = false;
   for (const item of list) {
     const text = extractSteerText(item);
     if (!text) continue;
@@ -824,14 +950,30 @@ export function goalUpdate(items, root) {
         explicitDir: prev ? (prev.explicitDir || spec.explicitDir) : spec.explicitDir
       });
     }
-    if (!parsed.length &&
-        !/(?:不要|不用|不需要|无需|别|请勿|禁止|解释|说明|介绍|为什么|为何|吗|呢|？|\?)/.test(text) &&
-        /(?:(?:重新|再(?:次|去)?)(?:验证|验收|跑一遍测试|运行测试|测试一遍|检查一遍)|re-?verify|re-?run\s+tests?)/i.test(text)) {
+    const analysis = analyzeGoalChange(text);
+    if (analysis.goalChange) {
       reverify = true;
+      const slidesOnly = (options?.slidesContext === true || GOAL_SLIDES.test(text)) && !analysis.liveInteraction;
+      interaction = interaction || (analysis.interaction && !slidesOnly);
+      liveInteraction = liveInteraction || analysis.liveInteraction;
+    }
+    if (!parsed.length) {
+      for (const clause of goalClauses(text)) {
+        if (goalClauseIgnored(clause)) continue;
+        if (GOAL_EXPLICIT_REVERIFY.test(clause)) {
+          reverify = true;
+          const live = GOAL_LIVE_INTERACTION.test(clause);
+          if ((live || GOAL_INTERACTION.test(clause)) && (live || options?.slidesContext !== true)) {
+            interaction = true;
+            liveInteraction = liveInteraction || live;
+          }
+          break;
+        }
+      }
     }
   }
   const checks = new Set(specs.keys());
-  return { changed: checks.size > 0 || reverify, checks, checkSpecs: [...specs.values()], reverify };
+  return { changed: checks.size > 0 || reverify, checks, checkSpecs: [...specs.values()], reverify, interaction, liveInteraction };
 }
 
 /** 测试框架输出具有优先权，0 次执行、全跳过或截断的输出都不能证明通过。 */
@@ -876,12 +1018,97 @@ function buildReport(result, checkType) {
   return 'CHECK_UNAVAILABLE';
 }
 
+const PREVIEW_INTERACTION_ACTIONS = new Set([
+  'click','dblclick','rightclick','longpress','type','clear','append','autofill','fill',
+  'hover','drag','slide','swipe','wheel','toggle','uncheck','select','focus','blur','press','scroll'
+]);
+const PREVIEW_EXPECT_FIELDS = [
+  'expect','expectText','expect_text','assertText','assert_text','expectSelector','expect_selector',
+  'assertSelector','assert_selector','expectUrl','expect_url','expectValue','expect_value','expectAbsent','expect_absent'
+];
+const BROWSER_ACTIONS = new Set(['check','screenshot','assert','batch',...PREVIEW_INTERACTION_ACTIONS]);
+
+function previewAction(call, r) {
+  const direct = call?.action || r?.action;
+  if (typeof direct === 'string' && direct.trim()) return direct.trim().toLowerCase();
+  if (call?.type === 'browser' && typeof r?.path === 'string') {
+    const candidate = r.path.trim().toLowerCase();
+    if (BROWSER_ACTIONS.has(candidate)) return candidate;
+  }
+  return '';
+}
+
+function hasBrowserExpectation(node) {
+  if (!node || typeof node !== 'object') return false;
+  return PREVIEW_EXPECT_FIELDS.some(key => {
+    const value = node[key];
+    return value !== undefined && value !== null && value !== '' && value !== false;
+  });
+}
+
+function executedBatchSteps(call) {
+  if (Array.isArray(call?._executedSteps)) return call._executedSteps;
+  return Array.isArray(call?.steps) ? call.steps : [];
+}
+
+function meaningfulBrowserAssertion(call) {
+  const selector = String(call?.selector || '').trim().toLowerCase();
+  const genericSelector = !selector || /^(?:html|body|html\s+body|\*|:root)$/.test(selector);
+  return Boolean(String(call?.text || call?.target || '').trim()) || !genericSelector
+    || call?.node != null || call?.index != null;
+}
+
+function previewStrength(call, r, action) {
+  if (call?.type === 'browser') {
+    if (action === 'assert') return meaningfulBrowserAssertion(call) ? 'assert' : 'health';
+    if (action === 'batch') return executedBatchSteps(call).some(hasBrowserExpectation) ? 'assert' : 'action';
+    if (PREVIEW_INTERACTION_ACTIONS.has(action) && hasBrowserExpectation(call)) return 'assert';
+    if (action === 'screenshot') return 'static';
+    return action === 'check' ? 'health' : 'action';
+  }
+  if (call?.type === 'devpreview') return action === 'screenshot' ? 'static' : 'health';
+  return 'static';
+}
+
 function isPreviewCheck(call, r) {
   const type = call?.type;
-  const action = String(call?.action || r?.action || '').trim().toLowerCase();
+  const action = previewAction(call, r);
   if (type === 'devpreview') return action === 'check' || action === 'screenshot';
-  if (type === 'browser') return action === 'check' || action === 'screenshot' || action === 'assert';
+  if (type === 'browser') {
+    if (action === 'check' || action === 'screenshot' || action === 'assert') return true;
+    if (action === 'batch') return executedBatchSteps(call).some(hasBrowserExpectation);
+    if (PREVIEW_INTERACTION_ACTIONS.has(action)) return hasBrowserExpectation(call);
+  }
   return false;
+}
+
+function browserReceiptText(r) {
+  const value = r?.browserResult ?? r?.content ?? '';
+  if (typeof value === 'string') return value;
+  if (value && typeof value === 'object') {
+    try { return JSON.stringify(value); } catch { return ''; }
+  }
+  return String(value ?? '');
+}
+
+/** 页面回执里的健康/断言失败不能靠外层 ok:true 洗白。 */
+function previewFailure(call, r, action, strength) {
+  if (!r || r.cancelled || r.timedOut || r.running || r.completed===false) return 'CHECK_UNAVAILABLE';
+  if (r.stalePage || r.businessOk===false || (Array.isArray(r.assertions) && r.assertions.some(item=>item&&(item.ok===false||item.passed===false)))) return 'ARTIFACT_MISMATCH';
+  if (call?.type === 'browser') {
+    if (call._batchBroken || Number(call._batchDropped) > 0) return 'ARTIFACT_MISMATCH';
+    const raw = browserReceiptText(r);
+    const expectsAbsence = call.expectAbsent === true
+      || executedBatchSteps(call).some(step => step?.expectAbsent === true || step?.expect_absent === true);
+    if (action === 'check' && (Number(r.checkIssues) > 0 || /"healthy"\s*:\s*false\b/i.test(raw))) return 'ARTIFACT_MISMATCH';
+    if ((action === 'assert' || strength === 'assert') && !expectsAbsence) {
+      if (/"(?:exists|visible)"\s*:\s*false\b/i.test(raw)) return 'ARTIFACT_MISMATCH';
+      if (/"error"\s*:\s*"[^"]+"/i.test(raw) && !/"(?:exists|visible)"\s*:\s*true\b/i.test(raw)) return 'ARTIFACT_MISMATCH';
+    }
+    if (action === 'batch' && (/\[false-success\]|\[失败\]|\[未执行完\]|"ok"\s*:\s*false\b/i.test(raw))) return 'ARTIFACT_MISMATCH';
+  }
+  if (call?.type === 'devpreview' && action === 'check' && Number(r.checkIssues) > 0) return 'ARTIFACT_MISMATCH';
+  return null;
 }
 
 /** 只认本次真实进程或页面回执。没有证据和明确失败必须分开。 */
@@ -904,14 +1131,13 @@ export function inspectReceipt(call, r, root, server) {
   }
   const base = call.cwd && call.cwd !== '.' ? resolveDir(root, call.cwd) : normalizeDir(root);
   if (previewCheck) {
-    const action = String(call.action || r?.action || 'check').trim().toLowerCase();
+    const action = previewAction(call, r) || 'check';
+    const strength = previewStrength(call, r, action);
     const rawTarget = String(r?.actualUrl || r?.browserUrl || call.url || call.path || r?.path || '').trim();
     const target = rawTarget.length > 400 ? rawTarget.slice(0, 400) : rawTarget;
     const label = target ? `${call.type}:${action}:${target}` : `${call.type}:${action}`;
-    let reason = null;
-    if (!r || r.cancelled || r.timedOut || r.running || r.completed===false) reason='CHECK_UNAVAILABLE';
-    else if (r.stalePage || r.businessOk===false || (Array.isArray(r.assertions) && r.assertions.some(a=>a&&(a.ok===false||a.passed===false)))) reason='ARTIFACT_MISMATCH';
-    else {
+    let reason = previewFailure(call, r, action, strength);
+    if (!reason) {
       const pageUrl = r?.actualUrl || r?.browserUrl;
       if (server?.url && pageUrl) {
         try {
@@ -921,8 +1147,8 @@ export function inspectReceipt(call, r, root, server) {
       }
       if (!reason && (r.failure || r.ok===false)) reason='ARTIFACT_MISMATCH';
     }
-    if (!rawTarget && reason) return {kind:'preview', reason};
-    return {key:JSON.stringify([base, label]), kind:'preview', reason};
+    if (!rawTarget && reason) return {kind:'preview', strength, reason};
+    return {key:JSON.stringify([base, label]), kind:'preview', strength, reason, interaction: strength === 'assert'};
   }
   // 键的目录部分保持区分：产品要求“回退后必须在原目录重跑原检查”，把目录抹平
   // 会让别的目录里同名命令冒充原检查（test/agent-runtime-evidence 钉这条）。

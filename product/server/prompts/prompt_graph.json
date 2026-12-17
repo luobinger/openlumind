@@ -7,6 +7,51 @@
     "explorer": ["system_invariants", "memory", "explorer", "tool_batching", "truth_core", "no_flattery", "answer_core", "answer_professional"],
     "reviewer": ["system_invariants", "memory", "reviewer", "defect_hunting", "tool_batching", "truth_core", "no_flattery", "answer_core"]
   },
+  "signal_rules": {
+    "ui": [
+      "界面", "页面", "网页", "官网", "落地页", "前端", "组件", "按钮", "滑块", "拖动", "拖拽",
+      "动画", "动效", "交互", "互动", "样式", "配色", "布局", "排版", "表单", "表格", "图表",
+      "仪表盘", "看板", "弹窗", "菜单", "导航", "轮播", "悬停", "颜色", "字体", "圆角", "阴影",
+      "深色模式", "浅色模式", "暗色模式", "亮色模式", "标签页", "选项卡", "面板", "可视化",
+      "ui", "ux", "frontend", "front-end", "web page", "web app", "website", "landing page",
+      "component", "button", "slider", "draggable", "drag and drop", "animation", "animated",
+      "motion", "interactive", "interaction", "stylesheet", "layout", "dashboard", "form",
+      "chart", "modal", "carousel", "hover"
+    ],
+    "action": [
+      "改", "做", "写", "加", "建", "搭", "修", "调", "实现", "创建", "搭建", "重做", "重设计",
+      "美化", "优化", "调整", "更新", "替换", "支持", "设计",
+      "add", "change", "modify", "update", "build", "create", "implement", "make", "redesign",
+      "restyle", "optimize", "fix", "support", "convert", "set"
+    ],
+    "motion": [
+      "动画", "动效", "过渡", "缓动", "滚动叙事", "视差", "拖拽", "拖动", "滑块", "滑动", "轮播",
+      "悬停", "animation", "animated", "animate", "motion", "transition", "parallax",
+      "scroll-driven", "scroll animation", "hover", "drag", "draggable", "drag and drop",
+      "slider", "swipe", "carousel", "keyframes", "interactive", "interaction"
+    ],
+    "data": [
+      "数据", "状态", "筛选", "过滤", "联动", "表单", "表格", "列表", "图表", "库存", "订单",
+      "登录", "账户", "收藏", "评论", "localstorage", "indexeddb", "filter", "filters",
+      "filtering", "state", "data", "form", "table", "list", "chart", "dashboard",
+      "inventory", "order", "login", "account", "favorite", "favorites", "comment", "comments"
+    ],
+    "interaction": [
+      "交互", "互动", "可点击", "点击", "拖动", "拖拽", "滑块", "滑动", "筛选", "过滤", "联动",
+      "切换", "展开", "折叠", "悬停", "拖不动", "点不动", "interactive", "interaction",
+      "clickable", "click", "drag", "draggable", "slider", "swipe", "toggle", "filter",
+      "filters", "hover", "drag and drop"
+    ],
+    "review": [
+      "验收", "预览", "验证", "检查页面", "测试页面", "交互测试", "页面测试", "浏览器",
+      "preview", "verify", "verification", "review", "browser", "interaction test",
+      "interactive check", "smoke test", "e2e", "playwright", "assert"
+    ],
+    "backend": [
+      "后端", "服务端", "接口", "数据库", "sql", "api", "server", "backend", "cli", "终端",
+      "命令行", "rust", "cargo", "python", "node.js"
+    ]
+  },
   "modules": [
     {
       "id": "engineering",
@@ -149,7 +194,12 @@
       "title": "界面设计核心",
       "files": ["design_core", "design_tokens"],
       "head": { "modes": ["agent", "plan"], "flags": ["design"] },
-      "tail": { "tools": ["write_file", "edit_file", "multi_edit"], "files": ["*.tsx", "*.jsx", "*.vue", "*.svelte", "*.astro", "*.html", "*.css", "*.scss", "*.less"] },
+      "tail": {
+        "modes": ["agent", "plan"],
+        "tools": ["write_file", "edit_file", "multi_edit"],
+        "files": ["*.tsx", "*.jsx", "*.vue", "*.svelte", "*.astro", "*.html", "*.htm", "*.css", "*.scss", "*.less"],
+        "signals": ["ui", "motion", "data", "interaction"]
+      },
       "pull": "michael-design category, colour decision chain, layout and the numeric token layer for any visible UI"
     },
     {
@@ -157,7 +207,12 @@
       "title": "界面实现",
       "files": ["design_implementation", "design_components", "design_engineering"],
       "head": { "modes": ["agent", "plan"], "flags": ["design_implementation"], "requires": ["design"] },
-      "tail": { "tools": ["write_file", "edit_file", "multi_edit"], "files": ["*.tsx", "*.jsx", "*.vue", "*.svelte", "*.astro", "*.html", "*.css", "*.scss", "*.less"], "requires": ["design"] },
+      "tail": {
+        "modes": ["agent", "plan"],
+        "tools": ["write_file", "edit_file", "multi_edit"],
+        "files": ["*.tsx", "*.jsx", "*.vue", "*.svelte", "*.astro", "*.html", "*.htm", "*.css", "*.scss", "*.less"],
+        "requires": ["design"]
+      },
       "pull": "implementing real UI: components, tokens, icons, typography, states, accessibility, performance"
     },
     {
@@ -187,6 +242,13 @@
       "title": "数据与业务状态",
       "files": ["design_data"],
       "head": { "modes": ["agent", "plan"], "flags": ["design_data"], "requires": ["design"] },
+      "tail": {
+        "modes": ["agent", "plan"],
+        "tools": ["write_file", "edit_file", "multi_edit"],
+        "files": ["*.tsx", "*.jsx", "*.vue", "*.svelte", "*.astro", "*.html", "*.htm", "*.css", "*.scss", "*.less"],
+        "signals": ["data", "interaction"],
+        "requires": ["design"]
+      },
       "pull": "deciding the data strategy of a UI product before coding"
     },
     {
@@ -194,7 +256,12 @@
       "title": "界面验收",
       "files": ["design_verification"],
       "head": { "modes": ["agent", "plan"], "flags": ["design_review", "design_verification"], "requires": ["design"] },
-      "tail": { "tools": ["browser"], "requires": ["design"] },
+      "tail": {
+        "modes": ["agent", "plan"],
+        "tools": ["browser"],
+        "signals": ["motion", "data", "interaction", "review"],
+        "requires": ["design"]
+      },
       "pull": "the real-browser verification matrix and stop conditions for UI work"
     },
     {
@@ -202,6 +269,13 @@
       "title": "动效",
       "files": ["design_motion"],
       "head": { "modes": ["agent", "plan"], "flags": ["design_motion"], "requires": ["design"] },
+      "tail": {
+        "modes": ["agent", "plan"],
+        "tools": ["write_file", "edit_file", "multi_edit"],
+        "files": ["*.tsx", "*.jsx", "*.vue", "*.svelte", "*.astro", "*.html", "*.htm", "*.css", "*.scss", "*.less"],
+        "signals": ["motion", "interaction"],
+        "requires": ["design"]
+      },
       "pull": "scroll storytelling, section entrances, micro-interactions, reduced-motion fallbacks"
     },
     {

@@ -7,7 +7,7 @@ import { createContextHost } from '../../release/frontend/ol_context_wave3.js';
 import { createLedger } from '../../release/frontend/agent/decision.js';
 import { createJournal } from '../../release/frontend/agent/journal.js';
 import { runtimeFor } from '../../release/frontend/agent/runtime.js';
-import { inspectReceipt, requiredChecks, isWriting, isCommand, keepsEvidence, extractSteerText, goalUpdate, workspaceMutationFor } from '../../release/frontend/agent/evidence.js';
+import { inspectReceipt, requiredChecks, isWriting, isCommand, keepsEvidence, extractSteerText, goalUpdate, goalRequiresInteraction, callRequiresInteraction, workspaceMutationFor } from '../../release/frontend/agent/evidence.js';
 
 /** 使用实际会话宿主，按工具返回顺序观察任务可见状态。 */
 async function sessionCase(check, onStop = () => ({ok:true}), typed='修正 sum.mjs 并运行 `node --test sum.test.mjs`', overrides={}) {
@@ -1910,4 +1910,188 @@ test('drive 遇到 termtask not_started 不进入 reconcile，交回模型继续
   assert.equal(decision.outcome, 'incomplete', '启动等待不能算任务完成');
   assert.equal(decision.reason, 'CHECK_UNAVAILABLE', '非检查类启动等待也不得冒充通过或错报 CHECK_MISSING');
   assert.equal(notices.some(message => message.includes('上次操作结果未确认')), false);
+});
+
+test('插话目标变更：具体功能/交互补充推进 goalRev，提问/解释/否定与空泛主观评价不误杀', () => {
+  for (const text of [
+    '加上可拖动滑块',
+    '把筛选和图表联动起来',
+    '补充动画效果，并让滑块可拖拽',
+    '改成 JSON 导出',
+    '把按钮改成红色',
+    '把动画改成 300ms',
+    '支持键盘快捷键',
+    '能加上筛选吗？',
+    'add a draggable slider',
+    '直接改筛选',
+    '不要改动画只要筛选',
+    '不需要重跑但加上筛选',
+    '现在给页面加上筛选联动要求能拖动',
+    '让滑块可以拖动',
+    '不要改动画，只改筛选',
+  ]) {
+    const update = goalUpdate([{ text, semanticText: text }], '/work');
+    assert.equal(update.changed, true, text);
+    assert.equal(update.reverify, true, text);
+  }
+  for (const text of ['加上可拖动滑块', '筛选和图表联动', '加上动画效果']) {
+    assert.equal(goalUpdate([{ text }], '/work').interaction, true, text);
+  }
+  assert.equal(goalUpdate([{ text: '改成 JSON 导出' }], '/work').interaction, false);
+  for (const text of [
+    '为什么滑块拖不动？',
+    '这个动画是怎么实现的？',
+    '解释一下这个筛选逻辑',
+    '补充说明：这里只做解释，不用跑 `npm test`',
+    '不用重跑测试',
+    '不要重跑',
+    '别动这个动画',
+    '不用管筛选了',
+    '先不要改动画',
+    '好看一点',
+    '更优雅',
+    '优化一下',
+    '把按钮改得更好看一点',
+    '已经加上动画了',
+    '帮我解释一下这个筛选联动',
+    '能解释一下筛选联动吗？',
+    'Is there a way to add a slider?',
+    'Why does the slider not move?',
+    '',
+  ]) {
+    const update = goalUpdate([{ text, semanticText: text }], '/work');
+    assert.equal(update.changed, false, JSON.stringify(text));
+    assert.equal(update.reverify, false, JSON.stringify(text));
+    assert.equal(update.interaction, false, JSON.stringify(text));
+  }
+  assert.equal(goalUpdate([{ notice: { kind: 'job' }, body: '加上可拖动滑块' }], '/work').changed, false);
+  assert.equal(goalRequiresInteraction('做一个可拖动滑块页面'), true);
+  assert.equal(goalRequiresInteraction('解释一下为什么滑块拖不动'), false);
+  assert.equal(goalRequiresInteraction('做一份带动画的汇报幻灯片'), false, '标准演示稿动画不强制浏览器交互');
+  assert.equal(goalRequiresInteraction('做一份点击显示的汇报幻灯片'), false, '演示稿原生点击递进不强制独立交互页');
+  assert.equal(goalRequiresInteraction('做一份可点击可拖动的交互演示稿'), true);
+  assert.equal(goalRequiresInteraction('Is the slider draggable?'), false, '英文纯问句不要求交互验收');
+  assert.equal(goalRequiresInteraction('滑块拖动'), false, '无动作的名词短语不强行升级为交互任务');
+  assert.equal(goalRequiresInteraction('做一个可拖动滑块页面的方案'), false, '只要方案时不强制浏览器交互验收');
+  assert.equal(goalUpdate([{ text: '加上动画效果' }], '/work', { slidesContext: true }).interaction, false);
+  assert.equal(goalUpdate([{ text: '加上可拖动滑块' }], '/work', { slidesContext: true }).interaction, true);
+});
+
+test('预览证据分级：静态截图/健康检查不等于交互断言，失败回执不能被外层 ok:true 洗白', () => {
+  const url = 'http://127.0.0.1:62445/index.html';
+  const screenshot = inspectReceipt({ type: 'browser', action: 'screenshot', url },
+    { ok: true, browserUrl: url, content: '截图' }, '/work');
+  assert.equal(screenshot.kind, 'preview');
+  assert.equal(screenshot.strength, 'static');
+  assert.equal(screenshot.reason, null);
+
+  const health = inspectReceipt({ type: 'browser', action: 'check', url },
+    { ok: true, browserUrl: url, browserResult: '{"healthy":true}', content: 'ok' }, '/work');
+  assert.equal(health.strength, 'health');
+  assert.equal(inspectReceipt({ type: 'browser', action: 'check', url },
+    { ok: true, browserUrl: url, browserResult: '{"healthy":false}', content: 'bad' }, '/work').reason, 'ARTIFACT_MISMATCH');
+
+  const assertionCall = { type: 'browser', action: 'assert', url, selector: '#out', text: '75' };
+  const assertion = inspectReceipt(assertionCall,
+    { ok: true, browserUrl: url, browserResult: '{"exists":true,"visible":true}', content: 'ok' }, '/work');
+  assert.equal(assertion.strength, 'assert');
+  assert.equal(assertion.interaction, true);
+  assert.equal(inspectReceipt(assertionCall,
+    { ok: true, browserUrl: url, browserResult: '{"exists":false,"visible":false}', content: 'bad' }, '/work').reason, 'ARTIFACT_MISMATCH');
+  assert.equal(inspectReceipt(assertionCall,
+    { ok: true, browserUrl: url, browserResult: { exists: false, visible: false } }, '/work').reason, 'ARTIFACT_MISMATCH');
+
+  assert.equal(inspectReceipt({ type: 'browser', action: 'batch', url, steps: [
+    { op: 'slide', target: 'slider', percent: 75 },
+    { op: 'assert', target: '#out', expectText: '75' },
+  ] }, { ok: true, browserUrl: url, browserResult: '{"ok":true}', content: 'ok' }, '/work').strength, 'assert');
+  assert.equal(inspectReceipt({ type: 'browser', action: 'batch', url, steps: [
+    { op: 'click', target: 'Delete', expectAbsent: true, expectSelector: '#dialog' },
+  ] }, { ok: true, browserUrl: url, browserResult: '{"ok":true,"exists":false}', content: 'ok' }, '/work').reason, null);
+  assert.equal(inspectReceipt({ type: 'browser', action: 'batch', url, steps: [{ op: 'click', target: 'Save' }] },
+    { ok: true, browserUrl: url, content: 'ok' }, '/work'), null);
+  assert.equal(callRequiresInteraction({ type: 'write', path: 'index.html', content: '<script>addEventListener("click", fn)</script>' }), true);
+  assert.equal(callRequiresInteraction({ type: 'edit', path: 'src/App.tsx', newString: 'const [on, setOn] = useState(false)' }), true);
+  assert.equal(callRequiresInteraction({ type: 'write', path: 'deck.slides.html', content: '<script>x()</script>' }), false);
+});
+
+test('交互任务：静态截图不能放行，真实断言后通过；中途功能插话使旧证据 CHECK_STALE 并可重验恢复', async () => {
+  const url = 'http://127.0.0.1:62445/index.html';
+  await sessionCase(async ({ host, run, step }) => {
+    await step({ type: 'write', path: 'index.html', content: '<html><body><input type="range"><div id="out">0</div></body></html>' }, { ok: true, mutated: true });
+    await step({ type: 'browser', action: 'screenshot', url },
+      { type: 'browser', path: 'screenshot', browserUrl: url, ok: true, content: '截图' });
+    let snap = host.ledgerSnapshot(run);
+    assert.equal(snap.verdict, 'unverified');
+    assert.equal(snap.reason, 'CHECK_MISSING');
+    assert.equal(snap.interactionRequired, true);
+    const blocked = await host.beforeStop(run);
+    assert.equal(blocked.action, 'continue');
+    assert.equal(blocked.reason, 'CHECK_MISSING');
+    assert.match(blocked.content, /仅截图或 check 不够/);
+
+    const assertCall = { type: 'browser', action: 'assert', url, selector: '#out', text: '75' };
+    const assertResult = {
+      type: 'browser', path: 'assert', action: 'assert', browserUrl: url, ok: true,
+      browserResult: '{"exists":true,"visible":true}', content: '{"exists":true,"visible":true}',
+    };
+    await step(assertCall, assertResult);
+    snap = host.ledgerSnapshot(run);
+    assert.equal(snap.verdict, 'verified');
+    assert.equal((await host.beforeStop(run)).outcome, 'success');
+
+    const steered = host.steer(run, [{ text: '再加上可拖动滑块和筛选联动', semanticText: '再加上可拖动滑块和筛选联动' }]);
+    assert.equal(steered.changed, true);
+    assert.equal(steered.goalRev, 1);
+    snap = host.ledgerSnapshot(run);
+    assert.equal(snap.verdict, 'stale');
+    assert.equal(snap.reason, 'CHECK_STALE');
+    assert.equal((await host.beforeStop(run)).reason, 'CHECK_STALE');
+
+    await step(assertCall, assertResult);
+    snap = host.ledgerSnapshot(run);
+    assert.equal(snap.verdict, 'verified');
+    assert.equal(snap.goalRev, 1);
+    assert.equal((await host.beforeStop(run)).outcome, 'success');
+  }, undefined, '做一个可拖动滑块页面并检查交互');
+});
+
+test('交互目标随账本快照持久化：即使日记丢掉顶层扩展字段，水合后仍要求交互证据', () => {
+  const url = 'http://127.0.0.1:62445/index.html';
+  const ledger = createLedger('做一个可拖动滑块页面', '/work');
+  ledger.changed();
+  ledger.record(ledger.start(), inspectReceipt({ type: 'browser', action: 'screenshot', url },
+    { ok: true, browserUrl: url, content: '截图' }, '/work'), false);
+  const snap = ledger.snapshot();
+  assert.equal(snap.interactionRequired, true);
+  assert.equal(snap.verdict, 'unverified');
+  assert.equal(snap.reason, 'CHECK_MISSING');
+  const stripped = JSON.parse(JSON.stringify(snap));
+  delete stripped.interactionRequired;
+  const restored = createLedger('继续', '/work');
+  restored.hydrate(stripped);
+  assert.equal(restored.verdict().reason, 'CHECK_MISSING');
+  assert.equal(restored.verdict().interactionRequired, true);
+});
+
+test('非交互任务边界不回退：静态页面截图仍按既有预览证据放行', () =>
+  sessionCase(async ({ host, run, step }) => {
+    const url = 'http://127.0.0.1:62445/index.html';
+    await step({ type: 'write', path: 'index.html', content: '<html><body>static</body></html>' }, { ok: true, mutated: true });
+    await step({ type: 'browser', action: 'screenshot', url },
+      { type: 'browser', path: 'screenshot', browserUrl: url, ok: true, content: '截图' });
+    assert.equal(host.ledgerSnapshot(run).verdict, 'verified');
+    assert.equal((await host.beforeStop(run)).outcome, 'success');
+  }, undefined, '生成静态页面'));
+
+test('交互任务不接受 build/typecheck 顶替：测试命令或真实断言才能满足交互验收', async () => {
+  await sessionCase(async ({ host, run, step }) => {
+    await step({ type: 'write', path: 'slider.html', content: '<input type="range"><div id="out">0</div>' }, { ok: true, mutated: true });
+    await step({ type: 'bash', command: 'npm run build' },
+      { ok: true, exitCode: 0, content: '✓ built in 120ms', artifactVerified: true });
+    assert.equal(host.ledgerSnapshot(run).reason, 'CHECK_MISSING');
+    await step({ type: 'bash', command: 'npm test' }, pass);
+    assert.equal(host.ledgerSnapshot(run).verdict, 'verified');
+    assert.equal((await host.beforeStop(run)).outcome, 'success');
+  }, undefined, '做一个可拖动滑块页面');
 });

@@ -161,12 +161,40 @@ def build_system_v3(mode, sem, extra, body):
         if b: txt = (txt + "\n\n" + b).strip()
     head_ids = {m["id"] for m in _PG3.head_modules(g, mode, _routing_flags(sem))}
     return txt, head_ids
+
+
+def _semantic_tail_hints(graph, messages):
+    """从真实用户消息（含中途插话）提取要按需补载的设计信号。
+
+    只生成尾部指南，不写回 head 旗标：本轮新增的设计层必须落在对话尾部，
+    否则每个插话都会改写 messages[0] 并击穿整段前缀缓存。纯只读/后端任务
+    在 `resolve_semantic_signals` 里被排除，不会因为出现“查看页面”“筛选”
+    就把设计套件挂上来。
+    """
+    if os.environ.get("MICHAEL_UI_GUIDE") == "0":
+        return None
+    hints = {}
+    ui_context = False
+    for idx, msg in enumerate(messages or []):
+        if not isinstance(msg, dict) or msg.get("role") != "user" or _is_harness_user_msg(msg):
+            continue
+        text = _msg_text(msg)
+        if not isinstance(text, str) or not text.strip():
+            continue
+        hits = _PG3.signal_rule_hits(graph, text)
+        signals, ui_context = _PG3.resolve_semantic_signals(hits, ui_context=ui_context)
+        if signals:
+            hints[idx] = signals
+    return hints or None
+
+
 def apply_tail_v3(mode, body, head_ids, wire="openai"):
     g, d = _v3_graph()
     if g is None or head_ids is None or mode == "chat": return
     try:
         msgs = body.get("messages") or []
-        plans = _PG3.plan_tail(g, mode, msgs, set(head_ids))
+        hints = _semantic_tail_hints(g, msgs)
+        plans = _PG3.plan_tail(g, mode, msgs, set(head_ids), signals_by_index=hints)
         if not plans: return
         fam = _PG3.prompt_family(body.get("model") if isinstance(body, dict) else None)
         inserts = [(pl.anchor, _PG3.compose_tail_message(g, pl, fam, d)) for pl in plans]

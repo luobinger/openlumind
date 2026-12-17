@@ -1632,6 +1632,135 @@ if brain._use_consolidated_tools():
 else:
     ok(True, "非合并工具模式跳过 advisor 补齐断言")
 
+print("== 21. Prompt Graph V3 动效/数据/验收动态补载 ==")
+with _patch.dict(os.environ, {"OPENLUMIND_PROMPT_GRAPH": "v3", "MICHAEL_UI_GUIDE": "auto",
+                              "AUTO_KNOWLEDGE": "0", "DESIGN_CHANNEL": "0"}):
+    def _tail_msgs(out):
+        return [m.get("content", "") for m in (out or {}).get("messages", [])
+                if m.get("role") == "user" and isinstance(m.get("content"), str)
+                and "〔按需指南" in m.get("content", "")]
+
+    def _tool_call(cid, name, args):
+        return {"id": cid, "type": "function", "function": {"name": name, "arguments": _json.dumps(args)}}
+
+    _design_markers = (
+        "michael-design core",
+        "michael-design motion layer",
+        "Decide the data strategy before coding",
+        "real-browser matrix",
+    )
+
+    # 21.1 首轮语义漏判 + 无 semantic header：交互语义只走尾部补载，不改写 system 前缀。
+    _ui_prompt = "把当前页面加上可拖动滑块、筛选联动和动画效果"
+    _ui_out = brain.prepare(
+        {"model": "gpt-4", "messages": [{"role": "user", "content": _ui_prompt}]},
+        {"x-ide-mode": "agent"},
+    )
+    _ui_tail = "\n".join(_tail_msgs(_ui_out))
+    ok("michael-design core" not in (_ui_out["messages"][0].get("content") or ""),
+       "语义插话只在尾部追加设计规则，不污染 system 前缀")
+    ok(all(marker in _ui_tail for marker in _design_markers),
+       f"交互网页语义自动补载 design/data/motion/review（缺：{[m for m in _design_markers if m not in _ui_tail]}）")
+    ok(_ui_tail.count("michael-design core") == 1 and _ui_tail.count("michael-design motion layer") == 1,
+       "同一次语义补载每个设计层只投递一次")
+    _plain_out = brain.prepare(
+        {"model": "gpt-4", "messages": [{"role": "user", "content": "你好"}]},
+        {"x-ide-mode": "agent"},
+    )
+    ok(_plain_out["messages"][0]["content"] == _ui_out["messages"][0]["content"],
+       "动态语义补载不改变 system 前缀（跨轮 KV 缓存不击穿）")
+
+    # 21.2 首轮没有 design 旗标，只写 HTML：design/motion/data 由文件尾触发；随后 browser 补验收层。
+    _write_msgs = [
+        {"role": "user", "content": "创建 demo.html"},
+        {"role": "assistant", "content": "", "tool_calls": [
+            _tool_call("w1", "write_file", {"path": "demo.html", "content": "<input type=range>"}),
+        ]},
+        {"role": "tool", "tool_call_id": "w1", "content": "ok"},
+    ]
+    _write_out = brain.prepare({"model": "gpt-4", "messages": _copy.deepcopy(_write_msgs)},
+                               {"x-ide-mode": "agent"})
+    _write_tail = "\n".join(_tail_msgs(_write_out))
+    ok(all(marker in _write_tail for marker in _design_markers[:3]),
+       "写前端 HTML 自动补载 design/motion/data")
+    ok("real-browser matrix" not in _write_tail,
+       "仅写文件、未做浏览器验收时不提前挂验收层")
+    _write_browser_msgs = _write_msgs + [
+        {"role": "assistant", "content": "", "tool_calls": [
+            _tool_call("b1", "browser", {"action": "navigate", "url": "http://localhost:3000"}),
+        ]},
+        {"role": "tool", "tool_call_id": "b1", "content": "ok"},
+    ]
+    _both_out = brain.prepare({"model": "gpt-4", "messages": _copy.deepcopy(_write_browser_msgs)},
+                              {"x-ide-mode": "agent"})
+    _both_tail = "\n".join(_tail_msgs(_both_out))
+    ok(all(_both_tail.count(marker) == 1 for marker in _design_markers),
+       f"写入后再用 browser 验收补齐 design_review 且不重复（counts={[(m, _both_tail.count(m)) for m in _design_markers]}）")
+
+    # 21.3 中途插话补交互细节：新层级落在插话锚点，首轮已补的 design 不重复。
+    _steer_msgs = [
+        {"role": "user", "content": "先做一个页面"},
+        {"role": "assistant", "content": "好的"},
+        {"role": "user", "content": "[MICHAEL_USER_STEERING]\n\n再加上可拖动滑块、筛选联动和动画效果"},
+    ]
+    _steer_out = brain.prepare({"model": "gpt-4", "messages": _copy.deepcopy(_steer_msgs)},
+                               {"x-ide-mode": "agent"})
+    _steer_tail = "\n".join(_tail_msgs(_steer_out))
+    ok(all(_steer_tail.count(marker) == 1 for marker in _design_markers),
+       "中途插话补充滑块/筛选/动画后当前轮补载全部设计层")
+    ok(len(_tail_msgs(_steer_out)) >= 2,
+       "首轮 design 与插话新增层级分别落在各自锚点")
+
+    # 21.4 语义画像只给子旗标、漏了 design：requires 链自动补齐父层。
+    _head_out = brain.prepare(
+        {"model": "gpt-4", "messages": [{"role": "user", "content": "改一下动效"}]},
+        {"x-ide-mode": "agent", "x-ide-semantic-profile": "2.5:design_motion"},
+    )
+    _head_sys = _head_out["messages"][0].get("content") or ""
+    ok("michael-design core" in _head_sys and "michael-design motion layer" in _head_sys,
+       "design_motion 子旗标缺少 design 时自动补齐依赖")
+
+    # 21.5 纯读取与后端筛选不得误挂设计套件。
+    _read_out = brain.prepare(
+        {"model": "gpt-4", "messages": [
+            {"role": "user", "content": "读取 src/main.rs"},
+            {"role": "assistant", "content": "", "tool_calls": [
+                _tool_call("r1", "read_file", {"path": "src/main.rs"}),
+            ]},
+            {"role": "tool", "tool_call_id": "r1", "content": "fn main() {}"},
+        ]},
+        {"x-ide-mode": "agent"},
+    )
+    _read_text = "\n".join(str(m.get("content", "")) for m in _read_out.get("messages", []))
+    ok(not any(marker in _read_text for marker in _design_markers),
+       "纯读取源码不误挂设计/动效/数据/验收层")
+    _backend_out = brain.prepare(
+        {"model": "gpt-4", "messages": [{"role": "user", "content": "给后端接口加筛选和数据状态"}]},
+        {"x-ide-mode": "agent"},
+    )
+    _backend_text = "\n".join(str(m.get("content", "")) for m in _backend_out.get("messages", []))
+    ok(not any(marker in _backend_text for marker in _design_markers),
+       "后端接口筛选/状态需求不误挂设计套件")
+
+    # 21.6 Anthropic 协议同样走动态补载，且插入后不产生连续 user 消息。
+    _anth_out = brain.prepare_anthropic(
+        {"model": "claude-sonnet-4", "messages": [{"role": "user", "content": _ui_prompt}]},
+        {"x-ide-mode": "agent"},
+    )
+    _anth_roles = [m.get("role") for m in _anth_out.get("messages", [])]
+    _anth_texts = []
+    for _m in _anth_out.get("messages", []):
+        _c = _m.get("content")
+        if isinstance(_c, list):
+            _anth_texts.extend(p.get("text", "") for p in _c if isinstance(p, dict))
+        elif isinstance(_c, str):
+            _anth_texts.append(_c)
+    _anth_join = "\n".join(_anth_texts)
+    ok(all(_m in _anth_join for _m in _design_markers),
+       "Anthropic 协议同样自动补载设计/动效/数据/验收层")
+    ok(all(_anth_roles[i] != _anth_roles[i+1] for i in range(len(_anth_roles)-1)),
+       f"Anthropic 动态补载不产生连续同角色消息 ({_anth_roles})")
+
 print(f"\n==== RESULT: {P} passed, {F} failed ====")
 print(f"{P}/{P + F} passed")
 sys.exit(0 if F==0 else 1)
