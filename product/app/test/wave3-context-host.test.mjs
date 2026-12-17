@@ -1509,7 +1509,36 @@ test('createContextHost 自动交接：仅在成功且无排队/交互/后台时
     { role: 'assistant', content: '已完成。' },
   ];
 
-  // 1) roundDriver 成功路径：正常触发；失败/incomplete/unattended/notice/排队消息/非当前会话均不触发
+  // 0) 默认未显式开启 autoHandoffEnabled 时，即使上下文到达 180k / 960k / 窗口上限且 >= 6 条消息，也绝不自动新建或切换会话
+  for (const usedTotal of [180000, 960000, 1000000]) {
+    let defaultHandoffs = 0;
+    const unit = fixture({
+      isCurrent: () => true,
+      contextLimit: () => 960000,
+      autoHandoff: async () => { defaultHandoffs++; return { id: 'never-created' }; },
+      roundDriver: () => ({
+        maxRounds: 2,
+        authorize: () => true,
+        perform: async () => ({ ok: true }),
+        model: async () => [{ kind: 'token', delta: '完成' }, { kind: 'finishReason', reason: 'stop' }, { kind: 'done' }],
+      }),
+    });
+    unit.session.name = '默认不重开';
+    unit.session.memory = { recent: [...longHistory] };
+    unit.session._ctxRealFloor = { total: usedTotal };
+    await unit.host.prepare(unit.session, '修改并说明', {}, unit.config);
+    const ctx = frozenFunctions(unit, { __olWave3LegacyRun: () => assert.fail('legacy selected') });
+    await ctx.lnr({
+      session: unit.session,
+      root: unit.session.project,
+      config: { ...unit.config, model: 'workbuddy/hy4flash-free', reportedContext: 960000 },
+      mode: 'agent',
+      messages: [],
+    });
+    assert.equal(defaultHandoffs, 0, `默认关闭时 total=${usedTotal} 绝不自动新建会话`);
+  }
+
+  // 1) roundDriver 成功路径（显式开启 autoHandoffEnabled）：正常触发；失败/incomplete/unattended/notice/排队消息/非当前会话均不触发
   for (const scenario of [
     { name: 'success', expectHandoff: true },
     { name: 'incomplete', outcome: 'incomplete', reason: 'CHECK_MISSING', expectHandoff: false },
@@ -1550,7 +1579,7 @@ test('createContextHost 自动交接：仅在成功且无排队/交互/后台时
     const runOpts = {
       session: unit.session,
       root: unit.session.project,
-      config: { ...unit.config, autoHandoffLimit: 1000, autoHandoffRatio: 0.75 },
+      config: { ...unit.config, autoHandoffEnabled: true, autoHandoffLimit: 1000, autoHandoffRatio: 0.75 },
       mode: 'agent',
       notice: scenario.notice,
       messages: [],
@@ -1589,7 +1618,7 @@ test('createContextHost 自动交接：仅在成功且无排队/交互/后台时
     await ctx.lnr({
       session: unit.session,
       root: unit.session.project,
-      config: { ...unit.config, autoHandoffLimit: 1000, autoHandoffRatio: 0.75 },
+      config: { ...unit.config, autoHandoffEnabled: true, autoHandoffLimit: 1000, autoHandoffRatio: 0.75 },
       messages: [],
     });
     assert.equal(handoffs, 0);
@@ -1609,7 +1638,7 @@ test('createContextHost 自动交接：仅在成功且无排队/交互/后台时
     await ctx.lnr({
       session: unit.session,
       root: unit.session.project,
-      config: { ...unit.config, autoHandoffLimit: 1000, autoHandoffRatio: 0.75 },
+      config: { ...unit.config, autoHandoffEnabled: true, autoHandoffLimit: 1000, autoHandoffRatio: 0.75 },
       messages: [],
     });
     assert.equal(unit.session._autoHandoffPending, false);
@@ -1679,11 +1708,12 @@ test('createContextHost 自动交接：仅在成功且无排队/交互/后台时
     request: async () => ({ ok: true, context: '', diagnostics: [] }),
     notify: () => {}, manualPersistence: () => false, toolName: c => c.type, succeeded: () => true,
     isCurrent: capturedDeps.isCurrent,
+    autoHandoffEnabled: capturedDeps.autoHandoffEnabled,
     contextLimit: capturedDeps.contextLimit,
     autoHandoff: capturedDeps.autoHandoff,
   });
   await host.prepare(sourceSession, '继续', {}, {});
-  await host.run({ session: sourceSession, root: sourceSession.project, config: { autoHandoffLimit: 1000, autoHandoffRatio: 0.75 }, messages: [] }, async () => 'ok');
+  await host.run({ session: sourceSession, root: sourceSession.project, config: { autoHandoffEnabled: true, autoHandoffLimit: 1000, autoHandoffRatio: 0.75 }, messages: [] }, async () => 'ok');
   await qqPromise;
   assert.equal(tCalls.length, 1);
   assert.deepEqual(tCalls[0], { title: '原项目会话 · 续', mode: 'agent', project: '/tmp/my-repo', reuse: false });

@@ -326,7 +326,16 @@ export function buildAutoHandoffPacket(session, snapshot = {}, config = {}, host
   const real = Math.max(0, Number(session?._ctxRealFloor?.total) || 0, Number(session?.ctxFloor?.total) || 0);
   const estimated = estimateHandoffTokens(messages);
   const used = Math.max(real, estimated);
-  const model = String(config?.model || config?.gatewayModel || session?.model || "");
+  const model = String(
+    config?.customModelId ||
+    config?.openlumindModelId ||
+    config?.model ||
+    config?.gatewayModel ||
+    session?.customModelId ||
+    session?.openlumindModelId ||
+    session?.model ||
+    ""
+  );
   const modelGroup = String(config?.modelGroup || session?.modelGroup || "");
   const positiveNum = value => {
     const num = Number(value);
@@ -340,7 +349,12 @@ export function buildAutoHandoffPacket(session, snapshot = {}, config = {}, host
     positiveNum(config?._effectiveContextLimit) ||
     positiveNum(config?.effectiveContextLimit) ||
     positiveNum(session?._effectiveContextLimit) ||
+    positiveNum(config?.context) ||
+    positiveNum(config?.reportedContext) ||
     positiveNum(config?.contextWindow) ||
+    positiveNum(session?.context) ||
+    positiveNum(session?.reportedContext) ||
+    positiveNum(session?.contextWindow) ||
     positiveNum(session?._ctxLimit) ||
     positiveNum(typeof hostHelpers?.contextLimit === "function" ? hostHelpers.contextLimit(model, modelGroup) : 0);
   const limit = explicitLimit > 0 ? explicitLimit : handoffModelLimit(model);
@@ -634,6 +648,10 @@ export function createContextHost(deps) {
   }
 
   function canAutoHandoff(session, snapshot, options, failure, decision) {
+    const autoHandoffEnabled =
+      options?.config?.autoHandoffEnabled === true ||
+      (typeof deps.autoHandoffEnabled === "function" && deps.autoHandoffEnabled(options?.config, session) === true);
+    if (!autoHandoffEnabled) return false;
     if (!session || !snapshot) return false;
     if (failure || snapshot.cancelled || snapshot.unattended || options?.notice) return false;
     if (state(session) !== snapshot) return false;

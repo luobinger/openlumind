@@ -86,9 +86,11 @@ function __olContextHost(){return __olWave3Host||=(__olCreateContextHost({
   },
   summary:(record)=>J.invoke('session_summary_write',{record}).catch(()=>{}),
   isCurrent:session=>{try{return Q()===session;}catch{return true;}},
+  autoHandoffEnabled:()=>{try{return B3('autoHandoffEnabled')===true;}catch{return false;}},
   contextLimit:(model,group)=>{try{return typeof E$==='function'?Number(E$(model,group))||0:(typeof oZ==='function'?Number(oZ(model,group))||0:0);}catch{return 0;}},
   autoHandoff:(packet,session)=>{
     try{
+      if(B3('autoHandoffEnabled')!==true)return null;
       const mode=String(session?.mode||'agent');
       const project=session?.project??'';
       const created=t$(String(packet?.title||'会话 · 续'),mode,project,false);

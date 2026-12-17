@@ -32,15 +32,58 @@ STALE_MARKS = (
 )
 
 HELPERS = MARK + r"""
+function __olPositiveContextWindow(_olVal){
+  const _olNum=Math.round(Number(_olVal));
+  return Number.isFinite(_olNum)&&_olNum>=1000&&_olNum<=20000000?_olNum:0;
+}
+function __olResolveCustomModelContext(_olId){
+  const _olKey=String(_olId||'').trim();
+  if(!_olKey)return 0;
+  try{
+    let _olEntry=typeof iH==='function'?iH(_olKey):null;
+    if(!_olEntry&&typeof rH==='function'){
+      const _olList=rH();
+      if(Array.isArray(_olList)){
+        const _olLower=_olKey.toLowerCase();
+        _olEntry=_olList.find(_olItem=>_olItem&&(_olItem['id']===_olKey||_olItem['name']===_olKey||_olItem['upstreamModel']===_olKey||String(_olItem['name']||'').toLowerCase()===_olLower||String(_olItem['upstreamModel']||'').toLowerCase()===_olLower))||null;
+      }
+    }
+    if(_olEntry&&typeof _olEntry==='object'){
+      for(const _olField of ['context','reportedContext','contextWindow']){
+        const _olWin=__olPositiveContextWindow(_olEntry[_olField]);
+        if(_olWin>0)return _olWin;
+      }
+    }
+  }catch{}
+  return 0;
+}
+function __olCustomModelWindow(_olModel,_olGroup){
+  try{
+    if(typeof $X==='function'&&Number($X(_olModel,_olGroup))>0)return 0;
+  }catch{}
+  const _olWin=__olResolveCustomModelContext(_olModel);
+  if(!_olWin)return 0;
+  try{
+    const _olCap=typeof rZ==='function'?Number(rZ(_olModel))||0:0;
+    if(_olCap>0)return Math.min(_olWin,_olCap);
+  }catch{}
+  return _olWin;
+}
 function __olRequestContextWindow(_olConfig,_olSession){
   const _olCfg=_olConfig&&typeof _olConfig==='object'?_olConfig:{};
-  const _olExplicit=Math.round(Number(_olCfg['ideContextWindow']));
-  if(Number.isFinite(_olExplicit)&&_olExplicit>=1000&&_olExplicit<=20000000)return _olExplicit;
-  const _olId=String(_olCfg['customModelId']||_olCfg['platformDirectVia']?.['model']||_olCfg['model']||'').trim();
+  const _olExplicit=__olPositiveContextWindow(_olCfg['ideContextWindow'])
+    ||__olPositiveContextWindow(_olCfg['context'])
+    ||__olPositiveContextWindow(_olCfg['reportedContext'])
+    ||__olPositiveContextWindow(_olCfg['contextWindow'])
+    ||__olPositiveContextWindow(_olSession?.['context'])
+    ||__olPositiveContextWindow(_olSession?.['reportedContext'])
+    ||__olPositiveContextWindow(_olSession?.['contextWindow']);
+  if(_olExplicit>0)return _olExplicit;
+  const _olId=String(_olCfg['customModelId']||_olCfg['openlumindModelId']||_olCfg['platformDirectVia']?.['model']||_olCfg['model']||'').trim();
   if(!_olId)return 0;
   try{
     const _olWindow=typeof oZ==='function'?Math.round(Number(oZ(_olId,_olSession||null))):0;
-    return Number.isFinite(_olWindow)&&_olWindow>=1000&&_olWindow<=20000000?_olWindow:0;
+    return __olPositiveContextWindow(_olWindow);
   }catch{return 0;}
 }
 function __olApplyContextWindow(_olConfig,_olSession){
@@ -132,6 +175,18 @@ G4_WRAPPER = (
     "__olApplyContextWindow(_olOptions['config'],_olOptions['session']||null);"
     "return __olLegacyG4(_olOptions,..._olArgs);}"
 )
+OZ_WRAPPER = (
+    "function oZ(_olModel,_olGroup,..._olArgs){"
+    "const _olCustom=__olCustomModelWindow(_olModel,_olGroup);"
+    "if(_olCustom>0)return _olCustom;"
+    "return __olLegacyOZ(_olModel,_olGroup,..._olArgs);}"
+)
+EDOLLAR_WRAPPER = (
+    "function E$(_olModel,_olGroup,..._olArgs){"
+    "const _olCustom=__olCustomModelWindow(_olModel,_olGroup);"
+    "if(_olCustom>0)return _olCustom;"
+    "return __olLegacyEDollar(_olModel,_olGroup,..._olArgs);}"
+)
 DSE_HEADERS_OLD = (
     "let _0x460393=_0x3134b7||{},_0x160ef9={'Content-Type':_0x41ae60(0x3d7d),"
     "'Authorization':_0x41ae60(0x1429)+String(_0x1734c1||'')};"
@@ -148,6 +203,14 @@ YHN_HEADERS_NEW = (
 )
 
 REPLACEMENTS = (
+    (
+        "function oZ(",
+        OZ_WRAPPER + "function __olLegacyOZ(",
+    ),
+    (
+        "function E$(",
+        EDOLLAR_WRAPPER + "function __olLegacyEDollar(",
+    ),
     (
         "function AZ(",
         AZ_WRAPPER + "function __olLegacyAZ(",
@@ -228,9 +291,17 @@ def verify_patched(source: str) -> None:
         "'config':__olCompactConfig(Zrn(_0x140524,_0x286221),_0x28bbd8)",
         "aX(__olCompactConfig(Zrn(_0x140524,_0x286221),_0x28bbd8),_0x39a11a,_rn)",
         "__olCompactRetryOptions",
+        "__olPositiveContextWindow",
+        "__olResolveCustomModelContext",
+        "__olCustomModelWindow",
         "__olRequestContextWindow",
         "__olApplyContextWindow",
         "__olAddContextWindowHeader",
+        "function oZ(_olModel,_olGroup,..._olArgs)",
+        "return __olLegacyOZ(_olModel,_olGroup,..._olArgs)",
+        "function E$(_olModel,_olGroup,..._olArgs)",
+        "return __olLegacyEDollar(_olModel,_olGroup,..._olArgs)",
+        "_olCfg['openlumindModelId']",
         "function AZ(_olConfig,..._olArgs)",
         "const _olResult=__olLegacyAZ(_olConfig,..._olArgs)",
         "__olApplyContextWindow(_olResult,null)",

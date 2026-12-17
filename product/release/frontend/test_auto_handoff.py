@@ -65,6 +65,21 @@ const postCompact = buildAutoHandoffPacket(
 );
 assert.equal(postCompact, null);
 
+// 主包窗口回调与自定义模型 reportedContext 覆盖正则估算：960k 窗口在 100k 时绝不误回退到 128k (96k) 触发。
+const hy4NoTrigger = buildAutoHandoffPacket(
+  { name: 'hy4flash 对话', customModelId: 'custom:hy4flash', memory: { recent: messages }, _ctxRealFloor: { total: 100000 } },
+  {},
+  { model: 'workbuddy/hy4flash-free', reportedContext: 960000 },
+);
+assert.equal(hy4NoTrigger, null, '960k 自定义模型在 100k 时绝不能误回退 128k 触发');
+
+const hy4AtCap = buildAutoHandoffPacket(
+  { name: 'hy4flash 对话', customModelId: 'custom:hy4flash', memory: { recent: messages }, _ctxRealFloor: { total: 185000 } },
+  {},
+  { model: 'workbuddy/hy4flash-free', reportedContext: 960000 },
+);
+assert.equal(hy4AtCap?.limit, 960000, 'buildAutoHandoffPacket 必须保留 reportedContext=960000');
+
 // 主包窗口回调覆盖正则估算，过滤内部消息，拆分涉及文件与近期操作。
 const packet = buildAutoHandoffPacket(
   { name: 'OpenLumind 对齐 · 续 · 续 2', memory: { recent: messages }, _ctxRealFloor: { total: 900 } },
@@ -72,7 +87,7 @@ const packet = buildAutoHandoffPacket(
   { model: 'custom-model' },
   { contextLimit: () => 1000 },
 );
-assert.ok(packet, '超过真实窗口阈值必须触发自动交接');
+assert.ok(packet, '显式估算超过窗口阈值时能生成交接包');
 assert.equal(packet.title, 'OpenLumind 对齐 · 续 3');
 assert.ok(packet.summary.includes('请继续修好移动端点击和输入'));
 assert.ok(!packet.summary.includes('internal diagnostic'));
@@ -80,7 +95,45 @@ assert.ok(!packet.summary.includes('internal steer'));
 assert.ok(packet.summary.includes('涉及文件：`product/app/src-tauri/src/mobile.rs`'));
 assert.ok(packet.summary.includes('近期操作：`edit mobile.rs`、`cargo test`'));
 
-// 真实 createContextHost 端到端：成功触发一次，纯 Chat 无目录会话也支持。
+// 默认未显式开启 autoHandoffEnabled 时，即使上下文到达 180k / 960k / 窗口上限且 >= 6 条消息，也绝不自动新建或切换会话。
+for (const usedTotal of [180000, 960000, 1000000]) {
+  let defaultHandoffs = 0;
+  const defaultSession = {
+    id: `default-off-${usedTotal}`,
+    name: '普通对话',
+    mode: 'agent',
+    project: '',
+    _runGen: 1,
+    memory: { recent: messages },
+    _ctxRealFloor: { total: usedTotal },
+  };
+  const defaultHost = createContextHost({
+    setting: () => true,
+    memoryEnabled: () => false,
+    refreshSettings: async () => {},
+    invoke: async () => ({ enabled: false }),
+    request: async () => ({ ok: true, context: '', diagnostics: [] }),
+    notify: () => {},
+    manualPersistence: () => false,
+    toolName: c => c.type,
+    succeeded: () => true,
+    isCurrent: () => true,
+    contextLimit: () => 960000,
+    autoHandoff: async () => { defaultHandoffs += 1; return { id: 'should-not-create' }; },
+  });
+  await defaultHost.prepare(defaultSession, '继续', {}, { model: 'workbuddy/hy4flash-free', reportedContext: 960000 });
+  const defaultOut = await defaultHost.run({
+    session: defaultSession,
+    root: '',
+    config: { model: 'workbuddy/hy4flash-free', reportedContext: 960000 },
+    messages: [],
+  }, async () => 'done');
+  assert.equal(defaultOut, 'done');
+  assert.equal(defaultHandoffs, 0, `默认关闭时 total=${usedTotal} 绝不能自动新建会话`);
+  assert.equal(Boolean(defaultSession._autoHandoffDone), false);
+}
+
+// 真实 createContextHost 端到端：仅当显式开启 autoHandoffEnabled 时才触发一次，纯 Chat 无目录会话也支持。
 let handoffs = 0;
 let lastPacket = null;
 const chatSession = {
@@ -112,8 +165,8 @@ const host = createContextHost({
     return { id: 'new-sess' };
   },
 });
-await host.prepare(chatSession, '继续总结', {}, { model: 'custom-model' });
-const out = await host.run({ session: chatSession, root: '', config: { model: 'custom-model' }, messages: [] }, async () => 'done');
+await host.prepare(chatSession, '继续总结', {}, { model: 'custom-model', autoHandoffEnabled: true });
+const out = await host.run({ session: chatSession, root: '', config: { model: 'custom-model', autoHandoffEnabled: true }, messages: [] }, async () => 'done');
 assert.equal(out, 'done');
 assert.equal(handoffs, 1);
 assert.equal(chatSession._autoHandoffDone, true);

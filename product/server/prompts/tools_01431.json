@@ -2380,7 +2380,7 @@
     "type": "function",
     "function": {
       "name": "hand_off_to_session",
-      "description": "Hand off remaining work and context to a fresh session with a clear title and remaining_plan.",
+      "description": "Hand off remaining work and context to a fresh session. NEVER call proactively or on your own; ONLY call when the user explicitly asks to open a new session and carry over context. remaining_plan MUST be structured with: (1) original user goal, (2) constraints and preferences, (3) key conclusions and decisions, (4) relevant files and paths, and (5) next steps.",
       "parameters": {
         "type": "object",
         "properties": {

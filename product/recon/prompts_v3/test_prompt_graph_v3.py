@@ -739,6 +739,20 @@ def test_format_contract_is_explicit_and_never_suppressed():
     assert "`##` sub-headings" in professional
 
 
+def test_hand_off_to_session_contract_and_no_auto_reopen():
+    g, d = G.load_default_graph()
+    agent_core = open(os.path.join(d, "agent_core.txt"), encoding="utf-8").read()
+    assert "Never call hand_off_to_session unless the user explicitly asks" in agent_core
+    assert "remaining_plan" in agent_core
+    arr = G.json.load(open(os.path.join(d, "tools_01431.json"), encoding="utf-8"))
+    handoff = next(t["function"] for t in arr if (t.get("function") or {}).get("name") == "hand_off_to_session")
+    desc = handoff.get("description", "")
+    assert "NEVER call" in desc
+    assert "explicitly asks" in desc
+    for req in ("original user goal", "constraints", "conclusions", "paths", "next steps"):
+        assert req in desc, f"hand_off_to_session description missing {req}"
+
+
 if __name__ == "__main__":
     fs = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     for f in fs:

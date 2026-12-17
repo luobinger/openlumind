@@ -179,6 +179,8 @@
           // 侧由 patch_no_simplified_prompt.py 同步恒真化，口径一致）。
           localAssemble: true,
           viaGateway: false, byoBase: undefined, byoKey: undefined, proxy: undefined });
+        if (Number(model.context) > 0) cfg.context = Number(model.context);
+        if (Number(model.reportedContext) > 0) cfg.reportedContext = Number(model.reportedContext);
         if (selfGateway) delete cfg.customModelId;
         return cfg;
       },

@@ -786,6 +786,32 @@ class CompactRuntimeTests(unittest.TestCase):
         assert_context_window_contract(evaluate_context_window(source))
         assert_x7n_contract(evaluate_x7n(source))
 
+    def test_custom_model_reported_context_resolution(self) -> None:
+        source = actual_text()
+        helpers_start = source.index(compact.MARK)
+        helpers_end = source.index("async function U5n(", helpers_start)
+        helpers_code = source[helpers_start:helpers_end]
+        script = (
+            "const customModels = [{ id: 'custom:hy4flash', name: 'workbuddy/hy4flash-free', upstreamModel: 'workbuddy/hy4flash-free', reportedContext: 960000 }];\n"
+            "function rH() { return customModels; }\n"
+            "function iH(id) { return typeof id === 'string' && id.startsWith('custom:') ? (customModels.find(m => m.id === id) || null) : null; }\n"
+            "function $X() { return 0; }\n"
+            "function rZ() { return 0; }\n"
+            "function __olLegacyOZ() { return 128000; }\n"
+            "function __olLegacyEDollar() { return 128000; }\n"
+            "function oZ(_olModel,_olGroup,..._olArgs){const _olCustom=__olCustomModelWindow(_olModel,_olGroup);if(_olCustom>0)return _olCustom;return __olLegacyOZ(_olModel,_olGroup,..._olArgs);}\n"
+            "function E$(_olModel,_olGroup,..._olArgs){const _olCustom=__olCustomModelWindow(_olModel,_olGroup);if(_olCustom>0)return _olCustom;return __olLegacyEDollar(_olModel,_olGroup,..._olArgs);}\n"
+            + helpers_code
+            + "\nconst assert = require('node:assert/strict');\n"
+            "assert.equal(oZ('custom:hy4flash', null), 960000);\n"
+            "assert.equal(E$('workbuddy/hy4flash-free', null), 960000);\n"
+            "assert.equal(__olRequestContextWindow({ model: 'workbuddy/hy4flash-free', openlumindModelId: 'custom:hy4flash' }, null), 960000);\n"
+            "assert.equal(__olRequestContextWindow({ model: 'workbuddy/hy4flash-free', reportedContext: 960000 }, null), 960000);\n"
+            "console.log(JSON.stringify({ ok: true }));\n"
+        )
+        out = _run_node(script, {})
+        self.assertTrue(out.get("ok"))
+
 
 if __name__ == "__main__":
     suite = unittest.defaultTestLoader.loadTestsFromModule(sys.modules[__name__])
