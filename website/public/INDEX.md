@@ -9,7 +9,7 @@
 | :--- | :--- |
 | AI Agent 全仓工作规范 | [`AGENTS.md`](AGENTS.md)（权威入口顺序、多 Agent 无缝衔接、归档禁读、测试与不擅自重装硬边界） |
 | 多 Agent 实时交接看板 | [`design/status/HANDOFF.md`](design/status/HANDOFF.md)（源码 vs 已装包差集、分支同步状态、禁动目录） |
-| 架构决策记录（ADR） | [`design/decisions/`](design/decisions/README.md)（`ADR-001`..`ADR-006` 记录关键技术取舍与 `Supersedes` 关系） |
+| 架构决策记录（ADR） | [`design/decisions/`](design/decisions/README.md)（`ADR-001`..`ADR-008` 记录关键技术取舍与 `Supersedes` 关系） |
 | 桌面窗口与构建脚本 | [`product/scripts/install_app.sh`](product/scripts/install_app.sh)（正式安装路径 `~/Applications/OpenLumind.app`；无明确指令不重装） |
 | 桌面壳（Rust / Tauri v2） | [`product/app/src-tauri`](product/app/src-tauri)（二进制 `lumind-ide`，含 `net_guard.rs`、`embedded_browser.rs`、`local_crypto.rs`） |
 | 发布前端打包与桥接层 | [`product/scripts/prepare_dist.sh`](product/scripts/prepare_dist.sh)、[`product/release/frontend/`](product/release/frontend/)（`product/app/src` 仅承载历史测试，`source-release` 不进正式包） |
@@ -26,8 +26,9 @@
 
 - **产品基线**：**v1.2.0**（基于完整对齐的技术架构并合入调研前置行为双层驱动与主线程连搜隔离硬护栏，当前源码已完成路线 B1：`mdo 0.14.32` 前端基线换代与 Tier-1 IPC 收口，并叠加 B2 Wave 1–3：安全加固、终端/代理/AI 传输、网关自愈与模型生态、Code Map、桌面宿主上下文与浏览器会话隔离；二进制 `lumind-ide`，bundle id `ai.openlumind`）；实时已装包 SHA、回滚点、测试通过数与源码差集统一以单一事实源 [`design/status/current.json`](design/status/current.json) 与 [`design/status/HANDOFF.md`](design/status/HANDOFF.md) 为准。
 - **最新里程碑**：
+  - [Phase 1 表面层次优化与 Phase 2.1 macOS 原生窗口材质收口](design/status/session_log_2026-12-17_Phase1层次优化与Phase2原生窗口材质收口.md)（`8bb9d361` 拉开明暗表面层次、加侧栏阴影与交互圆角；`kettu/ui-phase2-transparency` @ `ec36f440` 落地 macOS 主窗口 `Effect::Sidebar` 与 `window-material.js` 宿主回执门控，详见 [ADR-008](design/decisions/ADR-008_macos-native-window-material.md)；全量门禁与 10 项变异转红全绿；尚未重装、未开展 Phase 2.2/2.3、未 push、`dev`/`main` 冻结）。
   - [feat/skills-delivery-bundle 合入 12 个提交与图片成品验收修复收口](design/status/session_log_2026-12-17_feat分支合入12提交与图片验收修复收口.md)（合入 `1aec5cd3` 的 12 个提交及图片成品验收误报修复、`agent_core.txt`/`truth_core.txt` 改动；全量门禁全绿；当前已装包仍为 `1aec5cd3`，新合入修复待后续按需重编安装；未 push、`dev`/`main` 冻结）。
-  - [提示词硬契约修复、覆盖安装与实包逐字节核验](design/status/session_log_2026-12-17_提示词硬契约修复覆盖安装与实包核验.md)（对齐 `2f7fa22` → `4488bdaf` → `ae7e9e8d`；`prepare_dist`、系统 Python 13/13、Rust `prompt_modules` 7/7 与 `agent_runtime` 14/14 全绿；覆盖安装、真机 `/health`、无令牌 401、崩溃日志与 4 份 `_MEI/prompts_v3` 逐字节核验通过；指纹与回滚点见 [`current.json`](design/status/current.json)，未 push、`dev`/`main` 冻结）。
+  - [提示词硬契约修复、覆盖安装与实包逐字节核验](design/archive/sessions/session_log_2026-12-17_提示词硬契约修复覆盖安装与实包核验.md)（对齐 `2f7fa22` → `4488bdaf` → `ae7e9e8d`；`prepare_dist`、系统 Python 13/13、Rust `prompt_modules` 7/7 与 `agent_runtime` 14/14 全绿；覆盖安装、真机 `/health`、无令牌 401、崩溃日志与 4 份 `_MEI/prompts_v3` 逐字节核验通过；指纹与回滚点见 [`current.json`](design/status/current.json)，未 push、`dev`/`main` 冻结）。
   - [双轨集成、网页预览验收、全量门禁与覆盖安装收口](design/archive/sessions/session_log_2026-12-17_双轨集成覆盖安装与网页验收收口.md)（隔离 worktree `kettu/openlumindapp` 从 `ee84a84e` 依次合入 Track 1 `0f9c2385` 与 Track 2 `ae7e9e8d`；`reading.html` 与真实 `dist` 四档配色、明暗、卡片及溢出验收全绿；跨端单测与离线 1091/1091 ALL GREEN；覆盖安装、真机 `/health`、401、崩溃与资源实包冒烟通过；指纹与回滚点见 [`current.json`](design/status/current.json)，未 push、`dev`/`main` 冻结）。
   - [正文四色阅读配色、8 类信息卡片与旧字体开关移除收口](design/archive/sessions/session_log_2026-12-16_正文四色排版与8类信息卡片收口.md)（`feat/skills-delivery-bundle` `820110ac` / `c77cbb6b` / `2abf77ed` / `f01db95b` / `fc759314`：方案 A 移除正文正则猜词上色、三套四色与 `ol-reading-meta`、8 类信息卡片与 30 张 3D 图标、外观页旧字体开关移除；自 `fc759314` 干净独立 worktree 构建覆盖安装并通过真机 `/health`；指纹与回滚点见 [`current.json`](design/status/current.json)，未 push、`dev`/`main` 冻结）。
   - [ui-design 补全、多批次能力对齐与三轨根因修复全门禁收口](design/archive/sessions/session_log_2026-12-15_ui-design补全与设计规则对齐.md)（含 `ui-design` 与设计提示词对齐、技能 P0 修正、HTTP/browser/mobile/自动交接第一至八批、`c1080b24` 教学浮层 ACL 与提示词对齐、三轨根因修复 `2edbfc9e..f60ec628` 与提示词 P0/P1/P2 审计修复 `51767675`，七项联合门禁全绿；未重装、未动 `dev`/`main`）。

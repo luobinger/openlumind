@@ -8,16 +8,16 @@
   "installed_sha256_short": "a89af631…",
   "installed_date": "2026-12-17",
   "rollback_backup": "OpenLumind.app.bak-20261217-124156",
-  "latest_session_log": "design/status/session_log_2026-12-17_feat分支合入12提交与图片验收修复收口.md",
-  "latest_session_title": "2026-12-17 feat/skills-delivery-bundle 合入 12 个提交与图片成品验收修复收口（未重装、未推送）",
+  "latest_session_log": "design/status/session_log_2026-12-17_Phase1层次优化与Phase2原生窗口材质收口.md",
+  "latest_session_title": "2026-12-17 Phase 1 表面层次优化与 Phase 2.1 macOS 原生窗口材质收口（未重装、未推送）",
   "source_branch": "feat/skills-delivery-bundle",
   "installed_source_commit": "2f7fa225524c9fa4bf3c10060edadfda93d32e93",
-  "latest_code_commit": "feat/skills-delivery-bundle (1aec5cd3 + 图片成品验收修复)",
-  "active_worktree_branch": "kettu/12-featskillsdeliverybundle-2",
-  "active_worktree_base_commit": "1aec5cd3",
+  "latest_code_commit": "kettu/ui-phase2-transparency @ ec36f440 (base: feat/skills-delivery-bundle @ 8bb9d361)",
+  "active_worktree_branch": "kettu/ui-phase2-transparency",
+  "active_worktree_base_commit": "8bb9d361",
   "source_base_commit": "1aec5cd3",
-  "status_closeout_commit": "pending-ff-sync",
-  "head_policy": "当前已装应用 ~/Applications/OpenLumind.app 仍为 1aec5cd3（lumind-ide a89af631…，构建源 2f7fa22，回滚点 OpenLumind.app.bak-20261217-124156）；feat/skills-delivery-bundle 已合入 1aec5cd3 的 12 个提交（60s/压缩、termtask、0.14.32 四色/Callout、Prompt Graph v3/Slides、2f7fa22 排版硬契约）与图片成品验收误报修复及 agent_core.txt/truth_core.txt 改动，全量门禁全绿（prepare_dist、reading_settings 13/13、prompt_graph_v3 25/25、test_brain 383/383、npm test 4154/0/2、run_offline 1172/1172、Rust prompt_modules 7/7 与 agent_runtime 14/14）；新合入的图片验收修复待后续按需重编覆盖安装；未推送；dev (7a0caad1) 与 main (6dc2a70e) 保持冻结。",
+  "status_closeout_commit": "kettu/ui-phase2-transparency (status closeout)",
+  "head_policy": "当前已装应用 ~/Applications/OpenLumind.app 仍为 1aec5cd3（lumind-ide a89af631…，构建源 2f7fa22，回滚点 OpenLumind.app.bak-20261217-124156）；feat/skills-delivery-bundle 已含图片验收修复（239bd42c）与 Phase 1 表面层次/侧栏阴影优化（8bb9d361）；隔离 worktree kettu/ui-phase2-transparency 已提交 Phase 2.1 macOS 原生窗口透明与 Sidebar 材质链路（ec36f440）；全量门禁与真实 dist 浏览器验证全绿；待用户确认后按需合入或重编覆盖安装，Phase 2.2 侧栏重构与 Phase 2.3 设置页重构尚待后续分步实施；未推送；dev (7a0caad1) 与 main (6dc2a70e) 保持冻结。",
   "repair_policy_2026_12_16": {
     "date": "2026-12-16",
     "scope": "source and dist",
@@ -217,7 +217,7 @@
       "4488bdaf3a69e7788cedcb25f772b25527beb402",
       "ae7e9e8d9dcad28b0af218d874d57226199798da"
     ],
-    "session_log": "design/status/session_log_2026-12-17_提示词硬契约修复覆盖安装与实包核验.md",
+    "session_log": "design/archive/sessions/session_log_2026-12-17_提示词硬契约修复覆盖安装与实包核验.md",
     "prebuild_gates": {
       "prepare_dist": "apply exit 0 (30s) / --check exit 0 (39s)",
       "reading_settings_python3": "13/13 passed, 0 skipped, real dist browser case ran (4s)",
@@ -272,7 +272,42 @@
     "approved_by": "用户（2026-12-15 指令；解冻/合并到 dev 须用户另行明确批准）"
   },
   "source_delivery": "已装应用自干净独立 worktree kettu/openlumindapp-2f7fa22 @ 2f7fa225524c9fa4bf3c10060edadfda93d32e93（源分支 kettu/hy4flashfree-deepseek，前序 4488bdaf 与 ae7e9e8d）构建并覆盖安装（lumind-ide a89af631…、openlumind-brain 2c42e5eb…、openlumind-browser-host 377ac296…、automation-server 34abed9d…），回滚点 OpenLumind.app.bak-20261217-124156；未推送、未合入 dev/main。",
-  "source_vs_installed": "安装源与已装包零差集：已装包自干净独立 worktree kettu/openlumindapp-2f7fa22 @ 2f7fa22 构建，包含用户指定的提示词结构化输出硬契约修复；4 个源码提示词与运行中 _MEI/prompts_v3 逐字节一致；主工作区未提交改动未纳入本包；dev 7a0caad1 / main 6dc2a70e 冻结且未包含该分支，未推送。",
+  "source_vs_installed": "源码领先已装包：~/Applications/OpenLumind.app 仍为 kettu/openlumindapp-2f7fa22 @ 2f7fa22（lumind-ide a89af631…）；feat/skills-delivery-bundle 领先已装包（含 239bd42c 图片成品验收修复与 8bb9d361 Phase 1 CSS 层次优化），隔离 worktree kettu/ui-phase2-transparency @ ec36f440 额外包含 Phase 2.1 macOS 原生窗口透明与 Sidebar 材质链路；主工作区既有 website/ 并发改版未纳入；dev 7a0caad1 / main 6dc2a70e 冻结且未推送。",
+  "ui_phase1_phase2_material_2026_12_17": {
+    "verified_at": "2026-12-17",
+    "status": "Phase 1 committed on feat/skills-delivery-bundle (8bb9d361); Phase 2.1 committed in isolated worktree kettu/ui-phase2-transparency (ec36f440); all gates and mutation checks passed; not installed or pushed; dev/main frozen",
+    "phase1_commit": "8bb9d361",
+    "phase2_worktree": "kettu/ui-phase2-transparency",
+    "code_commit": "ec36f4407ffe4a95921faa469d86b21657a89313",
+    "adr": "design/decisions/ADR-008_macos-native-window-material.md",
+    "session_log": "design/status/session_log_2026-12-17_Phase1层次优化与Phase2原生窗口材质收口.md",
+    "files": [
+      "product/app/src-tauri/src/lib.rs",
+      "product/app/src-tauri/src/window_material.rs",
+      "product/release/frontend/ui/material.css",
+      "product/release/frontend/ui/workspace.css",
+      "product/release/frontend/ui/window-material.js",
+      "product/release/frontend/test_window_material.py",
+      "product/scripts/prepare_dist.sh"
+    ],
+    "tests": {
+      "prepare_dist_check": "exit 0 (9/9 window_material + 13/13 reading_settings in .venv)",
+      "window_material_python3": "10/10 passed (real dist headless Chrome, 9.06s)",
+      "reading_settings_python3": "13/13 passed (real dist headless Chrome, 1.75s)",
+      "npm_test": "4154 passed / 0 failed / 2 skipped (total 4156, 44.56s)",
+      "cargo_test_lib": "975 passed / 0 failed / 23 ignored (14.21s in non-PTY session via setsid; under interactive PTY two existing timing-sensitive shell_env/lsp tests failed from SIGTTOU on zsh -lic + process_group(0))",
+      "offline_gate": "131 files / 1162 Python + 19 Node = 1181/1181 ALL GREEN"
+    },
+    "mutation_evidence": "10 targeted mutations (script flag/observer, host registry/NSWindow appearance/view tag, CSS wallpaper gate/editor transparency, real-browser dist transparency/overlay bleed) all turned red and restored byte-for-byte (10/10 passed)",
+    "remaining_scope": [
+      "Phase 2.2: 侧栏时间分组与可折叠重构",
+      "Phase 2.3: 设置页左右分栏与高级参数折叠",
+      "真机桌面覆盖安装后的原生毛玻璃目视验收"
+    ],
+    "not_installed": true,
+    "not_pushed": true,
+    "dev_main_frozen": true
+  },
   "image_artifact_verification": {
     "verified_at": "2026-12-16",
     "status": "historical: fixed in working tree at that time; the 11:26 install was superseded by the 16:24 clean-worktree install from fc759314",
