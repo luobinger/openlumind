@@ -1,6 +1,6 @@
 # 2026-12-17 Phase 1 表面层次优化与 Phase 2.1 macOS 原生窗口材质收口
 
-> 分支：Phase 1 提交于 `feat/skills-delivery-bundle`（`8bb9d361`），Phase 2.1（`ec36f440`）与 Phase 2.2 侧栏重构提交于隔离 worktree `kettu/ui-phase2-transparency`；未改动 `dev` / `main`，未 `git push`，未重装 `~/Applications/OpenLumind.app`。
+> 分支：Phase 1 提交于 `feat/skills-delivery-bundle`（`8bb9d361`），Phase 2.1（`ec36f440`）、Phase 2.2（`7a009ec5`）与 Phase 2.3 设置页重构提交于隔离 worktree `kettu/ui-phase2-transparency`；未改动 `dev` / `main`，未 `git push`，未重装 `~/Applications/OpenLumind.app`。
 
 ## 范围与已装包差集
 
@@ -9,7 +9,8 @@
   1. 图片成品验收误报修复（`239bd42c`，`agent_artifact_probe` 等）；
   2. **Phase 1（`8bb9d361`）**：[`material.css`](../../product/release/frontend/ui/material.css) 与 [`workspace.css`](../../product/release/frontend/ui/workspace.css) 拉开明暗两套配色的表面明度差，新增 `--ol-sidebar` 双层阴影并应用于 Agent 侧栏与 IDE 资源管理器，为hover/选中态补齐 `6px` 圆角与内描边；
   3. **Phase 2.1（`ec36f440`）**：macOS 主窗口原生透明与 Sidebar 材质链路（详见 [ADR-008](../decisions/ADR-008_macos-native-window-material.md)）；
-  4. **Phase 2.2（本轮收口提交）**：Agent 智能体模式与 IDE 编辑模式双侧栏重构与时间分组增强（[`sidebar.css`](../../product/release/frontend/ui/sidebar.css)、[`sidebar.js`](../../product/release/frontend/ui/sidebar.js)、[`test_sidebar_refactor.py`](../../product/release/frontend/test_sidebar_refactor.py)）。
+  4. **Phase 2.2（`7a009ec5`）**：Agent 智能体模式与 IDE 编辑模式双侧栏重构与时间分组增强（[`sidebar.css`](../../product/release/frontend/ui/sidebar.css)、[`sidebar.js`](../../product/release/frontend/ui/sidebar.js)、[`test_sidebar_refactor.py`](../../product/release/frontend/test_sidebar_refactor.py)）；
+  5. **Phase 2.3（本轮收口提交）**：设置页重构——左右分栏折叠导航、长页高级参数默认折叠、快速跳转条、搜索命中自动展开与控件精修（[`settings.css`](../../product/release/frontend/ui/settings.css)、[`settings.js`](../../product/release/frontend/ui/settings.js)、[`test_settings_refactor.py`](../../product/release/frontend/test_settings_refactor.py)）。
 - **未触碰主检出并发工作区**：主检出 `/Users/luobinger/projects/10.openlumind` 内的 `website/` 改版与既有未提交文件保持原状未触碰。
 
 ## 本轮改动清单（Phase 2.1）
@@ -36,8 +37,7 @@
   - `cd product/app/src-tauri && cargo test --locked --lib`（脱离交互 PTY 的 `setsid` 会话）：**975 passed / 0 failed / 23 ignored**（14.21s，含 `window_material::tests::theme_accepts_only_light_and_dark`；另记录在交互 PTY 中直接运行会因既有 `probe_shell` 使用 `.process_group(0)` 触发 `SIGTTOU` 导致 `lsp`/`shell_env` 2 条既有计时敏感用例超时，非本次改动引入）
   - `bash product/recon/run_offline.sh`：**131 files, 1162/1162 Python + 19/19 Node = 1181/1181 ALL GREEN**（含文档一致性 `2/2`、活跃文档 0 断链 `3/3`、仓库卫生 `3/3`）
 - **尚未包含在本轮提交的后续工作**：
-  - Phase 2.3（设置页左右分栏与高级参数折叠）尚未开始；
-  - 尚未重编安装 `~/Applications/OpenLumind.app` 进行真机桌面壁纸实窗目视验收。
+  - Phase 1 + Phase 2（2.1 原生材质、2.2 双侧栏重构、2.3 设置页重构）代码及全量测试已就绪，尚未合回功能分支或重编安装 `~/Applications/OpenLumind.app` 进行真机桌面壁纸实窗目视验收。
 
 ## 本轮改动清单（Phase 2.2 双模式侧栏重构）
 
@@ -51,3 +51,16 @@
 3. **接线与回归守卫**：
    - [`prepare_dist.sh`](../../product/scripts/prepare_dist.sh) 将 `sidebar.css` 编入 `ol-workbench.css`，写入并校验 `/assets/ol-sidebar.js` 顺序，并在 `--check` 中执行 [`test_sidebar_refactor.py`](../../product/release/frontend/test_sidebar_refactor.py)。
    - 新增 `test_sidebar_refactor.py`：包含接线与材质隔离校验、Node VM 轻量 DOM 时间分组/折叠/游戏旁路单测、以及 Headless Chrome 真实 `dist` 双模式明暗与窄屏实测（并完成 2 项变异转红自检后还原全绿）：`test_sidebar_refactor.py` 3/3、`test_window_material.py` 10/10、`test_reading_settings_row.py` 13/13、`npm test` 4154 passed / 0 failed / 2 skipped、`cargo test --locked --lib`（`setsid`）975 passed / 0 failed / 23 ignored。
+
+## 本轮改动清单（Phase 2.3 设置页重构）
+
+1. **左栏导航、卡片层次与控件精修（[`settings.css`](../../product/release/frontend/ui/settings.css)）**：
+   - 保持禁用 `data-ol-material` / `--ol-glaze` 且全项门控 `:not([data-game="on"])`，IDE 与 Agent 双模式统一生效。
+   - **左栏导航**：收紧 `.feature-tab` 纵深并增加左侧 3px 活动指示条；为 `.feature-tab__group` 加细分割线与折叠箭头；搜索框新增清空按钮（`.ol-settings-search-clear`）。
+   - **正文与高级项折叠**：精修 `.tool-head` 底部分割线、主题预览卡 `.appearance-theme-card` 青绿聚焦高亮、`.settings-group__title` 卡片标题底线与条目数角标（`.ol-group-meta` + `.ol-group-chev`）、`.mnum` 步进器竖向分割线、`.mselect__btn` 与 `.settings-dropdown` 弹窗质感，并提供顶部快速跳转芯片栏与一键切换按钮（`.ol-settings-toolbar`）。
+2. **默认折叠次级参数与搜索直达保护（[`settings.js`](../../product/release/frontend/ui/settings.js)）**：
+   - 将长页次级/高级参数分组（如外观 `小戴/应用图标/软件皮肤`、编辑器 `自动处理/终端`、智能体 `工作流/工作树`、隐私与安全 `工作与数据/密钥库/AI 的网络/我的设备/运行日志`、操作电脑 `截图`、实验功能 `性能`）默认折叠，`核心首选分组` 与 `正文阅读` 默认展开，偏好按页持久化至 `localStorage`（`ol_settings_groups_v1` / `ol_settings_nav_collapsed_v1`）。
+   - 监听设置搜索命中后的 `.is-flash` 类变化并自动展开所在折叠组、平滑滚动定位居中；切入 `data-game="on"` 时自动撤除增强标记还原原貌。
+3. **接线与回归验证**：
+   - [`prepare_dist.sh`](../../product/scripts/prepare_dist.sh) 注入并校验 `/assets/ol-settings.js`（跟随 `/assets/ol-sidebar.js` 之后）并在 `--check` 中执行 [`test_settings_refactor.py`](../../product/release/frontend/test_settings_refactor.py)。
+   - 新增 `test_settings_refactor.py` 并完成 3 项变异转红自检后还原全绿：`test_settings_refactor.py` 3/3（含 IDE/Agent 双模式、`隐私与安全` 高度收敛至 1400px 内、搜索命中 `动态工作流` 自动展开 `工作流` 组与 800px 窄屏无溢出）、`test_sidebar_refactor.py` 3/3、`test_window_material.py` 10/10、`test_reading_settings_row.py` 13/13、`npm test` 4154 passed / 0 failed / 2 skipped、`cargo test --locked --lib`（`setsid`）975 passed / 0 failed / 23 ignored。
