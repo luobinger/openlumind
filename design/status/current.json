@@ -28,7 +28,37 @@
     "observed": "原测试失败→静态检查未验收→单例复测未验收→同目录回归后通过",
     "limits": "依赖修复意图识别和测试回执；未做桌面安装包、真实模型和跨重启实测。"
   },
-  "installed_worktree_changes": "none: built from clean isolated worktree kettu/openlumindapp-2f7fa22 at 2f7fa22; the follow-up status closeout commit only updates design/status and index docs; main workspace uncommitted changes excluded",
+  "installed_worktree_changes": "none: built from clean isolated worktree kettu/ui-phase2-transparency at 80e17aee (fast-forward merged onto feat/skills-delivery-bundle); status closeout commits only update design/status and index docs; main workspace uncommitted website changes excluded",
+  "ui_phase1_phase2_install_and_smoke_2026_12_17": {
+    "verified_at": "2026-12-17",
+    "status": "Phase 1 + Phase 2.1/2.2/2.3 fast-forward merged to feat/skills-delivery-bundle, rebuilt from clean worktree kettu/ui-phase2-transparency @ 80e17aee, installed, verified, and live desktop window inspected; dev/main frozen, not pushed",
+    "branch": "feat/skills-delivery-bundle",
+    "build_source_commit": "80e17aeea22f7096aa94579c40008cfbbc1641a8",
+    "commits": ["8bb9d361", "ec36f440", "a2588542", "7a009ec5", "80e17aee"],
+    "installed_sha256": "538c3fde5423ed23bf4fb58f0d7622b4cdc9ad0291d37694c201a8ecc3065aa0",
+    "brain_sha256": "b311021d391ba31d9132cc093454f115ebe365a9692178154a69c4ccd531acd9",
+    "browser_host_sha256": "6a023cf7ccf5881dd7bdf6a6f0cb1a7b5fc729f36315cf30f09525f1f1210017",
+    "automation_server_sha256": "dfebe46287e38601b2d7aa63e5c701e8d3f5183ac972dbecb697026636ebc87c",
+    "rollback_backup": "OpenLumind.app.bak-20261217-203031",
+    "resource_version": "3b8ed20ce3f7c13b564645b59de1303202587f4a8d25c1063a3bd8198da101ba",
+    "tests": {
+      "prepare_dist": "apply exit 0 / --check exit 0",
+      "browser_suites": "test_window_material 10/10; test_sidebar_refactor 3/3; test_settings_refactor 3/3; test_reading_settings_row 13/13",
+      "npm_test": "4154 passed / 0 failed / 2 skipped (total 4156)",
+      "cargo_test_lib": "975 passed / 0 failed / 23 ignored (detached setsid, 14.23s)",
+      "bundled_host": "3/3 passed",
+      "offline_gate": "133 files / 1166 Python + 19 Node = 1185/1185 ALL GREEN"
+    },
+    "mutation_evidence": "Phase 2.1 (10/10), Phase 2.2 (2/2), Phase 2.3 (3/3) 全部定向变异注入转红拦截并还原全绿",
+    "live_smoke": {
+      "health": "HTTP 200 on check #3; status ok; managed true; runtime_protocol 1; tools 92; tools_legacy_v3 144; knowledge_chunks 2046; version 7d60bfba6ecc87c7",
+      "no_token_auth": "GET /api/custom-models -> HTTP 401 local_runtime_unauthorized",
+      "real_window_capture": "screencapture -l 4812 verified macOS Sidebar vibrancy over desktop wallpaper, Agent sidebar hierarchy, and Cmd+, full-width solid titlebar + collapsible settings cards",
+      "crash_log": "crash.log 490 lines / 10441 B and crash-events.jsonl 412 lines / 29391 B unchanged (0 new entries)",
+      "quit_release": "AppleScript quit cleanly in ~1.0s; residual processes 0; port 8787 free; relaunched /health HTTP 200",
+      "launchservices": "only /Users/luobinger/Applications/OpenLumind.app registered"
+    }
+  },
   "compaction_stability_fix_2026_12_16": {
     "verified_at": "2026-12-16",
     "status": "fixed and committed in isolated worktree kettu/openlumind-60s; all required gates passed; not installed or pushed; dev/main untouched",
