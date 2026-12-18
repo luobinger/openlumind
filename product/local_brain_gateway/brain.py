@@ -953,8 +953,6 @@ def prepare_responses(body, headers):
     """
     if not isinstance(body, dict):
         return body
-    if (headers.get("x-ide-aux") or "").strip():
-        return _restrict_aux_tools(body, headers)
     try:
         import protocol_wire as P
     except ImportError:
@@ -965,6 +963,14 @@ def prepare_responses(body, headers):
         if str(_proto) not in sys.path:
             sys.path.insert(0, str(_proto))
         import protocol_wire as P
+
+    if (headers.get("x-ide-aux") or "").strip():
+        # 辅助请求跳过 Agent 注入，但旧桌面端会把 messages 发到 /responses，
+        # 原样转发会让上游因缺少 input 返回 400。已有原生 input 时不重复转换。
+        restricted = _restrict_aux_tools(body, headers)
+        if "input" not in restricted and isinstance(restricted.get("messages"), list):
+            return P.translate_request(P.XAI, restricted)
+        return restricted
 
     # instructions 由原生协议另行保留；任务契约只随下方系统消息发送一次。
     instructions = body.get('instructions')

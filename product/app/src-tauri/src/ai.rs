@@ -123,8 +123,18 @@ async fn warm_gateway_transport_once(client: &reqwest::Client, url: &str) {
         .await;
 }
 
+// 让单线程回归用临时回环端口走网关分支，不抢用户正在使用的 8787。
+#[cfg(test)]
+thread_local! {
+    static TEST_GATEWAY_BASE: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
 /// 判断一个 base_url 是不是指向我们自己的网关。
 fn is_our_gateway(base_url: &str) -> bool {
+    #[cfg(test)]
+    if TEST_GATEWAY_BASE.with(|url| url.borrow().as_deref() == Some(base_url)) {
+        return true;
+    }
     // 以前用 `contains("127.0.0.1:8787")`：`https://evil.example/?x=127.0.0.1:8787`
     // 也会被当成自家网关，进而走 MSE 密文分支。令牌不会被带走（local_brain::is_local
     // 另做精确校验），但请求会被错误加密/发往非网关地址。按 URL 解析后比较 host/port/path。
@@ -509,9 +519,8 @@ pub async fn ai_chat(
     ai_chat_inner(config, messages, None, on_event).await
 }
 
-/// One-shot, non-streaming completion for in-editor AI (the Cmd+K inline editor).
-/// Returns the assistant message content as a plain string. `max_tokens` is
-/// bounded by the caller so the rewrite stays fast.
+/// One-shot completion for prompt enhancement and in-editor AI. The caller
+/// bounds `max_tokens` and receives the assembled `{text, finishReason}`.
 #[tauri::command]
 pub async fn ai_complete(
     config: AiConfig,
@@ -534,7 +543,6 @@ pub async fn ai_complete(
         "temperature": config.temperature.unwrap_or(0.1),
         "messages": messages,
     });
-    // 非 OpenAI 协议下形状要翻；默认 openai 时 translate_request 是恒等变换。
     if let Some(ref provider) = config.provider { payload["provider"] = provider.clone(); }
     if let Some(effort) = requested_effort(&config) { payload["reasoning_effort"] = effort.into(); }
 
@@ -544,10 +552,12 @@ pub async fn ai_complete(
     let client = &*HTTP;
     let wire = crate::protocol::Wire::of(config.protocol.as_deref());
     let url = crate::protocol::endpoint_url(wire, &config.base_url)?;
-    let (resp, _wire) = if is_our_gateway(&config.base_url) {
-        (post_chat_once(client, &url, &config, &payload, completion_timeout, cancel_flag.as_deref()).await?, wire)
+    let resp = if is_our_gateway(&config.base_url) {
+        // 网关分支不经过直连协商，必须在此转换，否则优化请求的 /responses 缺少 input。
+        let payload = crate::protocol::translate_request(wire, &payload)?;
+        post_chat_once(client, &url, &config, &payload, completion_timeout, cancel_flag.as_deref()).await?
     } else {
-        post_negotiated(&config, &payload, completion_timeout, cancel_flag.as_deref()).await?
+        post_negotiated(&config, &payload, completion_timeout, cancel_flag.as_deref()).await?.0
     };
 
     if !resp.status().is_success() {
@@ -2874,6 +2884,14 @@ mod stream_timeout_tests {
         std::sync::mpsc::Receiver<String>,
         std::thread::JoinHandle<()>,
     ) {
+        single_sse_server(b"data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\ndata: [DONE]\n\n")
+    }
+
+    fn single_sse_server(body: &'static [u8]) -> (
+        String,
+        std::sync::mpsc::Receiver<String>,
+        std::thread::JoinHandle<()>,
+    ) {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
         let (request_tx, request_rx) = std::sync::mpsc::channel();
@@ -2881,7 +2899,6 @@ mod stream_timeout_tests {
             let (mut socket, _) = listener.accept().unwrap();
             let request = read_http_request(&mut socket);
             request_tx.send(request).unwrap();
-            let body = b"data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\ndata: [DONE]\n\n";
             let headers = format!(
                 "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                 body.len()
@@ -3754,6 +3771,42 @@ mod stream_timeout_tests {
             "AI request timed out waiting for response headers after 0.02 seconds (per-attempt 0.02-second deadline)"
         );
         server.join().unwrap();
+    }
+
+    // 优化提示词走本地网关时曾把 messages 直接发到 /responses，导致中转找不到 input。
+    #[tokio::test]
+    async fn ai_complete_gateway_enhance_sends_responses_input_and_reads_text() {
+        let stream = concat!(
+            "data: {\"type\":\"response.output_text.delta\",\"delta\":\"评估\"}\n\n",
+            "data: {\"type\":\"response.output_text.delta\",\"delta\":\"工作区架构\"}\n\n",
+            "data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\"}}\n\n",
+        );
+        let (base_url, request_rx, server) = single_sse_server(stream.as_bytes());
+        let mut cfg = config(Some("high"), None);
+        cfg.base_url = base_url.clone();
+        cfg.protocol = Some("xai_responses".into());
+        cfg.ide_aux = Some("enhance".into());
+        let messages = vec![
+            serde_json::json!({"role":"system", "content":"优化提示词"}),
+            serde_json::json!({"role":"user", "content":"检查架构"}),
+        ];
+        TEST_GATEWAY_BASE.with(|url| url.replace(Some(base_url)));
+        let result = ai_complete(cfg, messages.clone(), 512).await;
+        TEST_GATEWAY_BASE.with(|url| url.take());
+        let raw = request_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        server.join().unwrap();
+        let (headers, payload) = captured_request(&raw);
+        assert!(headers.starts_with("POST /v1/responses "));
+        assert_eq!(request_header(headers, "x-ide-aux"), Some("enhance"));
+        assert_eq!(payload["input"], serde_json::json!(messages));
+        assert_eq!(payload["max_output_tokens"], 512);
+        assert_eq!(payload["stream"], true);
+        for key in ["messages", "max_tokens", "reasoning"] {
+            assert!(payload.get(key).is_none(), "unexpected {key}");
+        }
+        let result = result.unwrap();
+        assert_eq!(result["text"], "评估工作区架构");
+        assert_eq!(result["finishReason"], "stop");
     }
 
     #[tokio::test]

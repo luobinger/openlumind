@@ -140,6 +140,29 @@ def test_openai_protocol_responses_first_is_accepted():
         ok("input" in body and "messages" not in body, "上游请求体是 Responses 形状（input 而非 messages）")
 
 
+def test_aux_responses_translates_legacy_prompt_without_agent_injection():
+    # 旧版「优化提示词」向 /responses 发送 messages；上游读不到 input 就会报 400。
+    reset_registry(model_entry("wb-openai", "wb-openai", "openai", "http://127.0.0.1:3425/v1"))
+    upstream = Upstream()
+    upstream.queue(200, content=(
+        b'data: {"type":"response.output_text.delta","delta":"improved"}\n\n'
+        b'data: {"type":"response.completed","response":{"status":"completed"}}\n\n'
+    ), content_type="text/event-stream")
+    messages = [{"role": "system", "content": "优化提示词"}, {"role": "user", "content": "检查工作区架构"}]
+    with fake_upstream(upstream):
+        response = run(post("/v1/responses", {
+            "model": "wb-openai", "messages": messages, "stream": True, "max_tokens": 512,
+            "tools": [{"type": "function", "function": {"name": "read_file"}}], "tool_choice": "auto",
+        }, {"x-ide-aux": "enhance", "x-ide-mode": "agent", "x-ide-tools": ""}))
+    ok(response.status_code == 200 and '"delta":"improved"' in response.text, "优化文本流返回客户端")
+    ok(upstream.paths() == ["/v1/responses"], "辅助请求只向 Responses 上游发送一次")
+    body = json.loads(upstream.requests[0].content)
+    ok(body.get("input") == messages and "messages" not in body, "原始指令和草稿进入 input，无 Agent 注入")
+    ok(body.get("max_output_tokens") == 512 and "max_tokens" not in body and body.get("stream") is True,
+       "辅助请求转换输出预算，保留流式标记")
+    ok("tools" not in body and "tool_choice" not in body, "辅助请求转换仍遵守显式禁用工具")
+
+
 def test_upstream_404_is_relayed_for_client_fallback():
     reset_registry(model_entry("wb-openai", "wb-openai", "openai", "http://127.0.0.1:3425/v1"))
     upstream = Upstream()
