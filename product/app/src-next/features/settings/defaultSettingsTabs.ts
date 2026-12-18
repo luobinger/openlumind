@@ -24,8 +24,8 @@ export const DEFAULT_SETTINGS_TAB_SPECS: readonly SettingsTabVisualSpec[] =
   Object.freeze([
     {
       id: "appearance",
-      group: "外观与阅读",
-      title: "外观与阅读",
+      group: "设置",
+      title: "外观",
       description: "界面主题、macOS 原生材质、V3 静奢阅读配色与排版滑块",
       iconName: "appearance",
       order: 10,
@@ -64,7 +64,7 @@ export const DEFAULT_SETTINGS_TAB_SPECS: readonly SettingsTabVisualSpec[] =
     },
     {
       id: "general",
-      group: "基础",
+      group: "设置",
       title: "通用",
       description: "界面语言、整体缩放提示与窗口关闭行为说明",
       iconName: "gear",
@@ -85,7 +85,7 @@ export const DEFAULT_SETTINGS_TAB_SPECS: readonly SettingsTabVisualSpec[] =
     },
     {
       id: "models",
-      group: "AI 与网关",
+      group: "AI",
       title: "模型与网关",
       description: "8787 本地大脑网关与 0600 凭据库接入状态（Phase 2/3）",
       iconName: "models",
@@ -105,7 +105,7 @@ export const DEFAULT_SETTINGS_TAB_SPECS: readonly SettingsTabVisualSpec[] =
     },
     {
       id: "security",
-      group: "AI 与网关",
+      group: "AI",
       title: "安全与门禁",
       description: "五项前端安全门禁、IPC 白名单与 SSRF 守卫状态",
       iconName: "shield",
@@ -126,8 +126,8 @@ export const DEFAULT_SETTINGS_TAB_SPECS: readonly SettingsTabVisualSpec[] =
     },
     {
       id: "extensions",
-      group: "生态与扩展",
-      title: "MCP、REA 与扩展",
+      group: "扩展",
+      title: "MCP",
       description: "微内核可拔插贡献点、MCP 工具与 REA 扩展占位",
       iconName: "plugin",
       order: 50,
@@ -145,7 +145,7 @@ export const DEFAULT_SETTINGS_TAB_SPECS: readonly SettingsTabVisualSpec[] =
     },
     {
       id: "about",
-      group: "系统",
+      group: "高级",
       title: "关于 OpenLumind",
       description: "品牌标识、动态版本号、运行轨道与架构摘要",
       iconName: "info",

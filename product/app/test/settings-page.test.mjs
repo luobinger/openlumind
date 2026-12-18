@@ -62,41 +62,41 @@ describe("SettingsPage Pure Logic & Registry (Phase 1-D)", () => {
     assert.deepEqual(empty.autoExpandedGroups, []);
     assert.deepEqual(
       empty.groups.map((g) => g.group),
-      ["外观与阅读", "基础", "AI 与网关", "生态与扩展", "系统"],
+      ["设置", "AI", "扩展", "高级"],
     );
 
-    // 用户原本折叠了 "AI 与网关"
-    const savedNav = { "AI 与网关": true };
+    // 用户原本折叠了 "AI"
+    const savedNav = { AI: true };
     assert.equal(
       resolveNavGroupCollapsed({
-        group: "AI 与网关",
+        group: "AI",
         savedNavState: savedNav,
         isSearching: false,
         autoExpandedGroups: empty.autoExpandedGroups,
-        activeTabGroup: "外观与阅读",
+        activeTabGroup: "设置",
       }),
       true,
     );
 
-    // 搜索命中 "AI 与网关" 时自动展开，但不修改 savedNav
+    // 搜索命中 "AI" 时自动展开，但不修改 savedNav
     const hit = filterSettingsTabs(DEFAULT_SETTINGS_TAB_SPECS, "凭据库");
     assert.equal(hit.isSearching, true);
     assert.deepEqual(
       hit.matchedTabs.map((t) => t.id),
       ["models"],
     );
-    assert.deepEqual(hit.autoExpandedGroups, ["AI 与网关"]);
+    assert.deepEqual(hit.autoExpandedGroups, ["AI"]);
     assert.equal(
       resolveNavGroupCollapsed({
-        group: "AI 与网关",
+        group: "AI",
         savedNavState: savedNav,
         isSearching: hit.isSearching,
         autoExpandedGroups: hit.autoExpandedGroups,
-        activeTabGroup: "外观与阅读",
+        activeTabGroup: "设置",
       }),
       false,
     );
-    assert.equal(savedNav["AI 与网关"], true);
+    assert.equal(savedNav.AI, true);
   });
 
   test("filterSettingsTabs: 支持中英文不区分大小写匹配及无匹配兜底", () => {
@@ -148,18 +148,18 @@ describe("SettingsPage Pure Logic & Registry (Phase 1-D)", () => {
       "appearance::高级排版": true,
     });
 
-    setSettingsNavGroupCollapsedState("AI 与网关", true, storage);
+    setSettingsNavGroupCollapsedState("AI", true, storage);
     assert.deepEqual(readSettingsNavCollapsedState(storage), {
-      "AI 与网关": true,
+      AI: true,
     });
 
     // 混合非布尔脏数据时仅保留合法布尔条目
     storage.setItem(
       SETTINGS_NAV_COLLAPSED_KEY,
-      JSON.stringify({ "AI 与网关": true, badStr: "1", badNum: 0 }),
+      JSON.stringify({ AI: true, badStr: "1", badNum: 0 }),
     );
     assert.deepEqual(readSettingsNavCollapsedState(storage), {
-      "AI 与网关": true,
+      AI: true,
     });
 
     // 左栏窄条折叠态持久化
@@ -212,6 +212,14 @@ describe("SettingsPage Pure Logic & Registry (Phase 1-D)", () => {
         false,
         `${file} must not contain #1a73e8`,
       );
+      if (file.endsWith(".tsx")) {
+        const hexMatches = content.match(/#[0-9a-fA-F]{3,8}\b/g) ?? [];
+        assert.deepEqual(
+          hexMatches,
+          [],
+          `${file} must not contain hardcoded hex colors: ${hexMatches.join(", ")}`,
+        );
+      }
       assert.equal(
         /@tauri-apps\//.test(content),
         false,

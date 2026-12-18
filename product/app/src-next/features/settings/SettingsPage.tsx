@@ -1,7 +1,7 @@
 /**
  * 全窗口设置主组件：
- * - 顶部返回工作区栏 + Esc 快捷键退出；
- * - 左栏可折叠导航（窄条模式持久写入 ol_settings_nav_collapsed_v1）+ 搜索框 + 可折叠分组（搜索自动展开）；
+ * - 右上角极简 × 关闭按钮 + Esc 快捷键退出；
+ * - 左栏 220px 可折叠导航（窄条模式持久写入 ol_settings_nav_collapsed_v1）+ 搜索框 + 4 固定分组（搜索自动展开）；
  * - 右侧内容区从 ContributionRegistry<SettingsTabContribution> 动态加载激活页签，包独立 ErrorBoundary。
  */
 
@@ -175,46 +175,24 @@ export function SettingsPage({
     <section
       aria-label="全窗口设置"
       className={cn(
-        "feature-panel flex h-full w-full flex-col overflow-hidden bg-[var(--surface-paper)] text-[var(--ol-text)]",
+        "feature-panel flex h-full w-full flex-col overflow-hidden bg-[var(--ol-paper)] text-[var(--ol-text)]",
         className,
       )}
     >
-      {/* 顶部返回栏 */}
-      <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--surface-rail)] px-4">
-        <div className="flex items-center gap-2.5">
-          {onClose ? (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={onClose}
-              aria-label="返回工作区"
-              data-testid="settings-back-btn"
-            >
-              <SolarIcon name="chevron" size={14} className="rotate-180" />
-              返回工作区
-            </Button>
-          ) : null}
-          <h1 className="text-sm font-semibold text-[var(--ol-ink)]">设置</h1>
-        </div>
-        <div className="flex items-center gap-2 text-xs text-[var(--text-muted)]">
-          <span>Esc 退出</span>
-        </div>
-      </header>
-
       {/* 主体两栏 */}
       <div
-        className={cn(
-          "feature-panel__main grid min-h-0 flex-1",
-          railCollapsed
-            ? "grid-cols-[58px_minmax(0,1fr)]"
-            : "grid-cols-[clamp(220px,19vw,248px)_minmax(0,1fr)]",
-        )}
+        className="grid min-h-0 flex-1"
+        style={{
+          gridTemplateColumns: railCollapsed
+            ? "58px minmax(0, 1fr)"
+            : "220px minmax(0, 1fr)",
+        }}
       >
         {/* 左栏导航 */}
         <aside
           aria-label="设置导航"
           data-rail-collapsed={railCollapsed ? "1" : "0"}
-          className="feature-panel__rail flex min-h-0 flex-col border-r border-[var(--border-subtle)] bg-[var(--surface-rail)]"
+          className="flex min-h-0 flex-col border-r border-[var(--ol-line)] bg-[var(--ol-rail)]"
         >
           <div className="flex items-center gap-1.5 px-2.5 pt-3 pb-2">
             {!railCollapsed ? (
@@ -257,7 +235,7 @@ export function SettingsPage({
             </Button>
           </div>
 
-          <nav className="feature-panel__tabs min-h-0 flex-1 overflow-y-auto px-2 pb-4">
+          <nav className="min-h-0 flex-1 overflow-y-auto px-2.5 pb-4">
             {filterResult.groups.length === 0 ? (
               !railCollapsed ? (
                 <div className="px-3 py-6 text-center text-xs text-[var(--text-muted)]">
@@ -265,7 +243,7 @@ export function SettingsPage({
                 </div>
               ) : null
             ) : (
-              filterResult.groups.map(({ group, tabs: groupTabs }) => {
+              filterResult.groups.map(({ group, tabs: groupTabs }, groupIndex) => {
                 const isGroupCollapsed = railCollapsed
                   ? false
                   : resolveNavGroupCollapsed({
@@ -277,7 +255,13 @@ export function SettingsPage({
                     });
 
                 return (
-                  <div key={group} className="mb-1">
+                  <div
+                    key={group}
+                    className={cn(
+                      "mb-1.5",
+                      groupIndex > 0 && !railCollapsed && "mt-2.5 border-t border-[var(--ol-line)] pt-2",
+                    )}
+                  >
                     {!railCollapsed ? (
                       <button
                         type="button"
@@ -285,14 +269,14 @@ export function SettingsPage({
                         data-ol-nav-collapsible="1"
                         data-ol-nav-collapsed={isGroupCollapsed ? "1" : "0"}
                         onClick={() => handleToggleNavGroup(group)}
-                        className="feature-tab__group flex w-full cursor-pointer items-center justify-between rounded-[6px] px-2 py-1.5 text-left text-[11px] font-semibold tracking-wider text-[var(--text-muted)] hover:text-[var(--ol-ink)]"
+                        className="flex w-full cursor-pointer items-center justify-between rounded-[6px] px-2 py-1 text-left text-[11px] font-medium text-[var(--text-muted)] transition-colors hover:text-[var(--ol-ink)]"
                       >
                         <span className="truncate">{group}</span>
                         <SolarIcon
                           name="chevron"
                           size={12}
                           className={cn(
-                            "ol-nav-group__chev shrink-0 transition-transform",
+                            "ol-nav-group__chev shrink-0 opacity-65 transition-transform",
                             !isGroupCollapsed && "rotate-90",
                           )}
                         />
@@ -300,7 +284,7 @@ export function SettingsPage({
                     ) : null}
 
                     {!isGroupCollapsed ? (
-                      <div className="flex flex-col gap-0.5">
+                      <div className="mt-0.5 flex flex-col gap-0.5">
                         {groupTabs.map((tab) => {
                           const isActive = resolvedActiveTab?.id === tab.id;
                           return (
@@ -311,10 +295,10 @@ export function SettingsPage({
                               title={railCollapsed ? tab.title : undefined}
                               onClick={() => setActiveTabId(tab.id)}
                               className={cn(
-                                "feature-tab relative flex w-full cursor-pointer items-center gap-2.5 rounded-[7px] px-2.5 py-1.5 text-left text-[13.5px] transition-colors",
+                                "relative flex w-full cursor-pointer items-center gap-2.5 rounded-[7px] px-2.5 py-1.5 text-left text-[13.5px] transition-colors",
                                 railCollapsed && "justify-center px-0",
                                 isActive
-                                  ? "is-active bg-[var(--ol-selected)] font-semibold text-[var(--ol-ink)] shadow-[inset_0_0_0_1px_var(--border-subtle)]"
+                                  ? "is-active bg-[var(--ol-hover)] font-medium text-[var(--ol-ink)]"
                                   : "text-[var(--ol-text)] hover:bg-[var(--ol-hover)] hover:text-[var(--ol-ink)]",
                               )}
                             >
@@ -324,7 +308,7 @@ export function SettingsPage({
                                 className={cn(
                                   "ic shrink-0",
                                   isActive
-                                    ? "text-[var(--ol-cool)]"
+                                    ? "text-[var(--ol-ink)]"
                                     : "text-[var(--text-muted)]",
                                 )}
                               />
@@ -343,8 +327,20 @@ export function SettingsPage({
           </nav>
         </aside>
 
-        {/* 右侧内容区：独立 ErrorBoundary 隔离 */}
-        <main className="feature-panel__body min-h-0 overflow-y-auto bg-[var(--surface-paper)] px-6 py-8 md:px-12">
+        {/* 右侧内容区：右上角极简关闭按钮 + 独立 ErrorBoundary 隔离 */}
+        <main className="relative min-h-0 overflow-y-auto bg-[var(--ol-paper)] px-6 py-7 md:px-12">
+          {onClose ? (
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="关闭设置"
+              title="关闭设置 (Esc)"
+              data-testid="settings-back-btn"
+              className="absolute top-3.5 right-4 z-10 inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-[7px] text-base leading-none text-[var(--text-muted)] transition-colors hover:bg-[var(--ol-hover)] hover:text-[var(--ol-ink)]"
+            >
+              ×
+            </button>
+          ) : null}
           <ErrorBoundary
             scope="settings-content"
             resetKeys={[resolvedActiveTab?.id ?? "none"]}

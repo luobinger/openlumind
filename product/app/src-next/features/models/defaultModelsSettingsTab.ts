@@ -14,7 +14,7 @@ export const MODELS_SETTINGS_TAB_ID = "models" as const;
 
 export const MODELS_SETTINGS_TAB_CONTRIBUTION: SettingsTabContribution = Object.freeze({
   id: MODELS_SETTINGS_TAB_ID,
-  group: "AI 与网关",
+  group: "AI",
   title: "模型与网关",
   keywords: [
     "模型",

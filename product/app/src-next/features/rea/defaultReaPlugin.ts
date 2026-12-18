@@ -26,7 +26,7 @@ export const REA_PANEL_CONTRIBUTION: PanelContribution = {
 
 export const REA_SETTINGS_TAB_CONTRIBUTION: SettingsTabContribution = {
   id: "rea-module",
-  group: "生态与扩展",
+  group: "扩展",
   title: "REA 逆向取证模块",
   keywords: ["rea", "reverse", "forensics", "mcp", "binary", "frida"],
   order: 60,

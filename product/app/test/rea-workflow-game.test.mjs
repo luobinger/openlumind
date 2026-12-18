@@ -386,12 +386,12 @@ describe("P3-E REA & Workflow microkernel plugins", () => {
     assert.equal(registries.panels.has("workflow"), false);
   });
 
-  test("P3-FIX: REA settings tab uses unified group 生态与扩展 and bootstrap uses browser-safe REA port", () => {
+  test("P3-FIX: REA settings tab uses unified group 扩展 and bootstrap uses browser-safe REA port", () => {
     const registries = createContributionRegistries();
     const reaDisp = registerDefaultReaPlugin(registries);
     const reaTab = registries.settingsTabs.get("rea-module");
     assert.ok(reaTab);
-    assert.equal(reaTab.group, "生态与扩展");
+    assert.equal(reaTab.group, "扩展");
     reaDisp.dispose();
 
     const bootstrapSrc = readFileSync(join(APP_ROOT, "src-next", "app", "bootstrap.ts"), "utf8");

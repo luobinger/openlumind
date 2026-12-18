@@ -328,7 +328,7 @@ describe("agentBarModel & settings contribution", () => {
     const disposable = registerDefaultModelsSettingsTab(registry);
     const entry = registry.get(MODELS_SETTINGS_TAB_CONTRIBUTION.id);
     assert.ok(entry);
-    assert.equal(entry.group, "AI 与网关");
+    assert.equal(entry.group, "AI");
     disposable.dispose();
     assert.equal(registry.get(MODELS_SETTINGS_TAB_CONTRIBUTION.id), undefined);
   });
