@@ -1,4 +1,4 @@
-import { useCallback, useSyncExternalStore } from "react";
+import { useCallback, useSyncExternalStore, type ReactNode } from "react";
 import type { AppModeId, ModeContribution } from "../core/registry/contributions";
 import type { ContributionRegistry } from "../core/registry/registry";
 import { SolarIcon, type SolarIconName } from "../shared/icons";
@@ -27,6 +27,8 @@ export interface WindowFrameProps {
   onToggleTheme?: () => void;
   /** 打开设置页回调 */
   onOpenSettings?: () => void;
+  /** 顶栏右侧 AgentBar 胶囊插槽 */
+  agentBarSlot?: ReactNode;
   /** 可选窗口标题或工作区名称 */
   title?: string;
   className?: string;
@@ -60,6 +62,7 @@ export function WindowFrame({
   resolvedTheme = "light",
   onToggleTheme,
   onOpenSettings,
+  agentBarSlot,
   title = "OpenLumind",
   className,
 }: WindowFrameProps) {
@@ -152,8 +155,10 @@ export function WindowFrame({
         })}
       </nav>
 
-      {/* 右侧：主题深浅快切 + 设置入口 (⌘,) + 右栏开关 */}
+      {/* 右侧：AgentBar 胶囊 + 主题深浅快切 + 设置入口 (⌘,) + 右栏开关 */}
       <div className="flex flex-1 items-center justify-end gap-1.5" data-tauri-drag-region>
+        {agentBarSlot ? <div className="flex items-center">{agentBarSlot}</div> : null}
+
         <Button
           variant="ghost"
           size="sm"

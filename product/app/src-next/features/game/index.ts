@@ -20,4 +20,4 @@ export {
   registerDefaultGamePanel,
 } from "./defaultGamePanel";
 
-export { GameAssetsPanel, type GameAssetsPanelProps } from "./GameAssetsPanel";
+export type { GameAssetsPanelProps } from "./GameAssetsPanel";

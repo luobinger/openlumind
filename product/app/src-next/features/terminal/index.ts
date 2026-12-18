@@ -39,9 +39,8 @@ export {
   registerDefaultTerminalPanel,
 } from "./defaultTerminalPanel";
 
-export {
-  TerminalPanel,
-  type LoadedTerminalRuntime,
-  type TerminalPanelProps,
-  type TerminalRendererMode,
+export type {
+  LoadedTerminalRuntime,
+  TerminalPanelProps,
+  TerminalRendererMode,
 } from "./TerminalPanel";

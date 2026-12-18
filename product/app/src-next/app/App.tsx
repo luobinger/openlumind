@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { BRAND_NAME } from "@/app/brand";
 import {
   createAppKernel,
@@ -8,12 +16,37 @@ import {
 } from "@/app/bootstrap";
 import { WindowFrame } from "@/app/WindowFrame";
 import type { AppModeId } from "@/core/registry";
+import { AgentBar } from "@/features/agentbar";
+import { EmbeddedBrowserPanel } from "@/features/browser/EmbeddedBrowserPanel";
 import { ChatStreamView } from "@/features/chat";
+import { GitPanel } from "@/features/git/GitPanel";
+import { ModelDialog, ModelsSettingsView } from "@/features/models";
+import { ReaPanel } from "@/features/rea";
 import { SettingsPage } from "@/features/settings";
 import { Sidebar, type SidebarSessionItem } from "@/features/sidebar";
 import { WorkbenchCanvas } from "@/features/workbench";
+import { WorkflowPanel } from "@/features/workflow";
 import { ErrorBoundary } from "@/shared/ErrorBoundary";
 import { DisposableStore } from "@/shared/disposable";
+
+// 首屏拆包绝对红线：Monaco / xterm / Three.js 所属面板全部使用 React.lazy 按需拆包，禁止静态导入
+const LazyEditorPanel = lazy(() =>
+  import("@/features/editor/EditorPanel").then((m) => ({ default: m.EditorPanel })),
+);
+const LazyTerminalPanel = lazy(() =>
+  import("@/features/terminal/TerminalPanel").then((m) => ({ default: m.TerminalPanel })),
+);
+const LazyGameAssetsPanel = lazy(() =>
+  import("@/features/game/GameAssetsPanel").then((m) => ({ default: m.GameAssetsPanel })),
+);
+
+function LazyPanelFallback({ label }: { label: string }) {
+  return (
+    <div className="flex flex-1 items-center justify-center p-6 text-[12.5px] text-[var(--ol-muted)]">
+      正在按需加载 {label}...
+    </div>
+  );
+}
 
 export function App() {
   const [kernel] = useState(() => createAppKernel());
@@ -21,6 +54,7 @@ export function App() {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [rightPanelOpen, setRightPanelOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [modelDialogOpen, setModelDialogOpen] = useState(false);
   const [materialActive, setMaterialActive] = useState(false);
   const [sessions, setSessions] = useState<SidebarSessionItem[]>(() => createDemoSessions());
   const [activeSessionId, setActiveSessionId] = useState<string | null>(
@@ -189,6 +223,17 @@ export function App() {
 
   const appMetadata = useMemo(() => getAppMetadata(), []);
 
+  const customSettingsRenderers = useMemo(
+    () => ({
+      models: () => <ModelsSettingsView store={kernel.modelStore} />,
+      "rea-module": () => <ReaPanel store={kernel.reaStore} />,
+      rea: () => <ReaPanel store={kernel.reaStore} />,
+    }),
+    [kernel.modelStore, kernel.reaStore],
+  );
+
+  const overlayObscured = settingsOpen || modelDialogOpen;
+
   return (
     <ErrorBoundary scope="app-root">
       <div className="flex h-screen w-screen flex-col overflow-hidden bg-[var(--ol-bg)] text-[var(--ol-ink)]">
@@ -204,6 +249,13 @@ export function App() {
             resolvedTheme={prefsSnapshot.resolvedTheme}
             onToggleTheme={handleToggleTheme}
             onOpenSettings={() => setSettingsOpen((prev) => !prev)}
+            agentBarSlot={
+              <AgentBar
+                model={kernel.agentBarModel}
+                onOpenModels={() => setModelDialogOpen(true)}
+                onToggleWorkspaceMode={(mode) => handleSelectMode(mode)}
+              />
+            }
             title={BRAND_NAME}
           />
         </ErrorBoundary>
@@ -215,6 +267,7 @@ export function App() {
                 registry={kernel.registries.settingsTabs}
                 appearancePort={appearancePort}
                 appMetadata={appMetadata}
+                customTabRenderers={customSettingsRenderers}
                 onClose={() => setSettingsOpen(false)}
                 className="flex-1"
               />
@@ -267,11 +320,50 @@ export function App() {
                       onRunDemo={() => void kernel.chatOrchestrator.runDemoSequence()}
                     />
                   }
+                  editorSlot={
+                    <Suspense fallback={<LazyPanelFallback label="Monaco 代码编辑器" />}>
+                      <LazyEditorPanel
+                        store={kernel.editorStore}
+                        loadMonaco={kernel.lazyRuntimes.loadMonaco}
+                      />
+                    </Suspense>
+                  }
+                  terminalSlot={
+                    <Suspense fallback={<LazyPanelFallback label="xterm 集成终端" />}>
+                      <LazyTerminalPanel
+                        store={kernel.terminalStore}
+                        loadRuntime={kernel.lazyRuntimes.loadTerminal}
+                      />
+                    </Suspense>
+                  }
+                  gitSlot={<GitPanel store={kernel.gitStore} />}
+                  browserSlot={
+                    <EmbeddedBrowserPanel
+                      scope={{ sessionId: activeSessionId ?? "embedded-pane-default" }}
+                      overlayObscured={overlayObscured}
+                    />
+                  }
+                  workflowSlot={<WorkflowPanel />}
+                  reaSlot={<ReaPanel store={kernel.reaStore} />}
+                  gameSlot={
+                    <Suspense fallback={<LazyPanelFallback label="Game 3D 资产舞台" />}>
+                      <LazyGameAssetsPanel
+                        store={kernel.gameStore}
+                        loadThree={kernel.lazyRuntimes.loadThree}
+                      />
+                    </Suspense>
+                  }
                 />
               </ErrorBoundary>
             </>
           )}
         </main>
+
+        <ModelDialog
+          open={modelDialogOpen}
+          onOpenChange={setModelDialogOpen}
+          store={kernel.modelStore}
+        />
       </div>
     </ErrorBoundary>
   );

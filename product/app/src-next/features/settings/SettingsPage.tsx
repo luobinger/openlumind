@@ -11,6 +11,7 @@ import {
   useState,
   useSyncExternalStore,
   type ComponentType,
+  type ReactNode,
 } from "react";
 import type {
   ContributionRegistry,
@@ -42,6 +43,7 @@ export interface SettingsPageProps {
   readonly initialTabId?: string;
   readonly storage?: StorageLike | null;
   readonly onClose?: () => void;
+  readonly customTabRenderers?: Readonly<Record<string, () => ReactNode>>;
   readonly className?: string;
 }
 
@@ -59,6 +61,7 @@ export function SettingsPage({
   initialTabId = "appearance",
   storage,
   onClose,
+  customTabRenderers,
   className,
 }: SettingsPageProps) {
   const tabs = useSyncExternalStore(
@@ -113,9 +116,13 @@ export function SettingsPage({
     return filterResult.matchedTabs[0] ?? tabs[0];
   }, [tabs, activeTabId, filterResult.matchedTabs]);
 
-  // 动态加载激活页签组件
+  // 动态加载激活页签组件（若已由 customTabRenderers 接管则跳过）
   useEffect(() => {
     if (!resolvedActiveTab) {
+      return;
+    }
+    if (customTabRenderers?.[resolvedActiveTab.id]) {
+      setLoadError(null);
       return;
     }
     if (loadedComponents[resolvedActiveTab.id]) {
@@ -342,7 +349,9 @@ export function SettingsPage({
             scope="settings-content"
             resetKeys={[resolvedActiveTab?.id ?? "none"]}
           >
-            {loadError ? (
+            {resolvedActiveTab && customTabRenderers?.[resolvedActiveTab.id] ? (
+              customTabRenderers[resolvedActiveTab.id]!()
+            ) : loadError ? (
               <div
                 role="alert"
                 className="mx-auto max-w-[640px] rounded-[12px] border border-[var(--ol-danger-border)] bg-[var(--ol-danger-bg)] p-4 text-sm text-[var(--ol-danger)]"
