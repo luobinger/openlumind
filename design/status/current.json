@@ -37,6 +37,16 @@
     }
   },
   "installed_date": "2026-12-18",
+  "frontend_pure_source_phase0": {
+    "status": "completed",
+    "branch": "feat/frontend-pure-source",
+    "verified_at": "2026-12-18",
+    "commits": ["5576c56b", "fa88ed67", "7113c48a", "aaa61eab", "3ecda32a"],
+    "scope": "Phase 0-A build track + Vite 8 chunking, Phase 0-B 556-command/77-module Rust IPC SDK, Phase 0-C 8787 gateway HTTP/SSE client + MSE policy, Phase 0-D microkernel registry/event bus/disposable/error boundary + arch boundary gate, and cross-workstream integration refinement (types.generated.ts split, 8787 proxy default, verify:next scripts)",
+    "checks": {
+      "verify_next": "typecheck:next 0 errors, verify:ipc 556/556 (77 modules, 0 cycles, 0 drift), verify:arch 46 files / 0 violations, verify-next-build OK"
+    }
+  },
   "rollback_backup": "OpenLumind.app.bak-20261218-170928",
   "latest_session_log": "design/status/session_log_2026-12-18_游戏链路对齐与V3配色及成品验收统一装包收口.md",
   "latest_session_title": "2026-12-18 游戏链路对齐与统一装包收口（已合入 dev 并推送 origin/dev）",
