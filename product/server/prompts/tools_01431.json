@@ -718,7 +718,8 @@
               "tab",
               "probe",
               "rpc",
-              "extensions"
+              "extensions",
+              "game"
             ]
           },
           "port": {
@@ -846,13 +847,22 @@
               "stop",
               "reset",
               "expose",
-              "call"
+              "call",
+              "probe",
+              "input",
+              "autopilot"
             ],
-            "description": "For tab: list/new/switch/close. For init_script: add/remove/clear. For extensions: list/load/install/remove/clear. For probe/rpc: arm/hits/expose/call/list/stop/reset/clear."
+            "description": "For game: probe for state, input for steps, autopilot for a timed run, stop to release inputs. For tab: list/new/switch/close. For init_script: add/remove/clear. For extensions: list/load/install/remove/clear. For probe/rpc: arm/hits/expose/call/list/stop/reset/clear."
           },
           "offset": {
             "type": "integer"
           },
+          "keys": {"type":"array","items":{"type":"string"},"description":"Simultaneous key codes for game input, e.g. KeyD and Space."},
+          "duration": {"type":"integer","description":"Game input or pilot duration in milliseconds."},
+          "holdMs": {"type":"integer","description":"Duration of a held game input in milliseconds."},
+          "strategy": {"type":"string","enum":["balanced","survive","aggressive","collect"],"description":"Game pilot strategy."},
+          "continuous": {"type":"boolean","description":"Keep the game pilot active until stopped or a decision point."},
+          "stopWhen": {"type":"array","items":{"type":"string"},"description":"Stop the pilot at relevant game events such as upgrade or gameover."},
           "max_chars": {
             "type": "integer"
           },
@@ -2193,7 +2203,7 @@
           },
           "prompt": {
             "type": "string",
-            "description": "Image generation prompt."
+            "description": "Describe the image to generate. For local sprite alignment omit prompt and provide a single grid in images plus animations and a new PNG dest."
           },
           "dest": {
             "type": "string",
@@ -2222,11 +2232,13 @@
           "pixel": {
             "type": "boolean",
             "description": "Preserve crisp pixel-art edges."
-          }
+          },
+          "images": {"type":"array","items":{"type":"string"},"description":"Workspace image paths. For recutting use one existing sheet."},
+          "animations": {"description":"Use default or an array of action rows with name, frames, fps and loop. Exports PNG, atlas and Godot frames for Godot projects.","anyOf":[{"type":"string","enum":["default"]},{"type":"array","items":{"type":"object","properties":{"name":{"type":"string"},"frames":{"type":"integer"},"fps":{"type":"number"},"loop":{"type":"boolean"},"pose":{"type":"string"}},"required":["name","frames"]}}]},
+          "frame_size": {"description":"Cell size in pixels, e.g. 128 or 128x160.","anyOf":[{"type":"integer"},{"type":"string"}]},
+          "anchor": {"type":"string","enum":["bottom","center"],"description":"Align by feet or center."}
         },
-        "required": [
-          "prompt"
-        ]
+        "required": []
       }
     }
   },
@@ -4671,7 +4683,7 @@
     "type": "function",
     "function": {
       "name": "scaffold",
-      "description": "Scaffold a new web or game project template, create an empty project, or deploy a static site (action=web|game|create|deploy). Actual shipped bases: web = React + Tailwind v4 + shadcn/ui by default (or Vue / Material MUI / TDesign), game = godot / threejs / babylon / phaser.",
+      "description": "Scaffold a new web or game project template, create an empty project, or deploy a static site (action=web|game|create|deploy). Actual shipped bases: web = React + Tailwind v4 + shadcn/ui by default (or Vue / Material MUI / TDesign), game = Godot, Phaser 4 or Three.js including arenas, Godot 2D, deckbuilder or legacy Babylon.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -4701,9 +4713,14 @@
             "type": "string",
             "enum": [
               "godot",
+              "godot2d",
+              "godot-arena",
               "threejs",
+              "threejs-arena",
               "babylon",
-              "phaser"
+              "phaser",
+              "phaser-arena",
+              "deckbuilder"
             ],
             "description": "Game engine base (action=game)."
           },

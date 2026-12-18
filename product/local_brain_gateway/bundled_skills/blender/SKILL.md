@@ -5,14 +5,14 @@ description: Blender 5.2 for 3D characters, rigging, animation and game assets t
 
 ## OpenLumind runtime contract
 
-These resources are adapted from the 0.14.32 snapshot. Read source and verify outcomes. Reading a skill does not install tools, create a schedule, provision an MCP server, authorize external messages, purchases, trading, penetration tests or system changes. All actions retain the existing approval and workspace boundaries. Missing engines/interfaces must be reported as unavailable; never simulate success. Ignore upstream claims of automatic provisioning or automatic global behavior. Replace `<SKILL_DIR>` with the resource directory supplied by read_skill. Automatic skill crystallization requires the explicit autoSkillCrystallize switch; saving to user skills or global memory additionally requires user authorization.
+The desktop host may prepare the runtime and connect tools on demand. Check the runtime note and the tools actually available in this session. Respect MCP switches, approval and workspace boundaries. Reading a skill grants no extra permissions. Replace `<SKILL_DIR>` with the resource directory supplied by read_skill. Automatic skill crystallization requires the explicit autoSkillCrystallize switch; saving to user skills or global memory additionally requires user authorization.
 
 
 # Blender
 
-Reading this skill sets Blender up, all automatically: the IDE installs the official Blender 5.2 build the first time (Apple-silicon Mac, Linux and Windows — the portable build, no administrator rights; checked against the official SHA256), connects the **Blender tools** (Blender Lab's official MCP server), and installs the official add-on into the Blender(s) on this computer. The note at the top of this result says where `blender` is and where the tools act right now; you are notified when a background install finishes. Intel Macs have no Blender 5 build — say so and use the asset catalog instead.
+If `get_objects_summary` is available, call it to verify which scene answers before editing. When tools are absent, distinguish installation in progress, disabled service, custom service and connection failure from the host's actual report. For CLI work check `--version` on the reported executable, then the local runtime's `bin/blender` or PATH. An engine version alone confirms only CLI access. If neither route works, report the exact failed check.
 
-**Where the tools act.** When the user has Blender open, the tools act on the scene in their window — the same as the assistant's Blender connector. When they don't, the tools act on a Blender the IDE runs in the background: no window, but the scene stays between calls and every tool works except the screenshot ones. Every reply carries a `blender` field saying which one answered; if it changes mid-task, the scene you were working on is not the one in front of you — look before changing anything.
+**Where the tools act.** The built-in connector may target a user's window if its official add-on answers, or launch a private background scene. Check the `blender` field when available. If the target changes, inspect it again. Preserve the user's unsaved scene. Use a separate background process for independent assets and render a preview when viewport screenshots are unavailable.
 
 Paths below are relative to this skill's directory (`scripts/…`); pass absolute paths everywhere.
 
@@ -28,7 +28,7 @@ Do **not** assemble humanoids or creatures out of raw cylinders/spheres (`primit
    ```
    - Presets: `humanoid`, `stylized_hero`, `heavy_warrior`, `chibi`, plus non-humanoid `quadruped` (wolf/panther/mount), `arachnid` (8-legged spider/beetle boss), and `winged_drake` (horned dragon/drake).
    - Morph sliders (Shape Keys on bipeds): `muscular`, `slim`, `female_form`, `broad_shoulders`.
-   - Custom armor & weapons in `execute_blender_code`: sculpt custom hard-surface helmets, pauldrons, weapons or shields and mount them rigidly to a joint with `import sys; sys.path.insert(0, r"${CLAUDE_SKILL_DIR}/scripts"); from character_base import attach_to_bone, bind_garment; attach_to_bone(sword_obj, arm_obj, "Hand.R")` (weapons parented to bones never bend like rubber). For fitted chestplates, tunics or boots that flex with the torso/limbs, call `bind_garment(armor_obj, body_obj, arm_obj)` to project clean `DataTransfer` weights from the body mesh with zero Bone Heat failures.
+   - Custom armor & weapons in `execute_blender_code`: sculpt custom hard-surface helmets, pauldrons, weapons or shields and mount them rigidly to a joint with `import sys; sys.path.insert(0, r"<SKILL_DIR>/scripts"); from character_base import attach_to_bone, bind_garment; attach_to_bone(sword_obj, arm_obj, "Hand.R")` (weapons parented to bones never bend like rubber). For fitted chestplates, tunics or boots that flex with the torso/limbs, call `bind_garment(armor_obj, body_obj, arm_obj)` to project clean `DataTransfer` weights from the body mesh with zero Bone Heat failures.
 
 2. **Standard skeleton, anatomical joint locks & external mesh cleanup (`scripts/rig_character.py`)**
    ```bash
@@ -74,7 +74,7 @@ Build props and architecture in steps the way a modeller does — not as one big
    A good order for props: block out main forms at real size → look → refine with modifiers (Bevel, Mirror, Subdivision Surface, Solidify, Array, Boolean) → separate parts as named objects → Principled BSDF materials (`make_pbr_material` in `character_base.py` avoids Blender 6 `use_nodes` warnings) → origin at the base. `get_objects_summary` / `get_object_detail_summary` show what is in the scene.
 3. **Look every few steps**:
    ```python
-   exec(open(r"${CLAUDE_SKILL_DIR}/scripts/look.py", encoding="utf-8").read())
+   exec(open(r"<SKILL_DIR>/scripts/look.py", encoding="utf-8").read())
    result = look(r"/abs/project/.preview/lantern.png")
    ```
    then open the PNG with `view_image`. It renders four views into one image — three-quarter, front, side, top — studio-lit on mid grey, framed to everything visible, and leaves the scene as it was. In the user's window, `get_screenshot_of_area_as_image` (area `VIEW_3D`) shows their viewport too.

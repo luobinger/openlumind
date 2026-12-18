@@ -1,0 +1,1041 @@
+{
+  "source": "lookup:game_assets",
+  "retrieved": "2026-12-18",
+  "results": [
+    {
+      "name": "KayKit Character Pack Adventures 1.0",
+      "license": "CC0",
+      "source": "kaykit",
+      "style": "stylized low-poly (cartoon)",
+      "type": "3D",
+      "format": "zip",
+      "url": "https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0",
+      "preview": "https://raw.githubusercontent.com/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0/main/icon.png",
+      "download_url": "https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0/archive/refs/heads/main.zip",
+      "tags": [
+        "character",
+        "adventures",
+        "game-assets",
+        "game-development",
+        "godot",
+        "unity3d",
+        "unreal-engine",
+        "low-poly",
+        "3d",
+        "gltf",
+        "角色",
+        "人物",
+        "冒险者",
+        "英雄"
+      ]
+    },
+    {
+      "name": "KayKit Character Pack Skeletons 1.0",
+      "license": "CC0",
+      "source": "kaykit",
+      "style": "stylized low-poly (cartoon)",
+      "type": "3D",
+      "format": "zip",
+      "url": "https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Skeletons-1.0",
+      "preview": "https://raw.githubusercontent.com/KayKit-Game-Assets/KayKit-Character-Pack-Skeletons-1.0/main/icon.png",
+      "download_url": "https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Skeletons-1.0/archive/refs/heads/main.zip",
+      "tags": [
+        "character",
+        "skeletons",
+        "game-assets",
+        "game-development",
+        "godot",
+        "unity3d",
+        "unreal-engine",
+        "low-poly",
+        "3d",
+        "gltf",
+        "角色",
+        "人物",
+        "骷髅",
+        "敌人"
+      ]
+    },
+    {
+      "name": "KayKit Dungeon Remastered 1.0",
+      "license": "CC0",
+      "source": "kaykit",
+      "style": "stylized low-poly (cartoon)",
+      "type": "3D",
+      "format": "zip",
+      "url": "https://github.com/KayKit-Game-Assets/KayKit-Dungeon-Remastered-1.0",
+      "preview": "https://raw.githubusercontent.com/KayKit-Game-Assets/KayKit-Dungeon-Remastered-1.0/main/icon.png",
+      "download_url": "https://github.com/KayKit-Game-Assets/KayKit-Dungeon-Remastered-1.0/archive/refs/heads/main.zip",
+      "tags": [
+        "dungeon",
+        "remastered",
+        "game-assets",
+        "game-development",
+        "godot",
+        "unity3d",
+        "unreal-engine",
+        "low-poly",
+        "3d",
+        "gltf",
+        "地下城",
+        "场景",
+        "地牢"
+      ]
+    },
+    {
+      "name": "Animated Characters Protagonists",
+      "type": "3D / Animated Characters",
+      "source": "kenney",
+      "license": "CC0",
+      "tags": [
+        "character",
+        "skater",
+        "skating",
+        "cyborg",
+        "criminal",
+        "角色",
+        "人物",
+        "主角",
+        "动画"
+      ],
+      "format": "zip",
+      "files": 8,
+      "url": "https://kenney.nl/assets/animated-characters-protagonists",
+      "style": "low-poly (cartoon)",
+      "preview": "https://kenney.nl/media/pages/assets/animated-characters-protagonists/98921ae406-1674931821/preview.png",
+      "download_method": "kenney_page"
+    },
+    {
+      "name": "Animated Characters Retro",
+      "type": "3D / Animated Characters",
+      "source": "kenney",
+      "license": "CC0",
+      "tags": [
+        "character",
+        "zombie",
+        "survivor",
+        "survival",
+        "角色",
+        "人物",
+        "复古",
+        "僵尸",
+        "动画"
+      ],
+      "format": "zip",
+      "files": 8,
+      "url": "https://kenney.nl/assets/animated-characters-retro",
+      "style": "low-poly (cartoon)",
+      "preview": "https://kenney.nl/media/pages/assets/animated-characters-retro/a25bc0a3d2-1670690130/preview.png",
+      "download_method": "kenney_page"
+    },
+    {
+      "name": "Animated Characters Survivors",
+      "type": "3D / Animated Characters",
+      "source": "kenney",
+      "license": "CC0",
+      "tags": [
+        "character",
+        "zombie",
+        "survivor",
+        "survival",
+        "角色",
+        "人物",
+        "生存",
+        "僵尸",
+        "动画"
+      ],
+      "format": "zip",
+      "files": 8,
+      "url": "https://kenney.nl/assets/animated-characters-survivors",
+      "style": "low-poly (cartoon)",
+      "preview": "https://kenney.nl/media/pages/assets/animated-characters-survivors/de34934a09-1674931680/preview.png",
+      "download_method": "kenney_page"
+    },
+    {
+      "name": "Blocky Characters",
+      "type": "3D",
+      "source": "kenney",
+      "license": "CC0",
+      "tags": [
+        "character",
+        "角色",
+        "人物",
+        "方块"
+      ],
+      "format": "zip",
+      "files": 20,
+      "url": "https://kenney.nl/assets/blocky-characters",
+      "style": "low-poly (cartoon)",
+      "preview": "https://kenney.nl/media/pages/assets/blocky-characters/4ace046751-1749547441/preview.png",
+      "download_method": "kenney_page"
+    },
+    {
+      "name": "Mini Characters",
+      "type": "3D / Mini",
+      "source": "kenney",
+      "license": "CC0",
+      "tags": [
+        "character",
+        "people",
+        "disability",
+        "角色",
+        "人物",
+        "迷你"
+      ],
+      "format": "zip",
+      "files": 25,
+      "url": "https://kenney.nl/assets/mini-characters",
+      "style": "low-poly (cartoon)",
+      "preview": "https://kenney.nl/media/pages/assets/mini-characters/357d1a9452-1721210569/preview.png",
+      "download_method": "kenney_page"
+    },
+    {
+      "name": "Pirate Kit",
+      "type": "3D",
+      "source": "kenney",
+      "license": "CC0",
+      "tags": [
+        "pirate",
+        "boat",
+        "ship",
+        "island",
+        "tropical",
+        "character",
+        "海盗",
+        "船",
+        "岛",
+        "角色",
+        "场景"
+      ],
+      "format": "zip",
+      "files": 70,
+      "url": "https://kenney.nl/assets/pirate-kit",
+      "style": "low-poly (cartoon)",
+      "preview": "https://kenney.nl/media/pages/assets/pirate-kit/ae3180d290-1771333077/preview.png",
+      "download_method": "kenney_page"
+    },
+    {
+      "name": "Prototype Kit",
+      "type": "3D",
+      "source": "kenney",
+      "license": "CC0",
+      "tags": [
+        "prototype",
+        "animal",
+        "wheelchair",
+        "character",
+        "vehicle",
+        "wall",
+        "building",
+        "原型",
+        "动物",
+        "车辆",
+        "角色"
+      ],
+      "format": "zip",
+      "files": 145,
+      "url": "https://kenney.nl/assets/prototype-kit",
+      "style": "low-poly (cartoon)",
+      "preview": "https://kenney.nl/media/pages/assets/prototype-kit/6ed928c9d0-1724832070/preview.png",
+      "download_method": "kenney_page"
+    },
+    {
+      "name": "Mini Dungeon",
+      "type": "3D / Mini",
+      "source": "kenney",
+      "license": "CC0",
+      "tags": [
+        "dungeon",
+        "rpg",
+        "roguelike",
+        "medieval",
+        "地下城",
+        "地牢",
+        "中世纪",
+        "场景"
+      ],
+      "format": "zip",
+      "files": 30,
+      "url": "https://kenney.nl/assets/mini-dungeon",
+      "style": "low-poly (cartoon)",
+      "preview": "https://kenney.nl/media/pages/assets/mini-dungeon/e508b09988-1785314281/preview.png",
+      "download_method": "kenney_page"
+    },
+    {
+      "name": "Modular Dungeon Kit",
+      "type": "3D / Modular",
+      "source": "kenney",
+      "license": "CC0",
+      "tags": [
+        "dungeon",
+        "modular",
+        "tiles",
+        "地下城",
+        "地牢",
+        "模块",
+        "场景"
+      ],
+      "format": "zip",
+      "files": 40,
+      "url": "https://kenney.nl/assets/modular-dungeon-kit",
+      "style": "low-poly (cartoon)",
+      "preview": "https://kenney.nl/media/pages/assets/modular-dungeon-kit/0360646c6c-1771926042/preview.png",
+      "download_method": "kenney_page"
+    },
+    {
+      "name": "Nature Kit",
+      "type": "3D",
+      "source": "kenney",
+      "license": "CC0",
+      "tags": [
+        "nature",
+        "tree",
+        "rock",
+        "foliage",
+        "自然",
+        "树",
+        "森林",
+        "岩石",
+        "场景"
+      ],
+      "format": "zip",
+      "files": 330,
+      "url": "https://kenney.nl/assets/nature-kit",
+      "style": "low-poly (cartoon)",
+      "preview": "https://kenney.nl/media/pages/assets/nature-kit/2d81fc716e-1677698893/preview.png",
+      "download_method": "kenney_page"
+    },
+    {
+      "name": "Survival Kit",
+      "type": "3D",
+      "source": "kenney",
+      "license": "CC0",
+      "tags": [
+        "survival",
+        "nature",
+        "生存",
+        "自然",
+        "场景"
+      ],
+      "format": "zip",
+      "files": 80,
+      "url": "https://kenney.nl/assets/survival-kit",
+      "style": "low-poly (cartoon)",
+      "preview": "https://kenney.nl/media/pages/assets/survival-kit/ae48c674e0-1712149231/preview.png",
+      "download_method": "kenney_page"
+    },
+    {
+      "name": "Impact Sounds",
+      "type": "Audio",
+      "source": "kenney",
+      "license": "CC0",
+      "tags": [
+        "impact",
+        "foley",
+        "撞击",
+        "打击",
+        "碰撞",
+        "音效"
+      ],
+      "format": "zip",
+      "files": 130,
+      "url": "https://kenney.nl/assets/impact-sounds",
+      "download_method": "kenney_page"
+    },
+    {
+      "name": "Interface Sounds",
+      "type": "Audio",
+      "source": "kenney",
+      "license": "CC0",
+      "tags": [
+        "interface",
+        "click",
+        "button",
+        "界面",
+        "点击",
+        "按钮",
+        "音效"
+      ],
+      "format": "zip",
+      "files": 100,
+      "url": "https://kenney.nl/assets/interface-sounds",
+      "download_method": "kenney_page"
+    },
+    {
+      "name": "Pixel Platformer",
+      "type": "2D / Pixel Platformer Tile size 18 × 18",
+      "source": "kenney",
+      "license": "CC0",
+      "tags": [
+        "platformer",
+        "pixel",
+        "oopi",
+        "像素",
+        "平台",
+        "横版"
+      ],
+      "format": "zip",
+      "files": 200,
+      "url": "https://kenney.nl/assets/pixel-platformer",
+      "style": "pixel art",
+      "preview": "https://kenney.nl/media/pages/assets/pixel-platformer/9354b2aa6b-1696667871/preview.png",
+      "download_method": "kenney_page"
+    },
+    {
+      "name": "Pixel Platformer Farm Expansion",
+      "type": "2D / Pixel Platformer Tile size 18 × 18",
+      "source": "kenney",
+      "license": "CC0",
+      "tags": [
+        "platformer",
+        "farm",
+        "pixel",
+        "像素",
+        "平台",
+        "横版",
+        "农场"
+      ],
+      "format": "zip",
+      "files": 110,
+      "url": "https://kenney.nl/assets/pixel-platformer-farm-expansion",
+      "style": "pixel art",
+      "preview": "https://kenney.nl/media/pages/assets/pixel-platformer-farm-expansion/a8df210156-1668789784/preview.png",
+      "download_method": "kenney_page"
+    },
+    {
+      "name": "Pixel Platformer Food Expansion",
+      "type": "2D / Pixel Platformer",
+      "source": "kenney",
+      "license": "CC0",
+      "tags": [
+        "platformer",
+        "food",
+        "pixel",
+        "像素",
+        "平台",
+        "横版",
+        "食物"
+      ],
+      "format": "zip",
+      "files": 110,
+      "url": "https://kenney.nl/assets/pixel-platformer-food-expansion",
+      "style": "pixel art",
+      "preview": "https://kenney.nl/media/pages/assets/pixel-platformer-food-expansion/21a31569fc-1696596501/preview.png",
+      "download_method": "kenney_page"
+    },
+    {
+      "name": "Pixel Platformer Industrial Expansion",
+      "type": "2D / Pixel Platformer Tile size 18 × 18",
+      "source": "kenney",
+      "license": "CC0",
+      "tags": [
+        "platformer",
+        "industrial",
+        "metal",
+        "construction",
+        "factory",
+        "pixel",
+        "像素",
+        "平台",
+        "横版",
+        "工厂",
+        "工业"
+      ],
+      "format": "zip",
+      "files": 110,
+      "url": "https://kenney.nl/assets/pixel-platformer-industrial-expansion",
+      "style": "pixel art",
+      "preview": "https://kenney.nl/media/pages/assets/pixel-platformer-industrial-expansion/02feb64053-1668793434/preview.png",
+      "download_method": "kenney_page"
+    },
+    {
+      "name": "Platformer Art Buildings",
+      "type": "2D / Platformer Pack",
+      "source": "kenney",
+      "license": "CC0",
+      "tags": [
+        "platformer",
+        "tile",
+        "building",
+        "平台",
+        "横版",
+        "建筑"
+      ],
+      "format": "zip",
+      "files": 100,
+      "url": "https://kenney.nl/assets/platformer-art-buildings",
+      "style": "flat 2D cartoon",
+      "preview": "https://kenney.nl/media/pages/assets/platformer-art-buildings/023244d22c-1677696281/preview.png",
+      "download_method": "kenney_page"
+    },
+    {
+      "name": "Platformer Art Candy",
+      "type": "2D / Platformer Pack",
+      "source": "kenney",
+      "license": "CC0",
+      "tags": [
+        "platformer",
+        "tile",
+        "candy",
+        "平台",
+        "横版",
+        "糖果"
+      ],
+      "format": "zip",
+      "files": 100,
+      "url": "https://kenney.nl/assets/platformer-art-candy",
+      "style": "flat 2D cartoon",
+      "preview": "https://kenney.nl/media/pages/assets/platformer-art-candy/f904030f6c-1677696332/preview.png",
+      "download_method": "kenney_page"
+    },
+    {
+      "name": "Platformer Art Deluxe",
+      "type": "2D / Platformer Pack",
+      "source": "kenney",
+      "license": "CC0",
+      "tags": [
+        "platformer",
+        "tile",
+        "oopi",
+        "平台",
+        "横版"
+      ],
+      "format": "zip",
+      "files": 930,
+      "url": "https://kenney.nl/assets/platformer-art-deluxe",
+      "style": "flat 2D cartoon",
+      "preview": "https://kenney.nl/media/pages/assets/platformer-art-deluxe/2e16e1d817-1677696385/preview.png",
+      "download_method": "kenney_page"
+    },
+    {
+      "name": "Platformer Art Extended Enemies",
+      "type": "2D / Platformer Pack",
+      "source": "kenney",
+      "license": "CC0",
+      "tags": [
+        "platformer",
+        "tile",
+        "character",
+        "enemy",
+        "oopi",
+        "平台",
+        "横版",
+        "角色",
+        "敌人"
+      ],
+      "format": "zip",
+      "files": 165,
+      "url": "https://kenney.nl/assets/platformer-art-extended-enemies",
+      "style": "flat 2D cartoon",
+      "preview": "https://kenney.nl/media/pages/assets/platformer-art-extended-enemies/28f63fb002-1677696509/preview.png",
+      "download_method": "kenney_page"
+    },
+    {
+      "name": "Platformer Art Extended Tileset",
+      "type": "2D / Platformer Pack",
+      "source": "kenney",
+      "license": "CC0",
+      "tags": [
+        "platformer",
+        "tile",
+        "平台",
+        "横版",
+        "瓦片"
+      ],
+      "format": "zip",
+      "files": 360,
+      "url": "https://kenney.nl/assets/platformer-art-extended-tileset",
+      "style": "flat 2D cartoon",
+      "preview": "https://kenney.nl/media/pages/assets/platformer-art-extended-tileset/9e76711d07-1677696601/preview.png",
+      "download_method": "kenney_page"
+    },
+    {
+      "name": "Platformer Art Mushrooms",
+      "type": "2D / Platformer Pack",
+      "source": "kenney",
+      "license": "CC0",
+      "tags": [
+        "platformer",
+        "tile",
+        "mushroom",
+        "平台",
+        "横版",
+        "蘑菇"
+      ],
+      "format": "zip",
+      "files": 50,
+      "url": "https://kenney.nl/assets/platformer-art-mushrooms",
+      "style": "flat 2D cartoon",
+      "preview": "https://kenney.nl/media/pages/assets/platformer-art-mushrooms/1877577a35-1677696669/preview.png",
+      "download_method": "kenney_page"
+    },
+    {
+      "name": "Platformer Art Pixel",
+      "type": "2D / Platformer Pack Tile size 21 × 21",
+      "source": "kenney",
+      "license": "CC0",
+      "tags": [
+        "platformer",
+        "tile",
+        "pixel",
+        "oopi",
+        "平台",
+        "横版",
+        "像素"
+      ],
+      "format": "zip",
+      "files": 900,
+      "url": "https://kenney.nl/assets/platformer-art-pixel",
+      "style": "pixel art",
+      "download_method": "kenney_page"
+    },
+    {
+      "name": "Platformer Art Requests",
+      "type": "2D / Platformer Pack",
+      "source": "kenney",
+      "license": "CC0",
+      "tags": [
+        "platformer",
+        "tile",
+        "weapon",
+        "平台",
+        "横版",
+        "武器"
+      ],
+      "format": "zip",
+      "files": 100,
+      "url": "https://kenney.nl/assets/platformer-art-requests",
+      "style": "flat 2D cartoon",
+      "preview": "https://kenney.nl/media/pages/assets/platformer-art-requests/d5cf8f8255-1677696801/preview.png",
+      "download_method": "kenney_page"
+    },
+    {
+      "name": "anthurium_botany_01",
+      "source": "polyhaven",
+      "type": "model",
+      "format": "files",
+      "license": "CC0",
+      "preview": "https://cdn.polyhaven.com/asset_img/thumbs/anthurium_botany_01.png?width=256",
+      "url": "https://polyhaven.com/a/anthurium_botany_01",
+      "style": "realistic (photoscanned)",
+      "tags": [
+        "nature",
+        "自然",
+        "写实",
+        "plant",
+        "植物",
+        "红掌"
+      ],
+      "files": [
+        {
+          "path": "anthurium_botany_01_2k.gltf",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/2k/anthurium_botany_01/anthurium_botany_01_2k.gltf"
+        },
+        {
+          "path": "anthurium_botany_01.bin",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/anthurium_botany_01/anthurium_botany_01.bin"
+        },
+        {
+          "path": "textures/anthurium_botany_01_arm_2k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/anthurium_botany_01/anthurium_botany_01_arm_2k.jpg"
+        },
+        {
+          "path": "textures/anthurium_botany_01_diff_2k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/anthurium_botany_01/anthurium_botany_01_diff_2k.jpg"
+        },
+        {
+          "path": "textures/anthurium_botany_01_nor_gl_2k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/anthurium_botany_01/anthurium_botany_01_nor_gl_2k.jpg"
+        }
+      ]
+    },
+    {
+      "name": "bananas",
+      "source": "polyhaven",
+      "type": "model",
+      "format": "files",
+      "license": "CC0",
+      "preview": "https://cdn.polyhaven.com/asset_img/thumbs/bananas.png?width=256",
+      "url": "https://polyhaven.com/a/bananas",
+      "style": "realistic (photoscanned)",
+      "tags": [
+        "nature",
+        "自然",
+        "写实",
+        "fruit",
+        "香蕉",
+        "水果"
+      ],
+      "files": [
+        {
+          "path": "bananas_2k.gltf",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/2k/bananas/bananas_2k.gltf"
+        },
+        {
+          "path": "bananas.bin",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/bananas/bananas.bin"
+        },
+        {
+          "path": "textures/bananas_arm_2k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/bananas/bananas_arm_2k.jpg"
+        },
+        {
+          "path": "textures/bananas_diff_2k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/bananas/bananas_diff_2k.jpg"
+        },
+        {
+          "path": "textures/bananas_nor_gl_2k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/bananas/bananas_nor_gl_2k.jpg"
+        }
+      ]
+    },
+    {
+      "name": "bark_debris_01",
+      "source": "polyhaven",
+      "type": "model",
+      "format": "files",
+      "license": "CC0",
+      "preview": "https://cdn.polyhaven.com/asset_img/thumbs/bark_debris_01.png?width=256",
+      "url": "https://polyhaven.com/a/bark_debris_01",
+      "style": "realistic (photoscanned)",
+      "tags": [
+        "nature",
+        "自然",
+        "写实",
+        "tree",
+        "树皮"
+      ],
+      "files": [
+        {
+          "path": "bark_debris_01_2k.gltf",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/2k/bark_debris_01/bark_debris_01_2k.gltf"
+        },
+        {
+          "path": "bark_debris_01.bin",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/bark_debris_01/bark_debris_01.bin"
+        },
+        {
+          "path": "textures/bark_debris_01_arm_2k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/bark_debris_01/bark_debris_01_arm_2k.jpg"
+        },
+        {
+          "path": "textures/bark_debris_01_diff_2k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/bark_debris_01/bark_debris_01_diff_2k.jpg"
+        },
+        {
+          "path": "textures/bark_debris_01_nor_gl_2k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/bark_debris_01/bark_debris_01_nor_gl_2k.jpg"
+        }
+      ]
+    },
+    {
+      "name": "boulder_01",
+      "source": "polyhaven",
+      "type": "model",
+      "format": "files",
+      "license": "CC0",
+      "preview": "https://cdn.polyhaven.com/asset_img/thumbs/boulder_01.png?width=256",
+      "url": "https://polyhaven.com/a/boulder_01",
+      "style": "realistic (photoscanned)",
+      "tags": [
+        "nature",
+        "自然",
+        "写实",
+        "rock",
+        "岩石"
+      ],
+      "files": [
+        {
+          "path": "boulder_01_2k.gltf",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/2k/boulder_01/boulder_01_2k.gltf"
+        },
+        {
+          "path": "boulder_01.bin",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/boulder_01/boulder_01.bin"
+        },
+        {
+          "path": "textures/boulder_01_arm_2k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/boulder_01/boulder_01_arm_2k.jpg"
+        },
+        {
+          "path": "textures/boulder_01_diff_2k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/boulder_01/boulder_01_diff_2k.jpg"
+        },
+        {
+          "path": "textures/boulder_01_nor_gl_2k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/boulder_01/boulder_01_nor_gl_2k.jpg"
+        }
+      ]
+    },
+    {
+      "name": "calathea_orbifolia_01",
+      "source": "polyhaven",
+      "type": "model",
+      "format": "files",
+      "license": "CC0",
+      "preview": "https://cdn.polyhaven.com/asset_img/thumbs/calathea_orbifolia_01.png?width=256",
+      "url": "https://polyhaven.com/a/calathea_orbifolia_01",
+      "style": "realistic (photoscanned)",
+      "tags": [
+        "nature",
+        "自然",
+        "写实",
+        "plant",
+        "植物",
+        "竹芋"
+      ],
+      "files": [
+        {
+          "path": "calathea_orbifolia_01_2k.gltf",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/2k/calathea_orbifolia_01/calathea_orbifolia_01_2k.gltf"
+        },
+        {
+          "path": "calathea_orbifolia_01.bin",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/calathea_orbifolia_01/calathea_orbifolia_01.bin"
+        },
+        {
+          "path": "textures/calathea_orbifolia_01_arm_2k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/calathea_orbifolia_01/calathea_orbifolia_01_arm_2k.jpg"
+        },
+        {
+          "path": "textures/calathea_orbifolia_01_diff_2k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/calathea_orbifolia_01/calathea_orbifolia_01_diff_2k.jpg"
+        },
+        {
+          "path": "textures/calathea_orbifolia_01_nor_gl_2k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/calathea_orbifolia_01/calathea_orbifolia_01_nor_gl_2k.jpg"
+        }
+      ]
+    },
+    {
+      "name": "celandine_01",
+      "source": "polyhaven",
+      "type": "model",
+      "format": "files",
+      "license": "CC0",
+      "preview": "https://cdn.polyhaven.com/asset_img/thumbs/celandine_01.png?width=256",
+      "url": "https://polyhaven.com/a/celandine_01",
+      "style": "realistic (photoscanned)",
+      "tags": [
+        "nature",
+        "自然",
+        "写实",
+        "plant",
+        "植物",
+        "花"
+      ],
+      "files": [
+        {
+          "path": "celandine_01_2k.gltf",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/2k/celandine_01/celandine_01_2k.gltf"
+        },
+        {
+          "path": "celandine_01.bin",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/celandine_01/celandine_01.bin"
+        },
+        {
+          "path": "textures/celandine_01_arm_2k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/celandine_01/celandine_01_arm_2k.jpg"
+        },
+        {
+          "path": "textures/celandine_01_diff_2k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/celandine_01/celandine_01_diff_2k.jpg"
+        },
+        {
+          "path": "textures/celandine_01_nor_gl_2k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/celandine_01/celandine_01_nor_gl_2k.jpg"
+        }
+      ]
+    },
+    {
+      "name": "brick_4",
+      "source": "polyhaven",
+      "type": "texture",
+      "format": "files",
+      "license": "CC0",
+      "preview": "https://cdn.polyhaven.com/asset_img/thumbs/brick_4.png?width=256",
+      "url": "https://polyhaven.com/a/brick_4",
+      "style": "realistic (photoscanned)",
+      "tags": [
+        "pbr",
+        "写实",
+        "砖块",
+        "砖墙"
+      ],
+      "files": [
+        {
+          "path": "brick_4_diff_2k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/brick_4/brick_4_diff_2k.jpg"
+        },
+        {
+          "path": "brick_4_nor_gl_2k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/brick_4/brick_4_nor_gl_2k.jpg"
+        },
+        {
+          "path": "brick_4_rough_2k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/brick_4/brick_4_rough_2k.jpg"
+        },
+        {
+          "path": "brick_4_ao_2k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/brick_4/brick_4_ao_2k.jpg"
+        },
+        {
+          "path": "brick_4_disp_2k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/brick_4/brick_4_disp_2k.jpg"
+        }
+      ]
+    },
+    {
+      "name": "brick_floor_003",
+      "source": "polyhaven",
+      "type": "texture",
+      "format": "files",
+      "license": "CC0",
+      "preview": "https://cdn.polyhaven.com/asset_img/thumbs/brick_floor_003.png?width=256",
+      "url": "https://polyhaven.com/a/brick_floor_003",
+      "style": "realistic (photoscanned)",
+      "tags": [
+        "pbr",
+        "写实",
+        "砖块",
+        "地砖"
+      ],
+      "files": [
+        {
+          "path": "brick_floor_003_diffuse_2k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/brick_floor_003/brick_floor_003_diffuse_2k.jpg"
+        },
+        {
+          "path": "brick_floor_003_nor_gl_2k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/brick_floor_003/brick_floor_003_nor_gl_2k.jpg"
+        },
+        {
+          "path": "brick_floor_003_rough_2k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/brick_floor_003/brick_floor_003_rough_2k.jpg"
+        },
+        {
+          "path": "brick_floor_003_ao_2k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/brick_floor_003/brick_floor_003_ao_2k.jpg"
+        },
+        {
+          "path": "brick_floor_003_displacement_2k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/brick_floor_003/brick_floor_003_displacement_2k.jpg"
+        }
+      ]
+    },
+    {
+      "name": "brick_floor_04",
+      "source": "polyhaven",
+      "type": "texture",
+      "format": "files",
+      "license": "CC0",
+      "preview": "https://cdn.polyhaven.com/asset_img/thumbs/brick_floor_04.png?width=256",
+      "url": "https://polyhaven.com/a/brick_floor_04",
+      "style": "realistic (photoscanned)",
+      "tags": [
+        "pbr",
+        "写实",
+        "砖块",
+        "地砖"
+      ],
+      "files": [
+        {
+          "path": "brick_floor_04_diff_2k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/brick_floor_04/brick_floor_04_diff_2k.jpg"
+        },
+        {
+          "path": "brick_floor_04_nor_gl_2k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/brick_floor_04/brick_floor_04_nor_gl_2k.jpg"
+        },
+        {
+          "path": "brick_floor_04_rough_2k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/brick_floor_04/brick_floor_04_rough_2k.jpg"
+        },
+        {
+          "path": "brick_floor_04_ao_2k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/brick_floor_04/brick_floor_04_ao_2k.jpg"
+        },
+        {
+          "path": "brick_floor_04_disp_2k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/brick_floor_04/brick_floor_04_disp_2k.jpg"
+        }
+      ]
+    },
+    {
+      "name": "brick_wall_001",
+      "source": "polyhaven",
+      "type": "texture",
+      "format": "files",
+      "license": "CC0",
+      "preview": "https://cdn.polyhaven.com/asset_img/thumbs/brick_wall_001.png?width=256",
+      "url": "https://polyhaven.com/a/brick_wall_001",
+      "style": "realistic (photoscanned)",
+      "tags": [
+        "pbr",
+        "写实",
+        "砖块",
+        "砖墙"
+      ],
+      "files": [
+        {
+          "path": "brick_wall_001_diffuse_2k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/brick_wall_001/brick_wall_001_diffuse_2k.jpg"
+        },
+        {
+          "path": "brick_wall_001_nor_gl_2k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/brick_wall_001/brick_wall_001_nor_gl_2k.jpg"
+        },
+        {
+          "path": "brick_wall_001_rough_2k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/brick_wall_001/brick_wall_001_rough_2k.jpg"
+        },
+        {
+          "path": "brick_wall_001_ao_2k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/brick_wall_001/brick_wall_001_ao_2k.jpg"
+        },
+        {
+          "path": "brick_wall_001_displacement_2k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/brick_wall_001/brick_wall_001_displacement_2k.jpg"
+        }
+      ]
+    },
+    {
+      "name": "brick_wall_003",
+      "source": "polyhaven",
+      "type": "texture",
+      "format": "files",
+      "license": "CC0",
+      "preview": "https://cdn.polyhaven.com/asset_img/thumbs/brick_wall_003.png?width=256",
+      "url": "https://polyhaven.com/a/brick_wall_003",
+      "style": "realistic (photoscanned)",
+      "tags": [
+        "pbr",
+        "写实",
+        "砖块",
+        "砖墙"
+      ],
+      "files": [
+        {
+          "path": "brick_wall_003_diffuse_2k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/brick_wall_003/brick_wall_003_diffuse_2k.jpg"
+        },
+        {
+          "path": "brick_wall_003_nor_gl_2k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/brick_wall_003/brick_wall_003_nor_gl_2k.jpg"
+        },
+        {
+          "path": "brick_wall_003_rough_2k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/brick_wall_003/brick_wall_003_rough_2k.jpg"
+        },
+        {
+          "path": "brick_wall_003_ao_2k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/brick_wall_003/brick_wall_003_ao_2k.jpg"
+        },
+        {
+          "path": "brick_wall_003_displacement_2k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/brick_wall_003/brick_wall_003_displacement_2k.jpg"
+        }
+      ]
+    }
+  ]
+}

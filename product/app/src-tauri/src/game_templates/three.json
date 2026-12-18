@@ -1,0 +1,6 @@
+{
+  "private": true, "type": "module",
+  "scripts": {"dev": "vite", "build": "tsc --noEmit && vite build --base ./"},
+  "dependencies": {"three": "0.187.0"},
+  "devDependencies": {"@types/three": "0.187.0", "vite": "8.4.4", "typescript": "~5.9.3"}
+}

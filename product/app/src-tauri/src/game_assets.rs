@@ -630,6 +630,12 @@ pub async fn generate_texture(
 
 // ── 8. Search Game Assets ──────────────────────────────────────────
 
+#[path = "game_catalog/mod.rs"]
+mod game_catalog;
+#[path = "game_catalog/download.rs"]
+mod catalog_download;
+pub(crate) use catalog_download::download_catalog_zip;
+
 #[tauri::command]
 pub async fn search_game_assets(
     base_url: String,
@@ -640,14 +646,20 @@ pub async fn search_game_assets(
     if query.trim().is_empty() {
         return Err("缺少搜索关键词".into());
     }
-    let body = serde_json::json!({
-        "query": query.trim(),
-        "type": asset_type.unwrap_or_else(|| "all".into()),
-    });
-    let resp = gateway_post(&base_url, &api_key, "search-assets", &body).await?;
-    let bytes = response_bytes_limited(resp, MAX_GATEWAY_JSON_BYTES, "资产搜索").await?;
-    let j: serde_json::Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
-    Ok(j)
+    // 保留旧前端的 IPC 参数名，杜绝把本地身份或模型凭据传到素材源。
+    drop((base_url, api_key));
+    let overlay = crate::mcp::app_dir()
+        .ok()
+        .map(|dir| dir.join("game_catalog.json"));
+    tokio::task::spawn_blocking(move || {
+        game_catalog::search(
+            &query,
+            asset_type.as_deref().unwrap_or("all"),
+            overlay.as_deref(),
+        )
+    })
+    .await
+    .map_err(|e| format!("素材检索失败: {e}"))?
 }
 
 // ── 9. Download Asset ──────────────────────────────────────────────
@@ -672,6 +684,14 @@ pub async fn download_asset(
         "animation" | "motion" => "animations",
         _ => "models",
     };
+    if catalog_download::package_page(&url) {
+        let base = Path::new(&workspace).join("assets").join(sub);
+        crate::files::require_inside_workspace(&base.to_string_lossy(), true)?;
+        let target = safe_dest(&workspace, sub, &name, "zip")?;
+        let bytes = download_catalog_zip(&url, &target).await?.ok_or("不支持的素材包地址")?;
+        let path = target.strip_prefix(&workspace).unwrap_or(&target);
+        return Ok(serde_json::json!({"path":path.to_string_lossy(),"bytes":bytes}));
+    }
     let ext_guess = url
         .rsplit('/')
         .next()
@@ -706,7 +726,7 @@ pub async fn download_asset(
         ));
     }
     if !downloadable_asset_content_type(ext, &content_type) {
-        return Err(format!("下载失败: 不接受的响应类型 {content_type}"));
+        return Err(format!("下载失败: 不接受的响应类型 {content_type}，请从作者页核对最新下载链接"));
     }
     let target = safe_dest(&workspace, sub, &name, ext)?;
     let written = stream_asset_to_path(response, &target).await?;

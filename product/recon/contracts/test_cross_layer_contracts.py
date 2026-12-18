@@ -295,6 +295,28 @@ def _extract_command_tool_names_rs(src: str) -> set[str]:
 
 
 class CrossLayerContractTests(unittest.TestCase):
+    def test_game_tool_contract(self):
+        """正式前端能执行但模型无从选择的模板和动作，必须在发布前拦住。"""
+        schema = {t['function']['name']: t['function']['parameters']
+                  for t in json.loads(TOOLS_01431_JSON.read_text(encoding='utf-8'))}
+        engine = schema['scaffold']['properties']['engine']['enum']
+        self.assertTrue(set('godot godot2d godot-arena threejs threejs-arena phaser phaser-arena deckbuilder'.split()) <= set(engine))
+        self.assertIn('game_assets', schema['lookup']['properties']['source']['enum'])
+        browser = schema['browser']['properties']
+        self.assertIn('game', browser['action']['enum'])
+        self.assertTrue({'probe', 'input', 'autopilot', 'stop'} <= set(browser['op']['enum']))
+        self.assertTrue(set('keys duration holdMs steps strategy continuous stopWhen'.split()) <= browser.keys())
+        image = schema['generate']
+        self.assertNotIn('prompt', image.get('required', []))
+        self.assertTrue(set('images animations frame_size anchor pixel dest'.split()) <= image['properties'].keys())
+        for module, command in [('game', 'game_scaffold'), ('game_assets', 'search_game_assets'),
+                                ('sprite_sheet', 'align_sprite_sheet'), ('browser', 'browser_eval')]:
+            src = AI_RS.parent
+            def code(path):
+                return re.sub(r'//[^\n]*|/\*[\s\S]*?\*/', '', path.read_text(encoding='utf-8'))
+            self.assertRegex(code(src / 'lib.rs'), rf'\b{module}::{command}\b')
+            self.assertRegex(code(src / (module + '.rs')), rf'\bfn\s+{command}\s*\(')
+
     def test_header_contract_rust_gateway_and_dist(self) -> None:
         rust_headers = extract_rust_relayed_headers(AI_RS.read_text(encoding="utf-8"))
         gateway_headers = set()

@@ -159,7 +159,7 @@
     },
     "blender/SKILL.md": {
       "source_sha256": "ce9e17e9f6d56d558c465941bd5c0f5b2496f1b61d85fd1aee5c232e42e37c1d",
-      "adapted_sha256": "b1088dbafacdac05665106d19bf63f095d00ead7f4bca1dd4120e4e8151664d9"
+      "adapted_sha256": "87c7bba2326c17715a98a6225c7bea2a9498614d3a39d1af552e97e6b79fb160"
     },
     "blender/scripts/_character_parts.py": {
       "source_sha256": "b59547fa4e9a653c479bb61cccaf08b5e254b38570c70264ec412280226d2968",
@@ -207,7 +207,7 @@
     },
     "blender/scripts/rig_character.py": {
       "source_sha256": "5c344858108de45a3a06e9217f79d8eee3a1f42bf14e1035751581707c3a9309",
-      "adapted_sha256": "4513abf9dbf3f1c887ca83bd78e8e3891e6dee7231d49090e4e33152de2b9f5f"
+      "adapted_sha256": "0a9142d8acf4d6c81f5325be96e272a66016bf9b22596aca964cc1163f897c29"
     },
     "blender/scripts/rig_check.py": {
       "source_sha256": "638da9d3f29e7f68055d2c48ac6161d71805fd3fbc76eb24eeb7871d324e8dd7",
@@ -775,7 +775,7 @@
     },
     "godot/SKILL.md": {
       "source_sha256": "6f93c3cf6036ab8c9723116d3e1d2eccfb4c8ac4acd70432a835f6635f7dbcbe",
-      "adapted_sha256": "1d6297aab408784e34bf60497dd8a79e0805cf4c9d8235eb9a109641f3f996e9"
+      "adapted_sha256": "7593170b5a18935ce09c4dda2b4d91c28cc26b4297844b69c109898114a14396"
     },
     "godot/references/README.md": {
       "source_sha256": "7ceb712f10d119f40747b3856889103d9deb45adfd77cfb34683e55c4b781f91",

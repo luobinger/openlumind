@@ -32,6 +32,7 @@ mod extensions;
 mod files;
 mod game;
 mod game_assets;
+mod sprite_sheet;
 mod git;
 mod cyber_defense;
 mod handoff;
@@ -1071,6 +1072,7 @@ pub fn run() {
             media_tools::software_inventory,
             media_tools::run_ffmpeg,
             media_tools::transform_image,
+            sprite_sheet::align_sprite_sheet,
             media_tools::static_site_open,
             mcp::mcp_environment_manifest,
             mcp::mcp_tool_pin_review,

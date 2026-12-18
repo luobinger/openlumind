@@ -339,6 +339,10 @@ pub async fn download_file(root: String, url: String, dest: String) -> Result<St
 
     refuse_existing_download_target(&target)?;
 
+    // 作者页和仓库归档链接需要先解析并检查压缩包，避免把 HTML 当作素材交付。
+    if let Some(n) = crate::game_assets::download_catalog_zip(&url, &target).await? {
+        return Ok(format!("已下载 {n} 字节到 {}", target.display()));
+    }
     let client = crate::net_guard::build_pinned_client(&validated, Duration::from_secs(120))?;
     let resp = client
         .get(validated.url)

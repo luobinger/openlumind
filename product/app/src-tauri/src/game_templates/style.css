@@ -1,0 +1,14 @@
+*{box-sizing:border-box}
+body{margin:0;overflow:hidden;font:600 clamp(11px,1.7vw,16px)/1.5 system-ui,sans-serif;color:#e5fbff;font-variant-numeric:tabular-nums;background:#08132a}
+main{width:100vw;height:100dvh;display:grid;place-items:center;overflow:hidden}
+header,aside,footer,button{background:#0c1c35db;box-shadow:0 8px 28px #06162f3a;border:1px solid #a5eeff42;border-radius:14px;backdrop-filter:blur(13px);padding:.6em 1.1em}
+header,footer,aside{position:fixed;z-index:4;pointer-events:none}
+header{top:2%;left:2%;right:2%;display:flex;justify-content:space-between;align-items:center;gap:12px}
+b{color:#8df6e6;letter-spacing:.14em}output{text-align:right;color:#ffe5b4}
+footer{bottom:2%;left:50%;transform:translateX(-50%);width:max-content;max-width:96%;text-align:center;font-size:.84em;color:#d4dff7}
+aside{top:50%;left:50%;transform:translate(-50%,-50%);font-size:1.4em;text-align:center;white-space:pre-line;line-height:2;min-width:min(26em,90vw);padding:1.5em}
+main.impact{animation:shock .17s ease-out}
+@keyframes shock{0%{transform:translate(5px,2px);filter:brightness(1.7)}45%{transform:translate(-3px,-2px)}}
+button{font:inherit;color:#ffe5b4;cursor:pointer;border-color:#bdf9ed80}
+button:enabled:hover,button:focus-visible{background:#23425c;border-color:#8df6e6;transform:translateY(-9px)}
+button:disabled{opacity:.45;cursor:default}

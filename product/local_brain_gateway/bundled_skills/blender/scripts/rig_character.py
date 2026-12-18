@@ -174,15 +174,14 @@ def _cap_and_normalize_weights(mesh_obj, arm_obj, max_influences=4):
     for v in mesh_obj.data.vertices:
         wx = (mw @ v.co).x
         items = []
-        for g in v.groups:
-            if g.group not in deform_vgs or g.weight <= 1e-5:
+        # 删除权重会重排 Blender 的底层数组。先复制数值，避免跳过相邻权重或读取失效的引用。
+        weights = [(g.group, g.weight) for g in v.groups if g.group in deform_vgs]
+        for gid, weight in weights:
+            bname = deform_vgs[gid].name
+            if weight <= 1e-5 or (bname.endswith(".L") and wx < -tol_x) or (bname.endswith(".R") and wx > tol_x):
+                deform_vgs[gid].remove([v.index])
                 continue
-            bname = deform_vgs[g.group].name
-            # Symmetry hemisphere guard: left limb bones (.L) never pull right-hemisphere vertices (wx < -tol_x)
-            if (bname.endswith(".L") and wx < -tol_x) or (bname.endswith(".R") and wx > tol_x):
-                deform_vgs[g.group].remove([v.index])
-                continue
-            items.append((g.group, g.weight))
+            items.append((gid, weight))
         if not items:
             # If a vertex near the crotch lost all weights after stripping opposite-leg bleed, anchor to Hips
             if hips_vg is not None:

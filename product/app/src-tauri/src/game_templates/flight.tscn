@@ -1,0 +1,38 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://main.gd" id="1_script"]
+
+[sub_resource type="ProceduralSkyMaterial" id="SkyColor"]
+sky_top_color = Color(0.08, 0.12, 0.28, 1)
+sky_horizon_color = Color(0.45, 0.62, 0.89, 1)
+
+[sub_resource type="Sky" id="Sky"]
+sky_material = SubResource("SkyColor")
+
+[sub_resource type="Environment" id="World"]
+background_mode = 2
+sky = SubResource("Sky")
+tonemap_mode = 2
+ssao_enabled = true
+glow_enabled = true
+fog_enabled = true
+fog_density = 0.012
+
+[node name="StarChannel" type="Node3D"]
+script = ExtResource("1_script")
+
+[node name="Atmosphere" type="WorldEnvironment" parent="."]
+environment = SubResource("World")
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+rotation_degrees = Vector3(-48, -32, 0)
+light_color = Color(1, 0.85, 0.66, 1)
+light_energy = 1.65
+shadow_enabled = true
+
+[node name="Rim" type="DirectionalLight3D" parent="."]
+rotation_degrees = Vector3(-20, 140, 0)
+light_color = Color(0.44, 0.71, 1, 1)
+
+[node name="Camera" type="Camera3D" parent="."]
+fov = 56.0
