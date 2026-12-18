@@ -251,7 +251,7 @@ class ReadingSettingsRowTests(unittest.TestCase):
                     ("--ol-snippet-bg", "#f0eff3"), ("--ol-mark-bg", "rgba(181, 65, 40, 0.09)"),
                 ],
                 "dark": [
-                    ("--ol-title", "#E4ECF4"), ("--ol-section", "#66C4B0"),
+                    ("--ol-title", "#8BBCE8"), ("--ol-section", "#66C4B0"),
                     ("--ol-marker", "var(--ol-section)"), ("--ol-emphasis", "#E88B72"),
                     ("--ol-meta", "#D9BE82"),
                     ("--ol-quote-bg", "#142220"), ("--ol-table-head", "#191f26"),

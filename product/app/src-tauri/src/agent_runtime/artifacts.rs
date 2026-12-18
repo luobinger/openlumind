@@ -43,13 +43,36 @@ fn scan(root:&Path)->Option<Index>{
             if m.is_dir(){
                 // 不进入工具的私有数据目录。项目中存在这些目录本身不代表扫描失败。
                 if !matches!(item.file_name().to_str(),Some(".git"|".lumind"|".mrdayone"|".openlumind")) { dirs.push(path); }
-            } else {files.insert(path.strip_prefix(root).ok()?.to_path_buf(),Stamp::from(&m)?);}
+            } else if !matches!(item.file_name().to_str(),Some(".DS_Store"|"Thumbs.db")) {
+                files.insert(path.strip_prefix(root).ok()?.to_path_buf(),Stamp::from(&m)?);
+            }
         }
     }
     Some(files)
 }
 
-/// 摘要与解码使用同一缓冲区，截断的尾块不能靠可恢复的像素数据过关。
+fn is_allowed_artifact_ext(ext: &str) -> bool {
+    matches!(
+        ext,
+        "png"
+            | "jpg"
+            | "jpeg"
+            | "md"
+            | "markdown"
+            | "txt"
+            | "csv"
+            | "tsv"
+            | "rst"
+            | "rtf"
+            | "svg"
+            | "pdf"
+            | "docx"
+            | "xlsx"
+            | "pptx"
+    )
+}
+
+/// 摘要与解码使用同一缓冲区，截断的尾块不能靠可恢复的像素数据过关；文档类校验非空与格式头/UTF-8。
 fn inspect(data:&[u8],ext:&str)->Option<Value>{
     if data.is_empty(){return None;}
     let mut facts=json!({"bytes":data.len(),"sha256":format!("{:x}",Sha256::digest(data))});
@@ -67,6 +90,15 @@ fn inspect(data:&[u8],ext:&str)->Option<Value>{
             image::load_from_memory_with_format(data,format).ok()?;
             facts["width"]=json!(w);facts["height"]=json!(h);
         },
+        "md"|"markdown"|"txt"|"csv"|"tsv"|"rst"|"rtf"|"svg"=>{
+            if data.contains(&0) || std::str::from_utf8(data).is_err() { return None; }
+        },
+        "pdf"=>{
+            if !data.starts_with(b"%PDF-") { return None; }
+        },
+        "docx"|"xlsx"|"pptx"=>{
+            if !data.starts_with(b"PK\x03\x04") { return None; }
+        },
         _=>return None,
     }
     Some(facts)
@@ -81,10 +113,10 @@ fn verify(root:&Path,before:&Index)->Option<Value>{
     for (path,stamp) in &after {
         if before.get(path)==Some(stamp){continue;}
         let ext=path.extension().and_then(|v|v.to_str()).unwrap_or("").to_ascii_lowercase();
-        if !stamp.regular || !matches!(ext.as_str(),"png"|"jpg"|"jpeg") {
+        if !stamp.regular || !is_allowed_artifact_ext(&ext) {
             mixed=true;continue;
         }
-        if outputs.len()>=16{return None;}
+        if outputs.len()>=64{return None;}
         budget=budget.checked_sub(stamp.size)?;
         let full=root.join(path);
         if full.canonicalize().ok()?!=full{return None;}
@@ -245,6 +277,70 @@ mod tests {
         fs::remove_file(code).unwrap();assert_eq!(check()["status"],"mixed");
         assert!(probe(("other".into(),scope.1.clone(),root),"verify",id).is_none());
         probe(scope.clone(),"release",id).unwrap();assert!(probe(scope,"verify",id).is_none());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn image_plus_docs_and_os_noise_verify_cleanly_while_code_and_corrupt_reject() {
+        let dir = std::env::temp_dir().join(Uuid::new_v4().to_string());
+        fs::create_dir(&dir).unwrap();
+        let root = dir.canonicalize().unwrap();
+        let scope = ("window".into(), "session-docs".into(), root.clone());
+        let old_doc = root.join("legacy.txt");
+        fs::write(&old_doc, "keep").unwrap();
+
+        let begin = probe(scope.clone(), "begin", None).unwrap();
+        let id = begin["token"].as_str();
+        let check = || probe(scope.clone(), "verify", id).unwrap();
+
+        // 1. png + 多份 .md + .DS_Store / Thumbs.db 噪声 → verified 且每份文件带 sha256/bytes
+        let png = root.join("雪溪夜归.png");
+        image::RgbImage::new(16, 16).save(&png).unwrap();
+        fs::write(root.join("poem.md"), "# 雪溪夜归\n").unwrap();
+        fs::write(root.join("handoff.md"), "## 交接\n").unwrap();
+        fs::write(root.join("README.md"), "说明\n").unwrap();
+        fs::write(root.join(".DS_Store"), b"\x00\x00\x00\x01Bud1").unwrap();
+        fs::write(root.join("Thumbs.db"), b"noise").unwrap();
+
+        let res = check();
+        assert_eq!(res["status"], "verified", "unexpected: {res}");
+        let files = res["files"].as_array().unwrap();
+        assert_eq!(files.len(), 4);
+        for f in files {
+            assert!(f["sha256"].as_str().unwrap().len() == 64);
+            assert!(f["bytes"].as_u64().unwrap() > 0);
+        }
+
+        // 2. 空 .md → invalid
+        fs::write(root.join("empty.md"), "").unwrap();
+        assert_eq!(check()["status"], "invalid");
+        fs::remove_file(root.join("empty.md")).unwrap();
+
+        // 3. 损坏 PDF → invalid
+        fs::write(root.join("broken.pdf"), "NOT_A_PDF").unwrap();
+        assert_eq!(check()["status"], "invalid");
+        fs::write(root.join("broken.pdf"), "%PDF-1.7\n%%EOF\n").unwrap();
+        assert_eq!(check()["status"], "verified");
+
+        // 4. 截断 PNG → invalid
+        let orig_png = fs::read(&png).unwrap();
+        fs::write(&png, &orig_png[..orig_png.len() - 4]).unwrap();
+        assert_eq!(check()["status"], "invalid");
+        fs::write(&png, orig_png).unwrap();
+
+        // 5. 混入 .js / .html / .py → mixed
+        for code_name in ["script.js", "page.html", "tool.py"] {
+            let p = root.join(code_name);
+            fs::write(&p, "x").unwrap();
+            assert_eq!(check()["status"], "mixed", "expected mixed for {code_name}");
+            fs::remove_file(&p).unwrap();
+        }
+
+        // 6. 删除历史文件 → mixed
+        fs::remove_file(&old_doc).unwrap();
+        assert_eq!(check()["status"], "mixed");
+
+        probe(scope, "release", id).unwrap();
         fs::remove_dir_all(dir).unwrap();
     }
 }

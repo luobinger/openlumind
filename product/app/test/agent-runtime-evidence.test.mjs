@@ -2227,3 +2227,35 @@ test('交互任务不接受 build/typecheck 顶替：测试命令或真实断言
     assert.equal((await host.beforeStop(run)).outcome, 'success');
   }, undefined, '做一个可拖动滑块页面');
 });
+
+test('非代码图文交付：bash mkdir + 生图 + 写多份 .md + probeArtifact 返回 verified → settleStop 成功且无 CHECK_MISSING', async () => {
+  const verifiedFiles = [
+    { path: '雪溪夜归.png', sha256: '1'.repeat(64), bytes: 120040, width: 1024, height: 1024 },
+    { path: 'poem.md', sha256: '2'.repeat(64), bytes: 256 },
+    { path: 'handoff.md', sha256: '3'.repeat(64), bytes: 512 },
+    { path: 'README.md', sha256: '4'.repeat(64), bytes: 384 },
+  ];
+  const calls = [];
+  const invoke = async (name, args) => {
+    if (name !== 'agent_artifact_probe') return {};
+    calls.push(args.action);
+    if (args.action === 'begin') return { token: 'poem-baseline' };
+    assert.equal(args.token, 'poem-baseline');
+    return { status: 'verified', files: verifiedFiles };
+  };
+  await sessionCase(async ({ host, run, step }) => {
+    await step({ type: 'bash', command: 'mkdir -p output && lumind-image --out 雪溪夜归.png' }, { ok: true, exitCode: 0, changedFiles: 1, mutated: true });
+    await step({ type: 'write_file', path: 'poem.md', content: '# 雪溪夜归\n' }, { ok: true, mutated: true });
+    await step({ type: 'edit_file', path: 'handoff.md', content: '## 交接\n' }, { ok: true, mutated: true });
+    await step({ type: 'write_file', path: 'README.md', content: '说明\n' }, { ok: true, mutated: true });
+    const stop = await host.settleStop(run);
+    assert.equal(stop.outcome, 'success', stop.content);
+    assert.notEqual(stop.reason, 'CHECK_MISSING');
+    assert.deepEqual(calls, ['begin', 'verify']);
+    const snap = host.ledgerSnapshot(run);
+    assert.equal(snap.verdict, 'verified');
+    assert.equal(snap.evidence[0].facts.kind, 'artifact');
+    assert.equal(snap.evidence[0].facts.files.length, 4);
+  }, undefined, '写一首七言绝句并配插图', { invoke });
+  assert.equal(calls.at(-1), 'release');
+});
