@@ -6,6 +6,8 @@ source_of_truth: product/app/src/main.js, product/app/src-tauri/src/automation.r
 
 # 工具逐个调用结果与 test_flow / workflow 搭建方案
 
+> **阶段快照提示（2026-12-07 基线盘点）**：本文属于 2026-12-07 基线盘点；文中提及的加密回落、HOME 读越界、F0 开关、87 工具与记忆早期缺口均已在后续迭代修复，现行能力差集与待办统一见 [HANDOFF.md](../status/HANDOFF.md) 与 [mdo_capability_gap_2026-12-15.md](../status/evidence/mdo_capability_gap_2026-12-15.md)。
+
 这份文档给接手的人（或 Agent）用：它记录 87 个工具的实测分布、本轮补齐了什么、剩下 7 个为什么留空，以及 `test_flow`（已完成全部 1–5 阶段）和 `workflow`（已完成全部 1–6 阶段）这两个子系统的搭建方案与验收记录。
 
 ---

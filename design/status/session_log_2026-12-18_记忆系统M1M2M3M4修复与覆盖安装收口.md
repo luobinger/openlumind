@@ -1,7 +1,7 @@
 # 2026-12-18 记忆系统 M1/M2/M3/M4 修复、凭据扫描与覆盖安装收口
 
 > 分支：记忆系统修复（[`e450e885`](../../)）与 M3 辅助请求修复（[`68650958`](../../)）已合入 `feat/skills-delivery-bundle`，并自 `68650958` 干净隔离状态完成构建、覆盖安装至 `~/Applications/OpenLumind.app` 与真机端到端验收；临时修复 worktree `kettu-worktreem2m1m4-abae81f1` 与分支 `kettu/worktreem2m1m4` 已清理；未改动 `dev` / `main`，未 `git push`。
-> 对照分析归档参考：`design/status/evidence/OL与MDO记忆系统对照分析及整改建议_2026-12-18.md`（主工作区本地留存参考，未纳入本次提交）。
+> 对照分析归档参考：[OL与MDO记忆系统对照分析及整改建议_2026-12-18.md](evidence/OL与MDO记忆系统对照分析及整改建议_2026-12-18.md)。
 
 ## 范围与已装包状态
 

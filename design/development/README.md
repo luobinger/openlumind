@@ -1,6 +1,6 @@
 # OpenLumind 开发文档集（v1.2.0 基线）
 
-> 当前产品是 `~/Applications/OpenLumind.app`，基线版本 `1.2.0`（在完整对齐 0.14.31 的 v1.1.0 基础上合入调研前置行为双层驱动与可选 REA 取证模块；实时已装包 SHA 与工具/测试计数见 [current.json](../status/current.json) 与 [HANDOFF.md](../status/HANDOFF.md)，当前随包网关下发聚合工具 `tools: 87`，`tools_legacy_v3: 144`、`tools_v2: 142`）。前端由固定快照经 `prepare_dist.sh` 生成；极简 `source-release` 不进正式包。01–09 是各主题的设计与沿革，历史描述与 [10](10_OpenLumind_1.0.md) 或实际脚本冲突时，以 `current.json`、实际脚本和 [构建与运行状态](../status/构建与运行状态.md) 为准。旧逆向证据仅作外部归档，不作为构建/运行/开发输入。
+> 当前产品是 `~/Applications/OpenLumind.app`，基线版本 `1.2.0`（在完整对齐 0.14.31 的 v1.1.0 基础上合入调研前置行为双层驱动与可选 REA 取证模块；实时已装包 SHA 与工具/测试计数见 [current.json](../status/current.json) 与 [HANDOFF.md](../status/HANDOFF.md)，当前随包网关下发聚合工具 `tools: 92`，`tools_legacy_v3: 144`、`tools_v2: 142`）。前端由固定快照经 `prepare_dist.sh` 生成；极简 `source-release` 不进正式包。01–09 是各主题的设计与沿革，历史描述与 [10](10_OpenLumind_1.0.md) 或实际脚本冲突时，以 `current.json`、实际脚本和 [构建与运行状态](../status/构建与运行状态.md) 为准。旧逆向证据仅作外部归档，不作为构建/运行/开发输入。
 
 ## 阅读顺序
 

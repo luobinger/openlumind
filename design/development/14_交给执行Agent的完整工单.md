@@ -1,10 +1,12 @@
 ---
-status: active
+status: superseded
 verified_at: 2026-12-07
 source_of_truth: product/server/prompts/prompt_graph.json, product/local_brain_gateway/prompt_graph_v3.py, product/app/src/main.js, product/app/src-tauri/src, product/recon/tool_parity/tool_call_results.json
 ---
 
 # 交给执行 Agent 的完整工单
+
+> **历史工单快照（已收口，勿再按本文派单）**：本工单 A–G 已于 2026-12-07 落地收口，现行交接与待办统一以 [HANDOFF.md](../status/HANDOFF.md) 和 [current.json](../status/current.json) 为准，勿再按本文派单。
 
 这份文档是给另一个 Agent 执行的，自包含：目标、现状、硬约束、每一项的具体做法、验收命令、交接格式都在这里。不需要读聊天记录，按顺序读本文和它引用的两份文档即可。
 

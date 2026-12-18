@@ -6,6 +6,8 @@ source_of_truth: product/app/src-tauri, product/local_brain_gateway, product/rel
 
 # 与 Mr. Day One 的差距与对齐清单
 
+> **阶段快照提示（2026-12-07 基线盘点）**：本文属于 2026-12-07 基线盘点；文中提及的加密回落、HOME 读越界、F0 开关、87 工具与记忆早期缺口均已在后续迭代修复，现行能力差集与待办统一见 [HANDOFF.md](../status/HANDOFF.md) 与 [mdo_capability_gap_2026-12-15.md](../status/evidence/mdo_capability_gap_2026-12-15.md)。
+
 这份文件解决的问题：把 Mr. Day One 的能力结构拆成模块，与 OpenLumind 的现状逐块对照，产出“缺什么、弱在哪、补到什么程度算对齐”的路线，供后续按块补齐和验收。它接在 `design/archive/evidence/openlumind_project_audit_2026-12-07.md` 之后：那份报告找的是具体缺陷，这份清单看的是能力面。
 
 两个不显然的取舍：一是工具目录已经 87 个同名对齐，所以这里按**实现深度和跨层连接**判差距，不按“有没有这个工具名”判；二是没有读到足够证据的块标“待核实”，不为了清单完整而写成结论。多租户、计费、商用运营在 §3 明确列为不适用，避免把它们当缺口。
