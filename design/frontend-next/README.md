@@ -1,0 +1,33 @@
+---
+status: active
+verified_at: 2026-12-18
+source_of_truth: product/app/src-next/
+---
+
+# OpenLumind 纯源码前端新架构专区（`frontend-next`）
+
+本专区是 OpenLumind 前端纯源码化重构（`product/app/src-next/`，分支 `feat/frontend-pure-source`）的独立权威文档集，配套决策记录见 [ADR-009](../decisions/ADR-009_pure-source-frontend-microkernel.md)。
+
+> **物理隔离约定**：
+> - 本专区**仅描述纯源码新轨**（`src-next/`、`vite.next.config.ts`、`tsconfig.next.json`、`dist-next/`）。
+> - 旧轨产物（`product/release/frontend-baseline.zip`、`product/release/frontend/` 补丁链、`product/app/src/` 历史回归）在 Phase 4 切流完成前继续按既有文档维护，两者互不混写；待 Phase 4 验收切流后，旧补丁文档将统一迁入 [design/archive/](../archive/README.md)。
+> - 已装包 SHA、回滚点等易变状态统一维护于 [current.json](../status/current.json)，本专区不重复手写。
+
+## 专题导航
+
+| 文档 | 核心内容 |
+| :--- | :--- |
+| [architecture.md](architecture.md) | 四层单向依赖、5 条 AST 边界红线、五大微内核注册表、事件总线、舱壁隔离与 `Disposable` 生命周期 |
+| [contracts.md](contracts.md) | 556 条 Rust IPC 强类型生成与校验链、8787 网关 8 模块客户端（MSE / 断流续传 / `x-ide-aux`）、`localStorage` 与 SQLite 1:1 兼容契约 |
+| [design-system.md](design-system.md) | 青绿/暖橘双色 Token 契约、V3 四套静奢阅读配色、macOS 原生材质回执门控（ADR-008）、首帧 `--ui-zoom`、8 类信息卡片与预览矩阵 |
+| [phase-checklists.md](phase-checklists.md) | Phase 0–4 硬门禁、变异验证要求、`~/.openlumind/` 联调副本隔离规程、阶段异地备份与无损回退检查单 |
+
+## 阶段状态（Phase 0–4）
+
+| 阶段 | 目标范围 | 当前状态 | 关键基线 / 说明 |
+| :--- | :--- | :--- | :--- |
+| **Phase 0** | 骨架、工具链与自动化门禁（Vite 8 + TS 6、556 条 IPC 强类型、8787 网关客户端、微内核注册表/事件总线/AST 边界门禁） | **已完成** | `feat/frontend-pure-source` @ `a0678b20`；`npm run verify:next` 全绿 |
+| **Phase 1** | 宿主壳层、V3 视觉体系、macOS 材质回执（ADR-008）、Solar 8 类卡片与 Radix UI 设置体系 | **启动中** | 双轨并行推进（macOS 壳层与桌面/侧栏布局、Solar 3D/卡片与 Radix 设置页） |
+| **Phase 2** | 对话主链、流式渲染、上下文压缩、记忆与工具呈现迁移 | 待启动 | 接入 `GatewayClient` 与 `toolPresentations` 注册表 |
+| **Phase 3** | 编辑器（Monaco 按需分包）、终端（xterm）、内置浏览器与 Game/Desktop 模式迁入 | 待启动 | 通过 `workers/` 隔离重型依赖，严守首屏拆包门禁 |
+| **Phase 4** | 全量端到端验收、切流正式包 `prepare_dist`、旧补丁链与文档归档 | 待启动 | 验收通过并获明确授权后方可执行切流与归档 |
