@@ -92,57 +92,42 @@ function AgentBarInner({
   return (
     <div
       data-testid="agent-bar-capsule"
-      className={`inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-card)] px-2.5 py-1 text-xs shadow-sm ${className}`.trim()}
+      className={`inline-flex items-center gap-1 rounded-full border border-[var(--ol-line)] bg-transparent px-1.5 py-0.5 text-xs ${className}`.trim()}
     >
-      <span
-        className="inline-flex items-center gap-1.5 whitespace-nowrap"
-        title={gatewayMeta.label}
-        aria-label={gatewayMeta.label}
-      >
-        <span
-          aria-hidden="true"
-          className="inline-block h-2 w-2 rounded-full"
-          style={{ backgroundColor: gatewayMeta.dotCssVar }}
-        />
-        <span className="hidden text-[11px] text-[var(--text-muted)] sm:inline">
-          {gatewayMeta.label}
-        </span>
-      </span>
-
-      <Separator orientation="vertical" className="h-3.5" />
-
       <Button
         type="button"
         size="sm"
         variant="ghost"
-        className="h-6 gap-1.5 rounded-full px-2 text-xs font-medium text-[var(--text-primary)]"
+        className="h-6 gap-1.5 rounded-full px-1.5 text-[11.5px] font-medium text-[var(--ol-ink)] hover:bg-[var(--ol-hover)]"
         onClick={() => (onOpenModels ? onOpenModels() : internalModel.openModelDialog())}
-        title="配置模型与 0600 凭据库"
+        title={`配置模型与 0600 凭据库 · ${gatewayMeta.label}`}
+        aria-label={`${effectiveModelName} · ${effectiveContextLabel} · ${gatewayMeta.label}`}
       >
-        <SolarIcon name="models" size={14} />
-        <span className="max-w-[140px] truncate">{effectiveModelName}</span>
-        <Badge variant="accent" className="px-1.5 py-0 text-[10px]">
+        <span
+          aria-hidden="true"
+          className="inline-block h-1.5 w-1.5 shrink-0 rounded-full"
+          style={{ backgroundColor: gatewayMeta.dotCssVar }}
+        />
+        <span className="max-w-[120px] truncate">{effectiveModelName}</span>
+        <span className="text-[10.5px] font-normal tabular-nums text-[var(--ol-muted)]">
           {effectiveContextLabel}
-        </Badge>
+        </span>
       </Button>
 
       {effectiveBadgeCount > 0 && (
-        <>
-          <Separator orientation="vertical" className="h-3.5" />
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            className="h-6 gap-1 rounded-full px-2 text-xs"
-            onClick={() => (onOpenActivity ? onOpenActivity() : internalModel.openActivity())}
-            title={`运行中工具 ${effectiveToolsCount}，待确认门禁 ${effectiveGatesCount}`}
-          >
-            <SolarIcon name="shield" size={13} />
-            <Badge variant={effectiveGatesCount > 0 ? "warning" : "default"}>
-              {effectiveBadgeCount}
-            </Badge>
-          </Button>
-        </>
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          className="h-6 gap-1 rounded-full px-1.5 text-xs"
+          onClick={() => (onOpenActivity ? onOpenActivity() : internalModel.openActivity())}
+          title={`运行中工具 ${effectiveToolsCount}，待确认门禁 ${effectiveGatesCount}`}
+        >
+          <SolarIcon name="shield" size={13} />
+          <Badge variant={effectiveGatesCount > 0 ? "warning" : "default"}>
+            {effectiveBadgeCount}
+          </Badge>
+        </Button>
       )}
 
       {!hideModeToggle && (

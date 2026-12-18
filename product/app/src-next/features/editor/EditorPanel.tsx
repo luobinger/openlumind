@@ -28,6 +28,7 @@ export interface EditorPanelProps {
   readonly lspClient?: LspClient;
   readonly loadMonaco?: () => Promise<MonacoModule>;
   readonly ensureMonacoEnvironment?: () => void;
+  readonly theme?: "light" | "dark";
   readonly className?: string;
 }
 
@@ -54,6 +55,7 @@ function EditorPanelInner({
   lspClient: externalLspClient,
   loadMonaco = defaultLoadMonaco,
   ensureMonacoEnvironment,
+  theme = "light",
   className,
 }: EditorPanelProps) {
   const ownStore = useMemo(
@@ -117,6 +119,8 @@ function EditorPanelInner({
   const editorRef = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null);
   const activeTabIdRef = useRef<string | null>(null);
   const suppressModelSyncRef = useRef(false);
+  const themeRef = useRef<"light" | "dark">(theme);
+  themeRef.current = theme;
 
   const [phase, setPhase] = useState<HostPhase>("loading");
   const [fallbackReason, setFallbackReason] = useState<string | null>(null);
@@ -158,9 +162,11 @@ function EditorPanelInner({
         }
         monacoRef.current = monaco;
 
+        const monacoTheme = themeRef.current === "dark" ? "vs-dark" : "vs";
         const instance = monaco.editor.create(containerRef.current, {
           value: "",
           language: "plaintext",
+          theme: monacoTheme,
           automaticLayout: true,
           minimap: { enabled: false },
           fontSize: 13,
@@ -168,6 +174,7 @@ function EditorPanelInner({
           scrollBeyondLastLine: false,
           tabSize: 2,
         });
+        monaco.editor.setTheme?.(monacoTheme);
         editorRef.current = instance;
 
         const contentDisposable = instance.onDidChangeModelContent(() => {
@@ -236,6 +243,14 @@ function EditorPanelInner({
       }
     };
   }, [ensureMonacoEnvironment, handleSaveActive, loadMonaco, store]);
+
+  useEffect(() => {
+    const monaco = monacoRef.current;
+    if (!monaco?.editor?.setTheme) {
+      return;
+    }
+    monaco.editor.setTheme(theme === "dark" ? "vs-dark" : "vs");
+  }, [theme, phase]);
 
   // Sync active tab content & language into mounted Monaco instance
   useEffect(() => {
@@ -523,7 +538,7 @@ function EditorPanelInner({
               display: "flex",
               flexDirection: "column",
               gap: "10px",
-              background: "var(--ol-paper)",
+              background: "var(--ol-card)",
               zIndex: 1,
             }}
           >
@@ -587,8 +602,8 @@ function EditorPanelInner({
                 fontFamily: "var(--ol-mono)",
                 fontSize: "13px",
                 lineHeight: 1.6,
-                background: "var(--ol-paper)",
-                color: "var(--ol-text)",
+                background: "var(--ol-card)",
+                color: "var(--ol-ink)",
               }}
             />
           </div>

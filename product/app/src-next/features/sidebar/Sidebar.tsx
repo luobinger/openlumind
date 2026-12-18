@@ -81,31 +81,31 @@ function SidebarContent({
       aria-label="近期对话侧栏"
       data-ol-sidebar="true"
       className={cn(
-        "desk-side flex h-full w-64 shrink-0 flex-col border-r border-[var(--ol-line)] bg-[var(--ol-rail)] text-[var(--ol-text)]",
+        "desk-side flex h-full w-[260px] shrink-0 flex-col border-r border-[var(--ol-line)] bg-[var(--ol-rail)] text-[var(--ol-text)]",
         className,
       )}
     >
-      {/* 顶部操作区：青绿主操作色新建对话按钮 + 搜索筛选框 */}
-      <div className="desk-side-head flex flex-col gap-2 border-b border-[var(--ol-line)] p-2.5">
+      {/* 顶部操作区：低饱和细描边圆角新会话按钮 + 轻量搜索框 */}
+      <div className="desk-side-head flex flex-col gap-2 px-2.5 pt-2.5 pb-2">
         <Button
-          variant="primary"
+          variant="ghost"
           size="md"
           onClick={onNewSession}
-          className="w-full justify-start gap-2 font-medium"
+          className="h-8 w-full justify-start gap-2 rounded-[var(--ol-radius-pill)] border border-[var(--ol-line)] bg-transparent px-3 text-[12.5px] font-medium text-[var(--ol-ink)] hover:bg-[var(--ol-hover)]"
         >
-          <SolarIcon name="chat-add" size={16} />
-          <span>新建对话</span>
+          <SolarIcon name="chat-add" size={15} className="text-[var(--ol-muted)]" />
+          <span>+ 新会话</span>
         </Button>
 
-        <label className="desk-files__filter flex h-8 items-center gap-2 rounded-[var(--ol-radius)] border border-[var(--ol-line)] bg-[var(--ol-paper)] px-2.5 text-[12px] text-[var(--ol-muted)] shadow-[var(--ol-inset)] focus-within:border-[var(--ol-cool)] focus-within:text-[var(--ol-ink)]">
-          <SolarIcon name="search" size={14} className="shrink-0 text-[var(--ol-muted)]" />
+        <label className="desk-files__filter flex h-7 items-center gap-2 rounded-[8px] border border-[var(--ol-line)] bg-transparent px-2.5 text-[12px] text-[var(--ol-muted)] focus-within:border-[var(--ol-muted)] focus-within:text-[var(--ol-ink)]">
+          <SolarIcon name="search" size={13} className="shrink-0 text-[var(--ol-muted)]" />
           <input
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="筛选近期对话..."
             aria-label="筛选近期对话"
-            className="w-full min-w-0 bg-transparent text-[12.5px] text-[var(--ol-ink)] placeholder:text-[var(--ol-muted)] focus:outline-none"
+            className="w-full min-w-0 bg-transparent text-[12px] text-[var(--ol-ink)] placeholder:text-[var(--ol-muted)] focus:outline-none"
           />
         </label>
       </div>
@@ -160,9 +160,9 @@ function SidebarContent({
                               aria-current={isSelected ? "page" : undefined}
                               onClick={() => handleSelect(item.id)}
                               className={cn(
-                                "desk-sess flex w-full cursor-pointer items-center justify-between gap-2 rounded-[var(--ol-radius)] px-2.5 py-1.5 text-left transition-colors",
+                                "desk-sess flex w-full cursor-pointer items-center justify-between gap-2 rounded-[8px] px-2.5 py-1.5 text-left transition-colors",
                                 isSelected
-                                  ? "bg-[var(--ol-selected)] text-[var(--ol-ink)] shadow-[var(--ol-highlight)]"
+                                  ? "bg-[var(--ol-hover)] text-[var(--ol-ink)]"
                                   : "text-[var(--ol-text)] hover:bg-[var(--ol-hover)]",
                               )}
                             >
@@ -187,21 +187,29 @@ function SidebarContent({
         )}
       </div>
 
-      {/* 底部：设置入口 */}
-      <div className="border-t border-[var(--ol-line)] p-2">
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={onOpenSettings}
-          className="w-full justify-between px-2.5 text-[12.5px] text-[var(--ol-muted)] hover:text-[var(--ol-ink)]"
-        >
-          <span className="flex items-center gap-2">
-            <SolarIcon name="gear" size={15} />
-            <span>设置</span>
+      {/* 底部：固定账号与设置栏 */}
+      <div className="flex h-10 shrink-0 items-center justify-between border-t border-[var(--ol-line)] px-2.5">
+        <div className="flex min-w-0 items-center gap-2">
+          <span
+            aria-hidden="true"
+            className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-[var(--ol-line)] bg-[var(--ol-hover)] text-[10px] font-medium text-[var(--ol-ink)]"
+          >
+            O
           </span>
-          <kbd className="rounded border border-[var(--ol-line)] bg-[var(--ol-key)] px-1 text-[10px] text-[var(--ol-muted)]">
-            ⌘,
-          </kbd>
+          <span className="truncate text-[12px] font-medium text-[var(--ol-muted)]">
+            openlumind
+          </span>
+        </div>
+
+        <Button
+          variant="icon"
+          size="sm"
+          aria-label="打开设置"
+          title="设置 (⌘,)"
+          onClick={onOpenSettings}
+          className="h-7 w-7 shrink-0 text-[var(--ol-muted)] hover:text-[var(--ol-ink)]"
+        >
+          <SolarIcon name="gear" size={15} />
         </Button>
       </div>
     </aside>

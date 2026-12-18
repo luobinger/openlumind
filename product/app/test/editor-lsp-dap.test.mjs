@@ -380,4 +380,17 @@ describe("defaultEditorPanel & bundle isolation guards", () => {
     assert.match(editorPanelSrc, /instance\.layout\(\)/);
     assert.match(editorPanelSrc, /minWidth:\s*0/);
   });
+
+  test("UI-1: EditorPanel syncs Monaco light/dark theme via setTheme and App passes resolvedTheme", () => {
+    const editorPanelSrc = readFileSync(
+      join(APP_ROOT, "src-next", "features", "editor", "EditorPanel.tsx"),
+      "utf8",
+    );
+    assert.match(editorPanelSrc, /readonly theme\?:\s*"light"\s*\|\s*"dark"/);
+    assert.match(editorPanelSrc, /setTheme\s*\(/);
+    assert.match(editorPanelSrc, /"vs-dark"\s*:\s*"vs"/);
+
+    const appSrc = readFileSync(join(APP_ROOT, "src-next", "app", "App.tsx"), "utf8");
+    assert.match(appSrc, /theme=\{prefsSnapshot\.resolvedTheme\}/);
+  });
 });

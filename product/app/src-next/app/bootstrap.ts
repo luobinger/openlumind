@@ -348,8 +348,20 @@ export function createAppKernel(): AppKernel {
 
   const modelStore = createModelStore();
   store.add(modelStore);
-  if (modelStore.getSnapshot().models.length === 0) {
+  const cachedModels = modelStore.getSnapshot().models;
+  if (cachedModels.length === 0) {
     modelStore.replaceModels(DEMO_MODELS, DEMO_MODELS[0]!.id);
+  } else if (
+    cachedModels.some(
+      (m) => m.id === "openlumind-pro-960k" && m.displayName !== "Lumind Pro",
+    )
+  ) {
+    const migrated = cachedModels.map((m) =>
+      m.id === "openlumind-pro-960k" && m.displayName !== "Lumind Pro"
+        ? { ...m, displayName: "Lumind Pro" }
+        : m,
+    );
+    modelStore.replaceModels(migrated, modelStore.getSnapshot().activeModelId);
   }
 
   const isTauriRuntime = detectTauriDesktopRuntime();

@@ -272,7 +272,7 @@ export function App() {
             </ErrorBoundary>
           ) : (
             <>
-              {sidebarOpen ? (
+              {activeMode === "desktop" && sidebarOpen ? (
                 <ErrorBoundary scope="sidebar">
                   <Sidebar
                     sessions={sessions}
@@ -291,6 +291,7 @@ export function App() {
               <ErrorBoundary scope="workbench-canvas">
                 <WorkbenchCanvas
                   activeMode={activeMode}
+                  sidebarOpen={sidebarOpen}
                   rightPanelOpen={rightPanelOpen}
                   onToggleRightPanel={handleToggleRightPanel}
                   onQuickAction={handleQuickAction}
@@ -323,6 +324,7 @@ export function App() {
                       <LazyEditorPanel
                         store={kernel.editorStore}
                         loadMonaco={kernel.lazyRuntimes.loadMonaco}
+                        theme={prefsSnapshot.resolvedTheme}
                       />
                     </Suspense>
                   }

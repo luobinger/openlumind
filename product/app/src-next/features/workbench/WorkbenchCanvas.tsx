@@ -2,12 +2,14 @@ import { useState, type ReactNode } from "react";
 import type { AppModeId } from "../../core/registry/contributions";
 import { ErrorBoundary } from "../../shared/ErrorBoundary";
 import { SolarIcon } from "../../shared/icons";
-import { Badge, Button, cn } from "../../shared/ui";
+import { Button, cn } from "../../shared/ui";
 import { ReadingShowcase } from "./ReadingShowcase";
 
 export interface WorkbenchCanvasProps {
   /** 当前激活的工作区模式 */
   activeMode: AppModeId;
+  /** 左侧栏是否展开（IDE 模式下控制文件|Git 左栏） */
+  sidebarOpen?: boolean;
   /** 右侧辅助/预览栏是否展开 */
   rightPanelOpen?: boolean;
   /** 切换右侧栏回调 */
@@ -31,7 +33,8 @@ export interface WorkbenchCanvasProps {
   className?: string;
 }
 
-type IdeCenterTab = "chat" | "editor" | "split" | "git" | "workflow" | "rea";
+type IdeCenterTab = "editor" | "chat" | "split" | "workflow" | "rea";
+type IdeLeftTab = "files" | "git";
 type IdeRightTab = "browser" | "workflow" | "rea";
 
 const IDE_TREE_ITEMS = [
@@ -41,17 +44,10 @@ const IDE_TREE_ITEMS = [
   { name: "src-next/features/workbench/WorkbenchCanvas.tsx", status: "A" },
 ] as const;
 
-const DESKTOP_QUICK_TASKS = [
-  { title: "阅读排版验证", detail: "核验四色层级与 8 类信息卡片", badge: "V3" },
-  { title: "时间分段侧栏", detail: "今天 / 昨天 / 本周 / 更早自动归类", badge: "Sync" },
-  { title: "关闭隐藏协调", detail: "macOS 红绿灯拦截并隐藏至后台", badge: "IPC" },
-] as const;
-
 const IDE_CENTER_TABS: ReadonlyArray<{ id: IdeCenterTab; label: string }> = [
-  { id: "chat", label: "对话" },
   { id: "editor", label: "代码编辑器" },
+  { id: "chat", label: "对话" },
   { id: "split", label: "并排" },
-  { id: "git", label: "Git" },
   { id: "workflow", label: "Workflow" },
   { id: "rea", label: "REA" },
 ];
@@ -74,6 +70,7 @@ function FallbackEmptyCard({ title, detail }: { title: string; detail: string })
 }
 
 function IdeWorkbench({
+  sidebarOpen = true,
   rightPanelOpen,
   onToggleRightPanel,
   chatSlot,
@@ -85,6 +82,7 @@ function IdeWorkbench({
   reaSlot,
 }: Pick<
   WorkbenchCanvasProps,
+  | "sidebarOpen"
   | "rightPanelOpen"
   | "onToggleRightPanel"
   | "chatSlot"
@@ -95,7 +93,8 @@ function IdeWorkbench({
   | "workflowSlot"
   | "reaSlot"
 >) {
-  const [centerTab, setCenterTab] = useState<IdeCenterTab>("chat");
+  const [leftTab, setLeftTab] = useState<IdeLeftTab>("files");
+  const [centerTab, setCenterTab] = useState<IdeCenterTab>("editor");
   const [rightTab, setRightTab] = useState<IdeRightTab>("browser");
   const [terminalOpen, setTerminalOpen] = useState(false);
 
@@ -135,17 +134,6 @@ function IdeWorkbench({
                 />
               )}
             </div>
-          </div>
-        );
-      case "git":
-        return (
-          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-3">
-            {gitSlot ?? (
-              <FallbackEmptyCard
-                title="Git / Worktree 面板未挂载"
-                detail="请通过 gitSlot 注入 GitPanel。"
-              />
-            )}
           </div>
         );
       case "workflow":
@@ -208,38 +196,87 @@ function IdeWorkbench({
   };
 
   return (
-    <div className="flex h-full min-h-0 flex-1 overflow-hidden">
-      {/* 左侧工作区文件树 */}
-      <ErrorBoundary scope="workbench-aux">
-        <section
-          aria-label="工作区文件树"
-          className="hidden w-52 min-w-0 shrink-0 flex-col border-r border-[var(--ol-line)] bg-[var(--ol-rail)]/60 md:flex"
-        >
-          <div className="flex h-9 items-center justify-between border-b border-[var(--ol-line)] px-3 text-[11.5px] font-semibold text-[var(--ol-muted)]">
-            <span className="flex items-center gap-1.5">
-              <SolarIcon name="files" size={14} />
-              <span>工作区文件</span>
-            </span>
-            <Badge variant="default">src-next</Badge>
-          </div>
-          <ul className="flex flex-1 flex-col gap-0.5 p-2 text-[12px]">
-            {IDE_TREE_ITEMS.map((item) => (
-              <li key={item.name}>
-                <button
-                  type="button"
-                  onClick={() => setCenterTab("editor")}
-                  className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-[6px] px-2 py-1.5 text-left text-[var(--ol-text)] hover:bg-[var(--ol-hover)]"
+    <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden">
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        {/* 左侧 250px 资源管理器（文件 | Git 分段切换，受 sidebarOpen 控制） */}
+        {sidebarOpen ? (
+          <ErrorBoundary scope="workbench-aux">
+            <aside
+              aria-label="工作区文件树"
+              data-ol-ide-left-rail="true"
+              className="hidden w-[250px] min-w-0 shrink-0 flex-col border-r border-[var(--ol-line)] bg-[var(--ol-rail)] md:flex"
+            >
+              <div className="flex h-9 shrink-0 items-center border-b border-[var(--ol-line)] px-2.5">
+                <div
+                  role="tablist"
+                  aria-label="左侧栏切换"
+                  className="flex w-full items-center gap-0.5 rounded-[8px] border border-[var(--ol-line)] bg-[var(--ol-bg)]/60 p-0.5"
                 >
-                  <span className="truncate font-mono text-[11.5px]">{item.name}</span>
-                  <span className="shrink-0 font-mono text-[10.5px] text-[var(--ol-cool)]">
-                    {item.status}
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </section>
-      </ErrorBoundary>
+                  {(
+                    [
+                      { id: "files", label: "文件", icon: "files" },
+                      { id: "git", label: "Git", icon: "code" },
+                    ] as const
+                  ).map((tab) => {
+                    const active = leftTab === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        onClick={() => setLeftTab(tab.id)}
+                        className={cn(
+                          "flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-[6px] py-1 text-[11.5px] font-medium transition-colors",
+                          active
+                            ? "bg-[var(--ol-card)] text-[var(--ol-ink)] shadow-[var(--ol-highlight)]"
+                            : "text-[var(--ol-muted)] hover:text-[var(--ol-ink)]",
+                        )}
+                      >
+                        <SolarIcon name={tab.icon} size={13} />
+                        <span>{tab.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {leftTab === "files" ? (
+                <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+                  <div className="flex items-center justify-between px-3 py-2 text-[11px] font-medium text-[var(--ol-muted)]">
+                    <span>工作区文件</span>
+                    <span>src-next</span>
+                  </div>
+                  <ul className="flex flex-1 flex-col gap-0.5 px-2 pb-2 text-[12px]">
+                    {IDE_TREE_ITEMS.map((item) => (
+                      <li key={item.name}>
+                        <button
+                          type="button"
+                          onClick={() => setCenterTab("editor")}
+                          className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-[6px] px-2 py-1.5 text-left text-[var(--ol-text)] hover:bg-[var(--ol-hover)]"
+                        >
+                          <span className="truncate font-mono text-[11.5px]">{item.name}</span>
+                          <span className="shrink-0 font-mono text-[10.5px] text-[var(--ol-cool)]">
+                            {item.status}
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : (
+                <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-2">
+                  {gitSlot ?? (
+                    <FallbackEmptyCard
+                      title="Git / Worktree 面板未挂载"
+                      detail="请通过 gitSlot 注入 GitPanel。"
+                    />
+                  )}
+                </div>
+              )}
+            </aside>
+          </ErrorBoundary>
+        ) : null}
 
       {/* 中央工作区切换条 + 主内容区 + 可折叠终端区 */}
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
@@ -353,6 +390,29 @@ function IdeWorkbench({
           </aside>
         </ErrorBoundary>
       ) : null}
+      </div>
+
+      {/* 底部 24px 极细状态栏 */}
+      <footer
+        data-ol-statusbar="true"
+        className="flex h-[24px] shrink-0 items-center justify-between border-t border-[var(--ol-line)] bg-[var(--ol-rail)] px-3 text-[11px] text-[var(--ol-muted)]"
+      >
+        <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => setTerminalOpen((prev) => !prev)}
+            className="inline-flex cursor-pointer items-center gap-1 hover:text-[var(--ol-ink)]"
+          >
+            <SolarIcon name="terminal" size={12} />
+            <span>命令</span>
+          </button>
+          <span className="opacity-40">|</span>
+          <span>问题 0  0</span>
+        </div>
+        <div className="flex items-center gap-2">
+          <span className="font-mono text-[10.5px]">feat/frontend-pure-source</span>
+        </div>
+      </footer>
     </div>
   );
 }
@@ -360,53 +420,16 @@ function IdeWorkbench({
 function DesktopWorkbench({
   rightPanelOpen,
   onToggleRightPanel,
-  onQuickAction,
   chatSlot,
   browserSlot,
 }: Pick<
   WorkbenchCanvasProps,
-  "rightPanelOpen" | "onToggleRightPanel" | "onQuickAction" | "chatSlot" | "browserSlot"
+  "rightPanelOpen" | "onToggleRightPanel" | "chatSlot" | "browserSlot"
 >) {
   return (
     <div className="flex h-full min-h-0 flex-1 overflow-hidden">
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        {/* 顶部上下文摘要条与快捷任务卡片 */}
-        <ErrorBoundary scope="workbench-aux">
-          <div className="shrink-0 border-b border-[var(--ol-line)] bg-[var(--ol-paper)]/70 px-6 py-3">
-            <div className="mx-auto flex max-w-[var(--ol-width)] flex-col gap-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-[12.5px] text-[var(--ol-muted)]">
-                  <SolarIcon name="book" size={15} className="text-[var(--ol-cool)]" />
-                  <span className="font-medium text-[var(--ol-ink)]">Desktop 静奢阅读工作台</span>
-                  <span>·</span>
-                  <span>宽适居中画布，聚焦长文理解与结构化决策</span>
-                </div>
-                <Badge variant="accent">Desktop Mode</Badge>
-              </div>
-
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-                {DESKTOP_QUICK_TASKS.map((task) => (
-                  <button
-                    key={task.title}
-                    type="button"
-                    onClick={() => onQuickAction?.(task.title)}
-                    className="flex cursor-pointer flex-col items-start rounded-[var(--ol-radius)] border border-[var(--ol-line)] bg-[var(--ol-card)] p-2.5 text-left shadow-[var(--ol-highlight)] transition-colors hover:bg-[var(--ol-soft)]"
-                  >
-                    <div className="flex w-full items-center justify-between gap-2">
-                      <span className="text-[12.5px] font-semibold text-[var(--ol-ink)]">
-                        {task.title}
-                      </span>
-                      <Badge variant="default">{task.badge}</Badge>
-                    </div>
-                    <span className="mt-1 text-[11.5px] text-[var(--ol-muted)]">{task.detail}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-        </ErrorBoundary>
-
-        {/* 宽适居中正文画布 */}
+        {/* 宽适居中对话主画布 */}
         <ErrorBoundary scope="workbench-main">
           {chatSlot ? (
             <div className="flex min-h-0 flex-1 flex-col overflow-hidden">{chatSlot}</div>
@@ -459,9 +482,10 @@ function DesktopWorkbench({
  */
 export function WorkbenchCanvas({
   activeMode,
+  sidebarOpen = true,
   rightPanelOpen = false,
   onToggleRightPanel,
-  onQuickAction,
+  onQuickAction: _onQuickAction,
   chatSlot,
   editorSlot,
   terminalSlot,
@@ -482,6 +506,7 @@ export function WorkbenchCanvas({
     >
       {activeMode === "ide" ? (
         <IdeWorkbench
+          sidebarOpen={sidebarOpen}
           rightPanelOpen={rightPanelOpen}
           onToggleRightPanel={onToggleRightPanel}
           chatSlot={chatSlot}
@@ -496,7 +521,6 @@ export function WorkbenchCanvas({
         <DesktopWorkbench
           rightPanelOpen={rightPanelOpen}
           onToggleRightPanel={onToggleRightPanel}
-          onQuickAction={onQuickAction}
           chatSlot={chatSlot}
           browserSlot={browserSlot}
         />

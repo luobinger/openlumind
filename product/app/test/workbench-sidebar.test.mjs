@@ -249,6 +249,25 @@ describe("P1-C static architecture and visual token guards", () => {
     assert.match(wbSrc, /w-80 xl:w-96 min-w-0 shrink-0 flex-col overflow-hidden/);
   });
 
+  test("UI-1: WindowFrame is 44px, IDE uses 3-column layout without Sidebar overlap, and statusbar is 24px", () => {
+    const windowFrameSrc = readFileSync(
+      join(APP_ROOT, "src-next", "app", "WindowFrame.tsx"),
+      "utf8",
+    );
+    assert.match(windowFrameSrc, /\bh-\[44px\]/);
+
+    const appSrc = readFileSync(join(APP_ROOT, "src-next", "app", "App.tsx"), "utf8");
+    assert.match(appSrc, /activeMode === "desktop" && sidebarOpen/);
+    assert.match(appSrc, /sidebarOpen=\{sidebarOpen\}/);
+
+    const wbSrc = readFileSync(
+      join(APP_ROOT, "src-next", "features", "workbench", "WorkbenchCanvas.tsx"),
+      "utf8",
+    );
+    assert.match(wbSrc, /w-\[250px\]/);
+    assert.match(wbSrc, /h-\[24px\]/);
+  });
+
   test("WindowFrame, sidebar, and workbench contain no hardcoded hex colors or cross-feature imports", () => {
     const targets = [
       join(APP_ROOT, "src-next", "app", "WindowFrame.tsx"),

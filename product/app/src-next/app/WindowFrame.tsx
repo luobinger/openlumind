@@ -85,12 +85,12 @@ export function WindowFrame({
       data-tauri-drag-region
       data-ol-window-frame="true"
       className={cn(
-        "titlebar relative flex h-11 shrink-0 select-none items-center justify-between gap-3 border-b border-[var(--ol-line)] bg-[var(--ol-frame)] px-3 text-[var(--ol-ink)]",
+        "titlebar relative flex h-[44px] shrink-0 select-none items-center justify-between gap-2 border-b border-[var(--ol-line)] bg-transparent px-3 text-[var(--ol-ink)]",
         className,
       )}
     >
-      {/* 左侧：macOS 红绿灯安全区 + 侧栏折叠开关 + 标题 */}
-      <div className="flex min-w-0 flex-1 items-center gap-2" data-tauri-drag-region>
+      {/* 左侧：macOS 红绿灯安全区 + 侧栏折叠开关 + 克制品牌/轻量菜单 */}
+      <div className="flex min-w-0 flex-1 items-center gap-1.5" data-tauri-drag-region>
         {isMacOs ? (
           <div
             aria-hidden="true"
@@ -109,8 +109,8 @@ export function WindowFrame({
           title={sidebarOpen ? "收起侧边栏" : "展开侧边栏"}
           onClick={onToggleSidebar}
           className={cn(
-            "text-[var(--ol-muted)] hover:text-[var(--ol-ink)]",
-            sidebarOpen && "bg-[var(--ol-hover)] text-[var(--ol-ink)]",
+            "h-7 w-7 text-[var(--ol-muted)] hover:text-[var(--ol-ink)]",
+            sidebarOpen && "text-[var(--ol-ink)]",
           )}
         >
           <SolarIcon name="sidebar-left" size={16} />
@@ -118,72 +118,82 @@ export function WindowFrame({
 
         <span
           data-tauri-drag-region
-          className="truncate text-[13px] font-medium text-[var(--ol-muted)]"
+          className="truncate px-1 text-[12.5px] font-medium text-[var(--ol-muted)]"
         >
           {title}
         </span>
+
+        <div
+          className="hidden items-center gap-0.5 md:flex"
+          aria-label="工作区快捷菜单"
+        >
+          {(["文件", "视图", "工具", "帮助"] as const).map((label) => (
+            <Button
+              key={label}
+              variant="ghost"
+              size="sm"
+              className="h-6 px-1.5 text-[12px] font-normal text-[var(--ol-muted)] hover:text-[var(--ol-ink)]"
+            >
+              {label}
+            </Button>
+          ))}
+        </div>
       </div>
 
-      {/* 中间：微内核模式注册表驱动的三模式切换胶囊 */}
-      <nav
-        aria-label="工作区模式切换"
-        role="tablist"
-        className="uim-switch flex items-center gap-1 rounded-[var(--ol-radius-pill)] border border-[var(--ol-line)] bg-[var(--ol-rail)] p-0.5 shadow-[var(--ol-inset)]"
-      >
-        {modes.map((mode) => {
-          const isActive = mode.id === activeMode;
-          return (
-            <button
-              key={mode.id}
-              type="button"
-              role="tab"
-              aria-selected={isActive}
-              data-mode-id={mode.id}
-              onClick={() => onSelectMode(mode.id)}
-              className={cn(
-                "inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-[var(--ol-radius-pill)] px-3 text-[12px] font-medium transition-[background-color,color,box-shadow] duration-150",
-                "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--ol-cool)]",
-                isActive
-                  ? "bg-[var(--ol-card)] text-[var(--ol-ink)] shadow-[var(--ol-highlight),var(--ol-shadow)]"
-                  : "text-[var(--ol-muted)] hover:text-[var(--ol-ink)]",
-              )}
-            >
-              {renderModeIcon(mode.icon)}
-              <span>{mode.title}</span>
-            </button>
-          );
-        })}
-      </nav>
+      {/* 右侧：紧凑模式分段开关 + 极简模型触发器 + 主题/设置/右栏图标按钮 */}
+      <div className="flex shrink-0 items-center justify-end gap-1" data-tauri-drag-region>
+        <nav
+          aria-label="工作区模式切换"
+          role="tablist"
+          className="uim-switch flex items-center gap-0.5 rounded-[var(--ol-radius-pill)] border border-[var(--ol-line)] bg-[var(--ol-rail)]/80 p-0.5"
+        >
+          {modes.map((mode) => {
+            const isActive = mode.id === activeMode;
+            return (
+              <button
+                key={mode.id}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                data-mode-id={mode.id}
+                onClick={() => onSelectMode(mode.id)}
+                className={cn(
+                  "inline-flex h-6 cursor-pointer items-center gap-1 rounded-[var(--ol-radius-pill)] px-2.5 text-[11.5px] font-medium transition-[background-color,color] duration-150",
+                  "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--ol-cool)]",
+                  isActive
+                    ? "bg-[var(--ol-hover)] text-[var(--ol-ink)]"
+                    : "text-[var(--ol-muted)] hover:text-[var(--ol-ink)]",
+                )}
+              >
+                {renderModeIcon(mode.icon)}
+                <span>{mode.title}</span>
+              </button>
+            );
+          })}
+        </nav>
 
-      {/* 右侧：AgentBar 胶囊 + 主题深浅快切 + 设置入口 (⌘,) + 右栏开关 */}
-      <div className="flex flex-1 items-center justify-end gap-1.5" data-tauri-drag-region>
         {agentBarSlot ? <div className="flex items-center">{agentBarSlot}</div> : null}
 
         <Button
-          variant="ghost"
+          variant="icon"
           size="sm"
           aria-label={resolvedTheme === "dark" ? "切换到亮色主题" : "切换到暗色主题"}
           title={resolvedTheme === "dark" ? "切换到亮色主题" : "切换到暗色主题"}
           onClick={onToggleTheme}
-          className="h-7 gap-1.5 px-2 text-[12px] text-[var(--ol-muted)] hover:text-[var(--ol-ink)]"
+          className="h-7 w-7 text-[var(--ol-muted)] hover:text-[var(--ol-ink)]"
         >
           <SolarIcon name="appearance" size={15} />
-          <span className="hidden sm:inline">{resolvedTheme === "dark" ? "暗色" : "亮色"}</span>
         </Button>
 
         <Button
-          variant="ghost"
+          variant="icon"
           size="sm"
           aria-label="打开设置"
           title="设置 (⌘,)"
           onClick={onOpenSettings}
-          className="h-7 gap-1.5 px-2 text-[12px] text-[var(--ol-muted)] hover:text-[var(--ol-ink)]"
+          className="h-7 w-7 text-[var(--ol-muted)] hover:text-[var(--ol-ink)]"
         >
           <SolarIcon name="gear" size={15} />
-          <span className="hidden sm:inline">设置</span>
-          <kbd className="rounded border border-[var(--ol-line)] bg-[var(--ol-key)] px-1 py-0.2 text-[10px] font-medium text-[var(--ol-muted)]">
-            ⌘,
-          </kbd>
         </Button>
 
         <Button
@@ -194,7 +204,7 @@ export function WindowFrame({
           title={rightPanelOpen ? "收起右侧预览栏" : "展开右侧预览栏"}
           onClick={onToggleRightPanel}
           className={cn(
-            "text-[var(--ol-muted)] hover:text-[var(--ol-ink)]",
+            "h-7 w-7 text-[var(--ol-muted)] hover:text-[var(--ol-ink)]",
             rightPanelOpen && "bg-[var(--ol-hover)] text-[var(--accent-solid)]",
           )}
         >
