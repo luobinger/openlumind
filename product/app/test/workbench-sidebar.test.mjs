@@ -238,6 +238,17 @@ describe("P1-C static architecture and visual token guards", () => {
     assert.match(windowFrameSrc, /data-tauri-drag-region/);
   });
 
+  test("P3-FIX: WorkbenchCanvas IDE toolbar prevents tab overlap and right panel constrains width at 1280px", () => {
+    const wbSrc = readFileSync(
+      join(APP_ROOT, "src-next", "features", "workbench", "WorkbenchCanvas.tsx"),
+      "utf8",
+    );
+    assert.match(wbSrc, /flex min-w-0 flex-1 items-center gap-1 overflow-x-auto/);
+    assert.match(wbSrc, /shrink-0 cursor-pointer rounded-\[6px\] px-2\.5 py-1 text-\[12px\] font-medium whitespace-nowrap/);
+    assert.match(wbSrc, /h-7 shrink-0 gap-1\.5 px-2 text-\[11\.5px\] whitespace-nowrap/);
+    assert.match(wbSrc, /w-80 xl:w-96 min-w-0 shrink-0 flex-col overflow-hidden/);
+  });
+
   test("WindowFrame, sidebar, and workbench contain no hardcoded hex colors or cross-feature imports", () => {
     const targets = [
       join(APP_ROOT, "src-next", "app", "WindowFrame.tsx"),

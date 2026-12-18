@@ -492,4 +492,26 @@ describe("P3-E Game assets store, microkernel plugins & lazy Three.js bundle gua
       );
     }
   });
+
+  test("P3-FIX: REA settings tab uses unified group 生态与扩展, bootstrap uses browser-safe REA port, and GameAssetsPanel separates Three.js canvas host from React 2D overlay", () => {
+    const registries = createContributionRegistries();
+    const reaDisp = registerDefaultReaPlugin(registries);
+    const reaTab = registries.settingsTabs.get("rea-module");
+    assert.ok(reaTab);
+    assert.equal(reaTab.group, "生态与扩展");
+    reaDisp.dispose();
+
+    const bootstrapSrc = readFileSync(join(APP_ROOT, "src-next", "app", "bootstrap.ts"), "utf8");
+    assert.match(bootstrapSrc, /createDemoAwareReaIpcPort/);
+    assert.match(bootstrapSrc, /createReaStore\(createDemoAwareReaIpcPort\(\)\)/);
+
+    const gamePanelSrc = readFileSync(
+      join(APP_ROOT, "src-next", "features", "game", "GameAssetsPanel.tsx"),
+      "utf8",
+    );
+    assert.match(gamePanelSrc, /canvasHost\.replaceChildren\(domElement\)/);
+    assert.match(gamePanelSrc, /data-testid="game-3d-canvas-host"/);
+    assert.match(gamePanelSrc, /data-testid="game-2d-fallback-stage"/);
+    assert.match(gamePanelSrc, /ResizeObserver/);
+  });
 });

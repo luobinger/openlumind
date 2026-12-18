@@ -21,6 +21,7 @@ import {
 
 export interface AgentBarProps extends AgentBarInputState {
   readonly model?: AgentBarModel;
+  readonly hideModeToggle?: boolean;
   readonly onOpenModels?: () => void;
   readonly onToggleWorkspaceMode?: (nextMode: AgentWorkspaceMode) => void;
   readonly onOpenActivity?: () => void;
@@ -35,6 +36,7 @@ const MODE_LABELS: Readonly<Record<string, string>> = {
 
 function AgentBarInner({
   model: externalModel,
+  hideModeToggle = false,
   activeModelName,
   contextWindowTokens,
   gatewayStatus,
@@ -115,7 +117,7 @@ function AgentBarInner({
         size="sm"
         variant="ghost"
         className="h-6 gap-1.5 rounded-full px-2 text-xs font-medium text-[var(--text-primary)]"
-        onClick={() => (externalModel ? internalModel.openModelDialog() : onOpenModels?.())}
+        onClick={() => (onOpenModels ? onOpenModels() : internalModel.openModelDialog())}
         title="配置模型与 0600 凭据库"
       >
         <SolarIcon name="models" size={14} />
@@ -133,7 +135,7 @@ function AgentBarInner({
             size="sm"
             variant="ghost"
             className="h-6 gap-1 rounded-full px-2 text-xs"
-            onClick={() => (externalModel ? internalModel.openActivity() : onOpenActivity?.())}
+            onClick={() => (onOpenActivity ? onOpenActivity() : internalModel.openActivity())}
             title={`运行中工具 ${effectiveToolsCount}，待确认门禁 ${effectiveGatesCount}`}
           >
             <SolarIcon name="shield" size={13} />
@@ -144,26 +146,30 @@ function AgentBarInner({
         </>
       )}
 
-      <Separator orientation="vertical" className="h-3.5" />
+      {!hideModeToggle && (
+        <>
+          <Separator orientation="vertical" className="h-3.5" />
 
-      <Button
-        type="button"
-        size="sm"
-        variant="ghost"
-        className="h-6 rounded-full px-2 text-[11px] font-medium text-[var(--text-secondary)]"
-        onClick={() => {
-          if (externalModel) {
-            internalModel.cycleWorkspaceMode();
-          } else {
-            const next: AgentWorkspaceMode =
-              effectiveMode === "ide" ? "desktop" : effectiveMode === "desktop" ? "game" : "ide";
-            onToggleWorkspaceMode?.(next);
-          }
-        }}
-        title="切换工作区模式"
-      >
-        {modeLabel}
-      </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="h-6 rounded-full px-2 text-[11px] font-medium text-[var(--text-secondary)]"
+            onClick={() => {
+              if (onToggleWorkspaceMode) {
+                const next: AgentWorkspaceMode =
+                  effectiveMode === "ide" ? "desktop" : effectiveMode === "desktop" ? "game" : "ide";
+                onToggleWorkspaceMode(next);
+              } else {
+                internalModel.cycleWorkspaceMode();
+              }
+            }}
+            title="切换工作区模式"
+          >
+            {modeLabel}
+          </Button>
+        </>
+      )}
     </div>
   );
 }

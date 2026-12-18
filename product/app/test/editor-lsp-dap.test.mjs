@@ -369,4 +369,15 @@ describe("defaultEditorPanel & bundle isolation guards", () => {
       }
     }
   });
+
+  test("P3-FIX: EditorPanel enables automaticLayout, ResizeObserver layout(), and minWidth: 0 overflow-hidden", () => {
+    const editorPanelSrc = readFileSync(
+      join(APP_ROOT, "src-next", "features", "editor", "EditorPanel.tsx"),
+      "utf8",
+    );
+    assert.match(editorPanelSrc, /automaticLayout:\s*true/);
+    assert.match(editorPanelSrc, /ResizeObserver/);
+    assert.match(editorPanelSrc, /instance\.layout\(\)/);
+    assert.match(editorPanelSrc, /minWidth:\s*0/);
+  });
 });

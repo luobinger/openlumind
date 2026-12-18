@@ -10,6 +10,7 @@
 import { APP_VERSION, BRAND_NAME, FRONTEND_TRACK } from "@/app/brand";
 import { ChatOrchestrator } from "@/app/chatOrchestrator";
 import { installCloseToBackgroundLifecycle } from "@/app/windowLifecycle";
+import type { ReaModuleState } from "@/core/ipc";
 import {
   createAppEventBus,
   type AppEventMap,
@@ -57,8 +58,11 @@ import {
   type WindowMaterialController,
 } from "@/features/preferences";
 import {
+  REA_DEFAULT_PINNED_VERSION,
+  createDefaultReaIpcPort,
   createReaStore,
   registerDefaultReaPlugin,
+  type ReaIpcPort,
   type ReaStore,
 } from "@/features/rea";
 import {
@@ -102,7 +106,7 @@ export interface AppKernel extends Disposable {
 const DEMO_MODELS: readonly ModelDefinition[] = [
   {
     id: "openlumind-pro-960k",
-    displayName: "Lumind Pro · 960K",
+    displayName: "Lumind Pro",
     provider: "openlumind",
     baseUrl: "http://127.0.0.1:8787/v1",
     protocol: "openai",
@@ -246,6 +250,72 @@ function createDemoAwareGitIpcPort(): GitIpcPort {
   };
 }
 
+export function createDemoAwareReaIpcPort(): ReaIpcPort {
+  if (detectTauriDesktopRuntime()) {
+    return createDefaultReaIpcPort();
+  }
+  let previewState: ReaModuleState = {
+    schema_version: 1,
+    enabled: false,
+    compliance_accepted_version: "",
+    require_confirm_non_readonly: true,
+    auto_disable_on_exit: true,
+    active_session_dirty: false,
+    source_mode: "managed",
+    custom_entry_path: "",
+    pinned_version: REA_DEFAULT_PINNED_VERSION,
+  };
+  return {
+    async getState() {
+      return { ...previewState };
+    },
+    async saveState(patch) {
+      previewState = {
+        ...previewState,
+        enabled: patch.enabled ?? previewState.enabled,
+        compliance_accepted_version:
+          patch.compliance_accepted_version ?? previewState.compliance_accepted_version,
+        require_confirm_non_readonly:
+          patch.require_confirm_non_readonly ?? previewState.require_confirm_non_readonly,
+        auto_disable_on_exit:
+          patch.auto_disable_on_exit ?? previewState.auto_disable_on_exit,
+        active_session_dirty:
+          patch.active_session_dirty ?? previewState.active_session_dirty,
+        source_mode: patch.source_mode ?? previewState.source_mode,
+        custom_entry_path: patch.custom_entry_path ?? previewState.custom_entry_path,
+        pinned_version: patch.pinned_version ?? previewState.pinned_version,
+      };
+      return { ...previewState };
+    },
+    async probeEnv() {
+      return {
+        node_supported: false,
+        node_requirement: ">=20.0.0",
+        managed_installed: false,
+        custom_valid: false,
+        custom_error: "浏览器纯预览模式；桌面端可探测/安装/体检 REA",
+      };
+    },
+    async installManaged() {
+      return {
+        ok: false,
+        stdout_tail: "",
+        stderr_tail: "",
+        error: "浏览器纯预览模式；桌面端可探测/安装/体检 REA",
+      };
+    },
+    async uninstallManaged() {},
+    async runDoctor() {
+      return {
+        ok: false,
+        raw_stdout: "",
+        raw_stderr: "",
+        error: "浏览器纯预览模式；桌面端可探测/安装/体检 REA",
+      };
+    },
+  };
+}
+
 export function createAppKernel(): AppKernel {
   const store = new DisposableStore();
   let disposed = false;
@@ -289,14 +359,43 @@ export function createAppKernel(): AppKernel {
     modelStore.replaceModels(DEMO_MODELS, DEMO_MODELS[0]!.id);
   }
 
+  const isTauriRuntime = detectTauriDesktopRuntime();
   const activeModel = modelStore.getActiveModel();
   const agentBarModel = createAgentBarModel({
-    activeModelName: activeModel?.displayName ?? "Lumind Pro · 960K",
+    activeModelName: activeModel?.displayName ?? "Lumind Pro",
     contextWindowTokens: modelStore.resolveContextWindow(),
-    gatewayStatus: "connected",
+    gatewayStatus: isTauriRuntime ? "connected" : "offline",
     workspaceMode: "ide",
   });
   store.add(agentBarModel);
+
+  if (!isTauriRuntime && typeof window !== "undefined" && typeof fetch === "function") {
+    const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timerId = setTimeout(() => {
+      controller?.abort();
+    }, 1500);
+    store.add({
+      dispose() {
+        clearTimeout(timerId);
+        controller?.abort();
+      },
+    });
+    void fetch("http://127.0.0.1:8787/health", {
+      method: "GET",
+      signal: controller?.signal,
+    })
+      .then((res) => {
+        if (!disposed && res.status === 200) {
+          agentBarModel.update({ gatewayStatus: "connected" });
+        }
+      })
+      .catch(() => {
+        // 浏览器纯预览下网关未启动时静默保持 offline
+      })
+      .finally(() => {
+        clearTimeout(timerId);
+      });
+  }
 
   const syncAgentBarFromModel = () => {
     const current = modelStore.getActiveModel();
@@ -329,8 +428,8 @@ export function createAppKernel(): AppKernel {
   store.add(gitStore);
   void gitStore.refresh().catch(() => {});
 
-  // ADR-006：REA 默认关闭，零轮询、零启动开销
-  const reaStore = createReaStore();
+  // ADR-006：REA 默认关闭，零轮询、零启动开销（浏览器纯预览下使用安全兜底端口，0 原始 IPC 报错）
+  const reaStore = createReaStore(createDemoAwareReaIpcPort());
   store.add(reaStore);
 
   const gameStore = createGameStore();

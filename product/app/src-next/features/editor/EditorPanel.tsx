@@ -196,7 +196,16 @@ function EditorPanelInner({
         setPhase("monaco");
         setFallbackReason(null);
 
+        let resizeObserver: ResizeObserver | null = null;
+        if (typeof ResizeObserver !== "undefined" && containerRef.current) {
+          resizeObserver = new ResizeObserver(() => {
+            instance.layout();
+          });
+          resizeObserver.observe(containerRef.current);
+        }
+
         return () => {
+          resizeObserver?.disconnect();
           contentDisposable.dispose();
           cursorDisposable.dispose();
           instance.dispose();
@@ -280,6 +289,7 @@ function EditorPanelInner({
         height: "100%",
         width: "100%",
         minHeight: 0,
+        minWidth: 0,
         background: "var(--ol-paper)",
         color: "var(--ol-text)",
         border: "1px solid var(--ol-line)",
@@ -493,7 +503,16 @@ function EditorPanelInner({
       )}
 
       {/* 编辑器宿主区 */}
-      <div style={{ position: "relative", flex: 1, minHeight: 0 }}>
+      <div
+        style={{
+          position: "relative",
+          flex: 1,
+          minHeight: 0,
+          minWidth: 0,
+          width: "100%",
+          overflow: "hidden",
+        }}
+      >
         {phase === "loading" && (
           <div
             data-ol-editor-skeleton="true"
@@ -519,6 +538,9 @@ function EditorPanelInner({
           style={{
             position: "absolute",
             inset: 0,
+            width: "100%",
+            height: "100%",
+            overflow: "hidden",
             display: phase === "fallback" ? "none" : "block",
           }}
         />

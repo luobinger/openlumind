@@ -252,6 +252,7 @@ export function App() {
             agentBarSlot={
               <AgentBar
                 model={kernel.agentBarModel}
+                hideModeToggle
                 onOpenModels={() => setModelDialogOpen(true)}
                 onToggleWorkspaceMode={(mode) => handleSelectMode(mode)}
               />

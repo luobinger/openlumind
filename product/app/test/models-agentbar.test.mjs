@@ -378,4 +378,24 @@ describe("static architecture & security guards for features/models and features
       }
     }
   });
+
+  test("P3-FIX: AgentBar prioritizes props callbacks over externalModel, supports hideModeToggle, and bootstrap avoids duplicate 960K & fake connected", () => {
+    const agentBarSrc = readFileSync(
+      join(APP_ROOT, "src-next", "features", "agentbar", "AgentBar.tsx"),
+      "utf8",
+    );
+    assert.match(agentBarSrc, /onOpenModels \? onOpenModels\(\) : internalModel\.openModelDialog\(\)/);
+    assert.match(agentBarSrc, /onOpenActivity \? onOpenActivity\(\) : internalModel\.openActivity\(\)/);
+    assert.match(agentBarSrc, /hideModeToggle/);
+
+    const appSrc = readFileSync(join(APP_ROOT, "src-next", "app", "App.tsx"), "utf8");
+    assert.match(appSrc, /<AgentBar[\s\S]*hideModeToggle/);
+    assert.match(appSrc, /onOpenModels=\{\(\) => setModelDialogOpen\(true\)\}/);
+
+    const bootstrapSrc = readFileSync(join(APP_ROOT, "src-next", "app", "bootstrap.ts"), "utf8");
+    assert.equal(bootstrapSrc.includes("Lumind Pro · 960K"), false);
+    assert.match(bootstrapSrc, /displayName:\s*"Lumind Pro"/);
+    assert.match(bootstrapSrc, /http:\/\/127\.0\.0\.1:8787\/health/);
+    assert.match(bootstrapSrc, /gatewayStatus:\s*isTauriRuntime \? "connected" : "offline"/);
+  });
 });

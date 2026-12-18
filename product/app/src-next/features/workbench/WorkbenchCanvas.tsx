@@ -215,7 +215,7 @@ function IdeWorkbench({
       <ErrorBoundary scope="workbench-aux">
         <section
           aria-label="工作区文件树"
-          className="hidden w-52 shrink-0 flex-col border-r border-[var(--ol-line)] bg-[var(--ol-rail)]/60 md:flex"
+          className="hidden w-52 min-w-0 shrink-0 flex-col border-r border-[var(--ol-line)] bg-[var(--ol-rail)]/60 md:flex"
         >
           <div className="flex h-9 items-center justify-between border-b border-[var(--ol-line)] px-3 text-[11.5px] font-semibold text-[var(--ol-muted)]">
             <span className="flex items-center gap-1.5">
@@ -246,7 +246,7 @@ function IdeWorkbench({
       {/* 中央工作区切换条 + 主内容区 + 可折叠终端区 */}
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <div className="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-[var(--ol-line)] bg-[var(--ol-rail)]/50 px-3">
-          <div className="flex items-center gap-1 overflow-x-auto" role="tablist" aria-label="IDE 视图切换">
+          <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto" role="tablist" aria-label="IDE 视图切换">
             {IDE_CENTER_TABS.map((tab) => {
               const active = centerTab === tab.id;
               return (
@@ -257,7 +257,7 @@ function IdeWorkbench({
                   aria-selected={active}
                   onClick={() => setCenterTab(tab.id)}
                   className={cn(
-                    "cursor-pointer rounded-[6px] px-2.5 py-1 text-[12px] font-medium whitespace-nowrap transition-colors",
+                    "shrink-0 cursor-pointer rounded-[6px] px-2.5 py-1 text-[12px] font-medium whitespace-nowrap transition-colors",
                     active
                       ? "bg-[var(--ol-card)] text-[var(--ol-ink)] shadow-[var(--ol-highlight)]"
                       : "text-[var(--ol-muted)] hover:bg-[var(--ol-hover)] hover:text-[var(--ol-ink)]",
@@ -275,7 +275,7 @@ function IdeWorkbench({
             aria-expanded={terminalOpen}
             onClick={() => setTerminalOpen((prev) => !prev)}
             className={cn(
-              "h-7 gap-1.5 px-2 text-[11.5px]",
+              "h-7 shrink-0 gap-1.5 px-2 text-[11.5px] whitespace-nowrap",
               terminalOpen ? "bg-[var(--ol-hover)] text-[var(--ol-ink)]" : "text-[var(--ol-muted)]",
             )}
           >
@@ -319,10 +319,10 @@ function IdeWorkbench({
         <ErrorBoundary scope="workbench-aux">
           <aside
             aria-label="右侧实时预览槽"
-            className="flex w-96 shrink-0 flex-col border-l border-[var(--ol-line)] bg-[var(--ol-rail)]/65"
+            className="flex w-80 xl:w-96 min-w-0 shrink-0 flex-col overflow-hidden border-l border-[var(--ol-line)] bg-[var(--ol-rail)]/65"
           >
             <div className="desk-pane-head flex h-9 shrink-0 items-center justify-between gap-2 border-b border-[var(--ol-line)] px-2.5 text-[12px] font-medium text-[var(--ol-ink)]">
-              <div className="flex items-center gap-1">
+              <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
                 {IDE_RIGHT_TABS.map((tab) => {
                   const active = rightTab === tab.id;
                   return (
@@ -331,7 +331,7 @@ function IdeWorkbench({
                       type="button"
                       onClick={() => setRightTab(tab.id)}
                       className={cn(
-                        "cursor-pointer rounded-[6px] px-2 py-1 text-[11.5px] font-medium transition-colors",
+                        "shrink-0 cursor-pointer rounded-[6px] px-2 py-1 text-[11.5px] font-medium whitespace-nowrap transition-colors",
                         active
                           ? "bg-[var(--ol-card)] text-[var(--ol-ink)] shadow-[var(--ol-highlight)]"
                           : "text-[var(--ol-muted)] hover:bg-[var(--ol-hover)] hover:text-[var(--ol-ink)]",
@@ -346,7 +346,7 @@ function IdeWorkbench({
                 variant="ghost"
                 size="sm"
                 onClick={onToggleRightPanel}
-                className="h-6 px-2 text-[11px]"
+                className="h-6 shrink-0 px-2 text-[11px] whitespace-nowrap"
               >
                 收起
               </Button>

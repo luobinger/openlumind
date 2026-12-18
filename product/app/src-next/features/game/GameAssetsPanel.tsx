@@ -78,6 +78,7 @@ function GameAssetsPanelContent({
   const [stageActivated, setStageActivated] = useState(true);
 
   const stageHostRef = useRef<HTMLDivElement | null>(null);
+  const canvasHostRef = useRef<HTMLDivElement | null>(null);
 
   const selectedTemplate = useMemo(
     () =>
@@ -88,6 +89,7 @@ function GameAssetsPanelContent({
 
   useEffect(() => {
     if (!stageActivated) {
+      ownedStore.setStageMode("fallback-2d", "3D 舞台已暂停");
       return;
     }
 
@@ -100,6 +102,7 @@ function GameAssetsPanelContent({
     } | null = null;
     let frameId = 0;
     let canvasEl: HTMLCanvasElement | null = null;
+    let resizeObserver: ResizeObserver | null = null;
 
     const handleContextLost = (event: Event) => {
       event.preventDefault();
@@ -119,11 +122,12 @@ function GameAssetsPanelContent({
         const runtime = await loadThree();
         if (cancelled) return;
         const THREE = runtime.three;
-        const host = stageHostRef.current;
-        if (!host) return;
+        const canvasHost = canvasHostRef.current;
+        const stageHost = stageHostRef.current;
+        if (!canvasHost || !stageHost) return;
 
-        const width = Math.max(240, host.clientWidth || 320);
-        const height = Math.max(180, host.clientHeight || 220);
+        const width = Math.max(240, stageHost.clientWidth || 320);
+        const height = Math.max(180, stageHost.clientHeight || 220);
 
         const activeRenderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
         renderer = activeRenderer;
@@ -132,7 +136,8 @@ function GameAssetsPanelContent({
         canvasEl = domElement;
         domElement.addEventListener("webglcontextlost", handleContextLost);
 
-        host.replaceChildren(domElement);
+        // 仅操作 Three.js 专属空容器，严禁触碰 React 托管的 sibling 覆盖层
+        canvasHost.replaceChildren(domElement);
 
         const scene = new THREE.Scene();
         const camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 100);
@@ -143,6 +148,25 @@ function GameAssetsPanelContent({
         const material = new THREE.MeshNormalMaterial();
         const mesh = new THREE.Mesh(geometry, material);
         scene.add(mesh);
+
+        if (typeof ResizeObserver !== "undefined") {
+          resizeObserver = new ResizeObserver((entries) => {
+            if (cancelled || !renderer) return;
+            const entry = entries[0];
+            const nextW = Math.max(
+              240,
+              Math.round(entry?.contentRect.width || stageHost.clientWidth || 320),
+            );
+            const nextH = Math.max(
+              180,
+              Math.round(entry?.contentRect.height || stageHost.clientHeight || 220),
+            );
+            renderer.setSize(nextW, nextH);
+            camera.aspect = nextW / nextH;
+            camera.updateProjectionMatrix();
+          });
+          resizeObserver.observe(stageHost);
+        }
 
         ownedStore.setStageMode("webgl-3d", null);
 
@@ -169,8 +193,12 @@ function GameAssetsPanelContent({
       if (frameId) {
         cancelAnimationFrame(frameId);
       }
+      if (resizeObserver) {
+        resizeObserver.disconnect();
+      }
       if (canvasEl) {
         canvasEl.removeEventListener("webglcontextlost", handleContextLost);
+        canvasEl.remove();
       }
       if (renderer) {
         renderer.dispose();
@@ -449,26 +477,40 @@ function GameAssetsPanelContent({
         <div
           ref={stageHostRef}
           style={{
+            position: "relative",
             minHeight: "200px",
             borderRadius: "var(--ol-radius)",
             border: "1px solid var(--border-subtle)",
             background: "var(--surface-soft)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
             overflow: "hidden",
           }}
         >
+          {/* Three.js 专属空容器：严禁在此节点内放置任何 React 子元素 */}
+          <div
+            ref={canvasHostRef}
+            data-testid="game-3d-canvas-host"
+            style={{
+              position: "absolute",
+              inset: 0,
+              pointerEvents: snapshot.sceneMeta.stageMode === "webgl-3d" ? "auto" : "none",
+            }}
+          />
+          {/* React 专属 2D 降级/加载覆盖层（独立 sibling 图层） */}
           {snapshot.sceneMeta.stageMode !== "webgl-3d" && (
             <div
               data-testid="game-2d-fallback-stage"
               style={{
+                position: "relative",
+                zIndex: 1,
+                minHeight: "200px",
                 display: "flex",
                 flexDirection: "column",
                 alignItems: "center",
+                justifyContent: "center",
                 gap: "8px",
                 padding: "16px",
                 textAlign: "center",
+                pointerEvents: "auto",
               }}
             >
               <img
