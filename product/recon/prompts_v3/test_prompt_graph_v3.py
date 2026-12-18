@@ -729,6 +729,11 @@ def test_format_contract_is_explicit_and_never_suppressed():
         "`pass/warn/fail/skip|项|备注`",
     ):
         assert needle in answer_core, f"answer_core missing format contract marker: {needle}"
+    assert "口语只管措辞，不管版式" in answer_core, "answer_core missing tone-vs-layout decoupling clause: 口语只管措辞，不管版式"
+    assert "「一是…二是…」" in answer_core, "answer_core missing explicit ban on 「一是…二是…」 prose"
+    assert answer_core.index("口语只管措辞，不管版式") < answer_core.index("结构化输出（硬契约）"), (
+        "answer_core tone-vs-layout decoupling clause must appear before 结构化输出（硬契约）"
+    )
     for card in ("ol-compare", "ol-steps", "ol-cards", "ol-summary", "ol-kpi", "ol-spec", "ol-check"):
         assert f"`{card}`" in answer_core, f"answer_core missing card syntax: {card}"
     # Other surfaces must not contradict the contract for multi-point answers.
