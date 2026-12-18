@@ -1,0 +1,472 @@
+/**
+ * Thin HTTP/SSE facade for the OpenLumind 8787 local gateway.
+ * Responsible for: wiring pure route, header, MSE, prompt, SSE, and resume modules with injected fetch/tokenProvider.
+ * Not responsible for: UI state, model store persistence, or direct Tauri IPC calls.
+ */
+
+import { assertNoRedactedLeak, buildGatewayHeaders } from "./headers";
+import { prepareMseEnvelope } from "./msePolicy";
+import { buildAssembleRequest, buildAuxCompactRequest } from "./promptAssembler";
+import {
+  DEFAULT_GATEWAY_BASE_URL,
+  GATEWAY_ROUTES,
+  buildGatewayUrl,
+  isLocalUrl,
+  skillPath,
+} from "./routes";
+import { parseSseStream } from "./sse";
+import { DEFAULT_MAX_STREAM_RESUMES, executeResumableSseStream } from "./streamResume";
+import { GatewayHttpError } from "./types";
+import type {
+  AdvisorRequest,
+  AdvisorResponse,
+  CompactRequestOptions,
+  ContextEventPayload,
+  CryptoPubkeyResponse,
+  DiscoverLocalModelsResponse,
+  FetchLike,
+  GatewayClientOptions,
+  GatewayHeaderOptions,
+  HealthResponse,
+  IdeAssembleRequest,
+  IdeAssembleResponse,
+  IdePromptsResponse,
+  ModelsListResponse,
+  MseEnvelopeAdapter,
+  ProductContextRequest,
+  ProductContextResponse,
+  RelayFetchSpec,
+  RelayFetchResponse,
+  SkillBodyResponse,
+  SseEvent,
+  StreamChatOptions,
+  StreamResumeRequest,
+  TokenProvider,
+} from "./types";
+
+function generateId(prefix: string): string {
+  const rand =
+    typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+      ? crypto.randomUUID().replace(/-/g, "").slice(0, 16)
+      : Math.random().toString(36).slice(2, 18);
+  return `${prefix}_${rand}`;
+}
+
+function extractErrorCode(bodyText: string): string | undefined {
+  if (!bodyText) return undefined;
+  try {
+    const parsed = JSON.parse(bodyText) as Record<string, unknown>;
+    if (typeof parsed.code === "string") return parsed.code;
+    if (parsed.error && typeof parsed.error === "object") {
+      const errObj = parsed.error as Record<string, unknown>;
+      if (typeof errObj.code === "string") return errObj.code;
+    }
+  } catch {
+    // Non-JSON error body.
+  }
+  return undefined;
+}
+
+export class GatewayClient {
+  readonly baseUrl: string;
+  private readonly fetchImpl: FetchLike;
+  private readonly tokenProvider?: TokenProvider;
+  private readonly mseAdapter?: MseEnvelopeAdapter;
+  private readonly maxStreamResumes: number;
+
+  constructor(options: GatewayClientOptions = {}) {
+    this.baseUrl = (options.baseUrl || DEFAULT_GATEWAY_BASE_URL).replace(/\/+$/, "");
+    const resolvedFetch = options.fetch ?? globalThis.fetch;
+    if (typeof resolvedFetch !== "function") {
+      throw new TypeError("GatewayClient requires a fetch implementation");
+    }
+    this.fetchImpl = resolvedFetch;
+    this.tokenProvider = options.tokenProvider;
+    this.mseAdapter = options.mseAdapter;
+    this.maxStreamResumes = options.maxStreamResumes ?? DEFAULT_MAX_STREAM_RESUMES;
+  }
+
+  private async resolveToken(): Promise<string | null | undefined> {
+    if (!this.tokenProvider) return undefined;
+    return await this.tokenProvider();
+  }
+
+  private async requestRaw(params: {
+    method: string;
+    path: string;
+    query?: Record<string, string | number | boolean | undefined | null>;
+    headers?: GatewayHeaderOptions;
+    body?: unknown;
+    signal?: AbortSignal;
+    accept?: string;
+  }): Promise<Response> {
+    const url = buildGatewayUrl(this.baseUrl, params.path, params.query);
+    const localToken = await this.resolveToken();
+
+    const builtHeaders = buildGatewayHeaders(
+      {
+        ...(params.headers ?? {}),
+        localToken: params.headers?.localToken ?? localToken,
+      },
+      url,
+    );
+
+    if (params.accept && !builtHeaders.accept) {
+      builtHeaders.accept = params.accept;
+    }
+    if (params.body !== undefined && params.body !== null && !builtHeaders["content-type"]) {
+      builtHeaders["content-type"] = "application/json";
+    }
+
+    assertNoRedactedLeak(url, params.body, builtHeaders, localToken);
+
+    const envelope = await prepareMseEnvelope({
+      method: params.method,
+      path: params.path,
+      headers: builtHeaders,
+      body: params.body,
+      adapter: this.mseAdapter,
+    });
+
+    const response = await this.fetchImpl(url, {
+      method: params.method,
+      headers: envelope.headers,
+      body: envelope.body,
+      signal: params.signal,
+      redirect: isLocalUrl(url) ? "error" : "follow",
+    });
+
+    if (!response.ok) {
+      const errBody = await response.text().catch(() => "");
+      throw new GatewayHttpError({
+        status: response.status,
+        statusText: response.statusText,
+        body: errBody,
+        url,
+        code: extractErrorCode(errBody),
+      });
+    }
+
+    if (envelope.encrypted && this.mseAdapter?.unsealResponse) {
+      return await this.mseAdapter.unsealResponse(response);
+    }
+
+    return response;
+  }
+
+  private async requestJson<T>(params: {
+    method: string;
+    path: string;
+    query?: Record<string, string | number | boolean | undefined | null>;
+    headers?: GatewayHeaderOptions;
+    body?: unknown;
+    signal?: AbortSignal;
+  }): Promise<T> {
+    const response = await this.requestRaw({
+      ...params,
+      accept: "application/json",
+    });
+    return (await response.json()) as T;
+  }
+
+  async health(challenge?: string, signal?: AbortSignal): Promise<HealthResponse> {
+    return await this.requestJson<HealthResponse>({
+      method: "GET",
+      path: GATEWAY_ROUTES.HEALTH,
+      query: challenge ? { challenge } : undefined,
+      signal,
+    });
+  }
+
+  async listModels(headers?: GatewayHeaderOptions, signal?: AbortSignal): Promise<ModelsListResponse> {
+    return await this.requestJson<ModelsListResponse>({
+      method: "GET",
+      path: GATEWAY_ROUTES.API_MODELS,
+      headers,
+      signal,
+    });
+  }
+
+  async listOpenAiModels(
+    headers?: GatewayHeaderOptions,
+    signal?: AbortSignal,
+  ): Promise<ModelsListResponse> {
+    return await this.requestJson<ModelsListResponse>({
+      method: "GET",
+      path: GATEWAY_ROUTES.V1_MODELS,
+      headers,
+      signal,
+    });
+  }
+
+  async listRootModels(
+    headers?: GatewayHeaderOptions,
+    signal?: AbortSignal,
+  ): Promise<ModelsListResponse> {
+    return await this.requestJson<ModelsListResponse>({
+      method: "GET",
+      path: GATEWAY_ROUTES.MODELS,
+      headers,
+      signal,
+    });
+  }
+
+  async discoverLocalModels(signal?: AbortSignal): Promise<DiscoverLocalModelsResponse> {
+    return await this.requestJson<DiscoverLocalModelsResponse>({
+      method: "GET",
+      path: GATEWAY_ROUTES.DISCOVER_LOCAL_MODELS,
+      signal,
+    });
+  }
+
+  async relayFetchModels(
+    spec: RelayFetchSpec,
+    signal?: AbortSignal,
+  ): Promise<RelayFetchResponse> {
+    return await this.requestJson<RelayFetchResponse>({
+      method: "POST",
+      path: GATEWAY_ROUTES.BYO_RELAY_FETCH,
+      body: spec,
+      signal,
+    });
+  }
+
+  async getCryptoPubkey(signal?: AbortSignal): Promise<CryptoPubkeyResponse> {
+    return await this.requestJson<CryptoPubkeyResponse>({
+      method: "GET",
+      path: GATEWAY_ROUTES.CRYPTO_PUBKEY,
+      signal,
+    });
+  }
+
+  async assemblePrompt(
+    request: IdeAssembleRequest,
+    headers?: GatewayHeaderOptions,
+    signal?: AbortSignal,
+  ): Promise<IdeAssembleResponse> {
+    const built = buildAssembleRequest(request, headers);
+    return await this.requestJson<IdeAssembleResponse>({
+      method: "POST",
+      path: built.path,
+      headers: built.headers,
+      body: built.body,
+      signal,
+    });
+  }
+
+  async getIdePrompts(signal?: AbortSignal): Promise<IdePromptsResponse> {
+    return await this.requestJson<IdePromptsResponse>({
+      method: "GET",
+      path: GATEWAY_ROUTES.IDE_PROMPTS,
+      signal,
+    });
+  }
+
+  async postContextEvent(
+    payload: ContextEventPayload,
+    headers: GatewayHeaderOptions,
+    signal?: AbortSignal,
+  ): Promise<Record<string, unknown>> {
+    return await this.requestJson<Record<string, unknown>>({
+      method: "POST",
+      path: GATEWAY_ROUTES.IDE_CONTEXT_EVENT,
+      headers: {
+        ...headers,
+        contextEvents: headers.contextEvents ?? "host-v1",
+        sessionId: headers.sessionId ?? payload.sessionId,
+        projectRoot: headers.projectRoot ?? encodeURIComponent(payload.root),
+      },
+      body: payload,
+      signal,
+    });
+  }
+
+  async getProductContext(
+    payload: ProductContextRequest,
+    headers?: GatewayHeaderOptions,
+    signal?: AbortSignal,
+  ): Promise<ProductContextResponse> {
+    return await this.requestJson<ProductContextResponse>({
+      method: "POST",
+      path: GATEWAY_ROUTES.IDE_PRODUCT_CONTEXT,
+      headers,
+      body: payload,
+      signal,
+    });
+  }
+
+  async getSkill(name: string, signal?: AbortSignal): Promise<SkillBodyResponse> {
+    return await this.requestJson<SkillBodyResponse>({
+      method: "GET",
+      path: skillPath(name),
+      signal,
+    });
+  }
+
+  async consultAdvisor(
+    payload: AdvisorRequest,
+    headers?: GatewayHeaderOptions,
+    signal?: AbortSignal,
+  ): Promise<AdvisorResponse> {
+    return await this.requestJson<AdvisorResponse>({
+      method: "POST",
+      path: GATEWAY_ROUTES.AGENT_ADVISOR,
+      headers,
+      body: payload,
+      signal,
+    });
+  }
+
+  private async *streamEndpoint(
+    path: string,
+    options: StreamChatOptions,
+  ): AsyncGenerator<SseEvent, void, unknown> {
+    const resumable = options.resumable ?? true;
+    const sessionId = options.headers?.sessionId || generateId("sess");
+    const runId = options.headers?.runId || generateId("run");
+    const maxResumes = options.maxResumes ?? this.maxStreamResumes;
+
+    const openStreamFromResponse = (resp: Response, fallbackSession: string, fallbackRun: string) => {
+      if (!resp.body) {
+        throw new Error(`Gateway stream response has no body (${path})`);
+      }
+      const resumeHeader = resp.headers.get("x-ide-stream-resume");
+      const serverResumable = resumeHeader === null ? resumable : resumeHeader !== "0";
+      return {
+        stream: resp.body,
+        resumable: serverResumable,
+        sessionId: resp.headers.get("x-ide-session-id") || fallbackSession,
+        runId: resp.headers.get("x-ide-run-id") || fallbackRun,
+      };
+    };
+
+    yield* executeResumableSseStream({
+      sessionId,
+      runId,
+      resumable,
+      maxResumes,
+      signal: options.signal,
+      openInitial: async () => {
+        const resp = await this.requestRaw({
+          method: "POST",
+          path,
+          accept: "text/event-stream",
+          signal: options.signal,
+          headers: {
+            ...(options.headers ?? {}),
+            sessionId,
+            runId,
+            streamResume: resumable ? "1" : "0",
+          },
+          body: {
+            ...options.body,
+            stream: true,
+          },
+        });
+        return openStreamFromResponse(resp, sessionId, runId);
+      },
+      openResume: async (resumeParams) => {
+        const resp = await this.requestRaw({
+          method: "POST",
+          path: GATEWAY_ROUTES.V1_STREAM_RESUME,
+          accept: "text/event-stream",
+          signal: options.signal,
+          headers: {
+            ...(options.headers ?? {}),
+            sessionId: resumeParams.sessionId,
+            runId: resumeParams.runId,
+            streamResume: "1",
+            streamOffset: resumeParams.offset,
+            streamResumeCount: resumeParams.resumeCount,
+          },
+          body: {
+            session: resumeParams.sessionId,
+            run: resumeParams.runId,
+            offset: resumeParams.offset,
+          },
+        });
+        return openStreamFromResponse(resp, resumeParams.sessionId, resumeParams.runId);
+      },
+    });
+  }
+
+  streamChatCompletions(options: StreamChatOptions): AsyncGenerator<SseEvent, void, unknown> {
+    return this.streamEndpoint(GATEWAY_ROUTES.V1_CHAT_COMPLETIONS, options);
+  }
+
+  streamMessages(options: StreamChatOptions): AsyncGenerator<SseEvent, void, unknown> {
+    return this.streamEndpoint(GATEWAY_ROUTES.V1_MESSAGES, options);
+  }
+
+  streamResponses(options: StreamChatOptions): AsyncGenerator<SseEvent, void, unknown> {
+    return this.streamEndpoint(GATEWAY_ROUTES.V1_RESPONSES, options);
+  }
+
+  async *resumeStream(
+    req: StreamResumeRequest,
+    headers?: GatewayHeaderOptions,
+    signal?: AbortSignal,
+  ): AsyncGenerator<SseEvent, void, unknown> {
+    const resp = await this.requestRaw({
+      method: "POST",
+      path: GATEWAY_ROUTES.V1_STREAM_RESUME,
+      accept: "text/event-stream",
+      signal,
+      headers: {
+        ...(headers ?? {}),
+        sessionId: req.sessionId,
+        runId: req.runId,
+        streamResume: "1",
+        streamOffset: req.offset,
+      },
+      body: {
+        session: req.sessionId,
+        run: req.runId,
+        offset: req.offset,
+      },
+    });
+    if (!resp.body) {
+      throw new Error("Gateway stream resume response has no body");
+    }
+    yield* parseSseStream(resp.body, {
+      signal,
+      initialByteOffset: req.offset,
+    });
+  }
+
+  async compactSummary(options: CompactRequestOptions): Promise<Record<string, unknown>> {
+    const built = buildAuxCompactRequest(options);
+    const endpoint = options.endpoint ?? GATEWAY_ROUTES.V1_CHAT_COMPLETIONS;
+    const maxAttempts = 1 + built.retryPolicy.retryLimit;
+
+    let lastError: unknown;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        return await this.requestJson<Record<string, unknown>>({
+          method: "POST",
+          path: endpoint,
+          headers: built.headers,
+          body: built.body,
+          signal: options.signal,
+        });
+      } catch (err) {
+        lastError = err;
+        if (options.signal?.aborted) {
+          throw err;
+        }
+        if (err instanceof GatewayHttpError) {
+          if (err.isAuthError) {
+            throw err;
+          }
+          if (err.status >= 400 && err.status < 500 && err.status !== 408 && err.status !== 429) {
+            throw err;
+          }
+        }
+        if (attempt >= maxAttempts) {
+          throw err;
+        }
+      }
+    }
+    throw lastError;
+  }
+}
