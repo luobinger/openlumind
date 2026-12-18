@@ -1,93 +1,52 @@
-import { useEffect, useState } from "react";
-import { MotionConfig } from "framer-motion";
-import { SiteHeader } from "./site/site-header";
-import { Hero, type IdeMode } from "./site/hero";
-import { TrustBar } from "./site/trust-bar";
-import { Features } from "./site/features";
-import { Architecture } from "./site/architecture";
-import { Workflow } from "./site/workflow";
-import { Download } from "./site/download";
-import { Footer } from "./site/footer";
-import { CommandPalette } from "./components/command-palette";
-import { LiquidCanvas } from "./components/liquid-canvas";
-import { ClientPromoFilm } from "./promo/ClientPromoFilm";
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { ArrowUp, Play } from 'lucide-react';
+import { PaperHeader, PaperHero } from './site/paper-cover';
+import { PaperGuide } from './site/paper-guide';
+import { Notes } from './site/paper-notes';
 
+const Film = lazy(() => import('./promo/ClientPromoFilm').then(m => ({ default: m.ClientPromoFilm })));
+
+/** 两个入口共用同一份笔记，关闭对话框后重新打开仍能继续编辑。 */
 export default function App() {
-  const [paletteOpen, setPaletteOpen] = useState(false);
-  const [filmOpen, setFilmOpen] = useState(() =>
-    typeof window !== "undefined" && new URLSearchParams(window.location.search).get("film") === "1"
-  );
-  const [ideMode, setIdeMode] = useState<IdeMode>("Ask");
-  const [archScenario, setArchScenario] = useState(0);
-  const [workflowRunSignal, setWorkflowRunSignal] = useState(0);
+  const notes = useRef<HTMLDialogElement>(null);
+  const [film, setFilm] = useState(() => new URLSearchParams(location.search).get('film') === '1');
+  const openNotes = () => notes.current?.showModal();
 
   useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
-        event.preventDefault();
-        setPaletteOpen((prev) => !prev);
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+    function onKey(event: KeyboardEvent) {
+      if (film || !(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'k') return;
+      event.preventDefault();
+      if (notes.current?.open) notes.current.close();
+      else openNotes();
+    }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [film]);
 
   return (
-    <MotionConfig reducedMotion="user">
-      <div className="relative min-h-screen bg-[#f4f7f6] text-[#0c1a16] antialiased">
-        {/* Global Ambient Liquid Caustic Layer shining through all Frosted / Liquid Glass panels */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none fixed inset-0 -z-30 overflow-hidden"
-        >
-          <div className="caustic-orb-a absolute -left-32 top-[12%] h-[36rem] w-[36rem] rounded-full bg-[radial-gradient(circle,rgba(104,234,189,0.28)_0%,rgba(104,234,189,0)_70%)] blur-3xl" />
-          <div className="caustic-orb-b absolute -right-24 top-[42%] h-[42rem] w-[42rem] rounded-full bg-[radial-gradient(circle,rgba(128,214,250,0.28)_0%,rgba(128,214,250,0)_70%)] blur-3xl" />
-          <div className="caustic-orb-a absolute bottom-[8%] left-[22%] h-[34rem] w-[34rem] rounded-full bg-[radial-gradient(circle,rgba(32,196,154,0.20)_0%,rgba(32,196,154,0)_70%)] blur-3xl" />
-        </div>
-        <LiquidCanvas />
-
-        <a
-          href="#main"
-          className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[60] focus:rounded-full focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white"
-        >
-          跳到主要内容
-        </a>
-
-        <SiteHeader
-          onOpenPalette={() => setPaletteOpen(true)}
-          onOpenFilm={() => setFilmOpen(true)}
-        />
-
+    <>
+      <div className="paper-site" id="top">
+        <a className="sr-only focus:not-sr-only" href="#main">跳到主要内容</a>
+        <PaperHeader />
         <main id="main">
-          <Hero
-            ideMode={ideMode}
-            onIdeModeChange={setIdeMode}
-            onOpenPalette={() => setPaletteOpen(true)}
-            onOpenFilm={() => setFilmOpen(true)}
-          />
-          <TrustBar />
-          <Features />
-          <Architecture
-            scenarioIndex={archScenario}
-            onScenarioChange={setArchScenario}
-          />
-          <Workflow runSignal={workflowRunSignal} />
-          <Download />
+          <PaperHero onNotes={openNotes} />
+          <PaperGuide onNotes={openNotes} />
         </main>
-
-        <Footer onOpenPalette={() => setPaletteOpen(true)} />
-
-        <CommandPalette
-          open={paletteOpen}
-          onClose={() => setPaletteOpen(false)}
-          onTriggerIdeMode={(mode) => setIdeMode(mode)}
-          onTriggerArchScenario={(idx) => setArchScenario(idx)}
-          onTriggerWorkflowRun={() => setWorkflowRunSignal((n) => n + 1)}
-          onOpenFilm={() => setFilmOpen(true)}
-        />
-
-        <ClientPromoFilm open={filmOpen} onClose={() => setFilmOpen(false)} />
+        <footer className="paper-wrap paper-end">
+          <a className="paper-word" href="#top"><img alt="" src="/mark.svg" />OpenLumind</a>
+          <nav aria-label="更多资料">
+            <button onClick={() => setFilm(true)}><Play size={16} />产品短片</button>
+            <a href="#features">产品说明</a>
+            <a href="#privacy">数据与隐私</a>
+            <a href="#download">快速上手</a>
+            <a href="#top">返回顶部 <ArrowUp size={16} /></a>
+          </nav>
+        </footer>
+        <Notes dialogRef={notes} />
       </div>
-    </MotionConfig>
+      {film && <Suspense fallback={<p role="status">正在加载短片…</p>}>
+        <Film open={film} onClose={() => setFilm(false)} />
+      </Suspense>}
+    </>
   );
 }

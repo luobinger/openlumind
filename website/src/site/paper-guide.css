@@ -1,0 +1,59 @@
+.paper-guide { --section-space: clamp(60px, 7.6vw, 108px); }
+.paper-guide .pg-block { padding-block: var(--section-space); border-top: 1px solid var(--border); }
+.pg-examples, .pg-split {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: clamp(40px, 8vw, 130px);
+}
+.pg-examples { margin-top: 48px; }
+.pg-options button { font-size: 19px; min-height: 72px; }
+.pg-sample {
+  background: var(--wash);
+  padding: clamp(24px, 4vw, 56px);
+  border-radius: 4px;
+}
+.pg-sample blockquote {
+  font: 700 clamp(20px, 1.9vw, 26px)/1.75 var(--paper-display);
+  text-wrap: pretty;
+  min-height: 5.25em;
+  margin-bottom: 20px;
+}
+.pg-copy {
+  min-height: 44px;
+  color: var(--link);
+  font-size: 15px;
+  font-weight: 500;
+}
+.pg-copy:hover, .pg-split a { text-decoration: underline; text-underline-offset: 5px; }
+.pg-pair { gap: 10%; }
+.pg-pair p, .pg-split li, .pg-split details p { font-size: 17px; line-height: 1.9; color: var(--copy); }
+.pg-pair p, .pg-split .paper-btn { margin-top: 24px; }
+.pg-pair strong { font-weight: 600; color: var(--ink); }
+.pg-split ol { list-style: decimal-leading-zero; padding-left: 2rem; }
+.pg-split li { padding-left: 12px; margin-bottom: 18px; }
+.pg-split li::marker { font: 700 16px var(--paper-word); color: var(--link); }
+.pg-split a { color: var(--link); }
+.pg-split > div, .pg-split details { min-width: 0; }
+.pg-split details { border-top: 1px solid var(--border); margin-top: 32px; }
+.pg-split details:not([open]) > :not(summary) { display: none; }
+.pg-split summary { padding-block: 18px; }
+.pg-split summary::-webkit-details-marker { display: none; }
+.pg-split details[open] svg:not(button svg) { transform: rotate(180deg); }
+.pg-split details p { font-size: 15px; }
+.pg-split code { min-width: 0; white-space: normal; overflow-wrap: anywhere; font-size: 14px; }
+.pg-command { margin-block: 14px; padding: 14px 18px; background: var(--wash); }
+@media (max-width: 940px) {
+  .paper-guide h2 { font-size: 32px; }
+  .pg-pair { gap: 6%; }
+}
+@media (max-width: 760px) {
+  .paper-guide h2 { font-size: 28px; }
+  .pg-examples, .pg-split, .pg-pair { grid-template-columns: minmax(0, 1fr); }
+  .pg-split, .pg-pair { gap: 32px; }
+  .pg-examples { margin-top: 24px; gap: 20px; }
+  .pg-options { flex-direction: row; }
+  .pg-options button { justify-content: center; flex: 1; font-size: 16px; min-height: 48px; }
+  .pg-options svg { display: none; }
+  .pg-sample blockquote { font-size: 18px; }
+  .pg-pair p, .pg-split li { font-size: 16px; }
+  .pg-pair p, .pg-split .paper-btn { margin-top: 16px; }
+}

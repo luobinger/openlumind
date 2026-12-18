@@ -3,23 +3,18 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#f4f7f6" />
-    <title>OpenLumind — 本地优先的 macOS Agent + IDE</title>
-    <meta
-      name="description"
-      content="OpenLumind 是本地优先的 macOS Agent + IDE 桌面应用：随包本地大脑网关控制上下文与 144 项本机工具，密钥以 Keychain + 0600 留在你的机器，模型由你自由选择。"
-    />
-    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-    <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png" />
+    <meta name="color-scheme" content="light dark" />
+    <title>OpenLumind — 你的 Mac 桌面 AI 助手</title>
+    <meta name="description" content="在 Mac 上接入你自己的模型，用 OpenLumind 查阅资料、整理文件、编辑代码。直接在浏览器试试从会议笔记提取待办。" />
+    <meta property="og:title" content="OpenLumind — 你的 Mac 桌面 AI 助手" />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content="/flight-share.jpg" />
+    <meta property="og:image:alt" content="从文稿纸上起飞的翡翠色翠鸟" />
+    <link rel="icon" href="/mark.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
-      rel="stylesheet"
-    />
+    <link rel="preload" as="font" type="font/woff2" href="/fonts/song.woff2" crossorigin />
   </head>
-  <body class="bg-[#f4f7f6] text-[#0c1a16] selection:bg-[#14a382]/20 selection:text-[#063d31]">
+  <body>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

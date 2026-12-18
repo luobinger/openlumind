@@ -1,6 +1,6 @@
 {
   "version": "1.2.0",
-  "website": { "entry": "website/src/App.tsx", "design": "纸页成风", "verified_at": "2026-12-17", "status": "local-preview" },
+  "website": { "entry": "website/src/App.tsx", "design": "纸页成风", "verified_at": "2026-12-18", "status": "committed" },
   "baseline": "v1.2.0 + 路线B2 Wave3 三轨（0.14.32底座、Wave1安全加固、Wave2终端/代理/AI传输与网关自愈、Wave3 Code Map/宿主上下文/浏览器隔离）",
   "binary_name": "lumind-ide",
   "installed_app_path": "~/Applications/OpenLumind.app",

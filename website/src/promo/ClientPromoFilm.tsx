@@ -36,9 +36,9 @@ type ActMeta = {
 
 const ACTS: ActMeta[] = [
   { id: 1, start: 0.0, end: 6.5, name: "Act 1 · 晶眸觉醒", subtitle: "原生桌面壳开启" },
-  { id: 2, start: 6.5, end: 15.0, name: "Act 2 · 0600 密钥库", subtitle: "Keychain 永不回显" },
+  { id: 2, start: 6.5, end: 15.0, name: "Act 2 · 0600 密钥库", subtitle: "密钥保存在本机文件中" },
   { id: 3, start: 15.0, end: 24.0, name: "Act 3 · 本地网关 :8787", subtitle: "零 Docker 上下文控制" },
-  { id: 4, start: 24.0, end: 33.0, name: "Act 4 · 真机与公网", subtitle: "144 工具 + 客户端直连" },
+  { id: 4, start: 24.0, end: 33.0, name: "Act 4 · 真机与公网", subtitle: "本机工具与联网搜索" },
   { id: 5, start: 33.0, end: 39.5, name: "Act 5 · 并行 & 保活", subtitle: "3 路 Subagent + Dock" },
   { id: 6, start: 39.5, end: 45.0, name: "Act 6 · 终极定格", subtitle: "~/Applications/OpenLumind.app" },
 ];
@@ -378,7 +378,7 @@ export function ClientPromoFilm({
                     ~/Applications/OpenLumind.app
                   </span>
                   <span className="rounded-full bg-[#0f9678]/12 px-2 py-0.5 font-mono text-[9px] font-bold text-[#065241]">
-                    v1.0.0
+                    macOS
                   </span>
                 </div>
 
@@ -503,10 +503,10 @@ export function ClientPromoFilm({
                     <div className="flex flex-wrap items-center gap-2 pt-1">
                       <span className="inline-flex items-center gap-1.5 rounded-full bg-[#0f9678] px-3 py-1 text-[11px] font-semibold text-white">
                         <Lock className="h-3 w-3" />
-                        macOS Keychain
+                        本机密钥文件
                       </span>
                       <span className="rounded-full border border-[#0c1a16]/12 bg-white px-3 py-1 text-[11px] font-semibold text-[#0c1a16]">
-                        chmod 0600 原子索引
+                        文件权限 0600
                       </span>
                     </div>
                   </div>
@@ -522,15 +522,15 @@ export function ClientPromoFilm({
                 >
                   <img
                     src="/visuals/light-vault-glass.jpg"
-                    alt="0600 Keychain Vault"
+                    alt="本机密钥文件示意图"
                     className="h-44 w-full rounded-2xl object-cover"
                   />
                   <div className="mt-3 text-center">
                     <p className="font-display text-lg font-extrabold text-[#0c1a16]">
-                      密钥只留你的 Mac
+                      密钥保存在你的 Mac 上
                     </p>
                     <p className="mt-0.5 text-xs text-[#506660]">
-                      不托管账号 · 探测走网关 `_probe_key` 安全代发
+                      调用模型时，密钥用于向服务商验证身份
                     </p>
                   </div>
                 </div>
@@ -566,7 +566,7 @@ export function ClientPromoFilm({
                 {/* Left Inputs */}
                 <div className="space-y-2.5">
                   {[
-                    { label: "144 项本机工具表", tag: "tools: 144" },
+                    { label: "本机工具", tag: "tools" },
                     { label: "2,046 条本地知识切片", tag: "knowledge" },
                     { label: "89 项技能按模式去重", tag: "Ask / Plan / Edit" },
                   ].map((item, idx) => {
@@ -860,7 +860,7 @@ export function ClientPromoFilm({
                   OpenLumind
                 </h2>
                 <p className="mt-2.5 text-base font-medium text-[#435b54] sm:text-lg">
-                  把 Agent 装进你的桌面工作区，把密钥与控制权留在你的 Mac
+                  在 Mac 上使用你选择的模型，处理文件、资料和代码
                 </p>
 
                 <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
@@ -870,7 +870,7 @@ export function ClientPromoFilm({
                   </span>
                   <span className="liquid-pill inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 font-mono text-xs font-semibold text-[#064e3e]">
                     <ShieldCheck className="h-3.5 w-3.5 text-primary" />
-                    v1.0.0 · Apple Silicon
+                    macOS · Apple Silicon
                   </span>
                 </div>
               </div>

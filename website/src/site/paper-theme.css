@@ -1,0 +1,171 @@
+/* mrday-theme:start seed=#0b7a68 style=standard scheme=both contrast=standard */
+/* 由 design(action="theme") 从一个种子色算出的明暗两套颜色（对比度算过）。跟着系统切深浅；要手动定，给 <html> 设
+   data-theme="dark" / "light"（或 class="dark"）。换颜色就换种子再调一次，别手改这一段：下次会被整段换掉。 */
+
+:root {
+  color-scheme: light;
+  --background: #ffffff;
+  --foreground: #090b0a;
+  --card: #ffffff;
+  --card-foreground: #090b0a;
+  --popover: #ffffff;
+  --popover-foreground: #090b0a;
+  --primary: #0b7a68;
+  --primary-foreground: #ffffff;
+  --secondary: #f3f6f5;
+  --secondary-foreground: #161717;
+  --muted: #f3f6f5;
+  --muted-foreground: #6e7171;
+  --accent: #f3f6f5;
+  --accent-foreground: #161717;
+  --destructive: #da2b2a;
+  --destructive-foreground: #ffffff;
+  --success: #05893e;
+  --success-foreground: #ffffff;
+  --border: #e3e6e5;
+  --input: #e3e6e5;
+  --ring: #0b7a68;
+  --brand: #0b7a68;
+  --chart-1: #009c85;
+  --chart-2: #b462b4;
+  --chart-3: #3788dd;
+  --chart-4: #ce6234;
+  --chart-5: #809000;
+  --sidebar: #f8fbfa;
+  --sidebar-foreground: #090b0a;
+  --sidebar-primary: #0b7a68;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #edefee;
+  --sidebar-accent-foreground: #161717;
+  --sidebar-border: #e3e6e5;
+  --sidebar-ring: #0b7a68;
+  --code-surface: #161817;
+  --code-foreground: #e3e6e5;
+}
+
+.dark,
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --background: #090a0a;
+  --foreground: #f8fbfa;
+  --card: #161817;
+  --card-foreground: #f8fbfa;
+  --popover: #161817;
+  --popover-foreground: #f8fbfa;
+  --primary: #0b7a68;
+  --primary-foreground: #ffffff;
+  --secondary: #252726;
+  --secondary-foreground: #f8fbfa;
+  --muted: #252726;
+  --muted-foreground: #9ea2a1;
+  --accent: #252726;
+  --accent-foreground: #f8fbfa;
+  --destructive: #ec544b;
+  --destructive-foreground: #090b0a;
+  --success: #4cb86a;
+  --success-foreground: #090b0a;
+  --border: #2c2e2e;
+  --input: #363838;
+  --ring: #0b7a68;
+  --brand: #0b7a68;
+  --chart-1: #00bfa3;
+  --chart-2: #d580d5;
+  --chart-3: #58a8ff;
+  --chart-4: #f18153;
+  --chart-5: #9eb02e;
+  --sidebar: #161817;
+  --sidebar-foreground: #f8fbfa;
+  --sidebar-primary: #0b7a68;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #252726;
+  --sidebar-accent-foreground: #f8fbfa;
+  --sidebar-border: #2c2e2e;
+  --sidebar-ring: #0b7a68;
+  --code-surface: #101212;
+  --code-foreground: #e3e6e5;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]):not(.light) {
+    color-scheme: dark;
+    --background: #090a0a;
+    --foreground: #f8fbfa;
+    --card: #161817;
+    --card-foreground: #f8fbfa;
+    --popover: #161817;
+    --popover-foreground: #f8fbfa;
+    --primary: #0b7a68;
+    --primary-foreground: #ffffff;
+    --secondary: #252726;
+    --secondary-foreground: #f8fbfa;
+    --muted: #252726;
+    --muted-foreground: #9ea2a1;
+    --accent: #252726;
+    --accent-foreground: #f8fbfa;
+    --destructive: #ec544b;
+    --destructive-foreground: #090b0a;
+    --success: #4cb86a;
+    --success-foreground: #090b0a;
+    --border: #2c2e2e;
+    --input: #363838;
+    --ring: #0b7a68;
+    --brand: #0b7a68;
+    --chart-1: #00bfa3;
+    --chart-2: #d580d5;
+    --chart-3: #58a8ff;
+    --chart-4: #f18153;
+    --chart-5: #9eb02e;
+    --sidebar: #161817;
+    --sidebar-foreground: #f8fbfa;
+    --sidebar-primary: #0b7a68;
+    --sidebar-primary-foreground: #ffffff;
+    --sidebar-accent: #252726;
+    --sidebar-accent-foreground: #f8fbfa;
+    --sidebar-border: #2c2e2e;
+    --sidebar-ring: #0b7a68;
+    --code-surface: #101212;
+    --code-foreground: #e3e6e5;
+  }
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-brand: var(--brand);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-code-surface: var(--code-surface);
+  --color-code-foreground: var(--code-foreground);
+}
+
+/* mrday-theme:end */
