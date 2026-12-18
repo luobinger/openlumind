@@ -55,6 +55,19 @@
     "scope": "Phase 1 宿主壳层、V3 设计系统、macOS 材质回执（ADR-008）、Solar 3D WebP 图标与 Radix UI 全窗口设置页及 App.tsx/main.tsx 微内核装配",
     "web_preview": "亮/暗双主题、V3 四套配色、IDE/Desktop/Game 三模式、3D WebP 图标、全窗口设置页搜索/折叠/动态版本、既有 localStorage 键回读、0 控制台报错、0 横向溢出"
   },
+  "frontend_pure_source_phase2": {
+    "status": "completed",
+    "branch": "feat/frontend-pure-source",
+    "verified_at": "2026-12-18",
+    "commits": ["096f7155", "16f1a338", "08c5e366", "b93d0bc8", "5067aca8", "18af6688"],
+    "scope": "Phase 2 对话主链（五层安全门禁、证据账本、termtask、Wave3 上下文/压缩/重放、ChatStore、8 类防闪烁卡片、ChatStreamView 与 chatOrchestrator）及 Kettu 浏览器实机验收 5 处缺陷根因修复",
+    "checks": {
+      "verify_next": "typecheck:next 0 errors, verify:ipc 556/556 (77 modules, 0 cycles, 0 drift), verify:arch 123 files / 0 violations (maxLines=1200), verify-next-build OK",
+      "legacy_parity": "5 大保命矩阵 21/21",
+      "legacy_data_readonly": "13 samples checked, 0 errors, original_dir_untouched: true"
+    },
+    "web_preview": "Kettu 内嵌浏览器流式对话实机验收 + 5 处缺陷根因修复（单轮演示气泡去重、ol-summary/ol-kpi/ol-steps 卡片语法对齐、V3 阅读排版选择器与代码块防溢出、暗色门禁高对比与回执去重、上下文 token 实时估算）"
+  },
   "rollback_backup": "OpenLumind.app.bak-20261218-170928",
   "latest_session_log": "design/status/session_log_2026-12-18_游戏链路对齐与V3配色及成品验收统一装包收口.md",
   "latest_session_title": "2026-12-18 游戏链路对齐与统一装包收口（已合入 dev 并推送 origin/dev）",

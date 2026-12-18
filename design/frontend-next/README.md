@@ -28,6 +28,6 @@ source_of_truth: product/app/src-next/
 | :--- | :--- | :--- | :--- |
 | **Phase 0** | 骨架、工具链与自动化门禁（Vite 8 + TS 6、556 条 IPC 强类型、8787 网关客户端、微内核注册表/事件总线/AST 边界门禁） | **已完成** | `feat/frontend-pure-source` @ `a0678b20`；`npm run verify:next` 全绿 |
 | **Phase 1** | 宿主壳层、V3 视觉体系、macOS 材质回执（ADR-008）、Solar 8 类卡片与 Radix UI 设置体系 | **已完成** | `feat/frontend-pure-source` @ `cddb1956`（`1e33954f` → `cddb1956`）；完成 macOS 壳层、3 模式工作台、V3 四套配色、3D WebP 图标、Radix 全窗口设置页与微内核装配；网页预览实测通过（亮/暗双主题、V3 四套配色、IDE/Desktop/Game 三模式、3D WebP 图标、全窗口设置页搜索/折叠/动态版本、既有 `localStorage` 键回读、0 控制台报错、0 横向溢出） |
-| **Phase 2** | 对话主链、流式渲染、上下文压缩、记忆与工具呈现迁移 | 待启动 | 接入 `GatewayClient` 与 `toolPresentations` 注册表 |
+| **Phase 2** | 对话主链、流式渲染、上下文压缩、记忆与工具呈现迁移 | **已完成** | `feat/frontend-pure-source` @ `18af6688`（`096f7155` → `18af6688`）：完成五层安全门禁、证据账本、`termtask` 状态机、Wave3 上下文/压缩/自动续写/重放、`ChatStore`、8 类防闪烁卡片、流式 `ChatStreamView`、`chatOrchestrator` 及 Kettu 网页实机流式验收与 5 处细节修复；123 文件 AST 架构校验 0 违规（556/556 IPC 契约）、5 大保命矩阵 21/21 全绿、本机 `~/.openlumind/` 只读副本零改动兼容验证（13 样本 / 0 报错） |
 | **Phase 3** | 编辑器（Monaco 按需分包）、终端（xterm）、内置浏览器与 Game/Desktop 模式迁入 | 待启动 | 通过 `workers/` 隔离重型依赖，严守首屏拆包门禁 |
 | **Phase 4** | 全量端到端验收、切流正式包 `prepare_dist`、旧补丁链与文档归档 | 待启动 | 验收通过并获明确授权后方可执行切流与归档 |
