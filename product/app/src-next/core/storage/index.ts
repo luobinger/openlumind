@@ -45,3 +45,25 @@ export {
   userStateSubpath,
   type SettingsScope,
 } from "./userPaths";
+
+export {
+  SnapshotManager,
+  compactFileHistory,
+  compactMessageForSnapshot,
+  compactSessionForSnapshot,
+  minPendingTranscriptSeq,
+  prepareSnapshotForSave,
+  slimStreamDraftPayload,
+  type SaveCheckpointOptions,
+  type SaveResult,
+  type SaveSnapshotOptions,
+  type SnapshotFileHistoryEntry,
+  type SnapshotMemoryLike,
+  type SnapshotMessageLike,
+  type SnapshotPayloadLike,
+  type SnapshotSessionLike,
+  type SnapshotStoragePort,
+  type SnapshotTier,
+  type StreamDraftSlimOptions,
+  type TranscriptPendingOp,
+} from "./snapshotManager";

@@ -1,0 +1,329 @@
+/**
+ * Framework-agnostic external chat store (`useSyncExternalStore` compatible).
+ * Designed for high-frequency SSE token streaming with batched frame notifications,
+ * multi-turn state machine, AbortController cancellation, and Disposable cleanup.
+ *
+ * Dependency boundary: features/chat/engine -> shared/disposable only.
+ */
+
+import { createAbortScope, DisposableStore, type AbortScope, type Disposable } from "../../../shared/disposable";
+
+export type ChatTurnStatus =
+  | "idle"
+  | "streaming"
+  | "tool_running"
+  | "compacting"
+  | "error"
+  | "aborted";
+
+export interface ChatToolCallState {
+  id: string;
+  name: string;
+  argumentsText: string;
+  status: "running" | "completed" | "failed" | "aborted";
+  output?: string;
+}
+
+export interface ChatMessageRecord {
+  id: string;
+  role: "user" | "assistant" | "system";
+  content: string;
+  thinking: string;
+  toolCalls: ChatToolCallState[];
+  createdAt: number;
+  settled: boolean;
+  error?: string;
+}
+
+export interface ChatStoreState {
+  sessionId: string;
+  status: ChatTurnStatus;
+  activeTurnId: string | null;
+  messages: readonly ChatMessageRecord[];
+  error: string | null;
+  revision: number;
+}
+
+export type FlushScheduler = (flush: () => void) => () => void;
+
+export interface ChatStoreOptions {
+  sessionId?: string;
+  initialMessages?: ChatMessageRecord[];
+  scheduleFlush?: FlushScheduler;
+}
+
+function defaultScheduleFlush(flush: () => void): () => void {
+  if (typeof globalThis.requestAnimationFrame === "function") {
+    const id = globalThis.requestAnimationFrame(() => flush());
+    return () => globalThis.cancelAnimationFrame?.(id);
+  }
+  const timer = setTimeout(flush, 16);
+  return () => clearTimeout(timer);
+}
+
+export class ChatStore implements Disposable {
+  private readonly disposables = new DisposableStore();
+  private readonly listeners = new Set<() => void>();
+  private readonly scheduleFlush: FlushScheduler;
+
+  private sessionId: string;
+  private status: ChatTurnStatus = "idle";
+  private activeTurnId: string | null = null;
+  private messages: ChatMessageRecord[];
+  private error: string | null = null;
+  private revision = 0;
+  private snapshot: ChatStoreState;
+
+  private activeAbort: AbortScope | null = null;
+  private cancelPendingFlush: (() => void) | null = null;
+  private dirty = false;
+  private turnSeq = 0;
+
+  constructor(options: ChatStoreOptions = {}) {
+    this.sessionId = options.sessionId ?? "default";
+    this.messages = Array.isArray(options.initialMessages)
+      ? options.initialMessages.map((m) => ({ ...m, toolCalls: [...m.toolCalls] }))
+      : [];
+    this.scheduleFlush = options.scheduleFlush ?? defaultScheduleFlush;
+    this.snapshot = this.buildSnapshot();
+  }
+
+  get isDisposed(): boolean {
+    return this.disposables.isDisposed;
+  }
+
+  subscribe = (listener: () => void): (() => void) => {
+    if (this.disposables.isDisposed) {
+      return () => {};
+    }
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  };
+
+  getSnapshot = (): ChatStoreState => {
+    return this.snapshot;
+  };
+
+  private buildSnapshot(): ChatStoreState {
+    return {
+      sessionId: this.sessionId,
+      status: this.status,
+      activeTurnId: this.activeTurnId,
+      messages: this.messages.map((m) => ({ ...m, toolCalls: [...m.toolCalls] })),
+      error: this.error,
+      revision: this.revision,
+    };
+  }
+
+  private commitNow(): void {
+    if (this.disposables.isDisposed) {
+      return;
+    }
+    if (this.cancelPendingFlush) {
+      this.cancelPendingFlush();
+      this.cancelPendingFlush = null;
+    }
+    this.dirty = false;
+    this.revision += 1;
+    this.snapshot = this.buildSnapshot();
+    for (const listener of Array.from(this.listeners)) {
+      listener();
+    }
+  }
+
+  private scheduleBatchedCommit(): void {
+    if (this.disposables.isDisposed) {
+      return;
+    }
+    this.dirty = true;
+    if (this.cancelPendingFlush) {
+      return;
+    }
+    this.cancelPendingFlush = this.scheduleFlush(() => {
+      this.cancelPendingFlush = null;
+      if (this.dirty && !this.disposables.isDisposed) {
+        this.commitNow();
+      }
+    });
+  }
+
+  flush(): void {
+    if (this.dirty && !this.disposables.isDisposed) {
+      this.commitNow();
+    }
+  }
+
+  startTurn(options: { userContent?: string; assistantMessageId?: string } = {}): {
+    turnId: string;
+    assistantMessageId: string;
+    signal: AbortSignal;
+  } {
+    if (this.disposables.isDisposed) {
+      throw new Error("ChatStore is disposed");
+    }
+    this.activeAbort?.dispose();
+    const scope = createAbortScope();
+    this.activeAbort = scope;
+
+    const turnId = `turn-${++this.turnSeq}`;
+    this.activeTurnId = turnId;
+    this.status = "streaming";
+    this.error = null;
+
+    if (options.userContent !== undefined) {
+      this.messages.push({
+        id: `user-${turnId}`,
+        role: "user",
+        content: options.userContent,
+        thinking: "",
+        toolCalls: [],
+        createdAt: Date.now(),
+        settled: true,
+      });
+    }
+
+    const assistantMessageId = options.assistantMessageId ?? `assistant-${turnId}`;
+    this.messages.push({
+      id: assistantMessageId,
+      role: "assistant",
+      content: "",
+      thinking: "",
+      toolCalls: [],
+      createdAt: Date.now(),
+      settled: false,
+    });
+
+    this.commitNow();
+    return { turnId, assistantMessageId, signal: scope.signal };
+  }
+
+  appendTextDelta(messageId: string, delta: string): void {
+    if (this.disposables.isDisposed || !delta) return;
+    const msg = this.messages.find((m) => m.id === messageId);
+    if (!msg) return;
+    msg.content += delta;
+    this.scheduleBatchedCommit();
+  }
+
+  appendThinkingDelta(messageId: string, delta: string): void {
+    if (this.disposables.isDisposed || !delta) return;
+    const msg = this.messages.find((m) => m.id === messageId);
+    if (!msg) return;
+    msg.thinking += delta;
+    this.scheduleBatchedCommit();
+  }
+
+  setToolRunning(messageId: string, toolCall: Omit<ChatToolCallState, "status">): void {
+    if (this.disposables.isDisposed) return;
+    const msg = this.messages.find((m) => m.id === messageId);
+    if (!msg) return;
+    this.status = "tool_running";
+    const existing = msg.toolCalls.find((tc) => tc.id === toolCall.id);
+    if (existing) {
+      existing.name = toolCall.name;
+      existing.argumentsText = toolCall.argumentsText;
+      existing.status = "running";
+    } else {
+      msg.toolCalls.push({ ...toolCall, status: "running" });
+    }
+    this.commitNow();
+  }
+
+  setToolResult(messageId: string, toolCallId: string, output: string, ok = true): void {
+    if (this.disposables.isDisposed) return;
+    const msg = this.messages.find((m) => m.id === messageId);
+    if (!msg) return;
+    const tc = msg.toolCalls.find((item) => item.id === toolCallId);
+    if (tc) {
+      tc.status = ok ? "completed" : "failed";
+      tc.output = output;
+    }
+    if (this.status === "tool_running") {
+      this.status = "streaming";
+    }
+    this.commitNow();
+  }
+
+  setCompacting(compacting: boolean): void {
+    if (this.disposables.isDisposed) return;
+    if (compacting) {
+      this.status = "compacting";
+    } else if (this.status === "compacting") {
+      this.status = this.activeTurnId ? "streaming" : "idle";
+    }
+    this.commitNow();
+  }
+
+  completeTurn(assistantMessageId?: string): void {
+    if (this.disposables.isDisposed) return;
+    const targetId = assistantMessageId ?? (this.activeTurnId ? `assistant-${this.activeTurnId}` : undefined);
+    if (targetId) {
+      const msg = this.messages.find((m) => m.id === targetId);
+      if (msg) {
+        msg.settled = true;
+      }
+    }
+    this.activeAbort?.dispose();
+    this.activeAbort = null;
+    this.activeTurnId = null;
+    this.status = "idle";
+    this.commitNow();
+  }
+
+  failTurn(errorMessage: string, assistantMessageId?: string): void {
+    if (this.disposables.isDisposed) return;
+    const targetId = assistantMessageId ?? (this.activeTurnId ? `assistant-${this.activeTurnId}` : undefined);
+    if (targetId) {
+      const msg = this.messages.find((m) => m.id === targetId);
+      if (msg) {
+        msg.settled = true;
+        msg.error = errorMessage;
+      }
+    }
+    this.activeAbort?.dispose();
+    this.activeAbort = null;
+    this.activeTurnId = null;
+    this.error = errorMessage;
+    this.status = "error";
+    this.commitNow();
+  }
+
+  abortTurn(reason = "aborted_by_user"): void {
+    if (this.disposables.isDisposed) return;
+    if (this.activeAbort) {
+      this.activeAbort.abort(reason);
+      this.activeAbort.dispose();
+      this.activeAbort = null;
+    }
+    for (const msg of this.messages) {
+      if (!msg.settled) {
+        msg.settled = true;
+        for (const tc of msg.toolCalls) {
+          if (tc.status === "running") {
+            tc.status = "aborted";
+          }
+        }
+      }
+    }
+    this.activeTurnId = null;
+    this.status = "aborted";
+    this.commitNow();
+  }
+
+  dispose(): void {
+    if (this.disposables.isDisposed) {
+      return;
+    }
+    if (this.cancelPendingFlush) {
+      this.cancelPendingFlush();
+      this.cancelPendingFlush = null;
+    }
+    this.activeAbort?.dispose();
+    this.activeAbort = null;
+    this.listeners.clear();
+    this.dirty = false;
+    this.disposables.dispose();
+  }
+}
