@@ -1,0 +1,222 @@
+/* IDE 的列宽变化会触发附件、模型名和缓存标签的自动收缩。仅改变表面，保留
+   原来的 flex、空白页定位和光标测量尺寸，避免挤掉窄栏上的发送与停止键。 */
+:root:not([data-game="on"]) #composer {
+  background: transparent;
+  border-top-color: transparent;
+  --ol-key-depth: inset 0 -1px 0 rgb(0 0 0 / .12);
+}
+:root:not([data-game="on"]) #composer .composer__box {
+  min-width: 0;
+  border-radius: 18px;
+  border-color: color-mix(in srgb, var(--ol-ink) 19%, transparent);
+  background: var(--ol-card);
+  box-shadow: var(--ol-highlight), var(--ol-float);
+  transition: border-color var(--ol-fast), box-shadow var(--ol-fast);
+}
+/* 自定义壁纸皮肤下保持磨砂半透；否则上面写死的实底会盖过 ol-theme.css 的皮肤规则。 */
+:root:root[data-skin="on"]:not([data-game="on"]):not([data-theme="dark"]) #composer .composer__box {
+  background: color-mix(in srgb, var(--editor-bg-opaque) 72%, transparent);
+  border-color: color-mix(in srgb, var(--text) 14%, transparent);
+}
+:root:root[data-skin="on"]:not([data-game="on"])[data-theme="dark"] #composer .composer__box {
+  background: color-mix(in srgb, #101011 72%, transparent);
+  border-color: rgba(255, 255, 255, 0.16);
+}
+:root:not([data-game="on"]) #composer .composer__box:focus-within {
+  border-color: var(--ol-cool);
+  box-shadow: var(--ol-highlight), var(--ol-float), var(--ol-focus);
+}
+:root:not([data-game="on"]) #composer .composer__box.drop-target {
+  background: var(--ol-cool-bg);
+  border-color: var(--ol-cool);
+}
+/* 输入文本与语法高亮层必须共用度量，避免放大后光标和标注错位。 */
+:root:not([data-game="on"]) #composer :is(#prompt, .prompt-hl) {
+  font: 400 15px/1.5 var(--ol-ui);
+}
+:root:not([data-game="on"]) #composer #prompt { color: var(--ol-ink); }
+:root:not([data-game="on"]) #composer #prompt.is-empty::before { color: var(--ol-muted); }
+:root:not([data-game="on"]) #composer .composer-chip {
+  background: var(--ol-cool-bg);
+  color: var(--ol-cool);
+  box-shadow: inset 0 0 0 1px var(--ol-line);
+}
+:root:not([data-game="on"]) #composer .composer-chip:hover { box-shadow: inset 0 0 0 1px currentColor; }
+:root:not([data-game="on"]) #composer .prompt-image-preview:not(.is-dragging) {
+  border-color: var(--ol-line);
+  box-shadow: var(--ol-shadow);
+}
+:root:not([data-game="on"]) #composer .prompt-image-preview:focus-within .prompt-image-preview__remove {
+  opacity: 1;
+}
+
+/* 录音、转写与停止都有独立图标及状态色。不要把停止环当作绿色的发送键。 */
+:root:not([data-game="on"]) #composer :is(.mode-picker__btn, .model-picker__btn) {
+  background: transparent;
+  color: var(--ol-text);
+  border-color: transparent;
+  box-shadow: none;
+  border-radius: var(--ol-radius);
+}
+:root:not([data-game="on"]) #composer :is(.composer-attach, .voice-btn:not(.is-recording, .is-transcribing)) {
+  color: var(--ol-muted);
+  border-radius: var(--ol-radius);
+}
+:root:not([data-game="on"]) #composer :is(.mode-picker__btn, .model-picker__btn, .composer-attach, .voice-btn:not(.is-recording, .is-transcribing)):enabled:hover {
+  color: var(--ol-ink);
+  background: var(--ol-hover);
+}
+:root:not([data-game="on"]) #composer .is-open :is(.mode-picker__btn, .model-picker__btn) {
+  color: var(--ol-ink);
+  border-color: var(--ol-line);
+  background: var(--ol-selected);
+  box-shadow: none;
+}
+:root:not([data-game="on"]) #composer .send:not(.is-stop) {
+  border-radius: 50%;
+  background: var(--ol-primary);
+  color: var(--ol-on-action);
+  box-shadow: var(--ol-highlight), var(--ol-key-depth), var(--ol-shadow);
+}
+:root:not([data-game="on"]) #composer .send.is-stop {
+  background: color-mix(in srgb, var(--stop-red) 10%, var(--ol-paper));
+  color: var(--stop-red);
+  box-shadow: var(--ol-highlight), var(--ol-shadow);
+}
+:root:not([data-game="on"]) #composer .send:enabled:hover {
+  opacity: 1;
+  filter: brightness(.94);
+}
+/* 空输入时旧皮肤用 #prompt.is-empty 判定，不能只依赖 disabled。 */
+:root:not([data-game="on"]) #composer.composer:has(#prompt.is-empty):not(:has(.prompt-image-preview)) .send:not(.is-stop),
+:root:not([data-game="on"]) #composer .send:disabled {
+  color: var(--ol-muted);
+  background: var(--ol-selected);
+  box-shadow: none;
+  filter: none;
+}
+
+/* 保持现有菜单测量与翻转逻辑。带二级浮窗的容器模糊会改变 fixed 锚点，
+   只在独立的末级浮层使用磨砂效果。避免影响编辑器自带的上下文菜单。 */
+:root:not([data-game="on"]) :is(.menu:not(.monaco-menu), .settings-dropdown, .mode-menu, .model-info-card,
+  .desk-menu, .desk-ctx, .doc-menu, .dc-menu, .deck-menu, .palette__panel, .feature-search__results,
+  .mpm-menu__list, .msg__more-menu, .composer-suggest) {
+  font-family: var(--ol-ui);
+  color: var(--ol-text);
+  background: var(--ol-glass);
+  border-color: var(--ol-line);
+  border-radius: var(--ol-panel-radius);
+  box-shadow: var(--ol-highlight), var(--ol-overlay);
+}
+:root:not([data-game="on"]) :is(.settings-dropdown, .mode-menu, .desk-ctx, .palette__panel, .doc-menu) {
+  -webkit-backdrop-filter: var(--ol-blur);
+  backdrop-filter: var(--ol-blur);
+}
+:root:not([data-game="on"]) .mode-menu__item { color: var(--ol-text); }
+:root:not([data-game="on"]) :is(.menu__item, .settings-dropdown__item, .desk-menu__item,
+  .desk-ctx__item, .mode-menu__item, .doc-menu__item, .dc-menu__item, .deck-menu__item,
+  .feature-search__hit, .palette__item):not(:disabled, .is-disabled, [aria-disabled="true"], .menu__item--danger,
+  .settings-dropdown__item--danger, .is-danger):is(:hover, .is-kb, .is-active, [aria-checked="true"]) {
+  background: var(--ol-selected);
+  color: var(--ol-ink);
+}
+:root:not([data-game="on"]) .menu--tb .menu__item:not(.is-disabled, .menu__item--danger):hover :is(.ic, .meta) {
+  color: inherit;
+}
+:root:not([data-game="on"]) .menu--tb .menu__item--danger:hover {
+  background: var(--ol-warm-bg);
+  color: var(--ol-warm);
+}
+:root:not([data-game="on"]) .menu--tb .menu__item--danger:hover :is(.ic, .meta) { color: inherit; }
+
+/* 各设置页继承容器色板，错误、验证中和无权限状态保留原本的专用颜色。 */
+:root:not([data-game="on"]) .feature-panel {
+  --feature-sheet: var(--ol-paper);
+  --feature-bg: var(--ol-paper);
+  --feature-rail: var(--ol-rail);
+  --feature-card: var(--ol-card);
+  --feature-control: var(--ol-paper);
+  --feature-border: var(--ol-line);
+  --feature-border-strong: color-mix(in srgb, var(--ol-ink) 26%, transparent);
+  --feature-text: var(--ol-ink);
+  --feature-dim: var(--ol-muted);
+  --feature-blue: var(--ol-cool);
+  --feature-active: var(--ol-selected);
+  --feature-hover: color-mix(in srgb, var(--ol-ink) 6%, transparent);
+  --feature-sel: var(--ol-selected);
+  --feature-field-ring-focus: var(--ol-cool);
+  --feature-field-halo: color-mix(in srgb, var(--ol-jade) 20%, transparent);
+}
+:root:not([data-game="on"]) :is(.cm-card, .cm-card.is-form, .cm-card :is(.cmr, .cmo, .cmk)) {
+  --or-page: var(--ol-paper);
+  --or-card: var(--ol-card);
+  --or-muted: var(--ol-muted);
+  --or-border: var(--ol-line);
+  --cm-focus: var(--ol-cool);
+  --cm-well: var(--ol-paper);
+  --cm-box: var(--ol-card);
+  --cm-page: var(--ol-paper);
+}
+:root:not([data-game="on"]) :is(.feature-panel__sheet, .cm-card, .remote-dialog, .about-dialog,
+  .sheet, .mpm-dialog__card, .fb-dialog) {
+  border-color: var(--ol-line);
+  box-shadow: var(--ol-highlight), var(--ol-overlay);
+}
+:root:not([data-game="on"]) :is(.cm-side, .feature-panel__rail) { background: var(--ol-rail); }
+:root:not([data-game="on"]) :is(.cm-nav__i.is-on, .feature-tab.is-active) {
+  background: var(--ol-selected);
+  color: var(--ol-ink);
+  box-shadow: none;
+}
+:root:not([data-game="on"]) .feature-tab.is-active .ic { color: inherit; }
+:root:not([data-game="on"]) :is(.feature-panel__title, .cm-title) { color: var(--ol-ink); }
+:root:not([data-game="on"]) :is(.settings-group__title, .cm-sec__t) { color: var(--ol-ink); }
+:root:not([data-game="on"]) :is(.skill-row, .mcp-row, .cm-box) {
+  box-shadow: var(--ol-highlight), var(--ol-shadow);
+  border-radius: var(--ol-panel-radius);
+}
+:root:not([data-game="on"]) :is(.skill-row, .mcp-row):is(:hover, :focus-within, .is-active) {
+  background: var(--ol-hover);
+  border-color: var(--ol-line);
+}
+:root:not([data-game="on"]) :is(.feature-search, .settings-input, .cm-field input:not([type="checkbox"], [type="radio"]), .cm-msearch__in) {
+  box-shadow: var(--ol-inset);
+}
+:root:not([data-game="on"]) :is(.feature-search, .settings-input, .cm-field input, .cm-msearch__in):focus-within {
+  box-shadow: var(--ol-inset), var(--ol-focus);
+}
+:root:not([data-game="on"]) .feature-panel .settings-toggle { box-shadow: var(--ol-inset); }
+:root:not([data-game="on"]) .feature-panel .settings-toggle.is-on { background: var(--ol-action); }
+:root:not([data-game="on"]) .feature-panel .settings-toggle.is-on .settings-toggle__knob { background: var(--ol-on-action); }
+:root:not([data-game="on"]) :is(.cm-actions .cm-save, .gw-btn--primary, .rmk-btn--primary):enabled {
+  color: var(--ol-on-action);
+  background: var(--ol-primary);
+  box-shadow: var(--ol-highlight), var(--ol-shadow);
+}
+:root:not([data-game="on"]) :is(.cm-actions .cm-save, .gw-btn--primary, .rmk-btn--primary):enabled:hover {
+  filter: brightness(.94);
+}
+:root:not([data-game="on"]) :is(.feature-panel, .cm-card, .menu, .settings-dropdown) :is(button, [role="menuitem"]):focus-visible {
+  outline: 2px solid var(--ol-cool);
+  outline-offset: -2px;
+}
+
+/* 只移动按键本身，浮层及其定位容器不参与位移动画。 */
+:root:not([data-game="on"]) :is(#composer .composer__bar, .cm-card, .feature-panel) :is(.send, .voice-btn,
+  .composer-attach, .mode-picker__btn, .model-picker__btn, .cm-save, .cm-cancel, .gw-btn, .rmk-btn, .feature-tab):enabled {
+  transition: transform var(--ol-press), box-shadow var(--ol-fast), color var(--ol-fast),
+    background-color var(--ol-fast), border-color var(--ol-fast), filter var(--ol-fast);
+}
+:root:not([data-game="on"]) :is(#composer .composer__bar, .cm-card, .feature-panel) :is(.send, .voice-btn,
+  .composer-attach, .mode-picker__btn, .model-picker__btn, .cm-save, .cm-cancel, .gw-btn, .rmk-btn, .feature-tab):enabled:active {
+  box-shadow: var(--ol-inset);
+  transform: var(--ol-key-travel, translateY(1px));
+}
+@media (prefers-reduced-motion: reduce) {
+  :root { --ol-key-travel: none; }
+  :root:not([data-game="on"]) :is(.settings-toggle__knob, .settings-toggle, .prompt-image-preview,
+    .menu, .mode-menu, .model-info-card, .settings-dropdown, .feature-panel__sheet, .palette__panel) {
+    transition: none;
+    animation: none;
+  }
+}

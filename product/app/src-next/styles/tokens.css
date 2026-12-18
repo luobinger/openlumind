@@ -1,25 +1,157 @@
-@import "tailwindcss";
-
 /**
- * OpenLumind Pure-Source Design Tokens (Phase 0-A skeleton).
+ * OpenLumind 纯源码设计系统核心令牌（V3 语义令牌层）。
  *
- * Color contract (15_前端纯源码化重构架构与开发指南.md §3.2):
- * - Primary action accent: cyan-green `--accent: #0ac8a1`
- *   (dark solid `--accent-solid: #0ac8a1`, light solid `--accent-solid: #007460`).
- * - Secondary hint accent: warm-orange `--accent-2: #d97757` (auxiliary hints only;
- *   never replace primary buttons or focus rings).
- * - Titlebar traffic-light offset relies on `--ui-zoom` set before first paint.
+ * 主题色契约（15_前端纯源码化重构架构与开发指南.md §3.2）：
+ * - 全局主操作色固定为青绿 `--accent: #0ac8a1`
+ *   （亮色实底 `--accent-solid: #007460`、暗色实底 `--accent-solid: #0ac8a1`）。
+ * - 暖橘 `--accent-2: #d97757` 仅作为辅助提示色，严禁替换主按钮或焦点环。
+ * - 严禁出现任何旧版信息蓝硬编码。
+ * - 标题栏红绿灯占位依赖首帧同步写入的 `--ui-zoom`。
  */
+
 :root {
+  /* 品牌强调色 */
+  --brand: #0ac8a1;
   --accent: #0ac8a1;
   --accent-solid: #007460;
+  --accent-on: #ffffff;
+  --accent-soft: rgba(10, 200, 161, 0.14);
   --accent-2: #d97757;
+  --ol-heading: #18181a;
+  --ol-link: #006b58;
+
+  /* 字体栈 */
+  --ol-ui-system: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
+  --ol-ui: var(--ol-ui-system);
+  --ol-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --ol-font: var(--ol-ui);
+  --ol-font-songti: 'Songti SC', 'STSong', 'SimSun', 'Noto Serif SC', 'Noto Serif CJK SC', serif;
+  --ol-font-kaiti: 'Kaiti SC', 'STKaiti', 'KaiTi', 'Noto Serif CJK SC', serif;
+
+  /* 阅读排版基准 */
+  --ol-size: 16px;
+  --ol-leading: 1.7;
+  --ol-gap: 12px;
+  --ol-width: 42em;
+
+  /* V3 语义调色与表面层级（亮色） */
+  --ol-copper: #d97757;
+  --ol-jade: var(--brand, #0ac8a1);
+  --ol-warm: #b04f2a;
+  --ol-cool: #00745e;
+  --ol-warm-bg: #fdf0eb;
+  --ol-cool-bg: #ddf8f0;
+
+  --ol-ink: #18181a;
+  --ol-text: #303033;
+  --ol-muted: #626266;
+  --ol-title: var(--ol-ink);
+  --ol-section: var(--ol-ink);
+  --ol-line: rgb(24 24 26 / .12);
+
+  --ol-frame: #d8d7d7;
+  --ol-rail: #e8e7e7;
+  --ol-paper: #faf9f9;
+  --ol-card: #ffffff;
+  --ol-selected: #d9d8d8;
+  --ol-soft: #f0f0f0;
+  --ol-cap: #ffffff;
+  --ol-glass: rgb(255 255 255 / .94);
+
+  --ol-action: #007460;
+  --ol-on-action: #ffffff;
+  --ol-key: var(--ol-card);
+  --ol-primary: var(--ol-action);
+
+  /* 语义状态色（供 React 基础原语消费） */
+  --ol-danger: #dc2626;
+  --ol-danger-bg: rgba(239, 68, 68, 0.14);
+  --ol-danger-border: rgba(239, 68, 68, 0.35);
+  --ol-danger-on: #ffffff;
+  --ol-success: #16a34a;
+  --ol-success-bg: rgba(34, 197, 94, 0.16);
+  --ol-success-border: rgba(34, 197, 94, 0.35);
+  --ol-warning: #d97706;
+  --ol-warning-bg: rgba(245, 158, 11, 0.16);
+  --ol-warning-border: rgba(245, 158, 11, 0.35);
+  --stop-red: #dc2626;
+
+  /* 阴影、圆角与动效 */
+  --ol-rgb: 28 34 42;
+  --ol-highlight: inset 0 1px 0 rgb(255 255 255 / .89);
+  --ol-shadow: 0 1px 3px rgb(var(--ol-rgb) / .08);
+  --ol-float: 0 2px 4px rgb(var(--ol-rgb) / .08), 0 12px 32px -8px rgb(var(--ol-rgb) / .18);
+  --ol-overlay: 0 2px 6px rgb(var(--ol-rgb) / .14), 0 18px 48px -12px rgb(var(--ol-rgb) / .32);
+  --ol-sidebar: 0 1px 2px rgb(var(--ol-rgb) / .06), 0 4px 12px -4px rgb(var(--ol-rgb) / .10);
+  --ol-inset: inset 0 1px 3px rgb(var(--ol-rgb) / .14);
+  --ol-focus: 0 0 0 3px color-mix(in srgb, var(--ol-jade) 22%, transparent);
+  --ol-blur: saturate(1.3) blur(18px);
+  --ol-fast: 140ms cubic-bezier(.2, 0, 0, 1);
+  --ol-press: 90ms ease-out;
+  --ol-radius: 8px;
+  --ol-panel-radius: 14px;
+  --ol-radius-pill: 999px;
+  --ol-thumb: color-mix(in srgb, var(--ol-muted) 48%, transparent);
+
+  /* 首帧缩放基准 */
   --ui-zoom: 1;
+
+  /* React 组件语义别名 */
+  --surface-frame: var(--ol-frame);
+  --surface-rail: var(--ol-rail);
+  --surface-paper: var(--ol-paper);
+  --surface-card: var(--ol-card);
+  --surface-selected: var(--ol-selected);
+  --surface-soft: var(--ol-soft);
+  --surface-glass: var(--ol-glass);
+  --text-primary: var(--ol-ink);
+  --text-secondary: var(--ol-text);
+  --text-muted: var(--ol-muted);
+  --border-subtle: var(--ol-line);
+  --border-strong: color-mix(in srgb, var(--ol-ink) 22%, transparent);
+}
+
+:root[data-theme="dark"],
+:root.dark:not([data-theme="light"]) {
+  --accent: #0ac8a1;
+  --accent-solid: #0ac8a1;
+  --accent-on: #082c26;
+  --accent-soft: rgba(10, 200, 161, 0.18);
+  --accent-2: #d97757;
+  --ol-heading: #ededed;
+  --ol-link: #68e3c7;
+
+  --ol-warm: #ffa88a;
+  --ol-cool: #68e3c7;
+  --ol-warm-bg: #412d26;
+  --ol-cool-bg: #143b34;
+
+  --ol-ink: #ededed;
+  --ol-text: #d0d0d0;
+  --ol-muted: #a4a4a4;
+  --ol-title: var(--ol-ink);
+  --ol-section: var(--ol-ink);
+  --ol-line: rgb(255 255 255 / .11);
+
+  --ol-frame: #252528;
+  --ol-rail: #131315;
+  --ol-paper: #0a0a0c;
+  --ol-card: #1c1c1f;
+  --ol-selected: #2a2a2d;
+  --ol-soft: #222225;
+  --ol-cap: #2e2e2e;
+  --ol-glass: rgb(28 28 28 / .96);
+
+  --ol-action: var(--ol-jade);
+  --ol-on-action: #082c26;
+  --ol-rgb: 0 0 0;
+  --ol-highlight: inset 0 1px 0 rgb(255 255 255 / .055);
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --accent-solid: #0ac8a1;
+    --accent-on: #082c26;
   }
 }
 

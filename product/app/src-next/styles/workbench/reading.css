@@ -1,0 +1,371 @@
+/* IDE 侧栏、Agent 主列和阅读设置样张共用字号。游戏另有专用行高和折叠逻辑。 */
+:root:not([data-game="on"]) .chat > .chat-session-container {
+  max-width: min(100%, var(--ol-width));
+  margin-inline: auto;
+  font-size: var(--ol-size);
+}
+:root:not([data-game="on"]) :is(.chat, .ol-reading-preview) .msg.user .msg__body:not(.msg__body--editing) {
+  color: var(--ol-ink);
+  background: var(--ol-soft);
+  border: 1px solid var(--ol-line);
+  border-radius: 15px 15px 5px 15px;
+  box-shadow: var(--ol-highlight);
+  padding: .55em .9em;
+  font-family: var(--ol-font);
+  font-size: max(14px, calc(var(--ol-size) - 1px));
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+:root:not([data-game="on"]) .chat .msg.user .msg__body a {
+  color: var(--ol-cool);
+  text-decoration: underline;
+  text-underline-offset: .18em;
+}
+:root:not([data-game="on"]) .chat .msg.user .msg__body code {
+  background: var(--ol-paper);
+  color: var(--ol-text);
+  font-family: var(--ol-mono);
+}
+
+/* 旧主题对 .agent-card-group 内的片段单独提高了优先级。历史直接子节点和流式片段必须同时命中。 */
+/* :is 以实际最深的卡片容器为权重基准，覆盖 v2 中逐段指定的标题字号。 */
+:root:root:not([data-game="on"]) :is(.chat, .ol-reading-preview)
+:is(.msg.assistant .msg__body, .msg.assistant .msg__body > .agent-seg,
+    .msg.assistant .msg__body > .agent-card-group > .agent-seg,
+    .msg.assistant .msg__body > .md-stream-tail,
+    .msg.assistant .msg__body > .agent-seg > .md-stream-tail,
+    .msg.assistant .msg__body > .agent-card-group > .agent-seg > .md-stream-tail) {
+  color: var(--ol-text);
+  font-family: var(--ol-font);
+  font-size: var(--ol-size);
+  line-height: var(--ol-leading);
+  overflow-wrap: anywhere;
+
+  & > :is(h1, h2, h3, h4, h5, h6) {
+    font-family: var(--ol-font);
+    font-weight: 600;
+    color: var(--ol-ink);
+    font-size: 1em;
+    line-height: 1.42;
+    text-wrap: balance;
+    margin: calc(var(--ol-gap) + 8px) 0 6px;
+  }
+  & > h1 { color: var(--ol-title); font-size: 1.3125em; font-weight: 700; margin: calc(var(--ol-gap) + 12px) 0 8px; }
+  & > h2 { color: var(--ol-title); font-size: 1.125em; font-weight: 700; margin: calc(var(--ol-gap) + 10px) 0 8px; }
+  & > h2:not(:first-child) { margin-top: calc(var(--ol-gap) + 14px); padding-top: 12px; border-top: 1px solid var(--ol-line); }
+  & > h3 { color: var(--ol-title); font-size: 1.0625em; font-weight: 650; margin: calc(var(--ol-gap) + 8px) 0 6px; }
+  & > h4 { color: var(--ol-section); font-size: 1em; font-weight: 650; margin: calc(var(--ol-gap) + 6px) 0 5px; }
+  & > h5 { color: var(--ol-ink); font-size: .95em; font-weight: 650; margin: calc(var(--ol-gap) + 4px) 0 4px; }
+  & > h6 { color: var(--ol-muted); font-size: .9em; font-weight: 600; letter-spacing: .02em; margin: calc(var(--ol-gap) + 2px) 0 4px; }
+  & > :is(h1, h2, h3, h4, h5, h6) :is(strong, b, em) { color: inherit; font-weight: inherit; }
+  & > :is(h1, h2, h3, h4, h5, h6):first-child { margin-top: 0; }
+  & > :is(p, ul, ol):not(:last-child) { margin: 0 0 var(--ol-gap); }
+  & > :is(p, ul, ol):last-child { margin-bottom: 0; }
+  & > :is(ul, ol) { padding-inline-start: 1.8em; }
+  & > :is(ul, ol) li { margin-block: calc(var(--ol-gap) * .75); padding-inline-start: .25em; }
+  & > :is(ul, ol) li::marker { color: var(--ol-marker, var(--ol-muted)); font-weight: 500; font-variant-numeric: tabular-nums; }
+  & > :is(ul, ol) :is(p, ul, ol) { margin-block: .25em; }
+  & > hr { margin-block: calc(var(--ol-gap) + 8px); border: 0; border-top: 1px solid var(--ol-line); }
+
+  /* 高亮仅限原文明确标注的重点，不能把工具结果、搜索命中或错误误染成普通正文。 */
+  & > :is(p, ul, ol, blockquote) strong,
+  & > strong { color: var(--ol-emphasis, var(--ol-ink)); font-weight: 650; }
+  /* 独立整段加粗是标题，段首/列表首加粗是导视词，其余句中粗体只作强调。 */
+  & > p[data-ol-heading] > strong:first-child {
+    color: var(--ol-title);
+    font-size: 1.08em;
+    font-weight: 700;
+  }
+  & > p[data-ol-lead] > strong:first-child,
+  & > :is(ul, ol) li[data-ol-lead] > strong:first-child,
+  & > :is(ul, ol) li[data-ol-lead] > p:first-child > strong:first-child {
+    color: var(--ol-section);
+    font-size: 1em;
+    font-weight: 600;
+  }
+  /* 正文斜体保持真斜体；mark 是原文标记，强制回正体。 */
+  & > :is(p, ul, ol, blockquote, .md-table, table) em,
+  & > em { font-style: italic; color: var(--ol-ink); }
+  & > :is(p, ul, ol, blockquote, .md-table, table) mark:not([class]),
+  & > mark:not([class]) {
+    background: var(--ol-mark-bg, var(--ol-warm-bg));
+    color: var(--ol-emphasis, var(--ol-ink));
+    font-style: normal;
+    font-weight: 650;
+    padding: .06em .25em;
+    border-radius: 4px;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+  }
+  /* 粗斜体保留 italic，不能像 mark 那样把斜体抹成正体。 */
+  & > :is(p, ul, ol, blockquote, .md-table, table) :is(strong em, em strong),
+  & > :is(strong em, em strong) {
+    background: var(--ol-mark-bg, var(--ol-warm-bg));
+    color: var(--ol-emphasis, var(--ol-ink));
+    font-style: italic;
+    font-weight: 650;
+    padding: .06em .25em;
+    border-radius: 4px;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+  }
+  & > blockquote:not(.ol-callout, .md-callout) {
+    background: var(--ol-quote-bg, var(--ol-soft));
+    color: var(--ol-text);
+    border: 0;
+    border-left: 3px solid var(--ol-quote-border, var(--ol-section));
+    box-shadow: none;
+    border-radius: 0 var(--ol-radius) var(--ol-radius) 0;
+    margin: calc(var(--ol-gap) + 4px) 0;
+    padding: .7em 1.05em;
+    font-size: .94em;
+  }
+  & > blockquote:not(.ol-callout, .md-callout) p { margin: 0; }
+  & > blockquote:not(.ol-callout, .md-callout) p + p { margin-top: .55em; }
+  /* 上游 app/ui-font 样式用 blockquote:before 画 3px 竖线，这里只保留边框竖线，避免双竖线。 */
+  & > blockquote:not(.ol-callout, .md-callout)::before { content: none; }
+  & > :is(blockquote, .ol-callout) :is(ul, ol) {
+    margin: .45em 0;
+    padding-inline-start: 1.6em;
+  }
+  & > :is(blockquote, .ol-callout) :is(ul, ol):last-child { margin-bottom: 0; }
+  & > :is(blockquote, .ol-callout) li { margin-block: calc(var(--ol-gap) * .5); padding-inline-start: .2em; }
+  & > :is(blockquote, .ol-callout) li::marker { color: var(--ol-marker, var(--ol-muted)); font-weight: 500; font-variant-numeric: tabular-nums; }
+  & > :is(blockquote, .ol-callout) :is(h3, h4, h5, h6) {
+    font-family: var(--ol-font);
+    line-height: 1.42;
+    margin: .65em 0 .35em;
+  }
+  & > :is(blockquote, .ol-callout) h3 { color: var(--ol-title); font-size: 1.05em; font-weight: 650; }
+  & > :is(blockquote, .ol-callout) h4 { color: var(--ol-section); font-size: 1em; font-weight: 650; }
+  & > :is(blockquote, .ol-callout) h5 { color: var(--ol-ink); font-size: .95em; font-weight: 650; }
+  & > :is(blockquote, .ol-callout) h6 { color: var(--ol-muted); font-size: .9em; font-weight: 600; }
+  & > :is(blockquote, .ol-callout) :is(h3, h4, h5, h6) :is(strong, b, em) { color: inherit; font-weight: inherit; }
+  & > :is(details, .md-details) {
+    margin: calc(var(--ol-gap) + 2px) 0;
+    border: 1px solid var(--ol-line);
+    border-radius: var(--ol-radius);
+    background: var(--ol-soft);
+    padding: .6em .95em;
+    color: var(--ol-text);
+  }
+  & > :is(details, .md-details) > summary {
+    cursor: pointer;
+    color: var(--ol-ink);
+    font-weight: 600;
+    line-height: 1.5;
+  }
+  & > :is(details, .md-details)[open] > summary { margin-bottom: .5em; }
+  & > :is(details, .md-details) :is(p, ul, ol):not(:last-child) { margin: 0 0 calc(var(--ol-gap) * .8); }
+  & > :is(details, .md-details) :is(p, ul, ol):last-child { margin-bottom: 0; }
+  & > :is(details, .md-details) :is(ul, ol) { padding-inline-start: 1.6em; }
+  & > :is(details, .md-details) li { margin-block: calc(var(--ol-gap) * .5); padding-inline-start: .2em; }
+  & > :is(details, .md-details) li::marker { color: var(--ol-marker, var(--ol-muted)); font-weight: 500; font-variant-numeric: tabular-nums; }
+  & > :is(details, .md-details) :is(h1, h2, h3, h4, h5, h6) {
+    font-family: var(--ol-font);
+    line-height: 1.42;
+    margin: .7em 0 .35em;
+  }
+  & > :is(details, .md-details) h1 { color: var(--ol-title); font-size: 1.2em; font-weight: 700; }
+  & > :is(details, .md-details) h2 { color: var(--ol-title); font-size: 1.1em; font-weight: 700; }
+  & > :is(details, .md-details) h3 { color: var(--ol-title); font-size: 1.04em; font-weight: 650; }
+  & > :is(details, .md-details) h4 { color: var(--ol-section); font-size: 1em; font-weight: 650; }
+  & > :is(details, .md-details) h5 { color: var(--ol-ink); font-size: .95em; font-weight: 650; }
+  & > :is(details, .md-details) h6 { color: var(--ol-muted); font-size: .9em; font-weight: 600; }
+  & > :is(details, .md-details) :is(h1, h2, h3, h4, h5, h6) :is(strong, b, em) { color: inherit; font-weight: inherit; }
+  & > :is(details, .md-details) strong { color: var(--ol-emphasis, var(--ol-ink)); font-weight: 650; }
+  & > :is(details, .md-details) > p[data-ol-heading] > strong:first-child { color: var(--ol-title); font-size: 1.08em; font-weight: 700; }
+  & > :is(details, .md-details) > p[data-ol-lead] > strong:first-child { color: var(--ol-section); font-size: 1em; font-weight: 600; }
+  & > :is(details, .md-details) a[href]:not([class]):not([role="button"]),
+  & > :is(details, .md-details) a.url-card[href]:not([role="button"]) {
+    color: var(--ol-prose-link, var(--ol-link)) !important;
+    text-decoration: underline !important;
+    text-decoration-color: currentColor !important;
+  }
+  & > :is(p, ul, ol, blockquote, .md-table, table) a[href],
+  & > a[href] {
+    color: var(--ol-prose-link, var(--ol-link));
+    text-decoration: underline;
+    text-underline-offset: .22em;
+    text-decoration-thickness: 1px;
+  }
+  /* 上游 ui-font 在桌面与 IDE v2 模式以 !important 锁 --accent；提升特异性并用同层 !important 恢复第四色。 */
+  & > :is(p, ul, ol, blockquote, .md-table, table) a[href]:not([class]):not([role="button"]),
+  & > a[href]:not([class]):not([role="button"]),
+  & > :is(p, ul, ol, blockquote, .md-table, table) a.url-card[href]:not([role="button"]),
+  & > a.url-card[href]:not([role="button"]) {
+    color: var(--ol-prose-link, var(--ol-link)) !important;
+    text-decoration-line: underline !important;
+    text-decoration-color: currentColor !important;
+  }
+  & .ol-callout a[href]:not([class]):not([role="button"]),
+  & .ol-callout a.url-card[href]:not([role="button"]) {
+    color: var(--ol-prose-link, var(--ol-link)) !important;
+    text-decoration: underline !important;
+    text-decoration-color: currentColor !important;
+    text-underline-offset: .22em;
+    text-decoration-thickness: 1px;
+  }
+  & > :is(p, ul, ol, blockquote, .md-table, table) :is(u, ins),
+  & > :is(u, ins) {
+    text-decoration: underline;
+    text-decoration-color: var(--ol-emphasis, var(--ol-ink));
+    text-underline-offset: .22em;
+    text-decoration-thickness: 1.5px;
+  }
+  & a[href] :is(strong, code) { color: inherit; }
+  & a[href]:hover { text-decoration-thickness: 2px; }
+  & :is(.katex-display, .katex-display > .katex) { max-width: 100%; }
+  & .katex-display { overflow-x: auto; padding-block: .3em; }
+
+  /* 带容器的表格只有外壳滚动；直接 table 则保留基线的块级横滚。 */
+  & > :is(.md-table, table),
+  & > :is(ul, ol, details, .md-details) :is(.md-table, table) {
+    box-sizing: border-box;
+    max-width: 100%;
+    margin: calc(var(--ol-gap) + 4px) 0;
+    border-radius: 8px;
+    border: 1px solid var(--ol-line);
+    background: var(--ol-paper);
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+  }
+  & > .md-table > table,
+  & > :is(ul, ol, details, .md-details) .md-table > table {
+    display: table;
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    overflow: visible;
+  }
+  & > table, & > .md-table > table,
+  & > :is(ul, ol, details, .md-details) table {
+    font-size: max(13px, calc(var(--ol-size) - 2px));
+    line-height: 1.6;
+    font-variant-numeric: tabular-nums;
+    color: var(--ol-text);
+    border-spacing: 0;
+    border-collapse: separate;
+  }
+  & > :is(.md-table, table) :is(th, td),
+  & > :is(ul, ol, details, .md-details) :is(.md-table, table) :is(th, td) {
+    min-width: 4.5em;
+    padding: .58em .8em;
+    border: 0;
+    border-bottom: 1px solid var(--ol-line);
+    overflow-wrap: break-word;
+    word-break: normal;
+    vertical-align: top;
+  }
+  & > :is(.md-table, table) :is(td, th):not([align]),
+  & > :is(ul, ol, details, .md-details) :is(.md-table, table) :is(td, th):not([align]) { text-align: start; }
+  & > :is(.md-table, table) td:first-child,
+  & > :is(ul, ol, details, .md-details) :is(.md-table, table) td:first-child { min-width: 5.5em; color: var(--ol-ink); font-weight: 500; }
+  & > :is(.md-table, table) :is(td, th)[align="right"],
+  & > :is(ul, ol, details, .md-details) :is(.md-table, table) :is(td, th)[align="right"] { text-align: right; }
+  & > :is(.md-table, table) th,
+  & > :is(ul, ol, details, .md-details) :is(.md-table, table) th { background: var(--ol-table-head, var(--ol-soft)); color: var(--ol-title); font-weight: 600; }
+  & > :is(.md-table, table) tbody tr:last-child td,
+  & > :is(ul, ol, details, .md-details) :is(.md-table, table) tbody tr:last-child td { border-bottom: 0; }
+  & > :is(.md-table, table) tbody tr:hover td,
+  & > :is(ul, ol, details, .md-details) :is(.md-table, table) tbody tr:hover td { background: var(--ol-soft); }
+  & > :is(.md-table, table) td strong,
+  & > :is(ul, ol, details, .md-details) :is(.md-table, table) td strong { color: var(--ol-emphasis, var(--ol-ink)); font-weight: 700; font-size: 1.15em; }
+
+  & :not(pre) > code:not(.hljs) {
+    color: var(--ol-ink);
+    background: var(--ol-snippet-bg, var(--ol-soft));
+    /* font 简写会重置外层 strong 的字重，长路径在窄栏还要允许跨行换行。 */
+    font-family: var(--ol-mono);
+    font-weight: inherit;
+    font-size: .9em;
+    line-height: 1.55;
+    white-space: break-spaces;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+    padding: .1em .36em;
+    border-radius: 5px;
+    overflow-wrap: anywhere;
+  }
+  & > :is(p, ul, ol, blockquote, table, .md-table) :is(strong code, code strong):not(a *, pre *) {
+    color: var(--ol-emphasis, var(--ol-ink));
+    font-weight: 700;
+  }
+  & > pre, & > .code-card:not(.code-card--plain) {
+    background: var(--ol-snippet-bg, var(--ol-soft));
+    border: 1px solid var(--ol-line);
+    border-radius: 10px;
+    margin-block: var(--ol-gap);
+    box-shadow: none;
+    max-width: 100%;
+  }
+  & > pre, & > .code-card .code-card__body {
+    box-sizing: border-box;
+    font: max(13px, calc(var(--ol-size) - 2px))/1.6 var(--ol-mono);
+    color: var(--ol-ink);
+    tab-size: 4;
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+  }
+  & > .code-card .code-card__body {
+    background: transparent;
+    margin: 0;
+    border: 0;
+    box-shadow: none;
+  }
+  & > :is(pre, .code-card) code { font: inherit; background: none; color: inherit; padding: 0; }
+  /* 展开时右上角的复制按钮为绝对定位，给首行代码留足点击空间。 */
+  & > .code-card:not(.is-folded, .code-card--streaming, .code-card--settled, .code-card--plain) .code-card__body {
+    padding: 34px 14px 12px;
+  }
+  & > .code-card :is(.code-card__copy, .code-card__run):focus-visible { outline-offset: -2px; }
+}
+
+/* 保留工具自身的折叠、权限提示、差异红绿和运行状态，避免把可操作的确认项变成灰色旁注。 */
+:root:not([data-game="on"]) .chat .msg.assistant .msg__body {
+  & .agent-tool-step {
+    --atc-border: var(--ol-line);
+    --atc-text: var(--ol-text);
+    --atc-dim: var(--ol-muted);
+    --atc-bg: var(--ol-paper);
+    --atc-accent: var(--ol-cool);
+    --atc-mono: var(--ol-mono);
+    font: 13px/1.55 var(--ol-ui);
+  }
+  & .agent-tool-step > .agent-tool-row {
+    border-radius: 6px;
+    transition: background-color var(--ol-fast);
+  }
+  & .agent-tool-step:not(.agent-tool-step--askuser, .agent-tool-step--plan, .agent-tool-step--bare) > .agent-tool-row:hover {
+    background-color: var(--ol-soft);
+  }
+  & .agent-tool-step > .atc-viewport { border-color: var(--ol-line); }
+  & .think-card {
+    background: var(--ol-soft);
+    color: var(--ol-muted);
+    border-color: var(--ol-line);
+    border-radius: var(--ol-radius);
+    box-shadow: none;
+    font: 13px/1.65 var(--ol-ui);
+  }
+  & .agent-plan { color: var(--ol-text); font: 14px/1.6 var(--ol-ui); }
+  & .agent-plan__row--active { background: var(--ol-cool-bg); border-radius: 6px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-game="on"]) .chat .msg,
+  :root:not([data-game="on"]) .chat .msg :is(.agent-tool-step, .agent-seg, .think-card, .atc-viewport) {
+    animation: none;
+  }
+}
+
+/* 自定义壁纸皮肤下代码卡片保留半透底：上面的正文规则权重高，会把 ol-theme 的皮肤规则压回实底。 */
+:root:root[data-skin="on"]:not([data-theme="dark"]):not([data-game="on"]) :is(.chat, .ol-reading-preview) :is(.msg.assistant .msg__body, .msg.assistant .msg__body > .agent-seg, .msg.assistant .msg__body > .agent-card-group > .agent-seg, .msg.assistant .msg__body > .md-stream-tail, .msg.assistant .msg__body > .agent-seg > .md-stream-tail, .msg.assistant .msg__body > .agent-card-group > .agent-seg > .md-stream-tail) > .code-card:not(.code-card--plain) {
+  background: color-mix(in srgb, var(--editor-bg-opaque) 82%, transparent);
+}
+:root:root[data-skin="on"][data-theme="dark"]:not([data-game="on"]) :is(.chat, .ol-reading-preview) :is(.msg.assistant .msg__body, .msg.assistant .msg__body > .agent-seg, .msg.assistant .msg__body > .agent-card-group > .agent-seg, .msg.assistant .msg__body > .md-stream-tail, .msg.assistant .msg__body > .agent-seg > .md-stream-tail, .msg.assistant .msg__body > .agent-card-group > .agent-seg > .md-stream-tail) > .code-card:not(.code-card--plain) {
+  background: color-mix(in srgb, #0c0c0f 82%, transparent);
+  border-color: rgba(255, 255, 255, 0.12);
+}
+:root:root[data-skin="on"]:not([data-game="on"]) :is(.chat, .ol-reading-preview) :is(.msg.assistant .msg__body, .msg.assistant .msg__body > .agent-seg, .msg.assistant .msg__body > .agent-card-group > .agent-seg, .msg.assistant .msg__body > .md-stream-tail, .msg.assistant .msg__body > .agent-seg > .md-stream-tail, .msg.assistant .msg__body > .agent-card-group > .agent-seg > .md-stream-tail) > .code-card:not(.code-card--plain) .code-card__body {
+  background: transparent;
+}

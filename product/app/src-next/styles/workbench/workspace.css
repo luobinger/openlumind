@@ -1,0 +1,358 @@
+/* 只绘制面板表面，不给布局容器增加内外边距、变换或新裁剪区。
+   拖动分隔条、原生窗口按钮和嵌入式浏览器都依赖原有的坐标系。 */
+:root:not([data-game="on"]) {
+  --ol-well: var(--ol-rail);
+  --ol-sheet: var(--ol-paper);
+  --ol-trim: inset 0 0 0 1px var(--ol-line);
+  --ol-active: var(--ol-selected);
+  --ol-hover: color-mix(in srgb, var(--ol-ink) 6%, transparent);
+  --ol-surface-blur: none;
+}
+
+/* 保留壁纸强度；文字背板只透出少量底色。侧栏和正文各绘一层。 */
+@media not all and (prefers-reduced-transparency: reduce) {
+  :root[data-skin="on"]:not([data-game="on"]) {
+    --ol-veil: clamp(66%, var(--skin-panel-a, 76%), 100%);
+    --ol-well: color-mix(in srgb, var(--ol-rail) var(--ol-veil), transparent);
+    --ol-sheet: color-mix(in srgb, var(--ol-paper) max(93%, var(--ol-veil)), transparent);
+    --ol-surface-blur: var(--skin-blur, var(--ol-blur));
+  }
+}
+
+/* 自定义软件皮肤：消除多层叠加，统一亮/暗双模式透出 */
+:root:root[data-skin="on"][data-ui-mode="desktop"][data-desk-skin="v2"]:not([data-theme="dark"]) {
+  --desk-page: color-mix(in srgb, color-mix(in srgb, var(--text) 2%, var(--editor-bg-opaque)) var(--skin-panel-a), transparent);
+}
+
+:root:root[data-skin="on"]:not([data-ui-mode="desktop"])[data-ide-skin="v2"]:not([data-theme="dark"]) {
+  --ide-page: color-mix(in srgb, color-mix(in srgb, var(--text) 2.5%, var(--editor-bg-opaque)) var(--skin-panel-a), transparent);
+}
+
+:root:root[data-skin="on"]:not([data-ui-mode="desktop"])[data-ide-skin="v2"][data-theme="dark"] {
+  --ide-page: color-mix(in srgb, color-mix(in srgb, #000 38%, var(--bg-opaque)) var(--skin-panel-a), transparent);
+}
+
+:root:root[data-skin="on"] .layout {
+  background: transparent;
+}
+
+:root:root[data-skin="on"][data-ui-mode="desktop"][data-desk-skin="v2"] .layout .panel.assistant {
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+:root:root[data-skin="on"][data-ui-mode="desktop"][data-desk-skin="v2"] .panel.assistant > .desk-side {
+  background: var(--desk-page);
+  -webkit-backdrop-filter: var(--skin-blur);
+  backdrop-filter: var(--skin-blur);
+}
+
+:root:root[data-skin="on"][data-ui-mode="desktop"][data-desk-skin="v2"] .panel.assistant:before {
+  background: var(--panel-solid);
+  -webkit-backdrop-filter: var(--skin-blur);
+  backdrop-filter: var(--skin-blur);
+}
+
+:root:root[data-skin="on"]:not([data-ui-mode="desktop"])[data-ide-skin="v2"] .panel.assistant > .panel__head--assistant {
+  background: transparent;
+}
+
+:root:root[data-skin="on"] .panel.assistant > .composer {
+  background: transparent;
+}
+
+:root:root[data-skin="on"]:not([data-theme="dark"]) .composer__box {
+  background: color-mix(in srgb, var(--editor-bg-opaque) 72%, transparent);
+  border-color: color-mix(in srgb, var(--text) 14%, transparent);
+}
+
+:root:root[data-skin="on"][data-theme="dark"] .composer__box {
+  background: color-mix(in srgb, #101011 72%, transparent);
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+:root:root[data-skin="on"]:not([data-desk-skin="v2"]):not([data-ide-skin="v2"]) .think-card {
+  background: var(--panel-2);
+  border-color: var(--line);
+}
+
+:root:root[data-skin="on"]:not([data-theme="dark"]) .code-card:not(.code-card--plain) {
+  background: color-mix(in srgb, var(--editor-bg-opaque) 82%, transparent);
+}
+
+:root:root[data-skin="on"][data-theme="dark"] .code-card:not(.code-card--plain) {
+  background: color-mix(in srgb, #0c0c0f 82%, transparent);
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+:root:root[data-skin="on"] .code-card:not(.code-card--plain) .code-card__body {
+  background: transparent;
+}
+
+:root:not([data-game="on"]) :is(.titlebar, .statusbar, .explorer, .desk-side, .desk-pane-head, .terminal-panel__head) {
+  font-family: var(--ol-ui);
+  color: var(--ol-text);
+}
+
+:root:not([data-game="on"]) :is(.titlebar, .statusbar) {
+  border-color: var(--ol-line);
+  box-shadow: var(--ol-highlight);
+}
+
+:root:not([data-game="on"]) :is(.uim-switch, .desk-files__filter) {
+  background: color-mix(in srgb, var(--ol-frame) 70%, var(--ol-paper));
+  box-shadow: var(--ol-inset);
+  border-color: var(--ol-line);
+}
+
+:root:not([data-game="on"]) .desk-files__filter:focus-within {
+  background: var(--ol-paper);
+  box-shadow: var(--ol-inset), var(--ol-focus);
+  border-color: var(--ol-cool);
+}
+
+/* Agent 的中间列实际由伪元素铺底；父面板透空，才能避免壁纸叠两遍。 */
+:root[data-ui-mode="desktop"][data-desk-skin="v2"]:not([data-game="on"]) {
+  --desk-page: var(--ol-rail);
+  --desk-card: var(--ol-paper);
+  --desk-win-card: var(--ol-paper);
+  --desk-card-ring: var(--ol-line);
+}
+
+:root[data-ui-mode="desktop"][data-desk-skin="v2"]:not([data-game="on"]) .layout,
+:root[data-ui-mode="desktop"][data-desk-skin="v2"]:not([data-game="on"]) .layout .panel.assistant {
+  background: transparent;
+}
+
+:root:root[data-ui-mode="desktop"][data-desk-skin="v2"]:not([data-game="on"]) .panel.assistant > .desk-side {
+  background: var(--ol-well);
+  -webkit-backdrop-filter: var(--ol-surface-blur);
+  backdrop-filter: var(--ol-surface-blur);
+  box-shadow: var(--ol-sidebar);
+}
+
+:root:root[data-ui-mode="desktop"][data-desk-skin="v2"]:not([data-game="on"]) .panel.assistant::before {
+  background: var(--ol-sheet);
+  border-radius: var(--ol-panel-radius);
+  box-shadow: var(--ol-trim);
+  -webkit-backdrop-filter: var(--ol-surface-blur);
+  backdrop-filter: var(--ol-surface-blur);
+}
+
+:root[data-ui-mode="desktop"]:not([data-game="on"]) :is(.desk-sec__label, .desk-side-label, .desk-sess__age, .desk-account__plan) {
+  color: var(--ol-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+:root[data-ui-mode="desktop"]:not([data-game="on"]) :is(.desk-folder__name, .desk-account__name, .desk-title__name) {
+  color: var(--ol-ink);
+  font-weight: 600;
+}
+
+:root[data-ui-mode="desktop"]:not([data-game="on"]) :is(.desk-side-btn, .desk-sess, .desk-folder__head) {
+  font-size: 13px;
+}
+
+:root[data-ui-mode="desktop"]:not([data-game="on"]) .desk-account {
+  border-color: var(--ol-line);
+  box-shadow: none;
+}
+
+:root[data-ui-mode="desktop"]:not([data-game="on"]) .desk-pane-head {
+  background: var(--ol-well);
+  box-shadow: none;
+  border-color: var(--ol-line);
+}
+
+/* IDE 原生标题栏下的菜单定位和面板宽度由宿主负责。分栏用内描边，避免挤压编辑器。 */
+:root:not([data-ui-mode="desktop"]):not([data-game="on"])[data-ide-skin="v2"] {
+  --ide-page: var(--ol-rail);
+  --ide-tab-line: var(--ol-muted);
+}
+
+:root:not([data-ui-mode="desktop"]):not([data-game="on"]) :is(.titlebar, .statusbar, .layout .panel.explorer) {
+  background: var(--ol-well);
+  -webkit-backdrop-filter: var(--ol-surface-blur);
+  backdrop-filter: var(--ol-surface-blur);
+  box-shadow: var(--ol-sidebar);
+  border-color: var(--ol-line);
+}
+
+:root:not([data-ui-mode="desktop"]):not([data-game="on"])[data-ide-skin="v2"] .layout .panel.assistant,
+:root:not([data-game="on"]) .layout .editorwrap {
+  background: var(--ol-sheet);
+  box-shadow: var(--ol-trim);
+}
+
+:root:not([data-ui-mode="desktop"]):not([data-game="on"]) .layout :is(.panel__head--assistant, .tabs) {
+  background: var(--ol-key);
+  border-color: var(--ol-line);
+  box-shadow: var(--ol-highlight), inset 0 -1px 0 var(--ol-line);
+}
+
+:root:not([data-ui-mode="desktop"]):not([data-game="on"]) :is(#chatTabBar .chat-tab.is-active, #tabs .tab.is-active, .explorer .seg__btn.is-active) {
+  color: var(--ol-ink);
+  background: var(--ol-active);
+  border-bottom-color: transparent;
+  box-shadow: inset 0 -2px 0 var(--ol-muted);
+  font-weight: 600;
+}
+
+:root:not([data-game="on"]) .layout .panel-sash:hover,
+:root:not([data-game="on"]) .layout .editor-sash:hover,
+:root:not([data-game="on"]) .layout .terminal-panel__resize:hover {
+  background: var(--ol-jade);
+}
+
+:root:not([data-game="on"]) .layout .terminal-panel {
+  --term-head-1: var(--ol-rail);
+  --term-head-2: var(--ol-rail);
+  --term-accent: var(--ol-ink);
+  --term-accent-soft: var(--ol-selected);
+  --term-accent-border: var(--ol-line);
+  border-top-color: var(--ol-line);
+  box-shadow: var(--ol-inset);
+}
+
+:root:not([data-game="on"]) .layout .terminal-panel__head {
+  background: var(--ol-key);
+  box-shadow: var(--ol-highlight), inset 0 -1px 0 var(--ol-line);
+}
+
+/* 侧栏沿用虚拟列表的行高，内描边不会挤压文件名、运行态图标或重命名输入框。 */
+:root:not([data-game="on"]) :is(.uim-seg, .desk-tbtn, .desk-side-btn, .desk-folder__head, .desk-sess, .chat-tab, .titlebar .tbtn, .titlebar .tb-menu__btn) {
+  transition: background-color var(--ol-fast), color var(--ol-fast), box-shadow var(--ol-fast);
+}
+
+:root:not([data-game="on"]) :is(.tree, .desk-files__body) .row.is-active {
+  color: var(--ol-ink);
+  font-weight: 600;
+}
+
+:root:not([data-game="on"]) :is(.tree, .desk-files__body) .row.is-active::before {
+  background: var(--ol-active);
+  box-shadow: var(--ol-highlight);
+}
+
+:root:not([data-game="on"]) :is(.tree, .desk-files__body) .row.is-selected::before {
+  background: var(--ol-selected);
+}
+
+:root:not([data-game="on"]) :is(.tree, .desk-files__body) .row.is-selected.is-active::before {
+  background: var(--ol-selected);
+  box-shadow: inset 2px 0 var(--ol-cool);
+}
+
+:root:not([data-game="on"]) :is(.row-drag-ghost, .desk-drag-ghost) {
+  background: var(--ol-glass);
+  border-color: var(--ol-line);
+  color: var(--ol-ink);
+  box-shadow: var(--ol-highlight), var(--ol-float);
+}
+
+:root:not([data-game="on"]) :is(.uim-seg, .desk-tbtn, .desk-side-btn, .desk-folder__head, .desk-sess, .titlebar .tbtn, .titlebar .tb-menu__btn, .desk-files__hit):not(:disabled):hover,
+:root[data-ui-mode="desktop"]:not([data-game="on"]) #chatTabBar .chat-tab:hover {
+  background: var(--ol-hover);
+  border-radius: 6px;
+  color: var(--ol-ink);
+}
+
+:root:not([data-game="on"]) .uim-switch .uim-seg.is-on,
+:root[data-ui-mode="desktop"]:not([data-game="on"]) .desk-side .desk-sess.is-active,
+:root[data-ui-mode="desktop"]:not([data-game="on"]) #chatTabBar .chat-tab.is-active,
+:root[data-ui-mode="desktop"]:not([data-game="on"]) .desk-pane-head > #tabs .tab.is-active,
+:root:not([data-game="on"]) .layout .terminal-panel .term-tab.is-active {
+  color: var(--ol-ink);
+  background: var(--ol-active);
+  box-shadow: inset 0 0 0 1px var(--ol-line);
+  border-radius: 6px;
+  font-weight: 600;
+}
+
+:root:not([data-game="on"]) :is(.uim-seg, .desk-side-btn, .desk-sess, .desk-tbtn, .titlebar .tbtn):enabled:active {
+  box-shadow: var(--ol-inset);
+  transition: box-shadow var(--ol-press);
+}
+
+:root:not([data-game="on"]) .editorwrap .welcome {
+  background: var(--ol-sheet);
+}
+
+:root:not([data-game="on"]) .editorwrap .welcome h1,
+:root:not([data-game="on"]) .panel.assistant .chat-opening__title {
+  font-family: var(--ol-ui);
+  font-weight: 600;
+  color: var(--ol-ink);
+  text-wrap: balance;
+  line-height: 1.35;
+}
+
+:root:not([data-game="on"]) .editorwrap .welcome h1::before {
+  content: '';
+  display: inline-block;
+  width: 1.4em;
+  height: 1.4em;
+  vertical-align: -.33em;
+  margin-right: .36em;
+  background: url('/logo.png') center / contain no-repeat;
+}
+
+:root:not([data-game="on"]) .layout :is(.welcome p, .empty p, .desk-pane-empty__body, .desk-empty__text) {
+  color: var(--ol-muted);
+  font: 400 14px/1.7 var(--ol-ui);
+}
+
+:root:not([data-game="on"]) .layout :is(.welcome, .empty) button.bg-primary {
+  background: var(--ol-primary);
+  color: var(--ol-on-action);
+  border-radius: var(--ol-radius);
+  box-shadow: var(--ol-shadow);
+  transition: box-shadow var(--ol-fast), filter var(--ol-fast);
+}
+
+:root:not([data-game="on"]) .layout :is(.welcome, .empty) button.bg-primary:enabled:hover {
+  filter: brightness(1.04);
+  opacity: 1;
+}
+
+:root:not([data-game="on"]) .layout :is(.welcome, .empty) button.bg-primary:enabled:active {
+  box-shadow: var(--ol-inset);
+  transition: box-shadow var(--ol-press);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-game="on"]) .layout :is(.welcome, .empty) button.bg-primary:enabled:active {
+    translate: 0 1px;
+  }
+}
+
+/* 原生材质（macOS 主窗口）：仅外框透明，正文卡片、编辑器、终端、文件窗格头与浮层保持实底。 */
+:root:is([data-ui-mode="desktop"][data-desk-skin="v2"], :not([data-ui-mode="desktop"])[data-ide-skin="v2"])[data-ol-material="on"]:not([data-skin="on"]):not([data-game="on"]) {
+  --ol-glaze: color-mix(in srgb, var(--ol-rail) 64%, transparent);
+  --desk-page: transparent;
+  --ide-page: transparent;
+  background: var(--ol-glaze);
+}
+
+:root:is([data-ui-mode="desktop"][data-desk-skin="v2"], :not([data-ui-mode="desktop"])[data-ide-skin="v2"])[data-ol-material="on"]:not([data-skin="on"]):not([data-game="on"]) body {
+  background: transparent;
+}
+
+:root:is([data-ui-mode="desktop"][data-desk-skin="v2"], :not([data-ui-mode="desktop"])[data-ide-skin="v2"])[data-ol-material="on"]:not([data-skin="on"]):not([data-game="on"]):not([data-ui-mode="desktop"]) :is(.titlebar, .statusbar, .layout .panel.explorer),
+:root:is([data-ui-mode="desktop"][data-desk-skin="v2"], :not([data-ui-mode="desktop"])[data-ide-skin="v2"])[data-ol-material="on"]:not([data-skin="on"]):not([data-game="on"])[data-ui-mode="desktop"] .panel.assistant > .desk-side {
+  --ol-active: color-mix(in srgb, var(--ol-ink) 10%, transparent);
+  --ol-selected: var(--ol-active);
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+}
+
+:root:is([data-ui-mode="desktop"][data-desk-skin="v2"], :not([data-ui-mode="desktop"])[data-ide-skin="v2"])[data-ol-material="on"]:not([data-skin="on"]):not([data-game="on"])[data-ui-mode="desktop"] .panel.assistant::before {
+  box-shadow: var(--ol-trim), var(--ol-sidebar);
+}
+
+:root:is([data-ui-mode="desktop"][data-desk-skin="v2"], :not([data-ui-mode="desktop"])[data-ide-skin="v2"])[data-ol-material="on"]:not([data-skin="on"]):not([data-game="on"])[data-ui-mode="desktop"] body:is(.has-feature-panel, .has-mpm-overlay) {
+  --desk-page: var(--ol-rail);
+}

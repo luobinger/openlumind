@@ -1,0 +1,51 @@
+/* 工作区使用中性层次；输入、浮层高于阅读区。品牌色只表达操作和状态。 */
+:root:not([data-game="on"]) {
+  --font: var(--ol-ui-system);
+}
+
+:root:root:not([data-game="on"]) :is(.feature-panel, .rtg-picker__menu) {
+  --font: var(--ol-ui-system);
+  --font-ui: var(--ol-ui-system);
+  --font-sans: var(--ol-ui-system);
+  font-family: var(--ol-ui-system);
+}
+
+/* 游戏模式跟随自身像素字体；锁界面字体时不抹掉它。 */
+:root[data-game="on"] {
+  --ol-ui: var(--font, var(--ol-ui-system));
+}
+
+:root:root:not([data-game="on"]) {
+  --text: var(--ol-text);
+  --text-dim: var(--ol-muted);
+  --line: var(--ol-line);
+  --accent: var(--ol-cool);
+  --accent-solid: var(--ol-action);
+  --accent-on: var(--ol-on-action);
+  --accent-soft: var(--ol-selected);
+  --ol-link: var(--ol-cool);
+}
+
+:root:not([data-game="on"]) :is(.chat, .desk-side, .explorer, .settings-dropdown) {
+  scrollbar-width: thin;
+  scrollbar-color: var(--ol-thumb) transparent;
+}
+
+:root:not([data-game="on"]) :is(.titlebar, .panel, .settings-dropdown) :is(button, a, [role="tab"]):focus-visible {
+  outline: 2px solid var(--ol-cool);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --ol-fast: 0s;
+    --ol-press: 0s;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :root:root {
+    --ol-glass: var(--ol-card);
+    --ol-blur: none;
+  }
+}

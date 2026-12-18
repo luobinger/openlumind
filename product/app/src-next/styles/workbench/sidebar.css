@@ -1,0 +1,476 @@
+/* 侧栏精修：统一覆盖 Agent 侧栏与 IDE 资源管理器/聊天栏，不碰透明框架规则。 */
+
+/* ── Agent 模式侧栏（.panel.assistant > .desk-side） ──────────────────── */
+
+:root[data-ui-mode="desktop"]:not([data-game="on"]) .panel.assistant > .desk-side .desk-side-head {
+  gap: 5px;
+  padding: 10px 10px 12px;
+  margin-bottom: 2px;
+  position: relative;
+}
+
+:root[data-ui-mode="desktop"]:not([data-game="on"]) .panel.assistant > .desk-side .desk-side-head::after {
+  content: "";
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 0;
+  height: 1px;
+  background: var(--ol-line);
+  pointer-events: none;
+}
+
+:root[data-ui-mode="desktop"]:not([data-game="on"]) .panel.assistant > .desk-side .uim-switch--side {
+  margin-bottom: 4px;
+}
+
+:root[data-ui-mode="desktop"]:not([data-game="on"]) .panel.assistant > .desk-side .desk-side-btn {
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
+  font-size: 13px;
+  gap: 8px;
+  transition: background-color var(--ol-fast), color var(--ol-fast), box-shadow var(--ol-fast), transform var(--ol-fast);
+}
+
+:root[data-ui-mode="desktop"]:not([data-game="on"]) .panel.assistant > .desk-side .desk-side-btn[data-act="new"] {
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 9px;
+  font-weight: 550;
+  color: var(--ol-ink);
+  background: color-mix(in srgb, var(--ol-card) 82%, transparent);
+  box-shadow: inset 0 0 0 1px var(--ol-line), 0 1px 2px color-mix(in srgb, var(--ol-ink) 6%, transparent);
+}
+
+:root[data-ui-mode="desktop"]:not([data-game="on"]) .panel.assistant > .desk-side .desk-side-btn[data-act="new"] .ic {
+  color: var(--ol-ink);
+}
+
+:root[data-ui-mode="desktop"]:not([data-game="on"]) .panel.assistant > .desk-side .desk-side-btn[data-act="new"]:hover {
+  background: var(--ol-active);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ol-ink) 18%, transparent), 0 1px 3px color-mix(in srgb, var(--ol-ink) 8%, transparent);
+}
+
+:root[data-ui-mode="desktop"]:not([data-game="on"]) .panel.assistant > .desk-side .desk-side-btn[data-act="new"]:active {
+  transform: scale(0.99);
+}
+
+:root[data-ui-mode="desktop"]:not([data-game="on"]) .panel.assistant > .desk-side .desk-side-btn[data-act="history"] {
+  height: 30px;
+  color: var(--ol-muted);
+  font-weight: 450;
+}
+
+:root[data-ui-mode="desktop"]:not([data-game="on"]) .panel.assistant > .desk-side .desk-side-btn[data-act="history"]:hover {
+  background: var(--ol-hover);
+  color: var(--ol-ink);
+}
+
+:root[data-ui-mode="desktop"]:not([data-game="on"]) .panel.assistant > .desk-side .desk-sec {
+  min-height: 24px;
+  margin: 10px 10px 4px 12px;
+  gap: 4px;
+}
+
+:root[data-ui-mode="desktop"]:not([data-game="on"]) .panel.assistant > .desk-side .desk-sec__label {
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  color: var(--ol-muted);
+}
+
+:root[data-ui-mode="desktop"]:not([data-game="on"]) .panel.assistant > .desk-side .desk-sec__btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  color: var(--ol-muted);
+}
+
+:root[data-ui-mode="desktop"]:not([data-game="on"]) .panel.assistant > .desk-side .desk-sec__btn:hover,
+:root[data-ui-mode="desktop"]:not([data-game="on"]) .panel.assistant > .desk-side .desk-sec__btn[aria-expanded="true"] {
+  background: var(--ol-hover);
+  color: var(--ol-ink);
+}
+
+:root[data-ui-mode="desktop"]:not([data-game="on"]) .panel.assistant > .desk-side .desk-folders {
+  padding: 2px 8px 12px;
+  gap: 2px;
+}
+
+:root[data-ui-mode="desktop"]:not([data-game="on"]) .panel.assistant > .desk-side .desk-folders::-webkit-scrollbar {
+  width: 5px;
+}
+
+:root[data-ui-mode="desktop"]:not([data-game="on"]) .panel.assistant > .desk-side .desk-folders::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--ol-ink) 14%, transparent);
+  border-radius: 999px;
+}
+
+:root[data-ui-mode="desktop"]:not([data-game="on"]) .panel.assistant > .desk-side .desk-folders::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--ol-ink) 26%, transparent);
+}
+
+:root[data-ui-mode="desktop"]:not([data-game="on"]) .panel.assistant > .desk-side .desk-folder__head {
+  height: 30px;
+  border-radius: 7px;
+  padding: 0 30px 0 8px;
+  gap: 7px;
+  font-size: 13.5px;
+}
+
+:root[data-ui-mode="desktop"]:not([data-game="on"]) .panel.assistant > .desk-side .desk-folder.is-current > .desk-folder__row > .desk-folder__head {
+  background: var(--ol-active);
+  box-shadow: inset 0 0 0 1px var(--ol-line);
+}
+
+:root[data-ui-mode="desktop"]:not([data-game="on"]) .panel.assistant > .desk-side .desk-folder__add {
+  top: 50%;
+  transform: translateY(-50%);
+  right: 4px;
+  border-radius: 6px;
+  transition: opacity var(--ol-fast), background-color var(--ol-fast), color var(--ol-fast);
+}
+
+:root[data-ui-mode="desktop"]:not([data-game="on"]) .panel.assistant > .desk-side .desk-folder.is-open > .desk-folder__list,
+:root[data-ui-mode="desktop"]:not([data-game="on"]) .panel.assistant > .desk-side .desk-section.is-open > .desk-folder__list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin-bottom: 6px;
+}
+
+:root[data-ui-mode="desktop"]:not([data-game="on"]) .panel.assistant > .desk-side .desk-sess {
+  height: 30px;
+  border-radius: 7px;
+  font-size: 13.5px;
+  gap: 7px;
+  position: relative;
+}
+
+:root[data-ui-mode="desktop"]:not([data-game="on"]) .panel.assistant > .desk-side .desk-sess.is-active::after {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: 7px;
+  bottom: 7px;
+  width: 3px;
+  border-radius: 999px;
+  background: var(--ol-action);
+  pointer-events: none;
+}
+
+:root[data-ui-mode="desktop"]:not([data-game="on"]) .panel.assistant > .desk-side .desk-sess.is-child::before {
+  background: var(--ol-line);
+}
+
+:root[data-ui-mode="desktop"]:not([data-game="on"]) .panel.assistant > .desk-side .desk-sess__age {
+  font-size: 11px;
+  color: var(--ol-muted);
+  font-variant-numeric: tabular-nums;
+  flex: none;
+}
+
+:root[data-ui-mode="desktop"]:not([data-game="on"]) .panel.assistant > .desk-side .desk-sess.has-x:hover .desk-sess__age {
+  display: none;
+}
+
+:root[data-ui-mode="desktop"]:not([data-game="on"]) .panel.assistant > .desk-side .desk-sess__x {
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+}
+
+:root[data-ui-mode="desktop"]:not([data-game="on"]) .panel.assistant > .desk-side .desk-more {
+  height: 28px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  color: var(--ol-muted);
+}
+
+/* 近期对话按时间段分组（sidebar.js 注入 .ol-time-group） */
+:root[data-ui-mode="desktop"]:not([data-game="on"]) .panel.assistant > .desk-side .desk-chats {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+:root[data-ui-mode="desktop"]:not([data-game="on"]) .ol-time-group {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+:root[data-ui-mode="desktop"]:not([data-game="on"]) .ol-time-group + .ol-time-group {
+  margin-top: 8px;
+}
+
+:root[data-ui-mode="desktop"]:not([data-game="on"]) .ol-time-group__head {
+  width: 100%;
+  height: 26px;
+  padding: 0 8px 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ol-muted);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font: 600 11.5px/1 var(--ol-ui);
+  letter-spacing: 0.02em;
+  text-align: left;
+  transition: background-color var(--ol-fast), color var(--ol-fast);
+}
+
+:root[data-ui-mode="desktop"]:not([data-game="on"]) .ol-time-group__head:hover {
+  background: var(--ol-hover);
+  color: var(--ol-ink);
+}
+
+:root[data-ui-mode="desktop"]:not([data-game="on"]) .ol-time-group__chev {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  opacity: 0.72;
+  transition: transform var(--ol-fast), opacity var(--ol-fast);
+}
+
+:root[data-ui-mode="desktop"]:not([data-game="on"]) .ol-time-group:not([data-collapsed="1"]) .ol-time-group__chev {
+  transform: rotate(90deg);
+}
+
+:root[data-ui-mode="desktop"]:not([data-game="on"]) .ol-time-group__count {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.7;
+}
+
+:root[data-ui-mode="desktop"]:not([data-game="on"]) .ol-time-group__list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+:root[data-ui-mode="desktop"]:not([data-game="on"]) .ol-time-group[data-collapsed="1"] > .ol-time-group__list {
+  display: none;
+}
+
+:root[data-ui-mode="desktop"]:not([data-game="on"]) .ol-time-group__list .desk-sess {
+  padding: 0 8px 0 26px;
+}
+
+/* Agent 侧栏空状态与底部账户条 */
+:root[data-ui-mode="desktop"]:not([data-game="on"]) .panel.assistant > .desk-side .desk-empty__art {
+  color: color-mix(in srgb, var(--ol-muted) 42%, transparent);
+}
+
+:root[data-ui-mode="desktop"]:not([data-game="on"]) .panel.assistant > .desk-side .desk-empty__text {
+  color: var(--ol-muted);
+}
+
+:root[data-ui-mode="desktop"]:not([data-game="on"]) .panel.assistant > .desk-side .desk-empty__retry {
+  border-color: var(--ol-line);
+  border-radius: 7px;
+  color: var(--ol-ink);
+}
+
+:root[data-ui-mode="desktop"]:not([data-game="on"]) .panel.assistant > .desk-side .desk-foot {
+  padding: 8px 8px 10px;
+}
+
+:root[data-ui-mode="desktop"]:not([data-game="on"]) .panel.assistant > .desk-side .desk-foot::before {
+  left: 10px;
+  right: 10px;
+  border-top: 1px solid var(--ol-line);
+}
+
+:root[data-ui-mode="desktop"]:not([data-game="on"]) .panel.assistant > .desk-side .desk-account {
+  gap: 4px;
+}
+
+:root[data-ui-mode="desktop"]:not([data-game="on"]) .panel.assistant > .desk-side .desk-account__me {
+  height: 38px;
+  border-radius: 9px;
+  padding: 0 8px 0 6px;
+  font-size: 13.5px;
+}
+
+:root[data-ui-mode="desktop"]:not([data-game="on"]) .panel.assistant > .desk-side .desk-account__avatar {
+  background: color-mix(in srgb, var(--ol-ink) 8%, transparent);
+  box-shadow: inset 0 0 0 1px var(--ol-line);
+  font-size: 12px;
+  color: var(--ol-ink);
+}
+
+:root[data-ui-mode="desktop"]:not([data-game="on"]) .panel.assistant > .desk-side .desk-account__gear {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  color: var(--ol-muted);
+  transition: background-color var(--ol-fast), color var(--ol-fast);
+}
+
+:root[data-ui-mode="desktop"]:not([data-game="on"]) .panel.assistant > .desk-side .desk-account__gear:hover {
+  background: var(--ol-hover);
+  color: var(--ol-ink);
+}
+
+
+/* ── IDE 编辑模式侧栏（.layout .panel.explorer 与右侧对话标签栏） ─────── */
+
+:root:not([data-ui-mode="desktop"]):not([data-game="on"]) .layout .panel.explorer > .panel__head {
+  height: auto;
+  min-height: 38px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--ol-line);
+  background: transparent;
+}
+
+:root:not([data-ui-mode="desktop"]):not([data-game="on"]) .layout .panel.explorer #sideTabs.seg {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  width: 100%;
+  margin: 0;
+  padding: 3px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--ol-ink) 5%, transparent);
+  box-shadow: inset 0 0 0 1px var(--ol-line);
+}
+
+:root:not([data-ui-mode="desktop"]):not([data-game="on"]) .layout .panel.explorer #sideTabs.seg .seg__btn {
+  height: 26px;
+  flex: 1 1 0;
+  padding: 0 8px;
+  border: 0;
+  border-bottom: 0;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ol-muted);
+  background: transparent;
+  box-shadow: none;
+  transition: background-color var(--ol-fast), color var(--ol-fast), box-shadow var(--ol-fast);
+}
+
+:root:not([data-ui-mode="desktop"]):not([data-game="on"]) .layout .panel.explorer #sideTabs.seg .seg__btn:hover:not(.is-active) {
+  background: var(--ol-hover);
+  color: var(--ol-ink);
+}
+
+:root:not([data-ui-mode="desktop"]):not([data-game="on"]) .layout .panel.explorer #sideTabs.seg .seg__btn.is-active,
+:root:not([data-ui-mode="desktop"]):not([data-game="on"]) .layout .panel.explorer #sideTabs.seg .seg__btn[aria-selected="true"] {
+  color: var(--ol-ink);
+  font-weight: 600;
+  background: color-mix(in srgb, var(--ol-card) 92%, transparent);
+  border-bottom-color: transparent;
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--ol-ink) 8%, transparent), inset 0 0 0 1px var(--ol-line);
+}
+
+:root:not([data-ui-mode="desktop"]):not([data-game="on"]) .layout .panel.explorer .explorer__bar {
+  height: 32px;
+  padding: 0 8px 0 12px;
+  border-bottom: 1px solid color-mix(in srgb, var(--ol-line) 72%, transparent);
+}
+
+:root:not([data-ui-mode="desktop"]):not([data-game="on"]) .layout .panel.explorer .explorer__root {
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ol-muted);
+}
+
+:root:not([data-ui-mode="desktop"]):not([data-game="on"]) .layout .panel.explorer .explorer__tools {
+  gap: 2px;
+}
+
+:root:not([data-ui-mode="desktop"]):not([data-game="on"]) .layout .panel.explorer .explorer__tools .tbtn {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  color: var(--ol-muted);
+}
+
+:root:not([data-ui-mode="desktop"]):not([data-game="on"]) .layout .panel.explorer .explorer__tools .tbtn:hover {
+  background: var(--ol-hover);
+  color: var(--ol-ink);
+}
+
+:root:not([data-ui-mode="desktop"]):not([data-game="on"]) .layout .panel.explorer #tree {
+  padding: 4px 0 8px;
+}
+
+:root:not([data-ui-mode="desktop"]):not([data-game="on"]) .layout .panel.explorer #tree .row {
+  height: 24px;
+  font-size: 13px;
+  gap: 6px;
+}
+
+:root:not([data-ui-mode="desktop"]):not([data-game="on"]) .layout .panel.explorer #tree .children::after {
+  background: color-mix(in srgb, var(--ol-line) 85%, transparent);
+}
+
+:root:not([data-ui-mode="desktop"]):not([data-game="on"]) .layout .panel.explorer #tree .children:hover::after {
+  background: color-mix(in srgb, var(--ol-ink) 22%, transparent);
+}
+
+:root:not([data-ui-mode="desktop"]):not([data-game="on"]) .layout .panel.explorer .git-timeline {
+  padding: 4px 6px 8px;
+}
+
+:root:not([data-ui-mode="desktop"]):not([data-game="on"]) .layout .panel.explorer .git-timeline__row {
+  border-radius: 7px;
+  padding: 6px 10px 6px 12px;
+  transition: background-color var(--ol-fast);
+}
+
+:root:not([data-ui-mode="desktop"]):not([data-game="on"]) .layout .panel.explorer .git-timeline__row:hover {
+  background: var(--ol-hover);
+}
+
+:root:not([data-ui-mode="desktop"]):not([data-game="on"]) .layout .panel.explorer .empty {
+  color: var(--ol-muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+  padding: 20px 14px;
+}
+
+/* IDE 模式右侧对话标签栏去掉旧式 2px 下划线，统一胶囊选区 */
+:root:not([data-ui-mode="desktop"]):not([data-game="on"]) #chatTabBar {
+  gap: 3px;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--ol-line);
+}
+
+:root:not([data-ui-mode="desktop"]):not([data-game="on"]) #chatTabBar .chat-tab {
+  height: 28px;
+  border-radius: 7px;
+  border-bottom: 0;
+  padding: 0 8px;
+}
+
+:root:not([data-ui-mode="desktop"]):not([data-game="on"]) #chatTabBar .chat-tab:hover:not(.is-active) {
+  background: var(--ol-hover);
+  color: var(--ol-ink);
+}
+
+:root:not([data-ui-mode="desktop"]):not([data-game="on"]) #chatTabBar .chat-tab.is-active {
+  background: var(--ol-active);
+  color: var(--ol-ink);
+  border-bottom-color: transparent;
+  box-shadow: inset 0 0 0 1px var(--ol-line);
+  font-weight: 600;
+}
+
+:root:not([data-ui-mode="desktop"]):not([data-game="on"]) .panel.assistant > .panel__head--assistant .assistant__action {
+  border-radius: 6px;
+}
+
+:root:not([data-ui-mode="desktop"]):not([data-game="on"]) .panel.assistant > .panel__head--assistant .assistant__action:hover {
+  background: var(--ol-hover);
+  color: var(--ol-ink);
+}

@@ -15,3 +15,5 @@ export {
   type ErrorBoundaryFallbackContext,
   type ErrorBoundaryProps,
 } from "./ErrorBoundary";
+export * from "./icons";
+export * from "./ui";
