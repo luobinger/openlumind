@@ -1,12 +1,12 @@
 ---
 status: active
-verified_at: 2026-12-07
+verified_at: 2026-12-18
 source_of_truth: product/app/src-tauri, product/local_brain_gateway, product/release/frontend, product/server/prompts/tools_01431.json
 ---
 
 # 与 Mr. Day One 的差距与对齐清单
 
-> **阶段快照提示（2026-12-07 基线盘点）**：本文属于 2026-12-07 基线盘点；文中提及的加密回落、HOME 读越界、F0 开关、87 工具与记忆早期缺口均已在后续迭代修复，现行能力差集与待办统一见 [HANDOFF.md](../status/HANDOFF.md) 与 [mdo_capability_gap_2026-12-15.md](../status/evidence/mdo_capability_gap_2026-12-15.md)。
+> **阶段快照提示（2026-12-07 基线盘点，2026-12-18 同步进展）**：本文正文保留 2026-12-07 初始盘点；文中提及的加密回落、HOME 读越界、F0 开关、87→92 工具扩展与记忆早期缺口均已在后续迭代修复。截至 2026-12-18（`dev` @ `390dee6e`、`OpenLumind.app` v`1.2.0`），记忆系统 M1–M4（策略/批处理/凭据扫描与去重门槛/辅助请求协议转换）、V3 双色静奢正文配色（`松烟玫瑰`、`千里青绿`、`羊绒焦糖`、`单色` 亮/暗双态）、非代码交付 `CHECK_MISSING` 根治，以及游戏全链路对齐（本地 CC0 资产目录、8 套游戏模板、Sprite Sheet 后端、Blender/Godot 技能修复）均已落地并统一装包验证；现行能力差集与待办统一见 [HANDOFF.md](../status/HANDOFF.md) 与 [mdo_capability_gap_2026-12-15.md](../status/evidence/mdo_capability_gap_2026-12-15.md)。
 
 这份文件解决的问题：把 Mr. Day One 的能力结构拆成模块，与 OpenLumind 的现状逐块对照，产出“缺什么、弱在哪、补到什么程度算对齐”的路线，供后续按块补齐和验收。它接在 `design/archive/evidence/openlumind_project_audit_2026-12-07.md` 之后：那份报告找的是具体缺陷，这份清单看的是能力面。
 

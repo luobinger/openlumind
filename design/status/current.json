@@ -20,21 +20,35 @@
     "templates_input_checked": 8,
     "installed_app_checked": "2026-12-18",
     "previous_recorded_build": "68650958 / 3b22a8b6…",
-    "installed_source_verified": true
+    "installed_source_verified": true,
+    "resource_version": "e4f64920c88df45a15afffcea5ca359246b3aab684d4b36946cdd44fbe65eb2a",
+    "resource_counts": {
+      "files": 1629,
+      "bundled_skills": 116,
+      "tools": 92,
+      "tools_legacy_v3": 144,
+      "tools_v2": 142,
+      "knowledge_chunks": 2046
+    },
+    "tests": {
+      "npm_test": "4162 passed / 0 failed / 1 skipped",
+      "run_offline": "1206/1206 ALL GREEN",
+      "cargo_test_lib": "987 passed / 2 existing env timeout or permission failures (zshrc_timeout_reaps_its_background_process_group, python_probe_does_not_serialize_on_the_global_cache_lock) / 27 ignored"
+    }
   },
   "installed_date": "2026-12-18",
   "rollback_backup": "OpenLumind.app.bak-20261218-170928",
   "latest_session_log": "design/status/session_log_2026-12-18_游戏链路对齐与V3配色及成品验收统一装包收口.md",
-  "latest_session_title": "2026-12-18 游戏链路对齐与统一装包收口（未推送）",
-  "source_branch": "feat/skills-delivery-bundle",
+  "latest_session_title": "2026-12-18 游戏链路对齐与统一装包收口（已合入 dev 并推送 origin/dev）",
+  "source_branch": "dev",
   "installed_source_commit": "10dc9af1025af6bbdc33310288fc751cb2b60bef",
   "previous_installed_source_commit": "68650958b08c6759655302904afa08537c5b5f88",
-  "latest_code_commit": "feat/skills-delivery-bundle @ 10dc9af1 (game catalog, 8 templates, sprite sheet & Blender/Godot fixes)",
-  "active_worktree_branch": "feat/skills-delivery-bundle",
-  "active_worktree_base_commit": "10dc9af1",
+  "latest_code_commit": "dev @ 390dee6e (code at 10dc9af1: game catalog, 8 templates, sprite sheet & Blender/Godot fixes; docs closed out at 15583201 & 390dee6e)",
+  "active_worktree_branch": "dev",
+  "active_worktree_base_commit": "390dee6e",
   "source_base_commit": "40081a5b",
-  "status_closeout_commit": "feat/skills-delivery-bundle (status closeout after game full-chain commit, install & live verification)",
-  "head_policy": "当前已装应用 ~/Applications/OpenLumind.app（2026-12-18 统一重编覆盖安装）已对齐 feat/skills-delivery-bundle @ 10dc9af1（lumind-ide 83258131…、openlumind-brain 05edd1f5…、openlumind-browser-host 801c21c6…、automation-server 98b7e141…，resource_version e4f64920…，回滚点 OpenLumind.app.bak-20261218-170928）；真机 /health HTTP 200 与 _MEI 资源逐字节核验通过，用户数据完整保留；2026-12-18 经用户明确授权解冻本地 dev 并快进合入 feat/skills-delivery-bundle（未推送），main (6dc2a70e) 保持冻结。",
+  "status_closeout_commit": "dev @ 390dee6e (unfreeze dev, ff-merge feat/skills-delivery-bundle, push origin/dev, clean worktrees/stashes)",
+  "head_policy": "当前已装应用 ~/Applications/OpenLumind.app（2026-12-18 统一重编覆盖安装）已对齐 dev @ 10dc9af1（lumind-ide 83258131…、openlumind-brain 05edd1f5…、openlumind-browser-host 801c21c6…、automation-server 98b7e141…，resource_version e4f64920… / 1629 文件 / 116 技能 / 92 工具 / tools_legacy_v3 144 / tools_v2 142 / 2046 知识块，回滚点 OpenLumind.app.bak-20261218-170928）；真机 /health HTTP 200 与 _MEI 资源逐字节核验通过，用户数据完整保留；原 feat/skills-delivery-bundle 已快进合入 dev 并推送至 origin/dev（390dee6e），原分支与临时 kettu/* worktree/stash 已全数清理，本地仅保留 dev 与冻结的 main (6dc2a70e)。",
   "previous_head_policy": "当时已装应用 ~/Applications/OpenLumind.app（2026-12-18 覆盖安装）已对齐 feat/skills-delivery-bundle @ 68650958（lumind-ide 3b22a8b6…、openlumind-brain 1c2c18d3…、openlumind-browser-host e95f1984…、automation-server c8ffe35c…，resource_version 70f1a1aa…，回滚点 OpenLumind.app.bak-20261218-120057）；在 e476272a 基础上合入记忆系统 M1/M2/M4 策略与批处理修复及凭据扫描/去重门槛（e450e885）和 M3 辅助请求协议转换（68650958）；回归门禁、真机 /health HTTP 200 与用户真机端到端验收确认正常运行；未推送；dev (7a0caad1) 与 main (6dc2a70e) 保持冻结。",
   "prompt_enhancement_2026_12_18": {
     "status": "installed",
@@ -389,8 +403,8 @@
       "main"
     ],
     "status": "frozen",
-    "reason": "2026-12-18 经用户明确授权解冻本地 dev，完成门槛校验后将 feat/skills-delivery-bundle 快进合入本地 dev（未推送）；main (6dc2a70e) 仍保持冻结，严禁改动、合并或推送。",
-    "rule": "main 自 2026-12-15 起保持冻结（6dc2a70e），严禁任何改动、合并与推送；本地 dev 已于 2026-12-18 按用户授权解冻并快进同步 feat/skills-delivery-bundle（不执行 git push）。",
+    "reason": "2026-12-18 经用户明确授权解冻本地 dev，完成门槛校验后将 feat/skills-delivery-bundle 快进合入 dev 并同步推送至 origin/dev（390dee6e），原 feat/skills-delivery-bundle 与临时 worktree/stash 已全数清理；main / origin/main (6dc2a70e) 仍保持冻结，严禁改动、合并或推送。",
+    "rule": "main / origin/main 自 2026-12-15 起保持冻结（6dc2a70e），严禁任何改动、合并与推送；dev 与 origin/dev 已于 2026-12-18 同步至 390dee6e，本地仅保留 dev 与 main。",
     "merge_gate": [
       "Rust 单测（cargo test --locked --lib）",
       "前端回归（product/app npm test）全绿",
@@ -398,11 +412,11 @@
       "文档与仓库卫生门禁（test_doc_links / test_repo_hygiene / test_status_consistency）全绿",
       "无已知 P0/P1"
     ],
-    "approved_by": "用户（2026-12-15 冻结 dev/main；2026-12-18 明确授权解冻本地 dev 并快进合入 feat/skills-delivery-bundle，main 仍冻结）"
+    "approved_by": "用户（2026-12-15 冻结 dev/main；2026-12-18 明确授权解冻 dev、快进合入 feat/skills-delivery-bundle 并推送 origin/dev，main 仍冻结）"
   },
-  "source_delivery": "feat/skills-delivery-bundle 已于 2026-12-18 对齐 ~/Applications/OpenLumind.app（83258131…，含 10dc9af1 全部改动），并经门槛验证后快进合入本地 dev（未推送）。",
+  "source_delivery": "原 feat/skills-delivery-bundle 已于 2026-12-18 对齐 ~/Applications/OpenLumind.app（83258131…，含 10dc9af1 全部改动），经门槛验证后快进合入 dev 并推送至 origin/dev（390dee6e）；feat/skills-delivery-bundle 及临时 worktree/stash 已清理。",
   "previous_source_delivery": "已装应用自干净独立 worktree kettu/openlumindapp-2f7fa22 @ 2f7fa225524c9fa4bf3c10060edadfda93d32e93（源分支 kettu/hy4flashfree-deepseek，前序 4488bdaf 与 ae7e9e8d）构建并覆盖安装（lumind-ide a89af631…、openlumind-brain 2c42e5eb…、openlumind-browser-host 377ac296…、automation-server 34abed9d…），回滚点 OpenLumind.app.bak-20261217-124156；未推送、未合入 dev/main。",
-  "source_vs_installed": "已对齐：当前实装包 ~/Applications/OpenLumind.app（lumind-ide 83258131…）已完整包含 feat/skills-delivery-bundle @ 10dc9af1 全部产品改动，源码与实装包已对齐（后续仅更新 design/status/ 文档以完成本地 dev 解冻快进合并）。",
+  "source_vs_installed": "已对齐：当前实装包 ~/Applications/OpenLumind.app（lumind-ide 83258131…，resource_version e4f64920… / 1629 文件 / 116 技能 / 92 工具）已完整包含 dev @ 10dc9af1 全部产品改动；后续提交（15583201、390dee6e 及本次状态文档对齐）仅涉及文档/状态收口，源码与实装包功能一致。",
   "previous_source_vs_installed": "源码领先已装包：~/Applications/OpenLumind.app 仍为 kettu/openlumindapp-2f7fa22 @ 2f7fa22（lumind-ide a89af631…）；feat/skills-delivery-bundle 领先已装包（含 239bd42c 图片成品验收修复与 8bb9d361 Phase 1 CSS 层次优化），隔离 worktree kettu/ui-phase2-transparency @ ec36f440 额外包含 Phase 2.1 macOS 原生窗口透明与 Sidebar 材质链路；主工作区既有 website/ 并发改版未纳入；dev 7a0caad1 / main 6dc2a70e 冻结且未推送。",
   "ui_phase1_phase2_material_2026_12_17": {
     "verified_at": "2026-12-17",
@@ -737,6 +751,39 @@
     "offline_recheck": "exit 0 ALL GREEN; 115 files; 703/703 Python + 19/19 Node = 722/722; floor 115/722; SSOT consistency and 0 broken links passed"
   },
   "latest_verified_measurements": {
+    "verified_at": "2026-12-18",
+    "commit": "390dee6e80edc0a948fc5284d5629e2078c3418e",
+    "code_commit": "10dc9af1025af6bbdc33310288fc751cb2b60bef",
+    "note": "2026-12-18 dev 合并前后全量测试基线与 10dc9af1 统一重编装包实包核验；2f7fa22 历史实测保留在 previous_verified_measurements_2f7fa22。",
+    "npm_test": {
+      "passed": 4162,
+      "failed": 0,
+      "skipped": 1
+    },
+    "run_offline": {
+      "passed": 1206,
+      "total": 1206,
+      "status": "ALL GREEN"
+    },
+    "cargo_test_lib": {
+      "passed": 987,
+      "failed": 2,
+      "ignored": 27,
+      "existing_env_failures": [
+        "zshrc_timeout_reaps_its_background_process_group",
+        "python_probe_does_not_serialize_on_the_global_cache_lock"
+      ],
+      "note": "2 项为既有环境超时或进程权限失败，非最近分支改动引入"
+    },
+    "install_smoke": {
+      "installed_sha256": "8325813198a5f13af40cc05024e4cf5b9c4ec0e56d51bca19e25bcbcdaddee4f",
+      "installed_brain_sha256": "05edd1f519156356a66a334ab9aec675e655de188a1b457b1d6afabae65f9d3e",
+      "resource_version": "e4f64920c88df45a15afffcea5ca359246b3aab684d4b36946cdd44fbe65eb2a",
+      "rollback_backup": "OpenLumind.app.bak-20261218-170928",
+      "health": "HTTP 200; managed=true; files=1629; bundled_skills=116; tools=92; tools_legacy_v3=144; tools_v2=142; knowledge_chunks=2046"
+    }
+  },
+  "previous_verified_measurements_2f7fa22": {
     "verified_at": "2026-12-17",
     "note": "2026-12-17 提示词硬契约修复 2f7fa22 的构建前门禁、覆盖安装、实包逐字节核验与真机冒烟实测；历史测试记录保留在对应里程碑字段。",
     "prepare_dist": {

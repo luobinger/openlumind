@@ -1,10 +1,10 @@
 # 2026-12-18 游戏链路对齐与统一装包收口
 
-> 分支：游戏全链路改动（[`10dc9af1`](../../)）已提交至 `feat/skills-delivery-bundle`，并自该提交完成全量门禁验证、统一重编覆盖安装至 `~/Applications/OpenLumind.app`（含 `openlumind-brain` 重编）、`_MEI` 实包资源核验与用户数据完整性校验；未改动 `dev` / `main`，未 `git push`。
+> 分支与收口注记：游戏全链路改动（[`10dc9af1`](../../)）及前序 `15483896`（非代码交付 `CHECK_MISSING` 根治）、`40081a5b`（V3 双色静奢正文配色）在完成全量门禁验证、统一重编覆盖安装至 `~/Applications/OpenLumind.app`（含 `openlumind-brain` 重编）、`_MEI` 实包资源核验与用户数据完整性校验后，已完成 `feat/skills-delivery-bundle` → `dev` 快进合并（含文档收口 `15583201`、`390dee6e`）并推送至 `origin/dev`，全工作区旧 `kettu/*` worktree/分支与 stash 已深度清理，本地仅保留 `dev` 与冻结在 `6dc2a70e` 的 `main`。
 
 ## 范围与已装包状态
 
-- **当前已装应用（2026-12-18 覆盖安装）**：`~/Applications/OpenLumind.app`（`ai.openlumind` v`1.2.0`，签名 `Lumind Local Signing`），构建源对齐 `feat/skills-delivery-bundle` @ `10dc9af1025af6bbdc33310288fc751cb2b60bef`：
+- **当前已装应用（2026-12-18 覆盖安装）**：`~/Applications/OpenLumind.app`（`ai.openlumind` v`1.2.0`，签名 `Lumind Local Signing`），构建源对齐 `dev` @ `10dc9af1025af6bbdc33310288fc751cb2b60bef`（原 `feat/skills-delivery-bundle`，已快进合入 `dev` 并同步 `origin/dev` @ `390dee6e`）：
   - `lumind-ide` SHA-256：`8325813198a5f13af40cc05024e4cf5b9c4ec0e56d51bca19e25bcbcdaddee4f`（`83258131…`）
   - `openlumind-brain` SHA-256：`05edd1f519156356a66a334ab9aec675e655de188a1b457b1d6afabae65f9d3e`（`05edd1f5…`）
   - `openlumind-browser-host` SHA-256：`801c21c6a0fc6e6d71462a626d352e49bed7026014e71caebc535f956ad6f0e6`（`801c21c6…`）
@@ -30,4 +30,5 @@
 - `product/local_brain_gateway/.venv/bin/python product/recon/contracts/test_cross_layer_contracts.py`：`8/8 passed`
 - `/Users/luobinger/.local/bin/python3 product/release/frontend/test_reading_settings_row.py`：`14/14 passed`
 - `bash product/recon/run_offline.sh`：`135 files, 1187/1187 python assertions, node 19, combined 1206/1206 ALL GREEN`
+- 合并进 `dev` 前后全量基线：`cd product/app && npm test` `4162 passed / 0 failed / 1 skipped`；`cargo test --manifest-path product/app/src-tauri/Cargo.toml --locked --lib` `987 passed / 2 既有环境超时或进程权限失败（zshrc_timeout_reaps_its_background_process_group 与 python_probe_does_not_serialize_on_the_global_cache_lock）/ 27 ignored`
 - **实包与运行态**：`http://127.0.0.1:8787/health` HTTP 200（`managed: true`、`runtime_protocol: 1`、`tools: 92`、`tools_legacy_v3: 144`、`knowledge_chunks: 2046`、`version: 7d60bfba6ecc87c7`）；运行中 `_MEI/prompts_v3/tools_01431.json`（`87535c6e…`，含 `godot2d`/`godot-arena`/`threejs-arena`/`phaser-arena`/`deckbuilder`、`animations`/`frame_size`/`anchor`、`autopilot`）与 `_MEI/bundled_skills/blender/scripts/rig_character.py`（`0a9142d8…`）与仓库源码逐字节一致。
