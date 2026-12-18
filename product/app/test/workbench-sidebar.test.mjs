@@ -1,0 +1,266 @@
+import { describe, test } from "node:test";
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { register } from "tsx/esm/api";
+
+register();
+
+const APP_ROOT = new URL("../", import.meta.url).pathname;
+
+const { MemoryStorage, SIDEBAR_TIME_COLLAPSED_KEY } = await import(
+  "../src-next/core/storage/index.ts"
+);
+const { ContributionRegistry } = await import("../src-next/core/registry/registry.ts");
+const {
+  classifySessionAge,
+  groupSessionsByTime,
+  readCollapsedTimeBuckets,
+  toggleCollapsedTimeBucket,
+  writeCollapsedTimeBuckets,
+} = await import("../src-next/features/sidebar/timeGrouping.ts");
+const {
+  DEFAULT_WORKBENCH_MODES,
+  registerDefaultModes,
+} = await import("../src-next/features/workbench/defaultModes.ts");
+const {
+  attachMainWindowLifecycle,
+  createMainWindowCloseHandler,
+  isTauriRuntime,
+} = await import("../src-next/app/windowLifecycle.ts");
+
+describe("P1-C sidebar timeGrouping", () => {
+  test("classifies relative age strings identically to legacy ui/sidebar.js", () => {
+    assert.equal(classifySessionAge(""), "today");
+    assert.equal(classifySessionAge("刚刚"), "today");
+    assert.equal(classifySessionAge("just now"), "today");
+    assert.equal(classifySessionAge("12分钟"), "today");
+    assert.equal(classifySessionAge("3h"), "today");
+
+    assert.equal(classifySessionAge("昨天"), "yesterday");
+    assert.equal(classifySessionAge("yesterday"), "yesterday");
+    assert.equal(classifySessionAge("1天"), "yesterday");
+    assert.equal(classifySessionAge("1 d"), "yesterday");
+
+    assert.equal(classifySessionAge("2天"), "week");
+    assert.equal(classifySessionAge("6 days"), "week");
+    assert.equal(classifySessionAge("本周"), "week");
+    assert.equal(classifySessionAge("this week"), "week");
+
+    assert.equal(classifySessionAge("7天"), "earlier");
+    assert.equal(classifySessionAge("30d"), "earlier");
+    assert.equal(classifySessionAge("2026-01-15"), "earlier");
+  });
+
+  test("groups sessions in canonical bucket order and omits empty buckets", () => {
+    const sessions = [
+      { id: "s1", title: "Old session", ageText: "10天" },
+      { id: "s2", title: "Recent session", ageText: "5m" },
+      { id: "s3", title: "Yesterday session", ageText: "昨天" },
+      { id: "s4", title: "Mid-week session", ageText: "3天" },
+    ];
+
+    const groupsZh = groupSessionsByTime(sessions, { locale: "zh" });
+    assert.deepEqual(
+      groupsZh.map((g) => ({ bucket: g.bucket, label: g.label, ids: g.items.map((i) => i.id) })),
+      [
+        { bucket: "today", label: "今天", ids: ["s2"] },
+        { bucket: "yesterday", label: "昨天", ids: ["s3"] },
+        { bucket: "week", label: "本周", ids: ["s4"] },
+        { bucket: "earlier", label: "更早", ids: ["s1"] },
+      ],
+    );
+
+    const onlyToday = groupSessionsByTime([{ id: "s5", title: "Now", ageText: "刚刚" }], {
+      locale: "en",
+    });
+    assert.deepEqual(
+      onlyToday.map((g) => ({ bucket: g.bucket, label: g.label })),
+      [{ bucket: "today", label: "Today" }],
+    );
+  });
+
+  test("persists collapsed buckets under ol_sidebar_time_collapsed_v1", () => {
+    const storage = new MemoryStorage();
+    assert.deepEqual(Array.from(readCollapsedTimeBuckets(storage)), []);
+
+    writeCollapsedTimeBuckets(["week", "earlier"], storage);
+    assert.equal(
+      storage.getItem(SIDEBAR_TIME_COLLAPSED_KEY),
+      JSON.stringify(["week", "earlier"]),
+    );
+    assert.deepEqual(Array.from(readCollapsedTimeBuckets(storage)), ["week", "earlier"]);
+
+    const afterCollapseToday = toggleCollapsedTimeBucket("today", storage);
+    assert.equal(afterCollapseToday.has("today"), true);
+    assert.equal(afterCollapseToday.has("week"), true);
+
+    const afterExpandWeek = toggleCollapsedTimeBucket("week", storage);
+    assert.equal(afterExpandWeek.has("week"), false);
+    assert.deepEqual(Array.from(readCollapsedTimeBuckets(storage)), ["earlier", "today"]);
+
+    // Corrupt JSON & invalid bucket names must not throw
+    storage.setItem(SIDEBAR_TIME_COLLAPSED_KEY, "{bad-json");
+    assert.deepEqual(Array.from(readCollapsedTimeBuckets(storage)), []);
+    storage.setItem(SIDEBAR_TIME_COLLAPSED_KEY, JSON.stringify(["today", "invalid-bucket"]));
+    assert.deepEqual(Array.from(readCollapsedTimeBuckets(storage)), ["today"]);
+  });
+});
+
+describe("P1-C workbench defaultModes", () => {
+  test("registers ide, desktop, game in order and disposes cleanly", () => {
+    const registry = new ContributionRegistry();
+    const handle = registerDefaultModes(registry);
+
+    const list = registry.list();
+    assert.deepEqual(
+      list.map((m) => m.id),
+      ["ide", "desktop", "game"],
+    );
+    assert.equal(list.length, DEFAULT_WORKBENCH_MODES.length);
+    for (const mode of list) {
+      assert.ok(mode.title.length > 0);
+      assert.ok(typeof mode.order === "number");
+      assert.ok(mode.slots && typeof mode.slots.main === "boolean");
+    }
+
+    // Duplicate registration must throw
+    assert.throws(() => registerDefaultModes(registry), /Duplicate contribution id/);
+
+    handle.dispose();
+    assert.equal(registry.size, 0);
+    assert.deepEqual(registry.list(), []);
+  });
+});
+
+describe("P1-C windowLifecycle close-to-background", () => {
+  test("intercepts close request with preventDefault + hide_main_window and never calls destroy", async () => {
+    let prevented = 0;
+    let destroyed = 0;
+    const invokedCommands = [];
+
+    const mockTransport = {
+      async invoke(command, args) {
+        invokedCommands.push({ command, args });
+        return undefined;
+      },
+    };
+
+    const handler = createMainWindowCloseHandler({ transport: mockTransport });
+    const action = await handler({
+      preventDefault() {
+        prevented += 1;
+      },
+      destroy() {
+        destroyed += 1;
+      },
+    });
+
+    assert.equal(action, "hide-to-background");
+    assert.equal(prevented, 1);
+    assert.equal(destroyed, 0);
+    assert.deepEqual(invokedCommands, [{ command: "hide_main_window", args: undefined }]);
+  });
+
+  test("degrades gracefully in non-Tauri browser preview and attaches/detaches mock window", async () => {
+    assert.equal(isTauriRuntime({}), false);
+    const noopDisposable = await attachMainWindowLifecycle();
+    assert.equal(typeof noopDisposable.dispose, "function");
+    noopDisposable.dispose();
+
+    let closeListener = null;
+    let focusListener = null;
+    let closeUnlistened = 0;
+    let focusUnlistened = 0;
+    let hideCalls = 0;
+    let focusRechecks = 0;
+    let prevented = 0;
+    let destroyed = 0;
+
+    const mockWindow = {
+      onCloseRequested(cb) {
+        closeListener = cb;
+        return () => {
+          closeUnlistened += 1;
+        };
+      },
+      onFocusChanged(cb) {
+        focusListener = cb;
+        return () => {
+          focusUnlistened += 1;
+        };
+      },
+    };
+
+    const disposable = await attachMainWindowLifecycle({
+      targetWindow: mockWindow,
+      hideWindow: async () => {
+        hideCalls += 1;
+      },
+      onFocusRecheck: async () => {
+        focusRechecks += 1;
+      },
+    });
+
+    assert.ok(closeListener);
+    assert.ok(focusListener);
+
+    await closeListener({
+      preventDefault() {
+        prevented += 1;
+      },
+      destroy() {
+        destroyed += 1;
+      },
+    });
+    assert.equal(prevented, 1);
+    assert.equal(hideCalls, 1);
+    assert.equal(destroyed, 0);
+
+    await focusListener({ payload: false });
+    assert.equal(focusRechecks, 0);
+    await focusListener({ payload: true });
+    assert.equal(focusRechecks, 1);
+
+    disposable.dispose();
+    assert.equal(closeUnlistened, 1);
+    assert.equal(focusUnlistened, 1);
+  });
+});
+
+describe("P1-C static architecture and visual token guards", () => {
+  test("WindowFrame preserves macOS traffic-lights safe area calc(84px / var(--ui-zoom", () => {
+    const windowFrameSrc = readFileSync(
+      join(APP_ROOT, "src-next", "app", "WindowFrame.tsx"),
+      "utf8",
+    );
+    assert.match(windowFrameSrc, /style=\{\{\s*width:\s*["']calc\(84px\s*\/\s*var\(--ui-zoom/);
+    assert.match(windowFrameSrc, /data-tauri-drag-region/);
+  });
+
+  test("WindowFrame, sidebar, and workbench contain no hardcoded hex colors or cross-feature imports", () => {
+    const targets = [
+      join(APP_ROOT, "src-next", "app", "WindowFrame.tsx"),
+      ...readdirSync(join(APP_ROOT, "src-next", "features", "sidebar")).map((f) =>
+        join(APP_ROOT, "src-next", "features", "sidebar", f),
+      ),
+      ...readdirSync(join(APP_ROOT, "src-next", "features", "workbench")).map((f) =>
+        join(APP_ROOT, "src-next", "features", "workbench", f),
+      ),
+    ];
+
+    for (const filePath of targets) {
+      const content = readFileSync(filePath, "utf8");
+      assert.equal(
+        /#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})\b/.test(content),
+        false,
+        `Hardcoded hex color found in ${filePath}`,
+      );
+      assert.equal(
+        /from\s+["'][^"']*features\/(?!sidebar|workbench)/.test(content),
+        false,
+        `Cross-feature import found in ${filePath}`,
+      );
+    }
+  });
+});
