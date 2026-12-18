@@ -75,7 +75,7 @@ function __olContextHost(){return __olWave3Host||=(__olCreateContextHost({
     }
     if(following)chat.scrollTo({top:chat.scrollHeight,behavior:'instant'});
   },
-  manualPersistence:(run,call)=>/记住|保存.{0,12}(?:记忆|技能)|remember|save.{0,12}(?:memory|skill)/i.test(String(run?._typedText||run?._originalText||'')),
+  manualPersistence:(run,call)=>__olContextHost().manualPersistenceAllowed(String(run?._typedText||run?._originalText||''),call),
   toolName:call=>eqe(call),succeeded:(call,result)=>E4(call,result),
   // 与文件工具同一套 Rust 路径解析/工作区根边界（含符号链接与多根）；失败时返回 null 由前端保守处理。
   resolveWorkspaceTargets:async (roots,paths)=>{

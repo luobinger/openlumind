@@ -3559,7 +3559,9 @@ pub fn global_memory_save(text: String) -> Result<String, String> {
             MAX_GLOBAL_MEMORY_BYTES
         ));
     }
-    write_global_memory(&text)
+    let (sanitized, keys) = redact_model_record_text(&text);
+    let to_write = if keys.is_empty() { text.as_str() } else { sanitized.as_str() };
+    write_global_memory(to_write)
 }
 
 fn write_global_memory(text: &str) -> Result<String, String> {
@@ -4334,7 +4336,9 @@ pub fn session_memory_write(
         ));
     }
     let path = session_memory_file(&project, &session_id)?;
-    atomic_write_private(&path, markdown.as_bytes())
+    let (sanitized, keys) = redact_model_record_text(&markdown);
+    let to_write = if keys.is_empty() { markdown.as_str() } else { sanitized.as_str() };
+    atomic_write_private(&path, to_write.as_bytes())
 }
 
 #[tauri::command]
@@ -5925,6 +5929,24 @@ mod tests {
             session_memory_read("/repo/demo".into(), "sess-1".into()).unwrap().as_deref(),
             Some("# 记忆\n- 偏好中文")
         );
+        // 凭据兜底脱敏：不得将明文密钥写入会话记忆或全局索引
+        let fake_sk = "sk-test-FAKECREDENTIAL123456";
+        session_memory_write(
+            "/repo/demo".into(),
+            "sess-secret".into(),
+            format!("# 记忆\n- key: {fake_sk}"),
+        )
+        .unwrap();
+        let saved_sess = session_memory_read("/repo/demo".into(), "sess-secret".into())
+            .unwrap()
+            .unwrap();
+        assert!(!saved_sess.contains(fake_sk));
+        assert!(saved_sess.contains("[REDACTED]"));
+        let saved_global_path = global_memory_save(format!("- api_key: \"FAKE_KEY_VALUE_1234\"\n- {fake_sk}")).unwrap();
+        let saved_global = std::fs::read_to_string(saved_global_path).unwrap();
+        assert!(!saved_global.contains(fake_sk));
+        assert!(!saved_global.contains("FAKE_KEY_VALUE_1234"));
+        assert!(saved_global.contains("[REDACTED]"));
         // 严格隔离在 ~/.openlumind 下，绝不创建 ~/.mrdayone
         assert!(home.join(".openlumind/memory/sessions").is_dir());
         assert!(!home.join(".mrdayone").exists());

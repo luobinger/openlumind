@@ -1897,3 +1897,199 @@ test('冻结宿主：工具前同步功能插话 goalRev 一次，交互任务�
   assert.equal(snap.verdict, 'verified');
   assert.equal(snap.evidence.some(item => item.facts?.strength === 'assert'), true);
 });
+
+test('M2: normal turn advance preserves automaticFactory instance and batch state without dropping', async () => {
+  const unit = fixture();
+  let created = 0, dropped = 0, turns = 0, written = 0;
+  const automatic = unit.host.automaticFactory(deps => {
+    created++;
+    let batchTurns = 0;
+    return {
+      afterRun(session) {
+        if (session._dropped) return 'skip:dropped';
+        batchTurns++;
+        turns = batchTurns;
+        if (batchTurns >= 5) {
+          deps.writeText('/tmp/mem/rule.md', '项目约定：统一使用 pnpm');
+          return 'flushed';
+        }
+        return 'queued:' + batchTurns;
+      },
+      drop(session) {
+        dropped++;
+        session._dropped = true;
+      }
+    };
+  }, { writeText: async () => { written++; } }, 'memory');
+
+  for (let i = 1; i <= 5; i++) {
+    await unit.host.prepare(unit.session, `第 ${i} 轮：正常开发讨论`, {}, unit.config);
+    const res = automatic.afterRun(unit.session, {});
+    assert.notEqual(res, 'skip:dropped');
+    assert.equal(res, i < 5 ? `queued:${i}` : 'flushed');
+  }
+  assert.equal(created, 1);
+  assert.equal(dropped, 0);
+  assert.equal(turns, 5);
+  assert.equal(written, 1);
+
+  unit.session.project = '/tmp/other-project';
+  await unit.host.prepare(unit.session, '新项目第一轮', {}, unit.config);
+  const resOther = automatic.afterRun(unit.session, {});
+  assert.equal(dropped, 1);
+  assert.equal(created, 2);
+  assert.equal(resOther, 'skip:dropped');
+});
+
+test('M1: explicit correction only affects current turn and never leaks to next turn', async () => {
+  const unit = fixture();
+  let armed = 0;
+  const automatic = unit.host.automaticFactory(() => ({ afterRun() { armed++; return 'armed'; } }), {}, 'memory');
+
+  await unit.host.prepare(unit.session, '你记错了，以后这个项目用格式乙', {}, unit.config);
+  assert.equal(unit.host.recallAllowed(unit.session), false);
+  assert.equal(automatic.afterRun(unit.session, {}), 'skip:context-policy');
+  assert.equal(armed, 0);
+
+  await unit.host.prepare(unit.session, '以后这个项目统一用 pnpm', {}, unit.config);
+  assert.equal(unit.host.recallAllowed(unit.session), true);
+  assert.equal(automatic.afterRun(unit.session, {}), 'armed');
+  assert.equal(armed, 1);
+});
+
+test('M1: turn-only vs session-wide memory disable scopes', async () => {
+  const unit = fixture();
+  await unit.host.prepare(unit.session, '这轮不要使用记忆', {}, unit.config);
+  assert.equal(unit.host.recallAllowed(unit.session), false);
+
+  await unit.host.prepare(unit.session, '继续正常开发', {}, unit.config);
+  assert.equal(unit.host.recallAllowed(unit.session), true);
+
+  await unit.host.prepare(unit.session, '本次会话不要使用记忆', {}, unit.config);
+  assert.equal(unit.host.recallAllowed(unit.session), false);
+
+  await unit.host.prepare(unit.session, '以后这个项目统一用 pnpm', {}, unit.config);
+  assert.equal(unit.host.recallAllowed(unit.session), false);
+
+  const fresh = { id: 'fresh-session', _runGen: 1, project: unit.session.project };
+  await unit.host.prepare(fresh, '继续正常开发', {}, unit.config);
+  assert.equal(unit.host.recallAllowed(fresh), true);
+});
+
+test('M1: tightened CORRECTION regex avoids false positives on technical prose and code blocks', async () => {
+  const nonCorrections = [
+    '这个不是 bug，是设计如此',
+    '把过时的依赖升级',
+    '这个参数不再需要了',
+    '别再用 var 了',
+    'the docs look outdated',
+    'why is the return type incorrect',
+    '帮我纠正错别字',
+    '是不是格式乙？',
+    '这次临时用丙',
+    '不要记住这件事',
+    '看下这段日志：\n```\n[WARN] outdated config, incorrect value, don\'t use memory\n```'
+  ];
+  for (const text of nonCorrections) {
+    const unit = fixture();
+    await unit.host.prepare(unit.session, text, {}, unit.config);
+    assert.equal(unit.host.recallAllowed(unit.session), true, `should not disable recall for: ${text}`);
+  }
+
+  for (const text of ['你记错了，之前的系数不对', '先前记的值错了', '之前记错了']) {
+    const unit = fixture();
+    await unit.host.prepare(unit.session, text, {}, unit.config);
+    assert.equal(unit.host.recallAllowed(unit.session), false, `should detect correction for: ${text}`);
+  }
+});
+
+test('M4: manualPersistenceAllowed distinguishes save, forget, prohibit, question, quote and target type', async () => {
+  const unit = fixture();
+  const allowedMemory = [
+    '记住：内部评审代号为青枝',
+    '请把这条存进记忆',
+    'remember that we use pnpm',
+    'save this to memory',
+    '忘掉项目 A 的格式偏好',
+    '忘了之前的约定',
+    '忘记这条记忆',
+    '删除项目记忆',
+    'forget my formatting preference',
+    'delete that memory'
+  ];
+  for (const text of allowedMemory) {
+    assert.equal(unit.host.manualPersistenceAllowed(text, { type: 'memory' }), true, `memory should allow: ${text}`);
+  }
+
+  assert.equal(unit.host.manualPersistenceAllowed('记住：以后用 pnpm', { type: 'saveskill' }), false);
+  assert.equal(unit.host.manualPersistenceAllowed('保存为技能', { type: 'saveskill' }), true);
+  assert.equal(unit.host.manualPersistenceAllowed('存成技能', { type: 'saveskill' }), true);
+  assert.equal(unit.host.manualPersistenceAllowed('save skill', { type: 'saveskill' }), true);
+
+  const blocked = [
+    '不要记住这件事',
+    '别记住',
+    "don't save this",
+    'do not remember',
+    '你还记得项目代号吗？',
+    '用户说"记住"只是在举例'
+  ];
+  for (const text of blocked) {
+    assert.equal(unit.host.manualPersistenceAllowed(text, { type: 'memory' }), false, `memory should block: ${text}`);
+    assert.equal(unit.host.manualPersistenceAllowed(text, { type: 'saveskill' }), false, `saveskill should block: ${text}`);
+  }
+});
+
+test('Secret guard, empty/dedup checks & withReceipt contract protect automatic and manual persistent writes', async () => {
+  const unit = fixture();
+  await unit.host.prepare(unit.session, '记住：保存配置', {}, unit.config);
+  const fakeSk = 'sk-test-FAKECREDENTIAL123456';
+  const fakeKv = 'api_key = "FAKE_KEY_VALUE_1234"';
+  const fakePem = '-----BEGIN RSA PRIVATE KEY-----\nMIIBOgIBAAJBALe\n-----END RSA PRIVATE KEY-----';
+
+  let writes = 0;
+  let guarded;
+  const automatic = unit.host.automaticFactory(deps => { guarded = deps; return { afterRun() {} }; }, {
+    writeText: async () => { writes++; },
+    writeSkillFile: async () => { writes++; }
+  }, 'memory');
+  automatic.afterRun(unit.session);
+
+  for (const secret of [fakeSk, fakeKv, fakePem, 'Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig', 'ghp_FAKE12345678901234567890', 'AKIAIOSFODNN7EXAMPLE']) {
+    await assert.rejects(
+      () => guarded.writeText('/tmp/mem/item.md', `配置：${secret}`),
+      err => /凭据/.test(err.message) && !err.message.includes(secret)
+    );
+    await assert.rejects(
+      () => guarded.writeSkillFile('my-skill', 'SKILL.md', `key: ${secret}`),
+      err => /凭据/.test(err.message) && !err.message.includes(secret)
+    );
+  }
+  await assert.rejects(() => guarded.writeText('/tmp/mem/empty.md', '   '), /空|太短/);
+  await assert.rejects(() => guarded.writeText('/tmp/mem/tiny.md', 'ok'), /空|太短/);
+  assert.equal(writes, 0);
+
+  await guarded.writeText('/tmp/mem/MEMORY.md', '');
+  await guarded.writeText('/tmp/mem/rule.md', '项目约定：统一使用 pnpm');
+  await guarded.writeText('/tmp/mem/rule.md', '项目约定：统一使用 pnpm');
+  assert.equal(writes, 2);
+
+  const run = { session: unit.session };
+  unit.host.bind(run);
+  let toolExecuted = 0;
+  const memBlocked = await unit.host.tool(null, { type: 'memory', content: `token=${fakeSk}` }, unit.session.project, run, () => { toolExecuted++; });
+  assert.equal(memBlocked.ok, false);
+  assert.equal(memBlocked.failure.code, 'secret_in_persistent_write');
+  assert.ok(!memBlocked.content.includes(fakeSk));
+
+  const memReceipt = await unit.host.tool(null, { type: 'memory', content: `token=${fakeSk}` }, unit.session.project, run, () => { toolExecuted++; }, true);
+  assert.equal(memReceipt.ok, false);
+  assert.equal(memReceipt.attempted, false);
+  assert.equal(memReceipt.mutated, false);
+  assert.equal(memReceipt.result.failure.code, 'secret_in_persistent_write');
+
+  const skillBlocked = await unit.host.tool(null, { type: 'saveskill', name: 'x', description: 'desc', body: fakePem }, unit.session.project, run, () => { toolExecuted++; });
+  assert.equal(skillBlocked.ok, false);
+  assert.equal(skillBlocked.failure.code, 'secret_in_persistent_write');
+  assert.equal(toolExecuted, 0);
+});

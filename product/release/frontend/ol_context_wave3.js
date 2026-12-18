@@ -211,9 +211,61 @@ export function showRecoveryDialog(doc, info) {
   });
 }
 const FILLER = /^(?:好的?|嗯+|哦+|行|是的|收到|明白|了解|继续|接着|可以|谢谢|ok(?:ay)?|yes|sure|continue|go on|thanks)[！!。.,，\s]*$/i;
-const CORRECTION = /记错|过时|纠正|不是.{0,50}(?:而是|是)|别再|不再|之前.{0,30}(?:错|不对)|incorrect|outdated|correction|不要(?:再)?(?:回忆|回溯|检索|读取|引用|使用).{0,12}(?:记忆|历史)|不(?:用|要)回溯|do not (?:recall|use memory)|don't (?:recall|use memory)/i;
+const CORRECTION = /(?:你|系统|记忆|之前|先前|原来|刚才|上次)?.{0,6}记错了|(?:之前|先前|原来|上次|旧|那条|这条).{0,12}(?:记忆|记录|记的?值?|偏好|约定|规则|系数|代号).{0,12}(?:错了?|不对|有误|过时|失效)|(?:纠正|更正|修正).{0,8}(?:记忆|之前的?(?:记忆|记录|偏好|约定|规则|值))|(?:you\s+remembered\s+(?:it\s+)?wrong|wrong\s+memory|outdated\s+memory|memory\s+is\s+(?:wrong|incorrect|outdated)|previously\s+saved\s+value\s+is\s+(?:wrong|incorrect))/i;
+const TURN_NO_RECALL = /(?:(?:这|本)轮)?(?:不要|别|不用|暂停|停止)(?:再)?(?:回忆|回溯|检索|读取|引用|使用)(?:记忆|历史)|(?:这|本)轮(?:别|不要)用记忆|不(?:用|要)回溯|(?:don't|do\s+not|stop)\s+(?:recall(?:ing)?|us(?:e|ing)\s+memory)(?:\s+(?:this|for\s+this)\s+turn)?/i;
+const SESSION_NO_RECALL = /(?:本|这)(?:次)?会话(?:中|里)?(?:不要|别|不再|不用|禁止|停止)(?:再)?(?:回忆|回溯|检索|读取|引用|使用)(?:任何)?(?:记忆|历史)|(?:本|这)(?:次)?会话(?:别再?|不要再?)(?:用|使用)记忆|(?:don't|do\s+not|never|stop)\s+(?:recall(?:ing)?|us(?:e|ing)\s+memory)\s+(?:in|for|during)\s+this\s+session/i;
+const PROHIBIT_SAVE = /(?:不要|别|勿|无需|不用|禁止|停止)(?:再)?(?:记住|记下|记录|保存|存进记忆|存成技能|存为技能|写入记忆)|\b(?:do\s+not|don't|never|stop)\s+(?:remember|save|store|keep|persist)(?:\s+(?:this|that|it|anything|memory|skill))?\b/i;
+const RECALL_QUESTION = /(?:还记得|记得.*吗|记住了吗|有(?:没有)?记住|是否(?:记住|保存)|do\s+you\s+remember|did\s+you\s+(?:remember|save))/i;
+const POLITE_REQUEST = /(?:帮我|请)(?:记住|记下|保存|忘掉|忘记|删除)/;
+const SAVE_MEMORY_INTENT = /记住|记下来|请?把.{0,20}(?:存进|存入|写入|放进|记入|保存到)(?:长期|项目|个人)?记忆|保存(?:到|进)?(?:长期|项目|个人)?记忆|写入(?:长期|项目|个人)?记忆|\bremember\b(?:\s+that|\s+this|\s+to)?|\b(?:save|store|write|add|update)\b.{0,16}\bmemory\b/i;
+const FORGET_MEMORY_INTENT = /忘掉|忘了|忘记|删除.{0,16}记忆|删掉.{0,16}记忆|移除.{0,16}记忆|清空.{0,16}记忆|\bforget\b|\b(?:delete|remove|erase|clear)\b.{0,16}\bmemory\b/i;
+const SAVE_SKILL_INTENT = /(?:保存|存|沉淀|整理|导出|生成|写成)(?:为|成)?(?:一个?)?技能|新建技能|写(?:一个?)?技能|\b(?:save|store|create|write|export)\b.{0,16}\bskill\b/i;
+const SECRET_PATTERNS = [
+  ["private_key", /-----BEGIN [A-Z ]*PRIVATE KEY-----/],
+  ["token", /\bbearer\s+[A-Za-z0-9._~+/=-]{10,}/i],
+  ["api_key", /\bsk-[A-Za-z0-9_-]{16,}/],
+  ["token", /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b/],
+  ["token", /\bxox[baprs]-[A-Za-z0-9-]{10,}/],
+  ["access_key", /\bAKIA[0-9A-Z]{16}\b/]
+];
+const SECRET_KV = /\b(api[_-]?key|access[_-]?key|secret|token|password|passwd|authorization|credential|private[_-]?key)\b['"]?\s*[:=]\s*("[^"\n]*"|'[^'\n]*'|[^\s,;]+)/gi;
 const UNATTENDED = new Set(["schedule", "scheduled", "routine", "unattended", "automation", "autonomy"]);
 const RESTRICTED = new Set(["rea-reverse-engineering", "reverse-engineering", "cyber-defense"]);
+
+function stripNonIntentText(text) {
+  return String(text || "")
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/`[^`]*`/g, " ")
+    .replace(/"[^"\n]*"|'[^'\n]*'|“[^”\n]*”|‘[^’\n]*’|「[^」\n]*」/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function manualPersistenceAllowed(text, call) {
+  const stripped = stripNonIntentText(text);
+  if (!stripped) return false;
+  if (PROHIBIT_SAVE.test(stripped)) return false;
+  if (RECALL_QUESTION.test(stripped) && !POLITE_REQUEST.test(stripped)) return false;
+  if (call?.type === "saveskill") return SAVE_SKILL_INTENT.test(stripped);
+  if (call?.type === "memory") return SAVE_MEMORY_INTENT.test(stripped) || FORGET_MEMORY_INTENT.test(stripped);
+  return false;
+}
+
+export function detectSecretCategory(text) {
+  const raw = String(text || "");
+  if (!raw) return null;
+  for (const [category, pattern] of SECRET_PATTERNS) {
+    if (pattern.test(raw)) return category;
+  }
+  SECRET_KV.lastIndex = 0;
+  let match;
+  while ((match = SECRET_KV.exec(raw)) !== null) {
+    const val = String(match[2] || "").replace(/^["']|["']$/g, "").trim();
+    if (!val || val === "[REDACTED]" || /^(?:null|undefined|true|false|none|\*+)$/i.test(val) || val.length < 4) continue;
+    return String(match[1]).toLowerCase();
+  }
+  return null;
+}
 
 export function contextHeaders(config = {}) {
   const headers = {};
@@ -473,6 +525,9 @@ export function createContextHost(deps) {
   async function prepare(session, text, options, config) {
     if (!session) return;
     const previous = state(session);
+    const signalText = stripNonIntentText(text);
+    const sessionNoRecall = previous?.sessionNoRecall === true || SESSION_NO_RECALL.test(signalText);
+    const turnNoRecall = TURN_NO_RECALL.test(signalText) || CORRECTION.test(signalText);
     const snapshot = {
       session, generation: session._runGen || 0, prompt: String(text || ""),
       // 同一会话可能跨窗口和进程重开，不能用会重新计数的 _runGen 做持久化标识。
@@ -480,7 +535,8 @@ export function createContextHost(deps) {
       unattended: options?.unattended === true || UNATTENDED.has(options?.origin) || !!options?.notice,
       origin: options?.unattended === true ? "unattended" : UNATTENDED.has(options?.origin) ? options.origin : options?.notice ? "automation" : "interactive",
       short: !String(text || "").trim() || FILLER.test(String(text || "").trim()),
-      noRecall: previous?.noRecall === true || CORRECTION.test(String(text || "")),
+      sessionNoRecall,
+      noRecall: sessionNoRecall || turnNoRecall,
       cancelled: false, codeMapUnavailable: false,
       // 在设置加载前固定本轮入口，禁止从模型参数、会话快照或网页偏好选择执行器。
       roundDriver: deps.roundDriver,
@@ -888,9 +944,22 @@ export function createContextHost(deps) {
     }
     if (!live(snapshot)) throw new Error("任务已取消，工具未执行");
     if (snapshot.closing) throw new Error('本轮已进入收尾，工具未执行');
-    if ((call?.type === "memory" || call?.type === "saveskill") &&
-        (snapshot.unattended || !deps.manualPersistence(run, call))) {
-      return refused('persistent_write_not_authorized', '[BLOCKED] 持久化记忆/技能需要用户明确保存指令');
+    if (call?.type === "memory" || call?.type === "saveskill") {
+      const authorized = typeof deps.manualPersistence === "function"
+        ? deps.manualPersistence(run, call)
+        : manualPersistenceAllowed(run?._typedText || run?._originalText || snapshot.prompt, call);
+      if (snapshot.unattended || !authorized) {
+        return refused('persistent_write_not_authorized', '[BLOCKED] 持久化记忆/技能需要用户明确保存指令');
+      }
+      const payloadFields = call.type === "memory"
+        ? [call.content]
+        : [call.name, call.description, call.body, call.why];
+      for (const field of payloadFields) {
+        const secretKind = detectSecretCategory(field);
+        if (secretKind) {
+          return refused('secret_in_persistent_write', `[BLOCKED] 检测到疑似凭据（${secretKind}），已拒绝持久化写入`);
+        }
+      }
     }
     // 在第一次 await 前登记。权限读取、排队、执行和 PostToolUse 入账都属于同一次操作。
     if (snapshot.pendingTools++ === 0) {
@@ -965,24 +1034,62 @@ export function createContextHost(deps) {
     return {
       afterRun(session, options = {}) {
         const snapshot = state(session);
-        if (!automaticAllowed(snapshot, kind) || options.stopped || options.notice || options.run?.unattended) return "skip:context-policy";
         let record = instances.get(session);
-        if (!record || record.snapshot !== snapshot) {
-          record?.instance?.drop?.(session);
-          const guarded = { ...depsForFactory, allowed: () => automaticAllowed(snapshot, kind) && depsForFactory.allowed?.() !== false };
+        if (record && (session?._disposed || (snapshot && record.root !== snapshot.root))) {
+          record.instance?.drop?.(session);
+          instances.delete(session);
+          record = null;
+        }
+        if (!automaticAllowed(snapshot, kind) || options.stopped || options.notice || options.run?.unattended) return "skip:context-policy";
+        if (!record) {
+          record = { snapshot, root: snapshot.root, instance: null, lastWritten: new Map() };
+          const guarded = { ...depsForFactory, allowed: () => automaticAllowed(record.snapshot, kind) && depsForFactory.allowed?.() !== false };
           for (const name of ["writeText", "writeSkillFile", "remove"]) {
             if (typeof depsForFactory[name] !== "function") continue;
             guarded[name] = (...args) => {
+              const snapshot = record.snapshot;
               if (!automaticAllowed(snapshot, kind)) return Promise.reject(new Error("自动持久化已取消或未获授权"));
-              return depsForFactory[name](...args);
+              if (name === "remove") {
+                if (args[0]) record.lastWritten.delete(String(args[0]));
+                return depsForFactory[name](...args);
+              }
+              const filePath = name === "writeText"
+                ? (args.length >= 2 ? String(args[0] || "") : "")
+                : `${String(args[0] || "")}/${String(args[1] || "")}`;
+              const content = name === "writeText"
+                ? String((args.length >= 2 ? args[1] : args[0]) ?? "")
+                : String((args.length >= 3 ? args[2] : args[args.length - 1]) ?? "");
+              const secretKind = detectSecretCategory(content);
+              if (secretKind) {
+                return Promise.reject(new Error(`拒绝持久化疑似凭据内容（类型：${secretKind}）`));
+              }
+              const isIndex = /(?:^|\/)MEMORY\.md$/i.test(filePath);
+              const trimmed = content.trim();
+              if (!isIndex && (!trimmed || trimmed.length < 4)) {
+                return Promise.reject(new Error("拒绝持久化空或过短内容"));
+              }
+              if (name === "writeText" && filePath && record.lastWritten.get(filePath) === content) {
+                return Promise.resolve();
+              }
+              return Promise.resolve(depsForFactory[name](...args)).then(result => {
+                if (name === "writeText" && filePath) record.lastWritten.set(filePath, content);
+                return result;
+              });
             };
           }
-          record = { snapshot, instance: factory(guarded) };
+          record.instance = factory(guarded);
           instances.set(session, record);
+        } else {
+          record.snapshot = snapshot;
         }
         return record.instance.afterRun(session, options);
       },
-      drop(session) { return instances.get(session)?.instance?.drop?.(session); }
+      drop(session) {
+        const record = instances.get(session);
+        if (!record) return false;
+        instances.delete(session);
+        return record.instance?.drop?.(session);
+      }
     };
   }
 
@@ -1033,5 +1140,5 @@ export function createContextHost(deps) {
     return { text: typeof result?.context === "string" ? result.context : "", why: "productDocs" };
   }
 
-  return { prepare, run, bind, steer, reconcileStep, recover, ledgerSnapshot, tool, currentScope, acceptance, checkedAcceptance, beforeStop, settleStop, flags, refreshRea, skillAllowed, recallAllowed, automaticFactory, cancel, cancelHandle, state, headersForSession, productBlock };
+  return { prepare, run, bind, steer, reconcileStep, recover, ledgerSnapshot, tool, currentScope, acceptance, checkedAcceptance, beforeStop, settleStop, flags, refreshRea, skillAllowed, recallAllowed, manualPersistenceAllowed, automaticFactory, cancel, cancelHandle, state, headersForSession, productBlock };
 }
