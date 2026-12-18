@@ -169,15 +169,15 @@ function estimateStoreTokens(messages: readonly ChatMessageRecord[]): number {
       chars += tc.argumentsText.length + (tc.output?.length ?? 0);
     }
   }
-  return Math.max(0, Math.ceil(chars / 4));
+  return Math.max(0, Math.ceil(chars / 2.5));
 }
 
 const DEMO_CHUNKS: readonly string[] = [
   "### 流式排版与 8 类信息卡片实时验收\n\n",
   "正在通过同一个 `ChatStore` + `MarkdownView` 管线逐帧推送未闭合→闭合卡片：\n\n",
-  "```summary\n{\"title\":\"Phase 2D 微内核对话流\",\"badge\":\"Live\",\"summary\":\"8787 SSE 流式吐字、五项安全门禁与 8 类防闪烁卡片已全部接入。\"}\n```\n\n",
-  "```kpi\n{\"items\":[{\"label\":\"架构边界违规\",\"value\":\"0\",\"delta\":\"AST 门禁通过\",\"tone\":\"cool\"},{\"label\":\"信息卡片类型\",\"value\":\"8 类\",\"delta\":\"插件化注册\",\"tone\":\"accent\"}]}\n```\n\n",
-  "```steps\n{\"title\":\"本轮工具门禁与探测流水\",\"steps\":[{\"label\":\"安全门禁拦截高危命令\",\"status\":\"done\",\"detail\":\"rm -rf / 被拦截 (attempted: false)\"},{\"label\":\"只读硬件探针执行\",\"status\":\"done\",\"detail\":\"machine(overview) 路由至 machine_probe_command\"}]}\n```\n\n",
+  "```ol-summary\ntitle: Phase 2D 微内核对话流\nmeta: Live · 8787 SSE + 安全门禁\ndesc: 8787 SSE 流式吐字、五项安全门禁与 8 类防闪烁卡片已全部接入。\ntags: 微内核, 流式排版, 防闪烁\nicon: sparkle\n```\n\n",
+  "```ol-kpi\n架构边界违规 | 0 | AST 门禁通过 | good | shield\n信息卡片类型 | 8 类 | 插件化注册 | accent | layers\n```\n\n",
+  "```ol-steps\ndone | 安全门禁拦截高危命令 | denied | rm -rf / 被拦截 (attempted: false)\ndone | 只读硬件探针执行 | executed | machine(overview) 路由至 machine_probe_command\n```\n\n",
   "> [!TIP] 提示\n> 即使在流式未闭合阶段，半截围栏也会先按静态代码块缓冲，闭合瞬间原地升级为富交互卡片，零 DOM 闪烁。\n",
 ];
 
@@ -377,6 +377,7 @@ export class ChatOrchestrator implements Disposable {
       if (textDelta) {
         acc.text += textDelta;
         store.appendTextDelta(params.assistantMessageId, textDelta);
+        this.emitMeta();
       }
 
       const thinkingDelta =
@@ -388,6 +389,7 @@ export class ChatOrchestrator implements Disposable {
       if (thinkingDelta) {
         acc.thinking += thinkingDelta;
         store.appendThinkingDelta(params.assistantMessageId, thinkingDelta);
+        this.emitMeta();
       }
 
       const deltaCalls = delta.tool_calls as Array<Record<string, unknown>> | undefined;
@@ -494,6 +496,7 @@ export class ChatOrchestrator implements Disposable {
     const generation = ++this.turnGeneration;
     const currentStore = this.store;
     const turn = currentStore.startTurn({ userContent: trimmed });
+    this.emitMeta();
     const abortController = new AbortController();
     this.activeAbortController = abortController;
 
@@ -632,8 +635,9 @@ export class ChatOrchestrator implements Disposable {
       }
 
       if (this.offlineDemoOnGatewayUnavailable && !this.toolDispatch) {
-        currentStore.completeTurn(turn.assistantMessageId);
-        return await this.runOfflinePreviewFallback(trimmed);
+        return await this.runOfflinePreviewFallback(trimmed, {
+          assistantMessageId: turn.assistantMessageId,
+        });
       }
 
       const message = error instanceof Error ? error.message : String(error);
@@ -652,14 +656,20 @@ export class ChatOrchestrator implements Disposable {
     }
   }
 
-  private async runOfflinePreviewFallback(promptText: string): Promise<{
+  private async runOfflinePreviewFallback(
+    promptText: string,
+    target?: { assistantMessageId?: string; userContent?: string },
+  ): Promise<{
     outcome: "success";
     gate: CompletionGateResult;
     receipts: readonly ToolReceipt[];
   }> {
     const currentStore = this.store;
     const generation = ++this.turnGeneration;
-    const turn = currentStore.startTurn();
+    const assistantMessageId =
+      target?.assistantMessageId ??
+      currentStore.startTurn({ userContent: target?.userContent ?? promptText }).assistantMessageId;
+    this.emitMeta();
     const abortController = new AbortController();
     this.activeAbortController = abortController;
 
@@ -707,23 +717,27 @@ export class ChatOrchestrator implements Disposable {
         gateReasons.set(r.operationId, r.firstError ?? "高危命令拦截");
       }
     }
-    this.syncReceiptsToStore(turn.assistantMessageId, receipts, gateReasons);
+    this.syncReceiptsToStore(assistantMessageId, receipts, gateReasons);
+    this.emitMeta();
 
     currentStore.appendThinkingDelta(
-      turn.assistantMessageId,
+      assistantMessageId,
       "离线预览模式：正在演练安全门禁拦截 rm -rf /、放行 machine(overview) 探针，并流式推送 8 类信息卡片…",
     );
+    this.emitMeta();
 
     for (const chunk of DEMO_CHUNKS) {
       if (abortController.signal.aborted || this.turnGeneration !== generation) {
         currentStore.abortTurn("aborted_by_user");
+        this.emitMeta();
         return { outcome: "success", gate: loopResult.gate, receipts };
       }
-      currentStore.appendTextDelta(turn.assistantMessageId, chunk);
+      currentStore.appendTextDelta(assistantMessageId, chunk);
+      this.emitMeta();
       await new Promise((resolve) => setTimeout(resolve, 45));
     }
 
-    currentStore.completeTurn(turn.assistantMessageId);
+    currentStore.completeTurn(assistantMessageId);
     this.lastCompletionGate = loopResult.gate;
     this.emitMeta();
     return { outcome: "success", gate: loopResult.gate, receipts };
@@ -731,10 +745,8 @@ export class ChatOrchestrator implements Disposable {
 
   async runDemoSequence(): Promise<void> {
     this.stop("start_demo");
-    const currentStore = this.store;
-    currentStore.startTurn({ userContent: "请演示流式吐字、安全门禁拦截与 8 类信息卡片" });
-    currentStore.completeTurn();
-    await this.runOfflinePreviewFallback("demo");
+    const demoPrompt = "请演示流式吐字、安全门禁拦截与 8 类信息卡片";
+    await this.runOfflinePreviewFallback(demoPrompt, { userContent: demoPrompt });
   }
 
   stop(reason = "aborted_by_user"): void {

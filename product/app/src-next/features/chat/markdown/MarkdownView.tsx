@@ -253,7 +253,7 @@ function renderBlocks(
                 scope="info-card"
                 resetKeys={[block.lang, block.code]}
                 fallback={
-                  <pre className="code-card code-card--plain">
+                  <pre className="code-card code-card--plain min-w-0 max-w-full overflow-x-auto">
                     <code>{block.code}</code>
                   </pre>
                 }
@@ -265,8 +265,8 @@ function renderBlocks(
         }
 
         const stateClass = block.streaming
-          ? "code-card code-card--streaming"
-          : "code-card code-card--settled";
+          ? "code-card code-card--streaming min-w-0 max-w-full overflow-hidden"
+          : "code-card code-card--settled min-w-0 max-w-full overflow-hidden";
         return (
           <div
             key={idx}
@@ -276,7 +276,7 @@ function renderBlocks(
             <div className="code-card__head">
               <span className="code-card__lang">{formatLangLabel(block.lang)}</span>
             </div>
-            <pre className="code-card__body">
+            <pre className="code-card__body min-w-0 max-w-full overflow-x-auto">
               <code className={block.lang ? `language-${block.lang}` : undefined}>
                 {block.code}
               </code>
@@ -314,6 +314,8 @@ export function MarkdownView({
 
   const rootClass = [
     "msg__body",
+    "min-w-0",
+    "max-w-full",
     isStreaming ? "md-stream-tail" : "",
     className ?? "",
   ]

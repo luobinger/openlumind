@@ -125,6 +125,9 @@
   --ol-cool: #68e3c7;
   --ol-warm-bg: #412d26;
   --ol-cool-bg: #143b34;
+  --ol-danger: #f87171;
+  --ol-danger-bg: rgba(248, 113, 113, 0.16);
+  --ol-danger-border: rgba(248, 113, 113, 0.42);
 
   --ol-ink: #ededed;
   --ol-text: #d0d0d0;

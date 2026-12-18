@@ -26,9 +26,9 @@ export function MessageBubble({
     return (
       <article
         data-ol-message-role="user"
-        className={cn("flex justify-end", className)}
+        className={cn("msg user flex min-w-0 justify-end", className)}
       >
-        <div className="max-w-[82%] rounded-[var(--ol-panel-radius)] border border-[var(--ol-line)] bg-[var(--ol-soft)] px-4 py-2.5 text-[14px] leading-relaxed text-[var(--ol-ink)] shadow-[var(--ol-highlight)]">
+        <div className="max-w-[82%] min-w-0 rounded-[var(--ol-panel-radius)] border border-[var(--ol-line)] bg-[var(--ol-soft)] px-4 py-2.5 text-[14px] leading-relaxed text-[var(--ol-ink)] shadow-[var(--ol-highlight)]">
           <div className="whitespace-pre-wrap break-words">{message.content}</div>
         </div>
       </article>
@@ -38,7 +38,11 @@ export function MessageBubble({
   return (
     <article
       data-ol-message-role={message.role}
-      className={cn("flex flex-col gap-2.5", className)}
+      className={cn(
+        "msg flex min-w-0 flex-col gap-2.5",
+        message.role === "assistant" ? "assistant" : "system",
+        className,
+      )}
     >
       <div className="flex items-center gap-2 text-[12px] text-[var(--ol-muted)]">
         <SolarIcon name="bot" size={14} className="text-[var(--ol-cool)]" />

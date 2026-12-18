@@ -102,9 +102,9 @@ function ChatStreamViewInner({
       <div
         ref={scrollRef}
         onScroll={handleScroll}
-        className="flex-1 overflow-y-auto px-4 py-5"
+        className="chat min-w-0 flex-1 overflow-y-auto px-4 py-5"
       >
-        <div className="mx-auto flex max-w-[var(--ol-width)] flex-col gap-5">
+        <div className="chat-session-container mx-auto flex min-w-0 max-w-[var(--ol-width)] flex-col gap-5">
           {snapshot.messages.length === 0 ? (
             <div className="rounded-[var(--ol-panel-radius)] border border-[var(--ol-line)] bg-[var(--ol-card)] p-5 shadow-[var(--ol-shadow)]">
               <div className="flex items-center gap-2 text-[15px] font-semibold text-[var(--ol-ink)]">

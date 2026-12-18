@@ -8,6 +8,7 @@ register();
 const { ChatOrchestrator } = await import("../src-next/app/chatOrchestrator.ts");
 const { GatewayClient } = await import("../src-next/core/gateway/index.ts");
 const { ChatStore } = await import("../src-next/features/chat/engine/index.ts");
+const { parseMarkdown } = await import("../src-next/features/chat/markdown/markdownParser.ts");
 
 function createSyncStore(sessionId = "test-session") {
   return new ChatStore({
@@ -339,6 +340,78 @@ describe("ChatOrchestrator end-to-end", () => {
       assert.equal(snap.messages[1].toolCalls.length, 1);
       assert.equal(snap.messages[1].toolCalls[0].name, "machine");
       assert.equal(snap.messages[1].toolCalls[0].output, "8787 LISTEN");
+    } finally {
+      orchestrator.dispose();
+    }
+  });
+
+  test("7. runDemoSequence() creates single user+assistant turn, parses real info cards, and updates contextUsedTokens", async () => {
+    const store = createSyncStore("demo-check");
+    const orchestrator = new ChatOrchestrator({
+      sessionId: "demo-check",
+      initialStore: store,
+      offlineDemoOnGatewayUnavailable: true,
+    });
+
+    const observedTokens = [];
+    const sub = orchestrator.subscribeMeta(() => {
+      observedTokens.push(orchestrator.getState().contextUsedTokens);
+    });
+
+    try {
+      await orchestrator.runDemoSequence();
+      const snap = orchestrator.store.getSnapshot();
+      assert.equal(snap.messages.length, 2, "demo sequence must produce exactly 1 user + 1 assistant message");
+      assert.equal(snap.messages[0].role, "user");
+      assert.equal(snap.messages[1].role, "assistant");
+      assert.equal(snap.messages[1].settled, true);
+      assert.ok(snap.messages[1].content.trim().length > 0);
+      assert.equal(snap.messages[1].toolCalls.length, 2);
+
+      const blocks = parseMarkdown(snap.messages[1].content, { isStreaming: false });
+      const cardBlocks = blocks.filter((b) => b.type === "card");
+      const codeFallbackBlocks = blocks.filter((b) => b.type === "code");
+      const calloutBlocks = blocks.filter((b) => b.type === "callout");
+
+      assert.equal(codeFallbackBlocks.length, 0, "demo cards must not fall back to plain code blocks");
+      assert.deepEqual(
+        cardBlocks.map((b) => b.fenceType),
+        ["summary", "kpi", "steps"],
+      );
+      assert.equal(calloutBlocks.length, 1);
+
+      const finalTokens = orchestrator.getState().contextUsedTokens;
+      assert.ok(finalTokens > 0, "contextUsedTokens must reflect demo message content");
+      assert.ok(observedTokens.length >= 2, "subscribeMeta should emit live contextUsedTokens updates");
+      assert.ok(
+        observedTokens[observedTokens.length - 1] >= observedTokens[0],
+        "contextUsedTokens should grow as demo streams",
+      );
+    } finally {
+      sub.dispose();
+      orchestrator.dispose();
+    }
+  });
+
+  test("8. sendMessage() offline fallback reuses existing turn without duplicate empty assistant bubble", async () => {
+    const store = createSyncStore("offline-fallback");
+    const orchestrator = new ChatOrchestrator({
+      sessionId: "offline-fallback",
+      initialStore: store,
+      gatewayClient: new GatewayClient({ baseUrl: "http://127.0.0.1:1" }),
+      offlineDemoOnGatewayUnavailable: true,
+    });
+
+    try {
+      const result = await orchestrator.sendMessage("测试离线回退单轮气泡");
+      assert.equal(result.outcome, "success");
+      const snap = orchestrator.store.getSnapshot();
+      assert.equal(snap.messages.length, 2);
+      assert.equal(snap.messages[0].role, "user");
+      assert.equal(snap.messages[0].content, "测试离线回退单轮气泡");
+      assert.equal(snap.messages[1].role, "assistant");
+      assert.ok(snap.messages[1].content.length > 0);
+      assert.ok(orchestrator.getState().contextUsedTokens > 0);
     } finally {
       orchestrator.dispose();
     }

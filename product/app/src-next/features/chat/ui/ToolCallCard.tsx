@@ -91,15 +91,33 @@ function ToolCallCardInner({ toolCall, className }: ToolCallCardProps) {
   const displayStatus = resolveDisplayStatus(toolCall, parsed);
   const argsSummary = parsed.argsSummary ?? summarizeArgs(toolCall.argumentsText);
   const outputText = parsed.content;
-  const isLongOutput = outputText.length > 180 || outputText.includes("\n");
   const [expanded, setExpanded] = useState(false);
+
+  const summaryBanner = useMemo(() => {
+    if (parsed.gateReason) {
+      return { kind: "gate" as const, text: parsed.gateReason };
+    }
+    if (parsed.firstError) {
+      return { kind: "error" as const, text: parsed.firstError };
+    }
+    if (outputText) {
+      const firstLine = outputText.split("\n").find((line) => line.trim().length > 0)?.trim() ?? "";
+      if (firstLine) {
+        return {
+          kind: "output" as const,
+          text: firstLine.length > 120 ? `${firstLine.slice(0, 119)}…` : firstLine,
+        };
+      }
+    }
+    return null;
+  }, [parsed.gateReason, parsed.firstError, outputText]);
 
   return (
     <div
       data-ol-tool-card={displayStatus}
       className={cn(
-        "rounded-[var(--ol-radius)] border border-[var(--ol-line)] bg-[var(--ol-card)] p-2.5 text-[12.5px] shadow-[var(--ol-highlight)]",
-        displayStatus === "denied" && "border-[var(--ol-danger-border)] bg-[var(--ol-danger-bg)]/40",
+        "min-w-0 rounded-[var(--ol-radius)] border border-[var(--ol-line)] bg-[var(--ol-card)] p-2.5 text-[12.5px] shadow-[var(--ol-highlight)]",
+        displayStatus === "denied" && "border-[var(--ol-danger-border)] bg-[var(--ol-danger-bg)]",
         className,
       )}
     >
@@ -110,7 +128,7 @@ function ToolCallCardInner({ toolCall, className }: ToolCallCardProps) {
             size={14}
             className={cn(
               "shrink-0",
-              displayStatus === "denied" ? "text-[var(--ol-danger)]" : "text-[var(--ol-cool)]",
+              displayStatus === "denied" ? "text-[var(--ol-warm)]" : "text-[var(--ol-cool)]",
             )}
           />
           <span className="truncate font-mono text-[12px] font-semibold text-[var(--ol-ink)]">
@@ -130,7 +148,7 @@ function ToolCallCardInner({ toolCall, className }: ToolCallCardProps) {
             onClick={() => setExpanded((prev) => !prev)}
             className="cursor-pointer rounded-[6px] px-2 py-0.5 text-[11px] font-medium text-[var(--ol-muted)] transition-colors hover:bg-[var(--ol-soft)] hover:text-[var(--ol-ink)]"
           >
-            {expanded ? "收起回执" : isLongOutput ? "展开回执" : "查看详情"}
+            {expanded ? "收起详情" : "查看详情"}
           </button>
         ) : null}
       </div>
@@ -139,20 +157,30 @@ function ToolCallCardInner({ toolCall, className }: ToolCallCardProps) {
         {argsSummary}
       </div>
 
-      {parsed.gateReason ? (
-        <div className="mt-1.5 rounded-[6px] border border-[var(--ol-danger-border)] bg-[var(--ol-danger-bg)] px-2 py-1 text-[11.5px] text-[var(--ol-danger)]">
-          安全门禁拦截：{parsed.gateReason}
+      {summaryBanner ? (
+        <div
+          className={cn(
+            "mt-1.5 rounded-[6px] border px-2.5 py-1.5 text-[12px] leading-snug",
+            summaryBanner.kind === "gate"
+              ? "border-[var(--ol-danger-border)] bg-[var(--ol-danger-bg)] text-[var(--text)]"
+              : summaryBanner.kind === "error"
+                ? "border-[var(--ol-warning-border)] bg-[var(--ol-warning-bg)] font-mono text-[var(--ol-warm)]"
+                : "border-[var(--ol-line)] bg-[var(--ol-soft)] text-[var(--text)]",
+          )}
+        >
+          {summaryBanner.kind === "gate" ? (
+            <>
+              <span className="font-semibold text-[var(--ol-warm)]">安全门禁拦截：</span>
+              <span className="font-mono text-[var(--ol-ink)]">{summaryBanner.text}</span>
+            </>
+          ) : (
+            <span className="break-words">{summaryBanner.text}</span>
+          )}
         </div>
       ) : null}
 
-      {parsed.firstError ? (
-        <div className="mt-1.5 rounded-[6px] border border-[var(--ol-warning-border)] bg-[var(--ol-warning-bg)] px-2 py-1 font-mono text-[11.5px] text-[var(--ol-warm)]">
-          {parsed.firstError}
-        </div>
-      ) : null}
-
-      {outputText && (expanded || !isLongOutput) ? (
-        <pre className="mt-2 max-h-60 overflow-auto rounded-[6px] border border-[var(--ol-line)] bg-[var(--ol-soft)] p-2 font-[var(--ol-mono)] text-[11.5px] leading-relaxed whitespace-pre-wrap text-[var(--ol-text)]">
+      {outputText && expanded ? (
+        <pre className="mt-2 max-h-60 min-w-0 max-w-full overflow-auto rounded-[6px] border border-[var(--ol-line)] bg-[var(--ol-soft)] p-2 font-[var(--ol-mono)] text-[11.5px] leading-relaxed whitespace-pre-wrap text-[var(--ol-text)]">
           {outputText}
         </pre>
       ) : null}
