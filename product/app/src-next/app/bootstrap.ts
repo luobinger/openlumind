@@ -9,6 +9,10 @@
 
 import { APP_VERSION, BRAND_NAME, FRONTEND_TRACK } from "@/app/brand";
 import { ChatOrchestrator } from "@/app/chatOrchestrator";
+import {
+  DEFAULT_GATEWAY_HEALTH_URL,
+  resolveGatewayAutoProbeTarget,
+} from "@/app/gatewayProbe";
 import { installCloseToBackgroundLifecycle } from "@/app/windowLifecycle";
 import type { ReaModuleState } from "@/core/ipc";
 import {
@@ -76,6 +80,8 @@ import { registerDefaultWorkflowPanel } from "@/features/workflow";
 import { DisposableStore, type Disposable } from "@/shared/disposable";
 import { loadTerminalRuntime, loadThreeRuntime } from "@/workers/lazyHeavyModules";
 import { loadMonacoRuntime } from "@/workers/monacoWorkers";
+
+export { DEFAULT_GATEWAY_HEALTH_URL, resolveGatewayAutoProbeTarget };
 
 export interface AppKernel extends Disposable {
   readonly registries: ContributionRegistries;
@@ -374,7 +380,8 @@ export function createAppKernel(): AppKernel {
   });
   store.add(agentBarModel);
 
-  if (!isTauriRuntime && typeof window !== "undefined" && typeof fetch === "function") {
+  const gatewayProbeTarget = resolveGatewayAutoProbeTarget();
+  if (gatewayProbeTarget && typeof fetch === "function") {
     const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
     const timerId = setTimeout(() => {
       controller?.abort();
@@ -385,7 +392,7 @@ export function createAppKernel(): AppKernel {
         controller?.abort();
       },
     });
-    void fetch("http://127.0.0.1:8787/health", {
+    void fetch(gatewayProbeTarget, {
       method: "GET",
       signal: controller?.signal,
     })
@@ -395,7 +402,7 @@ export function createAppKernel(): AppKernel {
         }
       })
       .catch(() => {
-        // 浏览器纯预览下网关未启动时静默保持 offline
+        // 浏览器预览或网关未就绪时静默保持当前状态
       })
       .finally(() => {
         clearTimeout(timerId);

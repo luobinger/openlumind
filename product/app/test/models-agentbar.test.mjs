@@ -35,6 +35,10 @@ const {
   formatContextWindowLabel,
   getGatewayStatusMeta,
 } = await import("../src-next/features/agentbar/agentBarModel.ts");
+const {
+  DEFAULT_GATEWAY_HEALTH_URL,
+  resolveGatewayAutoProbeTarget,
+} = await import("../src-next/app/gatewayProbe.ts");
 
 function createSpyVaultPort() {
   const calls = [];
@@ -396,9 +400,64 @@ describe("static architecture & security guards for features/models and features
     assert.match(appSrc, /onOpenModels=\{\(\) => setModelDialogOpen\(true\)\}/);
 
     const bootstrapSrc = readFileSync(join(APP_ROOT, "src-next", "app", "bootstrap.ts"), "utf8");
+    const gatewayProbeSrc = readFileSync(join(APP_ROOT, "src-next", "app", "gatewayProbe.ts"), "utf8");
     assert.equal(bootstrapSrc.includes("Lumind Pro · 960K"), false);
     assert.match(bootstrapSrc, /displayName:\s*"Lumind Pro"/);
-    assert.match(bootstrapSrc, /http:\/\/127\.0\.0\.1:8787\/health/);
+    assert.match(gatewayProbeSrc, /http:\/\/127\.0\.0\.1:8787\/health/);
+    assert.match(bootstrapSrc, /resolveGatewayAutoProbeTarget/);
     assert.match(bootstrapSrc, /gatewayStatus:\s*isTauriRuntime \? "connected" : "offline"/);
+  });
+
+  test("P4-B1: gateway auto-probe gating, single sidebar new-chat icon, and inline empty greeting", () => {
+    // 1. 纯网页预览默认不发 8787 /health 探活，避免控制台 ERR_CONNECTION_REFUSED 噪音
+    assert.equal(resolveGatewayAutoProbeTarget({}), null);
+    assert.equal(resolveGatewayAutoProbeTarget({ location: { search: "" } }), null);
+
+    // 2. Tauri 桌面运行时始终自动探测（支持自定义 baseUrl 与默认 8787）
+    assert.equal(
+      resolveGatewayAutoProbeTarget({ __TAURI_INTERNALS__: { invoke: () => {} } }),
+      DEFAULT_GATEWAY_HEALTH_URL,
+    );
+    assert.equal(
+      resolveGatewayAutoProbeTarget({
+        __TAURI_INTERNALS__: { invoke: () => {} },
+        __OPENLUMIND_RUNTIME__: { baseUrl: "http://127.0.0.1:9797/" },
+      }),
+      "http://127.0.0.1:9797/health",
+    );
+
+    // 3. 网页预览显式配置网关地址或 probeGateway=1 时才自动探测
+    assert.equal(
+      resolveGatewayAutoProbeTarget({ __OPENLUMIND_RUNTIME__: { baseUrl: "http://127.0.0.1:8787" } }),
+      "http://127.0.0.1:8787/health",
+    );
+    assert.equal(
+      resolveGatewayAutoProbeTarget({ __OPENLUMIND_GATEWAY_AUTO_PROBE__: true }),
+      DEFAULT_GATEWAY_HEALTH_URL,
+    );
+    assert.equal(
+      resolveGatewayAutoProbeTarget({ location: { search: "?probeGateway=1" } }),
+      DEFAULT_GATEWAY_HEALTH_URL,
+    );
+    assert.equal(
+      resolveGatewayAutoProbeTarget({ location: { search: "?gateway=http://127.0.0.1:8888/" } }),
+      "http://127.0.0.1:8888/health",
+    );
+
+    // 4. Sidebar 新会话按钮不重复出现铅笔图标 + 字面量 "+ "
+    const sidebarSrc = readFileSync(
+      join(APP_ROOT, "src-next", "features", "sidebar", "Sidebar.tsx"),
+      "utf8",
+    );
+    assert.equal(sidebarSrc.includes("+ 新会话"), false);
+    assert.match(sidebarSrc, /<span>新会话<\/span>/);
+
+    // 5. ChatStreamView 空态问候图标与标题同行紧凑对齐，零硬编码十六进制色值
+    const chatStreamSrc = readFileSync(
+      join(APP_ROOT, "src-next", "features", "chat", "ui", "ChatStreamView.tsx"),
+      "utf8",
+    );
+    assert.match(chatStreamSrc, /flex items-center justify-center gap-2\.5[\s\S]*openlumind，接下来做什么？/);
+    assert.equal(/#[0-9a-fA-F]{3,8}\b/.test(chatStreamSrc), false);
   });
 });

@@ -94,7 +94,7 @@ function SidebarContent({
           className="h-8 w-full justify-start gap-2 rounded-[var(--ol-radius-pill)] border border-[var(--ol-line)] bg-transparent px-3 text-[12.5px] font-medium text-[var(--ol-ink)] hover:bg-[var(--ol-hover)]"
         >
           <SolarIcon name="chat-add" size={15} className="text-[var(--ol-muted)]" />
-          <span>+ 新会话</span>
+          <span>新会话</span>
         </Button>
 
         <label className="desk-files__filter flex h-7 items-center gap-2 rounded-[8px] border border-[var(--ol-line)] bg-transparent px-2.5 text-[12px] text-[var(--ol-muted)] focus-within:border-[var(--ol-muted)] focus-within:text-[var(--ol-ink)]">

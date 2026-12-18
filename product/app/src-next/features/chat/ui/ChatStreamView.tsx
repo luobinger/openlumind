@@ -108,13 +108,17 @@ function ChatStreamViewInner({
       {isEmpty ? (
         <div className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto px-6 py-8">
           <div className="flex w-full max-w-[740px] flex-col items-center">
-            <div className="mb-3 flex h-8 w-8 items-center justify-center rounded-full bg-[var(--ol-soft)]/70 text-[var(--ol-muted)]">
-              <SolarIcon name="assistant" size={16} />
+            <div className="mb-6 flex items-center justify-center gap-2.5">
+              <span
+                aria-hidden="true"
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--ol-soft)]/70 text-[var(--ol-muted)]"
+              >
+                <SolarIcon name="assistant" size={15} />
+              </span>
+              <h1 className="text-center text-[28px] font-semibold tracking-tight text-[var(--ol-ink)]">
+                openlumind，接下来做什么？
+              </h1>
             </div>
-
-            <h1 className="mb-6 text-center text-[28px] font-semibold tracking-tight text-[var(--ol-ink)]">
-              openlumind，接下来做什么？
-            </h1>
 
             <ChatComposer
               layout="floating"
