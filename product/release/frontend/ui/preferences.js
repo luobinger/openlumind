@@ -10,10 +10,10 @@
     width: ['阅读宽度', [34, 38, 42, 48, 56], ' 字'],
     leading: ['行距', [1.5, 1.6, 1.7, 1.8, 1.9, 2], ' 倍'],
     gap: ['段间距', [8, 10, 12, 14, 16, 18, 20, 24], ' px'],
-    palette: ['正文配色', ['画廊三原', '宋瓷绯陶', '霁紫鎏金', '单色']],
+    palette: ['正文配色', ['松烟玫瑰', '千里青绿', '羊绒焦糖', '单色']],
     code: ['代码主题', ['跟随界面', '瓷白', '石墨']],
   };
-  const defaults = { font: '系统黑体', size: 16, width: 42, leading: 1.7, gap: 12, palette: '画廊三原', code: '跟随界面' };
+  const defaults = { font: '系统黑体', size: 16, width: 42, leading: 1.7, gap: 12, palette: '松烟玫瑰', code: '跟随界面' };
   const densities = { '紧凑': [1.6, 10], '标准': [1.7, 12], '舒适': [2, 18] };
   const state = { ...defaults };
 

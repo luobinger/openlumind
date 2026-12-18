@@ -21,7 +21,7 @@
   .ol-preview-bar button:focus-visible { outline: 2px solid var(--ol-cool); outline-offset: 1px; }
 </style>
 <script>
-  // 独立页面用内存存储模拟旧版本保存的配色：不在旧选项内的值必须回退到「画廊三原」。
+  // 独立页面用内存存储模拟旧版本保存的配色：不在新选项内的值必须回退到「松烟玫瑰」。
   // 默认模拟「松烟赤铜」；用 #legacy=分层阅读 再跑一遍验证另一旧值。
   const olLegacyPalette = decodeURIComponent(location.hash) === '#legacy=分层阅读' ? '分层阅读' : '松烟赤铜';
   window.olLegacyPalette = olLegacyPalette;
@@ -49,9 +49,9 @@
     <button type="button" data-preview-theme="dark" aria-pressed="false">暗色</button>
   </div>
   <div class="ol-preview-seg" role="group" aria-label="正文配色">
-    <button type="button" data-preview-palette="画廊三原" aria-pressed="true">画廊三原</button>
-    <button type="button" data-preview-palette="宋瓷绯陶" aria-pressed="false">宋瓷绯陶</button>
-    <button type="button" data-preview-palette="霁紫鎏金" aria-pressed="false">霁紫鎏金</button>
+    <button type="button" data-preview-palette="松烟玫瑰" aria-pressed="true">松烟玫瑰</button>
+    <button type="button" data-preview-palette="千里青绿" aria-pressed="false">千里青绿</button>
+    <button type="button" data-preview-palette="羊绒焦糖" aria-pressed="false">羊绒焦糖</button>
     <button type="button" data-preview-palette="单色" aria-pressed="false">单色</button>
   </div>
 </header>
@@ -342,7 +342,7 @@ addEventListener('load', async () => {
   try {
     assertNoRegexHighlight('初始加载');
     check(window.olLegacyPalette === '松烟赤铜' || window.olLegacyPalette === '分层阅读', '测试初始存储不是旧配色');
-    check(root.dataset.olPalette === '画廊三原', `旧存储配色 ${window.olLegacyPalette} 未回退到画廊三原`);
+    check(root.dataset.olPalette === '松烟玫瑰', `旧存储配色 ${window.olLegacyPalette} 未回退到松烟玫瑰`);
     check(localStorage.getItem('openlumind.reading.v1').includes(window.olLegacyPalette), '测试初始存储未包含旧配色');
 
     // 第四色只命中列表首导视词紧跟的成对括号元信息，范围精确且不含前导空格。
@@ -427,8 +427,8 @@ addEventListener('load', async () => {
     await tick();
     const paletteSelect = dialog.querySelector('select[name=palette]');
     const optionNames = Array.from(paletteSelect.options).map(option => option.value);
-    check(optionNames.join('|') === '画廊三原|宋瓷绯陶|霁紫鎏金|单色', '配色选项不符: ' + optionNames.join('|'));
-    check(paletteSelect.value === '画廊三原', '默认配色下拉未显示画廊三原');
+    check(optionNames.join('|') === '松烟玫瑰|千里青绿|羊绒焦糖|单色', '配色选项不符: ' + optionNames.join('|'));
+    check(paletteSelect.value === '松烟玫瑰', '默认配色下拉未显示松烟玫瑰');
     check(!optionNames.includes('松烟赤铜') && !optionNames.includes('分层阅读'), '旧配色仍出现在选项内');
     check(sameTexts(metaTexts(), openMeta), '打开预览后第四色高亮范围不符: ' + JSON.stringify(metaTexts()));
     const preview = dialog.querySelector('.ol-reading-preview .agent-seg');
@@ -505,17 +505,17 @@ addEventListener('load', async () => {
     setCode('跟随界面');
 
     const palettes = {
-      '画廊三原': {
-        light: { title: 'rgb(30, 77, 140)', section: 'rgb(62, 107, 56)', emphasis: 'rgb(158, 51, 70)', meta: 'rgb(138, 97, 24)', link: 'rgb(138, 97, 24)', quote: 'rgb(239, 244, 237)', quoteBorder: 'rgb(62, 107, 56)', tableHead: 'rgb(235, 241, 248)', snippet: 'rgb(240, 240, 243)', markBg: 'rgba(158, 51, 70, 0.09)', muted: 'rgb(98, 98, 102)', ink: 'rgb(24, 24, 26)' },
-        dark: { title: 'rgb(149, 191, 240)', section: 'rgb(147, 190, 133)', emphasis: 'rgb(230, 133, 150)', meta: 'rgb(217, 186, 123)', link: 'rgb(217, 186, 123)', quote: 'rgb(23, 33, 22)', quoteBorder: 'rgb(147, 190, 133)', tableHead: 'rgb(22, 31, 43)', snippet: 'rgb(30, 30, 34)', markBg: 'rgba(230, 133, 150, 0.14)', muted: 'rgb(164, 164, 164)', ink: 'rgb(237, 237, 237)' },
+      '松烟玫瑰': {
+        light: { title: 'rgb(43, 59, 84)', section: 'rgb(74, 96, 125)', emphasis: 'rgb(158, 75, 87)', meta: 'rgb(120, 109, 104)', link: 'rgb(74, 96, 125)', quote: 'rgb(242, 244, 248)', quoteBorder: 'rgb(123, 143, 168)', tableHead: 'rgb(239, 242, 247)', snippet: 'rgb(241, 242, 245)', markBg: 'rgba(158, 75, 87, 0.086)', muted: 'rgb(98, 98, 102)', ink: 'rgb(24, 24, 26)' },
+        dark: { title: 'rgb(175, 194, 218)', section: 'rgb(143, 167, 196)', emphasis: 'rgb(232, 185, 178)', meta: 'rgb(158, 147, 142)', link: 'rgb(143, 167, 196)', quote: 'rgb(25, 29, 36)', quoteBorder: 'rgba(143, 167, 196, 0.45)', tableHead: 'rgb(27, 32, 40)', snippet: 'rgb(31, 33, 38)', markBg: 'rgba(232, 185, 178, 0.14)', muted: 'rgb(164, 164, 164)', ink: 'rgb(237, 237, 237)' },
       },
-      '宋瓷绯陶': {
-        light: { title: 'rgb(31, 59, 92)', section: 'rgb(26, 109, 96)', emphasis: 'rgb(181, 65, 40)', meta: 'rgb(138, 98, 27)', link: 'rgb(138, 98, 27)', quote: 'rgb(237, 244, 242)', quoteBorder: 'rgb(26, 109, 96)', tableHead: 'rgb(237, 241, 245)', snippet: 'rgb(240, 239, 243)', markBg: 'rgba(181, 65, 40, 0.09)', muted: 'rgb(98, 98, 102)', ink: 'rgb(24, 24, 26)' },
-        dark: { title: 'rgb(228, 236, 244)', section: 'rgb(102, 196, 176)', emphasis: 'rgb(232, 139, 114)', meta: 'rgb(217, 190, 130)', link: 'rgb(217, 190, 130)', quote: 'rgb(20, 34, 32)', quoteBorder: 'rgb(102, 196, 176)', tableHead: 'rgb(25, 31, 38)', snippet: 'rgb(29, 30, 34)', markBg: 'rgba(232, 139, 114, 0.14)', muted: 'rgb(164, 164, 164)', ink: 'rgb(237, 237, 237)' },
+      '千里青绿': {
+        light: { title: 'rgb(34, 64, 90)', section: 'rgb(56, 105, 88)', emphasis: 'rgb(155, 61, 50)', meta: 'rgb(95, 112, 116)', link: 'rgb(56, 105, 88)', quote: 'rgb(242, 246, 245)', quoteBorder: 'rgb(110, 154, 138)', tableHead: 'rgb(238, 243, 246)', snippet: 'rgb(240, 242, 243)', markBg: 'rgba(155, 61, 50, 0.086)', muted: 'rgb(98, 98, 102)', ink: 'rgb(24, 24, 26)' },
+        dark: { title: 'rgb(167, 200, 206)', section: 'rgb(131, 179, 161)', emphasis: 'rgb(220, 160, 146)', meta: 'rgb(138, 156, 160)', link: 'rgb(131, 179, 161)', quote: 'rgb(23, 32, 30)', quoteBorder: 'rgba(131, 179, 161, 0.45)', tableHead: 'rgb(24, 33, 38)', snippet: 'rgb(30, 33, 36)', markBg: 'rgba(220, 160, 146, 0.14)', muted: 'rgb(164, 164, 164)', ink: 'rgb(237, 237, 237)' },
       },
-      '霁紫鎏金': {
-        light: { title: 'rgb(59, 56, 122)', section: 'rgb(27, 107, 96)', emphasis: 'rgb(145, 88, 14)', meta: 'rgb(156, 66, 86)', link: 'rgb(156, 66, 86)', quote: 'rgb(237, 244, 242)', quoteBorder: 'rgb(27, 107, 96)', tableHead: 'rgb(239, 239, 247)', snippet: 'rgb(241, 240, 244)', markBg: 'rgba(145, 88, 14, 0.1)', muted: 'rgb(98, 98, 102)', ink: 'rgb(24, 24, 26)' },
-        dark: { title: 'rgb(178, 184, 242)', section: 'rgb(104, 194, 176)', emphasis: 'rgb(229, 185, 107)', meta: 'rgb(220, 150, 164)', link: 'rgb(220, 150, 164)', quote: 'rgb(20, 34, 32)', quoteBorder: 'rgb(104, 194, 176)', tableHead: 'rgb(26, 27, 43)', snippet: 'rgb(30, 30, 36)', markBg: 'rgba(229, 185, 107, 0.14)', muted: 'rgb(164, 164, 164)', ink: 'rgb(237, 237, 237)' },
+      '羊绒焦糖': {
+        light: { title: 'rgb(74, 50, 37)', section: 'rgb(123, 91, 70)', emphasis: 'rgb(135, 54, 71)', meta: 'rgb(117, 106, 94)', link: 'rgb(123, 91, 70)', quote: 'rgb(245, 241, 235)', quoteBorder: 'rgb(168, 141, 121)', tableHead: 'rgb(242, 237, 230)', snippet: 'rgb(243, 239, 233)', markBg: 'rgba(135, 54, 71, 0.086)', muted: 'rgb(98, 98, 102)', ink: 'rgb(24, 24, 26)' },
+        dark: { title: 'rgb(229, 210, 170)', section: 'rgb(196, 168, 139)', emphasis: 'rgb(223, 156, 168)', meta: 'rgb(154, 144, 134)', link: 'rgb(196, 168, 139)', quote: 'rgb(32, 29, 25)', quoteBorder: 'rgba(196, 168, 139, 0.44)', tableHead: 'rgb(34, 30, 26)', snippet: 'rgb(34, 32, 29)', markBg: 'rgba(223, 156, 168, 0.14)', muted: 'rgb(164, 164, 164)', ink: 'rgb(237, 237, 237)' },
       },
       '单色': {
         light: { title: 'rgb(24, 24, 26)', section: 'rgb(24, 24, 26)', emphasis: 'rgb(24, 24, 26)', meta: 'rgb(98, 98, 102)', link: 'rgb(0, 116, 94)', quote: 'rgb(237, 237, 237)', quoteBorder: 'rgba(24, 24, 26, 0.12)', tableHead: 'rgb(237, 237, 237)', snippet: 'rgb(237, 237, 237)', markBg: 'rgb(224, 224, 224)', muted: 'rgb(98, 98, 102)', ink: 'rgb(24, 24, 26)' },
@@ -543,12 +543,12 @@ addEventListener('load', async () => {
           check(!CSS.highlights.has('ol-reading-meta') && metaTexts().length === 0, `${name}/${mode} 单色未清空第四色高亮`);
         } else {
           check(new Set([spec.title, spec.section, spec.emphasis]).size === 3, `${name}/${mode} 三色未区分`);
-          check(spec.link === spec.meta, `${name}/${mode} 链接应使用第四色`);
+          check(spec.link === spec.section, `${name}/${mode} 链接应使用节标题同族色`);
           check(CSS.highlights.has('ol-reading-meta') && sameTexts(metaTexts(), openMeta), `${name}/${mode} 第四色高亮未保持: ` + JSON.stringify(metaTexts()));
         }
-        if (name === '画廊三原' && mode === 'light') {
-          check(headline[0] === 'rgb(30, 77, 140)', '亮色画廊三原标题必须为 #1E4D8C');
-          check(headline[0] !== 'rgb(149, 191, 240)', '亮色画廊三原标题误用暗色浅蓝');
+        if (name === '松烟玫瑰' && mode === 'light') {
+          check(headline[0] === 'rgb(43, 59, 84)', '亮色松烟玫瑰标题必须为 #2B3B54');
+          check(headline[0] !== 'rgb(175, 194, 218)', '亮色松烟玫瑰标题误用暗色浅蓝');
         }
         check(colorOf(document.querySelector('#s-h3')) === spec.title && colorOf(document.querySelector('#s-h4')) === spec.section && colorOf(document.querySelector('#s-h5')) === spec.ink && colorOf(document.querySelector('#s-h6')) === spec.muted, `${name}/${mode} h3-h6 字色层级不符`);
         check(colorOf(document.querySelector('#native-callout-link')) === spec.link, `${name}/${mode} 原生 Callout 链接第四色不符`);
@@ -585,13 +585,13 @@ addEventListener('load', async () => {
       }
     }
     setTheme(false);
-    // 循环结束停在单色：切回画廊三原必须恢复第四色高亮。
+    // 循环结束停在单色：切回松烟玫瑰必须恢复第四色高亮。
     check(root.dataset.olPalette === '单色' && !CSS.highlights.has('ol-reading-meta'), '单色应注销第四色高亮');
-    setPalette('画廊三原');
-    check(CSS.highlights.has('ol-reading-meta') && sameTexts(metaTexts(), openMeta), '切回画廊三原未恢复第四色高亮');
+    setPalette('松烟玫瑰');
+    check(CSS.highlights.has('ol-reading-meta') && sameTexts(metaTexts(), openMeta), '切回松烟玫瑰未恢复第四色高亮');
     setPalette('单色');
     dialog.querySelector('footer button').click();
-    check(paletteSelect.value === '画廊三原' && root.dataset.olPalette === '画廊三原', '恢复默认未回到画廊三原');
+    check(paletteSelect.value === '松烟玫瑰' && root.dataset.olPalette === '松烟玫瑰', '恢复默认未回到松烟玫瑰');
     check(CSS.highlights.has('ol-reading-meta') && sameTexts(metaTexts(), openMeta), '恢复默认后第四色高亮未恢复');
     dialog.querySelector('footer button:last-child').click();
     check(await waitUntil(() => !document.querySelector('#ol-reading')), '阅读设置弹窗未关闭');

@@ -199,8 +199,8 @@ class ReadingSettingsRowTests(unittest.TestCase):
                 self.assertNotIn(token, text, f"{name} still contains {token!r}")
 
         for name, text in (("source", prefs_js), ("dist", dist_prefs)):
-            self.assertIn("palette: ['正文配色', ['画廊三原', '宋瓷绯陶', '霁紫鎏金', '单色']]", text, name)
-            self.assertIn("palette: '画廊三原'", text, name)
+            self.assertIn("palette: ['正文配色', ['松烟玫瑰', '千里青绿', '羊绒焦糖', '单色']]", text, name)
+            self.assertIn("palette: '松烟玫瑰'", text, name)
             self.assertIn("data-ol-heading", text, name)
             self.assertIn("data-ol-lead", text, name)
             self.assertIn("effectiveChildren", text, name)
@@ -226,52 +226,58 @@ class ReadingSettingsRowTests(unittest.TestCase):
             self.assertIn(token, prefs_js)
 
         palettes = {
-            "画廊三原": {
+            "松烟玫瑰": {
                 "light": [
-                    ("--ol-title", "#1E4D8C"), ("--ol-section", "#3E6B38"),
-                    ("--ol-marker", "var(--ol-section)"), ("--ol-emphasis", "#9E3346"),
-                    ("--ol-meta", "#8A6118"), ("--ol-prose-link", "var(--ol-meta)"),
-                    ("--ol-quote-bg", "#eff4ed"), ("--ol-table-head", "#ebf1f8"),
-                    ("--ol-snippet-bg", "#f0f0f3"), ("--ol-mark-bg", "rgba(158, 51, 70, 0.09)"),
+                    ("--ol-title", "#2B3B54"), ("--ol-section", "#4A607D"),
+                    ("--ol-marker", "#6E829D"), ("--ol-emphasis", "#9E4B57"),
+                    ("--ol-meta", "#786D68"), ("--ol-prose-link", "var(--ol-section)"),
+                    ("--ol-quote-bg", "#F2F4F8"), ("--ol-quote-border", "#7B8FA8"),
+                    ("--ol-table-head", "#EFF2F7"), ("--ol-snippet-bg", "#F1F2F5"),
+                    ("--ol-mark-bg", "rgba(158, 75, 87, 0.085)"),
                 ],
                 "dark": [
-                    ("--ol-title", "#95BFF0"), ("--ol-section", "#93BE85"),
-                    ("--ol-marker", "var(--ol-section)"), ("--ol-emphasis", "#E68596"),
-                    ("--ol-meta", "#D9BA7B"),
-                    ("--ol-quote-bg", "#172116"), ("--ol-table-head", "#161f2b"),
-                    ("--ol-snippet-bg", "#1e1e22"), ("--ol-mark-bg", "rgba(230, 133, 150, 0.14)"),
+                    ("--ol-title", "#AFC2DA"), ("--ol-section", "#8FA7C4"),
+                    ("--ol-marker", "rgba(143, 167, 196, 0.72)"), ("--ol-emphasis", "#E8B9B2"),
+                    ("--ol-meta", "#9E938E"), ("--ol-prose-link", "var(--ol-section)"),
+                    ("--ol-quote-bg", "#191D24"), ("--ol-quote-border", "rgba(143, 167, 196, 0.45)"),
+                    ("--ol-table-head", "#1B2028"), ("--ol-snippet-bg", "#1F2126"),
+                    ("--ol-mark-bg", "rgba(232, 185, 178, 0.14)"),
                 ],
             },
-            "宋瓷绯陶": {
+            "千里青绿": {
                 "light": [
-                    ("--ol-title", "#1F3B5C"), ("--ol-section", "#1A6D60"),
-                    ("--ol-marker", "var(--ol-section)"), ("--ol-emphasis", "#B54128"),
-                    ("--ol-meta", "#8A621B"), ("--ol-prose-link", "var(--ol-meta)"),
-                    ("--ol-quote-bg", "#edf4f2"), ("--ol-table-head", "#edf1f5"),
-                    ("--ol-snippet-bg", "#f0eff3"), ("--ol-mark-bg", "rgba(181, 65, 40, 0.09)"),
+                    ("--ol-title", "#22405A"), ("--ol-section", "#386958"),
+                    ("--ol-marker", "#548373"), ("--ol-emphasis", "#9B3D32"),
+                    ("--ol-meta", "#5F7074"), ("--ol-prose-link", "var(--ol-section)"),
+                    ("--ol-quote-bg", "#F2F6F5"), ("--ol-quote-border", "#6E9A8A"),
+                    ("--ol-table-head", "#EEF3F6"), ("--ol-snippet-bg", "#F0F2F3"),
+                    ("--ol-mark-bg", "rgba(155, 61, 50, 0.085)"),
                 ],
                 "dark": [
-                    ("--ol-title", "#8BBCE8"), ("--ol-section", "#66C4B0"),
-                    ("--ol-marker", "var(--ol-section)"), ("--ol-emphasis", "#E88B72"),
-                    ("--ol-meta", "#D9BE82"),
-                    ("--ol-quote-bg", "#142220"), ("--ol-table-head", "#191f26"),
-                    ("--ol-snippet-bg", "#1d1e22"), ("--ol-mark-bg", "rgba(232, 139, 114, 0.14)"),
+                    ("--ol-title", "#A7C8CE"), ("--ol-section", "#83B3A1"),
+                    ("--ol-marker", "rgba(131, 179, 161, 0.72)"), ("--ol-emphasis", "#DCA092"),
+                    ("--ol-meta", "#8A9CA0"), ("--ol-prose-link", "var(--ol-section)"),
+                    ("--ol-quote-bg", "#17201E"), ("--ol-quote-border", "rgba(131, 179, 161, 0.45)"),
+                    ("--ol-table-head", "#182126"), ("--ol-snippet-bg", "#1E2124"),
+                    ("--ol-mark-bg", "rgba(220, 160, 146, 0.14)"),
                 ],
             },
-            "霁紫鎏金": {
+            "羊绒焦糖": {
                 "light": [
-                    ("--ol-title", "#3B387A"), ("--ol-section", "#1B6B60"),
-                    ("--ol-marker", "var(--ol-section)"), ("--ol-emphasis", "#91580E"),
-                    ("--ol-meta", "#9C4256"), ("--ol-prose-link", "var(--ol-meta)"),
-                    ("--ol-quote-bg", "#edf4f2"), ("--ol-table-head", "#efeff7"),
-                    ("--ol-snippet-bg", "#f1f0f4"), ("--ol-mark-bg", "rgba(145, 88, 14, 0.10)"),
+                    ("--ol-title", "#4A3225"), ("--ol-section", "#7B5B46"),
+                    ("--ol-marker", "#9A7D69"), ("--ol-emphasis", "#873647"),
+                    ("--ol-meta", "#756A5E"), ("--ol-prose-link", "var(--ol-section)"),
+                    ("--ol-quote-bg", "#F5F1EB"), ("--ol-quote-border", "#A88D79"),
+                    ("--ol-table-head", "#F2EDE6"), ("--ol-snippet-bg", "#F3EFE9"),
+                    ("--ol-mark-bg", "rgba(135, 54, 71, 0.085)"),
                 ],
                 "dark": [
-                    ("--ol-title", "#B2B8F2"), ("--ol-section", "#68C2B0"),
-                    ("--ol-marker", "var(--ol-section)"), ("--ol-emphasis", "#E5B96B"),
-                    ("--ol-meta", "#DC96A4"),
-                    ("--ol-quote-bg", "#142220"), ("--ol-table-head", "#1a1b2b"),
-                    ("--ol-snippet-bg", "#1e1e24"), ("--ol-mark-bg", "rgba(229, 185, 107, 0.14)"),
+                    ("--ol-title", "#E5D2AA"), ("--ol-section", "#C4A88B"),
+                    ("--ol-marker", "rgba(196, 168, 139, 0.72)"), ("--ol-emphasis", "#DF9CA8"),
+                    ("--ol-meta", "#9A9086"), ("--ol-prose-link", "var(--ol-section)"),
+                    ("--ol-quote-bg", "#201D19"), ("--ol-quote-border", "rgba(196, 168, 139, 0.44)"),
+                    ("--ol-table-head", "#221E1A"), ("--ol-snippet-bg", "#22201D"),
+                    ("--ol-mark-bg", "rgba(223, 156, 168, 0.14)"),
                 ],
             },
             "单色": {
@@ -859,7 +865,7 @@ class ReadingVisualRegressionTests(unittest.TestCase):
         self.assertIn("/assets/ol-workbench.css", stylesheets)
 
         fixture = f"""<!doctype html>
-<html lang="zh-CN" data-theme="light" data-ui-mode="desktop" data-ol-palette="画廊三原">
+<html lang="zh-CN" data-theme="light" data-ui-mode="desktop" data-ol-palette="松烟玫瑰">
 <head><meta charset="utf-8">
 {''.join(f'<link rel="stylesheet" href="{href}">' for href in stylesheets)}
 <style>body{{margin:24px;background:#fff}}.chat-session-container{{max-width:760px}}#probe a{{transition:none!important}}</style>
@@ -964,7 +970,7 @@ class ReadingVisualRegressionTests(unittest.TestCase):
                           root.dataset.uiMode = 'ide';
                           root.dataset.ideSkin = skin;
                         }
-                        for (const palette of ['画廊三原', '宋瓷绯陶', '霁紫鎏金', '单色']) {
+                        for (const palette of ['松烟玫瑰', '千里青绿', '羊绒焦糖', '单色']) {
                           for (const theme of ['light', 'dark']) {
                             root.dataset.olPalette = palette;
                             root.dataset.theme = theme;
@@ -1003,7 +1009,7 @@ class ReadingVisualRegressionTests(unittest.TestCase):
                       }
                       root.dataset.uiMode = 'desktop';
                       delete root.dataset.ideSkin;
-                      root.dataset.olPalette = '画廊三原';
+                      root.dataset.olPalette = '松烟玫瑰';
                       root.dataset.theme = 'light';
                       const raw = document.querySelector('#probe #raw-native');
                       const rawTitle = raw.querySelector('.md-callout__title');
@@ -1124,7 +1130,7 @@ class ReadingVisualRegressionTests(unittest.TestCase):
                 stylesheets.append(match.group(1))
 
         fixture = f"""<!doctype html>
-<html lang="zh-CN" data-theme="light" data-ui-mode="desktop" data-desk-skin="v2" data-ol-palette="画廊三原">
+<html lang="zh-CN" data-theme="light" data-ui-mode="desktop" data-desk-skin="v2" data-ol-palette="松烟玫瑰">
 <head><meta charset="utf-8">
 {''.join(f'<link rel="stylesheet" href="{href}">' for href in stylesheets)}
 <style>body{{margin:24px;background:#fff}}.chat-session-container{{max-width:760px}}</style>
@@ -1276,7 +1282,7 @@ class ReadingVisualRegressionTests(unittest.TestCase):
 
                           // 5. Matrix check across 2 modes x 4 palettes x 2 themes
                           const modes = ['desktop', 'ide'];
-                          const palettes = ['画廊三原', '宋瓷绯陶', '霁紫鎏金', '单色'];
+                          const palettes = ['松烟玫瑰', '千里青绿', '羊绒焦糖', '单色'];
                           const themes = ['light', 'dark'];
                           const matrix = [];
                           for (const mode of modes) {
