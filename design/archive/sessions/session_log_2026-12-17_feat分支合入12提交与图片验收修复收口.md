@@ -1,5 +1,7 @@
 # 2026-12-17 `feat/skills-delivery-bundle` 合入 12 个提交与图片成品验收修复收口
 
+> 同日官网补充：`website/` 接入 A 版折纸翠鸟、笔记清单、产品场景与模型隐私指南。官网生产构建通过，浏览器已下载示例清单。仅本地预览。
+
 > 分支：`feat/skills-delivery-bundle`（隔离合并分支 `kettu/12-featskillsdeliverybundle-2`，基线 `1aec5cd3`）；未改动 `dev` / `main`，未 `git push`，未重装 `~/Applications/OpenLumind.app`。
 
 ## 本轮完成内容
