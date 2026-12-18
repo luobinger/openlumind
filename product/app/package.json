@@ -13,7 +13,11 @@
     "test:e2e": "node test/e2e/run1.mjs && node test/e2e/run2.mjs && node test/e2e/run3.mjs && node test/e2e/run4.mjs",
     "build:signed": "TAURI_SIGNING_PRIVATE_KEY=\"$(cat ~/.tauri/lumind-ide.key)\" TAURI_SIGNING_PRIVATE_KEY_PASSWORD=\"${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}\" tauri build",
     "icons": "node scripts/gen-brand-sprite.mjs",
-    "icons:check": "node scripts/gen-brand-sprite.mjs --check"
+    "icons:check": "node scripts/gen-brand-sprite.mjs --check",
+    "dev:next": "OPENLUMIND_FRONTEND_TRACK=next vite --config vite.next.config.ts",
+    "build:next": "OPENLUMIND_FRONTEND_TRACK=next vite build --config vite.next.config.ts",
+    "preview:next": "OPENLUMIND_FRONTEND_TRACK=next vite preview --config vite.next.config.ts",
+    "typecheck:next": "tsc --project tsconfig.next.json --noEmit"
   },
   "dependencies": {
     "3d-force-graph": "^1.80.0",
