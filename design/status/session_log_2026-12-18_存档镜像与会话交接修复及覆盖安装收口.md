@@ -2,6 +2,10 @@
 
 > 分支：两项修复均在隔离 worktree 完成并通过回归验证后快进合回 `feat/skills-delivery-bundle`（[`401ddf83`](../../) 存档镜像与诊断修复、[`e476272a`](../../) 默认关闭自动重开/按指令交接契约/自定义模型 `reportedContext` 窗口识别）；随后自 `e476272a` 干净隔离 worktree `kettu/featskillsdeliverybundle-openlumindapp` 构建、覆盖安装至 `~/Applications/OpenLumind.app` 并完成实包核验与真机冒烟；未改动 `dev` / `main`，未 `git push`。
 
+## 安装后追加 · 优化提示词 400（已于 `68650958` 合入装包）
+
+`feat/skills-delivery-bundle` 上的 `ai_complete` 现在按目标协议转换请求，网关为仅含 `messages` 的旧 Responses 辅助请求补做 `messages` 到 `input` 的转换（详见 [12-18 记忆系统 M1-M4 修复与覆盖安装收口日志](session_log_2026-12-18_记忆系统M1M2M3M4修复与覆盖安装收口.md)，已于 `68650958` 随覆盖安装进入 `~/Applications/OpenLumind.app`）。
+
 ## 范围与已装包状态
 
 - **当前已装应用（2026-12-18 08:16 覆盖安装）**：`~/Applications/OpenLumind.app`（`ai.openlumind` v`1.2.0`，签名 `Lumind Local Signing`），构建源对齐 `feat/skills-delivery-bundle` @ `e476272a9b1fbdcdae2e3f8cf836b3e8fc54706d`：
