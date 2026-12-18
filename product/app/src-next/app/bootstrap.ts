@@ -5,6 +5,7 @@
  */
 
 import { APP_VERSION, BRAND_NAME, FRONTEND_TRACK } from "@/app/brand";
+import { ChatOrchestrator } from "@/app/chatOrchestrator";
 import { installCloseToBackgroundLifecycle } from "@/app/windowLifecycle";
 import {
   createAppEventBus,
@@ -15,6 +16,7 @@ import {
   createContributionRegistries,
   type ContributionRegistries,
 } from "@/core/registry";
+import { registerDefaultCardRenderers } from "@/features/chat";
 import {
   createPreferencesStore,
   createWindowMaterialSync,
@@ -37,6 +39,7 @@ export interface AppKernel extends Disposable {
   readonly eventBus: TypedEventBus<AppEventMap>;
   readonly preferences: PreferencesStore;
   readonly materialSync: WindowMaterialController;
+  readonly chatOrchestrator: ChatOrchestrator;
   readonly lazyRuntimes: {
     readonly loadMonaco: typeof loadMonacoRuntime;
     readonly loadTerminal: typeof loadTerminalRuntime;
@@ -52,6 +55,7 @@ export function createAppKernel(): AppKernel {
   const registries = createContributionRegistries();
   store.add(registerDefaultModes(registries.modes));
   store.add(registerDefaultSettingsTabs(registries.settingsTabs));
+  store.add(registerDefaultCardRenderers(registries.cardRenderers));
 
   const eventBus = createAppEventBus({
     onError(error, event) {
@@ -65,6 +69,12 @@ export function createAppKernel(): AppKernel {
 
   const materialSync = createWindowMaterialSync({ eventBus });
   store.add(materialSync);
+
+  const chatOrchestrator = new ChatOrchestrator({
+    sessionId: "demo-reading-v3",
+    eventBus,
+  });
+  store.add(chatOrchestrator);
 
   let lastResolvedTheme = preferences.getSnapshot().resolvedTheme;
   store.add(
@@ -85,6 +95,7 @@ export function createAppKernel(): AppKernel {
     eventBus,
     preferences,
     materialSync,
+    chatOrchestrator,
     lazyRuntimes: {
       loadMonaco: loadMonacoRuntime,
       loadTerminal: loadTerminalRuntime,

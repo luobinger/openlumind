@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { AppModeId } from "../../core/registry/contributions";
 import { ErrorBoundary } from "../../shared/ErrorBoundary";
 import { SolarIcon, getIcon3dUrl } from "../../shared/icons";
@@ -13,6 +14,8 @@ export interface WorkbenchCanvasProps {
   onToggleRightPanel?: () => void;
   /** 快捷动作回调（如打开设置或切换模式） */
   onQuickAction?: (actionId: string) => void;
+  /** 微内核对话流插槽（未传入时回退展示 ReadingShowcase） */
+  chatSlot?: ReactNode;
   className?: string;
 }
 
@@ -32,7 +35,8 @@ const DESKTOP_QUICK_TASKS = [
 function IdeWorkbench({
   rightPanelOpen,
   onToggleRightPanel,
-}: Pick<WorkbenchCanvasProps, "rightPanelOpen" | "onToggleRightPanel">) {
+  chatSlot,
+}: Pick<WorkbenchCanvasProps, "rightPanelOpen" | "onToggleRightPanel" | "chatSlot">) {
   return (
     <div className="flex h-full min-h-0 flex-1 overflow-hidden">
       {/* 工作区文件树与编辑器占位 */}
@@ -67,9 +71,13 @@ function IdeWorkbench({
       {/* 中央对话与阅读区 + 底部终端占位 */}
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <ErrorBoundary scope="workbench-main">
-          <div className="flex-1 overflow-y-auto px-6">
-            <ReadingShowcase />
-          </div>
+          {chatSlot ? (
+            <div className="flex min-h-0 flex-1 flex-col overflow-hidden">{chatSlot}</div>
+          ) : (
+            <div className="flex-1 overflow-y-auto px-6">
+              <ReadingShowcase />
+            </div>
+          )}
         </ErrorBoundary>
 
         <ErrorBoundary scope="workbench-aux">
@@ -125,7 +133,10 @@ function IdeWorkbench({
   );
 }
 
-function DesktopWorkbench({ onQuickAction }: Pick<WorkbenchCanvasProps, "onQuickAction">) {
+function DesktopWorkbench({
+  onQuickAction,
+  chatSlot,
+}: Pick<WorkbenchCanvasProps, "onQuickAction" | "chatSlot">) {
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden">
       {/* 顶部上下文摘要条与快捷任务卡片 */}
@@ -166,15 +177,19 @@ function DesktopWorkbench({ onQuickAction }: Pick<WorkbenchCanvasProps, "onQuick
 
       {/* 宽适居中正文画布 */}
       <ErrorBoundary scope="workbench-main">
-        <div className="flex-1 overflow-y-auto px-6">
-          <ReadingShowcase />
-        </div>
+        {chatSlot ? (
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden">{chatSlot}</div>
+        ) : (
+          <div className="flex-1 overflow-y-auto px-6">
+            <ReadingShowcase />
+          </div>
+        )}
       </ErrorBoundary>
     </div>
   );
 }
 
-function GameWorkbench() {
+function GameWorkbench({ chatSlot }: Pick<WorkbenchCanvasProps, "chatSlot">) {
   const sparkleUrl = getIcon3dUrl("sparkle");
   const compassUrl = getIcon3dUrl("compass");
   const rocketUrl = getIcon3dUrl("rocket");
@@ -194,17 +209,21 @@ function GameWorkbench() {
             </span>
             <Badge variant="accent">Scene Active</Badge>
           </div>
-          <div className="flex flex-1 flex-col gap-3 overflow-y-auto p-4 text-[13px]">
-            <div className="rounded-[var(--ol-radius)] border border-[var(--ol-line)] bg-[var(--ol-card)] p-3 shadow-[var(--ol-shadow)]">
-              <div className="font-semibold text-[var(--ol-ink)]">剧情节拍 · 第一幕</div>
-              <p className="mt-1 text-[12.5px] leading-relaxed text-[var(--ol-text)]">
-                实时调度场景光照、角色站位与资产加载管线，右侧舞台同步呈现交互状态。
-              </p>
+          {chatSlot ? (
+            <div className="flex min-h-0 flex-1 flex-col overflow-hidden">{chatSlot}</div>
+          ) : (
+            <div className="flex flex-1 flex-col gap-3 overflow-y-auto p-4 text-[13px]">
+              <div className="rounded-[var(--ol-radius)] border border-[var(--ol-line)] bg-[var(--ol-card)] p-3 shadow-[var(--ol-shadow)]">
+                <div className="font-semibold text-[var(--ol-ink)]">剧情节拍 · 第一幕</div>
+                <p className="mt-1 text-[12.5px] leading-relaxed text-[var(--ol-text)]">
+                  实时调度场景光照、角色站位与资产加载管线，右侧舞台同步呈现交互状态。
+                </p>
+              </div>
+              <div className="rounded-[var(--ol-radius)] border border-[var(--ol-line)] bg-[var(--ol-soft)] p-3 text-[12.5px] text-[var(--ol-muted)]">
+                提示：可通过顶栏模式胶囊在 IDE / Desktop / Game 之间无缝切换。
+              </div>
             </div>
-            <div className="rounded-[var(--ol-radius)] border border-[var(--ol-line)] bg-[var(--ol-soft)] p-3 text-[12.5px] text-[var(--ol-muted)]">
-              提示：可通过顶栏模式胶囊在 IDE / Desktop / Game 之间无缝切换。
-            </div>
-          </div>
+          )}
         </section>
       </ErrorBoundary>
 
@@ -259,6 +278,7 @@ export function WorkbenchCanvas({
   rightPanelOpen = false,
   onToggleRightPanel,
   onQuickAction,
+  chatSlot,
   className,
 }: WorkbenchCanvasProps) {
   return (
@@ -271,11 +291,15 @@ export function WorkbenchCanvas({
       )}
     >
       {activeMode === "ide" ? (
-        <IdeWorkbench rightPanelOpen={rightPanelOpen} onToggleRightPanel={onToggleRightPanel} />
+        <IdeWorkbench
+          rightPanelOpen={rightPanelOpen}
+          onToggleRightPanel={onToggleRightPanel}
+          chatSlot={chatSlot}
+        />
       ) : activeMode === "game" ? (
-        <GameWorkbench />
+        <GameWorkbench chatSlot={chatSlot} />
       ) : (
-        <DesktopWorkbench onQuickAction={onQuickAction} />
+        <DesktopWorkbench onQuickAction={onQuickAction} chatSlot={chatSlot} />
       )}
     </main>
   );

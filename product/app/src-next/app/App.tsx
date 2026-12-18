@@ -8,6 +8,7 @@ import {
 } from "@/app/bootstrap";
 import { WindowFrame } from "@/app/WindowFrame";
 import type { AppModeId } from "@/core/registry";
+import { ChatStreamView } from "@/features/chat";
 import { SettingsPage } from "@/features/settings";
 import { Sidebar, type SidebarSessionItem } from "@/features/sidebar";
 import { WorkbenchCanvas } from "@/features/workbench";
@@ -25,6 +26,7 @@ export function App() {
   const [activeSessionId, setActiveSessionId] = useState<string | null>(
     () => sessions[0]?.id ?? null,
   );
+  const [chatMeta, setChatMeta] = useState(() => kernel.chatOrchestrator.getState());
 
   const subscribePrefs = useCallback(
     (onStoreChange: () => void) => {
@@ -53,6 +55,12 @@ export function App() {
       kernel.eventBus.on("session:selected", ({ sessionId }) => {
         setActiveSessionId(sessionId);
         setSettingsOpen(false);
+      }),
+    );
+
+    scopeStore.add(
+      kernel.chatOrchestrator.subscribeMeta(() => {
+        setChatMeta(kernel.chatOrchestrator.getState());
       }),
     );
 
@@ -154,7 +162,7 @@ export function App() {
     setSessions((prev) => [item, ...prev]);
     setActiveSessionId(id);
     setSettingsOpen(false);
-    kernel.eventBus.emit("session:selected", { sessionId: id });
+    void kernel.chatOrchestrator.switchSession(id);
   }, [kernel]);
 
   const handleQuickAction = useCallback(
@@ -218,7 +226,10 @@ export function App() {
                   <Sidebar
                     sessions={sessions}
                     activeSessionId={activeSessionId}
-                    onSelectSession={(sessionId) => setActiveSessionId(sessionId)}
+                    onSelectSession={(sessionId) => {
+                      setActiveSessionId(sessionId);
+                      void kernel.chatOrchestrator.switchSession(sessionId);
+                    }}
                     onNewSession={handleNewSession}
                     onOpenSettings={() => setSettingsOpen(true)}
                     eventBus={kernel.eventBus}
@@ -232,6 +243,30 @@ export function App() {
                   rightPanelOpen={rightPanelOpen}
                   onToggleRightPanel={handleToggleRightPanel}
                   onQuickAction={handleQuickAction}
+                  chatSlot={
+                    <ChatStreamView
+                      store={kernel.chatOrchestrator.store}
+                      cardRegistry={kernel.registries.cardRenderers}
+                      voiceStyle={chatMeta.voiceStyle}
+                      contextUsedTokens={chatMeta.contextUsedTokens}
+                      contextWindowTokens={chatMeta.contextWindowTokens}
+                      gateBanner={
+                        chatMeta.lastCompletionGate && !chatMeta.lastCompletionGate.allow
+                          ? {
+                              status: chatMeta.lastCompletionGate.status,
+                              reason: chatMeta.lastCompletionGate.blockedReason,
+                              missingChecks: chatMeta.lastCompletionGate.missingChecks,
+                            }
+                          : null
+                      }
+                      compactSummary={chatMeta.lastCompactSummary}
+                      onSend={(text) => void kernel.chatOrchestrator.sendMessage(text)}
+                      onStop={() => kernel.chatOrchestrator.stop()}
+                      onChangeVoiceStyle={(style) => kernel.chatOrchestrator.setVoiceStyle(style)}
+                      onCompact={() => void kernel.chatOrchestrator.compact()}
+                      onRunDemo={() => void kernel.chatOrchestrator.runDemoSequence()}
+                    />
+                  }
                 />
               </ErrorBoundary>
             </>
