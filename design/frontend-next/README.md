@@ -27,7 +27,7 @@ source_of_truth: product/app/src-next/
 | 阶段 | 目标范围 | 当前状态 | 关键基线 / 说明 |
 | :--- | :--- | :--- | :--- |
 | **Phase 0** | 骨架、工具链与自动化门禁（Vite 8 + TS 6、556 条 IPC 强类型、8787 网关客户端、微内核注册表/事件总线/AST 边界门禁） | **已完成** | `feat/frontend-pure-source` @ `a0678b20`；`npm run verify:next` 全绿 |
-| **Phase 1** | 宿主壳层、V3 视觉体系、macOS 材质回执（ADR-008）、Solar 8 类卡片与 Radix UI 设置体系 | **启动中** | 双轨并行推进（macOS 壳层与桌面/侧栏布局、Solar 3D/卡片与 Radix 设置页） |
+| **Phase 1** | 宿主壳层、V3 视觉体系、macOS 材质回执（ADR-008）、Solar 8 类卡片与 Radix UI 设置体系 | **已完成** | `feat/frontend-pure-source` @ `cddb1956`（`1e33954f` → `cddb1956`）；完成 macOS 壳层、3 模式工作台、V3 四套配色、3D WebP 图标、Radix 全窗口设置页与微内核装配；网页预览实测通过（亮/暗双主题、V3 四套配色、IDE/Desktop/Game 三模式、3D WebP 图标、全窗口设置页搜索/折叠/动态版本、既有 `localStorage` 键回读、0 控制台报错、0 横向溢出） |
 | **Phase 2** | 对话主链、流式渲染、上下文压缩、记忆与工具呈现迁移 | 待启动 | 接入 `GatewayClient` 与 `toolPresentations` 注册表 |
 | **Phase 3** | 编辑器（Monaco 按需分包）、终端（xterm）、内置浏览器与 Game/Desktop 模式迁入 | 待启动 | 通过 `workers/` 隔离重型依赖，严守首屏拆包门禁 |
 | **Phase 4** | 全量端到端验收、切流正式包 `prepare_dist`、旧补丁链与文档归档 | 待启动 | 验收通过并获明确授权后方可执行切流与归档 |
