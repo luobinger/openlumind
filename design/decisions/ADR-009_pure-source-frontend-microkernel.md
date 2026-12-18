@@ -8,7 +8,7 @@ source_of_truth: product/app/src-next/
 
 ## 背景与冲突
 
-1. **旧构建链的维护瓶颈**：现行正式包前端基于 `product/release/frontend-baseline.zip` 解包后的混淆混淆产物，通过 [`prepare_dist.sh`](../../product/scripts/prepare_dist.sh) 依次施加 24 项注入与补丁脚本（含 `ol_context_wave3.js`、`cards.js`、`window-material.js`、`patch_*.py` 等）生成 `product/app/dist/`。该模式虽在过渡期保障了功能快速上线，但存在三类结构性缺陷：
+1. **旧构建链的维护瓶颈**：现行正式包前端基于 `product/release/frontend-baseline.zip` 解包后的混淆混淆产物，通过 [`prepare_dist.sh`](../../design/archive/legacy-frontend-patch/prepare_dist.sh) 依次施加 24 项注入与补丁脚本（含 `ol_context_wave3.js`、`cards.js`、`window-material.js`、`patch_*.py` 等）生成 `product/app/dist/`。该模式虽在过渡期保障了功能快速上线，但存在三类结构性缺陷：
    - 补丁锚点强依赖压缩混淆后的变量名与字节片段，跨版本升级或新增功能时易发生锚点漂移与隐性冲突；
    - 无法获得 TypeScript 编译期类型检查、IDE 跳转与模块级单元测试覆盖；
    - 业务逻辑、UI 视图、Tauri IPC 调用与 `:8787` 网关通信高度耦合，难以独立演进与隔离故障。

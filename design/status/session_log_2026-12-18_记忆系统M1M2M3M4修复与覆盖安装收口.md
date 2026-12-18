@@ -17,7 +17,7 @@
 ## 修复清单
 
 ### 1. M1/M2/M4 记忆策略、批处理修复与凭据扫描/去重门槛（`e450e885`）
-- **改动文件**：[`ol_context_wave3.js`](../../product/release/frontend/ol_context_wave3.js)、[`patch_context_wave3.py`](../../product/release/frontend/patch_context_wave3.py)、[`mcp.rs`](../../product/app/src-tauri/src/mcp.rs)、[`wave3-context-host.test.mjs`](../../product/app/test/wave3-context-host.test.mjs)。
+- **改动文件**：[`ol_context_wave3.js`](../../design/archive/legacy-frontend-patch/scripts/ol_context_wave3.js)、[`patch_context_wave3.py`](../../design/archive/legacy-frontend-patch/patches/patch_context_wave3.py)、[`mcp.rs`](../../product/app/src-tauri/src/mcp.rs)、[`wave3-context-host.test.mjs`](../../product/app/test/wave3-context-host.test.mjs)。
 - **核心修复**：移植并加固 M1/M2/M4 记忆策略与批处理写入路径，补齐凭据扫描拦截与去重门槛守卫，覆盖前端上下文宿主与 Rust MCP 侧边界。
 
 ### 2. M3 辅助请求协议转换（`68650958`）

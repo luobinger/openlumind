@@ -130,7 +130,7 @@ source_of_truth: product/app/src-tauri/src/mcp.rs
 - **风险点**：正式包前端是 Vite + `javascript-obfuscator` 混淆过的 14.9 MB 产物（固定快照 `main-DJf8tMan.js`）。初查已确认 `mcp_rediscover`（count=1）与 `readOnlyHint`（count=1）存在唯一明文，但 `mcp_take_changes` 已被混淆进字符串表（count=0）。如果 `discover_tools` 同轮重发现和 `annotation-gated` 审批分流找不到干净稳定的锚点（或会引入高脆弱耦合），阶段 1 前端补丁将极易翻车。
 - **验证动作**：
   1. 提取 `product/app/dist/assets/main-DJf8tMan.js` 中 `mcp_rediscover`（唯一出现）与 `readOnlyHint`（唯一出现）及 `mcp_call`（3 处出现）的前后代码上下文；
-  2. 对照 [`patch_close_to_background.py`](../../product/release/frontend/patch_close_to_background.py) 和 [`patch_replay.py`](../../product/release/frontend/patch_replay.py) 的包装模式，验证能否用**极窄函数包装/唯一锚点**或外层 `window.__TAURI_INTERNALS__.invoke` 拦截稳定实现两项能力。
+  2. 对照 [`patch_close_to_background.py`](../../design/archive/legacy-frontend-patch/patches/patch_close_to_background.py) 和 [`patch_replay.py`](../../design/archive/legacy-frontend-patch/patches/patch_replay.py) 的包装模式，验证能否用**极窄函数包装/唯一锚点**或外层 `window.__TAURI_INTERNALS__.invoke` 拦截稳定实现两项能力。
 - **通过标准**：
   - 两处补丁（或外层 invoke 拦截替代方案）均具备清晰、唯一、可 `--check` 校验且易单测的切入点，无需脆弱修改多处混淆内部变量。
 - **若失败的应对**：

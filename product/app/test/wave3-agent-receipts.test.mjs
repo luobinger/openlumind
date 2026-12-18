@@ -10,9 +10,10 @@ import { test } from 'node:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
+import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { fileURLToPath } from 'node:url';
-import * as dialogModule from '../../release/frontend/ol_model_dialog.js';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import * as dialogModule from '../../../design/archive/legacy-frontend-patch/scripts/ol_model_dialog.js';
 
 const app = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const root = path.resolve(app, '../..');
@@ -26,12 +27,17 @@ function mutate(source, name, before, after) {
   return source.replace(before, after);
 }
 
-const assets = path.join(app, 'dist/assets');
-assert.ok(fs.existsSync(assets), 'run prepare_dist.sh first (app/dist/assets missing)');
-const bundlePath = fs.readdirSync(assets).map(name => path.join(assets, name))
-  .find(file => /main-.*\.js$/.test(file) && fs.readFileSync(file, 'utf8').includes('function t7n('));
-assert.ok(bundlePath, 'the pinned release bundle must exist');
-const bundle = fs.readFileSync(bundlePath, 'utf8');
+const baselineZip = path.join(root, 'design/archive/legacy-frontend-patch/frontend-baseline.zip');
+const bundle = execFileSync(
+  'python3',
+  [
+    '-c',
+    "import sys, zipfile; z=zipfile.ZipFile(sys.argv[1]); srcs=[z.read(n).decode('utf8') for n in z.namelist() if '/main-' in n and n.endswith('.js')]; print(next(s for s in srcs if 'function t7n(' in s), end='')",
+    baselineZip,
+  ],
+  { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
+);
+assert.ok(bundle.includes('function t7n('), 'the pinned release bundle must exist');
 const tree = acorn.parse(bundle, { ecmaVersion: 'latest', sourceType: 'module' });
 const nodes = new Map(tree.body.filter(node => node.type === 'FunctionDeclaration').map(node => [node.id.name, node]));
 function code(name) {
@@ -44,9 +50,15 @@ const rotation = tree.body.find(node => node.type === 'ExpressionStatement' &&
 const decoder = code('_0x148d') + code('_0x55b2') + bundle.slice(rotation.start, rotation.end) +
   ';var _0x19bce0=_0x55b2;';
 
+async function loadContextHost() {
+  const src = fs.readFileSync(path.join(root, 'design/archive/legacy-frontend-patch/scripts/ol_context_wave3.js'), 'utf8')
+    .replaceAll("from './agent/", `from '${pathToFileURL(path.join(root, 'product/release/frontend/agent')).href}/`);
+  return import('data:text/javascript;base64,' + Buffer.from(src).toString('base64'));
+}
+
 async function loadDialog() {
   if (!MUTANT) return dialogModule;
-  let source = fs.readFileSync(path.join(root, 'product/release/frontend/ol_model_dialog.js'), 'utf8');
+  let source = fs.readFileSync(path.join(root, 'design/archive/legacy-frontend-patch/scripts/ol_model_dialog.js'), 'utf8');
   source = mutate(source, 'receipt-cancel', 'return RECEIPT.cancelled;', 'return RECEIPT.executed;');
   source = mutate(source, 'advisor-cap', 'if (state.count >= 6)', 'if (state.count >= 99)');
   source = mutate(source, 'receipt-prefix', "if (typeof exitCode === 'number' && exitCode !== 0 || status === RECEIPT.failed) {", "if (typeof exitCode === 'number' && exitCode !== 0) {");
@@ -221,7 +233,7 @@ test('PermissionDenied hook feedback is labeled and stays on the tool result', (
 // ── A01 · 插话/停止让旧队列作废 ──────────────────────────────────────────────
 
 test('a new instruction invalidates the previous turn\'s undispatched write', async () => {
-  const { createContextHost } = await import('../../release/frontend/ol_context_wave3.js');
+  const { createContextHost } = await loadContextHost();
   let release, entered;
   const gate = new Promise(resolve => { release = resolve; });
   const reached = new Promise(resolve => { entered = resolve; });
@@ -480,7 +492,7 @@ test('release receipt text and the Rust text layer share the same literals', () 
 // ── A05 · productDocs 只读状态注入的关闭守卫 ────────────────────────────────
 
 test('productDocs=false sends no product request; enabled mode sends only prompt and model', async () => {
-  const { createContextHost } = await import('../../release/frontend/ol_context_wave3.js');
+  const { createContextHost } = await loadContextHost();
   const requests = [];
   let values = { productDocs: false };
   const host = createContextHost({

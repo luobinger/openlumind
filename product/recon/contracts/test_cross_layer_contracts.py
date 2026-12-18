@@ -38,8 +38,9 @@ PROMPT_GRAPH_JSON = PRODUCT / "server" / "prompts" / "prompt_graph.json"
 PROMPT_MODULES_RS = PRODUCT / "server" / "src" / "prompt_modules.rs"
 PROMPT_GRAPH_V3_PY = PRODUCT / "local_brain_gateway" / "prompt_graph_v3.py"
 TOOLS_01431_JSON = PRODUCT / "server" / "prompts" / "tools_01431.json"
-MODEL_STORE_JS = PRODUCT / "release" / "frontend" / "ol_model_store.js"
-MODEL_DISCOVERY_JS = PRODUCT / "release" / "frontend" / "ol_model_discovery.js"
+ARCHIVED_SCRIPTS = PRODUCT.parent / "design" / "archive" / "legacy-frontend-patch" / "scripts"
+MODEL_STORE_JS = ARCHIVED_SCRIPTS / "ol_model_store.js"
+MODEL_DISCOVERY_JS = ARCHIVED_SCRIPTS / "ol_model_discovery.js"
 DIST = pathlib.Path(os.environ.get("OPENLUMIND_DIST") or (PRODUCT / "app" / "dist"))
 
 sys.path.insert(0, str(PRODUCT / "local_brain_gateway"))
@@ -323,8 +324,6 @@ class CrossLayerContractTests(unittest.TestCase):
         for source in (BRAIN_PY, BRAIN_PY.with_name('tool_policy.py')):
             gateway_headers.update(extract_gateway_consumed_headers(source.read_text(encoding='utf-8')))
         has_dist = (DIST / "assets").is_dir()
-        if not has_dist and os.environ.get("OPENLUMIND_OFFLINE_ALLOW_SHRINK") != "1":
-            self.fail("app/dist absent — run prepare_dist.sh first or set OPENLUMIND_OFFLINE_ALLOW_SHRINK=1")
         dist_headers = extract_dist_ide_headers(DIST) if has_dist else None
 
         missing, stale, three_way = find_header_gaps(gateway_headers, rust_headers, dist_headers)
@@ -364,10 +363,8 @@ class CrossLayerContractTests(unittest.TestCase):
             self.assertIn(key, disc_text, f"ol_model_discovery.js missing upstream context key {key}")
         self.assertIn("contexts", disc_text)
 
-        # When dist is present (or required), verify parity with shipped wire-protocol-*.js / package-*.js native whitelists.
+        # When legacy dist is present, verify parity with shipped wire-protocol-*.js / package-*.js native whitelists.
         has_dist = (DIST / "assets").is_dir()
-        if not has_dist and os.environ.get("OPENLUMIND_OFFLINE_ALLOW_SHRINK") != "1":
-            self.fail("app/dist absent — run prepare_dist.sh first or set OPENLUMIND_OFFLINE_ALLOW_SHRINK=1")
         if has_dist:
             cand_files = sorted(
                 glob.glob(str(DIST / "assets" / "wire-protocol-*.js"))
@@ -593,8 +590,6 @@ class CrossLayerContractTests(unittest.TestCase):
             self.assertEqual(catalog_mobile[port_key].get("maximum"), 65535, f"mobile.{port_key} 缺 maximum=65535")
 
         has_dist = (DIST / "assets").is_dir()
-        if not has_dist and os.environ.get("OPENLUMIND_OFFLINE_ALLOW_SHRINK") != "1":
-            self.fail("app/dist absent — run prepare_dist.sh first or set OPENLUMIND_OFFLINE_ALLOW_SHRINK=1")
         if has_dist:
             import test_dist_wiring  # noqa: E402
             main_path, msg_path = test_dist_wiring.pdw.find_dist_chunks(DIST)
@@ -623,8 +618,6 @@ class CrossLayerContractTests(unittest.TestCase):
 
     def test_dist_voice_style_does_not_suppress_markdown(self) -> None:
         has_dist = (DIST / "assets").is_dir()
-        if not has_dist and os.environ.get("OPENLUMIND_OFFLINE_ALLOW_SHRINK") != "1":
-            self.fail("app/dist absent — run prepare_dist.sh first or set OPENLUMIND_OFFLINE_ALLOW_SHRINK=1")
         if not has_dist:
             return
         release_frontend = PRODUCT / "release" / "frontend"

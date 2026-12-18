@@ -3,7 +3,12 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, rmSync, readFileSync, writeFileSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createContextHost } from '../../release/frontend/ol_context_wave3.js';
+import { pathToFileURL } from 'node:url';
+const contextHostSource = readFileSync(
+  new URL('../../../design/archive/legacy-frontend-patch/scripts/ol_context_wave3.js', import.meta.url),
+  'utf8',
+).replaceAll("from './agent/", `from '${new URL('../../release/frontend/agent/', import.meta.url).href}`);
+const { createContextHost } = await import(`data:text/javascript;base64,${Buffer.from(contextHostSource).toString('base64')}`);
 import { createLedger } from '../../release/frontend/agent/decision.js';
 import { createJournal } from '../../release/frontend/agent/journal.js';
 import { runtimeFor } from '../../release/frontend/agent/runtime.js';

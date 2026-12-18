@@ -43,8 +43,8 @@ def main():
     """按独立测试组计数。未要求浏览器时不把 Chrome 场景计入通过数。"""
     suites = [('app/test/agent-runtime-evidence.test.mjs', 33), ('recon/agent_journal/bridge.mjs', 2),
               ('app/test/wave3-context-host.test.mjs', 25), ('app/test/wave2-health.test.mjs', 12)]
-    # 精简检出仅允许显式跳过依赖 dist 的组，常规运行缺产物必须失败。
-    if (PRODUCT / 'app/dist').is_dir() or os.environ.get('OPENLUMIND_OFFLINE_ALLOW_SHRINK') != '1':
+    # app/dist 已于 Phase 4-B2 退役，仅当旧 dist 存在时才加跑旧 dist 专属用例。
+    if (PRODUCT / 'app/dist').is_dir():
         suites.extend([('recon/agent_runtime/rollback.mjs', 4), ('recon/agent_runtime/rounds.mjs', 12)])
     browser = os.environ.get('OPENLUMIND_CHAT_E2E', '0')
     if browser not in ('0', '1'):

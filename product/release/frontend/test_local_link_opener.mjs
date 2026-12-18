@@ -5,13 +5,16 @@
 //    and automatically hides when occluded by a modal/dialog or when unmounted.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
 
 const name = 'ol_local_link_opener.js';
 const dist = process.env.OPENLUMIND_DIST;
-const source = readFileSync(dist ? join(dist, 'assets', name) : new URL(name, import.meta.url), 'utf8');
+const localUrl = new URL(name, import.meta.url);
+const archivedUrl = new URL(`../../../design/archive/legacy-frontend-patch/scripts/${name}`, import.meta.url);
+const sourcePath = dist ? join(dist, 'assets', name) : (existsSync(localUrl) ? localUrl : archivedUrl);
+const source = readFileSync(sourcePath, 'utf8');
 
 function mount({ native = 'internals', mirror = null, modals = [], hitElement = null, visibilityState = 'visible' } = {}) {
   const listeners = { click: null, auxclick: null, visibilitychange: null };

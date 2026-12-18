@@ -241,7 +241,7 @@ case "test_flow": return {
 | 2 | `run` 执行器：`wait` / `type` / `key` / `click` / `move` / `navigate` / `wait_until` / `shell` | **已完成**（`test/e2e/test_flow.mjs`：`wait(50)` + `shell echo ok` 跑完 2/2；`tool_parity.mjs` `test_flow` 为 `ok`） |
 | 3 | `assert_text` / `assert_screenshot` / `baseline` | **已完成**（`src/agent/test-flow-image.js` 纯 JS PNG 解码 + `Canvas` 优先、`compareRgbaImages` 默认阈值 `0.005` + 差异区域聚类；`runAssertText` AX→OCR→Browser 回落；`files.rs` 放行 `flows/.baselines/*.png`；`test/test-flow.test.mjs` 用 0% / 0.25% / 5% 已知像素差异图及尺寸不匹配/缺基线验证阈值） |
 | 4 | `run_all` + `gif` | **已完成**（`runAllTestFlows` 汇总 `passed / failed / skipped` 及步骤计数；`runTestFlow` `gif: true` 编码 GIF89a 写 `flows/.runs/<name>.gif` 并 `files.rs` 放行，采集或写盘失败记 `gifError` 且不改测试判定；`test/test-flow.test.mjs` 与 `test/e2e/test_flow.mjs` 两条 flow 实测通过） |
-| 5 | 发布包同步 | **已完成**（[ol_test_flow.js](../../product/release/frontend/ol_test_flow.js) + [patch_test_flow.py](../../product/release/frontend/patch_test_flow.py) 接入 [prepare_dist.sh](../../product/scripts/prepare_dist.sh)，同步 `test-flow.js` / `test-flow-image.js` 并清理 `main-*.js` 中的 `.mrdayone/tests` 与残留品牌；[test_test_flow.mjs](../../product/release/frontend/test_test_flow.mjs) 与 [test_test_flow.py](../../product/release/frontend/test_test_flow.py) 在 `dist` 上重跑 Stage 1–4 实测 + 幂等/变异守卫通过） |
+| 5 | 发布包同步 | **已完成**（[ol_test_flow.js](../../design/archive/legacy-frontend-patch/scripts/ol_test_flow.js) + [patch_test_flow.py](../../design/archive/legacy-frontend-patch/patches/patch_test_flow.py) 接入 [prepare_dist.sh](../../design/archive/legacy-frontend-patch/prepare_dist.sh)，同步 `test-flow.js` / `test-flow-image.js` 并清理 `main-*.js` 中的 `.mrdayone/tests` 与残留品牌；[test_test_flow.mjs](../../product/release/frontend/test_test_flow.mjs) 与 [test_test_flow.py](../../product/release/frontend/test_test_flow.py) 在 `dist` 上重跑 Stage 1–4 实测 + 幂等/变异守卫通过） |
 
 ### 4.8 明确不做
 
@@ -398,7 +398,7 @@ const result = await runWorkflow({
 | 3 | `run` / `check` / `report` | **已完成**（`test/workflow-engine.test.mjs`：退出码 0/1 双路径、`check` 安全表达式禁止函数调用） |
 | 4 | 前端接线 + 进度卡 + 审批文案 | **已完成**（`main.js` / `tool-policy.js` / `approval-label.js` / `tool-icons.js` / `_STRICT_MUTATING_TOOL_NAMES`；`test/e2e/workflow.mjs` 两阶段 `_runAgenticLoop` + `.wf-step--done` + `plan` 只读门通过） |
 | 5 | 真跑一条（全链路多子代理实跑） | **已完成**（`test/e2e/workflow.mjs` 实测 `research` + `architect` 并行 + `backend` worker + `run` + `check` + `report` 全链路，`tool_parity.mjs` `workflow` 为 `ok`） |
-| 6 | 发布包同步 | **已完成**（[ol_workflow.js](../../product/release/frontend/ol_workflow.js) + [patch_workflow.py](../../product/release/frontend/patch_workflow.py) 接入 [prepare_dist.sh](../../product/scripts/prepare_dist.sh)，同步 `workflow-parser.js` / `workflow-engine.js`，[test_workflow.mjs](../../product/release/frontend/test_workflow.mjs) + [test_workflow.py](../../product/release/frontend/test_workflow.py) 在 `dist` 上重跑 + 变异守卫通过） |
+| 6 | 发布包同步 | **已完成**（[ol_workflow.js](../../design/archive/legacy-frontend-patch/scripts/ol_workflow.js) + [patch_workflow.py](../../design/archive/legacy-frontend-patch/patches/patch_workflow.py) 接入 [prepare_dist.sh](../../design/archive/legacy-frontend-patch/prepare_dist.sh)，同步 `workflow-parser.js` / `workflow-engine.js`，[test_workflow.mjs](../../product/release/frontend/test_workflow.mjs) + [test_workflow.py](../../product/release/frontend/test_workflow.py) 在 `dist` 上重跑 + 变异守卫通过） |
 
 ### 5.7 明确不做
 

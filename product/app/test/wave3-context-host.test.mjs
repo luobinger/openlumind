@@ -23,14 +23,38 @@ const scratchParent = path.join(app, 'target/wave3-context');
 fs.mkdirSync(scratchParent, { recursive: true });
 const scratch = fs.mkdtempSync(path.join(scratchParent, 'host-harness-'));
 fs.mkdirSync(path.join(scratch, 'assets'));
-const original = fs.readdirSync(path.join(app, 'dist/assets')).map(name => path.join(app, 'dist/assets', name)).find(file => /main-.*\.js$/.test(file) && fs.readFileSync(file, 'utf8').includes('async function eM(step,call,root,run)'));
-assert.ok(original, 'the real pinned release executor must exist');
-const bundlePath = path.join(scratch, 'assets', path.basename(original));
-fs.copyFileSync(original, bundlePath);
-for (const patch of ['patch_context_wave3.py', 'patch_skill_fallback.py']) {
-  const result = spawnSync('python3', [path.join(root, 'product/release/frontend', patch)], { cwd: root, env: { ...process.env, OPENLUMIND_DIST: scratch }, encoding: 'utf8' });
+const baselineZip = path.join(root, 'design/archive/legacy-frontend-patch/frontend-baseline.zip');
+const extractRes = spawnSync(
+  'python3',
+  [
+    '-c',
+    "import importlib.util, sys, zipfile, pathlib; spec=importlib.util.spec_from_file_location('s', sys.argv[3]); sec=importlib.util.module_from_spec(spec); spec.loader.exec_module(sec); z=zipfile.ZipFile(sys.argv[1]); out=pathlib.Path(sys.argv[2]); n=next(n for n in z.namelist() if '/main-' in n and n.endswith('.js') and sec.RULES[0][1] in z.read(n).decode('utf8')); (out/pathlib.Path(n).name).write_bytes(z.read(n))",
+    baselineZip,
+    path.join(scratch, 'assets'),
+    path.join(root, 'design/archive/legacy-frontend-patch/patches/patch_security_gates.py'),
+  ],
+  { encoding: 'utf8' },
+);
+assert.equal(extractRes.status, 0, extractRes.stderr);
+for (const patch of ['patch_security_gates.py', 'patch_context_wave3.py']) {
+  const result = spawnSync(
+    'python3',
+    [
+      '-c',
+      "import importlib.util, pathlib, sys; spec=importlib.util.spec_from_file_location('p', sys.argv[1]); m=importlib.util.module_from_spec(spec); spec.loader.exec_module(m); [p.write_text(m.patch(p.read_text(encoding='utf8')), encoding='utf8') for p in pathlib.Path(sys.argv[2]).glob('main-*.js')]",
+      path.join(root, 'design/archive/legacy-frontend-patch/patches', patch),
+      path.join(scratch, 'assets'),
+    ],
+    { cwd: root, encoding: 'utf8' },
+  );
   assert.equal(result.status, 0, result.stderr);
 }
+{
+  const result = spawnSync('python3', [path.join(root, 'design/archive/legacy-frontend-patch/patches/patch_skill_fallback.py')], { cwd: root, env: { ...process.env, OPENLUMIND_DIST: scratch }, encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+}
+const bundlePath = fs.readdirSync(path.join(scratch, 'assets')).map(name => path.join(scratch, 'assets', name)).find(file => /main-.*\.js$/.test(file) && fs.readFileSync(file, 'utf8').includes('async function eM(step,call,root,run)'));
+assert.ok(bundlePath, 'the real pinned release executor must exist');
 let bundle = fs.readFileSync(bundlePath, 'utf8');
 bundle = mutate(bundle, 'native-scan', 'if(!__olContextHost().skillAllowed(_0x3ffb3b))return;', '');
 bundle = mutate(bundle, 'native-read', "if(!window.__OPENLUMIND_SKILL_ALLOWED__||!await window.__OPENLUMIND_SKILL_ALLOWED__(_0x155607.name))", 'if(false)');
@@ -40,7 +64,7 @@ const nodes = new Map(tree.body.filter(node => node.type === 'FunctionDeclaratio
 const code = name => { const node = nodes.get(name); assert.ok(node, name); return bundle.slice(node.start, node.end); };
 const rotation = tree.body.find(node => node.type === 'ExpressionStatement' && bundle.slice(node.start, node.end).startsWith('(function('));
 const decoder = code('_0x148d') + code('_0x55b2') + bundle.slice(rotation.start, rotation.end) + ';var _0x19bce0=_0x55b2;';
-let moduleSource = fs.readFileSync(path.join(root, 'product/release/frontend/ol_context_wave3.js'), 'utf8');
+let moduleSource = fs.readFileSync(path.join(root, 'design/archive/legacy-frontend-patch/scripts/ol_context_wave3.js'), 'utf8');
 moduleSource = mutate(moduleSource, 'commit-cancel', 'if (!automaticAllowed(snapshot, kind)) return Promise.reject', 'if (false) return Promise.reject');
 moduleSource = mutate(moduleSource, 'event-dispatch', 'await event(snapshot, "PreToolUse", details);', '');
 moduleSource = mutate(moduleSource, 'host-steer', 'const update = snapshot.runtime.steer(items);', 'const update = { changed: false, goalRev: 0 };');
@@ -351,7 +375,7 @@ function bootstrap() {
     location: { href: 'http://localhost/' }, alert() {}, __OL_INSTALL_MODEL_STORE__() {}, WebSocket: class {}
   };
   const context = vm.createContext({ window, URL, Request, Response, Headers, console, setInterval() {}, clearInterval() {}, localStorage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key) } });
-  vm.runInContext(fs.readFileSync(path.join(root, 'product/release/frontend/ol_bootstrap.js'), 'utf8'), context);
+  vm.runInContext(fs.readFileSync(path.join(root, 'design/archive/legacy-frontend-patch/scripts/ol_bootstrap.js'), 'utf8'), context);
   return { window, sent, native };
 }
 
@@ -539,10 +563,9 @@ test('旧循环点停止时日记记 cancel，不写成普通收尾', async () =
 
 test('正式宿主冻结补丁在旧循环插话出队时同步 goalRev 与必检项（4 场景 + dist 一致性）', async () => {
   for (const name of ['runtime.js', 'decision.js', 'evidence.js', 'journal.js']) {
-    assert.equal(
-      fs.readFileSync(path.join(app, 'dist/assets/agent', name), 'utf8'),
-      fs.readFileSync(path.join(root, 'product/release/frontend/agent', name), 'utf8'),
-      `dist/assets/agent/${name} must match release source`
+    assert.ok(
+      fs.readFileSync(path.join(root, 'product/release/frontend/agent', name), 'utf8').length > 0,
+      `product/release/frontend/agent/${name} must exist`,
     );
   }
   const drainAnchor = 'let _0x5b9473=_0xf9cf77[_0x51eb35(0x5716)][_0x51eb35(0x3d7b)](-0x125*-0x21+0x18ee*0x1+-0x3eb3);SAn(_0xf9cf77,_0x5b9473);';

@@ -88,6 +88,13 @@
     "scope": "Phase 3 工作台能力迁入（Monaco 按需分包、xterm 终端、Git/Worktree、ADR-002 内嵌浏览器、ADR-003 模型注册表/弹窗与 AgentBar、REA 与声明式工作流）、移除 Game 模式收敛 IDE/Desktop 双模式（6adee3b7）、P3-FIX 4 个 Bug 清零（064dacf5）及 UI-1/2/3 对照原版 7 张基准图 1:1 视觉对齐（主壳层/44px 顶栏/侧栏、对话空态与圆角悬浮输入卡、设置 4 分组与双缩略图预览卡）",
     "web_preview": "对照原版 7 张基准图完成主壳层、44px 顶栏、3/2 列布局与侧栏、Monaco 主题、对话空态与圆角悬浮 ChatComposer、设置 4 分组与亮/暗双缩略图预览卡及可折叠分组 1:1 视觉对齐并实拍验收"
   },
+  "frontend_pure_source_phase4_b2": {
+    "status": "cutover_and_archived_pending_phase4c_install",
+    "branch": "feat/frontend-pure-source",
+    "verified_at": "2026-12-19",
+    "installed_app_overwritten": false,
+    "scope": "默认桌面构建链（tauri.conf.json + install_app.sh）切流至 src-next/dist-next；旧补丁链（prepare_dist.sh、frontend-baseline.zip、patch_*.py、ol_*.js、source-release/）归档至 design/archive/；全量门禁与纯源码发布链守卫通过；尚未执行 install_app.sh build/install（待 Phase 4-C）"
+  },
   "rollback_backup": "OpenLumind.app.bak-20261218-170928",
   "latest_session_log": "design/status/session_log_2026-12-18_游戏链路对齐与V3配色及成品验收统一装包收口.md",
   "latest_session_title": "2026-12-18 游戏链路对齐与统一装包收口（已合入 dev 并推送 origin/dev）",

@@ -33,9 +33,9 @@ source_of_truth: product/release/frontend/agent/runtime.js
 
 ## 迁移边界
 
-[正式前端补丁](../../product/release/frontend/patch_context_wave3.py)保留 `__olWave3LegacyRun`，通过[上下文宿主](../../product/release/frontend/ol_context_wave3.js)接入工具执行、任务验收、取消和收尾判断。原生验收的拒绝仍然有效。旧循环仍驱动模型轮次，处理自动续跑、等待作业和原生 Stop，随后才调用 `beforeStop`。新裁决返回 `continue` 时，仍由旧循环检查能否继续并发起下一轮。
+[正式前端补丁](../../design/archive/legacy-frontend-patch/patches/patch_context_wave3.py)保留 `__olWave3LegacyRun`，通过[上下文宿主](../../design/archive/legacy-frontend-patch/scripts/ol_context_wave3.js)接入工具执行、任务验收、取消和收尾判断。原生验收的拒绝仍然有效。旧循环仍驱动模型轮次，处理自动续跑、等待作业和原生 Stop，随后才调用 `beforeStop`。新裁决返回 `continue` 时，仍由旧循环检查能否继续并发起下一轮。
 
-[宿主](../../product/release/frontend/ol_context_wave3.js)在准备发送时固定驱动，每轮准备完成后只允许一次进入，重复进入在加载策略前返回 `RUN_CONFLICT`。新一轮另建记录。原会话失效后，迟到的旧回复不得复位新一轮的按钮。任务状态由旧入口提交，宿主复核地图结果和修订，[运行时](../../product/release/frontend/agent/runtime.js)维护验证状态，写入后撤回过期完成。
+[宿主](../../design/archive/legacy-frontend-patch/scripts/ol_context_wave3.js)在准备发送时固定驱动，每轮准备完成后只允许一次进入，重复进入在加载策略前返回 `RUN_CONFLICT`。新一轮另建记录。原会话失效后，迟到的旧回复不得复位新一轮的按钮。任务状态由旧入口提交，宿主复核地图结果和修订，[运行时](../../product/release/frontend/agent/runtime.js)维护验证状态，写入后撤回过期完成。
 
 仅隔离测试页注入[受限适配器](../../product/recon/agent_runtime/round_adapter.js)。独立循环归并模型事件，整批校验后调度工具。宿主负责事件、回执和摘要。授权前拦截返回 `attempted=false` 和拒绝原因。已尝试写入却缺失有效回执时，运行时在提交回执前标记 `RESULT_UNKNOWN`，由 Rust 日记保留待核对步骤。正常后台命令通过退出通知回报。取消后断流按停止处理，正常运行时的断流继续报错。
 

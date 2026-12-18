@@ -10,7 +10,8 @@
 // 删掉壳的注册，或把 get 改回空对象，这条就会红。
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync, statSync } from "node:fs";
+import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { extractBundleStrings } from "../build/bundle-strings.mjs";
@@ -22,12 +23,16 @@ const SRC_TAURI = join(HERE, "..", "src-tauri", "src");
 const codeOnly = (src) => src.split("\n").map((l) => l.replace(/^\s*\/\/.*$/, "")).join("\n");
 
 function mainBundle() {
-  const assets = join(HERE, "..", "dist", "assets");
-  const main = readdirSync(assets)
-    .filter((f) => /^main-[A-Za-z0-9_-]+\.js$/.test(f))
-    .sort((a, b) => statSync(join(assets, b)).size - statSync(join(assets, a)).size);
-  assert.ok(main.length >= 1, "dist 里找不到 main-*.js——守卫失去落点");
-  return readFileSync(join(assets, main[0]), "utf8");
+  const baselineZip = join(HERE, "..", "..", "..", "design", "archive", "legacy-frontend-patch", "frontend-baseline.zip");
+  return execFileSync(
+    "python3",
+    [
+      "-c",
+      "import sys, zipfile; z=zipfile.ZipFile(sys.argv[1]); names=sorted([n for n in z.namelist() if '/main-' in n and n.endswith('.js')], key=lambda n: z.getinfo(n).file_size, reverse=True); sys.stdout.buffer.write(z.read(names[0]))",
+      baselineZip,
+    ],
+    { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
+  );
 }
 
 test("对话链接依赖 browser_page.get，壳必须注册它并返回非空句柄", () => {

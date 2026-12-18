@@ -36,7 +36,7 @@ test('旧作业不启动，授权后把领取票交给执行器', async () => {
   const document={head,body,createElement:t=>makeNode(t),createTextNode:t=>({find:()=>null,text:String(t)}),
     getElementById:id=>(id==='olBackgroundReport'?button:(body.find(n=>n.id===id)||head.find(n=>n.id===id))),
     querySelector:name=>name==='.settings-dropdown'?menu:null};
-  runInNewContext(readFileSync(new URL('../../release/frontend/ol_agentbar.js',import.meta.url),'utf8'),{
+  runInNewContext(readFileSync(new URL('../../../design/archive/legacy-frontend-patch/scripts/ol_agentbar.js',import.meta.url),'utf8'),{
     document,window,localStorage:{getItem:key=>key==='ol_agent_job'?'legacy':null},setInterval:fn=>timers.push(fn),
     Date,Number,String,Object,Array,Error,RegExp,Promise
   });

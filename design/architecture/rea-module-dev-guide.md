@@ -167,7 +167,7 @@ pub struct ReaEnvProbe {
 
 ### 4.1 独立 UI 模块：`ol_rea_module.js`
 
-参照 [`ol_model_dialog.js`](../../product/release/frontend/ol_model_dialog.js) 的注入模式，通过 `prepare_dist.sh` 拷入 `dist/assets/` 并在 `index.html` 加载：
+参照 [`ol_model_dialog.js`](../../design/archive/legacy-frontend-patch/scripts/ol_model_dialog.js) 的注入模式，通过 `prepare_dist.sh` 拷入 `dist/assets/` 并在 `index.html` 加载：
 - **面板挂载**：使用轻量 `MutationObserver` 识别设置页的 MCP 服务器容器（`<h3>MCP 服务器</h3>`），在其顶部插入「内置可选能力模块 · REA 逆向取证」卡片（幂等挂载，切 Tab 重绘不重复插入）。
 - **主界面轻状态徽章**：REA 处于开启态时，在顶栏/工具区挂载 `data-ol-rea-badge` 徽章；点击弹出操作浮层（展示已连接状态、当前动态加载工具数、「前往设置」「一键关闭 REA」）。
 - **开启事务流（严格按顺序，任一步失败可回滚）**：
@@ -186,7 +186,7 @@ pub struct ReaEnvProbe {
 
 ### 4.2 冻结前端最小补丁：`patch_rea_mcp_hooks.py`
 
-> 遵循 OpenLumind 既有的补丁纪律（参照 [`patch_close_to_background.py`](../../product/release/frontend/patch_close_to_background.py) 与 [`patch_replay.py`](../../product/release/frontend/patch_replay.py)）：冻结前端是 Vite + `javascript-obfuscator` 混淆产物（固定快照 `main-DJf8tMan.js`），补丁必须采用**精确唯一锚点替换 + `--check` 校验 + 变更时 fail-fast 拒绝打包 + 独立单测**，绝不模糊正则大面积改写。  
+> 遵循 OpenLumind 既有的补丁纪律（参照 [`patch_close_to_background.py`](../../design/archive/legacy-frontend-patch/patches/patch_close_to_background.py) 与 [`patch_replay.py`](../../design/archive/legacy-frontend-patch/patches/patch_replay.py)）：冻结前端是 Vite + `javascript-obfuscator` 混淆产物（固定快照 `main-DJf8tMan.js`），补丁必须采用**精确唯一锚点替换 + `--check` 校验 + 变更时 fail-fast 拒绝打包 + 独立单测**，绝不模糊正则大面积改写。  
 > **阶段 0 前置核验（P0-9）**：已初查 `main-DJf8tMan.js` 中 `mcp_rediscover`（count=1）与 `readOnlyHint`（count=1）为唯一明文出现，但 `mcp_take_changes` 位于混淆字符串表中；正式编码前必须在阶段 0 的 P0-9 中完整核实两处锚点的精确上下文与可维护性（并优先评估能否通过 `window.__TAURI_INTERNALS__.invoke` 外层包装减少混淆锚点面）。
 
 已最终落地 **5 条全局唯一精确锚点补丁**（均通过 `test_rea_mcp_hooks.py` 逐条回退变异守卫与 `node --input-type=module --check` 语法校验）：
@@ -201,7 +201,7 @@ pub struct ReaEnvProbe {
 
 ### 4.3 `prepare_dist.sh` 接线清单
 
-在 [`prepare_dist.sh`](../../product/scripts/prepare_dist.sh) 中同步加入：
+在 [`prepare_dist.sh`](../../design/archive/legacy-frontend-patch/prepare_dist.sh) 中同步加入：
 1. `apply` 分支：
    - `cp "$PATCHES/ol_rea_module.js" "$DIST/assets/ol_rea_module.js"`；
    - 将 `<script src="/assets/ol_rea_module.js"></script>` 幂等注入 `index.html`；

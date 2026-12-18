@@ -7,7 +7,7 @@ import unittest
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[3]
-PATCH = ROOT / 'product/release/frontend/patch_browser_wave3.py'
+PATCH = ROOT / 'design/archive/legacy-frontend-patch/patches/patch_browser_wave3.py'
 spec = importlib.util.spec_from_file_location('browser_patch', PATCH)
 browser_patch = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(browser_patch)
@@ -25,7 +25,7 @@ def invoke_expression(source, call):
 
 class CookieToolTests(unittest.TestCase):
     def test_real_pinned_executor_patch_and_idempotence(self):
-        with zipfile.ZipFile(ROOT / 'product/release/frontend-baseline.zip') as archive:
+        with zipfile.ZipFile(ROOT / 'design/archive/legacy-frontend-patch/frontend-baseline.zip') as archive:
             sources = [archive.read(name).decode() for name in archive.namelist()
                        if '/main-' in name and name.endswith('.js')]
         source = next(source for source in sources if browser_patch.OLD in source)
@@ -37,7 +37,7 @@ class CookieToolTests(unittest.TestCase):
         self.assertIn(browser_patch.STOP_NEW, patched)
 
     def test_real_executor_overrides_model_scope_and_old_stop_carries_its_token(self):
-        with zipfile.ZipFile(ROOT / 'product/release/frontend-baseline.zip') as archive:
+        with zipfile.ZipFile(ROOT / 'design/archive/legacy-frontend-patch/frontend-baseline.zip') as archive:
             source = next(archive.read(name).decode() for name in archive.namelist()
                           if name.endswith('/main-CGE5mEQB.js'))
         patched = browser_patch.patch(source)

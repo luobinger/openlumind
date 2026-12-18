@@ -15,8 +15,8 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
-FRONTEND = ROOT / "product/release/frontend"
-BASELINE = ROOT / "product/release/frontend-baseline.zip"
+FRONTEND = ROOT / "design/archive/legacy-frontend-patch/patches"
+BASELINE = ROOT / "design/archive/legacy-frontend-patch/frontend-baseline.zip"
 
 
 def load(name):

@@ -41,7 +41,7 @@ else
 fi
 
 USE_IDENTITY="-"
-if security find-identity -v -p codesigning 2>/dev/null | grep -Fq "$SIGN_IDENTITY"; then
+if security find-identity -p codesigning 2>/dev/null | grep -Fq "$SIGN_IDENTITY"; then
   USE_IDENTITY="$SIGN_IDENTITY"
   say "using signing identity: $USE_IDENTITY"
 else

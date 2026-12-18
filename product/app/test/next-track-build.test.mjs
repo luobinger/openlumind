@@ -119,11 +119,19 @@ test("syncInitialUiZoom handles valid, invalid, and missing michael-ide.ui-zoom 
   assert.equal(missingTarget.props.get("--ui-zoom"), "1");
 });
 
-test("default release track (vite.config.js & prepare_dist.sh) remains intact", () => {
-  const viteDefault = readAppFile("vite.config.js");
-  assert.match(viteDefault, /outDir:\s*["']dist-src["']/);
-  assert.match(viteDefault, /obfuscateAppChunks/);
+test("default desktop release track points to dist-next/ and legacy prepare_dist.sh is archived", () => {
+  const tauriConf = JSON.parse(readAppFile("src-tauri/tauri.conf.json"));
+  assert.equal(tauriConf.build?.frontendDist, "../dist-next");
+  assert.equal(tauriConf.build?.beforeBuildCommand, "npm run build:next");
+  assert.ok(existsSync(new URL("dist-next/index.html", APP_ROOT)), "dist-next/index.html must be built");
 
-  const prepareDist = readFileSync(new URL("product/scripts/prepare_dist.sh", REPO_ROOT), "utf8");
-  assert.match(prepareDist, /frontend-baseline\.zip/);
+  const archivedPrepare = readFileSync(
+    new URL("design/archive/legacy-frontend-patch/prepare_dist.sh", REPO_ROOT),
+    "utf8",
+  );
+  assert.match(archivedPrepare, /frontend-baseline\.zip/);
+  assert.ok(
+    existsSync(new URL("design/archive/legacy-frontend-patch/frontend-baseline.zip", REPO_ROOT)),
+    "archived frontend-baseline.zip missing",
+  );
 });

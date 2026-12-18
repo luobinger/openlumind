@@ -35,7 +35,7 @@ source_of_truth: product/app/src-tauri/src/window_material.rs
 
 ## 守卫与验证证据
 
-- 构建接线：[`prepare_dist.sh`](../../product/scripts/prepare_dist.sh) 注入 `ol-window-material.js` 并校验 `test_window_material.py`（9/9，含 `Cargo.lock` 锁定 `window-vibrancy` tag 一致性检查）。
+- 构建接线：[`prepare_dist.sh`](../../design/archive/legacy-frontend-patch/prepare_dist.sh) 注入 `ol-window-material.js` 并校验 `test_window_material.py`（9/9，含 `Cargo.lock` 锁定 `window-vibrancy` tag 一致性检查）。
 - 隔离实包浏览器回归：系统 `python3 product/release/frontend/test_window_material.py`（10/10，Headless Chrome 驱动真实 `product/app/dist` 校验 IDE 明暗/legacy、Agent 展开/设置遮罩/折叠/重开、`none`/`reduce`/`throw`/壁纸/legacy 回退及无宿主预览，已隔离 `:8787` 实机网关与外网穿透）。
 - 变异自检：10 项针对性破坏（脚本误挂标记/断监听、宿主漏注册/误改 `NSWindow` 外观/写错 tag、样式漏门控/误透编辑器/dist 透底与浮层穿透）全部转红并逐字节还原。
 - 跨端测试：Rust `cargo test --locked --lib`、前端 `npm test` 与 `bash product/recon/run_offline.sh` 全绿。

@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { runWithHealing, saveModelsAndRefresh } from '../../release/frontend/ol_model_dialog.js';
-import { extractGroupRatios, discoverLocalModels, localModelPorts } from '../../release/frontend/ol_model_discovery.js';
+import { runWithHealing, saveModelsAndRefresh } from '../../../design/archive/legacy-frontend-patch/scripts/ol_model_dialog.js';
+import { extractGroupRatios, discoverLocalModels, localModelPorts } from '../../../design/archive/legacy-frontend-patch/scripts/ol_model_discovery.js';
 
 test('D1 frontend discovery uses the authenticated local gateway without login or keys', async () => {
   const seen = [];
@@ -163,6 +163,6 @@ test('published bundle and source executor both reach the shared health hook', (
   const source = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
   assert.match(source, /return runWithHealing\(call, root, run/);
   assert.throws(() => assert.match(source.replace('return runWithHealing(call, root, run', 'return missing(call, root, run'), /return runWithHealing\(call, root, run/));
-  const patch = readFileSync(new URL('../../release/frontend/patch_security_gates.py', import.meta.url), 'utf8');
+  const patch = readFileSync(new URL('../../../design/archive/legacy-frontend-patch/patches/patch_security_gates.py', import.meta.url), 'utf8');
   assert.match(patch, /__olRunWithHealing\(call,root,run/);
 });

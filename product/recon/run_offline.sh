@@ -11,25 +11,27 @@ PY="./local_brain_gateway/.venv/bin/python"
 
 # Directories whose tests need a live external: reason spelled out so nobody
 # "helpfully" adds them back to CI without solving the dependency first.
-# dist-dependent batches (dist2/bootstrap2/brand2) need `app/dist`, which is
-# gitignored: a fresh CI checkout does not have it; require explicit opt-in to shrink.
+# Phase 4-B2 cutover retired legacy `app/dist` (prepare_dist.sh) in favor of pure-source
+# `app/dist-next`. When legacy `app/dist` is absent, exclude legacy `app/dist`-only audit batches:
+#   dist2 bootstrap2 brand2 stringtab2 endpoints2 managed_bootstrap
+# All gateway, protocol, prompt_v3, agent_runtime, wave3, browser_ext, and hygiene checks still run.
 if [ ! -d app/dist ]; then
-  if [ "${OPENLUMIND_OFFLINE_ALLOW_SHRINK:-0}" != "1" ]; then
-    echo "ERROR: app/dist absent — run prepare_dist.sh first or set OPENLUMIND_OFFLINE_ALLOW_SHRINK=1" >&2
-    exit 1
-  fi
   EXCLUDE_DIRS="mse gap_v2batch clipboard secret_vault system_control browser_v3 dist2 bootstrap2 brand2 stringtab2 endpoints2 managed_bootstrap"
-  echo "[offline] WARN: OPENLUMIND_OFFLINE_ALLOW_SHRINK=1 -> app/dist absent, skipping dist-dependent batches"
+  echo "[offline] INFO: legacy app/dist retired (pure-source dist-next active); excluding legacy app/dist-only batches"
+  DEFAULT_MIN_FILES=100
+  DEFAULT_MIN_COMBINED=1050
 else
   EXCLUDE_DIRS="mse gap_v2batch clipboard secret_vault system_control browser_v3"
+  DEFAULT_MIN_FILES=115
+  DEFAULT_MIN_COMBINED=722
 fi
 # Historical evidence checks are archived separately from these product regressions.
 ARCHIVE_DIRS="cloudbaseline toolscatalog2 recount2"
 EXCLUDE_FILES="recon/browser_ext/test_openlumind_native_host.py recon/skills2/test_skill_inventory.py"
 
-# Baseline floors (with app/dist present); guard against silent assertion/file drops.
-MIN_FILES="${OPENLUMIND_OFFLINE_MIN_FILES:-115}"
-MIN_COMBINED="${OPENLUMIND_OFFLINE_MIN_ASSERTIONS:-722}"
+# Baseline floors; guard against silent assertion/file drops.
+MIN_FILES="${OPENLUMIND_OFFLINE_MIN_FILES:-$DEFAULT_MIN_FILES}"
+MIN_COMBINED="${OPENLUMIND_OFFLINE_MIN_ASSERTIONS:-$DEFAULT_MIN_COMBINED}"
 
 included() {
   case " $EXCLUDE_DIRS $ARCHIVE_DIRS " in *" $1 "*) return 1 ;; esac

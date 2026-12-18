@@ -8,7 +8,7 @@
 #
 #   ./install_app.sh build [--dmg] # release .app; optionally also produce a DMG
 #   ./install_app.sh dev       # signed debug bundle in the workspace, existing sidecars
-#   ./install_app.sh preview   # serve prepared dist on loopback (visual preview only)
+#   ./install_app.sh preview   # serve built dist-next on loopback (visual preview only)
 #   ./install_app.sh install   # backup current app, copy the new one, de-quarantine
 #   ./install_app.sh verify    # identity/signature/title check of the installed app
 #   ./install_app.sh rollback  # restore the newest backup
@@ -78,9 +78,8 @@ case "${1:-verify}" in
       uv venv --managed-python --python 3.12 "$BUILD_ENV"
     fi
     uv pip sync --python "$BUILD_ENV/bin/python" "$ROOT/product/scripts/brain-build-requirements.txt"
-    # 正式基线是完整对齐 0.14.31 的前端（约 90% 复刻完成度）：prepare_dist 从固定快照
-    # 生成 app/dist 并接入维护模块，界面与图2一致。不要用 source-release 的极简前端替换它。
-    OPENLUMIND_PYTHON="$BUILD_ENV/bin/python" bash "$ROOT/product/scripts/prepare_dist.sh"
+    # 纯源码前端（src-next -> dist-next）：先跑 verify:next 门禁，再产出 dist-next/。
+    ( cd "$APP_DIR" && npm run verify:next && npm run build:next )
     ( cd "$ROOT" && "$BUILD_ENV/bin/python" "$ROOT/product/scripts/build_brain.py" )
 
     # The source crate has its own Cargo workspace; don't retain a prebuilt sidecar by accident.
@@ -103,7 +102,7 @@ case "${1:-verify}" in
          "$ROOT/product/openlumind_browser/native_host.py" )
     cp "$HOST_BUILD/dist/$HOST_NAME" "$APP_DIR/src-tauri/binaries/$HOST_NAME-$TRIPLE"
 
-    say "building (frontendDist = product/app/dist, 完整前端基线)"
+    say "building (frontendDist = product/app/dist-next, 纯源码前端)"
     ( cd "$APP_DIR"
       unset CARGO_BUILD_TARGET
       CI=true CARGO_TARGET_DIR="$APP_DIR/target" APPLE_SIGNING_IDENTITY="$EXPECT_AUTHORITY" \
@@ -125,7 +124,7 @@ case "${1:-verify}" in
 
   dev)
     # 不复制进 Applications：旧 install 固定取 release，接在 debug 构建后会装回旧壳。
-    OPENLUMIND_DIST="$APP_DIR/dist" bash "$ROOT/product/scripts/prepare_dist.sh"
+    ( cd "$APP_DIR" && npm run build:next )
     ( cd "$APP_DIR" && CI=true pnpm tauri build --debug --bundles app --config '{"identifier":"ai.openlumind.dev","productName":"OpenLumind Dev"}' )
     DEV_BUNDLE="$APP_DIR/target/debug/bundle/macos/OpenLumind Dev.app"
     codesign --verify --deep --strict "$DEV_BUNDLE"
@@ -135,10 +134,10 @@ case "${1:-verify}" in
     ;;
 
   preview)
-    # 只看 dist。HTTP 页面没有托管令牌，不能代替在正式包上验证模型设置。
-    OPENLUMIND_DIST="$APP_DIR/dist" bash "$ROOT/product/scripts/prepare_dist.sh"
-    say 'dist preview: http://127.0.0.1:5174/ (Ctrl-C to stop)'
-    exec python3 -m http.server 5174 --bind 127.0.0.1 --directory "$APP_DIR/dist"
+    # 只看 dist-next。HTTP 页面没有托管令牌，不能代替在正式包上验证模型设置。
+    ( cd "$APP_DIR" && npm run build:next )
+    say 'dist-next preview: http://127.0.0.1:5175/ (Ctrl-C to stop)'
+    exec python3 -m http.server 5175 --bind 127.0.0.1 --directory "$APP_DIR/dist-next"
     ;;
 
   install)
