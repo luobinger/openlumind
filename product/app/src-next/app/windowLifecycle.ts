@@ -133,6 +133,11 @@ export async function attachMainWindowLifecycle(
 }
 
 /**
+ * `attachMainWindowLifecycle` 的标准装配别名，供 `app/` 引导层挂载关闭隐藏拦截。
+ */
+export const installCloseToBackgroundLifecycle = attachMainWindowLifecycle;
+
+/**
  * 兼容 Phase 0-A 入口契约：在 `main.tsx` 尚未统一装配前保持可用。
  */
 export function createWindowLifecyclePlaceholder(
