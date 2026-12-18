@@ -19,7 +19,7 @@ import {
   type StorageLike,
   type StorageWriteResult,
 } from "../../core/storage";
-import { DisposableStore, toDisposable, type Disposable } from "../../shared";
+import { DisposableStore, toDisposable, type Disposable } from "../../shared/disposable";
 import { applyPreferencesToDocument, type DocumentRootLike } from "./domSync";
 import {
   areReadingPreferencesEqual,

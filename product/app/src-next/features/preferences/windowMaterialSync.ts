@@ -12,7 +12,7 @@ import {
   type TypedEventBus,
 } from "../../core/events";
 import { ipc } from "../../core/ipc";
-import { DisposableStore, toDisposable, type Disposable } from "../../shared";
+import { DisposableStore, toDisposable, type Disposable } from "../../shared/disposable";
 import type { ResolvedTheme } from "./types";
 
 export interface MaterialSyncState {
