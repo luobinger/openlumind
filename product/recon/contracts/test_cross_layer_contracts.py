@@ -599,6 +599,29 @@ class CrossLayerContractTests(unittest.TestCase):
             self.assertEqual(msg_got[2]["name"], "demo")
             self.assertIs(msg_got[3]["clear"], True)
 
+    def test_dist_voice_style_does_not_suppress_markdown(self) -> None:
+        has_dist = (DIST / "assets").is_dir()
+        if not has_dist and os.environ.get("OPENLUMIND_OFFLINE_ALLOW_SHRINK") != "1":
+            self.fail("app/dist absent — run prepare_dist.sh first or set OPENLUMIND_OFFLINE_ALLOW_SHRINK=1")
+        if not has_dist:
+            return
+        release_frontend = PRODUCT / "release" / "frontend"
+        if str(release_frontend) not in sys.path:
+            sys.path.insert(0, str(release_frontend))
+        import patch_voice_style  # noqa: E402
+
+        main_files = sorted((DIST / "assets").glob("main-*.js"))
+        self.assertTrue(main_files, "no main-*.js in dist/assets")
+        matched = 0
+        for main_file in main_files:
+            src = main_file.read_text(encoding="utf-8")
+            _, changes, issues, has_anchors = patch_voice_style.patch_text(src, check_only=True, require_anchors=False)
+            self.assertEqual(issues, [], f"{main_file.name}: {issues}")
+            self.assertEqual(changes, 0, f"{main_file.name}: unpatched voice entries ({changes})")
+            if has_anchors:
+                matched += 1
+        self.assertGreaterEqual(matched, 1, "no main-*.js contained Lkn/Bkn voice style anchors")
+
 
 if __name__ == "__main__":
     suite = unittest.defaultTestLoader.loadTestsFromTestCase(CrossLayerContractTests)

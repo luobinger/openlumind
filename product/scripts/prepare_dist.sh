@@ -123,6 +123,8 @@ if [ "$MODE" = "apply" ]; then
   OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_brand.py" | tail -1
   say "3/6 brand (obfuscator string table)"
   OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_brand_table.py" | tail -1
+  say "voice style (decouple natural/playful from markdown suppression)"
+  OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_voice_style.py" | tail -1
   say "about metadata (version + developer)"
   OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_about_metadata.py"
   say "managed model store"
@@ -317,6 +319,8 @@ for path in Path(sys.argv[1]).glob('i18n-*.js'):
 PY
 
 say "verify"
+OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_voice_style.py" --check
+OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/test_voice_style.py"
 OPENLUMIND_DIST="$DIST" "$PY" "$MANAGED/patch_managed_models.py" --check
 OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_compact_runtime.py" --check
 OPENLUMIND_DIST="$DIST" "$PY" "$PATCHES/patch_termtask_not_started.py" --check

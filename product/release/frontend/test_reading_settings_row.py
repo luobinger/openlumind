@@ -210,7 +210,7 @@ class ReadingSettingsRowTests(unittest.TestCase):
             self.assertIn("new Highlight", text, name)
             self.assertIn("StaticRange", text, name)
             self.assertIn("WeakMap", text, name)
-            self.assertIn(r"/^\s*([（(][^（）()\n]{1,60}[）)])/", text, name)
+            self.assertIn(r"/^\s*[:：]?\s*([（(][^（）()\n]{1,60}[）)])/", text, name)
             self.assertIn("state.palette !== '单色'", text, name)
             self.assertIn("root.dataset.game !== 'on'", text, name)
             self.assertEqual(re.findall(r"highlights\.set\('([^']+)'", text), ["ol-reading-meta"], name)
@@ -798,7 +798,7 @@ class ReadingVisualRegressionTests(unittest.TestCase):
             "& > h4 { color: var(--ol-section); font-size: 1em; font-weight: 650;",
             "& > h5 { color: var(--ol-ink); font-size: .95em; font-weight: 650;",
             "& > h6 { color: var(--ol-muted); font-size: .9em; font-weight: 600; letter-spacing: .02em;",
-            "& > blockquote::before { content: none; }",
+            "& > blockquote:not(.ol-callout, .md-callout)::before { content: none; }",
             "a[href]:not([class]):not([role=\"button\"])",
             "a.url-card[href]:not([role=\"button\"])",
             "color: var(--ol-prose-link, var(--ol-link)) !important;",
@@ -1105,6 +1105,251 @@ class ReadingVisualRegressionTests(unittest.TestCase):
         self.assertEqual(raw["titleColor"], raw["expectedTone"])
         self.assertEqual(hover["color"], hover["expected"], "hover must keep fourth-color link")
         self.assertAlmostEqual(hover["thickness"], 2.0, msg="hover underline thickness")
+
+    def test_real_dist_streaming_tail_meta_and_nested_containers(self) -> None:
+        if not (DIST / "index.html").is_file():
+            self.skipTest("app/dist not materialized")
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError as exc:
+            self.skipTest(f"playwright unavailable: {exc}")
+
+        index_html = (DIST / "index.html").read_text(encoding="utf-8")
+        stylesheets = []
+        for tag in re.findall(r"<link\b[^>]*>", index_html):
+            if 'rel="stylesheet"' not in tag:
+                continue
+            match = re.search(r'href="([^"]+)"', tag)
+            if match:
+                stylesheets.append(match.group(1))
+
+        fixture = f"""<!doctype html>
+<html lang="zh-CN" data-theme="light" data-ui-mode="desktop" data-desk-skin="v2" data-ol-palette="画廊三原">
+<head><meta charset="utf-8">
+{''.join(f'<link rel="stylesheet" href="{href}">' for href in stylesheets)}
+<style>body{{margin:24px;background:#fff}}.chat-session-container{{max-width:760px}}</style>
+</head><body>
+<script src="/assets/ol-icons.js"></script>
+<script src="/assets/ol-preferences.js"></script>
+<script src="/assets/ol-cards.js"></script>
+</body></html>"""
+
+        class ProbeHandler(SimpleHTTPRequestHandler):
+            def do_GET(self) -> None:  # noqa: N802
+                if self.path == "/__probe__":
+                    data = fixture.encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/html; charset=utf-8")
+                    self.send_header("Content-Length", str(len(data)))
+                    self.end_headers()
+                    self.wfile.write(data)
+                    return
+                super().do_GET()
+
+            def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+                return
+
+        handler = lambda *args, **kwargs: ProbeHandler(*args, directory=str(DIST), **kwargs)
+        server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        port = server.server_address[1]
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            with sync_playwright() as pw:
+                browser = pw.chromium.launch(channel="chrome", headless=True)
+                try:
+                    page = browser.new_page(viewport={"width": 1280, "height": 800})
+                    page.goto(f"http://127.0.0.1:{port}/__probe__", wait_until="networkidle")
+                    page.wait_for_function(
+                        "() => Boolean(globalThis.OlCards && globalThis.CSS && CSS.highlights)",
+                        timeout=15000,
+                    )
+
+                    result = page.evaluate(
+                        """async () => {
+                          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+                          const root = document.documentElement;
+                          const setMode = (mode, palette, theme) => {
+                            if (mode === 'desktop') {
+                              root.setAttribute('data-ui-mode', 'desktop');
+                              root.setAttribute('data-desk-skin', 'v2');
+                              root.removeAttribute('data-ide-skin');
+                            } else {
+                              root.setAttribute('data-ui-mode', 'ide');
+                              root.setAttribute('data-ide-skin', 'v2');
+                              root.removeAttribute('data-desk-skin');
+                            }
+                            root.setAttribute('data-theme', theme);
+                            root.setAttribute('data-ol-palette', palette);
+                            root.removeAttribute('data-game');
+                            localStorage.setItem('openlumind.reading.v1', JSON.stringify({
+                              font: '系统黑体', size: 16, width: 42, leading: 1.7, gap: 12, palette, code: '跟随界面'
+                            }));
+                            // Trigger preferences.js applyReadingStyle via storage or palette button if present
+                            root.dataset.olPalette = palette;
+                            const palBtn = document.querySelector(`[data-ol-palette-btn="${palette}"]`);
+                            if (palBtn) palBtn.click();
+                          };
+
+                          const tokenColor = (varName) => {
+                            const probe = document.createElement('span');
+                            probe.style.cssText = `position:absolute;visibility:hidden;color:var(${varName})`;
+                            document.body.appendChild(probe);
+                            const c = getComputedStyle(probe).color;
+                            probe.remove();
+                            return c;
+                          };
+
+                          const host = document.createElement('div');
+                          host.className = 'chat';
+                          host.innerHTML = `
+                            <div class="chat-session-container">
+                              <div class="msg assistant">
+                                <div class="msg__body">
+                                  <div class="agent-card-group">
+                                    <div class="agent-seg" id="seg-host">
+                                      <div class="md-stream-tail" id="stream-tail">
+                                        <h2 id="st-h2">流式小标题</h2>
+                                        <p id="st-lead"><strong>导视词</strong>：（元信息）附带 <strong>重点词</strong> 说明</p>
+                                        <ul>
+                                          <li id="st-li"><strong>列表导视</strong>：（耗时 12ms）继续说明</li>
+                                        </ul>
+                                        <pre id="st-compare" class="language-ol-compare"><code>[方案 A | 推荐]
+- 成本低</code></pre>
+                                        <pre id="st-steps" class="language-ol-steps"><code>done | 第一步 | 准备环境</code></pre>
+                                      </div>
+                                    </div>
+                                  </div>
+                                  <p id="p-colon"><strong>推荐方案</strong>：（成本低）其余正文</p>
+                                  <blockquote class="md-callout md-callout--note" id="nested-callout">
+                                    <div class="md-callout__head"><span class="md-callout__title">说明</span></div>
+                                    <p>主段落 <strong>加粗重点</strong> 与 <code>inline_code</code></p>
+                                    <ul id="callout-ul">
+                                      <li id="callout-li"><strong>条目导视</strong>：（低开销）列表项 <code>fn()</code></li>
+                                    </ul>
+                                  </blockquote>
+                                  <details class="md-details" id="nested-details" open>
+                                    <summary>展开详情</summary>
+                                    <h3 id="det-h3">折叠标题</h3>
+                                    <p id="det-p"><strong>折叠导视</strong>：（已校验）内部 <strong>重点</strong> 与 <code>cmd</code></p>
+                                    <ul id="det-ul"><li id="det-li">折叠列表项</li></ul>
+                                  </details>
+                                  <pre id="retry-compare" class="language-ol-compare"><code>[方案 A | 推荐]
+- 仅一栏，暂缺右栏</code></pre>
+                                </div>
+                              </div>
+                            </div>`;
+                          document.body.appendChild(host);
+                          await sleep(40);
+
+                          // 1. Mid-stream check: compare & steps inside .md-stream-tail must NOT be replaced
+                          const midStreamCompareExists = Boolean(document.querySelector('#stream-tail pre#st-compare'));
+                          const midStreamStepsExists = Boolean(document.querySelector('#stream-tail pre#st-steps'));
+                          const midStreamCompareCards = document.querySelectorAll('#stream-tail .ol-card').length;
+
+                          // 2. Retry check: update failed non-streaming ol-compare text -> must render
+                          const retryPre = document.getElementById('retry-compare');
+                          retryPre.textContent = '[方案 A | 推荐]\\n- 成本低\\n[方案 B]\\n- 性能高';
+                          await sleep(40);
+                          const retryRendered = Boolean(document.querySelector('#seg-host')?.parentElement?.parentElement?.querySelector('.ol-card--compare'));
+
+                          // 3. Settle .md-stream-tail items out into #seg-host with complete content
+                          const stCompare = document.getElementById('st-compare');
+                          const stSteps = document.getElementById('st-steps');
+                          stCompare.textContent = '[方案 A | 推荐]\\n- 成本低\\n[方案 B]\\n- 性能高';
+                          stSteps.textContent = 'done | 第一步 | 准备环境\\nactive | 第二步 | 运行验证';
+                          const segHost = document.getElementById('seg-host');
+                          segHost.appendChild(stCompare);
+                          segHost.appendChild(stSteps);
+                          await sleep(40);
+                          const settledCompareCount = segHost.querySelectorAll('.ol-card--compare').length;
+                          const settledStepsCount = segHost.querySelectorAll('.ol-card--steps').length;
+
+                          // 4. Verify meta highlight ranges (including p[data-ol-lead] and external colon)
+                          const metaHighlight = CSS.highlights.get('ol-reading-meta');
+                          const metaTexts = [];
+                          if (metaHighlight) {
+                            for (const r of metaHighlight) {
+                              metaTexts.push(r.startContainer.data.slice(r.startOffset, r.endOffset));
+                            }
+                          }
+
+                          // 5. Matrix check across 2 modes x 4 palettes x 2 themes
+                          const modes = ['desktop', 'ide'];
+                          const palettes = ['画廊三原', '宋瓷绯陶', '霁紫鎏金', '单色'];
+                          const themes = ['light', 'dark'];
+                          const matrix = [];
+                          for (const mode of modes) {
+                            for (const palette of palettes) {
+                              for (const theme of themes) {
+                                setMode(mode, palette, theme);
+                                await sleep(15);
+                                const h2 = document.getElementById('st-h2');
+                                const leadStrong = document.querySelector('#st-lead > strong');
+                                const emphStrong = document.querySelector('#st-lead > strong:nth-of-type(2)');
+                                const calloutLi = document.getElementById('callout-li');
+                                const detH3 = document.getElementById('det-h3');
+                                const detP = document.getElementById('det-p');
+                                matrix.push({
+                                  mode, palette, theme,
+                                  h2Color: getComputedStyle(h2).color,
+                                  expectedTitle: tokenColor('--ol-title'),
+                                  leadColor: getComputedStyle(leadStrong).color,
+                                  expectedSection: tokenColor('--ol-section'),
+                                  emphColor: getComputedStyle(emphStrong).color,
+                                  expectedEmphasis: tokenColor('--ol-emphasis'),
+                                  calloutLiMarginLeft: parseFloat(getComputedStyle(document.getElementById('callout-ul')).paddingInlineStart),
+                                  detH3Color: getComputedStyle(detH3).color,
+                                  detPStrongColor: getComputedStyle(detP.querySelector('strong:nth-of-type(2)')).color,
+                                  pColonLead: document.getElementById('p-colon').hasAttribute('data-ol-lead'),
+                                  stLeadAttr: document.getElementById('st-lead').hasAttribute('data-ol-lead'),
+                                });
+                              }
+                            }
+                          }
+                          host.remove();
+                          return {
+                            midStreamCompareExists,
+                            midStreamStepsExists,
+                            midStreamCompareCards,
+                            retryRendered,
+                            settledCompareCount,
+                            settledStepsCount,
+                            metaTexts,
+                            matrix,
+                          };
+                        }"""
+                    )
+                finally:
+                    browser.close()
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=5)
+
+        self.assertTrue(result["midStreamCompareExists"], "ol-compare in .md-stream-tail must not be replaced mid-stream")
+        self.assertTrue(result["midStreamStepsExists"], "ol-steps in .md-stream-tail must not be replaced mid-stream")
+        self.assertEqual(result["midStreamCompareCards"], 0)
+        self.assertTrue(result["retryRendered"], "ol-compare with updated text must retry and render")
+        self.assertEqual(result["settledCompareCount"], 1, "settled ol-compare must render")
+        self.assertEqual(result["settledStepsCount"], 1, "settled ol-steps must render")
+        self.assertIn("（成本低）", result["metaTexts"], f"p[data-ol-lead] external colon meta missing: {result['metaTexts']}")
+        self.assertIn("（元信息）", result["metaTexts"], f"stream-tail p[data-ol-lead] meta missing: {result['metaTexts']}")
+        self.assertIn("（耗时 12ms）", result["metaTexts"], f"stream-tail li[data-ol-lead] meta missing: {result['metaTexts']}")
+        for item in result["metaTexts"]:
+            self.assertFalse(item.startswith("：") or item.startswith(":"), f"colon must not be highlighted: {item!r}")
+
+        self.assertEqual(len(result["matrix"]), 16)
+        for row in result["matrix"]:
+            label = f"{row['mode']}/{row['palette']}/{row['theme']}"
+            self.assertEqual(row["h2Color"], row["expectedTitle"], f"{label} stream h2 color")
+            self.assertEqual(row["leadColor"], row["expectedSection"], f"{label} stream lead color")
+            self.assertEqual(row["emphColor"], row["expectedEmphasis"], f"{label} stream emphasis color")
+            self.assertEqual(row["detH3Color"], row["expectedTitle"], f"{label} details h3 color")
+            self.assertEqual(row["detPStrongColor"], row["expectedEmphasis"], f"{label} details emphasis color")
+            self.assertGreater(row["calloutLiMarginLeft"], 10.0, f"{label} callout ul padding")
+            self.assertTrue(row["pColonLead"], f"{label} p[data-ol-lead]")
+            self.assertTrue(row["stLeadAttr"], f"{label} stream p[data-ol-lead]")
 
 
 if __name__ == "__main__":

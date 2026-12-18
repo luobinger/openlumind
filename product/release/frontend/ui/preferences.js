@@ -38,16 +38,16 @@
   // 不拆分文本节点：历史搜索、复制和增量渲染都依赖原来的节点边界。
   // 只按 Markdown DOM 结构标注标题与导视词，不再扫描纯文本。
   const prose = ':is(.chat, .ol-reading-preview) .msg.assistant .msg__body';
-  const sections = `:is(${prose}, ${prose} > .agent-seg, ${prose} > .agent-card-group > .agent-seg)`;
+  const sections = `:is(${prose}, ${prose} > .agent-seg, ${prose} > .agent-card-group > .agent-seg, ${prose} > .md-stream-tail, ${prose} > .agent-seg > .md-stream-tail, ${prose} > .agent-card-group > .agent-seg > .md-stream-tail)`;
   // 嵌套列表（ul > li > ul > li）也要参与导视词标注，所以列表项用后代匹配。
-  const candidates = `${sections} > p, ${sections} :is(ul, ol) li`;
+  const candidates = `${sections} > p, ${sections} > :is(details, .md-details) > p, ${sections} :is(ul, ol) li`;
   const ignored = '[contenteditable="true"], .agent-tool-step, .think-card, pre, .monaco-editor, .xterm';
   // 第四色高亮只认“导视词 strong 后紧邻的括号元信息”这一处位置结构，
   // 不扫描正文内容，避免数字、单位或英文词被误染色。
   const metaHighlight = globalThis.Highlight && globalThis.StaticRange && typeof CSS !== 'undefined' && CSS.highlights ? new Highlight() : null;
   const metaRanges = new WeakMap();
   const metaTracked = new Set();
-  const metaPattern = /^\s*([（(][^（）()\n]{1,60}[）)])/;
+  const metaPattern = /^\s*[:：]?\s*([（(][^（）()\n]{1,60}[）)])/;
   const pending = new Set();
   let scheduled = false;
 
@@ -117,13 +117,13 @@
     }
     clearAllMeta();
     CSS.highlights.set('ol-reading-meta', metaHighlight);
-    document.querySelectorAll(`${sections} :is(ul, ol) li[data-ol-lead]`).forEach(refreshMeta);
+    document.querySelectorAll(`${sections} > p[data-ol-lead], ${sections} > :is(details, .md-details) > p[data-ol-lead], ${sections} :is(ul, ol) li[data-ol-lead]`).forEach(refreshMeta);
   }
 
   function clearMetaSubtree(node) {
     if (node.nodeType !== Node.ELEMENT_NODE) return;
-    if (node.matches('li')) clearMetaFor(node);
-    node.querySelectorAll?.('li').forEach(clearMetaFor);
+    if (node.matches('li, p')) clearMetaFor(node);
+    node.querySelectorAll?.('li, p').forEach(clearMetaFor);
   }
 
   /** 独立整段加粗只算小标题；段首加粗且其后仍有有效内容才算导视词。 */
@@ -179,8 +179,8 @@
       scheduled = false;
       pending.forEach(markProse);
       for (const block of pending) {
-        const li = block.tagName === 'LI' ? block : block.closest?.('li');
-        if (li) refreshMeta(li);
+        const target = block.tagName === 'LI' ? block : (block.closest?.('li') || (block.tagName === 'P' ? block : null));
+        if (target) refreshMeta(target);
       }
       pending.clear();
     });

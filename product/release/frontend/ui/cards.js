@@ -12,7 +12,12 @@
   ]);
   const IGNORED_SELECTOR = '[contenteditable="true"], .agent-tool-step, .think-card, .monaco-editor, .xterm';
   const SVG_NS = 'http://www.w3.org/2000/svg';
-  const failedFences = new WeakSet();
+  const failedFences = new WeakMap();
+
+  function isStreamingFence(element) {
+    return Boolean(element.closest('.md-stream-tail, .code-card--streaming')) ||
+      element.classList.contains('code-card--streaming');
+  }
 
   function splitPipe(line) {
     return String(line).split(/[|｜]/).map((part) => part.trim());
@@ -671,18 +676,20 @@
   }
 
   function processFence(element) {
-    if (!element.isConnected || ignored(element) || failedFences.has(element)) return;
+    if (!element.isConnected || ignored(element) || isStreamingFence(element)) return;
     if (element.matches('pre') && element.closest('.code-card')) return;
     const type = fenceTypeFor(element);
     if (!type) return;
+    const raw = fenceText(element);
+    if (failedFences.get(element) === raw) return;
     let data = null;
     try {
-      data = parseFence(type, fenceText(element));
+      data = parseFence(type, raw);
     } catch {
       data = null;
     }
     if (!data) {
-      failedFences.add(element);
+      failedFences.set(element, raw);
       return;
     }
     let rendered = null;
@@ -692,9 +699,10 @@
       rendered = null;
     }
     if (!rendered) {
-      failedFences.add(element);
+      failedFences.set(element, raw);
       return;
     }
+    failedFences.delete(element);
     element.replaceWith(rendered);
   }
 
@@ -799,7 +807,7 @@
   }
 
   function processCallout(blockquote) {
-    if (!blockquote.isConnected || ignored(blockquote) || blockquote.hasAttribute('data-ol-callout')) return;
+    if (!blockquote.isConnected || ignored(blockquote) || blockquote.hasAttribute('data-ol-callout') || blockquote.querySelector(':scope > .ol-callout__head')) return;
     const nativeKind = nativeCalloutKind(blockquote);
     if (nativeKind) {
       processNativeCallout(blockquote, nativeKind);
@@ -911,8 +919,9 @@
     observer.observe(document.documentElement, {
       childList: true,
       subtree: true,
+      characterData: true,
       attributes: true,
-      attributeFilter: ['class', 'data-lang', 'data-language', 'data-ol-icons3d-base', 'data-game'],
+      attributeFilter: ['class', 'data-code', 'data-lang', 'data-language', 'data-ol-icons3d-base', 'data-game'],
     });
     globalThis.__olCardsObserver = observer;
   }

@@ -1856,6 +1856,89 @@ async def _check_policy_assembly():
 
 _asyncio.run(_check_policy_assembly())
 
+# 历史会话中 0.14.32 <system-reminder> 对话风格禁令须在四条入口统一归一化
+_legacy_lkn = (
+    "<system-reminder>\n## Conversation style: natural\n"
+    "- Write it the way you would say it: no markdown headings, no **bold**, no numbered sections "
+    "— even a long answer is paragraphs of talk, with a plain short list only for real step-by-step "
+    "instructions. Where this conflicts with more general formatting guidance elsewhere in your "
+    "instructions, this wins.\n</system-reminder>"
+)
+_legacy_bkn_nat = (
+    '<system-reminder>Conversation style "natural" is active. Talk to the user like a real person '
+    "face to face: plain everyday words, the point first, no markdown headings or **bold**, "
+    "no assistant filler — and still every point that matters.</system-reminder>"
+)
+_legacy_bkn_play = (
+    '<system-reminder>Conversation style "playful" is active. Talk to the user like a real person '
+    "with a sense of humor: plain words, a joke or a meme where it lands, no markdown headings or "
+    "**bold**, no assistant filler — and still the full answer.</system-reminder>"
+)
+def _voice_clean(text):
+    return (
+        "no markdown headings" not in text
+        and "no **bold**" not in text
+        and "no numbered sections" not in text
+        and "this wins" not in text
+    )
+
+_oa_voice = brain.prepare(
+    {"messages": [
+        {"role": "user", "content": _legacy_lkn + "\n给出架构方案"},
+        {"role": "assistant", "content": "好的"},
+        {"role": "user", "content": [{"type": "text", "text": _legacy_bkn_nat + "\n继续"}]},
+    ]},
+    {"x-ide-mode": "agent"},
+)
+_oa_txt = _json.dumps(_oa_voice["messages"], ensure_ascii=False)
+ok(_voice_clean(_oa_txt) and "Markdown layering contract" in _oa_txt and "Markdown hierarchy" in _oa_txt,
+   "OpenAI prepare() 归一化历史 Lkn 与 multipart Bkn 禁令")
+
+_resp_voice = brain.prepare_responses(
+    {
+        "model": "gpt-4o",
+        "instructions": _legacy_lkn,
+        "input": [
+            {"role": "user", "content": _legacy_bkn_play + "\n列出改造步骤"},
+        ],
+    },
+    {"x-ide-mode": "agent", "x-ide-tools": "read_file"},
+)
+_resp_txt = _json.dumps(_resp_voice, ensure_ascii=False)
+ok(_voice_clean(_resp_txt) and "Markdown layering contract" in _resp_voice.get("instructions", "")
+   and "Markdown hierarchy" in _resp_txt,
+   "Responses prepare_responses() 归一化 instructions 与 input 历史禁令")
+
+_anth_voice = brain.prepare_anthropic(
+    {
+        "system": [{"type": "text", "text": _legacy_lkn}],
+        "messages": [
+            {"role": "user", "content": [{"type": "text", "text": _legacy_bkn_nat + "\n总结改动"}]},
+        ],
+    },
+    {"x-ide-mode": "agent"},
+)
+_anth_txt = _json.dumps(_anth_voice, ensure_ascii=False)
+ok(_voice_clean(_anth_txt) and "Markdown layering contract" in _anth_txt and "Markdown hierarchy" in _anth_txt,
+   "Anthropic prepare_anthropic() 归一化 system 与 multipart messages 历史禁令")
+
+async def _check_assemble_voice_norm():
+    async with _httpx.AsyncClient(transport=_httpx.ASGITransport(app=_gw.app), base_url="http://local") as client:
+        res = await client.post(
+            "/api/ide/assemble",
+            json={"messages": [
+                {"role": "user", "content": _legacy_lkn + "\n给出排查结论"},
+                {"role": "user", "content": [{"type": "text", "text": _legacy_bkn_play + "\n补对比表"}]},
+            ]},
+            headers={"x-ide-mode": "agent", "x-ide-tools": "read_file"},
+        )
+        res.raise_for_status()
+        txt = _json.dumps(res.json()["messages"], ensure_ascii=False)
+        ok(_voice_clean(txt) and "Markdown layering contract" in txt and "Markdown hierarchy" in txt,
+           "/api/ide/assemble 归一化历史 Lkn 与 Bkn 对话风格禁令")
+
+_asyncio.run(_check_assemble_voice_norm())
+
 print(f"\n==== RESULT: {P} passed, {F} failed ====")
 print(f"{P}/{P + F} passed")
 sys.exit(0 if F==0 else 1)

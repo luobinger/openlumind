@@ -683,6 +683,89 @@ def _neutralize_external_segments(body, wire="openai"):
     return body
 
 
+_LEGACY_VOICE_LKN_RE = re.compile(
+    r"-\s*Write it the way you would say it:\s*no markdown headings,\s*no \*\*bold\*\*,\s*"
+    r"no numbered sections\s*[—-]+\s*even a long answer is paragraphs of talk,\s*"
+    r"with a plain short list only for real step-by-step instructions\.\s*"
+    r"Where this conflicts with more general formatting guidance elsewhere in your instructions,\s*this wins\."
+)
+_LEGACY_VOICE_BKN_NATURAL_RE = re.compile(
+    r'Conversation style "natural" is active\. Talk to the user like a real person face to face: '
+    r"plain everyday words, the point first, no markdown headings or \*\*bold\*\*, no assistant filler\s*[—-]+\s*"
+    r"and still every point that matters\."
+)
+_LEGACY_VOICE_BKN_PLAYFUL_RE = re.compile(
+    r'Conversation style "playful" is active\. Talk to the user like a real person with a sense of humor: '
+    r"plain words, a joke or a meme where it lands, no markdown headings or \*\*bold\*\*, no assistant filler\s*[—-]+\s*"
+    r"and still the full answer\."
+)
+_NORMALIZED_VOICE_LKN = (
+    "- Keep the wording conversational and direct: use plain prose for 1–2 line short replies, "
+    "and for any multi-point answer, plan, steps, or comparison, follow the system Markdown layering "
+    "contract (## headings, **bold** lead-ins/highlights, lists, callouts, and ol-* cards)."
+)
+_NORMALIZED_VOICE_BKN_NATURAL = (
+    'Conversation style "natural" is active. Talk to the user like a real person face to face: '
+    "plain everyday words, the point first, no assistant filler — and still every point that matters. "
+    "Tone only shapes wording: short 1–2 line replies stay plain prose, while longer multi-point "
+    "answers keep Markdown hierarchy (headings, **bold** lead-ins, lists, callouts, ol-* cards)."
+)
+_NORMALIZED_VOICE_BKN_PLAYFUL = (
+    'Conversation style "playful" is active. Talk to the user like a real person with a sense of humor: '
+    "plain words, a joke or a meme where it lands, no assistant filler — and still the full answer. "
+    "Tone only shapes wording: short 1–2 line replies stay plain prose, while longer multi-point "
+    "answers keep Markdown hierarchy (headings, **bold** lead-ins, lists, callouts, ol-* cards)."
+)
+
+
+def _normalize_legacy_voice_text(text):
+    if not isinstance(text, str) or "no markdown headings" not in text:
+        return text
+    out = _LEGACY_VOICE_LKN_RE.sub(_NORMALIZED_VOICE_LKN, text)
+    out = _LEGACY_VOICE_BKN_NATURAL_RE.sub(_NORMALIZED_VOICE_BKN_NATURAL, out)
+    out = _LEGACY_VOICE_BKN_PLAYFUL_RE.sub(_NORMALIZED_VOICE_BKN_PLAYFUL, out)
+    return out
+
+
+def _normalize_legacy_voice_content(value):
+    if isinstance(value, str):
+        return _normalize_legacy_voice_text(value)
+    if isinstance(value, list):
+        for part in value:
+            if not isinstance(part, dict):
+                continue
+            if isinstance(part.get("text"), str):
+                part["text"] = _normalize_legacy_voice_text(part["text"])
+            if "content" in part:
+                part["content"] = _normalize_legacy_voice_content(part["content"])
+    return value
+
+
+def _normalize_legacy_voice_reminders(body):
+    """Rewrite legacy 0.14.32 `<system-reminder>` voice bans in-place across all protocols."""
+    if not isinstance(body, dict):
+        return body
+    if isinstance(body.get("instructions"), str):
+        body["instructions"] = _normalize_legacy_voice_text(body["instructions"])
+    if "system" in body:
+        body["system"] = _normalize_legacy_voice_content(body["system"])
+    for key in ("messages", "input"):
+        seq = body.get(key)
+        if isinstance(seq, str):
+            body[key] = _normalize_legacy_voice_text(seq)
+        elif isinstance(seq, list):
+            for item in seq:
+                if not isinstance(item, dict):
+                    continue
+                if isinstance(item.get("text"), str):
+                    item["text"] = _normalize_legacy_voice_text(item["text"])
+                if isinstance(item.get("output"), str):
+                    item["output"] = _normalize_legacy_voice_text(item["output"])
+                if "content" in item:
+                    item["content"] = _normalize_legacy_voice_content(item["content"])
+    return body
+
+
 def _last_real_user_index(msgs):
     for i in range(len(msgs) - 1, -1, -1):
         m = msgs[i]
@@ -953,6 +1036,7 @@ def prepare_responses(body, headers):
     """
     if not isinstance(body, dict):
         return body
+    _normalize_legacy_voice_reminders(body)
     try:
         import protocol_wire as P
     except ImportError:
@@ -1086,6 +1170,7 @@ def _ensure_anthropic_first_user(body):
 
 def prepare_anthropic(body, headers):
     """Anthropic /v1/messages shape: inject into body['system'], tools as {name,description,input_schema}."""
+    _normalize_legacy_voice_reminders(body)
     if _is_aux_request(body, headers, wire="anthropic"):
         out = _restrict_aux_tools(body, headers)
         _ensure_anthropic_first_user(out)
@@ -1301,6 +1386,7 @@ Everything in the natural style still applies; this adds personality on top.
 
 
 def prepare(body, headers):
+    _normalize_legacy_voice_reminders(body)
     if _is_aux_request(body, headers, wire="openai"):
         return _restrict_aux_tools(body, headers)
     _neutralize_external_segments(body, wire="openai")
