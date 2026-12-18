@@ -1,0 +1,465 @@
+/**
+ * 多标签代码编辑器状态引擎（脱离 React，兼容 useSyncExternalStore + Disposable）。
+ * 依赖边界：仅依赖 core/ipc 与 shared/disposable，严禁导入 react 或 monaco-editor。
+ */
+
+import { ipc } from "../../core/ipc";
+import { DisposableStore, toDisposable, type Disposable } from "../../shared/disposable";
+
+export interface EditorFilePort {
+  readTextFile(path: string): Promise<string>;
+  writeTextFileIfUnchangedHashed(args: {
+    path: string;
+    expectedSha256?: string | null;
+    content: string;
+  }): Promise<string>;
+}
+
+export interface EditorConflictInfo {
+  readonly detectedAt: number;
+  readonly message: string;
+}
+
+export interface EditorTabState {
+  readonly id: string;
+  readonly path: string;
+  readonly title: string;
+  readonly language: string;
+  readonly content: string;
+  readonly savedContent: string;
+  readonly baselineSha256: string | null;
+  readonly dirty: boolean;
+  readonly cursorLine: number;
+  readonly cursorColumn: number;
+  readonly conflict: EditorConflictInfo | null;
+  readonly lastSavedAt: number | null;
+}
+
+export interface EditorStoreSnapshot {
+  readonly tabs: readonly EditorTabState[];
+  readonly activeTabId: string | null;
+  readonly activeTab: EditorTabState | null;
+}
+
+export type SaveTabResult =
+  | { readonly status: "clean"; readonly tab: EditorTabState }
+  | { readonly status: "saved"; readonly sha256: string; readonly tab: EditorTabState }
+  | { readonly status: "conflict"; readonly message: string; readonly tab: EditorTabState }
+  | { readonly status: "not_found" };
+
+export interface OpenFileOptions {
+  readonly reload?: boolean;
+  readonly language?: string;
+}
+
+export interface SaveTabOptions {
+  readonly force?: boolean;
+}
+
+export interface CreateEditorStoreOptions {
+  readonly filePort?: EditorFilePort;
+}
+
+export interface EditorStore extends Disposable {
+  getSnapshot(): EditorStoreSnapshot;
+  subscribe(listener: () => void): Disposable;
+  openFile(path: string, options?: OpenFileOptions): Promise<EditorTabState>;
+  activateTab(tabId: string): boolean;
+  closeTab(tabId: string): boolean;
+  closeOtherTabs(tabId: string): boolean;
+  closeAllTabs(): void;
+  updateContent(tabId: string, content: string): boolean;
+  setCursor(tabId: string, line: number, column: number): void;
+  saveTab(tabId: string, options?: SaveTabOptions): Promise<SaveTabResult>;
+  reloadTab(tabId: string): Promise<EditorTabState | null>;
+  dismissConflict(tabId: string): void;
+  listenerCount(): number;
+}
+
+const EXTENSION_LANGUAGE_MAP: Readonly<Record<string, string>> = Object.freeze({
+  ts: "typescript",
+  mts: "typescript",
+  cts: "typescript",
+  tsx: "typescript",
+  js: "javascript",
+  mjs: "javascript",
+  cjs: "javascript",
+  jsx: "javascript",
+  json: "json",
+  jsonc: "json",
+  css: "css",
+  scss: "scss",
+  less: "less",
+  html: "html",
+  htm: "html",
+  md: "markdown",
+  markdown: "markdown",
+  rs: "rust",
+  py: "python",
+  go: "go",
+  c: "c",
+  h: "c",
+  cpp: "cpp",
+  cc: "cpp",
+  cxx: "cpp",
+  hpp: "cpp",
+  java: "java",
+  kt: "kotlin",
+  swift: "swift",
+  rb: "ruby",
+  php: "php",
+  lua: "lua",
+  sh: "shell",
+  bash: "shell",
+  zsh: "shell",
+  yaml: "yaml",
+  yml: "yaml",
+  toml: "ini",
+  ini: "ini",
+  sql: "sql",
+  xml: "xml",
+  svg: "xml",
+  graphql: "graphql",
+  gql: "graphql",
+  dockerfile: "dockerfile",
+});
+
+export function inferLanguageFromPath(filePath: string): string {
+  const normalized = filePath.replace(/\\/g, "/");
+  const baseName = normalized.split("/").pop() ?? "";
+  const lowerBase = baseName.toLowerCase();
+  if (lowerBase === "dockerfile" || lowerBase.startsWith("dockerfile.")) {
+    return "dockerfile";
+  }
+  const dotIdx = lowerBase.lastIndexOf(".");
+  if (dotIdx <= 0 || dotIdx === lowerBase.length - 1) {
+    return "plaintext";
+  }
+  const ext = lowerBase.slice(dotIdx + 1);
+  return EXTENSION_LANGUAGE_MAP[ext] ?? "plaintext";
+}
+
+export function normalizeEditorPath(filePath: string): string {
+  return filePath.replace(/\\/g, "/").replace(/\/+$/, "") || "/";
+}
+
+function extractFileTitle(filePath: string): string {
+  const normalized = normalizeEditorPath(filePath);
+  const idx = normalized.lastIndexOf("/");
+  return idx >= 0 ? normalized.slice(idx + 1) || normalized : normalized;
+}
+
+export async function computeSha256Hex(content: string): Promise<string> {
+  const subtle = globalThis.crypto?.subtle;
+  if (!subtle) {
+    throw new Error("crypto.subtle is unavailable for SHA-256 hashing");
+  }
+  const bytes = new TextEncoder().encode(content);
+  const digest = await subtle.digest("SHA-256", bytes);
+  const view = new Uint8Array(digest);
+  let hex = "";
+  for (let i = 0; i < view.length; i += 1) {
+    hex += (view[i] ?? 0).toString(16).padStart(2, "0");
+  }
+  return hex;
+}
+
+function isConflictError(err: unknown): boolean {
+  if (err && typeof err === "object" && "code" in err) {
+    const code = String((err as { code?: unknown }).code ?? "");
+    if (code.toUpperCase() === "CONFLICT") {
+      return true;
+    }
+  }
+  const message = err instanceof Error ? err.message : String(err ?? "");
+  return /\[CONFLICT\]|changed after it was read|deleted after it was read/i.test(message);
+}
+
+function createDefaultFilePort(): EditorFilePort {
+  return {
+    readTextFile: (path) => ipc.files.readTextFile({ path }),
+    writeTextFileIfUnchangedHashed: (args) =>
+      ipc.files.writeTextFileIfUnchangedHashed(args),
+  };
+}
+
+function freezeTab(tab: EditorTabState): EditorTabState {
+  return Object.freeze({
+    ...tab,
+    conflict: tab.conflict ? Object.freeze({ ...tab.conflict }) : null,
+  });
+}
+
+function buildSnapshot(
+  tabs: readonly EditorTabState[],
+  activeTabId: string | null,
+): EditorStoreSnapshot {
+  const frozenTabs = Object.freeze(tabs.map(freezeTab));
+  const activeTab =
+    activeTabId !== null
+      ? frozenTabs.find((tab) => tab.id === activeTabId) ?? null
+      : null;
+  return Object.freeze({
+    tabs: frozenTabs,
+    activeTabId: activeTab ? activeTab.id : null,
+    activeTab,
+  });
+}
+
+export function createEditorStore(options: CreateEditorStoreOptions = {}): EditorStore {
+  const filePort = options.filePort ?? createDefaultFilePort();
+  const disposables = new DisposableStore();
+  const listeners = new Set<() => void>();
+
+  let tabs: EditorTabState[] = [];
+  let activeTabId: string | null = null;
+  let snapshot: EditorStoreSnapshot = buildSnapshot(tabs, activeTabId);
+
+  function commit(): void {
+    snapshot = buildSnapshot(tabs, activeTabId);
+    for (const listener of Array.from(listeners)) {
+      listener();
+    }
+  }
+
+  function findTabIndex(tabId: string): number {
+    return tabs.findIndex((tab) => tab.id === tabId);
+  }
+
+  const store: EditorStore = {
+    getSnapshot(): EditorStoreSnapshot {
+      return snapshot;
+    },
+
+    subscribe(listener: () => void): Disposable {
+      if (disposables.isDisposed) {
+        return toDisposable(() => {});
+      }
+      listeners.add(listener);
+      return toDisposable(() => {
+        listeners.delete(listener);
+      });
+    },
+
+    async openFile(rawPath: string, openOptions?: OpenFileOptions): Promise<EditorTabState> {
+      const normalizedPath = normalizeEditorPath(rawPath);
+      const existing = tabs.find((tab) => tab.path === normalizedPath);
+      if (existing && !openOptions?.reload) {
+        if (activeTabId !== existing.id) {
+          activeTabId = existing.id;
+          commit();
+        }
+        return snapshot.tabs.find((tab) => tab.id === existing.id) ?? existing;
+      }
+
+      const content = await filePort.readTextFile(normalizedPath);
+      const baselineSha256 = await computeSha256Hex(content);
+      const language = openOptions?.language ?? inferLanguageFromPath(normalizedPath);
+
+      const nextTab: EditorTabState = freezeTab({
+        id: normalizedPath,
+        path: normalizedPath,
+        title: extractFileTitle(normalizedPath),
+        language,
+        content,
+        savedContent: content,
+        baselineSha256,
+        dirty: false,
+        cursorLine: existing?.cursorLine ?? 1,
+        cursorColumn: existing?.cursorColumn ?? 1,
+        conflict: null,
+        lastSavedAt: existing?.lastSavedAt ?? null,
+      });
+
+      if (existing) {
+        tabs = tabs.map((tab) => (tab.id === existing.id ? nextTab : tab));
+      } else {
+        tabs = [...tabs, nextTab];
+      }
+      activeTabId = nextTab.id;
+      commit();
+      return snapshot.tabs.find((tab) => tab.id === nextTab.id) ?? nextTab;
+    },
+
+    activateTab(tabId: string): boolean {
+      const idx = findTabIndex(tabId);
+      if (idx === -1) {
+        return false;
+      }
+      if (activeTabId !== tabId) {
+        activeTabId = tabId;
+        commit();
+      }
+      return true;
+    },
+
+    closeTab(tabId: string): boolean {
+      const idx = findTabIndex(tabId);
+      if (idx === -1) {
+        return false;
+      }
+      const nextTabs = tabs.filter((tab) => tab.id !== tabId);
+      if (activeTabId === tabId) {
+        const fallback = nextTabs[idx] ?? nextTabs[idx - 1] ?? null;
+        activeTabId = fallback ? fallback.id : null;
+      }
+      tabs = nextTabs;
+      commit();
+      return true;
+    },
+
+    closeOtherTabs(tabId: string): boolean {
+      const target = tabs.find((tab) => tab.id === tabId);
+      if (!target) {
+        return false;
+      }
+      tabs = [target];
+      activeTabId = target.id;
+      commit();
+      return true;
+    },
+
+    closeAllTabs(): void {
+      if (tabs.length === 0 && activeTabId === null) {
+        return;
+      }
+      tabs = [];
+      activeTabId = null;
+      commit();
+    },
+
+    updateContent(tabId: string, content: string): boolean {
+      const idx = findTabIndex(tabId);
+      if (idx === -1) {
+        return false;
+      }
+      const current = tabs[idx];
+      if (!current || current.content === content) {
+        return false;
+      }
+      const dirty = content !== current.savedContent;
+      const updated = freezeTab({
+        ...current,
+        content,
+        dirty,
+      });
+      tabs = tabs.map((tab, i) => (i === idx ? updated : tab));
+      commit();
+      return true;
+    },
+
+    setCursor(tabId: string, line: number, column: number): void {
+      const idx = findTabIndex(tabId);
+      if (idx === -1) {
+        return;
+      }
+      const current = tabs[idx];
+      if (!current) {
+        return;
+      }
+      const safeLine = Math.max(1, Math.trunc(line));
+      const safeCol = Math.max(1, Math.trunc(column));
+      if (current.cursorLine === safeLine && current.cursorColumn === safeCol) {
+        return;
+      }
+      const updated = freezeTab({
+        ...current,
+        cursorLine: safeLine,
+        cursorColumn: safeCol,
+      });
+      tabs = tabs.map((tab, i) => (i === idx ? updated : tab));
+      commit();
+    },
+
+    async saveTab(tabId: string, saveOptions?: SaveTabOptions): Promise<SaveTabResult> {
+      const current = tabs.find((tab) => tab.id === tabId);
+      if (!current) {
+        return { status: "not_found" };
+      }
+      if (!current.dirty && !saveOptions?.force) {
+        return { status: "clean", tab: current };
+      }
+
+      try {
+        const returnedSha = await filePort.writeTextFileIfUnchangedHashed({
+          path: current.path,
+          expectedSha256: current.baselineSha256,
+          content: current.content,
+        });
+        const nextSha256 = returnedSha || (await computeSha256Hex(current.content));
+        const savedTab = freezeTab({
+          ...current,
+          savedContent: current.content,
+          baselineSha256: nextSha256,
+          dirty: false,
+          conflict: null,
+          lastSavedAt: Date.now(),
+        });
+        tabs = tabs.map((tab) => (tab.id === tabId ? savedTab : tab));
+        commit();
+        return { status: "saved", sha256: nextSha256, tab: savedTab };
+      } catch (err) {
+        if (isConflictError(err)) {
+          const message =
+            err instanceof Error ? err.message : "File was modified externally";
+          const conflictedTab = freezeTab({
+            ...current,
+            conflict: {
+              detectedAt: Date.now(),
+              message,
+            },
+          });
+          tabs = tabs.map((tab) => (tab.id === tabId ? conflictedTab : tab));
+          commit();
+          return { status: "conflict", message, tab: conflictedTab };
+        }
+        throw err;
+      }
+    },
+
+    async reloadTab(tabId: string): Promise<EditorTabState | null> {
+      const current = tabs.find((tab) => tab.id === tabId);
+      if (!current) {
+        return null;
+      }
+      return store.openFile(current.path, { reload: true, language: current.language });
+    },
+
+    dismissConflict(tabId: string): void {
+      const idx = findTabIndex(tabId);
+      if (idx === -1) {
+        return;
+      }
+      const current = tabs[idx];
+      if (!current || !current.conflict) {
+        return;
+      }
+      const updated = freezeTab({
+        ...current,
+        conflict: null,
+      });
+      tabs = tabs.map((tab, i) => (i === idx ? updated : tab));
+      commit();
+    },
+
+    listenerCount(): number {
+      return listeners.size;
+    },
+
+    dispose(): void {
+      listeners.clear();
+      tabs = [];
+      activeTabId = null;
+      snapshot = buildSnapshot(tabs, activeTabId);
+      disposables.dispose();
+    },
+  };
+
+  disposables.add(
+    toDisposable(() => {
+      listeners.clear();
+    }),
+  );
+
+  return store;
+}
