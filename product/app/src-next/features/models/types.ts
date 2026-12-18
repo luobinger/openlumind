@@ -1,0 +1,122 @@
+/**
+ * 模型注册表、发现与 ADR-003 凭据库类型定义。
+ * 依赖边界：属于 features/models，仅可依赖 core 与 shared，禁止依赖其他 features/*。
+ */
+
+export type ModelProtocol = "openai" | "anthropic" | "xai" | "xai_responses" | (string & {});
+
+export type ModelSource = "managed" | "custom" | "local";
+
+export const STORED_IN_VAULT_PLACEHOLDER = "[STORED_IN_VAULT]" as const;
+
+export interface ModelDefinition {
+  readonly id: string;
+  readonly provider: string;
+  readonly displayName: string;
+  readonly baseUrl: string;
+  readonly protocol: ModelProtocol;
+  readonly credentialRef?: string;
+  readonly hasSecret: boolean;
+  readonly reportedContext?: number;
+  readonly context?: number;
+  readonly upstreamBase?: string;
+  readonly upstreamModel?: string;
+  readonly proxy?: string;
+  readonly managed: boolean;
+  readonly source: ModelSource;
+  readonly isLocal: boolean;
+  readonly group?: string;
+  readonly groupRatio?: number;
+}
+
+/**
+ * 持久化到 localStorage / custom-models.json 的安全快照类型（ADR-003）：
+ * 显式排除任何明文密钥字段，仅允许保留 credentialRef 与无权限占位符。
+ */
+export interface PersistedModelSnapshot extends Omit<ModelDefinition, "hasSecret"> {
+  readonly hasSecret: boolean;
+  readonly maskedPreview: typeof STORED_IN_VAULT_PLACEHOLDER | "";
+  readonly apiKey?: never;
+  readonly secret?: never;
+  readonly token?: never;
+  readonly upstreamKey?: never;
+  readonly byoKey?: never;
+}
+
+export interface PersistedModelRegistryCache {
+  readonly version: 1;
+  readonly activeModelId: string | null;
+  readonly models: readonly PersistedModelSnapshot[];
+}
+
+export interface ModelInput {
+  readonly id?: string;
+  readonly provider?: string;
+  readonly displayName: string;
+  readonly baseUrl: string;
+  readonly protocol?: ModelProtocol;
+  /** 仅在保存瞬间传入，立即转交 ModelVaultPort 写入 0600 凭据库，绝不落盘到前端缓存。 */
+  readonly apiKey?: string;
+  readonly clearSecret?: boolean;
+  readonly credentialRef?: string;
+  readonly reportedContext?: number;
+  readonly context?: number;
+  readonly upstreamBase?: string;
+  readonly upstreamModel?: string;
+  readonly proxy?: string;
+  readonly managed?: boolean;
+  readonly source?: ModelSource;
+  readonly isLocal?: boolean;
+  readonly group?: string;
+  readonly groupRatio?: number;
+}
+
+export interface ModelVaultPort {
+  setSecret(credentialRef: string, secretValue: string, note?: string): Promise<void>;
+  deleteSecret(credentialRef: string): Promise<void>;
+  hasSecret?(credentialRef: string): Promise<boolean>;
+  listSecretRefs?(): Promise<readonly string[]>;
+}
+
+export interface ModelStoreState {
+  readonly models: readonly ModelDefinition[];
+  readonly activeModelId: string | null;
+  readonly loading: boolean;
+  readonly saving: boolean;
+  readonly error: string | null;
+  readonly lastSyncedAt: number | null;
+}
+
+export type ModelStoreEventMap = {
+  "model:selected": { modelId: string | null; model: ModelDefinition | null };
+  "models:updated": { models: readonly ModelDefinition[] };
+  "model:error": { message: string };
+};
+
+export interface DiscoveredModelEntry {
+  readonly id: string;
+  readonly displayName: string;
+  readonly provider: string;
+  readonly baseUrl: string;
+  readonly protocol: ModelProtocol;
+  readonly reportedContext?: number;
+  readonly isLocal: boolean;
+  readonly source: "local" | "custom";
+  readonly group?: string;
+}
+
+export interface RemoteModelFetchOptions {
+  readonly baseUrl: string;
+  readonly apiKey?: string;
+  readonly proxy?: string;
+  readonly provider?: string;
+  readonly protocol?: ModelProtocol;
+  readonly signal?: AbortSignal;
+}
+
+export interface ModelDiscoveryResult {
+  readonly models: readonly DiscoveredModelEntry[];
+  readonly contexts: Readonly<Record<string, number>>;
+  readonly error?: string;
+  readonly authStatus?: 401 | 403;
+}

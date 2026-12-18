@@ -1,0 +1,641 @@
+/**
+ * 托管/自定义模型配置弹窗与设置页视图（React）。
+ * - 基于 shared/ui 的 Dialog、Button、Tabs、Badge、Separator 实现；
+ * - 明确标注「密钥仅存入本机 0600 凭据库，不落盘明文」（ADR-003）；
+ * - 全部颜色使用语义 CSS 变量（0 硬编码十六进制，禁止不安全 HTML 注入）；
+ * - 外包 <ErrorBoundary scope="model-dialog" />。
+ */
+
+import { useState, useSyncExternalStore } from "react";
+import { ErrorBoundary } from "../../shared/ErrorBoundary";
+import { SolarIcon } from "../../shared/icons";
+import {
+  Badge,
+  Button,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  Separator,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from "../../shared/ui";
+import {
+  discoverLocalModels,
+  fetchRemoteModels,
+  type ModelDiscoveryPort,
+} from "./modelDiscovery";
+import {
+  DEFAULT_CONTEXT_WINDOW,
+  ModelStore,
+  createModelStore,
+  normalizeModelContextWindow,
+} from "./modelStore";
+import {
+  STORED_IN_VAULT_PLACEHOLDER,
+  type DiscoveredModelEntry,
+  type ModelDefinition,
+  type ModelProtocol,
+} from "./types";
+
+export interface ModelDialogProps {
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly store?: ModelStore;
+  readonly discoveryPort?: ModelDiscoveryPort;
+  readonly onTestConnection?: (model: ModelDefinition) => Promise<{ ok: boolean; message: string }>;
+}
+
+export interface ModelsSettingsViewProps {
+  readonly store?: ModelStore;
+  readonly discoveryPort?: ModelDiscoveryPort;
+  readonly onTestConnection?: (model: ModelDefinition) => Promise<{ ok: boolean; message: string }>;
+}
+
+interface ModelFormState {
+  editingId: string | null;
+  id: string;
+  displayName: string;
+  provider: string;
+  baseUrl: string;
+  protocol: ModelProtocol;
+  apiKey: string;
+  reportedContext: string;
+  proxy: string;
+}
+
+const EMPTY_FORM: ModelFormState = {
+  editingId: null,
+  id: "",
+  displayName: "",
+  provider: "custom",
+  baseUrl: "",
+  protocol: "openai",
+  apiKey: "",
+  reportedContext: "128000",
+  proxy: "",
+};
+
+function formatContextBadge(tokens: number | undefined): string {
+  const value = normalizeModelContextWindow(tokens) ?? DEFAULT_CONTEXT_WINDOW;
+  if (value >= 1_000_000) {
+    return `${(value / 1_000_000).toFixed(value % 1_000_000 === 0 ? 0 : 1)}M`;
+  }
+  return `${Math.round(value / 1000)}K`;
+}
+
+function ModelsWorkspace({
+  store: externalStore,
+  discoveryPort,
+  onTestConnection,
+  onClose,
+}: ModelsSettingsViewProps & { readonly onClose?: () => void }) {
+  const [fallbackStore] = useState(() => externalStore ?? createModelStore());
+  const store = externalStore ?? fallbackStore;
+  const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
+
+  const [activeTab, setActiveTab] = useState<string>("registry");
+  const [form, setForm] = useState<ModelFormState>(EMPTY_FORM);
+  const [statusMessage, setStatusMessage] = useState<{
+    tone: "ok" | "err" | "info";
+    text: string;
+  } | null>(null);
+  const [discovering, setDiscovering] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [discoveredList, setDiscoveredList] = useState<readonly DiscoveredModelEntry[]>([]);
+
+  const handleEditModel = (model: ModelDefinition) => {
+    setForm({
+      editingId: model.id,
+      id: model.id,
+      displayName: model.displayName,
+      provider: model.provider,
+      baseUrl: model.upstreamBase || model.baseUrl,
+      protocol: model.protocol,
+      apiKey: model.hasSecret ? STORED_IN_VAULT_PLACEHOLDER : "",
+      reportedContext: String(model.reportedContext ?? model.context ?? DEFAULT_CONTEXT_WINDOW),
+      proxy: model.proxy ?? "",
+    });
+    setStatusMessage(null);
+    setActiveTab("editor");
+  };
+
+  const handleCreateNew = () => {
+    setForm(EMPTY_FORM);
+    setStatusMessage(null);
+    setActiveTab("editor");
+  };
+
+  const handleSave = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setStatusMessage(null);
+    const parsedCtx = normalizeModelContextWindow(form.reportedContext);
+    try {
+      const saved = await store.saveCustomModel({
+        id: form.editingId ?? (form.id.trim() || form.displayName.trim()),
+        displayName: form.displayName.trim() || form.id.trim(),
+        provider: form.provider.trim() || "custom",
+        baseUrl: form.baseUrl.trim(),
+        protocol: form.protocol,
+        apiKey: form.apiKey,
+        reportedContext: parsedCtx,
+        proxy: form.proxy.trim() || undefined,
+      });
+      setStatusMessage({
+        tone: "ok",
+        text: `已保存「${saved.displayName}」（密钥已安全写入本机 0600 凭据库）`,
+      });
+      setForm(EMPTY_FORM);
+      setActiveTab("registry");
+    } catch (err) {
+      setStatusMessage({
+        tone: "err",
+        text: err instanceof Error ? err.message : String(err),
+      });
+    }
+  };
+
+  const handleDelete = async (modelId: string) => {
+    setStatusMessage(null);
+    try {
+      await store.deleteCustomModel(modelId);
+      setStatusMessage({ tone: "info", text: `已移除模型 ${modelId}` });
+    } catch (err) {
+      setStatusMessage({
+        tone: "err",
+        text: err instanceof Error ? err.message : String(err),
+      });
+    }
+  };
+
+  const handleDiscoverLocal = async () => {
+    if (!discoveryPort) {
+      setStatusMessage({ tone: "err", text: "未注入模型发现端口，无法扫描本机服务" });
+      return;
+    }
+    setDiscovering(true);
+    setStatusMessage(null);
+    try {
+      const items = await discoverLocalModels(discoveryPort);
+      setDiscoveredList(items);
+      setStatusMessage({
+        tone: items.length > 0 ? "ok" : "info",
+        text: items.length > 0 ? `发现 ${items.length} 个本机模型` : "未检测到运行中的本机模型服务",
+      });
+    } catch (err) {
+      setStatusMessage({
+        tone: "err",
+        text: err instanceof Error ? err.message : String(err),
+      });
+    } finally {
+      setDiscovering(false);
+    }
+  };
+
+  const handleDiscoverRemote = async () => {
+    if (!discoveryPort) {
+      setStatusMessage({ tone: "err", text: "未注入模型发现端口，无法拉取远端模型" });
+      return;
+    }
+    if (!form.baseUrl.trim()) {
+      setStatusMessage({ tone: "err", text: "请先填写模型服务基址后再拉取模型列表" });
+      return;
+    }
+    setDiscovering(true);
+    setStatusMessage(null);
+    try {
+      const result = await fetchRemoteModels(
+        {
+          baseUrl: form.baseUrl.trim(),
+          apiKey: form.apiKey === STORED_IN_VAULT_PLACEHOLDER ? undefined : form.apiKey,
+          proxy: form.proxy.trim() || undefined,
+          provider: form.provider.trim() || "custom",
+          protocol: form.protocol,
+        },
+        discoveryPort,
+      );
+      if (result.error) {
+        setStatusMessage({ tone: "err", text: result.error });
+        return;
+      }
+      setDiscoveredList(result.models);
+      setStatusMessage({
+        tone: "ok",
+        text: `成功拉取 ${result.models.length} 个远端模型`,
+      });
+    } catch (err) {
+      setStatusMessage({
+        tone: "err",
+        text: err instanceof Error ? err.message : String(err),
+      });
+    } finally {
+      setDiscovering(false);
+    }
+  };
+
+  const handleTestConnectivity = async () => {
+    setTesting(true);
+    setStatusMessage(null);
+    try {
+      if (onTestConnection) {
+        const probeModel: ModelDefinition = {
+          id: form.id.trim() || "probe",
+          provider: form.provider.trim() || "custom",
+          displayName: form.displayName.trim() || "Probe",
+          baseUrl: form.baseUrl.trim(),
+          protocol: form.protocol,
+          hasSecret: Boolean(form.apiKey.trim()),
+          reportedContext: normalizeModelContextWindow(form.reportedContext),
+          managed: false,
+          source: "custom",
+          isLocal: false,
+        };
+        const res = await onTestConnection(probeModel);
+        setStatusMessage({ tone: res.ok ? "ok" : "err", text: res.message });
+        return;
+      }
+      await handleDiscoverRemote();
+    } finally {
+      setTesting(false);
+    }
+  };
+
+  const applyDiscoveredModel = (entry: DiscoveredModelEntry) => {
+    setForm((prev) => ({
+      ...prev,
+      editingId: null,
+      id: entry.id,
+      displayName: entry.displayName,
+      provider: entry.provider,
+      baseUrl: entry.baseUrl,
+      protocol: entry.protocol,
+      reportedContext: String(entry.reportedContext ?? prev.reportedContext ?? DEFAULT_CONTEXT_WINDOW),
+    }));
+    setActiveTab("editor");
+  };
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div
+        role="note"
+        className="flex items-center gap-2 rounded-[var(--ol-radius)] border border-[var(--border-subtle)] bg-[var(--surface-paper)] px-3 py-2 text-xs text-[var(--text-secondary)]"
+      >
+        <SolarIcon name="shield" size={16} />
+        <span>
+          ADR-003 安全策略：密钥仅存入本机 0600 凭据库，不落盘明文到前端缓存或配置文件。
+        </span>
+      </div>
+
+      {statusMessage && (
+        <div
+          role="status"
+          className="rounded-[var(--ol-radius)] border px-3 py-2 text-xs"
+          style={{
+            borderColor:
+              statusMessage.tone === "err"
+                ? "var(--ol-danger)"
+                : statusMessage.tone === "ok"
+                  ? "var(--ol-success)"
+                  : "var(--border-subtle)",
+            background:
+              statusMessage.tone === "err"
+                ? "var(--ol-danger-bg)"
+                : statusMessage.tone === "ok"
+                  ? "var(--ol-success-bg)"
+                  : "var(--surface-paper)",
+            color:
+              statusMessage.tone === "err"
+                ? "var(--ol-danger)"
+                : statusMessage.tone === "ok"
+                  ? "var(--ol-success)"
+                  : "var(--text-primary)",
+          }}
+        >
+          {statusMessage.text}
+        </div>
+      )}
+
+      <Tabs value={activeTab} onValueChange={setActiveTab}>
+        <div className="flex items-center justify-between gap-2">
+          <TabsList>
+            <TabsTrigger value="registry">模型注册表 ({snapshot.models.length})</TabsTrigger>
+            <TabsTrigger value="editor">
+              {form.editingId ? "编辑模型" : "新增自定义模型"}
+            </TabsTrigger>
+            <TabsTrigger value="discover">一键发现</TabsTrigger>
+          </TabsList>
+          <Button type="button" size="sm" variant="primary" onClick={handleCreateNew}>
+            新增模型
+          </Button>
+        </div>
+
+        <TabsContent value="registry" className="mt-3 flex flex-col gap-2">
+          {snapshot.models.length === 0 ? (
+            <div className="rounded-[var(--ol-radius)] border border-[var(--border-subtle)] bg-[var(--surface-paper)] p-5 text-center text-xs text-[var(--text-muted)]">
+              暂无已注册模型，可点击「新增模型」或前往「一键发现」导入本机/远端模型。
+            </div>
+          ) : (
+            <div className="flex max-h-[320px] flex-col gap-2 overflow-y-auto pr-1">
+              {snapshot.models.map((model) => {
+                const isActive = snapshot.activeModelId === model.id;
+                return (
+                  <div
+                    key={model.id}
+                    className="flex items-center justify-between gap-3 rounded-[var(--ol-radius)] border px-3 py-2.5"
+                    style={{
+                      borderColor: isActive ? "var(--accent-solid)" : "var(--border-subtle)",
+                      background: isActive ? "var(--surface-selected)" : "var(--surface-paper)",
+                    }}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="truncate text-sm font-medium text-[var(--text-primary)]">
+                          {model.displayName}
+                        </span>
+                        <Badge variant={isActive ? "accent" : "default"}>
+                          {formatContextBadge(model.reportedContext ?? model.context)}
+                        </Badge>
+                        {model.managed && <Badge variant="default">托管</Badge>}
+                        {model.isLocal && <Badge variant="success">本机</Badge>}
+                        {model.hasSecret && <Badge variant="warning">0600 凭据库</Badge>}
+                      </div>
+                      <div className="mt-0.5 truncate text-xs text-[var(--text-muted)]">
+                        {model.provider} · {model.protocol} · {model.upstreamBase || model.baseUrl}
+                      </div>
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      {!isActive && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => store.selectModel(model.id)}
+                        >
+                          设为当前
+                        </Button>
+                      )}
+                      {!model.managed && (
+                        <>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => handleEditModel(model)}
+                          >
+                            编辑
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => void handleDelete(model.id)}
+                          >
+                            删除
+                          </Button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </TabsContent>
+
+        <TabsContent value="editor" className="mt-3">
+          <form className="flex flex-col gap-3" onSubmit={(e) => void handleSave(e)}>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <label className="flex flex-col gap-1 text-xs">
+                <span className="font-medium text-[var(--text-secondary)]">显示名称</span>
+                <input
+                  type="text"
+                  required
+                  value={form.displayName}
+                  onChange={(e) => setForm((prev) => ({ ...prev, displayName: e.target.value }))}
+                  placeholder="例如：DeepSeek-V4"
+                  className="rounded-[var(--ol-radius)] border border-[var(--border-subtle)] bg-[var(--surface-paper)] px-2.5 py-1.5 text-sm text-[var(--text-primary)]"
+                />
+              </label>
+
+              <label className="flex flex-col gap-1 text-xs">
+                <span className="font-medium text-[var(--text-secondary)]">模型 ID</span>
+                <input
+                  type="text"
+                  value={form.id}
+                  disabled={Boolean(form.editingId)}
+                  onChange={(e) => setForm((prev) => ({ ...prev, id: e.target.value }))}
+                  placeholder="留空则按显示名称生成"
+                  className="rounded-[var(--ol-radius)] border border-[var(--border-subtle)] bg-[var(--surface-paper)] px-2.5 py-1.5 text-sm text-[var(--text-primary)]"
+                />
+              </label>
+
+              <label className="flex flex-col gap-1 text-xs">
+                <span className="font-medium text-[var(--text-secondary)]">协议类型</span>
+                <select
+                  value={form.protocol}
+                  onChange={(e) =>
+                    setForm((prev) => ({ ...prev, protocol: e.target.value as ModelProtocol }))
+                  }
+                  className="rounded-[var(--ol-radius)] border border-[var(--border-subtle)] bg-[var(--surface-paper)] px-2.5 py-1.5 text-sm text-[var(--text-primary)]"
+                >
+                  <option value="openai">OpenAI 兼容</option>
+                  <option value="anthropic">Anthropic Messages</option>
+                  <option value="xai">xAI Chat</option>
+                  <option value="xai_responses">Responses API</option>
+                </select>
+              </label>
+
+              <label className="flex flex-col gap-1 text-xs">
+                <span className="font-medium text-[var(--text-secondary)]">
+                  上下文窗口 (reportedContext)
+                </span>
+                <input
+                  type="number"
+                  min={1024}
+                  max={20000000}
+                  value={form.reportedContext}
+                  onChange={(e) => setForm((prev) => ({ ...prev, reportedContext: e.target.value }))}
+                  placeholder="例如：960000"
+                  className="rounded-[var(--ol-radius)] border border-[var(--border-subtle)] bg-[var(--surface-paper)] px-2.5 py-1.5 text-sm text-[var(--text-primary)]"
+                />
+              </label>
+            </div>
+
+            <label className="flex flex-col gap-1 text-xs">
+              <span className="font-medium text-[var(--text-secondary)]">服务基址 (Base URL)</span>
+              <input
+                type="url"
+                required
+                value={form.baseUrl}
+                onChange={(e) => setForm((prev) => ({ ...prev, baseUrl: e.target.value }))}
+                placeholder="https://api.example.com/v1"
+                className="rounded-[var(--ol-radius)] border border-[var(--border-subtle)] bg-[var(--surface-paper)] px-2.5 py-1.5 text-sm text-[var(--text-primary)]"
+              />
+            </label>
+
+            <label className="flex flex-col gap-1 text-xs">
+              <span className="font-medium text-[var(--text-secondary)]">
+                API 密钥（仅存入本机 0600 凭据库，不落盘明文）
+              </span>
+              <input
+                type="password"
+                value={form.apiKey}
+                onChange={(e) => setForm((prev) => ({ ...prev, apiKey: e.target.value }))}
+                placeholder="输入新密钥，或保留占位符维持原密钥"
+                className="rounded-[var(--ol-radius)] border border-[var(--border-subtle)] bg-[var(--surface-paper)] px-2.5 py-1.5 text-sm text-[var(--text-primary)]"
+              />
+            </label>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  disabled={testing}
+                  onClick={() => void handleTestConnectivity()}
+                >
+                  {testing ? "测试中…" : "测试连通性"}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  disabled={discovering}
+                  onClick={() => void handleDiscoverRemote()}
+                >
+                  {discovering ? "拉取中…" : "拉取远端模型"}
+                </Button>
+              </div>
+              <div className="flex items-center gap-2">
+                {onClose && (
+                  <Button type="button" size="sm" variant="ghost" onClick={onClose}>
+                    取消
+                  </Button>
+                )}
+                <Button type="submit" size="sm" variant="primary" disabled={snapshot.saving}>
+                  {snapshot.saving ? "保存中…" : "保存配置"}
+                </Button>
+              </div>
+            </div>
+          </form>
+        </TabsContent>
+
+        <TabsContent value="discover" className="mt-3 flex flex-col gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="primary"
+              disabled={discovering}
+              onClick={() => void handleDiscoverLocal()}
+            >
+              {discovering ? "扫描中…" : "扫描本机模型 (Ollama / LM Studio)"}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={discovering || !form.baseUrl.trim()}
+              onClick={() => void handleDiscoverRemote()}
+            >
+              拉取当前表单远端模型
+            </Button>
+          </div>
+          <Separator />
+          {discoveredList.length === 0 ? (
+            <div className="rounded-[var(--ol-radius)] border border-[var(--border-subtle)] bg-[var(--surface-paper)] p-4 text-center text-xs text-[var(--text-muted)]">
+              暂无发现结果，请点击上方按钮扫描本机或远端服务。
+            </div>
+          ) : (
+            <div className="flex max-h-[260px] flex-col gap-1.5 overflow-y-auto">
+              {discoveredList.map((entry) => (
+                <div
+                  key={entry.id}
+                  className="flex items-center justify-between gap-2 rounded-[var(--ol-radius)] border border-[var(--border-subtle)] bg-[var(--surface-paper)] px-3 py-2"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5 text-sm font-medium text-[var(--text-primary)]">
+                      <span className="truncate">{entry.displayName}</span>
+                      {entry.reportedContext && (
+                        <Badge variant="accent">{formatContextBadge(entry.reportedContext)}</Badge>
+                      )}
+                    </div>
+                    <div className="truncate text-xs text-[var(--text-muted)]">
+                      {entry.provider} · {entry.baseUrl}
+                    </div>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => applyDiscoveredModel(entry)}
+                  >
+                    填入表单
+                  </Button>
+                </div>
+              ))}
+            </div>
+          )}
+        </TabsContent>
+      </Tabs>
+    </div>
+  );
+}
+
+export function ModelsSettingsView(props: ModelsSettingsViewProps) {
+  return (
+    <ErrorBoundary scope="model-dialog">
+      <div className="mx-auto flex w-full max-w-[880px] flex-col gap-4">
+        <header className="border-b border-[var(--border-subtle)] pb-3">
+          <h2 className="text-[20px] font-semibold text-[var(--text-primary)]">
+            模型与 0600 凭据库
+          </h2>
+          <p className="mt-1 text-xs text-[var(--text-muted)]">
+            管理托管模型、自定义上游端点、上下文窗口与本机模型发现。
+          </p>
+        </header>
+        <ModelsWorkspace {...props} />
+      </div>
+    </ErrorBoundary>
+  );
+}
+
+export function ModelDialog({
+  open,
+  onOpenChange,
+  store,
+  discoveryPort,
+  onTestConnection,
+}: ModelDialogProps) {
+  return (
+    <ErrorBoundary scope="model-dialog">
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <DialogContent className="max-w-[680px]">
+          <DialogHeader>
+            <DialogTitle>模型配置与 0600 凭据库</DialogTitle>
+            <DialogDescription>
+              密钥仅存入本机 0600 凭据库，不落盘明文；支持自定义上下文窗口与一键发现。
+            </DialogDescription>
+          </DialogHeader>
+          <ModelsWorkspace
+            store={store}
+            discoveryPort={discoveryPort}
+            onTestConnection={onTestConnection}
+            onClose={() => onOpenChange(false)}
+          />
+          <DialogFooter>
+            <Button type="button" size="sm" variant="ghost" onClick={() => onOpenChange(false)}>
+              关闭
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </ErrorBoundary>
+  );
+}
