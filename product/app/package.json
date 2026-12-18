@@ -20,7 +20,8 @@
     "typecheck:next": "tsc --project tsconfig.next.json --noEmit",
     "verify:ipc": "node scripts/verify-ipc-contracts.mjs",
     "verify:arch": "node scripts/verify-arch-boundaries.mjs",
-    "verify:next": "npm run typecheck:next && npm run verify:ipc && npm run verify:arch && node scripts/verify-next-build.mjs"
+    "verify:next": "npm run typecheck:next && npm run verify:ipc && npm run verify:arch && node scripts/verify-next-build.mjs",
+    "build:desktop:next": "bash ../scripts/build_next_app.sh"
   },
   "dependencies": {
     "3d-force-graph": "^1.80.0",
