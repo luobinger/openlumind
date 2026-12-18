@@ -6,7 +6,7 @@
 import type { ComponentType, ReactNode } from "react";
 import { ContributionRegistry, type ContributionItem } from "./registry";
 
-export type AppModeId = "ide" | "desktop" | "game" | (string & {});
+export type AppModeId = "ide" | "desktop" | (string & {});
 
 export interface ModeLayoutSlots {
   left?: boolean;

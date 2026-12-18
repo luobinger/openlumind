@@ -31,7 +31,6 @@ export interface AgentBarProps extends AgentBarInputState {
 const MODE_LABELS: Readonly<Record<string, string>> = {
   ide: "IDE",
   desktop: "Desktop",
-  game: "Game",
 };
 
 function AgentBarInner({
@@ -158,7 +157,7 @@ function AgentBarInner({
             onClick={() => {
               if (onToggleWorkspaceMode) {
                 const next: AgentWorkspaceMode =
-                  effectiveMode === "ide" ? "desktop" : effectiveMode === "desktop" ? "game" : "ide";
+                  effectiveMode === "ide" ? "desktop" : "ide";
                 onToggleWorkspaceMode(next);
               } else {
                 internalModel.cycleWorkspaceMode();

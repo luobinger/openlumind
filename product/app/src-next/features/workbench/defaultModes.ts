@@ -46,23 +46,10 @@ export const DEFAULT_WORKBENCH_MODES: readonly DefaultModeContribution[] = Objec
       bottom: false,
     },
   },
-  {
-    id: "game",
-    title: "Game",
-    order: 30,
-    icon: "box-linear",
-    description: "AI 导演控制台与交互式场景/资产预览舞台",
-    slots: {
-      left: true,
-      main: true,
-      right: true,
-      bottom: false,
-    },
-  },
 ]);
 
 /**
- * 向微内核 `modes` 注册表注册三大默认工作区模式（`ide` / `desktop` / `game`）。
+ * 向微内核 `modes` 注册表注册双默认工作区模式（`ide` / `desktop`）。
  * 若注册过程中发生重名冲突，自动回滚已注册项并抛出异常。
  */
 export function registerDefaultModes(

@@ -8,7 +8,7 @@ import { DisposableStore, type Disposable } from "../../shared/disposable";
 
 export type GatewayHealthStatus = "connected" | "offline" | "degraded";
 
-export type AgentWorkspaceMode = "ide" | "desktop" | "game" | (string & {});
+export type AgentWorkspaceMode = "ide" | "desktop" | (string & {});
 
 export interface AgentBarInputState {
   readonly activeModelName?: string | null;
@@ -176,7 +176,7 @@ export class AgentBarModel implements Disposable {
   }
 
   cycleWorkspaceMode(): AgentWorkspaceMode {
-    const order: readonly AgentWorkspaceMode[] = ["ide", "desktop", "game"];
+    const order: readonly AgentWorkspaceMode[] = ["ide", "desktop"];
     const currentIndex = order.indexOf(this.snapshot.workspaceMode);
     const nextMode = order[(currentIndex + 1) % order.length] ?? "ide";
     this.update({ workspaceMode: nextMode });

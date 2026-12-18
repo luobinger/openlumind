@@ -36,9 +36,6 @@ const LazyEditorPanel = lazy(() =>
 const LazyTerminalPanel = lazy(() =>
   import("@/features/terminal/TerminalPanel").then((m) => ({ default: m.TerminalPanel })),
 );
-const LazyGameAssetsPanel = lazy(() =>
-  import("@/features/game/GameAssetsPanel").then((m) => ({ default: m.GameAssetsPanel })),
-);
 
 function LazyPanelFallback({ label }: { label: string }) {
   return (
@@ -203,7 +200,7 @@ export function App() {
     (actionId: string) => {
       if (actionId === "open-settings") {
         setSettingsOpen(true);
-      } else if (actionId === "ide" || actionId === "desktop" || actionId === "game") {
+      } else if (actionId === "ide" || actionId === "desktop") {
         handleSelectMode(actionId);
       } else if (actionId === "load-monaco") {
         void kernel.lazyRuntimes.loadMonaco();
@@ -346,14 +343,6 @@ export function App() {
                   }
                   workflowSlot={<WorkflowPanel />}
                   reaSlot={<ReaPanel store={kernel.reaStore} />}
-                  gameSlot={
-                    <Suspense fallback={<LazyPanelFallback label="Game 3D 资产舞台" />}>
-                      <LazyGameAssetsPanel
-                        store={kernel.gameStore}
-                        loadThree={kernel.lazyRuntimes.loadThree}
-                      />
-                    </Suspense>
-                  }
                 />
               </ErrorBoundary>
             </>

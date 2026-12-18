@@ -108,14 +108,14 @@ describe("P1-C sidebar timeGrouping", () => {
 });
 
 describe("P1-C workbench defaultModes", () => {
-  test("registers ide, desktop, game in order and disposes cleanly", () => {
+  test("registers ide, desktop in order and disposes cleanly", () => {
     const registry = new ContributionRegistry();
     const handle = registerDefaultModes(registry);
 
     const list = registry.list();
     assert.deepEqual(
       list.map((m) => m.id),
-      ["ide", "desktop", "game"],
+      ["ide", "desktop"],
     );
     assert.equal(list.length, DEFAULT_WORKBENCH_MODES.length);
     for (const mode of list) {

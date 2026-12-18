@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import type { AppModeId } from "../../core/registry/contributions";
 import { ErrorBoundary } from "../../shared/ErrorBoundary";
-import { SolarIcon, getIcon3dUrl } from "../../shared/icons";
+import { SolarIcon } from "../../shared/icons";
 import { Badge, Button, cn } from "../../shared/ui";
 import { ReadingShowcase } from "./ReadingShowcase";
 
@@ -28,8 +28,6 @@ export interface WorkbenchCanvasProps {
   workflowSlot?: ReactNode;
   /** 可选 REA 逆向取证面板插槽 */
   reaSlot?: ReactNode;
-  /** 懒加载 Game 资产与 Three.js 舞台插槽 */
-  gameSlot?: ReactNode;
   className?: string;
 }
 
@@ -456,98 +454,8 @@ function DesktopWorkbench({
   );
 }
 
-function GameWorkbench({
-  chatSlot,
-  gameSlot,
-}: Pick<WorkbenchCanvasProps, "chatSlot" | "gameSlot">) {
-  const sparkleUrl = getIcon3dUrl("sparkle");
-  const compassUrl = getIcon3dUrl("compass");
-  const rocketUrl = getIcon3dUrl("rocket");
-
-  return (
-    <div className="flex h-full min-h-0 flex-1 overflow-hidden">
-      {/* 左侧：对话与导演控制台 */}
-      <ErrorBoundary scope="workbench-main">
-        <section
-          aria-label="导演控制台"
-          className="flex w-full max-w-md shrink-0 flex-col border-r border-[var(--ol-line)] bg-[var(--ol-paper)]"
-        >
-          <div className="flex h-10 items-center justify-between border-b border-[var(--ol-line)] px-4">
-            <span className="flex items-center gap-2 text-[13px] font-semibold text-[var(--ol-ink)]">
-              <SolarIcon name="bot" size={16} className="text-[var(--ol-cool)]" />
-              <span>AI 导演控制台</span>
-            </span>
-            <Badge variant="accent">Scene Active</Badge>
-          </div>
-          {chatSlot ? (
-            <div className="flex min-h-0 flex-1 flex-col overflow-hidden">{chatSlot}</div>
-          ) : (
-            <div className="flex flex-1 flex-col gap-3 overflow-y-auto p-4 text-[13px]">
-              <div className="rounded-[var(--ol-radius)] border border-[var(--ol-line)] bg-[var(--ol-card)] p-3 shadow-[var(--ol-shadow)]">
-                <div className="font-semibold text-[var(--ol-ink)]">剧情节拍 · 第一幕</div>
-                <p className="mt-1 text-[12.5px] leading-relaxed text-[var(--ol-text)]">
-                  实时调度场景光照、角色站位与资产加载管线，右侧舞台同步呈现交互状态。
-                </p>
-              </div>
-              <div className="rounded-[var(--ol-radius)] border border-[var(--ol-line)] bg-[var(--ol-soft)] p-3 text-[12.5px] text-[var(--ol-muted)]">
-                提示：可通过顶栏模式胶囊在 IDE / Desktop / Game 之间无缝切换。
-              </div>
-            </div>
-          )}
-        </section>
-      </ErrorBoundary>
-
-      {/* 右侧：懒加载 GameAssetsPanel 舞台 */}
-      <ErrorBoundary scope="workbench-aux">
-        <section
-          aria-label="游戏场景预览舞台"
-          className="flex min-w-0 flex-1 flex-col overflow-y-auto bg-[var(--ol-rail)]/50"
-        >
-          {gameSlot ? (
-            gameSlot
-          ) : (
-            <>
-              <div className="flex h-10 items-center justify-between border-b border-[var(--ol-line)] px-4 text-[12px] text-[var(--ol-muted)]">
-                <span>场景舞台 · 60 FPS · WebGL Ready</span>
-                <span className="font-mono text-[11px] text-[var(--ol-cool)]">Assets: 3/3 Loaded</span>
-              </div>
-
-              <div className="flex flex-1 flex-col items-center justify-center gap-6 p-6">
-                <div className="grid w-full max-w-xl grid-cols-1 gap-4 sm:grid-cols-3">
-                  {[
-                    { label: "剧情演出引擎", meta: "Director Cue", icon: sparkleUrl },
-                    { label: "世界坐标导航", meta: "Scene Graph", icon: compassUrl },
-                    { label: "实时渲染管线", meta: "Asset Stream", icon: rocketUrl },
-                  ].map((card) => (
-                    <div
-                      key={card.label}
-                      className="flex flex-col items-center rounded-[var(--ol-panel-radius)] border border-[var(--ol-line)] bg-[var(--ol-card)] p-4 text-center shadow-[var(--ol-float)]"
-                    >
-                      <img
-                        src={card.icon}
-                        alt={card.label}
-                        width={48}
-                        height={48}
-                        className="h-12 w-12 object-contain"
-                      />
-                      <div className="mt-3 text-[13px] font-semibold text-[var(--ol-ink)]">
-                        {card.label}
-                      </div>
-                      <div className="mt-0.5 text-[11.5px] text-[var(--ol-muted)]">{card.meta}</div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </>
-          )}
-        </section>
-      </ErrorBoundary>
-    </div>
-  );
-}
-
 /**
- * 三模式工作台主画布：根据当前激活模式切换 `ide` / `desktop` / `game` 布局。
+ * 双模式工作台主画布：根据当前激活模式切换 `ide` / `desktop` 布局。
  */
 export function WorkbenchCanvas({
   activeMode,
@@ -561,7 +469,6 @@ export function WorkbenchCanvas({
   browserSlot,
   workflowSlot,
   reaSlot,
-  gameSlot,
   className,
 }: WorkbenchCanvasProps) {
   return (
@@ -585,8 +492,6 @@ export function WorkbenchCanvas({
           workflowSlot={workflowSlot}
           reaSlot={reaSlot}
         />
-      ) : activeMode === "game" ? (
-        <GameWorkbench chatSlot={chatSlot} gameSlot={gameSlot} />
       ) : (
         <DesktopWorkbench
           rightPanelOpen={rightPanelOpen}

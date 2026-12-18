@@ -50,7 +50,7 @@ flowchart LR
 
 | 注册表键 | 契约接口 | 典型用途 |
 | :--- | :--- | :--- |
-| `modes` | `ModeContribution` | 应用主模式（`ide` / `desktop` / `game`）的布局槽位（`left`/`right`/`bottom`/`main`）与懒加载入口 |
+| `modes` | `ModeContribution` | 应用主模式（`ide` / `desktop`，已按 2026-12-19 产品决策收敛为双模式，移除 `Game` 模式）的布局槽位（`left`/`right`/`bottom`/`main`）与懒加载入口 |
 | `panels` | `PanelContribution` | 左/右/底侧栏面板、显隐条件 `when()` 与懒加载组件 |
 | `settingsTabs` | `SettingsTabContribution` | 设置页分组、搜索关键词索引与动态标签页 |
 | `cardRenderers` | `CardRendererContribution` | 正文结构化信息卡片渲染器（按 `fenceType` 与 `priority` 匹配） |

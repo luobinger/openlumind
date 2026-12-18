@@ -1,6 +1,6 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { register } from "tsx/esm/api";
 
@@ -37,28 +37,6 @@ const { runTestFlow } = await import("../src-next/features/workflow/testFlowRunn
 const { registerDefaultWorkflowPanel } = await import(
   "../src-next/features/workflow/defaultWorkflowPanel.ts"
 );
-
-const {
-  BUILTIN_GAME_TEMPLATES,
-  createGameStore,
-} = await import("../src-next/features/game/gameStore.ts");
-const { registerDefaultGamePanel } = await import(
-  "../src-next/features/game/defaultGamePanel.ts"
-);
-
-function collectFilesRecursive(dir) {
-  const out = [];
-  for (const entry of readdirSync(dir)) {
-    const full = join(dir, entry);
-    const st = statSync(full);
-    if (st.isDirectory()) {
-      out.push(...collectFilesRecursive(full));
-    } else if (/\.(ts|tsx|js|jsx|mjs)$/.test(entry)) {
-      out.push(full);
-    }
-  }
-  return out;
-}
 
 describe("P3-E REA optional forensics module", () => {
   test("reaStore defaults to disabled with zero polling and zero probe on boot", async () => {
@@ -389,111 +367,26 @@ steps:
   });
 });
 
-describe("P3-E Game assets store, microkernel plugins & lazy Three.js bundle guard", () => {
-  test("gameStore manages 8 builtin templates, scaffold, asset queue, and sprite alignment", async () => {
-    assert.equal(BUILTIN_GAME_TEMPLATES.length, 8);
-
-    const fakeGamePort = {
-      async scaffold(args) {
-        return `scaffolded:${args.engine}:${args.name}`;
-      },
-      async generate3d(args) {
-        return { mesh: `${args.name}.glb` };
-      },
-      async generateSound() {
-        return { audio: "sfx.wav" };
-      },
-      async generateMusic() {
-        return { audio: "bgm.mp3" };
-      },
-      async generateVoice() {
-        return { audio: "voice.wav" };
-      },
-      async generateTexture() {
-        return { texture: "albedo.png" };
-      },
-      async alignSpriteSheet(args) {
-        return { aligned: args.destRel };
-      },
-    };
-
-    const store = createGameStore(fakeGamePort);
-    store.selectTemplate("phaser-roguelike");
-    assert.equal(store.getSnapshot().selectedTemplateId, "phaser-roguelike");
-
-    const out = await store.scaffoldProject({ workspace: "/tmp/game", name: "dungeon" });
-    assert.equal(out, "scaffolded:phaser:dungeon");
-    assert.equal(store.getSnapshot().scaffoldStatus, "done");
-
-    const job = await store.enqueueAndGenerateAsset({
-      kind: "3d",
-      baseUrl: "http://localhost",
-      apiKey: "k",
-      workspace: "/tmp/game",
-      name: "crystal",
-      promptOrText: "glowing crystal",
-    });
-    assert.equal(job.status, "done");
-    assert.equal(store.getSnapshot().assetJobs.length, 1);
-
-    const spriteJob = await store.alignSpriteSheet({
-      root: "/tmp/game",
-      rawRel: "raw.png",
-      destRel: "aligned.png",
-      gridCols: 4,
-      gridRows: 4,
-      frameWidth: 32,
-      frameHeight: 32,
-      anchor: "bottom",
-      pixelArt: true,
-      animations: [],
-      deleteRaw: false,
-    });
-    assert.equal(spriteJob.status, "done");
-    store.dispose();
-  });
-
+describe("P3-E REA & Workflow microkernel plugins", () => {
   test("microkernel plugins register and cleanly unload on dispose", () => {
     const registries = createContributionRegistries();
 
     const reaDisp = registerDefaultReaPlugin(registries);
     const wfDisp = registerDefaultWorkflowPanel(registries.panels);
-    const gameDisp = registerDefaultGamePanel(registries.panels);
 
     assert.equal(registries.panels.has("rea"), true);
     assert.equal(registries.settingsTabs.has("rea-module"), true);
     assert.equal(registries.panels.has("workflow"), true);
-    assert.equal(registries.panels.has("game-assets"), true);
 
     reaDisp.dispose();
     wfDisp.dispose();
-    gameDisp.dispose();
 
     assert.equal(registries.panels.has("rea"), false);
     assert.equal(registries.settingsTabs.has("rea-module"), false);
     assert.equal(registries.panels.has("workflow"), false);
-    assert.equal(registries.panels.has("game-assets"), false);
   });
 
-  test("static bundle guard: features/game/** has zero non-type static imports of three/3d-force-graph/globe.gl", () => {
-    const gameDir = join(APP_ROOT, "src-next", "features", "game");
-    const files = collectFilesRecursive(gameDir);
-    assert.ok(files.length >= 4);
-
-    // 匹配任何非 `import type` 的静态 ES import（含副作用 import "three"）
-    const staticRuntimeImportRe = /^\s*import(?!\s+type\b)\s+(?:[^;]*?\bfrom\s+)?["'](?:three|3d-force-graph|globe\.gl)(?:\/[^"']*)?["']/m;
-
-    for (const file of files) {
-      const content = readFileSync(file, "utf8");
-      assert.equal(
-        staticRuntimeImportRe.test(content),
-        false,
-        `禁止在 ${file} 中静态导入 three / 3d-force-graph / globe.gl（必须通过 loadThreeRuntime() 按需懒加载）`,
-      );
-    }
-  });
-
-  test("P3-FIX: REA settings tab uses unified group 生态与扩展, bootstrap uses browser-safe REA port, and GameAssetsPanel separates Three.js canvas host from React 2D overlay", () => {
+  test("P3-FIX: REA settings tab uses unified group 生态与扩展 and bootstrap uses browser-safe REA port", () => {
     const registries = createContributionRegistries();
     const reaDisp = registerDefaultReaPlugin(registries);
     const reaTab = registries.settingsTabs.get("rea-module");
@@ -504,14 +397,5 @@ describe("P3-E Game assets store, microkernel plugins & lazy Three.js bundle gua
     const bootstrapSrc = readFileSync(join(APP_ROOT, "src-next", "app", "bootstrap.ts"), "utf8");
     assert.match(bootstrapSrc, /createDemoAwareReaIpcPort/);
     assert.match(bootstrapSrc, /createReaStore\(createDemoAwareReaIpcPort\(\)\)/);
-
-    const gamePanelSrc = readFileSync(
-      join(APP_ROOT, "src-next", "features", "game", "GameAssetsPanel.tsx"),
-      "utf8",
-    );
-    assert.match(gamePanelSrc, /canvasHost\.replaceChildren\(domElement\)/);
-    assert.match(gamePanelSrc, /data-testid="game-3d-canvas-host"/);
-    assert.match(gamePanelSrc, /data-testid="game-2d-fallback-stage"/);
-    assert.match(gamePanelSrc, /ResizeObserver/);
   });
 });

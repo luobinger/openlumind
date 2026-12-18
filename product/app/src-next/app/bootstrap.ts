@@ -35,11 +35,6 @@ import {
   type EditorStore,
 } from "@/features/editor";
 import {
-  createGameStore,
-  registerDefaultGamePanel,
-  type GameStore,
-} from "@/features/game";
-import {
   createDefaultGitIpcPort,
   createGitStore,
   registerDefaultGitPanel,
@@ -94,7 +89,6 @@ export interface AppKernel extends Disposable {
   readonly terminalStore: TerminalStore;
   readonly gitStore: GitStore;
   readonly reaStore: ReaStore;
-  readonly gameStore: GameStore;
   readonly lazyRuntimes: {
     readonly loadMonaco: typeof loadMonacoRuntime;
     readonly loadTerminal: typeof loadTerminalRuntime;
@@ -331,7 +325,6 @@ export function createAppKernel(): AppKernel {
   store.add(registerDefaultGitPanel(registries.panels));
   store.add(registerDefaultBrowserPanel(registries.panels));
   store.add(registerDefaultWorkflowPanel(registries.panels));
-  store.add(registerDefaultGamePanel(registries.panels));
   store.add(registerDefaultReaPlugin(registries));
 
   const eventBus = createAppEventBus({
@@ -432,9 +425,6 @@ export function createAppKernel(): AppKernel {
   const reaStore = createReaStore(createDemoAwareReaIpcPort());
   store.add(reaStore);
 
-  const gameStore = createGameStore();
-  store.add(gameStore);
-
   let lastResolvedTheme = preferences.getSnapshot().resolvedTheme;
   store.add(
     preferences.subscribe(() => {
@@ -461,7 +451,6 @@ export function createAppKernel(): AppKernel {
     terminalStore,
     gitStore,
     reaStore,
-    gameStore,
     lazyRuntimes: {
       loadMonaco: loadMonacoRuntime,
       loadTerminal: loadTerminalRuntime,
@@ -540,7 +529,7 @@ export function createDemoSessions(now = Date.now()): SidebarSessionItem[] {
     {
       id: "demo-microkernel-shell",
       title: "Phase 3 微内核全量工作台装配",
-      preview: "Editor / Terminal / Git / Browser / Workflow / Game / REA",
+      preview: "Editor / Terminal / Git / Browser / Workflow / REA",
       updatedAt: now - 3 * hour,
     },
     {

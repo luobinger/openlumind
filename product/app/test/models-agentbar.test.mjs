@@ -317,6 +317,9 @@ describe("agentBarModel & settings contribution", () => {
     const nextMode = bar.cycleWorkspaceMode();
     assert.equal(nextMode, "desktop");
     assert.equal(modeChanged, "desktop");
+    const wrappedMode = bar.cycleWorkspaceMode();
+    assert.equal(wrappedMode, "ide");
+    assert.equal(modeChanged, "ide");
     bar.dispose();
   });
 
