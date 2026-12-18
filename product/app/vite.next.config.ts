@@ -104,7 +104,7 @@ const distNextOutDir = decodeURIComponent(new URL("./dist-next", import.meta.url
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, appRoot, "");
-  const apiTarget = env.VITE_API_TARGET || "http://127.0.0.1:8080";
+  const apiTarget = env.VITE_API_TARGET || "http://127.0.0.1:8787";
 
   return {
     root: srcNextRoot,

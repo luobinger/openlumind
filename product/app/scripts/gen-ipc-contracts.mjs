@@ -212,36 +212,21 @@ export function deriveModuleMethodName(topModule, commandName, allCommandsInModu
 }
 
 /**
- * Build `src-next/core/ipc/types.ts`.
+ * Build `src-next/core/ipc/types.generated.ts`.
  */
-function renderTypesTs(emittedTypes) {
+function renderTypesGeneratedTs(emittedTypes) {
   const knownTypeNames = new Set(emittedTypes.keys());
   const lines = [
     GENERATED_HEADER,
     `/**`,
-    ` * Pure TypeScript IPC value types and Rust serde domain interfaces.`,
-    ` * Dependency boundary: zero runtime dependencies; safe to import anywhere.`,
+    ` * Auto-generated Rust serde domain structs and enums for IPC contracts.`,
+    ` * Dependency boundary: zero imports; re-exported by \`./types.ts\`.`,
     ` */`,
     ``,
-    `export type JsonPrimitive = string | number | boolean | null;`,
-    `export type JsonValue = JsonPrimitive | JsonObject | JsonValue[];`,
-    `export interface JsonObject {`,
+    `type JsonPrimitive = string | number | boolean | null;`,
+    `type JsonValue = JsonPrimitive | JsonObject | JsonValue[];`,
+    `interface JsonObject {`,
     `  [key: string]: JsonValue;`,
-    `}`,
-    ``,
-    `export interface IpcChannel<T = JsonValue> {`,
-    `  onmessage: (response: T) => void;`,
-    `}`,
-    ``,
-    `export type IpcRenameAll = "camelCase" | "snake_case";`,
-    ``,
-    `export interface IpcCommandSpec {`,
-    `  readonly command: string;`,
-    `  readonly module: string;`,
-    `  readonly modulePath: string;`,
-    `  readonly renameAll: IpcRenameAll;`,
-    `  readonly params: readonly string[];`,
-    `  readonly requiredParams: readonly string[];`,
     `}`,
     ``,
   ];
@@ -486,7 +471,10 @@ export function buildGeneratedIpcFiles(srcDir = SRC_TAURI_DIR) {
   }
 
   const files = new Map();
-  files.set(join(IPC_DIR, "types.ts"), renderTypesTs(emittedTypes));
+  files.set(
+    join(IPC_DIR, "types.generated.ts"),
+    renderTypesGeneratedTs(emittedTypes)
+  );
   files.set(
     join(IPC_DIR, "manifest.generated.ts"),
     renderManifestTs(commands, emittedTypes, stats)

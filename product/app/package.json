@@ -17,7 +17,10 @@
     "dev:next": "OPENLUMIND_FRONTEND_TRACK=next vite --config vite.next.config.ts",
     "build:next": "OPENLUMIND_FRONTEND_TRACK=next vite build --config vite.next.config.ts",
     "preview:next": "OPENLUMIND_FRONTEND_TRACK=next vite preview --config vite.next.config.ts",
-    "typecheck:next": "tsc --project tsconfig.next.json --noEmit"
+    "typecheck:next": "tsc --project tsconfig.next.json --noEmit",
+    "verify:ipc": "node scripts/verify-ipc-contracts.mjs",
+    "verify:arch": "node scripts/verify-arch-boundaries.mjs",
+    "verify:next": "npm run typecheck:next && npm run verify:ipc && npm run verify:arch && node scripts/verify-next-build.mjs"
   },
   "dependencies": {
     "3d-force-graph": "^1.80.0",
