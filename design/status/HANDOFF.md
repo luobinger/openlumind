@@ -4,14 +4,14 @@
 
 > **致任何新接入工作区的 Agent**：请在本看板 + `current.json` 用 10 秒对齐当前真相，**先确认下方“源码 vs 已装包差集”与“红线”，再开始动手**。
 
-> **红线 · 分支冻结（2026-12-15 起，用户明确要求）**：2026-12-15 起 `dev` 与 `main` 保持冻结，禁止任何改动、合并与推送；当前功能开发与安装基线位于 `feat/skills-delivery-bundle` @ `10dc9af1`（已安装 `83258131…`），主工作区既有未提交改动未触碰。解冻或合并到 `dev` 必须经用户明确批准，且合并前应满足建议门槛：Rust 单测（`cargo test --locked --lib`）、前端回归（`product/app` `npm test`）、完整 `run_offline.sh` 全绿、真实桌面宿主关键链路验证通过、无已知 P0/P1。
+> **红线 · 分支冻结（`main` 仍冻结；本地 `dev` 已于 2026-12-18 按用户授权解冻）**：2026-12-18 经用户明确授权解冻本地 `dev`，在通过 `npm test`、`cargo test --locked --lib`、`run_offline.sh` 与文档卫生门禁后，将 `feat/skills-delivery-bundle` 快进合入本地 `dev`（不执行 `git push`）；`main`（`6dc2a70e`）继续保持冻结，严禁任何改动、合并与推送；当前已安装基线为 `83258131…`（对齐 `10dc9af1`），主工作区既有未提交改动未触碰。
 
 ## 1. 当前工作区即时状态（Snapshot）
 
 | 维度 | 当前真相 | 说明 |
 | :--- | :--- | :--- |
-| **分支冻结（红线）** | **`dev` / `main` 自 2026-12-15 起冻结**：禁止改动、合并、推送；当前功能开发与安装基线位于 `feat/skills-delivery-bundle`，主工作区既有官网未提交改动未纳入提交，**`dev` 与 `main` 禁止任何改动、合并与推送** | 解冻/合并到 `dev` 需用户明确批准；建议门槛：Rust 单测、前端回归、完整 `run_offline.sh` 全绿、真实桌面宿主关键链路验证、无已知 P0/P1。结构化记录见 [current.json](current.json) `branch_freeze` |
-| **当前分支与远端同步** | `dev` / `origin/dev` 为 `7a0caad`，`main` / `origin/main` 为 `6dc2a70e`；`feat/skills-delivery-bundle` 已合入 `e450e885` / `68650958` 并提交 `10dc9af1`（游戏全链路改动与清理），未推送。实时尖端按 [07 分支提交与交付流程](../development/07_分支提交与交付流程.md) 核对 | 共享 `pre-push` 已安装。**冻结期内**：`dev`/`main` 保持现状不动，短分支暂不合回 `dev`，`main` 不接收发布快照；解冻后恢复原流程 |
+| **分支冻结（红线）** | **`main` 仍冻结（`6dc2a70e`）；本地 `dev` 已于 2026-12-18 按用户授权解冻**：本地 `dev` 经门槛验证后快进合入 `feat/skills-delivery-bundle`（不执行 `git push`）；`main` 严禁任何改动、合并与推送；主工作区既有官网未提交改动未纳入提交 | 推送或合并 `main` 须另行经用户明确批准。结构化记录见 [current.json](current.json) `branch_freeze` |
+| **当前分支与远端同步** | 本地 `dev` 已解冻并快进同步 `feat/skills-delivery-bundle`（未推送，远端 `origin/dev` 仍为 `7a0caad`），`main` / `origin/main` 仍冻结于 `6dc2a70e`。实时尖端按 [07 分支提交与交付流程](../development/07_分支提交与交付流程.md) 核对 | 共享 `pre-push` 已安装。`main` 继续冻结不接收发布快照；未获用户明确指令不执行 `git push` |
 | **本机已装应用** | `~/Applications/OpenLumind.app` 1.2.0 主程序 `lumind-ide` **`83258131…`**（`8325813198a5f13af40cc05024e4cf5b9c4ec0e56d51bca19e25bcbcdaddee4f`），回滚点 `OpenLumind.app.bak-20261218-170928` | `openlumind-brain` `05edd1f5…`、`openlumind-browser-host` `801c21c6…`、`automation-server` `98b7e141…`；签名 `Lumind Local Signing`（`ai.openlumind`）；`--check-resources` 1629 文件 / 116 技能 / 92 工具 / 2046 知识块 / `resource_version` `e4f64920…` |
 | **源码 vs 已装包差集** | **已对齐**：`feat/skills-delivery-bundle` @ `10dc9af1` 已统一重编并覆盖安装至 `~/Applications/OpenLumind.app`，`_MEI` 实包资源与源码逐字节一致，用户数据完整保留。详见[12-18 游戏链路统一装包收口日志](session_log_2026-12-18_游戏链路对齐与V3配色及成品验收统一装包收口.md)。 |
 | **上次有来源的安装记录** | 版本 **`1.2.0`**，`lumind-ide` **`83258131…`**（`openlumind-brain` `05edd1f5…`、`openlumind-browser-host` `801c21c6…`、`automation-server` `98b7e141…`，回滚点 `OpenLumind.app.bak-20261218-170928`） | 2026-12-18 对齐 `feat/skills-delivery-bundle` @ `10dc9af1` 完成构建与覆盖安装；真机 `/health` HTTP 200（`managed: true`）、`_MEI` 逐字节核验通过、旧包产物已清理、用户数据完整保留 |
