@@ -5,7 +5,7 @@ import type {
 } from "../../../core/registry";
 import { ErrorBoundary } from "../../../shared/ErrorBoundary";
 import { SolarIcon } from "../../../shared/icons";
-import { Badge, Button, cn } from "../../../shared/ui";
+import { Badge, cn } from "../../../shared/ui";
 import type { ChatStore } from "../engine";
 import type { VoiceStyle } from "../markdown";
 import { ChatComposer } from "./ChatComposer";
@@ -52,6 +52,7 @@ function ChatStreamViewInner({
   const snapshot = useChatStore(store);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [autoFollow, setAutoFollow] = useState(true);
+  const isEmpty = snapshot.messages.length === 0;
 
   const handleScroll = () => {
     const el = scrollRef.current;
@@ -61,11 +62,16 @@ function ChatStreamViewInner({
   };
 
   useEffect(() => {
-    if (!autoFollow) return;
+    if (!autoFollow || isEmpty) return;
     const el = scrollRef.current;
     if (!el) return;
     el.scrollTop = el.scrollHeight;
-  }, [autoFollow, snapshot.revision, snapshot.messages.length]);
+  }, [autoFollow, isEmpty, snapshot.revision, snapshot.messages.length]);
+
+  const handleSend = (text: string) => {
+    setAutoFollow(true);
+    onSend(text);
+  };
 
   return (
     <section
@@ -74,7 +80,7 @@ function ChatStreamViewInner({
     >
       {gateBanner || compactSummary ? (
         <div className="shrink-0 border-b border-[var(--ol-line)] bg-[var(--ol-rail)]/65 px-4 py-2 text-[12px]">
-          <div className="mx-auto flex max-w-[var(--ol-width)] flex-wrap items-center justify-between gap-2">
+          <div className="mx-auto flex max-w-[760px] flex-wrap items-center justify-between gap-2">
             {gateBanner ? (
               <div className="flex flex-wrap items-center gap-2">
                 <Badge variant={gateBanner.status === "pass" ? "success" : "warning"}>
@@ -99,56 +105,76 @@ function ChatStreamViewInner({
         </div>
       ) : null}
 
-      <div
-        ref={scrollRef}
-        onScroll={handleScroll}
-        className="chat min-w-0 flex-1 overflow-y-auto px-4 py-5"
-      >
-        <div className="chat-session-container mx-auto flex min-w-0 max-w-[var(--ol-width)] flex-col gap-5">
-          {snapshot.messages.length === 0 ? (
-            <div className="rounded-[var(--ol-panel-radius)] border border-[var(--ol-line)] bg-[var(--ol-card)] p-5 shadow-[var(--ol-shadow)]">
-              <div className="flex items-center gap-2 text-[15px] font-semibold text-[var(--ol-ink)]">
-                <SolarIcon name="bot" size={18} className="text-[var(--ol-cool)]" />
-                <span>OpenLumind 对话工作台已就绪</span>
-              </div>
-              <p className="mt-2 text-[13px] leading-relaxed text-[var(--ol-muted)]">
-                支持 8787 SSE 流式吐字、五项安全门禁拦截回执、8 类防闪烁信息卡片与快照重放。
-              </p>
-              {onRunDemo ? (
-                <div className="mt-4 flex flex-wrap gap-2">
-                  <Button type="button" variant="primary" size="sm" onClick={onRunDemo}>
-                    <SolarIcon name="bot" size={14} />
-                    <span>一键演示流式 + 工具门禁 + 8 类卡片</span>
-                  </Button>
-                </div>
-              ) : null}
+      {isEmpty ? (
+        <div className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto px-6 py-8">
+          <div className="flex w-full max-w-[740px] flex-col items-center">
+            <div className="mb-3 flex h-8 w-8 items-center justify-center rounded-full bg-[var(--ol-soft)]/70 text-[var(--ol-muted)]">
+              <SolarIcon name="assistant" size={16} />
             </div>
-          ) : (
-            snapshot.messages.map((msg) => (
-              <MessageBubble
-                key={msg.id}
-                message={msg}
-                cardRegistry={cardRegistry}
-              />
-            ))
-          )}
-        </div>
-      </div>
 
-      <ChatComposer
-        status={snapshot.status}
-        voiceStyle={voiceStyle}
-        contextUsedTokens={contextUsedTokens}
-        contextWindowTokens={contextWindowTokens}
-        onSend={(text) => {
-          setAutoFollow(true);
-          onSend(text);
-        }}
-        onStop={onStop}
-        onChangeVoiceStyle={onChangeVoiceStyle}
-        onCompact={onCompact}
-        onRunDemo={onRunDemo}
-      />
+            <h1 className="mb-6 text-center text-[28px] font-semibold tracking-tight text-[var(--ol-ink)]">
+              openlumind，接下来做什么？
+            </h1>
+
+            <ChatComposer
+              layout="floating"
+              status={snapshot.status}
+              voiceStyle={voiceStyle}
+              contextUsedTokens={contextUsedTokens}
+              contextWindowTokens={contextWindowTokens}
+              onSend={handleSend}
+              onStop={onStop}
+              onChangeVoiceStyle={onChangeVoiceStyle}
+              onCompact={onCompact}
+              onRunDemo={onRunDemo}
+            />
+
+            {onRunDemo ? (
+              <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={onRunDemo}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[var(--ol-line)]/70 bg-transparent px-3 py-1 text-[12px] text-[var(--ol-muted)] transition-colors hover:border-[var(--ol-line)] hover:bg-[var(--ol-soft)]/60 hover:text-[var(--ol-ink)]"
+                >
+                  <SolarIcon name="beaker" size={13} />
+                  <span>一键演示流式 + 工具门禁 + 8 类卡片</span>
+                </button>
+              </div>
+            ) : null}
+          </div>
+        </div>
+      ) : (
+        <>
+          <div
+            ref={scrollRef}
+            onScroll={handleScroll}
+            className="chat min-w-0 flex-1 overflow-y-auto px-4 py-6"
+          >
+            <div className="chat-session-container mx-auto flex min-w-0 max-w-[760px] flex-col gap-5">
+              {snapshot.messages.map((msg) => (
+                <MessageBubble
+                  key={msg.id}
+                  message={msg}
+                  cardRegistry={cardRegistry}
+                />
+              ))}
+            </div>
+          </div>
+
+          <ChatComposer
+            layout="docked"
+            status={snapshot.status}
+            voiceStyle={voiceStyle}
+            contextUsedTokens={contextUsedTokens}
+            contextWindowTokens={contextWindowTokens}
+            onSend={handleSend}
+            onStop={onStop}
+            onChangeVoiceStyle={onChangeVoiceStyle}
+            onCompact={onCompact}
+            onRunDemo={onRunDemo}
+          />
+        </>
+      )}
     </section>
   );
 }
