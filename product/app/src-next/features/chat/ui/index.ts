@@ -35,6 +35,20 @@ export {
   type ToolCallCardProps,
   type ToolCallDisplayStatus,
 } from "./ToolCallCard";
+export {
+  buildAssistantMetaSummary,
+  computeContextRingMetrics,
+  formatElapsedMs,
+  formatTokenCount,
+  normalizeAssistantTabs,
+  type AssistantHeaderTab,
+  type AssistantMessageMetaInput,
+  type AssistantMetaSummary,
+  type ContextRingMetrics,
+  type ContextRingTone,
+} from "./assistantMeta";
+export { AssistantHeader, type AssistantHeaderProps } from "./AssistantHeader";
+export { PixelMascot, type PixelMascotProps } from "./PixelMascot";
 export { MessageBubble, type MessageBubbleProps } from "./MessageBubble";
 export { ChatComposer, type ChatComposerProps } from "./ChatComposer";
 export {

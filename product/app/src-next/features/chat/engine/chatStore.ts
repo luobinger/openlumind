@@ -58,6 +58,12 @@ export interface ChatMessageRecord {
   createdAt: number;
   settled: boolean;
   error?: string;
+  /** 可选真实运行元数据（缺失时不渲染，绝不编造假数值） */
+  elapsedMs?: number;
+  inputTokens?: number;
+  outputTokens?: number;
+  costText?: string;
+  feedback?: "up" | "down";
 }
 
 export interface ChatStoreState {

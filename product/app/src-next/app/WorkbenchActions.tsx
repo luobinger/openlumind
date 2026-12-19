@@ -1,6 +1,9 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useState } from "react";
 import { SolarIcon } from "@/shared/icons";
-import { WorkbenchIcon } from "@/shared/icons/WorkbenchIcon";
+import {
+  AssistantHeader as ChatAssistantHeader,
+  type AssistantHeaderProps,
+} from "@/features/chat";
 import { getAllMenuItems, type MenuActionId } from "./menus";
 import type { AppearanceSettingsPort } from "@/features/settings/types";
 
@@ -32,37 +35,8 @@ export function QuickSettings({ port, open }: {
   </>;
 }
 
-export function AssistantHeader({ title, history, onNew, onClose, open }: {
-  title: string; history: ReactNode; onNew: () => void; onClose: () => void; open: (page: string) => void;
-}) {
-  const [visible, show] = useState(false);
-  const root = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!visible) return;
-    const outside = (e: PointerEvent) => { if (!root.current?.contains(e.target as Node)) show(false); };
-    const escape = (e: KeyboardEvent) => { if (e.key === "Escape") show(false); };
-    document.addEventListener("pointerdown", outside);
-    document.addEventListener("keydown", escape);
-    return () => {
-      document.removeEventListener("pointerdown", outside);
-      document.removeEventListener("keydown", escape);
-    };
-  }, [visible]);
-  return <div className="wb-sessions">
-    <div className="wb-session"><span className="truncate" title={title}>{title}</span>
-      <button title="关闭助手" onClick={onClose}>×</button>
-    </div>
-    <button title="新建对话" onClick={onNew}>+</button>
-    <div className="wb-session-tools" ref={root}>
-      <button title="阅读设置" onClick={() => open("reading")}>Aa</button>
-      <button title="安全与门禁" onClick={() => open("security")}><WorkbenchIcon name="monitor" size={15} /></button>
-      <button title="历史会话" aria-expanded={visible} onClick={() => show(!visible)}><SolarIcon name="history" size={17} /></button>
-      <button title="用户习惯和规则" onClick={() => open("memory")}><WorkbenchIcon name="more" size={18} /></button>
-      {visible && <div className="wb-popup wb-history" onClick={e => {
-        if ((e.target as Element).closest(".desk-sess, .desk-side-head button")) show(false);
-      }}>{history}</div>}
-    </div>
-  </div>;
+export function AssistantHeader(props: AssistantHeaderProps) {
+  return <ChatAssistantHeader {...props} />;
 }
 
 export function Commands({ run, close }: { run: (action: MenuActionId) => void; close: () => void }) {

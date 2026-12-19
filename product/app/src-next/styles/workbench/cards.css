@@ -924,3 +924,444 @@
   font-size: .84em;
   line-height: 1.48;
 }
+
+/* ===== UI-4B: Assistant Header Multi-Tab Strip, Message Meta/Actions, Composer Ring & Mascot ===== */
+
+:root:not([data-game="on"]) .wb-sessions.wb-assistant-header {
+  display: flex;
+  align-items: center;
+  height: 38px;
+  flex: none;
+  min-width: 0;
+  padding-left: 6px;
+  gap: 0;
+  background: var(--ol-card);
+  border-bottom: 1px solid var(--ol-line);
+  color: var(--ol-muted);
+}
+
+:root:not([data-game="on"]) .wb-assistant-header .wb-session-strip {
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  gap: 2px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  padding-right: 4px;
+}
+
+:root:not([data-game="on"]) .wb-assistant-header .wb-session-strip::-webkit-scrollbar {
+  display: none;
+}
+
+:root:not([data-game="on"]) .wb-assistant-header .wb-session-tab {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  max-width: 168px;
+  height: 28px;
+  gap: 4px;
+  padding: 0 6px 0 10px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ol-muted);
+  background: transparent;
+  transition: background-color var(--ol-fast), color var(--ol-fast);
+}
+
+:root:not([data-game="on"]) .wb-assistant-header .wb-session-tab:hover {
+  background: var(--ol-hover);
+  color: var(--ol-ink);
+}
+
+:root:not([data-game="on"]) .wb-assistant-header .wb-session-tab.wb-session-tab--active {
+  background: var(--ol-selected);
+  color: var(--ol-ink);
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1px var(--ol-line);
+}
+
+:root:not([data-game="on"]) .wb-assistant-header .wb-session-tab-trigger {
+  min-width: 0;
+  flex: 1 1 auto;
+  height: 100%;
+  padding: 0;
+  text-align: left;
+  font-size: inherit;
+  font-weight: inherit;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+
+:root:not([data-game="on"]) .wb-assistant-header .wb-session-tab-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  font-size: 14px;
+  line-height: 1;
+  color: var(--ol-muted);
+  background: transparent;
+  opacity: 0.55;
+  cursor: pointer;
+}
+
+:root:not([data-game="on"]) .wb-assistant-header .wb-session-tab-close:hover {
+  opacity: 1;
+  color: var(--ol-ink);
+  background: color-mix(in srgb, var(--ol-ink) 8%, transparent);
+}
+
+:root:not([data-game="on"]) .wb-assistant-header .wb-session-new {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  margin-left: 2px;
+  border: 0;
+  border-radius: 6px;
+  font-size: 16px;
+  color: var(--ol-muted);
+  background: transparent;
+  cursor: pointer;
+}
+
+:root:not([data-game="on"]) .wb-assistant-header .wb-session-new:hover {
+  color: var(--ol-ink);
+  background: var(--ol-hover);
+}
+
+:root:not([data-game="on"]) .wb-assistant-header .wb-session-tools {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  height: 37px;
+  margin-left: auto;
+  padding: 0 6px 0 6px;
+  gap: 2px;
+  background: var(--ol-card);
+  border-left: 1px solid color-mix(in srgb, var(--ol-line) 65%, transparent);
+  box-shadow: inset 0 -1px var(--ol-line);
+}
+
+:root:not([data-game="on"]) .wb-assistant-header .wb-session-tools > button.wb-team-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: auto;
+  height: 26px;
+  gap: 4px;
+  padding: 0 8px;
+  margin-right: 2px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ol-cool);
+  background: color-mix(in srgb, var(--ol-cool) 8%, transparent);
+  white-space: nowrap;
+}
+
+:root:not([data-game="on"]) .wb-assistant-header .wb-session-tools > button.wb-team-btn:enabled:hover {
+  background: color-mix(in srgb, var(--ol-cool) 15%, transparent);
+}
+
+:root:not([data-game="on"]) .wb-assistant-header .wb-session-tools > button.wb-team-btn:disabled {
+  opacity: 0.78;
+  cursor: default;
+}
+
+/* Assistant message bottom metadata line & action bar */
+:root:not([data-game="on"]) .ol-msg-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 6px;
+  padding: 2px 4px;
+  font-family: var(--ol-mono);
+  font-size: 11px;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+  color: var(--ol-muted);
+  opacity: 0.78;
+}
+
+:root:not([data-game="on"]) .ol-msg-meta-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+:root:not([data-game="on"]) .ol-msg-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 2px;
+  padding-top: 2px;
+  opacity: 0.74;
+  transition: opacity var(--ol-fast);
+}
+
+:root:not([data-game="on"]) .msg.assistant:hover .ol-msg-actions,
+:root:not([data-game="on"]) .msg.assistant:focus-within .ol-msg-actions {
+  opacity: 1;
+}
+
+:root:not([data-game="on"]) .ol-msg-actions-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+:root:not([data-game="on"]) .ol-msg-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  min-width: 24px;
+  gap: 4px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 6px;
+  font-size: 11.5px;
+  color: var(--ol-muted);
+  background: transparent;
+  cursor: pointer;
+  transition: background-color var(--ol-fast), color var(--ol-fast);
+}
+
+:root:not([data-game="on"]) .ol-msg-action-btn:hover:not(:disabled) {
+  background: var(--ol-soft);
+  color: var(--ol-ink);
+}
+
+:root:not([data-game="on"]) .ol-msg-action-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
+:root:not([data-game="on"]) .ol-msg-feedback-btn[aria-pressed="true"][data-feedback="up"] {
+  color: var(--ol-cool);
+  background: color-mix(in srgb, var(--ol-cool) 12%, transparent);
+}
+
+:root:not([data-game="on"]) .ol-msg-feedback-btn[aria-pressed="true"][data-feedback="down"] {
+  color: var(--ol-warm);
+  background: color-mix(in srgb, var(--ol-warm) 12%, transparent);
+}
+
+:root:not([data-game="on"]) .ol-msg-more-wrap {
+  position: relative;
+}
+
+:root:not([data-game="on"]) .ol-msg-more-menu {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 4px);
+  z-index: 25;
+  min-width: 132px;
+  padding: 4px;
+  border: 1px solid var(--ol-line);
+  border-radius: 10px;
+  background: var(--ol-glass);
+  box-shadow: var(--ol-highlight), var(--ol-float);
+  backdrop-filter: var(--ol-blur);
+}
+
+:root:not([data-game="on"]) .ol-msg-more-menu > button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 28px;
+  gap: 7px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--ol-text);
+  background: transparent;
+  cursor: pointer;
+}
+
+:root:not([data-game="on"]) .ol-msg-more-menu > button:hover:not(:disabled) {
+  background: var(--ol-soft);
+  color: var(--ol-ink);
+}
+
+:root:not([data-game="on"]) .ol-msg-more-menu > button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* Composer polish, SVG context usage ring, and mascot positioning */
+:root:not([data-game="on"]) .wb-composer-wrap .wb-composer {
+  border-radius: 20px;
+  padding: 6px 8px 6px 6px;
+  border-color: color-mix(in srgb, var(--ol-ink) 14%, transparent);
+  box-shadow: var(--ol-highlight), var(--ol-float);
+}
+
+:root:not([data-game="on"]) .wb-composer-wrap .wb-composer textarea {
+  padding: 8px 10px 4px;
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+:root:not([data-game="on"]) .wb-composer-wrap .wb-composer-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 2px 2px 2px 6px;
+}
+
+:root:not([data-game="on"]) .wb-composer-wrap .wb-composer-tools > button:first-child {
+  width: 26px;
+  height: 26px;
+  margin-right: 0;
+}
+
+:root:not([data-game="on"]) .wb-composer-wrap .wb-composer-tools .wb-model {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  padding: 0 7px;
+  gap: 5px;
+}
+
+:root:not([data-game="on"]) .wb-composer-wrap .wb-composer-tools .wb-model:hover {
+  background: var(--ol-hover);
+}
+
+:root:not([data-game="on"]) .wb-composer-wrap .wb-composer-right {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  margin-left: auto;
+  gap: 4px;
+}
+
+:root:not([data-game="on"]) .wb-composer-wrap .wb-voice {
+  margin-left: 0;
+  width: 28px;
+  height: 28px;
+}
+
+:root:not([data-game="on"]) .wb-composer-wrap .wb-composer-tools .wb-send {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+}
+
+:root:not([data-game="on"]) .wb-composer-wrap .wb-context-ring {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 999px;
+  font-family: var(--ol-mono);
+  font-size: 11.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--ol-muted);
+  background: transparent;
+  white-space: nowrap;
+}
+
+:root:not([data-game="on"]) .wb-composer-wrap .wb-context-ring:enabled:hover {
+  background: var(--ol-hover);
+  color: var(--ol-ink);
+}
+
+:root:not([data-game="on"]) .wb-composer-wrap .wb-context-ring:disabled {
+  cursor: default;
+  opacity: 0.78;
+}
+
+:root:not([data-game="on"]) .wb-context-ring-track {
+  stroke: var(--ol-line);
+}
+
+:root:not([data-game="on"]) .wb-context-ring-fill {
+  stroke: var(--ol-cool);
+  transition: stroke-dashoffset var(--ol-fast);
+}
+
+:root:not([data-game="on"]) .wb-context-ring[data-tone="warning"] .wb-context-ring-fill {
+  stroke: var(--ol-warning);
+}
+
+:root:not([data-game="on"]) .wb-context-ring[data-tone="danger"] .wb-context-ring-fill {
+  stroke: var(--ol-danger);
+}
+
+:root:not([data-game="on"]) .wb-mascot-dock-bar {
+  display: flex;
+  justify-content: flex-end;
+  align-items: flex-end;
+  width: 100%;
+  max-width: 740px;
+  margin: 0 auto -12px;
+  padding-inline: 24px;
+  pointer-events: none;
+  position: relative;
+  z-index: 2;
+}
+
+:root:not([data-game="on"]) .wb-mascot-dock-btn {
+  display: inline-flex;
+  align-items: flex-end;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  pointer-events: auto;
+  transition: transform var(--ol-fast), opacity var(--ol-fast);
+}
+
+:root:not([data-game="on"]) .wb-mascot-dock-btn:hover {
+  transform: translateY(-2px);
+}
+
+:root:not([data-game="on"]) .wb-mascot-dock-bar .wb-mascot--docked {
+  position: relative;
+  left: auto;
+  bottom: auto;
+  display: block;
+}
+
+:root:not([data-game="on"]) .wb-mascot-peek-btn {
+  height: 18px;
+  padding: 0 8px;
+  border: 1px solid var(--ol-line);
+  border-bottom: 0;
+  border-radius: 8px 8px 0 0;
+  background: var(--ol-card);
+  color: var(--ol-muted);
+  font-size: 10px;
+  cursor: pointer;
+  pointer-events: auto;
+  opacity: 0.72;
+}
+
+:root:not([data-game="on"]) .wb-mascot-peek-btn:hover {
+  opacity: 1;
+  color: var(--ol-ink);
+}

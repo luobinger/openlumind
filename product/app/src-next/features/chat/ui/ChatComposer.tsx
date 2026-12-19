@@ -13,6 +13,7 @@ import { SolarIcon } from "../../../shared/icons";
 import { cn } from "../../../shared/ui";
 import type { ChatTurnStatus } from "../engine";
 import type { VoiceStyle } from "../markdown";
+import { computeContextRingMetrics } from "./assistantMeta";
 import {
   MAX_ATTACHMENT_COUNT,
   formatAttachmentSize,
@@ -21,6 +22,7 @@ import {
   validateAttachmentBatch,
   type ChatAttachment,
 } from "./attachments";
+import { PixelMascot } from "./PixelMascot";
 
 const VOICE_STYLE_OPTIONS: ReadonlyArray<{ id: VoiceStyle; label: string }> = [
   { id: "default", label: "默认" },
@@ -52,6 +54,8 @@ export interface ChatComposerProps {
   maxAttachments?: number;
   /** `floating` 用于空态居中直摆；`docked` 用于消息流底部居中锚定 */
   layout?: "floating" | "docked";
+  /** 可选：显式控制是否显示环形上下文进度圈（默认 docked 始终显示，floating 仅在有真实用量时显示） */
+  showContextRing?: boolean;
   className?: string;
 }
 
@@ -72,6 +76,7 @@ export function ChatComposer({
   onExternalAttachmentPathsHandled,
   maxAttachments = MAX_ATTACHMENT_COUNT,
   layout = "docked",
+  showContextRing,
   className,
 }: ChatComposerProps) {
   const [draft, setDraft] = useState("");
@@ -283,12 +288,13 @@ export function ChatComposer({
     };
   }, [menuOpen]);
 
-  const usedK = Math.round(contextUsedTokens / 1000);
-  const totalK = Math.round(contextWindowTokens / 1000);
-  const ratio =
-    contextWindowTokens > 0
-      ? Math.min(100, Math.round((contextUsedTokens / contextWindowTokens) * 100))
-      : 0;
+  const ringRadius = 5.5;
+  const ring = computeContextRingMetrics(contextUsedTokens, contextWindowTokens, ringRadius);
+  const { usedK, totalK, percent: ratio } = ring;
+  const shouldShowContextRing =
+    showContextRing !== undefined
+      ? showContextRing
+      : layout === "docked" || contextUsedTokens > 0;
   const currentVoiceLabel =
     VOICE_STYLE_OPTIONS.find((opt) => opt.id === voiceStyle)?.label ?? "默认";
 
@@ -304,13 +310,7 @@ export function ChatComposer({
         layout === "floating" ? className : undefined,
       )}
     >
-      {layout === "floating" && <svg className="wb-mascot" aria-hidden="true" width="36" height="39" viewBox="0 0 12 13" shapeRendering="crispEdges">
-        <path className="hat" d="M3 0h6v3H3zM2 3h8v1H2z"/>
-        <path className="red" d="M3 2h2v1H3z"/><path className="gold" d="M5 2h2v1H5z"/><path className="green" d="M7 2h2v1H7z"/>
-        <path className="body" d="M2 4h8v1h1v2h1v2h-1v1H1V9H0V7h1V5h1z"/>
-        <path className="shade" d="M10 6h1v4h-1zM2 10h8v1H2zM2 11h2v2H2zM8 11h2v2H8z"/>
-        <path className="eyes" d="M3 6h1v2H3zM8 6h1v2H8z"/>
-      </svg>}
+      {layout === "floating" && <PixelMascot variant="floating" />}
       <input
         ref={fileInputRef}
         type="file"
@@ -423,14 +423,61 @@ export function ChatComposer({
           </div>}
         </div>
         {modelSlot}
-        <button disabled title="语音输入尚未接入" className="wb-voice"><WorkbenchIcon name="mic" size={17} /></button>
-        {isStreaming ? (
-          <button className="wb-send" onClick={onStop} aria-label="停止生成">■</button>
-        ) : (
-          <button className="wb-send" disabled={!hasPayload || isCompacting} onClick={submitDraft} aria-label="发送">
-            <WorkbenchIcon name="send" size={18} />
-          </button>
-        )}
+        <div className="wb-composer-right">
+          {shouldShowContextRing ? (
+            <button
+              type="button"
+              data-ol-context-ring="true"
+              data-tone={ring.tone}
+              className="wb-context-ring"
+              disabled={isStreaming || isCompacting || !onCompact}
+              onClick={() => onCompact?.()}
+              title={
+                onCompact
+                  ? `上下文 ${usedK}k / ${totalK}k (${ratio}%) · 点击触发轻量压缩`
+                  : `上下文 ${usedK}k / ${totalK}k (${ratio}%)`
+              }
+              aria-label={`上下文使用率 ${ratio}%，${usedK}k / ${totalK}k`}
+            >
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 14 14"
+                aria-hidden="true"
+                className="-rotate-90 shrink-0"
+              >
+                <circle
+                  cx="7"
+                  cy="7"
+                  r={ringRadius}
+                  fill="none"
+                  strokeWidth="1.6"
+                  className="wb-context-ring-track"
+                />
+                <circle
+                  cx="7"
+                  cy="7"
+                  r={ringRadius}
+                  fill="none"
+                  strokeWidth="1.6"
+                  strokeLinecap="round"
+                  strokeDasharray={ring.circumference}
+                  strokeDashoffset={ring.dashOffset}
+                  className="wb-context-ring-fill"
+                />
+              </svg>
+              <span>{ratio}%</span>
+            </button>
+          ) : null}
+          <button disabled title="语音输入尚未接入" className="wb-voice"><WorkbenchIcon name="mic" size={17} /></button>
+          {isStreaming ? (
+            <button className="wb-send" onClick={onStop} aria-label="停止生成">■</button>
+          ) : (
+            <button className="wb-send" disabled={!hasPayload || isCompacting} onClick={submitDraft} aria-label="发送">
+              <WorkbenchIcon name="send" size={18} />
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );

@@ -12,6 +12,7 @@ import type { ChatAttachment } from "./attachments";
 import { ChatComposer } from "./ChatComposer";
 import { resolveJumpMessage, type ChatJumpTarget } from "./jumpToMessage";
 import { MessageBubble } from "./MessageBubble";
+import { PixelMascot } from "./PixelMascot";
 import { useChatStore } from "./useChatStore";
 
 export interface ChatGateBanner {
@@ -23,6 +24,8 @@ export interface ChatGateBanner {
 export type { ChatJumpTarget } from "./jumpToMessage";
 
 export interface ChatStreamViewProps {
+  /** 可选顶部会话标签栏槽位（便于宿主直接嵌入 AssistantHeader） */
+  headerSlot?: React.ReactNode;
   modelSlot?: React.ReactNode;
   execution?: "agent" | "ask";
   onExecution?: (value: "agent" | "ask") => void;
@@ -46,6 +49,12 @@ export interface ChatStreamViewProps {
   onSend: (text: string, attachments?: readonly ChatAttachment[]) => void;
   onEditAndResend?: (messageId: string, newText: string) => void;
   onRegenerate?: (assistantMessageId: string) => void;
+  /** 可选：消息赞踩受控状态表 */
+  feedbackByMessageId?: Readonly<Record<string, "up" | "down">>;
+  /** 可选：消息赞踩反馈回调 */
+  onFeedback?: (messageId: string, feedback: "up" | "down") => void;
+  /** 可选：是否显示对话态输入框右上方吉祥物（默认 true，可收起） */
+  showMascot?: boolean;
   onPickAttachments?: () => Promise<readonly ChatAttachment[] | readonly string[] | null | undefined>;
   loadAttachmentPaths?: (paths: readonly string[]) => Promise<readonly ChatAttachment[]>;
   onStop: () => void;
@@ -64,6 +73,7 @@ function summarizeDraftPreview(draft: PendingStreamDraft): string {
 }
 
 function ChatStreamViewInner({
+  headerSlot,
   modelSlot, execution, onExecution,
   store,
   cardRegistry,
@@ -82,6 +92,9 @@ function ChatStreamViewInner({
   onSend,
   onEditAndResend,
   onRegenerate,
+  feedbackByMessageId,
+  onFeedback,
+  showMascot = true,
   onPickAttachments,
   loadAttachmentPaths,
   onStop,
@@ -95,6 +108,7 @@ function ChatStreamViewInner({
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [autoFollow, setAutoFollow] = useState(true);
   const [jumpResult, setJumpResult] = useState<{ id?: string; snippet?: string } | null>(null);
+  const [mascotCollapsed, setMascotCollapsed] = useState(false);
   const isEmpty = snapshot.messages.length === 0;
   const isStreaming =
     snapshot.status === "streaming" ||
@@ -154,6 +168,7 @@ function ChatStreamViewInner({
       aria-label="流式对话流"
       className={cn("flex h-full min-h-0 flex-1 flex-col overflow-hidden", className)}
     >
+      {headerSlot}
       {jumpResult && !jumpResult.id ? (
         <div role="status" className="bg-[var(--ol-soft)] px-4 py-2 text-xs text-[var(--ol-text)]">
           未能定位该消息，可能已被编辑或隐藏。请重新搜索。
@@ -249,6 +264,8 @@ function ChatStreamViewInner({
                   cardRegistry={cardRegistry}
                   onEditAndResend={onEditAndResend}
                   onRegenerate={onRegenerate}
+                  feedback={feedbackByMessageId?.[msg.id]}
+                  onFeedback={onFeedback}
                   actionsDisabled={isStreaming}
                   highlighted={jumpResult?.id === msg.id}
                   hitSnippet={jumpResult?.id === msg.id ? jumpResult.snippet : undefined}
@@ -258,6 +275,34 @@ function ChatStreamViewInner({
           </div>
 
       )}
+      {!isEmpty && showMascot ? (
+        <div
+          className="wb-mascot-dock-bar self-end mr-3 -mb-1"
+          data-ol-mascot-dock={mascotCollapsed ? "collapsed" : "open"}
+        >
+          {mascotCollapsed ? (
+            <button
+              type="button"
+              onClick={() => setMascotCollapsed(false)}
+              aria-label="展开小助手吉祥物"
+              title="展开小助手吉祥物"
+              className="wb-mascot-peek-btn"
+            >
+              小助手
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setMascotCollapsed(true)}
+              aria-label="收起小助手吉祥物"
+              title="点击收起小助手"
+              className="wb-mascot-dock-btn"
+            >
+              <PixelMascot variant="docked" />
+            </button>
+          )}
+        </div>
+      ) : null}
           <ChatComposer
             modelSlot={modelSlot} execution={execution} onExecution={onExecution}
             layout={isEmpty ? "floating" : "docked"}

@@ -1,5 +1,16 @@
-import { useState, type KeyboardEvent } from "react";
-import { Check, Copy, Pencil, RotateCcw, X } from "lucide-react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import {
+  ArrowUpDown,
+  Check,
+  Clock,
+  Copy,
+  MoreHorizontal,
+  Pencil,
+  RotateCcw,
+  ThumbsDown,
+  ThumbsUp,
+  X,
+} from "lucide-react";
 import type {
   CardRendererContribution,
   ContributionRegistry,
@@ -8,6 +19,7 @@ import { SolarIcon } from "../../../shared/icons";
 import { Badge, cn } from "../../../shared/ui";
 import type { ChatMessageRecord } from "../engine";
 import { MarkdownView } from "../markdown";
+import { buildAssistantMetaSummary } from "./assistantMeta";
 import { formatAttachmentSize } from "./attachments";
 import { ToolCallCard } from "./ToolCallCard";
 
@@ -16,6 +28,10 @@ export interface MessageBubbleProps {
   cardRegistry?: ContributionRegistry<CardRendererContribution>;
   onEditAndResend?: (messageId: string, newText: string) => void;
   onRegenerate?: (assistantMessageId: string) => void;
+  /** 可选赞踩反馈状态（受控覆盖） */
+  feedback?: "up" | "down" | null;
+  /** 可选赞踩反馈回调 */
+  onFeedback?: (messageId: string, feedback: "up" | "down") => void;
   actionsDisabled?: boolean;
   /** 检索跳转命中的临时高亮状态 */
   highlighted?: boolean;
@@ -28,6 +44,8 @@ export function MessageBubble({
   cardRegistry,
   onEditAndResend,
   onRegenerate,
+  feedback,
+  onFeedback,
   actionsDisabled = false,
   highlighted = false,
   hitSnippet,
@@ -38,6 +56,46 @@ export function MessageBubble({
   const [editing, setEditing] = useState(false);
   const [editDraft, setEditDraft] = useState(message.content);
   const [previewImage, setPreviewImage] = useState<{ url: string; name: string } | null>(null);
+  const [localFeedback, setLocalFeedback] = useState<"up" | "down" | null>(
+    message.feedback ?? null,
+  );
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const moreMenuRef = useRef<HTMLDivElement | null>(null);
+
+  const activeFeedback = feedback !== undefined ? feedback : localFeedback;
+
+  useEffect(() => {
+    if (!moreMenuOpen) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (!moreMenuRef.current?.contains(event.target as Node)) {
+        setMoreMenuOpen(false);
+      }
+    };
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key === "Escape") setMoreMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [moreMenuOpen]);
+
+  const handleFeedback = (value: "up" | "down") => {
+    setLocalFeedback(value);
+    onFeedback?.(message.id, value);
+  };
+
+  const metaSummary =
+    message.settled && message.role === "assistant"
+      ? buildAssistantMetaSummary({
+          elapsedMs: message.elapsedMs,
+          inputTokens: message.inputTokens,
+          outputTokens: message.outputTokens,
+          costText: message.costText,
+        })
+      : null;
 
   const handleCopy = async () => {
     try {
@@ -314,32 +372,115 @@ export function MessageBubble({
       ) : null}
 
       {message.settled && message.role === "assistant" ? (
-        <div className="flex items-center gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
-          {onRegenerate ? (
-            <button
-              type="button"
-              disabled={actionsDisabled}
-              onClick={() => onRegenerate(message.id)}
-              aria-label="重新生成"
-              title="重新生成"
-              className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-[6px] px-1.5 text-[11px] text-[var(--ol-muted)] transition-colors hover:bg-[var(--ol-soft)] hover:text-[var(--ol-ink)] disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              <RotateCcw className="h-3 w-3" />
-              <span>重新生成</span>
-            </button>
+        <div className="flex flex-col gap-0.5">
+          {metaSummary ? (
+            <div className="ol-msg-meta" data-ol-message-meta={message.id}>
+              {metaSummary.elapsedLabel ? (
+                <span className="ol-msg-meta-item" title="生成耗时">
+                  <Clock className="h-3 w-3 shrink-0" />
+                  <span>{metaSummary.elapsedLabel}</span>
+                </span>
+              ) : null}
+              {metaSummary.tokensLabel ? (
+                <span className="ol-msg-meta-item" title="输入 / 输出 Token">
+                  <ArrowUpDown className="h-3 w-3 shrink-0" />
+                  <span>{metaSummary.tokensLabel}</span>
+                </span>
+              ) : null}
+              <span className="ol-msg-meta-item" title="预估费用">
+                {metaSummary.costLabel}
+              </span>
+            </div>
           ) : null}
-          {message.content ? (
-            <button
-              type="button"
-              onClick={() => void handleCopy()}
-              aria-label="复制回复"
-              title="复制回复"
-              className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-[6px] px-1.5 text-[11px] text-[var(--ol-muted)] transition-colors hover:bg-[var(--ol-soft)] hover:text-[var(--ol-ink)]"
-            >
-              {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-              <span>{copied ? "已复制" : "复制"}</span>
-            </button>
-          ) : null}
+
+          <div className="ol-msg-actions" data-ol-message-actions={message.id}>
+            <div className="ol-msg-actions-group">
+              <button
+                type="button"
+                data-feedback="up"
+                aria-label="赞"
+                title="赞"
+                aria-pressed={activeFeedback === "up"}
+                onClick={() => handleFeedback("up")}
+                className="ol-msg-action-btn ol-msg-feedback-btn"
+              >
+                <ThumbsUp className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                data-feedback="down"
+                aria-label="踩"
+                title="踩"
+                aria-pressed={activeFeedback === "down"}
+                onClick={() => handleFeedback("down")}
+                className="ol-msg-action-btn ol-msg-feedback-btn"
+              >
+                <ThumbsDown className="h-3.5 w-3.5" />
+              </button>
+            </div>
+
+            <div className="ol-msg-actions-group">
+              {message.content ? (
+                <button
+                  type="button"
+                  onClick={() => void handleCopy()}
+                  aria-label={copied ? "已复制" : "复制回复"}
+                  title={copied ? "已复制" : "复制回复"}
+                  className="ol-msg-action-btn"
+                >
+                  {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                </button>
+              ) : null}
+              <div ref={moreMenuRef} className="ol-msg-more-wrap">
+                <button
+                  type="button"
+                  aria-label="更多操作"
+                  title="更多操作"
+                  aria-expanded={moreMenuOpen}
+                  aria-haspopup="menu"
+                  onClick={() => setMoreMenuOpen((prev) => !prev)}
+                  className="ol-msg-action-btn"
+                >
+                  <MoreHorizontal className="h-3.5 w-3.5" />
+                </button>
+                {moreMenuOpen ? (
+                  <div role="menu" className="ol-msg-more-menu">
+                    {onRegenerate ? (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        disabled={actionsDisabled}
+                        onClick={() => {
+                          setMoreMenuOpen(false);
+                          onRegenerate(message.id);
+                        }}
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" />
+                        <span>重新生成</span>
+                      </button>
+                    ) : null}
+                    {message.content ? (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setMoreMenuOpen(false);
+                          void handleCopy();
+                        }}
+                      >
+                        {copied ? (
+                          <Check className="h-3.5 w-3.5" />
+                        ) : (
+                          <Copy className="h-3.5 w-3.5" />
+                        )}
+                        <span>{copied ? "已复制" : "复制全文"}</span>
+                      </button>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+            </div>
+          </div>
         </div>
       ) : null}
     </article>
