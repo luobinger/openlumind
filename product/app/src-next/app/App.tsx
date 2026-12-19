@@ -21,6 +21,7 @@ import {
   resolveRunCommandForFile,
 } from "@/app/runFile";
 import { installGlobalShortcuts } from "@/app/shortcuts";
+import { mountWatchdogHeartbeat } from "@/app/watchdogHeartbeat";
 import { WindowFrame, type WindowNotification } from "@/app/WindowFrame";
 import { useWindowMenuActions } from "@/app/useWindowMenuActions";
 
@@ -275,6 +276,9 @@ function KernelApp() {
         },
       }),
     });
+
+    // UI 主线程心跳（watchdog_beat）随 App 挂载/卸载启停；仅 Tauri 桌面宿主生效。
+    scopeStore.add(mountWatchdogHeartbeat());
 
     void kernel.mountWindowLifecycle();
 
