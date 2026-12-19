@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { ErrorBoundary } from "../../shared/ErrorBoundary";
 import { SolarIcon } from "../../shared/icons/solarIcons";
+import { useI18n } from "../../shared/i18n";
 import { WorkbenchIcon } from "../../shared/icons/WorkbenchIcon";
 import { cn } from "../../shared/ui";
 import { ContextMenu, type ContextMenuEntry } from "../../shared/ui/ContextMenu";
@@ -204,6 +205,7 @@ function FileTreeRow({
   onCancelDelete: () => void;
   onNodeContextMenu: (event: MouseEvent<HTMLDivElement>, node: FileTreeNode) => void;
 }) {
+  const { t } = useI18n();
   const isSelected = selectedPath === node.path;
   const isRenaming = renamingPath === node.path;
   const isConfirmingDelete = confirmDeletePath === node.path;
@@ -234,7 +236,7 @@ function FileTreeRow({
           >
             <input
               autoFocus
-              aria-label="重命名"
+              aria-label={t("tree.rename")}
               value={renameDraft}
               onChange={(e) => onRenameDraftChange(e.target.value)}
               onKeyDown={(e) => {
@@ -247,14 +249,14 @@ function FileTreeRow({
             />
             <button
               type="submit"
-              title="确认重命名"
+              title={t("tree.confirmRename")}
               className="cursor-pointer rounded-[4px] p-0.5 text-[var(--ol-ink)] hover:bg-[var(--ol-card)]"
             >
               <Check size={12} />
             </button>
             <button
               type="button"
-              title="取消重命名"
+              title={t("tree.cancelRename")}
               onClick={onCancelRename}
               className="cursor-pointer rounded-[4px] p-0.5 text-[var(--ol-muted)] hover:text-[var(--ol-ink)]"
             >
@@ -301,19 +303,19 @@ function FileTreeRow({
               <div className="flex shrink-0 items-center gap-1">
                 <button
                   type="button"
-                  title="确认移入回收站"
+                  title={t("tree.confirmDelete")}
                   onClick={() => onConfirmDelete(node.path)}
                   className="cursor-pointer rounded-[4px] bg-[var(--ol-danger-bg)] px-1.5 py-0.5 text-[10.5px] font-medium text-[var(--ol-danger)]"
                 >
-                  删除
+                  {t("tree.delete")}
                 </button>
                 <button
                   type="button"
-                  title="取消"
+                  title={t("tree.cancel")}
                   onClick={onCancelDelete}
                   className="cursor-pointer rounded-[4px] px-1 py-0.5 text-[10.5px] text-[var(--ol-muted)] hover:text-[var(--ol-ink)]"
                 >
-                  取消
+                  {t("tree.cancel")}
                 </button>
               </div>
             ) : (
@@ -322,7 +324,7 @@ function FileTreeRow({
                   <>
                     <button
                       type="button"
-                      title="在此目录新建文件"
+                      title={t("tree.newFileInDir")}
                       onClick={(e) => {
                         e.stopPropagation();
                         onStartCreate("file", node.path);
@@ -333,7 +335,7 @@ function FileTreeRow({
                     </button>
                     <button
                       type="button"
-                      title="在此目录新建文件夹"
+                      title={t("tree.newDirInDir")}
                       onClick={(e) => {
                         e.stopPropagation();
                         onStartCreate("dir", node.path);
@@ -346,7 +348,7 @@ function FileTreeRow({
                 ) : null}
                 <button
                   type="button"
-                  title="重命名"
+                  title={t("tree.rename")}
                   onClick={(e) => {
                     e.stopPropagation();
                     onStartRename(node);
@@ -357,7 +359,7 @@ function FileTreeRow({
                 </button>
                 <button
                   type="button"
-                  title="移入回收站"
+                  title={t("tree.moveToTrash")}
                   onClick={(e) => {
                     e.stopPropagation();
                     onRequestDelete(node.path);
@@ -421,6 +423,7 @@ function FileTreePanelInner({
   createFileRequest = 0,
   className,
 }: FileTreePanelProps) {
+  const { t } = useI18n();
   const ownedStore = useMemo(() => (injectedStore ? null : createWorkspaceStore()), [injectedStore]);
   const store = injectedStore ?? ownedStore!;
 
@@ -559,20 +562,20 @@ function FileTreePanelInner({
       return [
         {
           id: "new-file",
-          label: "新建文件",
+          label: t("tree.newFile"),
           icon: <FilePlus size={13} />,
           onSelect: () => handleStartCreate("file", rootPath),
         },
         {
           id: "new-dir",
-          label: "新建文件夹",
+          label: t("tree.newFolder"),
           icon: <FolderPlus size={13} />,
           onSelect: () => handleStartCreate("dir", rootPath),
         },
         { type: "separator", id: "sep-blank-refresh" },
         {
           id: "refresh-dir",
-          label: "刷新目录",
+          label: t("tree.refresh"),
           icon: <RefreshCw size={13} />,
           onSelect: () => void store.refreshDir(rootPath).catch(() => {}),
         },
@@ -584,39 +587,39 @@ function FileTreePanelInner({
       return [
         {
           id: "new-file",
-          label: "新建文件",
+          label: t("tree.newFile"),
           icon: <FilePlus size={13} />,
           onSelect: () => handleStartCreate("file", target.path),
         },
         {
           id: "new-dir",
-          label: "新建文件夹",
+          label: t("tree.newFolder"),
           icon: <FolderPlus size={13} />,
           onSelect: () => handleStartCreate("dir", target.path),
         },
         { type: "separator", id: "sep-dir-edit" },
         {
           id: "rename",
-          label: "重命名",
+          label: t("tree.rename"),
           icon: <Pencil size={13} />,
           onSelect: () => handleStartRename(target),
         },
         {
           id: "copy-path",
-          label: "复制路径",
+          label: t("tree.copyPath"),
           icon: <Copy size={13} />,
           onSelect: () => void copyTextToClipboard(target.path),
         },
         {
           id: "refresh-dir",
-          label: "刷新目录",
+          label: t("tree.refresh"),
           icon: <RefreshCw size={13} />,
           onSelect: () => void store.refreshDir(target.path).catch(() => {}),
         },
         { type: "separator", id: "sep-dir-danger" },
         {
           id: "delete",
-          label: "删除",
+          label: t("tree.delete"),
           icon: <Trash2 size={13} />,
           danger: true,
           onSelect: () => setConfirmDeletePath(target.path),
@@ -627,7 +630,7 @@ function FileTreePanelInner({
     return [
       {
         id: "open",
-        label: "打开",
+        label: t("tree.open"),
         icon: <FileIcon size={13} />,
         onSelect: () => {
           store.selectPath(target.path);
@@ -637,26 +640,26 @@ function FileTreePanelInner({
       { type: "separator", id: "sep-file-edit" },
       {
         id: "rename",
-        label: "重命名",
+        label: t("tree.rename"),
         icon: <Pencil size={13} />,
         onSelect: () => handleStartRename(target),
       },
       {
         id: "copy-path",
-        label: "复制路径",
+        label: t("tree.copyPath"),
         icon: <Copy size={13} />,
         onSelect: () => void copyTextToClipboard(target.path),
       },
       { type: "separator", id: "sep-file-danger" },
       {
         id: "delete",
-        label: "删除",
+        label: t("tree.delete"),
         icon: <Trash2 size={13} />,
         danger: true,
         onSelect: () => setConfirmDeletePath(target.path),
       },
     ];
-  }, [contextMenu, onOpenFile, state.rootPath, store]);
+  }, [contextMenu, onOpenFile, state.rootPath, store, t]);
 
   return (
     <div
@@ -665,12 +668,12 @@ function FileTreePanelInner({
     >
       <div className="wb-tree-bar">
         <span className="truncate uppercase" title={state.rootPath ?? undefined}>
-          {state.rootName ? state.rootName.toUpperCase() : "未打开文件夹"}
+          {state.rootName ? state.rootName.toUpperCase() : t("tree.noFolder")}
         </span>
         <div className="flex shrink-0 gap-0.5">
           <button
             type="button"
-            title="新建文件"
+            title={t("tree.newFile")}
             disabled={!state.rootPath}
             onClick={() => state.rootPath && handleStartCreate("file", state.rootPath)}
           >
@@ -678,7 +681,7 @@ function FileTreePanelInner({
           </button>
           <button
             type="button"
-            title="新建文件夹"
+            title={t("tree.newFolder")}
             disabled={!state.rootPath}
             onClick={() => state.rootPath && handleStartCreate("dir", state.rootPath)}
           >
@@ -686,7 +689,7 @@ function FileTreePanelInner({
           </button>
           <button
             type="button"
-            title="刷新目录"
+            title={t("tree.refresh")}
             disabled={!state.rootPath || state.loading}
             onClick={() => void store.refreshDir().catch(() => {})}
           >
@@ -707,7 +710,7 @@ function FileTreePanelInner({
           </div>
           <button
             type="button"
-            aria-label="关闭错误提示"
+            aria-label={t("tree.closeError")}
             onClick={() => store.clearError()}
             className="shrink-0 cursor-pointer rounded-[4px] p-0.5 hover:bg-[var(--ol-card)]"
           >
@@ -730,8 +733,8 @@ function FileTreePanelInner({
           </span>
           <input
             autoFocus
-            aria-label={pendingCreate.kind === "file" ? "新文件名" : "新文件夹名"}
-            placeholder={pendingCreate.kind === "file" ? "输入文件名…" : "输入文件夹名…"}
+            aria-label={pendingCreate.kind === "file" ? t("tree.newFileName") : t("tree.newFolderName")}
+            placeholder={pendingCreate.kind === "file" ? t("tree.fileNamePlaceholder") : t("tree.folderNamePlaceholder")}
             value={createDraft}
             onChange={(e) => setCreateDraft(e.target.value)}
             onKeyDown={(e) => {
@@ -744,14 +747,14 @@ function FileTreePanelInner({
           />
           <button
             type="submit"
-            title="确认创建"
+            title={t("tree.confirmCreate")}
             className="cursor-pointer rounded-[4px] p-0.5 text-[var(--ol-ink)] hover:bg-[var(--ol-hover)]"
           >
             <Check size={12} />
           </button>
           <button
             type="button"
-            title="取消创建"
+            title={t("tree.cancelCreate")}
             onClick={() => setPendingCreate(null)}
             className="cursor-pointer rounded-[4px] p-0.5 text-[var(--ol-muted)] hover:text-[var(--ol-ink)]"
           >
@@ -768,15 +771,15 @@ function FileTreePanelInner({
         >
           <div className="wb-empty empty">
             <WorkbenchIcon name="folderArt" size={96} />
-            <p>打开一个文件夹以开始。</p>
+            <p>{t("tree.openToStart")}</p>
             <button className="wb-primary" onClick={handleOpenFolder} disabled={state.loading}>
-              {state.loading ? "正在打开…" : "打开文件夹…"}
+              {state.loading ? t("tree.opening") : t("tree.openFolder")}
             </button>
           </div>
 
           {state.recentWorkspaces.length > 0 ? (
             <div className="flex flex-col gap-1">
-              <div className="px-1 text-[11px] font-medium text-[var(--ol-muted)]">最近打开</div>
+              <div className="px-1 text-[11px] font-medium text-[var(--ol-muted)]">{t("tree.recent")}</div>
               <ul className="flex flex-col gap-0.5">
                 {state.recentWorkspaces.map((item) => (
                   <li key={item.path}>
@@ -828,7 +831,7 @@ function FileTreePanelInner({
           {rootExpanded ? (
             state.tree.length === 0 ? (
               <div className="px-2 py-4 text-center text-[11.5px] text-[var(--ol-muted)]">
-                目录为空
+                {t("tree.emptyDir")}
               </div>
             ) : (
               <ul>
@@ -868,7 +871,7 @@ function FileTreePanelInner({
         y={contextMenu?.y ?? 0}
         items={contextMenuItems}
         onClose={closeContextMenu}
-        ariaLabel="文件树操作菜单"
+        ariaLabel={t("tree.actionsMenu")}
       />
     </div>
   );

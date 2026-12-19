@@ -62,6 +62,7 @@ import { syncDesktopDocument } from "@/features/workbench/desktopState";
 import { WorkflowPanel } from "@/features/workflow";
 import { FileTreePanel } from "@/features/workspace";
 import { ErrorBoundary } from "@/shared/ErrorBoundary";
+import { useI18n } from "@/shared/i18n";
 import { DisposableStore } from "@/shared/disposable";
 
 // 首屏拆包绝对红线：Monaco / xterm / Three.js 所属面板全部使用 React.lazy 按需拆包，禁止静态导入
@@ -90,6 +91,7 @@ export function App() {
 }
 
 function KernelApp() {
+  const { locale, t } = useI18n();
   const [kernel] = useState(() => createAppKernel());
   const [activeMode, setActiveMode] = useState<LayoutMode>(() => readLayout());
   const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth >= 648);
@@ -287,7 +289,7 @@ function KernelApp() {
     void kernel.chatOrchestrator.switchSession(activeSessionId).catch((error) => {
       if (!current || kernel.sessionsStore.getSnapshot().activeSessionId !== activeSessionId) return;
       kernel.sessionsStore.setActiveSession(kernel.chatOrchestrator.getState().sessionId);
-      setSessionError(`无法打开会话：${String(error)}`);
+      setSessionError(t("app.loadOpenSessionFailed", { error: String(error) }));
     });
     return () => { current = false; };
   }, [activeSessionId, kernel]);
@@ -302,7 +304,7 @@ function KernelApp() {
     (modeId: LayoutMode) => {
       const previousMode = activeMode;
       const result = saveLayout(modeId);
-      if (!result.ok) setSessionError("界面模式仅本次生效，无法保存到本机。");
+      if (!result.ok) setSessionError(t("app.layoutSaveFailed"));
       setActiveMode(modeId);
       setRightPanelOpen(false);
       setCenterTab("split");
@@ -336,7 +338,7 @@ function KernelApp() {
   const handleNewSessionInFolder = useCallback((project: string) => {
     setSettingsOpen(false);
     if (!kernel.isTauriRuntime) {
-      setSessionError("网页预览无法访问本机会话库，请在桌面端新建对话。");
+      setSessionError(t("app.previewNoLocalSessions"));
       return;
     }
     setSessionError(null);
@@ -348,13 +350,13 @@ function KernelApp() {
     // 分组路径来自会话历史，不能直接拿它授予项目访问权限。
     void (async () => {
       if (project && project !== kernel.workspaceStore.getSnapshot().rootPath) {
-        const selected = await openDirectoryDialog({ title: "选择会话所在文件夹", defaultPath: project });
+        const selected = await openDirectoryDialog({ title: t("app.chooseSessionFolder"), defaultPath: project });
         if (!selected) return;
-        if (selected !== project) throw new Error("所选目录与会话文件夹不一致，未创建会话。");
+        if (selected !== project) throw new Error(t("app.sessionFolderMismatch"));
         await kernel.workspaceStore.openWorkspace(selected);
       }
       await kernel.sessionsStore.createSession({ project, mode: activeMode === "ide" ? "ide" : "chat" });
-    })().catch((error) => setSessionError(`无法新建对话：${String(error)}`));
+    })().catch((error) => setSessionError(t("app.newChatFailed", { error: String(error) })));
   }, [activeMode, kernel]);
 
   const handleNewSession = useCallback(
@@ -450,12 +452,12 @@ function KernelApp() {
     }
     const filePath = kernel.editorStore.getSnapshot().activeTab?.path ?? null;
     if (!filePath) {
-      setSessionError(getRunUnsupportedMessage(null));
+      setSessionError(getRunUnsupportedMessage(null, locale));
       return;
     }
     const command = resolveRunCommandForFile(filePath);
     if (!command) {
-      setSessionError(getRunUnsupportedMessage(filePath));
+      setSessionError(getRunUnsupportedMessage(filePath, locale));
       return;
     }
     setSessionError(null);
@@ -489,22 +491,22 @@ function KernelApp() {
           targetId = await kernel.terminalStore.createSession(root ? { cwd: root } : {});
         }
         if (!kernel.isTauriRuntime) {
-          setSessionError(`网页预览模式无法执行终端命令，请在桌面端运行：${command}`);
+          setSessionError(t("app.previewTerminalUnsupported", { command }));
           return;
         }
         const created = kernel.terminalStore
           .getSnapshot()
           .sessions.find((session) => session.id === targetId);
         if (created && created.backendId === null) {
-          setSessionError(created.error ? `终端启动失败：${created.error}` : "终端会话尚未就绪");
+          setSessionError(created.error ? t("app.terminalStartFailed", { error: created.error }) : t("app.terminalNotReady"));
           return;
         }
         await kernel.terminalStore.writeInput(targetId, `${command}\r`);
       } catch (err) {
-        setSessionError(`运行文件失败：${err instanceof Error ? err.message : String(err)}`);
+        setSessionError(t("app.runFileFailed", { error: err instanceof Error ? err.message : String(err) }));
       }
     })();
-  }, [activeMode, centerTab, handleSelectMode, kernel]);
+  }, [activeMode, centerTab, handleSelectMode, kernel, locale, t]);
 
   const handleOpenFile = useCallback(
     (absPath: string) => {
@@ -685,13 +687,13 @@ function KernelApp() {
   const accountLabel =
     accountProfile?.displayName ||
     accountProfile?.email ||
-    (kernel.isTauriRuntime ? "未登录" : "预览模式");
+    (kernel.isTauriRuntime ? t("app.notLoggedIn") : t("app.previewMode"));
   const accountPlan = accountProfile?.plan?.trim() || undefined;
   const accountHint = accountProfile
     ? accountProfile.isLocal && accountProfile.isAdmin
-      ? "已登录 · 本地超级管理员"
+      ? t("app.loggedInLocalAdmin")
       : accountProfile.isAuthenticated
-        ? "已登录"
+        ? t("app.loggedIn")
         : ""
     : "";
 
@@ -722,11 +724,11 @@ function KernelApp() {
       kernel.isTauriRuntime
         ? () =>
             openFileDialog({
-              title: "选择扩展安装包 (.zip)",
-              filters: [{ name: "扩展安装包 (.zip)", extensions: ["zip"] }],
+              title: t("app.chooseExtensionZip"),
+              filters: [{ name: t("app.extensionZipLabel"), extensions: ["zip"] }],
             })
         : undefined,
-    [kernel.isTauriRuntime],
+    [kernel.isTauriRuntime, t],
   );
 
   const handlePickDbFile = useMemo(
@@ -734,13 +736,13 @@ function KernelApp() {
       kernel.isTauriRuntime
         ? () =>
             openFileDialog({
-              title: "选择 SQLite 数据库文件",
+              title: t("app.chooseSqlite"),
               filters: [
-                { name: "SQLite 数据库", extensions: ["sqlite", "sqlite3", "db"] },
+                { name: t("app.sqliteLabel"), extensions: ["sqlite", "sqlite3", "db"] },
               ],
             })
         : undefined,
-    [kernel.isTauriRuntime],
+    [kernel.isTauriRuntime, t],
   );
 
   const extensionsSlot = useMemo(
@@ -762,17 +764,17 @@ function KernelApp() {
       setSidebarOpen(true);
       setLeftTab("files");
       void kernel.workspaceStore.openWorkspace(normalized).catch((error) => {
-        setSessionError(`克隆仓库后切换工作区失败：${String(error)}`);
+        setSessionError(t("app.cloneSwitchWorkspaceFailed", { error: String(error) }));
       });
     },
     [kernel],
   );
 
   const handleOpenRecentWorkspace = useCallback((targetPath: string) => {
-    if (!kernel.isTauriRuntime) { setSessionError("网页预览无法打开本地项目，请在桌面端选择文件夹。"); return; }
+    if (!kernel.isTauriRuntime) { setSessionError(t("app.previewOpenLocalProjectUnsupported")); return; }
     setSettingsOpen(false); setSidebarOpen(true); setLeftTab("files");
     void kernel.workspaceStore.openWorkspace(targetPath).catch((error) => setSessionError(String(error)));
-  }, [kernel]);
+  }, [kernel, t]);
   const handleCreateFileInRoot = useCallback(() => {
     if (!workspaceSnapshot.rootPath) return;
     setSettingsOpen(false); setSidebarOpen(true); setLeftTab("files"); setCreateFileRequest((c) => c + 1);
@@ -860,10 +862,10 @@ function KernelApp() {
     [activeFilePath],
   );
   const runFileTooltip = !activeFilePath
-    ? getRunUnsupportedMessage(null)
+    ? getRunUnsupportedMessage(null, locale)
     : activeRunCommand
-      ? `运行当前文件：${activeRunCommand}`
-      : getRunUnsupportedMessage(activeFilePath);
+      ? t("app.runActiveFileTitle", { command: activeRunCommand })
+      : getRunUnsupportedMessage(activeFilePath, locale);
 
   return (
     <ErrorBoundary scope="app-root">
@@ -935,7 +937,7 @@ function KernelApp() {
           {databaseOpen && !settingsOpen ? (
             <ErrorBoundary scope="database-panel">
               <aside
-                aria-label="数据库工具"
+                aria-label={t("app.databaseTool")}
                 data-ol-database-drawer="true"
                 className="absolute inset-y-0 right-0 z-20 flex w-[min(760px,94vw)] flex-col border-l border-[var(--ol-line)] bg-[var(--ol-paper)] shadow-[var(--ol-shadow)]"
               >
@@ -968,7 +970,7 @@ function KernelApp() {
                   editorStatus={editorStatus}
                   onToggleSidebar={handleToggleSidebar} sidebarSlot={activeMode === "desktop" && sidebarOpen ? sidebar : null}
                   assistantHeader={<AssistantHeader variant={activeMode === "desktop" ? "desktop" : "default"}
-                    title={sessionsSnapshot.sessions.find(s => s.id === activeSessionId)?.title || "新会话"}
+                    title={sessionsSnapshot.sessions.find(s => s.id === activeSessionId)?.title || t("app.newSession")}
                     tabs={assistantState.assistantTabs} onSelectTab={handleSelectSessionWithTab}
                     onCloseTab={assistantState.handleCloseTab} onOpenTeam={handleOpenTeam}
                     projectName={workspaceSnapshot.rootName} terminalOpen={terminalOpen} onToggleTerminal={() => handleAction("view.toggleTerminal")}
@@ -985,7 +987,7 @@ function KernelApp() {
                   onTerminalOpenChange={setTerminalOpen}
                   chatSlot={
                     activeSessionId && chatMeta.sessionId !== activeSessionId ? (
-                      <LazyPanelFallback label="会话历史" />
+                      <LazyPanelFallback label={t("app.sessionHistory")} />
                     ) : <ChatStreamView
                       key={chatMeta.sessionId}
                       store={kernel.chatOrchestrator.store}
@@ -1061,7 +1063,7 @@ function KernelApp() {
                     />
                   }
                   editorSlot={
-                    <Suspense fallback={<LazyPanelFallback label="Monaco 代码编辑器" />}>
+                    <Suspense fallback={<LazyPanelFallback label={t("app.loadingMonaco")} />}>
                       <LazyEditorPanel
                         store={kernel.editorStore}
                         workspace={workspaceSnapshot.rootPath ?? undefined}
@@ -1073,7 +1075,7 @@ function KernelApp() {
                     </Suspense>
                   }
                   terminalSlot={
-                    <Suspense fallback={<LazyPanelFallback label="xterm 集成终端" />}>
+                    <Suspense fallback={<LazyPanelFallback label={t("app.loadingTerminal")} />}>
                       <LazyTerminalPanel
                         store={kernel.terminalStore} loadRuntime={kernel.lazyRuntimes.loadTerminal}
                         onClose={() => setTerminalOpen(false)}

@@ -23,11 +23,13 @@ import type {
 import type { StorageLike } from "../../core/storage";
 import { ErrorBoundary } from "../../shared/ErrorBoundary";
 import { SolarIcon, type SolarIconName } from "../../shared/icons/solarIcons";
+import { useI18n } from "../../shared/i18n";
 import { cn } from "../../shared/ui";
-import { SettingsSearchTarget } from "./SettingsSections";
+import { SettingsInlineNotice, SettingsSearchTarget } from "./SettingsSections";
 import { getSettingsTabVisualSpec } from "./defaultSettingsTabs";
 import {
   filterSettingsTabs,
+  resolveActiveSettingsTab,
   searchSettings,
   type SettingsHit,
   readSettingsNavCollapsedState,
@@ -37,6 +39,11 @@ import {
   setSettingsNavGroupCollapsedState,
   setSettingsRailCollapsed,
 } from "./settingsModel";
+import {
+  TRANSLATED_SETTINGS_TABS,
+  localizeSettingsGroupLabel,
+  localizeSettingsTabTitle,
+} from "./settingsLocale";
 import type {
   AppearanceSettingsPort,
   GeneralSettingsPort,
@@ -90,6 +97,7 @@ export function SettingsPage({
   customTabRenderers,
   className,
 }: SettingsPageProps) {
+  const { locale, t } = useI18n();
   const tabs = useSyncExternalStore(
     (listener) => {
       const sub = registry.onDidChange(listener);
@@ -108,7 +116,10 @@ export function SettingsPage({
   const [searchQuery, setSearchQuery] = useState("");
   const [hitIndex, setHitIndex] = useState(0);
   const [target, setTarget] = useState<SettingsHit | null>(null);
-  const hits = useMemo(() => searchSettings(tabs, searchQuery), [tabs, searchQuery]);
+  const hits = useMemo(
+    () => searchSettings(tabs, searchQuery, locale),
+    [tabs, searchQuery, locale],
+  );
   const selected = Math.min(hitIndex, hits.length - 1);
 
   useEffect(() => {
@@ -137,17 +148,10 @@ export function SettingsPage({
     [tabs, searchQuery],
   );
 
-  const resolvedActiveTab = useMemo(() => {
-    const exact = tabs.find((item) => item.id === activeTabId);
-    if (exact) {
-      return exact;
-    }
-    return (
-      filterResult.matchedTabs[0] ??
-      tabs.find((item) => item.id === "general") ??
-      tabs[0]
-    );
-  }, [tabs, activeTabId, filterResult.matchedTabs]);
+  const resolvedActiveTab = useMemo(
+    () => resolveActiveSettingsTab(tabs, activeTabId, filterResult.matchedTabs),
+    [tabs, activeTabId, filterResult.matchedTabs],
+  );
 
   useEffect(() => {
     if (!resolvedActiveTab) {
@@ -178,7 +182,7 @@ export function SettingsPage({
         if (cancelled) {
           return;
         }
-        setLoadError(error instanceof Error ? error.message : "设置模块加载失败");
+        setLoadError(error instanceof Error ? error.message : t("settings.loadFailedDefault"));
       });
     return () => {
       cancelled = true;
@@ -262,7 +266,7 @@ export function SettingsPage({
     <section
       role="dialog"
       aria-modal="true"
-      aria-label="设置"
+      aria-label={t("settings.title")}
       className={cn(
         "feature-panel flex h-full w-full flex-col overflow-hidden bg-[var(--ol-paper)] text-[var(--ol-text)]",
         className,
@@ -273,14 +277,14 @@ export function SettingsPage({
         <header className="feature-panel__head">
         <div className="feature-panel__title">
           <SolarIcon name="gear" size={15} />
-          <span>设置</span>
+          <span>{t("settings.title")}</span>
         </div>
         {onClose ? (
           <button
             type="button"
             onClick={onClose}
-            aria-label="关闭设置"
-            title="关闭设置 (Esc)"
+            aria-label={t("settings.closeAria")}
+            title={t("settings.closeTitle")}
             data-testid="settings-back-btn"
             className="feature-panel__close"
           >
@@ -298,7 +302,7 @@ export function SettingsPage({
           }
         >
         <aside
-          aria-label="设置导航"
+          aria-label={t("settings.navAria")}
           data-rail-collapsed={railCollapsed ? "1" : "0"}
           className="feature-panel__rail flex min-h-0 flex-col border-r border-[var(--ol-line)] bg-[var(--ol-rail)]"
         >
@@ -330,14 +334,14 @@ export function SettingsPage({
                       setHitIndex((selected + (event.key === "ArrowDown" ? 1 : -1) + hits.length) % hits.length);
                     }
                   }}
-                  placeholder="搜索设置"
-                  aria-label="搜索设置"
+                  placeholder={t("settings.searchPlaceholder")}
+                  aria-label={t("settings.searchAria")}
                   className="feature-search__input min-w-0 flex-1 bg-transparent"
                 />
                 {searchQuery.trim().length > 0 ? (
                   <button
                     type="button"
-                    aria-label="清空搜索"
+                    aria-label={t("settings.clearSearch")}
                     onClick={() => {
                       setSearchQuery("");
                       searchInputRef.current?.focus();
@@ -352,9 +356,9 @@ export function SettingsPage({
           </div>
 
           {isSearching ? (
-            <div id="settings-hits" role="listbox" aria-label="搜索结果"
+            <div id="settings-hits" role="listbox" aria-label={t("settings.searchResultsAria")}
               className="feature-search__results min-h-0 flex-1 overflow-y-auto">
-              {!hits.length && <div className="feature-search__empty px-3 py-6 text-center text-xs text-[var(--ol-muted)]">未找到相关设置</div>}
+              {!hits.length && <div className="feature-search__empty px-3 py-6 text-center text-xs text-[var(--ol-muted)]">{t("settings.noResults")}</div>}
               {hits.map((hit, index) => (
                 <button type="button" role="option" id={"settings-hit-" + index}
                   key={[hit.id, hit.section, hit.label, index].join("-")} aria-selected={index === selected}
@@ -371,7 +375,7 @@ export function SettingsPage({
           ) : (
           <nav
             className="feature-panel__tabs min-h-0 flex-1 overflow-y-auto"
-            aria-label="设置页面"
+            aria-label={t("settings.pagesAria")}
           >
             {filterResult.groups.map(({ group, tabs: groupTabs }) => {
                 const isGroupCollapsed = railCollapsed
@@ -394,7 +398,9 @@ export function SettingsPage({
                         onClick={() => handleToggleNavGroup(group)}
                         className="feature-tab__group"
                       >
-                        <span className="truncate">{group}</span>
+                        <span className="truncate">
+                          {localizeSettingsGroupLabel(group, locale)}
+                        </span>
                         <SolarIcon
                           name="chevron"
                           size={12}
@@ -405,13 +411,14 @@ export function SettingsPage({
                     {!isGroupCollapsed
                       ? groupTabs.map((tab) => {
                           const isActive = resolvedActiveTab?.id === tab.id;
+                          const displayTitle = localizeSettingsTabTitle(tab, locale);
                           return (
                             <button
                               key={tab.id}
                               type="button"
                               aria-current={isActive ? "page" : undefined}
-                              aria-label={tab.title}
-                              title={tab.title}
+                              aria-label={displayTitle}
+                              title={displayTitle}
                               data-ol-tab-id={tab.id}
                               onClick={() => openTab(tab.id)}
                               className={cn(
@@ -425,7 +432,7 @@ export function SettingsPage({
                                 size={16}
                                 className="ic shrink-0"
                               />
-                              {!railCollapsed ? <span>{tab.title}</span> : null}
+                              {!railCollapsed ? <span>{displayTitle}</span> : null}
                             </button>
                           );
                         })
@@ -440,13 +447,21 @@ export function SettingsPage({
             <button
               type="button"
               data-testid="settings-rail-toggle"
-              aria-label={railCollapsed ? "展开设置导航栏" : "折叠设置导航栏"}
-              title={railCollapsed ? "展开导航" : "折叠为窄条"}
+              aria-label={
+                railCollapsed
+                  ? t("settings.railExpandAria")
+                  : t("settings.railCollapseAria")
+              }
+              title={
+                railCollapsed
+                  ? t("settings.railExpandTitle")
+                  : t("settings.railCollapseTitle")
+              }
               onClick={handleToggleRail}
               className="feature-panel__rail-toggle"
             >
               <SolarIcon name="sidebar-left" size={16} />
-              {!railCollapsed ? <span>折叠导航</span> : null}
+              {!railCollapsed ? <span>{t("settings.collapseNav")}</span> : null}
             </button>
           </div>
         </aside>
@@ -462,11 +477,20 @@ export function SettingsPage({
             scope="settings-content"
             resetKeys={[resolvedActiveTab?.id ?? "none"]}
           >
+            {locale === "en-US" &&
+            resolvedActiveTab &&
+            !TRANSLATED_SETTINGS_TABS.has(resolvedActiveTab.id) ? (
+              <div className="mx-auto mb-4 w-full max-w-[880px]">
+                <SettingsInlineNotice title={t("settings.untranslatedTitle")} tone="warning">
+                  {t("settings.untranslatedBody")}
+                </SettingsInlineNotice>
+              </div>
+            ) : null}
             {resolvedActiveTab && customTabRenderers?.[resolvedActiveTab.id] ? (
               customTabRenderers[resolvedActiveTab.id]!()
             ) : loadError ? (
               <div role="alert" className="mx-auto max-w-[640px] rounded-[12px] border border-[var(--ol-danger-border)] bg-[var(--ol-danger-bg)] p-4 text-sm text-[var(--ol-danger)]">
-                设置页加载失败：{loadError}
+                {t("settings.loadFailed", { message: loadError })}
               </div>
             ) : resolvedActiveTab && ActiveTabComponent ? (
               <ActiveTabComponent
@@ -491,7 +515,7 @@ export function SettingsPage({
               />
             ) : (
               <div className="mx-auto max-w-[880px] py-12 text-center text-sm text-[var(--ol-muted)]">
-                正在加载设置页...
+                {t("settings.loading")}
               </div>
             )}
           </ErrorBoundary>

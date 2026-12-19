@@ -324,11 +324,15 @@ describe("SettingsPage Pure Logic & Registry (Phase 1-D)", () => {
           hits.some((hit) => hit.id === id && hit.label === entry.label),
           `搜索 "${entry.label}" 应命中 ${id} 的条目`,
         );
-        // 分组标题必须真实存在于页面源码，否则点击命中后无法展开 / 滚动到对应分组。
+        // 分组标题必须真实存在于页面源码（通用设置走 i18n key，其它页仍是字面量）；
+        // 实际渲染分组/行的双向校验见 settings-search-next.test.mjs 的 SSR 测试。
         if (entry.section) {
+          const expectedToken = entry.sectionKey
+            ? `"${entry.sectionKey}"`
+            : `"${entry.section}"`;
           assert.ok(
-            source.includes(`"${entry.section}"`),
-            `${id} 页面源码缺少索引分组标题 "${entry.section}"（索引与渲染漂移）`,
+            source.includes(expectedToken),
+            `${id} 页面源码缺少索引分组标题 ${expectedToken}（索引与渲染漂移）`,
           );
         }
       }

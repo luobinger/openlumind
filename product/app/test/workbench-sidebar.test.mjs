@@ -275,7 +275,12 @@ describe("P1-C static architecture and visual token guards", () => {
     );
     assert.equal(wbSrc.includes("feat/frontend-pure-source"), false);
     assert.match(wbSrc, /gitBranch\?:\s*string \| null/);
-    assert.match(wbSrc, /\{gitBranch \|\| "无仓库"\}/);
+    assert.match(wbSrc, /\{gitBranch \|\| t\("workbench\.noRepo"\)\}/);
+    const zhMessages = readFileSync(
+      join(APP_ROOT, "src-next", "shared", "i18n", "messages.zh-CN.ts"),
+      "utf8",
+    );
+    assert.match(zhMessages, /"workbench\.noRepo":\s*"无仓库"/);
 
     const chatStreamSrc = readFileSync(
       join(APP_ROOT, "src-next", "features", "chat", "ui", "ChatStreamView.tsx"),

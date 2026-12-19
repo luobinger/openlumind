@@ -11,6 +11,11 @@ import {
   type StorageLike,
   type StorageWriteResult,
 } from "../../core/storage";
+import { translateFor, type MessageKey, type UiLocale } from "../../shared/i18n";
+import {
+  localizeSettingsSearchEntry,
+  localizeSettingsTabTitle,
+} from "./settingsLocale";
 
 export const SETTINGS_RAIL_COLLAPSED_KEY = "__rail__" as const;
 
@@ -314,24 +319,29 @@ export interface SettingsSearchEntry {
   readonly label: string;
   readonly section?: string;
   readonly hint: string;
+  /** 英文显示词条（仅已翻译的通用设置页有；只提供英文页正文的诚实映射）。 */
+  readonly labelKey?: MessageKey;
+  readonly hintKey?: MessageKey;
+  readonly sectionKey?: MessageKey;
 }
 
 export const SETTINGS_SEARCH_INDEX: Readonly<
   Record<string, readonly SettingsSearchEntry[]>
 > = Object.freeze({
   general: [
-    { label: "软件语言", section: "语言", hint: "默认简体中文；选择后会作为界面、AI 回复和数据工具的全局语言偏好。简体中文 English 语言 language locale" },
-    { label: "国家/地区", section: "语言", hint: "会在个人资料里显示国旗，并作为 AI 与数据工具的区域偏好。国家 地区 区域 country region geo" },
-    { label: "后台系统通知", section: "对话", hint: "桌面窗口失焦时，回复耗时超过 10 秒或出现待审批操作会发送真实系统通知。通知 notification" },
-    { label: "关闭窗口时隐藏到后台", section: "对话", hint: "桌面生命周期固定保留后台会话，再由宿主隐藏主窗口；关闭窗口 隐藏到后台 后台驻留 窗口关闭" },
-    { label: "显示对话时间线", section: "对话", hint: "在智能体模式的对话右侧显示时间线。悬停预览消息，点击跳转。时间线 timeline" },
-    { label: "显示发送时间", section: "对话", hint: "在你发送的每条消息下方显示发送时间；早期消息未记录时间，不显示。发送时间" },
-    { label: "自动恢复未完成任务", section: "对话", hint: "退出或更新后重新打开，自动继续过去 24 小时内中断的那轮任务。连续两次恢复中断后暂停，自动恢复 恢复任务" },
-    { label: "智能体团队", section: "团队", hint: "开启后，OpenLumind 可将任务拆分给多个子智能体并行处理，多模型并行。团队 多智能体 子智能体 team" },
-    { label: "恢复默认", hint: "外观和编辑器的选项回到初始值，AI 模型相关的开关不受影响。恢复默认设置 恢复默认 重置 语言 缩放 通知 主题 阅读 编辑器 外观" },
+    { label: "软件语言", section: "语言", labelKey: "general.language.label", sectionKey: "general.section.language", hintKey: "search.general.language.hint", hint: "默认简体中文；选择后会作为界面、AI 回复和数据工具的全局语言偏好。简体中文 English 语言 language locale" },
+    { label: "国家/地区", section: "语言", labelKey: "general.country.label", sectionKey: "general.section.language", hintKey: "search.general.country.hint", hint: "会在个人资料里显示国旗，并作为 AI 与数据工具的区域偏好。国家 地区 区域 country region geo" },
+    { label: "后台系统通知", section: "对话", labelKey: "general.notifications.label", sectionKey: "general.section.conversation", hintKey: "search.general.notifications.hint", hint: "桌面窗口失焦时，回复耗时超过 10 秒或出现待审批操作会发送真实系统通知。通知 notification" },
+    { label: "关闭窗口时隐藏到后台", section: "对话", labelKey: "general.closeToBackground.label", sectionKey: "general.section.conversation", hintKey: "search.general.closeToBackground.hint", hint: "桌面生命周期固定保留后台会话，再由宿主隐藏主窗口；关闭窗口 隐藏到后台 后台驻留 窗口关闭" },
+    { label: "显示对话时间线", section: "对话", labelKey: "general.timeline.label", sectionKey: "general.section.conversation", hintKey: "search.general.timeline.hint", hint: "在智能体模式的对话右侧显示时间线。悬停预览消息，点击跳转。时间线 timeline" },
+    { label: "显示发送时间", section: "对话", labelKey: "general.sendTime.label", sectionKey: "general.section.conversation", hintKey: "search.general.sendTime.hint", hint: "在你发送的每条消息下方显示发送时间；早期消息未记录时间，不显示。发送时间" },
+    { label: "自动恢复未完成任务", section: "对话", labelKey: "general.autoRecover.label", sectionKey: "general.section.conversation", hintKey: "search.general.autoRecover.hint", hint: "退出或更新后重新打开，自动继续过去 24 小时内中断的那轮任务。连续两次恢复中断后暂停，自动恢复 恢复任务" },
+    { label: "智能体团队", section: "团队", labelKey: "general.team.label", sectionKey: "general.section.team", hintKey: "search.general.team.hint", hint: "开启后，OpenLumind 可将任务拆分给多个子智能体并行处理，多模型并行。团队 多智能体 子智能体 team" },
+    { label: "恢复默认", labelKey: "general.reset.label", hintKey: "search.general.reset.hint", hint: "外观和编辑器的选项回到初始值，AI 模型相关的开关不受影响。恢复默认设置 恢复默认 重置 语言 缩放 通知 主题 阅读 编辑器 外观" },
   ],
   appearance: [
-    { label: "主题", hint: "浅色 深色 跟随系统 窗口材质 主题 外观 theme" },
+    { label: "浅色", hint: "浅色 主题 外观 theme light" },
+    { label: "深色", hint: "深色 主题 外观 theme dark" },
     { label: "跟随系统", hint: "当前使用手动选择的外观。跟随系统 系统浅色 深色 外观" },
     { label: "窗口材质", hint: "由当前平台和透明度设置决定。实底模式 原生透明材质 材质 窗口" },
     { label: "正文字号", section: "正文阅读", hint: "聊天正文和 AI 回复的字号（14–20 px）。对话字号 聊天字号 正文字体大小 正文大小 阅读 字号" },
@@ -482,45 +492,102 @@ export interface SettingsHit {
   readonly section?: string;
 }
 
-export function searchSettings(tabs: readonly SettingsTabDescriptor[], query: string): SettingsHit[] {
+/**
+ * 在已注册的页签中确定实际激活项：
+ * - 精确命中 activeTabId 优先；
+ * - 旧深链接 / 未注册 tab id 不保留幽灵页，退回搜索命中首项、general，再退回首个已注册页。
+ */
+export function resolveActiveSettingsTab<T extends SettingsTabDescriptor>(
+  tabs: readonly T[],
+  activeTabId: string,
+  matchedTabs: readonly T[],
+): T | undefined {
+  const exact = tabs.find((item) => item.id === activeTabId);
+  if (exact) {
+    return exact;
+  }
+  return (
+    matchedTabs[0] ??
+    tabs.find((item) => item.id === "general") ??
+    tabs[0]
+  );
+}
+
+export interface SettingsSectionTitleLike {
+  readonly title: string;
+  readonly collapsible?: boolean;
+}
+
+export interface SettingsSearchRevealPlan {
+  /** 命中所属分组在 sections 中的下标；整页无分组命中时为 -1。 */
+  readonly sectionIndex: number;
+  readonly sectionTitle: string | null;
+  readonly rowLabel: string;
+}
+
+/**
+ * 把搜索命中映射为“要展开/滚动到哪一节哪一行”。找不到声明分组时返回 null，
+ * 调用方据此不做无条件滚动（避免命中漂移时把页面滚到无关位置）。
+ */
+export function planSettingsSearchReveal(
+  sections: readonly SettingsSectionTitleLike[],
+  hit: SettingsHit,
+): SettingsSearchRevealPlan | null {
+  if (hit.section) {
+    const sectionIndex = sections.findIndex((section) => section.title === hit.section);
+    if (sectionIndex < 0) {
+      return null;
+    }
+    return { sectionIndex, sectionTitle: hit.section, rowLabel: hit.label };
+  }
+  return { sectionIndex: -1, sectionTitle: null, rowLabel: hit.label };
+}
+
+export function searchSettings(
+  tabs: readonly SettingsTabDescriptor[],
+  query: string,
+  locale: UiLocale = "zh-CN",
+): SettingsHit[] {
   const filtered = filterSettingsTabs(tabs, query);
   if (!filtered.isSearching) return [];
   const tokens = filtered.query.toLowerCase().split(/\s+/).filter(Boolean);
   if (tokens.length === 0) return [];
   // 纯 ASCII 查询额外检索英文关键词（theme / language / gateway 等），中文查询保持标签与说明语义。
   const latinQuery = tokens.every((token) => /^[a-z0-9._-]+$/.test(token));
+  const wholePageLabel = translateFor(locale, "settings.wholePage");
   const results: SettingsHit[] = [];
   const pageHitIds = new Set<string>();
 
   for (const tab of tabs) {
+    const displayTitle = localizeSettingsTabTitle(tab, locale);
     // 有静态行表的页只按页名给整页入口（避免描述里的通用词把整页入口刷屏，对齐原版）；
     // 宿主装配的自定义页没有行表，改为标题 + 描述 + 关键词整体检索；英文查询额外检索关键词。
     const hasItemIndex = (SETTINGS_SEARCH_INDEX[tab.id]?.length ?? 0) > 0;
     const usePageMeta = !hasItemIndex || WHOLE_PAGE_KEYWORD_TABS.has(tab.id) || latinQuery;
     const pageText = [
       tab.title,
+      displayTitle,
       ...(usePageMeta ? [tab.description ?? "", ...tab.keywords] : []),
     ]
       .join(" ")
       .toLowerCase();
     if (tokens.every((token) => pageText.includes(token))) {
-      results.push({ id: tab.id, label: tab.title, where: "整页" });
+      results.push({ id: tab.id, label: displayTitle, where: wholePageLabel });
       pageHitIds.add(tab.id);
     }
   }
 
   for (const tab of tabs) {
     const start = results.length;
+    const displayTitle = localizeSettingsTabTitle(tab, locale);
     for (const entry of SETTINGS_SEARCH_INDEX[tab.id] ?? []) {
-      const text = [tab.title, entry.section ?? "", entry.label, entry.hint]
-        .join(" ")
-        .toLowerCase();
-      if (!tokens.every((token) => text.includes(token))) continue;
-      const section = entry.section;
+      const localized = localizeSettingsSearchEntry(tab.id, displayTitle, entry, locale);
+      if (!tokens.every((token) => localized.searchText.includes(token))) continue;
+      const section = localized.section;
       results.push({
         id: tab.id,
-        label: entry.label,
-        where: section ? `${tab.title} · ${section}` : tab.title,
+        label: localized.label,
+        where: section ? `${displayTitle} · ${section}` : displayTitle,
         ...(section ? { section } : {}),
       });
     }
@@ -530,7 +597,7 @@ export function searchSettings(tabs: readonly SettingsTabDescriptor[], query: st
       !pageHitIds.has(tab.id) &&
       filtered.matchedTabs.includes(tab)
     ) {
-      results.push({ id: tab.id, label: tab.title, where: "整页" });
+      results.push({ id: tab.id, label: displayTitle, where: wholePageLabel });
     }
   }
   return results;

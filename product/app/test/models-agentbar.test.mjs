@@ -461,7 +461,12 @@ describe("static architecture & security guards for features/models and features
       "utf8",
     );
     assert.equal(sidebarSrc.includes("+ 新会话"), false);
-    assert.match(sidebarSrc, /<span>新会话<\/span>/);
+    assert.match(sidebarSrc, /<span>\{t\("sidebar\.newSession"\)\}<\/span>/);
+    const zhMessages = readFileSync(
+      join(APP_ROOT, "src-next", "shared", "i18n", "messages.zh-CN.ts"),
+      "utf8",
+    );
+    assert.match(zhMessages, /"sidebar\.newSession":\s*"新会话"/);
 
     // 5. ChatStreamView 空态问候图标与标题同行紧凑对齐，零硬编码十六进制色值
     const chatStreamSrc = readFileSync(

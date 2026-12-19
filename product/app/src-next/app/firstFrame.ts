@@ -2,8 +2,19 @@
  * First-frame startup contract helpers.
  *
  * Kept pure/framework-agnostic so both `main.tsx` and Node unit tests can
- * verify zoom clamping and startup hook ordering directly.
+ * verify zoom clamping, locale hydration and startup hook ordering directly.
  */
+import {
+  initLocale as initAppLocale,
+  type InitLocaleOptions,
+  type LocaleDocumentRoot,
+  type LocaleStorageLike,
+  type UiLocale,
+} from "../shared/i18n";
+import {
+  loadMonacoNls as loadMonacoNlsForLocale,
+  type LoadMonacoNlsOptions,
+} from "../shared/i18n/nlsPack";
 
 export const UI_ZOOM_STORAGE_KEY = "michael-ide.ui-zoom" as const;
 export const UI_ZOOM_MIN = 0.5;
@@ -19,6 +30,8 @@ export interface RootStyleTarget {
     setProperty(name: string, value: string): void;
   };
 }
+
+export type { InitLocaleOptions, LocaleDocumentRoot, LocaleStorageLike, UiLocale };
 
 /**
  * Synchronously reads `michael-ide.ui-zoom` and applies it to both `style.zoom`
@@ -48,10 +61,21 @@ export function syncInitialUiZoom(
   return parsed;
 }
 
-export async function initLocale(): Promise<void> {
-  // Phase 1 will hydrate built-in zh-CN / en-US translations synchronously here.
+/**
+ * 首帧同步恢复界面语言（落盘偏好 → 默认 zh-CN），设置 `<html lang>` 并更新内存 store。
+ * 必须在 React 首帧提交之前同步调用——它不返回 Promise，调用方不需要也不应该 await。
+ */
+export function initLocale(options: InitLocaleOptions = {}): UiLocale {
+  return initAppLocale(options);
 }
 
-export async function loadMonacoNls(): Promise<void> {
-  // Phase 3 will inject Monaco localization bundles before `import("monaco-editor")`.
+/**
+ * 把 Monaco 自带菜单文案语言包灌进全局。必须排在 `import("monaco-editor")` 之前，
+ * 否则菜单标题在模块求值时就被定死成英文。缺资源时返回 "" 并回退英文兜底。
+ */
+export async function loadMonacoNls(
+  locale?: UiLocale | string,
+  options: LoadMonacoNlsOptions = {},
+): Promise<string> {
+  return loadMonacoNlsForLocale(locale, options);
 }

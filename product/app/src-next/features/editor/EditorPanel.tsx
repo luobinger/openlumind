@@ -19,6 +19,7 @@ import {
 } from "react";
 import { isTauriRuntime } from "../../core/ipc";
 import { ErrorBoundary } from "../../shared/ErrorBoundary";
+import { loadMonacoRuntimeGuarded } from "../../shared/i18n/nlsPack";
 import { Button } from "../../shared/ui";
 import { createEditorStore, type EditorStore, type EditorTabState } from "./editorStore";
 import {
@@ -56,7 +57,8 @@ const EMPTY_COUNTS: DiagnosticCounts = Object.freeze({
 });
 
 function defaultLoadMonaco(): Promise<MonacoModule> {
-  return import("monaco-editor");
+  // Same ordering contract as workers/monacoWorkers.ts: NLS pack before monaco evaluates.
+  return loadMonacoRuntimeGuarded(() => import("monaco-editor"));
 }
 
 function splitBreadcrumbSegments(filePath: string): readonly string[] {

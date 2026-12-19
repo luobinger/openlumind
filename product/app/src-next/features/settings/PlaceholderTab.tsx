@@ -1,5 +1,6 @@
 /**
- * 通用、模型与网关、安全与门禁、扩展等设置页签的模块化承接面板。
+ * 历史占位面板：默认页签早已统一路由到真实 Tab 或 InjectedSettingsTab，此文件不再被
+ * settings 桶导出或任何页面引用；保留文件仅为兼容历史审查记录，禁止重新导出冒充真实页面。
  */
 
 import { Badge } from "../../shared/ui";
@@ -77,7 +78,7 @@ const PLACEHOLDER_ITEMS_BY_TAB: Readonly<Record<string, readonly PlaceholderCard
   ],
 };
 
-export function PlaceholderTab({ tab }: SettingsTabComponentProps) {
+function PlaceholderTab({ tab }: SettingsTabComponentProps) {
   const items = PLACEHOLDER_ITEMS_BY_TAB[tab.id] ?? [
     {
       title: tab.title,

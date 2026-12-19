@@ -17,10 +17,12 @@ import {
 } from "react";
 import type { StorageLike } from "../../core/storage";
 import { SolarIcon, type SolarIconName } from "../../shared/icons/solarIcons";
+import { useI18n } from "../../shared/i18n";
 import { cn } from "../../shared/ui";
 import {
   type SettingsHit,
   makeSettingsGroupKey,
+  planSettingsSearchReveal,
   writeSettingsGroupsState,
   readSettingsGroupsState,
   setSettingsGroupCollapsedState,
@@ -134,7 +136,11 @@ export function SettingsRow({
   ...rest
 }: SettingsRowProps) {
   return (
-    <div className={cn("settings-row", className)} data-testid={rest["data-testid"]}>
+    <div
+      className={cn("settings-row", className)}
+      data-testid={rest["data-testid"]}
+      data-settings-row-label={label}
+    >
       <div className="settings-row__meta">
         <span className="settings-row__label">{label}</span>
         {hint ? <span className="settings-row__hint">{hint}</span> : null}
@@ -163,11 +169,13 @@ export function SettingsSelect({
   options,
   onChange,
   ariaLabel,
-  placeholder = "请选择",
+  placeholder,
   disabled = false,
   className,
   ...rest
 }: SettingsSelectProps) {
+  const { t } = useI18n();
+  const resolvedPlaceholder = placeholder ?? t("sections.selectPlaceholder");
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -272,7 +280,7 @@ export function SettingsSelect({
         }}
         onKeyDown={handleKeyDown}
       >
-        <span className="ol-settings-select__value">{selected?.label ?? placeholder}</span>
+        <span className="ol-settings-select__value">{selected?.label ?? resolvedPlaceholder}</span>
         <SolarIcon
           name="chevron"
           size={13}
@@ -328,12 +336,13 @@ export function SettingsGapList({
   readonly items: readonly SettingsGapItem[];
   readonly intro?: string;
 }) {
+  const { t } = useI18n();
   return (
     <>
       {intro && <p className="settings-gap-list__intro">{intro}</p>}
       {items.map(item => (
         <SettingsRow key={item.title} label={item.title} hint={item.detail}>
-          <SettingsReadOnlyValue>{item.badge ?? "未接入"}</SettingsReadOnlyValue>
+          <SettingsReadOnlyValue>{item.badge ?? t("sections.notConnected")}</SettingsReadOnlyValue>
         </SettingsRow>
       ))}
     </>
@@ -362,6 +371,37 @@ export function SettingsInlineNotice({
   );
 }
 
+function findSettingsRowByLabel(
+  label: string,
+  scope?: ParentNode | null,
+): HTMLElement | null {
+  const root = scope ?? (typeof document !== "undefined" ? document : null);
+  if (!root) {
+    return null;
+  }
+  for (const element of Array.from(
+    root.querySelectorAll<HTMLElement>("[data-settings-row-label]"),
+  )) {
+    if (element.getAttribute("data-settings-row-label") === label) {
+      return element;
+    }
+  }
+  for (const row of Array.from(root.querySelectorAll<HTMLElement>(".settings-row"))) {
+    if (row.querySelector(".settings-row__label")?.textContent?.trim() === label) {
+      return row;
+    }
+  }
+  return null;
+}
+
+function pulseSettingsTarget(element: HTMLElement): void {
+  element.scrollIntoView({ block: "nearest" });
+  element.animate?.(
+    [{ backgroundColor: "var(--ol-selected)" }, { backgroundColor: "transparent" }],
+    1200,
+  );
+}
+
 export function SettingsGroupedPage({
   pageId,
   title,
@@ -374,6 +414,7 @@ export function SettingsGroupedPage({
   revealTitle,
   revealRequest,
 }: SettingsGroupedPageProps) {
+  const { t } = useI18n();
   const target = useContext(SettingsSearchTarget);
   const [savedState, setSavedState] = useState<Record<string, boolean>>(() =>
     readSettingsGroupsState(storage),
@@ -441,32 +482,57 @@ export function SettingsGroupedPage({
   };
 
   useEffect(() => {
-    const reveal = target?.section ?? revealTitle;
-    if (!reveal) {
-      // 无分组标题的命中（例如「恢复默认」「主题」）直接按行标签滚动并高亮，对齐原版搜索点击行为。
-      if (!target) {
+    if (target) {
+      const plan = planSettingsSearchReveal(sections, target);
+      if (!plan) {
         return;
       }
+      if (plan.sectionIndex < 0) {
+        // 无分组标题的命中（例如「恢复默认」「深色」）按真实行标签定位；若该行在折叠分组里，先展开再滚动。
+        const firstFrame = requestAnimationFrame(() => {
+          const row = findSettingsRowByLabel(plan.rowLabel);
+          if (!row) {
+            return;
+          }
+          const collapsedGroup = row.closest<HTMLElement>(
+            ".settings-group[data-ol-collapsed='1']",
+          );
+          if (collapsedGroup) {
+            const groupTitle =
+              collapsedGroup.querySelector("[data-ol-title]")?.getAttribute("data-ol-title") ?? "";
+            const groupIndex = sections.findIndex((section) => section.title === groupTitle);
+            if (groupIndex >= 0) {
+              persistCollapsed(sections[groupIndex]!, false);
+            }
+            requestAnimationFrame(() => {
+              const nextRow = findSettingsRowByLabel(plan.rowLabel);
+              if (nextRow) pulseSettingsTarget(nextRow);
+            });
+            return;
+          }
+          pulseSettingsTarget(row);
+        });
+        return () => cancelAnimationFrame(firstFrame);
+      }
+      const section = sections[plan.sectionIndex]!;
+      if (isCollapsed(section, plan.sectionIndex)) {
+        persistCollapsed(section, false);
+      }
+      const domId = section.id ?? sectionDomId(pageId, section.title, plan.sectionIndex);
       const firstFrame = requestAnimationFrame(() => {
-        const rows = Array.from(
-          document.querySelectorAll<HTMLElement>(".feature-panel__body .settings-row"),
-        );
-        const row = rows.find(
-          (item) =>
-            item.querySelector(".settings-row__label")?.textContent?.trim() === target.label,
-        );
-        if (!row) {
+        const element = document.getElementById(domId);
+        if (!element) {
           return;
         }
-        row.scrollIntoView({ block: "nearest" });
-        row.animate(
-          [{ backgroundColor: "var(--ol-selected)" }, { backgroundColor: "transparent" }],
-          1200,
-        );
+        const row = findSettingsRowByLabel(plan.rowLabel, element);
+        pulseSettingsTarget(row ?? element);
       });
       return () => cancelAnimationFrame(firstFrame);
     }
-    const index = sections.findIndex((section) => section.title === reveal);
+    if (!revealTitle) {
+      return;
+    }
+    const index = sections.findIndex((section) => section.title === revealTitle);
     if (index < 0) {
       return;
     }
@@ -475,14 +541,6 @@ export function SettingsGroupedPage({
     const domId = section.id ?? sectionDomId(pageId, section.title, index);
     const firstFrame = requestAnimationFrame(() => {
       const element = document.getElementById(domId);
-      if (target && element) {
-        const row = Array.from(element.querySelectorAll(".settings-row")).find(
-          item => item.querySelector(".settings-row__label")?.textContent?.includes(target.label),
-        );
-        (row ?? element).scrollIntoView({ block: "nearest" });
-        (row ?? element).animate([{ backgroundColor: "var(--ol-selected)" }, { backgroundColor: "transparent" }], 1200);
-        return;
-      }
       element?.scrollIntoView({ block: "start" });
       element?.querySelector<HTMLElement>("button, input, select, [tabindex]")?.focus({
         preventScroll: true,
@@ -503,7 +561,11 @@ export function SettingsGroupedPage({
       />
       {collapsibleSections.length >= 2 ? (
         <div className="ol-settings-toolbar">
-          <div className="ol-settings-jumps" role="navigation" aria-label={`${title}设置快捷跳转`}>
+          <div
+            className="ol-settings-jumps"
+            role="navigation"
+            aria-label={t("sections.jumpAria", { title })}
+          >
             {collapsibleSections.map(({ section, index }) => {
               const domId = section.id ?? sectionDomId(pageId, section.title, index);
               const active = activeJump === domId;
@@ -520,7 +582,9 @@ export function SettingsGroupedPage({
             })}
           </div>
           <button type="button" className="ol-settings-toggle-all" onClick={toggleAll}>
-            {anyCollapsed ? "展开高级项" : "收起高级项"}
+            {anyCollapsed
+              ? t("sections.expandAdvanced")
+              : t("sections.collapseAdvanced")}
           </button>
         </div>
       ) : null}
@@ -529,6 +593,10 @@ export function SettingsGroupedPage({
         const domId = section.id ?? sectionDomId(pageId, section.title, index);
         const collapsible = section.collapsible !== false;
         const collapsed = isCollapsed(section, index);
+        const itemCount =
+          typeof section.count === "number"
+            ? t("sections.itemsCount", { count: section.count })
+            : null;
         return (
           <section
             key={`${section.title}-${index}`}
@@ -546,17 +614,13 @@ export function SettingsGroupedPage({
                 onClick={() => toggleSection(section, index)}
               >
                 <span>{section.title}</span>
-                {typeof section.count === "number" ? (
-                  <span className="ol-group-meta">{section.count} 项</span>
-                ) : null}
+                {itemCount ? <span className="ol-group-meta">{itemCount}</span> : null}
                 <SolarIcon name="chevron" size={14} className="ol-group-chev" />
               </button>
             ) : (
               <div className="settings-group__title" data-ol-title={section.title}>
                 <span>{section.title}</span>
-                {typeof section.count === "number" ? (
-                  <span className="ol-group-meta">{section.count} 项</span>
-                ) : null}
+                {itemCount ? <span className="ol-group-meta">{itemCount}</span> : null}
               </div>
             )}
             {section.children}

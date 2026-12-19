@@ -108,7 +108,6 @@ export { SecurityTab } from "./SecurityTab";
 export { ShortcutsTab } from "./ShortcutsTab";
 export { ExtensionsTab, type ExtensionsTabProps } from "./ExtensionsTab";
 export { AboutTab } from "./AboutTab";
-export { PlaceholderTab } from "./PlaceholderTab";
 export {
   SettingsGapList,
   SettingsGroupedPage,

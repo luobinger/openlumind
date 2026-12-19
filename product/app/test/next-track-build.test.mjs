@@ -1,7 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
-import { UI_ZOOM_STORAGE_KEY, syncInitialUiZoom } from "../src-next/app/firstFrame.ts";
+import { register } from "tsx/esm/api";
+
+register();
+const { UI_ZOOM_STORAGE_KEY, syncInitialUiZoom } = await import(
+  "../src-next/app/firstFrame.ts"
+);
 
 const APP_ROOT = new URL("../", import.meta.url);
 const REPO_ROOT = new URL("../../../", import.meta.url);
@@ -68,13 +73,21 @@ test("src-next skeleton preserves clean entry, brand contract, and first-frame h
   assert.doesNotMatch(mainTsx, /src\/main\.js|\.\.?\/main\.js/);
   assert.match(mainTsx, /syncInitialUiZoom/);
   assert.match(mainTsx, /flushSync/);
-  assert.match(mainTsx, /await initLocale\(\)/);
+  // initLocale is synchronous first-frame hydration (not awaited); NLS must be awaited before render.
+  assert.match(mainTsx, /initLocale\(\)/);
+  assert.doesNotMatch(mainTsx, /await\s+initLocale\(/);
   assert.match(mainTsx, /await loadMonacoNls\(\)/);
 
   const zoomIdx = mainTsx.indexOf("syncInitialUiZoom");
+  const localeIdx = mainTsx.indexOf("initLocale()");
+  const nlsIdx = mainTsx.indexOf("await loadMonacoNls()");
   const flushIdx = mainTsx.indexOf("flushSync(");
   assert.ok(zoomIdx !== -1 && flushIdx !== -1 && zoomIdx < flushIdx,
     "syncInitialUiZoom must execute before flushSync");
+  assert.ok(localeIdx > zoomIdx && localeIdx < flushIdx,
+    "initLocale must run synchronously before flushSync (html lang + first-frame locale)");
+  assert.ok(nlsIdx > 0 && nlsIdx < flushIdx,
+    "loadMonacoNls must finish before flushSync/render");
 
   for (const dir of ["ipc", "gateway", "storage", "security"]) {
     assert.ok(existsSync(new URL(`src-next/core/${dir}/index.ts`, APP_ROOT)),

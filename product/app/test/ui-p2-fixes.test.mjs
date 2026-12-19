@@ -120,17 +120,19 @@ describe("P2-3: FileTreePanel & Sidebar context menus", () => {
     assert.ok(src.includes("navigator.clipboard?.writeText"));
     assert.ok(src.includes('document.execCommand("copy")'));
 
-    // 文件、目录、空白区动作覆盖
-    for (const label of [
-      'label: "打开"',
-      'label: "新建文件"',
-      'label: "新建文件夹"',
-      'label: "重命名"',
-      'label: "复制路径"',
-      'label: "刷新目录"',
-      'label: "删除"',
+    const zhMessages = readSrc("src-next/shared/i18n/messages.zh-CN.ts");
+    // 文件、目录、空白区动作覆盖（中文原文在词条表里，界面通过 key 消费）
+    for (const [key, text] of [
+      ["tree.open", "打开"],
+      ["tree.newFile", "新建文件"],
+      ["tree.newFolder", "新建文件夹"],
+      ["tree.rename", "重命名"],
+      ["tree.copyPath", "复制路径"],
+      ["tree.refresh", "刷新目录"],
+      ["tree.delete", "删除"],
     ]) {
-      assert.ok(src.includes(label), `FileTreePanel.tsx context menu missing ${label}`);
+      assert.ok(src.includes(`label: t("${key}")`), `FileTreePanel.tsx context menu missing t("${key}")`);
+      assert.ok(zhMessages.includes(`"${key}": "${text}"`), `中文词条 ${key} 应为 ${text}`);
     }
     assert.ok(src.includes("setConfirmDeletePath(target.path)"), "Delete action must reuse existing confirmation flow");
     assert.ok(src.includes("store.refreshDir(target.path)"), "Dir refresh should target clicked directory");
@@ -146,14 +148,16 @@ describe("P2-3: FileTreePanel & Sidebar context menus", () => {
     assert.ok(src.includes("navigator.clipboard?.writeText"));
     assert.ok(src.includes('document.execCommand("copy")'));
 
-    for (const label of [
-      'label: "打开对话"',
-      'label: "重命名"',
-      'label: "分叉"',
-      'label: "复制会话 ID"',
-      'label: "删除"',
+    const zhMessages = readSrc("src-next/shared/i18n/messages.zh-CN.ts");
+    for (const [key, text] of [
+      ["sidebar.openSession", "打开对话"],
+      ["sidebar.rename", "重命名"],
+      ["sidebar.fork", "分叉"],
+      ["sidebar.copySessionId", "复制会话 ID"],
+      ["sidebar.delete", "删除"],
     ]) {
-      assert.ok(src.includes(label), `Sidebar.tsx context menu missing ${label}`);
+      assert.ok(src.includes(`label: t("${key}")`), `Sidebar.tsx context menu missing t("${key}")`);
+      assert.ok(zhMessages.includes(`"${key}": "${text}"`), `中文词条 ${key} 应为 ${text}`);
     }
     assert.ok(src.includes("if (onForkSession)"), "Fork menu item must only appear when onForkSession is provided");
     assert.ok(src.includes("setConfirmDeleteId(target.id)"), "Delete action must reuse existing confirmation flow");
