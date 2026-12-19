@@ -426,7 +426,9 @@ export function createDesktopToolDispatch(options: CreateDesktopToolDispatchOpti
         }
 
         case "update_plan": {
-          const sessionId = pickString(raw, "sessionId", "session_id") ?? options.getSessionId?.() ?? null;
+          // 会话归属由宿主决定：有宿主 sessionId 时忽略模型参数里的 sessionId/session_id。
+          const hostSessionId = options.getSessionId?.() ?? null;
+          const sessionId = hostSessionId ?? pickString(raw, "sessionId", "session_id") ?? null;
           return await handleUpdatePlanTool(options.ipcPorts.checklist, {
             operationId,
             toolName,

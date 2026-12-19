@@ -23,6 +23,7 @@ export function createDesktopAgent(options: {
   ipcPorts: DesktopToolIpcPorts;
   resolveModel: () => string | null;
   getWorkspaceRoot: () => string | null;
+  getSessionId?: () => string | null | undefined;
   readSecuritySettings?: AgentApprovalOptions["readSecuritySettings"];
   requestApproval: ApprovalQueueController["requestApproval"];
   resolveMcpToolName?: (publicName: string) => { server: string; tool: string } | null;
@@ -47,6 +48,7 @@ export function createDesktopAgent(options: {
   });
   const desktopToolDispatch = createDesktopToolDispatch({
     getWorkspaceRoot,
+    getSessionId: options.getSessionId,
     ipcPorts,
     resolveMcpToolName: options.resolveMcpToolName,
     onSpawnSubagent: subagentRunner.asSpawnHandler(),

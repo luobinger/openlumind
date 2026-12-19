@@ -8,16 +8,11 @@ import { replaySessionHistory } from "./sessionHistory";
 import type { AppEventMap, TypedEventBus } from "../core/events";
 import {
   GatewayClient,
-  GatewayStreamProtocolError,
-  GatewayStreamResumeError,
   normalizeContextWindow,
-  type GatewayHeaderOptions,
-  type SseEvent,
 } from "../core/gateway";
 import { evaluateSecurityGates, type GateDecision } from "../core/security";
 import { createLoopApproval, type AgentApprovalOptions } from "../features/agent/approvalPolicy";
 import {
-  buildToolRequestPlan,
   checkToolCapability,
   createEvidenceLedger,
   formatToolLoopMessages,
@@ -29,7 +24,6 @@ import {
   type EvidenceLedger,
   type MachineToolDeps,
   type ReceiptLike,
-  type ToolLoopCall,
   type ToolLoopMessage,
   type ToolReceipt,
 } from "../features/agent";
@@ -86,6 +80,18 @@ import {
   resolvePlanExecutionRequest,
   shouldRestorePlanMode,
 } from "./chatOrchestratorPlan";
+import { createModelTurnRequest, snapshotToolContext } from "./chatOrchestratorRequest";
+import {
+  bindHostSessionForUpdatePlan,
+  createWave3RunForTurn,
+  createWave3SessionForTurn,
+  executionConversationMode,
+} from "./chatOrchestratorSession";
+import {
+  createStreamTurnAccumulator,
+  shouldUseOfflinePreviewFallback,
+  type ParsedSseTurnResult,
+} from "./chatOrchestratorStream";
 
 export {
   createDefaultSessionsPersist,
@@ -146,34 +152,7 @@ export interface ChatOrchestratorOptions extends AgentApprovalOptions {
   readonly offlineDemoOnGatewayUnavailable?: boolean;
 }
 
-interface ParsedSseTurnResult {
-  text: string;
-  thinking: string;
-  calls: ToolLoopCall[];
-}
-
 class TranscriptWriteError extends Error {}
-
-/**
- * Wave3 上下文事件只接受宿主确认过的真实项目根：
- * - ChatOrchestrator 的默认 "/workspace" 只是测试/预览占位（目录不存在）；
- * - 桌面 bootstrap 在未打开工作区时传 ""（空 root）；
- * - 单段路径（如 "/fixture"）和相对路径不是桌面注册过的项目根，网关也会拒。
- * 返回规范化后的绝对项目根；不可信时返回 ""，让 wave3Host 走既有 legacy 分支。
- */
-function trustedProjectRoot(raw: unknown): string {
-  if (typeof raw !== "string") return "";
-  const normalized = raw.trim().replace(/\\/g, "/").replace(/\/+$/, "");
-  if (!normalized || /[\r\n\0]/.test(normalized)) return "";
-  if (normalized.toLowerCase() === "/workspace") return "";
-  if (/^[A-Za-z]:/.test(normalized)) {
-    return /^[A-Za-z]:\/./.test(normalized) && !normalized.split("/").includes("..") ? normalized : "";
-  }
-  if (!normalized.startsWith("/")) return "";
-  const segments = normalized.split("/").filter(Boolean);
-  if (segments.length < 2 || segments.includes("..")) return "";
-  return normalized;
-}
 
 export class ChatOrchestrator implements Disposable {
   private readonly disposables = new DisposableStore();
@@ -396,21 +375,6 @@ export class ChatOrchestrator implements Disposable {
     }
   }
 
-  private createWave3Session(conversationMode = "agent"): Wave3SessionLike {
-    // wave3Host.prepare 只从 session.project 取 snapshot.root；不接当前项目根时
-    // 桌面真实入口的 PreToolUse/PostToolUse 会走空 root legacy 分支，永远不到网关。
-    // 每轮新建 session 并读取当时的 workspaceRoot，切换项目/会话不会复用旧根。
-    const project = trustedProjectRoot(this.workspaceRoot);
-    return {
-      id: this.activeSessionId,
-      ...(project ? { project } : {}),
-      // 会话模式供上下文工具/顾问判断 plan/chat/agent；审批档位由 createLoopApproval 独立实时读取。
-      mode: conversationMode,
-      model: this.resolveModelId() || "unconfigured",
-      contextWindow: this.contextWindowTokens,
-    };
-  }
-
   private async ensureSessionPrepared(
     session: Wave3SessionLike,
     prompt: string,
@@ -435,144 +399,50 @@ export class ChatOrchestrator implements Disposable {
     const store = this.store;
     const stylePrompt = buildVoiceStylePrompt(this.voiceStyle);
     const messages = formatToolLoopMessages(params.history, stylePrompt, params.initialUserContent);
-    const gatewayMode = resolveGatewayMode(params.executionMode, Boolean(this.toolDispatch));
-    const toolSettings = this.toolSettingsProvider?.() ?? {};
-    const dynamicMcpTools = this.mcpToolsProvider?.() ?? [];
-    // 只下发 Next 已接通且当前模式/设置允许的工具；空列表显式发 `x-ide-tools: ""`
-    // 通知网关本轮禁用工具（Ask 模式），不能省略头让网关回退到 92 项目录缺省。
-    const toolPlan = buildToolRequestPlan({
-      gatewayMode,
-      advisorEnabled: toolSettings.advisor,
-      wallAutoAdvisor: toolSettings.wallAutoAdvisor,
-      dynamicMcpTools,
-    });
-
-    const headers: GatewayHeaderOptions = {
+    const toolContext = snapshotToolContext(this.toolSettingsProvider, this.mcpToolsProvider);
+    const request = createModelTurnRequest({
+      executionMode: params.executionMode,
+      hasToolDispatch: Boolean(this.toolDispatch),
+      resolvedModel,
+      messages,
       sessionId: this.activeSessionId,
       contextWindow: this.contextWindowTokens,
-      voice: this.voiceStyle,
-      projectRoot: encodeURI(this.workspaceRoot),
-      // 网关按模式装配提示词与工具目录；本地审批按每次调用的安全设置执行。
-      mode: gatewayMode,
-      modelId: resolvedModel,
-      tools: toolPlan.staticTools.join(","),
-    };
+      voiceStyle: this.voiceStyle,
+      workspaceRoot: this.workspaceRoot,
+      toolContext,
+    });
 
-    const acc = {
-      text: "",
-      thinking: "",
-      toolCalls: new Map<number, { id: string; name: string; argsText: string }>(),
-    };
-
+    const stream = createStreamTurnAccumulator();
     const planGuard = createPlanStreamGuard(params.executionMode);
-    const consumeEvent = (evt: SseEvent) => {
-      if (evt.isDone) { planGuard.markDone(); return; }
-      if (!evt.data) return;
-      if (params.signal.aborted || this.turnGeneration !== params.generation) return;
-
-      let parsed: Record<string, unknown>;
-      try {
-        parsed = JSON.parse(evt.data) as Record<string, unknown>;
-      } catch {
-        return;
-      }
-
-      const choices = parsed.choices as Array<Record<string, unknown>> | undefined;
-      // 多候选分帧到达时，只装配候选 0，避免把不同候选的同号工具拼成一个调用。
-      const choice = choices?.find((entry) => (entry.index ?? 0) === 0);
-      if (choices?.length && !choice) return;
-      planGuard.observe(choice, parsed.error);
-      const delta = (choice?.delta as Record<string, unknown> | undefined) ?? parsed;
-
-      const textDelta =
-        typeof delta.content === "string"
-          ? delta.content
-          : typeof delta.text === "string"
-            ? delta.text
-            : "";
+    const isActive = () => !(params.signal.aborted || this.turnGeneration !== params.generation);
+    for await (const evt of this.gatewayClient.streamChatCompletions({
+      headers: request.headers,
+      body: request.body,
+      signal: params.signal,
+    })) {
+      if (!isActive()) break;
+      const { textDelta, thinkingDelta } = stream.consume(evt, {
+        isActive,
+        onDone: () => planGuard.markDone(),
+        onChoice: (choice, error) => planGuard.observe(choice, error),
+      });
       if (textDelta) {
-        acc.text += textDelta;
         store.appendTextDelta(params.assistantMessageId, textDelta);
         this.emitMeta();
       }
-
-      const thinkingDelta =
-        typeof delta.reasoning_content === "string"
-          ? delta.reasoning_content
-          : typeof delta.thinking === "string"
-            ? delta.thinking
-            : "";
       if (thinkingDelta) {
-        acc.thinking += thinkingDelta;
         store.appendThinkingDelta(params.assistantMessageId, thinkingDelta);
         this.emitMeta();
       }
-
       if ((textDelta || thinkingDelta) && this.sessionsPersist?.appendDraft) {
         void this.sessionsPersist
           .appendDraft(this.activeSessionId, params.generation, textDelta, thinkingDelta)
           .catch(() => {});
       }
-
-      const deltaCalls = delta.tool_calls as Array<Record<string, unknown>> | undefined;
-      if (Array.isArray(deltaCalls)) {
-        for (const tc of deltaCalls) {
-          const idx = typeof tc.index === "number" ? tc.index : 0;
-          const current = acc.toolCalls.get(idx) ?? {
-            id: typeof tc.id === "string" && tc.id ? tc.id : `call_${idx}`,
-            name: "",
-            argsText: "",
-          };
-          if (typeof tc.id === "string" && tc.id) {
-            current.id = tc.id;
-          }
-          const fn = tc.function as Record<string, unknown> | undefined;
-          if (typeof fn?.name === "string" && fn.name) {
-            current.name += fn.name;
-          } else if (typeof tc.name === "string" && tc.name) {
-            current.name += tc.name;
-          }
-          if (typeof fn?.arguments === "string" && fn.arguments) {
-            current.argsText += fn.arguments;
-          } else if (typeof tc.arguments === "string" && tc.arguments) {
-            current.argsText += tc.arguments;
-          }
-          acc.toolCalls.set(idx, current);
-        }
-      }
-    };
-
-    for await (const evt of this.gatewayClient.streamChatCompletions({
-      headers,
-      body: {
-        model: resolvedModel,
-        messages,
-        // 网关遇到重复失败还会独立判断是否咨询，关闭时同步阻止这条路径。
-        ...(toolPlan.staticTools.includes("advisor") ? {} : { wallAutoAdvisor: false }),
-        ...(toolPlan.bodyTools.length > 0 ? { tools: [...toolPlan.bodyTools] } : {}),
-      },
-      signal: params.signal,
-    })) {
-      if (params.signal.aborted || this.turnGeneration !== params.generation) {
-        break;
-      }
-      consumeEvent(evt);
     }
 
     planGuard.assertComplete(params.signal);
-
-    const calls: ToolLoopCall[] = Array.from(acc.toolCalls.entries())
-      .sort(([a], [b]) => a - b)
-      .map(([, tc]) => {
-        const canonical = canonicalizeModelToolCall(tc.name, parseToolArgs(tc.argsText));
-        return { id: tc.id, name: canonical.name, args: canonical.args };
-      });
-
-    return {
-      text: acc.text,
-      thinking: acc.thinking,
-      calls,
-    };
+    return stream.finish(canonicalizeModelToolCall, parseToolArgs);
   }
 
   private syncReceiptsToStore(
@@ -693,14 +563,23 @@ export class ChatOrchestrator implements Disposable {
     }
 
     const approval = createLoopApproval(this.approvalOptions);
-    const conversationMode = executionMode === "plan" ? "plan" : executionMode === "ask" ? "chat" : "agent";
-    const session = this.createWave3Session(conversationMode);
-    const wave3Run: Wave3RunLike = {
-      session, mode: conversationMode, model: session.model,
-      _runId: `${sessionId}:${generation}`, _typedText: loopPrompt, _originalText: trimmed,
-      root: this.workspaceRoot,
-      task: loopPrompt, messages: [], config: { model: session.model || "" },
-    };
+    const conversationMode = executionConversationMode(executionMode);
+    const session = createWave3SessionForTurn({
+      sessionId,
+      workspaceRoot: this.workspaceRoot,
+      conversationMode,
+      model: this.resolveModelId() || "unconfigured",
+      contextWindow: this.contextWindowTokens,
+    });
+    const wave3Run: Wave3RunLike = createWave3RunForTurn({
+      session,
+      conversationMode,
+      sessionId,
+      generation,
+      loopPrompt,
+      trimmed,
+      workspaceRoot: this.workspaceRoot,
+    });
     this.activeWave3Session = session;
 
     const gateReasons = new Map<string, string>();
@@ -768,8 +647,8 @@ export class ChatOrchestrator implements Disposable {
 
           wave3Run.signal = signal;
           wave3Run.goalRev = this.ledger.goalRev();
-          // update_plan 落到会话 checklist IPC 时需要当前会话 ID；分发入口注入，避免模型伪造。
-          const dispatchCall: AgentToolCall = call.type === "update_plan" && !call.sessionId ? { ...call, sessionId } : call;
+          // update_plan 的会话归属由宿主当前会话决定；模型自带 sessionId/session_id 一律剥离。
+          const dispatchCall: AgentToolCall = bindHostSessionForUpdatePlan(call, sessionId);
           const receipt = (await this.wave3Host.tool(
             { ...dispatchCall, type: call.type, paths: call.paths ? [...call.paths] : undefined },
             wave3Run,
@@ -866,8 +745,12 @@ export class ChatOrchestrator implements Disposable {
         };
       }
 
-      if (executionMode !== "plan" && this.offlineDemoOnGatewayUnavailable && !this.toolDispatch &&
-          !(error instanceof GatewayStreamProtocolError || error instanceof GatewayStreamResumeError)) {
+      if (shouldUseOfflinePreviewFallback({
+        executionMode,
+        offlineDemoOnGatewayUnavailable: this.offlineDemoOnGatewayUnavailable,
+        hasToolDispatch: Boolean(this.toolDispatch),
+        error,
+      })) {
         return await this.runOfflinePreviewFallback(loopPrompt, {
           assistantMessageId: turn.assistantMessageId,
         });

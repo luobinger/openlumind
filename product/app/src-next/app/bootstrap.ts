@@ -376,12 +376,15 @@ export function createAppKernel(): AppKernel {
     return hit ? { server: hit.server, tool: hit.tool } : null;
   };
 
+  // 工具分发器先于编排器创建；会话归属在运行期从当前编排器读取，供 update_plan 等宿主绑定使用。
+  let resolveHostSessionId: () => string | null | undefined = () => null;
   const { subagentRunner, desktopToolDispatch } = isTauriRuntime
     ? createDesktopAgent({
         gatewayClient,
         ipcPorts: { ...createDefaultDesktopToolIpcPorts(), lsp: createAgentLspPort() },
         resolveModel: () => modelStore.getActiveModel()?.id ?? null,
         getWorkspaceRoot: () => workspaceStore.getSnapshot().rootPath,
+        getSessionId: () => resolveHostSessionId(),
         readSecuritySettings,
         requestApproval: requestApprovalWithNotify,
         resolveMcpToolName,
@@ -480,6 +483,7 @@ export function createAppKernel(): AppKernel {
     offlineDemoOnGatewayUnavailable: demoPreview,
   });
   store.add(chatOrchestrator);
+  resolveHostSessionId = () => chatOrchestrator.getState().sessionId;
   sessionsStore.setActiveSession(chatOrchestrator.getState().sessionId);
 
   const initialActiveModel = modelStore.getActiveModel();
