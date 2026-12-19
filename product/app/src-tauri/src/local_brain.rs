@@ -6,7 +6,7 @@ use tauri::Manager;
 static TOKEN: OnceLock<String> = OnceLock::new();
 static CHILD: Mutex<Option<Child>> = Mutex::new(None);
 static STOPPING: AtomicBool = AtomicBool::new(false);
-const BASE: &str = "http://127.0.0.1:8787";
+use crate::runtime_profile::{base, port};
 
 /// 开发者可显式使用自己的网关；发布默认由 App 创建并拥有子进程。
 pub fn managed() -> bool {
@@ -21,7 +21,7 @@ fn token() -> &'static str {
 /// 只给真实的本机网关地址加头；搜索和任意外部 API 永远不带本地凭据。
 pub fn is_local(url: &str) -> bool {
     url::Url::parse(url).map(|u| u.scheme() == "http" && u.host_str() == Some("127.0.0.1")
-        && u.port_or_known_default() == Some(8787) && u.username().is_empty() && u.password().is_none()).unwrap_or(false)
+        && u.port_or_known_default() == Some(port()) && u.username().is_empty() && u.password().is_none()).unwrap_or(false)
 }
 
 pub fn authorize(request: reqwest::RequestBuilder, url: &str) -> reqwest::RequestBuilder {
@@ -31,10 +31,10 @@ pub fn authorize(request: reqwest::RequestBuilder, url: &str) -> reqwest::Reques
 /// 在官方页面脚本之前注入配置；远端网页和内嵌页面得不到令牌。
 pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
     let config = if managed() {
-        serde_json::json!({"managed": true, "baseUrl": BASE, "token": token()})
+        serde_json::json!({"managed": true, "baseUrl": base(), "token": token()})
     } else { serde_json::Value::Null };
     tauri::plugin::Builder::new("openlumind-runtime")
-        .js_init_script(format!(r#"if (window.top === window && ((location.protocol === 'tauri:' && location.hostname === 'localhost') || location.origin === 'http://tauri.localhost' || location.origin === 'https://tauri.localhost')) {{ Object.defineProperty(window, '__OPENLUMIND_RUNTIME__', {{ value: {config}, writable: false }}); }}"#))
+        .js_init_script(format!(r#"if (window.top === window && ((location.protocol === 'tauri:' && location.hostname === 'localhost') || location.origin === 'http://tauri.localhost' || location.origin === 'https://tauri.localhost')) {{ Object.defineProperty(window, '__OPENLUMIND_RUNTIME__', {{ value: Object.freeze({config}), writable: false }}); }}"#))
         .build()
 }
 
@@ -66,7 +66,7 @@ fn gateway_command(binary: &std::path::Path, data: &std::path::Path) -> Command 
         .env("OPENLUMIND_PARENT_PID", std::process::id().to_string())
         .env("OPENLUMIND_APPDATA", data)
         .env("HOST", "127.0.0.1")
-        .env("PORT", "8787")
+        .env("PORT", port().to_string())
         .env_remove("UPSTREAM_BASE")
         .env_remove("UPSTREAM_KEY")
         .env_remove("UPSTREAM_MODEL")
@@ -89,10 +89,12 @@ pub fn start(app: &tauri::AppHandle) -> Result<(), String> {
     let binary = executable()?;
     let data = app.path().app_data_dir().map_err(|e| e.to_string())?;
     std::fs::create_dir_all(&data).map_err(|e| e.to_string())?;
+    let port = port();
+    let address = std::net::SocketAddr::from(([127, 0, 0, 1], port));
     let mut last_err = String::new();
     for attempt in 0..2 {
-        let probe = std::net::TcpListener::bind("127.0.0.1:8787").map_err(|_| {
-            "端口 8787 已被占用，请先关闭旧本地网关；应用不会终止或复用未知进程".to_string()
+        let probe = std::net::TcpListener::bind(address).map_err(|_| {
+            format!("端口 {port} 已被占用，应用不会终止或复用未知进程")
         })?;
         drop(probe);
         let mut child = gateway_command(&binary, &data)
@@ -120,15 +122,15 @@ pub fn start(app: &tauri::AppHandle) -> Result<(), String> {
                     return Err("应用正在退出，中止本地大脑启动".into());
                 }
                 if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
-                    let port_taken = std::net::TcpListener::bind("127.0.0.1:8787").is_err();
+                    let port_taken = std::net::TcpListener::bind(address).is_err();
                     if port_taken {
                         return Err(format!(
-                            "本地大脑启动期间端口 8787 被其他进程抢占（子进程退出：{status}）；未向未知服务发送凭据"
+                            "本地大脑启动期间端口 {port} 被其他进程抢占（子进程退出：{status}）；未向未知服务发送凭据"
                         ));
                     }
                     return Err(format!("本地大脑提前退出（{status}），请检查安装包资源"));
                 }
-                if let Ok(response) = client.get(format!("{BASE}/health?challenge={challenge}")).send() {
+                if let Ok(response) = client.get(format!("{}/health?challenge={challenge}", base())).send() {
                     if let Ok(value) = response.json::<serde_json::Value>() {
                         if value["proof"].as_str() == Some(proof.as_str())
                             && value["runtime_protocol"] == 1
@@ -141,7 +143,7 @@ pub fn start(app: &tauri::AppHandle) -> Result<(), String> {
                 std::thread::sleep(Duration::from_millis(100));
             }
             if saw_wrong_identity {
-                return Err("端口 8787 响应了非本进程启动的服务（挑战校验不匹配），未向未知服务发送凭据".into());
+                return Err(format!("端口 {port} 响应了非本进程启动的服务（挑战校验不匹配），未向未知服务发送凭据"));
             }
             Err("本地大脑启动超时（30 秒），未向未知服务发送凭据".into())
         })();
@@ -158,7 +160,7 @@ pub fn start(app: &tauri::AppHandle) -> Result<(), String> {
                 let retryable = attempt == 0
                     && !STOPPING.load(Ordering::SeqCst)
                     && !saw_wrong_identity
-                    && std::net::TcpListener::bind("127.0.0.1:8787").is_ok();
+                    && std::net::TcpListener::bind(address).is_ok();
                 if !retryable {
                     return Err(last_err);
                 }

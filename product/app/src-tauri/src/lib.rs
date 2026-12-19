@@ -41,6 +41,7 @@ mod image_location;
 mod knowledge;
 mod local_crypto;
 mod local_brain;
+mod runtime_profile;
 mod local_discovery;
 mod location;
 mod login_vault;
@@ -336,6 +337,14 @@ fn signin_nonce(url: url::Url) -> Option<String> {
 }
 
 pub fn run() {
+    let context = tauri::generate_context!();
+    let config = context.config();
+    if (config.product_name.as_deref() == Some("OpenLumind Next"))
+        != (config.identifier == runtime_profile::NEXT_ID)
+    {
+        panic!("Next 应用标识与产品名不一致");
+    }
+    runtime_profile::init(&config.identifier).expect("无法初始化隔离环境");
     install_panic_logger();
     // Startup has no owned child handles yet. Matching a profile name across all
     // processes can terminate a different app or a separate OpenLumind instance.
@@ -424,6 +433,17 @@ pub fn run() {
             // macOS：窗口透明 + 系统 Sidebar 材质；网页确认材质在位后才把外框改成半透明，见 window_material.rs。
             #[cfg(target_os = "macos")]
             let main_builder = window_material::apply(main_builder);
+            // 老版 WebKit 不支持具名数据存储，不能静默落回默认存储。
+            #[cfg(target_os = "macos")]
+            let main_builder = if runtime_profile::is_next() {
+                if objc2::available!(macos = 14.0) {
+                    main_builder.data_store_identifier(*b"OpenLumindNext01")
+                } else {
+                    main_builder.incognito(true)
+                }
+            } else {
+                main_builder
+            };
             let _main = main_builder.build()?;
             files::bootstrap_home_root();
             // native host 由 Chrome 拉起，不继承 App 环境；双方靠应用目录里的 0600 凭据相认。
@@ -438,7 +458,10 @@ pub fn run() {
             // 留着是因为它对**同机的非浏览器调用方**仍然有效（也仍然只认白名单来源）。
             // 浏览器那条路已经不走它了：HTTPS 页面打明文 loopback 端口会被 Chrome 直接
             // 拒绝，改走 openlumind:// 深链 —— 见下面的 on_open_url。
-            handoff::start();
+            // 正式版的登录桥固定绑定生产 Origin 和端口。
+            if !runtime_profile::is_next() {
+                handoff::start();
+            }
 
             /*
              * 深链：openlumind://signin?nonce=…
@@ -1105,7 +1128,7 @@ pub fn run() {
             rea_module::rea_uninstall_managed,
             rea_module::rea_run_doctor,
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building OpenLumind")
         .run(|handle, event| {
             match event {
