@@ -225,8 +225,13 @@ test("终端/Monaco/模型弹窗/Workflow 的资源释放接线保持完整", ()
   const modelDialog = stripComments(readSrc("features/models/ModelDialog.tsx"));
   assert.match(
     modelDialog,
-    /if \(externalStore\) return;\s*return \(\) => \{\s*fallbackStore\.dispose\(\);/,
-    "ModelDialog must dispose its own fallback model store on unmount",
+    /createModelStore\(\)[\s\S]{0,240}?return \(\) => \{[\s\S]{0,120}?\.dispose\(\);/,
+    "ModelDialog must dispose the model store it created when its effect cleanup runs",
+  );
+  assert.doesNotMatch(
+    modelDialog,
+    /(?:externalStore|fallbackStore)\s*\.\s*dispose\s*\(/,
+    "ModelDialog must never dispose the caller-owned external model store",
   );
 
   const workflow = stripComments(readSrc("features/workflow/WorkflowPanel.tsx"));

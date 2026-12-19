@@ -6,7 +6,7 @@
  * - 外包 <ErrorBoundary scope="model-dialog" />。
  */
 
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore } from "react";
 import type { GatewayClient } from "../../core/gateway";
 import { ErrorBoundary } from "../../shared/ErrorBoundary";
 import { SolarIcon } from "../../shared/icons/solarIcons";
@@ -108,24 +108,73 @@ function formatContextBadge(tokens: number | undefined): string {
   return `${Math.round(value / 1000)}K`;
 }
 
+interface OwnedModelStore {
+  readonly store: ModelStore;
+  disposed: boolean;
+}
+
+/**
+ * 外部注入的 ModelStore 始终归调用方所有；只有组件自己创建的实例才由本组件释放。
+ *
+ * 事故形状：曾用 useState(() => externalStore ?? createModelStore()) 保存 fallback，
+ * 首次注入的外部实例被误当成 fallback——external→无→卸载时把宿主实例 dispose，
+ * 无→external→无时又把已 dispose 的旧实例重新交回界面；StrictMode 的 effect
+ * setup→cleanup→setup 也会把仍在使用的实例提前释放。
+ * 这里把自建实例限定在 effect 生命周期内：每次 setup 新建、cleanup 立即释放并标记
+ * disposed，渲染只接受未释放的实例；外部实例出现时只切换引用、绝不释放。
+ */
+function useWorkspaceModelStore(externalStore: ModelStore | undefined): ModelStore | null {
+  const ownedRef = useRef<OwnedModelStore | null>(null);
+  const [, bumpStoreRevision] = useReducer((revision: number) => revision + 1, 0);
+
+  useEffect(() => {
+    if (externalStore) {
+      return undefined;
+    }
+    const owned: OwnedModelStore = { store: createModelStore(), disposed: false };
+    ownedRef.current = owned;
+    bumpStoreRevision();
+    return () => {
+      owned.disposed = true;
+      owned.store.dispose();
+    };
+  }, [externalStore]);
+
+  if (externalStore) {
+    return externalStore;
+  }
+  const owned = ownedRef.current;
+  return owned && !owned.disposed ? owned.store : null;
+}
+
 function ModelsWorkspace({
   store: externalStore,
+  ...props
+}: ModelsSettingsViewProps & { readonly onClose?: () => void }) {
+  const store = useWorkspaceModelStore(externalStore);
+  if (!store) {
+    return (
+      <div
+        role="status"
+        data-testid="models-workspace-initializing"
+        className="rounded-[var(--ol-radius)] border border-[var(--border-subtle)] bg-[var(--surface-paper)] p-4 text-center text-xs text-[var(--text-muted)]"
+      >
+        正在初始化模型注册表…
+      </div>
+    );
+  }
+  return <ModelsWorkspaceContent {...props} store={store} />;
+}
+
+function ModelsWorkspaceContent({
+  store,
   gatewayClient,
   discoveryPort: externalDiscoveryPort,
   onRefreshModels,
   onTestConnection,
   onClose,
   defaultTab = "registry",
-}: ModelsSettingsViewProps & { readonly onClose?: () => void }) {
-  const [fallbackStore] = useState(() => externalStore ?? createModelStore());
-  const store = externalStore ?? fallbackStore;
-  // 未注入外部 store 时由本组件创建，卸载必须释放，否则订阅与事件总线留在内存里。
-  useEffect(() => {
-    if (externalStore) return;
-    return () => {
-      fallbackStore.dispose();
-    };
-  }, [externalStore, fallbackStore]);
+}: ModelsSettingsViewProps & { readonly store: ModelStore; readonly onClose?: () => void }) {
   const discoveryPort =
     externalDiscoveryPort ?? (gatewayClient ? createModelDiscoveryPort({ gateway: gatewayClient }) : undefined);
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
