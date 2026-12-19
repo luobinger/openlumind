@@ -16,15 +16,18 @@ import {
   useSyncExternalStore,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
+import { isTauriRuntime } from "../../core/ipc";
 import { ErrorBoundary } from "../../shared/ErrorBoundary";
 import { Button } from "../../shared/ui";
 import { createEditorStore, type EditorStore, type EditorTabState } from "./editorStore";
 import {
   createLspClient,
+  normalizeFileUri,
   resolveLspServerLang,
   type DiagnosticCounts,
   type LspClient,
 } from "./lspClient";
+import { attachDocumentLspLifecycle } from "./monacoLspBridge";
 
 export type MonacoModule = typeof Monaco;
 
@@ -33,6 +36,8 @@ export interface EditorPanelProps {
   readonly store?: EditorStore;
   readonly lspClient?: LspClient;
   readonly workspace?: string;
+  readonly enableLspBridge?: boolean;
+  readonly trustWorkspaceBinaries?: boolean;
   readonly loadMonaco?: () => Promise<MonacoModule>;
   readonly ensureMonacoEnvironment?: () => void;
   readonly theme?: "light" | "dark";
@@ -79,6 +84,8 @@ function EditorPanelInner({
   store: externalStore,
   lspClient: externalLspClient,
   workspace,
+  enableLspBridge,
+  trustWorkspaceBinaries = false,
   loadMonaco = defaultLoadMonaco,
   ensureMonacoEnvironment,
   theme = "light",
@@ -149,6 +156,8 @@ function EditorPanelInner({
   const editorRef = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null);
   const activeTabIdRef = useRef<string | null>(null);
   const suppressModelSyncRef = useRef(false);
+  const lspDocVersionRef = useRef<Map<string, number>>(new Map());
+  const lspBridgeEnabled = enableLspBridge ?? isTauriRuntime();
   const themeRef = useRef<"light" | "dark">(theme);
   themeRef.current = theme;
 
@@ -159,6 +168,7 @@ function EditorPanelInner({
   const [lspInstalling, setLspInstalling] = useState(false);
   const [lspError, setLspError] = useState<string | null>(null);
   const [lspInstallNote, setLspInstallNote] = useState<string | null>(null);
+  const [lspSessionActive, setLspSessionActive] = useState(false);
 
   activeTabIdRef.current = activeTab?.id ?? null;
 
@@ -171,6 +181,10 @@ function EditorPanelInner({
   }, [activeTab?.language]);
 
   const activeLspStatus = activeServerLang ? lspSnapshot.statuses[activeServerLang] ?? null : null;
+  const activeLspRunning = Boolean(
+    activeServerLang &&
+      (lspSessionActive || lspSnapshot.runningLangs.includes(activeServerLang)),
+  );
 
   const handleSaveActive = useCallback(async () => {
     const currentId = activeTabIdRef.current;
@@ -402,6 +416,74 @@ function EditorPanelInner({
       monaco.editor.setModelLanguage(model, targetLanguage);
     }
   }, [activeTab?.content, activeTab?.id, activeTab?.language, phase]);
+
+  // Mount real LSP providers (completion/hover/definition + marker sync) only on desktop with a workspace
+  useEffect(() => {
+    const monaco = monacoRef.current;
+    if (
+      !lspBridgeEnabled ||
+      !workspace ||
+      phase !== "monaco" ||
+      !monaco ||
+      !activeTab?.path ||
+      !activeServerLang
+    ) {
+      setLspSessionActive(false);
+      return;
+    }
+
+    const filePath = activeTab.path;
+    const uri = normalizeFileUri(filePath);
+    lspDocVersionRef.current.set(uri, 1);
+
+    const lifecycle = attachDocumentLspLifecycle({
+      monaco,
+      lspClient,
+      serverLang: activeServerLang,
+      languageId: activeTab.language || activeServerLang,
+      workspace,
+      filePath,
+      initialText: activeTab.content ?? "",
+      trustWorkspaceBinaries,
+      getModel: () => editorRef.current?.getModel() ?? null,
+      onSessionState: (active) => setLspSessionActive(active),
+    });
+
+    return () => {
+      setLspSessionActive(false);
+      lifecycle.dispose();
+    };
+  }, [
+    activeServerLang,
+    activeTab?.id,
+    activeTab?.language,
+    activeTab?.path,
+    lspBridgeEnabled,
+    lspClient,
+    phase,
+    trustWorkspaceBinaries,
+    workspace,
+  ]);
+
+  // Debounced textDocument/didChange sync when active tab content changes
+  useEffect(() => {
+    if (!lspBridgeEnabled || !activeLspRunning || !activeServerLang || !activeTab?.path) {
+      return;
+    }
+    const uri = normalizeFileUri(activeTab.path);
+    const timer = setTimeout(() => {
+      const nextVersion = (lspDocVersionRef.current.get(uri) ?? 1) + 1;
+      lspDocVersionRef.current.set(uri, nextVersion);
+      void lspClient
+        .didChange(activeServerLang, {
+          uri,
+          version: nextVersion,
+          text: activeTab.content ?? "",
+        })
+        .catch(() => {});
+    }, 150);
+    return () => clearTimeout(timer);
+  }, [activeLspRunning, activeServerLang, activeTab?.content, activeTab?.path, lspBridgeEnabled, lspClient]);
 
   // Consume revealTarget from SearchPanel / QuickOpen / LSP jumps
   useEffect(() => {
@@ -649,7 +731,10 @@ function EditorPanelInner({
                       display: "inline-block",
                     }}
                   />
-                  <span>LSP: {activeLspStatus.command || activeServerLang}</span>
+                  <span>
+                    LSP: {activeLspStatus.command || activeServerLang}
+                    {activeLspRunning ? " · 运行中" : ""}
+                  </span>
                 </span>
               ) : activeLspStatus ? (
                 <>

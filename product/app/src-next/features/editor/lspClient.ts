@@ -6,9 +6,15 @@
 import {
   createIpcChannel,
   ipc,
+  type GoEnvSymbols,
   type IpcChannel,
   type IpcCommandArgs,
+  type LangEnvSymbols,
+  type LspInfo,
   type LspServerStatus,
+  type NodeEnvSymbols,
+  type PythonEnvInfo,
+  type PythonModuleSymbols,
 } from "../../core/ipc";
 import {
   createAbortScope,
@@ -16,6 +22,50 @@ import {
   toDisposable,
   type Disposable,
 } from "../../shared/disposable";
+import {
+  createDefaultLspSessionPort,
+  createLspRequestDispatcher,
+  diagnosticsToMonacoMarkers,
+  extractPublishDiagnosticsParams,
+  normalizeCompletionResult,
+  normalizeDefinitionResult,
+  normalizeDocumentSymbolResult,
+  parseLspEventPayload,
+  toLspZeroBasedPosition,
+  withLspTimeoutAndAbort,
+  type LspCompletionItem,
+  type LspDidChangeParams,
+  type LspDidCloseParams,
+  type LspDidOpenParams,
+  type LspDocumentSymbol,
+  type LspEventPayload,
+  type LspHover,
+  type LspLocation,
+  type LspLocationLink,
+  type LspRequestDispatcher,
+  type LspSessionPort,
+  type LspSymbolInformation,
+  type MonacoMarkerLike,
+} from "./lspSession";
+
+export {
+  createDefaultLspSessionPort,
+  diagnosticsToMonacoMarkers,
+  diagnosticSeverityToMonacoNumber,
+  parseLspEventPayload,
+  type LspCompletionItem,
+  type LspDidChangeParams,
+  type LspDidCloseParams,
+  type LspDidOpenParams,
+  type LspDocumentSymbol,
+  type LspEventPayload,
+  type LspHover,
+  type LspLocation,
+  type LspLocationLink,
+  type LspSessionPort,
+  type LspSymbolInformation,
+  type MonacoMarkerLike,
+} from "./lspSession";
 
 export type DiagnosticSeverity = "error" | "warning" | "info" | "hint";
 
@@ -95,12 +145,33 @@ export interface LspClientSnapshot {
   readonly statuses: Readonly<Record<string, LspServerStatus>>;
   readonly diagnosticsByUri: Readonly<Record<string, readonly EditorDiagnostic[]>>;
   readonly counts: DiagnosticCounts;
+  readonly runningLangs: readonly string[];
+  readonly lastErrors: Readonly<Record<string, string>>;
 }
 
 export interface CheckStatusOptions {
   readonly workspace?: string | null;
   readonly trustWorkspaceBinaries?: boolean | null;
   readonly timeoutMs?: number;
+}
+
+export interface StartSessionOptions {
+  readonly workspace?: string | null;
+  readonly command?: string;
+  readonly args?: readonly string[];
+  readonly trustWorkspaceBinaries?: boolean;
+  readonly initialize?: boolean;
+  readonly timeoutMs?: number;
+}
+
+export interface LspRequestOptions {
+  readonly timeoutMs?: number;
+  readonly signal?: AbortSignal;
+}
+
+export interface EnvProbeOptions {
+  readonly workspace?: string | null;
+  readonly trustWorkspaceBinaries?: boolean | null;
 }
 
 export interface InstallServerOptions {
@@ -111,6 +182,7 @@ export interface InstallServerOptions {
 
 export interface CreateLspClientOptions {
   readonly port?: LspPort;
+  readonly sessionPort?: LspSessionPort;
   readonly defaultTimeoutMs?: number;
 }
 
@@ -119,6 +191,55 @@ export interface LspClient extends Disposable {
   subscribe(listener: () => void): Disposable;
   checkServerStatus(lang: string, options?: CheckStatusOptions): Promise<LspServerStatus>;
   installServer(lang: string, options?: InstallServerOptions): Promise<LspServerStatus>;
+  checkAvailable(lang: string, options?: EnvProbeOptions): Promise<boolean>;
+  listServers(): Promise<LspInfo[]>;
+  startSession(lang: string, options?: StartSessionOptions): Promise<void>;
+  stopSession(lang: string): Promise<void>;
+  isSessionRunning(lang: string): boolean;
+  send(lang: string, message: string): Promise<void>;
+  request<T = unknown>(
+    lang: string,
+    method: string,
+    params?: unknown,
+    options?: LspRequestOptions,
+  ): Promise<T>;
+  notify(lang: string, method: string, params?: unknown): Promise<void>;
+  didOpen(lang: string, params: LspDidOpenParams): Promise<void>;
+  didChange(lang: string, params: LspDidChangeParams): Promise<void>;
+  didClose(lang: string, params: LspDidCloseParams): Promise<void>;
+  completion(
+    lang: string,
+    uriOrPath: string,
+    line: number,
+    column: number,
+    options?: LspRequestOptions,
+  ): Promise<readonly LspCompletionItem[]>;
+  hover(
+    lang: string,
+    uriOrPath: string,
+    line: number,
+    column: number,
+    options?: LspRequestOptions,
+  ): Promise<LspHover | null>;
+  definition(
+    lang: string,
+    uriOrPath: string,
+    line: number,
+    column: number,
+    options?: LspRequestOptions,
+  ): Promise<readonly (LspLocation | LspLocationLink)[]>;
+  documentSymbol(
+    lang: string,
+    uriOrPath: string,
+    options?: LspRequestOptions,
+  ): Promise<readonly (LspDocumentSymbol | LspSymbolInformation)[]>;
+  detectPython(options?: EnvProbeOptions): Promise<PythonEnvInfo>;
+  getPythonEnvSymbols(modules: readonly string[], options?: EnvProbeOptions): Promise<PythonModuleSymbols>;
+  getNodeEnvSymbols(projectDir: string, modules: readonly string[], trustWorkspaceBinaries?: boolean | null): Promise<NodeEnvSymbols>;
+  getGoEnvSymbols(projectDir: string, trustWorkspaceBinaries?: boolean | null): Promise<GoEnvSymbols>;
+  getLangEnvSymbols(lang: string, projectDir: string, modules: readonly string[], trustWorkspaceBinaries?: boolean | null): Promise<LangEnvSymbols>;
+  handleServerEvent(lang: string, rawEvent: unknown): LspEventPayload | null;
+  getMonacoMarkers(uriOrPath: string): readonly MonacoMarkerLike[];
   applyPublishDiagnostics(
     uriOrPath: string,
     rawDiagnostics: readonly RawLspDiagnostic[],
@@ -477,53 +598,38 @@ function createDefaultLspPort(): LspPort {
   };
 }
 
-function withTimeoutAndAbort<T>(
-  promise: Promise<T>,
-  timeoutMs: number,
-  signal: AbortSignal,
-  label: string,
-): Promise<T> {
-  if (signal.aborted) {
-    return Promise.reject(new Error(`LSP request aborted (${label})`));
-  }
-  return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => {
-      cleanup();
-      reject(new Error(`LSP request timed out after ${timeoutMs}ms (${label})`));
-    }, timeoutMs);
-
-    const onAbort = () => {
-      cleanup();
-      reject(new Error(`LSP request aborted (${label})`));
-    };
-
-    const cleanup = () => {
-      clearTimeout(timer);
-      signal.removeEventListener("abort", onAbort);
-    };
-
-    signal.addEventListener("abort", onAbort, { once: true });
-    promise.then(
-      (value) => {
-        cleanup();
-        resolve(value);
-      },
-      (err) => {
-        cleanup();
-        reject(err);
-      },
-    );
-  });
-}
-
 export function createLspClient(options: CreateLspClientOptions = {}): LspClient {
   const port = options.port ?? createDefaultLspPort();
+  const sessionPort = options.sessionPort ?? createDefaultLspSessionPort();
   const defaultTimeoutMs = options.defaultTimeoutMs ?? 15000;
   const disposables = new DisposableStore();
   const listeners = new Set<() => void>();
   const statuses = new Map<string, LspServerStatus>();
   const diagnosticsMap = new Map<string, readonly EditorDiagnostic[]>();
   const inflightStatus = new Map<string, Promise<LspServerStatus>>();
+  const runningLangs = new Set<string>();
+  const lastErrors = new Map<string, string>();
+  const dispatchers = new Map<string, LspRequestDispatcher>();
+
+  function getOrCreateDispatcher(serverLang: string): LspRequestDispatcher {
+    let dispatcher = dispatchers.get(serverLang);
+    if (!dispatcher) {
+      dispatcher = createLspRequestDispatcher(
+        (message) => sessionPort.send({ lang: serverLang, message }),
+        {
+          defaultTimeoutMs,
+          onNotification: (_method, _params, raw) => {
+            const pub = extractPublishDiagnosticsParams(raw);
+            if (pub) {
+              client.applyPublishDiagnostics(pub.uri, pub.diagnostics);
+            }
+          },
+        },
+      );
+      dispatchers.set(serverLang, dispatcher);
+    }
+    return dispatcher;
+  }
 
   function buildSnapshot(): LspClientSnapshot {
     const statusObj: Record<string, LspServerStatus> = {};
@@ -536,10 +642,16 @@ export function createLspClient(options: CreateLspClientOptions = {}): LspClient
       diagObj[uri] = list;
       allDiags.push(...list);
     }
+    const errObj: Record<string, string> = {};
+    for (const [k, v] of lastErrors.entries()) {
+      errObj[k] = v;
+    }
     return Object.freeze({
       statuses: Object.freeze(statusObj),
       diagnosticsByUri: Object.freeze(diagObj),
       counts: countDiagnostics(allDiags),
+      runningLangs: Object.freeze(Array.from(runningLangs)),
+      lastErrors: Object.freeze(errObj),
     });
   }
 
@@ -582,7 +694,7 @@ export function createLspClient(options: CreateLspClientOptions = {}): LspClient
       const scope = disposables.add(createAbortScope());
       const timeoutMs = checkOptions.timeoutMs ?? defaultTimeoutMs;
 
-      const req = withTimeoutAndAbort(
+      const req = withLspTimeoutAndAbort(
         port.serverStatus({
           lang: serverLang,
           workspace,
@@ -626,6 +738,291 @@ export function createLspClient(options: CreateLspClientOptions = {}): LspClient
         workspace: installOptions.workspace ?? null,
         trustWorkspaceBinaries: installOptions.trustWorkspaceBinaries ?? null,
       });
+    },
+
+    async checkAvailable(
+      lang: string,
+      availOptions: EnvProbeOptions = {},
+    ): Promise<boolean> {
+      const serverLang = resolveLspServerLang(lang);
+      return sessionPort.checkAvailable({
+        lang: serverLang,
+        workspace: availOptions.workspace ?? null,
+        trustWorkspaceBinaries: availOptions.trustWorkspaceBinaries ?? null,
+      });
+    },
+
+    async listServers(): Promise<LspInfo[]> {
+      return sessionPort.list();
+    },
+
+    handleServerEvent(lang: string, rawEvent: unknown): LspEventPayload | null {
+      const serverLang = resolveLspServerLang(lang);
+      const ev = parseLspEventPayload(rawEvent);
+      if (!ev) {
+        return null;
+      }
+      if (ev.kind === "started") {
+        runningLangs.add(serverLang);
+        lastErrors.delete(serverLang);
+        commit();
+      } else if (ev.kind === "message") {
+        getOrCreateDispatcher(serverLang).handleRawMessage(ev.data);
+      } else if (ev.kind === "error") {
+        lastErrors.set(serverLang, ev.message);
+        commit();
+      } else if (ev.kind === "stopped") {
+        runningLangs.delete(serverLang);
+        const detail = ev.tail.length > 0 ? ev.tail.join("\n") : "";
+        if (detail) {
+          lastErrors.set(serverLang, detail);
+        }
+        const dispatcher = dispatchers.get(serverLang);
+        dispatcher?.rejectAll(new Error(detail || `LSP for '${serverLang}' stopped`));
+        commit();
+      }
+      return ev;
+    },
+
+    async startSession(
+      lang: string,
+      startOptions: StartSessionOptions = {},
+    ): Promise<void> {
+      const serverLang = resolveLspServerLang(lang);
+      if (runningLangs.has(serverLang)) {
+        return;
+      }
+      const rootUri = startOptions.workspace ? normalizeFileUri(startOptions.workspace) : "";
+      const channel = sessionPort.createEventChannel
+        ? sessionPort.createEventChannel((ev) => client.handleServerEvent(serverLang, ev))
+        : createIpcChannel((ev) => client.handleServerEvent(serverLang, ev));
+
+      getOrCreateDispatcher(serverLang);
+      await sessionPort.start({
+        config: {
+          lang: serverLang,
+          command: startOptions.command ?? "",
+          args: startOptions.args ? [...startOptions.args] : [],
+          rootUri,
+          trustWorkspaceBinaries: startOptions.trustWorkspaceBinaries ?? false,
+        },
+        onEvent: channel,
+      });
+      runningLangs.add(serverLang);
+      lastErrors.delete(serverLang);
+      commit();
+
+      if (startOptions.initialize !== false) {
+        await client.request(
+          serverLang,
+          "initialize",
+          {
+            processId: null,
+            rootUri: rootUri || null,
+            capabilities: {
+              textDocument: {
+                publishDiagnostics: { relatedInformation: true },
+                completion: { completionItem: { snippetSupport: true } },
+                hover: { contentFormat: ["markdown", "plaintext"] },
+                definition: { linkSupport: true },
+                documentSymbol: { hierarchicalDocumentSymbolSupport: true },
+              },
+            },
+          },
+          { timeoutMs: startOptions.timeoutMs ?? defaultTimeoutMs },
+        );
+        await client.notify(serverLang, "initialized", {});
+      }
+    },
+
+    async stopSession(lang: string): Promise<void> {
+      const serverLang = resolveLspServerLang(lang);
+      const dispatcher = dispatchers.get(serverLang);
+      dispatchers.delete(serverLang);
+      dispatcher?.dispose();
+      runningLangs.delete(serverLang);
+      commit();
+      await sessionPort.stop({ lang: serverLang }).catch(() => {});
+    },
+
+    isSessionRunning(lang: string): boolean {
+      return runningLangs.has(resolveLspServerLang(lang));
+    },
+
+    async send(lang: string, message: string): Promise<void> {
+      const serverLang = resolveLspServerLang(lang);
+      await sessionPort.send({ lang: serverLang, message });
+    },
+
+    async request<T = unknown>(
+      lang: string,
+      method: string,
+      params?: unknown,
+      reqOptions?: LspRequestOptions,
+    ): Promise<T> {
+      const serverLang = resolveLspServerLang(lang);
+      return getOrCreateDispatcher(serverLang).request<T>(method, params, reqOptions);
+    },
+
+    async notify(lang: string, method: string, params?: unknown): Promise<void> {
+      const serverLang = resolveLspServerLang(lang);
+      await getOrCreateDispatcher(serverLang).notify(method, params);
+    },
+
+    async didOpen(lang: string, params: LspDidOpenParams): Promise<void> {
+      await client.notify(lang, "textDocument/didOpen", {
+        textDocument: {
+          uri: normalizeFileUri(params.uri),
+          languageId: params.languageId,
+          version: params.version,
+          text: params.text,
+        },
+      });
+    },
+
+    async didChange(lang: string, params: LspDidChangeParams): Promise<void> {
+      await client.notify(lang, "textDocument/didChange", {
+        textDocument: {
+          uri: normalizeFileUri(params.uri),
+          version: params.version,
+        },
+        contentChanges: [{ text: params.text }],
+      });
+    },
+
+    async didClose(lang: string, params: LspDidCloseParams): Promise<void> {
+      await client.notify(lang, "textDocument/didClose", {
+        textDocument: { uri: normalizeFileUri(params.uri) },
+      });
+    },
+
+    async completion(
+      lang: string,
+      uriOrPath: string,
+      line: number,
+      column: number,
+      reqOptions?: LspRequestOptions,
+    ): Promise<readonly LspCompletionItem[]> {
+      const raw = await client.request(
+        lang,
+        "textDocument/completion",
+        {
+          textDocument: { uri: normalizeFileUri(uriOrPath) },
+          position: toLspZeroBasedPosition(line, column),
+        },
+        reqOptions,
+      );
+      return normalizeCompletionResult(raw);
+    },
+
+    async hover(
+      lang: string,
+      uriOrPath: string,
+      line: number,
+      column: number,
+      reqOptions?: LspRequestOptions,
+    ): Promise<LspHover | null> {
+      const raw = await client.request<LspHover | null>(
+        lang,
+        "textDocument/hover",
+        {
+          textDocument: { uri: normalizeFileUri(uriOrPath) },
+          position: toLspZeroBasedPosition(line, column),
+        },
+        reqOptions,
+      );
+      return raw ?? null;
+    },
+
+    async definition(
+      lang: string,
+      uriOrPath: string,
+      line: number,
+      column: number,
+      reqOptions?: LspRequestOptions,
+    ): Promise<readonly (LspLocation | LspLocationLink)[]> {
+      const raw = await client.request(
+        lang,
+        "textDocument/definition",
+        {
+          textDocument: { uri: normalizeFileUri(uriOrPath) },
+          position: toLspZeroBasedPosition(line, column),
+        },
+        reqOptions,
+      );
+      return normalizeDefinitionResult(raw);
+    },
+
+    async documentSymbol(
+      lang: string,
+      uriOrPath: string,
+      reqOptions?: LspRequestOptions,
+    ): Promise<readonly (LspDocumentSymbol | LspSymbolInformation)[]> {
+      const raw = await client.request(
+        lang,
+        "textDocument/documentSymbol",
+        { textDocument: { uri: normalizeFileUri(uriOrPath) } },
+        reqOptions,
+      );
+      return normalizeDocumentSymbolResult(raw);
+    },
+
+    async detectPython(probeOptions: EnvProbeOptions = {}): Promise<PythonEnvInfo> {
+      return sessionPort.detectPython({
+        workspace: probeOptions.workspace ?? null,
+        trustWorkspaceBinaries: probeOptions.trustWorkspaceBinaries ?? null,
+      });
+    },
+
+    async getPythonEnvSymbols(
+      modules: readonly string[],
+      probeOptions: EnvProbeOptions = {},
+    ): Promise<PythonModuleSymbols> {
+      return sessionPort.pythonEnvSymbols({
+        modules: [...modules],
+        workspace: probeOptions.workspace ?? null,
+        trustWorkspaceBinaries: probeOptions.trustWorkspaceBinaries ?? null,
+      });
+    },
+
+    async getNodeEnvSymbols(
+      projectDir: string,
+      modules: readonly string[],
+      trustWorkspaceBinaries?: boolean | null,
+    ): Promise<NodeEnvSymbols> {
+      return sessionPort.nodeEnvSymbols({
+        projectDir,
+        modules: [...modules],
+        trustWorkspaceBinaries: trustWorkspaceBinaries ?? null,
+      });
+    },
+
+    async getGoEnvSymbols(
+      projectDir: string,
+      trustWorkspaceBinaries?: boolean | null,
+    ): Promise<GoEnvSymbols> {
+      return sessionPort.goEnvSymbols({
+        projectDir,
+        trustWorkspaceBinaries: trustWorkspaceBinaries ?? null,
+      });
+    },
+
+    async getLangEnvSymbols(
+      lang: string,
+      projectDir: string,
+      modules: readonly string[],
+      trustWorkspaceBinaries?: boolean | null,
+    ): Promise<LangEnvSymbols> {
+      return sessionPort.langEnvSymbols({
+        lang: resolveLspServerLang(lang),
+        projectDir,
+        modules: [...modules],
+        trustWorkspaceBinaries: trustWorkspaceBinaries ?? null,
+      });
+    },
+
+    getMonacoMarkers(uriOrPath: string): readonly MonacoMarkerLike[] {
+      return diagnosticsToMonacoMarkers(client.getDiagnostics(uriOrPath));
     },
 
     applyPublishDiagnostics(
@@ -746,6 +1143,16 @@ export function createLspClient(options: CreateLspClientOptions = {}): LspClient
     },
 
     dispose(): void {
+      const langsToStop = Array.from(runningLangs);
+      for (const dispatcher of dispatchers.values()) {
+        dispatcher.dispose();
+      }
+      dispatchers.clear();
+      runningLangs.clear();
+      lastErrors.clear();
+      for (const lang of langsToStop) {
+        void sessionPort.stop({ lang }).catch(() => {});
+      }
       inflightStatus.clear();
       statuses.clear();
       diagnosticsMap.clear();

@@ -10,10 +10,18 @@ import type { GitFile } from "../../core/ipc";
 import { ErrorBoundary } from "../../shared/ErrorBoundary";
 import { Badge, Button, Separator } from "../../shared/ui";
 import { createGitStore, type GitStore } from "./gitStore";
+import {
+  GitArchaeologySection,
+  GitCloneSection,
+  GitConflictsSection,
+  GitFileInspectionSection,
+  GitKeptWorktreesList,
+} from "./GitAdvancedSections";
 
 export interface GitPanelProps {
   readonly store?: GitStore;
   readonly root?: string;
+  readonly onCloned?: (targetPath: string) => void;
 }
 
 function getDiffLineStyle(line: string): { color: string; background: string } {
@@ -228,7 +236,7 @@ function FileGroupSection(props: {
   );
 }
 
-function GitPanelContent({ store: externalStore, root }: GitPanelProps) {
+function GitPanelContent({ store: externalStore, root, onCloned }: GitPanelProps) {
   const internalStore = useMemo(
     () => (externalStore ? null : createGitStore(undefined, root ?? "")),
     [externalStore, root],
@@ -242,6 +250,7 @@ function GitPanelContent({ store: externalStore, root }: GitPanelProps) {
     if (store.getSnapshot().root) {
       void store.refresh();
       void store.refreshWorktrees();
+      void store.loadKeptWorktrees().catch(() => {});
     }
   }, [store, root]);
 
@@ -546,6 +555,8 @@ function GitPanelContent({ store: externalStore, root }: GitPanelProps) {
         </div>
       )}
 
+      <GitConflictsSection store={store} snap={snap} />
+
       <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
         <textarea
           value={commitMessage}
@@ -641,8 +652,30 @@ function GitPanelContent({ store: externalStore, root }: GitPanelProps) {
         <>
           <Separator />
           <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
-            <div style={{ fontSize: "11px", color: "var(--ol-muted)", fontFamily: "var(--ol-mono)" }}>
-              Diff: {snap.selectedDiff.rel} ({snap.selectedDiff.staged ? "Staged" : "Working"})
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "6px" }}>
+              <div style={{ fontSize: "11px", color: "var(--ol-muted)", fontFamily: "var(--ol-mono)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                Diff: {snap.selectedDiff.rel} ({snap.selectedDiff.staged ? "Staged" : "Working"})
+              </div>
+              <div style={{ display: "flex", gap: "4px", flexShrink: 0 }}>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => void store.loadFileHistory(snap.selectedDiff!.rel).catch(() => {})}
+                  style={{ fontSize: "10px", padding: "1px 5px", height: "auto" }}
+                >
+                  历史
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => void store.loadBlame(snap.selectedDiff!.rel).catch(() => {})}
+                  style={{ fontSize: "10px", padding: "1px 5px", height: "auto" }}
+                >
+                  Blame
+                </Button>
+              </div>
             </div>
             <pre
               style={{
@@ -685,9 +718,10 @@ function GitPanelContent({ store: externalStore, root }: GitPanelProps) {
         </>
       )}
 
+      <GitFileInspectionSection store={store} snap={snap} />
+
       <Separator />
 
-      {/* 提交历史折叠区 */}
       <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
           <button
@@ -735,56 +769,87 @@ function GitPanelContent({ store: externalStore, root }: GitPanelProps) {
                 暂无提交记录
               </div>
             ) : (
-              snap.commits.map((entry) => (
-                <div
-                  key={entry.hash}
-                  style={{
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: "2px",
-                    padding: "5px 7px",
-                    borderRadius: "var(--ol-radius)",
-                    border: "1px solid var(--ol-line)",
-                    background: "var(--ol-card)",
-                    fontSize: "11px",
-                  }}
-                >
-                  <div style={{ display: "flex", alignItems: "center", gap: "6px", minWidth: 0 }}>
-                    <span
-                      style={{
-                        fontFamily: "var(--ol-mono)",
-                        color: "var(--ol-cool)",
-                        flexShrink: 0,
-                      }}
-                    >
-                      {entry.short_hash}
-                    </span>
-                    <span
-                      title={entry.message}
-                      style={{
-                        color: "var(--ol-ink)",
-                        overflow: "hidden",
-                        textOverflow: "ellipsis",
-                        whiteSpace: "nowrap",
-                        flex: 1,
-                      }}
-                    >
-                      {entry.message}
-                    </span>
-                  </div>
+              snap.commits.map((entry) => {
+                const isCommitSelected = snap.selectedCommitDetail?.rev === entry.short_hash;
+                return (
                   <div
+                    key={entry.hash}
                     style={{
                       display: "flex",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      color: "var(--ol-muted)",
+                      flexDirection: "column",
+                      gap: "2px",
+                      padding: "5px 7px",
+                      borderRadius: "var(--ol-radius)",
+                      border: "1px solid var(--ol-line)",
+                      background: isCommitSelected ? "var(--ol-selected)" : "var(--ol-card)",
+                      fontSize: "11px",
+                      cursor: "pointer",
                     }}
+                    onClick={() => void store.loadCommitPaths(entry.short_hash).catch(() => {})}
                   >
-                    <span>{entry.author}</span>
-                    <span>{entry.date}</span>
+                    <div style={{ display: "flex", alignItems: "center", gap: "6px", minWidth: 0 }}>
+                      <span
+                        style={{
+                          fontFamily: "var(--ol-mono)",
+                          color: "var(--ol-cool)",
+                          flexShrink: 0,
+                        }}
+                      >
+                        {entry.short_hash}
+                      </span>
+                      <span
+                        title={entry.message}
+                        style={{
+                          color: "var(--ol-ink)",
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                          whiteSpace: "nowrap",
+                          flex: 1,
+                        }}
+                      >
+                        {entry.message}
+                      </span>
+                    </div>
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        color: "var(--ol-muted)",
+                      }}
+                    >
+                      <span>{entry.author}</span>
+                      <span>{entry.date}</span>
+                    </div>
+                    {isCommitSelected && snap.selectedCommitDetail && (
+                      <div
+                        data-ol-git-commit-files="true"
+                        style={{
+                          marginTop: "4px",
+                          paddingTop: "4px",
+                          borderTop: "1px solid var(--ol-line)",
+                          display: "flex",
+                          flexDirection: "column",
+                          gap: "2px",
+                          fontFamily: "var(--ol-mono)",
+                          fontSize: "10px",
+                          color: "var(--ol-muted)",
+                        }}
+                      >
+                        {snap.selectedCommitDetail.files.length > 0 ? (
+                          snap.selectedCommitDetail.files.map((fp) => (
+                            <span key={fp} style={{ color: "var(--ol-text)" }}>
+                              {fp}
+                            </span>
+                          ))
+                        ) : (
+                          <span>(无文件清单)</span>
+                        )}
+                      </div>
+                    )}
                   </div>
-                </div>
-              ))
+                );
+              })
             )}
           </div>
         )}
@@ -903,9 +968,18 @@ function GitPanelContent({ store: externalStore, root }: GitPanelProps) {
                 </Button>
               </div>
             ))}
+            <GitKeptWorktreesList snap={snap} />
           </div>
         )}
       </div>
+
+      <Separator />
+
+      <GitCloneSection store={store} snap={snap} onCloned={onCloned} />
+
+      <Separator />
+
+      <GitArchaeologySection store={store} snap={snap} />
     </section>
   );
 }

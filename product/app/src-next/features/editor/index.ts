@@ -20,9 +20,13 @@ export {
 } from "./editorStore";
 
 export {
+  createDefaultLspSessionPort,
   createLspClient,
+  diagnosticSeverityToMonacoNumber,
+  diagnosticsToMonacoMarkers,
   mapLspSeverity,
   normalizeFileUri,
+  parseLspEventPayload,
   parseProblems,
   pickProblemMatcher,
   resolveLspServerLang,
@@ -31,16 +35,41 @@ export {
   type DiagnosticCounts,
   type DiagnosticSeverity,
   type EditorDiagnostic,
+  type EnvProbeOptions,
   type InstallServerOptions,
   type LspClient,
   type LspClientSnapshot,
+  type LspCompletionItem,
+  type LspDidChangeParams,
+  type LspDidCloseParams,
+  type LspDidOpenParams,
+  type LspDocumentSymbol,
+  type LspEventPayload,
+  type LspHover,
+  type LspLocation,
+  type LspLocationLink,
   type LspPort,
+  type LspRequestOptions,
+  type LspSessionPort,
+  type LspSymbolInformation,
+  type MonacoMarkerLike,
   type ParsedProblem,
   type ProblemMatcherName,
   type RawLspDiagnostic,
   type RawLspPosition,
   type RawLspRange,
+  type StartSessionOptions,
 } from "./lspClient";
+
+export {
+  MONACO_LSP_MARKER_OWNER,
+  attachDocumentLspLifecycle,
+  registerMonacoLspProviders,
+  toMonacoHover,
+  toMonacoLocations,
+  type AttachDocumentLspOptions,
+  type RegisterMonacoLspProvidersOptions,
+} from "./monacoLspBridge";
 
 export {
   createDapClient,
