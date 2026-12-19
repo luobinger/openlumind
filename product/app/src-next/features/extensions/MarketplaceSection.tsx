@@ -6,7 +6,7 @@
  */
 
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { SolarIcon } from "../../shared/icons";
+import { SolarIcon } from "../../shared/icons/solarIcons";
 import { Badge, Button } from "../../shared/ui";
 import {
   extractMarketplaceTags,
@@ -77,6 +77,7 @@ export function MarketplaceSection({
         <Button
           variant="secondary"
           size="sm"
+          data-ol-settings-anchor="extensions:market:refresh"
           disabled={isFetching}
           onClick={() => void store.loadCatalog()}
         >
@@ -98,6 +99,7 @@ export function MarketplaceSection({
           </span>
           <input
             type="search"
+            data-ol-settings-anchor="extensions:market:search"
             value={snapshot.query}
             placeholder="搜索扩展名称、ID、作者或标签..."
             aria-label="搜索在线扩展市场"
@@ -105,7 +107,13 @@ export function MarketplaceSection({
             className="h-8 w-full rounded-[8px] border border-[var(--ol-line)] bg-[var(--ol-paper)] pr-3 pl-8 text-[12.5px] text-[var(--ol-ink)] placeholder:text-[var(--ol-muted)] focus:border-[var(--ol-cool)] focus:outline-none"
           />
         </div>
-        <Button type="submit" variant="secondary" size="sm" disabled={isFetching}>
+        <Button
+          type="submit"
+          variant="secondary"
+          size="sm"
+          data-ol-settings-anchor="extensions:market:submit"
+          disabled={isFetching}
+        >
           {snapshot.searching ? "搜索中..." : "搜索"}
         </Button>
         {hasFilters ? (

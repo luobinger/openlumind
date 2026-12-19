@@ -6,8 +6,9 @@
  * - 全 --ol-* 语义变量（零硬编码十六进制色值），仅通过 `core/ipc` 与 Store 访问原生能力。
  */
 
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { SolarIcon } from "../../shared/icons";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { SolarIcon } from "../../shared/icons/solarIcons";
+import { useSettingsAnchorReveal } from "../../shared/settingsSearch";
 import {
   Badge,
   Button,
@@ -53,6 +54,21 @@ export function ExtensionsMarketView({
   const [confirmUninstall, setConfirmUninstall] = useState<string | null>(null);
   const [showPathForm, setShowPathForm] = useState(false);
   const [archivePath, setArchivePath] = useState("");
+  const pageRootRef = useRef<HTMLDivElement | null>(null);
+
+  useSettingsAnchorReveal({
+    pageId: "extensions",
+    rootRef: pageRootRef,
+    prepare: (target) => {
+      if (
+        target.tab === "installed" ||
+        target.tab === "builtin" ||
+        target.tab === "marketplace"
+      ) {
+        setActiveTab(target.tab);
+      }
+    },
+  });
 
   const installedIds = useMemo(
     () => new Set(snapshot.installed.map((item) => item.manifest.id)),
@@ -93,7 +109,10 @@ export function ExtensionsMarketView({
   };
 
   return (
-    <div className={cn("ol-settings-hosted-page mx-auto flex w-full max-w-[880px] flex-col gap-5", className)}>
+    <div
+      ref={pageRootRef}
+      className={cn("ol-settings-hosted-page mx-auto flex w-full max-w-[880px] flex-col gap-5", className)}
+    >
       <header className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--ol-line)] pb-3.5">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
@@ -112,6 +131,7 @@ export function ExtensionsMarketView({
           <Button
             variant="secondary"
             size="sm"
+            data-ol-settings-anchor="extensions:refresh"
             disabled={snapshot.loading}
             onClick={() => void store.loadAll()}
           >
@@ -121,6 +141,7 @@ export function ExtensionsMarketView({
           <Button
             variant="primary"
             size="sm"
+            data-ol-settings-anchor="extensions:installZip"
             disabled={snapshot.installingPath}
             onClick={() => void handleInstallFromLocal()}
           >
@@ -201,13 +222,13 @@ export function ExtensionsMarketView({
         className="flex flex-col gap-4"
       >
         <TabsList aria-label="扩展插件视图切换" className="ol-extensions-tabs self-start">
-          <TabsTrigger value="installed">
+          <TabsTrigger value="installed" data-ol-settings-anchor="extensions:tab:installed">
             已安装（{snapshot.installed.length}）
           </TabsTrigger>
-          <TabsTrigger value="builtin">
+          <TabsTrigger value="builtin" data-ol-settings-anchor="extensions:tab:builtin">
             内置扩展（{snapshot.builtins.length}）
           </TabsTrigger>
-          <TabsTrigger value="marketplace">在线市场</TabsTrigger>
+          <TabsTrigger value="marketplace" data-ol-settings-anchor="extensions:tab:marketplace">在线市场</TabsTrigger>
         </TabsList>
 
         <TabsContent value="installed" className="mt-0">

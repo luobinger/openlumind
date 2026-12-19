@@ -244,7 +244,9 @@ export function SettingsPage({
   const chooseHit = (hit: SettingsHit) => {
     setActiveTabId(hit.id);
     setTarget({ ...hit });
-    if (!hit.section && contentRef.current) contentRef.current.scrollTop = 0;
+    // 携带 anchor 的宿主装配页由组件内 useSettingsAnchorReveal 负责展开/滚动/聚焦/高亮，
+    // 这里不能先把内容区滚回顶部再让它定位到下方控件。
+    if (!hit.section && !hit.anchor && contentRef.current) contentRef.current.scrollTop = 0;
   };
 
   const handleToggleNavGroup = (group: string) => {

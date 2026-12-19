@@ -16,6 +16,7 @@ import {
   localizeSettingsSearchEntry,
   localizeSettingsTabTitle,
 } from "./settingsLocale";
+import { SETTINGS_ITEM_INDEX } from "./settingsItemIndex";
 
 export const SETTINGS_RAIL_COLLAPSED_KEY = "__rail__" as const;
 
@@ -471,7 +472,7 @@ export const SETTINGS_SEARCH_INDEX: Readonly<
   ],
 });
 
-/** 由宿主装配外部视图（无静态行表）的页签：整页命中时把标题、描述与关键词都参与检索。 */
+/** 由宿主装配外部视图的页签：除 settingsItemIndex 的按项索引外，整页命中仍检索标题、描述与关键词。 */
 const WHOLE_PAGE_KEYWORD_TABS = new Set<string>([
   "memory",
   "models",
@@ -490,6 +491,10 @@ export interface SettingsHit {
   readonly label: string;
   readonly where: string;
   readonly section?: string;
+  /** 宿主装配页里真实控件的稳定锚点（data-ol-settings-anchor），静态页整页/行命中无此字段。 */
+  readonly anchor?: string;
+  /** 命中后组件需要先切换的子页签/展开的面板标识。 */
+  readonly tab?: string;
 }
 
 /**
@@ -531,7 +536,7 @@ export interface SettingsSearchRevealPlan {
  */
 export function planSettingsSearchReveal(
   sections: readonly SettingsSectionTitleLike[],
-  hit: SettingsHit,
+  hit: Pick<SettingsHit, "label" | "section">,
 ): SettingsSearchRevealPlan | null {
   if (hit.section) {
     const sectionIndex = sections.findIndex((section) => section.title === hit.section);
@@ -589,6 +594,21 @@ export function searchSettings(
         label: localized.label,
         where: section ? `${displayTitle} · ${section}` : displayTitle,
         ...(section ? { section } : {}),
+      });
+    }
+    // 宿主装配页（shortcuts / memory / models / extensions / mcp / skills / ssh / proxy /
+    // diagnostics / rea-module）按真实可见控件建索引；命中携带稳定 anchor（与中英文文案解耦）。
+    for (const entry of SETTINGS_ITEM_INDEX[tab.id] ?? []) {
+      const localized = localizeSettingsSearchEntry(tab.id, displayTitle, entry, locale);
+      if (!tokens.every((token) => localized.searchText.includes(token))) continue;
+      const section = localized.section;
+      results.push({
+        id: tab.id,
+        label: localized.label,
+        where: section ? `${displayTitle} · ${section}` : displayTitle,
+        ...(section ? { section } : {}),
+        anchor: entry.anchor,
+        ...(entry.tab ? { tab: entry.tab } : {}),
       });
     }
     // 关键词命中但既无整页也无条目命中时，仍给出整页入口，避免搜索界面空白。

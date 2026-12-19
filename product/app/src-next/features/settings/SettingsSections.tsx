@@ -5,7 +5,6 @@
  */
 
 import {
-  createContext,
   useContext,
   useEffect,
   useId,
@@ -18,6 +17,7 @@ import {
 import type { StorageLike } from "../../core/storage";
 import { SolarIcon, type SolarIconName } from "../../shared/icons/solarIcons";
 import { useI18n } from "../../shared/i18n";
+import { SettingsSearchTargetContext } from "../../shared/settingsSearch";
 import { cn } from "../../shared/ui";
 import {
   type SettingsHit,
@@ -29,7 +29,8 @@ import {
   shouldDefaultCollapseSettingsGroup,
 } from "./settingsModel";
 
-export const SettingsSearchTarget = createContext<SettingsHit | null>(null);
+// 自定义设置页也消费同一 context（定义在 shared 层以满足跨 feature 依赖边界）。
+export const SettingsSearchTarget = SettingsSearchTargetContext;
 
 export interface SettingsSectionDefinition {
   readonly id?: string;
@@ -415,7 +416,7 @@ export function SettingsGroupedPage({
   revealRequest,
 }: SettingsGroupedPageProps) {
   const { t } = useI18n();
-  const target = useContext(SettingsSearchTarget);
+  const target = useContext(SettingsSearchTargetContext);
   const [savedState, setSavedState] = useState<Record<string, boolean>>(() =>
     readSettingsGroupsState(storage),
   );

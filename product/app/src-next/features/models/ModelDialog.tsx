@@ -9,7 +9,8 @@
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { GatewayClient } from "../../core/gateway";
 import { ErrorBoundary } from "../../shared/ErrorBoundary";
-import { SolarIcon } from "../../shared/icons";
+import { SolarIcon } from "../../shared/icons/solarIcons";
+import { useSettingsAnchorReveal } from "../../shared/settingsSearch";
 import {
   Badge,
   Button,
@@ -67,6 +68,8 @@ export interface ModelsSettingsViewProps {
   readonly discoveryPort?: ModelDiscoveryPort;
   readonly onRefreshModels?: () => Promise<void>;
   readonly onTestConnection?: (model: ModelDefinition) => Promise<{ ok: boolean; message: string }>;
+  /** 设置搜索守卫在 SSR 下覆盖隐藏子页签的初始态；运行时默认 registry。 */
+  readonly defaultTab?: "registry" | "editor" | "discover";
 }
 
 interface ModelFormState {
@@ -112,14 +115,26 @@ function ModelsWorkspace({
   onRefreshModels,
   onTestConnection,
   onClose,
+  defaultTab = "registry",
 }: ModelsSettingsViewProps & { readonly onClose?: () => void }) {
   const [fallbackStore] = useState(() => externalStore ?? createModelStore());
   const store = externalStore ?? fallbackStore;
   const discoveryPort =
     externalDiscoveryPort ?? (gatewayClient ? createModelDiscoveryPort({ gateway: gatewayClient }) : undefined);
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
+  const pageRootRef = useRef<HTMLDivElement | null>(null);
 
-  const [activeTab, setActiveTab] = useState<string>("registry");
+  const [activeTab, setActiveTab] = useState<string>(defaultTab);
+
+  useSettingsAnchorReveal({
+    pageId: "models",
+    rootRef: pageRootRef,
+    prepare: (target) => {
+      if (target.tab === "registry" || target.tab === "editor" || target.tab === "discover") {
+        setActiveTab(target.tab);
+      }
+    },
+  });
   const [form, setForm] = useState<ModelFormState>(EMPTY_FORM);
   const [statusMessage, setStatusMessage] = useState<{
     tone: "ok" | "err" | "info";
@@ -371,7 +386,7 @@ function ModelsWorkspace({
   };
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-4" ref={pageRootRef}>
       <div
         role="note"
         className="flex items-center gap-2 rounded-[var(--ol-radius)] border border-[var(--border-subtle)] bg-[var(--surface-paper)] px-3 py-2 text-xs text-[var(--text-secondary)]"
@@ -414,11 +429,11 @@ function ModelsWorkspace({
       <Tabs value={activeTab} onValueChange={setActiveTab}>
         <div className="ol-models-toolbar flex items-center justify-between gap-2">
           <TabsList className="ol-models-tabs">
-            <TabsTrigger value="registry">模型注册表 ({snapshot.models.length})</TabsTrigger>
-            <TabsTrigger value="editor">
+            <TabsTrigger value="registry" data-ol-settings-anchor="models:tab:registry">模型注册表 ({snapshot.models.length})</TabsTrigger>
+            <TabsTrigger value="editor" data-ol-settings-anchor="models:tab:editor">
               {form.editingId ? "编辑模型" : "新增自定义模型"}
             </TabsTrigger>
-            <TabsTrigger value="discover">一键发现</TabsTrigger>
+            <TabsTrigger value="discover" data-ol-settings-anchor="models:tab:discover">一键发现</TabsTrigger>
           </TabsList>
           <div className="ol-models-actions flex items-center gap-1.5">
             {(gatewayClient || onRefreshModels) && (
@@ -426,13 +441,20 @@ function ModelsWorkspace({
                 type="button"
                 size="sm"
                 variant="ghost"
+                data-ol-settings-anchor="models:refresh"
                 disabled={snapshot.loading}
                 onClick={() => void handleRefreshList()}
               >
                 {snapshot.loading ? "刷新中…" : "刷新列表"}
               </Button>
             )}
-            <Button type="button" size="sm" variant="primary" onClick={handleCreateNew}>
+            <Button
+              type="button"
+              size="sm"
+              variant="primary"
+              data-ol-settings-anchor="models:new"
+              onClick={handleCreateNew}
+            >
               新增模型
             </Button>
           </div>
@@ -520,6 +542,8 @@ function ModelsWorkspace({
                 <input
                   type="text"
                   required
+                  aria-label="显示名称"
+                  data-ol-settings-anchor="models:field:displayName"
                   value={form.displayName}
                   onChange={(e) => setForm((prev) => ({ ...prev, displayName: e.target.value }))}
                   placeholder="例如：DeepSeek-V4"
@@ -531,6 +555,8 @@ function ModelsWorkspace({
                 <span className="font-medium text-[var(--text-secondary)]">模型 ID</span>
                 <input
                   type="text"
+                  aria-label="模型 ID"
+                  data-ol-settings-anchor="models:field:id"
                   value={form.id}
                   disabled={Boolean(form.editingId)}
                   onChange={(e) => setForm((prev) => ({ ...prev, id: e.target.value }))}
@@ -542,6 +568,8 @@ function ModelsWorkspace({
               <label className="flex flex-col gap-1 text-xs">
                 <span className="font-medium text-[var(--text-secondary)]">协议类型</span>
                 <select
+                  aria-label="协议类型"
+                  data-ol-settings-anchor="models:field:protocol"
                   value={form.protocol}
                   onChange={(e) =>
                     setForm((prev) => ({ ...prev, protocol: e.target.value as ModelProtocol }))
@@ -563,6 +591,8 @@ function ModelsWorkspace({
                   type="number"
                   min={1024}
                   max={20000000}
+                  aria-label="上下文窗口"
+                  data-ol-settings-anchor="models:field:context"
                   value={form.reportedContext}
                   onChange={(e) => setForm((prev) => ({ ...prev, reportedContext: e.target.value }))}
                   placeholder="例如：960000"
@@ -576,6 +606,8 @@ function ModelsWorkspace({
               <input
                 type="url"
                 required
+                aria-label="服务基址"
+                data-ol-settings-anchor="models:field:baseUrl"
                 value={form.baseUrl}
                 onChange={(e) => setForm((prev) => ({ ...prev, baseUrl: e.target.value }))}
                 placeholder="https://api.example.com/v1"
@@ -616,6 +648,8 @@ function ModelsWorkspace({
               </div>
               <input
                 type="password"
+                aria-label="API 密钥"
+                data-ol-settings-anchor="models:field:apiKey"
                 value={form.apiKey}
                 disabled={form.clearSecret}
                 onChange={(e) =>
@@ -636,6 +670,7 @@ function ModelsWorkspace({
                   type="button"
                   size="sm"
                   variant="ghost"
+                  data-ol-settings-anchor="models:test"
                   disabled={testing}
                   onClick={() => void handleTestConnectivity()}
                 >
@@ -645,6 +680,7 @@ function ModelsWorkspace({
                   type="button"
                   size="sm"
                   variant="ghost"
+                  data-ol-settings-anchor="models:fetchRemote"
                   disabled={discovering}
                   onClick={() => void handleDiscoverRemote()}
                 >
@@ -653,11 +689,22 @@ function ModelsWorkspace({
               </div>
               <div className="flex items-center gap-2">
                 {onClose && (
-                  <Button type="button" size="sm" variant="ghost" onClick={onClose}>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    onClick={onClose}
+                  >
                     取消
                   </Button>
                 )}
-                <Button type="submit" size="sm" variant="primary" disabled={snapshot.saving}>
+                <Button
+                  type="submit"
+                  size="sm"
+                  variant="primary"
+                  data-ol-settings-anchor="models:save"
+                  disabled={snapshot.saving}
+                >
                   {snapshot.saving ? "保存中…" : "保存配置"}
                 </Button>
               </div>
@@ -671,6 +718,7 @@ function ModelsWorkspace({
               type="button"
               size="sm"
               variant="primary"
+              data-ol-settings-anchor="models:discover:local"
               disabled={discovering}
               onClick={() => void handleDiscoverLocal()}
             >
@@ -680,6 +728,7 @@ function ModelsWorkspace({
               type="button"
               size="sm"
               variant="ghost"
+              data-ol-settings-anchor="models:discover:remote"
               disabled={discovering || !form.baseUrl.trim()}
               onClick={() => void handleDiscoverRemote()}
             >

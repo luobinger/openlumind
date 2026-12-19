@@ -4,8 +4,9 @@
  * 全部颜色消费 `tokens.css` 语义变量（零硬编码十六进制），外包 `<ErrorBoundary scope="rea-panel" />`。
  */
 
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ErrorBoundary } from "../../shared/ErrorBoundary";
+import { useSettingsAnchorReveal } from "../../shared/settingsSearch";
 import { Badge, Button, Separator, Switch } from "../../shared/ui";
 import {
   REA_COMPLIANCE_VERSION,
@@ -41,6 +42,9 @@ function ReaPanelContent({ store, workspaceRoot }: ReaPanelProps) {
   const [complianceChecked, setComplianceChecked] = useState(
     snapshot.moduleState.compliance_accepted_version === REA_COMPLIANCE_VERSION,
   );
+  const pageRootRef = useRef<HTMLDivElement | null>(null);
+
+  useSettingsAnchorReveal({ pageId: "rea-module", rootRef: pageRootRef });
 
   useEffect(() => {
     setCustomPath(snapshot.moduleState.custom_entry_path);
@@ -66,6 +70,7 @@ function ReaPanelContent({ store, workspaceRoot }: ReaPanelProps) {
 
   return (
     <div
+      ref={pageRootRef}
       data-testid="rea-panel"
       style={{
         display: "flex",
@@ -78,6 +83,7 @@ function ReaPanelContent({ store, workspaceRoot }: ReaPanelProps) {
     >
       {/* 头部状态胶囊与总开关 */}
       <div
+        data-ol-settings-anchor="rea-module:section:overview"
         style={{
           display: "flex",
           alignItems: "center",
@@ -103,6 +109,7 @@ function ReaPanelContent({ store, workspaceRoot }: ReaPanelProps) {
         </div>
         <Switch
           aria-label="启用 REA 逆向取证模块"
+          data-ol-settings-anchor="rea-module:toggle"
           checked={ms.enabled}
           disabled={snapshot.toggling}
           onCheckedChange={handleToggle}
@@ -148,6 +155,7 @@ function ReaPanelContent({ store, workspaceRoot }: ReaPanelProps) {
         <Button
           size="sm"
           variant={ms.source_mode === "managed" ? "primary" : "ghost"}
+          data-ol-settings-anchor="rea-module:source:managed"
           onClick={() => void ownedStore.setSourceMode("managed")}
         >
           本地托管版 (v{ms.pinned_version || "7.0.0"})
@@ -155,6 +163,7 @@ function ReaPanelContent({ store, workspaceRoot }: ReaPanelProps) {
         <Button
           size="sm"
           variant={ms.source_mode === "custom" ? "primary" : "ghost"}
+          data-ol-settings-anchor="rea-module:source:custom"
           onClick={() => void ownedStore.setSourceMode("custom", customPath)}
         >
           自定义本地路径
@@ -162,6 +171,7 @@ function ReaPanelContent({ store, workspaceRoot }: ReaPanelProps) {
         <Button
           size="sm"
           variant="ghost"
+          data-ol-settings-anchor="rea-module:confirmPolicy"
           onClick={() => void ownedStore.setConfirmPolicy(!ms.require_confirm_non_readonly)}
         >
           高危确认：{ms.require_confirm_non_readonly ? "已开启" : "已关闭"}
@@ -169,6 +179,7 @@ function ReaPanelContent({ store, workspaceRoot }: ReaPanelProps) {
         <Button
           size="sm"
           variant="ghost"
+          data-ol-settings-anchor="rea-module:autoDisable"
           onClick={() => void ownedStore.setAutoDisableOnExit(!ms.auto_disable_on_exit)}
         >
           退出自动关闭：{ms.auto_disable_on_exit ? "是" : "否"}
@@ -207,6 +218,7 @@ function ReaPanelContent({ store, workspaceRoot }: ReaPanelProps) {
         <Button
           size="sm"
           variant="ghost"
+          data-ol-settings-anchor="rea-module:probe"
           disabled={snapshot.probing}
           onClick={() => void ownedStore.probeEnv()}
         >
@@ -215,6 +227,7 @@ function ReaPanelContent({ store, workspaceRoot }: ReaPanelProps) {
         <Button
           size="sm"
           variant="ghost"
+          data-ol-settings-anchor="rea-module:install"
           disabled={snapshot.installing}
           onClick={() => void ownedStore.installManaged()}
         >
@@ -223,6 +236,7 @@ function ReaPanelContent({ store, workspaceRoot }: ReaPanelProps) {
         <Button
           size="sm"
           variant="ghost"
+          data-ol-settings-anchor="rea-module:doctor"
           disabled={snapshot.runningDoctor}
           onClick={() => void ownedStore.runDoctor()}
         >
@@ -251,6 +265,7 @@ function ReaPanelContent({ store, workspaceRoot }: ReaPanelProps) {
       {/* 探测与体检结果 */}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "10px" }}>
         <div
+          data-ol-settings-anchor="rea-module:card:probe"
           style={{
             padding: "10px",
             borderRadius: "var(--ol-radius)",
@@ -271,6 +286,7 @@ function ReaPanelContent({ store, workspaceRoot }: ReaPanelProps) {
         </div>
 
         <div
+          data-ol-settings-anchor="rea-module:card:doctor"
           style={{
             padding: "10px",
             borderRadius: "var(--ol-radius)",

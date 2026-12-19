@@ -5,7 +5,7 @@
  * - 零假数据：未安装 mitmproxy / 非桌面预览环境时诚实说明环境限制与安装引导。
  */
 
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   Activity,
   AlertCircle,
@@ -19,6 +19,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { ErrorBoundary } from "../../shared/ErrorBoundary";
+import { useSettingsAnchorReveal } from "../../shared/settingsSearch";
 import { Badge, Button, Switch, cn } from "../../shared/ui";
 import { createProxyStore, type ProxyRunState, type ProxyStore } from "./proxyStore";
 
@@ -77,6 +78,9 @@ function ProxyPanelContent({ store: externalStore, className }: ProxyPanelProps)
 
   const [portDraft, setPortDraft] = useState<string>(() => String(snap.configuredPort));
   const [copiedCa, setCopiedCa] = useState(false);
+  const pageRootRef = useRef<HTMLDivElement | null>(null);
+
+  useSettingsAnchorReveal({ pageId: "proxy", rootRef: pageRootRef });
 
   useEffect(() => {
     setPortDraft(String(snap.configuredPort));
@@ -125,6 +129,7 @@ function ProxyPanelContent({ store: externalStore, className }: ProxyPanelProps)
 
   return (
     <div
+      ref={pageRootRef}
       className={cn(
         "flex h-full flex-col gap-3 overflow-y-auto bg-[var(--ol-paper)] p-3 text-[12px] text-[var(--ol-text)]",
         className,
@@ -157,6 +162,7 @@ function ProxyPanelContent({ store: externalStore, className }: ProxyPanelProps)
         <Button
           size="sm"
           variant="secondary"
+          data-ol-settings-anchor="proxy:check"
           disabled={!snap.desktopRuntime || snap.checking}
           onClick={() => void store.refreshStatus()}
         >
@@ -216,6 +222,8 @@ function ProxyPanelContent({ store: externalStore, className }: ProxyPanelProps)
             <input
               type="text"
               readOnly
+              aria-label="监听地址"
+              data-ol-settings-anchor="proxy:listenHost"
               value={snap.listenHost}
               className="w-32 rounded-[var(--ol-radius)] border border-[var(--ol-line)] bg-[var(--ol-soft)] px-2.5 py-1.5 font-[var(--ol-mono)] text-[12px] text-[var(--ol-muted)] outline-none"
             />
@@ -226,6 +234,8 @@ function ProxyPanelContent({ store: externalStore, className }: ProxyPanelProps)
               type="number"
               min={1}
               max={65535}
+              aria-label="监听端口"
+              data-ol-settings-anchor="proxy:listenPort"
               disabled={isRunning || isTransitioning}
               value={portDraft}
               onChange={(e) => setPortDraft(e.target.value)}
@@ -239,6 +249,7 @@ function ProxyPanelContent({ store: externalStore, className }: ProxyPanelProps)
           <Button
             size="sm"
             variant={isRunning ? "danger" : "primary"}
+            data-ol-settings-anchor="proxy:toggle"
             disabled={!snap.desktopRuntime || isTransitioning}
             onClick={() => void handleToggleProxy()}
           >
@@ -256,7 +267,10 @@ function ProxyPanelContent({ store: externalStore, className }: ProxyPanelProps)
           </Button>
         </div>
 
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-[var(--ol-radius)] border border-[var(--ol-line)] bg-[var(--ol-paper)] px-2.5 py-2">
+        <div
+          className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-[var(--ol-radius)] border border-[var(--ol-line)] bg-[var(--ol-paper)] px-2.5 py-2"
+          data-ol-settings-anchor="proxy:systemProxy"
+        >
           <div>
             <div className="font-medium text-[var(--ol-ink)]">系统代理联动（macOS）</div>
             <div className="text-[11px] text-[var(--ol-muted)]">
@@ -279,7 +293,7 @@ function ProxyPanelContent({ store: externalStore, className }: ProxyPanelProps)
       </section>
 
       {/* CA 证书路径 */}
-      <section className={sectionClass} aria-label="CA 证书">
+      <section className={sectionClass} aria-label="CA 证书" data-ol-settings-anchor="proxy:section:ca">
         <div className="mb-2 flex items-center gap-1.5 font-semibold text-[var(--ol-ink)]">
           <ShieldCheck className="h-3.5 w-3.5 text-[var(--ol-cool)]" />
           <span>CA 证书路径</span>
@@ -317,7 +331,11 @@ function ProxyPanelContent({ store: externalStore, className }: ProxyPanelProps)
       </section>
 
       {/* 实时抓包流 */}
-      <section className={cn(sectionClass, "flex min-h-[180px] flex-1 flex-col")} aria-label="实时抓包流">
+      <section
+        className={cn(sectionClass, "flex min-h-[180px] flex-1 flex-col")}
+        aria-label="实时抓包流"
+        data-ol-settings-anchor="proxy:section:flows"
+      >
         <div className="mb-2 flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 font-semibold text-[var(--ol-ink)]">
             <Activity className="h-3.5 w-3.5 text-[var(--ol-cool)]" />
@@ -327,6 +345,7 @@ function ProxyPanelContent({ store: externalStore, className }: ProxyPanelProps)
           <Button
             size="sm"
             variant="ghost"
+            data-ol-settings-anchor="proxy:clear"
             disabled={snap.flows.length === 0}
             onClick={() => store.clearFlows()}
           >
