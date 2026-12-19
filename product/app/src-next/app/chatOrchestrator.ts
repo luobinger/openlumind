@@ -517,7 +517,9 @@ export class ChatOrchestrator implements Disposable {
       body: {
         model: resolvedModel,
         messages,
-        ...(toolPlan.dynamicToolSchemas.length > 0 ? { tools: [...toolPlan.dynamicToolSchemas] } : {}),
+        // 网关遇到重复失败还会独立判断是否咨询，关闭时同步阻止这条路径。
+        ...(toolPlan.staticTools.includes("advisor") ? {} : { wallAutoAdvisor: false }),
+        ...(toolPlan.bodyTools.length > 0 ? { tools: [...toolPlan.bodyTools] } : {}),
       },
       signal: params.signal,
     })) {

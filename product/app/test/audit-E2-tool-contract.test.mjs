@@ -610,7 +610,7 @@ test("E2 gateway delivery: Next headers deliver only wired+allowed tools; 92 rem
     {
       model: "fixture-model",
       messages: [{ role: "user", content: "hello" }],
-      tools: plan.dynamicToolSchemas,
+      tools: plan.bodyTools,
     },
     { "x-ide-mode": "agent", "x-ide-tools": plan.staticTools.join(",") },
   );
@@ -624,7 +624,7 @@ test("E2 gateway delivery: Next headers deliver only wired+allowed tools; 92 rem
 
   const planPlan = buildToolRequestPlan({ gatewayMode: "plan" });
   const planDelivery = gatewayPrepare(
-    { model: "fixture-model", messages: [{ role: "user", content: "plan" }] },
+    { model: "fixture-model", messages: [{ role: "user", content: "plan" }], tools: planPlan.bodyTools },
     { "x-ide-mode": "plan", "x-ide-tools": planPlan.staticTools.join(",") },
   );
   assert.deepEqual([...planDelivery.names].sort(), [...planPlan.staticTools].sort());
@@ -701,7 +701,7 @@ test("E2 request→dispatch: real orchestrator sends wired tool header and dispa
   assert.equal(request.headers["x-ide-mode"], "agent");
   assert.equal(request.headers["x-ide-tools"], expectedAgent.staticTools.join(","));
   assert.equal(request.headers["x-ide-loadable"], undefined);
-  assert.equal(request.body.tools.length, 1, "仅动态 MCP 工具进入 body.tools");
+  for (const item of requests) assert.deepEqual(item.body.tools, expectedAgent.bodyTools);
   assert.equal(request.body.tools[0].function.name, dynamicName);
   assert.equal(request.headers["x-ide-tools"].split(",").some((name) => name === "task_create"), false);
 
@@ -928,7 +928,7 @@ test("E2 plan mode: writes/context/tools denied before approval with plan-only h
   assert.equal(planHeader.includes("fs"), false);
   assert.equal(planHeader.includes("mcp_server"), false);
   assert.equal(planHeader.includes("write_file"), false);
-  assert.equal(requests[0].body.tools, undefined, "Plan 请求不带动态 MCP schema");
+  for (const item of requests) assert.deepEqual(item.body.tools, buildToolRequestPlan({ gatewayMode: "plan" }).bodyTools);
 });
 
 test("E2 blocked ledger: writes denied zero side effect while read-only git/terminal/mcp_server queries still dispatch", async (t) => {

@@ -8,15 +8,18 @@
  *   等未接通工具，拿到 `UNIMPLEMENTED_TOOL`；更糟的是有的工具被分类成只读却在分发器里
  *   不存在，门禁与执行各说各话。
  * - 本文件把「目录 92 项 → Next 实际生产能力（完整/部分/缺失）→ 当前模式/设置允许下发」
- *   固化成可复算的对照表；请求组装只用这里算出的名字，能力门禁也读同一份表。
+ *   固化成可复算的对照表；请求组装使用这里算出的名字和参数约束，能力门禁也读同一份表。
  * - 只声明真实有生产能力且当前模式/设置允许的现行协议项；缺失项只出现在缺口清单里，
  *   绝不把「目录里有」当成「已接通」。
  * - 静态目录 JSON 不做删改：其他客户端 / 旧版 144 目录仍按网关缺省行为工作。
  *
- * 依赖边界：仅依赖同域 `toolClassification`，不依赖 React、不导入其他 feature。
+ * 依赖边界：仅依赖同域模块，不依赖 React、不导入其他 feature。
  */
 
+import { MACHINE_PROBE_ACTIONS } from "./machineTool";
+import { staticToolSchema } from "./toolSchemas";
 import {
+  LSP_READ_ACTIONS,
   BROWSER_TOOL_NAMES,
   FS_SUPPORTED_ACTIONS,
   GIT_SUPPORTED_ACTIONS,
@@ -50,13 +53,10 @@ export interface ToolContractEntry {
   readonly gaps: readonly string[];
 }
 
-const BROWSER_HANDLED_ACTIONS = Object.freeze([
+const BROWSER_CATALOG_ACTIONS = Object.freeze([
   "navigate",
-  "goto",
   "attach",
   "observe",
-  "snapshot",
-  "extract_ui",
   "click",
   "type",
   "press",
@@ -72,12 +72,8 @@ const BROWSER_HANDLED_ACTIONS = Object.freeze([
   "downloads",
   "emulate",
   "tab",
-  "user_tabs",
-  "pane_tabs",
   "close",
-  "peek",
   "check",
-  "resolve_ref",
 ] as const);
 
 /**
@@ -99,7 +95,7 @@ export const WIRED_TOOL_CONTRACTS: Readonly<Record<string, ToolContractEntry>> =
   browser: {
     name: "browser",
     status: "partial",
-    actions: BROWSER_HANDLED_ACTIONS,
+    actions: BROWSER_CATALOG_ACTIONS,
     planReadOnly: true,
     gaps: [
       "目录 action 枚举中仅 navigate/attach/observe/click/type/press/scroll/wait/eval/screenshot/network/console/emulate/route/downloads/cookies/storage/close/check/tab 已接通",
@@ -139,12 +135,13 @@ export const WIRED_TOOL_CONTRACTS: Readonly<Record<string, ToolContractEntry>> =
   lsp: {
     name: "lsp",
     status: "partial",
-    actions: ["diagnostics", "definition", "references", "hover", "symbols"],
+    actions: [...LSP_READ_ACTIONS],
     planReadOnly: true,
     gaps: ["rename 变更动作未接通（会改写工作区文件，需独立审批/编辑流程）；诊断依赖语言服务器推送或拉取，未安装服务器/无结果时诚实失败"],
   },
   machine: {
     name: "machine",
+    actions: [...MACHINE_PROBE_ACTIONS],
     status: "complete",
     planReadOnly: true,
     gaps: [],
@@ -210,9 +207,9 @@ export const WIRED_TOOL_CONTRACTS: Readonly<Record<string, ToolContractEntry>> =
   },
   web_fetch: {
     name: "web_fetch",
-    status: "complete",
+    status: "partial",
     planReadOnly: true,
-    gaps: [],
+    gaps: ["仅向 IPC 传递 url，prompt 未映射"],
   },
   web_search: {
     name: "web_search",
@@ -349,6 +346,7 @@ export interface ToolRequestPlan {
   readonly staticTools: readonly string[];
   readonly dynamicTools: readonly DynamicMcpToolSpec[];
   readonly dynamicToolSchemas: readonly Record<string, unknown>[];
+  readonly bodyTools: readonly Record<string, unknown>[];
   readonly loadableTools: readonly string[];
 }
 
@@ -377,8 +375,8 @@ export function advertisedStaticToolNames(options: ToolRequestOptions = {}): str
 
 /**
  * 组装一次模型请求要携带的工具：
- * - `staticTools` 走 `x-ide-tools`（网关按自身目录注入 schema，并再按模式过滤）；
- * - `dynamicTools` 作为 OpenAI function schema 放进 body.tools（网关只保留策略允许项）；
+ * - `staticTools` 走 `x-ide-tools`（网关按模式过滤并补齐未自带 schema 的工具）；
+ * - `bodyTools` 同时携带受限静态 schema 和动态 MCP，不改变网关协议；
  * - 当前没有延迟加载（search_tools 未接通），`loadableTools` 恒为空。
  */
 export function buildToolRequestPlan(options: ToolRequestOptions = {}): ToolRequestPlan {
@@ -394,7 +392,15 @@ export function buildToolRequestPlan(options: ToolRequestOptions = {}): ToolRequ
       parameters: tool.parameters,
     },
   }));
-  return { gatewayMode, staticTools, dynamicTools, dynamicToolSchemas, loadableTools: [] };
+  const bodyTools: Record<string, unknown>[] = [...dynamicToolSchemas];
+  for (const name of staticTools) {
+    const entry = WIRED_TOOL_CONTRACTS[name]!;
+    const schema = staticToolSchema(name, entry.actions, gatewayMode === "plan");
+    if (schema) bodyTools.push(schema);
+    // 只有完整接线且没有模式差异的工具可以由网关按名补齐。
+    else if (entry.status === "partial" || entry.actions) throw new Error("Missing schema for " + name);
+  }
+  return { gatewayMode, staticTools, dynamicTools, dynamicToolSchemas, bodyTools, loadableTools: [] };
 }
 
 export interface ToolContractReportRow {
@@ -534,7 +540,11 @@ const TERMINAL_SUPPORTED_HANDLER_ACTIONS = new Set([
   "logs",
 ]);
 
-const BROWSER_ALLOWED_ACTIONS = new Set<string>(BROWSER_HANDLED_ACTIONS);
+const BROWSER_ALLOWED_ACTIONS = new Set<string>([
+  ...BROWSER_CATALOG_ACTIONS,
+  // 分发器另支持的本地别名不属于上游 action 枚举。
+  "goto", "snapshot", "extract_ui", "user_tabs", "pane_tabs", "peek", "resolve_ref",
+]);
 const GIT_ALLOWED_ACTIONS = new Set<string>(GIT_SUPPORTED_ACTIONS);
 const FS_ALLOWED_ACTIONS = new Set<string>(FS_SUPPORTED_ACTIONS);
 const MCP_SERVER_ALLOWED_ACTIONS = new Set<string>(MCP_SERVER_SUPPORTED_ACTIONS);
@@ -670,11 +680,9 @@ function checkGit(raw: Record<string, unknown>): ToolCapabilityDecision {
   return ALLOWED;
 }
 
-const LSP_ALLOWED_ACTIONS = new Set(["diagnostics", "definition", "references", "hover", "symbols"]);
-
 function checkLsp(raw: Record<string, unknown>): ToolCapabilityDecision {
   const action = String(raw.action ?? raw.op ?? "diagnostics").trim().toLowerCase();
-  if (!LSP_ALLOWED_ACTIONS.has(action)) {
+  if (!LSP_READ_ACTIONS.has(action)) {
     return deny(
       "UNSUPPORTED_TOOL_ACTION",
       `lsp action "${action || "(empty)"}" 尚未在 Next 接通；已接通：diagnostics / definition / references / hover / symbols。未执行。`,

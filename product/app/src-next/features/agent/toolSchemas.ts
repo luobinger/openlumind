@@ -1,0 +1,166 @@
+/**
+ * 网关会为只有名字的工具补全整个上游目录。部分接线的工具用已有 body.tools
+ * 同名覆盖机制声明更小的参数集，避免把 92 项目录一起打进前端。
+ * 这里只构造提示给模型的 schema，授权、能力检查及审批仍在本地逐次执行。
+ */
+import { BROWSER_READ_ACTIONS, isGitReadCall } from "./toolClassification";
+
+type Schema = Record<string, unknown>;
+type Fields = Record<string, Schema>;
+
+function fields(type: string, ...names: string[]): Fields {
+  return Object.fromEntries(names.map(name => [name, { type }]));
+}
+
+function strings(...names: string[]) {
+  return fields("string", ...names);
+}
+
+function choice(values: readonly string[]) {
+  return { type: "string", enum: [...values] };
+}
+
+function object(properties: Fields, required: string[]) {
+  return { type: "object", properties, required, additionalProperties: false };
+}
+
+function browserFields(plan: boolean): Fields {
+  const reads = {
+    ...strings("selector", "pick"),
+    ...fields("integer", "ms"),
+    ...fields("boolean", "problemsOnly", "errorsOnly"),
+  };
+  if (plan) return reads;
+  return {
+    ...reads,
+    ...strings("app", "url", "target", "text", "key", "script", "pattern", "body", "bodyPath",
+      "contentType", "timezone", "locale", "userAgent"),
+    ...fields("integer", "port", "pid", "amount", "status", "index"),
+    ...fields("boolean", "includeValues", "block", "clear", "reset"),
+    ...fields("number", "latitude", "longitude"),
+    requestHeaders: { type: "object" },
+    scheme: choice(["dark", "light", "no-preference"]),
+    network: { anyOf: [{ type: "string" }, { type: "object" }] },
+    // op 也代表 action，二者不一致会被能力门禁拒绝。只发送处理器支持的 tabOp。
+    tabOp: choice(["list", "new", "switch", "close"]),
+  };
+}
+
+function gitFields(plan: boolean): Fields {
+  const reads = {
+    ...strings("path", "rev"),
+    staged: { type: "boolean" },
+    count: { type: "integer" },
+    all: { type: "boolean", description: plan ? "Include all branches in log." :
+      "Include all branches in log, or stage all changes before commit." },
+  };
+  if (plan) return reads;
+  return {
+    ...reads,
+    ...strings("message", "name", "source", "target"),
+    paths: { type: "array", items: { type: "string" }, minItems: 1 },
+    create: { type: "boolean" },
+    index: { type: "integer" },
+  };
+}
+
+function planFields(): Fields {
+  const index = { type: "integer", minimum: 1 };
+  return {
+    steps: {
+      type: "array",
+      items: object({
+        content: { type: "string", minLength: 1 },
+        status: choice(["pending", "in_progress", "completed"]),
+      }, ["content", "status"]),
+    },
+    advance: { type: "boolean" },
+    done: { type: "array", items: index },
+    start: index,
+  };
+}
+
+function subagentFields(): Fields {
+  const task = { type: "string", minLength: 1 };
+  const roles = ["architect", "product", "research", "frontend", "backend", "database", "security",
+    "test", "devops", "design", "docs", "reviewer", "debugger"];
+  const model = { type: "string", description: "Omit or specify the current model only." };
+  return {
+    ...strings("description"),
+    role: choice([...roles, "verifier"]),
+    model,
+    prompt: task,
+    tasks: {
+      type: "array", minItems: 1, maxItems: 4,
+      items: { anyOf: [task, object({ task, role: choice(roles), model }, ["task"])] },
+    },
+  };
+}
+
+export function staticToolSchema(name: string, actions: readonly string[] | undefined, plan: boolean) {
+  const schema = (description: string, properties: Fields, required: string[] = [], constraints: Schema = {}) => ({
+    type: "function",
+    function: { name, description, parameters: { ...object(properties, required), ...constraints } },
+  });
+  const actionSchema = (description: string, properties: Fields, required: string[] = []) => {
+    const allowed = actions?.filter(action => {
+      if (!plan) return true;
+      if (name === "git") return isGitReadCall({ type: name, action });
+      if (name === "browser") return BROWSER_READ_ACTIONS.has(action);
+      return name === "lsp" || name === "machine";
+    });
+    if (!allowed?.length) throw new Error("Missing action contract for " + name);
+    return schema(description + " Choose one action from " + allowed.join(", ") + ".",
+      { action: choice(allowed), ...properties }, ["action", ...required]);
+  };
+
+  switch (name) {
+    case "browser":
+      return actionSchema(plan
+        ? "Observe the current page. Use selector or ms for wait, pick or problemsOnly for network, errorsOnly for console."
+        : "Control the browser. Use url to navigate, selector for click/type, text for type, key for press, script for eval/check, tabOp and index for tab.",
+      browserFields(plan));
+    case "git":
+      return actionSchema(plan
+        ? "Inspect the repository. branch only lists branches. show requires rev and blame requires path."
+        : "Operate on the repository. show needs rev, blame needs path, commit needs message, clone needs source and target. branch lists branches or switches with name.",
+      gitFields(plan));
+    case "machine":
+      return actionSchema("Read local machine status with a probe.", {});
+    case "lsp":
+      return actionSchema("Query a workspace file. definition, references and hover need a 1-based line. Use symbol to locate the position.",
+        { ...strings("path", "symbol"), line: { type: "integer", minimum: 1 } }, ["path"]);
+    case "fs":
+      return actionSchema("Change workspace paths. Use path for delete or mkdir and from/to for move or copy.",
+        strings("path", "from", "to"));
+    case "terminal":
+      return actionSchema("Use numeric id for read/send/stop or capture id for cancel. send needs text. logs needs a file path. lines limits read or logs.",
+        { ...strings("text", "path"), ...fields("integer", "id", "lines") });
+    case "mcp_server":
+      return actionSchema("Manage user MCP configuration. Give why, and name for changes. For add supply exactly one of command or url.",
+        { ...strings("name", "command", "url", "why"), args: { type: "array", items: { type: "string" } },
+          env: { type: "object" } }, ["why"]);
+    case "bash":
+    case "pwsh":
+      return schema("Run a foreground command in the sandbox using the host shell and capture output. The shell is not selected by the tool name.",
+        { ...strings("cwd", "about", "command"), timeout_secs: { type: "integer" } }, ["command"]);
+    case "read_file":
+      return schema("Read an entire workspace text file.", strings("path", "about"), ["path"]);
+    case "list_dir":
+      return schema("List immediate entries of one directory.", strings("path", "about"), ["path"]);
+    case "search":
+      return schema("Search workspace text by literal or regex.", { ...strings("query", "path", "about"),
+        mode: choice(["literal", "regex"]), case_sensitive: { type: "boolean" } }, ["query"]);
+    case "run_subagent":
+      return schema("Request independent read-only reports on the current model. Supply a single prompt or one to four tasks.",
+        subagentFields(), [], { anyOf: [{ required: ["prompt"] }, { required: ["tasks"] }] });
+    case "update_plan":
+      return schema("Update the current checklist with steps or adjust existing steps using advance, done or start (1-based indices).",
+        planFields());
+    case "web_fetch":
+      return schema("Fetch the content of a web URL.", strings("url"), ["url"]);
+    case "read_skill":
+      if (plan) return schema("Read one installed skill by name.", strings("name"), ["name"]);
+  }
+  return undefined;
+}
