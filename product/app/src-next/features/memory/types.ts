@@ -82,9 +82,9 @@ export interface CreateMemoryInput {
 export interface MemoryIpcPort {
   readonly unavailableReason?: string;
   userRulesRead(args?: { kind?: string | null }): Promise<JsonValue>;
-  userRulesSave(args: { text: string; kind?: string | null }): Promise<string>;
+  userRulesSave(args: { text: string; kind?: string | null; expectedContent: string }): Promise<string>;
   globalMemoryRead(): Promise<JsonValue>;
-  globalMemorySave(args: { text: string }): Promise<string>;
+  globalMemorySave(args: { text: string; expectedContent: string }): Promise<string>;
   personalMemoryDir(): Promise<string>;
   autoMemoryDir(args: { project: string }): Promise<string>;
   sessionMemoryRead?(args: { project: string; sessionId: string }): Promise<string | null>;

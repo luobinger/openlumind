@@ -87,7 +87,8 @@ export class GatewayClient {
     if (typeof resolvedFetch !== "function") {
       throw new TypeError("GatewayClient requires a fetch implementation");
     }
-    this.fetchImpl = resolvedFetch;
+    // 原生 WebKit 会检查 Window 接收者。直接存为实例方法会在请求发出前抛错。
+    this.fetchImpl = options.fetch ?? resolvedFetch.bind(globalThis);
     this.tokenProvider = options.tokenProvider;
     this.mseAdapter = options.mseAdapter;
     this.maxStreamResumes = options.maxStreamResumes ?? DEFAULT_MAX_STREAM_RESUMES;

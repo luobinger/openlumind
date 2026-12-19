@@ -3534,9 +3534,13 @@ pub fn user_rules_read(kind: Option<String>) -> Result<Value, String> {
     Ok(json!({ "kind": kind, "path": path.to_string_lossy(), "text": text }))
 }
 
-/// 覆盖写用户规则。清空正文时保留文件。
+/// 保存规则或习惯，清空正文时保留文件。旧客户端可省略原文。
 #[tauri::command]
-pub fn user_rules_save(text: String, kind: Option<String>) -> Result<String, String> {
+pub fn user_rules_save(
+    text: String,
+    kind: Option<String>,
+    expected_content: Option<String>,
+) -> Result<String, String> {
     let kind = kind.unwrap_or_else(|| "rules".into());
     let label = if kind == "habits" { "用户习惯" } else { "用户规则" };
     if text.len() > MAX_USER_RULES_BYTES {
@@ -3546,36 +3550,52 @@ pub fn user_rules_save(text: String, kind: Option<String>) -> Result<String, Str
             MAX_USER_RULES_BYTES
         ));
     }
-    write_user_doc(&kind, &text)
+    save_editable_doc(&user_doc_path(&kind)?, &text, expected_content.as_deref(), MAX_USER_RULES_BYTES)
 }
 
-/// 落盘。**清空不删文件**——这两份现在是编辑器里打开的标签页，删掉的话用户全选删除再保存，
-/// 手上那个标签就指向一个不存在的文件了（编辑器会报"文件已被外部删除"）。空文件是正常状态。
-fn write_user_doc(kind: &str, text: &str) -> Result<String, String> {
-    let path = user_doc_path(kind)?;
-    let dir = path
-        .parent()
-        .ok_or_else(|| "无法确定配置目录".to_string())?
-        .to_path_buf();
-    std::fs::create_dir_all(&dir).map_err(|e| format!("无法创建 {}：{e}", dir.display()))?;
+// 专用文档不在工作区内，路径仍由两条白名单命令确定。把比较和替换放在同一
+// 临界区，避免两个窗口都读到旧版本、后写者悄悄获胜。空串也是有效的原文。
+fn save_editable_doc(
+    path: &Path,
+    text: &str,
+    expected: Option<&str>,
+    limit: usize,
+) -> Result<String, String> {
+    static SAVE_LOCK: Mutex<()> = Mutex::new(());
+    let _guard = SAVE_LOCK.lock().map_err(|_| "文档保存锁异常")?;
+    let dir = path.parent().ok_or("无法确定文档目录")?;
+    // 旧 IPC 可以省略原文直接新建。带原文时绝不调用会自动建空文件的读取入口。
+    if expected.is_none() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("无法创建文档目录：{e}"))?;
+    }
+    let temp = dir.join(format!(".{}.tmp", uuid::Uuid::new_v4()));
+    let mut options = std::fs::OpenOptions::new();
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))
+            .map_err(|e| format!("无法收紧文档目录权限：{e}"))?;
+        options.mode(0o600);
     }
-    let temp = dir.join(format!("{}.tmp", user_doc_file(kind)?));
-    std::fs::write(&temp, text.as_bytes()).map_err(|e| format!("写入失败：{e}"))?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&temp, std::fs::Permissions::from_mode(0o600))
-            .map_err(|e| format!("无法收紧 {} 的权限：{e}", temp.display()))?;
-    }
-    std::fs::rename(&temp, &path).map_err(|e| {
+    let mut file = options.write(true).create_new(true).open(&temp)
+        .map_err(|e| format!("无法创建临时文档：{e}"))?;
+    let result = (|| {
+        file.write_all(text.as_bytes()).map_err(|e| format!("写入失败：{e}"))?;
+        drop(file);
+        if let Some(original) = expected {
+            let current = read_existing_doc(path, limit)
+                .map_err(|e| format!("无法核对原文，已停止保存：{e}"))?;
+            if current != original {
+                return Err("保存冲突，原文已被外部修改。请先复制草稿，再刷新并合并修改。".to_string());
+            }
+        }
+        std::fs::rename(&temp, path).map_err(|e| format!("无法保存文档：{e}"))?;
+        Ok(path.to_string_lossy().into_owned())
+    })();
+    if result.is_err() {
         let _ = std::fs::remove_file(&temp);
-        format!("无法保存 {}：{e}", path.display())
-    })?;
-    Ok(path.to_string_lossy().into_owned())
+    }
+    result
 }
 
 // ── 个人记忆索引：每轮常驻的跨项目长期记忆 ──────────────────────────────────
@@ -3601,9 +3621,9 @@ pub fn global_memory_read() -> Result<Value, String> {
     Ok(json!({ "path": path.to_string_lossy(), "text": text }))
 }
 
-/// 覆盖写索引。空内容等于留一个空文件（不是删除），和用户文档同一套约定。
+/// 校验原文后保存索引。空内容等于留一个空文件（不是删除），和用户文档同一套约定。
 #[tauri::command]
-pub fn global_memory_save(text: String) -> Result<String, String> {
+pub fn global_memory_save(text: String, expected_content: Option<String>) -> Result<String, String> {
     if text.len() > MAX_GLOBAL_MEMORY_BYTES {
         return Err(format!(
             "个人记忆索引太长（{} 字节，上限 {}）。这段内容每一轮对话都会发给模型。",
@@ -3613,34 +3633,7 @@ pub fn global_memory_save(text: String) -> Result<String, String> {
     }
     let (sanitized, keys) = redact_model_record_text(&text);
     let to_write = if keys.is_empty() { text.as_str() } else { sanitized.as_str() };
-    write_global_memory(to_write)
-}
-
-fn write_global_memory(text: &str) -> Result<String, String> {
-    let path = global_memory_path()?;
-    let dir = path
-        .parent()
-        .ok_or_else(|| "无法确定记忆目录".to_string())?
-        .to_path_buf();
-    std::fs::create_dir_all(&dir).map_err(|e| format!("无法创建 {}：{e}", dir.display()))?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
-    }
-    let temp = dir.join("MEMORY.md.tmp");
-    std::fs::write(&temp, text.as_bytes()).map_err(|e| format!("写入失败：{e}"))?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&temp, std::fs::Permissions::from_mode(0o600))
-            .map_err(|e| format!("无法收紧 {} 的权限：{e}", temp.display()))?;
-    }
-    std::fs::rename(&temp, &path).map_err(|e| {
-        let _ = std::fs::remove_file(&temp);
-        format!("无法保存 {}：{e}", path.display())
-    })?;
-    Ok(path.to_string_lossy().into_owned())
+    save_editable_doc(&global_memory_path()?, to_write, expected_content.as_deref(), MAX_GLOBAL_MEMORY_BYTES)
 }
 
 // ── 会话级记忆（~/.openlumind/memory/sessions/）与文件历史（~/.openlumind/file-history/）────
@@ -5936,7 +5929,7 @@ mod tests {
     fn user_rules_are_bounded_so_one_paste_cannot_tax_every_turn() {
         // 这段每一轮都发给模型。贴进去一整本手册的话，成本是按轮计的。
         let huge = "x".repeat(MAX_USER_RULES_BYTES + 1);
-        let error = user_rules_save(huge, None).unwrap_err();
+        let error = user_rules_save(huge, None, None).unwrap_err();
         assert!(error.contains("太长"), "{error}");
         assert!(error.contains("每一轮"), "报错要说清为什么有上限：{error}");
     }
@@ -5954,6 +5947,47 @@ mod tests {
         assert!(path.exists(), "清空之后文件必须还在");
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn editable_docs_reject_stale_saves_and_allow_retry() {
+        let mut env = EnvGuard::serial();
+        let home = std::env::temp_dir().join(format!("ol-save-{}", uuid::Uuid::new_v4()));
+        env.put("HOME", Some(home.to_str().unwrap()));
+        for kind in [Some("rules"), Some("habits"), None] {
+            let read = || match kind {
+                Some(k) => user_rules_read(Some(k.into())),
+                None => global_memory_read(),
+            };
+            let save = |text: &str, expected: Option<&str>| match kind {
+                Some(k) => user_rules_save(text.into(), Some(k.into()), expected.map(str::to_owned)),
+                None => global_memory_save(text.into(), expected.map(str::to_owned)),
+            };
+            // 空文件也有版本。另一个窗口首次写入后，旧的空草稿不能覆盖它。
+            let first = read().unwrap();
+            let path = std::path::PathBuf::from(first["path"].as_str().unwrap());
+            assert!(path.starts_with(&home));
+            assert_eq!(first["text"], "");
+            std::fs::write(&path, "另一个窗口\r\n").unwrap();
+            let conflict = save("未保存的草稿", Some("")).unwrap_err();
+            assert!(conflict.contains("冲突"), "{conflict}");
+            assert_eq!(std::fs::read(&path).unwrap(), "另一个窗口\r\n".as_bytes());
+            let loaded = read().unwrap();
+            save("已合并", loaded["text"].as_str()).unwrap();
+            assert_eq!(read().unwrap()["text"], "已合并");
+            std::fs::write(&path, [0xff]).unwrap();
+            assert!(save("草稿", Some("已合并")).is_err());
+            assert_eq!(std::fs::read(&path).unwrap(), [0xff]);
+            let old = path.with_extension("saved");
+            std::fs::rename(&path, &old).unwrap();
+            assert!(save("草稿", Some("已合并")).is_err());
+            assert!(!path.exists());
+            // 旧客户端省略该可选参数，仍能创建文件并清空保存。
+            assert_eq!(save("旧调用", None).unwrap(), path.to_string_lossy());
+            save("", Some("旧调用")).unwrap();
+            assert_eq!(std::fs::read(&path).unwrap(), b"");
+        }
+        std::fs::remove_dir_all(home).unwrap();
     }
 
     #[test]
@@ -6115,7 +6149,7 @@ mod tests {
             .unwrap();
         assert!(!saved_sess.contains(fake_sk));
         assert!(saved_sess.contains("[REDACTED]"));
-        let saved_global_path = global_memory_save(format!("- api_key: \"FAKE_KEY_VALUE_1234\"\n- {fake_sk}")).unwrap();
+        let saved_global_path = global_memory_save(format!("- api_key: \"FAKE_KEY_VALUE_1234\"\n- {fake_sk}"), None).unwrap();
         let saved_global = std::fs::read_to_string(saved_global_path).unwrap();
         assert!(!saved_global.contains(fake_sk));
         assert!(!saved_global.contains("FAKE_KEY_VALUE_1234"));

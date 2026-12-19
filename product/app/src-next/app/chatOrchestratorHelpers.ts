@@ -121,7 +121,7 @@ async function loadSessionForWrite(sessionId: string, expectedLength: number): P
 /**
  * 创建真实对接 `core/ipc` (`conversation_transcript_*` / `stream_draft_*`) 的持久化端口。
  */
-export function createDefaultSessionsPersist(): SessionsPersistPort {
+export function createDefaultSessionsPersist(onFirstAppend?: () => void): SessionsPersistPort {
   return {
     async appendTranscriptEvent(sessionId, message, sequence) {
       const session = await loadSessionForWrite(sessionId, sequence);
@@ -130,6 +130,8 @@ export function createDefaultSessionsPersist(): SessionsPersistPort {
         message: message as JsonValue,
         sequence,
       });
+      // 首条消息已进入 SQLite。模型未配置或中途取消时不会生成标题，列表也要能找回输入。
+      if (sequence === 0) onFirstAppend?.();
     },
     async truncateTranscript(sessionId, length, expectedLength) {
       if (expectedLength !== undefined) await loadSessionForWrite(sessionId, expectedLength);

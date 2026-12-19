@@ -832,6 +832,26 @@ describe("P2-4 会话检索、重放和续写", () => {
     assert.deepEqual(selected, ["latest"]);
   });
 
+  test("首条写入成功才通知近期会话，落盘失败不显示空会话", async (t) => {
+    let checkpoint = 0;
+    t.mock.method(ipc.conversationStore, "sessionLoad", async () => ({
+      id: "s", memory: { transcriptCheckpoint: checkpoint },
+    }));
+    let unavailable = true;
+    t.mock.method(ipc.conversationStore, "transcriptAppend", async () => {
+      if (unavailable) throw new Error("写入失败");
+      checkpoint++;
+    });
+    const notifications = [];
+    const port = createDefaultSessionsPersist(() => notifications.push(checkpoint));
+    await assert.rejects(port.appendTranscriptEvent("s", { role: "user" }, 0), /写入失败/);
+    assert.deepEqual(notifications, []);
+    unavailable = false;
+    await port.appendTranscriptEvent("s", { role: "user" }, 0);
+    await port.appendTranscriptEvent("s", { role: "assistant" }, 1);
+    assert.deepEqual(notifications, [1]);
+  });
+
   test("桌面 append 复用真实会话元数据并拒绝覆盖已变化的历史", async (t) => {
     const saved = { id: "s", name: "已有标题", project: "/project", memory: { transcriptCheckpoint: 7 } };
     t.mock.method(ipc.conversationStore, "sessionLoad", async () => saved);
