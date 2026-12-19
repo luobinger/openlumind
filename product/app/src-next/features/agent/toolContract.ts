@@ -19,6 +19,7 @@
 import { MACHINE_PROBE_ACTIONS } from "./machineTool";
 import { staticToolSchema } from "./toolSchemas";
 import { validateAgentTaskArgs } from "./agentTaskStore";
+import { validateKnowledgeSearchArgs } from "./knowledgeSearchTool";
 import {
   AGENT_TASK_TOOL_NAMES,
   LSP_READ_ACTIONS,
@@ -127,6 +128,15 @@ export const WIRED_TOOL_CONTRACTS: Readonly<Record<string, ToolContractEntry>> =
     actions: GIT_SUPPORTED_ACTIONS,
     planReadOnly: true,
     gaps: ["worktree 动作未映射（独立 worktree 工具尚未接通），能力门禁拒绝"],
+  },
+  knowledge_search: {
+    name: "knowledge_search",
+    status: "partial",
+    planReadOnly: true,
+    gaps: [
+      "只接本地宿主 POST /api/knowledge/search（真实 Python BM25 语料）：实际可用的来源只有 curated（手写/经验语料）与 official_docs（mrdayone 手册）；目录声明的 real_api 代码语料腿在本地宿主不存在，不下发也不承诺",
+      "未接 corpus 参数；top_k 限制 1..20（默认 6）；不接受模型指定网关地址、身份或附加头",
+    ],
   },
   list_dir: {
     name: "list_dir",
@@ -560,6 +570,7 @@ const IMPLEMENTED_TOOL_NAMES: ReadonlySet<string> = new Set([
   ...AGENT_TASK_TOOL_NAMES,
   // 上下文工具（P1-9）
   "memory", "remember", "skill", "read_skill", "load_guide", "saveskill", "save_skill", "advisor",
+  "knowledge_search",
   ...BROWSER_TOOL_NAMES,
   ...TERMINAL_TASK_TOOL_NAMES,
   ...MCP_TOOL_NAMES,
@@ -774,6 +785,22 @@ function checkLoadGuide(raw: Record<string, unknown>, context: ToolCapabilityCon
   return ALLOWED;
 }
 
+function checkKnowledgeSearch(
+  raw: Record<string, unknown>,
+  context: ToolCapabilityContext,
+): ToolCapabilityDecision {
+  const mode = String(context.gatewayMode ?? "").trim().toLowerCase();
+  if (mode === "chat" || mode === "ask") {
+    return deny("ASK_MODE_NO_TOOLS", "Ask 模式不执行工具，已拦截“knowledge_search”。未执行。");
+  }
+  if (mode && !["agent", "ui", "plan"].includes(mode)) {
+    return deny("MODE_TOOL_DISABLED", `knowledge_search 在模式 "${mode}" 下未下发且未接通。未执行。`);
+  }
+  const validation = validateKnowledgeSearchArgs(raw);
+  if (!validation.ok) return deny(validation.code, validation.message);
+  return ALLOWED;
+}
+
 function checkAgentTask(
   raw: Record<string, unknown>,
   context: ToolCapabilityContext,
@@ -860,6 +887,7 @@ export function checkToolCapability(
   if (type === "git") return checkGit(normalized);
   if (type === "lsp") return checkLsp(normalized);
   if (type === "load_guide") return checkLoadGuide(normalized, context);
+  if (type === "knowledge_search") return checkKnowledgeSearch(normalized, context);
   if (type === "browser" || type.startsWith("browser_")) return checkBrowser(normalized, type);
   if (AGENT_TASK_TOOL_NAMES.has(type)) return checkAgentTask(normalized, context);
   if (isMcpToolType(type)) return checkMcp(normalized, type);

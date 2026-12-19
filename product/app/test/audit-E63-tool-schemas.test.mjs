@@ -157,8 +157,8 @@ for (const wire of ["chat", "responses", "anthropic"]) {
       assert.equal("advisor" in actual, key === "on");
       assert.equal(result[key][wire + "_auto"], key === "on", key);
     }
-    assert.equal(Object.keys(agent).length, 27);
-    assert.equal(Object.keys(plan).length, 15);
+    assert.equal(Object.keys(agent).length, 28);
+    assert.equal(Object.keys(plan).length, 16);
   });
 
   for (const [mode, tools] of [["agent", agent], ["plan", plan]]) {

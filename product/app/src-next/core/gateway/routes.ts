@@ -29,6 +29,8 @@ export const GATEWAY_ROUTES = {
   API_ME: "/api/me",
   API_CUSTOM_MODELS: "/api/custom-models",
   API_CUSTOM_MODELS_ACTIVE: "/api/custom-models/active",
+  // 本地宿主知识库搜索（product/local_brain_gateway/local_api.py）；只走宿主配置的本地网关。
+  KNOWLEDGE_SEARCH: "/api/knowledge/search",
 } as const;
 
 const SECRET_QUERY_PARAM_NAMES = new Set([
