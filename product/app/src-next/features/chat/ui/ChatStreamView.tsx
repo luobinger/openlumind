@@ -6,8 +6,9 @@ import type {
 import { ErrorBoundary } from "../../../shared/ErrorBoundary";
 import { SolarIcon } from "../../../shared/icons";
 import { Badge, cn } from "../../../shared/ui";
-import type { ChatStore } from "../engine";
+import type { ChatStore, PendingStreamDraft } from "../engine";
 import type { VoiceStyle } from "../markdown";
+import type { ChatAttachment } from "./attachments";
 import { ChatComposer } from "./ChatComposer";
 import { MessageBubble } from "./MessageBubble";
 import { useChatStore } from "./useChatStore";
@@ -26,7 +27,15 @@ export interface ChatStreamViewProps {
   contextWindowTokens?: number;
   gateBanner?: ChatGateBanner | null;
   compactSummary?: string | null;
-  onSend: (text: string) => void;
+  /** 检测到当前会话存在未完成的断流草稿时展示低调恢复提示条 */
+  pendingDraft?: PendingStreamDraft | null;
+  onRestoreDraft?: (sessionId: string) => void;
+  onDiscardDraft?: (sessionId: string) => void;
+  onSend: (text: string, attachments?: readonly ChatAttachment[]) => void;
+  onEditAndResend?: (messageId: string, newText: string) => void;
+  onRegenerate?: (assistantMessageId: string) => void;
+  onPickAttachments?: () => Promise<readonly ChatAttachment[] | readonly string[] | null | undefined>;
+  loadAttachmentPaths?: (paths: readonly string[]) => Promise<readonly ChatAttachment[]>;
   onStop: () => void;
   onChangeVoiceStyle: (style: VoiceStyle) => void;
   onCompact?: () => void;
@@ -34,6 +43,12 @@ export interface ChatStreamViewProps {
   /** 显式允许展示演示按钮（仅非桌面端预览显式开启，桌面端默认为 false） */
   showDemoButton?: boolean;
   className?: string;
+}
+
+function summarizeDraftPreview(draft: PendingStreamDraft): string {
+  const source = (draft.text || draft.reasoning || "").replace(/\s+/g, " ").trim();
+  if (!source) return "检测到可恢复的流式快照";
+  return source.length > 60 ? `${source.slice(0, 59)}…` : source;
 }
 
 function ChatStreamViewInner({
@@ -44,7 +59,14 @@ function ChatStreamViewInner({
   contextWindowTokens,
   gateBanner,
   compactSummary,
+  pendingDraft,
+  onRestoreDraft,
+  onDiscardDraft,
   onSend,
+  onEditAndResend,
+  onRegenerate,
+  onPickAttachments,
+  loadAttachmentPaths,
   onStop,
   onChangeVoiceStyle,
   onCompact,
@@ -56,6 +78,10 @@ function ChatStreamViewInner({
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [autoFollow, setAutoFollow] = useState(true);
   const isEmpty = snapshot.messages.length === 0;
+  const isStreaming =
+    snapshot.status === "streaming" ||
+    snapshot.status === "tool_running" ||
+    snapshot.status === "compacting";
 
   const handleScroll = () => {
     const el = scrollRef.current;
@@ -73,10 +99,12 @@ function ChatStreamViewInner({
 
   const demoHandler = showDemoButton ? onRunDemo : undefined;
 
-  const handleSend = (text: string) => {
+  const handleSend = (text: string, attachments?: readonly ChatAttachment[]) => {
     setAutoFollow(true);
-    onSend(text);
+    onSend(text, attachments);
   };
+
+  const draftPreview = pendingDraft ? summarizeDraftPreview(pendingDraft) : "";
 
   return (
     <section
@@ -110,6 +138,46 @@ function ChatStreamViewInner({
         </div>
       ) : null}
 
+      {pendingDraft && (onRestoreDraft || onDiscardDraft) ? (
+        <div
+          role="status"
+          data-ol-pending-draft={pendingDraft.sessionId}
+          className="shrink-0 border-b border-[var(--ol-line)] bg-[var(--ol-soft)]/55 px-4 py-1.5 text-[12px]"
+        >
+          <div className="mx-auto flex max-w-[760px] flex-wrap items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2 text-[var(--ol-text)]">
+              <SolarIcon name="history" size={13} className="shrink-0 text-[var(--ol-muted)]" />
+              <span className="shrink-0 font-medium text-[var(--ol-ink)]">
+                检测到未完成的回复草稿
+              </span>
+              <span className="truncate text-[11.5px] text-[var(--ol-muted)]" title={draftPreview}>
+                {draftPreview}
+              </span>
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              {onRestoreDraft ? (
+                <button
+                  type="button"
+                  onClick={() => onRestoreDraft(pendingDraft.sessionId)}
+                  className="cursor-pointer rounded-[6px] border border-[var(--ol-line)] bg-[var(--ol-card)] px-2 py-0.5 text-[11.5px] font-medium text-[var(--ol-ink)] transition-colors hover:bg-[var(--ol-soft)]"
+                >
+                  恢复
+                </button>
+              ) : null}
+              {onDiscardDraft ? (
+                <button
+                  type="button"
+                  onClick={() => onDiscardDraft(pendingDraft.sessionId)}
+                  className="cursor-pointer rounded-[6px] px-2 py-0.5 text-[11.5px] text-[var(--ol-muted)] transition-colors hover:bg-[var(--ol-soft)] hover:text-[var(--ol-ink)]"
+                >
+                  丢弃
+                </button>
+              ) : null}
+            </div>
+          </div>
+        </div>
+      ) : null}
+
       {isEmpty ? (
         <div className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto px-6 py-8">
           <div className="flex w-full max-w-[740px] flex-col items-center">
@@ -132,6 +200,8 @@ function ChatStreamViewInner({
               contextUsedTokens={contextUsedTokens}
               contextWindowTokens={contextWindowTokens}
               onSend={handleSend}
+              onPickAttachments={onPickAttachments}
+              loadAttachmentPaths={loadAttachmentPaths}
               onStop={onStop}
               onChangeVoiceStyle={onChangeVoiceStyle}
               onCompact={onCompact}
@@ -165,6 +235,9 @@ function ChatStreamViewInner({
                   key={msg.id}
                   message={msg}
                   cardRegistry={cardRegistry}
+                  onEditAndResend={onEditAndResend}
+                  onRegenerate={onRegenerate}
+                  actionsDisabled={isStreaming}
                 />
               ))}
             </div>
@@ -177,6 +250,8 @@ function ChatStreamViewInner({
             contextUsedTokens={contextUsedTokens}
             contextWindowTokens={contextWindowTokens}
             onSend={handleSend}
+            onPickAttachments={onPickAttachments}
+            loadAttachmentPaths={loadAttachmentPaths}
             onStop={onStop}
             onChangeVoiceStyle={onChangeVoiceStyle}
             onCompact={onCompact}

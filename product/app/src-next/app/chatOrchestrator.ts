@@ -36,16 +36,25 @@ import {
   computeAutoCompactWindow,
   replayTranscriptToMessages,
   runCompaction,
+  type ChatMessageAttachment,
   type ChatMessageRecord,
+  type PendingStreamDraft,
   type TranscriptEvent,
 } from "../features/chat/engine";
+import {
+  buildChatContentParts,
+  type ChatAttachment,
+  type ChatMessageContent,
+} from "../features/chat/ui/attachments";
 import {
   buildVoiceStylePrompt,
   type VoiceStyle,
 } from "../features/chat/markdown/voiceStylePrompt";
 import {
   AutoResumeGuard,
+  createDefaultWave3HostDeps,
   createWave3ContextHost,
+  type DefaultWave3HostDepsOptions,
   type Wave3ContextHost,
   type Wave3SessionLike,
 } from "../features/context";
@@ -54,6 +63,24 @@ import {
   toDisposable,
   type Disposable,
 } from "../shared/disposable";
+import {
+  extractAutoTitle,
+  normalizePendingStreamDrafts,
+  type SessionsPersistPort,
+} from "./chatOrchestratorHelpers";
+
+export {
+  createDefaultSessionsPersist,
+  extractAutoTitle,
+  normalizePendingStreamDrafts,
+  type SessionsPersistPort,
+} from "./chatOrchestratorHelpers";
+
+export interface ChatTurnResult {
+  outcome: "success" | "incomplete" | "cancelled" | "error";
+  gate: CompletionGateResult | null;
+  receipts: readonly ToolReceipt[];
+}
 
 export interface ChatOrchestratorMetaState {
   readonly sessionId: string;
@@ -62,6 +89,8 @@ export interface ChatOrchestratorMetaState {
   readonly contextWindowTokens: number;
   readonly lastCompactSummary: string | null;
   readonly lastCompletionGate: CompletionGateResult | null;
+  readonly pendingDrafts: readonly PendingStreamDraft[];
+  readonly activePendingDraft: PendingStreamDraft | null;
 }
 
 export interface ChatOrchestratorOptions {
@@ -77,6 +106,7 @@ export interface ChatOrchestratorOptions {
   readonly contextWindow?: number;
   readonly eventBus?: TypedEventBus<AppEventMap>;
   readonly initialStore?: ChatStore;
+  readonly wave3Deps?: DefaultWave3HostDepsOptions;
   readonly toolDispatch?: (call: AgentToolCall, signal: AbortSignal) => Promise<ReceiptLike | null | undefined>;
   readonly machineProbe?: MachineToolDeps["invokeMachineProbe"];
   readonly requestApproval?: (
@@ -86,20 +116,9 @@ export interface ChatOrchestratorOptions {
   ) => Promise<boolean>;
   readonly transcriptLoader?: (sessionId: string) => Promise<TranscriptEvent[]>;
   readonly snapshotLoader?: (sessionId: string) => Promise<ChatMessageRecord[] | null>;
-  readonly sessionsPersist?: {
-    readonly appendTranscriptEvent: (
-      sessionId: string,
-      message: Record<string, unknown>,
-      sequence: number,
-    ) => Promise<void>;
-    readonly appendDraft?: (
-      sessionId: string,
-      gen: number,
-      text: string,
-      reasoning: string,
-    ) => Promise<void>;
-    readonly clearDraft?: (sessionId: string) => Promise<void>;
-  };
+  readonly sessionsPersist?: SessionsPersistPort;
+  readonly onTitleSuggested?: (sessionId: string, title: string) => void;
+  readonly titleSummarizer?: (text: string, signal: AbortSignal) => Promise<string | null | undefined>;
   readonly offlineDemoOnGatewayUnavailable?: boolean;
 }
 
@@ -214,9 +233,13 @@ export class ChatOrchestrator implements Disposable {
   private readonly requestApproval?: ChatOrchestratorOptions["requestApproval"];
   private readonly transcriptLoader?: ChatOrchestratorOptions["transcriptLoader"];
   private readonly snapshotLoader?: ChatOrchestratorOptions["snapshotLoader"];
-  private readonly sessionsPersist?: ChatOrchestratorOptions["sessionsPersist"];
+  private readonly sessionsPersist?: SessionsPersistPort;
+  private readonly onTitleSuggested?: ChatOrchestratorOptions["onTitleSuggested"];
+  private readonly titleSummarizer?: ChatOrchestratorOptions["titleSummarizer"];
   private readonly offlineDemoOnGatewayUnavailable: boolean;
   private readonly sessionSequences = new Map<string, number>();
+  private readonly titledSessions = new Set<string>();
+  private readonly pendingDraftsMap = new Map<string, PendingStreamDraft>();
 
   ledger: EvidenceLedger;
   readonly wave3Host: Wave3ContextHost;
@@ -248,26 +271,28 @@ export class ChatOrchestrator implements Disposable {
     this.transcriptLoader = options.transcriptLoader;
     this.snapshotLoader = options.snapshotLoader;
     this.sessionsPersist = options.sessionsPersist;
+    this.onTitleSuggested = options.onTitleSuggested;
+    this.titleSummarizer = options.titleSummarizer;
     this.offlineDemoOnGatewayUnavailable = options.offlineDemoOnGatewayUnavailable ?? false;
 
     this.activeSessionId = options.sessionId ?? "session-default";
     const initialStore =
       options.initialStore ?? new ChatStore({ sessionId: this.activeSessionId });
     this.sessionStores.set(this.activeSessionId, initialStore);
+    if (initialStore.getSnapshot().messages.some((m) => m.role === "user")) {
+      this.titledSessions.add(this.activeSessionId);
+    }
     this.disposables.add(initialStore);
 
     this.ledger = createEvidenceLedger(this.workspaceRoot);
-    this.wave3Host = createWave3ContextHost({
-      setting: () => undefined,
-      memoryEnabled: () => false,
-      refreshSettings: async () => {},
-      invoke: async () => ({}),
-      request: async () => ({ ok: true }),
-      notify: () => {},
-      toolName: (call) => call.type,
-      succeeded: (_call, result) =>
-        Boolean(result && typeof result === "object" && (result as { ok?: boolean }).ok !== false),
-    });
+    this.wave3Host = createWave3ContextHost(
+      createDefaultWave3HostDeps({
+        gatewayClient: this.gatewayClient,
+        getWorkspaceRoot: () => this.workspaceRoot,
+        getSessionId: () => this.activeSessionId,
+        ...options.wave3Deps,
+      }),
+    );
     this.disposables.add(this.wave3Host);
     this.autoResumeGuard = new AutoResumeGuard();
   }
@@ -292,6 +317,8 @@ export class ChatOrchestrator implements Disposable {
       contextWindowTokens: this.contextWindowTokens,
       lastCompactSummary: this.lastCompactSummary,
       lastCompletionGate: this.lastCompletionGate,
+      pendingDrafts: Array.from(this.pendingDraftsMap.values()),
+      activePendingDraft: this.pendingDraftsMap.get(this.activeSessionId) ?? null,
     };
   }
 
@@ -382,6 +409,7 @@ export class ChatOrchestrator implements Disposable {
 
   private async streamModelTurn(params: {
     history: readonly ToolLoopMessage[];
+    initialUserContent?: ChatMessageContent;
     assistantMessageId: string;
     signal: AbortSignal;
     generation: number;
@@ -397,6 +425,7 @@ export class ChatOrchestrator implements Disposable {
     if (stylePrompt) {
       messages.push({ role: "system", content: stylePrompt });
     }
+    let replacedInitialUser = false;
     for (const item of params.history) {
       if (item.role === "tool") {
         messages.push({
@@ -405,6 +434,13 @@ export class ChatOrchestrator implements Disposable {
           name: item.toolName,
           content: item.receipt.content,
         });
+      } else if (
+        item.role === "user" &&
+        !replacedInitialUser &&
+        params.initialUserContent !== undefined
+      ) {
+        replacedInitialUser = true;
+        messages.push({ role: "user", content: params.initialUserContent });
       } else {
         messages.push({ role: item.role, content: item.content });
       }
@@ -554,31 +590,77 @@ export class ChatOrchestrator implements Disposable {
     }
   }
 
-  async sendMessage(text: string): Promise<{
-    outcome: "success" | "incomplete" | "cancelled" | "error";
-    gate: CompletionGateResult | null;
-    receipts: readonly ToolReceipt[];
-  }> {
+  private emitSuggestedTitleIfNeeded(
+    sessionId: string,
+    text: string,
+    attachments?: readonly ChatMessageAttachment[],
+    signal?: AbortSignal,
+  ): void {
+    if (!this.onTitleSuggested || this.titledSessions.has(sessionId)) {
+      return;
+    }
+    this.titledSessions.add(sessionId);
+    const immediate = extractAutoTitle(text, attachments);
+    this.onTitleSuggested(sessionId, immediate);
+
+    if (this.titleSummarizer && text.trim()) {
+      const summarizerSignal = signal ?? new AbortController().signal;
+      void this.titleSummarizer(text.trim(), summarizerSignal)
+        .then((refined) => {
+          const clean = typeof refined === "string" ? refined.trim() : "";
+          if (clean && clean !== immediate && !this.disposables.isDisposed) {
+            this.onTitleSuggested?.(sessionId, clean);
+          }
+        })
+        .catch(() => {
+          // 轻量摘要失败时保留本地清洗标题
+        });
+    }
+  }
+
+  private async runTurn(params: {
+    text: string;
+    attachments?: readonly ChatAttachment[];
+    appendUserMessage: boolean;
+  }): Promise<ChatTurnResult> {
     if (this.disposables.isDisposed) {
       throw new Error("ChatOrchestrator is disposed");
     }
 
-    const trimmed = text.trim();
-    if (!trimmed) {
+    const trimmed = params.text.trim();
+    const hasAttachments = Boolean(params.attachments && params.attachments.length > 0);
+    if (!trimmed && !hasAttachments) {
       return { outcome: "success", gate: this.lastCompletionGate, receipts: [] };
     }
 
     this.stop("superseded_by_new_turn");
 
     const generation = ++this.turnGeneration;
+    const sessionId = this.activeSessionId;
     const currentStore = this.store;
-    const turn = currentStore.startTurn({ userContent: trimmed });
-    void this.persistEvent(this.activeSessionId, {
-      role: "user",
-      content: trimmed,
-      ts: Date.now(),
-    });
+    const isFirstUserTurn =
+      params.appendUserMessage &&
+      !this.titledSessions.has(sessionId) &&
+      !currentStore.getSnapshot().messages.some((m) => m.role === "user");
+
+    const turn = currentStore.startTurn(
+      params.appendUserMessage
+        ? { userContent: trimmed, userAttachments: params.attachments }
+        : {},
+    );
+    if (params.appendUserMessage) {
+      void this.persistEvent(sessionId, {
+        role: "user",
+        content: trimmed,
+        ...(hasAttachments ? { attachments: params.attachments } : {}),
+        ts: Date.now(),
+      });
+    }
     this.emitMeta();
+
+    const modelUserContent = buildChatContentParts(trimmed, params.attachments);
+    const loopPrompt = trimmed || "请分析附加的文件或图片。";
+
     const abortController = new AbortController();
     this.activeAbortController = abortController;
 
@@ -592,13 +674,13 @@ export class ChatOrchestrator implements Disposable {
     }
 
     const session = this.createWave3Session();
-    await this.ensureSessionPrepared(session, trimmed);
+    await this.ensureSessionPrepared(session, loopPrompt);
 
     const gateReasons = new Map<string, string>();
     const pendingGateDecisions = new Map<string, GateDecision>();
 
     try {
-      const result = await runToolLoop(trimmed, {
+      const result = await runToolLoop(loopPrompt, {
         root: this.workspaceRoot,
         workspaceRoots: this.workspaceRoots,
         ledger: this.ledger,
@@ -619,6 +701,7 @@ export class ChatOrchestrator implements Disposable {
           }
           return await this.streamModelTurn({
             history,
+            initialUserContent: modelUserContent,
             assistantMessageId: turn.assistantMessageId,
             signal,
             generation,
@@ -696,14 +779,18 @@ export class ChatOrchestrator implements Disposable {
       const completedMsg = currentStore
         .getSnapshot()
         .messages.find((m) => m.id === turn.assistantMessageId);
-      void this.persistEvent(this.activeSessionId, {
+      void this.persistEvent(sessionId, {
         role: "assistant",
         content: completedMsg?.content ?? result.text,
         reasoning: completedMsg?.thinking ?? "",
         toolCalls: completedMsg?.toolCalls ?? [],
         ts: Date.now(),
       });
-      void this.sessionsPersist?.clearDraft?.(this.activeSessionId).catch(() => {});
+      void this.sessionsPersist?.clearDraft?.(sessionId).catch(() => {});
+      this.pendingDraftsMap.delete(sessionId);
+      if (isFirstUserTurn) {
+        this.emitSuggestedTitleIfNeeded(sessionId, trimmed, params.attachments, abortController.signal);
+      }
       this.emitMeta();
 
       return {
@@ -722,14 +809,14 @@ export class ChatOrchestrator implements Disposable {
       }
 
       if (this.offlineDemoOnGatewayUnavailable && !this.toolDispatch) {
-        return await this.runOfflinePreviewFallback(trimmed, {
+        return await this.runOfflinePreviewFallback(loopPrompt, {
           assistantMessageId: turn.assistantMessageId,
         });
       }
 
       const message = error instanceof Error ? error.message : String(error);
       currentStore.failTurn(message, turn.assistantMessageId);
-      void this.sessionsPersist?.clearDraft?.(this.activeSessionId).catch(() => {});
+      void this.sessionsPersist?.clearDraft?.(sessionId).catch(() => {});
       this.emitMeta();
       return {
         outcome: "error",
@@ -742,6 +829,149 @@ export class ChatOrchestrator implements Disposable {
       }
       turn.signal.removeEventListener("abort", onStoreAbort);
     }
+  }
+
+  async sendMessage(
+    text: string,
+    attachments?: readonly ChatAttachment[],
+  ): Promise<ChatTurnResult> {
+    return await this.runTurn({
+      text,
+      attachments,
+      appendUserMessage: true,
+    });
+  }
+
+  async editAndResend(
+    messageId: string,
+    newText: string,
+    attachments?: readonly ChatAttachment[],
+  ): Promise<ChatTurnResult> {
+    this.stop("edit_and_resend");
+    const currentStore = this.store;
+    const messages = currentStore.getSnapshot().messages;
+    const target = messages.find((m) => m.id === messageId);
+    if (!target || target.role !== "user") {
+      return { outcome: "error", gate: this.lastCompletionGate, receipts: [] };
+    }
+    const effectiveAttachments = attachments ?? target.attachments;
+    const truncateIdx = currentStore.truncateFrom(messageId);
+    if (truncateIdx < 0) {
+      return { outcome: "error", gate: this.lastCompletionGate, receipts: [] };
+    }
+    const sessionId = this.activeSessionId;
+    this.sessionSequences.set(sessionId, truncateIdx);
+    if (this.sessionsPersist?.truncateTranscript) {
+      try {
+        await this.sessionsPersist.truncateTranscript(sessionId, truncateIdx);
+      } catch {
+        // SQLite 裁剪失败不阻断内存重试
+      }
+    }
+    return await this.sendMessage(newText, effectiveAttachments);
+  }
+
+  async regenerateMessage(assistantMessageId: string): Promise<ChatTurnResult> {
+    this.stop("regenerate");
+    const currentStore = this.store;
+    const messages = currentStore.getSnapshot().messages;
+    const assistantIdx = messages.findIndex((m) => m.id === assistantMessageId);
+    if (assistantIdx < 0 || messages[assistantIdx]?.role !== "assistant") {
+      return { outcome: "error", gate: this.lastCompletionGate, receipts: [] };
+    }
+    let userMsg: ChatMessageRecord | undefined;
+    for (let i = assistantIdx - 1; i >= 0; i -= 1) {
+      if (messages[i]?.role === "user") {
+        userMsg = messages[i];
+        break;
+      }
+    }
+    if (!userMsg) {
+      return { outcome: "error", gate: this.lastCompletionGate, receipts: [] };
+    }
+    const truncateIdx = currentStore.truncateFrom(assistantMessageId);
+    if (truncateIdx < 0) {
+      return { outcome: "error", gate: this.lastCompletionGate, receipts: [] };
+    }
+    const sessionId = this.activeSessionId;
+    this.sessionSequences.set(sessionId, truncateIdx);
+    if (this.sessionsPersist?.truncateTranscript) {
+      try {
+        await this.sessionsPersist.truncateTranscript(sessionId, truncateIdx);
+      } catch {
+        // SQLite 裁剪失败不阻断内存重生成
+      }
+    }
+    return await this.runTurn({
+      text: userMsg.content,
+      attachments: userMsg.attachments,
+      appendUserMessage: false,
+    });
+  }
+
+  async checkPendingDrafts(): Promise<readonly PendingStreamDraft[]> {
+    if (!this.sessionsPersist?.readAllDrafts) {
+      return [];
+    }
+    try {
+      const raw = await this.sessionsPersist.readAllDrafts();
+      const drafts = normalizePendingStreamDrafts(raw);
+      this.pendingDraftsMap.clear();
+      for (const draft of drafts) {
+        this.pendingDraftsMap.set(draft.sessionId, draft);
+      }
+      this.emitMeta();
+      return drafts;
+    } catch {
+      return [];
+    }
+  }
+
+  async restoreDraft(sessionId = this.activeSessionId): Promise<ChatMessageRecord | null> {
+    if (!this.pendingDraftsMap.has(sessionId) && this.sessionsPersist?.readAllDrafts) {
+      await this.checkPendingDrafts();
+    }
+    const draft = this.pendingDraftsMap.get(sessionId);
+    if (!draft) {
+      return null;
+    }
+    let targetStore = this.sessionStores.get(sessionId);
+    if (!targetStore) {
+      targetStore = new ChatStore({ sessionId });
+      this.sessionStores.set(sessionId, targetStore);
+      this.disposables.add(targetStore);
+    }
+    const restored = targetStore.appendRecoveredMessage({
+      id: `draft-recovered-${sessionId}-${draft.gen}-${Date.now()}`,
+      role: "assistant",
+      content: draft.text,
+      thinking: draft.reasoning,
+      createdAt: Date.now(),
+      settled: true,
+      error: "已从断流草稿恢复（未完成）",
+    });
+    this.pendingDraftsMap.delete(sessionId);
+    if (this.sessionsPersist?.clearDraft) {
+      try {
+        await this.sessionsPersist.clearDraft(sessionId);
+      } catch {
+        // 清理失败不阻断本地已恢复文本
+      }
+    }
+    this.emitMeta();
+    return restored;
+  }
+
+  async discardDraft(sessionId = this.activeSessionId): Promise<void> {
+    this.pendingDraftsMap.delete(sessionId);
+    if (this.sessionsPersist?.clearDraft) {
+      try {
+        await this.sessionsPersist.clearDraft(sessionId);
+      } catch {
+        // 忽略清理错误
+      }
+    }
+    this.emitMeta();
   }
 
   private async runOfflinePreviewFallback(
@@ -915,6 +1145,9 @@ export class ChatOrchestrator implements Disposable {
         sessionId,
         initialMessages: initialMessages ?? [],
       });
+      if ((initialMessages ?? []).some((m) => m.role === "user")) {
+        this.titledSessions.add(sessionId);
+      }
       this.sessionStores.set(sessionId, nextStore);
       this.disposables.add(nextStore);
     }

@@ -41,10 +41,12 @@ export {
 
 export {
   ChatStore,
+  type ChatMessageAttachment,
   type ChatMessageRecord,
   type ChatStoreOptions,
   type ChatStoreState,
   type ChatToolCallState,
   type ChatTurnStatus,
   type FlushScheduler,
+  type PendingStreamDraft,
 } from "./chatStore";

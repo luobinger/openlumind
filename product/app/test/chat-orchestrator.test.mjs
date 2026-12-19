@@ -5,9 +5,15 @@ import { register } from "tsx/esm/api";
 
 register();
 
-const { ChatOrchestrator } = await import("../src-next/app/chatOrchestrator.ts");
+const {
+  ChatOrchestrator,
+  extractAutoTitle,
+  normalizePendingStreamDrafts,
+} = await import("../src-next/app/chatOrchestrator.ts");
 const { GatewayClient } = await import("../src-next/core/gateway/index.ts");
+const { MemoryStorage } = await import("../src-next/core/storage/index.ts");
 const { ChatStore } = await import("../src-next/features/chat/engine/index.ts");
+const { WAVE3_SETTINGS_STORAGE_KEY } = await import("../src-next/features/context/index.ts");
 const { parseMarkdown } = await import("../src-next/features/chat/markdown/markdownParser.ts");
 
 function createSyncStore(sessionId = "test-session") {
@@ -414,6 +420,266 @@ describe("ChatOrchestrator end-to-end", () => {
       assert.ok(orchestrator.getState().contextUsedTokens > 0);
     } finally {
       orchestrator.dispose();
+    }
+  });
+
+  test("9. sendMessage() passes multimodal image_url content array to gateway and stores attachments", async () => {
+    let capturedMessages = null;
+    const server = await startMockGateway(async (_req, res, body) => {
+      capturedMessages = body.messages;
+      res.writeHead(200, { "Content-Type": "text/event-stream" });
+      writeSseChunk(res, { choices: [{ delta: { content: "已看到截图。" } }] });
+      res.write("data: [DONE]\n\n");
+      res.end();
+    });
+
+    const imageDataUrl = "data:image/png;base64,iVBORw0KGgo=";
+    const orchestrator = new ChatOrchestrator({
+      sessionId: "s-multimodal",
+      initialStore: createSyncStore("s-multimodal"),
+      gatewayClient: new GatewayClient({ baseUrl: server.baseUrl }),
+    });
+
+    try {
+      const result = await orchestrator.sendMessage("分析报错截图", [
+        {
+          id: "att_img_1",
+          kind: "image",
+          name: "err.png",
+          mimeType: "image/png",
+          sizeBytes: 12,
+          dataUrl: imageDataUrl,
+        },
+      ]);
+      assert.equal(result.outcome, "success");
+      const userPayload = capturedMessages.find((m) => m.role === "user");
+      assert.ok(Array.isArray(userPayload.content), "gateway must receive multimodal content array");
+      assert.deepEqual(userPayload.content, [
+        { type: "text", text: "分析报错截图" },
+        { type: "image_url", image_url: { url: imageDataUrl } },
+      ]);
+      const storedUser = orchestrator.store.getSnapshot().messages[0];
+      assert.equal(storedUser.attachments?.length, 1);
+      assert.equal(storedUser.attachments?.[0]?.name, "err.png");
+    } finally {
+      orchestrator.dispose();
+      await server.close();
+    }
+  });
+
+  test("10. editAndResend() and regenerateMessage() truncate store and SQLite sequence accurately", async () => {
+    let callCount = 0;
+    const server = await startMockGateway(async (_req, res, body) => {
+      callCount += 1;
+      const lastUser = [...body.messages].reverse().find((m) => m.role === "user");
+      res.writeHead(200, { "Content-Type": "text/event-stream" });
+      writeSseChunk(res, {
+        choices: [{ delta: { content: `reply-${callCount}:${lastUser?.content ?? ""}` } }],
+      });
+      res.write("data: [DONE]\n\n");
+      res.end();
+    });
+
+    const truncates = [];
+    const appended = [];
+    const orchestrator = new ChatOrchestrator({
+      sessionId: "s-edit-regen",
+      initialStore: createSyncStore("s-edit-regen"),
+      gatewayClient: new GatewayClient({ baseUrl: server.baseUrl }),
+      sessionsPersist: {
+        async appendTranscriptEvent(sid, msg, seq) {
+          appended.push({ sid, role: msg.role, content: msg.content, seq });
+        },
+        async truncateTranscript(sid, length) {
+          truncates.push({ sid, length });
+        },
+      },
+    });
+
+    try {
+      await orchestrator.sendMessage("第一轮");
+      await orchestrator.sendMessage("第二轮");
+      const snapBefore = orchestrator.store.getSnapshot();
+      assert.equal(snapBefore.messages.length, 4);
+      const secondUserId = snapBefore.messages[2].id;
+
+      // Edit second user message and resend
+      const editRes = await orchestrator.editAndResend(secondUserId, "第二轮-已编辑");
+      assert.equal(editRes.outcome, "success");
+      const snapAfterEdit = orchestrator.store.getSnapshot();
+      assert.equal(snapAfterEdit.messages.length, 4);
+      assert.equal(snapAfterEdit.messages[2].content, "第二轮-已编辑");
+      assert.equal(snapAfterEdit.messages[3].content, "reply-3:第二轮-已编辑");
+      assert.deepEqual(truncates[0], { sid: "s-edit-regen", length: 2 });
+
+      // Regenerate latest assistant reply
+      const regenRes = await orchestrator.regenerateMessage(snapAfterEdit.messages[3].id);
+      assert.equal(regenRes.outcome, "success");
+      const snapAfterRegen = orchestrator.store.getSnapshot();
+      assert.equal(snapAfterRegen.messages.length, 4);
+      assert.equal(snapAfterRegen.messages[2].content, "第二轮-已编辑");
+      assert.equal(snapAfterRegen.messages[3].content, "reply-4:第二轮-已编辑");
+      assert.deepEqual(truncates[1], { sid: "s-edit-regen", length: 3 });
+      assert.ok(appended.length >= 6);
+    } finally {
+      orchestrator.dispose();
+      await server.close();
+    }
+  });
+
+  test("11. checkPendingDrafts(), restoreDraft(), and discardDraft() handle real stream_draft records", async () => {
+    const cleared = [];
+    let draftRows = [
+      {
+        sessionId: "s-draft",
+        gen: 7,
+        text: "中断前已生成的内容",
+        reasoning: "中间推理",
+        html: "<div>snap</div>",
+        htmlAt: 12345,
+      },
+      { sessionId: "empty-draft", gen: 1, text: "   ", reasoning: "" },
+    ];
+
+    const normalized = normalizePendingStreamDrafts(draftRows);
+    assert.equal(normalized.length, 1);
+    assert.equal(normalized[0].sessionId, "s-draft");
+
+    const orchestrator = new ChatOrchestrator({
+      sessionId: "s-draft",
+      initialStore: createSyncStore("s-draft"),
+      sessionsPersist: {
+        async appendTranscriptEvent() {},
+        async readAllDrafts() {
+          return draftRows;
+        },
+        async clearDraft(sid) {
+          cleared.push(sid);
+          draftRows = draftRows.filter((d) => d.sessionId !== sid);
+        },
+      },
+    });
+
+    try {
+      const found = await orchestrator.checkPendingDrafts();
+      assert.equal(found.length, 1);
+      assert.equal(orchestrator.getState().activePendingDraft?.text, "中断前已生成的内容");
+
+      const restored = await orchestrator.restoreDraft("s-draft");
+      assert.ok(restored);
+      assert.equal(restored.content, "中断前已生成的内容");
+      assert.equal(restored.thinking, "中间推理");
+      assert.equal(orchestrator.getState().activePendingDraft, null);
+      assert.deepEqual(cleared, ["s-draft"]);
+      assert.equal(orchestrator.store.getSnapshot().messages.length, 1);
+
+      // Test discard path
+      draftRows = [{ sessionId: "s-draft", gen: 8, text: "丢弃草稿", reasoning: "" }];
+      await orchestrator.checkPendingDrafts();
+      assert.ok(orchestrator.getState().activePendingDraft);
+      await orchestrator.discardDraft("s-draft");
+      assert.equal(orchestrator.getState().activePendingDraft, null);
+      assert.deepEqual(cleared, ["s-draft", "s-draft"]);
+    } finally {
+      orchestrator.dispose();
+    }
+  });
+
+  test("12. auto-title extraction and onTitleSuggested + optional titleSummarizer fire on first turn only", async () => {
+    assert.equal(
+      extractAutoTitle("请帮我排查 `src/app.ts` 的启动崩溃问题 https://example.com 。"),
+      "排查 src/app.ts 的启动崩溃问题",
+    );
+    assert.equal(
+      extractAutoTitle("", [
+        { id: "a", kind: "image", name: "bug.png", mimeType: "image/png", sizeBytes: 10 },
+      ]),
+      "图片: bug.png",
+    );
+
+    const server = await startMockGateway(async (_req, res) => {
+      res.writeHead(200, { "Content-Type": "text/event-stream" });
+      writeSseChunk(res, { choices: [{ delta: { content: "好的" } }] });
+      res.write("data: [DONE]\n\n");
+      res.end();
+    });
+
+    const suggested = [];
+    const orchestrator = new ChatOrchestrator({
+      sessionId: "s-title",
+      initialStore: createSyncStore("s-title"),
+      gatewayClient: new GatewayClient({ baseUrl: server.baseUrl }),
+      onTitleSuggested: (sid, title) => suggested.push({ sid, title }),
+      titleSummarizer: async (text) => `摘要:${text.slice(0, 6)}`,
+    });
+
+    try {
+      await orchestrator.sendMessage("请帮我分析 Rust IPC 签名差异问题");
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      await orchestrator.sendMessage("第二条消息不应再次触发标题");
+      await new Promise((resolve) => setTimeout(resolve, 20));
+
+      assert.equal(suggested.length, 2);
+      assert.equal(suggested[0].sid, "s-title");
+      assert.equal(suggested[0].title, "分析 Rust IPC 签名差异问题");
+      assert.equal(suggested[1].title, "摘要:请帮我分析");
+    } finally {
+      orchestrator.dispose();
+      await server.close();
+    }
+  });
+
+  test("13. wave3Host uses real injected wave3Deps (storage settings + ipc invoke) with zero empty stubs", async () => {
+    const server = await startMockGateway(async (_req, res) => {
+      res.writeHead(200, { "Content-Type": "text/event-stream" });
+      writeSseChunk(res, { choices: [{ delta: { content: "ok" } }] });
+      res.write("data: [DONE]\n\n");
+      res.end();
+    });
+
+    const storage = new MemoryStorage({
+      [WAVE3_SETTINGS_STORAGE_KEY]: JSON.stringify({
+        productDocs: false,
+        autoMemoryExtraction: true,
+        autoHandoffEnabled: true,
+      }),
+    });
+    const invoked = [];
+    const notified = [];
+
+    const orchestrator = new ChatOrchestrator({
+      sessionId: "s-wave3-real",
+      initialStore: createSyncStore("s-wave3-real"),
+      gatewayClient: new GatewayClient({ baseUrl: server.baseUrl }),
+      wave3Deps: {
+        storage,
+        invoke: async (command, args) => {
+          invoked.push({ command, args });
+          if (command === "rea_module_state") {
+            return { enabled: true };
+          }
+          return { ok: true };
+        },
+        notify: (msg) => notified.push(msg),
+      },
+    });
+
+    try {
+      const flags = orchestrator.wave3Host.flags();
+      assert.equal(flags.productDocs, false);
+      assert.equal(flags.autoMemoryExtraction, true);
+
+      const res = await orchestrator.sendMessage("检查 wave3 真实接线");
+      assert.equal(res.outcome, "success");
+      assert.ok(
+        invoked.some((entry) => entry.command === "rea_module_state"),
+        "wave3Host.prepare() must invoke real rea_module_state IPC",
+      );
+      assert.equal(orchestrator.wave3Host.skillAllowed("rea-reverse-engineering"), true);
+      assert.equal(notified.length, 0);
+    } finally {
+      orchestrator.dispose();
+      await server.close();
     }
   });
 });

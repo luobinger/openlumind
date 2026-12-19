@@ -30,6 +30,14 @@ export {
 } from "./autoHandoff";
 
 export {
+  MEMORY_SETTINGS_STORAGE_KEY,
+  WAVE3_SETTINGS_STORAGE_KEY,
+  createDefaultWave3HostDeps,
+  type DefaultWave3HostDepsOptions,
+  type Wave3StoredSettings,
+} from "./defaultWave3Deps";
+
+export {
   Wave3ContextHost,
   contextHeaders,
   createWave3ContextHost,

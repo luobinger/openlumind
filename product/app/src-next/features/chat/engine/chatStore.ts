@@ -24,12 +24,34 @@ export interface ChatToolCallState {
   output?: string;
 }
 
+export interface PendingStreamDraft {
+  readonly sessionId: string;
+  readonly gen: number;
+  readonly text: string;
+  readonly reasoning: string;
+  readonly html?: string;
+  readonly htmlAt?: number;
+}
+
+export interface ChatMessageAttachment {
+  id: string;
+  kind: "image" | "file";
+  name: string;
+  mimeType: string;
+  sizeBytes: number;
+  dataUrl?: string;
+  textContent?: string;
+  path?: string;
+  compressed?: boolean;
+}
+
 export interface ChatMessageRecord {
   id: string;
   role: "user" | "assistant" | "system";
   content: string;
   thinking: string;
   toolCalls: ChatToolCallState[];
+  attachments?: readonly ChatMessageAttachment[];
   createdAt: number;
   settled: boolean;
   error?: string;
@@ -82,7 +104,11 @@ export class ChatStore implements Disposable {
   constructor(options: ChatStoreOptions = {}) {
     this.sessionId = options.sessionId ?? "default";
     this.messages = Array.isArray(options.initialMessages)
-      ? options.initialMessages.map((m) => ({ ...m, toolCalls: [...m.toolCalls] }))
+      ? options.initialMessages.map((m) => ({
+          ...m,
+          toolCalls: [...m.toolCalls],
+          ...(m.attachments ? { attachments: m.attachments.map((a) => ({ ...a })) } : {}),
+        }))
       : [];
     this.scheduleFlush = options.scheduleFlush ?? defaultScheduleFlush;
     this.snapshot = this.buildSnapshot();
@@ -111,7 +137,11 @@ export class ChatStore implements Disposable {
       sessionId: this.sessionId,
       status: this.status,
       activeTurnId: this.activeTurnId,
-      messages: this.messages.map((m) => ({ ...m, toolCalls: [...m.toolCalls] })),
+      messages: this.messages.map((m) => ({
+        ...m,
+        toolCalls: [...m.toolCalls],
+        ...(m.attachments ? { attachments: m.attachments.map((a) => ({ ...a })) } : {}),
+      })),
       error: this.error,
       revision: this.revision,
     };
@@ -155,7 +185,13 @@ export class ChatStore implements Disposable {
     }
   }
 
-  startTurn(options: { userContent?: string; assistantMessageId?: string } = {}): {
+  startTurn(
+    options: {
+      userContent?: string;
+      userAttachments?: readonly ChatMessageAttachment[];
+      assistantMessageId?: string;
+    } = {},
+  ): {
     turnId: string;
     assistantMessageId: string;
     signal: AbortSignal;
@@ -172,13 +208,16 @@ export class ChatStore implements Disposable {
     this.status = "streaming";
     this.error = null;
 
-    if (options.userContent !== undefined) {
+    if (options.userContent !== undefined || (options.userAttachments && options.userAttachments.length > 0)) {
       this.messages.push({
         id: `user-${turnId}`,
         role: "user",
-        content: options.userContent,
+        content: options.userContent ?? "",
         thinking: "",
         toolCalls: [],
+        ...(options.userAttachments && options.userAttachments.length > 0
+          ? { attachments: options.userAttachments.map((a) => ({ ...a })) }
+          : {}),
         createdAt: Date.now(),
         settled: true,
       });
@@ -288,6 +327,29 @@ export class ChatStore implements Disposable {
     this.error = errorMessage;
     this.status = "error";
     this.commitNow();
+  }
+
+  truncateFrom(messageId: string): number {
+    if (this.disposables.isDisposed) return this.messages.length;
+    const idx = this.messages.findIndex((m) => m.id === messageId);
+    if (idx < 0) return -1;
+    this.messages.splice(idx);
+    this.activeTurnId = null;
+    this.status = "idle";
+    this.error = null;
+    this.commitNow();
+    return idx;
+  }
+
+  appendRecoveredMessage(record: Omit<ChatMessageRecord, "toolCalls"> & { toolCalls?: ChatToolCallState[] }): ChatMessageRecord {
+    const entry: ChatMessageRecord = {
+      ...record,
+      toolCalls: record.toolCalls ? [...record.toolCalls] : [],
+      ...(record.attachments ? { attachments: record.attachments.map((a) => ({ ...a })) } : {}),
+    };
+    this.messages.push(entry);
+    this.commitNow();
+    return entry;
   }
 
   abortTurn(reason = "aborted_by_user"): void {
