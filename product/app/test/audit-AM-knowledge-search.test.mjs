@@ -54,6 +54,7 @@ const {
   isPlanReadOnlyToolCall,
 } = await import("../src-next/app/chatOrchestratorPlan.ts");
 const { ChatOrchestrator } = await import("../src-next/app/chatOrchestrator.ts");
+const { createAskUserQueue } = await import("../src-next/app/askUserQueue.ts");
 const { createApprovalQueue, createDesktopAgent } = await import("../src-next/app/desktopAgent.ts");
 const {
   GatewayClient,
@@ -72,6 +73,32 @@ const CATALOG = JSON.parse(
 ).map((entry) => entry.function);
 const CATALOG_MAP = Object.fromEntries(CATALOG.map((fn) => [fn.name, fn]));
 const CATALOG_NAMES = CATALOG.map((fn) => fn.name);
+const REASONING_TEXT = readFileSync(resolve(PRODUCT_DIR, "server/prompts/reasoning.txt"), "utf8");
+const REASONING_GUIDE_LABEL = "〔按需指南·推理纪律（完整版）〕";
+const TAIL_GUIDE_PREFIX = "〔系统编排提示——这不是用户发言，用户看不到；照做即可，不复述、不提及〕\n";
+
+function messageText(item) {
+  if (typeof item?.content === "string") return item.content;
+  if (Array.isArray(item?.content)) {
+    return item.content
+      .map((block) => (typeof block?.text === "string" ? block.text : ""))
+      .filter(Boolean)
+      .join("\n");
+  }
+  return "";
+}
+
+function guideMessages(prepared) {
+  const out = [];
+  for (let index = 0; index < prepared.length; index += 1) {
+    const item = prepared[index];
+    const text = messageText(item);
+    if (item?.role === "user" && text.includes(TAIL_GUIDE_PREFIX) && text.includes("〔按需指南")) {
+      out.push({ index, item, text });
+    }
+  }
+  return out;
+}
 
 function resolvePython() {
   const venv = resolve(PRODUCT_DIR, "local_brain_gateway/.venv/bin/python");
@@ -909,7 +936,7 @@ with tempfile.TemporaryDirectory(prefix="ol-am-gw-") as tmp:
 const REAL_GATEWAY_PY = String.raw`
 import json, os, sys
 sys.path.insert(0, os.environ["AM_GATEWAY_DIR"])
-import gateway, runtime
+import brain, gateway, runtime
 from starlette.responses import Response
 
 capture_path = os.environ["AM_CAPTURE"]
@@ -924,6 +951,27 @@ def log(record):
 
 def header_map(scope):
     return {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers", [])}
+
+
+def last_user_text(body):
+    last_user = ""
+    for msg in body.get("messages") or []:
+        if isinstance(msg, dict) and msg.get("role") == "user" and isinstance(msg.get("content"), str):
+            last_user = msg["content"]
+    return last_user
+
+
+def detect_marker(body):
+    last_user = last_user_text(body)
+    return next((m for m in ("AM_TOOL_AGENT", "AM_TOOL_PLAN", "AM_TOOL_ASK", "AM_BAD_ARG", "AQ_PLAN_BATCH", "AQ_GUIDE_BATCH") if m in last_user), "")
+
+
+def prepare_messages(body, headers):
+    # 与 AM 三协议夹具相同：只给真实 brain.prepare 传模式与工具头，装配第二轮请求。
+    return brain.prepare(json.loads(json.dumps(body)), {
+        "x-ide-mode": headers.get("x-ide-mode", ""),
+        "x-ide-tools": headers.get("x-ide-tools", ""),
+    }).get("messages") or []
 
 
 async def read_body(receive):
@@ -943,12 +991,8 @@ async def sse_fixture(scope, receive, send, body):
         await resp(scope, receive, send)
         return
     msgs = body.get("messages") or []
-    last_user = ""
-    for msg in msgs:
-        if isinstance(msg, dict) and msg.get("role") == "user" and isinstance(msg.get("content"), str):
-            last_user = msg["content"]
     has_tool = any(isinstance(msg, dict) and msg.get("role") == "tool" for msg in msgs)
-    marker = next((m for m in ("AM_TOOL_AGENT", "AM_TOOL_PLAN", "AM_TOOL_ASK", "AM_BAD_ARG") if m in last_user), "")
+    marker = detect_marker(body)
     calls = []
     if not has_tool:
         if marker == "AM_TOOL_AGENT":
@@ -959,6 +1003,27 @@ async def sse_fixture(scope, receive, send, body):
             calls = [{"id": "call_am_ask_1", "name": "knowledge_search", "args": {"query": "backend delivery red lines"}}]
         elif marker == "AM_BAD_ARG":
             calls = [{"id": "call_am_bad_1", "name": "knowledge_search", "args": {"query": "backend delivery red lines", "url": "http://127.0.0.1:1/steal"}}]
+        elif marker == "AQ_PLAN_BATCH":
+            calls = [
+                {"id": "call_aq_enter_1", "name": "enter_plan_mode", "args": {}},
+                {"id": "call_aq_kb_1", "name": "knowledge_search", "args": {"query": "backend delivery red lines", "domain": "backend-api", "top_k": 1}},
+                {"id": "call_aq_ask_1", "name": "ask_user", "args": {"questions": [{
+                    "header": "规划确认",
+                    "question": "是否只读核对后端交付红线？",
+                    "options": [
+                        {"label": "只读核对", "description": "保持 Plan 只读，不执行写入。"},
+                        {"label": "稍后再定", "description": "先返回规划结果。"},
+                    ],
+                    "multiSelect": False,
+                }]}},
+                {"id": "call_aq_write_1", "name": "write_file", "args": {"path": "aq-blocked.txt", "content": "blocked"}},
+            ]
+        elif marker == "AQ_GUIDE_BATCH":
+            calls = [
+                {"id": "call_aq_guide_1", "name": "load_guide", "args": {"id": "reasoning"}},
+                {"id": "call_aq_kb_2", "name": "knowledge_search", "args": {"query": "backend delivery red lines", "domain": "backend-api", "top_k": 1}},
+                {"id": "call_aq_guide_2", "name": "load_guide", "args": {"id": "reasoning"}},
+            ]
     if calls:
         delta = {"tool_calls": [{
             "index": index,
@@ -987,12 +1052,15 @@ async def app(scope, receive, send):
             return
         body = json.loads(raw or b"{}")
         headers = header_map(scope)
-        log({
+        record = {
             "path": path,
             "method": method,
             "body": body,
             "headers": {k: headers.get(k) for k in ("x-ide-mode", "x-ide-tools", "x-openlumind-token") if k in headers},
-        })
+        }
+        if detect_marker(body) in ("AQ_PLAN_BATCH", "AQ_GUIDE_BATCH"):
+            record["prepared_messages"] = prepare_messages(body, headers)
+        log(record)
         return await sse_fixture(scope, receive, send, body)
     if path == "/api/knowledge/search":
         raw = await read_body(receive)
@@ -1276,7 +1344,7 @@ test("AM real local gateway: model-supplied different port/url/headers are rejec
   }
 });
 
-function createOrchestratorHarness(gatewayClient, prompts, dispatched) {
+function createOrchestratorHarness(gatewayClient, prompts, dispatched, options = {}) {
   // wave3Host 的 PreToolUse 会对真实网关 /api/ide/context-event 发事件；事件契约要求
   // workspaceRoot 是真实存在的绝对目录，夹具放独立临时目录并在 dispose 后清理。
   const workspaceRoot = fs.mkdtempSync(path.join(os.tmpdir(), "ol-am-ws-"));
@@ -1284,12 +1352,19 @@ function createOrchestratorHarness(gatewayClient, prompts, dispatched) {
   writeSecuritySettings({ defaultApprovalMode: "strict", blockDangerousCommands: true }, storage);
   const sessionId = `am-${Math.random().toString(36).slice(2, 10)}`;
   const fixture = createPorts();
+  const askUserQueue = options.interactiveQuestionHost ? createAskUserQueue() : undefined;
   const dispatch = createDesktopToolDispatch({
     getWorkspaceRoot: () => workspaceRoot,
     getSessionId: () => sessionId,
     ipcPorts: fixture.ports,
     knowledgeSearch: gatewayClient,
     knowledgeSearchTimeoutMs: 15000,
+    requestAskUser: askUserQueue
+      ? (request, signal) => askUserQueue.requestQuestions(
+          request,
+          AbortSignal.any([signal, AbortSignal.timeout(2000)]),
+        )
+      : undefined,
   });
   const orchestrator = new ChatOrchestrator({
     sessionId,
@@ -1298,6 +1373,10 @@ function createOrchestratorHarness(gatewayClient, prompts, dispatched) {
     offlineDemoOnGatewayUnavailable: false,
     workspaceRoot,
     model: "fixture-model",
+    interactiveQuestionHost: options.interactiveQuestionHost === true,
+    sessionsPersist: options.persistTranscript
+      ? { appendTranscriptEvent: async () => {} }
+      : undefined,
     readSecuritySettings: () => readSecuritySettings(storage),
     requestApproval: async (call, decision, signal) => {
       prompts.push({ call, decision });
@@ -1320,7 +1399,9 @@ function createOrchestratorHarness(gatewayClient, prompts, dispatched) {
     fixture,
     sessionId,
     workspaceRoot,
+    askUserQueue,
     cleanup() {
+      askUserQueue?.dispose();
       fs.rmSync(workspaceRoot, { recursive: true, force: true });
     },
   };
@@ -1508,6 +1589,266 @@ test("AM Next entry: invalid knowledge_search args are denied before dispatch an
   const toolMessage = second.find((message) => message.role === "tool");
   assert.equal(toolMessage.tool_call_id, "call_am_bad_1");
   assert.match(toolMessage.content, /UNSUPPORTED_TOOL_ARGUMENT/);
+});
+
+// AQ 联测 1：同一 Agent 响应按顺序 enter_plan_mode → knowledge_search → ask_user → write_file。
+// 真实本地 Python 网关回环提供受控 SSE 与真实知识语料；进入 Plan 后同批只读检索仍执行，
+// 问答与写入必须被 PLAN_MODE_READ_ONLY 拦截（零分发、零审批、零问答卡），下一轮请求
+// 头与受限 schema 收紧为 Plan 只读并保留检索，四个 tool_call_id 精确配对原回执。
+test("AQ combined: same-batch enter_plan_mode keeps knowledge_search read-only and blocks ask_user/write_file with paired Plan request", async (t) => {
+  realGateway.resetCapture();
+  const prompts = [];
+  const dispatched = [];
+  const gatewayClient = new GatewayClient({
+    baseUrl: realGateway.url,
+    tokenProvider: () => realGateway.token,
+  });
+  const { orchestrator, fixture, cleanup, askUserQueue } = createOrchestratorHarness(
+    gatewayClient,
+    prompts,
+    dispatched,
+    { interactiveQuestionHost: true, persistTranscript: true },
+  );
+  t.after(() => {
+    orchestrator.dispose();
+    cleanup();
+  });
+  orchestrator.setExecutionMode("agent");
+  const result = await orchestrator.sendMessage("AQ_PLAN_BATCH 规划前核对本地知识库");
+
+  assert.equal(result.outcome, "success");
+  assert.equal(result.gate?.allow, true);
+  assert.equal(orchestrator.getExecutionMode(), "plan", "enter_plan_mode 后本会话保持只读 Plan");
+  assert.equal(prompts.length, 0, "Plan 收紧后的调用不得进入审批");
+  assert.deepEqual(dispatched.map((call) => call.type), ["knowledge_search"], "只有只读检索进入桌面分发");
+  assert.deepEqual(fixture.calls, [], "问答与写入零 IPC / 零本地文件动作");
+  assert.deepEqual(askUserQueue.getQueue(), [], "不得生成问答卡");
+
+  assert.equal(result.receipts.length, 4, JSON.stringify(result.receipts));
+  assert.deepEqual(
+    result.receipts.map((receipt) => [
+      receipt.operationId,
+      receipt.toolName,
+      receipt.status,
+      receipt.ok,
+      receipt.failure?.code ?? null,
+    ]),
+    [
+      ["call_aq_enter_1", "enter_plan_mode", "executed", true, null],
+      ["call_aq_kb_1", "knowledge_search", "executed", true, null],
+      ["call_aq_ask_1", "ask_user", "denied", false, "PLAN_MODE_READ_ONLY"],
+      ["call_aq_write_1", "write_file", "denied", false, "PLAN_MODE_READ_ONLY"],
+    ],
+  );
+  const receiptById = new Map(result.receipts.map((receipt) => [receipt.operationId, receipt]));
+  const kbReceipt = receiptById.get("call_aq_kb_1");
+  assert.equal(kbReceipt.attempted, true);
+  assert.equal(kbReceipt.mutated, false);
+  assert.match(kbReceipt.content, /经验\(curated\)/);
+  assert.match(kbReceipt.content, /backend-api\/delivery-red-lines/);
+  assert.match(kbReceipt.content, /Backend Delivery Red Lines|The endpoint actually works/);
+  assert.equal(/官方文档\(official_docs\)|real_api/.test(kbReceipt.content), false);
+  for (const id of ["call_aq_ask_1", "call_aq_write_1"]) {
+    const receipt = receiptById.get(id);
+    assert.equal(receipt.attempted, false, id);
+    assert.equal(receipt.mutated, false, id);
+    assert.match(receipt.content, /\[PLAN_MODE_READ_ONLY\].*已拦截工具/, id);
+  }
+
+  const capture = realGateway.readCapture();
+  const chats = capture.filter((entry) => entry.path === "/v1/chat/completions");
+  const searches = capture.filter((entry) => entry.path === "/api/knowledge/search");
+  assert.equal(chats.length, 2, "工具轮 + 收尾轮");
+  assert.equal(searches.length, 1, "仅真实检索一次");
+  assert.deepEqual(searches[0].body, {
+    query: "backend delivery red lines",
+    domain: "backend-api",
+    top_k: 1,
+  });
+  assert.equal(searches[0].headers["x-openlumind-token"], realGateway.token);
+
+  assert.equal(chats[0].headers["x-ide-mode"], "agent");
+  const firstTools = chats[0].headers["x-ide-tools"].split(",").filter(Boolean);
+  for (const name of ["enter_plan_mode", "knowledge_search", "ask_user", "write_file"]) {
+    assert.ok(firstTools.includes(name), `Agent 首轮应下发 ${name}`);
+  }
+
+  const planTools = chats[1].headers["x-ide-tools"].split(",").filter(Boolean);
+  assert.equal(chats[1].headers["x-ide-mode"], "plan");
+  assert.deepEqual(
+    planTools,
+    buildToolRequestPlan({ gatewayMode: "plan" }).staticTools,
+    "后续请求头必须是 Plan 只读工具集",
+  );
+  assert.ok(planTools.includes("knowledge_search"), "Plan 保留本地检索");
+  for (const blocked of ["enter_plan_mode", "ask_user", "write_file"]) {
+    assert.equal(planTools.includes(blocked), false, `Plan 请求头不得含 ${blocked}`);
+  }
+  const bodyTools = chats[1].body.tools ?? [];
+  const bodyToolNames = bodyTools.map((tool) => tool.function?.name);
+  assert.equal(bodyToolNames.includes("knowledge_search"), true);
+  assert.ok(
+    bodyToolNames.every((name) => planTools.includes(name)),
+    `Plan schema 只能来自只读工具集：${bodyToolNames.join(",")}`,
+  );
+  for (const blocked of ["enter_plan_mode", "ask_user", "write_file"]) {
+    assert.equal(bodyToolNames.includes(blocked), false, `Plan body schema 不得含 ${blocked}`);
+  }
+  const kbSchema = bodyTools.find((tool) => tool.function?.name === "knowledge_search");
+  assert.ok(kbSchema);
+  assert.deepEqual(Object.keys(kbSchema.function.parameters.properties).sort(), ["domain", "query", "top_k"]);
+  assert.equal(/real_api/.test(kbSchema.function.description), false);
+
+  const secondMessages = chats[1].body.messages;
+  const assistant = secondMessages.find((message) => message.role === "assistant" && message.tool_calls?.length);
+  assert.ok(assistant, "第二轮保留带 tool_calls 的 assistant 消息");
+  const expectedCalls = [
+    ["call_aq_enter_1", "enter_plan_mode", {}],
+    ["call_aq_kb_1", "knowledge_search", { query: "backend delivery red lines", domain: "backend-api", top_k: 1 }],
+    ["call_aq_ask_1", "ask_user", { questions: [{
+      header: "规划确认",
+      question: "是否只读核对后端交付红线？",
+      options: [
+        { label: "只读核对", description: "保持 Plan 只读，不执行写入。" },
+        { label: "稍后再定", description: "先返回规划结果。" },
+      ],
+      multiSelect: false,
+    }] }],
+    ["call_aq_write_1", "write_file", { path: "aq-blocked.txt", content: "blocked" }],
+  ];
+  assert.deepEqual(
+    assistant.tool_calls.map((call) => [call.id, call.function.name, JSON.parse(call.function.arguments)]),
+    expectedCalls,
+  );
+  const toolMessages = secondMessages.filter((message) => message.role === "tool");
+  assert.deepEqual(toolMessages.map((message) => message.tool_call_id), expectedCalls.map(([id]) => id));
+  assert.deepEqual(toolMessages.map((message) => message.name), expectedCalls.map(([, name]) => name));
+  for (const [index, [id]] of expectedCalls.entries()) {
+    assert.equal(toolMessages[index].content, receiptById.get(id).content, `${id} 回执必须精确配对`);
+  }
+});
+
+// AQ 联测 2：同一批 load_guide(reasoning) → knowledge_search → load_guide(reasoning)，
+// 三个不同调用 id。两次 load_guide 都真实受理，第二轮请求由真实 Python brain.prepare
+// 装配：完整 reasoning 指南恰好附带一次，知识来源与正文仍在 knowledge_search 的回执里，
+// 三条 tool 结果按 tool_call_id 精确配对，互不串内容。
+test("AQ combined: duplicate load_guide calls in one batch stay accepted, attach full reasoning guide once, and keep knowledge receipt paired", async (t) => {
+  realGateway.resetCapture();
+  const prompts = [];
+  const dispatched = [];
+  const gatewayClient = new GatewayClient({
+    baseUrl: realGateway.url,
+    tokenProvider: () => realGateway.token,
+  });
+  const { orchestrator, fixture, cleanup } = createOrchestratorHarness(gatewayClient, prompts, dispatched);
+  t.after(() => {
+    orchestrator.dispose();
+    cleanup();
+  });
+  orchestrator.setExecutionMode("agent");
+  const result = await orchestrator.sendMessage("AQ_GUIDE_BATCH 同批取指南并核对知识库");
+
+  assert.equal(result.outcome, "success");
+  assert.equal(prompts.length, 0, "load_guide 与 knowledge_search 都是只读工具，strict 档也不审批");
+  assert.deepEqual(dispatched.map((call) => call.type), ["load_guide", "knowledge_search", "load_guide"]);
+  assert.deepEqual(fixture.calls, [], "load_guide 与知识检索零本地文件 / IPC 动作");
+
+  const expectedIds = ["call_aq_guide_1", "call_aq_kb_2", "call_aq_guide_2"];
+  assert.equal(result.receipts.length, 3, JSON.stringify(result.receipts));
+  assert.deepEqual(
+    result.receipts.map((receipt) => [receipt.operationId, receipt.toolName]),
+    [
+      ["call_aq_guide_1", "load_guide"],
+      ["call_aq_kb_2", "knowledge_search"],
+      ["call_aq_guide_2", "load_guide"],
+    ],
+  );
+  const receiptById = new Map(result.receipts.map((receipt) => [receipt.operationId, receipt]));
+  for (const id of ["call_aq_guide_1", "call_aq_guide_2"]) {
+    const receipt = receiptById.get(id);
+    assert.equal(receipt.status, "executed", id);
+    assert.equal(receipt.ok, true, id);
+    assert.equal(receipt.attempted, true, id);
+    assert.equal(receipt.mutated, false, id);
+    assert.match(receipt.content, /load_guide 已受理\(id=reasoning\)/);
+    assert.equal(receipt.content.includes(REASONING_TEXT), false, `${id} 回执不得复制指南正文`);
+  }
+  const kbReceipt = receiptById.get("call_aq_kb_2");
+  assert.equal(kbReceipt.status, "executed");
+  assert.equal(kbReceipt.ok, true);
+  assert.equal(kbReceipt.attempted, true);
+  assert.equal(kbReceipt.mutated, false);
+  assert.match(kbReceipt.content, /经验\(curated\)/);
+  assert.match(kbReceipt.content, /backend-api\/delivery-red-lines/);
+  assert.match(kbReceipt.content, /Backend Delivery Red Lines|The endpoint actually works/);
+  assert.equal(kbReceipt.content.includes(REASONING_TEXT), false);
+
+  const capture = realGateway.readCapture();
+  const chats = capture.filter((entry) => entry.path === "/v1/chat/completions");
+  const searches = capture.filter((entry) => entry.path === "/api/knowledge/search");
+  assert.equal(chats.length, 2, "工具轮 + 收尾轮");
+  assert.equal(searches.length, 1);
+  assert.deepEqual(searches[0].body, { query: "backend delivery red lines", domain: "backend-api", top_k: 1 });
+  assert.equal(searches[0].headers["x-openlumind-token"], realGateway.token);
+  for (const chat of chats) {
+    assert.equal(chat.headers["x-ide-mode"], "agent");
+    const tools = chat.headers["x-ide-tools"].split(",").filter(Boolean);
+    assert.ok(tools.includes("load_guide"));
+    assert.ok(tools.includes("knowledge_search"));
+  }
+
+  const expectedCalls = [
+    ["call_aq_guide_1", "load_guide", { id: "reasoning" }],
+    ["call_aq_kb_2", "knowledge_search", { query: "backend delivery red lines", domain: "backend-api", top_k: 1 }],
+    ["call_aq_guide_2", "load_guide", { id: "reasoning" }],
+  ];
+  const assistant = chats[1].body.messages.find((message) => message.role === "assistant" && message.tool_calls?.length);
+  assert.ok(assistant);
+  assert.deepEqual(
+    assistant.tool_calls.map((call) => [call.id, call.function.name, JSON.parse(call.function.arguments)]),
+    expectedCalls,
+    "两次真实受理的 load_guide 都必须保留原 args（不同调用 id）",
+  );
+  const toolMessages = chats[1].body.messages.filter((message) => message.role === "tool");
+  assert.deepEqual(toolMessages.map((message) => message.tool_call_id), expectedIds);
+  for (const [index, id] of expectedIds.entries()) {
+    assert.equal(toolMessages[index].content, receiptById.get(id).content);
+  }
+
+  assert.ok(
+    Array.isArray(chats[0].prepared_messages) && Array.isArray(chats[1].prepared_messages),
+    "真实本地网关需输出 brain.prepare 装配结果",
+  );
+  assert.deepEqual(guideMessages(chats[0].prepared_messages), [], "工具轮之前不得提前附带指南");
+
+  const prepared = chats[1].prepared_messages;
+  const guides = guideMessages(prepared);
+  assert.equal(guides.length, 1, "完整 reasoning 指南只应附带一条");
+  const guideText = guides[0].text;
+  assert.equal(guideText.split(REASONING_TEXT).length - 1, 1, "指南正文必须是完整 reasoning 指南恰好一次");
+  const allPreparedText = prepared.map((message) => messageText(message)).join("\n");
+  assert.equal(allPreparedText.split(REASONING_TEXT).length - 1, 1, "整轮装配后完整 reasoning 指南恰好出现一次");
+  assert.ok(guideText.includes(REASONING_GUIDE_LABEL));
+
+  const preparedAssistant = prepared.find((message) => message.role === "assistant" && message.tool_calls?.length);
+  assert.ok(preparedAssistant, "brain.prepare 装配后保留 assistant tool_calls");
+  assert.deepEqual(
+    preparedAssistant.tool_calls.map((call) => [call.id, call.function.name, JSON.parse(call.function.arguments)]),
+    expectedCalls,
+  );
+  const preparedTools = prepared.filter((message) => message.role === "tool");
+  assert.deepEqual(preparedTools.map((message) => message.tool_call_id), expectedIds);
+  assert.deepEqual(preparedTools.map((message) => message.name), ["load_guide", "knowledge_search", "load_guide"]);
+  for (const [index, id] of expectedIds.entries()) {
+    assert.equal(preparedTools[index].content, receiptById.get(id).content, `${id} 的 tool 结果必须保持原回执`);
+  }
+  assert.match(preparedTools[1].content, /经验\(curated\)/);
+  assert.match(preparedTools[1].content, /backend-api\/delivery-red-lines/);
+  assert.equal(preparedTools[1].content.includes(REASONING_GUIDE_LABEL), false, "知识回执不得夹带指南正文");
+  assert.equal(preparedTools[0].content.includes("经验(curated)"), false);
+  assert.equal(preparedTools[2].content.includes("经验(curated)"), false);
+  const lastToolIndex = prepared.reduce((last, message, index) => (message.role === "tool" ? index : last), -1);
+  assert.equal(guides[0].index, lastToolIndex + 1, "指南跟在同批工具结果之后");
 });
 
 test("AM desktopAgent wiring: host gateway client is passed through to the real dispatch", async () => {
