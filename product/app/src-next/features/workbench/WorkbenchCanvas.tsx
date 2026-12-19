@@ -18,6 +18,8 @@ export interface WorkbenchCanvasProps {
   onQuickAction?: (actionId: string) => void;
   /** 微内核对话流插槽（未传入时回退展示 ReadingShowcase） */
   chatSlot?: ReactNode;
+  /** 真实工作区文件树插槽 */
+  fileTreeSlot?: ReactNode;
   /** 懒加载代码编辑器插槽 */
   editorSlot?: ReactNode;
   /** 懒加载集成终端插槽 */
@@ -36,13 +38,6 @@ export interface WorkbenchCanvasProps {
 type IdeCenterTab = "editor" | "chat" | "split" | "workflow" | "rea";
 type IdeLeftTab = "files" | "git";
 type IdeRightTab = "browser" | "workflow" | "rea";
-
-const IDE_TREE_ITEMS = [
-  { name: "src-next/app/App.tsx", status: "M" },
-  { name: "src-next/app/bootstrap.ts", status: "M" },
-  { name: "src-next/core/gateway/client.ts", status: "M" },
-  { name: "src-next/features/workbench/WorkbenchCanvas.tsx", status: "A" },
-] as const;
 
 const IDE_CENTER_TABS: ReadonlyArray<{ id: IdeCenterTab; label: string }> = [
   { id: "editor", label: "代码编辑器" },
@@ -74,6 +69,7 @@ function IdeWorkbench({
   rightPanelOpen,
   onToggleRightPanel,
   chatSlot,
+  fileTreeSlot,
   editorSlot,
   terminalSlot,
   gitSlot,
@@ -86,6 +82,7 @@ function IdeWorkbench({
   | "rightPanelOpen"
   | "onToggleRightPanel"
   | "chatSlot"
+  | "fileTreeSlot"
   | "editorSlot"
   | "terminalSlot"
   | "gitSlot"
@@ -242,27 +239,13 @@ function IdeWorkbench({
               </div>
 
               {leftTab === "files" ? (
-                <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-                  <div className="flex items-center justify-between px-3 py-2 text-[11px] font-medium text-[var(--ol-muted)]">
-                    <span>工作区文件</span>
-                    <span>src-next</span>
-                  </div>
-                  <ul className="flex flex-1 flex-col gap-0.5 px-2 pb-2 text-[12px]">
-                    {IDE_TREE_ITEMS.map((item) => (
-                      <li key={item.name}>
-                        <button
-                          type="button"
-                          onClick={() => setCenterTab("editor")}
-                          className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-[6px] px-2 py-1.5 text-left text-[var(--ol-text)] hover:bg-[var(--ol-hover)]"
-                        >
-                          <span className="truncate font-mono text-[11.5px]">{item.name}</span>
-                          <span className="shrink-0 font-mono text-[10.5px] text-[var(--ol-cool)]">
-                            {item.status}
-                          </span>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
+                <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+                  {fileTreeSlot ?? (
+                    <FallbackEmptyCard
+                      title="未打开工作区"
+                      detail="请通过 fileTreeSlot 注入真实工作区文件树，或打开本地文件夹。"
+                    />
+                  )}
                 </div>
               ) : (
                 <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-2">
@@ -487,6 +470,7 @@ export function WorkbenchCanvas({
   onToggleRightPanel,
   onQuickAction: _onQuickAction,
   chatSlot,
+  fileTreeSlot,
   editorSlot,
   terminalSlot,
   gitSlot,
@@ -510,6 +494,7 @@ export function WorkbenchCanvas({
           rightPanelOpen={rightPanelOpen}
           onToggleRightPanel={onToggleRightPanel}
           chatSlot={chatSlot}
+          fileTreeSlot={fileTreeSlot}
           editorSlot={editorSlot}
           terminalSlot={terminalSlot}
           gitSlot={gitSlot}

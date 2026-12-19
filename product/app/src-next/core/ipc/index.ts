@@ -9,7 +9,10 @@ import {
   createIpcChannel,
   createTauriIpcTransport,
   IpcError,
+  listenTauriEvent,
+  openDirectoryDialog,
   type IpcTransport,
+  type OpenDirectoryDialogOptions,
 } from "./transport";
 
 export function createIpcClient(transport?: IpcTransport) {
@@ -29,8 +32,10 @@ export {
   createTauriIpcTransport,
   invokeCommand,
   IpcError,
+  listenTauriEvent,
+  openDirectoryDialog,
 };
-export type { IpcInvoker, IpcTransport };
+export type { IpcInvoker, IpcTransport, OpenDirectoryDialogOptions };
 
 export {
   IPC_COMMAND_COUNT,
