@@ -46,6 +46,7 @@ import { QuickOpenDialog, SearchPanel } from "@/features/search";
 import {
   SettingsPage,
   type GeneralSettingsPort,
+  type SecuritySettingsPort,
   type UpdaterSettingsPort,
 } from "@/features/settings";
 import { generateSessionId } from "@/features/sessions";
@@ -783,6 +784,11 @@ function KernelApp() {
     [workspaceSnapshot.rootPath],
   );
 
+  const securityPort = useMemo<SecuritySettingsPort>(
+    () => ({ workspaceRoots }),
+    [workspaceRoots],
+  );
+
   const loadAttachmentPaths = useMemo(
     () =>
       kernel.isTauriRuntime
@@ -918,6 +924,7 @@ function KernelApp() {
                 registry={kernel.registries.settingsTabs}
                 appearancePort={appearancePort}
                 generalPort={generalPort}
+                securityPort={securityPort}
                 updaterPort={updaterPort}
                 appMetadata={appMetadata}
                 initialTabId={settingsTabId}

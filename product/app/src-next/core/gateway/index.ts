@@ -38,6 +38,15 @@ export {
   skillPath,
 } from "./routes";
 export {
+  MAX_GATEWAY_REDIRECTS,
+  isPrivateGatewayHeader,
+  isRedirectStatus,
+  resolveGatewayRedirect,
+  stripPrivateHeadersForCrossOrigin,
+  type GatewayRedirectInput,
+  type GatewayRedirectResult,
+} from "./redirectPolicy";
+export {
   createRuntimeGatewayClient,
   createRuntimeTokenProvider,
   readOpenLumindRuntime,

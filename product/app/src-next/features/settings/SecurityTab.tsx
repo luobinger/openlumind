@@ -1,21 +1,38 @@
 /**
  * 隐私与安全页签：
  * - 分组顺序对齐原版「公司资料保护 / 工作与数据 / 发给模型之前 / 密钥库 / AI 的网络 / 我的设备 / 运行日志」；
- * - 只读呈现 core/security 真实生效的五项门禁、工作区根目录、TCC 权限、沙箱与密钥库引用名；
+ * - 审批模式与高危命令拦截持久化到本机安全设置，并呈现 core/security 真实生效的五项门禁、工作区根目录、TCC 权限、沙箱与密钥库引用名；
  * - 原版缺口的开关不写入本地空偏好，统一用只读徽标标明未接入。
  */
 
 import { useEffect, useState } from "react";
 import { ipc, isTauriRuntime, type PermissionStatus } from "../../core/ipc";
-import { Badge, Button } from "../../shared/ui";
+import { Badge, Button, Switch, cn } from "../../shared/ui";
 import {
   SettingsGroupedPage,
   SettingsInlineNotice,
   SettingsReadOnlyValue,
   SettingsRow,
 } from "./SettingsSections";
-import { maskSecretVaultItems, type SecretVaultRefItem } from "./settingsPrefs";
+import {
+  maskSecretVaultItems,
+  readSecuritySettings,
+  writeSecuritySettings,
+  type ApprovalMode,
+  type SecretVaultRefItem,
+  type SecuritySettingsState,
+} from "./settingsPrefs";
 import type { SettingsTabComponentProps } from "./types";
+
+const APPROVAL_OPTIONS: ReadonlyArray<{
+  readonly id: ApprovalMode;
+  readonly title: string;
+  readonly desc: string;
+}> = [
+  { id: "auto", title: "自动", desc: "低风险工具直接执行，仅拦截高危命令" },
+  { id: "ask", title: "询问（推荐）", desc: "写入文件或执行命令前请求确认" },
+  { id: "strict", title: "严格", desc: "所有外部修改与 Shell 操作均需人工审批" },
+];
 
 function statusBadge(value: boolean | null | undefined, yes = "可用", no = "不可用") {
   if (value === null || value === undefined) {
@@ -29,6 +46,9 @@ export function SecurityTab({
   workspaceRoots,
   storage,
 }: SettingsTabComponentProps) {
+  const [prefs, setPrefs] = useState<SecuritySettingsState>(() =>
+    readSecuritySettings(storage),
+  );
   const [secretRefs, setSecretRefs] = useState<SecretVaultRefItem[]>([]);
   const [vaultError, setVaultError] = useState<string | null>(null);
   const [vaultLoading, setVaultLoading] = useState(false);
@@ -82,6 +102,12 @@ export function SecurityTab({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [securityPort]);
 
+  const updatePrefs = (patch: Partial<SecuritySettingsState>) => {
+    const next = writeSecuritySettings({ ...prefs, ...patch }, storage);
+    setPrefs(next);
+    securityPort?.onChange?.(next);
+  };
+
   const rootRows = Math.max(1, roots.length);
 
   return (
@@ -110,12 +136,12 @@ export function SecurityTab({
         },
         {
           title: "工作与数据",
-          count: rootRows + 3,
+          count: rootRows + 4,
           children: (
             <>
-              <SettingsInlineNotice title="当前真实策略（只读）" icon="shield">
+              <SettingsInlineNotice title="审批与高危命令策略" icon="shield">
                 工具调用按“作用域 → 凭据 → 路径 → 命令 → 出网”顺序经过五项门禁。危险命令在
-                default / auto 模式下始终请求审批；工作区外写入默认拒绝，跨域出网或凭据泄漏会优先拦截。
+                default / auto 模式下始终请求审批或按下方开关直接阻断；工作区外写入默认拒绝，跨域出网或凭据泄漏会优先拦截。
               </SettingsInlineNotice>
               {roots.length === 0 ? (
                 <SettingsRow
@@ -138,10 +164,54 @@ export function SecurityTab({
                 <Badge variant="success">真实生效</Badge>
               </SettingsRow>
               <SettingsRow
-                label="改动前审批与自动模式"
-                hint="core 支持 default / auto / full，但 next 尚未把设置页偏好注入 ChatOrchestrator；本页不提供无效切换。"
+                label="改动前审批"
+                hint="选择会立即保存到本机安全设置；决定写入文件、运行命令等敏感工具时默认先询问还是直接执行。"
               >
-                <SettingsReadOnlyValue>当前固定 default</SettingsReadOnlyValue>
+                <div
+                  role="group"
+                  aria-label="默认审批模式"
+                  className="grid grid-cols-1 gap-2 sm:grid-cols-3"
+                  data-testid="security-approval-modes"
+                >
+                  {APPROVAL_OPTIONS.map((opt) => {
+                    const active = prefs.defaultApprovalMode === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        aria-pressed={active}
+                        data-testid={`security-approval-${opt.id}`}
+                        onClick={() => updatePrefs({ defaultApprovalMode: opt.id })}
+                        className={cn(
+                          "flex cursor-pointer flex-col items-start gap-1 rounded-[10px] border p-3 text-left transition-colors",
+                          active
+                            ? "border-[var(--accent-solid)] bg-[var(--ol-selected)]"
+                            : "border-[var(--ol-line)] bg-[var(--ol-paper)] hover:bg-[var(--ol-hover)]",
+                        )}
+                      >
+                        <span className="text-[13px] font-semibold text-[var(--ol-ink)]">
+                          {opt.title}
+                        </span>
+                        <span className="text-[11.5px] leading-snug text-[var(--ol-muted)]">
+                          {opt.desc}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </SettingsRow>
+              <SettingsRow
+                label="高危命令拦截"
+                hint="开启后直接阻断递归强删、提权、磁盘擦除及覆盖远端历史等危险指令；关闭后危险指令仍需人工审批，不会自动放行。"
+              >
+                <Switch
+                  aria-label="高危命令拦截"
+                  data-testid="security-block-dangerous"
+                  checked={prefs.blockDangerousCommands}
+                  onCheckedChange={(checked) =>
+                    updatePrefs({ blockDangerousCommands: checked })
+                  }
+                />
               </SettingsRow>
               <SettingsRow label="本地沙箱" hint="sandbox_available 返回当前宿主是否具备隔离执行能力。">
                 {statusBadge(sandboxOk)}
