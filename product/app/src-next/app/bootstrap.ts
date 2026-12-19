@@ -343,7 +343,11 @@ export function createAppKernel(): AppKernel {
           return state.jumpTarget?.sessionId === id || Boolean(row?.totalTurns || row?.preview);
         })
       : undefined,
-    sessionsPersist: isTauriRuntime ? createDefaultSessionsPersist() : undefined,
+    sessionsPersist: isTauriRuntime
+      ? createDefaultSessionsPersist(() => {
+          if (!disposed) void sessionsStore.loadSessions();
+        })
+      : undefined,
     onTitleSuggested: (sessionId, title) => {
       if (isTauriRuntime && sessionId && title) {
         void sessionsStore.renameSession(sessionId, title).catch(() => {});
@@ -407,9 +411,8 @@ export function createAppKernel(): AppKernel {
   });
 
   const refreshAccountAndModels = async (): Promise<void> => {
-    if (disposed || !isTauriRuntime) {
-      return;
-    }
+    if (disposed) return;
+    if (!isTauriRuntime) throw new Error("请在桌面端刷新模型列表。");
     const [modelsRes, accountRes] = await Promise.allSettled([
       syncModelsFromGateway({ client: gatewayClient, store: modelStore }),
       fetchAccountMe(gatewayClient),
@@ -427,6 +430,9 @@ export function createAppKernel(): AppKernel {
     agentBarModel.update({
       gatewayStatus: gatewayOnline ? "connected" : "offline",
     });
+    // 账户在线不代表模型列表已刷新。手动刷新依赖拒绝态，不能把同步失败报成成功。
+    if (modelsRes.status === "rejected") throw modelsRes.reason;
+    if (!modelsRes.value.ok) throw new Error(modelsRes.value.error);
   };
 
   const gatewayProbeTarget = resolveGatewayAutoProbeTarget();

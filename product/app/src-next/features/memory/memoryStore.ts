@@ -666,7 +666,7 @@ export class MemoryStore implements Disposable {
     this.emit({ saving: true, error: null, notice: null, lastCredentialBlock: null });
     try {
       if (target.id === GLOBAL_MEMORY_INDEX_ID) {
-        await this.port.globalMemorySave({ text: content });
+        await this.port.globalMemorySave({ text: content, expectedContent: target.content });
       } else {
         await this.port.writeTextFile({ path: target.filePath, content, expectedContent: target.content });
       }
@@ -772,7 +772,7 @@ export class MemoryStore implements Disposable {
     this.emit({ saving: true, error: null, notice: null, lastCredentialBlock: null });
     try {
       if (target.scope === "global" && target.kind) {
-        await this.port.userRulesSave({ kind: target.kind, text: content });
+        await this.port.userRulesSave({ kind: target.kind, text: content, expectedContent: target.content });
       } else {
         await this.port.writeTextFile({ path: target.filePath, content, expectedContent: target.content });
       }

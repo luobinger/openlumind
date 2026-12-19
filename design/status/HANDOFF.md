@@ -4,7 +4,7 @@
 
 > **致任何新接入工作区的 Agent**：请在本看板 + `current.json` 用 10 秒对齐当前真相，**先确认下方“源码 vs 已装包差集”与“红线”，再开始动手**。
 
-> **正式包已回滚至 `83258131…dee4f`。** 路线 A 在 `feat/frontend-pure-source` 装配到 P2-4。本轮只做本地源码和 Web 验证，不改 `dev`、`main` 或远端。隔离打包试驾须获授权，真机闭环验收和用户亲自试用确认前禁止重新切流。
+> **正式包保持回滚，暂不打包。** 本地分支 `kettu/p24-native-2f99d411` 从 `feat/frontend-pure-source` 的 `0d452ea1` 接续。受管网关与文档、编辑器、偏好及会话检索已在隔离原生开发窗口实测。无可用本机模型，回复、审批取消和断流恢复仍待验收。详见[原生验收边界](../frontend-next/parity-gap-audit.md)。
 
 ## 1. 当前工作区即时状态（Snapshot）
 
@@ -12,12 +12,12 @@
 | :--- | :--- | :--- |
 | **分支冻结（红线）** | `main` 仍冻结。本轮 `dev`、`main`、`origin` 均不动 | 见 [current.json](current.json) 的 `branch_freeze` |
 | **当前分支与远端同步** | 本地主仓 `feat/frontend-pure-source`，P1 基线 `359afd05`，P2-1 至 P2-3 为 `2e3c9a82`、`d1aeeb8f`、`fc83ffde` | 本轮无远端同步。按 [07 分支提交与交付流程](../development/07_分支提交与交付流程.md) 复核本地尖端 |
-| **本机已装应用** | `~/Applications/OpenLumind.app` **已回滚至上一版可用正式版** `lumind-ide` **`83258131…`**（`8325813198a5f13af40cc05024e4cf5b9c4ec0e56d51bca19e25bcbcdaddee4f`） | 上次切流包 `42dfeb99…` 因仍含演示桩已回滚；数据备份 `~/openlumind-backups/pre-cutover-20261219-075448`；沿用回滚记录，待授权隔离 `OpenLumind Next.app` 真机闭环验收并经用户点头后再重切流 |
+| **本机已装应用** | `~/Applications/OpenLumind.app` **已回滚至上一版可用正式版** `lumind-ide` **`83258131…`**（`8325813198a5f13af40cc05024e4cf5b9c4ec0e56d51bca19e25bcbcdaddee4f`） | 上次切流包 `42dfeb99…` 因仍含演示桩已回滚；数据备份 `~/openlumind-backups/pre-cutover-20261219-075448`；沿用回滚记录，初步可用前不打包，切流另需用户确认 |
 | **源码 vs 已装包差集** | 正式包保持回滚版本。P2-4 业务静态调用 **156/556**，比 P1 同口径 143 增加 13。原生插件从 2 包 2 方法到 6 包 18 方法，另有 1 个拖放事件 | [接线审计、命令明细及真机缺口](../frontend-next/parity-gap-audit.md) |
 | **上次有来源的安装记录** | 版本 **`1.2.0`**，`lumind-ide` **`42dfeb99…`**（回滚点 `~/Applications/OpenLumind.app.bak-20261219-080104`，数据备份 `~/openlumind-backups/pre-cutover-20261219-075448`） | 2026-12-19 Phase 4-C 对齐 `8a793bd3` 完成备份、构建与正式覆盖安装，签名 `Authority=Lumind Local Signing` |
 | **此前交付基线** | **12-18 统一装包与记忆修复基线**：`10dc9af1`（`83258131…`）与 `e450e885` + `68650958`（`3b22a8b6…`）均已并入当前 `dev` 历史主干 | 详见[12-18 游戏链路统一装包收口日志](session_log_2026-12-18_游戏链路对齐与V3配色及成品验收统一装包收口.md)、[12-18 记忆系统修复归档日志](../archive/sessions/session_log_2026-12-18_记忆系统M1M2M3M4修复与覆盖安装收口.md)、[12-18 存档镜像与交接修复归档日志](../archive/sessions/session_log_2026-12-18_存档镜像与会话交接修复及覆盖安装收口.md)、[Phase 1/2 归档日志](../archive/sessions/session_log_2026-12-17_Phase1层次优化与Phase2原生窗口材质收口.md)、[12 提交合入归档日志](../archive/sessions/session_log_2026-12-17_feat分支合入12提交与图片验收修复收口.md)、[2f7fa22 装包归档日志](../archive/sessions/session_log_2026-12-17_提示词硬契约修复覆盖安装与实包核验.md)、[双轨集成归档日志](../archive/sessions/session_log_2026-12-17_双轨集成覆盖安装与网页验收收口.md)、[线 2 归档日志](../archive/sessions/session_log_2026-12-16_termtask启动误判与阻塞态旁路根因修复.md)与[线 1 归档日志](../archive/sessions/session_log_2026-12-16_对话压缩根因修复与超时重试闭环.md) |
 | **主检出与工作区清理** | 主仓保留功能分支。临时工作树以 `git worktree list` 核实 | 限本任务、无并发、完整合入且有可恢复副本的旧树，保留独有内容和不确定项 |
-| **当前构建源与最新测试基线** | `src-next/` → `dist-next/`。P2-4 的 `verify:next`、14 文件定向 150 项、前端全量 4436 通过 / 3 跳过、Rust 库 993 通过 / 27 忽略、自动化框架 95 通过 / 13 忽略、离线 1070/1070 均已核验 | Kettu 本地 Web 预览与端口测试不能证明 Tauri 原生运行成功 |
+| **当前构建源与最新测试基线** | `src-next/` → `dist-next/`。本次 `verify:next`、4 文件定向 65 项、前端全量 4439 通过 / 3 跳过、Rust 库 994 通过 / 27 忽略、自动化框架 95 通过 / 13 忽略、离线 1070/1070 均已核验 | Kettu 本地 Web 预览与端口测试不能证明 Tauri 原生运行成功 |
 | **工作区本地非提交目录/文件（勿删勿提交）** | 主工作区既有 `reverse-engineering/`、`.zcode-site.json`、`website/tutorial/*` 及本地未提交文件保持原状；本 worktree 无用户本地未跟踪文件 | 属于用户本地保留、其它并行通道产出或测试副产物，严禁纳入 `git commit`、删除或覆盖 |
 
 ## 2. 新 Agent 接手标准动作（3 步）
@@ -38,7 +38,7 @@
 
 - [x] **路线 A · P2-1 至 P2-4**。装配失焦通知、窗口拖放、更新状态、桌面偏好、记忆与规则、受限子代理和全文检索跳转，补齐窄栏、右键和 Bash 3.2 兼容。进入 `product/app` 执行 `node scripts/audit-next-ipc.mjs --ref 359afd05 --json` 可复核。下方历史手工计数 46 → 78 → 142 已按统一口径复算为 50 → 80 → 143，本次为 156。
 - [x] 规则、习惯、全局索引读取失败时禁止用空白或旧稿保存。索引大小写别名不进入普通扫描与新建，普通记忆和项目规则复用原子仅新建。隔离文件与 Web 交互均通过。
-- [ ] 获授权后在隔离副本试驾。优先验证真实网关、审批取消、跨页定位、切换项目、跨启动偏好与通知拖放。更新通道尚无端点，不能报告已是最新版本。
+- [ ] 隔离原生开发窗口已验证受管网关、文档冲突、跨启动偏好和单条会话检索。仍需可用本机模型、审批取消、断流恢复、跨页定位、切换项目、通知与原生拖放。更新通道尚无端点。
 
 
 - [x] **路线 A · P1-1 ~ P1-5 全量功能模块合入与总装配（`feat/frontend-pure-source`，2026-12-19）**：合入 P1-1（附件/图片上传粘贴拖拽、编辑重发/重新生成、断流草稿恢复、自动标题、真实 `wave3Host`）、P1-2（全局搜索/替换、`Cmd+P` 快搜、扩展 `desktopToolDispatch` 覆盖 browser/terminal/mcp/archive/tabular、真实 `WorkflowPanel` YAML 加载与执行器）、P1-3（Git 分支/拉取/推送/历史/丢弃/Worktree、终端 `defaultCwd`/复活、编辑器冲突/跳转/LSP）、P1-4（MCP/Skills 真模块、通用/安全/快捷键/扩展全真设置页、顶栏下拉菜单与全局快捷键引擎），并在 P1-5 完成 `bootstrap.ts` / `runtimeWiring.ts` / `App.tsx` / `WorkbenchCanvas.tsx` 全量总装配：工作区变更全域联动、设置页零 `PlaceholderTab`、消除 `core/ipc/index.ts` 无效动态导入提示；去重实接 IPC 从 `78/556` 提升至 **`142/556`**（25.5%）。详见 [parity-gap-audit.md](../frontend-next/parity-gap-audit.md)。**待用户授权打包隔离 `OpenLumind Next.app` 完成真机闭环验收后再重新切流；P2 长尾桌面生态（`mobile_*`、自动化、生图/语音、自动更新）后续按需排期。**

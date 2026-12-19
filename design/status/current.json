@@ -105,7 +105,7 @@
     "rollback_backup": "~/Applications/OpenLumind.app.bak-20261219-080104",
     "data_backup_dir": "~/openlumind-backups/pre-cutover-20261219-075448",
     "signing": "Authority=Lumind Local Signing",
-    "editable_documents": "规则、习惯及全局索引按 64 KiB 读写上限校验。缺失时独占创建并读回，读错禁存，普通新建沿用原子仅新建。",
+    "editable_documents": "规则、习惯及全局索引按 64 KiB 读写上限校验。缺失时独占创建并读回，读错禁存，普通新建沿用原子仅新建。新版专用保存传入 expectedContent，原文变化时保留草稿并拒绝覆盖。",
     "wired_ipc_commands": "156/556",
     "ipc_audit": {
       "method": "product/app/scripts/audit-next-ipc.mjs --ref 359afd05 --json",
@@ -115,10 +115,17 @@
       "remaining": 400,
       "plugins": { "packages": 6, "methods": 18, "added_packages": 4, "added_methods": 16, "core_drag_drop_events": 1 }
     },
-    "isolated_trial": "awaiting_authorization",
+    "isolated_trial": "development_partial_no_packaging",
+    "native_development": {
+      "base": "0d452ea1",
+      "mode": "Tauri debug + Vite next, isolated managed loopback 48787",
+      "verified": ["gateway identity and auth", "empty local model scan", "three protected documents", "preferences restart", "file conflict", "session search and jump"],
+      "blocked": ["local model response", "approval and cancellation", "stream recovery", "native drag and drop", "system notification"],
+      "packaging_ready": false
+    },
     "desktop_runtime_verified": false,
     "audit_doc": "design/frontend-next/parity-gap-audit.md",
-    "scope": "P2-1 至 P2-4 接入通知、拖放、更新、偏好、记忆与规则、受限子代理、会话全文定位及窄栏与右键菜单。仅源码门禁与本地 Web 预览，更新端点未配置。build_source_commit 指此前已撤回的切流包。"
+    "scope": "P2-1 至 P2-4 接入通知、拖放、更新、偏好、记忆与规则、受限子代理、会话全文定位及窄栏与右键菜单。隔离原生开发验收部分通过，更新端点未配置。build_source_commit 指此前已撤回的切流包。"
   },
   "rollback_backup": "~/Applications/OpenLumind.app.bak-20261219-080104",
   "latest_session_log": "design/status/session_log_2026-12-19_前端纯源码化重构Phase4切流与正式覆盖安装收口.md",
@@ -126,12 +133,12 @@
   "source_branch": "feat/frontend-pure-source",
   "installed_source_commit": "10dc9af1025af6bbdc33310288fc751cb2b60bef",
   "previous_installed_source_commit": "8a793bd369740296f8fd03effe92f15a55fb9f0b",
-  "latest_code_commit": "feat/frontend-pure-source（路线 A · P2-4，实时尖端以 git rev-parse feat/frontend-pure-source 为准）",
-  "active_worktree_branch": "feat/frontend-pure-source",
-  "active_worktree_base_commit": "359afd05",
+  "latest_code_commit": "kettu/p24-native-2f99d411（以 git log -1 -- design/status/current.json 核对）",
+  "active_worktree_branch": "kettu/p24-native-2f99d411",
+  "active_worktree_base_commit": "0d452ea1",
   "source_base_commit": "802732af",
-  "status_closeout_commit": "路线 A · P2-4 交接与源码同一提交，可按 git log -1 -- design/status/current.json 复核",
-  "head_policy": "仅本地 feat/frontend-pure-source 整改。已装包沿用回滚记录 83258131…dee4f。隔离试驾待授权，真机闭环与用户确认前禁止重新切流。未经明确授权不得修改 dev、main 或推送。",
+  "status_closeout_commit": "P2-4 后续原生开发验收，状态与修复同一提交",
+  "head_policy": "本地独立分支，主仓 feat/frontend-pure-source 保持 0d452ea1。尚不具备打包和切流条件。不得合并、推送或安装。",
   "previous_head_policy": "当时已装应用 ~/Applications/OpenLumind.app（2026-12-18 覆盖安装）已对齐 feat/skills-delivery-bundle @ 68650958（lumind-ide 3b22a8b6…、openlumind-brain 1c2c18d3…、openlumind-browser-host e95f1984…、automation-server c8ffe35c…，resource_version 70f1a1aa…，回滚点 OpenLumind.app.bak-20261218-120057）；在 e476272a 基础上合入记忆系统 M1/M2/M4 策略与批处理修复及凭据扫描/去重门槛（e450e885）和 M3 辅助请求协议转换（68650958）；回归门禁、真机 /health HTTP 200 与用户真机端到端验收确认正常运行；未推送；dev (7a0caad1) 与 main (6dc2a70e) 保持冻结。",
   "prompt_enhancement_2026_12_18": {
     "status": "installed",
@@ -497,9 +504,9 @@
     ],
     "approved_by": "用户（2026-12-15 冻结 dev/main；2026-12-18 明确授权解冻 dev、快进合入 feat/skills-delivery-bundle 并推送 origin/dev，main 仍冻结）"
   },
-  "source_delivery": "feat/frontend-pure-source 在 P1 359afd05 基础上接入 2e3c9a82、d1aeeb8f、fc83ffde 和 P2-4 总装配。本轮仅本地交付，未打包、安装或推送。",
+  "source_delivery": "从 feat/frontend-pure-source 0d452ea1 分出隔离树，仅本地提交。开发验收环境和测试资料未入库。",
   "previous_source_delivery": "原 feat/skills-delivery-bundle 已于 2026-12-18 对齐 ~/Applications/OpenLumind.app（83258131…，含 10dc9af1 全部改动），经门槛验证后快进合入 dev 并推送至 origin/dev（390dee6e）；feat/skills-delivery-bundle 及临时 worktree/stash 已清理。",
-  "source_vs_installed": "正式包已回滚至 83258131…dee4f。路线 A 源码已装配至 P2-4，静态调用 156/556，尚未验证真实桌面可用性。",
+  "source_vs_installed": "已装包沿用回滚记录 83258131…dee4f。隔离原生开发窗口已部分验收，缺真实本机模型回复。",
   "previous_source_vs_installed": "源码领先已装包：~/Applications/OpenLumind.app 仍为 kettu/openlumindapp-2f7fa22 @ 2f7fa22（lumind-ide a89af631…）；feat/skills-delivery-bundle 领先已装包（含 239bd42c 图片成品验收修复与 8bb9d361 Phase 1 CSS 层次优化），隔离 worktree kettu/ui-phase2-transparency @ ec36f440 额外包含 Phase 2.1 macOS 原生窗口透明与 Sidebar 材质链路；主工作区既有 website/ 并发改版未纳入；dev 7a0caad1 / main 6dc2a70e 冻结且未推送。",
   "ui_phase1_phase2_material_2026_12_17": {
     "verified_at": "2026-12-17",
@@ -835,15 +842,15 @@
   },
   "latest_verified_measurements": {
     "verified_at": "2026-12-19",
-    "scope": "路线 A P2-4，源码和隔离 Web 交互。已装包记录沿用回滚基线。",
+    "scope": "P2-4 后续隔离原生开发验收，完整桌面闭环未通过。",
     "source_ref": "git log -1 -- design/status/current.json",
     "verify_next": { "typecheck_errors": 0, "ipc": "556/556", "architecture_files": 218, "violations": 0, "build": "passed" },
-    "frontend_targeted": { "files": 14, "passed": 150, "failed": 0 },
-    "npm_test": { "passed": 4436, "failed": 0, "skipped": 3 },
-    "cargo_test_lib": { "passed": 993, "failed": 0, "ignored": 27, "editable_docs": 5 },
+    "frontend_targeted": { "files": 4, "passed": 65, "failed": 0 },
+    "npm_test": { "passed": 4439, "failed": 0, "skipped": 3 },
+    "cargo_test_lib": { "passed": 994, "failed": 0, "ignored": 27, "editable_docs": 6 },
     "automation_framework": { "passed": 95, "failed": 0, "ignored": 13 },
     "run_offline": { "files": 104, "python": 1051, "node": 19, "passed": 1070, "total": 1070, "status": "ALL GREEN" },
-    "note": "终端内两项既有超时在无控制终端的隔离环境通过。Kettu 组件夹具验证读取失败后写入 0 次、刷新恢复再编辑写入 1 次。真实桌面试驾待授权。"
+    "note": "私有开发副本运行 Tauri WebView 自测。未打包，未连接在用的 8787。Rust 临时目录需避开 .git 路径段。"
   },
   "previous_verified_measurements_390dee6e": {
     "verified_at": "2026-12-18",

@@ -451,6 +451,23 @@ describe("GatewayClient mock HTTP/SSE integration tests", () => {
     await new Promise((resolve) => server.close(resolve));
   });
 
+  test("默认传输保持 Window 接收者，WebKit 才会发出网关请求", async () => {
+    const original = globalThis.fetch;
+    try {
+      // Node 不检查 this，显式模拟 WebKit 的接收者约束并继续真实回环请求。
+      globalThis.fetch = function (...args) {
+        if (this !== globalThis) throw new TypeError("Window.fetch requires Window");
+        return original(...args);
+      };
+      const client = new GatewayClient({ baseUrl });
+      assert.equal((await client.health()).status, "ok");
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+
+
   test("health, listModels, assemblePrompt, getSkill, and consultAdvisor send expected paths and headers", async () => {
     recordedRequests.length = 0;
     const client = new GatewayClient({

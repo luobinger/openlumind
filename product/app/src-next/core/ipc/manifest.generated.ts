@@ -264,9 +264,9 @@ export interface IpcCommandArgsMap {
   mcp_user_config: Record<string, never>;
   mcp_save_user_config: { text: string; force?: boolean | null };
   user_rules_read: { kind?: string | null };
-  user_rules_save: { text: string; kind?: string | null };
+  user_rules_save: { text: string; kind?: string | null; expectedContent?: string | null };
   global_memory_read: Record<string, never>;
-  global_memory_save: { text: string };
+  global_memory_save: { text: string; expectedContent?: string | null };
   personal_memory_dir: Record<string, never>;
   auto_memory_dir: { project: string };
   model_records_place_memories: { root: string; source?: string | null; preview?: boolean | null; selected?: string[] | null; batchId?: string | null; undo?: boolean | null };
@@ -1389,9 +1389,9 @@ export const IPC_COMMAND_SPECS: Record<IpcCommandName, IpcCommandSpec> = {
   mcp_user_config: { command: "mcp_user_config", module: "mcp", modulePath: "mcp", renameAll: "camelCase", params: [], requiredParams: [] },
   mcp_save_user_config: { command: "mcp_save_user_config", module: "mcp", modulePath: "mcp", renameAll: "camelCase", params: ["text", "force"], requiredParams: ["text"] },
   user_rules_read: { command: "user_rules_read", module: "mcp", modulePath: "mcp", renameAll: "camelCase", params: ["kind"], requiredParams: [] },
-  user_rules_save: { command: "user_rules_save", module: "mcp", modulePath: "mcp", renameAll: "camelCase", params: ["text", "kind"], requiredParams: ["text"] },
+  user_rules_save: { command: "user_rules_save", module: "mcp", modulePath: "mcp", renameAll: "camelCase", params: ["text", "kind", "expectedContent"], requiredParams: ["text"] },
   global_memory_read: { command: "global_memory_read", module: "mcp", modulePath: "mcp", renameAll: "camelCase", params: [], requiredParams: [] },
-  global_memory_save: { command: "global_memory_save", module: "mcp", modulePath: "mcp", renameAll: "camelCase", params: ["text"], requiredParams: ["text"] },
+  global_memory_save: { command: "global_memory_save", module: "mcp", modulePath: "mcp", renameAll: "camelCase", params: ["text", "expectedContent"], requiredParams: ["text"] },
   personal_memory_dir: { command: "personal_memory_dir", module: "mcp", modulePath: "mcp", renameAll: "camelCase", params: [], requiredParams: [] },
   auto_memory_dir: { command: "auto_memory_dir", module: "mcp", modulePath: "mcp", renameAll: "camelCase", params: ["project"], requiredParams: ["project"] },
   model_records_place_memories: { command: "model_records_place_memories", module: "mcp", modulePath: "mcp", renameAll: "camelCase", params: ["root", "source", "preview", "selected", "batchId", "undo"], requiredParams: ["root"] },

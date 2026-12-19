@@ -152,6 +152,24 @@ function makeSseStream(events) {
 }
 
 describe("P2-2 MemoryStore & credential guard", () => {
+  test("专用文档把本次打开的原文交给保存命令，连续保存使用上次成功写入的内容", async () => {
+    const h = createMemoryPortHarness({ globalIndex: "", userRules: " A\r\n", userHabits: "习惯" });
+    const store = new MemoryStore({ port: h.port });
+    await store.loadAll();
+    for (const [id, original] of [["global:MEMORY.md", ""], ["user:rules", " A\r\n"], ["user:habits", "习惯"]]) {
+      const save = (value) => id === GLOBAL_MEMORY_INDEX_ID
+        ? store.saveMemory(id, value)
+        : store.saveRule(id, value);
+      const command = id === GLOBAL_MEMORY_INDEX_ID ? "global_memory_save" : "user_rules_save";
+      const last = () => h.calls.filter((c) => c.cmd === command).at(-1).args;
+      assert.equal(await save("第一次修改"), true);
+      assert.equal(last().expectedContent, original);
+      assert.equal(await save("再次修改"), true);
+      assert.equal(last().expectedContent, "第一次修改");
+    }
+    store.dispose();
+  });
+
   test("loadAll reads global index, personal/project memories, user & project rules", async () => {
     const h = createMemoryPortHarness({
       files: {
