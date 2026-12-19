@@ -19,6 +19,8 @@ const READ_TOOLS = new Set([
   "web_search", "web_fetch", "read_archive_entry", "read_table_file", "tabular",
   "read_document", "read_file_bytes", "read_log_tail", "current_time", "think",
   "load_guide", "read_skill", "guide", "search_tools", "update_plan", "plan",
+  // 跟踪任务的只读查询可在 Plan 中核对现有任务；task_create/task_update 仍是写操作，不在其中。
+  "task_get", "task_list",
 ]);
 
 // browser.check / peek 接受任意脚本。即便名称像查询，也不能按前缀或后缀放行。

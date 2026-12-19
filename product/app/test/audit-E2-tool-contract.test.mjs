@@ -113,6 +113,17 @@ function writeTextRound(res, text = "完成") {
 function createPorts() {
   const calls = [];
   const checklistState = new Map();
+  const agentTaskStorage = new MemoryStorage();
+  const agentTasks = {
+    read: (key) => {
+      calls.push(["agent_task_read", key]);
+      return agentTaskStorage.getItem(key);
+    },
+    write: (key, value) => {
+      calls.push(["agent_task_write", key, value]);
+      agentTaskStorage.setItem(key, value);
+    },
+  };
   const files = {
     readTextFile: async (args) => {
       calls.push(["read_text_file", args]);
@@ -373,9 +384,10 @@ function createPorts() {
     },
   };
   return {
-    ports: { files, tasks, ai, machine, terminal, mcp, git, checklist, lsp },
+    ports: { files, tasks, ai, machine, terminal, mcp, git, checklist, lsp, agentTasks },
     calls,
     checklistState,
+    agentTaskStorage,
   };
 }
 
@@ -439,6 +451,7 @@ async function runScenario(t, options) {
   let orchestrator;
   const dispatch = createDesktopToolDispatch({
     getWorkspaceRoot: () => "/ws/fixture",
+    getSessionId: () => sessionId,
     ipcPorts: fixture.ports,
     ...(options.resolveMcpToolName ? { resolveMcpToolName: options.resolveMcpToolName } : {}),
   });
@@ -514,19 +527,31 @@ test("E2 contract: full 92-entry catalog report is recomputable with complete/pa
     assert.ok(WIRED_TOOL_CONTRACTS[name], `${name} 必须保留`);
   }
   // read_skill 目录原件带 args，但 Next 执行器只读 name：必须诚实归入部分支持并列缺口，
-  // 不能静默裁掉声明后仍声称完整；复算：完整 8 / 部分 15 / 缺失 69（原 9 / 14 / 69）。
+  // 不能静默裁掉声明后仍声称完整；复算：完整 10 / 部分 17 / 缺失 65
+  // （P0-3 第二批接入 task_get/task_list 完整 + task_create/task_update 部分）。
   assert.equal(report.partial.includes("read_skill"), true);
   assert.equal(report.complete.includes("read_skill"), false);
   assert.ok(WIRED_TOOL_CONTRACTS.read_skill.gaps.some((gap) => gap.includes("args")), "read_skill 必须列出 args 缺口");
-  assert.equal(report.complete.length, 8);
-  assert.equal(report.partial.length, 15);
-  assert.equal(report.missing.length, 69);
+  for (const name of ["task_create", "task_update"]) {
+    assert.equal(report.partial.includes(name), true, `${name} 未接线的目录参数必须归入部分支持`);
+    assert.ok(WIRED_TOOL_CONTRACTS[name].gaps.length > 0, `${name} 必须列出缺口`);
+  }
+  for (const name of ["task_get", "task_list"]) {
+    assert.equal(report.complete.includes(name), true, `${name} 目录参数已全部接线`);
+  }
+  assert.equal(report.complete.length, 10);
+  assert.equal(report.partial.length, 17);
+  assert.equal(report.missing.length, 65);
   // 训练/目录里明确未接通的高频工具不得出现在下发计划。
   const agentPlan = buildToolRequestPlan({ gatewayMode: "agent" });
   const agentSet = new Set(agentPlan.staticTools);
-  for (const missing of ["task_create", "task_get", "task_list", "task_update", "gh", "search_tools", "load_guide", "http_request", "ask_user", "workflow"]) {
+  for (const missing of ["gh", "search_tools", "load_guide", "http_request", "ask_user", "workflow"]) {
     assert.equal(agentSet.has(missing), false, `缺失工具 ${missing} 不应下发`);
     assert.ok(report.missing.includes(missing), `${missing} 应归入缺失`);
+  }
+  for (const wired of ["task_create", "task_get", "task_list", "task_update"]) {
+    assert.equal(agentSet.has(wired), true, `已接通工具 ${wired} 应下发`);
+    assert.equal(report.missing.includes(wired), false, `${wired} 不应再归入缺失`);
   }
   assert.equal(new Set(agentPlan.staticTools).size, agentPlan.staticTools.length, "工具名不得重复");
   for (const name of agentPlan.staticTools) assert.ok(CATALOG_NAMES.includes(name), `${name} 不在现行 92 目录`);
@@ -538,9 +563,9 @@ test("E2 contract: plan/ask modes and settings narrow the advertised tool set", 
   const plan = buildToolRequestPlan({ gatewayMode: "plan" });
   assert.deepEqual(plan.staticTools, [
     "browser", "find_files", "git", "list_dir", "lsp", "machine", "read_file",
-    "read_skill", "search", "update_plan", "web_fetch", "web_search",
+    "read_skill", "search", "task_get", "task_list", "update_plan", "web_fetch", "web_search",
   ]);
-  for (const blocked of ["terminal", "fs", "mcp_server", "write_file", "edit_file", "bash", "save_skill", "advisor", "run_subagent"]) {
+  for (const blocked of ["terminal", "fs", "mcp_server", "write_file", "edit_file", "bash", "save_skill", "advisor", "run_subagent", "task_create", "task_update"]) {
     assert.equal(plan.staticTools.includes(blocked), false, `Plan 不应下发 ${blocked}`);
   }
   assert.deepEqual(plan.dynamicTools, [], "Plan 不下发动态 MCP（生产宿主未接可信只读声明）");
@@ -624,7 +649,8 @@ test("E2 gateway delivery: Next headers deliver only wired+allowed tools; 92 rem
   );
   assert.equal(agentDelivery.count, plan.staticTools.length + 1, "实际下发必须等于 Next 声明 + 动态 MCP");
   assert.deepEqual([...agentDelivery.names].sort(), [...plan.staticTools, dynamicName].sort());
-  assert.equal(agentDelivery.names.includes("task_create"), false);
+  assert.equal(agentDelivery.names.includes("task_create"), true, "P0-3 第二批已接通 task_create");
+  assert.equal(agentDelivery.names.includes("task_update"), true);
   assert.equal(agentDelivery.names.includes("lsp"), true);
   assert.equal(agentDelivery.names.includes("gh"), false);
   assert.equal(new Set(agentDelivery.names).size, agentDelivery.names.length, "下发名单不得重复");
@@ -638,6 +664,10 @@ test("E2 gateway delivery: Next headers deliver only wired+allowed tools; 92 rem
   assert.deepEqual([...planDelivery.names].sort(), [...planPlan.staticTools].sort());
   assert.equal(planDelivery.names.includes("write_file"), false);
   assert.equal(planDelivery.names.includes("terminal"), false);
+  assert.equal(planDelivery.names.includes("task_get"), true);
+  assert.equal(planDelivery.names.includes("task_list"), true);
+  assert.equal(planDelivery.names.includes("task_create"), false);
+  assert.equal(planDelivery.names.includes("task_update"), false);
 
   const chatPlan = buildToolRequestPlan({ gatewayMode: "chat" });
   const chatDelivery = gatewayPrepare(
@@ -711,7 +741,7 @@ test("E2 request→dispatch: real orchestrator sends wired tool header and dispa
   assert.equal(request.headers["x-ide-loadable"], undefined);
   for (const item of requests) assert.deepEqual(item.body.tools, expectedAgent.bodyTools);
   assert.equal(request.body.tools[0].function.name, dynamicName);
-  assert.equal(request.headers["x-ide-tools"].split(",").some((name) => name === "task_create"), false);
+  assert.equal(request.headers["x-ide-tools"].split(",").some((name) => name === "task_create"), true);
 
   const byId = new Map(result.receipts.map((receipt) => [receipt.operationId, receipt]));
   for (const [id] of turnCalls) {
@@ -810,7 +840,10 @@ test("E2 capability gate: unsupported tools/actions/args deny before approval wi
     ["bad_terminal_start", "terminal", { action: "start", command: "touch must-not-run" }],
     ["bad_fs_format", "fs", { action: "format", path: "a.ts" }],
     ["bad_terminal_keys", "terminal", { action: "send", id: 3, text: "echo hi", keys: ["Enter"] }],
-    ["bad_task_create", "task_create", { subject: "x", description: "y" }],
+    ["bad_task_missing", "task_create", { description: "x" }],
+    ["bad_task_metadata", "task_create", { subject: "x", description: "y", metadata: { a: 1 } }],
+    ["bad_task_scope", "task_create", { subject: "x", description: "y", scope: "new_task" }],
+    ["bad_task_status", "task_update", { taskId: "t1", status: "bogus" }],
     ["bad_lsp_rename", "lsp", { action: "rename", path: "a.ts", line: 1, symbol: "x" }],
     ["bad_lsp_line", "lsp", { action: "definition", path: "a.ts" }],
     ["bad_unknown_dynamic", "mcp__fixture__ping", { msg: "x" }],
@@ -830,7 +863,10 @@ test("E2 capability gate: unsupported tools/actions/args deny before approval wi
     bad_terminal_start: "UNSUPPORTED_TOOL_ACTION",
     bad_fs_format: "UNSUPPORTED_TOOL_ACTION",
     bad_terminal_keys: "UNSUPPORTED_TOOL_ARGUMENT",
-    bad_task_create: "UNSUPPORTED_TOOL",
+    bad_task_missing: "INVALID_TOOL_ARGUMENTS",
+    bad_task_metadata: "UNSUPPORTED_TOOL_ARGUMENT",
+    bad_task_scope: "UNSUPPORTED_TOOL_ARGUMENT",
+    bad_task_status: "INVALID_TOOL_ARGUMENTS",
     bad_lsp_rename: "UNSUPPORTED_TOOL_ACTION",
     bad_lsp_line: "INVALID_TOOL_ARGUMENTS",
     bad_unknown_dynamic: "MCP_TOOL_UNAVAILABLE",
@@ -846,6 +882,7 @@ test("E2 capability gate: unsupported tools/actions/args deny before approval wi
   assert.equal(prompts.length, 0, "能力拒绝发生在审批之前");
   assert.deepEqual(calls.filter(([cmd]) => cmd !== "read_text_file"), [], "未接通调用零副作用 IPC");
   assert.equal(calls.filter(([cmd]) => cmd === "read_text_file").length, 1, "同一轮已接通工具继续执行");
+  assert.equal(calls.filter(([cmd]) => cmd === "agent_task_write").length, 0, "非法任务参数零写");
   assert.equal(byId.get("ok_read")?.status, "executed");
 
   // 直接校验能力门禁：terminal 未接动作、git worktree、fs format 给出明确拒绝。
@@ -855,6 +892,22 @@ test("E2 capability gate: unsupported tools/actions/args deny before approval wi
   assert.equal(checkToolCapability({ type: "lsp", action: "rename", path: "a.ts", line: 1 }).allowed, false);
   assert.equal(checkToolCapability({ type: "lsp", action: "symbols", path: "a.ts" }).allowed, true);
   assert.equal(checkToolCapability({ type: "git", action: "commit", message: "m" }).allowed, true);
+  // 跟踪任务：已接通工具校验参数；目录里未接线的参数与非法枚举在审批前拒绝。
+  assert.equal(checkToolCapability({ type: "task_create", subject: "x", description: "y" }).allowed, true);
+  assert.equal(checkToolCapability({ type: "task_list" }).allowed, true);
+  assert.equal(checkToolCapability({ type: "task_update", taskId: "t1", status: "completed" }).allowed, true);
+  assert.equal(
+    checkToolCapability({ type: "task_create", subject: "x", description: "y", metadata: { a: 1 } }).allowed,
+    false,
+  );
+  assert.equal(
+    checkToolCapability({ type: "task_update", taskId: "t1", addBlocks: ["t2"] }).allowed,
+    false,
+  );
+  assert.equal(
+    checkToolCapability({ type: "task_create", subject: "x", description: "y" }, { gatewayMode: "chat" }).allowed,
+    false,
+  );
   assert.equal(
     checkToolCapability({ type: "mcp__fixture__ping", msg: "x" }, { dynamicMcpTools: FIXTURE_DYNAMIC_TOOLS }).allowed,
     true,
@@ -883,6 +936,8 @@ test("E2 approval deny: terminal/fs/git/mcp_server/dynamic MCP writes prompt onc
     ["w3", "git", { action: "commit", message: "fixture commit" }],
     ["w4", "mcp_server", { action: "add", name: "demo", command: "echo", why: "fixture" }],
     ["w5", dynamicName, { msg: "hi", mcpReadOnly: true }],
+    ["w6", "task_create", { subject: "x", description: "y" }],
+    ["w7", "task_update", { taskId: "t1", status: "completed" }],
   ];
   const { result, prompts, calls } = await runScenario(t, {
     fixture,
@@ -891,9 +946,9 @@ test("E2 approval deny: terminal/fs/git/mcp_server/dynamic MCP writes prompt onc
     approvalMode: "ask",
     decide: () => false,
   });
-  assert.equal(prompts.length, 5, "每个写入调用只问一次");
+  assert.equal(prompts.length, 7, "每个写入调用只问一次");
   const sideEffect = new Set([
-    "term_write", "delete_path", "git_commit", "mcp_save_user_config", "mcp_call_full",
+    "term_write", "delete_path", "git_commit", "mcp_save_user_config", "mcp_call_full", "agent_task_write",
   ]);
   assert.deepEqual(calls.filter(([cmd]) => sideEffect.has(cmd)), [], "拒绝后零副作用 IPC");
   for (const receipt of result.receipts) {
@@ -913,6 +968,7 @@ test("E2 plan mode: writes/context/tools denied before approval with plan-only h
     ["p_mcp", "mcp_server", { action: "add", name: "demo", command: "echo", why: "fixture" }],
     ["p_dyn", dynamicName, { msg: "hi" }],
     ["p_missing", "task_create", { subject: "x", description: "y" }],
+    ["p_task_update", "task_update", { taskId: "t1", status: "completed" }],
   ];
   const { result, requests, prompts, calls } = await runScenario(t, {
     fixture,
@@ -936,18 +992,26 @@ test("E2 plan mode: writes/context/tools denied before approval with plan-only h
   assert.equal(planHeader.includes("fs"), false);
   assert.equal(planHeader.includes("mcp_server"), false);
   assert.equal(planHeader.includes("write_file"), false);
+  assert.equal(planHeader.includes("task_get"), true);
+  assert.equal(planHeader.includes("task_list"), true);
+  assert.equal(planHeader.includes("task_create"), false);
+  assert.equal(planHeader.includes("task_update"), false);
   for (const item of requests) assert.deepEqual(item.body.tools, buildToolRequestPlan({ gatewayMode: "plan" }).bodyTools);
 });
 
-test("E2 blocked ledger: writes denied zero side effect while read-only git/terminal/mcp_server queries still dispatch", async (t) => {
+test("E2 blocked ledger: writes denied zero side effect while read-only git/terminal/mcp_server/task queries still dispatch", async (t) => {
   const fixture = createPorts();
   const turnCalls = [
     ["b_term", "terminal", { action: "send", id: 7, text: "echo fixture" }],
     ["b_fs", "fs", { action: "delete", path: "a.txt" }],
     ["b_mcp", "mcp_server", { action: "add", name: "demo", command: "echo", why: "fixture" }],
+    ["b_task_create", "task_create", { subject: "x", description: "y" }],
+    ["b_task_update", "task_update", { taskId: "t1", status: "completed" }],
     ["b_tlist", "terminal", { action: "list" }],
     ["b_git", "git", { action: "status" }],
     ["b_mlist", "mcp_server", { action: "list", why: "fixture" }],
+    ["b_task_list", "task_list", {}],
+    ["b_task_get", "task_get", { taskId: "task-missing" }],
   ];
   const { result, prompts, calls } = await runScenario(t, {
     fixture,
@@ -958,20 +1022,24 @@ test("E2 blocked ledger: writes denied zero side effect while read-only git/term
   });
   assert.equal(prompts.length, 0, "阻塞态拒绝与放行均在审批之前判定");
   const byId = new Map(result.receipts.map((receipt) => [receipt.operationId, receipt]));
-  for (const id of ["b_term", "b_fs", "b_mcp"]) {
+  for (const id of ["b_term", "b_fs", "b_mcp", "b_task_create", "b_task_update"]) {
     assert.equal(byId.get(id)?.status, "denied");
     assert.equal(byId.get(id)?.failure?.code, "RESULT_UNKNOWN");
   }
-  for (const id of ["b_tlist", "b_git", "b_mlist"]) {
+  for (const id of ["b_tlist", "b_git", "b_mlist", "b_task_list"]) {
     assert.equal(byId.get(id)?.status, "executed", `${id} 只读查询在阻塞态仍可执行`);
   }
+  assert.equal(byId.get("b_task_get")?.status, "failed", "只读查询进入处理器，未找到 ID 如实失败");
+  assert.equal(byId.get("b_task_get")?.failure?.code, "AGENT_TASK_NOT_FOUND");
   const cmds = calls.map(([cmd]) => cmd);
   assert.equal(cmds.includes("term_write"), false);
   assert.equal(cmds.includes("delete_path"), false);
   assert.equal(cmds.includes("mcp_save_user_config"), false);
+  assert.equal(cmds.includes("agent_task_write"), false);
   assert.ok(cmds.includes("term_running_ids"));
   assert.ok(cmds.includes("git_status"));
   assert.ok(cmds.includes("mcp_user_config"));
+  assert.ok(cmds.includes("agent_task_read"));
 });
 
 test("E2 cancel during approval wait: late consent never dispatches new terminal/fs tools", async (t) => {

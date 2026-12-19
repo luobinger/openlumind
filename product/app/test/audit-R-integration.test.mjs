@@ -543,6 +543,9 @@ function nominalCall(name, action) {
     Object.assign(call, { name: "fixture", description: "fixture", body: "fixture", why: "fixture" });
   }
   if (name === "bash" || name === "pwsh") call.command = "echo fixture";
+  if (name === "task_create") Object.assign(call, { subject: "fixture", description: "fixture" });
+  if (name === "task_get") call.taskId = "fixture-task";
+  if (name === "task_update") Object.assign(call, { taskId: "fixture-task", status: "completed" });
   return call;
 }
 
@@ -583,7 +586,7 @@ test("R gateway declarations: Next real requests yield the same wired tool contr
   for (const wire of WIRES) {
     const agent = toolMap("agentDefault", wire);
     assert.deepEqual(sorted(Object.keys(agent)), sorted(EXPECTED_AGENT));
-    assert.equal(Object.keys(agent).length, 23, "22 个静态工具 + 默认开启的 advisor");
+    assert.equal(Object.keys(agent).length, 27, "26 个静态工具 + 默认开启的 advisor");
     assert.ok(agent.advisor, "默认设置下发 advisor");
     assert.equal(GATEWAY_RESULT.agentDefault[wire].auto, true);
 
@@ -610,7 +613,7 @@ test("R gateway declarations: Next real requests yield the same wired tool contr
 
     const plan = toolMap("plan", wire);
     assert.deepEqual(sorted(Object.keys(plan)), sorted(EXPECTED_PLAN));
-    assert.equal(Object.keys(plan).length, 12);
+    assert.equal(Object.keys(plan).length, 14);
     assert.equal("advisor" in plan, false);
     assert.equal(DYNAMIC_NAME in plan, false, "Plan 不下发动态 MCP");
     assert.equal(GATEWAY_RESULT.plan[wire].auto, false);
@@ -663,6 +666,15 @@ test("R gateway declarations: Next real requests yield the same wired tool contr
     assert.ok(!("query" in agentProps("mcp_server")), wire);
     for (const key of ["wait", "to", "fork", "name"]) assert.ok(!(key in agentProps("run_subagent")), wire);
     assert.equal(agent.run_subagent.parameters.required.includes("description"), false);
+    for (const key of ["activeForm", "metadata", "scope"]) assert.ok(!(key in agentProps("task_create")), wire + "." + key);
+    for (const key of ["activeForm", "metadata", "owner", "addBlocks", "addBlockedBy"]) {
+      assert.ok(!(key in agentProps("task_update")), wire + "." + key);
+    }
+    assert.deepEqual(sorted(Object.keys(agentProps("task_create"))), ["description", "subject"], wire);
+    assert.deepEqual(sorted(Object.keys(agentProps("task_update"))), ["description", "status", "subject", "taskId"], wire);
+    assert.ok(plan.task_get && plan.task_list, wire + " plan 只读任务查询");
+    assert.equal("task_create" in plan, false, wire);
+    assert.equal("task_update" in plan, false, wire);
     for (const key of ["op", "args", "steps", "paths", "fields", "rpcArgs", "code"]) {
       assert.ok(!(key in agentProps("browser")), wire + "." + key);
     }
@@ -747,6 +759,8 @@ test("R dispatch consistency: every gateway-declared action passes capability ga
       { type: "lsp", action: "rename", path: "a.ts", line: 1 },
       { type: "bash", command: "ls" },
       { type: "mcp_server", action: "add", name: "x", command: "echo", why: "w" },
+      { type: "task_create", subject: "x", description: "y" },
+      { type: "task_update", taskId: "t1", status: "completed" },
       { type: DYNAMIC_NAME, msg: "x" },
     ];
     for (const call of deniedMutations) {

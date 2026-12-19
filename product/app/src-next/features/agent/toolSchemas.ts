@@ -163,6 +163,20 @@ export function staticToolSchema(name: string, actions: readonly string[] | unde
       // 目录原件还带 args，但 Next 执行器 executeSkillReadTool 只按 name 读取，args 不参与执行。
       // Agent 与 Plan 都显式声明确实接线的 name，防止 Agent 回落目录把未接线的 args 重新暴露给模型。
       return schema("Read one installed skill by name.", strings("name"), ["name"]);
+    case "task_create":
+      // 目录原件的 activeForm/metadata/scope 未接线（旧版与 Next 只存 subject/description），
+      // 显式收窄 schema 防止模型以为这些参数会生效；带这些参数调用会被能力门禁拒绝。
+      return schema("Create a tracked task item with subject and description.", strings("subject", "description"), ["subject", "description"]);
+    case "task_get":
+      return schema("Fetch full details of a tracked task by taskId.", strings("taskId"), ["taskId"]);
+    case "task_list":
+      return schema("List tracked tasks in the current host session.", {});
+    case "task_update":
+      // 目录原件的 activeForm/addBlocks/addBlockedBy/owner/metadata 未接线：只做已核实的部分更新。
+      return schema("Update a tracked task's status, subject, or description.", {
+        ...strings("taskId", "subject", "description"),
+        status: choice(["pending", "in_progress", "completed", "deleted"]),
+      }, ["taskId"]);
   }
   return undefined;
 }

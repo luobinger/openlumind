@@ -18,7 +18,9 @@
 
 import { MACHINE_PROBE_ACTIONS } from "./machineTool";
 import { staticToolSchema } from "./toolSchemas";
+import { validateAgentTaskArgs } from "./agentTaskStore";
 import {
+  AGENT_TASK_TOOL_NAMES,
   LSP_READ_ACTIONS,
   BROWSER_TOOL_NAMES,
   FS_SUPPORTED_ACTIONS,
@@ -189,6 +191,32 @@ export const WIRED_TOOL_CONTRACTS: Readonly<Record<string, ToolContractEntry>> =
     status: "partial",
     planReadOnly: true,
     gaps: ["glob/output_mode/context/head_limit/offset 未映射；mode=semantic 不支持"],
+  },
+  task_create: {
+    name: "task_create",
+    status: "partial",
+    gaps: [
+      "activeForm/metadata/scope 未接线：旧版与 Next 只持久化 subject/description，未支持参数会被能力门禁拒绝",
+    ],
+  },
+  task_get: {
+    name: "task_get",
+    status: "complete",
+    planReadOnly: true,
+    gaps: [],
+  },
+  task_list: {
+    name: "task_list",
+    status: "complete",
+    planReadOnly: true,
+    gaps: [],
+  },
+  task_update: {
+    name: "task_update",
+    status: "partial",
+    gaps: [
+      "activeForm/addBlocks/addBlockedBy/owner/metadata 未接线：仅支持 taskId 与 subject/description/status 部分更新，未支持参数会被能力门禁拒绝",
+    ],
   },
   terminal: {
     name: "terminal",
@@ -523,6 +551,7 @@ const IMPLEMENTED_TOOL_NAMES: ReadonlySet<string> = new Set([
   "agent_artifact_probe",
   // 新增优先接通项
   "terminal", "fs", "mcp_server", "git", "lsp", "update_plan",
+  ...AGENT_TASK_TOOL_NAMES,
   // 上下文工具（P1-9）
   "memory", "remember", "skill", "read_skill", "saveskill", "save_skill", "advisor",
   ...BROWSER_TOOL_NAMES,
@@ -710,6 +739,23 @@ function checkBrowser(raw: Record<string, unknown>, type: string): ToolCapabilit
   return ALLOWED;
 }
 
+function checkAgentTask(
+  raw: Record<string, unknown>,
+  context: ToolCapabilityContext,
+): ToolCapabilityDecision {
+  const type = String(raw.type ?? "").trim();
+  const mode = String(context.gatewayMode ?? "").trim().toLowerCase();
+  if (mode === "chat" || mode === "ask") {
+    return deny("ASK_MODE_NO_TOOLS", `Ask 模式不执行工具，已拦截“${type}”。未执行。`);
+  }
+  if (mode === "plan" && (type === "task_create" || type === "task_update")) {
+    return deny("PLAN_MODE_READ_ONLY", `Plan 只允许只读调查与规划，已拦截工具“${type}”。未执行。`);
+  }
+  const validation = validateAgentTaskArgs(type, raw);
+  if (!validation.ok) return deny(validation.code, validation.message);
+  return ALLOWED;
+}
+
 function checkMcp(raw: Record<string, unknown>, type: string): ToolCapabilityDecision {
   const action = mcpActionOf(type, raw);
   if (!["call", "status", "read_resource", "get_prompt", "rediscover"].includes(action)) {
@@ -779,6 +825,7 @@ export function checkToolCapability(
   if (type === "git") return checkGit(normalized);
   if (type === "lsp") return checkLsp(normalized);
   if (type === "browser" || type.startsWith("browser_")) return checkBrowser(normalized, type);
+  if (AGENT_TASK_TOOL_NAMES.has(type)) return checkAgentTask(normalized, context);
   if (isMcpToolType(type)) return checkMcp(normalized, type);
   // 上下文工具（memory/remember、read_skill/skill、save_skill/saveskill、advisor）的
   // 参数校验与授权条件由 wave3Host 与执行器保留原链路，这里只确认工具本身已接通。

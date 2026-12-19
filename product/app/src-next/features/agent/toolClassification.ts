@@ -66,6 +66,19 @@ export const TERMINAL_TASK_TOOL_NAMES = new Set([
   "term_write",
 ]);
 
+/**
+ * Agent 跟踪任务（与终端捕获任务 `TERMINAL_TASK_TOOL_NAMES`、`update_plan` 步骤清单区分）。
+ * 读查询只读；创建/更新会写宿主作用域内的应用存储，必须按写操作走授权与审批。
+ */
+export const AGENT_TASK_TOOL_NAMES = new Set([
+  "task_create",
+  "task_get",
+  "task_list",
+  "task_update",
+]);
+
+export const AGENT_TASK_READ_TOOL_NAMES = new Set(["task_get", "task_list"]);
+
 export const MCP_TOOL_NAMES = new Set([
   "mcp",
   "mcp_call",
@@ -311,6 +324,8 @@ export const READ_ONLY_TOOL_TYPES = new Set([
   "update_plan",
   "plan",
   "termlist",
+  "task_get",
+  "task_list",
 ]);
 
 export function normalizeToolType(value: unknown): string {
@@ -639,6 +654,9 @@ export function hasLocalSideEffect(
   if (TERMINAL_TASK_TOOL_NAMES.has(normalized)) {
     return !isTerminalReadCall(call);
   }
+  if (AGENT_TASK_TOOL_NAMES.has(normalized)) {
+    return !AGENT_TASK_READ_TOOL_NAMES.has(normalized);
+  }
   if (normalized === "fs") return true;
   if (normalized === "mcp_server") return !isMcpServerReadCall(call);
   if (EXTRA_WRITE_TOOL_TYPES.has(normalized)) {
@@ -679,6 +697,9 @@ export function hasLocalWriteFlag(
   }
   if (TERMINAL_TASK_TOOL_NAMES.has(normalized)) {
     return !isTerminalReadCall(call);
+  }
+  if (AGENT_TASK_TOOL_NAMES.has(normalized)) {
+    return !AGENT_TASK_READ_TOOL_NAMES.has(normalized);
   }
   if (normalized === "fs") return true;
   if (normalized === "mcp_server") return !isMcpServerReadCall(call);
