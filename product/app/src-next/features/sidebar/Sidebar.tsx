@@ -13,6 +13,7 @@ import type { AppEventMap, TypedEventBus } from "../../core/events";
 import type { StorageLike } from "../../core/storage";
 import { ErrorBoundary } from "../../shared/ErrorBoundary";
 import { SolarIcon } from "../../shared/icons";
+import { useI18n } from "../../shared/i18n";
 import { cn } from "../../shared/ui";
 import { ContextMenu, type ContextMenuEntry } from "../../shared/ui/ContextMenu";
 import {
@@ -161,11 +162,13 @@ function SidebarContent({
   showLocalAvatar = false,
   eventBus,
   storage,
-  locale = "zh",
+  locale: localeProp,
   defaultGrouping,
   variant = "sidebar",
   className,
 }: SidebarProps) {
+  const { locale: uiLocale, t } = useI18n();
+  const locale: SidebarLocale = localeProp ?? (uiLocale === "en-US" ? "en" : "zh");
   const isHistory = variant === "history";
   const [query, setQuery] = useState(initialQuery);
   const [grouping, setGrouping] = useState<SidebarGrouping>(() =>
@@ -364,14 +367,14 @@ function SidebarContent({
     const entries: ContextMenuEntry[] = [
       {
         id: "open-session",
-        label: "打开对话",
+        label: t("sidebar.openSession"),
         icon: <SolarIcon name="chat" size={13} />,
         onSelect: () => handleSelect(target.id),
       },
       { type: "separator", id: "sep-session-edit" },
       {
         id: "rename-session",
-        label: "重命名",
+        label: t("sidebar.rename"),
         icon: <SolarIcon name="rename" size={13} />,
         disabled: !onRenameSession,
         onSelect: () => startRename(target),
@@ -381,7 +384,7 @@ function SidebarContent({
     if (onForkSession) {
       entries.push({
         id: "fork-session",
-        label: "分叉",
+        label: t("sidebar.fork"),
         icon: <SolarIcon name="copy" size={13} />,
         onSelect: () => void onForkSession(target.id),
       });
@@ -389,7 +392,7 @@ function SidebarContent({
 
     entries.push({
       id: "copy-session-id",
-      label: "复制会话 ID",
+      label: t("sidebar.copySessionId"),
       icon: <SolarIcon name="copy" size={13} />,
       onSelect: () => void copyTextToClipboard(target.id),
     });
@@ -399,7 +402,7 @@ function SidebarContent({
         { type: "separator", id: "sep-session-danger" },
         {
           id: "delete-session",
-          label: "删除",
+          label: t("sidebar.delete"),
           icon: <SolarIcon name="trash" size={13} />,
           danger: true,
           onSelect: () => setConfirmDeleteId(target.id),
@@ -414,17 +417,21 @@ function SidebarContent({
   const avatarInitial = (accountLabel.trim()[0] ?? "O").toUpperCase();
   const accountTitle = accountHint ? `${accountLabel}\n${accountHint}` : accountLabel;
   const sectionLabel =
-    grouping === "folder" ? "文件夹" : grouping === "open" ? "已打开的会话" : "最近";
+    grouping === "folder"
+      ? t("sidebar.section.folders")
+      : grouping === "open"
+        ? t("sidebar.section.open")
+        : t("sidebar.section.recent");
   // 空态文案对齐原版 i18n：desktop.emptyFolders / noOpenSessions / emptyChats。
   const emptyText = query.trim()
-    ? "未找到匹配的对话"
+    ? t("sidebar.empty.search")
     : loading
-      ? "正在加载会话..."
+      ? t("sidebar.empty.loading")
       : grouping === "open"
-        ? "没有打开着的会话"
+        ? t("sidebar.empty.open")
         : grouping === "folder"
-          ? "新会话会按文件夹列在这里"
-          : "新对话会列在这里";
+          ? t("sidebar.empty.folder")
+          : t("sidebar.empty.recent");
 
   const renderSessionRow = (item: SidebarSessionItem) => {
     const isSelected = item.id === activeSessionId;
@@ -443,7 +450,7 @@ function SidebarContent({
             type="text"
             autoFocus
             value={renameValue}
-            aria-label="重命名会话"
+            aria-label={t("sidebar.renameSessionAria")}
             onChange={(e) => setRenameValue(e.target.value)}
             onKeyDown={(e) => handleRenameKeyDown(e, item.id)}
             onBlur={cancelRename}
@@ -470,17 +477,17 @@ function SidebarContent({
               <span className="desk-sess__confirm">
                 <button
                   type="button"
-                  aria-label="确认删除会话"
+                  aria-label={t("sidebar.confirmDeleteAria")}
                   onClick={() => confirmDelete(item.id)}
                 >
-                  确认
+                  {t("sidebar.confirm")}
                 </button>
                 <button
                   type="button"
-                  aria-label="取消删除会话"
+                  aria-label={t("sidebar.cancelDeleteAria")}
                   onClick={() => setConfirmDeleteId(null)}
                 >
-                  取消
+                  {t("sidebar.cancel")}
                 </button>
               </span>
             ) : hasRowActions ? (
@@ -488,8 +495,8 @@ function SidebarContent({
                 {onRenameSession ? (
                   <button
                     type="button"
-                    aria-label="重命名会话"
-                    title="重命名"
+                    aria-label={t("sidebar.renameSessionAria")}
+                    title={t("sidebar.rename")}
                     onClick={() => startRename(item)}
                   >
                     <SolarIcon name="rename" size={12} />
@@ -498,8 +505,8 @@ function SidebarContent({
                 {onForkSession ? (
                   <button
                     type="button"
-                    aria-label="分叉会话"
-                    title="分叉会话"
+                    aria-label={t("sidebar.forkSessionAria")}
+                    title={t("sidebar.forkSessionAria")}
                     onClick={() => void onForkSession(item.id)}
                   >
                     <SolarIcon name="copy" size={12} />
@@ -508,8 +515,8 @@ function SidebarContent({
                 {onDeleteSession ? (
                   <button
                     type="button"
-                    aria-label="删除会话"
-                    title="删除"
+                    aria-label={t("sidebar.deleteSessionAria")}
+                    title={t("sidebar.delete")}
                     onClick={() => setConfirmDeleteId(item.id)}
                   >
                     <SolarIcon name="trash" size={12} />
@@ -574,8 +581,8 @@ function SidebarContent({
             <button
               type="button"
               className="desk-folder__add"
-              title={`在 ${group.label} 里新建会话`}
-              aria-label={`在 ${group.label} 里新建会话`}
+              title={t("sidebar.newSessionInFolder", { name: group.label })}
+              aria-label={t("sidebar.newSessionInFolder", { name: group.label })}
               onClick={() => onNewSessionInFolder(group.path!)}
             >
               <SolarIcon name="chat-add" size={13} />
@@ -587,7 +594,7 @@ function SidebarContent({
             {group.items.length > 0 ? (
               group.items.map(renderSessionRow)
             ) : (
-              <p className="desk-folder__hint">还没有会话</p>
+              <p className="desk-folder__hint">{t("sidebar.noSessionsInFolder")}</p>
             )}
           </div>
         ) : null}
@@ -600,12 +607,12 @@ function SidebarContent({
       return (
         <div role="alert" className="desk-empty desk-empty--error">
           <p className="desk-empty__text" title={error}>
-            加载会话失败：{error}
+            {t("sidebar.loadFailed", { error })}
           </p>
           {onRetry ? (
             <button type="button" onClick={onRetry} className="desk-empty__retry">
               <SolarIcon name="refresh" size={12} />
-              <span>重试</span>
+              <span>{t("sidebar.retry")}</span>
             </button>
           ) : null}
         </div>
@@ -616,7 +623,7 @@ function SidebarContent({
       return (
         <div
           className="desk-empty desk-empty--none"
-          aria-label={query.trim() ? "未找到匹配的对话" : "暂无会话，点击上方开始新对话"}
+          aria-label={query.trim() ? t("sidebar.empty.search") : t("sidebar.emptyAria")}
         >
           {/* 原版 DOM 顺序是文案在上、插画在下；顺序反了会让窄侧栏的空态上下跳动。 */}
           <p className="desk-empty__text">{emptyText}</p>
@@ -679,15 +686,15 @@ function SidebarContent({
 
   return (
     <aside
-      aria-label={isHistory ? "会话历史" : "近期对话侧栏"}
+      aria-label={isHistory ? t("sidebar.historyAria") : t("sidebar.sidebarAria")}
       data-ol-sidebar="true"
       data-sidebar-variant={variant}
       className={cn("desk-side", isHistory && "wb-history-side", className)}
     >
       {isHistory ? (
         <div className="session-history-head">
-          <h2>会话</h2>
-          <p>更早的对话会压成摘要留在上下文里，不只是屏幕上还看得见的那些。</p>
+          <h2>{t("sidebar.history.heading")}</h2>
+          <p>{t("sidebar.history.description")}</p>
         </div>
       ) : null}
 
@@ -707,7 +714,7 @@ function SidebarContent({
               strokeLinecap="round"
             />
           </svg>
-          <span>新会话</span>
+          <span>{t("sidebar.newSession")}</span>
         </button>
         {!isHistory ? (
           <button
@@ -717,7 +724,7 @@ function SidebarContent({
             onClick={() => setHistoryOpen(true)}
           >
             <SolarIcon name="history" size={16} className="ic" />
-            <span>全部会话</span>
+            <span>{t("sidebar.allSessions")}</span>
           </button>
         ) : null}
       </div>
@@ -728,8 +735,8 @@ function SidebarContent({
           <button
             type="button"
             className="desk-sec__btn"
-            title="分组和排序"
-            aria-label="分组和排序"
+            title={t("sidebar.groupSortTitle")}
+            aria-label={t("sidebar.groupSortTitle")}
             aria-haspopup="menu"
             aria-expanded={groupMenuOpen}
             onClick={() => setGroupMenuOpen((prev) => !prev)}
@@ -740,8 +747,8 @@ function SidebarContent({
             <button
               type="button"
               className="desk-sec__btn"
-              title="添加文件夹"
-              aria-label="添加文件夹"
+              title={t("sidebar.addFolder")}
+              aria-label={t("sidebar.addFolder")}
               onClick={() => {
                 setGroupMenuOpen(false);
                 onOpenFolder();
@@ -752,12 +759,12 @@ function SidebarContent({
           ) : null}
         </div>
         {groupMenuOpen ? (
-          <div role="menu" className="desk-menu" aria-label="分组和排序">
-            <div className="desk-menu__title">分组</div>
+          <div role="menu" className="desk-menu" aria-label={t("sidebar.groupSortTitle")}>
+            <div className="desk-menu__title">{t("sidebar.menu.group")}</div>
             {(
               [
-                ["folder", "按文件夹"],
-                ["open", "已打开的会话"],
+                ["folder", t("sidebar.menu.byFolder")],
+                ["open", t("sidebar.menu.openSessions")],
               ] as const
             ).map(([value, label]) => (
               <button
@@ -777,11 +784,11 @@ function SidebarContent({
             {grouping !== "open" ? (
               <>
                 <div className="desk-menu__sep" />
-                <div className="desk-menu__title">排序</div>
+                <div className="desk-menu__title">{t("sidebar.menu.sort")}</div>
                 {(
                   [
-                    ["recent", "最近活动"],
-                    ["name", "名称"],
+                    ["recent", t("sidebar.menu.recentActivity")],
+                    ["name", t("sidebar.menu.name")],
                   ] as const
                 ).map(([value, label]) => (
                   <button
@@ -844,8 +851,8 @@ function SidebarContent({
             <button
               type="button"
               className="desk-account__gear"
-              title="设置"
-              aria-label="设置"
+              title={t("sidebar.settings")}
+              aria-label={t("sidebar.settings")}
               onClick={() => {
                 setAccountOpen(false);
                 onOpenSettings?.();
@@ -857,7 +864,7 @@ function SidebarContent({
               <div
                 className="wb-popup wb-quick desk-account-menu"
                 role="menu"
-                aria-label="账户与快捷设置"
+                aria-label={t("sidebar.accountMenuAria")}
                 onClick={(event) => {
                   if ((event.target as Element).closest("[data-dismiss]")) {
                     setAccountOpen(false);
@@ -873,7 +880,7 @@ function SidebarContent({
                     onClick={onOpenShortcuts}
                   >
                     <SolarIcon name="command" size={15} />
-                    <span>快捷键</span>
+                    <span>{t("sidebar.shortcuts")}</span>
                   </button>
                 ) : null}
               </div>
@@ -888,7 +895,7 @@ function SidebarContent({
         y={contextMenu?.y ?? 0}
         items={contextMenuItems}
         onClose={closeContextMenu}
-        ariaLabel="会话操作菜单"
+        ariaLabel={t("sidebar.actionsMenuAria")}
       />
 
       {historyOpen && typeof document !== "undefined"
@@ -901,16 +908,16 @@ function SidebarContent({
                 }
               }}
             >
-              <section role="dialog" aria-label="会话" className="session-dialog">
+              <section role="dialog" aria-label={t("sidebar.history.heading")} className="session-dialog">
                 <div className="session-dialog__head">
                   <div>
-                    <h2>会话</h2>
-                    <p>更早的对话会压成摘要留在上下文里，不只是屏幕上还看得见的那些。</p>
+                    <h2>{t("sidebar.history.heading")}</h2>
+                    <p>{t("sidebar.history.description")}</p>
                   </div>
                   <button
                     type="button"
-                    aria-label="关闭"
-                    title="关闭"
+                    aria-label={t("sidebar.close")}
+                    title={t("sidebar.close")}
                     onClick={() => setHistoryOpen(false)}
                   >
                     ×
@@ -922,27 +929,27 @@ function SidebarContent({
                     value={query}
                     autoFocus
                     onChange={(e) => handleSearchInput(e.target.value)}
-                    placeholder="搜索会话、项目、文件线索…"
-                    aria-label="搜索会话、项目、文件线索"
+                    placeholder={t("sidebar.searchPlaceholder")}
+                    aria-label={t("sidebar.searchAria")}
                   />
                 </div>
                 <div className="session-dialog__body">
                   {error ? (
                     <div className="session-dialog__empty" role="alert">
-                      <p>加载会话失败：{error}</p>
+                      <p>{t("sidebar.loadFailed", { error })}</p>
                       {onRetry ? (
                         <button type="button" onClick={onRetry}>
-                          重试
+                          {t("sidebar.retry")}
                         </button>
                       ) : null}
                     </div>
                   ) : dialogSessions.length === 0 ? (
                     <p className="session-dialog__empty">
                       {loading
-                        ? "正在加载会话..."
+                        ? t("sidebar.empty.loading")
                         : query.trim()
-                          ? "未找到匹配的会话"
-                          : "还没有会话"}
+                          ? t("sidebar.dialog.emptySearch")
+                          : t("sidebar.dialog.empty")}
                     </p>
                   ) : (
                     dialogSessions.map((group) => (

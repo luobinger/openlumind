@@ -10,12 +10,16 @@ if (!host) {
   throw new Error("src-next boot: #root element not found in index.html");
 }
 
-// First-frame redline: apply zoom synchronously before React commits so
-// `--ui-zoom` and `style.zoom` are active on frame 1.
+// First-frame redline: apply zoom and locale synchronously before React commits so
+// `--ui-zoom`, `<html lang>` and the first rendered strings are already correct on frame 1.
 syncInitialUiZoom(window.localStorage, document.documentElement);
+initLocale();
 
 async function bootstrap(): Promise<void> {
-  await initLocale();
+  // Monaco's own menus freeze their titles at module evaluation time. Awaiting the NLS
+  // bundle here (and again in loadMonacoRuntime before import("monaco-editor")) keeps
+  // the language pack ahead of every Monaco evaluation; missing resources resolve to
+  // the built-in English fallback instead of blocking startup.
   await loadMonacoNls();
   installMonacoEnvironment();
 

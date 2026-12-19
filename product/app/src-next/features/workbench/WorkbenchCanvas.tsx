@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode, type PointerEvent as React
 import type { AppModeId } from "../../core/registry/contributions";
 import { ErrorBoundary } from "../../shared/ErrorBoundary";
 import { SolarIcon } from "../../shared/icons/solarIcons";
+import { useI18n } from "../../shared/i18n";
 import { ArrowLeft, X } from "lucide-react";
 import { Button, cn } from "../../shared/ui";
 import { WorkbenchIcon } from "../../shared/icons/WorkbenchIcon";
@@ -81,18 +82,18 @@ export type IdeCenterTab = "editor" | "chat" | "split" | "workflow" | "rea";
 export type IdeLeftTab = "files" | "search" | "git" | "debug";
 export type IdeRightTab = "browser" | "workflow" | "rea";
 
-const IDE_CENTER_TABS: ReadonlyArray<{ id: IdeCenterTab; label: string }> = [
-  { id: "editor", label: "代码编辑器" },
-  { id: "chat", label: "对话" },
-  { id: "split", label: "并排" },
-  { id: "workflow", label: "Workflow" },
-  { id: "rea", label: "REA" },
+const IDE_CENTER_TABS: ReadonlyArray<{ id: IdeCenterTab; labelKey: string }> = [
+  { id: "editor", labelKey: "workbench.tab.editor" },
+  { id: "chat", labelKey: "workbench.tab.chat" },
+  { id: "split", labelKey: "workbench.tab.split" },
+  { id: "workflow", labelKey: "workbench.tab.workflow" },
+  { id: "rea", labelKey: "workbench.tab.rea" },
 ];
 
-const IDE_RIGHT_TABS: ReadonlyArray<{ id: IdeRightTab; label: string }> = [
-  { id: "browser", label: "内置浏览器" },
-  { id: "workflow", label: "Workflow" },
-  { id: "rea", label: "REA" },
+const IDE_RIGHT_TABS: ReadonlyArray<{ id: IdeRightTab; labelKey: string }> = [
+  { id: "browser", labelKey: "workbench.tab.browser" },
+  { id: "workflow", labelKey: "workbench.tab.workflow" },
+  { id: "rea", labelKey: "workbench.tab.rea" },
 ];
 
 
@@ -118,6 +119,7 @@ function Welcome({
   onOpenRecentWorkspace,
   onCreateFileInRoot,
 }: WorkbenchCanvasProps) {
+  const { t } = useI18n();
   const hasWorkspace = Boolean(workspaceName);
   const visibleRecents = hasWorkspace && recentWorkspaces && recentWorkspaces.length > 0
     ? recentWorkspaces.slice(0, 6)
@@ -131,8 +133,8 @@ function Welcome({
         </h1>
         <p>
           {hasWorkspace
-            ? "工作区已打开。请从左侧选择文件，或新建文件。"
-            : "一款内置 AI 助手的编辑器。打开文件夹、选择文件，在右侧向 AI 助手提问。"}
+            ? t("workbench.welcome.workspaceOpened")
+            : t("workbench.welcome.empty")}
         </p>
         <div className="wb-welcome-actions">
           {hasWorkspace ? (
@@ -142,25 +144,25 @@ function Welcome({
                 className="wb-primary"
                 onClick={() => (onCreateFileInRoot ? onCreateFileInRoot() : onQuickAction?.("file.newFile"))}
               >
-                <SolarIcon name="new-file" size={16} />新建文件
+                <SolarIcon name="new-file" size={16} />{t("workbench.welcome.newFile")}
               </button>
               <button
                 type="button"
                 className="wb-secondary"
                 onClick={() => onQuickAction?.("file.openFolder")}
               >
-                <SolarIcon name="folder" size={16} />打开项目
+                <SolarIcon name="folder" size={16} />{t("workbench.welcome.openProject")}
               </button>
             </>
           ) : (
             <button type="button" className="wb-primary" onClick={() => onQuickAction?.("file.openFolder")}>
-              <SolarIcon name="folder" size={16} />打开文件夹…
+              <SolarIcon name="folder" size={16} />{t("workbench.welcome.openFolder")}
             </button>
           )}
         </div>
         {visibleRecents.length > 0 && (
           <div className="wb-recent" data-ol-recent-workspaces="true">
-            <h3>最近项目</h3>
+            <h3>{t("workbench.welcome.recentProjects")}</h3>
             <ul>
               {visibleRecents.map((item) => (
                 <li key={item.path}>
@@ -178,7 +180,11 @@ function Welcome({
           </div>
         )}
         <div className="wb-tips">
-          {([["⌘O", "打开文件夹…", "file.openFolder"], ["⇧⌘P", "命令面板…", "view.commands"], ["↩", "询问助手", "view.focusChat"]] as const).map(([keys, label, action]) =>
+          {([
+            ["⌘O", t("workbench.welcome.openFolder"), "file.openFolder"],
+            ["⇧⌘P", t("workbench.welcome.commandPalette"), "view.commands"],
+            ["↩", t("workbench.welcome.askAssistant"), "view.focusChat"],
+          ] as const).map(([keys, label, action]) =>
             <button key={action} type="button" onClick={() => onQuickAction?.(action)}>
               {[...keys].map(key => <kbd key={key}>{key}</kbd>)}<span>{label}</span>
             </button>
@@ -193,6 +199,7 @@ function Welcome({
 function Sash({ side, width, resize, collapse }: {
   side: "left" | "right"; width: number; resize: (width: number) => void; collapse?: () => void;
 }) {
+  const { t } = useI18n();
   const min = side === "left" ? 185 : 320;
   const max = side === "left" ? 460 : 800;
   const sign = side === "left" ? 1 : -1;
@@ -206,7 +213,7 @@ function Sash({ side, width, resize, collapse }: {
     target.onlostpointercapture = () => { target.onpointermove = null; };
   };
   return <div className={"wb-sash wb-sash-" + side} role="separator" tabIndex={0}
-    aria-label={side === "left" ? "调整侧边栏" : "调整助手宽度"} aria-orientation="vertical"
+    aria-label={side === "left" ? t("workbench.resizeSidebar") : t("workbench.resizeAssistant")} aria-orientation="vertical"
     aria-valuemin={min} aria-valuemax={max} aria-valuenow={width}
     onPointerDown={start} onDoubleClick={collapse} onKeyDown={e => {
       if (e.key === "ArrowLeft" || e.key === "ArrowRight") change(width + sign * (e.key === "ArrowRight" ? 10 : -10));
@@ -215,6 +222,7 @@ function Sash({ side, width, resize, collapse }: {
 }
 
 export function WorkbenchCanvas(props: WorkbenchCanvasProps) {
+  const { t } = useI18n();
   const {
     activeMode, hasDocument, sidebarOpen, rightPanelOpen, onToggleRightPanel, gitBranch,
     leftTab = "files", onLeftTabChange, centerTab = "split", onCenterTabChange,
@@ -270,12 +278,12 @@ export function WorkbenchCanvas(props: WorkbenchCanvasProps) {
     return (
       <div data-ol-workbench="true" data-mode={activeMode} className={cn("wb-shell", className)}>
         <div className="layout wb-body">
-          <section className="panel assistant" aria-label="AI 助手">
+          <section className="panel assistant" aria-label={t("workbench.assistantAria")}>
             {sidebarSlot}
             {assistantHeader}
             <div className="assistant__body">{chatSlot}</div>
           </section>
-          <aside className={cn("editorwrap", terminalOpen && "has-terminal")} aria-label="终端面板">
+          <aside className={cn("editorwrap", terminalOpen && "has-terminal")} aria-label={t("workbench.terminalPanelAria")}>
             <ErrorBoundary scope="workbench-aux">{terminalSlot}</ErrorBoundary>
           </aside>
         </div>
@@ -286,24 +294,24 @@ export function WorkbenchCanvas(props: WorkbenchCanvasProps) {
     <div data-ol-workbench="true" data-mode={activeMode} className={cn("wb-shell", className)}>
       <div className="layout wb-body">
         {ide && sidebarOpen && <ErrorBoundary scope="workbench-aux">
-          <aside aria-label="工作区文件树" data-ol-ide-left-rail="true" style={{ width: leftWidth }}
+          <aside aria-label={t("workbench.fileTreeAria")} data-ol-ide-left-rail="true" style={{ width: leftWidth }}
             className="panel explorer wb-explorer w-[250px]">
             <div className="wb-panel-head">
-              <div className="wb-tabs" role="tablist" aria-label="左侧栏切换">
+              <div className="wb-tabs" role="tablist" aria-label={t("workbench.leftTabsAria")}>
                 <button role="tab" aria-selected={leftTab === "files"} onClick={() => onLeftTabChange?.("files")}>
-                  <SolarIcon name="files" size={14} />文件
+                  <SolarIcon name="files" size={14} />{t("workbench.files")}
                 </button>
                 <button role="tab" aria-selected={leftTab === "git"} onClick={() => onLeftTabChange?.("git")}>
                   <WorkbenchIcon name="git" size={14} />Git
                 </button>
                 {(leftTab === "search" || leftTab === "debug") && (
-                  <button role="tab" aria-selected aria-label={leftTab === "search" ? "搜索" : "调试"}
-                    title="返回文件" onClick={() => onLeftTabChange?.("files")}>
-                    {leftTab === "search" ? "搜索" : "调试"} <X size={12} />
+                  <button role="tab" aria-selected aria-label={leftTab === "search" ? t("workbench.search") : t("workbench.debug")}
+                    title={t("workbench.backToFiles")} onClick={() => onLeftTabChange?.("files")}>
+                    {leftTab === "search" ? t("workbench.search") : t("workbench.debug")} <X size={12} />
                   </button>
                 )}
               </div>
-              <button type="button" className="wb-panel-dismiss" aria-label="收起工作区面板"
+              <button type="button" className="wb-panel-dismiss" aria-label={t("workbench.collapseWorkspacePanel")}
                 onClick={props.onToggleSidebar}><X size={15} /></button>
             </div>
             {leftTab === "files" ? fileTreeSlot : leftTab === "search" ? searchSlot : leftTab === "debug" ? debugSlot :
@@ -315,13 +323,14 @@ export function WorkbenchCanvas(props: WorkbenchCanvasProps) {
         {ide && !solo && <div className="editorwrap wb-center">
           {(special || (hasDocument && showViews)) && (
             <div className="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-[var(--ol-line)] bg-[var(--ol-rail)]/50 px-3">
-              {special && <button type="button" className="wb-tool-back" aria-label="返回编辑器" title="返回编辑器"
+              {special && <button type="button" className="wb-tool-back" aria-label={t("workbench.backToEditor")} title={t("workbench.backToEditor")}
                 onClick={() => setCenterTab(previousView.current === "editor" ? "editor" : "split")}>
                 <ArrowLeft size={16} />
               </button>}
-              <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto" role="tablist" aria-label="IDE 视图切换">
+              <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto" role="tablist" aria-label={t("workbench.ideViewTabsAria")}>
                 {IDE_CENTER_TABS.map((tab) => {
                   const active = centerTab === tab.id;
+                  const label = t(tab.labelKey);
                   return (
                     <button
                       key={tab.id}
@@ -336,7 +345,7 @@ export function WorkbenchCanvas(props: WorkbenchCanvasProps) {
                           : "text-[var(--ol-muted)] hover:bg-[var(--ol-hover)] hover:text-[var(--ol-ink)]",
                       )}
                     >
-                      {tab.label}
+                      {label}
                     </button>
                   );
                 })}
@@ -353,7 +362,7 @@ export function WorkbenchCanvas(props: WorkbenchCanvasProps) {
                 )}
               >
                 <SolarIcon name="terminal" size={14} />
-                <span>{terminalOpen ? "收起终端" : "展开终端"}</span>
+                <span>{terminalOpen ? t("workbench.collapseTerminal") : t("workbench.expandTerminal")}</span>
               </Button>
             </div>
           )}
@@ -361,12 +370,12 @@ export function WorkbenchCanvas(props: WorkbenchCanvasProps) {
             {special ? <div className="wb-tool-body min-h-0 flex-1 overflow-auto">{centerTab === "workflow" ? workflowSlot : reaSlot}</div>
               : hasDocument ? editorSlot : <Welcome {...props} />}
           </ErrorBoundary>
-          {terminalOpen && <section aria-label="集成终端区" className="flex h-56 max-h-[60%] shrink-0 flex-col">
+          {terminalOpen && <section aria-label={t("workbench.terminalAreaAria")} className="flex h-56 max-h-[60%] shrink-0 flex-col">
             <ErrorBoundary scope="workbench-aux">{terminalSlot}</ErrorBoundary>
           </section>}
         </div>}
 
-        <aside className={cn("wb-assistant", solo && "wb-solo")} aria-label="AI 助手"
+        <aside className={cn("wb-assistant", solo && "wb-solo")} aria-label={t("workbench.assistantAria")}
           hidden={!assistant || (ide && !!rightPanelOpen)} style={{ width: solo ? undefined : chatWidth }}>
           {ide && assistantHeader}
           {chatSlot}
@@ -376,13 +385,14 @@ export function WorkbenchCanvas(props: WorkbenchCanvasProps) {
       {rightPanelOpen ? (
         <ErrorBoundary scope="workbench-aux">
           <aside
-            aria-label="右侧实时预览槽"
+            aria-label={t("workbench.rightPreviewAria")}
             className="wb-preview flex w-80 xl:w-96 min-w-0 shrink-0 flex-col overflow-hidden border-l border-[var(--ol-line)] bg-[var(--ol-rail)]/65"
           >
             <div className="desk-pane-head flex h-9 shrink-0 items-center justify-between gap-2 border-b border-[var(--ol-line)] px-2.5 text-[12px] font-medium text-[var(--ol-ink)]">
-              <div role="tablist" aria-label="右侧工具" className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+              <div role="tablist" aria-label={t("workbench.rightToolsAria")} className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
                 {IDE_RIGHT_TABS.map((tab) => {
                   const active = rightTab === tab.id;
+                  const label = t(tab.labelKey);
                   return (
                     <button
                       key={tab.id}
@@ -396,7 +406,7 @@ export function WorkbenchCanvas(props: WorkbenchCanvasProps) {
                           : "text-[var(--ol-muted)] hover:bg-[var(--ol-hover)] hover:text-[var(--ol-ink)]",
                       )}
                     >
-                      {tab.label}
+                      {label}
                     </button>
                   );
                 })}
@@ -407,7 +417,7 @@ export function WorkbenchCanvas(props: WorkbenchCanvasProps) {
                 onClick={onToggleRightPanel}
                 className="h-6 shrink-0 px-2 text-[11px] whitespace-nowrap"
               >
-                收起
+                {t("workbench.collapse")}
               </Button>
             </div>
             {renderRightBody()}
@@ -416,22 +426,24 @@ export function WorkbenchCanvas(props: WorkbenchCanvasProps) {
       ) : null}
       </div>
       {ide && <footer data-ol-statusbar="true" className="statusbar wb-status h-[26px]">
-        <button type="button" onClick={() => onQuickAction?.("view.commands")} title="命令面板…"><SolarIcon name="command" size={13} />命令</button>
-        <button type="button" ref={problemsButton} data-has-errors={error > 0} aria-expanded={showProblems} aria-label="问题" onClick={() => setShowProblems(!showProblems)}>
+        <button type="button" onClick={() => onQuickAction?.("view.commands")} title={t("workbench.commandPalette")}><SolarIcon name="command" size={13} />{t("workbench.commandsButton")}</button>
+        <button type="button" ref={problemsButton} data-has-errors={error > 0} aria-expanded={showProblems} aria-label={t("workbench.problems")} onClick={() => setShowProblems(!showProblems)}>
           <span><WorkbenchIcon name="error" size={13} />{error}</span>
           <span><WorkbenchIcon name="warning" size={13} />{warning}</span>
         </button>
         {props.workspaceName && (
-          <button type="button" className="wb-status-branch" onClick={() => onQuickAction?.("tools.openGit")} title="查看 Git">
-            <WorkbenchIcon name="git" size={12} />{gitBranch || "无仓库"}
+          <button type="button" className="wb-status-branch" onClick={() => onQuickAction?.("tools.openGit")} title={t("workbench.viewGit")}>
+            <WorkbenchIcon name="git" size={12} />{gitBranch || t("workbench.noRepo")}
           </button>
         )}
         {showProblems && <div ref={problemsRef} className="wb-popup wb-problems" role="status">
-          {hasDocument ? `当前文件 · 错误 ${error}，警告 ${warning}` : "未打开文件"}
+          {hasDocument
+            ? t("workbench.problemsSummary", { error, warning })
+            : t("workbench.noFileOpen")}
         </div>}
         {hasDocument && !special && !solo && (
           <button type="button" aria-expanded={showViews} onClick={() => setShowViews(!showViews)}>
-            视图
+            {t("workbench.viewsButton")}
           </button>
         )}
         {props.editorStatus && !special && !solo && (

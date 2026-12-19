@@ -9,7 +9,7 @@
 
 import { useEffect, useState } from "react";
 import type { JsonValue } from "../../core/ipc";
-import { SolarIcon } from "../../shared/icons";
+import { SolarIcon } from "../../shared/icons/solarIcons";
 import { Badge, Button } from "../../shared/ui";
 import {
   describePinSnapshot,

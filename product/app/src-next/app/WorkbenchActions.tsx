@@ -1,37 +1,39 @@
 import { useState } from "react";
 import { SolarIcon } from "@/shared/icons";
+import { useI18n } from "@/shared/i18n";
 import {
   AssistantHeader as ChatAssistantHeader,
   type AssistantHeaderProps,
 } from "@/features/chat";
-import { getAllMenuItems, type MenuActionId } from "./menus";
+import { getAllMenuItems, localizeMenuItemLabel, type MenuActionId } from "./menus";
 import type { AppearanceSettingsPort } from "@/features/settings/types";
 
 export function QuickSettings({ port, open }: {
   port: AppearanceSettingsPort; open: (id: string) => void;
 }) {
+  const { t } = useI18n();
   const { themeMode, reading } = port.snapshot;
   return <>
     <div className="wb-controls">
-      <div role="group" aria-label="界面主题">外观
-        <div>{(["system", "light", "dark"] as const).map((value, i) =>
+      <div role="group" aria-label={t("quick.themeGroupAria")}>{t("quick.appearance")}
+        <div>{(["system", "light", "dark"] as const).map((value) =>
           <button key={value} aria-pressed={themeMode === value} onClick={() => port.onSetThemeMode(value)}>
-            {["系统", "浅色", "深色"][i]}
+            {t(value === "system" ? "quick.theme.system" : value === "light" ? "quick.theme.light" : "quick.theme.dark")}
           </button>)}</div>
       </div>
-      <div role="group" aria-label="对话字号">对话字号
+      <div role="group" aria-label={t("quick.fontSizeGroupAria")}>{t("quick.fontSize")}
         <div>
-          <button aria-label="减小对话字号" disabled={reading.size <= 14} onClick={() => port.onUpdate({ size: (reading.size - 1) as typeof reading.size })}>−</button>
+          <button aria-label={t("quick.decreaseFontSize")} disabled={reading.size <= 14} onClick={() => port.onUpdate({ size: (reading.size - 1) as typeof reading.size })}>−</button>
           <output>{reading.size} px</output>
-          <button aria-label="增大对话字号" disabled={reading.size >= 20} onClick={() => port.onUpdate({ size: (reading.size + 1) as typeof reading.size })}>+</button>
+          <button aria-label={t("quick.increaseFontSize")} disabled={reading.size >= 20} onClick={() => port.onUpdate({ size: (reading.size + 1) as typeof reading.size })}>+</button>
         </div>
       </div>
-      <button data-dismiss onClick={() => open("reading")}>阅读设置<span>{reading.font}</span></button>
+      <button data-dismiss onClick={() => open("reading")}>{t("quick.readingSettings")}<span>{reading.font}</span></button>
     </div>
-    <button data-dismiss onClick={() => open("memory")}><SolarIcon name="bookmark" />记忆与规则</button>
-    <button data-dismiss onClick={() => open("models")}><SolarIcon name="cpu" />模型管理</button>
-    <button data-dismiss onClick={() => open("appearance")}><SolarIcon name="gear" />设置</button>
-    <button data-dismiss onClick={() => open("layout")}><SolarIcon name="monitor" />界面模式</button>
+    <button data-dismiss onClick={() => open("memory")}><SolarIcon name="bookmark" />{t("quick.memoryRules")}</button>
+    <button data-dismiss onClick={() => open("models")}><SolarIcon name="cpu" />{t("quick.models")}</button>
+    <button data-dismiss onClick={() => open("appearance")}><SolarIcon name="gear" />{t("quick.settings")}</button>
+    <button data-dismiss onClick={() => open("layout")}><SolarIcon name="monitor" />{t("quick.layout")}</button>
   </>;
 }
 
@@ -40,14 +42,22 @@ export function AssistantHeader(props: AssistantHeaderProps) {
 }
 
 export function Commands({ run, close }: { run: (action: MenuActionId) => void; close: () => void }) {
+  const { locale, t } = useI18n();
   const [query, setQuery] = useState("");
-  const items = getAllMenuItems().filter(item => item.id !== "view.commands" && item.label.toLowerCase().includes(query.trim().toLowerCase()));
+  const needle = query.trim().toLowerCase();
+  const items = getAllMenuItems()
+    .filter((item) => item.id !== "view.commands")
+    .map((item) => ({ item, label: localizeMenuItemLabel(item, locale) }))
+    .filter(({ item, label }) =>
+      !needle ||
+      label.toLowerCase().includes(needle) ||
+      item.label.toLowerCase().includes(needle));
   return <div className="wb-shade" onMouseDown={e => { if (e.target === e.currentTarget) close(); }}>
-    <div role="dialog" aria-label="命令面板" className="wb-popup wb-commands">
-      <input autoFocus placeholder="搜索命令" value={query} onChange={e => setQuery(e.target.value)}
-        onKeyDown={e => { if (!e.nativeEvent.isComposing && e.key === "Enter" && items[0]) run(items[0].id); }} />
-      {items.map(item => <button key={item.id} onClick={() => run(item.id)}>{item.label}<span>{item.shortcut}</span></button>)}
-      {!items.length && <p>未找到命令</p>}
+    <div role="dialog" aria-label={t("commands.aria")} className="wb-popup wb-commands">
+      <input autoFocus placeholder={t("commands.placeholder")} value={query} onChange={e => setQuery(e.target.value)}
+        onKeyDown={e => { if (!e.nativeEvent.isComposing && e.key === "Enter" && items[0]) run(items[0].item.id); }} />
+      {items.map(({ item, label }) => <button key={item.id} onClick={() => run(item.id)}>{label}<span>{item.shortcut}</span></button>)}
+      {!items.length && <p>{t("commands.noResults")}</p>}
     </div>
   </div>;
 }

@@ -7,8 +7,9 @@
  * - 凭据拦截命中时显式警示原因且不回显密钥原文。
  */
 
-import { useEffect, useState, useSyncExternalStore } from "react";
-import { SolarIcon } from "../../shared/icons";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { SolarIcon } from "../../shared/icons/solarIcons";
+import { useSettingsAnchorReveal } from "../../shared/settingsSearch";
 import { Badge, Button, cn } from "../../shared/ui";
 import {
   GLOBAL_MEMORY_INDEX_ID,
@@ -22,6 +23,8 @@ import type { MemoryScopeFilter } from "./types";
 export interface MemoryRulesViewProps {
   readonly store: MemoryStore;
   readonly className?: string;
+  /** 设置搜索守卫在 SSR 下覆盖「新建记忆」隐藏表单的初始态；运行时默认关闭。 */
+  readonly defaultCreating?: boolean;
 }
 
 const SCOPE_OPTIONS: ReadonlyArray<{ readonly value: MemoryScopeFilter; readonly label: string }> = [
@@ -35,7 +38,7 @@ function formatBytes(bytes: number): string {
   return `${(bytes / 1024).toFixed(1)} KB`;
 }
 
-export function MemoryRulesView({ store, className }: MemoryRulesViewProps) {
+export function MemoryRulesView({ store, className, defaultCreating }: MemoryRulesViewProps) {
   const workspaceRoot = useSyncExternalStore(
     store.subscribe,
     () => store.getSnapshot().workspaceRoot,
@@ -50,12 +53,35 @@ export function MemoryRulesView({ store, className }: MemoryRulesViewProps) {
       </section>
     );
   }
-  return <MemoryEditor key={workspaceRoot} store={store} className={className} />;
+  return (
+    <MemoryEditor
+      key={workspaceRoot}
+      store={store}
+      className={className}
+      defaultCreating={defaultCreating}
+    />
+  );
 }
 
-function MemoryEditor({ store, className }: MemoryRulesViewProps) {
+function MemoryEditor({ store, className, defaultCreating = false }: MemoryRulesViewProps) {
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
-  const [creatingMemory, setCreatingMemory] = useState(false);
+  const [creatingMemory, setCreatingMemory] = useState(defaultCreating);
+  const pageRootRef = useRef<HTMLDivElement | null>(null);
+
+  useSettingsAnchorReveal({
+    pageId: "memory",
+    rootRef: pageRootRef,
+    prepare: (target) => {
+      if (target.tab === "rules") {
+        store.setActiveTab("rules");
+      } else if (target.tab === "memories") {
+        store.setActiveTab("memories");
+      } else if (target.tab === "create") {
+        store.setActiveTab("memories");
+        setCreatingMemory(true);
+      }
+    },
+  });
   const [newScope, setNewScope] = useState<"global" | "project">("global");
   const [newFilename, setNewFilename] = useState("");
   const [newContent, setNewContent] = useState("");
@@ -125,7 +151,10 @@ function MemoryEditor({ store, className }: MemoryRulesViewProps) {
   };
 
   return (
-    <div className={cn("ol-settings-hosted-page mx-auto flex w-full max-w-[880px] flex-col gap-4", className)}>
+    <div
+      ref={pageRootRef}
+      className={cn("ol-settings-hosted-page mx-auto flex w-full max-w-[880px] flex-col gap-4", className)}
+    >
       <header className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--ol-line)] pb-3.5">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
@@ -147,6 +176,7 @@ function MemoryEditor({ store, className }: MemoryRulesViewProps) {
           <Button
             variant="secondary"
             size="sm"
+            data-ol-settings-anchor="memory:refresh"
             disabled={snapshot.loading || snapshot.saving}
             onClick={() => void store.loadAll()}
           >
@@ -156,6 +186,7 @@ function MemoryEditor({ store, className }: MemoryRulesViewProps) {
           <Button
             variant="primary"
             size="sm"
+            data-ol-settings-anchor="memory:new"
             disabled={snapshot.loading || snapshot.saving || !snapshot.personalMemoryDir}
             onClick={() => {
               store.clearMessages();
@@ -179,6 +210,7 @@ function MemoryEditor({ store, className }: MemoryRulesViewProps) {
             type="button"
             role="tab"
             aria-selected={isMemoriesTab}
+            data-ol-settings-anchor="memory:tab:memories"
             onClick={() => store.setActiveTab("memories")}
             className={cn(
               "inline-flex cursor-pointer items-center gap-1.5 rounded-[8px] px-3 py-1.5 text-[12.5px] font-medium transition-colors",
@@ -195,6 +227,7 @@ function MemoryEditor({ store, className }: MemoryRulesViewProps) {
             type="button"
             role="tab"
             aria-selected={!isMemoriesTab}
+            data-ol-settings-anchor="memory:tab:rules"
             onClick={() => store.setActiveTab("rules")}
             className={cn(
               "inline-flex cursor-pointer items-center gap-1.5 rounded-[8px] px-3 py-1.5 text-[12.5px] font-medium transition-colors",
@@ -221,6 +254,7 @@ function MemoryEditor({ store, className }: MemoryRulesViewProps) {
                 <button
                   key={opt.value}
                   type="button"
+                  data-ol-settings-anchor={`memory:scope:${opt.value}`}
                   onClick={() => store.setScopeFilter(opt.value)}
                   className={cn(
                     "cursor-pointer rounded-[7px] px-2.5 py-1 text-[12px] transition-colors",
@@ -244,6 +278,7 @@ function MemoryEditor({ store, className }: MemoryRulesViewProps) {
             <input
               type="search"
               aria-label="筛选记忆与规则"
+              data-ol-settings-anchor="memory:filter"
               value={snapshot.searchQuery}
               placeholder="搜索文件名或内容..."
               onChange={(e) => store.setSearchQuery(e.currentTarget.value)}
@@ -287,7 +322,12 @@ function MemoryEditor({ store, className }: MemoryRulesViewProps) {
         >
           <div className="mb-3 flex items-center justify-between gap-2">
             <h3 className="text-[14px] font-semibold text-[var(--ol-ink)]">新建记忆条目</h3>
-            <Button variant="ghost" size="sm" onClick={() => setCreatingMemory(false)}>
+            <Button
+              variant="ghost"
+              size="sm"
+              data-ol-settings-anchor="memory:create:cancel"
+              onClick={() => setCreatingMemory(false)}
+            >
               取消
             </Button>
           </div>
@@ -295,6 +335,8 @@ function MemoryEditor({ store, className }: MemoryRulesViewProps) {
             <label className="flex flex-col gap-1 text-xs text-[var(--ol-muted)]">
               <span>作用域</span>
               <select
+                aria-label="作用域"
+                data-ol-settings-anchor="memory:create:scope"
                 value={newScope}
                 onChange={(e) =>
                   setNewScope(e.currentTarget.value === "project" ? "project" : "global")
@@ -311,6 +353,8 @@ function MemoryEditor({ store, className }: MemoryRulesViewProps) {
               <span>文件名（自动补全 .md）</span>
               <input
                 type="text"
+                aria-label="文件名"
+                data-ol-settings-anchor="memory:create:filename"
                 value={newFilename}
                 placeholder="例如：coding-conventions.md"
                 onChange={(e) => setNewFilename(e.currentTarget.value)}
@@ -321,6 +365,8 @@ function MemoryEditor({ store, className }: MemoryRulesViewProps) {
               <span>内容（保存前自动扫描明文密钥）</span>
               <textarea
                 rows={5}
+                aria-label="内容"
+                data-ol-settings-anchor="memory:create:content"
                 value={newContent}
                 placeholder="# 记忆标题&#10;&#10;记录需要跨轮次记住的事实、约定或避坑经验..."
                 onChange={(e) => setNewContent(e.currentTarget.value)}
@@ -336,6 +382,7 @@ function MemoryEditor({ store, className }: MemoryRulesViewProps) {
             <Button
               variant="primary"
               size="sm"
+              data-ol-settings-anchor="memory:create:submit"
               disabled={snapshot.saving}
               onClick={() => void handleCreateMemory()}
             >

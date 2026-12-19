@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { SolarIcon } from "../shared/icons/solarIcons";
 import { WorkbenchIcon } from "../shared/icons/WorkbenchIcon";
+import { useI18n } from "../shared/i18n";
 import {
   WORKSPACE_MENUS,
+  localizeMenuGroupLabel,
   resolveWorkspaceMenuItems,
   type MenuIconName,
   type MenuActionId,
@@ -63,10 +65,11 @@ function MenuItemIcon({ icon }: { icon?: MenuIconName }) {
 
 function normalizeNotifications(
   notifications: readonly WindowNotification[] | string,
+  emptyLabels: readonly string[],
 ): readonly WindowNotification[] {
   if (typeof notifications === "string") {
     const message = notifications.trim();
-    return message && message !== "暂无通知" ? [{ id: "notice", message }] : [];
+    return message && !emptyLabels.includes(message) ? [{ id: "notice", message }] : [];
   }
   return notifications;
 }
@@ -100,11 +103,15 @@ export function WindowFrame({
   databaseOpen,
   onToggleDatabase,
 }: WindowFrameProps) {
+  const { locale, t } = useI18n();
   const mode: MenuMode = modeProp ?? (desktop ? "desktop" : "ide");
   const [menu, setMenu] = useState<MenuId | "quick" | "notifications" | null>(null);
   const [recentOpen, setRecentOpen] = useState(false);
   const bar = useRef<HTMLElement>(null);
-  const visibleNotifications = normalizeNotifications(notifications);
+  const visibleNotifications = normalizeNotifications(notifications, [
+    "暂无通知",
+    t("window.noNotificationsShort"),
+  ]);
   const showQuickSettings = mode === "ide" || !sidebarOpen;
 
   useEffect(() => {
@@ -171,9 +178,10 @@ export function WindowFrame({
     () =>
       WORKSPACE_MENUS.map((group) => ({
         menu: group,
-        items: resolveWorkspaceMenuItems(group, menuState),
+        label: localizeMenuGroupLabel(group, locale),
+        items: resolveWorkspaceMenuItems(group, menuState, locale),
       })).filter((entry) => entry.items.length > 0),
-    [menuState],
+    [locale, menuState],
   );
 
   return (
@@ -197,16 +205,16 @@ export function WindowFrame({
         <button
           type="button"
           className="wb-rail-toggle"
-          title={sidebarOpen ? "隐藏会话列表" : "显示会话列表"}
-          aria-label={sidebarOpen ? "隐藏会话列表" : "显示会话列表"}
+          title={sidebarOpen ? t("window.hideSessionList") : t("window.showSessionList")}
+          aria-label={sidebarOpen ? t("window.hideSessionList") : t("window.showSessionList")}
           aria-pressed={sidebarOpen}
           onClick={onToggleSidebar}
         >
           <SolarIcon name="sidebar-left" size={20} />
         </button>
       )}
-      <nav role="menubar" aria-label="主菜单">
-        {visibleMenus.map(({ menu: group, items }) => (
+      <nav role="menubar" aria-label={t("window.mainMenu")}>
+        {visibleMenus.map(({ menu: group, label, items }) => (
           <div key={group.id} data-popup className="relative">
             <button
               role="menuitem"
@@ -224,10 +232,14 @@ export function WindowFrame({
                 setMenu(menu === group.id ? null : group.id);
               }}
             >
-              {group.label}
+              {label}
             </button>
             {menu === group.id && (
-              <div role="menu" className="wb-popup wb-menu" aria-label={group.label + "菜单"}>
+              <div
+                role="menu"
+                className="wb-popup wb-menu"
+                aria-label={t("window.menuAria", { label })}
+              >
                 {items.map((item) => {
                   if (item.submenu === "recent") {
                     return (
@@ -254,7 +266,7 @@ export function WindowFrame({
                           <div
                             role="menu"
                             className="wb-popup wb-menu wb-menu--sub"
-                            aria-label="最近打开的文件夹"
+                            aria-label={t("window.recentFolders")}
                           >
                             {recentWorkspaces.length > 0 ? (
                               recentWorkspaces.map((folder) => (
@@ -277,7 +289,7 @@ export function WindowFrame({
                               ))
                             ) : (
                               <button role="menuitem" disabled>
-                                <span className="wb-menu__label">没有最近打开的文件夹</span>
+                                <span className="wb-menu__label">{t("window.noRecentFolders")}</span>
                               </button>
                             )}
                           </div>
@@ -320,8 +332,8 @@ export function WindowFrame({
         {mode === "ide" && (
           <button
             type="button"
-            title={assistantOpen ? "关闭 AI 助手" : "打开 AI 助手"}
-            aria-label={assistantOpen ? "关闭 AI 助手" : "打开 AI 助手"}
+            title={assistantOpen ? t("window.closeAssistant") : t("window.openAssistant")}
+            aria-label={assistantOpen ? t("window.closeAssistant") : t("window.openAssistant")}
             aria-pressed={assistantOpen}
             onClick={() => onMenuAction?.("view.assistant")}
           >
@@ -333,8 +345,8 @@ export function WindowFrame({
             <button
               type="button"
               data-ol-action="toggle-debug"
-              title="调试面板"
-              aria-label="调试面板"
+              title={t("window.debugPanel")}
+              aria-label={t("window.debugPanel")}
               aria-pressed={Boolean(debugOpen)}
               onClick={() => onToggleDebug?.()}
             >
@@ -347,10 +359,10 @@ export function WindowFrame({
               title={
                 runFileTooltip ||
                 ((canRunActiveFile ?? hasDocument)
-                  ? "运行当前文件"
-                  : "请先在编辑器中打开要运行的文件")
+                  ? t("window.runActiveFile")
+                  : t("window.runActiveFileDisabled"))
               }
-              aria-label="运行当前文件"
+              aria-label={t("window.runActiveFile")}
               onClick={() => onRunActiveFile?.()}
             >
               <WorkbenchIcon name="play" size={20} />
@@ -362,9 +374,15 @@ export function WindowFrame({
             type="button"
             className="wb-db"
             data-ol-action="toggle-database"
-            aria-label="数据库工具"
+            aria-label={t("window.databaseTool")}
             aria-pressed={Boolean(databaseOpen)}
-            title={onToggleDatabase ? (databaseOpen ? "关闭数据库工具" : "打开数据库工具") : "数据库工具"}
+            title={
+              onToggleDatabase
+                ? databaseOpen
+                  ? t("window.closeDatabaseTool")
+                  : t("window.openDatabaseTool")
+                : t("window.databaseTool")
+            }
             onClick={() => onToggleDatabase?.()}
           >
             <SolarIcon name="lu-database" size={20} />
@@ -373,8 +391,8 @@ export function WindowFrame({
         {mode === "ide" && (
           <button
             type="button"
-            title="切换终端 (⌃`)"
-            aria-label="切换终端"
+            title={t("window.toggleTerminalTitle")}
+            aria-label={t("window.toggleTerminal")}
             aria-pressed={terminalOpen}
             onClick={() => onMenuAction?.("view.toggleTerminal")}
           >
@@ -384,8 +402,8 @@ export function WindowFrame({
         <div data-popup className="relative wb-notifications">
           <button
             type="button"
-            title="通知"
-            aria-label="通知"
+            title={t("window.notifications")}
+            aria-label={t("window.notifications")}
             aria-expanded={menu === "notifications"}
             onClick={() => setMenu(menu === "notifications" ? null : "notifications")}
           >
@@ -393,14 +411,18 @@ export function WindowFrame({
             {visibleNotifications.length > 0 ? <span className="notif-badge" /> : null}
           </button>
           {menu === "notifications" && (
-            <div className="wb-popup notif-center" role="region" aria-label="通知">
+            <div
+              className="wb-popup notif-center"
+              role="region"
+              aria-label={t("window.notifications")}
+            >
               <div className="notif-center__head">
-                <span>通知</span>
+                <span>{t("window.notifications")}</span>
                 <button
                   type="button"
                   className="iconbtn"
-                  title="全部清除"
-                  aria-label="全部清除"
+                  title={t("window.clearAll")}
+                  aria-label={t("window.clearAll")}
                   onClick={onClearNotifications}
                   disabled={!visibleNotifications.length || !onClearNotifications}
                 >
@@ -420,7 +442,7 @@ export function WindowFrame({
                   ))
                 ) : (
                   <div className="empty">
-                    <p>没有通知。</p>
+                    <p>{t("window.noNotifications")}</p>
                   </div>
                 )}
               </div>
@@ -431,8 +453,8 @@ export function WindowFrame({
           <div data-popup className="relative wb-settings">
             <button
               type="button"
-              title="设置"
-              aria-label="设置"
+              title={t("window.settings")}
+              aria-label={t("window.settings")}
               aria-expanded={menu === "quick"}
               onClick={() => setMenu(menu === "quick" ? null : "quick")}
             >
@@ -443,7 +465,7 @@ export function WindowFrame({
               <div
                 className="wb-popup wb-quick"
                 role="menu"
-                aria-label="快捷设置"
+                aria-label={t("window.quickSettings")}
                 onClick={(e) => {
                   if ((e.target as Element).closest("[data-dismiss]")) {
                     setMenu(null);
@@ -458,14 +480,14 @@ export function WindowFrame({
         <div
           className="uim-switch wb-mode-switch"
           role="radiogroup"
-          aria-label="对话或代码"
+          aria-label={t("window.modeSwitchAria")}
         >
           <button
             type="button"
             role="radio"
             aria-checked={mode === "desktop"}
-            aria-label="对话"
-            title="对话"
+            aria-label={t("window.modeChat")}
+            title={t("window.modeChat")}
             className={mode === "desktop" ? "uim-seg is-on" : "uim-seg"}
             onClick={() => {
               if (mode !== "desktop") {
@@ -474,14 +496,14 @@ export function WindowFrame({
             }}
           >
             <SolarIcon name="chat" size={16} />
-            <span className="uim-seg__label">对话</span>
+            <span className="uim-seg__label">{t("window.modeChat")}</span>
           </button>
           <button
             type="button"
             role="radio"
             aria-checked={mode === "ide"}
-            aria-label="代码"
-            title="代码"
+            aria-label={t("window.modeCode")}
+            title={t("window.modeCode")}
             className={mode === "ide" ? "uim-seg is-on" : "uim-seg"}
             onClick={() => {
               if (mode !== "ide") {
@@ -490,7 +512,7 @@ export function WindowFrame({
             }}
           >
             <SolarIcon name="terminal" size={16} />
-            <span className="uim-seg__label">代码</span>
+            <span className="uim-seg__label">{t("window.modeCode")}</span>
           </button>
         </div>
       </div>

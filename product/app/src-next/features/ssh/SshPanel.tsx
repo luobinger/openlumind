@@ -6,7 +6,7 @@
  * - 零假数据：无 ~/.ssh/config 主机或密钥时诚实展示空态。
  */
 
-import { useEffect, useMemo, useState, useSyncExternalStore, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import {
   Activity,
   AlertCircle,
@@ -21,6 +21,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { ErrorBoundary } from "../../shared/ErrorBoundary";
+import { useSettingsAnchorReveal } from "../../shared/settingsSearch";
 import { Badge, Button, cn } from "../../shared/ui";
 import {
   createSshStore,
@@ -82,6 +83,9 @@ function SshPanelContent({ store: externalStore, className }: SshPanelProps) {
   const [secretDraft, setSecretDraft] = useState("");
   const [copiedPath, setCopiedPath] = useState<string | null>(null);
   const [busySecret, setBusySecret] = useState(false);
+  const pageRootRef = useRef<HTMLDivElement | null>(null);
+
+  useSettingsAnchorReveal({ pageId: "ssh", rootRef: pageRootRef });
 
   useEffect(() => {
     if (snap.desktopRuntime) {
@@ -166,6 +170,7 @@ function SshPanelContent({ store: externalStore, className }: SshPanelProps) {
 
   return (
     <div
+      ref={pageRootRef}
       className={cn(
         "flex h-full flex-col gap-3 overflow-y-auto bg-[var(--ol-paper)] p-3 text-[12px] text-[var(--ol-text)]",
         className,
@@ -183,6 +188,7 @@ function SshPanelContent({ store: externalStore, className }: SshPanelProps) {
         <Button
           size="sm"
           variant="secondary"
+          data-ol-settings-anchor="ssh:refresh"
           disabled={!snap.desktopRuntime || snap.loadingConfig || snap.loadingKeys}
           onClick={() => void store.refreshAll()}
         >
@@ -216,7 +222,7 @@ function SshPanelContent({ store: externalStore, className }: SshPanelProps) {
       )}
 
       {/* 分区 1：SSH 配置主机 */}
-      <section className={sectionClass} aria-label="SSH 配置主机">
+      <section className={sectionClass} aria-label="SSH 配置主机" data-ol-settings-anchor="ssh:section:hosts">
         <div className="mb-2 flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 font-semibold text-[var(--ol-ink)]">
             <Terminal className="h-3.5 w-3.5 text-[var(--ol-cool)]" />
@@ -317,7 +323,7 @@ function SshPanelContent({ store: externalStore, className }: SshPanelProps) {
       </section>
 
       {/* 分区 2：本机密钥文件（只读路径） */}
-      <section className={sectionClass} aria-label="本机密钥文件">
+      <section className={sectionClass} aria-label="本机密钥文件" data-ol-settings-anchor="ssh:section:keys">
         <div className="mb-2 flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 font-semibold text-[var(--ol-ink)]">
             <KeyRound className="h-3.5 w-3.5 text-[var(--ol-cool)]" />
@@ -371,7 +377,7 @@ function SshPanelContent({ store: externalStore, className }: SshPanelProps) {
       </section>
 
       {/* 分区 3：连接与凭据管理 */}
-      <section className={sectionClass} aria-label="连接与凭据管理">
+      <section className={sectionClass} aria-label="连接与凭据管理" data-ol-settings-anchor="ssh:section:credentials">
         <div className="mb-2 flex items-center gap-1.5 font-semibold text-[var(--ol-ink)]">
           <ShieldCheck className="h-3.5 w-3.5 text-[var(--ol-cool)]" />
           <span>连接与凭据管理</span>
@@ -382,6 +388,8 @@ function SshPanelContent({ store: externalStore, className }: SshPanelProps) {
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
             <input
               type="text"
+              aria-label="主机名或 IP"
+              data-ol-settings-anchor="ssh:connect:host"
               className={inputClass}
               placeholder="主机名或 IP"
               value={customHost}
@@ -389,6 +397,8 @@ function SshPanelContent({ store: externalStore, className }: SshPanelProps) {
             />
             <input
               type="text"
+              aria-label="用户名"
+              data-ol-settings-anchor="ssh:connect:user"
               className={inputClass}
               placeholder="用户名（可选）"
               value={customUser}
@@ -398,6 +408,8 @@ function SshPanelContent({ store: externalStore, className }: SshPanelProps) {
               type="number"
               min={1}
               max={65535}
+              aria-label="端口"
+              data-ol-settings-anchor="ssh:connect:port"
               className={inputClass}
               placeholder="端口"
               value={customPort}
@@ -406,6 +418,8 @@ function SshPanelContent({ store: externalStore, className }: SshPanelProps) {
           </div>
           <input
             type="text"
+            aria-label="私钥路径"
+            data-ol-settings-anchor="ssh:connect:identity"
             className={inputClass}
             placeholder="私钥路径（可选，可从上方一键填入）"
             value={customIdentity}
@@ -416,6 +430,7 @@ function SshPanelContent({ store: externalStore, className }: SshPanelProps) {
               type="button"
               size="sm"
               variant="secondary"
+              data-ol-settings-anchor="ssh:connect:probe"
               disabled={!snap.desktopRuntime || !customHost.trim()}
               onClick={() => void handleQuickProbe()}
             >
@@ -426,6 +441,7 @@ function SshPanelContent({ store: externalStore, className }: SshPanelProps) {
               type="submit"
               size="sm"
               variant="primary"
+              data-ol-settings-anchor="ssh:connect:open"
               disabled={!snap.desktopRuntime || !customHost.trim()}
             >
               打开 SSH 会话
@@ -434,7 +450,10 @@ function SshPanelContent({ store: externalStore, className }: SshPanelProps) {
         </form>
 
         {/* 钥匙串凭据管理 */}
-        <div className="rounded-[var(--ol-radius)] border border-[var(--ol-line)] bg-[var(--ol-paper)] p-2.5">
+        <div
+          className="rounded-[var(--ol-radius)] border border-[var(--ol-line)] bg-[var(--ol-paper)] p-2.5"
+          data-ol-settings-anchor="ssh:section:keychain"
+        >
           <div className="mb-1.5 flex items-center gap-1.5 font-medium text-[var(--ol-ink)]">
             <Lock className="h-3.5 w-3.5 text-[var(--ol-warm)]" />
             <span>系统钥匙串凭据托管</span>
@@ -446,6 +465,8 @@ function SshPanelContent({ store: externalStore, className }: SshPanelProps) {
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <input
                 type="text"
+                aria-label="凭据别名"
+                data-ol-settings-anchor="ssh:secret:alias"
                 className={inputClass}
                 placeholder="凭据别名（如 prod-bastion）"
                 autoComplete="off"
@@ -455,6 +476,8 @@ function SshPanelContent({ store: externalStore, className }: SshPanelProps) {
               />
               <input
                 type="password"
+                aria-label="密码或私钥口令"
+                data-ol-settings-anchor="ssh:secret:value"
                 className={inputClass}
                 placeholder="密码或私钥口令（提交后即清空）"
                 autoComplete="new-password"
@@ -468,6 +491,7 @@ function SshPanelContent({ store: externalStore, className }: SshPanelProps) {
                 type="submit"
                 size="sm"
                 variant="primary"
+                data-ol-settings-anchor="ssh:secret:save"
                 disabled={!snap.desktopRuntime || busySecret || !secretKey.trim() || !secretDraft}
               >
                 保存至钥匙串
@@ -476,6 +500,7 @@ function SshPanelContent({ store: externalStore, className }: SshPanelProps) {
                 type="button"
                 size="sm"
                 variant="secondary"
+                data-ol-settings-anchor="ssh:secret:delete"
                 disabled={!snap.desktopRuntime || busySecret || !secretKey.trim()}
                 onClick={() => void handleDeleteSecret()}
               >

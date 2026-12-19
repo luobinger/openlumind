@@ -173,6 +173,7 @@ function ThemeThumbnailCard({
         active && "is-active",
       )}
       data-testid={`theme-card-${variant}`}
+      data-settings-row-label={label}
       aria-pressed={active}
       onClick={onSelect}
     >

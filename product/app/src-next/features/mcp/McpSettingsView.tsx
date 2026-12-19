@@ -5,8 +5,9 @@
  * - 严格遵守零假数据原则与全 --ol-* 语义变量（零硬编码十六进制色值）。
  */
 
-import { useEffect, useState, useSyncExternalStore } from "react";
-import { SolarIcon } from "../../shared/icons";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { SolarIcon } from "../../shared/icons/solarIcons";
+import { useSettingsAnchorReveal } from "../../shared/settingsSearch";
 import { Badge, Button, Switch, cn } from "../../shared/ui";
 import {
   formatMcpChangeLabels,
@@ -29,6 +30,9 @@ import {
 export interface McpSettingsViewProps {
   readonly store: McpStore;
   readonly className?: string;
+  /** 设置搜索守卫在 SSR 下覆盖隐藏「新增服务」表单及其传输协议的初始态；运行时默认关闭。 */
+  readonly defaultFormOpen?: boolean;
+  readonly defaultFormTransport?: McpTransportType;
 }
 
 interface DraftFormState {
@@ -95,16 +99,39 @@ function statusBadgeMeta(state: McpConnectionState): {
   }
 }
 
-export function McpSettingsView({ store, className }: McpSettingsViewProps) {
+export function McpSettingsView({
+  store,
+  className,
+  defaultFormOpen = false,
+  defaultFormTransport = "stdio",
+}: McpSettingsViewProps) {
   const snapshot = useSyncExternalStore(
     store.subscribe,
     store.getSnapshot,
     store.getSnapshot,
   );
 
-  const [form, setForm] = useState<DraftFormState | null>(null);
+  const [form, setForm] = useState<DraftFormState | null>(() =>
+    defaultFormOpen ? { ...EMPTY_FORM, transport: defaultFormTransport } : null,
+  );
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [expandedTools, setExpandedTools] = useState<string | null>(null);
+  const pageRootRef = useRef<HTMLDivElement | null>(null);
+
+  useSettingsAnchorReveal({
+    pageId: "mcp",
+    rootRef: pageRootRef,
+    prepare: (target) => {
+      if (target.tab === "form") {
+        setForm((prev) => prev ?? EMPTY_FORM);
+      } else if (target.tab === "form-remote") {
+        setForm((prev) => {
+          const base = prev ?? EMPTY_FORM;
+          return base.transport === "stdio" ? { ...base, transport: "http" } : base;
+        });
+      }
+    },
+  });
 
   useEffect(() => {
     if (snapshot.lastLoadedAt === null && !snapshot.loading) {
@@ -140,7 +167,10 @@ export function McpSettingsView({ store, className }: McpSettingsViewProps) {
   };
 
   return (
-    <div className={cn("mx-auto flex w-full max-w-[880px] flex-col gap-4", className)}>
+    <div
+      ref={pageRootRef}
+      className={cn("mx-auto flex w-full max-w-[880px] flex-col gap-4", className)}
+    >
       <header className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--ol-line)] pb-3.5">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
@@ -165,6 +195,7 @@ export function McpSettingsView({ store, className }: McpSettingsViewProps) {
           <Button
             variant="ghost"
             size="sm"
+            data-ol-settings-anchor="mcp:checkPending"
             disabled={snapshot.refreshingPending}
             onClick={() => void store.refreshPending()}
           >
@@ -173,6 +204,7 @@ export function McpSettingsView({ store, className }: McpSettingsViewProps) {
           <Button
             variant="secondary"
             size="sm"
+            data-ol-settings-anchor="mcp:refresh"
             disabled={snapshot.loading}
             onClick={() => void store.loadConfig()}
           >
@@ -182,6 +214,7 @@ export function McpSettingsView({ store, className }: McpSettingsViewProps) {
           <Button
             variant="primary"
             size="sm"
+            data-ol-settings-anchor="mcp:add"
             onClick={() => {
               store.clearMessages();
               setForm(EMPTY_FORM);
@@ -264,7 +297,12 @@ export function McpSettingsView({ store, className }: McpSettingsViewProps) {
             <h3 className="text-[14px] font-semibold text-[var(--ol-ink)]">
               {form.mode === "create" ? "新增 MCP 服务" : `编辑服务：${form.previousName}`}
             </h3>
-            <Button variant="ghost" size="sm" onClick={() => setForm(null)}>
+            <Button
+              variant="ghost"
+              size="sm"
+              data-ol-settings-anchor="mcp:form:cancel"
+              onClick={() => setForm(null)}
+            >
               取消
             </Button>
           </div>
@@ -274,6 +312,8 @@ export function McpSettingsView({ store, className }: McpSettingsViewProps) {
               <span>服务名称</span>
               <input
                 type="text"
+                aria-label="服务名称"
+                data-ol-settings-anchor="mcp:form:name"
                 value={form.name}
                 placeholder="例如 filesystem"
                 onChange={(e) => setForm({ ...form, name: e.currentTarget.value })}
@@ -281,7 +321,10 @@ export function McpSettingsView({ store, className }: McpSettingsViewProps) {
               />
             </label>
 
-            <label className="flex flex-col gap-1 text-xs text-[var(--ol-muted)]">
+            <label
+              className="flex flex-col gap-1 text-xs text-[var(--ol-muted)]"
+              data-ol-settings-anchor="mcp:form:transport"
+            >
               <span>传输协议</span>
               <div className="flex h-8 items-center gap-1 rounded-[8px] border border-[var(--ol-line)] bg-[var(--ol-paper)] p-0.5">
                 {(["stdio", "sse", "http"] as const).map((transport) => (
@@ -309,6 +352,8 @@ export function McpSettingsView({ store, className }: McpSettingsViewProps) {
                   <span>启动命令（command）</span>
                   <input
                     type="text"
+                    aria-label="启动命令"
+                    data-ol-settings-anchor="mcp:form:command"
                     value={form.command}
                     placeholder="例如 npx 或 /usr/local/bin/mcp-server"
                     onChange={(e) => setForm({ ...form, command: e.currentTarget.value })}
@@ -320,6 +365,8 @@ export function McpSettingsView({ store, className }: McpSettingsViewProps) {
                   <span>参数（每行一个）</span>
                   <textarea
                     rows={3}
+                    aria-label="参数"
+                    data-ol-settings-anchor="mcp:form:args"
                     value={form.argsText}
                     placeholder={"-y\n@modelcontextprotocol/server-filesystem"}
                     onChange={(e) => setForm({ ...form, argsText: e.currentTarget.value })}
@@ -331,6 +378,8 @@ export function McpSettingsView({ store, className }: McpSettingsViewProps) {
                   <span>环境变量（KEY=VALUE，每行一项）</span>
                   <textarea
                     rows={3}
+                    aria-label="环境变量"
+                    data-ol-settings-anchor="mcp:form:env"
                     value={form.envText}
                     placeholder="API_TOKEN=..."
                     onChange={(e) => setForm({ ...form, envText: e.currentTarget.value })}
@@ -342,6 +391,8 @@ export function McpSettingsView({ store, className }: McpSettingsViewProps) {
                   <span>工作目录（可选 cwd）</span>
                   <input
                     type="text"
+                    aria-label="工作目录"
+                    data-ol-settings-anchor="mcp:form:cwd"
                     value={form.cwd}
                     placeholder="留空则默认当前工作区"
                     onChange={(e) => setForm({ ...form, cwd: e.currentTarget.value })}
@@ -355,6 +406,8 @@ export function McpSettingsView({ store, className }: McpSettingsViewProps) {
                   <span>远程 URL（http:// 或 https://）</span>
                   <input
                     type="url"
+                    aria-label="远程 URL"
+                    data-ol-settings-anchor="mcp:form:url"
                     value={form.url}
                     placeholder="https://example.com/mcp"
                     onChange={(e) => setForm({ ...form, url: e.currentTarget.value })}
@@ -366,6 +419,8 @@ export function McpSettingsView({ store, className }: McpSettingsViewProps) {
                   <span>请求头（HeaderName: Value，每行一项，可选）</span>
                   <textarea
                     rows={3}
+                    aria-label="请求头"
+                    data-ol-settings-anchor="mcp:form:headers"
                     value={form.headersText}
                     placeholder="Authorization: Bearer ..."
                     onChange={(e) => setForm({ ...form, headersText: e.currentTarget.value })}
@@ -390,6 +445,7 @@ export function McpSettingsView({ store, className }: McpSettingsViewProps) {
             <Button
               variant="primary"
               size="sm"
+              data-ol-settings-anchor="mcp:form:save"
               disabled={snapshot.saving}
               onClick={() => void handleSubmit(false)}
             >

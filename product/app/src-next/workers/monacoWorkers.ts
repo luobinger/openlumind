@@ -3,6 +3,7 @@ import JsonWorker from "monaco-editor/esm/vs/language/json/json.worker?worker";
 import CssWorker from "monaco-editor/esm/vs/language/css/css.worker?worker";
 import HtmlWorker from "monaco-editor/esm/vs/language/html/html.worker?worker";
 import TsWorker from "monaco-editor/esm/vs/language/typescript/ts.worker?worker";
+import { loadMonacoRuntimeGuarded } from "../shared/i18n/nlsPack";
 
 export interface MonacoEnvironmentConfig {
   getWorker: (_moduleId: string, label: string) => Worker;
@@ -43,7 +44,13 @@ export function installMonacoEnvironment(): void {
 /**
  * Lazy-loads `monaco-editor` on demand so the editor bundle is split into the
  * `monaco` chunk and never pulled into initial startup.
+ *
+ * Language packs must be in `globalThis` before monaco evaluates: its action and menu
+ * titles are localized at module evaluation time. `loadMonacoRuntimeGuarded` awaits
+ * `ensureMonacoNlsLoaded()` first (shared promise with the boot-time `loadMonacoNls()`),
+ * so a user who opens the editor immediately still gets localized menus and a missing
+ * pack falls back to English without breaking the editor.
  */
 export async function loadMonacoRuntime() {
-  return import("monaco-editor");
+  return loadMonacoRuntimeGuarded(() => import("monaco-editor"));
 }

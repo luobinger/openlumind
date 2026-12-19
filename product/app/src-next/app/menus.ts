@@ -1,7 +1,8 @@
 /**
  * 顶栏下拉菜单契约（纯 TS，脱离 React）。
- * 依赖边界：零外部依赖，可直接被 `WindowFrame.tsx`、`shortcuts.ts` 与 Node 单测共享。
+ * 依赖边界：仅依赖 shared/i18n 词条翻译，可直接被 `WindowFrame.tsx`、`shortcuts.ts` 与 Node 单测共享。
  */
+import { translateFor, type UiLocale } from "../shared/i18n";
 
 export type MenuId = "file" | "edit" | "view" | "tools" | "help";
 export type MenuMode = "desktop" | "ide";
@@ -232,26 +233,112 @@ export const WORKSPACE_MENUS: readonly WorkspaceMenuDefinition[] = Object.freeze
   },
 ]);
 
+const MENU_GROUP_KEYS: Readonly<Record<MenuId, string>> = Object.freeze({
+  file: "menu.group.file",
+  edit: "menu.group.edit",
+  view: "menu.group.view",
+  tools: "menu.group.tools",
+  help: "menu.group.help",
+});
+
+const MENU_ITEM_KEYS: Readonly<Record<string, string>> = Object.freeze({
+  "file.newFile": "menu.item.file.newFile",
+  "file.openFolder": "menu.item.file.openFolder",
+  "file.recent": "menu.item.file.recent",
+  "file.connectRemote": "menu.item.file.connectRemote",
+  "file.newChat": "menu.item.file.newChat",
+  "file.save": "menu.item.file.save",
+  "file.closeTab": "menu.item.file.closeTab",
+  "edit.undo": "menu.item.edit.undo",
+  "edit.redo": "menu.item.edit.redo",
+  "edit.find": "menu.item.edit.find",
+  "edit.replace": "menu.item.edit.replace",
+  "edit.selectAll": "menu.item.edit.selectAll",
+  "view.files": "menu.item.view.files",
+  "view.globalSearch": "menu.item.view.globalSearch",
+  "tools.openGit": "menu.item.tools.openGit",
+  "view.toggleRightPanel": "menu.item.view.toggleRightPanel",
+  "view.toggleSidebar": "menu.item.view.toggleSidebar",
+  "view.assistant": "menu.item.view.assistant",
+  "view.toggleTerminal": "menu.item.view.toggleTerminal",
+  "view.commands": "menu.item.view.commands",
+  "view.quickOpen": "menu.item.view.quickOpen",
+  "view.focusChat": "menu.item.view.focusChat",
+  "view.editor": "menu.item.view.editor",
+  "view.toggleMode": "menu.item.view.toggleMode",
+  "view.toggleTheme": "menu.item.view.toggleTheme",
+  "tools.runActiveFile": "menu.item.tools.runActiveFile",
+  "tools.openDatabase": "menu.item.tools.openDatabase",
+  "tools.openSsh": "menu.item.tools.openSsh",
+  "file.settings": "menu.item.file.settings",
+  "tools.openExtensions": "menu.item.tools.openExtensions",
+  "tools.openWorkflow": "menu.item.tools.openWorkflow",
+  "tools.openRea": "menu.item.tools.openRea",
+  "tools.openProxy": "menu.item.tools.openProxy",
+  "tools.refreshModels": "menu.item.tools.refreshModels",
+  "help.shortcuts": "menu.item.help.shortcuts",
+  "help.about": "menu.item.help.about",
+  "help.diagnostics": "menu.item.help.diagnostics",
+  "help.checkUpdates": "menu.item.help.checkUpdates",
+});
+
+export function localizeMenuGroupLabel(
+  menu: Pick<WorkspaceMenuDefinition, "id" | "label">,
+  locale: UiLocale = "zh-CN",
+): string {
+  const key = MENU_GROUP_KEYS[menu.id];
+  if (!key) return menu.label;
+  const translated = translateFor(locale, key);
+  return translated === key ? menu.label : translated;
+}
+
+export function localizeMenuItemLabel(
+  item: Pick<WorkspaceMenuItem, "id" | "label">,
+  locale: UiLocale = "zh-CN",
+): string {
+  const key = MENU_ITEM_KEYS[item.id];
+  if (!key) return item.label;
+  const translated = translateFor(locale, key);
+  return translated === key ? item.label : translated;
+}
+
 export function resolveWorkspaceMenuItems(
   menu: WorkspaceMenuDefinition,
   state: WorkspaceMenuState,
+  locale: UiLocale = "zh-CN",
 ): ResolvedWorkspaceMenuItem[] {
   const items = menu.items.filter((item) => !item.modes || item.modes.includes(state.mode));
   if (menu.id === "tools" && state.mode === "desktop") {
-    items.push({ id: "tools.openGit", label: "打开 Git", icon: "git", shortcut: "⌃⇧G" });
+    items.push({
+      id: "tools.openGit",
+      label: translateFor(locale, "menu.item.tools.openGitDesktop"),
+      icon: "git",
+      shortcut: "⌃⇧G",
+    });
   }
-  return items.map((item) => {
+  return items.map((rawItem) => {
+    const item: ResolvedWorkspaceMenuItem = {
+      ...rawItem,
+      label: localizeMenuItemLabel(rawItem, locale),
+      ...(rawItem.id === "tools.openExtensions"
+        ? { hint: translateFor(locale, "menu.hint.openExtensions") }
+        : {}),
+    };
     switch (item.id) {
       case "file.newFile":
         return {
           ...item,
           disabled: !state.hasWorkspace,
-          hint: state.hasWorkspace ? item.hint : "请先打开文件夹",
+          hint: state.hasWorkspace
+            ? item.hint
+            : translateFor(locale, "menu.hint.openFolderFirst"),
         };
       case "file.recent":
         return {
           ...item,
-          hint: state.hasRecentWorkspaces ? item.hint : "没有最近打开的文件夹",
+          hint: state.hasRecentWorkspaces
+            ? item.hint
+            : translateFor(locale, "menu.hint.noRecentFolders"),
         };
       case "edit.find":
       case "edit.replace":
@@ -263,46 +350,71 @@ export function resolveWorkspaceMenuItems(
           ...item,
           label:
             state.mode === "ide"
-              ? state.sidebarOpen
-                ? "关闭文件管理器"
-                : "打开文件管理器"
-              : state.sidebarOpen
-                ? "隐藏会话列表"
-                : "显示会话列表",
+              ? translateFor(
+                  locale,
+                  state.sidebarOpen
+                    ? "menu.item.view.toggleSidebar.ide.close"
+                    : "menu.item.view.toggleSidebar.ide.open",
+                )
+              : translateFor(
+                  locale,
+                  state.sidebarOpen
+                    ? "menu.item.view.toggleSidebar.desktop.hide"
+                    : "menu.item.view.toggleSidebar.desktop.show",
+                ),
           dividerBefore: state.mode === "ide",
           shortcut: "⌘B",
         };
       case "view.assistant":
         return {
           ...item,
-          label: state.assistantOpen ? "关闭 AI 助手" : "打开 AI 助手",
+          label: translateFor(
+            locale,
+            state.assistantOpen
+              ? "menu.item.view.assistant.close"
+              : "menu.item.view.assistant.open",
+          ),
           icon: state.assistantOpen ? "sidebar-right-on" : "sidebar-right",
         };
       case "view.toggleRightPanel":
         return {
           ...item,
-          label: state.rightPanelOpen ? "隐藏实时预览" : "实时预览",
+          label: translateFor(
+            locale,
+            state.rightPanelOpen
+              ? "menu.item.view.toggleRightPanel.hide"
+              : "menu.item.view.toggleRightPanel.show",
+          ),
         };
       case "view.toggleTerminal":
         return {
           ...item,
-          label: state.terminalOpen ? "隐藏终端" : "打开终端",
+          label: translateFor(
+            locale,
+            state.terminalOpen
+              ? "menu.item.view.toggleTerminal.hide"
+              : "menu.item.view.toggleTerminal.open",
+          ),
         };
       case "view.toggleTheme":
         return {
           ...item,
-          label:
+          label: translateFor(
+            locale,
             state.themeMode === "dark"
-              ? "切换为浅色"
+              ? "menu.item.view.toggleTheme.toLight"
               : state.themeMode === "light"
-                ? "切换为深色"
-                : "切换深浅主题",
+                ? "menu.item.view.toggleTheme.toDark"
+                : "menu.item.view.toggleTheme.toggle",
+          ),
         };
       case "tools.runActiveFile":
         return {
           ...item,
           disabled: !state.canRunActiveFile,
-          hint: state.canRunActiveFile ? item.hint : "请先在编辑器中打开要运行的文件",
+          hint: state.canRunActiveFile
+            ? item.hint
+            : translateFor(locale, "menu.hint.openFileToRun"),
         };
       default:
         return item;
@@ -312,10 +424,11 @@ export function resolveWorkspaceMenuItems(
 
 export function getVisibleWorkspaceMenus(
   state: WorkspaceMenuState,
+  locale: UiLocale = "zh-CN",
 ): Array<{ menu: WorkspaceMenuDefinition; items: ResolvedWorkspaceMenuItem[] }> {
   return WORKSPACE_MENUS.map((menu) => ({
     menu,
-    items: resolveWorkspaceMenuItems(menu, state),
+    items: resolveWorkspaceMenuItems(menu, state, locale),
   })).filter((entry) => entry.items.length > 0);
 }
 

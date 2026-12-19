@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { SolarIcon } from "../../../shared/icons";
 import { WorkbenchIcon } from "../../../shared/icons/WorkbenchIcon";
+import { useI18n } from "../../../shared/i18n";
 import { cn } from "../../../shared/ui";
 import { normalizeAssistantTabs, type AssistantHeaderTab } from "./assistantMeta";
 import { moveMenuFocus } from "./menuNavigation";
@@ -73,7 +74,7 @@ interface CapabilityMenuItem {
  */
 export function AssistantHeader({
   variant = "default",
-  title = "新会话",
+  title: titleProp,
   projectName,
   terminalOpen = false,
   onToggleTerminal,
@@ -85,7 +86,7 @@ export function AssistantHeader({
   onClose,
   open,
   onOpenTeam,
-  teamLabel = "团队",
+  teamLabel: teamLabelProp,
   onOpenMonitor,
   onOpenMore,
   onOpenReading,
@@ -96,6 +97,9 @@ export function AssistantHeader({
   onOpenCapabilities,
   className,
 }: AssistantHeaderProps) {
+  const { t } = useI18n();
+  const title = titleProp ?? t("assistant.newSession");
+  const teamLabel = teamLabelProp ?? t("assistant.team");
   const [historyOpen, setHistoryOpen] = useState(false);
   const [capabilitiesOpen, setCapabilitiesOpen] = useState(false);
   const [capabilitiesPosition, setCapabilitiesPosition] = useState<{
@@ -198,7 +202,7 @@ export function AssistantHeader({
   if (variant !== "desktop" && onClose) {
     capabilityItems.push({
       id: "close-chat",
-      label: "关闭 AI 对话",
+      label: t("assistant.closeChat"),
       icon: <PanelRightClose className="h-4 w-4" />,
       run: onClose,
     });
@@ -207,7 +211,7 @@ export function AssistantHeader({
   if (habitsAction) {
     capabilityItems.push({
       id: "habits",
-      label: "用户习惯",
+      label: t("assistant.habits"),
       icon: <Repeat2 className="h-4 w-4" />,
       run: habitsAction,
     });
@@ -216,7 +220,7 @@ export function AssistantHeader({
   if (rulesAction) {
     capabilityItems.push({
       id: "rules",
-      label: "用户规则",
+      label: t("assistant.rules"),
       icon: <FileText className="h-4 w-4" />,
       run: rulesAction,
     });
@@ -224,7 +228,7 @@ export function AssistantHeader({
   if (onOpenModelRecords || open) {
     capabilityItems.push({
       id: "model-records",
-      label: "模型记录",
+      label: t("assistant.modelRecords"),
       icon: <History className="h-4 w-4" />,
       run: onOpenModelRecords,
     });
@@ -232,7 +236,7 @@ export function AssistantHeader({
   if (onOpenBrowser) {
     capabilityItems.push({
       id: "browser",
-      label: "浏览器",
+      label: t("assistant.browser"),
       icon: <Globe className="h-4 w-4" />,
       run: onOpenBrowser,
     });
@@ -240,7 +244,7 @@ export function AssistantHeader({
   if (onOpenCapabilities) {
     capabilityItems.push({
       id: "capabilities",
-      label: "我的能力",
+      label: t("assistant.capabilities"),
       icon: <ShieldCheck className="h-4 w-4" />,
       run: onOpenCapabilities,
     });
@@ -277,7 +281,7 @@ export function AssistantHeader({
       ref={capabilitiesMenuRef}
       className="wb-capabilities-menu"
       role="menu"
-      aria-label="能力菜单"
+      aria-label={t("assistant.capabilitiesMenu")}
       style={{
         top: capabilitiesPosition?.top ?? 0,
         left: capabilitiesPosition?.left ?? 0,
@@ -295,7 +299,7 @@ export function AssistantHeader({
           type="button"
           role="menuitem"
           disabled={!item.run}
-          title={!item.run ? "当前工作台未接入模型记录" : undefined}
+          title={!item.run ? t("assistant.modelRecordsUnavailable") : undefined}
           onClick={() => {
             closeCapabilities(false);
             item.run?.();
@@ -323,7 +327,9 @@ export function AssistantHeader({
   }, [activeTabId]);
 
   if (variant === "desktop") {
-    const terminalLabel = terminalOpen ? "隐藏终端" : "打开终端";
+    const terminalLabel = terminalOpen
+      ? t("assistant.hideTerminal")
+      : t("assistant.openTerminal");
     return (
       <div className={cn("panel__head--assistant", className)} data-ol-assistant-header="desktop">
         <div className="desk-title">
@@ -336,8 +342,8 @@ export function AssistantHeader({
           <button
             type="button"
             className="assistant__action ol-reading-button"
-            title="阅读设置"
-            aria-label="阅读设置"
+            title={t("assistant.readingSettings")}
+            aria-label={t("assistant.readingSettings")}
             aria-haspopup="dialog"
             aria-controls="ol-reading"
             onClick={(event) => {
@@ -370,8 +376,8 @@ export function AssistantHeader({
               ref={capabilitiesButtonRef}
               type="button"
               className="assistant__action assistant__action--capabilities"
-              title="能力菜单"
-              aria-label="打开用户习惯和用户规则菜单"
+              title={t("assistant.capabilitiesMenu")}
+              aria-label={t("assistant.openCapabilitiesMenu")}
               aria-haspopup="menu"
               aria-expanded={capabilitiesOpen}
               onClick={openCapabilities}
@@ -395,7 +401,7 @@ export function AssistantHeader({
         ref={stripRef}
         className="wb-session-strip"
         role="tablist"
-        aria-label="助手会话标签"
+        aria-label={t("assistant.sessionTabsAria")}
         onKeyDown={(event) => {
           if ((event.target as HTMLElement).getAttribute("role") === "tab") moveMenuFocus(event, true);
         }}
@@ -431,8 +437,12 @@ export function AssistantHeader({
               {canClose ? (
                 <button
                   type="button"
-                  aria-label={hasRealMultiTabs ? `关闭会话 ${tab.title}` : "关闭助手"}
-                  title={hasRealMultiTabs ? `关闭 ${tab.title}` : "关闭助手"}
+                  aria-label={hasRealMultiTabs
+                    ? t("assistant.closeSession", { title: tab.title })
+                    : t("assistant.closeAssistant")}
+                  title={hasRealMultiTabs
+                    ? t("assistant.closeSessionTitle", { title: tab.title })
+                    : t("assistant.closeAssistant")}
                   onClick={(event) => {
                     event.stopPropagation();
                     if (hasRealMultiTabs && onCloseTab) {
@@ -451,8 +461,8 @@ export function AssistantHeader({
         })}
         <button
           type="button"
-          title="新建对话"
-          aria-label="新建对话"
+          title={t("assistant.newChat")}
+          aria-label={t("assistant.newChat")}
           onClick={onNew}
           className="wb-session-new"
         >
@@ -463,7 +473,7 @@ export function AssistantHeader({
       <div className="wb-session-tools">
         <button
           type="button"
-          title={onOpenTeam ? teamLabel : `${teamLabel}（待接入）`}
+          title={onOpenTeam ? teamLabel : t("assistant.teamPending", { team: teamLabel })}
           aria-label={teamLabel}
           disabled={!onOpenTeam}
           onClick={() => onOpenTeam?.()}
@@ -475,8 +485,8 @@ export function AssistantHeader({
         <button
           type="button"
           className="ol-reading-button"
-          title="阅读设置"
-          aria-label="阅读设置"
+          title={t("assistant.readingSettings")}
+          aria-label={t("assistant.readingSettings")}
           aria-haspopup="dialog"
           aria-controls="ol-reading"
           onClick={(event) => {
@@ -489,8 +499,8 @@ export function AssistantHeader({
         </button>
         <button
           type="button"
-          title="安全与门禁"
-          aria-label="安全与门禁"
+          title={t("assistant.security")}
+          aria-label={t("assistant.security")}
           onClick={() => (onOpenMonitor ? onOpenMonitor() : open?.("security"))}
         >
           <WorkbenchIcon name="monitor" size={15} />
@@ -499,8 +509,8 @@ export function AssistantHeader({
           type="button"
           ref={historyButtonRef}
           disabled={!history}
-          title="历史会话"
-          aria-label="历史会话"
+          title={t("assistant.history")}
+          aria-label={t("assistant.history")}
           aria-expanded={historyOpen}
           onClick={() => {
             setCapabilitiesOpen(false);
@@ -513,8 +523,8 @@ export function AssistantHeader({
           ref={capabilitiesButtonRef}
           type="button"
           className="assistant__action--capabilities"
-          title="能力菜单"
-          aria-label="打开用户习惯和用户规则菜单"
+          title={t("assistant.capabilitiesMenu")}
+          aria-label={t("assistant.openCapabilitiesMenu")}
           aria-haspopup="menu"
           aria-expanded={capabilitiesOpen}
           onClick={openCapabilities}

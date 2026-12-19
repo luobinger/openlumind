@@ -409,13 +409,29 @@ describe("P0-3 SessionsStore & SQLite persistence", () => {
       "loading",
       "error",
       "accountLabel",
-      "暂无会话，点击上方开始新对话",
-      "重试",
-      "重命名会话",
-      "分叉会话",
-      "删除会话",
+      't("sidebar.emptyAria")',
+      't("sidebar.retry")',
+      't("sidebar.renameSessionAria")',
+      't("sidebar.forkSessionAria")',
+      't("sidebar.deleteSessionAria")',
     ]) {
       assert.equal(sidebarSource.includes(token), true, `Sidebar.tsx 应包含 ${token}`);
+    }
+    const zhMessages = readFileSync(
+      join(APP_ROOT, "src-next/shared/i18n/messages.zh-CN.ts"),
+      "utf8",
+    );
+    for (const [key, text] of [
+      ["sidebar.emptyAria", "暂无会话，点击上方开始新对话"],
+      ["sidebar.retry", "重试"],
+      ["sidebar.renameSessionAria", "重命名会话"],
+      ["sidebar.forkSessionAria", "分叉会话"],
+      ["sidebar.deleteSessionAria", "删除会话"],
+    ]) {
+      assert.ok(
+        zhMessages.includes(`"${key}": "${text}"`),
+        `中文词条 ${key} 应保持原本文案 ${text}`,
+      );
     }
 
     const now = Date.now();

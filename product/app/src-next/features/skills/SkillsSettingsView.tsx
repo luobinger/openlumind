@@ -5,17 +5,20 @@
  * - 无任何 Skill 时显示清爽空态引导；全 --ol-* 语义变量，零硬编码十六进制色值。
  */
 
-import { useEffect, useState, useSyncExternalStore } from "react";
-import { SolarIcon } from "../../shared/icons";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { SolarIcon } from "../../shared/icons/solarIcons";
+import { useSettingsAnchorReveal } from "../../shared/settingsSearch";
 import { Badge, Button, cn } from "../../shared/ui";
 import { buildDefaultSkillTemplate, type SkillsStore } from "./skillsStore";
 
 export interface SkillsSettingsViewProps {
   readonly store: SkillsStore;
   readonly className?: string;
+  /** 设置搜索守卫在 SSR 下覆盖「新建 Skill」隐藏表单的初始态；运行时默认关闭。 */
+  readonly defaultCreating?: boolean;
 }
 
-export function SkillsSettingsView({ store, className }: SkillsSettingsViewProps) {
+export function SkillsSettingsView({ store, className, defaultCreating = false }: SkillsSettingsViewProps) {
   const snapshot = useSyncExternalStore(
     store.subscribe,
     store.getSnapshot,
@@ -23,11 +26,22 @@ export function SkillsSettingsView({ store, className }: SkillsSettingsViewProps
   );
 
   const [draftText, setDraftText] = useState<string>("");
-  const [creating, setCreating] = useState<boolean>(false);
+  const [creating, setCreating] = useState<boolean>(defaultCreating);
+  const pageRootRef = useRef<HTMLDivElement | null>(null);
   const [newName, setNewName] = useState<string>("");
   const [newDescription, setNewDescription] = useState<string>("");
   const [newContent, setNewContent] = useState<string>("");
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+
+  useSettingsAnchorReveal({
+    pageId: "skills",
+    rootRef: pageRootRef,
+    prepare: (target) => {
+      if (target.tab === "form") {
+        setCreating(true);
+      }
+    },
+  });
 
   useEffect(() => {
     if (snapshot.lastScannedAt === null && !snapshot.scanning) {
@@ -57,7 +71,10 @@ export function SkillsSettingsView({ store, className }: SkillsSettingsViewProps
   };
 
   return (
-    <div className={cn("mx-auto flex w-full max-w-[880px] flex-col gap-4", className)}>
+    <div
+      ref={pageRootRef}
+      className={cn("mx-auto flex w-full max-w-[880px] flex-col gap-4", className)}
+    >
       <header className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--ol-line)] pb-3.5">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
@@ -77,6 +94,7 @@ export function SkillsSettingsView({ store, className }: SkillsSettingsViewProps
           <Button
             variant="secondary"
             size="sm"
+            data-ol-settings-anchor="skills:rescan"
             disabled={snapshot.scanning}
             onClick={() => void store.scanSkills()}
           >
@@ -86,6 +104,7 @@ export function SkillsSettingsView({ store, className }: SkillsSettingsViewProps
           <Button
             variant="primary"
             size="sm"
+            data-ol-settings-anchor="skills:new"
             onClick={() => {
               store.clearMessages();
               setCreating((prev) => !prev);
@@ -129,7 +148,12 @@ export function SkillsSettingsView({ store, className }: SkillsSettingsViewProps
         >
           <div className="mb-3 flex items-center justify-between gap-2">
             <h3 className="text-[14px] font-semibold text-[var(--ol-ink)]">新建 Skill</h3>
-            <Button variant="ghost" size="sm" onClick={() => setCreating(false)}>
+            <Button
+              variant="ghost"
+              size="sm"
+              data-ol-settings-anchor="skills:form:cancel"
+              onClick={() => setCreating(false)}
+            >
               取消
             </Button>
           </div>
@@ -139,6 +163,8 @@ export function SkillsSettingsView({ store, className }: SkillsSettingsViewProps
               <span>目录名（唯一标识，如 code-review）</span>
               <input
                 type="text"
+                aria-label="目录名"
+                data-ol-settings-anchor="skills:form:name"
                 value={newName}
                 placeholder="my-skill"
                 onChange={(e) => setNewName(e.currentTarget.value)}
@@ -149,6 +175,8 @@ export function SkillsSettingsView({ store, className }: SkillsSettingsViewProps
               <span>简短描述</span>
               <input
                 type="text"
+                aria-label="简短描述"
+                data-ol-settings-anchor="skills:form:description"
                 value={newDescription}
                 placeholder="什么时候启用该 Skill..."
                 onChange={(e) => setNewDescription(e.currentTarget.value)}
@@ -159,6 +187,8 @@ export function SkillsSettingsView({ store, className }: SkillsSettingsViewProps
               <span>初始 SKILL.md 内容（留空将自动生成模板）</span>
               <textarea
                 rows={6}
+                aria-label="初始 SKILL.md 内容"
+                data-ol-settings-anchor="skills:form:content"
                 value={newContent}
                 placeholder="# SKILL 指南..."
                 onChange={(e) => setNewContent(e.currentTarget.value)}
@@ -171,6 +201,7 @@ export function SkillsSettingsView({ store, className }: SkillsSettingsViewProps
             <Button
               variant="primary"
               size="sm"
+              data-ol-settings-anchor="skills:form:create"
               disabled={snapshot.saving}
               onClick={() => void handleCreate()}
             >

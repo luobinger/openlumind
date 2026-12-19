@@ -20,6 +20,7 @@ import {
   keyboardEventToShortcutCombo,
 } from "../../core/shortcuts";
 import type { SettingsTabComponentProps } from "./types";
+import { useSettingsAnchorReveal } from "../../shared/settingsSearch";
 import "./ShortcutsTab.css";
 
 const shortcutStore = getDefaultShortcutBindingStore();
@@ -45,6 +46,8 @@ export function ShortcutsTab(_props: SettingsTabComponentProps) {
   const [resetting, setResetting] = useState(false);
   const [toast, setToast] = useState<ToastState | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+
+  useSettingsAnchorReveal({ pageId: "shortcuts" });
 
   useEffect(() => {
     void shortcutStore.ensureHydrated();
@@ -144,7 +147,11 @@ export function ShortcutsTab(_props: SettingsTabComponentProps) {
         {rows.map((row) => {
           const isRecording = recordingActionId === row.actionId;
           return (
-            <div className="shortcut-row" key={row.actionId}>
+            <div
+              className="shortcut-row"
+              key={row.actionId}
+              data-ol-settings-anchor={`shortcuts:action:${row.actionId}`}
+            >
               <div className="shortcut-row__label">
                 {row.label}
                 {row.custom ? (
@@ -183,6 +190,7 @@ export function ShortcutsTab(_props: SettingsTabComponentProps) {
         <button
           className="btn"
           type="button"
+          data-ol-settings-anchor="shortcuts:reset"
           disabled={!canEdit || interactionBusy}
           onClick={() => void handleReset()}
         >

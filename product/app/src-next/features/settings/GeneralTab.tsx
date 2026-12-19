@@ -1,12 +1,14 @@
 /**
  * 常规设置页签：
  * - 分组与行顺序对齐原版「语言 / 对话 / 团队 / 恢复默认」；
- * - 只呈现真实接入的软件语言、后台通知与恢复默认能力；
- * - 原版中尚无持久化/消费链路的开关用只读缺口徽标说明，不写无效偏好冒充可用。
+ * - 软件语言是真实接入的偏好：切换即同步应用 `<html lang>`、内存 store、localStorage 与宿主
+ *   `ui_language_save`，重载后由 firstFrame.initLocale 恢复；Monaco 自带菜单需下次重载生效；
+ * - 其余尚未接入的开关用只读缺口徽标说明，不写无效偏好冒充可用。
  */
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ipc, isTauriRuntime } from "../../core/ipc";
+import { getLocale, setLocale, translateFor, useI18n } from "../../shared/i18n";
 import { Button, Switch } from "../../shared/ui";
 import {
   SettingsGroupedPage,
@@ -14,6 +16,10 @@ import {
   SettingsRow,
   SettingsSelect,
 } from "./SettingsSections";
+import {
+  commitUiLanguagePreference,
+  readHostUiLanguage,
+} from "./languagePreference";
 import {
   applyUiZoomToDocument,
   readGeneralSettings,
@@ -35,6 +41,7 @@ export function GeneralTab({
   appearancePort,
   storage,
 }: SettingsTabComponentProps) {
+  const { locale, t } = useI18n();
   const [localState, setState] = useState<GeneralSettingsState>(() =>
     readGeneralSettings(storage),
   );
@@ -63,10 +70,13 @@ export function GeneralTab({
     if (patch.uiZoom !== undefined) {
       applyUiZoomToDocument(patch.uiZoom, storage);
     }
+    // 语言以 store 当前值为准，避免通知/缩放等其它设置写回旧的 general.v1.language。
+    const effectivePatch: Partial<GeneralSettingsState> =
+      patch.language === undefined ? { ...patch, language: getLocale() } : patch;
     if (prefs) {
-      prefs.update(patch);
+      prefs.update(effectivePatch);
     } else {
-      const next = writeGeneralSettings({ ...state, ...patch }, storage);
+      const next = writeGeneralSettings({ ...state, ...effectivePatch }, storage);
       setState(next);
       generalPort?.onChange?.(next);
     }
@@ -86,15 +96,14 @@ export function GeneralTab({
         if (cancelled || !res || typeof res !== "object") {
           return;
         }
-        const rawLang = (res as { language?: unknown }).language;
-        if (typeof rawLang !== "string" || !rawLang.trim()) {
+        const nextLanguage = readHostUiLanguage(res);
+        if (!nextLanguage) {
           return;
         }
-        const nextLanguage: UiLanguage = rawLang.toLowerCase().startsWith("en")
-          ? "en-US"
-          : "zh-CN";
-        if (languageRevision.current === revision && nextLanguage !== state.language) {
+        if (languageRevision.current === revision && nextLanguage !== getLocale()) {
+          setLocale(nextLanguage, { storage });
           updateState({ language: nextLanguage });
+          setStatusMessage(translateFor(nextLanguage, "general.language.restored"));
         }
       })
       .catch(() => {
@@ -107,34 +116,48 @@ export function GeneralTab({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [generalPort, storage]);
 
-  const handleLanguageChange = async (language: UiLanguage) => {
+  const handleLanguageChange = async (language: UiLanguage, noticeKey?: string) => {
     languageRevision.current += 1;
-    updateState({ language }, "界面语言偏好已保存。");
-    if (saveLanguage) {
-      try {
-        await saveLanguage(language);
-      } catch (error) {
-        setErrorMessage(
-          `同步语言设置到宿主失败：${error instanceof Error ? error.message : String(error)}`,
-        );
-      }
+    setErrorMessage(null);
+    const result = await commitUiLanguagePreference(language, {
+      applyLocale: (next) => {
+        // 同步生效并落盘 lumind-ide-locale，随后更新 <html lang> 与所有订阅组件。
+        setLocale(next, { storage });
+      },
+      persistGeneral: (patch) => {
+        updateState(patch);
+      },
+      ...(saveLanguage
+        ? { saveHost: (next: UiLanguage) => Promise.resolve(saveLanguage(next)) }
+        : {}),
+    });
+    if (result.hostError) {
+      setErrorMessage(
+        translateFor(
+          result.language,
+          "general.language.hostSyncFailed",
+          { message: result.hostError },
+        ),
+      );
+      return;
     }
+    setStatusMessage(translateFor(result.language, noticeKey ?? "general.language.saved"));
   };
 
   const handleResetImplementedDefaults = async () => {
-    handleLanguageChange("zh-CN");
+    await handleLanguageChange("zh-CN", "general.reset.status");
     updateState({ uiZoom: 1, notificationsEnabled: true });
     appearancePort?.onSetThemeMode("light");
     appearancePort?.onLayout?.("ide");
     appearancePort?.onReset();
-    setStatusMessage("已恢复当前已接入选项的默认值。");
+    setStatusMessage(translateFor(getLocale(), "general.reset.status"));
   };
 
   return (
     <SettingsGroupedPage
       pageId="general"
-      title="常规"
-      description="语言、地区、对话时间线、智能体团队，以及恢复默认设置。"
+      title={t("general.title")}
+      description={t("general.description")}
       storage={storage}
       status={
         statusMessage ? (
@@ -145,17 +168,17 @@ export function GeneralTab({
       }
       sections={[
         {
-          title: "语言",
+          title: t("general.section.language"),
           count: 2,
           children: (
             <>
               <SettingsRow
-                label="软件语言"
-                hint="默认简体中文；选择后会作为界面、AI 回复和数据工具的全局语言偏好。当前已接入简体中文与 English。"
+                label={t("general.language.label")}
+                hint={t("general.language.hint")}
               >
                 <SettingsSelect
-                  ariaLabel="软件语言"
-                  value={state.language}
+                  ariaLabel={t("general.language.label")}
+                  value={locale}
                   options={LANGUAGE_OPTIONS}
                   onChange={(value) =>
                     void handleLanguageChange(value === "en-US" ? "en-US" : "zh-CN")
@@ -164,16 +187,16 @@ export function GeneralTab({
                 />
               </SettingsRow>
               <SettingsRow
-                label="国家/地区"
-                hint="会在个人资料里显示国旗，并作为 AI 与数据工具的区域偏好。ui_geo_country 可读取真实地区，但当前没有可保存的地区偏好与个人资料展示链路。"
+                label={t("general.country.label")}
+                hint={t("general.country.hint")}
               >
-                <SettingsReadOnlyValue>未接入</SettingsReadOnlyValue>
+                <SettingsReadOnlyValue>{t("sections.notConnected")}</SettingsReadOnlyValue>
               </SettingsRow>
             </>
           ),
         },
         {
-          title: "对话",
+          title: t("general.section.conversation"),
           count: 5,
           children: (
             <>
@@ -186,57 +209,60 @@ export function GeneralTab({
                 </div>
               ) : null}
               <SettingsRow
-                label="后台系统通知"
-                hint="桌面窗口失焦时，回复耗时超过 10 秒或出现待审批操作会发送真实系统通知。"
+                label={t("general.notifications.label")}
+                hint={t("general.notifications.hint")}
               >
                 <Switch
-                  aria-label="后台系统通知"
+                  aria-label={t("general.notifications.label")}
                   checked={state.notificationsEnabled}
                   onCheckedChange={(checked) =>
                     updateState(
                       { notificationsEnabled: checked },
-                      checked ? "已启用后台系统通知。" : "已关闭后台系统通知。",
+                      t(
+                        checked
+                          ? "general.notifications.enabled"
+                          : "general.notifications.disabled",
+                      ),
                     )
                   }
                 />
               </SettingsRow>
               <SettingsRow
-                label="关闭窗口时隐藏到后台"
-                hint="next 的桌面生命周期固定保留后台会话，再由宿主隐藏主窗口；当前没有可关闭的偏好端口。"
+                label={t("general.closeToBackground.label")}
+                hint={t("general.closeToBackground.hint")}
               >
-                <SettingsReadOnlyValue tone="success">运行时固定开启</SettingsReadOnlyValue>
+                <SettingsReadOnlyValue tone="success">
+                  {t("general.closeToBackground.value")}
+                </SettingsReadOnlyValue>
               </SettingsRow>
               <SettingsRow
-                label="显示对话时间线"
-                hint="在智能体模式的对话右侧显示时间线，悬停预览消息、点击跳转。ChatStreamView 尚未消费时间线偏好，也没有右侧时间线视图。"
+                label={t("general.timeline.label")}
+                hint={t("general.timeline.hint")}
               >
-                <SettingsReadOnlyValue>未接入</SettingsReadOnlyValue>
+                <SettingsReadOnlyValue>{t("sections.notConnected")}</SettingsReadOnlyValue>
               </SettingsRow>
               <SettingsRow
-                label="显示发送时间"
-                hint="在你发送的每条消息下方显示发送时间；早期消息未记录时间，不显示。消息数据未持久化逐条发送时间，不能提供真实开关。"
+                label={t("general.sendTime.label")}
+                hint={t("general.sendTime.hint")}
               >
-                <SettingsReadOnlyValue>未接入</SettingsReadOnlyValue>
+                <SettingsReadOnlyValue>{t("sections.notConnected")}</SettingsReadOnlyValue>
               </SettingsRow>
               <SettingsRow
-                label="自动恢复未完成任务"
-                hint="退出或更新后重新打开，自动继续过去 24 小时内中断的那轮任务。存在流式断流草稿恢复，但缺少 24 小时恢复队列及连续两次暂停状态机。"
+                label={t("general.autoRecover.label")}
+                hint={t("general.autoRecover.hint")}
               >
-                <SettingsReadOnlyValue>部分能力</SettingsReadOnlyValue>
+                <SettingsReadOnlyValue>{t("general.autoRecover.value")}</SettingsReadOnlyValue>
               </SettingsRow>
             </>
           ),
         },
         {
-          title: "团队",
+          title: t("general.section.team"),
           count: 1,
           defaultCollapsed: true,
           children: (
-            <SettingsRow
-              label="智能体团队"
-              hint="开启后，OpenLumind 可将任务拆分给多个子智能体并行处理。next 有子智能体运行时，但尚无原版团队编排、成员角色表与团队视图联动设置。"
-            >
-              <SettingsReadOnlyValue>未接入</SettingsReadOnlyValue>
+            <SettingsRow label={t("general.team.label")} hint={t("general.team.hint")}>
+              <SettingsReadOnlyValue>{t("sections.notConnected")}</SettingsReadOnlyValue>
             </SettingsRow>
           ),
         },
@@ -245,15 +271,15 @@ export function GeneralTab({
           collapsible: false,
           children: (
             <SettingsRow
-              label="恢复默认"
-              hint="外观和编辑器的选项回到初始值，AI 相关的开关不受影响。当前恢复已接入的语言、缩放、通知、主题与阅读默认值；快捷键与未接入项不受影响。"
+              label={t("general.reset.label")}
+              hint={t("general.reset.hint")}
             >
               <Button
                 variant="secondary"
                 size="sm"
                 onClick={() => void handleResetImplementedDefaults()}
               >
-                恢复默认设置
+                {t("general.reset.button")}
               </Button>
             </SettingsRow>
           ),

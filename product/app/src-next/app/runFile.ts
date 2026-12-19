@@ -4,6 +4,8 @@
  * - 对不支持直接运行的扩展名返回 `null`，调用方须诚实提示用户。
  */
 
+import { translateFor, type UiLocale } from "../shared/i18n";
+
 export const UNSUPPORTED_RUN_FILE_MESSAGE = "当前文件类型暂不支持直接运行";
 export const NO_ACTIVE_FILE_MESSAGE = "请先在编辑器中打开要运行的文件";
 
@@ -57,9 +59,12 @@ export function resolveRunCommandForFile(filePath: string | null | undefined): s
   return `${runner} ${posixShellQuote(trimmed)}`;
 }
 
-export function getRunUnsupportedMessage(filePath: string | null | undefined): string {
+export function getRunUnsupportedMessage(
+  filePath: string | null | undefined,
+  locale: UiLocale = "zh-CN",
+): string {
   if (typeof filePath !== "string" || !filePath.trim()) {
-    return NO_ACTIVE_FILE_MESSAGE;
+    return translateFor(locale, "run.openFileFirst");
   }
-  return UNSUPPORTED_RUN_FILE_MESSAGE;
+  return translateFor(locale, "run.unsupportedFileType");
 }

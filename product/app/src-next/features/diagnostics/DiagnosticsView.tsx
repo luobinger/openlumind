@@ -5,7 +5,7 @@
  * - 零假数据：未体检、探测失败、加密异常与 compat 占位返回值全部如实展示。
  */
 
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   Activity,
   AlertTriangle,
@@ -16,6 +16,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { ErrorBoundary } from "../../shared/ErrorBoundary";
+import { useSettingsAnchorReveal } from "../../shared/settingsSearch";
 import { Badge, Button, cn } from "../../shared/ui";
 import {
   createDiagnosticsStore,
@@ -85,6 +86,9 @@ function DiagnosticsViewContent({
   const snap = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
   const [commandIdInput, setCommandIdInput] = useState("");
   const [portsInput, setPortsInput] = useState(() => snap.probePorts.join(", "));
+  const pageRootRef = useRef<HTMLDivElement | null>(null);
+
+  useSettingsAnchorReveal({ pageId: "diagnostics", rootRef: pageRootRef });
 
   const handleRunAll = async () => {
     const parsedPorts = portsInput
@@ -99,6 +103,7 @@ function DiagnosticsViewContent({
 
   return (
     <div
+      ref={pageRootRef}
       className={cn(
         "flex h-full flex-col gap-4 overflow-auto bg-[var(--ol-paper)] p-4 text-[var(--ol-text)]",
         className,
@@ -121,11 +126,13 @@ function DiagnosticsViewContent({
             onChange={(e) => setPortsInput(e.target.value)}
             placeholder="端口如 1420, 8765"
             aria-label="探测端口列表"
+            data-ol-settings-anchor="diagnostics:portsInput"
             className="h-8 w-36 rounded-[var(--ol-radius)] border border-[var(--ol-line)] bg-[var(--ol-card)] px-2 text-xs text-[var(--ol-ink)] placeholder:text-[var(--ol-muted)]"
           />
           <Button
             variant="primary"
             size="sm"
+            data-ol-settings-anchor="diagnostics:runAll"
             disabled={snap.running}
             onClick={() => void handleRunAll()}
           >
@@ -136,7 +143,10 @@ function DiagnosticsViewContent({
       </header>
 
       {/* 分区 1：运行健康与加密钥匙 */}
-      <section className="rounded-[var(--ol-panel-radius)] border border-[var(--ol-line)] bg-[var(--ol-card)] p-4">
+      <section
+        className="rounded-[var(--ol-panel-radius)] border border-[var(--ol-line)] bg-[var(--ol-card)] p-4"
+        data-ol-settings-anchor="diagnostics:section:health"
+      >
         <div className="mb-3 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <KeyRound className="h-4 w-4 text-[var(--ol-muted)]" aria-hidden="true" />
@@ -148,7 +158,10 @@ function DiagnosticsViewContent({
         </div>
 
         <div className="grid gap-3 md:grid-cols-2">
-          <div className="rounded-[var(--ol-radius)] border border-[var(--ol-line)] bg-[var(--ol-soft)] p-3 text-xs">
+          <div
+            className="rounded-[var(--ol-radius)] border border-[var(--ol-line)] bg-[var(--ol-soft)] p-3 text-xs"
+            data-ol-settings-anchor="diagnostics:card:crypto"
+          >
             <div className="mb-1 flex items-center justify-between">
               <span className="font-medium text-[var(--ol-ink)]">本地加密钥匙状态</span>
               <span className="text-[var(--ol-muted)]">local_crypto_key_lost</span>
@@ -178,7 +191,10 @@ function DiagnosticsViewContent({
             )}
           </div>
 
-          <div className="rounded-[var(--ol-radius)] border border-[var(--ol-line)] bg-[var(--ol-soft)] p-3 text-xs">
+          <div
+            className="rounded-[var(--ol-radius)] border border-[var(--ol-line)] bg-[var(--ol-soft)] p-3 text-xs"
+            data-ol-settings-anchor="diagnostics:card:ports"
+          >
             <div className="mb-1 flex items-center justify-between">
               <span className="font-medium text-[var(--ol-ink)]">本地端口占用探测</span>
               <span className="text-[var(--ol-muted)]">local_port_in_use</span>
@@ -205,7 +221,10 @@ function DiagnosticsViewContent({
         </div>
 
         <div className="mt-3 grid gap-3 md:grid-cols-2">
-          <div className="rounded-[var(--ol-radius)] border border-[var(--ol-line)] bg-[var(--ol-soft)] p-3 text-xs">
+          <div
+            className="rounded-[var(--ol-radius)] border border-[var(--ol-line)] bg-[var(--ol-soft)] p-3 text-xs"
+            data-ol-settings-anchor="diagnostics:card:errors"
+          >
             <div className="mb-1 flex items-center justify-between">
               <span className="font-medium text-[var(--ol-ink)]">项目错误检查</span>
               <Badge variant={severityBadgeVariant(snap.errors.severity)}>
@@ -230,7 +249,10 @@ function DiagnosticsViewContent({
             )}
           </div>
 
-          <div className="rounded-[var(--ol-radius)] border border-[var(--ol-line)] bg-[var(--ol-soft)] p-3 text-xs">
+          <div
+            className="rounded-[var(--ol-radius)] border border-[var(--ol-line)] bg-[var(--ol-soft)] p-3 text-xs"
+            data-ol-settings-anchor="diagnostics:card:command"
+          >
             <div className="mb-1 flex items-center justify-between gap-2">
               <span className="font-medium text-[var(--ol-ink)]">命令状态查询</span>
               <div className="flex items-center gap-1.5">
@@ -240,11 +262,13 @@ function DiagnosticsViewContent({
                   onChange={(e) => setCommandIdInput(e.target.value)}
                   placeholder="命令 ID"
                   aria-label="查询命令 ID"
+                  data-ol-settings-anchor="diagnostics:commandInput"
                   className="h-6 w-28 rounded border border-[var(--ol-line)] bg-[var(--ol-card)] px-1.5 text-[11px] text-[var(--ol-ink)]"
                 />
                 <Button
                   variant="ghost"
                   size="sm"
+                  data-ol-settings-anchor="diagnostics:commandQuery"
                   onClick={() => void store.checkCommand(commandIdInput)}
                 >
                   查询
@@ -269,7 +293,10 @@ function DiagnosticsViewContent({
       </section>
 
       {/* 分区 2：系统权限体检 */}
-      <section className="rounded-[var(--ol-panel-radius)] border border-[var(--ol-line)] bg-[var(--ol-card)] p-4">
+      <section
+        className="rounded-[var(--ol-panel-radius)] border border-[var(--ol-line)] bg-[var(--ol-card)] p-4"
+        data-ol-settings-anchor="diagnostics:section:permissions"
+      >
         <div className="mb-3 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <ShieldCheck className="h-4 w-4 text-[var(--ol-muted)]" aria-hidden="true" />
@@ -330,7 +357,10 @@ function DiagnosticsViewContent({
       </section>
 
       {/* 分区 3：日志尾查看器 */}
-      <section className="flex min-h-[220px] flex-1 flex-col rounded-[var(--ol-panel-radius)] border border-[var(--ol-line)] bg-[var(--ol-card)] p-4">
+      <section
+        className="flex min-h-[220px] flex-1 flex-col rounded-[var(--ol-panel-radius)] border border-[var(--ol-line)] bg-[var(--ol-card)] p-4"
+        data-ol-settings-anchor="diagnostics:section:logs"
+      >
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <FileText className="h-4 w-4 text-[var(--ol-muted)]" aria-hidden="true" />
@@ -348,12 +378,14 @@ function DiagnosticsViewContent({
               onChange={(e) => store.setLogPath(e.target.value)}
               placeholder="工作区内日志路径（如 logs/app.log）"
               aria-label="日志文件路径"
+              data-ol-settings-anchor="diagnostics:logPath"
               className="h-8 w-64 rounded-[var(--ol-radius)] border border-[var(--ol-line)] bg-[var(--ol-paper)] px-2 text-xs text-[var(--ol-ink)] placeholder:text-[var(--ol-muted)]"
             />
             <select
               value={snap.logTail.lines}
               onChange={(e) => store.setLogLines(Number.parseInt(e.target.value, 10))}
               aria-label="日志行数"
+              data-ol-settings-anchor="diagnostics:logLines"
               className="h-8 rounded-[var(--ol-radius)] border border-[var(--ol-line)] bg-[var(--ol-paper)] px-2 text-xs text-[var(--ol-ink)]"
             >
               {LOG_LINE_OPTIONS.map((count) => (
@@ -365,6 +397,7 @@ function DiagnosticsViewContent({
             <Button
               variant="secondary"
               size="sm"
+              data-ol-settings-anchor="diagnostics:logRefresh"
               disabled={snap.logTail.loading}
               onClick={() => void store.refreshLogTail()}
             >
