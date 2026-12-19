@@ -60,7 +60,7 @@
 ## 七、动手前后与权威入口
 
 - 权威入口先看根级 [INDEX.md](../../INDEX.md) 与单一状态事实源 [current.json](../../design/status/current.json)；`design/archive/` 内均为历史归档，**禁止**当作当前架构或待办依据。
-- 跑 `npm test`（`product/app` 全量；第二批 AC 候选 `5a530d00` 的 AC 交付记录：341 个测试文件、4915 项中 4913 通过 / 0 失败 / 2 既有跳过，跳过项为需 `dist-src` 的 Vite 源码构建散文守卫与需显式只读 A-track 资源路径的实包 CLI 守卫，AD 未全量复跑；第一批候选 `a03db25c` 实测 4856 项：4854 通过 / 0 失败 / 2 跳过；历史 `2e35dbbd` 审核基线 4567 项：审核主仓 4566 通过 / 1 跳过，干净 worktree 4565 通过 / 2 跳过）。
+- 跑 `npm test`（`product/app` 全量；第三至第四批 AP 候选 `68607622`：AQ 独立实跑 5022 项中 5020 通过 / 0 失败 / 2 跳过（AQ 新增 2 项 AM 联测计入；真实 eslint 已执行；跳过需 `dist-src` 的 Vite 源码构建散文守卫与需显式只读 A-track 资源路径的实包 CLI 守卫）；AP 交付回报（原 worktree 已回收，不宣称能查原日志）为 5020 项中 5017 通过 / 0 失败 / 3 跳过（`dist-src`、隔离 HOME 的 eslint、需显式 A 轨 CLI 只读资源），分列不累计；历史第二批 AC `5a530d00` 记录 4915 项 4913 通过 / 0 失败 / 2 跳过；第一批候选 `a03db25c` 实测 4856 项：4854 通过 / 0 失败 / 2 跳过；历史 `2e35dbbd` 审核基线 4567 项：审核主仓 4566 通过 / 1 跳过，干净 worktree 4565 通过 / 2 跳过）。
 - 改了 Rust 侧跑 `cd product/app/src-tauri && cargo test --locked --lib`。
 - 改了发布前端源码（`product/app/src-next/`）跑 `cd product/app && npm run verify:next`、`npm test` 与 `bash product/recon/run_offline.sh`；仅产出/校验前端产物时用 `npm run build:next`（输出 `dist-next/`）。旧补丁链 `prepare_dist.sh` 已归档退役，不再可执行。正式 `build`/`install`、`build:signed`、`build-signed.sh` 与默认 Tauri `beforeBuildCommand` 共用 `product/scripts/next_acceptance_gate.sh`，`next_acceptance.txt` 当前 `pending` 时在任何副作用前拒绝；隔离 Next 配置检查用 `bash product/scripts/build_next_app.sh --dry-run`，预览端口 5176。
 - 正式官网在仓库根 `website/`（`product/app/website/` 仅作历史测试夹具）。
