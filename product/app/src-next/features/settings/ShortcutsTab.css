@@ -1,0 +1,196 @@
+/* 快捷键页：沿用原版 880px 内容列与发丝线列表，所有颜色走语义令牌。 */
+.ol-shortcuts-page {
+  width: 100%;
+  max-width: min(880px, 100%);
+  margin-inline: auto;
+  padding-bottom: 64px;
+  container: ol-shortcuts / inline-size;
+}
+
+.ol-shortcuts-page .tool-head {
+  margin-bottom: 18px;
+}
+
+.ol-shortcuts-page .tool-head p {
+  margin: 6px 0 0;
+}
+
+.ol-shortcuts-page .shortcuts-list {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.ol-shortcuts-page .shortcut-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 8px 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+
+.ol-shortcuts-page .shortcut-row + .shortcut-row {
+  border-top: 1px solid var(--ol-line);
+}
+
+.ol-shortcuts-page .shortcut-row__label {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--ol-text);
+  font: 500 13.5px/1.55 var(--ol-ui);
+}
+
+.ol-shortcuts-page .shortcut-row__badge {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--ol-hover);
+  color: var(--ol-muted);
+  font: 600 10px/1.55 var(--ol-ui);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.ol-shortcuts-page .shortcut-row__keys {
+  flex: 0 0 128px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  min-width: 0;
+}
+
+.ol-shortcuts-page .shortcut-row__keys kbd {
+  box-sizing: border-box;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--ol-text) 6%, transparent);
+  color: color-mix(in srgb, var(--ol-text) 74%, transparent);
+  font: 500 11px/1.55 var(--ol-ui);
+  white-space: nowrap;
+}
+
+.ol-shortcuts-page .shortcut-row__unbound {
+  color: var(--ol-muted);
+  font-size: 12px;
+}
+
+.ol-shortcuts-page .shortcut-row__change,
+.ol-shortcuts-page .settings-actions .btn {
+  box-sizing: border-box;
+  height: 32px;
+  min-height: 32px;
+  padding: 0 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px solid color-mix(in srgb, var(--ol-ink) 21%, transparent);
+  border-radius: 8px;
+  background: var(--ol-card);
+  color: var(--ol-text);
+  font: 500 13px/normal var(--ol-ui);
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color var(--ol-fast),
+    border-color var(--ol-fast),
+    color var(--ol-fast);
+}
+
+.ol-shortcuts-page .shortcut-row__change {
+  flex: 0 0 64px;
+  width: 64px;
+}
+
+.ol-shortcuts-page .shortcut-row__change:hover:not(:disabled),
+.ol-shortcuts-page .settings-actions .btn:hover:not(:disabled) {
+  background: var(--ol-hover);
+}
+
+.ol-shortcuts-page .shortcut-row__change.is-recording {
+  background: var(--ol-card);
+  border-color: var(--ol-muted);
+}
+
+.ol-shortcuts-page .shortcut-row__change:disabled,
+.ol-shortcuts-page .settings-actions .btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.ol-shortcuts-page .settings-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 20px 0 10px;
+  padding: 0;
+}
+
+.ol-shortcuts-page .ol-shortcuts-error {
+  margin: 0 0 14px;
+  padding: 8px 12px;
+  border: 1px solid var(--ol-danger-border);
+  border-radius: 8px;
+  background: var(--ol-danger-bg);
+  color: var(--ol-danger);
+  font-size: 12.5px;
+}
+
+.ol-shortcuts-page .toast {
+  position: fixed;
+  left: 50%;
+  bottom: 20px;
+  z-index: 2147483647;
+  transform: translateX(-50%);
+  padding: 9px 15px;
+  border-radius: 11px;
+  background: rgb(28 28 30 / 0.92);
+  color: white;
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / 0.08),
+    0 12px 32px rgb(0 0 0 / 0.12);
+  font: 500 12.5px/1.55 var(--ol-ui);
+  pointer-events: none;
+}
+
+@container ol-shortcuts (max-width: 240px) {
+  .ol-shortcuts-page .shortcut-row {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+
+  .ol-shortcuts-page .shortcut-row__label {
+    flex-basis: 100%;
+  }
+
+  .ol-shortcuts-page .shortcut-row__keys {
+    flex: 1 1 auto;
+    justify-content: flex-start;
+  }
+}
+
+@media (max-width: 840px) {
+  .ol-shortcuts-page {
+    padding-bottom: 32px;
+  }
+}
