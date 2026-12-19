@@ -67,6 +67,7 @@ import {
 } from "@/features/agentbar";
 import { registerDefaultBrowserPanel } from "@/features/browser";
 import { registerDefaultCardRenderers } from "@/features/chat";
+import { createDebugStore, type DebugStore } from "@/features/debug";
 import {
   createEditorStore,
   registerDefaultEditorPanel,
@@ -156,6 +157,7 @@ export interface AppKernel extends Disposable {
   readonly editorStore: EditorStore;
   readonly terminalStore: TerminalStore;
   readonly gitStore: GitStore;
+  readonly debugStore: DebugStore;
   readonly searchStore: SearchStore;
   readonly mcpStore: McpStore;
   readonly memoryStore: MemoryStore;
@@ -529,6 +531,9 @@ export function createAppKernel(): AppKernel {
   const gitStore = createGitStore(createRuntimeGitIpcPort(), initialRoot);
   store.add(gitStore);
 
+  const debugStore = createDebugStore({ isDesktopRuntime: isTauriRuntime });
+  store.add(debugStore);
+
   let lastWorkspaceRoot = workspaceStore.getSnapshot().rootPath;
   store.add({
     dispose: workspaceStore.subscribe(() => {
@@ -600,6 +605,7 @@ export function createAppKernel(): AppKernel {
     editorStore,
     terminalStore,
     gitStore,
+    debugStore,
     searchStore,
     mcpStore,
     memoryStore,

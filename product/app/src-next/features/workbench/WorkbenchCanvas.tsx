@@ -32,6 +32,8 @@ export interface WorkbenchCanvasProps {
   terminalSlot?: ReactNode;
   /** Git 与 Worktree 面板插槽 */
   gitSlot?: ReactNode;
+  /** DAP 调试面板插槽 */
+  debugSlot?: ReactNode;
   /** 状态栏显示的当前 Git 分支名 */
   gitBranch?: string | null;
   /** 内置原生子浏览器插槽 */
@@ -56,7 +58,7 @@ export interface WorkbenchCanvasProps {
 }
 
 export type IdeCenterTab = "editor" | "chat" | "split" | "workflow" | "rea";
-export type IdeLeftTab = "files" | "search" | "git";
+export type IdeLeftTab = "files" | "search" | "git" | "debug";
 export type IdeRightTab = "browser" | "workflow" | "rea";
 
 const IDE_CENTER_TABS: ReadonlyArray<{ id: IdeCenterTab; label: string }> = [
@@ -124,7 +126,7 @@ export function WorkbenchCanvas(props: WorkbenchCanvasProps) {
     activeMode, hasDocument, sidebarOpen, rightPanelOpen, onToggleRightPanel, gitBranch,
     leftTab = "files", onLeftTabChange, centerTab = "split", onCenterTabChange,
     rightTab = "browser", onRightTabChange, terminalOpen, onTerminalOpenChange, onQuickAction,
-    fileTreeSlot, searchSlot, gitSlot, editorSlot, terminalSlot, browserSlot, workflowSlot, reaSlot,
+    fileTreeSlot, searchSlot, gitSlot, debugSlot, editorSlot, terminalSlot, browserSlot, workflowSlot, reaSlot,
     chatSlot, assistantHeader, diagnostics, className,
   } = props;
   const [leftWidth, setLeftWidth] = useState(250);
@@ -155,8 +157,9 @@ export function WorkbenchCanvas(props: WorkbenchCanvasProps) {
               <button role="tab" aria-selected={leftTab === "git"} onClick={() => onLeftTabChange?.("git")}>
                 <WorkbenchIcon name="git" size={14} />Git
               </button>
+              {leftTab === "debug" && <button role="tab" aria-selected>调试</button>}
             </div>
-            {leftTab === "files" ? fileTreeSlot : leftTab === "search" ? searchSlot :
+            {leftTab === "files" ? fileTreeSlot : leftTab === "search" ? searchSlot : leftTab === "debug" ? debugSlot :
               <div className="min-h-0 flex-1 overflow-auto p-2">{gitSlot}</div>}
             <Sash side="left" width={leftWidth} resize={setLeftWidth} collapse={props.onToggleSidebar} />
           </aside>

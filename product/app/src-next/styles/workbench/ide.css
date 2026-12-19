@@ -17,7 +17,6 @@
 .wb-tools button:disabled { cursor:not-allowed; opacity:.65; }
 .wb-run { gap:3px; padding-right:12px; margin-right:5px; position:relative; }
 .wb-run::after { content:""; position:absolute; right:0; width:1px; height:22px; background:var(--ol-line); }
-.wb-run button:last-child { opacity:.36; }
 .wb-rail-toggle { display:none; }
 .wb-popup { position:absolute; z-index:30; padding:5px; font-size:13px; border-radius:14px; background:var(--ol-glass);
   border:1px solid var(--ol-line); box-shadow:var(--ol-highlight),0 2px 6px rgb(var(--ol-rgb)/.14),0 18px 48px -12px rgb(var(--ol-rgb)/.32);

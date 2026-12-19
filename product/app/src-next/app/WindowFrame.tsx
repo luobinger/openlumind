@@ -16,11 +16,17 @@ export interface WindowFrameProps {
   onPopupChange: (open: boolean) => void;
   hasDocument: boolean;
   notifications: string;
+  debugOpen?: boolean;
+  onToggleDebug?: () => void;
+  canRunActiveFile?: boolean;
+  runFileTooltip?: string;
+  onRunActiveFile?: () => void;
 }
 
 export function WindowFrame({
   isMacOs, desktop, assistantOpen, settingsOpen, sidebarOpen, onToggleSidebar, onMenuAction, quickSettings,
   onPopupChange, hasDocument, notifications,
+  debugOpen, onToggleDebug, canRunActiveFile, runFileTooltip, onRunActiveFile,
 }: WindowFrameProps) {
   const [menu, setMenu] = useState<MenuId | "quick" | "notifications" | null>(null);
   const bar = useRef<HTMLElement>(null);
@@ -76,8 +82,22 @@ export function WindowFrame({
         <SolarIcon name={assistantOpen ? "sidebar-right-on" : "sidebar-right"} size={20} />
       </button>
       {!desktop && <div className="wb-run">
-        <button disabled title="调试面板尚未接入"><SolarIcon name="bug" size={20} /></button>
-        <button disabled title="暂不支持直接运行文件，请使用终端"><WorkbenchIcon name="play" size={20} /></button>
+        <button
+          type="button"
+          data-ol-action="toggle-debug"
+          title="调试面板"
+          aria-label="调试面板"
+          aria-pressed={Boolean(debugOpen)}
+          onClick={() => onToggleDebug?.()}
+        ><SolarIcon name="bug" size={20} /></button>
+        <button
+          type="button"
+          data-ol-action="run-active-file"
+          disabled={!(canRunActiveFile ?? hasDocument)}
+          title={runFileTooltip || ((canRunActiveFile ?? hasDocument) ? "运行当前文件" : "请先在编辑器中打开要运行的文件")}
+          aria-label="运行当前文件"
+          onClick={() => onRunActiveFile?.()}
+        ><WorkbenchIcon name="play" size={20} /></button>
       </div>}
       <button className="wb-db" disabled title="数据库工具尚未接入"><SolarIcon name="lu-database" size={20} /></button>
       <button title="切换终端 (⌃`)" onClick={() => onMenuAction?.("view.toggleTerminal")}><SolarIcon name="terminal" size={20} /></button>

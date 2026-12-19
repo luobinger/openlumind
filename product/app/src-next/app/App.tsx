@@ -15,6 +15,10 @@ import {
   getAppMetadata,
 } from "@/app/bootstrap";
 import type { MenuActionId } from "@/app/menus";
+import {
+  getRunUnsupportedMessage,
+  resolveRunCommandForFile,
+} from "@/app/runFile";
 import { installGlobalShortcuts, type ShortcutActionId } from "@/app/shortcuts";
 import { WindowFrame } from "@/app/WindowFrame";
 
@@ -25,6 +29,7 @@ import {
   ChatStreamView,
   loadAttachmentsFromPaths,
 } from "@/features/chat";
+import { DebugPanel } from "@/features/debug";
 import { GitPanel } from "@/features/git/GitPanel";
 import { McpSettingsView } from "@/features/mcp";
 import { MemoryRulesView } from "@/features/memory";
@@ -84,10 +89,16 @@ function KernelApp() {
   const [diagnostics, setDiagnostics] = useState({ error: 0, warning: 0 });
   const [entry, setEntry] = useState<"layout" | "reading" | undefined>();
   const [execution, setExecution] = useState<"agent" | "ask">("agent");
-  const hasDocument = useSyncExternalStore(useCallback((notify) => {
+  const subscribeEditor = useCallback((notify: () => void) => {
     const sub = kernel.editorStore.subscribe(notify);
     return () => sub.dispose();
-  }, [kernel]), () => !!kernel.editorStore.getSnapshot().activeTab);
+  }, [kernel]);
+  const activeFilePath = useSyncExternalStore(
+    subscribeEditor,
+    () => kernel.editorStore.getSnapshot().activeTab?.path ?? null,
+    () => kernel.editorStore.getSnapshot().activeTab?.path ?? null,
+  );
+  const hasDocument = Boolean(activeFilePath);
   useEffect(() => {
     document.documentElement.dataset.uiMode = activeMode;
     kernel.agentBarModel.update({ workspaceMode: activeMode });
@@ -375,6 +386,83 @@ function KernelApp() {
     setSettingsTabId(section ? "appearance" : tabId);
     setSettingsOpen(true);
   }, []);
+
+  const handleToggleDebug = useCallback(() => {
+    setSettingsOpen(false);
+    if (activeMode !== "ide") {
+      handleOpenSettingsTab("layout");
+      return;
+    }
+    if (sidebarOpen && leftTab === "debug") {
+      setSidebarOpen(false);
+      return;
+    }
+    setSidebarOpen(true);
+    setLeftTab("debug");
+  }, [activeMode, handleOpenSettingsTab, leftTab, sidebarOpen]);
+
+  const handleRunActiveFile = useCallback(() => {
+    if (activeMode !== "ide") {
+      handleOpenSettingsTab("layout");
+      return;
+    }
+    const filePath = kernel.editorStore.getSnapshot().activeTab?.path ?? null;
+    if (!filePath) {
+      setSessionError(getRunUnsupportedMessage(null));
+      return;
+    }
+    const command = resolveRunCommandForFile(filePath);
+    if (!command) {
+      setSessionError(getRunUnsupportedMessage(filePath));
+      return;
+    }
+    setSessionError(null);
+    setSettingsOpen(false);
+    if (window.innerWidth <= 720) {
+      setCenterTab("editor");
+      setSidebarOpen(false);
+      setRightPanelOpen(false);
+    } else if (centerTab === "chat") {
+      setCenterTab("split");
+    }
+    setTerminalOpen(true);
+
+    void (async () => {
+      try {
+        const root = kernel.workspaceStore.getSnapshot().rootPath;
+        if (root) {
+          kernel.terminalStore.setDefaultCwd(root);
+        }
+        await kernel.terminalStore.bootstrap();
+        const termSnap = kernel.terminalStore.getSnapshot();
+        let targetId = termSnap.activeSessionId ?? termSnap.sessions[0]?.id ?? null;
+        const activeSession = targetId
+          ? termSnap.sessions.find((session) => session.id === targetId)
+          : undefined;
+        if (
+          !targetId ||
+          activeSession?.exited ||
+          (kernel.isTauriRuntime && activeSession?.backendId === null)
+        ) {
+          targetId = await kernel.terminalStore.createSession(root ? { cwd: root } : {});
+        }
+        if (!kernel.isTauriRuntime) {
+          setSessionError(`网页预览模式无法执行终端命令，请在桌面端运行：${command}`);
+          return;
+        }
+        const created = kernel.terminalStore
+          .getSnapshot()
+          .sessions.find((session) => session.id === targetId);
+        if (created && created.backendId === null) {
+          setSessionError(created.error ? `终端启动失败：${created.error}` : "终端会话尚未就绪");
+          return;
+        }
+        await kernel.terminalStore.writeInput(targetId, `${command}\r`);
+      } catch (err) {
+        setSessionError(`运行文件失败：${err instanceof Error ? err.message : String(err)}`);
+      }
+    })();
+  }, [activeMode, centerTab, handleOpenSettingsTab, kernel]);
 
   const handleOpenFile = useCallback(
     (absPath: string) => {
@@ -707,6 +795,16 @@ function KernelApp() {
     searchSnapshot.quickOpenOpen ||
     currentApproval !== null;
 
+  const activeRunCommand = useMemo(
+    () => resolveRunCommandForFile(activeFilePath),
+    [activeFilePath],
+  );
+  const runFileTooltip = !activeFilePath
+    ? getRunUnsupportedMessage(null)
+    : activeRunCommand
+      ? `运行当前文件：${activeRunCommand}`
+      : getRunUnsupportedMessage(activeFilePath);
+
   return (
     <ErrorBoundary scope="app-root">
       <div className="flex h-screen w-screen flex-col overflow-hidden bg-[var(--ol-bg)] text-[var(--ol-ink)]">
@@ -716,6 +814,11 @@ function KernelApp() {
             isMacOs={kernel.isTauriRuntime && /Mac/.test(navigator.platform)}
             settingsOpen={settingsOpen}
             hasDocument={activeMode === "ide" && hasDocument}
+            debugOpen={activeMode === "ide" && sidebarOpen && leftTab === "debug"}
+            onToggleDebug={handleToggleDebug}
+            canRunActiveFile={activeMode === "ide" && Boolean(activeFilePath)}
+            runFileTooltip={runFileTooltip}
+            onRunActiveFile={handleRunActiveFile}
             sidebarOpen={sidebarOpen}
             onToggleSidebar={handleToggleSidebar}
             assistantOpen={activeMode === "desktop" ? sidebarOpen : !rightPanelOpen && (centerTab === "split" || centerTab === "chat")}
@@ -878,6 +981,13 @@ function KernelApp() {
                     </Suspense>
                   }
                   gitSlot={<GitPanel store={kernel.gitStore} />}
+                  debugSlot={
+                    <DebugPanel
+                      store={kernel.debugStore}
+                      activeFilePath={activeFilePath}
+                      workspaceRoot={workspaceSnapshot.rootPath}
+                    />
+                  }
                   browserSlot={
                     <EmbeddedBrowserPanel
                       scope={{ sessionId: activeSessionId ?? "embedded-pane-default" }}
