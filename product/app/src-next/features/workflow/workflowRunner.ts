@@ -21,6 +21,7 @@ export interface WorkflowStepReceipt {
   readonly status: WorkflowStepStatus;
   readonly attempts: number;
   readonly durationMs: number;
+  readonly exitCode?: number | null;
   readonly output?: unknown;
   readonly error?: string;
   readonly mutatedPaths: readonly string[];
@@ -42,8 +43,10 @@ export interface WorkflowStepExecContext {
   readonly assertWriteAllowed: (targetPath: string) => string;
 }
 
+export type WorkflowStepExecutor = (ctx: WorkflowStepExecContext) => Promise<unknown>;
+
 export interface WorkflowRunnerDeps {
-  readonly executeStep: (ctx: WorkflowStepExecContext) => Promise<unknown>;
+  readonly executeStep: WorkflowStepExecutor;
   readonly signal?: AbortSignal;
   readonly maxParallel?: number;
   readonly context?: Readonly<Record<string, unknown>>;
@@ -262,6 +265,8 @@ export async function runWorkflowDefinition(
     const maxAttempts = step.retries + 1;
     let attempts = 0;
     let lastError: string | undefined;
+    let lastExitCode: number | null | undefined;
+    let lastOutput: unknown;
 
     for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
       attempts = attempt;
@@ -288,6 +293,10 @@ export async function runWorkflowDefinition(
           deps.signal,
         );
         resultsById[step.id] = output;
+        const exitCode =
+          output && typeof output === "object" && "exitCode" in output
+            ? ((output as { exitCode?: number | null }).exitCode ?? null)
+            : undefined;
         updateReceipt({
           id: step.id,
           name: step.name,
@@ -295,6 +304,7 @@ export async function runWorkflowDefinition(
           status: "done",
           attempts,
           durationMs: Date.now() - stepStart,
+          exitCode,
           output,
           mutatedPaths,
         });
@@ -330,6 +340,14 @@ export async function runWorkflowDefinition(
           return;
         }
         lastError = err instanceof Error ? err.message : String(err);
+        if (err && typeof err === "object") {
+          if ("exitCode" in err) {
+            lastExitCode = (err as { exitCode?: number | null }).exitCode ?? null;
+          }
+          if ("output" in err) {
+            lastOutput = (err as { output?: unknown }).output;
+          }
+        }
       }
     }
 
@@ -340,6 +358,8 @@ export async function runWorkflowDefinition(
       status: "failed",
       attempts,
       durationMs: Date.now() - stepStart,
+      exitCode: lastExitCode,
+      output: lastOutput,
       error: lastError || "步骤执行失败",
       mutatedPaths,
     });

@@ -4,8 +4,22 @@
  * 依赖边界：仅导入 `core/ipc` 类型与同域 `features/agent` 模块，不依赖 React。
  */
 
-import type { createIpcClient } from "../../core/ipc";
+import { ipc, type createIpcClient } from "../../core/ipc";
 import type { AgentToolCall } from "./evidenceLedger";
+import {
+  BROWSER_TOOL_NAMES,
+  MCP_TOOL_NAMES,
+  TERMINAL_TASK_TOOL_NAMES,
+  handleArchiveTabularTool,
+  handleBrowserTool,
+  handleMcpTool,
+  handleTerminalTaskTool,
+  type DesktopArchiveIpcPort,
+  type DesktopBrowserIpcPort,
+  type DesktopMcpIpcPort,
+  type DesktopTabularIpcPort,
+  type DesktopTerminalIpcPort,
+} from "./desktopToolExtraHandlers";
 import { routeMachineToolCall, type MachineToolCall } from "./machineTool";
 import {
   extractFirstActionableError,
@@ -18,6 +32,20 @@ import {
 
 type FullIpcClient = ReturnType<typeof createIpcClient>;
 
+export interface SubagentSpawnRequest {
+  readonly prompt: string;
+  readonly role?: string;
+  readonly model?: string;
+  readonly workspace?: string;
+  readonly raw: Record<string, unknown>;
+}
+
+export interface SubagentSpawnResult {
+  readonly ok: boolean;
+  readonly content: string;
+  readonly raw?: unknown;
+}
+
 export interface DesktopToolIpcPorts {
   readonly files: Pick<
     FullIpcClient["files"],
@@ -28,16 +56,81 @@ export interface DesktopToolIpcPorts {
     | "listProjectFiles"
     | "searchInProject"
     | "findFilesScan"
-  >;
-  readonly tasks: Pick<FullIpcClient["tasks"], "taskRunCapture">;
+  > &
+    Partial<Pick<FullIpcClient["files"], "replaceInProject" | "replaceInFile">>;
+  readonly tasks: Pick<FullIpcClient["tasks"], "taskRunCapture"> &
+    Partial<Pick<FullIpcClient["tasks"], "list" | "taskCancelCapture" | "taskCancelStaleCaptures">>;
   readonly ai: Pick<FullIpcClient["ai"], "webSearch" | "webFetch">;
   readonly machine: Pick<FullIpcClient["machine"], "probeCommand">;
+  readonly browser?: DesktopBrowserIpcPort;
+  readonly terminal?: DesktopTerminalIpcPort;
+  readonly mcp?: DesktopMcpIpcPort;
+  readonly archive?: DesktopArchiveIpcPort;
+  readonly tabular?: DesktopTabularIpcPort;
 }
 
 export interface CreateDesktopToolDispatchOptions {
   readonly getWorkspaceRoot: () => string | null | undefined;
   readonly ipcPorts: DesktopToolIpcPorts;
   readonly operationIdPrefix?: string;
+  readonly onSpawnSubagent?: (
+    request: SubagentSpawnRequest,
+    signal: AbortSignal,
+  ) => Promise<SubagentSpawnResult>;
+}
+
+export function createDefaultDesktopToolIpcPorts(): DesktopToolIpcPorts {
+  return {
+    files: ipc.files,
+    tasks: ipc.tasks,
+    ai: ipc.ai,
+    machine: ipc.machine,
+    browser: {
+      ...ipc.browser,
+      browserPaneTabs: ipc.browserParity.browserPaneTabs,
+    },
+    terminal: ipc.terminal,
+    mcp: ipc.mcp,
+    archive: ipc.archive,
+    tabular: ipc.tabular,
+  };
+}
+
+async function computeSha256Hex(content: string): Promise<string> {
+  const bytes = new TextEncoder().encode(content);
+  const digest = await globalThis.crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+interface ParsedMultiEditItem {
+  readonly oldString: string;
+  readonly newString: string;
+  readonly replaceAll: boolean;
+}
+
+function parseMultiEditItems(raw: Record<string, unknown>): ParsedMultiEditItem[] | null {
+  const list = raw.edits;
+  if (!Array.isArray(list) || list.length === 0) {
+    return null;
+  }
+  const items: ParsedMultiEditItem[] = [];
+  for (const entry of list) {
+    if (!entry || typeof entry !== "object") return null;
+    const rec = entry as Record<string, unknown>;
+    const oldString = pickOptionalString(rec, "oldString", "old_string", "oldText", "Target", "search");
+    const newString = pickOptionalString(rec, "newString", "new_string", "newText", "Replacement", "replace");
+    if (oldString === undefined || newString === undefined || oldString.length === 0) {
+      return null;
+    }
+    items.push({
+      oldString,
+      newString,
+      replaceAll: Boolean(rec.replaceAll ?? rec.replace_all ?? false),
+    });
+  }
+  return items;
 }
 
 function isAbsolutePath(target: string): boolean {
@@ -429,6 +522,189 @@ export function createDesktopToolDispatch(options: CreateDesktopToolDispatchOpti
           return makeSuccessReceipt(operationId, toolName, call, res);
         }
 
+        case "multiedit":
+        case "multi_edit": {
+          const rawPath = pickString(raw, "path", "file_path", "target_file", "filePath");
+          const edits = parseMultiEditItems(raw);
+          if (!rawPath || !edits) {
+            return makeInvalidArgumentsReceipt(
+              operationId,
+              toolName,
+              call,
+              "missing required arguments: path and non-empty edits[{ oldString, newString }]",
+            );
+          }
+          const resolved = resolveWorkspacePath(rawPath, workspaceRoot);
+          if (!resolved) {
+            return makeFailedReceipt(operationId, toolName, call, "NO_WORKSPACE", "未打开工作区且路径为相对路径，无法执行多处编辑。", {
+              attempted: false,
+            });
+          }
+          const original = await options.ipcPorts.files.readTextFile({ path: resolved });
+          const expectedSha256 =
+            pickString(raw, "expectedSha256", "expected_sha256") ?? (await computeSha256Hex(original));
+
+          let updated = original;
+          let totalReplacements = 0;
+          for (let i = 0; i < edits.length; i += 1) {
+            const item = edits[i]!;
+            if (!updated.includes(item.oldString)) {
+              return makeFailedReceipt(
+                operationId,
+                toolName,
+                call,
+                "EDIT_TARGET_NOT_FOUND",
+                `第 ${i + 1} 处替换目标在 ${resolved} 中未找到，已中止写盘（原文件未被修改）。`,
+                { attempted: true, raw: { path: resolved, failedEditIndex: i } },
+              );
+            }
+            if (item.replaceAll) {
+              const parts = updated.split(item.oldString);
+              totalReplacements += parts.length - 1;
+              updated = parts.join(item.newString);
+            } else {
+              const idx = updated.indexOf(item.oldString);
+              updated = `${updated.slice(0, idx)}${item.newString}${updated.slice(idx + item.oldString.length)}`;
+              totalReplacements += 1;
+            }
+          }
+
+          const newHash = await options.ipcPorts.files.writeTextFileIfUnchangedHashed({
+            path: resolved,
+            expectedSha256,
+            content: updated,
+          });
+          return makeSuccessReceipt(
+            operationId,
+            toolName,
+            call,
+            `已完成 ${resolved} 的 ${edits.length} 组多处编辑（共替换 ${totalReplacements} 处，sha256=${newHash}）`,
+            {
+              mutated: totalReplacements > 0,
+              raw: {
+                command: "write_text_file_if_unchanged_hashed",
+                path: resolved,
+                edits: edits.length,
+                replacements: totalReplacements,
+                previousSha256: expectedSha256,
+                sha256: newHash,
+              },
+            },
+          );
+        }
+
+        case "replace_in_file": {
+          if (!options.ipcPorts.files.replaceInFile) {
+            return makeFailedReceipt(operationId, toolName, call, "PORT_UNAVAILABLE", "files IPC 端口缺少 replaceInFile 方法。", {
+              attempted: false,
+            });
+          }
+          const rawPath = pickString(raw, "filePath", "path", "file_path", "target_file");
+          const query = pickOptionalString(raw, "query", "oldString", "search");
+          const replacement = pickOptionalString(raw, "replacement", "newString", "replace");
+          if (!rawPath || query === undefined || query.length === 0 || replacement === undefined) {
+            return makeInvalidArgumentsReceipt(
+              operationId,
+              toolName,
+              call,
+              "missing required arguments: filePath, query, replacement",
+            );
+          }
+          const resolved = resolveWorkspacePath(rawPath, workspaceRoot);
+          if (!resolved) {
+            return makeFailedReceipt(operationId, toolName, call, "NO_WORKSPACE", "未打开工作区且路径为相对路径，无法执行文件内替换。", {
+              attempted: false,
+            });
+          }
+          const caseSensitive = Boolean(raw.caseSensitive ?? raw.case_sensitive ?? false);
+          const count = await options.ipcPorts.files.replaceInFile({
+            filePath: resolved,
+            query,
+            replacement,
+            caseSensitive,
+          });
+          return makeSuccessReceipt(operationId, toolName, call, `已在 ${resolved} 替换 ${count} 处。`, {
+            mutated: count > 0,
+            raw: { command: "replace_in_file", filePath: resolved, replacements: count },
+          });
+        }
+
+        case "replace_in_project": {
+          if (!options.ipcPorts.files.replaceInProject) {
+            return makeFailedReceipt(operationId, toolName, call, "PORT_UNAVAILABLE", "files IPC 端口缺少 replaceInProject 方法。", {
+              attempted: false,
+            });
+          }
+          const query = pickOptionalString(raw, "query", "oldString", "search");
+          const replacement = pickOptionalString(raw, "replacement", "newString", "replace");
+          if (!query || replacement === undefined) {
+            return makeInvalidArgumentsReceipt(
+              operationId,
+              toolName,
+              call,
+              "missing required arguments: query and replacement",
+            );
+          }
+          const rawRoot = pickString(raw, "root", "path") ?? ".";
+          const resolvedRoot = resolveWorkspacePath(rawRoot, workspaceRoot);
+          if (!resolvedRoot) {
+            return makeFailedReceipt(operationId, toolName, call, "NO_WORKSPACE", "未打开工作区，无法执行跨文件替换。", {
+              attempted: false,
+            });
+          }
+          const caseSensitive = Boolean(raw.caseSensitive ?? raw.case_sensitive ?? false);
+          const res = await options.ipcPorts.files.replaceInProject({
+            root: resolvedRoot,
+            query,
+            replacement,
+            caseSensitive,
+          });
+          return makeSuccessReceipt(
+            operationId,
+            toolName,
+            call,
+            `已完成跨文件替换：修改 ${res.files_changed} 个文件、共替换 ${res.replacements} 处。`,
+            {
+              mutated: res.replacements > 0,
+              raw: { command: "replace_in_project", ...res },
+            },
+          );
+        }
+
+        case "subagent": {
+          if (!options.onSpawnSubagent) {
+            return makeFailedReceipt(
+              operationId,
+              toolName,
+              call,
+              "SUBAGENT_UNAVAILABLE",
+              "当前环境未注入 subagent 执行回调（Rust 后端无直接 subagent IPC），无法模拟执行。",
+              { attempted: false },
+            );
+          }
+          const prompt = pickString(raw, "prompt", "task", "instruction");
+          if (!prompt) {
+            return makeInvalidArgumentsReceipt(operationId, toolName, call, "missing required argument: prompt");
+          }
+          const res = await options.onSpawnSubagent(
+            {
+              prompt,
+              role: pickString(raw, "role"),
+              model: pickString(raw, "model"),
+              workspace: pickString(raw, "workspace"),
+              raw,
+            },
+            signal,
+          );
+          if (!res.ok) {
+            return makeFailedReceipt(operationId, toolName, call, "SUBAGENT_FAILED", res.content, {
+              attempted: true,
+              raw: res.raw,
+            });
+          }
+          return makeSuccessReceipt(operationId, toolName, call, res.content, { raw: res.raw });
+        }
+
         case "machine": {
           const res = await routeMachineToolCall(call as MachineToolCall, {
             invokeMachineProbe: (args) => options.ipcPorts.machine.probeCommand(args),
@@ -443,6 +719,44 @@ export function createDesktopToolDispatch(options: CreateDesktopToolDispatchOpti
         }
 
         default: {
+          const helpers = {
+            operationId,
+            toolName,
+            call,
+            raw,
+            workspaceRoot,
+            resolvePath: (rawPath: string | undefined) => resolveWorkspacePath(rawPath, workspaceRoot),
+            ok: (
+              content: string,
+              opts?: { readonly mutated?: boolean; readonly exitCode?: number | null; readonly raw?: unknown },
+            ) => makeSuccessReceipt(operationId, toolName, call, content, opts),
+            fail: (
+              code: string,
+              message: string,
+              opts?: { readonly attempted?: boolean; readonly exitCode?: number | null; readonly raw?: unknown },
+            ) => makeFailedReceipt(operationId, toolName, call, code, message, opts),
+          };
+
+          if (BROWSER_TOOL_NAMES.has(toolName)) {
+            return await handleBrowserTool(options.ipcPorts.browser, helpers);
+          }
+          if (TERMINAL_TASK_TOOL_NAMES.has(toolName)) {
+            return await handleTerminalTaskTool(
+              { terminal: options.ipcPorts.terminal, tasks: options.ipcPorts.tasks },
+              helpers,
+            );
+          }
+          if (MCP_TOOL_NAMES.has(toolName)) {
+            return await handleMcpTool(options.ipcPorts.mcp, helpers);
+          }
+          const extra = await handleArchiveTabularTool(
+            { archive: options.ipcPorts.archive, tabular: options.ipcPorts.tabular },
+            helpers,
+          );
+          if (extra) {
+            return extra;
+          }
+
           return makeFailedReceipt(
             operationId,
             toolName || "unknown",

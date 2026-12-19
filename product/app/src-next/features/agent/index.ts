@@ -70,7 +70,18 @@ export {
 } from "./toolLoop";
 
 export {
+  createDefaultDesktopToolIpcPorts,
   createDesktopToolDispatch,
   type CreateDesktopToolDispatchOptions,
   type DesktopToolIpcPorts,
+  type SubagentSpawnRequest,
+  type SubagentSpawnResult,
 } from "./desktopToolDispatch";
+
+export type {
+  DesktopArchiveIpcPort,
+  DesktopBrowserIpcPort,
+  DesktopMcpIpcPort,
+  DesktopTabularIpcPort,
+  DesktopTerminalIpcPort,
+} from "./desktopToolExtraHandlers";

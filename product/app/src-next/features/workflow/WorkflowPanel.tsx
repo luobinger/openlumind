@@ -1,19 +1,31 @@
 /**
  * 声明式 Workflow 与 `test_flow` 可视化面板组件（React）。
- * 展示工作流步骤流水线状态、写范围约束标签与执行日志。
- * 全部颜色消费 `tokens.css` 语义变量（零硬编码十六进制），外包 `<ErrorBoundary scope="workflow-panel" />`。
+ * - 零假数据：已彻底移除示例假 YAML 与模拟执行；
+ * - 通过注入的 `WorkflowFilePort` 真实加载工作区 `.openlumind/workflows/*.yaml` 或 `workflows/*.yaml`；
+ * - 未绑定真实执行器时明确提示「未连接执行器」，严禁假成功；
+ * - 全部颜色消费 `tokens.css` 语义变量（零硬编码十六进制），外包 `<ErrorBoundary scope="workflow-panel" />`。
  */
 
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AlertCircle, FilePlus2, RefreshCw } from "lucide-react";
 import { ErrorBoundary } from "../../shared/ErrorBoundary";
 import { Badge, Button, Separator } from "../../shared/ui";
 import {
+  buildBlankWorkflowTemplate,
+  createWorkflowFile,
+  loadWorkspaceWorkflows,
+  type LoadedWorkflowEntry,
+  type WorkflowFilePort,
+} from "./workflowLoader";
+import {
   parseWorkflowDefinition,
   type WorkflowDefinition,
+  type WorkflowStepSpec,
 } from "./workflowParser";
 import {
   runWorkflowDefinition,
   type WorkflowRunResult,
+  type WorkflowStepExecutor,
   type WorkflowStepReceipt,
   type WorkflowStepStatus,
 } from "./workflowRunner";
@@ -21,25 +33,13 @@ import type { TestFlowPhase, TestFlowRunResult } from "./testFlowRunner";
 
 export interface WorkflowPanelProps {
   readonly initialSource?: string;
-  readonly onExecuteStep?: (stepId: string, kind: string) => Promise<unknown>;
+  readonly workspaceRoot?: string | null;
+  readonly filePort?: WorkflowFilePort;
+  readonly executor?: WorkflowStepExecutor;
+  readonly onExecuteStep?: (stepId: string, kind: string, step: WorkflowStepSpec) => Promise<unknown>;
+  readonly onCreateWorkflow?: (suggestedName: string) => Promise<string | void> | string | void;
   readonly testFlowResult?: TestFlowRunResult | null;
 }
-
-const SAMPLE_WORKFLOW_YAML = [
-  "name: sample-verification-flow",
-  "description: 示例声明式工作流与 worktree 写范围约束",
-  "writeScope:",
-  "  - product/app/src-next/features/workflow",
-  "steps:",
-  "  - id: inspect",
-  "    name: 静态检查",
-  "    kind: check",
-  "  - id: test",
-  "    name: 执行验证",
-  "    kind: run",
-  "    needs: [inspect]",
-  "    writeTargets: [product/app/src-next/features/workflow/report.log]",
-].join("\n");
 
 function getStatusBadgeVariant(
   status: WorkflowStepStatus,
@@ -61,22 +61,90 @@ function getStatusBadgeVariant(
   }
 }
 
+function formatReceiptOutputPreview(output: unknown): string | null {
+  if (output == null) return null;
+  if (typeof output === "string") return output.trim() || null;
+  if (typeof output === "object" && "output" in output) {
+    const inner = (output as { output?: unknown }).output;
+    if (typeof inner === "string") return inner.trim() || null;
+  }
+  try {
+    return JSON.stringify(output);
+  } catch {
+    return String(output);
+  }
+}
+
 function WorkflowPanelContent({
   initialSource,
+  workspaceRoot,
+  filePort,
+  executor,
   onExecuteStep,
+  onCreateWorkflow,
   testFlowResult,
 }: WorkflowPanelProps) {
-  const [source, setSource] = useState(initialSource ?? SAMPLE_WORKFLOW_YAML);
+  const [loadedWorkflows, setLoadedWorkflows] = useState<readonly LoadedWorkflowEntry[]>([]);
+  const [selectedPath, setSelectedPath] = useState<string>("");
+  const [loadingFiles, setLoadingFiles] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [source, setSource] = useState(initialSource ?? "");
+  const [creatingDraft, setCreatingDraft] = useState(Boolean(initialSource));
   const [receipts, setReceipts] = useState<readonly WorkflowStepReceipt[]>([]);
   const [runResult, setRunResult] = useState<WorkflowRunResult | null>(null);
   const [running, setRunning] = useState(false);
+  const [runtimeNotice, setRuntimeNotice] = useState<string | null>(null);
   const [logs, setLogs] = useState<readonly string[]>([]);
   const abortRef = useRef<AbortController | null>(null);
+
+  const hasExecutor = Boolean(executor || onExecuteStep);
+
+  const refreshWorkflows = useCallback(async () => {
+    if (!workspaceRoot || !filePort) {
+      setLoadedWorkflows([]);
+      setSelectedPath("");
+      return;
+    }
+    setLoadingFiles(true);
+    setLoadError(null);
+    try {
+      const result = await loadWorkspaceWorkflows(filePort, workspaceRoot);
+      setLoadedWorkflows(result.workflows);
+      if (result.errors.length > 0) {
+        setLoadError(result.errors.join("；"));
+      }
+      if (result.workflows.length > 0) {
+        const nextSelected =
+          result.workflows.find((w) => w.path === selectedPath) ?? result.workflows[0]!;
+        setSelectedPath(nextSelected.path);
+        setSource(nextSelected.source);
+        setCreatingDraft(false);
+      } else if (!initialSource) {
+        setSelectedPath("");
+        setSource("");
+      }
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : String(err));
+      setLoadedWorkflows([]);
+    } finally {
+      setLoadingFiles(false);
+    }
+  }, [workspaceRoot, filePort, selectedPath, initialSource]);
+
+  useEffect(() => {
+    if (workspaceRoot && filePort) {
+      void refreshWorkflows();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [workspaceRoot, filePort]);
 
   const parsed = useMemo<{
     definition: WorkflowDefinition | null;
     error: string | null;
   }>(() => {
+    if (!source.trim()) {
+      return { definition: null, error: null };
+    }
     try {
       return { definition: parseWorkflowDefinition(source), error: null };
     } catch (err) {
@@ -87,12 +155,74 @@ function WorkflowPanelContent({
     }
   }, [source]);
 
+  const handleSelectWorkflow = (path: string) => {
+    setSelectedPath(path);
+    const entry = loadedWorkflows.find((w) => w.path === path);
+    if (entry) {
+      setSource(entry.source);
+      setCreatingDraft(false);
+      setReceipts([]);
+      setRunResult(null);
+      setLogs([]);
+      setRuntimeNotice(null);
+    }
+  };
+
+  const handleCreateWorkflow = async () => {
+    const suggestedName = `workflow-${Date.now().toString(36).slice(-4)}`;
+    const template = buildBlankWorkflowTemplate(suggestedName);
+    setLoadError(null);
+    setRuntimeNotice(null);
+
+    if (onCreateWorkflow) {
+      try {
+        const created = await onCreateWorkflow(suggestedName);
+        if (typeof created === "string" && created.trim()) {
+          setSource(created);
+          setCreatingDraft(true);
+          return;
+        }
+        if (workspaceRoot && filePort) {
+          await refreshWorkflows();
+        }
+        return;
+      } catch (err) {
+        setLoadError(err instanceof Error ? err.message : String(err));
+        return;
+      }
+    }
+
+    if (workspaceRoot && filePort && (filePort.writeTextFile || filePort.createFile)) {
+      try {
+        const createdPath = await createWorkflowFile(filePort, workspaceRoot, suggestedName, template);
+        setSelectedPath(createdPath);
+        setSource(template);
+        setCreatingDraft(true);
+        await refreshWorkflows();
+        return;
+      } catch (err) {
+        setLoadError(err instanceof Error ? err.message : String(err));
+        return;
+      }
+    }
+
+    setSource(template);
+    setCreatingDraft(true);
+  };
+
   const handleRun = async () => {
     if (!parsed.definition || running) return;
+    if (!hasExecutor) {
+      setRuntimeNotice("未连接执行器：当前面板未绑定真实工具执行器，无法执行工作流。");
+      return;
+    }
+
     const controller = new AbortController();
     abortRef.current = controller;
     setRunning(true);
     setRunResult(null);
+    setReceipts([]);
+    setRuntimeNotice(null);
     setLogs([`[${new Date().toLocaleTimeString()}] 启动工作流：${parsed.definition.name}`]);
 
     try {
@@ -106,16 +236,20 @@ function WorkflowPanelContent({
             next[idx] = receipt;
             return next;
           });
+          const exitPart = receipt.exitCode != null ? ` (exit=${receipt.exitCode})` : "";
           setLogs((prev) => [
             ...prev,
-            `[${receipt.id}] ${receipt.status}${receipt.error ? ` — ${receipt.error}` : ""}`,
+            `[${receipt.id}] ${receipt.status}${exitPart}${receipt.error ? ` — ${receipt.error}` : ""}`,
           ]);
         },
-        executeStep: async ({ step }) => {
-          if (onExecuteStep) {
-            return onExecuteStep(step.id, step.kind);
+        executeStep: async (ctx) => {
+          if (executor) {
+            return executor(ctx);
           }
-          return { simulated: true, stepId: step.id };
+          if (onExecuteStep) {
+            return onExecuteStep(ctx.step.id, ctx.step.kind, ctx.step);
+          }
+          throw new Error("未连接执行器：无法执行工作流步骤。");
         },
       });
       setRunResult(result);
@@ -135,6 +269,7 @@ function WorkflowPanelContent({
   };
 
   const phases: readonly TestFlowPhase[] = ["setup", "run", "assert", "cleanup"];
+  const showEmptyState = !source.trim() && !creatingDraft;
 
   return (
     <div
@@ -155,12 +290,16 @@ function WorkflowPanelContent({
           alignItems: "center",
           justifyContent: "space-between",
           gap: "8px",
+          flexWrap: "wrap",
         }}
       >
         <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
           <strong style={{ fontSize: "13px" }}>
             {parsed.definition?.name || "声明式 Workflow 执行器"}
           </strong>
+          {!hasExecutor && (
+            <Badge variant="warning">未连接执行器</Badge>
+          )}
           {parsed.definition && (
             <Badge variant="accent">{parsed.definition.steps.length} 步骤</Badge>
           )}
@@ -170,15 +309,65 @@ function WorkflowPanelContent({
             </Badge>
           ))}
         </div>
-        <div style={{ display: "flex", gap: "6px" }}>
+
+        <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+          {loadedWorkflows.length > 0 && (
+            <select
+              aria-label="选择工作流文件"
+              value={selectedPath}
+              onChange={(e) => handleSelectWorkflow(e.target.value)}
+              style={{
+                height: "28px",
+                padding: "0 8px",
+                borderRadius: "var(--ol-radius)",
+                border: "1px solid var(--border-subtle)",
+                background: "var(--surface-card)",
+                color: "var(--text-primary)",
+                fontSize: "12px",
+              }}
+            >
+              {loadedWorkflows.map((wf) => (
+                <option key={wf.path} value={wf.path}>
+                  {wf.rel}
+                </option>
+              ))}
+            </select>
+          )}
+
+          {workspaceRoot && filePort && (
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={loadingFiles}
+              onClick={() => void refreshWorkflows()}
+              title="重新扫描工作区 Workflow 文件"
+            >
+              <RefreshCw size={12} />
+              刷新
+            </Button>
+          )}
+
           <Button
             size="sm"
-            variant="primary"
-            disabled={!parsed.definition || running}
-            onClick={() => void handleRun()}
+            variant="secondary"
+            onClick={() => void handleCreateWorkflow()}
           >
-            {running ? "执行中..." : "运行工作流"}
+            <FilePlus2 size={12} />
+            新建 Workflow 文件
           </Button>
+
+          {!showEmptyState && (
+            <Button
+              size="sm"
+              variant="primary"
+              disabled={!parsed.definition || running || !hasExecutor}
+              title={!hasExecutor ? "未连接执行器，无法运行工作流" : undefined}
+              onClick={() => void handleRun()}
+            >
+              {running ? "执行中..." : "运行工作流"}
+            </Button>
+          )}
+
           {running && (
             <Button size="sm" variant="danger" onClick={handleCancel}>
               取消
@@ -187,30 +376,13 @@ function WorkflowPanelContent({
         </div>
       </div>
 
-      {/* YAML/JSON 声明编辑器 */}
-      <textarea
-        value={source}
-        onChange={(e) => setSource(e.target.value)}
-        rows={8}
-        spellCheck={false}
-        aria-label="声明式工作流定义"
-        style={{
-          width: "100%",
-          padding: "8px 10px",
-          borderRadius: "var(--ol-radius)",
-          border: "1px solid var(--border-subtle)",
-          background: "var(--surface-card)",
-          color: "var(--text-primary)",
-          fontFamily: "var(--ol-mono)",
-          fontSize: "12px",
-          resize: "vertical",
-        }}
-      />
-
-      {parsed.error && (
+      {loadError && (
         <div
           role="alert"
           style={{
+            display: "flex",
+            alignItems: "flex-start",
+            gap: "6px",
             padding: "8px 10px",
             borderRadius: "var(--ol-radius)",
             border: "1px solid var(--ol-danger-border)",
@@ -219,53 +391,186 @@ function WorkflowPanelContent({
             fontSize: "12px",
           }}
         >
-          校验失败：{parsed.error}
+          <AlertCircle size={14} style={{ flexShrink: 0, marginTop: "1px" }} />
+          <span>{loadError}</span>
         </div>
       )}
 
-      {/* 步骤流水线状态 */}
-      {parsed.definition && (
-        <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-          <div style={{ fontSize: "12px", fontWeight: 600, color: "var(--text-secondary)" }}>
-            步骤流水线
-          </div>
-          {parsed.definition.steps.map((step) => {
-            const receipt = receipts.find((r) => r.id === step.id);
-            const status: WorkflowStepStatus = receipt?.status ?? "pending";
-            return (
-              <div
-                key={step.id}
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  gap: "8px",
-                  padding: "6px 10px",
-                  borderRadius: "var(--ol-radius)",
-                  border: "1px solid var(--border-subtle)",
-                  background: "var(--surface-soft)",
-                  fontSize: "12px",
-                }}
-              >
-                <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
-                  <Badge variant={getStatusBadgeVariant(status)}>{status}</Badge>
-                  <strong>{step.name}</strong>
-                  <span style={{ color: "var(--text-muted)", fontFamily: "var(--ol-mono)" }}>
-                    ({step.kind})
-                  </span>
-                  {step.needs.length > 0 && (
-                    <span style={{ color: "var(--text-muted)" }}>
-                      needs: {step.needs.join(", ")}
-                    </span>
-                  )}
-                </div>
-                <span style={{ color: "var(--text-muted)", fontFamily: "var(--ol-mono)" }}>
-                  {receipt ? `${receipt.durationMs}ms` : "-"}
-                </span>
-              </div>
-            );
-          })}
+      {runtimeNotice && (
+        <div
+          role="status"
+          style={{
+            padding: "8px 10px",
+            borderRadius: "var(--ol-radius)",
+            border: "1px solid var(--ol-warning-border)",
+            background: "var(--ol-warning-bg)",
+            color: "var(--ol-warning)",
+            fontSize: "12px",
+          }}
+        >
+          {runtimeNotice}
         </div>
+      )}
+
+      {/* 清爽空态引导 */}
+      {showEmptyState ? (
+        <div
+          data-testid="workflow-empty-state"
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: "10px",
+            padding: "28px 16px",
+            borderRadius: "var(--ol-radius)",
+            border: "1px dashed var(--border-subtle)",
+            background: "var(--surface-soft)",
+            textAlign: "center",
+          }}
+        >
+          <strong style={{ fontSize: "13px", color: "var(--text-primary)" }}>
+            {workspaceRoot ? "尚未发现工作区 Workflow 文件" : "尚未打开工作区"}
+          </strong>
+          <span style={{ fontSize: "12px", color: "var(--text-muted)", maxWidth: "420px" }}>
+            {workspaceRoot
+              ? "在 .openlumind/workflows/*.yaml 或 workflows/*.yaml 中定义声明式步骤，即可在此真实调度与回放。"
+              : "请先打开工作区目录以自动加载项目 Workflow，或点击下方按钮新建声明式 Workflow 定义。"}
+          </span>
+          <Button size="sm" variant="primary" onClick={() => void handleCreateWorkflow()}>
+            <FilePlus2 size={13} />
+            新建 Workflow 文件
+          </Button>
+        </div>
+      ) : (
+        <>
+          {/* YAML/JSON 声明编辑器 */}
+          <textarea
+            value={source}
+            onChange={(e) => setSource(e.target.value)}
+            rows={8}
+            spellCheck={false}
+            aria-label="声明式工作流定义"
+            placeholder="在此输入 JSON 或 YAML 格式的 Workflow 定义..."
+            style={{
+              width: "100%",
+              padding: "8px 10px",
+              borderRadius: "var(--ol-radius)",
+              border: "1px solid var(--border-subtle)",
+              background: "var(--surface-card)",
+              color: "var(--text-primary)",
+              fontFamily: "var(--ol-mono)",
+              fontSize: "12px",
+              resize: "vertical",
+            }}
+          />
+
+          {parsed.error && (
+            <div
+              role="alert"
+              style={{
+                padding: "8px 10px",
+                borderRadius: "var(--ol-radius)",
+                border: "1px solid var(--ol-danger-border)",
+                background: "var(--ol-danger-bg)",
+                color: "var(--ol-danger)",
+                fontSize: "12px",
+              }}
+            >
+              校验失败：{parsed.error}
+            </div>
+          )}
+
+          {/* 步骤流水线状态 */}
+          {parsed.definition && (
+            <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+              <div style={{ fontSize: "12px", fontWeight: 600, color: "var(--text-secondary)" }}>
+                步骤流水线
+              </div>
+              {parsed.definition.steps.map((step) => {
+                const receipt = receipts.find((r) => r.id === step.id);
+                const status: WorkflowStepStatus = receipt?.status ?? "pending";
+                const outputPreview = receipt ? formatReceiptOutputPreview(receipt.output) : null;
+                return (
+                  <div
+                    key={step.id}
+                    style={{
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: "4px",
+                      padding: "6px 10px",
+                      borderRadius: "var(--ol-radius)",
+                      border: "1px solid var(--border-subtle)",
+                      background: "var(--surface-soft)",
+                      fontSize: "12px",
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: "8px",
+                      }}
+                    >
+                      <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                        <Badge variant={getStatusBadgeVariant(status)}>{status}</Badge>
+                        <strong>{step.name}</strong>
+                        <span style={{ color: "var(--text-muted)", fontFamily: "var(--ol-mono)" }}>
+                          ({step.kind})
+                        </span>
+                        {step.needs.length > 0 && (
+                          <span style={{ color: "var(--text-muted)" }}>
+                            needs: {step.needs.join(", ")}
+                          </span>
+                        )}
+                        {receipt?.exitCode != null && (
+                          <Badge variant={receipt.exitCode === 0 ? "muted" : "danger"}>
+                            exit {receipt.exitCode}
+                          </Badge>
+                        )}
+                      </div>
+                      <span style={{ color: "var(--text-muted)", fontFamily: "var(--ol-mono)" }}>
+                        {receipt ? `${receipt.durationMs}ms` : "-"}
+                      </span>
+                    </div>
+
+                    {receipt?.error && (
+                      <div
+                        style={{
+                          fontFamily: "var(--ol-mono)",
+                          fontSize: "11px",
+                          color: "var(--ol-danger)",
+                          whiteSpace: "pre-wrap",
+                          wordBreak: "break-word",
+                        }}
+                      >
+                        {receipt.error}
+                      </div>
+                    )}
+
+                    {outputPreview && status === "done" && (
+                      <pre
+                        style={{
+                          margin: 0,
+                          maxHeight: "96px",
+                          overflowY: "auto",
+                          fontFamily: "var(--ol-mono)",
+                          fontSize: "11px",
+                          color: "var(--text-secondary)",
+                          whiteSpace: "pre-wrap",
+                          wordBreak: "break-word",
+                        }}
+                      >
+                        {outputPreview}
+                      </pre>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </>
       )}
 
       {/* test_flow 4 阶段状态展示 */}

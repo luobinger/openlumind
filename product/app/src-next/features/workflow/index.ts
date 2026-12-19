@@ -19,9 +19,32 @@ export {
   type WorkflowRunResult,
   type WorkflowRunnerDeps,
   type WorkflowStepExecContext,
+  type WorkflowStepExecutor,
   type WorkflowStepReceipt,
   type WorkflowStepStatus,
 } from "./workflowRunner";
+
+export {
+  WORKFLOW_SCAN_DIRS,
+  buildBlankWorkflowTemplate,
+  createDefaultWorkflowFilePort,
+  createWorkflowFile,
+  isWorkflowYamlPath,
+  loadWorkspaceWorkflows,
+  type LoadWorkspaceWorkflowsResult,
+  type LoadedWorkflowEntry,
+  type WorkflowFilePort,
+} from "./workflowLoader";
+
+export {
+  WorkflowStepExecutionError,
+  createDesktopWorkflowExecutor,
+  type CreateDesktopWorkflowExecutorOptions,
+  type WorkflowStepExecutionOutput,
+  type WorkflowToolCall,
+  type WorkflowToolDispatchFn,
+  type WorkflowToolReceipt,
+} from "./workflowExecutor";
 
 export {
   runTestFlow,
