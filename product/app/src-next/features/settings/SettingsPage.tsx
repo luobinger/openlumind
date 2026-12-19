@@ -1,13 +1,16 @@
 /**
  * 全窗口设置主组件：
- * - 右上角极简 × 关闭按钮 + Esc 快捷键退出；
- * - 左栏 244px 可折叠导航（窄条模式持久写入 ol_settings_nav_collapsed_v1）+ 搜索框 + 4 固定分组（搜索自动展开）；
- * - 右侧内容区从 ContributionRegistry<SettingsTabContribution> 动态加载激活页签，包独立 ErrorBoundary。
+ * - 原版同构的左栏分组、搜索、快捷跳转与右侧滚动内容区；
+ * - 兼容旧内部 tab ID（layout / reading / privacy / personalization / plugins / experiments 等）；
+ * - 动态加载 ContributionRegistry<SettingsTabContribution>，并保留现有 customTabRenderers / slot。
  */
 
 import {
+  Fragment,
+  useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
   type ComponentType,
@@ -19,14 +22,18 @@ import type {
 } from "../../core/registry";
 import type { StorageLike } from "../../core/storage";
 import { ErrorBoundary } from "../../shared/ErrorBoundary";
-import { SolarIcon, type SolarIconName } from "../../shared/icons";
-import { Button, cn } from "../../shared/ui";
+import { SolarIcon, type SolarIconName } from "../../shared/icons/solarIcons";
+import { cn } from "../../shared/ui";
+import { SettingsSearchTarget } from "./SettingsSections";
 import { getSettingsTabVisualSpec } from "./defaultSettingsTabs";
 import {
   filterSettingsTabs,
+  searchSettings,
+  type SettingsHit,
   readSettingsNavCollapsedState,
   readSettingsRailCollapsed,
   resolveNavGroupCollapsed,
+  resolveSettingsTabId,
   setSettingsNavGroupCollapsedState,
   setSettingsRailCollapsed,
 } from "./settingsModel";
@@ -62,7 +69,7 @@ type LoadedTabMap = Readonly<Record<string, ComponentType<SettingsTabComponentPr
 
 function resolveTabIcon(id: string): SolarIconName {
   const spec = getSettingsTabVisualSpec(id);
-  return (spec?.iconName as SolarIconName | undefined) ?? "gear";
+  return spec?.iconName ?? "gear";
 }
 
 export function SettingsPage({
@@ -76,7 +83,7 @@ export function SettingsPage({
   extensionsSlot,
   workspaceRoots,
   appMetadata,
-  initialTabId = "appearance",
+  initialTabId = "general",
   tabRequest,
   storage,
   onClose,
@@ -92,12 +99,28 @@ export function SettingsPage({
     () => registry.getSnapshot(),
   );
 
-  const [activeTabId, setActiveTabId] = useState<string>(initialTabId);
+  const normalizedInitialTab = resolveSettingsTabId(initialTabId);
+  const [activeTabId, setActiveTabId] = useState<string>(normalizedInitialTab);
   useEffect(() => {
-    setActiveTabId(initialTabId);
+    setActiveTabId(normalizedInitialTab);
+  }, [normalizedInitialTab, tabRequest]);
+
+  const [searchQuery, setSearchQuery] = useState("");
+  const [hitIndex, setHitIndex] = useState(0);
+  const [target, setTarget] = useState<SettingsHit | null>(null);
+  const hits = useMemo(() => searchSettings(tabs, searchQuery), [tabs, searchQuery]);
+  const selected = Math.min(hitIndex, hits.length - 1);
+
+  useEffect(() => {
+    setTarget(null);
+    setSearchQuery("");
   }, [initialTabId, tabRequest]);
-  const [searchQuery, setSearchQuery] = useState<string>("");
-  const [narrowMenu, setNarrowMenu] = useState(false);
+
+  useEffect(() => {
+    if (selected >= 0) {
+      document.getElementById("settings-hit-" + selected)?.scrollIntoView({ block: "nearest" });
+    }
+  }, [selected, hits]);
   const [railCollapsed, setRailCollapsed] = useState<boolean>(() =>
     readSettingsRailCollapsed(storage),
   );
@@ -106,25 +129,8 @@ export function SettingsPage({
   );
   const [loadedComponents, setLoadedComponents] = useState<LoadedTabMap>({});
   const [loadError, setLoadError] = useState<string | null>(null);
-
-  // Esc 快捷键退出设置页（输入框内按 Esc 若有搜索词则先清空搜索，再退出）
-  useEffect(() => {
-    if (typeof window === "undefined") {
-      return;
-    }
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") {
-        return;
-      }
-      if (event.defaultPrevented) {
-        return;
-      }
-      event.preventDefault();
-      onClose?.();
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [onClose]);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const contentRef = useRef<HTMLElement | null>(null);
 
   const filterResult = useMemo(
     () => filterSettingsTabs(tabs, searchQuery),
@@ -136,10 +142,13 @@ export function SettingsPage({
     if (exact) {
       return exact;
     }
-    return filterResult.matchedTabs[0] ?? tabs[0];
+    return (
+      filterResult.matchedTabs[0] ??
+      tabs.find((item) => item.id === "general") ??
+      tabs[0]
+    );
   }, [tabs, activeTabId, filterResult.matchedTabs]);
 
-  // 动态加载激活页签组件（若已由 customTabRenderers 接管则跳过）
   useEffect(() => {
     if (!resolvedActiveTab) {
       return;
@@ -160,24 +169,76 @@ export function SettingsPage({
         if (cancelled) {
           return;
         }
-        const Comp = mod.default as ComponentType<SettingsTabComponentProps>;
-        setLoadedComponents((prev) => ({ ...prev, [resolvedActiveTab.id]: Comp }));
+        setLoadedComponents((prev) => ({
+          ...prev,
+          [resolvedActiveTab.id]: mod.default as ComponentType<SettingsTabComponentProps>,
+        }));
       })
-      .catch((err: unknown) => {
+      .catch((error: unknown) => {
         if (cancelled) {
           return;
         }
-        setLoadError(err instanceof Error ? err.message : "设置模块加载失败");
+        setLoadError(error instanceof Error ? error.message : "设置模块加载失败");
       });
     return () => {
       cancelled = true;
     };
-  }, [resolvedActiveTab, loadedComponents]);
+  }, [resolvedActiveTab, loadedComponents, customTabRenderers]);
+
+  useEffect(() => {
+    if (contentRef.current) {
+      contentRef.current.scrollTop = 0;
+    }
+  }, [resolvedActiveTab?.id, tabRequest]);
+
+  // Esc：先关闭页面内菜单；搜索框内有词时先清空；否则退出设置页。
+  useEffect(() => {
+    if (typeof window === "undefined") {
+      return;
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) {
+        return;
+      }
+      const target = event.target;
+      if (
+        document.querySelector('dialog[open], [role="dialog"][data-state="open"], [role="alertdialog"]') ||
+        (target instanceof Element && target.closest(".ol-settings-select.is-open"))
+      ) {
+        return;
+      }
+      if (searchQuery.trim()) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        setSearchQuery("");
+        requestAnimationFrame(() => searchInputRef.current?.focus());
+        return;
+      }
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      onClose?.();
+    };
+    window.addEventListener("keydown", handleKeyDown, true);
+    return () => window.removeEventListener("keydown", handleKeyDown, true);
+  }, [onClose, searchQuery]);
+
+  const openTab = useCallback((rawId: string) => {
+    setActiveTabId(resolveSettingsTabId(rawId));
+    setSearchQuery("");
+    setTarget(null);
+  }, []);
 
   const handleToggleRail = () => {
+    setSearchQuery("");
     const next = !railCollapsed;
     setRailCollapsed(next);
     setSettingsRailCollapsed(next, storage);
+  };
+
+  const chooseHit = (hit: SettingsHit) => {
+    setActiveTabId(hit.id);
+    setTarget({ ...hit });
+    if (!hit.section && contentRef.current) contentRef.current.scrollTop = 0;
   };
 
   const handleToggleNavGroup = (group: string) => {
@@ -193,104 +254,135 @@ export function SettingsPage({
   const ActiveTabComponent = resolvedActiveTab
     ? loadedComponents[resolvedActiveTab.id]
     : undefined;
+  const isSearching = filterResult.isSearching;
 
   return (
     <section
-      aria-label="全窗口设置"
+      role="dialog"
+      aria-modal="true"
+      aria-label="设置"
       className={cn(
         "feature-panel flex h-full w-full flex-col overflow-hidden bg-[var(--ol-paper)] text-[var(--ol-text)]",
         className,
       )}
+      data-ol-settings-page={resolvedActiveTab?.id ?? "none"}
     >
-      {/* 主体两栏 */}
-      <div
-        className="grid min-h-0 flex-1"
-        style={{
-          gridTemplateColumns: railCollapsed
-            ? "58px minmax(0, 1fr)"
-            : "var(--settings-width, 244px) minmax(0, 1fr)",
-        }}
-      >
-        {/* 左栏导航 */}
+      <div className="feature-panel__sheet flex h-full w-full flex-col">
+        <header className="feature-panel__head">
+        <div className="feature-panel__title">
+          <SolarIcon name="gear" size={15} />
+          <span>设置</span>
+        </div>
+        {onClose ? (
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="关闭设置"
+            title="关闭设置 (Esc)"
+            data-testid="settings-back-btn"
+            className="feature-panel__close"
+          >
+            ×
+          </button>
+        ) : null}
+        </header>
+
+        <div
+          className="feature-panel__main grid min-h-0 flex-1"
+          style={
+            railCollapsed
+              ? { gridTemplateColumns: "58px minmax(0, 1fr)" }
+              : undefined
+          }
+        >
         <aside
           aria-label="设置导航"
-          data-expanded={narrowMenu}
           data-rail-collapsed={railCollapsed ? "1" : "0"}
-          className="flex min-h-0 flex-col border-r border-[var(--ol-line)] bg-[var(--ol-rail)]"
+          className="feature-panel__rail flex min-h-0 flex-col border-r border-[var(--ol-line)] bg-[var(--ol-rail)]"
         >
-          <div className="wb-search-row flex items-center gap-1.5 px-2.5 pt-3 pb-2">
+          <div className="wb-search-row">
             {!railCollapsed ? (
-              <div className="feature-search flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-[9px] border border-[var(--border-subtle)] bg-[var(--surface-card)] px-2.5">
+              <div className="feature-search">
                 <SolarIcon
                   name="search"
                   size={14}
-                  className="shrink-0 text-[var(--text-muted)]"
+                  className="shrink-0 text-[var(--ol-muted)]"
                 />
                 <input
+                  ref={searchInputRef}
                   type="search"
                   value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.currentTarget.value)}
+                  aria-controls={isSearching ? "settings-hits" : undefined}
+                  aria-activedescendant={selected >= 0 ? "settings-hit-" + selected : undefined}
+                  onChange={(event) => {
+                    setHitIndex(0);
+                    setSearchQuery(event.currentTarget.value);
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.nativeEvent.isComposing || !hits.length) return;
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      chooseHit(hits[selected]!);
+                    } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                      event.preventDefault();
+                      setHitIndex((selected + (event.key === "ArrowDown" ? 1 : -1) + hits.length) % hits.length);
+                    }
+                  }}
                   placeholder="搜索设置"
                   aria-label="搜索设置"
-                  className="feature-search__input min-w-0 flex-1 bg-transparent text-[13px] text-[var(--ol-ink)] placeholder:text-[var(--text-muted)] focus:outline-none"
+                  className="feature-search__input min-w-0 flex-1 bg-transparent"
                 />
                 {searchQuery.trim().length > 0 ? (
                   <button
                     type="button"
                     aria-label="清空搜索"
-                    onClick={() => setSearchQuery("")}
-                    className="ol-settings-search-clear inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-[5px] text-sm text-[var(--text-muted)] hover:bg-[var(--ol-hover)] hover:text-[var(--ol-ink)]"
+                    onClick={() => {
+                      setSearchQuery("");
+                      searchInputRef.current?.focus();
+                    }}
+                    className="ol-settings-search-clear"
                   >
                     ×
                   </button>
                 ) : null}
               </div>
             ) : null}
-
-            <Button
-              variant="icon"
-              size="sm"
-              onClick={() => {
-                if (window.matchMedia("(max-width: 760px)").matches) {
-                  if (railCollapsed) handleToggleRail();
-                  setNarrowMenu(!narrowMenu);
-                } else handleToggleRail();
-              }}
-              aria-label={railCollapsed ? "展开设置导航栏" : "折叠设置导航栏"}
-              title={railCollapsed ? "展开导航" : "折叠为窄条"}
-              data-testid="settings-rail-toggle"
-            >
-              <SolarIcon name="sidebar-left" size={16} />
-            </Button>
           </div>
 
-          <nav className="min-h-0 flex-1 overflow-y-auto px-2.5 pb-4">
-            {filterResult.groups.length === 0 ? (
-              !railCollapsed ? (
-                <div className="px-3 py-6 text-center text-xs text-[var(--text-muted)]">
-                  未找到匹配的设置项
-                </div>
-              ) : null
-            ) : (
-              filterResult.groups.map(({ group, tabs: groupTabs }, groupIndex) => {
+          {isSearching ? (
+            <div id="settings-hits" role="listbox" aria-label="搜索结果"
+              className="feature-search__results min-h-0 flex-1 overflow-y-auto">
+              {!hits.length && <div className="feature-search__empty px-3 py-6 text-center text-xs text-[var(--ol-muted)]">未找到相关设置</div>}
+              {hits.map((hit, index) => (
+                <button type="button" role="option" id={"settings-hit-" + index}
+                  key={[hit.id, hit.section, hit.label, index].join("-")} aria-selected={index === selected}
+                  className={cn("feature-search__hit", index === selected && "is-active")}
+                  onMouseEnter={() => setHitIndex(index)} onClick={() => {
+                    setHitIndex(index);
+                    chooseHit(hit);
+                  }}>
+                  <span className="feature-search__name">{hit.label}</span>
+                  <span className="feature-search__where">{hit.where}</span>
+                </button>
+              ))}
+            </div>
+          ) : (
+          <nav
+            className="feature-panel__tabs min-h-0 flex-1 overflow-y-auto"
+            aria-label="设置页面"
+          >
+            {filterResult.groups.map(({ group, tabs: groupTabs }) => {
                 const isGroupCollapsed = railCollapsed
                   ? false
                   : resolveNavGroupCollapsed({
                       group,
                       savedNavState: navCollapsedMap,
-                      isSearching: filterResult.isSearching,
+                      isSearching,
                       autoExpandedGroups: filterResult.autoExpandedGroups,
                       activeTabGroup: resolvedActiveTab?.group,
                     });
-
                 return (
-                  <div
-                    key={group}
-                    className={cn(
-                      "mb-1.5",
-                      groupIndex > 0 && !railCollapsed && "mt-2.5 border-t border-[var(--ol-line)] pt-2",
-                    )}
-                  >
+                  <Fragment key={group}>
                     {!railCollapsed ? (
                       <button
                         type="button"
@@ -298,78 +390,72 @@ export function SettingsPage({
                         data-ol-nav-collapsible="1"
                         data-ol-nav-collapsed={isGroupCollapsed ? "1" : "0"}
                         onClick={() => handleToggleNavGroup(group)}
-                        className="flex w-full cursor-pointer items-center justify-between rounded-[6px] px-2 py-1 text-left text-[11px] font-medium text-[var(--text-muted)] transition-colors hover:text-[var(--ol-ink)]"
+                        className="feature-tab__group"
                       >
                         <span className="truncate">{group}</span>
                         <SolarIcon
                           name="chevron"
                           size={12}
-                          className={cn(
-                            "ol-nav-group__chev shrink-0 opacity-65 transition-transform",
-                            !isGroupCollapsed && "rotate-90",
-                          )}
+                          className="ol-nav-group__chev shrink-0"
                         />
                       </button>
                     ) : null}
-
-                    {!isGroupCollapsed ? (
-                      <div className="mt-0.5 flex flex-col gap-0.5">
-                        {[...groupTabs].sort((a,b) => Number(b.id === "general") - Number(a.id === "general")).map((tab) => {
+                    {!isGroupCollapsed
+                      ? groupTabs.map((tab) => {
                           const isActive = resolvedActiveTab?.id === tab.id;
                           return (
                             <button
                               key={tab.id}
                               type="button"
                               aria-current={isActive ? "page" : undefined}
-                              aria-label={tab.title} title={tab.title}
-                              onClick={() => { setActiveTabId(tab.id); setNarrowMenu(false); }}
+                              aria-label={tab.title}
+                              title={tab.title}
+                              data-ol-tab-id={tab.id}
+                              onClick={() => openTab(tab.id)}
                               className={cn(
-                                "relative flex w-full cursor-pointer items-center gap-2.5 rounded-[7px] px-2.5 py-1.5 text-left text-[13.5px] transition-colors",
-                                railCollapsed && "justify-center px-0",
-                                isActive
-                                  ? "is-active bg-[var(--ol-hover)] font-medium text-[var(--ol-ink)]"
-                                  : "text-[var(--ol-text)] hover:bg-[var(--ol-hover)] hover:text-[var(--ol-ink)]",
+                                "feature-tab",
+                                isActive && "is-active",
+                                railCollapsed && "is-rail",
                               )}
                             >
                               <SolarIcon
                                 name={resolveTabIcon(tab.id)}
                                 size={16}
-                                className={cn(
-                                  "ic shrink-0",
-                                  isActive
-                                    ? "text-[var(--ol-ink)]"
-                                    : "text-[var(--text-muted)]",
-                                )}
+                                className="ic shrink-0"
                               />
-                              {!railCollapsed ? (
-                                <span className="truncate">{tab.title}</span>
-                              ) : null}
+                              {!railCollapsed ? <span>{tab.title}</span> : null}
                             </button>
                           );
-                        })}
-                      </div>
-                    ) : null}
-                  </div>
+                        })
+                      : null}
+                  </Fragment>
                 );
-              })
-            )}
+              })}
           </nav>
-        </aside>
+          )}
 
-        {/* 右侧内容区：右上角极简关闭按钮 + 独立 ErrorBoundary 隔离 */}
-        <main className="relative min-h-0 min-w-0 overflow-y-auto bg-[var(--ol-paper)] px-4 pt-9 md:px-12">
-          {onClose ? (
+          <div className="feature-panel__rail-footer">
             <button
               type="button"
-              onClick={onClose}
-              aria-label="关闭设置"
-              title="关闭设置 (Esc)"
-              data-testid="settings-back-btn"
-              className="fixed top-[57px] right-4 z-10 inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-[7px] text-base leading-none text-[var(--text-muted)] transition-colors hover:bg-[var(--ol-hover)] hover:text-[var(--ol-ink)]"
+              data-testid="settings-rail-toggle"
+              aria-label={railCollapsed ? "展开设置导航栏" : "折叠设置导航栏"}
+              title={railCollapsed ? "展开导航" : "折叠为窄条"}
+              onClick={handleToggleRail}
+              className="feature-panel__rail-toggle"
             >
-              ×
+              <SolarIcon name="sidebar-left" size={16} />
+              {!railCollapsed ? <span>折叠导航</span> : null}
             </button>
-          ) : null}
+          </div>
+        </aside>
+
+        <main
+          ref={contentRef}
+          className="feature-panel__body min-h-0 min-w-0 overflow-y-auto"
+          data-page={resolvedActiveTab?.id ?? ""}
+          data-searching={isSearching ? "1" : "0"}
+        >
+          <SettingsSearchTarget.Provider value={target}>
           <ErrorBoundary
             scope="settings-content"
             resetKeys={[resolvedActiveTab?.id ?? "none"]}
@@ -377,16 +463,19 @@ export function SettingsPage({
             {resolvedActiveTab && customTabRenderers?.[resolvedActiveTab.id] ? (
               customTabRenderers[resolvedActiveTab.id]!()
             ) : loadError ? (
-              <div
-                role="alert"
-                className="mx-auto max-w-[640px] rounded-[12px] border border-[var(--ol-danger-border)] bg-[var(--ol-danger-bg)] p-4 text-sm text-[var(--ol-danger)]"
-              >
+              <div role="alert" className="mx-auto max-w-[640px] rounded-[12px] border border-[var(--ol-danger-border)] bg-[var(--ol-danger-bg)] p-4 text-sm text-[var(--ol-danger)]">
                 设置页加载失败：{loadError}
               </div>
             ) : resolvedActiveTab && ActiveTabComponent ? (
               <ActiveTabComponent
                 tab={resolvedActiveTab}
-                appearancePort={appearancePort}
+                key={resolvedActiveTab.id}
+                appearancePort={appearancePort && {
+                  ...appearancePort,
+                  entry: !target && initialTabId === "reading" ? "reading"
+                    : !target && initialTabId === "layout" ? "layout"
+                    : target ? undefined : appearancePort.entry,
+                }}
                 generalPort={generalPort}
                 securityPort={securityPort}
                 updaterPort={updaterPort}
@@ -396,14 +485,17 @@ export function SettingsPage({
                 workspaceRoots={workspaceRoots}
                 storage={storage}
                 appMetadata={appMetadata}
+                onOpenTab={openTab}
               />
             ) : (
-              <div className="mx-auto max-w-[880px] py-12 text-center text-sm text-[var(--text-muted)]">
+              <div className="mx-auto max-w-[880px] py-12 text-center text-sm text-[var(--ol-muted)]">
                 正在加载设置页...
               </div>
             )}
           </ErrorBoundary>
+          </SettingsSearchTarget.Provider>
         </main>
+        </div>
       </div>
     </section>
   );

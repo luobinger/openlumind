@@ -144,8 +144,8 @@ export function McpSettingsView({ store, className }: McpSettingsViewProps) {
       <header className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--ol-line)] pb-3.5">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-[20px] font-semibold leading-tight text-[var(--ol-ink)]">
-              MCP 服务
+            <h2 className="text-[22px] font-semibold leading-tight tracking-[-0.015em] text-[var(--ol-ink)]">
+              MCP
             </h2>
             <Badge variant="default">{snapshot.servers.length} 项</Badge>
             {snapshot.workspaceRoot ? (

@@ -412,15 +412,15 @@ function ModelsWorkspace({
       )}
 
       <Tabs value={activeTab} onValueChange={setActiveTab}>
-        <div className="flex items-center justify-between gap-2">
-          <TabsList>
+        <div className="ol-models-toolbar flex items-center justify-between gap-2">
+          <TabsList className="ol-models-tabs">
             <TabsTrigger value="registry">模型注册表 ({snapshot.models.length})</TabsTrigger>
             <TabsTrigger value="editor">
               {form.editingId ? "编辑模型" : "新增自定义模型"}
             </TabsTrigger>
             <TabsTrigger value="discover">一键发现</TabsTrigger>
           </TabsList>
-          <div className="flex items-center gap-1.5">
+          <div className="ol-models-actions flex items-center gap-1.5">
             {(gatewayClient || onRefreshModels) && (
               <Button
                 type="button"
@@ -730,13 +730,13 @@ function ModelsWorkspace({
 export function ModelsSettingsView(props: ModelsSettingsViewProps) {
   return (
     <ErrorBoundary scope="model-dialog">
-      <div className="mx-auto flex w-full max-w-[880px] flex-col gap-4">
-        <header className="border-b border-[var(--border-subtle)] pb-3">
-          <h2 className="text-[20px] font-semibold text-[var(--text-primary)]">
-            模型与 0600 凭据库
+      <div className="ol-settings-hosted-page mx-auto flex w-full max-w-[880px] flex-col gap-4">
+        <header className="tool-head border-b border-[var(--border-subtle)] pb-3">
+          <h2 className="text-[22px] font-semibold leading-tight tracking-[-0.015em] text-[var(--ol-ink)]">
+            模型管理
           </h2>
-          <p className="mt-1 text-xs text-[var(--text-muted)]">
-            管理托管模型、自定义上游端点、上下文窗口与本机模型发现。
+          <p className="mt-1 text-[13px] text-[var(--ol-muted)]">
+            管理托管模型、自定义上游端点、上下文窗口与本机模型发现；原版按分组隐藏模型与安全认证筛选尚未接入。
           </p>
         </header>
         <ModelsWorkspace {...props} />

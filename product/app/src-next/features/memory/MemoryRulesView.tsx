@@ -45,7 +45,7 @@ export function MemoryRulesView({ store, className }: MemoryRulesViewProps) {
   if (store.unavailableReason) {
     return (
       <section className="mx-auto flex w-full max-w-[960px] flex-col gap-3">
-        <h2 className="text-[20px] font-semibold text-[var(--ol-ink)]">记忆与规则</h2>
+        <h2 className="text-[22px] font-semibold leading-tight tracking-[-0.015em] text-[var(--ol-ink)]">个性化</h2>
         <p role="status" className="text-sm text-[var(--ol-muted)]">{store.unavailableReason}</p>
       </section>
     );
@@ -125,21 +125,21 @@ function MemoryEditor({ store, className }: MemoryRulesViewProps) {
   };
 
   return (
-    <div className={cn("mx-auto flex w-full max-w-[960px] flex-col gap-4", className)}>
+    <div className={cn("ol-settings-hosted-page mx-auto flex w-full max-w-[880px] flex-col gap-4", className)}>
       <header className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--ol-line)] pb-3.5">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-[20px] font-semibold leading-tight text-[var(--ol-ink)]">
-              记忆与规则
+            <h2 className="text-[22px] font-semibold leading-tight tracking-[-0.015em] text-[var(--ol-ink)]">
+              个性化
             </h2>
             <Badge variant="default">
               {snapshot.memories.length} 记忆 / {snapshot.rules.length} 规则
             </Badge>
           </div>
-          <p className="mt-1 truncate text-[12.5px] text-[var(--ol-muted)]">
+          <p className="mt-1 truncate text-[13px] text-[var(--ol-muted)]">
             {snapshot.personalMemoryDir
-              ? `全局记忆：${snapshot.personalMemoryDir}`
-              : "管理 ~/.openlumind 下的长期记忆、全局规则与当前项目约定文件。"}
+              ? `这个项目记得的事、你的要求与规则都在这里；全局记忆：${snapshot.personalMemoryDir}`
+              : "管理 ~/.openlumind 下的长期记忆、全局规则与当前项目约定文件；自适应旋钮尚未接入。"}
           </p>
         </div>
 

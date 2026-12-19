@@ -61,8 +61,8 @@ export function SkillsSettingsView({ store, className }: SkillsSettingsViewProps
       <header className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--ol-line)] pb-3.5">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-[20px] font-semibold leading-tight text-[var(--ol-ink)]">
-              Skills 技能中心
+            <h2 className="text-[22px] font-semibold leading-tight tracking-[-0.015em] text-[var(--ol-ink)]">
+              技能
             </h2>
             <Badge variant="default">{snapshot.skills.length} 项</Badge>
           </div>

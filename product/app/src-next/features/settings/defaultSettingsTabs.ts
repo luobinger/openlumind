@@ -1,21 +1,25 @@
 /**
  * 微内核默认设置页签注册表绑定。
- * 依赖边界：仅依赖 core/registry、shared/disposable 与 react 类型，可直接被 Node 单测导入。
+ *
+ * 页面 ID 优先沿用装配层（app/）已经接入旧深链接与 customTabRenderers 的规范 ID；
+ * 原版页名通过 settingsModel 中的别名映射兼容，不在 app/ 层制造第二套 ID。
  */
 
+import type { SolarIconName } from "../../shared/icons/solarIcons";
 import type { ComponentType } from "react";
 import type {
   ContributionRegistry,
   SettingsTabContribution,
 } from "../../core/registry";
 import { DisposableStore, type Disposable } from "../../shared/disposable";
+import { resolveSettingsTabId } from "./settingsModel";
 
 export interface SettingsTabVisualSpec {
   readonly id: string;
   readonly group: string;
   readonly title: string;
   readonly description: string;
-  readonly iconName: string;
+  readonly iconName: SolarIconName;
   readonly order: number;
   readonly keywords: readonly string[];
 }
@@ -23,29 +27,51 @@ export interface SettingsTabVisualSpec {
 export const DEFAULT_SETTINGS_TAB_SPECS: readonly SettingsTabVisualSpec[] =
   Object.freeze([
     {
+      id: "general",
+      group: "设置",
+      title: "常规",
+      description: "语言、窗口行为、通知与恢复默认设置。",
+      iconName: "gear",
+      order: 10,
+      keywords: [
+        "常规",
+        "通用",
+        "软件语言",
+        "语言",
+        "国家",
+        "地区",
+        "时间线",
+        "窗口关闭",
+        "隐藏到后台",
+        "通知",
+        "恢复默认",
+        "general",
+        "language",
+        "locale",
+        "window",
+        "timeline",
+        "notification",
+      ],
+    },
+    {
       id: "appearance",
       group: "设置",
       title: "外观",
-      description: "界面主题、macOS 原生材质、V3 静奢阅读配色与排版滑块",
+      description: "浅色 / 深色缩略图、布局、界面缩放与阅读排版。",
       iconName: "appearance",
-      order: 10,
+      order: 11,
       keywords: [
         "外观",
-        "界面模式",
-        "IDE 编辑模式",
-        "Agent 智能模式",
-        "布局",
-        "阅读",
-        "主题",
-        "深色",
         "浅色",
+        "深色",
         "跟随系统",
-        "材质",
-        "配色",
-        "松烟玫瑰",
-        "千里青绿",
-        "羊绒焦糖",
-        "单色",
+        "界面模式",
+        "布局",
+        "IDE",
+        "Agent",
+        "界面缩放",
+        "阅读",
+        "正文阅读",
         "正文字体",
         "系统黑体",
         "宋体",
@@ -55,8 +81,15 @@ export const DEFAULT_SETTINGS_TAB_SPECS: readonly SettingsTabVisualSpec[] =
         "行距",
         "段距",
         "代码块主题",
-        "瓷白",
-        "石墨",
+        "配色",
+        "松烟玫瑰",
+        "千里青绿",
+        "羊绒焦糖",
+        "单色",
+        "材质",
+        "小戴",
+        "应用图标",
+        "软件皮肤",
         "appearance",
         "reading",
         "theme",
@@ -67,131 +100,320 @@ export const DEFAULT_SETTINGS_TAB_SPECS: readonly SettingsTabVisualSpec[] =
       ],
     },
     {
-      id: "general",
+      id: "editor",
       group: "设置",
-      title: "通用",
-      description: "界面语言、整体缩放提示与窗口关闭行为说明",
-      iconName: "gear",
-      order: 20,
+      title: "编辑器",
+      description: "代码编辑器的字体、显示、自动处理与终端运行态。",
+      iconName: "code",
+      order: 12,
       keywords: [
-        "通用",
-        "语言",
-        "界面缩放",
-        "缩放",
-        "关闭行为",
-        "窗口",
-        "general",
-        "language",
-        "zoom",
-        "window",
-        "close",
+        "编辑器",
+        "字体",
+        "字号",
+        "行高",
+        "自动换行",
+        "Tab 宽度",
+        "空白字符",
+        "光标动画",
+        "代码缩略图",
+        "粘性滚动",
+        "括号配对着色",
+        "自动保存",
+        "终端",
+        "回滚行数",
+        "Monaco",
+        "editor",
+        "font",
+        "wrap",
+        "minimap",
       ],
     },
     {
-      id: "models",
-      group: "AI",
-      title: "模型与网关",
-      description: "本地大脑网关与 0600 凭据库接入状态（实际端口以运行时地址为准）",
-      iconName: "models",
-      order: 30,
+      id: "shortcuts",
+      group: "设置",
+      title: "快捷键",
+      description: "查看键盘快捷键。",
+      iconName: "command",
+      order: 13,
       keywords: [
-        "模型",
-        "网关",
-        "8787",
-        "凭据库",
-        "0600",
-        "API",
-        "Provider",
-        "models",
-        "gateway",
-        "credentials",
+        "快捷键",
+        "键盘",
+        "keymap",
+        "Cmd",
+        "Esc",
+        "shortcut",
+        "shortcuts",
+        "修改快捷键",
+      ],
+    },
+    {
+      id: "agent",
+      group: "AI",
+      title: "智能体",
+      description: "AI 的说话、审批、跟随、工作流与提醒运行态。",
+      iconName: "bot",
+      order: 20,
+      keywords: [
+        "智能体",
+        "AI",
+        "说话风格",
+        "改动前审批",
+        "审批",
+        "实时跟随",
+        "主动性",
+        "Git",
+        "提交署名",
+        "工作流",
+        "ultracode",
+        "提醒卡",
+        "agent",
+        "approval",
+        "workflow",
+      ],
+    },
+    {
+      id: "security",
+      group: "AI",
+      title: "隐私与安全",
+      description: "五项真实安全门禁、工作区边界、系统权限与密钥引用。",
+      iconName: "shield",
+      order: 21,
+      keywords: [
+        "隐私",
+        "安全",
+        "隐私与安全",
+        "安全与门禁",
+        "门禁",
+        "审批",
+        "SSRF",
+        "IPC",
+        "沙箱",
+        "权限",
+        "密钥库",
+        "敏感词",
+        "锁定模式",
+        "运行日志",
+        "security",
+        "privacy",
+        "guard",
+        "ssrf",
+        "sandbox",
+        "vault",
+      ],
+    },
+    {
+      id: "computer",
+      group: "AI",
+      title: "操作电脑",
+      description: "电脑操作权限、输入边界与截图隐私的分类缺口。",
+      iconName: "monitor",
+      order: 22,
+      keywords: [
+        "操作电脑",
+        "电脑",
+        "自动化",
+        "辅助功能",
+        "屏幕录制",
+        "Apple Events",
+        "终端打字",
+        "系统快捷键",
+        "截图",
+        "密码管理器",
+        "隐私应用",
+        "computer",
+        "automation",
+        "accessibility",
+        "screen",
       ],
     },
     {
       id: "memory",
       group: "AI",
-      title: "记忆与规则",
-      description: "管理全局与项目记忆条目、用户习惯及规则文件（内置凭据防泄漏门禁）",
-      iconName: "bookmark",
-      order: 35,
+      title: "个性化",
+      description: "项目记忆、全局规则、回答方式与自适应偏好。",
+      iconName: "personalize",
+      order: 23,
       keywords: [
+        "个性化",
         "记忆",
+        "记忆与规则",
         "规则",
         "习惯",
+        "自适应",
+        "回答风格",
+        "细节密度",
+        "执行节奏",
+        "意图识别",
         "AGENTS.md",
         "CLAUDE.md",
         "MEMORY.md",
+        "personalization",
         "memory",
         "rules",
         "habits",
       ],
     },
     {
-      id: "security",
+      id: "routing",
       group: "AI",
-      title: "安全与门禁",
-      description: "五项前端安全门禁、IPC 白名单与 SSRF 守卫状态",
-      iconName: "shield",
-      order: 40,
+      title: "智能路由",
+      description: "按任务、模式或成本切换模型的路由策略。",
+      iconName: "route",
+      order: 24,
       keywords: [
-        "安全",
-        "门禁",
-        "SSRF",
-        "IPC",
-        "沙箱",
-        "权限",
-        "校验",
-        "security",
-        "guard",
-        "ssrf",
-        "sandbox",
+        "智能路由",
+        "路由",
+        "策略",
+        "主模型",
+        "按难度",
+        "故障切换",
+        "备用模型",
+        "子智能体",
+        "routing",
+        "route",
+        "fallback",
+      ],
+    },
+    {
+      id: "models",
+      group: "AI",
+      title: "模型管理",
+      description: "模型注册表、自定义上游、上下文窗口与本机模型发现。",
+      iconName: "models",
+      order: 25,
+      keywords: [
+        "模型管理",
+        "模型",
+        "模型与网关",
+        "网关",
+        "8787",
+        "凭据库",
+        "0600",
+        "API",
+        "Provider",
+        "reportedContext",
+        "models",
+        "gateway",
+        "credentials",
+        "discovery",
       ],
     },
     {
       id: "extensions",
       group: "扩展",
-      title: "MCP 与技能",
-      description: "真实 MCP 服务管理、Skills 技能中心与扩展插件市场容器（通过 slot 注入）",
+      title: "插件",
+      description: "已安装插件、内置扩展与在线插件市场。",
       iconName: "plugin",
       order: 50,
       keywords: [
-        "MCP",
-        "Skills",
-        "技能",
-        "REA",
-        "扩展",
         "插件",
-        "可拔插",
-        "工具",
-        "extensions",
+        "扩展",
+        "插件市场",
+        "扩展插件",
+        "安装插件",
         "plugins",
-        "tools",
+        "extensions",
+        "marketplace",
       ],
     },
     {
-      id: "shortcuts",
-      group: "高级",
-      title: "快捷键",
-      description: "文件、对话、搜索、面板与系统快捷键速查表",
-      iconName: "command",
-      order: 55,
+      id: "mcp",
+      group: "扩展",
+      title: "MCP",
+      description: "本地与远程 MCP 服务连接、工具发现、权限与运行日志。",
+      iconName: "mcp",
+      order: 51,
       keywords: [
-        "快捷键",
-        "键盘",
-        "shortcut",
-        "shortcuts",
-        "keymap",
-        "Cmd",
-        "Esc",
+        "MCP",
+        "Model Context Protocol",
+        "服务",
+        "工具",
+        "stdio",
+        "SSE",
+        "HTTP",
+        "mcp",
+        "server",
+      ],
+    },
+    {
+      id: "skills",
+      group: "扩展",
+      title: "技能",
+      description: "扫描、创建、编辑与删除用户和项目 Skills。",
+      iconName: "skills",
+      order: 52,
+      keywords: [
+        "技能",
+        "Skills",
+        "SKILL.md",
+        "技能商店",
+        "skill",
+        "skills",
+      ],
+    },
+    {
+      id: "office",
+      group: "扩展",
+      title: "Office",
+      description: "Office 文档能力与加载项安装状态的诚实映射。",
+      iconName: "files",
+      order: 53,
+      keywords: [
+        "Office",
+        "Excel",
+        "Word",
+        "PowerPoint",
+        "文档",
+        "插件",
+        "加载项",
+        "office",
+      ],
+    },
+    {
+      id: "labs",
+      group: "高级",
+      title: "实验功能",
+      description: "阶段性做法的固定运行态与尚未接入的功能开关。",
+      iconName: "beaker",
+      order: 70,
+      keywords: [
+        "实验功能",
+        "实验",
+        "性能",
+        "压缩",
+        "省 CPU",
+        "内存",
+        "labs",
+        "experiments",
+        "experimental",
+      ],
+    },
+    {
+      id: "about",
+      group: "高级",
+      title: "关于",
+      description: "版本、运行轨道、更新检查与架构摘要。",
+      iconName: "info",
+      order: 71,
+      keywords: [
+        "关于",
+        "版本",
+        "OpenLumind",
+        "轨道",
+        "架构",
+        "更新",
+        "about",
+        "version",
+        "track",
       ],
     },
     {
       id: "ssh",
       group: "高级",
       title: "SSH 远程",
-      description: "读取 ~/.ssh/config 主机、管理私钥与钥匙串凭据，探测并打开远程会话",
+      description: "读取 ~/.ssh/config 主机、管理私钥与钥匙串凭据，探测并打开远程会话。",
       iconName: "remote",
-      order: 56,
+      order: 72,
       keywords: [
         "SSH",
         "远程",
@@ -209,9 +431,9 @@ export const DEFAULT_SETTINGS_TAB_SPECS: readonly SettingsTabVisualSpec[] =
       id: "proxy",
       group: "高级",
       title: "代理抓包",
-      description: "本地 HTTP/HTTPS 抓包代理、mitmproxy 环境探测、CA 证书与实时流量检查",
+      description: "本地 HTTP/HTTPS 抓包代理、mitmproxy 环境探测、CA 证书与实时流量检查。",
       iconName: "route",
-      order: 57,
+      order: 73,
       keywords: [
         "代理",
         "抓包",
@@ -229,9 +451,9 @@ export const DEFAULT_SETTINGS_TAB_SPECS: readonly SettingsTabVisualSpec[] =
       id: "diagnostics",
       group: "高级",
       title: "系统诊断",
-      description: "macOS 系统权限（TCC）、本地加密钥匙健康、端口占用与日志尾诊断",
+      description: "macOS 系统权限（TCC）、本地加密钥匙健康、端口占用与日志尾诊断。",
       iconName: "beaker",
-      order: 58,
+      order: 74,
       keywords: [
         "系统诊断",
         "诊断",
@@ -248,35 +470,32 @@ export const DEFAULT_SETTINGS_TAB_SPECS: readonly SettingsTabVisualSpec[] =
         "log",
       ],
     },
-    {
-      id: "about",
-      group: "高级",
-      title: "关于 OpenLumind",
-      description: "品牌标识、动态版本号、运行轨道与架构摘要",
-      iconName: "info",
-      order: 60,
-      keywords: [
-        "关于",
-        "版本",
-        "OpenLumind",
-        "轨道",
-        "架构",
-        "更新",
-        "about",
-        "version",
-        "track",
-      ],
-    },
   ]);
 
+const EXTRA_VISUAL_SPECS: readonly SettingsTabVisualSpec[] = Object.freeze([
+  {
+    id: "rea-module",
+    group: "扩展",
+    title: "REA 逆向取证",
+    description: "REA 逆向取证 MCP 模块与宿主机环境探测。",
+    iconName: "shield",
+    order: 60,
+    keywords: ["REA", "逆向", "取证", "二进制", "Frida", "rea", "reverse", "forensics"],
+  },
+]);
+
 const TAB_SPEC_BY_ID = new Map<string, SettingsTabVisualSpec>(
-  DEFAULT_SETTINGS_TAB_SPECS.map((spec) => [spec.id, spec]),
+  [...DEFAULT_SETTINGS_TAB_SPECS, ...EXTRA_VISUAL_SPECS].map((spec) => [spec.id, spec]),
 );
 
 export function getSettingsTabVisualSpec(
   id: string,
 ): SettingsTabVisualSpec | undefined {
-  return TAB_SPEC_BY_ID.get(id);
+  const direct = TAB_SPEC_BY_ID.get(id);
+  if (direct) {
+    return direct;
+  }
+  return TAB_SPEC_BY_ID.get(resolveSettingsTabId(id));
 }
 
 export function createSettingsTabLoader(
@@ -293,10 +512,30 @@ export function createSettingsTabLoader(
         const mod = await import("./GeneralTab");
         return { default: mod.GeneralTab as ComponentType<unknown> };
       };
+    case "editor":
+      return async () => {
+        const mod = await import("./EditorTab");
+        return { default: mod.EditorTab as ComponentType<unknown> };
+      };
+    case "agent":
+      return async () => {
+        const mod = await import("./AgentTab");
+        return { default: mod.AgentTab as ComponentType<unknown> };
+      };
     case "security":
       return async () => {
         const mod = await import("./SecurityTab");
         return { default: mod.SecurityTab as ComponentType<unknown> };
+      };
+    case "computer":
+      return async () => {
+        const mod = await import("./ComputerTab");
+        return { default: mod.ComputerTab as ComponentType<unknown> };
+      };
+    case "routing":
+      return async () => {
+        const mod = await import("./RoutingTab");
+        return { default: mod.RoutingTab as ComponentType<unknown> };
       };
     case "extensions":
     case "mcp":
@@ -304,6 +543,16 @@ export function createSettingsTabLoader(
       return async () => {
         const mod = await import("./ExtensionsTab");
         return { default: mod.ExtensionsTab as ComponentType<unknown> };
+      };
+    case "office":
+      return async () => {
+        const mod = await import("./OfficeTab");
+        return { default: mod.OfficeTab as ComponentType<unknown> };
+      };
+    case "labs":
+      return async () => {
+        const mod = await import("./LabsTab");
+        return { default: mod.LabsTab as ComponentType<unknown> };
       };
     case "shortcuts":
       return async () => {
@@ -315,18 +564,23 @@ export function createSettingsTabLoader(
         const mod = await import("./AboutTab");
         return { default: mod.AboutTab as ComponentType<unknown> };
       };
+    case "memory":
+    case "models":
+    case "ssh":
+    case "proxy":
+    case "diagnostics":
+    case "rea-module":
+    case "rea":
+      return async () => {
+        const mod = await import("./InjectedSettingsTab");
+        return { default: mod.InjectedSettingsTab as ComponentType<unknown> };
+      };
     default:
       return async () => {
-        const mod = await import("./PlaceholderTab");
-        return { default: mod.PlaceholderTab as ComponentType<unknown> };
+        const mod = await import("./InjectedSettingsTab");
+        return { default: mod.InjectedSettingsTab as ComponentType<unknown> };
       };
   }
-}
-
-function createTabLoader(
-  id: string,
-): () => Promise<{ default: ComponentType<unknown> }> {
-  return createSettingsTabLoader(id);
 }
 
 /**
@@ -346,7 +600,7 @@ export function registerDefaultSettingsTabs(
       title: spec.title,
       order: spec.order,
       keywords: spec.keywords,
-      loadComponent: createTabLoader(spec.id),
+      loadComponent: createSettingsTabLoader(spec.id),
     });
     store.add(disposable);
   }

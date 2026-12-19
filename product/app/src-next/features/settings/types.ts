@@ -158,6 +158,8 @@ export interface SettingsTabComponentProps {
   readonly workspaceRoots?: readonly string[];
   readonly storage?: StorageLike | null;
   readonly appMetadata?: SettingsAppMetadata;
+  /** 仅在同一设置全窗口内跳转到另一个真实页签；旧 tab id / 别名由 SettingsPage 统一归一化。 */
+  readonly onOpenTab?: (tabId: string) => void;
 }
 
 export const DEFAULT_APPEARANCE_SNAPSHOT: AppearanceSnapshot = Object.freeze({

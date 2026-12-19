@@ -93,12 +93,12 @@ export function ExtensionsMarketView({
   };
 
   return (
-    <div className={cn("mx-auto flex w-full max-w-[880px] flex-col gap-5", className)}>
+    <div className={cn("ol-settings-hosted-page mx-auto flex w-full max-w-[880px] flex-col gap-5", className)}>
       <header className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--ol-line)] pb-3.5">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-[20px] font-semibold leading-tight text-[var(--ol-ink)]">
-              扩展插件市场
+            <h2 className="text-[22px] font-semibold leading-tight tracking-[-0.015em] text-[var(--ol-ink)]">
+              插件
             </h2>
             <Badge variant="default">已安装 {snapshot.installed.length}</Badge>
             <Badge variant="muted">内置 {snapshot.builtins.length}</Badge>
@@ -200,7 +200,7 @@ export function ExtensionsMarketView({
         onValueChange={(value) => setActiveTab(value as ExtensionsMarketTab)}
         className="flex flex-col gap-4"
       >
-        <TabsList aria-label="扩展插件视图切换" className="self-start">
+        <TabsList aria-label="扩展插件视图切换" className="ol-extensions-tabs self-start">
           <TabsTrigger value="installed">
             已安装（{snapshot.installed.length}）
           </TabsTrigger>
