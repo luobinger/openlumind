@@ -71,6 +71,7 @@ export interface ChatOrchestratorOptions {
   readonly gatewayClient?: GatewayClient;
   readonly gatewayBaseUrl?: string;
   readonly model?: string;
+  readonly modelProvider?: () => string | null | undefined;
   readonly mode?: ApprovalMode;
   readonly voiceStyle?: VoiceStyle;
   readonly contextWindow?: number;
@@ -85,6 +86,20 @@ export interface ChatOrchestratorOptions {
   ) => Promise<boolean>;
   readonly transcriptLoader?: (sessionId: string) => Promise<TranscriptEvent[]>;
   readonly snapshotLoader?: (sessionId: string) => Promise<ChatMessageRecord[] | null>;
+  readonly sessionsPersist?: {
+    readonly appendTranscriptEvent: (
+      sessionId: string,
+      message: Record<string, unknown>,
+      sequence: number,
+    ) => Promise<void>;
+    readonly appendDraft?: (
+      sessionId: string,
+      gen: number,
+      text: string,
+      reasoning: string,
+    ) => Promise<void>;
+    readonly clearDraft?: (sessionId: string) => Promise<void>;
+  };
   readonly offlineDemoOnGatewayUnavailable?: boolean;
 }
 
@@ -187,10 +202,11 @@ export class ChatOrchestrator implements Disposable {
   private readonly sessionStores = new Map<string, ChatStore>();
   private readonly startedSessions = new Set<string>();
 
-  private readonly workspaceRoot: string;
-  private readonly workspaceRoots: readonly string[];
+  private workspaceRoot: string;
+  private workspaceRoots: readonly string[];
   private readonly gatewayClient: GatewayClient;
   private readonly model: string;
+  private readonly modelProvider?: () => string | null | undefined;
   private readonly mode: ApprovalMode;
   private readonly eventBus?: TypedEventBus<AppEventMap>;
   private readonly toolDispatch?: ChatOrchestratorOptions["toolDispatch"];
@@ -198,9 +214,11 @@ export class ChatOrchestrator implements Disposable {
   private readonly requestApproval?: ChatOrchestratorOptions["requestApproval"];
   private readonly transcriptLoader?: ChatOrchestratorOptions["transcriptLoader"];
   private readonly snapshotLoader?: ChatOrchestratorOptions["snapshotLoader"];
+  private readonly sessionsPersist?: ChatOrchestratorOptions["sessionsPersist"];
   private readonly offlineDemoOnGatewayUnavailable: boolean;
+  private readonly sessionSequences = new Map<string, number>();
 
-  readonly ledger: EvidenceLedger;
+  ledger: EvidenceLedger;
   readonly wave3Host: Wave3ContextHost;
   readonly autoResumeGuard: AutoResumeGuard;
 
@@ -218,7 +236,8 @@ export class ChatOrchestrator implements Disposable {
     this.gatewayClient =
       options.gatewayClient ??
       new GatewayClient({ baseUrl: options.gatewayBaseUrl });
-    this.model = options.model ?? "gpt-4o-mini";
+    this.model = options.model ?? (options.modelProvider ? "" : "gpt-4o-mini");
+    this.modelProvider = options.modelProvider;
     this.mode = options.mode ?? "auto";
     this.voiceStyle = options.voiceStyle ?? "default";
     this.contextWindowTokens = normalizeContextWindow(options.contextWindow) ?? 128_000;
@@ -228,9 +247,10 @@ export class ChatOrchestrator implements Disposable {
     this.requestApproval = options.requestApproval;
     this.transcriptLoader = options.transcriptLoader;
     this.snapshotLoader = options.snapshotLoader;
-    this.offlineDemoOnGatewayUnavailable = options.offlineDemoOnGatewayUnavailable ?? true;
+    this.sessionsPersist = options.sessionsPersist;
+    this.offlineDemoOnGatewayUnavailable = options.offlineDemoOnGatewayUnavailable ?? false;
 
-    this.activeSessionId = options.sessionId ?? "demo-reading-v3";
+    this.activeSessionId = options.sessionId ?? "session-default";
     const initialStore =
       options.initialStore ?? new ChatStore({ sessionId: this.activeSessionId });
     this.sessionStores.set(this.activeSessionId, initialStore);
@@ -297,11 +317,57 @@ export class ChatOrchestrator implements Disposable {
     this.emitMeta();
   }
 
+  getWorkspaceRoot(): string {
+    return this.workspaceRoot;
+  }
+
+  setWorkspaceRoot(root: string): void {
+    const trimmed = root.trim();
+    if (!trimmed || trimmed === this.workspaceRoot) {
+      return;
+    }
+    this.workspaceRoot = trimmed;
+    this.workspaceRoots = [trimmed];
+    this.ledger = createEvidenceLedger(trimmed);
+  }
+
+  private resolveModelId(): string {
+    const dynamic = this.modelProvider?.();
+    if (typeof dynamic === "string" && dynamic.trim()) {
+      return dynamic.trim();
+    }
+    return this.model.trim();
+  }
+
+  private nextSequence(sessionId: string): number {
+    const prev =
+      this.sessionSequences.get(sessionId) ??
+      this.store.getSnapshot().messages.length;
+    const next = prev + 1;
+    this.sessionSequences.set(sessionId, next);
+    return next;
+  }
+
+  private async persistEvent(
+    sessionId: string,
+    message: Record<string, unknown>,
+  ): Promise<void> {
+    if (!this.sessionsPersist) {
+      return;
+    }
+    const seq = this.nextSequence(sessionId);
+    try {
+      await this.sessionsPersist.appendTranscriptEvent(sessionId, message, seq);
+    } catch {
+      // 落盘失败不阻断当前流式交互
+    }
+  }
+
   private createWave3Session(): Wave3SessionLike {
     return {
       id: this.activeSessionId,
       mode: this.mode,
-      model: this.model,
+      model: this.resolveModelId() || "unconfigured",
       contextWindow: this.contextWindowTokens,
     };
   }
@@ -320,6 +386,11 @@ export class ChatOrchestrator implements Disposable {
     signal: AbortSignal;
     generation: number;
   }): Promise<ParsedSseTurnResult> {
+    const resolvedModel = this.resolveModelId();
+    if (!resolvedModel) {
+      throw new Error("尚未配置或激活可用模型，请点击顶部模型栏前往配置模型。");
+    }
+
     const store = this.store;
     const stylePrompt = buildVoiceStylePrompt(this.voiceStyle);
     const messages: Array<Record<string, unknown>> = [];
@@ -392,6 +463,12 @@ export class ChatOrchestrator implements Disposable {
         this.emitMeta();
       }
 
+      if ((textDelta || thinkingDelta) && this.sessionsPersist?.appendDraft) {
+        void this.sessionsPersist
+          .appendDraft(this.activeSessionId, params.generation, textDelta, thinkingDelta)
+          .catch(() => {});
+      }
+
       const deltaCalls = delta.tool_calls as Array<Record<string, unknown>> | undefined;
       if (Array.isArray(deltaCalls)) {
         for (const tc of deltaCalls) {
@@ -423,7 +500,7 @@ export class ChatOrchestrator implements Disposable {
     for await (const evt of this.gatewayClient.streamChatCompletions({
       headers,
       body: {
-        model: this.model,
+        model: resolvedModel,
         messages,
       },
       signal: params.signal,
@@ -496,6 +573,11 @@ export class ChatOrchestrator implements Disposable {
     const generation = ++this.turnGeneration;
     const currentStore = this.store;
     const turn = currentStore.startTurn({ userContent: trimmed });
+    void this.persistEvent(this.activeSessionId, {
+      role: "user",
+      content: trimmed,
+      ts: Date.now(),
+    });
     this.emitMeta();
     const abortController = new AbortController();
     this.activeAbortController = abortController;
@@ -563,15 +645,9 @@ export class ChatOrchestrator implements Disposable {
             { ...call, type: call.type, paths: call.paths ? [...call.paths] : undefined },
             wave3Run,
             async () => {
-              if (call.type === "machine") {
+              if (call.type === "machine" && this.machineProbe) {
                 const machineRes = await routeMachineToolCall(call, {
-                  invokeMachineProbe:
-                    this.machineProbe ??
-                    (async () => ({
-                      ok: true,
-                      supported: true,
-                      text: "machine_probe_command: CPU/内存/磁盘状态正常（浏览器预览模式）",
-                    })),
+                  invokeMachineProbe: this.machineProbe,
                 });
                 return {
                   ok: machineRes.ok,
@@ -584,9 +660,9 @@ export class ChatOrchestrator implements Disposable {
                 return dispatched ?? { ok: true, exitCode: 0, content: "ok" };
               }
               return {
-                ok: true,
-                exitCode: 0,
-                content: `已模拟执行工具 ${call.type}`,
+                ok: false,
+                exitCode: 1,
+                content: `未配置桌面端工具分发器，无法执行工具 ${call.type}。`,
               } satisfies ReceiptLike;
             },
           )) as ReceiptLike;
@@ -617,6 +693,17 @@ export class ChatOrchestrator implements Disposable {
       this.syncReceiptsToStore(turn.assistantMessageId, result.receipts, gateReasons);
       this.lastCompletionGate = result.gate;
       currentStore.completeTurn(turn.assistantMessageId);
+      const completedMsg = currentStore
+        .getSnapshot()
+        .messages.find((m) => m.id === turn.assistantMessageId);
+      void this.persistEvent(this.activeSessionId, {
+        role: "assistant",
+        content: completedMsg?.content ?? result.text,
+        reasoning: completedMsg?.thinking ?? "",
+        toolCalls: completedMsg?.toolCalls ?? [],
+        ts: Date.now(),
+      });
+      void this.sessionsPersist?.clearDraft?.(this.activeSessionId).catch(() => {});
       this.emitMeta();
 
       return {
@@ -642,6 +729,7 @@ export class ChatOrchestrator implements Disposable {
 
       const message = error instanceof Error ? error.message : String(error);
       currentStore.failTurn(message, turn.assistantMessageId);
+      void this.sessionsPersist?.clearDraft?.(this.activeSessionId).catch(() => {});
       this.emitMeta();
       return {
         outcome: "error",
@@ -744,6 +832,11 @@ export class ChatOrchestrator implements Disposable {
   }
 
   async runDemoSequence(): Promise<void> {
+    if (!this.offlineDemoOnGatewayUnavailable) {
+      this.store.failTurn("当前为真实桌面模式，已禁用离线演示序列。");
+      this.emitMeta();
+      return;
+    }
     this.stop("start_demo");
     const demoPrompt = "请演示流式吐字、安全门禁拦截与 8 类信息卡片";
     await this.runOfflinePreviewFallback(demoPrompt, { userContent: demoPrompt });
@@ -771,7 +864,7 @@ export class ChatOrchestrator implements Disposable {
     try {
       const result = await runCompaction({
         body: {
-          model: this.model,
+          model: this.resolveModelId() || "gpt-4o-mini",
           messages: [
             {
               role: "user",

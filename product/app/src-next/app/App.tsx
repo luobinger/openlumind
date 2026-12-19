@@ -11,14 +11,13 @@ import { BRAND_NAME } from "@/app/brand";
 import {
   createAppKernel,
   createAppearanceSettingsPort,
-  createDemoSessions,
   getAppMetadata,
 } from "@/app/bootstrap";
 import { WindowFrame } from "@/app/WindowFrame";
 import type { AppModeId } from "@/core/registry";
 import { AgentBar } from "@/features/agentbar";
 import { EmbeddedBrowserPanel } from "@/features/browser/EmbeddedBrowserPanel";
-import { ChatStreamView } from "@/features/chat";
+import { ApprovalDialog, ChatStreamView } from "@/features/chat";
 import { GitPanel } from "@/features/git/GitPanel";
 import { ModelDialog, ModelsSettingsView } from "@/features/models";
 import { ReaPanel } from "@/features/rea";
@@ -26,6 +25,7 @@ import { SettingsPage } from "@/features/settings";
 import { Sidebar, type SidebarSessionItem } from "@/features/sidebar";
 import { WorkbenchCanvas } from "@/features/workbench";
 import { WorkflowPanel } from "@/features/workflow";
+import { FileTreePanel } from "@/features/workspace";
 import { ErrorBoundary } from "@/shared/ErrorBoundary";
 import { DisposableStore } from "@/shared/disposable";
 
@@ -53,10 +53,6 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [modelDialogOpen, setModelDialogOpen] = useState(false);
   const [materialActive, setMaterialActive] = useState(false);
-  const [sessions, setSessions] = useState<SidebarSessionItem[]>(() => createDemoSessions());
-  const [activeSessionId, setActiveSessionId] = useState<string | null>(
-    () => sessions[0]?.id ?? null,
-  );
   const [chatMeta, setChatMeta] = useState(() => kernel.chatOrchestrator.getState());
 
   const subscribePrefs = useCallback(
@@ -73,6 +69,53 @@ export function App() {
     () => kernel.preferences.getSnapshot(),
   );
 
+  const sessionsSnapshot = useSyncExternalStore(
+    kernel.sessionsStore.subscribe,
+    kernel.sessionsStore.getSnapshot,
+    kernel.sessionsStore.getSnapshot,
+  );
+
+  const workspaceSnapshot = useSyncExternalStore(
+    kernel.workspaceStore.subscribe,
+    kernel.workspaceStore.getSnapshot,
+    kernel.workspaceStore.getSnapshot,
+  );
+
+  const accountProfile = useSyncExternalStore(
+    kernel.subscribeAccount,
+    kernel.getAccountProfile,
+    kernel.getAccountProfile,
+  );
+
+  const approvalQueue = useSyncExternalStore(
+    kernel.approvalQueue.subscribe,
+    kernel.approvalQueue.getQueue,
+    kernel.approvalQueue.getQueue,
+  );
+
+  const activeSessionId = sessionsSnapshot.activeSessionId;
+
+  const sidebarSessions = useMemo<SidebarSessionItem[]>(() => {
+    const query = sessionsSnapshot.searchQuery.trim();
+    if (query && sessionsSnapshot.searchHits.length > 0) {
+      const hitMap = new Map(sessionsSnapshot.searchHits.map((h) => [h.sessionId, h]));
+      return sessionsSnapshot.sessions
+        .filter((s) => hitMap.has(s.id))
+        .map((s) => ({
+          id: s.id,
+          title: s.title,
+          preview: hitMap.get(s.id)?.snippet || s.preview,
+          updatedAt: s.updatedAt,
+        }));
+    }
+    return sessionsSnapshot.sessions.map((s) => ({
+      id: s.id,
+      title: s.title,
+      preview: s.preview,
+      updatedAt: s.updatedAt,
+    }));
+  }, [sessionsSnapshot.sessions, sessionsSnapshot.searchQuery, sessionsSnapshot.searchHits]);
+
   useEffect(() => {
     const scopeStore = new DisposableStore();
 
@@ -84,8 +127,10 @@ export function App() {
 
     scopeStore.add(
       kernel.eventBus.on("session:selected", ({ sessionId }) => {
-        setActiveSessionId(sessionId);
         setSettingsOpen(false);
+        if (sessionId) {
+          void kernel.chatOrchestrator.switchSession(sessionId);
+        }
       }),
     );
 
@@ -183,17 +228,58 @@ export function App() {
   }, [kernel, prefsSnapshot.resolvedTheme]);
 
   const handleNewSession = useCallback(() => {
-    const id = `session-${Date.now()}`;
-    const item: SidebarSessionItem = {
-      id,
-      title: `新对话 · ${new Date().toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })}`,
-      preview: "OpenLumind 微内核工作区已就绪",
-      updatedAt: Date.now(),
-    };
-    setSessions((prev) => [item, ...prev]);
-    setActiveSessionId(id);
     setSettingsOpen(false);
-    void kernel.chatOrchestrator.switchSession(id);
+    const project = workspaceSnapshot.rootPath ?? "";
+    void kernel.sessionsStore
+      .createSession({ project, mode: activeMode === "ide" ? "ide" : "chat" })
+      .then((created) => {
+        void kernel.chatOrchestrator.switchSession(created.id);
+      })
+      .catch(() => {});
+  }, [activeMode, kernel, workspaceSnapshot.rootPath]);
+
+  const handleSelectSession = useCallback(
+    (sessionId: string) => {
+      setSettingsOpen(false);
+      void kernel.chatOrchestrator.switchSession(sessionId);
+    },
+    [kernel],
+  );
+
+  const handleRenameSession = useCallback(
+    (sessionId: string, nextTitle: string) => {
+      return kernel.sessionsStore.renameSession(sessionId, nextTitle);
+    },
+    [kernel],
+  );
+
+  const handleDeleteSession = useCallback(
+    (sessionId: string) => {
+      return kernel.sessionsStore.deleteSession(sessionId).then(() => {});
+    },
+    [kernel],
+  );
+
+  const handleForkSession = useCallback(
+    (sessionId: string) => {
+      return kernel.sessionsStore.forkSession(sessionId).then((newId) => {
+        if (newId) {
+          void kernel.chatOrchestrator.switchSession(newId);
+        }
+      });
+    },
+    [kernel],
+  );
+
+  const handleSearchSessions = useCallback(
+    (query: string) => {
+      void kernel.sessionsStore.searchSessions(query);
+    },
+    [kernel],
+  );
+
+  const handleRetrySessions = useCallback(() => {
+    void kernel.sessionsStore.loadSessions();
   }, [kernel]);
 
   const handleQuickAction = useCallback(
@@ -222,14 +308,26 @@ export function App() {
 
   const customSettingsRenderers = useMemo(
     () => ({
-      models: () => <ModelsSettingsView store={kernel.modelStore} />,
+      models: () => (
+        <ModelsSettingsView
+          store={kernel.modelStore}
+          gatewayClient={kernel.gatewayClient}
+          onRefreshModels={kernel.refreshAccountAndModels}
+        />
+      ),
       "rea-module": () => <ReaPanel store={kernel.reaStore} />,
       rea: () => <ReaPanel store={kernel.reaStore} />,
     }),
-    [kernel.modelStore, kernel.reaStore],
+    [kernel.gatewayClient, kernel.modelStore, kernel.reaStore, kernel.refreshAccountAndModels],
   );
 
-  const overlayObscured = settingsOpen || modelDialogOpen;
+  const accountLabel =
+    accountProfile?.displayName ||
+    accountProfile?.email ||
+    (kernel.isTauriRuntime ? "未登录" : "预览模式");
+
+  const currentApproval = approvalQueue[0] ?? null;
+  const overlayObscured = settingsOpen || modelDialogOpen || currentApproval !== null;
 
   return (
     <ErrorBoundary scope="app-root">
@@ -275,13 +373,18 @@ export function App() {
               {activeMode === "desktop" && sidebarOpen ? (
                 <ErrorBoundary scope="sidebar">
                   <Sidebar
-                    sessions={sessions}
+                    sessions={sidebarSessions}
                     activeSessionId={activeSessionId}
-                    onSelectSession={(sessionId) => {
-                      setActiveSessionId(sessionId);
-                      void kernel.chatOrchestrator.switchSession(sessionId);
-                    }}
+                    loading={sessionsSnapshot.loading}
+                    error={sessionsSnapshot.error}
+                    accountLabel={accountLabel}
+                    onSelectSession={handleSelectSession}
                     onNewSession={handleNewSession}
+                    onRenameSession={handleRenameSession}
+                    onDeleteSession={handleDeleteSession}
+                    onForkSession={handleForkSession}
+                    onSearchChange={handleSearchSessions}
+                    onRetry={handleRetrySessions}
                     onOpenSettings={() => setSettingsOpen(true)}
                     eventBus={kernel.eventBus}
                   />
@@ -317,6 +420,12 @@ export function App() {
                       onChangeVoiceStyle={(style) => kernel.chatOrchestrator.setVoiceStyle(style)}
                       onCompact={() => void kernel.chatOrchestrator.compact()}
                       onRunDemo={() => void kernel.chatOrchestrator.runDemoSequence()}
+                    />
+                  }
+                  fileTreeSlot={
+                    <FileTreePanel
+                      store={kernel.workspaceStore}
+                      onOpenFile={(absPath) => void kernel.editorStore.openFile(absPath)}
                     />
                   }
                   editorSlot={
@@ -355,6 +464,18 @@ export function App() {
           open={modelDialogOpen}
           onOpenChange={setModelDialogOpen}
           store={kernel.modelStore}
+          gatewayClient={kernel.gatewayClient}
+          onRefreshModels={kernel.refreshAccountAndModels}
+        />
+
+        <ApprovalDialog
+          request={currentApproval}
+          pendingCount={approvalQueue.length}
+          onResolve={(approved) => {
+            if (currentApproval) {
+              kernel.approvalQueue.resolveApproval(currentApproval.id, approved);
+            }
+          }}
         />
       </div>
     </ErrorBoundary>

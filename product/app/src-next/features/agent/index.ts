@@ -68,3 +68,9 @@ export {
   type ToolLoopMessage,
   type ToolLoopResult,
 } from "./toolLoop";
+
+export {
+  createDesktopToolDispatch,
+  type CreateDesktopToolDispatchOptions,
+  type DesktopToolIpcPorts,
+} from "./desktopToolDispatch";

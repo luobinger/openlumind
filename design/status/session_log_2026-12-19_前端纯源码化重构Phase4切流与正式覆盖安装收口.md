@@ -6,12 +6,13 @@ source_of_truth: design/status/current.json
 
 # 2026-12-19 前端纯源码化重构 Phase 4 切流与正式覆盖安装收口
 
-> **结论**：OpenLumind 前端纯源码化重构全部 Phase 0–4 圆满完成并已完成正式覆盖安装、`dev` 快进合入与 `origin/dev` / `origin/feat/frontend-pure-source` 远端同步。`main`（`6dc2a70e`）继续保持冻结。
+> **状态纠偏（2026-12-19 晚）**：初次切流包 `42dfeb99…` 因真实桌面端仍含演示桩，**`~/Applications/OpenLumind.app` 已回滚至上一版可用正式版（`8325813198a5f13af40cc05024e4cf5b9c4ec0e56d51bca19e25bcbcdaddee4f`）**。路线 A 正在 `feat/frontend-pure-source` 上推进真实桌面端闭环接线（P0-1~P0-4 已完成，实接去重 IPC `46/556` → **`78/556`**，详见 [parity-gap-audit.md](../frontend-next/parity-gap-audit.md)），**待 P0-5 隔离 `OpenLumind Next.app` 真机闭环验收通过并经用户亲自试用点头后，才允许重新切流。**
 
 ## 1. 覆盖安装与备份锚点（Phase 4-C）
 
 - **安装目标**：`~/Applications/OpenLumind.app`（版本 `1.2.0`，Bundle ID `ai.openlumind`）
-- **主二进制 `lumind-ide` SHA256**：`42dfeb99ceb51be74892b11eb408f1d7461621a7bce0285beb0b3f6850707812`（`42dfeb99…`）
+- **当前已安装回滚基线**：`lumind-ide` SHA256 `8325813198a5f13af40cc05024e4cf5b9c4ec0e56d51bca19e25bcbcdaddee4f`（`83258131…`）
+- **此前初次切流 `lumind-ide` SHA256（已回滚）**：`42dfeb99ceb51be74892b11eb408f1d7461621a7bce0285beb0b3f6850707812`（`42dfeb99…`）
 - **代码签名**：`Authority=Lumind Local Signing`
 - **应用回滚点**：`~/Applications/OpenLumind.app.bak-20261219-080104`
 - **用户数据安全备份**：`~/openlumind-backups/pre-cutover-20261219-075448`

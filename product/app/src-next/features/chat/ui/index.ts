@@ -11,3 +11,9 @@ export {
   type ChatGateBanner,
   type ChatStreamViewProps,
 } from "./ChatStreamView";
+export {
+  ApprovalDialog,
+  type ApprovalDialogProps,
+  type ApprovalRequestView,
+  type ApprovalRiskLevel,
+} from "./ApprovalDialog";
