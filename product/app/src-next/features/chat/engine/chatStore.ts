@@ -46,6 +46,9 @@ export interface ChatMessageAttachment {
 }
 
 export interface ChatMessageRecord {
+  /** 一条气泡可合并多个 assistant 事件。隐藏事件与工具输出不应成为匹配锚点。 */
+  transcriptSeqs?: readonly number[];
+  transcriptStart?: number;
   id: string;
   role: "user" | "assistant" | "system";
   content: string;
@@ -188,6 +191,8 @@ export class ChatStore implements Disposable {
   startTurn(
     options: {
       userContent?: string;
+      userSequence?: number;
+      assistantSequence?: number;
       userAttachments?: readonly ChatMessageAttachment[];
       assistantMessageId?: string;
     } = {},
@@ -212,6 +217,8 @@ export class ChatStore implements Disposable {
       this.messages.push({
         id: `user-${turnId}`,
         role: "user",
+        transcriptStart: options.userSequence,
+        transcriptSeqs: options.userSequence === undefined ? undefined : [options.userSequence],
         content: options.userContent ?? "",
         thinking: "",
         toolCalls: [],
@@ -227,6 +234,7 @@ export class ChatStore implements Disposable {
     this.messages.push({
       id: assistantMessageId,
       role: "assistant",
+      transcriptStart: options.assistantSequence,
       content: "",
       thinking: "",
       toolCalls: [],
@@ -295,12 +303,16 @@ export class ChatStore implements Disposable {
     this.commitNow();
   }
 
-  completeTurn(assistantMessageId?: string): void {
+  completeTurn(assistantMessageId?: string, sequence?: number): void {
     if (this.disposables.isDisposed) return;
     const targetId = assistantMessageId ?? (this.activeTurnId ? `assistant-${this.activeTurnId}` : undefined);
     if (targetId) {
       const msg = this.messages.find((m) => m.id === targetId);
       if (msg) {
+        if (sequence !== undefined) {
+          msg.transcriptStart = sequence;
+          msg.transcriptSeqs = [sequence];
+        }
         msg.settled = true;
       }
     }

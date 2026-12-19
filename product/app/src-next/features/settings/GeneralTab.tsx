@@ -6,7 +6,7 @@
  * - 代理配置（本地持久化 + `proxy_status` / `proxy_set_system_proxy`）。
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ipc, type ProxyStatus } from "../../core/ipc";
 import { Badge, Button, Separator, Slider, Switch, cn } from "../../shared/ui";
 import {
@@ -30,10 +30,19 @@ function hasTauriRuntime(): boolean {
   return Boolean(scope.__TAURI_INTERNALS__ || scope.__TAURI__);
 }
 
+const noSubscription = () => () => {};
+
 export function GeneralTab({ generalPort, storage }: SettingsTabComponentProps) {
-  const [state, setState] = useState<GeneralSettingsState>(() =>
+  const [localState, setState] = useState<GeneralSettingsState>(() =>
     readGeneralSettings(storage),
   );
+  const prefs = generalPort?.preferences;
+  const state = useSyncExternalStore(
+    prefs?.subscribe ?? noSubscription,
+    prefs?.getSnapshot ?? (() => localState),
+    prefs?.getSnapshot ?? (() => localState),
+  );
+  const languageRevision = useRef(0);
   const [proxyStatus, setProxyStatus] = useState<ProxyStatus | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -54,6 +63,7 @@ export function GeneralTab({ generalPort, storage }: SettingsTabComponentProps) 
 
   useEffect(() => {
     let cancelled = false;
+    const revision = languageRevision.current;
     if (readLanguage) {
       readLanguage()
         .then((res) => {
@@ -65,14 +75,9 @@ export function GeneralTab({ generalPort, storage }: SettingsTabComponentProps) 
             return;
           }
           const lang = normalizeUiLanguage(rawLang);
-          setState((prev) => {
-            if (prev.language === lang) {
-              return prev;
-            }
-            const updated = writeGeneralSettings({ ...prev, language: lang }, storage);
-            generalPort?.onChange?.(updated);
-            return updated;
-          });
+          if (languageRevision.current === revision && lang !== state.language) {
+            updateState({ language: lang });
+          }
         })
         .catch(() => {
           // 忽略非桌面环境或未初始化文件
@@ -100,17 +105,20 @@ export function GeneralTab({ generalPort, storage }: SettingsTabComponentProps) 
 
   const updateState = (patch: Partial<GeneralSettingsState>, notice?: string) => {
     setErrorMessage(null);
-    setState((prev) => {
-      const next = writeGeneralSettings({ ...prev, ...patch }, storage);
+    if (prefs) {
+      prefs.update(patch);
+    } else {
+      const next = writeGeneralSettings({ ...state, ...patch }, storage);
+      setState(next);
       generalPort?.onChange?.(next);
-      return next;
-    });
+    }
     if (notice) {
       setStatusMessage(notice);
     }
   };
 
   const handleLanguageChange = async (language: UiLanguage) => {
+    languageRevision.current++;
     updateState({ language }, "界面语言偏好已保存。");
     if (saveLanguage) {
       try {
@@ -313,6 +321,29 @@ export function GeneralTab({ generalPort, storage }: SettingsTabComponentProps) 
             checked={state.showTimeline}
             onCheckedChange={(checked) =>
               updateState({ showTimeline: checked }, "对话时间线开关已更新。")
+            }
+          />
+        </div>
+
+        <Separator />
+
+        <div className="flex items-center justify-between gap-4">
+          <div>
+            <h3 className="text-[14px] font-semibold text-[var(--ol-ink)]">
+              后台系统通知
+            </h3>
+            <p className="mt-0.5 text-xs text-[var(--ol-muted)]">
+              桌面窗口失焦时，回复用时达到 10 秒或有待审批操作时发送系统通知。
+            </p>
+          </div>
+          <Switch
+            aria-label="后台系统通知"
+            checked={state.notificationsEnabled}
+            onCheckedChange={(checked) =>
+              updateState(
+                { notificationsEnabled: checked },
+                checked ? "已启用后台系统通知。" : "已关闭后台系统通知。",
+              )
             }
           />
         </div>

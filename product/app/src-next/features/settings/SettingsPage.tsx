@@ -36,6 +36,7 @@ import type {
   SecuritySettingsPort,
   SettingsAppMetadata,
   SettingsTabComponentProps,
+  UpdaterSettingsPort,
 } from "./types";
 
 export interface SettingsPageProps {
@@ -43,11 +44,13 @@ export interface SettingsPageProps {
   readonly appearancePort?: AppearanceSettingsPort;
   readonly generalPort?: GeneralSettingsPort;
   readonly securityPort?: SecuritySettingsPort;
+  readonly updaterPort?: UpdaterSettingsPort;
   readonly mcpSlot?: ReactNode;
   readonly skillsSlot?: ReactNode;
   readonly workspaceRoots?: readonly string[];
   readonly appMetadata?: SettingsAppMetadata;
   readonly initialTabId?: string;
+  readonly tabRequest?: number;
   readonly storage?: StorageLike | null;
   readonly onClose?: () => void;
   readonly customTabRenderers?: Readonly<Record<string, () => ReactNode>>;
@@ -66,11 +69,13 @@ export function SettingsPage({
   appearancePort,
   generalPort,
   securityPort,
+  updaterPort,
   mcpSlot,
   skillsSlot,
   workspaceRoots,
   appMetadata,
   initialTabId = "appearance",
+  tabRequest,
   storage,
   onClose,
   customTabRenderers,
@@ -88,7 +93,7 @@ export function SettingsPage({
   const [activeTabId, setActiveTabId] = useState<string>(initialTabId);
   useEffect(() => {
     setActiveTabId(initialTabId);
-  }, [initialTabId]);
+  }, [initialTabId, tabRequest]);
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [railCollapsed, setRailCollapsed] = useState<boolean>(() =>
     readSettingsRailCollapsed(storage),
@@ -375,6 +380,7 @@ export function SettingsPage({
                 appearancePort={appearancePort}
                 generalPort={generalPort}
                 securityPort={securityPort}
+                updaterPort={updaterPort}
                 mcpSlot={mcpSlot}
                 skillsSlot={skillsSlot}
                 workspaceRoots={workspaceRoots}

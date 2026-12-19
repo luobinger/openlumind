@@ -59,15 +59,50 @@ export type ModelTurnProvider = (input: {
 }) => Promise<ModelTurnOutput>;
 
 export type ToolLoopMessage =
-  | { readonly role: "user" | "assistant"; readonly content: string }
+  | { readonly role: "user"; readonly content: string }
+  | { readonly role: "assistant"; readonly content: string; readonly calls?: readonly ToolLoopCall[] }
   | { readonly role: "tool"; readonly toolCallId: string; readonly toolName: string; readonly receipt: ToolReceipt };
+
+// 网关按 assistant.tool_calls 的 id 配对后续 tool 消息。缺失声明会导致第二轮被拒或丢回执。
+export function formatToolLoopMessages(
+  history: readonly ToolLoopMessage[],
+  systemPrompt?: string,
+  initialUserContent?: unknown,
+): Array<Record<string, unknown>> {
+  const messages: Array<Record<string, unknown>> = [];
+  if (systemPrompt?.trim()) messages.push({ role: "system", content: systemPrompt });
+  for (const item of history) {
+    if (item.role === "tool") {
+      messages.push({
+        role: "tool",
+        tool_call_id: item.toolCallId,
+        name: item.toolName,
+        content: item.receipt.content || JSON.stringify({ ok: item.receipt.ok, status: item.receipt.status }),
+      });
+    } else if (item.role === "assistant" && item.calls?.length) {
+      messages.push({
+        role: "assistant",
+        content: item.content,
+        tool_calls: item.calls.map(({ id, name, args }) => ({
+          id, type: "function", function: { name, arguments: JSON.stringify(args) },
+        })),
+      });
+    } else if (item.role === "user" && initialUserContent !== undefined) {
+      messages.push({ role: "user", content: initialUserContent });
+      initialUserContent = undefined;
+    } else {
+      messages.push({ role: item.role, content: item.content });
+    }
+  }
+  return messages;
+}
 
 export interface ToolLoopDeps {
   readonly root: string;
   readonly workspaceRoots?: readonly string[];
   readonly ledger: EvidenceLedger;
   readonly model: ModelTurnProvider;
-  readonly dispatch: (call: AgentToolCall, signal: AbortSignal) => Promise<ReceiptLike | null | undefined>;
+  readonly dispatch: (call: AgentToolCall, signal: AbortSignal, operationId: string) => Promise<ReceiptLike | null | undefined>;
   readonly securityGate?: (request: SecurityGateRequest) => GateDecision;
   readonly requestApproval?: (call: AgentToolCall, decision: GateDecision, signal: AbortSignal) => Promise<boolean>;
   readonly probeArtifact?: (action: "begin" | "verify" | "release", token?: string | null) => Promise<ArtifactProbeReply | null>;
@@ -101,6 +136,11 @@ function buildSecurityRequest(
   blockedReason: string | null,
 ): SecurityGateRequest {
   const targets = mutationTargets(call);
+  // 分发器兼容多个路径字段，门禁必须覆盖最终解析使用的字段。
+  for (const key of ["file_path", "filePath", "target_file", "root", "dir", "directory", "target_dir", "search_directory", "search_path", "cwd"]) {
+    const value = call[key];
+    if (typeof value === "string" && value.trim() && !targets.includes(value)) targets.push(value);
+  }
   const command = typeof call.command === "string" ? call.command : typeof call.cmd === "string" ? call.cmd : undefined;
   const url = typeof call.url === "string" ? call.url : undefined;
   const payload =
@@ -277,7 +317,7 @@ export async function runToolLoop(
         };
       }
 
-      history.push({ role: "assistant", content: turn.text });
+      history.push({ role: "assistant", content: turn.text, calls: turn.calls });
 
       for (const rawCall of turn.calls) {
         if (isStaleOrAborted()) {
@@ -403,7 +443,7 @@ export async function runToolLoop(
         const ticket = deps.ledger.start();
         let rawReply: ReceiptLike | null | undefined;
         try {
-          rawReply = await deps.dispatch(call, scope.signal);
+          rawReply = await deps.dispatch(call, scope.signal, rawCall.id);
         } catch (error) {
           if (isStaleOrAborted()) {
             const cancelled = makeCancelledReceipt(rawCall.id, rawCall.name, rawCall.args, true);

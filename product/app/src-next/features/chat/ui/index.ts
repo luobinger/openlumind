@@ -40,6 +40,7 @@ export { ChatComposer, type ChatComposerProps } from "./ChatComposer";
 export {
   ChatStreamView,
   type ChatGateBanner,
+  type ChatJumpTarget,
   type ChatStreamViewProps,
 } from "./ChatStreamView";
 export {

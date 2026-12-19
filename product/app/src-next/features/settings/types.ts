@@ -95,6 +95,8 @@ export interface SettingsAppMetadata {
  * 由 app/ 装配层注入的通用设置端口（全部字段可选，支持单独依赖注入与测试）。
  */
 export interface GeneralSettingsPort {
+  readonly preferences?: Pick<ReturnType<typeof import("./generalPreferences").createGeneralPreferences>,
+    "subscribe" | "getSnapshot" | "update">;
   readonly readUiLanguage?: () => Promise<unknown>;
   readonly saveUiLanguage?: (language: UiLanguage) => Promise<unknown>;
   readonly getProxyStatus?: () => Promise<ProxyStatus>;
@@ -113,11 +115,39 @@ export interface SecuritySettingsPort {
   readonly onChange?: (next: SecuritySettingsState) => void;
 }
 
+export interface UpdaterSettingsViewState {
+  readonly status:
+    | "idle"
+    | "checking"
+    | "available"
+    | "up-to-date"
+    | "downloading"
+    | "ready"
+    | "error"
+    | "disabled";
+  readonly currentVersion: string;
+  readonly message: string | null;
+  readonly error: string | null;
+  readonly availableVersion?: string | null;
+  readonly progressPercent?: number | null;
+}
+
+/**
+ * 由 app/ 装配层注入的应用更新状态机端口（诚实展示 disabled / up-to-date / available / error）。
+ */
+export interface UpdaterSettingsPort {
+  readonly state: UpdaterSettingsViewState;
+  readonly onCheckUpdates: () => void | Promise<unknown>;
+  readonly onDownloadAndInstall?: () => void | Promise<unknown>;
+  readonly onRelaunch?: () => void | Promise<unknown>;
+}
+
 export interface SettingsTabComponentProps {
   readonly tab: SettingsTabContribution;
   readonly appearancePort?: AppearanceSettingsPort;
   readonly generalPort?: GeneralSettingsPort;
   readonly securityPort?: SecuritySettingsPort;
+  readonly updaterPort?: UpdaterSettingsPort;
   readonly mcpSlot?: ReactNode;
   readonly skillsSlot?: ReactNode;
   readonly workspaceRoots?: readonly string[];

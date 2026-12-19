@@ -6,6 +6,7 @@ export {
   SessionsStore,
   createDefaultSessionsIpcPort,
   createSessionsStore,
+  generateSessionId,
   mapIndexRowToSummary,
   parseStreamDraftRecord,
 } from "./sessionsStore";

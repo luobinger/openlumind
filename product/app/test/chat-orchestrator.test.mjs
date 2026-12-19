@@ -683,3 +683,217 @@ describe("ChatOrchestrator end-to-end", () => {
     }
   });
 });
+
+const { createDesktopTranscriptLoader } = await import("../src-next/app/sessionHistory.ts");
+const { resolveJumpMessage } = await import("../src-next/features/chat/ui/jumpToMessage.ts");
+const { createDefaultSessionsPersist } = await import("../src-next/app/chatOrchestratorHelpers.ts");
+const { ipc } = await import("../src-next/core/ipc/index.ts");
+
+describe("P2-4 会话检索、重放和续写", () => {
+  test("第 5 页的重复文本按原始序号定位，跨页工具组合并后追加和重试仍按事件数落盘", async () => {
+    const events = Array.from({ length: 511 }, () => ({ role: "system", content: "隐藏" }));
+    events[0] = { role: "user", content: "相同文本" };
+    events[509] = { role: "user", content: [{ text: "相同" }, { content: "文本" }] };
+    events.push(
+      { role: "assistant", content: "检索过程", tool_calls: [{ id: "t", name: "read" }] },
+      { role: "tool", tool_call_id: "t", content: "返回" },
+      { role: "assistant", content: "相同文本", _ideMeta: { notice: { quiet: true } } },
+      { role: "assistant", content: "相同文本" },
+      { role: "system", content: "尾部隐藏" },
+    );
+    const starts = [];
+    const transcriptLoader = createDesktopTranscriptLoader(() => true, {
+      async transcriptWindow({ sessionId, start, limit }) {
+        starts.push(start);
+        const messages = events.slice(start, start + Math.min(limit, 128));
+        return { sessionId, start, end: start + messages.length, total: events.length, messages };
+      },
+    });
+    const writes = [];
+    const server = await startMockGateway(async (_req, res) => {
+      res.writeHead(200, { "Content-Type": "text/event-stream" });
+      writeSseChunk(res, { choices: [{ delta: { content: "回复" } }] });
+      res.end("data: [DONE]\n\n");
+    });
+    const orchestrator = new ChatOrchestrator({
+      transcriptLoader,
+      gatewayClient: new GatewayClient({ baseUrl: server.baseUrl }),
+      sessionsPersist: {
+        async appendTranscriptEvent(_id, message, sequence) { writes.push([message.role, sequence]); },
+        async truncateTranscript(_id, length) { writes.push(["truncate", length]); },
+      },
+    });
+    try {
+      const store = await orchestrator.switchSession("s");
+      const { messages } = store.getSnapshot();
+      assert.deepEqual(starts, [0, 128, 256, 384, 512]);
+      assert.equal(messages.length, 3);
+      const jump = (messageSeq, snippet = "相同文本") =>
+        resolveJumpMessage(messages, { sessionId: "s", messageSeq, snippet });
+      assert.equal(jump(514), messages[2]);
+      assert.equal(jump(511, "检索过程"), messages[2]);
+      assert.equal(jump(509, "相同 文本"), messages[1]);
+      assert.equal(jump(513), null, "隐藏事件不能合并成可定位消息");
+      assert.equal(jump(514, "已编辑"), null);
+      assert.equal(jump(1), null);
+      assert.equal(jump(undefined), null, "只有片段且存在多个命中不能猜");
+      assert.equal((await orchestrator.sendMessage("续写")).outcome, "success");
+      assert.equal(resolveJumpMessage(store.getSnapshot().messages, {
+        sessionId: "s", messageSeq: 517, snippet: "回复",
+      }).content, "回复");
+      assert.equal((await orchestrator.regenerateMessage(messages[2].id)).outcome, "success");
+      assert.equal((await orchestrator.editAndResend(messages[1].id, "修改")).outcome, "success");
+      assert.deepEqual(writes, [["user", 516], ["assistant", 517], ["truncate", 511],
+        ["assistant", 511], ["truncate", 509], ["user", 509], ["assistant", 510]]);
+    } finally {
+      orchestrator.dispose();
+      await server.close();
+    }
+  });
+
+  test("旧转录仅在有历史且首窗为空时触发一次快照迁移，重读无结果保留原会话", async () => {
+    const calls = [];
+    const transcriptLoader = createDesktopTranscriptLoader((id) => id !== "new", {
+      async transcriptWindow({ sessionId }) {
+        const messages = sessionId === "old" && calls.includes("snapshot")
+          ? [{ role: "user", content: "迁移后正文" }] : [];
+        calls.push(sessionId);
+        return { sessionId, start: 0, end: messages.length, total: messages.length, messages };
+      },
+      async snapshotLoad() { calls.push("snapshot"); },
+    });
+    const orchestrator = new ChatOrchestrator({ transcriptLoader });
+    try {
+      await orchestrator.switchSession("new");
+      const old = await orchestrator.switchSession("old");
+      assert.equal(old.getSnapshot().messages[0].content, "迁移后正文");
+      await assert.rejects(orchestrator.switchSession("missing"), /未读到转录/);
+      assert.deepEqual(calls, ["new", "old", "snapshot", "old", "missing", "snapshot", "missing"]);
+      assert.equal(orchestrator.store, old);
+    } finally {
+      orchestrator.dispose();
+    }
+  });
+
+  test("分块按 UTF-8 字节续读，进度停滞和长度变化必须报错", async () => {
+    const offsets = [];
+    const port = {
+      async transcriptWindow({ sessionId }) {
+        return { sessionId, start: 0, end: 1, total: 1, messages: [
+          { role: "assistant", content: "预览", _michaelTranscript: { chunked: true, contentBytes: 6 } },
+        ] };
+      },
+      async transcriptContentSlice({ sessionId, sequence, offset }) {
+        offsets.push(offset);
+        return { sessionId, sequence, offset, totalBytes: 6, nextOffset: offset + 3,
+          complete: offset === 3, content: offset === 0 ? "历" : "史" };
+      },
+    };
+    const load = createDesktopTranscriptLoader(() => true, port);
+    assert.equal((await load("s"))[0].content, "历史");
+    assert.deepEqual(offsets, [0, 3]);
+    port.transcriptContentSlice = async (args) => ({ ...args, totalBytes: 6, nextOffset: 0 });
+    await assert.rejects(load("s"), /分块不完整/);
+    port.transcriptWindow = async (args) => ({ ...args, total: 5, messages: [], end: 0 });
+    await assert.rejects(load("s"), /不完整/);
+    port.transcriptWindow = async (args) => ({
+      ...args, total: 2 + args.start, messages: [{ role: "assistant" }], end: args.start + 1,
+    });
+    await assert.rejects(load("s"), /读取期间已变更/);
+  });
+
+  test("较慢的历史读取、重新点回当前会话和销毁均不应覆盖最后选择", async () => {
+    const slow = Promise.withResolvers();
+    let pending = slow;
+    const selected = [];
+    const orchestrator = new ChatOrchestrator({
+      sessionId: "initial",
+      eventBus: { emit(_event, payload) { selected.push(payload.sessionId); } },
+      transcriptLoader: async (id) => id === "slow" ? pending.promise : [{ role: "user", content: id }],
+    });
+    const first = orchestrator.switchSession("slow");
+    await Promise.resolve();
+    assert.equal(orchestrator.getState().sessionId, "initial");
+    const latest = await orchestrator.switchSession("latest");
+    slow.resolve([{ role: "user", content: "过期" }]);
+    await first;
+    assert.equal(orchestrator.store, latest);
+    pending = Promise.withResolvers();
+    const second = orchestrator.switchSession("slow");
+    await orchestrator.switchSession("latest");
+    pending.resolve([]);
+    await second;
+    assert.equal(orchestrator.store, latest);
+    pending = Promise.withResolvers();
+    const third = orchestrator.switchSession("slow");
+    orchestrator.dispose();
+    pending.resolve([]);
+    await third;
+    assert.deepEqual(selected, ["latest"]);
+  });
+
+  test("桌面 append 复用真实会话元数据并拒绝覆盖已变化的历史", async (t) => {
+    const saved = { id: "s", name: "已有标题", project: "/project", memory: { transcriptCheckpoint: 7 } };
+    t.mock.method(ipc.conversationStore, "sessionLoad", async () => saved);
+    const append = t.mock.method(ipc.conversationStore, "transcriptAppend", async () => {});
+    const port = createDefaultSessionsPersist();
+    await port.appendTranscriptEvent("s", { role: "user" }, 7);
+    const request = append.mock.calls[0].arguments[0];
+    assert.deepEqual(request.session.memory, saved.memory);
+    assert.equal(request.session.name, saved.name);
+    assert.equal(request.session.project, saved.project);
+    await assert.rejects(port.appendTranscriptEvent("s", { role: "user" }, 6), /已变更/);
+    assert.equal(append.mock.callCount(), 1);
+    const truncate = t.mock.method(ipc.conversationStore, "transcriptTruncate", async () => {});
+    await assert.rejects(port.truncateTranscript("s", 2, 6), /已变更/);
+    assert.equal(truncate.mock.callCount(), 0);
+  });
+
+  test("回复落盘失败保留草稿与错误，不得继续跳号写入", async () => {
+    const server = await startMockGateway(async (_req, res) => {
+      res.writeHead(200, { "Content-Type": "text/event-stream" });
+      writeSseChunk(res, { choices: [{ delta: { content: "待保存" } }] });
+      res.end("data: [DONE]\n\n");
+    });
+    const writes = [];
+    const orchestrator = new ChatOrchestrator({
+      gatewayClient: new GatewayClient({ baseUrl: server.baseUrl }),
+      sessionsPersist: {
+        async appendTranscriptEvent(_id, message, sequence) {
+          writes.push(sequence);
+          if (message.role === "assistant") throw new Error("storage unavailable");
+        },
+        async clearDraft() { writes.push("cleared"); },
+      },
+    });
+    try {
+      assert.equal((await orchestrator.sendMessage("问题")).outcome, "error");
+      assert.match(orchestrator.store.getSnapshot().error, /storage unavailable/);
+      assert.equal((await orchestrator.sendMessage("另一个问题")).outcome, "error");
+      assert.deepEqual(writes, [0, 1]);
+    } finally {
+      orchestrator.dispose();
+      await server.close();
+    }
+  });
+
+  test("裁剪失败时原记录与错误仍在，不继续发请求", async () => {
+    const orchestrator = new ChatOrchestrator({
+      transcriptLoader: async () => [{ role: "user", content: "原问题" }],
+      sessionsPersist: {
+        async truncateTranscript() { throw new Error("storage unavailable"); },
+        async appendTranscriptEvent() { throw new Error("unexpected append"); },
+      },
+    });
+    try {
+      const store = await orchestrator.switchSession("s");
+      const first = store.getSnapshot().messages[0];
+      const result = await orchestrator.editAndResend(first.id, "修改");
+      assert.equal(result.outcome, "error");
+      assert.equal(store.getSnapshot().messages[0].content, "原问题");
+      assert.match(store.getSnapshot().error, /storage unavailable/);
+    } finally {
+      orchestrator.dispose();
+    }
+  });
+});

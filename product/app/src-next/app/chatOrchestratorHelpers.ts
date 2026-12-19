@@ -3,7 +3,7 @@
  * Dependency boundary: pure TS, no `@/shared` top-level JSX barrel imports.
  */
 
-import { ipc, type JsonValue } from "../core/ipc";
+import { ipc, type JsonObject, type JsonValue } from "../core/ipc";
 import type {
   ChatMessageAttachment,
   PendingStreamDraft,
@@ -19,7 +19,7 @@ export interface SessionsPersistPort {
     message: Record<string, unknown>,
     sequence: number,
   ) => Promise<void>;
-  readonly truncateTranscript?: (sessionId: string, length: number) => Promise<void>;
+  readonly truncateTranscript?: (sessionId: string, length: number, expectedLength?: number) => Promise<void>;
   readonly appendDraft?: (
     sessionId: string,
     gen: number,
@@ -106,19 +106,33 @@ export function extractAutoTitle(
   return "新会话";
 }
 
+// Rust 的 append 会整条 upsert 会话元数据，只传 id 会抹掉项目、标题和记忆字段。
+// 截断和追加前都要比对事件数，避免用过期的界面覆盖另一个窗口刚写入的尾部。
+async function loadSessionForWrite(sessionId: string, expectedLength: number): Promise<JsonObject> {
+  const loaded = await ipc.conversationStore.sessionLoad({ sessionId });
+  const session = (loaded ?? { id: sessionId, created: Date.now() }) as JsonObject;
+  const checkpoint = (session.memory as JsonObject | undefined)?.transcriptCheckpoint ?? 0;
+  if (session.id !== sessionId || checkpoint !== expectedLength) {
+    throw new Error("会话历史已变更，请重新加载后再发送。");
+  }
+  return session;
+}
+
 /**
  * 创建真实对接 `core/ipc` (`conversation_transcript_*` / `stream_draft_*`) 的持久化端口。
  */
 export function createDefaultSessionsPersist(): SessionsPersistPort {
   return {
     async appendTranscriptEvent(sessionId, message, sequence) {
+      const session = await loadSessionForWrite(sessionId, sequence);
       await ipc.conversationStore.transcriptAppend({
-        session: { id: sessionId } as JsonValue,
+        session: { ...session, updatedAt: Date.now() },
         message: message as JsonValue,
         sequence,
       });
     },
-    async truncateTranscript(sessionId, length) {
+    async truncateTranscript(sessionId, length, expectedLength) {
+      if (expectedLength !== undefined) await loadSessionForWrite(sessionId, expectedLength);
       await ipc.conversationStore.transcriptTruncate({
         sessionId,
         length: Math.max(0, Math.trunc(length)),

@@ -16,7 +16,9 @@ import type { GatewayClient, GatewayHeaderOptions, SseEvent } from "../../core/g
 import type { ApprovalMode, GateDecision, SecurityGateRequest } from "../../core/security";
 import type { AbortScope } from "../../shared/disposable";
 import { createAbortScope } from "../../shared/disposable";
-import type { SubagentSpawnRequest, SubagentSpawnResult } from "./desktopToolDispatch";
+import {
+  mergeSubagentReports, parseSubagentRequests, type SubagentSpawnRequest, type SubagentSpawnResult,
+} from "./subagentRequests";
 import {
   createEvidenceLedger,
   type AgentToolCall,
@@ -25,6 +27,7 @@ import {
 } from "./evidenceLedger";
 import type { ToolReceipt } from "./receipts";
 import {
+  formatToolLoopMessages,
   runToolLoop,
   type ModelTurnOutput,
   type ModelTurnProvider,
@@ -98,6 +101,8 @@ export type SubagentModelProviderInput = {
   readonly signal: AbortSignal;
   readonly systemPrompt?: string;
   readonly emitDelta: (delta: string) => void;
+  readonly headers?: GatewayHeaderOptions;
+  readonly tools?: readonly Record<string, unknown>[];
 };
 
 export type SubagentModelProvider = (
@@ -144,6 +149,7 @@ export interface SubagentRunner {
   spawn(request: SubagentRunRequest, signal?: AbortSignal): Promise<SubagentRunResult>;
   cancel(taskId: string, reason?: string): boolean;
   cancelAll(reason?: string): number;
+  dispose(): void;
   getStats(): SubagentRunnerStats;
   asSpawnHandler(): (
     request: SubagentSpawnRequest,
@@ -154,7 +160,7 @@ export interface SubagentRunner {
 const DEFAULT_MAX_DEPTH = 2;
 const DEFAULT_MAX_ROUNDS = 8;
 const DEFAULT_MAX_CONCURRENT = 3;
-const DEFAULT_ROLE = "worker";
+const DEFAULT_ROLE = "subagent";
 
 function toErrorMessage(err: unknown): string {
   if (err instanceof Error && err.message.trim()) {
@@ -178,27 +184,30 @@ function safeJsonParse(raw: string): Record<string, unknown> {
   }
 }
 
-function formatToolLoopMessages(
-  history: readonly ToolLoopMessage[],
-  systemPrompt?: string,
-): Array<Record<string, unknown>> {
-  const out: Array<Record<string, unknown>> = [];
-  if (systemPrompt && systemPrompt.trim()) {
-    out.push({ role: "system", content: systemPrompt });
-  }
-  for (const msg of history) {
-    if (msg.role === "tool") {
-      out.push({
-        role: "tool",
-        tool_call_id: msg.toolCallId,
-        name: msg.toolName,
-        content: msg.receipt.content || JSON.stringify({ ok: msg.receipt.ok, status: msg.receipt.status }),
-      });
-    } else {
-      out.push({ role: msg.role, content: msg.content });
-    }
-  }
-  return out;
+export function createGatewaySubagentModelProvider(
+  gateway: Pick<GatewayClient, "streamChatCompletions">,
+  allowedTools?: ReadonlySet<string>,
+): SubagentModelProvider {
+  return async ({ model, taskId, role, history, systemPrompt, signal, emitDelta, headers, tools }) => {
+    if (!model) throw new Error("MISSING_MODEL: 当前没有激活的模型。");
+    const stream = gateway.streamChatCompletions({
+      body: {
+        model,
+        messages: formatToolLoopMessages(history, systemPrompt),
+        ...(tools?.length ? { tools } : {}),
+      },
+      signal,
+      headers: {
+        ...headers,
+        mode: "subagent",
+        modelId: model,
+        subagentRole: role,
+        tools: allowedTools ? Array.from(allowedTools).join(",") : headers?.tools,
+        sessionId: headers?.sessionId ?? taskId,
+      },
+    });
+    return await consumeGatewayStreamTurn({ stream, onDelta: emitDelta });
+  };
 }
 
 interface PendingToolCall {
@@ -229,6 +238,7 @@ async function consumeGatewayStreamTurn(params: {
       continue;
     }
 
+    if (payload.error) throw new Error("网关返回了子代理流错误。");
     const choices = Array.isArray(payload.choices) ? payload.choices : [];
     const firstChoice =
       choices.length > 0 && choices[0] && typeof choices[0] === "object"
@@ -290,7 +300,18 @@ async function consumeGatewayStreamTurn(params: {
       args: safeJsonParse(item.argsBuffer),
     }));
 
+  if (!text.trim() && !calls.length) throw new Error("子代理未返回文本或工具调用。");
   return { text, calls };
+}
+
+// Tauri 已发出的只读 IPC 可能不支持底层中断。取消时立即结束等待，并丢弃迟到回执。
+function untilCancelled<T>(signal: AbortSignal, start: () => Promise<T>): Promise<T> {
+  signal.throwIfAborted();
+  return new Promise<T>((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    signal.addEventListener("abort", abort, { once: true });
+    start().then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
+  });
 }
 
 interface SemaphoreWaiter {
@@ -309,6 +330,9 @@ export function createSubagentRunner(options: SubagentRunnerOptions = {}): Subag
   const now = options.now ?? (() => Date.now());
   const idPrefix = options.idPrefix ?? "subagent";
 
+  const modelProvider: SubagentModelProvider | undefined = options.modelProvider ??
+    (options.gatewayClient && createGatewaySubagentModelProvider(options.gatewayClient));
+  let disposed = false;
   let seq = 0;
   let activeCount = 0;
   const waitQueue: SemaphoreWaiter[] = [];
@@ -421,9 +445,10 @@ export function createSubagentRunner(options: SubagentRunnerOptions = {}): Subag
     };
   };
 
-  const spawn = async (
+  const run = async (
     request: SubagentRunRequest,
     externalSignal?: AbortSignal,
+    inheritedSlot = false,
   ): Promise<SubagentRunResult> => {
     const startedAt = now();
     seq += 1;
@@ -432,6 +457,12 @@ export function createSubagentRunner(options: SubagentRunnerOptions = {}): Subag
     const depth = request.depth ?? 0;
     const prompt = String(request.prompt ?? "").trim();
 
+    if (disposed || scopes.has(taskId)) {
+      return failResult({
+        taskId, role, depth, startedAt, aborted: disposed,
+        error: disposed ? "CANCELLED: 调度器已释放。" : "DUPLICATE_TASK_ID: 重复的在途任务 ID。",
+      });
+    }
     if (!prompt) {
       return failResult({
         taskId,
@@ -442,7 +473,7 @@ export function createSubagentRunner(options: SubagentRunnerOptions = {}): Subag
       });
     }
 
-    if (depth >= maxDepth) {
+    if (!Number.isInteger(depth) || depth < 0 || depth >= maxDepth) {
       return failResult({
         taskId,
         role,
@@ -452,28 +483,23 @@ export function createSubagentRunner(options: SubagentRunnerOptions = {}): Subag
       });
     }
 
-    const model = resolveModelName(request.model);
-    if (!options.modelProvider) {
-      if (!options.gatewayClient) {
-        return failResult({
-          taskId,
-          role,
-          depth,
-          error:
-            "MISSING_GATEWAY_CLIENT: 未配置 gatewayClient 且未注入 modelProvider，无法模拟执行子代理。",
-          startedAt,
-        });
-      }
-      if (!model) {
-        return failResult({
-          taskId,
-          role,
-          depth,
-          error:
-            "MISSING_MODEL: 未指定子代理模型（request.model / defaultModel 均为空），已拒绝执行。",
-          startedAt,
-        });
-      }
+    // 桌面运行时的工作区和模型由宿主决定，模型生成的参数不能扩大权限或切换账号。
+    const model = resolveModelName(options.resolveModel ? undefined : request.model);
+    const trustedRoots = options.resolveWorkspaceRoots?.();
+    const workspaceRoot = trustedRoots ? trustedRoots[0] ?? "" :
+      options.workspaceRoot?.trim() || request.workspace?.trim() || "";
+    const workspaceRoots = trustedRoots ?? (workspaceRoot ? [workspaceRoot] : []);
+    if (!modelProvider) {
+      return failResult({ taskId, role, depth, startedAt, error: "MISSING_GATEWAY_CLIENT: 没有可用的网关。" });
+    }
+    if (!model && (!options.modelProvider || options.resolveModel)) {
+      return failResult({ taskId, role, depth, startedAt, error: "MISSING_MODEL: 没有激活的模型。" });
+    }
+    if (request.model && request.model !== model) {
+      return failResult({ taskId, role, depth, startedAt, error: "MODEL_MISMATCH: 子代理仅能使用当前模型。" });
+    }
+    if (request.workspace && request.workspace !== workspaceRoot) {
+      return failResult({ taskId, role, depth, startedAt, error: "WORKSPACE_MISMATCH: 子代理工作区不匹配。" });
     }
 
     const taskAbort = createAbortScope();
@@ -503,7 +529,7 @@ export function createSubagentRunner(options: SubagentRunnerOptions = {}): Subag
         });
       }
 
-      if (activeCount >= maxConcurrent) {
+      if (!inheritedSlot && activeCount >= maxConcurrent) {
         emitProgress({
           stage: "queued",
           taskId,
@@ -513,8 +539,9 @@ export function createSubagentRunner(options: SubagentRunnerOptions = {}): Subag
         });
       }
 
-      slotHeld = await acquireSlot(taskAbort.signal);
-      if (!slotHeld || taskAbort.signal.aborted) {
+      // 父任务同步等子任务时借出自己的名额，否则所有名额都在等下一层会死锁。
+      if (!inheritedSlot) slotHeld = await acquireSlot(taskAbort.signal);
+      if ((!slotHeld && !inheritedSlot) || taskAbort.signal.aborted) {
         return failResult({
           taskId,
           role,
@@ -533,14 +560,12 @@ export function createSubagentRunner(options: SubagentRunnerOptions = {}): Subag
         model: model || undefined,
       });
 
-      const workspaceRoot = request.workspace?.trim() || options.workspaceRoot?.trim() || "";
-      const workspaceRoots = options.resolveWorkspaceRoots?.() ?? (workspaceRoot ? [workspaceRoot] : []);
       const ledger = createEvidenceLedger(workspaceRoot || ".");
-      const maxRounds = Math.max(1, request.maxRounds ?? maxRoundsDefault);
+      const maxRounds = Math.min(maxRoundsDefault, Math.max(1, request.maxRounds ?? maxRoundsDefault));
       const systemPrompt = request.systemPrompt ?? options.systemPrompt;
 
       const emitDelta = (delta: string) => {
-        if (!delta) return;
+        if (!delta || taskAbort.signal.aborted) return;
         emitProgress({
           stage: "delta",
           taskId,
@@ -561,36 +586,20 @@ export function createSubagentRunner(options: SubagentRunnerOptions = {}): Subag
           round: turnInput.round + 1,
         });
 
-        if (options.modelProvider) {
-          const provider = options.modelProvider as SubagentModelProvider;
-          return await provider({
-            ...turnInput,
-            taskId,
-            role,
-            model,
-            depth,
-            systemPrompt,
-            emitDelta,
-          });
-        }
-
-        const gateway = options.gatewayClient!;
-        const body: Record<string, unknown> = {
+        return await untilCancelled(turnInput.signal, () => modelProvider({
+          ...turnInput,
+          taskId,
+          role,
           model,
-          messages: formatToolLoopMessages(turnInput.history, systemPrompt),
-          ...(request.tools && request.tools.length > 0 ? { tools: request.tools } : {}),
-        };
-        const stream = gateway.streamChatCompletions({
-          body,
-          signal: turnInput.signal,
+          depth,
+          systemPrompt,
+          emitDelta,
           headers: {
-            ...(request.headers ?? {}),
-            modelId: model,
-            subagentRole: role,
-            sessionId: request.headers?.sessionId ?? taskId,
+            ...request.headers,
+            projectRoot: workspaceRoot ? encodeURI(workspaceRoot) : undefined,
           },
-        });
-        return await consumeGatewayStreamTurn({ stream, onDelta: emitDelta });
+          tools: request.tools,
+        }));
       };
 
       const dispatch = async (
@@ -607,33 +616,24 @@ export function createSubagentRunner(options: SubagentRunnerOptions = {}): Subag
         });
 
         // 递归 subagent 调用自动走本调度器并递增 depth，受 maxDepth 硬拦截。
-        if (call.type === "subagent") {
-          const rec = call as Record<string, unknown>;
-          const childPrompt =
-            typeof rec.prompt === "string"
-              ? rec.prompt
-              : typeof rec.task === "string"
-                ? rec.task
-                : typeof rec.instruction === "string"
-                  ? rec.instruction
-                  : "";
-          const childRes = await spawn(
-            {
-              prompt: childPrompt,
-              role: typeof rec.role === "string" ? rec.role : undefined,
-              model: typeof rec.model === "string" ? rec.model : model || undefined,
-              workspace: typeof rec.workspace === "string" ? rec.workspace : workspaceRoot || undefined,
+        if (call.type === "subagent" || call.type === "run_subagent") {
+          const children = parseSubagentRequests(call);
+          if (typeof children === "string") return { ok: false, attempted: false, content: children };
+          const reports: SubagentSpawnResult[] = [];
+          // 递归任务共享一个名额，只能串行执行。深度由本地栈决定。
+          for (const child of children) {
+            if (signal.aborted) return { ok: false, content: "CANCELLED" };
+            const result = await run({
+              prompt: child.prompt,
+              role: child.role,
+              model: child.model ?? model,
+              workspace: child.workspace ?? workspaceRoot,
               depth: depth + 1,
-            },
-            signal,
-          );
-          return {
-            ok: childRes.ok,
-            content: childRes.ok
-              ? childRes.summary
-              : childRes.error ?? "SUBAGENT_FAILED",
-            attempted: childRes.error?.startsWith("MAX_DEPTH_EXCEEDED") ? false : true,
-          };
+            }, signal, true);
+            reports.push({ ok: result.ok, content: result.error ?? result.summary });
+          }
+          const report = mergeSubagentReports(reports);
+          return { ...report, attempted: depth + 1 < maxDepth };
         }
 
         if (!options.toolDispatch) {
@@ -645,12 +645,12 @@ export function createSubagentRunner(options: SubagentRunnerOptions = {}): Subag
           };
         }
 
-        return await options.toolDispatch(call, signal);
+        return await untilCancelled(signal, () => options.toolDispatch!(call, signal));
       };
 
       const loopResult = await runToolLoop(prompt, {
         root: workspaceRoot || ".",
-        workspaceRoots: workspaceRoots.length > 0 ? workspaceRoots : [workspaceRoot || "."],
+        workspaceRoots,
         ledger,
         model: modelTurnProvider,
         dispatch,
@@ -662,7 +662,7 @@ export function createSubagentRunner(options: SubagentRunnerOptions = {}): Subag
       });
 
       const elapsedMs = Math.max(0, now() - startedAt);
-      if (loopResult.outcome === "cancelled") {
+      if (taskAbort.signal.aborted || loopResult.outcome === "cancelled") {
         emitProgress({
           stage: "cancelled",
           taskId,
@@ -745,6 +745,8 @@ export function createSubagentRunner(options: SubagentRunnerOptions = {}): Subag
     }
   };
 
+  const spawn: SubagentRunner["spawn"] = (request, signal) => run(request, signal);
+
   const cancel = (taskId: string, reason = "CANCELLED"): boolean => {
     const scope = scopes.get(taskId);
     if (!scope || scope.signal.aborted) {
@@ -800,6 +802,10 @@ export function createSubagentRunner(options: SubagentRunnerOptions = {}): Subag
     spawn,
     cancel,
     cancelAll,
+    dispose() {
+      disposed = true;
+      cancelAll("kernel_disposed");
+    },
     getStats,
     asSpawnHandler,
   };

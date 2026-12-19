@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type {
   CardRendererContribution,
   ContributionRegistry,
@@ -10,6 +10,7 @@ import type { ChatStore, PendingStreamDraft } from "../engine";
 import type { VoiceStyle } from "../markdown";
 import type { ChatAttachment } from "./attachments";
 import { ChatComposer } from "./ChatComposer";
+import { resolveJumpMessage, type ChatJumpTarget } from "./jumpToMessage";
 import { MessageBubble } from "./MessageBubble";
 import { useChatStore } from "./useChatStore";
 
@@ -18,6 +19,8 @@ export interface ChatGateBanner {
   readonly reason?: string | null;
   readonly missingChecks?: readonly string[];
 }
+
+export type { ChatJumpTarget } from "./jumpToMessage";
 
 export interface ChatStreamViewProps {
   store: ChatStore;
@@ -31,6 +34,12 @@ export interface ChatStreamViewProps {
   pendingDraft?: PendingStreamDraft | null;
   onRestoreDraft?: (sessionId: string) => void;
   onDiscardDraft?: (sessionId: string) => void;
+  /** 全文检索命中跳转锚点（由外层在切换至目标会话后透传） */
+  jumpTarget?: ChatJumpTarget | null;
+  onJumpTargetHandled?: () => void;
+  /** 外部（如窗口文件拖放路由）透传待附加的本地文件路径 */
+  externalAttachmentPaths?: readonly string[] | null;
+  onExternalAttachmentPathsHandled?: () => void;
   onSend: (text: string, attachments?: readonly ChatAttachment[]) => void;
   onEditAndResend?: (messageId: string, newText: string) => void;
   onRegenerate?: (assistantMessageId: string) => void;
@@ -62,6 +71,10 @@ function ChatStreamViewInner({
   pendingDraft,
   onRestoreDraft,
   onDiscardDraft,
+  jumpTarget,
+  onJumpTargetHandled,
+  externalAttachmentPaths,
+  onExternalAttachmentPathsHandled,
   onSend,
   onEditAndResend,
   onRegenerate,
@@ -77,6 +90,7 @@ function ChatStreamViewInner({
   const snapshot = useChatStore(store);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [autoFollow, setAutoFollow] = useState(true);
+  const [jumpResult, setJumpResult] = useState<{ id?: string; snippet?: string } | null>(null);
   const isEmpty = snapshot.messages.length === 0;
   const isStreaming =
     snapshot.status === "streaming" ||
@@ -97,6 +111,31 @@ function ChatStreamViewInner({
     el.scrollTop = el.scrollHeight;
   }, [autoFollow, isEmpty, snapshot.revision, snapshot.messages.length]);
 
+  useEffect(() => {
+    if (!jumpTarget || jumpTarget.sessionId !== snapshot.sessionId) return;
+    const match = resolveJumpMessage(snapshot.messages, jumpTarget);
+    if (match) setAutoFollow(false);
+    setJumpResult({ id: match?.id, snippet: jumpTarget.snippet });
+    onJumpTargetHandled?.();
+  }, [jumpTarget, onJumpTargetHandled, snapshot.messages, snapshot.sessionId]);
+
+  // 父组件会同步清除 jumpTarget。高亮与定时器只跟随本次定位结果，重复点击可重新计时。
+  useLayoutEffect(() => {
+    if (!jumpResult) return;
+    const pane = scrollRef.current;
+    if (jumpResult.id && pane) {
+      const target = pane.querySelector('[data-ol-message-highlighted="true"]');
+      const focus = target?.querySelector("mark[data-ol-hit]") ?? target;
+      // 只移动对话容器。WebView 的平滑滚动可能被初始滚底事件打断，高亮却已开始计时。
+      if (focus) {
+        const rect = focus.getBoundingClientRect();
+        pane.scrollTop += rect.top - pane.getBoundingClientRect().top - (pane.clientHeight - rect.height) / 2;
+      }
+    }
+    const timer = setTimeout(() => setJumpResult(null), jumpResult.id ? 2400 : 5000);
+    return () => clearTimeout(timer);
+  }, [jumpResult]);
+
   const demoHandler = showDemoButton ? onRunDemo : undefined;
 
   const handleSend = (text: string, attachments?: readonly ChatAttachment[]) => {
@@ -111,6 +150,16 @@ function ChatStreamViewInner({
       aria-label="流式对话流"
       className={cn("flex h-full min-h-0 flex-1 flex-col overflow-hidden", className)}
     >
+      {jumpResult && !jumpResult.id ? (
+        <div role="status" className="bg-[var(--ol-soft)] px-4 py-2 text-xs text-[var(--ol-text)]">
+          未能定位该消息，可能已被编辑或隐藏。请重新搜索。
+        </div>
+      ) : null}
+      {snapshot.error && !snapshot.messages.some((msg) => msg.error === snapshot.error) ? (
+        <div role="alert" className="bg-[var(--ol-danger-bg)] px-4 py-2 text-xs text-[var(--ol-danger)]">
+          {snapshot.error}
+        </div>
+      ) : null}
       {gateBanner || compactSummary ? (
         <div className="shrink-0 border-b border-[var(--ol-line)] bg-[var(--ol-rail)]/65 px-4 py-2 text-[12px]">
           <div className="mx-auto flex max-w-[760px] flex-wrap items-center justify-between gap-2">
@@ -202,6 +251,8 @@ function ChatStreamViewInner({
               onSend={handleSend}
               onPickAttachments={onPickAttachments}
               loadAttachmentPaths={loadAttachmentPaths}
+              externalAttachmentPaths={externalAttachmentPaths}
+              onExternalAttachmentPathsHandled={onExternalAttachmentPathsHandled}
               onStop={onStop}
               onChangeVoiceStyle={onChangeVoiceStyle}
               onCompact={onCompact}
@@ -238,6 +289,8 @@ function ChatStreamViewInner({
                   onEditAndResend={onEditAndResend}
                   onRegenerate={onRegenerate}
                   actionsDisabled={isStreaming}
+                  highlighted={jumpResult?.id === msg.id}
+                  hitSnippet={jumpResult?.id === msg.id ? jumpResult.snippet : undefined}
                 />
               ))}
             </div>
@@ -252,6 +305,8 @@ function ChatStreamViewInner({
             onSend={handleSend}
             onPickAttachments={onPickAttachments}
             loadAttachmentPaths={loadAttachmentPaths}
+            externalAttachmentPaths={externalAttachmentPaths}
+            onExternalAttachmentPathsHandled={onExternalAttachmentPathsHandled}
             onStop={onStop}
             onChangeVoiceStyle={onChangeVoiceStyle}
             onCompact={onCompact}

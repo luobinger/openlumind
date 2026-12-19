@@ -193,7 +193,7 @@ export async function classifyDroppedPath(
     return "editor";
   }
 
-  return "workspace";
+  return options.isDirectory ? "editor" : "workspace";
 }
 
 /**
@@ -229,6 +229,9 @@ export async function classifyDroppedPaths(
 }
 
 export interface WindowFileDropControllerOptions extends ClassifyDroppedPathOptions {
+  /** Native stat returns one type per path. A file only gets a read grant for itself. */
+  readonly pathKinds?: (paths: string[]) => Promise<number[]>;
+  readonly grantReadPath?: (path: string) => Promise<string>;
   readonly listen?: (handler: (event: WindowDragDropEvent) => void) => Promise<() => void>;
   readonly onOpenWorkspace?: (paths: readonly string[]) => void | Promise<void>;
   readonly onAttachFiles?: (paths: readonly string[]) => void | Promise<void>;
@@ -257,6 +260,7 @@ export function createWindowFileDropController(
 
   let state: WindowFileDropState = { active: false, paths: [], position: null };
   let unlisten: (() => void) | null = null;
+  let disposed = false;
   let lastBatchKey = "";
   let lastBatchTimestamp = -Infinity;
 
@@ -282,6 +286,7 @@ export function createWindowFileDropController(
   async function handleEvent(
     event: WindowDragDropEvent
   ): Promise<ClassifiedFileDrop | null> {
+    if (disposed) return null;
     if (event.type === "enter") {
       const normalized = event.paths.map(normalizeDroppedPath).filter(Boolean);
       updateState({
@@ -320,17 +325,51 @@ export function createWindowFileDropController(
     }
 
     try {
-      const classified = await classifyDroppedPaths(event.paths, {
-        isDirectory: options.isDirectory,
-      });
+      let classified: ClassifiedFileDrop;
+      if (options.pathKinds) {
+        const workspaces: string[] = [];
+        const attachments: string[] = [];
+        const editorFiles: string[] = [];
+        const errors: string[] = [];
+        // files.rs truncates each path_kinds request at 512. Never infer the
+        // remaining paths from extensions or enumerate an unregistered root.
+        for (let start = 0; start < normalizedPaths.length; start += 512) {
+          const batch = normalizedPaths.slice(start, start + 512);
+          const kinds = await options.pathKinds(batch);
+          for (const [i, path] of batch.entries()) {
+            if (disposed) return null;
+            if (kinds[i] === 2) {
+              workspaces.push(path);
+            } else if (kinds[i] === 1) {
+              try {
+                const file = options.grantReadPath ? await options.grantReadPath(path) : path;
+                (isAttachmentExtension(path) ? attachments : editorFiles).push(file);
+              } catch (error) {
+                errors.push(getBaseName(path) + " 无法授权读取：" + String(error));
+              }
+            } else {
+              errors.push(getBaseName(path) + " 不存在或无法访问");
+            }
+          }
+        }
+        if (errors.length) options.onError?.(new Error(errors.join("；")));
+        classified = { workspaces, attachments, editorFiles };
+      } else {
+        classified = await classifyDroppedPaths(event.paths, options);
+      }
+      if (disposed) return null;
 
       if (classified.workspaces.length > 0 && options.onOpenWorkspace) {
-        await options.onOpenWorkspace(classified.workspaces);
+        try {
+          await options.onOpenWorkspace(classified.workspaces);
+        } catch (error) {
+          options.onError?.(error);
+        }
       }
-      if (classified.attachments.length > 0 && options.onAttachFiles) {
+      if (!disposed && classified.attachments.length > 0 && options.onAttachFiles) {
         await options.onAttachFiles(classified.attachments);
       }
-      if (classified.editorFiles.length > 0 && options.onOpenInEditor) {
+      if (!disposed && classified.editorFiles.length > 0 && options.onOpenInEditor) {
         await options.onOpenInEditor(classified.editorFiles);
       }
       return classified;
@@ -341,6 +380,7 @@ export function createWindowFileDropController(
   }
 
   function dispose(): void {
+    disposed = true;
     if (unlisten) {
       const fn = unlisten;
       unlisten = null;
@@ -352,13 +392,15 @@ export function createWindowFileDropController(
   }
 
   async function start(): Promise<() => void> {
-    if (unlisten) {
+    if (disposed || unlisten) {
       return dispose;
     }
     try {
-      unlisten = await listen((event) => {
+      const stop = await listen((event) => {
         void handleEvent(event);
       });
+      if (disposed || unlisten) stop();
+      else unlisten = stop;
     } catch (error) {
       options.onError?.(error);
     }

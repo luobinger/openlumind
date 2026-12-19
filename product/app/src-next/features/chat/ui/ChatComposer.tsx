@@ -42,6 +42,9 @@ export interface ChatComposerProps {
   onPickAttachments?: () => Promise<readonly ChatAttachment[] | readonly string[] | null | undefined>;
   /** 可选：自定义本地路径到附件的加载函数（默认走真实 Rust IPC read_file_data_url / read_text_file） */
   loadAttachmentPaths?: (paths: readonly string[]) => Promise<readonly ChatAttachment[]>;
+  /** 可选：外部（如窗口文件拖放路由）透传待附加的本地文件路径列表 */
+  externalAttachmentPaths?: readonly string[] | null;
+  onExternalAttachmentPathsHandled?: () => void;
   maxAttachments?: number;
   /** `floating` 用于空态居中直摆；`docked` 用于消息流底部居中锚定 */
   layout?: "floating" | "docked";
@@ -60,6 +63,8 @@ export function ChatComposer({
   onRunDemo,
   onPickAttachments,
   loadAttachmentPaths,
+  externalAttachmentPaths,
+  onExternalAttachmentPathsHandled,
   maxAttachments = MAX_ATTACHMENT_COUNT,
   layout = "docked",
   className,
@@ -122,6 +127,29 @@ export function ChatComposer({
     },
     [appendAttachments],
   );
+
+  useEffect(() => {
+    if (!externalAttachmentPaths || externalAttachmentPaths.length === 0) {
+      return;
+    }
+    const paths = [...externalAttachmentPaths];
+    onExternalAttachmentPathsHandled?.();
+    const loader = loadAttachmentPaths ?? loadAttachmentsFromPaths;
+    void loader(paths)
+      .then((loaded) => {
+        if (loaded.length > 0) {
+          appendAttachments(loaded);
+        }
+      })
+      .catch((err) => {
+        setAttachmentError(err instanceof Error ? err.message : String(err));
+      });
+  }, [
+    appendAttachments,
+    externalAttachmentPaths,
+    loadAttachmentPaths,
+    onExternalAttachmentPathsHandled,
+  ]);
 
   const handleAddAttachmentClick = useCallback(async () => {
     setMenuOpen(false);

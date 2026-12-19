@@ -37,7 +37,7 @@ function isJsonObject(value: unknown): value is JsonObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function generateSessionId(nowMs: number): string {
+export function generateSessionId(nowMs: number): string {
   if (typeof globalThis.crypto !== "undefined" && typeof globalThis.crypto.randomUUID === "function") {
     return `sess_${globalThis.crypto.randomUUID()}`;
   }
@@ -183,7 +183,7 @@ export class SessionsStore {
   private readonly searchLimit: number;
   private readonly now: () => number;
 
-  private searchTimer: ReturnType<typeof setTimeout> | null = null;
+  private cancelSearch?: () => void;
   private searchSeq = 0;
 
   private state: SessionsStoreState = {
@@ -207,10 +207,8 @@ export class SessionsStore {
 
     this.disposables.add(
       toDisposable(() => {
-        if (this.searchTimer !== null) {
-          clearTimeout(this.searchTimer);
-          this.searchTimer = null;
-        }
+        this.cancelSearch?.();
+        this.cancelSearch = undefined;
         this.listeners.clear();
       }),
     );
@@ -241,10 +239,10 @@ export class SessionsStore {
   }
 
   setActiveSession(sessionId: string | null): void {
-    if (this.state.activeSessionId === sessionId) {
+    if (this.state.activeSessionId === sessionId && !this.state.jumpTarget) {
       return;
     }
-    this.setState({ activeSessionId: sessionId });
+    this.setState({ activeSessionId: sessionId, jumpTarget: null });
   }
 
   /**
@@ -373,10 +371,9 @@ export class SessionsStore {
    */
   searchSessions(query: string): Promise<readonly SessionSearchHit[]> {
     const trimmed = query.trim();
-    if (this.searchTimer !== null) {
-      clearTimeout(this.searchTimer);
-      this.searchTimer = null;
-    }
+    if (this.disposables.isDisposed) return Promise.resolve([]);
+    this.cancelSearch?.();
+    this.cancelSearch = undefined;
     this.searchSeq += 1;
     const seq = this.searchSeq;
 
@@ -391,19 +388,26 @@ export class SessionsStore {
 
     this.setState({
       searchQuery: query,
+      searchHits: [],
       searching: true,
+      error: null,
     });
 
     return new Promise((resolve) => {
+      // 取消防抖或等待中的 IPC 都要结束旧 Promise。迟到的结果只属于原查询。
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      this.cancelSearch = () => {
+        if (timer !== undefined) clearTimeout(timer);
+        resolve([]);
+      };
       const runSearch = async () => {
-        this.searchTimer = null;
         try {
           const result = await this.port.search({
             query: trimmed,
             limit: this.searchLimit,
           });
           if (seq !== this.searchSeq || this.disposables.isDisposed) {
-            resolve(this.state.searchHits);
+            resolve([]);
             return;
           }
           this.setState({
@@ -421,13 +425,15 @@ export class SessionsStore {
             error: toErrorMessage(err),
           });
           resolve([]);
+        } finally {
+          if (seq === this.searchSeq) this.cancelSearch = undefined;
         }
       };
 
       if (this.searchDebounceMs <= 0) {
         void runSearch();
       } else {
-        this.searchTimer = setTimeout(() => {
+        timer = setTimeout(() => {
           void runSearch();
         }, this.searchDebounceMs);
       }
@@ -470,7 +476,7 @@ export class SessionsStore {
     });
 
     const refreshed = await this.loadSessions();
-    this.setState({ activeSessionId: id });
+    this.setActiveSession(id);
     const found = refreshed.find((s) => s.id === id);
     if (found) {
       return found;
@@ -587,7 +593,7 @@ export class SessionsStore {
       session: forkPayload,
     });
     await this.loadSessions();
-    this.setState({ activeSessionId: forked.sessionId });
+    this.setActiveSession(forked.sessionId);
     return forked.sessionId;
   }
 

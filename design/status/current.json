@@ -105,22 +105,33 @@
     "rollback_backup": "~/Applications/OpenLumind.app.bak-20261219-080104",
     "data_backup_dir": "~/openlumind-backups/pre-cutover-20261219-075448",
     "signing": "Authority=Lumind Local Signing",
-    "wired_ipc_commands": "142/556 (up from 46/556 -> 78/556 after P1-1~P1-5 full assembly)",
+    "editable_documents": "规则、习惯及全局索引按 64 KiB 读写上限校验。缺失时独占创建并读回，读错禁存，普通新建沿用原子仅新建。",
+    "wired_ipc_commands": "156/556",
+    "ipc_audit": {
+      "method": "product/app/scripts/audit-next-ipc.mjs --ref 359afd05 --json",
+      "scope": "static business call sites excluding core/ipc, not native runtime coverage",
+      "historical_manual": [46, 78, 142],
+      "recomputed": { "b46392ec": 50, "0cce7e43": 80, "359afd05": 143, "fc83ffde": 152, "P2-4": 156 },
+      "remaining": 400,
+      "plugins": { "packages": 6, "methods": 18, "added_packages": 4, "added_methods": 16, "core_drag_drop_events": 1 }
+    },
+    "isolated_trial": "awaiting_authorization",
+    "desktop_runtime_verified": false,
     "audit_doc": "design/frontend-next/parity-gap-audit.md",
-    "scope": "已纠偏：~/Applications/OpenLumind.app 已回滚至上一版可用正式版（83258131…dee4f）。路线 A 已在 feat/frontend-pure-source 上完成 P0-1~P0-5 与 P1-1~P1-5 全量模块合入与总装配（附件/编辑重发/断流恢复/自动标题/wave3Host、全局搜索替换/Cmd+P/扩展工具分发/真实 Workflow、Git 全流程与终端 defaultCwd/复活与编辑器冲突/跳转、MCP/Skills/通用/安全/快捷键/扩展全真设置页与顶栏下拉菜单/全局快捷键引擎；零 PlaceholderTab，实接去重 IPC 46/556 → 78/556 → 142/556），待授权构建隔离 OpenLumind Next.app 真机闭环验收并经用户亲自试用点头后，才允许重新切流。"
+    "scope": "P2-1 至 P2-4 接入通知、拖放、更新、偏好、记忆与规则、受限子代理、会话全文定位及窄栏与右键菜单。仅源码门禁与本地 Web 预览，更新端点未配置。build_source_commit 指此前已撤回的切流包。"
   },
   "rollback_backup": "~/Applications/OpenLumind.app.bak-20261219-080104",
   "latest_session_log": "design/status/session_log_2026-12-19_前端纯源码化重构Phase4切流与正式覆盖安装收口.md",
-  "latest_session_title": "2026-12-19 前端纯源码化重构 Phase 0–4 切流与正式覆盖安装收口（已合入 dev 并推送 origin/dev）",
-  "source_branch": "dev",
-  "installed_source_commit": "8a793bd369740296f8fd03effe92f15a55fb9f0b",
-  "previous_installed_source_commit": "10dc9af1025af6bbdc33310288fc751cb2b60bef",
-  "latest_code_commit": "dev (ff-merged from feat/frontend-pure-source @ 8a793bd3 + Phase 4-D status closeout)",
-  "active_worktree_branch": "dev",
-  "active_worktree_base_commit": "8a793bd3",
+  "latest_session_title": "2026-12-19 前端纯源码化重构 Phase 4 记录（切流已回滚，路线 A 整改至 P2-4）",
+  "source_branch": "feat/frontend-pure-source",
+  "installed_source_commit": "10dc9af1025af6bbdc33310288fc751cb2b60bef",
+  "previous_installed_source_commit": "8a793bd369740296f8fd03effe92f15a55fb9f0b",
+  "latest_code_commit": "feat/frontend-pure-source（路线 A · P2-4，实时尖端以 git rev-parse feat/frontend-pure-source 为准）",
+  "active_worktree_branch": "feat/frontend-pure-source",
+  "active_worktree_base_commit": "359afd05",
   "source_base_commit": "802732af",
-  "status_closeout_commit": "dev (ff-merged feat/frontend-pure-source, pushed origin/dev & origin/feat/frontend-pure-source, cleaned temporary worktrees)",
-  "head_policy": "当前已装应用 ~/Applications/OpenLumind.app 已回滚至上一版可用正式版（83258131…dee4f）；路线 A 已在 feat/frontend-pure-source 上完成 P0-1~P0-5 与 P1-1~P1-5 全量模块总装配（实接去重 IPC 142/556，零 PlaceholderTab），待授权打包隔离 OpenLumind Next.app 真机闭环验收并经用户亲自试用点头后，才允许重新切流。dev 与 main (6dc2a70e) 未在本轮改动。",
+  "status_closeout_commit": "路线 A · P2-4 交接与源码同一提交，可按 git log -1 -- design/status/current.json 复核",
+  "head_policy": "仅本地 feat/frontend-pure-source 整改。已装包沿用回滚记录 83258131…dee4f。隔离试驾待授权，真机闭环与用户确认前禁止重新切流。未经明确授权不得修改 dev、main 或推送。",
   "previous_head_policy": "当时已装应用 ~/Applications/OpenLumind.app（2026-12-18 覆盖安装）已对齐 feat/skills-delivery-bundle @ 68650958（lumind-ide 3b22a8b6…、openlumind-brain 1c2c18d3…、openlumind-browser-host e95f1984…、automation-server c8ffe35c…，resource_version 70f1a1aa…，回滚点 OpenLumind.app.bak-20261218-120057）；在 e476272a 基础上合入记忆系统 M1/M2/M4 策略与批处理修复及凭据扫描/去重门槛（e450e885）和 M3 辅助请求协议转换（68650958）；回归门禁、真机 /health HTTP 200 与用户真机端到端验收确认正常运行；未推送；dev (7a0caad1) 与 main (6dc2a70e) 保持冻结。",
   "prompt_enhancement_2026_12_18": {
     "status": "installed",
@@ -475,8 +486,8 @@
       "main"
     ],
     "status": "frozen",
-    "reason": "2026-12-19 经用户明确授权完成前端纯源码化重构 Phase 0–4 全量切流与正式覆盖安装（42dfeb99…），将 feat/frontend-pure-source 快进合入 dev 并推送至 origin/dev 与 origin/feat/frontend-pure-source，临时 worktree 与已合入的临时 kettu/* 分支已清理；main / origin/main (6dc2a70e) 仍保持冻结，严禁改动、合并或推送。",
-    "rule": "main / origin/main 自 2026-12-15 起保持冻结（6dc2a70e），严禁任何改动、合并与推送；dev 与 origin/dev 已于 2026-12-19 同步至前端纯源码化重构 Phase 4 收口提交。",
+    "reason": "Phase 4 首次切流已回滚。当前整改仅限本地 feat/frontend-pure-source，历史同步记录不代表本轮推送授权。",
+    "rule": "main 继续冻结。本轮不得改动 dev、main 或 origin。",
     "merge_gate": [
       "Rust 单测（cargo test --locked --lib）",
       "前端回归（product/app npm test）全绿",
@@ -486,9 +497,9 @@
     ],
     "approved_by": "用户（2026-12-15 冻结 dev/main；2026-12-18 明确授权解冻 dev、快进合入 feat/skills-delivery-bundle 并推送 origin/dev，main 仍冻结）"
   },
-  "source_delivery": "feat/frontend-pure-source 已于 2026-12-19 对齐 ~/Applications/OpenLumind.app（42dfeb99…，含 8a793bd3 Phase 4-B2 切流与旧补丁链归档），经用户明确授权完成 Phase 4-C 覆盖安装并快进合入 dev、推送至 origin/dev 与 origin/feat/frontend-pure-source；临时 worktree 与已合入 kettu/* 本地分支已清理。",
+  "source_delivery": "feat/frontend-pure-source 在 P1 359afd05 基础上接入 2e3c9a82、d1aeeb8f、fc83ffde 和 P2-4 总装配。本轮仅本地交付，未打包、安装或推送。",
   "previous_source_delivery": "原 feat/skills-delivery-bundle 已于 2026-12-18 对齐 ~/Applications/OpenLumind.app（83258131…，含 10dc9af1 全部改动），经门槛验证后快进合入 dev 并推送至 origin/dev（390dee6e）；feat/skills-delivery-bundle 及临时 worktree/stash 已清理。",
-  "source_vs_installed": "已回滚并推进整改：~/Applications/OpenLumind.app 已回滚至上一版可用正式版（lumind-ide 83258131…dee4f）。feat/frontend-pure-source 已完成路线 A P0-1~P0-5 与 P1-1~P1-5 全量模块总装配（实接去重 IPC 46/556 → 78/556 → 142/556，零 PlaceholderTab），待授权构建隔离 OpenLumind Next.app 真机闭环验收并经用户亲自试用点头后，才允许重新切流。",
+  "source_vs_installed": "正式包已回滚至 83258131…dee4f。路线 A 源码已装配至 P2-4，静态调用 156/556，尚未验证真实桌面可用性。",
   "previous_source_vs_installed": "源码领先已装包：~/Applications/OpenLumind.app 仍为 kettu/openlumindapp-2f7fa22 @ 2f7fa22（lumind-ide a89af631…）；feat/skills-delivery-bundle 领先已装包（含 239bd42c 图片成品验收修复与 8bb9d361 Phase 1 CSS 层次优化），隔离 worktree kettu/ui-phase2-transparency @ ec36f440 额外包含 Phase 2.1 macOS 原生窗口透明与 Sidebar 材质链路；主工作区既有 website/ 并发改版未纳入；dev 7a0caad1 / main 6dc2a70e 冻结且未推送。",
   "ui_phase1_phase2_material_2026_12_17": {
     "verified_at": "2026-12-17",
@@ -823,6 +834,18 @@
     "offline_recheck": "exit 0 ALL GREEN; 115 files; 703/703 Python + 19/19 Node = 722/722; floor 115/722; SSOT consistency and 0 broken links passed"
   },
   "latest_verified_measurements": {
+    "verified_at": "2026-12-19",
+    "scope": "路线 A P2-4，源码和隔离 Web 交互。已装包记录沿用回滚基线。",
+    "source_ref": "git log -1 -- design/status/current.json",
+    "verify_next": { "typecheck_errors": 0, "ipc": "556/556", "architecture_files": 218, "violations": 0, "build": "passed" },
+    "frontend_targeted": { "files": 14, "passed": 150, "failed": 0 },
+    "npm_test": { "passed": 4436, "failed": 0, "skipped": 3 },
+    "cargo_test_lib": { "passed": 993, "failed": 0, "ignored": 27, "editable_docs": 5 },
+    "automation_framework": { "passed": 95, "failed": 0, "ignored": 13 },
+    "run_offline": { "files": 104, "python": 1051, "node": 19, "passed": 1070, "total": 1070, "status": "ALL GREEN" },
+    "note": "终端内两项既有超时在无控制终端的隔离环境通过。Kettu 组件夹具验证读取失败后写入 0 次、刷新恢复再编辑写入 1 次。真实桌面试驾待授权。"
+  },
+  "previous_verified_measurements_390dee6e": {
     "verified_at": "2026-12-18",
     "commit": "390dee6e80edc0a948fc5284d5629e2078c3418e",
     "code_commit": "10dc9af1025af6bbdc33310288fc751cb2b60bef",

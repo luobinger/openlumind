@@ -650,3 +650,128 @@ describe("core/desktop updater state machine", () => {
     assert.equal(closed, true);
   });
 });
+
+describe("桌面装配边界", () => {
+  test("外部路径按 512 分批探测，目录不枚举，单个文件授权失败不阻断其它文件", async () => {
+    const sizes = [], grants = [], errors = [], roots = [], files = [], images = [];
+    const drop = desktop.createWindowFileDropController({
+      pathKinds: async (paths) => {
+        sizes.push(paths.length);
+        return paths.map(path => path.endsWith(".v2") ? 2 : path.endsWith("missing") ? 0 : 1);
+      },
+      grantReadPath: async (path) => {
+        grants.push(path);
+        if (path.endsWith("denied.ts")) throw Error("拒绝读取");
+        return path;
+      },
+      onOpenWorkspace: paths => roots.push(...paths),
+      onOpenInEditor: paths => files.push(...paths),
+      onAttachFiles: paths => images.push(...paths),
+      onError: error => errors.push(String(error)),
+    });
+    const paths = ["/outside/project.v2", "/outside/missing", "/outside/denied.ts",
+      "/outside/noextension", ...Array.from({length: 508}, (_, i) => "/outside/" + i + ".rs"),
+      "/outside/photo.png", "/outside/photo.png"];
+    await drop.handleEvent({ type: "drop", paths, position: {x:0,y:0} });
+    assert.deepEqual(sizes, [512, 1]);
+    assert.deepEqual(roots, [paths[0]]);
+    assert.deepEqual(grants, paths.slice(2, -1));
+    assert.deepEqual(files, paths.slice(3, -2));
+    assert.deepEqual(images, [paths.at(-1)]);
+    assert.match(errors.join(), /missing/);
+    assert.match(errors.join(), /拒绝读取/);
+  });
+
+  test("销毁期间返回的拖放监听和更新句柄都必须释放", async () => {
+    let releases = 0, resolveListener, resolveUpdate;
+    const drop = desktop.createWindowFileDropController({
+      listen: () => new Promise(resolve => { resolveListener = resolve; }),
+    });
+    const start = drop.start();
+    drop.dispose();
+    resolveListener(() => releases++);
+    await start;
+    assert.equal(releases, 1);
+    const updater = desktop.createDesktopUpdater({
+      endpoints: ["https://updates.invalid"], isNativeAvailable: () => true,
+      checkUpdate: () => new Promise(resolve => { resolveUpdate = resolve; }),
+    });
+    const checking = updater.checkForUpdates();
+    await Promise.resolve();
+    updater.dispose();
+    resolveUpdate({ close: async () => { releases++; } });
+    await checking;
+    assert.equal(releases, 2);
+    assert.equal(updater.getState().availableUpdate, null);
+  });
+
+  test("授权等待时回到前台、禁用通知或退出，都取消原通知", async () => {
+    for (const action of ["focus", "disable", "dispose"]) {
+      let focused = false, sent = 0;
+      const controller = desktop.createDesktopNotificationController({
+        isNativeAvailable: () => true,
+        isWindowFocused: () => focused,
+        native: {
+          isPermissionGranted: async () => false,
+          requestPermission: async () => "granted",
+          sendNotification: async () => { sent++; return true; },
+        },
+      });
+      const pending = controller.notifyApprovalRequired("等待审批");
+      if (action === "focus") focused = true;
+      if (action === "disable") controller.setEnabled(false);
+      if (action === "dispose") controller.dispose();
+      assert.equal((await pending).sent, false);
+      assert.equal(sent, 0);
+    }
+  });
+
+  test("通用设置按字段恢复，读回期间双击的选择优先，写入保留旧键并排除代理地址", async () => {
+    const {createGeneralPreferences} = await import("../src-next/features/settings/generalPreferences.ts");
+    const {GENERAL_SETTINGS_KEY, readGeneralSettings} = await import("../src-next/features/settings/settingsPrefs.ts");
+    const storage = new MemoryStorage({[GENERAL_SETTINGS_KEY]:JSON.stringify({
+      notificationsEnabled:false, proxyUrl:"http://localhost:8765", language:"en-US",
+    }), "michael-ide.ui-zoom":"1.1"});
+    const initial = createMockNativeStore();
+    let open;
+    const adapter = desktop.createDesktopPreferencesStore({
+      storage, isNativeAvailable: () => true,
+      openStore: path => new Promise(resolve => { open = () => {
+        assert.equal(path,"openlumind-prefs.json"); resolve(initial.handle);
+      }; }),
+    });
+    initial.data.set(GENERAL_SETTINGS_KEY,{notificationsEnabled:true,showTimeline:false,uiZoom:1.25});
+    const applied = [];
+    const prefs = createGeneralPreferences(adapter, s=>applied.push(s.notificationsEnabled), storage);
+    let updates = 0;
+    prefs.subscribe(()=>updates++);
+    assert.equal(prefs.getSnapshot().uiZoom, 1.1);
+    prefs.update({notificationsEnabled:true});
+    prefs.update({notificationsEnabled:false});
+    open();
+    await prefs.flush();
+    assert.equal(prefs.getSnapshot().showTimeline,false);
+    assert.equal(prefs.getSnapshot().notificationsEnabled,false);
+    assert.equal(applied.at(-1),false);
+    assert.equal(updates,3);
+    assert.equal(storage.getItem("michael-ide.ui-zoom"),"1.25");
+    assert.equal(readGeneralSettings(storage).proxyUrl,"http://localhost:8765");
+    assert.equal(initial.data.get(GENERAL_SETTINGS_KEY).notificationsEnabled,false);
+    assert.equal("proxyUrl" in initial.data.get(GENERAL_SETTINGS_KEY),false);
+    prefs.update({notificationsEnabled:true});
+    await prefs.flush();
+    assert.equal(initial.data.get(GENERAL_SETTINGS_KEY).notificationsEnabled,true);
+    assert.ok(initial.saveCalls >= 2);
+    prefs.dispose();
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(initial.closed,true);
+    const reopened = desktop.createDesktopPreferencesStore({
+      isNativeAvailable: () => true, openStore: async () => initial.handle,
+    });
+    const restored = createGeneralPreferences(reopened, s=>applied.push(s.notificationsEnabled), new MemoryStorage());
+    await restored.flush();
+    assert.equal(applied.at(-1),true);
+    assert.equal(restored.getSnapshot().uiZoom,1.25);
+    restored.dispose();
+  });
+});

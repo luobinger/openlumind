@@ -36,13 +36,25 @@ function formatBytes(bytes: number): string {
 }
 
 export function MemoryRulesView({ store, className }: MemoryRulesViewProps) {
-  const snapshot = useSyncExternalStore(
+  const workspaceRoot = useSyncExternalStore(
     store.subscribe,
-    store.getSnapshot,
-    store.getSnapshot,
+    () => store.getSnapshot().workspaceRoot,
+    () => store.getSnapshot().workspaceRoot,
   );
 
-  const [draftText, setDraftText] = useState("");
+  if (store.unavailableReason) {
+    return (
+      <section className="mx-auto flex w-full max-w-[960px] flex-col gap-3">
+        <h2 className="text-[20px] font-semibold text-[var(--ol-ink)]">记忆与规则</h2>
+        <p role="status" className="text-sm text-[var(--ol-muted)]">{store.unavailableReason}</p>
+      </section>
+    );
+  }
+  return <MemoryEditor key={workspaceRoot} store={store} className={className} />;
+}
+
+function MemoryEditor({ store, className }: MemoryRulesViewProps) {
+  const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
   const [creatingMemory, setCreatingMemory] = useState(false);
   const [newScope, setNewScope] = useState<"global" | "project">("global");
   const [newFilename, setNewFilename] = useState("");
@@ -64,13 +76,18 @@ export function MemoryRulesView({ store, className }: MemoryRulesViewProps) {
     snapshot.rules.find((r) => r.id === snapshot.selectedRuleId) ?? null;
 
   const isMemoriesTab = snapshot.activeTab === "memories";
-  const activeItemContent = isMemoriesTab
-    ? (selectedMemory?.content ?? "")
-    : (selectedRule?.content ?? "");
-  const activeItemId = isMemoriesTab ? selectedMemory?.id ?? null : selectedRule?.id ?? null;
+  const activeItem = isMemoriesTab ? selectedMemory : selectedRule;
+  const activeItemContent = activeItem?.content ?? "";
+  const activeItemId = activeItem?.id ?? null;
+  // 读取失败可能让选中项切到另一份文档。首帧就要匹配内容，不能等 effect
+  // 才把上一个条目的草稿（或初始化空串）从保存按钮上换掉。
+  const [draft, setDraft] = useState({ id: activeItemId, base: activeItemContent, text: activeItemContent });
+  const draftText = draft.id === activeItemId && draft.base === activeItemContent
+    ? draft.text
+    : activeItemContent;
 
   useEffect(() => {
-    setDraftText(activeItemContent);
+    setDraft({ id: activeItemId, base: activeItemContent, text: activeItemContent });
     setConfirmDeleteId(null);
   }, [activeItemId, activeItemContent]);
 
@@ -79,7 +96,7 @@ export function MemoryRulesView({ store, className }: MemoryRulesViewProps) {
   const draftBytes = new TextEncoder().encode(draftText).byteLength;
   const maxBytes = isMemoriesTab ? MAX_MEMORY_BYTES : MAX_RULES_BYTES;
 
-  const missingProjectRules = snapshot.workspaceRoot
+  const missingProjectRules = snapshot.workspaceRoot && !snapshot.loading && !snapshot.error
     ? PROJECT_RULE_CANDIDATES.filter(
         (spec) => !snapshot.rules.some((r) => r.id === `project:${spec.relativePath}`),
       )
@@ -99,7 +116,7 @@ export function MemoryRulesView({ store, className }: MemoryRulesViewProps) {
   };
 
   const handleSaveActive = async () => {
-    if (!activeItemId) return;
+    if (!activeItemId || snapshot.loading || snapshot.saving || !isDirty) return;
     if (isMemoriesTab) {
       await store.saveMemory(activeItemId, draftText);
     } else {
@@ -130,7 +147,7 @@ export function MemoryRulesView({ store, className }: MemoryRulesViewProps) {
           <Button
             variant="secondary"
             size="sm"
-            disabled={snapshot.loading}
+            disabled={snapshot.loading || snapshot.saving}
             onClick={() => void store.loadAll()}
           >
             <SolarIcon name="refresh" size={14} />
@@ -139,6 +156,7 @@ export function MemoryRulesView({ store, className }: MemoryRulesViewProps) {
           <Button
             variant="primary"
             size="sm"
+            disabled={snapshot.loading || snapshot.saving || !snapshot.personalMemoryDir}
             onClick={() => {
               store.clearMessages();
               store.setActiveTab("memories");
@@ -528,7 +546,7 @@ export function MemoryRulesView({ store, className }: MemoryRulesViewProps) {
                   <Button
                     variant="primary"
                     size="sm"
-                    disabled={snapshot.saving || !isDirty || draftScan.blocked}
+                    disabled={snapshot.loading || snapshot.saving || !isDirty || draftScan.blocked}
                     onClick={() => void handleSaveActive()}
                   >
                     {snapshot.saving ? "保存中..." : "保存"}
@@ -549,7 +567,8 @@ export function MemoryRulesView({ store, className }: MemoryRulesViewProps) {
               <textarea
                 aria-label={isMemoriesTab ? "记忆内容编辑器" : "规则内容编辑器"}
                 value={draftText}
-                onChange={(e) => setDraftText(e.currentTarget.value)}
+                disabled={snapshot.loading || snapshot.saving}
+                onChange={(e) => setDraft({ id: activeItemId, base: activeItemContent, text: e.currentTarget.value })}
                 placeholder="在此输入 Markdown 内容..."
                 className="min-h-[260px] flex-1 resize-y rounded-[9px] border border-[var(--ol-line)] bg-[var(--ol-paper)] p-3 font-mono text-[12.5px] leading-relaxed text-[var(--ol-ink)] focus:outline-none focus-visible:outline-2 focus-visible:outline-[var(--ol-cool)]"
               />

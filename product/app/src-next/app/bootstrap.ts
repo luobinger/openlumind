@@ -21,16 +21,29 @@ import {
 } from "@/app/gatewayProbe";
 import {
   createApprovalQueue,
+  createDesktopAgent,
   createDesktopEditorFilePort,
   createRuntimeGitIpcPort,
   createRuntimeMcpIpcPort,
+  createRuntimeMemoryIpcPort,
   createRuntimeReaIpcPort,
   createRuntimeSearchIpcPort,
   createRuntimeSkillsIpcPort,
   isBrowserDemoPreviewEnabled,
   type ApprovalQueueController,
 } from "@/app/runtimeWiring";
+import { createDesktopTranscriptLoader } from "@/app/sessionHistory";
 import { installCloseToBackgroundLifecycle } from "@/app/windowLifecycle";
+import {
+  createDesktopNotificationController,
+  createDesktopPreferencesStore,
+  createDesktopUpdater,
+  createWindowFileDropController,
+  type DesktopNotificationController,
+  type DesktopPreferencesStore,
+  type DesktopUpdater,
+  type WindowFileDropController,
+} from "@/core/desktop";
 import {
   createAppEventBus,
   type AppEventMap,
@@ -44,8 +57,8 @@ import {
 } from "@/core/registry";
 import {
   createDefaultDesktopToolIpcPorts,
-  createDesktopToolDispatch,
   type AgentToolCall,
+  type SubagentRunner,
 } from "@/features/agent";
 import {
   createAgentBarModel,
@@ -53,10 +66,7 @@ import {
   type AgentWorkspaceMode,
 } from "@/features/agentbar";
 import { registerDefaultBrowserPanel } from "@/features/browser";
-import {
-  registerDefaultCardRenderers,
-  type TranscriptEvent,
-} from "@/features/chat";
+import { registerDefaultCardRenderers } from "@/features/chat";
 import {
   createEditorStore,
   registerDefaultEditorPanel,
@@ -68,6 +78,7 @@ import {
   type GitStore,
 } from "@/features/git";
 import { McpStore } from "@/features/mcp";
+import { createMemoryStore, type MemoryStore } from "@/features/memory";
 import {
   createIpcModelVaultPort,
   createModelStore,
@@ -91,9 +102,11 @@ import { createSearchStore, type SearchStore } from "@/features/search";
 import {
   createDefaultSessionsIpcPort,
   createSessionsStore,
+  generateSessionId,
   type SessionsStore,
 } from "@/features/sessions";
 import {
+  createGeneralPreferences,
   registerDefaultSettingsTabs,
   type AppearanceSettingsPort,
   type SettingsAppMetadata,
@@ -129,6 +142,11 @@ export interface AppKernel extends Disposable {
   readonly registries: ContributionRegistries;
   readonly eventBus: TypedEventBus<AppEventMap>;
   readonly preferences: PreferencesStore;
+  readonly generalPreferences: ReturnType<typeof createGeneralPreferences>;
+  readonly desktopPreferencesStore: DesktopPreferencesStore;
+  readonly notificationController: DesktopNotificationController;
+  readonly updater: DesktopUpdater;
+  readonly fileDropController: WindowFileDropController;
   readonly materialSync: WindowMaterialController;
   readonly chatOrchestrator: ChatOrchestrator;
   readonly modelStore: ModelStore;
@@ -140,13 +158,21 @@ export interface AppKernel extends Disposable {
   readonly gitStore: GitStore;
   readonly searchStore: SearchStore;
   readonly mcpStore: McpStore;
+  readonly memoryStore: MemoryStore;
   readonly skillsStore: SkillsStore;
+  readonly subagentRunner?: SubagentRunner;
   readonly workflowFilePort?: WorkflowFilePort;
   readonly workflowExecutor?: WorkflowStepExecutor;
   readonly reaStore: ReaStore;
   readonly approvalQueue: ApprovalQueueController;
   readonly getAccountProfile: () => AccountMeProfile | null;
   readonly subscribeAccount: (listener: () => void) => () => void;
+  readonly setFileDropUiHooks: (hooks: {
+    readonly onAttachFiles?: (paths: readonly string[]) => void;
+    readonly onEditorFileDropped?: (paths: readonly string[]) => void;
+    readonly onWorkspaceDropped?: (paths: readonly string[]) => void;
+    readonly onError?: (message: string) => void;
+  }) => () => void;
   readonly refreshAccountAndModels: () => Promise<void>;
   readonly lazyRuntimes: {
     readonly loadMonaco: typeof loadMonacoRuntime;
@@ -154,29 +180,6 @@ export interface AppKernel extends Disposable {
     readonly loadThree: typeof loadThreeRuntime;
   };
   mountWindowLifecycle(onFocusRecheck?: () => void | Promise<void>): Promise<Disposable>;
-}
-
-function createDesktopTranscriptLoader() {
-  return async (sessionId: string): Promise<TranscriptEvent[]> => {
-    const win = await ipc.conversationStore.transcriptWindow({
-      sessionId,
-      start: 0,
-      limit: 500,
-    });
-    const rawItems = Array.isArray(win.messages) ? win.messages : [];
-    const events: TranscriptEvent[] = [];
-    for (const item of rawItems) {
-      if (item && typeof item === "object" && !Array.isArray(item)) {
-        const record = item as Record<string, unknown>;
-        const role = typeof record.role === "string" ? record.role : "assistant";
-        events.push({
-          ...record,
-          role,
-        } as TranscriptEvent);
-      }
-    }
-    return events;
-  };
 }
 
 export function createAppKernel(): AppKernel {
@@ -210,11 +213,44 @@ export function createAppKernel(): AppKernel {
   const preferences = createPreferencesStore({ eventBus });
   store.add(preferences);
 
+  const desktopPreferencesStore = createDesktopPreferencesStore({
+    onError: (operation) => console.warn("[settings] 桌面偏好操作失败", operation),
+  });
+  const notificationController = createDesktopNotificationController({
+    enabled: false,
+    onlyWhenUnfocused: true,
+    fallbackToWeb: false,
+  });
+  store.add(notificationController);
+  const generalPreferences = createGeneralPreferences(
+    isTauriRuntime ? desktopPreferencesStore : null,
+    (settings) => notificationController.setEnabled(isTauriRuntime && settings.notificationsEnabled),
+  );
+  store.add(generalPreferences);
+
+  const updater = createDesktopUpdater({
+    currentVersion: APP_VERSION,
+  });
+  store.add(updater);
+
   const materialSync = createWindowMaterialSync({ eventBus });
   store.add(materialSync);
 
   const approvalQueue = createApprovalQueue();
   store.add(approvalQueue);
+
+  const requestApprovalWithNotify: ApprovalQueueController["requestApproval"] = (
+    call,
+    decision,
+    signal,
+  ) => {
+    if (disposed || signal.aborted) return Promise.resolve(false);
+    void notificationController.notifyApprovalRequired(
+      "OpenLumind 等待安全审批",
+      `工具 ${call.type} 需要人工确认。`,
+    );
+    return approvalQueue.requestApproval(call, decision, signal);
+  };
 
   const modelStore = createModelStore({
     vaultPort: isTauriRuntime ? createIpcModelVaultPort(ipc) : undefined,
@@ -239,6 +275,12 @@ export function createAppKernel(): AppKernel {
   });
   store.add(mcpStore);
 
+  const memoryStore = createMemoryStore({
+    port: createRuntimeMemoryIpcPort(),
+    workspaceRoot: initialRoot,
+  });
+  store.add(memoryStore);
+
   const skillsStore = new SkillsStore({
     port: createRuntimeSkillsIpcPort(),
     workspaceRoot: initialRoot,
@@ -251,12 +293,16 @@ export function createAppKernel(): AppKernel {
   });
   store.add(searchStore);
 
-  const desktopToolDispatch = isTauriRuntime
-    ? createDesktopToolDispatch({
-        getWorkspaceRoot: () => workspaceStore.getSnapshot().rootPath,
+  const { subagentRunner, desktopToolDispatch } = isTauriRuntime
+    ? createDesktopAgent({
+        gatewayClient,
         ipcPorts: createDefaultDesktopToolIpcPorts(),
+        resolveModel: () => modelStore.getActiveModel()?.id ?? null,
+        getWorkspaceRoot: () => workspaceStore.getSnapshot().rootPath,
+        requestApproval: requestApprovalWithNotify,
       })
-    : undefined;
+    : { subagentRunner: undefined, desktopToolDispatch: undefined };
+  if (subagentRunner) store.add(subagentRunner);
 
   const workflowFilePort = isTauriRuntime ? createDefaultWorkflowFilePort() : undefined;
   const workflowExecutor = desktopToolDispatch
@@ -282,21 +328,41 @@ export function createAppKernel(): AppKernel {
     : undefined;
 
   const chatOrchestrator = new ChatOrchestrator({
-    sessionId: "session-default",
+    sessionId: isTauriRuntime ? generateSessionId(Date.now()) : "session-default",
     eventBus,
     gatewayClient,
     modelProvider: () => modelStore.getActiveModel()?.id ?? null,
     workspaceRoot: initialRoot,
     toolDispatch: desktopToolDispatch,
     machineProbe: isTauriRuntime ? (args) => ipc.machine.probeCommand(args) : undefined,
-    requestApproval: (call, decision, signal) =>
-      approvalQueue.requestApproval(call, decision, signal),
-    transcriptLoader: isTauriRuntime ? createDesktopTranscriptLoader() : undefined,
+    requestApproval: requestApprovalWithNotify,
+    transcriptLoader: isTauriRuntime
+      ? createDesktopTranscriptLoader((id) => {
+          const state = sessionsStore.getSnapshot();
+          const row = state.sessions.find((item) => item.id === id);
+          return state.jumpTarget?.sessionId === id || Boolean(row?.totalTurns || row?.preview);
+        })
+      : undefined,
     sessionsPersist: isTauriRuntime ? createDefaultSessionsPersist() : undefined,
     onTitleSuggested: (sessionId, title) => {
       if (isTauriRuntime && sessionId && title) {
         void sessionsStore.renameSession(sessionId, title).catch(() => {});
       }
+    },
+    onTurnComplete: ({ outcome, durationMs }) => {
+      if (disposed || outcome === "cancelled" || durationMs < 10_000) {
+        return;
+      }
+      const title =
+        outcome === "success"
+          ? "OpenLumind 回复已完成"
+          : outcome === "incomplete"
+            ? "OpenLumind 任务待核验"
+            : "OpenLumind 回复已结束";
+      void notificationController.notifyTaskComplete(title);
+    },
+    onDispose: () => {
+      subagentRunner?.cancelAll("orchestrator_disposed");
     },
     wave3Deps: {
       invoke: isTauriRuntime
@@ -316,6 +382,7 @@ export function createAppKernel(): AppKernel {
     offlineDemoOnGatewayUnavailable: demoPreview,
   });
   store.add(chatOrchestrator);
+  sessionsStore.setActiveSession(chatOrchestrator.getState().sessionId);
 
   const initialActiveModel = modelStore.getActiveModel();
   const agentBarModel = createAgentBarModel({
@@ -408,6 +475,43 @@ export function createAppKernel(): AppKernel {
   const editorStore = createEditorStore({ filePort: createDesktopEditorFilePort() });
   store.add(editorStore);
 
+  let fileDropUiHooks: {
+    readonly onAttachFiles?: (paths: readonly string[]) => void;
+    readonly onEditorFileDropped?: (paths: readonly string[]) => void;
+    readonly onWorkspaceDropped?: (paths: readonly string[]) => void;
+    readonly onError?: (message: string) => void;
+  } = {};
+
+  const fileDropController = createWindowFileDropController({
+    pathKinds: (paths) => ipc.files.pathKinds({ paths }),
+    grantReadPath: (path) => ipc.files.grantReadPath({ path }),
+    onOpenWorkspace: async (paths) => {
+      const target = paths[0];
+      if (!target) return;
+      await workspaceStore.openWorkspace(target);
+      fileDropUiHooks.onWorkspaceDropped?.(paths);
+      if (paths.length > 1) fileDropUiHooks.onError?.("一次只能打开一个工作区，已打开首个目录。");
+    },
+    onAttachFiles: (paths) => {
+      fileDropUiHooks.onAttachFiles?.(paths);
+    },
+    onOpenInEditor: async (paths) => {
+      fileDropUiHooks.onEditorFileDropped?.(paths);
+      for (const filePath of paths) {
+        if (disposed) return;
+        try {
+          await editorStore.openFile(filePath);
+        } catch (error) {
+          fileDropUiHooks.onError?.("无法打开拖入的文件：" + String(error));
+        }
+      }
+    },
+    onError: (error) => {
+      fileDropUiHooks.onError?.("拖放失败：" + String(error));
+    },
+  });
+  store.add(fileDropController);
+
   const terminalStore = new TerminalStore({ defaultCwd: initialRoot });
   store.add(terminalStore);
 
@@ -423,11 +527,13 @@ export function createAppKernel(): AppKernel {
       }
       lastWorkspaceRoot = nextRoot;
       const normalized = nextRoot ?? "";
+      subagentRunner?.cancelAll("workspace_changed");
       chatOrchestrator.setWorkspaceRoot(normalized);
       gitStore.setRoot(normalized);
       terminalStore.setDefaultCwd(normalized);
       searchStore.setWorkspaceRoot(nextRoot ?? null);
       mcpStore.setWorkspaceRoot(normalized);
+      memoryStore.setWorkspaceRoot(normalized);
       skillsStore.setWorkspaceRoot(normalized);
       if (nextRoot && isTauriRuntime) {
         void gitStore.refresh().catch(() => {});
@@ -469,6 +575,11 @@ export function createAppKernel(): AppKernel {
     registries,
     eventBus,
     preferences,
+    desktopPreferencesStore,
+    generalPreferences,
+    notificationController,
+    updater,
+    fileDropController,
     materialSync,
     chatOrchestrator,
     modelStore,
@@ -480,7 +591,9 @@ export function createAppKernel(): AppKernel {
     gitStore,
     searchStore,
     mcpStore,
+    memoryStore,
     skillsStore,
+    subagentRunner,
     workflowFilePort,
     workflowExecutor,
     reaStore,
@@ -490,6 +603,15 @@ export function createAppKernel(): AppKernel {
       accountListeners.add(listener);
       return () => {
         accountListeners.delete(listener);
+      };
+    },
+    setFileDropUiHooks: (hooks) => {
+      fileDropUiHooks = hooks;
+      if (isTauriRuntime) void fileDropController.start();
+      return () => {
+        if (fileDropUiHooks === hooks) {
+          fileDropUiHooks = {};
+        }
       };
     },
     refreshAccountAndModels,

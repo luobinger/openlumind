@@ -6,7 +6,7 @@
  * - `global_memory_read` / `global_memory_save`
  * - `personal_memory_dir` / `auto_memory_dir`
  * - `session_memory_read` / `session_memory_write` / `session_memory_delete`
- * - `read_dir` / `read_text_file` / `write_text_file` / `delete_path` / `register_workspace_root`
+ * - `read_dir` / `read_text_file` / `write_text_file_if_unchanged` / `delete_path` / `register_workspace_root`
  *
  * 依赖边界：仅依赖 `core/ipc` 类型。
  */
@@ -80,6 +80,7 @@ export interface CreateMemoryInput {
  * 记忆与规则管理 IPC 端口（全量依赖注入，便于 Node 单测与桌面运行解耦）。
  */
 export interface MemoryIpcPort {
+  readonly unavailableReason?: string;
   userRulesRead(args?: { kind?: string | null }): Promise<JsonValue>;
   userRulesSave(args: { text: string; kind?: string | null }): Promise<string>;
   globalMemoryRead(): Promise<JsonValue>;
@@ -91,7 +92,7 @@ export interface MemoryIpcPort {
   sessionMemoryDelete?(args: { project: string; sessionId: string }): Promise<void>;
   readDir(args: { path: string }): Promise<DirEntry[]>;
   readTextFile(args: { path: string }): Promise<string>;
-  writeTextFile(args: { path: string; content: string }): Promise<void>;
+  writeTextFile(args: { path: string; content: string; expectedContent: string | null }): Promise<void>;
   deletePath(args: { path: string }): Promise<void>;
   registerWorkspaceRoot?(args: { path: string }): Promise<void>;
 }

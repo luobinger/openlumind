@@ -3,8 +3,8 @@
  *
  * 兼容 `useSyncExternalStore` + `DisposableStore`，通过 `MemoryIpcPort` 依赖注入对接真实 Rust IPC：
  * - 全局记忆索引：`global_memory_read` / `global_memory_save`（`~/.openlumind/memory/MEMORY.md`）
- * - 全局记忆目录：`personal_memory_dir` + `read_dir` / `read_text_file` / `write_text_file` / `delete_path`
- * - 项目自动记忆目录：`auto_memory_dir({ project })` + `read_dir` / `read_text_file` / `write_text_file` / `delete_path`
+ * - 全局记忆目录：`personal_memory_dir` + `read_dir` / `read_text_file` / `write_text_file_if_unchanged` / `delete_path`
+ * - 项目自动记忆目录：`auto_memory_dir({ project })` + `read_dir` / `read_text_file` / `write_text_file_if_unchanged` / `delete_path`
  * - 会话记忆：`session_memory_read` / `session_memory_write` / `session_memory_delete`
  * - 用户规则/习惯：`user_rules_read({ kind })` / `user_rules_save({ kind, text })`
  * - 项目规则文件：工作区下 `AGENTS.md` / `CLAUDE.md` / `.cursorrules` / `.github/copilot-instructions.md`
@@ -107,13 +107,10 @@ function extractTitleFromMarkdown(markdown: string, fallback: string): string {
 }
 
 function parseDocPayload(raw: JsonValue): { path: string; text: string } {
-  if (!isJsonObject(raw)) {
-    return { path: "", text: typeof raw === "string" ? raw : "" };
+  if (!isJsonObject(raw) || typeof raw.path !== "string" || !raw.path.trim() || typeof raw.text !== "string") {
+    throw new Error("宿主未返回有效的文档路径和正文。");
   }
-  return {
-    path: typeof raw.path === "string" ? raw.path : "",
-    text: typeof raw.text === "string" ? raw.text : "",
-  };
+  return { path: raw.path, text: raw.text };
 }
 
 /**
@@ -158,9 +155,28 @@ export function createDefaultMemoryIpcPort(): MemoryIpcPort {
     sessionMemoryDelete: (args) => ipc.mcp.sessionMemoryDelete(args),
     readDir: (args) => ipc.files.readDir(args),
     readTextFile: (args) => ipc.files.readTextFile(args),
-    writeTextFile: (args) => ipc.files.writeTextFile(args),
+    // 列表可能漏掉不可读的文件。null 必须直达 Rust 的 atomic_create_text。
+    writeTextFile: (args) => ipc.files.writeTextFileIfUnchanged(args),
     deletePath: (args) => ipc.files.deletePath(args),
     registerWorkspaceRoot: (args) => ipc.files.registerWorkspaceRoot(args),
+  };
+}
+
+export function createUnavailableMemoryIpcPort(): MemoryIpcPort {
+  const unavailableReason = "记忆与规则需要 OpenLumind 桌面端。网页预览无法读取或修改本机文件。";
+  const unavailable = async (): Promise<never> => { throw new Error(unavailableReason); };
+  return {
+    unavailableReason,
+    userRulesRead: unavailable,
+    userRulesSave: unavailable,
+    globalMemoryRead: unavailable,
+    globalMemorySave: unavailable,
+    personalMemoryDir: unavailable,
+    autoMemoryDir: unavailable,
+    readDir: unavailable,
+    readTextFile: unavailable,
+    writeTextFile: unavailable,
+    deletePath: unavailable,
   };
 }
 
@@ -191,6 +207,11 @@ export class MemoryStore implements Disposable {
   private readonly listeners = new Set<() => void>();
   private readonly disposables = new DisposableStore();
   private state: MemoryStoreState;
+  private generation = 0;
+
+  get unavailableReason(): string | undefined {
+    return this.port.unavailableReason;
+  }
 
   constructor(options: MemoryStoreOptions = {}) {
     this.port = options.port ?? createDefaultMemoryIpcPort();
@@ -205,6 +226,7 @@ export class MemoryStore implements Disposable {
   }
 
   dispose(): void {
+    this.generation++;
     this.disposables.dispose();
   }
 
@@ -232,7 +254,10 @@ export class MemoryStore implements Disposable {
     if (next === this.state.workspaceRoot) {
       return;
     }
-    this.emit({ workspaceRoot: next });
+    // Project entries reuse ids such as project:AGENTS.md. Invalidate even A → B → A
+    // so neither the editor nor a late write acknowledgement can cross roots.
+    this.generation++;
+    this.emit({ ...createInitialState(next), activeTab: this.state.activeTab });
   }
 
   setActiveTab(tab: MemoryRulesTab): void {
@@ -328,7 +353,6 @@ export class MemoryStore implements Disposable {
   private async scanMemoryDirectory(
     dirPath: string,
     scope: "global" | "project",
-    skipNames: ReadonlySet<string>,
   ): Promise<{ entries: MemoryEntry[]; error: string | null }> {
     const cleanDir = normalizeDir(dirPath);
     if (!cleanDir) {
@@ -339,18 +363,18 @@ export class MemoryStore implements Disposable {
     try {
       dirItems = await this.port.readDir({ path: cleanDir });
     } catch (error) {
-      if (scope === "project") {
-        return { entries: [], error: null };
-      }
       return { entries: [], error: toErrorMessage(error) };
     }
 
     const entries: MemoryEntry[] = [];
+    const errors: string[] = [];
     for (const item of dirItems) {
       if (item.is_dir || item.name.startsWith(".") || !/\.md$/i.test(item.name)) {
         continue;
       }
-      if (skipNames.has(item.name)) {
+      // 大小写不敏感的文件系统可能返回 Memory.MD。专用读取失败时也不能让
+      // 同一索引经普通扫描再次变成可编辑、可删除的条目。
+      if (scope === "global" && item.name.toUpperCase() === "MEMORY.MD") {
         continue;
       }
       const filePath = item.path || joinPath(cleanDir, item.name);
@@ -367,8 +391,8 @@ export class MemoryStore implements Disposable {
           isIndex: item.name.toUpperCase() === "MEMORY.MD",
           readonly: false,
         });
-      } catch {
-        // 忽略单个不可读文件，避免中断整批扫描
+      } catch (error) {
+        errors.push(item.name + "：" + toErrorMessage(error));
       }
     }
 
@@ -378,33 +402,38 @@ export class MemoryStore implements Disposable {
       }
       return a.name.localeCompare(b.name);
     });
-    return { entries, error: null };
+    return { entries, error: errors.join("；") || null };
   }
 
   /**
    * 真实加载全局记忆索引、个人记忆目录、项目自动记忆目录与用户/项目规则文件。
    */
   async loadAll(): Promise<void> {
+    if (this.disposables.isDisposed || this.state.saving) return;
+    if (this.unavailableReason) {
+      this.emit({ error: this.unavailableReason });
+      return;
+    }
+    const generation = ++this.generation;
+    const { workspaceRoot } = this.state;
     this.emit({ loading: true, error: null });
 
     const errors: string[] = [];
     const memories: MemoryEntry[] = [];
     const rules: RuleDocument[] = [];
-    let personalMemoryDir = this.state.personalMemoryDir;
+    let personalMemoryDir = "";
     let projectMemoryDir = "";
 
     // 1. 全局常驻记忆索引 MEMORY.md
-    let hasGlobalIndex = false;
     try {
       const globalRaw = await this.port.globalMemoryRead();
       const parsed = parseDocPayload(globalRaw);
-      hasGlobalIndex = true;
       memories.push({
         id: GLOBAL_MEMORY_INDEX_ID,
         name: "MEMORY.md",
         title: extractTitleFromMarkdown(parsed.text, "全局记忆索引"),
         scope: "global",
-        filePath: parsed.path || joinPath(personalMemoryDir || "~/.openlumind/memory", "MEMORY.md"),
+        filePath: parsed.path,
         content: parsed.text,
         bytes: byteLength(parsed.text),
         isIndex: true,
@@ -418,11 +447,7 @@ export class MemoryStore implements Disposable {
     try {
       personalMemoryDir = normalizeDir(String(await this.port.personalMemoryDir()));
       if (personalMemoryDir) {
-        const scanned = await this.scanMemoryDirectory(
-          personalMemoryDir,
-          "global",
-          hasGlobalIndex ? new Set(["MEMORY.md"]) : new Set(),
-        );
+        const scanned = await this.scanMemoryDirectory(personalMemoryDir, "global");
         memories.push(...scanned.entries);
         if (scanned.error) {
           errors.push(`扫描全局记忆目录失败：${scanned.error}`);
@@ -433,13 +458,14 @@ export class MemoryStore implements Disposable {
     }
 
     // 3. 项目自动记忆目录 ~/.openlumind/projects/<slug>/memory/*.md
-    if (this.state.workspaceRoot) {
+    if (generation !== this.generation) return;
+    if (workspaceRoot) {
       try {
         projectMemoryDir = normalizeDir(
-          String(await this.port.autoMemoryDir({ project: this.state.workspaceRoot })),
+          String(await this.port.autoMemoryDir({ project: workspaceRoot })),
         );
         if (projectMemoryDir) {
-          const scanned = await this.scanMemoryDirectory(projectMemoryDir, "project", new Set());
+          const scanned = await this.scanMemoryDirectory(projectMemoryDir, "project");
           memories.push(...scanned.entries);
           if (scanned.error) {
             errors.push(`扫描项目记忆目录失败：${scanned.error}`);
@@ -461,7 +487,7 @@ export class MemoryStore implements Disposable {
           relativePath: spec.relativePath,
           scope: "global",
           kind: spec.kind,
-          filePath: parsed.path || `~/.openlumind/${spec.relativePath}`,
+          filePath: parsed.path,
           content: parsed.text,
           bytes: byteLength(parsed.text),
           exists: true,
@@ -473,9 +499,10 @@ export class MemoryStore implements Disposable {
     }
 
     // 5. 项目级规则文件（只读探测真实存在的文件，绝不伪造）
-    if (this.state.workspaceRoot) {
+    if (generation !== this.generation) return;
+    if (workspaceRoot) {
       for (const spec of PROJECT_RULE_CANDIDATES) {
-        const filePath = joinPath(this.state.workspaceRoot, spec.relativePath);
+        const filePath = joinPath(workspaceRoot, spec.relativePath);
         try {
           const content = await this.port.readTextFile({ path: filePath });
           rules.push({
@@ -489,12 +516,16 @@ export class MemoryStore implements Disposable {
             exists: true,
             readonly: false,
           });
-        } catch {
-          // 文件不存在属正常情况，跳过
+        } catch (error) {
+          const reason = toErrorMessage(error);
+          if (!/^(文件不存在：|ENOENT\b)/.test(reason)) {
+            errors.push("读取 " + spec.relativePath + " 失败：" + reason);
+          }
         }
       }
     }
 
+    if (generation !== this.generation) return;
     const nextSelectedMemoryId =
       this.state.selectedMemoryId && memories.some((m) => m.id === this.state.selectedMemoryId)
         ? this.state.selectedMemoryId
@@ -529,6 +560,10 @@ export class MemoryStore implements Disposable {
       return false;
     }
 
+    if (input.scope === "global" && normalizedName.toUpperCase() === "MEMORY.MD") {
+      this.emit({ error: "MEMORY.md 是全局记忆索引，请刷新后在索引中编辑。", notice: null });
+      return false;
+    }
     if (this.rejectIfCredentialDetected(input.content)) {
       return false;
     }
@@ -565,9 +600,12 @@ export class MemoryStore implements Disposable {
     }
 
     const filePath = joinPath(targetDir, normalizedName);
+    if (this.state.saving || this.state.loading || this.disposables.isDisposed) return false;
+    const generation = this.generation;
     this.emit({ saving: true, error: null, notice: null, lastCredentialBlock: null });
     try {
-      await this.port.writeTextFile({ path: filePath, content: input.content });
+      await this.port.writeTextFile({ path: filePath, content: input.content, expectedContent: null });
+      if (generation !== this.generation) return false;
       const createdEntry: MemoryEntry = {
         id: newId,
         name: normalizedName,
@@ -587,6 +625,7 @@ export class MemoryStore implements Disposable {
       });
       return true;
     } catch (error) {
+      if (generation !== this.generation) return false;
       this.emit({
         saving: false,
         error: `创建记忆失败：${toErrorMessage(error)}`,
@@ -622,13 +661,16 @@ export class MemoryStore implements Disposable {
       return false;
     }
 
+    if (this.state.saving || this.state.loading || this.disposables.isDisposed) return false;
+    const generation = this.generation;
     this.emit({ saving: true, error: null, notice: null, lastCredentialBlock: null });
     try {
       if (target.id === GLOBAL_MEMORY_INDEX_ID) {
         await this.port.globalMemorySave({ text: content });
       } else {
-        await this.port.writeTextFile({ path: target.filePath, content });
+        await this.port.writeTextFile({ path: target.filePath, content, expectedContent: target.content });
       }
+      if (generation !== this.generation) return false;
       const nextMemories = this.state.memories.map((m) =>
         m.id === id
           ? {
@@ -646,6 +688,7 @@ export class MemoryStore implements Disposable {
       });
       return true;
     } catch (error) {
+      if (generation !== this.generation) return false;
       this.emit({
         saving: false,
         error: `保存记忆失败：${toErrorMessage(error)}`,
@@ -671,9 +714,12 @@ export class MemoryStore implements Disposable {
       return false;
     }
 
+    if (this.state.saving || this.state.loading || this.disposables.isDisposed) return false;
+    const generation = this.generation;
     this.emit({ saving: true, error: null, notice: null });
     try {
       await this.port.deletePath({ path: target.filePath });
+      if (generation !== this.generation) return false;
       const nextMemories = this.state.memories.filter((m) => m.id !== id);
       const nextSelected =
         this.state.selectedMemoryId === id ? (nextMemories[0]?.id ?? null) : this.state.selectedMemoryId;
@@ -685,6 +731,7 @@ export class MemoryStore implements Disposable {
       });
       return true;
     } catch (error) {
+      if (generation !== this.generation) return false;
       this.emit({
         saving: false,
         error: `删除记忆失败：${toErrorMessage(error)}`,
@@ -694,7 +741,7 @@ export class MemoryStore implements Disposable {
   }
 
   /**
-   * 保存规则文件（用户级走 `user_rules_save`，项目级走 `write_text_file`；写前强制凭据扫描）。
+   * 保存规则文件（用户级走 `user_rules_save`，项目级走 `write_text_file_if_unchanged`；写前强制凭据扫描）。
    */
   async saveRule(id: string, content: string): Promise<boolean> {
     const target = this.state.rules.find((r) => r.id === id);
@@ -720,13 +767,16 @@ export class MemoryStore implements Disposable {
       return false;
     }
 
+    if (this.state.saving || this.state.loading || this.disposables.isDisposed) return false;
+    const generation = this.generation;
     this.emit({ saving: true, error: null, notice: null, lastCredentialBlock: null });
     try {
       if (target.scope === "global" && target.kind) {
         await this.port.userRulesSave({ kind: target.kind, text: content });
       } else {
-        await this.port.writeTextFile({ path: target.filePath, content });
+        await this.port.writeTextFile({ path: target.filePath, content, expectedContent: target.content });
       }
+      if (generation !== this.generation) return false;
       const nextRules = this.state.rules.map((r) =>
         r.id === id ? { ...r, content, bytes: size, exists: true } : r,
       );
@@ -737,6 +787,7 @@ export class MemoryStore implements Disposable {
       });
       return true;
     } catch (error) {
+      if (generation !== this.generation) return false;
       this.emit({
         saving: false,
         error: `保存规则失败：${toErrorMessage(error)}`,
@@ -776,9 +827,12 @@ export class MemoryStore implements Disposable {
     const id = `project:${relativePath}`;
     const spec = PROJECT_RULE_CANDIDATES.find((item) => item.relativePath === relativePath);
 
+    if (this.state.saving || this.state.loading || this.disposables.isDisposed) return false;
+    const generation = this.generation;
     this.emit({ saving: true, error: null, notice: null, lastCredentialBlock: null });
     try {
-      await this.port.writeTextFile({ path: filePath, content });
+      await this.port.writeTextFile({ path: filePath, content, expectedContent: null });
+      if (generation !== this.generation) return false;
       const doc: RuleDocument = {
         id,
         name: spec?.name ?? relativePath,
@@ -791,6 +845,7 @@ export class MemoryStore implements Disposable {
         readonly: false,
       };
       const existingIdx = this.state.rules.findIndex((r) => r.id === id);
+      if (generation !== this.generation) return false;
       const nextRules =
         existingIdx >= 0
           ? this.state.rules.map((r, idx) => (idx === existingIdx ? doc : r))
@@ -804,6 +859,7 @@ export class MemoryStore implements Disposable {
       });
       return true;
     } catch (error) {
+      if (generation !== this.generation) return false;
       this.emit({
         saving: false,
         error: `创建项目规则失败：${toErrorMessage(error)}`,

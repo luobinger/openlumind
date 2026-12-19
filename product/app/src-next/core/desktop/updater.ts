@@ -136,6 +136,8 @@ export function createDesktopUpdater(
   const now = options.now ?? (() => Date.now());
 
   const listeners = new Set<(state: UpdaterState) => void>();
+  let disposed = false;
+  let generation = 0;
   let activeHandle: AppUpdateHandle | null = null;
   let state: UpdaterState = {
     status: "idle",
@@ -149,6 +151,7 @@ export function createDesktopUpdater(
   };
 
   function setState(next: UpdaterState): UpdaterState {
+    if (disposed) return state;
     state = next;
     for (const listener of listeners) {
       listener(state);
@@ -172,6 +175,8 @@ export function createDesktopUpdater(
   async function checkForUpdates(
     checkOptions?: AppUpdateCheckOptions
   ): Promise<UpdaterState> {
+    if (disposed || state.status === "checking" || state.status === "downloading") return state;
+    const request = ++generation;
     const endpoints = resolveEndpoints();
     const checkedAt = now();
 
@@ -203,11 +208,6 @@ export function createDesktopUpdater(
       });
     }
 
-    if (state.status === "checking" || state.status === "downloading") {
-      return state;
-    }
-
-    await releaseActiveHandle();
     setState({
       status: "checking",
       currentVersion,
@@ -220,7 +220,13 @@ export function createDesktopUpdater(
     });
 
     try {
+      await releaseActiveHandle();
+      if (request !== generation) return state;
       const handle = await checkUpdate(checkOptions);
+      if (request !== generation) {
+        await handle?.close();
+        return state;
+      }
       if (!handle) {
         return setState({
           status: "up-to-date",
@@ -246,6 +252,7 @@ export function createDesktopUpdater(
         checkedAt: now(),
       });
     } catch (error) {
+      if (request !== generation) return state;
       return setState({
         status: "error",
         currentVersion,
@@ -260,7 +267,7 @@ export function createDesktopUpdater(
   }
 
   async function downloadAndInstall(): Promise<UpdaterState> {
-    if (state.status !== "available" || !activeHandle) {
+    if (disposed || state.status !== "available" || !activeHandle) {
       return state;
     }
     const handle = activeHandle;
@@ -342,6 +349,7 @@ export function createDesktopUpdater(
   }
 
   async function reset(): Promise<UpdaterState> {
+    generation++;
     await releaseActiveHandle();
     return setState({
       status: "idle",
@@ -368,6 +376,8 @@ export function createDesktopUpdater(
     relaunch,
     reset,
     dispose() {
+      disposed = true;
+      generation++;
       listeners.clear();
       void releaseActiveHandle();
     },

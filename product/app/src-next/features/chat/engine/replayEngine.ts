@@ -48,6 +48,7 @@ export interface ReplayedToolCall {
 export interface ReplayedMessage {
   role: "user" | "assistant";
   anchorSeq: number;
+  messageSeqs: number[];
   firstSeq: number;
   lastSeq: number;
   textParts: string[];
@@ -113,6 +114,15 @@ function isBoundary(m: TranscriptEvent | undefined): boolean {
 function formatText(value: unknown): string {
   if (typeof value === "string") return value;
   if (value == null) return "";
+  if (Array.isArray(value)) {
+    // 与 conversation_search 的 extract_message_text 一致，避免把旧多模态消息转成 JSON 显示。
+    const parts = value.flatMap((item) => {
+      if (!item || typeof item !== "object") return [];
+      if (typeof item.text === "string") return [item.text];
+      return typeof item.content === "string" ? [item.content] : [];
+    });
+    if (parts.length) return parts.join(" ");
+  }
   try {
     return JSON.stringify(value, null, 2);
   } catch {
@@ -186,6 +196,7 @@ export async function recoverTranscriptWindow(
           message: {
             role: "user",
             anchorSeq: seq,
+            messageSeqs: [seq],
             firstSeq: seq,
             lastSeq: seq,
             textParts: [formatText(event.content)],
@@ -302,6 +313,7 @@ function emitGroup(
     message: {
       role: "assistant",
       anchorSeq,
+      messageSeqs: assistants.map(({ seq }) => seq),
       firstSeq,
       lastSeq,
       textParts,

@@ -35,6 +35,7 @@ export interface SidebarSessionItem {
   ageText?: string;
   updatedAt?: number;
   preview?: string;
+  matches?: readonly { index: number; snippet: string }[];
   pinned?: boolean;
 }
 

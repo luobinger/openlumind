@@ -7,6 +7,9 @@
 import { ipc, type createIpcClient } from "../../core/ipc";
 import type { AgentToolCall } from "./evidenceLedger";
 import {
+  mergeSubagentReports, parseSubagentRequests, type SubagentSpawnRequest, type SubagentSpawnResult,
+} from "./subagentRequests";
+import {
   BROWSER_TOOL_NAMES,
   MCP_TOOL_NAMES,
   TERMINAL_TASK_TOOL_NAMES,
@@ -32,19 +35,7 @@ import {
 
 type FullIpcClient = ReturnType<typeof createIpcClient>;
 
-export interface SubagentSpawnRequest {
-  readonly prompt: string;
-  readonly role?: string;
-  readonly model?: string;
-  readonly workspace?: string;
-  readonly raw: Record<string, unknown>;
-}
-
-export interface SubagentSpawnResult {
-  readonly ok: boolean;
-  readonly content: string;
-  readonly raw?: unknown;
-}
+export type { SubagentSpawnRequest, SubagentSpawnResult } from "./subagentRequests";
 
 export interface DesktopToolIpcPorts {
   readonly files: Pick<
@@ -671,6 +662,7 @@ export function createDesktopToolDispatch(options: CreateDesktopToolDispatchOpti
           );
         }
 
+        case "run_subagent":
         case "subagent": {
           if (!options.onSpawnSubagent) {
             return makeFailedReceipt(
@@ -682,20 +674,13 @@ export function createDesktopToolDispatch(options: CreateDesktopToolDispatchOpti
               { attempted: false },
             );
           }
-          const prompt = pickString(raw, "prompt", "task", "instruction");
-          if (!prompt) {
-            return makeInvalidArgumentsReceipt(operationId, toolName, call, "missing required argument: prompt");
+          const requests = parseSubagentRequests(raw);
+          if (typeof requests === "string") {
+            return makeInvalidArgumentsReceipt(operationId, toolName, call, requests);
           }
-          const res = await options.onSpawnSubagent(
-            {
-              prompt,
-              role: pickString(raw, "role"),
-              model: pickString(raw, "model"),
-              workspace: pickString(raw, "workspace"),
-              raw,
-            },
-            signal,
-          );
+          const spawn = options.onSpawnSubagent;
+          const res = mergeSubagentReports(await Promise.all(requests.map((req) => spawn(req, signal))));
+          if (signal.aborted) return makeCancelledReceipt(operationId, toolName, call, true);
           if (!res.ok) {
             return makeFailedReceipt(operationId, toolName, call, "SUBAGENT_FAILED", res.content, {
               attempted: true,

@@ -307,6 +307,96 @@ describe("P2-2 MemoryStore & credential guard", () => {
     store.dispose();
   });
 
+  test("刷新期间和读取失败后不能用旧缓存或空白保存，重试成功后才允许写入", async () => {
+    const h = createMemoryPortHarness();
+    const store = createMemoryStore({ port: h.port });
+    await store.loadAll();
+    const { globalMemoryRead, userRulesRead, personalMemoryDir } = h.port;
+    const pending = createDeferred();
+    h.port.globalMemoryRead = () => pending.promise;
+    h.port.userRulesRead = async ({kind}) => {
+      if (kind === "habits") return { path: "/habits.md" };
+      throw new Error("读取失败");
+    };
+    h.port.personalMemoryDir = async () => { throw new Error("目录不可读"); };
+    const blocked = async () => {
+      assert.equal(await store.saveMemory(GLOBAL_MEMORY_INDEX_ID, ""), false);
+      assert.equal(await store.saveRule("user:rules", "旧缓存"), false);
+      assert.equal(await store.saveRule("user:habits", ""), false);
+      assert.equal(await store.createMemory({ scope: "global", filename: "old", content: "" }), false);
+      assert.equal(h.calls.some(c => /_save$|^write_/.test(c.cmd)), false);
+    };
+    const load = store.loadAll();
+    await blocked();
+    pending.reject(new Error("无效 UTF-8"));
+    await load;
+    assert.match(store.getSnapshot().error, /UTF-8/);
+    await blocked();
+    Object.assign(h.port, { globalMemoryRead, userRulesRead, personalMemoryDir });
+    await store.loadAll();
+    assert.equal(store.getSnapshot().error, null);
+    assert.equal(await store.saveRule("user:rules", ""), true);
+    assert.equal(await store.saveRule("user:habits", "新习惯"), true);
+    assert.equal(await store.saveMemory(GLOBAL_MEMORY_INDEX_ID, "新记忆"), true);
+    assert.deepEqual([h.getUserRules(), h.getUserHabits(), h.getGlobalIndex()], ["", "新习惯", "新记忆"]);
+    store.dispose();
+  });
+
+  test("全局索引读取失败时，目录扫描和新建都不能通过大小写别名绕回普通文件", async () => {
+    const h = createMemoryPortHarness();
+    h.files.set(h.personalDir + "/Memory.MD", "保留");
+    h.port.globalMemoryRead = async () => { throw new Error("不可读"); };
+    const store = createMemoryStore({ port: h.port, workspaceRoot: h.workspaceRoot });
+    await store.loadAll();
+    assert.deepEqual(store.getSnapshot().memories, []);
+    for (const filename of ["MEMORY.md", "memory", " Memory.MD ", "mEmOrY.mD"]) {
+      assert.equal(await store.createMemory({ scope: "global", filename, content: "" }), false);
+    }
+    assert.equal(await store.saveMemory("global:Memory.MD", ""), false);
+    assert.equal(h.calls.some(c => c.cmd === "write_text_file"), false);
+    assert.equal(await store.createMemory({ scope: "project", filename: "MEMORY.md", content: "项目" }), true);
+    store.dispose();
+  });
+
+  test("读失败的记忆与项目规则即使不在列表，也必须经实际 SDK 发起仅新建并接住冲突", async t => {
+    const { createDefaultMemoryIpcPort } = await import("../src-next/features/memory/memoryStore.ts");
+    const h = createMemoryPortHarness();
+    const files = [h.personalDir + "/note.md", h.projectDir + "/project.md", h.workspaceRoot + "/AGENTS.md"];
+    for (const path of files) h.files.set(path, "原文");
+    const writes = [];
+    // 只替换 Tauri 边界，检查真实适配器的命令和参数。Rust 同组测试验证对应磁盘结果。
+    const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
+    Object.defineProperty(globalThis, "window", { configurable: true, value: {
+      __TAURI_INTERNALS__: { async invoke(command, args) {
+        writes.push({ command, args });
+        if (command === "write_text_file_if_unchanged" && args.expectedContent === null && h.files.has(args.path)) {
+          throw new Error("[CONFLICT] existing file");
+        }
+        h.files.set(args.path, args.content);
+      } },
+    } });
+    t.after(() => {
+      if (previous) Object.defineProperty(globalThis, "window", previous);
+      else delete globalThis.window;
+    });
+    h.port.readTextFile = async () => { throw new Error("不可读"); };
+    h.port.writeTextFile = createDefaultMemoryIpcPort().writeTextFile;
+    const store = createMemoryStore({ port: h.port, workspaceRoot: h.workspaceRoot });
+    await store.loadAll();
+    store.clearMessages();
+    assert.equal(await store.createMemory({ scope: "global", filename: "note", content: "x" }), false);
+    assert.equal(await store.createMemory({ scope: "project", filename: "project", content: "x" }), false);
+    assert.equal(await store.createProjectRule("AGENTS.md", "x"), false);
+    assert.match(store.getSnapshot().error, /CONFLICT/);
+    assert.deepEqual(writes, files.map(path => ({
+      command: "write_text_file_if_unchanged", args: { path, expectedContent: null, content: "x" },
+    })));
+    for (const path of files) assert.equal(h.files.get(path), "原文");
+    assert.equal(await store.createProjectRule("CLAUDE.md", "新建"), true);
+    assert.equal(h.files.get(h.workspaceRoot + "/CLAUDE.md"), "新建");
+    store.dispose();
+  });
+
   test("loadAll reports IPC errors honestly and never fabricates fallback memories", async () => {
     const h = createMemoryPortHarness();
     h.port.globalMemoryRead = async () => {
@@ -686,5 +776,318 @@ describe("P2-2 SessionsStore jumpTarget lifecycle", () => {
 
     unsub();
     store.dispose();
+  });
+});
+
+const { createDesktopAgent, createApprovalQueue } = await import("../src-next/app/desktopAgent.ts");
+const { ChatOrchestrator } = await import("../src-next/app/chatOrchestrator.ts");
+
+function toolDelta(name, id, args) {
+  return { tool_calls: [{ id, index: 0, function: { name, arguments: JSON.stringify(args) } }] };
+}
+
+function desktopSubagentHarness(response, readTextFile) {
+  const requests = [];
+  const reads = [];
+  const queue = createApprovalQueue();
+  const gatewayClient = {
+    async *streamChatCompletions(request) {
+      requests.push(request);
+      const delta = await response(request);
+      yield { data: JSON.stringify({ choices: [{ delta }] }) };
+      yield { isDone: true, data: "[DONE]" };
+    },
+  };
+  const root = "/repo/项目";
+  const resolveModel = () => "model-under-test";
+  const { desktopToolDispatch, subagentRunner } = createDesktopAgent({
+    gatewayClient,
+    getWorkspaceRoot: () => root,
+    resolveModel,
+    requestApproval: queue.requestApproval,
+    ipcPorts: {
+      files: {
+        async readTextFile({ path }) {
+          reads.push(path);
+          return readTextFile ? readTextFile(path) : "read-result";
+        },
+      },
+    },
+  });
+  const chat = new ChatOrchestrator({
+    gatewayClient, modelProvider: resolveModel,
+    workspaceRoot: root,
+    toolDispatch: desktopToolDispatch,
+    requestApproval: queue.requestApproval,
+    onDispose: () => subagentRunner.cancelAll(),
+  });
+  return {
+    requests, reads, queue, chat, desktopToolDispatch, subagentRunner,
+    dispose() {
+      chat.dispose();
+      subagentRunner.dispose();
+      queue.dispose();
+    },
+  };
+}
+
+describe("P2-4 desktop subagent wiring", () => {
+  // x-ide-mode 误发审批模式、只认 subagent、缺 tool_calls 或丢失调用 ID 都会断开第二轮。
+  test("catalog run_subagent reaches the desktop reader, with paired tool IDs on both turns", async () => {
+    const harness = desktopSubagentHarness(({ headers, body }) => {
+      const first = !body.messages.some((m) => m.role === "tool");
+      if (headers.mode === "agent") {
+        return first ? toolDelta("run_subagent", "parent", { prompt: "核对文件", role: "reviewer" })
+          : { content: "已收齐" };
+      }
+      return first ? toolDelta("read_file", "lookup", { path: "README.md" }) : { content: "核对结束" };
+    });
+    try {
+      const { chat, reads, requests, subagentRunner } = harness;
+      assert.deepEqual(subagentRunner.getStats(), {
+        activeCount: 0, queuedCount: 0, maxDepth: 2, maxConcurrent: 3, maxRounds: 8,
+      });
+      const result = await chat.sendMessage("检查文档");
+      assert.deepEqual(requests.map((q) => q.headers.mode), ["agent", "subagent", "subagent", "agent"]);
+      assert.equal(requests[1].headers.subagentRole, "reviewer");
+      assert.equal(decodeURI(requests[1].headers.projectRoot), "/repo/项目");
+      assert.equal(requests[1].body.model, "model-under-test");
+      assert.deepEqual(reads, ["/repo/项目/README.md"]);
+      assert.equal(result.receipts[0].content, "核对结束");
+      for (const [i, name, id, text] of [[2, "read_file", "lookup", "read-result"], [3, "run_subagent", "parent", "核对结束"]]) {
+        const messages = requests[i].body.messages;
+        const call = messages.at(-2).tool_calls[0];
+        assert.equal(call.id, id);
+        assert.equal(call.function.name, name);
+        assert.equal(messages.at(-1).tool_call_id, id);
+        assert.equal(messages.at(-1).content, text);
+      }
+      const cards = chat.store.getSnapshot().messages.at(-1).toolCalls;
+      assert.deepEqual(cards.map((c) => [c.id, c.status]), [["parent", "completed"]]);
+    } finally {
+      harness.dispose();
+    }
+  });
+
+  // 三个父任务各占一槽并等待自己的子任务，旧实现会永久留在 3 active + 3 queued。
+  test("saturated recursive batch finishes without oversubscription or depth reset", { timeout: 5000 }, async () => {
+    const childDepths = [];
+    let peak = 0;
+    let running = 0;
+    const runner = createSubagentRunner({
+      maxConcurrent: 3, maxDepth: 2,
+      modelProvider: async ({ depth, round, history }) => {
+        peak = Math.max(peak, ++running);
+        await new Promise((resolve) => setImmediate(resolve));
+        running--;
+        if (!round) {
+          childDepths.push(depth);
+          return {
+            text: "",
+            calls: [{ id: "nested", name: depth === 0 ? "run_subagent" : "subagent",
+              args: { tasks: ["核对一", { task: "核对二" }], depth: 0 } }],
+          };
+        }
+        if (depth === 1 && !history.at(-1).receipt.content.includes("MAX_DEPTH_EXCEEDED")) {
+          throw new Error("depth limit not enforced");
+        }
+        return { text: "汇报完成", calls: [] };
+      },
+    });
+    try {
+      const results = await Promise.all([1, 2, 3].map(() => runner.spawn({ prompt: "开始" })));
+      assert.ok(results.every((r) => r.ok && r.toolReceipts[0].ok));
+      assert.equal(peak, 3);
+      assert.deepEqual(childDepths.sort(), [0, 0, 0, 1, 1, 1, 1, 1, 1]);
+      assert.equal(runner.getStats().activeCount, 0);
+      assert.equal(runner.getStats().queuedCount, 0);
+    } finally {
+      runner.dispose();
+    }
+  });
+
+  // 取消必须穿透借槽递归和排队任务，dispose 后不得复活。
+  test("dispose aborts nested providers, releases queued roots and rejects late work", { timeout: 5000 }, async () => {
+    const started = createDeferred();
+    let entered = 0;
+    const runner = createSubagentRunner({
+      modelProvider: async ({ depth, signal }) => {
+        if (!depth) return { text: "", calls: [{ id: "a", name: "subagent", args: { task: "子任务" } }] };
+        if (++entered === 3) started.resolve();
+        await new Promise((resolve) => signal.addEventListener("abort", resolve, { once: true }));
+        return { text: "过期回复", calls: [] };
+      },
+    });
+    const tasks = [0, 1, 2, 3].map((i) => runner.spawn({ prompt: "查询", taskId: "job-" + i }));
+    try {
+      await started.promise;
+      assert.equal(runner.getStats().queuedCount, 1);
+      assert.match((await runner.spawn({ prompt: "相同 ID", taskId: "job-0" })).error, /DUPLICATE_TASK_ID/);
+      runner.dispose();
+      assert.ok((await Promise.all(tasks)).every((r) => r.aborted && !r.ok));
+      assert.equal((await runner.spawn({ prompt: "迟到的工作" })).aborted, true);
+      assert.equal(runner.getStats().activeCount, 0);
+      assert.equal(runner.getStats().queuedCount, 0);
+    } finally {
+      runner.dispose();
+    }
+  });
+
+  // 未经批准不能跨工作区读取。取消旧请求后点原来的批准按钮也不应触发 IPC。
+  test("approval is per request, consumed once, cancelled on workspace change and disposal", { timeout: 5000 }, async () => {
+    for (const action of ["approve", "deny", "switch", "dispose"]) {
+      const harness = desktopSubagentHarness(({ headers, body }) => {
+        if (body.messages.at(-1).role === "tool") return { content: "汇报" };
+        return headers.mode === "agent" ? toolDelta("subagent", "manager", { prompt: "读取" }) :
+          toolDelta("read_file", "reader", { file_path: "/other/README.md" });
+      });
+      const { chat, queue, reads, requests, subagentRunner } = harness;
+      try {
+        const pending = createDeferred();
+        queue.subscribe(() => {
+          if (queue.getQueue().length) pending.resolve(queue.getQueue()[0].id);
+        });
+        const turn = chat.sendMessage("跨目录读取");
+        const id = await pending.promise;
+        assert.deepEqual(reads, []);
+        if (action === "dispose") chat.dispose();
+        else if (action === "switch") chat.setWorkspaceRoot("");
+        else queue.resolveApproval(id, action === "approve");
+        queue.resolveApproval(id, true);
+        const result = await turn;
+        assert.equal(queue.getQueue().length, 0);
+        assert.equal(subagentRunner.getStats().activeCount, 0);
+        assert.deepEqual(reads, action === "approve" ? ["/other/README.md"] : []);
+        if (action === "switch" || action === "dispose") {
+          assert.equal(result.outcome, "cancelled");
+          assert.equal(requests.length, 2);
+        }
+        if (action === "deny") assert.match(requests[2].body.messages.at(-1).content, /Approval denied/);
+        if (action === "switch") assert.equal(chat.getWorkspaceRoot(), "");
+      } finally {
+        harness.dispose();
+      }
+    }
+  });
+
+  // 子代理是只读工具，来自模型的工作区、模型 ID 或轮次参数不能突破宿主约束。
+  test("desktop batch blocks writes, model and workspace overrides and empty gateway replies", async () => {
+    const harness = desktopSubagentHarness(({ body }) => {
+      if (body.messages.at(-1).role === "tool") return { content: "已拦截" };
+      return body.messages.at(-1).content === "空回复" ? {} : toolDelta("write_file", "write", { path: "data.ts", content: "x" });
+    });
+    try {
+      const dispatch = (args) => harness.desktopToolDispatch({ type: "run_subagent", ...args }, new AbortController().signal);
+      assert.match((await dispatch({ prompt: "读取", workspace: "/other" })).content, /WORKSPACE_MISMATCH/);
+      assert.match((await dispatch({ prompt: "读取", model: "other" })).content, /MODEL_MISMATCH/);
+      assert.equal((await dispatch({ tasks: ["读取", {}] })).status, "invalid_arguments");
+      assert.equal(harness.requests.length, 0);
+      const batch = await dispatch({ tasks: ["核对一", { role: "research", task: "核对二" }] });
+      assert.equal(batch.ok, true);
+      assert.ok(batch.raw.every((r) => r.toolReceipts[0].status === "denied" && !r.toolReceipts[0].attempted));
+      assert.equal((await dispatch({ prompt: "空回复" })).ok, false);
+    } finally {
+      harness.dispose();
+    }
+    const runner = createSubagentRunner({
+      maxRounds: 2,
+      modelProvider: async () => ({ text: "", calls: [{ id: "r", name: "read_file", args: { path: "a" } }] }),
+    });
+    const res = await runner.spawn({ prompt: "检查", maxRounds: 99 });
+    assert.equal(res.rounds, 2);
+    assert.equal(res.ok, false);
+    runner.dispose();
+  });
+});
+
+// 旧任务取消后即使底层只读 IPC 未返回也必须退出，且不能顺手终止同一会话的新轮次。
+test("P2-4 superseding a child with a pending IPC does not abort the new turn", { timeout: 5000 }, async () => {
+  const entered = createDeferred();
+  const late = createDeferred();
+  const finish = createDeferred();
+  const harness = desktopSubagentHarness(({ headers, body }) => {
+    if (headers.mode === "subagent") return toolDelta("read_file", "slow", { path: "a" });
+    if (body.messages.at(-1).content === "新任务") return finish.promise;
+    return toolDelta("run_subagent", "old", { prompt: "等待" });
+  }, () => {
+    entered.resolve();
+    return late.promise;
+  });
+  try {
+    const old = harness.chat.sendMessage("旧任务");
+    await entered.promise;
+    const current = harness.chat.sendMessage("新任务");
+    assert.equal((await old).outcome, "cancelled");
+    assert.equal(harness.subagentRunner.getStats().activeCount, 0);
+    late.resolve("旧回执");
+    finish.resolve({ content: "新结果" });
+    assert.equal((await current).outcome, "success");
+    assert.equal(harness.chat.store.getSnapshot().messages.at(-1).content, "新结果");
+  } finally {
+    harness.dispose();
+  }
+});
+
+describe("记忆与规则跨工作区隔离", () => {
+  test("无宿主不生成条目，真实空文件可编辑，读取错误单独上报", async () => {
+    const { createUnavailableMemoryIpcPort } = await import("../src-next/features/memory/memoryStore.ts");
+    const unavailable = createUnavailableMemoryIpcPort();
+    const web = createMemoryStore({port: unavailable});
+    await web.loadAll();
+    assert.match(web.getSnapshot().error, /桌面端/);
+    assert.deepEqual(web.getSnapshot().memories, []);
+    assert.deepEqual(web.getSnapshot().rules, []);
+    await assert.rejects(unavailable.userRulesSave({text:""}), /桌面端/);
+    const h = createMemoryPortHarness({ globalIndex:"", userRules:"" });
+    h.port.userRulesRead = async ({kind}) => kind === "habits" ? {} : {path:"/rules.md",text:""};
+    const native = createMemoryStore({port:h.port});
+    await native.loadAll();
+    assert.deepEqual(native.getSnapshot().memories.map(m=>m.bytes), [0]);
+    assert.deepEqual(native.getSnapshot().rules.map(m=>m.bytes), [0]);
+    assert.match(native.getSnapshot().error, /habits.md/);
+  });
+
+  test("同名规则与记忆在切根时立即失效，旧的读取、写入回执都不能进入新项目", async () => {
+    const h = createMemoryPortHarness({files:{"/A/AGENTS.md":"A", "/B/AGENTS.md":"B",
+      "/A/memory/note.md":"A", "/B/memory/note.md":"B"}});
+    const pending = createDeferred(), writing = createDeferred();
+    let delayed = true;
+    h.port.autoMemoryDir = async ({project}) => project + "/memory";
+    const read = h.port.readTextFile;
+    h.port.readTextFile = async (args) => {
+      if (args.path === "/A/AGENTS.md" && delayed) {
+        delayed = false;
+        pending.resolve();
+        await writing.promise;
+      }
+      return read(args);
+    };
+    const store = createMemoryStore({port:h.port, workspaceRoot:"/A"});
+    const old = store.loadAll();
+    await pending.promise;
+    store.setWorkspaceRoot("/B");
+    await store.loadAll();
+    writing.resolve();
+    await old;
+    const rule = () => store.getSnapshot().rules.find(r=>r.id==="project:AGENTS.md");
+    assert.equal(rule().content,"B");
+    assert.equal(store.getSnapshot().projectMemoryDir,"/B/memory");
+    const saving = createDeferred();
+    h.port.writeTextFile = async args => {
+      assert.equal(args.path,"/B/AGENTS.md");
+      assert.equal(args.expectedContent,"B");
+      await saving.promise;
+    };
+    const write = store.saveRule("project:AGENTS.md","updated");
+    store.setWorkspaceRoot("/A");
+    assert.equal(store.getSnapshot().projectMemoryDir,"");
+    assert.equal(store.getSnapshot().selectedRuleId,null);
+    assert.equal(store.getSnapshot().memories.length,0);
+    assert.equal(store.getSnapshot().lastLoadedAt,null);
+    await store.loadAll();
+    saving.resolve();
+    assert.equal(await write,false);
+    assert.equal(rule().content,"A");
+    assert.equal(store.getSnapshot().notice,null);
   });
 });

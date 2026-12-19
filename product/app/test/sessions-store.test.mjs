@@ -456,3 +456,29 @@ describe("P0-3 SessionsStore & SQLite persistence", () => {
     assert.equal(groups[1].items[0].id, "s-yesterday");
   });
 });
+
+test("连续输入、清空和销毁会结束旧检索，迟到的命中不能覆盖新结果", async () => {
+  const store = createSessionsStore({port:createFakeIpcPort(), searchDebounceMs:200});
+  const queued = store.searchSessions("first");
+  const next = store.searchSessions("second");
+  store.dispose();
+  const tick = () => new Promise(resolve => setImmediate(() => resolve("pending")));
+  assert.deepEqual(await Promise.race([Promise.all([queued, next]), tick()]), [[], []]);
+
+  const port = createFakeIpcPort();
+  let release;
+  const search = port.search;
+  port.search = args => args.query === "late"
+    ? new Promise(resolve => { release = resolve; })
+    : search(args);
+  const active = createSessionsStore({port, searchDebounceMs:0});
+  const late = active.searchSessions("late");
+  await active.searchSessions("");
+  assert.deepEqual(await Promise.race([late, tick()]), []);
+  const hits = await active.searchSessions("current");
+  release({hits:[{sessionId:"stale"}]});
+  await Promise.resolve();
+  assert.deepEqual(active.getSnapshot().searchHits, hits);
+  assert.equal(active.getSnapshot().searchQuery, "current");
+  active.dispose();
+});

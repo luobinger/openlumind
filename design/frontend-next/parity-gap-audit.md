@@ -6,15 +6,36 @@ source_of_truth: product/app/src-next/
 
 # 纯源码前端真实接线审计与差距盘点（`parity-gap-audit`）
 
-> **审计结论（2026-12-19）**：此前 `42dfeb99…` 切流包虽已通过壳层渲染、分包与单测，但真实桌面端运行时仍有大量 `DEMO_*` / 内存桩阻断真实闭环；**`~/Applications/OpenLumind.app` 已回滚至上一版可用正式版（`8325813198a5f13af40cc05024e4cf5b9c4ec0e56d51bca19e25bcbcdaddee4f`）**。路线 A 已在 `feat/frontend-pure-source` 上完成 **P0-1 ~ P0-5** 与 **P1-1 ~ P1-5** 全量功能模块实现与总装配（实接去重 Rust IPC 提升至 **`142 / 556`**，25.5%），零假数据、零 `PlaceholderTab`。**仍须在隔离 `OpenLumind Next.app` 重新打包并完成真机闭环验收且经用户亲自试用点头后，才允许重新切流。**
+**试驾判断（2026-12-19）**　路线 A 的 P0、P1 和 P2-1 至 P2-4 已在源码层装配，可以在获授权后进入隔离打包试驾。**尚无证据确认桌面版已能初步正常使用，不能重新切流。** 上次切流包因真实链路缺失已回滚，安装记录见 [current.json](../status/current.json)。这次只检验源码、自动化测试和本地 Web 预览，未构建或运行桌面包，也未请求付费模型。
 
-## 1. 真实 Rust IPC 接线计数（去重，`core/ipc` 外部业务调用）
+## 1. Rust 命令与原生插件覆盖
 
-| 阶段 | 已实接去重 IPC 数 / 总数 | 覆盖率 | 变化说明 |
-| :--- | :--- | :--- | :--- |
-| 初始审计（`b46392ec` 之前口径） | **46 / 556** | 8.3% | 仅覆盖终端 PTY、基础 Git、部分 REA/MCP、LSP/DAP、浏览器导航与窗口材质 |
-| P0-1 ~ P0-4 完成 | **78 / 556** | 14.0% | 新增 **+32** 条真实 Rust IPC（工作区文件树与 `fs_watch`、SQLite 会话与草稿持久化、0600 凭据库、真实 Agent 工具分发与 `machine_probe_command`） |
-| **P1-1 ~ P1-5 完成并全量总装配（当前）** | **142 / 556** | **25.5%** | 新增 **+64** 条真实 Rust IPC（`103` 条直接 `ipc.*`/`invoke` + `39` 条经 `desktopToolDispatch`/`desktopToolExtraHandlers` 端口透传）：覆盖附件读取/截断重发/断流草稿恢复、全局搜索/替换/`Cmd+P` 快搜、浏览器全套动作/终端任务/MCP/压缩包/表格扩展工具分发、Git 全流程与 Worktree、终端 `defaultCwd`/历史/复活、MCP/Skills 管理与通用/安全/快捷键/扩展全真设置页 |
+| 里程碑 | 当期手工统计 | 同一脚本复算 | 占 556 项比例 |
+| :--- | :--- | :--- | ---: |
+| 初始基线 `b46392ec` | 46/556 | 50/556 | 9.0% |
+| P0 `0cce7e43` | 78/556 | 80/556 | 14.4% |
+| P1 `359afd05` | 142/556 | 143/556 | 25.7% |
+| P2-1 至 P2-3 `fc83ffde` | — | 152/556 | 27.3% |
+| **P2-4 总装配** | — | **156/556** | **28.1%** |
+
+在 `product/app` 下运行 `node scripts/audit-next-ipc.mjs --ref 359afd05 --json`。换用表中其他提交即可复核各基线。脚本读取该版本 Rust 注册表，使用 TypeScript 类型检查器从 `src-next/` 业务调用点反查 SDK 方法声明和端口类型，含别名、可选链及可解析的字面量 invoke。按 Rust 命令名去重，排除 `core/ipc/` 本身、声明、注释和仅引用未调用的方法。两处动态转发无法静态确定命令，列入 `unresolved`，不猜测目标。完整的调用位置、增减集和其余 **400** 条命令可查 JSON。
+
+- P1 复算补计了 `modelDiscovery.ts` 条件分支里的 `local_models_discover`。从 P1 到 P2-4 **净增 13 项，无移除**。SDK 的 `verify:ipc` 556/556 只证明注册与生成契约一致。静态调用可能在条件分支或适配器内，例如 `session_memory_*`，不能推断有独立界面入口或已在真机执行。
+- 记忆与规则新增 `auto_memory_dir`、`personal_memory_dir`、`global_memory_read`、`global_memory_save`、`session_memory_read`、`session_memory_write`、`session_memory_delete`、`user_rules_read`、`user_rules_save`。
+- 文件及会话新增 `path_kinds`、`grant_read_path`、`write_text_file_if_unchanged`、`conversation_transcript_content_slice`。
+
+### Tauri 插件单独计数
+
+P1 的 dialog、opener 共 2 个插件、2 种方法。当前 **6 个插件、18 种方法**，增量为 **4 个插件、16 种方法**。另有核心 Webview 事件 `onDragDropEvent` 1 项。三者均不叠加到 156 条业务命令中。
+
+| 新增插件 | 静态调用的方法 | 原生权限 |
+| :--- | :--- | :--- |
+| notification | isPermissionGranted、requestPermission、sendNotification | `notification:default` |
+| store | load、get、set、has、delete、keys、clear、save、close | `store:default` |
+| updater | check、downloadAndInstall、close | `updater:default` |
+| process | relaunch | `process:allow-restart` |
+
+已对照 `src-tauri/src/lib.rs` 插件注册（updater 仅桌面）、`capabilities/default.json` 主窗口与多窗口授权及 `tauri.conf.json`。当前无更新端点。适配器支持的存储操作、下载和重启均按调用点统计，尚未实机验证系统授权、落盘或更新。
 
 ### P1-5 桌面端真实工具分发器（`desktopToolDispatch.ts` + `desktopToolExtraHandlers.ts`）已接通工具
 
@@ -28,18 +49,18 @@ source_of_truth: product/app/src-next/
 - 本机只读探测：`machine_probe_command`
 - 未实现工具：诚实返回 `status: "failed"`（`UNIMPLEMENTED_TOOL`，`attempted: false`），**零模拟执行**
 
-### 分命名空间去重计数明细（总计 **142 / 556**）
+### 分命名空间去重计数明细（总计 **156 / 556**）
 
 - `browser` (23) + `browserParity` (1) + `embeddedBrowser` (1) = **25**
 - `git` = **18**（含 `branches`、`checkout`、`pull`、`push`、`log`、`stage_all`、`unstage_all`、`file_head`、`worktree_add`）
-- `files` = **18**（含 `search_in_project`、`replace_in_project`、`replace_in_file`、`read_file_data_url`）
-- `mcp` = **15**（含 `skills_dir`、`skills_write_file`、`skills_delete`、`plugin_user_config_read`、`mcp_server_log`）
+- `files` = **21**（含 `search_in_project`、`replace_in_project`、`replace_in_file`、`read_file_data_url`）
+- `mcp` = **24**（含 `skills_dir`、`skills_write_file`、`skills_delete`、`plugin_user_config_read`、`mcp_server_log`）
 - `terminal` = **15**（含 `term_cwd`、`term_history_page`、`term_output_spool`、`term_revive_take`）
-- `conversationStore` = **10**（含 `conversation_transcript_truncate`、`conversation_transcript_window`）
+- `conversationStore` = **11**（含 `conversation_transcript_truncate`、`conversation_transcript_window`）
 - `reaModule` = **6**
 - `debug` = **4**、`streamDraft` = **4**、`tasks` = **4**
 - `ai` = **2**、`proxy` = **2**、`lsp` = **2**、`platformB1` = **2**、`archive` = **2**、`watcher` = **2**
-- `sessionRegistry` (1)、`secretVault` (3：`list`/`set`/`delete`)、`permissions` (1)、`sandbox` (1)、`shellEnv` (1)、`machine` (1)、`root` (1)、`windowMaterial` (1)、`tabular` (1)
+- `localDiscovery` (1)、`sessionRegistry` (1)、`secretVault` (3：`list`/`set`/`delete`)、`permissions` (1)、`sandbox` (1)、`shellEnv` (1)、`machine` (1)、`root` (1)、`windowMaterial` (1)、`tabular` (1)
 
 ## 2. 10 大模块真实接线状态
 
@@ -56,10 +77,43 @@ source_of_truth: product/app/src-next/
 | 9 | MCP / Skills / REA 与设置页全真视图 | **P1-4 / P1-5 已接线** | 设置页左栏全部为真实视图（**零 `PlaceholderTab`**）：外观、通用（语言/缩放/代理）、模型与网关、安全与门禁（透传真实工作区根目录 + 只读 `secret_vault_list`）、MCP 与技能（真实 `McpSettingsView` / `SkillsSettingsView`）、快捷键、关于；`REA` 默认关闭零轮询（ADR-006） |
 | 10 | 声明式 Workflow / 顶栏菜单 / 快捷键 | **P1-2 / P1-4 / P1-5 已接线** | `WorkflowPanel` 接入 `createDefaultWorkflowFilePort()`（扫描 `.openlumind/workflows/*.yaml` 与 `workflows/*.yaml`）及 `createDesktopWorkflowExecutor`（透传 `desktopToolDispatch`）；`WindowFrame` 下拉菜单与 `installGlobalShortcuts` 全动作响应 |
 
-## 3. P2 剩余清单（桌面生态与真机打包验收）
+## 3. P2 接线与验证边界
 
-- **真机打包与闭环验收（切流前必做）**：在用户明确授权后构建隔离 `OpenLumind Next.app`，逐项完成真实网关、多模态附件、编辑重发/断流恢复、搜索/替换、`Cmd+P`、Workflow YAML 实跑、Git 推送/分支/Worktree、终端 `defaultCwd`/复活、MCP/Skills 管理与全设置页真机验收，经用户亲自试用点头后再切流正式包。
-- **P2 长尾桌面生态 IPC 按需接入**：
-  - 移动端模拟器（`mobile_*`）、桌面自动化/辅助功能（`automation_*` / `ui_*`）、图像生成与语音/音频长尾领域；
-  - 自动更新检查通道（`help.checkUpdates` 当前诚实跳转关于页展示版本信息）；
-  - 可选：`verify-next-build` 中其余由公共 `index.ts` 桶导出导致的 `[INEFFECTIVE_DYNAMIC_IMPORT]` 提示收敛（`runtimeWiring.ts` 引发的 `core/ipc/index.ts` 提示已在 P1-5 消除；Monaco/xterm/Three 保持首屏 0 字节泄漏）。
+| 阶段 | 入口与行为 |
+| :--- | :--- |
+| P2-1 · `2e3c9a82` | 系统通知、窗口拖放、plugin-store 偏好与更新状态机。Web 无原生桥接时按能力禁用。 |
+| P2-2 · `d1aeeb8f` | 记忆与规则管理、子代理运行器和全文检索跳转目标。 |
+| P2-3 · `fc83ffde` | 窄栏搜索排版、文件树和会话右键菜单、Bash 3.2 空参数数组兼容。 |
+| P2-4 · 入口装配 | 启动和销毁统一管理原生控制器、偏好与运行器。设置、工作区、工具分发、会话持久化和消息渲染接到同一应用实例。 |
+
+- **桌面**。窗口失焦、通知开关开启且获准时，审批等待和耗时至少 10 秒的非取消回复触发通知。通用页将窗口、显示和通知偏好串行同步到 `openlumind-prefs.json`，沿用本地兼容键，排除代理地址。恢复期间已改过的字段以新输入为准。目录交给工作区，源码切到 IDE 打开，图片和附件交给对话。帮助菜单可重复发起更新检查并打开关于页，区分未配置、检查中、最新、可用和错误。
+- **记忆与规则**。设置 → AI → 记忆与规则，由 App 注入视图。切换项目重置快照并丢弃迟到的读写结果，包括 A → B → A。项目文件按预期内容条件写入，冲突时保留原件。规则、习惯和全局索引按保存上限 64 KiB 限长读取。仅缺失时独占创建，同名竞争后重新读回。遇到非普通文件、无效 UTF-8、超限或权限错误时报告失败并撤下对应条目，刷新可重试。全局索引的大小写别名不进入普通扫描和新建。普通记忆和项目规则使用 `write_text_file_if_unchanged`，新建传 `expectedContent: null`，即使现有文件未列出也会由 Rust 原子拒绝覆盖。
+- **子代理**。`run_subagent` 和 `subagent` 进入网关流式调用、只读工具白名单和审批队列。深度上限 2，每次最多 8 轮，并发上限 3。嵌套调用复用父槽位。取消、切换项目或销毁时终止子任务和待批请求。已提交给原生端的读请求可能继续执行，迟到结果作废。当前支持同步等待，未覆盖后台续跑。
+- **会话定位**。侧栏命中切换会话，按 128 条一页载入历史，对截断正文按字节补取，用消息序号核对片段后滚动并短暂高亮，失败给出提示并清理目标。旧搜索取消后释放等待者。仍需评估超长会话整段重放的内存成本和多窗口并发写入冲突。
+
+本地 Kettu Web 预览检查了设置入口、偏好刷新读回、未配置更新端点提示和 Web 能力边界。隔离交互用例检查了右键菜单、重复片段精确定位、高亮消退及失效目标提示。子代理、审批、跨页读取、工作区隔离和偏好竞态有端口回归测试，未连接真实账户或用户数据。
+
+### 本地复核（2026-12-19）
+
+使用 `OPENLUMIND_FRONTEND_TRACK=next` 与隔离的测试主目录、临时目录。下表的前端命令在 `product/app` 运行。
+
+| 入口 | 实测 |
+| :--- | :--- |
+| `npm run verify:next` | 类型检查通过，IPC 556/556，架构 218 文件、0 违规，构建分块通过 |
+| `node --test test/memory-subagent.test.mjs` | 22/22，通过默认 IPC 适配器核验普通记忆与项目规则新建命令和参数 |
+| 14 个前端定向测试文件 | 150/150 |
+| `npm test` | 4436 通过、0 失败、3 跳过。跳过项需要 dist-src、ESLint 或实包 CLI |
+| `src-tauri` 内 `cargo test --locked --lib editable_docs` | 5/5，包含临时磁盘上的读错后同名新建冲突和字节比对 |
+| `src-tauri` 内 `cargo test --locked --lib` | 993 通过、0 失败、27 忽略 |
+| `automation-framework` 内 `cargo test --locked --lib` | 95 通过、0 失败、13 忽略 |
+| 仓库根 `bash product/recon/run_offline.sh` | 104 文件，Python 1051/1051，Node 19/19。按现行脚本排除已退役的旧 dist 批次 |
+
+控制终端内重现了基线已有的 Python 探测与 zsh 进程组两项超时，现场看到后台 zsh 处于停止状态。无控制终端下使用项目虚拟环境和 `RUST_TEST_THREADS=4`，两项单跑与完整库测试均通过，未改测试超时或过滤全量用例。
+
+修复前 Rust 与前端新增用例各失败 2 项。在隔离副本中恢复截断创建、读错转空和无条件写入，相关保护用例均失败。Kettu 内嵌浏览器检查 Web 能力提示，并在内存端口挂载实际组件。带旧草稿刷新失败后编辑器撤下、写入 0 次，刷新读回原文后保存按钮禁用，重新编辑并保存后写入 1 次。真机还需复验权限恢复、同名冲突与跨窗口编辑。专用文档成功读取后的外部并发修改仍需另行处理。
+
+## 4. 剩余工作与试驾门槛
+
+1. 获授权后以独立应用和隔离数据副本验证网关鉴权、模型回复、子代理审批与取消、附件、编辑重发、断流恢复、历史检索、记忆隔离、跨启动偏好、通知授权和混合拖放。
+2. 再验证编辑器保存与冲突、搜索替换、快搜、Git 与 Worktree、终端复活、Workflow、MCP 和 Skills。经用户亲自试用确认后才可重新切流。
+3. 更新通道缺发布端点，仍需验证签名、升级及重启。移动端模拟、桌面自动化与辅助功能、图像生成、语音音频等长尾按产品需求接入。构建仍有公共桶静态与动态导入重叠的 `INEFFECTIVE_DYNAMIC_IMPORT` 提示。

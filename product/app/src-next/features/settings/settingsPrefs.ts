@@ -28,6 +28,7 @@ export interface GeneralSettingsState {
   readonly closeToBackground: boolean;
   readonly autoRecoverOnCrash: boolean;
   readonly showTimeline: boolean;
+  readonly notificationsEnabled: boolean;
   readonly proxyEnabled: boolean;
   readonly proxyUrl: string;
   readonly proxyPort: number;
@@ -51,6 +52,7 @@ export const DEFAULT_GENERAL_SETTINGS: GeneralSettingsState = Object.freeze({
   closeToBackground: true,
   autoRecoverOnCrash: true,
   showTimeline: true,
+  notificationsEnabled: true,
   proxyEnabled: false,
   proxyUrl: "",
   proxyPort: 8899,
@@ -138,7 +140,7 @@ export function applyUiZoomToDocument(
 
 export function readGeneralSettings(storage?: StorageLike | null): GeneralSettingsState {
   const target = resolveBrowserStorage(storage);
-  const raw = readJson<Partial<Record<string, unknown>>>(target, GENERAL_SETTINGS_KEY, {});
+  const raw = readJson<Partial<Record<string, unknown>>>(target, GENERAL_SETTINGS_KEY, {}) ?? {};
   const storedZoom = readUiZoom(target);
   const zoom =
     typeof raw.uiZoom === "number" && Number.isFinite(raw.uiZoom)
@@ -160,6 +162,10 @@ export function readGeneralSettings(storage?: StorageLike | null): GeneralSettin
       typeof raw.showTimeline === "boolean"
         ? raw.showTimeline
         : DEFAULT_GENERAL_SETTINGS.showTimeline,
+    notificationsEnabled:
+      typeof raw.notificationsEnabled === "boolean"
+        ? raw.notificationsEnabled
+        : DEFAULT_GENERAL_SETTINGS.notificationsEnabled,
     proxyEnabled:
       typeof raw.proxyEnabled === "boolean"
         ? raw.proxyEnabled
@@ -179,6 +185,7 @@ export function writeGeneralSettings(
     closeToBackground: Boolean(next.closeToBackground),
     autoRecoverOnCrash: Boolean(next.autoRecoverOnCrash),
     showTimeline: Boolean(next.showTimeline),
+    notificationsEnabled: Boolean(next.notificationsEnabled),
     proxyEnabled: Boolean(next.proxyEnabled),
     proxyUrl: String(next.proxyUrl ?? "").trim(),
     proxyPort: clampPort(next.proxyPort, DEFAULT_GENERAL_SETTINGS.proxyPort),

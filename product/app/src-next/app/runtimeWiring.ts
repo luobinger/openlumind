@@ -7,13 +7,10 @@
  */
 
 import { ipc, type ReaModuleState } from "@/core/ipc";
-import type { GateDecision } from "@/core/security";
-import type { AgentToolCall } from "@/features/agent";
-import { summarizeToolArgs } from "@/features/agent";
-import type { ApprovalRequestView } from "@/features/chat";
 import { computeSha256Hex, type EditorFilePort } from "@/features/editor";
 import { createDefaultGitIpcPort, type GitIpcPort } from "@/features/git";
 import { createDefaultMcpIpcPort, type McpIpcPort } from "@/features/mcp";
+import { createDefaultMemoryIpcPort, createUnavailableMemoryIpcPort, type MemoryIpcPort } from "@/features/memory";
 import {
   REA_DEFAULT_PINNED_VERSION,
   createDefaultReaIpcPort,
@@ -258,92 +255,11 @@ export function createRuntimeSkillsIpcPort(): SkillsIpcPort {
   };
 }
 
-interface PendingApprovalEntry {
-  readonly view: ApprovalRequestView;
-  readonly resolve: (approved: boolean) => void;
+export function createRuntimeMemoryIpcPort(): MemoryIpcPort {
+  if (detectTauriDesktopRuntime()) {
+    return createDefaultMemoryIpcPort();
+  }
+  return createUnavailableMemoryIpcPort();
 }
 
-export interface ApprovalQueueController {
-  getQueue(): readonly ApprovalRequestView[];
-  subscribe(listener: () => void): () => void;
-  requestApproval(
-    call: AgentToolCall,
-    decision: GateDecision,
-    signal: AbortSignal,
-  ): Promise<boolean>;
-  resolveApproval(id: string, approved: boolean): void;
-  dispose(): void;
-}
-
-export function createApprovalQueue(): ApprovalQueueController {
-  let seq = 0;
-  let entries: PendingApprovalEntry[] = [];
-  let cachedViews: readonly ApprovalRequestView[] = [];
-  const listeners = new Set<() => void>();
-
-  const emit = () => {
-    cachedViews = entries.map((e) => e.view);
-    for (const listener of Array.from(listeners)) {
-      listener();
-    }
-  };
-
-  const removeAndResolve = (id: string, approved: boolean) => {
-    const idx = entries.findIndex((e) => e.view.id === id);
-    if (idx < 0) return;
-    const [removed] = entries.splice(idx, 1);
-    emit();
-    removed?.resolve(approved);
-  };
-
-  return {
-    getQueue() {
-      return cachedViews;
-    },
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
-    requestApproval(call, decision, signal) {
-      if (signal.aborted) {
-        return Promise.resolve(false);
-      }
-      seq += 1;
-      const id = `approval-${Date.now()}-${seq}`;
-      const view: ApprovalRequestView = {
-        id,
-        toolName: call.type || "unknown",
-        argsSummary: summarizeToolArgs(call, 600),
-        gateReason: decision.reason || "受安全门禁拦截，需人工确认后执行。",
-        riskLevel: decision.action === "deny" || decision.dangerous ? "high" : "medium",
-        ruleId: decision.gate,
-      };
-      return new Promise<boolean>((resolve) => {
-        const onAbort = () => {
-          removeAndResolve(id, false);
-        };
-        const wrappedResolve = (approved: boolean) => {
-          signal.removeEventListener("abort", onAbort);
-          resolve(approved);
-        };
-        signal.addEventListener("abort", onAbort, { once: true });
-        entries = [...entries, { view, resolve: wrappedResolve }];
-        emit();
-      });
-    },
-    resolveApproval(id, approved) {
-      removeAndResolve(id, approved);
-    },
-    dispose() {
-      const remaining = entries;
-      entries = [];
-      emit();
-      for (const entry of remaining) {
-        entry.resolve(false);
-      }
-      listeners.clear();
-    },
-  };
-}
+export { createApprovalQueue, createDesktopAgent, type ApprovalQueueController } from "./desktopAgent";

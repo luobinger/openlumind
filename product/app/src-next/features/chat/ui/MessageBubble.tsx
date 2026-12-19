@@ -17,6 +17,9 @@ export interface MessageBubbleProps {
   onEditAndResend?: (messageId: string, newText: string) => void;
   onRegenerate?: (assistantMessageId: string) => void;
   actionsDisabled?: boolean;
+  /** 检索跳转命中的临时高亮状态 */
+  highlighted?: boolean;
+  hitSnippet?: string;
   className?: string;
 }
 
@@ -26,6 +29,8 @@ export function MessageBubble({
   onEditAndResend,
   onRegenerate,
   actionsDisabled = false,
+  highlighted = false,
+  hitSnippet,
   className,
 }: MessageBubbleProps) {
   const [thinkingOpen, setThinkingOpen] = useState(false);
@@ -66,6 +71,13 @@ export function MessageBubble({
     }
   };
 
+  // 用纯文本显示检索片段，避免直接操作 Markdown/卡片内部由 React 管理的 DOM。
+  const hit = highlighted && hitSnippet ? (
+    <mark data-ol-hit className="max-w-full break-words rounded-[6px] bg-[var(--ol-selected)] px-2 py-1 text-xs text-[var(--ol-ink)]">
+      {hitSnippet}
+    </mark>
+  ) : null;
+
   if (message.role === "user") {
     const attachments = message.attachments ?? [];
     const imageAttachments = attachments.filter((att) => att.kind === "image" && att.dataUrl);
@@ -74,8 +86,15 @@ export function MessageBubble({
     return (
       <article
         data-ol-message-role="user"
-        className={cn("msg user group flex min-w-0 flex-col items-end gap-1", className)}
+        data-ol-message-id={message.id}
+        data-ol-message-highlighted={highlighted ? "true" : undefined}
+        className={cn(
+          "msg user group flex min-w-0 flex-col items-end gap-1 rounded-[var(--ol-panel-radius)] transition-colors duration-300",
+          highlighted && "bg-[var(--ol-selected)]/45 ring-1 ring-[var(--accent-solid)]",
+          className,
+        )}
       >
+        {hit}
         <div className="max-w-[82%] min-w-0 rounded-[var(--ol-panel-radius)] border border-[var(--ol-line)] bg-[var(--ol-soft)] px-4 py-2.5 text-[14px] leading-relaxed text-[var(--ol-ink)] shadow-[var(--ol-highlight)]">
           {imageAttachments.length > 0 ? (
             <div className="mb-2 flex flex-wrap gap-2" aria-label="图片附件">
@@ -220,12 +239,16 @@ export function MessageBubble({
   return (
     <article
       data-ol-message-role={message.role}
+      data-ol-message-id={message.id}
+      data-ol-message-highlighted={highlighted ? "true" : undefined}
       className={cn(
-        "msg group flex min-w-0 flex-col gap-2.5",
+        "msg group flex min-w-0 flex-col gap-2.5 rounded-[var(--ol-panel-radius)] transition-colors duration-300",
         message.role === "assistant" ? "assistant" : "system",
+        highlighted && "bg-[var(--ol-selected)]/45 ring-1 ring-[var(--accent-solid)]",
         className,
       )}
     >
+      {hit}
       <div className="flex items-center gap-2 text-[12px] text-[var(--ol-muted)]">
         <SolarIcon name="bot" size={14} className="text-[var(--ol-cool)]" />
         <span className="font-medium text-[var(--ol-ink)]">

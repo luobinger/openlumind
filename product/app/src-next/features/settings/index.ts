@@ -34,6 +34,8 @@ export {
   type SettingsAppMetadata,
   type SettingsTabComponentProps,
   type ThemeMode,
+  type UpdaterSettingsPort,
+  type UpdaterSettingsViewState,
 } from "./types";
 
 export {
@@ -91,6 +93,7 @@ export {
 } from "./defaultSettingsTabs";
 
 export { AppearanceTab } from "./AppearanceTab";
+export { createGeneralPreferences } from "./generalPreferences";
 export { GeneralTab } from "./GeneralTab";
 export { SecurityTab } from "./SecurityTab";
 export { ShortcutsTab } from "./ShortcutsTab";

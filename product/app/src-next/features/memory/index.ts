@@ -10,6 +10,7 @@ export {
   MemoryStore,
   PROJECT_RULE_CANDIDATES,
   createDefaultMemoryIpcPort,
+  createUnavailableMemoryIpcPort,
   createMemoryStore,
   validateMemoryFilename,
 } from "./memoryStore";

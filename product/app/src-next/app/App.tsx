@@ -26,10 +26,16 @@ import {
 } from "@/features/chat";
 import { GitPanel } from "@/features/git/GitPanel";
 import { McpSettingsView } from "@/features/mcp";
+import { MemoryRulesView } from "@/features/memory";
 import { ModelDialog, ModelsSettingsView } from "@/features/models";
 import { ReaPanel } from "@/features/rea";
 import { QuickOpenDialog, SearchPanel } from "@/features/search";
-import { SettingsPage } from "@/features/settings";
+import {
+  SettingsPage,
+  type GeneralSettingsPort,
+  type UpdaterSettingsPort,
+} from "@/features/settings";
+import { generateSessionId } from "@/features/sessions";
 import { Sidebar, type SidebarSessionItem } from "@/features/sidebar";
 import { SkillsSettingsView } from "@/features/skills";
 import {
@@ -59,7 +65,16 @@ function LazyPanelFallback({ label }: { label: string }) {
   );
 }
 
+// Fast Refresh 重新运行清理函数后，旧内核已释放。仅在开发热更新时重挂载持有它的根组件，
+// 保留生产环境的稳定挂载及同步 dispose 语义。
+const hot = import.meta.hot;
+const kernelKey = hot ? (hot.data.kernelKey = (hot.data.kernelKey ?? 0) + 1) : 0;
+
 export function App() {
+  return <KernelApp key={kernelKey} />;
+}
+
+function KernelApp() {
   const [kernel] = useState(() => createAppKernel());
   const [activeMode, setActiveMode] = useState<AppModeId>("ide");
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -69,10 +84,15 @@ export function App() {
   const [rightTab, setRightTab] = useState<IdeRightTab>("browser");
   const [terminalOpen, setTerminalOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsRequest, setSettingsRequest] = useState(0);
   const [settingsTabId, setSettingsTabId] = useState<string>("appearance");
   const [modelDialogOpen, setModelDialogOpen] = useState(false);
   const [materialActive, setMaterialActive] = useState(false);
   const [chatMeta, setChatMeta] = useState(() => kernel.chatOrchestrator.getState());
+  const [dropError, setDropError] = useState<string | null>(null);
+  const [droppedAttachmentPaths, setDroppedAttachmentPaths] = useState<readonly string[] | null>(
+    null,
+  );
 
   const subscribePrefs = useCallback(
     (onStoreChange: () => void) => {
@@ -124,28 +144,21 @@ export function App() {
     kernel.approvalQueue.getQueue,
   );
 
-  const activeSessionId = sessionsSnapshot.activeSessionId;
+  const updaterState = useSyncExternalStore(
+    kernel.updater.subscribe,
+    kernel.updater.getState,
+    kernel.updater.getState,
+  );
 
-  const sidebarSessions = useMemo<SidebarSessionItem[]>(() => {
-    const query = sessionsSnapshot.searchQuery.trim();
-    if (query && sessionsSnapshot.searchHits.length > 0) {
-      const hitMap = new Map(sessionsSnapshot.searchHits.map((h) => [h.sessionId, h]));
-      return sessionsSnapshot.sessions
-        .filter((s) => hitMap.has(s.id))
-        .map((s) => ({
-          id: s.id,
-          title: s.title,
-          preview: hitMap.get(s.id)?.snippet || s.preview,
-          updatedAt: s.updatedAt,
-        }));
-    }
-    return sessionsSnapshot.sessions.map((s) => ({
-      id: s.id,
-      title: s.title,
-      preview: s.preview,
-      updatedAt: s.updatedAt,
-    }));
-  }, [sessionsSnapshot.sessions, sessionsSnapshot.searchQuery, sessionsSnapshot.searchHits]);
+  const activeSessionId = sessionsSnapshot.jumpTarget?.sessionId ?? sessionsSnapshot.activeSessionId;
+  const [sessionError, setSessionError] = useState<string | null>(null);
+  const sidebarSessions = useMemo<SidebarSessionItem[]>(
+    () => kernel.sessionsStore.getVisibleSessions().map((session) => ({
+      ...session,
+      matches: sessionsSnapshot.searchHits.filter((hit) => hit.sessionId === session.id),
+    })),
+    [kernel.sessionsStore, sessionsSnapshot],
+  );
 
   useEffect(() => {
     const scopeStore = new DisposableStore();
@@ -153,15 +166,6 @@ export function App() {
     scopeStore.add(
       kernel.eventBus.on("mode:changed", ({ mode }) => {
         setActiveMode(mode as AppModeId);
-      }),
-    );
-
-    scopeStore.add(
-      kernel.eventBus.on("session:selected", ({ sessionId }) => {
-        setSettingsOpen(false);
-        if (sessionId) {
-          void kernel.chatOrchestrator.switchSession(sessionId);
-        }
       }),
     );
 
@@ -195,12 +199,49 @@ export function App() {
       }),
     );
 
+    scopeStore.add({
+      dispose: kernel.setFileDropUiHooks({
+        onError: setDropError,
+        onAttachFiles(paths) {
+          if (paths.length === 0) return;
+          setSettingsOpen(false);
+          setCenterTab((prev) => (prev === "split" ? prev : "chat"));
+          setDroppedAttachmentPaths((prev) =>
+            prev ? Array.from(new Set([...prev, ...paths])) : [...paths],
+          );
+        },
+        onEditorFileDropped() {
+          setSettingsOpen(false);
+          setActiveMode("ide");
+          setCenterTab((prev) => (prev === "split" || prev === "chat" ? "split" : "editor"));
+        },
+        onWorkspaceDropped() {
+          setSettingsOpen(false);
+          setActiveMode("ide");
+          setSidebarOpen(true);
+          setLeftTab("files");
+        },
+      }),
+    });
+
     void kernel.mountWindowLifecycle();
 
     return () => {
       scopeStore.dispose();
     };
   }, [kernel]);
+
+  // 侧栏、新建、分叉和命中定位只提交一次选择。session:selected 是完成通知，不能再回调切换。
+  useEffect(() => {
+    if (!activeSessionId) return;
+    let current = true;
+    void kernel.chatOrchestrator.switchSession(activeSessionId).catch((error) => {
+      if (!current || kernel.sessionsStore.getSnapshot().activeSessionId !== activeSessionId) return;
+      kernel.sessionsStore.setActiveSession(kernel.chatOrchestrator.getState().sessionId);
+      setSessionError(`无法打开会话：${String(error)}`);
+    });
+    return () => { current = false; };
+  }, [activeSessionId, kernel]);
 
   useEffect(() => {
     return () => {
@@ -241,19 +282,28 @@ export function App() {
 
   const handleNewSession = useCallback(() => {
     setSettingsOpen(false);
+    if (!kernel.isTauriRuntime) {
+      setSessionError("网页预览无法访问本机会话库，请在桌面端新建对话。");
+      return;
+    }
+    setSessionError(null);
+    if (activeMode === "ide") setCenterTab((tab) => tab === "split" ? tab : "chat");
     const project = workspaceSnapshot.rootPath ?? "";
     void kernel.sessionsStore
       .createSession({ project, mode: activeMode === "ide" ? "ide" : "chat" })
-      .then((created) => {
-        void kernel.chatOrchestrator.switchSession(created.id);
-      })
-      .catch(() => {});
+      .catch((error) => setSessionError(`无法新建对话：${String(error)}`));
   }, [activeMode, kernel, workspaceSnapshot.rootPath]);
 
   const handleSelectSession = useCallback(
-    (sessionId: string) => {
+    (sessionId: string, sequence?: number) => {
       setSettingsOpen(false);
-      void kernel.chatOrchestrator.switchSession(sessionId);
+      setSessionError(null);
+      const snap = kernel.sessionsStore.getSnapshot();
+      const hit = snap.searchHits.find((candidate) =>
+        candidate.sessionId === sessionId && (sequence === undefined || candidate.index === sequence),
+      );
+      if (hit) kernel.sessionsStore.requestJumpToHit(hit);
+      else kernel.sessionsStore.setActiveSession(sessionId);
     },
     [kernel],
   );
@@ -267,18 +317,18 @@ export function App() {
 
   const handleDeleteSession = useCallback(
     (sessionId: string) => {
-      return kernel.sessionsStore.deleteSession(sessionId).then(() => {});
+      return kernel.sessionsStore.deleteSession(sessionId).then(() => {
+        if (!kernel.sessionsStore.getSnapshot().activeSessionId) {
+          kernel.sessionsStore.setActiveSession(generateSessionId(Date.now()));
+        }
+      });
     },
     [kernel],
   );
 
   const handleForkSession = useCallback(
     (sessionId: string) => {
-      return kernel.sessionsStore.forkSession(sessionId).then((newId) => {
-        if (newId) {
-          void kernel.chatOrchestrator.switchSession(newId);
-        }
-      });
+      return kernel.sessionsStore.forkSession(sessionId).then(() => {});
     },
     [kernel],
   );
@@ -295,6 +345,7 @@ export function App() {
   }, [kernel]);
 
   const handleOpenSettingsTab = useCallback((tabId = "appearance") => {
+    setSettingsRequest((request) => request + 1);
     setSettingsTabId(tabId);
     setSettingsOpen(true);
   }, []);
@@ -409,8 +460,11 @@ export function App() {
           handleOpenSettingsTab("shortcuts");
           break;
         case "help.about":
+          handleOpenSettingsTab("about");
+          break;
         case "help.checkUpdates":
           handleOpenSettingsTab("about");
+          void kernel.updater.checkForUpdates();
           break;
         case "ui.escape":
           if (searchSnapshot.quickOpenOpen) {
@@ -482,11 +536,55 @@ export function App() {
           onRefreshModels={kernel.refreshAccountAndModels}
         />
       ),
+      memory: () => <MemoryRulesView store={kernel.memoryStore} />,
       "rea-module": () => <ReaPanel store={kernel.reaStore} />,
       rea: () => <ReaPanel store={kernel.reaStore} />,
     }),
-    [kernel.gatewayClient, kernel.modelStore, kernel.reaStore, kernel.refreshAccountAndModels],
+    [
+      kernel.gatewayClient,
+      kernel.memoryStore,
+      kernel.modelStore,
+      kernel.reaStore,
+      kernel.refreshAccountAndModels,
+    ],
   );
+
+  const generalPort = useMemo<GeneralSettingsPort>(
+    () => ({ preferences: kernel.generalPreferences }),
+    [kernel.generalPreferences],
+  );
+
+  const updaterPort = useMemo<UpdaterSettingsPort>(
+    () => ({
+      state: {
+        status: updaterState.status,
+        currentVersion: updaterState.currentVersion,
+        message: updaterState.message,
+        error: updaterState.error,
+        availableVersion: updaterState.availableUpdate?.version ?? null,
+        progressPercent: updaterState.progress?.percent ?? null,
+      },
+      onCheckUpdates: () => kernel.updater.checkForUpdates(),
+      onDownloadAndInstall: () => kernel.updater.downloadAndInstall(),
+      onRelaunch: () => kernel.updater.relaunch(),
+    }),
+    [kernel.updater, updaterState],
+  );
+
+  const handleJumpTargetHandled = useCallback(() => {
+    if (kernel.sessionsStore.getSnapshot().jumpTarget === sessionsSnapshot.jumpTarget) {
+      kernel.sessionsStore.clearJumpTarget();
+    }
+  }, [kernel.sessionsStore, sessionsSnapshot.jumpTarget]);
+
+  const handleExternalAttachmentsHandled = useCallback(() => {
+    setDroppedAttachmentPaths(null);
+  }, []);
+
+  const activeJumpTarget =
+    sessionsSnapshot.jumpTarget && sessionsSnapshot.jumpTarget.sessionId === chatMeta.sessionId
+      ? sessionsSnapshot.jumpTarget
+      : null;
 
   const accountLabel =
     accountProfile?.displayName ||
@@ -563,14 +661,29 @@ export function App() {
           />
         </ErrorBoundary>
 
+        {dropError && (
+          <div role="alert" className="flex items-center gap-3 bg-[var(--ol-danger-bg)] px-4 py-2 text-xs text-[var(--ol-danger)]">
+            <span className="max-h-20 flex-1 overflow-auto break-all">{dropError}</span>
+            <button type="button" onClick={() => setDropError(null)}>关闭</button>
+          </div>
+        )}
+        {sessionError && (
+          <div role="alert" className="flex items-center gap-3 bg-[var(--ol-danger-bg)] px-4 py-2 text-xs text-[var(--ol-danger)]">
+            <span className="max-h-20 flex-1 overflow-auto break-all">{sessionError}</span>
+            <button type="button" onClick={() => setSessionError(null)}>关闭</button>
+          </div>
+        )}
         <main className="flex min-h-0 flex-1 overflow-hidden">
           {settingsOpen ? (
             <ErrorBoundary scope="settings-page">
               <SettingsPage
                 registry={kernel.registries.settingsTabs}
                 appearancePort={appearancePort}
+                generalPort={generalPort}
+                updaterPort={updaterPort}
                 appMetadata={appMetadata}
                 initialTabId={settingsTabId}
+                tabRequest={settingsRequest}
                 workspaceRoots={workspaceRoots}
                 mcpSlot={mcpSlot}
                 skillsSlot={skillsSlot}
@@ -586,7 +699,8 @@ export function App() {
                   <Sidebar
                     sessions={sidebarSessions}
                     activeSessionId={activeSessionId}
-                    loading={sessionsSnapshot.loading}
+                    loading={sessionsSnapshot.loading || sessionsSnapshot.searching}
+                    initialQuery={sessionsSnapshot.searchQuery}
                     error={sessionsSnapshot.error}
                     accountLabel={accountLabel}
                     onSelectSession={handleSelectSession}
@@ -594,10 +708,9 @@ export function App() {
                     onRenameSession={handleRenameSession}
                     onDeleteSession={handleDeleteSession}
                     onForkSession={handleForkSession}
-                    onSearchChange={handleSearchSessions}
+                    onSearchChange={kernel.isTauriRuntime ? handleSearchSessions : undefined}
                     onRetry={handleRetrySessions}
                     onOpenSettings={() => setSettingsOpen(true)}
-                    eventBus={kernel.eventBus}
                   />
                 </ErrorBoundary>
               ) : null}
@@ -619,7 +732,10 @@ export function App() {
                   terminalOpen={terminalOpen}
                   onTerminalOpenChange={setTerminalOpen}
                   chatSlot={
-                    <ChatStreamView
+                    activeSessionId && chatMeta.sessionId !== activeSessionId ? (
+                      <LazyPanelFallback label="会话历史" />
+                    ) : <ChatStreamView
+                      key={chatMeta.sessionId}
                       store={kernel.chatOrchestrator.store}
                       cardRegistry={kernel.registries.cardRenderers}
                       voiceStyle={chatMeta.voiceStyle}
@@ -642,6 +758,10 @@ export function App() {
                       onDiscardDraft={(sessionId) =>
                         void kernel.chatOrchestrator.discardDraft(sessionId)
                       }
+                      jumpTarget={activeJumpTarget}
+                      onJumpTargetHandled={handleJumpTargetHandled}
+                      externalAttachmentPaths={droppedAttachmentPaths}
+                      onExternalAttachmentPathsHandled={handleExternalAttachmentsHandled}
                       onSend={(text, attachments) =>
                         void kernel.chatOrchestrator.sendMessage(text, attachments)
                       }

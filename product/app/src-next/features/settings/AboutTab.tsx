@@ -3,16 +3,43 @@
  * 品牌名固定为 OpenLumind，版本号严格从 props.appMetadata.version 动态读取（禁止硬编码版本号）。
  */
 
-import { Badge } from "../../shared/ui";
+import { Badge, Button } from "../../shared/ui";
 import { SolarIcon } from "../../shared/icons";
-import type { SettingsTabComponentProps } from "./types";
+import type { SettingsTabComponentProps, UpdaterSettingsViewState } from "./types";
 
-export function AboutTab({ appMetadata }: SettingsTabComponentProps) {
+function resolveUpdaterBadge(status: UpdaterSettingsViewState["status"]): {
+  readonly label: string;
+  readonly variant: "default" | "accent" | "success" | "warning" | "danger";
+} {
+  switch (status) {
+    case "checking":
+      return { label: "检查中…", variant: "default" };
+    case "available":
+      return { label: "发现新版本", variant: "accent" };
+    case "up-to-date":
+      return { label: "已是最新版本", variant: "success" };
+    case "downloading":
+      return { label: "正在下载", variant: "accent" };
+    case "ready":
+      return { label: "重启后生效", variant: "success" };
+    case "error":
+      return { label: "检查失败", variant: "danger" };
+    case "disabled":
+      return { label: "已禁用", variant: "warning" };
+    case "idle":
+    default:
+      return { label: "尚未检查", variant: "default" };
+  }
+}
+
+export function AboutTab({ appMetadata, updaterPort }: SettingsTabComponentProps) {
   const brandName = appMetadata?.brandName || "OpenLumind";
   const version = appMetadata?.version || "—";
   const track = appMetadata?.track || "next";
   const developer = appMetadata?.developer || "luobinger";
   const platform = appMetadata?.platform || "macOS · Tauri + React 19";
+  const updaterState = updaterPort?.state;
+  const updaterBadge = updaterState ? resolveUpdaterBadge(updaterState.status) : null;
 
   return (
     <div className="mx-auto flex w-full max-w-[880px] flex-col gap-5">
@@ -73,6 +100,70 @@ export function AboutTab({ appMetadata }: SettingsTabComponentProps) {
           </div>
         </dl>
       </section>
+
+      {updaterPort && updaterState && updaterBadge ? (
+        <section
+          aria-label="软件更新"
+          className="rounded-[14px] border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-col gap-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-[14px] font-semibold text-[var(--ol-ink)]">
+                  软件更新
+                </h3>
+                <Badge variant={updaterBadge.variant}>{updaterBadge.label}</Badge>
+                {updaterState.availableVersion ? (
+                  <Badge variant="accent">新版本 {updaterState.availableVersion}</Badge>
+                ) : null}
+              </div>
+              <p role="status" className="text-xs text-[var(--text-muted)]">
+                {updaterState.error
+                  ? updaterState.error
+                  : updaterState.message ??
+                    "点击“检查更新”查看更新服务状态。"}
+              </p>
+              {updaterState.status === "downloading" &&
+              typeof updaterState.progressPercent === "number" ? (
+                <p className="text-[11.5px] tabular-nums text-[var(--text-muted)]">
+                  下载进度：{updaterState.progressPercent}%
+                </p>
+              ) : null}
+            </div>
+
+            <div className="flex shrink-0 items-center gap-2">
+              {updaterState.status === "available" && updaterPort.onDownloadAndInstall ? (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={() => void updaterPort.onDownloadAndInstall?.()}
+                >
+                  下载并安装
+                </Button>
+              ) : null}
+              {updaterState.status === "ready" && updaterPort.onRelaunch ? (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={() => void updaterPort.onRelaunch?.()}
+                >
+                  立即重启
+                </Button>
+              ) : null}
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={
+                  updaterState.status === "checking" || updaterState.status === "downloading"
+                }
+                onClick={() => void updaterPort.onCheckUpdates()}
+              >
+                {updaterState.status === "checking" ? "检查中…" : "检查更新"}
+              </Button>
+            </div>
+          </div>
+        </section>
+      ) : null}
     </div>
   );
 }

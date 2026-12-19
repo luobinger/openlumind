@@ -3461,6 +3461,64 @@ fn user_doc_path(kind: &str) -> Result<std::path::PathBuf, String> {
     Ok(app_dir()?.join(user_doc_file(kind)?))
 }
 
+// 空正文会解锁编辑器的覆盖保存。只在确认文件缺失时创建，读错不能当作空白。
+fn read_editable_doc(path: &Path, limit: usize) -> Result<String, String> {
+    match std::fs::symlink_metadata(path) {
+        Ok(meta) if !meta.is_file() => return Err("文档不是普通文件，无法读取".into()),
+        Ok(_) => {}
+        Err(e) if e.kind() == io::ErrorKind::NotFound => create_missing_doc(path)?,
+        Err(e) => return Err(format!("检查文档失败：{e}")),
+    }
+    read_existing_doc(path, limit)
+}
+
+fn create_missing_doc(path: &Path) -> Result<(), String> {
+    let parent = path.parent().ok_or("无法确定文档目录")?;
+    let mut dir = std::fs::DirBuilder::new();
+    let mut options = std::fs::OpenOptions::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+        dir.mode(0o700);
+        options.mode(0o600);
+    }
+    dir.recursive(true).create(parent).map_err(|e| format!("创建文档目录失败：{e}"))?;
+    // 检查和创建之间别的窗口可能已写入正文。此时也走同一条校验和读回路径。
+    match options.write(true).create_new(true).open(path) {
+        Ok(_) => Ok(()),
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Ok(()),
+        Err(e) => Err(format!("创建文档失败：{e}")),
+    }
+}
+
+fn read_existing_doc(path: &Path, limit: usize) -> Result<String, String> {
+    use std::io::Read;
+    let mut options = std::fs::OpenOptions::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        // 路径可能在检查后被换成链接或管道，避免跟随或阻塞。
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    let read_error = |e| format!("读取文档失败：{e}");
+    let file = options.read(true).open(path).map_err(read_error)?;
+    let meta = file.metadata().map_err(read_error)?;
+    if !meta.is_file() {
+        return Err("文档不是普通文件，无法读取".into());
+    }
+    let too_large = || format!("文档超过读取上限（{limit} 字节）");
+    if meta.len() > limit as u64 {
+        return Err(too_large());
+    }
+    // 文件可能在 metadata 后继续增长，避免截断后的前缀被当成全文保存。
+    let mut bytes = Vec::new();
+    file.take(limit as u64 + 1).read_to_end(&mut bytes).map_err(read_error)?;
+    if bytes.len() > limit {
+        return Err(too_large());
+    }
+    String::from_utf8(bytes).map_err(|_| "文档不是有效的 UTF-8 文本".to_string())
+}
+
 /// 读一份用户文档（rules / habits），**文件不在就先建一个空的**。
 ///
 /// 这两份是"自带的"文档：用户从菜单点进去，是在编辑器里打开一个标签页，所以它必须是磁盘上
@@ -3472,14 +3530,11 @@ fn user_doc_path(kind: &str) -> Result<std::path::PathBuf, String> {
 pub fn user_rules_read(kind: Option<String>) -> Result<Value, String> {
     let kind = kind.unwrap_or_else(|| "rules".into());
     let path = user_doc_path(&kind)?;
-    if !path.exists() {
-        write_user_doc(&kind, "")?;
-    }
-    let text = read_capped(&path).unwrap_or_default();
+    let text = read_editable_doc(&path, MAX_USER_RULES_BYTES)?;
     Ok(json!({ "kind": kind, "path": path.to_string_lossy(), "text": text }))
 }
 
-/// 覆盖写用户规则；空内容等于删掉这个文件（而不是留一个空文件让后面的读取多绕一圈）。
+/// 覆盖写用户规则。清空正文时保留文件。
 #[tauri::command]
 pub fn user_rules_save(text: String, kind: Option<String>) -> Result<String, String> {
     let kind = kind.unwrap_or_else(|| "rules".into());
@@ -3542,10 +3597,7 @@ fn global_memory_path() -> Result<std::path::PathBuf, String> {
 #[tauri::command]
 pub fn global_memory_read() -> Result<Value, String> {
     let path = global_memory_path()?;
-    if !path.exists() {
-        write_global_memory("")?;
-    }
-    let text = read_capped(&path).unwrap_or_default();
+    let text = read_editable_doc(&path, MAX_GLOBAL_MEMORY_BYTES)?;
     Ok(json!({ "path": path.to_string_lossy(), "text": text }))
 }
 
@@ -5905,11 +5957,132 @@ mod tests {
     }
 
     #[test]
-    fn reading_absent_user_rules_is_empty_not_an_error() {
-        // "还没写过"是常态，不是错误——报错的话前端每次打开都要处理一次假失败。
-        let path = std::env::temp_dir().join("michael-rules-absent/rules.md");
-        let _ = std::fs::remove_dir_all(path.parent().unwrap());
-        assert_eq!(read_capped(&path).unwrap_or_default(), "");
+    fn editable_docs_commands_distinguish_empty_from_failed_reads() {
+        let mut env = EnvGuard::serial();
+        let home = std::env::temp_dir().join(format!("ol-docs-{}", uuid::Uuid::new_v4()));
+        env.put("HOME", Some(home.to_str().unwrap()));
+        for kind in [Some("rules"), Some("habits"), None] {
+            let (path, limit) = match kind {
+                Some(k) => (user_doc_path(k).unwrap(), MAX_USER_RULES_BYTES),
+                None => (global_memory_path().unwrap(), MAX_GLOBAL_MEMORY_BYTES),
+            };
+            assert!(path.starts_with(&home));
+            let read = || match kind {
+                Some(k) => user_rules_read(Some(k.into())),
+                None => global_memory_read(),
+            };
+            let mut expected = json!({ "path": path, "text": "" });
+            if let Some(k) = kind {
+                expected["kind"] = json!(k);
+            }
+            assert!(!path.exists());
+            assert_eq!(read().unwrap(), expected);
+            assert!(path.is_file());
+            assert_eq!(read().unwrap(), expected);
+            let text = "汉".repeat(limit / 3) + &"x".repeat(limit % 3);
+            std::fs::write(&path, &text).unwrap();
+            assert_eq!(read().unwrap()["text"], text);
+
+            for (bytes, reason) in [(vec![b'a'; limit + 1], "上限"), (vec![0xff], "UTF-8")] {
+                std::fs::write(&path, &bytes).unwrap();
+                let error = read().unwrap_err();
+                assert!(error.contains(reason), "{error}");
+                assert_eq!(std::fs::read(&path).unwrap(), bytes);
+            }
+            std::fs::write(&path, "恢复").unwrap();
+            assert_eq!(read().unwrap()["text"], "恢复");
+            std::fs::rename(&path, path.with_extension("original")).unwrap();
+            std::fs::create_dir(&path).unwrap();
+            assert!(read().unwrap_err().contains("普通文件"));
+            assert!(path.is_dir());
+        }
+        std::fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn editable_docs_never_create_through_a_broken_link_or_bad_parent() {
+        let mut env = EnvGuard::serial();
+        let home = std::env::temp_dir().join(format!("ol-parent-{}", uuid::Uuid::new_v4()));
+        env.put("HOME", Some(home.to_str().unwrap()));
+        let root = home.join(APP_DIR_NAME);
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("memory"), "保留").unwrap();
+        assert!(global_memory_read().is_err());
+        assert_eq!(std::fs::read_to_string(root.join("memory")).unwrap(), "保留");
+        #[cfg(unix)]
+        {
+            let link = root.join("rules.md");
+            let missing = home.join("missing");
+            std::os::unix::fs::symlink(&missing, &link).unwrap();
+            assert!(user_rules_read(None).is_err());
+            assert!(link.is_symlink() && !missing.exists());
+        }
+        std::fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn editable_docs_concurrent_first_open_and_lost_create_race() {
+        let dir = std::env::temp_dir().join(format!("ol-race-{}", uuid::Uuid::new_v4()));
+        let path = dir.join("rules.md");
+        let barrier = std::sync::Barrier::new(8);
+        std::thread::scope(|scope| {
+            for _ in 0..8 {
+                scope.spawn(|| {
+                    barrier.wait();
+                    assert_eq!(read_editable_doc(&path, 64).unwrap(), "");
+                });
+            }
+        });
+        // 确定性复现“查无文件后另一窗口抢先写完”，不能靠线程调度碰运气。
+        let path = dir.join("habits.md");
+        assert!(!path.exists());
+        std::fs::write(&path, "抢先写入的正文").unwrap();
+        create_missing_doc(&path).unwrap();
+        assert_eq!(read_existing_doc(&path, 64).unwrap(), "抢先写入的正文");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "抢先写入的正文");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn editable_docs_unreadable_or_uncreatable_is_an_error() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("ol-perm-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("rules.md");
+        std::fs::write(&path, "保留").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o500)).unwrap();
+        // 特权测试进程可能绕过权限位，按系统实际拒绝结果检查。
+        let denied = std::fs::File::open(&path).is_err();
+        let read = read_editable_doc(&path, 64);
+        let create = read_editable_doc(&dir.join("new.md"), 64);
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        if denied {
+            assert!(read.unwrap_err().contains("读取文档失败"));
+            assert!(create.unwrap_err().contains("创建文档失败"));
+        }
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "保留");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn editable_docs_failed_read_then_create_preserves_existing_bytes() {
+        let dir = std::env::temp_dir().join(format!("ol-create-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for name in ["AGENTS.md", "note.md", "MEMORY.md"] {
+            let path = dir.join(name);
+            let bytes = [0xff, b'a'];
+            std::fs::write(&path, bytes).unwrap();
+            let path_str = path.to_str().unwrap().to_string();
+            assert!(crate::files::read_text_file(path_str.clone()).is_err());
+            let error = crate::files::write_text_file_if_unchanged(path_str, None, "new".into())
+                .unwrap_err();
+            assert!(error.contains("CONFLICT"), "{error}");
+            assert_eq!(std::fs::read(path).unwrap(), bytes);
+        }
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

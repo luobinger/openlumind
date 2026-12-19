@@ -20,7 +20,8 @@ export interface SidebarProps {
   /** 当前选中的对话 ID */
   activeSessionId?: string | null;
   /** 选择对话回调 */
-  onSelectSession?: (sessionId: string) => void;
+  onSelectSession?: (sessionId: string, sequence?: number) => void;
+  initialQuery?: string;
   /** 新建对话回调 */
   onNewSession?: () => void;
   /** 重命名会话回调 */
@@ -91,6 +92,7 @@ function SidebarContent({
   sessions,
   activeSessionId = null,
   onSelectSession,
+  initialQuery = "",
   onNewSession,
   onRenameSession,
   onDeleteSession,
@@ -106,7 +108,7 @@ function SidebarContent({
   locale = "zh",
   className,
 }: SidebarProps) {
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(initialQuery);
   const [collapsedBuckets, setCollapsedBuckets] = useState<Set<TimeBucketKey>>(() =>
     readCollapsedTimeBuckets(storage),
   );
@@ -150,9 +152,9 @@ function SidebarContent({
     setCollapsedBuckets(new Set(next));
   };
 
-  const handleSelect = (sessionId: string) => {
+  const handleSelect = (sessionId: string, sequence?: number) => {
     setConfirmDeleteId(null);
-    onSelectSession?.(sessionId);
+    onSelectSession?.(sessionId, sequence);
     eventBus?.emit("session:selected", { sessionId });
   };
 
@@ -363,7 +365,7 @@ function SidebarContent({
                             key={item.id}
                             onContextMenu={(event) => handleSessionContextMenu(event, item)}
                             className={cn(
-                              "group/sess relative flex items-center rounded-[8px] transition-colors",
+                              "group/sess relative flex flex-wrap items-center rounded-[8px] transition-colors",
                               isSelected
                                 ? "bg-[var(--ol-hover)] text-[var(--ol-ink)]"
                                 : "text-[var(--ol-text)] hover:bg-[var(--ol-hover)]",
@@ -461,6 +463,18 @@ function SidebarContent({
                                 ) : null}
                               </>
                             )}
+                            {!isRenaming && item.matches?.map((hit) => (
+                              <button
+                                type="button"
+                                key={hit.index}
+                                title={hit.snippet}
+                                onClick={() => handleSelect(item.id, hit.index)}
+                                className="flex w-full min-w-0 items-center gap-1 rounded-[6px] px-2.5 py-1 text-left text-[11.5px] text-[var(--ol-muted)] hover:bg-[var(--ol-paper)]"
+                              >
+                                <span className="shrink-0 tabular-nums">#{hit.index + 1}</span>
+                                <span className="truncate">{hit.snippet}</span>
+                              </button>
+                            ))}
                           </li>
                         );
                       })}

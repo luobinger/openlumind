@@ -194,7 +194,7 @@ export interface DesktopStoreHandle {
 
 /**
  * Opens a persistent desktop key-value store backed by `@tauri-apps/plugin-store`.
- * Degrades to `null` outside Tauri or if loading fails.
+ * Returns `null` outside Tauri. The preference adapter reports load failures and provides fallback storage.
  */
 export async function openDesktopStore(
   path: string,
@@ -203,22 +203,18 @@ export async function openDesktopStore(
   if (!isTauriRuntime()) {
     return null;
   }
-  try {
-    const { load } = await import("@tauri-apps/plugin-store");
-    const store = await load(path, options);
-    return {
-      get: <T = unknown>(key: string) => store.get<T>(key),
-      set: (key: string, value: unknown) => store.set(key, value),
-      has: (key: string) => store.has(key),
-      delete: (key: string) => store.delete(key),
-      clear: () => store.clear(),
-      keys: () => store.keys(),
-      save: () => store.save(),
-      close: () => store.close(),
-    };
-  } catch {
-    return null;
-  }
+  const { load } = await import("@tauri-apps/plugin-store");
+  const store = await load(path, options);
+  return {
+    get: <T = unknown>(key: string) => store.get<T>(key),
+    set: (key: string, value: unknown) => store.set(key, value),
+    has: (key: string) => store.has(key),
+    delete: (key: string) => store.delete(key),
+    clear: () => store.clear(),
+    keys: () => store.keys(),
+    save: () => store.save(),
+    close: () => store.close(),
+  };
 }
 
 export interface AppUpdateCheckOptions {
@@ -305,7 +301,7 @@ export type WindowDragDropEvent =
 
 /**
  * Subscribes to native file drag-and-drop events on the current WebView window.
- * Degrades to a noop unlisten function outside Tauri or if attachment fails.
+ * Outside Tauri this is a noop. Native registration errors reach the UI.
  */
 export async function listenWindowFileDrop(
   handler: (event: WindowDragDropEvent) => void
@@ -313,36 +309,32 @@ export async function listenWindowFileDrop(
   if (!isTauriRuntime()) {
     return NOOP_UNLISTEN;
   }
-  try {
-    const { getCurrentWebviewWindow } = await import("@tauri-apps/api/webviewWindow");
-    const win = getCurrentWebviewWindow();
-    const unlisten = await win.onDragDropEvent((event) => {
-      const payload = event.payload;
-      if (payload.type === "enter") {
-        handler({
-          type: "enter",
-          paths: [...payload.paths],
-          position: { x: payload.position.x, y: payload.position.y },
-        });
-      } else if (payload.type === "over") {
-        handler({
-          type: "over",
-          position: { x: payload.position.x, y: payload.position.y },
-        });
-      } else if (payload.type === "drop") {
-        handler({
-          type: "drop",
-          paths: [...payload.paths],
-          position: { x: payload.position.x, y: payload.position.y },
-        });
-      } else {
-        handler({ type: "leave" });
-      }
-    });
-    return unlisten;
-  } catch {
-    return NOOP_UNLISTEN;
-  }
+  const { getCurrentWebviewWindow } = await import("@tauri-apps/api/webviewWindow");
+  const win = getCurrentWebviewWindow();
+  const unlisten = await win.onDragDropEvent((event) => {
+    const payload = event.payload;
+    if (payload.type === "enter") {
+      handler({
+        type: "enter",
+        paths: [...payload.paths],
+        position: { x: payload.position.x, y: payload.position.y },
+      });
+    } else if (payload.type === "over") {
+      handler({
+        type: "over",
+        position: { x: payload.position.x, y: payload.position.y },
+      });
+    } else if (payload.type === "drop") {
+      handler({
+        type: "drop",
+        paths: [...payload.paths],
+        position: { x: payload.position.x, y: payload.position.y },
+      });
+    } else {
+      handler({ type: "leave" });
+    }
+  });
+  return unlisten;
 }
 
 const ALLOWED_EXTERNAL_PROTOCOLS = new Set(["http:", "https:", "mailto:"]);

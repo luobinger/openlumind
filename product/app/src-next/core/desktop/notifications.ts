@@ -95,6 +95,7 @@ function normalizeWebPermission(value: unknown): NotificationPermissionState {
 }
 
 export interface DesktopNotificationController {
+  dispose(): void;
   isEnabled(): boolean;
   setEnabled(enabled: boolean): void;
   isOnlyWhenUnfocused(): boolean;
@@ -114,6 +115,7 @@ const DEFAULT_NATIVE_PORT: NativeNotificationPort = {
 export function createDesktopNotificationController(
   options: DesktopNotificationControllerOptions = {}
 ): DesktopNotificationController {
+  let disposed = false;
   let enabled = options.enabled ?? true;
   let onlyWhenUnfocused = options.onlyWhenUnfocused ?? true;
   const autoRequestPermission = options.autoRequestPermission ?? true;
@@ -188,7 +190,7 @@ export function createDesktopNotificationController(
   async function notify(
     payload: DesktopNotificationPayload
   ): Promise<DesktopNotificationResult> {
-    if (!enabled) {
+    if (!enabled || disposed) {
       return emit({ sent: false, channel: "none", reason: "disabled" }, payload);
     }
 
@@ -204,6 +206,10 @@ export function createDesktopNotificationController(
       try {
         const perm = await ensureNativePermission();
         if (perm === "granted") {
+          if (!enabled || disposed) return emit({ sent: false, channel: "none", reason: "disabled" }, payload);
+          if (onlyWhenUnfocused && isWindowFocused()) {
+            return emit({ sent: false, channel: "none", reason: "window-focused" }, payload);
+          }
           const sent = await nativePort.sendNotification({
             title: payload.title,
             body: payload.body,
@@ -231,6 +237,10 @@ export function createDesktopNotificationController(
         try {
           const webPerm = await ensureWebPermission(webCtor);
           if (webPerm === "granted") {
+            if (!enabled || disposed) return emit({ sent: false, channel: "none", reason: "disabled" }, payload);
+            if (onlyWhenUnfocused && isWindowFocused()) {
+              return emit({ sent: false, channel: "none", reason: "window-focused" }, payload);
+            }
             new webCtor(payload.title, {
               body: payload.body,
               silent: payload.silent,
@@ -268,7 +278,8 @@ export function createDesktopNotificationController(
   }
 
   return {
-    isEnabled: () => enabled,
+    dispose() { disposed = true; },
+    isEnabled: () => enabled && !disposed,
     setEnabled(next: boolean) {
       enabled = Boolean(next);
     },

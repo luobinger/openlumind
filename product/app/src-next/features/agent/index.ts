@@ -61,6 +61,7 @@ export {
 
 export {
   runToolLoop,
+  formatToolLoopMessages,
   type ModelTurnOutput,
   type ModelTurnProvider,
   type ToolLoopCall,
@@ -88,6 +89,7 @@ export type {
 
 export {
   createSubagentRunner,
+  createGatewaySubagentModelProvider,
   type SubagentModelProvider,
   type SubagentModelProviderInput,
   type SubagentProgressEvent,
