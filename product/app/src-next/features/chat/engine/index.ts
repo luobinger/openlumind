@@ -50,3 +50,10 @@ export {
   type FlushScheduler,
   type PendingStreamDraft,
 } from "./chatStore";
+
+export {
+  CHAT_EXECUTION_OPTIONS,
+  PLAN_EXECUTION_PROMPT_PREFIX,
+  resolveActivePlanOffer,
+  type ChatExecutionMode,
+} from "./executionMode";

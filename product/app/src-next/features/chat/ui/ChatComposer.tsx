@@ -11,7 +11,9 @@ import { WorkbenchIcon } from "../../../shared/icons/WorkbenchIcon";
 import { X } from "lucide-react";
 import { SolarIcon } from "../../../shared/icons";
 import { cn } from "../../../shared/ui";
-import type { ChatTurnStatus } from "../engine";
+import type { ChatExecutionMode, ChatTurnStatus } from "../engine";
+import { ComposerOptions } from "./ComposerOptions";
+import { ExecutionModeLabel, ExecutionModeOptions } from "./ExecutionModeOptions";
 import type { VoiceStyle } from "../markdown";
 import { computeContextRingMetrics } from "./assistantMeta";
 import {
@@ -32,17 +34,10 @@ const VOICE_STYLE_OPTIONS: ReadonlyArray<{ id: VoiceStyle; label: string }> = [
   { id: "playful", label: "风趣" },
 ];
 
-// 只列出宿主能执行的模式，按钮、菜单、选择回调均使用同一个 id。
-const EXECUTION_OPTIONS = [
-  { id: "ask", label: "Ask", title: "仅问答", icon: (size: number) => <SolarIcon name="chat" size={size} /> },
-  { id: "agent", label: "Agent", title: "可调用桌面工具", icon: (size: number) => <WorkbenchIcon name="agent" size={size} /> },
-] as const;
-type ExecutionMode = typeof EXECUTION_OPTIONS[number]["id"];
-
 export interface ChatComposerProps {
   modelSlot?: React.ReactNode;
-  execution?: ExecutionMode;
-  onExecution?: (value: ExecutionMode) => void;
+  execution?: ChatExecutionMode;
+  onExecution?: (value: ChatExecutionMode) => void;
   status: ChatTurnStatus;
   voiceStyle: VoiceStyle;
   contextUsedTokens?: number;
@@ -87,7 +82,6 @@ export function ChatComposer({
   showContextRing,
   className,
 }: ChatComposerProps) {
-  const currentMode = EXECUTION_OPTIONS.find((option) => option.id === execution);
   const [draft, setDraft] = useState("");
   const [attachments, setAttachments] = useState<readonly ChatAttachment[]>([]);
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
@@ -316,6 +310,8 @@ export function ChatComposer({
     showContextRing !== undefined
       ? showContextRing
       : layout === "docked" || contextUsedTokens > 0;
+  const currentVoiceLabel =
+    VOICE_STYLE_OPTIONS.find((opt) => opt.id === voiceStyle)?.label ?? "默认";
   const card = (
     <div
       onDragOver={handleDragOver}
@@ -430,94 +426,52 @@ export function ChatComposer({
             ref={executionButtonRef}
             type="button"
             className="wb-execution"
+            data-execution-mode={execution}
             aria-label="切换 AI 执行方式"
-            title={currentMode?.title ?? execution}
             aria-haspopup="menu"
             aria-controls="chat-mode-menu"
             aria-expanded={menuOpen}
             onClick={() => setMenuOpen(!menuOpen)}>
-            {currentMode?.icon(13)}
-            <span>{currentMode?.label ?? execution}</span>
+            <ExecutionModeLabel mode={execution} />
             <WorkbenchIcon name="down" size={12} />
           </button>
           {menuOpen && (
             <div
               id="chat-mode-menu"
               role="menu"
-              aria-label="AI 模式与输入选项"
+              aria-label="AI 执行方式"
               className="wb-popup wb-execution-menu"
               onKeyDown={(event) => moveMenuFocus(event)}
             >
-              {EXECUTION_OPTIONS.map(({ id: value, label, title, icon }) => (
-                <button
-                  key={value}
-                  type="button"
-                  role="menuitemradio"
-                  aria-checked={execution === value}
-                  className={cn(
-                    "mode-menu__item",
-                    execution === value && "is-active",
-                  )}
-                  title={title}
-                  disabled={isStreaming || isCompacting || !onExecution}
-                  onClick={() => {
-                    setMenuOpen(false);
-                    onExecution?.(value);
-                    executionButtonRef.current?.focus({ preventScroll: true });
-                  }}
-                >
-                  {icon(16)}
-                  <span className="mode-menu__name">{label}</span>
-                </button>
-              ))}
-              <div className="wb-execution-menu__sep" role="separator" />
-              <label className="wb-execution-voice">
-                <span>语气</span>
-                <select
-                  aria-label="语气风格"
-                  value={voiceStyle}
-                  onChange={(event) =>
-                    onChangeVoiceStyle(event.target.value as VoiceStyle)
-                  }
-                >
-                  {VOICE_STYLE_OPTIONS.map((option) => (
-                    <option key={option.id} value={option.id}>{option.label}</option>
-                  ))}
-                </select>
-              </label>
-              <button
-                type="button"
-                role="menuitem"
-                className="mode-menu__item wb-execution-command"
-                disabled={isStreaming || isCompacting || !onCompact}
-                onClick={() => {
+              <ExecutionModeOptions
+                execution={execution}
+                disabled={isStreaming || isCompacting || !onExecution}
+                onSelect={(mode) => {
                   setMenuOpen(false);
-                  onCompact?.();
+                  onExecution?.(mode);
                   executionButtonRef.current?.focus({ preventScroll: true });
                 }}
-                title={`当前上下文 ${usedK}k / ${totalK}k (${ratio}%)`}
-              >
-                <span className="mode-menu__name">
-                  {isCompacting ? "压缩中…" : "轻量压缩"}
-                </span>
-              </button>
-              {onRunDemo && (
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="mode-menu__item"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    onRunDemo();
-                  }}
-                >
-                  <span className="mode-menu__name">运行演示</span>
-                </button>
-              )}
+              />
             </div>
           )}
         </div>
         {modelSlot}
+        <ComposerOptions>
+          {close => <>
+            <label>语气 · {currentVoiceLabel}
+              <select aria-label="语气风格" value={voiceStyle}
+                onChange={e => onChangeVoiceStyle(e.target.value as VoiceStyle)}>
+                {VOICE_STYLE_OPTIONS.map(opt => <option key={opt.id} value={opt.id}>{opt.label}</option>)}
+              </select>
+            </label>
+            <button disabled={isStreaming || isCompacting || !onCompact}
+              onClick={() => { close(); onCompact?.(); }}
+              title={`当前上下文 ${usedK}k / ${totalK}k (${ratio}%)`}>
+              {isCompacting ? "压缩中…" : `轻量压缩 · ${usedK}k/${totalK}k`}
+            </button>
+            {onRunDemo && <button onClick={onRunDemo}>运行演示</button>}
+          </>}
+        </ComposerOptions>
         <div className="wb-composer-right">
           {shouldShowContextRing ? (
             <button
