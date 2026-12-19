@@ -546,7 +546,8 @@ describe("Plan mode execution contract", () => {
     }));
     assert.deepEqual(Array.from(options.matchAll(/data-execution-mode="(.*?)"/g), match => match[1]),
       ["ask", "agent", "plan"]);
-    assert.match(options, /data-execution-mode="plan" aria-pressed="true"/);
+    assert.match(options, /data-execution-mode="plan" aria-checked="true"/);
+    assert.doesNotMatch(options, /aria-pressed|is-active/);
 
     const previewMarkup = renderToStaticMarkup(
       createElement(PlanExecutionAction, { messageId: "assistant-plan" }),

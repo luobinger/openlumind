@@ -979,7 +979,7 @@
   color: var(--ol-ink);
 }
 
-:root:not([data-game="on"]) .wb-assistant-header .wb-session-tab.wb-session-tab--active {
+:root:not([data-game="on"]) .wb-assistant-header .wb-session-tab:has(> [role="tab"][aria-selected="true"]) {
   background: var(--ol-selected);
   color: var(--ol-ink);
   font-weight: 600;
@@ -1034,7 +1034,7 @@
   height: 10px;
 }
 
-:root:not([data-game="on"]) .wb-assistant-header .wb-session-tab.wb-session-tab--active .wb-session-project {
+:root:not([data-game="on"]) .wb-assistant-header .wb-session-tab:has(> [role="tab"][aria-selected="true"]) .wb-session-project {
   color: var(--ol-cool);
 }
 
@@ -1679,9 +1679,13 @@
   color: var(--ol-ink);
 }
 
-:root:not([data-game="on"]) .wb-composer-wrap .wb-execution-menu .mode-menu__item.is-active {
+:root:not([data-game="on"]) .wb-composer-wrap .wb-execution-menu .mode-menu__item[aria-checked="true"] {
   background: var(--ol-selected);
   color: var(--ol-ink);
+}
+
+:root:not([data-game="on"]) .wb-composer-wrap .wb-execution-menu .mode-menu__item[aria-checked="true"] > :is(svg, .wb-icon) {
+  color: var(--ol-text);
 }
 
 :root:not([data-game="on"]) .wb-composer-wrap .wb-execution-menu .mode-menu__item:focus-visible {
@@ -1689,27 +1693,27 @@
   outline-offset: -2px;
 }
 
-:root:not([data-game="on"]) .wb-composer-wrap .wb-execution-menu__sep {
-  height: 1px;
-  margin: 2px 4px;
-  background: var(--ol-line);
+:root:not([data-game="on"]) .wb-composer-wrap .wb-composer-options {
+  bottom: calc(100% + 8px);
+  right: -42px;
+  width: min(215px, 90cqw);
 }
 
-:root:not([data-game="on"]) .wb-composer-wrap .wb-execution-voice {
+:root:not([data-game="on"]) .wb-composer-wrap .wb-composer-options label {
   display: flex;
   align-items: center;
   justify-content: space-between;
   width: 100%;
   height: 30px;
-  gap: 6px;
+  gap: 8px;
   padding: 0 9px;
   color: var(--ol-text);
   font: 400 13px/1.4 var(--ol-ui);
 }
 
-:root:not([data-game="on"]) .wb-composer-wrap .wb-execution-voice select {
+:root:not([data-game="on"]) .wb-composer-wrap .wb-composer-options select {
   min-width: 0;
-  width: 68px;
+  width: 76px;
   height: 24px;
   padding: 0 4px;
   border: 1px solid var(--ol-line);
@@ -1717,6 +1721,11 @@
   background: var(--ol-card);
   color: var(--ol-ink);
   font: 400 12px/1 var(--ol-ui);
+  color-scheme: inherit;
+}
+
+:root:not([data-game="on"]) .wb-composer-wrap .wb-composer-options button {
+  justify-content: flex-start;
 }
 
 :root:not([data-game="on"]) .wb-composer-wrap .wb-attachments {

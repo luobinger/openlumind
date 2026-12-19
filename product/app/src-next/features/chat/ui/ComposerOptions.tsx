@@ -6,6 +6,10 @@ export function ComposerOptions({ children }: { children: (close: () => void) =>
   const [open, setOpen] = useState(false);
   const container = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
+  const closeAndRestoreFocus = () => {
+    setOpen(false);
+    trigger.current?.focus({ preventScroll: true });
+  };
   useEffect(() => {
     if (!open) return;
     const dismiss = (event: PointerEvent) => {
@@ -22,15 +26,27 @@ export function ComposerOptions({ children }: { children: (close: () => void) =>
       }}
       onKeyDown={event => {
         if (open && event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
           setOpen(false);
-          trigger.current?.focus();
+          trigger.current?.focus({ preventScroll: true });
         }
       }}>
       <button ref={trigger} type="button" title="语气与压缩" aria-label="语气与压缩"
+        aria-haspopup="dialog" aria-controls="composer-options-panel"
         aria-expanded={open} onClick={() => setOpen(!open)}>
         <SolarIcon name="list-filter" size={16} />
       </button>
-      {open && <div className="wb-popup wb-composer-options">{children(() => setOpen(false))}</div>}
+      {open && (
+        <div
+          id="composer-options-panel"
+          role="dialog"
+          aria-label="语气与压缩"
+          className="wb-popup wb-composer-options"
+        >
+          {children(closeAndRestoreFocus)}
+        </div>
+      )}
     </div>
   );
 }

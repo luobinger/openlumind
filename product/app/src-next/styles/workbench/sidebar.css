@@ -119,7 +119,7 @@
   font-size: 13.5px;
 }
 
-:root[data-ui-mode="desktop"]:not([data-game="on"]) .panel.assistant > .desk-side .desk-folder.is-current > .desk-folder__row > .desk-folder__head {
+:root[data-ui-mode="desktop"]:not([data-game="on"]) .panel.assistant > .desk-side .desk-folder__head[aria-current="true"] {
   background: var(--ol-active);
   box-shadow: inset 0 0 0 1px var(--ol-line);
 }
@@ -132,7 +132,7 @@
   transition: opacity var(--ol-fast), background-color var(--ol-fast), color var(--ol-fast);
 }
 
-:root[data-ui-mode="desktop"]:not([data-game="on"]) .panel.assistant > .desk-side .desk-folder.is-open > .desk-folder__list,
+:root[data-ui-mode="desktop"]:not([data-game="on"]) .panel.assistant > .desk-side .desk-folder:has(> .desk-folder__row > .desk-folder__head[aria-expanded="true"]) > .desk-folder__list,
 :root[data-ui-mode="desktop"]:not([data-game="on"]) .panel.assistant > .desk-side .desk-section.is-open > .desk-folder__list {
   display: flex;
   flex-direction: column;
@@ -148,7 +148,7 @@
   position: relative;
 }
 
-:root[data-ui-mode="desktop"]:not([data-game="on"]) .panel.assistant > .desk-side .desk-sess.is-active::after {
+:root[data-ui-mode="desktop"]:not([data-game="on"]) .panel.assistant > .desk-side .desk-sess[aria-current="page"]::after {
   content: "";
   position: absolute;
   left: 4px;
@@ -564,7 +564,7 @@
   font: 400 13.3333px/normal var(--ol-ui);
 }
 
-.titlebar.wb-frame .wb-mode-switch .uim-seg.is-on {
+.titlebar.wb-frame .wb-mode-switch .uim-seg[aria-checked="true"] {
   border-radius: 6px;
   background: var(--ol-active);
   color: var(--ol-ink);
@@ -1093,7 +1093,7 @@
   background: var(--ol-hover);
 }
 
-.desk-side .desk-folder.is-current > .desk-folder__row > .desk-folder__head {
+.desk-side .desk-folder__head[aria-current="true"] {
   background: var(--ol-active);
   box-shadow: inset 0 0 0 1px var(--ol-line);
 }
@@ -1123,7 +1123,7 @@
   opacity: 0;
 }
 
-.desk-side .desk-folder.is-open .desk-folder__chev {
+.desk-side .desk-folder__head[aria-expanded="true"] .desk-folder__chev {
   transform: rotate(90deg);
 }
 
@@ -1182,7 +1182,7 @@
   position: relative;
 }
 
-.desk-side .desk-folder.is-open > .desk-folder__list {
+.desk-side .desk-folder:has(> .desk-folder__row > .desk-folder__head[aria-expanded="true"]) > .desk-folder__list {
   margin-bottom: 6px;
 }
 
@@ -1246,7 +1246,12 @@
   background: var(--ol-hover);
 }
 
-.desk-side .desk-sess.is-active {
+:root:not([data-game="on"]) .desk-side .desk-sess[aria-current="page"] {
+  background: var(--ol-selected);
+  color: var(--ol-ink);
+}
+
+:root:not([data-game="on"]) .desk-side .desk-sess[aria-current="page"]:is(:hover, :focus-visible) {
   background: var(--ol-selected);
   color: var(--ol-ink);
 }
@@ -1468,7 +1473,7 @@
 }
 
 .desk-side .desk-account__me:hover,
-.desk-side .desk-account__me.is-open {
+.desk-side .desk-account__me[aria-expanded="true"] {
   background: var(--ol-hover);
 }
 
@@ -1958,6 +1963,14 @@
     position: absolute;
     top: calc(100% + 6px);
     left: 0;
+  }
+
+  /* ide.css 的窄屏固定定位是单类选择器，会被上面的 `.titlebar.wb-frame .wb-menu`
+     top: calc(100% + 6px) 抢走，结果菜单出现在视口底边之外（844 高时 y=850）。 */
+  .titlebar.wb-frame[data-mode="ide"] .wb-menu {
+    position: fixed;
+    top: 40px;
+    left: 8px;
   }
 
   .titlebar.wb-frame[data-mode="ide"] .wb-tools > :not(.wb-mode-switch):not(:has(> button[aria-label="设置"])) {
