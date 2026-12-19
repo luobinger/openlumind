@@ -48,12 +48,7 @@ export {
   type ModelDiscoveryPort,
 } from "./modelDiscovery";
 
-export {
-  ModelDialog,
-  ModelsSettingsView,
-  type ModelDialogProps,
-  type ModelsSettingsViewProps,
-} from "./ModelDialog";
+// ModelDialog / ModelsSettingsView 由入口按需动态加载，禁止从桶静态重导出。
 
 export {
   MODELS_SETTINGS_TAB_CONTRIBUTION,

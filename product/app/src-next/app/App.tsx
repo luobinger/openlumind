@@ -27,7 +27,6 @@ import { useWindowMenuActions } from "@/app/useWindowMenuActions";
 
 import { openDirectoryDialog, openFileDialog } from "@/core/ipc";
 import { AgentBar } from "@/features/agentbar";
-import { EmbeddedBrowserPanel } from "@/features/browser/EmbeddedBrowserPanel";
 import {
   ApprovalDialog,
   ChatStreamView,
@@ -37,12 +36,9 @@ import { DatabasePanel } from "@/features/database";
 import { DebugPanel } from "@/features/debug";
 import { DiagnosticsView } from "@/features/diagnostics";
 import { ExtensionsMarketView } from "@/features/extensions";
-import { GitPanel } from "@/features/git/GitPanel";
 import { McpSettingsView } from "@/features/mcp";
 import { MemoryRulesView } from "@/features/memory";
-import { ModelDialog, ModelsSettingsView } from "@/features/models";
 import { ProxyPanel } from "@/features/proxy";
-import { ReaPanel } from "@/features/rea";
 import { QuickOpenDialog, SearchPanel } from "@/features/search";
 import {
   SettingsPage,
@@ -61,7 +57,6 @@ import {
   type IdeRightTab,
 } from "@/features/workbench";
 import { syncDesktopDocument } from "@/features/workbench/desktopState";
-import { WorkflowPanel } from "@/features/workflow";
 import { FileTreePanel } from "@/features/workspace";
 import { ErrorBoundary } from "@/shared/ErrorBoundary";
 import { useI18n } from "@/shared/i18n";
@@ -73,6 +68,25 @@ const LazyEditorPanel = lazy(() =>
 );
 const LazyTerminalPanel = lazy(() =>
   import("@/features/terminal/TerminalPanel").then((m) => ({ default: m.TerminalPanel })),
+);
+// 以下面板在 App 中按入口懒加载；不要从 feature 桶静态重导出，否则动态 import 退化为主包内联。
+const LazyGitPanel = lazy(() =>
+  import("@/features/git/GitPanel").then((m) => ({ default: m.GitPanel })),
+);
+const LazyEmbeddedBrowserPanel = lazy(() =>
+  import("@/features/browser/EmbeddedBrowserPanel").then((m) => ({ default: m.EmbeddedBrowserPanel })),
+);
+const LazyWorkflowPanel = lazy(() =>
+  import("@/features/workflow/WorkflowPanel").then((m) => ({ default: m.WorkflowPanel })),
+);
+const LazyReaPanel = lazy(() =>
+  import("@/features/rea/ReaPanel").then((m) => ({ default: m.ReaPanel })),
+);
+const LazyModelDialog = lazy(() =>
+  import("@/features/models/ModelDialog").then((m) => ({ default: m.ModelDialog })),
+);
+const LazyModelsSettingsView = lazy(() =>
+  import("@/features/models/ModelDialog").then((m) => ({ default: m.ModelsSettingsView })),
 );
 
 function LazyPanelFallback({ label }: { label: string }) {
@@ -607,18 +621,28 @@ function KernelApp() {
   const customSettingsRenderers = useMemo(
     () => ({
       models: () => (
-        <ModelsSettingsView
-          store={kernel.modelStore}
-          gatewayClient={kernel.gatewayClient}
-          onRefreshModels={kernel.refreshAccountAndModels}
-        />
+        <Suspense fallback={<LazyPanelFallback label={t("settings.tab.models.title")} />}>
+          <LazyModelsSettingsView
+            store={kernel.modelStore}
+            gatewayClient={kernel.gatewayClient}
+            onRefreshModels={kernel.refreshAccountAndModels}
+          />
+        </Suspense>
       ),
       memory: () => <MemoryRulesView store={kernel.memoryStore} />,
       ssh: () => <SshPanel store={kernel.sshStore} />,
       proxy: () => <ProxyPanel store={kernel.proxyStore} />,
       diagnostics: () => <DiagnosticsView store={kernel.diagnosticsStore} />,
-      "rea-module": () => <ReaPanel store={kernel.reaStore} />,
-      rea: () => <ReaPanel store={kernel.reaStore} />,
+      "rea-module": () => (
+        <Suspense fallback={<LazyPanelFallback label={t("settings.tab.rea-module.title")} />}>
+          <LazyReaPanel store={kernel.reaStore} />
+        </Suspense>
+      ),
+      rea: () => (
+        <Suspense fallback={<LazyPanelFallback label={t("workbench.tab.rea")} />}>
+          <LazyReaPanel store={kernel.reaStore} />
+        </Suspense>
+      ),
     }),
     [
       kernel.diagnosticsStore,
@@ -629,6 +653,7 @@ function KernelApp() {
       kernel.reaStore,
       kernel.refreshAccountAndModels,
       kernel.sshStore,
+      t,
     ],
   );
 
@@ -1093,7 +1118,11 @@ function KernelApp() {
                       />
                     </Suspense>
                   }
-                  gitSlot={<GitPanel store={kernel.gitStore} onCloned={handleRepositoryCloned} />}
+                  gitSlot={
+                    <Suspense fallback={<LazyPanelFallback label="Git" />}>
+                      <LazyGitPanel store={kernel.gitStore} onCloned={handleRepositoryCloned} />
+                    </Suspense>
+                  }
                   debugSlot={
                     <DebugPanel
                       store={kernel.debugStore}
@@ -1102,19 +1131,27 @@ function KernelApp() {
                     />
                   }
                   browserSlot={
-                    <EmbeddedBrowserPanel
-                      scope={{ sessionId: activeSessionId ?? "embedded-pane-default" }}
-                      overlayObscured={overlayObscured}
-                    />
+                    <Suspense fallback={<LazyPanelFallback label={t("workbench.tab.browser")} />}>
+                      <LazyEmbeddedBrowserPanel
+                        scope={{ sessionId: activeSessionId ?? "embedded-pane-default" }}
+                        overlayObscured={overlayObscured}
+                      />
+                    </Suspense>
                   }
                   workflowSlot={
-                    <WorkflowPanel
-                      workspaceRoot={workspaceSnapshot.rootPath}
-                      filePort={kernel.workflowFilePort}
-                      executor={kernel.workflowExecutor}
-                    />
+                    <Suspense fallback={<LazyPanelFallback label={t("workbench.tab.workflow")} />}>
+                      <LazyWorkflowPanel
+                        workspaceRoot={workspaceSnapshot.rootPath}
+                        filePort={kernel.workflowFilePort}
+                        executor={kernel.workflowExecutor}
+                      />
+                    </Suspense>
                   }
-                  reaSlot={<ReaPanel store={kernel.reaStore} />}
+                  reaSlot={
+                    <Suspense fallback={<LazyPanelFallback label={t("workbench.tab.rea")} />}>
+                      <LazyReaPanel store={kernel.reaStore} />
+                    </Suspense>
+                  }
                 />
               </ErrorBoundary>
           </div>
@@ -1127,13 +1164,17 @@ function KernelApp() {
           onOpenFile={handleOpenFile}
         />
 
-        <ModelDialog
-          open={modelDialogOpen}
-          onOpenChange={setModelDialogOpen}
-          store={kernel.modelStore}
-          gatewayClient={kernel.gatewayClient}
-          onRefreshModels={kernel.refreshAccountAndModels}
-        />
+        {modelDialogOpen && (
+          <Suspense fallback={null}>
+            <LazyModelDialog
+              open={modelDialogOpen}
+              onOpenChange={setModelDialogOpen}
+              store={kernel.modelStore}
+              gatewayClient={kernel.gatewayClient}
+              onRefreshModels={kernel.refreshAccountAndModels}
+            />
+          </Suspense>
+        )}
 
         <ApprovalDialog
           request={currentApproval}

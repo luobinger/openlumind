@@ -97,6 +97,13 @@ function WorkflowPanelContent({
   const [logs, setLogs] = useState<readonly string[]>([]);
   const abortRef = useRef<AbortController | null>(null);
 
+  // 面板卸载（关闭标签/退出工作台）时中止仍在执行的步骤，释放真实工具调用。
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort("panel-unmounted");
+    };
+  }, []);
+
   const canCreateFile = Boolean(workspaceRoot && filePort?.writeTextFile);
   const createLabel = onCreateWorkflow ? "新建工作流" : canCreateFile ? "新建 Workflow 文件" : "新建草稿";
   const hasExecutor = Boolean(executor || onExecuteStep);

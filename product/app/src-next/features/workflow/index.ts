@@ -63,4 +63,4 @@ export {
   registerDefaultWorkflowPanel,
 } from "./defaultWorkflowPanel";
 
-export { WorkflowPanel, type WorkflowPanelProps } from "./WorkflowPanel";
+// WorkflowPanel 由入口按需动态加载，禁止从桶静态重导出。
