@@ -19,4 +19,29 @@ export {
   type McpStoreState,
   type McpTransportType,
 } from "./mcpStore";
+export {
+  describePinSnapshot,
+  extractElicitationFields,
+  formatMcpChangeLabels,
+  hasAnyMcpChange,
+  mergeMcpChanges,
+  parseEnvironmentManifest,
+  parsePendingElicitation,
+  parseToolPinReview,
+  type McpElicitationAction,
+  type McpElicitationField,
+  type McpEnvironmentEntry,
+  type McpPendingElicitation,
+  type McpToolPinEntry,
+} from "./mcpLifecycle";
 export { McpSettingsView, type McpSettingsViewProps } from "./McpSettingsView";
+export {
+  McpElicitationCard,
+  McpEnvironmentManifestPanel,
+  McpPendingAuthBanner,
+  McpToolPinReviewBar,
+  type McpElicitationCardProps,
+  type McpEnvironmentManifestPanelProps,
+  type McpPendingAuthBannerProps,
+  type McpToolPinReviewBarProps,
+} from "./McpLifecyclePanels";

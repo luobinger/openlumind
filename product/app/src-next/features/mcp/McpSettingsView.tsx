@@ -9,6 +9,16 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { SolarIcon } from "../../shared/icons";
 import { Badge, Button, Switch, cn } from "../../shared/ui";
 import {
+  formatMcpChangeLabels,
+  hasAnyMcpChange,
+} from "./mcpLifecycle";
+import {
+  McpElicitationCard,
+  McpEnvironmentManifestPanel,
+  McpPendingAuthBanner,
+  McpToolPinReviewBar,
+} from "./McpLifecyclePanels";
+import {
   parseKeyValueLines,
   type McpConnectionState,
   type McpServerEntry,
@@ -153,6 +163,14 @@ export function McpSettingsView({ store, className }: McpSettingsViewProps) {
 
         <div className="flex items-center gap-2">
           <Button
+            variant="ghost"
+            size="sm"
+            disabled={snapshot.refreshingPending}
+            onClick={() => void store.refreshPending()}
+          >
+            {snapshot.refreshingPending ? "检查中..." : "检查待办"}
+          </Button>
+          <Button
             variant="secondary"
             size="sm"
             disabled={snapshot.loading}
@@ -209,6 +227,33 @@ export function McpSettingsView({ store, className }: McpSettingsViewProps) {
           {snapshot.notice}
         </div>
       ) : null}
+
+      <McpPendingAuthBanner
+        servers={snapshot.pendingAuth}
+        busy={snapshot.refreshingPending}
+        onCancel={(name) => void store.cancelPending(name)}
+        onRefresh={() => void store.refreshPending()}
+      />
+
+      {snapshot.pendingElicitation ? (
+        <McpElicitationCard
+          elicitation={snapshot.pendingElicitation}
+          busy={snapshot.respondingElicitation}
+          onRespond={(token, action, content) =>
+            void store.respondElicitation(token, action, content)
+          }
+        />
+      ) : null}
+
+      <McpToolPinReviewBar
+        pins={snapshot.frozenToolPins}
+        approvingPinKey={snapshot.approvingPinKey}
+        onApprove={(server, tool, fingerprint) =>
+          void store.approveToolPin(server, tool, fingerprint)
+        }
+      />
+
+      <McpEnvironmentManifestPanel entries={snapshot.environmentManifest} />
 
       {form ? (
         <section
@@ -402,6 +447,15 @@ export function McpSettingsView({ store, className }: McpSettingsViewProps) {
                       <Badge variant={entry.toolCount > 0 ? "accent" : "muted"}>
                         {entry.toolCount} 工具
                       </Badge>
+                      {entry.awaitingAuth ? <Badge variant="warning">等待 OAuth 授权</Badge> : null}
+                      {hasAnyMcpChange(entry.pendingChanges) && entry.pendingChanges ? (
+                        <Badge variant="warning">
+                          变更：{formatMcpChangeLabels(entry.pendingChanges).join("/")}
+                        </Badge>
+                      ) : null}
+                      {entry.toolPins.some((p) => p.frozen) ? (
+                        <Badge variant="danger">工具待审批</Badge>
+                      ) : null}
                       {!entry.enabled ? <Badge variant="muted">已禁用</Badge> : null}
                     </div>
                     <p className="mt-1.5 truncate font-mono text-[12px] text-[var(--ol-muted)]">
@@ -436,6 +490,17 @@ export function McpSettingsView({ store, className }: McpSettingsViewProps) {
                     >
                       {entry.state === "connected" ? "重连" : "连接"}
                     </Button>
+                    {entry.busy || entry.awaitingAuth ? (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        disabled={!snapshot.workspaceRoot}
+                        className="border-[var(--ol-warning-border)] text-[var(--ol-warning)]"
+                        onClick={() => void store.cancelPending(entry.config.name)}
+                      >
+                        取消
+                      </Button>
+                    ) : null}
                     <Button
                       variant="secondary"
                       size="sm"

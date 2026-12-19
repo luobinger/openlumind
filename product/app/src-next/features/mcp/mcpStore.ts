@@ -6,6 +6,8 @@
 
 import { ipc } from "../../core/ipc";
 import type {
+  JsonValue,
+  McpChanges,
   McpDiscovery,
   McpPrompt,
   McpResource,
@@ -13,8 +15,40 @@ import type {
   McpUserConfig,
 } from "../../core/ipc";
 import { DisposableStore, type Disposable } from "../../shared/disposable";
+import {
+  hasAnyMcpChange,
+  mergeMcpChanges,
+  parseEnvironmentManifest,
+  parsePendingElicitation,
+  parseToolPinReview,
+  type McpElicitationAction,
+  type McpEnvironmentEntry,
+  type McpPendingElicitation,
+  type McpToolPinEntry,
+} from "./mcpLifecycle";
 
-export type McpTransportType = "stdio" | "sse" | "http";
+import {
+  buildConnectArgs,
+  normalizeMcpDraft,
+  parseKeyValueLines,
+  parseMcpUserConfig,
+  serializeMcpUserConfig,
+  validateMcpServerDraft,
+  type McpServerConfig,
+  type McpServerDraft,
+  type McpTransportType,
+} from "./mcpConfig";
+
+export {
+  buildConnectArgs,
+  parseKeyValueLines,
+  parseMcpUserConfig,
+  serializeMcpUserConfig,
+  validateMcpServerDraft,
+  type McpServerConfig,
+  type McpServerDraft,
+  type McpTransportType,
+};
 
 export type McpConnectionState =
   | "idle"
@@ -22,30 +56,6 @@ export type McpConnectionState =
   | "connected"
   | "disconnected"
   | "error";
-
-export interface McpServerConfig {
-  readonly name: string;
-  readonly transport: McpTransportType;
-  readonly command: string;
-  readonly args: readonly string[];
-  readonly env: Readonly<Record<string, string>>;
-  readonly cwd: string;
-  readonly url: string;
-  readonly headers: Readonly<Record<string, string>>;
-  readonly remote: boolean;
-}
-
-export interface McpServerDraft {
-  readonly name: string;
-  readonly transport: McpTransportType;
-  readonly command?: string;
-  readonly args?: readonly string[];
-  readonly env?: Readonly<Record<string, string>>;
-  readonly cwd?: string;
-  readonly url?: string;
-  readonly headers?: Readonly<Record<string, string>>;
-  readonly remote?: boolean;
-}
 
 export interface McpServerEntry {
   readonly config: McpServerConfig;
@@ -58,6 +68,9 @@ export interface McpServerEntry {
   readonly lastError: string | null;
   readonly serverLog: readonly string[];
   readonly busy: boolean;
+  readonly awaitingAuth: boolean;
+  readonly pendingChanges: McpChanges | null;
+  readonly toolPins: readonly McpToolPinEntry[];
 }
 
 export interface McpStoreState {
@@ -71,11 +84,27 @@ export interface McpStoreState {
   readonly error: string | null;
   readonly notice: string | null;
   readonly lastLoadedAt: number | null;
+  readonly pendingAuth: readonly string[];
+  readonly pendingElicitation: McpPendingElicitation | null;
+  readonly frozenToolPins: readonly McpToolPinEntry[];
+  readonly environmentManifest: readonly McpEnvironmentEntry[];
+  readonly refreshingPending: boolean;
+  readonly respondingElicitation: boolean;
+  readonly approvingPinKey: string | null;
 }
 
 export interface McpIpcPort {
   userConfig(): Promise<McpUserConfig>;
   saveUserConfig(args: { text: string; force?: boolean | null }): Promise<string>;
+  connect?(args: {
+    name: string;
+    root: string;
+    command: string;
+    args?: string[] | null;
+    env?: Record<string, string> | null;
+    cwd?: string | null;
+    remote?: boolean | null;
+  }): Promise<McpTool[]>;
   connectFull(args: {
     name: string;
     root: string;
@@ -87,294 +116,45 @@ export interface McpIpcPort {
   }): Promise<McpDiscovery>;
   status(args: { name: string; root: string }): Promise<boolean>;
   disconnect(args: { name: string; root: string }): Promise<void>;
+  cancel?(args: { name: string; root: string }): Promise<boolean>;
+  takeChanges?(args: { name: string; root: string }): Promise<McpChanges>;
   rediscover(args: { name: string; root: string }): Promise<McpDiscovery>;
   serverLog?(args: { name: string; root: string }): Promise<string[]>;
+  pendingAuth?(args: { name: string; root: string }): Promise<boolean>;
+  pendingElicitation?(): Promise<JsonValue | null>;
+  elicitRespond?(args: {
+    token: string;
+    action: string;
+    content?: JsonValue | null;
+  }): Promise<void>;
+  environmentManifest?(args?: { env?: Record<string, string> | null }): Promise<JsonValue>;
+  toolPinReview?(args: { root: string; server: string }): Promise<JsonValue>;
+  toolPinApprove?(args: {
+    root: string;
+    server: string;
+    tool: string;
+    fingerprint: string;
+  }): Promise<void>;
 }
 
 export function createDefaultMcpIpcPort(): McpIpcPort {
   return {
     userConfig: () => ipc.mcp.userConfig(),
     saveUserConfig: (args) => ipc.mcp.saveUserConfig(args),
+    connect: (args) => ipc.mcp.connect(args),
     connectFull: (args) => ipc.mcp.connectFull(args),
     status: (args) => ipc.mcp.status(args),
     disconnect: (args) => ipc.mcp.disconnect(args),
+    cancel: (args) => ipc.mcp.cancel(args),
+    takeChanges: (args) => ipc.mcp.takeChanges(args),
     rediscover: (args) => ipc.mcp.rediscover(args),
     serverLog: (args) => ipc.mcp.serverLog(args),
-  };
-}
-
-function asStringRecord(value: unknown): Record<string, string> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    return {};
-  }
-  const out: Record<string, string> = {};
-  for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
-    if (key.trim() && item !== undefined && item !== null) {
-      out[key] = String(item);
-    }
-  }
-  return out;
-}
-
-function asStringArray(value: unknown): string[] {
-  if (!Array.isArray(value)) {
-    return [];
-  }
-  return value.filter((item): item is string => typeof item === "string");
-}
-
-function inferTransport(raw: Record<string, unknown>): McpTransportType {
-  const declared = String(raw.type ?? raw.transport ?? "").trim().toLowerCase();
-  if (declared === "sse") {
-    return "sse";
-  }
-  if (declared === "http" || declared === "streamable-http" || declared === "streamable_http") {
-    return "http";
-  }
-  const url = typeof raw.url === "string" ? raw.url.trim() : "";
-  if (url) {
-    return /\/sse(\?|$)/i.test(url) ? "sse" : "http";
-  }
-  return "stdio";
-}
-
-function extractRemoteFromArgs(args: readonly string[]): string {
-  const idx = args.indexOf("mcp-remote");
-  if (idx >= 0 && typeof args[idx + 1] === "string") {
-    const candidate = args[idx + 1]!.trim();
-    if (/^https?:\/\//i.test(candidate)) {
-      return candidate;
-    }
-  }
-  return "";
-}
-
-export function parseMcpUserConfig(raw: McpUserConfig | null | undefined): {
-  servers: McpServerConfig[];
-  disabled: string[];
-  parseError: string | null;
-} {
-  if (!raw || typeof raw !== "object") {
-    return { servers: [], disabled: [], parseError: null };
-  }
-
-  const disabled = Array.isArray(raw.disabled)
-    ? Array.from(
-        new Set(
-          raw.disabled
-            .filter((item): item is string => typeof item === "string")
-            .map((item) => item.trim())
-            .filter(Boolean),
-        ),
-      )
-    : [];
-
-  const servers: McpServerConfig[] = [];
-  if (raw.servers && typeof raw.servers === "object" && !Array.isArray(raw.servers)) {
-    const names = Object.keys(raw.servers as Record<string, unknown>).sort((a, b) =>
-      a.localeCompare(b),
-    );
-    for (const name of names) {
-      const value = (raw.servers as Record<string, unknown>)[name];
-      if (!value || typeof value !== "object" || Array.isArray(value)) {
-        continue;
-      }
-      const record = value as Record<string, unknown>;
-      const args = asStringArray(record.args);
-      const command = typeof record.command === "string" ? record.command.trim() : "";
-      let url = typeof record.url === "string" ? record.url.trim() : "";
-      let transport = inferTransport(record);
-      if (!url && command === "npx") {
-        const bridged = extractRemoteFromArgs(args);
-        if (bridged) {
-          url = bridged;
-          transport = /\/sse(\?|$)/i.test(bridged) ? "sse" : "http";
-        }
-      }
-      const remote = Boolean(record.remote) || transport !== "stdio";
-      servers.push({
-        name,
-        transport,
-        command,
-        args,
-        env: asStringRecord(record.env),
-        cwd: typeof record.cwd === "string" ? record.cwd.trim() : "",
-        url,
-        headers: asStringRecord(record.headers),
-        remote,
-      });
-    }
-  }
-
-  return {
-    servers,
-    disabled,
-    parseError: typeof raw.parseError === "string" && raw.parseError.trim() ? raw.parseError : null,
-  };
-}
-
-export function serializeMcpUserConfig(
-  servers: readonly McpServerConfig[],
-  disabled: readonly string[],
-): string {
-  const mcpServers: Record<string, Record<string, unknown>> = {};
-  for (const server of servers) {
-    if (server.transport === "stdio") {
-      const entry: Record<string, unknown> = {
-        type: "stdio",
-        command: server.command,
-      };
-      if (server.args.length > 0) {
-        entry.args = [...server.args];
-      }
-      if (Object.keys(server.env).length > 0) {
-        entry.env = { ...server.env };
-      }
-      if (server.cwd.trim()) {
-        entry.cwd = server.cwd.trim();
-      }
-      if (server.remote) {
-        entry.remote = true;
-      }
-      mcpServers[server.name] = entry;
-    } else {
-      const entry: Record<string, unknown> = {
-        type: server.transport,
-        url: server.url,
-        remote: true,
-      };
-      if (Object.keys(server.headers).length > 0) {
-        entry.headers = { ...server.headers };
-      }
-      if (Object.keys(server.env).length > 0) {
-        entry.env = { ...server.env };
-      }
-      mcpServers[server.name] = entry;
-    }
-  }
-
-  const normalizedDisabled = Array.from(
-    new Set(disabled.map((item) => item.trim()).filter(Boolean)),
-  ).sort((a, b) => a.localeCompare(b));
-
-  return JSON.stringify(
-    normalizedDisabled.length > 0
-      ? { mcpServers, disabled: normalizedDisabled }
-      : { mcpServers },
-    null,
-    2,
-  );
-}
-
-/**
- * 将远端 sse/http 配置编译为 Rust `mcp_connect_full` 期望的命令参数（与 `mcp.rs::native_http_target` 对齐）。
- */
-export function buildConnectArgs(
-  config: McpServerConfig,
-  workspaceRoot: string,
-): {
-  name: string;
-  root: string;
-  command: string;
-  args: string[] | null;
-  env: Record<string, string> | null;
-  cwd: string | null;
-  remote: boolean;
-} {
-  if (config.transport === "stdio") {
-    return {
-      name: config.name,
-      root: workspaceRoot,
-      command: config.command,
-      args: config.args.length > 0 ? [...config.args] : null,
-      env: Object.keys(config.env).length > 0 ? { ...config.env } : null,
-      cwd: config.cwd.trim() || null,
-      remote: config.remote,
-    };
-  }
-
-  const bridgedArgs: string[] = ["-y", "--", "mcp-remote", config.url];
-  for (const [k, v] of Object.entries(config.headers)) {
-    if (k.trim()) {
-      bridgedArgs.push("--header", `${k}: ${v}`);
-    }
-  }
-  return {
-    name: config.name,
-    root: workspaceRoot,
-    command: "npx",
-    args: bridgedArgs,
-    env: Object.keys(config.env).length > 0 ? { ...config.env } : null,
-    cwd: null,
-    remote: true,
-  };
-}
-
-export function validateMcpServerDraft(
-  draft: McpServerDraft,
-  existingNames: readonly string[],
-  previousName?: string,
-): string | null {
-  const name = draft.name.trim();
-  if (!name) {
-    return "服务名称不能为空。";
-  }
-  if (/[\s/\\]/.test(name)) {
-    return "服务名称不能包含空格或斜杠。";
-  }
-  if (name !== previousName && existingNames.includes(name)) {
-    return `服务「${name}」已存在，请使用其他名称。`;
-  }
-
-  if (draft.transport === "stdio") {
-    if (!draft.command || !draft.command.trim()) {
-      return "stdio 服务必须填写启动命令（command）。";
-    }
-    return null;
-  }
-
-  const url = (draft.url ?? "").trim();
-  if (!url) {
-    return `${draft.transport.toUpperCase()} 服务必须填写远程地址（URL）。`;
-  }
-  if (!/^https?:\/\/\S+/i.test(url)) {
-    return "远程地址必须以 http:// 或 https:// 开头。";
-  }
-  return null;
-}
-
-export function parseKeyValueLines(raw: string): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const line of raw.split(/\r?\n/)) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith("#")) {
-      continue;
-    }
-    const sep = trimmed.includes("=") ? "=" : trimmed.includes(":") ? ":" : null;
-    if (!sep) {
-      continue;
-    }
-    const idx = trimmed.indexOf(sep);
-    const key = trimmed.slice(0, idx).trim();
-    const val = trimmed.slice(idx + 1).trim();
-    if (key) {
-      out[key] = val;
-    }
-  }
-  return out;
-}
-
-function normalizeDraft(draft: McpServerDraft): McpServerConfig {
-  return {
-    name: draft.name.trim(),
-    transport: draft.transport,
-    command: (draft.command ?? "").trim(),
-    args: (draft.args ?? []).map((a) => a.trim()).filter(Boolean),
-    env: asStringRecord(draft.env),
-    cwd: (draft.cwd ?? "").trim(),
-    url: (draft.url ?? "").trim(),
-    headers: asStringRecord(draft.headers),
-    remote: draft.transport !== "stdio" ? true : Boolean(draft.remote),
+    pendingAuth: (args) => ipc.mcp.pendingAuth(args),
+    pendingElicitation: () => ipc.mcp.pendingElicitation(),
+    elicitRespond: (args) => ipc.mcp.elicitRespond(args),
+    environmentManifest: (args) => ipc.mcp.environmentManifest(args),
+    toolPinReview: (args) => ipc.mcp.toolPinReview(args),
+    toolPinApprove: (args) => ipc.mcp.toolPinApprove(args),
   };
 }
 
@@ -397,7 +177,30 @@ function createInitialState(workspaceRoot: string): McpStoreState {
     error: null,
     notice: null,
     lastLoadedAt: null,
+    pendingAuth: [],
+    pendingElicitation: null,
+    frozenToolPins: [],
+    environmentManifest: [],
+    refreshingPending: false,
+    respondingElicitation: false,
+    approvingPinKey: null,
   };
+}
+
+function collectPendingAuth(servers: readonly McpServerEntry[]): string[] {
+  return servers.filter((s) => s.awaitingAuth).map((s) => s.config.name);
+}
+
+function collectFrozenToolPins(servers: readonly McpServerEntry[]): McpToolPinEntry[] {
+  const out: McpToolPinEntry[] = [];
+  for (const s of servers) {
+    for (const pin of s.toolPins) {
+      if (pin.frozen) {
+        out.push(pin);
+      }
+    }
+  }
+  return out;
 }
 
 export class McpStore implements Disposable {
@@ -479,6 +282,9 @@ export class McpStore implements Disposable {
           lastError: prev?.lastError ?? null,
           serverLog: prev?.serverLog ?? [],
           busy: false,
+          awaitingAuth: prev?.awaitingAuth ?? false,
+          pendingChanges: prev?.pendingChanges ?? null,
+          toolPins: prev?.toolPins ?? [],
         };
       });
 
@@ -489,11 +295,14 @@ export class McpStore implements Disposable {
         parseError: parsed.parseError,
         loading: false,
         lastLoadedAt: Date.now(),
+        pendingAuth: collectPendingAuth(entries),
+        frozenToolPins: collectFrozenToolPins(entries),
       });
 
       if (this.state.workspaceRoot) {
         await this.refreshStatuses();
       }
+      await this.refreshPending();
     } catch (error) {
       this.emit({
         loading: false,
@@ -580,7 +389,7 @@ export class McpStore implements Disposable {
       return false;
     }
 
-    const normalized = normalizeDraft(draft);
+    const normalized = normalizeMcpDraft(draft);
     const targetName = options.previousName?.trim();
     let nextEntries: McpServerEntry[];
     let nextDisabled = [...this.state.disabled];
@@ -620,6 +429,9 @@ export class McpStore implements Disposable {
           lastError: null,
           serverLog: [],
           busy: false,
+          awaitingAuth: false,
+          pendingChanges: null,
+          toolPins: [],
         },
       ];
     }
@@ -672,6 +484,8 @@ export class McpStore implements Disposable {
     this.emit({
       servers: nextEntries,
       disabled: nextDisabled,
+      pendingAuth: collectPendingAuth(nextEntries),
+      frozenToolPins: collectFrozenToolPins(nextEntries),
       notice: `已删除 MCP 服务「${name}」。`,
     });
     return true;
@@ -720,6 +534,8 @@ export class McpStore implements Disposable {
             state: !enabled && item.state === "connected" ? "disconnected" : item.state,
             toolCount: !enabled ? 0 : item.toolCount,
             tools: !enabled ? [] : item.tools,
+            awaitingAuth: !enabled ? false : item.awaitingAuth,
+            pendingChanges: !enabled ? null : item.pendingChanges,
           }
         : item,
     );
@@ -727,12 +543,16 @@ export class McpStore implements Disposable {
     this.emit({
       servers: nextEntries,
       disabled: nextDisabled,
+      pendingAuth: collectPendingAuth(nextEntries),
       notice: enabled ? `已启用「${name}」。` : `已禁用「${name}」。`,
     });
     return true;
   }
 
-  async connectServer(name: string): Promise<boolean> {
+  async connectServer(
+    name: string,
+    options: { toolsOnly?: boolean } = {},
+  ): Promise<boolean> {
     const entry = this.state.servers.find((e) => e.config.name === name);
     if (!entry) {
       return false;
@@ -751,28 +571,49 @@ export class McpStore implements Disposable {
       state: "connecting",
       busy: true,
       lastError: null,
+      awaitingAuth: false,
     }));
-    this.emit({ error: null, notice: null });
+    this.emit({
+      error: null,
+      notice: null,
+      pendingAuth: collectPendingAuth(this.state.servers),
+    });
 
     try {
-      const discovery = await this.port.connectFull(
-        buildConnectArgs(entry.config, this.state.workspaceRoot),
-      );
-      const tools = Array.isArray(discovery?.tools) ? discovery.tools : [];
-      const resources = Array.isArray(discovery?.resources) ? discovery.resources : [];
-      const prompts = Array.isArray(discovery?.prompts) ? discovery.prompts : [];
+      const connectArgs = buildConnectArgs(entry.config, this.state.workspaceRoot);
+      let tools: McpTool[] = [];
+      let resources: McpResource[] = [];
+      let prompts: McpPrompt[] = [];
+
+      if (options.toolsOnly && this.port.connect) {
+        const list = await this.port.connect(connectArgs);
+        tools = Array.isArray(list) ? list : [];
+      } else {
+        const discovery = await this.port.connectFull(connectArgs);
+        tools = Array.isArray(discovery?.tools) ? discovery.tools : [];
+        resources = Array.isArray(discovery?.resources) ? discovery.resources : [];
+        prompts = Array.isArray(discovery?.prompts) ? discovery.prompts : [];
+      }
 
       this.updateEntry(name, (curr) => ({
         ...curr,
         state: "connected",
         busy: false,
+        awaitingAuth: false,
+        pendingChanges: null,
         toolCount: tools.length,
         tools,
         resources,
         prompts,
         lastError: null,
       }));
-      this.emit({ notice: `已连接「${name}」，发现 ${tools.length} 个工具。` });
+      this.emit({
+        pendingAuth: collectPendingAuth(this.state.servers),
+        notice: `已连接「${name}」，发现 ${tools.length} 个工具。`,
+      });
+      if (this.port.toolPinReview) {
+        await this.refreshToolPins(name);
+      }
       return true;
     } catch (error) {
       const message = toErrorMessage(error);
@@ -783,6 +624,49 @@ export class McpStore implements Disposable {
         lastError: message,
       }));
       this.emit({ error: `连接「${name}」失败：${message}` });
+      return false;
+    }
+  }
+
+  async connectToolsOnly(name: string): Promise<boolean> {
+    return this.connectServer(name, { toolsOnly: true });
+  }
+
+  async cancelPending(name: string): Promise<boolean> {
+    const entry = this.state.servers.find((e) => e.config.name === name);
+    if (!entry) {
+      return false;
+    }
+    if (!this.state.workspaceRoot) {
+      this.emit({ error: "当前未打开工作区根目录，无法取消 MCP 请求。" });
+      return false;
+    }
+    if (!this.port.cancel) {
+      this.emit({ error: "当前环境不支持取消 MCP 请求。" });
+      return false;
+    }
+
+    try {
+      const cancelled = await this.port.cancel({
+        name,
+        root: this.state.workspaceRoot,
+      });
+      this.updateEntry(name, (curr) => ({
+        ...curr,
+        busy: false,
+        awaitingAuth: cancelled ? false : curr.awaitingAuth,
+        state: cancelled && curr.state === "connecting" ? "disconnected" : curr.state,
+      }));
+      this.emit({
+        pendingAuth: collectPendingAuth(this.state.servers),
+        notice: cancelled
+          ? `已取消 MCP 服务「${name}」的进行中请求。`
+          : `MCP 服务「${name}」当前没有可取消的请求。`,
+      });
+      return cancelled;
+    } catch (error) {
+      const message = toErrorMessage(error);
+      this.emit({ error: `取消「${name}」请求失败：${message}` });
       return false;
     }
   }
@@ -813,6 +697,7 @@ export class McpStore implements Disposable {
         ...curr,
         state: "connected",
         busy: false,
+        pendingChanges: null,
         toolCount: tools.length,
         tools,
         resources,
@@ -820,6 +705,9 @@ export class McpStore implements Disposable {
         lastError: null,
       }));
       this.emit({ notice: `已重新发现「${name}」能力：${tools.length} 个工具。` });
+      if (this.port.toolPinReview) {
+        await this.refreshToolPins(name);
+      }
       return true;
     } catch (error) {
       const message = toErrorMessage(error);
@@ -853,13 +741,18 @@ export class McpStore implements Disposable {
         ...curr,
         state: "disconnected",
         busy: false,
+        awaitingAuth: false,
+        pendingChanges: null,
         toolCount: 0,
         tools: [],
         resources: [],
         prompts: [],
         lastError: null,
       }));
-      this.emit({ notice: `已断开 MCP 服务「${name}」。` });
+      this.emit({
+        pendingAuth: collectPendingAuth(this.state.servers),
+        notice: `已断开 MCP 服务「${name}」。`,
+      });
       return true;
     } catch (error) {
       const message = toErrorMessage(error);
@@ -887,6 +780,224 @@ export class McpStore implements Disposable {
       return safeLines;
     } catch {
       return [];
+    }
+  }
+
+  private async refreshToolPins(name: string): Promise<readonly McpToolPinEntry[]> {
+    if (!this.port.toolPinReview || !this.state.workspaceRoot) {
+      return [];
+    }
+    try {
+      const raw = await this.port.toolPinReview({
+        root: this.state.workspaceRoot,
+        server: name,
+      });
+      const pins = parseToolPinReview(name, raw);
+      this.updateEntry(name, (curr) => ({ ...curr, toolPins: pins }));
+      this.emit({ frozenToolPins: collectFrozenToolPins(this.state.servers) });
+      return pins;
+    } catch (error) {
+      this.emit({ error: `读取「${name}」工具钉扎审查失败：${toErrorMessage(error)}` });
+      return [];
+    }
+  }
+
+  async refreshPending(options: { env?: Record<string, string> | null } = {}): Promise<void> {
+    this.emit({ refreshingPending: true });
+    const root = this.state.workspaceRoot;
+    const errors: string[] = [];
+
+    const tasks: Promise<void>[] = [];
+
+    if (this.port.pendingElicitation) {
+      tasks.push(
+        this.port
+          .pendingElicitation()
+          .then((raw) => {
+            this.emit({ pendingElicitation: parsePendingElicitation(raw) });
+          })
+          .catch((error) => {
+            errors.push(`待处理询问：${toErrorMessage(error)}`);
+          }),
+      );
+    }
+
+    if (this.port.environmentManifest) {
+      tasks.push(
+        this.port
+          .environmentManifest(options.env ? { env: options.env } : undefined)
+          .then((raw) => {
+            this.emit({ environmentManifest: parseEnvironmentManifest(raw) });
+          })
+          .catch((error) => {
+            errors.push(`环境清单：${toErrorMessage(error)}`);
+          }),
+      );
+    }
+
+    if (root) {
+      for (const entry of this.state.servers) {
+        if (!entry.enabled) {
+          continue;
+        }
+        const name = entry.config.name;
+
+        if (this.port.pendingAuth) {
+          tasks.push(
+            this.port
+              .pendingAuth({ name, root })
+              .then((awaiting) => {
+                this.updateEntry(name, (curr) => ({
+                  ...curr,
+                  awaitingAuth: Boolean(awaiting),
+                }));
+              })
+              .catch(() => {
+                // OAuth 探测失败不覆盖已有真实业务错误
+              }),
+          );
+        }
+
+        if (this.port.takeChanges) {
+          tasks.push(
+            this.port
+              .takeChanges({ name, root })
+              .then((changes) => {
+                if (hasAnyMcpChange(changes)) {
+                  this.updateEntry(name, (curr) => ({
+                    ...curr,
+                    pendingChanges: mergeMcpChanges(curr.pendingChanges, changes),
+                  }));
+                }
+              })
+              .catch(() => {
+                // 变更探测失败不影响其他状态
+              }),
+          );
+        }
+
+        if (this.port.toolPinReview) {
+          tasks.push(
+            this.port
+              .toolPinReview({ root, server: name })
+              .then((raw) => {
+                const pins = parseToolPinReview(name, raw);
+                this.updateEntry(name, (curr) => ({ ...curr, toolPins: pins }));
+              })
+              .catch((error) => {
+                errors.push(`${name} 工具钉扎：${toErrorMessage(error)}`);
+              }),
+          );
+        }
+      }
+    }
+
+    await Promise.all(tasks);
+    this.emit({
+      refreshingPending: false,
+      pendingAuth: collectPendingAuth(this.state.servers),
+      frozenToolPins: collectFrozenToolPins(this.state.servers),
+      ...(errors.length > 0 ? { error: `刷新 MCP 运行状态部分失败：${errors.join("；")}` } : {}),
+    });
+  }
+
+  async respondElicitation(
+    token: string,
+    action: McpElicitationAction,
+    content?: JsonValue | null,
+  ): Promise<boolean> {
+    const trimmedToken = token.trim();
+    if (!trimmedToken) {
+      this.emit({ error: "交互式询问令牌为空，无法提交响应。" });
+      return false;
+    }
+    if (!this.port.elicitRespond) {
+      this.emit({ error: "当前环境不支持响应 MCP 交互式询问。" });
+      return false;
+    }
+
+    this.emit({ respondingElicitation: true, error: null, notice: null });
+    try {
+      await this.port.elicitRespond({
+        token: trimmedToken,
+        action,
+        content: action === "accept" ? (content ?? {}) : null,
+      });
+      const current = this.state.pendingElicitation;
+      const label = action === "accept" ? "已接受" : action === "decline" ? "已拒绝" : "已取消";
+      this.emit({
+        respondingElicitation: false,
+        pendingElicitation: current?.token === trimmedToken ? null : current,
+        notice: `${label} MCP 服务的交互式询问。`,
+      });
+      return true;
+    } catch (error) {
+      this.emit({
+        respondingElicitation: false,
+        error: `响应 MCP 询问失败：${toErrorMessage(error)}`,
+      });
+      return false;
+    }
+  }
+
+  async approveToolPin(
+    server: string,
+    tool: string,
+    fingerprint: string,
+  ): Promise<boolean> {
+    if (!this.state.workspaceRoot) {
+      this.emit({ error: "当前未打开工作区根目录，无法批准工具钉扎变更。" });
+      return false;
+    }
+    if (!fingerprint.trim()) {
+      this.emit({ error: `工具「${tool}」缺少指纹摘要，无法批准。` });
+      return false;
+    }
+    if (!this.port.toolPinApprove) {
+      this.emit({ error: "当前环境不支持工具钉扎审批。" });
+      return false;
+    }
+
+    const pinKey = `${server}:${tool}`;
+    this.emit({ approvingPinKey: pinKey, error: null, notice: null });
+    try {
+      await this.port.toolPinApprove({
+        root: this.state.workspaceRoot,
+        server,
+        tool,
+        fingerprint,
+      });
+      this.updateEntry(server, (curr) => ({
+        ...curr,
+        toolPins: curr.toolPins.map((pin) =>
+          pin.tool === tool
+            ? {
+                ...pin,
+                approved: fingerprint,
+                current: fingerprint,
+                frozen: false,
+                reason: null,
+                reasons: [],
+                reasonDetail: null,
+              }
+            : pin,
+        ),
+      }));
+      this.emit({
+        approvingPinKey: null,
+        frozenToolPins: collectFrozenToolPins(this.state.servers),
+        notice: `已批准「${server}」工具「${tool}」的最新签名。`,
+      });
+      if (this.port.toolPinReview) {
+        await this.refreshToolPins(server);
+      }
+      return true;
+    } catch (error) {
+      this.emit({
+        approvingPinKey: null,
+        error: `批准工具「${server}/${tool}」失败：${toErrorMessage(error)}`,
+      });
+      return false;
     }
   }
 }
