@@ -64,6 +64,206 @@ function collectSourceFiles(rootDir) {
   return results;
 }
 
+const GLOBAL_ALIAS_ROOTS = new Set(["globalThis", "window", "self", "global", "require"]);
+
+function unwrapExpression(node) {
+  let current = node;
+  while (current) {
+    if (
+      ts.isParenthesizedExpression(current) ||
+      ts.isAsExpression(current) ||
+      ts.isTypeAssertionExpression(current) ||
+      ts.isNonNullExpression(current) ||
+      (typeof ts.isSatisfiesExpression === "function" && ts.isSatisfiesExpression(current))
+    ) {
+      current = current.expression;
+      continue;
+    }
+    return current;
+  }
+  return current;
+}
+
+function isGlobalNamespaceExpression(node) {
+  const current = unwrapExpression(node);
+  if (!current) return false;
+  if (ts.isIdentifier(current)) {
+    return GLOBAL_ALIAS_ROOTS.has(current.text);
+  }
+  if (ts.isPropertyAccessExpression(current) || ts.isElementAccessExpression(current)) {
+    return isGlobalNamespaceExpression(current.expression);
+  }
+  return false;
+}
+
+/**
+ * Static string evaluator for module specifiers:
+ * literals, no-substitution templates, template expressions, string concatenation,
+ * file-level `const` bindings and wrapper-call parameter environments.
+ * Unresolvable expressions return null so callers never guess (avoids false positives).
+ */
+function resolveStaticString(node, bindings, env = null, stack = new Set()) {
+  const expr = unwrapExpression(node);
+  if (!expr) return null;
+  if (ts.isStringLiteral(expr) || ts.isNoSubstitutionTemplateLiteral(expr)) {
+    return expr.text;
+  }
+  if (ts.isIdentifier(expr)) {
+    if (env && env.has(expr.text)) return env.get(expr.text);
+    if (!bindings.has(expr.text) || stack.has(expr.text)) return null;
+    const nextStack = new Set(stack);
+    nextStack.add(expr.text);
+    return resolveStaticString(bindings.get(expr.text), bindings, env, nextStack);
+  }
+  if (ts.isTemplateExpression(expr)) {
+    let out = expr.head.text;
+    for (const span of expr.templateSpans) {
+      const piece = resolveStaticString(span.expression, bindings, env, stack);
+      if (piece === null) return null;
+      out += piece + span.literal.text;
+    }
+    return out;
+  }
+  if (ts.isBinaryExpression(expr) && expr.operatorToken.kind === ts.SyntaxKind.PlusToken) {
+    const left = resolveStaticString(expr.left, bindings, env, stack);
+    const right = resolveStaticString(expr.right, bindings, env, stack);
+    if (left === null || right === null) return null;
+    return left + right;
+  }
+  return null;
+}
+
+/**
+ * Static directory prefix of a partially-dynamic template specifier
+ * (e.g. `../../app/${name}` -> `../../app/`) so layer/cross-feature rules still apply.
+ * Only returns a prefix when it starts like an internal module specifier.
+ */
+function templateStaticPrefix(node, bindings, env = null) {
+  const expr = unwrapExpression(node);
+  if (!expr || !ts.isTemplateExpression(expr)) return null;
+  let text = expr.head.text;
+  for (const span of expr.templateSpans) {
+    const piece = resolveStaticString(span.expression, bindings, env);
+    if (piece === null) break;
+    text += piece + span.literal.text;
+  }
+  const lastSlash = text.lastIndexOf("/");
+  if (lastSlash < 0) return null;
+  const prefix = text.slice(0, lastSlash + 1);
+  if (prefix.startsWith("./") || prefix.startsWith("../") || prefix.startsWith("@/")) {
+    return prefix;
+  }
+  return null;
+}
+
+function collectBindingInfo(sourceFile) {
+  const bindings = new Map();
+  const rawAliasInits = new Map();
+  const wrapperDefs = new Map();
+  const wrapperImportCalls = new Set();
+
+  function collectParamNames(params) {
+    return params.map((param) => (ts.isIdentifier(param.name) ? param.name.text : null));
+  }
+
+  function usesParam(node, paramNames) {
+    if (!paramNames.some(Boolean)) return false;
+    let found = false;
+    function walk(child) {
+      if (found) return;
+      if (ts.isIdentifier(child) && paramNames.includes(child.text)) {
+        found = true;
+        return;
+      }
+      ts.forEachChild(child, walk);
+    }
+    walk(node);
+    return found;
+  }
+
+  function recordWrapperCandidate(name, params, body) {
+    if (!name || !body) return;
+    const paramNames = collectParamNames(params);
+    function walk(node) {
+      if (node !== body && (ts.isFunctionDeclaration(node) || ts.isFunctionExpression(node) || ts.isArrowFunction(node))) {
+        return;
+      }
+      if (
+        ts.isCallExpression(node) &&
+        node.expression.kind === ts.SyntaxKind.ImportKeyword &&
+        node.arguments.length >= 1
+      ) {
+        const arg = node.arguments[0];
+        if (usesParam(arg, paramNames)) {
+          wrapperDefs.set(name, { params: paramNames, importArg: arg });
+          wrapperImportCalls.add(node);
+          return;
+        }
+      }
+      ts.forEachChild(node, walk);
+    }
+    walk(body);
+  }
+
+  function visitDeclarations(node) {
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
+      const init = node.initializer;
+      if (ts.isArrowFunction(init) || ts.isFunctionExpression(init)) {
+        recordWrapperCandidate(node.name.text, init.parameters, init.body);
+      } else {
+        bindings.set(node.name.text, init);
+        rawAliasInits.set(node.name.text, init);
+      }
+    } else if (ts.isFunctionDeclaration(node) && node.name && node.body) {
+      recordWrapperCandidate(node.name.text, node.parameters, node.body);
+    }
+    ts.forEachChild(node, visitDeclarations);
+  }
+  visitDeclarations(sourceFile);
+
+  // Aliases of import wrappers (const load2 = load).
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const [name, init] of rawAliasInits) {
+      if (wrapperDefs.has(name)) continue;
+      const expr = unwrapExpression(init);
+      if (expr && ts.isIdentifier(expr) && wrapperDefs.has(expr.text)) {
+        wrapperDefs.set(name, wrapperDefs.get(expr.text));
+        changed = true;
+      }
+    }
+  }
+
+  // Indirect loader aliases: const req = globalThis.__req / const req = otherAlias.
+  // Restricted to global-namespace roots so ordinary `obj.method` aliases stay quiet.
+  const aliases = new Set();
+  changed = true;
+  while (changed) {
+    changed = false;
+    for (const [name, init] of rawAliasInits) {
+      if (aliases.has(name) || wrapperDefs.has(name)) continue;
+      const expr = unwrapExpression(init);
+      if (!expr) continue;
+      let matched = false;
+      if (isGlobalNamespaceExpression(expr)) {
+        matched =
+          ts.isPropertyAccessExpression(expr) ||
+          ts.isElementAccessExpression(expr) ||
+          ts.isIdentifier(expr);
+      } else if (ts.isIdentifier(expr) && aliases.has(expr.text)) {
+        matched = true;
+      }
+      if (matched) {
+        aliases.add(name);
+        changed = true;
+      }
+    }
+  }
+
+  return { bindings, wrapperDefs, wrapperImportCalls, aliases };
+}
+
 function extractModuleReferences(filePath, sourceText) {
   const sourceFile = ts.createSourceFile(
     filePath,
@@ -72,10 +272,16 @@ function extractModuleReferences(filePath, sourceText) {
     true,
     getScriptKind(filePath),
   );
+  const { bindings, wrapperDefs, wrapperImportCalls, aliases } = collectBindingInfo(sourceFile);
   const refs = [];
 
   function getLine(node) {
     return sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
+  }
+
+  function addRef(specifier, node, extra = {}) {
+    if (typeof specifier !== "string" || specifier === "") return;
+    refs.push({ specifier, line: getLine(node), ...extra });
   }
 
   function visit(node) {
@@ -98,12 +304,48 @@ function extractModuleReferences(filePath, sourceText) {
       node.expression.kind === ts.SyntaxKind.ImportKeyword &&
       node.arguments.length >= 1
     ) {
-      const firstArg = node.arguments[0];
-      if (firstArg && ts.isStringLiteral(firstArg)) {
-        refs.push({
-          specifier: firstArg.text,
-          line: getLine(firstArg),
-        });
+      if (!wrapperImportCalls.has(node)) {
+        const firstArg = node.arguments[0];
+        const resolved = resolveStaticString(firstArg, bindings);
+        if (resolved !== null) {
+          addRef(resolved, firstArg);
+        } else {
+          const prefix = templateStaticPrefix(firstArg, bindings);
+          if (prefix !== null) addRef(prefix, node, { directoryPrefix: true });
+        }
+      } else {
+        // Wrapper `(p) => import(`../../app/${p}`)` already pins a forbidden static directory
+        // even before a call site is analyzed; plain `(p) => import(p)` yields no prefix.
+        const prefix = templateStaticPrefix(node.arguments[0], bindings);
+        if (prefix !== null) addRef(prefix, node, { directoryPrefix: true });
+      }
+    } else if (ts.isCallExpression(node)) {
+      const callee = unwrapExpression(node.expression);
+      if (callee && ts.isIdentifier(callee)) {
+        const wrapper = wrapperDefs.get(callee.text);
+        if (wrapper) {
+          const env = new Map();
+          wrapper.params.forEach((paramName, index) => {
+            if (!paramName) return;
+            const arg = node.arguments[index];
+            if (!arg) return;
+            const value = resolveStaticString(arg, bindings);
+            if (value !== null) env.set(paramName, value);
+          });
+          const resolved = resolveStaticString(wrapper.importArg, bindings, env);
+          if (resolved !== null) {
+            addRef(resolved, callee);
+          } else {
+            const prefix = templateStaticPrefix(wrapper.importArg, bindings, env);
+            if (prefix !== null) addRef(prefix, callee, { directoryPrefix: true });
+          }
+        } else if (aliases.has(callee.text)) {
+          const firstArg = node.arguments[0];
+          if (firstArg) {
+            const resolved = resolveStaticString(firstArg, bindings);
+            if (resolved !== null) addRef(resolved, firstArg);
+          }
+        }
       }
     }
 
@@ -114,47 +356,104 @@ function extractModuleReferences(filePath, sourceText) {
   return refs;
 }
 
-function probeFile(candidateBase) {
-  if (existsSync(candidateBase) && statSync(candidateBase).isFile()) {
-    return candidateBase;
+function safeIsFile(filePath) {
+  try {
+    return statSync(filePath).isFile();
+  } catch {
+    return false;
+  }
+}
+
+function safeIsDirectory(dirPath) {
+  try {
+    return statSync(dirPath).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Case-insensitive path canonicalization against the real directory entries.
+ * On macOS' default case-insensitive filesystem `../../App/brand` resolves to
+ * `app/brand.ts`, but the written spelling hid the layer violation (P3). Walking
+ * the directory tree with a per-run cache returns the on-disk casing on every
+ * platform, so `../Core/x` is judged as the real `core/x` target.
+ */
+function resolveCanonicalPath(rootDir, absPath, dirEntryCache) {
+  const rel = relative(rootDir, absPath);
+  if (rel === "") return rootDir;
+  if (rel.startsWith("..") || rel.startsWith(sep) || /^[A-Za-z]:/.test(rel)) {
+    return null;
+  }
+  const segments = rel.split(sep).filter((segment) => segment && segment !== ".");
+  let current = rootDir;
+  for (const segment of segments) {
+    if (segment === "..") return null;
+    let listing = dirEntryCache.get(current);
+    if (listing === undefined) {
+      try {
+        const exact = new Map();
+        const lower = new Map();
+        for (const entry of readdirSync(current, { withFileTypes: true })) {
+          exact.set(entry.name, entry.name);
+          const key = entry.name.toLowerCase();
+          if (!lower.has(key)) lower.set(key, entry.name);
+        }
+        listing = { exact, lower };
+      } catch {
+        listing = null;
+      }
+      dirEntryCache.set(current, listing);
+    }
+    if (!listing) return null;
+    let actual = listing.exact.get(segment);
+    if (!actual) actual = listing.lower.get(segment.toLowerCase());
+    if (!actual) return null;
+    current = join(current, actual);
+  }
+  return current;
+}
+
+function probeFile(candidateBase, rootDir, dirEntryCache) {
+  const candidates = [candidateBase];
+  for (const ext of RESOLVE_EXTENSIONS) {
+    candidates.push(`${candidateBase}${ext}`);
   }
   for (const ext of RESOLVE_EXTENSIONS) {
-    const withExt = `${candidateBase}${ext}`;
-    if (existsSync(withExt) && statSync(withExt).isFile()) {
-      return withExt;
-    }
-  }
-  for (const ext of RESOLVE_EXTENSIONS) {
-    const asIndex = join(candidateBase, `index${ext}`);
-    if (existsSync(asIndex) && statSync(asIndex).isFile()) {
-      return asIndex;
-    }
+    candidates.push(join(candidateBase, `index${ext}`));
   }
   // Handle TS ESM-style `.js` / `.mjs` specifier pointing to `.ts` / `.tsx` source
-  const ext = extname(candidateBase);
+  const ext = extname(candidateBase).toLowerCase();
   if (ext === ".js" || ext === ".jsx" || ext === ".mjs") {
     const stem = candidateBase.slice(0, -ext.length);
     for (const tsExt of [".ts", ".tsx", ".mts"]) {
-      const mapped = `${stem}${tsExt}`;
-      if (existsSync(mapped) && statSync(mapped).isFile()) {
-        return mapped;
-      }
+      candidates.push(`${stem}${tsExt}`);
+    }
+  }
+  for (const candidate of candidates) {
+    const canonical = resolveCanonicalPath(rootDir, candidate, dirEntryCache);
+    if (canonical && safeIsFile(canonical)) {
+      return canonical;
     }
   }
   return null;
 }
 
-function resolveInternalImport(fromFile, specifier, rootDir) {
-  let baseTarget = null;
+function getSpecifierBase(fromFile, specifier, rootDir) {
   if (specifier.startsWith("./") || specifier.startsWith("../")) {
-    baseTarget = resolve(dirname(fromFile), specifier);
-  } else if (specifier.startsWith("@/")) {
-    baseTarget = resolve(rootDir, specifier.slice(2));
-  } else {
-    return null;
+    return resolve(dirname(fromFile), specifier);
   }
+  if (specifier.startsWith("@/")) {
+    return resolve(rootDir, specifier.slice(2));
+  }
+  return null;
+}
 
-  const resolved = probeFile(baseTarget);
+function resolveInternalImport(fromFile, specifier, rootDir, dirEntryCache) {
+  const baseTarget = getSpecifierBase(fromFile, specifier, rootDir);
+  if (!baseTarget) return null;
+
+  const resolved = probeFile(baseTarget, rootDir, dirEntryCache);
   if (!resolved) {
     return null;
   }
@@ -163,6 +462,16 @@ function resolveInternalImport(fromFile, specifier, rootDir) {
     return null;
   }
   return toPosix(rel);
+}
+
+function resolveInternalDirectory(fromFile, specifierPrefix, rootDir, dirEntryCache) {
+  const baseTarget = getSpecifierBase(fromFile, specifierPrefix, rootDir);
+  if (!baseTarget) return null;
+  const canonical = resolveCanonicalPath(rootDir, baseTarget, dirEntryCache);
+  if (!canonical || !safeIsDirectory(canonical)) return null;
+  const rel = relative(rootDir, canonical);
+  if (rel.startsWith("..") || rel === "") return null;
+  return `${toPosix(rel)}/`;
 }
 
 function getLayer(relPosixPath) {
@@ -252,6 +561,7 @@ export function verifyArchBoundaries(options = {}) {
   const graph = new Map();
   const edgeLines = new Map();
   const violations = [];
+  const dirEntryCache = new Map();
 
   for (const absPath of files) {
     const relPath = toPosix(relative(rootDir, absPath));
@@ -287,12 +597,14 @@ export function verifyArchBoundaries(options = {}) {
         continue;
       }
 
-      const targetRel = resolveInternalImport(absPath, specifier, rootDir);
+      const targetRel = ref.directoryPrefix
+        ? resolveInternalDirectory(absPath, specifier, rootDir, dirEntryCache)
+        : resolveInternalImport(absPath, specifier, rootDir, dirEntryCache);
       if (!targetRel) {
         continue;
       }
 
-      if (!deps.includes(targetRel)) {
+      if (!ref.directoryPrefix && !deps.includes(targetRel)) {
         deps.push(targetRel);
         edgeLines.set(`${relPath}=>${targetRel}`, line);
       }
