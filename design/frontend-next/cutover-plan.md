@@ -8,12 +8,12 @@ source_of_truth: product/app/src-tauri/tauri.next.conf.json
 
 > 本文档记录 Phase 4 第一步实查的 Rust 运行时隔离机制，以及经用户明确授权后执行 Phase 4 第二步（默认桌面构建切流、旧补丁链退役、`~/Applications/OpenLumind.app` 覆盖安装）的操作规程、安全备份与无损回退锚点。
 >
-> **现状纠偏（2026-12-20，第一批本地整合候选 `a03db25c`，基线 `2e35dbbd`）**
+> **现状纠偏（2026-12-20，第二批本地整合候选 `audit-AC-1797714276` @ `5a530d00`，基线 `2e35dbbd`，经第一批 S `a03db25c`、第二批 Z `8edf499b`）**
 > - **切流后已回滚**：Phase 4-C 覆盖安装的 `42dfeb99…` 因真实桌面端仍含演示桩，`~/Applications/OpenLumind.app` 已回滚至上一版可用正式版（`83258131…`，见 [current.json](../status/current.json)）；**禁止未经用户明确指令重新打包/重装**，切流需另行确认。
-> - **第一批本地整合候选（本地隔离）**：基线 `feat/frontend-pure-source` @ `2e35dbbd` → 候选 `audit-S-1797697120` @ `a03db25c`（树 `daab614b…`）；未合回 `feat`/`dev`/`main`、未推送、未打包、未安装，正式门禁 `pending`。复核：`verify:next` 通过（`verify:ipc` 556/556、`verify:arch` 304 文件 0 违规）、静态业务 IPC 234/556、工具契约 8 完整/15 部分/69 缺失、`npm test` 4854/0/2、隔离浏览器 9/9；详见 [接线审计](parity-gap-audit.md) 与 [当日日志](../status/session_log_2026-12-20_第一批本地整合S交接与文档收口.md)。
+> - **第二批本地整合候选（本地隔离）**：基线 `feat/frontend-pure-source` @ `2e35dbbd` → 第一批 S `audit-S-1797697120` @ `a03db25c`（树 `daab614b…`）→ 第二批 Z `audit-Z-1797707243` @ `8edf499b`（树 `8d2f8e6b…`）→ AC 整合候选 `audit-AC-1797714276` @ `5a530d00`（树 `5deaebc9…`）；未合回 `feat`/`dev`/`main`、未推送、未打包、未安装，正式门禁 `pending`，不能上线。AD 本树独立复算：`verify:ipc` 556/556 是生成契约、`verify:arch` 309 文件 0 违规、静态业务 IPC **238/556**（剩余 318，2 unresolved 排除；较 S 234 +4：`session_registry_beat`/`session_registry_put`/`session_registry_remove`/`watchdog_beat`；较基线 231 +7 另含 `git_stash*`，0 移除）、工具契约 **92 = 10 完整/17 部分/65 缺失**（Agent/Plan/Ask 27/14/0，`loadable=0`）、正式门禁 pending rc=6。AC 交付记录（注明来源，非 AD 实跑）：`verify:next` 通过（架构 309 文件零违规）、`npm test` 341 文件 / 4915 项 4913 通过 / 0 失败 / 2 既有跳过（五组专项 4+13+8+9+9=43 已包含）、离线两态 105 文件 / 1080 断言一致、Rust 沿用 Z 1014/0/27 ignored（AC 未重跑）、Chromium 同源双页面与 Web 390×800/1440×900 回归。第一批 S `a03db25c` 复核（234/556、8/15/69、304 文件、`npm test` 4854/0/2、隔离浏览器 9/9）保留为历史快照；详见 [接线审计](parity-gap-audit.md)、[第二批当日日志](../status/session_log_2026-12-20_第二批本地整合AC交接与文档收口.md)与[第一批当日日志](../status/session_log_2026-12-20_第一批本地整合S交接与文档收口.md)。
 > - **旧链已退役，归档实数 23/14**：归档到 `design/archive/legacy-frontend-patch/patches/` 的 `patch_*.py` 为 **23 个**、`scripts/ol_*.js` 为 **14 个**；原 `prepare_dist.sh` 调用的第 24 个补丁 `product/release/managed_bootstrap/patch_managed_models.py` 属 managed_bootstrap，未归档。下文「24 个补丁 / 15 个脚本」为归档前口径，已按审核订正。
-> - **分支事实**：本地 `dev` 与本地跟踪引用 `origin/dev` 同为 `b46392ec`（含切流提交 `8a793bd3`、`3f952e9a`），不含基线 `HEAD`（`2e35dbbd`，领先 `dev` 52 个提交）；本地跟踪 `origin/feat/frontend-pure-source` 为 `901acaec`（基线 `HEAD` 领先 31 个提交）；候选 `a03db25c` 为本地隔离分支，未合回。这些是本地跟踪引用观测，未联网 `fetch`，不代表远端实时；`main`/`origin/main` 冻结于 `6dc2a70e`。2026-12-18 用户对 `dev` 解冻与推送 `origin/dev` 的授权仅属当次，不延续到后续轮次。
-> - **离线门禁数字**：旧 `product/app/dist` 已被静态忽略，无 dist 与残留/占位旧 dist 两态逐项一致：**105 文件，Python 1061/1061 + Node 19 = 1080/1080，rc=0**（下限 105/1080；`test_runtime.py` 7/7：next 1/1 / historical-archive 5/5 / legacy-runtime 1/1，历史子套件不计为 Next 能力）。候选 `a03db25c` 已由 T 组于 2026-12-20 复跑一致。F 组 `2e35dbbd` 单组基线记录保留：旧 dist 残留环境 135 文件 1093/1102 rc=1（25 个唯一失败文件）；无 dist 干净树真实运行 104 文件 1070/1070（`test_runtime.py` 5/5）；脚本模拟无 dist 分支 104 文件 1072/1072（因物理旧 dist 存在使 `test_runtime.py` 跑 7/7，差 2）。详见 [接线审计](parity-gap-audit.md) 与 [06](../development/06_测试守卫与验收.md)。
+> - **分支事实**：本地 `dev` 与本地跟踪引用 `origin/dev` 同为 `b46392ec`（含切流提交 `8a793bd3`、`3f952e9a`），不含基线 `HEAD`（`2e35dbbd`，领先 `dev` 52 个提交）；本地跟踪 `origin/feat/frontend-pure-source` 为 `901acaec`（基线 `HEAD` 领先 31 个提交）；第一批 S `a03db25c`、第二批 Z `8edf499b` 与 AC `5a530d00` 为本地隔离分支，未合回。这些是本地跟踪引用观测，未联网 `fetch`，不代表远端实时；`main`/`origin/main` 冻结于 `6dc2a70e`。2026-12-18 用户对 `dev` 解冻与推送 `origin/dev` 的授权仅属当次，不延续到后续轮次。
+> - **离线门禁数字**：旧 `product/app/dist` 已被静态忽略，无 dist 与残留/占位旧 dist 两态逐项一致：**105 文件，Python 1061/1061 + Node 19 = 1080/1080，rc=0**（下限 105/1080；`test_runtime.py` 7/7：next 1/1 / historical-archive 5/5 / legacy-runtime 1/1，历史子套件不计为 Next 能力）。AC 交付记录（非 AD 实跑）与第一批 S 由 T 组 2026-12-20 复跑同值。F 组 `2e35dbbd` 单组基线记录保留：旧 dist 残留环境 135 文件 1093/1102 rc=1（25 个唯一失败文件）；无 dist 干净树真实运行 104 文件 1070/1070（`test_runtime.py` 5/5）；脚本模拟无 dist 分支 104 文件 1072/1072（因物理旧 dist 存在使 `test_runtime.py` 跑 7/7，差 2）。详见 [接线审计](parity-gap-audit.md) 与 [06](../development/06_测试守卫与验收.md)。
 
 ## 1. Rust 运行时隔离机制实查结论
 
@@ -96,7 +96,7 @@ ls -la "$HOME/.tauri/lumind-ide.key" 2>/dev/null || true
 
 - **本地 `dev` / 跟踪 `origin/dev`**：`b46392ec`（含切流提交 `8a793bd3`、`3f952e9a`；本地跟踪引用，不代表远端实时）
 - **`main` 分支冻结快照**：`6dc2a70e`
-- **`feat/frontend-pure-source` 审计基线快照**：`2e35dbbd`（未合入 `dev`、未推送）；第一批本地整合候选 `audit-S-1797697120` @ `a03db25c`（树 `daab614b…`，本地隔离、未合回/未推送/未安装）
+- **`feat/frontend-pure-source` 审计基线快照**：`2e35dbbd`（未合入 `dev`、未推送）；第一批本地整合候选 `audit-S-1797697120` @ `a03db25c`（树 `daab614b…`）；第二批候选 `audit-Z-1797707243` @ `8edf499b`（树 `8d2f8e6b…`）；AC 整合候选 `audit-AC-1797714276` @ `5a530d00`（树 `5deaebc9…`）；三者均本地隔离、未合回/未推送/未安装，正式门禁 `pending`
 - **已装应用回滚点**：`~/Applications/OpenLumind.app.bak-*`（由 `bash product/scripts/install_app.sh install` 自动生成，可通过 `bash product/scripts/install_app.sh rollback` 一键恢复）；当前应用已回滚至上一版可用正式版，回滚点与 SHA 见 [current.json](../status/current.json)
 
 ---

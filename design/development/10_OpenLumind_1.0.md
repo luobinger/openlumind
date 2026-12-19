@@ -1,12 +1,12 @@
 ---
 status: active
-verified_at: 2026-12-19
+verified_at: 2026-12-20
 source_of_truth: design/status/current.json
 ---
 
 # 10 OpenLumind 1.0
 
-> **现状纠偏（2026-12-20，第一批本地隔离候选 `audit-S-1797697120` @ `a03db25c`，基线 `2e35dbbd`；未合回/未推送/未安装，正式门禁 `pending`）**：正式前端已切换为 `product/app/src-next/` 纯源码（`build:next` -> `dist-next/`）；旧补丁链（`prepare_dist.sh`、`frontend-baseline.zip`、`patch_*.py`、`ol_*.js`）与 `source-release/` 已归档退役，本文中关于 `prepare_dist.sh` / 固定快照 / `source-release` 作为现行发布链的描述均为历史沿革。Phase 4 初次切流包因仍含演示桩已回滚，当前已装包、回滚点与源码差集以 [current.json](../status/current.json) 与 [HANDOFF.md](../status/HANDOFF.md) 为准；未经用户明确指令不得重新打包或重装。历史 `2e35dbbd` 审核基线数字与候选 `a03db25c` 复核实测分别记录在 `current.json` 与 [接线审计](../frontend-next/parity-gap-audit.md)，未混用。
+> **现状纠偏（2026-12-20，第二批本地隔离候选 `audit-AC-1797714276` @ `5a530d00`，树 `5deaebc9…`；经第一批 S `a03db25c`、第二批 Z `8edf499b`，基线 `2e35dbbd`；未合回/未推送/未安装，正式门禁 `pending`，不能上线）**：正式前端已切换为 `product/app/src-next/` 纯源码（`build:next` -> `dist-next/`）；旧补丁链（`prepare_dist.sh`、`frontend-baseline.zip`、`patch_*.py`、`ol_*.js`）与 `source-release/` 已归档退役，本文中关于 `prepare_dist.sh` / 固定快照 / `source-release` 作为现行发布链的描述均为历史沿革。Phase 4 初次切流包因仍含演示桩已回滚，当前已装包、回滚点与源码差集以 [current.json](../status/current.json) 与 [HANDOFF.md](../status/HANDOFF.md) 为准；未经用户明确指令不得重新打包或重装。历史 `2e35dbbd` 审核基线数字、第一批 S `a03db25c` 历史快照与第二批 AC `5a530d00` 复核实测分别记录在 `current.json` 与 [接线审计](../frontend-next/parity-gap-audit.md)，未混用；AC 的 `verify:ipc` 556/556 是生成契约，静态业务 IPC 238/556（剩余 318，2 unresolved 排除），工具契约 10 完整/17 部分/65 缺失，P0-3 等未达项不销账，真实桌面闭环未验收。
 
 v1.0.0 基线是完整对齐 0.14.31、复刻完成度约 90% 的版本，界面和功能与图2一致。这不是"五步最小可用"版本——那套极简 `source-release` 前端曾短暂接管正式发布、导致界面退化，已撤销。开发、构建、验收都以这份完整基线为准，旧参考和上游仍不作日常对照。
 

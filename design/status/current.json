@@ -315,18 +315,128 @@
       "不宣称 npm ci 通过（S/T 使用 pnpm 冻结锁离线安装，两份锁文件解析存在差异）"
     ]
   },
+  "p1_6_p2_9_second_batch_local_integration_ac": {
+    "verified_at": "2026-12-20",
+    "stage": "second_batch_local_integration_candidate_handoff",
+    "status": "local_isolated_candidate_pending_formal_acceptance",
+    "source_record": "AC 组交付记录（任务输入）；AD 组通过 Git、项目守卫与脚本复核可复核实测项，未全量复跑 npm test / 离线 / Rust / Chromium",
+    "baseline": {
+      "ref": "feat/frontend-pure-source",
+      "commit": "2e35dbbd6558ebc17b1c72c92157a9852b54f5e7",
+      "short": "2e35dbbd",
+      "tree": "47f2428d9d53a134df7e37ba80a379951b3db193"
+    },
+    "first_batch": {
+      "ref": "audit-S-1797697120",
+      "commit": "a03db25c7176d6ddd17cdeadddce49bc9e5cf658",
+      "short": "a03db25c",
+      "tree": "daab614b22feb970831d70fa9e991f9f4677115f"
+    },
+    "second_batch_z": {
+      "ref": "audit-Z-1797707243",
+      "commit": "8edf499bd6c78748f33535773677749a6072492e",
+      "short": "8edf499b",
+      "tree": "8d2f8e6b32aba6b2cda94b5389323221a1a4f40f"
+    },
+    "candidate": {
+      "ref": "audit-AC-1797714276",
+      "commit": "5a530d00cdfcc3c9a14c6cc260a3412497833f75",
+      "short": "5a530d00",
+      "tree": "5deaebc960063b21b51ded1941ed01aecf64902b",
+      "parents": [
+        "e6ec31a4ac82bfca716334785083e0af86b85408",
+        "4ae11efb036e0a07528d57ed68ac691db8d54573"
+      ],
+      "merged_to_feat_dev_main": false,
+      "pushed": false,
+      "installed": false,
+      "formal_gate": "pending",
+      "note": "本地隔离候选，未合回 feat/dev/main、未推送、未正式发布或安装，不能上线"
+    },
+    "commit_window": {
+      "s_to_z": "7 non-merge commits + 4 merges; 74 files +5899/-383",
+      "z_to_ac": "2 non-merge commits (78c15c15 AA63, 4ae11efb AB) + 2 merges (e6ec31a4, 5a530d00); 11 files +1477/-51",
+      "s_to_ac": "9 non-merge commits + 6 merges; 78 files +7355/-413",
+      "non_merge_commits": [
+        "2497bce9 U63",
+        "88a92d25 V",
+        "cb24ec13 test/session recovery contract",
+        "28186bd6 W",
+        "65346c83 X",
+        "4028dca1 T docs",
+        "67889f3b W2",
+        "78c15c15 AA63",
+        "4ae11efb AB"
+      ],
+      "untouched": "package.json / package-lock.json / pnpm-lock.yaml / Cargo.lock / product/scripts / product/recon / next_acceptance.txt 0 diff across S..AC"
+    },
+    "implemented_groups": {
+      "U63": "Next app/sessionPresence.ts (Tauri only) wires session_registry_put/beat/remove with serialized put/release; Rust session_registry lock + window ownership + safe ids; conversation_store/recovery.rs publishes recovery mirror only from committed snapshot and repairs corrupted snapshot only from exact committed generation; chat_mirror lock; cb24ec13 adds Next session snapshot recovery contract test. Boundary: chat_mirror_* still not called from Next business code; session_registry_awake/list not wired; real WKWebView multi-window and real crash/restart recovery pending; old macOS private window cross-restart limitation remains.",
+      "V": "Next app/watchdogHeartbeat.ts mounted in App.tsx (Tauri only) sends watchdog_beat every 2s aligned to Rust CHECK_INTERVAL_MS / STALL_THRESHOLD_MS; refcounted, skips in-flight, retries after failure, resumes on visibility/pageshow/focus, disposes cleanly, per-window independent; never calls watchdog_footprint / watchdog_webcontent_terminated, no Worker/background timer; Rust thresholds, native circuit breaker and sleep semantics unchanged (system sleep may still log a stall). Boundary: enables Rust HOST MAIN THREAD STALLED; real device stall/sleep/crash pending.",
+      "X": "task_create/task_get/task_list/task_update wired via desktopToolDispatch/taskToolHandlers/agentTaskStore; host-scoped application storage key openlumind.agentTasks.v1:<profile>:<host session>; does not read/migrate old ol_tasks; explicit failures for read/corrupt/unavailable/write/readback, no memory fallback or overwriting corrupt data; host session bound by ChatOrchestrator; task_get/task_list complete read-only, task_create/task_update partial (only subject/description/taskId/status; activeForm/metadata/scope/owner/addBlocks/addBlockedBy not wired and rejected by capability gate); Plan read-only, Ask zero tools, blocked zero writes, subagent gains no permission. P0-3 not closed.",
+      "AA63": "Web Locks exclusive on the v1 task key covers reread, partial update and write+readback confirmation; rechecks live approval/mode/blocked/cancel/session after waiting; refuses write when Web Locks unavailable while reads stay available. Verified only by two same-origin top-level Chromium pages (interleave/queue/cancel/session change/missing Web Locks); real WKWebView cross-process lock and storage visibility pending; old macOS private window cross-restart limitation remains; old clients/partitions not coordinated.",
+      "W": "React.lazy/loadComponent splits ReaPanel/ModelDialog/WorkflowPanel/GitPanel/EmbeddedBrowserPanel and 13 settings tabs out of entry chunk; removed static barrel re-exports; ModelDialog mounts only when open; fallback store disposed and WorkflowPanel aborted on unmount; verify-next-build fails on INEFFECTIVE_DYNAMIC_IMPORT or missing/preloaded lazy chunks; next-lazy-chunks regression.",
+      "W2": "ModelDialog external store is not disposed on unmount; self-built store created/disposed per effect setup with disposed marker; StrictMode safe; renders only live instance; real browser component regression in next-component-lifecycle + lifecycle harness (settings search locate, quick model menu, WorkflowPanel cancel/unmount with isolated in-memory executor).",
+      "AB": "DialogContent gains optional centered (default unchanged); quick model menu uses single inline positioning rule anchored to trigger/viewport/zoom with left/right clamp, top/bottom flip, maxHeight scroll; rAF anchor follow on move/scroll/resize/CSS zoom; cleanup of rAF/ResizeObserver/listeners/inline styles on close/unmount; full settings restores centered; isolated Web regression at 390x800 and 1440x900 (menu spacing 8px, full settings centered, keyboard restore). Browser regression only, not real device/real model/E2E."
+    },
+    "ad_reverified": [
+      "git baseline/S/Z/AC commits and trees; S->Z->AC ancestry; AC parents e6ec31a4 + 4ae11efb",
+      "node scripts/audit-next-ipc.mjs --json: 238/556 (42.8%), remaining 318, unresolved 2 excluded (app/bootstrap.ts:472:13, features/context/defaultWave3Deps.ts:156:7); --ref a03db25c: 234 -> 238 (+session_registry_beat/session_registry_put/session_registry_remove/watchdog_beat, 0 removed); --ref 2e35dbbd: 231 -> 238 (+git_stash/git_stash_list/git_stash_pop + 4 above, 0 removed); verify:ipc 556/556 is generated contract only",
+      "node scripts/tool-contract-report.mjs --json: catalog 92 = 10 complete + 17 partial + 65 missing; duplicates=[]; declaredNotInCatalog=[]; advertised Agent 27 (10 complete + 17 partial, includes advisor) / Plan 14 (5 complete + 9 partial) / Ask 0 / loadable 0",
+      "node scripts/verify-ipc-contracts.mjs: PASS 556/556 commands across 77 modules (556 domain wrappers, 0 cycles, 0 drift)",
+      "node scripts/verify-arch-boundaries.mjs: OK 309 files verified, 0 violations (maxLines=1200)",
+      "bash product/scripts/next_acceptance_gate.sh ad-check: rc=6 pending refusal",
+      "AC start tracked files 4481; old MANIFEST 4466 entries missing 15 new paths and 40 size changes; MANIFEST regenerated after staging (tracked=4482 with new AD log), stable self-bytes and C-section verified",
+      "doc guards (status consistency 2/2, doc links 3/3, repo hygiene 3/3), JSON duplicate-key check 0, INDEX copy byte-equal, git diff --check, sensitive scan count 0"
+    ],
+    "ac_delivery_record": {
+      "source": "AC 组交付记录（任务输入），不是 AD 实跑",
+      "verify_next": "通过；tsc 0 错误；verify:ipc 556/556 为生成契约；verify:arch 309 文件零违规；verify-next-build OK",
+      "npm_test": "341 个测试文件、4915 项：4913 通过 / 0 失败 / 2 既有跳过（dist-src Vite 源码构建散文守卫与显式只读 A-track 资源实包 CLI 守卫）",
+      "five_special_groups": "4+13+8+9+9=43 无跳过，属已包含的专项复跑，不能重复累加",
+      "run_offline": "两种 dist 状态逐项相同：105 文件，1061 Python + 19 Node = 1080/1080 ALL GREEN；正式门禁 pending 拒绝 rc=6",
+      "rust": "沿用 Z cargo test --locked --lib 1014 passed / 0 failed / 27 ignored；AC 未重跑",
+      "chromium": "两个同源页面确定性交错、排队、取消、会话变化；Web Locks 缺失时拒写保读；真实 WKWebView 跨进程锁和存储可见性待验；旧 macOS 私密窗口跨重启限制不能漏",
+      "web": "390×800 与 1440×900 菜单间距 8px、完整设置居中、键盘恢复；隔离浏览器/Web 回归，不是真机、真实模型或端到端验收",
+      "lockfiles": "pnpm 离线冻结锁；package-lock.json 与 pnpm-lock.yaml 对 @tauri-apps/plugin-store 2.4.3 / 2.4.4 差异保留，未验证 npm ci"
+    },
+    "not_reverified_by_ad": [
+      "npm test 341 文件 / 4915 项（引用 AC 交付记录，AD 未全量复跑）",
+      "run_offline.sh 105 文件 / 1080 断言（引用 AC 交付记录，AD 未重跑）",
+      "Rust cargo test --locked --lib 1014/0/27 ignored（沿用 Z 记录，AC/AD 未重跑）",
+      "Chromium 双页面与 Web 390×800/1440×900 专项回归（引用 AC 交付记录，AD 未重跑）"
+    ],
+    "not_claimed": [
+      "未合回 feat/dev/main、未推送、未正式发布或安装，不能上线",
+      "未验证真实模型、桌面端闭环、回滚或全部 P0/P1 通过",
+      "不把 verify:ipc 556/556 生成契约写成 556 个业务调用；不把 238/556 静态业务调用当作运行时/真机/全产品覆盖",
+      "不把审核时 tool-parity 13/92 与现行 tool-contract-report 10/17/65 当作同口径",
+      "不把历史离线子套件或 1080 断言总数计为 Next 能力",
+      "不宣称 npm ci 通过（使用 pnpm 冻结锁离线安装，两份锁文件解析存在差异）",
+      "不把浏览器/组件回归写成真机、真实模型或端到端验收"
+    ],
+    "remaining_unmet": [
+      "P0-3 等未达项不销账：task_create/task_update 仍部分实现，activeForm/metadata/scope/owner/addBlocks/addBlockedBy 未接线并被门禁拒绝",
+      "工具契约 17 部分 / 65 缺失；search_tools 未接通（loadable=0）；read_skill 仅 name；browser 仅部分 action",
+      "chat_mirror_* 与 session_registry_awake/list 仍未从 Next 业务代码调用；watchdog_footprint/watchdog_webcontent_terminated 保持 Rust 原生；Rust 阈值/熔断/休眠语义未改",
+      "真实 WKWebView 跨进程锁与存储可见性待验；旧 macOS 私密窗口跨重启限制不能漏",
+      "真实桌面端闭环验收未完成（真实模型、WebView、系统选择器、原生拖放、通知、TCC/Keychain、LSP、OAuth、SSH、mitmproxy、在线市场、更新端点）；Phase 3 未真机验收",
+      "语言仅核心界面 zh-CN/en-US；离线 historical-archive 5/5 与 legacy-runtime 1/1 不计为 Next 能力"
+    ]
+  },
   "rollback_backup": "~/Applications/OpenLumind.app.bak-20261219-080104",
-  "latest_session_log": "design/status/session_log_2026-12-20_第一批本地整合S交接与文档收口.md",
-  "latest_session_title": "2026-12-20 第一批本地整合 S 候选交接文档与机器状态复核（a03db25c，基线 2e35dbbd；本地隔离未合并/未推送/未安装）",
+  "latest_session_log": "design/status/session_log_2026-12-20_第二批本地整合AC交接与文档收口.md",
+  "latest_session_title": "2026-12-20 第二批本地整合 AC 候选交接文档与机器状态复核（5a530d00，基线 2e35dbbd；经第一批 S a03db25c、第二批 Z 8edf499b；本地隔离未合并/未推送/未安装）",
   "source_branch": "feat/frontend-pure-source",
   "installed_source_commit": "10dc9af1025af6bbdc33310288fc751cb2b60bef",
   "previous_installed_source_commit": "8a793bd369740296f8fd03effe92f15a55fb9f0b",
-  "latest_code_commit": "feat/frontend-pure-source @ 2e35dbbd（基线未变）；本地隔离候选 audit-S-1797697120 @ a03db25c（树 daab614b…，未合回 feat/dev/main、未推送、未安装）",
+  "latest_code_commit": "feat/frontend-pure-source @ 2e35dbbd（基线未变）；第一批隔离候选 audit-S-1797697120 @ a03db25c（树 daab614b…）；第二批隔离候选 audit-Z-1797707243 @ 8edf499b（树 8d2f8e6b…）；AC 整合候选 audit-AC-1797714276 @ 5a530d00（树 5deaebc9…）；均未合回 feat/dev/main、未推送、未安装",
   "active_worktree_branch": "feat/frontend-pure-source",
   "active_worktree_base_commit": "2e35dbbd",
   "source_base_commit": "802732af",
-  "status_closeout_commit": "第一批本地整合 S 候选交接文档收口：候选 a03db25c（树 daab614b…）相对基线 2e35dbbd，静态业务 IPC 234/556（+git_stash* 3 条），工具契约 8 完整/15 部分/69 缺失，verify:next 304 文件 0 违规，npm 4854/0/2，离线 105 文件 1080 断言两态一致，正式门禁 pending；未合回/未推送/未安装",
-  "head_policy": "feat/frontend-pure-source 基线仍为 2e35dbbd；第一批本地整合候选在隔离分支 audit-S-1797697120 @ a03db25c（树 daab614b…），未合回 feat/dev/main、未推送、未安装。候选静态业务 IPC 调用 234/556（较基线 231 新增 git_stash/git_stash_list/git_stash_pop，0 移除），工具契约分级 92 = 完整 8 + 部分 15 + 缺失 69（Agent 默认 23 / 关顾问 22，Plan 12，Ask 0），与审核时 tool-parity 13/92 不是同口径；正式门禁仍 pending。正式包保持回滚 83258131…dee4f，旧链已退役（归档 23 patch + 14 ol_*.js），暂不打包/重装/切流。main 冻结；本地 dev 与跟踪 origin/dev 同为 b46392ec（含切流提交，不含 2e35dbbd），本地跟踪 origin/feat 为 901acaec，未联网 fetch 不代表远端实时；12-18 授权不延续，本轮未合并/推送。",
+  "status_closeout_commit": "第二批本地整合 AC 候选交接收口：AC 5a530d00（树 5deaebc9…）相对基线 2e35dbbd（经 S a03db25c、Z 8edf499b），verify:ipc 556/556 为生成契约、verify:arch 309 文件 0 违规、静态业务 IPC 238/556（剩余 318，较 S +4、较基线 +7，2 unresolved 排除）、工具契约 92 = 10 完整/17 部分/65 缺失（Agent/Plan/Ask 27/14/0，loadable=0）、npm 4913/0/2 与离线 105 文件 1080 断言两态一致为 AC 交付记录、Rust 沿用 Z 1014/0/27 ignored（AC 未重跑）、正式门禁 pending；P0-3 等未达项未销账；未合回/未推送/未安装",
+  "head_policy": "feat/frontend-pure-source 基线仍为 2e35dbbd；第二批本地整合候选在隔离分支 audit-AC-1797714276 @ 5a530d00（树 5deaebc9…，经第一批 S audit-S-1797697120 @ a03db25c（树 daab614b…）、第二批 Z audit-Z-1797707243 @ 8edf499b（树 8d2f8e6b…）），未合回 feat/dev/main、未推送、未安装，正式门禁 pending，不能上线。AD 本树独立复算：verify:ipc 556/556 是生成契约（77 模块、556 wrappers、0 环、0 drift），不是业务调用数；静态业务 IPC 调用 238/556（42.8%，剩余 318，2 unresolved 排除），较 S 234 新增 session_registry_beat/session_registry_put/session_registry_remove/watchdog_beat 4 条、较基线 231 累计 +7 另含 git_stash/git_stash_list/git_stash_pop、0 移除；工具契约分级 92 = 完整 10 + 部分 17 + 缺失 65（Agent/Plan/Ask 默认静态下发 27/14/0，含部分实现边界，loadable=0），与审核时 tool-parity 13/92 不是同口径；verify:arch 309 文件 0 违规；正式门禁 pending 拒绝 rc=6。AC 交付记录（注明来源，非 AD 实跑）：verify:next 通过；npm test 341 个测试文件 / 4915 项 4913 通过 / 0 失败 / 2 既有跳过（五组专项 4+13+8+9+9=43 已包含不重复累加）；离线两态 105 文件 / 1061 Python + 19 Node = 1080 断言；Rust 沿用 Z 1014/0/27 ignored（AC 未重跑）；Chromium 同源双页面与 Web 390×800/1440×900 回归；真实 WKWebView 跨进程锁与存储可见性待验、旧 macOS 私密窗口跨重启限制不能漏。U63/V 会话恢复与崩溃保护、X/AA63 跟踪任务、W/W2/AB 懒加载与菜单已实现；P0-3 等未达项不销账（task_create/task_update 仍部分，chat_mirror_*/session_registry_awake/list 未从 Next 调用，工具契约 17 部分/65 缺失，search_tools 未接，真实桌面闭环未验收）。正式包保持回滚 83258131…dee4f，旧链已退役（归档 23 patch + 14 ol_*.js），暂不打包/重装/切流。main 冻结；本地 dev 与跟踪 origin/dev 同为 b46392ec（含切流提交，不含 2e35dbbd），本地跟踪 origin/feat 为 901acaec，未联网 fetch 不代表远端实时；12-18 授权不延续，本轮未合并/推送。",
+  "previous_head_policy_first_batch_s": "feat/frontend-pure-source 基线仍为 2e35dbbd；第一批本地整合候选在隔离分支 audit-S-1797697120 @ a03db25c（树 daab614b…），未合回 feat/dev/main、未推送、未安装。候选静态业务 IPC 调用 234/556（较基线 231 新增 git_stash/git_stash_list/git_stash_pop，0 移除），工具契约分级 92 = 完整 8 + 部分 15 + 缺失 69（Agent 默认 23 / 关顾问 22，Plan 12，Ask 0），与审核时 tool-parity 13/92 不是同口径；正式门禁仍 pending。正式包保持回滚 83258131…dee4f，旧链已退役（归档 23 patch + 14 ol_*.js），暂不打包/重装/切流。main 冻结；本地 dev 与跟踪 origin/dev 同为 b46392ec（含切流提交，不含 2e35dbbd），本地跟踪 origin/feat 为 901acaec，未联网 fetch 不代表远端实时；12-18 授权不延续，本轮未合并/推送。",
   "previous_head_policy": "当时已装应用 ~/Applications/OpenLumind.app（2026-12-18 覆盖安装）已对齐 feat/skills-delivery-bundle @ 68650958（lumind-ide 3b22a8b6…、openlumind-brain 1c2c18d3…、openlumind-browser-host e95f1984…、automation-server c8ffe35c…，resource_version 70f1a1aa…，回滚点 OpenLumind.app.bak-20261218-120057）；在 e476272a 基础上合入记忆系统 M1/M2/M4 策略与批处理修复及凭据扫描/去重门槛（e450e885）和 M3 辅助请求协议转换（68650958）；回归门禁、真机 /health HTTP 200 与用户真机端到端验收确认正常运行；未推送；dev (7a0caad1) 与 main (6dc2a70e) 保持冻结。",
   "prompt_enhancement_2026_12_18": {
     "status": "installed",
@@ -693,18 +803,22 @@
     "approved_by": "用户（2026-12-15 冻结 dev/main；2026-12-18 明确授权解冻 dev、快进合入 feat/skills-delivery-bundle 并推送 origin/dev，main 仍冻结；当次授权不延续）",
     "local_refs_observed": {
       "head": "2e35dbbd",
-      "candidate": "a03db25c",
+      "first_batch_s": "a03db25c",
+      "second_batch_z": "8edf499b",
+      "candidate": "5a530d00",
       "dev": "b46392ec",
       "origin_dev_tracking": "b46392ec",
       "origin_feat_tracking": "901acaec",
       "main": "6dc2a70e",
       "origin_main_tracking": "6dc2a70e",
-      "note": "本地跟踪引用观测（未联网 fetch，不代表远端实时）：本地 dev 与跟踪 origin/dev 已含 Phase 4 切流提交 8a793bd3、3f952e9a，但不含 2e35dbbd（feat/frontend-pure-source 基线 HEAD 领先 dev 52 提交、领先跟踪 origin/feat 31 提交）；第一批候选 audit-S-1797697120 @ a03db25c 为本地隔离分支，未合回 feat/dev/main，不计入上述引用关系。"
+      "note": "本地跟踪引用观测（未联网 fetch，不代表远端实时）：本地 dev 与跟踪 origin/dev 已含 Phase 4 切流提交 8a793bd3、3f952e9a，但不含 2e35dbbd（feat/frontend-pure-source 基线 HEAD 领先 dev 52 提交、领先跟踪 origin/feat 31 提交）；第一批候选 audit-S-1797697120 @ a03db25c、第二批候选 audit-Z-1797707243 @ 8edf499b 与 AC 候选 audit-AC-1797714276 @ 5a530d00 均为本地隔离分支，未合回 feat/dev/main，不计入上述引用关系。"
     }
   },
-  "source_delivery": "feat/frontend-pure-source 基线 @ 2e35dbbd 未合入 dev/main、未推送；第一批本地整合候选 audit-S-1797697120 @ a03db25c（树 daab614b…）为本地隔离候选，未合回 feat/dev/main、未推送、未安装，正式门禁 pending。候选相对基线：静态业务 IPC 调用 234/556（+git_stash/git_stash_list/git_stash_pop，0 移除），工具契约分级 8 完整/15 部分/69 缺失（与审核时 tool-parity 13/92 不同口径），Phase 1 i18n 部分落地（仅核心界面）、Phase 2 部分完成、Phase 3 未真机验收；旧链已退役归档，正式包保持切流后回滚，暂不打包/重装/切流。",
+  "source_delivery": "feat/frontend-pure-source 基线 @ 2e35dbbd 未合入 dev/main、未推送；第一批 S audit-S-1797697120 @ a03db25c（树 daab614b…）→ 第二批 Z audit-Z-1797707243 @ 8edf499b（树 8d2f8e6b…）→ AC audit-AC-1797714276 @ 5a530d00（树 5deaebc9…）均为本地隔离候选，未合回 feat/dev/main、未推送、未安装，正式门禁 pending，不能上线。AC 相对基线：verify:ipc 556/556 是生成契约；静态业务 IPC 调用 238/556（剩余 318，2 unresolved 排除；较 S 234 +4、较基线 231 +7，0 移除）；工具契约分级 10 完整/17 部分/65 缺失（Agent/Plan/Ask 27/14/0，与审核时 tool-parity 13/92 不同口径）；U63/V 会话恢复与崩溃保护、X/AA63 跟踪任务、W/W2/AB 懒加载与菜单已实现但 P0-3 等未达项未销账；Phase 1 i18n 部分落地（仅核心界面）、Phase 2 部分完成、Phase 3 未真机验收；旧链已退役归档，正式包保持切流后回滚，暂不打包/重装/切流。",
+  "previous_source_delivery_first_batch_s": "feat/frontend-pure-source 基线 @ 2e35dbbd 未合入 dev/main、未推送；第一批本地整合候选 audit-S-1797697120 @ a03db25c（树 daab614b…）为本地隔离候选，未合回 feat/dev/main、未推送、未安装，正式门禁 pending。候选相对基线：静态业务 IPC 调用 234/556（+git_stash/git_stash_list/git_stash_pop，0 移除），工具契约分级 8 完整/15 部分/69 缺失（与审核时 tool-parity 13/92 不同口径），Phase 1 i18n 部分落地（仅核心界面）、Phase 2 部分完成、Phase 3 未真机验收；旧链已退役归档，正式包保持切流后回滚，暂不打包/重装/切流。",
   "previous_source_delivery": "原 feat/skills-delivery-bundle 已于 2026-12-18 对齐 ~/Applications/OpenLumind.app（83258131…，含 10dc9af1 全部改动），经门槛验证后快进合入 dev 并推送至 origin/dev（390dee6e）；feat/skills-delivery-bundle 及临时 worktree/stash 已清理。",
-  "source_vs_installed": "已装包保持回滚 83258131…dee4f，暂不打包/重装。本地隔离候选 a03db25c（基线 2e35dbbd，树 daab614b…）未合回 feat/dev/main、未推送、未安装：静态业务 IPC 调用 234/556，工具契约 8 完整/15 部分/69 缺失（审核时 13/92 tool-parity 口径另计），不代表全产品覆盖；旧补丁链已归档退役（23 patch + 14 ol_*.js）；语言仅核心界面双语、Phase 2 部分完成、Phase 3 代码合入但未真机验收；真实桌面闭环未验收、正式门禁 pending。",
+  "source_vs_installed": "已装包保持回滚 83258131…dee4f，暂不打包/重装。本地隔离候选 AC 5a530d00（树 5deaebc9…，经 S a03db25c、Z 8edf499b，基线 2e35dbbd）未合回 feat/dev/main、未推送、未安装：verify:ipc 556/556 是生成契约；静态业务 IPC 调用 238/556（剩余 318，2 unresolved 排除），工具契约 10 完整/17 部分/65 缺失（Agent/Plan/Ask 27/14/0，审核时 13/92 tool-parity 口径另计），不代表全产品覆盖；旧补丁链已归档退役（23 patch + 14 ol_*.js）；语言仅核心界面双语、Phase 2 部分完成、Phase 3 代码合入但未真机验收；P0-3 跟踪任务仍部分实现、chat_mirror_*/session_registry_awake/list 未从 Next 调用、真实 WKWebView 跨进程锁与存储可见性待验、真实桌面闭环未验收、正式门禁 pending，不能上线。",
+  "previous_source_vs_installed_first_batch_s": "已装包保持回滚 83258131…dee4f，暂不打包/重装。本地隔离候选 a03db25c（基线 2e35dbbd，树 daab614b…）未合回 feat/dev/main、未推送、未安装：静态业务 IPC 调用 234/556，工具契约 8 完整/15 部分/69 缺失（审核时 13/92 tool-parity 口径另计），不代表全产品覆盖；旧补丁链已归档退役（23 patch + 14 ol_*.js）；语言仅核心界面双语、Phase 2 部分完成、Phase 3 代码合入但未真机验收；真实桌面闭环未验收、正式门禁 pending。",
   "previous_source_vs_installed": "源码领先已装包：~/Applications/OpenLumind.app 仍为 kettu/openlumindapp-2f7fa22 @ 2f7fa22（lumind-ide a89af631…）；feat/skills-delivery-bundle 领先已装包（含 239bd42c 图片成品验收修复与 8bb9d361 Phase 1 CSS 层次优化），隔离 worktree kettu/ui-phase2-transparency @ ec36f440 额外包含 Phase 2.1 macOS 原生窗口透明与 Sidebar 材质链路；主工作区既有 website/ 并发改版未纳入；dev 7a0caad1 / main 6dc2a70e 冻结且未推送。",
   "ui_phase1_phase2_material_2026_12_17": {
     "verified_at": "2026-12-17",
@@ -1039,6 +1153,157 @@
     "offline_recheck": "exit 0 ALL GREEN; 115 files; 703/703 Python + 19/19 Node = 722/722; floor 115/722; SSOT consistency and 0 broken links passed"
   },
   "latest_verified_measurements": {
+    "verified_at": "2026-12-20",
+    "scope": "第二批本地整合候选 audit-AC-1797714276 @ 5a530d00（树 5deaebc9…），基线 feat/frontend-pure-source @ 2e35dbbd（经第一批 S a03db25c、第二批 Z 8edf499b）；本地隔离候选，未合回 feat/dev/main、未推送、未安装，正式门禁 pending，不能上线。",
+    "source_ref": "AD 组 2026-12-20 在本树独立复算 audit-next-ipc / tool-contract / verify:ipc / verify:arch / 正式门禁与文档清单；全量 npm test、离线、Rust 与 Chromium 回归引用 AC 交付记录（任务输入）并注明来源，非 AD 实跑",
+    "verify_next": {
+      "typecheck_errors": 0,
+      "ipc": "556/556",
+      "ipc_modules": 77,
+      "ipc_wrappers": 556,
+      "ipc_cycles": 0,
+      "ipc_drift": 0,
+      "architecture_files": 309,
+      "violations": 0,
+      "build": "passed",
+      "source": "AC 交付记录（verify:next 通过，架构 309 文件零违规）；AD 轻量复跑 verify:ipc 556/556 与 verify:arch 309 文件 0 违规一致"
+    },
+    "npm_test": {
+      "test_files": 341,
+      "total": 4915,
+      "passed": 4913,
+      "failed": 0,
+      "skipped": 2,
+      "skipped_reasons": [
+        "既有 dist-src Vite 源码构建散文守卫",
+        "既有显式只读 A-track 资源实包 CLI 守卫"
+      ],
+      "five_special_groups": "4+13+8+9+9=43 无跳过，属已包含的专项复跑，不能重复累加",
+      "source": "AC 交付记录（AD 未全量复跑）"
+    },
+    "cargo_test_lib": {
+      "passed": 1014,
+      "failed": 0,
+      "ignored": 27,
+      "source": "沿用 Z 8edf499b cargo test --locked --lib 记录；AC/AD 未重跑"
+    },
+    "chromium": {
+      "summary": "两个同源页面确定性交错、排队、取消、会话变化；Web Locks 缺失时拒写保读",
+      "pending_real_wkwebview": "真实 WKWebView 跨进程锁和存储可见性待验；旧 macOS 私密窗口跨重启限制不能漏",
+      "source": "AC 交付记录（AD 未重跑）"
+    },
+    "web_ui": {
+      "summary": "390×800 与 1440×900 菜单间距 8px、完整设置居中、键盘恢复",
+      "source": "AC 交付记录；隔离浏览器/Web 回归，不是真机、真实模型或端到端验收"
+    },
+    "run_offline": {
+      "no_dist_and_old_dist": "两种 dist 状态逐项相同：105 文件，1061 Python + 19 Node = 1080/1080 ALL GREEN",
+      "test_runtime": "7/7（next 1/1；historical-archive 5/5、legacy-runtime 1/1 为历史子套件，不计为 Next 能力）",
+      "source": "AC 交付记录（AD 未重跑）"
+    },
+    "ipc_audit": {
+      "count": 238,
+      "total": 556,
+      "percent": "42.8%",
+      "baseline_ref": "2e35dbbd",
+      "baseline_count": 231,
+      "previous_candidate_s": 234,
+      "added_since_s": [
+        "session_registry_beat",
+        "session_registry_put",
+        "session_registry_remove",
+        "watchdog_beat"
+      ],
+      "removed_since_s": [],
+      "added_since_baseline": [
+        "git_stash",
+        "git_stash_list",
+        "git_stash_pop",
+        "session_registry_beat",
+        "session_registry_put",
+        "session_registry_remove",
+        "watchdog_beat"
+      ],
+      "removed_since_baseline": [],
+      "remaining": 318,
+      "plugins": "6 packages / 18 methods / core drag-drop 1",
+      "unresolved": 2,
+      "unresolved_sites": [
+        "app/bootstrap.ts:472:13",
+        "features/context/defaultWave3Deps.ts:156:7"
+      ],
+      "contract_note": "verify:ipc 556/556 是生成契约，不是 556 个业务调用；238/556 是静态业务调用点，不含 core/ipc 声明/包装，不等于运行时或真机覆盖",
+      "source": "AD 在本树独立复算 audit-next-ipc.mjs --json"
+    },
+    "tool_contract": {
+      "catalog_tools": 92,
+      "complete": 10,
+      "partial": 17,
+      "missing": 65,
+      "complete_names": [
+        "advisor",
+        "edit_file",
+        "find_files",
+        "machine",
+        "multi_edit",
+        "save_skill",
+        "task_get",
+        "task_list",
+        "web_search",
+        "write_file"
+      ],
+      "partial_names": [
+        "bash",
+        "browser",
+        "fs",
+        "git",
+        "list_dir",
+        "lsp",
+        "mcp_server",
+        "pwsh",
+        "read_file",
+        "read_skill",
+        "run_subagent",
+        "search",
+        "task_create",
+        "task_update",
+        "terminal",
+        "update_plan",
+        "web_fetch"
+      ],
+      "advertised": {
+        "agent": 27,
+        "plan": 14,
+        "chat": 0,
+        "loadable": 0
+      },
+      "advertised_note": "Agent 27 = 10 完整 + 17 部分（含 advisor）；Plan 14 = 5 完整 + 9 部分；Ask 0；部分实现边界不销账",
+      "method": "tool-contract-report.mjs（src-next toolContract 生产契约表对照 tools_01431.json）",
+      "source": "AD 在本树独立复算",
+      "note": "审核时 tool-parity.mjs 的 13/92（14.1%）完整实现是内存桩调用口径，与本现行契约分级不同口径，不可混用"
+    },
+    "formal_gate": {
+      "status": "pending",
+      "file": "product/scripts/next_acceptance.txt",
+      "check": "bash product/scripts/next_acceptance_gate.sh ad-check → rc=6，副作用前拒绝"
+    },
+    "remaining_gaps": [
+      "静态业务 IPC 238/556（剩余 318，2 unresolved 排除）与真实运行时/真机/全产品覆盖之间有差距；verify:ipc 556/556 仅为生成契约",
+      "工具契约仍 17 部分支持 / 65 缺失；Agent 默认静态下发 27（含 17 部分）、Plan 14（含 9 部分）、Ask 0；search_tools 未接通，loadable=0（无工具懒加载）",
+      "P0-3 等未达项未销账：task_create/task_update 仅 subject/description/taskId/status，activeForm/metadata/scope/owner/addBlocks/addBlockedBy 未接线并被门禁拒绝；不读旧 ol_tasks、不做迁移",
+      "真实桌面端闭环验收未完成（隔离目录/端口、真实模型、WebView、系统选择器、原生拖放、通知、TCC/Keychain、LSP、OAuth、SSH、mitmproxy、在线市场、更新端点）；Phase 3 未真机验收",
+      "WKWebView 真实跨进程锁与存储可见性待验；旧 macOS 私密窗口跨重启限制不能漏（lib.rs macOS 14+ 具名数据存储，旧系统非持久 incognito）；Web Locks 仅 Chromium 同源双页面验证",
+      "U63/V 只补会话名册心跳/释放、恢复镜像与 UI 主线程心跳；chat_mirror_*、session_registry_awake/list 仍未从 Next 业务代码调用；watchdog_footprint/watchdog_webcontent_terminated 保持 Rust 原生、不从前端重复调用；Rust 阈值/原生熔断/休眠语义未改",
+      "W/W2/AB 为懒加载拆分、ModelDialog 生命周期与快速模型菜单定位修复；仅隔离浏览器/组件回归，不是真机、真实模型或端到端验收",
+      "语言覆盖仅 zh-CN/en-US 的通用设置、设置页框架与工作台核心；其他设置页与部分面板仍为中文并如实标注",
+      "离线历史子套件 historical-archive 5/5 与 legacy-runtime 1/1 不计为 Next 能力，Next 现行子套件仅 next 1/1",
+      "双锁文件版本差异（package-lock.json 与 pnpm-lock.yaml 对 @tauri-apps/plugin-store 2.4.3 / 2.4.4）保留，未验证 npm ci",
+      "候选未合回 feat/dev/main、未推送、未安装/打包，正式门禁 pending，不能上线；已装正式包保持回滚版本"
+    ],
+    "note": "本组只复核并记录候选，未打包、未重装、未合并、未推送；未声明真实模型、桌面端、回滚、完整工具面或全部 P0/P1 通过。"
+  },
+  "previous_verified_measurements_first_batch_s": {
+    "snapshot_note": "第一批本地整合 S 候选（a03db25c）复核快照，已被第二批 AC 候选（5a530d00）取代；保留为有日期的历史快照。",
     "verified_at": "2026-12-20",
     "scope": "第一批本地整合候选 audit-S-1797697120 @ a03db25c（树 daab614b…），基线 feat/frontend-pure-source @ 2e35dbbd；本地隔离候选，未合回 feat/dev/main、未推送、未安装；正式门禁 pending。",
     "source_ref": "T 组 2026-12-20 在临时 HOME 与隔离夹具复跑（pnpm 冻结锁离线安装）；Git/脚本/守卫结果见 session log",

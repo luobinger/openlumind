@@ -9,7 +9,7 @@ OpenLumind 桌面应用工程目录（Tauri v2 + Rust 壳 + 发布前端打包�
 - `src-tauri/`：正式桌面壳（Rust / Tauri v2，crate 与二进制名均为 `lumind-ide`，bundle id 为 `ai.openlumind`），负责本机文件系统、终端、MCP、会话加密落盘、统一出网守卫（`net_guard.rs`）、原生内置浏览器子 `WKWebView`（`embedded_browser.rs`）及随包本地网关生命周期管理。
 - `automation-framework/`：独立桌面/浏览器自动化框架 crate（`automation-server` 隐私遮罩与本地 RPC）。
 - `src-next/`：**正式打包前端纯源码**（React 19 + TS 6 + Vite 8），`npm run verify:next && npm run build:next` 输出 `dist-next/`，不手工直接编辑构建产物。
-- `src/` + `test/`：历史源码与前端契约/回归测试套件（第一批候选 `a03db25c` 实测 `npm test` 4856 项：4854 通过 / 0 失败 / 2 跳过；历史 `2e35dbbd` 审核基线 4567 项：审核主仓 4566 通过 / 1 跳过，无 `dist-src` 干净树 4565 通过 / 2 跳过）；改发布界面行为时应修改 `src-next/` 与 `src-tauri/`，不能只改 `src/`。
+- `src/` + `test/`：历史源码与前端契约/回归测试套件（第二批 AC 候选 `5a530d00` 的 AC 交付记录 `npm test` 341 个测试文件、4915 项：4913 通过 / 0 失败 / 2 既有跳过，AD 未全量复跑；第一批候选 `a03db25c` 实测 4856 项：4854 通过 / 0 失败 / 2 跳过；历史 `2e35dbbd` 审核基线 4567 项：审核主仓 4566 通过 / 1 跳过，无 `dist-src` 干净树 4565 通过 / 2 跳过）；改发布界面行为时应修改 `src-next/` 与 `src-tauri/`，不能只改 `src/`。
 - 旧补丁链（`product/release/frontend-baseline.zip`、`prepare_dist.sh`、`patch_*.py`、`ol_*.js`）与 `source-release/`：已归档至 `design/archive/` 并退役，**不进入正式发布包**；`product/release/frontend/ui/` 与 `agent/` 仍被 `src-next` 图标与测试引用，保留原位。
 - `AGENT_LOOP_REBUILD.md`：保留于此供 `test/prefix-cache.test.mjs` 做文档-代码一致性守卫；其余上游历史诊断/审计报告已归档至 `design/archive/upstream_michael_docs/`。
 
