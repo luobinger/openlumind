@@ -13,7 +13,8 @@
  */
 
 import type { GatewayClient, GatewayHeaderOptions, SseEvent } from "../../core/gateway";
-import type { ApprovalMode, GateDecision, SecurityGateRequest } from "../../core/security";
+import { createLoopApproval, type AgentApprovalOptions } from "./approvalPolicy";
+import type { GateDecision, SecurityGateRequest } from "../../core/security";
 import type { AbortScope } from "../../shared/disposable";
 import { createAbortScope } from "../../shared/disposable";
 import {
@@ -109,7 +110,7 @@ export type SubagentModelProvider = (
   input: SubagentModelProviderInput,
 ) => Promise<ModelTurnOutput>;
 
-export interface SubagentRunnerOptions {
+export interface SubagentRunnerOptions extends AgentApprovalOptions {
   readonly gatewayClient?: Pick<GatewayClient, "streamChatCompletions">;
   readonly toolDispatch?: (
     call: AgentToolCall,
@@ -125,7 +126,6 @@ export interface SubagentRunnerOptions {
   readonly maxDepth?: number;
   readonly maxRounds?: number;
   readonly maxConcurrent?: number;
-  readonly mode?: ApprovalMode;
   readonly securityGate?: (request: SecurityGateRequest) => GateDecision;
   readonly requestApproval?: (
     call: AgentToolCall,
@@ -602,6 +602,7 @@ export function createSubagentRunner(options: SubagentRunnerOptions = {}): Subag
         }));
       };
 
+      const approval = createLoopApproval(options, options.securityGate);
       const dispatch = async (
         call: AgentToolCall,
         signal: AbortSignal,
@@ -614,6 +615,9 @@ export function createSubagentRunner(options: SubagentRunnerOptions = {}): Subag
           model: model || undefined,
           toolName: call.type,
         });
+
+        const refusal = approval.beforeDispatch(signal);
+        if (refusal) return refusal;
 
         // 递归 subagent 调用自动走本调度器并递增 depth，受 maxDepth 硬拦截。
         if (call.type === "subagent" || call.type === "run_subagent") {
@@ -654,9 +658,9 @@ export function createSubagentRunner(options: SubagentRunnerOptions = {}): Subag
         ledger,
         model: modelTurnProvider,
         dispatch,
-        securityGate: options.securityGate,
+        securityGate: approval.securityGate,
         requestApproval: options.requestApproval,
-        mode: options.mode ?? "auto",
+        mode: approval.mode,
         maxRounds,
         signal: taskAbort.signal,
       });
