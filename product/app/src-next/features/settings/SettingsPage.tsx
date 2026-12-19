@@ -203,7 +203,9 @@ export function SettingsPage({
       const target = event.target;
       if (
         document.querySelector('dialog[open], [role="dialog"][data-state="open"], [role="alertdialog"]') ||
-        (target instanceof Element && target.closest(".ol-settings-select.is-open"))
+        (target instanceof Element && target.closest(".ol-settings-select.is-open")) ||
+        // 改键录入中的 Esc 只取消录入；父级监听可能先于快捷键页的 capture 注册。
+        document.querySelector('[data-shortcut-recording="true"]')
       ) {
         return;
       }

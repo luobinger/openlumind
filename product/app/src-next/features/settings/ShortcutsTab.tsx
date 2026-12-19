@@ -162,6 +162,7 @@ export function ShortcutsTab(_props: SettingsTabComponentProps) {
               </div>
               <button
                 className={`btn btn--sm shortcut-row__change${isRecording ? " is-recording" : ""}`}
+                data-shortcut-recording={isRecording ? "true" : undefined}
                 type="button"
                 disabled={!canEdit || (interactionBusy && !isRecording)}
                 onClick={() => {
