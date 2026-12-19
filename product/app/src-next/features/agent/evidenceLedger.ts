@@ -14,26 +14,24 @@ import {
 } from "../../core/security";
 import { isMachineReadOnlyProbeAction } from "./machineTool";
 import { isTermtaskStarting } from "./termtaskState";
+import {
+  BROWSER_TOOL_NAMES,
+  COMMAND_TOOL_TYPES,
+  type AgentToolCall,
+  LSP_READ_ACTIONS,
+  MCP_TOOL_NAMES,
+  READ_ONLY_TOOL_TYPES,
+  TERMINAL_TASK_TOOL_NAMES,
+  commandForCall,
+  isBrowserReadOnlyCall,
+  isMcpReadOnlyCall,
+  isTerminalCommandCall,
+  isTerminalReadCall,
+  isTerminalWriteCall,
+  normalizeToolType,
+} from "./toolClassification";
 
-export interface AgentToolCall {
-  readonly type: string;
-  readonly action?: string;
-  readonly op?: string;
-  readonly method?: string;
-  readonly command?: string;
-  readonly cmd?: string;
-  readonly cwd?: string;
-  readonly path?: string;
-  readonly from?: string;
-  readonly to?: string;
-  readonly dest?: string;
-  readonly paths?: readonly string[];
-  readonly url?: string;
-  readonly branch?: string;
-  readonly mode?: string;
-  readonly mcpReadOnly?: boolean;
-  readonly [key: string]: unknown;
-}
+export type { AgentToolCall };
 
 export interface ReceiptLike {
   readonly ok?: boolean;
@@ -130,21 +128,6 @@ export interface CompletionGateResult {
   readonly goalRev: number;
 }
 
-const COMMAND_TYPES = new Set([
-  "cmd",
-  "bash",
-  "pwsh",
-  "run_cmd",
-  "run_command",
-  "shell",
-  "exec_command",
-  "task_run_capture",
-  "termtask",
-  "docker_compose_up",
-  "browser",
-  "devpreview",
-]);
-
 const PURE_DOC_EXT =
   /\.(?:md|markdown|txt|csv|tsv|rst|rtf|pptx|docx|xlsx|pdf|png|jpe?g|webp|gif|bmp|ico|svg)$/i;
 const FILE_WRITE_TYPES = new Set([
@@ -192,6 +175,7 @@ const WRITE_TYPES = new Set([
   "game_scaffold",
   "web_scaffold",
   "saveskill",
+  "save_skill",
 ]);
 
 const GIT_MUTATIONS = new Set([
@@ -227,28 +211,6 @@ const SYSTEM_READ_ONLY_OPS = new Set(["frontmost", "apps", "windows", "menu_item
 const AUTOMATION_READ_ONLY_RE =
   /(?:^|\.)(?:get|read|list|status|inspect|nodes|check|screenshot|capture|position|info|wait|ocr|resolve|probe|elements|marked|displays)$/i;
 
-const READ_ONLY_TOOL_TYPES = new Set([
-  "read_file",
-  "read_text_file",
-  "read",
-  "list_dir",
-  "read_dir",
-  "list_project_files",
-  "find_by_name",
-  "find_files",
-  "find_files_scan",
-  "grep_search",
-  "search",
-  "search_in_project",
-  "view_file",
-  "plan",
-  "think",
-  "guide",
-  "current_time",
-  "search_tools",
-  "termlist",
-]);
-
 function callAction(call: AgentToolCall): string {
   const argsAction =
     call.args && typeof call.args === "object"
@@ -263,15 +225,21 @@ export function isWriting(call: AgentToolCall | null | undefined): boolean {
   if (!call) {
     return false;
   }
-  const type = call.type;
+  const type = normalizeToolType(call.type);
+  // 终端工具按真实动作判定：write/send/close/stop/cancel 与未识别动作都是写入，
+  // 只有明确只读动作（list/running/output/history/cwd 等）才不算写。
+  if (TERMINAL_TASK_TOOL_NAMES.has(type)) {
+    return !isTerminalReadCall(call);
+  }
+  // MCP 的只读性只认调用对象上的本地可信声明；普通 mcp_call* 缺省按会写处理。
+  if (MCP_TOOL_NAMES.has(type)) {
+    return !isMcpReadOnlyCall(call);
+  }
   if (type === "git") {
     return GIT_MUTATIONS.has(String(call.op ?? "")) || (call.op === "branch" && Boolean(call.branch));
   }
   if (type === "worktree" || type === "sessionworktree") {
     return call.action !== "list";
-  }
-  if (type === "mcp") {
-    return call.mcpReadOnly !== true;
   }
   if (type === "gh") {
     return !GH_READS.has(String(call.op ?? ""));
@@ -295,13 +263,19 @@ export function isCommand(call: AgentToolCall | null | undefined): boolean {
   if (!call) {
     return false;
   }
-  if (call.type === "git") {
+  const type = normalizeToolType(call.type);
+  if (type === "git") {
     return !isWriting(call);
   }
-  if (call.type === "worktree" || call.type === "sessionworktree") {
+  if (type === "worktree" || type === "sessionworktree") {
     return false;
   }
-  return COMMAND_TYPES.has(call.type);
+  // termtask write/send 的 data/input/text 就是送进 PTY 的命令；
+  // 旧 termtask 带 command 字段的调用仍按命令处理，保持既有证据链。
+  if (TERMINAL_TASK_TOOL_NAMES.has(type)) {
+    return isTerminalCommandCall(call);
+  }
+  return COMMAND_TOOL_TYPES.has(type);
 }
 
 export function keepsEvidence(call: AgentToolCall | null | undefined): boolean {
@@ -330,22 +304,49 @@ export function isReadOnlyQueryCall(call: AgentToolCall | null | undefined): boo
   if (!call) {
     return false;
   }
-  if (call.type === "machine") {
+  const type = normalizeToolType(call.type);
+  const raw = call as Record<string, unknown>;
+  if (type === "machine") {
     return isMachineReadOnlyProbeAction(callAction(call));
   }
-  if (READ_ONLY_TOOL_TYPES.has(call.type)) {
+  // 终端按真实动作分类：只有明确的只读查询放行，write/send/未知动作一律 fail-closed。
+  if (TERMINAL_TASK_TOOL_NAMES.has(type)) {
+    return isTerminalReadCall(call);
+  }
+  // MCP 只读性只看调用对象上的本地可信声明（模型参数在 toolLoop 入口已剥离）。
+  if (MCP_TOOL_NAMES.has(type)) {
+    return isMcpReadOnlyCall(call);
+  }
+  // 浏览器只有明确观察动作算只读；check/peek/eval 等脚本入口不可按名字放行。
+  if (BROWSER_TOOL_NAMES.has(type)) {
+    return isBrowserReadOnlyCall(type, raw);
+  }
+  if (type === "lsp") {
+    return LSP_READ_ACTIONS.has(callAction(call));
+  }
+  if (READ_ONLY_TOOL_TYPES.has(type)) {
     return true;
   }
-  if (isWriting(call) || isCommand(call) || call.type === "workflow") {
+  if (isWriting(call) || isCommand(call) || type === "workflow") {
     return false;
   }
-  if (call.type === "app") {
+  if (type === "app") {
     return APP_READ_ONLY_ACTIONS.has(callAction(call));
   }
-  if (call.type === "system") {
+  if (type === "system") {
     return SYSTEM_READ_ONLY_OPS.has(callAction(call));
   }
-  return true;
+  if (type === "gh") {
+    return !isWriting(call);
+  }
+  if (type === "worktree" || type === "sessionworktree") {
+    return !isWriting(call);
+  }
+  if (type === "automation" || type === "computer") {
+    return !isWriting(call);
+  }
+  // 未识别工具/动作不认作只读：阻塞态拒绝、strict 档继续审批，避免新工具默认绕过门禁。
+  return false;
 }
 
 export function mutationTargets(call: AgentToolCall | null | undefined): string[] {
@@ -670,14 +671,17 @@ export function inspectReceipt(
   if (receipt?.failure?.attempted === false || receipt?.attempted === false) {
     return null;
   }
-  const command = String(call.command ?? call.cmd ?? "").trim();
+  // 与门禁/执行使用同一命令提取：终端写读 data/input/text，不读诱饵 command。
+  const command = String(commandForCall(call) ?? "").trim();
   const checkType = isCommand(call) ? classifyCheckCommand(command) : null;
   if (!checkType) {
     return null;
   }
 
   const kind: "test" | "build" = checkType === "typecheck" ? "build" : checkType;
-  const base = call.cwd && call.cwd !== "." ? resolveDir(root, call.cwd) : normalizeWorkspaceRoot(root) || root;
+  // 终端写 handler 不读取 cwd；模型塞进来的 cwd 只是诱饵，不能把证据键挪到别的目录。
+  const effectiveCwd = isTerminalWriteCall(call) ? undefined : call.cwd;
+  const base = effectiveCwd && effectiveCwd !== "." ? resolveDir(root, effectiveCwd) : normalizeWorkspaceRoot(root) || root;
   const { dir, command: body } = splitCd(command);
   const key = JSON.stringify([dir ? resolveDir(base, dir) : base, body]);
   const code = receipt?.exitCode ?? receipt?.code;
