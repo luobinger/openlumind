@@ -7,6 +7,7 @@ import type { AssistantHeaderTab } from "@/features/chat";
 export interface AssistantSessionLike {
   readonly id: string;
   readonly title: string;
+  readonly project?: string;
 }
 
 export type CloseAssistantTabResult =
@@ -36,6 +37,7 @@ export function buildAssistantTabs(
     .map((session) => ({
       id: session.id,
       title: session.title || "新会话",
+      ...(session.project?.trim() ? { project: session.project.trim() } : {}),
       active: session.id === activeSessionId,
       closable: true,
     }));
@@ -44,6 +46,7 @@ export function buildAssistantTabs(
     openTabs.unshift({
       id: activeSessionId,
       title: matched?.title || "新会话",
+      ...(matched?.project?.trim() ? { project: matched.project.trim() } : {}),
       active: true,
       closable: true,
     });

@@ -27,9 +27,34 @@
   font-family: var(--ol-mono);
 }
 
-:root:not([data-game="on"]) {
-  --ol-accent-2: color-mix(in srgb, var(--accent-2) 52%, var(--ol-muted));
+/* Preflight 清掉了列表符号。限定到 Markdown 正文，避免给工具卡和操作菜单加圆点。 */
+:root:not([data-game="on"]) :is(.chat, .ol-reading-preview) .msg :is(.msg__body, .agent-seg, .md-stream-tail) {
+  --ol-accent-2: var(--ol-marker, color-mix(in srgb, var(--accent-2) 52%, var(--ol-muted)));
+  & > ul { list-style-type: disc; }
+  & > ol { list-style-type: decimal; }
+  & > ul > li::marker { color: var(--ol-accent-2, var(--ol-muted)); font-weight: 500; }
+  & > :is(ul, ol) > li[data-task] { list-style: none; }
 }
+
+/* 历史系统提示也由 MarkdownView 渲染，沿用紧凑排版。助手正文和样张随阅读设置缩放。 */
+:root:not([data-game="on"]) .chat .msg.system .msg__body {
+  color: var(--ol-text);
+  font: 13px/1.65 var(--ol-font);
+  overflow-wrap: anywhere;
+  & > h3 { color: var(--ol-ink); font-size: 14px; font-weight: 650; margin: 16px 0 6px; }
+  & > h4 { color: var(--ol-ink); font-size: 13.5px; font-weight: 650; margin: 16px 0 6px; }
+  & > :is(h3, h4):first-child { margin-top: 0; }
+  & > :is(p, ul, ol):not(:last-child) { margin: 0 0 8px; }
+  & > :is(ul, ol) { padding-inline-start: 1.55em; }
+  & :not(pre) > code:not(.hljs) {
+    font-family: var(--ol-mono);
+    font-size: 12.5px;
+    background: var(--ol-snippet-bg, var(--ol-soft));
+    padding: .12em .42em;
+    border-radius: 5px;
+  }
+}
+
 /* 旧主题对 .agent-card-group 内的片段单独提高了优先级。历史直接子节点和流式片段必须同时命中。 */
 /* :is 以实际最深的卡片容器为权重基准，覆盖 v2 中逐段指定的标题字号。 */
 :root:root:not([data-game="on"]) :is(.chat, .ol-reading-preview)
@@ -56,18 +81,16 @@
   & > h1 { color: var(--ol-title); font-size: 1.3125em; font-weight: 700; margin: calc(var(--ol-gap) + 12px) 0 8px; }
   & > h2 { color: var(--ol-title); font-size: 1.125em; font-weight: 700; margin: calc(var(--ol-gap) + 10px) 0 8px; }
   & > h2:not(:first-child) { margin-top: calc(var(--ol-gap) + 14px); padding-top: 12px; border-top: 1px solid var(--ol-line); }
-  & > h3 { color: var(--ol-ink); font-size: 14px; font-weight: 650; margin: 16px 0 6px; }
-  & > h4 { color: var(--ol-ink); font-size: 13.5px; font-weight: 650; margin: 16px 0 6px; }
+  & > h3 { color: var(--ol-title); font-size: 1.0625em; font-weight: 650; margin: calc(var(--ol-gap) + 8px) 0 6px; }
+  & > h4 { color: var(--ol-section); font-size: 1em; font-weight: 650; margin: calc(var(--ol-gap) + 6px) 0 5px; }
   & > h5 { color: var(--ol-ink); font-size: .95em; font-weight: 650; margin: calc(var(--ol-gap) + 4px) 0 4px; }
   & > h6 { color: var(--ol-muted); font-size: .9em; font-weight: 600; letter-spacing: .02em; margin: calc(var(--ol-gap) + 2px) 0 4px; }
   & > :is(h1, h2, h3, h4, h5, h6) :is(strong, b, em) { color: inherit; font-weight: inherit; }
   & > :is(h1, h2, h3, h4, h5, h6):first-child { margin-top: 0; }
-  & > :is(p, ul, ol) { line-height: 1.65; }
-  & > :is(p, ul, ol):not(:last-child) { margin: 0 0 8px; }
+  & > :is(p, ul, ol):not(:last-child) { margin: 0 0 var(--ol-gap); }
   & > :is(p, ul, ol):last-child { margin-bottom: 0; }
-  & > :is(ul, ol) { padding-inline-start: 1.55em; }
-  & > :is(ul, ol) li { line-height: 1.65; margin-block: 5px; padding-inline-start: .2em; }
-  & > ul > li::marker { color: var(--ol-accent-2, var(--ol-muted)); font-weight: 500; }
+  & > :is(ul, ol) { padding-inline-start: 1.8em; }
+  & > :is(ul, ol) li { margin-block: calc(var(--ol-gap) * .75); padding-inline-start: .25em; }
   & > ol > li::marker { color: var(--ol-marker, var(--ol-muted)); font-weight: 500; font-variant-numeric: tabular-nums; }
   & > :is(ul, ol) :is(p, ul, ol) { margin-block: .25em; }
   & > hr { margin-block: calc(var(--ol-gap) + 8px); border: 0; border-top: 1px solid var(--ol-line); }
@@ -280,16 +303,15 @@
   & :not(pre) > code:not(.hljs) {
     color: var(--ol-ink);
     background: var(--ol-snippet-bg, var(--ol-soft));
-    border: 1px solid color-mix(in srgb, var(--ol-line) 65%, transparent);
     /* font 简写会重置外层 strong 的字重，长路径在窄栏还要允许跨行换行。 */
     font-family: var(--ol-mono);
     font-weight: inherit;
-    font-size: 12.5px;
-    line-height: 1.5;
+    font-size: .9em;
+    line-height: 1.55;
     white-space: break-spaces;
     -webkit-box-decoration-break: clone;
     box-decoration-break: clone;
-    padding: .12em .42em;
+    padding: .1em .36em;
     border-radius: 5px;
     overflow-wrap: anywhere;
   }

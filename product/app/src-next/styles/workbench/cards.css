@@ -933,7 +933,7 @@
   height: 38px;
   flex: none;
   min-width: 0;
-  padding-left: 6px;
+  padding-left: 0;
   gap: 0;
   background: var(--ol-card);
   border-bottom: 1px solid var(--ol-line);
@@ -946,11 +946,11 @@
   flex: 1 1 auto;
   min-width: 0;
   height: 100%;
-  gap: 2px;
+  gap: 3px;
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
-  padding-right: 4px;
+  padding: 4px 8px;
 }
 
 :root:not([data-game="on"]) .wb-assistant-header .wb-session-strip::-webkit-scrollbar {
@@ -961,11 +961,12 @@
   display: inline-flex;
   align-items: center;
   flex: 0 0 auto;
-  max-width: 168px;
-  height: 28px;
+  max-width: 220px;
+  height: 29px;
   gap: 4px;
-  padding: 0 6px 0 10px;
-  border-radius: 7px;
+  padding: 0 6px 0 12px;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
   font-size: 12.5px;
   font-weight: 500;
   color: var(--ol-muted);
@@ -986,9 +987,13 @@
 }
 
 :root:not([data-game="on"]) .wb-assistant-header .wb-session-tab-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   min-width: 0;
   flex: 1 1 auto;
-  height: 100%;
+  align-self: center;
+  height: 18px;
   padding: 0;
   text-align: left;
   font-size: inherit;
@@ -999,28 +1004,63 @@
   cursor: pointer;
 }
 
+:root:not([data-game="on"]) .wb-assistant-header .wb-session-tab-label {
+  min-width: 0;
+}
+
+:root:not([data-game="on"]) .wb-assistant-header .wb-session-project {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 1 auto;
+  max-width: 96px;
+  min-width: 0;
+  gap: 3px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--ol-ink) 6%, transparent);
+  color: var(--ol-muted);
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+:root:not([data-game="on"]) .wb-assistant-header .wb-session-project .wb-icon {
+  flex: none;
+  width: 10px;
+}
+
+:root:not([data-game="on"]) .wb-assistant-header .wb-session-project .wb-icon svg {
+  width: 10px;
+  height: 10px;
+}
+
+:root:not([data-game="on"]) .wb-assistant-header .wb-session-tab.wb-session-tab--active .wb-session-project {
+  color: var(--ol-cool);
+}
+
 :root:not([data-game="on"]) .wb-assistant-header .wb-session-tab-close {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
-  width: 16px;
-  height: 16px;
-  padding: 0;
+  width: 18px;
+  height: 18px;
+  margin-left: 2px;
+  padding: 0 3px;
   border: 0;
   border-radius: 4px;
-  font-size: 14px;
+  font-size: 15px;
   line-height: 1;
   color: var(--ol-muted);
   background: transparent;
-  opacity: 0.55;
+  opacity: 0.7;
   cursor: pointer;
 }
 
 :root:not([data-game="on"]) .wb-assistant-header .wb-session-tab-close:hover {
   opacity: 1;
-  color: var(--ol-ink);
-  background: color-mix(in srgb, var(--ol-ink) 8%, transparent);
+  color: var(--ol-danger-on);
+  background: var(--ol-danger);
 }
 
 :root:not([data-game="on"]) .wb-assistant-header .wb-session-new {
@@ -1028,10 +1068,10 @@
   place-items: center;
   flex: 0 0 auto;
   width: 26px;
-  height: 26px;
+  height: 28px;
   margin-left: 2px;
   border: 0;
-  border-radius: 6px;
+  border-radius: 7px;
   font-size: 16px;
   color: var(--ol-muted);
   background: transparent;
@@ -1088,21 +1128,21 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 10px;
-  margin-top: 6px;
-  padding: 2px 4px;
-  font-family: var(--ol-mono);
-  font-size: 11px;
-  line-height: 1.4;
+  gap: 6px 12px;
+  margin-top: 8px;
+  padding: 0;
+  font-family: var(--ol-ui);
+  font-size: 13.5px;
+  line-height: 1.5;
   font-variant-numeric: tabular-nums;
   color: var(--ol-muted);
-  opacity: 0.78;
+  opacity: 0.86;
 }
 
 :root:not([data-game="on"]) .ol-msg-meta-item {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   white-space: nowrap;
 }
 
@@ -1111,15 +1151,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-top: 2px;
-  padding-top: 2px;
-  opacity: 0.74;
-  transition: opacity var(--ol-fast);
-}
-
-:root:not([data-game="on"]) .msg.assistant:hover .ol-msg-actions,
-:root:not([data-game="on"]) .msg.assistant:focus-within .ol-msg-actions {
-  opacity: 1;
+  margin-top: 6px;
+  padding-top: 0;
 }
 
 :root:not([data-game="on"]) .ol-msg-actions-group {
@@ -1132,22 +1165,33 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 24px;
-  min-width: 24px;
-  gap: 4px;
-  padding: 0 6px;
+  width: 26px;
+  height: 26px;
+  min-width: 26px;
+  gap: 0;
+  padding: 0;
   border: 0;
-  border-radius: 6px;
-  font-size: 11.5px;
+  border-radius: 7px;
   color: var(--ol-muted);
   background: transparent;
   cursor: pointer;
   transition: background-color var(--ol-fast), color var(--ol-fast);
 }
 
+:root:not([data-game="on"]) .ol-msg-action-btn svg {
+  width: 16px;
+  height: 16px;
+}
+
 :root:not([data-game="on"]) .ol-msg-action-btn:hover:not(:disabled) {
   background: var(--ol-soft);
   color: var(--ol-ink);
+}
+
+:root:not([data-game="on"]) .ol-msg-action-btn:focus-visible,
+:root:not([data-game="on"]) .ol-msg-more-menu > button:focus-visible {
+  outline: 2px solid var(--ol-cool);
+  outline-offset: 1px;
 }
 
 :root:not([data-game="on"]) .ol-msg-action-btn:disabled {
@@ -1170,36 +1214,37 @@
 }
 
 :root:not([data-game="on"]) .ol-msg-more-menu {
-  position: absolute;
-  right: 0;
-  bottom: calc(100% + 4px);
-  z-index: 25;
-  min-width: 132px;
-  padding: 4px;
+  position: fixed;
+  z-index: 10030;
+  min-width: 190px;
+  padding: 5px;
   border: 1px solid var(--ol-line);
-  border-radius: 10px;
+  border-radius: 14px;
   background: var(--ol-glass);
-  box-shadow: var(--ol-highlight), var(--ol-float);
+  box-shadow: var(--ol-highlight), var(--ol-overlay);
   backdrop-filter: var(--ol-blur);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
 :root:not([data-game="on"]) .ol-msg-more-menu > button {
   display: flex;
   align-items: center;
   width: 100%;
-  height: 28px;
-  gap: 7px;
-  padding: 0 8px;
+  height: 30px;
+  gap: 8px;
+  padding: 0 9px;
   border: 0;
-  border-radius: 6px;
-  font-size: 12px;
+  border-radius: 7px;
+  font: 400 13px/1.5 var(--ol-ui);
   color: var(--ol-text);
   background: transparent;
   cursor: pointer;
 }
 
 :root:not([data-game="on"]) .ol-msg-more-menu > button:hover:not(:disabled) {
-  background: var(--ol-soft);
+  background: var(--ol-selected);
   color: var(--ol-ink);
 }
 
@@ -1210,9 +1255,9 @@
 
 /* Composer polish, SVG context usage ring, and mascot positioning */
 :root:not([data-game="on"]) .wb-composer-wrap .wb-composer {
-  border-radius: 20px;
-  padding: 6px 8px 6px 6px;
-  border-color: color-mix(in srgb, var(--ol-ink) 14%, transparent);
+  border-radius: 18px;
+  padding: 4px 4px 4px 0;
+  border-color: color-mix(in srgb, var(--ol-ink) 19%, transparent);
   box-shadow: var(--ol-highlight), var(--ol-float);
 }
 
@@ -1226,31 +1271,67 @@
 }
 
 :root:not([data-game="on"]) .wb-composer-wrap .wb-composer textarea {
-  padding: 8px 10px 4px;
-  font-size: 14px;
-  line-height: 1.55;
+  min-height: 36.5px;
+  max-height: 168px;
+  padding: 10px 12px 4px;
+  font: 400 15px/1.5 var(--ol-ui);
 }
 
 :root:not([data-game="on"]) .wb-composer-wrap .wb-composer-tools {
   display: flex;
   align-items: center;
-  gap: 6px;
-  height: 34px;
-  padding: 2px 2px 2px 6px;
+  gap: 8px;
+  height: 38px;
+  padding: 4px 4px 4px 8px;
 }
 
 :root:not([data-game="on"]) .wb-composer-wrap .wb-composer-tools > button:first-child {
-  width: 26px;
-  height: 26px;
-  margin-right: 0;
+  width: 20px;
+  height: 30px;
+  margin-right: -8px;
+  border-radius: 8px;
+}
+
+:root:not([data-game="on"]) .wb-composer-wrap .wb-mode-picker {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+:root:not([data-game="on"]) .wb-composer-wrap .wb-execution {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  gap: 5px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: var(--ol-ink);
+  background: transparent;
+  box-shadow: none;
+  font: 500 12px/1 var(--ol-ui);
+  white-space: nowrap;
+}
+
+:root:not([data-game="on"]) .wb-composer-wrap .wb-execution:enabled:hover,
+:root:not([data-game="on"]) .wb-composer-wrap .wb-execution[aria-expanded="true"] {
+  background: var(--ol-hover);
+  color: var(--ol-ink);
+}
+
+:root:not([data-game="on"]) .wb-composer-wrap .wb-execution[aria-expanded="true"] {
+  background: var(--ol-selected);
+  border-color: var(--ol-line);
 }
 
 :root:not([data-game="on"]) .wb-composer-wrap .wb-composer-tools .wb-model {
-  border: 0;
+  border: 1px solid transparent;
   background: transparent;
   box-shadow: none;
-  padding: 0 7px;
+  padding: 0 8px;
   gap: 5px;
+  color: var(--ol-ink);
+  font: 500 12px/1 var(--ol-ui);
 }
 
 :root:not([data-game="on"]) .wb-composer-wrap .wb-composer-tools .wb-model:hover {
@@ -1262,36 +1343,36 @@
   align-items: center;
   flex: 0 0 auto;
   margin-left: auto;
-  gap: 4px;
+  gap: 8px;
 }
 
 :root:not([data-game="on"]) .wb-composer-wrap .wb-voice {
   margin-left: 0;
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
+  padding: 1px 6px;
+  border-radius: 8px;
 }
 
 :root:not([data-game="on"]) .wb-composer-wrap .wb-composer-tools .wb-send {
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
   border-radius: 999px;
 }
 
 :root:not([data-game="on"]) .wb-composer-wrap .wb-context-ring {
+  position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  height: 26px;
-  padding: 0 6px;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  flex: 0 0 30px;
+  padding: 0;
   border: 0;
   border-radius: 999px;
-  font-family: var(--ol-mono);
-  font-size: 11.5px;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-  color: var(--ol-muted);
+  color: var(--ol-cool);
   background: transparent;
-  white-space: nowrap;
 }
 
 :root:not([data-game="on"]) .wb-composer-wrap .wb-context-ring:enabled:hover {
@@ -1305,11 +1386,11 @@
 }
 
 :root:not([data-game="on"]) .wb-context-ring-track {
-  stroke: var(--ol-line);
+  stroke: color-mix(in srgb, var(--ol-muted) 20%, transparent);
 }
 
 :root:not([data-game="on"]) .wb-context-ring-fill {
-  stroke: var(--ol-cool);
+  stroke: currentColor;
   transition: stroke-dashoffset var(--ol-fast);
 }
 
@@ -1319,6 +1400,31 @@
 
 :root:not([data-game="on"]) .wb-context-ring[data-tone="danger"] .wb-context-ring-fill {
   stroke: var(--ol-danger);
+}
+
+:root:not([data-game="on"]) .wb-context-ring__svg {
+  width: 26px;
+  height: 26px;
+  transform: rotate(-90deg);
+}
+
+:root:not([data-game="on"]) .wb-context-ring__label {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ol-ink);
+  font-size: 9px;
+  font-weight: 750;
+  letter-spacing: -0.04em;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+:root:not([data-game="on"]) .wb-composer-wrap .wb-context-ring:focus-visible {
+  outline: 2px solid var(--ol-cool);
+  outline-offset: 2px;
 }
 
 :root:not([data-game="on"]) .wb-mascot-dock-bar {
@@ -1373,4 +1479,407 @@
 :root:not([data-game="on"]) .wb-mascot-peek-btn:hover {
   opacity: 1;
   color: var(--ol-ink);
+}
+
+/* ===== UI-7C: Chat fidelity, capabilities menu, attachments, and focus states ===== */
+
+:root:not([data-game="on"]) .wb-chat {
+  padding: 16px 22px 16px 14px;
+  gap: 16px;
+  overflow-anchor: none;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+:root:not([data-game="on"]) .wb-chat-session-container {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  gap: 0;
+}
+
+:root:not([data-game="on"]) .wb-chat-session-container > .msg + .msg {
+  margin-top: 12px;
+}
+
+:root:not([data-game="on"]) .wb-chat-session-container > .msg + .msg.user {
+  margin-top: 20px;
+}
+
+:root:not([data-game="on"]) .wb-chat-session-container > .msg.user + .msg {
+  margin-top: 18px;
+}
+
+:root:not([data-game="on"]) .wb-chat .msg.assistant {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 10px;
+  padding-right: 14px;
+}
+
+:root:not([data-game="on"]) .wb-chat .msg.assistant > .msg__avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  margin-top: 1px;
+  border: 1px solid var(--ol-line);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--ol-cool) 12%, var(--ol-card));
+  color: var(--ol-cool);
+  box-shadow: var(--ol-highlight);
+}
+
+:root:not([data-game="on"]) .wb-chat .msg.assistant > .msg__avatar svg {
+  width: 15px;
+  height: 15px;
+}
+
+:root:not([data-game="on"]) .wb-chat .msg__main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+:root:not([data-game="on"]) .wb-chat .msg__who {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ol-text);
+  font-size: 12.5px;
+  font-weight: 650;
+  letter-spacing: 0;
+  line-height: 1.4;
+}
+
+:root:not([data-game="on"]) .ol-msg-meta-item svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  opacity: 0.85;
+}
+
+:root:not([data-game="on"]) .wb-capabilities-menu {
+  position: fixed;
+  z-index: 70;
+  display: flex;
+  flex-direction: column;
+  min-width: 116px;
+  padding: 5px;
+  border: 1px solid var(--ol-line);
+  border-radius: 12px;
+  background: var(--ol-card);
+  box-shadow:
+    0 1px 2px rgb(var(--ol-rgb) / 0.04),
+    0 6px 14px -4px rgb(var(--ol-rgb) / 0.08),
+    0 20px 44px -12px rgb(var(--ol-rgb) / 0.16);
+}
+
+:root:not([data-game="on"]) .wb-capabilities-menu > button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 30px;
+  gap: 9px;
+  padding: 6px 9px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ol-text);
+  font: 400 13px/18px var(--ol-ui);
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+:root:not([data-game="on"]) .wb-capabilities-menu > button:hover {
+  background: var(--ol-selected);
+  color: var(--ol-ink);
+}
+
+:root:not([data-game="on"]) .wb-capabilities-menu > button:focus-visible {
+  outline: 2px solid var(--ol-cool);
+  outline-offset: -2px;
+  background: var(--ol-selected);
+  color: var(--ol-ink);
+}
+
+:root:not([data-game="on"]) .wb-capabilities-menu__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 15px;
+  height: 15px;
+  color: var(--ol-muted);
+}
+
+:root:not([data-game="on"]) .wb-capabilities-menu__icon svg {
+  width: 15px;
+  height: 15px;
+}
+
+:root:not([data-game="on"]) .wb-capabilities-menu > button:hover .wb-capabilities-menu__icon,
+:root:not([data-game="on"]) .wb-capabilities-menu > button:focus-visible .wb-capabilities-menu__icon {
+  color: var(--ol-cool);
+}
+
+:root:not([data-game="on"]) .wb-composer-wrap .wb-execution-menu {
+  left: 50%;
+  bottom: 100%;
+  min-width: 136px;
+  width: 136px;
+  max-height: min(290px, 42vh);
+  margin-bottom: 8px;
+  padding: 5px;
+  gap: 2px;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+}
+
+:root:not([data-game="on"]) .wb-composer-wrap .wb-execution-menu .mode-menu__item {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  width: 100%;
+  height: 30px;
+  gap: 9px;
+  padding: 6px 9px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ol-text);
+  font: 400 13px/18px var(--ol-ui);
+  text-align: left;
+}
+
+:root:not([data-game="on"]) .wb-composer-wrap .wb-execution-menu .mode-menu__item > .wb-icon {
+  flex: none;
+  width: 16px;
+}
+
+:root:not([data-game="on"]) .wb-composer-wrap .wb-execution-menu .mode-menu__item > .wb-icon svg,
+:root:not([data-game="on"]) .wb-composer-wrap .wb-execution-menu .mode-menu__item > svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+
+:root:not([data-game="on"]) .wb-composer-wrap .wb-execution-menu .mode-menu__item:enabled:hover {
+  background: var(--ol-selected);
+  color: var(--ol-ink);
+}
+
+:root:not([data-game="on"]) .wb-composer-wrap .wb-execution-menu .mode-menu__item.is-active {
+  background: var(--ol-selected);
+  color: var(--ol-ink);
+}
+
+:root:not([data-game="on"]) .wb-composer-wrap .wb-execution-menu .mode-menu__item:focus-visible {
+  outline: 2px solid var(--ol-cool);
+  outline-offset: -2px;
+}
+
+:root:not([data-game="on"]) .wb-composer-wrap .wb-execution-menu__sep {
+  height: 1px;
+  margin: 2px 4px;
+  background: var(--ol-line);
+}
+
+:root:not([data-game="on"]) .wb-composer-wrap .wb-execution-voice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  height: 30px;
+  gap: 6px;
+  padding: 0 9px;
+  color: var(--ol-text);
+  font: 400 13px/1.4 var(--ol-ui);
+}
+
+:root:not([data-game="on"]) .wb-composer-wrap .wb-execution-voice select {
+  min-width: 0;
+  width: 68px;
+  height: 24px;
+  padding: 0 4px;
+  border: 1px solid var(--ol-line);
+  border-radius: 6px;
+  background: var(--ol-card);
+  color: var(--ol-ink);
+  font: 400 12px/1 var(--ol-ui);
+}
+
+:root:not([data-game="on"]) .wb-composer-wrap .wb-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px 2px;
+}
+
+:root:not([data-game="on"]) .wb-composer-wrap .wb-attachment {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  color: var(--ol-ink);
+  font-size: 11.5px;
+}
+
+:root:not([data-game="on"]) .wb-composer-wrap .wb-attachment--image {
+  width: 56px;
+  height: 56px;
+  overflow: hidden;
+  border: 1px solid var(--ol-line);
+  border-radius: 8px;
+  background: var(--ol-soft);
+  box-shadow: var(--ol-shadow);
+}
+
+:root:not([data-game="on"]) .wb-composer-wrap .wb-attachment__image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+:root:not([data-game="on"]) .wb-composer-wrap .wb-attachment--file {
+  max-width: 240px;
+  gap: 8px;
+  padding: 4px 8px;
+  border: 1px solid var(--ol-line);
+  border-radius: 8px;
+  background: var(--ol-soft);
+  box-shadow: var(--ol-highlight);
+}
+
+:root:not([data-game="on"]) .wb-composer-wrap .wb-attachment__file-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--ol-line);
+  border-radius: 6px;
+  background: var(--ol-card);
+  color: var(--ol-muted);
+}
+
+:root:not([data-game="on"]) .wb-composer-wrap .wb-attachment__meta {
+  min-width: 0;
+  flex: 1;
+}
+
+:root:not([data-game="on"]) .wb-composer-wrap .wb-attachment__name {
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:root:not([data-game="on"]) .wb-composer-wrap .wb-attachment__size {
+  color: var(--ol-muted);
+  font-size: 10.5px;
+}
+
+:root:not([data-game="on"]) .wb-composer-wrap .wb-attachment__remove {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 0.6);
+  color: var(--ol-danger-on);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity var(--ol-fast);
+}
+
+:root:not([data-game="on"]) .wb-composer-wrap .wb-attachment__remove svg {
+  width: 10px;
+  height: 10px;
+}
+
+:root:not([data-game="on"]) .wb-composer-wrap .wb-attachment--file .wb-attachment__remove {
+  position: static;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  background: transparent;
+  color: var(--ol-muted);
+  opacity: 1;
+}
+
+:root:not([data-game="on"]) .wb-composer-wrap .wb-attachment:hover .wb-attachment__remove,
+:root:not([data-game="on"]) .wb-composer-wrap .wb-attachment:focus-within .wb-attachment__remove {
+  opacity: 1;
+}
+
+:root:not([data-game="on"]) .wb-composer-wrap .wb-attachment__remove:focus-visible {
+  outline: 2px solid var(--ol-cool);
+  outline-offset: 1px;
+}
+
+:root:not([data-game="on"]) .wb-composer-wrap .wb-composer > .wb-mascot--floating {
+  /* 原版 1440 宽下面板宽 440 时吉祥物距输入框左缘 88px（含 1px 边框）。 */
+  left: 87px;
+}
+
+:root:not([data-game="on"]) .wb-assistant-header button:focus-visible,
+:root:not([data-game="on"]) .wb-composer button:focus-visible {
+  outline: 2px solid var(--ol-cool);
+  outline-offset: 1px;
+}
+
+:root:not([data-game="on"]) .wb-composer-wrap .wb-composer-tools > button:first-child,
+:root:not([data-game="on"]) .wb-composer-wrap .wb-voice,
+:root:not([data-game="on"]) .wb-composer-wrap .wb-send {
+  padding: 0;
+}
+
+:root:not([data-game="on"]) .wb-composer-wrap .wb-voice {
+  padding: 1px 6px;
+}
+
+:root:not([data-game="on"]) .wb-composer-wrap .wb-send {
+  font-size: 13px;
+}
+
+/* desktop 空态对齐原版 1440×900：标题 30px / -0.02em，输入区 768px 居中。 */
+:root[data-ui-mode="desktop"] .wb-opening h1.chat-opening__title {
+  font-size: 30px;
+  letter-spacing: -0.02em;
+}
+
+:root[data-ui-mode="desktop"] .wb-composer {
+  max-width: 768px;
+}
+
+/* IDE 空态输入区贴住面板底部；desktop 空态仍保持上下居中浮动，两者不共用底部定位。 */
+:root:not([data-ui-mode="desktop"]) .wb-composer-wrap.wb-floating {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+
+:root:not([data-ui-mode="desktop"]) .wb-composer-wrap.wb-floating > .wb-composer {
+  margin-top: 0;
+  margin-bottom: 0;
 }

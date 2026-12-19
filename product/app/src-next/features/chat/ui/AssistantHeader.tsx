@@ -1,9 +1,25 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Users } from "lucide-react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import {
+  FileText,
+  Globe,
+  History,
+  PanelRightClose,
+  Repeat2,
+  ShieldCheck,
+  Users,
+} from "lucide-react";
 import { SolarIcon } from "../../../shared/icons";
 import { WorkbenchIcon } from "../../../shared/icons/WorkbenchIcon";
 import { cn } from "../../../shared/ui";
 import { normalizeAssistantTabs, type AssistantHeaderTab } from "./assistantMeta";
+import { moveMenuFocus } from "./menuNavigation";
+import { ReadingDialog } from "./ReadingDialog";
 
 export type { AssistantHeaderTab } from "./assistantMeta";
 
@@ -28,14 +44,28 @@ export interface AssistantHeaderProps {
   onClose?: () => void;
   /** 通用页面打开回调（如 "reading" | "security" | "memory" | "team"） */
   open?: (page: string) => void;
-  /** 可选：「团队」快捷入口回调（未传时回退 open?.("team")） */
+  /** 仅在宿主提供工作流入口时启用团队按钮。 */
   onOpenTeam?: () => void;
   teamLabel?: string;
   /** 可选：电脑/终端图标点击回调（未传时回退 open?.("security")） */
   onOpenMonitor?: () => void;
   /** 可选：更多菜单回调（未传时回退 open?.("memory")） */
   onOpenMore?: () => void;
+  /** 可选：阅读设置入口；未传时在聊天层内打开独立阅读弹层 */
+  onOpenReading?: () => void;
+  onOpenHabits?: () => void;
+  onOpenRules?: () => void;
+  onOpenModelRecords?: () => void;
+  onOpenBrowser?: () => void;
+  onOpenCapabilities?: () => void;
   className?: string;
+}
+
+interface CapabilityMenuItem {
+  readonly id: string;
+  readonly label: string;
+  readonly icon: ReactNode;
+  readonly run: (() => void) | undefined;
 }
 
 /**
@@ -58,20 +88,43 @@ export function AssistantHeader({
   teamLabel = "团队",
   onOpenMonitor,
   onOpenMore,
+  onOpenReading,
+  onOpenHabits,
+  onOpenRules,
+  onOpenModelRecords,
+  onOpenBrowser,
+  onOpenCapabilities,
   className,
 }: AssistantHeaderProps) {
   const [historyOpen, setHistoryOpen] = useState(false);
-  const toolsRef = useRef<HTMLDivElement | null>(null);
+  const [capabilitiesOpen, setCapabilitiesOpen] = useState(false);
+  const [capabilitiesPosition, setCapabilitiesPosition] = useState<{
+    top: number;
+    left: number;
+  } | null>(null);
+  const [readingOpen, setReadingOpen] = useState(false);
+  const historyButtonRef = useRef<HTMLButtonElement | null>(null);
+  const historyPanelRef = useRef<HTMLDivElement | null>(null);
+  const stripRef = useRef<HTMLDivElement | null>(null);
+  const capabilitiesButtonRef = useRef<HTMLButtonElement | null>(null);
+  const capabilitiesMenuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!historyOpen) return;
+    historyPanelRef.current?.querySelector<HTMLElement>('input[type="search"], button:enabled')
+      ?.focus({ preventScroll: true });
     const handleOutside = (event: PointerEvent) => {
-      if (!toolsRef.current?.contains(event.target as Node)) {
+      if (!historyPanelRef.current?.contains(event.target as Node) &&
+          !historyButtonRef.current?.contains(event.target as Node)) {
         setHistoryOpen(false);
       }
     };
     const handleEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setHistoryOpen(false);
+      if (event.key === "Escape" && !event.isComposing) {
+        event.preventDefault();
+        setHistoryOpen(false);
+        historyButtonRef.current?.focus({ preventScroll: true });
+      }
     };
     document.addEventListener("pointerdown", handleOutside);
     document.addEventListener("keydown", handleEscape);
@@ -81,8 +134,193 @@ export function AssistantHeader({
     };
   }, [historyOpen]);
 
+  useEffect(() => {
+    if (!capabilitiesOpen) {
+      setCapabilitiesPosition(null);
+      return;
+    }
+    const handleOutside = (event: PointerEvent) => {
+      if (
+        capabilitiesMenuRef.current?.contains(event.target as Node) ||
+        capabilitiesButtonRef.current?.contains(event.target as Node)
+      ) {
+        return;
+      }
+      setCapabilitiesOpen(false);
+    };
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.isComposing) {
+        return;
+      }
+      event.preventDefault();
+      setCapabilitiesOpen(false);
+      capabilitiesButtonRef.current?.focus({ preventScroll: true });
+    };
+    document.addEventListener("pointerdown", handleOutside);
+    document.addEventListener("keydown", handleEscape);
+    const frame = requestAnimationFrame(() => {
+      capabilitiesMenuRef.current
+        ?.querySelector<HTMLButtonElement>('[role="menuitem"]:not(:disabled)')
+        ?.focus({ preventScroll: true });
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      document.removeEventListener("pointerdown", handleOutside);
+      document.removeEventListener("keydown", handleEscape);
+    };
+  }, [capabilitiesOpen]);
+
+  useLayoutEffect(() => {
+    if (!capabilitiesOpen) {
+      return;
+    }
+    const updatePosition = () => {
+      const button = capabilitiesButtonRef.current;
+      const menu = capabilitiesMenuRef.current;
+      if (!button || !menu) {
+        return;
+      }
+      const buttonRect = button.getBoundingClientRect();
+      const menuWidth = menu.offsetWidth || 116;
+      const centered = (buttonRect.left + buttonRect.right) / 2 - menuWidth / 2;
+      const left = Math.max(8, Math.min(centered, window.innerWidth - menuWidth - 8));
+      setCapabilitiesPosition({
+        top: Math.round(buttonRect.bottom + 6),
+        left: Math.round(left),
+      });
+    };
+    updatePosition();
+    window.addEventListener("resize", updatePosition);
+    return () => window.removeEventListener("resize", updatePosition);
+  }, [capabilitiesOpen]);
+
+  const capabilityItems: CapabilityMenuItem[] = [];
+  if (variant !== "desktop" && onClose) {
+    capabilityItems.push({
+      id: "close-chat",
+      label: "关闭 AI 对话",
+      icon: <PanelRightClose className="h-4 w-4" />,
+      run: onClose,
+    });
+  }
+  const habitsAction = onOpenHabits ?? (open ? () => open("memory") : undefined);
+  if (habitsAction) {
+    capabilityItems.push({
+      id: "habits",
+      label: "用户习惯",
+      icon: <Repeat2 className="h-4 w-4" />,
+      run: habitsAction,
+    });
+  }
+  const rulesAction = onOpenRules ?? (open ? () => open("memory") : undefined);
+  if (rulesAction) {
+    capabilityItems.push({
+      id: "rules",
+      label: "用户规则",
+      icon: <FileText className="h-4 w-4" />,
+      run: rulesAction,
+    });
+  }
+  if (onOpenModelRecords || open) {
+    capabilityItems.push({
+      id: "model-records",
+      label: "模型记录",
+      icon: <History className="h-4 w-4" />,
+      run: onOpenModelRecords,
+    });
+  }
+  if (onOpenBrowser) {
+    capabilityItems.push({
+      id: "browser",
+      label: "浏览器",
+      icon: <Globe className="h-4 w-4" />,
+      run: onOpenBrowser,
+    });
+  }
+  if (onOpenCapabilities) {
+    capabilityItems.push({
+      id: "capabilities",
+      label: "我的能力",
+      icon: <ShieldCheck className="h-4 w-4" />,
+      run: onOpenCapabilities,
+    });
+  }
+
+  const closeCapabilities = (restoreFocus = false) => {
+    setCapabilitiesOpen(false);
+    if (restoreFocus) {
+      capabilitiesButtonRef.current?.focus({ preventScroll: true });
+    }
+  };
+
+  const openCapabilities = () => {
+    if (onOpenMore) {
+      onOpenMore();
+      return;
+    }
+    setHistoryOpen(false);
+    setCapabilitiesOpen((previous) => !previous);
+  };
+
+  const openReading = () => {
+    if (onOpenReading) {
+      onOpenReading();
+      return;
+    }
+    closeCapabilities(false);
+    setHistoryOpen(false);
+    setReadingOpen(true);
+  };
+
+  const capabilitiesMenu = capabilitiesOpen ? (
+    <div
+      ref={capabilitiesMenuRef}
+      className="wb-capabilities-menu"
+      role="menu"
+      aria-label="能力菜单"
+      style={{
+        top: capabilitiesPosition?.top ?? 0,
+        left: capabilitiesPosition?.left ?? 0,
+        visibility: capabilitiesPosition ? "visible" : "hidden",
+      }}
+      onKeyDown={(event) => moveMenuFocus(event)}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget) &&
+            event.relatedTarget !== capabilitiesButtonRef.current) closeCapabilities();
+      }}
+    >
+      {capabilityItems.map((item) => (
+        <button
+          key={item.id}
+          type="button"
+          role="menuitem"
+          disabled={!item.run}
+          title={!item.run ? "当前工作台未接入模型记录" : undefined}
+          onClick={() => {
+            closeCapabilities(false);
+            item.run?.();
+          }}
+        >
+          <span className="wb-capabilities-menu__icon" aria-hidden="true">
+            {item.icon}
+          </span>
+          <span>{item.label}</span>
+        </button>
+      ))}
+    </div>
+  ) : null;
+
+  const readingDialog = readingOpen ? (
+    <ReadingDialog onClose={() => setReadingOpen(false)} />
+  ) : null;
+
   const resolvedTabs = normalizeAssistantTabs(tabs, title);
   const hasRealMultiTabs = Array.isArray(tabs) && tabs.length > 0;
+  const activeTabId = resolvedTabs.find((tab) => tab.active)?.id;
+  useLayoutEffect(() => {
+    stripRef.current?.querySelector('[data-active="true"]')
+      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [activeTabId]);
 
   if (variant === "desktop") {
     const terminalLabel = terminalOpen ? "隐藏终端" : "打开终端";
@@ -100,7 +338,13 @@ export function AssistantHeader({
             className="assistant__action ol-reading-button"
             title="阅读设置"
             aria-label="阅读设置"
-            onClick={() => open?.("reading")}
+            aria-haspopup="dialog"
+            aria-controls="ol-reading"
+            onClick={(event) => {
+              // WebKit 鼠标点按按钮不会自动聚焦；先记下返回点，弹层关闭后 Esc 才能回到 Aa。
+              event.currentTarget.focus({ preventScroll: true });
+              openReading();
+            }}
           >
             Aa
           </button>
@@ -111,7 +355,8 @@ export function AssistantHeader({
             title={terminalLabel}
             aria-label={terminalLabel}
             aria-pressed={terminalOpen}
-            onClick={() => onToggleTerminal?.()}
+            disabled={!onToggleTerminal}
+            onClick={onToggleTerminal}
           >
             <svg className="ic" viewBox="45 45 910 910" aria-hidden="true">
               <path
@@ -122,16 +367,21 @@ export function AssistantHeader({
           </button>
           <div id="capabilitiesMenuWrap" className="relative">
             <button
+              ref={capabilitiesButtonRef}
               type="button"
-              className="assistant__action"
-              title="用户习惯和规则"
-              aria-label="更多选项"
-              onClick={() => (onOpenMore ? onOpenMore() : open?.("memory"))}
+              className="assistant__action assistant__action--capabilities"
+              title="能力菜单"
+              aria-label="打开用户习惯和用户规则菜单"
+              aria-haspopup="menu"
+              aria-expanded={capabilitiesOpen}
+              onClick={openCapabilities}
             >
               <WorkbenchIcon name="more" size={18} />
             </button>
           </div>
         </div>
+        {capabilitiesMenu}
+        {readingDialog}
       </div>
     );
   }
@@ -141,7 +391,15 @@ export function AssistantHeader({
       className={cn("wb-sessions wb-assistant-header", className)}
       data-ol-assistant-header="true"
     >
-      <div className="wb-session-strip" role="tablist" aria-label="助手会话标签">
+      <div
+        ref={stripRef}
+        className="wb-session-strip"
+        role="tablist"
+        aria-label="助手会话标签"
+        onKeyDown={(event) => {
+          if ((event.target as HTMLElement).getAttribute("role") === "tab") moveMenuFocus(event, true);
+        }}
+      >
         {resolvedTabs.map((tab) => {
           const isActive = Boolean(tab.active);
           const canClose = tab.closable !== false && Boolean(onCloseTab || onClose);
@@ -157,11 +415,18 @@ export function AssistantHeader({
                 type="button"
                 role="tab"
                 aria-selected={isActive}
+                tabIndex={isActive ? 0 : -1}
                 title={tab.title}
                 onClick={() => onSelectTab?.(tab.id)}
                 className="wb-session-tab-trigger truncate"
               >
-                {tab.title}
+                <span className="wb-session-tab-label truncate">{tab.title}</span>
+                {tab.project ? (
+                  <span className="wb-session-project" title={tab.project}>
+                    <SolarIcon name="folder" size={10} />
+                    <span className="truncate">{tab.project.split(/[\\/]/).filter(Boolean).pop() ?? tab.project}</span>
+                  </span>
+                ) : null}
               </button>
               {canClose ? (
                 <button
@@ -195,7 +460,7 @@ export function AssistantHeader({
         </button>
       </div>
 
-      <div className="wb-session-tools" ref={toolsRef}>
+      <div className="wb-session-tools">
         <button
           type="button"
           title={onOpenTeam ? teamLabel : `${teamLabel}（待接入）`}
@@ -209,9 +474,16 @@ export function AssistantHeader({
         </button>
         <button
           type="button"
+          className="ol-reading-button"
           title="阅读设置"
           aria-label="阅读设置"
-          onClick={() => open?.("reading")}
+          aria-haspopup="dialog"
+          aria-controls="ol-reading"
+          onClick={(event) => {
+              // WebKit 鼠标点按按钮不会自动聚焦；先记下返回点，弹层关闭后 Esc 才能回到 Aa。
+              event.currentTarget.focus({ preventScroll: true });
+              openReading();
+            }}
         >
           Aa
         </button>
@@ -225,23 +497,33 @@ export function AssistantHeader({
         </button>
         <button
           type="button"
+          ref={historyButtonRef}
+          disabled={!history}
           title="历史会话"
           aria-label="历史会话"
           aria-expanded={historyOpen}
-          onClick={() => setHistoryOpen((prev) => !prev)}
+          onClick={() => {
+            setCapabilitiesOpen(false);
+            setHistoryOpen((prev) => !prev);
+          }}
         >
           <SolarIcon name="history" size={17} />
         </button>
         <button
+          ref={capabilitiesButtonRef}
           type="button"
-          title="用户习惯和规则"
-          aria-label="更多选项"
-          onClick={() => (onOpenMore ? onOpenMore() : open?.("memory"))}
+          className="assistant__action--capabilities"
+          title="能力菜单"
+          aria-label="打开用户习惯和用户规则菜单"
+          aria-haspopup="menu"
+          aria-expanded={capabilitiesOpen}
+          onClick={openCapabilities}
         >
           <WorkbenchIcon name="more" size={18} />
         </button>
         {historyOpen && history ? (
           <div
+            ref={historyPanelRef}
             className="wb-popup wb-history"
             onClick={(event) => {
               if ((event.target as Element).closest(".desk-sess, .desk-side-head button")) {
@@ -253,6 +535,8 @@ export function AssistantHeader({
           </div>
         ) : null}
       </div>
+      {capabilitiesMenu}
+      {readingDialog}
     </div>
   );
 }
