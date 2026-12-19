@@ -14,6 +14,33 @@ import {
 
 export const SETTINGS_RAIL_COLLAPSED_KEY = "__rail__" as const;
 
+/**
+ * 旧深链接 / 原版页名到当前规范页签 ID 的兼容映射。
+ * 规范 ID 优先沿用桌面装配层已有的 customTabRenderers / slot 键，避免为了改名再动 app/。
+ */
+export const SETTINGS_TAB_ALIASES: Readonly<Record<string, string>> = Object.freeze({
+  settings: "general",
+  layout: "appearance",
+  reading: "appearance",
+  privacy: "security",
+  personalization: "memory",
+  plugins: "extensions",
+  experiments: "labs",
+  experimental: "labs",
+  "computer-use": "computer",
+  "model-management": "models",
+  "smart-routing": "routing",
+  rea: "rea-module",
+});
+
+export function resolveSettingsTabId(rawId: string | null | undefined): string {
+  const normalized = typeof rawId === "string" ? rawId.trim() : "";
+  if (!normalized) {
+    return "general";
+  }
+  return SETTINGS_TAB_ALIASES[normalized] ?? normalized;
+}
+
 export const DEFAULT_COLLAPSED_GROUP_TITLES = new Set<string>([
   "团队",
   "Team",
@@ -274,4 +301,237 @@ export function setSettingsRailCollapsed(
   const current = readSettingsNavCollapsedState(storage);
   const next = { ...current, [SETTINGS_RAIL_COLLAPSED_KEY]: Boolean(collapsed) };
   return writeSettingsNavCollapsedState(next, storage);
+}
+
+/**
+ * 设置搜索静态索引。
+ *
+ * 搜索不能挂载隐藏页来取文案：挂载会触发磁盘、权限与服务查询（例如记忆页/模型页会打 IPC）。
+ * 因此这里为每个设置页维护与真实渲染一一对应的标签 + 说明词表；命中结果回到 SettingsPage 后
+ * 通过 SettingsSearchTarget 让对应分组展开并滚动到对应行（与原版「标签/说明/分组」检索一致）。
+ */
+export interface SettingsSearchEntry {
+  readonly label: string;
+  readonly section?: string;
+  readonly hint: string;
+}
+
+export const SETTINGS_SEARCH_INDEX: Readonly<
+  Record<string, readonly SettingsSearchEntry[]>
+> = Object.freeze({
+  general: [
+    { label: "软件语言", section: "语言", hint: "默认简体中文；选择后会作为界面、AI 回复和数据工具的全局语言偏好。简体中文 English 语言 language locale" },
+    { label: "国家/地区", section: "语言", hint: "会在个人资料里显示国旗，并作为 AI 与数据工具的区域偏好。国家 地区 区域 country region geo" },
+    { label: "后台系统通知", section: "对话", hint: "桌面窗口失焦时，回复耗时超过 10 秒或出现待审批操作会发送真实系统通知。通知 notification" },
+    { label: "关闭窗口时隐藏到后台", section: "对话", hint: "桌面生命周期固定保留后台会话，再由宿主隐藏主窗口；关闭窗口 隐藏到后台 后台驻留 窗口关闭" },
+    { label: "显示对话时间线", section: "对话", hint: "在智能体模式的对话右侧显示时间线。悬停预览消息，点击跳转。时间线 timeline" },
+    { label: "显示发送时间", section: "对话", hint: "在你发送的每条消息下方显示发送时间；早期消息未记录时间，不显示。发送时间" },
+    { label: "自动恢复未完成任务", section: "对话", hint: "退出或更新后重新打开，自动继续过去 24 小时内中断的那轮任务。连续两次恢复中断后暂停，自动恢复 恢复任务" },
+    { label: "智能体团队", section: "团队", hint: "开启后，OpenLumind 可将任务拆分给多个子智能体并行处理，多模型并行。团队 多智能体 子智能体 team" },
+    { label: "恢复默认", hint: "外观和编辑器的选项回到初始值，AI 模型相关的开关不受影响。恢复默认设置 恢复默认 重置 语言 缩放 通知 主题 阅读 编辑器 外观" },
+  ],
+  appearance: [
+    { label: "主题", hint: "浅色 深色 跟随系统 窗口材质 主题 外观 theme" },
+    { label: "跟随系统", hint: "当前使用手动选择的外观。跟随系统 系统浅色 深色 外观" },
+    { label: "窗口材质", hint: "由当前平台和透明度设置决定。实底模式 原生透明材质 材质 窗口" },
+    { label: "正文字号", section: "正文阅读", hint: "聊天正文和 AI 回复的字号（14–20 px）。对话字号 聊天字号 正文字体大小 正文大小 阅读 字号" },
+    { label: "阅读设置", section: "正文阅读", hint: "正文字体、阅读密度、宽度、行距、段间距、配色和代码主题。正文阅读 正文字体 阅读密度 阅读宽度 行距 段间距 正文配色 代码主题 字体 配色 阅读" },
+    { label: "布局", section: "界面模式", hint: "编辑器为三栏并排；智能体以对话为中心，文件与终端按需打开。界面模式 布局 IDE Agent 编辑器 智能体" },
+    { label: "新外观", section: "界面模式", hint: "当前版本使用新版工作台，暂不支持切换旧版。新外观 旧版 外观 界面模式" },
+    { label: "界面缩放", section: "界面模式", hint: "整体放大或缩小所有界面内容，随选择立即生效。缩放 zoom 界面缩放 放大 缩小 界面" },
+    { label: "开场动画", section: "界面模式", hint: "暂不支持首次启动时播放动画。开场动画 开场 首次启动 动画" },
+    { label: "重看开场", section: "界面模式", hint: "暂不支持重播布局引导和开场动画。重看开场 重播 布局引导 播放 开场" },
+    { label: "显示小戴", section: "小戴", hint: "当前版本没有桌面宠物。小戴 吉祥物 桌面宠物 显示小戴" },
+    { label: "小戴工坊", section: "小戴", hint: "暂不支持切换角色和独立桌面显示。小戴工坊 小戴 像素 工坊 角色" },
+    { label: "天气", section: "小戴", hint: "暂不支持天气联动。天气 小戴 换装 温度 提醒" },
+    { label: "提醒", section: "小戴", hint: "暂不支持自定义提醒动作。提醒 小戴 带伞 保暖 熬夜" },
+    { label: "软件图标", section: "应用图标", hint: "当前使用 OpenLumind 图标，暂不支持自定义。软件图标 应用图标 上传图标 logo 浏览器标签图标 图标" },
+    { label: "自定义软件皮肤", section: "软件皮肤", hint: "暂不支持自定义背景图和透明度。软件皮肤 皮肤 背景图 透明度 自定义软件皮肤" },
+  ],
+  editor: [
+    { label: "字体", section: "字体", hint: "编辑器当前使用运行时等宽字体栈；可选字体尚未暴露设置端口。默认 · 系统等宽栈 SF Mono 字体" },
+    { label: "编辑器字号", section: "字体", hint: "EditorPanel 当前创建 Monaco 时的真实字号。13 px 编辑器字号 字号 px 字体大小" },
+    { label: "行高", section: "字体", hint: "未显式设置行高，使用 Monaco 自动行高。0 = 自动 行高" },
+    { label: "自动换行", section: "显示", hint: "Monaco 当前未开启自动换行。关闭 自动换行 wrap" },
+    { label: "Tab 宽度", section: "显示", hint: "EditorPanel 当前固定创建参数。Tab 宽度 缩进 2" },
+    { label: "显示空白字符", section: "显示", hint: "未覆盖 Monaco 默认值。不显示 显示空白字符 仅选区 空白字符" },
+    { label: "光标动画", section: "显示", hint: "使用 Monaco 默认闪烁。闪烁 平滑 光标动画" },
+    { label: "代码缩略图", section: "显示", hint: "EditorPanel 明确传入 minimap.enabled=false。关闭 代码缩略图 minimap 缩略图" },
+    { label: "粘性滚动", section: "显示", hint: "当前使用 Monaco 默认值。开启 粘性滚动 sticky" },
+    { label: "括号配对着色", section: "显示", hint: "当前使用 Monaco 默认值。开启 括号配对着色 括号配对 着色" },
+    { label: "自动保存", section: "自动处理", hint: "当前为手动保存（⌘S）与冲突保护；缺少自动保存间隔与失焦保存端口。手动保存 自动保存 保存" },
+    { label: "自动改写标识符拼写", section: "自动处理", hint: "缺少 edit_rewrite 策略开关与编辑器写回确认端口。把只和关键字差一个字母的词改掉。自动改写 标识符 拼写 关键字" },
+    { label: "AI 自动翻译中文标识符", section: "自动处理", hint: "缺少显式启用开关、预览与回滚端口。让模型把中文标识符翻成英文名，每次都算一次模型费用。自动保存 翻译 中文标识符 AI 模型" },
+    { label: "编辑器灰字补全", section: "自动处理", hint: "缺少 inline completion 服务与隐私档位联动。停止打字后，把光标附近的代码发给模型，补出灰色的建议。灰字补全 补全 建议 模型" },
+    { label: "终端字号", section: "终端", hint: "TerminalPanel 创建 xterm 时的真实值。13 px 终端字号 字号" },
+    { label: "终端行高", section: "终端", hint: "TerminalPanel 创建 xterm 时的真实值。1.4 终端行高 行高" },
+    { label: "回滚行数", section: "终端", hint: "TerminalPanel 当前固定 scrollback，尚未接入设置端口。终端往上翻最多能看到多少行。3,500 行 回滚行数 回滚 行数 scrollback 终端" },
+  ],
+  agent: [
+    { label: "说话风格", section: "说话时", hint: "AI 跟你说话的方式：照现在这样、更像真人，或者再带上梗和玩笑。标准 自然 活泼 说话风格 语气 风格" },
+    { label: "改动前审批", section: "干活时", hint: "写文件、删除、运行命令前先问你。核心门禁已真实运行，但原版“总是询问 / 按工具询问 / 自动”偏好尚未注入 ChatOrchestrator。审批 改动前审批 门禁 审批队列" },
+    { label: "直接改时先判风险", section: "干活时", hint: "不需要审批时，跑命令、删除、推送、碰项目外面这类步骤，先让当前模型看一眼：有风险的拦下、把原因告诉智能体。未接入 风险 拦截 模型" },
+    { label: "实时跟随", section: "干活时", hint: "开启后，智能体干活时会自动打开相关文件、终端或面板，让你看到每一步。未接入 跟随 自动跟随" },
+    { label: "新任务", section: "干活时", hint: "你让 AI 做一件和这段对话无关的新活时怎么办。每次问我 总在当前会话做 总开新会话 新任务 新会话" },
+    { label: "主动性", section: "干活时", hint: "AI 在你说的之外多做多少。中（默认） 高 主动性" },
+    { label: "Git", section: "干活时", hint: "智能体提交、推送、开 PR 之前问不问你。单个会话可以在 Git 窗格最底下另设。Git 提交 推送 PR 审批 不问" },
+    { label: "提交署名", section: "干活时", hint: "AI 建的提交和 PR 里署上 OpenLumind。提交署名 Co-authored-by 署名 提交" },
+    { label: "动态工作流", section: "工作流", hint: "让 AI 一次编排一批智能体去做。动态工作流 编排 智能体 工作流" },
+    { label: "ultracode 关键词", section: "工作流", hint: "消息里写 ultracode，这一轮就编排一批智能体去做。ultracode 关键词 工作流" },
+    { label: "工作流规模", section: "工作流", hint: "AI 写工作流时一次大约派几个智能体。中（10 个以内） 工作流规模 规模 子智能体" },
+    { label: "留下来的工作树", section: "留下来的工作树", hint: "会话、子智能体在这个文件夹里开的工作树，还在磁盘上的都在这里。未接入 工作树 worktree 清理" },
+    { label: "每天一张提醒卡", hint: "开着时，对话区那句「接下来做什么？」下面列出最近停在半路的活、昨天以来跑过的定时任务。不推通知。提醒卡 提醒 定时任务 停在半路" },
+    { label: "它能用的连接", hint: "接上的每个服务（邮箱、日历……）：服务声明只读的工具一直能用；会发送或修改东西的，由你定它能做到哪一步。连接 服务权限 邮箱 日历 MCP" },
+  ],
+  security: [
+    { label: "保护公司资料", section: "公司资料保护", hint: "开启后打码更严，你列出的文件也不会发给云端模型。关着时照常打码密钥、口令和敏感词。公司资料保护 打码 密钥 敏感词 云端模型" },
+    { label: "工作区可写根目录", section: "工作与数据", hint: "当前尚未打开工作区；没有登记根目录时，写入类路径门禁会 fail-closed。工作区 根目录 可写 边界 0 个" },
+    { label: "五项安全门禁", section: "工作与数据", hint: "core/security/gates.ts 已被 ChatOrchestrator 与子智能体运行时直接调用。五项安全门禁 作用域 凭据 路径 命令 出网 真实生效" },
+    { label: "改动前审批与自动模式", section: "工作与数据", hint: "core 支持 default / auto / full，但 next 尚未把设置页偏好注入 ChatOrchestrator；本页不提供无效切换。审批 自动模式 default auto full" },
+    { label: "本地沙箱", section: "工作与数据", hint: "sandbox_available 返回当前宿主是否具备隔离执行能力。本地沙箱 沙箱 sandbox" },
+    { label: "发出前替换的敏感词", section: "发给模型之前", hint: "公司名、客户名这类词先换成代号再发给模型。发出前替换的敏感词 敏感词 打码 占位符 云端模型" },
+    { label: "把这台电脑的状况告诉 AI", section: "发给模型之前", hint: "机型、内存、电量、装了哪些浏览器和软件、连着的设备；说到桌面和下载时带上文件名。电脑状况 设备信息 系统信息 模型" },
+    { label: "把我登录着的账号告诉 AI", section: "发给模型之前", hint: "gh、git、云和部署命令行、shell 里的密钥变量名、存过的 SSH 服务器和数据库。账号 登录 密钥 令牌 SSH 模型" },
+    { label: "对话里的内容不打码", section: "发给模型之前", hint: "打开后你在对话里贴的密钥原样交给模型。对话 内容 打码 密钥 模型" },
+    { label: "存着的密钥", section: "密钥库", hint: "存在系统钥匙串里，每个对话都能用；AI 只知道名字。值不进模型、不进对话记录。密钥 密钥库 钥匙串 凭据 凭据库 secret vault" },
+    { label: "允许 AI 发送到的地址", section: "AI 的网络", hint: "往这些地址发项目文件和密钥不拦。允许 发送 地址 出网 密钥 SSRF" },
+    { label: "AI 不许打开的网站", section: "AI 的网络", hint: "名单上的网站，AI 在内置浏览器和你的 Chrome 里都不打开、不读。禁止 网站 名单 浏览器 网址" },
+    { label: "锁定模式：AI 的命令不许联网", section: "AI 的网络", hint: "AI 跑的命令连不出外网，npm install 这类也会断。锁定模式 联网 网络 命令" },
+    { label: "这台电脑叫什么", section: "我的设备", hint: "你的其他设备和 AI 用这个名字叫它。设备 电脑名 本机名称 我的设备" },
+    { label: "允许我的其他设备操作这台电脑", section: "我的设备", hint: "默认不允许，只有坐在这台电脑前的人能打开。远程 设备 操作 不允许（默认） 密钥 账号 凭据" },
+    { label: "帮别人", section: "我的设备", hint: "输入对方念给你的码。他的电脑会出现在上面的列表里，一个钟头后自己消失。配对码 设备 连上" },
+    { label: "发送运行日志", section: "运行日志", hint: "你说哪里出了问题时，我们能直接看到当时发生了什么。密钥、密码和敏感词先换成代号。运行日志 日志 遥测 诊断 密钥 敏感词" },
+    { label: "辅助功能", section: "桌面权限与沙箱", hint: "控制鼠标键盘与可访问性树所需权限。辅助功能 可访问性 TCC 权限" },
+    { label: "屏幕录制", section: "桌面权限与沙箱", hint: "截屏与 OCR 所需的系统权限。屏幕录制 截屏 TCC 权限" },
+    { label: "自动化（Apple Events）", section: "桌面权限与沙箱", hint: "驱动 System Events 与系统菜单所需权限。自动化 Apple Events TCC 权限" },
+  ],
+  computer: [
+    { label: "辅助功能", section: "系统权限", hint: "合成鼠标键盘、读取窗口可访问性树所需权限。辅助功能 可访问性 TCC 权限" },
+    { label: "屏幕录制", section: "系统权限", hint: "截图与 OCR 所需权限。屏幕录制 截屏 TCC 权限" },
+    { label: "自动化（Apple Events）", section: "系统权限", hint: "驱动 System Events 与系统菜单所需权限。自动化 Apple Events TCC 权限" },
+    { label: "本机自动化服务", section: "系统权限", hint: "真实 automation_call 后端已接入；输入、快捷键与截图隐私策略尚未接入设置端口。自动化 调用层 已接入" },
+    { label: "允许在终端和 IDE 里打字", section: "能做什么", hint: "默认 AI 在终端和 IDE 里只能点击和滚动。未接入 终端 打字 输入" },
+    { label: "允许按系统快捷键", section: "能做什么", hint: "切换应用、锁屏这类作用在系统上的键，默认不按。未接入 系统快捷键 锁屏 切换应用" },
+    { label: "浏览器与电脑自动化", section: "能做什么", hint: "自动化用哪个浏览器、加载哪些扩展、每步动作后截不截图。未接入 浏览器 自动化 扩展 截图" },
+    { label: "密码管理器", section: "截图", hint: "1Password Bitwarden 钥匙串访问 密码 Dashlane LastPass KeePassXC KeePass Enpass Proton Pass KeeWeb Strongbox 截图 遮住 隐私" },
+    { label: "聊天", section: "截图", hint: "微信 QQ 企业微信 钉钉 飞书 Lark Telegram 信息 WhatsApp Signal Slack Discord Microsoft Teams LINE Skype Viber Messenger 聊天 截图 隐私" },
+    { label: "邮件", section: "截图", hint: "邮件 Outlook Spark Airmail Thunderbird Foxmail 网易邮箱大师 Mimestream Superhuman 截图 隐私" },
+    { label: "系统通知横幅", section: "截图", hint: "通知中心 系统通知 横幅 截图 隐私" },
+    { label: "支付和银行（只管手机）", section: "截图", hint: "支付宝 云闪付 京东金融 翼支付 蚂蚁财富 微众银行 工商银行 建设银行 农业银行 中国银行 交通银行 邮储银行 招商银行 浦发银行 中信银行 民生银行 光大银行 兴业银行 平安口袋银行 广发银行 同花顺 东方财富 PayPal Google Wallet Venmo Revolut Chase Bank of America Wells Fargo Citi 支付 银行 手机 截图 隐私" },
+    { label: "另外遮住的应用", section: "截图", hint: "上面没列到的应用：从这台电脑装了的应用里挑，或按名字 / bundle id 加进来。添加应用 自定义 应用 截图 隐私" },
+    { label: "一直允许的应用和手机设备", section: "一直允许的", hint: "选过「一直允许」的应用和设备，撤销后会重新问你。一直允许 应用 设备 撤销" },
+  ],
+  routing: [
+    { label: "规则式模型切换", section: "尚未接入的策略能力", hint: "缺少主模型、复杂任务、简单问题、Plan / Agent / Ask、长上下文等条件规则与执行器。按难度分流 主模型 复杂任务 简单问题 长上下文 规则 路由" },
+    { label: "故障切换链", section: "尚未接入的策略能力", hint: "聊天主链已有真实重试与网关回退，但尚无可配置的多模型故障切换策略。故障切换 备用模型 出错换 限流 路由" },
+    { label: "子智能体模型指定", section: "尚未接入的策略能力", hint: "缺少路由策略与子智能体模型覆盖之间的持久化契约。子智能体 模型 分工 路由" },
+    { label: "策略模板与我的策略", section: "尚未接入的策略能力", hint: "缺少策略库、排序、复制、删除与离线模板存储。我的策略 新建策略 模板 常用 省钱 质量 稳定 专项 路由" },
+    { label: "模型菜单入口", section: "尚未接入的策略能力", hint: "模型选择器尚未接入“智能路由”分组与运行中规则提示。模型菜单 模型选择器 路由" },
+  ],
+  office: [
+    { label: "文档读取与预览", section: "文档能力", hint: "docx / xlsx / pptx / pdf / 文本解析与 office_preview IPC 已接入。文档 读取 预览 Word Excel PowerPoint PDF office" },
+    { label: "表格文件生成", section: "文档能力", hint: "office_xlsx_write 与文档工具链已存在，可用于生成真实 Office 文件。表格 Excel xlsx 生成 文档 office" },
+    { label: "Word", section: "Office 加载项", hint: "等待桌面宿主返回真实状态。Word 加载项 安装 office" },
+    { label: "Excel", section: "Office 加载项", hint: "等待桌面宿主返回真实状态。Excel 加载项 安装 office" },
+    { label: "PowerPoint", section: "Office 加载项", hint: "等待桌面宿主返回真实状态。PowerPoint 加载项 安装 office" },
+    { label: "安装到 Word / Excel / PowerPoint", section: "尚未接入的安装能力", hint: "缺少真实加载项包与安装 IPC。安装 加载项 Word Excel PowerPoint Office" },
+    { label: "加载项连接状态与更新", section: "尚未接入的安装能力", hint: "缺少任务窗格会话状态读取与升级接口。加载项 连接状态 更新 Office" },
+    { label: "Office 商店与诊断", section: "尚未接入的安装能力", hint: "原版的分发、签名和故障诊断入口尚未接入。Office 商店 诊断 签名 分发" },
+  ],
+  labs: [
+    { label: "压缩后把最近的文件读回来", hint: "长对话压缩后，把最近读过、改过的文件读回来。长对话 压缩 文件 记忆 恢复 实验" },
+    { label: "改完马上报出新冒出来的错误", hint: "AI 改完 JS / TS 文件马上拿到新冒出来的类型错误。类型错误 诊断 改完 报错 实验" },
+    { label: "给内置文档技能装好要用的东西", hint: "第一次用 docx / pptx / xlsx / pdf 技能时自动装好要用的东西。文档技能 安装 技能 实验" },
+    { label: "省 CPU", section: "性能", hint: "跑任务时少占 CPU；模型和命令的输出攒一小会儿再显示，关掉就全部照原来的做法。省 CPU 性能 功耗 内存" },
+    { label: "离开时释放界面内存", section: "性能", hint: "用久了界面内存超预算、你又不在用时，换一个新的界面进程；关掉就照原来的做法。释放内存 界面内存 性能" },
+    { label: "收起没在看的会话", section: "性能", hint: "十分钟没看的会话先收起页面，切回来再画出来；关掉就照原来的做法。收起会话 会话 内存 性能" },
+    { label: "上下文压缩", section: "当前运行态", hint: "chat/engine 的真实压缩与恢复预算已接入；没有实验开关。上下文压缩 压缩 运行态" },
+    { label: "五项安全门禁", section: "当前运行态", hint: "命令、路径、出网、凭据与作用域门禁始终生效。五项安全门禁 安全 门禁 固定开启" },
+    { label: "Workflow / test_flow", section: "当前运行态", hint: "声明式工作流面板与测试流程运行器已装配。Workflow test_flow 工作流 运行态" },
+  ],
+  about: [
+    { label: "应用版本", section: "版本与更新", hint: "从构建元数据动态读取，禁止在设置页硬编码版本号。版本 应用版本" },
+    { label: "检查更新", section: "版本与更新", hint: "点击检查更新查看真实更新服务状态。有新版本时提示你安装。检查更新 更新 升级 版本" },
+    { label: "文档", section: "版本与更新", hint: "使用说明和常见问题。原版在线文档入口需引入外链打开端口。文档 帮助 使用说明" },
+    { label: "前端运行轨道", section: "运行架构", hint: "源码构建与架构边界门禁。前端运行轨道 轨道 track next" },
+    { label: "开发与维护", section: "运行架构", hint: "当前构建元数据。开发与维护 developer luobinger" },
+    { label: "运行宿主", section: "运行架构", hint: "宿主平台与 UI 技术栈。运行宿主 平台 platform" },
+    { label: "在线文档入口", section: "尚未接入", hint: "缺少经安全校验的本地文档/网站打开端口。在线文档 文档入口" },
+    { label: "清理旧版残留", section: "尚未接入", hint: "清理操作涉及删除用户本机文件，须由独立维护流程与明确授权处理。清理 旧版 残留" },
+  ],
+});
+
+/** 由宿主装配外部视图（无静态行表）的页签：整页命中时把标题、描述与关键词都参与检索。 */
+const WHOLE_PAGE_KEYWORD_TABS = new Set<string>([
+  "memory",
+  "models",
+  "extensions",
+  "mcp",
+  "skills",
+  "shortcuts",
+  "ssh",
+  "proxy",
+  "diagnostics",
+  "rea-module",
+]);
+
+export interface SettingsHit {
+  readonly id: string;
+  readonly label: string;
+  readonly where: string;
+  readonly section?: string;
+}
+
+export function searchSettings(tabs: readonly SettingsTabDescriptor[], query: string): SettingsHit[] {
+  const filtered = filterSettingsTabs(tabs, query);
+  if (!filtered.isSearching) return [];
+  const tokens = filtered.query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (tokens.length === 0) return [];
+  // 纯 ASCII 查询额外检索英文关键词（theme / language / gateway 等），中文查询保持标签与说明语义。
+  const latinQuery = tokens.every((token) => /^[a-z0-9._-]+$/.test(token));
+  const results: SettingsHit[] = [];
+  const pageHitIds = new Set<string>();
+
+  for (const tab of tabs) {
+    // 有静态行表的页只按页名给整页入口（避免描述里的通用词把整页入口刷屏，对齐原版）；
+    // 宿主装配的自定义页没有行表，改为标题 + 描述 + 关键词整体检索；英文查询额外检索关键词。
+    const hasItemIndex = (SETTINGS_SEARCH_INDEX[tab.id]?.length ?? 0) > 0;
+    const usePageMeta = !hasItemIndex || WHOLE_PAGE_KEYWORD_TABS.has(tab.id) || latinQuery;
+    const pageText = [
+      tab.title,
+      ...(usePageMeta ? [tab.description ?? "", ...tab.keywords] : []),
+    ]
+      .join(" ")
+      .toLowerCase();
+    if (tokens.every((token) => pageText.includes(token))) {
+      results.push({ id: tab.id, label: tab.title, where: "整页" });
+      pageHitIds.add(tab.id);
+    }
+  }
+
+  for (const tab of tabs) {
+    const start = results.length;
+    for (const entry of SETTINGS_SEARCH_INDEX[tab.id] ?? []) {
+      const text = [tab.title, entry.section ?? "", entry.label, entry.hint]
+        .join(" ")
+        .toLowerCase();
+      if (!tokens.every((token) => text.includes(token))) continue;
+      const section = entry.section;
+      results.push({
+        id: tab.id,
+        label: entry.label,
+        where: section ? `${tab.title} · ${section}` : tab.title,
+        ...(section ? { section } : {}),
+      });
+    }
+    // 关键词命中但既无整页也无条目命中时，仍给出整页入口，避免搜索界面空白。
+    if (
+      results.length === start &&
+      !pageHitIds.has(tab.id) &&
+      filtered.matchedTabs.includes(tab)
+    ) {
+      results.push({ id: tab.id, label: tab.title, where: "整页" });
+    }
+  }
+  return results;
 }

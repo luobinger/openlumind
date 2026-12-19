@@ -1,18 +1,24 @@
 /**
  * 外观与阅读排版页签：
- * - 顶部标题 + 锚点胶囊快捷跳转栏；
- * - 浅色 / 深色双缩略图预览卡（纯 CSS/HTML 迷你 IDE 线框 + 青绿选中描边环）+ 跟随系统切换与材质徽章；
- * - 可折叠分组卡片（V3 静奢阅读配色 / 正文阅读 / 实时阅读排版预览），折叠态持久化至 ol_settings_groups_v1。
+ * - 原版同构的浅色 / 深色缩略图卡；
+ * - 真实的布局、跟随系统、界面缩放与阅读参数；
+ * - 小戴 / 应用图标 / 软件皮肤只列缺口，不放置无效开关。
  */
 
-import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
-import { Badge, Button, Separator, Slider, cn } from "../../shared/ui";
-import { SolarIcon } from "../../shared/icons";
+import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
+import { Badge, Button, Switch, cn } from "../../shared/ui";
 import {
-  makeSettingsGroupKey,
-  readSettingsGroupsState,
-  setSettingsGroupCollapsedState,
-} from "./settingsModel";
+  SettingsGapList,
+  SettingsGroupedPage,
+  SettingsRow,
+  SettingsSelect,
+} from "./SettingsSections";
+import {
+  applyUiZoomToDocument,
+  readGeneralSettings,
+  writeGeneralSettings,
+  type GeneralSettingsState,
+} from "./settingsPrefs";
 import {
   DEFAULT_APPEARANCE_SNAPSHOT,
   SETTINGS_READING_CODE_THEMES,
@@ -20,65 +26,46 @@ import {
   SETTINGS_READING_FONTS,
   SETTINGS_READING_GAPS,
   SETTINGS_READING_LEADINGS,
+  SETTINGS_READING_PALETTES,
   SETTINGS_READING_SIZES,
   SETTINGS_READING_WIDTHS,
   type ReadingDensityPreset,
-  type ReadingGap,
-  type ReadingLeading,
   type ReadingPalette,
   type ReadingSize,
-  type ReadingWidth,
   type SettingsTabComponentProps,
 } from "./types";
 
-interface PaletteSwatchMeta {
-  readonly palette: ReadingPalette;
-  readonly tagline: string;
-  readonly dots: readonly [string, string, string];
-  readonly cardBg: string;
-}
+const ZOOM_OPTIONS = [
+  ["0.5", "50%"],
+  ["0.6", "60%"],
+  ["0.7", "70%"],
+  ["0.75", "75%"],
+  ["0.8", "80%"],
+  ["0.9", "90%"],
+  ["1", "100%"],
+  ["1.1", "110%"],
+  ["1.2", "120%"],
+  ["1.25", "125%"],
+  ["1.3", "130%"],
+  ["1.5", "150%"],
+  ["1.75", "175%"],
+  ["2", "200%"],
+] as const;
 
-const PALETTE_SWATCHES: readonly PaletteSwatchMeta[] = Object.freeze([
+const LAYOUT_OPTIONS = [
   {
-    palette: "松烟玫瑰",
-    tagline: "默认 · 温润烟灰配玫瑰点缀",
-    dots: ["rgb(43, 59, 84)", "rgb(74, 96, 125)", "rgb(158, 75, 87)"],
-    cardBg: "rgb(242, 244, 248)",
+    value: "ide",
+    label: "编辑器",
+    description: "文件、编辑器和助手三栏并排",
   },
   {
-    palette: "千里青绿",
-    tagline: "青黛山水 · 清朗理性",
-    dots: ["rgb(34, 64, 90)", "rgb(56, 105, 88)", "rgb(155, 61, 50)"],
-    cardBg: "rgb(242, 246, 245)",
+    value: "desktop",
+    label: "智能体",
+    description: "以对话为中心，文件与终端按需打开",
   },
-  {
-    palette: "羊绒焦糖",
-    tagline: "暖褐织物 · 柔和护眼",
-    dots: ["rgb(74, 50, 37)", "rgb(123, 91, 70)", "rgb(135, 54, 71)"],
-    cardBg: "rgb(245, 241, 235)",
-  },
-  {
-    palette: "单色",
-    tagline: "极简素墨 · 零额外染色",
-    dots: ["var(--ol-ink)", "var(--ol-muted)", "var(--ol-ink)"],
-    cardBg: "var(--surface-soft)",
-  },
-]);
+] as const;
 
-type AnchorSectionId =
-  | "appearance-layout"
-  | "appearance-summary"
-  | "appearance-theme"
-  | "appearance-palette"
-  | "appearance-reading"
-  | "appearance-sliders";
-
-const ANCHOR_PILLS: ReadonlyArray<{ id: AnchorSectionId; label: string }> = [
-  { id: "appearance-summary", label: "正文阅读" },
-  { id: "appearance-layout", label: "界面模式" },
-  { id: "appearance-palette", label: "V3 配色" },
-  { id: "appearance-reading", label: "阅读设置" },
-];
+const noSubscription = () => () => {};
 
 function snapToAllowed<T extends number>(value: number, allowed: readonly T[]): T {
   let best = allowed[0]!;
@@ -108,7 +95,7 @@ function resolvePreviewPaletteVars(
   palette: ReadingPalette,
   resolvedTheme: "light" | "dark",
 ): CSSProperties {
-  if (palette === "单色") {
+  if (palette === SETTINGS_READING_PALETTES[3]) {
     return {
       "--ol-title": "var(--ol-ink)",
       "--ol-section": "var(--ol-ink)",
@@ -120,7 +107,7 @@ function resolvePreviewPaletteVars(
   }
 
   const dark = resolvedTheme === "dark";
-  if (palette === "千里青绿") {
+  if (palette === SETTINGS_READING_PALETTES[1]) {
     return {
       "--ol-title": dark ? "rgb(167, 200, 206)" : "rgb(34, 64, 90)",
       "--ol-section": dark ? "rgb(131, 179, 161)" : "rgb(56, 105, 88)",
@@ -130,7 +117,7 @@ function resolvePreviewPaletteVars(
       "--ol-snippet-bg": dark ? "rgb(30, 33, 36)" : "rgb(240, 242, 243)",
     } as CSSProperties;
   }
-  if (palette === "羊绒焦糖") {
+  if (palette === SETTINGS_READING_PALETTES[2]) {
     return {
       "--ol-title": dark ? "rgb(229, 210, 170)" : "rgb(74, 50, 37)",
       "--ol-section": dark ? "rgb(196, 168, 139)" : "rgb(123, 91, 70)",
@@ -141,7 +128,6 @@ function resolvePreviewPaletteVars(
     } as CSSProperties;
   }
 
-  // 默认：松烟玫瑰
   return {
     "--ol-title": dark ? "rgb(175, 194, 218)" : "rgb(43, 59, 84)",
     "--ol-section": dark ? "rgb(143, 167, 196)" : "rgb(74, 96, 125)",
@@ -167,137 +153,145 @@ function resolveCodePreviewColors(
     : { bg: "rgb(246, 248, 250)", fg: "rgb(32, 35, 38)" };
 }
 
-interface ThemeThumbnailCardProps {
-  readonly variant: "light" | "dark";
-  readonly label: string;
-  readonly active: boolean;
-  readonly onSelect: () => void;
-}
-
 function ThemeThumbnailCard({
   variant,
   label,
   active,
   onSelect,
-}: ThemeThumbnailCardProps) {
+}: {
+  readonly variant: "light" | "dark";
+  readonly label: string;
+  readonly active: boolean;
+  readonly onSelect: () => void;
+}) {
   return (
-    <button type="button" className="wb-theme" data-testid={`theme-card-${variant}`} aria-pressed={active} onClick={onSelect}>
-      <div className={`wb-thumb wb-thumb-${variant}`} aria-hidden="true">
-        <div>{[56, 74, 66, 80, 60].map(width => <i key={width} style={{ width: width + "%" }} />)}</div>
-        <div><i /><i />{[0, 1, 2].map(row => <span key={row}><i /><i /></span>)}</div>
+    <button
+      type="button"
+      className={cn(
+        "appearance-theme-card",
+        `appearance-theme-card--${variant}`,
+        active && "is-active",
+      )}
+      data-testid={`theme-card-${variant}`}
+      aria-pressed={active}
+      onClick={onSelect}
+    >
+      <div className="appearance-theme-card__preview" aria-hidden="true">
+        <div className="thp">
+          <div className="thp__rail">
+            <i />
+            <i />
+            <i className="is-on" />
+            <i />
+            <i />
+          </div>
+          <div className="thp__main">
+            <b className="thp__h" />
+            <span className="thp__sub" />
+            <div className="thp__card">
+              <p>
+                <em />
+                <s />
+              </p>
+              <p>
+                <em />
+                <s />
+              </p>
+              <p>
+                <em />
+                <s className="is-accent" />
+              </p>
+            </div>
+          </div>
+        </div>
       </div>
-      {label}
+      <div className="appearance-theme-card__meta">
+        <b>{label}</b>
+      </div>
     </button>
   );
 }
 
-interface CollapsibleCardProps {
-  readonly id?: string;
-  readonly title: string;
-  readonly countLabel: string;
-  readonly collapsed: boolean;
-  readonly onToggle: () => void;
-  readonly headerAction?: ReactNode;
-  readonly children: ReactNode;
-}
-
-function CollapsibleCard({
-  id,
-  title,
-  countLabel,
-  collapsed,
-  onToggle,
-  headerAction,
-  children,
-}: CollapsibleCardProps) {
+function StepControl({
+  label,
+  value,
+  min,
+  max,
+  onChange,
+}: {
+  readonly label: string;
+  readonly value: number;
+  readonly min: number;
+  readonly max: number;
+  readonly onChange: (next: number) => void;
+}) {
   return (
-    <section
-      id={id}
-      data-ol-collapsible="1"
-      data-ol-collapsed={collapsed ? "1" : "0"}
-      className="rounded-[12px] border border-[var(--ol-line)] bg-[var(--ol-card)] px-5 py-1 shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition-colors"
-    >
-      <div
-        className={cn(
-          "flex items-center justify-between gap-3 py-3",
-          !collapsed && "border-b border-[var(--ol-line)]",
-        )}
+    <div className="wb-step">
+      <button
+        type="button"
+        aria-label={`减小${label}`}
+        disabled={value <= min}
+        onClick={() => onChange(Math.max(min, value - 1))}
       >
-        <button
-          type="button"
-          aria-expanded={!collapsed}
-          onClick={onToggle}
-          className="flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-2 text-left focus:outline-none"
-        >
-          <span className="text-[14.5px] font-semibold text-[var(--ol-ink)]">
-            {title}
-          </span>
-          <span className="ml-auto inline-flex items-center gap-2">
-            <span className="rounded-full bg-[color-mix(in_srgb,var(--ol-ink)_6%,transparent)] px-2 py-0.5 text-[11.5px] font-medium tabular-nums text-[var(--text-muted)]">
-              {countLabel}
-            </span>
-            <SolarIcon
-              name="chevron"
-              size={14}
-              className={cn(
-                "shrink-0 text-[var(--text-muted)] transition-transform",
-                !collapsed ? "rotate-90" : "rotate-0",
-              )}
-            />
-          </span>
-        </button>
-        {headerAction}
-      </div>
-
-      {!collapsed ? <div className="py-4">{children}</div> : null}
-    </section>
+        −
+      </button>
+      <output aria-label={`${label}（px）`}>{value}</output>
+      <button
+        type="button"
+        aria-label={`增大${label}`}
+        disabled={value >= max}
+        onClick={() => onChange(Math.min(max, value + 1))}
+      >
+        +
+      </button>
+    </div>
   );
 }
 
-export function AppearanceTab({ appearancePort }: SettingsTabComponentProps) {
+function ReadingField<T extends string | number>({ label, value, options, suffix = "", onChange }: {
+  label: string;
+  value: T;
+  options: readonly T[];
+  suffix?: string;
+  onChange: (value: T) => void;
+}) {
+  return (
+    <label>
+      {label}
+      <select value={value} aria-label={label} onChange={event => {
+        const next = options.find(item => String(item) === event.currentTarget.value);
+        if (next !== undefined) onChange(next);
+      }}>
+        {options.map(item => (
+          <option key={item} value={item} disabled={item === "自定义"}>{item}{suffix}</option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+export function AppearanceTab({
+  appearancePort,
+  generalPort,
+  storage,
+}: SettingsTabComponentProps) {
   const snapshot = appearancePort?.snapshot ?? DEFAULT_APPEARANCE_SNAPSHOT;
   const { reading, density, themeMode, resolvedTheme } = snapshot;
   const materialActive = appearancePort?.materialActive ?? false;
 
-  const [activeAnchor, setActiveAnchor] = useState<AnchorSectionId>("appearance-theme");
-  const [groupCollapsed, setGroupCollapsed] = useState<Record<string, boolean>>(() =>
-    readSettingsGroupsState(),
+  const [localGeneral, setLocalGeneral] = useState<GeneralSettingsState>(() =>
+    readGeneralSettings(storage),
+  );
+  const generalPrefs = generalPort?.preferences;
+  const generalState = useSyncExternalStore(
+    generalPrefs?.subscribe ?? noSubscription,
+    generalPrefs?.getSnapshot ?? (() => localGeneral),
+    generalPrefs?.getSnapshot ?? (() => localGeneral),
   );
 
-  const isSectionCollapsed = (title: string) => {
-    const key = makeSettingsGroupKey("appearance", title);
-    return groupCollapsed[key] === true;
-  };
-
-  const toggleSection = (title: string) => {
-    const key = makeSettingsGroupKey("appearance", title);
-    const next = !(groupCollapsed[key] === true);
-    const updated = setSettingsGroupCollapsedState(key, next);
-    setGroupCollapsed(updated);
-  };
-
-  const scrollToAnchor = (id: AnchorSectionId) => {
-    setActiveAnchor(id);
-    if (typeof document === "undefined") {
-      return;
-    }
-    const target = document.getElementById(id);
-    if (target && typeof target.scrollIntoView === "function") {
-      target.scrollIntoView({ behavior: "smooth", block: "start" });
-    }
-  };
-
+  const dialogRef = useRef<HTMLDialogElement>(null);
   useEffect(() => {
-    const entry = appearancePort?.entry;
-    if (!entry) return;
-    const id = entry === "layout" ? "appearance-layout" : "appearance-reading";
-    const key = makeSettingsGroupKey("appearance", entry === "layout" ? "界面模式" : "阅读参数");
-    setGroupCollapsed(prev => ({ ...prev, [key]: false }));
-    const frame = requestAnimationFrame(() => {
-      document.getElementById(id)?.scrollIntoView({ block: "start" });
-      if (entry === "layout") document.querySelector<HTMLSelectElement>("#appearance-layout select")?.focus({ preventScroll: true });
-    });
-    return () => cancelAnimationFrame(frame);
+    if (appearancePort?.entry === "reading") dialogRef.current?.showModal();
   }, [appearancePort?.entry, appearancePort?.request]);
 
   const updateReading = (patch: Parameters<NonNullable<typeof appearancePort>["onUpdate"]>[0]) => {
@@ -313,9 +307,21 @@ export function AppearanceTab({ appearancePort }: SettingsTabComponentProps) {
     updateReading({ leading, gap });
   };
 
+  const updateZoom = (value: string) => {
+    const nextZoom = Number(value);
+    const patch = { uiZoom: nextZoom };
+    if (generalPrefs) {
+      generalPrefs.update(patch);
+    } else {
+      const next = writeGeneralSettings({ ...localGeneral, ...patch }, storage);
+      setLocalGeneral(next);
+      applyUiZoomToDocument(next.uiZoom, storage);
+      generalPort?.onChange?.(next);
+    }
+  };
+
   const previewPaletteVars = resolvePreviewPaletteVars(reading.palette, resolvedTheme);
   const codeColors = resolveCodePreviewColors(reading.code, resolvedTheme);
-
   const previewStyle: CSSProperties = {
     ...previewPaletteVars,
     fontFamily: resolvePreviewFontFamily(reading.font),
@@ -329,53 +335,24 @@ export function AppearanceTab({ appearancePort }: SettingsTabComponentProps) {
 
   const isSystemMode = themeMode === "system";
   const effectiveCard = themeMode === "system" ? resolvedTheme : themeMode;
-
   return (
-    <div className="wb-appearance mx-auto flex w-full max-w-[880px] flex-col gap-[18px] pb-8">
-      {/* 顶部标题 + 副标题 */}
-      <header className="flex flex-wrap items-end justify-between gap-3 border-b border-[var(--ol-line)] pb-3.5">
-        <div>
-          <h2 className="text-[22px] font-semibold leading-tight tracking-[-0.015em] text-[var(--ol-ink)]">
-            外观
-          </h2>
-          <p className="mt-1 text-[13px] text-[var(--text-muted)]">
-            用缩略图选择软件的浅色或深色外观，点击后会立即应用到整个 IDE。
-          </p>
-        </div>
-        {appearancePort?.storageStatus ? (
-          <span role="status" className="text-xs text-[var(--text-muted)]">
+    <>
+    <SettingsGroupedPage
+      pageId="appearance"
+      title="外观"
+      description="用缩略图选择软件的浅色或深色外观，点击后会立即应用到整个 IDE。"
+      storage={storage}
+      revealTitle={appearancePort?.entry === "layout" ? "界面模式" : null}
+      revealRequest={appearancePort?.request}
+      status={
+        appearancePort?.storageStatus ? (
+          <span role="status" className="text-xs text-[var(--ol-muted)]">
             {appearancePort.storageStatus}
           </span>
-        ) : null}
-      </header>
-
-      {/* 锚点胶囊快捷跳转栏 */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-1.5" role="navigation" aria-label="外观设置快捷跳转">
-          {ANCHOR_PILLS.map((pill) => {
-            const active = activeAnchor === pill.id;
-            return (
-              <button
-                key={pill.id}
-                type="button"
-                onClick={() => scrollToAnchor(pill.id)}
-                className={cn(
-                  "h-[27px] cursor-pointer rounded-full border px-3 text-[12px] font-medium transition-colors",
-                  active
-                    ? "border-[color-mix(in_srgb,var(--ol-cool)_42%,var(--ol-line))] bg-[var(--ol-selected)] font-semibold text-[var(--ol-ink)]"
-                    : "border-[var(--ol-line)] bg-[color-mix(in_srgb,var(--ol-card)_82%,transparent)] text-[var(--text-muted)] hover:bg-[var(--ol-hover)] hover:text-[var(--ol-ink)]",
-                )}
-              >
-                {pill.label}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* 1. 浅色 / 深色双缩略图预览卡 + 跟随系统 & 原生材质 */}
-      <section id="appearance-theme" className="flex flex-col gap-3">
-        <div className="grid grid-cols-2 gap-[18px]">
+        ) : null
+      }
+      beforeSections={
+        <div className="appearance-theme-grid" id="appearance-theme">
           <ThemeThumbnailCard
             variant="light"
             label="浅色"
@@ -389,399 +366,179 @@ export function AppearanceTab({ appearancePort }: SettingsTabComponentProps) {
             onSelect={() => appearancePort?.onSetThemeMode("dark")}
           />
         </div>
-
-      </section>
-
-      <CollapsibleCard id="appearance-summary" title="正文阅读" countLabel="2 项"
-        collapsed={isSectionCollapsed("正文阅读")} onToggle={() => toggleSection("正文阅读")}>
-        <div className="wb-setting">
-          <div>正文字号<p>聊天正文和 AI 回复的字号（14–20 px）。</p></div>
-          <div className="wb-step">
-            <button aria-label="减小正文字号" disabled={reading.size <= 14}
-              onClick={() => updateReading({ size: snapToAllowed(reading.size - 1, SETTINGS_READING_SIZES) })}>−</button>
-            <output>{reading.size}</output>
-            <button aria-label="增大正文字号" disabled={reading.size >= 20}
-              onClick={() => updateReading({ size: snapToAllowed(reading.size + 1, SETTINGS_READING_SIZES) })}>+</button>
-          </div>
-        </div>
-        <div className="wb-setting">
-          <div>阅读设置<p>正文字体、阅读密度、宽度、行距、段间距、配色和代码主题。</p></div>
-          <button onClick={() => {
-            if (isSectionCollapsed("阅读参数")) toggleSection("阅读参数");
-            scrollToAnchor("appearance-reading");
-          }}>阅读设置 · {reading.font} · {reading.size} px</button>
-        </div>
-      </CollapsibleCard>
-
-      <CollapsibleCard id="appearance-layout" title="界面模式" countLabel="2 项"
-        collapsed={isSectionCollapsed("界面模式")} onToggle={() => toggleSection("界面模式")}>
-        <div className="wb-setting">
-          <div>布局<p>IDE 将文件、编辑器和助手并排显示。Agent 以对话为中心，左侧显示会话历史。</p></div>
-          <select aria-label="界面模式" value={appearancePort?.layout ?? "ide"}
-            onChange={e => appearancePort?.onLayout?.(e.target.value === "desktop" ? "desktop" : "ide")}>
-            <option value="ide">IDE 编辑模式</option>
-            <option value="desktop">Agent 智能模式</option>
-          </select>
-        </div>
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-[var(--ol-line)] bg-[var(--ol-card)] px-3.5 py-2">
-          <div className="flex items-center gap-2.5">
-            <button
-              type="button"
-              role="switch"
-              aria-checked={isSystemMode}
-              onClick={() =>
-                appearancePort?.onSetThemeMode(isSystemMode ? resolvedTheme : "system")
-              }
-              className={cn(
-                "inline-flex cursor-pointer items-center gap-2 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors",
-                isSystemMode
-                  ? "border-[var(--accent-solid)] bg-[var(--ol-selected)] text-[var(--ol-ink)]"
-                  : "border-[var(--ol-line)] bg-[var(--ol-paper)] text-[var(--text-muted)] hover:text-[var(--ol-ink)]",
-              )}
-            >
-              <span
-                className={cn(
-                  "h-2 w-2 rounded-full",
-                  isSystemMode ? "bg-[var(--accent-solid)]" : "bg-[var(--text-muted)] opacity-50",
-                )}
-              />
-              跟随系统
-            </button>
-            <span className="text-xs text-[var(--text-muted)]">
-              {isSystemMode ? `当前跟随系统（${resolvedTheme === "dark" ? "深色" : "浅色"}）` : "已手动固定外观"}
-            </span>
-          </div>
-
-          <Badge variant={materialActive ? "accent" : "default"}>
-            {materialActive ? "原生透明材质" : "实底模式"}
-          </Badge>
-        </div>
-      </CollapsibleCard>
-
-      {/* 卡片 1 · V3 静奢阅读配色 */}
-      <CollapsibleCard
-        id="appearance-palette"
-        title="V3 静奢阅读配色"
-        countLabel="4 项"
-        collapsed={isSectionCollapsed("V3 静奢阅读配色")}
-        onToggle={() => toggleSection("V3 静奢阅读配色")}
-        headerAction={
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => appearancePort?.onReset()}
-            data-testid="appearance-reset-btn"
-          >
-            <SolarIcon name="refresh" size={13} />
-            恢复默认
-          </Button>
-        }
-      >
-        <p className="mb-3 text-xs text-[var(--text-muted)]">
-          标题、小节、导视与强调四层语义解耦，切换配色不损失小号正文对比度。
-        </p>
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
-          {PALETTE_SWATCHES.map((item) => {
-            const active = reading.palette === item.palette;
-            return (
-              <button
-                key={item.palette}
-                type="button"
-                aria-pressed={active}
-                onClick={() => updateReading({ palette: item.palette })}
-                className={cn(
-                  "flex cursor-pointer flex-col items-start gap-2 rounded-[11px] border p-3 text-left transition-all",
-                  active
-                    ? "border-[var(--accent-solid)] bg-[var(--ol-selected)] shadow-[0_0_0_1px_var(--accent-solid)]"
-                    : "border-[var(--ol-line)] bg-[var(--ol-paper)] hover:border-[color-mix(in_srgb,var(--ol-ink)_25%,transparent)]",
-                )}
+      }
+      sections={[
+        {
+          id: "appearance-summary",
+          title: "正文阅读",
+          count: 2,
+          children: (
+            <>
+              <SettingsRow
+                label="正文字号"
+                hint="聊天正文和 AI 回复的字号（14–20 px）。"
               >
-                <div className="flex w-full items-center justify-between gap-2">
-                  <span className="text-[13px] font-semibold text-[var(--ol-ink)]">
-                    {item.palette}
-                  </span>
-                  <span
-                    className="inline-flex items-center gap-1 rounded-full border border-[var(--ol-line)] px-1.5 py-0.5"
-                    style={{ background: item.cardBg }}
-                    aria-hidden="true"
-                  >
-                    {item.dots.map((dot, idx) => (
-                      <span
-                        key={idx}
-                        className="h-2.5 w-2.5 rounded-full"
-                        style={{ backgroundColor: dot }}
-                      />
-                    ))}
-                  </span>
-                </div>
-                <span className="text-[11.5px] leading-snug text-[var(--text-muted)]">
-                  {item.tagline}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      </CollapsibleCard>
-
-      {/* 卡片 2 · 正文阅读 */}
-      <CollapsibleCard
-        id="appearance-reading"
-        title="阅读参数"
-        countLabel="6 项"
-        collapsed={isSectionCollapsed("阅读参数")}
-        onToggle={() => toggleSection("阅读参数")}
-      >
-        <div className="flex flex-col gap-4">
-          {/* 正文字体 */}
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <div className="text-[13.5px] font-medium text-[var(--ol-ink)]">正文字体</div>
-              <div className="text-xs text-[var(--text-muted)]">
-                支持系统黑体与衬线宋体/楷体长文阅读切换。
-              </div>
-            </div>
-            <div
-              role="group"
-              aria-label="正文字体"
-              className="inline-flex rounded-[9px] border border-[var(--ol-line)] bg-[var(--ol-paper)] p-0.5"
-            >
-              {SETTINGS_READING_FONTS.map((font) => {
-                const active = reading.font === font;
-                return (
-                  <button
-                    key={font}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => updateReading({ font })}
-                    className={cn(
-                      "cursor-pointer rounded-[7px] px-3 py-1 text-xs font-medium transition-colors",
-                      active
-                        ? "bg-[var(--ol-selected)] text-[var(--ol-ink)]"
-                        : "text-[var(--text-muted)] hover:text-[var(--ol-ink)]",
-                    )}
-                  >
-                    {font}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <Separator />
-
-          {/* 阅读密度预设 */}
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <div className="text-[13.5px] font-medium text-[var(--ol-ink)]">阅读密度</div>
-              <div className="text-xs text-[var(--text-muted)]">
-                一键联动行距与段距；手动调节滑块后自动切换为「自定义」。
-              </div>
-            </div>
-            <div className="flex items-center gap-2">
-              {(Object.keys(SETTINGS_READING_DENSITIES) as ReadingDensityPreset[]).map(
-                (preset) => {
-                  const active = density === preset;
-                  return (
-                    <button
-                      key={preset}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => applyDensity(preset)}
-                      className={cn(
-                        "cursor-pointer rounded-[7px] border px-2.5 py-1 text-xs font-medium transition-colors",
-                        active
-                          ? "border-[var(--accent-solid)] bg-[var(--ol-selected)] text-[var(--ol-ink)]"
-                          : "border-[var(--ol-line)] bg-[var(--ol-paper)] text-[var(--text-muted)] hover:text-[var(--ol-ink)]",
-                      )}
-                    >
-                      {preset}
-                    </button>
-                  );
-                },
-              )}
-              {density === "自定义" ? <Badge variant="warm">自定义</Badge> : null}
-            </div>
-          </div>
-
-          <Separator />
-
-          {/* 四项精细排版滑块 */}
-          <div id="appearance-sliders" className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
-            <label className="flex items-center justify-between gap-3 rounded-[10px] border border-[var(--ol-line)] bg-[var(--ol-paper)] px-3.5 py-2.5">
-              <span className="text-[13px] font-medium text-[var(--ol-ink)]">正文字号</span>
-              <Slider
-                aria-label="正文字号"
-                min={SETTINGS_READING_SIZES[0]}
-                max={SETTINGS_READING_SIZES[SETTINGS_READING_SIZES.length - 1]}
-                step={1}
-                value={reading.size}
-                valueText={`${reading.size} px`}
-                onChange={(e) => {
-                  const next = snapToAllowed(
-                    Number(e.currentTarget.value),
-                    SETTINGS_READING_SIZES,
-                  ) as ReadingSize;
-                  updateReading({ size: next });
-                }}
-              />
-            </label>
-
-            <label className="flex items-center justify-between gap-3 rounded-[10px] border border-[var(--ol-line)] bg-[var(--ol-paper)] px-3.5 py-2.5">
-              <span className="text-[13px] font-medium text-[var(--ol-ink)]">版面宽度</span>
-              <Slider
-                aria-label="版面宽度"
-                min={SETTINGS_READING_WIDTHS[0]}
-                max={SETTINGS_READING_WIDTHS[SETTINGS_READING_WIDTHS.length - 1]}
-                step={1}
-                value={reading.width}
-                valueText={`${reading.width} em`}
-                onChange={(e) => {
-                  const next = snapToAllowed(
-                    Number(e.currentTarget.value),
-                    SETTINGS_READING_WIDTHS,
-                  ) as ReadingWidth;
-                  updateReading({ width: next });
-                }}
-              />
-            </label>
-
-            <label className="flex items-center justify-between gap-3 rounded-[10px] border border-[var(--ol-line)] bg-[var(--ol-paper)] px-3.5 py-2.5">
-              <span className="text-[13px] font-medium text-[var(--ol-ink)]">行距</span>
-              <Slider
-                aria-label="行距"
-                min={SETTINGS_READING_LEADINGS[0]}
-                max={SETTINGS_READING_LEADINGS[SETTINGS_READING_LEADINGS.length - 1]}
-                step={0.1}
-                value={reading.leading}
-                valueText={`${reading.leading.toFixed(1)} 倍`}
-                onChange={(e) => {
-                  const next = snapToAllowed(
-                    Number(e.currentTarget.value),
-                    SETTINGS_READING_LEADINGS,
-                  ) as ReadingLeading;
-                  updateReading({ leading: next });
-                }}
-              />
-            </label>
-
-            <label className="flex items-center justify-between gap-3 rounded-[10px] border border-[var(--ol-line)] bg-[var(--ol-paper)] px-3.5 py-2.5">
-              <span className="text-[13px] font-medium text-[var(--ol-ink)]">段距</span>
-              <Slider
-                aria-label="段距"
-                min={SETTINGS_READING_GAPS[0]}
-                max={SETTINGS_READING_GAPS[SETTINGS_READING_GAPS.length - 1]}
-                step={2}
-                value={reading.gap}
-                valueText={`${reading.gap} px`}
-                onChange={(e) => {
-                  const next = snapToAllowed(
-                    Number(e.currentTarget.value),
-                    SETTINGS_READING_GAPS,
-                  ) as ReadingGap;
-                  updateReading({ gap: next });
-                }}
-              />
-            </label>
-          </div>
-
-          <Separator />
-
-          {/* 代码块主题 */}
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <div className="text-[13.5px] font-medium text-[var(--ol-ink)]">代码块主题</div>
-              <div className="text-xs text-[var(--text-muted)]">
-                控制对话与文档中代码块卡片的底色与前景色。
-              </div>
-            </div>
-            <div
-              role="group"
-              aria-label="代码块主题"
-              className="inline-flex rounded-[9px] border border-[var(--ol-line)] bg-[var(--ol-paper)] p-0.5"
-            >
-              {SETTINGS_READING_CODE_THEMES.map((codeTheme) => {
-                const active = reading.code === codeTheme;
-                return (
-                  <button
-                    key={codeTheme}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => updateReading({ code: codeTheme })}
-                    className={cn(
-                      "cursor-pointer rounded-[7px] px-3 py-1 text-xs font-medium transition-colors",
-                      active
-                        ? "bg-[var(--ol-selected)] text-[var(--ol-ink)]"
-                        : "text-[var(--text-muted)] hover:text-[var(--ol-ink)]",
-                    )}
-                  >
-                    {codeTheme}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-      </CollapsibleCard>
-
-      {/* 卡片 3 · 实时阅读排版预览 */}
-      <CollapsibleCard
-        title="实时阅读排版预览"
-        countLabel="1 项"
-        collapsed={isSectionCollapsed("实时阅读排版预览")}
-        onToggle={() => toggleSection("实时阅读排版预览")}
-      >
-        <div
-          aria-label="实时阅读排版预览"
-          className="rounded-[10px] border border-[var(--ol-line)] bg-[var(--ol-paper)] p-4"
-        >
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-muted)]">
-            <span>实时预览 · {reading.palette} · {reading.font} · {reading.size}px</span>
-            <span>行宽 {reading.width}em · 行距 {reading.leading} · 段距 {reading.gap}px</span>
-          </div>
-          <div
-            className="ol-reading-preview mx-auto rounded-[10px] border border-[var(--ol-line)] bg-[var(--ol-card)] p-5 text-[var(--ol-text)]"
-            style={previewStyle}
-            data-ol-font={reading.font}
-            data-ol-palette={reading.palette}
-            data-ol-code={reading.code}
-          >
-            <h4
-              className="m-0 font-semibold tracking-[-0.01em]"
-              style={{ color: "var(--ol-title)", fontSize: "1.2em" }}
-            >
-              泵站流量复测与温升修正
-            </h4>
-            <p className="m-0">
-              复测结果：出口压力相同时，第二次流量降低了{" "}
-              <strong style={{ color: "var(--ol-emphasis)" }}>6.7%</strong>，两次油温相差 8 °C。
-              可用{" "}
-              <code
-                className="rounded px-1.5 py-0.5 font-mono text-[0.88em]"
-                style={{ backgroundColor: "var(--ol-snippet-bg)" }}
+                <StepControl
+                  label="正文字号"
+                  value={reading.size}
+                  min={SETTINGS_READING_SIZES[0]}
+                  max={Math.max(...SETTINGS_READING_SIZES)}
+                  onChange={(next) =>
+                    updateReading({
+                      size: snapToAllowed(next, SETTINGS_READING_SIZES) as ReadingSize,
+                    })
+                  }
+                />
+              </SettingsRow>
+              <SettingsRow
+                label="阅读设置"
+                hint="正文字体、阅读密度、宽度、行距、段间距、配色和代码主题。"
               >
-                ΔQ = Q₂ − Q₁
-              </code>{" "}
-              复算差值。
-            </p>
-            <blockquote
-              className="m-0 rounded-r-[8px] border-l-[3px] px-3.5 py-2"
-              style={{
-                backgroundColor: "var(--ol-quote-bg)",
-                borderColor: "var(--ol-quote-border)",
-                color: "var(--ol-section)",
-              }}
-            >
-              仅凭两次流量差，不能判定泵已磨损；需先统一介质温度与转速边界条件。
-            </blockquote>
-            <pre
-              className="m-0 overflow-x-auto rounded-[8px] px-3.5 py-2.5 font-mono text-[0.86em]"
-              style={{ backgroundColor: codeColors.bg, color: codeColors.fg }}
-            >
-              <code>{`const deltaQ = q2 - q1;\nconsole.log("流量偏差:", deltaQ.toFixed(2), "L/min");`}</code>
-            </pre>
-          </div>
+                <button
+                  type="button"
+                  className="ol-settings-link"
+                  onClick={() => dialogRef.current?.showModal()}
+                >
+                  阅读设置 · {reading.font} · {reading.size} px
+                </button>
+              </SettingsRow>
+            </>
+          ),
+        },
+        {
+          id: "appearance-layout",
+          title: "界面模式",
+          count: 5,
+          children: (
+            <>
+              <SettingsRow
+                label="布局"
+                hint="编辑器为三栏并排；智能体以对话为中心，文件与终端按需打开。"
+              >
+                <SettingsSelect
+                  ariaLabel="界面模式"
+                  value={appearancePort?.layout ?? "ide"}
+                  options={LAYOUT_OPTIONS}
+                  onChange={(value) =>
+                    appearancePort?.onLayout?.(value === "desktop" ? "desktop" : "ide")
+                  }
+                />
+              </SettingsRow>
+              <SettingsRow label="新外观" hint="当前版本使用新版工作台，暂不支持切换旧版。">
+                <Badge variant="muted">固定开启</Badge>
+              </SettingsRow>
+              <SettingsRow
+                label="界面缩放"
+                hint="整体放大或缩小所有界面内容，随选择立即生效。"
+              >
+                <SettingsSelect
+                  ariaLabel="界面缩放"
+                  value={String(generalState.uiZoom)}
+                  options={ZOOM_OPTIONS.map(([value, label]) => ({ value, label }))}
+                  onChange={updateZoom}
+                />
+              </SettingsRow>
+              <SettingsGapList items={[
+                { title: "开场动画", detail: "暂不支持首次启动时播放动画。" },
+                { title: "重看开场", detail: "暂不支持重播布局引导和开场动画。" },
+              ]} />
+            </>
+          ),
+        },
+        {
+          title: "小戴",
+          count: 4,
+          defaultCollapsed: true,
+          children: (
+            <SettingsGapList items={[
+              { title: "显示小戴", detail: "当前版本没有桌面宠物。" },
+              { title: "小戴工坊", detail: "暂不支持切换角色和独立桌面显示。" },
+              { title: "天气", detail: "暂不支持天气联动。" },
+              { title: "提醒", detail: "暂不支持自定义提醒动作。" },
+            ]} />
+          ),
+        },
+        {
+          title: "应用图标",
+          count: 1,
+          children: (
+            <SettingsRow label="软件图标" hint="当前使用 OpenLumind 图标，暂不支持自定义。">
+              <span role="img" className="ol-settings-logo" aria-label="OpenLumind" />
+            </SettingsRow>
+          ),
+        },
+        {
+          title: "软件皮肤",
+          count: 1,
+          children: <SettingsGapList items={[{ title: "自定义软件皮肤", detail: "暂不支持自定义背景图和透明度。" }]} />,
+        },
+        {
+          title: "",
+          collapsible: false,
+          children: (
+            <>
+              <SettingsRow label="跟随系统" hint={isSystemMode ? "当前外观随系统切换。" : "当前使用手动选择的外观。"}>
+                <Switch aria-label="跟随系统" checked={isSystemMode}
+                  onCheckedChange={checked => appearancePort?.onSetThemeMode(checked ? "system" : resolvedTheme)} />
+              </SettingsRow>
+              <SettingsRow label="窗口材质" hint="由当前平台和透明度设置决定。">
+                <Badge variant={materialActive ? "accent" : "default"}>{materialActive ? "原生透明材质" : "实底模式"}</Badge>
+              </SettingsRow>
+            </>
+          ),
+        },
+      ]}
+    />
+    <dialog className="ol-reading-dialog" aria-label="阅读设置" ref={dialogRef}
+      onKeyDown={event => { if (event.key === "Escape") event.stopPropagation(); }}>
+      <header><h2>阅读设置</h2>IDE 和 Agent 共用</header>
+      <div className="ol-reading-layout">
+        <div className="ol-reading-fields">
+          <ReadingField label="正文字体" value={reading.font} options={SETTINGS_READING_FONTS}
+            onChange={font => updateReading({ font })} />
+          <ReadingField label="字号" value={reading.size} options={SETTINGS_READING_SIZES} suffix=" px"
+            onChange={size => updateReading({ size })} />
+          <ReadingField label="阅读密度" value={density} options={["紧凑", "标准", "舒适", "自定义"] as const}
+            onChange={preset => { if (preset !== "自定义") applyDensity(preset); }} />
+          <ReadingField label="阅读宽度" value={reading.width} options={SETTINGS_READING_WIDTHS} suffix=" 字"
+            onChange={width => updateReading({ width })} />
+          <ReadingField label="行距" value={reading.leading} options={SETTINGS_READING_LEADINGS} suffix=" 倍"
+            onChange={leading => updateReading({ leading })} />
+          <ReadingField label="段间距" value={reading.gap} options={SETTINGS_READING_GAPS} suffix=" px"
+            onChange={gap => updateReading({ gap })} />
+          <ReadingField label="正文配色" value={reading.palette} options={SETTINGS_READING_PALETTES}
+            onChange={palette => updateReading({ palette })} />
+          <ReadingField label="代码主题" value={reading.code} options={SETTINGS_READING_CODE_THEMES}
+            onChange={code => updateReading({ code })} />
         </div>
-      </CollapsibleCard>
-    </div>
+        <section className="ol-reading-preview" aria-label="排版示例">
+          <small>实时预览 · 示例</small>
+          <article style={previewStyle}>
+            <h1>泵站流量复测</h1>
+            <p>复测结果：出口压力相同时，第二次流量降低了 <strong>6.7%</strong>，两次油温相差 8 °C。</p>
+            <h2>如何排除温度影响</h2>
+            <h3>复测顺序</h3>
+            <p>先统一测试条件，再比较不同油温下的流量。<mark>关键结论</mark>需结合测试记录判断，<em>温升影响</em>不可忽略。</p>
+            <ul><li>转速校验（精度 ±0.2%）后，保持两次转速一致。</li><li>油温稳定后记录流量。</li></ul>
+            <blockquote>仅凭两次流量差，不能判定泵已磨损。</blockquote>
+            <table>
+              <thead><tr><th>工况</th><th>温度</th><th>流量</th></tr></thead>
+              <tbody>
+                <tr><td>初测</td><td>32 °C</td><td>60 L/min</td></tr>
+                <tr><td>复测</td><td>40 °C</td><td>56 L/min</td></tr>
+              </tbody>
+            </table>
+            <p>可用 <code>ΔQ = Q₂ − Q₁</code> 复算差值。</p>
+            <pre style={{ backgroundColor: codeColors.bg, color: codeColors.fg }}>ΔQ = Q₂ − Q₁</pre>
+          </article>
+        </section>
+      </div>
+      <footer>
+        <Button variant="secondary" onClick={() => appearancePort?.onReset()} data-testid="appearance-reset-btn">恢复默认</Button>
+        <span role="status">{appearancePort?.storageStatus}</span>
+        <Button onClick={() => dialogRef.current?.close()}>完成</Button>
+      </footer>
+    </dialog>
+    </>
   );
 }

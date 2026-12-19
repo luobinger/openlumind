@@ -1,10 +1,17 @@
 /**
  * 关于 OpenLumind 页签：
- * 品牌名固定为 OpenLumind，版本号严格从 props.appMetadata.version 动态读取（禁止硬编码版本号）。
+ * - 品牌名固定为 OpenLumind，版本号只从 appMetadata.version 动态读取；
+ * - 更新检查保持真实 updaterPort 状态机；
+ * - 不把不可用的文档/清理按钮画成可点击控件。
  */
 
 import { Badge, Button } from "../../shared/ui";
-import { SolarIcon } from "../../shared/icons";
+import {
+  SettingsGapList,
+  SettingsGroupedPage,
+  SettingsReadOnlyValue,
+  SettingsRow,
+} from "./SettingsSections";
 import type { SettingsTabComponentProps, UpdaterSettingsViewState } from "./types";
 
 function resolveUpdaterBadge(status: UpdaterSettingsViewState["status"]): {
@@ -32,7 +39,11 @@ function resolveUpdaterBadge(status: UpdaterSettingsViewState["status"]): {
   }
 }
 
-export function AboutTab({ appMetadata, updaterPort }: SettingsTabComponentProps) {
+export function AboutTab({
+  appMetadata,
+  updaterPort,
+  storage,
+}: SettingsTabComponentProps) {
   const brandName = appMetadata?.brandName || "OpenLumind";
   const version = appMetadata?.version || "—";
   const track = appMetadata?.track || "next";
@@ -42,128 +53,127 @@ export function AboutTab({ appMetadata, updaterPort }: SettingsTabComponentProps
   const updaterBadge = updaterState ? resolveUpdaterBadge(updaterState.status) : null;
 
   return (
-    <div className="mx-auto flex w-full max-w-[880px] flex-col gap-5">
-      <header className="tool-head border-b border-[var(--border-subtle)] pb-3.5">
-        <h2 className="text-[22px] font-semibold leading-tight tracking-[-0.015em] text-[var(--ol-ink)]">
-          关于 {brandName}
-        </h2>
-        <p className="mt-1 text-[13px] text-[var(--text-muted)]">
-          本地优先的工业级 AI 工作台与双模式研发环境。
-        </p>
-      </header>
-
-      <section className="rounded-[14px] border border-[var(--border-subtle)] bg-[var(--surface-card)] p-6">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3.5">
-            <div className="flex h-12 w-12 items-center justify-center rounded-[12px] border border-[var(--border-subtle)] bg-[var(--surface-paper)] text-[var(--accent-solid)]">
-              <SolarIcon name="info" size={24} />
+    <SettingsGroupedPage
+      pageId="about"
+      title="关于"
+      description="版本、检查更新、文档与运行架构。"
+      storage={storage}
+      beforeSections={
+        <section className="about-hero" aria-label={`${brandName} 版本`}>
+          <div className="about-hero__mark" aria-hidden="true" />
+          <div className="min-w-0">
+            <div className="about-hero__name">
+              <span>{brandName}</span>
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="text-lg font-semibold text-[var(--ol-ink)]">
-                  {brandName}
-                </span>
-                <Badge variant="accent">v{version}</Badge>
-                <Badge variant="default">轨道: {track}</Badge>
-              </div>
-              <p className="mt-1 text-xs text-[var(--text-muted)]">
-                纯源码微内核架构 · 零补丁注入 · 四层文档与架构边界受自动化门禁守护
-              </p>
-            </div>
-          </div>
-        </div>
-
-        <dl className="mt-6 grid grid-cols-1 gap-3 border-t border-[var(--border-subtle)] pt-5 sm:grid-cols-2">
-          <div className="rounded-[10px] border border-[var(--border-subtle)] bg-[var(--surface-paper)] px-4 py-3">
-            <dt className="text-xs text-[var(--text-muted)]">应用版本</dt>
-            <dd className="mt-1 text-sm font-semibold tabular-nums text-[var(--ol-ink)]">
-              {version}
-            </dd>
-          </div>
-          <div className="rounded-[10px] border border-[var(--border-subtle)] bg-[var(--surface-paper)] px-4 py-3">
-            <dt className="text-xs text-[var(--text-muted)]">前端运行轨道</dt>
-            <dd className="mt-1 text-sm font-semibold text-[var(--ol-ink)]">
-              {track}（纯源码构建）
-            </dd>
-          </div>
-          <div className="rounded-[10px] border border-[var(--border-subtle)] bg-[var(--surface-paper)] px-4 py-3">
-            <dt className="text-xs text-[var(--text-muted)]">开发与维护</dt>
-            <dd className="mt-1 text-sm font-medium text-[var(--ol-ink)]">
-              {developer}
-            </dd>
-          </div>
-          <div className="rounded-[10px] border border-[var(--border-subtle)] bg-[var(--surface-paper)] px-4 py-3">
-            <dt className="text-xs text-[var(--text-muted)]">运行宿主</dt>
-            <dd className="mt-1 text-sm font-medium text-[var(--ol-ink)]">
-              {platform}
-            </dd>
-          </div>
-        </dl>
-      </section>
-
-      {updaterPort && updaterState && updaterBadge ? (
-        <section
-          aria-label="软件更新"
-          className="rounded-[14px] border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-col gap-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-[14px] font-semibold text-[var(--ol-ink)]">
-                  软件更新
-                </h3>
-                <Badge variant={updaterBadge.variant}>{updaterBadge.label}</Badge>
-                {updaterState.availableVersion ? (
-                  <Badge variant="accent">新版本 {updaterState.availableVersion}</Badge>
-                ) : null}
-              </div>
-              <p role="status" className="text-xs text-[var(--text-muted)]">
-                {updaterState.error
-                  ? updaterState.error
-                  : updaterState.message ??
-                    "点击“检查更新”查看更新服务状态。"}
-              </p>
-              {updaterState.status === "downloading" &&
-              typeof updaterState.progressPercent === "number" ? (
-                <p className="text-[11.5px] tabular-nums text-[var(--text-muted)]">
-                  下载进度：{updaterState.progressPercent}%
-                </p>
-              ) : null}
-            </div>
-
-            <div className="flex shrink-0 items-center gap-2">
-              {updaterState.status === "available" && updaterPort.onDownloadAndInstall ? (
-                <Button
-                  variant="primary"
-                  size="sm"
-                  onClick={() => void updaterPort.onDownloadAndInstall?.()}
-                >
-                  下载并安装
-                </Button>
-              ) : null}
-              {updaterState.status === "ready" && updaterPort.onRelaunch ? (
-                <Button
-                  variant="primary"
-                  size="sm"
-                  onClick={() => void updaterPort.onRelaunch?.()}
-                >
-                  立即重启
-                </Button>
-              ) : null}
-              <Button
-                variant="secondary"
-                size="sm"
-                disabled={
-                  updaterState.status === "checking" || updaterState.status === "downloading"
-                }
-                onClick={() => void updaterPort.onCheckUpdates()}
-              >
-                {updaterState.status === "checking" ? "检查中…" : "检查更新"}
-              </Button>
-            </div>
+            <p>版本 v{version} · {track} · AI 原生代码编辑器与本地开发工作台</p>
           </div>
         </section>
-      ) : null}
-    </div>
+      }
+      sections={[
+        {
+          title: "版本与更新",
+          count: 3,
+          collapsible: false,
+          children: (
+            <>
+              <SettingsRow label="应用版本" hint="从构建元数据动态读取，禁止在设置页硬编码版本号。">
+                <SettingsReadOnlyValue>{version}</SettingsReadOnlyValue>
+              </SettingsRow>
+              <SettingsRow
+                label="检查更新"
+                hint={
+                  updaterState
+                    ? updaterState.error ??
+                      updaterState.message ??
+                      "点击检查更新查看真实更新服务状态。"
+                    : "当前未注入 updaterPort，不能伪造检查结果。"
+                }
+              >
+                {updaterPort && updaterState && updaterBadge ? (
+                  <div className="flex items-center gap-2">
+                    <Badge variant={updaterBadge.variant}>{updaterBadge.label}</Badge>
+                    {updaterState.status === "available" &&
+                    updaterPort.onDownloadAndInstall ? (
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        onClick={() => void updaterPort.onDownloadAndInstall?.()}
+                      >
+                        下载并安装
+                      </Button>
+                    ) : updaterState.status === "ready" && updaterPort.onRelaunch ? (
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        onClick={() => void updaterPort.onRelaunch?.()}
+                      >
+                        立即重启
+                      </Button>
+                    ) : (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        disabled={
+                          updaterState.status === "checking" ||
+                          updaterState.status === "downloading"
+                        }
+                        onClick={() => void updaterPort.onCheckUpdates()}
+                      >
+                        {updaterState.status === "checking" ? "检查中…" : "检查"}
+                      </Button>
+                    )}
+                  </div>
+                ) : (
+                  <SettingsReadOnlyValue>未接入</SettingsReadOnlyValue>
+                )}
+              </SettingsRow>
+              <SettingsRow
+                label="文档"
+                hint="原版在线文档入口需引入外链打开端口；当前只展示缺口，不放置不可用的“打开”按钮。"
+              >
+                <SettingsReadOnlyValue>待接入</SettingsReadOnlyValue>
+              </SettingsRow>
+            </>
+          ),
+        },
+        {
+          title: "运行架构",
+          count: 3,
+          collapsible: false,
+          children: (
+            <>
+              <SettingsRow label="前端运行轨道" hint="源码构建与架构边界门禁。">
+                <SettingsReadOnlyValue>{track}（纯源码构建）</SettingsReadOnlyValue>
+              </SettingsRow>
+              <SettingsRow label="开发与维护" hint="当前构建元数据。">
+                <SettingsReadOnlyValue>{developer}</SettingsReadOnlyValue>
+              </SettingsRow>
+              <SettingsRow label="运行宿主" hint="宿主平台与 UI 技术栈。">
+                <SettingsReadOnlyValue>{platform}</SettingsReadOnlyValue>
+              </SettingsRow>
+            </>
+          ),
+        },
+        {
+          title: "尚未接入",
+          count: 2,
+          collapsible: false,
+          children: (
+            <SettingsGapList
+              items={[
+                {
+                  title: "在线文档入口",
+                  detail: "缺少经安全校验的本地文档/网站打开端口。",
+                },
+                {
+                  title: "清理旧版残留",
+                  detail: "清理操作涉及删除用户本机文件，须由独立维护流程与明确授权处理。",
+                },
+              ]}
+            />
+          ),
+        },
+      ]}
+    />
   );
 }

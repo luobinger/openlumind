@@ -67,12 +67,14 @@ export {
 export {
   DEFAULT_COLLAPSED_GROUP_TITLES,
   SETTINGS_RAIL_COLLAPSED_KEY,
+  SETTINGS_TAB_ALIASES,
   filterSettingsTabs,
   makeSettingsGroupKey,
   readSettingsGroupsState,
   readSettingsNavCollapsedState,
   readSettingsRailCollapsed,
   resolveNavGroupCollapsed,
+  resolveSettingsTabId,
   setSettingsGroupCollapsedState,
   setSettingsNavGroupCollapsedState,
   setSettingsRailCollapsed,
@@ -93,11 +95,33 @@ export {
 } from "./defaultSettingsTabs";
 
 export { AppearanceTab } from "./AppearanceTab";
+export { AgentTab } from "./AgentTab";
+export { ComputerTab } from "./ComputerTab";
 export { createGeneralPreferences } from "./generalPreferences";
+export { EditorTab } from "./EditorTab";
 export { GeneralTab } from "./GeneralTab";
+export { InjectedSettingsTab } from "./InjectedSettingsTab";
+export { LabsTab } from "./LabsTab";
+export { OfficeTab } from "./OfficeTab";
+export { RoutingTab } from "./RoutingTab";
 export { SecurityTab } from "./SecurityTab";
 export { ShortcutsTab } from "./ShortcutsTab";
 export { ExtensionsTab, type ExtensionsTabProps } from "./ExtensionsTab";
 export { AboutTab } from "./AboutTab";
 export { PlaceholderTab } from "./PlaceholderTab";
+export {
+  SettingsGapList,
+  SettingsGroupedPage,
+  SettingsHeader,
+  SettingsInlineNotice,
+  SettingsReadOnlyValue,
+  SettingsRow,
+  SettingsSelect,
+  type SettingsGapItem,
+  type SettingsGroupedPageProps,
+  type SettingsRowProps,
+  type SettingsSectionDefinition,
+  type SettingsSelectOption,
+  type SettingsSelectProps,
+} from "./SettingsSections";
 export { SettingsPage, type SettingsPageProps } from "./SettingsPage";
