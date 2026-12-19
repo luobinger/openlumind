@@ -199,10 +199,10 @@ for (const wire of ["chat", "responses", "anthropic"]) {
           bash: ["background", "name", "purpose"], pwsh: ["background", "name", "purpose"],
           terminal: ["keys", "name", "command", "purpose", "timeout_secs", "kind", "limit", "pattern"],
           mcp_server: ["query"], run_subagent: ["wait", "to", "fork", "name"],
-          // 跟踪任务：目录原件带这些参数，但旧版与 Next 只接线 subject/description/status，
+          // 跟踪任务：目录原件仍含以下未接线参数，
           // 未接线参数不得被声明为已支持。
           task_create: ["activeForm", "metadata", "scope"],
-          task_update: ["activeForm", "addBlocks", "addBlockedBy", "owner", "metadata"],
+          task_update: ["activeForm", "owner", "metadata"],
         }),
       })) for (const k of keys) assert.ok(!(k in props(name)), name + "." + k);
       assert.deepEqual(Object.keys(props("read_skill")), ["name"], mode + ".read_skill");
@@ -215,7 +215,7 @@ for (const wire of ["chat", "responses", "anthropic"]) {
         assert.deepEqual(tools.task_get.parameters.required, ["taskId"]);
         assert.deepEqual(props("task_list"), {});
         assert.deepEqual(tools.task_list.parameters.required, []);
-        assert.deepEqual(Object.keys(props("task_update")).sort(), ["description", "status", "subject", "taskId"]);
+        assert.deepEqual(Object.keys(props("task_update")).sort(), ["addBlockedBy", "addBlocks", "description", "status", "subject", "taskId"]);
         assert.deepEqual(props("task_update").status.enum, ["pending", "in_progress", "completed", "deleted"]);
         assert.deepEqual(tools.task_update.parameters.required, ["taskId"]);
       } else {
@@ -332,8 +332,11 @@ test("task_* 三协议只声明已接线参数，Plan 仅只读任务查询，�
     assert.deepEqual(agent.task_create.parameters.required, ["subject", "description"], wire);
     assert.deepEqual(Object.keys(agent.task_get.parameters.properties), ["taskId"], wire);
     assert.deepEqual(Object.keys(agent.task_list.parameters.properties), [], wire);
-    assert.deepEqual(Object.keys(agent.task_update.parameters.properties).sort(), ["description", "status", "subject", "taskId"], wire);
+    assert.deepEqual(Object.keys(agent.task_update.parameters.properties).sort(), ["addBlockedBy", "addBlocks", "description", "status", "subject", "taskId"], wire);
     assert.deepEqual(agent.task_update.parameters.properties.status.enum, ["pending", "in_progress", "completed", "deleted"], wire);
+    for (const field of ["addBlocks", "addBlockedBy"]) {
+      assert.deepEqual(agent.task_update.parameters.properties[field], { type: "array", items: { type: "string" } }, wire);
+    }
     const plan = functions("plan", wire);
     assert.ok(plan.task_get && plan.task_list, wire + " plan 只读任务查询");
     assert.equal("task_create" in plan, false, wire + " plan 不下发 task_create");

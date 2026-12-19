@@ -901,8 +901,8 @@ test("E2 capability gate: unsupported tools/actions/args deny before approval wi
     false,
   );
   assert.equal(
-    checkToolCapability({ type: "task_update", taskId: "t1", addBlocks: ["t2"] }).allowed,
-    false,
+    checkToolCapability({ type: "task_update", taskId: "t1", addBlocks: ["t2"], addBlockedBy: ["t3"] }).allowed,
+    true,
   );
   assert.equal(
     checkToolCapability({ type: "task_create", subject: "x", description: "y" }, { gatewayMode: "chat" }).allowed,

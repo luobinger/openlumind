@@ -215,7 +215,7 @@ export const WIRED_TOOL_CONTRACTS: Readonly<Record<string, ToolContractEntry>> =
     name: "task_update",
     status: "partial",
     gaps: [
-      "activeForm/addBlocks/addBlockedBy/owner/metadata 未接线：仅支持 taskId 与 subject/description/status 部分更新，未支持参数会被能力门禁拒绝",
+      "activeForm/owner/metadata 未接线：支持 taskId 与 subject/description/status 及新增依赖，未支持参数会被能力门禁拒绝",
     ],
   },
   terminal: {

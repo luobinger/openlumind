@@ -32,13 +32,13 @@ async function openWindows(t) {
         getWorkspaceRoot: () => null,
         ipcPorts: createDefaultDesktopToolIpcPorts(),
       });
-      window.sendTask = (call) => dispatch(call, window.controller.signal);
+      window.sendTask = (call) => dispatch(call, window.controller.signal, window.beforeTaskWrite);
     });
   }
   return { a, b };
 }
 
-async function interleave(a, b, first, second, pauseAt = 1) {
+async function interleave(a, b, first, second, pauseAt = 1, expectedFailure) {
   let state;
   await a.route("**/pause", async (route) => {
     try {
@@ -74,7 +74,12 @@ async function interleave(a, b, first, second, pauseAt = 1) {
   const left = await send(a, first);
   const right = await b.evaluate(() => window.other);
   assert.equal(left.ok, true, left.content);
-  assert.equal(right?.ok, true, right?.content);
+  if (expectedFailure) {
+    assert.equal(right?.ok, false);
+    assert.equal(right.failure.code, expectedFailure);
+  } else {
+    assert.equal(right?.ok, true, right?.content);
+  }
   return { left: left.raw, right: right.raw, state };
 }
 
@@ -112,7 +117,7 @@ test("AA63: patch the latest v1 task, retain other records and hold through read
   assert.deepEqual(tasks.map(({ subject, status }) => [subject, status]), [["edited", "deleted"], ["new", "pending"]]);
 });
 
-async function hold(a, b) {
+async function hold(a, b, input = create("must not persist")) {
   await a.evaluate(() => new Promise((ready) => {
     window.holding = navigator.locks.request(window.key, () => new Promise((release) => {
       window.release = release;
@@ -121,7 +126,7 @@ async function hold(a, b) {
   }));
   await b.evaluate((call) => {
     window.waiting = window.sendTask(call);
-  }, create("must not persist"));
+  }, input);
   await b.waitForFunction(async () =>
     (await navigator.locks.query()).pending.some((lock) => lock.name === window.key));
 }
@@ -192,4 +197,66 @@ test("AA63: unavailable locks and failed writes cannot report success or strand 
   assert.equal(failed.attempted, true);
   assert.equal((await send(b, create("after failure"))).ok, true);
   assert.deepEqual((await send(a, { type: "task_list" })).raw.tasks.map((task) => task.subject), ["after failure"]);
+});
+
+// 第二页必须基于第一页的提交判环，旧快照会使相反加边都成功。
+test("AE63: independent pages serialize links, creates and cycle checks through readback", { timeout: 30000 }, async (t) => {
+  const { a, b } = await openWindows(t);
+  const x = (await send(a, create("X"))).raw.task.id;
+  const y = (await send(b, create("Y"))).raw.task.id;
+  const link = (taskId, target) => ({ type: "task_update", taskId, addBlocks: [target] });
+  const first = await interleave(a, b, link(x, y), create("Z"));
+  assert.equal(first.state, "queued");
+  const z = first.right.task.id;
+  const race = await interleave(a, b, link(y, z), { ...link(z, y), subject: "lost" }, 1, "AGENT_TASK_INVALID_DEPENDENCY");
+  assert.equal(race.state, "queued");
+  await hold(a, b, { ...link(x, z), status: "completed" });
+  const cancelled = await b.evaluate(() => {
+    window.controller.abort();
+    return window.waiting;
+  });
+  assert.equal(cancelled.status, "cancelled");
+  await release(a);
+  await b.evaluate(() => { window.controller = new AbortController(); });
+  assert.deepEqual((await send(a, { type: "task_get", taskId: x })).raw.task.blocks, [y]);
+  const both = await interleave(a, b, link(x, z), { type: "task_update", taskId: z, description: "note" }, 2);
+  assert.equal(both.state, "queued");
+  assert.deepEqual(both.right.task.blockedBy, [x, y]);
+  for (const page of [a, b]) {
+    const list = (await send(page, { type: "task_list" })).raw.tasks;
+    assert.deepEqual(list.map(task => [task.subject, task.blocks, task.blockedBy, task.status]), [
+      ["X", [y, z], [], "pending"], ["Y", [z], [x], "pending"], ["Z", [], [x, y], "pending"],
+    ]);
+    assert.equal(list[2].description, "note");
+  }
+});
+
+// 第一页在锁内拒绝提交后，第二页必须能立即写同一键，且不能看见被拒的部分补丁。
+test("AG63: another page can commit after a cycle, cancellation or tighter approval", { timeout: 30000 }, async (t) => {
+  const { a, b } = await openWindows(t);
+  const x = (await send(a, create("X"))).raw.task.id;
+  const y = (await send(b, create("Y"))).raw.task.id;
+  assert.ok((await send(a, { type: "task_update", taskId: x, addBlocks: [y] })).ok);
+  for (const code of ["AGENT_TASK_INVALID_DEPENDENCY", "CANCELLED", "APPROVAL_POLICY_CHANGED"]) {
+    await a.evaluate((reason) => {
+      window.controller = new AbortController();
+      let checks = 0;
+      window.beforeTaskWrite = () => {
+        if (++checks === 1 && reason === "CANCELLED") window.controller.abort();
+        if (checks === 2 && reason === "APPROVAL_POLICY_CHANGED") return reason;
+      };
+    }, code);
+    const failed = await send(a, {
+      type: "task_update", taskId: y, subject: "lost",
+      ...(code === "AGENT_TASK_INVALID_DEPENDENCY" ? { addBlocks: [x] } : {}),
+    });
+    assert.equal(failed.ok, false);
+    if (code === "CANCELLED") assert.equal(failed.status, "cancelled");
+    else assert.equal(failed.failure?.code, code);
+    const retry = await send(b, { type: "task_update", taskId: y, description: code });
+    assert.equal(retry.ok, true);
+    assert.equal(retry.raw.task.subject, "Y");
+    assert.deepEqual(retry.raw.task.blockedBy, [x]);
+    assert.equal((await send(b, { type: "task_get", taskId: y })).raw.task.description, code);
+  }
 });

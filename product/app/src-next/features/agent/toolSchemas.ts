@@ -170,12 +170,16 @@ export function staticToolSchema(name: string, actions: readonly string[] | unde
     case "task_get":
       return schema("Fetch full details of a tracked task by taskId.", strings("taskId"), ["taskId"]);
     case "task_list":
-      return schema("List tracked tasks in the current host session.", {});
+      return schema("List tracked tasks with status, blocks and blockedBy in the current host session.", {});
     case "task_update":
-      // 目录原件的 activeForm/addBlocks/addBlockedBy/owner/metadata 未接线：只做已核实的部分更新。
-      return schema("Update a tracked task's status, subject, or description.", {
+      // 目录原件的 activeForm/owner/metadata 未接线：只做已核实的部分更新。
+      return schema("Update status, subject, description or dependencies. Use existing task IDs in this session. " +
+        "addBlocks lists tasks this task blocks. addBlockedBy lists tasks blocking this task. " +
+        "Deleting a task removes its links. Dependencies do not change status.", {
         ...strings("taskId", "subject", "description"),
         status: choice(["pending", "in_progress", "completed", "deleted"]),
+        addBlocks: { type: "array", items: { type: "string" } },
+        addBlockedBy: { type: "array", items: { type: "string" } },
       }, ["taskId"]);
   }
   return undefined;
