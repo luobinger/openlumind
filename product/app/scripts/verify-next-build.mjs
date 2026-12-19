@@ -10,14 +10,26 @@ const ASSETS_DIR = join(DIST_NEXT_DIR, "assets");
 const skipBuild = process.argv.includes("--skip-build");
 
 if (!skipBuild) {
+  // Capture output so warnings are auditable instead of scrolling past: an
+  // INEFFECTIVE_DYNAMIC_IMPORT warning means a lazy module was also reachable
+  // statically and stayed in the entry chunk (the 2026-12 P2-6 regression).
   const res = spawnSync("npm", ["run", "build:next"], {
     cwd: APP_ROOT,
-    stdio: "inherit",
+    encoding: "utf8",
+    maxBuffer: 64 * 1024 * 1024,
     env: { ...process.env, OPENLUMIND_FRONTEND_TRACK: "next" },
   });
+  if (res.stdout) process.stdout.write(res.stdout);
+  if (res.stderr) process.stderr.write(res.stderr);
   if (res.status !== 0) {
     console.error("[verify-next-build] build:next failed");
     process.exit(res.status ?? 1);
+  }
+  const buildOutput = `${res.stdout ?? ""}\n${res.stderr ?? ""}`;
+  if (buildOutput.includes("INEFFECTIVE_DYNAMIC_IMPORT")) {
+    fail(
+      "build emitted INEFFECTIVE_DYNAMIC_IMPORT — a lazily loaded module is also statically imported and was not split out of the entry chunk",
+    );
   }
 }
 
@@ -44,6 +56,36 @@ if (/ol_bootstrap|ol-theme\.css|_0x[0-9a-f]{4,}/.test(indexHtml)) {
 }
 if (/modulepreload[^>]+(?:editor\.api|monaco|vendor-terminal|vendor-3d)/.test(indexHtml)) {
   fail("dist-next/index.html preloads heavy lazy chunk on cold start");
+}
+
+// Panels and settings tabs load via React.lazy / contribution loadComponent on
+// first open; each must stay an independent chunk and must never be preloaded
+// from index.html.
+const LAZY_CHUNK_NAMES = [
+  "GitPanel",
+  "EmbeddedBrowserPanel",
+  "WorkflowPanel",
+  "ReaPanel",
+  "ModelDialog",
+  "GeneralTab",
+  "AppearanceTab",
+  "EditorTab",
+  "ShortcutsTab",
+  "AgentTab",
+  "SecurityTab",
+  "ComputerTab",
+  "RoutingTab",
+  "ExtensionsTab",
+  "OfficeTab",
+  "LabsTab",
+  "AboutTab",
+  "InjectedSettingsTab",
+];
+const lazyPreloadRe = new RegExp(
+  `modulepreload[^>]+(?:${LAZY_CHUNK_NAMES.join("|")})-[A-Za-z0-9_-]+\\.js`,
+);
+if (lazyPreloadRe.test(indexHtml)) {
+  fail("dist-next/index.html preloads a lazy panel/settings-tab chunk on cold start");
 }
 
 if (!existsSync(ASSETS_DIR)) {
@@ -93,6 +135,15 @@ const requiredChunks = [
   { label: "monaco-html.worker", pattern: /^html\.worker-[A-Za-z0-9_-]+\.js$/ },
   { label: "monaco-ts.worker", pattern: /^ts\.worker-[A-Za-z0-9_-]+\.js$/ },
 ];
+
+const missingLazyChunks = LAZY_CHUNK_NAMES.filter(
+  (name) => !jsChunks.some((file) => new RegExp(`^${name}-[A-Za-z0-9_-]+\\.js$`).test(file)),
+);
+if (missingLazyChunks.length > 0) {
+  fail(
+    `expected independent lazy chunk(s) were not emitted: ${missingLazyChunks.join(", ")}`,
+  );
+}
 
 const summary = [];
 const mainBytes = statSync(join(ASSETS_DIR, mainChunk)).size;

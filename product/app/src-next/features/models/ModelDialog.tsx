@@ -6,7 +6,7 @@
  * - 外包 <ErrorBoundary scope="model-dialog" />。
  */
 
-import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { GatewayClient } from "../../core/gateway";
 import { ErrorBoundary } from "../../shared/ErrorBoundary";
 import { SolarIcon } from "../../shared/icons/solarIcons";
@@ -119,6 +119,13 @@ function ModelsWorkspace({
 }: ModelsSettingsViewProps & { readonly onClose?: () => void }) {
   const [fallbackStore] = useState(() => externalStore ?? createModelStore());
   const store = externalStore ?? fallbackStore;
+  // 未注入外部 store 时由本组件创建，卸载必须释放，否则订阅与事件总线留在内存里。
+  useEffect(() => {
+    if (externalStore) return;
+    return () => {
+      fallbackStore.dispose();
+    };
+  }, [externalStore, fallbackStore]);
   const discoveryPort =
     externalDiscoveryPort ?? (gatewayClient ? createModelDiscoveryPort({ gateway: gatewayClient }) : undefined);
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);

@@ -37,4 +37,4 @@ export {
   registerDefaultReaPlugin,
 } from "./defaultReaPlugin";
 
-export { ReaPanel, type ReaPanelProps } from "./ReaPanel";
+// ReaPanel 由各入口按需动态加载；桶里静态重导出会把面板拉回首屏主包。

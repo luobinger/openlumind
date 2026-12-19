@@ -94,20 +94,9 @@ export {
   type SettingsTabVisualSpec,
 } from "./defaultSettingsTabs";
 
-export { AppearanceTab } from "./AppearanceTab";
-export { AgentTab } from "./AgentTab";
-export { ComputerTab } from "./ComputerTab";
 export { createGeneralPreferences } from "./generalPreferences";
-export { EditorTab } from "./EditorTab";
-export { GeneralTab } from "./GeneralTab";
-export { InjectedSettingsTab } from "./InjectedSettingsTab";
-export { LabsTab } from "./LabsTab";
-export { OfficeTab } from "./OfficeTab";
-export { RoutingTab } from "./RoutingTab";
-export { SecurityTab } from "./SecurityTab";
-export { ShortcutsTab } from "./ShortcutsTab";
-export { ExtensionsTab, type ExtensionsTabProps } from "./ExtensionsTab";
-export { AboutTab } from "./AboutTab";
+// 各设置页签通过 defaultSettingsTabs 的 loadComponent 按需加载；桶里静态重导出会让
+// 全部页签被拉回首屏主包，使动态 import 退化为 INEFFECTIVE_DYNAMIC_IMPORT。
 export {
   SettingsGapList,
   SettingsGroupedPage,
