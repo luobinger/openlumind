@@ -64,33 +64,67 @@ function readCssVar(style: CSSStyleDeclaration, name: string): string | undefine
   return value.length > 0 ? value : undefined;
 }
 
+type XtermThemeKey =
+  | "background"
+  | "foreground"
+  | "cursor"
+  | "cursorAccent"
+  | "selectionBackground"
+  | "selectionForeground"
+  | "black"
+  | "red"
+  | "green"
+  | "yellow"
+  | "blue"
+  | "magenta"
+  | "cyan"
+  | "white"
+  | "brightBlack"
+  | "brightRed"
+  | "brightGreen"
+  | "brightYellow"
+  | "brightBlue"
+  | "brightMagenta"
+  | "brightCyan"
+  | "brightWhite";
+
+const XTERM_THEME_CSS_VARS: ReadonlyArray<readonly [XtermThemeKey, string]> = [
+  ["background", "--term-xterm-bg"],
+  ["foreground", "--term-xterm-fg"],
+  ["cursor", "--term-xterm-cursor"],
+  ["cursorAccent", "--term-xterm-cursor-accent"],
+  ["selectionBackground", "--term-xterm-selection-bg"],
+  ["selectionForeground", "--term-xterm-selection-fg"],
+  ["black", "--term-xterm-black"],
+  ["red", "--term-xterm-red"],
+  ["green", "--term-xterm-green"],
+  ["yellow", "--term-xterm-yellow"],
+  ["blue", "--term-xterm-blue"],
+  ["magenta", "--term-xterm-magenta"],
+  ["cyan", "--term-xterm-cyan"],
+  ["white", "--term-xterm-white"],
+  ["brightBlack", "--term-xterm-bright-black"],
+  ["brightRed", "--term-xterm-bright-red"],
+  ["brightGreen", "--term-xterm-bright-green"],
+  ["brightYellow", "--term-xterm-bright-yellow"],
+  ["brightBlue", "--term-xterm-bright-blue"],
+  ["brightMagenta", "--term-xterm-bright-magenta"],
+  ["brightCyan", "--term-xterm-bright-cyan"],
+  ["brightWhite", "--term-xterm-bright-white"],
+];
+
 function buildXtermThemeFromCss(el: HTMLElement): ITheme {
   if (typeof getComputedStyle !== "function") {
     return {};
   }
   const style = getComputedStyle(el);
   const theme: ITheme = {};
-  const bg = readCssVar(style, "--ol-paper");
-  const fg = readCssVar(style, "--ol-ink");
-  const cursor = readCssVar(style, "--ol-cool");
-  const selection = readCssVar(style, "--ol-selected");
-  const red = readCssVar(style, "--ol-danger");
-  const green = readCssVar(style, "--ol-success");
-  const yellow = readCssVar(style, "--ol-warning");
-  const blue = readCssVar(style, "--ol-cool");
-  const magenta = readCssVar(style, "--ol-warm");
-  const brightBlack = readCssVar(style, "--ol-muted");
-
-  if (bg) theme.background = bg;
-  if (fg) theme.foreground = fg;
-  if (cursor) theme.cursor = cursor;
-  if (selection) theme.selectionBackground = selection;
-  if (red) theme.red = red;
-  if (green) theme.green = green;
-  if (yellow) theme.yellow = yellow;
-  if (blue) theme.blue = blue;
-  if (magenta) theme.magenta = magenta;
-  if (brightBlack) theme.brightBlack = brightBlack;
+  for (const [key, cssVar] of XTERM_THEME_CSS_VARS) {
+    const value = readCssVar(style, cssVar);
+    if (value) {
+      theme[key] = value;
+    }
+  }
   return theme;
 }
 
@@ -373,7 +407,7 @@ function TerminalPanelInner({
                 role="tab"
                 aria-selected={isActive}
                 title={session.label}
-                className={`term-tab${isActive ? " is-active" : ""}${session.termtask.isActive ? " is-running" : ""}`}
+                className={`term-tab${isActive ? " is-active" : ""}${isRenaming ? " term-tab--editing" : ""}${session.termtask.isActive ? " is-running" : ""}`}
                 onClick={() => store.switchSession(session.id)}
                 onDoubleClick={() => handleStartRename(session)}
               >
