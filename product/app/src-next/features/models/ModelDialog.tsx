@@ -6,7 +6,7 @@
  * - 外包 <ErrorBoundary scope="model-dialog" />。
  */
 
-import { useEffect, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useReducer, useRef, useState, useSyncExternalStore } from "react";
 import type { GatewayClient } from "../../core/gateway";
 import { ErrorBoundary } from "../../shared/ErrorBoundary";
 import { SolarIcon } from "../../shared/icons/solarIcons";
@@ -45,6 +45,7 @@ import {
   createModelStore,
   normalizeModelContextWindow,
 } from "./modelStore";
+import { useQuickMenuPosition } from "./modelQuickMenuPosition";
 import {
   STORED_IN_VAULT_PLACEHOLDER,
   type DiscoveredModelEntry,
@@ -856,14 +857,22 @@ function QuickModelMenu({
   onRefreshModels,
   onManage,
   onClose,
+  trigger,
 }: Pick<ModelsSettingsViewProps, "gatewayClient" | "onRefreshModels"> & {
   store: ModelStore;
   onManage: () => void;
   onClose: () => void;
+  trigger: HTMLButtonElement | null;
 }) {
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
   const [selecting, setSelecting] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  const menuContentRef = useRef<HTMLDivElement>(null);
+
+  // 挂在 DialogContent 内部的子组件上：Radix Portal 的子节点在第二次 commit 才挂载，
+  // 父组件的 layout effect 首次运行时菜单 ref 还是 null；这里挂载时菜单节点已就位，
+  // 可在首帧绘制前完成定位，并在卸载/切完整设置时清理内联样式与监听。
+  useQuickMenuPosition(menuContentRef, trigger, true);
 
   const handleSelectModel = async (modelId: string) => {
     if (selecting) return;
@@ -898,6 +907,7 @@ function QuickModelMenu({
   const error = failure ?? snapshot.error;
   return (
     <div
+      ref={menuContentRef}
       className="wb-model-options"
       onKeyDown={(event) => {
         const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("button:enabled"));
@@ -972,38 +982,13 @@ function OpenModelDialog({
   const menuRef = useRef<HTMLDivElement>(null);
   const fromOutside = useRef(false);
 
-  useLayoutEffect(() => {
-    if (!quick || !trigger) return;
-    const position = () => {
-      const menu = menuRef.current;
-      if (!menu) return;
-      const rect = trigger.getBoundingClientRect();
-      const box = trigger.closest(".wb-composer")?.getBoundingClientRect();
-      // 避开右侧的语音、发送按钮，极窄栏允许覆盖工具栏上方的空白。
-      const width = Math.min(412, Math.max(240, (box?.width ?? 493) - 81), window.innerWidth - 16);
-      const left = Math.max(box?.left ?? 8, rect.left + (rect.width - width) / 2);
-      menu.style.width = Math.max(0, width) + "px";
-      menu.style.left = Math.max(8, Math.min(window.innerWidth - width - 8, left)) + "px";
-      menu.style.bottom = window.innerHeight - rect.top + 8 + "px";
-      menu.style.maxHeight = Math.max(0, rect.top - 16) + "px";
-    };
-    const frame = requestAnimationFrame(position);
-    const observer = new ResizeObserver(position);
-    observer.observe(trigger.closest(".wb-composer") ?? trigger);
-    window.addEventListener("resize", position);
-    return () => {
-      cancelAnimationFrame(frame);
-      observer.disconnect();
-      window.removeEventListener("resize", position);
-    };
-  }, [quick, trigger]);
-
   const close = () => onOpenChange(false);
   return (
     <Dialog open onOpenChange={onOpenChange} modal={!quick}>
       <DialogContent
         ref={menuRef}
-        className={quick ? "wb-model-menu" : "max-h-[90vh] max-w-[680px] overflow-auto"}
+        centered={!quick}
+        className={quick ? "wb-model-menu overflow-y-auto overscroll-contain" : "max-h-[90vh] max-w-[680px] overflow-auto"}
         onOpenAutoFocus={(event) => {
           const selected = menuRef.current?.querySelector<HTMLElement>('[role="option"][aria-selected="true"]:enabled');
           if (selected) {
@@ -1039,6 +1024,7 @@ function OpenModelDialog({
             onRefreshModels={workspace.onRefreshModels}
             onManage={() => setQuick(false)}
             onClose={close}
+            trigger={trigger}
           />
         ) : (
           <ModelsWorkspace {...workspace} onClose={close} />

@@ -28,12 +28,21 @@ export function DialogOverlay({ className, ref, ...props }: DialogOverlayProps) 
 export interface DialogContentProps
   extends ComponentPropsWithoutRef<typeof DialogPrimitive.Content> {
   ref?: Ref<HTMLDivElement>;
+  /**
+   * 默认 true：普通对话框在视口中固定居中。
+   * 传 false 时不再附加 left-1/2/top-1/2/-translate-* 居中类，由调用方独占定位
+   * （输入栏模型快捷菜单用锚点实测坐标定位）。事故形状：快捷菜单同时带
+   * left-1/2/top-1/2/-translate-50% 与内联 left/bottom，390px 宽时被再次平移半宽
+   * 后菜单左缘落到视口外（x=-104），宽屏则与输入区脱离。
+   */
+  centered?: boolean;
 }
 
 export function DialogContent({
   className,
   children,
   ref,
+  centered = true,
   ...props
 }: DialogContentProps) {
   return (
@@ -42,7 +51,8 @@ export function DialogContent({
       <DialogPrimitive.Content
         ref={ref}
         className={cn(
-          "fixed left-1/2 top-1/2 z-50 w-[min(520px,92vw)] -translate-x-1/2 -translate-y-1/2",
+          "fixed z-50",
+          centered && "left-1/2 top-1/2 w-[min(520px,92vw)] -translate-x-1/2 -translate-y-1/2",
           "rounded-[var(--ol-panel-radius)] border border-[var(--border-subtle)]",
           "bg-[var(--surface-card)] p-5 text-[var(--text-primary)]",
           "shadow-[var(--ol-highlight),var(--ol-overlay)]",

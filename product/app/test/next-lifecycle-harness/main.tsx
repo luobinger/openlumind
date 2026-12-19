@@ -120,17 +120,27 @@ function ModelsAnchorHarness({ external }: { external: boolean }) {
   );
 }
 
+if (which === "models-quick" && params.get("many") === "1") {
+  // 长列表夹具：让菜单内容高度超过可用视口，验证 maxHeight 内滚动可达。
+  const extra = Array.from({ length: 60 }, (_, index) =>
+    model(`scroll-${index + 1}`, `滚动模型 ${String(index + 1).padStart(2, "0")}`, 64_000),
+  );
+  hostStore.replaceModels([HOST_MODELS.a, ...extra]);
+}
+
 function ModelsQuickHarness() {
   const [open, setOpen] = useState(false);
+  const nearTop = params.get("top") === "1";
+  const alignRight = params.get("align") === "right";
   return (
-    <div style={{ minHeight: 720, padding: 24, background: "var(--surface-page)" }}>
+    <div style={{ minHeight: 720, padding: 24, boxSizing: "border-box", background: "var(--surface-page)" }}>
       <div
         className="wb-composer"
         style={{
           position: "relative",
-          width: 520,
+          width: "min(520px, 100%)",
           height: 160,
-          marginTop: 320,
+          marginTop: nearTop ? 8 : 320,
           border: "1px solid var(--border-subtle)",
           borderRadius: 16,
           background: "var(--surface-card)",
@@ -140,7 +150,11 @@ function ModelsQuickHarness() {
           type="button"
           className="wb-model"
           data-testid="open-model"
-          style={{ margin: 16, padding: "6px 12px" }}
+          style={
+            alignRight
+              ? { position: "absolute", right: 16, top: 16, padding: "6px 12px" }
+              : { margin: 16, padding: "6px 12px" }
+          }
           onClick={() => setOpen(true)}
         >
           选择模型
