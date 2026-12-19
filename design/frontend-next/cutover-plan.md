@@ -107,5 +107,5 @@ Phase 4 第一步仅在隔离 worktree 内完成配置与验证，**以下高影
 
 - [x] **动作 1（代码与测试切流）**：收口第 5 节 2 处极小 UI 细节与 1 处离线探活提示（Phase 4-B1 `3f952e9a`）；修改 `product/app/src-tauri/tauri.conf.json`（`frontendDist` -> `../dist-next`）与 `product/scripts/install_app.sh` 默认构建链，并升级 `product/app/test/source-release-wiring.test.mjs`（Phase 4-B2）。
 - [x] **动作 2（旧轨资产归档退役）**：将 `frontend-baseline.zip`、24 个 `patch_*.py`、15 个 `ol_*.js`、`source-release/` 与 `prepare_dist.sh` 归档至 `design/archive/`（Phase 4-B2）。
-- [ ] **动作 3（用户数据备份与覆盖安装）**：先执行第 2 节 `~/.openlumind/` 与 `Application Support/ai.openlumind` 只读时间戳备份，再运行 `bash product/scripts/install_app.sh build && bash product/scripts/install_app.sh install` 覆盖 `~/Applications/OpenLumind.app`（保留 `.bak-*` 回滚点）。
-- [ ] **动作 4（分支合并与远端推送）**：将 `feat/frontend-pure-source` 合并至 `dev`，确认全套门禁与真机验收通过后，单独推送 `dev`（及按需归档/保留特性分支）；`main` 仅在另行明确授权发布快照时更新。
+- [x] **动作 3（用户数据备份与覆盖安装）**：已完成 `~/.openlumind/` 与 `Application Support/ai.openlumind` 只读时间戳备份（`~/openlumind-backups/pre-cutover-20261219-075448`），并运行 `install_app.sh build && install_app.sh install` 完成 `~/Applications/OpenLumind.app` 正式覆盖安装（`lumind-ide` SHA256 `42dfeb99ceb51be74892b11eb408f1d7461621a7bce0285beb0b3f6850707812`，签名 `Authority=Lumind Local Signing`，回滚点 `~/Applications/OpenLumind.app.bak-20261219-080104`）。
+- [x] **动作 4（分支合并与远端推送）**：Phase 4-D 已完成最终状态文档收口与卫生门禁，将 `feat/frontend-pure-source` 无冲突快进合入本地 `dev`，同步推送 `origin/dev` 与 `origin/feat/frontend-pure-source`，并清理全部临时 worktree 与已合入的临时 `kettu/*` 本地分支；`main`（`6dc2a70e`）继续保持冻结。

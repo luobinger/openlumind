@@ -5,14 +5,13 @@
   "binary_name": "lumind-ide",
   "installed_app_path": "~/Applications/OpenLumind.app",
   "installed_binary_name": "lumind-ide",
-  "installed_sha256": "8325813198a5f13af40cc05024e4cf5b9c4ec0e56d51bca19e25bcbcdaddee4f",
-  "installed_sha256_short": "83258131…",
+  "installed_sha256": "42dfeb99ceb51be74892b11eb408f1d7461621a7bce0285beb0b3f6850707812",
+  "installed_sha256_short": "42dfeb99…",
   "installed_binaries": {
-    "lumind-ide": "8325813198a5f13af40cc05024e4cf5b9c4ec0e56d51bca19e25bcbcdaddee4f",
-    "openlumind-brain": "05edd1f519156356a66a334ab9aec675e655de188a1b457b1d6afabae65f9d3e",
-    "openlumind-browser-host": "801c21c6a0fc6e6d71462a626d352e49bed7026014e71caebc535f956ad6f0e6",
-    "automation-server": "98b7e141ea3a7dd5f4e93036fc3869c5f4f57489747107c5e3c7f885505a107d"
+    "lumind-ide": "42dfeb99ceb51be74892b11eb408f1d7461621a7bce0285beb0b3f6850707812"
   },
+  "signing": "Authority=Lumind Local Signing",
+  "data_backup_dir": "~/openlumind-backups/pre-cutover-20261219-075448",
   "game_tools_2026_12_18": {
     "status": "installed",
     "commit": "10dc9af1025af6bbdc33310288fc751cb2b60bef",
@@ -36,7 +35,7 @@
       "cargo_test_lib": "987 passed / 2 existing env timeout or permission failures (zshrc_timeout_reaps_its_background_process_group, python_probe_does_not_serialize_on_the_global_cache_lock) / 27 ignored"
     }
   },
-  "installed_date": "2026-12-18",
+  "installed_date": "2026-12-19",
   "frontend_pure_source_phase0": {
     "status": "completed",
     "branch": "feat/frontend-pure-source",
@@ -89,24 +88,36 @@
     "web_preview": "对照原版 7 张基准图完成主壳层、44px 顶栏、3/2 列布局与侧栏、Monaco 主题、对话空态与圆角悬浮 ChatComposer、设置 4 分组与亮/暗双缩略图预览卡及可折叠分组 1:1 视觉对齐并实拍验收"
   },
   "frontend_pure_source_phase4_b2": {
-    "status": "cutover_and_archived_pending_phase4c_install",
+    "status": "completed",
     "branch": "feat/frontend-pure-source",
     "verified_at": "2026-12-19",
-    "installed_app_overwritten": false,
-    "scope": "默认桌面构建链（tauri.conf.json + install_app.sh）切流至 src-next/dist-next；旧补丁链（prepare_dist.sh、frontend-baseline.zip、patch_*.py、ol_*.js、source-release/）归档至 design/archive/；全量门禁与纯源码发布链守卫通过；尚未执行 install_app.sh build/install（待 Phase 4-C）"
+    "installed_app_overwritten": true,
+    "scope": "默认桌面构建链（tauri.conf.json + install_app.sh）切流至 src-next/dist-next；旧补丁链（prepare_dist.sh、frontend-baseline.zip、patch_*.py、ol_*.js、source-release/）归档至 design/archive/；全量门禁与纯源码发布链守卫通过；已完成 Phase 4-C 覆盖安装"
   },
-  "rollback_backup": "OpenLumind.app.bak-20261218-170928",
-  "latest_session_log": "design/status/session_log_2026-12-18_游戏链路对齐与V3配色及成品验收统一装包收口.md",
-  "latest_session_title": "2026-12-18 游戏链路对齐与统一装包收口（已合入 dev 并推送 origin/dev）",
+  "frontend_pure_source_phase4": {
+    "status": "completed",
+    "branch": "dev (ff-merged from feat/frontend-pure-source)",
+    "verified_at": "2026-12-19",
+    "build_source_commit": "8a793bd369740296f8fd03effe92f15a55fb9f0b",
+    "installed_app_path": "~/Applications/OpenLumind.app",
+    "installed_sha256": "42dfeb99ceb51be74892b11eb408f1d7461621a7bce0285beb0b3f6850707812",
+    "rollback_backup": "~/Applications/OpenLumind.app.bak-20261219-080104",
+    "data_backup_dir": "~/openlumind-backups/pre-cutover-20261219-075448",
+    "signing": "Authority=Lumind Local Signing",
+    "scope": "OpenLumind 前端纯源码化重构全部 Phase 0–4 圆满完成：Phase 4-B1/4-B2 切流与旧补丁链归档、Phase 4-C 数据备份与正式覆盖安装验收、Phase 4-D 状态文档收口、dev 快进合并与 origin 远端同步、临时 worktree 全数清理（main 保持 6dc2a70e 冻结）"
+  },
+  "rollback_backup": "~/Applications/OpenLumind.app.bak-20261219-080104",
+  "latest_session_log": "design/status/session_log_2026-12-19_前端纯源码化重构Phase4切流与正式覆盖安装收口.md",
+  "latest_session_title": "2026-12-19 前端纯源码化重构 Phase 0–4 切流与正式覆盖安装收口（已合入 dev 并推送 origin/dev）",
   "source_branch": "dev",
-  "installed_source_commit": "10dc9af1025af6bbdc33310288fc751cb2b60bef",
-  "previous_installed_source_commit": "68650958b08c6759655302904afa08537c5b5f88",
-  "latest_code_commit": "dev @ 390dee6e (code at 10dc9af1: game catalog, 8 templates, sprite sheet & Blender/Godot fixes; docs closed out at 15583201 & 390dee6e)",
+  "installed_source_commit": "8a793bd369740296f8fd03effe92f15a55fb9f0b",
+  "previous_installed_source_commit": "10dc9af1025af6bbdc33310288fc751cb2b60bef",
+  "latest_code_commit": "dev (ff-merged from feat/frontend-pure-source @ 8a793bd3 + Phase 4-D status closeout)",
   "active_worktree_branch": "dev",
-  "active_worktree_base_commit": "390dee6e",
-  "source_base_commit": "40081a5b",
-  "status_closeout_commit": "dev @ 390dee6e (unfreeze dev, ff-merge feat/skills-delivery-bundle, push origin/dev, clean worktrees/stashes)",
-  "head_policy": "当前已装应用 ~/Applications/OpenLumind.app（2026-12-18 统一重编覆盖安装）已对齐 dev @ 10dc9af1（lumind-ide 83258131…、openlumind-brain 05edd1f5…、openlumind-browser-host 801c21c6…、automation-server 98b7e141…，resource_version e4f64920… / 1629 文件 / 116 技能 / 92 工具 / tools_legacy_v3 144 / tools_v2 142 / 2046 知识块，回滚点 OpenLumind.app.bak-20261218-170928）；真机 /health HTTP 200 与 _MEI 资源逐字节核验通过，用户数据完整保留；原 feat/skills-delivery-bundle 已快进合入 dev 并推送至 origin/dev（390dee6e），原分支与临时 kettu/* worktree/stash 已全数清理，本地仅保留 dev 与冻结的 main (6dc2a70e)。",
+  "active_worktree_base_commit": "8a793bd3",
+  "source_base_commit": "802732af",
+  "status_closeout_commit": "dev (ff-merged feat/frontend-pure-source, pushed origin/dev & origin/feat/frontend-pure-source, cleaned temporary worktrees)",
+  "head_policy": "当前已装应用 ~/Applications/OpenLumind.app（2026-12-19 Phase 4-C 正式覆盖安装）已对齐纯源码重构主链 8a793bd3（lumind-ide 42dfeb99…，签名 Authority=Lumind Local Signing，回滚点 ~/Applications/OpenLumind.app.bak-20261219-080104，数据备份 ~/openlumind-backups/pre-cutover-20261219-075448）；feat/frontend-pure-source 已快进合入 dev 并同步推送至 origin/dev 与 origin/feat/frontend-pure-source，全部临时 worktree 已清理，main (6dc2a70e) 继续冻结。",
   "previous_head_policy": "当时已装应用 ~/Applications/OpenLumind.app（2026-12-18 覆盖安装）已对齐 feat/skills-delivery-bundle @ 68650958（lumind-ide 3b22a8b6…、openlumind-brain 1c2c18d3…、openlumind-browser-host e95f1984…、automation-server c8ffe35c…，resource_version 70f1a1aa…，回滚点 OpenLumind.app.bak-20261218-120057）；在 e476272a 基础上合入记忆系统 M1/M2/M4 策略与批处理修复及凭据扫描/去重门槛（e450e885）和 M3 辅助请求协议转换（68650958）；回归门禁、真机 /health HTTP 200 与用户真机端到端验收确认正常运行；未推送；dev (7a0caad1) 与 main (6dc2a70e) 保持冻结。",
   "prompt_enhancement_2026_12_18": {
     "status": "installed",
@@ -461,8 +472,8 @@
       "main"
     ],
     "status": "frozen",
-    "reason": "2026-12-18 经用户明确授权解冻本地 dev，完成门槛校验后将 feat/skills-delivery-bundle 快进合入 dev 并同步推送至 origin/dev（390dee6e），原 feat/skills-delivery-bundle 与临时 worktree/stash 已全数清理；main / origin/main (6dc2a70e) 仍保持冻结，严禁改动、合并或推送。",
-    "rule": "main / origin/main 自 2026-12-15 起保持冻结（6dc2a70e），严禁任何改动、合并与推送；dev 与 origin/dev 已于 2026-12-18 同步至 390dee6e，本地仅保留 dev 与 main。",
+    "reason": "2026-12-19 经用户明确授权完成前端纯源码化重构 Phase 0–4 全量切流与正式覆盖安装（42dfeb99…），将 feat/frontend-pure-source 快进合入 dev 并推送至 origin/dev 与 origin/feat/frontend-pure-source，临时 worktree 与已合入的临时 kettu/* 分支已清理；main / origin/main (6dc2a70e) 仍保持冻结，严禁改动、合并或推送。",
+    "rule": "main / origin/main 自 2026-12-15 起保持冻结（6dc2a70e），严禁任何改动、合并与推送；dev 与 origin/dev 已于 2026-12-19 同步至前端纯源码化重构 Phase 4 收口提交。",
     "merge_gate": [
       "Rust 单测（cargo test --locked --lib）",
       "前端回归（product/app npm test）全绿",
@@ -472,9 +483,9 @@
     ],
     "approved_by": "用户（2026-12-15 冻结 dev/main；2026-12-18 明确授权解冻 dev、快进合入 feat/skills-delivery-bundle 并推送 origin/dev，main 仍冻结）"
   },
-  "source_delivery": "原 feat/skills-delivery-bundle 已于 2026-12-18 对齐 ~/Applications/OpenLumind.app（83258131…，含 10dc9af1 全部改动），经门槛验证后快进合入 dev 并推送至 origin/dev（390dee6e）；feat/skills-delivery-bundle 及临时 worktree/stash 已清理。",
-  "previous_source_delivery": "已装应用自干净独立 worktree kettu/openlumindapp-2f7fa22 @ 2f7fa225524c9fa4bf3c10060edadfda93d32e93（源分支 kettu/hy4flashfree-deepseek，前序 4488bdaf 与 ae7e9e8d）构建并覆盖安装（lumind-ide a89af631…、openlumind-brain 2c42e5eb…、openlumind-browser-host 377ac296…、automation-server 34abed9d…），回滚点 OpenLumind.app.bak-20261217-124156；未推送、未合入 dev/main。",
-  "source_vs_installed": "已对齐：当前实装包 ~/Applications/OpenLumind.app（lumind-ide 83258131…，resource_version e4f64920… / 1629 文件 / 116 技能 / 92 工具）已完整包含 dev @ 10dc9af1 全部产品改动；后续提交（15583201、390dee6e 及本次状态文档对齐）仅涉及文档/状态收口，源码与实装包功能一致。",
+  "source_delivery": "feat/frontend-pure-source 已于 2026-12-19 对齐 ~/Applications/OpenLumind.app（42dfeb99…，含 8a793bd3 Phase 4-B2 切流与旧补丁链归档），经用户明确授权完成 Phase 4-C 覆盖安装并快进合入 dev、推送至 origin/dev 与 origin/feat/frontend-pure-source；临时 worktree 与已合入 kettu/* 本地分支已清理。",
+  "previous_source_delivery": "原 feat/skills-delivery-bundle 已于 2026-12-18 对齐 ~/Applications/OpenLumind.app（83258131…，含 10dc9af1 全部改动），经门槛验证后快进合入 dev 并推送至 origin/dev（390dee6e）；feat/skills-delivery-bundle 及临时 worktree/stash 已清理。",
+  "source_vs_installed": "已对齐：当前实装包 ~/Applications/OpenLumind.app（lumind-ide 42dfeb99…，签名 Authority=Lumind Local Signing，回滚点 ~/Applications/OpenLumind.app.bak-20261219-080104，数据备份 ~/openlumind-backups/pre-cutover-20261219-075448）已完整包含 feat/frontend-pure-source @ 8a793bd3 全部纯源码重构与切流改动；Phase 4-D 提交仅涉及状态文档收口，源码与实装包功能一致。",
   "previous_source_vs_installed": "源码领先已装包：~/Applications/OpenLumind.app 仍为 kettu/openlumindapp-2f7fa22 @ 2f7fa22（lumind-ide a89af631…）；feat/skills-delivery-bundle 领先已装包（含 239bd42c 图片成品验收修复与 8bb9d361 Phase 1 CSS 层次优化），隔离 worktree kettu/ui-phase2-transparency @ ec36f440 额外包含 Phase 2.1 macOS 原生窗口透明与 Sidebar 材质链路；主工作区既有 website/ 并发改版未纳入；dev 7a0caad1 / main 6dc2a70e 冻结且未推送。",
   "ui_phase1_phase2_material_2026_12_17": {
     "verified_at": "2026-12-17",
