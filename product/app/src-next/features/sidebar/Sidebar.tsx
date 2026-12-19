@@ -1,10 +1,34 @@
-import { useCallback, useMemo, useState, type KeyboardEvent, type MouseEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
+import { createPortal } from "react-dom";
 import type { AppEventMap, TypedEventBus } from "../../core/events";
 import type { StorageLike } from "../../core/storage";
 import { ErrorBoundary } from "../../shared/ErrorBoundary";
 import { SolarIcon } from "../../shared/icons";
-import { Button, cn } from "../../shared/ui";
+import { cn } from "../../shared/ui";
 import { ContextMenu, type ContextMenuEntry } from "../../shared/ui/ContextMenu";
+import {
+  filterSessionItems,
+  folderDisplayName,
+  formatSessionAge,
+  groupSidebarSessions,
+  readSidebarGrouping,
+  readSidebarSort,
+  writeSidebarGrouping,
+  writeSidebarSort,
+  type SidebarFolderRef,
+  type SidebarGroup,
+  type SidebarGrouping,
+  type SidebarSort,
+} from "./sessionGroups";
 import {
   groupSessionsByTime,
   readCollapsedTimeBuckets,
@@ -13,6 +37,7 @@ import {
   type SidebarSessionItem,
   type TimeBucketKey,
 } from "./timeGrouping";
+import avatarUrl from "../../../../release/frontend/superadmin-avatar.webp";
 
 export interface SidebarProps {
   /** 近期对话列表 */
@@ -24,6 +49,14 @@ export interface SidebarProps {
   initialQuery?: string;
   /** 新建对话回调 */
   onNewSession?: () => void;
+  /** 在指定文件夹里新建对话 */
+  onNewSessionInFolder?: (projectPath: string) => void;
+  /** 打开/添加文件夹 */
+  onOpenFolder?: () => void;
+  /** 当前工作区，用于标出当前文件夹 */
+  workspaceRoot?: string | null;
+  /** 最近打开过的工作区，用于空文件夹入口 */
+  recentWorkspaces?: readonly SidebarFolderRef[];
   /** 重命名会话回调 */
   onRenameSession?: (sessionId: string, nextTitle: string) => void | Promise<void>;
   /** 删除会话回调 */
@@ -34,20 +67,34 @@ export interface SidebarProps {
   onSearchChange?: (query: string) => void;
   /** 加载失败时的重试回调 */
   onRetry?: () => void;
-  /** 底部设置入口回调 */
+  /** 底部设置入口回调（直达设置，不经过界面模式页） */
   onOpenSettings?: () => void;
+  /** 账户弹层里的快捷键入口 */
+  onOpenShortcuts?: () => void;
+  /** 账户弹层里的快捷设置（与顶栏共用同一份真实控件） */
+  quickSettings?: ReactNode;
   /** 是否正在加载会话列表 */
   loading?: boolean;
   /** 加载或检索错误信息 */
   error?: string | null;
   /** 底部账号显示名 */
   accountLabel?: string;
+  /** 账号副标题（如「已登录 · 本地超级管理员」），写入按钮 title 与 aria-label */
+  accountHint?: string;
+  /** 账号方案标记（如 Ultra）；空串不渲染 */
+  accountPlan?: string;
+  /** 本地管理员使用应用内头像，而不是首字母圆片 */
+  showLocalAvatar?: boolean;
   /** 可选：应用事件总线，用于在选中对话时发射 `session:selected` */
   eventBus?: TypedEventBus<AppEventMap>;
   /** 可选：自定义存储适配器（默认使用浏览器 localStorage） */
   storage?: StorageLike | null;
   /** 语言（影响时间分段标题，默认 zh） */
   locale?: SidebarLocale;
+  /** 默认分组方式；对话侧栏默认最近，IDE 历史面板默认文件夹 */
+  defaultGrouping?: SidebarGrouping;
+  /** history：嵌在 IDE 助手历史弹层里，不渲染底部账户栏 */
+  variant?: "sidebar" | "history";
   className?: string;
 }
 
@@ -94,28 +141,95 @@ function SidebarContent({
   onSelectSession,
   initialQuery = "",
   onNewSession,
+  onNewSessionInFolder,
+  onOpenFolder,
+  workspaceRoot,
+  recentWorkspaces,
   onRenameSession,
   onDeleteSession,
   onForkSession,
   onSearchChange,
   onRetry,
   onOpenSettings,
+  onOpenShortcuts,
+  quickSettings,
   loading = false,
   error = null,
   accountLabel = "openlumind",
+  accountHint = "",
+  accountPlan = "",
+  showLocalAvatar = false,
   eventBus,
   storage,
   locale = "zh",
+  defaultGrouping,
+  variant = "sidebar",
   className,
 }: SidebarProps) {
+  const isHistory = variant === "history";
   const [query, setQuery] = useState(initialQuery);
+  const [grouping, setGrouping] = useState<SidebarGrouping>(() =>
+    readSidebarGrouping(storage, defaultGrouping ?? "folder"),
+  );
+  const [sort, setSort] = useState<SidebarSort>(() => readSidebarSort(storage));
   const [collapsedBuckets, setCollapsedBuckets] = useState<Set<TimeBucketKey>>(() =>
     readCollapsedTimeBuckets(storage),
   );
+  const [collapsedFolders, setCollapsedFolders] = useState<Set<string>>(() => new Set());
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [contextMenu, setContextMenu] = useState<SessionContextMenuState | null>(null);
+  const [groupMenuOpen, setGroupMenuOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
+  const groupMenuRef = useRef<HTMLDivElement | null>(null);
+  const accountRef = useRef<HTMLDivElement | null>(null);
+  const initialQueryRef = useRef(initialQuery);
+
+  useEffect(() => {
+    if (initialQuery === initialQueryRef.current) {
+      return;
+    }
+    initialQueryRef.current = initialQuery;
+    setQuery(initialQuery);
+  }, [initialQuery]);
+
+  useEffect(() => {
+    if (!groupMenuOpen && !accountOpen && !historyOpen) {
+      return;
+    }
+    const handleOutside = (event: PointerEvent) => {
+      const target = event.target as Node;
+      if (groupMenuOpen && !groupMenuRef.current?.contains(target)) {
+        setGroupMenuOpen(false);
+      }
+      if (accountOpen && !accountRef.current?.contains(target)) {
+        setAccountOpen(false);
+      }
+    };
+    const handleEscape = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== "Escape") {
+        return;
+      }
+      if (historyOpen) {
+        event.preventDefault();
+        setHistoryOpen(false);
+        return;
+      }
+      if (groupMenuOpen || accountOpen) {
+        event.preventDefault();
+        setGroupMenuOpen(false);
+        setAccountOpen(false);
+      }
+    };
+    document.addEventListener("pointerdown", handleOutside);
+    document.addEventListener("keydown", handleEscape);
+    return () => {
+      document.removeEventListener("pointerdown", handleOutside);
+      document.removeEventListener("keydown", handleEscape);
+    };
+  }, [accountOpen, groupMenuOpen, historyOpen]);
 
   const closeContextMenu = useCallback(() => {
     setContextMenu(null);
@@ -130,19 +244,38 @@ function SidebarContent({
     [],
   );
 
-  const filteredSessions = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q || onSearchChange) {
-      return sessions;
-    }
-    return sessions.filter(
-      (item) =>
-        item.title.toLowerCase().includes(q) ||
-        (item.preview ? item.preview.toLowerCase().includes(q) : false),
-    );
-  }, [sessions, query, onSearchChange]);
+  const filteredSessions = useMemo(
+    () => filterSessionItems(sessions, query),
+    [sessions, query],
+  );
 
-  const groups = useMemo(
+  const folderRefs = useMemo<SidebarFolderRef[]>(() => {
+    const map = new Map<string, SidebarFolderRef>();
+    const root = workspaceRoot?.trim();
+    if (root) {
+      map.set(root, { path: root });
+    }
+    for (const folder of recentWorkspaces ?? []) {
+      const path = folder.path.trim();
+      if (path) {
+        map.set(path, { path, name: folder.name });
+      }
+    }
+    return Array.from(map.values());
+  }, [recentWorkspaces, workspaceRoot]);
+
+  const groups = useMemo<SidebarGroup[]>(
+    () =>
+      groupSidebarSessions(filteredSessions, {
+        grouping,
+        sort,
+        locale,
+        folders: folderRefs,
+      }),
+    [filteredSessions, folderRefs, grouping, locale, sort],
+  );
+
+  const timeGroups = useMemo(
     () => groupSessionsByTime(filteredSessions, { locale }),
     [filteredSessions, locale],
   );
@@ -152,8 +285,33 @@ function SidebarContent({
     setCollapsedBuckets(new Set(next));
   };
 
+  const handleToggleFolder = (key: string) => {
+    setCollapsedFolders((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) {
+        next.delete(key);
+      } else {
+        next.add(key);
+      }
+      return next;
+    });
+  };
+
+  const handleSetGrouping = (next: SidebarGrouping) => {
+    setGrouping(next);
+    writeSidebarGrouping(next, storage);
+    setGroupMenuOpen(false);
+  };
+
+  const handleSetSort = (next: SidebarSort) => {
+    setSort(next);
+    writeSidebarSort(next, storage);
+    setGroupMenuOpen(false);
+  };
+
   const handleSelect = (sessionId: string, sequence?: number) => {
     setConfirmDeleteId(null);
+    setHistoryOpen(false);
     onSelectSession?.(sessionId, sequence);
     eventBus?.emit("session:selected", { sessionId });
   };
@@ -254,264 +412,475 @@ function SidebarContent({
 
   const hasRowActions = Boolean(onRenameSession || onForkSession || onDeleteSession);
   const avatarInitial = (accountLabel.trim()[0] ?? "O").toUpperCase();
+  const accountTitle = accountHint ? `${accountLabel}\n${accountHint}` : accountLabel;
+  const sectionLabel =
+    grouping === "folder" ? "文件夹" : grouping === "open" ? "已打开的会话" : "最近";
+  // 空态文案对齐原版 i18n：desktop.emptyFolders / noOpenSessions / emptyChats。
+  const emptyText = query.trim()
+    ? "未找到匹配的对话"
+    : loading
+      ? "正在加载会话..."
+      : grouping === "open"
+        ? "没有打开着的会话"
+        : grouping === "folder"
+          ? "新会话会按文件夹列在这里"
+          : "新对话会列在这里";
+
+  const renderSessionRow = (item: SidebarSessionItem) => {
+    const isSelected = item.id === activeSessionId;
+    const isRenaming = renamingId === item.id;
+    const isConfirmingDelete = confirmDeleteId === item.id;
+    const ageText = item.ageText || formatSessionAge(item.updatedAt);
+
+    return (
+      <li
+        key={item.id}
+        className="desk-sess-item"
+        onContextMenu={(event) => handleSessionContextMenu(event, item)}
+      >
+        {isRenaming ? (
+          <input
+            type="text"
+            autoFocus
+            value={renameValue}
+            aria-label="重命名会话"
+            onChange={(e) => setRenameValue(e.target.value)}
+            onKeyDown={(e) => handleRenameKeyDown(e, item.id)}
+            onBlur={cancelRename}
+            className="desk-sess__rename"
+          />
+        ) : (
+          <div
+            className={cn(
+              "desk-sess-shell",
+              isSelected && "is-active",
+              hasRowActions && "has-x",
+            )}
+          >
+            <button
+              type="button"
+              aria-current={isSelected ? "page" : undefined}
+              onClick={() => handleSelect(item.id)}
+              className={cn("desk-sess", isSelected && "is-active")}
+            >
+              <span className="desk-sess__name">{item.title}</span>
+              {ageText ? <span className="desk-sess__age">{ageText}</span> : null}
+            </button>
+            {isConfirmingDelete ? (
+              <span className="desk-sess__confirm">
+                <button
+                  type="button"
+                  aria-label="确认删除会话"
+                  onClick={() => confirmDelete(item.id)}
+                >
+                  确认
+                </button>
+                <button
+                  type="button"
+                  aria-label="取消删除会话"
+                  onClick={() => setConfirmDeleteId(null)}
+                >
+                  取消
+                </button>
+              </span>
+            ) : hasRowActions ? (
+              <span className="desk-sess__actions">
+                {onRenameSession ? (
+                  <button
+                    type="button"
+                    aria-label="重命名会话"
+                    title="重命名"
+                    onClick={() => startRename(item)}
+                  >
+                    <SolarIcon name="rename" size={12} />
+                  </button>
+                ) : null}
+                {onForkSession ? (
+                  <button
+                    type="button"
+                    aria-label="分叉会话"
+                    title="分叉会话"
+                    onClick={() => void onForkSession(item.id)}
+                  >
+                    <SolarIcon name="copy" size={12} />
+                  </button>
+                ) : null}
+                {onDeleteSession ? (
+                  <button
+                    type="button"
+                    aria-label="删除会话"
+                    title="删除"
+                    onClick={() => setConfirmDeleteId(item.id)}
+                  >
+                    <SolarIcon name="trash" size={12} />
+                  </button>
+                ) : null}
+              </span>
+            ) : null}
+          </div>
+        )}
+        {!isRenaming &&
+          item.matches?.map((hit) => (
+            <button
+              type="button"
+              key={hit.index}
+              title={hit.snippet}
+              onClick={() => handleSelect(item.id, hit.index)}
+              className="desk-sess__hit"
+            >
+              <span className="desk-sess__hit-index">#{hit.index + 1}</span>
+              <span className="desk-sess__hit-text">{hit.snippet}</span>
+            </button>
+          ))}
+      </li>
+    );
+  };
+
+  const renderFolderGroup = (group: SidebarGroup) => {
+    const isCollapsed = collapsedFolders.has(group.key);
+    const isCurrent = Boolean(group.path && workspaceRoot && group.path === workspaceRoot);
+    return (
+      <section
+        key={group.key}
+        className={cn(
+          "desk-folder",
+          !isCollapsed && "is-open",
+          isCurrent && "is-current",
+        )}
+        data-folder={group.path ?? ""}
+      >
+        <div className="desk-folder__row">
+          <button
+            type="button"
+            className="desk-folder__head"
+            aria-expanded={!isCollapsed}
+            title={group.path ?? group.label}
+            aria-current={isCurrent ? "true" : undefined}
+            onClick={() => handleToggleFolder(group.key)}
+          >
+            <span className="desk-folder__ic">
+              <SolarIcon
+                name={!isCollapsed ? "folder-open" : "folder"}
+                size={15}
+                className="desk-folder__glyph"
+              />
+              <SolarIcon name="chevron" size={12} className="desk-folder__chev" />
+            </span>
+            <span className="desk-folder__name" translate="no">
+              {group.label}
+            </span>
+          </button>
+          {group.path && onNewSessionInFolder ? (
+            <button
+              type="button"
+              className="desk-folder__add"
+              title={`在 ${group.label} 里新建会话`}
+              aria-label={`在 ${group.label} 里新建会话`}
+              onClick={() => onNewSessionInFolder(group.path!)}
+            >
+              <SolarIcon name="chat-add" size={13} />
+            </button>
+          ) : null}
+        </div>
+        {!isCollapsed ? (
+          <div className="desk-folder__list">
+            {group.items.length > 0 ? (
+              group.items.map(renderSessionRow)
+            ) : (
+              <p className="desk-folder__hint">还没有会话</p>
+            )}
+          </div>
+        ) : null}
+      </section>
+    );
+  };
+
+  const renderList = () => {
+    if (error) {
+      return (
+        <div role="alert" className="desk-empty desk-empty--error">
+          <p className="desk-empty__text" title={error}>
+            加载会话失败：{error}
+          </p>
+          {onRetry ? (
+            <button type="button" onClick={onRetry} className="desk-empty__retry">
+              <SolarIcon name="refresh" size={12} />
+              <span>重试</span>
+            </button>
+          ) : null}
+        </div>
+      );
+    }
+
+    if (groups.length === 0) {
+      return (
+        <div
+          className="desk-empty desk-empty--none"
+          aria-label={query.trim() ? "未找到匹配的对话" : "暂无会话，点击上方开始新对话"}
+        >
+          {/* 原版 DOM 顺序是文案在上、插画在下；顺序反了会让窄侧栏的空态上下跳动。 */}
+          <p className="desk-empty__text">{emptyText}</p>
+          <span className="desk-empty__art" aria-hidden="true">
+            <SolarIcon name="chat" size={56} />
+          </span>
+        </div>
+      );
+    }
+
+    if (grouping === "recent") {
+      return (
+        <div className="desk-chats">
+          {timeGroups.map((group) => {
+            const isCollapsed = collapsedBuckets.has(group.bucket);
+            return (
+              <section
+                key={group.bucket}
+                className="ol-time-group"
+                data-bucket={group.bucket}
+                data-collapsed={isCollapsed ? "1" : "0"}
+              >
+                <button
+                  type="button"
+                  aria-expanded={!isCollapsed}
+                  onClick={() => handleToggleBucket(group.bucket)}
+                  className="ol-time-group__head"
+                >
+                  <SolarIcon name="chevron" size={12} className="ol-time-group__chev" />
+                  <span className="ol-time-group__label">{group.label}</span>
+                  <span className="ol-time-group__count">{group.items.length}</span>
+                </button>
+                {!isCollapsed ? (
+                  <ul className="ol-time-group__list">
+                    {group.items.map(renderSessionRow)}
+                  </ul>
+                ) : null}
+              </section>
+            );
+          })}
+        </div>
+      );
+    }
+
+    if (grouping === "open") {
+      return (
+        <ul className="desk-open-list">
+          {(groups[0]?.items ?? []).map(renderSessionRow)}
+        </ul>
+      );
+    }
+
+    return <div className="desk-folders">{groups.map(renderFolderGroup)}</div>;
+  };
+
+  const dialogSessions = useMemo(
+    () => groupSessionsByTime(filteredSessions, { locale }),
+    [filteredSessions, locale],
+  );
 
   return (
     <aside
-      aria-label="近期对话侧栏"
+      aria-label={isHistory ? "会话历史" : "近期对话侧栏"}
       data-ol-sidebar="true"
-      className={cn(
-        "desk-side flex h-full w-[260px] shrink-0 flex-col border-r border-[var(--ol-line)] bg-[var(--ol-rail)] text-[var(--ol-text)]",
-        className,
-      )}
+      data-sidebar-variant={variant}
+      className={cn("desk-side", isHistory && "wb-history-side", className)}
     >
-      {/* 顶部操作区：低饱和细描边圆角新会话按钮 + 轻量搜索框 */}
-      <div className="desk-side-head flex flex-col gap-2 px-2.5 pt-2.5 pb-2">
-        <Button
-          variant="ghost"
-          size="md"
-          onClick={onNewSession}
-          className="h-8 w-full justify-start gap-2 rounded-[var(--ol-radius-pill)] border border-[var(--ol-line)] bg-transparent px-3 text-[12.5px] font-medium text-[var(--ol-ink)] hover:bg-[var(--ol-hover)]"
-        >
-          <SolarIcon name="chat-add" size={15} className="text-[var(--ol-muted)]" />
-          <span>新会话</span>
-        </Button>
+      {isHistory ? (
+        <div className="session-history-head">
+          <h2>会话</h2>
+          <p>更早的对话会压成摘要留在上下文里，不只是屏幕上还看得见的那些。</p>
+        </div>
+      ) : null}
 
-        <label className="desk-files__filter flex h-7 items-center gap-2 rounded-[8px] border border-[var(--ol-line)] bg-transparent px-2.5 text-[12px] text-[var(--ol-muted)] focus-within:border-[var(--ol-muted)] focus-within:text-[var(--ol-ink)]">
-          <SolarIcon name="search" size={13} className="shrink-0 text-[var(--ol-muted)]" />
-          <input
-            type="search"
-            value={query}
-            onChange={(e) => handleSearchInput(e.target.value)}
-            placeholder="筛选近期对话..."
-            aria-label="筛选近期对话"
-            className="w-full min-w-0 bg-transparent text-[12px] text-[var(--ol-ink)] placeholder:text-[var(--ol-muted)] focus:outline-none"
-          />
-        </label>
+      <div className="desk-side-head">
+        <button
+          type="button"
+          className="desk-side-btn"
+          data-act="new"
+          onClick={onNewSession}
+        >
+          {/* 原版新会话按钮用裸加号（#i-plus），不是编辑笔或会话气泡。 */}
+          <svg className="ic" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path
+              d="M8 3.2v9.6M3.2 8h9.6"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+            />
+          </svg>
+          <span>新会话</span>
+        </button>
+        {!isHistory ? (
+          <button
+            type="button"
+            className="desk-side-btn"
+            data-act="history"
+            onClick={() => setHistoryOpen(true)}
+          >
+            <SolarIcon name="history" size={16} className="ic" />
+            <span>全部会话</span>
+          </button>
+        ) : null}
       </div>
 
-      {/* 中部：时间分段可折叠历史对话列表 */}
-      <div className="desk-chats flex-1 overflow-y-auto px-2 py-2">
-        {error ? (
-          <div
-            role="alert"
-            className="mb-2 flex items-center justify-between gap-2 rounded-[8px] border border-[var(--ol-line)] bg-[var(--ol-hover)] px-2.5 py-1.5 text-[11.5px] text-[var(--ol-ink)]"
+      <div className="desk-sec-wrap" ref={groupMenuRef}>
+        <div className="desk-sec">
+          <span className="desk-sec__label">{sectionLabel}</span>
+          <button
+            type="button"
+            className="desk-sec__btn"
+            title="分组和排序"
+            aria-label="分组和排序"
+            aria-haspopup="menu"
+            aria-expanded={groupMenuOpen}
+            onClick={() => setGroupMenuOpen((prev) => !prev)}
           >
-            <span className="min-w-0 flex-1 truncate text-[var(--ol-muted)]" title={error}>
-              {error}
-            </span>
-            {onRetry ? (
+            <SolarIcon name="list-filter" size={15} className="ic" />
+          </button>
+          {grouping === "folder" && onOpenFolder ? (
+            <button
+              type="button"
+              className="desk-sec__btn"
+              title="添加文件夹"
+              aria-label="添加文件夹"
+              onClick={() => {
+                setGroupMenuOpen(false);
+                onOpenFolder();
+              }}
+            >
+              <SolarIcon name="new-folder" size={15} className="ic" />
+            </button>
+          ) : null}
+        </div>
+        {groupMenuOpen ? (
+          <div role="menu" className="desk-menu" aria-label="分组和排序">
+            <div className="desk-menu__title">分组</div>
+            {(
+              [
+                ["folder", "按文件夹"],
+                ["open", "已打开的会话"],
+              ] as const
+            ).map(([value, label]) => (
               <button
+                key={value}
                 type="button"
-                onClick={onRetry}
-                className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-[6px] border border-[var(--ol-line)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--ol-ink)] hover:bg-[var(--ol-hover)]"
+                role="menuitemradio"
+                aria-checked={grouping === value}
+                className="desk-menu__item"
+                onClick={() => handleSetGrouping(value)}
               >
-                <SolarIcon name="refresh" size={11} />
-                <span>重试</span>
+                <span className="desk-menu__check" aria-hidden="true">
+                  <SolarIcon name="check-circle" size={14} />
+                </span>
+                <span>{label}</span>
               </button>
+            ))}
+            {grouping !== "open" ? (
+              <>
+                <div className="desk-menu__sep" />
+                <div className="desk-menu__title">排序</div>
+                {(
+                  [
+                    ["recent", "最近活动"],
+                    ["name", "名称"],
+                  ] as const
+                ).map(([value, label]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={sort === value}
+                    className="desk-menu__item"
+                    onClick={() => handleSetSort(value)}
+                  >
+                    <span className="desk-menu__check" aria-hidden="true">
+                      <SolarIcon name="check-circle" size={14} />
+                    </span>
+                    <span>{label}</span>
+                  </button>
+                ))}
+              </>
             ) : null}
           </div>
         ) : null}
+      </div>
 
-        {groups.length === 0 ? (
-          <div className="px-2 py-6 text-center text-[12px] text-[var(--ol-muted)]">
-            {loading
-              ? "正在加载会话..."
-              : query.trim()
-                ? "未找到匹配的对话"
-                : "暂无会话，点击上方开始新对话"}
-          </div>
-        ) : (
-          <div className="flex flex-col gap-1.5">
-            {groups.map((group) => {
-              const isCollapsed = collapsedBuckets.has(group.bucket);
-              return (
-                <section
-                  key={group.bucket}
-                  className="ol-time-group flex flex-col"
-                  data-bucket={group.bucket}
-                  data-collapsed={isCollapsed ? "1" : "0"}
-                >
+      <div className="desk-side-body">{renderList()}</div>
+
+      {!isHistory ? (
+        <div className="desk-foot">
+          <div className="desk-account" ref={accountRef}>
+            <button
+              type="button"
+              className={cn("desk-account__me", accountOpen && "is-open")}
+              aria-haspopup="menu"
+              aria-expanded={accountOpen}
+              title={accountTitle}
+              aria-label={accountTitle}
+              onClick={() => setAccountOpen((prev) => !prev)}
+            >
+              <span
+                className={cn(
+                  "desk-account__avatar",
+                  showLocalAvatar && "is-filled has-img",
+                )}
+                aria-hidden="true"
+              >
+                {showLocalAvatar ? (
+                  <img src={avatarUrl} alt="" referrerPolicy="no-referrer" />
+                ) : (
+                  avatarInitial
+                )}
+              </span>
+              <span className="desk-account__name" translate="no">
+                {accountLabel}
+              </span>
+              {accountPlan ? (
+                <span className="desk-account__plan" translate="no">
+                  {accountPlan}
+                </span>
+              ) : null}
+              <SolarIcon name="caret" size={14} className="desk-account__caret" />
+            </button>
+            <button
+              type="button"
+              className="desk-account__gear"
+              title="设置"
+              aria-label="设置"
+              onClick={() => {
+                setAccountOpen(false);
+                onOpenSettings?.();
+              }}
+            >
+              <SolarIcon name="gear" size={19} className="ic" />
+            </button>
+            {accountOpen ? (
+              <div
+                className="wb-popup wb-quick desk-account-menu"
+                role="menu"
+                aria-label="账户与快捷设置"
+                onClick={(event) => {
+                  if ((event.target as Element).closest("[data-dismiss]")) {
+                    setAccountOpen(false);
+                  }
+                }}
+              >
+                {quickSettings}
+                {onOpenShortcuts ? (
                   <button
                     type="button"
-                    aria-expanded={!isCollapsed}
-                    onClick={() => handleToggleBucket(group.bucket)}
-                    className="ol-time-group__head flex h-7 w-full cursor-pointer items-center justify-between rounded-[6px] px-2 text-[11.5px] font-semibold tracking-wide text-[var(--ol-muted)] transition-colors hover:bg-[var(--ol-hover)] hover:text-[var(--ol-ink)]"
+                    data-dismiss
+                    className="desk-account-menu__item"
+                    onClick={onOpenShortcuts}
                   >
-                    <span className="flex items-center gap-1.5">
-                      <SolarIcon
-                        name="chevron"
-                        size={12}
-                        className={cn(
-                          "ol-time-group__chev transition-transform duration-150",
-                          !isCollapsed && "rotate-90",
-                        )}
-                      />
-                      <span>{group.label}</span>
-                    </span>
-                    <span className="text-[11px] font-normal tabular-nums opacity-75">
-                      {group.items.length}
-                    </span>
+                    <SolarIcon name="command" size={15} />
+                    <span>快捷键</span>
                   </button>
-
-                  {!isCollapsed ? (
-                    <ul className="ol-time-group__list mt-0.5 flex flex-col gap-0.5">
-                      {group.items.map((item) => {
-                        const isSelected = item.id === activeSessionId;
-                        const isRenaming = renamingId === item.id;
-                        const isConfirmingDelete = confirmDeleteId === item.id;
-
-                        return (
-                          <li
-                            key={item.id}
-                            onContextMenu={(event) => handleSessionContextMenu(event, item)}
-                            className={cn(
-                              "group/sess relative flex flex-wrap items-center rounded-[8px] transition-colors",
-                              isSelected
-                                ? "bg-[var(--ol-hover)] text-[var(--ol-ink)]"
-                                : "text-[var(--ol-text)] hover:bg-[var(--ol-hover)]",
-                            )}
-                          >
-                            {isRenaming ? (
-                              <input
-                                type="text"
-                                autoFocus
-                                value={renameValue}
-                                aria-label="重命名会话"
-                                onChange={(e) => setRenameValue(e.target.value)}
-                                onKeyDown={(e) => handleRenameKeyDown(e, item.id)}
-                                onBlur={cancelRename}
-                                className="mx-1.5 my-1 h-6 w-full min-w-0 rounded-[6px] border border-[var(--ol-cool)] bg-[var(--ol-paper)] px-2 text-[12.5px] text-[var(--ol-ink)] focus:outline-none"
-                              />
-                            ) : (
-                              <>
-                                <button
-                                  type="button"
-                                  aria-current={isSelected ? "page" : undefined}
-                                  onClick={() => handleSelect(item.id)}
-                                  className="desk-sess flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-2 px-2.5 py-1.5 text-left"
-                                >
-                                  <span className="min-w-0 flex-1 truncate text-[13px] font-medium">
-                                    {item.title}
-                                  </span>
-                                  {item.ageText ? (
-                                    <span
-                                      className={cn(
-                                        "desk-sess__age shrink-0 text-[11px] tabular-nums text-[var(--ol-muted)]",
-                                        hasRowActions && "group-hover/sess:hidden",
-                                      )}
-                                    >
-                                      {item.ageText}
-                                    </span>
-                                  ) : null}
-                                </button>
-
-                                {isConfirmingDelete ? (
-                                  <div className="flex shrink-0 items-center gap-1 pr-1.5">
-                                    <button
-                                      type="button"
-                                      aria-label="确认删除会话"
-                                      onClick={() => confirmDelete(item.id)}
-                                      className="cursor-pointer rounded-[5px] border border-[var(--ol-line)] bg-[var(--ol-paper)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--ol-ink)] hover:bg-[var(--ol-hover)]"
-                                    >
-                                      确认
-                                    </button>
-                                    <button
-                                      type="button"
-                                      aria-label="取消删除会话"
-                                      onClick={() => setConfirmDeleteId(null)}
-                                      className="cursor-pointer rounded-[5px] px-1.5 py-0.5 text-[11px] text-[var(--ol-muted)] hover:text-[var(--ol-ink)]"
-                                    >
-                                      取消
-                                    </button>
-                                  </div>
-                                ) : hasRowActions ? (
-                                  <div className="hidden shrink-0 items-center gap-0.5 pr-1 group-hover/sess:flex group-focus-within/sess:flex">
-                                    {onRenameSession ? (
-                                      <button
-                                        type="button"
-                                        aria-label="重命名会话"
-                                        title="重命名"
-                                        onClick={() => startRename(item)}
-                                        className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-[6px] text-[var(--ol-muted)] hover:bg-[var(--ol-paper)] hover:text-[var(--ol-ink)]"
-                                      >
-                                        <SolarIcon name="rename" size={12} />
-                                      </button>
-                                    ) : null}
-                                    {onForkSession ? (
-                                      <button
-                                        type="button"
-                                        aria-label="分叉会话"
-                                        title="分叉会话"
-                                        onClick={() => void onForkSession(item.id)}
-                                        className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-[6px] text-[var(--ol-muted)] hover:bg-[var(--ol-paper)] hover:text-[var(--ol-ink)]"
-                                      >
-                                        <SolarIcon name="copy" size={12} />
-                                      </button>
-                                    ) : null}
-                                    {onDeleteSession ? (
-                                      <button
-                                        type="button"
-                                        aria-label="删除会话"
-                                        title="删除"
-                                        onClick={() => setConfirmDeleteId(item.id)}
-                                        className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-[6px] text-[var(--ol-muted)] hover:bg-[var(--ol-paper)] hover:text-[var(--ol-ink)]"
-                                      >
-                                        <SolarIcon name="trash" size={12} />
-                                      </button>
-                                    ) : null}
-                                  </div>
-                                ) : null}
-                              </>
-                            )}
-                            {!isRenaming && item.matches?.map((hit) => (
-                              <button
-                                type="button"
-                                key={hit.index}
-                                title={hit.snippet}
-                                onClick={() => handleSelect(item.id, hit.index)}
-                                className="flex w-full min-w-0 items-center gap-1 rounded-[6px] px-2.5 py-1 text-left text-[11.5px] text-[var(--ol-muted)] hover:bg-[var(--ol-paper)]"
-                              >
-                                <span className="shrink-0 tabular-nums">#{hit.index + 1}</span>
-                                <span className="truncate">{hit.snippet}</span>
-                              </button>
-                            ))}
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  ) : null}
-                </section>
-              );
-            })}
+                ) : null}
+              </div>
+            ) : null}
           </div>
-        )}
-      </div>
-
-      {/* 底部：固定账号与设置栏 */}
-      <div className="flex h-10 shrink-0 items-center justify-between border-t border-[var(--ol-line)] px-2.5">
-        <div className="flex min-w-0 items-center gap-2">
-          <span
-            aria-hidden="true"
-            className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-[var(--ol-line)] bg-[var(--ol-hover)] text-[10px] font-medium text-[var(--ol-ink)]"
-          >
-            {avatarInitial}
-          </span>
-          <span className="truncate text-[12px] font-medium text-[var(--ol-muted)]">
-            {accountLabel}
-          </span>
         </div>
-
-        <Button
-          variant="icon"
-          size="sm"
-          aria-label="打开设置"
-          title="设置 (⌘,)"
-          onClick={onOpenSettings}
-          className="h-7 w-7 shrink-0 text-[var(--ol-muted)] hover:text-[var(--ol-ink)]"
-        >
-          <SolarIcon name="gear" size={15} />
-        </Button>
-      </div>
+      ) : null}
 
       <ContextMenu
         open={contextMenu !== null}
@@ -521,6 +890,96 @@ function SidebarContent({
         onClose={closeContextMenu}
         ariaLabel="会话操作菜单"
       />
+
+      {historyOpen && typeof document !== "undefined"
+        ? createPortal(
+            <div
+              className="session-dialog-backdrop"
+              onMouseDown={(event) => {
+                if (event.target === event.currentTarget) {
+                  setHistoryOpen(false);
+                }
+              }}
+            >
+              <section role="dialog" aria-label="会话" className="session-dialog">
+                <div className="session-dialog__head">
+                  <div>
+                    <h2>会话</h2>
+                    <p>更早的对话会压成摘要留在上下文里，不只是屏幕上还看得见的那些。</p>
+                  </div>
+                  <button
+                    type="button"
+                    aria-label="关闭"
+                    title="关闭"
+                    onClick={() => setHistoryOpen(false)}
+                  >
+                    ×
+                  </button>
+                </div>
+                <div className="session-dialog__search">
+                  <input
+                    type="search"
+                    value={query}
+                    autoFocus
+                    onChange={(e) => handleSearchInput(e.target.value)}
+                    placeholder="搜索会话、项目、文件线索…"
+                    aria-label="搜索会话、项目、文件线索"
+                  />
+                </div>
+                <div className="session-dialog__body">
+                  {error ? (
+                    <div className="session-dialog__empty" role="alert">
+                      <p>加载会话失败：{error}</p>
+                      {onRetry ? (
+                        <button type="button" onClick={onRetry}>
+                          重试
+                        </button>
+                      ) : null}
+                    </div>
+                  ) : dialogSessions.length === 0 ? (
+                    <p className="session-dialog__empty">
+                      {loading
+                        ? "正在加载会话..."
+                        : query.trim()
+                          ? "未找到匹配的会话"
+                          : "还没有会话"}
+                    </p>
+                  ) : (
+                    dialogSessions.map((group) => (
+                      <section key={group.bucket} className="session-dialog__group">
+                        <h3>{group.label}</h3>
+                        {group.items.map((item) => {
+                          const ageText = item.ageText || formatSessionAge(item.updatedAt);
+                          return (
+                            <button
+                              key={item.id}
+                              type="button"
+                              className="session-dialog__row"
+                              onClick={() => handleSelect(item.id)}
+                            >
+                              <span className="session-dialog__main">
+                                <span className="session-dialog__title">{item.title}</span>
+                                {item.preview ? (
+                                  <span className="session-dialog__preview">{item.preview}</span>
+                                ) : null}
+                              </span>
+                              <span className="session-dialog__meta">
+                                {item.project ? folderDisplayName(item.project) : ""}
+                                {item.project && ageText ? " · " : ""}
+                                {ageText}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </section>
+                    ))
+                  )}
+                </div>
+              </section>
+            </div>,
+            document.body,
+          )
+        : null}
     </aside>
   );
 }

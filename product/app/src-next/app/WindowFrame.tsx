@@ -1,21 +1,47 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { SolarIcon } from "../shared/icons";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { SolarIcon } from "../shared/icons/solarIcons";
 import { WorkbenchIcon } from "../shared/icons/WorkbenchIcon";
-import { WORKSPACE_MENUS, type MenuActionId, type MenuId } from "./menus";
+import {
+  WORKSPACE_MENUS,
+  resolveWorkspaceMenuItems,
+  type MenuIconName,
+  type MenuActionId,
+  type MenuId,
+  type MenuMode,
+  type ThemeMode,
+  type WorkspaceMenuState,
+} from "./menus";
 import avatar from "../../../release/frontend/superadmin-avatar.webp";
+
+export interface WindowNotification {
+  readonly id: string;
+  readonly message: string;
+  readonly tone?: "error" | "info";
+}
 
 export interface WindowFrameProps {
   isMacOs?: boolean;
-  desktop: boolean;
+  /** 兼容只传 desktop 的旧壳。两者同传时以 mode 为准。 */
+  desktop?: boolean;
+  mode?: MenuMode;
+  onSelectMode?: (mode: MenuMode) => void;
   assistantOpen: boolean;
   settingsOpen: boolean;
   sidebarOpen: boolean;
+  rightPanelOpen?: boolean;
+  terminalOpen?: boolean;
+  themeMode?: ThemeMode;
   onToggleSidebar: () => void;
   onMenuAction?: (actionId: MenuActionId) => void;
   quickSettings: ReactNode;
   onPopupChange: (open: boolean) => void;
   hasDocument: boolean;
-  notifications: string;
+  hasWorkspace?: boolean;
+  workspaceName?: string | null;
+  recentWorkspaces?: readonly { path: string; name?: string }[];
+  onOpenRecentWorkspace?: (path: string) => void;
+  notifications: readonly WindowNotification[] | string;
+  onClearNotifications?: () => void;
   debugOpen?: boolean;
   onToggleDebug?: () => void;
   canRunActiveFile?: boolean;
@@ -25,24 +51,81 @@ export interface WindowFrameProps {
   onToggleDatabase?: () => void;
 }
 
+function MenuItemIcon({ icon }: { icon?: MenuIconName }) {
+  if (!icon) {
+    return null;
+  }
+  if (icon === "play" || icon === "git") {
+    return <WorkbenchIcon name={icon} size={14} />;
+  }
+  return <SolarIcon name={icon} size={16} className="wb-menu__icon" />;
+}
+
+function normalizeNotifications(
+  notifications: readonly WindowNotification[] | string,
+): readonly WindowNotification[] {
+  if (typeof notifications === "string") {
+    const message = notifications.trim();
+    return message && message !== "暂无通知" ? [{ id: "notice", message }] : [];
+  }
+  return notifications;
+}
+
 export function WindowFrame({
-  isMacOs, desktop, assistantOpen, settingsOpen, sidebarOpen, onToggleSidebar, onMenuAction, quickSettings,
-  onPopupChange, hasDocument, notifications,
-  debugOpen, onToggleDebug, canRunActiveFile, runFileTooltip, onRunActiveFile,
-  databaseOpen, onToggleDatabase,
+  isMacOs,
+  desktop,
+  mode: modeProp,
+  onSelectMode,
+  assistantOpen,
+  settingsOpen,
+  sidebarOpen,
+  rightPanelOpen = false,
+  terminalOpen = false,
+  themeMode = "system",
+  onToggleSidebar,
+  onMenuAction,
+  quickSettings,
+  onPopupChange,
+  hasDocument,
+  hasWorkspace = false,
+  recentWorkspaces = [],
+  onOpenRecentWorkspace,
+  notifications,
+  onClearNotifications,
+  debugOpen,
+  onToggleDebug,
+  canRunActiveFile,
+  runFileTooltip,
+  onRunActiveFile,
+  databaseOpen,
+  onToggleDatabase,
 }: WindowFrameProps) {
+  const mode: MenuMode = modeProp ?? (desktop ? "desktop" : "ide");
   const [menu, setMenu] = useState<MenuId | "quick" | "notifications" | null>(null);
+  const [recentOpen, setRecentOpen] = useState(false);
   const bar = useRef<HTMLElement>(null);
+  const visibleNotifications = normalizeNotifications(notifications);
+  const showQuickSettings = mode === "ide" || !sidebarOpen;
+
   useEffect(() => {
     onPopupChange(!!menu);
-    if (!menu) return;
+    if (!menu) {
+      return;
+    }
     const outside = (e: PointerEvent) => {
-      if (!bar.current?.contains(e.target as Node) || !(e.target as Element).closest("[data-popup]")) setMenu(null);
+      if (
+        !bar.current?.contains(e.target as Node) ||
+        !(e.target as Element).closest("[data-popup]")
+      ) {
+        setMenu(null);
+        setRecentOpen(false);
+      }
     };
     const close = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault();
         setMenu(null);
+        setRecentOpen(false);
       }
     };
     document.addEventListener("pointerdown", outside);
@@ -52,80 +135,365 @@ export function WindowFrame({
       document.removeEventListener("keydown", close);
     };
   }, [menu, onPopupChange]);
-  useEffect(() => setMenu(null), [settingsOpen]);
 
-  return <header ref={bar} data-tauri-drag-region data-ol-window-frame="true"
-    className="titlebar wb-frame h-[44px]" inert={settingsOpen}>
-    {isMacOs && <div data-tauri-drag-region data-ol-traffic-lights-safe-area="true" style={{ width: "calc(84px / var(--ui-zoom, 1))" }} />}
-    <button className="wb-rail-toggle" title="切换侧边栏" aria-pressed={sidebarOpen} onClick={onToggleSidebar}>
-      <SolarIcon name="sidebar-left" />
-    </button>
-    <nav role="menubar" aria-label="主菜单">
-      {WORKSPACE_MENUS.map(group => <div key={group.id} data-popup className="relative">
-        <button role="menuitem" aria-expanded={menu === group.id} aria-haspopup="menu"
-          onMouseDown={e => e.preventDefault()}
-          onMouseEnter={() => { if (WORKSPACE_MENUS.some(item => item.id === menu)) setMenu(group.id); }}
-          onClick={() => setMenu(menu === group.id ? null : group.id)}>{group.label}</button>
-        {menu === group.id && <div role="menu" className="wb-popup wb-menu" aria-label={group.label + "菜单"}>
-          {group.items.map(item => <div key={item.id}>
-            {item.dividerBefore && <hr />}
-            <button role="menuitem" disabled={!hasDocument && (item.id === "file.save" || item.id === "file.closeTab")}
-              data-menu-action={item.id} title={item.hint}
-              onMouseDown={e => e.preventDefault()}
-              onClick={() => { setMenu(null); onMenuAction?.(item.id); }}>
-              {item.label}<span>{item.shortcut}</span>
+  useEffect(() => {
+    setMenu(null);
+    setRecentOpen(false);
+  }, [settingsOpen, mode, sidebarOpen]);
+
+  const menuState = useMemo<WorkspaceMenuState>(
+    () => ({
+      mode,
+      sidebarOpen,
+      assistantOpen,
+      rightPanelOpen,
+      terminalOpen,
+      themeMode,
+      hasDocument,
+      hasWorkspace,
+      canRunActiveFile: canRunActiveFile ?? hasDocument,
+      hasRecentWorkspaces: recentWorkspaces.length > 0,
+    }),
+    [
+      assistantOpen,
+      canRunActiveFile,
+      hasDocument,
+      hasWorkspace,
+      mode,
+      recentWorkspaces.length,
+      rightPanelOpen,
+      sidebarOpen,
+      terminalOpen,
+      themeMode,
+    ],
+  );
+  const visibleMenus = useMemo(
+    () =>
+      WORKSPACE_MENUS.map((group) => ({
+        menu: group,
+        items: resolveWorkspaceMenuItems(group, menuState),
+      })).filter((entry) => entry.items.length > 0),
+    [menuState],
+  );
+
+  return (
+    <header
+      ref={bar}
+      data-tauri-drag-region
+      data-ol-window-frame="true"
+      data-mode={mode}
+      className="titlebar wb-frame h-[44px]"
+      data-sidebar={sidebarOpen ? "open" : "collapsed"}
+      inert={settingsOpen}
+    >
+      {isMacOs && (
+        <div
+          data-tauri-drag-region
+          data-ol-traffic-lights-safe-area="true"
+          style={{ width: "calc(84px / var(--ui-zoom, 1))", flexShrink: 0 }}
+        />
+      )}
+      {mode === "desktop" && (
+        <button
+          type="button"
+          className="wb-rail-toggle"
+          title={sidebarOpen ? "隐藏会话列表" : "显示会话列表"}
+          aria-label={sidebarOpen ? "隐藏会话列表" : "显示会话列表"}
+          aria-pressed={sidebarOpen}
+          onClick={onToggleSidebar}
+        >
+          <SolarIcon name="sidebar-left" size={20} />
+        </button>
+      )}
+      <nav role="menubar" aria-label="主菜单">
+        {visibleMenus.map(({ menu: group, items }) => (
+          <div key={group.id} data-popup className="relative">
+            <button
+              role="menuitem"
+              aria-haspopup="menu"
+              aria-expanded={menu === group.id}
+              onMouseDown={(e) => e.preventDefault()}
+              onMouseEnter={() => {
+                if (group.id !== menu && visibleMenus.some((entry) => entry.menu.id === menu)) {
+                  setMenu(group.id);
+                  setRecentOpen(false);
+                }
+              }}
+              onClick={() => {
+                setRecentOpen(false);
+                setMenu(menu === group.id ? null : group.id);
+              }}
+            >
+              {group.label}
             </button>
-          </div>)}
-        </div>}
-      </div>)}
-    </nav>
-    <div className="min-w-0 flex-1 self-stretch" data-tauri-drag-region />
-    <div className="wb-tools">
-      <button title={desktop ? "切换会话侧栏" : assistantOpen ? "关闭 AI 助手" : "打开 AI 助手"} aria-pressed={assistantOpen} onClick={() => onMenuAction?.("view.assistant")}>
-        <SolarIcon name={assistantOpen ? "sidebar-right-on" : "sidebar-right"} size={20} />
-      </button>
-      {!desktop && <div className="wb-run">
-        <button
-          type="button"
-          data-ol-action="toggle-debug"
-          title="调试面板"
-          aria-label="调试面板"
-          aria-pressed={Boolean(debugOpen)}
-          onClick={() => onToggleDebug?.()}
-        ><SolarIcon name="bug" size={20} /></button>
-        <button
-          type="button"
-          data-ol-action="run-active-file"
-          disabled={!(canRunActiveFile ?? hasDocument)}
-          title={runFileTooltip || ((canRunActiveFile ?? hasDocument) ? "运行当前文件" : "请先在编辑器中打开要运行的文件")}
-          aria-label="运行当前文件"
-          onClick={() => onRunActiveFile?.()}
-        ><WorkbenchIcon name="play" size={20} /></button>
-      </div>}
-      <button
-        type="button"
-        className="wb-db"
-        data-ol-action="toggle-database"
-        aria-label="数据库工具"
-        aria-pressed={Boolean(databaseOpen)}
-        title={onToggleDatabase ? (databaseOpen ? "关闭数据库工具" : "打开数据库工具") : "数据库工具"}
-        onClick={() => onToggleDatabase?.()}
-      ><SolarIcon name="lu-database" size={20} /></button>
-      {!desktop && <button title="切换终端 (⌃`)" onClick={() => onMenuAction?.("view.toggleTerminal")}><SolarIcon name="terminal" size={20} /></button>}
-      <div data-popup className="relative wb-notifications">
-        <button title="通知" aria-expanded={menu === "notifications"} onClick={() => setMenu(menu === "notifications" ? null : "notifications")}>
-          <SolarIcon name="bell" size={20} />
-        </button>
-        {menu === "notifications" && <div className="wb-popup wb-notice">{notifications}</div>}
+            {menu === group.id && (
+              <div role="menu" className="wb-popup wb-menu" aria-label={group.label + "菜单"}>
+                {items.map((item) => {
+                  if (item.submenu === "recent") {
+                    return (
+                      <div
+                        key={item.id}
+                        className="wb-menu-subwrap"
+                        onMouseEnter={() => setRecentOpen(true)}
+                        onMouseLeave={() => setRecentOpen(false)}
+                      >
+                        <button
+                          role="menuitem"
+                          aria-haspopup="menu"
+                          aria-expanded={recentOpen}
+                          data-menu-action={item.id}
+                          title={item.hint}
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => setRecentOpen(true)}
+                        >
+                          <MenuItemIcon icon={item.icon} />
+                          <span className="wb-menu__label">{item.label}</span>
+                          <SolarIcon name="chevron" size={12} className="wb-menu__chevron" />
+                        </button>
+                        {recentOpen && (
+                          <div
+                            role="menu"
+                            className="wb-popup wb-menu wb-menu--sub"
+                            aria-label="最近打开的文件夹"
+                          >
+                            {recentWorkspaces.length > 0 ? (
+                              recentWorkspaces.map((folder) => (
+                                <button
+                                  key={folder.path}
+                                  role="menuitem"
+                                  title={folder.path}
+                                  onMouseDown={(e) => e.preventDefault()}
+                                  onClick={() => {
+                                    setMenu(null);
+                                    setRecentOpen(false);
+                                    onOpenRecentWorkspace?.(folder.path);
+                                  }}
+                                >
+                                  <SolarIcon name="folder" size={14} />
+                                  <span className="wb-menu__label">
+                                    {folder.name || folder.path}
+                                  </span>
+                                </button>
+                              ))
+                            ) : (
+                              <button role="menuitem" disabled>
+                                <span className="wb-menu__label">没有最近打开的文件夹</span>
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  }
+
+                  return (
+                    <div key={item.id}>
+                      {item.dividerBefore && <hr />}
+                      <button
+                        role="menuitem"
+                        disabled={item.disabled}
+                        data-menu-action={item.id}
+                        title={item.hint}
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => {
+                          setMenu(null);
+                          setRecentOpen(false);
+                          onMenuAction?.(item.id);
+                        }}
+                      >
+                        <MenuItemIcon icon={item.icon} />
+                        <span className="wb-menu__label">{item.label}</span>
+                        {item.shortcut ? (
+                          <span className="wb-menu__shortcut">{item.shortcut}</span>
+                        ) : null}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        ))}
+      </nav>
+      <div className="min-w-0 flex-1 self-stretch" data-tauri-drag-region />
+      <div className="wb-tools">
+        {mode === "ide" && (
+          <button
+            type="button"
+            title={assistantOpen ? "关闭 AI 助手" : "打开 AI 助手"}
+            aria-label={assistantOpen ? "关闭 AI 助手" : "打开 AI 助手"}
+            aria-pressed={assistantOpen}
+            onClick={() => onMenuAction?.("view.assistant")}
+          >
+            <SolarIcon name={assistantOpen ? "sidebar-right-on" : "sidebar-right"} size={20} />
+          </button>
+        )}
+        {mode === "ide" && (
+          <div className="wb-run">
+            <button
+              type="button"
+              data-ol-action="toggle-debug"
+              title="调试面板"
+              aria-label="调试面板"
+              aria-pressed={Boolean(debugOpen)}
+              onClick={() => onToggleDebug?.()}
+            >
+              <SolarIcon name="bug" size={20} />
+            </button>
+            <button
+              type="button"
+              data-ol-action="run-active-file"
+              disabled={!(canRunActiveFile ?? hasDocument)}
+              title={
+                runFileTooltip ||
+                ((canRunActiveFile ?? hasDocument)
+                  ? "运行当前文件"
+                  : "请先在编辑器中打开要运行的文件")
+              }
+              aria-label="运行当前文件"
+              onClick={() => onRunActiveFile?.()}
+            >
+              <WorkbenchIcon name="play" size={20} />
+            </button>
+          </div>
+        )}
+        {mode === "ide" && (
+          <button
+            type="button"
+            className="wb-db"
+            data-ol-action="toggle-database"
+            aria-label="数据库工具"
+            aria-pressed={Boolean(databaseOpen)}
+            title={onToggleDatabase ? (databaseOpen ? "关闭数据库工具" : "打开数据库工具") : "数据库工具"}
+            onClick={() => onToggleDatabase?.()}
+          >
+            <SolarIcon name="lu-database" size={20} />
+          </button>
+        )}
+        {mode === "ide" && (
+          <button
+            type="button"
+            title="切换终端 (⌃`)"
+            aria-label="切换终端"
+            aria-pressed={terminalOpen}
+            onClick={() => onMenuAction?.("view.toggleTerminal")}
+          >
+            <SolarIcon name="terminal" size={20} />
+          </button>
+        )}
+        <div data-popup className="relative wb-notifications">
+          <button
+            type="button"
+            title="通知"
+            aria-label="通知"
+            aria-expanded={menu === "notifications"}
+            onClick={() => setMenu(menu === "notifications" ? null : "notifications")}
+          >
+            <SolarIcon name="bell" size={20} />
+            {visibleNotifications.length > 0 ? <span className="notif-badge" /> : null}
+          </button>
+          {menu === "notifications" && (
+            <div className="wb-popup notif-center" role="region" aria-label="通知">
+              <div className="notif-center__head">
+                <span>通知</span>
+                <button
+                  type="button"
+                  className="iconbtn"
+                  title="全部清除"
+                  aria-label="全部清除"
+                  onClick={onClearNotifications}
+                  disabled={!visibleNotifications.length || !onClearNotifications}
+                >
+                  <SolarIcon name="trash" size={14} />
+                </button>
+              </div>
+              <div className="notif-center__list">
+                {visibleNotifications.length > 0 ? (
+                  visibleNotifications.map((item) => (
+                    <div
+                      key={item.id}
+                      className="notif-center__item"
+                      data-tone={item.tone ?? "info"}
+                    >
+                      {item.message}
+                    </div>
+                  ))
+                ) : (
+                  <div className="empty">
+                    <p>没有通知。</p>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+        {showQuickSettings && (
+          <div data-popup className="relative wb-settings">
+            <button
+              type="button"
+              title="设置"
+              aria-label="设置"
+              aria-expanded={menu === "quick"}
+              onClick={() => setMenu(menu === "quick" ? null : "quick")}
+            >
+              {/* 原版收起侧栏/IDE 模式都用同一枚账号头像作为快捷设置入口。 */}
+              <img src={avatar} alt="" width={26} height={26} className="rounded-full" />
+            </button>
+            {menu === "quick" && (
+              <div
+                className="wb-popup wb-quick"
+                role="menu"
+                aria-label="快捷设置"
+                onClick={(e) => {
+                  if ((e.target as Element).closest("[data-dismiss]")) {
+                    setMenu(null);
+                  }
+                }}
+              >
+                {quickSettings}
+              </div>
+            )}
+          </div>
+        )}
+        <div
+          className="uim-switch wb-mode-switch"
+          role="radiogroup"
+          aria-label="对话或代码"
+        >
+          <button
+            type="button"
+            role="radio"
+            aria-checked={mode === "desktop"}
+            aria-label="对话"
+            title="对话"
+            className={mode === "desktop" ? "uim-seg is-on" : "uim-seg"}
+            onClick={() => {
+              if (mode !== "desktop") {
+                onSelectMode?.("desktop");
+              }
+            }}
+          >
+            <SolarIcon name="chat" size={16} />
+            <span className="uim-seg__label">对话</span>
+          </button>
+          <button
+            type="button"
+            role="radio"
+            aria-checked={mode === "ide"}
+            aria-label="代码"
+            title="代码"
+            className={mode === "ide" ? "uim-seg is-on" : "uim-seg"}
+            onClick={() => {
+              if (mode !== "ide") {
+                onSelectMode?.("ide");
+              }
+            }}
+          >
+            <SolarIcon name="terminal" size={16} />
+            <span className="uim-seg__label">代码</span>
+          </button>
+        </div>
       </div>
-      <div data-popup className="relative">
-        <button title="设置" aria-label="设置" aria-expanded={menu === "quick"} onClick={() => setMenu(menu === "quick" ? null : "quick")}>
-          <img src={avatar} alt="" width={26} height={26} className="rounded-full" />
-        </button>
-        {menu === "quick" && <div className="wb-popup wb-quick" onClick={e => {
-          if ((e.target as Element).closest("[data-dismiss]")) setMenu(null);
-        }}>{quickSettings}</div>}
-      </div>
-    </div>
-  </header>;
+    </header>
+  );
 }

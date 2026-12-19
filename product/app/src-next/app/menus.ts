@@ -4,11 +4,56 @@
  */
 
 export type MenuId = "file" | "edit" | "view" | "tools" | "help";
+export type MenuMode = "desktop" | "ide";
+export type ThemeMode = "system" | "light" | "dark";
+
+export type MenuIconName =
+  | "folder"
+  | "folder-open"
+  | "new-file"
+  | "history"
+  | "remote"
+  | "chat-add"
+  | "chat"
+  | "files"
+  | "check-circle"
+  | "refresh"
+  | "search"
+  | "sidebar-left"
+  | "sidebar-right"
+  | "sidebar-right-on"
+  | "monitor"
+  | "terminal"
+  | "command"
+  | "code"
+  | "appearance"
+  | "play"
+  | "lu-database"
+  | "gear"
+  | "plugin"
+  | "git"
+  | "route"
+  | "bug"
+  | "beaker"
+  | "info"
+  | "bookmark"
+  | "rename";
 
 export type MenuActionId =
-  | "edit.undo" | "edit.redo" | "edit.selectAll"
-  | "view.commands" | "view.assistant" | "view.focusChat" | "view.editor"
+  | "edit.undo"
+  | "edit.redo"
+  | "edit.selectAll"
+  | "edit.find"
+  | "edit.replace"
+  | "view.files"
+  | "view.commands"
+  | "view.assistant"
+  | "view.focusChat"
+  | "view.editor"
   | "file.openFolder"
+  | "file.newFile"
+  | "file.recent"
+  | "file.connectRemote"
   | "file.newChat"
   | "file.save"
   | "file.closeTab"
@@ -20,6 +65,7 @@ export type MenuActionId =
   | "view.quickOpen"
   | "view.globalSearch"
   | "view.toggleTheme"
+  | "tools.runActiveFile"
   | "tools.refreshModels"
   | "tools.openGit"
   | "tools.openWorkflow"
@@ -29,6 +75,7 @@ export type MenuActionId =
   | "tools.openSsh"
   | "tools.openProxy"
   | "help.shortcuts"
+  | "help.diagnostics"
   | "help.about"
   | "help.checkUpdates";
 
@@ -38,6 +85,13 @@ export interface WorkspaceMenuItem {
   readonly shortcut?: string;
   readonly dividerBefore?: boolean;
   readonly hint?: string;
+  readonly icon?: MenuIconName;
+  readonly modes?: readonly MenuMode[];
+  readonly submenu?: "recent";
+}
+
+export interface ResolvedWorkspaceMenuItem extends WorkspaceMenuItem {
+  readonly disabled?: boolean;
 }
 
 export interface WorkspaceMenuDefinition {
@@ -46,75 +100,228 @@ export interface WorkspaceMenuDefinition {
   readonly items: readonly WorkspaceMenuItem[];
 }
 
+export interface WorkspaceMenuState {
+  readonly mode: MenuMode;
+  readonly sidebarOpen: boolean;
+  readonly assistantOpen: boolean;
+  readonly rightPanelOpen: boolean;
+  readonly terminalOpen: boolean;
+  readonly themeMode: ThemeMode;
+  readonly hasDocument: boolean;
+  readonly hasWorkspace: boolean;
+  readonly canRunActiveFile: boolean;
+  readonly hasRecentWorkspaces: boolean;
+}
+
 export const WORKSPACE_MENUS: readonly WorkspaceMenuDefinition[] = Object.freeze([
   {
     id: "file",
     label: "文件",
     items: [
-      { id: "file.openFolder", label: "打开文件夹...", shortcut: "⌘O" },
-      { id: "file.newChat", label: "新建对话", shortcut: "⌘N" },
-      { id: "file.save", label: "保存", shortcut: "⌘S", dividerBefore: true },
-      { id: "file.closeTab", label: "关闭标签", shortcut: "⌘W" },
-      { id: "file.settings", label: "设置...", shortcut: "⌘,", dividerBefore: true },
+      { id: "file.newFile", label: "新建文件…", icon: "new-file", modes: ["ide"] },
+      { id: "file.openFolder", label: "打开文件夹…", shortcut: "⌘O", icon: "folder" },
+      { id: "file.recent", label: "最近打开", icon: "history", submenu: "recent" },
+      {
+        id: "file.connectRemote",
+        label: "连接远程机器…",
+        icon: "remote",
+        modes: ["desktop"],
+      },
+      { id: "file.newChat", label: "新建会话", shortcut: "⌘N", icon: "chat-add" },
+      {
+        id: "file.save",
+        label: "保存",
+        shortcut: "⌘S",
+        icon: "check-circle",
+        dividerBefore: true,
+        modes: ["ide"],
+      },
+      { id: "file.closeTab", label: "关闭标签", shortcut: "⌘W", icon: "files", modes: ["ide"] },
     ],
   },
   {
     id: "edit",
     label: "编辑",
     items: [
-      { id: "edit.undo", label: "撤销", shortcut: "⌘Z" },
-      { id: "edit.redo", label: "重做", shortcut: "⇧⌘Z" },
-      { id: "edit.selectAll", label: "全选", shortcut: "⌘A", dividerBefore: true },
+      { id: "edit.undo", label: "撤销", shortcut: "⌘Z", icon: "history", modes: ["ide"] },
+      { id: "edit.redo", label: "重做", shortcut: "⇧⌘Z", icon: "refresh", modes: ["ide"] },
+      {
+        id: "edit.find",
+        label: "查找…",
+        shortcut: "⌘F",
+        icon: "search",
+        dividerBefore: true,
+        modes: ["ide"],
+      },
+      { id: "edit.replace", label: "替换…", shortcut: "⌥⌘F", icon: "rename", modes: ["ide"] },
+      {
+        id: "edit.selectAll",
+        label: "全选",
+        shortcut: "⌘A",
+        icon: "files",
+        dividerBefore: true,
+        modes: ["ide"],
+      },
     ],
   },
   {
     id: "view",
     label: "视图",
     items: [
-      { id: "view.commands", label: "命令面板…", shortcut: "⇧⌘P" },
-      { id: "view.assistant", label: "切换 AI 助手", shortcut: "⌘L" },
-      { id: "view.focusChat", label: "询问助手" },
-      { id: "view.editor", label: "返回编辑器" },
-      { id: "view.toggleMode", label: "界面模式设置…" },
-      { id: "view.toggleSidebar", label: "切换侧栏", shortcut: "⌘B", dividerBefore: true },
-      { id: "view.toggleRightPanel", label: "切换浏览器预览" },
-      { id: "view.toggleTerminal", label: "切换终端", shortcut: "⌘J" },
-      { id: "view.quickOpen", label: "文件快搜", shortcut: "⌘P", dividerBefore: true },
-      { id: "view.globalSearch", label: "全局搜索", shortcut: "⌘⇧F" },
-      { id: "view.toggleTheme", label: "切换深浅主题", dividerBefore: true },
+      { id: "view.files", label: "文件管理器", icon: "files", modes: ["ide"] },
+      { id: "view.globalSearch", label: "搜索", shortcut: "⇧⌘F", icon: "search", modes: ["ide"] },
+      { id: "tools.openGit", label: "源代码管理", shortcut: "⌃⇧G", icon: "git", modes: ["ide"] },
+      { id: "view.toggleRightPanel", label: "实时预览", icon: "monitor", modes: ["ide"] },
+      { id: "view.toggleSidebar", label: "切换侧栏", icon: "sidebar-left" },
+      { id: "view.assistant", label: "切换 AI 助手", shortcut: "⌘L", icon: "sidebar-right", modes: ["ide"] },
+      { id: "view.toggleTerminal", label: "打开终端", shortcut: "⌃`", icon: "terminal" },
+      {
+        id: "view.commands",
+        label: "命令面板…",
+        shortcut: "⇧⌘P",
+        icon: "command",
+        dividerBefore: true,
+      },
+      { id: "view.quickOpen", label: "文件快搜", shortcut: "⌘P", icon: "search", modes: ["ide"] },
+      { id: "view.focusChat", label: "询问助手", icon: "chat", modes: ["ide"] },
+      { id: "view.editor", label: "返回编辑器", icon: "code", modes: ["ide"] },
+      { id: "view.toggleMode", label: "界面模式设置…", icon: "monitor", dividerBefore: true },
+      { id: "view.toggleTheme", label: "切换深浅主题", icon: "appearance" },
     ],
   },
   {
     id: "tools",
     label: "工具",
     items: [
-      { id: "tools.refreshModels", label: "刷新模型列表" },
-      { id: "tools.openGit", label: "打开 Git", dividerBefore: true },
-      { id: "tools.openWorkflow", label: "打开 Workflow" },
-      { id: "tools.openExtensions", label: "MCP 与技能" },
-      { id: "tools.openRea", label: "打开 REA" },
-      { id: "tools.openDatabase", label: "打开数据库工具", dividerBefore: true },
-      { id: "tools.openSsh", label: "SSH 远程" },
-      { id: "tools.openProxy", label: "代理抓包" },
+      {
+        id: "tools.runActiveFile",
+        label: "运行当前文件",
+        shortcut: "⌘R",
+        icon: "play",
+        modes: ["ide"],
+      },
+      { id: "tools.openDatabase", label: "数据库工具", icon: "lu-database" },
+      { id: "tools.openSsh", label: "SSH 连接", icon: "remote" },
+      { id: "file.settings", label: "设置", shortcut: "⌘,", icon: "gear", dividerBefore: true },
+      {
+        id: "tools.openExtensions",
+        label: "插件",
+        icon: "plugin",
+        hint: "MCP、技能与扩展市场",
+      },
+      { id: "tools.openWorkflow", label: "打开 Workflow", icon: "route" },
+      { id: "tools.openRea", label: "打开 REA", icon: "beaker" },
+      { id: "tools.openProxy", label: "代理抓包", icon: "route" },
+      { id: "tools.refreshModels", label: "刷新模型列表", icon: "refresh", dividerBefore: true },
     ],
   },
   {
     id: "help",
     label: "帮助",
     items: [
-      { id: "help.shortcuts", label: "快捷键速查" },
-      { id: "help.about", label: "关于 OpenLumind", dividerBefore: true },
+      { id: "help.shortcuts", label: "快捷键速查", icon: "command" },
+      { id: "help.about", label: "关于", icon: "info" },
+      { id: "help.diagnostics", label: "系统诊断", icon: "bug" },
       {
         id: "help.checkUpdates",
         label: "检查更新",
-        hint: "桌面端发布通道接入后启用自动更新",
+        icon: "refresh",
+        dividerBefore: true,
       },
     ],
   },
 ]);
 
+export function resolveWorkspaceMenuItems(
+  menu: WorkspaceMenuDefinition,
+  state: WorkspaceMenuState,
+): ResolvedWorkspaceMenuItem[] {
+  const items = menu.items.filter((item) => !item.modes || item.modes.includes(state.mode));
+  if (menu.id === "tools" && state.mode === "desktop") {
+    items.push({ id: "tools.openGit", label: "打开 Git", icon: "git", shortcut: "⌃⇧G" });
+  }
+  return items.map((item) => {
+    switch (item.id) {
+      case "file.newFile":
+        return {
+          ...item,
+          disabled: !state.hasWorkspace,
+          hint: state.hasWorkspace ? item.hint : "请先打开文件夹",
+        };
+      case "file.recent":
+        return {
+          ...item,
+          hint: state.hasRecentWorkspaces ? item.hint : "没有最近打开的文件夹",
+        };
+      case "edit.find":
+      case "edit.replace":
+      case "file.save":
+      case "file.closeTab":
+        return { ...item, disabled: !state.hasDocument };
+      case "view.toggleSidebar":
+        return {
+          ...item,
+          label:
+            state.mode === "ide"
+              ? state.sidebarOpen
+                ? "关闭文件管理器"
+                : "打开文件管理器"
+              : state.sidebarOpen
+                ? "隐藏会话列表"
+                : "显示会话列表",
+          dividerBefore: state.mode === "ide",
+          shortcut: "⌘B",
+        };
+      case "view.assistant":
+        return {
+          ...item,
+          label: state.assistantOpen ? "关闭 AI 助手" : "打开 AI 助手",
+          icon: state.assistantOpen ? "sidebar-right-on" : "sidebar-right",
+        };
+      case "view.toggleRightPanel":
+        return {
+          ...item,
+          label: state.rightPanelOpen ? "隐藏实时预览" : "实时预览",
+        };
+      case "view.toggleTerminal":
+        return {
+          ...item,
+          label: state.terminalOpen ? "隐藏终端" : "打开终端",
+        };
+      case "view.toggleTheme":
+        return {
+          ...item,
+          label:
+            state.themeMode === "dark"
+              ? "切换为浅色"
+              : state.themeMode === "light"
+                ? "切换为深色"
+                : "切换深浅主题",
+        };
+      case "tools.runActiveFile":
+        return {
+          ...item,
+          disabled: !state.canRunActiveFile,
+          hint: state.canRunActiveFile ? item.hint : "请先在编辑器中打开要运行的文件",
+        };
+      default:
+        return item;
+    }
+  });
+}
+
+export function getVisibleWorkspaceMenus(
+  state: WorkspaceMenuState,
+): Array<{ menu: WorkspaceMenuDefinition; items: ResolvedWorkspaceMenuItem[] }> {
+  return WORKSPACE_MENUS.map((menu) => ({
+    menu,
+    items: resolveWorkspaceMenuItems(menu, state),
+  })).filter((entry) => entry.items.length > 0);
+}
+
 export function getAllMenuItems(): WorkspaceMenuItem[] {
-  return WORKSPACE_MENUS.flatMap((menu) => menu.items);
+  // 命令面板只能派发动作，不能渲染二级菜单。
+  return WORKSPACE_MENUS.flatMap((menu) => menu.items.filter((item) => !item.submenu));
 }
 
 export function findMenuItem(actionId: MenuActionId): WorkspaceMenuItem | undefined {
