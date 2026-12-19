@@ -86,6 +86,9 @@ export function SettingsPage({
   );
 
   const [activeTabId, setActiveTabId] = useState<string>(initialTabId);
+  useEffect(() => {
+    setActiveTabId(initialTabId);
+  }, [initialTabId]);
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [railCollapsed, setRailCollapsed] = useState<boolean>(() =>
     readSettingsRailCollapsed(storage),

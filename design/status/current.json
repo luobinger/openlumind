@@ -105,9 +105,9 @@
     "rollback_backup": "~/Applications/OpenLumind.app.bak-20261219-080104",
     "data_backup_dir": "~/openlumind-backups/pre-cutover-20261219-075448",
     "signing": "Authority=Lumind Local Signing",
-    "wired_ipc_commands": "78/556 (up from 46/556 after P0-1~P0-4)",
+    "wired_ipc_commands": "142/556 (up from 46/556 -> 78/556 after P1-1~P1-5 full assembly)",
     "audit_doc": "design/frontend-next/parity-gap-audit.md",
-    "scope": "已纠偏：~/Applications/OpenLumind.app 已回滚至上一版可用正式版（83258131…dee4f）。路线 A 正在 feat/frontend-pure-source 上推进真实桌面端闭环接线；P0-1~P0-4 已完成（拔除 DEMO_MODELS/DEMO_EDITOR_FILES/memoryFiles/createDemoSessions/写死仓库与模拟工具，实接去重 IPC 46/556 → 78/556），待 P0-5 隔离 OpenLumind Next.app 真机闭环验收通过并经用户亲自试用点头后，才允许重新切流。"
+    "scope": "已纠偏：~/Applications/OpenLumind.app 已回滚至上一版可用正式版（83258131…dee4f）。路线 A 已在 feat/frontend-pure-source 上完成 P0-1~P0-5 与 P1-1~P1-5 全量模块合入与总装配（附件/编辑重发/断流恢复/自动标题/wave3Host、全局搜索替换/Cmd+P/扩展工具分发/真实 Workflow、Git 全流程与终端 defaultCwd/复活与编辑器冲突/跳转、MCP/Skills/通用/安全/快捷键/扩展全真设置页与顶栏下拉菜单/全局快捷键引擎；零 PlaceholderTab，实接去重 IPC 46/556 → 78/556 → 142/556），待授权构建隔离 OpenLumind Next.app 真机闭环验收并经用户亲自试用点头后，才允许重新切流。"
   },
   "rollback_backup": "~/Applications/OpenLumind.app.bak-20261219-080104",
   "latest_session_log": "design/status/session_log_2026-12-19_前端纯源码化重构Phase4切流与正式覆盖安装收口.md",
@@ -120,7 +120,7 @@
   "active_worktree_base_commit": "8a793bd3",
   "source_base_commit": "802732af",
   "status_closeout_commit": "dev (ff-merged feat/frontend-pure-source, pushed origin/dev & origin/feat/frontend-pure-source, cleaned temporary worktrees)",
-  "head_policy": "当前已装应用 ~/Applications/OpenLumind.app 已回滚至上一版可用正式版（83258131…dee4f）；路线 A 正在 feat/frontend-pure-source 上推进真实桌面端闭环接线（P0-1~P0-4 完成，实接去重 IPC 78/556），待 P0-5 隔离 OpenLumind Next.app 真机闭环验收通过并经用户亲自试用点头后，才允许重新切流。dev 与 main (6dc2a70e) 未在本轮改动。",
+  "head_policy": "当前已装应用 ~/Applications/OpenLumind.app 已回滚至上一版可用正式版（83258131…dee4f）；路线 A 已在 feat/frontend-pure-source 上完成 P0-1~P0-5 与 P1-1~P1-5 全量模块总装配（实接去重 IPC 142/556，零 PlaceholderTab），待授权打包隔离 OpenLumind Next.app 真机闭环验收并经用户亲自试用点头后，才允许重新切流。dev 与 main (6dc2a70e) 未在本轮改动。",
   "previous_head_policy": "当时已装应用 ~/Applications/OpenLumind.app（2026-12-18 覆盖安装）已对齐 feat/skills-delivery-bundle @ 68650958（lumind-ide 3b22a8b6…、openlumind-brain 1c2c18d3…、openlumind-browser-host e95f1984…、automation-server c8ffe35c…，resource_version 70f1a1aa…，回滚点 OpenLumind.app.bak-20261218-120057）；在 e476272a 基础上合入记忆系统 M1/M2/M4 策略与批处理修复及凭据扫描/去重门槛（e450e885）和 M3 辅助请求协议转换（68650958）；回归门禁、真机 /health HTTP 200 与用户真机端到端验收确认正常运行；未推送；dev (7a0caad1) 与 main (6dc2a70e) 保持冻结。",
   "prompt_enhancement_2026_12_18": {
     "status": "installed",
@@ -488,7 +488,7 @@
   },
   "source_delivery": "feat/frontend-pure-source 已于 2026-12-19 对齐 ~/Applications/OpenLumind.app（42dfeb99…，含 8a793bd3 Phase 4-B2 切流与旧补丁链归档），经用户明确授权完成 Phase 4-C 覆盖安装并快进合入 dev、推送至 origin/dev 与 origin/feat/frontend-pure-source；临时 worktree 与已合入 kettu/* 本地分支已清理。",
   "previous_source_delivery": "原 feat/skills-delivery-bundle 已于 2026-12-18 对齐 ~/Applications/OpenLumind.app（83258131…，含 10dc9af1 全部改动），经门槛验证后快进合入 dev 并推送至 origin/dev（390dee6e）；feat/skills-delivery-bundle 及临时 worktree/stash 已清理。",
-  "source_vs_installed": "已回滚并推进整改：~/Applications/OpenLumind.app 已回滚至上一版可用正式版（lumind-ide 83258131…dee4f）。feat/frontend-pure-source 正在推进路线 A 真实桌面端闭环接线（P0-1~P0-4 已完成，实接去重 IPC 46/556 → 78/556），待 P0-5 隔离 OpenLumind Next.app 真机闭环验收通过并经用户亲自试用点头后，才允许重新切流。",
+  "source_vs_installed": "已回滚并推进整改：~/Applications/OpenLumind.app 已回滚至上一版可用正式版（lumind-ide 83258131…dee4f）。feat/frontend-pure-source 已完成路线 A P0-1~P0-5 与 P1-1~P1-5 全量模块总装配（实接去重 IPC 46/556 → 78/556 → 142/556，零 PlaceholderTab），待授权构建隔离 OpenLumind Next.app 真机闭环验收并经用户亲自试用点头后，才允许重新切流。",
   "previous_source_vs_installed": "源码领先已装包：~/Applications/OpenLumind.app 仍为 kettu/openlumindapp-2f7fa22 @ 2f7fa22（lumind-ide a89af631…）；feat/skills-delivery-bundle 领先已装包（含 239bd42c 图片成品验收修复与 8bb9d361 Phase 1 CSS 层次优化），隔离 worktree kettu/ui-phase2-transparency @ ec36f440 额外包含 Phase 2.1 macOS 原生窗口透明与 Sidebar 材质链路；主工作区既有 website/ 并发改版未纳入；dev 7a0caad1 / main 6dc2a70e 冻结且未推送。",
   "ui_phase1_phase2_material_2026_12_17": {
     "verified_at": "2026-12-17",

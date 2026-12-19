@@ -20,6 +20,8 @@ export interface WorkbenchCanvasProps {
   chatSlot?: ReactNode;
   /** 真实工作区文件树插槽 */
   fileTreeSlot?: ReactNode;
+  /** 全局搜索与替换面板插槽 */
+  searchSlot?: ReactNode;
   /** 懒加载代码编辑器插槽 */
   editorSlot?: ReactNode;
   /** 懒加载集成终端插槽 */
@@ -34,12 +36,24 @@ export interface WorkbenchCanvasProps {
   workflowSlot?: ReactNode;
   /** 可选 REA 逆向取证面板插槽 */
   reaSlot?: ReactNode;
+  /** 可选受控状态：IDE 左侧栏激活页签 */
+  leftTab?: IdeLeftTab;
+  onLeftTabChange?: (tab: IdeLeftTab) => void;
+  /** 可选受控状态：IDE 中央主视图激活页签 */
+  centerTab?: IdeCenterTab;
+  onCenterTabChange?: (tab: IdeCenterTab) => void;
+  /** 可选受控状态：IDE 右侧预览栏激活页签 */
+  rightTab?: IdeRightTab;
+  onRightTabChange?: (tab: IdeRightTab) => void;
+  /** 可选受控状态：底部集成终端展开状态 */
+  terminalOpen?: boolean;
+  onTerminalOpenChange?: (open: boolean) => void;
   className?: string;
 }
 
-type IdeCenterTab = "editor" | "chat" | "split" | "workflow" | "rea";
-type IdeLeftTab = "files" | "git";
-type IdeRightTab = "browser" | "workflow" | "rea";
+export type IdeCenterTab = "editor" | "chat" | "split" | "workflow" | "rea";
+export type IdeLeftTab = "files" | "search" | "git";
+export type IdeRightTab = "browser" | "workflow" | "rea";
 
 const IDE_CENTER_TABS: ReadonlyArray<{ id: IdeCenterTab; label: string }> = [
   { id: "editor", label: "代码编辑器" },
@@ -72,6 +86,7 @@ function IdeWorkbench({
   onToggleRightPanel,
   chatSlot,
   fileTreeSlot,
+  searchSlot,
   editorSlot,
   terminalSlot,
   gitSlot,
@@ -79,6 +94,14 @@ function IdeWorkbench({
   browserSlot,
   workflowSlot,
   reaSlot,
+  leftTab: controlledLeftTab,
+  onLeftTabChange,
+  centerTab: controlledCenterTab,
+  onCenterTabChange,
+  rightTab: controlledRightTab,
+  onRightTabChange,
+  terminalOpen: controlledTerminalOpen,
+  onTerminalOpenChange,
 }: Pick<
   WorkbenchCanvasProps,
   | "sidebarOpen"
@@ -86,6 +109,7 @@ function IdeWorkbench({
   | "onToggleRightPanel"
   | "chatSlot"
   | "fileTreeSlot"
+  | "searchSlot"
   | "editorSlot"
   | "terminalSlot"
   | "gitSlot"
@@ -93,11 +117,44 @@ function IdeWorkbench({
   | "browserSlot"
   | "workflowSlot"
   | "reaSlot"
+  | "leftTab"
+  | "onLeftTabChange"
+  | "centerTab"
+  | "onCenterTabChange"
+  | "rightTab"
+  | "onRightTabChange"
+  | "terminalOpen"
+  | "onTerminalOpenChange"
 >) {
-  const [leftTab, setLeftTab] = useState<IdeLeftTab>("files");
-  const [centerTab, setCenterTab] = useState<IdeCenterTab>("editor");
-  const [rightTab, setRightTab] = useState<IdeRightTab>("browser");
-  const [terminalOpen, setTerminalOpen] = useState(false);
+  const [innerLeftTab, setInnerLeftTab] = useState<IdeLeftTab>("files");
+  const [innerCenterTab, setInnerCenterTab] = useState<IdeCenterTab>("editor");
+  const [innerRightTab, setInnerRightTab] = useState<IdeRightTab>("browser");
+  const [innerTerminalOpen, setInnerTerminalOpen] = useState(false);
+
+  const leftTab = controlledLeftTab ?? innerLeftTab;
+  const setLeftTab = (next: IdeLeftTab) => {
+    setInnerLeftTab(next);
+    onLeftTabChange?.(next);
+  };
+
+  const centerTab = controlledCenterTab ?? innerCenterTab;
+  const setCenterTab = (next: IdeCenterTab) => {
+    setInnerCenterTab(next);
+    onCenterTabChange?.(next);
+  };
+
+  const rightTab = controlledRightTab ?? innerRightTab;
+  const setRightTab = (next: IdeRightTab) => {
+    setInnerRightTab(next);
+    onRightTabChange?.(next);
+  };
+
+  const terminalOpen = controlledTerminalOpen ?? innerTerminalOpen;
+  const toggleTerminalOpen = () => {
+    const next = !terminalOpen;
+    setInnerTerminalOpen(next);
+    onTerminalOpenChange?.(next);
+  };
 
   const renderChat = () =>
     chatSlot ? (
@@ -199,7 +256,7 @@ function IdeWorkbench({
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden">
       <div className="flex min-h-0 flex-1 overflow-hidden">
-        {/* 左侧 250px 资源管理器（文件 | Git 分段切换，受 sidebarOpen 控制） */}
+        {/* 左侧 250px 资源管理器（文件 | 搜索 | Git 分段切换，受 sidebarOpen 控制） */}
         {sidebarOpen ? (
           <ErrorBoundary scope="workbench-aux">
             <aside
@@ -216,6 +273,7 @@ function IdeWorkbench({
                   {(
                     [
                       { id: "files", label: "文件", icon: "files" },
+                      { id: "search", label: "搜索", icon: "search" },
                       { id: "git", label: "Git", icon: "code" },
                     ] as const
                   ).map((tab) => {
@@ -228,7 +286,7 @@ function IdeWorkbench({
                         aria-selected={active}
                         onClick={() => setLeftTab(tab.id)}
                         className={cn(
-                          "flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-[6px] py-1 text-[11.5px] font-medium transition-colors",
+                          "flex flex-1 cursor-pointer items-center justify-center gap-1 rounded-[6px] py-1 text-[11.5px] font-medium transition-colors whitespace-nowrap",
                           active
                             ? "bg-[var(--ol-card)] text-[var(--ol-ink)] shadow-[var(--ol-highlight)]"
                             : "text-[var(--ol-muted)] hover:text-[var(--ol-ink)]",
@@ -248,6 +306,15 @@ function IdeWorkbench({
                     <FallbackEmptyCard
                       title="未打开工作区"
                       detail="请通过 fileTreeSlot 注入真实工作区文件树，或打开本地文件夹。"
+                    />
+                  )}
+                </div>
+              ) : leftTab === "search" ? (
+                <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+                  {searchSlot ?? (
+                    <FallbackEmptyCard
+                      title="全局搜索面板未挂载"
+                      detail="请通过 searchSlot 注入 SearchPanel。"
                     />
                   )}
                 </div>
@@ -295,7 +362,7 @@ function IdeWorkbench({
             variant="ghost"
             size="sm"
             aria-expanded={terminalOpen}
-            onClick={() => setTerminalOpen((prev) => !prev)}
+            onClick={toggleTerminalOpen}
             className={cn(
               "h-7 shrink-0 gap-1.5 px-2 text-[11.5px] whitespace-nowrap",
               terminalOpen ? "bg-[var(--ol-hover)] text-[var(--ol-ink)]" : "text-[var(--ol-muted)]",
@@ -387,7 +454,7 @@ function IdeWorkbench({
         <div className="flex items-center gap-2.5">
           <button
             type="button"
-            onClick={() => setTerminalOpen((prev) => !prev)}
+            onClick={toggleTerminalOpen}
             className="inline-flex cursor-pointer items-center gap-1 hover:text-[var(--ol-ink)]"
           >
             <SolarIcon name="terminal" size={12} />
@@ -475,6 +542,7 @@ export function WorkbenchCanvas({
   onQuickAction: _onQuickAction,
   chatSlot,
   fileTreeSlot,
+  searchSlot,
   editorSlot,
   terminalSlot,
   gitSlot,
@@ -482,6 +550,14 @@ export function WorkbenchCanvas({
   browserSlot,
   workflowSlot,
   reaSlot,
+  leftTab,
+  onLeftTabChange,
+  centerTab,
+  onCenterTabChange,
+  rightTab,
+  onRightTabChange,
+  terminalOpen,
+  onTerminalOpenChange,
   className,
 }: WorkbenchCanvasProps) {
   return (
@@ -500,6 +576,7 @@ export function WorkbenchCanvas({
           onToggleRightPanel={onToggleRightPanel}
           chatSlot={chatSlot}
           fileTreeSlot={fileTreeSlot}
+          searchSlot={searchSlot}
           editorSlot={editorSlot}
           terminalSlot={terminalSlot}
           gitSlot={gitSlot}
@@ -507,6 +584,14 @@ export function WorkbenchCanvas({
           browserSlot={browserSlot}
           workflowSlot={workflowSlot}
           reaSlot={reaSlot}
+          leftTab={leftTab}
+          onLeftTabChange={onLeftTabChange}
+          centerTab={centerTab}
+          onCenterTabChange={onCenterTabChange}
+          rightTab={rightTab}
+          onRightTabChange={onRightTabChange}
+          terminalOpen={terminalOpen}
+          onTerminalOpenChange={onTerminalOpenChange}
         />
       ) : (
         <DesktopWorkbench

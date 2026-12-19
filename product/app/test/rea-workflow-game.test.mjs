@@ -395,7 +395,7 @@ describe("P3-E REA & Workflow microkernel plugins", () => {
     reaDisp.dispose();
 
     const bootstrapSrc = readFileSync(join(APP_ROOT, "src-next", "app", "bootstrap.ts"), "utf8");
-    assert.match(bootstrapSrc, /createDemoAwareReaIpcPort/);
-    assert.match(bootstrapSrc, /createReaStore\(createDemoAwareReaIpcPort\(\)\)/);
+    assert.match(bootstrapSrc, /createRuntimeReaIpcPort/);
+    assert.match(bootstrapSrc, /createReaStore\(createRuntimeReaIpcPort\(\)\)/);
   });
 });

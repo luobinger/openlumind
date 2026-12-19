@@ -8,4 +8,10 @@ export {
   type DefaultModeContribution,
 } from "./defaultModes";
 export { ReadingShowcase, type ReadingShowcaseProps } from "./ReadingShowcase";
-export { WorkbenchCanvas, type WorkbenchCanvasProps } from "./WorkbenchCanvas";
+export {
+  WorkbenchCanvas,
+  type IdeCenterTab,
+  type IdeLeftTab,
+  type IdeRightTab,
+  type WorkbenchCanvasProps,
+} from "./WorkbenchCanvas";

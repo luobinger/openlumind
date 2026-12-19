@@ -13,17 +13,31 @@ import {
   createAppearanceSettingsPort,
   getAppMetadata,
 } from "@/app/bootstrap";
+import type { MenuActionId } from "@/app/menus";
+import { installGlobalShortcuts, type ShortcutActionId } from "@/app/shortcuts";
 import { WindowFrame } from "@/app/WindowFrame";
 import type { AppModeId } from "@/core/registry";
 import { AgentBar } from "@/features/agentbar";
 import { EmbeddedBrowserPanel } from "@/features/browser/EmbeddedBrowserPanel";
-import { ApprovalDialog, ChatStreamView } from "@/features/chat";
+import {
+  ApprovalDialog,
+  ChatStreamView,
+  loadAttachmentsFromPaths,
+} from "@/features/chat";
 import { GitPanel } from "@/features/git/GitPanel";
+import { McpSettingsView } from "@/features/mcp";
 import { ModelDialog, ModelsSettingsView } from "@/features/models";
 import { ReaPanel } from "@/features/rea";
+import { QuickOpenDialog, SearchPanel } from "@/features/search";
 import { SettingsPage } from "@/features/settings";
 import { Sidebar, type SidebarSessionItem } from "@/features/sidebar";
-import { WorkbenchCanvas } from "@/features/workbench";
+import { SkillsSettingsView } from "@/features/skills";
+import {
+  WorkbenchCanvas,
+  type IdeCenterTab,
+  type IdeLeftTab,
+  type IdeRightTab,
+} from "@/features/workbench";
 import { WorkflowPanel } from "@/features/workflow";
 import { FileTreePanel } from "@/features/workspace";
 import { ErrorBoundary } from "@/shared/ErrorBoundary";
@@ -50,7 +64,12 @@ export function App() {
   const [activeMode, setActiveMode] = useState<AppModeId>("ide");
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [rightPanelOpen, setRightPanelOpen] = useState(false);
+  const [leftTab, setLeftTab] = useState<IdeLeftTab>("files");
+  const [centerTab, setCenterTab] = useState<IdeCenterTab>("editor");
+  const [rightTab, setRightTab] = useState<IdeRightTab>("browser");
+  const [terminalOpen, setTerminalOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTabId, setSettingsTabId] = useState<string>("appearance");
   const [modelDialogOpen, setModelDialogOpen] = useState(false);
   const [materialActive, setMaterialActive] = useState(false);
   const [chatMeta, setChatMeta] = useState(() => kernel.chatOrchestrator.getState());
@@ -85,6 +104,12 @@ export function App() {
     kernel.gitStore.subscribe,
     kernel.gitStore.getSnapshot,
     kernel.gitStore.getSnapshot,
+  );
+
+  const searchSnapshot = useSyncExternalStore(
+    kernel.searchStore.subscribe,
+    kernel.searchStore.getSnapshot,
+    kernel.searchStore.getSnapshot,
   );
 
   const accountProfile = useSyncExternalStore(
@@ -172,26 +197,7 @@ export function App() {
 
     void kernel.mountWindowLifecycle();
 
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key === ",") {
-        event.preventDefault();
-        setSettingsOpen((prev) => !prev);
-        return;
-      }
-      if (event.key === "Escape") {
-        setSettingsOpen((prev) => {
-          if (!prev) {
-            return prev;
-          }
-          event.preventDefault();
-          return false;
-        });
-      }
-    };
-
-    window.addEventListener("keydown", handleKeyDown);
     return () => {
-      window.removeEventListener("keydown", handleKeyDown);
       scopeStore.dispose();
     };
   }, [kernel]);
@@ -288,10 +294,165 @@ export function App() {
     void kernel.sessionsStore.loadSessions();
   }, [kernel]);
 
+  const handleOpenSettingsTab = useCallback((tabId = "appearance") => {
+    setSettingsTabId(tabId);
+    setSettingsOpen(true);
+  }, []);
+
+  const handleOpenFile = useCallback(
+    (absPath: string) => {
+      setSettingsOpen(false);
+      setActiveMode("ide");
+      setCenterTab((prev) => (prev === "split" ? prev : "editor"));
+      void kernel.editorStore.openFile(absPath);
+    },
+    [kernel],
+  );
+
+  const handleOpenLocation = useCallback(
+    (absPath: string, line: number, column: number) => {
+      setSettingsOpen(false);
+      setActiveMode("ide");
+      setCenterTab((prev) => (prev === "split" ? prev : "editor"));
+      void kernel.editorStore.revealLocation(absPath, line, column);
+    },
+    [kernel],
+  );
+
+  const handleAction = useCallback(
+    (actionId: ShortcutActionId | MenuActionId) => {
+      switch (actionId) {
+        case "file.openFolder":
+          void kernel.workspaceStore.pickAndOpenWorkspace().catch(() => {});
+          break;
+        case "file.newChat":
+          handleNewSession();
+          break;
+        case "file.save": {
+          const activeTabId = kernel.editorStore.getSnapshot().activeTabId;
+          if (activeTabId) {
+            void kernel.editorStore.saveTab(activeTabId);
+          }
+          break;
+        }
+        case "file.closeTab": {
+          const activeTabId = kernel.editorStore.getSnapshot().activeTabId;
+          if (activeTabId) {
+            kernel.editorStore.closeTab(activeTabId);
+          }
+          break;
+        }
+        case "file.settings":
+          setSettingsOpen((prev) => !prev);
+          break;
+        case "view.toggleMode":
+          handleSelectMode(activeMode === "ide" ? "desktop" : "ide");
+          break;
+        case "view.toggleSidebar":
+          handleToggleSidebar();
+          break;
+        case "view.toggleRightPanel":
+          handleToggleRightPanel();
+          break;
+        case "view.toggleTerminal":
+          setSettingsOpen(false);
+          if (activeMode !== "ide") {
+            handleSelectMode("ide");
+            setTerminalOpen(true);
+          } else {
+            setTerminalOpen((prev) => !prev);
+          }
+          break;
+        case "view.quickOpen":
+          kernel.searchStore.setQuickOpenOpen(true);
+          break;
+        case "view.globalSearch":
+          setSettingsOpen(false);
+          if (activeMode !== "ide") {
+            handleSelectMode("ide");
+          }
+          setSidebarOpen(true);
+          setLeftTab("search");
+          break;
+        case "view.toggleTheme":
+          handleToggleTheme();
+          break;
+        case "tools.refreshModels":
+          void kernel.refreshAccountAndModels().catch(() => {});
+          break;
+        case "tools.openGit":
+          setSettingsOpen(false);
+          if (activeMode !== "ide") {
+            handleSelectMode("ide");
+          }
+          setSidebarOpen(true);
+          setLeftTab("git");
+          break;
+        case "tools.openWorkflow":
+          setSettingsOpen(false);
+          if (activeMode !== "ide") {
+            handleSelectMode("ide");
+          }
+          setCenterTab("workflow");
+          break;
+        case "tools.openExtensions":
+          handleOpenSettingsTab("extensions");
+          break;
+        case "tools.openRea":
+          setSettingsOpen(false);
+          if (activeMode !== "ide") {
+            handleSelectMode("ide");
+          }
+          setCenterTab("rea");
+          break;
+        case "help.shortcuts":
+          handleOpenSettingsTab("shortcuts");
+          break;
+        case "help.about":
+        case "help.checkUpdates":
+          handleOpenSettingsTab("about");
+          break;
+        case "ui.escape":
+          if (searchSnapshot.quickOpenOpen) {
+            kernel.searchStore.setQuickOpenOpen(false);
+          } else if (modelDialogOpen) {
+            setModelDialogOpen(false);
+          } else if (settingsOpen) {
+            setSettingsOpen(false);
+          }
+          break;
+        default:
+          break;
+      }
+    },
+    [
+      activeMode,
+      handleNewSession,
+      handleOpenSettingsTab,
+      handleSelectMode,
+      handleToggleRightPanel,
+      handleToggleSidebar,
+      handleToggleTheme,
+      kernel,
+      modelDialogOpen,
+      searchSnapshot.quickOpenOpen,
+      settingsOpen,
+    ],
+  );
+
+  useEffect(() => {
+    const sub = installGlobalShortcuts({
+      onAction: (actionId) => {
+        handleAction(actionId);
+      },
+    });
+    return () => sub.dispose();
+  }, [handleAction]);
+
   const handleQuickAction = useCallback(
     (actionId: string) => {
       if (actionId === "open-settings") {
-        setSettingsOpen(true);
+        handleOpenSettingsTab("appearance");
       } else if (actionId === "ide" || actionId === "desktop") {
         handleSelectMode(actionId);
       } else if (actionId === "load-monaco") {
@@ -302,7 +463,7 @@ export function App() {
         void kernel.lazyRuntimes.loadThree();
       }
     },
-    [handleSelectMode, kernel],
+    [handleOpenSettingsTab, handleSelectMode, kernel],
   );
 
   const appearancePort = useMemo(
@@ -344,8 +505,35 @@ export function App() {
     }
   }, [kernel.isTauriRuntime]);
 
+  const mcpSlot = useMemo(
+    () => <McpSettingsView store={kernel.mcpStore} />,
+    [kernel.mcpStore],
+  );
+
+  const skillsSlot = useMemo(
+    () => <SkillsSettingsView store={kernel.skillsStore} />,
+    [kernel.skillsStore],
+  );
+
+  const workspaceRoots = useMemo(
+    () => (workspaceSnapshot.rootPath ? [workspaceSnapshot.rootPath] : []),
+    [workspaceSnapshot.rootPath],
+  );
+
+  const loadAttachmentPaths = useMemo(
+    () =>
+      kernel.isTauriRuntime
+        ? (paths: readonly string[]) => loadAttachmentsFromPaths(paths)
+        : undefined,
+    [kernel.isTauriRuntime],
+  );
+
   const currentApproval = approvalQueue[0] ?? null;
-  const overlayObscured = settingsOpen || modelDialogOpen || currentApproval !== null;
+  const overlayObscured =
+    settingsOpen ||
+    modelDialogOpen ||
+    searchSnapshot.quickOpenOpen ||
+    currentApproval !== null;
 
   return (
     <ErrorBoundary scope="app-root">
@@ -362,6 +550,7 @@ export function App() {
             resolvedTheme={prefsSnapshot.resolvedTheme}
             onToggleTheme={handleToggleTheme}
             onOpenSettings={() => setSettingsOpen((prev) => !prev)}
+            onMenuAction={(actionId) => handleAction(actionId)}
             agentBarSlot={
               <AgentBar
                 model={kernel.agentBarModel}
@@ -381,6 +570,10 @@ export function App() {
                 registry={kernel.registries.settingsTabs}
                 appearancePort={appearancePort}
                 appMetadata={appMetadata}
+                initialTabId={settingsTabId}
+                workspaceRoots={workspaceRoots}
+                mcpSlot={mcpSlot}
+                skillsSlot={skillsSlot}
                 customTabRenderers={customSettingsRenderers}
                 onClose={() => setSettingsOpen(false)}
                 className="flex-1"
@@ -417,6 +610,14 @@ export function App() {
                   onToggleRightPanel={handleToggleRightPanel}
                   onQuickAction={handleQuickAction}
                   gitBranch={activeGitBranch}
+                  leftTab={leftTab}
+                  onLeftTabChange={setLeftTab}
+                  centerTab={centerTab}
+                  onCenterTabChange={setCenterTab}
+                  rightTab={rightTab}
+                  onRightTabChange={setRightTab}
+                  terminalOpen={terminalOpen}
+                  onTerminalOpenChange={setTerminalOpen}
                   chatSlot={
                     <ChatStreamView
                       store={kernel.chatOrchestrator.store}
@@ -434,7 +635,23 @@ export function App() {
                           : null
                       }
                       compactSummary={chatMeta.lastCompactSummary}
-                      onSend={(text) => void kernel.chatOrchestrator.sendMessage(text)}
+                      pendingDraft={chatMeta.activePendingDraft}
+                      onRestoreDraft={(sessionId) =>
+                        void kernel.chatOrchestrator.restoreDraft(sessionId)
+                      }
+                      onDiscardDraft={(sessionId) =>
+                        void kernel.chatOrchestrator.discardDraft(sessionId)
+                      }
+                      onSend={(text, attachments) =>
+                        void kernel.chatOrchestrator.sendMessage(text, attachments)
+                      }
+                      onEditAndResend={(messageId, newText) =>
+                        void kernel.chatOrchestrator.editAndResend(messageId, newText)
+                      }
+                      onRegenerate={(assistantMessageId) =>
+                        void kernel.chatOrchestrator.regenerateMessage(assistantMessageId)
+                      }
+                      loadAttachmentPaths={loadAttachmentPaths}
                       onStop={() => kernel.chatOrchestrator.stop()}
                       onChangeVoiceStyle={(style) => kernel.chatOrchestrator.setVoiceStyle(style)}
                       onCompact={() => void kernel.chatOrchestrator.compact()}
@@ -447,7 +664,14 @@ export function App() {
                   fileTreeSlot={
                     <FileTreePanel
                       store={kernel.workspaceStore}
-                      onOpenFile={(absPath) => void kernel.editorStore.openFile(absPath)}
+                      onOpenFile={handleOpenFile}
+                    />
+                  }
+                  searchSlot={
+                    <SearchPanel
+                      store={kernel.searchStore}
+                      workspaceRoot={workspaceSnapshot.rootPath}
+                      onOpenLocation={handleOpenLocation}
                     />
                   }
                   editorSlot={
@@ -474,13 +698,25 @@ export function App() {
                       overlayObscured={overlayObscured}
                     />
                   }
-                  workflowSlot={<WorkflowPanel />}
+                  workflowSlot={
+                    <WorkflowPanel
+                      workspaceRoot={workspaceSnapshot.rootPath}
+                      filePort={kernel.workflowFilePort}
+                      executor={kernel.workflowExecutor}
+                    />
+                  }
                   reaSlot={<ReaPanel store={kernel.reaStore} />}
                 />
               </ErrorBoundary>
             </>
           )}
         </main>
+
+        <QuickOpenDialog
+          store={kernel.searchStore}
+          workspaceRoot={workspaceSnapshot.rootPath}
+          onOpenFile={handleOpenFile}
+        />
 
         <ModelDialog
           open={modelDialogOpen}

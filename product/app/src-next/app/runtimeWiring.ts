@@ -6,18 +6,21 @@
  * - 提供 UI 安全审批 Promise 队列（接入 `ApprovalDialog` 与 `chatOrchestrator`）。
  */
 
+import { ipc, type ReaModuleState } from "@/core/ipc";
 import type { GateDecision } from "@/core/security";
 import type { AgentToolCall } from "@/features/agent";
 import { summarizeToolArgs } from "@/features/agent";
 import type { ApprovalRequestView } from "@/features/chat";
 import { computeSha256Hex, type EditorFilePort } from "@/features/editor";
 import { createDefaultGitIpcPort, type GitIpcPort } from "@/features/git";
+import { createDefaultMcpIpcPort, type McpIpcPort } from "@/features/mcp";
 import {
   REA_DEFAULT_PINNED_VERSION,
   createDefaultReaIpcPort,
   type ReaIpcPort,
 } from "@/features/rea";
-import type { ReaModuleState } from "@/core/ipc";
+import { createDefaultSearchIpcPort, type SearchIpcPort } from "@/features/search";
+import { createDefaultSkillsIpcPort, type SkillsIpcPort } from "@/features/skills";
 import { detectTauriDesktopRuntime } from "@/features/terminal";
 
 /**
@@ -42,11 +45,9 @@ export function createDesktopEditorFilePort(): EditorFilePort {
   if (detectTauriDesktopRuntime()) {
     return {
       async readTextFile(path) {
-        const { ipc } = await import("@/core/ipc");
         return ipc.files.readTextFile({ path });
       },
       async writeTextFileIfUnchangedHashed({ path, expectedSha256, content }) {
-        const { ipc } = await import("@/core/ipc");
         return ipc.files.writeTextFileIfUnchangedHashed({
           path,
           expectedSha256: expectedSha256 ?? null,
@@ -172,6 +173,87 @@ export function createRuntimeReaIpcPort(): ReaIpcPort {
         raw_stderr: "",
         error: "浏览器纯预览模式；桌面端可探测/安装/体检 REA",
       };
+    },
+  };
+}
+
+export function createRuntimeSearchIpcPort(): SearchIpcPort {
+  if (detectTauriDesktopRuntime()) {
+    return createDefaultSearchIpcPort();
+  }
+  const unavailable = () =>
+    new Error("非 Tauri 桌面环境无法执行本地工作区搜索，请在 OpenLumind 桌面端中使用。");
+  return {
+    async searchInProject() {
+      throw unavailable();
+    },
+    async replaceInProject() {
+      throw unavailable();
+    },
+    async replaceInFile() {
+      throw unavailable();
+    },
+    async listProjectFiles() {
+      return { files: [], truncated: false };
+    },
+    async findFilesScan() {
+      return { files: [], truncated: false, errors: [] };
+    },
+  };
+}
+
+export function createRuntimeMcpIpcPort(): McpIpcPort {
+  if (detectTauriDesktopRuntime()) {
+    return createDefaultMcpIpcPort();
+  }
+  const unavailable = () =>
+    new Error("非 Tauri 桌面环境无法操作本地 MCP 服务，请在 OpenLumind 桌面端中使用。");
+  return {
+    async userConfig() {
+      return { path: "", servers: {}, disabled: [] };
+    },
+    async saveUserConfig() {
+      throw unavailable();
+    },
+    async connectFull() {
+      throw unavailable();
+    },
+    async status() {
+      return false;
+    },
+    async disconnect() {
+      throw unavailable();
+    },
+    async rediscover() {
+      throw unavailable();
+    },
+    async serverLog() {
+      return [];
+    },
+  };
+}
+
+export function createRuntimeSkillsIpcPort(): SkillsIpcPort {
+  if (detectTauriDesktopRuntime()) {
+    return createDefaultSkillsIpcPort();
+  }
+  const unavailable = () =>
+    new Error("非 Tauri 桌面环境无法读写本地 Skills 目录，请在 OpenLumind 桌面端中使用。");
+  return {
+    async skillsDir() {
+      return "";
+    },
+    async readDir() {
+      return [];
+    },
+    async readTextFile() {
+      throw unavailable();
+    },
+    async writeFile() {
+      throw unavailable();
+    },
+    async deleteSkill() {
+      throw unavailable();
     },
   };
 }

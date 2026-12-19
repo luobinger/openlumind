@@ -11,7 +11,10 @@
  */
 
 import { APP_VERSION, BRAND_NAME, FRONTEND_TRACK } from "@/app/brand";
-import { ChatOrchestrator } from "@/app/chatOrchestrator";
+import {
+  ChatOrchestrator,
+  createDefaultSessionsPersist,
+} from "@/app/chatOrchestrator";
 import {
   DEFAULT_GATEWAY_HEALTH_URL,
   resolveGatewayAutoProbeTarget,
@@ -20,7 +23,10 @@ import {
   createApprovalQueue,
   createDesktopEditorFilePort,
   createRuntimeGitIpcPort,
+  createRuntimeMcpIpcPort,
   createRuntimeReaIpcPort,
+  createRuntimeSearchIpcPort,
+  createRuntimeSkillsIpcPort,
   isBrowserDemoPreviewEnabled,
   type ApprovalQueueController,
 } from "@/app/runtimeWiring";
@@ -31,12 +37,16 @@ import {
   type TypedEventBus,
 } from "@/core/events";
 import { createRuntimeGatewayClient, type GatewayClient } from "@/core/gateway";
-import { ipc, type JsonValue } from "@/core/ipc";
+import { ipc, type IpcCommandArgs, type IpcCommandName } from "@/core/ipc";
 import {
   createContributionRegistries,
   type ContributionRegistries,
 } from "@/core/registry";
-import { createDesktopToolDispatch } from "@/features/agent";
+import {
+  createDefaultDesktopToolIpcPorts,
+  createDesktopToolDispatch,
+  type AgentToolCall,
+} from "@/features/agent";
 import {
   createAgentBarModel,
   type AgentBarModel,
@@ -57,6 +67,7 @@ import {
   registerDefaultGitPanel,
   type GitStore,
 } from "@/features/git";
+import { McpStore } from "@/features/mcp";
 import {
   createIpcModelVaultPort,
   createModelStore,
@@ -76,6 +87,7 @@ import {
   registerDefaultReaPlugin,
   type ReaStore,
 } from "@/features/rea";
+import { createSearchStore, type SearchStore } from "@/features/search";
 import {
   createDefaultSessionsIpcPort,
   createSessionsStore,
@@ -86,13 +98,20 @@ import {
   type AppearanceSettingsPort,
   type SettingsAppMetadata,
 } from "@/features/settings";
+import { SkillsStore } from "@/features/skills";
 import {
   detectTauriDesktopRuntime,
   registerDefaultTerminalPanel,
   TerminalStore,
 } from "@/features/terminal";
 import { registerDefaultModes } from "@/features/workbench";
-import { registerDefaultWorkflowPanel } from "@/features/workflow";
+import {
+  createDefaultWorkflowFilePort,
+  createDesktopWorkflowExecutor,
+  registerDefaultWorkflowPanel,
+  type WorkflowFilePort,
+  type WorkflowStepExecutor,
+} from "@/features/workflow";
 import {
   createDefaultWorkspaceIpcPort,
   createWorkspaceStore,
@@ -119,6 +138,11 @@ export interface AppKernel extends Disposable {
   readonly editorStore: EditorStore;
   readonly terminalStore: TerminalStore;
   readonly gitStore: GitStore;
+  readonly searchStore: SearchStore;
+  readonly mcpStore: McpStore;
+  readonly skillsStore: SkillsStore;
+  readonly workflowFilePort?: WorkflowFilePort;
+  readonly workflowExecutor?: WorkflowStepExecutor;
   readonly reaStore: ReaStore;
   readonly approvalQueue: ApprovalQueueController;
   readonly getAccountProfile: () => AccountMeProfile | null;
@@ -207,14 +231,52 @@ export function createAppKernel(): AppKernel {
   });
   store.add(sessionsStore);
 
+  const initialRoot = workspaceStore.getSnapshot().rootPath ?? "";
+
+  const mcpStore = new McpStore({
+    port: createRuntimeMcpIpcPort(),
+    workspaceRoot: initialRoot,
+  });
+  store.add(mcpStore);
+
+  const skillsStore = new SkillsStore({
+    port: createRuntimeSkillsIpcPort(),
+    workspaceRoot: initialRoot,
+  });
+  store.add(skillsStore);
+
+  const searchStore = createSearchStore({
+    ipc: createRuntimeSearchIpcPort(),
+    initialWorkspaceRoot: initialRoot || null,
+  });
+  store.add(searchStore);
+
   const desktopToolDispatch = isTauriRuntime
     ? createDesktopToolDispatch({
         getWorkspaceRoot: () => workspaceStore.getSnapshot().rootPath,
-        ipcPorts: {
-          files: ipc.files,
-          tasks: ipc.tasks,
-          ai: ipc.ai,
-          machine: ipc.machine,
+        ipcPorts: createDefaultDesktopToolIpcPorts(),
+      })
+    : undefined;
+
+  const workflowFilePort = isTauriRuntime ? createDefaultWorkflowFilePort() : undefined;
+  const workflowExecutor = desktopToolDispatch
+    ? createDesktopWorkflowExecutor({
+        dispatchTool: async (call, signal) => {
+          const receipt = await desktopToolDispatch(call as AgentToolCall, signal);
+          return {
+            ok: receipt.ok,
+            toolName: receipt.toolName,
+            content: receipt.content,
+            exitCode: receipt.exitCode ?? null,
+            firstError: receipt.firstError,
+            failure: receipt.failure
+              ? {
+                  code: String(receipt.failure.code),
+                  message: String(receipt.failure.message),
+                }
+              : undefined,
+            raw: receipt,
+          };
         },
       })
     : undefined;
@@ -224,21 +286,33 @@ export function createAppKernel(): AppKernel {
     eventBus,
     gatewayClient,
     modelProvider: () => modelStore.getActiveModel()?.id ?? null,
-    workspaceRoot: workspaceStore.getSnapshot().rootPath ?? "",
+    workspaceRoot: initialRoot,
     toolDispatch: desktopToolDispatch,
     machineProbe: isTauriRuntime ? (args) => ipc.machine.probeCommand(args) : undefined,
     requestApproval: (call, decision, signal) =>
       approvalQueue.requestApproval(call, decision, signal),
     transcriptLoader: isTauriRuntime ? createDesktopTranscriptLoader() : undefined,
-    sessionsPersist: isTauriRuntime
-      ? {
-          appendTranscriptEvent: (sessionId, message, sequence) =>
-            sessionsStore.appendTranscriptEvent(sessionId, message as unknown as JsonValue, sequence),
-          appendDraft: (sessionId, gen, text, reasoning) =>
-            sessionsStore.appendDraft(sessionId, gen, text, reasoning),
-          clearDraft: (sessionId) => sessionsStore.clearDraft(sessionId),
+    sessionsPersist: isTauriRuntime ? createDefaultSessionsPersist() : undefined,
+    onTitleSuggested: (sessionId, title) => {
+      if (isTauriRuntime && sessionId && title) {
+        void sessionsStore.renameSession(sessionId, title).catch(() => {});
+      }
+    },
+    wave3Deps: {
+      invoke: isTauriRuntime
+        ? (command, args) =>
+            ipc.invoke(
+              command as IpcCommandName,
+              args as IpcCommandArgs<IpcCommandName>,
+            )
+        : undefined,
+      contextLimit: () => modelStore.resolveContextWindow(),
+      skillsChanged: () => {
+        if (isTauriRuntime) {
+          void skillsStore.scanSkills().catch(() => {});
         }
-      : undefined,
+      },
+    },
     offlineDemoOnGatewayUnavailable: demoPreview,
   });
   store.add(chatOrchestrator);
@@ -334,10 +408,10 @@ export function createAppKernel(): AppKernel {
   const editorStore = createEditorStore({ filePort: createDesktopEditorFilePort() });
   store.add(editorStore);
 
-  const terminalStore = new TerminalStore();
+  const terminalStore = new TerminalStore({ defaultCwd: initialRoot });
   store.add(terminalStore);
 
-  const gitStore = createGitStore(createRuntimeGitIpcPort(), "");
+  const gitStore = createGitStore(createRuntimeGitIpcPort(), initialRoot);
   store.add(gitStore);
 
   let lastWorkspaceRoot = workspaceStore.getSnapshot().rootPath;
@@ -348,10 +422,18 @@ export function createAppKernel(): AppKernel {
         return;
       }
       lastWorkspaceRoot = nextRoot;
-      if (nextRoot) {
-        chatOrchestrator.setWorkspaceRoot(nextRoot);
-        gitStore.setRoot(nextRoot);
+      const normalized = nextRoot ?? "";
+      chatOrchestrator.setWorkspaceRoot(normalized);
+      gitStore.setRoot(normalized);
+      terminalStore.setDefaultCwd(normalized);
+      searchStore.setWorkspaceRoot(nextRoot ?? null);
+      mcpStore.setWorkspaceRoot(normalized);
+      skillsStore.setWorkspaceRoot(normalized);
+      if (nextRoot && isTauriRuntime) {
         void gitStore.refresh().catch(() => {});
+        void gitStore.refreshBranches().catch(() => {});
+        void gitStore.refreshCommits().catch(() => {});
+        void gitStore.refreshWorktrees().catch(() => {});
       }
     }),
   });
@@ -375,6 +457,7 @@ export function createAppKernel(): AppKernel {
     void refreshAccountAndModels().catch(() => {});
     void workspaceStore.restoreLastWorkspace().catch(() => {});
     void sessionsStore.loadSessions().catch(() => {});
+    void chatOrchestrator.checkPendingDrafts().catch(() => {});
   }
 
   // 首帧挂载后异步同步一次窗口材质（非桌面环境下自动降级为实底，不报错）
@@ -395,6 +478,11 @@ export function createAppKernel(): AppKernel {
     editorStore,
     terminalStore,
     gitStore,
+    searchStore,
+    mcpStore,
+    skillsStore,
+    workflowFilePort,
+    workflowExecutor,
     reaStore,
     approvalQueue,
     getAccountProfile: () => accountProfile,

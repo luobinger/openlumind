@@ -402,10 +402,12 @@ describe("static architecture & security guards for features/models and features
     const bootstrapSrc = readFileSync(join(APP_ROOT, "src-next", "app", "bootstrap.ts"), "utf8");
     const gatewayProbeSrc = readFileSync(join(APP_ROOT, "src-next", "app", "gatewayProbe.ts"), "utf8");
     assert.equal(bootstrapSrc.includes("Lumind Pro · 960K"), false);
-    assert.match(bootstrapSrc, /displayName:\s*"Lumind Pro"/);
+    assert.equal(bootstrapSrc.includes('displayName: "Lumind Pro"'), false);
+    assert.match(bootstrapSrc, /syncModelsFromGateway/);
     assert.match(gatewayProbeSrc, /http:\/\/127\.0\.0\.1:8787\/health/);
     assert.match(bootstrapSrc, /resolveGatewayAutoProbeTarget/);
-    assert.match(bootstrapSrc, /gatewayStatus:\s*isTauriRuntime \? "connected" : "offline"/);
+    assert.match(bootstrapSrc, /gatewayStatus:\s*"offline"/);
+    assert.match(bootstrapSrc, /gatewayStatus:\s*gatewayOnline \? "connected" : "offline"/);
   });
 
   test("P4-B1: gateway auto-probe gating, single sidebar new-chat icon, and inline empty greeting", () => {
