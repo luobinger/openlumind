@@ -474,3 +474,1515 @@
   background: var(--ol-hover);
   color: var(--ol-ink);
 }
+
+/* ── 顶栏外框：桌面（对话）与 IDE（代码）两套原版布局 ───────────────── */
+
+.titlebar.wb-frame[data-mode="desktop"] {
+  padding: 0 12px;
+  gap: 0;
+}
+
+.titlebar.wb-frame[data-mode="ide"] {
+  padding: 0 12px 0 8px;
+}
+
+.titlebar.wb-frame[data-mode="desktop"] .wb-rail-toggle {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 32px;
+  flex: none;
+  margin-right: 8px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ol-text);
+}
+
+/* 原版 .desk-tbtn.is-off：收起后图标转弱，不再像可“隐藏”的激活态。 */
+.titlebar.wb-frame[data-mode="desktop"] .wb-rail-toggle[aria-pressed="false"] {
+  color: var(--ol-muted);
+}
+
+.titlebar.wb-frame[data-mode="ide"] .wb-rail-toggle {
+  display: none;
+}
+
+/* 原版桌面标题栏：工具组内按钮间距 6px，模式切换与工具组之间留 20px。
+   收起侧栏时多出账号头像按钮，若全用 20px 会把铃铛整体左推 14px。 */
+.titlebar.wb-frame[data-mode="desktop"] .wb-tools {
+  gap: 6px;
+}
+
+.titlebar.wb-frame[data-mode="desktop"] .wb-mode-switch {
+  margin-left: 14px;
+}
+
+.titlebar.wb-frame[data-mode="desktop"] nav > div > button[aria-haspopup] {
+  font-weight: 500;
+}
+
+.titlebar.wb-frame[data-mode="ide"] .wb-tools {
+  gap: 6px;
+}
+
+.titlebar.wb-frame .wb-tools button:not(.uim-seg) {
+  color: var(--ol-muted);
+}
+
+.titlebar.wb-frame .wb-tools button:not(.uim-seg):hover {
+  color: var(--ol-ink);
+}
+
+.titlebar.wb-frame .wb-tools button[aria-pressed="true"] {
+  color: var(--ol-ink);
+}
+
+.titlebar.wb-frame .wb-mode-switch {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 28px;
+  flex: none;
+  padding: 2px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--ol-frame) 70%, var(--ol-paper));
+  box-shadow: var(--ol-inset);
+}
+
+.titlebar.wb-frame .wb-mode-switch .uim-seg {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ol-muted);
+  font: 400 13.3333px/normal var(--ol-ui);
+}
+
+.titlebar.wb-frame .wb-mode-switch .uim-seg.is-on {
+  border-radius: 6px;
+  background: var(--ol-active);
+  color: var(--ol-ink);
+  box-shadow: inset 0 0 0 1px var(--ol-line);
+  font-weight: 600;
+}
+
+.titlebar.wb-frame .wb-mode-switch .uim-seg__label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.titlebar.wb-frame .wb-titlebar-title {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding-left: 16px;
+  color: var(--ol-text);
+  font: 550 12px/14px var(--ol-ui);
+}
+
+.titlebar.wb-frame .wb-titlebar-title span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.titlebar.wb-frame[data-mode="desktop"] .wb-titlebar-title {
+  display: block;
+}
+
+/* 顶栏菜单项：图标、名称、快捷键和最近打开子菜单 */
+
+.titlebar.wb-frame .wb-menu {
+  top: calc(100% + 6px);
+  min-width: 212px;
+  padding: 5px;
+}
+
+.titlebar.wb-frame .wb-menu button {
+  justify-content: flex-start;
+  gap: 10px;
+  height: 30px;
+  padding: 6px 8px;
+}
+
+.titlebar.wb-frame .wb-menu__label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: inherit;
+  font-size: 13px;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.titlebar.wb-frame .wb-menu__shortcut {
+  flex: none;
+  margin-left: auto;
+  color: var(--ol-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.titlebar.wb-frame .wb-menu__icon,
+.titlebar.wb-frame .wb-menu__chevron {
+  flex: none;
+  color: var(--ol-muted);
+}
+
+.titlebar.wb-frame .wb-menu__icon {
+  width: 15px;
+  height: 15px;
+}
+
+.titlebar.wb-frame .wb-menu__chevron {
+  margin-left: auto;
+}
+
+.titlebar.wb-frame .wb-menu-subwrap {
+  position: relative;
+}
+
+.titlebar.wb-frame .wb-menu--sub {
+  top: -5px;
+  left: 100%;
+  min-width: 212px;
+}
+
+/* 通知中心 */
+
+.titlebar.wb-frame .wb-notifications {
+  position: relative;
+}
+
+.titlebar.wb-frame .wb-notifications > button {
+  position: relative;
+}
+
+.titlebar.wb-frame .notif-badge {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ol-action);
+  box-shadow: 0 0 0 2px var(--ol-rail);
+}
+
+/* 原版通知中心挂在视口右上（fixed 40px / 12px），不是贴着铃铛右缘；320px 面板要落在窗口右边。 */
+.titlebar.wb-frame .notif-center {
+  position: fixed;
+  top: 40px;
+  right: 12px;
+  left: auto;
+  width: 320px;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--ol-card);
+}
+
+.titlebar.wb-frame .notif-center__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 47px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--ol-line);
+  color: var(--ol-ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.titlebar.wb-frame .notif-center__head .iconbtn {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  color: var(--ol-muted);
+}
+
+.titlebar.wb-frame .notif-center__list {
+  max-height: 320px;
+  overflow-y: auto;
+  padding: 4px 0;
+}
+
+.titlebar.wb-frame .notif-center__item {
+  padding: 8px 14px;
+  border-radius: 7px;
+  color: var(--ol-text);
+  font-size: 12.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.titlebar.wb-frame .notif-center__item + .notif-center__item {
+  border-top: 1px solid var(--ol-line);
+}
+
+.titlebar.wb-frame .notif-center__item[data-tone="error"] {
+  color: var(--ol-danger);
+}
+
+.titlebar.wb-frame .notif-center .empty {
+  padding: 36px 20px;
+  text-align: center;
+  color: var(--ol-muted);
+  font-size: 13px;
+}
+
+.titlebar.wb-frame .notif-center .empty p {
+  margin: 0;
+}
+
+/* 顶栏快捷设置：与侧栏账户弹层共用同一份真实控件 */
+
+.titlebar.wb-frame .wb-quick {
+  top: calc(100% - 4px);
+  right: 0;
+  width: 260px;
+  padding: 5px;
+}
+
+.titlebar.wb-frame .wb-quick .wb-controls {
+  padding: 6px 4px;
+  margin-bottom: 5px;
+  border-block: 1px solid var(--ol-line);
+}
+
+.titlebar.wb-frame .wb-quick .wb-controls > div {
+  width: 100%;
+  padding: 4px 8px;
+  gap: 4px;
+  font-size: 13px;
+}
+
+.titlebar.wb-frame .wb-quick .wb-controls > div > div {
+  background: var(--ol-paper);
+  border: 1px solid var(--ol-line);
+  border-radius: 9px;
+  padding: 2px;
+  gap: 2px;
+}
+
+.titlebar.wb-frame .wb-quick .wb-controls button {
+  width: 42px;
+  height: 28px;
+  padding: 3px 8px;
+  justify-content: center;
+  font-size: 13px;
+}
+
+.titlebar.wb-frame .wb-quick .wb-controls > div:nth-child(2) button {
+  width: 28px;
+  font-size: 16px;
+}
+
+.titlebar.wb-frame .wb-quick .wb-controls output {
+  width: 52px;
+  text-align: center;
+}
+
+.titlebar.wb-frame .wb-quick .wb-controls > button {
+  width: 100%;
+  height: 28px;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 4px 8px;
+}
+
+/* ── 会话侧栏：补齐原版基础类，不再依赖 Tailwind 近似尺寸 ───────────── */
+
+.desk-side {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  color: var(--ol-text);
+}
+
+.desk-side .desk-side-head {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  gap: 5px;
+  padding: 10px 10px 12px;
+  position: relative;
+}
+
+.desk-side .desk-side-btn {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  flex: none;
+  height: 32px;
+  gap: 8px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ol-text);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.desk-side .desk-side-btn:hover {
+  background: var(--ol-hover);
+}
+
+.desk-side .desk-side-btn .ic {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--ol-muted);
+}
+
+.desk-side .desk-side-btn[data-act="new"] {
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--ol-card) 82%, transparent);
+  box-shadow: inset 0 0 0 1px var(--ol-line), 0 1px 2px color-mix(in srgb, var(--ol-ink) 6%, transparent);
+  color: var(--ol-ink);
+  font-weight: 550;
+}
+
+.desk-side .desk-side-btn[data-act="new"] .ic {
+  color: var(--ol-ink);
+}
+
+.desk-side .desk-side-btn[data-act="new"]:hover {
+  background: var(--ol-active);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ol-ink) 18%, transparent), 0 1px 3px color-mix(in srgb, var(--ol-ink) 8%, transparent);
+}
+
+.desk-side .desk-side-btn[data-act="history"] {
+  height: 30px;
+  color: var(--ol-muted);
+  font-weight: 450;
+}
+
+.desk-side .desk-side-btn[data-act="history"]:hover {
+  background: var(--ol-hover);
+  color: var(--ol-ink);
+}
+
+.desk-side .desk-files__filter {
+  display: flex;
+  align-items: center;
+  height: 28px;
+  flex: none;
+  gap: 8px;
+  padding: 0 10px;
+  border: 1px solid var(--ol-line);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ol-muted);
+  font-size: 12px;
+}
+
+.desk-side .desk-files__filter input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ol-ink);
+  font-size: 12px;
+  outline: none;
+}
+
+.desk-side .desk-files__filter input::placeholder {
+  color: var(--ol-muted);
+}
+
+.desk-side .desk-sec-wrap {
+  position: relative;
+  flex: none;
+}
+
+.desk-side .desk-sec {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 26px;
+  margin: 12px 8px 2px 18px;
+}
+
+.desk-side .desk-sec__label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ol-muted);
+  font: 500 11.5px/1.2 var(--ol-ui);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.desk-side .desk-sec__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  flex: 0 0 auto;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ol-muted);
+  cursor: pointer;
+}
+
+.desk-side .desk-sec__btn:hover,
+.desk-side .desk-sec__btn[aria-expanded="true"] {
+  background: var(--ol-hover);
+  color: var(--ol-ink);
+}
+
+.desk-side .desk-sec__btn .ic {
+  width: 15px;
+  height: 15px;
+}
+
+.desk-side .desk-menu {
+  position: absolute;
+  top: 100%;
+  right: 8px;
+  z-index: 60;
+  min-width: 200px;
+  padding: 5px;
+  border: 1px solid var(--ol-line);
+  border-radius: 14px;
+  background: var(--ol-glass);
+  box-shadow: var(--ol-highlight), 0 2px 6px rgb(var(--ol-rgb) / .14), 0 18px 48px -12px rgb(var(--ol-rgb) / .32);
+  backdrop-filter: var(--ol-blur);
+}
+
+.desk-menu__title {
+  padding: 6px 9px 4px;
+  color: var(--ol-muted);
+  font: 500 11.5px/1.2 var(--ol-ui);
+}
+
+.desk-menu__sep {
+  height: 1px;
+  margin: 5px 4px;
+  background: var(--ol-line);
+}
+
+.desk-menu__item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: auto;
+  gap: 8px;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ol-ink);
+  font: 400 13px/1.2 var(--ol-ui);
+  text-align: left;
+  cursor: pointer;
+}
+
+.desk-menu__item:hover {
+  background: var(--ol-hover);
+}
+
+.desk-menu__check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  flex: none;
+  visibility: hidden;
+}
+
+.desk-menu__item[aria-checked="true"] .desk-menu__check {
+  visibility: visible;
+}
+
+.desk-side .desk-side-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.desk-side .desk-chats,
+.desk-side .desk-folders,
+.desk-side .desk-open-list {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  gap: 1px;
+  overflow-y: auto;
+}
+
+.desk-side .desk-chats {
+  padding: 2px 8px 12px;
+  gap: 2px;
+}
+
+.desk-side .desk-folders {
+  padding: 2px 8px 12px;
+  gap: 2px;
+}
+
+.desk-side .desk-open-list {
+  margin: 0;
+  padding: 2px 8px 12px;
+  list-style: none;
+}
+
+.desk-side .ol-time-group__label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.desk-side .desk-folder {
+  display: flex;
+  flex-direction: column;
+}
+
+.desk-side .desk-folder__row {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.desk-side .desk-folder__head {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 30px;
+  gap: 7px;
+  padding: 0 30px 0 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ol-text);
+  font-size: 13.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.desk-side .desk-folder__head:hover {
+  background: var(--ol-hover);
+}
+
+.desk-side .desk-folder.is-current > .desk-folder__row > .desk-folder__head {
+  background: var(--ol-active);
+  box-shadow: inset 0 0 0 1px var(--ol-line);
+}
+
+.desk-side .desk-folder__ic {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--ol-muted);
+}
+
+.desk-side .desk-folder__glyph,
+.desk-side .desk-folder__chev {
+  position: absolute;
+  transition: opacity var(--ol-fast), transform var(--ol-fast);
+}
+
+.desk-side .desk-folder__glyph {
+  opacity: 1;
+}
+
+.desk-side .desk-folder__chev {
+  opacity: 0;
+}
+
+.desk-side .desk-folder.is-open .desk-folder__chev {
+  transform: rotate(90deg);
+}
+
+.desk-side .desk-folder__row:hover .desk-folder__glyph,
+.desk-side .desk-folder__head:focus-visible .desk-folder__glyph {
+  opacity: 0;
+}
+
+.desk-side .desk-folder__row:hover .desk-folder__chev,
+.desk-side .desk-folder__head:focus-visible .desk-folder__chev {
+  opacity: 1;
+}
+
+.desk-side .desk-folder__name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.desk-side .desk-folder__add {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ol-muted);
+  opacity: 0;
+  transform: translateY(-50%);
+  cursor: pointer;
+  transition: opacity var(--ol-fast), background-color var(--ol-fast), color var(--ol-fast);
+}
+
+.desk-side .desk-folder__row:hover .desk-folder__add,
+.desk-side .desk-folder__row:focus-within .desk-folder__add {
+  opacity: 1;
+}
+
+.desk-side .desk-folder__add:hover {
+  background: var(--ol-hover);
+  color: var(--ol-ink);
+}
+
+.desk-side .desk-folder__list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  position: relative;
+}
+
+.desk-side .desk-folder.is-open > .desk-folder__list {
+  margin-bottom: 6px;
+}
+
+.desk-side .desk-folder__list::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 4px;
+  left: 15.5px;
+  width: 1px;
+  background: color-mix(in srgb, var(--ol-text) 11%, transparent);
+  pointer-events: none;
+}
+
+.desk-side .desk-folder__list .desk-sess-shell {
+  margin-left: 24px;
+}
+
+.desk-side .desk-folder__list .desk-sess {
+  padding-left: 6px;
+}
+
+.desk-side .desk-folder__hint {
+  margin: 3px 0 3px 32px;
+  color: var(--ol-muted);
+  font-size: 12px;
+}
+
+.desk-side .desk-sess-item {
+  list-style: none;
+}
+
+.desk-side .desk-sess-shell {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  border-radius: 7px;
+}
+
+.desk-side .desk-sess {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  height: 30px;
+  flex: 1 1 auto;
+  gap: 7px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ol-text);
+  font-size: 13.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.desk-side .desk-sess:hover {
+  background: var(--ol-hover);
+}
+
+.desk-side .desk-sess.is-active {
+  background: var(--ol-selected);
+  color: var(--ol-ink);
+}
+
+.desk-side .desk-sess__name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.desk-side .desk-sess__age {
+  flex: 0 0 auto;
+  min-width: 26px;
+  color: var(--ol-muted);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.desk-side .desk-sess__actions {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  display: none;
+  align-items: center;
+  gap: 2px;
+  transform: translateY(-50%);
+}
+
+.desk-side .desk-sess__actions button {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ol-muted);
+  cursor: pointer;
+}
+
+.desk-side .desk-sess__actions button:hover {
+  background: var(--ol-card);
+  color: var(--ol-ink);
+}
+
+.desk-side .desk-sess-shell:hover .desk-sess__actions,
+.desk-side .desk-sess-shell:focus-within .desk-sess__actions {
+  display: flex;
+}
+
+.desk-side .desk-sess-shell:hover .desk-sess__age,
+.desk-side .desk-sess-shell:focus-within .desk-sess__age {
+  display: none;
+}
+
+.desk-side .desk-sess__confirm {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 2px;
+  border-radius: 6px;
+  background: var(--ol-card);
+  transform: translateY(-50%);
+}
+
+.desk-side .desk-sess__confirm button {
+  height: 22px;
+  padding: 0 5px;
+  border: 1px solid var(--ol-line);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ol-ink);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.desk-side .desk-sess__rename {
+  width: calc(100% - 8px);
+  height: 26px;
+  margin: 2px 4px;
+  padding: 0 8px;
+  border: 1px solid var(--ol-cool);
+  border-radius: 6px;
+  background: var(--ol-paper);
+  color: var(--ol-ink);
+  font-size: 12.5px;
+  outline: none;
+}
+
+.desk-side .desk-sess__hit {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  gap: 5px;
+  padding: 4px 8px 4px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ol-muted);
+  font-size: 11.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.desk-side .desk-sess__hit:hover {
+  background: var(--ol-hover);
+}
+
+.desk-side .desk-sess__hit-index {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.desk-side .desk-sess__hit-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.desk-side .desk-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 24px 16px;
+  text-align: center;
+  user-select: none;
+}
+
+.desk-side .desk-empty--none {
+  flex: 1 1 auto;
+  justify-content: center;
+  min-height: 200px;
+  padding: 0 16px 40px;
+  gap: 16px;
+}
+
+.desk-side .desk-empty__art {
+  display: grid;
+  place-items: center;
+  width: 83px;
+  height: 77px;
+  color: color-mix(in srgb, var(--ol-muted) 42%, transparent);
+}
+
+.desk-side .desk-empty__text {
+  margin: 0;
+  color: var(--ol-muted);
+  font: 400 14px/1.7 var(--ol-ui);
+}
+
+.desk-side .desk-empty__retry {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--ol-line);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ol-ink);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.desk-side .desk-empty__retry:hover {
+  background: var(--ol-hover);
+}
+
+.desk-side .desk-foot {
+  position: relative;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 6px 8px 8px;
+}
+
+.desk-side .desk-foot::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  border-top: 0.5px solid color-mix(in srgb, var(--ol-text) 12%, transparent);
+}
+
+.desk-side .desk-account {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.desk-side .desk-account__me {
+  display: flex;
+  align-items: center;
+  height: 38px;
+  flex: 1 1 auto;
+  min-width: 0;
+  gap: 8px;
+  padding: 0 8px 0 6px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--ol-text);
+  font: 500 13.5px/1.2 var(--ol-ui);
+  text-align: left;
+  cursor: pointer;
+}
+
+.desk-side .desk-account__me:hover,
+.desk-side .desk-account__me.is-open {
+  background: var(--ol-hover);
+}
+
+.desk-side .desk-account__avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--ol-ink) 8%, transparent);
+  box-shadow: inset 0 0 0 1px var(--ol-line);
+  color: var(--ol-ink);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.desk-side .desk-account__avatar.has-img {
+  background: transparent;
+  box-shadow: none;
+  outline: 1px solid color-mix(in srgb, var(--ol-text) 10%, transparent);
+  outline-offset: -1px;
+}
+
+.desk-side .desk-account__avatar img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.desk-side .desk-account__name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ol-ink);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 原版 .desk-account__plan：· Ultra 跟在名字后，占满行时先挤方案标记而不是截用户名。 */
+.desk-side .desk-account__plan {
+  flex: none;
+  margin-left: -4px;
+  color: var(--ol-muted);
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.desk-side .desk-account__plan::before {
+  content: "·";
+  margin: 0 4px;
+}
+
+.desk-side .desk-account__caret {
+  flex: 0 0 auto;
+  margin-left: -3px;
+  color: var(--ol-muted);
+}
+
+.desk-side .desk-account__gear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  flex: 0 0 auto;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ol-muted);
+  cursor: pointer;
+}
+
+.desk-side .desk-account__gear:hover {
+  background: var(--ol-hover);
+  color: var(--ol-ink);
+}
+
+.desk-side .desk-account-menu {
+  position: absolute;
+  top: auto;
+  right: auto;
+  bottom: calc(100% + 10px);
+  left: 0;
+  z-index: 60;
+  width: 260px;
+  max-width: 100%;
+  max-height: min(70vh, 520px);
+  padding: 5px;
+  overflow-y: auto;
+}
+
+.desk-side .desk-account-menu .wb-controls {
+  padding: 6px 4px;
+  margin-bottom: 5px;
+  border-block: 1px solid var(--ol-line);
+}
+
+.desk-side .desk-account-menu .wb-controls > div {
+  width: 100%;
+  padding: 4px 8px;
+  gap: 4px;
+  font-size: 13px;
+}
+
+.desk-side .desk-account-menu .wb-controls > div > div {
+  background: var(--ol-paper);
+  border: 1px solid var(--ol-line);
+  border-radius: 9px;
+  padding: 2px;
+  gap: 2px;
+}
+
+.desk-side .desk-account-menu .wb-controls button {
+  width: 42px;
+  height: 28px;
+  padding: 3px 8px;
+  justify-content: center;
+  font-size: 13px;
+}
+
+.desk-side .desk-account-menu .wb-controls > div:nth-child(2) button {
+  width: 28px;
+  font-size: 16px;
+}
+
+.desk-side .desk-account-menu .wb-controls output {
+  width: 52px;
+  text-align: center;
+}
+
+.desk-side .desk-account-menu .wb-controls > button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  height: 28px;
+  gap: 4px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ol-text);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* ide.css 的 .wb-popup:not(.wb-history) :is(button,label) 与本文件规则同权重，
+   按导入顺序会盖掉 padding/line-height；这里带上 .wb-popup 提高一层，保住原版 6px 9px 行高。 */
+.desk-side .wb-popup.desk-account-menu .desk-account-menu__item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 30px;
+  gap: 8px;
+  padding: 6px 9px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ol-text);
+  font-size: 13px;
+  line-height: 18px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.desk-side .wb-popup.desk-account-menu .wb-controls > button:hover,
+.desk-side .wb-popup.desk-account-menu .desk-account-menu__item:hover {
+  background: var(--ol-hover);
+}
+
+.desk-side .wb-popup.desk-account-menu > button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 30px;
+  gap: 8px;
+  padding: 6px 9px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ol-text);
+  font-size: 13px;
+  line-height: 18px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.desk-side .wb-popup.desk-account-menu > button:hover {
+  background: var(--ol-hover);
+}
+
+.desk-side .wb-popup.desk-account-menu > button > .ol-solar-icon,
+.desk-side .wb-popup.desk-account-menu .desk-account-menu__item > .ol-solar-icon {
+  color: var(--ol-muted);
+}
+
+.desk-side .desk-account-menu > button span {
+  flex: 1;
+  color: var(--ol-muted);
+  font-size: 12px;
+}
+
+/* IDE 助手历史弹层里的会话面板 */
+
+.wb-history:has(> .wb-history-side) {
+  position: fixed;
+  top: 50%;
+  right: auto;
+  left: 50%;
+  width: min(672px, calc(100vw - 32px));
+  height: min(80vh, 680px);
+  max-height: 80vh;
+  padding: 0;
+  border-radius: 14px;
+  transform: translate(-50%, -50%);
+  overflow: hidden;
+  z-index: 100000;
+}
+
+.desk-side.wb-history-side {
+  width: 100%;
+  height: 100%;
+  background: var(--ol-card);
+  box-shadow: none;
+}
+
+.wb-history-side .session-history-head {
+  flex: none;
+  padding: 16px 24px 12px;
+  border-bottom: 1px solid var(--ol-line);
+}
+
+.wb-history-side .session-history-head h2 {
+  margin: 0;
+  color: var(--ol-ink);
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.wb-history-side .session-history-head p {
+  margin: 4px 0 0;
+  color: var(--ol-muted);
+  font-size: 12px;
+  line-height: 20px;
+}
+
+.wb-history-side .desk-side-head {
+  padding: 10px 12px 8px;
+}
+
+.wb-history-side .desk-side-head::after {
+  display: none;
+}
+
+.wb-history-side .desk-sec {
+  margin-top: 4px;
+}
+
+/* 全部会话弹窗（对齐原版 672px / 14px 圆角 / 搜索与空态） */
+
+.session-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgb(0 0 0 / .5);
+}
+
+.session-dialog {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(672px, calc(100vw - 32px));
+  max-height: 80vh;
+  overflow: hidden;
+  border: 1px solid var(--ol-line);
+  border-radius: 14px;
+  background: var(--ol-card);
+  color: var(--ol-text);
+  box-shadow: var(--ol-overlay);
+}
+
+.session-dialog__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex: none;
+  padding: 16px 24px;
+  border-bottom: 1px solid var(--ol-line);
+}
+
+.session-dialog__head h2 {
+  margin: 0;
+  color: var(--ol-ink);
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.session-dialog__head p {
+  margin: 4px 0 0;
+  color: var(--ol-muted);
+  font-size: 12px;
+  line-height: 20px;
+}
+
+.session-dialog__head > button {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ol-muted);
+  font-size: 18px;
+  line-height: 1;
+  opacity: .7;
+  cursor: pointer;
+}
+
+.session-dialog__head > button:hover {
+  background: var(--ol-hover);
+  color: var(--ol-ink);
+  opacity: 1;
+}
+
+.session-dialog__search {
+  flex: none;
+  padding: 16px 12px 8px;
+}
+
+.session-dialog__search input {
+  width: 100%;
+  height: 32px;
+  padding: 4px 12px;
+  border: 1px solid var(--ol-line);
+  border-radius: 8px;
+  background: var(--ol-paper);
+  color: var(--ol-ink);
+  font-size: 14px;
+  outline: none;
+}
+
+.session-dialog__search input:focus {
+  border-color: var(--ol-cool);
+  box-shadow: var(--ol-focus);
+}
+
+.session-dialog__body {
+  min-height: 0;
+  flex: 1 1 auto;
+  padding: 0 12px 12px;
+  overflow-y: auto;
+}
+
+.session-dialog__group h3 {
+  margin: 12px 8px 6px;
+  color: var(--ol-muted);
+  font: 600 11.5px/1.2 var(--ol-ui);
+  letter-spacing: 0.03em;
+}
+
+.session-dialog__row {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: 12px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ol-text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.session-dialog__row:hover {
+  background: var(--ol-hover);
+}
+
+.session-dialog__main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  gap: 2px;
+}
+
+.session-dialog__title {
+  overflow: hidden;
+  color: var(--ol-ink);
+  font-size: 13px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-dialog__preview {
+  overflow: hidden;
+  color: var(--ol-muted);
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-dialog__meta {
+  flex: none;
+  max-width: 42%;
+  overflow: hidden;
+  color: var(--ol-muted);
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-dialog__empty {
+  margin: 0;
+  padding: 48px 12px;
+  color: var(--ol-muted);
+  font-size: 12.5px;
+  text-align: center;
+}
+
+.session-dialog__empty button {
+  margin-top: 8px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--ol-line);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ol-ink);
+  cursor: pointer;
+}
+
+/* 窄屏：保持顶栏可操作且不横向溢出 */
+
+@media (max-width: 720px) {
+  /* 原版桌面模式在窄窗只自动收起侧栏（<648px），标题栏尺寸与通知铃铛不缩水；
+     ide.css 的 ≤720px 紧凑规则只服务代码模式，这里把桌面模式还原成原版几何。 */
+  .titlebar.wb-frame[data-mode="desktop"] {
+    padding: 0 12px;
+  }
+
+  .titlebar.wb-frame[data-mode="desktop"] .wb-rail-toggle {
+    width: 38px;
+    height: 32px;
+    margin-right: 8px;
+    padding: 0;
+  }
+
+  .titlebar.wb-frame[data-mode="desktop"] nav > div > button[aria-haspopup] {
+    padding: 0 9px;
+  }
+
+  .titlebar.wb-frame[data-mode="desktop"] .wb-tools {
+    gap: 6px;
+  }
+
+  .titlebar.wb-frame[data-mode="desktop"] .wb-tools button:not(.uim-seg) {
+    width: 38px;
+    height: 32px;
+  }
+
+  .titlebar.wb-frame[data-mode="desktop"] .wb-notifications {
+    display: block !important;
+  }
+
+  .titlebar.wb-frame[data-mode="desktop"] .wb-menu {
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 0;
+  }
+
+  .titlebar.wb-frame[data-mode="ide"] .wb-tools > :not(.wb-mode-switch):not(:has(> button[aria-label="设置"])) {
+    display: none;
+  }
+
+  .titlebar.wb-frame .wb-titlebar-title {
+    padding-left: 8px;
+  }
+
+  .titlebar.wb-frame .wb-menu--sub {
+    position: static;
+    min-width: 0;
+    margin: 2px 0 0 18px;
+  }
+
+  .titlebar.wb-frame .notif-center {
+    position: fixed;
+    top: 40px;
+    right: 8px;
+    width: min(320px, calc(100vw - 16px));
+  }
+
+  .wb-history:has(> .wb-history-side) {
+    width: calc(100vw - 16px);
+    height: min(80vh, 680px);
+  }
+}
