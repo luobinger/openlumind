@@ -1,9 +1,11 @@
-# OpenLumind Next 正式发布验收状态（install_app.sh build / install 的默认拒绝依据）。
+# OpenLumind Next 正式发布验收状态（next_acceptance_gate.sh 的唯一判据文件）。
 #
 # 当前正式构建链已切到纯源码 Next 前端（src-next -> dist-next），但尚未完成
-# 真实桌面端闭环验收与用户确认。验收前保持 pending：install_app.sh 的正式
-# build / install（包括直接安装已有产物）会在任何副作用之前拒绝执行。
+# 真实桌面端闭环验收与用户确认。验收前保持 pending：正式 build / install /
+# build:signed / 默认正式 Tauri 构建等入口都会在任何副作用之前拒绝执行。
 # verify / rollback 不依赖本文件。
 #
-# 只有第一条非注释内容精确为 accepted 时，正式 build / install 才会放行。
+# 判据（fail closed）：忽略空行与 # 开头的注释行；所有标记行去掉首尾空白后都必须
+# 精确等于 accepted，且至少有一条。标记缺失、无效、或同时出现 accepted 与其他
+# 标记（互相矛盾）时一律拒绝。
 pending

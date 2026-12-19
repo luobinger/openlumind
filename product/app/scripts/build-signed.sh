@@ -32,6 +32,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# 正式签名构建与其他正式入口共用同一验收判据；必须在解析签名身份、读取任何凭据
+# 或清理产物之前拒绝。
+bash ../scripts/next_acceptance_gate.sh build-signed
+
 # 身份从哪来：环境变量优先，其次读 tauri.conf.json 里已经配好的那个。
 #
 # 原来这里是「没设 APPLE_SIGNING_IDENTITY 就拒绝构建」，理由写着「直接跑 tauri build

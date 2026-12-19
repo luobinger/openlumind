@@ -14,9 +14,9 @@
 #   ./install_app.sh rollback  # restore the newest backup
 #
 # Formal `build` / `install` target the pure-source Next frontend (src-next -> dist-next).
-# Until real desktop closed-loop acceptance flips product/scripts/next_acceptance.txt from
-# `pending` to `accepted`, both commands refuse before any side effect (including installing
-# an already-built bundle). `verify` and `rollback` stay available for the installed formal app.
+# Both call the shared next_acceptance_gate.sh before any side effect (including installing an
+# already-built bundle); until the acceptance marker is valid, they refuse. `verify` and
+# `rollback` stay available for the installed formal app.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -26,37 +26,8 @@ DEST="$HOME/Applications/OpenLumind.app"
 EXPECT_ID="ai.openlumind"
 EXPECT_AUTHORITY="${OPENLUMIND_SIGNING_IDENTITY:-Lumind Local Signing}"
 PREVIEW_PORT=5176
-NEXT_ACCEPTANCE_FILE="$ROOT/product/scripts/next_acceptance.txt"
 
 say() { printf '[install_app] %s\n' "$*"; }
-
-# 正式 build/install 的默认拒绝门禁。发布链已切到纯源码 Next，但真实桌面端闭环验收
-# 尚未通过；一次误调用就会重编产物，甚至覆盖 ~/Applications 下的正式包，所以拒绝必须
-# 在任何 mkdir、构建、备份、ditto、mv 或子进程登记之前发生。verify / rollback 不受此门禁
-# 约束，保证已装正式版随时可校验和回退。只有显式验收标记才放行。
-next_formal_accepted() {
-    [ -r "$NEXT_ACCEPTANCE_FILE" ] || return 1
-    local line
-    while IFS= read -r line || [ -n "$line" ]; do
-        case "$line" in
-            ''|'#'*) continue ;;
-            accepted) return 0 ;;
-            *) return 1 ;;
-        esac
-    done < "$NEXT_ACCEPTANCE_FILE"
-    return 1
-}
-
-refuse_unaccepted_next() {
-    local action="$1"
-    {
-        say "REFUSED: formal '$action' is blocked because the Next frontend has not passed acceptance."
-        say "正式 '$action' 已切到未通过验收的纯源码 Next 前端（src-next -> dist-next），默认拒绝执行。"
-        say "已在任何副作用前停止：未修改构建产物、安装包、备份或用户数据。"
-        say "验收前请使用隔离的 OpenLumind Next.app 试用路径（bash product/scripts/build_next_app.sh）；通过验收后将 product/scripts/next_acceptance.txt 改为 accepted。"
-    } >&2
-    exit 6
-}
 
 verify_bundle() {
     local bundle="$1" legacy="${2:-0}" id auth brain req
@@ -93,7 +64,7 @@ verify_bundle() {
 
 case "${1:-verify}" in
   build)
-    if ! next_formal_accepted; then refuse_unaccepted_next build; fi
+    if ! bash "$ROOT/product/scripts/next_acceptance_gate.sh" build; then exit 6; fi
     case "$#:${2:-}" in
       1:) BUNDLES=app ;;
       2:--dmg) BUNDLES=app,dmg ;;
@@ -161,7 +132,9 @@ case "${1:-verify}" in
   dev)
     # 不复制进 Applications：旧 install 固定取 release，接在 debug 构建后会装回旧壳。
     ( cd "$APP_DIR" && npm run build:next )
-    ( cd "$APP_DIR" && CI=true pnpm tauri build --debug --bundles app --config '{"identifier":"ai.openlumind.dev","productName":"OpenLumind Dev"}' )
+    # dev 调试包走隔离标识 ai.openlumind.dev，不属于正式打包入口；显式覆盖
+    # beforeBuildCommand，避免继承默认配置里的正式验收门禁，保持 dev 可用。
+    ( cd "$APP_DIR" && CI=true pnpm tauri build --debug --bundles app --config '{"identifier":"ai.openlumind.dev","productName":"OpenLumind Dev","build":{"beforeBuildCommand":"npm run build:next"}}' )
     DEV_BUNDLE="$APP_DIR/target/debug/bundle/macos/OpenLumind Dev.app"
     codesign --verify --deep --strict "$DEV_BUNDLE"
     [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$DEV_BUNDLE/Contents/Info.plist")" = 'ai.openlumind.dev' ]
@@ -180,7 +153,7 @@ case "${1:-verify}" in
   install)
     # 同样覆盖“已有产物直接 install”：bundle 可能来自旧构建或绕过 build 的产物，
     # 必须在 verify_bundle、rm、ditto、mv、xattr 和 browser-host 登记之前拒绝。
-    if ! next_formal_accepted; then refuse_unaccepted_next install; fi
+    if ! bash "$ROOT/product/scripts/next_acceptance_gate.sh" install; then exit 6; fi
     [ -d "$BUNDLE" ] || { say "no bundle at $BUNDLE (run: $0 build)"; exit 2; }
     verify_bundle "$BUNDLE"
     STAGE="$DEST.new"

@@ -16,6 +16,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import http from "node:http";
 import net from "node:net";
 import { tmpdir } from "node:os";
@@ -82,6 +83,21 @@ function listen(port) {
   });
 }
 
+// 并发运行测试或本机已有预览服务占用预览端口时，不能把别的进程当成自己
+// 刚拉起的预览服务。先探一次端口；发现已占就跳过并明确说明，避免并发误报。
+function canBindPort(port) {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.once("error", (error) => {
+      if (error.code === "EADDRINUSE") resolve(false);
+      else reject(error);
+    });
+    server.listen(port, "127.0.0.1", () => {
+      server.close(() => resolve(true));
+    });
+  });
+}
+
 function httpGet(url) {
   return new Promise((resolve, reject) => {
     const req = http.get(url, { timeout: 500 }, (res) => {
@@ -99,10 +115,15 @@ function httpGet(url) {
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function waitForHttp(url, marker, timeoutMs) {
+async function waitForHttp(url, marker, timeoutMs, exitedState) {
   const deadline = Date.now() + timeoutMs;
   let lastError = null;
   while (Date.now() < deadline) {
+    if (exitedState?.value) {
+      throw new Error(
+        `preview process exited before serving (code=${exitedState.value.code}, signal=${exitedState.value.signal})`,
+      );
+    }
     try {
       const res = await httpGet(url);
       if (res.status === 200 && res.body.includes(marker)) return res.body;
@@ -115,9 +136,13 @@ async function waitForHttp(url, marker, timeoutMs) {
   throw lastError ?? new Error("timeout");
 }
 
-test("占用 5175 时 install_app.sh preview 仍在独立端口提供 dist-next", async () => {
+test("占用 5175 时 install_app.sh preview 仍在独立端口提供 dist-next", async (t) => {
   const previewPort = extractPreviewPort();
   assert.notEqual(previewPort, 5175);
+  if (!(await canBindPort(previewPort))) {
+    t.skip(`预览端口 ${previewPort} 已被其他进程占用，跳过以避免把其他进程误认成本次预览`);
+    return;
+  }
   const root = mkdtempSync(join(tmpdir(), "ol-preview-port-"));
   let blocker = null;
   let child = null;
@@ -134,7 +159,9 @@ test("占用 5175 时 install_app.sh preview 仍在独立端口提供 dist-next"
     const script = join(scriptsDir, "install_app.sh");
     copyFileSync(INSTALL_SCRIPT, script);
     chmodSync(script, 0o755);
-    writeFileSync(join(distNext, "index.html"), "<!doctype html><title>preview-fixture-marker</title>\n");
+    // 每次运行唯一标记：即使并发测试或别的进程也提供同名页面，也不会被误认。
+    const marker = `preview-fixture-${process.pid}-${randomUUID()}`;
+    writeFileSync(join(distNext, "index.html"), `<!doctype html><title>${marker}</title>\n`);
 
     const npmLog = join(root, "npm.log");
     const npmStub = join(binDir, "npm");
@@ -150,10 +177,14 @@ test("占用 5175 时 install_app.sh preview 仍在独立端口提供 dist-next"
 
     let stdout = "";
     let stderr = "";
+    const exitedState = { value: null };
     child = spawn("bash", [script, "preview"], {
       cwd: root,
       env: { ...process.env, HOME: home, PATH: `${binDir}:${process.env.PATH}` },
       stdio: ["ignore", "pipe", "pipe"],
+    });
+    child.once("exit", (code, signal) => {
+      exitedState.value = { code, signal };
     });
     child.stdout.on("data", (chunk) => {
       stdout += chunk.toString();
@@ -164,11 +195,15 @@ test("占用 5175 时 install_app.sh preview 仍在独立端口提供 dist-next"
 
     let body;
     try {
-      body = await waitForHttp(`http://127.0.0.1:${previewPort}/index.html`, "preview-fixture-marker", 6000);
+      body = await waitForHttp(`http://127.0.0.1:${previewPort}/index.html`, marker, 6000, exitedState);
     } catch (error) {
+      if (/Address already in use|Errno 48|EADDRINUSE/.test(stderr)) {
+        t.skip(`预览端口 ${previewPort} 在测试启动时被并发占用，跳过以避免误认其他进程：${stderr.trim()}`);
+        return;
+      }
       throw new Error(`预览未在 ${previewPort} 端口就绪：${error.message}\nstdout:\n${stdout}\nstderr:\n${stderr}`);
     }
-    assert.match(body, /preview-fixture-marker/);
+    assert.match(body, new RegExp(marker));
     assert.match(stdout, new RegExp(`http://127\\.0\\.0\\.1:${previewPort}/`));
     assert.match(readFileSync(npmLog, "utf8"), /run build:next/);
     assert.equal(child.exitCode, null, "预览服务应仍在独立端口运行");
