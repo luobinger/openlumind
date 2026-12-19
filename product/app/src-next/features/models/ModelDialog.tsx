@@ -7,6 +7,7 @@
  */
 
 import { useState, useSyncExternalStore } from "react";
+import type { GatewayClient } from "../../core/gateway";
 import { ErrorBoundary } from "../../shared/ErrorBoundary";
 import { SolarIcon } from "../../shared/icons";
 import {
@@ -25,10 +26,18 @@ import {
   TabsTrigger,
 } from "../../shared/ui";
 import {
+  createModelDiscoveryPort,
   discoverLocalModels,
   fetchRemoteModels,
   type ModelDiscoveryPort,
 } from "./modelDiscovery";
+import {
+  deleteCustomModelFromGateway,
+  discoverLocalModelsFromGateway,
+  saveCustomModelToGateway,
+  selectActiveModelInGateway,
+  syncModelsFromGateway,
+} from "./modelApiSync";
 import {
   DEFAULT_CONTEXT_WINDOW,
   ModelStore,
@@ -46,13 +55,17 @@ export interface ModelDialogProps {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly store?: ModelStore;
+  readonly gatewayClient?: GatewayClient;
   readonly discoveryPort?: ModelDiscoveryPort;
+  readonly onRefreshModels?: () => Promise<void>;
   readonly onTestConnection?: (model: ModelDefinition) => Promise<{ ok: boolean; message: string }>;
 }
 
 export interface ModelsSettingsViewProps {
   readonly store?: ModelStore;
+  readonly gatewayClient?: GatewayClient;
   readonly discoveryPort?: ModelDiscoveryPort;
+  readonly onRefreshModels?: () => Promise<void>;
   readonly onTestConnection?: (model: ModelDefinition) => Promise<{ ok: boolean; message: string }>;
 }
 
@@ -64,6 +77,8 @@ interface ModelFormState {
   baseUrl: string;
   protocol: ModelProtocol;
   apiKey: string;
+  hasStoredSecret: boolean;
+  clearSecret: boolean;
   reportedContext: string;
   proxy: string;
 }
@@ -76,6 +91,8 @@ const EMPTY_FORM: ModelFormState = {
   baseUrl: "",
   protocol: "openai",
   apiKey: "",
+  hasStoredSecret: false,
+  clearSecret: false,
   reportedContext: "128000",
   proxy: "",
 };
@@ -90,12 +107,16 @@ function formatContextBadge(tokens: number | undefined): string {
 
 function ModelsWorkspace({
   store: externalStore,
-  discoveryPort,
+  gatewayClient,
+  discoveryPort: externalDiscoveryPort,
+  onRefreshModels,
   onTestConnection,
   onClose,
 }: ModelsSettingsViewProps & { readonly onClose?: () => void }) {
   const [fallbackStore] = useState(() => externalStore ?? createModelStore());
   const store = externalStore ?? fallbackStore;
+  const discoveryPort =
+    externalDiscoveryPort ?? (gatewayClient ? createModelDiscoveryPort({ gateway: gatewayClient }) : undefined);
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
 
   const [activeTab, setActiveTab] = useState<string>("registry");
@@ -117,6 +138,8 @@ function ModelsWorkspace({
       baseUrl: model.upstreamBase || model.baseUrl,
       protocol: model.protocol,
       apiKey: model.hasSecret ? STORED_IN_VAULT_PLACEHOLDER : "",
+      hasStoredSecret: model.hasSecret,
+      clearSecret: false,
       reportedContext: String(model.reportedContext ?? model.context ?? DEFAULT_CONTEXT_WINDOW),
       proxy: model.proxy ?? "",
     });
@@ -130,21 +153,70 @@ function ModelsWorkspace({
     setActiveTab("editor");
   };
 
+  const handleRefreshList = async () => {
+    setStatusMessage(null);
+    if (onRefreshModels) {
+      try {
+        await onRefreshModels();
+        setStatusMessage({ tone: "ok", text: "已刷新模型列表" });
+      } catch (err) {
+        setStatusMessage({
+          tone: "err",
+          text: err instanceof Error ? err.message : String(err),
+        });
+      }
+      return;
+    }
+    if (!gatewayClient) {
+      setStatusMessage({ tone: "info", text: "未注入网关客户端，当前显示本地缓存模型列表" });
+      return;
+    }
+    const result = await syncModelsFromGateway({ client: gatewayClient, store });
+    if (!result.ok) {
+      setStatusMessage({ tone: "err", text: result.error });
+      return;
+    }
+    setStatusMessage({
+      tone: "ok",
+      text: `已从本地网关同步 ${result.models.length} 个模型`,
+    });
+  };
+
+  const handleSelectModel = async (modelId: string) => {
+    setStatusMessage(null);
+    try {
+      if (gatewayClient) {
+        await selectActiveModelInGateway({ client: gatewayClient, store, modelId });
+      } else {
+        store.selectModel(modelId);
+      }
+    } catch (err) {
+      setStatusMessage({
+        tone: "err",
+        text: err instanceof Error ? err.message : String(err),
+      });
+    }
+  };
+
   const handleSave = async (event: React.FormEvent) => {
     event.preventDefault();
     setStatusMessage(null);
     const parsedCtx = normalizeModelContextWindow(form.reportedContext);
+    const modelInput = {
+      id: form.editingId ?? (form.id.trim() || form.displayName.trim()),
+      displayName: form.displayName.trim() || form.id.trim(),
+      provider: form.provider.trim() || "custom",
+      baseUrl: form.baseUrl.trim(),
+      protocol: form.protocol,
+      apiKey: form.clearSecret ? "" : form.apiKey,
+      clearSecret: form.clearSecret,
+      reportedContext: parsedCtx,
+      proxy: form.proxy.trim() || undefined,
+    };
     try {
-      const saved = await store.saveCustomModel({
-        id: form.editingId ?? (form.id.trim() || form.displayName.trim()),
-        displayName: form.displayName.trim() || form.id.trim(),
-        provider: form.provider.trim() || "custom",
-        baseUrl: form.baseUrl.trim(),
-        protocol: form.protocol,
-        apiKey: form.apiKey,
-        reportedContext: parsedCtx,
-        proxy: form.proxy.trim() || undefined,
-      });
+      const saved = gatewayClient
+        ? await saveCustomModelToGateway({ client: gatewayClient, store, input: modelInput })
+        : await store.saveCustomModel(modelInput);
       setStatusMessage({
         tone: "ok",
         text: `已保存「${saved.displayName}」（密钥已安全写入本机 0600 凭据库）`,
@@ -162,7 +234,11 @@ function ModelsWorkspace({
   const handleDelete = async (modelId: string) => {
     setStatusMessage(null);
     try {
-      await store.deleteCustomModel(modelId);
+      if (gatewayClient) {
+        await deleteCustomModelFromGateway({ client: gatewayClient, store, modelId });
+      } else {
+        await store.deleteCustomModel(modelId);
+      }
       setStatusMessage({ tone: "info", text: `已移除模型 ${modelId}` });
     } catch (err) {
       setStatusMessage({
@@ -173,14 +249,30 @@ function ModelsWorkspace({
   };
 
   const handleDiscoverLocal = async () => {
-    if (!discoveryPort) {
-      setStatusMessage({ tone: "err", text: "未注入模型发现端口，无法扫描本机服务" });
+    if (!gatewayClient && !discoveryPort) {
+      setStatusMessage({ tone: "err", text: "未注入模型发现端口或网关客户端，无法扫描本机服务" });
       return;
     }
     setDiscovering(true);
     setStatusMessage(null);
     try {
-      const items = await discoverLocalModels(discoveryPort);
+      if (gatewayClient) {
+        const res = await discoverLocalModelsFromGateway({ client: gatewayClient });
+        if (!res.ok) {
+          setStatusMessage({ tone: "err", text: res.error });
+          return;
+        }
+        setDiscoveredList(res.models);
+        setStatusMessage({
+          tone: res.models.length > 0 ? "ok" : "info",
+          text:
+            res.models.length > 0
+              ? `发现 ${res.models.length} 个本机模型`
+              : "未检测到运行中的本机模型服务",
+        });
+        return;
+      }
+      const items = await discoverLocalModels(discoveryPort!);
       setDiscoveredList(items);
       setStatusMessage({
         tone: items.length > 0 ? "ok" : "info",
@@ -290,32 +382,32 @@ function ModelsWorkspace({
         </span>
       </div>
 
-      {statusMessage && (
+      {(statusMessage || snapshot.error) && (
         <div
           role="status"
           className="rounded-[var(--ol-radius)] border px-3 py-2 text-xs"
           style={{
             borderColor:
-              statusMessage.tone === "err"
+              (statusMessage?.tone ?? "err") === "err"
                 ? "var(--ol-danger)"
-                : statusMessage.tone === "ok"
+                : statusMessage?.tone === "ok"
                   ? "var(--ol-success)"
                   : "var(--border-subtle)",
             background:
-              statusMessage.tone === "err"
+              (statusMessage?.tone ?? "err") === "err"
                 ? "var(--ol-danger-bg)"
-                : statusMessage.tone === "ok"
+                : statusMessage?.tone === "ok"
                   ? "var(--ol-success-bg)"
                   : "var(--surface-paper)",
             color:
-              statusMessage.tone === "err"
+              (statusMessage?.tone ?? "err") === "err"
                 ? "var(--ol-danger)"
-                : statusMessage.tone === "ok"
+                : statusMessage?.tone === "ok"
                   ? "var(--ol-success)"
                   : "var(--text-primary)",
           }}
         >
-          {statusMessage.text}
+          {statusMessage?.text ?? snapshot.error}
         </div>
       )}
 
@@ -328,9 +420,22 @@ function ModelsWorkspace({
             </TabsTrigger>
             <TabsTrigger value="discover">一键发现</TabsTrigger>
           </TabsList>
-          <Button type="button" size="sm" variant="primary" onClick={handleCreateNew}>
-            新增模型
-          </Button>
+          <div className="flex items-center gap-1.5">
+            {(gatewayClient || onRefreshModels) && (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                disabled={snapshot.loading}
+                onClick={() => void handleRefreshList()}
+              >
+                {snapshot.loading ? "刷新中…" : "刷新列表"}
+              </Button>
+            )}
+            <Button type="button" size="sm" variant="primary" onClick={handleCreateNew}>
+              新增模型
+            </Button>
+          </div>
         </div>
 
         <TabsContent value="registry" className="mt-3 flex flex-col gap-2">
@@ -374,7 +479,7 @@ function ModelsWorkspace({
                           type="button"
                           size="sm"
                           variant="ghost"
-                          onClick={() => store.selectModel(model.id)}
+                          onClick={() => void handleSelectModel(model.id)}
                         >
                           设为当前
                         </Button>
@@ -478,18 +583,52 @@ function ModelsWorkspace({
               />
             </label>
 
-            <label className="flex flex-col gap-1 text-xs">
-              <span className="font-medium text-[var(--text-secondary)]">
-                API 密钥（仅存入本机 0600 凭据库，不落盘明文）
-              </span>
+            <div className="flex flex-col gap-1 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-medium text-[var(--text-secondary)]">
+                  API 密钥（仅存入本机 0600 凭据库，不落盘明文）
+                </span>
+                <div className="flex items-center gap-2">
+                  <Badge variant={form.hasStoredSecret && !form.clearSecret ? "warning" : "default"}>
+                    {form.clearSecret
+                      ? "保存后将清空"
+                      : form.hasStoredSecret
+                        ? "已存（0600 凭据库）"
+                        : "未存密钥"}
+                  </Badge>
+                  {form.hasStoredSecret && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      onClick={() =>
+                        setForm((prev) => ({
+                          ...prev,
+                          clearSecret: !prev.clearSecret,
+                          apiKey: !prev.clearSecret ? "" : STORED_IN_VAULT_PLACEHOLDER,
+                        }))
+                      }
+                    >
+                      {form.clearSecret ? "撤销清空" : "清空密钥"}
+                    </Button>
+                  )}
+                </div>
+              </div>
               <input
                 type="password"
                 value={form.apiKey}
-                onChange={(e) => setForm((prev) => ({ ...prev, apiKey: e.target.value }))}
-                placeholder="输入新密钥，或保留占位符维持原密钥"
+                disabled={form.clearSecret}
+                onChange={(e) =>
+                  setForm((prev) => ({
+                    ...prev,
+                    clearSecret: false,
+                    apiKey: e.target.value,
+                  }))
+                }
+                placeholder="输入新密钥，或保留占位符维持原密钥（绝不回显明文）"
                 className="rounded-[var(--ol-radius)] border border-[var(--border-subtle)] bg-[var(--surface-paper)] px-2.5 py-1.5 text-sm text-[var(--text-primary)]"
               />
-            </label>
+            </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
               <div className="flex items-center gap-2">
@@ -610,7 +749,9 @@ export function ModelDialog({
   open,
   onOpenChange,
   store,
+  gatewayClient,
   discoveryPort,
+  onRefreshModels,
   onTestConnection,
 }: ModelDialogProps) {
   return (
@@ -625,7 +766,9 @@ export function ModelDialog({
           </DialogHeader>
           <ModelsWorkspace
             store={store}
+            gatewayClient={gatewayClient}
             discoveryPort={discoveryPort}
+            onRefreshModels={onRefreshModels}
             onTestConnection={onTestConnection}
             onClose={() => onOpenChange(false)}
           />

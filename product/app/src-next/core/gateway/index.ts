@@ -32,10 +32,17 @@ export {
   GATEWAY_ROUTES,
   assertNoSecretInUrl,
   buildGatewayUrl,
+  customModelPath,
   isLocalUrl,
   localApiPath,
   skillPath,
 } from "./routes";
+export {
+  createRuntimeGatewayClient,
+  createRuntimeTokenProvider,
+  readOpenLumindRuntime,
+  type OpenLumindRuntimeConfig,
+} from "./runtimeAuth";
 export { parseSseStream } from "./sse";
 export { DEFAULT_MAX_STREAM_RESUMES, executeResumableSseStream } from "./streamResume";
 export {
@@ -50,10 +57,16 @@ export type {
   CompactRetryPolicy,
   ContextEventPayload,
   CryptoPubkeyResponse,
+  CustomModelUpsertPayload,
+  CustomModelUpsertResponse,
+  CustomModelsListResponse,
+  CustomModelsMutationResponse,
   DiscoverLocalModelsResponse,
   FetchLike,
+  GatewayAccountMeResponse,
   GatewayByoProtocol,
   GatewayClientOptions,
+  GatewayCustomModelItem,
   GatewayHeaderOptions,
   GatewayModelItem,
   HealthResponse,

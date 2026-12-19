@@ -11,6 +11,7 @@ import {
   DEFAULT_GATEWAY_BASE_URL,
   GATEWAY_ROUTES,
   buildGatewayUrl,
+  customModelPath,
   isLocalUrl,
   skillPath,
 } from "./routes";
@@ -23,10 +24,16 @@ import type {
   CompactRequestOptions,
   ContextEventPayload,
   CryptoPubkeyResponse,
+  CustomModelUpsertPayload,
+  CustomModelUpsertResponse,
+  CustomModelsListResponse,
+  CustomModelsMutationResponse,
   DiscoverLocalModelsResponse,
   FetchLike,
+  GatewayAccountMeResponse,
   GatewayClientOptions,
   GatewayHeaderOptions,
+  GatewayModelItem,
   HealthResponse,
   IdeAssembleRequest,
   IdeAssembleResponse,
@@ -179,10 +186,65 @@ export class GatewayClient {
   }
 
   async listModels(headers?: GatewayHeaderOptions, signal?: AbortSignal): Promise<ModelsListResponse> {
-    return await this.requestJson<ModelsListResponse>({
+    const raw = await this.requestJson<ModelsListResponse | GatewayModelItem[]>({
       method: "GET",
       path: GATEWAY_ROUTES.API_MODELS,
       headers,
+      signal,
+    });
+    if (Array.isArray(raw)) {
+      return { object: "list", data: raw };
+    }
+    return raw;
+  }
+
+  async getMe(signal?: AbortSignal): Promise<GatewayAccountMeResponse> {
+    return await this.requestJson<GatewayAccountMeResponse>({
+      method: "GET",
+      path: GATEWAY_ROUTES.API_ME,
+      signal,
+    });
+  }
+
+  async listCustomModels(signal?: AbortSignal): Promise<CustomModelsListResponse> {
+    return await this.requestJson<CustomModelsListResponse>({
+      method: "GET",
+      path: GATEWAY_ROUTES.API_CUSTOM_MODELS,
+      signal,
+    });
+  }
+
+  async upsertCustomModel(
+    payload: CustomModelUpsertPayload,
+    signal?: AbortSignal,
+  ): Promise<CustomModelUpsertResponse> {
+    return await this.requestJson<CustomModelUpsertResponse>({
+      method: "POST",
+      path: GATEWAY_ROUTES.API_CUSTOM_MODELS,
+      body: payload,
+      signal,
+    });
+  }
+
+  async setActiveCustomModel(
+    modelId: string,
+    signal?: AbortSignal,
+  ): Promise<CustomModelsMutationResponse> {
+    return await this.requestJson<CustomModelsMutationResponse>({
+      method: "POST",
+      path: GATEWAY_ROUTES.API_CUSTOM_MODELS_ACTIVE,
+      body: { id: modelId },
+      signal,
+    });
+  }
+
+  async deleteCustomModel(
+    modelId: string,
+    signal?: AbortSignal,
+  ): Promise<CustomModelsMutationResponse> {
+    return await this.requestJson<CustomModelsMutationResponse>({
+      method: "DELETE",
+      path: customModelPath(modelId),
       signal,
     });
   }

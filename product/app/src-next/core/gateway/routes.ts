@@ -28,6 +28,7 @@ export const GATEWAY_ROUTES = {
   AGENT_ADVISOR: "/api/agent/advisor",
   API_ME: "/api/me",
   API_CUSTOM_MODELS: "/api/custom-models",
+  API_CUSTOM_MODELS_ACTIVE: "/api/custom-models/active",
 } as const;
 
 const SECRET_QUERY_PARAM_NAMES = new Set([
@@ -55,6 +56,14 @@ export function skillPath(name: string): string {
     throw new GatewaySecurityError("Skill name must not be empty", "invalid_skill_name");
   }
   return `${GATEWAY_ROUTES.SKILLS_PREFIX}/${encodeURIComponent(trimmed)}`;
+}
+
+export function customModelPath(modelId: string): string {
+  const trimmed = String(modelId ?? "").trim();
+  if (!trimmed) {
+    throw new GatewaySecurityError("Model ID must not be empty", "invalid_model_id");
+  }
+  return `${GATEWAY_ROUTES.API_CUSTOM_MODELS}/${encodeURIComponent(trimmed)}`;
 }
 
 export function localApiPath(subpath: string): string {

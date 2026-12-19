@@ -21,6 +21,7 @@ import {
 import { DisposableStore, type Disposable } from "../../shared/disposable";
 import {
   STORED_IN_VAULT_PLACEHOLDER,
+  type GatewaySyncStatus,
   type ModelDefinition,
   type ModelInput,
   type ModelStoreEventMap,
@@ -229,6 +230,7 @@ export class ModelStore implements Disposable {
       loading: false,
       saving: false,
       error: null,
+      gatewayStatus: "unknown",
       lastSyncedAt: hydrated ? Date.now() : null,
     };
   }
@@ -325,6 +327,26 @@ export class ModelStore implements Disposable {
 
   readonly getSnapshot = (): ModelStoreState => this.state;
 
+  setLoading(loading: boolean): void {
+    this.setState({ loading });
+  }
+
+  setGatewayStatus(gatewayStatus: GatewaySyncStatus): void {
+    this.setState({ gatewayStatus });
+  }
+
+  setSyncError(error: string | null, gatewayStatus: GatewaySyncStatus = "error"): void {
+    this.setState({
+      loading: false,
+      saving: false,
+      error,
+      gatewayStatus: error ? gatewayStatus : this.state.gatewayStatus,
+    });
+    if (error) {
+      this.events.emit("model:error", { message: error });
+    }
+  }
+
   getActiveModel(): ModelDefinition | null {
     const { activeModelId, models } = this.state;
     if (!activeModelId) return null;
@@ -384,8 +406,10 @@ export class ModelStore implements Disposable {
     this.setState({
       models: normalized,
       activeModelId: resolvedActiveId,
+      loading: false,
       lastSyncedAt: Date.now(),
       error: null,
+      gatewayStatus: "online",
     });
     this.persistToStorage();
     this.events.emit("models:updated", { models: normalized });

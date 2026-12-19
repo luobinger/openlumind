@@ -78,12 +78,15 @@ export interface ModelVaultPort {
   listSecretRefs?(): Promise<readonly string[]>;
 }
 
+export type GatewaySyncStatus = "unknown" | "online" | "offline" | "unauthorized" | "error";
+
 export interface ModelStoreState {
   readonly models: readonly ModelDefinition[];
   readonly activeModelId: string | null;
   readonly loading: boolean;
   readonly saving: boolean;
   readonly error: string | null;
+  readonly gatewayStatus?: GatewaySyncStatus;
   readonly lastSyncedAt: number | null;
 }
 

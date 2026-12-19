@@ -5,6 +5,7 @@
 export {
   STORED_IN_VAULT_PLACEHOLDER,
   type DiscoveredModelEntry,
+  type GatewaySyncStatus,
   type ModelDefinition,
   type ModelDiscoveryResult,
   type ModelInput,
@@ -59,3 +60,18 @@ export {
   MODELS_SETTINGS_TAB_ID,
   registerDefaultModelsSettingsTab,
 } from "./defaultModelsSettingsTab";
+
+export {
+  classifyGatewayError,
+  deleteCustomModelFromGateway,
+  discoverLocalModelsFromGateway,
+  extractGatewayErrorDetail,
+  fetchAccountMe,
+  saveCustomModelToGateway,
+  selectActiveModelInGateway,
+  syncModelsFromGateway,
+  type AccountMeProfile,
+  type AccountMeResult,
+  type DiscoverLocalGatewayResult,
+  type SyncModelsResult,
+} from "./modelApiSync";

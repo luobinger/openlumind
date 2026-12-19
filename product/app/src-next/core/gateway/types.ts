@@ -306,6 +306,90 @@ export interface MseEnvelopeAdapter {
   unsealSseEvent?(rawData: string): Promise<string>;
 }
 
+export interface GatewayAccountMeResponse {
+  id?: string;
+  email?: string;
+  name?: string;
+  displayName?: string;
+  first_name?: string;
+  last_name?: string;
+  language?: string;
+  role?: string;
+  plan?: string;
+  member?: boolean;
+  premium?: boolean;
+  premium_unlocked?: boolean;
+  admin?: boolean;
+  isAdmin?: boolean;
+  is_super_admin?: boolean;
+  superAdmin?: boolean;
+  avatar?: string | null;
+  local?: boolean;
+  michael_compression?: {
+    tier?: string;
+    max_input_tokens?: number;
+    [key: string]: unknown;
+  };
+  [key: string]: unknown;
+}
+
+export interface GatewayCustomModelItem {
+  id: string;
+  group?: string;
+  name: string;
+  baseUrl: string;
+  protocol: string;
+  reportedContext?: number;
+  context?: number;
+  upstreamBase?: string;
+  upstreamModel?: string;
+  proxy?: string;
+  provider?: unknown;
+  responsesFirst?: boolean;
+  advisor?: boolean;
+  groupRatio?: number;
+  apiKey?: string;
+  hasUpstream?: boolean;
+  hasUpstreamKey?: boolean;
+  [key: string]: unknown;
+}
+
+export interface CustomModelsListResponse {
+  items: GatewayCustomModelItem[];
+  active?: string | null;
+}
+
+export interface CustomModelUpsertPayload {
+  id: string;
+  name: string;
+  group?: string;
+  baseUrl: string;
+  upstreamBase?: string;
+  upstreamModel?: string;
+  protocol?: string;
+  upstreamKey?: string;
+  apiKey?: string;
+  clearUpstreamKey?: boolean;
+  reportedContext?: number;
+  context?: number;
+  proxy?: string;
+  responsesFirst?: boolean;
+  advisor?: boolean;
+  groupRatio?: number;
+}
+
+export interface CustomModelUpsertResponse {
+  ok: boolean;
+  model?: GatewayCustomModelItem;
+  error?: string;
+}
+
+export interface CustomModelsMutationResponse {
+  ok: boolean;
+  data?: CustomModelsListResponse;
+  error?: string;
+}
+
 export interface GatewayClientOptions {
   baseUrl?: string;
   fetch?: FetchLike;
