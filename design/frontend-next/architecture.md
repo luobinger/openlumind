@@ -1,6 +1,6 @@
 ---
 status: active
-verified_at: 2026-12-18
+verified_at: 2026-12-19
 source_of_truth: product/app/scripts/verify-arch-boundaries.mjs
 ---
 
@@ -55,6 +55,8 @@ flowchart LR
 | `settingsTabs` | `SettingsTabContribution` | 设置页分组、搜索关键词索引与动态标签页 |
 | `cardRenderers` | `CardRendererContribution` | 正文结构化信息卡片渲染器（按 `fenceType` 与 `priority` 匹配） |
 | `toolPresentations` | `ToolPresentationContribution` | 工具调用卡片的摘要提取 `extractSummary` 与可选富视图 `renderView` |
+
+> **布局模式 vs 执行方式菜单**：`modes` 注册表只注册 2 个布局模式（`ide` / `desktop`，`Game` 已移除）；对话框内的执行方式菜单另有 3 项（`Ask` / `Agent` / `Plan`，`features/chat/engine/executionMode.ts`）。`app/menus.ts` 的顶栏菜单项按当前布局模式的 `modes` 过滤，Desktop 会隐藏 IDE 专用项并增加「连接远程机器…」「打开 Git」等差异项。
 
 ## 4. 事件总线、舱壁隔离与资源回收
 

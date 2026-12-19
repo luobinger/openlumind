@@ -1,10 +1,12 @@
 ---
 status: active
-verified_at: 2026-12-07
+verified_at: 2026-12-19
 source_of_truth: design/status/current.json
 ---
 
 # OpenLumind 交付说明（v1.2.0）
+
+> **现状（2026-12-19）**：正式前端为 `product/app/src-next/` 纯源码（`build:next` -> `dist-next/`）；旧补丁链（`prepare_dist.sh`、`frontend-baseline.zip`、`patch_*.py`、`ol_*.js`）与 `source-release/` 已归档退役。Phase 4 切流并覆盖安装后因演示桩已回滚至上一版已发布正式版，当前已装状态与回滚点以 [current.json](../status/current.json) 为准；**未经用户明确指令不得重新打包/安装/切流**。
 
 ## 产品范围
 
@@ -17,12 +19,12 @@ OpenLumind 是 macOS 桌面应用，正式窗口 `~/Applications/OpenLumind.app`
 | 部分 | 位置 | 作用 |
 |---|---|---|
 | 桌面壳 | `product/app/src-tauri` | 本机命令、会话库、随包网关生命周期 |
-| 正式前端 | `product/release/frontend-baseline.zip` → `prepare_dist.sh` | 从固定快照 materialize 出完整前端 `product/app/dist`（v1.2.0 完整前端基线） |
+| 正式前端 | `product/app/src-next/` → `npm run verify:next && npm run build:next` → `product/app/dist-next/` | 纯源码前端（v1.2.0 基线），由 `install_app.sh build` 打进正式包 |
 | 随包网关 | `openlumind-brain` | 本地知识、工具、模型注册表；启动时占 127.0.0.1:8787 |
 | 浏览器桥 | `openlumind-browser-host` + MV3 扩展 | 随包发布，注册到本机 Chrome profile |
 | 自动化侧车 | `automation-server` | 本机自动化能力 |
 
-`product/app/source-release` 极简候选和旧 `product/app/src` 只作历史/测试实现，不进入正式发布链，也不打开它们的产物。
+旧补丁链（`prepare_dist.sh`、`frontend-baseline.zip`、`patch_*.py`、`ol_*.js`）与 `product/app/source-release` 已归档至 `design/archive/` 退役，旧 `product/app/src` 只作历史/测试实现，均不进入正式发布链，也不打开它们的产物。
 
 ## 构建与安装
 
@@ -33,7 +35,7 @@ bash product/scripts/install_app.sh verify    # 身份 / 签名 / 侧车 / 随�
 bash product/scripts/install_app.sh rollback  # 从最新备份回滚
 ```
 
-`build` 调 `prepare_dist.sh` 从固定快照生成完整前端 `app/dist`，用默认 `tauri.conf.json` + `tauri.browser-bridge.conf.json` 打包；随包网关、浏览器桥和签名保持原样。备份命名 `OpenLumind.app.bak-<时间戳>`。
+`build` 先执行 `npm run verify:next` 与 `npm run build:next` 生成 `product/app/dist-next/`，用默认 `tauri.conf.json`（`frontendDist: ../dist-next`）+ `tauri.browser-bridge.conf.json` 打包；随包网关、浏览器桥和签名保持原样。备份命名 `OpenLumind.app.bak-<时间戳>`。**未经用户明确指令不得执行 `install`；当前已装包处于切流后回滚状态。**
 
 ## 运行与校验
 

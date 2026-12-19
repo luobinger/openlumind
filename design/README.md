@@ -6,7 +6,7 @@
 
 ## 现行专题与开发手册
 
-- [开发文档集](development/README.md)：01–10 完整开发契约（含统一 Frontmatter 状态标记）。
+- [开发文档集](development/README.md)：01–15 完整开发契约（含统一 Frontmatter 状态标记）。
 - [纯源码前端新架构专区](frontend-next/README.md)：`src-next/` 纯源码重构（React 19 + TS 6 + Vite 8 + 微内核）架构、契约、设计系统与阶段门禁。
 - [架构决策记录 (ADR)](decisions/README.md)：`ADR-001`..`ADR-009` 记录关键取舍（SSRF 分级、原生子 WKWebView、本机凭据库、DocAgent 解耦、调研前置、可选 REA、运行证据、macOS 原生窗口透明、纯源码微内核前端）。
 - [多 Agent 交接看板](status/HANDOFF.md)：当前分支 vs 已装包差集、本地禁动文件与接手三步检查。
