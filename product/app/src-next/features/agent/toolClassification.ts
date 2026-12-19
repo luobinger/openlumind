@@ -319,6 +319,8 @@ export const READ_ONLY_TOOL_TYPES = new Set([
   "current_time",
   "think",
   "load_guide",
+  "enter_plan_mode",
+  "exit_plan_mode",
   "guide",
   "search_tools",
   "update_plan",

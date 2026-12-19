@@ -527,7 +527,7 @@ test("E2 contract: full 92-entry catalog report is recomputable with complete/pa
     assert.ok(WIRED_TOOL_CONTRACTS[name], `${name} 必须保留`);
   }
   // read_skill 目录原件带 args，但 Next 执行器只读 name：必须诚实归入部分支持并列缺口，
-  // 不能静默裁掉声明后仍声称完整；复算：完整 11 / 部分 17 / 缺失 64
+  // 不能静默裁掉声明后仍声称完整；复算：完整 13 / 部分 17 / 缺失 62（含两项 Plan 控制工具）
   // （P0-3 第二批接入 task_get/task_list 完整 + task_create/task_update 部分；
   // AF 组接入 load_guide 完整：目录仅 id 参数，指南正文与 id 清单由网关注入）。
   assert.equal(report.partial.includes("read_skill"), true);
@@ -540,9 +540,9 @@ test("E2 contract: full 92-entry catalog report is recomputable with complete/pa
   for (const name of ["task_get", "task_list", "load_guide"]) {
     assert.equal(report.complete.includes(name), true, `${name} 目录参数已全部接线`);
   }
-  assert.equal(report.complete.length, 11);
+  assert.equal(report.complete.length, 13);
   assert.equal(report.partial.length, 17);
-  assert.equal(report.missing.length, 64);
+  assert.equal(report.missing.length, 62);
   // 训练/目录里明确未接通的高频工具不得出现在下发计划。
   const agentPlan = buildToolRequestPlan({ gatewayMode: "agent" });
   const agentSet = new Set(agentPlan.staticTools);
@@ -563,7 +563,7 @@ test("E2 contract: full 92-entry catalog report is recomputable with complete/pa
 test("E2 contract: plan/ask modes and settings narrow the advertised tool set", () => {
   const plan = buildToolRequestPlan({ gatewayMode: "plan" });
   assert.deepEqual(plan.staticTools, [
-    "browser", "find_files", "git", "list_dir", "load_guide", "lsp", "machine", "read_file",
+    "browser", "exit_plan_mode", "find_files", "git", "list_dir", "load_guide", "lsp", "machine", "read_file",
     "read_skill", "search", "task_get", "task_list", "update_plan", "web_fetch", "web_search",
   ]);
   for (const blocked of ["terminal", "fs", "mcp_server", "write_file", "edit_file", "bash", "save_skill", "advisor", "run_subagent", "task_create", "task_update"]) {

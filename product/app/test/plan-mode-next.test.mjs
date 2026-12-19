@@ -164,18 +164,27 @@ describe("Plan mode execution contract", () => {
       const byId = new Map(result.receipts.map((receipt) => [receipt.operationId, receipt]));
       assert.equal(byId.get("call_read")?.status, "executed");
       assert.equal(byId.get("call_plan")?.status, "executed");
-      for (const id of ["call_write", "call_bash", "call_exit"]) {
+      for (const id of ["call_write", "call_bash"]) {
         assert.equal(byId.get(id)?.status, "denied", `${id} must be denied`);
         assert.equal(byId.get(id)?.attempted, false, `${id} must not be attempted`);
         assert.equal(byId.get(id)?.failure?.code, "PLAN_MODE_READ_ONLY");
       }
 
-      const assistant = orchestrator.store
-        .getSnapshot()
-        .messages.find((message) => message.role === "assistant");
+      // 缺少 summary 且调用消息无正文，不能借下一次普通回复自动产生授权入口。
+      assert.equal(byId.get("call_exit")?.status, "denied");
+      assert.equal(byId.get("call_exit")?.attempted, false);
+      assert.equal(byId.get("call_exit")?.failure?.code, "PLAN_CONTROL_DENIED");
+      assert.equal(resolveActivePlanOffer(orchestrator.store.getSnapshot().messages), null);
+      assert.equal(writes.at(-1).message._ideMeta?.planOffer, undefined);
+
+      // 手动 Plan 入口下一轮仍可直接给出完整文本方案。
+      const manual = await orchestrator.sendMessage("重新规划");
+      assert.equal(manual.outcome, "success");
+      assert.deepEqual(requests.map(item => item.mode), ["plan", "plan", "plan"]);
+      const assistant = orchestrator.store.getSnapshot().messages.at(-1);
       assert.equal(assistant?.planOffer, true);
       assert.equal(resolveActivePlanOffer(orchestrator.store.getSnapshot().messages)?.id, assistant?.id);
-      const persistedAssistant = writes.find((entry) => entry.message.role === "assistant");
+      const persistedAssistant = writes.findLast((entry) => entry.message.role === "assistant");
       assert.equal(persistedAssistant?.message._ideMeta?.planOffer, true);
     } finally {
       orchestrator.dispose();
@@ -502,7 +511,7 @@ describe("Plan mode execution contract", () => {
       [{ type: "bash", command: "ls" }, false],
       [{ type: "run_worker", role: "backend" }, false],
       [{ type: "enter_plan_mode" }, false],
-      [{ type: "exit_plan_mode" }, false],
+      [{ type: "exit_plan_mode" }, true],
       [{ type: "invented_readonly_tool" }, false],
       // 只检查某一层 action 会忽略分发器实际选取的 op 或可执行脚本。
       [{ type: "browser", args: { action: "snapshot" }, op: "click" }, false],
@@ -565,7 +574,7 @@ describe("Plan mode execution contract", () => {
     assert.match(stream, /resolveActivePlanOffer\(snapshot\.messages\)/);
     assert.match(stream, /\{activePlanOffer && \(/);
     assert.match(stream, /<PlanExecutionAction\s+messageId=\{activePlanOffer\.id\}/);
-    assert.match(stream, /onExecute=\{onExecutePlan\}/);
+    assert.match(stream, /onExecutePlan\(id, activePlanOffer\.content\)/);
     assert.match(stream, /execution=\{execution\} onExecution=\{onExecution\}/);
 
     const store = createSyncStore("ui-plan");
@@ -591,7 +600,7 @@ describe("Plan mode execution contract", () => {
     assert.match(app, /execution=\{chatMeta\.executionMode\}/);
     assert.match(app, /setExecutionMode\(next\)/);
     assert.match(app, /onExecutePlan=\{chatMeta\.canExecutePlan/);
-    assert.match(app, /executePlan\(messageId, chatMeta\.sessionId\)/);
+    assert.match(app, /executePlan\(messageId, chatMeta\.sessionId, content\)/);
   });
 
   test("Plan → explicit execute sends a real second Agent request that can dispatch tools", async () => {

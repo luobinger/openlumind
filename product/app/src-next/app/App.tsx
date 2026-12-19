@@ -1036,7 +1036,7 @@ function KernelApp() {
                       }
                       execution={chatMeta.executionMode}
                       onExecution={next => kernel.chatOrchestrator.setExecutionMode(next)}
-                      onExecutePlan={chatMeta.canExecutePlan ? messageId => { void kernel.chatOrchestrator.executePlan(messageId, chatMeta.sessionId); } : undefined}
+                      onExecutePlan={chatMeta.canExecutePlan ? (messageId, content) => { void kernel.chatOrchestrator.executePlan(messageId, chatMeta.sessionId, content); } : undefined}
                       cardRegistry={kernel.registries.cardRenderers}
                       voiceStyle={chatMeta.voiceStyle}
                       contextUsedTokens={chatMeta.contextUsedTokens}

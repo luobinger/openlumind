@@ -174,6 +174,8 @@ export interface ToolLoopDeps {
   readonly capabilityGate?: (call: AgentToolCall) => ToolAuthorization | null | undefined;
   readonly securityGate?: (request: SecurityGateRequest) => GateDecision;
   readonly requestApproval?: (call: AgentToolCall, decision: GateDecision, signal: AbortSignal) => Promise<boolean>;
+  /** 宿主已接收最终方案时，核对整批回执并走完成门禁，避免再请求模型改写待确认正文。 */
+  readonly finalPlan?: (receipts: readonly ToolReceipt[]) => string | undefined;
   readonly probeArtifact?: (action: "begin" | "verify" | "release", token?: string | null) => Promise<ArtifactProbeReply | null>;
   readonly resolveTargets?: TargetResolver;
   /** 本地可信 MCP 只读声明（由宿主按 MCP 发现元数据注入），不读取模型参数。 */
@@ -822,6 +824,15 @@ export async function runToolLoop(
 
         let capability = deps.capabilityGate?.(call);
         // toAgentToolCall 会覆盖 type、剥离 MCP 声明。不能让这些额外参数因此变成合法请求。
+        if ((call.type === "enter_plan_mode" || call.type === "exit_plan_mode") &&
+            capability?.allowed !== false && Object.keys(rawCall.args).some(key =>
+              key === "type" || key === "mcpReadOnly" || key === "mcpAutoApprove")) {
+          capability = {
+            allowed: false,
+            code: "UNSUPPORTED_TOOL_ARGUMENT",
+            message: "规划工具含未声明的控制字段，未执行。",
+          };
+        }
         if (call.type === "load_guide" && capability?.allowed !== false) {
           const extra = Object.keys(rawCall.args).filter((key) => key !== "id");
           if (extra.length) {
@@ -1119,6 +1130,16 @@ export async function runToolLoop(
           toolName: rawCall.name,
           receipt,
         });
+      }
+
+      const plan = deps.finalPlan?.(receipts);
+      if (plan) {
+        await verifyArtifactsIfNeeded();
+        const gate = deps.ledger.evaluateCompletionGate();
+        return {
+          outcome: isStaleOrAborted() ? "cancelled" : gate.allow ? "success" : "incomplete",
+          text: plan, rounds, generation, gate, receipts, history,
+        };
       }
     }
 

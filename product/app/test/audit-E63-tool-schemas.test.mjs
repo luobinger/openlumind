@@ -157,8 +157,16 @@ for (const wire of ["chat", "responses", "anthropic"]) {
       assert.equal("advisor" in actual, key === "on");
       assert.equal(result[key][wire + "_auto"], key === "on", key);
     }
-    assert.equal(Object.keys(agent).length, 27);
-    assert.equal(Object.keys(plan).length, 15);
+    assert.equal(Object.keys(agent).length, 28);
+    assert.equal(Object.keys(plan).length, 16);
+    for (const [name, allowed, denied] of [
+      ["enter_plan_mode", agent, plan], ["exit_plan_mode", plan, agent],
+    ]) {
+      const original = catalog.find(fn => fn.name === name);
+      assert.deepEqual(allowed[name].parameters, original.parameters, wire);
+      assert.equal(allowed[name].description, original.description);
+      assert.equal(name in denied, false);
+    }
   });
 
   for (const [mode, tools] of [["agent", agent], ["plan", plan]]) {

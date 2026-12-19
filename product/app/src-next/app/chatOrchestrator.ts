@@ -74,6 +74,7 @@ import {
 } from "./chatOrchestratorHelpers";
 import {
   authorizePlanToolCall,
+  createPlanControls,
   createPlanStreamGuard,
   isPlanOfferResult,
   resolveGatewayMode,
@@ -315,6 +316,8 @@ export class ChatOrchestrator implements Disposable {
     }
     // 避免切根后继续在新目录执行旧轮次已批准的相对路径。
     if (this.activeAbortController) this.stop("workspace_changed");
+    // 已展示方案的相对路径只对原工作区有效，包括当前未选中的会话。
+    for (const store of this.sessionStores.values()) store.markPlanOffer(null);
     this.workspaceRoot = trimmed;
     this.workspaceRoots = trimmed ? [trimmed] : [];
     this.ledger = createEvidenceLedger(trimmed);
@@ -331,6 +334,7 @@ export class ChatOrchestrator implements Disposable {
 
   setExecutionMode(value: ChatExecutionMode, sessionId = this.activeSessionId): void {
     if (this.getExecutionMode(sessionId) === value) return;
+    if (value !== "plan") this.sessionStores.get(sessionId)?.markPlanOffer(null);
     this.executionModes.set(sessionId, value);
     this.emitMeta();
   }
@@ -446,8 +450,9 @@ export class ChatOrchestrator implements Disposable {
       }
     }
 
-    planGuard.assertComplete(params.signal);
-    return stream.finish(canonicalizeModelToolCall, parseToolArgs);
+    const response = stream.finish(canonicalizeModelToolCall, parseToolArgs);
+    planGuard.assertComplete(params.signal, response.calls);
+    return response;
   }
 
   private syncReceiptsToStore(
@@ -531,7 +536,7 @@ export class ChatOrchestrator implements Disposable {
     const generation = ++this.turnGeneration;
     const sessionId = this.activeSessionId;
     const currentStore = this.store;
-    const executionMode = this.getExecutionMode(sessionId);
+    let executionMode = this.getExecutionMode(sessionId);
     const isFirstUserTurn =
       params.appendUserMessage &&
       !this.titledSessions.has(sessionId) &&
@@ -550,8 +555,7 @@ export class ChatOrchestrator implements Disposable {
     });
     this.emitMeta();
 
-    // 轮次开始时固定执行方式：中途切模式或切会话都不改变本轮权限。
-    const askOnly = executionMode === "ask";
+    const controls = createPlanControls();
     const modelUserContent = buildChatContentParts(trimmed, params.attachments);
     const loopPrompt = trimmed || "请分析附加的文件或图片。";
 
@@ -587,6 +591,34 @@ export class ChatOrchestrator implements Disposable {
     });
     this.activeWave3Session = session;
 
+    // 手动放宽只影响新轮次；工具收紧立刻同步许可、Wave3 与下一次模型请求。
+    const refreshMode = () => {
+      const selected = this.getExecutionMode(sessionId);
+      if (selected === "ask" || (selected === "plan" && executionMode === "agent")) executionMode = selected;
+      wave3Run.mode = session.mode = executionConversationMode(executionMode);
+      return executionMode;
+    };
+    const modeDenial = (call: AgentToolCall) => {
+      const mode = refreshMode();
+      if (mode === "ask") return { allowed: false as const, code: "ASK_MODE_NO_TOOLS", message: "Ask 模式不执行工具。" };
+      const planCall = call.type === "skill" ? { ...call, type: "read_skill" } : call;
+      return (mode === "plan" ? authorizePlanToolCall(planCall) : null) ?? controls.deny(call);
+    };
+
+    const beforeTool = (call: AgentToolCall, signal: AbortSignal) => {
+      const refusal = approval.beforeDispatch(signal);
+      if (refusal) return refusal;
+      const denial = modeDenial(call);
+      if (denial || this.getExecutionMode(sessionId) !== executionMode) {
+        return {
+          ok: false, status: "denied", attempted: false,
+          content: denial?.message ?? "模式已变更，请按当前权限重试。",
+          failure: { attempted: false, code: denial?.code ?? "MODE_CHANGED" },
+        };
+      }
+      return undefined;
+    };
+
     const gateReasons = new Map<string, string>();
 
     try {
@@ -604,7 +636,6 @@ export class ChatOrchestrator implements Disposable {
       }
       await this.ensureSessionPrepared(session, loopPrompt);
       this.wave3Host.bind(wave3Run);
-      const capabilityGatewayMode = resolveGatewayMode(executionMode, Boolean(this.toolDispatch));
       const result = await runToolLoop(loopPrompt, {
         root: this.workspaceRoot,
         workspaceRoots: this.workspaceRoots,
@@ -613,14 +644,11 @@ export class ChatOrchestrator implements Disposable {
         signal: abortController.signal,
         securityGate: approval.securityGate,
         requestApproval: this.requestApproval,
-        authorizeTool: (call) => {
-          const planCall = call.type === "skill" ? { ...call, type: "read_skill" } : call;
-          const plan = executionMode === "plan" ? authorizePlanToolCall(planCall) : null;
-          return plan ?? this.wave3Host.authorizeTool(call, { session, run: wave3Run });
-        },
+        finalPlan: controls.finalPlan,
+        authorizeTool: (call) => modeDenial(call) ?? this.wave3Host.authorizeTool(call, { session, run: wave3Run }),
         capabilityGate: (call) =>
           checkToolCapability(call as Record<string, unknown>, {
-            gatewayMode: capabilityGatewayMode,
+            gatewayMode: resolveGatewayMode(refreshMode(), Boolean(this.toolDispatch)),
             dynamicMcpTools: this.mcpToolsProvider?.() ?? [],
           }),
         model: async ({ history, signal }) => {
@@ -628,15 +656,17 @@ export class ChatOrchestrator implements Disposable {
             return { text: "", calls: [] };
           }
           wave3Run.messages = formatToolLoopMessages(history, undefined, modelUserContent);
+          const requestedMode = refreshMode();
           const response = await this.streamModelTurn({
-            executionMode,
+            executionMode: requestedMode,
             history,
             initialUserContent: modelUserContent,
             assistantMessageId: turn.assistantMessageId,
             signal,
             generation,
           });
-          if (askOnly && response.calls.length) throw new Error("Ask 模式不执行工具，请切换到 Agent 后重试。");
+          controls.observe(requestedMode, response.text, response.calls);
+          if (requestedMode === "ask" && response.calls.length) throw new Error("Ask 模式不执行工具，请切换到 Agent 后重试。");
           return response;
         },
         dispatch: async (call, signal, callId) => {
@@ -661,6 +691,21 @@ export class ChatOrchestrator implements Disposable {
             { ...dispatchCall, type: call.type, paths: call.paths ? [...call.paths] : undefined },
             wave3Run,
             async () => {
+              if (signal.aborted || this.turnGeneration !== generation || this.activeSessionId !== sessionId) {
+                return { ok: false, cancelled: true, attempted: false };
+              }
+              const refusal = beforeTool(call, signal);
+              if (refusal) return refusal;
+              if (call.type === "enter_plan_mode") {
+                executionMode = "plan";
+                wave3Run.mode = session.mode = "plan";
+                this.setExecutionMode("plan", sessionId);
+                return { ok: true, content: "已进入只读 Plan 模式。调查后用 exit_plan_mode 提交方案，等待用户确认。" };
+              }
+              if (call.type === "exit_plan_mode") {
+                controls.submit(callId, call.summary);
+                return { ok: true, content: "已收到方案，待完成检查后交用户确认。仍为只读 Plan，未授权执行。" };
+              }
               if (call.type === "machine" && this.machineProbe) {
                 const machineRes = await routeMachineToolCall(call, {
                   invokeMachineProbe: this.machineProbe,
@@ -692,7 +737,7 @@ export class ChatOrchestrator implements Disposable {
               } satisfies ReceiptLike;
             },
             false,
-            { beforeExecute: () => approval.beforeDispatch(signal) },
+            { beforeExecute: () => beforeTool(call, signal) },
           )) as ReceiptLike;
 
           return receipt;
@@ -721,11 +766,13 @@ export class ChatOrchestrator implements Disposable {
       this.lastCompletionGate = result.gate;
       // 正常完成也会释放 ChatStore 的 AbortScope。不要把收尾落盘错误误判为取消。
       turn.signal.removeEventListener("abort", onStoreAbort);
-      currentStore.completeTurn(turn.assistantMessageId, this.sessionSequences.get(sessionId));
+      const finalPlan = controls.finalPlan(result.receipts);
+      currentStore.completeTurn(turn.assistantMessageId, this.sessionSequences.get(sessionId), finalPlan);
       const completedMsg = currentStore
         .getSnapshot()
         .messages.find((m) => m.id === turn.assistantMessageId);
-      const planOffer = isPlanOfferResult(executionMode, result, completedMsg);
+      const planOffer = this.getExecutionMode(sessionId) === "plan" && controls.canOffer(finalPlan, completedMsg) &&
+        isPlanOfferResult(refreshMode(), result, completedMsg);
       await this.persistEvent(sessionId, {
         role: "assistant",
         content: completedMsg?.content ?? result.text,
@@ -735,7 +782,7 @@ export class ChatOrchestrator implements Disposable {
         ts: Date.now(),
       });
       if (generation !== this.turnGeneration) return { outcome: "cancelled", gate: null, receipts: [] };
-      if (planOffer) currentStore.markPlanOffer(turn.assistantMessageId);
+      if (planOffer && this.getExecutionMode(sessionId) === "plan") currentStore.markPlanOffer(turn.assistantMessageId);
       void this.sessionsPersist?.clearDraft?.(sessionId).catch(() => {});
       this.pendingDraftsMap.delete(sessionId);
       if (isFirstUserTurn) {
@@ -804,13 +851,13 @@ export class ChatOrchestrator implements Disposable {
     });
   }
 
-  async executePlan(messageId: string, sessionId = this.activeSessionId): Promise<ChatTurnResult | null> {
+  async executePlan(messageId: string, sessionId = this.activeSessionId, displayed?: string): Promise<ChatTurnResult | null> {
     // 每个会话的气泡 ID 都从 turn-1 开始。旧回调必须同时匹配会话与末轮方案。
     if (this.disposables.isDisposed || !this.toolDispatch || sessionId !== this.activeSessionId || this.truncating.has(sessionId)) return null;
     const currentStore = this.store;
-    const request = resolvePlanExecutionRequest(currentStore.getSnapshot(), messageId);
+    if (this.getExecutionMode(sessionId) !== "plan") return null;
+    const request = resolvePlanExecutionRequest(currentStore.getSnapshot(), messageId, displayed);
     if (!request) return null;
-    currentStore.markPlanOffer(null);
     this.setExecutionMode("agent");
     return await this.runTurn(request);
   }

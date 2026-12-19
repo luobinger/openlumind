@@ -447,9 +447,9 @@ test("AF contract: load_guide is complete/read-only, advertised only in agent/pl
   assert.equal(report.catalogCount, 92);
   assert.deepEqual(report.duplicates, []);
   assert.deepEqual(report.declaredNotInCatalog, []);
-  assert.equal(report.complete.length, 11);
+  assert.equal(report.complete.length, 13);
   assert.equal(report.partial.length, 17);
-  assert.equal(report.missing.length, 64);
+  assert.equal(report.missing.length, 62);
   assert.ok(report.complete.includes("load_guide"), "load_guide 应登记为完整接通");
   assert.deepEqual(WIRED_TOOL_CONTRACTS.load_guide, {
     name: "load_guide",

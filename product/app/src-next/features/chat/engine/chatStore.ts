@@ -126,6 +126,11 @@ export class ChatStore implements Disposable {
           ...(m.attachments ? { attachments: m.attachments.map((a) => ({ ...a })) } : {}),
         }))
       : [];
+    // 快照仍含原始 turn 编号，复用会让旧按钮指向新方案，且增量会写进旧气泡。
+    for (const message of this.messages) {
+      const seq = Number(/^(?:user|assistant)-turn-(\d+)$/.exec(message.id)?.[1]);
+      if (Number.isSafeInteger(seq)) this.turnSeq = Math.max(this.turnSeq, seq);
+    }
     this.scheduleFlush = options.scheduleFlush ?? defaultScheduleFlush;
     this.snapshot = this.buildSnapshot();
   }
@@ -343,12 +348,14 @@ export class ChatStore implements Disposable {
     this.commitNow();
   }
 
-  completeTurn(assistantMessageId?: string, sequence?: number): void {
+  completeTurn(assistantMessageId?: string, sequence?: number, finalPlan?: string): void {
     if (this.disposables.isDisposed) return;
     const targetId = assistantMessageId ?? (this.activeTurnId ? `assistant-${this.activeTurnId}` : undefined);
     if (targetId) {
       const msg = this.messages.find((m) => m.id === targetId);
       if (msg) {
+        // 流式前言、调查过程都不是最终提交的方案。展示、历史与执行共用这一份正文。
+        if (finalPlan !== undefined) msg.content = finalPlan;
         if (sequence !== undefined) {
           msg.transcriptStart = sequence;
           msg.transcriptSeqs = [sequence];

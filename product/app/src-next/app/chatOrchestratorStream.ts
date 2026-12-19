@@ -13,6 +13,7 @@ import {
   type SseEvent,
 } from "../core/gateway";
 import type { ToolLoopCall } from "../features/agent";
+import { isPlanControl } from "./chatOrchestratorPlan";
 import type { ChatExecutionMode } from "../features/chat/engine";
 
 export interface ParsedSseTurnResult {
@@ -128,6 +129,13 @@ export function createStreamTurnAccumulator(): StreamTurnAccumulator {
       const calls: ToolLoopCall[] = Array.from(acc.toolCalls.entries())
         .sort(([a], [b]) => a - b)
         .map(([, tc]) => {
+          // 通用解析器会把坏 JSON 当成 {}。两个控制工具都允许空对象，不能因此受理残缺参数。
+          if (isPlanControl(tc.name.trim())) {
+            const parsed: unknown = JSON.parse(tc.argsText);
+            if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+              throw new Error("规划工具参数必须是完整的 JSON 对象。");
+            }
+          }
           const canonical = canonicalize(tc.name, parseArgs(tc.argsText));
           return { id: tc.id, name: canonical.name, args: canonical.args };
         });

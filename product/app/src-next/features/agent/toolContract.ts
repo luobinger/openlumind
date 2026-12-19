@@ -104,6 +104,8 @@ export const WIRED_TOOL_CONTRACTS: Readonly<Record<string, ToolContractEntry>> =
       "dblclick/rightclick/longpress/clear/append/autofill/fill/login/hover/drag/slide/swipe/wheel/toggle/uncheck/select/focus/blur/design/init_script/inspect/nodes/read/find/assert/batch/upload/task/back/forward/reload/probe/rpc/extensions/game 等未接通",
     ],
   },
+  enter_plan_mode: { name: "enter_plan_mode", status: "complete", gaps: [] },
+  exit_plan_mode: { name: "exit_plan_mode", status: "complete", planReadOnly: true, gaps: [] },
   edit_file: {
     name: "edit_file",
     status: "complete",
@@ -393,6 +395,8 @@ export function advertisedStaticToolNames(options: ToolRequestOptions = {}): str
   const mode = String(options.gatewayMode ?? "agent").trim().toLowerCase();
   const names = new Set<string>();
   for (const entry of Object.values(WIRED_TOOL_CONTRACTS)) {
+    if (entry.name === "enter_plan_mode" && mode !== "agent") continue;
+    if (entry.name === "exit_plan_mode" && mode !== "plan") continue;
     if (entry.requires === "advisor" && !advisorAdvertised(options)) continue;
     if (mode === "plan") {
       if (entry.planReadOnly === true) names.add(entry.name);
@@ -500,7 +504,7 @@ export function buildToolContractReport(catalogNames: readonly string[]): ToolCo
       wired: true,
       actions: entry.actions ?? [],
       planReadOnly: entry.planReadOnly === true,
-      advertisedInAgent: true,
+      advertisedInAgent: name !== "exit_plan_mode",
       advertisedInPlan: entry.planReadOnly === true,
       gaps: entry.gaps,
     });
@@ -556,7 +560,7 @@ const IMPLEMENTED_TOOL_NAMES: ReadonlySet<string> = new Set([
   "web_search", "web_fetch", "run_subagent", "subagent", "machine",
   "agent_artifact_probe",
   // 新增优先接通项
-  "terminal", "fs", "mcp_server", "git", "lsp", "update_plan",
+  "terminal", "fs", "mcp_server", "git", "lsp", "update_plan", "enter_plan_mode", "exit_plan_mode",
   ...AGENT_TASK_TOOL_NAMES,
   // 上下文工具（P1-9）
   "memory", "remember", "skill", "read_skill", "load_guide", "saveskill", "save_skill", "advisor",
@@ -859,6 +863,20 @@ export function checkToolCapability(
   if (type === "mcp_server") return checkMcpServer(normalized);
   if (type === "git") return checkGit(normalized);
   if (type === "lsp") return checkLsp(normalized);
+  if (type === "enter_plan_mode" || type === "exit_plan_mode") {
+    const exit = type === "exit_plan_mode";
+    const expected = exit ? "plan" : "agent";
+    if (context.gatewayMode !== expected) {
+      return deny("MODE_TOOL_DISABLED", `${type} 只允许在 ${expected} 模式调用，未切换模式。`);
+    }
+    if (Object.keys(call).some(key => key !== "type" && !(exit && key === "summary"))) {
+      return deny("UNSUPPORTED_TOOL_ARGUMENT", `${type} 收到目录外参数，未执行。`);
+    }
+    if (exit && "summary" in call && (typeof call.summary !== "string" || !call.summary.trim())) {
+      return deny("INVALID_TOOL_ARGUMENTS", "summary 须为非空方案正文，未提交确认。");
+    }
+    return ALLOWED;
+  }
   if (type === "load_guide") return checkLoadGuide(normalized, context);
   if (type === "browser" || type.startsWith("browser_")) return checkBrowser(normalized, type);
   if (AGENT_TASK_TOOL_NAMES.has(type)) return checkAgentTask(normalized, context);

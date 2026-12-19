@@ -34,7 +34,7 @@ export interface ChatStreamViewProps {
   modelSlot?: React.ReactNode;
   execution?: ChatComposerProps["execution"];
   onExecution?: ChatComposerProps["onExecution"];
-  onExecutePlan?: (messageId: string) => void;
+  onExecutePlan?: (messageId: string, content: string) => void;
   store: ChatStore;
   cardRegistry?: ContributionRegistry<CardRendererContribution>;
   voiceStyle: VoiceStyle;
@@ -283,7 +283,7 @@ function ChatStreamViewInner({
                 <PlanExecutionAction
                   messageId={activePlanOffer.id}
                   disabled={isStreaming}
-                  onExecute={onExecutePlan}
+                  onExecute={onExecutePlan ? id => onExecutePlan(id, activePlanOffer.content) : undefined}
                 />
               )}
             </div>
