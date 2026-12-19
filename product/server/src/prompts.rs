@@ -9368,6 +9368,84 @@ mod tests {
     }
 
     #[test]
+    fn next_formatted_load_guide_history_keeps_ids_attaches_once_and_injects_catalog_schema() {
+        let mut headers = tail_headers();
+        headers.insert("x-ide-tools", "load_guide".parse().unwrap());
+        let receipt = "〔load_guide 已受理(id=reasoning)：本工具不读取或复制指南正文，由网关按其既有规则在后续请求中附带指南或回应未知 id。〕";
+        let call = |id: &str, guide: &str| serde_json::json!({"role": "assistant", "content": "", "tool_calls": [
+            {"id": id, "type": "function", "function": {"name": "load_guide", "arguments": format!("{{\"id\":\"{guide}\"}}")}}
+        ]});
+        let messages = vec![
+            serde_json::json!({"role": "user", "content": "fixture prompt"}),
+            call("next_known", "reasoning"),
+            serde_json::json!({"role": "tool", "tool_call_id": "next_known", "name": "load_guide", "content": receipt}),
+            call("next_known_again", "reasoning"),
+            serde_json::json!({"role": "tool", "tool_call_id": "next_known_again", "name": "load_guide", "content": receipt}),
+            call("next_unknown", "af_missing_guide"),
+            serde_json::json!({"role": "tool", "tool_call_id": "next_unknown", "name": "load_guide", "content": receipt}),
+        ];
+        let mut body = serde_json::json!({ "model": "gpt-5.5", "messages": messages });
+        // Next 只发 x-ide-tools 名单，body.tools 不带 load_guide；schema 必须由网关从目录原件补全。
+        assert!(body.get("tools").is_none());
+        super::assemble_into(&headers, &mut body).expect("assemble");
+        let tools = body["tools"].as_array().expect("tools injected");
+        let lg = tools
+            .iter()
+            .find(|t| t.pointer("/function/name").and_then(|v| v.as_str()) == Some("load_guide"))
+            .expect("load_guide schema injected from catalog");
+        assert_eq!(lg.pointer("/function/parameters/required"), Some(&serde_json::json!(["id"])));
+        assert_eq!(
+            lg.pointer("/function/parameters/properties/id/type"),
+            Some(&serde_json::json!("string"))
+        );
+        assert!(lg["function"]["description"].as_str().unwrap().contains("reasoning"));
+
+        let out = body["messages"].as_array().unwrap();
+        let call_ids: Vec<_> = out
+            .iter()
+            .filter_map(|m| m["tool_calls"].as_array())
+            .flat_map(|calls| calls.iter())
+            .map(|c| c["id"].as_str().unwrap().to_string())
+            .collect();
+        assert_eq!(call_ids, vec!["next_known", "next_known_again", "next_unknown"]);
+        let result_ids: Vec<_> = out
+            .iter()
+            .filter(|m| m["role"] == "tool")
+            .map(|m| m["tool_call_id"].as_str().unwrap().to_string())
+            .collect();
+        assert_eq!(result_ids, vec!["next_known", "next_known_again", "next_unknown"]);
+        for m in out.iter().filter(|m| m["role"] == "tool") {
+            assert_eq!(m["name"], "load_guide");
+            assert_eq!(m["content"], receipt);
+        }
+
+        let guides = guide_messages(out);
+        assert_eq!(guides.len(), 2, "重复 id 只投递一次；未知 id 单独回应");
+        assert!(guides[0].contains("# Reasoning discipline"), "已知 id 附带真实指南正文");
+        assert_eq!(guides[0].matches("# Reasoning discipline").count(), 1);
+        assert!(guides[1].contains("没有名为 af_missing_guide 的指南"));
+        assert!(guides[1].contains("reasoning"));
+
+        let first_tool = out
+            .iter()
+            .position(|m| m["role"] == "tool" && m["tool_call_id"] == "next_known")
+            .unwrap();
+        assert_eq!(out[first_tool + 1]["role"], "user");
+        assert!(out[first_tool + 1]["content"].as_str().unwrap().contains("# Reasoning discipline"));
+        let second_tool = out
+            .iter()
+            .position(|m| m["role"] == "tool" && m["tool_call_id"] == "next_known_again")
+            .unwrap();
+        assert_eq!(out[second_tool + 1]["role"], "assistant", "重复 id 后不再插入指南");
+        let unknown_tool = out
+            .iter()
+            .position(|m| m["role"] == "tool" && m["tool_call_id"] == "next_unknown")
+            .unwrap();
+        assert_eq!(out[unknown_tool + 1]["role"], "user");
+        assert!(out[unknown_tool + 1]["content"].as_str().unwrap().contains("没有名为 af_missing_guide 的指南"));
+    }
+
+    #[test]
     fn writing_guide_arrives_with_the_first_write_and_design_only_for_ui_files() {
         let headers = tail_headers();
         let write = |path: &str| vec![

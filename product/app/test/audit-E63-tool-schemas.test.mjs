@@ -157,8 +157,8 @@ for (const wire of ["chat", "responses", "anthropic"]) {
       assert.equal("advisor" in actual, key === "on");
       assert.equal(result[key][wire + "_auto"], key === "on", key);
     }
-    assert.equal(Object.keys(agent).length, 26);
-    assert.equal(Object.keys(plan).length, 14);
+    assert.equal(Object.keys(agent).length, 27);
+    assert.equal(Object.keys(plan).length, 15);
   });
 
   for (const [mode, tools] of [["agent", agent], ["plan", plan]]) {
@@ -297,6 +297,23 @@ for (const wire of ["chat", "responses", "anthropic"]) {
       `${wire} 旧客户端 read_skill 必须保持目录原样`);
   });
 }
+
+test("load_guide 三协议只注入目录原件 schema 与完整 id 描述（前端不复制），Ask 零工具", () => {
+  const original = catalog.find((fn) => fn.name === "load_guide");
+  assert.ok(original, "tools_01431.json 必须保留 load_guide");
+  assert.deepEqual(Object.keys(original.parameters.properties), ["id"]);
+  assert.deepEqual(original.parameters.required, ["id"]);
+  for (const wire of ["chat", "responses", "anthropic"]) {
+    for (const key of ["off", "on", "plan"]) {
+      const fn = functions(key, wire).load_guide;
+      assert.ok(fn, `${wire}/${key} 必须下发 load_guide`);
+      assert.deepEqual(fn.parameters, original.parameters, `${wire}/${key} load_guide 参数必须等于目录原件`);
+      assert.equal(fn.description, original.description, `${wire}/${key} load_guide 描述必须来自目录原件`);
+    }
+    assert.equal("load_guide" in functions("ask", wire), false, `${wire} Ask 不下发 load_guide`);
+    assert.equal(functions("legacy", wire).load_guide.description, original.description, `${wire} 旧客户端 load_guide 保持目录原样`);
+  }
+});
 
 test("read_skill 按名读取仍正常；未接线的 args 不参与执行、不发明注入语义", async () => {
   const calls = [];
