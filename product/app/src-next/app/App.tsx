@@ -57,6 +57,7 @@ import {
   type IdeLeftTab,
   type IdeRightTab,
 } from "@/features/workbench";
+import { resolveTerminalToggleTarget, syncDesktopDocument } from "@/features/workbench/desktopState";
 import { WorkflowPanel } from "@/features/workflow";
 import { FileTreePanel } from "@/features/workspace";
 import { ErrorBoundary } from "@/shared/ErrorBoundary";
@@ -121,11 +122,6 @@ function KernelApp() {
     [activeTab],
   );
   useEffect(() => {
-    document.documentElement.dataset.uiMode = activeMode;
-    kernel.agentBarModel.update({ workspaceMode: activeMode });
-  }, [activeMode, kernel]);
-
-  useEffect(() => {
     const media = matchMedia("(min-width: 940px)");
     const adjust = () => setSidebarOpen(media.matches);
     media.addEventListener("change", adjust);
@@ -136,6 +132,10 @@ function KernelApp() {
   const [centerTab, setCenterTab] = useState<IdeCenterTab>("split");
   const [rightTab, setRightTab] = useState<IdeRightTab>("browser");
   const [terminalOpen, setTerminalOpen] = useState(false);
+  useEffect(() => {
+    syncDesktopDocument(document.documentElement, activeMode, terminalOpen, sidebarOpen);
+    kernel.agentBarModel.update({ workspaceMode: activeMode });
+  }, [activeMode, terminalOpen, sidebarOpen, kernel]);
   const [databaseOpen, setDatabaseOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsRequest, setSettingsRequest] = useState(0);
@@ -585,6 +585,7 @@ function KernelApp() {
           handleToggleRightPanel();
           break;
         case "view.toggleTerminal":
+          if (resolveTerminalToggleTarget(activeMode) === "desktop-panel") { setTerminalOpen(prev => !prev); break; }
           setSettingsOpen(false);
           if (activeMode !== "ide") { handleOpenSettingsTab("layout"); break; }
           if (window.innerWidth <= 720) { setCenterTab("editor"); setSidebarOpen(false); setRightPanelOpen(false); }
@@ -1012,7 +1013,6 @@ function KernelApp() {
           ) : null}
           {/* 设置覆盖工作台，保持编辑器、会话和未发附件的组件身份。 */}
           <div className="wb-stage" inert={settingsOpen} aria-hidden={settingsOpen}>
-              {activeMode === "desktop" && sidebarOpen ? sidebar : null}
               <ErrorBoundary scope="workbench-canvas">
                 <WorkbenchCanvas
                   activeMode={activeMode}
@@ -1029,11 +1029,12 @@ function KernelApp() {
                   onOpenRecentWorkspace={handleOpenRecentWorkspace}
                   onCreateFileInRoot={handleCreateFileInRoot}
                   editorStatus={editorStatus}
-                  onToggleSidebar={handleToggleSidebar}
-                  assistantHeader={<AssistantHeader
+                  onToggleSidebar={handleToggleSidebar} sidebarSlot={activeMode === "desktop" && sidebarOpen ? sidebar : null}
+                  assistantHeader={<AssistantHeader variant={activeMode === "desktop" ? "desktop" : "default"}
                     title={sessionsSnapshot.sessions.find(s => s.id === activeSessionId)?.title || "新会话"}
                     tabs={assistantState.assistantTabs} onSelectTab={handleSelectSessionWithTab}
                     onCloseTab={assistantState.handleCloseTab} onOpenTeam={handleOpenTeam}
+                    projectName={workspaceSnapshot.rootName} terminalOpen={terminalOpen} onToggleTerminal={() => handleAction("view.toggleTerminal")}
                     history={sidebar} onNew={handleNewSession} onClose={() => handleAction("view.assistant")}
                     open={handleOpenSettingsTab}
                   />}

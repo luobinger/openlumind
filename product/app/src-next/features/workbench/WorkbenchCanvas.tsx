@@ -38,6 +38,8 @@ export interface WorkbenchCanvasProps {
   editorStatus?: EditorStatusInfo;
   diagnostics?: { error: number; warning: number };
   onToggleSidebar?: () => void;
+  /** desktop 第一列的真实会话侧栏 */
+  sidebarSlot?: ReactNode;
   chatSlot?: ReactNode;
   /** 真实工作区文件树插槽 */
   fileTreeSlot?: ReactNode;
@@ -234,12 +236,13 @@ export function WorkbenchCanvas(props: WorkbenchCanvasProps) {
     leftTab = "files", onLeftTabChange, centerTab = "split", onCenterTabChange,
     rightTab = "browser", onRightTabChange, terminalOpen, onTerminalOpenChange, onQuickAction,
     fileTreeSlot, searchSlot, gitSlot, debugSlot, editorSlot, terminalSlot, browserSlot, workflowSlot, reaSlot,
-    chatSlot, assistantHeader, diagnostics, className,
+    chatSlot, assistantHeader, sidebarSlot, diagnostics, className,
   } = props;
   const [leftWidth, setLeftWidth] = useState(250);
   const [chatWidth, setChatWidth] = useState(440);
   const [showProblems, setShowProblems] = useState(false);
   const ide = activeMode === "ide";
+  const desktop = activeMode === "desktop";
   const solo = !ide || centerTab === "chat";
   const assistant = solo || centerTab === "split";
   const special = centerTab === "workflow" || centerTab === "rea";
@@ -250,6 +253,24 @@ export function WorkbenchCanvas(props: WorkbenchCanvasProps) {
     {rightTab === "workflow" ? workflowSlot : rightTab === "rea" ? reaSlot : browserSlot}
   </div>;
   const { error = 0, warning = 0 } = diagnostics ?? {};
+  if (desktop) {
+    return (
+      <div data-ol-workbench="true" data-mode={activeMode} className={cn("wb-shell", className)}>
+        <div className="layout wb-body">
+          <section className="panel assistant" aria-label="AI 助手">
+            {sidebarSlot}
+            {assistantHeader}
+            <div className="assistant__body">{chatSlot}</div>
+          </section>
+          <aside className={cn("editorwrap", terminalOpen && "has-terminal")} aria-label="终端面板">
+            <div id="terminalPanel">
+              <ErrorBoundary scope="workbench-aux">{terminalSlot}</ErrorBoundary>
+            </div>
+          </aside>
+        </div>
+      </div>
+    );
+  }
   return (
     <div data-ol-workbench="true" data-mode={activeMode} className={cn("wb-shell", className)}>
       <div className="layout wb-body">

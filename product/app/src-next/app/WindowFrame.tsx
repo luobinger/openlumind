@@ -111,7 +111,7 @@ export function WindowFrame({
         title={onToggleDatabase ? (databaseOpen ? "关闭数据库工具" : "打开数据库工具") : "数据库工具"}
         onClick={() => onToggleDatabase?.()}
       ><SolarIcon name="lu-database" size={20} /></button>
-      <button title="切换终端 (⌃`)" onClick={() => onMenuAction?.("view.toggleTerminal")}><SolarIcon name="terminal" size={20} /></button>
+      {!desktop && <button title="切换终端 (⌃`)" onClick={() => onMenuAction?.("view.toggleTerminal")}><SolarIcon name="terminal" size={20} /></button>}
       <div data-popup className="relative wb-notifications">
         <button title="通知" aria-expanded={menu === "notifications"} onClick={() => setMenu(menu === "notifications" ? null : "notifications")}>
           <SolarIcon name="bell" size={20} />

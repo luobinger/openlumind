@@ -8,8 +8,16 @@ import { normalizeAssistantTabs, type AssistantHeaderTab } from "./assistantMeta
 export type { AssistantHeaderTab } from "./assistantMeta";
 
 export interface AssistantHeaderProps {
+  /** 默认是多会话标签栏；desktop 使用原版单行标题 + 操作按钮。 */
+  variant?: "default" | "desktop";
   /** 回退单标签标题（未传 tabs 或为空时使用） */
   title?: string;
+  /** desktop 标题右侧的项目名（无项目时不渲染） */
+  projectName?: string | null;
+  /** desktop 右侧终端面板是否打开 */
+  terminalOpen?: boolean;
+  /** desktop 终端按钮回调 */
+  onToggleTerminal?: () => void;
   /** 真实会话标签列表（零假数据：空列表仅显示当前会话标签） */
   tabs?: readonly AssistantHeaderTab[];
   onSelectTab?: (id: string) => void;
@@ -34,7 +42,11 @@ export interface AssistantHeaderProps {
  * 右侧 AI 助手顶部多会话标签栏 + 「团队」快捷入口 + 工具按钮组。
  */
 export function AssistantHeader({
+  variant = "default",
   title = "新会话",
+  projectName,
+  terminalOpen = false,
+  onToggleTerminal,
   tabs,
   onSelectTab,
   onCloseTab,
@@ -71,6 +83,53 @@ export function AssistantHeader({
 
   const resolvedTabs = normalizeAssistantTabs(tabs, title);
   const hasRealMultiTabs = Array.isArray(tabs) && tabs.length > 0;
+
+  if (variant === "desktop") {
+    const terminalLabel = terminalOpen ? "隐藏终端" : "打开终端";
+    return (
+      <div className={cn("panel__head--assistant", className)} data-ol-assistant-header="desktop">
+        <div className="desk-title">
+          <span className="desk-title__name" title={title}>{title}</span>
+          {projectName ? (
+            <span className="desk-title__proj" title={projectName}>{projectName}</span>
+          ) : null}
+        </div>
+        <div className="assistant__actions">
+          <button
+            type="button"
+            className="assistant__action ol-reading-button"
+            title="阅读设置"
+            aria-label="阅读设置"
+            onClick={() => open?.("reading")}
+          >
+            Aa
+          </button>
+          <button
+            type="button"
+            id="deskTermBtn"
+            className={cn("assistant__action desk-term-btn", terminalOpen && "is-on")}
+            title={terminalLabel}
+            aria-label={terminalLabel}
+            aria-pressed={terminalOpen}
+            onClick={() => onToggleTerminal?.()}
+          >
+            <SolarIcon name="terminal" size={15} />
+          </button>
+          <div id="capabilitiesMenuWrap" className="relative">
+            <button
+              type="button"
+              className="assistant__action"
+              title="用户习惯和规则"
+              aria-label="更多选项"
+              onClick={() => (onOpenMore ? onOpenMore() : open?.("memory"))}
+            >
+              <WorkbenchIcon name="more" size={18} />
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div

@@ -356,3 +356,168 @@
 :root:is([data-ui-mode="desktop"][data-desk-skin="v2"], :not([data-ui-mode="desktop"])[data-ide-skin="v2"])[data-ol-material="on"]:not([data-skin="on"]):not([data-game="on"])[data-ui-mode="desktop"] body:is(.has-feature-panel, .has-mpm-overlay) {
   --desk-page: var(--ol-rail);
 }
+
+/* ── desktop（Agent 模式）原版骨架：.panel.assistant + 右侧 .editorwrap ── */
+:root[data-ui-mode="desktop"] .layout.wb-body {
+  display: flex;
+  align-items: stretch;
+  flex-direction: row;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+:root[data-ui-mode="desktop"] .layout .panel.assistant {
+  --desk-side-px: 288;
+  --desk-side-w: calc(288 * 1px / var(--ui-zoom, 1));
+  --desk-panel-w: 46%;
+  order: 1;
+  flex: 1 1 auto;
+  width: auto;
+  max-width: none;
+  min-width: 0;
+  border-left: 0;
+  display: grid;
+  grid-template-columns: var(--desk-side-w) minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  background: var(--ol-paper);
+}
+
+:root[data-ui-mode="desktop"] .panel.assistant > * {
+  grid-column: 2;
+}
+
+:root[data-ui-mode="desktop"] .panel.assistant > .desk-side {
+  grid-area: 1 / 1 / -1 / 2;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+  max-width: none;
+  background: color-mix(in srgb, var(--ol-text) 3%, var(--ol-paper));
+  border-right: 1px solid var(--ol-line);
+}
+
+:root[data-ui-mode="desktop"] .panel.assistant > .panel__head--assistant {
+  grid-column: 2;
+  grid-row: 1;
+  height: 36px;
+  padding: 0 12px 0 20px;
+  border-bottom: 1px solid var(--ol-line);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+:root[data-ui-mode="desktop"] .panel.assistant > .assistant__body {
+  grid-column: 2;
+  grid-row: 2;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+:root[data-ui-mode="desktop"] .desk-title {
+  flex: 1;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+  display: flex;
+  overflow: hidden;
+}
+
+:root[data-ui-mode="desktop"] .desk-title__name {
+  font: 600 13.5px/1.3 var(--ol-ui);
+  color: var(--ol-ink);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  min-width: 0;
+  overflow: hidden;
+}
+
+:root[data-ui-mode="desktop"] .desk-title__proj {
+  font: 400 12px/1.3 var(--ol-ui);
+  color: var(--ol-muted);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  min-width: 0;
+  overflow: hidden;
+}
+
+:root[data-ui-mode="desktop"] .panel__head--assistant .assistant__actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 28px;
+  flex: none;
+  margin-left: auto;
+}
+
+:root[data-ui-mode="desktop"] .panel__head--assistant .assistant__action {
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ol-muted);
+}
+
+:root[data-ui-mode="desktop"] .panel__head--assistant .assistant__action:hover {
+  background: var(--ol-hover);
+  color: var(--ol-ink);
+}
+
+:root[data-ui-mode="desktop"] .panel__head--assistant .desk-term-btn.is-on {
+  background: var(--ol-selected);
+  color: var(--ol-ink);
+}
+
+:root[data-ui-mode="desktop"] .layout .editorwrap {
+  order: 3;
+  flex: 0 0 var(--desk-panel-w, 46%);
+  min-width: calc(320px / var(--ui-zoom, 1));
+  max-width: calc(100% - 420px / var(--ui-zoom, 1));
+  min-height: 0;
+  border-left: 1px solid var(--ol-line);
+  background: var(--ol-paper);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+:root[data-ui-mode="desktop"]:not([data-desk-panel="open"]) .layout .editorwrap {
+  display: none;
+}
+
+:root[data-ui-mode="desktop"] .layout .editorwrap #terminalPanel {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+:root[data-ui-mode="desktop"] .layout .editorwrap #terminalPanel > * {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+:root[data-ui-mode="desktop"][data-desk-side="collapsed"] .layout .panel.assistant {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+:root[data-ui-mode="desktop"][data-desk-side="collapsed"] .panel.assistant > * {
+  grid-column: 1;
+}
+
+:root[data-ui-mode="desktop"][data-desk-files="0"][data-desk-term="1"] :is(.desk-pane-head, #tabs, #editorContainer, .desk-pane-empty) {
+  display: none;
+}
