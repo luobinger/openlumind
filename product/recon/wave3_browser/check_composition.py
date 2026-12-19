@@ -21,7 +21,7 @@ def main():
     parser = argparse.ArgumentParser(description="Check independent context/browser patch order without writing either worktree")
     parser.add_argument('context_patch', type=Path)
     options = parser.parse_args()
-    browser = load(ROOT / 'product/release/frontend/patch_browser_wave3.py', 'browser_wave3')
+    browser = load(ROOT / 'design/archive/legacy-frontend-patch/patches/patch_browser_wave3.py', 'browser_wave3')
     context = load(options.context_patch, 'context_wave3')
     sources = [path.read_text() for path in (ROOT / 'product/app/dist/assets').glob('main-*.js')]
     source = next(source for source in sources if browser.OLD in source)

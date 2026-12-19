@@ -11,20 +11,23 @@ PY="./local_brain_gateway/.venv/bin/python"
 
 # Directories whose tests need a live external: reason spelled out so nobody
 # "helpfully" adds them back to CI without solving the dependency first.
-# Phase 4-B2 cutover retired legacy `app/dist` (prepare_dist.sh) in favor of pure-source
-# `app/dist-next`. When legacy `app/dist` is absent, exclude legacy `app/dist`-only audit batches:
-#   dist2 bootstrap2 brand2 stringtab2 endpoints2 managed_bootstrap
-# All gateway, protocol, prompt_v3, agent_runtime, wave3, browser_ext, and hygiene checks still run.
-if [ ! -d app/dist ]; then
-  EXCLUDE_DIRS="mse gap_v2batch clipboard secret_vault system_control browser_v3 dist2 bootstrap2 brand2 stringtab2 endpoints2 managed_bootstrap"
-  echo "[offline] INFO: legacy app/dist retired (pure-source dist-next active); excluding legacy app/dist-only batches"
-  DEFAULT_MIN_FILES=100
-  DEFAULT_MIN_COMBINED=1050
+# Phase 4-B2 retired the legacy `app/dist` chain (prepare_dist.sh / patch_*.py / ol_*.js)
+# in favor of pure-source `app/dist-next`. The retired chain is never selected again:
+# a stale untracked `app/dist` left on a developer machine must not add legacy-only
+# audit batches (dist2 bootstrap2 brand2 stringtab2 endpoints2 managed_bootstrap) or
+# `release/*/test_*.py`, nor switch the floor. This is why the decision below is static
+# instead of probing `[ -d app/dist ]` — the old probe made a dirty developer tree red
+# while a clean checkout was green (P1-3).
+EXCLUDE_DIRS="mse gap_v2batch clipboard secret_vault system_control browser_v3 dist2 bootstrap2 brand2 stringtab2 endpoints2 managed_bootstrap"
+if [ -d app/dist ]; then
+  echo "[offline] INFO: legacy app/dist present but retired; ignoring it (pure-source dist-next active)"
 else
-  EXCLUDE_DIRS="mse gap_v2batch clipboard secret_vault system_control browser_v3"
-  DEFAULT_MIN_FILES=115
-  DEFAULT_MIN_COMBINED=722
+  echo "[offline] INFO: legacy app/dist retired (pure-source dist-next active); excluding legacy app/dist-only batches"
 fi
+# Ratchet to the measured clean pure-source baseline (104 files / 1072 combined
+# assertions) so any silent test drop turns red instead of hiding in slack (P2-8).
+DEFAULT_MIN_FILES=104
+DEFAULT_MIN_COMBINED=1072
 # Historical evidence checks are archived separately from these product regressions.
 ARCHIVE_DIRS="cloudbaseline toolscatalog2 recount2"
 EXCLUDE_FILES="recon/browser_ext/test_openlumind_native_host.py recon/skills2/test_skill_inventory.py"
@@ -51,7 +54,6 @@ list_offline_files() {
     ls recon/*/test_*.py local_brain_gateway/test_lc1.py local_brain_gateway/test_brain.py \
       local_brain_gateway/test_openai_responses.py \
       openlumind_browser/test_native_host.py 2>/dev/null
-    if [ -d app/dist ]; then ls release/*/test_*.py 2>/dev/null; fi
   )
 }
 

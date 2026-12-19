@@ -323,3 +323,159 @@ test("verify-arch-boundaries intercepts all 5 violation classes via AST", () => 
   assert.match(maxLinesRes.stderr, /shared\/too-long\.ts/);
   assert.doesNotMatch(maxLinesRes.stderr, /ok\.generated\.ts/);
 });
+
+/**
+ * M6/M7/M8 回归（审核 P3 盲区）：
+ * - 模板字符串动态导入 import(`…`) 以前只认 StringLiteral 而漏判；
+ * - 路径大小写 ../App/brand 在 macOS 不敏感文件系统上解析到 app/brand，但层判定按书写大小写直接放行；
+ * - 变量/别名间接路径（const target=…; import(target)、wrapper 别名、globalThis 别名上的路径调用）以前不进入依赖图。
+ * 每条都必须命中目标规则（LAYER_DIRECTION / TAURI_IMPORT_BOUNDARY），不是无关异常。
+ */
+test("verify-arch-boundaries catches template-string, case-variant, and variable/alias indirect module paths", () => {
+  const base = {
+    "app/brand.ts": `export const APP_VERSION = "1.2.0";\n`,
+    "features/editor/api.ts": `export const editorApi = 1;\n`,
+    "features/chat/ok.ts": `export const ok = 1;\n`,
+  };
+
+  const cases = [
+    {
+      name: "M6 template-string dynamic import core→app",
+      files: {
+        ...base,
+        "core/security/bad.ts": "export const load = () => import(`../../app/brand`);\n",
+      },
+      pattern: /\[LAYER_DIRECTION\].*core\/security\/bad\.ts.*app\/brand\.ts/,
+    },
+    {
+      name: "template interpolation with const specifier",
+      files: {
+        ...base,
+        "core/security/bad.ts":
+          'const name = "brand";\nexport const load = () => import(`../../app/${name}`);\n',
+      },
+      pattern: /\[LAYER_DIRECTION\].*core\/security\/bad\.ts.*app\/brand\.ts/,
+    },
+    {
+      name: "partially-dynamic template keeps static directory prefix",
+      files: {
+        ...base,
+        "core/security/bad.ts":
+          "export const load = (name: string) => import(`../../app/${name}`);\n",
+      },
+      pattern: /\[LAYER_DIRECTION\].*core\/security\/bad\.ts.*app\//,
+    },
+    {
+      name: "M7 case-variant path resolves to canonical app/brand.ts",
+      files: {
+        ...base,
+        "core/security/bad.ts": 'import { APP_VERSION } from "../../App/brand";\nexport const v = APP_VERSION;\n',
+      },
+      pattern: /\[LAYER_DIRECTION\].*core\/security\/bad\.ts.*app\/brand\.ts/,
+    },
+    {
+      name: "case-variant @/ alias resolves to canonical target layer",
+      files: {
+        ...base,
+        "core/security/bad.ts": 'import { APP_VERSION } from "@/App/brand";\nexport const v = APP_VERSION;\n',
+      },
+      pattern: /\[LAYER_DIRECTION\].*core\/security\/bad\.ts.*app\/brand\.ts/,
+    },
+    {
+      name: "case-variant cross-feature import resolves to canonical feature",
+      files: {
+        ...base,
+        "features/chat/bad.ts": 'import { editorApi } from "../Editor/api";\nexport const v = editorApi;\n',
+      },
+      pattern: /\[NO_CROSS_FEATURE_IMPORT\].*features\/chat\/bad\.ts.*features\/editor\/api\.ts/,
+    },
+    {
+      name: "template-string Tauri import still hits whitelist rule",
+      files: {
+        "features/chat/bad.ts": "export const load = () => import(`@tauri-apps/api/core`);\n",
+      },
+      pattern: /\[TAURI_IMPORT_BOUNDARY\].*features\/chat\/bad\.ts/,
+    },
+    {
+      name: "M8 globalThis alias indirect path call",
+      files: {
+        ...base,
+        "core/security/bad.ts":
+          'const req = globalThis.__req;\nexport const load = () => req("../../app/brand");\n',
+      },
+      pattern: /\[LAYER_DIRECTION\].*core\/security\/bad\.ts.*app\/brand\.ts/,
+    },
+    {
+      name: "alias chain to globalThis loader",
+      files: {
+        ...base,
+        "core/security/bad.ts":
+          'const req = (globalThis as any).__req;\nconst load = req;\nexport const run = () => load("../../app/brand");\n',
+      },
+      pattern: /\[LAYER_DIRECTION\].*core\/security\/bad\.ts.*app\/brand\.ts/,
+    },
+    {
+      name: "variable module specifier",
+      files: {
+        ...base,
+        "core/security/bad.ts":
+          'const target = "../../app/brand";\nexport const load = () => import(target);\n',
+      },
+      pattern: /\[LAYER_DIRECTION\].*core\/security\/bad\.ts.*app\/brand\.ts/,
+    },
+    {
+      name: "alias of dynamic-import wrapper",
+      files: {
+        ...base,
+        "core/security/bad.ts":
+          'const load = (p: string) => import(p);\nexport const run = () => load("../../app/brand");\n',
+      },
+      pattern: /\[LAYER_DIRECTION\].*core\/security\/bad\.ts.*app\/brand\.ts/,
+    },
+    {
+      name: "alias of wrapper through second binding",
+      files: {
+        ...base,
+        "core/security/bad.ts":
+          'const load = (p: string) => import(p);\nconst load2 = load;\nexport const run = () => load2("../../app/brand");\n',
+      },
+      pattern: /\[LAYER_DIRECTION\].*core\/security\/bad\.ts.*app\/brand\.ts/,
+    },
+  ];
+
+  for (const testCase of cases) {
+    const res = runGateOnFixture(testCase.files);
+    assert.notEqual(res.status, 0, `${testCase.name}: expected gate failure, got:\n${res.stdout}${res.stderr}`);
+    assert.match(res.stderr, testCase.pattern, `${testCase.name}: wrong rule or target:\n${res.stderr}`);
+  }
+});
+
+test("verify-arch-boundaries keeps indirect-path detection free of false positives", () => {
+  const fixture = {
+    "app/brand.ts": `export const APP_VERSION = "1.2.0";\n`,
+    "core/helper.ts": `export const helper = 1;\n`,
+    "features/chat/parts/a.ts": `export const part = 1;\n`,
+    "core/ok.ts": [
+      '// import("../../app/brand") in a comment must stay ignored',
+      'export const text = "import(\\"../../app/brand\\")";',
+      'export const ext = () => import("react");',
+      'export const sameLayer = () => import(`./helper`);',
+      'const label = "../../app/brand";',
+      'export const unused = label.length;',
+      'const log = console.log;',
+      'log("../../app/brand");',
+      'declare const obj: { load: (p: string) => void };',
+      'const loader = obj.load;',
+      'loader("../../app/brand");',
+      'const req = globalThis.__req;',
+      'export const plain = () => req("not-a-module");',
+      'export const joined = ["..", "app"].join("/");',
+    ].join("\n"),
+    "features/chat/ok.ts": [
+      'export const local = () => import(`./parts/${name}`);',
+      'const name = "a";',
+    ].join("\n"),
+  };
+  const res = runGateOnFixture(fixture);
+  assert.equal(res.status, 0, `unexpected violations:\n${res.stdout}${res.stderr}`);
+});

@@ -13,13 +13,15 @@ Why this exists:
        left `prompt_graph.json` tail triggers and `call_command()` matching only legacy
        tool names (`run_cmd`/`git_commit`/`web_search`), skipping `bash`/`git`/`lookup`/`live`.
 
-  This test runs in `product/recon/run_offline.sh` both in CI (source-only) and locally
-  (adding live checks against `product/app/dist/assets/*.js` when present).
+  This test runs in `product/recon/run_offline.sh` as a source-only guard. Phase 4-B2
+  retired the legacy obfuscated `product/app/dist` bundle (prepare_dist.sh / patch_*.py /
+  ol_*.js are archived). A stale untracked `app/dist` on a developer machine must never
+  change what this test reads, so nothing here pulls in the archived dist-wiring test or
+  other archived patch scripts, and nothing inspects legacy dist assets (P2-9).
 """
 from __future__ import annotations
 
 import copy
-import glob
 import json
 import os
 import pathlib
@@ -41,10 +43,8 @@ TOOLS_01431_JSON = PRODUCT / "server" / "prompts" / "tools_01431.json"
 ARCHIVED_SCRIPTS = PRODUCT.parent / "design" / "archive" / "legacy-frontend-patch" / "scripts"
 MODEL_STORE_JS = ARCHIVED_SCRIPTS / "ol_model_store.js"
 MODEL_DISCOVERY_JS = ARCHIVED_SCRIPTS / "ol_model_discovery.js"
-DIST = pathlib.Path(os.environ.get("OPENLUMIND_DIST") or (PRODUCT / "app" / "dist"))
 
 sys.path.insert(0, str(PRODUCT / "local_brain_gateway"))
-sys.path.insert(0, str(PRODUCT / "release" / "frontend"))
 
 import brain  # noqa: E402
 import credentials  # noqa: E402
@@ -207,41 +207,13 @@ def extract_gateway_consumed_headers(brain_py_text: str) -> set[str]:
     }
 
 
-def extract_dist_ide_headers(dist_dir: pathlib.Path) -> set[str]:
-    import patch_brand_table  # noqa: E402
-
-    assets = dist_dir / "assets"
-    found: set[str] = set()
-    alph = set(patch_brand_table.ALPHA)
-    for path_str in sorted(glob.glob(str(assets / "main-*.js"))):
-        text = pathlib.Path(path_str).read_text(encoding="utf-8", errors="ignore")
-        found.update(re.findall(r"""['"`](x-ide-[a-z0-9-]+)['"`]""", text))
-        for tok in re.finditer(r"'([^'\\]{8,120})'", text):
-            raw = tok.group(1)
-            if not all(c in alph for c in raw):
-                continue
-            try:
-                dec = patch_brand_table.decode(raw)
-            except Exception:
-                continue
-            if dec.startswith("x-ide-") and re.fullmatch(r"x-ide-[a-z0-9-]+", dec):
-                found.add(dec)
-    return found
-
-
 def find_header_gaps(
     gateway_headers: set[str],
     rust_headers: set[str],
-    dist_headers: set[str] | None = None,
-) -> tuple[list[str], list[str], list[str]]:
+) -> tuple[list[str], list[str]]:
     missing_in_rust = sorted((gateway_headers - rust_headers) - set(LEGACY_OR_UNUSED_GATEWAY_HEADERS))
     stale_exceptions = sorted(set(LEGACY_OR_UNUSED_GATEWAY_HEADERS) & rust_headers)
-    missing_three_way = (
-        sorted((dist_headers & gateway_headers) - rust_headers)
-        if dist_headers is not None
-        else []
-    )
-    return missing_in_rust, stale_exceptions, missing_three_way
+    return missing_in_rust, stale_exceptions
 
 
 def extract_store_field_sets(store_js_text: str) -> tuple[set[str], set[str], set[str]]:
@@ -318,28 +290,21 @@ class CrossLayerContractTests(unittest.TestCase):
             self.assertRegex(code(src / 'lib.rs'), rf'\b{module}::{command}\b')
             self.assertRegex(code(src / (module + '.rs')), rf'\bfn\s+{command}\s*\(')
 
-    def test_header_contract_rust_gateway_and_dist(self) -> None:
+    def test_header_contract_rust_gateway(self) -> None:
         rust_headers = extract_rust_relayed_headers(AI_RS.read_text(encoding="utf-8"))
         gateway_headers = set()
         for source in (BRAIN_PY, BRAIN_PY.with_name('tool_policy.py')):
             gateway_headers.update(extract_gateway_consumed_headers(source.read_text(encoding='utf-8')))
-        has_dist = (DIST / "assets").is_dir()
-        dist_headers = extract_dist_ide_headers(DIST) if has_dist else None
 
-        missing, stale, three_way = find_header_gaps(gateway_headers, rust_headers, dist_headers)
+        missing, stale = find_header_gaps(gateway_headers, rust_headers)
         self.assertEqual(missing, [], f"gateway consumes x-ide-* header(s) dropped by ai.rs: {missing}")
         self.assertEqual(stale, [], f"remove already-relayed header(s) from LEGACY_OR_UNUSED_GATEWAY_HEADERS: {stale}")
-        self.assertEqual(three_way, [], f"frontend+gateway share header(s) missing from ai.rs: {three_way}")
         self.assertIn("x-ide-loadable", rust_headers)
-        if dist_headers is not None:
-            self.assertIn("x-ide-loadable", dist_headers)
 
         # Mutation self-test: dropping a relayed header must turn the gate red.
         for critical in ("x-ide-loadable", "x-ide-semantic-profile", "x-ide-tools"):
-            m_miss, _, m_3way = find_header_gaps(gateway_headers, rust_headers - {critical}, dist_headers)
+            m_miss, _ = find_header_gaps(gateway_headers, rust_headers - {critical})
             self.assertIn(critical, m_miss, f"mutation dropping {critical} survived source check")
-            if dist_headers is not None:
-                self.assertIn(critical, m_3way, f"mutation dropping {critical} survived 3-way dist check")
 
     def test_custom_model_field_contract_across_layers(self) -> None:
         store_text = MODEL_STORE_JS.read_text(encoding="utf-8")
@@ -362,23 +327,6 @@ class CrossLayerContractTests(unittest.TestCase):
         for key in REQUIRED_DISCOVERY_CONTEXT_KEYS:
             self.assertIn(key, disc_text, f"ol_model_discovery.js missing upstream context key {key}")
         self.assertIn("contexts", disc_text)
-
-        # When legacy dist is present, verify parity with shipped wire-protocol-*.js / package-*.js native whitelists.
-        has_dist = (DIST / "assets").is_dir()
-        if has_dist:
-            cand_files = sorted(
-                glob.glob(str(DIST / "assets" / "wire-protocol-*.js"))
-                + glob.glob(str(DIST / "assets" / "package-*.js"))
-            )
-            self.assertTrue(cand_files, "expected wire-protocol-*.js or package-*.js in dist/assets")
-            merged_text = "\n".join(
-                pathlib.Path(p).read_text(encoding="utf-8", errors="ignore") for p in cand_files
-            )
-            self.assertIn("t.context=", merged_text)
-            self.assertIn("t.reportedContext=", merged_text)
-            self.assertIn("t.price=", merged_text)
-            for key in REQUIRED_DISCOVERY_CONTEXT_KEYS:
-                self.assertIn(key, merged_text, f"upstream bundle chunk changed context key {key}")
 
         # Live gateway persistence check: never fabricate reportedContext=200000; support context & price + clear.
         with tempfile.TemporaryDirectory() as tmp:
@@ -589,53 +537,43 @@ class CrossLayerContractTests(unittest.TestCase):
             self.assertEqual(catalog_mobile[port_key].get("minimum"), 1024, f"mobile.{port_key} 缺 minimum=1024")
             self.assertEqual(catalog_mobile[port_key].get("maximum"), 65535, f"mobile.{port_key} 缺 maximum=65535")
 
-        has_dist = (DIST / "assets").is_dir()
-        if has_dist:
-            import test_dist_wiring  # noqa: E402
-            main_path, msg_path = test_dist_wiring.pdw.find_dist_chunks(DIST)
-            main_src = main_path.read_text(encoding="utf-8")
-            msg_src = msg_path.read_text(encoding="utf-8")
-            dkt_got = test_dist_wiring._eval_dkt(
-                main_src,
-                [("", "flet"), ("material", "flet"), ("apple", "flet"), ("fluent", "pyside")],
-            )
-            self.assertEqual(dkt_got, [{"rust": ""}, {"rust": "material"}, {"rust": "apple"}, {"rust": "fluent"}])
-            msg_got = test_dist_wiring._eval_msg_mapper(
-                msg_src,
-                [
-                    ("scaffold", {"action": "create", "path": "demo"}),
-                    ("scaffold", {"action": "web", "path": "demo", "preset": "apple", "framework": "flet"}),
-                    ("scaffold", {"action": "game", "path": "demo", "engine": "phaser"}),
-                    ("capture", {"action": "auth_matrix", "clear": True, "slots": ["user_a"]}),
-                ],
-            )
-            self.assertEqual(msg_got[0]["path"], "demo")
-            self.assertEqual(msg_got[0]["name"], "demo")
-            self.assertEqual(msg_got[1]["name"], "demo")
-            self.assertEqual(msg_got[1]["style"], "apple")
-            self.assertEqual(msg_got[2]["name"], "demo")
-            self.assertIs(msg_got[3]["clear"], True)
+    def test_voice_style_prompt_does_not_suppress_markdown(self) -> None:
+        """纯源码 voiceStylePrompt 承接旧语气补丁的契约：语气风格不得压制 Markdown 分层排版。"""
+        prompt_ts = PRODUCT / "app" / "src-next" / "features" / "chat" / "markdown" / "voiceStylePrompt.ts"
+        prompt_src = prompt_ts.read_text(encoding="utf-8")
+        forbidden = (
+            "no markdown headings",
+            "no **bold**",
+            "no numbered sections",
+            "paragraphs of talk",
+            "this wins",
+        )
+        # 旧补丁的核心事故是 natural/playful 注入了这些压制短语；检测清单本身也必须保留。
+        forbidden_m = re.search(
+            r"FORBIDDEN_VOICE_SUPPRESSION_PHRASES\s*=\s*\[(.*?)\]", prompt_src, re.S
+        )
+        self.assertIsNotNone(forbidden_m, "FORBIDDEN_VOICE_SUPPRESSION_PHRASES missing")
+        for phrase in forbidden:
+            self.assertIn(phrase, forbidden_m.group(1), f"suppression detector lost {phrase!r}")
 
-    def test_dist_voice_style_does_not_suppress_markdown(self) -> None:
-        has_dist = (DIST / "assets").is_dir()
-        if not has_dist:
-            return
-        release_frontend = PRODUCT / "release" / "frontend"
-        if str(release_frontend) not in sys.path:
-            sys.path.insert(0, str(release_frontend))
-        import patch_voice_style  # noqa: E402
-
-        main_files = sorted((DIST / "assets").glob("main-*.js"))
-        self.assertTrue(main_files, "no main-*.js in dist/assets")
-        matched = 0
-        for main_file in main_files:
-            src = main_file.read_text(encoding="utf-8")
-            _, changes, issues, has_anchors = patch_voice_style.patch_text(src, check_only=True, require_anchors=False)
-            self.assertEqual(issues, [], f"{main_file.name}: {issues}")
-            self.assertEqual(changes, 0, f"{main_file.name}: unpatched voice entries ({changes})")
-            if has_anchors:
-                matched += 1
-        self.assertGreaterEqual(matched, 1, "no main-*.js contained Lkn/Bkn voice style anchors")
+        prompts_m = re.search(
+            r"const VOICE_STYLE_PROMPTS[^=]*=\s*\{(.*?)\n\};", prompt_src, re.S
+        )
+        self.assertIsNotNone(prompts_m, "VOICE_STYLE_PROMPTS table missing")
+        prompts_body = prompts_m.group(1)
+        lowered = prompts_body.lower()
+        for phrase in forbidden:
+            self.assertNotIn(phrase, lowered, f"voice style prompt suppresses Markdown: {phrase!r}")
+        natural = re.search(r"natural:\s*'([^']*)'", prompts_body, re.S)
+        playful = re.search(r"playful:\s*'([^']*)'", prompts_body, re.S)
+        self.assertIsNotNone(natural, "natural voice prompt missing")
+        self.assertIsNotNone(playful, "playful voice prompt missing")
+        for label, match in (("natural", natural), ("playful", playful)):
+            self.assertIn(
+                "Markdown layering contract",
+                match.group(1),
+                f"{label} prompt lost the Markdown layering contract",
+            )
 
 
 if __name__ == "__main__":

@@ -4,12 +4,21 @@ import { readFileSync, writeFileSync, mkdtempSync, unlinkSync, rmdirSync } from 
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { runWithHealing } from '../../app/dist/assets/ol_model_dialog.js';
-import { createContextHost } from '../../app/dist/assets/ol_context_wave3.js';
+// 旧 app/dist 已退役（Phase 4-B2）：这两个源码脚本在归档区仍有回归价值，直接读归档源码，
+// 不再依赖残留 dist；ol_context_wave3.js 内部的相对 agent 依赖显式指回仍在维护的 release/frontend/agent。
+import { runWithHealing } from '../../../design/archive/legacy-frontend-patch/scripts/ol_model_dialog.js';
+const agentBase = new URL('../../release/frontend/agent', import.meta.url).href + '/';
+const contextHostSource = readFileSync(
+  new URL('../../../design/archive/legacy-frontend-patch/scripts/ol_context_wave3.js', import.meta.url),
+  'utf8',
+).replaceAll("from './agent/", `from '${agentBase}`);
+const { createContextHost } = await import(
+  'data:text/javascript;base64,' + Buffer.from(contextHostSource).toString('base64')
+);
 
 // 失败数必须来自真实报告。简写的 “3 failed” 会漏掉 Node 正常输出的 cancelled 0。
 for (const scenario of ['normal','user-save','cancel','conflict']) {
-  test(`A07 dist ${scenario}`, async t => {
+  test(`A07 ${scenario}`, async t => {
     const root = mkdtempSync(join(tmpdir(),'ol-rollback-'));
     const file = join(root,'value.mjs');
     const suite = join(root,'value.test.mjs');
