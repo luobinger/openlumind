@@ -115,6 +115,13 @@
       "remaining": 400,
       "plugins": { "packages": 6, "methods": 18, "added_packages": 4, "added_methods": 16, "core_drag_drop_events": 1 }
     },
+    "workbench_preview": {
+      "branch": "feat/p24-workbench-fidelity",
+      "base": "0d452ea1",
+      "scope": "Web 预览，默认 IDE 三栏。工作台模式仅在设置 → 外观 → 界面模式选择，沿用 michael-ide.ui-mode。",
+      "viewport": "1440x900",
+      "native_verified": false
+    },
     "isolated_trial": "awaiting_authorization",
     "desktop_runtime_verified": false,
     "audit_doc": "design/frontend-next/parity-gap-audit.md",

@@ -5,7 +5,7 @@
  * - 可折叠分组卡片（V3 静奢阅读配色 / 正文阅读 / 实时阅读排版预览），折叠态持久化至 ol_settings_groups_v1。
  */
 
-import { useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { Badge, Button, Separator, Slider, cn } from "../../shared/ui";
 import { SolarIcon } from "../../shared/icons";
 import {
@@ -66,16 +66,18 @@ const PALETTE_SWATCHES: readonly PaletteSwatchMeta[] = Object.freeze([
 ]);
 
 type AnchorSectionId =
+  | "appearance-layout"
+  | "appearance-summary"
   | "appearance-theme"
   | "appearance-palette"
   | "appearance-reading"
   | "appearance-sliders";
 
 const ANCHOR_PILLS: ReadonlyArray<{ id: AnchorSectionId; label: string }> = [
-  { id: "appearance-theme", label: "主题" },
+  { id: "appearance-summary", label: "正文阅读" },
+  { id: "appearance-layout", label: "界面模式" },
   { id: "appearance-palette", label: "V3 配色" },
-  { id: "appearance-reading", label: "正文阅读" },
-  { id: "appearance-sliders", label: "排版滑块" },
+  { id: "appearance-reading", label: "阅读设置" },
 ];
 
 function snapToAllowed<T extends number>(value: number, allowed: readonly T[]): T {
@@ -178,116 +180,13 @@ function ThemeThumbnailCard({
   active,
   onSelect,
 }: ThemeThumbnailCardProps) {
-  const isDark = variant === "dark";
-  const surfaceBg = isDark ? "rgb(14, 15, 17)" : "rgb(248, 249, 250)";
-  const railBg = isDark ? "rgb(22, 23, 26)" : "rgb(235, 237, 240)";
-  const dividerColor = isDark
-    ? "rgba(255, 255, 255, 0.12)"
-    : "rgba(24, 24, 26, 0.10)";
-  const barStrong = isDark
-    ? "rgba(255, 255, 255, 0.34)"
-    : "rgba(24, 24, 26, 0.32)";
-  const barMuted = isDark
-    ? "rgba(255, 255, 255, 0.14)"
-    : "rgba(24, 24, 26, 0.13)";
-  const pillSolid = isDark ? "rgb(244, 244, 246)" : "rgb(24, 24, 26)";
-
   return (
-    <button
-      type="button"
-      aria-pressed={active}
-      data-testid={`theme-card-${variant}`}
-      onClick={onSelect}
-      className="group flex cursor-pointer flex-col items-center gap-2 text-center focus:outline-none"
-    >
-      <div
-        className={cn(
-          "relative flex h-[164px] w-full overflow-hidden rounded-[12px] transition-all",
-          active
-            ? "border-2 border-[var(--accent-solid)] shadow-[0_0_0_2px_color-mix(in_srgb,var(--accent-solid)_22%,transparent),0_6px_18px_color-mix(in_srgb,var(--ol-ink)_8%,transparent)]"
-            : "border border-[var(--ol-line)] group-hover:-translate-y-0.5 group-hover:border-[color-mix(in_srgb,var(--ol-ink)_28%,transparent)]",
-        )}
-        style={{ backgroundColor: surfaceBg }}
-        aria-hidden="true"
-      >
-        {/* 左侧栏线框 */}
-        <div
-          className="flex h-full w-[26%] shrink-0 flex-col gap-2 px-3 py-4"
-          style={{
-            backgroundColor: railBg,
-            borderRight: `1px solid ${dividerColor}`,
-          }}
-        >
-          <span
-            className="h-1.5 w-[72%] rounded-full"
-            style={{ backgroundColor: barStrong }}
-          />
-          <span
-            className="h-1.5 w-[56%] rounded-full"
-            style={{ backgroundColor: barMuted }}
-          />
-          <span
-            className="h-1.5 w-[66%] rounded-full"
-            style={{ backgroundColor: barMuted }}
-          />
-          <span
-            className="h-1.5 w-[48%] rounded-full"
-            style={{ backgroundColor: barMuted }}
-          />
-        </div>
-
-        {/* 中间正文线框 */}
-        <div className="flex min-w-0 flex-1 flex-col gap-2.5 px-4 py-4">
-          <span
-            className="h-2 w-[62%] rounded-full"
-            style={{ backgroundColor: barStrong }}
-          />
-          <span
-            className="mt-1 h-1.5 w-[84%] rounded-full"
-            style={{ backgroundColor: barMuted }}
-          />
-          <span
-            className="h-1.5 w-[72%] rounded-full"
-            style={{ backgroundColor: barMuted }}
-          />
-          <span
-            className="h-1.5 w-[54%] rounded-full"
-            style={{ backgroundColor: barMuted }}
-          />
-        </div>
-
-        {/* 右侧栏线框 */}
-        <div
-          className="flex h-full w-[24%] shrink-0 flex-col justify-between px-3 py-4"
-          style={{ borderLeft: `1px solid ${dividerColor}` }}
-        >
-          <div className="flex flex-col gap-2">
-            <span
-              className="h-1.5 w-[70%] rounded-full"
-              style={{ backgroundColor: barMuted }}
-            />
-            <span
-              className="h-1.5 w-[52%] rounded-full"
-              style={{ backgroundColor: barMuted }}
-            />
-          </div>
-          <span
-            className="h-2.5 w-full rounded-full"
-            style={{ backgroundColor: pillSolid }}
-          />
-        </div>
+    <button type="button" className="wb-theme" data-testid={`theme-card-${variant}`} aria-pressed={active} onClick={onSelect}>
+      <div className={`wb-thumb wb-thumb-${variant}`} aria-hidden="true">
+        <div>{[56, 74, 66, 80, 60].map(width => <i key={width} style={{ width: width + "%" }} />)}</div>
+        <div><i /><i />{[0, 1, 2].map(row => <span key={row}><i /><i /></span>)}</div>
       </div>
-
-      <span
-        className={cn(
-          "text-[13px] transition-colors",
-          active
-            ? "font-semibold text-[var(--ol-ink)]"
-            : "font-medium text-[var(--text-muted)] group-hover:text-[var(--ol-ink)]",
-        )}
-      >
-        {label}
-      </span>
+      {label}
     </button>
   );
 }
@@ -388,6 +287,19 @@ export function AppearanceTab({ appearancePort }: SettingsTabComponentProps) {
     }
   };
 
+  useEffect(() => {
+    const entry = appearancePort?.entry;
+    if (!entry) return;
+    const id = entry === "layout" ? "appearance-layout" : "appearance-reading";
+    const key = makeSettingsGroupKey("appearance", entry === "layout" ? "界面模式" : "阅读参数");
+    setGroupCollapsed(prev => ({ ...prev, [key]: false }));
+    const frame = requestAnimationFrame(() => {
+      document.getElementById(id)?.scrollIntoView({ block: "start" });
+      if (entry === "layout") document.querySelector<HTMLSelectElement>("#appearance-layout select")?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [appearancePort?.entry, appearancePort?.request]);
+
   const updateReading = (patch: Parameters<NonNullable<typeof appearancePort>["onUpdate"]>[0]) => {
     appearancePort?.onUpdate(patch);
   };
@@ -419,7 +331,7 @@ export function AppearanceTab({ appearancePort }: SettingsTabComponentProps) {
   const effectiveCard = themeMode === "system" ? resolvedTheme : themeMode;
 
   return (
-    <div className="mx-auto flex w-full max-w-[880px] flex-col gap-5 pb-8">
+    <div className="wb-appearance mx-auto flex w-full max-w-[880px] flex-col gap-[18px] pb-8">
       {/* 顶部标题 + 副标题 */}
       <header className="flex flex-wrap items-end justify-between gap-3 border-b border-[var(--ol-line)] pb-3.5">
         <div>
@@ -463,7 +375,7 @@ export function AppearanceTab({ appearancePort }: SettingsTabComponentProps) {
 
       {/* 1. 浅色 / 深色双缩略图预览卡 + 跟随系统 & 原生材质 */}
       <section id="appearance-theme" className="flex flex-col gap-3">
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-2 gap-[18px]">
           <ThemeThumbnailCard
             variant="light"
             label="浅色"
@@ -478,6 +390,39 @@ export function AppearanceTab({ appearancePort }: SettingsTabComponentProps) {
           />
         </div>
 
+      </section>
+
+      <CollapsibleCard id="appearance-summary" title="正文阅读" countLabel="2 项"
+        collapsed={isSectionCollapsed("正文阅读")} onToggle={() => toggleSection("正文阅读")}>
+        <div className="wb-setting">
+          <div>正文字号<p>聊天正文和 AI 回复的字号（14–20 px）。</p></div>
+          <div className="wb-step">
+            <button aria-label="减小正文字号" disabled={reading.size <= 14}
+              onClick={() => updateReading({ size: snapToAllowed(reading.size - 1, SETTINGS_READING_SIZES) })}>−</button>
+            <output>{reading.size}</output>
+            <button aria-label="增大正文字号" disabled={reading.size >= 20}
+              onClick={() => updateReading({ size: snapToAllowed(reading.size + 1, SETTINGS_READING_SIZES) })}>+</button>
+          </div>
+        </div>
+        <div className="wb-setting">
+          <div>阅读设置<p>正文字体、阅读密度、宽度、行距、段间距、配色和代码主题。</p></div>
+          <button onClick={() => {
+            if (isSectionCollapsed("阅读参数")) toggleSection("阅读参数");
+            scrollToAnchor("appearance-reading");
+          }}>阅读设置 · {reading.font} · {reading.size} px</button>
+        </div>
+      </CollapsibleCard>
+
+      <CollapsibleCard id="appearance-layout" title="界面模式" countLabel="2 项"
+        collapsed={isSectionCollapsed("界面模式")} onToggle={() => toggleSection("界面模式")}>
+        <div className="wb-setting">
+          <div>布局<p>IDE 将文件、编辑器和助手并排显示。Agent 以对话为中心，左侧显示会话历史。</p></div>
+          <select aria-label="界面模式" value={appearancePort?.layout ?? "ide"}
+            onChange={e => appearancePort?.onLayout?.(e.target.value === "desktop" ? "desktop" : "ide")}>
+            <option value="ide">IDE 编辑模式</option>
+            <option value="desktop">Agent 智能模式</option>
+          </select>
+        </div>
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-[var(--ol-line)] bg-[var(--ol-card)] px-3.5 py-2">
           <div className="flex items-center gap-2.5">
             <button
@@ -511,7 +456,7 @@ export function AppearanceTab({ appearancePort }: SettingsTabComponentProps) {
             {materialActive ? "原生透明材质" : "实底模式"}
           </Badge>
         </div>
-      </section>
+      </CollapsibleCard>
 
       {/* 卡片 1 · V3 静奢阅读配色 */}
       <CollapsibleCard
@@ -581,10 +526,10 @@ export function AppearanceTab({ appearancePort }: SettingsTabComponentProps) {
       {/* 卡片 2 · 正文阅读 */}
       <CollapsibleCard
         id="appearance-reading"
-        title="正文阅读"
+        title="阅读参数"
         countLabel="6 项"
-        collapsed={isSectionCollapsed("正文阅读")}
-        onToggle={() => toggleSection("正文阅读")}
+        collapsed={isSectionCollapsed("阅读参数")}
+        onToggle={() => toggleSection("阅读参数")}
       >
         <div className="flex flex-col gap-4">
           {/* 正文字体 */}

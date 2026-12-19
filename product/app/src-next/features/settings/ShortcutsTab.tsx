@@ -30,6 +30,7 @@ const SHORTCUT_GROUPS: readonly ShortcutGroup[] = Object.freeze([
   {
     title: "搜索与导航",
     items: [
+      { keys: "⇧⌘P", label: "命令面板", description: "检索并执行工作区命令" },
       { keys: "⌘P", label: "文件快搜", description: "在当前工作区内模糊跳转文件" },
       { keys: "⌘⇧F", label: "全局搜索", description: "在工作区全部文本中检索关键字" },
     ],
@@ -37,6 +38,8 @@ const SHORTCUT_GROUPS: readonly ShortcutGroup[] = Object.freeze([
   {
     title: "面板与视图",
     items: [
+      { keys: "⌘L", label: "切换 AI 助手", description: "IDE 下显示或隐藏助手，智能模式下切换会话侧栏" },
+      { keys: "⌃⇧G", label: "打开 Git", description: "查看当前工作区版本控制" },
       { keys: "⌘B", label: "切换侧栏", description: "展开或收起左侧导航栏" },
       { keys: "⌘J", label: "切换终端", description: "展开或收起底部集成终端" },
     ],

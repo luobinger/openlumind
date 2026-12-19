@@ -24,6 +24,10 @@ export const SHORTCUT_BINDINGS: readonly ShortcutSpec[] = Object.freeze([
   { actionId: "file.save", key: "s", mod: true, label: "⌘S", allowInInput: true },
   { actionId: "file.closeTab", key: "w", mod: true, label: "⌘W", allowInInput: true },
   { actionId: "file.settings", key: ",", mod: true, label: "⌘,", allowInInput: true },
+  { actionId: "view.commands", key: "p", mod: true, shift: true, label: "⇧⌘P", allowInInput: true },
+  { actionId: "view.assistant", key: "l", mod: true, label: "⌘L", allowInInput: true },
+  { actionId: "tools.openGit", key: "g", mod: true, shift: true, label: "⌃⇧G", allowInInput: true },
+  { actionId: "view.toggleTerminal", key: "`", mod: true, label: "⌃`", allowInInput: true },
   { actionId: "view.quickOpen", key: "p", mod: true, label: "⌘P", allowInInput: true },
   {
     actionId: "view.globalSearch",

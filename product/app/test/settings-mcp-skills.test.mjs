@@ -525,16 +525,17 @@ describe("P1-4 settingsPrefs, zero plaintext secrets & no PlaceholderTab", () =>
 });
 
 describe("P1-4 menus, global shortcuts engine & WindowFrame static checks", () => {
-  test("WORKSPACE_MENUS covers all 4 groups and required actions with unique IDs", () => {
+  test("WORKSPACE_MENUS covers all 5 groups and required actions with unique IDs", () => {
     assert.deepEqual(
       WORKSPACE_MENUS.map((m) => m.label),
-      ["文件", "视图", "工具", "帮助"],
+      ["文件", "编辑", "视图", "工具", "帮助"],
     );
     const allItems = getAllMenuItems();
     const uniqueIds = new Set(allItems.map((i) => i.id));
     assert.equal(uniqueIds.size, allItems.length, "menu action IDs must be unique");
 
     const requiredActions = [
+      "edit.undo", "edit.redo", "edit.selectAll", "view.commands", "view.assistant", "view.focusChat",
       "file.openFolder",
       "file.newChat",
       "file.save",

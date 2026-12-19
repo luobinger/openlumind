@@ -29,6 +29,7 @@ import {
 export type MonacoModule = typeof Monaco;
 
 export interface EditorPanelProps {
+  readonly onDiagnostics?: (counts: DiagnosticCounts) => void;
   readonly store?: EditorStore;
   readonly lspClient?: LspClient;
   readonly workspace?: string;
@@ -82,6 +83,7 @@ function EditorPanelInner({
   ensureMonacoEnvironment,
   theme = "light",
   className,
+  onDiagnostics,
 }: EditorPanelProps) {
   const ownStore = useMemo(
     () => (externalStore ? null : createEditorStore()),
@@ -138,6 +140,8 @@ function EditorPanelInner({
     }
     return lspClient.getDiagnosticCounts(activeTab.path) ?? EMPTY_COUNTS;
   }, [activeTab, lspClient, lspSnapshot]);
+
+  useEffect(() => onDiagnostics?.(activeCounts), [activeCounts, onDiagnostics]);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const fallbackTextareaRef = useRef<HTMLTextAreaElement | null>(null);

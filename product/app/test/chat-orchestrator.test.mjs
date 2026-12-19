@@ -897,3 +897,38 @@ describe("P2-4 会话检索、重放和续写", () => {
     }
   });
 });
+
+test("Ask 按聊天请求发送，即使模型仍请求工具也不会执行桌面操作", async () => {
+  // 只改选择器文案或只改网关头，都会让 Ask 仍能调用已挂载的机器探针。
+  const requests = [];
+  let dispatched = 0;
+  const server = await startMockGateway(async (req, res) => {
+    requests.push(req.headers["x-ide-mode"]);
+    res.writeHead(200, { "Content-Type": "text/event-stream" });
+    const delta = requests.length === 1 ? {
+      tool_calls: [{ index: 0, id: "ask_probe", function: { name: "machine", arguments: '{"action":"overview"}' } }],
+    } : { content: "收到" };
+    writeSseChunk(res, { choices: [{ delta }] });
+    res.end("data: [DONE]\\n\\n");
+  });
+  const chat = new ChatOrchestrator({
+    sessionId: "execution", initialStore: createSyncStore("execution"),
+    gatewayClient: new GatewayClient({ baseUrl: server.baseUrl }),
+    offlineDemoOnGatewayUnavailable: false,
+    toolDispatch: async () => { dispatched++; return { ok: true }; },
+    machineProbe: async () => { dispatched++; return { ok: true, supported: true }; },
+  });
+  try {
+    chat.setExecutionMode("ask");
+    const result = await chat.sendMessage("只回答");
+    assert.equal(dispatched, 0);
+    assert.notEqual(result.outcome, "success");
+    assert.deepEqual(requests, ["chat"]);
+    chat.setExecutionMode("agent");
+    assert.equal((await chat.sendMessage("切回")).outcome, "success");
+    assert.deepEqual(requests, ["chat", "agent"]);
+  } finally {
+    chat.dispose();
+    await server.close();
+  }
+});

@@ -71,6 +71,10 @@ export type ReadingPreferencesPatch = Partial<ReadingPreferencesSnapshot>;
  * 由 app/ 装配层注入的外观与阅读偏好端口，彻底隔离 features/settings 与 features/preferences。
  */
 export interface AppearanceSettingsPort {
+  readonly layout?: "ide" | "desktop";
+  readonly onLayout?: (layout: "ide" | "desktop") => void;
+  readonly entry?: "layout" | "reading";
+  readonly request?: number;
   readonly snapshot: AppearanceSnapshot;
   readonly materialActive?: boolean;
   readonly storageStatus?: string;

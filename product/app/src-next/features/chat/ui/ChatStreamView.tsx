@@ -23,6 +23,9 @@ export interface ChatGateBanner {
 export type { ChatJumpTarget } from "./jumpToMessage";
 
 export interface ChatStreamViewProps {
+  modelSlot?: React.ReactNode;
+  execution?: "agent" | "ask";
+  onExecution?: (value: "agent" | "ask") => void;
   store: ChatStore;
   cardRegistry?: ContributionRegistry<CardRendererContribution>;
   voiceStyle: VoiceStyle;
@@ -61,6 +64,7 @@ function summarizeDraftPreview(draft: PendingStreamDraft): string {
 }
 
 function ChatStreamViewInner({
+  modelSlot, execution, onExecution,
   store,
   cardRegistry,
   voiceStyle,
@@ -228,53 +232,10 @@ function ChatStreamViewInner({
       ) : null}
 
       {isEmpty ? (
-        <div className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto px-6 py-8">
-          <div className="flex w-full max-w-[740px] flex-col items-center">
-            <div className="mb-6 flex items-center justify-center gap-2.5">
-              <span
-                aria-hidden="true"
-                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--ol-soft)]/70 text-[var(--ol-muted)]"
-              >
-                <SolarIcon name="assistant" size={15} />
-              </span>
-              <h1 className="text-center text-[28px] font-semibold tracking-tight text-[var(--ol-ink)]">
-                openlumind，接下来做什么？
-              </h1>
-            </div>
-
-            <ChatComposer
-              layout="floating"
-              status={snapshot.status}
-              voiceStyle={voiceStyle}
-              contextUsedTokens={contextUsedTokens}
-              contextWindowTokens={contextWindowTokens}
-              onSend={handleSend}
-              onPickAttachments={onPickAttachments}
-              loadAttachmentPaths={loadAttachmentPaths}
-              externalAttachmentPaths={externalAttachmentPaths}
-              onExternalAttachmentPathsHandled={onExternalAttachmentPathsHandled}
-              onStop={onStop}
-              onChangeVoiceStyle={onChangeVoiceStyle}
-              onCompact={onCompact}
-              onRunDemo={demoHandler}
-            />
-
-            {demoHandler ? (
-              <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-                <button
-                  type="button"
-                  onClick={demoHandler}
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[var(--ol-line)]/70 bg-transparent px-3 py-1 text-[12px] text-[var(--ol-muted)] transition-colors hover:border-[var(--ol-line)] hover:bg-[var(--ol-soft)]/60 hover:text-[var(--ol-ink)]"
-                >
-                  <SolarIcon name="beaker" size={13} />
-                  <span>一键演示流式 + 工具门禁 + 8 类卡片</span>
-                </button>
-              </div>
-            ) : null}
-          </div>
+        <div className="wb-opening flex items-center justify-center gap-2.5">
+          <h1>openlumind，接下来做什么？</h1>
         </div>
       ) : (
-        <>
           <div
             ref={scrollRef}
             onScroll={handleScroll}
@@ -296,8 +257,10 @@ function ChatStreamViewInner({
             </div>
           </div>
 
+      )}
           <ChatComposer
-            layout="docked"
+            modelSlot={modelSlot} execution={execution} onExecution={onExecution}
+            layout={isEmpty ? "floating" : "docked"}
             status={snapshot.status}
             voiceStyle={voiceStyle}
             contextUsedTokens={contextUsedTokens}
@@ -312,8 +275,6 @@ function ChatStreamViewInner({
             onCompact={onCompact}
             onRunDemo={demoHandler}
           />
-        </>
-      )}
     </section>
   );
 }

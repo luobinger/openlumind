@@ -23,13 +23,16 @@ import {
   X,
 } from "lucide-react";
 import { ErrorBoundary } from "../../shared/ErrorBoundary";
-import { Button, cn } from "../../shared/ui";
+import { SolarIcon } from "../../shared/icons";
+import { WorkbenchIcon } from "../../shared/icons/WorkbenchIcon";
+import { cn } from "../../shared/ui";
 import { ContextMenu, type ContextMenuEntry } from "../../shared/ui/ContextMenu";
 import type { FileTreeNode } from "./types";
 import { createWorkspaceStore, type WorkspaceStore } from "./workspaceStore";
 
 export interface FileTreePanelProps {
   readonly store?: WorkspaceStore;
+  readonly onOpenFolder?: () => void;
   readonly onOpenFile?: (absPath: string) => void;
   readonly className?: string;
 }
@@ -316,7 +319,7 @@ function FileTreeRow({
   );
 }
 
-function FileTreePanelInner({ store: injectedStore, onOpenFile, className }: FileTreePanelProps) {
+function FileTreePanelInner({ store: injectedStore, onOpenFile, onOpenFolder, className }: FileTreePanelProps) {
   const ownedStore = useMemo(() => (injectedStore ? null : createWorkspaceStore()), [injectedStore]);
   const store = injectedStore ?? ownedStore!;
 
@@ -360,9 +363,9 @@ function FileTreePanelInner({ store: injectedStore, onOpenFile, className }: Fil
     [state.rootPath],
   );
 
-  const handleOpenFolder = () => {
+  const handleOpenFolder = onOpenFolder ?? (() => {
     void store.pickAndOpenWorkspace().catch(() => {});
-  };
+  });
 
   const handleStartCreate = (kind: "file" | "dir", parentDir: string) => {
     setConfirmDeletePath(null);
@@ -540,62 +543,18 @@ function FileTreePanelInner({ store: injectedStore, onOpenFile, className }: Fil
       data-ol-file-tree-panel="true"
       className={cn("flex min-h-0 flex-1 flex-col overflow-hidden", className)}
     >
-      {/* 顶部工具栏：当前项目名 + 打开文件夹 + 刷新 + 新建文件/文件夹 */}
-      <div className="flex h-8 shrink-0 items-center justify-between gap-1 border-b border-[var(--ol-line)] px-2.5">
-        <span
-          title={state.rootPath ?? "未打开项目"}
-          className="truncate text-[11.5px] font-semibold text-[var(--ol-ink)]"
-        >
-          {state.rootName ?? "工作区"}
-        </span>
-
-        <div className="flex shrink-0 items-center gap-0.5">
-          <button
-            type="button"
-            title="打开文件夹"
-            aria-label="打开文件夹"
-            onClick={handleOpenFolder}
-            className="cursor-pointer rounded-[5px] p-1 text-[var(--ol-muted)] hover:bg-[var(--ol-hover)] hover:text-[var(--ol-ink)]"
-          >
-            <FolderOpen size={13} />
+      <div className="wb-tree-bar">
+        <span className="truncate" title={state.rootPath ?? undefined}>{state.rootName || "未打开文件夹"}</span>
+        <div className="flex shrink-0 gap-0.5">
+          {state.rootPath && <button title="切换文件夹" onClick={handleOpenFolder}><SolarIcon name="folder" size={15} /></button>}
+          <button title="新建文件" disabled={!state.rootPath} onClick={() => state.rootPath && handleStartCreate("file", state.rootPath)}>
+            <SolarIcon name="new-file" size={15} />
           </button>
-          <button
-            type="button"
-            title="刷新目录"
-            aria-label="刷新目录"
-            disabled={!state.rootPath || state.loading}
-            onClick={() => void store.refreshDir().catch(() => {})}
-            className="cursor-pointer rounded-[5px] p-1 text-[var(--ol-muted)] hover:bg-[var(--ol-hover)] hover:text-[var(--ol-ink)] disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            <RefreshCw size={13} />
+          <button title="新建文件夹" disabled={!state.rootPath} onClick={() => state.rootPath && handleStartCreate("dir", state.rootPath)}>
+            <SolarIcon name="new-folder" size={15} />
           </button>
-          <button
-            type="button"
-            title="新建文件"
-            aria-label="新建文件"
-            disabled={!state.rootPath}
-            onClick={() => {
-              if (state.rootPath) {
-                handleStartCreate("file", state.rootPath);
-              }
-            }}
-            className="cursor-pointer rounded-[5px] p-1 text-[var(--ol-muted)] hover:bg-[var(--ol-hover)] hover:text-[var(--ol-ink)] disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            <FilePlus size={13} />
-          </button>
-          <button
-            type="button"
-            title="新建文件夹"
-            aria-label="新建文件夹"
-            disabled={!state.rootPath}
-            onClick={() => {
-              if (state.rootPath) {
-                handleStartCreate("dir", state.rootPath);
-              }
-            }}
-            className="cursor-pointer rounded-[5px] p-1 text-[var(--ol-muted)] hover:bg-[var(--ol-hover)] hover:text-[var(--ol-ink)] disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            <FolderPlus size={13} />
+          <button title="刷新目录" disabled={!state.rootPath || state.loading} onClick={() => void store.refreshDir().catch(() => {})}>
+            <SolarIcon name="refresh" size={15} />
           </button>
         </div>
       </div>
@@ -669,23 +628,14 @@ function FileTreePanelInner({ store: injectedStore, onOpenFile, className }: Fil
       {!state.rootPath ? (
         <div
           data-ol-workspace-empty="true"
-          className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3"
+          className="min-h-0 flex-1 overflow-y-auto pt-1"
         >
-          <div className="rounded-[var(--ol-radius)] border border-[var(--ol-line)] bg-[var(--ol-card)] p-3 text-center">
-            <div className="text-[12.5px] font-semibold text-[var(--ol-ink)]">尚未打开工作区</div>
-            <p className="mt-1 text-[11.5px] text-[var(--ol-muted)]">
-              选择一个本地项目目录以加载真实文件树与监听变更。
-            </p>
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={handleOpenFolder}
-              disabled={state.loading}
-              className="mt-3 w-full gap-1.5"
-            >
-              <FolderOpen size={14} />
-              <span>{state.loading ? "正在打开…" : "打开文件夹"}</span>
-            </Button>
+          <div className="wb-empty">
+            <WorkbenchIcon name="folderArt" size={96} />
+            <p>打开一个文件夹以开始。</p>
+            <button className="wb-primary" onClick={handleOpenFolder} disabled={state.loading}>
+              {state.loading ? "正在打开…" : "打开文件夹…"}
+            </button>
           </div>
 
           {state.recentWorkspaces.length > 0 ? (

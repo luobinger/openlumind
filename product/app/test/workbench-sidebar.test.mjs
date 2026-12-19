@@ -249,7 +249,7 @@ describe("P1-C static architecture and visual token guards", () => {
     assert.match(wbSrc, /w-80 xl:w-96 min-w-0 shrink-0 flex-col overflow-hidden/);
   });
 
-  test("UI-1: WindowFrame is 44px, IDE uses 3-column layout without Sidebar overlap, and statusbar is 24px", () => {
+  test("UI-1: WindowFrame is 44px, IDE uses 3-column layout without Sidebar overlap, and statusbar is 26px", () => {
     const windowFrameSrc = readFileSync(
       join(APP_ROOT, "src-next", "app", "WindowFrame.tsx"),
       "utf8",
@@ -265,7 +265,7 @@ describe("P1-C static architecture and visual token guards", () => {
       "utf8",
     );
     assert.match(wbSrc, /w-\[250px\]/);
-    assert.match(wbSrc, /h-\[24px\]/);
+    assert.match(wbSrc.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, ""), /<footer\s+data-ol-statusbar="true"[^>]+h-\[26px\]/);
   });
 
   test("P0-5: WorkbenchCanvas reads gitBranch dynamically and desktop hides demo button", () => {
@@ -319,4 +319,20 @@ describe("P1-C static architecture and visual token guards", () => {
       );
     }
   });
+});
+
+test("布局沿用既有值，缺失或无效时才回退到 IDE，读取不重置旧选择", async () => {
+  // 曾经每次挂载都写死 IDE，从设置切到智能模式后刷新就丢失。
+  const { readLayout, saveLayout } = await import("../src-next/app/layoutPreference.ts");
+  const storage = new MemoryStorage();
+  assert.equal(readLayout(storage), "ide");
+  storage.setItem("michael-ide.ui-mode", "desktop");
+  assert.equal(readLayout(storage), "desktop");
+  assert.equal(saveLayout("ide", storage).ok, true);
+  assert.equal(storage.getItem("michael-ide.ui-mode"), "ide");
+  assert.equal(saveLayout("desktop", storage).ok, true);
+  assert.equal(readLayout(storage), "desktop");
+  storage.setItem("michael-ide.ui-mode", "unsupported");
+  assert.equal(readLayout(storage), "ide");
+  assert.equal(storage.getItem("michael-ide.ui-mode"), "unsupported");
 });

@@ -7,7 +7,8 @@ import {
   type DragEvent,
   type KeyboardEvent,
 } from "react";
-import { Paperclip, X } from "lucide-react";
+import { WorkbenchIcon } from "../../../shared/icons/WorkbenchIcon";
+import { X } from "lucide-react";
 import { SolarIcon } from "../../../shared/icons";
 import { cn } from "../../../shared/ui";
 import type { ChatTurnStatus } from "../engine";
@@ -29,6 +30,9 @@ const VOICE_STYLE_OPTIONS: ReadonlyArray<{ id: VoiceStyle; label: string }> = [
 ];
 
 export interface ChatComposerProps {
+  modelSlot?: React.ReactNode;
+  execution?: "agent" | "ask";
+  onExecution?: (value: "agent" | "ask") => void;
   status: ChatTurnStatus;
   voiceStyle: VoiceStyle;
   contextUsedTokens?: number;
@@ -52,6 +56,7 @@ export interface ChatComposerProps {
 }
 
 export function ChatComposer({
+  modelSlot, execution = "agent", onExecution,
   status,
   voiceStyle,
   contextUsedTokens = 0,
@@ -294,11 +299,18 @@ export function ChatComposer({
       onDrop={handleDrop}
       data-ol-dragging={isDragging ? "true" : undefined}
       className={cn(
-        "relative flex w-full flex-col rounded-[18px] border border-[var(--ol-line)] bg-[var(--ol-card)] px-4 py-3 shadow-[var(--ol-float)] transition-colors focus-within:border-[var(--accent)]/60",
+        "wb-composer",
         isDragging && "border-dashed border-[var(--accent)] bg-[var(--ol-soft)]/50",
         layout === "floating" ? className : undefined,
       )}
     >
+      {layout === "floating" && <svg className="wb-mascot" aria-hidden="true" width="36" height="39" viewBox="0 0 12 13" shapeRendering="crispEdges">
+        <path className="hat" d="M3 0h6v3H3zM2 3h8v1H2z"/>
+        <path className="red" d="M3 2h2v1H3z"/><path className="gold" d="M5 2h2v1H5z"/><path className="green" d="M7 2h2v1H7z"/>
+        <path className="body" d="M2 4h8v1h1v2h1v2h-1v1H1V9H0V7h1V5h1z"/>
+        <path className="shade" d="M10 6h1v4h-1zM2 10h8v1H2zM2 11h2v2H2zM8 11h2v2H8z"/>
+        <path className="eyes" d="M3 6h1v2H3zM8 6h1v2H8z"/>
+      </svg>}
       <input
         ref={fileInputRef}
         type="file"
@@ -364,6 +376,7 @@ export function ChatComposer({
       ) : null}
 
       <textarea
+        data-chat-input
         ref={textareaRef}
         rows={1}
         value={draft}
@@ -373,173 +386,54 @@ export function ChatComposer({
         }}
         onPaste={handlePaste}
         onKeyDown={handleKeyDown}
-        placeholder={isDragging ? "松开以添加附件或图片…" : "请输入消息…（支持粘贴/拖拽图片与文件）"}
+        placeholder={isDragging ? "松开以添加附件或图片…" : "请输入消息…"}
         aria-label="对话输入框"
         className="max-h-[180px] min-h-[26px] w-full resize-none border-0 bg-transparent p-0 text-[14px] leading-relaxed text-[var(--ol-ink)] outline-none placeholder:text-[var(--ol-muted)]/75"
       />
 
-      <div className="mt-2.5 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1 text-[12px] text-[var(--ol-muted)]">
-          <div ref={menuRef} className="relative">
-            <button
-              type="button"
-              onClick={() => setMenuOpen((prev) => !prev)}
-              aria-label="更多操作"
-              aria-expanded={menuOpen}
-              title="更多操作"
-              className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-[16px] leading-none text-[var(--ol-muted)] transition-colors hover:bg-[var(--ol-soft)] hover:text-[var(--ol-ink)]"
-            >
-              <span aria-hidden="true">+</span>
-            </button>
-
-            {menuOpen ? (
-              <div
-                role="menu"
-                aria-label="快捷操作菜单"
-                className="absolute bottom-full left-0 z-20 mb-2 min-w-[228px] rounded-[12px] border border-[var(--ol-line)] bg-[var(--ol-card)] p-1.5 shadow-[var(--ol-float)]"
-              >
-                <button
-                  type="button"
-                  role="menuitem"
-                  disabled={isStreaming || isCompacting}
-                  onClick={() => void handleAddAttachmentClick()}
-                  className="flex w-full cursor-pointer items-center gap-2 rounded-[8px] px-2.5 py-1.5 text-left text-[12px] text-[var(--ol-text)] transition-colors hover:bg-[var(--ol-soft)] hover:text-[var(--ol-ink)] disabled:cursor-not-allowed disabled:opacity-45"
-                >
-                  <Paperclip className="h-3.5 w-3.5 text-[var(--ol-muted)]" />
-                  <span>添加附件或图片</span>
-                </button>
-                {onRunDemo ? (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    disabled={isStreaming}
-                    onClick={() => {
-                      setMenuOpen(false);
-                      onRunDemo();
-                    }}
-                    className="flex w-full cursor-pointer items-center gap-2 rounded-[8px] px-2.5 py-1.5 text-left text-[12px] text-[var(--ol-text)] transition-colors hover:bg-[var(--ol-soft)] hover:text-[var(--ol-ink)] disabled:cursor-not-allowed disabled:opacity-45"
-                  >
-                    <SolarIcon name="beaker" size={13} className="text-[var(--ol-muted)]" />
-                    <span>演示流式 + 工具 + 8 类卡片</span>
-                  </button>
-                ) : null}
-                {onCompact ? (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    disabled={isStreaming || isCompacting}
-                    onClick={() => {
-                      setMenuOpen(false);
-                      onCompact();
-                    }}
-                    className="flex w-full cursor-pointer items-center gap-2 rounded-[8px] px-2.5 py-1.5 text-left text-[12px] text-[var(--ol-text)] transition-colors hover:bg-[var(--ol-soft)] hover:text-[var(--ol-ink)] disabled:cursor-not-allowed disabled:opacity-45"
-                  >
-                    <SolarIcon name="archive" size={13} className="text-[var(--ol-muted)]" />
-                    <span>{isCompacting ? "压缩中…" : "轻量压缩上下文"}</span>
-                  </button>
-                ) : null}
-              </div>
-            ) : null}
-          </div>
-
-          <button
-            type="button"
-            disabled={isStreaming || isCompacting}
-            onClick={() => void handleAddAttachmentClick()}
-            aria-label="添加附件或图片"
-            title="添加附件或图片（支持剪贴板粘贴与拖拽）"
-            className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-[var(--ol-muted)] transition-colors hover:bg-[var(--ol-soft)] hover:text-[var(--ol-ink)] disabled:cursor-not-allowed disabled:opacity-45"
-          >
-            <Paperclip className="h-3.5 w-3.5" />
+      <div className="wb-composer-tools">
+        <button type="button" title="添加文件（支持粘贴和拖放）" aria-label="添加附件或图片"
+          disabled={isStreaming || isCompacting} onClick={() => void handleAddAttachmentClick()}>
+          <WorkbenchIcon name="attach" size={18} />
+        </button>
+        <div ref={menuRef} className="relative">
+          <button type="button" className="wb-execution" aria-label="切换 AI 执行方式" aria-expanded={menuOpen}
+            onClick={() => setMenuOpen(!menuOpen)}>
+            <WorkbenchIcon name="agent" size={13} />{execution === "agent" ? "Agent" : "Ask"}<WorkbenchIcon name="down" size={12} />
           </button>
-
-          <label
-            title="切换回复语气"
-            className="relative inline-flex cursor-pointer items-center gap-1 rounded-full px-2 py-1 text-[12px] text-[var(--ol-muted)] transition-colors hover:bg-[var(--ol-soft)] hover:text-[var(--ol-ink)]"
-          >
-            <span>语气</span>
-            <span className="font-medium text-[var(--ol-text)]">{currentVoiceLabel}</span>
-            <SolarIcon name="caret" size={11} className="opacity-70" />
-            <select
-              aria-label="语气风格"
-              value={voiceStyle}
-              onChange={(e) => onChangeVoiceStyle(e.target.value as VoiceStyle)}
-              className="absolute inset-0 h-full w-full cursor-pointer appearance-none opacity-0"
-            >
-              {VOICE_STYLE_OPTIONS.map((opt) => (
-                <option key={opt.id} value={opt.id}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          {onCompact ? (
-            <button
-              type="button"
-              disabled={isStreaming || isCompacting}
-              onClick={onCompact}
-              aria-label={isCompacting ? "压缩中" : "轻量压缩"}
-              title={
-                isCompacting
-                  ? "压缩中…"
-                  : `当前上下文 ${usedK}k / ${totalK}k (${ratio}%) · 点击轻量压缩`
-              }
-              className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-full px-2 text-[11px] tabular-nums text-[var(--ol-muted)]/60 transition-colors hover:bg-[var(--ol-soft)] hover:text-[var(--ol-ink)] disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              <SolarIcon name="archive" size={11} />
-              <span>{isCompacting ? "压缩中…" : `${usedK}k/${totalK}k`}</span>
+          {menuOpen && <div className="wb-popup wb-execution-menu">
+            {(["ask", "agent"] as const).map(value =>
+              <button key={value} aria-pressed={execution === value} disabled={isStreaming || isCompacting}
+                onClick={() => { onExecution?.(value); setMenuOpen(false); }}>
+                {value === "ask" ? "Ask · 仅问答" : "Agent · 可调用桌面工具"}
+              </button>)}
+            <hr />
+            <label>语气 · {currentVoiceLabel}
+              <select aria-label="语气风格" value={voiceStyle}
+                onChange={e => onChangeVoiceStyle(e.target.value as VoiceStyle)}>
+                {VOICE_STYLE_OPTIONS.map(opt => <option key={opt.id} value={opt.id}>{opt.label}</option>)}
+              </select>
+            </label>
+            <button disabled={isStreaming || isCompacting || !onCompact}
+              onClick={() => { setMenuOpen(false); onCompact?.(); }}
+              title={`当前上下文 ${usedK}k / ${totalK}k (${ratio}%)`}>
+              {isCompacting ? "压缩中…" : `轻量压缩 · ${usedK}k/${totalK}k`}
             </button>
-          ) : (
-            <span
-              title={`当前上下文窗口占用 (${ratio}%)`}
-              className="px-1.5 text-[11px] tabular-nums text-[var(--ol-muted)]/60"
-            >
-              {usedK}k/{totalK}k
-            </span>
-          )}
+            {onRunDemo && <button onClick={onRunDemo}>运行演示</button>}
+          </div>}
         </div>
-
-        <div className="flex items-center gap-1.5">
-          {isStreaming ? (
-            <button
-              type="button"
-              onClick={onStop}
-              aria-label="停止生成"
-              title="停止生成"
-              className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full bg-[var(--ol-ink)] text-[var(--ol-card)] transition-opacity hover:opacity-85"
-            >
-              <span className="h-2.5 w-2.5 rounded-[2px] bg-current" aria-hidden="true" />
-            </button>
-          ) : (
-            <button
-              type="button"
-              disabled={!hasPayload || isCompacting}
-              onClick={submitDraft}
-              aria-label="发送"
-              title="发送"
-              className={cn(
-                "flex h-8 w-8 items-center justify-center rounded-full transition-colors",
-                hasPayload && !isCompacting
-                  ? "cursor-pointer bg-[var(--ol-ink)] text-[var(--ol-card)] hover:bg-[var(--accent-solid)] hover:text-[var(--accent-on)]"
-                  : "cursor-not-allowed bg-[var(--ol-soft)] text-[var(--ol-muted)]/55",
-              )}
-            >
-              <SolarIcon name="arrow-up" size={15} />
-            </button>
-          )}
-        </div>
+        {modelSlot}
+        <button disabled title="语音输入尚未接入" className="wb-voice"><WorkbenchIcon name="mic" size={17} /></button>
+        {isStreaming ? (
+          <button className="wb-send" onClick={onStop} aria-label="停止生成">■</button>
+        ) : (
+          <button className="wb-send" disabled={!hasPayload || isCompacting} onClick={submitDraft} aria-label="发送">
+            <WorkbenchIcon name="send" size={18} />
+          </button>
+        )}
       </div>
     </div>
   );
 
-  if (layout === "floating") {
-    return card;
-  }
-
-  return (
-    <div className={cn("shrink-0 px-4 pt-2 pb-4", className)}>
-      <div className="mx-auto w-full max-w-[760px]">{card}</div>
-    </div>
-  );
+  return <div className={cn("wb-composer-wrap", layout === "floating" && "wb-floating", className)}>{card}</div>;
 }

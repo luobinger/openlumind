@@ -295,7 +295,7 @@
   height: 1.4em;
   vertical-align: -.33em;
   margin-right: .36em;
-  background: url('/logo.png') center / contain no-repeat;
+  background: url('../../../public/logo.png') center / contain no-repeat;
 }
 
 :root:not([data-game="on"]) .layout :is(.welcome p, .empty p, .desk-pane-empty__body, .desk-empty__text) {

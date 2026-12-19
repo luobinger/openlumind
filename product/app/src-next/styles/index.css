@@ -9,3 +9,5 @@
 @import "./workbench/preferences.css";
 @import "./workbench/cards.css";
 @import "./workbench/settings.css";
+@import "./workbench/ide.css";
+@import "./workbench/appearance.css";

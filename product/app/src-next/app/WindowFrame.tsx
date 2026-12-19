@@ -1,309 +1,100 @@
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-  type ReactNode,
-} from "react";
-import type { AppModeId, ModeContribution } from "../core/registry/contributions";
-import type { ContributionRegistry } from "../core/registry/registry";
-import { SolarIcon, type SolarIconName } from "../shared/icons";
-import { Button, cn } from "../shared/ui";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { SolarIcon } from "../shared/icons";
+import { WorkbenchIcon } from "../shared/icons/WorkbenchIcon";
 import { WORKSPACE_MENUS, type MenuActionId, type MenuId } from "./menus";
+import avatar from "../../../release/frontend/superadmin-avatar.webp";
 
 export interface WindowFrameProps {
-  /** 微内核 `modes` 注册表，顶栏模式胶囊完全由注册表驱动 */
-  modesRegistry: ContributionRegistry<ModeContribution>;
-  /** 当前激活的工作区模式 */
-  activeMode: AppModeId;
-  /** 切换工作区模式回调 */
-  onSelectMode: (modeId: AppModeId) => void;
-  /** 是否在左侧预留 macOS 红绿灯安全区（默认 true 以匹配 macOS 预览） */
   isMacOs?: boolean;
-  /** 左侧栏是否展开 */
-  sidebarOpen?: boolean;
-  /** 切换左侧栏回调 */
-  onToggleSidebar?: () => void;
-  /** 右侧栏是否展开 */
-  rightPanelOpen?: boolean;
-  /** 切换右侧栏回调 */
-  onToggleRightPanel?: () => void;
-  /** 当前解析后的深浅主题 */
-  resolvedTheme?: "light" | "dark";
-  /** 快速切换深浅主题回调 */
-  onToggleTheme?: () => void;
-  /** 打开设置页回调 */
-  onOpenSettings?: () => void;
-  /** 顶栏下拉菜单项点击回调 */
+  desktop: boolean;
+  assistantOpen: boolean;
+  settingsOpen: boolean;
+  sidebarOpen: boolean;
+  onToggleSidebar: () => void;
   onMenuAction?: (actionId: MenuActionId) => void;
-  /** 顶栏右侧 AgentBar 胶囊插槽 */
-  agentBarSlot?: ReactNode;
-  /** 可选窗口标题或工作区名称 */
-  title?: string;
-  className?: string;
+  quickSettings: ReactNode;
+  onPopupChange: (open: boolean) => void;
+  hasDocument: boolean;
+  notifications: string;
 }
 
-function renderModeIcon(icon: ModeContribution["icon"]) {
-  if (!icon) {
-    return null;
-  }
-  if (typeof icon === "string") {
-    return <SolarIcon name={icon as SolarIconName} size={14} />;
-  }
-  return icon;
-}
-
-/**
- * macOS 红绿灯窗口顶栏框架：
- * - 左侧严格预留 `calc(84px / var(--ui-zoom, 1))` 红绿灯安全区；
- * - 中央消费微内核 `modes` 注册表渲染模式切换胶囊；
- * - 右侧提供侧栏、深浅主题、设置（⌘,）与右栏开关。
- */
 export function WindowFrame({
-  modesRegistry,
-  activeMode,
-  onSelectMode,
-  isMacOs = true,
-  sidebarOpen = true,
-  onToggleSidebar,
-  rightPanelOpen = false,
-  onToggleRightPanel,
-  resolvedTheme = "light",
-  onToggleTheme,
-  onOpenSettings,
-  onMenuAction,
-  agentBarSlot,
-  title = "OpenLumind",
-  className,
+  isMacOs, desktop, assistantOpen, settingsOpen, sidebarOpen, onToggleSidebar, onMenuAction, quickSettings,
+  onPopupChange, hasDocument, notifications,
 }: WindowFrameProps) {
-  const [openMenuId, setOpenMenuId] = useState<MenuId | null>(null);
-  const menuBarRef = useRef<HTMLDivElement | null>(null);
-
+  const [menu, setMenu] = useState<MenuId | "quick" | "notifications" | null>(null);
+  const bar = useRef<HTMLElement>(null);
   useEffect(() => {
-    if (!openMenuId || typeof window === "undefined") {
-      return;
-    }
-    const handlePointerDown = (event: MouseEvent) => {
-      if (menuBarRef.current && event.target instanceof Node) {
-        if (!menuBarRef.current.contains(event.target)) {
-          setOpenMenuId(null);
-        }
-      }
+    onPopupChange(!!menu);
+    if (!menu) return;
+    const outside = (e: PointerEvent) => {
+      if (!bar.current?.contains(e.target as Node) || !(e.target as Element).closest("[data-popup]")) setMenu(null);
     };
-    const handleKeyDown = (event: KeyboardEvent) => {
+    const close = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault();
-        setOpenMenuId(null);
+        setMenu(null);
       }
     };
-    window.addEventListener("mousedown", handlePointerDown);
-    window.addEventListener("keydown", handleKeyDown);
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("keydown", close);
     return () => {
-      window.removeEventListener("mousedown", handlePointerDown);
-      window.removeEventListener("keydown", handleKeyDown);
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("keydown", close);
     };
-  }, [openMenuId]);
+  }, [menu, onPopupChange]);
+  useEffect(() => setMenu(null), [settingsOpen]);
 
-  const subscribe = useCallback(
-    (onStoreChange: () => void) => {
-      const disposable = modesRegistry.onDidChange(onStoreChange);
-      return () => disposable.dispose();
-    },
-    [modesRegistry],
-  );
-
-  const modes = useSyncExternalStore(
-    subscribe,
-    modesRegistry.getSnapshot,
-    modesRegistry.getSnapshot,
-  );
-
-  return (
-    <header
-      data-tauri-drag-region
-      data-ol-window-frame="true"
-      className={cn(
-        "titlebar relative flex h-[44px] shrink-0 select-none items-center justify-between gap-2 border-b border-[var(--ol-line)] bg-transparent px-3 text-[var(--ol-ink)]",
-        className,
-      )}
-    >
-      {/* 左侧：macOS 红绿灯安全区 + 侧栏折叠开关 + 克制品牌/轻量菜单 */}
-      <div className="flex min-w-0 flex-1 items-center gap-1.5" data-tauri-drag-region>
-        {isMacOs ? (
-          <div
-            aria-hidden="true"
-            data-ol-traffic-lights-safe-area="true"
-            data-tauri-drag-region
-            className="h-full shrink-0"
-            style={{ width: "calc(84px / var(--ui-zoom, 1))" }}
-          />
-        ) : null}
-
-        <Button
-          variant="icon"
-          size="sm"
-          aria-label={sidebarOpen ? "收起侧边栏" : "展开侧边栏"}
-          aria-pressed={sidebarOpen}
-          title={sidebarOpen ? "收起侧边栏" : "展开侧边栏"}
-          onClick={onToggleSidebar}
-          className={cn(
-            "h-7 w-7 text-[var(--ol-muted)] hover:text-[var(--ol-ink)]",
-            sidebarOpen && "text-[var(--ol-ink)]",
-          )}
-        >
-          <SolarIcon name="sidebar-left" size={16} />
-        </Button>
-
-        <span
-          data-tauri-drag-region
-          className="truncate px-1 text-[12.5px] font-medium text-[var(--ol-muted)]"
-        >
-          {title}
-        </span>
-
-        <div
-          ref={menuBarRef}
-          className="relative hidden items-center gap-0.5 md:flex"
-          role="menubar"
-          aria-label="工作区快捷菜单"
-        >
-          {WORKSPACE_MENUS.map((menu) => {
-            const isOpen = openMenuId === menu.id;
-            return (
-              <div key={menu.id} className="relative">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  role="menuitem"
-                  aria-haspopup="menu"
-                  aria-expanded={isOpen}
-                  data-menu-trigger={menu.id}
-                  onClick={() => setOpenMenuId(isOpen ? null : menu.id)}
-                  onMouseEnter={() => {
-                    if (openMenuId !== null && openMenuId !== menu.id) {
-                      setOpenMenuId(menu.id);
-                    }
-                  }}
-                  className={cn(
-                    "h-6 px-1.5 text-[12px] font-normal text-[var(--ol-muted)] hover:text-[var(--ol-ink)]",
-                    isOpen && "bg-[var(--ol-hover)] text-[var(--ol-ink)]",
-                  )}
-                >
-                  {menu.label}
-                </Button>
-
-                {isOpen ? (
-                  <div
-                    role="menu"
-                    aria-label={`${menu.label}菜单`}
-                    data-menu-popup={menu.id}
-                    className="absolute top-[calc(100%+4px)] left-0 z-50 min-w-[208px] rounded-[10px] border border-[var(--ol-line)] bg-[var(--ol-card)] p-1 shadow-[var(--ol-float)]"
-                  >
-                    {menu.items.map((item) => (
-                      <div key={item.id}>
-                        {item.dividerBefore ? (
-                          <div className="my-1 h-px bg-[var(--ol-line)]" role="separator" />
-                        ) : null}
-                        <button
-                          type="button"
-                          role="menuitem"
-                          data-menu-action={item.id}
-                          title={item.hint}
-                          onClick={() => {
-                            setOpenMenuId(null);
-                            onMenuAction?.(item.id);
-                          }}
-                          className="flex w-full cursor-pointer items-center justify-between gap-4 rounded-[7px] px-2.5 py-1.5 text-left text-[12.5px] text-[var(--ol-text)] transition-colors hover:bg-[var(--ol-hover)] hover:text-[var(--ol-ink)] focus-visible:outline-2 focus-visible:outline-[var(--ol-cool)]"
-                        >
-                          <span className="truncate">{item.label}</span>
-                          {item.shortcut ? (
-                            <span className="shrink-0 font-mono text-[11px] text-[var(--ol-muted)]">
-                              {item.shortcut}
-                            </span>
-                          ) : null}
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                ) : null}
-              </div>
-            );
-          })}
-        </div>
+  return <header ref={bar} data-tauri-drag-region data-ol-window-frame="true"
+    className="titlebar wb-frame h-[44px]" inert={settingsOpen}>
+    {isMacOs && <div data-tauri-drag-region data-ol-traffic-lights-safe-area="true" style={{ width: "calc(84px / var(--ui-zoom, 1))" }} />}
+    <button className="wb-rail-toggle" title="切换侧边栏" aria-pressed={sidebarOpen} onClick={onToggleSidebar}>
+      <SolarIcon name="sidebar-left" />
+    </button>
+    <nav role="menubar" aria-label="主菜单">
+      {WORKSPACE_MENUS.map(group => <div key={group.id} data-popup className="relative">
+        <button role="menuitem" aria-expanded={menu === group.id} aria-haspopup="menu"
+          onMouseDown={e => e.preventDefault()}
+          onMouseEnter={() => { if (WORKSPACE_MENUS.some(item => item.id === menu)) setMenu(group.id); }}
+          onClick={() => setMenu(menu === group.id ? null : group.id)}>{group.label}</button>
+        {menu === group.id && <div role="menu" className="wb-popup wb-menu" aria-label={group.label + "菜单"}>
+          {group.items.map(item => <div key={item.id}>
+            {item.dividerBefore && <hr />}
+            <button role="menuitem" disabled={!hasDocument && (item.id === "file.save" || item.id === "file.closeTab")}
+              data-menu-action={item.id} title={item.hint}
+              onMouseDown={e => e.preventDefault()}
+              onClick={() => { setMenu(null); onMenuAction?.(item.id); }}>
+              {item.label}<span>{item.shortcut}</span>
+            </button>
+          </div>)}
+        </div>}
+      </div>)}
+    </nav>
+    <div className="min-w-0 flex-1 self-stretch" data-tauri-drag-region />
+    <div className="wb-tools">
+      <button title={desktop ? "切换会话侧栏" : assistantOpen ? "关闭 AI 助手" : "打开 AI 助手"} aria-pressed={assistantOpen} onClick={() => onMenuAction?.("view.assistant")}>
+        <SolarIcon name={assistantOpen ? "sidebar-right-on" : "sidebar-right"} size={20} />
+      </button>
+      {!desktop && <div className="wb-run">
+        <button disabled title="调试面板尚未接入"><SolarIcon name="bug" size={20} /></button>
+        <button disabled title="暂不支持直接运行文件，请使用终端"><WorkbenchIcon name="play" size={20} /></button>
+      </div>}
+      <button className="wb-db" disabled title="数据库工具尚未接入"><SolarIcon name="lu-database" size={20} /></button>
+      <button title="切换终端 (⌃`)" onClick={() => onMenuAction?.("view.toggleTerminal")}><SolarIcon name="terminal" size={20} /></button>
+      <div data-popup className="relative wb-notifications">
+        <button title="通知" aria-expanded={menu === "notifications"} onClick={() => setMenu(menu === "notifications" ? null : "notifications")}>
+          <SolarIcon name="bell" size={20} />
+        </button>
+        {menu === "notifications" && <div className="wb-popup wb-notice">{notifications}</div>}
       </div>
-
-      {/* 右侧：紧凑模式分段开关 + 极简模型触发器 + 主题/设置/右栏图标按钮 */}
-      <div className="flex shrink-0 items-center justify-end gap-1" data-tauri-drag-region>
-        <nav
-          aria-label="工作区模式切换"
-          role="tablist"
-          className="uim-switch flex items-center gap-0.5 rounded-[var(--ol-radius-pill)] border border-[var(--ol-line)] bg-[var(--ol-rail)]/80 p-0.5"
-        >
-          {modes.map((mode) => {
-            const isActive = mode.id === activeMode;
-            return (
-              <button
-                key={mode.id}
-                type="button"
-                role="tab"
-                aria-selected={isActive}
-                data-mode-id={mode.id}
-                onClick={() => onSelectMode(mode.id)}
-                className={cn(
-                  "inline-flex h-6 cursor-pointer items-center gap-1 rounded-[var(--ol-radius-pill)] px-2.5 text-[11.5px] font-medium transition-[background-color,color] duration-150",
-                  "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--ol-cool)]",
-                  isActive
-                    ? "bg-[var(--ol-hover)] text-[var(--ol-ink)]"
-                    : "text-[var(--ol-muted)] hover:text-[var(--ol-ink)]",
-                )}
-              >
-                {renderModeIcon(mode.icon)}
-                <span>{mode.title}</span>
-              </button>
-            );
-          })}
-        </nav>
-
-        {agentBarSlot ? <div className="flex items-center">{agentBarSlot}</div> : null}
-
-        <Button
-          variant="icon"
-          size="sm"
-          aria-label={resolvedTheme === "dark" ? "切换到亮色主题" : "切换到暗色主题"}
-          title={resolvedTheme === "dark" ? "切换到亮色主题" : "切换到暗色主题"}
-          onClick={onToggleTheme}
-          className="h-7 w-7 text-[var(--ol-muted)] hover:text-[var(--ol-ink)]"
-        >
-          <SolarIcon name="appearance" size={15} />
-        </Button>
-
-        <Button
-          variant="icon"
-          size="sm"
-          aria-label="打开设置"
-          title="设置 (⌘,)"
-          onClick={onOpenSettings}
-          className="h-7 w-7 text-[var(--ol-muted)] hover:text-[var(--ol-ink)]"
-        >
-          <SolarIcon name="gear" size={15} />
-        </Button>
-
-        <Button
-          variant="icon"
-          size="sm"
-          aria-label={rightPanelOpen ? "收起右侧预览栏" : "展开右侧预览栏"}
-          aria-pressed={rightPanelOpen}
-          title={rightPanelOpen ? "收起右侧预览栏" : "展开右侧预览栏"}
-          onClick={onToggleRightPanel}
-          className={cn(
-            "h-7 w-7 text-[var(--ol-muted)] hover:text-[var(--ol-ink)]",
-            rightPanelOpen && "bg-[var(--ol-hover)] text-[var(--accent-solid)]",
-          )}
-        >
-          <SolarIcon name={rightPanelOpen ? "sidebar-right-on" : "sidebar-right"} size={16} />
-        </Button>
+      <div data-popup className="relative">
+        <button title="设置" aria-label="设置" aria-expanded={menu === "quick"} onClick={() => setMenu(menu === "quick" ? null : "quick")}>
+          <img src={avatar} alt="" width={26} height={26} className="rounded-full" />
+        </button>
+        {menu === "quick" && <div className="wb-popup wb-quick" onClick={e => {
+          if ((e.target as Element).closest("[data-dismiss]")) setMenu(null);
+        }}>{quickSettings}</div>}
       </div>
-    </header>
-  );
+    </div>
+  </header>;
 }

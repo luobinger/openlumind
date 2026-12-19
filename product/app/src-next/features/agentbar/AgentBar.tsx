@@ -21,6 +21,7 @@ import {
 
 export interface AgentBarProps extends AgentBarInputState {
   readonly model?: AgentBarModel;
+  readonly compact?: boolean;
   readonly hideModeToggle?: boolean;
   readonly onOpenModels?: () => void;
   readonly onToggleWorkspaceMode?: (nextMode: AgentWorkspaceMode) => void;
@@ -35,6 +36,7 @@ const MODE_LABELS: Readonly<Record<string, string>> = {
 
 function AgentBarInner({
   model: externalModel,
+  compact,
   hideModeToggle = false,
   activeModelName,
   contextWindowTokens,
@@ -88,6 +90,16 @@ function AgentBarInner({
   const effectiveBadgeCount = effectiveToolsCount + effectiveGatesCount;
   const effectiveMode = externalModel ? snapshot.workspaceMode : (workspaceMode ?? snapshot.workspaceMode);
   const modeLabel = MODE_LABELS[effectiveMode] ?? String(effectiveMode).toUpperCase();
+
+  if (compact) {
+    const label = effectiveModelName === "未选择模型" ? "选择模型" : effectiveModelName;
+    return <button className="wb-model" type="button"
+      title={`${label} · ${effectiveContextLabel} · ${gatewayMeta.label} · 工具 ${effectiveToolsCount} · 待确认 ${effectiveGatesCount}`}
+      onClick={() => onOpenModels ? onOpenModels() : internalModel.openModelDialog()}>
+      <SolarIcon name="cpu" size={14} /><span className="truncate">{label}</span><SolarIcon name="caret" size={14} />
+      {effectiveBadgeCount > 0 && <Badge>{effectiveBadgeCount}</Badge>}
+    </button>;
+  }
 
   return (
     <div

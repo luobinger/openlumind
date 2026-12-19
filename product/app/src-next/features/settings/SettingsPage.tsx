@@ -1,7 +1,7 @@
 /**
  * 全窗口设置主组件：
  * - 右上角极简 × 关闭按钮 + Esc 快捷键退出；
- * - 左栏 220px 可折叠导航（窄条模式持久写入 ol_settings_nav_collapsed_v1）+ 搜索框 + 4 固定分组（搜索自动展开）；
+ * - 左栏 244px 可折叠导航（窄条模式持久写入 ol_settings_nav_collapsed_v1）+ 搜索框 + 4 固定分组（搜索自动展开）；
  * - 右侧内容区从 ContributionRegistry<SettingsTabContribution> 动态加载激活页签，包独立 ErrorBoundary。
  */
 
@@ -95,6 +95,7 @@ export function SettingsPage({
     setActiveTabId(initialTabId);
   }, [initialTabId, tabRequest]);
   const [searchQuery, setSearchQuery] = useState<string>("");
+  const [narrowMenu, setNarrowMenu] = useState(false);
   const [railCollapsed, setRailCollapsed] = useState<boolean>(() =>
     readSettingsRailCollapsed(storage),
   );
@@ -205,16 +206,17 @@ export function SettingsPage({
         style={{
           gridTemplateColumns: railCollapsed
             ? "58px minmax(0, 1fr)"
-            : "220px minmax(0, 1fr)",
+            : "var(--settings-width, 244px) minmax(0, 1fr)",
         }}
       >
         {/* 左栏导航 */}
         <aside
           aria-label="设置导航"
+          data-expanded={narrowMenu}
           data-rail-collapsed={railCollapsed ? "1" : "0"}
           className="flex min-h-0 flex-col border-r border-[var(--ol-line)] bg-[var(--ol-rail)]"
         >
-          <div className="flex items-center gap-1.5 px-2.5 pt-3 pb-2">
+          <div className="wb-search-row flex items-center gap-1.5 px-2.5 pt-3 pb-2">
             {!railCollapsed ? (
               <div className="feature-search flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-[9px] border border-[var(--border-subtle)] bg-[var(--surface-card)] px-2.5">
                 <SolarIcon
@@ -226,7 +228,7 @@ export function SettingsPage({
                   type="search"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.currentTarget.value)}
-                  placeholder="搜索设置..."
+                  placeholder="搜索设置"
                   aria-label="搜索设置"
                   className="feature-search__input min-w-0 flex-1 bg-transparent text-[13px] text-[var(--ol-ink)] placeholder:text-[var(--text-muted)] focus:outline-none"
                 />
@@ -246,7 +248,12 @@ export function SettingsPage({
             <Button
               variant="icon"
               size="sm"
-              onClick={handleToggleRail}
+              onClick={() => {
+                if (window.matchMedia("(max-width: 760px)").matches) {
+                  if (railCollapsed) handleToggleRail();
+                  setNarrowMenu(!narrowMenu);
+                } else handleToggleRail();
+              }}
               aria-label={railCollapsed ? "展开设置导航栏" : "折叠设置导航栏"}
               title={railCollapsed ? "展开导航" : "折叠为窄条"}
               data-testid="settings-rail-toggle"
@@ -305,15 +312,15 @@ export function SettingsPage({
 
                     {!isGroupCollapsed ? (
                       <div className="mt-0.5 flex flex-col gap-0.5">
-                        {groupTabs.map((tab) => {
+                        {[...groupTabs].sort((a,b) => Number(b.id === "general") - Number(a.id === "general")).map((tab) => {
                           const isActive = resolvedActiveTab?.id === tab.id;
                           return (
                             <button
                               key={tab.id}
                               type="button"
                               aria-current={isActive ? "page" : undefined}
-                              title={railCollapsed ? tab.title : undefined}
-                              onClick={() => setActiveTabId(tab.id)}
+                              aria-label={tab.title} title={tab.title}
+                              onClick={() => { setActiveTabId(tab.id); setNarrowMenu(false); }}
                               className={cn(
                                 "relative flex w-full cursor-pointer items-center gap-2.5 rounded-[7px] px-2.5 py-1.5 text-left text-[13.5px] transition-colors",
                                 railCollapsed && "justify-center px-0",
@@ -348,7 +355,7 @@ export function SettingsPage({
         </aside>
 
         {/* 右侧内容区：右上角极简关闭按钮 + 独立 ErrorBoundary 隔离 */}
-        <main className="relative min-h-0 overflow-y-auto bg-[var(--ol-paper)] px-6 py-7 md:px-12">
+        <main className="relative min-h-0 min-w-0 overflow-y-auto bg-[var(--ol-paper)] px-4 pt-9 md:px-12">
           {onClose ? (
             <button
               type="button"
@@ -356,7 +363,7 @@ export function SettingsPage({
               aria-label="关闭设置"
               title="关闭设置 (Esc)"
               data-testid="settings-back-btn"
-              className="absolute top-3.5 right-4 z-10 inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-[7px] text-base leading-none text-[var(--text-muted)] transition-colors hover:bg-[var(--ol-hover)] hover:text-[var(--ol-ink)]"
+              className="fixed top-[57px] right-4 z-10 inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-[7px] text-base leading-none text-[var(--text-muted)] transition-colors hover:bg-[var(--ol-hover)] hover:text-[var(--ol-ink)]"
             >
               ×
             </button>

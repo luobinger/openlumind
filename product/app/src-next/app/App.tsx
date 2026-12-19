@@ -7,7 +7,8 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { BRAND_NAME } from "@/app/brand";
+import { AssistantHeader, Commands, QuickSettings } from "./WorkbenchActions";
+import { readLayout, saveLayout, type LayoutMode } from "./layoutPreference";
 import {
   createAppKernel,
   createAppearanceSettingsPort,
@@ -16,7 +17,7 @@ import {
 import type { MenuActionId } from "@/app/menus";
 import { installGlobalShortcuts, type ShortcutActionId } from "@/app/shortcuts";
 import { WindowFrame } from "@/app/WindowFrame";
-import type { AppModeId } from "@/core/registry";
+
 import { AgentBar } from "@/features/agentbar";
 import { EmbeddedBrowserPanel } from "@/features/browser/EmbeddedBrowserPanel";
 import {
@@ -76,11 +77,31 @@ export function App() {
 
 function KernelApp() {
   const [kernel] = useState(() => createAppKernel());
-  const [activeMode, setActiveMode] = useState<AppModeId>("ide");
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [activeMode, setActiveMode] = useState<LayoutMode>(() => readLayout());
+  const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth >= 940);
+  const [commands, setCommands] = useState(false);
+  const [popup, setPopup] = useState(false);
+  const [diagnostics, setDiagnostics] = useState({ error: 0, warning: 0 });
+  const [entry, setEntry] = useState<"layout" | "reading" | undefined>();
+  const [execution, setExecution] = useState<"agent" | "ask">("agent");
+  const hasDocument = useSyncExternalStore(useCallback((notify) => {
+    const sub = kernel.editorStore.subscribe(notify);
+    return () => sub.dispose();
+  }, [kernel]), () => !!kernel.editorStore.getSnapshot().activeTab);
+  useEffect(() => {
+    document.documentElement.dataset.uiMode = activeMode;
+    kernel.agentBarModel.update({ workspaceMode: activeMode });
+  }, [activeMode, kernel]);
+
+  useEffect(() => {
+    const media = matchMedia("(min-width: 940px)");
+    const adjust = () => setSidebarOpen(media.matches);
+    media.addEventListener("change", adjust);
+    return () => media.removeEventListener("change", adjust);
+  }, []);
   const [rightPanelOpen, setRightPanelOpen] = useState(false);
   const [leftTab, setLeftTab] = useState<IdeLeftTab>("files");
-  const [centerTab, setCenterTab] = useState<IdeCenterTab>("editor");
+  const [centerTab, setCenterTab] = useState<IdeCenterTab>("split");
   const [rightTab, setRightTab] = useState<IdeRightTab>("browser");
   const [terminalOpen, setTerminalOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -163,11 +184,6 @@ function KernelApp() {
   useEffect(() => {
     const scopeStore = new DisposableStore();
 
-    scopeStore.add(
-      kernel.eventBus.on("mode:changed", ({ mode }) => {
-        setActiveMode(mode as AppModeId);
-      }),
-    );
 
     scopeStore.add(
       kernel.chatOrchestrator.subscribeMeta(() => {
@@ -205,19 +221,19 @@ function KernelApp() {
         onAttachFiles(paths) {
           if (paths.length === 0) return;
           setSettingsOpen(false);
-          setCenterTab((prev) => (prev === "split" ? prev : "chat"));
+          setRightPanelOpen(false);
+          setCenterTab("split");
           setDroppedAttachmentPaths((prev) =>
             prev ? Array.from(new Set([...prev, ...paths])) : [...paths],
           );
         },
         onEditorFileDropped() {
           setSettingsOpen(false);
-          setActiveMode("ide");
-          setCenterTab((prev) => (prev === "split" || prev === "chat" ? "split" : "editor"));
+          setCenterTab(window.innerWidth <= 720 ? "editor" : "split");
+          if (window.innerWidth < 940) setSidebarOpen(false);
         },
         onWorkspaceDropped() {
           setSettingsOpen(false);
-          setActiveMode("ide");
           setSidebarOpen(true);
           setLeftTab("files");
         },
@@ -250,10 +266,14 @@ function KernelApp() {
   }, [kernel]);
 
   const handleSelectMode = useCallback(
-    (modeId: AppModeId) => {
+    (modeId: LayoutMode) => {
       const previousMode = activeMode;
+      const result = saveLayout(modeId);
+      if (!result.ok) setSessionError("界面模式仅本次生效，无法保存到本机。");
       setActiveMode(modeId);
-      setSettingsOpen(false);
+      setRightPanelOpen(false);
+      setCenterTab("split");
+      setSidebarOpen(window.innerWidth >= 940);
       kernel.eventBus.emit("mode:changed", { mode: modeId, previousMode });
     },
     [activeMode, kernel],
@@ -287,7 +307,10 @@ function KernelApp() {
       return;
     }
     setSessionError(null);
-    if (activeMode === "ide") setCenterTab((tab) => tab === "split" ? tab : "chat");
+    if (activeMode === "ide") {
+      setRightPanelOpen(false);
+      setCenterTab("split");
+    }
     const project = workspaceSnapshot.rootPath ?? "";
     void kernel.sessionsStore
       .createSession({ project, mode: activeMode === "ide" ? "ide" : "chat" })
@@ -298,6 +321,7 @@ function KernelApp() {
     (sessionId: string, sequence?: number) => {
       setSettingsOpen(false);
       setSessionError(null);
+      if (window.innerWidth < 940) setSidebarOpen(false);
       const snap = kernel.sessionsStore.getSnapshot();
       const hit = snap.searchHits.find((candidate) =>
         candidate.sessionId === sessionId && (sequence === undefined || candidate.index === sequence),
@@ -346,16 +370,18 @@ function KernelApp() {
 
   const handleOpenSettingsTab = useCallback((tabId = "appearance") => {
     setSettingsRequest((request) => request + 1);
-    setSettingsTabId(tabId);
+    const section = tabId === "layout" || tabId === "reading" ? tabId : undefined;
+    setEntry(section);
+    setSettingsTabId(section ? "appearance" : tabId);
     setSettingsOpen(true);
   }, []);
 
   const handleOpenFile = useCallback(
     (absPath: string) => {
       setSettingsOpen(false);
-      setActiveMode("ide");
-      setCenterTab((prev) => (prev === "split" ? prev : "editor"));
-      void kernel.editorStore.openFile(absPath);
+      setCenterTab(window.innerWidth <= 720 ? "editor" : "split");
+      if (window.innerWidth < 940) setSidebarOpen(false);
+      void kernel.editorStore.openFile(absPath).catch(e => setSessionError(String(e)));
     },
     [kernel],
   );
@@ -363,23 +389,57 @@ function KernelApp() {
   const handleOpenLocation = useCallback(
     (absPath: string, line: number, column: number) => {
       setSettingsOpen(false);
-      setActiveMode("ide");
-      setCenterTab((prev) => (prev === "split" ? prev : "editor"));
-      void kernel.editorStore.revealLocation(absPath, line, column);
+      setCenterTab(window.innerWidth <= 720 ? "editor" : "split");
+      if (window.innerWidth < 940) setSidebarOpen(false);
+      void kernel.editorStore.revealLocation(absPath, line, column).catch(e => setSessionError(String(e)));
     },
     [kernel],
   );
 
   const handleAction = useCallback(
     (actionId: ShortcutActionId | MenuActionId) => {
+      setCommands(false);
       switch (actionId) {
+        case "edit.undo":
+        case "edit.redo":
+        case "edit.selectAll":
+          if (!document.execCommand(actionId.slice(5))) setSessionError("请先聚焦可编辑的文本。");
+          break;
+        case "view.commands":
+          setCommands(true);
+          break;
+        case "view.editor":
+          if (activeMode !== "ide") { handleOpenSettingsTab("layout"); break; }
+          setSettingsOpen(false);
+          setCenterTab(window.innerWidth <= 720 ? "editor" : "split");
+          setRightPanelOpen(false);
+          break;
+        case "view.focusChat":
+          setRightPanelOpen(false);
+          setSettingsOpen(false);
+          setCenterTab("split");
+          if (window.innerWidth < 940) setSidebarOpen(false);
+          requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>("[data-chat-input]")?.focus());
+          break;
+        case "view.assistant":
+          if (activeMode === "desktop") { handleToggleSidebar(); break; }
+          setRightPanelOpen(false);
+          setCenterTab(tab => rightPanelOpen || (tab !== "split" && tab !== "chat") ? "split" : "editor");
+          break;
         case "file.openFolder":
-          void kernel.workspaceStore.pickAndOpenWorkspace().catch(() => {});
+          if (!kernel.isTauriRuntime) {
+            setSessionError("网页预览无法打开本地项目，请在桌面端选择文件夹。");
+            break;
+          }
+          void kernel.workspaceStore.pickAndOpenWorkspace().then(root => {
+            if (root) { setSidebarOpen(true); setLeftTab("files"); }
+          }).catch(error => setSessionError(String(error)));
           break;
         case "file.newChat":
           handleNewSession();
           break;
         case "file.save": {
+          if (activeMode !== "ide" || settingsOpen) break;
           const activeTabId = kernel.editorStore.getSnapshot().activeTabId;
           if (activeTabId) {
             void kernel.editorStore.saveTab(activeTabId);
@@ -387,6 +447,7 @@ function KernelApp() {
           break;
         }
         case "file.closeTab": {
+          if (activeMode !== "ide" || settingsOpen) break;
           const activeTabId = kernel.editorStore.getSnapshot().activeTabId;
           if (activeTabId) {
             kernel.editorStore.closeTab(activeTabId);
@@ -394,10 +455,11 @@ function KernelApp() {
           break;
         }
         case "file.settings":
-          setSettingsOpen((prev) => !prev);
+          if (settingsOpen) setSettingsOpen(false);
+          else handleOpenSettingsTab();
           break;
         case "view.toggleMode":
-          handleSelectMode(activeMode === "ide" ? "desktop" : "ide");
+          handleOpenSettingsTab("layout");
           break;
         case "view.toggleSidebar":
           handleToggleSidebar();
@@ -407,21 +469,18 @@ function KernelApp() {
           break;
         case "view.toggleTerminal":
           setSettingsOpen(false);
-          if (activeMode !== "ide") {
-            handleSelectMode("ide");
-            setTerminalOpen(true);
-          } else {
-            setTerminalOpen((prev) => !prev);
-          }
+          if (activeMode !== "ide") { handleOpenSettingsTab("layout"); break; }
+          if (window.innerWidth <= 720) { setCenterTab("editor"); setSidebarOpen(false); setRightPanelOpen(false); }
+          else if (centerTab === "chat") setCenterTab("split");
+          setTerminalOpen(prev => !prev);
           break;
         case "view.quickOpen":
+          if (activeMode !== "ide") { handleOpenSettingsTab("layout"); break; }
           kernel.searchStore.setQuickOpenOpen(true);
           break;
         case "view.globalSearch":
           setSettingsOpen(false);
-          if (activeMode !== "ide") {
-            handleSelectMode("ide");
-          }
+          if (activeMode !== "ide") { handleOpenSettingsTab("layout"); break; }
           setSidebarOpen(true);
           setLeftTab("search");
           break;
@@ -433,17 +492,14 @@ function KernelApp() {
           break;
         case "tools.openGit":
           setSettingsOpen(false);
-          if (activeMode !== "ide") {
-            handleSelectMode("ide");
-          }
+          if (activeMode !== "ide") { handleOpenSettingsTab("layout"); break; }
           setSidebarOpen(true);
           setLeftTab("git");
           break;
         case "tools.openWorkflow":
           setSettingsOpen(false);
-          if (activeMode !== "ide") {
-            handleSelectMode("ide");
-          }
+          if (activeMode !== "ide") { handleOpenSettingsTab("layout"); break; }
+          setRightPanelOpen(false);
           setCenterTab("workflow");
           break;
         case "tools.openExtensions":
@@ -451,9 +507,8 @@ function KernelApp() {
           break;
         case "tools.openRea":
           setSettingsOpen(false);
-          if (activeMode !== "ide") {
-            handleSelectMode("ide");
-          }
+          if (activeMode !== "ide") { handleOpenSettingsTab("layout"); break; }
+          setRightPanelOpen(false);
           setCenterTab("rea");
           break;
         case "help.shortcuts":
@@ -467,6 +522,7 @@ function KernelApp() {
           void kernel.updater.checkForUpdates();
           break;
         case "ui.escape":
+          if (commands) break;
           if (searchSnapshot.quickOpenOpen) {
             kernel.searchStore.setQuickOpenOpen(false);
           } else if (modelDialogOpen) {
@@ -483,7 +539,9 @@ function KernelApp() {
       activeMode,
       handleNewSession,
       handleOpenSettingsTab,
-      handleSelectMode,
+      centerTab,
+      commands,
+      rightPanelOpen,
       handleToggleRightPanel,
       handleToggleSidebar,
       handleToggleTheme,
@@ -495,35 +553,31 @@ function KernelApp() {
   );
 
   useEffect(() => {
+    const focusFromWelcome = (event: KeyboardEvent) => {
+      if (event.key !== "Enter" || event.isComposing || event.defaultPrevented ||
+          event.altKey || event.metaKey || event.ctrlKey || event.shiftKey || event.target !== document.body ||
+          settingsOpen || modelDialogOpen || commands || popup || searchSnapshot.quickOpenOpen ||
+          !document.querySelector(".wb-welcome")) return;
+      event.preventDefault();
+      handleAction("view.focusChat");
+    };
+    window.addEventListener("keydown", focusFromWelcome);
     const sub = installGlobalShortcuts({
       onAction: (actionId) => {
         handleAction(actionId);
       },
     });
-    return () => sub.dispose();
-  }, [handleAction]);
+    return () => {
+      sub.dispose();
+      window.removeEventListener("keydown", focusFromWelcome);
+    };
+  }, [handleAction, settingsOpen, modelDialogOpen, commands, popup, searchSnapshot.quickOpenOpen]);
 
-  const handleQuickAction = useCallback(
-    (actionId: string) => {
-      if (actionId === "open-settings") {
-        handleOpenSettingsTab("appearance");
-      } else if (actionId === "ide" || actionId === "desktop") {
-        handleSelectMode(actionId);
-      } else if (actionId === "load-monaco") {
-        void kernel.lazyRuntimes.loadMonaco();
-      } else if (actionId === "load-terminal") {
-        void kernel.lazyRuntimes.loadTerminal();
-      } else if (actionId === "load-3d") {
-        void kernel.lazyRuntimes.loadThree();
-      }
-    },
-    [handleOpenSettingsTab, handleSelectMode, kernel],
-  );
-
-  const appearancePort = useMemo(
-    () => createAppearanceSettingsPort(kernel.preferences, materialActive),
-    [kernel.preferences, materialActive, prefsSnapshot],
-  );
+  const handleQuickAction = useCallback((id: string) => handleAction(id as MenuActionId), [handleAction]);
+  const appearancePort = useMemo(() => ({
+    ...createAppearanceSettingsPort(kernel.preferences, materialActive),
+    layout: activeMode, onLayout: handleSelectMode, entry, request: settingsRequest,
+  }), [kernel, materialActive, prefsSnapshot, activeMode, handleSelectMode, entry, settingsRequest]);
 
   const appMetadata = useMemo(() => getAppMetadata(), []);
 
@@ -626,8 +680,28 @@ function KernelApp() {
     [kernel.isTauriRuntime],
   );
 
+  const sidebar = (
+    <ErrorBoundary scope="sidebar">
+      <Sidebar
+        sessions={sidebarSessions}
+        activeSessionId={activeSessionId}
+        loading={sessionsSnapshot.loading || sessionsSnapshot.searching}
+        initialQuery={sessionsSnapshot.searchQuery}
+        error={sessionsSnapshot.error}
+        accountLabel={accountLabel}
+        onSelectSession={handleSelectSession}
+        onNewSession={handleNewSession}
+        onRenameSession={handleRenameSession}
+        onDeleteSession={handleDeleteSession}
+        onForkSession={handleForkSession}
+        onSearchChange={kernel.isTauriRuntime ? handleSearchSessions : undefined}
+        onRetry={handleRetrySessions}
+        onOpenSettings={() => handleOpenSettingsTab()}
+      />
+    </ErrorBoundary>
+  );
   const currentApproval = approvalQueue[0] ?? null;
-  const overlayObscured =
+  const overlayObscured = popup || commands ||
     settingsOpen ||
     modelDialogOpen ||
     searchSnapshot.quickOpenOpen ||
@@ -638,26 +712,17 @@ function KernelApp() {
       <div className="flex h-screen w-screen flex-col overflow-hidden bg-[var(--ol-bg)] text-[var(--ol-ink)]">
         <ErrorBoundary scope="window-frame">
           <WindowFrame
-            modesRegistry={kernel.registries.modes}
-            activeMode={activeMode}
-            onSelectMode={handleSelectMode}
+            desktop={activeMode === "desktop"}
+            isMacOs={kernel.isTauriRuntime && /Mac/.test(navigator.platform)}
+            settingsOpen={settingsOpen}
+            hasDocument={activeMode === "ide" && hasDocument}
             sidebarOpen={sidebarOpen}
             onToggleSidebar={handleToggleSidebar}
-            rightPanelOpen={rightPanelOpen}
-            onToggleRightPanel={handleToggleRightPanel}
-            resolvedTheme={prefsSnapshot.resolvedTheme}
-            onToggleTheme={handleToggleTheme}
-            onOpenSettings={() => setSettingsOpen((prev) => !prev)}
-            onMenuAction={(actionId) => handleAction(actionId)}
-            agentBarSlot={
-              <AgentBar
-                model={kernel.agentBarModel}
-                hideModeToggle
-                onOpenModels={() => setModelDialogOpen(true)}
-                onToggleWorkspaceMode={(mode) => handleSelectMode(mode)}
-              />
-            }
-            title={BRAND_NAME}
+            assistantOpen={activeMode === "desktop" ? sidebarOpen : !rightPanelOpen && (centerTab === "split" || centerTab === "chat")}
+            notifications={sessionError || dropError || updaterState.error || updaterState.message || "暂无通知"}
+            onPopupChange={setPopup}
+            onMenuAction={handleAction}
+            quickSettings={<QuickSettings port={appearancePort} open={handleOpenSettingsTab} />}
           />
         </ErrorBoundary>
 
@@ -673,7 +738,7 @@ function KernelApp() {
             <button type="button" onClick={() => setSessionError(null)}>关闭</button>
           </div>
         )}
-        <main className="flex min-h-0 flex-1 overflow-hidden">
+        <main className="relative flex min-h-0 flex-1 overflow-hidden">
           {settingsOpen ? (
             <ErrorBoundary scope="settings-page">
               <SettingsPage
@@ -692,29 +757,10 @@ function KernelApp() {
                 className="flex-1"
               />
             </ErrorBoundary>
-          ) : (
-            <>
-              {activeMode === "desktop" && sidebarOpen ? (
-                <ErrorBoundary scope="sidebar">
-                  <Sidebar
-                    sessions={sidebarSessions}
-                    activeSessionId={activeSessionId}
-                    loading={sessionsSnapshot.loading || sessionsSnapshot.searching}
-                    initialQuery={sessionsSnapshot.searchQuery}
-                    error={sessionsSnapshot.error}
-                    accountLabel={accountLabel}
-                    onSelectSession={handleSelectSession}
-                    onNewSession={handleNewSession}
-                    onRenameSession={handleRenameSession}
-                    onDeleteSession={handleDeleteSession}
-                    onForkSession={handleForkSession}
-                    onSearchChange={kernel.isTauriRuntime ? handleSearchSessions : undefined}
-                    onRetry={handleRetrySessions}
-                    onOpenSettings={() => setSettingsOpen(true)}
-                  />
-                </ErrorBoundary>
-              ) : null}
-
+          ) : null}
+          {/* 设置覆盖工作台，保持编辑器、会话和未发附件的组件身份。 */}
+          <div className="wb-stage" inert={settingsOpen} aria-hidden={settingsOpen}>
+              {activeMode === "desktop" && sidebarOpen ? sidebar : null}
               <ErrorBoundary scope="workbench-canvas">
                 <WorkbenchCanvas
                   activeMode={activeMode}
@@ -723,6 +769,15 @@ function KernelApp() {
                   onToggleRightPanel={handleToggleRightPanel}
                   onQuickAction={handleQuickAction}
                   gitBranch={activeGitBranch}
+                  hasDocument={hasDocument}
+                  diagnostics={hasDocument ? diagnostics : undefined}
+                  workspaceName={workspaceSnapshot.rootName}
+                  onToggleSidebar={handleToggleSidebar}
+                  assistantHeader={<AssistantHeader
+                    title={sessionsSnapshot.sessions.find(s => s.id === activeSessionId)?.title || "新会话"}
+                    history={sidebar} onNew={handleNewSession} onClose={() => handleAction("view.assistant")}
+                    open={handleOpenSettingsTab}
+                  />}
                   leftTab={leftTab}
                   onLeftTabChange={setLeftTab}
                   centerTab={centerTab}
@@ -737,6 +792,15 @@ function KernelApp() {
                     ) : <ChatStreamView
                       key={chatMeta.sessionId}
                       store={kernel.chatOrchestrator.store}
+                      modelSlot={
+                        <AgentBar
+                          model={kernel.agentBarModel}
+                          hideModeToggle compact
+                          onOpenModels={() => setModelDialogOpen(true)}
+                        />
+                      }
+                      execution={execution}
+                      onExecution={next => { kernel.chatOrchestrator.setExecutionMode(next); setExecution(next); }}
                       cardRegistry={kernel.registries.cardRenderers}
                       voiceStyle={chatMeta.voiceStyle}
                       contextUsedTokens={chatMeta.contextUsedTokens}
@@ -784,6 +848,7 @@ function KernelApp() {
                   fileTreeSlot={
                     <FileTreePanel
                       store={kernel.workspaceStore}
+                      onOpenFolder={() => handleAction("file.openFolder")}
                       onOpenFile={handleOpenFile}
                     />
                   }
@@ -798,6 +863,7 @@ function KernelApp() {
                     <Suspense fallback={<LazyPanelFallback label="Monaco 代码编辑器" />}>
                       <LazyEditorPanel
                         store={kernel.editorStore}
+                        onDiagnostics={setDiagnostics}
                         loadMonaco={kernel.lazyRuntimes.loadMonaco}
                         theme={prefsSnapshot.resolvedTheme}
                       />
@@ -828,9 +894,9 @@ function KernelApp() {
                   reaSlot={<ReaPanel store={kernel.reaStore} />}
                 />
               </ErrorBoundary>
-            </>
-          )}
+          </div>
         </main>
+        {commands && <Commands close={() => setCommands(false)} run={handleAction} />}
 
         <QuickOpenDialog
           store={kernel.searchStore}

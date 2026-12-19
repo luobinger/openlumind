@@ -31,6 +31,10 @@ export const DEFAULT_SETTINGS_TAB_SPECS: readonly SettingsTabVisualSpec[] =
       order: 10,
       keywords: [
         "外观",
+        "界面模式",
+        "IDE 编辑模式",
+        "Agent 智能模式",
+        "布局",
         "阅读",
         "主题",
         "深色",

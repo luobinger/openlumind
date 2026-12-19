@@ -1,0 +1,61 @@
+.wb-appearance { color:var(--ol-text); font:400 13px/1.5 var(--ol-ui); }
+.wb-appearance section { scroll-margin-top:14px; }
+.wb-theme { font-size:13px; font-weight:600; cursor:pointer; }
+.wb-thumb { display:flex; height:172px; overflow:hidden; border-radius:12px; border:1px solid var(--ol-line); margin-bottom:9px; padding:12px 8px; gap:14px; }
+.wb-thumb-light { background:#f0f0f2; color:#1c1c1f; }
+.wb-thumb-dark { background:#0e0e10; color:#f2f2f4; }
+.wb-theme[aria-pressed=true] .wb-thumb,.wb-theme:hover .wb-thumb { border-color:var(--ol-cool); box-shadow:0 0 0 2px var(--ol-line),var(--ol-sidebar); }
+.wb-thumb div:first-child { width:24%; }
+.wb-thumb div+div { flex:1; }
+.wb-thumb i { display:block; height:5px; background:currentColor; border-radius:5px; opacity:.12; margin-bottom:7px; }
+.wb-thumb-dark i { opacity:.18; }
+.wb-thumb div:first-child :nth-child(3) { opacity:.25; }
+.wb-thumb div+div>i { width:34%; height:7px; opacity:.58; margin-bottom:5px; }
+.wb-thumb-dark div+div>i { opacity:.8; }
+.wb-thumb div+div>i+i { height:4px; width:62%; opacity:.18; margin-bottom:9px; }
+.wb-thumb span { display:flex; height:28px; justify-content:space-between; padding:0 7px; align-items:center; }
+.wb-thumb span+span { border-top:1px solid color-mix(in srgb,currentColor 7%,transparent); }
+.wb-thumb span i { width:42%; height:4px; opacity:.3; margin:0; }
+.wb-thumb-dark span i { opacity:.48; }
+.wb-thumb span i+i { height:8px; width:22%; opacity:.1; }
+.wb-thumb-dark span i+i { opacity:.18; }
+.wb-thumb span:last-child i+i { opacity:1; }
+.wb-setting { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; font:500 14px/1.5 var(--ol-ui); min-height:70px; padding:12px 0; }
+.wb-setting p { font-size:13px; color:var(--ol-muted); font-weight:400; margin:3px 0 0; }
+.wb-setting>div:first-child { flex:1 1 260px; }
+.wb-setting+.wb-setting { border-top:1px solid var(--ol-line); }
+.wb-setting>button,.wb-setting select,.wb-step { height:33px; font:400 13px var(--ol-ui); padding:0 12px; border:1px solid var(--ol-line); border-radius:8px; cursor:pointer; }
+.wb-setting select { width:min(220px,100%); background:var(--ol-paper); box-shadow:var(--ol-inset); }
+.wb-step { display:flex; background:var(--ol-paper); align-items:center; padding:0; }
+.wb-step output { width:50px; text-align:center; }
+.wb-step button { width:32px; height:100%; cursor:pointer; }
+.wb-step button:hover,.wb-setting>button:hover { background:var(--ol-hover); }
+.wb-appearance :is(#appearance-layout,#appearance-summary)>div+div { padding:0; }
+.wb-appearance [data-ol-collapsible] { border-radius:14px; }
+[aria-label="设置导航"] nav button[aria-current] { background:var(--ol-selected); color:var(--ol-ink); box-shadow:inset 0 0 0 1px var(--ol-line); }
+[aria-label="设置导航"] button[aria-current] svg { color:var(--ol-cool); }
+[aria-label="设置导航"] button[aria-current]::before { content:""; position:absolute; width:3px; left:4px; height:15px; background:var(--ol-cool); border-radius:2px; }
+@media(max-width:760px) {
+  .feature-panel { --settings-width:58px; }
+  [aria-label="设置导航"][data-expanded=false] nav button span { display:none; }
+  [aria-label="设置导航"][data-expanded=true] { position:absolute; inset:0 auto 0 0; z-index:12; width:min(260px,85%); }
+  [aria-label="设置导航"][data-expanded=true]+main { grid-column:2; }
+  [aria-label="设置导航"][data-expanded=false] nav button { justify-content:center; padding-inline:0; }
+  .wb-thumb { height:105px; }
+  .wb-appearance>header { padding-right:20px; }
+  .wb-appearance [data-ol-collapsible] { padding-inline:12px; }
+}
+
+.wb-appearance>header p { margin-top:8px; }
+.wb-appearance #appearance-theme { margin-bottom:4px; }
+.wb-appearance :is(#appearance-layout,#appearance-summary)>div:first-child { padding-block:10px; }
+[aria-label="设置导航"]>div:first-child { padding:14px 12px 8px; }
+[aria-label="设置导航"] .feature-search { height:34px; padding:0 9px; border:1px solid var(--ol-line); }
+[aria-label="设置导航"] nav button[aria-current], [aria-label="设置导航"] nav button[title] { height:31px; font-size:13px; }
+
+.feature-panel [aria-label="设置导航"] .wb-search-row { padding:14px 12px 8px !important; }
+.feature-panel [aria-label="设置导航"] .wb-search-row .feature-search { margin:0 !important; min-width:0; }
+@media(max-width:760px) {
+  .feature-panel [aria-label="设置导航"][data-expanded=false] .wb-search-row .feature-search { display:none !important; }
+  .feature-panel [aria-label="设置导航"] .wb-search-row { justify-content:center; }
+}

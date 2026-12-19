@@ -3,9 +3,11 @@
  * 依赖边界：零外部依赖，可直接被 `WindowFrame.tsx`、`shortcuts.ts` 与 Node 单测共享。
  */
 
-export type MenuId = "file" | "view" | "tools" | "help";
+export type MenuId = "file" | "edit" | "view" | "tools" | "help";
 
 export type MenuActionId =
+  | "edit.undo" | "edit.redo" | "edit.selectAll"
+  | "view.commands" | "view.assistant" | "view.focusChat" | "view.editor"
   | "file.openFolder"
   | "file.newChat"
   | "file.save"
@@ -54,12 +56,25 @@ export const WORKSPACE_MENUS: readonly WorkspaceMenuDefinition[] = Object.freeze
     ],
   },
   {
+    id: "edit",
+    label: "编辑",
+    items: [
+      { id: "edit.undo", label: "撤销", shortcut: "⌘Z" },
+      { id: "edit.redo", label: "重做", shortcut: "⇧⌘Z" },
+      { id: "edit.selectAll", label: "全选", shortcut: "⌘A", dividerBefore: true },
+    ],
+  },
+  {
     id: "view",
     label: "视图",
     items: [
-      { id: "view.toggleMode", label: "切换 IDE / Desktop" },
+      { id: "view.commands", label: "命令面板…", shortcut: "⇧⌘P" },
+      { id: "view.assistant", label: "切换 AI 助手", shortcut: "⌘L" },
+      { id: "view.focusChat", label: "询问助手" },
+      { id: "view.editor", label: "返回编辑器" },
+      { id: "view.toggleMode", label: "界面模式设置…" },
       { id: "view.toggleSidebar", label: "切换侧栏", shortcut: "⌘B", dividerBefore: true },
-      { id: "view.toggleRightPanel", label: "切换右栏" },
+      { id: "view.toggleRightPanel", label: "切换浏览器预览" },
       { id: "view.toggleTerminal", label: "切换终端", shortcut: "⌘J" },
       { id: "view.quickOpen", label: "文件快搜", shortcut: "⌘P", dividerBefore: true },
       { id: "view.globalSearch", label: "全局搜索", shortcut: "⌘⇧F" },

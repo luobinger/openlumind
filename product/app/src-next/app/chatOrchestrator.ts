@@ -351,6 +351,12 @@ export class ChatOrchestrator implements Disposable {
     this.ledger = createEvidenceLedger(trimmed);
   }
 
+  private execution: "ask" | "agent" = "agent";
+
+  setExecutionMode(value: "ask" | "agent") {
+    this.execution = value;
+  }
+
   private resolveModelId(): string {
     const dynamic = this.modelProvider?.();
     if (typeof dynamic === "string" && dynamic.trim()) {
@@ -414,6 +420,7 @@ export class ChatOrchestrator implements Disposable {
   }
 
   private async streamModelTurn(params: {
+    askOnly: boolean;
     history: readonly ToolLoopMessage[];
     initialUserContent?: ChatMessageContent;
     assistantMessageId: string;
@@ -422,7 +429,7 @@ export class ChatOrchestrator implements Disposable {
   }): Promise<ParsedSseTurnResult> {
     const resolvedModel = this.resolveModelId();
     if (!resolvedModel) {
-      throw new Error("尚未配置或激活可用模型，请点击顶部模型栏前往配置模型。");
+      throw new Error("尚未配置或激活可用模型，请在输入框内选择模型。");
     }
 
     const store = this.store;
@@ -435,7 +442,7 @@ export class ChatOrchestrator implements Disposable {
       voice: this.voiceStyle,
       projectRoot: encodeURI(this.workspaceRoot),
       // 网关根据会话类型装配工具目录，auto/default/full 只供本地审批门禁使用。
-      mode: this.toolDispatch ? "agent" : "chat",
+      mode: this.toolDispatch && !params.askOnly ? "agent" : "chat",
       modelId: resolvedModel,
     };
 
@@ -643,6 +650,8 @@ export class ChatOrchestrator implements Disposable {
     });
     this.emitMeta();
 
+    // 轮次开始时固定执行方式。即使后端意外返回工具调用，Ask 也不能触发任何桌面工具。
+    const askOnly = this.execution === "ask";
     const modelUserContent = buildChatContentParts(trimmed, params.attachments);
     const loopPrompt = trimmed || "请分析附加的文件或图片。";
 
@@ -685,13 +694,16 @@ export class ChatOrchestrator implements Disposable {
           if (signal.aborted || this.turnGeneration !== generation) {
             return { text: "", calls: [] };
           }
-          return await this.streamModelTurn({
+          const response = await this.streamModelTurn({
+            askOnly,
             history,
             initialUserContent: modelUserContent,
             assistantMessageId: turn.assistantMessageId,
             signal,
             generation,
           });
+          if (askOnly && response.calls.length) throw new Error("Ask 模式不执行工具，请切换到 Agent 后重试。");
+          return response;
         },
         dispatch: async (call, signal, callId) => {
           if (signal.aborted || this.turnGeneration !== generation) {
