@@ -1,3 +1,4 @@
+import type { SessionsPersistPort } from "./chatOrchestratorHelpers";
 import { ipc, type JsonObject, type JsonValue } from "../core/ipc";
 import {
   replayTranscriptToMessages,
@@ -100,8 +101,36 @@ function isToolCall(value: unknown): value is ChatToolCallState {
     (value.output === undefined || typeof value.output === "string");
 }
 
+// 系统事件占原始序号，但不产生气泡。仅宿主写入的用户轮次模式可结束限制，
+// 不从普通文本、工具参数、草稿或助手自称已获批准推断授权。
+const PLAN_READ_ONLY = "plan_read_only";
+
+function isPlanMarker(event?: TranscriptEvent) {
+  return event?.role === "system" && event._ideMeta?.kind === PLAN_READ_ONLY;
+}
+
+function lastPlanMarker(events: readonly TranscriptEvent[]): number {
+  let sequence = events.length - 1;
+  while (sequence >= 0 && !isPlanMarker(events[sequence])) sequence--;
+  return sequence;
+}
+
+export function transcriptMode(events: readonly TranscriptEvent[]) {
+  for (let i = events.length - 1; i >= 0; i--) {
+    const event = events[i];
+    if (isPlanMarker(event)) return "plan";
+    if (event?.role !== "user") continue;
+    // 旧版手动 Plan 的确认后用户事件没有模式字段，仍按末轮气泡恢复。
+    if (event._ideMeta?.executionMode === "agent") return "agent";
+    if (event._ideMeta?.executionMode === "ask") return "ask";
+  }
+  return undefined;
+}
+
 export async function replaySessionHistory(events: TranscriptEvent[]): Promise<ChatMessageRecord[]> {
   const replayed = await replayTranscriptToMessages(events);
+  // 编辑时可能截回上一张已失效的方案卡，不能因后面的事件不可见而重新开放确认。
+  const lastMarker = lastPlanMarker(events);
   return replayed.map((item, index) => {
     const original = events[item.anchorSeq] as TranscriptEvent & {
       attachments?: unknown;
@@ -130,7 +159,7 @@ export async function replaySessionHistory(events: TranscriptEvent[]): Promise<C
       settled: true,
       error: item.errors.length > 0 ? item.errors.join("; ") : undefined,
       ...(item.role === "user" && original._ideMeta?.planRequest === true ? { planRequest: true } : {}),
-      ...(item.role === "assistant" && !item.interrupted && original._ideMeta?.planOffer === true &&
+      ...(item.role === "assistant" && item.anchorSeq > lastMarker && !item.interrupted && original._ideMeta?.planOffer === true &&
           !original._ideMeta.planExecutedVia
         ? { planOffer: true }
         : {}),
@@ -142,4 +171,65 @@ export async function replaySessionHistory(events: TranscriptEvent[]): Promise<C
         : {}),
     };
   });
+}
+
+export class TranscriptWriteError extends Error {}
+
+// 原始事件与气泡不再一一对应。分配序号和排队必须同步完成，取消 UI 不能取消已排队的限制。
+export class SessionTranscript {
+  private readonly sessionSequences = new Map<string, number>();
+  private readonly markers = new Map<string, number>();
+  private readonly sessionWrites = new Map<string, Promise<void>>();
+
+  constructor(private readonly port?: SessionsPersistPort) {}
+
+  length(id: string): number { return this.sessionSequences.get(id) ?? 0; }
+  loaded(id: string): boolean { return this.sessionSequences.has(id); }
+
+  restore(id: string, visibleCount: number, events?: readonly TranscriptEvent[]): void {
+    this.sessionSequences.set(id, events?.length ?? visibleCount);
+    if (events) this.markers.set(id, lastPlanMarker(events));
+  }
+
+  append(sessionId: string, message: Record<string, unknown>): Promise<void> {
+    const port = this.port;
+    const sequence = this.length(sessionId);
+    this.sessionSequences.set(sessionId, sequence + 1);
+    if (!port) return Promise.resolve();
+    // 同一会话严格顺序写。前一条失败后禁止跳号落盘，避免产生不可重放的事件洞。
+    const previous = this.sessionWrites.get(sessionId) ?? Promise.resolve();
+    const write = previous.then(async () => {
+      try {
+        await port.appendTranscriptEvent(sessionId, message, sequence);
+      } catch (error) {
+        throw new TranscriptWriteError(`历史未保存，已暂停此会话的后续写入：${String(error)}`);
+      }
+    });
+    this.sessionWrites.set(sessionId, write);
+    return write;
+  }
+
+  enterPlan(id: string): Promise<void> {
+    if (!this.port) return Promise.reject(new TranscriptWriteError("会话存储不可用"));
+    this.markers.set(id, this.length(id));
+    return this.append(id, { role: "system", content: "", _ideMeta: { kind: PLAN_READ_ONLY } });
+  }
+
+  async truncate(id: string, length: number, preservePlan: boolean, isCurrent: () => boolean): Promise<boolean> {
+    await this.sessionWrites.get(id);
+    if (!isCurrent()) return false;
+    const total = this.length(id);
+    if (length === total) return true;
+    // 保留前缀已以标记结尾时不再补一条，避免每次重新生成都多占一个序号。
+    const previous = this.markers.get(id) ?? -1;
+    const addMarker = preservePlan && !!this.port && (previous < 0 || previous !== length - 1);
+    if (this.port) {
+      if (!this.port.truncateTranscript) throw new Error("当前会话不支持截断历史。");
+      await this.port.truncateTranscript(id, length, total, addMarker);
+    }
+    if (addMarker) this.markers.set(id, length);
+    else if (previous >= length) this.markers.delete(id);
+    this.sessionSequences.set(id, length + (addMarker ? 1 : 0));
+    return true;
+  }
 }

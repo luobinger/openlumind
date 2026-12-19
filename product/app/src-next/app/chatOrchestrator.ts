@@ -4,7 +4,7 @@
  * 依赖边界：禁止从 `shared` 顶层 JSX 桶导入，仅从 `@/shared/disposable` 导入。
  */
 
-import { replaySessionHistory } from "./sessionHistory";
+import { replaySessionHistory, SessionTranscript, transcriptMode, TranscriptWriteError } from "./sessionHistory";
 import type { AppEventMap, TypedEventBus } from "../core/events";
 import {
   GatewayClient,
@@ -158,8 +158,6 @@ export interface ChatOrchestratorOptions extends AgentApprovalOptions {
   readonly offlineDemoOnGatewayUnavailable?: boolean;
 }
 
-class TranscriptWriteError extends Error {}
-
 export class ChatOrchestrator implements Disposable {
   private readonly disposables = new DisposableStore();
   private readonly metaListeners = new Set<() => void>();
@@ -186,8 +184,7 @@ export class ChatOrchestrator implements Disposable {
   private readonly onDispose?: ChatOrchestratorOptions["onDispose"];
   private readonly titleSummarizer?: ChatOrchestratorOptions["titleSummarizer"];
   private readonly offlineDemoOnGatewayUnavailable: boolean;
-  private readonly sessionSequences = new Map<string, number>();
-  private readonly sessionWrites = new Map<string, Promise<void>>();
+  private readonly transcript: SessionTranscript;
   private readonly truncating = new Set<string>();
   private selectionGeneration = 0;
   private readonly titledSessions = new Set<string>();
@@ -226,6 +223,7 @@ export class ChatOrchestrator implements Disposable {
     this.transcriptLoader = options.transcriptLoader;
     this.snapshotLoader = options.snapshotLoader;
     this.sessionsPersist = options.sessionsPersist;
+    this.transcript = new SessionTranscript(options.sessionsPersist);
     this.onTitleSuggested = options.onTitleSuggested;
     this.onTurnComplete = options.onTurnComplete;
     this.onDispose = options.onDispose;
@@ -237,7 +235,9 @@ export class ChatOrchestrator implements Disposable {
       options.initialStore ?? new ChatStore({ sessionId: this.activeSessionId });
     this.sessionStores.set(this.activeSessionId, initialStore);
     this.restorePlanMode(initialStore);
-    this.sessionSequences.set(this.activeSessionId, initialStore.getSnapshot().messages.length);
+    if (!this.transcriptLoader || initialStore.getSnapshot().messages.length) {
+      this.transcript.restore(this.activeSessionId, initialStore.getSnapshot().messages.length);
+    }
     if (initialStore.getSnapshot().messages.some((m) => m.role === "user")) {
       this.titledSessions.add(this.activeSessionId);
     }
@@ -347,35 +347,28 @@ export class ChatOrchestrator implements Disposable {
     return this.model.trim();
   }
 
-  private persistEvent(sessionId: string, message: Record<string, unknown>): Promise<void> {
-    const port = this.sessionsPersist;
-    const sequence = this.sessionSequences.get(sessionId) ?? 0;
-    this.sessionSequences.set(sessionId, sequence + 1);
-    if (!port) return Promise.resolve();
-    // 同一会话严格顺序写。前一条失败后禁止跳号落盘，避免产生不可重放的事件洞。
-    const previous = this.sessionWrites.get(sessionId) ?? Promise.resolve();
-    const write = previous.then(() => port.appendTranscriptEvent(sessionId, message, sequence)
-      .catch((error) => {
-        throw new TranscriptWriteError(`历史未保存，已暂停此会话的后续写入：${String(error)}`);
-      }));
-    this.sessionWrites.set(sessionId, write);
-    return write;
-  }
-
   private async truncateForRetry(message: ChatMessageRecord): Promise<boolean> {
     const store = this.store;
     const id = this.activeSessionId;
     if (this.truncating.has(id)) return false;
     const generation = this.turnGeneration;
-    const length = message.transcriptStart ?? this.sessionSequences.get(id) ?? 0;
+    const length = message.transcriptStart ?? this.transcript.length(id);
     this.truncating.add(id);
     try {
-      await this.sessionWrites.get(id);
-      if (generation !== this.turnGeneration || this.disposables.isDisposed) return false;
-      await this.sessionsPersist?.truncateTranscript?.(id, length, this.sessionSequences.get(id));
-      this.sessionSequences.set(id, length);
+      // 重试若截掉了确认事件，批准的正文就不再是本轮依据。
+      const messages = store.getSnapshot().messages;
+      const removed = messages.slice(messages.findIndex(m => m.id === message.id));
+      const mode = this.getExecutionMode(id);
+      const preservePlan = mode === "plan" || (mode === "agent" &&
+        removed.some(m => m.role === "user" && (m.planSourceId || m.planSourceSeq !== undefined)));
+      const current = () => !this.disposables.isDisposed && generation === this.turnGeneration && id === this.activeSessionId;
+      if (!await this.transcript.truncate(id, length, preservePlan, current)) return false;
+      if (preservePlan) {
+        store.markPlanOffer(null);
+        if (this.getExecutionMode(id) === "agent") this.setExecutionMode("plan", id);
+      }
       store.truncateFrom(message.id);
-      return !this.disposables.isDisposed && generation === this.turnGeneration && id === this.activeSessionId;
+      return current();
     } catch (error) {
       store.failTurn(`无法更新历史，已停止重试：${String(error)}`);
       return false;
@@ -542,7 +535,7 @@ export class ChatOrchestrator implements Disposable {
       !this.titledSessions.has(sessionId) &&
       !currentStore.getSnapshot().messages.some((m) => m.role === "user");
 
-    const startSequence = this.sessionSequences.get(sessionId) ?? 0;
+    const startSequence = this.transcript.length(sessionId);
     const turn = currentStore.startTurn({
       ...(params.appendUserMessage ? {
         userContent: trimmed,
@@ -619,15 +612,16 @@ export class ChatOrchestrator implements Disposable {
       return undefined;
     };
 
+    let entryFailure: TranscriptWriteError | undefined;
     const gateReasons = new Map<string, string>();
 
     try {
       if (params.appendUserMessage) {
-        await this.persistEvent(sessionId, {
+        await this.transcript.append(sessionId, {
           role: "user",
           content: trimmed,
           ...(hasAttachments ? { attachments: params.attachments } : {}),
-          ...(executionMode === "plan" ? { _ideMeta: { planRequest: true } } : {}),
+          _ideMeta: executionMode === "plan" ? { planRequest: true } : { executionMode },
           ...(params.planSource?.id ? { planSourceId: params.planSource.id } : {}),
           ...(params.planSource?.seq !== undefined ? { planSourceSeq: params.planSource.seq } : {}),
           ts: Date.now(),
@@ -699,7 +693,22 @@ export class ChatOrchestrator implements Disposable {
               if (call.type === "enter_plan_mode") {
                 executionMode = "plan";
                 wave3Run.mode = session.mode = "plan";
+                // 先排入同一会话写队列再通知 UI。取消不撤销收紧，回执必须等提交。
+                const committed = this.transcript.enterPlan(sessionId);
                 this.setExecutionMode("plan", sessionId);
+                currentStore.advanceAssistantSequence(turn.assistantMessageId, this.transcript.length(sessionId));
+                try {
+                  await committed;
+                } catch (error) {
+                  // ToolLoop 会将普通异常转成工具失败后继续，主动终止才能阻止同批工具和后续请求。
+                  entryFailure = new TranscriptWriteError(`Plan 只读状态未保存，已停止本轮：${String(error)}`);
+                  abortController.abort(entryFailure);
+                  currentStore.setToolResult(turn.assistantMessageId, callId, entryFailure.message, false);
+                  throw entryFailure;
+                }
+                if (signal.aborted || this.turnGeneration !== generation || this.activeSessionId !== sessionId) {
+                  return { ok: false, cancelled: true, attempted: false };
+                }
                 return { ok: true, content: "已进入只读 Plan 模式。调查后用 exit_plan_mode 提交方案，等待用户确认。" };
               }
               if (call.type === "exit_plan_mode") {
@@ -744,6 +753,7 @@ export class ChatOrchestrator implements Disposable {
         },
       });
 
+      if (entryFailure) throw entryFailure;
       if (this.turnGeneration !== generation || abortController.signal.aborted) {
         if (this.turnGeneration === generation) currentStore.abortTurn("aborted_by_user");
         return {
@@ -767,13 +777,13 @@ export class ChatOrchestrator implements Disposable {
       // 正常完成也会释放 ChatStore 的 AbortScope。不要把收尾落盘错误误判为取消。
       turn.signal.removeEventListener("abort", onStoreAbort);
       const finalPlan = controls.finalPlan(result.receipts);
-      currentStore.completeTurn(turn.assistantMessageId, this.sessionSequences.get(sessionId), finalPlan);
+      currentStore.completeTurn(turn.assistantMessageId, this.transcript.length(sessionId), finalPlan);
       const completedMsg = currentStore
         .getSnapshot()
         .messages.find((m) => m.id === turn.assistantMessageId);
       const planOffer = this.getExecutionMode(sessionId) === "plan" && controls.canOffer(finalPlan, completedMsg) &&
         isPlanOfferResult(refreshMode(), result, completedMsg);
-      await this.persistEvent(sessionId, {
+      await this.transcript.append(sessionId, {
         role: "assistant",
         content: completedMsg?.content ?? result.text,
         reasoning: completedMsg?.thinking ?? "",
@@ -801,6 +811,13 @@ export class ChatOrchestrator implements Disposable {
         receipts: result.receipts,
       };
     } catch (error) {
+      if (entryFailure) {
+        if (!currentStore.getSnapshot().activeTurnId || generation === this.turnGeneration) {
+          currentStore.failTurn(entryFailure.message, turn.assistantMessageId);
+        }
+        this.emitMeta();
+        return { outcome: "error", gate: null, receipts: [] };
+      }
       if (abortController.signal.aborted || this.turnGeneration !== generation) {
         if (this.turnGeneration === generation) currentStore.abortTurn("aborted_by_user");
         return {
@@ -840,15 +857,19 @@ export class ChatOrchestrator implements Disposable {
     }
   }
 
-  async sendMessage(
-    text: string,
-    attachments?: readonly ChatAttachment[],
-  ): Promise<ChatTurnResult> {
-    return await this.runTurn({
-      text,
-      attachments,
-      appendUserMessage: true,
-    });
+  async sendMessage(text: string, attachments?: readonly ChatAttachment[]): Promise<ChatTurnResult> {
+    // 构造时指定已有 ID 也可能直接发送，不能把初始空 store 当成已加载。
+    if (!this.transcript.loaded(this.activeSessionId)) {
+      const generation = ++this.turnGeneration;
+      try {
+        const store = await this.loadSessionStore(this.activeSessionId, this.selectionGeneration);
+        if (!store || generation !== this.turnGeneration) return { outcome: "cancelled", gate: null, receipts: [] };
+      } catch (error) {
+        if (generation === this.turnGeneration) this.store.failTurn(`无法恢复历史，已停止发送：${String(error)}`);
+        return { outcome: "error", gate: null, receipts: [] };
+      }
+    }
+    return await this.runTurn({ text, attachments, appendUserMessage: true });
   }
 
   async executePlan(messageId: string, sessionId = this.activeSessionId, displayed?: string): Promise<ChatTurnResult | null> {
@@ -936,12 +957,9 @@ export class ChatOrchestrator implements Disposable {
     if (!draft) {
       return null;
     }
-    let targetStore = this.sessionStores.get(sessionId);
-    if (!targetStore) {
-      targetStore = new ChatStore({ sessionId });
-      this.sessionStores.set(sessionId, targetStore);
-      this.disposables.add(targetStore);
-    }
+    // 不能让草稿先占一个空 store，导致切换会话时跳过真实历史。
+    const targetStore = await this.loadSessionStore(sessionId);
+    if (!targetStore || this.pendingDraftsMap.get(sessionId) !== draft) return null;
     const restored = targetStore.appendRecoveredMessage({
       id: `draft-recovered-${sessionId}-${draft.gen}-${Date.now()}`,
       role: "assistant",
@@ -1128,29 +1146,35 @@ export class ChatOrchestrator implements Disposable {
     }
   }
 
+  private async loadSessionStore(sessionId: string, selection?: number): Promise<ChatStore | null> {
+    const existing = this.sessionStores.get(sessionId);
+    if (existing && this.transcript.loaded(sessionId)) return existing;
+    // 可见快照不含系统事件，不能用它的消息数替代原始 checkpoint。
+    const events = await this.transcriptLoader?.(sessionId);
+    const messages = events ? await replaySessionHistory(events) : await this.snapshotLoader?.(sessionId);
+    if (this.disposables.isDisposed || (selection !== undefined && selection !== this.selectionGeneration)) return null;
+    const current = this.sessionStores.get(sessionId);
+    if (current && (current !== existing || current.getSnapshot().messages.length)) return current;
+    const store = new ChatStore({ sessionId, initialMessages: messages ?? [] });
+    if (messages?.some(m => m.role === "user")) this.titledSessions.add(sessionId);
+    this.transcript.restore(sessionId, messages?.length ?? 0, events);
+    this.sessionStores.set(sessionId, store);
+    const mode = events && transcriptMode(events);
+    if (mode && (mode === "plan" || !this.executionModes.has(sessionId))) this.executionModes.set(sessionId, mode);
+    this.restorePlanMode(store);
+    this.disposables.add(store);
+    return store;
+  }
+
   async switchSession(sessionId: string): Promise<ChatStore> {
     const selection = ++this.selectionGeneration;
     const previous = this.store;
-    if (this.activeSessionId === sessionId) return previous;
+    if (this.activeSessionId === sessionId && this.transcript.loaded(sessionId)) return previous;
     this.stop("switch_session");
 
     // 读取期间保留旧 store。抢先发布新 ID 会让 getState() 创建空白 store 并截断后续重放。
-    if (!this.sessionStores.has(sessionId)) {
-      let messages = await this.snapshotLoader?.(sessionId);
-      let total = messages?.length ?? 0;
-      if (!messages && this.transcriptLoader) {
-        const events = await this.transcriptLoader(sessionId);
-        total = events.length;
-        messages = await replaySessionHistory(events);
-      }
-      if (this.disposables.isDisposed || selection !== this.selectionGeneration) return previous;
-      const nextStore = new ChatStore({ sessionId, initialMessages: messages ?? [] });
-      if (messages?.some((m) => m.role === "user")) this.titledSessions.add(sessionId);
-      this.sessionSequences.set(sessionId, total);
-      this.sessionStores.set(sessionId, nextStore);
-      this.restorePlanMode(nextStore);
-      this.disposables.add(nextStore);
-    }
+    if (!await this.loadSessionStore(sessionId, selection) ||
+        this.disposables.isDisposed || selection !== this.selectionGeneration) return previous;
     this.activeSessionId = sessionId;
     this.lastCompletionGate = null;
     this.lastCompactSummary = null;

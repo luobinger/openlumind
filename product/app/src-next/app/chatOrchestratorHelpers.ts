@@ -21,7 +21,8 @@ export interface SessionsPersistPort {
     message: Record<string, unknown>,
     sequence: number,
   ) => Promise<void>;
-  readonly truncateTranscript?: (sessionId: string, length: number, expectedLength?: number) => Promise<void>;
+  /** preservePlan 要求截断与追加一条 plan_read_only 系统事件在同一事务提交。 */
+  readonly truncateTranscript?: (sessionId: string, length: number, expectedLength?: number, preservePlan?: boolean) => Promise<void>;
   readonly appendDraft?: (
     sessionId: string,
     gen: number,
@@ -131,16 +132,22 @@ export function createDefaultSessionsPersist(onFirstAppend?: () => void): Sessio
         session: { ...session, updatedAt: Date.now() },
         message: message as JsonValue,
         sequence,
+        appendOnly: true,
       });
       // 首条消息已进入 SQLite。模型未配置或中途取消时不会生成标题，列表也要能找回输入。
       if (sequence === 0) onFirstAppend?.();
     },
-    async truncateTranscript(sessionId, length, expectedLength) {
+    async truncateTranscript(sessionId, length, expectedLength, preservePlan) {
       if (expectedLength !== undefined) await loadSessionForWrite(sessionId, expectedLength);
-      await ipc.conversationStore.transcriptTruncate({
+      const result = await ipc.conversationStore.transcriptTruncate({
         sessionId,
         length: Math.max(0, Math.trunc(length)),
+        expectedLength,
+        preservePlan,
       });
+      if (preservePlan && (result.sessionId !== sessionId || result.length !== length + 1)) {
+        throw new Error("未能在重试时保留 Plan 只读状态。");
+      }
     },
     async appendDraft(sessionId, gen, text, reasoning) {
       await ipc.streamDraft.append({

@@ -163,12 +163,12 @@ export interface IpcCommandArgsMap {
   conversation_session_delete: { sessionId: string };
   conversation_session_fork: { sourceId: string; session: JsonValue };
   conversation_deleted_sessions: Record<string, never>;
-  conversation_transcript_append: { session: JsonValue; message: JsonValue; sequence: number };
+  conversation_transcript_append: { session: JsonValue; message: JsonValue; sequence: number; appendOnly?: boolean | null };
   conversation_transcript_append_batch: { session: JsonValue; events: ConversationTranscriptEventInput[] };
   conversation_transcript_load: { sessionId: string };
   conversation_transcript_window: { sessionId: string; start: number; limit: number };
   conversation_transcript_content_slice: { sessionId: string; sequence: number; offset: number; limit: number };
-  conversation_transcript_truncate: { sessionId: string; length: number };
+  conversation_transcript_truncate: { sessionId: string; length: number; expectedLength?: number | null; preservePlan?: boolean | null };
   conversation_rendered_put: { sessionId: string; firstSequence: number; lastSequence: number; html: string; probe?: string | null };
   conversation_rendered_load: { sessionId: string; fromSequence: number; toSequence: number };
   conversation_checklist_read: { sessionId: string };
@@ -1288,12 +1288,12 @@ export const IPC_COMMAND_SPECS: Record<IpcCommandName, IpcCommandSpec> = {
   conversation_session_delete: { command: "conversation_session_delete", module: "conversation_store", modulePath: "conversation_store", renameAll: "camelCase", params: ["sessionId"], requiredParams: ["sessionId"] },
   conversation_session_fork: { command: "conversation_session_fork", module: "conversation_store", modulePath: "conversation_store", renameAll: "camelCase", params: ["sourceId", "session"], requiredParams: ["sourceId", "session"] },
   conversation_deleted_sessions: { command: "conversation_deleted_sessions", module: "conversation_store", modulePath: "conversation_store", renameAll: "camelCase", params: [], requiredParams: [] },
-  conversation_transcript_append: { command: "conversation_transcript_append", module: "conversation_store", modulePath: "conversation_store", renameAll: "camelCase", params: ["session", "message", "sequence"], requiredParams: ["session", "message", "sequence"] },
+  conversation_transcript_append: { command: "conversation_transcript_append", module: "conversation_store", modulePath: "conversation_store", renameAll: "camelCase", params: ["session", "message", "sequence", "appendOnly"], requiredParams: ["session", "message", "sequence"] },
   conversation_transcript_append_batch: { command: "conversation_transcript_append_batch", module: "conversation_store", modulePath: "conversation_store", renameAll: "camelCase", params: ["session", "events"], requiredParams: ["session", "events"] },
   conversation_transcript_load: { command: "conversation_transcript_load", module: "conversation_store", modulePath: "conversation_store", renameAll: "camelCase", params: ["sessionId"], requiredParams: ["sessionId"] },
   conversation_transcript_window: { command: "conversation_transcript_window", module: "conversation_store", modulePath: "conversation_store", renameAll: "camelCase", params: ["sessionId", "start", "limit"], requiredParams: ["sessionId", "start", "limit"] },
   conversation_transcript_content_slice: { command: "conversation_transcript_content_slice", module: "conversation_store", modulePath: "conversation_store", renameAll: "camelCase", params: ["sessionId", "sequence", "offset", "limit"], requiredParams: ["sessionId", "sequence", "offset", "limit"] },
-  conversation_transcript_truncate: { command: "conversation_transcript_truncate", module: "conversation_store", modulePath: "conversation_store", renameAll: "camelCase", params: ["sessionId", "length"], requiredParams: ["sessionId", "length"] },
+  conversation_transcript_truncate: { command: "conversation_transcript_truncate", module: "conversation_store", modulePath: "conversation_store", renameAll: "camelCase", params: ["sessionId", "length", "expectedLength", "preservePlan"], requiredParams: ["sessionId", "length"] },
   conversation_rendered_put: { command: "conversation_rendered_put", module: "conversation_store", modulePath: "conversation_store", renameAll: "camelCase", params: ["sessionId", "firstSequence", "lastSequence", "html", "probe"], requiredParams: ["sessionId", "firstSequence", "lastSequence", "html"] },
   conversation_rendered_load: { command: "conversation_rendered_load", module: "conversation_store", modulePath: "conversation_store", renameAll: "camelCase", params: ["sessionId", "fromSequence", "toSequence"], requiredParams: ["sessionId", "fromSequence", "toSequence"] },
   conversation_checklist_read: { command: "conversation_checklist_read", module: "conversation_store", modulePath: "conversation_store", renameAll: "camelCase", params: ["sessionId"], requiredParams: ["sessionId"] },

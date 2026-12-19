@@ -2210,24 +2210,61 @@ async fn hydrate_snapshot(pool: &SqlitePool, snapshot: &mut Value) -> Result<(),
     Ok(())
 }
 
+// sessionLoad 和写入之间另一个窗口可能已追加 Plan 事件。Next 的顺序写不能
+// 落到 insert_event_tx 的旧版同序号覆盖分支，也不能把已删除会话的空操作当作成功。
+async fn require_transcript_tail(
+    tx: &mut Transaction<'_, Sqlite>,
+    id: &str,
+    expected: i64,
+) -> Result<(), String> {
+    let row = sqlx::query(
+        "SELECT COUNT(*) AS n, COALESCE(MAX(sequence), -1) AS tail FROM conversation_transcript_events WHERE session_id = ?",
+    )
+    .bind(id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(|error| format!("conversation tail check failed: {error}"))?;
+    if expected < 0
+        || row.get::<i64, _>("n") != expected
+        || row.get::<i64, _>("tail") != expected - 1
+        || is_session_deleted_tx(tx, id).await?
+    {
+        return Err("会话历史已变更，请重新加载后再发送。".to_string());
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn conversation_transcript_append(
     app: AppHandle,
     session: Value,
     message: Value,
     sequence: i64,
+    append_only: Option<bool>,
 ) -> Result<ConversationTranscriptAppend, String> {
     if sequence < 0 {
         return Err("conversation event sequence must be non-negative".to_string());
     }
-    let id = session_id(&session)?;
     let pool = pool(&app).await?;
+    append_transcript_event(&pool, session, message, sequence, append_only.unwrap_or(false)).await
+}
+
+async fn append_transcript_event(
+    pool: &SqlitePool,
+    session: Value,
+    message: Value,
+    sequence: i64,
+    append_only: bool,
+) -> Result<ConversationTranscriptAppend, String> {
+    let id = session_id(&session)?;
     let now = now_millis();
     let mut tx = pool
         .begin()
         .await
         .map_err(|error| format!("conversation event transaction start failed: {error}"))?;
-    if is_session_deleted_tx(&mut tx, &id).await? {
+    if append_only {
+        require_transcript_tail(&mut tx, &id, sequence).await?;
+    } else if is_session_deleted_tx(&mut tx, &id).await? {
         tx.commit()
             .await
             .map_err(|error| format!("conversation event transaction commit failed: {error}"))?;
@@ -2589,21 +2626,37 @@ pub async fn conversation_transcript_truncate(
     app: AppHandle,
     session_id: String,
     length: i64,
+    expected_length: Option<i64>,
+    preserve_plan: Option<bool>,
 ) -> Result<ConversationTranscriptTruncate, String> {
     let id = session_id.trim();
     if id.is_empty() || id.len() > 160 || length < 0 {
         return Err("conversation transcript truncate arguments are invalid".to_string());
     }
     let pool = pool(&app).await?;
-    truncate_transcript(&pool, id, length).await
+    truncate_transcript(&pool, id, length, expected_length, preserve_plan.unwrap_or(false)).await
 }
 
-async fn truncate_transcript(pool: &SqlitePool, id: &str, length: i64) -> Result<ConversationTranscriptTruncate, String> {
+async fn truncate_transcript(
+    pool: &SqlitePool,
+    id: &str,
+    length: i64,
+    expected_length: Option<i64>,
+    preserve_plan: bool,
+) -> Result<ConversationTranscriptTruncate, String> {
     let now = now_millis();
     let mut tx = pool
         .begin()
         .await
         .map_err(|error| format!("conversation truncate transaction start failed: {error}"))?;
+    if let Some(expected) = expected_length {
+        if length > expected {
+            return Err("conversation truncate past tail".to_string());
+        }
+        require_transcript_tail(&mut tx, id, expected).await?;
+    } else if preserve_plan {
+        return Err("missing conversation checkpoint".to_string());
+    }
     invalidate_rendered_tx(&mut tx, id, length).await?;
     sqlx::query(
         "DELETE FROM conversation_transcript_content_chunks WHERE session_id = ? AND sequence >= ?",
@@ -2623,6 +2676,14 @@ async fn truncate_transcript(pool: &SqlitePool, id: &str, length: i64) -> Result
     .map_err(|error| format!("conversation transcript truncate failed: {error}"))?
     .rows_affected();
     refresh_segments_after_truncate_tx(&mut tx, id, now).await?;
+    // 重试可能截掉唯一的只读证据。必须与截断一起提交，崩溃也不能留下可写的半截历史。
+    let length = if preserve_plan {
+        let marker = json!({"role":"system","content":"","_ideMeta":{"kind":"plan_read_only"}});
+        insert_event_tx(&mut tx, id, length, &marker, now).await?;
+        length + 1
+    } else {
+        length
+    };
     tx.commit()
         .await
         .map_err(|error| format!("conversation truncate transaction commit failed: {error}"))?;
@@ -4461,7 +4522,7 @@ mod tests {
         upsert_session_tx(&mut tx, &json!({"id": "lifecycle", "memory": {}}), true, 2).await.unwrap();
         tx.commit().await.unwrap();
         assert_eq!(rendered_load(&pool, "lifecycle", 0, 12).await.unwrap().len(), 3);
-        let result = truncate_transcript(&pool, "lifecycle", 6).await.unwrap();
+        let result = truncate_transcript(&pool, "lifecycle", 6, None, false).await.unwrap();
         assert_eq!(result.removed, 6);
         let runs = rendered_load(&pool, "lifecycle", 0, 12).await.unwrap();
         assert_eq!(runs.len(), 1);
@@ -4590,6 +4651,33 @@ mod tests {
         assert_eq!(messages.len(), 128);
         assert_eq!(messages[0]["content"], "turn-0");
         assert_eq!(messages[127]["content"], "turn-127");
+    }
+
+    #[tokio::test]
+    async fn plan_marker_survives_window_and_atomic_retry() {
+        let pool = test_pool().await;
+        let id = "plan-recovery";
+        let session = json!({"id": id, "memory": {}});
+        let user = json!({"role":"user","content":"规划"});
+        let marker = json!({"role":"system","content":"","_ideMeta":{"kind":"plan_read_only"}});
+        for (seq, event) in [(0, user.clone()), (1, marker.clone())] {
+            append_transcript_event(&pool, session.clone(), event, seq, true).await.unwrap();
+        }
+        // 旧窗口同号写入或截断不能抹去刚提交的限制。
+        assert!(append_transcript_event(&pool, session, user.clone(), 1, true).await.is_err());
+        assert!(truncate_transcript(&pool, id, 0, Some(1), true).await.is_err());
+        let window = transcript_window(&pool, id, 0, 128).await.unwrap();
+        assert_eq!(window.messages, vec![user, marker.clone()]);
+        // 模拟删除已执行、重写标记失败，事务必须回滚到两条完整记录。
+        sqlx::query("CREATE TRIGGER reject_marker BEFORE INSERT ON conversation_transcript_events
+                     BEGIN SELECT RAISE(ABORT, 'fixture failure'); END")
+            .execute(&pool).await.unwrap();
+        assert!(truncate_transcript(&pool, id, 0, Some(2), true).await.is_err());
+        assert_eq!(transcript_window(&pool, id, 0, 128).await.unwrap().messages, window.messages);
+        sqlx::query("DROP TRIGGER reject_marker").execute(&pool).await.unwrap();
+        let result = truncate_transcript(&pool, id, 0, Some(2), true).await.unwrap();
+        assert_eq!(result.length, 1);
+        assert_eq!(transcript_window(&pool, id, 0, 128).await.unwrap().messages, vec![marker]);
     }
 
     #[tokio::test]

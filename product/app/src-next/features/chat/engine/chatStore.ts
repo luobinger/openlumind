@@ -275,6 +275,15 @@ export class ChatStore implements Disposable {
     return { turnId, assistantMessageId, signal: scope.signal };
   }
 
+  // 流中插入隐藏事件后，即使中断没有 completeTurn，重试也要从事件之后开始截断。
+  advanceAssistantSequence(messageId: string, sequence: number): void {
+    const message = this.messages.find(m => m.id === messageId && m.role === "assistant");
+    if (message) {
+      message.transcriptStart = sequence;
+      this.commitNow();
+    }
+  }
+
   markPlanOffer(messageId: string | null): void {
     if (this.disposables.isDisposed) return;
     let changed = false;
