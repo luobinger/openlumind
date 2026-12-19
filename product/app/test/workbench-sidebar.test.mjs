@@ -268,6 +268,32 @@ describe("P1-C static architecture and visual token guards", () => {
     assert.match(wbSrc, /h-\[24px\]/);
   });
 
+  test("P0-5: WorkbenchCanvas reads gitBranch dynamically and desktop hides demo button", () => {
+    const wbSrc = readFileSync(
+      join(APP_ROOT, "src-next", "features", "workbench", "WorkbenchCanvas.tsx"),
+      "utf8",
+    );
+    assert.equal(wbSrc.includes("feat/frontend-pure-source"), false);
+    assert.match(wbSrc, /gitBranch\?:\s*string \| null/);
+    assert.match(wbSrc, /\{gitBranch \|\| "无仓库"\}/);
+
+    const chatStreamSrc = readFileSync(
+      join(APP_ROOT, "src-next", "features", "chat", "ui", "ChatStreamView.tsx"),
+      "utf8",
+    );
+    assert.match(chatStreamSrc, /showDemoButton\?:\s*boolean/);
+    assert.match(chatStreamSrc, /showDemoButton\s*=\s*false/);
+    assert.match(chatStreamSrc, /const demoHandler = showDemoButton \? onRunDemo : undefined/);
+    assert.equal(chatStreamSrc.includes("onClick={onRunDemo}"), false);
+
+    const appSrc = readFileSync(join(APP_ROOT, "src-next", "app", "App.tsx"), "utf8");
+    assert.match(appSrc, /gitBranch=\{activeGitBranch\}/);
+    assert.match(appSrc, /kernel\.gitStore\.subscribe/);
+    assert.match(appSrc, /if \(kernel\.isTauriRuntime\) return false;/);
+    assert.match(appSrc, /new URLSearchParams\(window\.location\.search\)\.get\("demo"\) === "1"/);
+    assert.match(appSrc, /showDemoButton=\{showDemo\}/);
+  });
+
   test("WindowFrame, sidebar, and workbench contain no hardcoded hex colors or cross-feature imports", () => {
     const targets = [
       join(APP_ROOT, "src-next", "app", "WindowFrame.tsx"),

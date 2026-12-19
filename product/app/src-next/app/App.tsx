@@ -81,6 +81,12 @@ export function App() {
     kernel.workspaceStore.getSnapshot,
   );
 
+  const gitSnapshot = useSyncExternalStore(
+    kernel.gitStore.subscribe,
+    kernel.gitStore.getSnapshot,
+    kernel.gitStore.getSnapshot,
+  );
+
   const accountProfile = useSyncExternalStore(
     kernel.subscribeAccount,
     kernel.getAccountProfile,
@@ -326,6 +332,18 @@ export function App() {
     accountProfile?.email ||
     (kernel.isTauriRuntime ? "未登录" : "预览模式");
 
+  const activeGitBranch = gitSnapshot.isRepo ? gitSnapshot.branch || null : null;
+
+  const showDemo = useMemo(() => {
+    if (kernel.isTauriRuntime) return false;
+    if (typeof window === "undefined") return false;
+    try {
+      return new URLSearchParams(window.location.search).get("demo") === "1";
+    } catch {
+      return false;
+    }
+  }, [kernel.isTauriRuntime]);
+
   const currentApproval = approvalQueue[0] ?? null;
   const overlayObscured = settingsOpen || modelDialogOpen || currentApproval !== null;
 
@@ -398,6 +416,7 @@ export function App() {
                   rightPanelOpen={rightPanelOpen}
                   onToggleRightPanel={handleToggleRightPanel}
                   onQuickAction={handleQuickAction}
+                  gitBranch={activeGitBranch}
                   chatSlot={
                     <ChatStreamView
                       store={kernel.chatOrchestrator.store}
@@ -419,7 +438,10 @@ export function App() {
                       onStop={() => kernel.chatOrchestrator.stop()}
                       onChangeVoiceStyle={(style) => kernel.chatOrchestrator.setVoiceStyle(style)}
                       onCompact={() => void kernel.chatOrchestrator.compact()}
-                      onRunDemo={() => void kernel.chatOrchestrator.runDemoSequence()}
+                      showDemoButton={showDemo}
+                      onRunDemo={
+                        showDemo ? () => void kernel.chatOrchestrator.runDemoSequence() : undefined
+                      }
                     />
                   }
                   fileTreeSlot={

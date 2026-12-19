@@ -31,6 +31,8 @@ export interface ChatStreamViewProps {
   onChangeVoiceStyle: (style: VoiceStyle) => void;
   onCompact?: () => void;
   onRunDemo?: () => void;
+  /** 显式允许展示演示按钮（仅非桌面端预览显式开启，桌面端默认为 false） */
+  showDemoButton?: boolean;
   className?: string;
 }
 
@@ -47,6 +49,7 @@ function ChatStreamViewInner({
   onChangeVoiceStyle,
   onCompact,
   onRunDemo,
+  showDemoButton = false,
   className,
 }: ChatStreamViewProps) {
   const snapshot = useChatStore(store);
@@ -67,6 +70,8 @@ function ChatStreamViewInner({
     if (!el) return;
     el.scrollTop = el.scrollHeight;
   }, [autoFollow, isEmpty, snapshot.revision, snapshot.messages.length]);
+
+  const demoHandler = showDemoButton ? onRunDemo : undefined;
 
   const handleSend = (text: string) => {
     setAutoFollow(true);
@@ -130,14 +135,14 @@ function ChatStreamViewInner({
               onStop={onStop}
               onChangeVoiceStyle={onChangeVoiceStyle}
               onCompact={onCompact}
-              onRunDemo={onRunDemo}
+              onRunDemo={demoHandler}
             />
 
-            {onRunDemo ? (
+            {demoHandler ? (
               <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
                 <button
                   type="button"
-                  onClick={onRunDemo}
+                  onClick={demoHandler}
                   className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[var(--ol-line)]/70 bg-transparent px-3 py-1 text-[12px] text-[var(--ol-muted)] transition-colors hover:border-[var(--ol-line)] hover:bg-[var(--ol-soft)]/60 hover:text-[var(--ol-ink)]"
                 >
                   <SolarIcon name="beaker" size={13} />
@@ -175,7 +180,7 @@ function ChatStreamViewInner({
             onStop={onStop}
             onChangeVoiceStyle={onChangeVoiceStyle}
             onCompact={onCompact}
-            onRunDemo={onRunDemo}
+            onRunDemo={demoHandler}
           />
         </>
       )}

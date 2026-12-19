@@ -26,6 +26,8 @@ export interface WorkbenchCanvasProps {
   terminalSlot?: ReactNode;
   /** Git 与 Worktree 面板插槽 */
   gitSlot?: ReactNode;
+  /** 状态栏显示的当前 Git 分支名（未打开仓库时传 null/undefined 显示“无仓库”） */
+  gitBranch?: string | null;
   /** 内置原生子浏览器插槽 */
   browserSlot?: ReactNode;
   /** 声明式 Workflow 面板插槽 */
@@ -73,6 +75,7 @@ function IdeWorkbench({
   editorSlot,
   terminalSlot,
   gitSlot,
+  gitBranch,
   browserSlot,
   workflowSlot,
   reaSlot,
@@ -86,6 +89,7 @@ function IdeWorkbench({
   | "editorSlot"
   | "terminalSlot"
   | "gitSlot"
+  | "gitBranch"
   | "browserSlot"
   | "workflowSlot"
   | "reaSlot"
@@ -393,7 +397,7 @@ function IdeWorkbench({
           <span>问题 0  0</span>
         </div>
         <div className="flex items-center gap-2">
-          <span className="font-mono text-[10.5px]">feat/frontend-pure-source</span>
+          <span className="font-mono text-[10.5px]">{gitBranch || "无仓库"}</span>
         </div>
       </footer>
     </div>
@@ -474,6 +478,7 @@ export function WorkbenchCanvas({
   editorSlot,
   terminalSlot,
   gitSlot,
+  gitBranch,
   browserSlot,
   workflowSlot,
   reaSlot,
@@ -498,6 +503,7 @@ export function WorkbenchCanvas({
           editorSlot={editorSlot}
           terminalSlot={terminalSlot}
           gitSlot={gitSlot}
+          gitBranch={gitBranch}
           browserSlot={browserSlot}
           workflowSlot={workflowSlot}
           reaSlot={reaSlot}
