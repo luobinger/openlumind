@@ -176,7 +176,7 @@ function DebugPanelContent({
     <div
       data-ol-debug-panel="true"
       className={cn(
-        "flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto px-2.5 pb-3 text-[12px] text-[var(--ol-text)]",
+        "flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto overscroll-contain px-3 pt-2 pb-3 text-[12px] text-[var(--ol-text)]",
         className,
       )}
     >
@@ -209,8 +209,7 @@ function DebugPanelContent({
           role="status"
           className="rounded-[var(--ol-radius)] border border-[var(--ol-line)] bg-[var(--ol-well)] px-2.5 py-2 text-[11.5px] leading-relaxed text-[var(--ol-muted)]"
         >
-          当前为浏览器预览模式，未连接桌面端 DAP 调试后端（<code className="font-[var(--ol-mono)]">dap_start</code> /{" "}
-          <code className="font-[var(--ol-mono)]">dap_list</code>）。请在桌面端启动真实调试会话。
+          网页预览未连接调试器。请在桌面端启动调试。
         </div>
       )}
 
@@ -233,9 +232,7 @@ function DebugPanelContent({
         </div>
         {runningAdapters.length === 0 ? (
           <div className="rounded-[var(--ol-radius)] border border-dashed border-[var(--ol-line)] px-2.5 py-2 text-[11.5px] text-[var(--ol-muted)]">
-            {snap.desktopRuntime
-              ? "暂无活动调试会话，可在下方选择适配器并启动。"
-              : "无活动调试会话（预览模式）"}
+            暂无活动调试会话
           </div>
         ) : (
           <ul className="flex flex-col gap-1">
@@ -285,7 +282,7 @@ function DebugPanelContent({
       <form
         onSubmit={(e) => void handleStart(e)}
         aria-label="启动调试配置"
-        className="flex flex-col gap-2 rounded-[var(--ol-radius)] border border-[var(--ol-line)] bg-[var(--ol-well)]/60 p-2.5"
+        className="flex min-w-0 flex-col gap-2 border-y border-[var(--ol-line)] py-2.5"
       >
         <div className="text-[11px] font-medium text-[var(--ol-muted)]">启动调试</div>
 

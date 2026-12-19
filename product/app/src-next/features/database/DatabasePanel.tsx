@@ -135,7 +135,8 @@ function DatabasePanelContent({
       }
     };
     const handleKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (event.key === "Escape") {
+      if (event.key === "Escape" && !event.isComposing) {
+        event.preventDefault();
         setHistoryOpen(false);
         setRecentOpen(false);
       }
@@ -192,12 +193,12 @@ function DatabasePanelContent({
     <div
       data-ol-database-panel="true"
       className={cn(
-        "flex min-h-0 flex-1 flex-col gap-2.5 overflow-hidden bg-[var(--ol-paper)] p-3 text-[12px] text-[var(--ol-text)]",
+        "flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto overscroll-contain bg-[var(--ol-paper)] p-3 text-[12px] text-[var(--ol-text)]",
         className,
       )}
     >
       {/* 头部标题栏 */}
-      <div className="flex items-center justify-between gap-2 border-b border-[var(--ol-line)] pb-2">
+      <div className="sticky top-0 z-30 flex shrink-0 items-center justify-between gap-2 border-b border-[var(--ol-line)] bg-[var(--ol-paper)] pb-2">
         <div className="flex min-w-0 items-center gap-1.5 font-medium text-[var(--ol-ink)]">
           <Database className="h-3.5 w-3.5 shrink-0 text-[var(--ol-muted)]" />
           <span className="truncate">数据库工具</span>
@@ -337,7 +338,7 @@ function DatabasePanelContent({
                 <div
                   role="menu"
                   aria-label="SQL 执行历史"
-                  className="absolute top-full left-0 z-20 mt-1 flex max-h-64 w-80 max-w-[80vw] flex-col overflow-hidden rounded-[6px] border border-[var(--ol-line)] bg-[var(--ol-paper)] shadow-md"
+                  className="absolute top-full -left-16 z-20 mt-1 flex max-h-64 w-80 max-w-[76vw] flex-col overflow-hidden rounded-[6px] border border-[var(--ol-line)] bg-[var(--ol-paper)] shadow-md"
                 >
                   <div className="flex items-center justify-between border-b border-[var(--ol-line)] px-2.5 py-1.5">
                     <span className="text-[11px] font-medium text-[var(--ol-muted)]">
@@ -509,7 +510,7 @@ function DatabasePanelContent({
       )}
 
       {/* 结果表格 / 受影响行数 / 空态 */}
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[6px] border border-[var(--ol-line)] bg-[var(--ol-paper)]">
+      <div className="flex min-h-[112px] flex-1 flex-col overflow-hidden rounded-[6px] border border-[var(--ol-line)] bg-[var(--ol-paper)]">
         {!snap.result ? (
           <div className="flex flex-1 items-center justify-center p-4 text-center text-[11.5px] text-[var(--ol-muted)]">
             {snap.loading

@@ -7,6 +7,7 @@
  */
 
 import type * as Monaco from "monaco-editor";
+import { FileCode2, FileJson, FileText, X } from "lucide-react";
 import {
   useCallback,
   useEffect,
@@ -518,6 +519,27 @@ function EditorPanelInner({
     [handleSaveActive],
   );
 
+  const tabListRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    tabListRef.current?.querySelector('[aria-selected="true"]')?.parentElement?.scrollIntoView({
+      block: "nearest", inline: "nearest",
+    });
+  }, [snapshot.activeTabId]);
+
+  const navigateTabs = (event: ReactKeyboardEvent<HTMLButtonElement>, index: number) => {
+    const count = snapshot.tabs.length;
+    const target = {
+      ArrowLeft: (index + count - 1) % count,
+      ArrowRight: (index + 1) % count,
+      Home: 0,
+      End: count - 1,
+    }[event.key];
+    if (target === undefined || !snapshot.tabs[target]) return;
+    event.preventDefault();
+    store.activateTab(snapshot.tabs[target].id);
+    tabListRef.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[target]?.focus();
+  };
+
   const breadcrumbs = activeTab ? splitBreadcrumbSegments(activeTab.path) : [];
 
   return (
@@ -528,125 +550,59 @@ function EditorPanelInner({
       style={{
         display: "flex",
         flexDirection: "column",
-        height: "100%",
+        flex: 1,
         width: "100%",
         minHeight: 0,
         minWidth: 0,
         background: "var(--ol-paper)",
         color: "var(--ol-text)",
-        border: "1px solid var(--ol-line)",
-        borderRadius: "8px",
         overflow: "hidden",
       }}
     >
-      {/* 多标签栏 */}
-      <div
-        role="tablist"
-        aria-label="已打开文件"
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: "2px",
-          padding: "4px 6px",
-          background: "var(--ol-rail)",
-          borderBottom: "1px solid var(--ol-line)",
-          overflowX: "auto",
-          minHeight: "36px",
-        }}
-      >
-        {snapshot.tabs.length === 0 ? (
-          <span
-            style={{
-              fontSize: "12px",
-              color: "var(--ol-muted)",
-              padding: "0 6px",
-            }}
-          >
-            未打开文件
-          </span>
-        ) : (
-          snapshot.tabs.map((tab) => {
+      <div className="wb-editor-strip">
+        <div ref={tabListRef} className="wb-editor-tabs" role="tablist" aria-label="已打开文件">
+          {snapshot.tabs.length === 0 && <span>未打开文件</span>}
+          {snapshot.tabs.map((tab, index) => {
             const isActive = tab.id === snapshot.activeTabId;
+            const Icon = tab.language === "json" ? FileJson :
+              tab.language === "markdown" || tab.language === "plaintext" ? FileText : FileCode2;
             return (
-              <div
-                key={tab.id}
-                role="tab"
-                aria-selected={isActive}
-                onClick={() => store.activateTab(tab.id)}
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: "6px",
-                  padding: "4px 10px",
-                  borderRadius: "6px",
-                  cursor: "pointer",
-                  fontSize: "12px",
-                  whiteSpace: "nowrap",
-                  background: isActive ? "var(--ol-card)" : "transparent",
-                  color: isActive ? "var(--ol-ink)" : "var(--ol-muted)",
-                  border: isActive
-                    ? "1px solid var(--ol-line)"
-                    : "1px solid transparent",
-                }}
-              >
-                <span title={tab.path}>{tab.title}</span>
-                {tab.dirty && (
-                  <span
-                    aria-label="未保存修改"
-                    title="未保存修改"
-                    style={{
-                      width: "6px",
-                      height: "6px",
-                      borderRadius: "9999px",
-                      background: "var(--accent-solid)",
-                      display: "inline-block",
-                    }}
-                  />
-                )}
+              <div key={tab.id} className="wb-editor-tab" data-active={isActive}>
                 <button
                   type="button"
-                  aria-label={`关闭 ${tab.title}`}
-                  onClick={(ev) => {
-                    ev.stopPropagation();
-                    store.closeTab(tab.id);
-                  }}
-                  style={{
-                    background: "transparent",
-                    border: "none",
-                    color: "var(--ol-muted)",
-                    cursor: "pointer",
-                    padding: "0 2px",
-                    fontSize: "12px",
-                    lineHeight: 1,
-                  }}
+                  role="tab"
+                  title={tab.path}
+                  tabIndex={isActive ? 0 : -1}
+                  aria-selected={isActive}
+                  onKeyDown={event => navigateTabs(event, index)}
+                  onClick={() => store.activateTab(tab.id)}
                 >
-                  ×
+                  <Icon aria-hidden size={15} />
+                  <span className="truncate">{tab.title}</span>
+                </button>
+                <button
+                  type="button"
+                  className="wb-tab-close"
+                  aria-label={tab.dirty ? `关闭 ${tab.title}（未保存修改）` : `关闭 ${tab.title}`}
+                  onClick={() => store.closeTab(tab.id)}
+                >
+                  {tab.dirty && <span className="wb-tab-dirty" aria-hidden="true" title="未保存修改" />}
+                  <X size={13} />
                 </button>
               </div>
             );
-          })
-        )}
-
-        <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: "6px" }}>
-          {saveFeedback && (
-            <span style={{ fontSize: "11px", color: "var(--ol-muted)" }}>
-              {saveFeedback}
-            </span>
-          )}
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            disabled={!activeTab || !activeTab.dirty}
-            onClick={() => void handleSaveActive()}
-          >
-            保存
-          </Button>
+          })}
         </div>
+        {saveFeedback && <span role="status" className="truncate" title={saveFeedback}>{saveFeedback}</span>}
+        <Button type="button" size="sm" variant="ghost" disabled={!activeTab?.dirty}
+          onClick={() => void handleSaveActive()}>
+          保存
+        </Button>
       </div>
 
-      {/* 面包屑与诊断计数条 */}
+      {/* 光标、语言和诊断计数由工作台底栏统一显示。 */}
       <div
+        className="wb-breadcrumbs"
         style={{
           display: "flex",
           alignItems: "center",
@@ -680,29 +636,6 @@ function EditorPanelInner({
         </div>
 
         <div style={{ display: "flex", alignItems: "center", gap: "10px", flexShrink: 0 }}>
-          {activeTab && (
-            <>
-              <span>{activeTab.language}</span>
-              <span>
-                Ln {activeTab.cursorLine}, Col {activeTab.cursorColumn}
-              </span>
-            </>
-          )}
-          <span
-            data-ol-editor-diagnostics="true"
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: "6px",
-            }}
-          >
-            <span style={{ color: activeCounts.error > 0 ? "var(--ol-danger)" : "inherit" }}>
-              错误 {activeCounts.error}
-            </span>
-            <span style={{ color: activeCounts.warning > 0 ? "var(--ol-warning)" : "inherit" }}>
-              警告 {activeCounts.warning}
-            </span>
-          </span>
           {activeServerLang && (
             <span
               data-ol-editor-lsp-status="true"
@@ -775,6 +708,9 @@ function EditorPanelInner({
           data-ol-editor-conflict="true"
           style={{
             display: "flex",
+            flexWrap: "wrap",
+            overflow: "auto",
+            maxHeight: "45%",
             alignItems: "center",
             justifyContent: "space-between",
             gap: "8px",

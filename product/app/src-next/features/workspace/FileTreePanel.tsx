@@ -5,7 +5,7 @@
  * - 全部颜色消费 `--ol-*` 语义 CSS 变量（零硬编码十六进制色值）。
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type MouseEvent } from "react";
 import {
   AlertCircle,
   Check,
@@ -38,7 +38,7 @@ export interface FileTreePanelProps {
 
 function FolderGlyph({ open }: { open?: boolean }) {
   return (
-    <svg className="wb-tree-folder" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
+    <svg className="wb-tree-folder" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
       {open ? (
         <>
           <path
@@ -207,7 +207,7 @@ function FileTreeRow({
   const isSelected = selectedPath === node.path;
   const isRenaming = renamingPath === node.path;
   const isConfirmingDelete = confirmDeletePath === node.path;
-  const paddingLeft = 20 + node.depth * 14;
+  const paddingLeft = 19 + node.depth * 12;
 
   return (
     <li>
@@ -217,9 +217,9 @@ function FileTreeRow({
         style={{ paddingLeft: `${paddingLeft}px` }}
         onContextMenu={(event) => onNodeContextMenu(event, node)}
         className={cn(
-          "group flex min-h-[24px] items-center justify-between gap-1 rounded-[5px] pr-1.5 text-[12.5px] transition-colors",
+          "group flex min-h-[24px] items-center justify-between gap-1 pr-1.5 text-[13px] transition-colors",
           isSelected
-            ? "bg-[var(--ol-hover)] text-[var(--ol-ink)]"
+            ? "bg-[var(--ol-selected)] text-[var(--ol-ink)]"
             : "text-[var(--ol-text)] hover:bg-[var(--ol-hover)]",
           node.ignored && "opacity-55",
         )}
@@ -273,7 +273,9 @@ function FileTreeRow({
                 }
               }}
               title={node.path}
-              className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 py-[3px] text-left"
+              aria-current={isSelected ? "true" : undefined}
+              aria-expanded={node.isDir ? node.expanded : undefined}
+              className="flex h-6 min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left"
             >
               {node.isDir ? (
                 <span className="flex w-[14px] shrink-0 items-center justify-center text-[var(--ol-muted)]">
@@ -289,7 +291,7 @@ function FileTreeRow({
                   <FileGlyph name={node.name} />
                 )}
               </span>
-              <span className="truncate text-[12.5px] leading-snug">{node.name}</span>
+              <span className="truncate">{node.name}</span>
               {node.loading ? (
                 <span className="shrink-0 text-[10px] text-[var(--ol-muted)]">…</span>
               ) : null}
@@ -315,7 +317,7 @@ function FileTreeRow({
                 </button>
               </div>
             ) : (
-              <div className="hidden shrink-0 items-center gap-0.5 group-hover:flex">
+              <div className="hidden shrink-0 items-center gap-0.5 group-hover:flex group-focus-within:flex">
                 {node.isDir ? (
                   <>
                     <button
@@ -380,7 +382,7 @@ function FileTreeRow({
       ) : null}
 
       {node.isDir && node.expanded && node.children.length > 0 ? (
-        <ul className="flex flex-col gap-0.5">
+        <ul>
           {node.children.map((child) => (
             <FileTreeRow
               key={child.path}
@@ -408,6 +410,10 @@ function FileTreeRow({
   );
 }
 
+// 从 Git 或搜索页点击欢迎页“新建文件”时，文件树在同一帧重新挂载。
+// 请求序号归工作区实例所有，避免首帧漏接或返回文件页时重放已取消的请求。
+const handledCreates = new WeakMap<WorkspaceStore, number>();
+
 function FileTreePanelInner({
   store: injectedStore,
   onOpenFile,
@@ -433,17 +439,16 @@ function FileTreePanelInner({
   const [confirmDeletePath, setConfirmDeletePath] = useState<string | null>(null);
   const [contextMenu, setContextMenu] = useState<TreeContextMenuState | null>(null);
   const [rootExpanded, setRootExpanded] = useState(true);
-  const lastCreateRequestRef = useRef(createFileRequest);
 
   useEffect(() => {
     setRootExpanded(true);
   }, [state.rootPath]);
 
   useEffect(() => {
-    if (createFileRequest === lastCreateRequestRef.current) {
+    if (!createFileRequest || handledCreates.get(store) === createFileRequest) {
       return;
     }
-    lastCreateRequestRef.current = createFileRequest;
+    handledCreates.set(store, createFileRequest);
     if (state.rootPath) {
       setRootExpanded(true);
       setConfirmDeletePath(null);
@@ -451,7 +456,7 @@ function FileTreePanelInner({
       setCreateDraft("");
       setPendingCreate({ kind: "file", parentDir: state.rootPath });
     }
-  }, [createFileRequest, state.rootPath]);
+  }, [createFileRequest, state.rootPath, store]);
 
   const closeContextMenu = useCallback(() => {
     setContextMenu(null);
@@ -669,7 +674,7 @@ function FileTreePanelInner({
             disabled={!state.rootPath}
             onClick={() => state.rootPath && handleStartCreate("file", state.rootPath)}
           >
-            <SolarIcon name="new-file" size={14} />
+            <SolarIcon name="new-file" size={15} />
           </button>
           <button
             type="button"
@@ -677,7 +682,7 @@ function FileTreePanelInner({
             disabled={!state.rootPath}
             onClick={() => state.rootPath && handleStartCreate("dir", state.rootPath)}
           >
-            <SolarIcon name="new-folder" size={14} />
+            <SolarIcon name="new-folder" size={15} />
           </button>
           <button
             type="button"
@@ -685,7 +690,7 @@ function FileTreePanelInner({
             disabled={!state.rootPath || state.loading}
             onClick={() => void store.refreshDir().catch(() => {})}
           >
-            <SolarIcon name="refresh" size={14} />
+            <SolarIcon name="refresh" size={15} />
           </button>
         </div>
       </div>
@@ -761,7 +766,7 @@ function FileTreePanelInner({
           data-ol-workspace-empty="true"
           className="min-h-0 flex-1 overflow-y-auto pt-1"
         >
-          <div className="wb-empty">
+          <div className="wb-empty empty">
             <WorkbenchIcon name="folderArt" size={96} />
             <p>打开一个文件夹以开始。</p>
             <button className="wb-primary" onClick={handleOpenFolder} disabled={state.loading}>
@@ -797,7 +802,7 @@ function FileTreePanelInner({
       ) : (
         <div
           onContextMenu={handleBlankContextMenu}
-          className="min-h-0 flex-1 overflow-y-auto px-1 py-1"
+          className="wb-tree min-h-0 flex-1 overflow-y-auto pt-1 pb-2"
         >
           <button
             type="button"
@@ -809,10 +814,10 @@ function FileTreePanelInner({
               event.stopPropagation();
               setContextMenu({ kind: "blank", x: event.clientX, y: event.clientY });
             }}
-            className="wb-tree-root flex min-h-[26px] w-full cursor-pointer items-center gap-1.5 rounded-[5px] px-2 text-left text-[12.5px] font-semibold text-[var(--ol-ink)] transition-colors hover:bg-[var(--ol-hover)]"
+            className="wb-tree-root flex h-6 w-full cursor-pointer items-center gap-1.5 px-2 text-left text-[13px] font-semibold text-[var(--ol-ink)] transition-colors hover:bg-[var(--ol-hover)]"
             title={state.rootPath}
           >
-            <span className="flex w-[14px] shrink-0 items-center justify-center text-[var(--ol-muted)]">
+            <span className="flex w-[18px] shrink-0 items-center justify-center text-[var(--ol-muted)]">
               {rootExpanded ? <ChevronDown size={12} strokeWidth={2} /> : <ChevronRight size={12} strokeWidth={2} />}
             </span>
             <span className="flex w-[16px] shrink-0 items-center justify-center">
@@ -826,7 +831,7 @@ function FileTreePanelInner({
                 目录为空
               </div>
             ) : (
-              <ul className="mt-0.5 flex flex-col gap-px">
+              <ul>
                 {state.tree.map((node) => (
                   <FileTreeRow
                     key={node.path}

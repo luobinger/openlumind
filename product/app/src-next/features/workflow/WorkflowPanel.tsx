@@ -97,9 +97,11 @@ function WorkflowPanelContent({
   const [logs, setLogs] = useState<readonly string[]>([]);
   const abortRef = useRef<AbortController | null>(null);
 
+  const canCreateFile = Boolean(workspaceRoot && filePort?.writeTextFile);
+  const createLabel = onCreateWorkflow ? "新建工作流" : canCreateFile ? "新建 Workflow 文件" : "新建草稿";
   const hasExecutor = Boolean(executor || onExecuteStep);
 
-  const refreshWorkflows = useCallback(async () => {
+  const refreshWorkflows = useCallback(async (preferredPath = selectedPath) => {
     if (!workspaceRoot || !filePort) {
       setLoadedWorkflows([]);
       setSelectedPath("");
@@ -115,7 +117,7 @@ function WorkflowPanelContent({
       }
       if (result.workflows.length > 0) {
         const nextSelected =
-          result.workflows.find((w) => w.path === selectedPath) ?? result.workflows[0]!;
+          result.workflows.find((w) => w.path === preferredPath) ?? result.workflows[0]!;
         setSelectedPath(nextSelected.path);
         setSource(nextSelected.source);
         setCreatingDraft(false);
@@ -192,13 +194,13 @@ function WorkflowPanelContent({
       }
     }
 
-    if (workspaceRoot && filePort && (filePort.writeTextFile || filePort.createFile)) {
+    if (workspaceRoot && filePort?.writeTextFile) {
       try {
         const createdPath = await createWorkflowFile(filePort, workspaceRoot, suggestedName, template);
         setSelectedPath(createdPath);
         setSource(template);
         setCreatingDraft(true);
-        await refreshWorkflows();
+        await refreshWorkflows(createdPath);
         return;
       } catch (err) {
         setLoadError(err instanceof Error ? err.message : String(err));
@@ -208,6 +210,7 @@ function WorkflowPanelContent({
 
     setSource(template);
     setCreatingDraft(true);
+    setRuntimeNotice("草稿仅保留在当前面板，关闭后不会保存。");
   };
 
   const handleRun = async () => {
@@ -314,6 +317,7 @@ function WorkflowPanelContent({
           {loadedWorkflows.length > 0 && (
             <select
               aria-label="选择工作流文件"
+              disabled={loadingFiles || running}
               value={selectedPath}
               onChange={(e) => handleSelectWorkflow(e.target.value)}
               style={{
@@ -338,7 +342,7 @@ function WorkflowPanelContent({
             <Button
               size="sm"
               variant="secondary"
-              disabled={loadingFiles}
+              disabled={loadingFiles || running}
               onClick={() => void refreshWorkflows()}
               title="重新扫描工作区 Workflow 文件"
             >
@@ -347,14 +351,13 @@ function WorkflowPanelContent({
             </Button>
           )}
 
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={() => void handleCreateWorkflow()}
-          >
-            <FilePlus2 size={12} />
-            新建 Workflow 文件
-          </Button>
+          {!showEmptyState && (
+            <Button size="sm" variant="secondary" disabled={running || loadingFiles}
+              onClick={() => void handleCreateWorkflow()}>
+              <FilePlus2 size={12} />
+              {createLabel}
+            </Button>
+          )}
 
           {!showEmptyState && (
             <Button
@@ -413,7 +416,9 @@ function WorkflowPanelContent({
       )}
 
       {/* 清爽空态引导 */}
-      {showEmptyState ? (
+      {showEmptyState && loadingFiles ? (
+        <p role="status">正在读取项目工作流…</p>
+      ) : showEmptyState ? (
         <div
           data-testid="workflow-empty-state"
           style={{
@@ -430,16 +435,16 @@ function WorkflowPanelContent({
           }}
         >
           <strong style={{ fontSize: "13px", color: "var(--text-primary)" }}>
-            {workspaceRoot ? "尚未发现工作区 Workflow 文件" : "尚未打开工作区"}
+            {workspaceRoot ? "未找到项目工作流" : "尚未打开工作区"}
           </strong>
           <span style={{ fontSize: "12px", color: "var(--text-muted)", maxWidth: "420px" }}>
             {workspaceRoot
-              ? "在 .openlumind/workflows/*.yaml 或 workflows/*.yaml 中定义声明式步骤，即可在此真实调度与回放。"
-              : "请先打开工作区目录以自动加载项目 Workflow，或点击下方按钮新建声明式 Workflow 定义。"}
+              ? "从 .openlumind/workflows/ 或 workflows/ 加载 YAML 工作流。"
+              : "打开项目后可加载工作流，也可以先在这里编写草稿。"}
           </span>
           <Button size="sm" variant="primary" onClick={() => void handleCreateWorkflow()}>
             <FilePlus2 size={13} />
-            新建 Workflow 文件
+            {createLabel}
           </Button>
         </div>
       ) : (
@@ -447,6 +452,7 @@ function WorkflowPanelContent({
           {/* YAML/JSON 声明编辑器 */}
           <textarea
             value={source}
+            readOnly={running}
             onChange={(e) => setSource(e.target.value)}
             rows={8}
             spellCheck={false}
