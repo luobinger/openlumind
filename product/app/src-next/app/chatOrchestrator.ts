@@ -8,6 +8,8 @@ import { replaySessionHistory } from "./sessionHistory";
 import type { AppEventMap, TypedEventBus } from "../core/events";
 import {
   GatewayClient,
+  GatewayStreamProtocolError,
+  GatewayStreamResumeError,
   normalizeContextWindow,
   type GatewayHeaderOptions,
   type SseEvent,
@@ -436,7 +438,9 @@ export class ChatOrchestrator implements Disposable {
       }
 
       const choices = parsed.choices as Array<Record<string, unknown>> | undefined;
-      const choice = choices?.[0];
+      // 多候选分帧到达时，只装配候选 0，避免把不同候选的同号工具拼成一个调用。
+      const choice = choices?.find((entry) => (entry.index ?? 0) === 0);
+      if (choices?.length && !choice) return;
       planGuard.observe(choice, parsed.error);
       const delta = (choice?.delta as Record<string, unknown> | undefined) ?? parsed;
 
@@ -811,7 +815,8 @@ export class ChatOrchestrator implements Disposable {
         };
       }
 
-      if (executionMode !== "plan" && this.offlineDemoOnGatewayUnavailable && !this.toolDispatch) {
+      if (executionMode !== "plan" && this.offlineDemoOnGatewayUnavailable && !this.toolDispatch &&
+          !(error instanceof GatewayStreamProtocolError || error instanceof GatewayStreamResumeError)) {
         return await this.runOfflinePreviewFallback(loopPrompt, {
           assistantMessageId: turn.assistantMessageId,
         });

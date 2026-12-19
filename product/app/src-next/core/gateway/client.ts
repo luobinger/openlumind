@@ -20,6 +20,7 @@ import {
   isLocalUrl,
   skillPath,
 } from "./routes";
+import type { StreamEndpoint } from "./streamProtocol";
 import { parseSseStream } from "./sse";
 import { DEFAULT_MAX_STREAM_RESUMES, executeResumableSseStream } from "./streamResume";
 import { GatewayHttpError, GatewaySecurityError } from "./types";
@@ -464,7 +465,7 @@ export class GatewayClient {
   }
 
   private async *streamEndpoint(
-    path: string,
+    path: StreamEndpoint,
     options: StreamChatOptions,
   ): AsyncGenerator<SseEvent, void, unknown> {
     const resumable = options.resumable ?? true;
@@ -487,6 +488,7 @@ export class GatewayClient {
     };
 
     yield* executeResumableSseStream({
+      endpoint: path,
       sessionId,
       runId,
       resumable,

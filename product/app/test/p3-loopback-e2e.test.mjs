@@ -632,6 +632,7 @@ describe("P3-1 zero-egress loopback SSE E2E full pipeline", () => {
           round += 1;
           writeSseEvent(res, {
             choices: [{
+              finish_reason: "tool_calls",
               delta: {
                 tool_calls: [
                   {
@@ -777,6 +778,7 @@ describe("P3-1 zero-egress loopback SSE E2E full pipeline", () => {
           round += 1;
           writeSseEvent(res, {
             choices: [{
+              finish_reason: "tool_calls",
               delta: {
                 tool_calls: [
                   {
@@ -815,6 +817,7 @@ describe("P3-1 zero-egress loopback SSE E2E full pipeline", () => {
           round += 1;
           writeSseEvent(res, {
             choices: [{
+              finish_reason: "tool_calls",
               delta: {
                 tool_calls: [{
                   index: 0,
@@ -830,6 +833,7 @@ describe("P3-1 zero-egress loopback SSE E2E full pipeline", () => {
           assert.match(readReceipt.content, /return "hi " \+ name/);
           writeSseEvent(res, {
             choices: [{
+              finish_reason: "tool_calls",
               delta: {
                 tool_calls: [{
                   index: 0,
@@ -856,6 +860,7 @@ describe("P3-1 zero-egress loopback SSE E2E full pipeline", () => {
           assert.match(reminder.content, /CHECK_MISSING/);
           writeSseEvent(res, {
             choices: [{
+              finish_reason: "tool_calls",
               delta: {
                 tool_calls: [{
                   index: 0,
@@ -955,6 +960,7 @@ describe("P3-1 zero-egress loopback SSE E2E full pipeline", () => {
             if (!toolMsg) {
               writeSseEvent(res, {
                 choices: [{
+                  finish_reason: "tool_calls",
                   delta: {
                     tool_calls: [{
                       index: 0,
@@ -973,6 +979,7 @@ describe("P3-1 zero-egress loopback SSE E2E full pipeline", () => {
             if (!toolMsg) {
               writeSseEvent(res, {
                 choices: [{
+                  finish_reason: "tool_calls",
                   delta: {
                     tool_calls: [{
                       index: 0,
@@ -989,6 +996,7 @@ describe("P3-1 zero-egress loopback SSE E2E full pipeline", () => {
           } else if (role === "depth-child") {
             writeSseEvent(res, {
               choices: [{
+                finish_reason: "tool_calls",
                 delta: {
                   tool_calls: [{
                     index: 0,
@@ -1004,6 +1012,7 @@ describe("P3-1 zero-egress loopback SSE E2E full pipeline", () => {
           } else if (role === "level-1") {
             writeSseEvent(res, {
               choices: [{
+                finish_reason: "tool_calls",
                 delta: {
                   tool_calls: [{
                     index: 0,
@@ -1031,6 +1040,7 @@ describe("P3-1 zero-egress loopback SSE E2E full pipeline", () => {
           mainRound += 1;
           writeSseEvent(res, {
             choices: [{
+              finish_reason: "tool_calls",
               delta: {
                 tool_calls: [{
                   index: 0,
@@ -1052,6 +1062,7 @@ describe("P3-1 zero-egress loopback SSE E2E full pipeline", () => {
           // 第二个主会话 turn：子代理触发等待审批后被中止
           writeSseEvent(res, {
             choices: [{
+              finish_reason: "tool_calls",
               delta: {
                 tool_calls: [{
                   index: 0,
@@ -1421,6 +1432,7 @@ describe("P3-1 zero-egress loopback SSE E2E full pipeline", () => {
         res.writeHead(200, { "Content-Type": "text/event-stream" });
         writeSseEvent(res, {
           choices: [{
+            finish_reason: "tool_calls",
             delta: {
               tool_calls: [
                 {

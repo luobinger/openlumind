@@ -52,6 +52,7 @@ export {
   readOpenLumindRuntime,
   type OpenLumindRuntimeConfig,
 } from "./runtimeAuth";
+export { GatewayStreamProtocolError } from "./streamProtocol";
 export { parseSseStream } from "./sse";
 export { DEFAULT_MAX_STREAM_RESUMES, executeResumableSseStream } from "./streamResume";
 export {
