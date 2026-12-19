@@ -37,6 +37,7 @@ export interface AgentToolCall {
 
 export interface ReceiptLike {
   readonly ok?: boolean;
+  readonly status?: string;
   readonly exitCode?: number | null;
   readonly code?: number | null;
   readonly content?: string;

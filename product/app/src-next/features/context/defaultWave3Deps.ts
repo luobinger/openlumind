@@ -15,6 +15,7 @@ import {
   type StorageLike,
 } from "../../core/storage";
 import type { AutoHandoffPacket, HandoffConfigLike } from "./autoHandoff";
+import { createContextToolExecutor } from "./contextTools";
 import type {
   Wave3ContextRequestResult,
   Wave3HostDeps,
@@ -33,6 +34,8 @@ export interface Wave3StoredSettings {
   readonly fileBloatNote?: boolean;
   readonly boundaryCaseNote?: boolean;
   readonly autoHandoffEnabled?: boolean;
+  readonly advisor?: boolean | string;
+  readonly wallAutoAdvisor?: boolean;
   readonly [key: string]: unknown;
 }
 
@@ -77,6 +80,12 @@ function readStoredWave3Settings(storage: StorageLike | null): Wave3StoredSettin
     }
     if (typeof fromMemoryKey.autoSkillCrystallize === "boolean") {
       merged.autoSkillCrystallize = fromMemoryKey.autoSkillCrystallize;
+    }
+    if (typeof fromMemoryKey.advisor === "boolean" || typeof fromMemoryKey.advisor === "string") {
+      merged.advisor = fromMemoryKey.advisor;
+    }
+    if (typeof fromMemoryKey.wallAutoAdvisor === "boolean") {
+      merged.wallAutoAdvisor = fromMemoryKey.wallAutoAdvisor;
     }
   }
   if (fromContextKey && typeof fromContextKey === "object") {
@@ -133,13 +142,21 @@ export function createDefaultWave3HostDeps(
       : readStoredWave3Settings(storage);
   };
 
-  const invokeImpl =
+  const invokeImpl: Wave3HostDeps["invoke"] =
     options.invoke ??
-    ((command: string, args?: Record<string, unknown>) =>
+    ((command, args) =>
       ipc.invoke(
         command as IpcCommandName,
         args as IpcCommandArgs<IpcCommandName>,
       ));
+
+  const contextTools = createContextToolExecutor({
+    invoke: invokeImpl,
+    gatewayClient: options.gatewayClient,
+    setting: (name) => cachedSettings[name],
+    skillsChanged: options.skillsChanged,
+    getWorkspaceRoot: options.getWorkspaceRoot,
+  });
 
   const requestImpl: Wave3HostDeps["request"] = async (
     endpoint,
@@ -211,6 +228,7 @@ export function createDefaultWave3HostDeps(
     memoryEnabled: () => cachedSettings.autoMemoryExtraction === true,
     refreshSettings,
     invoke: invokeImpl,
+    contextTools,
     request: requestImpl,
     notify:
       options.notify ??

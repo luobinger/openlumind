@@ -14,7 +14,10 @@ import {
   type HandoffConfigLike,
   type HandoffSessionLike,
 } from "./autoHandoff";
+import { checkAdvisorPrecheck } from "./advisorTool";
 import { scanCredentialBeforePersist } from "./credentialScanner";
+import type { ContextToolExecutor } from "./contextToolTypes";
+import { canonicalizeModelToolCall, isContextToolType } from "./toolProtocol";
 
 export type ContextLifecycleEvent =
   | "SessionStart"
@@ -88,6 +91,7 @@ export interface Wave3SessionLike extends HandoffSessionLike {
   _runGen?: number;
   _disposed?: boolean;
   _autoMem?: unknown;
+  wallAutoAdvisor?: boolean;
   memory?: HandoffSessionLike["memory"] & {
     push?: (msg: { role: string; content: string; _ideMeta?: unknown }) => void;
   };
@@ -103,20 +107,38 @@ export interface Wave3ToolCall {
   from?: string;
   to?: string;
   dest?: string;
-  paths?: string[];
+  paths?: readonly string[];
   content?: string;
+  scope?: string;
+  slug?: string;
   description?: string;
   body?: string;
   why?: string;
+  args?: string;
+  allowedTools?: string[];
+  allowed_tools?: string[] | string;
 }
 
 export interface Wave3RunLike {
   session: Wave3SessionLike;
   mode?: string;
+  model?: string;
   _typedText?: string;
   _originalText?: string;
+  task?: string;
+  goal?: string;
+  messages?: Array<Record<string, unknown>>;
   unattended?: boolean;
   config?: Record<string, unknown>;
+  wallAutoAdvisor?: boolean;
+  signal?: AbortSignal;
+  goalRev?: number;
+  _goalRev?: number;
+  _runId?: string;
+  _isWorker?: boolean;
+  _olPolicy?: { advisor?: boolean };
+  _olAdvisor?: { count: number; seen: Set<string> };
+  root?: string;
 }
 
 export interface Wave3ContextRequestResult {
@@ -157,6 +179,8 @@ export interface Wave3HostDeps {
     files: string[];
     stoppedAt: number;
   }) => Promise<void>;
+  /** 真实上下文工具执行器（memory/skill/saveskill/advisor）；不注入时退回调用方 execute。 */
+  contextTools?: ContextToolExecutor;
 }
 
 export interface AutomaticFactoryDeps {
@@ -708,15 +732,90 @@ export class Wave3ContextHost implements Disposable {
     ];
   }
 
-  async tool(
+  private normalizeContextCall(call: Wave3ToolCall): Wave3ToolCall {
+    if (!isContextToolType(call?.type)) return call;
+    const canonical = canonicalizeModelToolCall(call.type, call);
+    return { ...call, ...canonical.args, type: canonical.name };
+  }
+
+  private manualAuthorized(run: Wave3RunLike | undefined, call: Wave3ToolCall, prompt: string): boolean {
+    return typeof this.deps.manualPersistence === "function"
+      ? this.deps.manualPersistence(run, call)
+      : manualPersistenceAllowed(run?._typedText || run?._originalText || prompt, call);
+  }
+
+  private persistentWriteDenial(
+    run: Wave3RunLike | undefined,
     call: Wave3ToolCall,
+    snapshot: Wave3TurnSnapshot,
+  ): { code: string; message: string } | null {
+    if (snapshot.unattended || !this.manualAuthorized(run, call, snapshot.prompt)) {
+      return {
+        code: "persistent_write_not_authorized",
+        message: "[BLOCKED] 持久化记忆/技能需要用户明确保存指令",
+      };
+    }
+    const payloadFields =
+      call.type === "memory" ? [call.content] : [call.name, call.description, call.body, call.why];
+    for (const field of payloadFields) {
+      const scan = scanCredentialBeforePersist(field);
+      if (scan.blocked) {
+        return { code: "secret_in_persistent_write", message: `[BLOCKED] ${scan.reason}` };
+      }
+    }
+    return null;
+  }
+
+  /**
+   * 主链派发前的同步授权（供 toolLoop.authorizeTool 生成真实 denied 回执）。
+   * 只判定本组负责的四类上下文工具，其他工具一律放行给通用分发/审批。
+   */
+  authorizeTool(
+    rawCall: Wave3ToolCall,
+    options: { session?: Wave3SessionLike; run?: Wave3RunLike; text?: string } = {},
+  ): { allowed: true } | { allowed: false; code: string; message: string } {
+    if (!isContextToolType(rawCall?.type)) return { allowed: true };
+    const call = this.normalizeContextCall(rawCall);
+    const session = options.session || options.run?.session;
+    const snapshot = this.state(session);
+    if (!snapshot) return { allowed: true };
+    if (!this.live(snapshot)) {
+      return { allowed: false, code: "task_cancelled", message: "任务已取消，工具未执行" };
+    }
+    if (snapshot.closing) {
+      return { allowed: false, code: "turn_closing", message: "本轮已进入收尾，工具未执行" };
+    }
+    if (call.type === "memory" || call.type === "saveskill") {
+      const denial = this.persistentWriteDenial(options.run, call, snapshot);
+      return denial ? { allowed: false, ...denial } : { allowed: true };
+    }
+    if (call.type === "skill") {
+      if (!this.skillAllowed(call.name || "")) {
+        return { allowed: false, code: "rea_disabled", message: "[BLOCKED] REA 未开启" };
+      }
+      return { allowed: true };
+    }
+    const advisorDenial = checkAdvisorPrecheck(call, {
+      session,
+      run: options.run,
+      prompt: options.text || snapshot.prompt,
+      setting: (name) => this.deps.setting(name),
+    });
+    return advisorDenial
+      ? { allowed: false, code: advisorDenial.code, message: advisorDenial.content }
+      : { allowed: true };
+  }
+
+  async tool(
+    rawCall: Wave3ToolCall,
     run: Wave3RunLike | undefined,
     execute: () => Promise<unknown>,
     withReceipt = false,
   ): Promise<unknown> {
     const snapshot = (run ? this.runs.get(run) : undefined) || this.state(run?.session);
+    const call = this.normalizeContextCall(rawCall);
     const refused = (code: string, content: string) => {
-      const result = { type: call.type, ok: false, content, failure: { attempted: false, code } };
+      const result = { type: call.type, status: "denied", ok: false, content, failure: { attempted: false, code } };
       return withReceipt ? { result, attempted: false, mutated: false, ok: false } : result;
     };
 
@@ -731,21 +830,17 @@ export class Wave3ContextHost implements Disposable {
     }
 
     if (call.type === "memory" || call.type === "saveskill") {
-      const authorized =
-        typeof this.deps.manualPersistence === "function"
-          ? this.deps.manualPersistence(run, call)
-          : manualPersistenceAllowed(run?._typedText || run?._originalText || snapshot.prompt, call);
-      if (snapshot.unattended || !authorized) {
-        return refused("persistent_write_not_authorized", "[BLOCKED] 持久化记忆/技能需要用户明确保存指令");
-      }
-      const payloadFields =
-        call.type === "memory" ? [call.content] : [call.name, call.description, call.body, call.why];
-      for (const field of payloadFields) {
-        const scan = scanCredentialBeforePersist(field);
-        if (scan.blocked) {
-          return refused("secret_in_persistent_write", `[BLOCKED] ${scan.reason}`);
-        }
-      }
+      const denial = this.persistentWriteDenial(run, call, snapshot);
+      if (denial) return refused(denial.code, denial.message);
+    }
+    if (call.type === "advisor") {
+      const denial = checkAdvisorPrecheck(call, {
+        session: snapshot.session,
+        run,
+        prompt: snapshot.prompt,
+        setting: (name) => this.deps.setting(name),
+      });
+      if (denial) return refused(denial.code, denial.content);
     }
 
     if (snapshot.pendingTools++ === 0) {
@@ -753,6 +848,24 @@ export class Wave3ContextHost implements Disposable {
         snapshot.resolveTools = resolve;
       });
     }
+
+    const executeTool = async (): Promise<unknown> => {
+      const contextTools = this.deps.contextTools;
+      if (contextTools && contextTools.handles(call.type)) {
+        return await contextTools.execute(call, {
+          session: snapshot.session,
+          run,
+          prompt: snapshot.prompt,
+          root: snapshot.root || run?.root || "",
+          signal: run?.signal,
+          skillAllowed: (skill) => this.skillAllowed(skill),
+          setting: (name) => this.deps.setting(name),
+          skillsChanged: this.deps.skillsChanged,
+          isCancelled: () => !this.live(snapshot),
+        });
+      }
+      return await execute();
+    };
 
     try {
       if (call.type === "skill") {
@@ -765,7 +878,11 @@ export class Wave3ContextHost implements Disposable {
         }
       }
       if (!snapshot.root) {
-        return await execute();
+        const result = await executeTool();
+        if (this.deps.contextTools?.handles(call.type) && !this.live(snapshot)) {
+          throw new Error("任务已取消，工具未执行");
+        }
+        return result;
       }
       const toolName = this.deps.toolName(call);
       const details = { tool: toolName, targets: this.targets(snapshot.root, call) };
@@ -775,7 +892,10 @@ export class Wave3ContextHost implements Disposable {
       }
       let result: unknown;
       try {
-        result = await execute();
+        result = await executeTool();
+        if (this.deps.contextTools?.handles(call.type) && !this.live(snapshot)) {
+          throw new Error("任务已取消，工具未执行");
+        }
       } catch (err) {
         if (this.live(snapshot)) {
           await this.dispatchEvent(snapshot, "PostToolUse", { ...details, success: false });
