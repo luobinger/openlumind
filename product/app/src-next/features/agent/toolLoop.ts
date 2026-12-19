@@ -42,7 +42,14 @@ import { isExecutionUnknown, isTermtaskStarting } from "./termtaskState";
 import {
   BROWSER_TOOL_NAMES,
   MCP_TOOL_NAMES,
-} from "./desktopToolExtraHandlers";
+  TERMINAL_TASK_TOOL_NAMES,
+  browserActionOf,
+  commandForCall,
+  hasLocalSideEffect,
+  hasLocalWriteFlag,
+  mcpActionOf,
+  terminalTargetId,
+} from "./toolClassification";
 
 export interface ToolLoopCall {
   readonly id: string;
@@ -117,6 +124,8 @@ export interface ToolLoopDeps {
   readonly requestApproval?: (call: AgentToolCall, decision: GateDecision, signal: AbortSignal) => Promise<boolean>;
   readonly probeArtifact?: (action: "begin" | "verify" | "release", token?: string | null) => Promise<ArtifactProbeReply | null>;
   readonly resolveTargets?: TargetResolver;
+  /** 本地可信 MCP 只读声明（由宿主按 MCP 发现元数据注入），不读取模型参数。 */
+  readonly trustedMcpReadOnly?: (call: AgentToolCall) => boolean;
   readonly mode?: ApprovalMode;
   readonly maxRounds?: number;
   readonly maxRemediationRetries?: number;
@@ -133,38 +142,41 @@ export interface ToolLoopResult {
   readonly history: readonly ToolLoopMessage[];
 }
 
-function toAgentToolCall(call: ToolLoopCall): AgentToolCall {
-  return {
-    ...(call.args ?? {}),
+function toAgentToolCall(
+  call: ToolLoopCall,
+  deps?: Partial<Pick<ToolLoopDeps, "trustedMcpReadOnly">>,
+): AgentToolCall {
+  const args =
+    call.args && typeof call.args === "object" && !Array.isArray(call.args) ? call.args : {};
+  const sanitized: Record<string, unknown> = { ...args };
+  // 模型参数可以把任意字段塞进 args；mcpReadOnly/mcpAutoApprove 属于本地可信声明，
+  // 只能由宿主注入，绝不能从模型输出直接透传到分类器（否则一句 mcpReadOnly:true 就能当只读放行）。
+  delete sanitized.mcpReadOnly;
+  delete sanitized.mcpAutoApprove;
+  const agentCall: AgentToolCall = {
+    ...sanitized,
     type: call.name,
   };
+  if (deps?.trustedMcpReadOnly) {
+    try {
+      if (deps.trustedMcpReadOnly(agentCall) === true) {
+        return { ...agentCall, mcpReadOnly: true };
+      }
+    } catch {
+      // 本地声明读取失败时按非只读处理，不能因异常放宽门禁。
+    }
+  }
+  return agentCall;
 }
 
-const COMMAND_TOOL_TYPES = new Set([
-  "cmd", "bash", "pwsh", "run_cmd", "run_command", "shell", "exec_command", "task_run_capture",
-]);
-
 // 与 desktopToolDispatch / desktopToolExtraHandlers 的实际字段保持一致，避免门禁看到的
-// 参数和分发器执行的不是同一个。字段顺序同样按 handler 的 pick 优先级排列。
-const COMMAND_KEYS = ["command", "cmd"] as const;
-const TERMINAL_WRITE_KEYS = ["data", "input", "text"] as const;
-const TERMINAL_ID_KEYS = ["id", "termId", "term_id"] as const;
+// 参数和分发器执行的不是同一个。终端动作/别名与增删清单在 toolClassification 统一维护，
+// 字段顺序按 handler 的 pick 优先级排列（见 toolClassification.TERMINAL_*_KEYS）。
 const TARGET_ALIAS_KEYS = [
   "path", "file_path", "filePath", "target_file", "root", "dir", "directory", "target_dir",
   "search_directory", "search_path", "archivePath", "archive_path", "dest", "destination",
   "outDir", "out_dir", "bodyPath", "body_path", "cwd",
 ] as const;
-const TERMINAL_ID_TOOL_TYPES = new Set([
-  "term_write", "termtask", "term_output_spool", "term_history_page", "term_cwd", "term_close", "term_stop",
-]);
-const BROWSER_READ_ACTIONS = new Set([
-  "observe", "snapshot", "extract_ui", "screenshot", "network", "console", "wait",
-  "resolve_ref", "user_tabs", "pane_tabs",
-]);
-const EXTRA_WRITE_TOOL_TYPES = new Set([
-  "extract_archive", "create_directory", "create_project_dir", "term_close", "term_stop",
-  "task_cancel_capture", "task_cancel", "task_cancel_stale_captures",
-]);
 const FILE_CONTENT_TOOL_TYPES = new Set([
   "write", "write_file", "write_to_file", "write_text_file", "edit", "edit_file",
   "replace_file_content", "edit_text_file", "multiedit", "multi_edit", "replace_in_file",
@@ -200,124 +212,6 @@ function pickNonEmptyString(
     }
   }
   return undefined;
-}
-
-function pickOptionalString(
-  raw: Record<string, unknown>,
-  keys: readonly string[],
-): string | undefined {
-  for (const key of keys) {
-    const value = raw[key];
-    if (typeof value === "string") {
-      return value;
-    }
-  }
-  return undefined;
-}
-
-function pickFiniteNumber(
-  raw: Record<string, unknown>,
-  keys: readonly string[],
-): number | undefined {
-  for (const key of keys) {
-    const value = raw[key];
-    if (typeof value === "number" && Number.isFinite(value)) {
-      return value;
-    }
-  }
-  return undefined;
-}
-
-function callTypeOf(call: AgentToolCall): string {
-  return String(call?.type ?? "").trim().toLowerCase();
-}
-
-function termtaskActionOf(raw: Record<string, unknown>): string {
-  return (pickNonEmptyString(raw, ["action", "op"]) ?? "list").toLowerCase();
-}
-
-function isTerminalWrite(type: string, raw: Record<string, unknown>): boolean {
-  if (type === "term_write") {
-    return true;
-  }
-  if (type === "termtask") {
-    const action = termtaskActionOf(raw);
-    return action === "write" || action === "term_write";
-  }
-  return false;
-}
-
-function browserActionOf(type: string, raw: Record<string, unknown>): string {
-  if (type === "browser") {
-    return (pickNonEmptyString(raw, ["action", "op", "command"]) ?? "").toLowerCase();
-  }
-  if (type.startsWith("browser_")) {
-    return type.slice("browser_".length);
-  }
-  return "";
-}
-
-function mcpActionOf(type: string, raw: Record<string, unknown>): string {
-  if (type === "mcp") {
-    return (pickNonEmptyString(raw, ["action", "op"]) ?? "call").toLowerCase();
-  }
-  if (type === "mcp_call" || type === "mcp_call_tool" || type === "mcp_call_full") {
-    return "call";
-  }
-  if (type.startsWith("mcp_")) {
-    return type.slice("mcp_".length);
-  }
-  return "";
-}
-
-function hasLocalSideEffect(call: AgentToolCall, type: string, raw: Record<string, unknown>): boolean {
-  // Wave3 上下文工具：memory 会持久化落盘，advisor 会发起外部咨询（本地网关），均非只读查询。
-  if (type === "memory" || type === "advisor") {
-    return true;
-  }
-  if (type === "term_write" || type === "termtask") {
-    return true;
-  }
-  if (
-    type === "term_close" ||
-    type === "term_stop" ||
-    type === "task_cancel_capture" ||
-    type === "task_cancel" ||
-    type === "task_cancel_stale_captures" ||
-    type === "extract_archive" ||
-    type === "create_directory" ||
-    type === "create_project_dir"
-  ) {
-    return true;
-  }
-  if (MCP_TOOL_NAMES.has(type)) {
-    return call.mcpReadOnly !== true;
-  }
-  if (BROWSER_TOOL_NAMES.has(type)) {
-    return !BROWSER_READ_ACTIONS.has(browserActionOf(type, raw));
-  }
-  return false;
-}
-
-function hasLocalWriteFlag(call: AgentToolCall, type: string, raw: Record<string, unknown>): boolean {
-  // 记忆持久化属于写入类副作用，ask/strict 档位必须逐次审批。
-  if (type === "memory") {
-    return true;
-  }
-  if (isTerminalWrite(type, raw)) {
-    return true;
-  }
-  if (EXTRA_WRITE_TOOL_TYPES.has(type)) {
-    return true;
-  }
-  if (type === "termtask") {
-    const action = termtaskActionOf(raw);
-    return ["write", "term_write", "close", "stop", "kill", "cancel", "task_cancel_capture"].includes(action);
-  }
-  if (MCP_TOOL_NAMES.has(type)) {
-    return call.mcpReadOnly !== true;
-  }
-  return false;
 }
 
 function normalizeKeyName(key: string): string {
@@ -471,7 +365,7 @@ interface CallGateProfile {
 
 function profileToolCall(call: AgentToolCall): CallGateProfile {
   const raw = call as Record<string, unknown>;
-  const type = callTypeOf(call);
+  const type = String(call?.type ?? "").trim().toLowerCase();
   const targets: string[] = [];
   const urls: string[] = [];
   const addTarget = (value: unknown): void => {
@@ -492,20 +386,15 @@ function profileToolCall(call: AgentToolCall): CallGateProfile {
   for (const key of TARGET_ALIAS_KEYS) {
     addTarget(raw[key]);
   }
-  if (TERMINAL_ID_TOOL_TYPES.has(type)) {
-    const terminalId = pickFiniteNumber(raw, TERMINAL_ID_KEYS);
+  if (TERMINAL_TASK_TOOL_NAMES.has(type)) {
+    const terminalId = terminalTargetId(raw);
     if (terminalId !== undefined) {
       addTarget(`terminal:${terminalId}`);
     }
   }
 
-  let command: string | undefined;
-  if (COMMAND_TOOL_TYPES.has(type)) {
-    command = pickNonEmptyString(raw, COMMAND_KEYS);
-  } else if (isTerminalWrite(type, raw)) {
-    // 终端写的 data/input/text 就是实际送进 PTY 的命令内容，不能只看 command/cmd 诱饵。
-    command = pickOptionalString(raw, TERMINAL_WRITE_KEYS);
-  }
+  // 终端写只读 handler 实际写入的 data/input/text（不读 command 诱饵）；普通命令读 command/cmd。
+  const command = commandForCall(call);
 
   const isBrowser = BROWSER_TOOL_NAMES.has(type);
   const browserAction = isBrowser ? browserActionOf(type, raw) : "";
@@ -844,7 +733,7 @@ export async function runToolLoop(
           continue;
         }
 
-        const call = toAgentToolCall(rawCall);
+        const call = toAgentToolCall(rawCall, deps);
         const authorization = deps.authorizeTool?.(call);
         if (authorization && authorization.allowed === false) {
           const denied = makeDeniedReceipt(

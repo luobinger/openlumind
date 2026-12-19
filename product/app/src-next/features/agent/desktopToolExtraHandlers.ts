@@ -6,6 +6,18 @@
 import type { JsonValue, createIpcClient } from "../../core/ipc";
 import type { AgentToolCall, ArtifactProbeFile, ArtifactProbeReply } from "./evidenceLedger";
 import { makeInvalidArgumentsReceipt, type ToolReceipt } from "./receipts";
+import {
+  BROWSER_TOOL_NAMES,
+  MCP_TOOL_NAMES,
+  TERMINAL_TASK_TOOL_NAMES,
+  browserActionOf,
+  mcpActionOf,
+  terminalTargetId,
+  terminalTaskAction,
+  terminalWriteData,
+} from "./toolClassification";
+
+export { BROWSER_TOOL_NAMES, MCP_TOOL_NAMES, TERMINAL_TASK_TOOL_NAMES };
 
 type FullIpcClient = ReturnType<typeof createIpcClient>;
 
@@ -158,36 +170,6 @@ function stringifyResult(value: unknown): string {
   }
 }
 
-export const BROWSER_TOOL_NAMES = new Set([
-  "browser",
-  "browser_navigate",
-  "browser_attach",
-  "browser_observe",
-  "browser_snapshot",
-  "browser_extract_ui",
-  "browser_click",
-  "browser_type",
-  "browser_press",
-  "browser_eval",
-  "browser_scroll",
-  "browser_wait",
-  "browser_screenshot",
-  "browser_cookies",
-  "browser_storage",
-  "browser_console",
-  "browser_network",
-  "browser_route",
-  "browser_downloads",
-  "browser_emulate",
-  "browser_tab",
-  "browser_user_tabs",
-  "browser_close",
-  "browser_peek",
-  "browser_check",
-  "browser_resolve_ref",
-  "browser_pane_tabs",
-]);
-
 export async function handleBrowserTool(
   browser: DesktopBrowserIpcPort | undefined,
   h: ExtraHandlerHelpers,
@@ -198,10 +180,7 @@ export async function handleBrowserTool(
     });
   }
 
-  const rawAction =
-    h.toolName === "browser"
-      ? pickStr(h.raw, "action", "op", "command")?.toLowerCase() ?? ""
-      : h.toolName.slice("browser_".length);
+  const rawAction = browserActionOf(h.toolName, h.raw);
   const on = pickJson(h.raw, "on");
 
   const missingMethod = (methodName: string) =>
@@ -430,23 +409,6 @@ export async function handleBrowserTool(
   }
 }
 
-export const TERMINAL_TASK_TOOL_NAMES = new Set([
-  "termtask",
-  "tasks_list",
-  "task_cancel_capture",
-  "task_cancel",
-  "task_cancel_stale_captures",
-  "term_running_ids",
-  "term_foreground_ids",
-  "term_list_commands",
-  "term_output_spool",
-  "term_history_page",
-  "term_cwd",
-  "term_close",
-  "term_stop",
-  "term_write",
-]);
-
 export async function handleTerminalTaskTool(
   ports: {
     readonly terminal?: DesktopTerminalIpcPort;
@@ -456,10 +418,8 @@ export async function handleTerminalTaskTool(
   },
   h: ExtraHandlerHelpers,
 ): Promise<ToolReceipt> {
-  const action =
-    h.toolName === "termtask"
-      ? pickStr(h.raw, "action", "op")?.toLowerCase() ?? "list"
-      : h.toolName;
+  // 动作别名与分类/门禁共用 toolClassification：termtask write/send/term_write 归一为 write。
+  const action = terminalTaskAction(h.toolName, h.raw);
 
   const missingTerm = (methodName: string) =>
     h.fail("PORT_UNAVAILABLE", `terminal IPC 端口缺少方法 ${methodName}，无法执行 ${h.toolName}。`, {
@@ -478,8 +438,6 @@ export async function handleTerminalTaskTool(
       const res = await ports.tasks.list({ root });
       return h.ok(stringifyResult(res), { raw: { command: "tasks_list", result: res } });
     }
-    case "task_cancel_capture":
-    case "task_cancel":
     case "cancel": {
       if (!ports.tasks.taskCancelCapture) {
         return h.fail("PORT_UNAVAILABLE", "tasks IPC 端口缺少方法 taskCancelCapture。", { attempted: false });
@@ -494,7 +452,7 @@ export async function handleTerminalTaskTool(
         raw: { command: "task_cancel_capture", captureId, cancelled },
       });
     }
-    case "task_cancel_stale_captures": {
+    case "cancel_stale": {
       if (!ports.tasks.taskCancelStaleCaptures) {
         return h.fail("PORT_UNAVAILABLE", "tasks IPC 端口缺少方法 taskCancelStaleCaptures。", { attempted: false });
       }
@@ -508,7 +466,6 @@ export async function handleTerminalTaskTool(
         raw: { command: "task_cancel_stale_captures", count },
       });
     }
-    case "term_running_ids":
     case "running":
     case "list": {
       if (!ports.terminal?.termRunningIds) return missingTerm("termRunningIds");
@@ -520,7 +477,6 @@ export async function handleTerminalTaskTool(
       const payload = tasksList !== null ? { runningIds: ids ?? [], tasks: tasksList } : { runningIds: ids ?? [] };
       return h.ok(stringifyResult(payload), { raw: { command: "term_running_ids", ...payload } });
     }
-    case "term_foreground_ids":
     case "foreground": {
       if (!ports.terminal?.termForegroundIds) return missingTerm("termForegroundIds");
       const ids = await ports.terminal.termForegroundIds();
@@ -528,27 +484,23 @@ export async function handleTerminalTaskTool(
         raw: { command: "term_foreground_ids", foregroundIds: ids ?? [] },
       });
     }
-    case "term_list_commands":
     case "commands": {
       if (!ports.terminal?.termListCommands) return missingTerm("termListCommands");
       const commands = await ports.terminal.termListCommands();
       return h.ok(stringifyResult(commands), { raw: { command: "term_list_commands", commands } });
     }
-    case "term_output_spool":
-    case "output":
-    case "spool": {
+    case "output": {
       if (!ports.terminal?.termOutputSpool) return missingTerm("termOutputSpool");
-      const id = pickNum(h.raw, "id", "termId", "term_id");
+      const id = terminalTargetId(h.raw);
       if (id === undefined) {
         return makeInvalidArgumentsReceipt(h.operationId, h.toolName, h.call, "missing required argument: id");
       }
       const path = await ports.terminal.termOutputSpool({ id });
       return h.ok(path ?? "", { raw: { command: "term_output_spool", id, spoolPath: path } });
     }
-    case "term_history_page":
     case "history": {
       if (!ports.terminal?.termHistoryPage) return missingTerm("termHistoryPage");
-      const id = pickNum(h.raw, "id", "termId", "term_id");
+      const id = terminalTargetId(h.raw);
       if (id === undefined) {
         return makeInvalidArgumentsReceipt(h.operationId, h.toolName, h.call, "missing required argument: id");
       }
@@ -561,21 +513,16 @@ export async function handleTerminalTaskTool(
       });
       return h.ok(page.text || stringifyResult(page), { raw: { command: "term_history_page", page } });
     }
-    case "term_cwd":
     case "cwd": {
       if (!ports.terminal?.termCwd) return missingTerm("termCwd");
-      const id = pickNum(h.raw, "id", "termId", "term_id");
+      const id = terminalTargetId(h.raw);
       if (id === undefined) {
         return makeInvalidArgumentsReceipt(h.operationId, h.toolName, h.call, "missing required argument: id");
       }
       const cwd = await ports.terminal.termCwd({ id });
       return h.ok(cwd ?? "", { raw: { command: "term_cwd", id, cwd } });
     }
-    case "term_close":
-    case "term_stop":
-    case "close":
-    case "stop":
-    case "kill": {
+    case "close": {
       const captureId = pickNum(h.raw, "captureId", "capture_id");
       if (captureId !== undefined && ports.tasks.taskCancelCapture) {
         const cancelled = await ports.tasks.taskCancelCapture({ captureId });
@@ -585,18 +532,17 @@ export async function handleTerminalTaskTool(
         });
       }
       if (!ports.terminal?.termClose) return missingTerm("termClose");
-      const id = pickNum(h.raw, "id", "termId", "term_id");
+      const id = terminalTargetId(h.raw);
       if (id === undefined) {
         return makeInvalidArgumentsReceipt(h.operationId, h.toolName, h.call, "missing required argument: id");
       }
       await ports.terminal.termClose({ id });
       return h.ok(`已停止终端会话 ${id}。`, { mutated: true, raw: { command: "term_close", id } });
     }
-    case "term_write":
     case "write": {
       if (!ports.terminal?.termWrite) return missingTerm("termWrite");
-      const id = pickNum(h.raw, "id", "termId", "term_id");
-      const data = pickOptStr(h.raw, "data", "input", "text");
+      const id = terminalTargetId(h.raw);
+      const data = terminalWriteData(h.raw);
       if (id === undefined || data === undefined) {
         return makeInvalidArgumentsReceipt(
           h.operationId,
@@ -621,17 +567,6 @@ export async function handleTerminalTaskTool(
   }
 }
 
-export const MCP_TOOL_NAMES = new Set([
-  "mcp",
-  "mcp_call",
-  "mcp_call_full",
-  "mcp_call_tool",
-  "mcp_status",
-  "mcp_read_resource",
-  "mcp_get_prompt",
-  "mcp_rediscover",
-]);
-
 export async function handleMcpTool(
   mcp: DesktopMcpIpcPort | undefined,
   h: ExtraHandlerHelpers,
@@ -648,12 +583,7 @@ export async function handleMcpTool(
     return makeInvalidArgumentsReceipt(h.operationId, h.toolName, h.call, "missing required argument: name (MCP server)");
   }
 
-  const action =
-    h.toolName === "mcp"
-      ? pickStr(h.raw, "action", "op")?.toLowerCase() ?? "call"
-      : h.toolName === "mcp_call_tool" || h.toolName === "mcp_call_full" || h.toolName === "mcp_call"
-        ? "call"
-        : h.toolName.slice("mcp_".length);
+  const action = mcpActionOf(h.toolName, h.raw);
 
   switch (action) {
     case "call": {
