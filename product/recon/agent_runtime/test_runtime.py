@@ -1,4 +1,14 @@
-"""在 run_offline.sh 自动发现的入口运行宿主回归。OPENLUMIND_CHAT_E2E=1 另需 Chrome 和带 Playwright 的 python3。"""
+"""在 run_offline.sh 自动发现的入口运行宿主回归。OPENLUMIND_CHAT_E2E=1 另需 Chrome 和带 Playwright 的 python3。
+
+子套件按真实依赖分组统计与标示（P2-9），避免历史归档回归被算成 Next 现行验收通过：
+- next：现行 Next 实现/契约（src-next），计入 Next 通过数；
+- historical-archive：仍读取/执行 design/archive 下历史归档前端脚本的回归；
+  继续强制运行且失败阻断，但不代表 Next 已迁移同等能力，不计入 Next 通过数；
+- legacy-runtime：product/release/frontend/agent 旧运行时回归（不读归档脚本），不计入 Next；
+- browser：OPENLUMIND_CHAT_E2E=1 的 Chrome/UI 历史场景，不计入 Next。
+offline-gate-hygiene.test.mjs 通过 `--manifest` 核对登记与实际文件依赖：任何读取归档
+脚本的子套件必须登记为 historical-archive，新增未登记的归档依赖或子调用会转红。
+"""
 import os
 from pathlib import Path
 import re
@@ -6,6 +16,34 @@ import subprocess
 import sys
 
 PRODUCT = Path(__file__).resolve().parents[2]
+
+# (相对 product/ 的路径, TAP 最小用例数；None 表示按单条裁决文本校验, 分组)
+SUITES = (
+    ('recon/agent_runtime/rollback.mjs', 5, 'next'),
+    ('app/test/agent-runtime-evidence.test.mjs', 33, 'historical-archive'),
+    ('recon/agent_journal/bridge.mjs', 2, 'historical-archive'),
+    ('app/test/wave3-context-host.test.mjs', 25, 'historical-archive'),
+    ('app/test/wave2-health.test.mjs', 12, 'historical-archive'),
+    ('recon/agent_policy/test_flags.cjs', None, 'historical-archive'),
+    ('recon/agent_runtime/rounds.mjs', 12, 'legacy-runtime'),
+)
+GROUP_LABELS = {
+    'next': 'Next 现行验收（src-next 账本/工具循环契约）',
+    'historical-archive': '历史回归（执行归档脚本；强制阻断，不计入 Next 通过）',
+    'legacy-runtime': '旧运行时回归（release/frontend/agent；不计入 Next 通过）',
+    'browser': 'Chrome/UI 历史场景（不计入 Next 通过）',
+}
+
+
+def manifest():
+    """给离线门禁守卫看的登记表；不要绕过 SUITES 直接调用子套件。"""
+    return {
+        'groups': GROUP_LABELS,
+        'suites': [
+            {'path': path, 'minimum': minimum, 'category': category}
+            for path, minimum, category in SUITES
+        ],
+    }
 
 
 def run(args, *, timeout=90):
@@ -39,13 +77,28 @@ def check_wire(lines, layouts):
         raise ValueError('missing, repeated or unexpected wire scenario')
 
 
+def run_suite(path, minimum, category):
+    if minimum is None:
+        try:
+            if 'PASS flags, fallback, cache, refresh, HTTP, invalid' not in run(['node', path]):
+                raise ValueError(f'[{category}] {path}: missing policy verdict')
+        except RuntimeError as exc:
+            raise RuntimeError(f'[{category}] {exc}') from exc
+        return
+    try:
+        output = run(['node', '--test', '--test-reporter=tap', path])
+    except RuntimeError as exc:
+        raise RuntimeError(f'[{category}] {exc}') from exc
+    try:
+        check_tap(output, minimum)
+    except ValueError as exc:
+        raise ValueError(f'[{category}] {path}: {exc}') from exc
+
+
 def main():
     """按独立测试组计数。未要求浏览器时不把 Chrome 场景计入通过数。"""
-    suites = [('app/test/agent-runtime-evidence.test.mjs', 33), ('recon/agent_journal/bridge.mjs', 2),
-              ('app/test/wave3-context-host.test.mjs', 25), ('app/test/wave2-health.test.mjs', 12),
-              ('recon/agent_runtime/rollback.mjs', 5), ('recon/agent_runtime/rounds.mjs', 12)]
     # 旧 app/dist 已于 Phase 4-B2 退役：rollback.mjs 验证 Next 账本/工具循环的回退重验契约，
-    # rounds.mjs 读受维护的 release/frontend/agent 运行控制器；两者都不探测 `app/dist`，
+    # rounds.mjs 读 release/frontend/agent 运行控制器；全部子套件都不探测 `app/dist`，
     # 否则开发机上残留的旧 dist 会改变跑的用例集合与断言数（P1-3）。
     browser = os.environ.get('OPENLUMIND_CHAT_E2E', '0')
     if browser not in ('0', '1'):
@@ -55,15 +108,16 @@ def main():
     native = os.environ.get('OPENLUMIND_RUST_E2E', '0')
     if native not in ('0', '1') or (native == '1' and browser != '1'):
         raise ValueError('OPENLUMIND_RUST_E2E=1 requires OPENLUMIND_CHAT_E2E=1')
-    total = len(suites) + 1 + (17 + 2 * bool(binary)) * int(browser) + int(native)
+    total = len(SUITES) + (17 + 2 * bool(binary)) * int(browser) + int(native)
     passed = 0
+    counts = {key: [0, 0] for key in ('next', 'historical-archive', 'legacy-runtime')}
+    for _, _, category in SUITES:
+        counts[category][1] += 1
     try:
-        for path, minimum in suites:
-            check_tap(run(['node', '--test', '--test-reporter=tap', path]), minimum)
+        for path, minimum, category in SUITES:
+            run_suite(path, minimum, category)
             passed += 1
-        if 'PASS flags, fallback, cache, refresh, HTTP, invalid' not in run(['node', 'recon/agent_policy/test_flags.cjs']):
-            raise ValueError('missing policy verdict')
-        passed += 1
+            counts[category][0] += 1
         if browser == '1':
             layouts = ('ide', 'agent')
             chat = ['python3', '-B', 'recon/agent_runtime/chat.py']
@@ -155,9 +209,20 @@ def main():
                 passed += 1
     except (RuntimeError, ValueError, OSError, subprocess.TimeoutExpired) as exc:
         print('FAIL', exc)
+    for category, (got, want) in counts.items():
+        if want:
+            print(f'{category}: {got}/{want} passed — {GROUP_LABELS[category]}')
+    if browser == '1':
+        suite_passed = sum(got for got, _ in counts.values())
+        suite_total = sum(want for _, want in counts.values())
+        print(f'browser: {passed - suite_passed}/{total - suite_total} passed — {GROUP_LABELS["browser"]}')
     print(f'{passed}/{total} passed')
     return int(passed != total)
 
 
 if __name__ == '__main__':
+    if '--manifest' in sys.argv[1:]:
+        import json
+        print(json.dumps(manifest(), ensure_ascii=False, indent=2))
+        sys.exit(0)
     sys.exit(main())

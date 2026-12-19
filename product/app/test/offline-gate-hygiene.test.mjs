@@ -11,6 +11,7 @@ const APP_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const REPO_ROOT = resolve(APP_ROOT, "../..");
 const PRODUCT_ROOT = join(REPO_ROOT, "product");
 const OFFLINE_SCRIPT = join(PRODUCT_ROOT, "recon", "run_offline.sh");
+const TEST_RUNTIME = join(PRODUCT_ROOT, "recon", "agent_runtime", "test_runtime.py");
 
 function writeFixture(root, relPath, content = "print('1/1 passed')\n") {
   const abs = join(root, relPath);
@@ -95,13 +96,14 @@ test("run_offline.sh selects and executes the same pure-source suite with or wit
     assert.ok(!withoutDist.includes(legacy), `legacy test must stay excluded: ${legacy}`);
   }
 
-  // 防缩水下限不得低于纯源码干净基线（1072 组合断言 / 104 文件）。
+  // 防缩水下限不得低于整合后纯源码干净基线（1080 组合断言 / 105 文件：
+  // C3 104/1073 + L2 recon/browser_ext/test_next_bridge.py 新增 1 文件 7 断言）。
   const scriptText = readFileSync(OFFLINE_SCRIPT, "utf8");
   const filesFloor = scriptText.match(/^DEFAULT_MIN_FILES=(\d+)$/m);
   const combinedFloor = scriptText.match(/^DEFAULT_MIN_COMBINED=(\d+)$/m);
   assert.ok(filesFloor && combinedFloor, "run_offline.sh lost its default floors");
-  assert.ok(Number(filesFloor[1]) >= 104, `file floor lowered: ${filesFloor[1]}`);
-  assert.ok(Number(combinedFloor[1]) >= 1072, `assertion floor lowered: ${combinedFloor[1]}`);
+  assert.ok(Number(filesFloor[1]) >= 105, `file floor lowered: ${filesFloor[1]}`);
+  assert.ok(Number(combinedFloor[1]) >= 1080, `assertion floor lowered: ${combinedFloor[1]}`);
 
   // 两种 dist 情况真实执行逐项比对：不只看 --list，还比较每个文件的 verdict 与汇总。
   const pythonProbe = spawnSync("python3", ["-c", "pass"], { encoding: "utf8" });
@@ -189,6 +191,67 @@ function findArchiveExecutionViolations(entries) {
   return violations;
 }
 
+const RUNTIME_CATEGORIES = ["next", "historical-archive", "legacy-runtime"];
+
+function loadRuntimeManifest() {
+  const res = spawnSync("python3", ["-B", TEST_RUNTIME, "--manifest"], {
+    cwd: PRODUCT_ROOT,
+    encoding: "utf8",
+  });
+  assert.equal(res.status, 0, `test_runtime.py --manifest failed:\n${res.stdout}\n${res.stderr}`);
+  return JSON.parse(res.stdout);
+}
+
+// test_runtime.py 的子套件不在 run_offline.sh --list 里（它们是 test_runtime 内部再 spawn 的
+// node/cjs 脚本），所以单扫活动 Python 文件抓不到 P2-9 的历史归档依赖。这里读取它显式导出的
+// 登记表，并独立核对：(1) 每个子套件目标文件的实际归档依赖与登记分组一致；(2) 源码里出现的
+// node/cjs 子调用路径都已登记，新增未登记的历史依赖或绕过 SUITES 的子调用都会转红。
+function findRuntimeSubSuiteViolations(
+  manifest,
+  {
+    runtimeText = readFileSync(TEST_RUNTIME, "utf8"),
+    readText = (rel) => readFileSync(join(PRODUCT_ROOT, rel), "utf8"),
+  } = {},
+) {
+  const violations = [];
+  const registered = new Set();
+  for (const suite of manifest.suites) {
+    if (!RUNTIME_CATEGORIES.includes(suite.category)) {
+      violations.push(`${suite.path}: unknown runtime category ${suite.category}`);
+      continue;
+    }
+    if (registered.has(suite.path)) violations.push(`${suite.path}: duplicate runtime suite registration`);
+    registered.add(suite.path);
+    const text = readText(suite.path);
+    const kind = suite.path.endsWith(".py") ? "py" : "js";
+    const code = stripComments(text, kind);
+    const hits = findArchiveExecutionViolations([{ rel: suite.path, text }]);
+    if (suite.category === "historical-archive") {
+      if (hits.length === 0) {
+        violations.push(`${suite.path}: registered historical-archive but no archive dependency found`);
+      }
+      continue;
+    }
+    for (const hit of hits) {
+      violations.push(`${suite.path}: unregistered archive dependency in ${suite.category}: ${hit}`);
+    }
+    if (suite.category === "next" && !/src-next\//.test(code)) {
+      violations.push(`${suite.path}: next suite must reference src-next implementation`);
+    }
+    if (suite.category === "legacy-runtime" && !/release\/frontend\/agent\//.test(code)) {
+      violations.push(`${suite.path}: legacy-runtime suite must reference release/frontend/agent`);
+    }
+  }
+  const runtimeCode = stripComments(runtimeText, "py");
+  const literalCalls = new Set(
+    [...runtimeCode.matchAll(/['"]([^'"\n]+\.(?:mjs|cjs))['"]/g)].map((match) => match[1]),
+  );
+  for (const rel of literalCalls) {
+    if (!registered.has(rel)) violations.push(`test_runtime.py sub-call not registered: ${rel}`);
+  }
+  return violations;
+}
+
 function loadActiveOfflineChain() {
   const included = runList(REPO_ROOT);
   const entries = included.map((rel) => ({
@@ -204,9 +267,8 @@ function loadActiveOfflineChain() {
     text: readFileSync(join(PRODUCT_ROOT, "recon", "browser_ext", "mock_harness.mjs"), "utf8"),
   });
   // 扫描口径是 run_offline.sh --list 动态选中的全部 Python 文件 + node mock_harness + runner 自身。
-  // 未纳入本守卫的已知边界（交接负责人）：test_runtime.py 内部串跑的历史 node 套件
-  // wave2-health / wave3-context-host / agent-runtime-evidence / bridge.mjs / test_flags.cjs
-  // 仍读归档脚本，且其中多项在 Next 尚无等价实现，按“保留现有保护不伪造”原则未改写成假等价。
+  // test_runtime.py 内部串跑的子套件不在 --list 中，由 findRuntimeSubSuiteViolations 通过
+  // `--manifest` 单独识别并校验归档依赖登记（P2-9）。
   return { included, entries };
 }
 
@@ -282,6 +344,67 @@ test("archive execution guard covers arbitrary selected files and is mutation-se
   assert.ok(
     findArchiveExecutionViolations([{ rel: "recon/run_offline.sh", text: runnerMutation }]).length > 0,
     "guard missed runner executing archived patch",
+  );
+});
+
+test("test_runtime.py sub-suites separate historical archive dependencies from Next and reject unregistered ones", (t) => {
+  const probe = spawnSync("python3", ["-c", "pass"], { encoding: "utf8" });
+  if (probe.error || probe.status !== 0) {
+    t.skip("python3 is not available");
+    return;
+  }
+  const manifest = loadRuntimeManifest();
+  const byCategory = {};
+  for (const suite of manifest.suites) {
+    (byCategory[suite.category] ??= []).push(suite.path);
+  }
+  assert.deepEqual(byCategory, {
+    next: ["recon/agent_runtime/rollback.mjs"],
+    "historical-archive": [
+      "app/test/agent-runtime-evidence.test.mjs",
+      "recon/agent_journal/bridge.mjs",
+      "app/test/wave3-context-host.test.mjs",
+      "app/test/wave2-health.test.mjs",
+      "recon/agent_policy/test_flags.cjs",
+    ],
+    "legacy-runtime": ["recon/agent_runtime/rounds.mjs"],
+  });
+  assert.deepEqual(findRuntimeSubSuiteViolations(manifest), []);
+
+  // 变异 1：把仍读归档脚本的历史套件标成 next（即把历史回归算成新版通过）必须转红。
+  const mislabeled = JSON.parse(JSON.stringify(manifest));
+  mislabeled.suites.find((s) => s.path === "app/test/wave2-health.test.mjs").category = "next";
+  assert.ok(
+    findRuntimeSubSuiteViolations(mislabeled).some((v) => v.includes("unregistered archive dependency in next")),
+    "relabeling an archive-dependent suite as next survived",
+  );
+
+  // 变异 2：从登记表删掉仍被 test_runtime.py 调用的历史套件 → 未登记子调用必须转红。
+  const dropped = JSON.parse(JSON.stringify(manifest));
+  dropped.suites = dropped.suites.filter((s) => s.path !== "recon/agent_journal/bridge.mjs");
+  assert.ok(
+    findRuntimeSubSuiteViolations(dropped).some((v) => v.includes("sub-call not registered: recon/agent_journal/bridge.mjs")),
+    "removing a still-invoked suite from the registry survived",
+  );
+
+  // 变异 3：在 test_runtime.py 里直接新增一个未登记子调用 → 必须转红。
+  const injected = readFileSync(TEST_RUNTIME, "utf8") +
+    "\nEXTRA_SUITE = 'recon/new_suite/test_archive_reader.mjs'\n";
+  assert.ok(
+    findRuntimeSubSuiteViolations(manifest, { runtimeText: injected }).some((v) =>
+      v.includes("sub-call not registered: recon/new_suite/test_archive_reader.mjs"),
+    ),
+    "new unregistered sub-call survived",
+  );
+
+  // 变异 4：把已不读归档的 Next 套件登记成 historical-archive（陈旧标签/掩盖）必须转红。
+  const stale = JSON.parse(JSON.stringify(manifest));
+  stale.suites.find((s) => s.path === "recon/agent_runtime/rollback.mjs").category = "historical-archive";
+  assert.ok(
+    findRuntimeSubSuiteViolations(stale).some((v) =>
+      v.includes("registered historical-archive but no archive dependency found"),
+    ),
+    "stale historical-archive label survived",
   );
 });
 

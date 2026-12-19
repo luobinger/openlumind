@@ -24,10 +24,11 @@ if [ -d app/dist ]; then
 else
   echo "[offline] INFO: legacy app/dist retired (pure-source dist-next active); excluding legacy app/dist-only batches"
 fi
-# Ratchet to the measured clean pure-source baseline (104 files / 1072 combined
-# assertions) so any silent test drop turns red instead of hiding in slack (P2-8).
-DEFAULT_MIN_FILES=104
-DEFAULT_MIN_COMBINED=1072
+# Ratchet to the measured clean pure-source baseline (105 files / 1080 combined
+# assertions: C3 104/1073 + L2 recon/browser_ext/test_next_bridge.py 1 file/7 assertions)
+# so any silent test drop turns red instead of hiding in slack (P2-8).
+DEFAULT_MIN_FILES=105
+DEFAULT_MIN_COMBINED=1080
 # Historical evidence checks are archived separately from these product regressions.
 ARCHIVE_DIRS="cloudbaseline toolscatalog2 recount2"
 EXCLUDE_FILES="recon/browser_ext/test_openlumind_native_host.py recon/skills2/test_skill_inventory.py"
