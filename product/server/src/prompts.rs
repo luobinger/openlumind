@@ -2524,7 +2524,7 @@ fn design_knowledge_block(
          1. When the user names a stack or a migration target, the user's stack wins: implement in that stack and go on using the Michael Design facts.\n\
          2. When the user names no target stack and a working site already exists, follow the project's real framework, language, build tool, styling approach, component system, directory conventions and token carrier exactly; do not migrate stacks or mix in a second framework or component library.\n\
          3. Only when the user has declared no stack and the workspace is empty, the project has no site, or the user explicitly asked for a rebuild with no reusable stack, default to React + Tailwind CSS + shadcn/ui; when default scaffolding details are needed, use Vite + TypeScript.\n\
-         When the product name is an invented word, infer the category from the functional description and search by the category term — never use the invented name as the query. A primary colour may come from the user's words, the existing project, a real reference site studied this round (`design(action=\"study\")`), or the product's subject/category itself — the subject is a legitimate source on its own. Same-category Michael Design palette hits are a reference, not a gate; map any adopted palette onto the current project's native palette and semantic roles, and only the branch that ends up on Tailwind may convert colour values into a Tailwind family + step. A cross-category hit may lend only structure, components and motion. A new interface ships both light and dark token sets following `prefers-color-scheme` (generate them with `design(action=\"theme\", seed=<primary>)`); an existing project keeps its current theme tokens. The specific component, media, data, motion, engineering and verification requirements are owned by the separate modules already loaded this round, and are not repeated here.\n\
+         On the Tailwind branch, map adopted colour values to a Tailwind family + step and consume semantic tokens only; component, media, data, motion, engineering and verification details belong to their own modules loaded this round.\n\
          The blueprints below may contain Tailwind v3-era `tailwind.config.js/ts`, `theme.extend`, `@tailwind base/components/utilities`, `postcss.config.js`, `autoprefixer`, `tailwindcss-animate` and `content: [...]`. Those are version-stamped implementation samples and do not by themselves decide the current project's stack. **Only when Tailwind v4 is the final choice or the project already uses it** should you translate those v3 forms into v4 CSS-first: the three `@tailwind base/components/utilities` lines → one `@import \"tailwindcss\";`; `theme.extend.colors/fontFamily/borderRadius` → `--color-*` / `--font-*` / `--radius-*` inside `@theme inline` in the CSS entry point (nested colour names flattened to `--color-a-b`); `darkMode: [\"class\"]` → `@custom-variant dark (&:is(.dark *));`; `content` globs and the old postcss chain → handled per v4 and the actual build tool. Every other branch (including an existing Tailwind v3 project and non-Tailwind projects) maps the blueprint's visual judgement and token semantics onto the project's own native token/build/style/component mechanism, keeps the project's existing configuration, and installs neither Tailwind, shadcn/ui nor React and creates none of their config files or directories.\n\n{}\n\n{}",
         design_color_direction_block(color_direction),
         sections.join("\n\n———\n\n"),
@@ -6235,6 +6235,13 @@ mod tests {
     /// decide the direction), and finally did a knowledge lookup — while the project could
     /// not run at all. Conclusion before evidence, peripheral moves before the blocker: what
     /// the user sees is big talk and thin work.
+    ///
+    /// Wording note (2f7fa225, 2026-12-17): agent_core/answer_core compressed these rules
+    /// without dropping them — "run it before concluding" became "run the command that
+    /// settles the question before concluding", and "facts already on screen do not need
+    /// repeating" became "no repeating what is on screen". The assertions below pin the
+    /// live wording and the rule order inside the assembled agent prompt, so losing or
+    /// reordering any of the four priority clauses still turns this test red.
     #[test]
     fn agent_prompt_orders_the_decisive_check_before_the_conclusion() {
         let mut headers = axum::http::HeaderMap::new();
@@ -6250,27 +6257,31 @@ mod tests {
             system.contains("Sort out what matters first"),
             "agent 提示词必须要求分清主次，否则外围取证会排在阻塞项前面"
         );
+        let priority = system
+            .find("Sort out what matters first")
+            .expect("agent 提示词必须要求分清主次，否则外围取证会排在阻塞项前面");
+        let decisive = system
+            .find("run the command that settles the question before concluding")
+            .expect("决定性的那一步必须排在结论之前，不能先断言再回头找证据");
+        let blocker = system
+            .find("fix that before reading or searching more")
+            .expect("自己跑出来的失败没修掉时，外围取证必须让路");
+        let not_blocker = system
+            .find("a project not set up yet is not that blocker")
+            .expect("从零起项目时正是最该查资料的时候，不能被当成阻塞");
         assert!(
-            system.contains("run it before concluding"),
-            "决定性的那一步必须排在结论之前，不能先断言再回头找证据"
-        );
-        assert!(
-            system.contains("fix that before reading or searching more"),
-            "自己跑出来的失败没修掉时，外围取证必须让路"
+            priority < decisive && decisive < blocker && blocker < not_blocker,
+            "优先级纪律必须按「区分主次 → 先跑决定性命令 → 先修自己跑出的失败 → 新项目不算阻塞」排列"
         );
         // 判据必须是「你跑出来的失败」，不是「环境还没搭好」。原文括号里写的是
         // 「依赖没装、构建跑不起来」——从零起一个项目的第一分钟这两条恒为真，
         // 于是这句话直接把计划第 1 步（调研/选型）定性成浪费时间，模型跳过它是合规的。
         assert!(
-            system.contains("a project not set up yet is not that blocker"),
-            "从零起项目时正是最该查资料的时候，不能被当成阻塞"
-        );
-        assert!(
             system.contains("an unverified cause is not a conclusion"),
             "没验证的因果不能写成事实"
         );
         assert!(
-            system.contains("facts already on screen do not need repeating"),
+            system.contains("no repeating what is on screen"),
             "用户屏幕上已经显示的东西不该再复述一遍"
         );
     }
@@ -8009,12 +8020,22 @@ mod tests {
             assemble_into(&agent_headers, &mut body);
             let system = body["messages"][0]["content"].as_str().unwrap();
             assert!(system.contains("# Reasoning discipline"), "缺推理纪律: {content}");
-            // 关键内容：可证伪、版本记忆会过期、报错先看字面。
-            assert!(system.contains("prove your current understanding or root-cause hypothesis WRONG"), "{content}");
-            // 可证伪是这一块的核心，也是它唯一不与其它块重复的内容。
-            // 「版本记忆会过期」「报错先看字面」按审查建议归并到了 agent_engineering
-            // （那边有 lock 文件、本地类型定义这些可执行细节），此处不再重复断言。
-            assert!(system.contains("cheapest observation that could refute the hypothesis"), "{content}");
+            // 2f7fa225 把 agent_core 里的精简推理纪律压成短句（"root-cause hypothesis WRONG"
+            // → "hypothesis WRONG"、"refute the hypothesis" → "refute it"）；可证伪因果与
+            // 最便宜反驳观察这两条规则仍在 agent 基座上每轮必带。完整版 reasoning.txt 仍是
+            // pull-only（load_guide id="reasoning"），不能重复装进头里——否则同一纪律两份措辞。
+            assert!(system.contains("A causal claim needs a falsifying observation"), "{content}");
+            assert!(system.contains("prove your current understanding or hypothesis WRONG"), "{content}");
+            assert!(system.contains("cheapest observation that could refute it"), "{content}");
+            assert_eq!(
+                system.matches("# Reasoning discipline").count(),
+                1,
+                "agent 基座上的推理纪律只出现一次；完整版 reasoning.txt 不能重复装配: {content}"
+            );
+            assert!(
+                !system.contains("root-cause hypothesis WRONG"),
+                "完整版 reasoning.txt 被重复装进了 agent 头里，与 agent_core 的精简推理纪律重复: {content}"
+            );
         }
 
         // 长闲聊历史同样不该改变结论（原门控在这里会漏判）。
@@ -8930,6 +8951,22 @@ mod tests {
             // 8_800：2026-12-15，常驻层增补【系统标签】规则（system_invariants）与
             // No flattery 压缩条款（truth_core），并精简了 agent_core 的冗句腾预算，
             // 实测 ~8_729 token。同样属于常驻层，不是 UI 税，故抬到 8_800。
+            //
+            // 2026-12-20：2e35dbbd 与 5a603f9c 同一夹具都已实测 ~9_022 token / 34_811 字节
+            // （超限是历史遗留，不是 AH 引入）：12-16 起 answer_core 的结构化输出硬契约、
+            // truth_core 的 <repair_policy> 以及 agent_core 的若干补充在抬到 8_800 之后陆续
+            // 进入常驻层，而重复表述没跟着清。保持 8_800 不抬线，按「同一规则只留一处真源」
+            // 清掉跨块重复装配后实测 ~8_764 token / 33_860 字节（距上限余 36 token）：
+            //   · memory：「什么时候读」与「记忆会过期」是同一句冲突处理规则的两份改写；
+            //   · reader_state：末尾段再次复述「按状态答、不评价情绪」；
+            //   · answer_core：口语/版式条款与结构化输出硬契约各自重复「多要点须分层」；
+            //   · truth_core：删去与 system_invariants【系统标签】重复的〔系统编排提示〕句，
+            //     <repair_policy> 收紧措辞但保留四类要求与全部守卫概念；
+            //   · agent_core：删去与 truth_core/answer_core/自身前文重复的事实验证、坏消息、
+            //     demo；advisor「建议不构成授权」、git 授权与验收如实报告等约束原样保留；
+            //     git_guide 删去与 agent_core 及自身重复的 amend/署名/分提交；
+            //   · model_notes@openai：与 agent_core 读停滞条款合并为一句。
+            // 真正的保证仍是下面那几条「不含 michael-design 各层」的断言，且仍然成立。
             automation_tokens < 8_800,
             "automation prompt should not pay the UI tax: ~{automation_tokens} tokens ({} bytes)",
             automation_system.len()
@@ -9015,6 +9052,15 @@ mod tests {
             // 13_800：2026-09-02，answer_quality 的**长度锚**（+68 token）。和上一笔同源：
             // 常驻层加的，UI 层一个字没加。这一笔换的是用户报得最多的那条「让做简单事情
             // 开始长篇大论」—— 在这之前整份提示词里唯一谈长度的话是在**禁止**设长度目标。
+            //
+            // 2026-12-20：同一测试在 automation 预算修好后露出 Focused 档也已 ~13_906 token /
+            // 53_352 字节（2e35dbbd 起的历史增长），超 13_800 上限 106。根因是
+            // design_knowledge_block 的固定抬头把 design_core / design_tokens /
+            // design_color_direction_block 已经写明的四色源、配色映射、明暗主题与生造名
+            // 检索规则又整段复述了一遍（约 880 字节）。该块只在 design_core + design_tokens
+            // 已加载时注入，保留抬头独有的 Tailwind 映射与模块归属一句，删去重复段后实测
+            // ~13_687 token / 52_473 字节（距上限余 113 token），阈值 13_800 不变；
+            // 四色源/主题/生造名规则仍由同轮已加载的 design 模块承担。
             focused_tokens < 13_800,
             "focused UI prompt should remain compact: ~{focused_tokens} tokens ({} bytes)",
             focused_system.len()
