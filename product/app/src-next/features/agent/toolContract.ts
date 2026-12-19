@@ -19,6 +19,7 @@
 import { MACHINE_PROBE_ACTIONS } from "./machineTool";
 import { staticToolSchema } from "./toolSchemas";
 import { validateAgentTaskArgs } from "./agentTaskStore";
+import { parseAskUserArgs } from "./askUserTool";
 import {
   AGENT_TASK_TOOL_NAMES,
   LSP_READ_ACTIONS,
@@ -50,8 +51,8 @@ export interface ToolContractEntry {
   readonly actions?: readonly string[];
   /** 该工具是否有 Plan 只读白名单放行的动作（与 chatOrchestratorPlan 的判定一致）。 */
   readonly planReadOnly?: boolean;
-  /** 运行期设置门控；advisor 受 advisor / wallAutoAdvisor 设置控制。 */
-  readonly requires?: "advisor";
+  /** 运行期门控；advisor 受设置控制，interactiveHost 仅在真实交互宿主接好时下发。 */
+  readonly requires?: "advisor" | "interactiveHost";
   readonly gaps: readonly string[];
 }
 
@@ -88,6 +89,15 @@ export const WIRED_TOOL_CONTRACTS: Readonly<Record<string, ToolContractEntry>> =
     status: "complete",
     requires: "advisor",
     gaps: [],
+  },
+  ask_user: {
+    name: "ask_user",
+    status: "partial",
+    requires: "interactiveHost",
+    gaps: [
+      "只接通标准 questions（1–4 题、每题 2–4 个带 label/description 的选项、单选/多选）且仅在有真实交互宿主时向 Agent 下发；Plan 只读约定未放开、Ask 零工具、子代理无此权限",
+      "目录里的 watch（命令、监听等后台等待）与选项 preview 等未实现字段会被明确拒绝，不执行任何后台操作",
+    ],
   },
   bash: {
     name: "bash",
@@ -372,6 +382,8 @@ export interface ToolRequestOptions {
   readonly advisorEnabled?: boolean;
   /** 设置页 wallAutoAdvisor；显式 false 时不下发 advisor。 */
   readonly wallAutoAdvisor?: boolean;
+  /** 真实交互宿主（问题卡队列）已接入；未接入时不下发 ask_user，也不执行它。 */
+  readonly interactiveQuestionHost?: boolean;
   readonly dynamicMcpTools?: readonly DynamicMcpToolSpec[];
 }
 
@@ -394,6 +406,7 @@ export function advertisedStaticToolNames(options: ToolRequestOptions = {}): str
   const names = new Set<string>();
   for (const entry of Object.values(WIRED_TOOL_CONTRACTS)) {
     if (entry.requires === "advisor" && !advisorAdvertised(options)) continue;
+    if (entry.requires === "interactiveHost" && options.interactiveQuestionHost !== true) continue;
     if (mode === "plan") {
       if (entry.planReadOnly === true) names.add(entry.name);
       continue;
@@ -500,7 +513,7 @@ export function buildToolContractReport(catalogNames: readonly string[]): ToolCo
       wired: true,
       actions: entry.actions ?? [],
       planReadOnly: entry.planReadOnly === true,
-      advertisedInAgent: true,
+      advertisedInAgent: entry.requires === "interactiveHost" ? false : true,
       advertisedInPlan: entry.planReadOnly === true,
       gaps: entry.gaps,
     });
@@ -525,6 +538,8 @@ export function buildToolContractReport(catalogNames: readonly string[]): ToolCo
 
 export interface ToolCapabilityContext {
   readonly gatewayMode?: string;
+  /** 真实交互宿主已接入时才允许 ask_user；未接入直接拒绝，不排队等待。 */
+  readonly interactiveQuestionHost?: boolean;
   /** 宿主当前可用的动态 MCP 工具清单；给出时 mcp__* 必须命中清单。 */
   readonly dynamicMcpTools?: readonly DynamicMcpToolSpec[];
 }
@@ -560,6 +575,8 @@ const IMPLEMENTED_TOOL_NAMES: ReadonlySet<string> = new Set([
   ...AGENT_TASK_TOOL_NAMES,
   // 上下文工具（P1-9）
   "memory", "remember", "skill", "read_skill", "load_guide", "saveskill", "save_skill", "advisor",
+  // 结构化问答：只在真实交互宿主 + 允许模式 + 标准 questions 下放行
+  "ask_user",
   ...BROWSER_TOOL_NAMES,
   ...TERMINAL_TASK_TOOL_NAMES,
   ...MCP_TOOL_NAMES,
@@ -774,6 +791,35 @@ function checkLoadGuide(raw: Record<string, unknown>, context: ToolCapabilityCon
   return ALLOWED;
 }
 
+/**
+ * 结构化问答：只在真实交互宿主且 Agent/UI 允许时成立。
+ * Ask 仍为零工具，Plan 不放开只读约定，子代理不给交互权限；watch/preview 明确拒绝。
+ */
+function checkAskUser(
+  raw: Record<string, unknown>,
+  context: ToolCapabilityContext,
+): ToolCapabilityDecision {
+  const mode = String(context.gatewayMode ?? "").trim().toLowerCase();
+  if (mode === "chat" || mode === "ask") {
+    return deny("ASK_MODE_NO_TOOLS", "Ask 模式不执行工具，已拦截“ask_user”。未询问用户，未执行。");
+  }
+  if (mode === "plan") {
+    return deny("PLAN_MODE_READ_ONLY", "Plan 只允许只读调查与规划，已拦截工具“ask_user”。未询问用户，未执行。");
+  }
+  if (mode && !["agent", "ui"].includes(mode)) {
+    return deny("MODE_TOOL_DISABLED", `ask_user 在模式 "${mode}" 下未下发且未接通。未询问用户，未执行。`);
+  }
+  if (context.interactiveQuestionHost !== true) {
+    return deny(
+      "ASK_USER_UNAVAILABLE",
+      "当前没有可用的真实交互宿主，无法向用户提出结构化问题。未询问用户，未执行。",
+    );
+  }
+  const parsed = parseAskUserArgs(raw);
+  if (!parsed.ok) return deny(parsed.code, parsed.message);
+  return ALLOWED;
+}
+
 function checkAgentTask(
   raw: Record<string, unknown>,
   context: ToolCapabilityContext,
@@ -860,6 +906,7 @@ export function checkToolCapability(
   if (type === "git") return checkGit(normalized);
   if (type === "lsp") return checkLsp(normalized);
   if (type === "load_guide") return checkLoadGuide(normalized, context);
+  if (type === "ask_user") return checkAskUser(normalized, context);
   if (type === "browser" || type.startsWith("browser_")) return checkBrowser(normalized, type);
   if (AGENT_TASK_TOOL_NAMES.has(type)) return checkAgentTask(normalized, context);
   if (isMcpToolType(type)) return checkMcp(normalized, type);

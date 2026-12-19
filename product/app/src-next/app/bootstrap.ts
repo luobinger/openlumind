@@ -16,6 +16,7 @@ import {
   ChatOrchestrator,
   createDefaultSessionsPersist,
 } from "@/app/chatOrchestrator";
+import { createAskUserQueue, type AskUserQueueController } from "@/app/askUserQueue";
 import {
   DEFAULT_GATEWAY_HEALTH_URL,
   resolveGatewayAutoProbeTarget,
@@ -190,6 +191,7 @@ export interface AppKernel extends Disposable {
   readonly workflowExecutor?: WorkflowStepExecutor;
   readonly reaStore: ReaStore;
   readonly approvalQueue: ApprovalQueueController;
+  readonly askUserQueue: AskUserQueueController;
   readonly getAccountProfile: () => AccountMeProfile | null;
   readonly subscribeAccount: (listener: () => void) => () => void;
   readonly setFileDropUiHooks: (hooks: {
@@ -263,6 +265,8 @@ export function createAppKernel(): AppKernel {
 
   const approvalQueue = createApprovalQueue();
   store.add(approvalQueue);
+  const askUserQueue = createAskUserQueue();
+  store.add(askUserQueue);
 
   const requestApprovalWithNotify: ApprovalQueueController["requestApproval"] = (
     call,
@@ -389,6 +393,7 @@ export function createAppKernel(): AppKernel {
         readSecuritySettings,
         requestApproval: requestApprovalWithNotify,
         resolveMcpToolName,
+        askUserQueue,
       })
     : { subagentRunner: undefined, desktopToolDispatch: undefined };
   if (subagentRunner) store.add(subagentRunner);
@@ -423,6 +428,7 @@ export function createAppKernel(): AppKernel {
     modelProvider: () => modelStore.getActiveModel()?.id ?? null,
     workspaceRoot: initialRoot,
     toolDispatch: desktopToolDispatch,
+    interactiveQuestionHost: Boolean(desktopToolDispatch && askUserQueue),
     toolSettingsProvider: () => {
       const settings = readWave3SettingsSnapshot();
       return {
@@ -719,6 +725,7 @@ export function createAppKernel(): AppKernel {
     workflowExecutor,
     reaStore,
     approvalQueue,
+    askUserQueue,
     getAccountProfile: () => accountProfile,
     subscribeAccount: (listener) => {
       accountListeners.add(listener);

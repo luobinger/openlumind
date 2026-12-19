@@ -11,6 +11,7 @@ import {
 } from "../features/agent";
 import type { AgentApprovalOptions } from "../features/agent/approvalPolicy";
 import type { ApprovalRequestView } from "../features/chat";
+import type { AskUserQueueController } from "./askUserQueue";
 
 // 网关 run_subagent 合同限定为只读。声明和实际派发使用同一白名单，递归时继续生效。
 const SUBAGENT_TOOLS = new Set([
@@ -27,6 +28,8 @@ export function createDesktopAgent(options: {
   readSecuritySettings?: AgentApprovalOptions["readSecuritySettings"];
   requestApproval: ApprovalQueueController["requestApproval"];
   resolveMcpToolName?: (publicName: string) => { server: string; tool: string } | null;
+  /** 真实交互宿主：只有传入问题卡队列时主 Agent 的 ask_user 才可提问。 */
+  askUserQueue?: AskUserQueueController;
 }) {
   const { gatewayClient, ipcPorts, resolveModel, getWorkspaceRoot, requestApproval } = options;
   const modelProvider = createGatewaySubagentModelProvider(gatewayClient, SUBAGENT_TOOLS);
@@ -38,7 +41,19 @@ export function createDesktopAgent(options: {
       const root = getWorkspaceRoot();
       return root ? [root] : [];
     },
-    toolDispatch: (call, signal) => desktopToolDispatch(call, signal),
+    // 子代理保持既有只读权限，不继承主会话交互宿主；即使绕过门禁也拒绝弹提问卡。
+    toolDispatch: async (call, signal) => {
+      if (call.type === "ask_user") {
+        return {
+          ok: false,
+          status: "denied",
+          attempted: false,
+          content: "[SUBAGENT_INTERACTIVE_DENIED] 子代理没有交互提问权限，未询问用户，未执行。",
+          failure: { attempted: false, code: "SUBAGENT_INTERACTIVE_DENIED" },
+        };
+      }
+      return desktopToolDispatch(call, signal);
+    },
     readSecuritySettings: options.readSecuritySettings,
     securityGate: (request) => evaluateSecurityGates({ ...request, allowedTools: SUBAGENT_TOOLS }),
     requestApproval,
@@ -52,6 +67,9 @@ export function createDesktopAgent(options: {
     ipcPorts,
     resolveMcpToolName: options.resolveMcpToolName,
     onSpawnSubagent: subagentRunner.asSpawnHandler(),
+    requestAskUser: options.askUserQueue
+      ? (request, signal) => options.askUserQueue!.requestQuestions(request, signal)
+      : undefined,
   });
   return { subagentRunner, desktopToolDispatch };
 }

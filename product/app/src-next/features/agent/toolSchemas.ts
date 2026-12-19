@@ -159,6 +159,30 @@ export function staticToolSchema(name: string, actions: readonly string[] | unde
         planFields());
     case "web_fetch":
       return schema("Fetch the content of a web URL.", strings("url"), ["url"]);
+    case "ask_user":
+      // 目录原件还有 watch 与选项 preview，但 Next 未接通这些参数且会在能力门禁拒绝；
+      // 三协议只声明标准 questions 的已接线子集，不把 watch/preview 回填给模型。
+      return schema("Ask the user 1 to 4 structured multiple-choice questions on a real interactive host and wait for their actual choices. Only standard questions with header, question, label/description options and multiSelect are supported; preview and watch are not supported.", {
+        questions: {
+          type: "array",
+          minItems: 1,
+          maxItems: 4,
+          items: object({
+            question: { type: "string", minLength: 1 },
+            header: { type: "string", minLength: 1 },
+            options: {
+              type: "array",
+              minItems: 2,
+              maxItems: 4,
+              items: object({
+                label: { type: "string", minLength: 1 },
+                description: { type: "string" },
+              }, ["label", "description"]),
+            },
+            multiSelect: { type: "boolean" },
+          }, ["question", "header", "options", "multiSelect"]),
+        },
+      }, ["questions"]);
     case "read_skill":
       // 目录原件还带 args，但 Next 执行器 executeSkillReadTool 只按 name 读取，args 不参与执行。
       // Agent 与 Plan 都显式声明确实接线的 name，防止 Agent 回落目录把未接线的 args 重新暴露给模型。

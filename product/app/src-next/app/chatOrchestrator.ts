@@ -141,6 +141,8 @@ export interface ChatOrchestratorOptions extends AgentApprovalOptions {
   /** 当前设置（advisor/wallAutoAdvisor）与动态 MCP 清单：只下发设置/模式允许的工具。 */
   readonly toolSettingsProvider?: () => { readonly advisor?: boolean; readonly wallAutoAdvisor?: boolean };
   readonly mcpToolsProvider?: () => readonly DynamicMcpToolSpec[];
+  /** 真实交互宿主（问题卡队列）已接入时才在 Agent 模式下发 ask_user。 */
+  readonly interactiveQuestionHost?: boolean;
   readonly machineProbe?: MachineToolDeps["invokeMachineProbe"];
   readonly requestApproval?: (
     call: AgentToolCall,
@@ -175,6 +177,7 @@ export class ChatOrchestrator implements Disposable {
   private readonly toolDispatch?: ChatOrchestratorOptions["toolDispatch"];
   private readonly toolSettingsProvider?: ChatOrchestratorOptions["toolSettingsProvider"];
   private readonly mcpToolsProvider?: ChatOrchestratorOptions["mcpToolsProvider"];
+  private readonly interactiveQuestionHost: boolean;
   private readonly machineProbe?: MachineToolDeps["invokeMachineProbe"];
   private readonly requestApproval?: ChatOrchestratorOptions["requestApproval"];
   private readonly transcriptLoader?: ChatOrchestratorOptions["transcriptLoader"];
@@ -203,6 +206,11 @@ export class ChatOrchestrator implements Disposable {
   private lastCompletionGate: CompletionGateResult | null = null;
   private activeAbortController: AbortController | null = null;
   private activeWave3Session: Wave3SessionLike | null = null;
+  private activeInteractiveQuestion: {
+    readonly sessionId: string;
+    readonly turnGeneration: number;
+    readonly abort: (reason: string) => void;
+  } | null = null;
   private turnGeneration = 0;
 
   constructor(options: ChatOrchestratorOptions = {}) {
@@ -220,6 +228,7 @@ export class ChatOrchestrator implements Disposable {
     this.toolDispatch = options.toolDispatch;
     this.toolSettingsProvider = options.toolSettingsProvider;
     this.mcpToolsProvider = options.mcpToolsProvider;
+    this.interactiveQuestionHost = options.interactiveQuestionHost === true;
     this.machineProbe = options.machineProbe;
     this.requestApproval = options.requestApproval;
     this.transcriptLoader = options.transcriptLoader;
@@ -314,7 +323,7 @@ export class ChatOrchestrator implements Disposable {
       return;
     }
     // 避免切根后继续在新目录执行旧轮次已批准的相对路径。
-    if (this.activeAbortController) this.stop("workspace_changed");
+    if (this.activeAbortController || this.activeInteractiveQuestion) this.stop("workspace_changed");
     this.workspaceRoot = trimmed;
     this.workspaceRoots = trimmed ? [trimmed] : [];
     this.ledger = createEvidenceLedger(trimmed);
@@ -332,6 +341,14 @@ export class ChatOrchestrator implements Disposable {
   setExecutionMode(value: ChatExecutionMode, sessionId = this.activeSessionId): void {
     if (this.getExecutionMode(sessionId) === value) return;
     this.executionModes.set(sessionId, value);
+    // 等待结构化问答时切到 Ask/Plan：旧问题立即失效并停止原 Agent 轮，
+    // 防止旧题卡上的迟到确认被当作答案回送，或本轮继续按旧 Agent 权限执行。
+    const activeQuestion = this.activeInteractiveQuestion;
+    if (activeQuestion && activeQuestion.sessionId === sessionId) {
+      activeQuestion.abort("mode_changed");
+      this.stop("mode_changed");
+      return;
+    }
     this.emitMeta();
   }
 
@@ -408,6 +425,8 @@ export class ChatOrchestrator implements Disposable {
     const request = createModelTurnRequest({
       executionMode: params.executionMode,
       hasToolDispatch: Boolean(this.toolDispatch),
+      interactiveQuestionHost:
+        this.interactiveQuestionHost && Boolean(this.toolDispatch) && params.executionMode === "agent",
       resolvedModel,
       messages,
       sessionId: this.activeSessionId,
@@ -605,6 +624,8 @@ export class ChatOrchestrator implements Disposable {
       await this.ensureSessionPrepared(session, loopPrompt);
       this.wave3Host.bind(wave3Run);
       const capabilityGatewayMode = resolveGatewayMode(executionMode, Boolean(this.toolDispatch));
+      const interactiveQuestionHost =
+        this.interactiveQuestionHost && Boolean(this.toolDispatch) && executionMode === "agent";
       const result = await runToolLoop(loopPrompt, {
         root: this.workspaceRoot,
         workspaceRoots: this.workspaceRoots,
@@ -621,6 +642,7 @@ export class ChatOrchestrator implements Disposable {
         capabilityGate: (call) =>
           checkToolCapability(call as Record<string, unknown>, {
             gatewayMode: capabilityGatewayMode,
+            interactiveQuestionHost,
             dynamicMcpTools: this.mcpToolsProvider?.() ?? [],
           }),
         model: async ({ history, signal }) => {
@@ -650,52 +672,84 @@ export class ChatOrchestrator implements Disposable {
             argumentsText: JSON.stringify(call),
           });
 
-          wave3Run.signal = signal;
-          wave3Run.goalRev = this.ledger.goalRev();
-          // update_plan 与跟踪任务的会话归属由宿主当前会话决定；模型自带的会话/作用域字段一律剥离。
-          const dispatchCall: AgentToolCall = bindHostSessionForTaskTools(
-            bindHostSessionForUpdatePlan(call, sessionId),
-            sessionId,
-          );
-          const receipt = (await this.wave3Host.tool(
-            { ...dispatchCall, type: call.type, paths: call.paths ? [...call.paths] : undefined },
-            wave3Run,
-            async () => {
-              if (call.type === "machine" && this.machineProbe) {
-                const machineRes = await routeMachineToolCall(call, {
-                  invokeMachineProbe: this.machineProbe,
-                });
-                return {
-                  ok: machineRes.ok,
-                  exitCode: machineRes.ok ? 0 : 1,
-                  content: machineRes.content,
-                } satisfies ReceiptLike;
+          // ask_user 用一个可单独作废的子信号等待用户：停轮、切会话/工作区、切 Ask/Plan
+          // 或卸载时旧问题立即失效，迟到回答不会回送原调用，也不会被当成新权限。
+          let dispatchSignal = signal;
+          let releaseQuestion = () => {};
+          if (call.type === "ask_user") {
+            const questionScope = new AbortController();
+            const forwardAbort = () => questionScope.abort(signal.reason ?? "cancelled");
+            if (signal.aborted) forwardAbort();
+            else signal.addEventListener("abort", forwardAbort, { once: true });
+            const abortQuestion = (reason: string) => {
+              if (!questionScope.signal.aborted) questionScope.abort(reason);
+            };
+            this.activeInteractiveQuestion = { sessionId, turnGeneration: generation, abort: abortQuestion };
+            dispatchSignal = questionScope.signal;
+            releaseQuestion = () => {
+              signal.removeEventListener("abort", forwardAbort);
+              if (
+                this.activeInteractiveQuestion?.sessionId === sessionId &&
+                this.activeInteractiveQuestion.turnGeneration === generation
+              ) {
+                this.activeInteractiveQuestion = null;
               }
-              if (this.toolDispatch) {
-                // 跟踪任务等待其他窗口释放写锁时，原先通过的审批与执行条件可能已失效。
-                const dispatched = await this.toolDispatch(dispatchCall, signal, () => {
-                  if (this.turnGeneration !== generation || this.activeSessionId !== sessionId) {
-                    return "AGENT_TASK_SCOPE_CHANGED";
-                  }
-                  const mode = this.getExecutionMode(sessionId);
-                  if (mode !== "agent") return mode === "plan" ? "PLAN_MODE_READ_ONLY" : "ASK_MODE_READ_ONLY";
-                  const refusal = approval.beforeDispatch(signal);
-                  if (refusal) return refusal.failure?.code ?? "APPROVAL_POLICY_CHANGED";
-                  return this.ledger.blockedReason() ?? undefined;
-                });
-                return dispatched ?? { ok: false, content: "桌面工具未返回执行回执。" };
-              }
-              return {
-                ok: false,
-                exitCode: 1,
-                content: `未配置桌面端工具分发器，无法执行工具 ${call.type}。`,
-              } satisfies ReceiptLike;
-            },
-            false,
-            { beforeExecute: () => approval.beforeDispatch(signal) },
-          )) as ReceiptLike;
+            };
+          }
 
-          return receipt;
+          try {
+            wave3Run.signal = dispatchSignal;
+            wave3Run.goalRev = this.ledger.goalRev();
+            // update_plan 与跟踪任务的会话归属由宿主当前会话决定；模型自带的会话/作用域字段一律剥离。
+            const dispatchCall: AgentToolCall = bindHostSessionForTaskTools(
+              bindHostSessionForUpdatePlan(call, sessionId),
+              sessionId,
+            );
+            const receipt = (await this.wave3Host.tool(
+              { ...dispatchCall, type: call.type, paths: call.paths ? [...call.paths] : undefined },
+              wave3Run,
+              async () => {
+                if (call.type === "machine" && this.machineProbe) {
+                  const machineRes = await routeMachineToolCall(call, {
+                    invokeMachineProbe: this.machineProbe,
+                  });
+                  return {
+                    ok: machineRes.ok,
+                    exitCode: machineRes.ok ? 0 : 1,
+                    content: machineRes.content,
+                  } satisfies ReceiptLike;
+                }
+                if (this.toolDispatch) {
+                  // 跟踪任务等待其他窗口释放写锁时，原先通过的审批与执行条件可能已失效。
+                  const dispatched = await this.toolDispatch(dispatchCall, dispatchSignal, () => {
+                    if (this.turnGeneration !== generation || this.activeSessionId !== sessionId) {
+                      return "AGENT_TASK_SCOPE_CHANGED";
+                    }
+                    const mode = this.getExecutionMode(sessionId);
+                    if (mode !== "agent") return mode === "plan" ? "PLAN_MODE_READ_ONLY" : "ASK_MODE_READ_ONLY";
+                    const refusal = approval.beforeDispatch(dispatchSignal);
+                    if (refusal) return refusal.failure?.code ?? "APPROVAL_POLICY_CHANGED";
+                    return this.ledger.blockedReason() ?? undefined;
+                  });
+                  if (dispatchSignal.aborted && !signal.aborted) {
+                    return { ok: false, cancelled: true, status: "cancelled" } satisfies ReceiptLike;
+                  }
+                  return dispatched ?? { ok: false, content: "桌面工具未返回执行回执。" };
+                }
+                return {
+                  ok: false,
+                  exitCode: 1,
+                  content: `未配置桌面端工具分发器，无法执行工具 ${call.type}。`,
+                } satisfies ReceiptLike;
+              },
+              false,
+              { beforeExecute: () => approval.beforeDispatch(dispatchSignal) },
+            )) as ReceiptLike;
+
+            return receipt;
+          } finally {
+            releaseQuestion();
+          }
         },
       });
 
@@ -1028,6 +1082,9 @@ export class ChatOrchestrator implements Disposable {
 
   stop(reason = "aborted_by_user"): void {
     this.turnGeneration += 1;
+    const activeQuestion = this.activeInteractiveQuestion;
+    this.activeInteractiveQuestion = null;
+    activeQuestion?.abort(reason);
     if (this.activeWave3Session) {
       this.wave3Host.cancel(this.activeWave3Session);
       this.activeWave3Session = null;

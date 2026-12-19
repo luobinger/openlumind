@@ -161,4 +161,23 @@ export {
 
 export { handleAgentTaskTool, type DesktopAgentTaskPort } from "./taskToolHandlers";
 
+export {
+  ASK_USER_TOOL_NAME,
+  ASK_USER_MIN_QUESTIONS,
+  ASK_USER_MAX_QUESTIONS,
+  ASK_USER_MIN_OPTIONS,
+  ASK_USER_MAX_OPTIONS,
+  parseAskUserArgs,
+  buildAskUserAnswers,
+  formatAskUserAnswerContent,
+  formatAskUserCancelMessage,
+  type AskUserAnswer,
+  type AskUserInteractionOutcome,
+  type AskUserInteractionRequest,
+  type AskUserOption,
+  type AskUserParseErrorCode,
+  type AskUserParseResult,
+  type AskUserQuestion,
+} from "./askUserTool";
+
 export { AGENT_TASK_TOOL_NAMES, AGENT_TASK_READ_TOOL_NAMES } from "./toolClassification";
