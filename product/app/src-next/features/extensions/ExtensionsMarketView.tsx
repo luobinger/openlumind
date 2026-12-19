@@ -1,18 +1,34 @@
 /**
  * 扩展插件市场视图：
- * - 分「已安装」「内置扩展」两区，并提供「从本地安装包安装」操作；
- * - 支持启停切换、卸载确认、内置扩展安装、本地 `.zip` 安装与入口资源摘要查看；
- * - 零假数据：无扩展时展示诚实空态引导；
+ * - 分为「已安装」「内置扩展」「在线市场」三个子标签，并提供「从本地安装包安装」操作；
+ * - 支持启停切换、卸载确认、内置扩展安装、本地 `.zip` 安装、入口资源摘要查看与在线市场检索/安装/卸载；
+ * - 零假数据：无扩展或离线时展示诚实空态引导；
  * - 全 --ol-* 语义变量（零硬编码十六进制色值），仅通过 `core/ipc` 与 Store 访问原生能力。
  */
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { SolarIcon } from "../../shared/icons";
-import { Badge, Button, Switch, cn } from "../../shared/ui";
+import {
+  Badge,
+  Button,
+  Switch,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+  cn,
+} from "../../shared/ui";
 import { isBuiltinInstalled, type ExtensionsStore } from "./extensionsStore";
+import { MarketplaceSection } from "./MarketplaceSection";
+import type { MarketplaceStore } from "./marketplaceStore";
+
+export type ExtensionsMarketTab = "installed" | "builtin" | "marketplace";
 
 export interface ExtensionsMarketViewProps {
   readonly store: ExtensionsStore;
+  /** 可选在线扩展市场 Store；未传入时「在线市场」标签页展示诚实的未接入提示，保持向后兼容。 */
+  readonly marketplaceStore?: MarketplaceStore;
+  readonly defaultTab?: ExtensionsMarketTab;
   readonly onPickZip?: () => Promise<string | null>;
   /** @deprecated 后端 `ext_install_from_path` 实际接收 `.zip` 归档包，请优先使用 `onPickZip`。 */
   readonly onPickDir?: () => Promise<string | null>;
@@ -21,6 +37,8 @@ export interface ExtensionsMarketViewProps {
 
 export function ExtensionsMarketView({
   store,
+  marketplaceStore,
+  defaultTab = "installed",
   onPickZip,
   onPickDir,
   className,
@@ -31,9 +49,15 @@ export function ExtensionsMarketView({
     store.getSnapshot,
   );
 
+  const [activeTab, setActiveTab] = useState<ExtensionsMarketTab>(defaultTab);
   const [confirmUninstall, setConfirmUninstall] = useState<string | null>(null);
   const [showPathForm, setShowPathForm] = useState(false);
   const [archivePath, setArchivePath] = useState("");
+
+  const installedIds = useMemo(
+    () => new Set(snapshot.installed.map((item) => item.manifest.id)),
+    [snapshot.installed],
+  );
 
   useEffect(() => {
     if (snapshot.lastLoadedAt === null && !snapshot.loading) {
@@ -171,7 +195,23 @@ export function ExtensionsMarketView({
         </section>
       ) : null}
 
-      <section aria-label="已安装扩展" className="flex flex-col gap-3">
+      <Tabs
+        value={activeTab}
+        onValueChange={(value) => setActiveTab(value as ExtensionsMarketTab)}
+        className="flex flex-col gap-4"
+      >
+        <TabsList aria-label="扩展插件视图切换" className="self-start">
+          <TabsTrigger value="installed">
+            已安装（{snapshot.installed.length}）
+          </TabsTrigger>
+          <TabsTrigger value="builtin">
+            内置扩展（{snapshot.builtins.length}）
+          </TabsTrigger>
+          <TabsTrigger value="marketplace">在线市场</TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="installed" className="mt-0">
+          <section aria-label="已安装扩展" className="flex flex-col gap-3">
         <div className="flex items-center justify-between gap-2">
           <h3 className="text-[14px] font-semibold text-[var(--ol-ink)]">已安装</h3>
           <span className="text-[12px] text-[var(--ol-muted)]">
@@ -192,7 +232,7 @@ export function ExtensionsMarketView({
               尚未安装任何扩展
             </div>
             <p className="max-w-[420px] text-[12px] text-[var(--ol-muted)]">
-              可以从下方「内置扩展」一键安装，或使用右上角「从本地目录安装」导入包含 extension.json 的扩展包。
+              可以切换到「内置扩展」或「在线市场」安装扩展，或使用右上角「从本地 .zip 安装」导入包含 extension.json 的扩展包。
             </p>
           </div>
         ) : (
@@ -331,9 +371,11 @@ export function ExtensionsMarketView({
             })}
           </div>
         )}
-      </section>
+          </section>
+        </TabsContent>
 
-      <section aria-label="内置扩展" className="flex flex-col gap-3">
+        <TabsContent value="builtin" className="mt-0">
+          <section aria-label="内置扩展" className="flex flex-col gap-3">
         <div className="flex items-center justify-between gap-2">
           <h3 className="text-[14px] font-semibold text-[var(--ol-ink)]">内置扩展</h3>
           <span className="text-[12px] text-[var(--ol-muted)]">
@@ -400,7 +442,34 @@ export function ExtensionsMarketView({
             })}
           </div>
         )}
-      </section>
+          </section>
+        </TabsContent>
+
+        <TabsContent value="marketplace" className="mt-0">
+          {marketplaceStore ? (
+            <MarketplaceSection
+              store={marketplaceStore}
+              installedIds={installedIds}
+              active={activeTab === "marketplace"}
+            />
+          ) : (
+            <section
+              aria-label="在线扩展市场"
+              className="flex flex-col items-center justify-center gap-2 rounded-[12px] border border-dashed border-[var(--ol-line)] bg-[var(--ol-card)] px-6 py-10 text-center"
+            >
+              <div className="flex h-10 w-10 items-center justify-center rounded-[10px] border border-[var(--ol-line)] bg-[var(--ol-paper)] text-[var(--ol-muted)]">
+                <SolarIcon name="plugin" size={20} />
+              </div>
+              <div className="text-[13.5px] font-medium text-[var(--ol-ink)]">
+                在线市场尚未接入当前会话
+              </div>
+              <p className="max-w-[440px] text-[12px] text-[var(--ol-muted)]">
+                当前宿主未传入在线市场状态源（marketplaceStore）。你仍可在「已安装」「内置扩展」管理本地扩展，或使用右上角「从本地 .zip 安装」。
+              </p>
+            </section>
+          )}
+        </TabsContent>
+      </Tabs>
     </div>
   );
 }

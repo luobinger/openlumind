@@ -13,6 +13,25 @@ export {
   type ExtensionsStoreState,
 } from "./extensionsStore";
 export {
+  MarketplaceStore,
+  createDefaultMarketplaceIpcPort,
+  extractMarketplaceTags,
+  filterMarketplaceEntries,
+  formatDownloads,
+  isLikelyOfflineError,
+  isMarketplaceEntryInstalled,
+  type MarketplaceInstallFeedback,
+  type MarketplaceInstallStatus,
+  type MarketplaceIpcPort,
+  type MarketplaceStoreOptions,
+  type MarketplaceStoreState,
+} from "./marketplaceStore";
+export {
   ExtensionsMarketView,
+  type ExtensionsMarketTab,
   type ExtensionsMarketViewProps,
 } from "./ExtensionsMarketView";
+export {
+  MarketplaceSection,
+  type MarketplaceSectionProps,
+} from "./MarketplaceSection";
