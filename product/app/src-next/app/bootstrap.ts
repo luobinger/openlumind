@@ -26,6 +26,7 @@ import {
   createRuntimeDiagnosticsIpcPort,
   createRuntimeExtensionsIpcPort,
   createRuntimeGitIpcPort,
+  createRuntimeMarketplaceIpcPort,
   createRuntimeMcpIpcPort,
   createRuntimeMemoryIpcPort,
   createRuntimeReaIpcPort,
@@ -69,6 +70,7 @@ import {
 } from "@/features/agentbar";
 import { registerDefaultBrowserPanel } from "@/features/browser";
 import { registerDefaultCardRenderers } from "@/features/chat";
+import { createDatabaseStore, type DatabaseStore } from "@/features/database";
 import { createDebugStore, type DebugStore } from "@/features/debug";
 import {
   createDiagnosticsStore,
@@ -79,7 +81,7 @@ import {
   registerDefaultEditorPanel,
   type EditorStore,
 } from "@/features/editor";
-import { ExtensionsStore } from "@/features/extensions";
+import { ExtensionsStore, MarketplaceStore } from "@/features/extensions";
 import {
   createGitStore,
   registerDefaultGitPanel,
@@ -101,6 +103,7 @@ import {
   type PreferencesStore,
   type WindowMaterialController,
 } from "@/features/preferences";
+import { createProxyStore, type ProxyStore } from "@/features/proxy";
 import {
   createReaStore,
   registerDefaultReaPlugin,
@@ -120,6 +123,7 @@ import {
   type SettingsAppMetadata,
 } from "@/features/settings";
 import { SkillsStore } from "@/features/skills";
+import { createSshStore, type SshStore } from "@/features/ssh";
 import {
   detectTauriDesktopRuntime,
   registerDefaultTerminalPanel,
@@ -164,9 +168,13 @@ export interface AppKernel extends Disposable {
   readonly editorStore: EditorStore;
   readonly terminalStore: TerminalStore;
   readonly gitStore: GitStore;
+  readonly dbStore: DatabaseStore;
+  readonly sshStore: SshStore;
+  readonly proxyStore: ProxyStore;
   readonly debugStore: DebugStore;
   readonly diagnosticsStore: DiagnosticsStore;
   readonly extensionsStore: ExtensionsStore;
+  readonly marketplaceStore: MarketplaceStore;
   readonly searchStore: SearchStore;
   readonly mcpStore: McpStore;
   readonly memoryStore: MemoryStore;
@@ -302,6 +310,35 @@ export function createAppKernel(): AppKernel {
     port: createRuntimeExtensionsIpcPort(),
   });
   store.add(extensionsStore);
+
+  const marketplaceStore = new MarketplaceStore({
+    port: createRuntimeMarketplaceIpcPort(),
+    onChanged: () => extensionsStore.loadAll(),
+  });
+  store.add(marketplaceStore);
+
+  const dbStore = createDatabaseStore({
+    isDesktopRuntime: isTauriRuntime,
+  });
+  store.add(dbStore);
+
+  const sshStore = createSshStore({
+    isDesktopRuntime: isTauriRuntime,
+  });
+  store.add(sshStore);
+
+  const proxyStore = createProxyStore({
+    isDesktopRuntime: isTauriRuntime,
+  });
+  store.add({
+    dispose() {
+      const snap = proxyStore.getSnapshot();
+      if (snap.desktopRuntime && (snap.runState === "running" || snap.runState === "starting")) {
+        void proxyStore.stopProxy().catch(() => {});
+      }
+      proxyStore.dispose();
+    },
+  });
 
   const diagnosticsStore = createDiagnosticsStore({
     port: createRuntimeDiagnosticsIpcPort(),
@@ -624,9 +661,13 @@ export function createAppKernel(): AppKernel {
     editorStore,
     terminalStore,
     gitStore,
+    dbStore,
+    sshStore,
+    proxyStore,
     debugStore,
     diagnosticsStore,
     extensionsStore,
+    marketplaceStore,
     searchStore,
     mcpStore,
     memoryStore,

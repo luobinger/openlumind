@@ -6,7 +6,7 @@ source_of_truth: product/app/src-next/
 
 # 纯源码前端真实接线审计与差距盘点（`parity-gap-audit`）
 
-**试驾判断（2026-12-19）**　P4-1（LSP 12/12 全量 JSON-RPC 桥接 + Git 进阶 13 条）、P4-2（MCP 完整生命周期 9 条 + 扩展市场 `ext_*` 7 条）、P4-3（会话任务清单/防删复活 8 条 + 诊断中心 8 条 + 产物/文档工具 5 条）及 P4-4（全量总装配与复算）已合入 `feat/frontend-pure-source`。去重 IPC 复算从 **156/556 (28.1%)** 跃升至 **215/556 (38.7%)**（净增 **+59** 条、0 移除、剩余 **341** 条）。**正式包保持回滚 `83258131…dee4f`，暂不打包**，待用户确认后打隔离 `OpenLumind Next.app` 真机试驾。仍需真机补验：真实付费/本地模型效果、系统文件选择器（含 `.zip` 筛选）、系统原生拖放、失焦通知权限、真实 LSP 二进制安装与启动、OAuth 授权与 TCC 权限跳转。
+**试驾判断（2026-12-19）**　P5-1（数据库工具 `db_query` + 激活顶栏 `wb-db`）、P5-2（SSH 远程 7/7 + 代理抓包 4/4）、P5-3（在线扩展市场 `marketplace_*` 3/3）及 P5-4（全量总装配与复算）已合入 `feat/frontend-pure-source`。去重 IPC 复算从 **215/556 (38.7%)** 跃升至 **230/556 (41.4%)**（净增 **+15** 条、0 移除、剩余 **326** 条）。顶栏 `wb-db` 已激活（仅剩 `语音输入` 仍诚实禁用）。**正式包保持回滚 `83258131…dee4f`，暂不打包**，待用户确认后打隔离 `OpenLumind Next.app` 真机试驾。仍需真机补验：真实付费/本地模型效果、系统文件选择器（含 `.zip` / `.sqlite` 筛选）、系统原生拖放、失焦通知权限、真实 LSP 二进制安装与启动、OAuth 授权、TCC 权限跳转、SSH 真实主机/钥匙串、mitmproxy 抓包与在线扩展市场网络请求。
 
 ## 1. Rust 命令与原生插件覆盖
 
@@ -19,8 +19,9 @@ source_of_truth: product/app/src-next/
 | **P2-4 总装配** | — | **156/556** | **28.1%** |
 | **P3-1 / P3-2 收口（P3-3）** | — | **156/556** | **28.1%** |
 | **P4-1/2/3/4 总装配** | — | **215/556** | **38.7%** |
+| **P5-1/2/3/4 总装配** | — | **230/556** | **41.4%** |
 
-在 `product/app` 下运行 `node scripts/audit-next-ipc.mjs --ref 901acaec --json`。换用表中其他提交即可复核各基线。脚本读取该版本 Rust 注册表，使用 TypeScript 类型检查器从 `src-next/` 业务调用点反查 SDK 方法声明和端口类型，含别名、可选链及可解析的字面量 invoke。按 Rust 命令名去重，排除 `core/ipc/` 本身、声明、注释和仅引用未调用的方法。两处动态转发无法静态确定命令（`app/bootstrap.ts:395:13`、`features/context/defaultWave3Deps.ts:139:7`），列入 `unresolved`，不猜测目标。完整的调用位置、增减集和其余 **341** 条命令可查 JSON。
+在 `product/app` 下运行 `node scripts/audit-next-ipc.mjs --ref 02de3b69 --json`。换用表中其他提交即可复核各基线。脚本读取该版本 Rust 注册表，使用 TypeScript 类型检查器从 `src-next/` 业务调用点反查 SDK 方法声明和端口类型，含别名、可选链及可解析的字面量 invoke。按 Rust 命令名去重，排除 `core/ipc/` 本身、声明、注释和仅引用未调用的方法。两处动态转发无法静态确定命令（`app/bootstrap.ts`、`features/context/defaultWave3Deps.ts`），列入 `unresolved`，不猜测目标。完整的调用位置、增减集和其余 **326** 条命令可查 JSON。
 
 - P1 复算补计了 `modelDiscovery.ts` 条件分支里的 `local_models_discover`。从 P1 到 P2-4 **净增 13 项，无移除**。SDK 的 `verify:ipc` 556/556 只证明注册与生成契约一致。静态调用可能在条件分支或适配器内，例如 `session_memory_*`，不能推断有独立界面入口或已在真机执行。
 - 记忆与规则新增 `auto_memory_dir`、`personal_memory_dir`、`global_memory_read`、`global_memory_save`、`session_memory_read`、`session_memory_write`、`session_memory_delete`、`user_rules_read`、`user_rules_save`。
@@ -51,7 +52,7 @@ P1 的 dialog、opener 共 2 个插件、2 种方法。当前 **6 个插件、18
 - 本机只读探测：`machine_probe_command`
 - 未实现工具：诚实返回 `status: "failed"`（`UNIMPLEMENTED_TOOL`，`attempted: false`），**零模拟执行**
 
-### 分命名空间去重计数明细（总计 **215 / 556**，较 `901acaec` 净增 **+59**）
+### 分命名空间去重计数明细（总计 **230 / 556**，较 `02de3b69` 净增 **+15**）
 
 - `mcp` = **33**（P4-2 +9：`mcp_cancel`、`mcp_connect`、`mcp_elicit_respond`、`mcp_environment_manifest`、`mcp_pending_auth`、`mcp_pending_elicitation`、`mcp_take_changes`、`mcp_tool_pin_approve`、`mcp_tool_pin_review`）
 - `git` = **31**（P4-1 +13：`git_archaeology`、`git_blame`、`git_clone`、`git_commit_paths`、`git_conflicts`、`git_file_at`、`git_file_log`、`git_kept_worktrees`、`git_merge_versions`、`git_resolve_conflict`、`git_show`、`git_stage_paths`、`git_toplevel`）
@@ -61,11 +62,13 @@ P1 的 dialog、opener 共 2 个插件、2 种方法。当前 **6 个插件、18
 - `terminal` = **15**（含 `term_cwd`、`term_history_page`、`term_output_spool`、`term_revive_take`）
 - `lsp` = **12**（P4-1 +10，已 **12/12 全量覆盖**：`lsp_check_available`、`lsp_detect_python`、`lsp_go_env_symbols`、`lsp_lang_env_symbols`、`lsp_list`、`lsp_node_env_symbols`、`lsp_python_env_symbols`、`lsp_send`、`lsp_start`、`lsp_stop`）
 - `extensions` = **7**（P4-2 +7：`ext_available_builtin`、`ext_install_builtin`、`ext_install_from_path`、`ext_list_installed`、`ext_read_asset`、`ext_set_enabled`、`ext_uninstall`）
+- `ssh` = **7**（P5-2 +7，已 **7/7 全量覆盖**：`ssh_config_read`、`ssh_key_files`、`ssh_open`、`ssh_probe`、`ssh_secret_delete`、`ssh_secret_set`、`ssh_secret_type`）
+- `proxy` = **6**（P5-2 +4：`proxy_available`、`proxy_ca_path`、`proxy_start`、`proxy_stop`；连同既有的 `proxy_set_system_proxy`、`proxy_status`）
 - `reaModule` = **6**
 - `debug` = **4**、`openlumindCompat` = **4**（P4-3 +4：`check_command_status`、`check_errors`、`check_permissions`、`create_directory`）、`streamDraft` = **4**、`tasks` = **4**
-- `secretVault` = **3**
-- `ai` = **2**、`archive` = **2**、`localCrypto` = **2**（P4-3 +2：`local_crypto_init_error`、`local_crypto_key_lost`）、`platformB1` = **2**、`proxy` = **2**、`watcher` = **2**
-- `agentRuntime` = **1**（P4-3 +1：`agent_artifact_probe`）、`localDiscovery` (1)、`machine` (1)、`permissions` (1)、`root` (1)、`sandbox` (1)、`sessionRegistry` (1)、`shellEnv` (1)、`tabular` (1)、`windowMaterial` (1)
+- `marketplace` = **3**（P5-3 +3，已 **3/3 全量覆盖**：`marketplace_install`、`marketplace_list`、`marketplace_search`）、`secretVault` = **3**
+- `ai` = **2**、`archive` = **2**、`localCrypto` = **2**（P4-3 +2：`local_crypto_init_error`、`local_crypto_key_lost`）、`platformB1` = **2**、`watcher` = **2**
+- `agentRuntime` = **1**（P4-3 +1：`agent_artifact_probe`）、`db` = **1**（P5-1 +1：`db_query`）、`localDiscovery` (1)、`machine` (1)、`permissions` (1)、`root` (1)、`sandbox` (1)、`sessionRegistry` (1)、`shellEnv` (1)、`tabular` (1)、`windowMaterial` (1)
 
 ## 2. 10 大模块真实接线状态
 

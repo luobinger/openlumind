@@ -30,6 +30,7 @@ import {
   ChatStreamView,
   loadAttachmentsFromPaths,
 } from "@/features/chat";
+import { DatabasePanel } from "@/features/database";
 import { DebugPanel } from "@/features/debug";
 import { DiagnosticsView } from "@/features/diagnostics";
 import { ExtensionsMarketView } from "@/features/extensions";
@@ -37,6 +38,7 @@ import { GitPanel } from "@/features/git/GitPanel";
 import { McpSettingsView } from "@/features/mcp";
 import { MemoryRulesView } from "@/features/memory";
 import { ModelDialog, ModelsSettingsView } from "@/features/models";
+import { ProxyPanel } from "@/features/proxy";
 import { ReaPanel } from "@/features/rea";
 import { QuickOpenDialog, SearchPanel } from "@/features/search";
 import {
@@ -47,6 +49,7 @@ import {
 import { generateSessionId } from "@/features/sessions";
 import { Sidebar, type SidebarSessionItem } from "@/features/sidebar";
 import { SkillsSettingsView } from "@/features/skills";
+import { SshPanel } from "@/features/ssh";
 import {
   WorkbenchCanvas,
   type IdeCenterTab,
@@ -118,6 +121,7 @@ function KernelApp() {
   const [centerTab, setCenterTab] = useState<IdeCenterTab>("split");
   const [rightTab, setRightTab] = useState<IdeRightTab>("browser");
   const [terminalOpen, setTerminalOpen] = useState(false);
+  const [databaseOpen, setDatabaseOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsRequest, setSettingsRequest] = useState(0);
   const [settingsTabId, setSettingsTabId] = useState<string>("appearance");
@@ -383,11 +387,17 @@ function KernelApp() {
   }, [kernel]);
 
   const handleOpenSettingsTab = useCallback((tabId = "appearance") => {
+    setDatabaseOpen(false);
     setSettingsRequest((request) => request + 1);
     const section = tabId === "layout" || tabId === "reading" ? tabId : undefined;
     setEntry(section);
     setSettingsTabId(section ? "appearance" : tabId);
     setSettingsOpen(true);
+  }, []);
+
+  const handleToggleDatabase = useCallback(() => {
+    setSettingsOpen(false);
+    setDatabaseOpen((prev) => !prev);
   }, []);
 
   const handleToggleDebug = useCallback(() => {
@@ -602,6 +612,15 @@ function KernelApp() {
           setRightPanelOpen(false);
           setCenterTab("rea");
           break;
+        case "tools.openDatabase":
+          handleToggleDatabase();
+          break;
+        case "tools.openSsh":
+          handleOpenSettingsTab("ssh");
+          break;
+        case "tools.openProxy":
+          handleOpenSettingsTab("proxy");
+          break;
         case "help.shortcuts":
           handleOpenSettingsTab("shortcuts");
           break;
@@ -620,6 +639,8 @@ function KernelApp() {
             setModelDialogOpen(false);
           } else if (settingsOpen) {
             setSettingsOpen(false);
+          } else if (databaseOpen) {
+            setDatabaseOpen(false);
           }
           break;
         default:
@@ -628,8 +649,10 @@ function KernelApp() {
     },
     [
       activeMode,
+      databaseOpen,
       handleNewSession,
       handleOpenSettingsTab,
+      handleToggleDatabase,
       centerTab,
       commands,
       rightPanelOpen,
@@ -682,6 +705,8 @@ function KernelApp() {
         />
       ),
       memory: () => <MemoryRulesView store={kernel.memoryStore} />,
+      ssh: () => <SshPanel store={kernel.sshStore} />,
+      proxy: () => <ProxyPanel store={kernel.proxyStore} />,
       diagnostics: () => <DiagnosticsView store={kernel.diagnosticsStore} />,
       "rea-module": () => <ReaPanel store={kernel.reaStore} />,
       rea: () => <ReaPanel store={kernel.reaStore} />,
@@ -691,8 +716,10 @@ function KernelApp() {
       kernel.gatewayClient,
       kernel.memoryStore,
       kernel.modelStore,
+      kernel.proxyStore,
       kernel.reaStore,
       kernel.refreshAccountAndModels,
+      kernel.sshStore,
     ],
   );
 
@@ -772,14 +799,29 @@ function KernelApp() {
     [kernel.isTauriRuntime],
   );
 
+  const handlePickDbFile = useMemo(
+    () =>
+      kernel.isTauriRuntime
+        ? () =>
+            openFileDialog({
+              title: "选择 SQLite 数据库文件",
+              filters: [
+                { name: "SQLite 数据库", extensions: ["sqlite", "sqlite3", "db"] },
+              ],
+            })
+        : undefined,
+    [kernel.isTauriRuntime],
+  );
+
   const extensionsSlot = useMemo(
     () => (
       <ExtensionsMarketView
         store={kernel.extensionsStore}
+        marketplaceStore={kernel.marketplaceStore}
         onPickZip={handlePickExtensionZip}
       />
     ),
-    [handlePickExtensionZip, kernel.extensionsStore],
+    [handlePickExtensionZip, kernel.extensionsStore, kernel.marketplaceStore],
   );
 
   const handleRepositoryCloned = useCallback(
@@ -832,6 +874,7 @@ function KernelApp() {
   const currentApproval = approvalQueue[0] ?? null;
   const overlayObscured = popup || commands ||
     settingsOpen ||
+    databaseOpen ||
     modelDialogOpen ||
     searchSnapshot.quickOpenOpen ||
     currentApproval !== null;
@@ -860,6 +903,8 @@ function KernelApp() {
             canRunActiveFile={activeMode === "ide" && Boolean(activeFilePath)}
             runFileTooltip={runFileTooltip}
             onRunActiveFile={handleRunActiveFile}
+            databaseOpen={databaseOpen}
+            onToggleDatabase={handleToggleDatabase}
             sidebarOpen={sidebarOpen}
             onToggleSidebar={handleToggleSidebar}
             assistantOpen={activeMode === "desktop" ? sidebarOpen : !rightPanelOpen && (centerTab === "split" || centerTab === "chat")}
@@ -901,6 +946,22 @@ function KernelApp() {
                 onClose={() => setSettingsOpen(false)}
                 className="flex-1"
               />
+            </ErrorBoundary>
+          ) : null}
+          {databaseOpen && !settingsOpen ? (
+            <ErrorBoundary scope="database-panel">
+              <aside
+                aria-label="数据库工具"
+                data-ol-database-drawer="true"
+                className="absolute inset-y-0 right-0 z-20 flex w-[min(760px,94vw)] flex-col border-l border-[var(--ol-line)] bg-[var(--ol-paper)] shadow-[var(--ol-shadow)]"
+              >
+                <DatabasePanel
+                  store={kernel.dbStore}
+                  onPickDbFile={handlePickDbFile}
+                  onClose={() => setDatabaseOpen(false)}
+                  className="h-full min-h-0 flex-1"
+                />
+              </aside>
             </ErrorBoundary>
           ) : null}
           {/* 设置覆盖工作台，保持编辑器、会话和未发附件的组件身份。 */}

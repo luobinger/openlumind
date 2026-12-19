@@ -14,7 +14,9 @@ import {
 import { computeSha256Hex, type EditorFilePort } from "@/features/editor";
 import {
   createDefaultExtensionsIpcPort,
+  createDefaultMarketplaceIpcPort,
   type ExtensionsIpcPort,
+  type MarketplaceIpcPort,
 } from "@/features/extensions";
 import { createDefaultGitIpcPort, type GitIpcPort } from "@/features/git";
 import { createDefaultMcpIpcPort, type McpIpcPort } from "@/features/mcp";
@@ -296,6 +298,28 @@ export function createRuntimeExtensionsIpcPort(): ExtensionsIpcPort {
       throw unavailable();
     },
     async extReadAsset() {
+      throw unavailable();
+    },
+  };
+}
+
+export function createRuntimeMarketplaceIpcPort(): MarketplaceIpcPort {
+  if (detectTauriDesktopRuntime()) {
+    return createDefaultMarketplaceIpcPort();
+  }
+  const unavailable = () =>
+    new Error("非 Tauri 桌面环境无法访问在线扩展市场，请在 OpenLumind 桌面端中使用。");
+  return {
+    async list() {
+      throw unavailable();
+    },
+    async search() {
+      throw unavailable();
+    },
+    async install() {
+      throw unavailable();
+    },
+    async uninstall() {
       throw unavailable();
     },
   };

@@ -25,6 +25,9 @@ export type MenuActionId =
   | "tools.openWorkflow"
   | "tools.openExtensions"
   | "tools.openRea"
+  | "tools.openDatabase"
+  | "tools.openSsh"
+  | "tools.openProxy"
   | "help.shortcuts"
   | "help.about"
   | "help.checkUpdates";
@@ -90,6 +93,9 @@ export const WORKSPACE_MENUS: readonly WorkspaceMenuDefinition[] = Object.freeze
       { id: "tools.openWorkflow", label: "打开 Workflow" },
       { id: "tools.openExtensions", label: "MCP 与技能" },
       { id: "tools.openRea", label: "打开 REA" },
+      { id: "tools.openDatabase", label: "打开数据库工具", dividerBefore: true },
+      { id: "tools.openSsh", label: "SSH 远程" },
+      { id: "tools.openProxy", label: "代理抓包" },
     ],
   },
   {

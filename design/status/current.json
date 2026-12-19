@@ -106,13 +106,13 @@
     "data_backup_dir": "~/openlumind-backups/pre-cutover-20261219-075448",
     "signing": "Authority=Lumind Local Signing",
     "editable_documents": "规则、习惯及全局索引按 64 KiB 读写上限校验。缺失时独占创建并读回，读错禁存，普通新建沿用原子仅新建。新版专用保存传入 expectedContent，原文变化时保留草稿并拒绝覆盖。",
-    "wired_ipc_commands": "215/556",
+    "wired_ipc_commands": "230/556",
     "ipc_audit": {
-      "method": "product/app/scripts/audit-next-ipc.mjs --ref 901acaec --json",
+      "method": "product/app/scripts/audit-next-ipc.mjs --ref 02de3b69 --json",
       "scope": "static business call sites excluding core/ipc, not native runtime coverage",
       "historical_manual": [46, 78, 142],
-      "recomputed": { "b46392ec": 50, "0cce7e43": 80, "359afd05": 143, "fc83ffde": 152, "P2-4": 156, "P3-3": 156, "P4-4": 215 },
-      "remaining": 341,
+      "recomputed": { "b46392ec": 50, "0cce7e43": 80, "359afd05": 143, "fc83ffde": 152, "P2-4": 156, "P3-3": 156, "P4-4": 215, "P5-4": 230 },
+      "remaining": 326,
       "plugins": { "packages": 6, "methods": 18, "added_packages": 4, "added_methods": 16, "core_drag_drop_events": 1 }
     },
     "workbench_preview": {
@@ -191,6 +191,25 @@
         },
         "packaging_status": "paused_pending_user_confirmation_for_isolated_OpenLumind_Next_app",
         "pending_real_device_verification": ["real paid/local model quality", "system file picker (.zip)", "native OS drag and drop", "unfocused notification permissions", "real LSP binary install/start", "MCP OAuth browser flow", "Git clone workspace switch", "macOS TCC settings jump"]
+      },
+      "p5_closeout": {
+        "verified_at": "2026-12-19",
+        "p5_1_source": "b7128cfa",
+        "p5_1_scope": "数据库工具 db_query + DatabasePanel + 激活顶栏 wb-db（仅剩语音输入仍诚实禁用）",
+        "p5_2_source": "75ecabf8",
+        "p5_2_scope": "SSH 远程管理 7/7（ssh_config_read/key_files/probe/open/secret_*）+ 本地抓包代理 4/4（proxy_available/ca_path/start/stop）",
+        "p5_3_source": "9363700c",
+        "p5_3_scope": "在线扩展市场 marketplace_* 3/3（marketplace_list/search/install）与 MarketplaceSection",
+        "p5_4_wiring": "bootstrap 托管 dbStore/sshStore/proxyStore/marketplaceStore（退出时自动停止运行中代理，marketplaceStore onChanged 联动 extensionsStore.loadAll）；WindowFrame 绑定 onToggleDatabase/databaseOpen，点击 wb-db 右侧抽屉挂载 DatabasePanel（openFileDialog .sqlite/.sqlite3/.db 筛选）；settings 高级分组与顶栏工具菜单接入 SSH 远程/代理抓包/数据库工具；ExtensionsMarketView 透传 marketplaceStore",
+        "ipc_audit": "215/556 (38.7%) -> 230/556 (41.4%), +15 added, 0 removed, 326 remaining",
+        "remaining_high_freq_domains": ["browser debug/firefox/mirror (39)", "mobile_* (11)", "media/image/voice/ffmpeg (9)", "automation/system/ui (17)"],
+        "checks": {
+          "verify_next": "typecheck:next 0 errors, verify:ipc 556/556, verify:arch 249 files / 0 violations, verify-next-build OK",
+          "p5_targeted": "5 files, 46/46 passed",
+          "npm_test": "4513 tests: 4511 passed / 0 failed / 2 skipped (43.39s)"
+        },
+        "packaging_status": "paused_pending_user_confirmation_for_isolated_OpenLumind_Next_app",
+        "pending_real_device_verification": ["real paid/local model quality", "system file picker (.zip/.sqlite)", "native OS drag and drop", "unfocused notification permissions", "real LSP binary install/start", "MCP OAuth browser flow", "Git clone workspace switch", "macOS TCC settings jump", "SSH host/keychain access", "mitmproxy capture & CA trust", "online marketplace network fetch"]
       }
     },
     "desktop_runtime_verified": false,
@@ -203,12 +222,12 @@
   "source_branch": "feat/frontend-pure-source",
   "installed_source_commit": "10dc9af1025af6bbdc33310288fc751cb2b60bef",
   "previous_installed_source_commit": "8a793bd369740296f8fd03effe92f15a55fb9f0b",
-  "latest_code_commit": "feat/frontend-pure-source（P4-4 合入 P4-1 298f6fc4 + P4-2 bee8a285 + P4-3 d3ab2060 并完成全量总装配）",
+  "latest_code_commit": "feat/frontend-pure-source（P5-4 合入 P5-1 b7128cfa + P5-2 75ecabf8 + P5-3 9363700c 并完成全量总装配）",
   "active_worktree_branch": "feat/frontend-pure-source",
   "active_worktree_base_commit": "795ba5cd",
   "source_base_commit": "802732af",
-  "status_closeout_commit": "P4-4 合入 P4-1/P4-2/P4-3、完成全量总装配、IPC 覆盖率跃升至 215/556、跑通全量门禁并清理 3 个旧工作树",
-  "head_policy": "feat/frontend-pure-source 已合入 P4-1/P4-2/P4-3 并完成 P4-4 全量总装配（215/556, +59）。正式包保持回滚 83258131…dee4f，暂不打包，待用户确认后打隔离 OpenLumind Next.app 真机试驾；dev/main/origin 不动。",
+  "status_closeout_commit": "P5-4 合入 P5-1/P5-2/P5-3、完成全量总装配、IPC 覆盖率跃升至 230/556、跑通全量门禁并清理 4 个旧工作树",
+  "head_policy": "feat/frontend-pure-source 已合入 P5-1/P5-2/P5-3 并完成 P5-4 全量总装配（230/556, +15）。正式包保持回滚 83258131…dee4f，暂不打包，待用户确认后打隔离 OpenLumind Next.app 真机试驾；dev/main/origin 不动。",
   "previous_head_policy": "当时已装应用 ~/Applications/OpenLumind.app（2026-12-18 覆盖安装）已对齐 feat/skills-delivery-bundle @ 68650958（lumind-ide 3b22a8b6…、openlumind-brain 1c2c18d3…、openlumind-browser-host e95f1984…、automation-server c8ffe35c…，resource_version 70f1a1aa…，回滚点 OpenLumind.app.bak-20261218-120057）；在 e476272a 基础上合入记忆系统 M1/M2/M4 策略与批处理修复及凭据扫描/去重门槛（e450e885）和 M3 辅助请求协议转换（68650958）；回归门禁、真机 /health HTTP 200 与用户真机端到端验收确认正常运行；未推送；dev (7a0caad1) 与 main (6dc2a70e) 保持冻结。",
   "prompt_enhancement_2026_12_18": {
     "status": "installed",
