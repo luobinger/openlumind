@@ -772,7 +772,13 @@ describe("P3-1 zero-egress loopback SSE E2E full pipeline", () => {
 
     let round = 0;
     const server = await startLoopbackSseServer({
-      handler: async (_req, res, record) => {
+      handler: async (req, res, record) => {
+        if (req.url === "/api/ide/context-event") {
+          // 真实工作区下的工具调用会经过桌面上下文入口（Wave3 PreToolUse/PostToolUse）。
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ ok: true, context: "", root: record.body.root ?? "" }));
+          return;
+        }
         res.writeHead(200, { "Content-Type": "text/event-stream" });
         if (round === 0) {
           round += 1;
@@ -950,6 +956,12 @@ describe("P3-1 zero-egress loopback SSE E2E full pipeline", () => {
     const subagentRequests = [];
     const server = await startLoopbackSseServer({
       handler: async (req, res, record) => {
+        if (req.url === "/api/ide/context-event") {
+          // 主会话工具调用会经过桌面上下文入口；子代理请求仍走各自模式分支。
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ ok: true, context: "", root: record.body.root ?? "" }));
+          return;
+        }
         res.writeHead(200, { "Content-Type": "text/event-stream" });
         const mode = req.headers["x-ide-mode"];
         if (mode === "subagent") {
