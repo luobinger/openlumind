@@ -133,7 +133,11 @@ export interface ChatOrchestratorOptions extends AgentApprovalOptions {
   readonly eventBus?: TypedEventBus<AppEventMap>;
   readonly initialStore?: ChatStore;
   readonly wave3Deps?: DefaultWave3HostDepsOptions;
-  readonly toolDispatch?: (call: AgentToolCall, signal: AbortSignal) => Promise<ReceiptLike | null | undefined>;
+  readonly toolDispatch?: (
+    call: AgentToolCall,
+    signal: AbortSignal,
+    beforeTaskWrite?: () => string | undefined,
+  ) => Promise<ReceiptLike | null | undefined>;
   /** 当前设置（advisor/wallAutoAdvisor）与动态 MCP 清单：只下发设置/模式允许的工具。 */
   readonly toolSettingsProvider?: () => { readonly advisor?: boolean; readonly wallAutoAdvisor?: boolean };
   readonly mcpToolsProvider?: () => readonly DynamicMcpToolSpec[];
@@ -668,7 +672,17 @@ export class ChatOrchestrator implements Disposable {
                 } satisfies ReceiptLike;
               }
               if (this.toolDispatch) {
-                const dispatched = await this.toolDispatch(dispatchCall, signal);
+                // 跟踪任务等待其他窗口释放写锁时，原先通过的审批与执行条件可能已失效。
+                const dispatched = await this.toolDispatch(dispatchCall, signal, () => {
+                  if (this.turnGeneration !== generation || this.activeSessionId !== sessionId) {
+                    return "AGENT_TASK_SCOPE_CHANGED";
+                  }
+                  const mode = this.getExecutionMode(sessionId);
+                  if (mode !== "agent") return mode === "plan" ? "PLAN_MODE_READ_ONLY" : "ASK_MODE_READ_ONLY";
+                  const refusal = approval.beforeDispatch(signal);
+                  if (refusal) return refusal.failure?.code ?? "APPROVAL_POLICY_CHANGED";
+                  return this.ledger.blockedReason() ?? undefined;
+                });
                 return dispatched ?? { ok: false, content: "桌面工具未返回执行回执。" };
               }
               return {

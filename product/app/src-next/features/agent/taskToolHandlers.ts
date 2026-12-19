@@ -8,7 +8,7 @@
  * 依赖边界：仅同域 agent 模块与类型，零 React 依赖。
  */
 
-import type { ToolReceipt } from "./receipts";
+import { makeCancelledReceipt, makeDeniedReceipt, type ToolReceipt } from "./receipts";
 import type { ExtraHandlerHelpers } from "./desktopToolExtraHandlers";
 import {
   AgentTaskStoreError,
@@ -58,9 +58,15 @@ function attemptedForStoreError(code: string): boolean {
   );
 }
 
+class TaskWriteDenied extends Error {}
+
 export async function handleAgentTaskTool(
   port: DesktopAgentTaskPort | undefined,
-  h: ExtraHandlerHelpers,
+  h: ExtraHandlerHelpers & {
+    readonly signal: AbortSignal;
+    readonly getSessionId?: () => string | null | undefined;
+    readonly beforeTaskWrite?: () => string | undefined;
+  },
 ): Promise<ToolReceipt> {
   if (!port) {
     return h.fail("PORT_UNAVAILABLE", "当前桌面分发器未挂载任务存储端口，无法访问跟踪任务。", {
@@ -79,10 +85,19 @@ export async function handleAgentTaskTool(
     const storeError = asAgentTaskStoreError(error);
     return h.fail(storeError?.code ?? "NO_SESSION", errorMessage(error), { attempted: false });
   }
-  const repository = createAgentTaskRepository(port, key);
+  const repository = createAgentTaskRepository(port, key, Date.now, {
+    signal: h.signal,
+    beforeWrite() {
+      const denial = h.beforeTaskWrite?.();
+      if (denial) throw new TaskWriteDenied(denial);
+      if (agentTaskScopeKey(h.getSessionId?.()) !== key) {
+        throw new TaskWriteDenied("AGENT_TASK_SCOPE_CHANGED");
+      }
+    },
+  });
   try {
     if (validation.action === "create") {
-      const task = repository.create({
+      const task = await repository.create({
         subject: validation.subject,
         description: validation.description,
       });
@@ -112,7 +127,7 @@ export async function handleAgentTaskTool(
         { mutated: false, raw: { command: "task_get", key, task } },
       );
     }
-    const { task, previous } = repository.update(validation.taskId, validation.patch);
+    const { task, previous } = await repository.update(validation.taskId, validation.patch);
     return h.ok(
       `任务 ${task.id} 已更新：${previous.status} → ${task.status}（${task.subject}）`,
       {
@@ -122,6 +137,13 @@ export async function handleAgentTaskTool(
     );
   } catch (error) {
     const storeError = asAgentTaskStoreError(error);
+    if (error instanceof TaskWriteDenied) {
+      return makeDeniedReceipt(h.operationId, toolName, h.call, error.message,
+        "等待写锁期间授权或会话已改变，拒绝写入跟踪任务。");
+    }
+    if (storeError?.code === "CANCELLED") {
+      return makeCancelledReceipt(h.operationId, toolName, h.call, false, storeError.message);
+    }
     if (storeError) {
       return h.fail(storeError.code, storeError.message, {
         attempted: attemptedForStoreError(storeError.code),

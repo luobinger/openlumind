@@ -319,6 +319,7 @@ export function createDesktopToolDispatch(options: CreateDesktopToolDispatchOpti
   return async function dispatchDesktopTool(
     call: AgentToolCall,
     signal: AbortSignal,
+    beforeTaskWrite?: () => string | undefined,
   ): Promise<ToolReceipt> {
     seq += 1;
     const operationId = `${prefix}-${seq}`;
@@ -464,6 +465,9 @@ export function createDesktopToolDispatch(options: CreateDesktopToolDispatchOpti
             );
           }
           return await handleAgentTaskTool(options.ipcPorts.agentTasks, {
+            signal,
+            getSessionId: options.getSessionId,
+            beforeTaskWrite,
             operationId,
             toolName,
             call,

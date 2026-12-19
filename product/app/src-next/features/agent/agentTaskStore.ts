@@ -41,6 +41,8 @@ export interface AgentTaskRecord {
 
 export type AgentTaskErrorCode =
   | "NO_SESSION"
+  | "CANCELLED"
+  | "AGENT_TASK_LOCK_UNAVAILABLE"
   | "AGENT_TASK_STORAGE_UNAVAILABLE"
   | "AGENT_TASK_STORE_READ_FAILED"
   | "AGENT_TASK_STORE_WRITE_FAILED"
@@ -58,8 +60,8 @@ export class AgentTaskStoreError extends Error {
 }
 
 /**
- * 同步读写端口（与 localStorage `StorageLike` 同形）。同步读-改-写让同一进程内
- * 并发创建/更新天然串行，不会出现 await 间隙导致的丢失更新；失败必须抛错。
+ * 同步读写端口（与 localStorage `StorageLike` 同形）。同步只保证本窗口不让出执行权。
+ * 跨窗口的读、修改、写入及回读确认必须始终在同一把独占锁内完成。
  */
 export interface AgentTaskStoragePort {
   read(key: string): string | null;
@@ -253,26 +255,64 @@ export interface AgentTaskPatch {
 }
 
 export interface AgentTaskRepository {
-  create(input: { readonly subject: string; readonly description: string }): AgentTaskRecord;
+  create(input: { readonly subject: string; readonly description: string }): Promise<AgentTaskRecord>;
   get(taskId: string): AgentTaskRecord;
   list(): readonly AgentTaskRecord[];
   update(
     taskId: string,
     patch: AgentTaskPatch,
-  ): { readonly task: AgentTaskRecord; readonly previous: AgentTaskRecord };
+  ): Promise<{ readonly task: AgentTaskRecord; readonly previous: AgentTaskRecord }>;
 }
 
 /**
- * 无内存镜像的仓库：每次操作都从端口读写完整信封。写失败直接抛错，不留下半提交状态。
+ * 两个窗口都能成功回读自己的写入，随后却由旧快照覆盖新任务。锁名直接复用
+ * v1 键；只有共享同一存储分区和 Web Locks 的上下文才可协作。WebView 未提供
+ * 锁时拒绝写入，不能降级到本窗口队列。只读查询仍直接读取完整信封。
  */
 export function createAgentTaskRepository(
   port: AgentTaskStoragePort,
   scopeKey: string,
   now: () => number = Date.now,
+  guard?: { readonly signal: AbortSignal; readonly beforeWrite: () => void },
 ): AgentTaskRepository {
+  const checkCancelled = (): void => {
+    if (guard?.signal.aborted) {
+      throw new AgentTaskStoreError("CANCELLED", "跟踪任务写入已取消。");
+    }
+  };
+  const checkWrite = (): void => {
+    checkCancelled();
+    guard?.beforeWrite();
+  };
+
+  async function withWriteLock<T>(commit: () => T): Promise<T> {
+    let acquired = false;
+    try {
+      const locks = globalThis.navigator?.locks;
+      if (!locks?.request) throw new Error("Web Locks API unavailable");
+      return await locks.request(scopeKey, { mode: "exclusive", signal: guard?.signal }, (lock) => {
+        if (!lock) throw new Error("Web Lock unavailable");
+        acquired = true;
+        // 会话可能在排队时切换，读旧会话之前就要拒绝。提交前还会复核一次。
+        checkWrite();
+        return commit();
+      });
+    } catch (error) {
+      // 只转换申请锁失败。进入回调后的存储错误（包括回读未确认）须保留原语义。
+      if (acquired) throw error;
+      checkCancelled();
+      throw new AgentTaskStoreError(
+        "AGENT_TASK_LOCK_UNAVAILABLE",
+        "无法取得跨窗口任务写锁，未修改任务。请检查当前环境是否支持 Web Locks。",
+      );
+    }
+  }
+
   const readAll = (): AgentTaskRecord[] => parseTaskEnvelope(port.read(scopeKey));
   const writeAll = (tasks: readonly AgentTaskRecord[]): void => {
-    port.write(scopeKey, serializeTaskEnvelope(tasks));
+    const value = serializeTaskEnvelope(tasks);
+    checkWrite();
+    port.write(scopeKey, value);
   };
   const requireTaskId = (taskId: unknown): string => {
     const value = typeof taskId === "string" ? taskId.trim() : "";
@@ -283,7 +323,7 @@ export function createAgentTaskRepository(
   };
 
   return {
-    create(input) {
+    create: (input) => withWriteLock(() => {
       const tasks = readAll();
       const timestamp = Math.max(0, Math.floor(now()));
       let id = "";
@@ -300,7 +340,7 @@ export function createAgentTaskRepository(
       };
       writeAll([...tasks, task]);
       return { ...task };
-    },
+    }),
 
     get(taskId) {
       const id = requireTaskId(taskId);
@@ -318,7 +358,7 @@ export function createAgentTaskRepository(
       return readAll().map((task) => ({ ...task }));
     },
 
-    update(taskId, patch) {
+    update: (taskId, patch) => withWriteLock(() => {
       const id = requireTaskId(taskId);
       const tasks = readAll();
       const index = tasks.findIndex((task) => task.id === id);
@@ -328,6 +368,7 @@ export function createAgentTaskRepository(
           `没有 id 为 ${id} 的任务。先 task_list 看现有 id。`,
         );
       }
+      // 对锁内最新记录做部分更新。同字段按持锁顺序生效，previous 反映前一次提交。
       const previous = { ...tasks[index]! };
       const next: AgentTaskRecord = {
         ...previous,
@@ -340,7 +381,7 @@ export function createAgentTaskRepository(
       list[index] = next;
       writeAll(list);
       return { task: { ...next }, previous };
-    },
+    }),
   };
 }
 
