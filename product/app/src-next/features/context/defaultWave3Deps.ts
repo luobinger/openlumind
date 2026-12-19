@@ -95,11 +95,12 @@ function readStoredWave3Settings(storage: StorageLike | null): Wave3StoredSettin
 }
 
 function toGatewayHeaders(rawHeaders: Record<string, string>): GatewayHeaderOptions {
-  const decodedRoot = rawHeaders["x-ide-project-root"]
-    ? decodeURIComponent(rawHeaders["x-ide-project-root"])
-    : undefined;
+  // 合同要求 x-ide-project-root 保持 URL 编码：contextHeaders 已 encodeURIComponent，
+  // 网关用 unquote(header) 与 body.root 比对；Rust 侧同样编码。这里若先 decode 再发，
+  // 含中文/空格的临时项目路径会因 fetch 拒绝非 ByteString 头直接抛错。
+  const rootHeader = rawHeaders["x-ide-project-root"];
   return {
-    projectRoot: decodedRoot,
+    projectRoot: rootHeader || undefined,
     sessionId: rawHeaders["x-ide-session-id"],
     contextEvents: rawHeaders["x-ide-context-events"],
     extra: {
@@ -176,6 +177,17 @@ export function createDefaultWave3HostDeps(
     }
 
     const gwHeaders = toGatewayHeaders(headers);
+    if (endpoint === "/api/ide/context-event" && typeof gatewayClient.postContextEvent !== "function") {
+      // 只实现流式对话的网关替身/旧客户端没有上下文事件能力：按 gateway-missing 降级，
+      // 不把工具调用变成未捕获 TypeError（真实桌面 GatewayClient 始终实现该方法）。
+      return {
+        ok: false,
+        status: "code-map-unavailable",
+        context: "",
+        diagnostics: [{ code: "gateway-missing", message: "GatewayClient context events unavailable" }],
+        degraded: true,
+      };
+    }
     if (endpoint === "/api/ide/product-context") {
       const resp = await gatewayClient.getProductContext(
         {

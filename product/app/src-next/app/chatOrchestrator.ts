@@ -154,6 +154,27 @@ const DEMO_CHUNKS: readonly string[] = [
 
 class TranscriptWriteError extends Error {}
 
+/**
+ * Wave3 上下文事件只接受宿主确认过的真实项目根：
+ * - ChatOrchestrator 的默认 "/workspace" 只是测试/预览占位（目录不存在）；
+ * - 桌面 bootstrap 在未打开工作区时传 ""（空 root）；
+ * - 单段路径（如 "/fixture"）和相对路径不是桌面注册过的项目根，网关也会拒。
+ * 返回规范化后的绝对项目根；不可信时返回 ""，让 wave3Host 走既有 legacy 分支。
+ */
+function trustedProjectRoot(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  const normalized = raw.trim().replace(/\\/g, "/").replace(/\/+$/, "");
+  if (!normalized || /[\r\n\0]/.test(normalized)) return "";
+  if (normalized.toLowerCase() === "/workspace") return "";
+  if (/^[A-Za-z]:/.test(normalized)) {
+    return /^[A-Za-z]:\/./.test(normalized) && !normalized.split("/").includes("..") ? normalized : "";
+  }
+  if (!normalized.startsWith("/")) return "";
+  const segments = normalized.split("/").filter(Boolean);
+  if (segments.length < 2 || segments.includes("..")) return "";
+  return normalized;
+}
+
 export class ChatOrchestrator implements Disposable {
   private readonly disposables = new DisposableStore();
   private readonly metaListeners = new Set<() => void>();
@@ -372,8 +393,13 @@ export class ChatOrchestrator implements Disposable {
   }
 
   private createWave3Session(conversationMode = "agent"): Wave3SessionLike {
+    // wave3Host.prepare 只从 session.project 取 snapshot.root；不接当前项目根时
+    // 桌面真实入口的 PreToolUse/PostToolUse 会走空 root legacy 分支，永远不到网关。
+    // 每轮新建 session 并读取当时的 workspaceRoot，切换项目/会话不会复用旧根。
+    const project = trustedProjectRoot(this.workspaceRoot);
     return {
       id: this.activeSessionId,
+      ...(project ? { project } : {}),
       // 会话模式供上下文工具/顾问判断 plan/chat/agent；审批档位由 createLoopApproval 独立实时读取。
       mode: conversationMode,
       model: this.resolveModelId() || "unconfigured",
