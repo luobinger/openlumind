@@ -29,6 +29,7 @@ import { openDirectoryDialog, openFileDialog } from "@/core/ipc";
 import { AgentBar } from "@/features/agentbar";
 import {
   ApprovalDialog,
+  AskUserDialogHost,
   ChatStreamView,
   loadAttachmentsFromPaths,
 } from "@/features/chat";
@@ -215,6 +216,8 @@ function KernelApp() {
     kernel.approvalQueue.getQueue,
     kernel.approvalQueue.getQueue,
   );
+
+  const askUserPending = useSyncExternalStore(kernel.askUserQueue.subscribe, kernel.askUserQueue.getQueue, kernel.askUserQueue.getQueue).length;
 
   const updaterState = useSyncExternalStore(
     kernel.updater.subscribe,
@@ -890,7 +893,8 @@ function KernelApp() {
     databaseOpen ||
     modelDialogOpen ||
     searchSnapshot.quickOpenOpen ||
-    currentApproval !== null;
+    currentApproval !== null ||
+    askUserPending > 0;
 
   const activeRunCommand = useMemo(
     () => resolveRunCommandForFile(activeFilePath),
@@ -1185,6 +1189,8 @@ function KernelApp() {
             }
           }}
         />
+
+        <AskUserDialogHost controller={kernel.askUserQueue} />
       </div>
     </ErrorBoundary>
   );

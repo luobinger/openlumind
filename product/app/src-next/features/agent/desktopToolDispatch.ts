@@ -41,6 +41,14 @@ import { routeMachineToolCall, type MachineToolCall } from "./machineTool";
 import { createDefaultAgentTaskStoragePort, type AgentTaskStoragePort } from "./agentTaskStore";
 import { handleAgentTaskTool } from "./taskToolHandlers";
 import { resolveDynamicMcpCall } from "./toolContract";
+import {
+  buildAskUserAnswers,
+  formatAskUserAnswerContent,
+  formatAskUserCancelMessage,
+  parseAskUserArgs,
+  type AskUserInteractionOutcome,
+  type AskUserInteractionRequest,
+} from "./askUserTool";
 import { normalizeAgentToolCall, terminalTaskAction } from "./toolClassification";
 import {
   extractFirstActionableError,
@@ -96,6 +104,11 @@ export interface CreateDesktopToolDispatchOptions {
     request: SubagentSpawnRequest,
     signal: AbortSignal,
   ) => Promise<SubagentSpawnResult>;
+  /** 真实交互宿主（问题卡队列）注入的提问回调；缺失时 ask_user 诚实拒绝。 */
+  readonly requestAskUser?: (
+    request: AskUserInteractionRequest,
+    signal: AbortSignal,
+  ) => Promise<AskUserInteractionOutcome>;
 }
 
 export function createDefaultDesktopToolIpcPorts(): DesktopToolIpcPorts {
@@ -482,6 +495,91 @@ export function createDesktopToolDispatch(options: CreateDesktopToolDispatchOpti
             call,
             `〔load_guide 已受理(id=${id})：本工具不读取或复制指南正文，由网关按其既有规则在后续请求中附带指南或回应未知 id。〕`,
           );
+        }
+
+        case "ask_user": {
+          // 目录 ask_user 的 watch/preview 未接通：先逐参校验，再确认真实交互宿主与
+          // 会话绑定；任何拒绝都发生在提问/后台动作之前。
+          const parsed = parseAskUserArgs(raw);
+          if (!parsed.ok) {
+            return makeFailedReceipt(operationId, toolName, call, parsed.code, parsed.message, {
+              attempted: false,
+            });
+          }
+          if (!options.requestAskUser) {
+            return makeFailedReceipt(
+              operationId,
+              toolName,
+              call,
+              "ASK_USER_UNAVAILABLE",
+              "当前没有可用的真实交互宿主，无法向用户提出结构化问题。未询问用户，未执行。",
+              { attempted: false },
+            );
+          }
+          if (signal.aborted) {
+            return makeCancelledReceipt(operationId, toolName, call, false, "aborted before asking user");
+          }
+          const requestSessionId = options.getSessionId?.() ?? null;
+          let outcome: AskUserInteractionOutcome;
+          try {
+            outcome = await options.requestAskUser(
+              { sessionId: requestSessionId, operationId, questions: parsed.questions },
+              signal,
+            );
+          } catch (error) {
+            if (signal.aborted) {
+              return makeCancelledReceipt(operationId, toolName, call, false, formatErrorMessage(error));
+            }
+            return makeFailedReceipt(operationId, toolName, call, "ASK_USER_FAILED", formatErrorMessage(error), {
+              attempted: false,
+            });
+          }
+          if (signal.aborted || (options.getSessionId?.() ?? null) !== requestSessionId) {
+            // 等待期间被停止/取消/切会话：迟到答案不能回送，也不能算用户实际选择。
+            return makeCancelledReceipt(operationId, toolName, call, false, "cancelled while waiting for user");
+          }
+          if (!outcome || outcome.status !== "answered") {
+            const message = formatAskUserCancelMessage();
+            return {
+              operationId,
+              toolName,
+              status: "cancelled",
+              attempted: false,
+              ok: false,
+              mutated: false,
+              argsSummary: summarizeToolArgs(call),
+              exitCode: null,
+              firstError: extractFirstActionableError(message),
+              content: message,
+              failure: { attempted: false, code: "ASK_USER_CANCELLED", message },
+              cancelled: true,
+              raw: {
+                command: "ask_user",
+                status: "cancelled",
+                reason: outcome?.status === "cancelled" ? outcome.reason : "cancelled",
+                questions: parsed.questions,
+              },
+            };
+          }
+          const checked = buildAskUserAnswers(
+            parsed.questions,
+            outcome.answers.map((answer) => answer.selected),
+          );
+          if (!checked) {
+            return makeFailedReceipt(
+              operationId,
+              toolName,
+              call,
+              "ASK_USER_ANSWER_INVALID",
+              "交互宿主返回的回答未通过校验，未作为答案回送。",
+              { attempted: false },
+            );
+          }
+          const content = formatAskUserAnswerContent(checked);
+          return makeSuccessReceipt(operationId, toolName, call, content, {
+            mutated: false,
+            raw: { command: "ask_user", questions: parsed.questions, answers: checked },
+          });
         }
 
         case "task_create":

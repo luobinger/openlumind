@@ -96,3 +96,12 @@ export {
   type ApprovalRequestView,
   type ApprovalRiskLevel,
 } from "./ApprovalDialog";
+export {
+  AskUserDialog,
+  AskUserDialogHost,
+  type AskUserDialogController,
+  type AskUserDialogOption,
+  type AskUserDialogProps,
+  type AskUserDialogQuestion,
+  type AskUserDialogRequest,
+} from "./AskUserDialog";

@@ -4,6 +4,7 @@
  * 依赖边界：禁止从 `shared` 顶层 JSX 桶导入，仅从 `@/shared/disposable` 导入。
  */
 
+import { InteractiveQuestionScope } from "./interactiveQuestionScope";
 import { replaySessionHistory, SessionTranscript, transcriptMode, TranscriptWriteError } from "./sessionHistory";
 import type { AppEventMap, TypedEventBus } from "../core/events";
 import {
@@ -69,7 +70,7 @@ import {
   extractCompactSummaryText,
   normalizePendingStreamDrafts,
   parseToolArgs,
-  serializeReceiptForCard,
+  syncReceiptsToStore,
   type SessionsPersistPort,
 } from "./chatOrchestratorHelpers";
 import {
@@ -142,6 +143,8 @@ export interface ChatOrchestratorOptions extends AgentApprovalOptions {
   /** 当前设置（advisor/wallAutoAdvisor）与动态 MCP 清单：只下发设置/模式允许的工具。 */
   readonly toolSettingsProvider?: () => { readonly advisor?: boolean; readonly wallAutoAdvisor?: boolean };
   readonly mcpToolsProvider?: () => readonly DynamicMcpToolSpec[];
+  /** 真实交互宿主（问题卡队列）已接入时才在 Agent 模式下发 ask_user。 */
+  readonly interactiveQuestionHost?: boolean;
   readonly machineProbe?: MachineToolDeps["invokeMachineProbe"];
   readonly requestApproval?: (
     call: AgentToolCall,
@@ -174,6 +177,7 @@ export class ChatOrchestrator implements Disposable {
   private readonly toolDispatch?: ChatOrchestratorOptions["toolDispatch"];
   private readonly toolSettingsProvider?: ChatOrchestratorOptions["toolSettingsProvider"];
   private readonly mcpToolsProvider?: ChatOrchestratorOptions["mcpToolsProvider"];
+  private readonly interactiveQuestionHost: boolean;
   private readonly machineProbe?: MachineToolDeps["invokeMachineProbe"];
   private readonly requestApproval?: ChatOrchestratorOptions["requestApproval"];
   private readonly transcriptLoader?: ChatOrchestratorOptions["transcriptLoader"];
@@ -201,6 +205,7 @@ export class ChatOrchestrator implements Disposable {
   private lastCompletionGate: CompletionGateResult | null = null;
   private activeAbortController: AbortController | null = null;
   private activeWave3Session: Wave3SessionLike | null = null;
+  private readonly question = new InteractiveQuestionScope();
   private turnGeneration = 0;
 
   constructor(options: ChatOrchestratorOptions = {}) {
@@ -218,6 +223,7 @@ export class ChatOrchestrator implements Disposable {
     this.toolDispatch = options.toolDispatch;
     this.toolSettingsProvider = options.toolSettingsProvider;
     this.mcpToolsProvider = options.mcpToolsProvider;
+    this.interactiveQuestionHost = Boolean(this.toolDispatch) && options.interactiveQuestionHost === true;
     this.machineProbe = options.machineProbe;
     this.requestApproval = options.requestApproval;
     this.transcriptLoader = options.transcriptLoader;
@@ -315,7 +321,7 @@ export class ChatOrchestrator implements Disposable {
       return;
     }
     // 避免切根后继续在新目录执行旧轮次已批准的相对路径。
-    if (this.activeAbortController) this.stop("workspace_changed");
+    if (this.activeAbortController || this.question.sessionId !== undefined) this.stop("workspace_changed");
     // 已展示方案的相对路径只对原工作区有效，包括当前未选中的会话。
     for (const store of this.sessionStores.values()) store.markPlanOffer(null);
     this.workspaceRoot = trimmed;
@@ -336,6 +342,12 @@ export class ChatOrchestrator implements Disposable {
     if (this.getExecutionMode(sessionId) === value) return;
     if (value !== "plan") this.sessionStores.get(sessionId)?.markPlanOffer(null);
     this.executionModes.set(sessionId, value);
+    // 等待结构化问答时切到 Ask/Plan：旧问题立即失效并停止原 Agent 轮，
+    // 防止旧题卡上的迟到确认被当作答案回送，或本轮继续按旧 Agent 权限执行。
+    if (this.question.sessionId === sessionId) {
+      this.stop("mode_changed");
+      return;
+    }
     this.emitMeta();
   }
 
@@ -405,6 +417,7 @@ export class ChatOrchestrator implements Disposable {
     const request = createModelTurnRequest({
       executionMode: params.executionMode,
       hasToolDispatch: Boolean(this.toolDispatch),
+      interactiveQuestionHost: this.interactiveQuestionHost && params.executionMode === "agent",
       resolvedModel,
       messages,
       sessionId: this.activeSessionId,
@@ -446,34 +459,6 @@ export class ChatOrchestrator implements Disposable {
     const response = stream.finish(canonicalizeModelToolCall, parseToolArgs);
     planGuard.assertComplete(params.signal, response.calls);
     return response;
-  }
-
-  private syncReceiptsToStore(
-    assistantMessageId: string,
-    receipts: readonly ToolReceipt[],
-    gateReasons: ReadonlyMap<string, string>,
-  ): void {
-    const store = this.store;
-    const existing = store
-      .getSnapshot()
-      .messages.find((m) => m.id === assistantMessageId)?.toolCalls;
-
-    for (const receipt of receipts) {
-      const already = existing?.find((tc) => tc.id === receipt.operationId);
-      if (!already) {
-        store.setToolRunning(assistantMessageId, {
-          id: receipt.operationId,
-          name: receipt.toolName,
-          argumentsText: receipt.argsSummary,
-        });
-      }
-      store.setToolResult(
-        assistantMessageId,
-        receipt.operationId,
-        serializeReceiptForCard(receipt, gateReasons.get(receipt.operationId)),
-        receipt.ok,
-      );
-    }
   }
 
   private emitSuggestedTitleIfNeeded(
@@ -613,7 +598,6 @@ export class ChatOrchestrator implements Disposable {
     };
 
     let entryFailure: TranscriptWriteError | undefined;
-    const gateReasons = new Map<string, string>();
 
     try {
       if (params.appendUserMessage) {
@@ -643,6 +627,7 @@ export class ChatOrchestrator implements Disposable {
         capabilityGate: (call) =>
           checkToolCapability(call as Record<string, unknown>, {
             gatewayMode: resolveGatewayMode(refreshMode(), Boolean(this.toolDispatch)),
+            interactiveQuestionHost: this.interactiveQuestionHost,
             dynamicMcpTools: this.mcpToolsProvider?.() ?? [],
           }),
         model: async ({ history, signal }) => {
@@ -663,8 +648,8 @@ export class ChatOrchestrator implements Disposable {
           if (requestedMode === "ask" && response.calls.length) throw new Error("Ask 模式不执行工具，请切换到 Agent 后重试。");
           return response;
         },
-        dispatch: async (call, signal, callId) => {
-          if (signal.aborted || this.turnGeneration !== generation) {
+        dispatch: async (call, parentSignal, callId) => {
+          if (parentSignal.aborted || this.turnGeneration !== generation) {
             return { ok: false, cancelled: true };
           }
 
@@ -674,82 +659,90 @@ export class ChatOrchestrator implements Disposable {
             argumentsText: JSON.stringify(call),
           });
 
-          wave3Run.signal = signal;
-          wave3Run.goalRev = this.ledger.goalRev();
-          // update_plan 与跟踪任务的会话归属由宿主当前会话决定；模型自带的会话/作用域字段一律剥离。
-          const dispatchCall: AgentToolCall = bindHostSessionForTaskTools(
-            bindHostSessionForUpdatePlan(call, sessionId),
-            sessionId,
-          );
-          const receipt = (await this.wave3Host.tool(
-            { ...dispatchCall, type: call.type, paths: call.paths ? [...call.paths] : undefined },
-            wave3Run,
-            async () => {
-              if (signal.aborted || this.turnGeneration !== generation || this.activeSessionId !== sessionId) {
-                return { ok: false, cancelled: true, attempted: false };
-              }
-              const refusal = beforeTool(call, signal);
-              if (refusal) return refusal;
-              if (call.type === "enter_plan_mode") {
-                executionMode = "plan";
-                wave3Run.mode = session.mode = "plan";
-                // 先排入同一会话写队列再通知 UI。取消不撤销收紧，回执必须等提交。
-                const committed = this.transcript.enterPlan(sessionId);
-                this.setExecutionMode("plan", sessionId);
-                currentStore.advanceAssistantSequence(turn.assistantMessageId, this.transcript.length(sessionId));
-                try {
-                  await committed;
-                } catch (error) {
-                  // ToolLoop 会将普通异常转成工具失败后继续，主动终止才能阻止同批工具和后续请求。
-                  entryFailure = new TranscriptWriteError(`Plan 只读状态未保存，已停止本轮：${String(error)}`);
-                  abortController.abort(entryFailure);
-                  currentStore.setToolResult(turn.assistantMessageId, callId, entryFailure.message, false);
-                  throw entryFailure;
-                }
+          const question = call.type === "ask_user" ? this.question.begin(sessionId, parentSignal) : undefined;
+          const signal = question?.signal ?? parentSignal;
+          try {
+            wave3Run.signal = signal;
+            wave3Run.goalRev = this.ledger.goalRev();
+            // update_plan 与跟踪任务的会话归属由宿主当前会话决定；模型自带的会话/作用域字段一律剥离。
+            const dispatchCall: AgentToolCall = bindHostSessionForTaskTools(
+              bindHostSessionForUpdatePlan(call, sessionId),
+              sessionId,
+            );
+            const receipt = (await this.wave3Host.tool(
+              { ...dispatchCall, type: call.type, paths: call.paths ? [...call.paths] : undefined },
+              wave3Run,
+              async () => {
                 if (signal.aborted || this.turnGeneration !== generation || this.activeSessionId !== sessionId) {
                   return { ok: false, cancelled: true, attempted: false };
                 }
-                return { ok: true, content: "已进入只读 Plan 模式。调查后用 exit_plan_mode 提交方案，等待用户确认。" };
-              }
-              if (call.type === "exit_plan_mode") {
-                controls.submit(callId, call.summary);
-                return { ok: true, content: "已收到方案，待完成检查后交用户确认。仍为只读 Plan，未授权执行。" };
-              }
-              if (call.type === "machine" && this.machineProbe) {
-                const machineRes = await routeMachineToolCall(call, {
-                  invokeMachineProbe: this.machineProbe,
-                });
-                return {
-                  ok: machineRes.ok,
-                  exitCode: machineRes.ok ? 0 : 1,
-                  content: machineRes.content,
-                } satisfies ReceiptLike;
-              }
-              if (this.toolDispatch) {
-                // 跟踪任务等待其他窗口释放写锁时，原先通过的审批与执行条件可能已失效。
-                const dispatched = await this.toolDispatch(dispatchCall, signal, () => {
-                  if (this.turnGeneration !== generation || this.activeSessionId !== sessionId) {
-                    return "AGENT_TASK_SCOPE_CHANGED";
+                const refusal = beforeTool(call, signal);
+                if (refusal) return refusal;
+                if (call.type === "enter_plan_mode") {
+                  executionMode = "plan";
+                  wave3Run.mode = session.mode = "plan";
+                  // 先排入同一会话写队列再通知 UI。取消不撤销收紧，回执必须等提交。
+                  const committed = this.transcript.enterPlan(sessionId);
+                  this.setExecutionMode("plan", sessionId);
+                  currentStore.advanceAssistantSequence(turn.assistantMessageId, this.transcript.length(sessionId));
+                  try {
+                    await committed;
+                  } catch (error) {
+                    // ToolLoop 会将普通异常转成工具失败后继续，主动终止才能阻止同批工具和后续请求。
+                    entryFailure = new TranscriptWriteError(`Plan 只读状态未保存，已停止本轮：${String(error)}`);
+                    abortController.abort(entryFailure);
+                    currentStore.setToolResult(turn.assistantMessageId, callId, entryFailure.message, false);
+                    throw entryFailure;
                   }
-                  const mode = this.getExecutionMode(sessionId);
-                  if (mode !== "agent") return mode === "plan" ? "PLAN_MODE_READ_ONLY" : "ASK_MODE_READ_ONLY";
-                  const refusal = approval.beforeDispatch(signal);
-                  if (refusal) return refusal.failure?.code ?? "APPROVAL_POLICY_CHANGED";
-                  return this.ledger.blockedReason() ?? undefined;
-                });
-                return dispatched ?? { ok: false, content: "桌面工具未返回执行回执。" };
-              }
-              return {
-                ok: false,
-                exitCode: 1,
-                content: `未配置桌面端工具分发器，无法执行工具 ${call.type}。`,
-              } satisfies ReceiptLike;
-            },
-            false,
-            { beforeExecute: () => beforeTool(call, signal) },
-          )) as ReceiptLike;
-
-          return receipt;
+                  if (signal.aborted || this.turnGeneration !== generation || this.activeSessionId !== sessionId) {
+                    return { ok: false, cancelled: true, attempted: false };
+                  }
+                  return { ok: true, content: "已进入只读 Plan 模式。调查后用 exit_plan_mode 提交方案，等待用户确认。" };
+                }
+                if (call.type === "exit_plan_mode") {
+                  controls.submit(callId, call.summary);
+                  return { ok: true, content: "已收到方案，待完成检查后交用户确认。仍为只读 Plan，未授权执行。" };
+                }
+                if (call.type === "machine" && this.machineProbe) {
+                  const machineRes = await routeMachineToolCall(call, {
+                    invokeMachineProbe: this.machineProbe,
+                  });
+                  return {
+                    ok: machineRes.ok,
+                    exitCode: machineRes.ok ? 0 : 1,
+                    content: machineRes.content,
+                  } satisfies ReceiptLike;
+                }
+                if (this.toolDispatch) {
+                  // 跟踪任务等待其他窗口释放写锁时，原先通过的审批与执行条件可能已失效。
+                  const dispatched = await this.toolDispatch(dispatchCall, signal, () => {
+                    if (this.turnGeneration !== generation || this.activeSessionId !== sessionId) {
+                      return "AGENT_TASK_SCOPE_CHANGED";
+                    }
+                    const mode = this.getExecutionMode(sessionId);
+                    if (mode !== "agent") return mode === "plan" ? "PLAN_MODE_READ_ONLY" : "ASK_MODE_READ_ONLY";
+                    const refusal = approval.beforeDispatch(signal);
+                    if (refusal) return refusal.failure?.code ?? "APPROVAL_POLICY_CHANGED";
+                    return this.ledger.blockedReason() ?? undefined;
+                  });
+                  if (question?.signal.aborted) {
+                    return { ok: false, cancelled: true, attempted: false };
+                  }
+                  return dispatched ?? { ok: false, content: "桌面工具未返回执行回执。" };
+                }
+                return {
+                  ok: false,
+                  exitCode: 1,
+                  content: `未配置桌面端工具分发器，无法执行工具 ${call.type}。`,
+                } satisfies ReceiptLike;
+              },
+              false,
+              { beforeExecute: () => beforeTool(call, signal) },
+            )) as ReceiptLike;
+            return receipt;
+          } finally {
+            question?.release();
+          }
         },
       });
 
@@ -763,16 +756,7 @@ export class ChatOrchestrator implements Disposable {
         };
       }
 
-      for (const receipt of result.receipts) {
-        if (receipt.status === "denied") {
-          gateReasons.set(
-            receipt.operationId,
-            receipt.failure?.code ?? receipt.firstError ?? "安全门禁拦截",
-          );
-        }
-      }
-
-      this.syncReceiptsToStore(turn.assistantMessageId, result.receipts, gateReasons);
+      syncReceiptsToStore(currentStore, turn.assistantMessageId, result.receipts);
       this.lastCompletionGate = result.gate;
       // 正常完成也会释放 ChatStore 的 AbortScope。不要把收尾落盘错误误判为取消。
       turn.signal.removeEventListener("abort", onStoreAbort);
@@ -1011,8 +995,6 @@ export class ChatOrchestrator implements Disposable {
     this.activeAbortController = abortController;
 
     const demoLedger = createEvidenceLedger(this.workspaceRoot);
-    const receipts: ToolReceipt[] = [];
-    const gateReasons = new Map<string, string>();
 
     const loopResult = await runToolLoop(promptText, {
       root: this.workspaceRoot,
@@ -1048,13 +1030,8 @@ export class ChatOrchestrator implements Disposable {
       },
     });
 
-    for (const r of loopResult.receipts) {
-      receipts.push(r);
-      if (r.status === "denied") {
-        gateReasons.set(r.operationId, r.firstError ?? "高危命令拦截");
-      }
-    }
-    this.syncReceiptsToStore(assistantMessageId, receipts, gateReasons);
+    const receipts = loopResult.receipts;
+    syncReceiptsToStore(currentStore, assistantMessageId, receipts, r => r.firstError ?? "高危命令拦截");
     this.emitMeta();
 
     currentStore.appendThinkingDelta(
@@ -1093,6 +1070,7 @@ export class ChatOrchestrator implements Disposable {
 
   stop(reason = "aborted_by_user"): void {
     this.turnGeneration += 1;
+    this.question.abort(reason);
     if (this.activeWave3Session) {
       this.wave3Host.cancel(this.activeWave3Session);
       this.activeWave3Session = null;
@@ -1175,6 +1153,8 @@ export class ChatOrchestrator implements Disposable {
     // 读取期间保留旧 store。抢先发布新 ID 会让 getState() 创建空白 store 并截断后续重放。
     if (!await this.loadSessionStore(sessionId, selection) ||
         this.disposables.isDisposed || selection !== this.selectionGeneration) return previous;
+    // 等待读取期间旧会话仍可发送，发布新会话前也要取消这段时间打开的问题。
+    if (this.activeAbortController) this.stop("switch_session");
     this.activeSessionId = sessionId;
     this.lastCompletionGate = null;
     this.lastCompactSummary = null;

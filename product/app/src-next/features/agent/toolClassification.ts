@@ -328,6 +328,8 @@ export const READ_ONLY_TOOL_TYPES = new Set([
   "termlist",
   "task_get",
   "task_list",
+  // 结构化问答只读取真实用户选择，不改工作区；不因此获得任何执行权限。
+  "ask_user",
 ]);
 
 export function normalizeToolType(value: unknown): string {

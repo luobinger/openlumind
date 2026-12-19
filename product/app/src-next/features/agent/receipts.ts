@@ -34,6 +34,8 @@ export interface ToolReceipt {
   readonly completed?: boolean;
   readonly truncated?: boolean;
   readonly recheckRequired?: boolean;
+  /** 交互提问取消等非执行失败状态；toolLoop 据此生成 cancelled 回执。 */
+  readonly cancelled?: boolean;
   readonly actualUrl?: string;
   readonly browserUrl?: string;
   readonly buildId?: string;

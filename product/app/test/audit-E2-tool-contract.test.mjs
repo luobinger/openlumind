@@ -527,9 +527,10 @@ test("E2 contract: full 92-entry catalog report is recomputable with complete/pa
     assert.ok(WIRED_TOOL_CONTRACTS[name], `${name} 必须保留`);
   }
   // read_skill 目录原件带 args，但 Next 执行器只读 name：必须诚实归入部分支持并列缺口，
-  // 不能静默裁掉声明后仍声称完整；复算：完整 13 / 部分 17 / 缺失 62（含两项 Plan 控制工具）
+  // 不能静默裁掉声明后仍声称完整；复算：完整 13 / 部分 18 / 缺失 61（含两项 Plan 控制工具）
   // （P0-3 第二批接入 task_get/task_list 完整 + task_create/task_update 部分；
-  // AF 组接入 load_guide 完整：目录仅 id 参数，指南正文与 id 清单由网关注入）。
+  // AF 组接入 load_guide 完整：目录仅 id 参数，指南正文与 id 清单由网关注入；
+  // AL 组接入 ask_user 部分：只在有真实交互宿主时 Agent 下发标准 questions，watch/preview 拒绝）。
   assert.equal(report.partial.includes("read_skill"), true);
   assert.equal(report.complete.includes("read_skill"), false);
   assert.ok(WIRED_TOOL_CONTRACTS.read_skill.gaps.some((gap) => gap.includes("args")), "read_skill 必须列出 args 缺口");
@@ -541,15 +542,23 @@ test("E2 contract: full 92-entry catalog report is recomputable with complete/pa
     assert.equal(report.complete.includes(name), true, `${name} 目录参数已全部接线`);
   }
   assert.equal(report.complete.length, 13);
-  assert.equal(report.partial.length, 17);
-  assert.equal(report.missing.length, 62);
-  // 训练/目录里明确未接通的高频工具不得出现在下发计划。
+  assert.equal(report.partial.length, 18);
+  assert.equal(report.missing.length, 61);
+  assert.equal(report.partial.includes("ask_user"), true, "ask_user 目录含 watch/preview，必须归入部分支持");
+  assert.ok(WIRED_TOOL_CONTRACTS.ask_user.gaps.some((gap) => gap.includes("watch")));
+  assert.ok(WIRED_TOOL_CONTRACTS.ask_user.gaps.some((gap) => gap.includes("preview")));
+  // 训练/目录里明确未接通的高频工具不得出现在下发计划（ask_user 无交互宿主时也不下发）。
   const agentPlan = buildToolRequestPlan({ gatewayMode: "agent" });
   const agentSet = new Set(agentPlan.staticTools);
-  for (const missing of ["gh", "search_tools", "http_request", "ask_user", "workflow"]) {
+  for (const missing of ["gh", "search_tools", "http_request", "workflow"]) {
     assert.equal(agentSet.has(missing), false, `缺失工具 ${missing} 不应下发`);
     assert.ok(report.missing.includes(missing), `${missing} 应归入缺失`);
   }
+  assert.equal(agentSet.has("ask_user"), false, "无真实交互宿主时 Agent 不下发 ask_user");
+  assert.ok(report.partial.includes("ask_user"), "ask_user 已按实际子集归入部分支持");
+  const hostAgent = buildToolRequestPlan({ gatewayMode: "agent", interactiveQuestionHost: true });
+  assert.equal(hostAgent.staticTools.includes("ask_user"), true, "有真实交互宿主时 Agent 才下发 ask_user");
+  assert.equal(buildToolRequestPlan({ gatewayMode: "plan", interactiveQuestionHost: true }).staticTools.includes("ask_user"), false);
   for (const wired of ["task_create", "task_get", "task_list", "task_update", "load_guide"]) {
     assert.equal(agentSet.has(wired), true, `已接通工具 ${wired} 应下发`);
     assert.equal(report.missing.includes(wired), false, `${wired} 不应再归入缺失`);

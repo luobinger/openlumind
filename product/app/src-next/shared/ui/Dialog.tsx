@@ -28,6 +28,8 @@ export function DialogOverlay({ className, ref, ...props }: DialogOverlayProps) 
 export interface DialogContentProps
   extends ComponentPropsWithoutRef<typeof DialogPrimitive.Content> {
   ref?: Ref<HTMLDivElement>;
+  /** 默认 true 渲染遮罩；非模态问题卡可关闭遮罩以保留背景交互。 */
+  showOverlay?: boolean;
   /**
    * 默认 true：普通对话框在视口中固定居中。
    * 传 false 时不再附加 left-1/2/top-1/2/-translate-* 居中类，由调用方独占定位
@@ -43,11 +45,12 @@ export function DialogContent({
   children,
   ref,
   centered = true,
+  showOverlay = true,
   ...props
 }: DialogContentProps) {
   return (
     <DialogPortal>
-      <DialogOverlay />
+      {showOverlay ? <DialogOverlay /> : null}
       <DialogPrimitive.Content
         ref={ref}
         className={cn(

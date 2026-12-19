@@ -29,11 +29,21 @@ const names = (Array.isArray(catalog) ? catalog : [])
   .filter((name) => typeof name === "string");
 
 const report = buildToolContractReport(names);
-const plans = {
-  agent: buildToolRequestPlan({ gatewayMode: "agent" }),
-  plan: buildToolRequestPlan({ gatewayMode: "plan" }),
-  chat: buildToolRequestPlan({ gatewayMode: "chat" }),
+// Ask 模式映射网关 chat；分别列出「无交互宿主」与「有真实交互宿主」两套静态下发口径，
+// 避免把无宿主时的 Agent 列表当成真机能力，也避免把有宿主的 Agent 列表说成所有模式都下发。
+const buildPlans = (interactiveQuestionHost) => {
+  const agent = buildToolRequestPlan({ gatewayMode: "agent", interactiveQuestionHost });
+  const plan = buildToolRequestPlan({ gatewayMode: "plan", interactiveQuestionHost });
+  const ask = buildToolRequestPlan({ gatewayMode: "chat", interactiveQuestionHost });
+  return { agent, plan, ask, chat: ask };
 };
+const plans = buildPlans(false);
+const hostPlans = buildPlans(true);
+const askUserAdvertised = (set) => ({
+  agent: set.agent.staticTools.includes("ask_user"),
+  plan: set.plan.staticTools.includes("ask_user"),
+  ask: set.ask.staticTools.includes("ask_user"),
+});
 const summary = {
   catalogPath: CATALOG_PATH,
   catalogCount: report.catalogCount,
@@ -47,11 +57,24 @@ const summary = {
   missing: report.missing,
   rows: report.rows,
   advertised: {
+    interactiveQuestionHost: false,
     agent: plans.agent.staticTools,
     plan: plans.plan.staticTools,
     chat: plans.chat.staticTools,
+    ask: plans.ask.staticTools,
     loadable: plans.agent.loadableTools,
+    askUser: askUserAdvertised(plans),
   },
+  advertisedWithInteractiveHost: {
+    interactiveQuestionHost: true,
+    agent: hostPlans.agent.staticTools,
+    plan: hostPlans.plan.staticTools,
+    chat: hostPlans.chat.staticTools,
+    ask: hostPlans.ask.staticTools,
+    loadable: hostPlans.agent.loadableTools,
+    askUser: askUserAdvertised(hostPlans),
+  },
+  advertisementNote: "以上是前端请求组装口径（x-ide-tools / body.tools），按 interactiveQuestionHost 与 Agent/Plan/Ask 分列；不代表真实桌面端或真实模型链路已验收。",
 };
 
 if (process.argv.includes("--json")) {
@@ -71,11 +94,18 @@ if (process.argv.includes("--json")) {
     console.log(`  - ${row.name}${actions}: ${row.gaps.join("；")}`);
   }
   console.log(`\n[缺失] ${report.missing.length}: ${report.missing.join(", ")}`);
-  console.log("\n请求实际下发（x-ide-tools）：");
-  console.log(`  agent (${summary.advertised.agent.length}): ${summary.advertised.agent.join(",")}`);
-  console.log(`  plan  (${summary.advertised.plan.length}): ${summary.advertised.plan.join(",")}`);
-  console.log(`  chat  (${summary.advertised.chat.length}): (empty → 显式空头)`);
-  console.log(`  loadable: ${summary.advertised.loadable.length ? summary.advertised.loadable.join(",") : "(none)"}`);
+  console.log("\n请求静态下发（x-ide-tools；静态口径，不是真机验收）：");
+  for (const [label, set] of [
+    ["interactiveQuestionHost=false（无真实交互宿主）", summary.advertised],
+    ["interactiveQuestionHost=true（真实交互宿主已接入）", summary.advertisedWithInteractiveHost],
+  ]) {
+    console.log(`  ${label}:`);
+    console.log(`    Agent (${set.agent.length}): ${set.agent.join(",")}`);
+    console.log(`    Plan  (${set.plan.length}): ${set.plan.join(",")}`);
+    console.log(`    Ask   (${set.ask.length}): ${set.ask.length ? set.ask.join(",") : "(empty → 显式空头)"}`);
+    console.log(`    ask_user 下发: Agent=${set.askUser.agent} Plan=${set.askUser.plan} Ask=${set.askUser.ask}`);
+    console.log(`    loadable: ${set.loadable.length ? set.loadable.join(",") : "(none)"}`);
+  }
 }
 
 if (report.duplicates.length > 0 || report.declaredNotInCatalog.length > 0) {

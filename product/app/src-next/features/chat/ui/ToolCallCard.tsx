@@ -87,7 +87,9 @@ export interface ToolCallCardProps {
 }
 
 function ToolCallCardInner({ toolCall, className }: ToolCallCardProps) {
-  const parsed = useMemo(() => parseToolOutput(toolCall), [toolCall]);
+  // ChatStore 的 toolCall 对象在等待/完成时会原地更新字段，快照只浅拷贝数组；
+  // useMemo([toolCall]) 会拿旧解析结果，取消后界面误显示 failed。按当前实时字段解析。
+  const parsed = parseToolOutput(toolCall);
   const displayStatus = resolveDisplayStatus(toolCall, parsed);
   const argsSummary = parsed.argsSummary ?? summarizeArgs(toolCall.argumentsText);
   const outputText = parsed.content;

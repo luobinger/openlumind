@@ -8,6 +8,7 @@ import type { ToolReceipt } from "../features/agent";
 import type {
   ChatMessageAttachment,
   ChatMessageRecord,
+  ChatStore,
   PendingStreamDraft,
 } from "../features/chat/engine";
 
@@ -232,3 +233,34 @@ export const DEMO_CHUNKS: readonly string[] = [
   "```ol-steps\ndone | 安全门禁拦截高危命令 | denied | rm -rf / 被拦截 (attempted: false)\ndone | 只读硬件探针执行 | executed | machine(overview) 路由至 machine_probe_command\n```\n\n",
   "> [!TIP] 提示\n> 即使在流式未闭合阶段，半截围栏也会先按静态代码块缓冲，闭合瞬间原地升级为富交互卡片，零 DOM 闪烁。\n",
 ];
+
+export function syncReceiptsToStore(
+  store: ChatStore,
+  assistantMessageId: string,
+  receipts: readonly ToolReceipt[],
+  denialReason = (receipt: ToolReceipt) => receipt.failure?.code ?? receipt.firstError ?? "安全门禁拦截",
+): void {
+  const existing = store
+    .getSnapshot()
+    .messages.find((m) => m.id === assistantMessageId)?.toolCalls;
+
+  for (const receipt of receipts) {
+    const gateReason = receipt.status === "denied"
+      ? denialReason(receipt)
+      : undefined;
+    const already = existing?.find((tc) => tc.id === receipt.operationId);
+    if (!already) {
+      store.setToolRunning(assistantMessageId, {
+        id: receipt.operationId,
+        name: receipt.toolName,
+        argumentsText: receipt.argsSummary,
+      });
+    }
+    store.setToolResult(
+      assistantMessageId,
+      receipt.operationId,
+      serializeReceiptForCard(receipt, gateReason),
+      receipt.ok,
+    );
+  }
+}

@@ -41,6 +41,7 @@ export function snapshotToolContext(
 export interface ModelTurnRequestInput {
   readonly executionMode: ChatExecutionMode;
   readonly hasToolDispatch: boolean;
+  readonly interactiveQuestionHost?: boolean;
   readonly resolvedModel: string;
   readonly messages: readonly Record<string, unknown>[];
   readonly sessionId: string;
@@ -65,6 +66,7 @@ export function createModelTurnRequest(params: ModelTurnRequestInput): ModelTurn
     gatewayMode,
     advisorEnabled: toolSettings.advisor,
     wallAutoAdvisor: toolSettings.wallAutoAdvisor,
+    interactiveQuestionHost: params.interactiveQuestionHost === true,
     dynamicMcpTools,
   });
 
