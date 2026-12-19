@@ -111,7 +111,7 @@
       "method": "product/app/scripts/audit-next-ipc.mjs --ref 359afd05 --json",
       "scope": "static business call sites excluding core/ipc, not native runtime coverage",
       "historical_manual": [46, 78, 142],
-      "recomputed": { "b46392ec": 50, "0cce7e43": 80, "359afd05": 143, "fc83ffde": 152, "P2-4": 156 },
+      "recomputed": { "b46392ec": 50, "0cce7e43": 80, "359afd05": 143, "fc83ffde": 152, "P2-4": 156, "P3-3": 156 },
       "remaining": 400,
       "plugins": { "packages": 6, "methods": 18, "added_packages": 4, "added_methods": 16, "core_drag_drop_events": 1 }
     },
@@ -156,6 +156,22 @@
           "targeted_7_files": "93/93 passed"
         },
         "pending_real_model_verification": ["real local model response", "approval and cancellation", "stream recovery", "attachments", "edit and resend"]
+      },
+      "p3_closeout": {
+        "verified_at": "2026-12-19",
+        "p3_1_commit": "2b82e6be",
+        "p3_1_source": "f63482b1",
+        "p3_1_scope": "7 大回环 SSE 端到端闭环全链路通过（流式/thinking/鉴权401、门禁审批拒绝不落盘、审批写读改+task_run_capture收尾证据、子代理上限与取消隔离、TCP断流/v1/stream/resume中文精确续传与stream_draft恢复、多模态附件/编辑重发/自动标题、Ask只读隔离）；根因修复 2 个生产 Bug：evidenceLedger 工具别名漏同步与 sse/streamResume 半帧 UTF-8 断流丢字节",
+        "p3_2_commit": "948be3f7",
+        "p3_2_source": "7dab99d4",
+        "p3_2_scope": "激活顶栏 DAP DebugPanel（复用 debug 分组 4 条 IPC）与一键运行当前文件 runFile.ts（严格 POSIX 单引号转义送入终端）；数据库工具（wb-db）与语音输入仍诚实禁用",
+        "ipc_audit": "156/556 (diff: {}, remaining: 400)",
+        "checks": {
+          "verify_next": "typecheck:next 0 errors, verify:ipc 556/556, verify:arch 225 files / 0 violations, verify-next-build OK",
+          "npm_test": "300 files, 4461 tests: 4459 passed / 0 failed / 2 skipped (p3-loopback-e2e 7/7, debug-runfile 10/10)"
+        },
+        "packaging_status": "paused_pending_user_confirmation_for_isolated_OpenLumind_Next_app",
+        "pending_real_device_verification": ["real paid/local model quality", "system file picker", "native OS drag and drop", "unfocused notification permissions"]
       }
     },
     "desktop_runtime_verified": false,
@@ -168,12 +184,12 @@
   "source_branch": "feat/frontend-pure-source",
   "installed_source_commit": "10dc9af1025af6bbdc33310288fc751cb2b60bef",
   "previous_installed_source_commit": "8a793bd369740296f8fd03effe92f15a55fb9f0b",
-  "latest_code_commit": "feat/frontend-pure-source（已合入 feat/p2-joint-2f99d411：0ed0ec0d + 动态网关端口文案修复）",
+  "latest_code_commit": "feat/frontend-pure-source（P3-3 合入 P3-1 2b82e6be + P3-2 948be3f7）",
   "active_worktree_branch": "feat/frontend-pure-source",
-  "active_worktree_base_commit": "0d452ea1",
+  "active_worktree_base_commit": "795ba5cd",
   "source_base_commit": "802732af",
-  "status_closeout_commit": "P2 联合验收收尾、动态网关端口文案修复并快进合入 feat/frontend-pure-source",
-  "head_policy": "feat/frontend-pure-source 已快进合入 feat/p2-joint-2f99d411（含 f19182c8 + 1de714d0 + 动态网关端口文案修复）。暂不打包、正式包保持回滚 83258131…dee4f；dev/main/origin 不动；真实模型回复、审批取消与断流恢复仍待补验。",
+  "status_closeout_commit": "P3-3 合入 P3-1/P3-2、更新状态审计文档、跑通全量门禁并清理旧工作树",
+  "head_policy": "feat/frontend-pure-source 已合入 P3-1（回环 SSE E2E + 2 个真 Bug 修复）与 P3-2（DAP 调试面板 + 运行当前文件）。正式包保持回滚 83258131…dee4f，暂不打包，待用户确认后打隔离 OpenLumind Next.app 真机试驾；dev/main/origin 不动。",
   "previous_head_policy": "当时已装应用 ~/Applications/OpenLumind.app（2026-12-18 覆盖安装）已对齐 feat/skills-delivery-bundle @ 68650958（lumind-ide 3b22a8b6…、openlumind-brain 1c2c18d3…、openlumind-browser-host e95f1984…、automation-server c8ffe35c…，resource_version 70f1a1aa…，回滚点 OpenLumind.app.bak-20261218-120057）；在 e476272a 基础上合入记忆系统 M1/M2/M4 策略与批处理修复及凭据扫描/去重门槛（e450e885）和 M3 辅助请求协议转换（68650958）；回归门禁、真机 /health HTTP 200 与用户真机端到端验收确认正常运行；未推送；dev (7a0caad1) 与 main (6dc2a70e) 保持冻结。",
   "prompt_enhancement_2026_12_18": {
     "status": "installed",
@@ -539,9 +555,9 @@
     ],
     "approved_by": "用户（2026-12-15 冻结 dev/main；2026-12-18 明确授权解冻 dev、快进合入 feat/skills-delivery-bundle 并推送 origin/dev，main 仍冻结）"
   },
-  "source_delivery": "feat/p2-joint-2f99d411（0ed0ec0d 合并 f19182c8 + 1de714d0，并修复动态网关端口文案）已快进合入本地 feat/frontend-pure-source，未推送。暂不打包，开发测试目录未入库。",
+  "source_delivery": "P3-3 已将 P3-1（2b82e6be ← f63482b1）与 P3-2（948be3f7 ← 7dab99d4）合入本地 feat/frontend-pure-source，未推送。暂不打包，待用户确认后打隔离 OpenLumind Next.app 真机试驾。",
   "previous_source_delivery": "原 feat/skills-delivery-bundle 已于 2026-12-18 对齐 ~/Applications/OpenLumind.app（83258131…，含 10dc9af1 全部改动），经门槛验证后快进合入 dev 并推送至 origin/dev（390dee6e）；feat/skills-delivery-bundle 及临时 worktree/stash 已清理。",
-  "source_vs_installed": "已装包保持回滚 83258131…dee4f，暂不打包。源码已合入工作台三栏还原、原生修复与动态网关端口文案；隔离原生窗口已通过受管网关、双模式切换与三类受保护文档冲突拦截，真实模型回复/审批取消/断流恢复仍待补验。",
+  "source_vs_installed": "已装包保持回滚 83258131…dee4f，暂不打包。源码已合入 P3-1（7 大回环 SSE 闭环与 2 处根因修复）及 P3-2（DAP 调试面板与运行当前文件，数据库工具/语音仍诚实禁用）；去重 IPC 156/556。待用户确认后打隔离 OpenLumind Next.app 真机试驾（仍需实测真实付费/本地模型效果、系统文件选择器、原生拖放与失焦通知权限）。",
   "previous_source_vs_installed": "源码领先已装包：~/Applications/OpenLumind.app 仍为 kettu/openlumindapp-2f7fa22 @ 2f7fa22（lumind-ide a89af631…）；feat/skills-delivery-bundle 领先已装包（含 239bd42c 图片成品验收修复与 8bb9d361 Phase 1 CSS 层次优化），隔离 worktree kettu/ui-phase2-transparency @ ec36f440 额外包含 Phase 2.1 macOS 原生窗口透明与 Sidebar 材质链路；主工作区既有 website/ 并发改版未纳入；dev 7a0caad1 / main 6dc2a70e 冻结且未推送。",
   "ui_phase1_phase2_material_2026_12_17": {
     "verified_at": "2026-12-17",

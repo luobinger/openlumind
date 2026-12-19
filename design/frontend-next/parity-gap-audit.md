@@ -6,7 +6,7 @@ source_of_truth: product/app/src-next/
 
 # 纯源码前端真实接线审计与差距盘点（`parity-gap-audit`）
 
-**试驾判断（2026-12-19）**　P2-4 后续已在隔离 Tauri 开发进程部分通过。受管网关可用，本机发现 0 个模型，首轮对话无法进入推理。**初步可用门槛未过，暂不打包、不切流。** 已装版本沿用[回滚记录](../status/current.json)。
+**试驾判断（2026-12-19）**　P3-1（7 大回环 SSE 端到端闭环实测 + 2 处真生产 Bug 修复）与 P3-2（DAP 调试面板 + 运行当前文件按钮激活）已合入 `feat/frontend-pure-source`。去重 IPC 复算维持 **156/556**（P3-2 复用既有 `debug` 分组 4 条命令及终端动作，无新增命令）。**正式包保持回滚 `83258131…dee4f`，暂不打包**，待用户确认后打隔离 `OpenLumind Next.app` 真机试驾。仍需真机补验：真实付费/本地模型效果、系统文件选择器、系统原生拖放与失焦通知权限。
 
 ## 1. Rust 命令与原生插件覆盖
 
@@ -17,6 +17,7 @@ source_of_truth: product/app/src-next/
 | P1 `359afd05` | 142/556 | 143/556 | 25.7% |
 | P2-1 至 P2-3 `fc83ffde` | — | 152/556 | 27.3% |
 | **P2-4 总装配** | — | **156/556** | **28.1%** |
+| **P3-1 / P3-2 收口（P3-3）** | — | **156/556** | **28.1%** |
 
 在 `product/app` 下运行 `node scripts/audit-next-ipc.mjs --ref 359afd05 --json`。换用表中其他提交即可复核各基线。脚本读取该版本 Rust 注册表，使用 TypeScript 类型检查器从 `src-next/` 业务调用点反查 SDK 方法声明和端口类型，含别名、可选链及可解析的字面量 invoke。按 Rust 命令名去重，排除 `core/ipc/` 本身、声明、注释和仅引用未调用的方法。两处动态转发无法静态确定命令，列入 `unresolved`，不猜测目标。完整的调用位置、增减集和其余 **400** 条命令可查 JSON。
 
@@ -122,8 +123,16 @@ P1 的 dialog、opener 共 2 个插件、2 种方法。当前 **6 个插件、18
 - **P2 联合验收（`feat/p2-joint-2f99d411`：`0ed0ec0d` 合并 `f19182c8` 工作台三栏 + `1de714d0` 原生修复，已合入 `feat/frontend-pure-source`）**：隔离原生窗口（网关动态端口 `48965`）复测通过——`/health`、`/api/models`、`/api/custom-models`、`/api/me`、`/api/custom-models/discover-local` 全 200，`IDE 编辑模式` / `Agent 智能模式` 切换保留草稿，`rules.md` / `habits.md` / `MEMORY.md` 外部改写拦截、保留原文与草稿、刷新合并后重存全部通过（`joint-*-external-merged`）。前次测试抓到顶栏 `AgentBar`（及设置占位文案）硬编码 `"8787"` 导致非 8787 网关误显示 `"8787 已连接"`，本轮已改为读取真实运行时 `baseUrl` 端口/主机名（无地址时显示 `"本地网关"`）并补单测覆盖。前次 `0ed0ec0d` 联合验证：定向 80/80、`gen-ipc-contracts --check` 通过、`verify:next` 通过、`build:next` 通过、`prompt_v3_oracle` 构建通过、`editable_docs` 6/6、`src-tauri` 994/0/27、`automation-framework` 95/0/13、`npm test` 4441/0/3。本轮修复 `"8787"` 文案后复核 `verify:next`（`tsc`、`verify:ipc` 556/556、`verify:arch` 221 文件 0 违规、`verify-next-build`）与 7 份定向单测 93/93 全绿；Kettu 预览零控制台错误并实测双模式切换。**暂不打包，正式包保持回滚 `83258131…dee4f`。**
 - **待真实模型环境补验（绝不虚报通过）**：因本机无可用本地模型，真实模型回复、审批取消、断流恢复、附件、编辑重发仍待有模型环境补充验收。
 
+### P3-1 / P3-2 合入与验证（P3-3，2026-12-19）
+
+- **P3-1（回环 SSE 端到端闭环与根因修复，`f63482b1` → `2b82e6be`）**：新增 `product/app/test/p3-loopback-e2e.test.mjs`（**7/7** 零外发回环全链路实测：流式 thinking/鉴权头与 401 诚实拒绝、门禁与审批拒绝不落盘并回传 `attempted=false`、审批后真实写读改与 `task_run_capture` 证据清除收尾门、子代理回环 SSE 与深度/并发/取消隔离、真实 TCP 断流触发 `/v1/stream/resume` 精确 UTF-8 字节续传与 `stream_draft` 跨重启恢复/丢弃、多模态图片附件与编辑重发/重新生成/首轮自动标题、Ask 模式只读隔离）。实测抓出并根因修复 **2 个真生产 Bug**：
+  1. `features/agent/evidenceLedger.ts` 漏同步工具别名（补齐 `run_command`/`shell`/`exec_command`/`task_run_capture`、`write_to_file`/`write_text_file`/`edit_text_file`/`replace_file_content`/`replace_in_file`/`replace_in_project`、`read_text_file`/`read_dir`/`list_project_files`/`find_files`/`find_files_scan`/`search_in_project` 及 `mutationTargets` 的 `file_path`/`filePath`/`target_file`）；
+  2. `core/gateway/sse.ts` 与 `core/gateway/streamResume.ts` 在半帧断流与多字节 UTF-8 中文跨 chunk 场景下按 chunk 递增 `byteOffset` 并过早解码导致丢字节/边界偏移，已改为按字节切片行缓冲并在完整 SSE 帧边界推进续传偏移。
+- **P3-2（DAP 调试面板与运行当前文件，`7dab99d4` → `948be3f7`）**：新增 `features/debug/DebugPanel.tsx`、`debugStore.ts`、`index.ts` 与 `app/runFile.ts`（按扩展名映射并严格 POSIX 单引号转义送入终端），在 `WindowFrame.tsx` / `App.tsx` / `WorkbenchCanvas.tsx` / `bootstrap.ts` / `ide.css` 激活顶栏「调试面板」与「运行当前文件」按钮；新增 `product/app/test/debug-runfile.test.mjs`（**10/10**）。**数据库工具（`wb-db`）与语音输入仍诚实禁用。**
+- **P3-3 复算与门禁**：`node scripts/audit-next-ipc.mjs --json` 复算去重 IPC 仍为 **156/556**（`diff: {}`，剩余 400；`dap_list`/`dap_start`/`dap_send`/`dap_stop` 已在 `debug` 分组统计，`runFile.ts` 复用既有终端能力）；`npm run verify:next` 通过（`typecheck:next` 0 错误、`verify:ipc` 556/556、`verify:arch` 225 文件 0 违规、`verify-next-build` OK）；`npm test` **300 文件 / 4461 项：4459 通过、0 失败、2 跳过**（跳过项需 `dist-src` 与实包 A 轨资源路径）。**正式包保持回滚 `83258131…dee4f`，暂不打包**，待用户确认后打隔离 `OpenLumind Next.app` 真机试驾。
+
 ## 4. 剩余工作与试驾门槛
 
-1. 需要可用且无需外发的本机模型，验证真实回复、子代理审批、取消、附件、编辑重发及断流恢复。系统拖放需要原生拖动来源，通知还需要既有权限及真实失焦触发条件。
-2. 继续验证系统文件选择、搜索替换、快搜、Git 与 Worktree、终端复活、Workflow、MCP 和 Skills。确认初步可用后再评估打包，切流须用户亲自试用确认。
-3. 更新通道缺发布端点，仍需验证签名、升级及重启。移动端模拟、桌面自动化与辅助功能、图像生成、语音音频等长尾按产品需求接入。构建仍有公共桶静态与动态导入重叠的 `INEFFECTIVE_DYNAMIC_IMPORT` 提示。
+1. **已验证**：回环零外发环境下 7 大 SSE 全链路（流式、鉴权、审批门禁、真实落盘与验证证据、子代理、TCP 断流中文续传与草稿恢复、附件/重发/自动标题、Ask 只读）、DAP 会话生命周期与错误透传、运行当前文件安全转义、受管网关与三类受保护文档冲突保护、双模式切换与动态端口文案。
+2. **仍需打包 / 真机补验（绝不虚报通过）**：真实付费/本地模型效果、系统文件选择器、系统原生拖放与失焦通知权限；另需真机验证搜索替换、快搜、Git 与 Worktree、终端复活、Workflow、MCP 和 Skills。确认初步可用后再评估打包，切流须用户亲自试用确认。
+3. 更新通道缺发布端点，仍需验证签名、升级及重启。数据库工具、语音输入、移动端模拟、桌面自动化与辅助功能、图像生成等长尾仍诚实禁用或按需求排期。构建仍有公共桶静态与动态导入重叠的 `INEFFECTIVE_DYNAMIC_IMPORT` 提示。
