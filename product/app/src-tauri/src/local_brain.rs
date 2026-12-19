@@ -20,21 +20,43 @@ fn token() -> &'static str {
 
 /// 只给真实的本机网关地址加头；搜索和任意外部 API 永远不带本地凭据。
 pub fn is_local(url: &str) -> bool {
+    is_local_port(url, port())
+}
+
+fn is_local_port(url: &str, expected_port: u16) -> bool {
     url::Url::parse(url).map(|u| u.scheme() == "http" && u.host_str() == Some("127.0.0.1")
-        && u.port_or_known_default() == Some(port()) && u.username().is_empty() && u.password().is_none()).unwrap_or(false)
+        && u.port_or_known_default() == Some(expected_port) && u.username().is_empty() && u.password().is_none()).unwrap_or(false)
 }
 
 pub fn authorize(request: reqwest::RequestBuilder, url: &str) -> reqwest::RequestBuilder {
     if managed() && is_local(url) { request.header("x-openlumind-token", token()) } else { request }
 }
 
+/// 生成官方页面的初始化脚本。`__OPENLUMIND_PROFILE__` 独立于 managed 配置注入：
+/// 即使受管对象缺失或被页面环境破坏，前端仍能判断当前是 Next 还是正式版，不会回退 8787。
+fn runtime_init_script(profile: &str, managed: bool, base_url: &str, token: &str) -> String {
+    let profile_json = serde_json::Value::String(profile.to_string());
+    let runtime_value = if managed {
+        let config = serde_json::json!({
+            "managed": true,
+            "profile": profile,
+            "baseUrl": base_url,
+            "token": token,
+        });
+        format!("Object.freeze({config})")
+    } else {
+        "null".to_string()
+    };
+    format!(
+        r#"if (window.top === window && ((location.protocol === 'tauri:' && location.hostname === 'localhost') || location.origin === 'http://tauri.localhost' || location.origin === 'https://tauri.localhost')) {{ Object.defineProperty(window, '__OPENLUMIND_PROFILE__', {{ value: {profile_json}, writable: false, configurable: false }}); Object.defineProperty(window, '__OPENLUMIND_RUNTIME__', {{ value: {runtime_value}, writable: false, configurable: false }}); }}"#
+    )
+}
+
 /// 在官方页面脚本之前注入配置；远端网页和内嵌页面得不到令牌。
 pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
-    let config = if managed() {
-        serde_json::json!({"managed": true, "baseUrl": base(), "token": token()})
-    } else { serde_json::Value::Null };
+    let profile = if crate::runtime_profile::is_next() { "next" } else { "release" };
     tauri::plugin::Builder::new("openlumind-runtime")
-        .js_init_script(format!(r#"if (window.top === window && ((location.protocol === 'tauri:' && location.hostname === 'localhost') || location.origin === 'http://tauri.localhost' || location.origin === 'https://tauri.localhost')) {{ Object.defineProperty(window, '__OPENLUMIND_RUNTIME__', {{ value: Object.freeze({config}), writable: false }}); }}"#))
+        .js_init_script(runtime_init_script(profile, managed(), &base(), token()))
         .build()
 }
 
@@ -75,6 +97,16 @@ fn gateway_command(binary: &std::path::Path, data: &std::path::Path) -> Command 
     command
 }
 
+/// 端口预检：只探测占用，绝不终止或复用未知监听者。抽出来便于在隔离端口上证明
+/// 8787 被占时 Next 仍只使用自己的 18787，且占用错误不会退化成盲发凭据。
+fn ensure_port_free(address: std::net::SocketAddr) -> Result<(), String> {
+    let probe = std::net::TcpListener::bind(address).map_err(|_| {
+        format!("端口 {} 已被占用，应用不会终止或复用未知进程", address.port())
+    })?;
+    drop(probe);
+    Ok(())
+}
+
 /// 启动前只做端口占用探测；令牌不会发送给已有监听者。就绪使用随机挑战验证子进程身份。
 pub fn start(app: &tauri::AppHandle) -> Result<(), String> {
     if !managed() { return Ok(()); }
@@ -93,10 +125,7 @@ pub fn start(app: &tauri::AppHandle) -> Result<(), String> {
     let address = std::net::SocketAddr::from(([127, 0, 0, 1], port));
     let mut last_err = String::new();
     for attempt in 0..2 {
-        let probe = std::net::TcpListener::bind(address).map_err(|_| {
-            format!("端口 {port} 已被占用，应用不会终止或复用未知进程")
-        })?;
-        drop(probe);
+        ensure_port_free(address)?;
         let mut child = gateway_command(&binary, &data)
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
@@ -266,5 +295,118 @@ mod tests {
         for url in ["https://example.com/api/me", "http://127.0.0.1:8788/api/me", "http://127.0.0.1.evil:8787", "http://user@127.0.0.1:8787", "https://127.0.0.1:8787"] {
             assert!(!is_local(url), "{url}");
         }
+    }
+
+    #[test]
+    fn gateway_origin_is_scoped_to_the_profile_port() {
+        assert!(is_local_port("http://127.0.0.1:8787/api/me", 8787));
+        assert!(is_local_port("http://127.0.0.1:18787/api/me", 18787));
+        // 正式版 8787 的 URL 不能被 Next（18787）当成自家网关；反之亦然。
+        assert!(!is_local_port("http://127.0.0.1:8787/api/me", 18787));
+        assert!(!is_local_port("http://127.0.0.1:18787/api/me", 8787));
+        for url in [
+            "https://127.0.0.1:18787/api/me",
+            "http://localhost:18787/api/me",
+            "http://user@127.0.0.1:18787/api/me",
+            "http://127.0.0.1:18788/api/me",
+        ] {
+            assert!(!is_local_port(url, 18787), "{url}");
+        }
+    }
+
+    #[test]
+    fn runtime_init_script_exposes_profile_independently_of_managed_token() {
+        let next_unmanaged = runtime_init_script("next", false, "http://127.0.0.1:18787", "");
+        assert!(next_unmanaged.contains("__OPENLUMIND_PROFILE__"));
+        assert!(next_unmanaged.contains("value: \"next\""));
+        assert!(next_unmanaged.contains("__OPENLUMIND_RUNTIME__"));
+        assert!(next_unmanaged.contains("value: null"));
+        assert!(!next_unmanaged.contains("127.0.0.1:8787"));
+        assert!(!next_unmanaged.contains("managed\":true"));
+
+        let next_managed = runtime_init_script("next", true, "http://127.0.0.1:18787", "tok-next");
+        assert!(next_managed.contains("\"profile\":\"next\""));
+        assert!(next_managed.contains("\"baseUrl\":\"http://127.0.0.1:18787\""));
+        assert!(next_managed.contains("\"token\":\"tok-next\""));
+        assert!(next_managed.contains("Object.freeze("));
+        assert!(!next_managed.contains("127.0.0.1:8787"));
+
+        let release = runtime_init_script("release", true, "http://127.0.0.1:8787", "tok-release");
+        assert!(release.contains("value: \"release\""));
+        assert!(release.contains("\"profile\":\"release\""));
+        assert!(release.contains("\"baseUrl\":\"http://127.0.0.1:8787\""));
+    }
+
+    /// 占用端口必须明确报错、绝不接管已有监听者；释放后才能通过预检。
+    /// 用临时回环端口模拟，不触碰本机真实 8787/18787 服务。
+    #[test]
+    fn occupied_port_is_reported_and_never_reused() {
+        let occupied = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = occupied.local_addr().unwrap();
+        let error = ensure_port_free(addr).expect_err("occupied port must fail preflight");
+        assert!(
+            error.contains(&format!("端口 {} 已被占用", addr.port())),
+            "unexpected error: {error}"
+        );
+        assert!(error.contains("不会终止或复用未知进程"));
+        drop(occupied);
+        ensure_port_free(addr).expect("released port must pass preflight");
+    }
+
+    /// 在独立进程走真实 re-exec，验证 Next 配置下网关子进程拿到 18787、隔离 HOME 与
+    /// 隔离的 APPDATA/app_dir，而不是正式版 8787 或生产 HOME。
+    #[cfg(unix)]
+    #[test]
+    fn next_profile_gateway_command_uses_next_port_and_isolated_runtime() {
+        const CASE: &str = "OPENLUMIND_NEXT_GATEWAY_TEST_ROOT";
+        if let Some(root) = std::env::var_os(CASE) {
+            crate::runtime_profile::init(crate::runtime_profile::NEXT_ID).unwrap();
+            let home = std::path::PathBuf::from(&root).join(".openlumind-next");
+            let data = home.join(".openlumind");
+            let command = gateway_command(std::path::Path::new("/bin/echo"), &data);
+            let envs: std::collections::HashMap<std::ffi::OsString, std::ffi::OsString> = command
+                .get_envs()
+                .filter_map(|(key, value)| value.map(|v| (key.to_os_string(), v.to_os_string())))
+                .collect();
+            assert_eq!(envs.get(std::ffi::OsStr::new("PORT")).unwrap().to_str().unwrap(), "18787");
+            assert_eq!(envs.get(std::ffi::OsStr::new("HOST")).unwrap().to_str().unwrap(), "127.0.0.1");
+            assert_eq!(
+                envs.get(std::ffi::OsStr::new("OPENLUMIND_APPDATA")).unwrap().as_os_str(),
+                data.as_os_str()
+            );
+            assert_eq!(
+                envs.get(std::ffi::OsStr::new("OPENLUMIND_MANAGED_RUNTIME")).unwrap().to_str().unwrap(),
+                "1"
+            );
+            assert!(envs.contains_key(std::ffi::OsStr::new("OPENLUMIND_RUNTIME_TOKEN")));
+            assert_eq!(std::env::var_os("HOME").unwrap().as_os_str(), home.as_os_str());
+            assert_eq!(std::env::var("OPENLUMIND_GATEWAY").unwrap(), "http://127.0.0.1:18787/v1");
+            assert_eq!(crate::mcp::app_dir().unwrap(), data);
+            assert!(is_local("http://127.0.0.1:18787/api/me"));
+            assert!(!is_local("http://127.0.0.1:8787/api/me"));
+            return;
+        }
+        let root = std::env::temp_dir().join(format!(
+            "next-gateway-cmd-{}-{}",
+            std::process::id(),
+            uuid::Uuid::new_v4().simple()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", std::thread::current().name().unwrap(), "--nocapture"])
+            .env("HOME", &root)
+            .env("USERPROFILE", &root)
+            .env(CASE, &root)
+            .env("OPENLUMIND_EXTERNAL_GATEWAY", "1")
+            .env("OPENLUMIND_GATEWAY", "http://127.0.0.1:8787/v1")
+            .output()
+            .unwrap();
+        let _ = std::fs::remove_dir_all(&root);
+        assert!(
+            output.status.success(),
+            "child failed: {}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
     }
 }

@@ -1,11 +1,18 @@
 /**
- * Tauri 桌面运行时注入的 8787 网关认证辅助。
- * - Rust 启动脚本通过 `window.__OPENLUMIND_RUNTIME__ = { managed, baseUrl, token }` 注入受管令牌；
- * - 本模块提供动态读取、回环地址校验与预配置 `GatewayClient` 工厂。
+ * Tauri 桌面运行时注入的本地网关认证辅助。
+ * - Rust 启动脚本通过 `window.__OPENLUMIND_PROFILE__` 注入运行配置身份，
+ *   通过 `window.__OPENLUMIND_RUNTIME__ = { managed, profile, baseUrl, token }` 注入受管令牌；
+ * - 本模块提供动态读取、按 profile 校验地址与预配置 `GatewayClient` 工厂。
  */
 
 import { GatewayClient } from "./client";
-import { DEFAULT_GATEWAY_BASE_URL, isLocalUrl } from "./routes";
+import { isLocalUrl } from "./routes";
+import {
+  defaultGatewayBaseUrl,
+  readRuntimeProfile,
+  sharesGatewayOrigin,
+  validateConfiguredGatewayBaseUrl,
+} from "./runtimeProfile";
 import type { GatewayClientOptions, TokenProvider } from "./types";
 
 export interface OpenLumindRuntimeConfig {
@@ -16,69 +23,72 @@ export interface OpenLumindRuntimeConfig {
 
 interface RawOpenLumindRuntime {
   managed?: unknown;
+  profile?: unknown;
   baseUrl?: unknown;
   token?: unknown;
 }
 
-function normalizeBaseUrl(rawBaseUrl: unknown): string {
-  if (typeof rawBaseUrl !== "string") {
-    return DEFAULT_GATEWAY_BASE_URL;
-  }
-  const trimmed = rawBaseUrl.trim().replace(/\/+$/, "");
-  if (!trimmed) {
-    return DEFAULT_GATEWAY_BASE_URL;
-  }
-  try {
-    const parsed = new URL(trimmed);
-    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
-      return parsed.href.replace(/\/+$/, "");
-    }
-  } catch {
-    // 非法 URL 回退默认本地网关地址
-  }
-  return DEFAULT_GATEWAY_BASE_URL;
-}
-
 /**
- * 安全读取 `globalThis.__OPENLUMIND_RUNTIME__`，返回规范化的 `{ managed, baseUrl, token }`。
- * 非受管模式或非回环地址下，`token` 一律返回 `null`。
+ * 安全读取 `__OPENLUMIND_RUNTIME__`，返回规范化的 `{ managed, baseUrl, token }`。
+ *
+ * 受管地址必须通过当前 profile 的校验：Next 只接受 127.0.0.1:18787，缺失/非法
+ * 时退回 Next 自己的地址（绝不会是正式版 8787），且 token 为 null（fail-closed）。
+ * 正式版保留原有 http(s) 地址回退与本地回环 token 规则。
  */
-export function readOpenLumindRuntime(): OpenLumindRuntimeConfig {
-  const host = globalThis as { __OPENLUMIND_RUNTIME__?: unknown };
-  const raw = host.__OPENLUMIND_RUNTIME__;
+export function readOpenLumindRuntime(scope: unknown = globalThis): OpenLumindRuntimeConfig {
+  const profile = readRuntimeProfile(scope);
+  const fallbackBaseUrl = defaultGatewayBaseUrl(profile);
+  const host =
+    scope && typeof scope === "object"
+      ? (scope as { __OPENLUMIND_RUNTIME__?: unknown })
+      : null;
+  const raw = host?.__OPENLUMIND_RUNTIME__;
   if (!raw || typeof raw !== "object") {
     return {
       managed: false,
-      baseUrl: DEFAULT_GATEWAY_BASE_URL,
+      baseUrl: fallbackBaseUrl,
       token: null,
     };
   }
 
   const record = raw as RawOpenLumindRuntime;
   const managed = record.managed === true;
-  const baseUrl = normalizeBaseUrl(record.baseUrl);
+  const validatedBaseUrl = validateConfiguredGatewayBaseUrl(record.baseUrl, profile);
+  const baseUrl = validatedBaseUrl ?? fallbackBaseUrl;
   const rawToken = typeof record.token === "string" ? record.token.trim() : "";
-  const token = managed && rawToken && isLocalUrl(baseUrl) ? rawToken : null;
+  const tokenAllowed =
+    managed &&
+    rawToken !== "" &&
+    validatedBaseUrl !== null &&
+    isLocalUrl(validatedBaseUrl);
 
   return {
     managed,
     baseUrl,
-    token,
+    token: tokenAllowed ? rawToken : null,
   };
 }
 
 /**
  * 创建动态令牌提供器：每次请求实时读取最新 runtime 配置；
- * 在非受管模式或目标地址非本机回环时安全返回 `null`。
+ * 在非受管模式、目标地址非本机回环，或目标 origin 与当前 runtime 声明的 origin
+ * 不一致时安全返回 `null`。只判断 isLocalUrl（仅按主机）会把令牌发给同机的
+ * 另一个端口（例如 Next 请求发到正式版 8787），因此还必须精确匹配 origin。
  */
-export function createRuntimeTokenProvider(targetBaseUrl?: string): TokenProvider {
+export function createRuntimeTokenProvider(
+  targetBaseUrl?: string,
+  scope: unknown = globalThis,
+): TokenProvider {
   return () => {
-    const runtime = readOpenLumindRuntime();
+    const runtime = readOpenLumindRuntime(scope);
     if (!runtime.managed || !runtime.token) {
       return null;
     }
     const effectiveUrl = targetBaseUrl ?? runtime.baseUrl;
     if (!isLocalUrl(effectiveUrl)) {
+      return null;
+    }
+    if (!sharesGatewayOrigin(effectiveUrl, runtime.baseUrl)) {
       return null;
     }
     return runtime.token;
@@ -88,10 +98,16 @@ export function createRuntimeTokenProvider(targetBaseUrl?: string): TokenProvide
 /**
  * 创建预配置 runtime `baseUrl` 与 `tokenProvider` 的 `GatewayClient`。
  */
-export function createRuntimeGatewayClient(options: GatewayClientOptions = {}): GatewayClient {
-  const runtime = readOpenLumindRuntime();
-  const baseUrl = normalizeBaseUrl(options.baseUrl ?? runtime.baseUrl);
-  const tokenProvider = options.tokenProvider ?? createRuntimeTokenProvider(baseUrl);
+export function createRuntimeGatewayClient(
+  options: GatewayClientOptions = {},
+  scope: unknown = globalThis,
+): GatewayClient {
+  const profile = readRuntimeProfile(scope);
+  const runtime = readOpenLumindRuntime(scope);
+  const requestedBaseUrl = options.baseUrl ?? runtime.baseUrl;
+  const baseUrl =
+    validateConfiguredGatewayBaseUrl(requestedBaseUrl, profile) ?? defaultGatewayBaseUrl(profile);
+  const tokenProvider = options.tokenProvider ?? createRuntimeTokenProvider(baseUrl, scope);
 
   return new GatewayClient({
     ...options,

@@ -7,9 +7,10 @@
  */
 
 import {
-  DEFAULT_GATEWAY_BASE_URL,
   GatewayHttpError,
+  defaultGatewayBaseUrl,
   isLocalUrl,
+  readRuntimeProfile,
   type CustomModelUpsertPayload,
   type GatewayAccountMeResponse,
   type GatewayClient,
@@ -177,7 +178,7 @@ function normalizeCustomModelItem(
   const upstreamBase = typeof item.upstreamBase === "string" && item.upstreamBase.trim()
     ? item.upstreamBase.trim().replace(/\/+$/, "")
     : undefined;
-  const baseUrl = String(item.baseUrl || gatewayBaseUrl || DEFAULT_GATEWAY_BASE_URL)
+  const baseUrl = String(item.baseUrl || gatewayBaseUrl || defaultGatewayBaseUrl(readRuntimeProfile()))
     .trim()
     .replace(/\/+$/, "");
   const isLocal = Boolean(
@@ -302,7 +303,7 @@ export async function syncModelsFromGateway(params: {
       client.listCustomModels(signal),
     ]);
 
-    const gatewayBaseUrl = client.baseUrl || DEFAULT_GATEWAY_BASE_URL;
+    const gatewayBaseUrl = client.baseUrl || defaultGatewayBaseUrl(readRuntimeProfile());
     const customRawItems = Array.isArray(customRes?.items) ? customRes.items : [];
     const customModels = customRawItems
       .filter((item) => item && typeof item.id === "string" && item.id.trim())
@@ -402,7 +403,10 @@ export async function saveCustomModelToGateway(params: {
       throw new Error(res?.error || "网关保存自定义模型失败");
     }
     if (res.model) {
-      const synced = normalizeCustomModelItem(res.model, client.baseUrl || DEFAULT_GATEWAY_BASE_URL);
+      const synced = normalizeCustomModelItem(
+        res.model,
+        client.baseUrl || defaultGatewayBaseUrl(readRuntimeProfile()),
+      );
       const nextModels = store
         .getSnapshot()
         .models.map((m) => (m.id === synced.id ? { ...synced, credentialRef: localSaved.credentialRef ?? synced.credentialRef, hasSecret: synced.hasSecret || localSaved.hasSecret } : m));
