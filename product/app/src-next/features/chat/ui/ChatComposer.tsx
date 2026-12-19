@@ -11,7 +11,9 @@ import { WorkbenchIcon } from "../../../shared/icons/WorkbenchIcon";
 import { X } from "lucide-react";
 import { SolarIcon } from "../../../shared/icons";
 import { cn } from "../../../shared/ui";
-import type { ChatTurnStatus } from "../engine";
+import type { ChatExecutionMode, ChatTurnStatus } from "../engine";
+import { ComposerOptions } from "./ComposerOptions";
+import { ExecutionModeLabel, ExecutionModeOptions } from "./ExecutionModeOptions";
 import type { VoiceStyle } from "../markdown";
 import { computeContextRingMetrics } from "./assistantMeta";
 import {
@@ -33,8 +35,8 @@ const VOICE_STYLE_OPTIONS: ReadonlyArray<{ id: VoiceStyle; label: string }> = [
 
 export interface ChatComposerProps {
   modelSlot?: React.ReactNode;
-  execution?: "agent" | "ask";
-  onExecution?: (value: "agent" | "ask") => void;
+  execution?: ChatExecutionMode;
+  onExecution?: (value: ChatExecutionMode) => void;
   status: ChatTurnStatus;
   voiceStyle: VoiceStyle;
   contextUsedTokens?: number;
@@ -397,17 +399,20 @@ export function ChatComposer({
           <WorkbenchIcon name="attach" size={18} />
         </button>
         <div ref={menuRef} className="relative">
-          <button type="button" className="wb-execution" aria-label="切换 AI 执行方式" aria-expanded={menuOpen}
+          <button type="button" className="wb-execution" data-execution-mode={execution}
+            aria-label="切换 AI 执行方式" aria-expanded={menuOpen}
             onClick={() => setMenuOpen(!menuOpen)}>
-            <WorkbenchIcon name="agent" size={13} />{execution === "agent" ? "Agent" : "Ask"}<WorkbenchIcon name="down" size={12} />
+            <ExecutionModeLabel mode={execution} />
+            <WorkbenchIcon name="down" size={12} />
           </button>
           {menuOpen && <div className="wb-popup wb-execution-menu">
-            {(["ask", "agent"] as const).map(value =>
-              <button key={value} aria-pressed={execution === value} disabled={isStreaming || isCompacting}
-                onClick={() => { onExecution?.(value); setMenuOpen(false); }}>
-                {value === "ask" ? "Ask · 仅问答" : "Agent · 可调用桌面工具"}
-              </button>)}
-            <hr />
+            <ExecutionModeOptions execution={execution} disabled={isStreaming || isCompacting}
+              onSelect={mode => { onExecution?.(mode); setMenuOpen(false); }} />
+          </div>}
+        </div>
+        {modelSlot}
+        <ComposerOptions>
+          {close => <>
             <label>语气 · {currentVoiceLabel}
               <select aria-label="语气风格" value={voiceStyle}
                 onChange={e => onChangeVoiceStyle(e.target.value as VoiceStyle)}>
@@ -415,14 +420,13 @@ export function ChatComposer({
               </select>
             </label>
             <button disabled={isStreaming || isCompacting || !onCompact}
-              onClick={() => { setMenuOpen(false); onCompact?.(); }}
+              onClick={() => { close(); onCompact?.(); }}
               title={`当前上下文 ${usedK}k / ${totalK}k (${ratio}%)`}>
               {isCompacting ? "压缩中…" : `轻量压缩 · ${usedK}k/${totalK}k`}
             </button>
             {onRunDemo && <button onClick={onRunDemo}>运行演示</button>}
-          </div>}
-        </div>
-        {modelSlot}
+          </>}
+        </ComposerOptions>
         <div className="wb-composer-right">
           {shouldShowContextRing ? (
             <button

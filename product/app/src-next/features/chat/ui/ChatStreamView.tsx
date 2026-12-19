@@ -6,13 +6,19 @@ import type {
 import { ErrorBoundary } from "../../../shared/ErrorBoundary";
 import { SolarIcon } from "../../../shared/icons";
 import { Badge, cn } from "../../../shared/ui";
-import type { ChatStore, PendingStreamDraft } from "../engine";
+import {
+  resolveActivePlanOffer,
+  type ChatExecutionMode,
+  type ChatStore,
+  type PendingStreamDraft,
+} from "../engine";
 import type { VoiceStyle } from "../markdown";
 import type { ChatAttachment } from "./attachments";
 import { ChatComposer } from "./ChatComposer";
 import { resolveJumpMessage, type ChatJumpTarget } from "./jumpToMessage";
 import { MessageBubble } from "./MessageBubble";
 import { PixelMascot } from "./PixelMascot";
+import { PlanExecutionAction } from "./PlanExecutionAction";
 import { useChatStore } from "./useChatStore";
 
 export interface ChatGateBanner {
@@ -27,8 +33,9 @@ export interface ChatStreamViewProps {
   /** 可选顶部会话标签栏槽位（便于宿主直接嵌入 AssistantHeader） */
   headerSlot?: React.ReactNode;
   modelSlot?: React.ReactNode;
-  execution?: "agent" | "ask";
-  onExecution?: (value: "agent" | "ask") => void;
+  execution?: ChatExecutionMode;
+  onExecution?: (value: ChatExecutionMode) => void;
+  onExecutePlan?: (messageId: string) => void;
   store: ChatStore;
   cardRegistry?: ContributionRegistry<CardRendererContribution>;
   voiceStyle: VoiceStyle;
@@ -75,6 +82,7 @@ function summarizeDraftPreview(draft: PendingStreamDraft): string {
 function ChatStreamViewInner({
   headerSlot,
   modelSlot, execution, onExecution,
+  onExecutePlan,
   store,
   cardRegistry,
   voiceStyle,
@@ -110,6 +118,7 @@ function ChatStreamViewInner({
   const [jumpResult, setJumpResult] = useState<{ id?: string; snippet?: string } | null>(null);
   const [mascotCollapsed, setMascotCollapsed] = useState(false);
   const isEmpty = snapshot.messages.length === 0;
+  const activePlanOffer = resolveActivePlanOffer(snapshot.messages);
   const isStreaming =
     snapshot.status === "streaming" ||
     snapshot.status === "tool_running" ||
@@ -271,6 +280,13 @@ function ChatStreamViewInner({
                   hitSnippet={jumpResult?.id === msg.id ? jumpResult.snippet : undefined}
                 />
               ))}
+              {activePlanOffer && (
+                <PlanExecutionAction
+                  messageId={activePlanOffer.id}
+                  disabled={isStreaming}
+                  onExecute={onExecutePlan}
+                />
+              )}
             </div>
           </div>
 

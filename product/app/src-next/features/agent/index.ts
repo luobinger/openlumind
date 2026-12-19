@@ -68,6 +68,7 @@ export {
   type ToolLoopDeps,
   type ToolLoopMessage,
   type ToolLoopResult,
+  type ToolAuthorization,
 } from "./toolLoop";
 
 export {

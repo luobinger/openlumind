@@ -50,6 +50,10 @@ export {
 export { AssistantHeader, type AssistantHeaderProps } from "./AssistantHeader";
 export { PixelMascot, type PixelMascotProps } from "./PixelMascot";
 export { MessageBubble, type MessageBubbleProps } from "./MessageBubble";
+export {
+  PlanExecutionAction,
+  type PlanExecutionActionProps,
+} from "./PlanExecutionAction";
 export { ChatComposer, type ChatComposerProps } from "./ChatComposer";
 export {
   ChatStreamView,

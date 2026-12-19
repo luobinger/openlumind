@@ -1,0 +1,122 @@
+import {
+  isMachineReadOnlyProbeAction,
+  type AgentToolCall,
+  type ToolLoopResult,
+} from "../features/agent";
+import {
+  PLAN_EXECUTION_PROMPT_PREFIX,
+  resolveActivePlanOffer,
+  type ChatExecutionMode,
+  type ChatMessageRecord,
+  type ChatStoreState,
+} from "../features/chat/engine";
+
+// 仅列出已核对过的读取入口。不能用 !isWriting 反推安全，新工具和脚本默认拒绝。
+const READ_TOOLS = new Set([
+  "read_file", "read_text_file", "read", "view_file", "list_dir", "read_dir",
+  "list_project_files", "list_files", "find_by_name", "find_files", "find_files_scan",
+  "search", "search_in_project", "grep_search", "semantic_search", "knowledge_search",
+  "web_search", "web_fetch", "read_archive_entry", "read_table_file", "tabular",
+  "read_document", "read_file_bytes", "read_log_tail", "current_time", "think",
+  "load_guide", "read_skill", "guide", "search_tools", "update_plan", "plan",
+]);
+
+// browser.check / peek 接受任意脚本。即便名称像查询，也不能按前缀或后缀放行。
+const BROWSER_READS = new Set([
+  "observe", "snapshot", "extract_ui", "screenshot", "network", "console",
+  "wait", "resolve_ref", "user_tabs", "pane_tabs",
+]);
+const GIT_READS = new Set(["status", "diff", "show", "log", "blame", "stash_list", "conflicts"]);
+const LSP_READS = new Set(["diagnostics", "definition", "references", "hover", "symbols"]);
+
+export function isPlanReadOnlyToolCall(call: AgentToolCall | null | undefined): boolean {
+  if (!call || typeof call.type !== "string") return false;
+  // ToolLoop 已将参数展开到顶层。拒绝二次嵌套、冲突的别名及脚本，避免检查与分发解读不同。
+  if (call.args != null || call.script != null || call.command != null || call.cmd != null ||
+      call.method != null || (call.action != null && call.op != null && call.action !== call.op)) {
+    return false;
+  }
+  const action = call.action ?? call.op;
+  if (action != null && typeof action !== "string") return false;
+  const type = call.type;
+  if (type === "machine") {
+    return typeof call.action === "string" && isMachineReadOnlyProbeAction(call.action);
+  }
+  if (type === "git") {
+    if (action === "branch") return !call.branch && !call.create && !call.name && !call.delete;
+    return typeof action === "string" && GIT_READS.has(action);
+  }
+  if (type === "lsp") return typeof action === "string" && LSP_READS.has(action);
+  if (type === "browser") return typeof action === "string" && BROWSER_READS.has(action);
+  if (action != null) return false;
+  if (type.startsWith("browser_")) return BROWSER_READS.has(type.slice("browser_".length));
+  return READ_TOOLS.has(type);
+}
+
+export function authorizePlanToolCall(call: AgentToolCall) {
+  if (isPlanReadOnlyToolCall(call)) return null;
+  return {
+    allowed: false as const,
+    code: "PLAN_MODE_READ_ONLY",
+    message: `Plan 只允许只读调查与规划，已拦截工具“${call.type}”。`,
+  };
+}
+
+export function shouldRestorePlanMode(messages: readonly ChatMessageRecord[]): boolean {
+  return Boolean(resolveActivePlanOffer(messages) || messages.at(-1)?.planRequest);
+}
+
+export function resolveGatewayMode(executionMode: ChatExecutionMode, hasToolDispatch: boolean): string {
+  if (executionMode === "plan") return "plan";
+  return executionMode === "agent" && hasToolDispatch ? "agent" : "chat";
+}
+
+export function createPlanStreamGuard(executionMode: ChatExecutionMode) {
+  let done = false;
+  let finishReason: string | undefined;
+  return {
+    markDone(): void {
+      done = true;
+    },
+    observe(choice: Record<string, unknown> | undefined, error: unknown): void {
+      if (typeof choice?.finish_reason === "string") finishReason = choice.finish_reason;
+      if (executionMode === "plan" && error) {
+        throw new Error("方案生成出错，无法交给 Agent 执行。");
+      }
+    },
+    assertComplete(signal: AbortSignal): void {
+      // 网关允许无 [DONE] 的正常 EOF。Plan 还需要明确的结束信号，避免把断流片段当成授权对象。
+      if (executionMode !== "plan" || signal.aborted) return;
+      if (finishReason ? finishReason !== "stop" && finishReason !== "tool_calls" : !done) {
+        throw new Error("方案生成中断，请重新生成完整方案后再执行。");
+      }
+    },
+  };
+}
+
+export function isPlanOfferResult(
+  executionMode: ChatExecutionMode,
+  result: ToolLoopResult,
+  completed: ChatMessageRecord | undefined,
+): boolean {
+  return executionMode === "plan" && result.outcome === "success" &&
+    Boolean(result.text.trim() && completed?.content.trim()) && !completed?.error;
+}
+
+export function resolvePlanExecutionRequest(snapshot: ChatStoreState, messageId: string): {
+  readonly text: string;
+  readonly appendUserMessage: true;
+  readonly planSource: { readonly id: string; readonly seq?: number };
+} | null {
+  if (snapshot.status === "streaming" || snapshot.status === "tool_running" || snapshot.status === "compacting") {
+    return null;
+  }
+  const offer = resolveActivePlanOffer(snapshot.messages);
+  if (!offer || offer.id !== messageId) return null;
+  const seq = offer.transcriptStart ?? offer.transcriptSeqs?.[0];
+  return {
+    text: `${PLAN_EXECUTION_PROMPT_PREFIX}\n\n${offer.content.trim()}`,
+    appendUserMessage: true,
+    planSource: { id: offer.id, ...(seq !== undefined ? { seq } : {}) },
+  };
+}

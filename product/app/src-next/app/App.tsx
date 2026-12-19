@@ -96,7 +96,6 @@ function KernelApp() {
   const [popup, setPopup] = useState(false);
   const [diagnostics, setDiagnostics] = useState({ error: 0, warning: 0 });
   const [entry, setEntry] = useState<"layout" | "reading" | undefined>();
-  const [execution, setExecution] = useState<"agent" | "ask">("agent");
   const [createFileRequest, setCreateFileRequest] = useState(0);
   const subscribeEditor = useCallback((notify: () => void) => {
     const sub = kernel.editorStore.subscribe(notify);
@@ -1059,8 +1058,9 @@ function KernelApp() {
                           onOpenModels={() => setModelDialogOpen(true)}
                         />
                       }
-                      execution={execution}
-                      onExecution={next => { kernel.chatOrchestrator.setExecutionMode(next); setExecution(next); }}
+                      execution={chatMeta.executionMode}
+                      onExecution={next => kernel.chatOrchestrator.setExecutionMode(next)}
+                      onExecutePlan={chatMeta.canExecutePlan ? messageId => { void kernel.chatOrchestrator.executePlan(messageId, chatMeta.sessionId); } : undefined}
                       cardRegistry={kernel.registries.cardRenderers}
                       voiceStyle={chatMeta.voiceStyle}
                       contextUsedTokens={chatMeta.contextUsedTokens}

@@ -107,6 +107,8 @@ export async function replaySessionHistory(events: TranscriptEvent[]): Promise<C
       attachments?: unknown;
       toolCalls?: unknown;
       ts?: number;
+      planSourceId?: unknown;
+      planSourceSeq?: unknown;
     };
     return {
       id: `replayed-${item.anchorSeq}-${index}`,
@@ -127,6 +129,17 @@ export async function replaySessionHistory(events: TranscriptEvent[]): Promise<C
       createdAt: item.sentAt ?? original.ts ?? Date.now(),
       settled: true,
       error: item.errors.length > 0 ? item.errors.join("; ") : undefined,
+      ...(item.role === "user" && original._ideMeta?.planRequest === true ? { planRequest: true } : {}),
+      ...(item.role === "assistant" && !item.interrupted && original._ideMeta?.planOffer === true &&
+          !original._ideMeta.planExecutedVia
+        ? { planOffer: true }
+        : {}),
+      ...(typeof original.planSourceId === "string"
+        ? { planSourceId: original.planSourceId }
+        : {}),
+      ...(typeof original.planSourceSeq === "number"
+        ? { planSourceSeq: original.planSourceSeq }
+        : {}),
     };
   });
 }
