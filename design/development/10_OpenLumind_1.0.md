@@ -1,26 +1,27 @@
 ---
 status: active
-verified_at: 2026-12-05
+verified_at: 2026-12-19
 source_of_truth: design/status/current.json
 ---
 
 # 10 OpenLumind 1.0
 
+> **现状纠偏（2026-12-19，`2e35dbbd`）**：正式前端已切换为 `product/app/src-next/` 纯源码（`build:next` -> `dist-next/`）；旧补丁链（`prepare_dist.sh`、`frontend-baseline.zip`、`patch_*.py`、`ol_*.js`）与 `source-release/` 已归档退役，本文中关于 `prepare_dist.sh` / 固定快照 / `source-release` 作为现行发布链的描述均为历史沿革。Phase 4 初次切流包因仍含演示桩已回滚，当前已装包、回滚点与源码差集以 [current.json](../status/current.json) 与 [HANDOFF.md](../status/HANDOFF.md) 为准；未经用户明确指令不得重新打包或重装。
+
 v1.0.0 基线是完整对齐 0.14.31、复刻完成度约 90% 的版本，界面和功能与图2一致。这不是"五步最小可用"版本——那套极简 `source-release` 前端曾短暂接管正式发布、导致界面退化，已撤销。开发、构建、验收都以这份完整基线为准，旧参考和上游仍不作日常对照。
 
-## 2026-12-03 界面基线校正
+## 2026-12-03 界面基线校正（历史记录）
 
-正式窗口 `~/Applications/OpenLumind.app` 在 2026-12-03 曾因极简 `source-release` 前端接管而退化成图1的简洁聊天界面。用户确认这不是 v1.0.0 基线。已回滚到切换前的完整版本（`michael-ide` sha `dfbf7ade…`，含 layout-picker / ol_bootstrap / ol_agentbar，界面与图2一致），并把发布链改回 `prepare_dist.sh` 从固定快照生成完整前端：
+正式窗口 `~/Applications/OpenLumind.app` 在 2026-12-03 曾因极简 `source-release` 前端接管而退化成图1的简洁聊天界面。用户确认这不是 v1.0.0 基线。已回滚到切换前的完整版本（`michael-ide` sha `dfbf7ade…`，含 layout-picker / ol_bootstrap / ol_agentbar，界面与图2一致），当时把发布链改回 `prepare_dist.sh` 从固定快照生成完整前端；该旧链已于 2026-12-19 Phase 4-B2 退役归档，当前发布链为纯源码 `src-next/` -> `dist-next/`：
 
-- `install_app.sh build`：调 `prepare_dist.sh` 产出 `app/dist`，用默认 `tauri.conf.json` + `tauri.browser-bridge.conf.json` 打包；不得用 `source-release` 极简前端或 `tauri.release-source.conf.json`。
-- 守卫 `source-release-wiring.test.mjs` 钉住"正式链用完整前端、不得被极简前端替换"，变异验证已过。
+- 当时守卫 `source-release-wiring.test.mjs` 钉住完整前端发布链；现已升级为钉住纯源码 `src-next/dist-next` 发布链，不再调用归档的 `prepare_dist.sh` 或 `source-release`。
 - 重新构建的包验证：完整前端特征齐全、极简特征为零、四个可执行文件齐、签名 `Lumind Local Signing`、标识 `ai.openlumind`。
 
-`source-release` 保留为极简候选实现和测试载体，不进正式包。模型设置：正式完整前端沿用网关代发的模型注册表（原 4 条 workbuddy 模型），与极简候选的 localStorage 直连配置不通用。
+`source-release` 曾保留为极简候选实现和测试载体，现已随旧链归档，不进正式包。模型设置：正式前端沿用网关代发的模型注册表（原 workbuddy 模型），与极简候选的 localStorage 直连配置不通用。
 
 ## 1.0 基线是什么
 
-v1.0.0 是完整对齐 0.14.31、复刻完成度约 90% 的版本，界面与图2一致——不是五步最小可用版本。下面五步是这套完整基线必须做到的核心流程，在 `~/Applications/OpenLumind.app` 上验收；界面由固定快照经 `prepare_dist.sh` 生成，不是 `source-release` 极简前端，也不是 `product/app/src` 旧窗口：
+v1.0.0 是完整对齐 0.14.31、复刻完成度约 90% 的版本，界面与图2一致——不是五步最小可用版本。下面五步是这套完整基线必须做到的核心流程，在 `~/Applications/OpenLumind.app` 上验收；当前界面来源为 `product/app/src-next/` 纯源码构建的 `dist-next/`（历史为固定快照经 `prepare_dist.sh` 生成），不是 `source-release` 极简前端，也不是 `product/app/src` 旧窗口：
 
 1. 打开应用，壳拉起随包网关，`/health` 是托管模式。
 2. 设置里能保存一组云端地址、密钥和模型名。密钥不回显，地址不能填 `127.0.0.1:8787`。
@@ -30,7 +31,7 @@ v1.0.0 是完整对齐 0.14.31、复刻完成度约 90% 的版本，界面与图
 
 （窗口拉回原本列在这一步，2026-12-01 21:2x 用户明确说「放弃坐标改动这个问题」，已从合同里去掉。）
 
-五步在完整基线包上验收通过（第 2 步错误弹窗按用户决定免验，第 5 步只验退出与端口释放）。`product/app/package.json`、`src-tauri/tauri.conf.json` 与 Cargo workspace 版本均为 `1.0.0`；release 包内 `CFBundleShortVersionString` 已核对为 `1.0.0`。发布链为固定快照完整前端（`prepare_dist.sh`）加壳加随包网关。
+五步在完整基线包上验收通过（第 2 步错误弹窗按用户决定免验，第 5 步只验退出与端口释放）。`product/app/package.json`、`src-tauri/tauri.conf.json` 与 Cargo workspace 版本均为 `1.0.0`；release 包内 `CFBundleShortVersionString` 已核对为 `1.0.0`。历史上发布链为固定快照完整前端（`prepare_dist.sh`）加壳加随包网关；当前发布链为纯源码 `src-next/` -> `dist-next/` 加壳加随包网关。
 
 ## 源码
 
@@ -38,12 +39,12 @@ v1.0.0 是完整对齐 0.14.31、复刻完成度约 90% 的版本，界面与图
 
 | 块 | 路径 |
 |---|---|
-| 界面 | `product/app/dist`，由 `prepare_dist.sh` 从 `product/release` 固定快照生成（完整 v1.0.0 基线） |
+| 界面 | `product/app/src-next/` 纯源码（`npm run build:next` 输出 `product/app/dist-next/`） |
 | 壳 | `product/app/src-tauri` |
 | 大脑 | `product/local_brain_gateway` |
 | 提示词、知识、技能 | `product/server` |
 
-`product/app/src` 是旧界面源码，`product/app/source-release` 是极简候选实现，两者都留在仓库里承载历史测试，退出默认打包、不删。要打开的界面是 `prepare_dist.sh` 打出的完整前端。
+`product/app/src` 是旧界面源码，只承载历史测试，退出默认打包、不删；`product/app/source-release/` 与旧补丁链已归档至 `design/archive/` 退役。要打开的界面是 `src-next/` 构建出的 `dist-next/`。
 
 工作区继续开在仓库根 `/Users/luobinger/projects/10.openlumind`。不新建项目目录，不把窗口切进 `product/`。构建入口和 `docker-compose.yml` 都在根上。
 
@@ -55,7 +56,7 @@ v1.0.0 是完整对齐 0.14.31、复刻完成度约 90% 的版本，界面与图
 
 ## 怎么打这个包
 
-要打开的包走 `install_app.sh build`：`prepare_dist.sh` 从固定快照 `product/release/frontend-baseline.zip` 生成完整前端 `app/dist`，再加壳和随包网关。不得改用极简 `source-release` 前端。
+要打开的包走 `install_app.sh build`：先执行 `npm run verify:next` 与 `npm run build:next` 生成纯源码前端 `product/app/dist-next/`，再加壳和随包网关；旧补丁链（`prepare_dist.sh`、`frontend-baseline.zip` 等）与极简 `source-release` 已归档退役，不得再用。
 
 `product/app/src` 是另一套旧窗口，不能拿它的构建替换当前应用。历史原件移出工作区后只存档，任何正常构建和运行都不读取它们。
 
@@ -102,7 +103,7 @@ v1.0.0 是完整对齐 0.14.31、复刻完成度约 90% 的版本，界面与图
 ## 顺序
 
 1. 把本文打成标签 `openlumind-baseline`。运行时已经在 `5336954`，不再单独提交。
-2. `install_app.sh build` 从固定快照打出完整前端 + 壳 + 随包网关的包。不跑 `build_source_frontend.sh`（旧界面预览），不用 `source-release` 极简前端替换正式包。
+2. （历史步骤）当时 `install_app.sh build` 从固定快照打出完整前端 + 壳 + 随包网关的包；当前改为 `src-next/` -> `dist-next/` 纯源码链，旧 `prepare_dist.sh` / `source-release` 已归档退役，不跑 `build_source_frontend.sh`（旧界面预览）。
 3. 按五步做进现在这个包的壳和网关，做完一步再做下一步。对照的就是 `~/Applications/OpenLumind.app`，不编 `product/app/src`，也不在界面打包文件上再打补丁。
 4. 五步都过，`version` 为 `1.0.0`（2026-12-02 已改）。
 5. 再把这条分支合进 `main`（`main` 是祖先，可快进）。**此步已于 2026-12-04 完成**：`dev` 快进合入 `main` 并推送 `origin/main` / `origin/dev`（代码尖端 `5b7365d`），`main` 另有文档同步提交；已装包与 `main` 代码同源。

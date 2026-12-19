@@ -1,6 +1,6 @@
 ---
 status: active
-verified_at: 2026-12-18
+verified_at: 2026-12-19
 source_of_truth: product/app/package.json
 ---
 
@@ -27,15 +27,17 @@ npm run verify:next
 bash product/recon/run_offline.sh
 ```
 
+> **离线门禁环境前提（2026-12-19 实测）**：干净无旧 `product/app/dist` 的 `2e35dbbd` 工作树为 104 文件、Python 1051/1051 + Node 19 = 1070/1070、rc=0（`test_runtime.py` 5/5）；物理残留旧 `product/app/dist` 的环境为 rc=1、135 文件、1093/1102、25 个唯一失败文件；强制模拟无 dist 分支但物理仍有旧 dist 时因 `test_runtime.py` 跑 7/7 得到 104 文件 1072/1072。三者不可混写。
+
 ## 2. 分阶段准出标准与变异验证
 
 | 阶段 | 准出硬门禁 | 变异验证（Mutation Check）要求 |
 | :--- | :--- | :--- |
 | **Phase 0** | `verify:next` 全绿；`GatewayClient`、`EventBus`、`Registry`、`Disposable`、`firstFrame` 单测全过 | 故意破坏分层导入、跨 feature 导入、循环依赖、白名单外 Tauri 导入、超过 1200 行及 IPC 失配，确认 `verify:arch` 与 `verify:ipc` 全部转红拦截 |
-| **Phase 1** | 2 × 4 × 3 网页预览矩阵全绿；`NSVisualEffectView` 回执门控、8 类卡片异常回退、`ErrorBoundary` 舱壁单测全过 | 破坏 `data-ol-material` 回执票据、卡片畸形输入保护与 `--ui-zoom` 首帧夹紧，确认对应测试必红 |
-| **Phase 2** | 对话流式 SSE + `/v1/stream/resume` 续传、`compact` 轻量请求、记忆与工具卡片端到端打通 | 断流注入、未授权令牌拦截、高频流式渲染隔离压测通过 |
-| **Phase 3** | Monaco / xterm / Three 懒加载 chunk 隔离验证通过；`ide` / `desktop` / `game` 三模式无内存泄漏（`Disposable` 计数归零） | 切换模式/卸载面板后验证订阅与定时器残留为 0 |
-| **Phase 4** | 全量 `npm test`、`cargo test --locked --lib`、`run_offline.sh` 与隔离实包验收全绿；获用户明确授权后切流并归档旧补丁链 | 切流前验证旧轨回滚点可用，切流后验证 `~/Applications/OpenLumind.app` 用户数据与设置零丢失 |
+| **Phase 1** | 2 × 4 × 2 网页预览矩阵全绿（明暗 × 4 配色 × IDE/Desktop 双模式；历史 2 × 4 × 3 含 Game 已移除）；`NSVisualEffectView` 回执门控、8 类卡片异常回退、`ErrorBoundary` 舱壁单测全过 | 破坏 `data-ol-material` 回执票据、卡片畸形输入保护与 `--ui-zoom` 首帧夹紧，确认对应测试必红。**现状：本地化空桩（`initLocale`/`loadMonacoNls` 空函数）未完成，Phase 1 仅部分完成** |
+| **Phase 2** | 对话流式 SSE + `/v1/stream/resume` 续传、`compact` 轻量请求、记忆与工具卡片端到端打通 | 断流注入、未授权令牌拦截、高频流式渲染隔离压测通过。**现状：部分完成，Agent 工具面 13/92（14.1%）** |
+| **Phase 3** | Monaco / xterm / Three 懒加载 chunk 隔离验证通过；`ide` / `desktop` 双模式无内存泄漏（`Disposable` 计数归零） | 切换模式/卸载面板后验证订阅与定时器残留为 0。**现状：代码已合入，未真机验收** |
+| **Phase 4** | 全量 `npm test`、`cargo test --locked --lib`、`run_offline.sh` 与隔离实包验收全绿；获用户明确授权后切流并归档旧补丁链 | 切流前验证旧轨回滚点可用，切流后验证 `~/Applications/OpenLumind.app` 用户数据与设置零丢失。**现状：2026-12-19 切流后因演示桩已回滚；旧链已退役归档（23 `patch_*.py` / 14 `ol_*.js`）；未重新切流，禁止未经明确指令重装** |
 
 ## 3. `~/.openlumind/` 联调副本隔离规程
 
@@ -44,7 +46,7 @@ bash product/recon/run_offline.sh
 
 ## 4. 阶段异地备份与无损回退检查单
 
-- **阶段备份**：每个 Phase 收口并验收通过后，经用户明确授权同步推送至 `origin/dev` 与 `origin/feat/frontend-pure-source`（`main` 保持冻结不触碰）。
+- **阶段备份（历史授权记录）**：2026-12-18 用户曾明确授权解冻 `dev`、快进合入并推送 `origin/dev`；该次授权不延续到后续轮次。当前本地 `dev` 与本地跟踪引用 `origin/dev` 同为 `b46392ec`（已含 Phase 4 切流提交 `8a793bd3`、`3f952e9a`），本地跟踪 `origin/feat/frontend-pure-source` 为 `901acaec`；这些只是本地跟踪引用，未联网 `fetch`，不代表远端实时。当前 `feat/frontend-pure-source` @ `2e35dbbd` 未合入 `dev`、未推送；`main` 保持冻结不触碰。
 - **无损回退**：
-  - Phase 0–3 期间：新轨文件全部位于 `src-next/` 与 `dist-next/`，旧轨 `prepare_dist.sh` 与 `dist/` 毫发无损，可随时切回 `dev` 或旧轨构建；
-  - 任何重装 `~/Applications/OpenLumind.app` 操作（仅限用户明确授权后）前必须保留 `.bak-*` 回滚点并清理旧 `.app` 构建残留。
+  - Phase 0–3 期间旧轨 `prepare_dist.sh` 与 `dist/` 的「双轨隔离」为历史方案；Phase 4-B2 已把旧链归档至 `design/archive/` 退役，旧 `product/app/dist` 不再是回退构建链，当前回退以应用备份 `.bak-*` 与已回滚的正式版为准；
+  - 任何重装 `~/Applications/OpenLumind.app` 操作（仅限用户明确授权后）前必须保留 `.bak-*` 回滚点并清理旧 `.app` 构建残留；本组未执行任何重装/打包。

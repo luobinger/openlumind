@@ -186,10 +186,10 @@ bash product/recon/run_offline.sh
 
 改完 `product/server/prompts/` 或前端之后，正式包不会自动更新。需要：
 
-1. `bash product/scripts/prepare_dist.sh` 重新生成 `product/app/dist`。
+1. `cd product/app && npm run verify:next && npm run build:next` 生成纯源码前端 `product/app/dist-next/`（旧 `prepare_dist.sh` / `product/app/dist` 已归档退役，不再可执行）。
 2. `bash product/scripts/install_app.sh build` 重新打包。
 3. `verify_bundle` 与 `run_offline.sh` 全绿。
-4. 用户同意后才 `install`。
+4. 用户明确同意后才 `install`；当前已装包处于切流后回滚状态，禁止未经明确指令重装/切流。
 
 ---
 

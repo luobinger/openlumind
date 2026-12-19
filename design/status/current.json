@@ -47,17 +47,20 @@
     }
   },
   "frontend_pure_source_phase1": {
-    "status": "completed",
+    "status": "partial",
     "branch": "feat/frontend-pure-source",
-    "verified_at": "2026-12-18",
+    "verified_at": "2026-12-19",
     "commits": ["1e33954f", "f40e98f1", "144c8866", "9dd7535f", "cb0e34ab", "cddb1956"],
     "scope": "Phase 1 宿主壳层、V3 设计系统、macOS 材质回执（ADR-008）、Solar 3D WebP 图标与 Radix UI 全窗口设置页及 App.tsx/main.tsx 微内核装配",
-    "web_preview": "亮/暗双主题、V3 四套配色、IDE/Desktop/Game 三模式、3D WebP 图标、全窗口设置页搜索/折叠/动态版本、既有 localStorage 键回读、0 控制台报错、0 横向溢出"
+    "web_preview": "亮/暗双主题、V3 四套配色、当时 IDE/Desktop/Game 三模式（Game 已于 6adee3b7 移除，当前 IDE/Desktop 双模式）、3D WebP 图标、全窗口设置页搜索/折叠/动态版本、既有 localStorage 键回读、0 控制台报错、0 横向溢出",
+    "known_gaps": [
+      "本地化空桩：app/firstFrame.ts 的 initLocale() 与 loadMonacoNls() 为空函数，无 i18n 运行时与 Monaco 本地化；语言设置仅持久化宿主偏好，不驱动界面语言（P1-7）"
+    ]
   },
   "frontend_pure_source_phase2": {
-    "status": "completed",
+    "status": "partial",
     "branch": "feat/frontend-pure-source",
-    "verified_at": "2026-12-18",
+    "verified_at": "2026-12-19",
     "commits": ["096f7155", "16f1a338", "08c5e366", "b93d0bc8", "5067aca8", "18af6688"],
     "scope": "Phase 2 对话主链（五层安全门禁、证据账本、termtask、Wave3 上下文/压缩/重放、ChatStore、8 类防闪烁卡片、ChatStreamView 与 chatOrchestrator）及 Kettu 浏览器实机验收 5 处缺陷根因修复",
     "checks": {
@@ -65,10 +68,14 @@
       "legacy_parity": "5 大保命矩阵 21/21",
       "legacy_data_readonly": "13 samples checked, 0 errors, original_dir_untouched: true"
     },
-    "web_preview": "Kettu 内嵌浏览器流式对话实机验收 + 5 处缺陷根因修复（单轮演示气泡去重、ol-summary/ol-kpi/ol-steps 卡片语法对齐、V3 阅读排版选择器与代码块防溢出、暗色门禁高对比与回执去重、上下文 token 实时估算）"
+    "web_preview": "Kettu 内嵌浏览器流式对话实机验收 + 5 处缺陷根因修复（单轮演示气泡去重、ol-summary/ol-kpi/ol-steps 卡片语法对齐、V3 阅读排版选择器与代码块防溢出、暗色门禁高对比与回执去重、上下文 token 实时估算）",
+    "known_gaps": [
+      "Agent 工具面仅 13/92 (14.1%) 完整实现；browser 58 action 缺 38；78 个工具未实现（含 terminal/mcp_server/fs 等名称错位）",
+      "静态业务 IPC 调用 231/556（含 office_addin_status）与 Agent 工具面分列，不代表全产品覆盖"
+    ]
   },
   "frontend_pure_source_phase3": {
-    "status": "completed",
+    "status": "code_landed_not_device_verified",
     "branch": "feat/frontend-pure-source",
     "verified_at": "2026-12-19",
     "commits": [
@@ -85,14 +92,21 @@
       "59e6f7eb"
     ],
     "scope": "Phase 3 工作台能力迁入（Monaco 按需分包、xterm 终端、Git/Worktree、ADR-002 内嵌浏览器、ADR-003 模型注册表/弹窗与 AgentBar、REA 与声明式工作流）、移除 Game 模式收敛 IDE/Desktop 双模式（6adee3b7）、P3-FIX 4 个 Bug 清零（064dacf5）及 UI-1/2/3 对照原版 7 张基准图 1:1 视觉对齐（主壳层/44px 顶栏/侧栏、对话空态与圆角悬浮输入卡、设置 4 分组与双缩略图预览卡）",
-    "web_preview": "对照原版 7 张基准图完成主壳层、44px 顶栏、3/2 列布局与侧栏、Monaco 主题、对话空态与圆角悬浮 ChatComposer、设置 4 分组与亮/暗双缩略图预览卡及可折叠分组 1:1 视觉对齐并实拍验收"
+    "web_preview": "对照原版 7 张基准图完成主壳层、44px 顶栏、3/2 列布局与侧栏、Monaco 主题、对话空态与圆角悬浮 ChatComposer、设置 4 分组与亮/暗双缩略图预览卡及可折叠分组 1:1 视觉对齐并实拍验收",
+    "native_verified": false,
+    "known_gaps": [
+      "全部证据为 Web 预览/隔离测试，真实桌面闭环未验收（毛玻璃、关闭隐藏、原生文件选择器/拖放/通知/TCC/快捷键、真实模型流式等）",
+      "UI-7 仅有限 Web 预览点测；UI-7B（9 文件）与 UI-7C（14 文件）未新增测试、缺交互证据；设置页/顶栏菜单/快捷键改键/Plan 执行按钮/工作台面板未逐个点测"
+    ]
   },
   "frontend_pure_source_phase4_b2": {
-    "status": "completed",
+    "status": "cutover_rolled_back",
     "branch": "feat/frontend-pure-source",
     "verified_at": "2026-12-19",
-    "installed_app_overwritten": true,
-    "scope": "默认桌面构建链（tauri.conf.json + install_app.sh）切流至 src-next/dist-next；旧补丁链（prepare_dist.sh、frontend-baseline.zip、patch_*.py、ol_*.js、source-release/）归档至 design/archive/；全量门禁与纯源码发布链守卫通过；已完成 Phase 4-C 覆盖安装"
+    "installed_app_overwritten": false,
+    "overwritten_then_rolled_back": true,
+    "rolled_back_from_sha256": "42dfeb99ceb51be74892b11eb408f1d7461621a7bce0285beb0b3f6850707812",
+    "scope": "默认桌面构建链（tauri.conf.json + install_app.sh）切流至 src-next/dist-next；旧补丁链归档至 design/archive/：归档 23 个 patch_*.py + 14 个 ol_*.js（原 prepare_dist.sh 调用的第 24 个 product/release/managed_bootstrap/patch_managed_models.py 属 managed_bootstrap，未归档），source-release/ 归档；全量门禁与纯源码发布链守卫通过；Phase 4-C 覆盖安装 42dfeb99… 后因演示桩已回滚至 83258131…dee4f，当前未安装纯源码包，禁止未经用户明确指令重新打包/重装/切流"
   },
   "frontend_pure_source_phase4": {
     "status": "in_progress_remediation",
@@ -106,14 +120,52 @@
     "data_backup_dir": "~/openlumind-backups/pre-cutover-20261219-075448",
     "signing": "Authority=Lumind Local Signing",
     "editable_documents": "规则、习惯及全局索引按 64 KiB 读写上限校验。缺失时独占创建并读回，读错禁存，普通新建沿用原子仅新建。新版专用保存传入 expectedContent，原文变化时保留草稿并拒绝覆盖。",
-    "wired_ipc_commands": "230/556",
+    "wired_ipc_commands": "231/556",
+    "wired_ipc_note": "静态业务调用（audit-next-ipc.mjs --json，2026-12-19 @ 2e35dbbd 实测）；较 P5-4 新增 1 条 office_addin_status（UI-7A 2dbf8638）；与 Agent 工具面 13/92 (14.1%) 分列，不代表全产品覆盖",
     "ipc_audit": {
       "method": "product/app/scripts/audit-next-ipc.mjs --ref 02de3b69 --json",
       "scope": "static business call sites excluding core/ipc, not native runtime coverage",
       "historical_manual": [46, 78, 142],
-      "recomputed": { "b46392ec": 50, "0cce7e43": 80, "359afd05": 143, "fc83ffde": 152, "P2-4": 156, "P3-3": 156, "P4-4": 215, "P5-4": 230 },
-      "remaining": 326,
+      "recomputed": { "b46392ec": 50, "0cce7e43": 80, "359afd05": 143, "fc83ffde": 152, "P2-4": 156, "P3-3": 156, "P4-4": 215, "P5-4": 230, "UI-7": 231 },
+      "added_in_ui7": ["office_addin_status"],
+      "remaining": 325,
       "plugins": { "packages": 6, "methods": 18, "added_packages": 4, "added_methods": 16, "core_drag_drop_events": 1 }
+    },
+    "agent_tool_surface": {
+      "catalog_tools": 92,
+      "implemented": 13,
+      "percent": "14.1%",
+      "partial": 1,
+      "browser_actions_total": 58,
+      "browser_actions_missing": 38,
+      "unimplemented": 78,
+      "method": "tool-parity.mjs 内存桩逐个以合法参数调用 tools_01431.json",
+      "note": "与 IPC 231/556 分列，不代表全产品覆盖"
+    },
+    "modes": {
+      "layout": ["ide", "desktop"],
+      "layout_note": "michael-ide.ui-mode；Game 已于 6adee3b7 移除；顶栏切换文案 代码/对话；设置 界面模式 文案 编辑器/智能体",
+      "execution_menu": ["Ask", "Agent", "Plan"],
+      "menu_note": "顶栏菜单项按布局模式过滤：Desktop 隐藏 IDE 专用项，增加 连接远程机器… 与工具菜单 打开 Git，侧栏切换文案区分 文件管理器/会话列表"
+    },
+    "commit_window": {
+      "snapshot": "2e35dbbd",
+      "since_p5_4": { "range": "4a04d9ae..2e35dbbd", "commits": 23, "merges": 7 },
+      "ui7": { "range": "4fe64790..2e35dbbd", "commits": 15, "merges": 7 }
+    },
+    "ui7_verification": {
+      "limited_spot_check": "审核在 Web 预览仅点测输入框执行方式菜单（Ask/Agent/Plan 鼠标、方向键、回车、Esc、390 窄屏、0 报错）与 语气与压缩 弹层",
+      "test_files": 4,
+      "tests": "39/39 通过（源码文本断言为主）",
+      "branch_7b": "9 文件，未新增测试文件，缺交互证据",
+      "branch_7c": "14 文件，未新增测试文件，缺交互证据",
+      "not_clicked": ["设置页", "顶栏菜单", "快捷键改键", "Plan 执行按钮", "工作台面板"],
+      "plan_execute_needs_real_gateway": true
+    },
+    "offline_gate": {
+      "with_old_dist": "rc=1, 135 files, Python 1074/1083 + Node 19 = 1093/1102, 25 unique failing files (audit/isolated copy)",
+      "clean_no_dist_real": "rc=0, 104 files, Python 1051/1051 + Node 19 = 1070/1070, test_runtime 5/5 (本组隔离 worktree 实测)",
+      "simulated_no_dist": "104 files, Python 1053/1053 + Node 19 = 1072/1072; test_runtime 7/7 because physical old dist still present (script simulation; not real clean tree)"
     },
     "workbench_preview": {
       "branch": "feat/p24-workbench-fidelity",
@@ -214,20 +266,20 @@
     },
     "desktop_runtime_verified": false,
     "audit_doc": "design/frontend-next/parity-gap-audit.md",
-    "scope": "P2-1 至 P2-4 接入通知、拖放、更新、偏好、记忆与规则、受限子代理、会话全文定位及窄栏与右键菜单。隔离原生开发验收部分通过，更新端点未配置。build_source_commit 指此前已撤回的切流包。"
+    "scope": "路线 A 自 P2-1 至 P2-4 起步，后续推进至 P5-4 与 UI-4/UI-6/UI-7（当前 2e35dbbd，见 ipc_audit/commit_window/ui7_verification）；隔离原生开发验收部分通过，完整桌面闭环未通过，更新端点未配置。build_source_commit 指此前已撤回的切流包。"
   },
   "rollback_backup": "~/Applications/OpenLumind.app.bak-20261219-080104",
   "latest_session_log": "design/status/session_log_2026-12-19_前端纯源码化重构Phase4切流与正式覆盖安装收口.md",
-  "latest_session_title": "2026-12-19 前端纯源码化重构 Phase 4 记录（切流已回滚，路线 A 整改至 P2-4）",
+  "latest_session_title": "2026-12-19 前端纯源码化重构 Phase 4 记录（切流已回滚；审核基线勘误至 2e35dbbd）",
   "source_branch": "feat/frontend-pure-source",
   "installed_source_commit": "10dc9af1025af6bbdc33310288fc751cb2b60bef",
   "previous_installed_source_commit": "8a793bd369740296f8fd03effe92f15a55fb9f0b",
-  "latest_code_commit": "feat/frontend-pure-source（P5-4 合入 P5-1 b7128cfa + P5-2 75ecabf8 + P5-3 9363700c 并完成全量总装配）",
+  "latest_code_commit": "feat/frontend-pure-source @ 2e35dbbd（P5-4 后合入 UI-4/UI-6/UI-7：4a04d9ae..HEAD 23 提交 / 7 合并；4fe64790..HEAD 15 提交 / 7 合并）",
   "active_worktree_branch": "feat/frontend-pure-source",
-  "active_worktree_base_commit": "795ba5cd",
+  "active_worktree_base_commit": "2e35dbbd",
   "source_base_commit": "802732af",
-  "status_closeout_commit": "P5-4 合入 P5-1/P5-2/P5-3、完成全量总装配、IPC 覆盖率跃升至 230/556、跑通全量门禁并清理 4 个旧工作树",
-  "head_policy": "feat/frontend-pure-source 已合入 P5-1/P5-2/P5-3 并完成 P5-4 全量总装配（230/556, +15）。正式包保持回滚 83258131…dee4f，暂不打包，待用户确认后打隔离 OpenLumind Next.app 真机试驾；dev/main/origin 不动。",
+  "status_closeout_commit": "审核基线勘误：feat/frontend-pure-source @ 2e35dbbd；静态 IPC 231/556（+office_addin_status），Agent 工具面 13/92（14.1%）分列；旧链归档 23 patch / 14 ol_*.js 并退役；切流后已回滚；Phase 1 本地化空桩、Phase 2 部分完成、Phase 3 未真机验收",
+  "head_policy": "feat/frontend-pure-source @ 2e35dbbd 已合入 P5-4 与 UI-4/UI-6/UI-7；静态 IPC 231/556（较 P5-4 +1 office_addin_status），Agent 工具面 13/92（14.1%）另计，不代表全产品覆盖；正式包保持回滚 83258131…dee4f，旧链已退役（归档 23 patch + 14 ol_*.js），暂不打包/重装/切流。main 冻结；本地 dev 与跟踪 origin/dev 同为 b46392ec（含切流提交，不含 2e35dbbd），本地跟踪 origin/feat 为 901acaec，未联网 fetch 不代表远端实时；12-18 授权不延续，本轮未合并/推送。",
   "previous_head_policy": "当时已装应用 ~/Applications/OpenLumind.app（2026-12-18 覆盖安装）已对齐 feat/skills-delivery-bundle @ 68650958（lumind-ide 3b22a8b6…、openlumind-brain 1c2c18d3…、openlumind-browser-host e95f1984…、automation-server c8ffe35c…，resource_version 70f1a1aa…，回滚点 OpenLumind.app.bak-20261218-120057）；在 e476272a 基础上合入记忆系统 M1/M2/M4 策略与批处理修复及凭据扫描/去重门槛（e450e885）和 M3 辅助请求协议转换（68650958）；回归门禁、真机 /health HTTP 200 与用户真机端到端验收确认正常运行；未推送；dev (7a0caad1) 与 main (6dc2a70e) 保持冻结。",
   "prompt_enhancement_2026_12_18": {
     "status": "installed",
@@ -582,20 +634,29 @@
       "main"
     ],
     "status": "frozen",
-    "reason": "Phase 4 首次切流已回滚。当前整改仅限本地 feat/frontend-pure-source，历史同步记录不代表本轮推送授权。",
-    "rule": "main 继续冻结。本轮不得改动 dev、main 或 origin。",
+    "reason": "Phase 4 首次切流已回滚。当前整改仅限本地 feat/frontend-pure-source；main 继续冻结；2026-12-18 对 dev 解冻与推送 origin/dev 的授权属于当次，不延续到本轮。",
+    "rule": "main 继续冻结。本轮不得改动 dev、main 或 origin、不得推送。",
     "merge_gate": [
       "Rust 单测（cargo test --locked --lib）",
       "前端回归（product/app npm test）全绿",
-      "完整 run_offline.sh 全绿",
+      "完整 run_offline.sh 全绿（当前数字与旧 dist 前提见 latest_verified_measurements.offline_gate）",
       "文档与仓库卫生门禁（test_doc_links / test_repo_hygiene / test_status_consistency）全绿",
       "无已知 P0/P1"
     ],
-    "approved_by": "用户（2026-12-15 冻结 dev/main；2026-12-18 明确授权解冻 dev、快进合入 feat/skills-delivery-bundle 并推送 origin/dev，main 仍冻结）"
+    "approved_by": "用户（2026-12-15 冻结 dev/main；2026-12-18 明确授权解冻 dev、快进合入 feat/skills-delivery-bundle 并推送 origin/dev，main 仍冻结；当次授权不延续）",
+    "local_refs_observed": {
+      "head": "2e35dbbd",
+      "dev": "b46392ec",
+      "origin_dev_tracking": "b46392ec",
+      "origin_feat_tracking": "901acaec",
+      "main": "6dc2a70e",
+      "origin_main_tracking": "6dc2a70e",
+      "note": "本地跟踪引用观测（未联网 fetch，不代表远端实时）：本地 dev 与跟踪 origin/dev 已含 Phase 4 切流提交 8a793bd3、3f952e9a，但不含 2e35dbbd（HEAD 领先 dev 52 提交、领先跟踪 origin/feat 31 提交）。"
+    }
   },
-  "source_delivery": "P3-3 已将 P3-1（2b82e6be ← f63482b1）与 P3-2（948be3f7 ← 7dab99d4）合入本地 feat/frontend-pure-source，未推送。暂不打包，待用户确认后打隔离 OpenLumind Next.app 真机试驾。",
+  "source_delivery": "feat/frontend-pure-source @ 2e35dbbd 已合入 P5-4 与 UI-4/UI-6/UI-7（4a04d9ae..HEAD 23 提交/7 合并；4fe64790..HEAD 15 提交/7 合并），未合并、未推送。静态 IPC 业务调用 231/556（+office_addin_status），Agent 工具面 13/92（14.1%）另计；Phase 1 本地化空桩、Phase 2 部分完成、Phase 3 未真机验收；旧链已退役归档，正式包保持切流后回滚，暂不打包/重装/切流。",
   "previous_source_delivery": "原 feat/skills-delivery-bundle 已于 2026-12-18 对齐 ~/Applications/OpenLumind.app（83258131…，含 10dc9af1 全部改动），经门槛验证后快进合入 dev 并推送至 origin/dev（390dee6e）；feat/skills-delivery-bundle 及临时 worktree/stash 已清理。",
-  "source_vs_installed": "已装包保持回滚 83258131…dee4f，暂不打包。源码已合入 P3-1（7 大回环 SSE 闭环与 2 处根因修复）及 P3-2（DAP 调试面板与运行当前文件，数据库工具/语音仍诚实禁用）；去重 IPC 156/556。待用户确认后打隔离 OpenLumind Next.app 真机试驾（仍需实测真实付费/本地模型效果、系统文件选择器、原生拖放与失焦通知权限）。",
+  "source_vs_installed": "已装包保持回滚 83258131…dee4f，暂不打包/重装。源码 @ 2e35dbbd：静态 IPC 业务调用 231/556（较 P5-4 +1 office_addin_status），Agent 工具面 13/92（14.1%）另计，不代表全产品覆盖；旧补丁链已归档退役（23 patch + 14 ol_*.js）；Phase 1 本地化空桩、Phase 2 部分完成、Phase 3 代码合入但未真机验收；UI-7 仅有限 Web 预览点测、7B/7C 缺交互证据。",
   "previous_source_vs_installed": "源码领先已装包：~/Applications/OpenLumind.app 仍为 kettu/openlumindapp-2f7fa22 @ 2f7fa22（lumind-ide a89af631…）；feat/skills-delivery-bundle 领先已装包（含 239bd42c 图片成品验收修复与 8bb9d361 Phase 1 CSS 层次优化），隔离 worktree kettu/ui-phase2-transparency @ ec36f440 额外包含 Phase 2.1 macOS 原生窗口透明与 Sidebar 材质链路；主工作区既有 website/ 并发改版未纳入；dev 7a0caad1 / main 6dc2a70e 冻结且未推送。",
   "ui_phase1_phase2_material_2026_12_17": {
     "verified_at": "2026-12-17",
@@ -931,15 +992,21 @@
   },
   "latest_verified_measurements": {
     "verified_at": "2026-12-19",
-    "scope": "P2-4 后续隔离原生开发验收，完整桌面闭环未通过。",
-    "source_ref": "git log -1 -- design/status/current.json",
-    "verify_next": { "typecheck_errors": 0, "ipc": "556/556", "architecture_files": 218, "violations": 0, "build": "passed" },
-    "frontend_targeted": { "files": 4, "passed": 65, "failed": 0 },
-    "npm_test": { "passed": 4439, "failed": 0, "skipped": 3 },
-    "cargo_test_lib": { "passed": 994, "failed": 0, "ignored": 27, "editable_docs": 6 },
-    "automation_framework": { "passed": 95, "failed": 0, "ignored": 13 },
-    "run_offline": { "files": 104, "python": 1051, "node": 19, "passed": 1070, "total": 1070, "status": "ALL GREEN" },
-    "note": "私有开发副本运行 Tauri WebView 自测。未打包，未连接在用的 8787。Rust 临时目录需避开 .git 路径段。"
+    "scope": "feat/frontend-pure-source @ 2e35dbbd 基线；完整桌面闭环未通过，切流后已回滚。",
+    "source_ref": "git rev-parse HEAD (2e35dbbd) + 2026-12-19 审核与本组复核",
+    "verify_next": { "typecheck_errors": 0, "ipc": "556/556", "architecture_files": 275, "violations": 0, "build": "passed" },
+    "npm_test": { "total": 4567, "failed": 0, "audit_main_tree": { "passed": 4566, "skipped": 1 }, "clean_worktree_measured": { "passed": 4565, "skipped": 2, "extra_skip": "需 dist-src 的 Vite 源码构建散文守卫" } },
+    "cargo_test_lib": { "passed": 994, "failed": 0, "ignored": 27, "source": "审核引用，本组未重跑" },
+    "automation_framework": { "passed": 95, "failed": 0, "ignored": 13, "source": "历史记录/审核引用" },
+    "run_offline": {
+      "clean_no_dist_real": { "files": 104, "python": 1051, "node": 19, "passed": 1070, "total": 1070, "rc": 0, "test_runtime": "5/5", "status": "ALL GREEN", "source": "本组在隔离 worktree 实测（无 product/app/dist）" },
+      "with_old_dist": { "files": 135, "python_passed": 1074, "python_total": 1083, "node": 19, "passed": 1093, "total": 1102, "rc": 1, "unique_failing_files": 25, "source": "审核/隔离副本实测（/tmp/ol-c-1797687511/baseline/run-with-old-dist.log）" },
+      "simulated_no_dist": { "files": 104, "python": 1053, "node": 19, "passed": 1072, "total": 1072, "test_runtime": "7/7（物理上仍有 app/dist，多跑 rollback、rounds 两组）", "source": "脚本模拟，不是真实干净树实测" },
+      "note": "三组数字必须区分：真实无 dist 104/1070；旧 dist 残留 135/1093/1102 rc=1（25 唯一失败文件）；脚本模拟 104/1072。本组未修改 run_offline.sh 或测试阈值。"
+    },
+    "ipc_audit": { "count": 231, "total": 556, "percent": "41.5%", "added_since_p5_4": ["office_addin_status"], "remaining": 325, "plugins": "6 packages / 18 methods / core drag-drop 1" },
+    "agent_tool_surface": { "implemented": 13, "total": 92, "percent": "14.1%", "browser_partial_missing": 38, "unimplemented": 78 },
+    "note": "本组实测：audit-next-ipc (231/556)、tool-parity (13/92)、hygiene tests、git counts、offline clean；其余为审核/历史引用，未在本组重跑。未打包、未重装、未连接真实用户数据或 8787。"
   },
   "previous_verified_measurements_390dee6e": {
     "verified_at": "2026-12-18",

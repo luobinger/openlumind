@@ -1,6 +1,6 @@
 ---
 status: active
-verified_at: 2026-12-18
+verified_at: 2026-12-19
 source_of_truth: product/app/src-next/styles/tokens.css
 ---
 
@@ -48,3 +48,7 @@ source_of_truth: product/app/src-next/styles/tokens.css
 | **明暗主题（2）** | `light` / `dark` |
 | **静奢阅读配色（4）** | 画廊三原 / 宋瓷绯陶 / 霁紫鎏金 / 单色 |
 | **应用模式（2）** | `ide` / `desktop`（已按 2026-12-19 产品决策收敛为 `IDE` / `Desktop` 双模式，移除 `Game` 模式） |
+
+> **模式与菜单口径**：上述「应用模式（2）」是布局模式（`michael-ide.ui-mode`），顶栏切换文案为「代码」/「对话」；对话框内的执行方式菜单有 **3 项**（`Ask` / `Agent` / `Plan`），与布局模式不同。顶栏菜单项按布局模式过滤：IDE 专用项（新建文件/保存/撤销/查找/文件管理器/实时预览等）在 Desktop 隐藏，Desktop 另有「连接远程机器…」并在工具菜单增加「打开 Git」，侧栏切换文案也按模式区分。
+>
+> **验证边界（2026-12-19 @ `2e35dbbd`）**：UI-7 合并后只对输入框执行方式菜单与「语气与压缩」弹层做过有限 Web 预览点测；UI-7B（9 文件）与 UI-7C（14 文件）未新增测试文件、缺交互证据；设置页、顶栏菜单、快捷键改键、Plan 执行按钮与工作台面板未逐个点测，Plan「只读方案 → 显式确认执行」需真实网关，未实测。Phase 3/UI-1/2/3 的网页实拍不能替代真机 Tauri 验收。

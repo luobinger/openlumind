@@ -7,6 +7,12 @@ source_of_truth: product/app/src-tauri/tauri.next.conf.json
 # Phase 4 第二步：纯源码前端切流与旧轨退役方案
 
 > 本文档记录 Phase 4 第一步实查的 Rust 运行时隔离机制，以及经用户明确授权后执行 Phase 4 第二步（默认桌面构建切流、旧补丁链退役、`~/Applications/OpenLumind.app` 覆盖安装）的操作规程、安全备份与无损回退锚点。
+>
+> **现状纠偏（2026-12-19，依据 `2e35dbbd` 与现有审核）**
+> - **切流后已回滚**：Phase 4-C 覆盖安装的 `42dfeb99…` 因真实桌面端仍含演示桩，`~/Applications/OpenLumind.app` 已回滚至上一版可用正式版（`83258131…`，见 [current.json](../status/current.json)）；**禁止未经用户明确指令重新打包/重装**，切流需另行确认。
+> - **旧链已退役，归档实数 23/14**：归档到 `design/archive/legacy-frontend-patch/patches/` 的 `patch_*.py` 为 **23 个**、`scripts/ol_*.js` 为 **14 个**；原 `prepare_dist.sh` 调用的第 24 个补丁 `product/release/managed_bootstrap/patch_managed_models.py` 属 managed_bootstrap，未归档。下文「24 个补丁 / 15 个脚本」为归档前口径，已按审核订正。
+> - **分支事实**：本地 `dev` 与本地跟踪引用 `origin/dev` 同为 `b46392ec`（含切流提交 `8a793bd3`、`3f952e9a`），不含当前 `HEAD`（`2e35dbbd`，领先 `dev` 52 个提交）；本地跟踪 `origin/feat/frontend-pure-source` 为 `901acaec`（`HEAD` 领先 31 个提交）。这些是本地跟踪引用观测，未联网 `fetch`，不代表远端实时；`main`/`origin/main` 冻结于 `6dc2a70e`。2026-12-18 用户对 `dev` 解冻与推送 `origin/dev` 的授权仅属当次，不延续到后续轮次。
+> - **离线门禁数字**：旧 `product/app/dist` 残留环境 135 文件 1093/1102 rc=1（25 个唯一失败文件）；无 dist 干净树真实运行 104 文件 1070/1070（`test_runtime.py` 5/5）；脚本模拟无 dist 分支 104 文件 1072/1072（因物理旧 dist 存在使 `test_runtime.py` 跑 7/7，差 2）。详见 [接线审计](parity-gap-audit.md)。
 
 ## 1. Rust 运行时隔离机制实查结论
 
@@ -66,10 +72,10 @@ ls -la "$HOME/.tauri/lumind-ide.key" 2>/dev/null || true
 
 ## 3. `product/app/test/source-release-wiring.test.mjs` 升级计划
 
-当前 `product/app/test/source-release-wiring.test.mjs` 第 30–45 行钉死了 `install_app.sh build` 必须调用 `prepare_dist.sh`、禁止使用 `source-release` 极简前端。待切流授权后，按以下方式升级该守卫测试（不降低安全校验强度）：
+切流前 `product/app/test/source-release-wiring.test.mjs` 曾钉死 `install_app.sh build` 必须调用 `prepare_dist.sh`、禁止使用 `source-release` 极简前端。Phase 4-B2 后已按下列方式升级（现状：已落地）：
 
-1. **切换构建链断言**：将“必须调用 `prepare_dist.sh`”更新为断言 `install_app.sh build` 调用 `npm run verify:next` 与 `npm run build:next`（或 `tauri.next.conf.json` / 合并后的主配置 `frontendDist: "../dist-next"`），继续保留对 3 个 sidecar（`automation-server`、`openlumind-brain`、`openlumind-browser-host`）与 `clean_build_artifacts.sh --yes` 的强制检查。
-2. **保留运行时接线与防回退守卫**：将源码文本断言目标从 `source-release/main.js` 迁移/并入对 `src-next/` 关键入口与 `verify:ipc` / `verify:arch` 门禁的守卫，继续禁止重新引用 `frontend-baseline`、`dist-src`、`code.mrday.one` 或 `product/sources`。
+1. **切换构建链断言**：断言 `install_app.sh build` 调用 `npm run verify:next` 与 `npm run build:next`，主配置 `frontendDist: "../dist-next"`、`beforeBuildCommand: "npm run build:next"`，并继续保留对 3 个 sidecar（`automation-server`、`openlumind-brain`、`openlumind-browser-host`）与 `clean_build_artifacts.sh --yes` 的强制检查；禁止调用已归档的 `prepare_dist.sh`/`source-release/vite.config.js`/`tauri.release-source.conf.json`。
+2. **保留运行时接线与防回退守卫**：源码文本断言已迁移到 `src-next/` 关键入口与 `verify:ipc` / `verify:arch` 门禁，继续禁止重新引用 `frontend-baseline`、`dist-src`、`code.mrday.one` 或 `product/sources`。
 
 ---
 
@@ -79,17 +85,18 @@ ls -la "$HOME/.tauri/lumind-ide.key" 2>/dev/null || true
 
 | 旧轨资产 | 当前路径 | 退役/归档目标 | 说明 |
 | :--- | :--- | :--- | :--- |
-| 官方前端基线压缩包 | `product/release/frontend-baseline.zip` | `design/archive/legacy-frontend-patch/frontend-baseline.zip` | 切流稳定并保留 1 个迭代观察期后可评估是否清理大文件 |
-| 24 个旧前端 Python 补丁 | `product/release/frontend/patch_*.py` | `design/archive/legacy-frontend-patch/patches/` | 退出 `prepare_dist.sh` 链路 |
-| 15 个旧注入 JS 脚本 | `product/release/frontend/ol_*.js` | `design/archive/legacy-frontend-patch/scripts/` | 由 `src-next/` 原生实现替代 |
-| 旧版极简源码候选 | `product/app/source-release/` | `design/archive/legacy-source-release/` | 已被 `src-next/` 完全取代 |
+| 官方前端基线压缩包 | `product/release/frontend-baseline.zip` | `design/archive/legacy-frontend-patch/frontend-baseline.zip` | 已归档；切流稳定并保留 1 个迭代观察期后可评估是否清理大文件 |
+| 23 个旧前端 Python 补丁 | `product/release/frontend/patch_*.py` | `design/archive/legacy-frontend-patch/patches/` | 已归档退出 `prepare_dist.sh` 链路；原第 24 个 `managed_bootstrap/patch_managed_models.py` 未归档、属 managed_bootstrap |
+| 14 个旧注入 JS 脚本 | `product/release/frontend/ol_*.js` | `design/archive/legacy-frontend-patch/scripts/` | 已归档；由 `src-next/` 原生实现替代 |
+| 旧版极简源码候选 | `product/app/source-release/` | `design/archive/legacy-source-release/` | 已归档，已被 `src-next/` 完全取代 |
 | 旧补丁说明文档与映射表 | `design/` 下相关旧补丁文档 | `design/archive/legacy-frontend-patch/docs/` | 同步更新 `INDEX.md` 与 `design/status/current.json` |
 
 ### 可无损回退锚点
 
-- **`dev` 分支基线**：`802732af`
+- **本地 `dev` / 跟踪 `origin/dev`**：`b46392ec`（含切流提交 `8a793bd3`、`3f952e9a`；本地跟踪引用，不代表远端实时）
 - **`main` 分支冻结快照**：`6dc2a70e`
-- **已装应用回滚点**：`~/Applications/OpenLumind.app.bak-*`（由 `bash product/scripts/install_app.sh install` 自动生成，可通过 `bash product/scripts/install_app.sh rollback` 一键恢复）
+- **当前 `feat/frontend-pure-source` 审计快照**：`2e35dbbd`（未合入 `dev`、未推送）
+- **已装应用回滚点**：`~/Applications/OpenLumind.app.bak-*`（由 `bash product/scripts/install_app.sh install` 自动生成，可通过 `bash product/scripts/install_app.sh rollback` 一键恢复）；当前应用已回滚至上一版可用正式版，回滚点与 SHA 见 [current.json](../status/current.json)
 
 ---
 
@@ -106,6 +113,6 @@ ls -la "$HOME/.tauri/lumind-ide.key" 2>/dev/null || true
 Phase 4 第一步仅在隔离 worktree 内完成配置与验证，**以下高影响动作均未执行，需用户明确拍板授权后方可依次推进**：
 
 - [x] **动作 1（代码与测试切流）**：收口第 5 节 2 处极小 UI 细节与 1 处离线探活提示（Phase 4-B1 `3f952e9a`）；修改 `product/app/src-tauri/tauri.conf.json`（`frontendDist` -> `../dist-next`）与 `product/scripts/install_app.sh` 默认构建链，并升级 `product/app/test/source-release-wiring.test.mjs`（Phase 4-B2）。
-- [x] **动作 2（旧轨资产归档退役）**：将 `frontend-baseline.zip`、24 个 `patch_*.py`、15 个 `ol_*.js`、`source-release/` 与 `prepare_dist.sh` 归档至 `design/archive/`（Phase 4-B2）。
-- [x] **动作 3（用户数据备份与覆盖安装）**：已完成 `~/.openlumind/` 与 `Application Support/ai.openlumind` 只读时间戳备份（`~/openlumind-backups/pre-cutover-20261219-075448`），并运行 `install_app.sh build && install_app.sh install` 完成 `~/Applications/OpenLumind.app` 正式覆盖安装（`lumind-ide` SHA256 `42dfeb99ceb51be74892b11eb408f1d7461621a7bce0285beb0b3f6850707812`，签名 `Authority=Lumind Local Signing`，回滚点 `~/Applications/OpenLumind.app.bak-20261219-080104`）。
-- [x] **动作 4（分支合并与远端推送）**：Phase 4-D 已完成最终状态文档收口与卫生门禁，将 `feat/frontend-pure-source` 无冲突快进合入本地 `dev`，同步推送 `origin/dev` 与 `origin/feat/frontend-pure-source`，并清理全部临时 worktree 与已合入的临时 `kettu/*` 本地分支；`main`（`6dc2a70e`）继续保持冻结。
+- [x] **动作 2（旧轨资产归档退役）**：已将 `frontend-baseline.zip`、归档的 **23 个** `patch_*.py`、**14 个** `ol_*.js`、`source-release/` 与 `prepare_dist.sh` 归档至 `design/archive/`（Phase 4-B2）；`product/release/managed_bootstrap/patch_managed_models.py` 未归档，仍属 managed_bootstrap。
+- [x] **动作 3（用户数据备份与覆盖安装）**：已完成 `~/.openlumind/` 与 `Application Support/ai.openlumind` 只读时间戳备份（`~/openlumind-backups/pre-cutover-20261219-075448`），并运行 `install_app.sh build && install_app.sh install` 完成 `~/Applications/OpenLumind.app` 覆盖安装（`lumind-ide` SHA256 `42dfeb99ceb51be74892b11eb408f1d7461621a7bce0285beb0b3f6850707812`，签名 `Authority=Lumind Local Signing`，回滚点 `~/Applications/OpenLumind.app.bak-20261219-080104`）。**后续因真实桌面端仍含演示桩已回滚至上一版可用正式版（`83258131…`）；当前不得重新打包/重装，切流需用户另行确认。**
+- [x] **动作 4（分支合并与远端推送）**：Phase 4-D 当时的记录为状态文档收口、将 Phase 4 切流提交快进合入本地 `dev` 并清理临时 worktree/分支。按现有本地引用核对：本地 `dev` 与本地跟踪引用 `origin/dev` 同为 `b46392ec`（含切流 `8a793bd3`、`3f952e9a`），本地跟踪 `origin/feat/frontend-pure-source` 为 `901acaec`（P3-3）；当前 `feat/frontend-pure-source` @ `2e35dbbd` 未合入 `dev`、未推送（领先 `dev` 52 提交、领先跟踪 `origin/feat` 31 提交）。未联网 `fetch`，不代表远端实时；2026-12-18 的授权不延续到后续轮次；`main`（`6dc2a70e`）继续保持冻结。
