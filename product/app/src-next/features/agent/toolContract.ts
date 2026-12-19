@@ -134,6 +134,12 @@ export const WIRED_TOOL_CONTRACTS: Readonly<Record<string, ToolContractEntry>> =
     planReadOnly: true,
     gaps: ["depth 递归深度未映射：只返回一层目录项"],
   },
+  load_guide: {
+    name: "load_guide",
+    status: "complete",
+    planReadOnly: true,
+    gaps: [],
+  },
   lsp: {
     name: "lsp",
     status: "partial",
@@ -553,7 +559,7 @@ const IMPLEMENTED_TOOL_NAMES: ReadonlySet<string> = new Set([
   "terminal", "fs", "mcp_server", "git", "lsp", "update_plan",
   ...AGENT_TASK_TOOL_NAMES,
   // 上下文工具（P1-9）
-  "memory", "remember", "skill", "read_skill", "saveskill", "save_skill", "advisor",
+  "memory", "remember", "skill", "read_skill", "load_guide", "saveskill", "save_skill", "advisor",
   ...BROWSER_TOOL_NAMES,
   ...TERMINAL_TASK_TOOL_NAMES,
   ...MCP_TOOL_NAMES,
@@ -739,6 +745,35 @@ function checkBrowser(raw: Record<string, unknown>, type: string): ToolCapabilit
   return ALLOWED;
 }
 
+/**
+ * 目录 `load_guide` 只有 `id` 一个参数；指南正文与 id 清单归网关（prompt_graph），
+ * 前端不复制、不校验 id 是否已知（未知 id 由网关明确回应）。
+ * 旧网关 plan_tail 也读 `name`/`guide` 字段兼容旧客户端，但 Next 只接受目录声明的 `id`，
+ * 多余字段明确拒绝，避免前端一侧执行了一条网关按另一字段理解的调用。
+ */
+function checkLoadGuide(raw: Record<string, unknown>, context: ToolCapabilityContext): ToolCapabilityDecision {
+  const mode = String(context.gatewayMode ?? "").trim().toLowerCase();
+  if (mode === "chat" || mode === "ask") {
+    return deny("ASK_MODE_NO_TOOLS", "Ask 模式不执行工具，已拦截“load_guide”。未执行。");
+  }
+  if (mode && !["agent", "ui", "plan"].includes(mode)) {
+    return deny("MODE_TOOL_DISABLED", `load_guide 在模式 "${mode}" 下未下发且未接通。未执行。`);
+  }
+  const extra = Object.keys(raw)
+    .filter((key) => key !== "type" && key !== "id")
+    .sort();
+  if (extra.length > 0) {
+    return deny(
+      "UNSUPPORTED_TOOL_ARGUMENT",
+      `load_guide 只接受 id 参数，收到多余参数：${extra.join(", ")}。未执行。`,
+    );
+  }
+  if (typeof raw.id !== "string" || raw.id.trim().length === 0) {
+    return deny("INVALID_TOOL_ARGUMENTS", "load_guide 需要非空的字符串 id 参数。未执行。");
+  }
+  return ALLOWED;
+}
+
 function checkAgentTask(
   raw: Record<string, unknown>,
   context: ToolCapabilityContext,
@@ -824,6 +859,7 @@ export function checkToolCapability(
   if (type === "mcp_server") return checkMcpServer(normalized);
   if (type === "git") return checkGit(normalized);
   if (type === "lsp") return checkLsp(normalized);
+  if (type === "load_guide") return checkLoadGuide(normalized, context);
   if (type === "browser" || type.startsWith("browser_")) return checkBrowser(normalized, type);
   if (AGENT_TASK_TOOL_NAMES.has(type)) return checkAgentTask(normalized, context);
   if (isMcpToolType(type)) return checkMcp(normalized, type);

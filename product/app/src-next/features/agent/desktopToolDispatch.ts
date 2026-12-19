@@ -448,6 +448,42 @@ export function createDesktopToolDispatch(options: CreateDesktopToolDispatchOpti
           }, sessionId);
         }
 
+        case "load_guide": {
+          // 目录 load_guide 只有 id 参数；正文由网关按对话历史里的 tool_call 在后续请求
+          // 中附带（prompt_modules::plan_tail），Next 不读本地文件、不复制提示词、不联网。
+          // 回执只说「已受理」，不宣称已加载或已附上；未知 id 由网关明确回应。
+          const extra = Object.keys(raw)
+            .filter((key) => key !== "type" && key !== "id")
+            .sort();
+          if (extra.length > 0) {
+            return makeFailedReceipt(
+              operationId,
+              toolName,
+              call,
+              "UNSUPPORTED_TOOL_ARGUMENT",
+              `load_guide 只接受 id 参数，收到多余参数：${extra.join(", ")}。未执行。`,
+              { attempted: false },
+            );
+          }
+          const id = typeof raw.id === "string" ? raw.id.trim() : "";
+          if (!id) {
+            return makeFailedReceipt(
+              operationId,
+              toolName,
+              call,
+              "INVALID_TOOL_ARGUMENTS",
+              "load_guide 需要非空的字符串 id 参数。未执行。",
+              { attempted: false },
+            );
+          }
+          return makeSuccessReceipt(
+            operationId,
+            toolName,
+            call,
+            `〔load_guide 已受理(id=${id})：本工具不读取或复制指南正文，由网关按其既有规则在后续请求中附带指南或回应未知 id。〕`,
+          );
+        }
+
         case "task_create":
         case "task_get":
         case "task_list":
