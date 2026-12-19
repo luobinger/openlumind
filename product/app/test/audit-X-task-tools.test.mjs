@@ -12,7 +12,7 @@
 // 全部使用 127.0.0.1 假网关、临时目录与内存存储替身；不访问真实用户数据/凭据、不启动
 // 桌面应用、不外连。工具轮 SSE 在同一候选发 finish_reason=tool_calls 后再 [DONE]。
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import http from "node:http";
 import { register } from "tsx/esm/api";
 
@@ -51,6 +51,23 @@ const { MemoryStorage } = await import("../src-next/core/storage/index.ts");
 const { readSecuritySettings, writeSecuritySettings } = await import(
   "../src-next/features/settings/settingsPrefs.ts"
 );
+
+// Node 20 没有原生 Web Locks。X 组只测独立进程里的同步内存端口与编排接线，
+// 跨窗口互斥由 audit-AA63 在两个真实页面上验证，那里必须使用原生锁。
+if (!globalThis.navigator?.locks) {
+  const original = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  Object.defineProperty(globalThis, "navigator", {
+    configurable: true,
+    value: { locks: { async request(name, options, run) {
+      options.signal?.throwIfAborted();
+      return run({ name, mode: options.mode });
+    } } },
+  });
+  after(() => {
+    if (original) Object.defineProperty(globalThis, "navigator", original);
+    else delete globalThis.navigator;
+  });
+}
 
 const SIGNAL = new AbortController().signal;
 
@@ -206,6 +223,7 @@ async function runOrchestrator(t, options) {
     orchestrator.setExecutionMode(options.executionMode);
   }
   if (options.blockLedger) orchestrator.ledger.block(options.blockLedger);
+  options.onReady?.({ orchestrator, securityStorage });
   const result = await orchestrator.sendMessage(options.prompt ?? "fixture prompt");
   return {
     result,
@@ -1089,4 +1107,63 @@ test("X task default port uses existing browser storage layer under host-scoped 
     if (prevDescriptor) Object.defineProperty(globalThis, "localStorage", prevDescriptor);
     else delete globalThis.localStorage;
   }
+});
+
+// 旧审批已经过了 Wave3 beforeExecute。模拟排队期间用户收紧策略，获锁时必须再判定。
+test("AA63: task lock rechecks live approval, mode and ledger before writing", async (t) => {
+  const request = navigator.locks.request.bind(navigator.locks);
+  let onGrant;
+  t.mock.method(navigator.locks, "request", (name, options, run) =>
+    request(name, options, (lock) => {
+      onGrant();
+      return run(lock);
+    }));
+  for (const [code, change] of [
+    ["APPROVAL_POLICY_CHANGED", ({ securityStorage }) =>
+      writeSecuritySettings({ defaultApprovalMode: "strict", blockDangerousCommands: true }, securityStorage)],
+    ["PLAN_MODE_READ_ONLY", ({ orchestrator }) => orchestrator.setExecutionMode("plan")],
+    ["ASK_MODE_READ_ONLY", ({ orchestrator }) => orchestrator.setExecutionMode("ask")],
+    ["RESULT_UNKNOWN", ({ orchestrator }) => orchestrator.ledger.block("RESULT_UNKNOWN")],
+  ]) {
+    const run = await runOrchestrator(t, {
+      approvalMode: "ask",
+      decide: () => true,
+      turns: [[["create", "task_create", { subject: "queued", description: "" }]], "完成"],
+      onReady: (host) => { onGrant = () => change(host); },
+    });
+    const receipt = byId(run.result).get("create");
+    assert.equal(run.prompts.length, 1);
+    assert.equal(receipt?.failure?.code, code);
+    assert.equal(receipt?.status, "denied");
+    assert.equal(receipt?.attempted, false);
+    assert.equal(run.calls.some(([cmd]) => cmd === "agent_task_write"), false);
+  }
+});
+
+// 即使读取存储的同步端口在返回快照前触发取消，也不能复用进锁时的检查结果。
+test("AA63: cancellation after reading a task prevents the update and releases the lock", async () => {
+  const storage = new MemoryStorage();
+  const sessionId = "aa63-update";
+  const port = createTaskPort(storage);
+  const normal = makeDispatch({ sessionId, port });
+  const taskId = receiptTask(await normal({ type: "task_create", subject: "before", description: "" }, SIGNAL)).id;
+  const controller = new AbortController();
+  const interrupted = makeDispatch({
+    sessionId,
+    port: {
+      ...port,
+      read(key) {
+        const snapshot = port.read(key);
+        controller.abort();
+        return snapshot;
+      },
+    },
+  });
+  const update = { type: "task_update", taskId, status: "completed" };
+  const refused = await interrupted(update, controller.signal);
+  assert.equal(refused.status, "cancelled");
+  assert.equal(refused.attempted, false);
+  const retry = await normal(update, SIGNAL);
+  assert.equal(retry.ok, true);
+  assert.equal(retry.raw.previousStatus, "pending");
 });
