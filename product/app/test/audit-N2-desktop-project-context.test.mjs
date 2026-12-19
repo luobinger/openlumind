@@ -97,28 +97,56 @@ function validateContextEventContract(headers, body) {
   return null;
 }
 
+function sendSse(res, payload) {
+  res.write(`data: ${JSON.stringify(payload)}\n\n`);
+}
+
 function sendToolCallRound(res, id, name, args) {
   res.writeHead(200, { "Content-Type": "text/event-stream" });
-  res.write(
-    `data: ${JSON.stringify({
-      choices: [
-        {
-          delta: {
-            tool_calls: [
-              { index: 0, id, type: "function", function: { name, arguments: JSON.stringify(args) } },
-            ],
-          },
+  sendSse(res, {
+    choices: [
+      {
+        index: 0,
+        delta: {
+          tool_calls: [
+            { index: 0, id, type: "function", function: { name, arguments: JSON.stringify(args) } },
+          ],
         },
-      ],
-    })}\n\n`,
-  );
+      },
+    ],
+  });
+  // 真实 OpenAI-compatible 网关与 agent_policy.StreamGuard.finish / D63 一致：
+  // 同一 candidate 必须先以 finish_reason=tool_calls 结束工具轮，[DONE] 只表示传输结束。
+  // 只发 [DONE] 会被前端流协议裁决为“未完整结束工具调用”，整轮直接失败关闭。
+  sendSse(res, { choices: [{ index: 0, delta: {}, finish_reason: "tool_calls" }] });
+  res.write("data: [DONE]\n\n");
+  res.end();
+}
+
+// 负例专用：参数已是完整 JSON，但缺少同一 candidate 的 finish_reason=tool_calls 就发 [DONE]。
+// 这正是 D63 要拦住的截断/异常中转形状，不能把完整 JSON 或 [DONE] 当作执行许可。
+function sendUnfinishedToolCallRound(res, id, name, args) {
+  res.writeHead(200, { "Content-Type": "text/event-stream" });
+  sendSse(res, {
+    choices: [
+      {
+        index: 0,
+        delta: {
+          tool_calls: [
+            { index: 0, id, type: "function", function: { name, arguments: JSON.stringify(args) } },
+          ],
+        },
+      },
+    ],
+  });
   res.write("data: [DONE]\n\n");
   res.end();
 }
 
 function sendTextRound(res, text = "完成") {
   res.writeHead(200, { "Content-Type": "text/event-stream" });
-  res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: text } }] })}\n\n`);
+  sendSse(res, { choices: [{ index: 0, delta: { content: text } }] });
+  sendSse(res, { choices: [{ index: 0, delta: {}, finish_reason: "stop" }] });
   res.write("data: [DONE]\n\n");
   res.end();
 }
@@ -158,7 +186,11 @@ async function startMockGateway(t, options = {}) {
       }
       if (Array.isArray(turn.calls) && turn.calls.length > 0) {
         const call = turn.calls[0];
-        sendToolCallRound(res, call.id ?? "call_1", call.name, call.args ?? {});
+        if (turn.missingFinishReason === true) {
+          sendUnfinishedToolCallRound(res, call.id ?? "call_1", call.name, call.args ?? {});
+        } else {
+          sendToolCallRound(res, call.id ?? "call_1", call.name, call.args ?? {});
+        }
       } else {
         sendTextRound(res, turn.text ?? "完成");
       }
@@ -316,15 +348,23 @@ test("real desktop ChatOrchestrator sends PreToolUse/PostToolUse through the gat
 
 test("non-ASCII project paths are percent-encoded to match the gateway header contract", async (t) => {
   const project = createNonAsciiTempProject(t);
+  assert.equal(path.basename(project), "泵 项目", "夹具路径必须同时含中文与空格");
+  const dispatched = [];
   const gw = await startMockGateway(t, { modelTurn: readFileThenFinish() });
   const { orchestrator } = createOrchestrator(t, {
     baseUrl: gw.baseUrl,
     workspaceRoot: project,
     sessionId: "n2-unicode-session",
-    toolDispatch: async () => ({ ok: true, content: "ok" }),
+    toolDispatch: async (call) => {
+      dispatched.push(call);
+      return { ok: true, content: "ok" };
+    },
   });
   const result = await orchestrator.sendMessage("读取中文路径下的文件");
   assert.equal(result.outcome, "success");
+  assert.equal(dispatched.length, 1, "中文带空格路径的合法轮只执行一次");
+  assert.equal(result.receipts.length, 1);
+  assert.equal(result.receipts[0].status, "executed");
   assert.deepEqual(gw.state.contractViolations, [], "x-ide-project-root 必须保持 URL 编码");
   assert.deepEqual(
     gw.state.contextEvents.map((event) => event.event),
@@ -334,6 +374,112 @@ test("non-ASCII project paths are percent-encoded to match the gateway header co
     gw.state.contextEvents.every((event) => fs.realpathSync(event.root) === fs.realpathSync(project)),
     true,
   );
+});
+
+test("approved context write under a Chinese path with spaces runs once with one approval and contract events", async (t) => {
+  const project = createNonAsciiTempProject(t);
+  assert.equal(path.basename(project), "泵 项目", "夹具路径必须同时含中文与空格");
+  const ipc = createInvokeHarness();
+  const storage = new MemoryStorage();
+  writeSecuritySettings({ defaultApprovalMode: "ask", blockDangerousCommands: true }, storage);
+  const approvals = [];
+  const gw = await startMockGateway(t, {
+    modelTurn: ({ body }) => {
+      const last = body.messages.at(-1);
+      if (last?.role === "tool") return { text: "已记住" };
+      return {
+        calls: [
+          { id: "call_mem_unicode", name: "remember", args: { content: "用户偏好 pnpm", scope: "global" } },
+        ],
+      };
+    },
+  });
+  const { orchestrator } = createOrchestrator(t, {
+    baseUrl: gw.baseUrl,
+    workspaceRoot: project,
+    sessionId: "n2-unicode-memory",
+    storage,
+    invoke: ipc.invoke,
+    approval: async (call, decision) => {
+      approvals.push({ call, decision });
+      return true;
+    },
+  });
+  const result = await orchestrator.sendMessage("请记住：用户偏好使用 pnpm");
+  assert.equal(result.outcome, "success");
+  assert.equal(approvals.length, 1, "ask 档下只弹一次审批");
+  assert.equal(approvals[0].decision.reason, "WRITE_APPROVAL_REQUIRED");
+  assert.equal(result.receipts.length, 1);
+  assert.equal(result.receipts[0].status, "executed");
+  const saves = ipc.calls.filter((entry) => entry.command === "global_memory_save");
+  assert.equal(saves.length, 1, "批准一次只写一次");
+  assert.deepEqual(gw.state.contractViolations, [], "中文带空格 root 必须通过网关合同校验");
+  assert.deepEqual(
+    gw.state.contextEvents.map((event) => event.event),
+    ["PreToolUse", "PostToolUse"],
+    "合法审批写入只产生一对工具事件",
+  );
+  assert.equal(
+    gw.state.contextEvents.every(
+      (event) =>
+        event.sessionId === "n2-unicode-memory" &&
+        fs.realpathSync(event.root) === fs.realpathSync(project),
+    ),
+    true,
+  );
+  assert.equal(gw.state.contextEvents[1].success, true);
+});
+
+test("tool turn missing finish_reason=tool_calls fails closed with no tool events, dispatch, or success receipt", async (t) => {
+  const project = createTempProject(t, "unfinished");
+  const targetFile = path.join(project, "unfinished.txt");
+  const storage = new MemoryStorage();
+  writeSecuritySettings({ defaultApprovalMode: "ask", blockDangerousCommands: true }, storage);
+  const approvals = [];
+  const dispatched = [];
+  const gw = await startMockGateway(t, {
+    modelTurn: ({ body }) => {
+      const last = body.messages.at(-1);
+      if (last?.role === "tool") return { text: "不应出现第二轮" };
+      return {
+        missingFinishReason: true,
+        calls: [
+          {
+            id: "call_unfinished_write",
+            name: "write_file",
+            args: { file_path: targetFile, content: "must not be written" },
+          },
+        ],
+      };
+    },
+  });
+  const { orchestrator } = createOrchestrator(t, {
+    baseUrl: gw.baseUrl,
+    workspaceRoot: project,
+    sessionId: "n2-unfinished-tool",
+    storage,
+    approval: async (call, decision) => {
+      approvals.push({ call, decision });
+      return true;
+    },
+    toolDispatch: async (call) => {
+      dispatched.push(call);
+      return { ok: true, mutated: true, content: "must not run" };
+    },
+  });
+  const result = await orchestrator.sendMessage("写入未完成工具轮");
+  assert.equal(result.outcome, "error", "缺少 finish_reason=tool_calls 必须失败关闭");
+  assert.deepEqual(result.receipts, [], "未完成工具轮不得产生任何成功回执");
+  assert.equal(result.receipts.some((receipt) => receipt.status === "executed"), false);
+  assert.deepEqual(dispatched, [], "零派发");
+  assert.deepEqual(approvals, [], "模型流未完成前不得进入审批");
+  assert.deepEqual(gw.state.contractViolations, []);
+  assert.equal(gw.state.contextEvents.length, 0, "零 PreToolUse/PostToolUse 工具事件");
+  assert.equal(gw.state.modelRequests.length, 1, "不得自动重试或进入下一轮");
+  const assistant = orchestrator.store.getSnapshot().messages.at(-1);
+  assert.ok(assistant?.error, "助手消息必须记录流协议错误");
+  assert.equal(assistant?.toolCalls?.length ?? 0, 0, "未完成的工具调用不得登记为工具卡片");
+  assert.equal(fs.existsSync(targetFile), false, "不得产生副作用文件");
 });
 
 test("switching project and session never leaks the previous project root", async (t) => {
