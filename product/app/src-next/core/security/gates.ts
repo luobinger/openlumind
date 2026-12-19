@@ -220,15 +220,35 @@ export interface PathGateInput {
   readonly caseInsensitive?: boolean;
 }
 
+/** 终端目标（如 `terminal:7`）不是文件系统路径，不能交给路径边界判定。 */
+function isNonFilesystemTarget(target: string): boolean {
+  return /^terminal:\d+$/i.test(target);
+}
+
+function normalizeRootPath(rawRoot: string): string {
+  const normalized = normalizeFsPath(String(rawRoot || "").trim());
+  if (!normalized) {
+    return "";
+  }
+  if (normalized === "/" || normalized === "//" || /^[A-Za-z]:\/$/.test(normalized)) {
+    return normalized;
+  }
+  return normalized.replace(/\/+$/, "");
+}
+
 /**
  * 门禁 2：工作区路径边界与越界/相对路径逃逸拦截。
  */
 export function evaluatePathGate(input: PathGateInput): GateDecision {
   const roots = input.workspaceRoots
-    .map((r) => normalizeFsPath(String(r || "").trim()).replace(/\/+$/, ""))
+    .map((r) => normalizeRootPath(r))
     .filter((r) => Boolean(r) && isAbsoluteFsPath(r));
 
-  if (input.targets.length === 0) {
+  const targets = input.targets
+    .map((raw) => String(raw || "").trim())
+    .filter((target) => Boolean(target) && !isNonFilesystemTarget(target));
+
+  if (targets.length === 0) {
     return { action: "allow", gate: "path", reason: "NO_PATH_TARGETS" };
   }
 
@@ -244,19 +264,24 @@ export function evaluatePathGate(input: PathGateInput): GateDecision {
   }
 
   const primaryRoot = roots[0]!;
-  for (const rawTarget of input.targets) {
-    const target = String(rawTarget || "").trim();
-    if (!target) {
-      continue;
-    }
-
+  let pendingApproval: GateDecision | null = null;
+  for (const target of targets) {
     if (/^~((\/|\\)|$)/.test(target)) {
-      return {
-        action: input.isWrite ? "deny" : "require_approval",
+      if (input.isWrite) {
+        return {
+          action: "deny",
+          gate: "path",
+          reason: "UNRESOLVED_HOME_PATH",
+          approvalKey: `path:${target}`,
+        };
+      }
+      pendingApproval ??= {
+        action: "require_approval",
         gate: "path",
         reason: "UNRESOLVED_HOME_PATH",
         approvalKey: `path:${target}`,
       };
+      continue;
     }
 
     const hasParentTraversal = /(?:^|[\\/])\.\.(?:[\\/]|$)/.test(target);
@@ -276,8 +301,16 @@ export function evaluatePathGate(input: PathGateInput): GateDecision {
         };
       }
       if (!input.allowOutsideWorkspace) {
-        return {
-          action: input.isWrite ? "deny" : "require_approval",
+        if (input.isWrite) {
+          return {
+            action: "deny",
+            gate: "path",
+            reason: "PATH_OUTSIDE_WORKSPACE",
+            approvalKey: `path:${candidate}`,
+          };
+        }
+        pendingApproval ??= {
+          action: "require_approval",
           gate: "path",
           reason: "PATH_OUTSIDE_WORKSPACE",
           approvalKey: `path:${candidate}`,
@@ -286,7 +319,7 @@ export function evaluatePathGate(input: PathGateInput): GateDecision {
     }
   }
 
-  return { action: "allow", gate: "path", reason: "PATH_INSIDE_WORKSPACE" };
+  return pendingApproval ?? { action: "allow", gate: "path", reason: "PATH_INSIDE_WORKSPACE" };
 }
 
 export interface EgressGateInput {
@@ -295,40 +328,203 @@ export interface EgressGateInput {
   readonly requireEgressApproval?: boolean;
 }
 
-const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]", "0.0.0.0"]);
+type HostClass = "local" | "private" | "public";
 
-function isLocalHost(hostname: string): boolean {
-  const lower = hostname.toLowerCase();
-  return LOCAL_HOSTS.has(lower) || lower.endsWith(".localhost");
+function canonicalHostname(hostname: string): string {
+  let host = String(hostname ?? "").trim().toLowerCase();
+  if (host.startsWith("[") && host.endsWith("]")) {
+    host = host.slice(1, -1);
+  }
+  // DNS 根点（`localhost.`）与无点主机名按同一主机处理；IPv6 含冒号不做此处理。
+  if (host && !host.includes(":")) {
+    host = host.replace(/\.+$/, "");
+  }
+  return host;
 }
 
-function isPrivateOrMetadataHost(hostname: string): boolean {
-  const lower = hostname.toLowerCase();
-  if (isLocalHost(lower)) {
-    return false;
+function parseIpv4(host: string): [number, number, number, number] | null {
+  const match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (!match) {
+    return null;
   }
-  if (lower === "169.254.169.254" || lower === "metadata.google.internal") {
-    return true;
+  const octets = [Number(match[1]), Number(match[2]), Number(match[3]), Number(match[4])] as [
+    number,
+    number,
+    number,
+    number,
+  ];
+  if (octets.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
+    return null;
   }
-  const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(lower);
-  if (!ipv4) {
-    return false;
+  return octets;
+}
+
+function parseIpv6Groups(rawHost: string): number[] | null {
+  let text = rawHost.toLowerCase();
+  if (!text.includes(":")) {
+    return null;
   }
-  const a = Number(ipv4[1]);
-  const b = Number(ipv4[2]);
-  if (a === 10 || a === 127 || a === 0) {
-    return true;
+  const lastColon = text.lastIndexOf(":");
+  const tail = text.slice(lastColon + 1);
+  if (tail.includes(".")) {
+    const v4 = parseIpv4(tail);
+    if (!v4) {
+      return null;
+    }
+    const hi = ((v4[0] << 8) | v4[1]).toString(16);
+    const lo = ((v4[2] << 8) | v4[3]).toString(16);
+    text = `${text.slice(0, lastColon + 1)}${hi}:${lo}`;
+  }
+  const halves = text.split("::");
+  if (halves.length > 2) {
+    return null;
+  }
+  const parse = (part: string): number[] | null => {
+    if (!part) return [];
+    const groups: number[] = [];
+    for (const piece of part.split(":")) {
+      if (!/^[0-9a-f]{1,4}$/.test(piece)) {
+        return null;
+      }
+      groups.push(parseInt(piece, 16));
+    }
+    return groups;
+  };
+  const left = parse(halves[0] ?? "");
+  const right = parse(halves.length === 2 ? halves[1] ?? "" : "");
+  if (!left || !right) {
+    return null;
+  }
+  if (halves.length === 2) {
+    const fill = 8 - left.length - right.length;
+    if (fill < 0) {
+      return null;
+    }
+    return [...left, ...new Array<number>(fill).fill(0), ...right];
+  }
+  return left.length === 8 ? left : null;
+}
+
+function classifyIpv4Octets(octets: readonly number[]): HostClass {
+  const [a, b, c, d] = octets as [number, number, number, number];
+  if (a === 127) {
+    return "local";
+  }
+  if (a === 0) {
+    return b === 0 && c === 0 && d === 0 ? "local" : "private";
+  }
+  if (a === 10) {
+    return "private";
+  }
+  if (a === 100 && b >= 64 && b <= 127) {
+    return "private";
   }
   if (a === 169 && b === 254) {
-    return true;
-  }
-  if (a === 192 && b === 168) {
-    return true;
+    return "private";
   }
   if (a === 172 && b >= 16 && b <= 31) {
-    return true;
+    return "private";
   }
-  return false;
+  if (a === 192 && b === 168) {
+    return "private";
+  }
+  if (
+    (a === 192 && b === 0 && c === 0) ||
+    (a === 192 && b === 0 && c === 2) ||
+    (a === 192 && b === 88 && c === 99) ||
+    (a === 198 && (b === 18 || b === 19)) ||
+    (a === 198 && b === 51 && c === 100) ||
+    (a === 203 && b === 0 && c === 113) ||
+    a >= 224
+  ) {
+    return "private";
+  }
+  return "public";
+}
+
+function classifyIpv6Groups(groups: readonly number[]): HostClass {
+  const [g0, g1, g2, g3, g4, g5, g6, g7] = groups as [
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+  ];
+  if (groups.every((group) => group === 0)) {
+    return "private"; // ::
+  }
+  if (g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0 && g6 === 0 && g7 === 1) {
+    return "local"; // ::1
+  }
+  // IPv4-mapped (::ffff:0:0/96) 与已废弃的 IPv4-compatible (::/96) 均按内嵌 IPv4 判定。
+  if (g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0 && g4 === 0 && (g5 === 0xffff || g5 === 0)) {
+    return classifyIpv4Octets([g6 >> 8, g6 & 0xff, g7 >> 8, g7 & 0xff]);
+  }
+  // NAT64 64:ff9b::/96 内嵌 IPv4。
+  if (g0 === 0x64 && g1 === 0xff9b && g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0) {
+    return classifyIpv4Octets([g6 >> 8, g6 & 0xff, g7 >> 8, g7 & 0xff]);
+  }
+  if ((g0 & 0xfe00) === 0xfc00) {
+    return "private"; // fc00::/7 ULA
+  }
+  if ((g0 & 0xffc0) === 0xfe80) {
+    return "private"; // fe80::/10 link-local
+  }
+  if ((g0 & 0xffc0) === 0xfec0) {
+    return "private"; // fec0::/10 site-local
+  }
+  if ((g0 & 0xff00) === 0xff00) {
+    return "private"; // ff00::/8 multicast
+  }
+  if (g0 === 0x2001 && g1 === 0x0db8) {
+    return "private"; // 2001:db8::/32 documentation
+  }
+  if (g0 === 0x0100 && g1 === 0 && g2 === 0 && g3 === 0) {
+    return "private"; // 100::/64 discard-only
+  }
+  return "public";
+}
+
+function classifyHost(rawHostname: string): HostClass {
+  const host = canonicalHostname(rawHostname);
+  if (!host) {
+    return "private";
+  }
+  if (host === "localhost" || host.endsWith(".localhost") || host === "localhost.localdomain") {
+    return "local";
+  }
+  const ipv4 = parseIpv4(host);
+  if (ipv4) {
+    return classifyIpv4Octets(ipv4);
+  }
+  if (host.includes(":")) {
+    const groups = parseIpv6Groups(host);
+    return groups ? classifyIpv6Groups(groups) : "private";
+  }
+  if (
+    host === "metadata.google.internal" ||
+    host === "metadata.goog" ||
+    host === "instance-data" ||
+    host === "instance-data.ec2.internal" ||
+    host.endsWith(".internal") ||
+    host.endsWith(".local") ||
+    host.endsWith(".lan") ||
+    host.endsWith(".home.arpa") ||
+    !host.includes(".")
+  ) {
+    // 不确定的局域网/单标签主机名按私网保守处理，避免被当作公网直连。
+    return "private";
+  }
+  return "public";
+}
+
+function canonicalOrigin(parsed: URL): string {
+  const host = canonicalHostname(parsed.hostname);
+  const displayHost = host.includes(":") ? `[${host}]` : host;
+  return `${parsed.protocol}//${displayHost}${parsed.port ? `:${parsed.port}` : ""}`;
 }
 
 /**
@@ -337,7 +533,7 @@ function isPrivateOrMetadataHost(hostname: string): boolean {
 export function evaluateEgressGate(input: EgressGateInput): GateDecision {
   let parsed: URL;
   try {
-    parsed = new URL(input.url);
+    parsed = new URL(String(input.url ?? ""));
   } catch {
     return {
       action: "deny",
@@ -356,17 +552,29 @@ export function evaluateEgressGate(input: EgressGateInput): GateDecision {
     };
   }
 
-  if (isPrivateOrMetadataHost(parsed.hostname)) {
+  const origin = canonicalOrigin(parsed);
+  const hostClass = classifyHost(parsed.hostname);
+  if (hostClass === "private") {
     return {
       action: "deny",
       gate: "egress",
       reason: "EGRESS_PRIVATE_NETWORK_BLOCKED",
-      approvalKey: `egress:${parsed.origin}`,
+      approvalKey: `egress:${origin}`,
     };
   }
 
-  const local = isLocalHost(parsed.hostname);
-  const combined = [input.url, input.payload ?? ""].join("\n");
+  const local = hostClass === "local";
+  let combined = [String(input.url ?? ""), input.payload ?? ""].join("\n");
+  if (parsed.username || parsed.password) {
+    const decode = (value: string): string => {
+      try {
+        return decodeURIComponent(value);
+      } catch {
+        return value;
+      }
+    };
+    combined += `\n${decode(parsed.username)}:${decode(parsed.password)}`;
+  }
   if (!local) {
     const leak = hasSecretLeakage(combined);
     if (leak.leaked) {
@@ -377,16 +585,17 @@ export function evaluateEgressGate(input: EgressGateInput): GateDecision {
           leak.reason === "REDACTED_PLACEHOLDER_EGRESS"
             ? "EGRESS_REDACTED_PAYLOAD_BLOCKED"
             : "EGRESS_SECRET_DETECTED",
-        approvalKey: `egress:${parsed.origin}`,
+        approvalKey: `egress:${origin}`,
         redactedPreview: redactSecrets(combined).text,
       };
     }
-    if (input.requireEgressApproval) {
+    // 非本机出网默认要求审批；只有调用方显式 false 才降为放行。
+    if (input.requireEgressApproval !== false) {
       return {
         action: "require_approval",
         gate: "egress",
         reason: "NON_LOCAL_EGRESS_REQUIRES_APPROVAL",
-        approvalKey: `egress:${parsed.origin}`,
+        approvalKey: `egress:${origin}`,
       };
     }
   }
@@ -395,7 +604,7 @@ export function evaluateEgressGate(input: EgressGateInput): GateDecision {
     action: "allow",
     gate: "egress",
     reason: local ? "LOCAL_EGRESS_ALLOWED" : "NON_LOCAL_EGRESS_ALLOWED",
-    approvalKey: `egress:${parsed.origin}`,
+    approvalKey: `egress:${origin}`,
   };
 }
 
@@ -485,6 +694,8 @@ export interface SecurityGateRequest {
   readonly targets?: readonly string[];
   readonly workspaceRoots?: readonly string[];
   readonly url?: string;
+  /** 一次调用可能携带多个地址（浏览器/嵌套 MCP 参数），全部必须经过出网门禁。 */
+  readonly urls?: readonly string[];
   readonly payload?: string;
   readonly contentToCheck?: string;
   readonly mode?: ApprovalMode;
@@ -502,71 +713,89 @@ export interface SecurityGateRequest {
 }
 
 /**
- * 统一执行五项前端安全门禁（作用域 -> 凭据 -> 路径边界 -> 命令 -> 出网），
- * 返回首个非 `allow` 判定，全部通过则返回 `allow`。
+ * 统一执行五项前端安全门禁（作用域 -> 凭据 -> 路径边界 -> 命令 -> 出网）。
+ * 必须全部评估后按“拒绝优先于审批、审批优先于放行”裁决：
+ * 先返回路径审批会遮住同一请求里更严重的命令危险 / 出网凭据泄露。
  */
 export function evaluateSecurityGates(request: SecurityGateRequest): GateDecision {
-  const scopeDecision = evaluateScopeGate({
-    toolType: request.toolType,
-    blockedReason: request.blockedReason,
-    isReadOnly: request.isReadOnly,
-    deniedTools: request.deniedTools,
-    allowedTools: request.allowedTools,
-  });
-  if (scopeDecision.action !== "allow") {
-    return scopeDecision;
-  }
+  const candidates: GateDecision[] = [];
+
+  candidates.push(
+    evaluateScopeGate({
+      toolType: request.toolType,
+      blockedReason: request.blockedReason,
+      isReadOnly: request.isReadOnly,
+      deniedTools: request.deniedTools,
+      allowedTools: request.allowedTools,
+    }),
+  );
 
   if (request.contentToCheck) {
-    const credDecision = evaluateCredentialGate({
-      content: request.contentToCheck,
-      allowSecrets: request.allowSecrets,
-    });
-    if (credDecision.action !== "allow") {
-      return credDecision;
-    }
+    candidates.push(
+      evaluateCredentialGate({
+        content: request.contentToCheck,
+        allowSecrets: request.allowSecrets,
+      }),
+    );
   }
 
   if (request.targets && request.targets.length > 0) {
-    const pathDecision = evaluatePathGate({
-      targets: request.targets,
-      workspaceRoots: request.workspaceRoots ?? [],
-      isWrite: request.isWrite,
-      allowOutsideWorkspace: request.allowOutsideWorkspace,
-    });
-    if (pathDecision.action !== "allow") {
-      return pathDecision;
-    }
+    candidates.push(
+      evaluatePathGate({
+        targets: request.targets,
+        workspaceRoots: request.workspaceRoots ?? [],
+        isWrite: request.isWrite,
+        allowOutsideWorkspace: request.allowOutsideWorkspace,
+      }),
+    );
   }
 
   if (request.command) {
-    const cmdDecision = evaluateCommandGate({
-      command: request.command,
-      mode: request.mode,
-      sessionApprovedKeys: request.sessionApprovedKeys,
-      sandboxBroken: request.sandboxBroken,
-      requireSandbox: request.requireSandbox,
-    });
-    if (cmdDecision.action !== "allow") {
-      return cmdDecision;
-    }
+    candidates.push(
+      evaluateCommandGate({
+        command: request.command,
+        mode: request.mode,
+        sessionApprovedKeys: request.sessionApprovedKeys,
+        sandboxBroken: request.sandboxBroken,
+        requireSandbox: request.requireSandbox,
+      }),
+    );
   }
 
-  if (request.url) {
-    const egressDecision = evaluateEgressGate({
-      url: request.url,
-      payload: request.payload,
-      requireEgressApproval: request.requireEgressApproval,
-    });
-    if (egressDecision.action !== "allow") {
-      return egressDecision;
+  const urls: string[] = [];
+  for (const value of [request.url, ...(request.urls ?? [])]) {
+    if (typeof value === "string" && value.trim() && !urls.includes(value)) {
+      urls.push(value);
     }
   }
+  for (const url of urls) {
+    candidates.push(
+      evaluateEgressGate({
+        url,
+        payload: request.payload,
+        requireEgressApproval: request.requireEgressApproval,
+      }),
+    );
+  }
 
-  return {
-    action: "allow",
-    gate: "none",
-    reason: "ALL_GATES_PASSED",
-    externalData: scopeDecision.externalData,
-  };
+  const deny = candidates.find((decision) => decision.action === "deny");
+  const approval = candidates.find((decision) => decision.action === "require_approval");
+  const scopeDecision = candidates[0]!;
+  let result: GateDecision =
+    deny ??
+    approval ?? {
+      action: "allow",
+      gate: "none",
+      reason: "ALL_GATES_PASSED",
+      externalData: scopeDecision.externalData,
+    };
+
+  // 无论拒绝还是审批来自哪个门禁，危险命令标识都必须保留给审批 UI 与策略层。
+  if (result.dangerous !== true && request.command) {
+    const match = isDangerousCommand(request.command);
+    if (match.dangerous) {
+      result = { ...result, dangerous: true };
+    }
+  }
+  return result;
 }

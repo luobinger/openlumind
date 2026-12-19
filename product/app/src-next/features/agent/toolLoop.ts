@@ -39,6 +39,10 @@ import {
   type ToolReceipt,
 } from "./receipts";
 import { isExecutionUnknown, isTermtaskStarting } from "./termtaskState";
+import {
+  BROWSER_TOOL_NAMES,
+  MCP_TOOL_NAMES,
+} from "./desktopToolExtraHandlers";
 
 export interface ToolLoopCall {
   readonly id: string;
@@ -136,42 +140,513 @@ function toAgentToolCall(call: ToolLoopCall): AgentToolCall {
   };
 }
 
+const COMMAND_TOOL_TYPES = new Set([
+  "cmd", "bash", "pwsh", "run_cmd", "run_command", "shell", "exec_command", "task_run_capture",
+]);
+
+// 与 desktopToolDispatch / desktopToolExtraHandlers 的实际字段保持一致，避免门禁看到的
+// 参数和分发器执行的不是同一个。字段顺序同样按 handler 的 pick 优先级排列。
+const COMMAND_KEYS = ["command", "cmd"] as const;
+const TERMINAL_WRITE_KEYS = ["data", "input", "text"] as const;
+const TERMINAL_ID_KEYS = ["id", "termId", "term_id"] as const;
+const TARGET_ALIAS_KEYS = [
+  "path", "file_path", "filePath", "target_file", "root", "dir", "directory", "target_dir",
+  "search_directory", "search_path", "archivePath", "archive_path", "dest", "destination",
+  "outDir", "out_dir", "bodyPath", "body_path", "cwd",
+] as const;
+const TERMINAL_ID_TOOL_TYPES = new Set([
+  "term_write", "termtask", "term_output_spool", "term_history_page", "term_cwd", "term_close", "term_stop",
+]);
+const BROWSER_READ_ACTIONS = new Set([
+  "observe", "snapshot", "extract_ui", "screenshot", "network", "console", "wait",
+  "resolve_ref", "user_tabs", "pane_tabs",
+]);
+const EXTRA_WRITE_TOOL_TYPES = new Set([
+  "extract_archive", "create_directory", "create_project_dir", "term_close", "term_stop",
+  "task_cancel_capture", "task_cancel", "task_cancel_stale_captures",
+]);
+const FILE_CONTENT_TOOL_TYPES = new Set([
+  "write", "write_file", "write_to_file", "write_text_file", "edit", "edit_file",
+  "replace_file_content", "edit_text_file", "multiedit", "multi_edit", "replace_in_file",
+]);
+const URL_KEY_EXACT = new Set([
+  "url", "uri", "endpoint", "href", "link", "baseurl", "webhook", "callback", "callbackurl",
+  "targeturl", "apiurl", "serverurl", "remote", "remoteurl", "sourceurl", "downloadurl", "uploadurl",
+]);
+const PATH_KEY_EXACT = new Set([
+  "path", "paths", "file", "files", "filename", "filepath", "filepaths", "sourcefile", "destfile",
+  "root", "dir", "directory", "cwd", "dest", "destination", "outdir", "out", "source", "src", "dst",
+  "folder", "foldername", "workdir", "workingdir", "basedir", "basepath", "projectdir",
+  "searchdirectory", "searchpath", "targetdir", "targetfile", "archivepath", "bodypath", "entrypath",
+  "configpath", "logpath", "outputpath", "inputpath", "scriptpath", "modelpath",
+]);
+const PAYLOAD_KEYS = [
+  "body", "payload", "content", "data", "text", "input", "script", "code", "expr", "command", "cmd",
+  "query", "prompt", "newString", "new_string", "newText", "replace", "replacement", "arguments", "args",
+] as const;
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function pickNonEmptyString(
+  raw: Record<string, unknown>,
+  keys: readonly string[],
+): string | undefined {
+  for (const key of keys) {
+    const value = raw[key];
+    if (typeof value === "string" && value.trim().length > 0) {
+      return value;
+    }
+  }
+  return undefined;
+}
+
+function pickOptionalString(
+  raw: Record<string, unknown>,
+  keys: readonly string[],
+): string | undefined {
+  for (const key of keys) {
+    const value = raw[key];
+    if (typeof value === "string") {
+      return value;
+    }
+  }
+  return undefined;
+}
+
+function pickFiniteNumber(
+  raw: Record<string, unknown>,
+  keys: readonly string[],
+): number | undefined {
+  for (const key of keys) {
+    const value = raw[key];
+    if (typeof value === "number" && Number.isFinite(value)) {
+      return value;
+    }
+  }
+  return undefined;
+}
+
+function callTypeOf(call: AgentToolCall): string {
+  return String(call?.type ?? "").trim().toLowerCase();
+}
+
+function termtaskActionOf(raw: Record<string, unknown>): string {
+  return (pickNonEmptyString(raw, ["action", "op"]) ?? "list").toLowerCase();
+}
+
+function isTerminalWrite(type: string, raw: Record<string, unknown>): boolean {
+  if (type === "term_write") {
+    return true;
+  }
+  if (type === "termtask") {
+    const action = termtaskActionOf(raw);
+    return action === "write" || action === "term_write";
+  }
+  return false;
+}
+
+function browserActionOf(type: string, raw: Record<string, unknown>): string {
+  if (type === "browser") {
+    return (pickNonEmptyString(raw, ["action", "op", "command"]) ?? "").toLowerCase();
+  }
+  if (type.startsWith("browser_")) {
+    return type.slice("browser_".length);
+  }
+  return "";
+}
+
+function mcpActionOf(type: string, raw: Record<string, unknown>): string {
+  if (type === "mcp") {
+    return (pickNonEmptyString(raw, ["action", "op"]) ?? "call").toLowerCase();
+  }
+  if (type === "mcp_call" || type === "mcp_call_tool" || type === "mcp_call_full") {
+    return "call";
+  }
+  if (type.startsWith("mcp_")) {
+    return type.slice("mcp_".length);
+  }
+  return "";
+}
+
+function hasLocalSideEffect(call: AgentToolCall, type: string, raw: Record<string, unknown>): boolean {
+  if (type === "term_write" || type === "termtask") {
+    return true;
+  }
+  if (
+    type === "term_close" ||
+    type === "term_stop" ||
+    type === "task_cancel_capture" ||
+    type === "task_cancel" ||
+    type === "task_cancel_stale_captures" ||
+    type === "extract_archive" ||
+    type === "create_directory" ||
+    type === "create_project_dir"
+  ) {
+    return true;
+  }
+  if (MCP_TOOL_NAMES.has(type)) {
+    return call.mcpReadOnly !== true;
+  }
+  if (BROWSER_TOOL_NAMES.has(type)) {
+    return !BROWSER_READ_ACTIONS.has(browserActionOf(type, raw));
+  }
+  return false;
+}
+
+function hasLocalWriteFlag(call: AgentToolCall, type: string, raw: Record<string, unknown>): boolean {
+  if (isTerminalWrite(type, raw)) {
+    return true;
+  }
+  if (EXTRA_WRITE_TOOL_TYPES.has(type)) {
+    return true;
+  }
+  if (type === "termtask") {
+    const action = termtaskActionOf(raw);
+    return ["write", "term_write", "close", "stop", "kill", "cancel", "task_cancel_capture"].includes(action);
+  }
+  if (MCP_TOOL_NAMES.has(type)) {
+    return call.mcpReadOnly !== true;
+  }
+  return false;
+}
+
+function normalizeKeyName(key: string): string {
+  return key.toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+function isNestedPathKey(keyNorm: string): boolean {
+  return (
+    PATH_KEY_EXACT.has(keyNorm) ||
+    keyNorm.endsWith("path") ||
+    keyNorm.endsWith("dir") ||
+    keyNorm.endsWith("directory") ||
+    keyNorm.endsWith("folder")
+  );
+}
+
+function isNestedUrlKey(keyNorm: string): boolean {
+  return URL_KEY_EXACT.has(keyNorm) || keyNorm.endsWith("url") || keyNorm === "uri";
+}
+
+function looksLikeAbsoluteUrl(value: string): boolean {
+  return /^[a-z][a-z0-9+.-]*:/i.test(value.trim()) || value.trim().startsWith("//");
+}
+
+function looksLikePathValue(value: string): boolean {
+  if (/^~[\\/]/.test(value)) return true;
+  if (/^\.\.[\\/]/.test(value) || /^[\\/]/.test(value)) return true;
+  if (/^[A-Za-z]:[\\/]/.test(value)) return true;
+  return /(?:^|[\\/])\.\.(?:[\\/]|$)/.test(value);
+}
+
+function extractUrlsFromText(text: string): string[] {
+  const found: string[] = [];
+  const pattern = /https?:\/\/[^\s"'`<>)\]}]+/gi;
+  for (const match of text.matchAll(pattern)) {
+    const value = match[0].replace(/[.,;:!?]+$/, "");
+    if (value) {
+      found.push(value);
+    }
+  }
+  return found;
+}
+
+function walkNestedMcpArgs(
+  value: unknown,
+  keyHint: string,
+  addTarget: (value: string) => void,
+  addUrl: (value: string) => void,
+  seen: WeakSet<object>,
+  depth: number,
+): void {
+  if (depth > 8) {
+    return;
+  }
+  if (typeof value === "string") {
+    const text = value.trim();
+    if (!text) {
+      return;
+    }
+    if (/^file:\/\//i.test(text)) {
+      try {
+        const parsed = new URL(text);
+        let pathname = parsed.pathname || "";
+        try {
+          pathname = decodeURIComponent(pathname);
+        } catch {
+          // Keep raw pathname when decoding fails.
+        }
+        if (pathname) {
+          addTarget(pathname);
+        }
+      } catch {
+        addTarget(text);
+      }
+      return;
+    }
+    const keyNorm = keyHint ? normalizeKeyName(keyHint) : "";
+    if (/^[a-z][a-z0-9+.-]*:\/\//i.test(text)) {
+      addUrl(text);
+    } else if (keyNorm && isNestedUrlKey(keyNorm)) {
+      addUrl(text);
+    }
+    if (keyNorm && isNestedPathKey(keyNorm)) {
+      addTarget(text);
+    } else if (looksLikePathValue(text)) {
+      addTarget(text);
+    }
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      walkNestedMcpArgs(item, keyHint, addTarget, addUrl, seen, depth + 1);
+    }
+    return;
+  }
+  if (isPlainObject(value)) {
+    if (seen.has(value)) {
+      return;
+    }
+    seen.add(value);
+    for (const [key, child] of Object.entries(value)) {
+      walkNestedMcpArgs(child, key, addTarget, addUrl, seen, depth + 1);
+    }
+  }
+}
+
+function walkMcpArgValue(
+  value: unknown,
+  addTarget: (value: string) => void,
+  addUrl: (value: string) => void,
+): void {
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (
+      (trimmed.startsWith("{") && trimmed.endsWith("}")) ||
+      (trimmed.startsWith("[") && trimmed.endsWith("]"))
+    ) {
+      try {
+        walkNestedMcpArgs(JSON.parse(trimmed), "", addTarget, addUrl, new WeakSet<object>(), 0);
+        return;
+      } catch {
+        // Not JSON; fall through to plain string handling.
+      }
+    }
+  }
+  walkNestedMcpArgs(value, "", addTarget, addUrl, new WeakSet<object>(), 0);
+}
+
+function recordUriOrUrl(
+  value: string,
+  addTarget: (value: string) => void,
+  addUrl: (value: string) => void,
+): void {
+  if (/^file:\/\//i.test(value.trim())) {
+    walkNestedMcpArgs(value, "uri", addTarget, addUrl, new WeakSet<object>(), 0);
+    return;
+  }
+  addUrl(value);
+}
+
+interface CallGateProfile {
+  readonly type: string;
+  readonly command?: string;
+  readonly targets: readonly string[];
+  readonly urls: readonly string[];
+  readonly payload?: string;
+  readonly contentToCheck?: string;
+  readonly isWrite: boolean;
+  readonly isReadOnly: boolean;
+}
+
+function profileToolCall(call: AgentToolCall): CallGateProfile {
+  const raw = call as Record<string, unknown>;
+  const type = callTypeOf(call);
+  const targets: string[] = [];
+  const urls: string[] = [];
+  const addTarget = (value: unknown): void => {
+    if (typeof value === "string" && value.trim() && !targets.includes(value)) {
+      targets.push(value);
+    }
+  };
+  const addUrl = (value: unknown): void => {
+    if (typeof value === "string" && value.trim() && !urls.includes(value)) {
+      urls.push(value);
+    }
+  };
+
+  // 路径目标：先收 evidenceLedger 的统一目标，再补齐 desktopToolDispatch/ExtraHandlers 实际字段。
+  for (const target of mutationTargets(call)) {
+    addTarget(target);
+  }
+  for (const key of TARGET_ALIAS_KEYS) {
+    addTarget(raw[key]);
+  }
+  if (TERMINAL_ID_TOOL_TYPES.has(type)) {
+    const terminalId = pickFiniteNumber(raw, TERMINAL_ID_KEYS);
+    if (terminalId !== undefined) {
+      addTarget(`terminal:${terminalId}`);
+    }
+  }
+
+  let command: string | undefined;
+  if (COMMAND_TOOL_TYPES.has(type)) {
+    command = pickNonEmptyString(raw, COMMAND_KEYS);
+  } else if (isTerminalWrite(type, raw)) {
+    // 终端写的 data/input/text 就是实际送进 PTY 的命令内容，不能只看 command/cmd 诱饵。
+    command = pickOptionalString(raw, TERMINAL_WRITE_KEYS);
+  }
+
+  const isBrowser = BROWSER_TOOL_NAMES.has(type);
+  const browserAction = isBrowser ? browserActionOf(type, raw) : "";
+  if (isBrowser && browserAction === "route") {
+    for (const key of ["url", "pattern"]) {
+      const value = raw[key];
+      if (typeof value === "string" && value.trim() && looksLikeAbsoluteUrl(value)) {
+        // 路由通配 pattern（如 `*/api/*`、`https://*/*`）不是具体出网目标；
+        // 只有能按标准 URL 解析出确定主机的地址才进入出网门禁。
+        try {
+          const parsed = new URL(value);
+          if (parsed.hostname && !parsed.hostname.includes("*")) {
+            addUrl(value);
+          }
+        } catch {
+          // Pattern rather than a concrete URL.
+        }
+      }
+    }
+  } else {
+    addUrl(raw.url);
+  }
+  if (isBrowser && (browserAction === "eval" || browserAction === "check" || browserAction === "peek")) {
+    for (const key of ["script", "code", "expr"]) {
+      const value = raw[key];
+      if (typeof value === "string") {
+        for (const found of extractUrlsFromText(value)) {
+          addUrl(found);
+        }
+      }
+    }
+  }
+
+  let nestedMcpValue: unknown;
+  if (MCP_TOOL_NAMES.has(type)) {
+    const mcpAction = mcpActionOf(type, raw);
+    if (mcpAction === "read_resource") {
+      const uri = pickNonEmptyString(raw, ["uri"]);
+      if (uri) {
+        recordUriOrUrl(uri, addTarget, addUrl);
+      }
+    } else {
+      const nestedKeys =
+        mcpAction === "call"
+          ? ["args", "arguments", "input"]
+          : mcpAction === "get_prompt"
+            ? ["args", "arguments"]
+            : [];
+      for (const key of nestedKeys) {
+        if (key in raw && raw[key] !== undefined) {
+          nestedMcpValue = raw[key];
+          break;
+        }
+      }
+      if (nestedMcpValue !== undefined) {
+        walkMcpArgValue(nestedMcpValue, addTarget, addUrl);
+      }
+    }
+  }
+
+  let payload: string | undefined;
+  {
+    const parts: string[] = [];
+    const pushPayload = (value: unknown): void => {
+      if (typeof value === "string") {
+        if (value) parts.push(value);
+      } else if (typeof value === "number" || typeof value === "boolean") {
+        parts.push(String(value));
+      } else if (value !== null && value !== undefined && typeof value === "object") {
+        try {
+          parts.push(JSON.stringify(value));
+        } catch {
+          // Ignore unserializable payload fragments.
+        }
+      }
+    };
+    for (const key of PAYLOAD_KEYS) {
+      if (key in raw && raw[key] !== undefined) {
+        pushPayload(raw[key]);
+      }
+    }
+    if (nestedMcpValue !== undefined) {
+      pushPayload(nestedMcpValue);
+    }
+    if (parts.length > 0) {
+      payload = parts.join("\n");
+    }
+  }
+
+  let contentToCheck: string | undefined;
+  if (FILE_CONTENT_TOOL_TYPES.has(type)) {
+    const parts: string[] = [];
+    for (const key of ["content", "text", "newString", "new_string", "newText", "replace", "replacement"]) {
+      const value = raw[key];
+      if (typeof value === "string") {
+        parts.push(value);
+      }
+    }
+    if ((type === "multiedit" || type === "multi_edit") && Array.isArray(raw.edits)) {
+      try {
+        parts.push(JSON.stringify(raw.edits));
+      } catch {
+        // Ignore malformed edits payload.
+      }
+    }
+    if (parts.length > 0) {
+      contentToCheck = parts.join("\n");
+    }
+  } else if (typeof raw.content === "string") {
+    contentToCheck = raw.content;
+  }
+
+  const isReadOnly = !hasLocalSideEffect(call, type, raw) && isReadOnlyQueryCall(call);
+  const isWrite = isWriting(call) || hasLocalWriteFlag(call, type, raw);
+
+  return {
+    type,
+    command,
+    targets,
+    urls,
+    payload,
+    contentToCheck,
+    isWrite,
+    isReadOnly,
+  };
+}
+
 function buildSecurityRequest(
   call: AgentToolCall,
   deps: ToolLoopDeps,
   blockedReason: string | null,
+  profile: CallGateProfile = profileToolCall(call),
 ): SecurityGateRequest {
-  const targets = mutationTargets(call);
-  // 分发器兼容多个路径字段，门禁必须覆盖最终解析使用的字段。
-  for (const key of ["file_path", "filePath", "target_file", "root", "dir", "directory", "target_dir", "search_directory", "search_path", "archivePath", "archive_path", "cwd"]) {
-    const value = call[key];
-    if (typeof value === "string" && value.trim() && !targets.includes(value)) targets.push(value);
-  }
-  const command = typeof call.command === "string" ? call.command : typeof call.cmd === "string" ? call.cmd : undefined;
-  const url = typeof call.url === "string" ? call.url : undefined;
-  const payload =
-    typeof call.body === "string"
-      ? call.body
-      : typeof call.payload === "string"
-        ? call.payload
-        : undefined;
-  const contentToCheck =
-    typeof call.content === "string"
-      ? call.content
-      : undefined;
-
   return {
     toolType: call.type,
-    command,
-    targets,
+    command: profile.command,
+    targets: [...profile.targets],
     workspaceRoots: deps.workspaceRoots ?? [deps.root],
-    url,
-    payload,
-    contentToCheck,
-    mode: deps.mode ?? "auto",
-    isWrite: isWriting(call),
-    isReadOnly: isReadOnlyQueryCall(call),
+    url: profile.urls[0],
+    urls: [...profile.urls],
+    payload: profile.payload,
+    contentToCheck: profile.contentToCheck,
+    // 缺省必须保守：未显式传入模式时按 default 逐次审批，不能退回 auto 静默放行。
+    mode: deps.mode ?? "default",
+    isWrite: profile.isWrite,
+    isReadOnly: profile.isReadOnly,
     blockedReason,
+    // 非本机出网按既有设计进入审批回调；本机/私网由 egress gate 自行裁决。
+    requireEgressApproval: true,
   };
 }
 
@@ -382,7 +857,8 @@ export async function runToolLoop(
         }
 
         const blockedReason = deps.ledger.blockedReason();
-        const readOnly = isReadOnlyQueryCall(call);
+        const gateProfile = profileToolCall(call);
+        const readOnly = gateProfile.isReadOnly;
 
         // 阻塞态 fail-closed 拦截写入/命令/脚本，放行只读查询。
         if (blockedReason && !readOnly) {
@@ -403,7 +879,7 @@ export async function runToolLoop(
           continue;
         }
 
-        const gateDecision = gateFn(buildSecurityRequest(call, deps, blockedReason));
+        const gateDecision = gateFn(buildSecurityRequest(call, deps, blockedReason, gateProfile));
         if (gateDecision.action === "deny") {
           const denied = makeDeniedReceipt(
             rawCall.id,
