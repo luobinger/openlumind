@@ -9,6 +9,7 @@ import {
   type AgentToolCall,
   type DesktopToolIpcPorts,
 } from "../features/agent";
+import type { AgentApprovalOptions } from "../features/agent/approvalPolicy";
 import type { ApprovalRequestView } from "../features/chat";
 
 // 网关 run_subagent 合同限定为只读。声明和实际派发使用同一白名单，递归时继续生效。
@@ -22,6 +23,7 @@ export function createDesktopAgent(options: {
   ipcPorts: DesktopToolIpcPorts;
   resolveModel: () => string | null;
   getWorkspaceRoot: () => string | null;
+  readSecuritySettings?: AgentApprovalOptions["readSecuritySettings"];
   requestApproval: ApprovalQueueController["requestApproval"];
 }) {
   const { gatewayClient, ipcPorts, resolveModel, getWorkspaceRoot, requestApproval } = options;
@@ -35,6 +37,7 @@ export function createDesktopAgent(options: {
       return root ? [root] : [];
     },
     toolDispatch: (call, signal) => desktopToolDispatch(call, signal),
+    readSecuritySettings: options.readSecuritySettings,
     securityGate: (request) => evaluateSecurityGates({ ...request, allowedTools: SUBAGENT_TOOLS }),
     requestApproval,
     maxDepth: 2,

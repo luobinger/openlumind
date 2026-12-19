@@ -12,11 +12,8 @@ import {
   type GatewayHeaderOptions,
   type SseEvent,
 } from "../core/gateway";
-import {
-  evaluateSecurityGates,
-  type ApprovalMode,
-  type GateDecision,
-} from "../core/security";
+import { evaluateSecurityGates, type GateDecision } from "../core/security";
+import { createLoopApproval, type AgentApprovalOptions } from "../features/agent/approvalPolicy";
 import {
   createEvidenceLedger,
   formatToolLoopMessages,
@@ -104,7 +101,7 @@ export interface ChatOrchestratorMetaState {
   readonly canExecutePlan: boolean;
 }
 
-export interface ChatOrchestratorOptions {
+export interface ChatOrchestratorOptions extends AgentApprovalOptions {
   readonly sessionId?: string;
   readonly workspaceRoot?: string;
   readonly workspaceRoots?: readonly string[];
@@ -112,7 +109,6 @@ export interface ChatOrchestratorOptions {
   readonly gatewayBaseUrl?: string;
   readonly model?: string;
   readonly modelProvider?: () => string | null | undefined;
-  readonly mode?: ApprovalMode;
   readonly voiceStyle?: VoiceStyle;
   readonly contextWindow?: number;
   readonly eventBus?: TypedEventBus<AppEventMap>;
@@ -220,7 +216,7 @@ export class ChatOrchestrator implements Disposable {
   private readonly gatewayClient: GatewayClient;
   private readonly model: string;
   private readonly modelProvider?: () => string | null | undefined;
-  private readonly mode: ApprovalMode;
+  private readonly approvalOptions: AgentApprovalOptions;
   private readonly eventBus?: TypedEventBus<AppEventMap>;
   private readonly toolDispatch?: ChatOrchestratorOptions["toolDispatch"];
   private readonly machineProbe?: MachineToolDeps["invokeMachineProbe"];
@@ -260,7 +256,7 @@ export class ChatOrchestrator implements Disposable {
       new GatewayClient({ baseUrl: options.gatewayBaseUrl });
     this.model = options.model ?? (options.modelProvider ? "" : "gpt-4o-mini");
     this.modelProvider = options.modelProvider;
-    this.mode = options.mode ?? "auto";
+    this.approvalOptions = { mode: options.mode, readSecuritySettings: options.readSecuritySettings };
     this.voiceStyle = options.voiceStyle ?? "default";
     this.contextWindowTokens = normalizeContextWindow(options.contextWindow) ?? 128_000;
     this.eventBus = options.eventBus;
@@ -425,10 +421,10 @@ export class ChatOrchestrator implements Disposable {
     }
   }
 
-  private createWave3Session(): Wave3SessionLike {
+  private createWave3Session(mode: Wave3SessionLike["mode"]): Wave3SessionLike {
     return {
       id: this.activeSessionId,
-      mode: this.mode,
+      mode,
       model: this.resolveModelId() || "unconfigured",
       contextWindow: this.contextWindowTokens,
     };
@@ -464,7 +460,7 @@ export class ChatOrchestrator implements Disposable {
       contextWindow: this.contextWindowTokens,
       voice: this.voiceStyle,
       projectRoot: encodeURI(this.workspaceRoot),
-      // 网关按模式装配提示词与工具目录；本地审批仍由 this.mode 独立控制。
+      // 网关按模式装配提示词与工具目录；本地审批按每次调用的安全设置执行。
       mode: resolveGatewayMode(params.executionMode, Boolean(this.toolDispatch)),
       modelId: resolvedModel,
     };
@@ -699,7 +695,8 @@ export class ChatOrchestrator implements Disposable {
       turn.signal.addEventListener("abort", onStoreAbort, { once: true });
     }
 
-    const session = this.createWave3Session();
+    const approval = createLoopApproval(this.approvalOptions);
+    const session = this.createWave3Session(approval.mode);
 
     const gateReasons = new Map<string, string>();
 
@@ -721,9 +718,9 @@ export class ChatOrchestrator implements Disposable {
         root: this.workspaceRoot,
         workspaceRoots: this.workspaceRoots,
         ledger: this.ledger,
-        mode: this.mode,
+        mode: approval.mode,
         signal: abortController.signal,
-        securityGate: evaluateSecurityGates,
+        securityGate: approval.securityGate,
         requestApproval: this.requestApproval,
         authorizeTool: executionMode === "plan" ? authorizePlanToolCall : undefined,
         model: async ({ history, signal }) => {
@@ -757,6 +754,8 @@ export class ChatOrchestrator implements Disposable {
             { ...call, type: call.type, paths: call.paths ? [...call.paths] : undefined },
             wave3Run,
             async () => {
+              const refusal = approval.beforeDispatch(signal);
+              if (refusal) return refusal;
               if (call.type === "machine" && this.machineProbe) {
                 const machineRes = await routeMachineToolCall(call, {
                   invokeMachineProbe: this.machineProbe,
@@ -1032,7 +1031,7 @@ export class ChatOrchestrator implements Disposable {
       root: this.workspaceRoot,
       workspaceRoots: this.workspaceRoots,
       ledger: demoLedger,
-      mode: this.mode,
+      mode: "default",
       signal: abortController.signal,
       securityGate: evaluateSecurityGates,
       model: async ({ round }) => {

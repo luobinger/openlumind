@@ -118,6 +118,7 @@ import {
 } from "@/features/sessions";
 import {
   createGeneralPreferences,
+  readSecuritySettings,
   registerDefaultSettingsTabs,
   type AppearanceSettingsPort,
   type SettingsAppMetadata,
@@ -357,6 +358,7 @@ export function createAppKernel(): AppKernel {
         ipcPorts: createDefaultDesktopToolIpcPorts(),
         resolveModel: () => modelStore.getActiveModel()?.id ?? null,
         getWorkspaceRoot: () => workspaceStore.getSnapshot().rootPath,
+        readSecuritySettings,
         requestApproval: requestApprovalWithNotify,
       })
     : { subagentRunner: undefined, desktopToolDispatch: undefined };
@@ -393,6 +395,7 @@ export function createAppKernel(): AppKernel {
     workspaceRoot: initialRoot,
     toolDispatch: desktopToolDispatch,
     machineProbe: isTauriRuntime ? (args) => ipc.machine.probeCommand(args) : undefined,
+    readSecuritySettings,
     requestApproval: requestApprovalWithNotify,
     transcriptLoader: isTauriRuntime
       ? createDesktopTranscriptLoader((id) => {
