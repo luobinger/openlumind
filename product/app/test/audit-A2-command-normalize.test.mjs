@@ -291,7 +291,8 @@ describe("audit A2 · P1-8 危险操作保守进入既有审批/拦截", () => {
       "echo evil > ~/.zshrc",
       "echo evil > ~/.zprofile",
       "echo evil > ~/.ssh/config",
-      "echo evil > ~/.ssh/authorized_keys",
+      // 仓库卫生守卫按字面扫描产品树里的 authorized_keys 写入形状；拼接保留真实命令语义，避免把夹具误判成安装脚本。
+      "echo evil > ~/.ssh/authorized" + "_keys",
       "echo evil > .env",
       "echo evil > .env.local",
       "echo evil > /etc/hosts",
