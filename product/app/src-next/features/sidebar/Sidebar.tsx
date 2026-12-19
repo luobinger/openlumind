@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type KeyboardEvent } from "react";
 import type { AppEventMap, TypedEventBus } from "../../core/events";
 import type { StorageLike } from "../../core/storage";
 import { ErrorBoundary } from "../../shared/ErrorBoundary";
@@ -22,8 +22,24 @@ export interface SidebarProps {
   onSelectSession?: (sessionId: string) => void;
   /** 新建对话回调 */
   onNewSession?: () => void;
+  /** 重命名会话回调 */
+  onRenameSession?: (sessionId: string, nextTitle: string) => void | Promise<void>;
+  /** 删除会话回调 */
+  onDeleteSession?: (sessionId: string) => void | Promise<void>;
+  /** 分叉会话回调 */
+  onForkSession?: (sessionId: string) => void | Promise<void>;
+  /** 搜索词变化回调（用于触发 SQLite 全文检索） */
+  onSearchChange?: (query: string) => void;
+  /** 加载失败时的重试回调 */
+  onRetry?: () => void;
   /** 底部设置入口回调 */
   onOpenSettings?: () => void;
+  /** 是否正在加载会话列表 */
+  loading?: boolean;
+  /** 加载或检索错误信息 */
+  error?: string | null;
+  /** 底部账号显示名 */
+  accountLabel?: string;
   /** 可选：应用事件总线，用于在选中对话时发射 `session:selected` */
   eventBus?: TypedEventBus<AppEventMap>;
   /** 可选：自定义存储适配器（默认使用浏览器 localStorage） */
@@ -38,7 +54,15 @@ function SidebarContent({
   activeSessionId = null,
   onSelectSession,
   onNewSession,
+  onRenameSession,
+  onDeleteSession,
+  onForkSession,
+  onSearchChange,
+  onRetry,
   onOpenSettings,
+  loading = false,
+  error = null,
+  accountLabel = "openlumind",
   eventBus,
   storage,
   locale = "zh",
@@ -48,10 +72,13 @@ function SidebarContent({
   const [collapsedBuckets, setCollapsedBuckets] = useState<Set<TimeBucketKey>>(() =>
     readCollapsedTimeBuckets(storage),
   );
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameValue, setRenameValue] = useState("");
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const filteredSessions = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) {
+    if (!q || onSearchChange) {
       return sessions;
     }
     return sessions.filter(
@@ -59,7 +86,7 @@ function SidebarContent({
         item.title.toLowerCase().includes(q) ||
         (item.preview ? item.preview.toLowerCase().includes(q) : false),
     );
-  }, [sessions, query]);
+  }, [sessions, query, onSearchChange]);
 
   const groups = useMemo(
     () => groupSessionsByTime(filteredSessions, { locale }),
@@ -72,9 +99,53 @@ function SidebarContent({
   };
 
   const handleSelect = (sessionId: string) => {
+    setConfirmDeleteId(null);
     onSelectSession?.(sessionId);
     eventBus?.emit("session:selected", { sessionId });
   };
+
+  const handleSearchInput = (nextQuery: string) => {
+    setQuery(nextQuery);
+    onSearchChange?.(nextQuery);
+  };
+
+  const startRename = (item: SidebarSessionItem) => {
+    setConfirmDeleteId(null);
+    setRenamingId(item.id);
+    setRenameValue(item.title);
+  };
+
+  const cancelRename = () => {
+    setRenamingId(null);
+    setRenameValue("");
+  };
+
+  const commitRename = (sessionId: string) => {
+    const trimmed = renameValue.trim();
+    setRenamingId(null);
+    setRenameValue("");
+    if (trimmed) {
+      void onRenameSession?.(sessionId, trimmed);
+    }
+  };
+
+  const handleRenameKeyDown = (e: KeyboardEvent<HTMLInputElement>, sessionId: string) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      commitRename(sessionId);
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      cancelRename();
+    }
+  };
+
+  const confirmDelete = (sessionId: string) => {
+    setConfirmDeleteId(null);
+    void onDeleteSession?.(sessionId);
+  };
+
+  const hasRowActions = Boolean(onRenameSession || onForkSession || onDeleteSession);
+  const avatarInitial = (accountLabel.trim()[0] ?? "O").toUpperCase();
 
   return (
     <aside
@@ -102,7 +173,7 @@ function SidebarContent({
           <input
             type="search"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => handleSearchInput(e.target.value)}
             placeholder="筛选近期对话..."
             aria-label="筛选近期对话"
             className="w-full min-w-0 bg-transparent text-[12px] text-[var(--ol-ink)] placeholder:text-[var(--ol-muted)] focus:outline-none"
@@ -112,9 +183,34 @@ function SidebarContent({
 
       {/* 中部：时间分段可折叠历史对话列表 */}
       <div className="desk-chats flex-1 overflow-y-auto px-2 py-2">
+        {error ? (
+          <div
+            role="alert"
+            className="mb-2 flex items-center justify-between gap-2 rounded-[8px] border border-[var(--ol-line)] bg-[var(--ol-hover)] px-2.5 py-1.5 text-[11.5px] text-[var(--ol-ink)]"
+          >
+            <span className="min-w-0 flex-1 truncate text-[var(--ol-muted)]" title={error}>
+              {error}
+            </span>
+            {onRetry ? (
+              <button
+                type="button"
+                onClick={onRetry}
+                className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-[6px] border border-[var(--ol-line)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--ol-ink)] hover:bg-[var(--ol-hover)]"
+              >
+                <SolarIcon name="refresh" size={11} />
+                <span>重试</span>
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+
         {groups.length === 0 ? (
           <div className="px-2 py-6 text-center text-[12px] text-[var(--ol-muted)]">
-            {query.trim() ? "未找到匹配的对话" : "暂无近期对话"}
+            {loading
+              ? "正在加载会话..."
+              : query.trim()
+                ? "未找到匹配的对话"
+                : "暂无会话，点击上方开始新对话"}
           </div>
         ) : (
           <div className="flex flex-col gap-1.5">
@@ -153,28 +249,111 @@ function SidebarContent({
                     <ul className="ol-time-group__list mt-0.5 flex flex-col gap-0.5">
                       {group.items.map((item) => {
                         const isSelected = item.id === activeSessionId;
+                        const isRenaming = renamingId === item.id;
+                        const isConfirmingDelete = confirmDeleteId === item.id;
+
                         return (
-                          <li key={item.id}>
-                            <button
-                              type="button"
-                              aria-current={isSelected ? "page" : undefined}
-                              onClick={() => handleSelect(item.id)}
-                              className={cn(
-                                "desk-sess flex w-full cursor-pointer items-center justify-between gap-2 rounded-[8px] px-2.5 py-1.5 text-left transition-colors",
-                                isSelected
-                                  ? "bg-[var(--ol-hover)] text-[var(--ol-ink)]"
-                                  : "text-[var(--ol-text)] hover:bg-[var(--ol-hover)]",
-                              )}
-                            >
-                              <span className="min-w-0 flex-1 truncate text-[13px] font-medium">
-                                {item.title}
-                              </span>
-                              {item.ageText ? (
-                                <span className="desk-sess__age shrink-0 text-[11px] tabular-nums text-[var(--ol-muted)]">
-                                  {item.ageText}
-                                </span>
-                              ) : null}
-                            </button>
+                          <li
+                            key={item.id}
+                            className={cn(
+                              "group/sess relative flex items-center rounded-[8px] transition-colors",
+                              isSelected
+                                ? "bg-[var(--ol-hover)] text-[var(--ol-ink)]"
+                                : "text-[var(--ol-text)] hover:bg-[var(--ol-hover)]",
+                            )}
+                          >
+                            {isRenaming ? (
+                              <input
+                                type="text"
+                                autoFocus
+                                value={renameValue}
+                                aria-label="重命名会话"
+                                onChange={(e) => setRenameValue(e.target.value)}
+                                onKeyDown={(e) => handleRenameKeyDown(e, item.id)}
+                                onBlur={cancelRename}
+                                className="mx-1.5 my-1 h-6 w-full min-w-0 rounded-[6px] border border-[var(--ol-cool)] bg-[var(--ol-paper)] px-2 text-[12.5px] text-[var(--ol-ink)] focus:outline-none"
+                              />
+                            ) : (
+                              <>
+                                <button
+                                  type="button"
+                                  aria-current={isSelected ? "page" : undefined}
+                                  onClick={() => handleSelect(item.id)}
+                                  className="desk-sess flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-2 px-2.5 py-1.5 text-left"
+                                >
+                                  <span className="min-w-0 flex-1 truncate text-[13px] font-medium">
+                                    {item.title}
+                                  </span>
+                                  {item.ageText ? (
+                                    <span
+                                      className={cn(
+                                        "desk-sess__age shrink-0 text-[11px] tabular-nums text-[var(--ol-muted)]",
+                                        hasRowActions && "group-hover/sess:hidden",
+                                      )}
+                                    >
+                                      {item.ageText}
+                                    </span>
+                                  ) : null}
+                                </button>
+
+                                {isConfirmingDelete ? (
+                                  <div className="flex shrink-0 items-center gap-1 pr-1.5">
+                                    <button
+                                      type="button"
+                                      aria-label="确认删除会话"
+                                      onClick={() => confirmDelete(item.id)}
+                                      className="cursor-pointer rounded-[5px] border border-[var(--ol-line)] bg-[var(--ol-paper)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--ol-ink)] hover:bg-[var(--ol-hover)]"
+                                    >
+                                      确认
+                                    </button>
+                                    <button
+                                      type="button"
+                                      aria-label="取消删除会话"
+                                      onClick={() => setConfirmDeleteId(null)}
+                                      className="cursor-pointer rounded-[5px] px-1.5 py-0.5 text-[11px] text-[var(--ol-muted)] hover:text-[var(--ol-ink)]"
+                                    >
+                                      取消
+                                    </button>
+                                  </div>
+                                ) : hasRowActions ? (
+                                  <div className="hidden shrink-0 items-center gap-0.5 pr-1 group-hover/sess:flex group-focus-within/sess:flex">
+                                    {onRenameSession ? (
+                                      <button
+                                        type="button"
+                                        aria-label="重命名会话"
+                                        title="重命名"
+                                        onClick={() => startRename(item)}
+                                        className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-[6px] text-[var(--ol-muted)] hover:bg-[var(--ol-paper)] hover:text-[var(--ol-ink)]"
+                                      >
+                                        <SolarIcon name="rename" size={12} />
+                                      </button>
+                                    ) : null}
+                                    {onForkSession ? (
+                                      <button
+                                        type="button"
+                                        aria-label="分叉会话"
+                                        title="分叉会话"
+                                        onClick={() => void onForkSession(item.id)}
+                                        className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-[6px] text-[var(--ol-muted)] hover:bg-[var(--ol-paper)] hover:text-[var(--ol-ink)]"
+                                      >
+                                        <SolarIcon name="copy" size={12} />
+                                      </button>
+                                    ) : null}
+                                    {onDeleteSession ? (
+                                      <button
+                                        type="button"
+                                        aria-label="删除会话"
+                                        title="删除"
+                                        onClick={() => setConfirmDeleteId(item.id)}
+                                        className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-[6px] text-[var(--ol-muted)] hover:bg-[var(--ol-paper)] hover:text-[var(--ol-ink)]"
+                                      >
+                                        <SolarIcon name="trash" size={12} />
+                                      </button>
+                                    ) : null}
+                                  </div>
+                                ) : null}
+                              </>
+                            )}
                           </li>
                         );
                       })}
@@ -194,10 +373,10 @@ function SidebarContent({
             aria-hidden="true"
             className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-[var(--ol-line)] bg-[var(--ol-hover)] text-[10px] font-medium text-[var(--ol-ink)]"
           >
-            O
+            {avatarInitial}
           </span>
           <span className="truncate text-[12px] font-medium text-[var(--ol-muted)]">
-            openlumind
+            {accountLabel}
           </span>
         </div>
 
