@@ -8,6 +8,11 @@ import { assertNoRedactedLeak, buildGatewayHeaders } from "./headers";
 import { prepareMseEnvelope } from "./msePolicy";
 import { buildAssembleRequest, buildAuxCompactRequest } from "./promptAssembler";
 import {
+  MAX_GATEWAY_REDIRECTS,
+  isRedirectStatus,
+  resolveGatewayRedirect,
+} from "./redirectPolicy";
+import {
   DEFAULT_GATEWAY_BASE_URL,
   GATEWAY_ROUTES,
   buildGatewayUrl,
@@ -17,7 +22,7 @@ import {
 } from "./routes";
 import { parseSseStream } from "./sse";
 import { DEFAULT_MAX_STREAM_RESUMES, executeResumableSseStream } from "./streamResume";
-import { GatewayHttpError } from "./types";
+import { GatewayHttpError, GatewaySecurityError } from "./types";
 import type {
   AdvisorRequest,
   AdvisorResponse,
@@ -99,6 +104,82 @@ export class GatewayClient {
     return await this.tokenProvider();
   }
 
+  private async fetchWithRedirectPolicy(params: {
+    url: string;
+    method: string;
+    headers: Record<string, string>;
+    body?: BodyInit | null;
+    signal?: AbortSignal;
+    localToken?: string | null;
+    encrypted: boolean;
+  }): Promise<Response> {
+    let currentUrl = params.url;
+    let currentMethod = params.method;
+    let currentHeaders = params.headers;
+    let currentBody = params.body;
+
+    for (let redirects = 0; ; redirects += 1) {
+      const local = isLocalUrl(currentUrl);
+      const response = await this.fetchImpl(currentUrl, {
+        method: currentMethod,
+        headers: currentHeaders,
+        body: currentBody,
+        signal: params.signal,
+        redirect: local ? "error" : "manual",
+      });
+
+      if (response.type === "opaqueredirect") {
+        await response.body?.cancel().catch(() => undefined);
+        throw new GatewaySecurityError(
+          "Gateway redirect could not be inspected safely; refusing to follow",
+          "redirect_uninspectable",
+        );
+      }
+
+      if (!isRedirectStatus(response.status)) {
+        return response;
+      }
+
+      await response.body?.cancel().catch(() => undefined);
+
+      if (local) {
+        throw new GatewaySecurityError(
+          `Refusing local gateway redirect (HTTP ${response.status})`,
+          "local_redirect_refused",
+        );
+      }
+
+      if (redirects >= MAX_GATEWAY_REDIRECTS) {
+        throw new GatewaySecurityError(
+          `Gateway redirect limit (${MAX_GATEWAY_REDIRECTS}) exceeded`,
+          "too_many_redirects",
+        );
+      }
+
+      const next = resolveGatewayRedirect({
+        currentUrl,
+        status: response.status,
+        location: response.headers.get("location"),
+        method: currentMethod,
+        headers: currentHeaders,
+        body: currentBody,
+      });
+
+      if (params.encrypted && next.crossOrigin) {
+        throw new GatewaySecurityError(
+          "Refusing cross-origin redirect for encrypted gateway request",
+          "cross_origin_redirect_encrypted",
+        );
+      }
+
+      assertNoRedactedLeak(next.url, next.body, next.headers, params.localToken);
+      currentUrl = next.url;
+      currentMethod = next.method;
+      currentHeaders = next.headers;
+      currentBody = next.body;
+    }
+  }
+
   private async requestRaw(params: {
     method: string;
     path: string;
@@ -136,12 +217,14 @@ export class GatewayClient {
       adapter: this.mseAdapter,
     });
 
-    const response = await this.fetchImpl(url, {
+    const response = await this.fetchWithRedirectPolicy({
+      url,
       method: params.method,
       headers: envelope.headers,
       body: envelope.body,
       signal: params.signal,
-      redirect: isLocalUrl(url) ? "error" : "follow",
+      localToken,
+      encrypted: envelope.encrypted,
     });
 
     if (!response.ok) {
