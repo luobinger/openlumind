@@ -4,7 +4,7 @@
  * 三种“任务”不是一回事，不能混用存储：
  * - Rust `tasks.rs` / `task_run_capture` 跟踪的是终端命令捕获；
  * - `update_plan` 落的是会话步骤清单（conversation_checklist_steps）；
- * - 本模块是 Agent 自己登记的跟踪任务（subject/description/status）。
+ * - 本模块是 Agent 自己登记的跟踪任务（subject/description/status 与依赖关系）。
  * 旧 `app/src/main.js` 的 task 分支把任务全局塞进 `localStorage["ol_tasks"]`，并且在写失败
  * 时退回内存仍返回成功——重启后任务静默消失。Next 不读取也不迁移旧键。
  *
@@ -13,11 +13,12 @@
  * 任何读异常、JSON 损坏、结构非法、存储不可用或写入失败都抛出显式错误，由调用方生成
  * 失败回执；绝不回落内存、不覆盖损坏数据、不谎报成功。
  *
- * 依赖边界：仅依赖 core/storage、core/gateway/runtimeProfile 与同域 toolClassification。
+ * 依赖边界：仅依赖 core/storage、core/gateway/runtimeProfile 与同域任务模块。
  */
 
 import { resolveBrowserStorage, type StorageLike } from "../../core/storage";
 import { readRuntimeProfile } from "../../core/gateway/runtimeProfile";
+import { patchDependencies, projectDependencies, type DependencyPatch } from "./agentTaskDependencies";
 import { AGENT_TASK_TOOL_NAMES } from "./toolClassification";
 
 export const AGENT_TASK_STORAGE_PREFIX = "openlumind.agentTasks.v1" as const;
@@ -35,6 +36,8 @@ export interface AgentTaskRecord {
   readonly subject: string;
   readonly description: string;
   readonly status: AgentTaskStatus;
+  readonly blocks: readonly string[];
+  readonly blockedBy: readonly string[];
   readonly createdAt: number;
   readonly updatedAt: number;
 }
@@ -47,6 +50,7 @@ export type AgentTaskErrorCode =
   | "AGENT_TASK_STORE_READ_FAILED"
   | "AGENT_TASK_STORE_WRITE_FAILED"
   | "AGENT_TASK_STORE_CORRUPT"
+  | "AGENT_TASK_INVALID_DEPENDENCY"
   | "AGENT_TASK_NOT_FOUND";
 
 export class AgentTaskStoreError extends Error {
@@ -198,12 +202,16 @@ function parseTaskEnvelope(raw: string | null): AgentTaskRecord[] {
     throw corrupt("信封版本或 tasks 数组缺失");
   }
   const seen = new Set<string>();
-  const tasks: AgentTaskRecord[] = [];
+  const tasks: Omit<AgentTaskRecord, "blockedBy">[] = [];
   for (const item of parsed.tasks) {
     if (!isPlainRecord(item)) {
       throw corrupt("任务项不是对象");
     }
-    const { id, subject, description, status, createdAt, updatedAt } = item;
+    const { id, subject, description, status, createdAt, updatedAt, blocks = [] } = item;
+    if (!Array.isArray(blocks) || blocks.some(value => typeof value !== "string" || !value.trim()) ||
+        "blockedBy" in item) {
+      throw corrupt("依赖字段非法");
+    }
     if (
       typeof id !== "string" ||
       !id.trim() ||
@@ -225,15 +233,19 @@ function parseTaskEnvelope(raw: string | null): AgentTaskRecord[] {
       subject,
       description,
       status: status as AgentTaskStatus,
+      blocks,
       createdAt,
       updatedAt,
     });
   }
-  return tasks;
+  return projectDependencies(tasks, corrupt);
 }
 
 function serializeTaskEnvelope(tasks: readonly AgentTaskRecord[]): string {
-  return JSON.stringify({ version: AGENT_TASK_STORAGE_VERSION, tasks });
+  // 旧 v1 无关系的记录保持原字段；空关系也用缺省表示。
+  const stored = tasks.map(({ blocks, blockedBy: _derived, ...task }) =>
+    blocks.length ? { ...task, blocks } : task);
+  return JSON.stringify({ version: AGENT_TASK_STORAGE_VERSION, tasks: stored });
 }
 
 function randomSuffix(): string {
@@ -248,7 +260,7 @@ function randomSuffix(): string {
   return Math.random().toString(36).slice(2, 8).padEnd(6, "0");
 }
 
-export interface AgentTaskPatch {
+export interface AgentTaskPatch extends DependencyPatch {
   readonly subject?: string;
   readonly description?: string;
   readonly status?: AgentTaskStatus;
@@ -335,6 +347,8 @@ export function createAgentTaskRepository(
         subject: input.subject,
         description: input.description,
         status: "pending",
+        blocks: [],
+        blockedBy: [],
         createdAt: timestamp,
         updatedAt: timestamp,
       };
@@ -377,10 +391,10 @@ export function createAgentTaskRepository(
         ...(patch.status !== undefined ? { status: patch.status } : {}),
         updatedAt: Math.max(0, Math.floor(now())),
       };
-      const list = tasks.slice();
-      list[index] = next;
+      const list = patchDependencies(tasks, previous, next, patch, message =>
+        new AgentTaskStoreError("AGENT_TASK_INVALID_DEPENDENCY", message + "。未修改任务。"));
       writeAll(list);
-      return { task: { ...next }, previous };
+      return { task: list[index]!, previous };
     }),
   };
 }
@@ -402,14 +416,14 @@ const TASK_UNSUPPORTED_ARG_KEYS: Readonly<Record<string, readonly string[]>> = O
   task_create: ["activeForm", "metadata", "scope"],
   task_get: [],
   task_list: [],
-  task_update: ["activeForm", "addBlocks", "addBlockedBy", "owner", "metadata"],
+  task_update: ["activeForm", "owner", "metadata"],
 });
 
 const TASK_ALLOWED_ARG_KEYS: Readonly<Record<string, readonly string[]>> = Object.freeze({
   task_create: ["subject", "description"],
   task_get: ["taskId", "id"],
   task_list: [],
-  task_update: ["taskId", "id", "subject", "description", "status"],
+  task_update: ["taskId", "id", "subject", "description", "status", "addBlocks", "addBlockedBy"],
 });
 
 export type AgentTaskArgsValidation =
@@ -500,7 +514,21 @@ export function validateAgentTaskArgs(
     }
     status = normalized as AgentTaskStatus;
   }
-  const patch: { subject?: string; description?: string; status?: AgentTaskStatus } = {};
+  const patch: { -readonly [K in keyof AgentTaskPatch]: AgentTaskPatch[K] } = {};
+  for (const key of ["addBlocks", "addBlockedBy"] as const) {
+    const value = raw[key];
+    if (value === undefined) continue;
+    if (!Array.isArray(value)) return invalid(`task_update 的 ${key} 必须是任务 ID 数组。未执行。`);
+    const ids = new Set<string>();
+    for (const item of value) {
+      if (typeof item !== "string" || !item.trim() || item.trim() === taskId) {
+        return invalid(`task_update 的 ${key} 必须引用其他任务的非空字符串 ID。未执行。`);
+      }
+      ids.add(item.trim());
+    }
+    if (status === "deleted" && ids.size) return invalid("删除任务时不能同时添加依赖。未执行。");
+    patch[key] = [...ids];
+  }
   if (typeof raw.subject === "string") patch.subject = raw.subject;
   if (typeof raw.description === "string") patch.description = raw.description;
   if (status !== undefined) patch.status = status;

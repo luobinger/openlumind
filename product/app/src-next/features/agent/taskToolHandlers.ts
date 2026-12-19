@@ -15,10 +15,15 @@ import {
   agentTaskScopeKey,
   createAgentTaskRepository,
   validateAgentTaskArgs,
+  type AgentTaskRecord,
   type AgentTaskStoragePort,
 } from "./agentTaskStore";
 
 export type DesktopAgentTaskPort = AgentTaskStoragePort;
+
+function dependencies(task: AgentTaskRecord): string {
+  return `blocks=[${task.blocks.join(", ")}] blockedBy=[${task.blockedBy.join(", ")}]`;
+}
 
 function errorMessage(error: unknown): string {
   if (error instanceof Error && error.message) return error.message;
@@ -113,7 +118,7 @@ export async function handleAgentTaskTool(
     if (validation.action === "list") {
       const tasks = repository.list();
       const rows =
-        tasks.map((task) => `- [${task.status}] ${task.id} — ${task.subject}`).join("\n") ||
+        tasks.map((task) => `- [${task.status}] ${task.id} — ${task.subject} ${dependencies(task)}`).join("\n") ||
         "（还没有任务）";
       return h.ok(`任务列表（${tasks.length} 个）：\n${rows}`, {
         mutated: false,
@@ -123,13 +128,13 @@ export async function handleAgentTaskTool(
     if (validation.action === "get") {
       const task = repository.get(validation.taskId);
       return h.ok(
-        `任务 ${task.id}：${task.subject}\n状态：${task.status}\n描述：${task.description || "（无）"}\n创建：${new Date(task.createdAt).toISOString()}\n更新：${new Date(task.updatedAt).toISOString()}`,
+        `任务 ${task.id}：${task.subject}\n状态：${task.status}\n描述：${task.description || "（无）"}\n创建：${new Date(task.createdAt).toISOString()}\n更新：${new Date(task.updatedAt).toISOString()}\n${dependencies(task)}`,
         { mutated: false, raw: { command: "task_get", key, task } },
       );
     }
     const { task, previous } = await repository.update(validation.taskId, validation.patch);
     return h.ok(
-      `任务 ${task.id} 已更新：${previous.status} → ${task.status}（${task.subject}）`,
+      `任务 ${task.id} 已更新：${previous.status} → ${task.status}（${task.subject}）\n${dependencies(task)}`,
       {
         mutated: false,
         raw: { command: "task_update", key, task, previousStatus: previous.status },

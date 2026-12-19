@@ -442,7 +442,7 @@ test("X task validation: invalid/unsupported args denied before approval with ze
         ["bad_metadata", "task_create", { subject: "x", description: "y", metadata: { a: 1 } }],
         ["bad_scope", "task_create", { subject: "x", description: "y", scope: "new_task" }],
         ["bad_active_form", "task_create", { subject: "x", description: "y", activeForm: "做" }],
-        ["bad_blocks", "task_update", { taskId: "t1", addBlocks: ["t2"] }],
+        ["bad_blocks", "task_update", { taskId: "t1", addBlocks: ["t2", 3] }],
         ["bad_owner", "task_update", { taskId: "t1", owner: "someone" }],
         ["bad_update_status", "task_update", { taskId: "t1", status: "done" }],
         ["bad_update_empty_id", "task_update", { taskId: "  ", status: "completed" }],
@@ -460,7 +460,7 @@ test("X task validation: invalid/unsupported args denied before approval with ze
     bad_metadata: "UNSUPPORTED_TOOL_ARGUMENT",
     bad_scope: "UNSUPPORTED_TOOL_ARGUMENT",
     bad_active_form: "UNSUPPORTED_TOOL_ARGUMENT",
-    bad_blocks: "UNSUPPORTED_TOOL_ARGUMENT",
+    bad_blocks: "INVALID_TOOL_ARGUMENTS",
     bad_owner: "UNSUPPORTED_TOOL_ARGUMENT",
     bad_update_status: "INVALID_TOOL_ARGUMENTS",
     bad_update_empty_id: "INVALID_TOOL_ARGUMENTS",
@@ -959,7 +959,7 @@ test("X task contract: narrowed schemas, Plan read-only, old catalog untouched, 
   assert.equal(WIRED_TOOL_CONTRACTS.task_update.planReadOnly, undefined);
   assert.ok(WIRED_TOOL_CONTRACTS.task_create.gaps.some((gap) => /activeForm|metadata|scope/.test(gap)));
   assert.ok(
-    WIRED_TOOL_CONTRACTS.task_update.gaps.some((gap) => /addBlocks|owner|metadata|activeForm/.test(gap)),
+    WIRED_TOOL_CONTRACTS.task_update.gaps.some((gap) => /owner|metadata|activeForm/.test(gap)),
   );
 
   const schemas = Object.fromEntries(
@@ -972,6 +972,8 @@ test("X task contract: narrowed schemas, Plan read-only, old catalog untouched, 
   assert.deepEqual(schemas.task_list.properties, {});
   assert.deepEqual(schemas.task_list.required, []);
   assert.deepEqual(Object.keys(schemas.task_update.properties).sort(), [
+    "addBlockedBy",
+    "addBlocks",
     "description",
     "status",
     "subject",
@@ -987,7 +989,7 @@ test("X task contract: narrowed schemas, Plan read-only, old catalog untouched, 
   for (const unsupported of ["activeForm", "metadata", "scope"]) {
     assert.equal(unsupported in schemas.task_create.properties, false, `task_create.${unsupported}`);
   }
-  for (const unsupported of ["activeForm", "metadata", "owner", "addBlocks", "addBlockedBy"]) {
+  for (const unsupported of ["activeForm", "metadata", "owner"]) {
     assert.equal(unsupported in schemas.task_update.properties, false, `task_update.${unsupported}`);
   }
   const planPlan = buildToolRequestPlan({ gatewayMode: "plan" });
@@ -1166,4 +1168,183 @@ test("AA63: cancellation after reading a task prevents the update and releases t
   const retry = await normal(update, SIGNAL);
   assert.equal(retry.ok, true);
   assert.equal(retry.raw.previousStatus, "pending");
+});
+
+// v1 旧任务无关系字段。跨实例检查持久值，避免两个方向仅在一次回执里看起来一致。
+const aeSession = "ae63";
+const aeKey = KEY(aeSession);
+const aeSeed = () => ["A", "B", "C", "D"].map((id) => ({
+  id, subject: id, description: "", status: "pending", createdAt: 1, updatedAt: 1,
+}));
+const aeEnvelope = (tasks = aeSeed()) => JSON.stringify({ version: 1, tasks });
+const aeUpdate = (taskId, patch) => ({ type: "task_update", taskId, ...patch });
+function aeFixture(storage = new MemoryStorage({ [aeKey]: aeEnvelope() })) {
+  const calls = [];
+  const send = (call) => makeDispatch({ sessionId: aeSession, port: createTaskPort(storage, calls) })(call, SIGNAL);
+  return { calls, storage, send, update: (id, patch) => send(aeUpdate(id, patch)) };
+}
+
+test("AE63: approved two-way patch persists once and survives get/list and symmetric re-add", async (t) => {
+  const { calls, storage, send, update } = aeFixture();
+  const old = await send({ type: "task_get", taskId: "A" });
+  assert.deepEqual(old.raw.task.blocks, []);
+  assert.deepEqual(old.raw.task.blockedBy, []);
+  assert.equal(storage.getItem(aeKey), aeEnvelope());
+  const run = await runOrchestrator(t, {
+    sessionId: aeSession, storage, calls, approvalMode: "ask", decide: () => true,
+    turns: [[["link", "task_update", {
+      taskId: "B", addBlocks: ["C", "C"], addBlockedBy: ["A", "A"], subject: "edited", sessionId: "other",
+    }]], "完成"],
+  });
+  assert.equal(run.prompts.length, 1);
+  const receipt = byId(run.result).get("link");
+  assert.equal(receipt.ok, true, receipt.content);
+  assert.equal(calls.filter(([cmd]) => cmd === "agent_task_write").length, 1);
+  assert.ok(calls.every(([, key]) => key === aeKey));
+  const stored = JSON.parse(storage.getItem(aeKey));
+  assert.equal(stored.version, 1);
+  assert.deepEqual(stored.tasks.map(task => task.blocks ?? []), [["B"], ["C"], [], []]);
+  assert.ok(stored.tasks.every(task => !("blockedBy" in task)));
+  assert.deepEqual(stored.tasks[3], aeSeed()[3]);
+  const get = await send({ type: "task_get", taskId: "B" });
+  const list = await send({ type: "task_list" });
+  for (const result of [receipt, get, list]) {
+    assert.match(result.content, /blocks=\[C\]/);
+    assert.match(result.content, /blockedBy=\[A\]/);
+  }
+  assert.deepEqual(receiptTask(receipt), get.raw.task);
+  assert.deepEqual(list.raw.tasks[1], get.raw.task);
+  assert.equal(get.raw.task.subject, "edited");
+  assert.deepEqual((await update("A", { addBlocks: ["B"] })).raw.task.blocks, ["B"]);
+  assert.deepEqual((await update("C", { addBlockedBy: ["B"] })).raw.task.blockedBy, ["B"]);
+  assert.equal((await update("B", { status: "completed" })).ok, true);
+  const current = (await send({ type: "task_list" })).raw.tasks;
+  assert.deepEqual(current.map(t => [t.blocks, t.blockedBy, t.status]), [
+    [["B"], [], "pending"], [["C"], ["A"], "completed"], [[], ["B"], "pending"], [[], [], "pending"],
+  ]);
+});
+
+test("AE63: reject whole patch on bad arguments, foreign IDs, self, direct and composite cycles", async () => {
+  const { calls, storage, update } = aeFixture();
+  storage.setItem(KEY("other"), aeEnvelope([{ ...aeSeed()[0], id: "foreign" }]));
+  assert.equal((await update("B", { addBlockedBy: ["A"], addBlocks: ["C"] })).ok, true);
+  const snapshot = storage.snapshot();
+  calls.length = 0;
+  for (const field of ["addBlocks", "addBlockedBy"]) {
+    for (const value of [null, "A", {}, ["D", ""], ["D", "  "], ["D", 1], [{ id: "A" }], ["B"]]) {
+      const call = aeUpdate("B", { [field]: value });
+      assert.equal(checkToolCapability(call).allowed, false);
+      assert.equal((await update("B", { [field]: value })).failure.code, "INVALID_TOOL_ARGUMENTS");
+    }
+  }
+  for (const field of ["owner", "activeForm", "metadata"]) {
+    assert.equal((await update("B", { addBlocks: ["D"], [field]: "x" })).failure.code, "UNSUPPORTED_TOOL_ARGUMENT");
+  }
+  assert.equal(calls.length, 0);
+  for (const [id, patch] of [
+    ["B", { addBlocks: ["D", "unknown"] }], ["B", { addBlocks: ["D"], addBlockedBy: ["foreign"], sessionId: "other" }],
+    ["B", { addBlocks: ["A"] }], ["C", { addBlocks: ["A"] }],
+    ["D", { addBlockedBy: ["C"], addBlocks: ["A"] }], ["D", { addBlocks: ["A"], addBlockedBy: ["A"] }],
+    ["B", { status: "deleted", addBlocks: ["D"] }],
+  ]) {
+    const result = await update(id, { subject: "must not persist", ...patch });
+    assert.equal(result.ok, false, JSON.stringify(patch));
+    assert.equal(result.failure.code, patch.status === "deleted"
+      ? "INVALID_TOOL_ARGUMENTS" : "AGENT_TASK_INVALID_DEPENDENCY");
+    assert.deepEqual(storage.snapshot(), snapshot);
+  }
+  assert.ok(calls.every(([cmd, key]) => cmd === "agent_task_read" && key === aeKey));
+});
+
+test("AE63: deleting a middle task detaches both sides without deleting other links or reviving stale ones", async () => {
+  const { calls, send, update, storage } = aeFixture();
+  assert.equal((await update("A", { addBlocks: ["B", "D"] })).ok, true);
+  assert.equal((await update("B", { addBlocks: ["C"] })).ok, true);
+  calls.length = 0;
+  const removed = await update("B", { status: "deleted" });
+  assert.equal(removed.ok, true, removed.content);
+  assert.equal(removed.raw.task.status, "deleted");
+  assert.deepEqual([removed.raw.task.blocks, removed.raw.task.blockedBy], [[], []]);
+  assert.equal(calls.filter(([cmd]) => cmd === "agent_task_write").length, 1);
+  const before = storage.getItem(aeKey);
+  for (const [id, patch] of [["C", { addBlockedBy: ["B"] }], ["A", { addBlocks: ["B"] }], ["B", { addBlocks: ["D"] }],
+    ["B", { status: "pending", addBlockedBy: ["C"] }]]) {
+    assert.equal((await update(id, patch)).ok, false);
+  }
+  assert.equal(storage.getItem(aeKey), before);
+  assert.equal((await update("B", { status: "pending" })).ok, true);
+  const tasks = (await send({ type: "task_list" })).raw.tasks;
+  assert.deepEqual(tasks.map(t => [t.blocks, t.blockedBy]), [
+    [["D"], []], [[], []], [[], []], [[], ["A"]],
+  ]);
+});
+
+test("AE63: corrupt graph cannot be silently overwritten and failed commits never acknowledge links", async () => {
+  for (const patch of [{ blockedBy: ["D"] }, { blocks: "B" }, { blocks: ["missing"] }, { blocks: ["A"] }, { blocks: ["B", "B"] },
+    { blocks: ["B"], status: "deleted" }, { blocks: ["B"] }]) {
+    const tasks = aeSeed();
+    Object.assign(tasks[0], patch);
+    tasks[1].blocks = ["A"];
+    const raw = aeEnvelope(tasks);
+    const { storage, send, update } = aeFixture(new MemoryStorage({ [aeKey]: raw }));
+    assert.equal((await send({ type: "task_list" })).failure?.code, "AGENT_TASK_STORE_CORRUPT");
+    assert.equal((await update("D", { subject: "overwrite" })).failure.code, "AGENT_TASK_STORE_CORRUPT");
+    assert.equal(storage.getItem(aeKey), raw);
+  }
+  for (const failure of [{ silentWrite: true }, { writeError: () => new Error("quota") }]) {
+    const store = makeFailingStorage({ initial: { [aeKey]: aeEnvelope() }, ...failure });
+    const { update } = aeFixture(store);
+    const result = await update("B", { addBlocks: ["C"], addBlockedBy: ["A"] });
+    assert.equal(result.ok, false);
+    assert.equal(result.failure.code, "AGENT_TASK_STORE_WRITE_FAILED");
+    assert.equal(store.inner.getItem(aeKey), aeEnvelope());
+  }
+});
+
+// 已获审批的依赖补丁也须在锁内读取后再次确认，避免关联任务绕过收紧的策略。
+test("AE63: approval tightened during read cancels the entire multi-task patch", async (t) => {
+  const { storage, calls } = aeFixture();
+  const port = createTaskPort(storage, calls);
+  let tighten;
+  const run = await runOrchestrator(t, {
+    sessionId: aeSession, storage, calls, approvalMode: "ask", decide: () => true,
+    onReady: ({ securityStorage }) => {
+      tighten = () => writeSecuritySettings({ defaultApprovalMode: "strict", blockDangerousCommands: true }, securityStorage);
+    },
+    port: { ...port, read(key) {
+      const raw = port.read(key);
+      tighten();
+      return raw;
+    } },
+    turns: [[["edge", "task_update", { taskId: "B", addBlocks: ["C"], addBlockedBy: ["A"] }]], "完成"],
+  });
+  assert.equal(run.prompts.length, 1);
+  const receipt = byId(run.result).get("edge");
+  assert.equal(receipt.failure?.code, "APPROVAL_POLICY_CHANGED");
+  assert.equal(receipt.ok, false);
+  assert.deepEqual(calls, [["agent_task_read", aeKey]]);
+  assert.equal(storage.getItem(aeKey), aeEnvelope());
+});
+
+// setItem 后回读抛错时不能确认成功，也不能二次覆盖可能已完整落地的信封。
+test("AE63: unavailable readback leaves one complete unacknowledged envelope", async () => {
+  const inner = new MemoryStorage({ [aeKey]: aeEnvelope() });
+  let writes = 0;
+  const { update } = aeFixture({
+    getItem(key) {
+      if (writes) throw new Error("readback unavailable");
+      return inner.getItem(key);
+    },
+    setItem(key, value) {
+      writes++;
+      inner.setItem(key, value);
+    },
+  });
+  const result = await update("B", { addBlockedBy: ["A"], addBlocks: ["C"], subject: "changed" });
+  assert.equal(result.ok, false);
+  assert.equal(result.failure.code, "AGENT_TASK_STORE_WRITE_FAILED");
+  assert.equal(writes, 1);
+  const { tasks } = JSON.parse(inner.getItem(aeKey));
+  assert.equal(tasks[1].subject, "changed");
+  assert.deepEqual(tasks.map(task => task.blocks ?? []), [["B"], ["C"], [], []]);
 });

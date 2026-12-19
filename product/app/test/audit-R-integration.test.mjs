@@ -667,11 +667,11 @@ test("R gateway declarations: Next real requests yield the same wired tool contr
     for (const key of ["wait", "to", "fork", "name"]) assert.ok(!(key in agentProps("run_subagent")), wire);
     assert.equal(agent.run_subagent.parameters.required.includes("description"), false);
     for (const key of ["activeForm", "metadata", "scope"]) assert.ok(!(key in agentProps("task_create")), wire + "." + key);
-    for (const key of ["activeForm", "metadata", "owner", "addBlocks", "addBlockedBy"]) {
+    for (const key of ["activeForm", "metadata", "owner"]) {
       assert.ok(!(key in agentProps("task_update")), wire + "." + key);
     }
     assert.deepEqual(sorted(Object.keys(agentProps("task_create"))), ["description", "subject"], wire);
-    assert.deepEqual(sorted(Object.keys(agentProps("task_update"))), ["description", "status", "subject", "taskId"], wire);
+    assert.deepEqual(sorted(Object.keys(agentProps("task_update"))), ["addBlockedBy", "addBlocks", "description", "status", "subject", "taskId"], wire);
     assert.ok(plan.task_get && plan.task_list, wire + " plan 只读任务查询");
     assert.equal("task_create" in plan, false, wire);
     assert.equal("task_update" in plan, false, wire);
