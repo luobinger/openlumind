@@ -41,13 +41,17 @@ import {
 import { isExecutionUnknown, isTermtaskStarting } from "./termtaskState";
 import {
   BROWSER_TOOL_NAMES,
-  MCP_TOOL_NAMES,
   TERMINAL_TASK_TOOL_NAMES,
   browserActionOf,
   commandForCall,
+  dynamicMcpArgs,
+  gitActionOf,
   hasLocalSideEffect,
   hasLocalWriteFlag,
+  isMcpToolType,
   mcpActionOf,
+  normalizeAgentToolCall,
+  parseDynamicMcpToolName,
   terminalTargetId,
 } from "./toolClassification";
 
@@ -120,6 +124,8 @@ export interface ToolLoopDeps {
   readonly dispatch: (call: AgentToolCall, signal: AbortSignal, operationId: string) => Promise<ReceiptLike | null | undefined>;
   /** 模式级调用前闸门；拒绝时不会进入审批或桌面分发。 */
   readonly authorizeTool?: (call: AgentToolCall) => ToolAuthorization | null | undefined;
+  /** 能力门禁：拒绝未接通工具/动作/参数，发生在安全门禁、审批与分发之前。 */
+  readonly capabilityGate?: (call: AgentToolCall) => ToolAuthorization | null | undefined;
   readonly securityGate?: (request: SecurityGateRequest) => GateDecision;
   readonly requestApproval?: (call: AgentToolCall, decision: GateDecision, signal: AbortSignal) => Promise<boolean>;
   readonly probeArtifact?: (action: "begin" | "verify" | "release", token?: string | null) => Promise<ArtifactProbeReply | null>;
@@ -429,9 +435,12 @@ function profileToolCall(call: AgentToolCall): CallGateProfile {
   }
 
   let nestedMcpValue: unknown;
-  if (MCP_TOOL_NAMES.has(type)) {
+  if (isMcpToolType(type)) {
     const mcpAction = mcpActionOf(type, raw);
-    if (mcpAction === "read_resource") {
+    if (parseDynamicMcpToolName(type)) {
+      nestedMcpValue = dynamicMcpArgs(raw);
+      walkMcpArgValue(nestedMcpValue, addTarget, addUrl);
+    } else if (mcpAction === "read_resource") {
       const uri = pickNonEmptyString(raw, ["uri"]);
       if (uri) {
         recordUriOrUrl(uri, addTarget, addUrl);
@@ -452,6 +461,18 @@ function profileToolCall(call: AgentToolCall): CallGateProfile {
       if (nestedMcpValue !== undefined) {
         walkMcpArgValue(nestedMcpValue, addTarget, addUrl);
       }
+    }
+  }
+  if (type === "git") {
+    const gitAction = gitActionOf(call) || "status";
+    if (gitAction === "clone") {
+      const source = pickNonEmptyString(raw, ["source"]);
+      const target = pickNonEmptyString(raw, ["target", "dest", "path"]);
+      if (source) {
+        if (/^[a-z][a-z0-9+.-]*:\/\//i.test(source) || /^[^\s/]+@[^\s:]+:/i.test(source)) addUrl(source);
+        else addTarget(source);
+      }
+      if (target) addTarget(target);
     }
   }
 
@@ -733,7 +754,7 @@ export async function runToolLoop(
           continue;
         }
 
-        const call = toAgentToolCall(rawCall, deps);
+        const call = normalizeAgentToolCall(toAgentToolCall(rawCall, deps));
         const authorization = deps.authorizeTool?.(call);
         if (authorization && authorization.allowed === false) {
           const denied = makeDeniedReceipt(
@@ -742,6 +763,25 @@ export async function runToolLoop(
             rawCall.args,
             authorization.code,
             authorization.message,
+          );
+          receipts.push(denied);
+          history.push({
+            role: "tool",
+            toolCallId: rawCall.id,
+            toolName: rawCall.name,
+            receipt: denied,
+          });
+          continue;
+        }
+
+        const capability = deps.capabilityGate?.(call);
+        if (capability && capability.allowed === false) {
+          const denied = makeDeniedReceipt(
+            rawCall.id,
+            rawCall.name,
+            rawCall.args,
+            capability.code,
+            capability.message,
           );
           receipts.push(denied);
           history.push({

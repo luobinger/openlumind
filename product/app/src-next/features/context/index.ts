@@ -33,6 +33,7 @@ export {
   MEMORY_SETTINGS_STORAGE_KEY,
   WAVE3_SETTINGS_STORAGE_KEY,
   createDefaultWave3HostDeps,
+  readWave3SettingsSnapshot,
   type DefaultWave3HostDepsOptions,
   type Wave3StoredSettings,
 } from "./defaultWave3Deps";

@@ -72,7 +72,8 @@ export interface DesktopMcpIpcPort
   extends Partial<
     Pick<
       FullIpcClient["mcp"],
-      "call" | "callFull" | "status" | "readResource" | "getPrompt" | "rediscover"
+      | "call" | "callFull" | "status" | "readResource" | "getPrompt" | "rediscover"
+      | "userConfig" | "saveUserConfig"
     >
   > {}
 
@@ -90,7 +91,11 @@ export interface DesktopCompatIpcPort
 
 export interface DesktopExtraFilesIpcPort
   extends Partial<
-    Pick<FullIpcClient["files"], "readDocument" | "readFileBytes" | "readLogTail" | "createProjectDir">
+    Pick<
+      FullIpcClient["files"],
+      | "readDocument" | "readFileBytes" | "readLogTail" | "createProjectDir"
+      | "deletePath" | "renamePath" | "copyPath" | "createDir"
+    >
   > {}
 
 export interface ExtraHandlerHelpers {
@@ -415,6 +420,7 @@ export async function handleTerminalTaskTool(
     readonly tasks: Partial<
       Pick<FullIpcClient["tasks"], "list" | "taskCancelCapture" | "taskCancelStaleCaptures">
     >;
+    readonly files?: DesktopExtraFilesIpcPort;
   },
   h: ExtraHandlerHelpers,
 ): Promise<ToolReceipt> {
@@ -538,6 +544,25 @@ export async function handleTerminalTaskTool(
       }
       await ports.terminal.termClose({ id });
       return h.ok(`已停止终端会话 ${id}。`, { mutated: true, raw: { command: "term_close", id } });
+    }
+    case "logs": {
+      // 目录 `terminal logs` 读日志文件尾部；没有对应后端时如实报端口缺失，不假装有输出。
+      const rawPath = pickStr(h.raw, "path", "file_path", "filePath");
+      if (!rawPath) {
+        return makeInvalidArgumentsReceipt(h.operationId, h.toolName, h.call, "missing required argument: path");
+      }
+      if (!ports.files?.readLogTail) {
+        return h.fail("PORT_UNAVAILABLE", "files IPC 端口缺少 readLogTail 方法，无法读取日志尾。", {
+          attempted: false,
+        });
+      }
+      const resolved = rawPath.startsWith("~/") ? rawPath : h.resolvePath(rawPath);
+      if (!resolved) {
+        return h.fail("NO_WORKSPACE", "未打开工作区且路径为相对路径，无法读取日志尾。", { attempted: false });
+      }
+      const lines = pickNum(h.raw, "lines") ?? null;
+      const content = await ports.files.readLogTail({ path: resolved, lines, maxBytes: null });
+      return h.ok(content, { raw: { command: "read_log_tail", path: resolved, lines } });
     }
     case "write": {
       if (!ports.terminal?.termWrite) return missingTerm("termWrite");

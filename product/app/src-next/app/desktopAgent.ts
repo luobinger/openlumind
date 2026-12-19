@@ -25,6 +25,7 @@ export function createDesktopAgent(options: {
   getWorkspaceRoot: () => string | null;
   readSecuritySettings?: AgentApprovalOptions["readSecuritySettings"];
   requestApproval: ApprovalQueueController["requestApproval"];
+  resolveMcpToolName?: (publicName: string) => { server: string; tool: string } | null;
 }) {
   const { gatewayClient, ipcPorts, resolveModel, getWorkspaceRoot, requestApproval } = options;
   const modelProvider = createGatewaySubagentModelProvider(gatewayClient, SUBAGENT_TOOLS);
@@ -47,6 +48,7 @@ export function createDesktopAgent(options: {
   const desktopToolDispatch = createDesktopToolDispatch({
     getWorkspaceRoot,
     ipcPorts,
+    resolveMcpToolName: options.resolveMcpToolName,
     onSpawnSubagent: subagentRunner.asSpawnHandler(),
   });
   return { subagentRunner, desktopToolDispatch };

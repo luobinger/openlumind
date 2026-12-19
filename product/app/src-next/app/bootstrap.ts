@@ -11,6 +11,7 @@
  */
 
 import { APP_VERSION, BRAND_NAME, FRONTEND_TRACK } from "@/app/brand";
+import { createAgentLspPort } from "@/app/agentLspPort";
 import {
   ChatOrchestrator,
   createDefaultSessionsPersist,
@@ -59,8 +60,10 @@ import {
   type ContributionRegistries,
 } from "@/core/registry";
 import {
+  buildDynamicMcpTools,
   createDefaultDesktopToolIpcPorts,
   type AgentToolCall,
+  type DynamicMcpToolSpec,
   type SubagentRunner,
 } from "@/features/agent";
 import {
@@ -76,6 +79,7 @@ import {
   createDiagnosticsStore,
   type DiagnosticsStore,
 } from "@/features/diagnostics";
+import { readWave3SettingsSnapshot } from "@/features/context";
 import {
   createEditorStore,
   registerDefaultEditorPanel,
@@ -352,14 +356,35 @@ export function createAppKernel(): AppKernel {
   });
   store.add(searchStore);
 
+  const mcpDynamicTools = (): DynamicMcpToolSpec[] =>
+    buildDynamicMcpTools(
+      mcpStore.getSnapshot().servers.map((entry) => ({
+        name: entry.config.name,
+        enabled: entry.enabled && entry.state === "connected",
+        tools: entry.tools.map((tool) => ({
+          name: tool.name,
+          description: tool.description,
+          input_schema: tool.input_schema,
+          annotations: tool.annotations,
+          frozen: tool.frozen === true,
+        })),
+        frozenTools: entry.toolPins.filter((pin) => pin.frozen).map((pin) => pin.tool),
+      })),
+    );
+  const resolveMcpToolName = (publicName: string): { server: string; tool: string } | null => {
+    const hit = mcpDynamicTools().find((tool) => tool.publicName === publicName);
+    return hit ? { server: hit.server, tool: hit.tool } : null;
+  };
+
   const { subagentRunner, desktopToolDispatch } = isTauriRuntime
     ? createDesktopAgent({
         gatewayClient,
-        ipcPorts: createDefaultDesktopToolIpcPorts(),
+        ipcPorts: { ...createDefaultDesktopToolIpcPorts(), lsp: createAgentLspPort() },
         resolveModel: () => modelStore.getActiveModel()?.id ?? null,
         getWorkspaceRoot: () => workspaceStore.getSnapshot().rootPath,
         readSecuritySettings,
         requestApproval: requestApprovalWithNotify,
+        resolveMcpToolName,
       })
     : { subagentRunner: undefined, desktopToolDispatch: undefined };
   if (subagentRunner) store.add(subagentRunner);
@@ -394,6 +419,14 @@ export function createAppKernel(): AppKernel {
     modelProvider: () => modelStore.getActiveModel()?.id ?? null,
     workspaceRoot: initialRoot,
     toolDispatch: desktopToolDispatch,
+    toolSettingsProvider: () => {
+      const settings = readWave3SettingsSnapshot();
+      return {
+        ...(typeof settings.advisor === "boolean" ? { advisor: settings.advisor } : {}),
+        ...(typeof settings.wallAutoAdvisor === "boolean" ? { wallAutoAdvisor: settings.wallAutoAdvisor } : {}),
+      };
+    },
+    mcpToolsProvider: mcpDynamicTools,
     machineProbe: isTauriRuntime ? (args) => ipc.machine.probeCommand(args) : undefined,
     readSecuritySettings,
     requestApproval: requestApprovalWithNotify,

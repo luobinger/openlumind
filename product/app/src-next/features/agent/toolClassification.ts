@@ -49,6 +49,7 @@ export const COMMAND_TOOL_TYPES = new Set([
 ]);
 
 export const TERMINAL_TASK_TOOL_NAMES = new Set([
+  "terminal",
   "termtask",
   "tasks_list",
   "task_cancel_capture",
@@ -177,9 +178,91 @@ const TERMINAL_READ_ACTIONS = new Set([
   "output",
   "history",
   "cwd",
+  "logs",
 ]);
 
 const TERMINAL_WRITE_ACTIONS = new Set(["write", "close", "cancel", "cancel_stale"]);
+
+/**
+ * 0.14.31 目录 `terminal` 动作 → 现有终端/任务 handler 的规范动作。
+ * 只有这里列出的动作有真实处理路径；其余动作（start/screen/limit/monitor 等）
+ * 在能力门禁里显式拒绝，绝不落到默认分支假装成功。
+ */
+const TERMINAL_CATALOG_ACTION_ALIASES: Readonly<Record<string, string>> = Object.freeze({
+  start: "start",
+  read: "history",
+  list: "list",
+  send: "write",
+  screen: "screen",
+  running: "running",
+  cancel: "cancel",
+  limit: "limit",
+  stop: "close",
+  logs: "logs",
+  monitor: "monitor",
+});
+
+export const TERMINAL_CATALOG_SUPPORTED_ACTIONS = Object.freeze([
+  "list",
+  "running",
+  "read",
+  "send",
+  "cancel",
+  "stop",
+  "logs",
+] as const);
+
+export const TERMINAL_CATALOG_UNSUPPORTED_ACTIONS = Object.freeze([
+  "start",
+  "screen",
+  "limit",
+  "monitor",
+] as const);
+
+export const GIT_READ_ACTIONS = new Set([
+  "status",
+  "diff",
+  "show",
+  "log",
+  "blame",
+  "stash_list",
+  "conflicts",
+]);
+
+export const GIT_MUTATING_ACTIONS = new Set([
+  "commit",
+  "push",
+  "pull",
+  "clone",
+  "stash",
+  "stash_pop",
+]);
+
+export const GIT_SUPPORTED_ACTIONS = Object.freeze([
+  "status",
+  "diff",
+  "show",
+  "log",
+  "commit",
+  "branch",
+  "push",
+  "pull",
+  "blame",
+  "stash",
+  "stash_pop",
+  "stash_list",
+  "conflicts",
+  "clone",
+] as const);
+
+export const FS_SUPPORTED_ACTIONS = Object.freeze(["delete", "move", "copy", "mkdir"] as const);
+export const MCP_SERVER_SUPPORTED_ACTIONS = Object.freeze([
+  "list",
+  "add",
+  "remove",
+  "enable",
+  "disable",
+] as const);
 
 /** LSP 只读查询动作（与 plan 白名单一致）；rename 等变更动作不在其中。 */
 export const LSP_READ_ACTIONS = new Set([
@@ -252,11 +335,21 @@ function pickNonEmptyString(
  * `termtask` 缺省 action 时与 handler 一致按 `list` 处理；单工具名直接作为动作查别名表。
  * 未识别动作返回原字符串（小写去空白），由分类层按非只读/副作用处理，handler 返回参数错误。
  */
+export function terminalCatalogAction(raw: Record<string, unknown>): string {
+  const value = (pickNonEmptyString(raw, ["action", "op"]) ?? "read").trim().toLowerCase();
+  return TERMINAL_CATALOG_ACTION_ALIASES[value] ?? value;
+}
+
 export function terminalTaskAction(
   toolName: unknown,
   raw: Record<string, unknown>,
 ): string {
   const name = normalizeToolType(toolName);
+  if (name === "terminal") {
+    const canonical = terminalCatalogAction(raw);
+    // 规范化后的动作（write/history/close/logs）直接放行；再查一次别名表保证幂等。
+    return TERMINAL_ACTION_ALIASES[canonical] ?? canonical;
+  }
   const rawAction =
     name === "termtask"
       ? (pickNonEmptyString(raw, ["action", "op"]) ?? "list").trim().toLowerCase()
@@ -317,6 +410,7 @@ export function isTerminalReadCall(call: AgentToolCall | null | undefined): bool
   if (type === "termtask" && pickNonEmptyString(raw, COMMAND_KEYS) !== undefined) {
     return false;
   }
+  // 目录 `terminal` 的 read 动作映射到 history；send 映射到 write，均按规范化动作判定。
   return isTerminalReadAction(terminalTaskAction(type, raw));
 }
 
@@ -346,6 +440,10 @@ export function commandForCall(call: AgentToolCall | null | undefined): string |
       return terminalWriteData(raw);
     }
     if (type === "termtask") {
+      return pickNonEmptyString(raw, COMMAND_KEYS);
+    }
+    if (type === "terminal") {
+      // 未接通动作（如 start）若带 command，同样交给门禁看见，避免分类与执行各说各话。
       return pickNonEmptyString(raw, COMMAND_KEYS);
     }
     return undefined;
@@ -388,6 +486,9 @@ export function mcpActionOf(type: unknown, raw: Record<string, unknown>): string
   ) {
     return "call";
   }
+  if (normalized.startsWith("mcp__")) {
+    return "call";
+  }
   if (normalized.startsWith("mcp_")) {
     return normalized.slice("mcp_".length);
   }
@@ -397,6 +498,118 @@ export function mcpActionOf(type: unknown, raw: Record<string, unknown>): string
 /** 仅信任调用对象上由本地宿主注入的 `mcpReadOnly: true`。 */
 export function isMcpReadOnlyCall(call: AgentToolCall | null | undefined): boolean {
   return Boolean(call) && call!.mcpReadOnly === true;
+}
+
+/**
+ * 动态 MCP 工具名 `mcp__<server>__<tool>`。
+ * 只接受公开名字符集（与 Legacy `_mcpPublicToolName` 的清洗结果一致），
+ * 无法反解的名字返回 null，由调用方按不可用能力拒绝。
+ */
+export function parseDynamicMcpToolName(type: unknown): { server: string; tool: string } | null {
+  const normalized = normalizeToolType(type);
+  if (!normalized.startsWith("mcp__")) return null;
+  const rest = normalized.slice("mcp__".length);
+  const cut = rest.indexOf("__");
+  if (cut <= 0) return null;
+  const server = rest.slice(0, cut);
+  const tool = rest.slice(cut + 2);
+  if (!server || !tool) return null;
+  if (!/^[a-z0-9_-]+$/i.test(server) || !/^[a-z0-9_.-]+$/i.test(tool)) return null;
+  return { server, tool };
+}
+
+export function isDynamicMcpToolType(type: unknown): boolean {
+  return parseDynamicMcpToolName(type) !== null;
+}
+
+export function isMcpToolType(type: unknown): boolean {
+  const normalized = normalizeToolType(type);
+  return MCP_TOOL_NAMES.has(normalized) || normalized.startsWith("mcp__");
+}
+
+/** 动态 MCP 工具调用把模型给的参数整体作为 MCP tool input，不夹带控制字段。 */
+export function dynamicMcpArgs(raw: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (key === "type" || key === "mcpReadOnly" || key === "mcpAutoApprove" || key.startsWith("__")) {
+      continue;
+    }
+    out[key] = value;
+  }
+  return out;
+}
+
+export function mcpServerActionOf(raw: Record<string, unknown>): string {
+  return (pickNonEmptyString(raw, ["action", "op"]) ?? "list").trim().toLowerCase();
+}
+
+export function isMcpServerReadCall(call: AgentToolCall | null | undefined): boolean {
+  if (!call || typeof call !== "object") return false;
+  if (normalizeToolType(call.type) !== "mcp_server") return false;
+  return mcpServerActionOf(call as Record<string, unknown>) === "list";
+}
+
+export function gitActionOf(
+  call: AgentToolCall | Record<string, unknown> | null | undefined,
+): string {
+  if (!call || typeof call !== "object") return "";
+  if (normalizeToolType((call as Record<string, unknown>).type) !== "git") return "";
+  const raw = call as Record<string, unknown>;
+  return (pickNonEmptyString(raw, ["action", "op"]) ?? "status").trim().toLowerCase();
+}
+
+export function isGitReadCall(call: AgentToolCall | null | undefined): boolean {
+  if (!call || typeof call !== "object") return false;
+  if (normalizeToolType(call.type) !== "git") return false;
+  const action = gitActionOf(call);
+  if (action === "branch") {
+    const raw = call as Record<string, unknown>;
+    return !raw.branch && !raw.create && !raw.name && !raw.delete;
+  }
+  return GIT_READ_ACTIONS.has(action);
+}
+
+/**
+ * 门禁、能力判断与真实分发共用的调用规范化：
+ * - 目录 `terminal` 动作映射为现有 handler 规范动作（send→write / read→history / stop→close）；
+ * - 目录 `terminal` 的数字字符串 id 归一为 number（handler 的 pickNum 只认 number）；
+ * - 多动作工具 action/op 小写去空白；两者一致时同步为规范动作，冲突时保持原样由门禁拒绝；
+ * - `git`/`fs`/`mcp_server` 等动作名在进入授权与能力门禁前完成规范化。
+ * 不改变 `type` 原名，回执/卡片仍显示模型调用的工具名。
+ */
+export function normalizeAgentToolCall<T extends AgentToolCall | Record<string, unknown>>(call: T): T {
+  if (!call || typeof call !== "object") return call;
+  const raw = call as Record<string, unknown>;
+  const type = normalizeToolType(raw.type);
+  const out: Record<string, unknown> = { ...raw };
+  const setAction = (canonical: string, rawAction: string | undefined): void => {
+    out.action = canonical;
+    if (rawAction !== undefined && typeof out.op === "string" && out.op.trim().toLowerCase() === rawAction) {
+      out.op = canonical;
+    }
+  };
+  if (type === "terminal") {
+    const rawAction = (pickNonEmptyString(raw, ["action", "op"]) ?? "read").trim().toLowerCase();
+    const mapped = TERMINAL_CATALOG_ACTION_ALIASES[rawAction] ?? rawAction;
+    setAction(mapped, rawAction);
+    for (const key of TERMINAL_ID_KEYS) {
+      const value = out[key];
+      if (typeof value === "string" && /^\d+$/.test(value.trim())) {
+        out[key] = Number(value.trim());
+      }
+    }
+  } else if (type === "termtask") {
+    const rawAction = (pickNonEmptyString(raw, ["action", "op"]) ?? "list").trim().toLowerCase();
+    const mapped = TERMINAL_ACTION_ALIASES[rawAction] ?? rawAction;
+    setAction(mapped, rawAction);
+  } else if (type === "git" || type === "fs" || type === "mcp_server" || type === "lsp") {
+    const rawAction = pickNonEmptyString(raw, ["action", "op"]);
+    if (rawAction !== undefined) {
+      const normalized = rawAction.trim().toLowerCase();
+      setAction(normalized, rawAction.trim().toLowerCase());
+    }
+  }
+  return out as T;
 }
 
 /**
@@ -426,10 +639,12 @@ export function hasLocalSideEffect(
   if (TERMINAL_TASK_TOOL_NAMES.has(normalized)) {
     return !isTerminalReadCall(call);
   }
+  if (normalized === "fs") return true;
+  if (normalized === "mcp_server") return !isMcpServerReadCall(call);
   if (EXTRA_WRITE_TOOL_TYPES.has(normalized)) {
     return true;
   }
-  if (MCP_TOOL_NAMES.has(normalized)) {
+  if (isMcpToolType(normalized)) {
     return !isMcpReadOnlyCall(call);
   }
   if (BROWSER_TOOL_NAMES.has(normalized)) {
@@ -465,10 +680,12 @@ export function hasLocalWriteFlag(
   if (TERMINAL_TASK_TOOL_NAMES.has(normalized)) {
     return !isTerminalReadCall(call);
   }
+  if (normalized === "fs") return true;
+  if (normalized === "mcp_server") return !isMcpServerReadCall(call);
   if (EXTRA_WRITE_TOOL_TYPES.has(normalized)) {
     return true;
   }
-  if (MCP_TOOL_NAMES.has(normalized)) {
+  if (isMcpToolType(normalized)) {
     return !isMcpReadOnlyCall(call);
   }
   if (BROWSER_TOOL_NAMES.has(normalized)) {

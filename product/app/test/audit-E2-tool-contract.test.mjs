@@ -1,0 +1,1283 @@
+// E2 专项回归（P0-3 第一批）：Next 工具契约对照、按模式/设置下发、终端/fs/mcp_server/
+// 动态 MCP/git/update_plan 真实语义映射与能力门禁。
+//
+// 全部使用本地 127.0.0.1 假网关、内存 IPC 替身与临时目录；不访问真实用户数据、不启动
+// 真实模型/MCP/LSP/终端，不访问外网。正例工具轮按真实 SSE 协议在 [DONE] 前发送
+// 同候选 finish_reason=tool_calls；拒绝/阻断/取消等负例保持零副作用。
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import http from "node:http";
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { register } from "tsx/esm/api";
+
+register();
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const APP_DIR = resolve(HERE, "..");
+const PRODUCT_DIR = resolve(APP_DIR, "..");
+
+const {
+  advertisedStaticToolNames,
+  buildDynamicMcpTools,
+  buildToolContractReport,
+  buildToolRequestPlan,
+  checkToolCapability,
+  mcpPublicToolName,
+  WIRED_TOOL_CONTRACTS,
+} = await import("../src-next/features/agent/toolContract.ts");
+const { createDesktopToolDispatch } = await import(
+  "../src-next/features/agent/desktopToolDispatch.ts"
+);
+const { ChatOrchestrator } = await import("../src-next/app/chatOrchestrator.ts");
+const { GatewayClient } = await import("../src-next/core/gateway/index.ts");
+const { ChatStore } = await import("../src-next/features/chat/engine/index.ts");
+const { MemoryStorage } = await import("../src-next/core/storage/index.ts");
+const { readSecuritySettings, writeSecuritySettings } = await import(
+  "../src-next/features/settings/settingsPrefs.ts"
+);
+const { createLspClient } = await import("../src-next/features/editor/lspClient.ts");
+const { createAgentLspPort } = await import("../src-next/app/agentLspPort.ts");
+const { buildGatewayHeaders } = await import("../src-next/core/gateway/headers.ts");
+
+const CATALOG = JSON.parse(
+  readFileSync(resolve(PRODUCT_DIR, "server/prompts/tools_01431.json"), "utf8"),
+);
+const CATALOG_NAMES = CATALOG.map((entry) => entry.function?.name ?? entry.name).filter(Boolean);
+
+function createSyncStore(sessionId) {
+  return new ChatStore({
+    sessionId,
+    scheduleFlush: (flush) => {
+      flush();
+      return () => {};
+    },
+  });
+}
+
+async function startMockGateway(handler) {
+  const server = http.createServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const rawBody = Buffer.concat(chunks).toString("utf8");
+    let body = {};
+    try {
+      body = rawBody ? JSON.parse(rawBody) : {};
+    } catch {
+      body = {};
+    }
+    await handler(req, res, body);
+  });
+  await new Promise((resolveListen) => server.listen(0, "127.0.0.1", resolveListen));
+  const address = server.address();
+  return {
+    baseUrl: `http://127.0.0.1:${address.port}`,
+    close: () => new Promise((resolveClose) => server.close(resolveClose)),
+  };
+}
+
+function sseEvent(res, payload) {
+  res.write(`data: ${JSON.stringify(payload)}\n\n`);
+}
+
+function writeToolRound(res, calls) {
+  res.writeHead(200, { "Content-Type": "text/event-stream" });
+  sseEvent(res, {
+    choices: [
+      {
+        delta: {
+          tool_calls: calls.map(([id, name, args], index) => ({
+            index,
+            id,
+            type: "function",
+            function: { name, arguments: JSON.stringify(args ?? {}) },
+          })),
+        },
+      },
+    ],
+  });
+  // 真实协议：同候选 finish_reason=tool_calls 必须出现在 [DONE] 之前。
+  sseEvent(res, { choices: [{ index: 0, delta: {}, finish_reason: "tool_calls" }] });
+  res.end("data: [DONE]\n\n");
+}
+
+function writeTextRound(res, text = "完成") {
+  res.writeHead(200, { "Content-Type": "text/event-stream" });
+  sseEvent(res, { choices: [{ delta: { content: text } }] });
+  sseEvent(res, { choices: [{ index: 0, delta: {}, finish_reason: "stop" }] });
+  res.end("data: [DONE]\n\n");
+}
+
+function createPorts() {
+  const calls = [];
+  const checklistState = new Map();
+  const files = {
+    readTextFile: async (args) => {
+      calls.push(["read_text_file", args]);
+      return "fixture file\nline2\n";
+    },
+    writeTextFileIfUnchangedHashed: async (args) => {
+      calls.push(["write_text_file_if_unchanged_hashed", args]);
+      return "fixture-sha256";
+    },
+    editTextFile: async (args) => {
+      calls.push(["edit_text_file", args]);
+      return 1;
+    },
+    readDir: async (args) => {
+      calls.push(["read_dir", args]);
+      return [{ name: "a.txt", path: "/ws/fixture/a.txt", is_dir: false, ignored: false }];
+    },
+    listProjectFiles: async (args) => {
+      calls.push(["list_project_files", args]);
+      return { files: [], truncated: false };
+    },
+    searchInProject: async (args) => {
+      calls.push(["search_in_project", args]);
+      return { files: [], scanned_files: 0, truncated: false, size_skipped: 0 };
+    },
+    findFilesScan: async (args) => {
+      calls.push(["find_files_scan", args]);
+      return {
+        files: [`${args.root}/a.ts`, `${args.root}/src/b.ts`, `${args.root}/README.md`],
+        errors: [],
+        truncated: false,
+      };
+    },
+    deletePath: async (args) => {
+      calls.push(["delete_path", args]);
+    },
+    renamePath: async (args) => {
+      calls.push(["rename_path", args]);
+    },
+    copyPath: async (args) => {
+      calls.push(["copy_path", args]);
+    },
+    createDir: async (args) => {
+      calls.push(["create_dir", args]);
+    },
+    readLogTail: async (args) => {
+      calls.push(["read_log_tail", args]);
+      return "log tail fixture\n";
+    },
+  };
+  const tasks = {
+    list: async (args) => {
+      calls.push(["tasks_list", args]);
+      return [];
+    },
+    taskRunCapture: async (args) => {
+      calls.push(["task_run_capture", args]);
+      return {
+        code: 0,
+        stdout: "ok",
+        stderr: "",
+        combined: "ok",
+        cancelled: false,
+        timedOut: false,
+        sandboxDenied: false,
+        sandboxBroken: false,
+      };
+    },
+    taskCancelCapture: async (args) => {
+      calls.push(["task_cancel_capture", args]);
+      return true;
+    },
+    taskCancelStaleCaptures: async (args) => {
+      calls.push(["task_cancel_stale_captures", args]);
+      return 1;
+    },
+  };
+  const ai = { webSearch: async () => "", webFetch: async () => "" };
+  const machine = { probeCommand: async () => ({}) };
+  const terminal = {
+    termWrite: async (args) => {
+      calls.push(["term_write", args]);
+    },
+    termRunningIds: async () => {
+      calls.push(["term_running_ids"]);
+      return [7];
+    },
+    termForegroundIds: async () => {
+      calls.push(["term_foreground_ids"]);
+      return [7];
+    },
+    termListCommands: async () => {
+      calls.push(["term_list_commands"]);
+      return ["echo fixture"];
+    },
+    termOutputSpool: async (args) => {
+      calls.push(["term_output_spool", args]);
+      return "/tmp/spool.log";
+    },
+    termHistoryPage: async (args) => {
+      calls.push(["term_history_page", args]);
+      return { text: "history fixture", bytes: 15 };
+    },
+    termCwd: async (args) => {
+      calls.push(["term_cwd", args]);
+      return "/ws/fixture";
+    },
+    termClose: async (args) => {
+      calls.push(["term_close", args]);
+    },
+  };
+  const mcp = {
+    callFull: async (args) => {
+      calls.push(["mcp_call_full", args]);
+      return {
+        text: `mcp:${args.name}/${args.tool}`,
+        content: null,
+        structuredContent: null,
+        isError: false,
+        meta: null,
+      };
+    },
+    status: async (args) => {
+      calls.push(["mcp_status", args]);
+      return true;
+    },
+    userConfig: async () => {
+      calls.push(["mcp_user_config"]);
+      return {
+        path: "/mem/mcp.json",
+        servers: {
+          existing: { command: "echo", args: ["old"] },
+          other: { url: "https://example.invalid/mcp" },
+        },
+        disabled: ["other"],
+        parseError: null,
+      };
+    },
+    saveUserConfig: async (args) => {
+      calls.push(["mcp_save_user_config", args]);
+      return "/mem/mcp.json";
+    },
+  };
+  const git = {
+    status: async (args) => {
+      calls.push(["git_status", args]);
+      return { is_repo: true, branch: "main", files: [] };
+    },
+    diff: async (args) => {
+      calls.push(["git_diff", args]);
+      return "diff --git a/a.txt b/a.txt";
+    },
+    show: async (args) => {
+      calls.push(["git_show", args]);
+      return "commit show fixture";
+    },
+    log: async (args) => {
+      calls.push(["git_log", args]);
+      return [];
+    },
+    commit: async (args) => {
+      calls.push(["git_commit", args]);
+      return "commit-hash";
+    },
+    stageAll: async (args) => {
+      calls.push(["git_stage_all", args]);
+    },
+    commitPaths: async (args) => {
+      calls.push(["git_commit_paths", args]);
+      return "commit-paths-hash";
+    },
+    branches: async (args) => {
+      calls.push(["git_branches", args]);
+      return { current: "main", branches: ["main", "dev"] };
+    },
+    checkout: async (args) => {
+      calls.push(["git_checkout", args]);
+    },
+    push: async (args) => {
+      calls.push(["git_push", args]);
+      return "pushed";
+    },
+    pull: async (args) => {
+      calls.push(["git_pull", args]);
+      return "pulled";
+    },
+    blame: async (args) => {
+      calls.push(["git_blame", args]);
+      return [];
+    },
+    stash: async (args) => {
+      calls.push(["git_stash", args]);
+      return "saved";
+    },
+    stashPop: async (args) => {
+      calls.push(["git_stash_pop", args]);
+      return "popped";
+    },
+    stashList: async (args) => {
+      calls.push(["git_stash_list", args]);
+      return [];
+    },
+    conflicts: async (args) => {
+      calls.push(["git_conflicts", args]);
+      return [];
+    },
+    clone: async (args) => {
+      calls.push(["git_clone", args]);
+      return "cloned";
+    },
+  };
+  const checklist = {
+    read: async ({ sessionId }) => {
+      calls.push(["conversation_checklist_read", { sessionId }]);
+      return [...checklistState.values()]
+        .filter((step) => step.sessionId === sessionId)
+        .map((step) => ({ ...step }));
+    },
+    write: async (args) => {
+      calls.push(["conversation_checklist_write", args]);
+      const key = `${args.sessionId}/${args.stepId}`;
+      const prev = checklistState.get(key);
+      if (prev?.userOverride && !args.userOverride) {
+        return { applied: false, reason: "user_override", step: prev };
+      }
+      const version = (prev?.version ?? 0) + 1;
+      const step = {
+        sessionId: args.sessionId,
+        stepId: args.stepId,
+        status: args.status,
+        version,
+        userOverride: Boolean(args.userOverride),
+      };
+      checklistState.set(key, step);
+      return { applied: true, reason: null, step };
+    },
+  };
+  const lsp = {
+    diagnostics: async (args) => {
+      calls.push(["lsp_diagnostics", args]);
+      return [{ message: "diag fixture", severity: 1 }];
+    },
+    definition: async (args) => {
+      calls.push(["lsp_definition", args]);
+      return [{ uri: "file:///ws/fixture/a.ts", range: {} }];
+    },
+    references: async (args) => {
+      calls.push(["lsp_references", args]);
+      return [];
+    },
+    hover: async (args) => {
+      calls.push(["lsp_hover", args]);
+      return { contents: "hover fixture" };
+    },
+    symbols: async (args) => {
+      calls.push(["lsp_symbols", args]);
+      return [{ name: "fixture", kind: 12 }];
+    },
+  };
+  return {
+    ports: { files, tasks, ai, machine, terminal, mcp, git, checklist, lsp },
+    calls,
+    checklistState,
+  };
+}
+
+const FIXTURE_DYNAMIC_TOOLS = buildDynamicMcpTools([
+  {
+    name: "fixture",
+    enabled: true,
+    tools: [
+      {
+        name: "ping",
+        description: "ping fixture tool",
+        input_schema: { type: "object", properties: { msg: { type: "string" } } },
+      },
+    ],
+  },
+  {
+    name: "disabled-svc",
+    enabled: false,
+    tools: [{ name: "hidden", description: "must not be advertised" }],
+  },
+]);
+
+async function runScenario(t, options) {
+  const fixture = options.fixture ?? createPorts();
+  const requests = [];
+  const prompts = [];
+  const turns = [...(options.turns ?? [])];
+  let round = 0;
+  const server = await startMockGateway(async (req, res, body) => {
+    if (req.url === "/v1/chat/completions") {
+      requests.push({ headers: req.headers, body });
+      const calls = turns[round] ?? [];
+      round += 1;
+      if (calls.length > 0) writeToolRound(res, calls);
+      else writeTextRound(res, "完成");
+      return;
+    }
+    if (req.url === "/api/ide/context-event") {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ ok: true, context: "", root: body.root ?? "" }));
+      return;
+    }
+    if (req.url?.startsWith("/api/skills/")) {
+      res.writeHead(404, { "content-type": "application/json" });
+      res.end(JSON.stringify({ detail: "not found" }));
+      return;
+    }
+    res.writeHead(404).end();
+  });
+  t.after(() => server.close());
+
+  const storage = new MemoryStorage();
+  writeSecuritySettings(
+    {
+      defaultApprovalMode: options.approvalMode ?? "auto",
+      blockDangerousCommands: true,
+    },
+    storage,
+  );
+  const sessionId = `e2-${Math.random().toString(36).slice(2, 10)}`;
+  let orchestrator;
+  const dispatch = createDesktopToolDispatch({
+    getWorkspaceRoot: () => "/ws/fixture",
+    ipcPorts: fixture.ports,
+    ...(options.resolveMcpToolName ? { resolveMcpToolName: options.resolveMcpToolName } : {}),
+  });
+  orchestrator = new ChatOrchestrator({
+    sessionId,
+    initialStore: createSyncStore(sessionId),
+    gatewayClient: new GatewayClient({
+      baseUrl: server.baseUrl,
+      tokenProvider: () => "fixture-token",
+    }),
+    offlineDemoOnGatewayUnavailable: false,
+    workspaceRoot: "/ws/fixture",
+    model: "fixture-model",
+    readSecuritySettings: () => readSecuritySettings(storage),
+    requestApproval: async (call, decision, signal) => {
+      prompts.push({ call, decision });
+      return options.decide
+        ? await options.decide({ call, decision, signal, orchestrator, prompts })
+        : false;
+    },
+    toolDispatch: async (call, signal) => dispatch(call, signal),
+    mcpToolsProvider: () => options.dynamicMcpTools ?? [],
+    ...(options.toolSettings ? { toolSettingsProvider: () => options.toolSettings } : {}),
+    wave3Deps: {
+      storage,
+      invoke: async () => ({ enabled: false }),
+      notify: () => {},
+    },
+  });
+  if (options.executionMode) orchestrator.setExecutionMode(options.executionMode);
+  if (options.blockLedger) orchestrator.ledger.block(options.blockLedger);
+  t.after(() => orchestrator.dispose());
+  const result = await orchestrator.sendMessage("fixture prompt");
+  return { result, requests, prompts, calls: fixture.calls, fixture, orchestrator, sessionId };
+}
+
+// ---------------------------------------------------------------------------
+// 1. 可复算的全量契约对照与请求下发计划
+// ---------------------------------------------------------------------------
+
+test("E2 contract: full 92-entry catalog report is recomputable with complete/partial/missing split", () => {
+  const report = buildToolContractReport(CATALOG_NAMES);
+  assert.equal(CATALOG_NAMES.length, 92);
+  assert.equal(report.catalogCount, 92);
+  assert.deepEqual(report.duplicates, []);
+  assert.deepEqual(report.declaredNotInCatalog, []);
+  const union = [...report.complete, ...report.partial, ...report.missing];
+  assert.equal(union.length, 92);
+  assert.deepEqual([...union].sort(), [...CATALOG_NAMES].sort());
+  assert.equal(new Set(union).size, 92);
+  assert.equal(report.complete.length + report.partial.length + report.missing.length, 92);
+
+  // 第一批优先接通项必须登记且不是缺失；缺口条目保留在 partial 的 gaps。
+  for (const name of ["terminal", "fs", "mcp_server", "git", "lsp", "update_plan"]) {
+    assert.ok(report.partial.includes(name), `${name} 应为部分接通`);
+    assert.ok(WIRED_TOOL_CONTRACTS[name].gaps.length > 0, `${name} 必须列出缺口`);
+  }
+  for (const name of ["terminal", "fs", "mcp_server", "git", "lsp"]) {
+    assert.ok(report.rows.find((row) => row.name === name).actions.length > 0, `${name} 应列出已接通动作`);
+  }
+  // 未接通目录项不得被当成已实现；完整项不得带缺口。
+  for (const row of report.rows) {
+    if (row.status === "missing") {
+      assert.equal(row.wired, false);
+      assert.equal(row.advertisedInAgent, false);
+      assert.equal(row.advertisedInPlan, false);
+    }
+    if (row.status === "complete") assert.deepEqual(row.gaps, [], `${row.name} complete 不应有缺口`);
+    if (row.status === "partial") assert.ok(row.gaps.length > 0, `${row.name} partial 必须有缺口说明`);
+  }
+  // P1-9 上下文工具仍在契约中。
+  for (const name of ["advisor", "read_skill", "save_skill"]) {
+    assert.ok(WIRED_TOOL_CONTRACTS[name], `${name} 必须保留`);
+  }
+  // 训练/目录里明确未接通的高频工具不得出现在下发计划。
+  const agentPlan = buildToolRequestPlan({ gatewayMode: "agent" });
+  const agentSet = new Set(agentPlan.staticTools);
+  for (const missing of ["task_create", "task_get", "task_list", "task_update", "gh", "search_tools", "load_guide", "http_request", "ask_user", "workflow"]) {
+    assert.equal(agentSet.has(missing), false, `缺失工具 ${missing} 不应下发`);
+    assert.ok(report.missing.includes(missing), `${missing} 应归入缺失`);
+  }
+  assert.equal(new Set(agentPlan.staticTools).size, agentPlan.staticTools.length, "工具名不得重复");
+  for (const name of agentPlan.staticTools) assert.ok(CATALOG_NAMES.includes(name), `${name} 不在现行 92 目录`);
+  assert.ok(agentSet.has("terminal") && agentSet.has("fs") && agentSet.has("mcp_server") && agentSet.has("git") && agentSet.has("lsp") && agentSet.has("update_plan"));
+  assert.ok(agentSet.has("advisor") && agentSet.has("read_skill") && agentSet.has("save_skill"));
+});
+
+test("E2 contract: plan/ask modes and settings narrow the advertised tool set", () => {
+  const plan = buildToolRequestPlan({ gatewayMode: "plan" });
+  assert.deepEqual(plan.staticTools, [
+    "browser", "find_files", "git", "list_dir", "lsp", "machine", "read_file",
+    "read_skill", "search", "update_plan", "web_fetch", "web_search",
+  ]);
+  for (const blocked of ["terminal", "fs", "mcp_server", "write_file", "edit_file", "bash", "save_skill", "advisor", "run_subagent"]) {
+    assert.equal(plan.staticTools.includes(blocked), false, `Plan 不应下发 ${blocked}`);
+  }
+  assert.deepEqual(plan.dynamicTools, [], "Plan 不下发动态 MCP（生产宿主未接可信只读声明）");
+
+  const chat = buildToolRequestPlan({
+    gatewayMode: "chat",
+    dynamicMcpTools: FIXTURE_DYNAMIC_TOOLS,
+  });
+  assert.deepEqual(chat.staticTools, []);
+  assert.deepEqual(chat.dynamicToolSchemas, []);
+  assert.deepEqual(chat.loadableTools, []);
+
+  const noAdvisor = advertisedStaticToolNames({ gatewayMode: "agent", advisorEnabled: false });
+  assert.equal(noAdvisor.includes("advisor"), false);
+  const noWall = advertisedStaticToolNames({ gatewayMode: "agent", wallAutoAdvisor: false });
+  assert.equal(noWall.includes("advisor"), false);
+  assert.ok(advertisedStaticToolNames({ gatewayMode: "agent" }).includes("advisor"));
+
+  const agent = buildToolRequestPlan({
+    gatewayMode: "agent",
+    dynamicMcpTools: FIXTURE_DYNAMIC_TOOLS,
+  });
+  assert.equal(agent.dynamicTools.length, 1);
+  assert.equal(agent.dynamicToolSchemas.length, 1);
+  assert.equal(agent.dynamicToolSchemas[0].function.name, "mcp__fixture__ping");
+  assert.equal(agent.dynamicToolSchemas[0].function.parameters.properties.msg.type, "string");
+  assert.equal(agent.dynamicToolSchemas.some((schema) => schema.function.name.includes("disabled")), false);
+});
+
+// ---------------------------------------------------------------------------
+// 2. 实际下发布局：隔离 Python 网关按真实请求头组装后的工具名单
+// ---------------------------------------------------------------------------
+
+function resolvePython() {
+  const venv = resolve(PRODUCT_DIR, "local_brain_gateway/.venv/bin/python");
+  return existsSync(venv) ? venv : (process.env.PYTHON ?? "python3");
+}
+
+function gatewayPrepare(body, headers) {
+  const script = [
+    "import json, os, sys, tempfile, pathlib, shutil",
+    "tmp = tempfile.mkdtemp(prefix='ol-e2-gw-')",
+    "os.environ['OPENLUMIND_DATA_DIR'] = tmp",
+    "os.environ['OPENLUMIND_APPDATA'] = tmp",
+    "os.environ['OPENLUMIND_SKILLS_DIR'] = str(pathlib.Path(tmp) / 'skills')",
+    "os.environ['OPENLUMIND_BUNDLED_SKILLS_DIR'] = str(pathlib.Path(tmp) / 'bundled')",
+    "os.environ['OPENLUMIND_MODELS_JSON'] = str(pathlib.Path(tmp) / 'models.json')",
+    "os.environ['AUTO_KNOWLEDGE'] = '0'",
+    `sys.path.insert(0, ${JSON.stringify(resolve(PRODUCT_DIR, "local_brain_gateway"))})`,
+    "import brain",
+    "payload = json.load(sys.stdin)",
+    "out = brain.prepare(payload['body'], payload['headers'])",
+    "tools = out.get('tools') or []",
+    "names = [(t.get('function') or t).get('name') for t in tools]",
+    "sys_out = ''.join(str(m.get('content') or '') for m in out.get('messages') or [] if m.get('role') == 'system')",
+    "shutil.rmtree(tmp, ignore_errors=True)",
+    "print(json.dumps({'names': names, 'count': len(names), 'hasLoadable': '<loadable_tools>' in sys_out}))",
+  ].join("\n");
+  const stdout = execFileSync(resolvePython(), ["-c", script], {
+    input: JSON.stringify({ body, headers }),
+    cwd: APP_DIR,
+    encoding: "utf8",
+    timeout: 30000,
+  });
+  return JSON.parse(stdout.trim().split("\n").pop());
+}
+
+test("E2 gateway delivery: Next headers deliver only wired+allowed tools; 92 remains legacy default", () => {
+  const plan = buildToolRequestPlan({
+    gatewayMode: "agent",
+    dynamicMcpTools: FIXTURE_DYNAMIC_TOOLS,
+  });
+  const dynamicName = FIXTURE_DYNAMIC_TOOLS[0].publicName;
+  const agentDelivery = gatewayPrepare(
+    {
+      model: "fixture-model",
+      messages: [{ role: "user", content: "hello" }],
+      tools: plan.bodyTools,
+    },
+    { "x-ide-mode": "agent", "x-ide-tools": plan.staticTools.join(",") },
+  );
+  assert.equal(agentDelivery.count, plan.staticTools.length + 1, "实际下发必须等于 Next 声明 + 动态 MCP");
+  assert.deepEqual([...agentDelivery.names].sort(), [...plan.staticTools, dynamicName].sort());
+  assert.equal(agentDelivery.names.includes("task_create"), false);
+  assert.equal(agentDelivery.names.includes("lsp"), true);
+  assert.equal(agentDelivery.names.includes("gh"), false);
+  assert.equal(new Set(agentDelivery.names).size, agentDelivery.names.length, "下发名单不得重复");
+  assert.equal(agentDelivery.hasLoadable, false, "没有 loadable 提示段");
+
+  const planPlan = buildToolRequestPlan({ gatewayMode: "plan" });
+  const planDelivery = gatewayPrepare(
+    { model: "fixture-model", messages: [{ role: "user", content: "plan" }], tools: planPlan.bodyTools },
+    { "x-ide-mode": "plan", "x-ide-tools": planPlan.staticTools.join(",") },
+  );
+  assert.deepEqual([...planDelivery.names].sort(), [...planPlan.staticTools].sort());
+  assert.equal(planDelivery.names.includes("write_file"), false);
+  assert.equal(planDelivery.names.includes("terminal"), false);
+
+  const chatPlan = buildToolRequestPlan({ gatewayMode: "chat" });
+  const chatDelivery = gatewayPrepare(
+    { model: "fixture-model", messages: [{ role: "user", content: "chat" }] },
+    { "x-ide-mode": "chat", "x-ide-tools": chatPlan.staticTools.join(",") },
+  );
+  assert.equal(chatDelivery.count, 0, "Ask/chat 显式空 x-ide-tools 必须零工具");
+
+  // 其他客户端/旧版协议不受损：不带 x-ide-tools 时网关仍按 92 目录缺省下发。
+  const legacy = gatewayPrepare(
+    { model: "fixture-model", messages: [{ role: "user", content: "legacy" }] },
+    {},
+  );
+  assert.equal(legacy.count, 92, "目录 92 条是网关缺省全量，只对未声明能力的旧请求生效");
+  assert.equal(legacy.names.includes("task_create"), true);
+});
+
+// ---------------------------------------------------------------------------
+// 3. 真实请求组装 → 隔离分发：正例全链路
+// ---------------------------------------------------------------------------
+
+test("E2 request→dispatch: real orchestrator sends wired tool header and dispatches terminal/fs/mcp_server/git/dynamic MCP/update_plan", async (t) => {
+  const fixture = createPorts();
+  const dynamicName = FIXTURE_DYNAMIC_TOOLS[0].publicName;
+  const turnCalls = [
+    ["t1", "terminal", { action: "send", id: "7", text: "echo fixture" }],
+    ["t2", "terminal", { action: "read", id: 7, lines: 20 }],
+    ["t3", "terminal", { action: "logs", path: "logs/app.log", lines: 50 }],
+    ["t4", "terminal", { action: "stop", id: 7 }],
+    ["f1", "fs", { action: "mkdir", path: "newdir" }],
+    ["f2", "fs", { action: "copy", from: "a.txt", to: "b.txt" }],
+    ["f3", "fs", { action: "move", from: "b.txt", to: "c.txt" }],
+    ["f4", "fs", { action: "delete", path: "c.txt" }],
+    ["g1", "git", { action: "status" }],
+    ["g2", "git", { action: "log", count: 5 }],
+    ["g3", "git", { action: "branch" }],
+    ["g4", "git", { action: "commit", message: "fixture commit", paths: ["a.txt"] }],
+    ["g5", "git", { action: "clone", source: "upstream-repo", target: "cloned" }],
+    ["m1", "mcp_server", { action: "list", why: "fixture" }],
+    ["m2", "mcp_server", { action: "add", name: "demo", command: "echo", args: ["hi"], why: "fixture" }],
+    ["m3", "mcp_server", { action: "disable", name: "existing", why: "fixture" }],
+    ["d1", dynamicName, { msg: "hi", mcpReadOnly: true }],
+    ["l1", "lsp", { action: "symbols", path: "a.ts" }],
+    ["l2", "lsp", { action: "definition", path: "a.ts", line: 1, symbol: "fixture" }],
+    ["l3", "lsp", { action: "hover", path: "a.ts", line: 1, column: 1 }],
+    ["l4", "lsp", { action: "references", path: "a.ts", line: 1 }],
+    ["l5", "lsp", { action: "diagnostics", path: "a.ts" }],
+    ["u1", "update_plan", {
+      steps: [
+        { content: "检查", status: "in_progress" },
+        { content: "验证", status: "pending" },
+      ],
+      plan_mode: true,
+    }],
+  ];
+  const { result, requests, calls, sessionId } = await runScenario(t, {
+    fixture,
+    turns: [turnCalls],
+    dynamicMcpTools: FIXTURE_DYNAMIC_TOOLS,
+    approvalMode: "auto",
+  });
+  // 真实写入/命令后账本要求验证证据，收尾只有文本时保持 incomplete，不伪装 success。
+  assert.equal(result.outcome, "incomplete");
+  assert.notEqual(result.gate?.allow, true);
+  const expectedAgent = buildToolRequestPlan({ gatewayMode: "agent", dynamicMcpTools: FIXTURE_DYNAMIC_TOOLS });
+  assert.ok(requests.length >= 2, "至少工具轮 + 收尾文本轮");
+  assert.ok(requests.every((item) => item.headers["x-ide-tools"] === expectedAgent.staticTools.join(",")));
+  const request = requests[0];
+  assert.equal(request.headers["x-ide-mode"], "agent");
+  assert.equal(request.headers["x-ide-tools"], expectedAgent.staticTools.join(","));
+  assert.equal(request.headers["x-ide-loadable"], undefined);
+  for (const item of requests) assert.deepEqual(item.body.tools, expectedAgent.bodyTools);
+  assert.equal(request.body.tools[0].function.name, dynamicName);
+  assert.equal(request.headers["x-ide-tools"].split(",").some((name) => name === "task_create"), false);
+
+  const byId = new Map(result.receipts.map((receipt) => [receipt.operationId, receipt]));
+  for (const [id] of turnCalls) {
+    assert.equal(byId.get(id)?.status, "executed", `${id} 应执行成功`);
+    assert.equal(byId.get(id)?.ok, true, `${id} ok`);
+  }
+  const cmds = calls.map(([cmd]) => cmd);
+  for (const expected of [
+    "term_write", "term_history_page", "read_log_tail", "term_close",
+    "create_dir", "copy_path", "rename_path", "delete_path",
+    "git_status", "git_log", "git_branches", "git_commit_paths", "git_clone",
+    "mcp_user_config", "mcp_save_user_config", "mcp_call_full",
+    "lsp_symbols", "lsp_definition", "lsp_hover", "lsp_references", "lsp_diagnostics",
+    "conversation_checklist_read", "conversation_checklist_write",
+  ]) {
+    assert.ok(cmds.includes(expected), `应调用 ${expected}`);
+  }
+  assert.deepEqual(calls.find(([cmd]) => cmd === "term_write")[1], { id: 7, data: "echo fixture" });
+  assert.deepEqual(calls.find(([cmd]) => cmd === "term_history_page")[1], {
+    id: 7, offset: null, line: null, lines: 20, maxBytes: null,
+  });
+  assert.deepEqual(calls.find(([cmd]) => cmd === "read_log_tail")[1], {
+    path: "/ws/fixture/logs/app.log", lines: 50, maxBytes: null,
+  });
+  assert.deepEqual(calls.find(([cmd]) => cmd === "term_close")[1], { id: 7 });
+  assert.deepEqual(calls.find(([cmd]) => cmd === "create_dir")[1], { path: "/ws/fixture/newdir" });
+  assert.deepEqual(calls.find(([cmd]) => cmd === "copy_path")[1], {
+    from: "/ws/fixture/a.txt", to: "/ws/fixture/b.txt",
+  });
+  assert.deepEqual(calls.find(([cmd]) => cmd === "rename_path")[1], {
+    from: "/ws/fixture/b.txt", to: "/ws/fixture/c.txt",
+  });
+  assert.deepEqual(calls.find(([cmd]) => cmd === "delete_path")[1], { path: "/ws/fixture/c.txt" });
+  assert.deepEqual(calls.find(([cmd]) => cmd === "git_status")[1], { root: "/ws/fixture" });
+  assert.deepEqual(calls.find(([cmd]) => cmd === "git_log")[1], { root: "/ws/fixture", count: 5, all: null });
+  assert.deepEqual(calls.find(([cmd]) => cmd === "git_commit_paths")[1], {
+    root: "/ws/fixture", message: "fixture commit", rels: ["a.txt"],
+  });
+  assert.deepEqual(calls.find(([cmd]) => cmd === "git_clone")[1], {
+    source: "upstream-repo", target: "/ws/fixture/cloned",
+  });
+  const saves = calls.filter(([cmd]) => cmd === "mcp_save_user_config").map(([, args]) => JSON.parse(args.text));
+  assert.equal(saves.length, 2);
+  assert.deepEqual(Object.keys(saves[0].mcpServers).sort(), ["demo", "existing", "other"]);
+  assert.deepEqual(saves[0].mcpServers.demo, {
+    command: "echo",
+    args: ["hi"],
+    __openlumind: { approve: "ask", addedBy: "agent" },
+  });
+  assert.deepEqual(saves[0].disabled, ["other"]);
+  assert.deepEqual(saves[1].disabled, ["other", "existing"], "disable 只改 disabled 清单");
+  const mcpCall = calls.find(([cmd]) => cmd === "mcp_call_full")[1];
+  assert.deepEqual(mcpCall, {
+    name: "fixture",
+    root: "/ws/fixture",
+    tool: "ping",
+    args: { msg: "hi" },
+  });
+  assert.equal("mcpReadOnly" in mcpCall.args, false, "模型 mcpReadOnly 参数不得进入 MCP 工具入参");
+  assert.deepEqual(calls.find(([cmd]) => cmd === "lsp_symbols")[1], {
+    path: "/ws/fixture/a.ts",
+    workspaceRoot: "/ws/fixture",
+    signal: undefined,
+  });
+  assert.deepEqual(calls.find(([cmd]) => cmd === "lsp_definition")[1], {
+    path: "/ws/fixture/a.ts",
+    line: 1,
+    symbol: "fixture",
+    workspaceRoot: "/ws/fixture",
+    signal: undefined,
+  });
+  assert.deepEqual(calls.find(([cmd]) => cmd === "lsp_hover")[1], {
+    path: "/ws/fixture/a.ts",
+    line: 1,
+    column: 1,
+    workspaceRoot: "/ws/fixture",
+    signal: undefined,
+  });
+  const checklistWrites = calls.filter(([cmd]) => cmd === "conversation_checklist_write").map(([, args]) => args);
+  assert.equal(checklistWrites.length, 2);
+  assert.equal(checklistWrites[0].stepId, "plan-001");
+  assert.equal(checklistWrites[0].status, "in_progress");
+  assert.equal(checklistWrites[1].stepId, "plan-002");
+  assert.equal(checklistWrites[1].status, "pending");
+  assert.ok(checklistWrites.every((item) => item.sessionId === sessionId));
+  assert.match(byId.get("u1").content, /plan_mode/);
+});
+
+// ---------------------------------------------------------------------------
+// 4. 缺操作/缺能力：能力门禁在审批与门禁之前拒绝，零副作用
+// ---------------------------------------------------------------------------
+
+test("E2 capability gate: unsupported tools/actions/args deny before approval with zero side effects", async (t) => {
+  const fixture = createPorts();
+  const turnCalls = [
+    ["bad_terminal_start", "terminal", { action: "start", command: "touch must-not-run" }],
+    ["bad_fs_format", "fs", { action: "format", path: "a.ts" }],
+    ["bad_terminal_keys", "terminal", { action: "send", id: 3, text: "echo hi", keys: ["Enter"] }],
+    ["bad_task_create", "task_create", { subject: "x", description: "y" }],
+    ["bad_lsp_rename", "lsp", { action: "rename", path: "a.ts", line: 1, symbol: "x" }],
+    ["bad_lsp_line", "lsp", { action: "definition", path: "a.ts" }],
+    ["bad_unknown_dynamic", "mcp__fixture__ping", { msg: "x" }],
+    ["bad_browser", "browser", { action: "dblclick", selector: "body" }],
+    ["bad_unknown", "totally_fake_tool", {}],
+    ["ok_read", "read_file", { path: "a.ts" }],
+  ];
+  const { result, prompts, calls } = await runScenario(t, {
+    fixture,
+    turns: [turnCalls],
+    dynamicMcpTools: [],
+    approvalMode: "ask",
+    decide: () => true,
+  });
+  const byId = new Map(result.receipts.map((receipt) => [receipt.operationId, receipt]));
+  const expectedCodes = {
+    bad_terminal_start: "UNSUPPORTED_TOOL_ACTION",
+    bad_fs_format: "UNSUPPORTED_TOOL_ACTION",
+    bad_terminal_keys: "UNSUPPORTED_TOOL_ARGUMENT",
+    bad_task_create: "UNSUPPORTED_TOOL",
+    bad_lsp_rename: "UNSUPPORTED_TOOL_ACTION",
+    bad_lsp_line: "INVALID_TOOL_ARGUMENTS",
+    bad_unknown_dynamic: "MCP_TOOL_UNAVAILABLE",
+    bad_browser: "UNSUPPORTED_TOOL_ACTION",
+    bad_unknown: "UNSUPPORTED_TOOL",
+  };
+  for (const [id, code] of Object.entries(expectedCodes)) {
+    const receipt = byId.get(id);
+    assert.equal(receipt?.status, "denied", `${id} 应 denied`);
+    assert.equal(receipt?.attempted, false, `${id} 必须 attempted=false`);
+    assert.equal(receipt?.failure?.code, code, `${id} code`);
+  }
+  assert.equal(prompts.length, 0, "能力拒绝发生在审批之前");
+  assert.deepEqual(calls.filter(([cmd]) => cmd !== "read_text_file"), [], "未接通调用零副作用 IPC");
+  assert.equal(calls.filter(([cmd]) => cmd === "read_text_file").length, 1, "同一轮已接通工具继续执行");
+  assert.equal(byId.get("ok_read")?.status, "executed");
+
+  // 直接校验能力门禁：terminal 未接动作、git worktree、fs format 给出明确拒绝。
+  assert.equal(checkToolCapability({ type: "terminal", action: "monitor" }).allowed, false);
+  assert.equal(checkToolCapability({ type: "fs", action: "format", path: "a.ts" }).allowed, false);
+  assert.equal(checkToolCapability({ type: "git", action: "worktree" }).allowed, false);
+  assert.equal(checkToolCapability({ type: "lsp", action: "rename", path: "a.ts", line: 1 }).allowed, false);
+  assert.equal(checkToolCapability({ type: "lsp", action: "symbols", path: "a.ts" }).allowed, true);
+  assert.equal(checkToolCapability({ type: "git", action: "commit", message: "m" }).allowed, true);
+  assert.equal(
+    checkToolCapability({ type: "mcp__fixture__ping", msg: "x" }, { dynamicMcpTools: FIXTURE_DYNAMIC_TOOLS }).allowed,
+    true,
+  );
+  assert.equal(
+    checkToolCapability({ type: "mcp__fixture__nope" }, { dynamicMcpTools: FIXTURE_DYNAMIC_TOOLS }).allowed,
+    false,
+  );
+  // action/op 冲突必须拒绝，不能执行与门禁看到的不一致动作。
+  assert.equal(
+    checkToolCapability({ type: "git", action: "status", op: "push" }).allowed,
+    false,
+  );
+});
+
+// ---------------------------------------------------------------------------
+// 5. 拒绝 / Plan / 阻塞 / 取消 严格保留，零副作用
+// ---------------------------------------------------------------------------
+
+test("E2 approval deny: terminal/fs/git/mcp_server/dynamic MCP writes prompt once each and zero IPC on deny", async (t) => {
+  const fixture = createPorts();
+  const dynamicName = FIXTURE_DYNAMIC_TOOLS[0].publicName;
+  const turnCalls = [
+    ["w1", "terminal", { action: "send", id: 7, text: "echo fixture" }],
+    ["w2", "fs", { action: "delete", path: "a.txt" }],
+    ["w3", "git", { action: "commit", message: "fixture commit" }],
+    ["w4", "mcp_server", { action: "add", name: "demo", command: "echo", why: "fixture" }],
+    ["w5", dynamicName, { msg: "hi", mcpReadOnly: true }],
+  ];
+  const { result, prompts, calls } = await runScenario(t, {
+    fixture,
+    turns: [turnCalls],
+    dynamicMcpTools: FIXTURE_DYNAMIC_TOOLS,
+    approvalMode: "ask",
+    decide: () => false,
+  });
+  assert.equal(prompts.length, 5, "每个写入调用只问一次");
+  const sideEffect = new Set([
+    "term_write", "delete_path", "git_commit", "mcp_save_user_config", "mcp_call_full",
+  ]);
+  assert.deepEqual(calls.filter(([cmd]) => sideEffect.has(cmd)), [], "拒绝后零副作用 IPC");
+  for (const receipt of result.receipts) {
+    assert.equal(receipt.status, "denied", `${receipt.toolName} denied`);
+    assert.equal(receipt.attempted, false);
+    assert.equal(receipt.failure?.code, "USER_DENIED");
+  }
+});
+
+test("E2 plan mode: writes/context/tools denied before approval with plan-only header and zero side effects", async (t) => {
+  const fixture = createPorts();
+  const dynamicName = FIXTURE_DYNAMIC_TOOLS[0].publicName;
+  const turnCalls = [
+    ["p_fs", "fs", { action: "delete", path: "a.txt" }],
+    ["p_term", "terminal", { action: "send", id: 7, text: "echo fixture" }],
+    ["p_git", "git", { action: "commit", message: "fixture commit" }],
+    ["p_mcp", "mcp_server", { action: "add", name: "demo", command: "echo", why: "fixture" }],
+    ["p_dyn", dynamicName, { msg: "hi" }],
+    ["p_missing", "task_create", { subject: "x", description: "y" }],
+  ];
+  const { result, requests, prompts, calls } = await runScenario(t, {
+    fixture,
+    turns: [turnCalls],
+    dynamicMcpTools: FIXTURE_DYNAMIC_TOOLS,
+    approvalMode: "ask",
+    executionMode: "plan",
+    decide: () => true,
+  });
+  assert.equal(prompts.length, 0, "Plan 拦截不得弹审批");
+  assert.equal(calls.filter(([cmd]) => cmd !== "conversation_checklist_read").length, 0, "Plan 拒绝零副作用");
+  for (const receipt of result.receipts) {
+    assert.equal(receipt.status, "denied");
+    assert.equal(receipt.attempted, false);
+    assert.equal(receipt.failure?.code, "PLAN_MODE_READ_ONLY", `${receipt.operationId} 保留 Plan 拒绝码`);
+  }
+  assert.equal(requests.length, 2);
+  const planHeader = requests[0].headers["x-ide-tools"];
+  assert.equal(planHeader, buildToolRequestPlan({ gatewayMode: "plan" }).staticTools.join(","));
+  assert.equal(planHeader.includes("terminal"), false);
+  assert.equal(planHeader.includes("fs"), false);
+  assert.equal(planHeader.includes("mcp_server"), false);
+  assert.equal(planHeader.includes("write_file"), false);
+  for (const item of requests) assert.deepEqual(item.body.tools, buildToolRequestPlan({ gatewayMode: "plan" }).bodyTools);
+});
+
+test("E2 blocked ledger: writes denied zero side effect while read-only git/terminal/mcp_server queries still dispatch", async (t) => {
+  const fixture = createPorts();
+  const turnCalls = [
+    ["b_term", "terminal", { action: "send", id: 7, text: "echo fixture" }],
+    ["b_fs", "fs", { action: "delete", path: "a.txt" }],
+    ["b_mcp", "mcp_server", { action: "add", name: "demo", command: "echo", why: "fixture" }],
+    ["b_tlist", "terminal", { action: "list" }],
+    ["b_git", "git", { action: "status" }],
+    ["b_mlist", "mcp_server", { action: "list", why: "fixture" }],
+  ];
+  const { result, prompts, calls } = await runScenario(t, {
+    fixture,
+    turns: [turnCalls],
+    approvalMode: "strict",
+    blockLedger: "RESULT_UNKNOWN",
+    decide: () => true,
+  });
+  assert.equal(prompts.length, 0, "阻塞态拒绝与放行均在审批之前判定");
+  const byId = new Map(result.receipts.map((receipt) => [receipt.operationId, receipt]));
+  for (const id of ["b_term", "b_fs", "b_mcp"]) {
+    assert.equal(byId.get(id)?.status, "denied");
+    assert.equal(byId.get(id)?.failure?.code, "RESULT_UNKNOWN");
+  }
+  for (const id of ["b_tlist", "b_git", "b_mlist"]) {
+    assert.equal(byId.get(id)?.status, "executed", `${id} 只读查询在阻塞态仍可执行`);
+  }
+  const cmds = calls.map(([cmd]) => cmd);
+  assert.equal(cmds.includes("term_write"), false);
+  assert.equal(cmds.includes("delete_path"), false);
+  assert.equal(cmds.includes("mcp_save_user_config"), false);
+  assert.ok(cmds.includes("term_running_ids"));
+  assert.ok(cmds.includes("git_status"));
+  assert.ok(cmds.includes("mcp_user_config"));
+});
+
+test("E2 cancel during approval wait: late consent never dispatches new terminal/fs tools", async (t) => {
+  const fixture = createPorts();
+  const turnCalls = [
+    ["c1", "terminal", { action: "send", id: 7, text: "echo fixture" }],
+  ];
+  const { result, prompts, calls } = await runScenario(t, {
+    fixture,
+    turns: [turnCalls],
+    approvalMode: "ask",
+    decide: ({ orchestrator }) => {
+      orchestrator.stop("user_cancel");
+      return true;
+    },
+  });
+  assert.equal(result.outcome, "cancelled");
+  assert.equal(prompts.length, 1, "取消前已弹出一次审批");
+  assert.equal(calls.filter(([cmd]) => cmd === "term_write").length, 0, "迟到同意不得派发终端写入");
+});
+
+// ---------------------------------------------------------------------------
+// 6. MCP 可信元数据边界 + 动态 MCP 名字
+// ---------------------------------------------------------------------------
+
+test("E2 MCP boundary: production host has no trustedMcpReadOnly wiring; spoofed mcpReadOnly stays conservative", async (t) => {
+  const stripComments = (source) => source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
+  const bootstrapCode = stripComments(readFileSync(resolve(APP_DIR, "src-next/app/bootstrap.ts"), "utf8"));
+  const orchestratorCode = stripComments(readFileSync(resolve(APP_DIR, "src-next/app/chatOrchestrator.ts"), "utf8"));
+  const toolLoopCode = stripComments(readFileSync(resolve(APP_DIR, "src-next/features/agent/toolLoop.ts"), "utf8"));
+  assert.equal(/trustedMcpReadOnly/.test(bootstrapCode), false, "生产宿主未注入 trustedMcpReadOnly");
+  assert.equal(/trustedMcpReadOnly/.test(orchestratorCode), false, "ChatOrchestrator 未注入 trustedMcpReadOnly");
+  assert.match(toolLoopCode, /delete\s+sanitized\.mcpReadOnly/, "入口必须剥离模型自带的 mcpReadOnly");
+
+  const fixture = createPorts();
+  const dynamicName = FIXTURE_DYNAMIC_TOOLS[0].publicName;
+  const denied = await runScenario(t, {
+    fixture,
+    turns: [[["mcp_spoof", dynamicName, { msg: "x", mcpReadOnly: true, mcpAutoApprove: true }]]],
+    dynamicMcpTools: FIXTURE_DYNAMIC_TOOLS,
+    approvalMode: "strict",
+    decide: () => false,
+  });
+  assert.equal(denied.prompts.length, 1, "strict 下动态 MCP 调用必须审批，模型参数不能冒充只读");
+  assert.equal(denied.prompts[0].decision.gate, "path");
+  assert.equal(denied.calls.filter(([cmd]) => cmd === "mcp_call_full").length, 0);
+  assert.equal(denied.result.receipts[0].status, "denied");
+
+  const approvedFixture = createPorts();
+  const approved = await runScenario(t, {
+    fixture: approvedFixture,
+    turns: [[["mcp_ok", dynamicName, { msg: "x", mcpReadOnly: true, mcpAutoApprove: true }]]],
+    dynamicMcpTools: FIXTURE_DYNAMIC_TOOLS,
+    approvalMode: "strict",
+    decide: () => true,
+  });
+  assert.equal(approved.prompts.length, 1);
+  const call = approvedFixture.calls.find(([cmd]) => cmd === "mcp_call_full");
+  assert.ok(call, "批准后真实调用 MCP");
+  assert.deepEqual(call[1].args, { msg: "x" }, "控制字段不得进入 MCP tool input");
+  assert.equal(approved.result.receipts[0].status, "executed");
+});
+
+test("E2 dynamic MCP: enabled/frozen filtering, public name sanitizing, resolver-backed dispatch", async () => {
+  const tools = buildDynamicMcpTools([
+    {
+      name: "svc.b",
+      enabled: true,
+      tools: [
+        { name: "read/one", description: "read one" },
+        { name: "frozen-tool", description: "frozen by tool flag", frozen: true },
+        { name: "pinned-tool", description: "frozen by pin" },
+        { name: "x".repeat(80), description: "long name" },
+      ],
+      frozenTools: ["pinned-tool"],
+    },
+    {
+      name: "off",
+      enabled: false,
+      tools: [{ name: "nope", description: "hidden" }],
+    },
+  ]);
+  assert.equal(tools.length, 2, "冻结工具与停用服务被过滤");
+  for (const tool of tools) {
+    assert.ok(tool.publicName.length <= 64, "公开名不超过 64 字符");
+    assert.match(tool.publicName, /^[a-zA-Z0-9_-]+$/);
+    assert.match(tool.description, /外部服务/);
+  }
+  assert.equal(new Set(tools.map((tool) => tool.publicName)).size, tools.length, "公开名不得重复");
+  const longTool = tools.find((tool) => tool.tool === "x".repeat(80));
+  assert.equal(longTool.publicName, mcpPublicToolName("svc.b", "x".repeat(80), new Set()));
+  assert.equal(mcpPublicToolName("a", "b"), "mcp__a__b");
+
+  // 清洗过的公开名通过宿主反查表回到原始 server/tool。
+  const fixture = createPorts();
+  const sanitized = tools.find((tool) => tool.tool === "read/one");
+  const dispatch = createDesktopToolDispatch({
+    getWorkspaceRoot: () => "/ws/fixture",
+    ipcPorts: fixture.ports,
+    resolveMcpToolName: (name) =>
+      name === sanitized.publicName ? { server: "svc.b", tool: "read/one" } : null,
+  });
+  const receipt = await dispatch(
+    { type: sanitized.publicName, id: "arg-id", query: "q" },
+    new AbortController().signal,
+  );
+  assert.equal(receipt.ok, true);
+  const call = fixture.calls.find(([cmd]) => cmd === "mcp_call_full");
+  assert.deepEqual(call[1], {
+    name: "svc.b",
+    root: "/ws/fixture",
+    tool: "read/one",
+    args: { id: "arg-id", query: "q" },
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 7. 直接分发边界：端口缺失/配置损坏/用户覆盖/unsupported 诚实失败
+// ---------------------------------------------------------------------------
+
+test("E2 dispatch edge cases: honest failures and no fake success", async () => {
+  const fixture = createPorts();
+  const dispatch = createDesktopToolDispatch({
+    getWorkspaceRoot: () => "/ws/fixture",
+    ipcPorts: fixture.ports,
+    getSessionId: () => "session-direct",
+  });
+  const signal = new AbortController().signal;
+
+  const badTerminal = await dispatch({ type: "terminal", action: "start", command: "x" }, signal);
+  assert.equal(badTerminal.ok, false);
+  assert.equal(badTerminal.attempted, false);
+  assert.equal(badTerminal.failure.code, "UNSUPPORTED_TOOL_ACTION");
+  assert.equal(fixture.calls.length, 0);
+
+  const badFs = await dispatch({ type: "fs", action: "format", path: "a.ts" }, signal);
+  assert.equal(badFs.attempted, false);
+  assert.equal(badFs.failure.code, "UNSUPPORTED_TOOL_ACTION");
+
+  const badGit = await dispatch({ type: "git", action: "worktree", name: "wt" }, signal);
+  assert.equal(badGit.attempted, false);
+  assert.equal(badGit.failure.code, "UNSUPPORTED_TOOL_ACTION");
+
+  const badMcpServer = await dispatch({ type: "mcp_server", action: "search", query: "x", why: "w" }, signal);
+  assert.equal(badMcpServer.attempted, false);
+  assert.equal(badMcpServer.failure.code, "UNSUPPORTED_TOOL_ACTION");
+
+  // 配置解析错误时拒绝覆盖写（与面板保存保护一致）。
+  const brokenPorts = createPorts();
+  brokenPorts.ports.mcp.userConfig = async () => ({
+    path: "/mem/mcp.json",
+    servers: {},
+    disabled: [],
+    parseError: "invalid JSON at line 1",
+  });
+  const brokenDispatch = createDesktopToolDispatch({
+    getWorkspaceRoot: () => "/ws/fixture",
+    ipcPorts: brokenPorts.ports,
+  });
+  const blockedWrite = await brokenDispatch(
+    { type: "mcp_server", action: "add", name: "demo", command: "echo", why: "fixture" },
+    signal,
+  );
+  assert.equal(blockedWrite.ok, false);
+  assert.equal(blockedWrite.attempted, false);
+  assert.equal(blockedWrite.failure.code, "MCP_CONFIG_PARSE_ERROR");
+  assert.equal(brokenPorts.calls.filter(([cmd]) => cmd === "mcp_save_user_config").length, 0);
+
+  const missingRemove = await dispatch(
+    { type: "mcp_server", action: "remove", name: "not-mine", why: "fixture" },
+    signal,
+  );
+  assert.equal(missingRemove.failure.code, "MCP_SERVER_NOT_FOUND");
+  assert.equal(missingRemove.attempted, false);
+
+  // update_plan：用户手动勾选的行不被模型覆盖，且不得伪称成功。
+  const overrideFixture = createPorts();
+  overrideFixture.checklistState.set("session-direct/plan-001", {
+    sessionId: "session-direct",
+    stepId: "plan-001",
+    status: "completed",
+    version: 1,
+    userOverride: true,
+  });
+  const overrideDispatch = createDesktopToolDispatch({
+    getWorkspaceRoot: () => "/ws/fixture",
+    ipcPorts: overrideFixture.ports,
+    getSessionId: () => "session-direct",
+  });
+  const rejected = await overrideDispatch(
+    {
+      type: "update_plan",
+      steps: [{ content: "模型想覆盖", status: "in_progress" }],
+    },
+    signal,
+  );
+  assert.equal(rejected.ok, false);
+  assert.equal(rejected.attempted, true);
+  assert.equal(rejected.failure.code, "PLAN_WRITE_REJECTED");
+  assert.match(rejected.content, /user_override/);
+  assert.equal(overrideFixture.checklistState.get("session-direct/plan-001").status, "completed");
+
+  // 没有 sessionId：明确 NO_SESSION，不伪造成功。
+  const noSessionDispatch = createDesktopToolDispatch({
+    getWorkspaceRoot: () => "/ws/fixture",
+    ipcPorts: createPorts().ports,
+  });
+  const noSession = await noSessionDispatch(
+    { type: "update_plan", steps: [{ content: "x", status: "pending" }] },
+    signal,
+  );
+  assert.equal(noSession.ok, false);
+  assert.equal(noSession.attempted, false);
+  assert.equal(noSession.failure.code, "NO_SESSION");
+
+  // terminal logs 经 read_log_tail；find_files 按 pattern/limit 过滤。
+  const logsAndFind = createPorts();
+  const dispatch2 = createDesktopToolDispatch({
+    getWorkspaceRoot: () => "/ws/fixture",
+    ipcPorts: logsAndFind.ports,
+  });
+  const logs = await dispatch2({ type: "terminal", action: "logs", path: "logs/a.log", lines: 10 }, signal);
+  assert.equal(logs.ok, true);
+  assert.equal(logsAndFind.calls.find(([cmd]) => cmd === "read_log_tail")[1].path, "/ws/fixture/logs/a.log");
+  const found = await dispatch2({ type: "find_files", pattern: "*.ts", limit: 1 }, signal);
+  assert.equal(found.ok, true);
+  assert.match(found.content, /a\.ts/);
+  assert.doesNotMatch(found.content, /README\.md/);
+  assert.match(found.content, /\(truncated\)/);
+  assert.equal(found.raw.matchedTotal, 2);
+});
+
+test("E2 LSP adapter: maps symbols/definition/hover/references/diagnostics through real LspClient session", async () => {
+  const sent = [];
+  let channel = null;
+  const sessionPort = {
+    createEventChannel: (cb) => {
+      channel = cb;
+      return { cb };
+    },
+    async start({ config, onEvent }) {
+      channel = onEvent.cb;
+      channel({ kind: "started", lang: config.lang });
+    },
+    async send({ message }) {
+      const msg = JSON.parse(message);
+      sent.push(msg);
+      const respond = (result) => {
+        setTimeout(() => channel({ kind: "message", data: JSON.stringify({ jsonrpc: "2.0", id: msg.id, result }) }), 0);
+      };
+      if (msg.method === "initialize") respond({ capabilities: {} });
+      else if (msg.method === "textDocument/documentSymbol") {
+        respond([{ name: "fixture", kind: 12, range: { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } }, selectionRange: { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } } }]);
+      } else if (msg.method === "textDocument/definition") {
+        respond([{ uri: "file:///ws/fixture/a.ts", range: { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } } }]);
+      } else if (msg.method === "textDocument/hover") {
+        respond({ contents: { kind: "markdown", value: "hover fixture" } });
+      } else if (msg.method === "textDocument/references") {
+        respond([]);
+      } else if (msg.method === "textDocument/diagnostic") {
+        respond({ kind: "full", items: [{ message: "diag fixture", range: { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } } }] });
+      }
+    },
+    async stop() {},
+    async list() { return []; },
+    async checkAvailable() { return true; },
+    async detectPython() { return {}; },
+    async pythonEnvSymbols() { return {}; },
+    async nodeEnvSymbols() { return {}; },
+    async goEnvSymbols() { return {}; },
+    async langEnvSymbols() { return {}; },
+  };
+  const port = createAgentLspPort({
+    readTextFile: async () => "const fixture = 1;\n",
+    createClient: () => createLspClient({ sessionPort, defaultTimeoutMs: 2000 }),
+    timeoutMs: 2000,
+    diagnosticsWaitMs: 200,
+  });
+  const base = { path: "/ws/fixture/a.ts", workspaceRoot: "/ws/fixture" };
+  const symbols = await port.symbols(base);
+  assert.equal(symbols[0].name, "fixture");
+  const definition = await port.definition({ ...base, line: 1, symbol: "fixture" });
+  assert.equal(definition[0].uri, "file:///ws/fixture/a.ts");
+  const hover = await port.hover({ ...base, line: 1, column: 1 });
+  assert.equal(hover.contents.value, "hover fixture");
+  const refs = await port.references({ ...base, line: 1 });
+  assert.deepEqual(refs, []);
+  const diagnostics = await port.diagnostics(base);
+  assert.equal(diagnostics[0].message, "diag fixture");
+
+  const defReq = sent.find((msg) => msg.method === "textDocument/definition");
+  assert.deepEqual(defReq.params.position, { line: 0, character: 6 }, "symbol 在第 1 行定位到 0 起始列 6");
+  assert.ok(sent.some((msg) => msg.method === "textDocument/didOpen"), "打开文档后才能查询");
+  assert.ok(sent.every((msg) => msg.params === undefined || msg.method !== "textDocument/definition" || msg.params.textDocument.uri === "file:///ws/fixture/a.ts"));
+
+  await assert.rejects(
+    () => port.symbols({ path: "/ws/fixture/notes.txt", workspaceRoot: "/ws/fixture" }),
+    /不支持的语言/,
+  );
+});
+
+test("E2 ask mode: orchestrator sends explicit empty x-ide-tools header and never dispatches", async (t) => {
+  assert.equal(buildGatewayHeaders({ tools: "" })["x-ide-tools"], "", "显式空头必须保留");
+  assert.equal("x-ide-tools" in buildGatewayHeaders({}), false, "缺省不发头，保持旧客户端回退语义");
+  const fixture = createPorts();
+  const { result, requests, calls } = await runScenario(t, {
+    fixture,
+    turns: [[["ask_call", "read_file", { path: "a.ts" }]]],
+    approvalMode: "auto",
+    executionMode: "ask",
+  });
+  assert.notEqual(result.outcome, "success", "Ask 模式不执行工具");
+  assert.equal(requests[0].headers["x-ide-mode"], "chat");
+  assert.equal(requests[0].headers["x-ide-tools"], "", "Ask 模式显式空工具头");
+  assert.equal(requests[0].body.tools, undefined);
+  assert.equal(calls.length, 0, "Ask 模式零工具 IPC");
+});

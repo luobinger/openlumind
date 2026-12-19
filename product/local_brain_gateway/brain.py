@@ -570,7 +570,17 @@ def refill_tool_descriptions(body, tool_by_name=None):
     out = []
     for t in arr:
         fn = t.get("function", t); name = fn.get("name"); desc = (fn.get("description") or "").strip()
-        out.append(tbn[name] if (name in tbn and len(desc) < 20) else t)
+        if name in tbn and len(desc) < 20:
+            # 旧客户端会剥去描述或只传名字。短描述本身不能证明参数也缺失，
+            # 否则只允许 status 的 git 会被目录回填成包含 push 的完整工具。
+            template = tbn[name]
+            full = template.get("function", template)
+            if not fn.get("parameters"):
+                t = template
+            elif fn["parameters"] == full.get("parameters"):
+                filled = {**fn, "description": full.get("description", "")}
+                t = {**t, "function": filled} if "function" in t else filled
+        out.append(t)
     body["tools"] = out
 
 MAX_FINAL_TOOLS_PER_REQUEST = 220
@@ -1185,8 +1195,7 @@ def prepare_anthropic(body, headers):
     _tbn = TOOL_LOOKUP_V3 if _v3tools else TOOL_BY_NAME
     _pol = allowed_static_tool_v3 if _v3tools else allowed_static_tool
     tnames, loadable = tool_policy.select_tools(body, headers, mode, _pol, _names, active_tool_catalog)
-    if tnames and mode in ("agent", "ui") and _use_consolidated_tools() and "advisor" not in tnames:
-        tnames.append(_PG3.ADVISOR_TOOL if _PG3 is not None else "advisor")
+    # 显式工具集已经反映客户端开关，同 Chat/Responses 一样只在缺省时补 advisor。
     if tnames and mode in ("agent", "ui") and _use_consolidated_tools() and not (headers.get("x-ide-tools") or "").strip() and "advisor" not in tnames:
         tnames.append(_PG3.ADVISOR_TOOL if _PG3 is not None else "advisor")
     msgs = body.get("messages") or []

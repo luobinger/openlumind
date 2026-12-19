@@ -27,7 +27,19 @@ import {
   type DesktopTabularIpcPort,
   type DesktopTerminalIpcPort,
 } from "./desktopToolExtraHandlers";
+import {
+  handleFsTool,
+  handleGitTool,
+  handleLspTool,
+  handleMcpServerConfigTool,
+  handleUpdatePlanTool,
+  type DesktopChecklistIpcPort,
+  type DesktopGitIpcPort,
+  type DesktopLspIpcPort,
+} from "./priorityToolHandlers";
 import { routeMachineToolCall, type MachineToolCall } from "./machineTool";
+import { resolveDynamicMcpCall } from "./toolContract";
+import { normalizeAgentToolCall, terminalTaskAction } from "./toolClassification";
 import {
   extractFirstActionableError,
   makeCancelledReceipt,
@@ -65,6 +77,9 @@ export interface DesktopToolIpcPorts {
   readonly tabular?: DesktopTabularIpcPort;
   readonly agentRuntime?: DesktopAgentRuntimeIpcPort;
   readonly compat?: DesktopCompatIpcPort;
+  readonly git?: DesktopGitIpcPort;
+  readonly checklist?: DesktopChecklistIpcPort;
+  readonly lsp?: DesktopLspIpcPort;
 }
 
 export interface CreateDesktopToolDispatchOptions {
@@ -72,6 +87,8 @@ export interface CreateDesktopToolDispatchOptions {
   readonly getSessionId?: () => string | null | undefined;
   readonly ipcPorts: DesktopToolIpcPorts;
   readonly operationIdPrefix?: string;
+  /** 宿主提供的动态 MCP 公开名 → 原始 server/tool 反查（清洗/截断过的名字需要它）。 */
+  readonly resolveMcpToolName?: (publicName: string) => { server: string; tool: string } | null;
   readonly onSpawnSubagent?: (
     request: SubagentSpawnRequest,
     signal: AbortSignal,
@@ -94,6 +111,11 @@ export function createDefaultDesktopToolIpcPorts(): DesktopToolIpcPorts {
     tabular: ipc.tabular,
     agentRuntime: ipc.agentRuntime,
     compat: ipc.openlumindCompat,
+    git: ipc.git,
+    checklist: {
+      read: ipc.conversationStore.checklistRead,
+      write: ipc.conversationStore.checklistWrite,
+    },
   };
 }
 
@@ -175,6 +197,42 @@ function pickOptionalString(call: Record<string, unknown>, ...keys: string[]): s
     }
   }
   return undefined;
+}
+
+/** 目录 find_files 的 pattern：支持简单 glob（* / ** / ?）与文件名/路径子串匹配。 */
+function matchesFilePattern(filePath: string, pattern: string): boolean {
+  const raw = String(pattern ?? "").trim();
+  if (!raw) return true;
+  const clean = filePath.replace(/\\/g, "/");
+  const base = clean.split("/").pop() ?? clean;
+  if (!/[*?\[\]]/.test(raw)) {
+    const needle = raw.toLowerCase();
+    return clean.toLowerCase().includes(needle) || base.toLowerCase().includes(needle);
+  }
+  let regex = "";
+  for (let i = 0; i < raw.length; i += 1) {
+    const ch = raw[i]!;
+    if (ch === "*") {
+      if (raw[i + 1] === "*") {
+        regex += ".*";
+        i += 1;
+      } else {
+        regex += "[^/]*";
+      }
+    } else if (ch === "?") {
+      regex += "[^/]";
+    } else if ("+.^$(){}|[]\\".includes(ch)) {
+      regex += `\\${ch}`;
+    } else {
+      regex += ch;
+    }
+  }
+  try {
+    const re = new RegExp(`^${regex}$`, "i");
+    return re.test(base) || re.test(clean);
+  } catch {
+    return base.toLowerCase().includes(raw.toLowerCase());
+  }
 }
 
 function makeSuccessReceipt(
@@ -259,17 +317,129 @@ export function createDesktopToolDispatch(options: CreateDesktopToolDispatchOpti
   ): Promise<ToolReceipt> {
     seq += 1;
     const operationId = `${prefix}-${seq}`;
-    const toolName = String(call.type ?? "").trim();
+    const normalized = normalizeAgentToolCall(call);
+    const toolName = String(normalized.type ?? "").trim();
 
     if (signal.aborted) {
       return makeCancelledReceipt(operationId, toolName, call, false, "aborted before dispatch");
     }
 
-    const raw = call as Record<string, unknown>;
+    const raw = normalized as Record<string, unknown>;
     const workspaceRoot = options.getWorkspaceRoot();
 
     try {
       switch (toolName) {
+        case "terminal": {
+          // 目录 terminal：能力门禁已提前校验；直接调用分发器时这里同样拒绝未接通动作与 keys。
+          const action = terminalTaskAction("terminal", raw);
+          const supported = new Set(["list", "running", "history", "write", "close", "cancel", "logs"]);
+          if (!supported.has(action)) {
+            return makeFailedReceipt(
+              operationId,
+              toolName,
+              call,
+              "UNSUPPORTED_TOOL_ACTION",
+              `terminal action "${String(raw.action ?? "(empty)")}" 尚未在 Next 接通。未执行。`,
+              { attempted: false },
+            );
+          }
+          if (action === "write" && (Array.isArray(raw.keys) ? raw.keys.length > 0 : raw.keys !== undefined)) {
+            return makeFailedReceipt(
+              operationId,
+              toolName,
+              call,
+              "UNSUPPORTED_TOOL_ARGUMENT",
+              "terminal send 的 keys 参数尚未接通；请改传 text。未执行。",
+              { attempted: false },
+            );
+          }
+          return await handleTerminalTaskTool(
+            { terminal: options.ipcPorts.terminal, tasks: options.ipcPorts.tasks, files: options.ipcPorts.files },
+            {
+              operationId,
+              toolName,
+              call,
+              raw,
+              workspaceRoot,
+              sessionId: options.getSessionId?.() ?? null,
+              resolvePath: (rawPath: string | undefined) => resolveWorkspacePath(rawPath, workspaceRoot),
+              ok: (content, opts) => makeSuccessReceipt(operationId, toolName, call, content, opts),
+              fail: (code, message, opts) => makeFailedReceipt(operationId, toolName, call, code, message, opts),
+            },
+          );
+        }
+
+        case "fs": {
+          return await handleFsTool(options.ipcPorts.files, {
+            operationId,
+            toolName,
+            call,
+            raw,
+            workspaceRoot,
+            sessionId: options.getSessionId?.() ?? null,
+            resolvePath: (rawPath: string | undefined) => resolveWorkspacePath(rawPath, workspaceRoot),
+            ok: (content, opts) => makeSuccessReceipt(operationId, toolName, call, content, opts),
+            fail: (code, message, opts) => makeFailedReceipt(operationId, toolName, call, code, message, opts),
+          });
+        }
+
+        case "mcp_server": {
+          return await handleMcpServerConfigTool(options.ipcPorts.mcp, {
+            operationId,
+            toolName,
+            call,
+            raw,
+            workspaceRoot,
+            sessionId: options.getSessionId?.() ?? null,
+            resolvePath: (rawPath: string | undefined) => resolveWorkspacePath(rawPath, workspaceRoot),
+            ok: (content, opts) => makeSuccessReceipt(operationId, toolName, call, content, opts),
+            fail: (code, message, opts) => makeFailedReceipt(operationId, toolName, call, code, message, opts),
+          });
+        }
+
+        case "git": {
+          return await handleGitTool(options.ipcPorts.git, {
+            operationId,
+            toolName,
+            call,
+            raw,
+            workspaceRoot,
+            sessionId: options.getSessionId?.() ?? null,
+            resolvePath: (rawPath: string | undefined) => resolveWorkspacePath(rawPath, workspaceRoot),
+            ok: (content, opts) => makeSuccessReceipt(operationId, toolName, call, content, opts),
+            fail: (code, message, opts) => makeFailedReceipt(operationId, toolName, call, code, message, opts),
+          });
+        }
+
+        case "lsp": {
+          return await handleLspTool(options.ipcPorts.lsp, {
+            operationId,
+            toolName,
+            call,
+            raw,
+            workspaceRoot,
+            sessionId: options.getSessionId?.() ?? null,
+            resolvePath: (rawPath: string | undefined) => resolveWorkspacePath(rawPath, workspaceRoot),
+            ok: (content, opts) => makeSuccessReceipt(operationId, toolName, call, content, opts),
+            fail: (code, message, opts) => makeFailedReceipt(operationId, toolName, call, code, message, opts),
+          });
+        }
+
+        case "update_plan": {
+          const sessionId = pickString(raw, "sessionId", "session_id") ?? options.getSessionId?.() ?? null;
+          return await handleUpdatePlanTool(options.ipcPorts.checklist, {
+            operationId,
+            toolName,
+            call,
+            raw,
+            workspaceRoot,
+            sessionId,
+            resolvePath: (rawPath: string | undefined) => resolveWorkspacePath(rawPath, workspaceRoot),
+            ok: (content, opts) => makeSuccessReceipt(operationId, toolName, call, content, opts),
+            fail: (code, message, opts) => makeFailedReceipt(operationId, toolName, call, code, message, opts),
+          }, sessionId);
+        }
+
         case "read_file":
         case "read":
         case "view_file":
@@ -394,6 +564,7 @@ export function createDesktopToolDispatch(options: CreateDesktopToolDispatchOpti
         case "find_by_name":
         case "find_files":
         case "find_files_scan": {
+          const pattern = pickString(raw, "pattern", "name", "query");
           const rawRoot = pickString(raw, "root", "path", "search_directory") ?? ".";
           const resolvedRoot = resolveWorkspacePath(rawRoot, workspaceRoot);
           if (!resolvedRoot) {
@@ -401,15 +572,22 @@ export function createDesktopToolDispatch(options: CreateDesktopToolDispatchOpti
               attempted: false,
             });
           }
+          if (toolName === "find_files" && !pattern) {
+            return makeInvalidArgumentsReceipt(operationId, toolName, call, "missing required argument: pattern");
+          }
           const skip = Array.isArray(raw.skip) ? raw.skip.map(String) : null;
           const maxScan = typeof raw.maxScan === "number" && Number.isFinite(raw.maxScan) ? raw.maxScan : null;
           const res = await options.ipcPorts.files.findFilesScan({ root: resolvedRoot, skip, maxScan });
+          const matched = pattern ? res.files.filter((file) => matchesFilePattern(file, pattern)) : res.files;
+          const rawLimit = typeof raw.limit === "number" && Number.isFinite(raw.limit) ? Math.max(1, Math.floor(raw.limit)) : null;
+          const limited = rawLimit !== null && matched.length > rawLimit ? matched.slice(0, rawLimit) : matched;
+          const truncated = res.truncated || limited.length < res.files.length;
           return makeSuccessReceipt(
             operationId,
             toolName,
             call,
-            `${res.files.join("\n")}${res.truncated ? "\n...(truncated)" : ""}`.trim() || "(no files matched)",
-            { raw: res },
+            `${limited.join("\n")}${truncated ? "\n...(truncated)" : ""}`.trim() || "(no files matched)",
+            { raw: { ...res, files: limited, matchedTotal: matched.length, truncated } },
           );
         }
 
@@ -733,12 +911,26 @@ export function createDesktopToolDispatch(options: CreateDesktopToolDispatchOpti
             ) => makeFailedReceipt(operationId, toolName, call, code, message, opts),
           };
 
+          // 动态 MCP 工具名 mcp__<server>__<tool>：按公开名解析（清洗过的名字走宿主反查），
+          // 把模型给的工具参数整体作为 MCP tool input 交给现有 handleMcpTool/callFull。
+          const dynamicMcp = resolveDynamicMcpCall(raw, options.resolveMcpToolName);
+          if (dynamicMcp) {
+            return await handleMcpTool(options.ipcPorts.mcp, {
+              ...helpers,
+              raw: {
+                ...raw,
+                server: dynamicMcp.server,
+                tool: dynamicMcp.tool,
+                args: dynamicMcp.args,
+              },
+            });
+          }
           if (BROWSER_TOOL_NAMES.has(toolName)) {
             return await handleBrowserTool(options.ipcPorts.browser, helpers);
           }
           if (TERMINAL_TASK_TOOL_NAMES.has(toolName)) {
             return await handleTerminalTaskTool(
-              { terminal: options.ipcPorts.terminal, tasks: options.ipcPorts.tasks },
+              { terminal: options.ipcPorts.terminal, tasks: options.ipcPorts.tasks, files: options.ipcPorts.files },
               helpers,
             );
           }

@@ -94,6 +94,13 @@ function readStoredWave3Settings(storage: StorageLike | null): Wave3StoredSettin
   return merged;
 }
 
+/** 读取当前持久化的 Wave3/记忆设置快照（供请求组装判断 advisor 等开关是否启用）。 */
+export function readWave3SettingsSnapshot(
+  storage?: StorageLike | null,
+): Wave3StoredSettings {
+  return readStoredWave3Settings(resolveBrowserStorage(storage));
+}
+
 function toGatewayHeaders(rawHeaders: Record<string, string>): GatewayHeaderOptions {
   // 合同要求 x-ide-project-root 保持 URL 编码：contextHeaders 已 encodeURIComponent，
   // 网关用 unquote(header) 与 body.root 比对；Rust 侧同样编码。这里若先 decode 再发，

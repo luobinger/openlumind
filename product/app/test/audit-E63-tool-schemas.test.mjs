@@ -1,0 +1,254 @@
+// 名称相同的工具仍可能暴露未接线的操作。检查三种协议最终交给模型的参数，
+// 并在同一 Python 进程继续装配旧请求，捕捉共享目录被原地裁剪的回归。
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { register } from "tsx/esm/api";
+
+register();
+const { buildDynamicMcpTools, WIRED_TOOL_CONTRACTS } =
+  await import("../src-next/features/agent/toolContract.ts");
+const { isPlanReadOnlyToolCall } = await import("../src-next/app/chatOrchestratorPlan.ts");
+const { ChatOrchestrator } = await import("../src-next/app/chatOrchestrator.ts");
+const { GatewayClient } = await import("../src-next/core/gateway/index.ts");
+const { ChatStore } = await import("../src-next/features/chat/engine/index.ts");
+const { MemoryStorage } = await import("../src-next/core/storage/index.ts");
+const catalog = JSON.parse(readFileSync(new URL("../../server/prompts/tools_01431.json", import.meta.url)))
+  .map(t => t.function);
+const dynamicMcpTools = buildDynamicMcpTools([{ name: "fixture", enabled: true, tools: [
+  { name: "demo", input_schema: { type: "object", properties: { action: { enum: ["custom"] } } } },
+  { name: "frozen", frozen: true },
+] }]);
+
+// 捕获真实编排器和 GatewayClient 序列化后的请求，所有 fetch 都在内存终止。
+async function request(mode, settings, dynamic = []) {
+  const sessionId = "fixture-" + mode;
+  const requests = [];
+  const gatewayClient = new GatewayClient({
+    baseUrl: "http://127.0.0.1:1",
+    fetch: async (url, init) => {
+      if (new URL(url).pathname !== "/v1/chat/completions") return Response.json({});
+      const { "x-ide-mode": wireMode, "x-ide-tools": names } = init.headers;
+      const { tools = [], wallAutoAdvisor } = JSON.parse(init.body);
+      requests.push({ headers: { "x-ide-mode": wireMode, "x-ide-tools": names }, tools, wallAutoAdvisor });
+      const stop = { choices: [{ index: 0, delta: { content: "fixture" }, finish_reason: "stop" }] };
+      return new Response("data: " + JSON.stringify(stop) + "\n\ndata: [DONE]\n\n", {
+        headers: { "content-type": "text/event-stream" },
+      });
+    },
+  });
+  const orchestrator = new ChatOrchestrator({
+    sessionId, initialStore: new ChatStore({ sessionId }), gatewayClient, model: "fixture",
+    workspaceRoot: "/ws/fixture", offlineDemoOnGatewayUnavailable: false,
+    toolDispatch: async () => assert.fail("no tool calls in fixture"),
+    mcpToolsProvider: () => dynamic, toolSettingsProvider: () => settings,
+    wave3Deps: { storage: new MemoryStorage(), invoke: async () => ({ enabled: false }), notify: () => {} },
+  });
+  try {
+    orchestrator.setExecutionMode(mode);
+    await orchestrator.sendMessage("review fixture");
+    assert.equal(requests.length, 1);
+    return requests[0];
+  } finally {
+    orchestrator.dispose();
+  }
+}
+const cases = {
+  off: await request("agent", { advisor: false }),
+  wallOff: await request("agent", { wallAutoAdvisor: false }, dynamicMcpTools),
+  on: await request("agent", { advisor: true, wallAutoAdvisor: true }, dynamicMcpTools),
+  plan: await request("plan", {}, dynamicMcpTools),
+  ask: await request("ask", {}, dynamicMcpTools),
+  custom: {
+    headers: { "x-ide-mode": "agent", "x-ide-tools": "git" },
+    tools: [{ type: "function", function: {
+      name: "git", description: "Inspect status",
+      parameters: { type: "object", properties: { action: { type: "string", enum: ["status"] } }, required: ["action"] },
+    } }],
+  },
+  other: { headers: { "x-ide-mode": "agent", "x-ide-tools": "git,fs" }, tools: [] },
+  legacy: { headers: {}, tools: [] },
+};
+
+test("disabled advisor also disables the gateway's separate automatic consultation", () => {
+  assert.equal(cases.off.wallAutoAdvisor, false);
+  assert.equal(cases.wallOff.wallAutoAdvisor, false);
+  assert.notEqual(cases.on.wallAutoAdvisor, false);
+});
+
+// 只做协议形状转换，不在夹具内过滤或补回任何工具。
+const script = String.raw`
+import json, os, sys, tempfile
+with tempfile.TemporaryDirectory() as tmp:
+    os.environ.update(HOME=tmp, OPENLUMIND_DATA_DIR=tmp, OPENLUMIND_APPDATA=tmp,
+                      OPENLUMIND_SKILLS_DIR=tmp+"/skills", OPENLUMIND_BUNDLED_SKILLS_DIR=tmp+"/bundled",
+                      OPENLUMIND_MODELS_JSON=tmp+"/models.json", AUTO_KNOWLEDGE="0")
+    import brain
+    # _finalize 对三种协议都用规范化历史单独判断自动咨询。构造重复失败，只读决策，不发请求。
+    history = []
+    for i in range(2):
+        history.extend([{"role": "assistant", "tool_calls": [{"id": str(i), "function": {"name": "read_file"}}]},
+                        {"role": "tool", "tool_call_id": str(i), "content": "Error: fixture"}])
+    out = {}
+    for key, req in json.load(sys.stdin).items():
+        out[key] = {}
+        for wire, prepare in [("chat", brain.prepare), ("responses", brain.prepare_responses),
+                              ("anthropic", brain.prepare_anthropic)]:
+            body = {"model": "fixture", "messages": [{"role":"user","content":"review fixture"}]}
+            if "wallAutoAdvisor" in req:
+                body["wallAutoAdvisor"] = req["wallAutoAdvisor"]
+            if wire == "responses":
+                body["input"] = body.pop("messages")
+            tools = []
+            for tool in req["tools"]:
+                f = tool["function"]
+                if wire == "chat":
+                    tools.append(tool)
+                elif wire == "responses":
+                    tools.append({"type":"function", **f})
+                else:
+                    tools.append(dict(name=f["name"], description=f["description"], input_schema=f["parameters"]))
+            if tools:
+                body["tools"] = tools
+            prepared = prepare(body, req["headers"])
+            out[key][wire] = prepared.get("tools", [])
+            decision = dict(messages=history, wallAutoAdvisor=prepared.get("wallAutoAdvisor"))
+            out[key][wire + "_auto"] = brain.advisor_needed(decision, req["headers"])
+    print(json.dumps(out))
+`;
+const result = JSON.parse(execFileSync(process.env.PYTHON ?? "python3", ["-B", "-c", script], {
+  cwd: fileURLToPath(new URL("../../local_brain_gateway/", import.meta.url)),
+  input: JSON.stringify(cases), env: { PATH: process.env.PATH, TMPDIR: process.env.TMPDIR },
+  encoding: "utf8", maxBuffer: 8 * 1024 * 1024, timeout: 30000,
+}));
+
+function functions(key, wire) {
+  const tools = result[key][wire].map(t => {
+    if (wire === "chat") return t.function;
+    const { name, description } = t;
+    return { name, description, parameters: wire === "responses" ? t.parameters : t.input_schema };
+  });
+  const map = Object.fromEntries(tools.map(t => [t.name, t]));
+  assert.equal(Object.keys(map).length, tools.length, "duplicate tool");
+  return map;
+}
+
+for (const wire of ["chat", "responses", "anthropic"]) {
+  const agent = functions("off", wire);
+  const plan = functions("plan", wire);
+  console.log(wire, "agent/off", Object.keys(agent).length, "plan", Object.keys(plan).length,
+    "plan git", plan.git.parameters.properties.action.enum.join(","),
+    "agent fs", agent.fs.parameters.properties.action.enum.join(","));
+  test(wire + " explicit names, advisor switches, dynamic MCP and Ask", () => {
+    for (const key of ["off", "wallOff", "on", "plan", "ask"]) {
+      const actual = functions(key, wire);
+      const names = cases[key].headers["x-ide-tools"].split(",").filter(Boolean);
+      if (["wallOff", "on"].includes(key)) {
+        const [tool] = dynamicMcpTools;
+        names.push(tool.publicName);
+        assert.ok(actual[tool.publicName], "missing dynamic MCP tool");
+        assert.deepEqual(actual[tool.publicName].parameters, tool.parameters);
+      }
+      assert.deepEqual(Object.keys(actual).sort(), names.sort(), key);
+      assert.equal("advisor" in actual, key === "on");
+      assert.equal(result[key][wire + "_auto"], key === "on", key);
+    }
+    assert.equal(Object.keys(agent).length, 22);
+    assert.equal(Object.keys(plan).length, 12);
+  });
+
+  for (const [mode, tools] of [["agent", agent], ["plan", plan]]) {
+    test(wire + " " + mode + " action enums and descriptions agree with dispatch and Plan", () => {
+      for (const { name, parameters } of catalog) {
+        if (!tools[name] || !parameters.properties.action) continue;
+        const supported = WIRED_TOOL_CONTRACTS[name].actions;
+        const expected = parameters.properties.action.enum.filter(action =>
+          supported.includes(action) && (mode !== "plan" || isPlanReadOnlyToolCall({ type: name, action })));
+        const fn = tools[name];
+        const actual = fn.parameters.properties.action.enum;
+        assert.ok(expected.length > 0, name);
+        assert.deepEqual([...actual].sort(), expected.sort(), name);
+        assert.ok(fn.parameters.required.includes("action"), name);
+        const descriptions = [fn.description, ...Object.values(fn.parameters.properties)
+          .map(property => property.description)].join(" ");
+        for (const a of expected) assert.match(fn.description, new RegExp("\\b" + a + "\\b"));
+        for (const a of parameters.properties.action.enum.filter(a => !expected.includes(a))) {
+          assert.doesNotMatch(descriptions, new RegExp("\\b" + a + "\\b", "i"), name + "." + a);
+        }
+      }
+    });
+
+    test(wire + " " + mode + " parameters match the wired handlers", () => {
+      const props = name => tools[name].parameters.properties;
+      for (const [name, keys] of Object.entries({
+        read_file: ["offset", "limit", "pages"], list_dir: ["depth"],
+        search: ["glob", "context", "output_mode", "head_limit", "offset"],
+        update_plan: ["scope", "plan_mode"], web_fetch: ["prompt"],
+        browser: ["op", "args", "steps", "paths", "fields", "rpcArgs", "code",
+          ...(mode === "plan" ? ["script", "url", "requestHeaders", "key", "tabOp"] : [])],
+        ...(mode === "plan" ? {
+          git: ["paths", "name", "create", "message", "index", "source", "target"],
+          read_skill: ["args"],
+        } : {
+          bash: ["background", "name", "purpose"], pwsh: ["background", "name", "purpose"],
+          terminal: ["keys", "name", "command", "purpose", "timeout_secs", "kind", "limit", "pattern"],
+          mcp_server: ["query"], run_subagent: ["wait", "to", "fork", "name"],
+        }),
+      })) for (const k of keys) assert.ok(!(k in props(name)), name + "." + k);
+      for (const { name, parameters } of catalog) {
+        if (!tools[name]) continue;
+        const schema = tools[name].parameters;
+        for (const key of schema.required ?? []) assert.ok(props(name)[key], name + "." + key);
+        for (const [key, value] of Object.entries(props(name))) {
+          // 两个原目录参数与分发器不一致。tab 用 tabOp 避开 op 冲突，终端只认数字 id。
+          if (name === "browser" && key === "tabOp") continue;
+          if (name === "terminal" && key === "id") continue;
+          const original = parameters.properties[key];
+          assert.ok(original, name + "." + key);
+          assert.equal(value.type, original.type, name + "." + key);
+          if (original.enum && key !== "action" && key !== "mode") {
+            assert.deepEqual(value.enum, original.enum, name + "." + key);
+          }
+        }
+      }
+      assert.deepEqual(props("search").mode.enum, ["literal", "regex"]);
+      assert.deepEqual(Object.keys(props("update_plan").steps.items.properties).sort(), ["content", "status"]);
+      assert.deepEqual(props("update_plan").steps.items.required, ["content", "status"]);
+      for (const key of ["steps", "advance", "done", "start"]) assert.ok(props("update_plan")[key]);
+      for (const key of ["rev", "path", "staged", "count", "all"]) assert.ok(props("git")[key]);
+      assert.ok(props("git").action.enum.includes("branch"));
+      assert.ok(props("browser").selector && props("browser").ms && props("browser").pick);
+      if (mode === "agent") {
+        assert.equal(props("terminal").id.type, "integer");
+        assert.ok(props("terminal").text && props("terminal").path);
+        assert.deepEqual(props("browser").tabOp.enum, ["list", "new", "switch", "close"]);
+        assert.ok(!tools.run_subagent.parameters.required.includes("description"));
+        assert.ok(tools.run_subagent.description.includes("prompt") && tools.run_subagent.description.includes("tasks"));
+        assert.ok(props("git").message && props("git").paths && props("git").name);
+        assert.ok(props("run_subagent").tasks && props("run_subagent").prompt);
+        assert.ok(props("browser").script && props("browser").url);
+      }
+    });
+  }
+  test(wire + " subsequent explicit and legacy requests still get original schemas", () => {
+    // 短描述也可能是完整的自定义窄契约，不能被目录回填扩成所有 Git 动作。
+    assert.deepEqual(functions("custom", wire).git, cases.custom.tools[0].function);
+    for (const [key, count] of [["other", 2], ["legacy", 92]]) {
+      const tools = functions(key, wire);
+      assert.equal(Object.keys(tools).length, count, key);
+      for (const fn of catalog) if (tools[fn.name]) {
+        // Responses 适配器将顶层分支挪到描述中，目录原件须保持原状。
+        const parameters = structuredClone(fn.parameters);
+        let description = fn.description;
+        if (wire === "responses" && fn.name === "run_subagent") {
+          delete parameters.anyOf;
+          description += "\nProvide exactly one of: prompt  |  tasks.";
+        }
+        assert.deepEqual(tools[fn.name].parameters, parameters, fn.name);
+        assert.equal(tools[fn.name].description, description, fn.name);
+      }
+    }
+  });
+}

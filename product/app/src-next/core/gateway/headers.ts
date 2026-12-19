@@ -120,7 +120,14 @@ export function buildGatewayHeaders(
   }
 
   setHeaderIfPresent(headers, GATEWAY_HEADER_NAMES.MODE, options.mode);
-  setHeaderIfPresent(headers, GATEWAY_HEADER_NAMES.TOOLS, options.tools);
+  if (options.tools === "") {
+    // 显式空 `x-ide-tools` 是协议信号：本轮禁止任何工具（Ask 模式）。缺省（undefined）
+    // 才让网关回退到本地目录；空字符串不能被当缺省静默吞掉。
+    assertSafeHeaderPair(GATEWAY_HEADER_NAMES.TOOLS, "");
+    headers[GATEWAY_HEADER_NAMES.TOOLS] = "";
+  } else {
+    setHeaderIfPresent(headers, GATEWAY_HEADER_NAMES.TOOLS, options.tools);
+  }
   setHeaderIfPresent(headers, GATEWAY_HEADER_NAMES.AUX, options.aux);
   setHeaderIfPresent(headers, GATEWAY_HEADER_NAMES.SEMANTIC, options.semantic);
   setHeaderIfPresent(headers, GATEWAY_HEADER_NAMES.SEMANTIC_PROFILE, options.semanticProfile);
