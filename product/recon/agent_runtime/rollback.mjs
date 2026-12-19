@@ -17,6 +17,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 // 到 Next，留待交接补齐，本文件不发明或实现它们，也不把夹具模拟的回执当成算法已恢复。
 // 末尾第五个用例是正向回归守卫：不注入回退回执，直接驱动真实 Next 账本/工具循环与真实子进程
 // 检查，钉住修改后未验拒绝完成、失败判 TEST_FAILED、通过后再次修改使旧证据作废并强制重验。
+// 注意：本套件只验证账本/回退契约，dispatch 与审批均由夹具接管；D 组把 runToolLoop 缺省
+// 审批模式收紧为 default（普通命令缺省会要求审批），因此这里必须显式传 `mode: 'auto'`，
+// 否则夹具里的 `cmd` 会在门禁处被 USER_DENIED，根本走不到账本断言。
 const PRODUCT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const APP = join(PRODUCT, 'app');
 
@@ -89,7 +92,7 @@ test('A07 normal（Next 回退契约）：失败数 1→2→3 的回退回执触
   };
   const model = threeEdits(file, tail);
   const result = await runToolLoop('修正计算', {
-    root, ledger, maxRounds: 20,
+    root, ledger, mode: 'auto', maxRounds: 20,
     model: async (args) => {
       modelRounds += 1;
       gates.push([modelRounds, ledger.evaluateCompletionGate().status, ledger.rev()]);
@@ -147,7 +150,7 @@ test('A07 user-save（Next 冲突契约）：用户抢先保存后的冲突回�
   let modelRounds = 0;
   const model = threeEdits(file, async () => ({ text: '结束', calls: [] }));
   const result = await runToolLoop('修正计算', {
-    root, ledger, maxRemediationRetries: 0, maxRounds: 8,
+    root, ledger, mode: 'auto', maxRemediationRetries: 0, maxRounds: 8,
     model: async (args) => {
       modelRounds += 1;
       return model(args);
@@ -193,7 +196,7 @@ test('A07 cancel（Next）：第 3 次检查失败后取消，停止派发且不
   let modelRounds = 0;
   const model = threeEdits(file, async () => ({ text: '不应继续', calls: [] }));
   const result = await runToolLoop('修正计算', {
-    root, ledger, signal: controller.signal, maxRounds: 12,
+    root, ledger, mode: 'auto', signal: controller.signal, maxRounds: 12,
     model: async (args) => {
       modelRounds += 1;
       return model(args);
@@ -229,7 +232,7 @@ test('A07 conflict（Next CAS 契约）：回退写窗口内用户并发保存�
   let rollbackWrites = 0;
   const model = threeEdits(file, async () => ({ text: '结束', calls: [] }));
   const result = await runToolLoop('修正计算', {
-    root, ledger, maxRemediationRetries: 0, maxRounds: 8,
+    root, ledger, mode: 'auto', maxRemediationRetries: 0, maxRounds: 8,
     model: async (args) => {
       modelRounds += 1;
       return model(args);
@@ -296,7 +299,7 @@ test('A07 ledger（Next 正向回归）：修改后未验拒绝完成，失败�
   ];
   let modelRounds = 0;
   const result = await runToolLoop('修正计算', {
-    root, ledger, maxRounds: 12,
+    root, ledger, mode: 'auto', maxRounds: 12,
     model: async () => {
       const gate = ledger.evaluateCompletionGate();
       gates.push([modelRounds, gate.status, ledger.rev()]);
