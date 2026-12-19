@@ -134,6 +134,10 @@ const COMMAND_TYPES = new Set([
   "bash",
   "pwsh",
   "run_cmd",
+  "run_command",
+  "shell",
+  "exec_command",
+  "task_run_capture",
   "termtask",
   "docker_compose_up",
   "browser",
@@ -147,7 +151,12 @@ const FILE_WRITE_TYPES = new Set([
   "edit",
   "multiedit",
   "write_file",
+  "write_to_file",
+  "write_text_file",
   "edit_file",
+  "edit_text_file",
+  "replace_file_content",
+  "replace_in_file",
   "multi_edit",
   "delete",
   "move",
@@ -166,7 +175,13 @@ const WRITE_TYPES = new Set([
   "mkdir",
   "format",
   "write_file",
+  "write_to_file",
+  "write_text_file",
   "edit_file",
+  "edit_text_file",
+  "replace_file_content",
+  "replace_in_file",
+  "replace_in_project",
   "multi_edit",
   "notebook",
   "createproject",
@@ -213,11 +228,17 @@ const AUTOMATION_READ_ONLY_RE =
 
 const READ_ONLY_TOOL_TYPES = new Set([
   "read_file",
+  "read_text_file",
   "read",
   "list_dir",
+  "read_dir",
+  "list_project_files",
   "find_by_name",
+  "find_files",
+  "find_files_scan",
   "grep_search",
   "search",
+  "search_in_project",
   "view_file",
   "plan",
   "think",
@@ -337,6 +358,9 @@ export function mutationTargets(call: AgentToolCall | null | undefined): string[
     }
   };
   add(call.path);
+  add(call.file_path);
+  add(call.filePath);
+  add(call.target_file);
   add(call.from);
   add(call.to);
   add(call.dest);

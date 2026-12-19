@@ -66,12 +66,10 @@ export async function* executeResumableSseStream(
     }
 
     try {
+      // Only advance resume offset on complete SSE frame boundaries so mid-frame drops replay intact.
       for await (const event of parseSseStream(currentAttempt.stream, {
         signal: params.signal,
         initialByteOffset: byteOffset,
-        onChunkBytes(bytes) {
-          byteOffset += bytes;
-        },
       })) {
         byteOffset = event.byteOffset;
         yield event;

@@ -112,8 +112,24 @@ function processSseLine(line: string, acc: SseFrameAccumulator): void {
   }
 }
 
+function decodeByteSlices(decoder: TextDecoder, slices: readonly Uint8Array[], totalLen: number): string {
+  if (totalLen === 0) {
+    return "";
+  }
+  if (slices.length === 1) {
+    return decoder.decode(slices[0]);
+  }
+  const merged = new Uint8Array(totalLen);
+  let pos = 0;
+  for (const slice of slices) {
+    merged.set(slice, pos);
+    pos += slice.byteLength;
+  }
+  return decoder.decode(merged);
+}
+
 /**
- * Parses an SSE byte stream into structured `SseEvent` items while tracking exact byte offsets.
+ * Parses an SSE byte stream into structured `SseEvent` items while tracking exact frame-boundary byte offsets.
  */
 export async function* parseSseStream(
   source: ReadableStream<Uint8Array> | AsyncIterable<Uint8Array>,
@@ -121,79 +137,87 @@ export async function* parseSseStream(
 ): AsyncGenerator<SseEvent, void, unknown> {
   const decoder = new TextDecoder("utf-8");
   let byteOffset = options.initialByteOffset ?? 0;
-  let textBuffer = "";
   let pendingCr = false;
+  let lineSlices: Uint8Array[] = [];
+  let lineByteLen = 0;
   let acc = createAccumulator();
 
-  for await (const chunk of iterateByteChunks(source, options.signal)) {
-    byteOffset += chunk.byteLength;
-    options.onChunkBytes?.(chunk.byteLength);
+  const consumeLine = (): SseEvent | null => {
+    const line = decodeByteSlices(decoder, lineSlices, lineByteLen);
+    lineSlices = [];
+    lineByteLen = 0;
+    if (line === "") {
+      const evt = flushAccumulator(acc, byteOffset);
+      acc = createAccumulator();
+      return evt;
+    }
+    processSseLine(line, acc);
+    return null;
+  };
 
-    let decoded = decoder.decode(chunk, { stream: true });
+  for await (const chunk of iterateByteChunks(source, options.signal)) {
+    options.onChunkBytes?.(chunk.byteLength);
+    let idx = 0;
     if (pendingCr) {
-      if (decoded.startsWith("\n")) {
-        decoded = decoded.slice(1);
+      if (chunk[0] === 0x0a) {
+        byteOffset += 1;
+        idx = 1;
       }
       pendingCr = false;
     }
-    if (decoded.endsWith("\r")) {
-      pendingCr = true;
-      decoded = decoded.slice(0, -1);
-    }
 
-    textBuffer += decoded.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+    let lineStart = idx;
+    while (idx < chunk.byteLength) {
+      const byte = chunk[idx];
+      if (byte !== 0x0a && byte !== 0x0d) {
+        idx += 1;
+        continue;
+      }
 
-    let nlIdx = textBuffer.indexOf("\n");
-    while (nlIdx !== -1) {
-      const line = textBuffer.slice(0, nlIdx);
-      textBuffer = textBuffer.slice(nlIdx + 1);
+      if (idx > lineStart) {
+        const seg = chunk.subarray(lineStart, idx);
+        lineSlices.push(seg);
+        lineByteLen += seg.byteLength;
+        byteOffset += seg.byteLength;
+      }
 
-      if (line === "") {
-        const evt = flushAccumulator(acc, byteOffset);
-        acc = createAccumulator();
-        if (evt) {
-          yield evt;
-          if (evt.isDone) return;
+      if (byte === 0x0d) {
+        byteOffset += 1;
+        idx += 1;
+        if (idx < chunk.byteLength) {
+          if (chunk[idx] === 0x0a) {
+            byteOffset += 1;
+            idx += 1;
+          }
+        } else {
+          pendingCr = true;
         }
       } else {
-        processSseLine(line, acc);
+        byteOffset += 1;
+        idx += 1;
       }
-      nlIdx = textBuffer.indexOf("\n");
+
+      lineStart = idx;
+      const evt = consumeLine();
+      if (evt) {
+        yield evt;
+        if (evt.isDone) return;
+      }
     }
 
-    if (pendingCr) {
-      // A trailing \r at chunk end also terminates the current line.
-      const line = textBuffer;
-      textBuffer = "";
-      if (line === "") {
-        const evt = flushAccumulator(acc, byteOffset);
-        acc = createAccumulator();
-        if (evt) {
-          yield evt;
-          if (evt.isDone) return;
-        }
-      } else {
-        processSseLine(line, acc);
-      }
+    if (lineStart < chunk.byteLength) {
+      const seg = chunk.subarray(lineStart);
+      lineSlices.push(seg);
+      lineByteLen += seg.byteLength;
+      byteOffset += seg.byteLength;
     }
   }
 
-  const tail = decoder.decode();
-  if (tail) {
-    textBuffer += tail.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
-  }
-  if (textBuffer.length > 0) {
-    for (const line of textBuffer.split("\n")) {
-      if (line === "") {
-        const evt = flushAccumulator(acc, byteOffset);
-        acc = createAccumulator();
-        if (evt) {
-          yield evt;
-          if (evt.isDone) return;
-        }
-      } else {
-        processSseLine(line, acc);
-      }
+  if (lineByteLen > 0) {
+    const evt = consumeLine();
+    if (evt) {
+      yield evt;
+      if (evt.isDone) return;
     }
   }
 
