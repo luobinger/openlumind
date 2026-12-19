@@ -414,7 +414,7 @@ export function ChatComposer({
       />
 
       <div className="wb-composer-tools">
-        <button type="button" title="添加文件" aria-label="添加文件"
+        <button type="button" title="添加文件（支持粘贴和拖放）" aria-label="添加附件或图片"
           disabled={isStreaming || isCompacting} onClick={() => void handleAddAttachmentClick()}>
           <WorkbenchIcon name="attach" size={18} />
         </button>
@@ -427,6 +427,7 @@ export function ChatComposer({
             type="button"
             className="wb-execution"
             data-execution-mode={execution}
+            title="切换 AI 执行方式"
             aria-label="切换 AI 执行方式"
             aria-haspopup="menu"
             aria-controls="chat-mode-menu"
@@ -469,7 +470,7 @@ export function ChatComposer({
               title={`当前上下文 ${usedK}k / ${totalK}k (${ratio}%)`}>
               {isCompacting ? "压缩中…" : `轻量压缩 · ${usedK}k/${totalK}k`}
             </button>
-            {onRunDemo && <button onClick={onRunDemo}>运行演示</button>}
+            {onRunDemo && <button onClick={() => { close(); onRunDemo(); }}>运行演示</button>}
           </>}
         </ComposerOptions>
         <div className="wb-composer-right">
@@ -519,9 +520,9 @@ export function ChatComposer({
           ) : null}
           <button disabled title="语音输入尚未接入" className="wb-voice"><WorkbenchIcon name="mic" size={17} /></button>
           {isStreaming ? (
-            <button className="wb-send" onClick={onStop} aria-label="停止生成">■</button>
+            <button className="wb-send" onClick={onStop} title="停止生成" aria-label="停止生成">■</button>
           ) : (
-            <button className="wb-send" disabled={!hasPayload || isCompacting} onClick={submitDraft} aria-label="发送">
+            <button className="wb-send" disabled={!hasPayload || isCompacting} onClick={submitDraft} title="发送" aria-label="发送">
               <WorkbenchIcon name="send" size={18} />
             </button>
           )}

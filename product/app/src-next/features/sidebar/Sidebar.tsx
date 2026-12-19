@@ -187,7 +187,11 @@ function SidebarContent({
   const [historyOpen, setHistoryOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const groupMenuRef = useRef<HTMLDivElement | null>(null);
+  const groupButtonRef = useRef<HTMLButtonElement | null>(null);
   const accountRef = useRef<HTMLDivElement | null>(null);
+  const accountButtonRef = useRef<HTMLButtonElement | null>(null);
+  const historyButtonRef = useRef<HTMLButtonElement | null>(null);
+  const pendingGroupFocus = useRef(false);
   const initialQueryRef = useRef(initialQuery);
 
   useEffect(() => {
@@ -197,6 +201,20 @@ function SidebarContent({
     initialQueryRef.current = initialQuery;
     setQuery(initialQuery);
   }, [initialQuery]);
+
+  useEffect(() => {
+    if (!groupMenuOpen || !pendingGroupFocus.current) {
+      return;
+    }
+    pendingGroupFocus.current = false;
+    const frame = requestAnimationFrame(() => {
+      const panel = groupMenuRef.current?.querySelector<HTMLElement>(".desk-menu");
+      const checked = panel?.querySelector<HTMLElement>('[role="menuitemradio"][aria-checked="true"]:enabled');
+      (checked ?? panel?.querySelector<HTMLElement>('[role="menuitemradio"]:enabled'))
+        ?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [groupMenuOpen]);
 
   useEffect(() => {
     if (!groupMenuOpen && !accountOpen && !historyOpen) {
@@ -218,12 +236,19 @@ function SidebarContent({
       if (historyOpen) {
         event.preventDefault();
         setHistoryOpen(false);
+        historyButtonRef.current?.focus({ preventScroll: true });
         return;
       }
-      if (groupMenuOpen || accountOpen) {
+      if (groupMenuOpen) {
         event.preventDefault();
         setGroupMenuOpen(false);
+        groupButtonRef.current?.focus({ preventScroll: true });
+        return;
+      }
+      if (accountOpen) {
+        event.preventDefault();
         setAccountOpen(false);
+        accountButtonRef.current?.focus({ preventScroll: true });
       }
     };
     document.addEventListener("pointerdown", handleOutside);
@@ -304,12 +329,40 @@ function SidebarContent({
     setGrouping(next);
     writeSidebarGrouping(next, storage);
     setGroupMenuOpen(false);
+    groupButtonRef.current?.focus({ preventScroll: true });
   };
 
   const handleSetSort = (next: SidebarSort) => {
     setSort(next);
     writeSidebarSort(next, storage);
     setGroupMenuOpen(false);
+    groupButtonRef.current?.focus({ preventScroll: true });
+  };
+
+  const handleGroupMenuKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      setGroupMenuOpen(false);
+      groupButtonRef.current?.focus({ preventScroll: true });
+      return;
+    }
+    const items = Array.from(
+      event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitemradio"]:enabled'),
+    );
+    if (!items.length) return;
+    const current = items.indexOf(document.activeElement as HTMLElement);
+    let index: number;
+    switch (event.key) {
+      case "ArrowDown": index = current < 0 ? 0 : (current + 1) % items.length; break;
+      case "ArrowUp": index = current <= 0 ? items.length - 1 : current - 1; break;
+      case "Home": index = 0; break;
+      case "End": index = items.length - 1; break;
+      default: return;
+    }
+    event.preventDefault();
+    items[index]?.focus({ preventScroll: true });
   };
 
   const handleSelect = (sessionId: string, sequence?: number) => {
@@ -460,7 +513,6 @@ function SidebarContent({
           <div
             className={cn(
               "desk-sess-shell",
-              isSelected && "is-active",
               hasRowActions && "has-x",
             )}
           >
@@ -468,7 +520,7 @@ function SidebarContent({
               type="button"
               aria-current={isSelected ? "page" : undefined}
               onClick={() => handleSelect(item.id)}
-              className={cn("desk-sess", isSelected && "is-active")}
+              className="desk-sess"
             >
               <span className="desk-sess__name">{item.title}</span>
               {ageText ? <span className="desk-sess__age">{ageText}</span> : null}
@@ -549,11 +601,7 @@ function SidebarContent({
     return (
       <section
         key={group.key}
-        className={cn(
-          "desk-folder",
-          !isCollapsed && "is-open",
-          isCurrent && "is-current",
-        )}
+        className="desk-folder"
         data-folder={group.path ?? ""}
       >
         <div className="desk-folder__row">
@@ -719,6 +767,7 @@ function SidebarContent({
         {!isHistory ? (
           <button
             type="button"
+            ref={historyButtonRef}
             className="desk-side-btn"
             data-act="history"
             onClick={() => setHistoryOpen(true)}
@@ -734,12 +783,18 @@ function SidebarContent({
           <span className="desk-sec__label">{sectionLabel}</span>
           <button
             type="button"
+            ref={groupButtonRef}
             className="desk-sec__btn"
             title={t("sidebar.groupSortTitle")}
             aria-label={t("sidebar.groupSortTitle")}
             aria-haspopup="menu"
             aria-expanded={groupMenuOpen}
-            onClick={() => setGroupMenuOpen((prev) => !prev)}
+            aria-controls="sidebar-group-menu"
+            onClick={() => {
+              const next = !groupMenuOpen;
+              pendingGroupFocus.current = next;
+              setGroupMenuOpen(next);
+            }}
           >
             <SolarIcon name="list-filter" size={15} className="ic" />
           </button>
@@ -759,7 +814,13 @@ function SidebarContent({
           ) : null}
         </div>
         {groupMenuOpen ? (
-          <div role="menu" className="desk-menu" aria-label={t("sidebar.groupSortTitle")}>
+          <div
+            id="sidebar-group-menu"
+            role="menu"
+            className="desk-menu"
+            aria-label={t("sidebar.groupSortTitle")}
+            onKeyDown={handleGroupMenuKeyDown}
+          >
             <div className="desk-menu__title">{t("sidebar.menu.group")}</div>
             {(
               [
@@ -818,7 +879,8 @@ function SidebarContent({
           <div className="desk-account" ref={accountRef}>
             <button
               type="button"
-              className={cn("desk-account__me", accountOpen && "is-open")}
+              ref={accountButtonRef}
+              className="desk-account__me"
               aria-haspopup="menu"
               aria-expanded={accountOpen}
               title={accountTitle}

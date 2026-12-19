@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { SolarIcon } from "../shared/icons/solarIcons";
 import { WorkbenchIcon } from "../shared/icons/WorkbenchIcon";
 import { useI18n } from "../shared/i18n";
@@ -74,6 +74,33 @@ function normalizeNotifications(
   return notifications;
 }
 
+function isDropdownMenu(menu: MenuId | "quick" | "notifications" | null): menu is MenuId {
+  return menu !== null && menu !== "quick" && menu !== "notifications";
+}
+
+/** 只取顶层菜单项，不把展开的「最近打开」子菜单按钮混进同一个焦点循环。 */
+function topLevelMenuItems(panel: ParentNode | null | undefined): HTMLElement[] {
+  if (!panel) return [];
+  return Array.from(
+    panel.querySelectorAll<HTMLElement>(":scope > div > button:enabled, :scope > button:enabled"),
+  );
+}
+
+function cycleFocus(items: readonly HTMLElement[], key: string): boolean {
+  if (!items.length) return false;
+  const current = items.indexOf(document.activeElement as HTMLElement);
+  let index: number;
+  switch (key) {
+    case "Home": index = 0; break;
+    case "End": index = items.length - 1; break;
+    case "ArrowDown": index = current < 0 ? 0 : (current + 1) % items.length; break;
+    case "ArrowUp": index = current <= 0 ? items.length - 1 : current - 1; break;
+    default: return false;
+  }
+  items[index]?.focus({ preventScroll: true });
+  return true;
+}
+
 export function WindowFrame({
   isMacOs,
   desktop,
@@ -108,11 +135,40 @@ export function WindowFrame({
   const [menu, setMenu] = useState<MenuId | "quick" | "notifications" | null>(null);
   const [recentOpen, setRecentOpen] = useState(false);
   const bar = useRef<HTMLElement>(null);
+  const pendingMenuFocus = useRef<"first" | "last" | null>(null);
+  const pendingSubmenuFocus = useRef(false);
   const visibleNotifications = normalizeNotifications(notifications, [
     "暂无通知",
     t("window.noNotificationsShort"),
   ]);
   const showQuickSettings = mode === "ide" || !sidebarOpen;
+
+  // 菜单打开后把焦点送进菜单；Esc 关闭时再送回触发按钮，避免焦点掉到 body。
+  useEffect(() => {
+    if (!isDropdownMenu(menu)) {
+      pendingMenuFocus.current = null;
+      return;
+    }
+    const edge = pendingMenuFocus.current;
+    pendingMenuFocus.current = null;
+    if (!edge) return;
+    const frame = requestAnimationFrame(() => {
+      const panel = bar.current?.querySelector<HTMLElement>(".wb-menu[data-menu-panel]");
+      const items = topLevelMenuItems(panel);
+      (edge === "last" ? items[items.length - 1] : items[0])?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [menu]);
+
+  useEffect(() => {
+    if (!recentOpen || !pendingSubmenuFocus.current) return;
+    pendingSubmenuFocus.current = false;
+    const frame = requestAnimationFrame(() => {
+      const submenu = bar.current?.querySelector<HTMLElement>(".wb-menu--sub");
+      submenu?.querySelector<HTMLElement>("button:enabled")?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [recentOpen]);
 
   useEffect(() => {
     onPopupChange(!!menu);
@@ -131,8 +187,21 @@ export function WindowFrame({
     const close = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault();
+        if (recentOpen) {
+          setRecentOpen(false);
+          bar.current
+            ?.querySelector<HTMLElement>('[data-menu-action="file.recent"]')
+            ?.focus({ preventScroll: true });
+          return;
+        }
+        const trigger = bar.current?.querySelector<HTMLElement>(
+          menu === "quick" || menu === "notifications"
+            ? `[data-popup-trigger="${menu}"]`
+            : `[data-menu-trigger="${menu}"]`,
+        );
         setMenu(null);
         setRecentOpen(false);
+        trigger?.focus({ preventScroll: true });
       }
     };
     document.addEventListener("pointerdown", outside);
@@ -141,12 +210,126 @@ export function WindowFrame({
       document.removeEventListener("pointerdown", outside);
       document.removeEventListener("keydown", close);
     };
-  }, [menu, onPopupChange]);
+  }, [menu, onPopupChange, recentOpen]);
 
   useEffect(() => {
     setMenu(null);
     setRecentOpen(false);
   }, [settingsOpen, mode, sidebarOpen]);
+
+  const handleMenuTriggerKeyDown = (
+    event: ReactKeyboardEvent<HTMLButtonElement>,
+    groupId: MenuId,
+  ) => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return;
+    const triggers = Array.from(
+      bar.current?.querySelectorAll<HTMLButtonElement>(
+        ".wb-frame nav > div > button[data-menu-trigger]",
+      ) ?? [],
+    );
+    const index = triggers.indexOf(event.currentTarget);
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      const edge = event.key === "ArrowUp" ? "last" : "first";
+      setRecentOpen(false);
+      if (menu === groupId) {
+        const panel = bar.current?.querySelector<HTMLElement>(".wb-menu[data-menu-panel]");
+        const items = topLevelMenuItems(panel);
+        (edge === "last" ? items[items.length - 1] : items[0])?.focus({ preventScroll: true });
+      } else {
+        pendingMenuFocus.current = edge;
+        setMenu(groupId);
+      }
+      return;
+    }
+    if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
+      event.preventDefault();
+      const delta = event.key === "ArrowRight" ? 1 : -1;
+      const next = triggers[(index + delta + triggers.length) % triggers.length];
+      next?.focus({ preventScroll: true });
+      if (isDropdownMenu(menu)) {
+        const nextId = next?.getAttribute("data-menu-trigger") as MenuId | null;
+        if (nextId) {
+          pendingMenuFocus.current = "first";
+          setRecentOpen(false);
+          setMenu(nextId);
+        }
+      }
+    }
+  };
+
+  const handleMenuPanelKeyDown = (
+    event: ReactKeyboardEvent<HTMLDivElement>,
+    groupId: MenuId,
+  ) => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return;
+    if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+      event.preventDefault();
+      event.stopPropagation();
+      const triggers = Array.from(
+        bar.current?.querySelectorAll<HTMLButtonElement>(
+          ".wb-frame nav > div > button[data-menu-trigger]",
+        ) ?? [],
+      );
+      const index = triggers.findIndex((el) => el.getAttribute("data-menu-trigger") === groupId);
+      const delta = event.key === "ArrowRight" ? 1 : -1;
+      const next = triggers[(index + delta + triggers.length) % triggers.length];
+      next?.focus({ preventScroll: true });
+      const nextId = next?.getAttribute("data-menu-trigger") as MenuId | null;
+      if (nextId) {
+        pendingMenuFocus.current = "first";
+        setRecentOpen(false);
+        setMenu(nextId);
+      }
+      return;
+    }
+    if (cycleFocus(topLevelMenuItems(event.currentTarget), event.key)) {
+      event.preventDefault();
+    }
+  };
+
+  const handleSubmenuKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return;
+    if (event.key === "ArrowLeft" || event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      setRecentOpen(false);
+      bar.current
+        ?.querySelector<HTMLElement>('[data-menu-action="file.recent"]')
+        ?.focus({ preventScroll: true });
+      return;
+    }
+    const items = Array.from(
+      event.currentTarget.querySelectorAll<HTMLElement>(":scope > button:enabled"),
+    );
+    if (cycleFocus(items, event.key)) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  };
+
+  const handleModeKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return;
+    const radios = Array.from(
+      event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]'),
+    );
+    const current = radios.indexOf(document.activeElement as HTMLButtonElement);
+    let index: number;
+    switch (event.key) {
+      case "ArrowRight":
+      case "ArrowDown": index = (current + 1) % radios.length; break;
+      case "ArrowLeft":
+      case "ArrowUp": index = (current - 1 + radios.length) % radios.length; break;
+      case "Home": index = 0; break;
+      case "End": index = radios.length - 1; break;
+      default: return;
+    }
+    event.preventDefault();
+    const next = radios[index];
+    next?.focus({ preventScroll: true });
+    const nextMode = next?.getAttribute("data-mode") as MenuMode | null;
+    if (nextMode && nextMode !== mode) onSelectMode?.(nextMode);
+  };
 
   const menuState = useMemo<WorkspaceMenuState>(
     () => ({
@@ -215,30 +398,44 @@ export function WindowFrame({
       )}
       <nav role="menubar" aria-label={t("window.mainMenu")}>
         {visibleMenus.map(({ menu: group, label, items }) => (
-          <div key={group.id} data-popup className="relative">
+          <div key={group.id} data-popup className="relative" role="none">
             <button
               role="menuitem"
+              data-menu-trigger={group.id}
               aria-haspopup="menu"
               aria-expanded={menu === group.id}
+              aria-controls={`window-menu-${group.id}`}
+              onKeyDown={(event) => handleMenuTriggerKeyDown(event, group.id)}
               onMouseDown={(e) => e.preventDefault()}
               onMouseEnter={() => {
-                if (group.id !== menu && visibleMenus.some((entry) => entry.menu.id === menu)) {
+                if (group.id !== menu && isDropdownMenu(menu)) {
+                  // 菜单已打开时悬停切换到相邻菜单：焦点跟随到新菜单首项，不落在已卸载的旧项上。
+                  pendingMenuFocus.current = "first";
                   setMenu(group.id);
                   setRecentOpen(false);
                 }
               }}
-              onClick={() => {
+              onClick={(event) => {
                 setRecentOpen(false);
-                setMenu(menu === group.id ? null : group.id);
+                if (menu === group.id) {
+                  event.currentTarget.focus({ preventScroll: true });
+                  setMenu(null);
+                  return;
+                }
+                pendingMenuFocus.current = "first";
+                setMenu(group.id);
               }}
             >
               {label}
             </button>
             {menu === group.id && (
               <div
+                id={`window-menu-${group.id}`}
                 role="menu"
+                data-menu-panel="true"
                 className="wb-popup wb-menu"
                 aria-label={t("window.menuAria", { label })}
+                onKeyDown={(event) => handleMenuPanelKeyDown(event, group.id)}
               >
                 {items.map((item) => {
                   if (item.submenu === "recent") {
@@ -253,10 +450,27 @@ export function WindowFrame({
                           role="menuitem"
                           aria-haspopup="menu"
                           aria-expanded={recentOpen}
+                          aria-controls="window-menu-recent"
                           data-menu-action={item.id}
                           title={item.hint}
                           onMouseDown={(e) => e.preventDefault()}
-                          onClick={() => setRecentOpen(true)}
+                          onKeyDown={(event) => {
+                            if (event.key === "ArrowRight") {
+                              event.preventDefault();
+                              event.stopPropagation();
+                              pendingSubmenuFocus.current = true;
+                              setRecentOpen(true);
+                            } else if (event.key === "ArrowLeft") {
+                              event.preventDefault();
+                              event.stopPropagation();
+                              setRecentOpen(false);
+                            }
+                          }}
+                          onClick={() => {
+                            const next = !recentOpen;
+                            pendingSubmenuFocus.current = next;
+                            setRecentOpen(next);
+                          }}
                         >
                           <MenuItemIcon icon={item.icon} />
                           <span className="wb-menu__label">{item.label}</span>
@@ -264,9 +478,11 @@ export function WindowFrame({
                         </button>
                         {recentOpen && (
                           <div
+                            id="window-menu-recent"
                             role="menu"
                             className="wb-popup wb-menu wb-menu--sub"
                             aria-label={t("window.recentFolders")}
+                            onKeyDown={handleSubmenuKeyDown}
                           >
                             {recentWorkspaces.length > 0 ? (
                               recentWorkspaces.map((folder) => (
@@ -276,6 +492,9 @@ export function WindowFrame({
                                   title={folder.path}
                                   onMouseDown={(e) => e.preventDefault()}
                                   onClick={() => {
+                                    bar.current
+                                      ?.querySelector<HTMLElement>(".wb-frame nav > div > button[aria-expanded='true']")
+                                      ?.focus({ preventScroll: true });
                                     setMenu(null);
                                     setRecentOpen(false);
                                     onOpenRecentWorkspace?.(folder.path);
@@ -308,6 +527,9 @@ export function WindowFrame({
                         title={item.hint}
                         onMouseDown={(e) => e.preventDefault()}
                         onClick={() => {
+                          bar.current
+                            ?.querySelector<HTMLElement>(".wb-frame nav > div > button[aria-expanded='true']")
+                            ?.focus({ preventScroll: true });
                           setMenu(null);
                           setRecentOpen(false);
                           onMenuAction?.(item.id);
@@ -402,6 +624,7 @@ export function WindowFrame({
         <div data-popup className="relative wb-notifications">
           <button
             type="button"
+            data-popup-trigger="notifications"
             title={t("window.notifications")}
             aria-label={t("window.notifications")}
             aria-expanded={menu === "notifications"}
@@ -453,6 +676,7 @@ export function WindowFrame({
           <div data-popup className="relative wb-settings">
             <button
               type="button"
+              data-popup-trigger="quick"
               title={t("window.settings")}
               aria-label={t("window.settings")}
               aria-expanded={menu === "quick"}
@@ -481,14 +705,17 @@ export function WindowFrame({
           className="uim-switch wb-mode-switch"
           role="radiogroup"
           aria-label={t("window.modeSwitchAria")}
+          onKeyDown={handleModeKeyDown}
         >
           <button
             type="button"
             role="radio"
+            data-mode="desktop"
             aria-checked={mode === "desktop"}
             aria-label={t("window.modeChat")}
             title={t("window.modeChat")}
-            className={mode === "desktop" ? "uim-seg is-on" : "uim-seg"}
+            tabIndex={mode === "desktop" ? 0 : -1}
+            className="uim-seg"
             onClick={() => {
               if (mode !== "desktop") {
                 onSelectMode?.("desktop");
@@ -501,10 +728,12 @@ export function WindowFrame({
           <button
             type="button"
             role="radio"
+            data-mode="ide"
             aria-checked={mode === "ide"}
             aria-label={t("window.modeCode")}
             title={t("window.modeCode")}
-            className={mode === "ide" ? "uim-seg is-on" : "uim-seg"}
+            tabIndex={mode === "ide" ? 0 : -1}
+            className="uim-seg"
             onClick={() => {
               if (mode !== "ide") {
                 onSelectMode?.("ide");

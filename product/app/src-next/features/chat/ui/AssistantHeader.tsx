@@ -322,7 +322,9 @@ export function AssistantHeader({
   const hasRealMultiTabs = Array.isArray(tabs) && tabs.length > 0;
   const activeTabId = resolvedTabs.find((tab) => tab.active)?.id;
   useLayoutEffect(() => {
-    stripRef.current?.querySelector('[data-active="true"]')
+    stripRef.current
+      ?.querySelector('[role="tab"][aria-selected="true"]')
+      ?.closest(".wb-session-tab")
       ?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [activeTabId]);
 
@@ -357,7 +359,7 @@ export function AssistantHeader({
           <button
             type="button"
             id="deskTermBtn"
-            className={cn("assistant__action desk-term-btn", terminalOpen && "is-on")}
+            className="assistant__action desk-term-btn"
             title={terminalLabel}
             aria-label={terminalLabel}
             aria-pressed={terminalOpen}
@@ -414,8 +416,7 @@ export function AssistantHeader({
               key={tab.id}
               role="presentation"
               data-ol-session-tab={tab.id}
-              data-active={isActive ? "true" : "false"}
-              className={cn("wb-session-tab", isActive && "wb-session-tab--active")}
+              className="wb-session-tab"
             >
               <button
                 type="button"

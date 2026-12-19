@@ -26,10 +26,10 @@ export function ExecutionModeOptions({ execution, disabled, onSelect }: Executio
       key={option.id}
       type="button"
       role="menuitemradio"
-      className={execution === option.id ? "wb-execution-option mode-menu__item is-active" : "wb-execution-option mode-menu__item"}
+      className="wb-execution-option mode-menu__item"
       data-execution-mode={option.id}
-      aria-pressed={execution === option.id}
       aria-checked={execution === option.id}
+      tabIndex={-1}
       disabled={disabled}
       onClick={() => onSelect(option.id)}
     >
