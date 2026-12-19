@@ -9,7 +9,12 @@ use std::process::Child;
 use std::sync::Mutex;
 use std::time::Duration;
 
-const PORT: u16 = 3037;
+/// 正式版 3037；Next 用 13037，避免正式版已运行的 automation-server 占住端口时
+/// Next 误连或启动失败。端口随 profile 固定，sidecar 仍通过 argv 接收同一值。
+fn port() -> u16 {
+    crate::runtime_profile::automation_port()
+}
+
 const MAX_RPC_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
 
 /// spawn 出来的服务进程句柄，进程内唯一。
@@ -101,7 +106,7 @@ async fn health_probe() -> Health {
     let nonce = uuid::Uuid::new_v4().simple().to_string();
     let expected = health_challenge_response(AUTOMATION_TOKEN.as_str(), &nonce);
     let resp = match client
-        .get(format!("http://127.0.0.1:{PORT}/health"))
+        .get(format!("http://127.0.0.1:{}/health", port()))
         .header("x-automation-nonce", &nonce)
         .send()
         .await
@@ -192,7 +197,7 @@ async fn ensure_server() -> Result<(), String> {
             let mut command = crate::process_util::command(bin.to_string_lossy().as_ref());
             // 给随包侧车固定 OpenLumind 的目录，不继承从外层进程传入的侧车目录。
             command
-                .arg(PORT.to_string())
+                .arg(port().to_string())
                 .env("OPENLUMIND_AUTOMATION_HOME", crate::mcp::app_dir()?.join("automation"))
                 .env("MICHAEL_AUTOMATION_TOKEN", AUTOMATION_TOKEN.as_str())
                 .env("PATH", crate::process_util::augmented_path(None));
@@ -579,7 +584,7 @@ pub async fn automation_call(
         "id": 1
     });
     let resp = client
-        .post(format!("http://127.0.0.1:{PORT}/rpc"))
+        .post(format!("http://127.0.0.1:{}/rpc", port()))
         .header("x-automation-token", AUTOMATION_TOKEN.as_str())
         .json(&body)
         .send()
@@ -639,6 +644,18 @@ mod tests {
     #[test]
     fn packaged_server_filename_uses_windows_executable_name() {
         assert_eq!(packaged_server_filename(".exe"), "automation-server.exe");
+    }
+
+    /// Next 与正式版并行时不能共用 automation-server 端口；否则健康探测的挑战令牌
+    /// 不匹配会把对方的健康服务判成 Down，随后自己 spawn 的子进程又绑不上端口。
+    #[test]
+    fn automation_port_isolated_between_release_and_next() {
+        assert_eq!(crate::runtime_profile::automation_port_for(false), 3037);
+        assert_eq!(crate::runtime_profile::automation_port_for(true), 13037);
+        assert_ne!(
+            crate::runtime_profile::automation_port_for(false),
+            crate::runtime_profile::automation_port_for(true)
+        );
     }
 
     #[test]

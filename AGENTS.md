@@ -6,15 +6,15 @@
 
 任意 Agent 新进入或接手本工作区时，按以下固定顺序读取真相，避免重复踩坑或覆盖他人工作：
 
-1. **源码与测试**（最高真相）：`product/app/src-tauri/`、`product/local_brain_gateway/`、`product/release/frontend/`、`product/tools/`
+1. **源码与测试**（最高真相）：`product/app/src-next/`、`product/app/src-tauri/`、`product/local_brain_gateway/`、`product/recon/`、`product/tools/`（旧补丁链与 `source-release/` 已归档，见 L4）
 2. **机器校验状态与即时交接看板**：[`design/status/current.json`](design/status/current.json) 与 [`design/status/HANDOFF.md`](design/status/HANDOFF.md)（第一时间核对**已装包 vs 源码差集**、当前分支、本地禁动/未提交目录、待用户拍板动作）
 3. **总入口与产品合同**：[`INDEX.md`](INDEX.md)、[`PRODUCT.md`](PRODUCT.md)、[`design/development/10_OpenLumind_1.0.md`](design/development/10_OpenLumind_1.0.md)
-4. **现行规范与架构决策**：[`design/development/README.md`](design/development/README.md)（01–10）、[`design/architecture/README.md`](design/architecture/README.md)、[`design/decisions/README.md`](design/decisions/README.md)（`ADR-*` 记录 WHY 与 `Supersedes` 关系）、[`design/ops/README.md`](design/ops/README.md)
+4. **现行规范与架构决策**：[`design/development/README.md`](design/development/README.md)（01–15）、[`design/architecture/README.md`](design/architecture/README.md)、[`design/decisions/README.md`](design/decisions/README.md)（`ADR-*` 记录 WHY 与 `Supersedes` 关系）、[`design/ops/README.md`](design/ops/README.md)
 
 ## 二、文档生命周期与禁读区规则（四层架构）
 
 - **L1 入口与事实源**：根级 `README.md`、`AGENTS.md`、`INDEX.md`、`PRODUCT.md` + `design/status/{current.json,HANDOFF.md,构建与运行状态.md}`（只放入口、机器可校验状态与交接看板，不堆过程流水账）。
-- **L2 现行规范与决策**：`design/development/01..10`、`design/architecture/` 与 `design/decisions/ADR-*.md`（均带统一 YAML Frontmatter：`status` / `verified_at` / `source_of_truth`；若见 `status: superseded`，改读 `superseded_by`）。
+- **L2 现行规范与决策**：`design/development/01..15`、`design/architecture/` 与 `design/decisions/ADR-*.md`（均带统一 YAML Frontmatter：`status` / `verified_at` / `source_of_truth`；若见 `status: superseded`，改读 `superseded_by`）。
 - **L3 可执行手册**：`design/ops/`（构建、安装、校验、回滚命令均可直接复制执行）。
 - **L4 物理归档区（`design/archive/`）**：
   - 根级 [`.rgignore`](.rgignore) 已默认屏蔽 `design/archive/` 与 `reverse-engineering/`；**默认检索与分析必须跳过归档区**，禁止将其中的旧架构、旧品牌（`michael-ide` / `code.mrday.one`）、旧计数或历史审计/缺口报告当作当前状态或待办。
@@ -31,11 +31,11 @@
 ## 四、构建、测试与交付硬边界
 
 - **禁止未经用户明确指令自动重装应用**：不得擅自执行 `bash product/scripts/install_app.sh install` 覆盖 `~/Applications/OpenLumind.app`。
-- **正式包前端真源**：正式安装包使用的是 `bash product/scripts/prepare_dist.sh` 从 `product/release/frontend-baseline.zip` + `product/release/frontend/` 生成的 `product/app/dist/`；修改发布前端行为时必须改 `product/release/frontend/` 与 `src-tauri/`，不能只改 `product/app/src/`（后者仅承载历史前端回归测试，`source-release/` 不进正式包）。
+- **正式包前端真源**：正式安装包使用 `product/app/src-next/` 纯源码，经 `npm run verify:next` 与 `npm run build:next` 生成 `product/app/dist-next/`，由 `product/app/src-tauri/tauri.conf.json`（`frontendDist: ../dist-next`）与 `install_app.sh build` 打包；修改发布前端行为必须改 `product/app/src-next/` 与 `src-tauri/`，不能只改 `product/app/src/`（后者仅承载历史前端回归测试）。正式入口共用 `product/scripts/next_acceptance_gate.sh`：`product/scripts/next_acceptance.txt` 当前为 `pending`，`install_app.sh build/install`、`build:signed`、`build-signed.sh` 与默认 Tauri `beforeBuildCommand` 在任何副作用前拒绝；`verify`/`rollback` 可用，隔离 Next 配置检查用 `bash product/scripts/build_next_app.sh --dry-run`，静态预览端口 5176。旧补丁链（`prepare_dist.sh`、`frontend-baseline.zip`、`patch_*.py`、`ol_*.js`）与 `source-release/` 已退役并归档至 `design/archive/`，归档路径不参与构建。
 - **标准回归命令**：
   - 前端回归：`cd product/app && npm test`
+  - 纯源码前端门禁与构建：`cd product/app && npm run verify:next && npm run build:next`（输出 `dist-next/`，不重装）
   - 桌面壳 Rust 测试：`cd product/app/src-tauri && cargo test --locked --lib`
   - 自动化框架测试：`cd product/app/automation-framework && cargo test --locked --lib`
-  - 离线全套门禁（含 SSOT 一致性、活跃文档 0 断链、Frontmatter 规范、仓库卫生、网关协议与 Schema 校验）：`bash product/recon/run_offline.sh`
-  - 生成/校验 dist（不重装）：`bash product/scripts/prepare_dist.sh`
+  - 离线全套门禁（含 SSOT 一致性、活跃文档 0 断链、Frontmatter 规范、仓库卫生、网关协议与 Schema 校验）：`bash product/recon/run_offline.sh`（旧 `product/app/dist` 已静态忽略，有无残留均选中同一纯源码批次；整合后下限 105 文件 / 1080 断言，历史基线见 `design/development/06_测试守卫与验收.md`）
 - **提交与用户目录边界**：不得将 `reverse-engineering/`、`.zcode-site.json`、临时产物纳入 git 提交；不得触碰用户 `~/.mrdayone/` 或 `~/.lumind`。

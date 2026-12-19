@@ -13,7 +13,6 @@ import {
   resolveGatewayRedirect,
 } from "./redirectPolicy";
 import {
-  DEFAULT_GATEWAY_BASE_URL,
   GATEWAY_ROUTES,
   buildGatewayUrl,
   customModelPath,
@@ -21,6 +20,7 @@ import {
   skillPath,
 } from "./routes";
 import type { StreamEndpoint } from "./streamProtocol";
+import { defaultGatewayBaseUrl, readRuntimeProfile } from "./runtimeProfile";
 import { parseSseStream } from "./sse";
 import { DEFAULT_MAX_STREAM_RESUMES, executeResumableSseStream } from "./streamResume";
 import { GatewayHttpError, GatewaySecurityError } from "./types";
@@ -88,7 +88,8 @@ export class GatewayClient {
   private readonly maxStreamResumes: number;
 
   constructor(options: GatewayClientOptions = {}) {
-    this.baseUrl = (options.baseUrl || DEFAULT_GATEWAY_BASE_URL).replace(/\/+$/, "");
+    // Next 构建没有注入地址时也不能把客户端默认指回正式版 8787。
+    this.baseUrl = (options.baseUrl || defaultGatewayBaseUrl(readRuntimeProfile())).replace(/\/+$/, "");
     const resolvedFetch = options.fetch ?? globalThis.fetch;
     if (typeof resolvedFetch !== "function") {
       throw new TypeError("GatewayClient requires a fetch implementation");

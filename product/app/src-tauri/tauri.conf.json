@@ -7,7 +7,7 @@
     "frontendDist": "../dist-next",
     "devUrl": "http://127.0.0.1:5175",
     "beforeDevCommand": "npm run dev:next -- --host 127.0.0.1 --port 5175 --strictPort",
-    "beforeBuildCommand": "npm run build:next"
+    "beforeBuildCommand": "bash ../scripts/next_acceptance_gate.sh tauri-build && npm run build:next"
   },
   "app": {
     "macOSPrivateApi": true,

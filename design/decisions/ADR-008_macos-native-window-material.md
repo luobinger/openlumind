@@ -6,6 +6,8 @@ source_of_truth: product/app/src-tauri/src/window_material.rs
 
 # ADR-008：macOS 原生窗口透明与宿主回执门控（Phase 2.1）
 
+> **现状注记（2026-12-19）**：本文所述 `prepare_dist.sh` 注入 `ol-window-material.js` 为旧补丁链历史接线，旧链已退役归档；当前纯源码对应实现位于 `product/app/src-next/`（窗口材质回执）与 `product/app/src-tauri/src/window_material.rs`，旧 `prepare_dist.sh` 不再可执行。
+
 ## 背景与冲突
 
 1. OpenLumind 桌面端界面层在仅使用静态不透明背景色时，明暗两套皮肤的相邻表面（窗口底 / 侧栏 / 选中项）层次偏平，且单纯在 CSS 里编写 `backdrop-filter` 在不透明 `WKWebView` 上无法透出桌面材质。

@@ -5,25 +5,27 @@ Why this exists:
   Single-layer unit tests repeatedly stayed green while cross-layer seams broke silently:
     1. Header seam: frontend emitted `x-ide-loadable` and gateway consumed it, while
        Rust `ai.rs::with_ide_headers` dropped it.
-    2. Custom-model field seam: frontend `nn()` allowed `context` and `price` and
-       `qt()` parsed 9 upstream context fields, while `ol_model_discovery.js` dropped
-       `contexts`, `ol_model_store.js` dropped `context`/`price`, and `models.py`
-       fabricated `reportedContext: 200000` (short-circuiting frontend `Kt()` sliders).
+    2. Custom-model field seam: the frontend model store dropped `context`/`price`
+       and discovery dropped upstream context fields, while `models.py` fabricated
+       `reportedContext: 200000` (short-circuiting frontend context sliders).
     3. Tool-consumer seam: converging the default catalog from 144 -> 87 (`tools_01431.json`)
        left `prompt_graph.json` tail triggers and `call_command()` matching only legacy
        tool names (`run_cmd`/`git_commit`/`web_search`), skipping `bash`/`git`/`lookup`/`live`.
 
-  This test runs in `product/recon/run_offline.sh` both in CI (source-only) and locally
-  (adding live checks against `product/app/dist/assets/*.js` when present).
+  This test runs in `product/recon/run_offline.sh` as a source-only guard on maintained
+  Next modules (`src-next/features/models`), gateway `models.py`, Rust shell and prompt
+  graph. Phase 4-B2 retired the legacy obfuscated dist bundle; nothing here loads
+  archived patch scripts or inspects retired dist assets (P2-9). Historical frontend
+  fields that Next has not migrated yet are isolated in the archive tests directory.
 """
 from __future__ import annotations
 
 import copy
-import glob
 import json
 import os
 import pathlib
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -31,6 +33,7 @@ from unittest.mock import patch
 
 HERE = pathlib.Path(__file__).resolve().parent
 PRODUCT = HERE.parents[1]
+NEXT_APP = PRODUCT / "app"
 AI_RS = PRODUCT / "app" / "src-tauri" / "src" / "ai.rs"
 BRAIN_PY = PRODUCT / "local_brain_gateway" / "brain.py"
 MODELS_PY = PRODUCT / "local_brain_gateway" / "models.py"
@@ -38,13 +41,8 @@ PROMPT_GRAPH_JSON = PRODUCT / "server" / "prompts" / "prompt_graph.json"
 PROMPT_MODULES_RS = PRODUCT / "server" / "src" / "prompt_modules.rs"
 PROMPT_GRAPH_V3_PY = PRODUCT / "local_brain_gateway" / "prompt_graph_v3.py"
 TOOLS_01431_JSON = PRODUCT / "server" / "prompts" / "tools_01431.json"
-ARCHIVED_SCRIPTS = PRODUCT.parent / "design" / "archive" / "legacy-frontend-patch" / "scripts"
-MODEL_STORE_JS = ARCHIVED_SCRIPTS / "ol_model_store.js"
-MODEL_DISCOVERY_JS = ARCHIVED_SCRIPTS / "ol_model_discovery.js"
-DIST = pathlib.Path(os.environ.get("OPENLUMIND_DIST") or (PRODUCT / "app" / "dist"))
 
 sys.path.insert(0, str(PRODUCT / "local_brain_gateway"))
-sys.path.insert(0, str(PRODUCT / "release" / "frontend"))
 
 import brain  # noqa: E402
 import credentials  # noqa: E402
@@ -58,8 +56,18 @@ LEGACY_OR_UNUSED_GATEWAY_HEADERS = frozenset({
     "x-ide-voice",          # 0.14.31 sends style preferences in local system block
 })
 
-REQUIRED_MODEL_USER_FIELDS = ("context", "reportedContext", "price", "upstreamBase", "upstreamModel")
-REQUIRED_MODEL_CLEARABLE_FIELDS = ("reportedContext", "context", "price")
+# 受维护 Next 模型层（src-next/features/models）在当前树实际持久化的用户字段。
+# 归档旧前端还覆盖 price / responsesFirst / advisor，但 Next 的 modelStore/types 尚无对应字段；
+# 旧口径已隔离保留在 design/archive/legacy-frontend-patch/tests/test_model_store_contract_historical.py，
+# 不计入当前活动覆盖，也不拿伪造断言凑数（网关 models.py 侧继续由下方持久化检查保护）。
+NEXT_MODEL_PERSISTED_FIELDS = (
+    "provider",
+    "groupRatio",
+    "context",
+    "reportedContext",
+    "upstreamBase",
+    "upstreamModel",
+)
 REQUIRED_DISCOVERY_CONTEXT_KEYS = (
     "context_length",
     "max_model_len",
@@ -207,54 +215,39 @@ def extract_gateway_consumed_headers(brain_py_text: str) -> set[str]:
     }
 
 
-def extract_dist_ide_headers(dist_dir: pathlib.Path) -> set[str]:
-    import patch_brand_table  # noqa: E402
-
-    assets = dist_dir / "assets"
-    found: set[str] = set()
-    alph = set(patch_brand_table.ALPHA)
-    for path_str in sorted(glob.glob(str(assets / "main-*.js"))):
-        text = pathlib.Path(path_str).read_text(encoding="utf-8", errors="ignore")
-        found.update(re.findall(r"""['"`](x-ide-[a-z0-9-]+)['"`]""", text))
-        for tok in re.finditer(r"'([^'\\]{8,120})'", text):
-            raw = tok.group(1)
-            if not all(c in alph for c in raw):
-                continue
-            try:
-                dec = patch_brand_table.decode(raw)
-            except Exception:
-                continue
-            if dec.startswith("x-ide-") and re.fullmatch(r"x-ide-[a-z0-9-]+", dec):
-                found.add(dec)
-    return found
-
-
 def find_header_gaps(
     gateway_headers: set[str],
     rust_headers: set[str],
-    dist_headers: set[str] | None = None,
-) -> tuple[list[str], list[str], list[str]]:
+) -> tuple[list[str], list[str]]:
     missing_in_rust = sorted((gateway_headers - rust_headers) - set(LEGACY_OR_UNUSED_GATEWAY_HEADERS))
     stale_exceptions = sorted(set(LEGACY_OR_UNUSED_GATEWAY_HEADERS) & rust_headers)
-    missing_three_way = (
-        sorted((dist_headers & gateway_headers) - rust_headers)
-        if dist_headers is not None
-        else []
+    return missing_in_rust, stale_exceptions
+
+
+def _run_next_models_probe(script: str) -> dict:
+    """在隔离 node 进程里执行受维护 Next 模型模块（tsx 只读加载，不写主树）。"""
+    preamble = """
+import { createRequire } from "node:module";
+import { pathToFileURL } from "node:url";
+import { join } from "node:path";
+const root = process.cwd();
+const req = createRequire(join(root, "package.json"));
+const { register } = await import(pathToFileURL(req.resolve("tsx/esm/api")).href);
+register();
+"""
+    result = subprocess.run(
+        ["node", "--input-type=module", "-e", preamble + script],
+        cwd=NEXT_APP,
+        capture_output=True,
+        text=True,
+        timeout=60,
     )
-    return missing_in_rust, stale_exceptions, missing_three_way
-
-
-def extract_store_field_sets(store_js_text: str) -> tuple[set[str], set[str], set[str]]:
-    safe_m = re.search(r"function\s+safe\(it\)\s*\{(.*?)\n\s*\}", store_js_text, re.S)
-    assert safe_m, "safe(it) not found in ol_model_store.js"
-    safe_fields = set(re.findall(r"'([A-Za-z][A-Za-z0-9_]*)'", safe_m.group(1)))
-
-    clear_m = re.search(r"\[([^\]]+)\]\.forEach\(function\s*\(k\)\s*\{[^}]*payload\[k\]\s*=\s*null", store_js_text, re.S)
-    clear_fields = set(re.findall(r"'([A-Za-z][A-Za-z0-9_]*)'", clear_m.group(1))) if clear_m else set()
-
-    changed_m = re.search(r"var\s+changed\s*=(.*?);\s*\n", store_js_text, re.S)
-    changed_fields = set(re.findall(r"'([A-Za-z][A-Za-z0-9_]*)'", changed_m.group(1))) if changed_m else set()
-    return safe_fields, clear_fields, changed_fields
+    if result.returncode != 0:
+        raise AssertionError(
+            f"Next models probe exited {result.returncode}\nstdout:\n{result.stdout}\nstderr:\n{result.stderr}"
+        )
+    lines = [line for line in result.stdout.splitlines() if line.strip()]
+    return json.loads(lines[-1])
 
 
 def find_tool_consumer_gaps(
@@ -318,67 +311,119 @@ class CrossLayerContractTests(unittest.TestCase):
             self.assertRegex(code(src / 'lib.rs'), rf'\b{module}::{command}\b')
             self.assertRegex(code(src / (module + '.rs')), rf'\bfn\s+{command}\s*\(')
 
-    def test_header_contract_rust_gateway_and_dist(self) -> None:
+    def test_header_contract_rust_gateway(self) -> None:
         rust_headers = extract_rust_relayed_headers(AI_RS.read_text(encoding="utf-8"))
         gateway_headers = set()
         for source in (BRAIN_PY, BRAIN_PY.with_name('tool_policy.py')):
             gateway_headers.update(extract_gateway_consumed_headers(source.read_text(encoding='utf-8')))
-        has_dist = (DIST / "assets").is_dir()
-        dist_headers = extract_dist_ide_headers(DIST) if has_dist else None
 
-        missing, stale, three_way = find_header_gaps(gateway_headers, rust_headers, dist_headers)
+        missing, stale = find_header_gaps(gateway_headers, rust_headers)
         self.assertEqual(missing, [], f"gateway consumes x-ide-* header(s) dropped by ai.rs: {missing}")
         self.assertEqual(stale, [], f"remove already-relayed header(s) from LEGACY_OR_UNUSED_GATEWAY_HEADERS: {stale}")
-        self.assertEqual(three_way, [], f"frontend+gateway share header(s) missing from ai.rs: {three_way}")
         self.assertIn("x-ide-loadable", rust_headers)
-        if dist_headers is not None:
-            self.assertIn("x-ide-loadable", dist_headers)
 
         # Mutation self-test: dropping a relayed header must turn the gate red.
         for critical in ("x-ide-loadable", "x-ide-semantic-profile", "x-ide-tools"):
-            m_miss, _, m_3way = find_header_gaps(gateway_headers, rust_headers - {critical}, dist_headers)
+            m_miss, _ = find_header_gaps(gateway_headers, rust_headers - {critical})
             self.assertIn(critical, m_miss, f"mutation dropping {critical} survived source check")
-            if dist_headers is not None:
-                self.assertIn(critical, m_3way, f"mutation dropping {critical} survived 3-way dist check")
 
     def test_custom_model_field_contract_across_layers(self) -> None:
-        store_text = MODEL_STORE_JS.read_text(encoding="utf-8")
-        safe_fields, clear_fields, changed_fields = extract_store_field_sets(store_text)
-        for field in ("provider", "groupRatio", "responsesFirst", "advisor"):
-            self.assertIn(field, safe_fields)
-            self.assertIn(field, changed_fields)
-        for field in REQUIRED_MODEL_USER_FIELDS:
-            self.assertIn(field, safe_fields, f"ol_model_store.safe() missing {field}")
-            self.assertIn(field, changed_fields, f"ol_model_store.run() changed-diff missing {field}")
-        for field in REQUIRED_MODEL_CLEARABLE_FIELDS:
-            self.assertIn(field, clear_fields, f"ol_model_store.run() clear-to-null missing {field}")
+        # 活动链只验证受维护的 Next 模型层（modelStore/modelDiscovery/modelApiSync）；
+        # 归档旧脚本的 price/responsesFirst/advisor 字段口径没有 Next 对应物，已隔离保留在归档测试。
+        probe = _run_next_models_probe("""
+const { createModelStore, sanitizeModelForCache } = await import(
+  pathToFileURL(join(root, 'src-next/features/models/modelStore.ts')).href);
+const { extractModelsAndContexts } = await import(
+  pathToFileURL(join(root, 'src-next/features/models/modelDiscovery.ts')).href);
+const { syncModelsFromGateway } = await import(
+  pathToFileURL(join(root, 'src-next/features/models/modelApiSync.ts')).href);
+const { MemoryStorage } = await import(
+  pathToFileURL(join(root, 'src-next/core/storage/safeStorage.ts')).href);
 
-        # Mutation self-test: dropping `context` or `price` from safe() must be caught.
-        mutated_store = store_text.replace("'price', ", "")
-        m_safe, _, _ = extract_store_field_sets(mutated_store)
-        self.assertNotIn("price", m_safe)
+const sanitized = sanitizeModelForCache({
+  id: 'custom:probe', provider: 'probe-provider', displayName: 'Probe',
+  baseUrl: 'https://api.example.com/v1', protocol: 'openai', hasSecret: false,
+  reportedContext: 300000, context: 200000, upstreamBase: 'https://upstream.example.com/v1',
+  upstreamModel: 'upstream-model', groupRatio: 1.25,
+});
+const store = createModelStore({ storage: new MemoryStorage() });
+const saved = await store.saveCustomModel({
+  id: 'probe-save', displayName: 'Probe Save', provider: 'probe-provider',
+  baseUrl: 'https://upstream.example.com/v1', reportedContext: 300000, context: 200000,
+  upstreamBase: 'https://upstream.example.com/v1', upstreamModel: 'upstream-model', groupRatio: 1.25,
+});
+const cacheModel = store.serializeForLocalCache().models[0];
 
-        disc_text = MODEL_DISCOVERY_JS.read_text(encoding="utf-8")
-        for key in REQUIRED_DISCOVERY_CONTEXT_KEYS:
-            self.assertIn(key, disc_text, f"ol_model_discovery.js missing upstream context key {key}")
-        self.assertIn("contexts", disc_text)
+const keys = [
+  'context_length', 'max_model_len', 'max_context_length', 'max_input_tokens',
+  'inputTokenLimit', 'input_token_limit', 'context_window', 'contextWindow',
+];
+const rows = keys.map((key, index) => ({ id: 'ctx-' + index, [key]: 100000 + index }));
+const discovered = extractModelsAndContexts({ data: rows });
+const rejected = extractModelsAndContexts({ data: [{ id: 'too-small', context_length: 10 }] });
 
-        # When legacy dist is present, verify parity with shipped wire-protocol-*.js / package-*.js native whitelists.
-        has_dist = (DIST / "assets").is_dir()
-        if has_dist:
-            cand_files = sorted(
-                glob.glob(str(DIST / "assets" / "wire-protocol-*.js"))
-                + glob.glob(str(DIST / "assets" / "package-*.js"))
+const syncedStore = createModelStore({ storage: new MemoryStorage() });
+const syncResult = await syncModelsFromGateway({
+  client: {
+    baseUrl: 'http://127.0.0.1:8787',
+    async listModels() { return { data: [] }; },
+    async listCustomModels() {
+      return { active: 'custom:synced', items: [{
+        id: 'custom:synced', name: 'Synced', baseUrl: 'http://127.0.0.1:8787',
+        upstreamBase: 'https://api.example.com/v1', upstreamModel: 'synced-model',
+        provider: 'synced-provider', reportedContext: 300000, context: 200000, groupRatio: 1.25,
+      }] };
+    },
+  },
+  store: syncedStore,
+});
+
+const pick = (item) => ({
+  provider: item.provider ?? null,
+  groupRatio: item.groupRatio ?? null,
+  context: item.context ?? null,
+  reportedContext: item.reportedContext ?? null,
+  upstreamBase: item.upstreamBase ?? null,
+  upstreamModel: item.upstreamModel ?? null,
+});
+console.log(JSON.stringify({
+  sanitizeKeys: Object.keys(sanitized),
+  saved: pick(saved),
+  cache: pick(cacheModel),
+  discovery: discovered,
+  discoveryRejected: rejected,
+  synced: pick(syncResult.models[0]),
+}));
+""")
+        for field in NEXT_MODEL_PERSISTED_FIELDS:
+            self.assertIn(field, probe["sanitizeKeys"], f"Next sanitizeModelForCache missing {field}")
+        expected_saved = {
+            "provider": "probe-provider",
+            "groupRatio": 1.25,
+            "context": 200000,
+            "reportedContext": 300000,
+            "upstreamBase": "https://upstream.example.com/v1",
+            "upstreamModel": "upstream-model",
+        }
+        self.assertEqual(probe["saved"], expected_saved, "Next ModelStore.saveCustomModel dropped maintained fields")
+        self.assertEqual(probe["cache"], expected_saved, "Next ModelStore local cache dropped maintained fields")
+
+        self.assertIn("contexts", probe["discovery"])
+        for index, key in enumerate(REQUIRED_DISCOVERY_CONTEXT_KEYS):
+            self.assertEqual(
+                probe["discovery"]["contexts"].get(f"ctx-{index}"),
+                100000 + index,
+                f"Next extractModelsAndContexts dropped upstream context key {key}",
             )
-            self.assertTrue(cand_files, "expected wire-protocol-*.js or package-*.js in dist/assets")
-            merged_text = "\n".join(
-                pathlib.Path(p).read_text(encoding="utf-8", errors="ignore") for p in cand_files
-            )
-            self.assertIn("t.context=", merged_text)
-            self.assertIn("t.reportedContext=", merged_text)
-            self.assertIn("t.price=", merged_text)
-            for key in REQUIRED_DISCOVERY_CONTEXT_KEYS:
-                self.assertIn(key, merged_text, f"upstream bundle chunk changed context key {key}")
+        self.assertEqual(probe["discoveryRejected"]["contexts"], {}, "invalid context window must be ignored")
+        self.assertEqual(probe["synced"], {
+            "provider": "synced-provider",
+            "groupRatio": 1.25,
+            "context": 200000,
+            "reportedContext": 300000,
+            "upstreamBase": "https://api.example.com/v1",
+            "upstreamModel": "synced-model",
+        }, "Next syncModelsFromGateway dropped custom-model maintained fields")
 
         # Live gateway persistence check: never fabricate reportedContext=200000; support context & price + clear.
         with tempfile.TemporaryDirectory() as tmp:
@@ -589,53 +634,43 @@ class CrossLayerContractTests(unittest.TestCase):
             self.assertEqual(catalog_mobile[port_key].get("minimum"), 1024, f"mobile.{port_key} 缺 minimum=1024")
             self.assertEqual(catalog_mobile[port_key].get("maximum"), 65535, f"mobile.{port_key} 缺 maximum=65535")
 
-        has_dist = (DIST / "assets").is_dir()
-        if has_dist:
-            import test_dist_wiring  # noqa: E402
-            main_path, msg_path = test_dist_wiring.pdw.find_dist_chunks(DIST)
-            main_src = main_path.read_text(encoding="utf-8")
-            msg_src = msg_path.read_text(encoding="utf-8")
-            dkt_got = test_dist_wiring._eval_dkt(
-                main_src,
-                [("", "flet"), ("material", "flet"), ("apple", "flet"), ("fluent", "pyside")],
-            )
-            self.assertEqual(dkt_got, [{"rust": ""}, {"rust": "material"}, {"rust": "apple"}, {"rust": "fluent"}])
-            msg_got = test_dist_wiring._eval_msg_mapper(
-                msg_src,
-                [
-                    ("scaffold", {"action": "create", "path": "demo"}),
-                    ("scaffold", {"action": "web", "path": "demo", "preset": "apple", "framework": "flet"}),
-                    ("scaffold", {"action": "game", "path": "demo", "engine": "phaser"}),
-                    ("capture", {"action": "auth_matrix", "clear": True, "slots": ["user_a"]}),
-                ],
-            )
-            self.assertEqual(msg_got[0]["path"], "demo")
-            self.assertEqual(msg_got[0]["name"], "demo")
-            self.assertEqual(msg_got[1]["name"], "demo")
-            self.assertEqual(msg_got[1]["style"], "apple")
-            self.assertEqual(msg_got[2]["name"], "demo")
-            self.assertIs(msg_got[3]["clear"], True)
+    def test_voice_style_prompt_does_not_suppress_markdown(self) -> None:
+        """纯源码 voiceStylePrompt 承接旧语气补丁的契约：语气风格不得压制 Markdown 分层排版。"""
+        prompt_ts = PRODUCT / "app" / "src-next" / "features" / "chat" / "markdown" / "voiceStylePrompt.ts"
+        prompt_src = prompt_ts.read_text(encoding="utf-8")
+        forbidden = (
+            "no markdown headings",
+            "no **bold**",
+            "no numbered sections",
+            "paragraphs of talk",
+            "this wins",
+        )
+        # 旧补丁的核心事故是 natural/playful 注入了这些压制短语；检测清单本身也必须保留。
+        forbidden_m = re.search(
+            r"FORBIDDEN_VOICE_SUPPRESSION_PHRASES\s*=\s*\[(.*?)\]", prompt_src, re.S
+        )
+        self.assertIsNotNone(forbidden_m, "FORBIDDEN_VOICE_SUPPRESSION_PHRASES missing")
+        for phrase in forbidden:
+            self.assertIn(phrase, forbidden_m.group(1), f"suppression detector lost {phrase!r}")
 
-    def test_dist_voice_style_does_not_suppress_markdown(self) -> None:
-        has_dist = (DIST / "assets").is_dir()
-        if not has_dist:
-            return
-        release_frontend = PRODUCT / "release" / "frontend"
-        if str(release_frontend) not in sys.path:
-            sys.path.insert(0, str(release_frontend))
-        import patch_voice_style  # noqa: E402
-
-        main_files = sorted((DIST / "assets").glob("main-*.js"))
-        self.assertTrue(main_files, "no main-*.js in dist/assets")
-        matched = 0
-        for main_file in main_files:
-            src = main_file.read_text(encoding="utf-8")
-            _, changes, issues, has_anchors = patch_voice_style.patch_text(src, check_only=True, require_anchors=False)
-            self.assertEqual(issues, [], f"{main_file.name}: {issues}")
-            self.assertEqual(changes, 0, f"{main_file.name}: unpatched voice entries ({changes})")
-            if has_anchors:
-                matched += 1
-        self.assertGreaterEqual(matched, 1, "no main-*.js contained Lkn/Bkn voice style anchors")
+        prompts_m = re.search(
+            r"const VOICE_STYLE_PROMPTS[^=]*=\s*\{(.*?)\n\};", prompt_src, re.S
+        )
+        self.assertIsNotNone(prompts_m, "VOICE_STYLE_PROMPTS table missing")
+        prompts_body = prompts_m.group(1)
+        lowered = prompts_body.lower()
+        for phrase in forbidden:
+            self.assertNotIn(phrase, lowered, f"voice style prompt suppresses Markdown: {phrase!r}")
+        natural = re.search(r"natural:\s*'([^']*)'", prompts_body, re.S)
+        playful = re.search(r"playful:\s*'([^']*)'", prompts_body, re.S)
+        self.assertIsNotNone(natural, "natural voice prompt missing")
+        self.assertIsNotNone(playful, "playful voice prompt missing")
+        for label, match in (("natural", natural), ("playful", playful)):
+            self.assertIn(
+                "Markdown layering contract",
+                match.group(1),
+                f"{label} prompt lost the Markdown layering contract",
+            )
 
 
 if __name__ == "__main__":

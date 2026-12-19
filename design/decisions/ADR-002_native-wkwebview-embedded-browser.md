@@ -27,4 +27,4 @@ source_of_truth: product/app/src-tauri/src/embedded_browser.rs
 
 - `cargo test --locked --lib -- embedded_browser`
 - `node --test product/app/test/browser-page-wiring.test.mjs`
-- `bash product/scripts/prepare_dist.sh`（内含 `test_local_link_opener.mjs` 3/3）
+- 旧补丁链 `bash product/scripts/prepare_dist.sh`（内含 `test_local_link_opener.mjs` 3/3）已于 Phase 4-B2 退役归档至 [`design/archive/legacy-frontend-patch/prepare_dist.sh`](../../design/archive/legacy-frontend-patch/prepare_dist.sh)，不再可执行；当前纯源码对应实现见 `product/app/src-next/` 与 `npm run verify:next`。

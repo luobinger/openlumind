@@ -1,6 +1,9 @@
 {
   "productName": "OpenLumind Next",
   "identifier": "ai.openlumind.next",
+  "app": {
+    "macOSPrivateApi": true
+  },
   "build": {
     "frontendDist": "../dist-next",
     "devUrl": "http://127.0.0.1:5175",
@@ -14,7 +17,7 @@
       "binaries/openlumind-browser-host"
     ],
     "resources": {
-      "../../openlumind_browser/extension/": "browser-extension/"
+      "../../openlumind_browser/extension-next/": "browser-extension/"
     }
   },
   "plugins": {

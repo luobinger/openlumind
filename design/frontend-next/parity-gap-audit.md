@@ -6,7 +6,7 @@ source_of_truth: product/app/src-next/
 
 # 纯源码前端真实接线审计与差距盘点（`parity-gap-audit`）
 
-**试驾判断（2026-12-19）**　P5-1（数据库工具 `db_query` + 激活顶栏 `wb-db`）、P5-2（SSH 远程 7/7 + 代理抓包 4/4）、P5-3（在线扩展市场 `marketplace_*` 3/3）及 P5-4（全量总装配与复算）已合入 `feat/frontend-pure-source`。去重 IPC 复算从 **215/556 (38.7%)** 跃升至 **230/556 (41.4%)**（净增 **+15** 条、0 移除、剩余 **326** 条）。顶栏 `wb-db` 已激活（仅剩 `语音输入` 仍诚实禁用）。**正式包保持回滚 `83258131…dee4f`，暂不打包**，待用户确认后打隔离 `OpenLumind Next.app` 真机试驾。仍需真机补验：真实付费/本地模型效果、系统文件选择器（含 `.zip` / `.sqlite` 筛选）、系统原生拖放、失焦通知权限、真实 LSP 二进制安装与启动、OAuth 授权、TCC 权限跳转、SSH 真实主机/钥匙串、mitmproxy 抓包与在线扩展市场网络请求。
+**试驾判断（2026-12-19，`2e35dbbd`）**　P5-4 与 **UI-4/UI-6/UI-7** 已合入 `feat/frontend-pure-source`（`4a04d9ae..HEAD` 共 **23 提交 / 7 合并**；`4fe64790..HEAD` 共 **15 提交 / 7 合并**）。静态业务 IPC 调用复算 **231/556（41.5%）**：在 P5-4 的 230 基础上新增 1 条 `office_addin_status`（UI-7A `2dbf8638` 接入，`core/ipc/domains/system.ts`），0 移除、剩余 **325** 条；原生插件维持 6 包 18 方法，另有 1 个拖放事件。**Agent 可调用工具面另计：13/92（14.1%）完整实现**（`browser` 58 action 缺 38，78 个工具未实现），与 IPC 231/556 分列，**不代表全产品覆盖**。**正式包保持回滚 `83258131…dee4f`，暂不打包/重装**；Phase 4 切流包 `42dfeb99…` 因演示桩已回滚。UI-7 仅做有限 Web 预览点测（执行方式菜单与「语气与压缩」弹层），UI-7B（9 文件）与 UI-7C（14 文件）未新增测试、缺交互证据；设置页、顶栏菜单、快捷键改键、Plan 执行按钮与工作台面板未逐个点测，Plan 需真实网关。仍需真机补验：真实付费/本地模型效果、系统文件选择器（含 `.zip` / `.sqlite` 筛选）、系统原生拖放、失焦通知权限、真实 LSP 二进制安装与启动、OAuth 授权、TCC 权限跳转、SSH 真实主机/钥匙串、mitmproxy 抓包与在线扩展市场网络请求。
 
 ## 1. Rust 命令与原生插件覆盖
 
@@ -20,8 +20,11 @@ source_of_truth: product/app/src-next/
 | **P3-1 / P3-2 收口（P3-3）** | — | **156/556** | **28.1%** |
 | **P4-1/2/3/4 总装配** | — | **215/556** | **38.7%** |
 | **P5-1/2/3/4 总装配** | — | **230/556** | **41.4%** |
+| **UI-4/UI-6/UI-7 合入（`2e35dbbd`）** | — | **231/556** | **41.5%** |
 
-在 `product/app` 下运行 `node scripts/audit-next-ipc.mjs --ref 02de3b69 --json`。换用表中其他提交即可复核各基线。脚本读取该版本 Rust 注册表，使用 TypeScript 类型检查器从 `src-next/` 业务调用点反查 SDK 方法声明和端口类型，含别名、可选链及可解析的字面量 invoke。按 Rust 命令名去重，排除 `core/ipc/` 本身、声明、注释和仅引用未调用的方法。两处动态转发无法静态确定命令（`app/bootstrap.ts`、`features/context/defaultWave3Deps.ts`），列入 `unresolved`，不猜测目标。完整的调用位置、增减集和其余 **326** 条命令可查 JSON。
+在 `product/app` 下运行 `node scripts/audit-next-ipc.mjs --ref 02de3b69 --json`（当前 `HEAD` 实测 231/556）。换用表中其他提交即可复核各基线。脚本读取该版本 Rust 注册表，使用 TypeScript 类型检查器从 `src-next/` 业务调用点反查 SDK 方法声明和端口类型，含别名、可选链及可解析的字面量 invoke。按 Rust 命令名去重，排除 `core/ipc/` 本身、声明、注释和仅引用未调用的方法。两处动态转发无法静态确定命令（`app/bootstrap.ts`、`features/context/defaultWave3Deps.ts`），列入 `unresolved`，不猜测目标。完整的调用位置、增减集和其余 **325** 条命令可查 JSON。
+
+- **新增 1 条**：`office_addin_status`（UI-7A `2dbf8638` 接入，`core/ipc/domains/system.ts:77`，归 `platformB1` 分组）。
 
 - P1 复算补计了 `modelDiscovery.ts` 条件分支里的 `local_models_discover`。从 P1 到 P2-4 **净增 13 项，无移除**。SDK 的 `verify:ipc` 556/556 只证明注册与生成契约一致。静态调用可能在条件分支或适配器内，例如 `session_memory_*`，不能推断有独立界面入口或已在真机执行。
 - 记忆与规则新增 `auto_memory_dir`、`personal_memory_dir`、`global_memory_read`、`global_memory_save`、`session_memory_read`、`session_memory_write`、`session_memory_delete`、`user_rules_read`、`user_rules_save`。
@@ -29,7 +32,7 @@ source_of_truth: product/app/src-next/
 
 ### Tauri 插件单独计数
 
-P1 的 dialog、opener 共 2 个插件、2 种方法。当前 **6 个插件、18 种方法**，增量为 **4 个插件、16 种方法**。另有核心 Webview 事件 `onDragDropEvent` 1 项。三者均不叠加到 156 条业务命令中。
+P1 的 dialog、opener 共 2 个插件、2 种方法。当前 **6 个插件、18 种方法**，增量为 **4 个插件、16 种方法**。另有核心 Webview 事件 `onDragDropEvent` 1 项。三者均不叠加到 231 条业务命令中。
 
 | 新增插件 | 静态调用的方法 | 原生权限 |
 | :--- | :--- | :--- |
@@ -42,6 +45,8 @@ P1 的 dialog、opener 共 2 个插件、2 种方法。当前 **6 个插件、18
 
 ### P1-5 桌面端真实工具分发器（`desktopToolDispatch.ts` + `desktopToolExtraHandlers.ts`）已接通工具
 
+> **口径说明**：以下列出的是分发器内部已覆盖的 IPC/处理项，**不等于模型侧 92 工具目录的可用数**。按 `tools_01431.json` 92 个工具逐个以合法参数调用分发器的审核实测（`tool-parity.mjs`，内存桩）：**完整实现 13/92（14.1%）**（`bash` `edit_file` `find_files` `list_dir` `machine` `multi_edit` `pwsh` `read_file` `run_subagent` `search` `web_fetch` `web_search` `write_file`）；`browser` 部分实现（58 action 缺 38）；**78 个未实现**（含名称错位 `terminal`、`mcp_server`/`mcp:*`、`fs` 等，调用返回 `UNIMPLEMENTED_TOOL`）。因此 231/556 的 IPC 静态调用比例不能当作产品/Agent 能力完成度。
+
 - 文件读写与编辑：`read_text_file`、`write_text_file_if_unchanged_hashed`、`edit_text_file`、`replace_in_project`、`replace_in_file`
 - 目录与检索：`read_dir`、`list_project_files`、`find_files_scan`、`search_in_project`
 - 命令与终端任务：`task_run_capture`、`tasks_list`、`task_cancel_capture`、`task_cancel_stale_captures`、`term_history_page`、`term_list_commands`、`term_output_spool`、`term_running_ids`
@@ -52,7 +57,7 @@ P1 的 dialog、opener 共 2 个插件、2 种方法。当前 **6 个插件、18
 - 本机只读探测：`machine_probe_command`
 - 未实现工具：诚实返回 `status: "failed"`（`UNIMPLEMENTED_TOOL`，`attempted: false`），**零模拟执行**
 
-### 分命名空间去重计数明细（总计 **230 / 556**，较 `02de3b69` 净增 **+15**）
+### 分命名空间去重计数明细（总计 **231 / 556**，较 `02de3b69` 净增 **+16**；其中 P5-4 +15、UI-7A +1 `office_addin_status`）
 
 - `mcp` = **33**（P4-2 +9：`mcp_cancel`、`mcp_connect`、`mcp_elicit_respond`、`mcp_environment_manifest`、`mcp_pending_auth`、`mcp_pending_elicitation`、`mcp_take_changes`、`mcp_tool_pin_approve`、`mcp_tool_pin_review`）
 - `git` = **31**（P4-1 +13：`git_archaeology`、`git_blame`、`git_clone`、`git_commit_paths`、`git_conflicts`、`git_file_at`、`git_file_log`、`git_kept_worktrees`、`git_merge_versions`、`git_resolve_conflict`、`git_show`、`git_stage_paths`、`git_toplevel`）
@@ -67,7 +72,7 @@ P1 的 dialog、opener 共 2 个插件、2 种方法。当前 **6 个插件、18
 - `reaModule` = **6**
 - `debug` = **4**、`openlumindCompat` = **4**（P4-3 +4：`check_command_status`、`check_errors`、`check_permissions`、`create_directory`）、`streamDraft` = **4**、`tasks` = **4**
 - `marketplace` = **3**（P5-3 +3，已 **3/3 全量覆盖**：`marketplace_install`、`marketplace_list`、`marketplace_search`）、`secretVault` = **3**
-- `ai` = **2**、`archive` = **2**、`localCrypto` = **2**（P4-3 +2：`local_crypto_init_error`、`local_crypto_key_lost`）、`platformB1` = **2**、`watcher` = **2**
+- `ai` = **2**、`archive` = **2**、`localCrypto` = **2**（P4-3 +2：`local_crypto_init_error`、`local_crypto_key_lost`）、`platformB1` = **3**（含 UI-7A `office_addin_status`、`ui_language_read`、`ui_language_save`）、`watcher` = **2**
 - `agentRuntime` = **1**（P4-3 +1：`agent_artifact_probe`）、`db` = **1**（P5-1 +1：`db_query`）、`localDiscovery` (1)、`machine` (1)、`permissions` (1)、`root` (1)、`sandbox` (1)、`sessionRegistry` (1)、`shellEnv` (1)、`tabular` (1)、`windowMaterial` (1)
 
 ## 2. 10 大模块真实接线状态
@@ -101,7 +106,7 @@ P1 的 dialog、opener 共 2 个插件、2 种方法。当前 **6 个插件、18
 
 本地 Kettu Web 预览检查了设置入口、偏好刷新读回、未配置更新端点提示和 Web 能力边界。隔离交互用例检查了右键菜单、重复片段精确定位、高亮消退及失效目标提示。子代理、审批、跨页读取、工作区隔离和偏好竞态有端口回归测试，未连接真实账户或用户数据。
 
-### 本地复核（2026-12-19）
+### 本地复核（2026-12-19，P2-4 阶段历史记录）
 
 使用 `OPENLUMIND_FRONTEND_TRACK=next` 与隔离的测试主目录、临时目录。下表的前端命令在 `product/app` 运行。
 
@@ -114,7 +119,7 @@ P1 的 dialog、opener 共 2 个插件、2 种方法。当前 **6 个插件、18
 | `src-tauri` 内 `cargo test --locked --lib editable_docs` | 5/5，包含临时磁盘上的读错后同名新建冲突和字节比对 |
 | `src-tauri` 内 `cargo test --locked --lib` | 993 通过、0 失败、27 忽略 |
 | `automation-framework` 内 `cargo test --locked --lib` | 95 通过、0 失败、13 忽略 |
-| 仓库根 `bash product/recon/run_offline.sh` | 104 文件，Python 1051/1051，Node 19/19。按现行脚本排除已退役的旧 dist 批次 |
+| 仓库根 `bash product/recon/run_offline.sh` | 105 文件，Python 1061/1061，Node 19/19（整合分支实测；旧 `product/app/dist` 静态忽略，有无残留两态逐项一致，下限 105/1080） |
 
 控制终端内重现了基线已有的 Python 探测与 zsh 进程组两项超时，现场看到后台 zsh 处于停止状态。无控制终端下使用项目虚拟环境和 `RUST_TEST_THREADS=4`，两项单跑与完整库测试均通过，未改测试超时或过滤全量用例。
 
@@ -151,9 +156,24 @@ P1 的 dialog、opener 共 2 个插件、2 种方法。当前 **6 个插件、18
   5. `runtimeWiring.ts` 补齐 `createRuntimeExtensionsIpcPort` / `createRuntimeDiagnosticsIpcPort` 非 Tauri 降级端口；`McpSettingsView` 已挂载全部新生命周期面板；`sessionsStore` 已启用 `deletedSessions` 墓碑过滤。
 - **P4-4 复算与门禁**：`node scripts/audit-next-ipc.mjs --ref 901acaec --json` 复算去重 IPC 从 **156/556 (28.1%)** → **215/556 (38.7%)**（**+59**，0 移除，剩余 **341**）；`npm run verify:next` 通过（`typecheck:next` 0 错误、`verify:ipc` 556/556、`verify:arch` 238 文件 0 违规、`verify-next-build` OK）；P4 定向测试 **23/23**（8 suites）；`npm test` **303 文件 / 4484 项：4482 通过、0 失败、2 跳过**（45.36s）。**正式包保持回滚 `83258131…dee4f`，暂不打包**。
 
+### P5-4、UI-4/UI-6 与 UI-7 合入（`4a04d9ae..2e35dbbd`，2026-12-19）
+
+- **提交窗口核数（git 实测）**：`4a04d9ae..HEAD` 共 **23 提交 / 7 合并**；其中 `4fe64790..HEAD` 共 **15 提交 / 7 合并**（UI-7A/B/C/D/E/F 六分支提交与 6 个 merge + 总合并 `2e35dbbd` + 合并后修复 `d03ff244`、`1bcb1e16`），`4a04d9ae..4fe64790` 8 提交为 UI-4A/B/C 3 提交 + UI-6 终端/Desktop 视觉修正 5 提交。
+- **UI-7 合并内容**：`2dbf8638` UI-7A 设置页（16 项设置页与搜索/弹窗/保存链路，新增 `office_addin_status` 调用）；`8b804adb` UI-7B 顶栏模式、菜单与会话侧栏（9 文件）；`aa56d1be` UI-7C 双模式对话正文、输入区、能力与模型弹层及阅读设置（14 文件）；`07c01108` UI-7D 工作台与工具面板；`b46c6941` UI-7E 快捷键页与真实改键；`246d8668` UI-7F Plan 只读方案与显式确认执行；以及 `d03ff244`（接入 UI-7B 新增菜单动作并保持快捷键页无空行）、`1bcb1e16`（改键录入时 Esc 只取消录入不关闭设置页）。
+- **UI-7 测试与点测边界**：审核直跑 UI-7 相关 4 个测试文件（`settings-page.test.mjs`、`shortcuts-tab.test.mjs`、`ui7d-workbench.test.mjs`、`plan-mode-next.test.mjs`）**39/39 通过**，以源码文本断言为主；**UI-7B（9 文件）与 UI-7C（14 文件）没有新增任何测试文件**。审核在 Web 预览只点测了输入框执行方式菜单（Ask/Agent/Plan 鼠标、方向键、回车、Esc、390 窄屏、0 报错）与「语气与压缩」弹层；涉及 79 个文件的设置页、顶栏菜单、快捷键改键、Plan 执行按钮与工作台面板**未逐个点测**，Plan「只读方案 → 显式确认执行」需真实网关未实测。**不能把 UI-7 记为真机或全量交互验收通过。**
+- **2e35dbbd 基线实测与引用（审核 2026-12-19 + 本组复核）**：`npm test` **4567 项 / 0 失败**（审核在主仓有 `dist-src`：4566 通过 / 1 跳过；本组在无 `dist-src` 的干净 worktree 实测：4565 通过 / 2 跳过，额外跳过项为需 `dist-src` 的 Vite 源码构建散文守卫）；`npm run verify:next`：`tsc` 0 错误、`verify:ipc` 556/556、`verify:arch` **275 文件 0 违规**、`verify-next-build` OK（本组实测）；`cargo test --locked --lib` **994 通过 / 0 失败 / 27 忽略**（审核引用，本组未重跑）；`audit-next-ipc.mjs --json` **231/556（41.5%）**（本组实测，新增 `office_addin_status`）；工具目录逐个探针 **13/92（14.1%）** 完整实现、`browser` 部分 20/58（缺 38）、78 未实现（本组实测，内存桩）。
+- **离线门禁三组数字（必须区分实测/模拟与环境）**：
+  - 物理残留旧 `product/app/dist` 环境：**rc=1，135 文件，Python 1074/1083 + Node 19 = 1093/1102，25 个唯一失败文件**（审核/隔离副本实测，`/tmp/ol-c-1797687511/baseline/run-with-old-dist.log`）；
+  - 无 `product/app/dist` 的真实干净树（`2e35dbbd`）：**rc=0，104 文件，Python 1051/1051 + Node 19 = 1070/1070**，`test_runtime.py` **5/5**（本组在隔离 worktree 实测；审核 `/tmp/ol-c-1797687511/baseline/run-no-dist.log` 同口径）；
+  - 脚本模拟走无 dist 分支（物理上仍保留旧 dist）：**104 文件，Python 1053/1053 + Node 19 = 1072/1072**；差异 2 来自 `test_runtime.py` 因 `app/dist` 仍存在而跑 **7/7**（多跑 `rollback.mjs`、`rounds.mjs` 两组）。**模拟值不可写成真实无 dist 实测。**
+- **整合分支实测（`audit-O-*`，基线 `2e35dbbd` 合入 F/B/L2/C3；共享状态与 MANIFEST 由总整合另行刷新）**：旧 `product/app/dist` 已被 `run_offline.sh` 静态忽略，无 dist 与残留旧 dist 两种隔离副本逐项一致：**rc=0，105 文件，Python 1061/1061 + Node 19 = 1080/1080，下限 105/1080 ALL GREEN**；`test_runtime.py` 固定 7/7 并分组标示：`next 1/1`（`rollback.mjs`，Next 账本/工具循环契约）、`historical-archive 5/5`（仍执行归档脚本的历史回归，强制阻断但不计为 Next 通过）、`legacy-runtime 1/1`（`rounds.mjs`，旧 `release/frontend/agent` 运行时）。上方三组数字为 F 组 `2e35dbbd` 单组基线记录，保留作历史基线，不代表整合后现状。
+- **旧轨归档实数**：`design/archive/legacy-frontend-patch/patches/` 实有 **23 个** `patch_*.py`、`scripts/` 实有 **14 个** `ol_*.js`；原 `prepare_dist.sh` 第 24 个补丁 `product/release/managed_bootstrap/patch_managed_models.py` 属 managed_bootstrap，未归档。旧补丁链与 `source-release/` 已退役。
+- **分支与授权事实**：`current.json` 的 `branch_freeze.approved_by` 记录 2026-12-18 用户授权解冻 `dev`、快进合入 `feat/skills-delivery-bundle` 并推送 `origin/dev`（当次授权，不延续）；本地 `dev` 与本地跟踪引用 `origin/dev` 同为 `b46392ec`（含切流提交 `8a793bd3`、`3f952e9a`，不含 `2e35dbbd`，`HEAD` 领先 `dev` 52 提交）；本地跟踪 `origin/feat/frontend-pure-source` 为 `901acaec`（`HEAD` 领先 31 提交）；未联网 `fetch`，不代表远端实时；`main`/`origin/main` 冻结于 `6dc2a70e`。不把本地跟踪引用写成违规或远端实时状态。
+
 ## 4. 剩余工作与试驾门槛
 
-1. **已验证**：回环零外发环境下 7 大 SSE 全链路（流式、鉴权、审批门禁、真实落盘与验证证据、子代理、TCP 断流中文续传与草稿恢复、附件/重发/自动标题、Ask 只读）、DAP 会话生命周期与错误透传、运行当前文件安全转义、LSP 12/12 JSON-RPC 往返与 Disposable 清理、Git 进阶 13 条、MCP 完整生命周期 9 条、`ext_*` 7/7、会话墓碑防删复活与清单/渲染缓存、诊断中心（含加密钥匙与 compat 占位诚实提示）、产物与文档工具、受管网关与三类受保护文档冲突保护、双模式切换与动态端口文案。
-2. **仍未接通的主要高频领域（剩余 341 条 IPC）**：SSH 远程（`ssh_*` 7 条）、代理抓包（`proxy_available`/`ca_path`/`start`/`stop` 4 条）、浏览器调试/镜像/Firefox（`olb_*`/`browser_firefox_*`/`browser_mirror_*` 等 39 条）、移动端模拟器（`mobile_*` 11 条）、多媒体/生图/音视频处理（9 条：`generate_image_chat`/`generate_voice`/`run_ffmpeg`/`transform_image`/`align_sprite_sheet` 等）、数据库查询（`db_query` 1 条）、桌面自动化与系统级控制（`automation_call`/`system_*`/`ui_*`/`read_screen` 等 17 条）、插件市场在线搜索/安装（`marketplace_*` 3 条）及语音输入。
-3. **仍需打包 / 真机补验（绝不虚报通过）**：真实付费/本地模型效果、系统文件选择器（含 `.zip` 筛选）、系统原生拖放、失焦通知权限、真实 LSP 服务安装与诊断红线、MCP OAuth 浏览器授权与 Elicitation、Git Clone 真实仓库切换、macOS TCC 权限跳转；另需真机验证搜索替换、快搜、Git 与 Worktree、终端复活、Workflow 和 Skills。确认初步可用后再评估打包，切流须用户亲自试用确认。
-4. 更新通道缺发布端点，仍需验证签名、升级及重启。构建仍有公共桶静态与动态导入重叠的 `INEFFECTIVE_DYNAMIC_IMPORT` 提示。
+1. **已验证**：回环零外发环境下 7 大 SSE 全链路（流式、鉴权、审批门禁、真实落盘与验证证据、子代理、TCP 断流中文续传与草稿恢复、附件/重发/自动标题、Ask 只读）、DAP 会话生命周期与错误透传、运行当前文件安全转义、LSP 12/12 JSON-RPC 往返与 Disposable 清理、Git 进阶 13 条、MCP 完整生命周期 9 条、`ext_*` 7/7、会话墓碑防删复活与清单/渲染缓存、诊断中心（含加密钥匙与 compat 占位诚实提示）、产物与文档工具、受管网关与三类受保护文档冲突保护、双模式切换与动态端口文案。以上为单测/隔离原生开发验收，不等于完整桌面闭环。
+2. **仍未接通的主要高频领域（剩余 325 条 IPC；Agent 工具面 13/92 完整实现）**：Agent 工具目录中 78 个未实现（含 `git`、`terminal`、`mcp_server`/`mcp:*`、`fs`、`knowledge_search`、`read_skill`/`save_skill`/`load_guide`、`db_query`、`lsp`、`debug_control`、`http_request`、`generate`、`design`、`test_flow`、`workflow` 等，部分为名称错位）；`browser` 58 action 缺 38；IPC 侧剩余 325 条中包括浏览器调试/镜像/Firefox（`olb_*`/`browser_firefox_*`/`browser_mirror_*` 等 39 条）、移动端模拟器（`mobile_*` 11 条）、多媒体/生图/音视频处理（9 条）、桌面自动化与系统级控制（`automation_call`/`system_*`/`ui_*`/`read_screen` 等 17 条）及语音输入。SSH、代理抓包、数据库工具、在线扩展市场已在 P5 接入 IPC，但真实主机/网络/文件选择器仍待真机验证。
+3. **阶段完成度边界**：Phase 1 主体完成但 `initLocale()`/`loadMonacoNls()` 为本地化空桩、语言开关只存偏好（P1-7）；Phase 2 部分完成（工具面 13/92）；Phase 3 代码已合入但**未真机验收**；Phase 4 切流后已回滚，旧链退役，**禁止未经用户明确指令重新打包/重装/切流**。
+4. **仍需真机补验（绝不虚报通过）**：真实付费/本地模型效果、系统文件选择器（含 `.zip`/`.sqlite` 筛选）、系统原生拖放、失焦通知权限、真实 LSP 服务安装与诊断红线、MCP OAuth 浏览器授权与 Elicitation、Git Clone 真实仓库切换、macOS TCC 权限跳转、SSH 真实主机/钥匙串、mitmproxy 抓包与在线扩展市场网络请求；另需真机验证搜索替换、快搜、Git 与 Worktree、终端复活、Workflow、Skills、UI-7 各页面交互与 Plan 执行。确认初步可用后再评估打包，切流须用户亲自试用确认。
+5. 更新通道缺发布端点，仍需验证签名、升级及重启。构建仍有公共桶静态与动态导入重叠的 `INEFFECTIVE_DYNAMIC_IMPORT` 提示。

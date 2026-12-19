@@ -6,6 +6,8 @@ source_of_truth: product/app/src-tauri/src/rea_module.rs
 
 # ADR-006：内置可选 REA 逆向取证模块（外置 MCP 编排 + 三道安全护栏 + 同轮动态工具同步）
 
+> **现状注记（2026-12-19）**：本文所述 `ol_rea_module.js` / `patch_rea_mcp_hooks.py` / `prepare_dist.sh` 为旧补丁链历史实现，旧链已退役归档；当前纯源码实现位于 `product/app/src-next/features/rea/` 与 `product/app/src-tauri/src/rea_module.rs`，旧 `prepare_dist.sh` 不再可执行。
+
 ## 背景与取舍
 
 1. OpenLumind 需要面向无源码成品（原生 Mach-O/ELF/PE 二进制、Electron/JS 打包产物、抓包/Trace、固件与模型文件）的结构化取证能力。开源项目 `morluto/rea`（`rea-agents@7.0.0`，MIT）具备 19 个分析家族与 Canonical Evidence 证据账本，但强依赖宿主机 Node.js（`^22.23.4 || ^24.22.1 || >=26.12.1`）及 44 个 npm 依赖（含原生插件）。

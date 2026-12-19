@@ -69,7 +69,7 @@ const RESPONSE_DEADLINE_HEADER: &str = "x-ide-response-deadline-ms";
 /// 的预算恒为零 —— 那台机器上每一次请求都在发往上游之前就被判死，而且永远如此，两边
 /// 日志里都看不出为什么。相对预算不牵涉时钟比对，网关优先采信它。
 const RESPONSE_BUDGET_HEADER: &str = "x-ide-response-budget-ms";
-const MICHAEL_GATEWAY_HEALTH_URL: &str = "http://127.0.0.1:8787/health";
+fn gateway_health_url() -> String { format!("{}/health", crate::runtime_profile::base()) }
 const GATEWAY_TRANSPORT_KEEPALIVE_INTERVAL: Duration = Duration::from_secs(50);
 const GATEWAY_TRANSPORT_WARMUP_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -113,8 +113,6 @@ static MSE: LazyLock<crate::mse::MseClient> = LazyLock::new(|| {
     crate::mse::MseClient::new(vec![])
 });
 
-const GATEWAY_BASE: &str = "http://127.0.0.1:8787";
-
 async fn warm_gateway_transport_once(client: &reqwest::Client, url: &str) {
     let _ = client
         .head(url)
@@ -145,7 +143,7 @@ fn is_our_gateway(base_url: &str) -> bool {
         return false;
     }
     match (url.scheme(), url.host_str()) {
-        ("http", Some("127.0.0.1")) => url.port_or_known_default() == Some(8787),
+        ("http", Some("127.0.0.1")) => crate::local_brain::is_local(base_url),
         ("https", Some("mrday.one")) => {
             url.port_or_known_default() == Some(443) && url.path().starts_with("/v1")
         }
@@ -158,10 +156,10 @@ fn is_our_gateway(base_url: &str) -> bool {
 pub(crate) fn start_gateway_transport_warmup() {
     tauri::async_runtime::spawn(async {
         loop {
-            warm_gateway_transport_once(&HTTP, MICHAEL_GATEWAY_HEALTH_URL).await;
+            warm_gateway_transport_once(&HTTP, &gateway_health_url()).await;
             // 顺便建立/续期 MSE 会话。
             if !MSE.is_active() {
-                if let Err(e) = MSE.establish(&HTTP, GATEWAY_BASE).await {
+                if let Err(e) = MSE.establish(&HTTP, &crate::runtime_profile::base()).await {
                     tracing::warn!("MSE establish: {e}");
                 }
             }
@@ -1690,7 +1688,7 @@ async fn post_chat_once(
                     Ok(resp) if resp.status() == reqwest::StatusCode::CONFLICT => {
                         tracing::warn!("MSE: 服务端返回 409 (rekey)，重新建立会话并加密重试");
                         MSE.invalidate();
-                        if let Err(e) = MSE.establish(client, GATEWAY_BASE).await {
+                        if let Err(e) = MSE.establish(client, &crate::runtime_profile::base()).await {
                             return Err(format!("MSE re-establish failed after rekey: {e}"));
                         }
                         // 会话已刷新，重新走一遍加密发送
@@ -2503,7 +2501,7 @@ mod ide_header_tests {
     fn gateway_transport_keepalive_stays_in_the_background_window() {
         assert!(GATEWAY_TRANSPORT_KEEPALIVE_INTERVAL >= Duration::from_secs(45));
         assert!(GATEWAY_TRANSPORT_KEEPALIVE_INTERVAL <= Duration::from_secs(60));
-        assert_eq!(MICHAEL_GATEWAY_HEALTH_URL, "http://127.0.0.1:8787/health");
+        assert_eq!(gateway_health_url(), "http://127.0.0.1:8787/health");
     }
 
     #[test]

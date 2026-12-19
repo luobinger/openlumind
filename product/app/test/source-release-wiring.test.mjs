@@ -45,7 +45,12 @@ test("tauri.conf.json 默认构建链已切流至 ../dist-next", () => {
   assert.equal(tauriConf.build?.frontendDist, "../dist-next");
   assert.equal(tauriConf.build?.devUrl, "http://127.0.0.1:5175");
   assert.equal(tauriConf.build?.beforeDevCommand, "npm run dev:next -- --host 127.0.0.1 --port 5175 --strictPort");
-  assert.equal(tauriConf.build?.beforeBuildCommand, "npm run build:next");
+  const hook = tauriConf.build?.beforeBuildCommand ?? "";
+  assert.match(hook, /next_acceptance_gate\.sh/,
+    "beforeBuildCommand 必须接入 Next 验收门禁，否则直接 tauri build 会绕过正式构建保护");
+  assert.match(hook, /&&\s*npm run build:next\s*$/, "beforeBuildCommand 仍须产出 dist-next");
+  assert.ok(hook.indexOf("next_acceptance_gate.sh") < hook.indexOf("npm run build:next"),
+    "验收门禁必须先于 build:next 执行");
   assert.equal(tauriConf.identifier, "ai.openlumind");
   assert.equal(tauriConf.productName, "OpenLumind");
 });

@@ -471,7 +471,11 @@ pub(crate) fn collect_workspace_facts(root: &Path) -> Result<WorkspaceFacts, Str
 
 // ---- real autonomous turn: call the local brain gateway with project context and record evidence ----
 fn gateway_base() -> String {
-    std::env::var("OPENLUMIND_GATEWAY").unwrap_or_else(|_| "http://127.0.0.1:8787/v1".to_string())
+    let local = format!("{}/v1", crate::runtime_profile::base());
+    if crate::runtime_profile::is_next() {
+        return local;
+    }
+    std::env::var("OPENLUMIND_GATEWAY").unwrap_or(local)
 }
 fn agent_model() -> String {
     std::env::var("UPSTREAM_MODEL").unwrap_or_else(|_| "grok/grok-4.7@500k".to_string())

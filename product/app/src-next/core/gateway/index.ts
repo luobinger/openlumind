@@ -52,6 +52,16 @@ export {
   readOpenLumindRuntime,
   type OpenLumindRuntimeConfig,
 } from "./runtimeAuth";
+export {
+  NEXT_GATEWAY_BASE_URL,
+  RUNTIME_PROFILE_MARKER_KEY,
+  defaultGatewayBaseUrl,
+  defaultGatewayHealthUrl,
+  readRuntimeProfile,
+  sharesGatewayOrigin,
+  validateConfiguredGatewayBaseUrl,
+  type OpenLumindRuntimeProfile,
+} from "./runtimeProfile";
 export { GatewayStreamProtocolError } from "./streamProtocol";
 export { parseSseStream } from "./sse";
 export { DEFAULT_MAX_STREAM_RESUMES, executeResumableSseStream } from "./streamResume";

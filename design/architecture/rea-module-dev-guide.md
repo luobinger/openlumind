@@ -6,9 +6,11 @@ source_of_truth: product/app/src-tauri/src/rea_module.rs
 
 # OpenLumind 内置可选模块：REA 逆向取证开发者文档
 
-> **文档状态**：已实现并完成 `OpenLumind Dev.app` 真窗口验收，已合入 `dev`（`active`，对应 [需求文档 PRD](rea-module-prd.md)、[阶段 0 验证清单](rea-module-phase0-checklist.md) 与 [ADR-006](../decisions/ADR-006_optional-rea-mcp-module.md)）  
-> **适用范围**：`product/app/src-tauri/`、`product/release/frontend/`、`product/scripts/prepare_dist.sh`、`product/recon/`  
-> **前置红线**：严禁只改 `product/app/src/` 而不改 `product/release/frontend/`（正式包前端真源见 [`AGENTS.md`](../../AGENTS.md)）；严禁擅自重装 `~/Applications/OpenLumind.app`；严禁触碰 `~/.lumind` 与 `~/.mrdayone`。
+> **现状注记（2026-12-19）**：旧补丁链（`prepare_dist.sh`、`patch_rea_mcp_hooks.py`、`ol_rea_module.js`）已退役归档，本文对旧链的接线/测试命令仅作历史参考；当前纯源码实现位于 `product/app/src-next/features/rea/` 与 `product/app/src-tauri/src/rea_module.rs`，发布链为 `src-next/` -> `dist-next/`（见 [`AGENTS.md`](../../AGENTS.md)）。
+>
+> **文档状态**：已实现并完成 `OpenLumind Dev.app` 真窗口验收，已合入 `dev`（`active`，对应 [需求文档 PRD](rea-module-prd.md)、[阶段 0 验证清单](rea-module-phase0-checklist.md) 与 [ADR-006](../decisions/ADR-006_optional-rea-mcp-module.md)）
+> **适用范围**：`product/app/src-tauri/`、`product/app/src-next/`、`product/recon/`（旧链归档路径仅历史参考）
+> **前置红线**：严禁只改 `product/app/src/` 而不改正式前端源码 `product/app/src-next/`（正式包前端真源见 [`AGENTS.md`](../../AGENTS.md)）；严禁擅自重装 `~/Applications/OpenLumind.app`；严禁触碰 `~/.lumind` 与 `~/.mrdayone`。
 
 ---
 
@@ -32,7 +34,7 @@ product/
     └── prepare_dist.sh            # [微调] 拷贝 ol_rea_module.js、注入 index.html、执行 patch_rea_mcp_hooks.py 及 --check 校验
 ```
 
-> **为什么不动 `product/local_brain_gateway/brain.py`？**  
+> **为什么不动 `product/local_brain_gateway/brain.py`？**
 > [`local_skills.py`](../../product/local_brain_gateway/local_skills.py#L111-L126) 每次调用 `list_skills()` 都会实时扫描 `~/.openlumind/skills/`。只要 REA 模块开启时通过既有 [`skills_write_file`](../../product/app/src-tauri/src/mcp.rs#L3185) 写入 Skill、关闭时通过 [`skills_delete`](../../product/app/src-tauri/src/mcp.rs#L3214) 删除 Skill，网关就能自动完成条件化挂载与卸载，零耦合。
 
 ---
@@ -186,7 +188,7 @@ pub struct ReaEnvProbe {
 
 ### 4.2 冻结前端最小补丁：`patch_rea_mcp_hooks.py`
 
-> 遵循 OpenLumind 既有的补丁纪律（参照 [`patch_close_to_background.py`](../../design/archive/legacy-frontend-patch/patches/patch_close_to_background.py) 与 [`patch_replay.py`](../../design/archive/legacy-frontend-patch/patches/patch_replay.py)）：冻结前端是 Vite + `javascript-obfuscator` 混淆产物（固定快照 `main-DJf8tMan.js`），补丁必须采用**精确唯一锚点替换 + `--check` 校验 + 变更时 fail-fast 拒绝打包 + 独立单测**，绝不模糊正则大面积改写。  
+> 遵循 OpenLumind 既有的补丁纪律（参照 [`patch_close_to_background.py`](../../design/archive/legacy-frontend-patch/patches/patch_close_to_background.py) 与 [`patch_replay.py`](../../design/archive/legacy-frontend-patch/patches/patch_replay.py)）：冻结前端是 Vite + `javascript-obfuscator` 混淆产物（固定快照 `main-DJf8tMan.js`），补丁必须采用**精确唯一锚点替换 + `--check` 校验 + 变更时 fail-fast 拒绝打包 + 独立单测**，绝不模糊正则大面积改写。
 > **阶段 0 前置核验（P0-9）**：已初查 `main-DJf8tMan.js` 中 `mcp_rediscover`（count=1）与 `readOnlyHint`（count=1）为唯一明文出现，但 `mcp_take_changes` 位于混淆字符串表中；正式编码前必须在阶段 0 的 P0-9 中完整核实两处锚点的精确上下文与可维护性（并优先评估能否通过 `window.__TAURI_INTERNALS__.invoke` 外层包装减少混淆锚点面）。
 
 已最终落地 **5 条全局唯一精确锚点补丁**（均通过 `test_rea_mcp_hooks.py` 逐条回退变异守卫与 `node --input-type=module --check` 语法校验）：
@@ -254,7 +256,7 @@ description: 仅在分析无源码或已打包成品（原生二进制、Electro
 | :--- | :--- | :--- |
 | **Rust 单测** | `is_supported_node_version` 边界（22.23.3/22.23.4/23.0.0/24.22.0/24.22.1/25.0.0/26.12.0/26.12.1）、版本号白名单正则防注入、路径逃逸拒绝、`reconcile_on_startup` 崩溃自愈、退出自动关闭幂等性 | `cd product/app/src-tauri && cargo test --locked --lib rea_module` |
 | **前端单测** | `ol_rea_module.js` 状态机流转、合并写 `mcp.json` 不丢其他服务、`annotation-gated` 审批分流（`readOnlyHint: true` 放行 / 缺失或 `false` 必拦截）、`discover_tools` 触发即时重发现 | `node --test product/release/frontend/test_rea_module.mjs` + `cd product/app && npm test` |
-| **发布包校验** | `prepare_dist.sh` 幂等重跑、`--check` 校验、前后端 IPC 命令对齐检查（`test_ipc_command_parity.py`） | `bash product/scripts/prepare_dist.sh && bash product/scripts/prepare_dist.sh --check` |
+| **发布包校验** | 纯源码发布链校验：`npm run verify:next`（含 `verify:ipc` 556/556 与架构门禁）、`install_app.sh build` 产包校验 | `cd product/app && npm run verify:next`（旧 `prepare_dist.sh` 已归档退役，不再可执行） |
 | **全仓离线门禁** | SSOT 一致性、活跃文档 0 断链、Frontmatter 规范、网关协议与仓库卫生 | `bash product/recon/run_offline.sh` |
 
 > **收尾纪律**：正式功能合入时，同步新增 `design/decisions/ADR-006_optional-rea-mcp-module.md`，将本组文档 `status` 由 `draft` 升级为 `active`，并按 [`AGENTS.md`](../../AGENTS.md) 更新 `current.json` 与 `HANDOFF.md`。未经用户当轮明确指令，不执行 `install_app.sh install`。

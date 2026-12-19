@@ -9,7 +9,7 @@
 | :--- | :--- |
 | AI Agent 全仓工作规范 | [`AGENTS.md`](AGENTS.md)（权威入口顺序、多 Agent 无缝衔接、归档禁读、测试与不擅自重装硬边界） |
 | 多 Agent 实时交接看板 | [`design/status/HANDOFF.md`](design/status/HANDOFF.md)（源码 vs 已装包差集、分支同步状态、禁动目录） |
-| 架构决策记录（ADR） | [`design/decisions/`](design/decisions/README.md)（`ADR-001`..`ADR-008` 记录关键技术取舍与 `Supersedes` 关系） |
+| 架构决策记录（ADR） | [`design/decisions/`](design/decisions/README.md)（`ADR-001`..`ADR-009` 记录关键技术取舍与 `Supersedes` 关系） |
 | 桌面窗口与构建脚本 | [`product/scripts/install_app.sh`](product/scripts/install_app.sh)（正式安装路径 `~/Applications/OpenLumind.app`；无明确指令不重装） |
 | 桌面壳（Rust / Tauri v2） | [`product/app/src-tauri`](product/app/src-tauri)（二进制 `lumind-ide`，含 `net_guard.rs`、`embedded_browser.rs`、`local_crypto.rs`） |
 | 发布前端源码与桥接层 | [`product/app/src-next/`](product/app/src-next/)、`npm run build:next` -> `product/app/dist-next/`（旧补丁链已归档至 [`design/archive/legacy-frontend-patch/`](design/archive/legacy-frontend-patch/README.md)） |
@@ -17,7 +17,7 @@
 | 浏览器扩展与宿主 | [`product/openlumind_browser`](product/openlumind_browser) |
 | DocAgent 文档流水线 | [`product/tools/doc_agent/`](product/tools/doc_agent/)、覆盖率基线 [`doc_coverage_baseline.md`](design/status/doc_coverage_baseline.md) |
 | 官网（新版 OpenLumind） | [`website/`](website/)（`product/app/website/` 仅为历史测试夹具） |
-| 回归测试与门禁 | [`product/recon/run_offline.sh`](product/recon/run_offline.sh)、`cd product/app && npm test`、`cd product/app/src-tauri && cargo test --locked --lib` |
+| 回归测试与门禁 | [`product/recon/run_offline.sh`](product/recon/run_offline.sh)、`cd product/app && npm test`、`cd product/app && npm run verify:next`、`cd product/app/src-tauri && cargo test --locked --lib` |
 | 状态单一事实源 | [`design/status/current.json`](design/status/current.json)、[`design/status/构建与运行状态.md`](design/status/构建与运行状态.md) |
 | 开发文档集与运维清单 | [`design/README.md`](design/README.md)、[`design/development/README.md`](design/development/README.md)、[`design/ops/发布与回滚清单.md`](design/ops/发布与回滚清单.md) |
 | 发布工作流 | [Apple Silicon 打包](.github/workflows/ide-package.yml)、[离线检查](.github/workflows/recon-offline.yml) |
@@ -26,7 +26,7 @@
 
 - **产品基线**：**v1.2.0**（基于完整对齐的技术架构并合入调研前置行为双层驱动与主线程连搜隔离硬护栏，当前源码已完成路线 B1：`mdo 0.14.32` 前端基线换代与 Tier-1 IPC 收口，并叠加 B2 Wave 1–3：安全加固、终端/代理/AI 传输、网关自愈与模型生态、Code Map、桌面宿主上下文与浏览器会话隔离；二进制 `lumind-ide`，bundle id `ai.openlumind`）；实时已装包 SHA、回滚点、测试通过数与源码差集统一以单一事实源 [`design/status/current.json`](design/status/current.json) 与 [`design/status/HANDOFF.md`](design/status/HANDOFF.md) 为准。
 - **最新里程碑**：
-  - [前端纯源码化重构 Phase 4 切流与正式覆盖安装收口](design/status/session_log_2026-12-19_前端纯源码化重构Phase4切流与正式覆盖安装收口.md)（完成 Phase 0–4 全量收口：Phase 4-B2 默认构建链切流 `src-next/` -> `dist-next/` 与旧补丁链归档 `8a793bd3`、Phase 4-C 数据备份与 `~/Applications/OpenLumind.app` 正式覆盖安装、Phase 4-D 状态文档收口、`dev` 快进合并与 `origin/dev` / `origin/feat/frontend-pure-source` 同步推送、`main` 保持冻结；指纹与回滚点见 [`current.json`](design/status/current.json)）。
+  - [前端纯源码化重构 Phase 4 切流与正式覆盖安装收口](design/status/session_log_2026-12-19_前端纯源码化重构Phase4切流与正式覆盖安装收口.md)（**切流后已回滚**：初次切流包因真实桌面端仍含演示桩，`~/Applications/OpenLumind.app` 已回滚至上一版可用正式版，详见 [`current.json`](design/status/current.json)；Phase 4-B2 默认构建链切流 `src-next/` -> `dist-next/`，旧补丁链按现有审核计归档 23 个 `patch_*.py` + 14 个 `ol_*.js` 并退役；当前源码 `feat/frontend-pure-source` @ `2e35dbbd`，IPC 静态业务调用 231/556（新增 `office_addin_status`），Agent 工具面 13/92（14.1%）另计，不代表全产品覆盖；Phase 1 本地化空桩、Phase 2 部分完成、Phase 3 未真机验收；分支与授权事实见 [`current.json`](design/status/current.json) 与 [`HANDOFF.md`](design/status/HANDOFF.md)）。
   - [游戏链路对齐与统一装包收口](design/status/session_log_2026-12-18_游戏链路对齐与V3配色及成品验收统一装包收口.md)（`10dc9af1` 清理 252 MB `runs/` 并加入 `.gitignore`，合入本地 CC0 资产目录、8 套游戏模板、Sprite Sheet 后端与 Blender/Godot 技能修复；`run_offline.sh` `135 files / 1206/1206 ALL GREEN`，统一重编覆盖安装 `~/Applications/OpenLumind.app` 并通过 `/health` 200 与 `_MEI` 实包核验；随后已快进合入 `dev` 并推送至 `origin/dev`（`390dee6e`），原 `feat/skills-delivery-bundle` 与临时 worktree/stash 已清理，`main` 仍冻结；指纹与回滚点见 [`current.json`](design/status/current.json)）。
   - [记忆系统 M1/M2/M3/M4 修复、凭据扫描与覆盖安装收口](design/archive/sessions/session_log_2026-12-18_记忆系统M1M2M3M4修复与覆盖安装收口.md)（`e450e885` 移植 M1/M2/M4 记忆策略与批处理修复及凭据扫描/去重门槛；`68650958` 修复 M3 辅助请求协议转换；TDD 反证 40/4、记忆专项 52/0/1、`npm test` 4160/0/2、Rust `mcp::tests` 62/0/2、`stream_timeout_tests` 55/55、`test_openai_responses.py` 28/28、真实 `dist` A06/A07 仿真通过；覆盖安装与真机 `/health` 200 及用户端到端验收通过，现已随 `dev` 同步至 `origin/dev`；指纹与回滚点见 [`current.json`](design/status/current.json)）。
   - [存档镜像契约与会话自动交接/窗口修复及覆盖安装收口](design/archive/sessions/session_log_2026-12-18_存档镜像与会话交接修复及覆盖安装收口.md)（`401ddf83` 对齐 `chat_mirror_write/read` IPC、隔离加密恢复镜像与脱敏错误诊断；`e476272a` 默认关闭自动重开、明确 `hand_off_to_session` 指令契约与尊重自定义模型 `reportedContext`；全量离线 `133` 文件 `1189/1189 ALL GREEN`、`npm test` `4154/0/2`、`test_brain` `383/383`，并自干净隔离 worktree 完成覆盖安装与真机冒烟；指纹与回滚点见 [`current.json`](design/status/current.json)，未 push、`dev`/`main` 冻结）。

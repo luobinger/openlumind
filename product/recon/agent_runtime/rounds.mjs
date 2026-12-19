@@ -5,8 +5,8 @@ import {readFileSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
-import {runtimeFor} from '../../app/dist/assets/agent/runtime.js';
-import {createJournal} from '../../app/dist/assets/agent/journal.js';
+import {runtimeFor} from '../../release/frontend/agent/runtime.js';
+import {createJournal} from '../../release/frontend/agent/journal.js';
 
 const command = 'node --test sum.test.mjs';
 const initial = 'export default (a,b)=>a-b;';
