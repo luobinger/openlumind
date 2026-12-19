@@ -1,100 +1,200 @@
 /**
- * 快捷键速查页签：
- * - 完整列出文件、对话、搜索、视图与系统级快捷键；
- * - 全 --ol-* 语义变量，零硬编码十六进制色值。
+ * 快捷键设置页签：
+ * - 与原版一致的单列键位表、逐项「修改」与「全部恢复默认」；
+ * - 录入阶段用 capture 监听吞掉按键，Esc 只取消录入，不关闭设置页；
+ * - 改键与重置写入 core/shortcuts 的持久化 store，全局分发器立即生效并跨重启保留。
  */
 
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import {
+  buildShortcutActionViews,
+  detectShortcutPlatform,
+  getDefaultShortcutBindingStore,
+  keyboardEventToShortcutCombo,
+} from "../../core/shortcuts";
 import type { SettingsTabComponentProps } from "./types";
+import "./ShortcutsTab.css";
 
-interface ShortcutItem {
-  readonly keys: string;
-  readonly label: string;
-  readonly description: string;
+const shortcutStore = getDefaultShortcutBindingStore();
+
+interface ToastState {
+  readonly id: number;
+  readonly text: string;
 }
-
-interface ShortcutGroup {
-  readonly title: string;
-  readonly items: readonly ShortcutItem[];
-}
-
-const SHORTCUT_GROUPS: readonly ShortcutGroup[] = Object.freeze([
-  {
-    title: "文件与对话",
-    items: [
-      { keys: "⌘O", label: "打开文件夹", description: "选择并登记新的工作区根目录" },
-      { keys: "⌘N", label: "新建对话", description: "创建新的 Agent 会话" },
-      { keys: "⌘S", label: "保存当前文件", description: "触发编辑器 CAS 安全写盘" },
-      { keys: "⌘W", label: "关闭当前标签", description: "关闭当前聚焦的编辑器或视图标签" },
-    ],
-  },
-  {
-    title: "搜索与导航",
-    items: [
-      { keys: "⇧⌘P", label: "命令面板", description: "检索并执行工作区命令" },
-      { keys: "⌘P", label: "文件快搜", description: "在当前工作区内模糊跳转文件" },
-      { keys: "⌘⇧F", label: "全局搜索", description: "在工作区全部文本中检索关键字" },
-    ],
-  },
-  {
-    title: "面板与视图",
-    items: [
-      { keys: "⌘L", label: "切换 AI 助手", description: "IDE 下显示或隐藏助手，智能模式下切换会话侧栏" },
-      { keys: "⌃⇧G", label: "打开 Git", description: "查看当前工作区版本控制" },
-      { keys: "⌘B", label: "切换侧栏", description: "展开或收起左侧导航栏" },
-      { keys: "⌘J", label: "切换终端", description: "展开或收起底部集成终端" },
-    ],
-  },
-  {
-    title: "系统与通用",
-    items: [
-      { keys: "⌘,", label: "打开设置", description: "打开全窗口设置页" },
-      { keys: "Esc", label: "关闭浮层 / 返回", description: "关闭菜单、弹窗或退出全窗口设置页" },
-    ],
-  },
-]);
 
 export function ShortcutsTab(_props: SettingsTabComponentProps) {
+  const snapshot = useSyncExternalStore(
+    shortcutStore.subscribe,
+    shortcutStore.getSnapshot,
+    shortcutStore.getSnapshot,
+  );
+  const platform = useMemo(() => detectShortcutPlatform(), []);
+  const rows = useMemo(
+    () => buildShortcutActionViews(snapshot.overrides, platform, snapshot.explorerEnabled),
+    [snapshot.overrides, platform, snapshot.explorerEnabled],
+  );
+  const [recordingActionId, setRecordingActionId] = useState<string | null>(null);
+  const [busyActionId, setBusyActionId] = useState<string | null>(null);
+  const [resetting, setResetting] = useState(false);
+  const [toast, setToast] = useState<ToastState | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    void shortcutStore.ensureHydrated();
+  }, []);
+
+  useEffect(
+    () => () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    },
+    [],
+  );
+
+  const showToast = useCallback((text: string) => {
+    setToast({ id: Date.now(), text });
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null);
+      toastTimerRef.current = null;
+    }, 1900);
+  }, []);
+
+  const commitRebind = useCallback(
+    async (actionId: string, combo: string) => {
+      setBusyActionId(actionId);
+      const result = await shortcutStore.rebindAction(actionId, combo);
+      setBusyActionId(null);
+      if (!result.ok) {
+        showToast(`保存快捷键失败：${result.error ?? "未知错误"}`);
+      }
+    },
+    [showToast],
+  );
+
+  useEffect(() => {
+    if (!recordingActionId) {
+      return;
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      event.preventDefault();
+      event.stopPropagation();
+      event.stopImmediatePropagation?.();
+      if (event.isComposing || event.keyCode === 229) {
+        return;
+      }
+      if (event.key === "Escape") {
+        setRecordingActionId(null);
+        return;
+      }
+      const combo = keyboardEventToShortcutCombo(event, platform);
+      if (!combo) {
+        return;
+      }
+      const actionId = recordingActionId;
+      setRecordingActionId(null);
+      void commitRebind(actionId, combo);
+    };
+    window.addEventListener("keydown", handleKeyDown, true);
+    return () => window.removeEventListener("keydown", handleKeyDown, true);
+  }, [commitRebind, platform, recordingActionId]);
+
+  const handleReset = async () => {
+    if (resetting || busyActionId) {
+      return;
+    }
+    setRecordingActionId(null);
+    setResetting(true);
+    const result = await shortcutStore.resetAll();
+    setResetting(false);
+    if (result.ok) {
+      showToast("已恢复默认快捷键");
+    } else {
+      showToast("恢复默认快捷键失败");
+    }
+  };
+
+  const interactionBusy = busyActionId !== null || resetting;
+  const canEdit = snapshot.hydrated || snapshot.error !== null;
+
   return (
-    <div className="mx-auto flex w-full max-w-[880px] flex-col gap-5 pb-8">
-      <header className="border-b border-[var(--ol-line)] pb-3.5">
-        <h2 className="text-[22px] font-semibold leading-tight tracking-[-0.015em] text-[var(--ol-ink)]">
-          快捷键
-        </h2>
-        <p className="mt-1 text-[13px] text-[var(--ol-muted)]">
-          macOS 下使用 ⌘ 键，Windows / Linux 下对应 Ctrl 键；输入框内自动屏蔽普通单键快捷。
-        </p>
+    <div className="ol-shortcuts-page">
+      <header className="tool-head">
+        <h2>键盘快捷键</h2>
+        <p>查看并自定义快捷键。点击「修改」后按下新的组合键（按 Esc 取消）。</p>
       </header>
 
-      <div className="flex flex-col gap-4">
-        {SHORTCUT_GROUPS.map((group) => (
-          <section
-            key={group.title}
-            className="rounded-[12px] border border-[var(--ol-line)] bg-[var(--ol-card)] p-5"
-          >
-            <h3 className="mb-3 text-[14px] font-semibold text-[var(--ol-ink)]">
-              {group.title}
-            </h3>
-            <ul className="flex flex-col divide-y divide-[var(--ol-line)]">
-              {group.items.map((item) => (
-                <li
-                  key={item.keys}
-                  className="flex flex-wrap items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0"
-                >
-                  <div className="min-w-0">
-                    <div className="text-[13.5px] font-medium text-[var(--ol-ink)]">
-                      {item.label}
-                    </div>
-                    <div className="text-xs text-[var(--ol-muted)]">{item.description}</div>
-                  </div>
-                  <kbd className="inline-flex min-w-[48px] items-center justify-center rounded-[7px] border border-[var(--ol-line)] bg-[var(--ol-paper)] px-2.5 py-1 font-mono text-[12px] font-medium text-[var(--ol-ink)]">
-                    {item.keys}
-                  </kbd>
-                </li>
-              ))}
-            </ul>
-          </section>
-        ))}
+      {snapshot.error ? (
+        <div role="alert" className="ol-shortcuts-error">
+          {snapshot.error}
+        </div>
+      ) : null}
+
+      <div className="shortcuts-list">
+        {rows.map((row) => {
+          const isRecording = recordingActionId === row.actionId;
+          return (
+            <div className="shortcut-row" key={row.actionId}>
+              <div className="shortcut-row__label">
+                {row.label}
+                {row.custom ? (
+                  <span className="shortcut-row__badge">自定义</span>
+                ) : null}
+              </div>
+              <div className="shortcut-row__keys">
+                {row.unbound ? (
+                  <span className="shortcut-row__unbound">未绑定</span>
+                ) : (
+                  row.keycaps.map((key, index) => (
+                    <kbd key={`${row.actionId}-${index}-${key}`}>{key}</kbd>
+                  ))
+                )}
+              </div>
+              <button
+                className={`btn btn--sm shortcut-row__change${isRecording ? " is-recording" : ""}`}
+                data-shortcut-recording={isRecording ? "true" : undefined}
+                type="button"
+                disabled={!canEdit || (interactionBusy && !isRecording)}
+                onClick={() => {
+                  if (isRecording) {
+                    return;
+                  }
+                  setRecordingActionId(row.actionId);
+                }}
+              >
+                {isRecording ? "请按下按键…" : "修改"}
+              </button>
+            </div>
+          );
+        })}
       </div>
+
+      <div className="tool-actions settings-actions">
+        <button
+          className="btn"
+          type="button"
+          disabled={!canEdit || interactionBusy}
+          onClick={() => void handleReset()}
+        >
+          全部恢复默认
+        </button>
+      </div>
+
+      {toast ? (
+        <div className="toast is-visible" role="status" aria-live="polite">
+          {toast.text}
+        </div>
+      ) : null}
     </div>
   );
 }

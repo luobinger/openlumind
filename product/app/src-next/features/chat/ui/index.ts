@@ -48,8 +48,41 @@ export {
   type ContextRingTone,
 } from "./assistantMeta";
 export { AssistantHeader, type AssistantHeaderProps } from "./AssistantHeader";
+export { ReadingDialog, type ReadingDialogProps } from "./ReadingDialog";
+export {
+  applyReadingDialogDensity,
+  applyReadingDialogPreferencesToDocument,
+  normalizeReadingDialogPreferences,
+  readReadingDialogPreferences,
+  resolveReadingDialogDensity,
+  saveReadingDialogPreferences,
+  DEFAULT_READING_DIALOG_PREFERENCES,
+  READING_DIALOG_CODE_THEMES,
+  READING_DIALOG_DENSITIES,
+  READING_DIALOG_DENSITY_PRESETS,
+  READING_DIALOG_FONTS,
+  READING_DIALOG_GAPS,
+  READING_DIALOG_LEADINGS,
+  READING_DIALOG_PALETTES,
+  READING_DIALOG_SIZES,
+  READING_DIALOG_WIDTHS,
+  type ReadingDialogCodeTheme,
+  type ReadingDialogDensityPreset,
+  type ReadingDialogDensityValue,
+  type ReadingDialogFont,
+  type ReadingDialogGap,
+  type ReadingDialogLeading,
+  type ReadingDialogPalette,
+  type ReadingDialogPreferences,
+  type ReadingDialogSize,
+  type ReadingDialogWidth,
+} from "./readingPreferences";
 export { PixelMascot, type PixelMascotProps } from "./PixelMascot";
 export { MessageBubble, type MessageBubbleProps } from "./MessageBubble";
+export {
+  PlanExecutionAction,
+  type PlanExecutionActionProps,
+} from "./PlanExecutionAction";
 export { ChatComposer, type ChatComposerProps } from "./ChatComposer";
 export {
   ChatStreamView,

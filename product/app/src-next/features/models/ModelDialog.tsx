@@ -6,7 +6,7 @@
  * - 外包 <ErrorBoundary scope="model-dialog" />。
  */
 
-import { useState, useSyncExternalStore } from "react";
+import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { GatewayClient } from "../../core/gateway";
 import { ErrorBoundary } from "../../shared/ErrorBoundary";
 import { SolarIcon } from "../../shared/icons";
@@ -412,15 +412,15 @@ function ModelsWorkspace({
       )}
 
       <Tabs value={activeTab} onValueChange={setActiveTab}>
-        <div className="flex items-center justify-between gap-2">
-          <TabsList>
+        <div className="ol-models-toolbar flex items-center justify-between gap-2">
+          <TabsList className="ol-models-tabs">
             <TabsTrigger value="registry">模型注册表 ({snapshot.models.length})</TabsTrigger>
             <TabsTrigger value="editor">
               {form.editingId ? "编辑模型" : "新增自定义模型"}
             </TabsTrigger>
             <TabsTrigger value="discover">一键发现</TabsTrigger>
           </TabsList>
-          <div className="flex items-center gap-1.5">
+          <div className="ol-models-actions flex items-center gap-1.5">
             {(gatewayClient || onRefreshModels) && (
               <Button
                 type="button"
@@ -730,13 +730,13 @@ function ModelsWorkspace({
 export function ModelsSettingsView(props: ModelsSettingsViewProps) {
   return (
     <ErrorBoundary scope="model-dialog">
-      <div className="mx-auto flex w-full max-w-[880px] flex-col gap-4">
-        <header className="border-b border-[var(--border-subtle)] pb-3">
-          <h2 className="text-[20px] font-semibold text-[var(--text-primary)]">
-            模型与 0600 凭据库
+      <div className="ol-settings-hosted-page mx-auto flex w-full max-w-[880px] flex-col gap-4">
+        <header className="tool-head border-b border-[var(--border-subtle)] pb-3">
+          <h2 className="text-[22px] font-semibold leading-tight tracking-[-0.015em] text-[var(--ol-ink)]">
+            模型管理
           </h2>
-          <p className="mt-1 text-xs text-[var(--text-muted)]">
-            管理托管模型、自定义上游端点、上下文窗口与本机模型发现。
+          <p className="mt-1 text-[13px] text-[var(--ol-muted)]">
+            管理托管模型、自定义上游端点、上下文窗口与本机模型发现；原版按分组隐藏模型与安全认证筛选尚未接入。
           </p>
         </header>
         <ModelsWorkspace {...props} />
@@ -745,40 +745,207 @@ export function ModelsSettingsView(props: ModelsSettingsViewProps) {
   );
 }
 
-export function ModelDialog({
-  open,
-  onOpenChange,
+function QuickModelMenu({
   store,
   gatewayClient,
-  discoveryPort,
   onRefreshModels,
-  onTestConnection,
-}: ModelDialogProps) {
+  onManage,
+  onClose,
+}: Pick<ModelsSettingsViewProps, "gatewayClient" | "onRefreshModels"> & {
+  store: ModelStore;
+  onManage: () => void;
+  onClose: () => void;
+}) {
+  const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
+  const [selecting, setSelecting] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+
+  const handleSelectModel = async (modelId: string) => {
+    if (selecting) return;
+    if (modelId === snapshot.activeModelId) return onClose();
+    setSelecting(true);
+    setFailure(null);
+    try {
+      const selected = gatewayClient
+        ? await selectActiveModelInGateway({ client: gatewayClient, store, modelId })
+        : store.selectModel(modelId);
+      if (selected) onClose();
+    } catch (err) {
+      setFailure(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSelecting(false);
+    }
+  };
+
+  const handleRefreshList = async () => {
+    setFailure(null);
+    try {
+      if (onRefreshModels) await onRefreshModels();
+      else if (gatewayClient) {
+        const result = await syncModelsFromGateway({ client: gatewayClient, store });
+        if (!result.ok) setFailure(result.error);
+      }
+    } catch (err) {
+      setFailure(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const error = failure ?? snapshot.error;
+  return (
+    <div
+      className="wb-model-options"
+      onKeyDown={(event) => {
+        const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("button:enabled"));
+        if (!buttons.length) return;
+        const current = buttons.indexOf(document.activeElement as HTMLButtonElement);
+        const last = buttons.length - 1;
+        let index: number;
+        switch (event.key) {
+          case "Home": index = 0; break;
+          case "End": index = last; break;
+          case "ArrowDown": index = current >= last ? 0 : current + 1; break;
+          case "ArrowUp": index = current <= 0 ? last : current - 1; break;
+          default: return;
+        }
+        event.preventDefault();
+        buttons[index]?.focus();
+      }}
+    >
+      {(error || !snapshot.models.length || snapshot.loading) && (
+        <div role="status" className="wb-model-note">
+          {snapshot.loading ? "正在读取模型…" : error || "暂无已注册模型"}
+          {(onRefreshModels || gatewayClient) && !snapshot.loading && (
+            <> · <button type="button" onClick={() => void handleRefreshList()}>{error ? "重试" : "刷新列表"}</button></>
+          )}
+        </div>
+      )}
+      {snapshot.models.length > 0 && (
+        <div role="listbox" aria-label="可用模型" aria-busy={selecting}>
+          {snapshot.models.map((model) => (
+            <button
+              key={model.id}
+              type="button"
+              role="option"
+              aria-selected={model.id === snapshot.activeModelId}
+              disabled={selecting || snapshot.loading}
+              onClick={() => void handleSelectModel(model.id)}
+            >
+              <span className="truncate">{model.displayName || model.id}</span>
+              <span>{formatContextBadge(model.reportedContext ?? model.context)}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      <hr />
+      <button type="button" onClick={onManage} disabled={selecting}>
+        <SolarIcon name="gear" size={16} />
+        自定义模型
+      </button>
+    </div>
+  );
+}
+
+export function ModelDialog({ open, ...props }: ModelDialogProps) {
+  if (!open) return null;
   return (
     <ErrorBoundary scope="model-dialog">
-      <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="max-w-[680px]">
+      <OpenModelDialog {...props} />
+    </ErrorBoundary>
+  );
+}
+
+function OpenModelDialog({
+  onOpenChange,
+  ...workspace
+}: Omit<ModelDialogProps, "open">) {
+  // 仅从输入栏唤起时先显示可用模型。设置页和其它入口仍走完整配置流程。
+  const [trigger] = useState(() =>
+    typeof document !== "undefined" && document.activeElement instanceof HTMLButtonElement
+      ? document.activeElement : null,
+  );
+  const [quick, setQuick] = useState(() => Boolean(workspace.store && trigger?.matches(".wb-model")));
+  const menuRef = useRef<HTMLDivElement>(null);
+  const fromOutside = useRef(false);
+
+  useLayoutEffect(() => {
+    if (!quick || !trigger) return;
+    const position = () => {
+      const menu = menuRef.current;
+      if (!menu) return;
+      const rect = trigger.getBoundingClientRect();
+      const box = trigger.closest(".wb-composer")?.getBoundingClientRect();
+      // 避开右侧的语音、发送按钮，极窄栏允许覆盖工具栏上方的空白。
+      const width = Math.min(412, Math.max(240, (box?.width ?? 493) - 81), window.innerWidth - 16);
+      const left = Math.max(box?.left ?? 8, rect.left + (rect.width - width) / 2);
+      menu.style.width = Math.max(0, width) + "px";
+      menu.style.left = Math.max(8, Math.min(window.innerWidth - width - 8, left)) + "px";
+      menu.style.bottom = window.innerHeight - rect.top + 8 + "px";
+      menu.style.maxHeight = Math.max(0, rect.top - 16) + "px";
+    };
+    const frame = requestAnimationFrame(position);
+    const observer = new ResizeObserver(position);
+    observer.observe(trigger.closest(".wb-composer") ?? trigger);
+    window.addEventListener("resize", position);
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+      window.removeEventListener("resize", position);
+    };
+  }, [quick, trigger]);
+
+  const close = () => onOpenChange(false);
+  return (
+    <Dialog open onOpenChange={onOpenChange} modal={!quick}>
+      <DialogContent
+        ref={menuRef}
+        className={quick ? "wb-model-menu" : "max-h-[90vh] max-w-[680px] overflow-auto"}
+        onOpenAutoFocus={(event) => {
+          const selected = menuRef.current?.querySelector<HTMLElement>('[role="option"][aria-selected="true"]:enabled');
+          if (selected) {
+            event.preventDefault();
+            selected.focus();
+          }
+        }}
+        onInteractOutside={(event) => {
+          fromOutside.current = quick && event.target instanceof Node && !trigger?.contains(event.target);
+        }}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          if (!fromOutside.current && trigger?.isConnected) trigger.focus({ preventScroll: true });
+        }}
+      >
+        {quick ? (
+          <div className="sr-only">
+            <DialogTitle>选择模型</DialogTitle>
+            <DialogDescription>选择当前模型或管理自定义模型</DialogDescription>
+          </div>
+        ) : (
           <DialogHeader>
             <DialogTitle>模型配置与 0600 凭据库</DialogTitle>
             <DialogDescription>
               密钥仅存入本机 0600 凭据库，不落盘明文；支持自定义上下文窗口与一键发现。
             </DialogDescription>
           </DialogHeader>
-          <ModelsWorkspace
-            store={store}
-            gatewayClient={gatewayClient}
-            discoveryPort={discoveryPort}
-            onRefreshModels={onRefreshModels}
-            onTestConnection={onTestConnection}
-            onClose={() => onOpenChange(false)}
+        )}
+        {quick && workspace.store ? (
+          <QuickModelMenu
+            store={workspace.store}
+            gatewayClient={workspace.gatewayClient}
+            onRefreshModels={workspace.onRefreshModels}
+            onManage={() => setQuick(false)}
+            onClose={close}
           />
+        ) : (
+          <ModelsWorkspace {...workspace} onClose={close} />
+        )}
+        {!quick && (
           <DialogFooter>
-            <Button type="button" size="sm" variant="ghost" onClick={() => onOpenChange(false)}>
+            <Button type="button" size="sm" variant="ghost" onClick={close}>
               关闭
             </Button>
           </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </ErrorBoundary>
+        )}
+      </DialogContent>
+    </Dialog>
   );
 }

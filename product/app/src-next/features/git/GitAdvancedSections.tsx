@@ -361,6 +361,7 @@ export function GitCloneSection({ store, snap, onCloned }: GitCloneSectionProps)
     <div data-ol-git-clone="true" style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
       <button
         type="button"
+        aria-expanded={expanded}
         onClick={() => setExpanded((prev) => !prev)}
         style={{
           display: "flex",

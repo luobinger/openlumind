@@ -64,6 +64,13 @@ export interface ChatMessageRecord {
   outputTokens?: number;
   costText?: string;
   feedback?: "up" | "down";
+  /** Plan 模式交付的方案，等待用户明确选择是否交给 Agent 执行。 */
+  planOffer?: boolean;
+  /** 只持久化用户确实选择过的规划模式，未完成的方案重开后仍保持只读。 */
+  planRequest?: boolean;
+  /** 确认事件关联来源方案，落盘序号在重放后保持稳定。 */
+  planSourceId?: string;
+  planSourceSeq?: number;
 }
 
 export interface ChatStoreState {
@@ -201,6 +208,8 @@ export class ChatStore implements Disposable {
       assistantSequence?: number;
       userAttachments?: readonly ChatMessageAttachment[];
       assistantMessageId?: string;
+      planRequest?: boolean;
+      userPlanSource?: { id: string; seq?: number };
     } = {},
   ): {
     turnId: string;
@@ -231,6 +240,15 @@ export class ChatStore implements Disposable {
         ...(options.userAttachments && options.userAttachments.length > 0
           ? { attachments: options.userAttachments.map((a) => ({ ...a })) }
           : {}),
+        ...(options.planRequest ? { planRequest: true } : {}),
+        ...(options.userPlanSource
+          ? {
+              planSourceId: options.userPlanSource.id,
+              ...(options.userPlanSource.seq !== undefined
+                ? { planSourceSeq: options.userPlanSource.seq }
+                : {}),
+            }
+          : {}),
         createdAt: Date.now(),
         settled: true,
       });
@@ -250,6 +268,22 @@ export class ChatStore implements Disposable {
 
     this.commitNow();
     return { turnId, assistantMessageId, signal: scope.signal };
+  }
+
+  markPlanOffer(messageId: string | null): void {
+    if (this.disposables.isDisposed) return;
+    let changed = false;
+    for (const message of this.messages) {
+      if (message.role !== "assistant") continue;
+      const next = messageId !== null && message.id === messageId;
+      if ((message.planOffer === true) !== next) {
+        message.planOffer = next;
+        changed = true;
+      }
+    }
+    if (changed) {
+      this.commitNow();
+    }
   }
 
   appendTextDelta(messageId: string, delta: string): void {

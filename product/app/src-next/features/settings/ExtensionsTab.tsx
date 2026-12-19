@@ -5,8 +5,7 @@
  * - 未注入槽位时仅显示诚实空态说明，绝不展示假列表。
  */
 
-import { useState, type ReactNode } from "react";
-import { cn } from "../../shared/ui";
+import type { ReactNode } from "react";
 import type { SettingsTabComponentProps } from "./types";
 
 export interface ExtensionsTabProps extends SettingsTabComponentProps {
@@ -23,11 +22,14 @@ export function ExtensionsTab({
   extensionsSlot,
   defaultSection,
 }: ExtensionsTabProps) {
-  const initialSection: "mcp" | "skills" | "extensions" =
-    defaultSection ?? (tab.id === "skills" ? "skills" : "mcp");
-  const [section, setSection] = useState<"mcp" | "skills" | "extensions">(initialSection);
-
-  const showSwitcher = tab.id === "extensions";
+  // 原版把插件、MCP、技能拆成三个独立页；旧 `extensions` ID 现在对应「插件」页。
+  const section: "mcp" | "skills" | "extensions" =
+    defaultSection ??
+    (tab.id === "skills"
+      ? "skills"
+      : tab.id === "extensions" || tab.id === "plugins"
+        ? "extensions"
+        : "mcp");
 
   const renderMissingSlot = (label: string) => (
     <section className="mx-auto max-w-[880px] rounded-[12px] border border-dashed border-[var(--ol-line)] bg-[var(--ol-card)] px-6 py-12 text-center">
@@ -41,47 +43,12 @@ export function ExtensionsTab({
   );
 
   return (
-    <div className="mx-auto flex w-full max-w-[880px] flex-col gap-4 pb-8">
-      {showSwitcher ? (
-        <div
-          role="tablist"
-          aria-label="扩展子模块切换"
-          className="inline-flex w-fit items-center gap-1 rounded-[10px] border border-[var(--ol-line)] bg-[var(--ol-paper)] p-1"
-        >
-          {(
-            [
-              { id: "mcp", label: "MCP 服务" },
-              { id: "skills", label: "Skills 技能" },
-              { id: "extensions", label: "扩展插件" },
-            ] as const
-          ).map((item) => {
-            const active = section === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => setSection(item.id)}
-                className={cn(
-                  "cursor-pointer rounded-[7px] px-3.5 py-1.5 text-[13px] font-medium transition-colors",
-                  active
-                    ? "bg-[var(--ol-selected)] text-[var(--ol-ink)]"
-                    : "text-[var(--ol-muted)] hover:text-[var(--ol-ink)]",
-                )}
-              >
-                {item.label}
-              </button>
-            );
-          })}
-        </div>
-      ) : null}
-
+    <>
       {section === "mcp"
         ? (mcpSlot ?? renderMissingSlot("MCP 服务管理"))
         : section === "skills"
           ? (skillsSlot ?? renderMissingSlot("Skills 技能中心"))
           : (extensionsSlot ?? renderMissingSlot("扩展插件市场"))}
-    </div>
+    </>
   );
 }

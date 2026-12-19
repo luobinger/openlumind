@@ -97,9 +97,13 @@ function AgentBarInner({
 
   if (compact) {
     const label = effectiveModelName === "未选择模型" ? "选择模型" : effectiveModelName;
-    return <button className="wb-model" type="button"
+    return <button className="wb-model" type="button" aria-haspopup="dialog"
       title={`${label} · ${effectiveContextLabel} · ${gatewayMeta.label} · 工具 ${effectiveToolsCount} · 待确认 ${effectiveGatesCount}`}
-      onClick={() => onOpenModels ? onOpenModels() : internalModel.openModelDialog()}>
+      onClick={(event) => {
+        // WebKit 默认不把鼠标点按的按钮设为 activeElement。让弹层有可靠的定位和焦点返回点。
+        event.currentTarget.focus({ preventScroll: true });
+        onOpenModels ? onOpenModels() : internalModel.openModelDialog();
+      }}>
       <SolarIcon name="cpu" size={14} /><span className="truncate">{label}</span><SolarIcon name="caret" size={14} />
       {effectiveBadgeCount > 0 && <Badge>{effectiveBadgeCount}</Badge>}
     </button>;

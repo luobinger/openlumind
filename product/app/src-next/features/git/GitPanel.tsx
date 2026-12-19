@@ -6,6 +6,7 @@
  */
 
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { ArrowDown, ArrowUp, Check, File, GitBranch, Plus, RefreshCw } from "lucide-react";
 import type { GitFile } from "../../core/ipc";
 import { ErrorBoundary } from "../../shared/ErrorBoundary";
 import { Badge, Button, Separator } from "../../shared/ui";
@@ -76,17 +77,18 @@ function FileGroupSection(props: {
   }
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+    <div className="wb-git-group">
       <div
         style={{
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
           gap: "6px",
-          fontSize: "11px",
+          fontSize: "10.5px",
           fontWeight: 600,
           color: "var(--ol-muted)",
-          padding: "4px 6px",
+          minHeight: "30px",
+          padding: "4px 8px",
         }}
       >
         <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
@@ -111,50 +113,18 @@ function FileGroupSection(props: {
         return (
           <div
             key={`${staged ? "s" : "u"}:${file.rel}`}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: "6px",
-              padding: "4px 6px",
-              borderRadius: "var(--ol-radius)",
-              background: isSelected ? "var(--ol-selected)" : "transparent",
-              cursor: "pointer",
-              fontSize: "12px",
-            }}
-            onClick={() => onSelect(file.rel, staged)}
+            className="wb-git-row"
           >
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: "6px",
-                minWidth: 0,
-                flex: 1,
-              }}
-            >
-              <span
-                style={{
-                  fontFamily: "var(--ol-mono)",
-                  fontSize: "11px",
-                  color: staged ? "var(--ol-success)" : "var(--ol-warning)",
-                  flexShrink: 0,
-                }}
-              >
-                {file.code || (staged ? "A" : "M")}
-              </span>
-              <span
-                title={file.rel}
-                style={{
-                  overflow: "hidden",
-                  textOverflow: "ellipsis",
-                  whiteSpace: "nowrap",
-                  color: "var(--ol-ink)",
-                }}
-              >
+            <button type="button" aria-pressed={isSelected} title={file.rel}
+              onClick={() => onSelect(file.rel, staged)}>
+              <File size={16} />
+              <span className="truncate">
                 {file.name || file.rel}
+                {file.name && file.rel.endsWith("/" + file.name) && (
+                  <span className="text-[var(--ol-muted)]"> · {file.rel.slice(0, -file.name.length - 1)}</span>
+                )}
               </span>
-            </div>
+            </button>
             <div style={{ display: "flex", alignItems: "center", gap: "4px", flexShrink: 0 }}>
               {isConfirmingDiscard ? (
                 <>
@@ -218,7 +188,7 @@ function FileGroupSection(props: {
                     size="sm"
                     variant="ghost"
                     title={`${actionTitle} ${file.rel}`}
-                    aria-label={`${actionLabel} ${file.rel}`}
+                    aria-label={`${actionTitle} ${file.rel}`}
                     onClick={(e) => {
                       e.stopPropagation();
                       onAction(file.rel);
@@ -229,6 +199,9 @@ function FileGroupSection(props: {
                 </>
               )}
             </div>
+            <span style={{ color: staged ? "var(--ol-success)" : "var(--ol-warning)" }}>
+              {file.code || (staged ? "A" : "M")}
+            </span>
           </div>
         );
       })}
@@ -335,23 +308,30 @@ function GitPanelContent({ store: externalStore, root, onCloned }: GitPanelProps
     return list;
   }, [snap.branch, snap.branches]);
 
+  if (!snap.root || !snap.isRepo) {
+    return (
+      <section data-ol-panel="git" aria-label="Git">
+        <div className="wb-git-empty">
+          <GitBranch size={24} />
+          {snap.error ? <div role="alert">{snap.error}</div> : (
+            <p role="status">{!snap.root ? "未打开文件夹" :
+              snap.loading ? "正在读取 Git 状态…" : "当前文件夹没有 Git 仓库"}</p>
+          )}
+          {snap.root ? (
+            <Button size="sm" variant="secondary" disabled={snap.loading} onClick={() => void store.refresh()}>
+              <RefreshCw size={13} />刷新
+            </Button>
+          ) : <p>打开项目文件夹或克隆仓库以查看更改。</p>}
+        </div>
+        <Separator />
+        <GitCloneSection store={store} snap={snap} onCloned={onCloned} />
+      </section>
+    );
+  }
+
   return (
-    <section
-      data-ol-panel="git"
-      style={{
-        display: "flex",
-        flexDirection: "column",
-        height: "100%",
-        gap: "10px",
-        padding: "10px",
-        background: "var(--ol-paper)",
-        color: "var(--ol-ink)",
-        fontFamily: "var(--ol-ui)",
-        overflow: "auto",
-      }}
-    >
-      {/* 顶部分支选择与拉取/推送操作栏 */}
-      <header style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+    <section data-ol-panel="git" aria-label="Git">
+      <header>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "6px" }}>
           <div style={{ display: "flex", alignItems: "center", gap: "4px", minWidth: 0, flex: 1 }}>
             {branchOptions.length > 0 ? (
@@ -393,9 +373,10 @@ function GitPanelContent({ store: externalStore, root, onCloned }: GitPanelProps
               variant="ghost"
               title="新建分支"
               aria-label="新建分支"
+              aria-expanded={newBranchOpen}
               onClick={() => setNewBranchOpen((prev) => !prev)}
             >
-              +
+              <Plus size={15} />
             </Button>
             {(snap.ahead > 0 || snap.behind > 0) && (
               <Badge variant="default" title={snap.upstream ? `跟踪 ${snap.upstream}` : undefined}>
@@ -414,7 +395,7 @@ function GitPanelContent({ store: externalStore, root, onCloned }: GitPanelProps
               aria-label="拉取并合并"
               onClick={() => void store.pull().catch(() => {})}
             >
-              ↓
+              <ArrowDown size={15} />
             </Button>
             <Button
               type="button"
@@ -425,7 +406,7 @@ function GitPanelContent({ store: externalStore, root, onCloned }: GitPanelProps
               aria-label="推送到远端"
               onClick={() => void store.push().catch(() => {})}
             >
-              ↑
+              <ArrowUp size={15} />
             </Button>
             <Button
               type="button"
@@ -442,7 +423,7 @@ function GitPanelContent({ store: externalStore, root, onCloned }: GitPanelProps
                 }
               }}
             >
-              {snap.loading || snap.syncing ? "…" : "↻"}
+              <RefreshCw size={15} className={snap.loading || snap.syncing ? "animate-spin" : undefined} />
             </Button>
           </div>
         </div>
@@ -557,21 +538,24 @@ function GitPanelContent({ store: externalStore, root, onCloned }: GitPanelProps
 
       <GitConflictsSection store={store} snap={snap} />
 
-      <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+      <div className="wb-git-commit">
         <textarea
           value={commitMessage}
           onChange={(e) => setCommitMessage(e.target.value)}
-          placeholder="输入提交说明..."
-          rows={2}
+          placeholder="提交信息（提交已暂存的更改）"
+          aria-label="提交信息"
+          rows={1}
           style={{
             width: "100%",
             resize: "vertical",
+            minHeight: "32px",
+            lineHeight: "18px",
             padding: "6px 8px",
             borderRadius: "var(--ol-radius)",
             border: "1px solid var(--ol-line)",
             background: "var(--ol-card)",
             color: "var(--ol-ink)",
-            fontSize: "12px",
+            fontSize: "12.5px",
             fontFamily: "var(--ol-ui)",
             boxSizing: "border-box",
           }}
@@ -587,15 +571,13 @@ function GitPanelContent({ store: externalStore, root, onCloned }: GitPanelProps
             borderColor: "transparent",
           }}
         >
-          {snap.committing ? "提交中..." : `提交已暂存 (${snap.staged.length})`}
+          <Check size={14} />{snap.committing ? "提交中…" : "提交"}
         </Button>
       </div>
 
-      <Separator />
-
-      <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+      <div className="wb-git-changes">
         <FileGroupSection
-          title="已暂存 (Staged)"
+          title="已暂存的更改"
           files={snap.staged}
           staged={true}
           selectedRel={snap.selectedDiff?.rel ?? null}
@@ -608,7 +590,7 @@ function GitPanelContent({ store: externalStore, root, onCloned }: GitPanelProps
           onSelect={(rel, staged) => void store.selectDiff(rel, staged)}
         />
         <FileGroupSection
-          title="已修改 (Unstaged)"
+          title="更改"
           files={snap.unstaged}
           staged={false}
           selectedRel={snap.selectedDiff?.rel ?? null}
@@ -625,7 +607,7 @@ function GitPanelContent({ store: externalStore, root, onCloned }: GitPanelProps
           onCancelDiscard={() => setConfirmDiscardRel(null)}
         />
         <FileGroupSection
-          title="未跟踪 (Untracked)"
+          title="未跟踪"
           files={snap.untracked}
           staged={false}
           selectedRel={snap.selectedDiff?.rel ?? null}
@@ -641,7 +623,7 @@ function GitPanelContent({ store: externalStore, root, onCloned }: GitPanelProps
           onConfirmDiscard={(file) => void handleConfirmDiscard(file)}
           onCancelDiscard={() => setConfirmDiscardRel(null)}
         />
-        {snap.staged.length === 0 && snap.unstaged.length === 0 && snap.untracked.length === 0 && (
+        {!snap.error && !snap.loading && snap.staged.length === 0 && snap.unstaged.length === 0 && snap.untracked.length === 0 && (
           <div style={{ fontSize: "12px", color: "var(--ol-muted)", padding: "6px" }}>
             当前工作区干净，无待提交变更。
           </div>
@@ -726,6 +708,7 @@ function GitPanelContent({ store: externalStore, root, onCloned }: GitPanelProps
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
           <button
             type="button"
+            aria-expanded={historyExpanded}
             onClick={handleToggleHistory}
             style={{
               display: "flex",
@@ -861,6 +844,7 @@ function GitPanelContent({ store: externalStore, root, onCloned }: GitPanelProps
       <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
         <button
           type="button"
+          aria-expanded={worktreesExpanded}
           onClick={() => setWorktreesExpanded((prev) => !prev)}
           style={{
             display: "flex",

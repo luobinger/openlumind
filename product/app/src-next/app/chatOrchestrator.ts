@@ -36,6 +36,7 @@ import {
   buildCompactionTranscript,
   computeAutoCompactWindow,
   runCompaction,
+  type ChatExecutionMode,
   type ChatMessageAttachment,
   type ChatMessageRecord,
   type PendingStreamDraft,
@@ -68,6 +69,14 @@ import {
   normalizePendingStreamDrafts,
   type SessionsPersistPort,
 } from "./chatOrchestratorHelpers";
+import {
+  authorizePlanToolCall,
+  createPlanStreamGuard,
+  isPlanOfferResult,
+  resolveGatewayMode,
+  resolvePlanExecutionRequest,
+  shouldRestorePlanMode,
+} from "./chatOrchestratorPlan";
 
 export {
   createDefaultSessionsPersist,
@@ -91,6 +100,8 @@ export interface ChatOrchestratorMetaState {
   readonly lastCompletionGate: CompletionGateResult | null;
   readonly pendingDrafts: readonly PendingStreamDraft[];
   readonly activePendingDraft: PendingStreamDraft | null;
+  readonly executionMode: ChatExecutionMode;
+  readonly canExecutePlan: boolean;
 }
 
 export interface ChatOrchestratorOptions {
@@ -269,6 +280,7 @@ export class ChatOrchestrator implements Disposable {
     const initialStore =
       options.initialStore ?? new ChatStore({ sessionId: this.activeSessionId });
     this.sessionStores.set(this.activeSessionId, initialStore);
+    this.restorePlanMode(initialStore);
     this.sessionSequences.set(this.activeSessionId, initialStore.getSnapshot().messages.length);
     if (initialStore.getSnapshot().messages.some((m) => m.role === "user")) {
       this.titledSessions.add(this.activeSessionId);
@@ -310,6 +322,8 @@ export class ChatOrchestrator implements Disposable {
       lastCompletionGate: this.lastCompletionGate,
       pendingDrafts: Array.from(this.pendingDraftsMap.values()),
       activePendingDraft: this.pendingDraftsMap.get(this.activeSessionId) ?? null,
+      executionMode: this.getExecutionMode(),
+      canExecutePlan: Boolean(this.toolDispatch),
     };
   }
 
@@ -351,10 +365,19 @@ export class ChatOrchestrator implements Disposable {
     this.ledger = createEvidenceLedger(trimmed);
   }
 
-  private execution: "ask" | "agent" = "agent";
+  private readonly executionModes = new Map<string, ChatExecutionMode>();
 
-  setExecutionMode(value: "ask" | "agent") {
-    this.execution = value;
+  private restorePlanMode(store: ChatStore): void {
+    const { sessionId, messages } = store.getSnapshot();
+    if (shouldRestorePlanMode(messages)) this.executionModes.set(sessionId, "plan");
+  }
+
+  getExecutionMode(sessionId = this.activeSessionId): ChatExecutionMode { return this.executionModes.get(sessionId) ?? "agent"; }
+
+  setExecutionMode(value: ChatExecutionMode, sessionId = this.activeSessionId): void {
+    if (this.getExecutionMode(sessionId) === value) return;
+    this.executionModes.set(sessionId, value);
+    this.emitMeta();
   }
 
   private resolveModelId(): string {
@@ -420,7 +443,7 @@ export class ChatOrchestrator implements Disposable {
   }
 
   private async streamModelTurn(params: {
-    askOnly: boolean;
+    executionMode: ChatExecutionMode;
     history: readonly ToolLoopMessage[];
     initialUserContent?: ChatMessageContent;
     assistantMessageId: string;
@@ -441,8 +464,8 @@ export class ChatOrchestrator implements Disposable {
       contextWindow: this.contextWindowTokens,
       voice: this.voiceStyle,
       projectRoot: encodeURI(this.workspaceRoot),
-      // 网关根据会话类型装配工具目录，auto/default/full 只供本地审批门禁使用。
-      mode: this.toolDispatch && !params.askOnly ? "agent" : "chat",
+      // 网关按模式装配提示词与工具目录；本地审批仍由 this.mode 独立控制。
+      mode: resolveGatewayMode(params.executionMode, Boolean(this.toolDispatch)),
       modelId: resolvedModel,
     };
 
@@ -452,8 +475,10 @@ export class ChatOrchestrator implements Disposable {
       toolCalls: new Map<number, { id: string; name: string; argsText: string }>(),
     };
 
+    const planGuard = createPlanStreamGuard(params.executionMode);
     const consumeEvent = (evt: SseEvent) => {
-      if (evt.isDone || !evt.data) return;
+      if (evt.isDone) { planGuard.markDone(); return; }
+      if (!evt.data) return;
       if (params.signal.aborted || this.turnGeneration !== params.generation) return;
 
       let parsed: Record<string, unknown>;
@@ -465,6 +490,7 @@ export class ChatOrchestrator implements Disposable {
 
       const choices = parsed.choices as Array<Record<string, unknown>> | undefined;
       const choice = choices?.[0];
+      planGuard.observe(choice, parsed.error);
       const delta = (choice?.delta as Record<string, unknown> | undefined) ?? parsed;
 
       const textDelta =
@@ -538,6 +564,8 @@ export class ChatOrchestrator implements Disposable {
       }
       consumeEvent(evt);
     }
+
+    planGuard.assertComplete(params.signal);
 
     const calls: ToolLoopCall[] = Array.from(acc.toolCalls.entries())
       .sort(([a], [b]) => a - b)
@@ -614,6 +642,7 @@ export class ChatOrchestrator implements Disposable {
     text: string;
     attachments?: readonly ChatAttachment[];
     appendUserMessage: boolean;
+    planSource?: { id: string; seq?: number };
   }): Promise<ChatTurnResult> {
     if (this.disposables.isDisposed) {
       throw new Error("ChatOrchestrator is disposed");
@@ -634,6 +663,7 @@ export class ChatOrchestrator implements Disposable {
     const generation = ++this.turnGeneration;
     const sessionId = this.activeSessionId;
     const currentStore = this.store;
+    const executionMode = this.getExecutionMode(sessionId);
     const isFirstUserTurn =
       params.appendUserMessage &&
       !this.titledSessions.has(sessionId) &&
@@ -645,13 +675,15 @@ export class ChatOrchestrator implements Disposable {
         userContent: trimmed,
         userAttachments: params.attachments,
         userSequence: startSequence,
+        planRequest: executionMode === "plan",
+        userPlanSource: params.planSource,
       } : {}),
       assistantSequence: startSequence + (params.appendUserMessage ? 1 : 0),
     });
     this.emitMeta();
 
-    // 轮次开始时固定执行方式。即使后端意外返回工具调用，Ask 也不能触发任何桌面工具。
-    const askOnly = this.execution === "ask";
+    // 轮次开始时固定执行方式：中途切模式或切会话都不改变本轮权限。
+    const askOnly = executionMode === "ask";
     const modelUserContent = buildChatContentParts(trimmed, params.attachments);
     const loopPrompt = trimmed || "请分析附加的文件或图片。";
 
@@ -677,6 +709,9 @@ export class ChatOrchestrator implements Disposable {
           role: "user",
           content: trimmed,
           ...(hasAttachments ? { attachments: params.attachments } : {}),
+          ...(executionMode === "plan" ? { _ideMeta: { planRequest: true } } : {}),
+          ...(params.planSource?.id ? { planSourceId: params.planSource.id } : {}),
+          ...(params.planSource?.seq !== undefined ? { planSourceSeq: params.planSource.seq } : {}),
           ts: Date.now(),
         });
         if (generation !== this.turnGeneration) return { outcome: "cancelled", gate: null, receipts: [] };
@@ -690,12 +725,13 @@ export class ChatOrchestrator implements Disposable {
         signal: abortController.signal,
         securityGate: evaluateSecurityGates,
         requestApproval: this.requestApproval,
+        authorizeTool: executionMode === "plan" ? authorizePlanToolCall : undefined,
         model: async ({ history, signal }) => {
           if (signal.aborted || this.turnGeneration !== generation) {
             return { text: "", calls: [] };
           }
           const response = await this.streamModelTurn({
-            askOnly,
+            executionMode,
             history,
             initialUserContent: modelUserContent,
             assistantMessageId: turn.assistantMessageId,
@@ -773,14 +809,17 @@ export class ChatOrchestrator implements Disposable {
       const completedMsg = currentStore
         .getSnapshot()
         .messages.find((m) => m.id === turn.assistantMessageId);
+      const planOffer = isPlanOfferResult(executionMode, result, completedMsg);
       await this.persistEvent(sessionId, {
         role: "assistant",
         content: completedMsg?.content ?? result.text,
         reasoning: completedMsg?.thinking ?? "",
         toolCalls: completedMsg?.toolCalls ?? [],
+        ...(planOffer ? { _ideMeta: { planOffer: true } } : {}),
         ts: Date.now(),
       });
       if (generation !== this.turnGeneration) return { outcome: "cancelled", gate: null, receipts: [] };
+      if (planOffer) currentStore.markPlanOffer(turn.assistantMessageId);
       void this.sessionsPersist?.clearDraft?.(sessionId).catch(() => {});
       this.pendingDraftsMap.delete(sessionId);
       if (isFirstUserTurn) {
@@ -808,7 +847,7 @@ export class ChatOrchestrator implements Disposable {
         };
       }
 
-      if (this.offlineDemoOnGatewayUnavailable && !this.toolDispatch) {
+      if (executionMode !== "plan" && this.offlineDemoOnGatewayUnavailable && !this.toolDispatch) {
         return await this.runOfflinePreviewFallback(loopPrompt, {
           assistantMessageId: turn.assistantMessageId,
         });
@@ -842,6 +881,17 @@ export class ChatOrchestrator implements Disposable {
       attachments,
       appendUserMessage: true,
     });
+  }
+
+  async executePlan(messageId: string, sessionId = this.activeSessionId): Promise<ChatTurnResult | null> {
+    // 每个会话的气泡 ID 都从 turn-1 开始。旧回调必须同时匹配会话与末轮方案。
+    if (this.disposables.isDisposed || !this.toolDispatch || sessionId !== this.activeSessionId || this.truncating.has(sessionId)) return null;
+    const currentStore = this.store;
+    const request = resolvePlanExecutionRequest(currentStore.getSnapshot(), messageId);
+    if (!request) return null;
+    currentStore.markPlanOffer(null);
+    this.setExecutionMode("agent");
+    return await this.runTurn(request);
   }
 
   async editAndResend(
@@ -1126,6 +1176,7 @@ export class ChatOrchestrator implements Disposable {
       if (messages?.some((m) => m.role === "user")) this.titledSessions.add(sessionId);
       this.sessionSequences.set(sessionId, total);
       this.sessionStores.set(sessionId, nextStore);
+      this.restorePlanMode(nextStore);
       this.disposables.add(nextStore);
     }
     this.activeSessionId = sessionId;
@@ -1141,6 +1192,7 @@ export class ChatOrchestrator implements Disposable {
     this.stop("disposed");
     this.onDispose?.();
     this.metaListeners.clear();
+    this.executionModes.clear();
     this.sessionStores.clear();
     this.disposables.dispose();
   }

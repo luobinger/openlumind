@@ -58,6 +58,10 @@ export type ModelTurnProvider = (input: {
   readonly signal: AbortSignal;
 }) => Promise<ModelTurnOutput>;
 
+export type ToolAuthorization =
+  | { readonly allowed: true }
+  | { readonly allowed: false; readonly code: string; readonly message: string };
+
 export type ToolLoopMessage =
   | { readonly role: "user"; readonly content: string }
   | { readonly role: "assistant"; readonly content: string; readonly calls?: readonly ToolLoopCall[] }
@@ -103,6 +107,8 @@ export interface ToolLoopDeps {
   readonly ledger: EvidenceLedger;
   readonly model: ModelTurnProvider;
   readonly dispatch: (call: AgentToolCall, signal: AbortSignal, operationId: string) => Promise<ReceiptLike | null | undefined>;
+  /** 模式级调用前闸门；拒绝时不会进入审批或桌面分发。 */
+  readonly authorizeTool?: (call: AgentToolCall) => ToolAuthorization | null | undefined;
   readonly securityGate?: (request: SecurityGateRequest) => GateDecision;
   readonly requestApproval?: (call: AgentToolCall, decision: GateDecision, signal: AbortSignal) => Promise<boolean>;
   readonly probeArtifact?: (action: "begin" | "verify" | "release", token?: string | null) => Promise<ArtifactProbeReply | null>;
@@ -137,7 +143,7 @@ function buildSecurityRequest(
 ): SecurityGateRequest {
   const targets = mutationTargets(call);
   // 分发器兼容多个路径字段，门禁必须覆盖最终解析使用的字段。
-  for (const key of ["file_path", "filePath", "target_file", "root", "dir", "directory", "target_dir", "search_directory", "search_path", "cwd"]) {
+  for (const key of ["file_path", "filePath", "target_file", "root", "dir", "directory", "target_dir", "search_directory", "search_path", "archivePath", "archive_path", "cwd"]) {
     const value = call[key];
     if (typeof value === "string" && value.trim() && !targets.includes(value)) targets.push(value);
   }
@@ -356,6 +362,25 @@ export async function runToolLoop(
         }
 
         const call = toAgentToolCall(rawCall);
+        const authorization = deps.authorizeTool?.(call);
+        if (authorization && authorization.allowed === false) {
+          const denied = makeDeniedReceipt(
+            rawCall.id,
+            rawCall.name,
+            rawCall.args,
+            authorization.code,
+            authorization.message,
+          );
+          receipts.push(denied);
+          history.push({
+            role: "tool",
+            toolCallId: rawCall.id,
+            toolName: rawCall.name,
+            receipt: denied,
+          });
+          continue;
+        }
+
         const blockedReason = deps.ledger.blockedReason();
         const readOnly = isReadOnlyQueryCall(call);
 
