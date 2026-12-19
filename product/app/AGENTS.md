@@ -62,7 +62,7 @@
 - 权威入口先看根级 [INDEX.md](../../INDEX.md) 与单一状态事实源 [current.json](../../design/status/current.json)；`design/archive/` 内均为历史归档，**禁止**当作当前架构或待办依据。
 - 跑 `npm test`（`product/app` 全量，当前 4,567 项、0 失败；审核在主仓为 4566 通过 / 1 跳过，本组在无 `dist-src` 的干净 worktree 实测 4565 通过 / 2 跳过，额外跳过的是需 `dist-src` 的 Vite 源码构建散文守卫）。
 - 改了 Rust 侧跑 `cd product/app/src-tauri && cargo test --locked --lib`。
-- 改了发布前端源码（`product/app/src-next/`）跑 `cd product/app && npm run verify:next`、`npm test` 与 `bash product/recon/run_offline.sh`；仅产出/校验前端产物时用 `npm run build:next`（输出 `dist-next/`）。旧补丁链 `prepare_dist.sh` 已归档退役，不再可执行。
+- 改了发布前端源码（`product/app/src-next/`）跑 `cd product/app && npm run verify:next`、`npm test` 与 `bash product/recon/run_offline.sh`；仅产出/校验前端产物时用 `npm run build:next`（输出 `dist-next/`）。旧补丁链 `prepare_dist.sh` 已归档退役，不再可执行。正式 `build`/`install`、`build:signed`、`build-signed.sh` 与默认 Tauri `beforeBuildCommand` 共用 `product/scripts/next_acceptance_gate.sh`，`next_acceptance.txt` 当前 `pending` 时在任何副作用前拒绝；隔离 Next 配置检查用 `bash product/scripts/build_next_app.sh --dry-run`，预览端口 5176。
 - 正式官网在仓库根 `website/`（`product/app/website/` 仅作历史测试夹具）。
 - **禁止未经用户明确指令自动执行 `install_app.sh install` 重装 `~/Applications/OpenLumind.app`**。
 

@@ -12,7 +12,7 @@ source_of_truth: product/app/src-tauri/tauri.next.conf.json
 > - **切流后已回滚**：Phase 4-C 覆盖安装的 `42dfeb99…` 因真实桌面端仍含演示桩，`~/Applications/OpenLumind.app` 已回滚至上一版可用正式版（`83258131…`，见 [current.json](../status/current.json)）；**禁止未经用户明确指令重新打包/重装**，切流需另行确认。
 > - **旧链已退役，归档实数 23/14**：归档到 `design/archive/legacy-frontend-patch/patches/` 的 `patch_*.py` 为 **23 个**、`scripts/ol_*.js` 为 **14 个**；原 `prepare_dist.sh` 调用的第 24 个补丁 `product/release/managed_bootstrap/patch_managed_models.py` 属 managed_bootstrap，未归档。下文「24 个补丁 / 15 个脚本」为归档前口径，已按审核订正。
 > - **分支事实**：本地 `dev` 与本地跟踪引用 `origin/dev` 同为 `b46392ec`（含切流提交 `8a793bd3`、`3f952e9a`），不含当前 `HEAD`（`2e35dbbd`，领先 `dev` 52 个提交）；本地跟踪 `origin/feat/frontend-pure-source` 为 `901acaec`（`HEAD` 领先 31 个提交）。这些是本地跟踪引用观测，未联网 `fetch`，不代表远端实时；`main`/`origin/main` 冻结于 `6dc2a70e`。2026-12-18 用户对 `dev` 解冻与推送 `origin/dev` 的授权仅属当次，不延续到后续轮次。
-> - **离线门禁数字**：旧 `product/app/dist` 残留环境 135 文件 1093/1102 rc=1（25 个唯一失败文件）；无 dist 干净树真实运行 104 文件 1070/1070（`test_runtime.py` 5/5）；脚本模拟无 dist 分支 104 文件 1072/1072（因物理旧 dist 存在使 `test_runtime.py` 跑 7/7，差 2）。详见 [接线审计](parity-gap-audit.md)。
+> - **离线门禁数字**：整合分支（合入 C3/L2 后）旧 `product/app/dist` 已被静态忽略，无 dist 与残留旧 dist 两态逐项一致：**105 文件，Python 1061/1061 + Node 19 = 1080/1080，rc=0**（下限 105/1080；`test_runtime.py` 7/7：next 1/1 / historical-archive 5/5 / legacy-runtime 1/1）。F 组 `2e35dbbd` 单组基线记录保留：旧 dist 残留环境 135 文件 1093/1102 rc=1（25 个唯一失败文件）；无 dist 干净树真实运行 104 文件 1070/1070（`test_runtime.py` 5/5）；脚本模拟无 dist 分支 104 文件 1072/1072（因物理旧 dist 存在使 `test_runtime.py` 跑 7/7，差 2）。详见 [接线审计](parity-gap-audit.md) 与 [06](../development/06_测试守卫与验收.md)。
 
 ## 1. Rust 运行时隔离机制实查结论
 
@@ -74,7 +74,7 @@ ls -la "$HOME/.tauri/lumind-ide.key" 2>/dev/null || true
 
 切流前 `product/app/test/source-release-wiring.test.mjs` 曾钉死 `install_app.sh build` 必须调用 `prepare_dist.sh`、禁止使用 `source-release` 极简前端。Phase 4-B2 后已按下列方式升级（现状：已落地）：
 
-1. **切换构建链断言**：断言 `install_app.sh build` 调用 `npm run verify:next` 与 `npm run build:next`，主配置 `frontendDist: "../dist-next"`、`beforeBuildCommand: "npm run build:next"`，并继续保留对 3 个 sidecar（`automation-server`、`openlumind-brain`、`openlumind-browser-host`）与 `clean_build_artifacts.sh --yes` 的强制检查；禁止调用已归档的 `prepare_dist.sh`/`source-release/vite.config.js`/`tauri.release-source.conf.json`。
+1. **切换构建链断言**：断言 `install_app.sh build` 调用 `npm run verify:next` 与 `npm run build:next`，主配置 `frontendDist: "../dist-next"`、`beforeBuildCommand` 先执行 `bash ../scripts/next_acceptance_gate.sh tauri-build` 再 `npm run build:next`，并继续保留对 3 个 sidecar（`automation-server`、`openlumind-brain`、`openlumind-browser-host`）与 `clean_build_artifacts.sh --yes` 的强制检查；`next-formal-gate.test.mjs` 钉住 `install_app.sh build/install`、`build:signed`、`build-signed.sh`、默认 Tauri `beforeBuildCommand` 共用 `next_acceptance_gate.sh`（`next_acceptance.txt` 为 `pending` 时在任何副作用前拒绝，`verify`/`rollback` 保持可用），`dev`、纯前端 `build:next`/`verify:next` 与隔离 Next 配置不走正式门禁，预览端口独立为 5176；禁止调用已归档的 `prepare_dist.sh`/`source-release/vite.config.js`/`tauri.release-source.conf.json`。
 2. **保留运行时接线与防回退守卫**：源码文本断言已迁移到 `src-next/` 关键入口与 `verify:ipc` / `verify:arch` 门禁，继续禁止重新引用 `frontend-baseline`、`dist-src`、`code.mrday.one` 或 `product/sources`。
 
 ---

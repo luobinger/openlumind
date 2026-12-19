@@ -35,7 +35,7 @@ bash product/scripts/install_app.sh verify    # 身份 / 签名 / 侧车 / 随�
 bash product/scripts/install_app.sh rollback  # 从最新备份回滚
 ```
 
-`build` 先执行 `npm run verify:next` 与 `npm run build:next` 生成 `product/app/dist-next/`，用默认 `tauri.conf.json`（`frontendDist: ../dist-next`）+ `tauri.browser-bridge.conf.json` 打包；随包网关、浏览器桥和签名保持原样。备份命名 `OpenLumind.app.bak-<时间戳>`。**未经用户明确指令不得执行 `install`；当前已装包处于切流后回滚状态。**
+`build` 先经 `product/scripts/next_acceptance_gate.sh` 检查 `product/scripts/next_acceptance.txt`（当前为 `pending`，未完成真实桌面端验收前 `install_app.sh build/install`、`build:signed`、`build-signed.sh` 与默认 Tauri `beforeBuildCommand` 都在任何副作用前拒绝并退出 6；`verify`/`rollback` 不受影响），放行后执行 `npm run verify:next` 与 `npm run build:next` 生成 `product/app/dist-next/`，用默认 `tauri.conf.json`（`frontendDist: ../dist-next`）+ `tauri.browser-bridge.conf.json` 打包；随包网关、浏览器桥和签名保持原样。隔离 Next 试用配置可用 `bash product/scripts/build_next_app.sh --dry-run` 无副作用校验，静态预览端口为 `127.0.0.1:5176`。备份命名 `OpenLumind.app.bak-<时间戳>`。**未经用户明确指令不得执行 `install`；当前已装包处于切流后回滚状态。**
 
 ## 运行与校验
 

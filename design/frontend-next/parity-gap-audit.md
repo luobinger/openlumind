@@ -119,7 +119,7 @@ P1 的 dialog、opener 共 2 个插件、2 种方法。当前 **6 个插件、18
 | `src-tauri` 内 `cargo test --locked --lib editable_docs` | 5/5，包含临时磁盘上的读错后同名新建冲突和字节比对 |
 | `src-tauri` 内 `cargo test --locked --lib` | 993 通过、0 失败、27 忽略 |
 | `automation-framework` 内 `cargo test --locked --lib` | 95 通过、0 失败、13 忽略 |
-| 仓库根 `bash product/recon/run_offline.sh` | 104 文件，Python 1051/1051，Node 19/19。按现行脚本排除已退役的旧 dist 批次 |
+| 仓库根 `bash product/recon/run_offline.sh` | 105 文件，Python 1061/1061，Node 19/19（整合分支实测；旧 `product/app/dist` 静态忽略，有无残留两态逐项一致，下限 105/1080） |
 
 控制终端内重现了基线已有的 Python 探测与 zsh 进程组两项超时，现场看到后台 zsh 处于停止状态。无控制终端下使用项目虚拟环境和 `RUST_TEST_THREADS=4`，两项单跑与完整库测试均通过，未改测试超时或过滤全量用例。
 
@@ -166,6 +166,7 @@ P1 的 dialog、opener 共 2 个插件、2 种方法。当前 **6 个插件、18
   - 物理残留旧 `product/app/dist` 环境：**rc=1，135 文件，Python 1074/1083 + Node 19 = 1093/1102，25 个唯一失败文件**（审核/隔离副本实测，`/tmp/ol-c-1797687511/baseline/run-with-old-dist.log`）；
   - 无 `product/app/dist` 的真实干净树（`2e35dbbd`）：**rc=0，104 文件，Python 1051/1051 + Node 19 = 1070/1070**，`test_runtime.py` **5/5**（本组在隔离 worktree 实测；审核 `/tmp/ol-c-1797687511/baseline/run-no-dist.log` 同口径）；
   - 脚本模拟走无 dist 分支（物理上仍保留旧 dist）：**104 文件，Python 1053/1053 + Node 19 = 1072/1072**；差异 2 来自 `test_runtime.py` 因 `app/dist` 仍存在而跑 **7/7**（多跑 `rollback.mjs`、`rounds.mjs` 两组）。**模拟值不可写成真实无 dist 实测。**
+- **整合分支实测（`audit-O-*`，基线 `2e35dbbd` 合入 F/B/L2/C3；共享状态与 MANIFEST 由总整合另行刷新）**：旧 `product/app/dist` 已被 `run_offline.sh` 静态忽略，无 dist 与残留旧 dist 两种隔离副本逐项一致：**rc=0，105 文件，Python 1061/1061 + Node 19 = 1080/1080，下限 105/1080 ALL GREEN**；`test_runtime.py` 固定 7/7 并分组标示：`next 1/1`（`rollback.mjs`，Next 账本/工具循环契约）、`historical-archive 5/5`（仍执行归档脚本的历史回归，强制阻断但不计为 Next 通过）、`legacy-runtime 1/1`（`rounds.mjs`，旧 `release/frontend/agent` 运行时）。上方三组数字为 F 组 `2e35dbbd` 单组基线记录，保留作历史基线，不代表整合后现状。
 - **旧轨归档实数**：`design/archive/legacy-frontend-patch/patches/` 实有 **23 个** `patch_*.py`、`scripts/` 实有 **14 个** `ol_*.js`；原 `prepare_dist.sh` 第 24 个补丁 `product/release/managed_bootstrap/patch_managed_models.py` 属 managed_bootstrap，未归档。旧补丁链与 `source-release/` 已退役。
 - **分支与授权事实**：`current.json` 的 `branch_freeze.approved_by` 记录 2026-12-18 用户授权解冻 `dev`、快进合入 `feat/skills-delivery-bundle` 并推送 `origin/dev`（当次授权，不延续）；本地 `dev` 与本地跟踪引用 `origin/dev` 同为 `b46392ec`（含切流提交 `8a793bd3`、`3f952e9a`，不含 `2e35dbbd`，`HEAD` 领先 `dev` 52 提交）；本地跟踪 `origin/feat/frontend-pure-source` 为 `901acaec`（`HEAD` 领先 31 提交）；未联网 `fetch`，不代表远端实时；`main`/`origin/main` 冻结于 `6dc2a70e`。不把本地跟踪引用写成违规或远端实时状态。
 

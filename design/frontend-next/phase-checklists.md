@@ -27,7 +27,7 @@ npm run verify:next
 bash product/recon/run_offline.sh
 ```
 
-> **离线门禁环境前提（2026-12-19 实测）**：干净无旧 `product/app/dist` 的 `2e35dbbd` 工作树为 104 文件、Python 1051/1051 + Node 19 = 1070/1070、rc=0（`test_runtime.py` 5/5）；物理残留旧 `product/app/dist` 的环境为 rc=1、135 文件、1093/1102、25 个唯一失败文件；强制模拟无 dist 分支但物理仍有旧 dist 时因 `test_runtime.py` 跑 7/7 得到 104 文件 1072/1072。三者不可混写。
+> **离线门禁环境前提（2026-12-19 整合后实测）**：旧 `product/app/dist` 已被 `run_offline.sh` 静态忽略，无 dist 与残留旧 dist 的两种隔离副本逐项一致：**105 文件、Python 1061/1061 + Node 19 = 1080/1080、rc=0**（下限 105/1080；`test_runtime.py` 固定 7/7：`next 1/1` / `historical-archive 5/5` / `legacy-runtime 1/1`）。F 组 `2e35dbbd` 单组审核基线保留作历史记录：干净无旧 dist 为 104 文件、1051/1051 + Node 19 = 1070/1070、rc=0（`test_runtime.py` 5/5）；物理残留旧 dist 为 rc=1、135 文件、1093/1102、25 个唯一失败文件；强制模拟无 dist 分支为 104 文件 1072/1072（物理旧 dist 使 `test_runtime.py` 跑 7/7）。历史基线不可写成整合后现状。
 
 ## 2. 分阶段准出标准与变异验证
 

@@ -56,7 +56,7 @@ v1.0.0 是完整对齐 0.14.31、复刻完成度约 90% 的版本，界面与图
 
 ## 怎么打这个包
 
-要打开的包走 `install_app.sh build`：先执行 `npm run verify:next` 与 `npm run build:next` 生成纯源码前端 `product/app/dist-next/`，再加壳和随包网关；旧补丁链（`prepare_dist.sh`、`frontend-baseline.zip` 等）与极简 `source-release` 已归档退役，不得再用。
+要打开的包走 `install_app.sh build`：先经 `product/scripts/next_acceptance_gate.sh` 检查 `product/scripts/next_acceptance.txt`（当前 `pending`，未验收前正式 `build`/`install`、`build:signed`、`build-signed.sh` 与默认 Tauri `beforeBuildCommand` 在任何副作用前拒绝），放行后执行 `npm run verify:next` 与 `npm run build:next` 生成纯源码前端 `product/app/dist-next/`，再加壳和随包网关；隔离 Next 配置检查用 `bash product/scripts/build_next_app.sh --dry-run`。旧补丁链（`prepare_dist.sh`、`frontend-baseline.zip` 等）与极简 `source-release` 已归档退役，不得再用。
 
 `product/app/src` 是另一套旧窗口，不能拿它的构建替换当前应用。历史原件移出工作区后只存档，任何正常构建和运行都不读取它们。
 

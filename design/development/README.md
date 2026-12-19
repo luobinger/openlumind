@@ -36,10 +36,10 @@
 
 - 版本 `1.2.0`（实时 SHA/测试数见 [current.json](../status/current.json)）；标识 `ai.openlumind`；签名 `Lumind Local Signing`；安装路径 `~/Applications/OpenLumind.app`。
 - 正式前端：`product/app/src-next/` 纯源码 → `npm run verify:next && npm run build:next` 生成 `product/app/dist-next/` → 默认 `tauri.conf.json`（`frontendDist: ../dist-next`）+ `tauri.browser-bridge.conf.json` 打包；旧补丁链（`prepare_dist.sh`、`frontend-baseline.zip`、23 个归档 `patch_*.py`、14 个归档 `ol_*.js`）与 `source-release/` 已归档至 `design/archive/` 退役，不再参与构建。
-- 构建：`install_app.sh build` 调 `npm run verify:next` 与 `npm run build:next` 生成 `dist-next/`，再用默认配置 + 浏览器桥配置打包；`install`/`verify`/`rollback` 保留备份与验签闭环。**未经用户明确指令不得执行 `install` 重装**；当前已装包处于切流后回滚状态，以 `current.json` 为准。
+- 构建：`install_app.sh build` 调 `npm run verify:next` 与 `npm run build:next` 生成 `dist-next/`，再用默认配置 + 浏览器桥配置打包；`install`/`verify`/`rollback` 保留备份与验签闭环。正式 `build`/`install`、`build:signed`、`build-signed.sh` 与默认 Tauri `beforeBuildCommand` 共用 `product/scripts/next_acceptance_gate.sh`，`next_acceptance.txt` 当前为 `pending`，未验收前在任何副作用前拒绝；隔离 Next 配置检查用 `bash product/scripts/build_next_app.sh --dry-run`，静态预览端口 `127.0.0.1:5176`。**未经用户明确指令不得执行 `install` 重装**；当前已装包处于切流后回滚状态，以 `current.json` 为准。
 - 本地网关：`127.0.0.1:8787`，随包 `openlumind-brain`；`/health` 为 `managed:true`。桌面版不依赖 Docker。
 - 用户级配置：`~/.openlumind`；模型、会话在 Tauri AppData（`~/Library/Application Support/ai.openlumind`）。
-- 浏览器控制桥：`127.0.0.1:48630`，凭据 `~/.openlumind/browser-bridge.token`，native host `ai.openlumind.browser`。
+- 浏览器控制桥：正式版 `127.0.0.1:48630`，凭据 `~/.openlumind/browser-bridge.token`，native host `ai.openlumind.browser`；隔离 Next 使用独立配置 `127.0.0.1:18630`、`~/.openlumind-next/.openlumind/browser-bridge.token`、`ai.openlumind.next.browser`（扩展副本 `product/openlumind_browser/extension-next/`，见 [05](05_客户端执行面与浏览器桥.md)）。
 - 测试口径：`npm test`、`bash product/recon/run_offline.sh`（离线）、`install_app.sh verify`（安装包）。
 
 ## 文档维护

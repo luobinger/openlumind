@@ -59,7 +59,7 @@ OpenLumind 是 Mr. Day One 的单机版、最原始源码。这一轮的目标�
 ## 三、硬约束（执行前先读）
 
 1. 当前分支是 `feat/prompt-parity`，不要合并、不要推送、不要切 `main`，除非用户当轮明确要求。
-2. 不执行 `install_app.sh install` 覆盖用户已安装的包，除非用户当轮明确说「装」。`build` 只出包，可以跑；`install` 要点头。
+2. 不执行 `install_app.sh install` 覆盖用户已安装的包，除非用户当轮明确说「装」。`build` 只出包，不覆盖已装应用；但正式 `build`/`install`、`build:signed`、`build-signed.sh` 与默认 Tauri `beforeBuildCommand` 共用 `product/scripts/next_acceptance_gate.sh`，`product/scripts/next_acceptance.txt` 当前为 `pending`，未完成真实桌面端验收前会在任何副作用前拒绝并退出 6；验收前用隔离 Next 配置检查 `bash product/scripts/build_next_app.sh --dry-run`。
 3. 不碰 `reverse-engineering/`、`.zcode-site.json`、`website/tutorial/*`，不删除或修改工作区里既有的未提交改动。
 4. 提示词对照只做结构级，不逐字导出、不复述任何一方的系统提示词正文。写进文件的只能是结构、规则、判断标准和路径。
 5. 新增或修改的提示词模块必须能通过 `prompt_graph_v3.build_system()` 装配，并让 `run_offline.sh` 保持全绿。
@@ -130,7 +130,7 @@ grep -rn "agent_lite\|ui_design_guide\|ui_design_flow\|design_system" \
 
 **两个动作的区别**：
 
-- `bash product/scripts/install_app.sh build`：只出包，不覆盖 `~/Applications/OpenLumind.app`。
+- `bash product/scripts/install_app.sh build`：只出包，不覆盖 `~/Applications/OpenLumind.app`；当前受 `next_acceptance.txt=pending` 门禁保护，在任何副作用前拒绝，验收后才放行。
 - `bash product/scripts/install_app.sh install`：覆盖安装。**必须用户当轮明确同意才能跑**。
 
 **执行顺序**：先 `build`，再 `verify`，确认包里能查到新模块，最后等用户决定是否 `install`。
@@ -187,7 +187,7 @@ bash product/recon/run_offline.sh
 改完 `product/server/prompts/` 或前端之后，正式包不会自动更新。需要：
 
 1. `cd product/app && npm run verify:next && npm run build:next` 生成纯源码前端 `product/app/dist-next/`（旧 `prepare_dist.sh` / `product/app/dist` 已归档退役，不再可执行）。
-2. `bash product/scripts/install_app.sh build` 重新打包。
+2. `bash product/scripts/install_app.sh build` 重新打包（当前 `next_acceptance.txt=pending` 时受 `next_acceptance_gate.sh` 保护，在任何副作用前拒绝；验收后改为 `accepted` 才放行）。
 3. `verify_bundle` 与 `run_offline.sh` 全绿。
 4. 用户明确同意后才 `install`；当前已装包处于切流后回滚状态，禁止未经明确指令重装/切流。
 

@@ -29,6 +29,9 @@ cd product/app/automation-framework && cargo test --locked --lib
 cd product/app && npm run verify:next && npm run build:next
 
 # 仅构建包 / 验证已装包（需要用户明确指令才执行 install）
+# 注意：product/scripts/next_acceptance.txt 当前 pending，正式 build/install、build:signed、
+# build-signed.sh 与默认 Tauri beforeBuildCommand 会在任何副作用前被 next_acceptance_gate.sh 拒绝；
+# 隔离 Next 配置检查用 bash product/scripts/build_next_app.sh --dry-run（无副作用）；预览端口 5176。
 bash product/scripts/install_app.sh build
 bash product/scripts/install_app.sh verify
 ```
