@@ -2,12 +2,13 @@ import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { register } from "tsx/esm/api";
 
 register();
 
-const APP_ROOT = new URL("../", import.meta.url).pathname;
+const APP_ROOT = fileURLToPath(new URL("../", import.meta.url));
 const TERMINAL_FEATURE_DIR = join(APP_ROOT, "src-next", "features", "terminal");
 
 const {

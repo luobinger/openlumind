@@ -2,11 +2,12 @@ import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { register } from "tsx/esm/api";
 
 register();
 
-const APP_ROOT = new URL("../", import.meta.url).pathname;
+const APP_ROOT = fileURLToPath(new URL("../", import.meta.url));
 
 const { SessionsStore, createSessionsStore, mapIndexRowToSummary } = await import(
   "../src-next/features/sessions/index.ts"
@@ -497,4 +498,72 @@ test("连续输入、清空和销毁会结束旧检索，迟到的命中不能�
   assert.deepEqual(active.getSnapshot().searchHits, hits);
   assert.equal(active.getSnapshot().searchQuery, "current");
   active.dispose();
+});
+
+// 生产端合同：与 Rust `conversation_store::recovery` 的
+// `next_sessions_store_create_and_rename_publish_and_survive_restart` 钉住同一对 payload。
+// Rust 首次保存会补 version:3、closedSessions 与 activeIdx 默认值，重启读取时返回带
+// version:3/closedSessions 的快照；重命名基于这份 hydrate 后快照合并，不能丢字段。
+test("createSession/renameSession emit the snapshot payloads pinned by the Rust recovery contract", async () => {
+  const now = 1700000000000;
+  const id = "sess_contract-create-1";
+  const saved = [];
+  let hydrated = null;
+  let tick = now;
+  const port = {
+    async sessionsIndex() { return []; },
+    async deletedSessions() { return []; },
+    async sessionLoad() { return hydrated ? structuredClone(hydrated) : null; },
+    async snapshotLoad() {
+      if (!hydrated) return null;
+      return {
+        revision: saved.length,
+        snapshot: {
+          version: 3,
+          sessions: [structuredClone(hydrated)],
+          closedSessions: [],
+        },
+        recoveredFromBackup: false,
+        updatedAt: now,
+      };
+    },
+    async snapshotSave(args) {
+      saved.push(structuredClone(args.snapshot));
+      const session = args.snapshot.sessions.find((item) => item.id === id);
+      hydrated = {
+        ...structuredClone(session),
+        memory: { ...session.memory, transcript: [], transcriptCheckpoint: 0 },
+      };
+      return { revision: saved.length, unchanged: false, bytes: 1, deferred: false };
+    },
+  };
+  const store = new SessionsStore({ port, now: () => tick++ });
+  await store.loadSessions();
+  await store.createSession({ id, title: "新会话", project: "", mode: "chat" });
+  assert.deepEqual(saved[0], {
+    sessions: [{
+      id,
+      name: "新会话",
+      project: "",
+      mode: "chat",
+      created: now,
+      updatedAt: now,
+      memory: { totalTurns: 0, recent: [], transcript: [], transcriptCheckpoint: 0 },
+    }],
+  });
+  await store.renameSession(id, "已重命名对话");
+  assert.deepEqual(saved[1], {
+    version: 3,
+    sessions: [{
+      id,
+      name: "已重命名对话",
+      project: "",
+      mode: "chat",
+      created: now,
+      updatedAt: now + 1,
+      memory: { totalTurns: 0, recent: [], transcript: [], transcriptCheckpoint: 0 },
+    }],
+    closedSessions: [],
+  });
+  store.dispose();
 });

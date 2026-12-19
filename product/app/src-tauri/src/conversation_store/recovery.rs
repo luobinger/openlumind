@@ -271,4 +271,140 @@ mod tests {
         sqlx::query("UPDATE conversation_sessions SET is_closed = 1").execute(&pool).await.unwrap();
         assert!(repair(&pool, &root).await.is_err());
     }
+
+    /// 真实 Next `SessionsStore` 新建会话的第一次快照不带 version/closedSessions/activeIdx，
+    /// 重命名时则带 hydrate 后的 version:3 与 closedSessions。这里嵌入的两份 payload 与
+    /// `product/app/test/sessions-store.test.mjs` 对真实 store 钉住的输出逐字段一致，
+    /// 用来证明生产端格式能通过 Rust 校验、权威发布到加密恢复镜像，并在重开连接池
+    /// （重启）后读回同一格式与改名结果。
+    #[tokio::test]
+    async fn next_sessions_store_create_and_rename_publish_and_survive_restart() {
+        let (root, pool) = fixture().await;
+        let dir = recovery_dir_in(&root);
+        let created = json!({
+            "sessions": [{
+                "id": "sess_contract-create-1",
+                "name": "新会话",
+                "project": "",
+                "mode": "chat",
+                "created": 1_700_000_000_000_i64,
+                "updatedAt": 1_700_000_000_000_i64,
+                "memory": {
+                    "totalTurns": 0,
+                    "recent": [],
+                    "transcript": [],
+                    "transcriptCheckpoint": 0
+                }
+            }]
+        });
+        let first = save_snapshot_for_scope_with_diag(
+            &pool,
+            SNAPSHOT_SCOPE,
+            created,
+            Some(&root),
+            "conversation_snapshot_save",
+        )
+        .await
+        .unwrap();
+        assert!(!first.unchanged && !first.deferred);
+        for part in ["open.json.gz", "closed.json.gz", "roster.json.gz"] {
+            assert!(dir.join(part).is_file(), "authoritative publish must write {part}");
+        }
+        let (published, open) = read(&dir).unwrap().expect("main snapshot published");
+        assert_eq!(published.revision, first.revision);
+        assert_eq!(open["version"], 3);
+        assert_eq!(open["sessions"][0]["name"], "新会话");
+
+        pool.close().await;
+        let pool = open_pool_in_dir(&root).await.unwrap();
+        let (revision, raw, recovered, _) =
+            load_raw_snapshot_for_scope(&pool, SNAPSHOT_SCOPE).await.unwrap().unwrap();
+        assert_eq!(revision, first.revision);
+        assert!(!recovered);
+        assert_eq!(raw["version"], 3);
+        assert_eq!(raw["sessions"][0]["name"], "新会话");
+        let row = sqlx::query(
+            "SELECT session_id, session_json, is_closed, updated_at FROM conversation_sessions WHERE session_id = ?",
+        )
+        .bind("sess_contract-create-1")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        let index = index_row_from_json(
+            row.get("session_id"),
+            &open_field_checked(&row.get::<String, _>("session_json"), "sessions").unwrap(),
+            row.get::<i64, _>("is_closed") != 0,
+            row.get("updated_at"),
+        );
+        assert_eq!(index.name, "新会话");
+        assert_eq!(index.total_turns, 0);
+
+        let renamed = json!({
+            "version": 3,
+            "sessions": [{
+                "id": "sess_contract-create-1",
+                "name": "已重命名对话",
+                "project": "",
+                "mode": "chat",
+                "created": 1_700_000_000_000_i64,
+                "updatedAt": 1_700_000_000_001_i64,
+                "memory": {
+                    "totalTurns": 0,
+                    "recent": [],
+                    "transcript": [],
+                    "transcriptCheckpoint": 0
+                }
+            }],
+            "closedSessions": []
+        });
+        let second = save_snapshot_for_scope_with_diag(
+            &pool,
+            SNAPSHOT_SCOPE,
+            renamed,
+            Some(&root),
+            "conversation_snapshot_save",
+        )
+        .await
+        .unwrap();
+        assert!(!second.unchanged && !second.deferred);
+        assert!(second.revision > first.revision);
+        let (published2, open2) = read(&dir).unwrap().unwrap();
+        assert_eq!(published2.revision, second.revision);
+        assert_eq!(open2["sessions"][0]["name"], "已重命名对话");
+
+        pool.close().await;
+        let pool = open_pool_in_dir(&root).await.unwrap();
+        let (rev2, raw2, _, _) =
+            load_raw_snapshot_for_scope(&pool, SNAPSHOT_SCOPE).await.unwrap().unwrap();
+        assert_eq!(rev2, second.revision);
+        assert_eq!(raw2["sessions"][0]["name"], "已重命名对话");
+        let row = sqlx::query(
+            "SELECT session_id, session_json, is_closed, updated_at FROM conversation_sessions WHERE session_id = ?",
+        )
+        .bind("sess_contract-create-1")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        let index2 = index_row_from_json(
+            row.get("session_id"),
+            &open_field_checked(&row.get::<String, _>("session_json"), "sessions").unwrap(),
+            row.get::<i64, _>("is_closed") != 0,
+            row.get("updated_at"),
+        );
+        assert_eq!(index2.name, "已重命名对话");
+
+        // 恢复界限：只能修复与已提交主版本完全一致的那一代。主载荷损坏后重开连接池
+        // 从加密镜像恢复改名结果；但索引一变（如删除）旧镜像就会被拒绝（见上方测试）。
+        sqlx::query("UPDATE conversation_state SET payload = 'broken' WHERE scope = ?")
+            .bind(SNAPSHOT_SCOPE)
+            .execute(&pool)
+            .await
+            .unwrap();
+        pool.close().await;
+        let pool = open_pool_in_dir(&root).await.unwrap();
+        let (rev3, raw3, _, _) =
+            load_raw_snapshot_for_scope(&pool, SNAPSHOT_SCOPE).await.unwrap().unwrap();
+        assert_eq!(rev3, second.revision);
+        assert_eq!(raw3["sessions"][0]["name"], "已重命名对话");
+    }
 }

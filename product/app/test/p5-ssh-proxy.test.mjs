@@ -2,12 +2,13 @@ import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { register } from "tsx/esm/api";
 import { auditNextIpc } from "../scripts/audit-next-ipc.mjs";
 
 register();
 
-const APP_ROOT = new URL("../", import.meta.url).pathname;
+const APP_ROOT = fileURLToPath(new URL("../", import.meta.url));
 
 const {
   buildSshArgs,

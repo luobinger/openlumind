@@ -8,6 +8,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { load } from "./helpers/source.mjs";
 import { INSTRUCTION_LADDER, LAYER_ORDER } from "../src/agent/prompt-layers.js";
 
@@ -60,7 +61,7 @@ test("有用户规则时，层级仍然在最前面（规则不能排到层级�
 test("客户端这一行是网关那份的严格缩写，两边不许说反", () => {
   // 网关的 system_invariants 讲得更全（它是每个模式的第一块）；客户端这一行只在
   // 自定义端点直连和子智能体那两条**收不到网关提示词**的路上兜底。两份必须同序。
-  const p = new URL("../../server/prompts/system_invariants.txt", import.meta.url).pathname;
+  const p = fileURLToPath(new URL("../../server/prompts/system_invariants.txt", import.meta.url));
   if (!existsSync(p)) {
     console.log("SKIP: 网关提示词不在，层级一致性未校验");
     return;

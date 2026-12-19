@@ -3,11 +3,12 @@ import assert from "node:assert/strict";
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { tsImport } from "tsx/esm/api";
 import { applyRenameAll } from "../scripts/ipc-rust-parser.mjs";
 import { verifyIpcContracts } from "../scripts/verify-ipc-contracts.mjs";
 
-const APP_ROOT = new URL("../", import.meta.url).pathname;
+const APP_ROOT = fileURLToPath(new URL("../", import.meta.url));
 const IPC_DIR = join(APP_ROOT, "src-next", "core", "ipc");
 
 test("verifyIpcContracts passes with 100% coverage across 556 commands and 77 modules", () => {
