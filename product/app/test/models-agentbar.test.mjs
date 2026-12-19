@@ -313,7 +313,16 @@ describe("agentBarModel & settings contribution", () => {
     const snap = bar.getSnapshot();
     assert.equal(snap.contextWindowLabel, "960K");
     assert.equal(snap.badgeCount, 3);
-    assert.equal(snap.gatewayLabel, "8787 已连接");
+    assert.equal(snap.gatewayLabel, "本地网关 已连接");
+
+    bar.update({ gatewayBaseUrl: "http://127.0.0.1:48787" });
+    assert.equal(bar.getSnapshot().gatewayLabel, "48787 已连接");
+    bar.update({ gatewayStatus: "degraded", gatewayBaseUrl: "http://127.0.0.1:48965" });
+    assert.equal(bar.getSnapshot().gatewayLabel, "48965 降级");
+    bar.update({ gatewayStatus: "offline", gatewayBaseUrl: "https://gateway.example.com" });
+    assert.equal(bar.getSnapshot().gatewayLabel, "gateway.example.com 离线");
+    bar.update({ gatewayStatus: "connected", gatewayBaseUrl: "http://127.0.0.1:8787" });
+    assert.equal(bar.getSnapshot().gatewayLabel, "8787 已连接");
 
     bar.openModelDialog();
     assert.equal(opened, true);

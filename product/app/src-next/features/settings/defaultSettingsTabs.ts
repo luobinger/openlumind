@@ -91,7 +91,7 @@ export const DEFAULT_SETTINGS_TAB_SPECS: readonly SettingsTabVisualSpec[] =
       id: "models",
       group: "AI",
       title: "模型与网关",
-      description: "8787 本地大脑网关与 0600 凭据库接入状态（Phase 2/3）",
+      description: "本地大脑网关与 0600 凭据库接入状态（实际端口以运行时地址为准）",
       iconName: "models",
       order: 30,
       keywords: [

@@ -1,6 +1,6 @@
 /**
  * 顶栏 AgentBar 紧凑胶囊组件（React）。
- * - 显示当前活跃模型 + 上下文档位（如 960K / 128K）+ 8787 网关健康灯 + 运行中工具/门禁徽章；
+ * - 显示当前活跃模型 + 上下文档位（如 960K / 128K）+ 本地网关健康灯 + 运行中工具/门禁徽章；
  * - 一键打开模型配置弹窗 / 切换工作区模式；
  * - 全部颜色消费语义 CSS 变量（0 硬编码十六进制，禁止不安全 HTML 注入）；
  * - 零跨 feature 导入（所有状态与回调经 props 注入），外包 <ErrorBoundary scope="agent-bar" />。
@@ -41,6 +41,7 @@ function AgentBarInner({
   activeModelName,
   contextWindowTokens,
   gatewayStatus,
+  gatewayBaseUrl,
   activeToolsCount,
   pendingGatesCount,
   workspaceMode,
@@ -57,6 +58,7 @@ function AgentBarInner({
           activeModelName,
           contextWindowTokens,
           gatewayStatus,
+          gatewayBaseUrl,
           activeToolsCount,
           pendingGatesCount,
           workspaceMode,
@@ -80,7 +82,9 @@ function AgentBarInner({
     : formatContextWindowLabel(contextWindowTokens ?? snapshot.contextWindowTokens);
   const effectiveGatewayStatus =
     externalModel ? snapshot.gatewayStatus : (gatewayStatus ?? snapshot.gatewayStatus);
-  const gatewayMeta = getGatewayStatusMeta(effectiveGatewayStatus);
+  const effectiveGatewayBaseUrl =
+    externalModel ? snapshot.gatewayBaseUrl : (gatewayBaseUrl ?? snapshot.gatewayBaseUrl);
+  const gatewayMeta = getGatewayStatusMeta(effectiveGatewayStatus, effectiveGatewayBaseUrl);
   const effectiveToolsCount = externalModel
     ? snapshot.activeToolsCount
     : Math.max(0, Math.round(Number(activeToolsCount ?? snapshot.activeToolsCount) || 0));

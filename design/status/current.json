@@ -128,7 +128,35 @@
       "mode": "Tauri debug + Vite next, isolated managed loopback 48787",
       "verified": ["gateway identity and auth", "empty local model scan", "three protected documents", "preferences restart", "file conflict", "session search and jump"],
       "blocked": ["local model response", "approval and cancellation", "stream recovery", "native drag and drop", "system notification"],
-      "packaging_ready": false
+      "packaging_ready": false,
+      "joint_acceptance": {
+        "branch": "feat/p2-joint-2f99d411",
+        "merge_commit": "0ed0ec0d",
+        "merged_branches": ["f19182c8", "1de714d0"],
+        "gateway_label_fix": "AgentBar 与占位设置页不再硬编码 8787；运行时按真实 gatewayBaseUrl 端口/主机名展示，无地址时显示 本地网关",
+        "native_isolated_checks": {
+          "gateway_port": 48965,
+          "endpoints_200": ["/health", "/api/models", "/api/custom-models", "/api/me", "/api/custom-models/discover-local"],
+          "anonymous_models_401": true,
+          "layout_mode_switch": "IDE 编辑模式 <-> Agent 智能模式 保留草稿",
+          "conflict_protection": ["rules.md", "habits.md", "MEMORY.md"]
+        },
+        "checks_0ed0ec0d": {
+          "targeted": "80/80 passed",
+          "verify_next": "passed",
+          "build_next": "passed",
+          "prompt_v3_oracle": "release build passed",
+          "editable_docs": "6/6 passed",
+          "rust_lib": "994 passed / 0 failed / 27 ignored",
+          "automation_framework": "95 passed / 0 failed / 13 ignored",
+          "npm_test": "4441 passed / 0 failed / 3 skipped"
+        },
+        "checks_followup_fix": {
+          "verify_next": "typecheck 0 errors, verify:ipc 556/556, verify:arch 221 files / 0 violations, verify-next-build OK",
+          "targeted_7_files": "93/93 passed"
+        },
+        "pending_real_model_verification": ["real local model response", "approval and cancellation", "stream recovery", "attachments", "edit and resend"]
+      }
     },
     "desktop_runtime_verified": false,
     "audit_doc": "design/frontend-next/parity-gap-audit.md",
@@ -140,12 +168,12 @@
   "source_branch": "feat/frontend-pure-source",
   "installed_source_commit": "10dc9af1025af6bbdc33310288fc751cb2b60bef",
   "previous_installed_source_commit": "8a793bd369740296f8fd03effe92f15a55fb9f0b",
-  "latest_code_commit": "feat/p2-joint-2f99d411（工作台与原生接线合并，联合验收中）",
-  "active_worktree_branch": "feat/p2-joint-2f99d411",
+  "latest_code_commit": "feat/frontend-pure-source（已合入 feat/p2-joint-2f99d411：0ed0ec0d + 动态网关端口文案修复）",
+  "active_worktree_branch": "feat/frontend-pure-source",
   "active_worktree_base_commit": "0d452ea1",
   "source_base_commit": "802732af",
-  "status_closeout_commit": "整合工作台与原生修复，分线证据保留",
-  "head_policy": "本地独立分支，主仓 feat/frontend-pure-source 保持 0d452ea1。尚不具备打包和切流条件。联合验收通过后仅可快进本地功能分支。",
+  "status_closeout_commit": "P2 联合验收收尾、动态网关端口文案修复并快进合入 feat/frontend-pure-source",
+  "head_policy": "feat/frontend-pure-source 已快进合入 feat/p2-joint-2f99d411（含 f19182c8 + 1de714d0 + 动态网关端口文案修复）。暂不打包、正式包保持回滚 83258131…dee4f；dev/main/origin 不动；真实模型回复、审批取消与断流恢复仍待补验。",
   "previous_head_policy": "当时已装应用 ~/Applications/OpenLumind.app（2026-12-18 覆盖安装）已对齐 feat/skills-delivery-bundle @ 68650958（lumind-ide 3b22a8b6…、openlumind-brain 1c2c18d3…、openlumind-browser-host e95f1984…、automation-server c8ffe35c…，resource_version 70f1a1aa…，回滚点 OpenLumind.app.bak-20261218-120057）；在 e476272a 基础上合入记忆系统 M1/M2/M4 策略与批处理修复及凭据扫描/去重门槛（e450e885）和 M3 辅助请求协议转换（68650958）；回归门禁、真机 /health HTTP 200 与用户真机端到端验收确认正常运行；未推送；dev (7a0caad1) 与 main (6dc2a70e) 保持冻结。",
   "prompt_enhancement_2026_12_18": {
     "status": "installed",
@@ -511,9 +539,9 @@
     ],
     "approved_by": "用户（2026-12-15 冻结 dev/main；2026-12-18 明确授权解冻 dev、快进合入 feat/skills-delivery-bundle 并推送 origin/dev，main 仍冻结）"
   },
-  "source_delivery": "从 feat/frontend-pure-source 0d452ea1 分出隔离树，仅本地提交。开发验收环境和测试资料未入库。",
+  "source_delivery": "feat/p2-joint-2f99d411（0ed0ec0d 合并 f19182c8 + 1de714d0，并修复动态网关端口文案）已快进合入本地 feat/frontend-pure-source，未推送。暂不打包，开发测试目录未入库。",
   "previous_source_delivery": "原 feat/skills-delivery-bundle 已于 2026-12-18 对齐 ~/Applications/OpenLumind.app（83258131…，含 10dc9af1 全部改动），经门槛验证后快进合入 dev 并推送至 origin/dev（390dee6e）；feat/skills-delivery-bundle 及临时 worktree/stash 已清理。",
-  "source_vs_installed": "已装包沿用回滚记录 83258131…dee4f。隔离原生开发窗口已部分验收，缺真实本机模型回复。",
+  "source_vs_installed": "已装包保持回滚 83258131…dee4f，暂不打包。源码已合入工作台三栏还原、原生修复与动态网关端口文案；隔离原生窗口已通过受管网关、双模式切换与三类受保护文档冲突拦截，真实模型回复/审批取消/断流恢复仍待补验。",
   "previous_source_vs_installed": "源码领先已装包：~/Applications/OpenLumind.app 仍为 kettu/openlumindapp-2f7fa22 @ 2f7fa22（lumind-ide a89af631…）；feat/skills-delivery-bundle 领先已装包（含 239bd42c 图片成品验收修复与 8bb9d361 Phase 1 CSS 层次优化），隔离 worktree kettu/ui-phase2-transparency @ ec36f440 额外包含 Phase 2.1 macOS 原生窗口透明与 Sidebar 材质链路；主工作区既有 website/ 并发改版未纳入；dev 7a0caad1 / main 6dc2a70e 冻结且未推送。",
   "ui_phase1_phase2_material_2026_12_17": {
     "verified_at": "2026-12-17",

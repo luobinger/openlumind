@@ -393,6 +393,7 @@ export function createAppKernel(): AppKernel {
     activeModelName: initialActiveModel?.displayName ?? initialActiveModel?.id ?? "未选择模型",
     contextWindowTokens: modelStore.resolveContextWindow(),
     gatewayStatus: "offline",
+    gatewayBaseUrl: gatewayClient.baseUrl,
     workspaceMode: "ide",
   });
   store.add(agentBarModel);
@@ -429,6 +430,7 @@ export function createAppKernel(): AppKernel {
       (accountRes.status === "fulfilled" && accountRes.value.gatewayStatus === "online");
     agentBarModel.update({
       gatewayStatus: gatewayOnline ? "connected" : "offline",
+      gatewayBaseUrl: gatewayClient.baseUrl,
     });
     // 账户在线不代表模型列表已刷新。手动刷新依赖拒绝态，不能把同步失败报成成功。
     if (modelsRes.status === "rejected") throw modelsRes.reason;
@@ -453,7 +455,10 @@ export function createAppKernel(): AppKernel {
     })
       .then((res) => {
         if (!disposed && res.status === 200) {
-          agentBarModel.update({ gatewayStatus: "connected" });
+          agentBarModel.update({
+            gatewayStatus: "connected",
+            gatewayBaseUrl: gatewayProbeTarget.replace(/\/health$/, ""),
+          });
         }
       })
       .catch(() => {

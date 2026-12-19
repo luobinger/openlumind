@@ -35,9 +35,9 @@ const PLACEHOLDER_ITEMS_BY_TAB: Readonly<Record<string, readonly PlaceholderCard
   ],
   models: [
     {
-      title: "8787 本地大脑网关",
-      detail: "统一承接模型路由、SSE 流式续传与上下文预算四层闭环（Phase 2/3 接入实时状态）。",
-      badge: "http://127.0.0.1:8787",
+      title: "本地大脑网关",
+      detail: "统一承接模型路由、SSE 流式续传与上下文预算四层闭环（实际端口以运行时地址为准）。",
+      badge: "动态回环端口",
       badgeVariant: "accent",
     },
     {

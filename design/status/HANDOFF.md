@@ -4,7 +4,7 @@
 
 > **致任何新接入工作区的 Agent**：请在本看板 + `current.json` 用 10 秒对齐当前真相，**先确认下方“源码 vs 已装包差集”与“红线”，再开始动手**。
 
-> **正式包保持回滚，暂不打包。** `feat/p2-joint-2f99d411` 从 `0d452ea1` 合并工作台 `f19182c8` 和原生修复 `1de714d0`，联合验收中。原生分线结论如下。受管网关与文档、编辑器、偏好及会话检索已在隔离原生开发窗口实测。无可用本机模型，回复、审批取消和断流恢复仍待验收。详见[原生验收边界](../frontend-next/parity-gap-audit.md)。
+> **正式包保持回滚，暂不打包。** `feat/p2-joint-2f99d411`（`0ed0ec0d` 合并工作台 `f19182c8` + 原生修复 `1de714d0`，并修复 `AgentBar` 硬编码 `"8787"` 端口文案为动态运行时地址）已完成联合验收收尾并快进合入 `feat/frontend-pure-source`。隔离原生窗口（网关动态端口 `48965`）已实测受管网关、双模式切换与 `rules.md`/`habits.md`/`MEMORY.md` 外部改写拦截/保留原文草稿/合并重存。无可用本机模型，**真实模型回复、审批取消、断流恢复仍待有模型环境补充验收**。详见[原生验收边界](../frontend-next/parity-gap-audit.md)。
 
 > **工作台分线预览** `feat/p24-workbench-fidelity` 基于 P2-4 `0d452ea1`。默认 IDE 三栏，设置 → 外观 → 界面模式选择「IDE 编辑模式」或「Agent 智能模式」。对话框内的 Agent / Ask 单独控制工具调用。验证范围见[工作台记录](session_log_2026-12-19_前端纯源码化重构Phase4切流与正式覆盖安装收口.md#工作台界面还原)。
 
@@ -19,7 +19,7 @@
 | **上次有来源的安装记录** | 版本 **`1.2.0`**，`lumind-ide` **`42dfeb99…`**（回滚点 `~/Applications/OpenLumind.app.bak-20261219-080104`，数据备份 `~/openlumind-backups/pre-cutover-20261219-075448`） | 2026-12-19 Phase 4-C 对齐 `8a793bd3` 完成备份、构建与正式覆盖安装，签名 `Authority=Lumind Local Signing` |
 | **此前交付基线** | **12-18 统一装包与记忆修复基线**：`10dc9af1`（`83258131…`）与 `e450e885` + `68650958`（`3b22a8b6…`）均已并入当前 `dev` 历史主干 | 详见[12-18 游戏链路统一装包收口日志](session_log_2026-12-18_游戏链路对齐与V3配色及成品验收统一装包收口.md)、[12-18 记忆系统修复归档日志](../archive/sessions/session_log_2026-12-18_记忆系统M1M2M3M4修复与覆盖安装收口.md)、[12-18 存档镜像与交接修复归档日志](../archive/sessions/session_log_2026-12-18_存档镜像与会话交接修复及覆盖安装收口.md)、[Phase 1/2 归档日志](../archive/sessions/session_log_2026-12-17_Phase1层次优化与Phase2原生窗口材质收口.md)、[12 提交合入归档日志](../archive/sessions/session_log_2026-12-17_feat分支合入12提交与图片验收修复收口.md)、[2f7fa22 装包归档日志](../archive/sessions/session_log_2026-12-17_提示词硬契约修复覆盖安装与实包核验.md)、[双轨集成归档日志](../archive/sessions/session_log_2026-12-17_双轨集成覆盖安装与网页验收收口.md)、[线 2 归档日志](../archive/sessions/session_log_2026-12-16_termtask启动误判与阻塞态旁路根因修复.md)与[线 1 归档日志](../archive/sessions/session_log_2026-12-16_对话压缩根因修复与超时重试闭环.md) |
 | **主检出与工作区清理** | 主仓保留功能分支。临时工作树以 `git worktree list` 核实 | 限本任务、无并发、完整合入且有可恢复副本的旧树，保留独有内容和不确定项 |
-| **当前构建源与最新测试基线** | `src-next/` → `dist-next/`。原生分线 `verify:next`、4 文件定向 65 项、前端全量 4439 通过 / 3 跳过、Rust 库 994 通过 / 27 忽略、自动化框架 95 通过 / 13 忽略、离线 1070/1070 均已核验 | Kettu 本地 Web 预览与端口测试不能证明 Tauri 原生运行成功 |
+| **当前构建源与最新测试基线** | `src-next/` → `dist-next/`。P2 联合验收 `0ed0ec0d` 复测 `verify:next`、定向 80/80、前端全量 4441/0/3、Rust 库 994/0/27、`editable_docs` 6/6、自动化框架 95/0/13 均通过；本轮 `"8787"` 动态端口文案修复复核 `verify:next`（IPC 556/556、架构 221 文件 0 违规）及 7 份定向单测 93/93 通过 | 暂不打包；Kettu Web 预览与无模型隔离实测不能替代真实模型回复、审批取消与断流恢复验收 |
 | **工作区本地非提交目录/文件（勿删勿提交）** | 主工作区既有 `reverse-engineering/`、`.zcode-site.json`、`website/tutorial/*` 及本地未提交文件保持原状；本 worktree 无用户本地未跟踪文件 | 属于用户本地保留、其它并行通道产出或测试副产物，严禁纳入 `git commit`、删除或覆盖 |
 
 ## 2. 新 Agent 接手标准动作（3 步）

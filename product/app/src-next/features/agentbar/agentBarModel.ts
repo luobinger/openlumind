@@ -14,6 +14,7 @@ export interface AgentBarInputState {
   readonly activeModelName?: string | null;
   readonly contextWindowTokens?: number | null;
   readonly gatewayStatus?: GatewayHealthStatus;
+  readonly gatewayBaseUrl?: string | null;
   readonly activeToolsCount?: number;
   readonly pendingGatesCount?: number;
   readonly workspaceMode?: AgentWorkspaceMode;
@@ -24,6 +25,7 @@ export interface AgentBarSnapshot {
   readonly contextWindowTokens: number;
   readonly contextWindowLabel: string;
   readonly gatewayStatus: GatewayHealthStatus;
+  readonly gatewayBaseUrl: string | null;
   readonly gatewayLabel: string;
   readonly activeToolsCount: number;
   readonly pendingGatesCount: number;
@@ -60,19 +62,39 @@ export function formatContextWindowLabel(tokens: number | null | undefined): str
   return `${Math.round(safeTokens / 1000)}K`;
 }
 
-export function getGatewayStatusMeta(status: GatewayHealthStatus): GatewayStatusMeta {
+function resolveGatewayEndpointLabel(baseUrl?: string | null): string {
+  const trimmed = typeof baseUrl === "string" ? baseUrl.trim() : "";
+  if (!trimmed) {
+    return "本地网关";
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.port) {
+      return parsed.port;
+    }
+    return parsed.hostname || "本地网关";
+  } catch {
+    return "本地网关";
+  }
+}
+
+export function getGatewayStatusMeta(
+  status: GatewayHealthStatus,
+  baseUrl?: string | null,
+): GatewayStatusMeta {
+  const endpointLabel = resolveGatewayEndpointLabel(baseUrl);
   switch (status) {
     case "connected":
       return {
         status,
-        label: "8787 已连接",
+        label: `${endpointLabel} 已连接`,
         badgeVariant: "success",
         dotCssVar: "var(--ol-success)",
       };
     case "degraded":
       return {
         status,
-        label: "8787 降级",
+        label: `${endpointLabel} 降级`,
         badgeVariant: "warning",
         dotCssVar: "var(--ol-warning)",
       };
@@ -80,7 +102,7 @@ export function getGatewayStatusMeta(status: GatewayHealthStatus): GatewayStatus
     default:
       return {
         status: "offline",
-        label: "8787 离线",
+        label: `${endpointLabel} 离线`,
         badgeVariant: "danger",
         dotCssVar: "var(--ol-danger)",
       };
@@ -89,7 +111,11 @@ export function getGatewayStatusMeta(status: GatewayHealthStatus): GatewayStatus
 
 function buildSnapshot(input: AgentBarInputState): AgentBarSnapshot {
   const gatewayStatus: GatewayHealthStatus = input.gatewayStatus ?? "offline";
-  const gatewayMeta = getGatewayStatusMeta(gatewayStatus);
+  const gatewayBaseUrl =
+    typeof input.gatewayBaseUrl === "string" && input.gatewayBaseUrl.trim()
+      ? input.gatewayBaseUrl.trim()
+      : null;
+  const gatewayMeta = getGatewayStatusMeta(gatewayStatus, gatewayBaseUrl);
   const contextTokens =
     typeof input.contextWindowTokens === "number" &&
     Number.isFinite(input.contextWindowTokens) &&
@@ -104,6 +130,7 @@ function buildSnapshot(input: AgentBarInputState): AgentBarSnapshot {
     contextWindowTokens: contextTokens,
     contextWindowLabel: formatContextWindowLabel(contextTokens),
     gatewayStatus,
+    gatewayBaseUrl,
     gatewayLabel: gatewayMeta.label,
     activeToolsCount,
     pendingGatesCount,
@@ -151,6 +178,8 @@ export class AgentBarModel implements Disposable {
           : this.snapshot.contextWindowTokens,
       gatewayStatus:
         patch.gatewayStatus !== undefined ? patch.gatewayStatus : this.snapshot.gatewayStatus,
+      gatewayBaseUrl:
+        patch.gatewayBaseUrl !== undefined ? patch.gatewayBaseUrl : this.snapshot.gatewayBaseUrl,
       activeToolsCount:
         patch.activeToolsCount !== undefined
           ? patch.activeToolsCount
