@@ -244,3 +244,95 @@ describe("UI-4B component contracts & style guards", () => {
     assert.match(header, /onCloseTab\?:/);
   });
 });
+
+describe("UI-4C integration wiring & CSS cascade guards", () => {
+  test("assistantSessionState pure helpers map real sessions, close tabs safely, and isolate feedback", async () => {
+    const {
+      buildAssistantTabs,
+      resolveCloseAssistantTab,
+      recordMessageFeedback,
+    } = await import("../src-next/app/assistantSessionState.ts");
+
+    // Empty session history -> undefined (falls back to single「新会话」tab, zero fake data)
+    assert.equal(buildAssistantTabs([], "draft-1", []), undefined);
+
+    const sessions = [
+      { id: "s1", title: "重构规划" },
+      { id: "s2", title: "" },
+    ];
+    const tabs = buildAssistantTabs(sessions, "s1", []);
+    assert.deepEqual(tabs, [
+      { id: "s1", title: "重构规划", active: true, closable: true },
+      { id: "s2", title: "新会话", active: false, closable: true },
+    ]);
+
+    // Unpersisted active session appears at front without hiding history tabs
+    const withDraft = buildAssistantTabs(sessions, "draft-9", ["s2"]);
+    assert.deepEqual(withDraft, [
+      { id: "draft-9", title: "新会话", active: true, closable: true },
+      { id: "s1", title: "重构规划", active: false, closable: true },
+    ]);
+
+    // Closing active tab selects adjacent open tab
+    assert.deepEqual(resolveCloseAssistantTab(tabs, "s1", "s1", []), {
+      action: "close-tab",
+      nextClosedTabIds: ["s1"],
+      nextActiveSessionId: "s2",
+    });
+
+    // Closing inactive tab keeps active session unchanged
+    assert.deepEqual(resolveCloseAssistantTab(tabs, "s1", "s2", []), {
+      action: "close-tab",
+      nextClosedTabIds: ["s2"],
+      nextActiveSessionId: null,
+    });
+
+    // Closing the only tab collapses assistant pane instead of deleting data
+    assert.deepEqual(
+      resolveCloseAssistantTab(
+        [{ id: "s1", title: "重构规划", active: true, closable: true }],
+        "s1",
+        "s1",
+        [],
+      ),
+      { action: "close-assistant" },
+    );
+
+    // Feedback state is isolated by sessionId and ignores empty keys
+    const m0 = recordMessageFeedback({}, "", "msg1", "up");
+    assert.deepEqual(m0, {});
+    const m1 = recordMessageFeedback(m0, "s1", "msg1", "up");
+    const m2 = recordMessageFeedback(m1, "s2", "msg1", "down");
+    assert.equal(m2.s1.msg1, "up");
+    assert.equal(m2.s2.msg1, "down");
+  });
+
+  test("App.tsx wires multi-session tabs, team action, and message feedback", () => {
+    const appSource = readFileSync(join(SRC_NEXT, "app/App.tsx"), "utf8");
+    assert.match(appSource, /useAssistantSessionState/);
+    assert.match(appSource, /tabs=\{assistantState\.assistantTabs\}/);
+    assert.match(appSource, /onSelectTab=\{handleSelectSessionWithTab\}/);
+    assert.match(appSource, /onCloseTab=\{assistantState\.handleCloseTab\}/);
+    assert.match(appSource, /onOpenTeam=\{handleOpenTeam\}/);
+    assert.match(appSource, /feedbackByMessageId=\{assistantState\.feedbackByMessageId\}/);
+    assert.match(appSource, /onFeedback=\{assistantState\.handleFeedback\}/);
+  });
+
+  test("styles/index.css load order and cards.css composer focus/drag specificity stay conflict-free", () => {
+    const indexCss = readFileSync(join(SRC_NEXT, "styles/index.css"), "utf8");
+    const readingIdx = indexCss.indexOf("./workbench/reading.css");
+    const cardsIdx = indexCss.indexOf("./workbench/cards.css");
+    const ideIdx = indexCss.indexOf("./workbench/ide.css");
+    assert.ok(readingIdx >= 0 && cardsIdx > readingIdx && ideIdx > cardsIdx);
+
+    const cardsCss = readFileSync(join(SRC_NEXT, "styles/workbench/cards.css"), "utf8");
+    assert.match(
+      cardsCss,
+      /:root:not\(\[data-game="on"\]\)\s+\.wb-composer-wrap\s+\.wb-composer:focus-within\s*\{/,
+    );
+    assert.match(
+      cardsCss,
+      /:root:not\(\[data-game="on"\]\)\s+\.wb-composer-wrap\s+\.wb-composer\[data-ol-dragging\]\s*\{/,
+    );
+  });
+});

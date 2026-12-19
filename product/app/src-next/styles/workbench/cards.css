@@ -1216,6 +1216,15 @@
   box-shadow: var(--ol-highlight), var(--ol-float);
 }
 
+:root:not([data-game="on"]) .wb-composer-wrap .wb-composer:focus-within {
+  border-color: var(--ol-cool);
+  box-shadow: var(--ol-highlight), var(--ol-float), var(--ol-focus);
+}
+
+:root:not([data-game="on"]) .wb-composer-wrap .wb-composer[data-ol-dragging] {
+  border: 1px dashed var(--accent-solid);
+}
+
 :root:not([data-game="on"]) .wb-composer-wrap .wb-composer textarea {
   padding: 8px 10px 4px;
   font-size: 14px;

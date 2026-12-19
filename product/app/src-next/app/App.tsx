@@ -8,6 +8,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { AssistantHeader, Commands, QuickSettings } from "./WorkbenchActions";
+import { useAssistantSessionState } from "./assistantSessionState";
 import { readLayout, saveLayout, type LayoutMode } from "./layoutPreference";
 import {
   createAppKernel,
@@ -351,6 +352,7 @@ function KernelApp() {
 
   const handleSelectSession = useCallback(
     (sessionId: string, sequence?: number) => {
+      if (sessionId === "current") return;
       setSettingsOpen(false);
       setSessionError(null);
       if (window.innerWidth < 940) setSidebarOpen(false);
@@ -759,6 +761,26 @@ function KernelApp() {
     [kernel.updater, updaterState],
   );
 
+  const handleOpenTeam = useCallback(() => {
+    setSettingsOpen(false);
+    if (activeMode === "ide") { setRightPanelOpen(false); setCenterTab("workflow"); return; }
+    handleOpenSettingsTab("layout");
+  }, [activeMode, handleOpenSettingsTab]);
+  const assistantState = useAssistantSessionState({
+    sessions: sessionsSnapshot.sessions,
+    activeSessionId,
+    feedbackSessionId: chatMeta.sessionId,
+    onSelectSession: handleSelectSession,
+    onCollapseAssistant: useCallback(() => handleAction("view.assistant"), [handleAction]),
+  });
+  const handleSelectSessionWithTab = useCallback(
+    (sessionId: string, sequence?: number) => {
+      if (sessionId !== "current") assistantState.reopenSessionTab(sessionId);
+      handleSelectSession(sessionId, sequence);
+    },
+    [assistantState, handleSelectSession],
+  );
+
   const handleJumpTargetHandled = useCallback(() => {
     if (kernel.sessionsStore.getSnapshot().jumpTarget === sessionsSnapshot.jumpTarget) {
       kernel.sessionsStore.clearJumpTarget();
@@ -884,7 +906,7 @@ function KernelApp() {
         initialQuery={sessionsSnapshot.searchQuery}
         error={sessionsSnapshot.error}
         accountLabel={accountLabel}
-        onSelectSession={handleSelectSession}
+        onSelectSession={handleSelectSessionWithTab}
         onNewSession={handleNewSession}
         onRenameSession={handleRenameSession}
         onDeleteSession={handleDeleteSession}
@@ -1010,6 +1032,8 @@ function KernelApp() {
                   onToggleSidebar={handleToggleSidebar}
                   assistantHeader={<AssistantHeader
                     title={sessionsSnapshot.sessions.find(s => s.id === activeSessionId)?.title || "新会话"}
+                    tabs={assistantState.assistantTabs} onSelectTab={handleSelectSessionWithTab}
+                    onCloseTab={assistantState.handleCloseTab} onOpenTeam={handleOpenTeam}
                     history={sidebar} onNew={handleNewSession} onClose={() => handleAction("view.assistant")}
                     open={handleOpenSettingsTab}
                   />}
@@ -1070,6 +1094,8 @@ function KernelApp() {
                       onRegenerate={(assistantMessageId) =>
                         void kernel.chatOrchestrator.regenerateMessage(assistantMessageId)
                       }
+                      feedbackByMessageId={assistantState.feedbackByMessageId}
+                      onFeedback={assistantState.handleFeedback}
                       loadAttachmentPaths={loadAttachmentPaths}
                       onStop={() => kernel.chatOrchestrator.stop()}
                       onChangeVoiceStyle={(style) => kernel.chatOrchestrator.setVoiceStyle(style)}
