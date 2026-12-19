@@ -524,6 +524,9 @@ def plan_tail(
         # 尾部的 requires 依赖。
         for call in calls:
             if call.name == LOAD_GUIDE_TOOL:
+                # Next 未受理时仅保留调用和配对回执。空参数不应触发未知 id 提示。
+                if call.args == {}:
+                    continue
                 args = call.args if isinstance(call.args, dict) else {}
                 rid = ""
                 for k in ("id", "name", "guide"):

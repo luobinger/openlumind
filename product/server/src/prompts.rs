@@ -9368,6 +9368,55 @@ mod tests {
     }
 
     #[test]
+    fn load_guide_empty_args_skip_tail_and_allow_later_pull() {
+        let mut headers = tail_headers();
+        headers.insert("x-ide-tools", "load_guide".parse().unwrap());
+        let call = |id: &str, args: serde_json::Value| serde_json::json!({
+            "role": "assistant", "content": "", "tool_calls": [{
+                "id": id, "type": "function",
+                "function": {"name": "load_guide", "arguments": args.to_string()}
+            }]
+        });
+        let result = |id: &str| serde_json::json!({
+            "role": "tool", "name": "load_guide", "tool_call_id": id, "content": "opaque"
+        });
+        let mut messages = vec![
+            serde_json::json!({"role": "user", "content": "fixture prompt"}),
+            call("denied", serde_json::json!({})),
+            result("denied"),
+        ];
+        let out = assembled_messages(&headers, messages.clone());
+        assert!(guide_messages(&out).is_empty(), "空参数不能产生未知指南提示");
+        assert_eq!(out[2], messages[1]);
+        assert_eq!(out[3], messages[2]);
+
+        messages.extend([
+            call("accepted", serde_json::json!({"id": "reasoning"})),
+            result("accepted"),
+            call("repeat", serde_json::json!({"id": "reasoning"})),
+            result("repeat"),
+        ]);
+        let out = assembled_messages(&headers, messages.clone());
+        let guides = guide_messages(&out);
+        assert_eq!(guides.len(), 1);
+        assert!(guides[0].contains("# Reasoning discipline"));
+        assert_eq!(out[5], result("accepted"));
+        assert_eq!(out[6]["content"], guides[0]);
+        for mode in ["chat", "subagent"] {
+            headers.insert("x-ide-mode", mode.parse().unwrap());
+            assert!(guide_messages(&assembled_messages(&headers, messages.clone())).is_empty());
+        }
+
+        // 旧客户端没有 Next 结构化回执，仍可用 name / guide 取指南。
+        for key in ["name", "guide"] {
+            let legacy = vec![messages[0].clone(), call("old", serde_json::json!({(key): "reasoning"})), result("old")];
+            let guides = guide_messages(&assembled_messages(&tail_headers(), legacy));
+            assert_eq!(guides.len(), 1);
+            assert!(guides[0].contains("# Reasoning discipline"));
+        }
+    }
+
+    #[test]
     fn next_formatted_load_guide_history_keeps_ids_attaches_once_and_injects_catalog_schema() {
         let mut headers = tail_headers();
         headers.insert("x-ide-tools", "load_guide".parse().unwrap());

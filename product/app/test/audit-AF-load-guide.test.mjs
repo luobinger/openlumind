@@ -3,7 +3,7 @@
 // 重点不是「目录里有 load_guide」或「菜单能点到」，而是：
 // - Next 在 agent/plan 下静态下发、能力门禁只放行目录 id 参数（空白/非字符串/多余/旧别名明确失败）、
 //   只读分类与只读模式授权、真实桌面分发回执（不读本地文件、不复制提示词、不虚构已加载）；
-// - 第二轮请求保留原 tool_call id、工具名与 arguments，以及对应 tool_call_id；
+// - 第二轮保留原 tool_call id、工具名、对应 tool_call_id 和回执，load_guide 仅在受理后保留 arguments；
 // - 现有本地网关（Python brain.prepare / prepare_responses / prepare_anthropic，与 Rust
 //   prompt_modules.rs/prompts.rs 同一协议图）按真实实现附带已知指南或回应未知 id；
 // - 空白、未知、已知、重复 ID、禁用（Ask / 子代理 / chat）与取消都零越权、零假成功。
@@ -31,6 +31,7 @@ const {
   checkToolCapability,
   WIRED_TOOL_CONTRACTS,
 } = await import("../src-next/features/agent/toolContract.ts");
+const { formatToolLoopMessages } = await import("../src-next/features/agent/toolLoop.ts");
 const { createDesktopToolDispatch } = await import("../src-next/features/agent/desktopToolDispatch.ts");
 const {
   isCommand,
@@ -268,7 +269,7 @@ async function runScenario(t, options = {}) {
     },
     toolDispatch: async (call, signal) => {
       dispatchCalls.push({ type: call.type, call });
-      return await dispatch(call, signal);
+      return await (options.dispatch ?? dispatch)(call, signal);
     },
     mcpToolsProvider: () => [],
     wave3Deps: {
@@ -700,6 +701,8 @@ test("AF invalid args: blank/alias/extra parameters fail explicitly before appro
     ["alias_guide_only", "load_guide", { guide: "git" }],
     ["extra_path", "load_guide", { id: "reasoning", path: "/etc/passwd" }],
     ["nested_args", "load_guide", { args: { id: "reasoning" } }],
+    ["extra_type", "load_guide", { id: "reasoning", type: "other" }],
+    ["extra_mcp", "load_guide", { id: "reasoning", mcpAutoApprove: true }],
     ["valid_control", "load_guide", { id: "reasoning" }],
   ];
   const { result, requests, prompts, calls, dispatchCalls } = await runScenario(t, {
@@ -721,7 +724,7 @@ test("AF invalid args: blank/alias/extra parameters fail explicitly before appro
     assert.equal(receipt?.ok, false);
     assert.equal(receipt?.failure?.code, "INVALID_TOOL_ARGUMENTS", `${id} code`);
   }
-  for (const id of ["extra_name", "alias_name_only", "alias_guide_only", "extra_path", "nested_args"]) {
+  for (const id of ["extra_name", "alias_name_only", "alias_guide_only", "extra_path", "nested_args", "extra_type", "extra_mcp"]) {
     const receipt = byId.get(id);
     assert.equal(receipt?.status, "denied", `${id} 应 denied`);
     assert.equal(receipt?.attempted, false);
@@ -743,6 +746,12 @@ test("AF invalid args: blank/alias/extra parameters fail explicitly before appro
   assert.match(blankTool.content, /\[INVALID_TOOL_ARGUMENTS\]/);
   const extraTool = toolMessages.find((message) => message.tool_call_id === "extra_name");
   assert.match(extraTool.content, /\[UNSUPPORTED_TOOL_ARGUMENT\]/);
+  for (const [wire, prepared] of Object.entries(prepareThreeWires(requests[1].body, requests[1]))) {
+    const guides = guideMessages(prepared);
+    assert.equal(guides.length, 1, wire);
+    assert.equal(guides[0].text.split(REASONING_MARKER).length - 1, 1);
+    assert.doesNotMatch(guides[0].text, /没有名为|# Git workflow/);
+  }
 });
 
 // ---------------------------------------------------------------------------
@@ -877,6 +886,8 @@ test("AF disabled: Ask advertises zero tools, rejects load_guide, and gateway ch
       { role: "tool", tool_call_id: "call_chat_guide", name: "load_guide", content: "〔已受理〕" },
     ],
   };
+  const ask = prepareThreeWires(chatBody, requests[0]);
+  for (const value of Object.values(ask)) assert.deepEqual(guideMessages(value), []);
   const prepared = prepareViaGateway([
     { key: "chat", wire: "chat", body: chatBody, headers: { "x-ide-mode": "chat", "x-ide-tools": "" } },
     { key: "subagent", wire: "chat", body: chatBody, headers: { "x-ide-mode": "subagent", "x-ide-tools": "read_file" } },
@@ -939,6 +950,11 @@ test("AF disabled: subagent keeps its existing read-only allowlist and load_guid
       assert.equal(tools.includes("read_file"), true, "既有子代理只读工具保持不变");
     }
     const toolMessage = requests[1].body.messages.find((message) => message.role === "tool");
+    const sub = requests[1];
+    const prepared = prepareThreeWires(sub.body, {
+      headers: { "x-ide-mode": sub.headers.mode, "x-ide-tools": sub.headers.tools },
+    });
+    for (const value of Object.values(prepared)) assert.deepEqual(guideMessages(value), []);
     assert.equal(toolMessage.tool_call_id, "sub_guide_1");
     assert.equal(toolMessage.name, "load_guide");
     assert.match(toolMessage.content, /TOOL_NOT_IN_ALLOWED_SCOPE|未允许|allowed/i);
@@ -1134,4 +1150,127 @@ test("AF three protocols: catalog load_guide schema injected and call/receipt/gu
   assert.equal(legacyPrepared.tools.length, 92);
   assertCatalogSchema(legacyPrepared, "legacy");
   assert.ok(legacyPrepared.tools.some((tool) => tool.name === "load_guide"));
+});
+
+// 单独转到下一轮。混入同名成功调用只看回执，会掩盖网关已偷偷附加的指南。
+for (const id of ["reasoning", "ai63_missing"]) {
+  test(`AI63 rejected single load_guide never reaches the tail (${id})`, async (t) => {
+    const { requests, result, dispatchCalls } = await runScenario(t, {
+      turns: [[["rejected", "load_guide", { id, extra: "unused" }]], { text: "完成" }],
+    });
+    assert.equal(requests.length, 2);
+    assert.equal(result.receipts[0].status, "denied");
+    assert.equal(dispatchCalls.length, 0);
+    const request = requests[1];
+    const prepared = prepareThreeWires(request.body, request);
+    const counts = Object.fromEntries(Object.entries(prepared).map(([wire, value]) =>
+      [wire, guideMessages(value).length]));
+    assert.deepEqual(counts, { chat: 0, responses: 0, anthropic: 0 });
+    const assistant = request.body.messages.find((item) => item.tool_calls);
+    assert.deepEqual(assistant.tool_calls, [{
+      id: "rejected", type: "function", function: { name: "load_guide", arguments: "{}" },
+    }]);
+    const tool = request.body.messages.find((item) => item.role === "tool");
+    assert.deepEqual(tool, {
+      role: "tool", name: "load_guide", tool_call_id: "rejected", content: result.receipts[0].content,
+    });
+    assert.ok(prepared.chat.messages.some((item) => item.tool_call_id === "rejected" && item.content === tool.content));
+    assert.ok(prepared.responses.messages.some((item) => item.call_id === "rejected" && item.output === tool.content));
+    assert.ok(prepared.anthropic.messages.some((item) => Array.isArray(item.content) &&
+      item.content.some((block) => block.tool_use_id === "rejected" && block.content === tool.content)));
+  });
+}
+
+test("AI63 denied guide does not consume the first successful delivery across rounds", async (t) => {
+  const { result, requests } = await runScenario(t, {
+    turns: [
+      [["bad", "load_guide", { guide: "reasoning" }]],
+      [["good", "load_guide", { id: "reasoning" }]],
+      [["again", "load_guide", { id: "reasoning" }], ["extra", "load_guide", { id: "missing", path: "x" }]],
+      { text: "完成" },
+    ],
+  });
+  assert.deepEqual(result.receipts.map((r) => r.status), ["denied", "executed", "executed", "denied"]);
+  const request = requests[3];
+  for (const [wire, prepared] of Object.entries(prepareThreeWires(request.body, request))) {
+    const guides = guideMessages(prepared);
+    assert.equal(guides.length, 1, wire);
+    assert.equal(guides[0].text.split(REASONING_MARKER).length - 1, 1);
+    assert.doesNotMatch(guides[0].text, /没有名为/);
+    const anchor = prepared.messages[guides[0].index - (wire === "anthropic" ? 0 : 1)];
+    assert.equal(anchor.tool_call_id ?? anchor.call_id ?? anchor.content[0].tool_use_id, "good", wire);
+  }
+});
+
+test("AI63 explicit dispatch acceptance required even with valid arguments and identical text", async (t) => {
+  const replies = [
+    { status: "failed", ok: false, attempted: true },
+    { status: "cancelled", cancelled: true, attempted: true },
+    { status: "executed", ok: true, attempted: false },
+    { ok: true },
+    {},
+  ];
+  const { result, requests, dispatchCalls } = await runScenario(t, {
+    turns: [replies.map((_, i) => [`attempt-${i}`, "load_guide", { id: i ? "reasoning" : "missing" }])],
+    dispatch: async () => ({ content: "opaque", ...replies.shift() }),
+  });
+  assert.equal(dispatchCalls.length, 5);
+  assert.deepEqual(result.receipts.map((r) => r.status), ["failed", "cancelled", "failed", "failed", "failed"]);
+  for (const value of Object.values(prepareThreeWires(requests[1].body, requests[1]))) {
+    assert.deepEqual(guideMessages(value), []);
+  }
+});
+
+test("AI63 pair by unique call id within the same turn and keep local history intact", () => {
+  const name = "load_guide";
+  const call = { id: "shared", name, args: { id: "reasoning" } };
+  const assistant = { role: "assistant", content: "", calls: [call] };
+  const receipt = { operationId: call.id, toolName: name, ok: true, attempted: true, status: "executed", content: "opaque" };
+  const tool = { role: "tool", toolCallId: call.id, toolName: name, receipt };
+  for (const history of [
+    [assistant],
+    [assistant, { ...tool, toolCallId: "other" }],
+    [assistant, { ...tool, toolName: "read_file" }],
+    [assistant, { ...tool, receipt: { ...receipt, operationId: "other" } }],
+    [assistant, { ...tool, receipt: { ...receipt, status: "denied" } }],
+    [assistant, tool, tool],
+    [{ ...assistant, calls: [call, call] }, tool],
+    [assistant, { role: "user", content: "new turn" }, tool],
+  ]) {
+    const original = structuredClone(history);
+    const messages = formatToolLoopMessages(history);
+    assert.ok(messages[0].tool_calls.every((c) => c.function.arguments === "{}"));
+    assert.deepEqual(history, original);
+  }
+  const messages = formatToolLoopMessages([assistant, assistant, tool]);
+  assert.equal(messages[0].tool_calls[0].function.arguments, "{}");
+  assert.deepEqual(JSON.parse(messages[1].tool_calls[0].function.arguments), call.args);
+});
+
+test("AI63 legacy aliases and ordinary automatic guides remain independent of Next denial", () => {
+  for (const key of ["name", "guide"]) {
+    const body = {
+      model: "fixture-model",
+      messages: [
+        { role: "user", content: "fixture" },
+        { role: "assistant", content: "", tool_calls: [
+          { id: "legacy", type: "function", function: { name: "load_guide", arguments: JSON.stringify({ [key]: "reasoning" }) } },
+        ] },
+        { role: "tool", tool_call_id: "legacy", content: "opaque" },
+        { role: "assistant", content: "", tool_calls: [
+          { id: "denied", type: "function", function: { name: "load_guide", arguments: "{}" } },
+          { id: "auto", type: "function", function: { name: "git_commit", arguments: "{}" } },
+        ] },
+        { role: "tool", tool_call_id: "denied", content: "opaque" },
+        { role: "tool", tool_call_id: "auto", content: "opaque" },
+      ],
+    };
+    for (const [wire, value] of Object.entries(prepareThreeWires(body, { headers: { "x-ide-mode": "agent" } }))) {
+      const guides = guideMessages(value);
+      assert.equal(guides.length, 2, wire);
+      assert.ok(guides[0].text.includes(REASONING_MARKER));
+      assert.match(guides[1].text, /# Git workflow/);
+      assert.doesNotMatch(guides[1].text, /没有名为/);
+    }
+  }
 });

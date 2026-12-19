@@ -82,6 +82,46 @@ export type ToolLoopMessage =
   | { readonly role: "assistant"; readonly content: string; readonly calls?: readonly ToolLoopCall[] }
   | { readonly role: "tool"; readonly toolCallId: string; readonly toolName: string; readonly receipt: ToolReceipt };
 
+// Python / Rust 都会从 assistant 声明取指南，回执文字不参与判定。仅在发往网关的
+// 副本里清空未受理的参数，避免 id 或旧别名触发附加。原历史、调用名和回执原样保留。
+function acceptedGuideCalls(
+  history: readonly ToolLoopMessage[],
+  index: number,
+  calls: readonly ToolLoopCall[],
+): Set<string> {
+  const accepted = new Set<string>();
+  if (!calls.some((call) => call.name === "load_guide")) return accepted;
+
+  // 只匹配紧随本轮的结果。跨轮可能复用调用号，轮内重复声明或回执则无法唯一配对。
+  const pending = new Map<string, ToolLoopCall>();
+  const seen = new Set<string>();
+  for (const call of calls) {
+    if (seen.has(call.id)) pending.delete(call.id);
+    else if (call.name === "load_guide" && call.id?.trim()) pending.set(call.id, call);
+    seen.add(call.id);
+  }
+  for (let i = index + 1; i < history.length; i++) {
+    const result = history[i];
+    if (result?.role !== "tool") break;
+    const { toolCallId, toolName, receipt } = result;
+    const call = pending.get(toolCallId);
+    if (!call) {
+      accepted.delete(toolCallId);
+      continue;
+    }
+    pending.delete(toolCallId);
+    if (
+      toolName === call.name &&
+      receipt.operationId === toolCallId && receipt.toolName === call.name &&
+      receipt.status === "executed" && receipt.ok === true && receipt.attempted === true && !receipt.failure &&
+      typeof call.args?.id === "string" && call.args.id.trim() && Object.keys(call.args).length === 1
+    ) {
+      accepted.add(toolCallId);
+    }
+  }
+  return accepted;
+}
+
 // 网关按 assistant.tool_calls 的 id 配对后续 tool 消息。缺失声明会导致第二轮被拒或丢回执。
 export function formatToolLoopMessages(
   history: readonly ToolLoopMessage[],
@@ -90,7 +130,7 @@ export function formatToolLoopMessages(
 ): Array<Record<string, unknown>> {
   const messages: Array<Record<string, unknown>> = [];
   if (systemPrompt?.trim()) messages.push({ role: "system", content: systemPrompt });
-  for (const item of history) {
+  for (const [index, item] of history.entries()) {
     if (item.role === "tool") {
       messages.push({
         role: "tool",
@@ -99,11 +139,17 @@ export function formatToolLoopMessages(
         content: item.receipt.content || JSON.stringify({ ok: item.receipt.ok, status: item.receipt.status }),
       });
     } else if (item.role === "assistant" && item.calls?.length) {
+      const accepted = acceptedGuideCalls(history, index, item.calls);
       messages.push({
         role: "assistant",
         content: item.content,
         tool_calls: item.calls.map(({ id, name, args }) => ({
-          id, type: "function", function: { name, arguments: JSON.stringify(args) },
+          id,
+          type: "function",
+          function: {
+            name,
+            arguments: JSON.stringify(name === "load_guide" && !accepted.has(id) ? {} : args),
+          },
         })),
       });
     } else if (item.role === "user" && initialUserContent !== undefined) {
@@ -774,7 +820,18 @@ export async function runToolLoop(
           continue;
         }
 
-        const capability = deps.capabilityGate?.(call);
+        let capability = deps.capabilityGate?.(call);
+        // toAgentToolCall 会覆盖 type、剥离 MCP 声明。不能让这些额外参数因此变成合法请求。
+        if (call.type === "load_guide" && capability?.allowed !== false) {
+          const extra = Object.keys(rawCall.args).filter((key) => key !== "id");
+          if (extra.length) {
+            capability = {
+              allowed: false,
+              code: "UNSUPPORTED_TOOL_ARGUMENT",
+              message: `load_guide 只接受 id 参数，收到多余参数：${extra.join(", ")}。未执行。`,
+            };
+          }
+        }
         if (capability && capability.allowed === false) {
           const denied = makeDeniedReceipt(
             rawCall.id,
@@ -975,6 +1032,11 @@ export async function runToolLoop(
         const targets = mutationTargets(call);
         const check = inspectReceipt(call, rawReply, deps.root);
         let ok = !starting && rawReply?.ok !== false && !rawReply?.failure && !check?.reason;
+        // 通用工具允许省略状态，load_guide 只有明确受理才能触发下一轮附加。
+        if (call.type === "load_guide") {
+          ok = ok && rawReply?.ok === true && rawReply.status === "executed" &&
+            rawReply.attempted === true && !rawReply.cancelled;
+        }
         const recheckRequired = rawReply?.recheckRequired === true;
         let mutated =
           rawReply?.mutated === true ||

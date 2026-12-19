@@ -518,6 +518,10 @@ pub(crate) fn plan_tail(
         let mut unknown: Vec<String> = Vec::new();
         for call in &calls {
             if call.name == LOAD_GUIDE_TOOL {
+                // Next 未受理时仅保留调用和配对回执。空参数没有请求指南，也不应提示未知 id。
+                if call.args.as_object().is_some_and(|args| args.is_empty()) {
+                    continue;
+                }
                 let id = ["id", "name", "guide"]
                     .iter()
                     .find_map(|k| call.args.get(k).and_then(|v| v.as_str()))
