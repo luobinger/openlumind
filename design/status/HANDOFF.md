@@ -4,7 +4,7 @@
 
 > **致任何新接入工作区的 Agent**：请在本看板 + `current.json` 用 10 秒对齐当前真相，**先确认下方“源码 vs 已装包差集”与“红线”，再开始动手**。
 
-> **正式包保持回滚 `83258131…dee4f`，暂不打包。** **P3-3** 已将 **P3-1**（`f63482b1` → `2b82e6be`：7 大回环 SSE 端到端闭环实测，抓出并修复 `evidenceLedger` 工具别名漏同步与 `sse`/`streamResume` 半帧中文断流丢字节）与 **P3-2**（`7dab99d4` → `948be3f7`：激活 DAP `DebugPanel` 与运行当前文件 `runFile.ts`，数据库工具与语音输入仍诚实禁用）合入 `feat/frontend-pure-source`。去重 IPC 复算为 **156/556**（`diff: {}`），`verify:next`（225 文件 0 违规）与 `npm test`（**4459/0/2**）全绿。待用户确认后打隔离 `OpenLumind Next.app` 真机试驾；**仍需真机实测：真实付费/本地模型效果、系统文件选择器、系统原生拖放与失焦通知权限**。详见[接线审计与试驾门槛](../frontend-next/parity-gap-audit.md)。
+> **正式包保持回滚 `83258131…dee4f`，暂不打包。** **P4-4** 已将 **P4-1**（`298f6fc4`：LSP 12/12 全量 JSON-RPC 桥接 + Git 进阶 13 条）、**P4-2**（`bee8a285`：MCP 完整生命周期 9 条 + 扩展市场 `ext_*` 7 条）与 **P4-3**（`d3ab2060`：会话任务清单/防删复活 8 条 + 诊断中心 8 条 + 产物/文档工具 5 条）合入 `feat/frontend-pure-source`，并完成 `bootstrap.ts` / `runtimeWiring.ts` / `App.tsx` / `ExtensionsTab.tsx` / `defaultSettingsTabs.ts` 全量总装配。去重 IPC 复算从 **156/556 (28.1%)** 跃升至 **215/556 (38.7%)**（**+59**，0 移除，剩余 **341**）；`verify:next`（238 文件 0 违规）、P4 定向 **23/23** 与 `npm test`（**4482/0/2**，303 文件）全绿。待用户确认后打隔离 `OpenLumind Next.app` 真机试驾；**仍未接通**：SSH 远程、代理抓包、浏览器调试/Firefox、移动端模拟器、多媒体/生图/音视频、数据库查询、桌面自动化与语音输入；**仍需真机实测**：真实付费/本地模型效果、系统 `.zip` 文件选择器、系统原生拖放、失焦通知权限、真实 LSP 启动、OAuth 授权与 TCC 权限跳转。详见[接线审计与试驾门槛](../frontend-next/parity-gap-audit.md)。
 
 > **工作台分线预览** `feat/p24-workbench-fidelity` 基于 P2-4 `0d452ea1`。默认 IDE 三栏，设置 → 外观 → 界面模式选择「IDE 编辑模式」或「Agent 智能模式」。对话框内的 Agent / Ask 单独控制工具调用。验证范围见[工作台记录](session_log_2026-12-19_前端纯源码化重构Phase4切流与正式覆盖安装收口.md#工作台界面还原)。
 
@@ -15,11 +15,11 @@
 | **分支冻结（红线）** | `main` 仍冻结。本轮 `dev`、`main`、`origin` 均不动 | 见 [current.json](current.json) 的 `branch_freeze` |
 | **当前分支与远端同步** | 本地主仓 `feat/frontend-pure-source`，P1 基线 `359afd05`，P2-1 至 P2-3 为 `2e3c9a82`、`d1aeeb8f`、`fc83ffde` | 本轮无远端同步。按 [07 分支提交与交付流程](../development/07_分支提交与交付流程.md) 复核本地尖端 |
 | **本机已装应用** | `~/Applications/OpenLumind.app` **已回滚至上一版可用正式版** `lumind-ide` **`83258131…`**（`8325813198a5f13af40cc05024e4cf5b9c4ec0e56d51bca19e25bcbcdaddee4f`） | 上次切流包 `42dfeb99…` 因仍含演示桩已回滚；数据备份 `~/openlumind-backups/pre-cutover-20261219-075448`；沿用回滚记录，初步可用前不打包，切流另需用户确认 |
-| **源码 vs 已装包差集** | 正式包保持回滚版本。P2-4 业务静态调用 **156/556**，比 P1 同口径 143 增加 13。原生插件从 2 包 2 方法到 6 包 18 方法，另有 1 个拖放事件 | [接线审计、命令明细及真机缺口](../frontend-next/parity-gap-audit.md) |
+| **源码 vs 已装包差集** | 正式包保持回滚版本。P4-4 业务静态调用 **215/556 (38.7%)**，比 P3-3（156/556）净增 **+59**、比 P1 同口径 143 增加 72。原生插件维持 6 包 18 方法，另有 1 个拖放事件 | [接线审计、命令明细及真机缺口](../frontend-next/parity-gap-audit.md) |
 | **上次有来源的安装记录** | 版本 **`1.2.0`**，`lumind-ide` **`42dfeb99…`**（回滚点 `~/Applications/OpenLumind.app.bak-20261219-080104`，数据备份 `~/openlumind-backups/pre-cutover-20261219-075448`） | 2026-12-19 Phase 4-C 对齐 `8a793bd3` 完成备份、构建与正式覆盖安装，签名 `Authority=Lumind Local Signing` |
 | **此前交付基线** | **12-18 统一装包与记忆修复基线**：`10dc9af1`（`83258131…`）与 `e450e885` + `68650958`（`3b22a8b6…`）均已并入当前 `dev` 历史主干 | 详见[12-18 游戏链路统一装包收口日志](session_log_2026-12-18_游戏链路对齐与V3配色及成品验收统一装包收口.md)、[12-18 记忆系统修复归档日志](../archive/sessions/session_log_2026-12-18_记忆系统M1M2M3M4修复与覆盖安装收口.md)、[12-18 存档镜像与交接修复归档日志](../archive/sessions/session_log_2026-12-18_存档镜像与会话交接修复及覆盖安装收口.md)、[Phase 1/2 归档日志](../archive/sessions/session_log_2026-12-17_Phase1层次优化与Phase2原生窗口材质收口.md)、[12 提交合入归档日志](../archive/sessions/session_log_2026-12-17_feat分支合入12提交与图片验收修复收口.md)、[2f7fa22 装包归档日志](../archive/sessions/session_log_2026-12-17_提示词硬契约修复覆盖安装与实包核验.md)、[双轨集成归档日志](../archive/sessions/session_log_2026-12-17_双轨集成覆盖安装与网页验收收口.md)、[线 2 归档日志](../archive/sessions/session_log_2026-12-16_termtask启动误判与阻塞态旁路根因修复.md)与[线 1 归档日志](../archive/sessions/session_log_2026-12-16_对话压缩根因修复与超时重试闭环.md) |
 | **主检出与工作区清理** | 主仓保留功能分支。临时工作树以 `git worktree list` 核实 | 限本任务、无并发、完整合入且有可恢复副本的旧树，保留独有内容和不确定项 |
-| **当前构建源与最新测试基线** | `src-next/` → `dist-next/`。**P3-3** 合入 P3-1 + P3-2 后复测：`verify:next`（`tsc` 0 错误、`verify:ipc` 556/556、`verify:arch` 225 文件 0 违规、`verify-next-build` OK）、`npm test` **4459 通过 / 0 失败 / 2 跳过**（300 文件，含 `p3-loopback-e2e` 7/7 与 `debug-runfile` 10/10）、`audit-next-ipc` **156/556** | 暂不打包；回环 E2E 与单测不能替代真实付费/本地模型效果、系统文件选择器、系统原生拖放与失焦通知权限真机验收 |
+| **当前构建源与最新测试基线** | `src-next/` → `dist-next/`。**P4-4** 合入 P4-1/2/3 并总装配后复测：`verify:next`（`tsc` 0 错误、`verify:ipc` 556/556、`verify:arch` 238 文件 0 违规、`verify-next-build` OK）、P4 定向 **23/23**、`npm test` **4482 通过 / 0 失败 / 2 跳过**（303 文件）、`audit-next-ipc` **215/556**（+59） | 暂不打包；单测与静态审计不能替代真实模型、`.zip` 文件选择器、原生拖放、失焦通知、真实 LSP 启动与 OAuth 真机验收 |
 | **工作区本地非提交目录/文件（勿删勿提交）** | 主工作区既有 `reverse-engineering/`、`.zcode-site.json`、`website/tutorial/*` 及本地未提交文件保持原状；本 worktree 无用户本地未跟踪文件 | 属于用户本地保留、其它并行通道产出或测试副产物，严禁纳入 `git commit`、删除或覆盖 |
 
 ## 2. 新 Agent 接手标准动作（3 步）
@@ -38,6 +38,7 @@
 
 ## 3. 进展与待用户指令动作
 
+- [x] **路线 A · P4-1 ~ P4-4（LSP 全量桥接、Git 进阶、MCP 生命周期、扩展市场、诊断中心、会话墓碑与产物工具总装配，`feat/frontend-pure-source`，2026-12-19）**：合入 P4-1（`298f6fc4`：LSP 12/12 + Git 进阶 13 条）、P4-2（`bee8a285`：MCP 生命周期 9 条 + `ext_*` 7/7）、P4-3（`d3ab2060`：会话清单/防删复活 8 条 + 诊断中心 8 条 + 产物/文档工具 5 条），完成 `bootstrap.ts` / `runtimeWiring.ts` / `App.tsx` / `ExtensionsTab.tsx` / `defaultSettingsTabs.ts` 总装配与 `openFileDialog` `.zip` 选择器接线。复算去重 IPC **156/556 → 215/556 (38.7%)**（净增 **+59**，剩余 **341**）；`verify:next`（238 文件 0 违规）、P4 定向 **23/23** 与 `npm test` **4482/0/2**（303 文件）全绿。已清理 3 个旧 worktree 与临时分支。**正式包保持回滚 `83258131…dee4f`，暂不打包**。
 - [x] **路线 A · P3-1 ~ P3-3（回环 SSE 闭环修复、DAP/运行文件激活与收口，`feat/frontend-pure-source`，2026-12-19）**：合入 **P3-1**（`f63482b1` → `2b82e6be`，7 大回环 SSE 端到端实测全部通过，根因修复 `evidenceLedger` 工具别名漏同步与 `sse`/`streamResume` 半帧 UTF-8 中文断流丢字节）与 **P3-2**（`7dab99d4` → `948be3f7`，激活顶栏 DAP 调试面板与运行当前文件 `runFile.ts`，数据库工具与语音输入仍诚实禁用）。复算去重 IPC **156/556**（`diff: {}`，剩余 400）；`verify:next`（225 文件 0 违规）与 `npm test` **4459/0/2**（300 文件）全绿。**正式包保持回滚 `83258131…dee4f`，暂不打包**，待用户确认后打隔离 `OpenLumind Next.app` 真机试驾。
 - [x] **路线 A · P2-1 至 P2-4**。装配失焦通知、窗口拖放、更新状态、桌面偏好、记忆与规则、受限子代理和全文检索跳转，补齐窄栏、右键和 Bash 3.2 兼容。进入 `product/app` 执行 `node scripts/audit-next-ipc.mjs --ref 359afd05 --json` 可复核。下方历史手工计数 46 → 78 → 142 已按统一口径复算为 50 → 80 → 143，本次为 156。
 - [x] 规则、习惯、全局索引读取失败时禁止用空白或旧稿保存。索引大小写别名不进入普通扫描与新建，普通记忆和项目规则复用原子仅新建。隔离文件与 Web 交互均通过。

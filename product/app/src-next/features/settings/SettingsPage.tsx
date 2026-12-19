@@ -47,6 +47,7 @@ export interface SettingsPageProps {
   readonly updaterPort?: UpdaterSettingsPort;
   readonly mcpSlot?: ReactNode;
   readonly skillsSlot?: ReactNode;
+  readonly extensionsSlot?: ReactNode;
   readonly workspaceRoots?: readonly string[];
   readonly appMetadata?: SettingsAppMetadata;
   readonly initialTabId?: string;
@@ -72,6 +73,7 @@ export function SettingsPage({
   updaterPort,
   mcpSlot,
   skillsSlot,
+  extensionsSlot,
   workspaceRoots,
   appMetadata,
   initialTabId = "appearance",
@@ -390,6 +392,7 @@ export function SettingsPage({
                 updaterPort={updaterPort}
                 mcpSlot={mcpSlot}
                 skillsSlot={skillsSlot}
+                extensionsSlot={extensionsSlot}
                 workspaceRoots={workspaceRoots}
                 storage={storage}
                 appMetadata={appMetadata}

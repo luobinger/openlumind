@@ -1,7 +1,7 @@
 /**
- * 扩展（MCP 与 Skills）页签容器：
- * - 通过可选 `mcpSlot` / `skillsSlot` props 接收外部装配的真实 `<McpSettingsView />` 与 `<SkillsSettingsView />`，
- *   彻底避免 `features/settings` 跨 feature 导入 `features/mcp` / `features/skills`。
+ * 扩展（MCP、Skills 与扩展插件市场）页签容器：
+ * - 通过可选 `mcpSlot` / `skillsSlot` / `extensionsSlot` props 接收外部装配的真实视图，
+ *   彻底避免 `features/settings` 跨 feature 导入其他 `features/*`。
  * - 未注入槽位时仅显示诚实空态说明，绝不展示假列表。
  */
 
@@ -12,18 +12,20 @@ import type { SettingsTabComponentProps } from "./types";
 export interface ExtensionsTabProps extends SettingsTabComponentProps {
   readonly mcpSlot?: ReactNode;
   readonly skillsSlot?: ReactNode;
-  readonly defaultSection?: "mcp" | "skills";
+  readonly extensionsSlot?: ReactNode;
+  readonly defaultSection?: "mcp" | "skills" | "extensions";
 }
 
 export function ExtensionsTab({
   tab,
   mcpSlot,
   skillsSlot,
+  extensionsSlot,
   defaultSection,
 }: ExtensionsTabProps) {
-  const initialSection: "mcp" | "skills" =
+  const initialSection: "mcp" | "skills" | "extensions" =
     defaultSection ?? (tab.id === "skills" ? "skills" : "mcp");
-  const [section, setSection] = useState<"mcp" | "skills">(initialSection);
+  const [section, setSection] = useState<"mcp" | "skills" | "extensions">(initialSection);
 
   const showSwitcher = tab.id === "extensions";
 
@@ -50,6 +52,7 @@ export function ExtensionsTab({
             [
               { id: "mcp", label: "MCP 服务" },
               { id: "skills", label: "Skills 技能" },
+              { id: "extensions", label: "扩展插件" },
             ] as const
           ).map((item) => {
             const active = section === item.id;
@@ -76,7 +79,9 @@ export function ExtensionsTab({
 
       {section === "mcp"
         ? (mcpSlot ?? renderMissingSlot("MCP 服务管理"))
-        : (skillsSlot ?? renderMissingSlot("Skills 技能中心"))}
+        : section === "skills"
+          ? (skillsSlot ?? renderMissingSlot("Skills 技能中心"))
+          : (extensionsSlot ?? renderMissingSlot("扩展插件市场"))}
     </div>
   );
 }

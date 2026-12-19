@@ -6,7 +6,7 @@ source_of_truth: product/app/src-next/
 
 # 纯源码前端真实接线审计与差距盘点（`parity-gap-audit`）
 
-**试驾判断（2026-12-19）**　P3-1（7 大回环 SSE 端到端闭环实测 + 2 处真生产 Bug 修复）与 P3-2（DAP 调试面板 + 运行当前文件按钮激活）已合入 `feat/frontend-pure-source`。去重 IPC 复算维持 **156/556**（P3-2 复用既有 `debug` 分组 4 条命令及终端动作，无新增命令）。**正式包保持回滚 `83258131…dee4f`，暂不打包**，待用户确认后打隔离 `OpenLumind Next.app` 真机试驾。仍需真机补验：真实付费/本地模型效果、系统文件选择器、系统原生拖放与失焦通知权限。
+**试驾判断（2026-12-19）**　P4-1（LSP 12/12 全量 JSON-RPC 桥接 + Git 进阶 13 条）、P4-2（MCP 完整生命周期 9 条 + 扩展市场 `ext_*` 7 条）、P4-3（会话任务清单/防删复活 8 条 + 诊断中心 8 条 + 产物/文档工具 5 条）及 P4-4（全量总装配与复算）已合入 `feat/frontend-pure-source`。去重 IPC 复算从 **156/556 (28.1%)** 跃升至 **215/556 (38.7%)**（净增 **+59** 条、0 移除、剩余 **341** 条）。**正式包保持回滚 `83258131…dee4f`，暂不打包**，待用户确认后打隔离 `OpenLumind Next.app` 真机试驾。仍需真机补验：真实付费/本地模型效果、系统文件选择器（含 `.zip` 筛选）、系统原生拖放、失焦通知权限、真实 LSP 二进制安装与启动、OAuth 授权与 TCC 权限跳转。
 
 ## 1. Rust 命令与原生插件覆盖
 
@@ -18,8 +18,9 @@ source_of_truth: product/app/src-next/
 | P2-1 至 P2-3 `fc83ffde` | — | 152/556 | 27.3% |
 | **P2-4 总装配** | — | **156/556** | **28.1%** |
 | **P3-1 / P3-2 收口（P3-3）** | — | **156/556** | **28.1%** |
+| **P4-1/2/3/4 总装配** | — | **215/556** | **38.7%** |
 
-在 `product/app` 下运行 `node scripts/audit-next-ipc.mjs --ref 359afd05 --json`。换用表中其他提交即可复核各基线。脚本读取该版本 Rust 注册表，使用 TypeScript 类型检查器从 `src-next/` 业务调用点反查 SDK 方法声明和端口类型，含别名、可选链及可解析的字面量 invoke。按 Rust 命令名去重，排除 `core/ipc/` 本身、声明、注释和仅引用未调用的方法。两处动态转发无法静态确定命令，列入 `unresolved`，不猜测目标。完整的调用位置、增减集和其余 **400** 条命令可查 JSON。
+在 `product/app` 下运行 `node scripts/audit-next-ipc.mjs --ref 901acaec --json`。换用表中其他提交即可复核各基线。脚本读取该版本 Rust 注册表，使用 TypeScript 类型检查器从 `src-next/` 业务调用点反查 SDK 方法声明和端口类型，含别名、可选链及可解析的字面量 invoke。按 Rust 命令名去重，排除 `core/ipc/` 本身、声明、注释和仅引用未调用的方法。两处动态转发无法静态确定命令（`app/bootstrap.ts:395:13`、`features/context/defaultWave3Deps.ts:139:7`），列入 `unresolved`，不猜测目标。完整的调用位置、增减集和其余 **341** 条命令可查 JSON。
 
 - P1 复算补计了 `modelDiscovery.ts` 条件分支里的 `local_models_discover`。从 P1 到 P2-4 **净增 13 项，无移除**。SDK 的 `verify:ipc` 556/556 只证明注册与生成契约一致。静态调用可能在条件分支或适配器内，例如 `session_memory_*`，不能推断有独立界面入口或已在真机执行。
 - 记忆与规则新增 `auto_memory_dir`、`personal_memory_dir`、`global_memory_read`、`global_memory_save`、`session_memory_read`、`session_memory_write`、`session_memory_delete`、`user_rules_read`、`user_rules_save`。
@@ -50,18 +51,21 @@ P1 的 dialog、opener 共 2 个插件、2 种方法。当前 **6 个插件、18
 - 本机只读探测：`machine_probe_command`
 - 未实现工具：诚实返回 `status: "failed"`（`UNIMPLEMENTED_TOOL`，`attempted: false`），**零模拟执行**
 
-### 分命名空间去重计数明细（总计 **156 / 556**）
+### 分命名空间去重计数明细（总计 **215 / 556**，较 `901acaec` 净增 **+59**）
 
+- `mcp` = **33**（P4-2 +9：`mcp_cancel`、`mcp_connect`、`mcp_elicit_respond`、`mcp_environment_manifest`、`mcp_pending_auth`、`mcp_pending_elicitation`、`mcp_take_changes`、`mcp_tool_pin_approve`、`mcp_tool_pin_review`）
+- `git` = **31**（P4-1 +13：`git_archaeology`、`git_blame`、`git_clone`、`git_commit_paths`、`git_conflicts`、`git_file_at`、`git_file_log`、`git_kept_worktrees`、`git_merge_versions`、`git_resolve_conflict`、`git_show`、`git_stage_paths`、`git_toplevel`）
+- `files` = **26**（P4-3 +5：`create_project_dir`、`local_port_in_use`、`read_document`、`read_file_bytes`、`read_log_tail`）
 - `browser` (23) + `browserParity` (1) + `embeddedBrowser` (1) = **25**
-- `git` = **18**（含 `branches`、`checkout`、`pull`、`push`、`log`、`stage_all`、`unstage_all`、`file_head`、`worktree_add`）
-- `files` = **21**（含 `search_in_project`、`replace_in_project`、`replace_in_file`、`read_file_data_url`）
-- `mcp` = **24**（含 `skills_dir`、`skills_write_file`、`skills_delete`、`plugin_user_config_read`、`mcp_server_log`）
+- `conversationStore` = **19**（P4-3 +8：`conversation_checklist_confirm`、`conversation_checklist_read`、`conversation_checklist_write`、`conversation_deleted_sessions`、`conversation_rendered_load`、`conversation_rendered_put`、`conversation_transcript_append_batch`、`conversation_transcript_load`）
 - `terminal` = **15**（含 `term_cwd`、`term_history_page`、`term_output_spool`、`term_revive_take`）
-- `conversationStore` = **11**（含 `conversation_transcript_truncate`、`conversation_transcript_window`）
+- `lsp` = **12**（P4-1 +10，已 **12/12 全量覆盖**：`lsp_check_available`、`lsp_detect_python`、`lsp_go_env_symbols`、`lsp_lang_env_symbols`、`lsp_list`、`lsp_node_env_symbols`、`lsp_python_env_symbols`、`lsp_send`、`lsp_start`、`lsp_stop`）
+- `extensions` = **7**（P4-2 +7：`ext_available_builtin`、`ext_install_builtin`、`ext_install_from_path`、`ext_list_installed`、`ext_read_asset`、`ext_set_enabled`、`ext_uninstall`）
 - `reaModule` = **6**
-- `debug` = **4**、`streamDraft` = **4**、`tasks` = **4**
-- `ai` = **2**、`proxy` = **2**、`lsp` = **2**、`platformB1` = **2**、`archive` = **2**、`watcher` = **2**
-- `localDiscovery` (1)、`sessionRegistry` (1)、`secretVault` (3：`list`/`set`/`delete`)、`permissions` (1)、`sandbox` (1)、`shellEnv` (1)、`machine` (1)、`root` (1)、`windowMaterial` (1)、`tabular` (1)
+- `debug` = **4**、`openlumindCompat` = **4**（P4-3 +4：`check_command_status`、`check_errors`、`check_permissions`、`create_directory`）、`streamDraft` = **4**、`tasks` = **4**
+- `secretVault` = **3**
+- `ai` = **2**、`archive` = **2**、`localCrypto` = **2**（P4-3 +2：`local_crypto_init_error`、`local_crypto_key_lost`）、`platformB1` = **2**、`proxy` = **2**、`watcher` = **2**
+- `agentRuntime` = **1**（P4-3 +1：`agent_artifact_probe`）、`localDiscovery` (1)、`machine` (1)、`permissions` (1)、`root` (1)、`sandbox` (1)、`sessionRegistry` (1)、`shellEnv` (1)、`tabular` (1)、`windowMaterial` (1)
 
 ## 2. 10 大模块真实接线状态
 
@@ -131,8 +135,22 @@ P1 的 dialog、opener 共 2 个插件、2 种方法。当前 **6 个插件、18
 - **P3-2（DAP 调试面板与运行当前文件，`7dab99d4` → `948be3f7`）**：新增 `features/debug/DebugPanel.tsx`、`debugStore.ts`、`index.ts` 与 `app/runFile.ts`（按扩展名映射并严格 POSIX 单引号转义送入终端），在 `WindowFrame.tsx` / `App.tsx` / `WorkbenchCanvas.tsx` / `bootstrap.ts` / `ide.css` 激活顶栏「调试面板」与「运行当前文件」按钮；新增 `product/app/test/debug-runfile.test.mjs`（**10/10**）。**数据库工具（`wb-db`）与语音输入仍诚实禁用。**
 - **P3-3 复算与门禁**：`node scripts/audit-next-ipc.mjs --json` 复算去重 IPC 仍为 **156/556**（`diff: {}`，剩余 400；`dap_list`/`dap_start`/`dap_send`/`dap_stop` 已在 `debug` 分组统计，`runFile.ts` 复用既有终端能力）；`npm run verify:next` 通过（`typecheck:next` 0 错误、`verify:ipc` 556/556、`verify:arch` 225 文件 0 违规、`verify-next-build` OK）；`npm test` **300 文件 / 4461 项：4459 通过、0 失败、2 跳过**（跳过项需 `dist-src` 与实包 A 轨资源路径）。**正式包保持回滚 `83258131…dee4f`，暂不打包**，待用户确认后打隔离 `OpenLumind Next.app` 真机试驾。
 
+### P4-1 / P4-2 / P4-3 合入与总装配（P4-4，2026-12-19）
+
+- **P4-1（`298f6fc4`，cherry-pick 至 `1d99ac9b`）**：Monaco 真实 LSP JSON-RPC 桥接（`lspSession.ts` / `monacoLspBridge.ts` / `lspClient.ts`，**12/12** 全量覆盖）与 Git 进阶工作流（`GitAdvancedSections.tsx` / `gitParsers.ts` / `gitStore.ts`，**+13 条**含 `git_clone` / 冲突三方合并 / `blame` / `archaeology` / `file_log` / `file_at` / `kept_worktrees`）。
+- **P4-2（`bee8a285`，cherry-pick 至 `a47a805d`）**：MCP 完整运行时生命周期（`mcpLifecycle.ts` / `McpLifecyclePanels.tsx` / `mcpConfig.ts` / `mcpStore.ts`，**+9 条**含 `connect`/`cancel`/OAuth `pending_auth`（后端仅返回布尔态，由 `mcp-remote` 直接拉起系统浏览器）/Elicitation 卡片/工具钉扎审查审批/环境清单）与扩展插件市场（`extensionsStore.ts` / `ExtensionsMarketView.tsx`，**`ext_*` 7/7**）。
+- **P4-3（`d3ab2060`，cherry-pick 至 `fd140fe7`）**：会话任务清单/防删复活墓碑/渲染缓存/批量追加（`sessionsStore.ts`，**+8 条**）、系统与运行诊断中心（`diagnosticsStore.ts` / `DiagnosticsView.tsx`，**+8 条**含 `local_crypto_*`、`local_port_in_use`、`read_log_tail`、真实 TCC 与如实标注 `local: true` 的 compat 占位）、产物/文档工具（`desktopToolDispatch.ts` / `desktopToolExtraHandlers.ts`，**+5 条**活跃可达：`agent_artifact_probe`、`read_document`、`read_file_bytes`、`read_log_tail`、`create_directory`/`create_project_dir`）。
+- **P4-4 全量总装配**：
+  1. `core/ipc/transport.ts` 新增原生 `openFileDialog`（支持 `filters`）；`ExtensionsMarketView` 明确按钮与说明为含 `extension.json` 的 **`.zip` 归档包**安装（`onPickZip`）；`bootstrap.ts` 托管 `extensionsStore`（纳入 `DisposableStore`）；`ExtensionsTab.tsx` 新增「扩展插件」子页签并由 `App.tsx` 注入 `extensionsSlot`。
+  2. `bootstrap.ts` 托管 `diagnosticsStore`（纳入 `DisposableStore`）；`defaultSettingsTabs.ts` 的 `高级` 分组新增「系统诊断」（`id: "diagnostics"`，`order: 58`），由 `App.tsx` 通过 `customTabRenderers` 注入 `<DiagnosticsView store={kernel.diagnosticsStore} />`。
+  3. `App.tsx` 向 `<LazyEditorPanel />` 透传 `workspace` 与 `enableLspBridge={kernel.isTauriRuntime && Boolean(workspaceSnapshot.rootPath)}`。
+  4. `App.tsx` 向 `<GitPanel />` 透传 `onCloned`，克隆成功后自动切换工作区并展开文件树。
+  5. `runtimeWiring.ts` 补齐 `createRuntimeExtensionsIpcPort` / `createRuntimeDiagnosticsIpcPort` 非 Tauri 降级端口；`McpSettingsView` 已挂载全部新生命周期面板；`sessionsStore` 已启用 `deletedSessions` 墓碑过滤。
+- **P4-4 复算与门禁**：`node scripts/audit-next-ipc.mjs --ref 901acaec --json` 复算去重 IPC 从 **156/556 (28.1%)** → **215/556 (38.7%)**（**+59**，0 移除，剩余 **341**）；`npm run verify:next` 通过（`typecheck:next` 0 错误、`verify:ipc` 556/556、`verify:arch` 238 文件 0 违规、`verify-next-build` OK）；P4 定向测试 **23/23**（8 suites）；`npm test` **303 文件 / 4484 项：4482 通过、0 失败、2 跳过**（45.36s）。**正式包保持回滚 `83258131…dee4f`，暂不打包**。
+
 ## 4. 剩余工作与试驾门槛
 
-1. **已验证**：回环零外发环境下 7 大 SSE 全链路（流式、鉴权、审批门禁、真实落盘与验证证据、子代理、TCP 断流中文续传与草稿恢复、附件/重发/自动标题、Ask 只读）、DAP 会话生命周期与错误透传、运行当前文件安全转义、受管网关与三类受保护文档冲突保护、双模式切换与动态端口文案。
-2. **仍需打包 / 真机补验（绝不虚报通过）**：真实付费/本地模型效果、系统文件选择器、系统原生拖放与失焦通知权限；另需真机验证搜索替换、快搜、Git 与 Worktree、终端复活、Workflow、MCP 和 Skills。确认初步可用后再评估打包，切流须用户亲自试用确认。
-3. 更新通道缺发布端点，仍需验证签名、升级及重启。数据库工具、语音输入、移动端模拟、桌面自动化与辅助功能、图像生成等长尾仍诚实禁用或按需求排期。构建仍有公共桶静态与动态导入重叠的 `INEFFECTIVE_DYNAMIC_IMPORT` 提示。
+1. **已验证**：回环零外发环境下 7 大 SSE 全链路（流式、鉴权、审批门禁、真实落盘与验证证据、子代理、TCP 断流中文续传与草稿恢复、附件/重发/自动标题、Ask 只读）、DAP 会话生命周期与错误透传、运行当前文件安全转义、LSP 12/12 JSON-RPC 往返与 Disposable 清理、Git 进阶 13 条、MCP 完整生命周期 9 条、`ext_*` 7/7、会话墓碑防删复活与清单/渲染缓存、诊断中心（含加密钥匙与 compat 占位诚实提示）、产物与文档工具、受管网关与三类受保护文档冲突保护、双模式切换与动态端口文案。
+2. **仍未接通的主要高频领域（剩余 341 条 IPC）**：SSH 远程（`ssh_*` 7 条）、代理抓包（`proxy_available`/`ca_path`/`start`/`stop` 4 条）、浏览器调试/镜像/Firefox（`olb_*`/`browser_firefox_*`/`browser_mirror_*` 等 39 条）、移动端模拟器（`mobile_*` 11 条）、多媒体/生图/音视频处理（9 条：`generate_image_chat`/`generate_voice`/`run_ffmpeg`/`transform_image`/`align_sprite_sheet` 等）、数据库查询（`db_query` 1 条）、桌面自动化与系统级控制（`automation_call`/`system_*`/`ui_*`/`read_screen` 等 17 条）、插件市场在线搜索/安装（`marketplace_*` 3 条）及语音输入。
+3. **仍需打包 / 真机补验（绝不虚报通过）**：真实付费/本地模型效果、系统文件选择器（含 `.zip` 筛选）、系统原生拖放、失焦通知权限、真实 LSP 服务安装与诊断红线、MCP OAuth 浏览器授权与 Elicitation、Git Clone 真实仓库切换、macOS TCC 权限跳转；另需真机验证搜索替换、快搜、Git 与 Worktree、终端复活、Workflow 和 Skills。确认初步可用后再评估打包，切流须用户亲自试用确认。
+4. 更新通道缺发布端点，仍需验证签名、升级及重启。构建仍有公共桶静态与动态导入重叠的 `INEFFECTIVE_DYNAMIC_IMPORT` 提示。

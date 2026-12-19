@@ -7,7 +7,15 @@
  */
 
 import { ipc, type ReaModuleState } from "@/core/ipc";
+import {
+  createDefaultDiagnosticsIpcPort,
+  type DiagnosticsIpcPort,
+} from "@/features/diagnostics";
 import { computeSha256Hex, type EditorFilePort } from "@/features/editor";
+import {
+  createDefaultExtensionsIpcPort,
+  type ExtensionsIpcPort,
+} from "@/features/extensions";
 import { createDefaultGitIpcPort, type GitIpcPort } from "@/features/git";
 import { createDefaultMcpIpcPort, type McpIpcPort } from "@/features/mcp";
 import { createDefaultMemoryIpcPort, createUnavailableMemoryIpcPort, type MemoryIpcPort } from "@/features/memory";
@@ -260,6 +268,71 @@ export function createRuntimeMemoryIpcPort(): MemoryIpcPort {
     return createDefaultMemoryIpcPort();
   }
   return createUnavailableMemoryIpcPort();
+}
+
+export function createRuntimeExtensionsIpcPort(): ExtensionsIpcPort {
+  if (detectTauriDesktopRuntime()) {
+    return createDefaultExtensionsIpcPort();
+  }
+  const unavailable = () =>
+    new Error("非 Tauri 桌面环境无法管理本地扩展插件，请在 OpenLumind 桌面端中使用。");
+  return {
+    async extListInstalled() {
+      return [];
+    },
+    async extAvailableBuiltin() {
+      return [];
+    },
+    async extInstallBuiltin() {
+      throw unavailable();
+    },
+    async extInstallFromPath() {
+      throw unavailable();
+    },
+    async extSetEnabled() {
+      throw unavailable();
+    },
+    async extUninstall() {
+      throw unavailable();
+    },
+    async extReadAsset() {
+      throw unavailable();
+    },
+  };
+}
+
+export function createRuntimeDiagnosticsIpcPort(): DiagnosticsIpcPort {
+  if (detectTauriDesktopRuntime()) {
+    return createDefaultDiagnosticsIpcPort();
+  }
+  const unavailable = () =>
+    new Error("非 Tauri 桌面环境无法执行本地系统诊断，请在 OpenLumind 桌面端中使用。");
+  return {
+    async checkPermissions() {
+      throw unavailable();
+    },
+    async permissionStatus() {
+      throw unavailable();
+    },
+    async checkErrors() {
+      throw unavailable();
+    },
+    async checkCommandStatus() {
+      throw unavailable();
+    },
+    async readLogTail() {
+      throw unavailable();
+    },
+    async localPortInUse() {
+      throw unavailable();
+    },
+    async localCryptoKeyLost() {
+      throw unavailable();
+    },
+    async localCryptoInitError() {
+      throw unavailable();
+    },
+  };
 }
 
 export { createApprovalQueue, createDesktopAgent, type ApprovalQueueController } from "./desktopAgent";

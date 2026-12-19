@@ -13,12 +13,15 @@ import { isBuiltinInstalled, type ExtensionsStore } from "./extensionsStore";
 
 export interface ExtensionsMarketViewProps {
   readonly store: ExtensionsStore;
+  readonly onPickZip?: () => Promise<string | null>;
+  /** @deprecated 后端 `ext_install_from_path` 实际接收 `.zip` 归档包，请优先使用 `onPickZip`。 */
   readonly onPickDir?: () => Promise<string | null>;
   readonly className?: string;
 }
 
 export function ExtensionsMarketView({
   store,
+  onPickZip,
   onPickDir,
   className,
 }: ExtensionsMarketViewProps) {
@@ -38,10 +41,12 @@ export function ExtensionsMarketView({
     }
   }, [store, snapshot.lastLoadedAt, snapshot.loading]);
 
+  const pickArchive = onPickZip ?? onPickDir;
+
   const handleInstallFromLocal = async () => {
-    if (onPickDir) {
+    if (pickArchive) {
       try {
-        const picked = await onPickDir();
+        const picked = await pickArchive();
         if (picked && picked.trim()) {
           await store.installFromPath(picked.trim());
         }
@@ -75,7 +80,7 @@ export function ExtensionsMarketView({
             <Badge variant="muted">内置 {snapshot.builtins.length}</Badge>
           </div>
           <p className="mt-1 text-[12.5px] text-[var(--ol-muted)]">
-            管理本地已安装与内置沙盒扩展；支持启停、卸载、读取资源摘要与从本地安装包（.zip）安装。
+            管理本地已安装与内置沙盒扩展；支持启停、卸载、读取资源摘要与从本地包含 extension.json 的 .zip 归档包安装。
           </p>
         </div>
 
@@ -95,7 +100,7 @@ export function ExtensionsMarketView({
             disabled={snapshot.installingPath}
             onClick={() => void handleInstallFromLocal()}
           >
-            {snapshot.installingPath ? "安装中..." : "从本地目录安装"}
+            {snapshot.installingPath ? "安装中..." : "从本地 .zip 安装"}
           </Button>
         </div>
       </header>

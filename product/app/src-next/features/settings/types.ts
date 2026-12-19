@@ -154,6 +154,7 @@ export interface SettingsTabComponentProps {
   readonly updaterPort?: UpdaterSettingsPort;
   readonly mcpSlot?: ReactNode;
   readonly skillsSlot?: ReactNode;
+  readonly extensionsSlot?: ReactNode;
   readonly workspaceRoots?: readonly string[];
   readonly storage?: StorageLike | null;
   readonly appMetadata?: SettingsAppMetadata;

@@ -22,6 +22,7 @@ import {
 import { installGlobalShortcuts, type ShortcutActionId } from "@/app/shortcuts";
 import { WindowFrame } from "@/app/WindowFrame";
 
+import { openFileDialog } from "@/core/ipc";
 import { AgentBar } from "@/features/agentbar";
 import { EmbeddedBrowserPanel } from "@/features/browser/EmbeddedBrowserPanel";
 import {
@@ -30,6 +31,8 @@ import {
   loadAttachmentsFromPaths,
 } from "@/features/chat";
 import { DebugPanel } from "@/features/debug";
+import { DiagnosticsView } from "@/features/diagnostics";
+import { ExtensionsMarketView } from "@/features/extensions";
 import { GitPanel } from "@/features/git/GitPanel";
 import { McpSettingsView } from "@/features/mcp";
 import { MemoryRulesView } from "@/features/memory";
@@ -679,10 +682,12 @@ function KernelApp() {
         />
       ),
       memory: () => <MemoryRulesView store={kernel.memoryStore} />,
+      diagnostics: () => <DiagnosticsView store={kernel.diagnosticsStore} />,
       "rea-module": () => <ReaPanel store={kernel.reaStore} />,
       rea: () => <ReaPanel store={kernel.reaStore} />,
     }),
     [
+      kernel.diagnosticsStore,
       kernel.gatewayClient,
       kernel.memoryStore,
       kernel.modelStore,
@@ -753,6 +758,42 @@ function KernelApp() {
   const skillsSlot = useMemo(
     () => <SkillsSettingsView store={kernel.skillsStore} />,
     [kernel.skillsStore],
+  );
+
+  const handlePickExtensionZip = useMemo(
+    () =>
+      kernel.isTauriRuntime
+        ? () =>
+            openFileDialog({
+              title: "选择扩展安装包 (.zip)",
+              filters: [{ name: "扩展安装包 (.zip)", extensions: ["zip"] }],
+            })
+        : undefined,
+    [kernel.isTauriRuntime],
+  );
+
+  const extensionsSlot = useMemo(
+    () => (
+      <ExtensionsMarketView
+        store={kernel.extensionsStore}
+        onPickZip={handlePickExtensionZip}
+      />
+    ),
+    [handlePickExtensionZip, kernel.extensionsStore],
+  );
+
+  const handleRepositoryCloned = useCallback(
+    (targetPath: string) => {
+      const normalized = targetPath.trim();
+      if (!normalized) return;
+      setSettingsOpen(false);
+      setSidebarOpen(true);
+      setLeftTab("files");
+      void kernel.workspaceStore.openWorkspace(normalized).catch((error) => {
+        setSessionError(`克隆仓库后切换工作区失败：${String(error)}`);
+      });
+    },
+    [kernel],
   );
 
   const workspaceRoots = useMemo(
@@ -855,6 +896,7 @@ function KernelApp() {
                 workspaceRoots={workspaceRoots}
                 mcpSlot={mcpSlot}
                 skillsSlot={skillsSlot}
+                extensionsSlot={extensionsSlot}
                 customTabRenderers={customSettingsRenderers}
                 onClose={() => setSettingsOpen(false)}
                 className="flex-1"
@@ -966,6 +1008,8 @@ function KernelApp() {
                     <Suspense fallback={<LazyPanelFallback label="Monaco 代码编辑器" />}>
                       <LazyEditorPanel
                         store={kernel.editorStore}
+                        workspace={workspaceSnapshot.rootPath ?? undefined}
+                        enableLspBridge={kernel.isTauriRuntime && Boolean(workspaceSnapshot.rootPath)}
                         onDiagnostics={setDiagnostics}
                         loadMonaco={kernel.lazyRuntimes.loadMonaco}
                         theme={prefsSnapshot.resolvedTheme}
@@ -980,7 +1024,7 @@ function KernelApp() {
                       />
                     </Suspense>
                   }
-                  gitSlot={<GitPanel store={kernel.gitStore} />}
+                  gitSlot={<GitPanel store={kernel.gitStore} onCloned={handleRepositoryCloned} />}
                   debugSlot={
                     <DebugPanel
                       store={kernel.debugStore}

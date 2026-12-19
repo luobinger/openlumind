@@ -51,6 +51,17 @@ export interface OpenDirectoryDialogOptions {
   readonly defaultPath?: string;
 }
 
+export interface OpenFileDialogFilter {
+  readonly name: string;
+  readonly extensions: string[];
+}
+
+export interface OpenFileDialogOptions {
+  readonly title?: string;
+  readonly defaultPath?: string;
+  readonly filters?: OpenFileDialogFilter[];
+}
+
 /**
  * Opens a native Tauri directory picker dialog and returns the selected directory path, or null if cancelled.
  */
@@ -62,6 +73,28 @@ export async function openDirectoryDialog(
     multiple: false,
     title: options?.title,
     defaultPath: options?.defaultPath,
+  });
+  if (typeof selected === "string") {
+    return selected;
+  }
+  if (Array.isArray(selected)) {
+    return typeof selected[0] === "string" ? selected[0] : null;
+  }
+  return null;
+}
+
+/**
+ * Opens a native Tauri file picker dialog and returns the selected file path, or null if cancelled.
+ */
+export async function openFileDialog(
+  options?: OpenFileDialogOptions
+): Promise<string | null> {
+  const selected = await tauriOpenDialog({
+    directory: false,
+    multiple: false,
+    title: options?.title,
+    defaultPath: options?.defaultPath,
+    filters: options?.filters,
   });
   if (typeof selected === "string") {
     return selected;

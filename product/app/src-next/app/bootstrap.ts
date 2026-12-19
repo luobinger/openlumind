@@ -23,6 +23,8 @@ import {
   createApprovalQueue,
   createDesktopAgent,
   createDesktopEditorFilePort,
+  createRuntimeDiagnosticsIpcPort,
+  createRuntimeExtensionsIpcPort,
   createRuntimeGitIpcPort,
   createRuntimeMcpIpcPort,
   createRuntimeMemoryIpcPort,
@@ -69,10 +71,15 @@ import { registerDefaultBrowserPanel } from "@/features/browser";
 import { registerDefaultCardRenderers } from "@/features/chat";
 import { createDebugStore, type DebugStore } from "@/features/debug";
 import {
+  createDiagnosticsStore,
+  type DiagnosticsStore,
+} from "@/features/diagnostics";
+import {
   createEditorStore,
   registerDefaultEditorPanel,
   type EditorStore,
 } from "@/features/editor";
+import { ExtensionsStore } from "@/features/extensions";
 import {
   createGitStore,
   registerDefaultGitPanel,
@@ -158,6 +165,8 @@ export interface AppKernel extends Disposable {
   readonly terminalStore: TerminalStore;
   readonly gitStore: GitStore;
   readonly debugStore: DebugStore;
+  readonly diagnosticsStore: DiagnosticsStore;
+  readonly extensionsStore: ExtensionsStore;
   readonly searchStore: SearchStore;
   readonly mcpStore: McpStore;
   readonly memoryStore: MemoryStore;
@@ -288,6 +297,16 @@ export function createAppKernel(): AppKernel {
     workspaceRoot: initialRoot,
   });
   store.add(skillsStore);
+
+  const extensionsStore = new ExtensionsStore({
+    port: createRuntimeExtensionsIpcPort(),
+  });
+  store.add(extensionsStore);
+
+  const diagnosticsStore = createDiagnosticsStore({
+    port: createRuntimeDiagnosticsIpcPort(),
+  });
+  store.add(diagnosticsStore);
 
   const searchStore = createSearchStore({
     ipc: createRuntimeSearchIpcPort(),
@@ -606,6 +625,8 @@ export function createAppKernel(): AppKernel {
     terminalStore,
     gitStore,
     debugStore,
+    diagnosticsStore,
+    extensionsStore,
     searchStore,
     mcpStore,
     memoryStore,

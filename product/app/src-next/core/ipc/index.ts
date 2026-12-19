@@ -17,6 +17,7 @@ import {
   openDesktopStore,
   openDirectoryDialog,
   openExternalUrl,
+  openFileDialog,
   relaunchApp,
   requestNotificationPermission,
   sendNativeNotification,
@@ -30,6 +31,8 @@ import {
   type NativeNotificationOptions,
   type NotificationPermissionState,
   type OpenDirectoryDialogOptions,
+  type OpenFileDialogFilter,
+  type OpenFileDialogOptions,
   type WindowDragDropEvent,
 } from "./transport";
 
@@ -58,6 +61,7 @@ export {
   openDesktopStore,
   openDirectoryDialog,
   openExternalUrl,
+  openFileDialog,
   relaunchApp,
   requestNotificationPermission,
   sendNativeNotification,
@@ -74,6 +78,8 @@ export type {
   NativeNotificationOptions,
   NotificationPermissionState,
   OpenDirectoryDialogOptions,
+  OpenFileDialogFilter,
+  OpenFileDialogOptions,
   WindowDragDropEvent,
 };
 
