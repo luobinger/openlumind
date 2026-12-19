@@ -9,10 +9,14 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 // Phase 4-B2 已退役旧补丁链，活动测试不得再加载归档区的旧前端脚本（P2-9）。
 // 这里改为针对实际受维护的 Next 账本与工具循环（src-next/features/agent）验证回退契约：
-// 回退回执必须触发原命令重验（CHECK_STALE → TEST_FAILED → 通过才放行）、用户抢先保存/并发写入
-// 冲突回执不得计入成功或推进修订、取消后不得继续派发。
-// Next 尚未迁移的自动最佳版本回退算法与宿主 acceptance/beforeStop 包装在末尾用例显式登记为缺口，
-// 不把归档旧实现的通过当作能力已恢复。
+// 前四个用例是**回执层契约**：dispatch 夹具注入回退/冲突回执，验证 Next 账本与工具循环
+// 如何裁决——回退回执触发原命令重验（CHECK_STALE → TEST_FAILED → 通过才放行）、用户
+// 抢先保存/并发写入冲突回执不得计入成功或推进修订、取消后不得继续派发。
+// 它们不覆盖自动最佳版本回退算法（快照归属、1→2→3 恶化判定、全量预检、CAS 回写、备份上限），
+// 也不覆盖宿主 acceptance/checkedAcceptance/beforeStop/settleStop 验收包装：这些能力尚未迁移
+// 到 Next，留待交接补齐，本文件不发明或实现它们，也不把夹具模拟的回执当成算法已恢复。
+// 末尾第五个用例是正向回归守卫：不注入回退回执，直接驱动真实 Next 账本/工具循环与真实子进程
+// 检查，钉住修改后未验拒绝完成、失败判 TEST_FAILED、通过后再次修改使旧证据作废并强制重验。
 const PRODUCT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const APP = join(PRODUCT, 'app');
 
@@ -22,7 +26,6 @@ const appRequire = createRequire(join(APP, 'package.json'));
 const { register } = await import(pathToFileURL(appRequire.resolve('tsx/esm/api')).href);
 register();
 const nextAgent = await import(pathToFileURL(join(APP, 'src-next/features/agent/index.ts')).href);
-const nextContext = await import(pathToFileURL(join(APP, 'src-next/features/context/index.ts')).href);
 const { createEvidenceLedger, runToolLoop } = nextAgent;
 
 const SUITE = `import {test} from 'node:test';import v from './value.mjs';
@@ -274,20 +277,74 @@ test('A07 conflict（Next CAS 契约）：回退写窗口内用户并发保存�
   assert.deepEqual(conflict.raw.rollback.untouched, [file]);
 });
 
-test('A07 gap（Next 能力缺口登记）：自动最佳版本回退与宿主停止验收包装尚未迁移，旧实现通过不计为已恢复', async () => {
-  // 活动链只能验证实际受维护的实现或契约。Next 账本与工具循环已支持 recheckRequired /
-  // CHECK_STALE / 取消（前四个用例覆盖），但以下能力没有 Next 实现：
-  //   1) 自动最佳版本回退算法：快照归属校验、1→2→3 恶化判定、全量预检、CAS 回写与备份上限；
-  //   2) 上下文宿主的 acceptance / checkedAcceptance / beforeStop / settleStop 包装：
-  //      Next 的 Wave3ContextHost 只有生命周期事件、记忆/技能门控与自动交接，不委托验收/停止裁决。
-  // 缺口在 Next 补齐前保持显式；届时本用例转红，应同步升级上面的回退契约用例。
-  assert.equal(typeof nextAgent.runWithHealing, 'undefined');
-  assert.equal(typeof nextAgent.createContextHost, 'undefined');
-  assert.equal(typeof nextContext.createWave3ContextHost, 'function');
-  for (const name of ['acceptance', 'checkedAcceptance', 'beforeStop', 'settleStop']) {
-    assert.equal(typeof nextContext.Wave3ContextHost.prototype[name], 'undefined',
-      `Next Wave3ContextHost.${name} 尚未实现；若已迁移请升级回退契约用例`);
-  }
-  // 受维护的旧宿主运行时（release/frontend/agent）仍提供 acceptance/beforeStop 与 recheckRequired
-  // 处理，rounds.mjs 直接验证它；它同样没有自动回退算法，活动测试不得再加载归档旧脚本。
+test('A07 ledger（Next 正向回归）：修改后未验拒绝完成，失败判 TEST_FAILED，通过后再改旧证据作废并强制重验', async (t) => {
+  const { root, file } = fixture(t);
+  const ledger = createEvidenceLedger(root);
+  const gates = [];
+  const checks = [];
+  const edits = [];
+  const turns = [
+    { text: '', calls: [call('e1', 'edit', { path: file, oldString: 'export default 0', newString: 'export default 1' })] },
+    { text: '', calls: [call('c1', 'cmd', { command: 'node --test value.test.mjs' })] },
+    { text: '', calls: [call('e2', 'edit', { path: file, oldString: 'export default 1', newString: 'export default 0' })] },
+    { text: '', calls: [call('c2', 'cmd', { command: 'node --test value.test.mjs' })] },
+    { text: '', calls: [call('e3', 'edit', { path: file, oldString: 'export default 0', newString: 'export default 1' })] },
+    { text: '', calls: [call('c3', 'cmd', { command: 'node --test value.test.mjs' })] },
+    { text: '', calls: [call('e4', 'edit', { path: file, oldString: 'export default 1', newString: 'export default 0' })] },
+    { text: '', calls: [call('c4', 'cmd', { command: 'node --test value.test.mjs' })] },
+    { text: '完成', calls: [] },
+  ];
+  let modelRounds = 0;
+  const result = await runToolLoop('修正计算', {
+    root, ledger, maxRounds: 12,
+    model: async () => {
+      const gate = ledger.evaluateCompletionGate();
+      gates.push([modelRounds, gate.status, ledger.rev()]);
+      const turn = turns[modelRounds];
+      assert.ok(turn, `unexpected model round ${modelRounds}`);
+      modelRounds += 1;
+      return turn;
+    },
+    dispatch: async (c) => {
+      if (c.type === 'edit') {
+        edits.push(c.newString);
+        writeFileSync(file, c.newString);
+        return { ok: true, mutated: true };
+      }
+      assert.equal(c.type, 'cmd');
+      const out = runCheck(root);
+      checks.push(out.fail);
+      return out;
+    },
+  });
+  assert.equal(result.outcome, 'success');
+  assert.equal(result.gate.allow, true);
+  assert.equal(result.gate.status, 'pass');
+  assert.equal(result.gate.verification, 'verified');
+  assert.equal(readFileSync(file, 'utf8'), 'export default 0');
+  assert.deepEqual(edits, ['export default 1', 'export default 0', 'export default 1', 'export default 0']);
+  assert.deepEqual(checks, [1, 0, 1, 0]);
+  assert.equal(modelRounds, 9);
+  // 前四轮是真实账本裁决：修改未验 CHECK_MISSING → 失败 TEST_FAILED → 修复后旧证据 CHECK_STALE
+  // → 通过后放行；第二轮修改再把已验证证据作废（CHECK_STALE）并再次强制重验。
+  assert.deepEqual(gates, [
+    [0, 'pass', 0],
+    [1, 'CHECK_MISSING', 1],
+    [2, 'TEST_FAILED', 1],
+    [3, 'CHECK_STALE', 2],
+    [4, 'pass', 2],
+    [5, 'CHECK_STALE', 3],
+    [6, 'TEST_FAILED', 3],
+    [7, 'CHECK_STALE', 4],
+    [8, 'pass', 4],
+  ]);
+  const byId = new Map(result.receipts.map((r) => [r.operationId, r]));
+  assert.equal(byId.get('c1').status, 'failed');
+  assert.equal(byId.get('c1').failure.code, 'TEST_FAILED');
+  assert.equal(byId.get('c2').status, 'executed');
+  assert.equal(byId.get('c2').passedTests, 3);
+  assert.equal(byId.get('c3').failure.code, 'TEST_FAILED');
+  assert.equal(byId.get('c4').status, 'executed');
+  assert.equal(byId.get('c4').passedTests, 3);
+  assert.equal(result.history.filter((m) => m.role === 'user').length, 1, '只有正向重验，不应注入补救提示');
 });

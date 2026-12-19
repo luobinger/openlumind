@@ -5,19 +5,18 @@ Why this exists:
   Single-layer unit tests repeatedly stayed green while cross-layer seams broke silently:
     1. Header seam: frontend emitted `x-ide-loadable` and gateway consumed it, while
        Rust `ai.rs::with_ide_headers` dropped it.
-    2. Custom-model field seam: frontend `nn()` allowed `context` and `price` and
-       `qt()` parsed 9 upstream context fields, while `ol_model_discovery.js` dropped
-       `contexts`, `ol_model_store.js` dropped `context`/`price`, and `models.py`
-       fabricated `reportedContext: 200000` (short-circuiting frontend `Kt()` sliders).
+    2. Custom-model field seam: the frontend model store dropped `context`/`price`
+       and discovery dropped upstream context fields, while `models.py` fabricated
+       `reportedContext: 200000` (short-circuiting frontend context sliders).
     3. Tool-consumer seam: converging the default catalog from 144 -> 87 (`tools_01431.json`)
        left `prompt_graph.json` tail triggers and `call_command()` matching only legacy
        tool names (`run_cmd`/`git_commit`/`web_search`), skipping `bash`/`git`/`lookup`/`live`.
 
-  This test runs in `product/recon/run_offline.sh` as a source-only guard. Phase 4-B2
-  retired the legacy obfuscated `product/app/dist` bundle (prepare_dist.sh / patch_*.py /
-  ol_*.js are archived). A stale untracked `app/dist` on a developer machine must never
-  change what this test reads, so nothing here pulls in the archived dist-wiring test or
-  other archived patch scripts, and nothing inspects legacy dist assets (P2-9).
+  This test runs in `product/recon/run_offline.sh` as a source-only guard on maintained
+  Next modules (`src-next/features/models`), gateway `models.py`, Rust shell and prompt
+  graph. Phase 4-B2 retired the legacy obfuscated dist bundle; nothing here loads
+  archived patch scripts or inspects retired dist assets (P2-9). Historical frontend
+  fields that Next has not migrated yet are isolated in the archive tests directory.
 """
 from __future__ import annotations
 
@@ -26,6 +25,7 @@ import json
 import os
 import pathlib
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -33,6 +33,7 @@ from unittest.mock import patch
 
 HERE = pathlib.Path(__file__).resolve().parent
 PRODUCT = HERE.parents[1]
+NEXT_APP = PRODUCT / "app"
 AI_RS = PRODUCT / "app" / "src-tauri" / "src" / "ai.rs"
 BRAIN_PY = PRODUCT / "local_brain_gateway" / "brain.py"
 MODELS_PY = PRODUCT / "local_brain_gateway" / "models.py"
@@ -40,9 +41,6 @@ PROMPT_GRAPH_JSON = PRODUCT / "server" / "prompts" / "prompt_graph.json"
 PROMPT_MODULES_RS = PRODUCT / "server" / "src" / "prompt_modules.rs"
 PROMPT_GRAPH_V3_PY = PRODUCT / "local_brain_gateway" / "prompt_graph_v3.py"
 TOOLS_01431_JSON = PRODUCT / "server" / "prompts" / "tools_01431.json"
-ARCHIVED_SCRIPTS = PRODUCT.parent / "design" / "archive" / "legacy-frontend-patch" / "scripts"
-MODEL_STORE_JS = ARCHIVED_SCRIPTS / "ol_model_store.js"
-MODEL_DISCOVERY_JS = ARCHIVED_SCRIPTS / "ol_model_discovery.js"
 
 sys.path.insert(0, str(PRODUCT / "local_brain_gateway"))
 
@@ -58,8 +56,18 @@ LEGACY_OR_UNUSED_GATEWAY_HEADERS = frozenset({
     "x-ide-voice",          # 0.14.31 sends style preferences in local system block
 })
 
-REQUIRED_MODEL_USER_FIELDS = ("context", "reportedContext", "price", "upstreamBase", "upstreamModel")
-REQUIRED_MODEL_CLEARABLE_FIELDS = ("reportedContext", "context", "price")
+# 受维护 Next 模型层（src-next/features/models）在当前树实际持久化的用户字段。
+# 归档旧前端还覆盖 price / responsesFirst / advisor，但 Next 的 modelStore/types 尚无对应字段；
+# 旧口径已隔离保留在 design/archive/legacy-frontend-patch/tests/test_model_store_contract_historical.py，
+# 不计入当前活动覆盖，也不拿伪造断言凑数（网关 models.py 侧继续由下方持久化检查保护）。
+NEXT_MODEL_PERSISTED_FIELDS = (
+    "provider",
+    "groupRatio",
+    "context",
+    "reportedContext",
+    "upstreamBase",
+    "upstreamModel",
+)
 REQUIRED_DISCOVERY_CONTEXT_KEYS = (
     "context_length",
     "max_model_len",
@@ -216,17 +224,30 @@ def find_header_gaps(
     return missing_in_rust, stale_exceptions
 
 
-def extract_store_field_sets(store_js_text: str) -> tuple[set[str], set[str], set[str]]:
-    safe_m = re.search(r"function\s+safe\(it\)\s*\{(.*?)\n\s*\}", store_js_text, re.S)
-    assert safe_m, "safe(it) not found in ol_model_store.js"
-    safe_fields = set(re.findall(r"'([A-Za-z][A-Za-z0-9_]*)'", safe_m.group(1)))
-
-    clear_m = re.search(r"\[([^\]]+)\]\.forEach\(function\s*\(k\)\s*\{[^}]*payload\[k\]\s*=\s*null", store_js_text, re.S)
-    clear_fields = set(re.findall(r"'([A-Za-z][A-Za-z0-9_]*)'", clear_m.group(1))) if clear_m else set()
-
-    changed_m = re.search(r"var\s+changed\s*=(.*?);\s*\n", store_js_text, re.S)
-    changed_fields = set(re.findall(r"'([A-Za-z][A-Za-z0-9_]*)'", changed_m.group(1))) if changed_m else set()
-    return safe_fields, clear_fields, changed_fields
+def _run_next_models_probe(script: str) -> dict:
+    """在隔离 node 进程里执行受维护 Next 模型模块（tsx 只读加载，不写主树）。"""
+    preamble = """
+import { createRequire } from "node:module";
+import { pathToFileURL } from "node:url";
+import { join } from "node:path";
+const root = process.cwd();
+const req = createRequire(join(root, "package.json"));
+const { register } = await import(pathToFileURL(req.resolve("tsx/esm/api")).href);
+register();
+"""
+    result = subprocess.run(
+        ["node", "--input-type=module", "-e", preamble + script],
+        cwd=NEXT_APP,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    if result.returncode != 0:
+        raise AssertionError(
+            f"Next models probe exited {result.returncode}\nstdout:\n{result.stdout}\nstderr:\n{result.stderr}"
+        )
+    lines = [line for line in result.stdout.splitlines() if line.strip()]
+    return json.loads(lines[-1])
 
 
 def find_tool_consumer_gaps(
@@ -307,26 +328,102 @@ class CrossLayerContractTests(unittest.TestCase):
             self.assertIn(critical, m_miss, f"mutation dropping {critical} survived source check")
 
     def test_custom_model_field_contract_across_layers(self) -> None:
-        store_text = MODEL_STORE_JS.read_text(encoding="utf-8")
-        safe_fields, clear_fields, changed_fields = extract_store_field_sets(store_text)
-        for field in ("provider", "groupRatio", "responsesFirst", "advisor"):
-            self.assertIn(field, safe_fields)
-            self.assertIn(field, changed_fields)
-        for field in REQUIRED_MODEL_USER_FIELDS:
-            self.assertIn(field, safe_fields, f"ol_model_store.safe() missing {field}")
-            self.assertIn(field, changed_fields, f"ol_model_store.run() changed-diff missing {field}")
-        for field in REQUIRED_MODEL_CLEARABLE_FIELDS:
-            self.assertIn(field, clear_fields, f"ol_model_store.run() clear-to-null missing {field}")
+        # 活动链只验证受维护的 Next 模型层（modelStore/modelDiscovery/modelApiSync）；
+        # 归档旧脚本的 price/responsesFirst/advisor 字段口径没有 Next 对应物，已隔离保留在归档测试。
+        probe = _run_next_models_probe("""
+const { createModelStore, sanitizeModelForCache } = await import(
+  pathToFileURL(join(root, 'src-next/features/models/modelStore.ts')).href);
+const { extractModelsAndContexts } = await import(
+  pathToFileURL(join(root, 'src-next/features/models/modelDiscovery.ts')).href);
+const { syncModelsFromGateway } = await import(
+  pathToFileURL(join(root, 'src-next/features/models/modelApiSync.ts')).href);
+const { MemoryStorage } = await import(
+  pathToFileURL(join(root, 'src-next/core/storage/safeStorage.ts')).href);
 
-        # Mutation self-test: dropping `context` or `price` from safe() must be caught.
-        mutated_store = store_text.replace("'price', ", "")
-        m_safe, _, _ = extract_store_field_sets(mutated_store)
-        self.assertNotIn("price", m_safe)
+const sanitized = sanitizeModelForCache({
+  id: 'custom:probe', provider: 'probe-provider', displayName: 'Probe',
+  baseUrl: 'https://api.example.com/v1', protocol: 'openai', hasSecret: false,
+  reportedContext: 300000, context: 200000, upstreamBase: 'https://upstream.example.com/v1',
+  upstreamModel: 'upstream-model', groupRatio: 1.25,
+});
+const store = createModelStore({ storage: new MemoryStorage() });
+const saved = await store.saveCustomModel({
+  id: 'probe-save', displayName: 'Probe Save', provider: 'probe-provider',
+  baseUrl: 'https://upstream.example.com/v1', reportedContext: 300000, context: 200000,
+  upstreamBase: 'https://upstream.example.com/v1', upstreamModel: 'upstream-model', groupRatio: 1.25,
+});
+const cacheModel = store.serializeForLocalCache().models[0];
 
-        disc_text = MODEL_DISCOVERY_JS.read_text(encoding="utf-8")
-        for key in REQUIRED_DISCOVERY_CONTEXT_KEYS:
-            self.assertIn(key, disc_text, f"ol_model_discovery.js missing upstream context key {key}")
-        self.assertIn("contexts", disc_text)
+const keys = [
+  'context_length', 'max_model_len', 'max_context_length', 'max_input_tokens',
+  'inputTokenLimit', 'input_token_limit', 'context_window', 'contextWindow',
+];
+const rows = keys.map((key, index) => ({ id: 'ctx-' + index, [key]: 100000 + index }));
+const discovered = extractModelsAndContexts({ data: rows });
+const rejected = extractModelsAndContexts({ data: [{ id: 'too-small', context_length: 10 }] });
+
+const syncedStore = createModelStore({ storage: new MemoryStorage() });
+const syncResult = await syncModelsFromGateway({
+  client: {
+    baseUrl: 'http://127.0.0.1:8787',
+    async listModels() { return { data: [] }; },
+    async listCustomModels() {
+      return { active: 'custom:synced', items: [{
+        id: 'custom:synced', name: 'Synced', baseUrl: 'http://127.0.0.1:8787',
+        upstreamBase: 'https://api.example.com/v1', upstreamModel: 'synced-model',
+        provider: 'synced-provider', reportedContext: 300000, context: 200000, groupRatio: 1.25,
+      }] };
+    },
+  },
+  store: syncedStore,
+});
+
+const pick = (item) => ({
+  provider: item.provider ?? null,
+  groupRatio: item.groupRatio ?? null,
+  context: item.context ?? null,
+  reportedContext: item.reportedContext ?? null,
+  upstreamBase: item.upstreamBase ?? null,
+  upstreamModel: item.upstreamModel ?? null,
+});
+console.log(JSON.stringify({
+  sanitizeKeys: Object.keys(sanitized),
+  saved: pick(saved),
+  cache: pick(cacheModel),
+  discovery: discovered,
+  discoveryRejected: rejected,
+  synced: pick(syncResult.models[0]),
+}));
+""")
+        for field in NEXT_MODEL_PERSISTED_FIELDS:
+            self.assertIn(field, probe["sanitizeKeys"], f"Next sanitizeModelForCache missing {field}")
+        expected_saved = {
+            "provider": "probe-provider",
+            "groupRatio": 1.25,
+            "context": 200000,
+            "reportedContext": 300000,
+            "upstreamBase": "https://upstream.example.com/v1",
+            "upstreamModel": "upstream-model",
+        }
+        self.assertEqual(probe["saved"], expected_saved, "Next ModelStore.saveCustomModel dropped maintained fields")
+        self.assertEqual(probe["cache"], expected_saved, "Next ModelStore local cache dropped maintained fields")
+
+        self.assertIn("contexts", probe["discovery"])
+        for index, key in enumerate(REQUIRED_DISCOVERY_CONTEXT_KEYS):
+            self.assertEqual(
+                probe["discovery"]["contexts"].get(f"ctx-{index}"),
+                100000 + index,
+                f"Next extractModelsAndContexts dropped upstream context key {key}",
+            )
+        self.assertEqual(probe["discoveryRejected"]["contexts"], {}, "invalid context window must be ignored")
+        self.assertEqual(probe["synced"], {
+            "provider": "synced-provider",
+            "groupRatio": 1.25,
+            "context": 200000,
+            "reportedContext": 300000,
+            "upstreamBase": "https://api.example.com/v1",
+            "upstreamModel": "synced-model",
+        }, "Next syncModelsFromGateway dropped custom-model maintained fields")
 
         # Live gateway persistence check: never fabricate reportedContext=200000; support context & price + clear.
         with tempfile.TemporaryDirectory() as tmp:
