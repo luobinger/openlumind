@@ -463,12 +463,12 @@ export function createDesktopToolDispatch(options: CreateDesktopToolDispatchOpti
               : typeof raw.timeout_secs === "number"
                 ? raw.timeout_secs
                 : null;
-          const sandbox = typeof raw.sandbox === "boolean" ? raw.sandbox : true;
           const res = await options.ipcPorts.tasks.taskRunCapture({
             cwd: resolvedCwd,
             command,
             timeoutSecs,
-            sandbox,
+            // 模型/工具参数不得关闭命令沙箱；沙箱策略只能由宿主决定。
+            sandbox: true,
           });
           if (res.sandboxDenied) {
             return makeDeniedReceipt(
