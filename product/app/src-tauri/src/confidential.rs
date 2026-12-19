@@ -107,7 +107,7 @@ pub async fn confidential_verify(
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .unwrap_or("http://127.0.0.1:8787")
+        .unwrap_or(&crate::runtime_profile::base())
         .trim_end_matches('/')
         .to_string();
 
@@ -149,15 +149,15 @@ pub async fn confidential_verify(
 #[tauri::command(async)]
 pub fn gateway_route() -> Value {
     let local_up = std::net::TcpStream::connect_timeout(
-        &std::net::SocketAddr::from(([127, 0, 0, 1], 8787)),
+        &std::net::SocketAddr::from(([127, 0, 0, 1], crate::runtime_profile::port())),
         std::time::Duration::from_millis(80),
     )
     .is_ok();
     json!({
         "route": if local_up { "local" } else { "offline" },
         "host": "127.0.0.1",
-        "port": 8787,
-        "url": "http://127.0.0.1:8787",
+        "port": crate::runtime_profile::port(),
+        "url": crate::runtime_profile::base(),
         "direct": true,
         "confidential": is_confidential_mode(),
     })

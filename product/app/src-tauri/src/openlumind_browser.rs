@@ -1,9 +1,11 @@
 //! OpenLumind user-browser commands: proxy high-level OPS to the independent
-//! native-messaging host control port (48630) instead of the headless chromium.
+//! native-messaging host control port instead of the headless chromium.
 //! The host forwards to the OpenLumind MV3 extension -> chrome.debugger/CDP.
 //!
 //! Why a separate module: browser.rs drives chromiumoxide (a second browser);
 //! this module drives the user's already-logged-in Chrome without touching it.
+//! 正式版控制端口为 48630；Next 使用 18630，避免默认连到正式版 native host。
+//! native host 的 profile-scoped 注册尚未完成，注册前 Next 浏览器桥保持不可用。
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
@@ -16,7 +18,9 @@ pub const BUNDLED_EXTENSION_VERSION: &str = "1.1.0";
 
 fn control_port() -> u16 {
     std::env::var("OPENLUMIND_NM_CONTROL_PORT")
-        .ok().and_then(|v| v.parse().ok()).unwrap_or(48630)
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or_else(crate::runtime_profile::browser_bridge_port)
 }
 
 fn control_token_path() -> Result<PathBuf, String> {

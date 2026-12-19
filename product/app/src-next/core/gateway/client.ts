@@ -8,13 +8,13 @@ import { assertNoRedactedLeak, buildGatewayHeaders } from "./headers";
 import { prepareMseEnvelope } from "./msePolicy";
 import { buildAssembleRequest, buildAuxCompactRequest } from "./promptAssembler";
 import {
-  DEFAULT_GATEWAY_BASE_URL,
   GATEWAY_ROUTES,
   buildGatewayUrl,
   customModelPath,
   isLocalUrl,
   skillPath,
 } from "./routes";
+import { defaultGatewayBaseUrl, readRuntimeProfile } from "./runtimeProfile";
 import { parseSseStream } from "./sse";
 import { DEFAULT_MAX_STREAM_RESUMES, executeResumableSseStream } from "./streamResume";
 import { GatewayHttpError } from "./types";
@@ -82,7 +82,8 @@ export class GatewayClient {
   private readonly maxStreamResumes: number;
 
   constructor(options: GatewayClientOptions = {}) {
-    this.baseUrl = (options.baseUrl || DEFAULT_GATEWAY_BASE_URL).replace(/\/+$/, "");
+    // Next 构建没有注入地址时也不能把客户端默认指回正式版 8787。
+    this.baseUrl = (options.baseUrl || defaultGatewayBaseUrl(readRuntimeProfile())).replace(/\/+$/, "");
     const resolvedFetch = options.fetch ?? globalThis.fetch;
     if (typeof resolvedFetch !== "function") {
       throw new TypeError("GatewayClient requires a fetch implementation");
