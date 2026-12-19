@@ -148,6 +148,7 @@ describe("ChatOrchestrator end-to-end", () => {
         writeSseChunk(res, {
           choices: [
             {
+              finish_reason: "tool_calls",
               delta: {
                 tool_calls: [
                   {
@@ -220,6 +221,7 @@ describe("ChatOrchestrator end-to-end", () => {
         writeSseChunk(res, {
           choices: [
             {
+              finish_reason: "tool_calls",
               delta: {
                 tool_calls: [
                   {
@@ -928,7 +930,7 @@ test("Ask 按聊天请求发送，即使模型仍请求工具也不会执行桌�
     const delta = requests.length === 1 ? {
       tool_calls: [{ index: 0, id: "ask_probe", function: { name: "machine", arguments: '{"action":"overview"}' } }],
     } : { content: "收到" };
-    writeSseChunk(res, { choices: [{ delta }] });
+    writeSseChunk(res, { choices: [{ delta, finish_reason: delta.tool_calls ? "tool_calls" : "stop" }] });
     res.end("data: [DONE]\n\n");
   });
   const chat = new ChatOrchestrator({

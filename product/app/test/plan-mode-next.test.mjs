@@ -75,6 +75,7 @@ describe("Plan mode execution contract", () => {
       if (requests.length === 1) {
         writeSseChunk(res, {
           choices: [{
+            finish_reason: "tool_calls",
             delta: {
               tool_calls: [
                 {
@@ -190,6 +191,7 @@ describe("Plan mode execution contract", () => {
       if (requests.length === 1) {
         writeSseChunk(res, {
           choices: [{
+            finish_reason: "tool_calls",
             delta: {
               tool_calls: [{
                 index: 0,
@@ -604,6 +606,7 @@ describe("Plan mode execution contract", () => {
       if (requests.length === 2) {
         writeSseChunk(res, {
           choices: [{
+            finish_reason: "tool_calls",
             delta: {
               tool_calls: [{
                 index: 0,

@@ -4,6 +4,8 @@
  * Not responsible for: raw SSE framing or building initial HTTP request headers.
  */
 
+import { GATEWAY_ROUTES } from "./routes";
+import { createStreamGuard, GatewayStreamProtocolError, type StreamEndpoint } from "./streamProtocol";
 import { parseSseStream } from "./sse";
 import { GatewayHttpError, GatewayStreamResumeError } from "./types";
 import type { SseEvent } from "./types";
@@ -18,6 +20,7 @@ export interface StreamAttemptResult {
 }
 
 export interface StreamResumeCoordinatorParams {
+  endpoint?: StreamEndpoint;
   sessionId: string;
   runId: string;
   resumable?: boolean;
@@ -40,31 +43,6 @@ function isNonRetryableStreamError(err: unknown): boolean {
   return false;
 }
 
-function isProtocolTerminalEvent(event: SseEvent): boolean {
-  if (event.isDone || event.event === "message_stop") return true;
-  if (
-    !event.data.includes('"message_stop"') &&
-    !event.data.includes('"response.completed"') &&
-    !event.data.includes('"response.incomplete"')
-  ) {
-    return false;
-  }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(event.data);
-  } catch {
-    return false;
-  }
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return false;
-  const payload = parsed as Record<string, unknown>;
-  if (payload.type === "message_stop" || payload.type === "response.incomplete") return true;
-  if (payload.type !== "response.completed") return false;
-  const response = payload.response;
-  if (!response || typeof response !== "object" || Array.isArray(response)) return false;
-  const responseRecord = response as Record<string, unknown>;
-  return responseRecord.status === "completed" && !responseRecord.error;
-}
-
 /**
  * Coordinates an initial SSE stream and seamlessly resumes via `/v1/stream/resume`
  * up to `maxResumes` times when a resumable stream drops before completion.
@@ -78,14 +56,14 @@ export async function* executeResumableSseStream(
   let canResume = params.resumable ?? true;
   let byteOffset = 0;
   let resumeCount = 0;
-  let finished = false;
+  const observe = createStreamGuard(params.endpoint ?? GATEWAY_ROUTES.V1_CHAT_COMPLETIONS);
 
   let currentAttempt = await params.openInitial();
   sessionId = currentAttempt.sessionId || sessionId;
   runId = currentAttempt.runId || runId;
   canResume = canResume && currentAttempt.resumable;
 
-  while (!finished) {
+  while (true) {
     if (params.signal?.aborted) {
       return;
     }
@@ -99,14 +77,14 @@ export async function* executeResumableSseStream(
         initialByteOffset: byteOffset,
       })) {
         byteOffset = event.byteOffset;
+        // 消费者可能读到 [DONE] 就 break，必须先验完再交出终止帧。
+        const terminal = observe(event);
         yield event;
-        if (isProtocolTerminalEvent(event)) {
-          finished = true;
-          return;
-        }
+        if (terminal) return;
       }
       endedCleanly = true;
     } catch (err) {
+      if (err instanceof GatewayStreamProtocolError) throw err;
       streamError = err;
     }
 
