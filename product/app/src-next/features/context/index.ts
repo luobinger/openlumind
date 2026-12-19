@@ -37,6 +37,32 @@ export {
   type Wave3StoredSettings,
 } from "./defaultWave3Deps";
 
+export { createContextToolExecutor } from "./contextTools";
+export type {
+  AdvisorStateLike,
+  ContextToolCallLike,
+  ContextToolExecutionContext,
+  ContextToolExecutor,
+  ContextToolExecutorDeps,
+  ContextToolGateway,
+  ContextToolHandlerContext,
+  ContextToolInvoke,
+  ContextToolResult,
+} from "./contextToolTypes";
+
+export {
+  CONTEXT_TOOL_TYPES,
+  canonicalContextToolType,
+  canonicalizeModelToolCall,
+  isContextToolType,
+  normalizeAllowedTools,
+  slugifySkillName,
+  type CanonicalToolCall,
+  type ContextToolType,
+} from "./toolProtocol";
+
+export { checkAdvisorPrecheck } from "./advisorTool";
+
 export {
   Wave3ContextHost,
   contextHeaders,

@@ -4,8 +4,10 @@
  */
 
 import { ipc, type JsonObject, type JsonValue } from "../core/ipc";
+import type { ToolReceipt } from "../features/agent";
 import type {
   ChatMessageAttachment,
+  ChatMessageRecord,
   PendingStreamDraft,
 } from "../features/chat/engine";
 
@@ -156,4 +158,61 @@ export function createDefaultSessionsPersist(onFirstAppend?: () => void): Sessio
       await ipc.streamDraft.clear({ sessionId });
     },
   };
+}
+
+export function serializeReceiptForCard(receipt: ToolReceipt, gateReason?: string): string {
+  return JSON.stringify({
+    __olReceipt: true,
+    status: receipt.status,
+    gateReason: gateReason ?? (receipt.status === "denied" ? receipt.firstError : undefined),
+    exitCode: receipt.exitCode ?? null,
+    firstError: receipt.firstError,
+    argsSummary: receipt.argsSummary,
+    content: receipt.content,
+  });
+}
+
+export function parseToolArgs(raw: string): Record<string, unknown> {
+  const trimmed = raw.trim();
+  if (!trimmed) return {};
+  try {
+    const parsed = JSON.parse(trimmed) as unknown;
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+export function extractCompactSummaryText(resp: Record<string, unknown>): string {
+  if (typeof resp.summary === "string" && resp.summary.trim()) {
+    return resp.summary.trim();
+  }
+  if (typeof resp.content === "string" && resp.content.trim()) {
+    return resp.content.trim();
+  }
+  const choices = resp.choices;
+  if (Array.isArray(choices) && choices.length > 0) {
+    const first = choices[0] as Record<string, unknown> | undefined;
+    const msg = first?.message as Record<string, unknown> | undefined;
+    if (typeof msg?.content === "string" && msg.content.trim()) {
+      return msg.content.trim();
+    }
+    if (typeof first?.text === "string" && first.text.trim()) {
+      return first.text.trim();
+    }
+  }
+  return "已完成轻量对话压缩。";
+}
+
+export function estimateStoreTokens(messages: readonly ChatMessageRecord[]): number {
+  let chars = 0;
+  for (const msg of messages) {
+    chars += msg.content.length + msg.thinking.length;
+    for (const tc of msg.toolCalls) {
+      chars += tc.argumentsText.length + (tc.output?.length ?? 0);
+    }
+  }
+  return Math.max(0, Math.ceil(chars / 2.5));
 }

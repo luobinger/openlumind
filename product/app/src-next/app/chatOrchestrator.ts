@@ -50,10 +50,12 @@ import {
 } from "../features/chat/markdown/voiceStylePrompt";
 import {
   AutoResumeGuard,
+  canonicalizeModelToolCall,
   createDefaultWave3HostDeps,
   createWave3ContextHost,
   type DefaultWave3HostDepsOptions,
   type Wave3ContextHost,
+  type Wave3RunLike,
   type Wave3SessionLike,
 } from "../features/context";
 import {
@@ -62,8 +64,12 @@ import {
   type Disposable,
 } from "../shared/disposable";
 import {
+  estimateStoreTokens,
   extractAutoTitle,
+  extractCompactSummaryText,
   normalizePendingStreamDrafts,
+  parseToolArgs,
+  serializeReceiptForCard,
   type SessionsPersistPort,
 } from "./chatOrchestratorHelpers";
 import {
@@ -137,63 +143,6 @@ interface ParsedSseTurnResult {
   calls: ToolLoopCall[];
 }
 
-function serializeReceiptForCard(receipt: ToolReceipt, gateReason?: string): string {
-  return JSON.stringify({
-    __olReceipt: true,
-    status: receipt.status,
-    gateReason: gateReason ?? (receipt.status === "denied" ? receipt.firstError : undefined),
-    exitCode: receipt.exitCode ?? null,
-    firstError: receipt.firstError,
-    argsSummary: receipt.argsSummary,
-    content: receipt.content,
-  });
-}
-
-function parseToolArgs(raw: string): Record<string, unknown> {
-  const trimmed = raw.trim();
-  if (!trimmed) return {};
-  try {
-    const parsed = JSON.parse(trimmed) as unknown;
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
-      ? (parsed as Record<string, unknown>)
-      : {};
-  } catch {
-    return {};
-  }
-}
-
-function extractCompactSummaryText(resp: Record<string, unknown>): string {
-  if (typeof resp.summary === "string" && resp.summary.trim()) {
-    return resp.summary.trim();
-  }
-  if (typeof resp.content === "string" && resp.content.trim()) {
-    return resp.content.trim();
-  }
-  const choices = resp.choices;
-  if (Array.isArray(choices) && choices.length > 0) {
-    const first = choices[0] as Record<string, unknown> | undefined;
-    const msg = first?.message as Record<string, unknown> | undefined;
-    if (typeof msg?.content === "string" && msg.content.trim()) {
-      return msg.content.trim();
-    }
-    if (typeof first?.text === "string" && first.text.trim()) {
-      return first.text.trim();
-    }
-  }
-  return "已完成轻量对话压缩。";
-}
-
-function estimateStoreTokens(messages: readonly ChatMessageRecord[]): number {
-  let chars = 0;
-  for (const msg of messages) {
-    chars += msg.content.length + msg.thinking.length;
-    for (const tc of msg.toolCalls) {
-      chars += tc.argumentsText.length + (tc.output?.length ?? 0);
-    }
-  }
-  return Math.max(0, Math.ceil(chars / 2.5));
-}
-
 const DEMO_CHUNKS: readonly string[] = [
   "### 流式排版与 8 类信息卡片实时验收\n\n",
   "正在通过同一个 `ChatStore` + `MarkdownView` 管线逐帧推送未闭合→闭合卡片：\n\n",
@@ -246,6 +195,7 @@ export class ChatOrchestrator implements Disposable {
   private lastCompactSummary: string | null = null;
   private lastCompletionGate: CompletionGateResult | null = null;
   private activeAbortController: AbortController | null = null;
+  private activeWave3Session: Wave3SessionLike | null = null;
   private turnGeneration = 0;
 
   constructor(options: ChatOrchestratorOptions = {}) {
@@ -421,10 +371,11 @@ export class ChatOrchestrator implements Disposable {
     }
   }
 
-  private createWave3Session(mode: Wave3SessionLike["mode"]): Wave3SessionLike {
+  private createWave3Session(conversationMode = "agent"): Wave3SessionLike {
     return {
       id: this.activeSessionId,
-      mode,
+      // 会话模式供上下文工具/顾问判断 plan/chat/agent；审批档位由 createLoopApproval 独立实时读取。
+      mode: conversationMode,
       model: this.resolveModelId() || "unconfigured",
       contextWindow: this.contextWindowTokens,
     };
@@ -565,11 +516,10 @@ export class ChatOrchestrator implements Disposable {
 
     const calls: ToolLoopCall[] = Array.from(acc.toolCalls.entries())
       .sort(([a], [b]) => a - b)
-      .map(([, tc]) => ({
-        id: tc.id,
-        name: tc.name,
-        args: parseToolArgs(tc.argsText),
-      }));
+      .map(([, tc]) => {
+        const canonical = canonicalizeModelToolCall(tc.name, parseToolArgs(tc.argsText));
+        return { id: tc.id, name: canonical.name, args: canonical.args };
+      });
 
     return {
       text: acc.text,
@@ -696,7 +646,15 @@ export class ChatOrchestrator implements Disposable {
     }
 
     const approval = createLoopApproval(this.approvalOptions);
-    const session = this.createWave3Session(approval.mode);
+    const conversationMode = executionMode === "plan" ? "plan" : executionMode === "ask" ? "chat" : "agent";
+    const session = this.createWave3Session(conversationMode);
+    const wave3Run: Wave3RunLike = {
+      session, mode: conversationMode, model: session.model,
+      _runId: `${sessionId}:${generation}`, _typedText: loopPrompt, _originalText: trimmed,
+      root: this.workspaceRoot,
+      task: loopPrompt, messages: [], config: { model: session.model || "" },
+    };
+    this.activeWave3Session = session;
 
     const gateReasons = new Map<string, string>();
 
@@ -714,6 +672,7 @@ export class ChatOrchestrator implements Disposable {
         if (generation !== this.turnGeneration) return { outcome: "cancelled", gate: null, receipts: [] };
       }
       await this.ensureSessionPrepared(session, loopPrompt);
+      this.wave3Host.bind(wave3Run);
       const result = await runToolLoop(loopPrompt, {
         root: this.workspaceRoot,
         workspaceRoots: this.workspaceRoots,
@@ -722,11 +681,16 @@ export class ChatOrchestrator implements Disposable {
         signal: abortController.signal,
         securityGate: approval.securityGate,
         requestApproval: this.requestApproval,
-        authorizeTool: executionMode === "plan" ? authorizePlanToolCall : undefined,
+        authorizeTool: (call) => {
+          const planCall = call.type === "skill" ? { ...call, type: "read_skill" } : call;
+          const plan = executionMode === "plan" ? authorizePlanToolCall(planCall) : null;
+          return plan ?? this.wave3Host.authorizeTool(call, { session, run: wave3Run });
+        },
         model: async ({ history, signal }) => {
           if (signal.aborted || this.turnGeneration !== generation) {
             return { text: "", calls: [] };
           }
+          wave3Run.messages = formatToolLoopMessages(history, undefined, modelUserContent);
           const response = await this.streamModelTurn({
             executionMode,
             history,
@@ -749,7 +713,8 @@ export class ChatOrchestrator implements Disposable {
             argumentsText: JSON.stringify(call),
           });
 
-          const wave3Run = { session };
+          wave3Run.signal = signal;
+          wave3Run.goalRev = this.ledger.goalRev();
           const receipt = (await this.wave3Host.tool(
             { ...call, type: call.type, paths: call.paths ? [...call.paths] : undefined },
             wave3Run,
@@ -1106,6 +1071,10 @@ export class ChatOrchestrator implements Disposable {
 
   stop(reason = "aborted_by_user"): void {
     this.turnGeneration += 1;
+    if (this.activeWave3Session) {
+      this.wave3Host.cancel(this.activeWave3Session);
+      this.activeWave3Session = null;
+    }
     if (this.activeAbortController) {
       this.activeAbortController.abort(reason);
       this.activeAbortController = null;

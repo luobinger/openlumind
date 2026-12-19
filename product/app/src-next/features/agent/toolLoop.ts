@@ -1065,17 +1065,44 @@ export async function runToolLoop(
         deps.ledger.record(ticket, check, workspaceMutated, recheckRequired, { docOnly });
 
         const content = String(rawReply?.content ?? rawReply?.stdout ?? "");
+        const rawFailure = rawReply?.failure;
+        const dispatchFailure = check?.reason
+          ? { attempted: true, code: check.reason }
+          : rawFailure
+            ? {
+                attempted: rawFailure.attempted !== false,
+                code: String(rawFailure.code || "EXECUTION_ERROR"),
+                ...(rawFailure.message ? { message: rawFailure.message } : {}),
+              }
+            : undefined;
+        const rawStatus = String(rawReply?.status ?? "");
+        const receiptStatus: ToolReceipt["status"] = ok
+          ? "executed"
+          : rawReply?.cancelled === true
+            ? "cancelled"
+            : rawStatus === "denied" ||
+                rawStatus === "invalid_arguments" ||
+                rawStatus === "failed" ||
+                rawStatus === "cancelled"
+              ? rawStatus
+              : dispatchFailure?.attempted === false && dispatchFailure.code === "TOOL_CALL_ARGUMENTS_INVALID"
+                ? "invalid_arguments"
+                : "failed";
+        const attempted =
+          rawReply?.attempted !== false && rawFailure?.attempted !== false;
         const receipt: ToolReceipt = {
           operationId: rawCall.id,
           toolName: rawCall.name,
-          status: ok ? "executed" : "failed",
-          attempted: rawReply?.attempted !== false,
+          status: receiptStatus,
+          attempted,
           ok,
           mutated,
           argsSummary: summarizeToolArgs(rawCall.args),
           exitCode: rawReply?.exitCode ?? rawReply?.code ?? null,
           passedTests: check?.passed,
-          firstError: ok ? null : extractFirstActionableError(content || check?.reason),
+          firstError: ok
+            ? null
+            : extractFirstActionableError(content || dispatchFailure?.message || check?.reason),
           content,
           termtaskStarting: starting,
           shellExited: rawReply?.shellExited,
@@ -1083,7 +1110,7 @@ export async function runToolLoop(
           completed: rawReply?.completed,
           truncated: rawReply?.truncated,
           recheckRequired,
-          ...(check?.reason ? { failure: { attempted: true, code: check.reason } } : {}),
+          ...(dispatchFailure ? { failure: dispatchFailure } : {}),
           raw: rawReply,
         };
         receipts.push(receipt);
