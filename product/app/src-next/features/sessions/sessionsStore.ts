@@ -12,6 +12,7 @@ import { DisposableStore, toDisposable } from "../../shared/disposable";
 import type {
   CreateSessionOptions,
   ForkSessionOptions,
+  SessionJumpTarget,
   SessionSearchHit,
   SessionsIpcPort,
   SessionsStoreOptions,
@@ -193,6 +194,7 @@ export class SessionsStore {
     error: null,
     searchQuery: "",
     searchHits: [],
+    jumpTarget: null,
     pendingDrafts: [],
     transcriptWindow: null,
   };
@@ -243,6 +245,49 @@ export class SessionsStore {
       return;
     }
     this.setState({ activeSessionId: sessionId });
+  }
+
+  /**
+   * 记录全文检索命中的跳转锚点并切换当前激活会话，供会话视图定位对应消息附近。
+   */
+  requestJumpToHit(
+    hit: Pick<SessionSearchHit, "sessionId"> & {
+      index?: number;
+      messageSeq?: number;
+      snippet?: string;
+    },
+  ): void {
+    const sessionId = hit.sessionId.trim();
+    if (!sessionId) {
+      return;
+    }
+    const messageSeq =
+      typeof hit.messageSeq === "number" && Number.isFinite(hit.messageSeq)
+        ? hit.messageSeq
+        : typeof hit.index === "number" && Number.isFinite(hit.index)
+          ? hit.index
+          : undefined;
+    const snippet =
+      typeof hit.snippet === "string" && hit.snippet.length > 0 ? hit.snippet : undefined;
+    const jumpTarget: SessionJumpTarget = {
+      sessionId,
+      ...(messageSeq !== undefined ? { messageSeq } : {}),
+      ...(snippet !== undefined ? { snippet } : {}),
+    };
+    this.setState({
+      activeSessionId: sessionId,
+      jumpTarget,
+    });
+  }
+
+  /**
+   * 清除已消费的跳转锚点。
+   */
+  clearJumpTarget(): void {
+    if (this.state.jumpTarget === null) {
+      return;
+    }
+    this.setState({ jumpTarget: null });
   }
 
   /**
@@ -492,10 +537,14 @@ export class SessionsStore {
   async deleteSession(id: string): Promise<boolean> {
     const res = await this.port.sessionDelete({ sessionId: id });
     const nextDrafts = this.state.pendingDrafts.filter((d) => d.sessionId !== id);
-    if (this.state.activeSessionId === id) {
-      this.setState({ activeSessionId: null, pendingDrafts: nextDrafts });
-    } else if (nextDrafts.length !== this.state.pendingDrafts.length) {
-      this.setState({ pendingDrafts: nextDrafts });
+    const shouldClearActive = this.state.activeSessionId === id;
+    const shouldClearJump = this.state.jumpTarget?.sessionId === id;
+    if (shouldClearActive || shouldClearJump || nextDrafts.length !== this.state.pendingDrafts.length) {
+      this.setState({
+        ...(shouldClearActive ? { activeSessionId: null } : {}),
+        ...(shouldClearJump ? { jumpTarget: null } : {}),
+        pendingDrafts: nextDrafts,
+      });
     }
     await this.loadSessions();
     return Boolean(res.deleted);

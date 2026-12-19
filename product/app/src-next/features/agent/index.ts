@@ -85,3 +85,16 @@ export type {
   DesktopTabularIpcPort,
   DesktopTerminalIpcPort,
 } from "./desktopToolExtraHandlers";
+
+export {
+  createSubagentRunner,
+  type SubagentModelProvider,
+  type SubagentModelProviderInput,
+  type SubagentProgressEvent,
+  type SubagentProgressStage,
+  type SubagentRunner,
+  type SubagentRunnerOptions,
+  type SubagentRunnerStats,
+  type SubagentRunRequest,
+  type SubagentRunResult,
+} from "./subagentRuntime";

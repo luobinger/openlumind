@@ -41,6 +41,15 @@ export interface SessionSummary {
 export type SessionSearchHit = ConversationSearchHit;
 
 /**
+ * 会话全文检索命中跳转锚点（供侧栏点击命中后切换会话并滚至对应历史消息附近）。
+ */
+export interface SessionJumpTarget {
+  sessionId: string;
+  messageSeq?: number;
+  snippet?: string;
+}
+
+/**
  * 分页加载的对话转录窗口。
  */
 export type TranscriptWindow = ConversationTranscriptWindow;
@@ -86,6 +95,7 @@ export interface SessionsStoreState {
   error: string | null;
   searchQuery: string;
   searchHits: readonly SessionSearchHit[];
+  jumpTarget: SessionJumpTarget | null;
   pendingDrafts: readonly StreamDraftRecord[];
   transcriptWindow: TranscriptWindow | null;
 }
