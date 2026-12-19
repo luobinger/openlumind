@@ -48,6 +48,7 @@ function createMockIpcPort() {
     termClose: [],
     termFlow: [],
     termCwd: [],
+    termRetag: [],
     termAdopt: 0,
     termReviveTake: 0,
     termForegroundIds: 0,
@@ -119,6 +120,9 @@ function createMockIpcPort() {
     async termReviveTake() {
       calls.termReviveTake += 1;
       return reviveTerms;
+    },
+    async termRetag(args) {
+      calls.termRetag.push(args);
     },
     async shellCapabilities() {
       calls.shellCapabilities += 1;
@@ -328,6 +332,73 @@ describe("P3-B terminalStore", () => {
     assert.match(snap.sessions[0].previewText, /浏览器预览模式/);
     store.dispose();
   });
+
+  test("syncs defaultCwd for new sessions, renames via termRetag, and manages revive banner", async () => {
+    const mockIpc = createMockIpcPort();
+    mockIpc.setAdoptedTerms([
+      { id: 7, label: "Server", cwd: "/repo/a", cols: 80, rows: 24, meta: null },
+    ]);
+    mockIpc.setReviveTerms([
+      {
+        label: "Prev Build",
+        cwd: "/repo/a",
+        content: "build log\r\n",
+        savedAt: 1700000001,
+        meta: null,
+      },
+    ]);
+
+    const store = new TerminalStore({
+      ipc: mockIpc,
+      defaultCwd: "/repo/initial",
+      batchFlushMs: 0,
+    });
+    assert.equal(store.getSnapshot().defaultCwd, "/repo/initial");
+
+    await store.bootstrap();
+    assert.equal(store.getSnapshot().reviveBannerVisible, true);
+    assert.equal(store.getSnapshot().adoptedCount, 1);
+    assert.equal(store.getSnapshot().reviveCount, 1);
+
+    store.dismissReviveBanner();
+    assert.equal(store.getSnapshot().reviveBannerVisible, false);
+
+    // Update defaultCwd as workspaceStore.rootPath changes
+    store.setDefaultCwd("/repo/next-project");
+    assert.equal(store.getSnapshot().defaultCwd, "/repo/next-project");
+
+    const newId = await store.createSession();
+    assert.equal(mockIpc.calls.termOpen.at(-1).cwd, "/repo/next-project");
+    // Wait for refreshCwd microtask; since mock returns /workspace/demo by default, check termOpen arg
+    // and verify created session uses defaultCwd before async termCwd override.
+    assert.ok(store.getSnapshot().sessions.find((s) => s.id === newId));
+
+    // Rename live session triggers termRetag
+    await store.renameSession(newId, "Dev Server");
+    assert.equal(store.getSnapshot().sessions.find((s) => s.id === newId).label, "Dev Server");
+    assert.deepEqual(mockIpc.calls.termRetag.at(-1), {
+      id: mockIpc.calls.termOpen.at(-1) ? store.getSnapshot().sessions.find((s) => s.id === newId).backendId : null,
+      label: "Dev Server",
+      meta: null,
+    });
+
+    // Rescan deduplicates already-adopted backendId=7 and picks up new revive item
+    mockIpc.setReviveTerms([
+      {
+        label: "Second Revive",
+        cwd: "/repo/next-project",
+        content: "restored\r\n",
+        savedAt: 1700000002,
+        meta: null,
+      },
+    ]);
+    const synced = await store.syncReviveAndAdopt();
+    assert.equal(synced.adopted, 0);
+    assert.equal(synced.revived, 1);
+    assert.equal(store.getSnapshot().reviveBannerVisible, true);
+
+    store.dispose();
+  });
 });
 
 describe("P3-B defaultTerminalPanel & static bundle guards", () => {
@@ -382,5 +453,10 @@ describe("P3-B defaultTerminalPanel & static bundle guards", () => {
         `${filePath}: must not use dangerouslySetInnerHTML`,
       );
     }
+
+    const panelSrc = readFileSync(join(TERMINAL_FEATURE_DIR, "TerminalPanel.tsx"), "utf8");
+    assert.match(panelSrc, /新建终端（当前项目目录）/);
+    assert.match(panelSrc, /data-ol-terminal-revive-banner/);
+    assert.match(panelSrc, /renameSession/);
   });
 });

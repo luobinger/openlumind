@@ -65,6 +65,7 @@ export interface TerminalIpcPort {
   termFlow(args: { id: number; paused: boolean }): Promise<void>;
   termForegroundIds(): Promise<number[] | null>;
   termReviveTake(): Promise<ReviveTerm[]>;
+  termRetag?(args: { id: number; label: string; meta?: string | null }): Promise<void>;
   shellCapabilities(): Promise<ShellCapabilities>;
   createChannel<T>(onmessage: (response: T) => void): IpcChannel<T>;
 }
@@ -81,6 +82,7 @@ export function createDefaultTerminalIpcPort(): TerminalIpcPort {
     termFlow: (args) => ipc.terminal.termFlow(args),
     termForegroundIds: () => ipc.terminal.termForegroundIds(),
     termReviveTake: () => ipc.terminal.termReviveTake(),
+    termRetag: (args) => ipc.terminal.termRetag(args),
     shellCapabilities: () => ipc.shellEnv.shellCapabilities(),
     createChannel: <T>(onmessage: (response: T) => void) => createIpcChannel<T>(onmessage),
   };
@@ -114,11 +116,14 @@ export interface TerminalSessionSnapshot {
 export interface TerminalStoreSnapshot {
   readonly sessions: readonly TerminalSessionSnapshot[];
   readonly activeSessionId: string | null;
+  readonly defaultCwd: string;
   readonly shellCapabilities: ShellCapabilities | null;
   readonly foregroundIds: readonly number[];
   readonly desktopRuntime: boolean;
   readonly bootstrapped: boolean;
+  readonly adoptedCount: number;
   readonly reviveCount: number;
+  readonly reviveBannerVisible: boolean;
 }
 
 export interface CreateTerminalSessionOptions {
@@ -134,6 +139,7 @@ export interface CreateTerminalSessionOptions {
 export interface TerminalStoreOptions {
   readonly ipc?: TerminalIpcPort;
   readonly isDesktopRuntime?: () => boolean;
+  readonly defaultCwd?: string;
   readonly maxBufferLines?: number;
   readonly maxBufferBytes?: number;
   readonly batchFlushMs?: number;
@@ -218,10 +224,13 @@ export class TerminalStore implements Disposable {
   private readonly sessionOrder: string[] = [];
 
   private activeSessionId: string | null = null;
+  private defaultCwd = "";
   private shellCapabilities: ShellCapabilities | null = null;
   private foregroundIds: readonly number[] = Object.freeze([]);
   private bootstrapped = false;
+  private adoptedCount = 0;
   private reviveCount = 0;
+  private reviveBannerVisible = false;
   private seq = 0;
   private disposed = false;
 
@@ -232,6 +241,7 @@ export class TerminalStore implements Disposable {
     this.desktopRuntime = options.isDesktopRuntime
       ? options.isDesktopRuntime()
       : options.ipc !== undefined || detectTauriDesktopRuntime();
+    this.defaultCwd = options.defaultCwd?.trim() ?? "";
     this.maxBufferLines = options.maxBufferLines ?? 4000;
     this.maxBufferBytes = options.maxBufferBytes ?? 512 * 1024;
     this.batchFlushMs = options.batchFlushMs ?? 16;
@@ -239,6 +249,23 @@ export class TerminalStore implements Disposable {
     this.previewLines = options.previewLines ?? DEFAULT_PREVIEW_LINES;
 
     this.snapshot = this.buildSnapshot();
+  }
+
+  setDefaultCwd(cwd: string): void {
+    const normalized = cwd.trim();
+    if (this.disposed || this.defaultCwd === normalized) {
+      return;
+    }
+    this.defaultCwd = normalized;
+    this.commit();
+  }
+
+  dismissReviveBanner(): void {
+    if (this.disposed || !this.reviveBannerVisible) {
+      return;
+    }
+    this.reviveBannerVisible = false;
+    this.commit();
   }
 
   get isDisposed(): boolean {
@@ -288,7 +315,7 @@ export class TerminalStore implements Disposable {
       if (this.sessionOrder.length === 0) {
         const previewSession = this.createInternalSession({
           label: "预览终端 1",
-          cwd: "~",
+          cwd: this.defaultCwd || "~",
           cols: DEFAULT_COLS,
           rows: DEFAULT_ROWS,
           backendId: null,
@@ -323,6 +350,7 @@ export class TerminalStore implements Disposable {
     }
 
     if (adoptResult.status === "fulfilled" && Array.isArray(adoptResult.value)) {
+      this.adoptedCount = adoptResult.value.length;
       for (const adopted of adoptResult.value) {
         await this.attachAdoptedSession(adopted);
       }
@@ -333,7 +361,7 @@ export class TerminalStore implements Disposable {
       for (const revived of reviveResult.value) {
         const session = this.createInternalSession({
           label: revived.label || `恢复终端 ${this.seq + 1}`,
-          cwd: revived.cwd || "~",
+          cwd: revived.cwd || this.defaultCwd || "~",
           cols: DEFAULT_COLS,
           rows: DEFAULT_ROWS,
           backendId: null,
@@ -346,8 +374,71 @@ export class TerminalStore implements Disposable {
       }
     }
 
+    if (this.reviveCount > 0 || this.adoptedCount > 0) {
+      this.reviveBannerVisible = true;
+    }
+
     this.bootstrapped = true;
     this.commit();
+  }
+
+  async syncReviveAndAdopt(): Promise<{ adopted: number; revived: number }> {
+    if (this.disposed || !this.desktopRuntime) {
+      return { adopted: 0, revived: 0 };
+    }
+
+    const [adoptResult, reviveResult] = await Promise.allSettled([
+      this.ipcPort.termAdopt(),
+      this.ipcPort.termReviveTake(),
+    ]);
+
+    if (this.disposed) {
+      return { adopted: 0, revived: 0 };
+    }
+
+    let adoptedAdded = 0;
+    if (adoptResult.status === "fulfilled" && Array.isArray(adoptResult.value)) {
+      const existingBackendIds = new Set<number>();
+      for (const session of this.sessions.values()) {
+        if (session.backendId !== null) {
+          existingBackendIds.add(session.backendId);
+        }
+      }
+      for (const adopted of adoptResult.value) {
+        if (!existingBackendIds.has(adopted.id)) {
+          await this.attachAdoptedSession(adopted);
+          existingBackendIds.add(adopted.id);
+          adoptedAdded += 1;
+        }
+      }
+      this.adoptedCount += adoptedAdded;
+    }
+
+    let revivedAdded = 0;
+    if (reviveResult.status === "fulfilled" && Array.isArray(reviveResult.value)) {
+      for (const revived of reviveResult.value) {
+        const session = this.createInternalSession({
+          label: revived.label || `恢复终端 ${this.seq + 1}`,
+          cwd: revived.cwd || this.defaultCwd || "~",
+          cols: DEFAULT_COLS,
+          rows: DEFAULT_ROWS,
+          backendId: null,
+          revived: true,
+          termtask: resolveTermtaskStatus(null),
+        });
+        if (revived.content) {
+          session.buffer.append(revived.content);
+        }
+        revivedAdded += 1;
+      }
+      this.reviveCount += revivedAdded;
+    }
+
+    if (adoptedAdded > 0 || revivedAdded > 0) {
+      this.reviveBannerVisible = true;
+    }
+    this.commit();
+    return { adopted: adoptedAdded, revived: revivedAdded };
   }
 
   async createSession(options: CreateTerminalSessionOptions = {}): Promise<string> {
@@ -358,7 +449,8 @@ export class TerminalStore implements Disposable {
     const cols = Math.max(2, options.cols ?? DEFAULT_COLS);
     const rows = Math.max(2, options.rows ?? DEFAULT_ROWS);
     const label = options.label?.trim() || `终端 ${this.seq + 1}`;
-    const cwd = options.cwd?.trim() || "~";
+    const resolvedCwd = options.cwd?.trim() || this.defaultCwd || "";
+    const cwd = resolvedCwd || "~";
 
     const session = this.createInternalSession({
       label,
@@ -385,7 +477,7 @@ export class TerminalStore implements Disposable {
         this.handleRawTermEvent(session.id, raw);
       });
       const backendId = await this.ipcPort.termOpen({
-        cwd: options.cwd ?? null,
+        cwd: resolvedCwd || null,
         cols,
         rows,
         label,
@@ -424,6 +516,24 @@ export class TerminalStore implements Disposable {
     }
     this.activeSessionId = id;
     this.commit();
+  }
+
+  async renameSession(id: string, nextLabel: string): Promise<void> {
+    const session = this.sessions.get(id);
+    const trimmed = nextLabel.trim();
+    if (this.disposed || !session || !trimmed || session.label === trimmed) {
+      return;
+    }
+    session.label = trimmed;
+    this.commit();
+
+    if (session.backendId !== null && this.desktopRuntime && this.ipcPort.termRetag) {
+      try {
+        await this.ipcPort.termRetag({ id: session.backendId, label: trimmed, meta: null });
+      } catch {
+        // 后端 PTY 可能已退出，忽略重命名同步异常
+      }
+    }
   }
 
   async closeSession(id: string): Promise<void> {
@@ -793,11 +903,14 @@ export class TerminalStore implements Disposable {
     return Object.freeze({
       sessions: Object.freeze(sessions),
       activeSessionId: this.activeSessionId,
+      defaultCwd: this.defaultCwd,
       shellCapabilities: this.shellCapabilities,
       foregroundIds: this.foregroundIds,
       desktopRuntime: this.desktopRuntime,
       bootstrapped: this.bootstrapped,
+      adoptedCount: this.adoptedCount,
       reviveCount: this.reviveCount,
+      reviveBannerVisible: this.reviveBannerVisible,
     });
   }
 

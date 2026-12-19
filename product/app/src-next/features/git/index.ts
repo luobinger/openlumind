@@ -9,6 +9,7 @@ export {
   createDefaultGitIpcPort,
   parseWorktreePorcelain,
   createGitStore,
+  type GitDiscardTarget,
   type GitIpcPort,
   type GitSelectedDiff,
   type GitStoreState,

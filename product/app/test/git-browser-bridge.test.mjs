@@ -110,10 +110,65 @@ function createMockGitPort(overrides = {}) {
       calls.push(["worktreeStale", args]);
       return ["/repo/.worktrees/wt-stale"];
     },
+    async branches(args) {
+      calls.push(["branches", args]);
+      return { current: state.branch ?? "feat/p3c", branches: ["main", "dev", "feat/p3c"] };
+    },
+    async checkout(args) {
+      calls.push(["checkout", args]);
+      state.branch = args.branch;
+    },
+    async pull(args) {
+      calls.push(["pull", args]);
+      return "Fast-forward 2 commits";
+    },
+    async push(args) {
+      calls.push(["push", args]);
+      return "feat/p3c -> origin/feat/p3c";
+    },
+    async stageAll(args) {
+      calls.push(["stageAll", args]);
+      state.files = state.files.map((f) => ({ ...f, staged: true, code: f.code === "??" ? "A" : f.code }));
+    },
+    async unstageAll(args) {
+      calls.push(["unstageAll", args]);
+      state.files = state.files.map((f) => ({ ...f, staged: false }));
+    },
+    async log(args) {
+      calls.push(["log", args]);
+      return [
+        {
+          hash: "abc1234567890",
+          short_hash: "abc1234",
+          author: "Tester",
+          date: "2 minutes ago",
+          message: "feat: add full git workflow",
+          parents: ["0000000"],
+          refs: ["HEAD -> feat/p3c"],
+        },
+      ];
+    },
+    async fileHead(args) {
+      calls.push(["fileHead", args]);
+      return `HEAD content of ${args.rel}\n`;
+    },
+    async writeTextFile(args) {
+      calls.push(["writeTextFile", args]);
+      state.files = state.files.filter((f) => f.path !== args.path && `${"/repo"}/${f.rel}` !== args.path);
+    },
+    async trashPath(args) {
+      calls.push(["trashPath", args]);
+      state.files = state.files.filter((f) => f.path !== args.path);
+      return { gone: false, restore_from: "/trash/c.ts" };
+    },
+    async worktreeAdd(args) {
+      calls.push(["worktreeAdd", args]);
+      return `/repo/.openlumind/worktrees/${args.name}`;
+    },
     ...overrides,
   };
 
-  return { port, calls };
+  return { port, calls, state };
 }
 
 describe("P3-C Git & Worktree store", () => {
@@ -192,6 +247,65 @@ describe("P3-C Git & Worktree store", () => {
         ([cmd, args]) => cmd === "worktreeRemove" && args.path === "/repo/.worktrees/wt-stale",
       ),
     );
+    store.dispose();
+  });
+
+  test("supports branches/checkout, pull/push with error surfacing, stageAll/unstageAll, discard, log, and worktreeAdd", async () => {
+    const { port, calls } = createMockGitPort();
+    const store = createGitStore(port, "/repo");
+
+    await store.refresh();
+    assert.deepEqual(store.getSnapshot().branches, ["main", "dev", "feat/p3c"]);
+
+    await store.checkoutBranch("feat/p1-3", true);
+    assert.ok(calls.some(([cmd, args]) => cmd === "checkout" && args.branch === "feat/p1-3" && args.create === true));
+    assert.match(store.getSnapshot().actionMessage ?? "", /feat\/p1-3/);
+
+    const pullRes = await store.pull();
+    assert.equal(pullRes, "Fast-forward 2 commits");
+    const pushRes = await store.push();
+    assert.equal(pushRes, "feat/p3c -> origin/feat/p3c");
+
+    // stageAll / unstageAll
+    await store.stageAll();
+    assert.equal(store.getSnapshot().staged.length, 3);
+    await store.unstageAll();
+    assert.equal(store.getSnapshot().staged.length, 0);
+
+    // discard tracked modified file uses git_file_head + write_text_file
+    await assert.rejects(() => store.discardFile({ rel: "a.ts", staged: true }), /取消暂存/);
+    await store.discardFile({ rel: "b.ts", path: "/repo/b.ts", code: "M", label: "Modified", staged: false });
+    assert.ok(calls.some(([cmd, args]) => cmd === "fileHead" && args.rel === "b.ts"));
+    assert.ok(calls.some(([cmd, args]) => cmd === "writeTextFile" && args.path === "/repo/b.ts"));
+
+    // discard untracked file uses trash_path
+    await store.discardFile({ rel: "c.ts", path: "/repo/c.ts", code: "??", label: "Untracked", staged: false });
+    assert.ok(calls.some(([cmd, args]) => cmd === "trashPath" && args.path === "/repo/c.ts"));
+
+    // commit history
+    await store.refreshCommits(10);
+    assert.equal(store.getSnapshot().commits.length, 1);
+    assert.equal(store.getSnapshot().commits[0].short_hash, "abc1234");
+
+    // worktree creation validation + success
+    await assert.rejects(() => store.createWorktree("bad/name!"), /仅支持字母/);
+    const wtPath = await store.createWorktree("cand-a_1");
+    assert.equal(wtPath, "/repo/.openlumind/worktrees/cand-a_1");
+    assert.ok(calls.some(([cmd, args]) => cmd === "worktreeAdd" && args.name === "cand-a_1"));
+
+    // real push error surfaces without faking success
+    const failStore = createGitStore(
+      createMockGitPort({
+        async push() {
+          throw new Error("remote rejected: non-fast-forward");
+        },
+      }).port,
+      "/repo",
+    );
+    await assert.rejects(() => failStore.push(), /non-fast-forward/);
+    assert.match(failStore.getSnapshot().error ?? "", /non-fast-forward/);
+
+    failStore.dispose();
     store.dispose();
   });
 });
@@ -346,5 +460,9 @@ describe("P3-C microkernel panel registrations & boundary invariants", () => {
         assert.equal(text.includes("@tauri-apps/"), false, `direct @tauri-apps import in ${name}`);
       }
     }
+
+    // Ensure GitPanel strictly uses --ol-* tokens
+    const gitPanelSrc = readFileSync(join(gitDir, "GitPanel.tsx"), "utf8");
+    assert.equal(/var\(--(?!ol-)/.test(gitPanelSrc), false, "GitPanel must only use --ol-* CSS variables");
   });
 });

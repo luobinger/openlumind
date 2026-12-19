@@ -19,13 +19,19 @@ import {
 import { ErrorBoundary } from "../../shared/ErrorBoundary";
 import { Button } from "../../shared/ui";
 import { createEditorStore, type EditorStore, type EditorTabState } from "./editorStore";
-import { createLspClient, type DiagnosticCounts, type LspClient } from "./lspClient";
+import {
+  createLspClient,
+  resolveLspServerLang,
+  type DiagnosticCounts,
+  type LspClient,
+} from "./lspClient";
 
 export type MonacoModule = typeof Monaco;
 
 export interface EditorPanelProps {
   readonly store?: EditorStore;
   readonly lspClient?: LspClient;
+  readonly workspace?: string;
   readonly loadMonaco?: () => Promise<MonacoModule>;
   readonly ensureMonacoEnvironment?: () => void;
   readonly theme?: "light" | "dark";
@@ -50,9 +56,28 @@ function splitBreadcrumbSegments(filePath: string): readonly string[] {
   return filePath.replace(/\\/g, "/").split("/").filter(Boolean);
 }
 
+function computeOffsetForLineColumn(text: string, line: number, column: number): number {
+  const targetLine = Math.max(1, line);
+  const targetCol = Math.max(1, column);
+  let curLine = 1;
+  let offset = 0;
+  while (curLine < targetLine && offset < text.length) {
+    const nl = text.indexOf("\n", offset);
+    if (nl === -1) {
+      return text.length;
+    }
+    offset = nl + 1;
+    curLine += 1;
+  }
+  const lineEnd = text.indexOf("\n", offset);
+  const maxOffset = lineEnd === -1 ? text.length : lineEnd;
+  return Math.min(offset + targetCol - 1, maxOffset);
+}
+
 function EditorPanelInner({
   store: externalStore,
   lspClient: externalLspClient,
+  workspace,
   loadMonaco = defaultLoadMonaco,
   ensureMonacoEnvironment,
   theme = "light",
@@ -115,6 +140,7 @@ function EditorPanelInner({
   }, [activeTab, lspClient, lspSnapshot]);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const fallbackTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const monacoRef = useRef<MonacoModule | null>(null);
   const editorRef = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null);
   const activeTabIdRef = useRef<string | null>(null);
@@ -125,8 +151,22 @@ function EditorPanelInner({
   const [phase, setPhase] = useState<HostPhase>("loading");
   const [fallbackReason, setFallbackReason] = useState<string | null>(null);
   const [saveFeedback, setSaveFeedback] = useState<string | null>(null);
+  const [lspChecking, setLspChecking] = useState(false);
+  const [lspInstalling, setLspInstalling] = useState(false);
+  const [lspError, setLspError] = useState<string | null>(null);
+  const [lspInstallNote, setLspInstallNote] = useState<string | null>(null);
 
   activeTabIdRef.current = activeTab?.id ?? null;
+
+  const activeServerLang = useMemo(() => {
+    const lang = activeTab?.language ?? "";
+    if (!lang || lang === "plaintext") {
+      return null;
+    }
+    return resolveLspServerLang(lang);
+  }, [activeTab?.language]);
+
+  const activeLspStatus = activeServerLang ? lspSnapshot.statuses[activeServerLang] ?? null : null;
 
   const handleSaveActive = useCallback(async () => {
     const currentId = activeTabIdRef.current;
@@ -144,6 +184,84 @@ function EditorPanelInner({
       setSaveFeedback(err instanceof Error ? err.message : "保存失败");
     }
   }, [store]);
+
+  const handleForceOverwrite = useCallback(async (tabId: string) => {
+    try {
+      const res = await store.saveTab(tabId, { force: true, overwrite: true });
+      if (res.status === "saved") {
+        setSaveFeedback("已强制覆盖保存");
+      }
+    } catch (err) {
+      setSaveFeedback(err instanceof Error ? err.message : "强制覆盖失败");
+    }
+  }, [store]);
+
+  const handleReloadConflict = useCallback(async (filePath: string) => {
+    try {
+      await store.reloadFile(filePath);
+      setSaveFeedback("已重载磁盘版本");
+    } catch (err) {
+      setSaveFeedback(err instanceof Error ? err.message : "重载失败");
+    }
+  }, [store]);
+
+  const handleInstallLsp = useCallback(async () => {
+    if (!activeServerLang || lspInstalling) {
+      return;
+    }
+    setLspInstalling(true);
+    setLspError(null);
+    setLspInstallNote(`正在安装 ${activeServerLang} 语言服务...`);
+    try {
+      const nextStatus = await lspClient.installServer(activeServerLang, {
+        workspace: workspace ?? null,
+        onProgress: (ev) => {
+          if (ev && typeof ev === "object" && "line" in ev && typeof (ev as { line?: unknown }).line === "string") {
+            setLspInstallNote((ev as { line: string }).line);
+          }
+        },
+      });
+      setLspInstallNote(nextStatus.installed ? `${nextStatus.command || activeServerLang} 已就绪` : "安装未完成，请检查日志");
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setLspError(msg);
+      setLspInstallNote(null);
+    } finally {
+      setLspInstalling(false);
+    }
+  }, [activeServerLang, lspClient, lspInstalling, workspace]);
+
+  // Check real LSP server status when active tab language changes
+  useEffect(() => {
+    if (!activeServerLang) {
+      setLspChecking(false);
+      setLspError(null);
+      return;
+    }
+    if (lspClient.getSnapshot().statuses[activeServerLang]) {
+      setLspError(null);
+      return;
+    }
+    let cancelled = false;
+    setLspChecking(true);
+    setLspError(null);
+    void lspClient
+      .checkServerStatus(activeServerLang, { workspace: workspace ?? null })
+      .then(() => {
+        if (!cancelled) {
+          setLspChecking(false);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setLspChecking(false);
+          setLspError(err instanceof Error ? err.message : String(err));
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeServerLang, lspClient, workspace]);
 
   useEffect(() => {
     let cancelled = false;
@@ -280,6 +398,29 @@ function EditorPanelInner({
       monaco.editor.setModelLanguage(model, targetLanguage);
     }
   }, [activeTab?.content, activeTab?.id, activeTab?.language, phase]);
+
+  // Consume revealTarget from SearchPanel / QuickOpen / LSP jumps
+  useEffect(() => {
+    const target = snapshot.revealTarget;
+    if (!target || !activeTab || activeTab.path !== target.path) {
+      return;
+    }
+    if (phase === "monaco" && editorRef.current) {
+      const instance = editorRef.current;
+      instance.setPosition({ lineNumber: target.line, column: target.column });
+      instance.revealLineInCenter(target.line);
+      instance.focus();
+      store.clearRevealTarget(target.nonce);
+      return;
+    }
+    if (phase === "fallback" && fallbackTextareaRef.current) {
+      const el = fallbackTextareaRef.current;
+      const offset = computeOffsetForLineColumn(activeTab.content, target.line, target.column);
+      el.focus();
+      el.setSelectionRange(offset, offset);
+      store.clearRevealTarget(target.nonce);
+    }
+  }, [activeTab, phase, snapshot.revealTarget, store]);
 
   const handlePanelKeyDown = useCallback(
     (ev: ReactKeyboardEvent<HTMLDivElement>) => {
@@ -476,6 +617,65 @@ function EditorPanelInner({
               警告 {activeCounts.warning}
             </span>
           </span>
+          {activeServerLang && (
+            <span
+              data-ol-editor-lsp-status="true"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "5px",
+                paddingLeft: "6px",
+                borderLeft: "1px solid var(--ol-line)",
+              }}
+            >
+              {lspChecking ? (
+                <span>LSP 检测中...</span>
+              ) : activeLspStatus?.installed ? (
+                <span
+                  title={activeLspStatus.path ?? undefined}
+                  style={{ display: "inline-flex", alignItems: "center", gap: "4px", color: "var(--ol-cool)" }}
+                >
+                  <span
+                    aria-hidden="true"
+                    style={{
+                      width: "6px",
+                      height: "6px",
+                      borderRadius: "9999px",
+                      background: "var(--ol-cool)",
+                      display: "inline-block",
+                    }}
+                  />
+                  <span>LSP: {activeLspStatus.command || activeServerLang}</span>
+                </span>
+              ) : activeLspStatus ? (
+                <>
+                  <span
+                    title={activeLspStatus.installHint ?? `${activeServerLang} 语言服务未安装`}
+                    style={{ color: "var(--ol-warning)" }}
+                  >
+                    LSP 未安装
+                  </span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    disabled={lspInstalling}
+                    onClick={() => void handleInstallLsp()}
+                    style={{ fontSize: "11px", padding: "1px 6px", height: "auto", color: "var(--ol-action)" }}
+                  >
+                    {lspInstalling ? "安装中..." : "安装"}
+                  </Button>
+                </>
+              ) : lspError ? (
+                <span title={lspError} style={{ color: "var(--ol-muted)" }}>
+                  LSP 未连接
+                </span>
+              ) : null}
+              {lspInstallNote && (
+                <span style={{ color: "var(--ol-muted)" }}>{lspInstallNote}</span>
+              )}
+            </span>
+          )}
         </div>
       </div>
 
@@ -483,6 +683,7 @@ function EditorPanelInner({
       {activeTab?.conflict && (
         <div
           role="alert"
+          data-ol-editor-conflict="true"
           style={{
             display: "flex",
             alignItems: "center",
@@ -495,15 +696,25 @@ function EditorPanelInner({
             color: "var(--ol-ink)",
           }}
         >
-          <span>文件已在磁盘上被外部修改：{activeTab.conflict.message}</span>
-          <div style={{ display: "flex", gap: "6px" }}>
+          <span title={activeTab.conflict.message}>
+            磁盘文件已被外部修改：{activeTab.conflict.message}
+          </span>
+          <div style={{ display: "flex", gap: "6px", flexShrink: 0 }}>
             <Button
               type="button"
               size="sm"
               variant="secondary"
-              onClick={() => void store.reloadTab(activeTab.id)}
+              onClick={() => void handleReloadConflict(activeTab.path)}
             >
-              重新加载
+              重载磁盘
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="danger"
+              onClick={() => void handleForceOverwrite(activeTab.id)}
+            >
+              强制覆盖
             </Button>
             <Button
               type="button"
@@ -583,6 +794,7 @@ function EditorPanelInner({
               </div>
             )}
             <textarea
+              ref={fallbackTextareaRef}
               data-ol-editor-fallback="textarea"
               aria-label="代码编辑器"
               value={activeTab?.content ?? ""}

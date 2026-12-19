@@ -13,6 +13,14 @@ export interface EditorFilePort {
     expectedSha256?: string | null;
     content: string;
   }): Promise<string>;
+  writeTextFile?(args: { path: string; content: string }): Promise<void>;
+}
+
+export interface EditorRevealTarget {
+  readonly path: string;
+  readonly line: number;
+  readonly column: number;
+  readonly nonce: number;
 }
 
 export interface EditorConflictInfo {
@@ -39,6 +47,7 @@ export interface EditorStoreSnapshot {
   readonly tabs: readonly EditorTabState[];
   readonly activeTabId: string | null;
   readonly activeTab: EditorTabState | null;
+  readonly revealTarget: EditorRevealTarget | null;
 }
 
 export type SaveTabResult =
@@ -54,6 +63,7 @@ export interface OpenFileOptions {
 
 export interface SaveTabOptions {
   readonly force?: boolean;
+  readonly overwrite?: boolean;
 }
 
 export interface CreateEditorStoreOptions {
@@ -72,6 +82,9 @@ export interface EditorStore extends Disposable {
   setCursor(tabId: string, line: number, column: number): void;
   saveTab(tabId: string, options?: SaveTabOptions): Promise<SaveTabResult>;
   reloadTab(tabId: string): Promise<EditorTabState | null>;
+  reloadFile(path: string): Promise<EditorTabState | null>;
+  revealLocation(path: string, line: number, column?: number): Promise<EditorTabState>;
+  clearRevealTarget(nonce?: number): void;
   dismissConflict(tabId: string): void;
   listenerCount(): number;
 }
@@ -180,6 +193,7 @@ function createDefaultFilePort(): EditorFilePort {
     readTextFile: (path) => ipc.files.readTextFile({ path }),
     writeTextFileIfUnchangedHashed: (args) =>
       ipc.files.writeTextFileIfUnchangedHashed(args),
+    writeTextFile: (args) => ipc.files.writeTextFile(args),
   };
 }
 
@@ -193,6 +207,7 @@ function freezeTab(tab: EditorTabState): EditorTabState {
 function buildSnapshot(
   tabs: readonly EditorTabState[],
   activeTabId: string | null,
+  revealTarget: EditorRevealTarget | null,
 ): EditorStoreSnapshot {
   const frozenTabs = Object.freeze(tabs.map(freezeTab));
   const activeTab =
@@ -203,6 +218,7 @@ function buildSnapshot(
     tabs: frozenTabs,
     activeTabId: activeTab ? activeTab.id : null,
     activeTab,
+    revealTarget: revealTarget ? Object.freeze({ ...revealTarget }) : null,
   });
 }
 
@@ -213,10 +229,12 @@ export function createEditorStore(options: CreateEditorStoreOptions = {}): Edito
 
   let tabs: EditorTabState[] = [];
   let activeTabId: string | null = null;
-  let snapshot: EditorStoreSnapshot = buildSnapshot(tabs, activeTabId);
+  let revealTarget: EditorRevealTarget | null = null;
+  let revealSeq = 0;
+  let snapshot: EditorStoreSnapshot = buildSnapshot(tabs, activeTabId, revealTarget);
 
   function commit(): void {
-    snapshot = buildSnapshot(tabs, activeTabId);
+    snapshot = buildSnapshot(tabs, activeTabId, revealTarget);
     for (const listener of Array.from(listeners)) {
       listener();
     }
@@ -376,17 +394,29 @@ export function createEditorStore(options: CreateEditorStoreOptions = {}): Edito
       if (!current) {
         return { status: "not_found" };
       }
-      if (!current.dirty && !saveOptions?.force) {
+      if (!current.dirty && !saveOptions?.force && !saveOptions?.overwrite) {
         return { status: "clean", tab: current };
       }
 
       try {
-        const returnedSha = await filePort.writeTextFileIfUnchangedHashed({
-          path: current.path,
-          expectedSha256: current.baselineSha256,
-          content: current.content,
-        });
-        const nextSha256 = returnedSha || (await computeSha256Hex(current.content));
+        let nextSha256: string;
+        if (saveOptions?.overwrite) {
+          if (!filePort.writeTextFile) {
+            throw new Error("当前环境不支持强制覆盖写入 (write_text_file)");
+          }
+          await filePort.writeTextFile({
+            path: current.path,
+            content: current.content,
+          });
+          nextSha256 = await computeSha256Hex(current.content);
+        } else {
+          const returnedSha = await filePort.writeTextFileIfUnchangedHashed({
+            path: current.path,
+            expectedSha256: current.baselineSha256,
+            content: current.content,
+          });
+          nextSha256 = returnedSha || (await computeSha256Hex(current.content));
+        }
         const savedTab = freezeTab({
           ...current,
           savedContent: current.content,
@@ -399,7 +429,7 @@ export function createEditorStore(options: CreateEditorStoreOptions = {}): Edito
         commit();
         return { status: "saved", sha256: nextSha256, tab: savedTab };
       } catch (err) {
-        if (isConflictError(err)) {
+        if (!saveOptions?.overwrite && isConflictError(err)) {
           const message =
             err instanceof Error ? err.message : "File was modified externally";
           const conflictedTab = freezeTab({
@@ -423,6 +453,43 @@ export function createEditorStore(options: CreateEditorStoreOptions = {}): Edito
         return null;
       }
       return store.openFile(current.path, { reload: true, language: current.language });
+    },
+
+    async reloadFile(rawPath: string): Promise<EditorTabState | null> {
+      const normalizedPath = normalizeEditorPath(rawPath);
+      const current = tabs.find((tab) => tab.path === normalizedPath);
+      if (!current) {
+        return null;
+      }
+      return store.openFile(normalizedPath, { reload: true, language: current.language });
+    },
+
+    async revealLocation(rawPath: string, line: number, column = 1): Promise<EditorTabState> {
+      const normalizedPath = normalizeEditorPath(rawPath);
+      const tab = await store.openFile(normalizedPath);
+      const safeLine = Number.isFinite(line) ? Math.max(1, Math.trunc(line)) : 1;
+      const safeCol = Number.isFinite(column) ? Math.max(1, Math.trunc(column)) : 1;
+      store.setCursor(tab.id, safeLine, safeCol);
+      revealSeq += 1;
+      revealTarget = {
+        path: normalizedPath,
+        line: safeLine,
+        column: safeCol,
+        nonce: revealSeq,
+      };
+      commit();
+      return snapshot.tabs.find((item) => item.id === tab.id) ?? tab;
+    },
+
+    clearRevealTarget(nonce?: number): void {
+      if (!revealTarget) {
+        return;
+      }
+      if (nonce !== undefined && revealTarget.nonce !== nonce) {
+        return;
+      }
+      revealTarget = null;
+      commit();
     },
 
     dismissConflict(tabId: string): void {
@@ -450,7 +517,8 @@ export function createEditorStore(options: CreateEditorStoreOptions = {}): Edito
       listeners.clear();
       tabs = [];
       activeTabId = null;
-      snapshot = buildSnapshot(tabs, activeTabId);
+      revealTarget = null;
+      snapshot = buildSnapshot(tabs, activeTabId, revealTarget);
       disposables.dispose();
     },
   };

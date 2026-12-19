@@ -10,6 +10,7 @@ export {
   type CreateEditorStoreOptions,
   type EditorConflictInfo,
   type EditorFilePort,
+  type EditorRevealTarget,
   type EditorStore,
   type EditorStoreSnapshot,
   type EditorTabState,

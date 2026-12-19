@@ -56,6 +56,9 @@ function createMemoryFilePort(initialFiles = {}) {
       disk.set(path, content);
       return sha256Hex(content);
     },
+    async writeTextFile({ path, content }) {
+      disk.set(path, content);
+    },
   };
 }
 
@@ -143,6 +146,54 @@ describe("editorStore", () => {
     assert.equal(reloaded?.content, "export const v = 999; // external\n");
     assert.equal(reloaded?.dirty, false);
     assert.equal(reloaded?.conflict, null);
+
+    store.dispose();
+  });
+
+  test("supports reloadFile by path, force overwrite on conflict, and revealLocation with monotonic nonce", async () => {
+    const port = createMemoryFilePort({
+      "/repo/target.ts": "line1\nline2\nline3\n",
+    });
+    const store = createEditorStore({ filePort: port });
+
+    // reloadFile on unopened path returns null
+    assert.equal(await store.reloadFile("/repo/missing.ts"), null);
+
+    await store.revealLocation("/repo/target.ts", 3, 5);
+    let snap = store.getSnapshot();
+    assert.equal(snap.activeTab?.path, "/repo/target.ts");
+    assert.equal(snap.activeTab?.cursorLine, 3);
+    assert.equal(snap.activeTab?.cursorColumn, 5);
+    assert.equal(snap.revealTarget?.line, 3);
+    assert.equal(snap.revealTarget?.column, 5);
+    const firstNonce = snap.revealTarget?.nonce;
+
+    // Stale nonce must not clear a newer reveal target
+    await store.revealLocation("/repo/target.ts", 2, 1);
+    const secondNonce = store.getSnapshot().revealTarget?.nonce;
+    assert.ok(secondNonce > firstNonce);
+    store.clearRevealTarget(firstNonce);
+    assert.equal(store.getSnapshot().revealTarget?.nonce, secondNonce);
+    store.clearRevealTarget(secondNonce);
+    assert.equal(store.getSnapshot().revealTarget, null);
+
+    // Conflict -> force overwrite writes disk content and updates baseline hash
+    store.updateContent("/repo/target.ts", "local edit\n");
+    port.disk.set("/repo/target.ts", "external edit\n");
+    const conflictRes = await store.saveTab("/repo/target.ts");
+    assert.equal(conflictRes.status, "conflict");
+
+    const overwriteRes = await store.saveTab("/repo/target.ts", { force: true, overwrite: true });
+    assert.equal(overwriteRes.status, "saved");
+    assert.equal(port.disk.get("/repo/target.ts"), "local edit\n");
+    assert.equal(store.getSnapshot().activeTab?.conflict, null);
+    assert.equal(store.getSnapshot().activeTab?.dirty, false);
+
+    // External change -> reloadFile refreshes disk content
+    port.disk.set("/repo/target.ts", "reloaded from disk\n");
+    const reloaded = await store.reloadFile("/repo/target.ts");
+    assert.equal(reloaded?.content, "reloaded from disk\n");
+    assert.equal(reloaded?.dirty, false);
 
     store.dispose();
   });
@@ -392,5 +443,19 @@ describe("defaultEditorPanel & bundle isolation guards", () => {
 
     const appSrc = readFileSync(join(APP_ROOT, "src-next", "app", "App.tsx"), "utf8");
     assert.match(appSrc, /theme=\{prefsSnapshot\.resolvedTheme\}/);
+  });
+
+  test("P1-3: EditorPanel handles conflict reload/overwrite, revealLocation Monaco jump, and real LSP status/install", () => {
+    const editorPanelSrc = readFileSync(
+      join(APP_ROOT, "src-next", "features", "editor", "EditorPanel.tsx"),
+      "utf8",
+    );
+    assert.match(editorPanelSrc, /重载磁盘/);
+    assert.match(editorPanelSrc, /强制覆盖/);
+    assert.match(editorPanelSrc, /revealLineInCenter\s*\(/);
+    assert.match(editorPanelSrc, /setPosition\s*\(/);
+    assert.match(editorPanelSrc, /instance\.focus\s*\(/);
+    assert.match(editorPanelSrc, /data-ol-editor-lsp-status/);
+    assert.match(editorPanelSrc, /installServer\s*\(/);
   });
 });
