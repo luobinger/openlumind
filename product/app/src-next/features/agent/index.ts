@@ -79,12 +79,16 @@ export {
   type SubagentSpawnResult,
 } from "./desktopToolDispatch";
 
-export type {
-  DesktopArchiveIpcPort,
-  DesktopBrowserIpcPort,
-  DesktopMcpIpcPort,
-  DesktopTabularIpcPort,
-  DesktopTerminalIpcPort,
+export {
+  normalizeArtifactProbeReply,
+  type DesktopAgentRuntimeIpcPort,
+  type DesktopArchiveIpcPort,
+  type DesktopBrowserIpcPort,
+  type DesktopCompatIpcPort,
+  type DesktopExtraFilesIpcPort,
+  type DesktopMcpIpcPort,
+  type DesktopTabularIpcPort,
+  type DesktopTerminalIpcPort,
 } from "./desktopToolExtraHandlers";
 
 export {

@@ -4,7 +4,7 @@
  */
 
 import type { JsonValue, createIpcClient } from "../../core/ipc";
-import type { AgentToolCall } from "./evidenceLedger";
+import type { AgentToolCall, ArtifactProbeFile, ArtifactProbeReply } from "./evidenceLedger";
 import { makeInvalidArgumentsReceipt, type ToolReceipt } from "./receipts";
 
 type FullIpcClient = ReturnType<typeof createIpcClient>;
@@ -70,12 +70,24 @@ export interface DesktopArchiveIpcPort
 export interface DesktopTabularIpcPort
   extends Partial<Pick<FullIpcClient["tabular"], "readTableFile">> {}
 
+export interface DesktopAgentRuntimeIpcPort
+  extends Partial<Pick<FullIpcClient["agentRuntime"], "artifactProbe">> {}
+
+export interface DesktopCompatIpcPort
+  extends Partial<Pick<FullIpcClient["openlumindCompat"], "createDirectory">> {}
+
+export interface DesktopExtraFilesIpcPort
+  extends Partial<
+    Pick<FullIpcClient["files"], "readDocument" | "readFileBytes" | "readLogTail" | "createProjectDir">
+  > {}
+
 export interface ExtraHandlerHelpers {
   readonly operationId: string;
   readonly toolName: string;
   readonly call: AgentToolCall;
   readonly raw: Record<string, unknown>;
   readonly workspaceRoot: string | null | undefined;
+  readonly sessionId?: string | null | undefined;
   readonly resolvePath: (rawPath: string | undefined) => string | null;
   readonly ok: (
     content: string,
@@ -773,6 +785,274 @@ export async function handleArchiveTabularTool(
       });
       return h.ok(stringifyResult(res), { raw: { command: "read_table_file", result: res } });
     }
+    default:
+      return null;
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function parseArtifactProbeFiles(value: unknown): ArtifactProbeFile[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  const files: ArtifactProbeFile[] = [];
+  for (const item of value) {
+    if (!isRecord(item)) continue;
+    const path = typeof item.path === "string" ? item.path : "";
+    const sha256 = typeof item.sha256 === "string" ? item.sha256 : "";
+    const bytes = typeof item.bytes === "number" && Number.isSafeInteger(item.bytes) ? item.bytes : -1;
+    if (path && sha256 && bytes >= 0) {
+      files.push({ path, sha256, bytes });
+    }
+  }
+  return files;
+}
+
+/**
+ * 将 Rust `agent_artifact_probe` 返回的松散 JSON 规范化为与 `evidenceLedger` 对齐的 `ArtifactProbeReply`。
+ */
+export function normalizeArtifactProbeReply(raw: JsonValue | null | undefined): ArtifactProbeReply {
+  if (!isRecord(raw)) {
+    return { status: "unavailable" };
+  }
+  const status =
+    typeof raw.status === "string" && raw.status.trim().length > 0
+      ? raw.status.trim()
+      : typeof raw.token === "string" && raw.token.trim().length > 0
+        ? "ok"
+        : "unavailable";
+  const token = typeof raw.token === "string" ? raw.token : undefined;
+  const problem = typeof raw.problem === "string" ? raw.problem : undefined;
+  const files = Array.isArray(raw.files) ? parseArtifactProbeFiles(raw.files) : undefined;
+  return {
+    status,
+    ...(token !== undefined ? { token } : {}),
+    ...(problem !== undefined ? { problem } : {}),
+    ...(files !== undefined ? { files } : {}),
+  };
+}
+
+function isArtifactProbeReplyStrictlyValid(reply: ArtifactProbeReply): boolean {
+  return (
+    reply.status === "verified" &&
+    Array.isArray(reply.files) &&
+    reply.files.length > 0 &&
+    reply.files.every(
+      (f) =>
+        typeof f.path === "string" &&
+        f.path.length > 0 &&
+        /^[a-f0-9]{64}$/.test(f.sha256) &&
+        Number.isSafeInteger(f.bytes) &&
+        f.bytes > 0,
+    )
+  );
+}
+
+export async function handleDocumentArtifactTool(
+  ports: {
+    readonly files?: DesktopExtraFilesIpcPort;
+    readonly agentRuntime?: DesktopAgentRuntimeIpcPort;
+    readonly compat?: DesktopCompatIpcPort;
+  },
+  h: ExtraHandlerHelpers,
+): Promise<ToolReceipt | null> {
+  switch (h.toolName) {
+    case "agent_artifact_probe": {
+      if (!ports.agentRuntime?.artifactProbe) {
+        return h.fail("PORT_UNAVAILABLE", "当前桌面分发器未挂载 agentRuntime.artifactProbe IPC 端口。", {
+          attempted: false,
+        });
+      }
+      const action = pickStr(h.raw, "action", "op")?.toLowerCase();
+      if (action !== "begin" && action !== "verify" && action !== "release") {
+        return makeInvalidArgumentsReceipt(
+          h.operationId,
+          h.toolName,
+          h.call,
+          `invalid action for agent_artifact_probe: ${action || "(empty)"} (expected begin | verify | release)`,
+        );
+      }
+      const root = h.resolvePath(pickStr(h.raw, "root", "path") ?? ".");
+      if (!root) {
+        return h.fail("NO_WORKSPACE", "未打开工作区，无法执行产物校验 agent_artifact_probe。", {
+          attempted: false,
+        });
+      }
+      const sessionId = pickStr(h.raw, "sessionId", "session_id") ?? h.sessionId ?? undefined;
+      if (!sessionId) {
+        return makeInvalidArgumentsReceipt(
+          h.operationId,
+          h.toolName,
+          h.call,
+          "missing required argument: sessionId",
+        );
+      }
+      const token = pickStr(h.raw, "token") ?? null;
+      if ((action === "verify" || action === "release") && !token) {
+        return makeInvalidArgumentsReceipt(
+          h.operationId,
+          h.toolName,
+          h.call,
+          `missing required argument: token (for action=${action})`,
+        );
+      }
+      const rawReply = await ports.agentRuntime.artifactProbe({
+        root,
+        sessionId,
+        action,
+        token,
+      });
+      const reply = normalizeArtifactProbeReply(rawReply);
+
+      if (action === "begin") {
+        if (!reply.token) {
+          return h.fail(
+            "ARTIFACT_PROBE_UNAVAILABLE",
+            `agent_artifact_probe(begin) 未返回有效基线 token（status=${reply.status}）。`,
+            { attempted: true, raw: reply },
+          );
+        }
+        return h.ok(stringifyResult(reply), { raw: reply });
+      }
+      if (action === "release") {
+        if (reply.status !== "released") {
+          return h.fail(
+            "ARTIFACT_PROBE_UNAVAILABLE",
+            `agent_artifact_probe(release) 未能释放基线（status=${reply.status}）。`,
+            { attempted: true, raw: reply },
+          );
+        }
+        return h.ok(stringifyResult(reply), { raw: reply });
+      }
+      if (!isArtifactProbeReplyStrictlyValid(reply)) {
+        const problemHint = reply.problem ? `（问题文件：${reply.problem}）` : "";
+        return h.fail(
+          "ARTIFACT_PROBE_FAILED",
+          `产物校验未通过：status=${reply.status}${problemHint}`,
+          { attempted: true, raw: reply },
+        );
+      }
+      return h.ok(stringifyResult(reply), {
+        raw: { ...reply, command: "agent_artifact_probe", artifactVerified: true },
+      });
+    }
+
+    case "read_document": {
+      if (!ports.files?.readDocument) {
+        return h.fail("PORT_UNAVAILABLE", "files IPC 端口缺少 readDocument 方法。", { attempted: false });
+      }
+      const rawPath = pickStr(h.raw, "path", "filePath", "file_path");
+      if (!rawPath) {
+        return makeInvalidArgumentsReceipt(h.operationId, h.toolName, h.call, "missing required argument: path");
+      }
+      const resolved = h.resolvePath(rawPath);
+      if (!resolved) {
+        return h.fail("NO_WORKSPACE", "未打开工作区且路径为相对路径，无法读取文档。", { attempted: false });
+      }
+      const text = await ports.files.readDocument({ path: resolved });
+      return h.ok(text, { raw: { command: "read_document", path: resolved, chars: text.length } });
+    }
+
+    case "read_file_bytes": {
+      if (!ports.files?.readFileBytes) {
+        return h.fail("PORT_UNAVAILABLE", "files IPC 端口缺少 readFileBytes 方法。", { attempted: false });
+      }
+      const rawPath = pickStr(h.raw, "path", "filePath", "file_path");
+      if (!rawPath) {
+        return makeInvalidArgumentsReceipt(h.operationId, h.toolName, h.call, "missing required argument: path");
+      }
+      const resolved = h.resolvePath(rawPath);
+      if (!resolved) {
+        return h.fail("NO_WORKSPACE", "未打开工作区且路径为相对路径，无法读取二进制文件。", { attempted: false });
+      }
+      const base64 = await ports.files.readFileBytes({ path: resolved });
+      const maxBytes = pickNum(h.raw, "maxBytes", "max_bytes", "limit");
+      if (maxBytes !== undefined && maxBytes > 0) {
+        const alignedChars = Math.ceil(Math.trunc(maxBytes) / 3) * 4;
+        const truncated = base64.length > alignedChars;
+        const slice = truncated ? base64.slice(0, alignedChars) : base64;
+        return h.ok(slice, {
+          raw: {
+            command: "read_file_bytes",
+            path: resolved,
+            encoding: "base64",
+            totalBase64Length: base64.length,
+            truncated,
+            maxBytes: Math.trunc(maxBytes),
+          },
+        });
+      }
+      return h.ok(base64, {
+        raw: {
+          command: "read_file_bytes",
+          path: resolved,
+          encoding: "base64",
+          totalBase64Length: base64.length,
+          truncated: false,
+        },
+      });
+    }
+
+    case "read_log_tail": {
+      if (!ports.files?.readLogTail) {
+        return h.fail("PORT_UNAVAILABLE", "files IPC 端口缺少 readLogTail 方法。", { attempted: false });
+      }
+      const rawPath = pickStr(h.raw, "path", "filePath", "file_path");
+      if (!rawPath) {
+        return makeInvalidArgumentsReceipt(h.operationId, h.toolName, h.call, "missing required argument: path");
+      }
+      // Rust `read_log_tail` 自行展开 `~/`，不能前置拼接工作区根目录。
+      const resolved = rawPath.startsWith("~/") ? rawPath : h.resolvePath(rawPath);
+      if (!resolved) {
+        return h.fail("NO_WORKSPACE", "未打开工作区且路径为相对路径，无法读取日志尾。", { attempted: false });
+      }
+      const lines = pickNum(h.raw, "lines") ?? null;
+      const maxBytes = pickNum(h.raw, "maxBytes", "max_bytes") ?? null;
+      const content = await ports.files.readLogTail({ path: resolved, lines, maxBytes });
+      return h.ok(content, {
+        raw: { command: "read_log_tail", path: resolved, lines, maxBytes },
+      });
+    }
+
+    case "create_directory": {
+      if (!ports.compat?.createDirectory) {
+        return h.fail("PORT_UNAVAILABLE", "openlumindCompat IPC 端口缺少 createDirectory 方法。", {
+          attempted: false,
+        });
+      }
+      const rawPath = pickStr(h.raw, "path", "dir", "directory", "target_dir");
+      if (!rawPath) {
+        return makeInvalidArgumentsReceipt(h.operationId, h.toolName, h.call, "missing required argument: path");
+      }
+      const resolved = h.resolvePath(rawPath);
+      if (!resolved) {
+        return h.fail("NO_WORKSPACE", "未打开工作区且路径为相对路径，无法创建目录。", { attempted: false });
+      }
+      const created = await ports.compat.createDirectory({ path: resolved });
+      return h.ok(created ? `已创建目录 ${resolved}` : `未能创建目录 ${resolved}`, {
+        mutated: created,
+        raw: { command: "create_directory", path: resolved, created },
+      });
+    }
+
+    case "create_project_dir": {
+      if (!ports.files?.createProjectDir) {
+        return h.fail("PORT_UNAVAILABLE", "files IPC 端口缺少 createProjectDir 方法。", { attempted: false });
+      }
+      const name = pickStr(h.raw, "name", "projectName", "project_name");
+      if (!name) {
+        return makeInvalidArgumentsReceipt(h.operationId, h.toolName, h.call, "missing required argument: name");
+      }
+      const createdPath = await ports.files.createProjectDir({ name });
+      return h.ok(createdPath, {
+        mutated: true,
+        raw: { command: "create_project_dir", name, path: createdPath },
+      });
+    }
+
     default:
       return null;
   }

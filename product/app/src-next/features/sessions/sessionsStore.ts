@@ -10,8 +10,17 @@
 import { ipc, type ConversationIndexRow, type JsonObject, type JsonValue } from "../../core/ipc";
 import { DisposableStore, toDisposable } from "../../shared/disposable";
 import type {
+  ChecklistConfirmOutcome,
+  ChecklistSaveItem,
+  ChecklistStep,
+  ChecklistWrite,
+  ConversationRenderedRun,
+  ConversationTranscriptAppendBatch,
+  ConversationTranscriptEventInput,
+  ConversationTranscriptLoad,
   CreateSessionOptions,
   ForkSessionOptions,
+  RenderedCachePutInput,
   SessionJumpTarget,
   SessionSearchHit,
   SessionsIpcPort,
@@ -100,13 +109,21 @@ export function parseStreamDraftRecord(raw: JsonValue): StreamDraftRecord | null
 export function createDefaultSessionsIpcPort(): SessionsIpcPort {
   return {
     sessionsIndex: () => ipc.conversationStore.sessionsIndex(),
+    deletedSessions: () => ipc.conversationStore.deletedSessions(),
     sessionLoad: (args) => ipc.conversationStore.sessionLoad(args),
     snapshotLoad: () => ipc.conversationStore.snapshotLoad(),
     snapshotSave: (args) => ipc.conversationStore.snapshotSave(args),
     sessionDelete: (args) => ipc.conversationStore.sessionDelete(args),
     sessionFork: (args) => ipc.conversationStore.sessionFork(args),
     transcriptWindow: (args) => ipc.conversationStore.transcriptWindow(args),
+    transcriptLoad: (args) => ipc.conversationStore.transcriptLoad(args),
     transcriptAppend: (args) => ipc.conversationStore.transcriptAppend(args),
+    transcriptAppendBatch: (args) => ipc.conversationStore.transcriptAppendBatch(args),
+    renderedLoad: (args) => ipc.conversationStore.renderedLoad(args),
+    renderedPut: (args) => ipc.conversationStore.renderedPut(args),
+    checklistRead: (args) => ipc.conversationStore.checklistRead(args),
+    checklistWrite: (args) => ipc.conversationStore.checklistWrite(args),
+    checklistConfirm: (args) => ipc.conversationStore.checklistConfirm(args),
     search: (args) => ipc.conversationStore.search(args),
     streamDraftAppend: (args) => ipc.streamDraft.append(args),
     streamDraftReadAll: () => ipc.streamDraft.readAll(),
@@ -188,6 +205,7 @@ export class SessionsStore {
 
   private state: SessionsStoreState = {
     sessions: [],
+    deletedSessionIds: [],
     activeSessionId: null,
     loading: false,
     searching: false,
@@ -197,6 +215,9 @@ export class SessionsStore {
     jumpTarget: null,
     pendingDrafts: [],
     transcriptWindow: null,
+    checklistsBySession: {},
+    renderedCacheBySession: {},
+    fullTranscriptBySession: {},
   };
 
   constructor(options: SessionsStoreOptions = {}) {
@@ -311,8 +332,9 @@ export class SessionsStore {
       byId.set(item.id, item);
     }
     const allById = new Map(this.state.sessions.map((s) => [s.id, s]));
+    const deletedSet = new Set(this.state.deletedSessionIds);
     for (const hit of this.state.searchHits) {
-      if (byId.has(hit.sessionId)) {
+      if (deletedSet.has(hit.sessionId) || byId.has(hit.sessionId)) {
         continue;
       }
       const existing = allById.get(hit.sessionId);
@@ -342,19 +364,46 @@ export class SessionsStore {
   }
 
   /**
-   * 从 SQLite 加载真实会话索引，按更新时间降序排列；失败时写入 `error`，绝不回退假数据。
+   * 从 SQLite 加载真实会话索引并同步墓碑表（`conversation_deleted_sessions`）过滤已删 ID；
+   * 失败时写入 `error`，绝不回退假数据或放行旧快照复活。
    */
   async loadSessions(): Promise<readonly SessionSummary[]> {
     this.setState({ loading: true, error: null });
     try {
-      const rows = await this.port.sessionsIndex();
-      const sorted = rows
+      const [rowsResult, deletedResult] = await Promise.allSettled([
+        this.port.sessionsIndex(),
+        this.port.deletedSessions ? this.port.deletedSessions() : Promise.resolve(null),
+      ]);
+      if (rowsResult.status === "rejected") {
+        throw rowsResult.reason;
+      }
+
+      let nextDeletedIds = this.state.deletedSessionIds;
+      let tombstoneError: string | null = null;
+      if (deletedResult.status === "fulfilled" && Array.isArray(deletedResult.value)) {
+        const deduped = new Set<string>();
+        for (const rawId of deletedResult.value) {
+          if (typeof rawId === "string") {
+            const trimmed = rawId.trim();
+            if (trimmed) deduped.add(trimmed);
+          }
+        }
+        nextDeletedIds = Array.from(deduped);
+      } else if (deletedResult.status === "rejected") {
+        tombstoneError = toErrorMessage(deletedResult.reason);
+      }
+
+      const deletedSet = new Set(nextDeletedIds);
+      const sorted = rowsResult.value
         .map(mapIndexRowToSummary)
+        .filter((item) => !deletedSet.has(item.id))
         .sort((a, b) => b.updatedAt - a.updatedAt);
+
       this.setState({
         sessions: sorted,
+        deletedSessionIds: nextDeletedIds,
         loading: false,
-        error: null,
+        error: tombstoneError,
       });
       return sorted;
     } catch (err) {
@@ -545,13 +594,24 @@ export class SessionsStore {
     const nextDrafts = this.state.pendingDrafts.filter((d) => d.sessionId !== id);
     const shouldClearActive = this.state.activeSessionId === id;
     const shouldClearJump = this.state.jumpTarget?.sessionId === id;
-    if (shouldClearActive || shouldClearJump || nextDrafts.length !== this.state.pendingDrafts.length) {
-      this.setState({
-        ...(shouldClearActive ? { activeSessionId: null } : {}),
-        ...(shouldClearJump ? { jumpTarget: null } : {}),
-        pendingDrafts: nextDrafts,
-      });
-    }
+    const nextDeletedIds = this.state.deletedSessionIds.includes(id)
+      ? this.state.deletedSessionIds
+      : [...this.state.deletedSessionIds, id];
+    const nextChecklists = { ...this.state.checklistsBySession };
+    delete nextChecklists[id];
+    const nextRendered = { ...this.state.renderedCacheBySession };
+    delete nextRendered[id];
+    const nextFullTranscript = { ...this.state.fullTranscriptBySession };
+    delete nextFullTranscript[id];
+    this.setState({
+      ...(shouldClearActive ? { activeSessionId: null } : {}),
+      ...(shouldClearJump ? { jumpTarget: null } : {}),
+      deletedSessionIds: nextDeletedIds,
+      pendingDrafts: nextDrafts,
+      checklistsBySession: nextChecklists,
+      renderedCacheBySession: nextRendered,
+      fullTranscriptBySession: nextFullTranscript,
+    });
     await this.loadSessions();
     return Boolean(res.deleted);
   }
@@ -666,6 +726,194 @@ export class SessionsStore {
     await this.port.streamDraftClear({ sessionId });
     const nextDrafts = this.state.pendingDrafts.filter((d) => d.sessionId !== sessionId);
     this.setState({ pendingDrafts: nextDrafts });
+  }
+
+  private mergeChecklistStep(sessionId: string, step: ChecklistStep): void {
+    const current = this.state.checklistsBySession[sessionId] ?? [];
+    const idx = current.findIndex((item) => item.stepId === step.stepId);
+    const next = idx >= 0
+      ? current.map((item, i) => (i === idx ? step : item))
+      : [...current, step];
+    this.setState({
+      checklistsBySession: {
+        ...this.state.checklistsBySession,
+        [sessionId]: next,
+      },
+    });
+  }
+
+  private async resolveSessionPayloadForWrite(sessionId: string, nowMs: number): Promise<JsonObject> {
+    const summary = this.state.sessions.find((s) => s.id === sessionId);
+    const loaded = await this.port.sessionLoad({ sessionId });
+    return isJsonObject(loaded)
+      ? { ...loaded, updatedAt: nowMs }
+      : buildNewSessionPayload(
+          sessionId,
+          summary?.title || DEFAULT_SESSION_TITLE,
+          summary?.project ?? "",
+          summary?.mode ?? "chat",
+          nowMs,
+        );
+  }
+
+  /**
+   * 读取会话任务清单（`conversation_checklist_read`）。
+   */
+  async loadChecklist(sessionId: string): Promise<readonly ChecklistStep[]> {
+    if (!this.port.checklistRead) {
+      throw new Error("会话 IPC 端口缺少 checklistRead（conversation_checklist_read）");
+    }
+    const steps = await this.port.checklistRead({ sessionId });
+    this.setState({
+      checklistsBySession: {
+        ...this.state.checklistsBySession,
+        [sessionId]: steps,
+      },
+    });
+    return steps;
+  }
+
+  /**
+   * 写入会话任务清单步骤（`conversation_checklist_write`），按序逐项落盘并同步本地状态。
+   */
+  async saveChecklist(
+    sessionId: string,
+    items: readonly ChecklistSaveItem[],
+  ): Promise<readonly ChecklistWrite[]> {
+    if (!this.port.checklistWrite) {
+      throw new Error("会话 IPC 端口缺少 checklistWrite（conversation_checklist_write）");
+    }
+    const results: ChecklistWrite[] = [];
+    for (const item of items) {
+      const res = await this.port.checklistWrite({
+        sessionId,
+        stepId: item.stepId,
+        status: item.status,
+        ...(item.version !== undefined ? { version: item.version } : {}),
+        ...(item.userOverride !== undefined ? { userOverride: item.userOverride } : {}),
+        ...(item.lastOperationId !== undefined ? { lastOperationId: item.lastOperationId } : {}),
+        ...(item.operationState !== undefined ? { operationState: item.operationState } : {}),
+      });
+      this.mergeChecklistStep(sessionId, res.step);
+      results.push(res);
+    }
+    return results;
+  }
+
+  /**
+   * 确认会话任务清单步骤的真实操作回执（`conversation_checklist_confirm`）。
+   */
+  async confirmChecklist(
+    sessionId: string,
+    stepId: string,
+    operationId: string,
+    outcome: ChecklistConfirmOutcome,
+    status?: string | null,
+  ): Promise<ChecklistWrite> {
+    if (!this.port.checklistConfirm) {
+      throw new Error("会话 IPC 端口缺少 checklistConfirm（conversation_checklist_confirm）");
+    }
+    const res = await this.port.checklistConfirm({
+      sessionId,
+      stepId,
+      operationId,
+      outcome,
+      ...(status !== undefined ? { status } : {}),
+    });
+    this.mergeChecklistStep(sessionId, res.step);
+    return res;
+  }
+
+  /**
+   * 读取会话已渲染消息 HTML 缓存（`conversation_rendered_load`）。
+   */
+  async loadRenderedCache(
+    sessionId: string,
+    fromSequence = 0,
+    toSequence = Number.MAX_SAFE_INTEGER,
+  ): Promise<readonly ConversationRenderedRun[]> {
+    if (!this.port.renderedLoad) {
+      throw new Error("会话 IPC 端口缺少 renderedLoad（conversation_rendered_load）");
+    }
+    const runs = await this.port.renderedLoad({ sessionId, fromSequence, toSequence });
+    this.setState({
+      renderedCacheBySession: {
+        ...this.state.renderedCacheBySession,
+        [sessionId]: runs,
+      },
+    });
+    return runs;
+  }
+
+  /**
+   * 写入会话已渲染消息 HTML 缓存（`conversation_rendered_put`），并与 Rust 重叠区间淘汰语义对齐。
+   */
+  async putRenderedCache(sessionId: string, run: RenderedCachePutInput): Promise<void> {
+    if (!this.port.renderedPut) {
+      throw new Error("会话 IPC 端口缺少 renderedPut（conversation_rendered_put）");
+    }
+    await this.port.renderedPut({
+      sessionId,
+      firstSequence: run.firstSequence,
+      lastSequence: run.lastSequence,
+      html: run.html,
+      probe: run.probe ?? null,
+    });
+    const existing = this.state.renderedCacheBySession[sessionId] ?? [];
+    const nextRun: ConversationRenderedRun = {
+      firstSequence: run.firstSequence,
+      lastSequence: run.lastSequence,
+      html: run.html,
+      probe: run.probe ?? "",
+    };
+    const merged = [
+      ...existing.filter(
+        (item) => item.firstSequence > run.lastSequence || item.lastSequence < run.firstSequence,
+      ),
+      nextRun,
+    ].sort((a, b) => a.firstSequence - b.firstSequence);
+    this.setState({
+      renderedCacheBySession: {
+        ...this.state.renderedCacheBySession,
+        [sessionId]: merged,
+      },
+    });
+  }
+
+  /**
+   * 加载会话完整转录记录（`conversation_transcript_load`）。
+   */
+  async loadFullTranscript(sessionId: string): Promise<ConversationTranscriptLoad> {
+    if (!this.port.transcriptLoad) {
+      throw new Error("会话 IPC 端口缺少 transcriptLoad（conversation_transcript_load）");
+    }
+    const transcript = await this.port.transcriptLoad({ sessionId });
+    this.setState({
+      fullTranscriptBySession: {
+        ...this.state.fullTranscriptBySession,
+        [sessionId]: transcript,
+      },
+    });
+    return transcript;
+  }
+
+  /**
+   * 批量追加转录事件（`conversation_transcript_append_batch`），并刷新会话索引。
+   */
+  async appendTranscriptBatch(
+    sessionId: string,
+    events: readonly ConversationTranscriptEventInput[],
+  ): Promise<ConversationTranscriptAppendBatch> {
+    if (!this.port.transcriptAppendBatch) {
+      throw new Error("会话 IPC 端口缺少 transcriptAppendBatch（conversation_transcript_append_batch）");
+    }
+    const sessionPayload = await this.resolveSessionPayloadForWrite(sessionId, this.now());
+    const result = await this.port.transcriptAppendBatch({
+      session: sessionPayload,
+      events: [...events],
+    });
+    await this.loadSessions();
+    return result;
   }
 
   dispose(): void {

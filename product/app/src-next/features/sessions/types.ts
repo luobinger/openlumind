@@ -5,7 +5,10 @@
  */
 
 import type {
+  ChecklistStep,
+  ChecklistWrite,
   ConversationIndexRow,
+  ConversationRenderedRun,
   ConversationSearchHit,
   ConversationSearchResult,
   ConversationSessionDelete,
@@ -13,9 +16,61 @@ import type {
   ConversationSnapshot,
   ConversationSnapshotSave,
   ConversationTranscriptAppend,
+  ConversationTranscriptAppendBatch,
+  ConversationTranscriptEventInput,
+  ConversationTranscriptLoad,
   ConversationTranscriptWindow,
   JsonValue,
 } from "../../core/ipc";
+
+export type {
+  ChecklistStep,
+  ChecklistWrite,
+  ConversationRenderedRun,
+  ConversationTranscriptAppendBatch,
+  ConversationTranscriptEventInput,
+  ConversationTranscriptLoad,
+};
+
+/**
+ * 清单步骤确认回执状态（与 Rust `conversation_checklist_confirm` 校验一致）。
+ */
+export type ChecklistConfirmOutcome = "confirmed" | "failed" | "unknown";
+
+/**
+ * 写入单条会话任务清单步骤的可选参数。
+ */
+export interface ChecklistWriteOptions {
+  version?: number | null;
+  userOverride?: boolean | null;
+  lastOperationId?: string | null;
+  operationState?: string | null;
+}
+
+/**
+ * 批量保存会话任务清单步骤的输入项。
+ */
+export interface ChecklistSaveItem extends ChecklistWriteOptions {
+  stepId: string;
+  status: string;
+}
+
+/**
+ * 确认会话任务清单步骤的参数。
+ */
+export interface ChecklistConfirmOptions {
+  status?: string | null;
+}
+
+/**
+ * 写入渲染缓存的参数。
+ */
+export interface RenderedCachePutInput {
+  firstSequence: number;
+  lastSequence: number;
+  html: string;
+  probe?: string | null;
+}
 
 /**
  * 侧栏与会话列表使用的标准化会话摘要。
@@ -89,6 +144,7 @@ export interface ForkSessionOptions {
  */
 export interface SessionsStoreState {
   sessions: readonly SessionSummary[];
+  deletedSessionIds: readonly string[];
   activeSessionId: string | null;
   loading: boolean;
   searching: boolean;
@@ -98,6 +154,9 @@ export interface SessionsStoreState {
   jumpTarget: SessionJumpTarget | null;
   pendingDrafts: readonly StreamDraftRecord[];
   transcriptWindow: TranscriptWindow | null;
+  checklistsBySession: Readonly<Record<string, readonly ChecklistStep[]>>;
+  renderedCacheBySession: Readonly<Record<string, readonly ConversationRenderedRun[]>>;
+  fullTranscriptBySession: Readonly<Record<string, ConversationTranscriptLoad>>;
 }
 
 /**
@@ -105,6 +164,7 @@ export interface SessionsStoreState {
  */
 export interface SessionsIpcPort {
   sessionsIndex(): Promise<ConversationIndexRow[]>;
+  deletedSessions?(): Promise<string[]>;
   sessionLoad(args: { sessionId: string }): Promise<JsonValue | null>;
   snapshotLoad(): Promise<ConversationSnapshot | null>;
   snapshotSave(args: {
@@ -121,11 +181,45 @@ export interface SessionsIpcPort {
     start: number;
     limit: number;
   }): Promise<ConversationTranscriptWindow>;
+  transcriptLoad?(args: { sessionId: string }): Promise<ConversationTranscriptLoad>;
   transcriptAppend(args: {
     session: JsonValue;
     message: JsonValue;
     sequence: number;
   }): Promise<ConversationTranscriptAppend>;
+  transcriptAppendBatch?(args: {
+    session: JsonValue;
+    events: ConversationTranscriptEventInput[];
+  }): Promise<ConversationTranscriptAppendBatch>;
+  renderedLoad?(args: {
+    sessionId: string;
+    fromSequence: number;
+    toSequence: number;
+  }): Promise<ConversationRenderedRun[]>;
+  renderedPut?(args: {
+    sessionId: string;
+    firstSequence: number;
+    lastSequence: number;
+    html: string;
+    probe?: string | null;
+  }): Promise<void>;
+  checklistRead?(args: { sessionId: string }): Promise<ChecklistStep[]>;
+  checklistWrite?(args: {
+    sessionId: string;
+    stepId: string;
+    status: string;
+    version?: number | null;
+    userOverride?: boolean | null;
+    lastOperationId?: string | null;
+    operationState?: string | null;
+  }): Promise<ChecklistWrite>;
+  checklistConfirm?(args: {
+    sessionId: string;
+    stepId: string;
+    operationId: string;
+    outcome: string;
+    status?: string | null;
+  }): Promise<ChecklistWrite>;
   search(args: {
     query: string;
     limit?: number | null;

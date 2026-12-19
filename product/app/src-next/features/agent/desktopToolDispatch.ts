@@ -15,10 +15,14 @@ import {
   TERMINAL_TASK_TOOL_NAMES,
   handleArchiveTabularTool,
   handleBrowserTool,
+  handleDocumentArtifactTool,
   handleMcpTool,
   handleTerminalTaskTool,
+  type DesktopAgentRuntimeIpcPort,
   type DesktopArchiveIpcPort,
   type DesktopBrowserIpcPort,
+  type DesktopCompatIpcPort,
+  type DesktopExtraFilesIpcPort,
   type DesktopMcpIpcPort,
   type DesktopTabularIpcPort,
   type DesktopTerminalIpcPort,
@@ -48,7 +52,8 @@ export interface DesktopToolIpcPorts {
     | "searchInProject"
     | "findFilesScan"
   > &
-    Partial<Pick<FullIpcClient["files"], "replaceInProject" | "replaceInFile">>;
+    Partial<Pick<FullIpcClient["files"], "replaceInProject" | "replaceInFile">> &
+    DesktopExtraFilesIpcPort;
   readonly tasks: Pick<FullIpcClient["tasks"], "taskRunCapture"> &
     Partial<Pick<FullIpcClient["tasks"], "list" | "taskCancelCapture" | "taskCancelStaleCaptures">>;
   readonly ai: Pick<FullIpcClient["ai"], "webSearch" | "webFetch">;
@@ -58,10 +63,13 @@ export interface DesktopToolIpcPorts {
   readonly mcp?: DesktopMcpIpcPort;
   readonly archive?: DesktopArchiveIpcPort;
   readonly tabular?: DesktopTabularIpcPort;
+  readonly agentRuntime?: DesktopAgentRuntimeIpcPort;
+  readonly compat?: DesktopCompatIpcPort;
 }
 
 export interface CreateDesktopToolDispatchOptions {
   readonly getWorkspaceRoot: () => string | null | undefined;
+  readonly getSessionId?: () => string | null | undefined;
   readonly ipcPorts: DesktopToolIpcPorts;
   readonly operationIdPrefix?: string;
   readonly onSpawnSubagent?: (
@@ -84,6 +92,8 @@ export function createDefaultDesktopToolIpcPorts(): DesktopToolIpcPorts {
     mcp: ipc.mcp,
     archive: ipc.archive,
     tabular: ipc.tabular,
+    agentRuntime: ipc.agentRuntime,
+    compat: ipc.openlumindCompat,
   };
 }
 
@@ -710,6 +720,7 @@ export function createDesktopToolDispatch(options: CreateDesktopToolDispatchOpti
             call,
             raw,
             workspaceRoot,
+            sessionId: options.getSessionId?.() ?? null,
             resolvePath: (rawPath: string | undefined) => resolveWorkspacePath(rawPath, workspaceRoot),
             ok: (
               content: string,
@@ -740,6 +751,17 @@ export function createDesktopToolDispatch(options: CreateDesktopToolDispatchOpti
           );
           if (extra) {
             return extra;
+          }
+          const docArtifact = await handleDocumentArtifactTool(
+            {
+              files: options.ipcPorts.files,
+              agentRuntime: options.ipcPorts.agentRuntime,
+              compat: options.ipcPorts.compat,
+            },
+            helpers,
+          );
+          if (docArtifact) {
+            return docArtifact;
           }
 
           return makeFailedReceipt(
