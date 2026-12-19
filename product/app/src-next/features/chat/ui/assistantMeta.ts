@@ -8,6 +8,7 @@
 export interface AssistantHeaderTab {
   readonly id: string;
   readonly title: string;
+  readonly project?: string;
   readonly active?: boolean;
   readonly closable?: boolean;
 }
@@ -153,6 +154,7 @@ export function normalizeAssistantTabs(
     return tabs.map((tab, idx) => ({
       id: tab.id,
       title: tab.title?.trim() || "新会话",
+      ...(tab.project?.trim() ? { project: tab.project.trim() } : {}),
       active: hasActive ? Boolean(tab.active) : idx === 0,
       closable: tab.closable ?? true,
     }));

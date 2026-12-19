@@ -22,6 +22,7 @@ import {
   validateAttachmentBatch,
   type ChatAttachment,
 } from "./attachments";
+import { moveMenuFocus } from "./menuNavigation";
 import { PixelMascot } from "./PixelMascot";
 
 const VOICE_STYLE_OPTIONS: ReadonlyArray<{ id: VoiceStyle; label: string }> = [
@@ -31,10 +32,17 @@ const VOICE_STYLE_OPTIONS: ReadonlyArray<{ id: VoiceStyle; label: string }> = [
   { id: "playful", label: "风趣" },
 ];
 
+// 只列出宿主能执行的模式，按钮、菜单、选择回调均使用同一个 id。
+const EXECUTION_OPTIONS = [
+  { id: "ask", label: "Ask", title: "仅问答", icon: (size: number) => <SolarIcon name="chat" size={size} /> },
+  { id: "agent", label: "Agent", title: "可调用桌面工具", icon: (size: number) => <WorkbenchIcon name="agent" size={size} /> },
+] as const;
+type ExecutionMode = typeof EXECUTION_OPTIONS[number]["id"];
+
 export interface ChatComposerProps {
   modelSlot?: React.ReactNode;
-  execution?: "agent" | "ask";
-  onExecution?: (value: "agent" | "ask") => void;
+  execution?: ExecutionMode;
+  onExecution?: (value: ExecutionMode) => void;
   status: ChatTurnStatus;
   voiceStyle: VoiceStyle;
   contextUsedTokens?: number;
@@ -79,6 +87,7 @@ export function ChatComposer({
   showContextRing,
   className,
 }: ChatComposerProps) {
+  const currentMode = EXECUTION_OPTIONS.find((option) => option.id === execution);
   const [draft, setDraft] = useState("");
   const [attachments, setAttachments] = useState<readonly ChatAttachment[]>([]);
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
@@ -87,6 +96,7 @@ export function ChatComposer({
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const executionButtonRef = useRef<HTMLButtonElement | null>(null);
 
   const isStreaming = status === "streaming" || status === "tool_running";
   const isCompacting = status === "compacting";
@@ -96,7 +106,7 @@ export function ChatComposer({
     const el = textareaRef.current;
     if (!el) return;
     el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, 180)}px`;
+    el.style.height = `${Math.min(el.scrollHeight, 168)}px`;
   }, []);
 
   const appendAttachments = useCallback(
@@ -272,32 +282,40 @@ export function ChatComposer({
 
   useEffect(() => {
     if (!menuOpen) return;
-    const handlePointerDown = (event: MouseEvent) => {
+    const handlePointerDown = (event: PointerEvent) => {
       if (!menuRef.current?.contains(event.target as Node)) {
         setMenuOpen(false);
       }
     };
     const handleEscape = (event: globalThis.KeyboardEvent) => {
-      if (event.key === "Escape") setMenuOpen(false);
+      if (event.key === "Escape" && !event.isComposing) {
+        event.preventDefault();
+        setMenuOpen(false);
+        executionButtonRef.current?.focus({ preventScroll: true });
+      }
     };
-    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("pointerdown", handlePointerDown);
     document.addEventListener("keydown", handleEscape);
+    const frame = requestAnimationFrame(() => {
+      const menu = menuRef.current?.querySelector<HTMLElement>('[role="menu"]');
+      const active = menu?.querySelector<HTMLElement>('[aria-checked="true"]:enabled');
+      (active ?? menu?.querySelector<HTMLElement>("button:enabled, select:enabled"))
+        ?.focus({ preventScroll: true });
+    });
     return () => {
-      document.removeEventListener("mousedown", handlePointerDown);
+      cancelAnimationFrame(frame);
+      document.removeEventListener("pointerdown", handlePointerDown);
       document.removeEventListener("keydown", handleEscape);
     };
   }, [menuOpen]);
 
-  const ringRadius = 5.5;
+  const ringRadius = 15.5;
   const ring = computeContextRingMetrics(contextUsedTokens, contextWindowTokens, ringRadius);
   const { usedK, totalK, percent: ratio } = ring;
   const shouldShowContextRing =
     showContextRing !== undefined
       ? showContextRing
       : layout === "docked" || contextUsedTokens > 0;
-  const currentVoiceLabel =
-    VOICE_STYLE_OPTIONS.find((opt) => opt.id === voiceStyle)?.label ?? "默认";
-
   const card = (
     <div
       onDragOver={handleDragOver}
@@ -317,47 +335,55 @@ export function ChatComposer({
         multiple
         accept="image/*,*/*"
         aria-label="选择附件或图片"
-        className="sr-only"
+        hidden
         onChange={handleFileInputChange}
       />
 
       {attachments.length > 0 ? (
         <div
           aria-label="已选附件"
-          className="mb-2.5 flex flex-wrap items-center gap-2"
+          className="wb-attachments"
         >
           {attachments.map((att) => (
             <div
               key={att.id}
               data-ol-attachment-preview={att.kind}
-              className="group relative flex max-w-[210px] items-center gap-2 rounded-[10px] border border-[var(--ol-line)] bg-[var(--ol-soft)] px-2 py-1.5 text-[11.5px] text-[var(--ol-ink)]"
+              className={cn(
+                "wb-attachment",
+                att.kind === "image" && att.dataUrl
+                  ? "wb-attachment--image"
+                  : "wb-attachment--file",
+              )}
+              title={att.name}
             >
               {att.kind === "image" && att.dataUrl ? (
                 <img
                   src={att.dataUrl}
                   alt={att.name}
-                  className="h-9 w-9 shrink-0 rounded-[6px] border border-[var(--ol-line)] object-cover"
+                  className="wb-attachment__image"
                 />
               ) : (
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] border border-[var(--ol-line)] bg-[var(--ol-card)] text-[var(--ol-muted)]">
+                <span className="wb-attachment__file-icon">
                   <SolarIcon name="files" size={14} />
                 </span>
               )}
-              <div className="min-w-0 flex-1">
-                <div className="truncate font-medium" title={att.name}>
-                  {att.name}
+              {att.kind === "image" && att.dataUrl ? null : (
+                <div className="wb-attachment__meta">
+                  <div className="wb-attachment__name" title={att.name}>
+                    {att.name}
+                  </div>
+                  <div className="wb-attachment__size">
+                    {formatAttachmentSize(att.sizeBytes)}
+                    {att.compressed ? " · 已压缩" : ""}
+                  </div>
                 </div>
-                <div className="text-[10.5px] text-[var(--ol-muted)]">
-                  {formatAttachmentSize(att.sizeBytes)}
-                  {att.compressed ? " · 已压缩" : ""}
-                </div>
-              </div>
+              )}
               <button
                 type="button"
                 onClick={() => removeAttachment(att.id)}
                 aria-label={`移除附件 ${att.name}`}
                 title="移除附件"
-                className="flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-full text-[var(--ol-muted)] transition-colors hover:bg-[var(--ol-card)] hover:text-[var(--ol-ink)]"
+                className="wb-attachment__remove"
               >
                 <X className="h-3 w-3" />
               </button>
@@ -388,39 +414,108 @@ export function ChatComposer({
         onKeyDown={handleKeyDown}
         placeholder={isDragging ? "松开以添加附件或图片…" : "请输入消息…"}
         aria-label="对话输入框"
-        className="max-h-[180px] min-h-[26px] w-full resize-none border-0 bg-transparent p-0 text-[14px] leading-relaxed text-[var(--ol-ink)] outline-none placeholder:text-[var(--ol-muted)]/75"
+        className="w-full resize-none border-0 bg-transparent text-[var(--ol-ink)] outline-none placeholder:text-[var(--ol-muted)]/75"
       />
 
       <div className="wb-composer-tools">
-        <button type="button" title="添加文件（支持粘贴和拖放）" aria-label="添加附件或图片"
+        <button type="button" title="添加文件" aria-label="添加文件"
           disabled={isStreaming || isCompacting} onClick={() => void handleAddAttachmentClick()}>
           <WorkbenchIcon name="attach" size={18} />
         </button>
-        <div ref={menuRef} className="relative">
-          <button type="button" className="wb-execution" aria-label="切换 AI 执行方式" aria-expanded={menuOpen}
+        <div ref={menuRef} className="wb-mode-picker"
+          onBlur={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setMenuOpen(false);
+          }}>
+          <button
+            ref={executionButtonRef}
+            type="button"
+            className="wb-execution"
+            aria-label="切换 AI 执行方式"
+            title={currentMode?.title ?? execution}
+            aria-haspopup="menu"
+            aria-controls="chat-mode-menu"
+            aria-expanded={menuOpen}
             onClick={() => setMenuOpen(!menuOpen)}>
-            <WorkbenchIcon name="agent" size={13} />{execution === "agent" ? "Agent" : "Ask"}<WorkbenchIcon name="down" size={12} />
+            {currentMode?.icon(13)}
+            <span>{currentMode?.label ?? execution}</span>
+            <WorkbenchIcon name="down" size={12} />
           </button>
-          {menuOpen && <div className="wb-popup wb-execution-menu">
-            {(["ask", "agent"] as const).map(value =>
-              <button key={value} aria-pressed={execution === value} disabled={isStreaming || isCompacting}
-                onClick={() => { onExecution?.(value); setMenuOpen(false); }}>
-                {value === "ask" ? "Ask · 仅问答" : "Agent · 可调用桌面工具"}
-              </button>)}
-            <hr />
-            <label>语气 · {currentVoiceLabel}
-              <select aria-label="语气风格" value={voiceStyle}
-                onChange={e => onChangeVoiceStyle(e.target.value as VoiceStyle)}>
-                {VOICE_STYLE_OPTIONS.map(opt => <option key={opt.id} value={opt.id}>{opt.label}</option>)}
-              </select>
-            </label>
-            <button disabled={isStreaming || isCompacting || !onCompact}
-              onClick={() => { setMenuOpen(false); onCompact?.(); }}
-              title={`当前上下文 ${usedK}k / ${totalK}k (${ratio}%)`}>
-              {isCompacting ? "压缩中…" : `轻量压缩 · ${usedK}k/${totalK}k`}
-            </button>
-            {onRunDemo && <button onClick={onRunDemo}>运行演示</button>}
-          </div>}
+          {menuOpen && (
+            <div
+              id="chat-mode-menu"
+              role="menu"
+              aria-label="AI 模式与输入选项"
+              className="wb-popup wb-execution-menu"
+              onKeyDown={(event) => moveMenuFocus(event)}
+            >
+              {EXECUTION_OPTIONS.map(({ id: value, label, title, icon }) => (
+                <button
+                  key={value}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={execution === value}
+                  className={cn(
+                    "mode-menu__item",
+                    execution === value && "is-active",
+                  )}
+                  title={title}
+                  disabled={isStreaming || isCompacting || !onExecution}
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onExecution?.(value);
+                    executionButtonRef.current?.focus({ preventScroll: true });
+                  }}
+                >
+                  {icon(16)}
+                  <span className="mode-menu__name">{label}</span>
+                </button>
+              ))}
+              <div className="wb-execution-menu__sep" role="separator" />
+              <label className="wb-execution-voice">
+                <span>语气</span>
+                <select
+                  aria-label="语气风格"
+                  value={voiceStyle}
+                  onChange={(event) =>
+                    onChangeVoiceStyle(event.target.value as VoiceStyle)
+                  }
+                >
+                  {VOICE_STYLE_OPTIONS.map((option) => (
+                    <option key={option.id} value={option.id}>{option.label}</option>
+                  ))}
+                </select>
+              </label>
+              <button
+                type="button"
+                role="menuitem"
+                className="mode-menu__item wb-execution-command"
+                disabled={isStreaming || isCompacting || !onCompact}
+                onClick={() => {
+                  setMenuOpen(false);
+                  onCompact?.();
+                  executionButtonRef.current?.focus({ preventScroll: true });
+                }}
+                title={`当前上下文 ${usedK}k / ${totalK}k (${ratio}%)`}
+              >
+                <span className="mode-menu__name">
+                  {isCompacting ? "压缩中…" : "轻量压缩"}
+                </span>
+              </button>
+              {onRunDemo && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="mode-menu__item"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onRunDemo();
+                  }}
+                >
+                  <span className="mode-menu__name">运行演示</span>
+                </button>
+              )}
+            </div>
+          )}
         </div>
         {modelSlot}
         <div className="wb-composer-right">
@@ -434,39 +529,38 @@ export function ChatComposer({
               onClick={() => onCompact?.()}
               title={
                 onCompact
-                  ? `上下文 ${usedK}k / ${totalK}k (${ratio}%) · 点击触发轻量压缩`
-                  : `上下文 ${usedK}k / ${totalK}k (${ratio}%)`
+                  ? `上下文 ${usedK}k / ${totalK}k，${ratio}% · 点击触发轻量压缩`
+                  : `上下文 ${usedK}k / ${totalK}k，${ratio}%`
               }
               aria-label={`上下文使用率 ${ratio}%，${usedK}k / ${totalK}k`}
             >
               <svg
-                width="14"
-                height="14"
-                viewBox="0 0 14 14"
+                className="wb-context-ring__svg"
+                viewBox="0 0 36 36"
                 aria-hidden="true"
-                className="-rotate-90 shrink-0"
               >
                 <circle
-                  cx="7"
-                  cy="7"
+                  cx="18"
+                  cy="18"
                   r={ringRadius}
                   fill="none"
-                  strokeWidth="1.6"
+                  strokeWidth="3"
                   className="wb-context-ring-track"
                 />
                 <circle
-                  cx="7"
-                  cy="7"
+                  cx="18"
+                  cy="18"
                   r={ringRadius}
                   fill="none"
-                  strokeWidth="1.6"
+                  strokeWidth="3"
+                  pathLength="100"
                   strokeLinecap="round"
-                  strokeDasharray={ring.circumference}
-                  strokeDashoffset={ring.dashOffset}
+                  strokeDasharray="100"
+                  strokeDashoffset={100 - ratio}
                   className="wb-context-ring-fill"
                 />
               </svg>
-              <span>{ratio}%</span>
+              <span className="wb-context-ring__label">{ratio}</span>
             </button>
           ) : null}
           <button disabled title="语音输入尚未接入" className="wb-voice"><WorkbenchIcon name="mic" size={17} /></button>

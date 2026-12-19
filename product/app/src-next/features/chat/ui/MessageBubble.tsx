@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+} from "react";
 import {
   ArrowUpDown,
   Check,
@@ -60,27 +67,111 @@ export function MessageBubble({
     message.feedback ?? null,
   );
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const [moreMenuPosition, setMoreMenuPosition] = useState<{
+    top: number;
+    left: number;
+  } | null>(null);
   const moreMenuRef = useRef<HTMLDivElement | null>(null);
+  const moreButtonRef = useRef<HTMLButtonElement | null>(null);
 
   const activeFeedback = feedback !== undefined ? feedback : localFeedback;
 
   useEffect(() => {
     if (!moreMenuOpen) return;
     const onPointerDown = (event: MouseEvent) => {
-      if (!moreMenuRef.current?.contains(event.target as Node)) {
+      // 触发按钮自己负责切换开关；排除它，避免按下时先关闭又被 click 重新打开。
+      if (
+        !moreMenuRef.current?.contains(event.target as Node) &&
+        !moreButtonRef.current?.contains(event.target as Node)
+      ) {
         setMoreMenuOpen(false);
       }
     };
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (event.key === "Escape") setMoreMenuOpen(false);
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setMoreMenuOpen(false);
+        moreButtonRef.current?.focus({ preventScroll: true });
+      }
     };
     document.addEventListener("mousedown", onPointerDown);
     document.addEventListener("keydown", onKeyDown);
+    const frame = requestAnimationFrame(() => {
+      moreMenuRef.current
+        ?.querySelector<HTMLButtonElement>('[role="menuitem"]:not(:disabled)')
+        ?.focus({ preventScroll: true });
+    });
     return () => {
+      cancelAnimationFrame(frame);
       document.removeEventListener("mousedown", onPointerDown);
       document.removeEventListener("keydown", onKeyDown);
     };
   }, [moreMenuOpen]);
+
+  useLayoutEffect(() => {
+    if (!moreMenuOpen) {
+      setMoreMenuPosition(null);
+      return;
+    }
+    const updatePosition = () => {
+      const button = moreButtonRef.current;
+      const menu = moreMenuRef.current;
+      if (!button || !menu) {
+        return;
+      }
+      const buttonRect = button.getBoundingClientRect();
+      const menuWidth = menu.offsetWidth || 190;
+      const menuHeight = menu.offsetHeight || 0;
+      const left = Math.max(
+        8,
+        Math.min(buttonRect.right - menuWidth, window.innerWidth - menuWidth - 8),
+      );
+      const below = buttonRect.bottom + 6;
+      const above = buttonRect.top - menuHeight - 6;
+      setMoreMenuPosition({
+        top: Math.round(below + menuHeight <= window.innerHeight - 8 ? below : Math.max(8, above)),
+        left: Math.round(left),
+      });
+    };
+    updatePosition();
+    window.addEventListener("resize", updatePosition);
+    return () => window.removeEventListener("resize", updatePosition);
+  }, [moreMenuOpen]);
+
+  const handleMoreMenuKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const menu = moreMenuRef.current?.querySelector<HTMLElement>(".ol-msg-more-menu");
+    if (!menu) {
+      return;
+    }
+    const items = Array.from(
+      menu.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]:not(:disabled)'),
+    );
+    if (items.length === 0) {
+      return;
+    }
+    const current = items.indexOf(document.activeElement as HTMLButtonElement);
+    let nextIndex: number | null = null;
+    if (event.key === "ArrowDown") {
+      nextIndex = current < 0 ? 0 : (current + 1) % items.length;
+    } else if (event.key === "ArrowUp") {
+      nextIndex = current < 0 ? items.length - 1 : (current - 1 + items.length) % items.length;
+    } else if (event.key === "Home") {
+      nextIndex = 0;
+    } else if (event.key === "End") {
+      nextIndex = items.length - 1;
+    }
+    if (nextIndex !== null) {
+      event.preventDefault();
+      items[nextIndex]?.focus({ preventScroll: true });
+    }
+  };
+
+  const closeMoreMenu = (restoreFocus = false) => {
+    setMoreMenuOpen(false);
+    if (restoreFocus) {
+      moreButtonRef.current?.focus({ preventScroll: true });
+    }
+  };
 
   const handleFeedback = (value: "up" | "down") => {
     setLocalFeedback(value);
@@ -153,7 +244,13 @@ export function MessageBubble({
         )}
       >
         {hit}
-        <div className="max-w-[82%] min-w-0 rounded-[var(--ol-panel-radius)] border border-[var(--ol-line)] bg-[var(--ol-soft)] px-4 py-2.5 text-[14px] leading-relaxed text-[var(--ol-ink)] shadow-[var(--ol-highlight)]">
+        <div
+          className={cn(
+            "msg__body max-w-[88%] min-w-0",
+            editing &&
+              "msg__body--editing rounded-[var(--ol-panel-radius)] border border-[var(--ol-line)] bg-[var(--ol-soft)] px-4 py-2.5 shadow-[var(--ol-highlight)]",
+          )}
+        >
           {imageAttachments.length > 0 ? (
             <div className="mb-2 flex flex-wrap gap-2" aria-label="图片附件">
               {imageAttachments.map((att) => (
@@ -300,28 +397,31 @@ export function MessageBubble({
       data-ol-message-id={message.id}
       data-ol-message-highlighted={highlighted ? "true" : undefined}
       className={cn(
-        "msg group flex min-w-0 flex-col gap-2.5 rounded-[var(--ol-panel-radius)] transition-colors duration-300",
+        "msg group flex min-w-0 rounded-[var(--ol-panel-radius)] transition-colors duration-300",
         message.role === "assistant" ? "assistant" : "system",
         highlighted && "bg-[var(--ol-selected)]/45 ring-1 ring-[var(--accent-solid)]",
         className,
       )}
     >
       {hit}
-      <div className="flex items-center gap-2 text-[12px] text-[var(--ol-muted)]">
-        <SolarIcon name="bot" size={14} className="text-[var(--ol-cool)]" />
-        <span className="font-medium text-[var(--ol-ink)]">
-          {message.role === "system" ? "系统" : "OpenLumind"}
-        </span>
-        {!message.settled ? (
-          <span
-            aria-label="正在流式输出"
-            className="inline-flex items-center gap-1.5 text-[11.5px] text-[var(--ol-cool)]"
-          >
-            <span className="h-2 w-2 animate-pulse rounded-full bg-[var(--accent)]" />
-            <span>生成中</span>
-          </span>
-        ) : null}
-      </div>
+      {message.role === "assistant" ? (
+        <div className="msg__avatar" aria-hidden="true">
+          <SolarIcon name="bot" size={15} />
+        </div>
+      ) : null}
+      <div className="msg__main">
+        <div className="msg__who">
+          <span>{message.role === "system" ? "系统" : "OpenLumind"}</span>
+          {!message.settled ? (
+            <span
+              aria-label="正在流式输出"
+              className="inline-flex items-center gap-1.5 text-[11.5px] text-[var(--ol-cool)]"
+            >
+              <span className="h-2 w-2 animate-pulse rounded-full bg-[var(--accent)]" />
+              <span>生成中</span>
+            </span>
+          ) : null}
+        </div>
 
       {message.thinking ? (
         <div className="rounded-[var(--ol-radius)] border border-[var(--ol-line)] bg-[var(--ol-rail)]/55 px-3 py-2">
@@ -398,8 +498,8 @@ export function MessageBubble({
               <button
                 type="button"
                 data-feedback="up"
-                aria-label="赞"
-                title="赞"
+                aria-label="有帮助"
+                title="有帮助"
                 aria-pressed={activeFeedback === "up"}
                 onClick={() => handleFeedback("up")}
                 className="ol-msg-action-btn ol-msg-feedback-btn"
@@ -409,8 +509,8 @@ export function MessageBubble({
               <button
                 type="button"
                 data-feedback="down"
-                aria-label="踩"
-                title="踩"
+                aria-label="没帮助"
+                title="没帮助"
                 aria-pressed={activeFeedback === "down"}
                 onClick={() => handleFeedback("down")}
                 className="ol-msg-action-btn ol-msg-feedback-btn"
@@ -433,25 +533,38 @@ export function MessageBubble({
               ) : null}
               <div ref={moreMenuRef} className="ol-msg-more-wrap">
                 <button
+                  ref={moreButtonRef}
                   type="button"
-                  aria-label="更多操作"
-                  title="更多操作"
+                  aria-label="更多"
+                  title="更多"
                   aria-expanded={moreMenuOpen}
                   aria-haspopup="menu"
+                  aria-controls={`msg-more-${message.id}`}
                   onClick={() => setMoreMenuOpen((prev) => !prev)}
                   className="ol-msg-action-btn"
                 >
                   <MoreHorizontal className="h-3.5 w-3.5" />
                 </button>
                 {moreMenuOpen ? (
-                  <div role="menu" className="ol-msg-more-menu">
+                  <div
+                    id={`msg-more-${message.id}`}
+                    role="menu"
+                    aria-label="消息操作"
+                    className="ol-msg-more-menu"
+                    style={{
+                      top: moreMenuPosition?.top ?? 0,
+                      left: moreMenuPosition?.left ?? 0,
+                      visibility: moreMenuPosition ? "visible" : "hidden",
+                    } as CSSProperties}
+                    onKeyDown={handleMoreMenuKeyDown}
+                  >
                     {onRegenerate ? (
                       <button
                         type="button"
                         role="menuitem"
                         disabled={actionsDisabled}
                         onClick={() => {
-                          setMoreMenuOpen(false);
+                          closeMoreMenu(true);
                           onRegenerate(message.id);
                         }}
                       >
@@ -464,7 +577,7 @@ export function MessageBubble({
                         type="button"
                         role="menuitem"
                         onClick={() => {
-                          setMoreMenuOpen(false);
+                          closeMoreMenu(true);
                           void handleCopy();
                         }}
                       >
@@ -483,6 +596,7 @@ export function MessageBubble({
           </div>
         </div>
       ) : null}
+      </div>
     </article>
   );
 }
