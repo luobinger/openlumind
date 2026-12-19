@@ -8,10 +8,15 @@
 #
 #   ./install_app.sh build [--dmg] # release .app; optionally also produce a DMG
 #   ./install_app.sh dev       # signed debug bundle in the workspace, existing sidecars
-#   ./install_app.sh preview   # serve built dist-next on loopback (visual preview only)
+#   ./install_app.sh preview   # serve built dist-next on loopback port 5176 (visual preview only)
 #   ./install_app.sh install   # backup current app, copy the new one, de-quarantine
 #   ./install_app.sh verify    # identity/signature/title check of the installed app
 #   ./install_app.sh rollback  # restore the newest backup
+#
+# Formal `build` / `install` target the pure-source Next frontend (src-next -> dist-next).
+# Both call the shared next_acceptance_gate.sh before any side effect (including installing an
+# already-built bundle); until the acceptance marker is valid, they refuse. `verify` and
+# `rollback` stay available for the installed formal app.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -20,6 +25,7 @@ BUNDLE="$APP_DIR/target/release/bundle/macos/OpenLumind.app"
 DEST="$HOME/Applications/OpenLumind.app"
 EXPECT_ID="ai.openlumind"
 EXPECT_AUTHORITY="${OPENLUMIND_SIGNING_IDENTITY:-Lumind Local Signing}"
+PREVIEW_PORT=5176
 
 say() { printf '[install_app] %s\n' "$*"; }
 
@@ -58,6 +64,7 @@ verify_bundle() {
 
 case "${1:-verify}" in
   build)
+    if ! bash "$ROOT/product/scripts/next_acceptance_gate.sh" build; then exit 6; fi
     case "$#:${2:-}" in
       1:) BUNDLES=app ;;
       2:--dmg) BUNDLES=app,dmg ;;
@@ -125,7 +132,9 @@ case "${1:-verify}" in
   dev)
     # 不复制进 Applications：旧 install 固定取 release，接在 debug 构建后会装回旧壳。
     ( cd "$APP_DIR" && npm run build:next )
-    ( cd "$APP_DIR" && CI=true pnpm tauri build --debug --bundles app --config '{"identifier":"ai.openlumind.dev","productName":"OpenLumind Dev"}' )
+    # dev 调试包走隔离标识 ai.openlumind.dev，不属于正式打包入口；显式覆盖
+    # beforeBuildCommand，避免继承默认配置里的正式验收门禁，保持 dev 可用。
+    ( cd "$APP_DIR" && CI=true pnpm tauri build --debug --bundles app --config '{"identifier":"ai.openlumind.dev","productName":"OpenLumind Dev","build":{"beforeBuildCommand":"npm run build:next"}}' )
     DEV_BUNDLE="$APP_DIR/target/debug/bundle/macos/OpenLumind Dev.app"
     codesign --verify --deep --strict "$DEV_BUNDLE"
     [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$DEV_BUNDLE/Contents/Info.plist")" = 'ai.openlumind.dev' ]
@@ -135,12 +144,16 @@ case "${1:-verify}" in
 
   preview)
     # 只看 dist-next。HTTP 页面没有托管令牌，不能代替在正式包上验证模型设置。
+    # 专用预览端口与 Tauri/Vite 开发服务器分开，两者可以同时运行。
     ( cd "$APP_DIR" && npm run build:next )
-    say 'dist-next preview: http://127.0.0.1:5175/ (Ctrl-C to stop)'
-    exec python3 -m http.server 5175 --bind 127.0.0.1 --directory "$APP_DIR/dist-next"
+    say "dist-next preview: http://127.0.0.1:$PREVIEW_PORT/ (Ctrl-C to stop)"
+    exec python3 -m http.server "$PREVIEW_PORT" --bind 127.0.0.1 --directory "$APP_DIR/dist-next"
     ;;
 
   install)
+    # 同样覆盖“已有产物直接 install”：bundle 可能来自旧构建或绕过 build 的产物，
+    # 必须在 verify_bundle、rm、ditto、mv、xattr 和 browser-host 登记之前拒绝。
+    if ! bash "$ROOT/product/scripts/next_acceptance_gate.sh" install; then exit 6; fi
     [ -d "$BUNDLE" ] || { say "no bundle at $BUNDLE (run: $0 build)"; exit 2; }
     verify_bundle "$BUNDLE"
     STAGE="$DEST.new"

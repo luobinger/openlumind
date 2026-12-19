@@ -122,7 +122,10 @@ test("syncInitialUiZoom handles valid, invalid, and missing michael-ide.ui-zoom 
 test("default desktop release track points to dist-next/ and legacy prepare_dist.sh is archived", () => {
   const tauriConf = JSON.parse(readAppFile("src-tauri/tauri.conf.json"));
   assert.equal(tauriConf.build?.frontendDist, "../dist-next");
-  assert.equal(tauriConf.build?.beforeBuildCommand, "npm run build:next");
+  const hook = tauriConf.build?.beforeBuildCommand ?? "";
+  assert.match(hook, /next_acceptance_gate\.sh/, "默认正式 Tauri 构建必须先经过验收门禁");
+  assert.match(hook, /&&\s*npm run build:next\s*$/, "门禁放行后仍构建 dist-next");
+  assert.ok(hook.indexOf("next_acceptance_gate.sh") < hook.indexOf("npm run build:next"));
   assert.ok(existsSync(new URL("dist-next/index.html", APP_ROOT)), "dist-next/index.html must be built");
 
   const archivedPrepare = readFileSync(
