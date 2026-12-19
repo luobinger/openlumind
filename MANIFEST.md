@@ -1,6 +1,6 @@
 # MANIFEST — 全量文件清单（自动生成，勿手改）
 
-> 生成 2026-12-19T22:20:51 · git 跟踪 **4401** 个文件 · 未跟踪/在办 **0** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
+> 生成 2026-12-20T02:54:07 · git 跟踪 **4466** 个文件 · 未跟踪/在办 **0** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
 
 
 ## A. 按目录分组（git 跟踪文件数 / 体量）
@@ -10,57 +10,57 @@
 | `.github` | 2 | 10 KiB |
 | `.playwright-cli` | 24 | 18 KiB |
 | `design/README.md` | 1 | 2 KiB |
-| `design/architecture` | 47 | 275 KiB |
-| `design/archive` | 214 | 29068 KiB |
-| `design/decisions` | 10 | 38 KiB |
-| `design/development` | 16 | 199 KiB |
-| `design/frontend-next` | 7 | 56 KiB |
-| `design/ops` | 4 | 9 KiB |
-| `design/status` | 15 | 369 KiB |
+| `design/architecture` | 47 | 276 KiB |
+| `design/archive` | 219 | 29087 KiB |
+| `design/decisions` | 10 | 39 KiB |
+| `design/development` | 16 | 219 KiB |
+| `design/frontend-next` | 7 | 81 KiB |
+| `design/ops` | 4 | 12 KiB |
+| `design/status` | 15 | 412 KiB |
 | `product/.dockerignore` | 1 | 0 KiB |
 | `product/README.md` | 1 | 1 KiB |
-| `product/app` | 1378 | 35169 KiB |
+| `product/app` | 1434 | 36175 KiB |
 | `product/docker` | 2 | 1 KiB |
 | `product/ide` | 1 | 36 KiB |
 | `product/local_brain_gateway` | 1394 | 12054 KiB |
 | `product/logo` | 111 | 8603 KiB |
-| `product/openlumind_browser` | 14 | 81 KiB |
-| `product/recon` | 242 | 1304 KiB |
+| `product/openlumind_browser` | 15 | 150 KiB |
+| `product/recon` | 243 | 1326 KiB |
 | `product/reference` | 6 | 10 KiB |
 | `product/release` | 96 | 1026 KiB |
 | `product/runtime` | 2 | 1 KiB |
-| `product/scripts` | 35 | 145 KiB |
+| `product/scripts` | 37 | 153 KiB |
 | `product/server` | 676 | 15664 KiB |
 | `product/tools` | 28 | 136 KiB |
 | `tools` | 3 | 15 KiB |
-| `website` | 60 | 4096 KiB |
-| `（根目录文件）` | 11 | 346 KiB |
+| `website` | 60 | 4098 KiB |
+| `（根目录文件）` | 11 | 353 KiB |
 
 ## B. 按扩展名（git 跟踪）
 
 | 扩展名 | 数量 |
 |---|---:|
-| `.md` | 1321 |
-| `.py` | 464 |
-| `.mjs` | 389 |
-| `.ts` | 250 |
+| `.md` | 1323 |
+| `.py` | 469 |
+| `.mjs` | 413 |
+| `.ts` | 278 |
 | `.js` | 240 |
-| `.rs` | 223 |
-| `.tsx` | 220 |
+| `.rs` | 224 |
+| `.tsx` | 222 |
 | `.json` | 173 |
 | `.png` | 158 |
 | `.svg` | 147 |
-| `.txt` | 129 |
+| `.txt` | 130 |
 | `.xsd` | 117 |
 | `.sql` | 108 |
 | `(none)` | 93 |
-| `.sh` | 50 |
+| `.sh` | 51 |
 | `.woff2` | 50 |
 | `.css` | 46 |
 | `.yaml` | 32 |
 | `.webp` | 31 |
 | `.yml` | 28 |
-| `.html` | 24 |
+| `.html` | 25 |
 | `.jsx` | 17 |
 | `.conf` | 13 |
 | `.xml` | 7 |
@@ -107,7 +107,7 @@
 ### .gitignore/  (1 files)
 
 ```
-     3046  .gitignore
+     3089  .gitignore
 ```
 
 ### .playwright-cli/  (24 files)
@@ -148,31 +148,31 @@
 ### AGENTS.md/  (1 files)
 
 ```
-     5468  AGENTS.md
+     6413  AGENTS.md
 ```
 
 ### INDEX.md/  (1 files)
 
 ```
-    15522  INDEX.md
+    16986  INDEX.md
 ```
 
 ### MANIFEST.md/  (1 files)
 
 ```
-   324834  MANIFEST.md
+   328875  MANIFEST.md
 ```
 
 ### PRODUCT.md/  (1 files)
 
 ```
-     1280  PRODUCT.md
+     1755  PRODUCT.md
 ```
 
 ### README.md/  (1 files)
 
 ```
-     1721  README.md
+     2305  README.md
 ```
 
 ### build_app.sh/  (1 files)
@@ -181,7 +181,7 @@
       385  build_app.sh
 ```
 
-### design/  (314 files)
+### design/  (319 files)
 
 ```
      2208  design/README.md
@@ -191,7 +191,7 @@
     16950  design/architecture/agent-research-before-action.md
      6099  design/architecture/agent-runtime/00_总开发计划.md
      6796  design/architecture/agent-runtime/01_现状与证据.md
-     5437  design/architecture/agent-runtime/02_目标架构.md
+     5522  design/architecture/agent-runtime/02_目标架构.md
      4633  design/architecture/agent-runtime/03_门控与交互.md
      5141  design/architecture/agent-runtime/04_任务与证据.md
      8773  design/architecture/agent-runtime/05_恢复与后台运行.md
@@ -229,7 +229,7 @@
      2659  design/architecture/agent-runtime/tickets/R07.md
      2922  design/architecture/agent-runtime/tickets/R08.md
     28266  design/architecture/agent-runtime/矩阵.md
-    19423  design/architecture/rea-module-dev-guide.md
+    19851  design/architecture/rea-module-dev-guide.md
     17216  design/architecture/rea-module-phase0-checklist.md
     15925  design/architecture/rea-module-prd.md
      2150  design/archive/README.md
@@ -312,6 +312,10 @@
      7125  design/archive/legacy-frontend-patch/scripts/ol_test_flow.js
      7575  design/archive/legacy-frontend-patch/scripts/ol_user_paths.js
      9886  design/archive/legacy-frontend-patch/scripts/ol_workflow.js
+     1703  design/archive/legacy-frontend-patch/tests/README.md
+     5640  design/archive/legacy-frontend-patch/tests/test_cookie_tool_historical.py
+     3662  design/archive/legacy-frontend-patch/tests/test_model_store_contract_historical.py
+     3645  design/archive/legacy-frontend-patch/tests/test_patch_composition_historical.py
       430  design/archive/legacy-source-release/README.md
      2777  design/archive/legacy-source-release/index.html
     17299  design/archive/legacy-source-release/main.js
@@ -396,6 +400,7 @@
      8629  design/archive/sessions/session_log_2026-12-17_双轨集成覆盖安装与网页验收收口.md
      6214  design/archive/sessions/session_log_2026-12-17_提示词硬契约修复覆盖安装与实包核验.md
      7524  design/archive/sessions/session_log_2026-12-18_存档镜像与会话交接修复及覆盖安装收口.md
+     5621  design/archive/sessions/session_log_2026-12-18_游戏链路对齐与V3配色及成品验收统一装包收口.md
      3881  design/archive/sessions/session_log_2026-12-18_记忆系统M1M2M3M4修复与覆盖安装收口.md
      2919  design/archive/status_snapshots/UI验收_20261201.md
     10659  design/archive/status_snapshots/window_acceptance_2026-12-01.md
@@ -447,45 +452,45 @@
      8080  design/archive/upstream_michael_docs/model_name_fix.md
     16000  design/archive/upstream_michael_docs/project_analysis_report.md
      2132  design/decisions/ADR-001_ssrf-tiered-egress-policy.md
-     2287  design/decisions/ADR-002_native-wkwebview-embedded-browser.md
+     2554  design/decisions/ADR-002_native-wkwebview-embedded-browser.md
      1547  design/decisions/ADR-003_local-credential-vault-over-keychain.md
      1686  design/decisions/ADR-004_decoupled-doc-agent-and-lifecycle.md
      3400  design/decisions/ADR-005_research-before-action-and-tail-isolation.md
-     6010  design/decisions/ADR-006_optional-rea-mcp-module.md
+     6335  design/decisions/ADR-006_optional-rea-mcp-module.md
      6953  design/decisions/ADR-007_agent-run-evidence.md
-     5207  design/decisions/ADR-008_macos-native-window-material.md
-     5939  design/decisions/ADR-009_pure-source-frontend-microkernel.md
+     5536  design/decisions/ADR-008_macos-native-window-material.md
+     6743  design/decisions/ADR-009_pure-source-frontend-microkernel.md
      3560  design/decisions/README.md
      5481  design/development/01_架构与职责边界.md
-     8000  design/development/02_源码基线与构建运行.md
+    10955  design/development/02_源码基线与构建运行.md
      6768  design/development/03_本地网关与模型控制面.md
-     6471  design/development/04_提示词工具知识注入.md
-    11528  design/development/05_客户端执行面与浏览器桥.md
-     7110  design/development/06_测试守卫与验收.md
-     6708  design/development/07_分支提交与交付流程.md
-     9664  design/development/08_安全边界与凭据.md
+     6536  design/development/04_提示词工具知识注入.md
+    12458  design/development/05_客户端执行面与浏览器桥.md
+    13585  design/development/06_测试守卫与验收.md
+     7948  design/development/07_分支提交与交付流程.md
+     9908  design/development/08_安全边界与凭据.md
      4641  design/development/09_补丁迁移与开发路线.md
-    12422  design/development/10_OpenLumind_1.0.md
+    14034  design/development/10_OpenLumind_1.0.md
     22369  design/development/11_与MrDayOne的差距与对齐清单.md
     24908  design/development/12_工具逐个调用结果与test_flow_workflow搭建方案.md
     19428  design/development/13_提示词结构对照与完善清单.md
-    13477  design/development/14_交给执行Agent的完整工单.md
-    38057  design/development/15_前端纯源码化重构架构与开发指南.md
-     6916  design/development/README.md
-     4746  design/frontend-next/README.md
-     4911  design/frontend-next/architecture.md
-     4170  design/frontend-next/contracts.md
-    10081  design/frontend-next/cutover-plan.md
-     3398  design/frontend-next/design-system.md
-    26881  design/frontend-next/parity-gap-audit.md
-     3333  design/frontend-next/phase-checklists.md
-     2636  design/ops/OpenLumind本地化运行手册.md
-      703  design/ops/README.md
-     3213  design/ops/交付说明_OpenLumind.md
-     3090  design/ops/发布与回滚清单.md
-    85472  design/status/HANDOFF.md
-     1395  design/status/README.md
-   110766  design/status/current.json
+    14315  design/development/14_交给执行Agent的完整工单.md
+    42725  design/development/15_前端纯源码化重构架构与开发指南.md
+     8317  design/development/README.md
+     9271  design/frontend-next/README.md
+     5338  design/frontend-next/architecture.md
+     5075  design/frontend-next/contracts.md
+    14545  design/frontend-next/cutover-plan.md
+     4888  design/frontend-next/design-system.md
+    37478  design/frontend-next/parity-gap-audit.md
+     5925  design/frontend-next/phase-checklists.md
+     2663  design/ops/OpenLumind本地化运行手册.md
+      938  design/ops/README.md
+     4478  design/ops/交付说明_OpenLumind.md
+     4471  design/ops/发布与回滚清单.md
+    94278  design/status/HANDOFF.md
+     1353  design/status/README.md
+   127007  design/status/current.json
       930  design/status/doc_coverage_baseline.md
     30214  design/status/evidence/OL与MDO记忆系统对照分析及整改建议_2026-12-18.md
     19077  design/status/evidence/agent_resources_20261213.json
@@ -494,10 +499,10 @@
     13695  design/status/evidence/native_window_acceptance_20261214.md
     13335  design/status/evidence/native_window_blockers_20261213.md
     20658  design/status/prompt_changes_review_2026-12-07.html
-     5621  design/status/session_log_2026-12-18_游戏链路对齐与V3配色及成品验收统一装包收口.md
-     5671  design/status/session_log_2026-12-19_前端纯源码化重构Phase4切流与正式覆盖安装收口.md
-    12274  design/status/复刻进度总览.md
-    35910  design/status/构建与运行状态.md
+    10758  design/status/session_log_2026-12-19_前端纯源码化重构Phase4切流与正式覆盖安装收口.md
+    10442  design/status/session_log_2026-12-20_第一批本地整合S交接与文档收口.md
+    14001  design/status/复刻进度总览.md
+    42471  design/status/构建与运行状态.md
 ```
 
 ### docker-compose.yml/  (1 files)
@@ -512,20 +517,20 @@
       262  openlumind.sh
 ```
 
-### product/  (3987 files)
+### product/  (4047 files)
 
 ```
       383  product/.dockerignore
-      912  product/README.md
+     1341  product/README.md
       365  product/app/.cargo/config.toml
       996  product/app/.claude/launch.json
        36  product/app/.gitignore
-     5281  product/app/AGENTS.md
+     6062  product/app/AGENTS.md
     11085  product/app/AGENT_LOOP_REBUILD.md
    209890  product/app/Cargo.lock
       550  product/app/Cargo.toml
      1065  product/app/LICENSE
-     2487  product/app/README.md
+     3213  product/app/README.md
      2608  product/app/_patch_region_test.mjs
     13433  product/app/automation-framework/AI_AGENT_GUIDE.md
     73420  product/app/automation-framework/Cargo.lock
@@ -604,14 +609,14 @@
      5866  product/app/opt/michael-ide-deploy/server/test_p0_fixes.sh
      2326  product/app/overlay.html
    287507  product/app/package-lock.json
-     3260  product/app/package.json
+     3316  product/app/package.json
    204007  product/app/pnpm-lock.yaml
       128  product/app/pnpm-workspace.yaml
     22791  product/app/public/logo.png
     20109  product/app/remote-agent/michael-remote-agent.py
      7034  product/app/remote-agent/test_michael_remote_agent.py
     13337  product/app/scripts/audit-next-ipc.mjs
-    15027  product/app/scripts/build-signed.sh
+    15231  product/app/scripts/build-signed.sh
      3886  product/app/scripts/deploy-web.sh
      2198  product/app/scripts/dev-linker.sh
      6693  product/app/scripts/gen-brand-sprite.mjs
@@ -620,6 +625,7 @@
      3102  product/app/scripts/run-tests.mjs
      7008  product/app/scripts/setup-ci-signing-secrets.sh
      4602  product/app/scripts/setup-signing-cert.sh
+     3677  product/app/scripts/tool-contract-report.mjs
      1276  product/app/scripts/validate-release-version.mjs
     22783  product/app/scripts/verify-arch-boundaries.mjs
     11003  product/app/scripts/verify-ipc-contracts.mjs
@@ -629,21 +635,25 @@
      9040  product/app/server-f15-commission.patch
     85928  product/app/server-hardening.patch
   1035191  product/app/server-remove-stale-copies.patch
-    44082  product/app/src-next/app/App.tsx
-    17034  product/app/src-next/app/WindowFrame.tsx
-     2905  product/app/src-next/app/WorkbenchActions.tsx
+    44329  product/app/src-next/app/App.tsx
+    27523  product/app/src-next/app/WindowFrame.tsx
+     3478  product/app/src-next/app/WorkbenchActions.tsx
+     6653  product/app/src-next/app/agentLspPort.ts
      5349  product/app/src-next/app/assistantSessionState.ts
-    25057  product/app/src-next/app/bootstrap.ts
+    26895  product/app/src-next/app/bootstrap.ts
       342  product/app/src-next/app/brand.ts
-    43920  product/app/src-next/app/chatOrchestrator.ts
-     5665  product/app/src-next/app/chatOrchestratorHelpers.ts
+    41618  product/app/src-next/app/chatOrchestrator.ts
+     8625  product/app/src-next/app/chatOrchestratorHelpers.ts
      5347  product/app/src-next/app/chatOrchestratorPlan.ts
-     4622  product/app/src-next/app/desktopAgent.ts
-     1673  product/app/src-next/app/firstFrame.ts
-     1850  product/app/src-next/app/gatewayProbe.ts
+     3561  product/app/src-next/app/chatOrchestratorRequest.ts
+     4258  product/app/src-next/app/chatOrchestratorSession.ts
+     5339  product/app/src-next/app/chatOrchestratorStream.ts
+     5057  product/app/src-next/app/desktopAgent.ts
+     2522  product/app/src-next/app/firstFrame.ts
+     2517  product/app/src-next/app/gatewayProbe.ts
       480  product/app/src-next/app/layoutPreference.ts
-    10218  product/app/src-next/app/menus.ts
-     2237  product/app/src-next/app/runFile.ts
+    14294  product/app/src-next/app/menus.ts
+     2373  product/app/src-next/app/runFile.ts
     10270  product/app/src-next/app/runtimeWiring.ts
      6284  product/app/src-next/app/sessionHistory.ts
     12827  product/app/src-next/app/shortcuts.ts
@@ -656,15 +666,18 @@
     10944  product/app/src-next/core/desktop/updater.ts
      3467  product/app/src-next/core/events/eventBus.ts
       249  product/app/src-next/core/events/index.ts
-    15841  product/app/src-next/core/gateway/client.ts
-     8501  product/app/src-next/core/gateway/headers.ts
-     2145  product/app/src-next/core/gateway/index.ts
+    18506  product/app/src-next/core/gateway/client.ts
+     8855  product/app/src-next/core/gateway/headers.ts
+     2694  product/app/src-next/core/gateway/index.ts
      3141  product/app/src-next/core/gateway/msePolicy.ts
      3927  product/app/src-next/core/gateway/promptAssembler.ts
+     4206  product/app/src-next/core/gateway/redirectPolicy.ts
      4721  product/app/src-next/core/gateway/routes.ts
-     3087  product/app/src-next/core/gateway/runtimeAuth.ts
-     5724  product/app/src-next/core/gateway/sse.ts
-     3527  product/app/src-next/core/gateway/streamResume.ts
+     3905  product/app/src-next/core/gateway/runtimeAuth.ts
+     3798  product/app/src-next/core/gateway/runtimeProfile.ts
+     5737  product/app/src-next/core/gateway/sse.ts
+     6789  product/app/src-next/core/gateway/streamProtocol.ts
+     3932  product/app/src-next/core/gateway/streamResume.ts
      8924  product/app/src-next/core/gateway/types.ts
      4485  product/app/src-next/core/ipc/domains/ai.ts
      9998  product/app/src-next/core/ipc/domains/browser.ts
@@ -688,8 +701,8 @@
      2759  product/app/src-next/core/registry/contributions.ts
       597  product/app/src-next/core/registry/index.ts
      2573  product/app/src-next/core/registry/registry.ts
-     8413  product/app/src-next/core/security/commandNormalize.ts
-    16494  product/app/src-next/core/security/gates.ts
+    51582  product/app/src-next/core/security/commandNormalize.ts
+    23565  product/app/src-next/core/security/gates.ts
      1009  product/app/src-next/core/security/index.ts
      4497  product/app/src-next/core/security/secretRedaction.ts
        56  product/app/src-next/core/shortcuts/index.ts
@@ -700,16 +713,21 @@
      5399  product/app/src-next/core/storage/safeStorage.ts
     20477  product/app/src-next/core/storage/snapshotManager.ts
      2386  product/app/src-next/core/storage/userPaths.ts
-    29458  product/app/src-next/features/agent/desktopToolDispatch.ts
-    40267  product/app/src-next/features/agent/desktopToolExtraHandlers.ts
-    29693  product/app/src-next/features/agent/evidenceLedger.ts
-     2554  product/app/src-next/features/agent/index.ts
+     6880  product/app/src-next/features/agent/approvalPolicy.ts
+    37940  product/app/src-next/features/agent/desktopToolDispatch.ts
+    39889  product/app/src-next/features/agent/desktopToolExtraHandlers.ts
+    31326  product/app/src-next/features/agent/evidenceLedger.ts
+     3397  product/app/src-next/features/agent/index.ts
      4359  product/app/src-next/features/agent/machineTool.ts
+    33102  product/app/src-next/features/agent/priorityToolHandlers.ts
      4690  product/app/src-next/features/agent/receipts.ts
      2055  product/app/src-next/features/agent/subagentRequests.ts
-    25268  product/app/src-next/features/agent/subagentRuntime.ts
+    25494  product/app/src-next/features/agent/subagentRuntime.ts
      4535  product/app/src-next/features/agent/termtaskState.ts
-    21034  product/app/src-next/features/agent/toolLoop.ts
+    21851  product/app/src-next/features/agent/toolClassification.ts
+    30159  product/app/src-next/features/agent/toolContract.ts
+    35514  product/app/src-next/features/agent/toolLoop.ts
+     7875  product/app/src-next/features/agent/toolSchemas.ts
      6975  product/app/src-next/features/agentbar/AgentBar.tsx
      7553  product/app/src-next/features/agentbar/agentBarModel.ts
       436  product/app/src-next/features/agentbar/index.ts
@@ -734,11 +752,11 @@
     13486  product/app/src-next/features/chat/markdown/markdownParser.ts
      2494  product/app/src-next/features/chat/markdown/voiceStylePrompt.ts
      4386  product/app/src-next/features/chat/ui/ApprovalDialog.tsx
-    17932  product/app/src-next/features/chat/ui/AssistantHeader.tsx
-    19073  product/app/src-next/features/chat/ui/ChatComposer.tsx
+    18513  product/app/src-next/features/chat/ui/AssistantHeader.tsx
+    19210  product/app/src-next/features/chat/ui/ChatComposer.tsx
     13845  product/app/src-next/features/chat/ui/ChatStreamView.tsx
-     1468  product/app/src-next/features/chat/ui/ComposerOptions.tsx
-     1387  product/app/src-next/features/chat/ui/ExecutionModeOptions.tsx
+     1905  product/app/src-next/features/chat/ui/ComposerOptions.tsx
+     1284  product/app/src-next/features/chat/ui/ExecutionModeOptions.tsx
     23029  product/app/src-next/features/chat/ui/MessageBubble.tsx
      1266  product/app/src-next/features/chat/ui/PixelMascot.tsx
      1271  product/app/src-next/features/chat/ui/PlanExecutionAction.tsx
@@ -751,21 +769,27 @@
      1111  product/app/src-next/features/chat/ui/menuNavigation.ts
      6751  product/app/src-next/features/chat/ui/readingPreferences.ts
      1500  product/app/src-next/features/chat/ui/useChatStore.ts
+    10710  product/app/src-next/features/context/advisorTool.ts
     15630  product/app/src-next/features/context/autoHandoff.ts
+     5438  product/app/src-next/features/context/contextToolTypes.ts
+     3371  product/app/src-next/features/context/contextTools.ts
      2719  product/app/src-next/features/context/credentialScanner.ts
-     8970  product/app/src-next/features/context/defaultWave3Deps.ts
-     1329  product/app/src-next/features/context/index.ts
-    34156  product/app/src-next/features/context/wave3Host.ts
+    10750  product/app/src-next/features/context/defaultWave3Deps.ts
+     1964  product/app/src-next/features/context/index.ts
+     5921  product/app/src-next/features/context/memoryTools.ts
+    14607  product/app/src-next/features/context/skillTools.ts
+     5102  product/app/src-next/features/context/toolProtocol.ts
+    40964  product/app/src-next/features/context/wave3Host.ts
     26305  product/app/src-next/features/database/DatabasePanel.tsx
     20990  product/app/src-next/features/database/dbStore.ts
       886  product/app/src-next/features/database/index.ts
     20053  product/app/src-next/features/debug/DebugPanel.tsx
     21934  product/app/src-next/features/debug/debugStore.ts
       498  product/app/src-next/features/debug/index.ts
-    17311  product/app/src-next/features/diagnostics/DiagnosticsView.tsx
+    18561  product/app/src-next/features/diagnostics/DiagnosticsView.tsx
     18079  product/app/src-next/features/diagnostics/diagnosticsStore.ts
       726  product/app/src-next/features/diagnostics/index.ts
-    27490  product/app/src-next/features/editor/EditorPanel.tsx
+    27683  product/app/src-next/features/editor/EditorPanel.tsx
     14677  product/app/src-next/features/editor/dapClient.ts
       949  product/app/src-next/features/editor/defaultEditorPanel.ts
     15894  product/app/src-next/features/editor/editorStore.ts
@@ -773,8 +797,8 @@
     35442  product/app/src-next/features/editor/lspClient.ts
     15555  product/app/src-next/features/editor/lspSession.ts
     12418  product/app/src-next/features/editor/monacoLspBridge.ts
-    20667  product/app/src-next/features/extensions/ExtensionsMarketView.tsx
-    15238  product/app/src-next/features/extensions/MarketplaceSection.tsx
+    21416  product/app/src-next/features/extensions/ExtensionsMarketView.tsx
+    15484  product/app/src-next/features/extensions/MarketplaceSection.tsx
     11493  product/app/src-next/features/extensions/extensionsStore.ts
       938  product/app/src-next/features/extensions/index.ts
     12683  product/app/src-next/features/extensions/marketplaceStore.ts
@@ -784,21 +808,21 @@
      3566  product/app/src-next/features/git/gitParsers.ts
     36881  product/app/src-next/features/git/gitStore.ts
       546  product/app/src-next/features/git/index.ts
-    14763  product/app/src-next/features/mcp/McpLifecyclePanels.tsx
-    24495  product/app/src-next/features/mcp/McpSettingsView.tsx
+    14774  product/app/src-next/features/mcp/McpLifecyclePanels.tsx
+    26601  product/app/src-next/features/mcp/McpSettingsView.tsx
      1179  product/app/src-next/features/mcp/index.ts
      9004  product/app/src-next/features/mcp/mcpConfig.ts
      7105  product/app/src-next/features/mcp/mcpLifecycle.ts
     29993  product/app/src-next/features/mcp/mcpStore.ts
-    26828  product/app/src-next/features/memory/MemoryRulesView.tsx
+    28512  product/app/src-next/features/memory/MemoryRulesView.tsx
      3125  product/app/src-next/features/memory/credentialGuard.ts
       695  product/app/src-next/features/memory/index.ts
     30972  product/app/src-next/features/memory/memoryStore.ts
      3911  product/app/src-next/features/memory/types.ts
-    35915  product/app/src-next/features/models/ModelDialog.tsx
+    37961  product/app/src-next/features/models/ModelDialog.tsx
      1438  product/app/src-next/features/models/defaultModelsSettingsTab.ts
      1727  product/app/src-next/features/models/index.ts
-    17851  product/app/src-next/features/models/modelApiSync.ts
+    17952  product/app/src-next/features/models/modelApiSync.ts
     14414  product/app/src-next/features/models/modelDiscovery.ts
     19122  product/app/src-next/features/models/modelStore.ts
      4028  product/app/src-next/features/models/types.ts
@@ -810,10 +834,10 @@
      2749  product/app/src-next/features/preferences/uiStateStores.ts
       602  product/app/src-next/features/preferences/usePreferences.ts
      5799  product/app/src-next/features/preferences/windowMaterialSync.ts
-    16827  product/app/src-next/features/proxy/ProxyPanel.tsx
+    17596  product/app/src-next/features/proxy/ProxyPanel.tsx
       441  product/app/src-next/features/proxy/index.ts
     15229  product/app/src-next/features/proxy/proxyStore.ts
-    10813  product/app/src-next/features/rea/ReaPanel.tsx
+    11689  product/app/src-next/features/rea/ReaPanel.tsx
      1560  product/app/src-next/features/rea/defaultReaPlugin.ts
       928  product/app/src-next/features/rea/index.ts
      8418  product/app/src-next/features/rea/reaMcpBridge.ts
@@ -827,36 +851,39 @@
     29356  product/app/src-next/features/sessions/sessionsStore.ts
      6333  product/app/src-next/features/sessions/types.ts
      6758  product/app/src-next/features/settings/AboutTab.tsx
-     7205  product/app/src-next/features/settings/AgentTab.tsx
-    19319  product/app/src-next/features/settings/AppearanceTab.tsx
+     7260  product/app/src-next/features/settings/AgentTab.tsx
+    19357  product/app/src-next/features/settings/AppearanceTab.tsx
      8754  product/app/src-next/features/settings/ComputerTab.tsx
      4647  product/app/src-next/features/settings/EditorTab.tsx
      1947  product/app/src-next/features/settings/ExtensionsTab.tsx
-     9706  product/app/src-next/features/settings/GeneralTab.tsx
+     9942  product/app/src-next/features/settings/GeneralTab.tsx
       674  product/app/src-next/features/settings/InjectedSettingsTab.tsx
      4125  product/app/src-next/features/settings/LabsTab.tsx
      5525  product/app/src-next/features/settings/OfficeTab.tsx
-     4210  product/app/src-next/features/settings/PlaceholderTab.tsx
+     4349  product/app/src-next/features/settings/PlaceholderTab.tsx
      2476  product/app/src-next/features/settings/RoutingTab.tsx
-    13710  product/app/src-next/features/settings/SecurityTab.tsx
-    18058  product/app/src-next/features/settings/SettingsPage.tsx
-    17464  product/app/src-next/features/settings/SettingsSections.tsx
+    16765  product/app/src-next/features/settings/SecurityTab.tsx
+    19350  product/app/src-next/features/settings/SettingsPage.tsx
+    19525  product/app/src-next/features/settings/SettingsSections.tsx
      4223  product/app/src-next/features/settings/ShortcutsTab.css
-     6147  product/app/src-next/features/settings/ShortcutsTab.tsx
+     6439  product/app/src-next/features/settings/ShortcutsTab.tsx
     14824  product/app/src-next/features/settings/defaultSettingsTabs.ts
      2986  product/app/src-next/features/settings/generalPreferences.ts
-     3509  product/app/src-next/features/settings/index.ts
-    34261  product/app/src-next/features/settings/settingsModel.ts
+     3458  product/app/src-next/features/settings/index.ts
+     1963  product/app/src-next/features/settings/languagePreference.ts
+    23590  product/app/src-next/features/settings/settingsItemIndex.ts
+     6134  product/app/src-next/features/settings/settingsLocale.ts
+    39121  product/app/src-next/features/settings/settingsModel.ts
      8067  product/app/src-next/features/settings/settingsPrefs.ts
      6622  product/app/src-next/features/settings/types.ts
-    33092  product/app/src-next/features/sidebar/Sidebar.tsx
+    36252  product/app/src-next/features/sidebar/Sidebar.tsx
       826  product/app/src-next/features/sidebar/index.ts
      6906  product/app/src-next/features/sidebar/sessionGroups.ts
      5251  product/app/src-next/features/sidebar/timeGrouping.ts
-    14176  product/app/src-next/features/skills/SkillsSettingsView.tsx
+    15328  product/app/src-next/features/skills/SkillsSettingsView.tsx
       442  product/app/src-next/features/skills/index.ts
     13166  product/app/src-next/features/skills/skillsStore.ts
-    24038  product/app/src-next/features/ssh/SshPanel.tsx
+    25356  product/app/src-next/features/ssh/SshPanel.tsx
       493  product/app/src-next/features/ssh/index.ts
     23279  product/app/src-next/features/ssh/sshStore.ts
     21114  product/app/src-next/features/terminal/TerminalPanel.tsx
@@ -866,7 +893,7 @@
     27299  product/app/src-next/features/terminal/terminalStore.ts
      4865  product/app/src-next/features/terminal/termtaskStatus.ts
      9983  product/app/src-next/features/workbench/ReadingShowcase.tsx
-    20326  product/app/src-next/features/workbench/WorkbenchCanvas.tsx
+    21207  product/app/src-next/features/workbench/WorkbenchCanvas.tsx
      1751  product/app/src-next/features/workbench/defaultModes.ts
      1971  product/app/src-next/features/workbench/desktopState.ts
       476  product/app/src-next/features/workbench/index.ts
@@ -878,20 +905,28 @@
      5571  product/app/src-next/features/workflow/workflowLoader.ts
     19039  product/app/src-next/features/workflow/workflowParser.ts
     12492  product/app/src-next/features/workflow/workflowRunner.ts
-    31803  product/app/src-next/features/workspace/FileTreePanel.tsx
+    32093  product/app/src-next/features/workspace/FileTreePanel.tsx
       520  product/app/src-next/features/workspace/index.ts
      2221  product/app/src-next/features/workspace/types.ts
     20644  product/app/src-next/features/workspace/workspaceStore.ts
       297  product/app/src-next/index.html
-      859  product/app/src-next/main.tsx
+     1225  product/app/src-next/main.tsx
      3417  product/app/src-next/shared/ErrorBoundary.tsx
      2829  product/app/src-next/shared/disposable.ts
+      834  product/app/src-next/shared/i18n/index.ts
+     4565  product/app/src-next/shared/i18n/locales.ts
+    24564  product/app/src-next/shared/i18n/messages.en-US.ts
+    23616  product/app/src-next/shared/i18n/messages.zh-CN.ts
+     5602  product/app/src-next/shared/i18n/nlsPack.ts
+      914  product/app/src-next/shared/i18n/react.ts
+     5207  product/app/src-next/shared/i18n/store.ts
      8958  product/app/src-next/shared/icons/WorkbenchIcon.tsx
      1785  product/app/src-next/shared/icons/icons3d.ts
       335  product/app/src-next/shared/icons/index.ts
      1711  product/app/src-next/shared/icons/solarIcons.tsx
     43084  product/app/src-next/shared/icons/solarPaths.tsx
       458  product/app/src-next/shared/index.ts
+     8261  product/app/src-next/shared/settingsSearch.tsx
      1607  product/app/src-next/shared/ui/Badge.tsx
      3037  product/app/src-next/shared/ui/Button.tsx
     11249  product/app/src-next/shared/ui/ContextMenu.tsx
@@ -904,21 +939,21 @@
       244  product/app/src-next/shared/ui/cn.ts
      1055  product/app/src-next/shared/ui/index.ts
       438  product/app/src-next/styles/index.css
-     5030  product/app/src-next/styles/tokens.css
+     5331  product/app/src-next/styles/tokens.css
      6790  product/app/src-next/styles/workbench/appearance.css
-    46866  product/app/src-next/styles/workbench/cards.css
+    47217  product/app/src-next/styles/workbench/cards.css
     10587  product/app/src-next/styles/workbench/controls.css
-    23757  product/app/src-next/styles/workbench/ide.css
+    22989  product/app/src-next/styles/workbench/ide.css
      1381  product/app/src-next/styles/workbench/material.css
       131  product/app/src-next/styles/workbench/palette.css
      9047  product/app/src-next/styles/workbench/preferences.css
     19912  product/app/src-next/styles/workbench/reading.css
     37049  product/app/src-next/styles/workbench/settings.css
-    45377  product/app/src-next/styles/workbench/sidebar.css
-    28319  product/app/src-next/styles/workbench/workspace.css
-      145  product/app/src-next/vite-env.d.ts
+    46017  product/app/src-next/styles/workbench/sidebar.css
+    28387  product/app/src-next/styles/workbench/workspace.css
+      302  product/app/src-next/vite-env.d.ts
       787  product/app/src-next/workers/lazyHeavyModules.ts
-     1591  product/app/src-next/workers/monacoWorkers.ts
+     2101  product/app/src-next/workers/monacoWorkers.ts
      4594  product/app/src-tauri/Cargo.toml
      1595  product/app/src-tauri/Info.plist
     10087  product/app/src-tauri/build.rs
@@ -1019,10 +1054,10 @@
      2712  product/app/src-tauri/src/agent_runtime/v1.sql
       796  product/app/src-tauri/src/agent_runtime/v2.sql
      1973  product/app/src-tauri/src/agent_runtime/v3.sql
-   361795  product/app/src-tauri/src/ai.rs
+   361784  product/app/src-tauri/src/ai.rs
     58410  product/app/src-tauri/src/archive.rs
     18704  product/app/src-tauri/src/auth.rs
-    35323  product/app/src-tauri/src/automation.rs
+    36191  product/app/src-tauri/src/automation.rs
    212232  product/app/src-tauri/src/browser.rs
      6199  product/app/src-tauri/src/browser_diagnostics.rs
     10645  product/app/src-tauri/src/browser_download.rs
@@ -1037,7 +1072,7 @@
     20437  product/app/src-tauri/src/chat_mirror.rs
     27395  product/app/src-tauri/src/cleanup.rs
     29847  product/app/src-tauri/src/codebase_health.rs
-    11787  product/app/src-tauri/src/confidential.rs
+    11854  product/app/src-tauri/src/confidential.rs
      4307  product/app/src-tauri/src/config_io.rs
      4167  product/app/src-tauri/src/content_length_frame.rs
    240930  product/app/src-tauri/src/conversation_store.rs
@@ -1083,9 +1118,9 @@
     17674  product/app/src-tauri/src/image_location.rs
      7132  product/app/src-tauri/src/keychain_store.rs
    284822  product/app/src-tauri/src/knowledge.rs
-    55889  product/app/src-tauri/src/lib.rs
+    57702  product/app/src-tauri/src/lib.rs
     11634  product/app/src-tauri/src/lint.rs
-    12778  product/app/src-tauri/src/local_brain.rs
+    19872  product/app/src-tauri/src/local_brain.rs
     10918  product/app/src-tauri/src/local_crypto.rs
    104699  product/app/src-tauri/src/local_discovery.rs
     17794  product/app/src-tauri/src/location.rs
@@ -1101,8 +1136,8 @@
     70508  product/app/src-tauri/src/net.rs
     18816  product/app/src-tauri/src/net_guard.rs
    130540  product/app/src-tauri/src/office_xlsx.rs
-    41089  product/app/src-tauri/src/openlumind_agent.rs
-    24679  product/app/src-tauri/src/openlumind_browser.rs
+    41184  product/app/src-tauri/src/openlumind_agent.rs
+    24934  product/app/src-tauri/src/openlumind_browser.rs
     10216  product/app/src-tauri/src/openlumind_compat.rs
      5962  product/app/src-tauri/src/openlumind_ext.rs
      4520  product/app/src-tauri/src/openlumind_ext2.rs
@@ -1121,6 +1156,7 @@
     26853  product/app/src-tauri/src/public_data.rs
     31219  product/app/src-tauri/src/rea_module.rs
      3528  product/app/src-tauri/src/repos.rs
+    23667  product/app/src-tauri/src/runtime_profile.rs
       944  product/app/src-tauri/src/safelog.rs
     35247  product/app/src-tauri/src/sandbox.rs
     20370  product/app/src-tauri/src/secret_vault.rs
@@ -1146,8 +1182,8 @@
      5757  product/app/src-tauri/src/web_scaffold_python.rs
      6210  product/app/src-tauri/src/window_material.rs
       253  product/app/src-tauri/tauri.browser-bridge.conf.json
-     3067  product/app/src-tauri/tauri.conf.json
-      687  product/app/src-tauri/tauri.next.conf.json
+     3122  product/app/src-tauri/tauri.conf.json
+      736  product/app/src-tauri/tauri.next.conf.json
        57  product/app/src-tauri/tauri.package.conf.json
       316  product/app/src-tauri/tauri.release-source.conf.json
       363  product/app/src-tauri/tauri.source-check.conf.json
@@ -1473,6 +1509,7 @@
      3924  product/app/test/E2E-HARNESS-SPEC.md
      5592  product/app/test/acceptance-contract-derived.test.mjs
      6315  product/app/test/adaptive-layout.test.mjs
+    34749  product/app/test/agent-approval-policy.test.mjs
      6394  product/app/test/agent-collaboration.test.mjs
      9490  product/app/test/agent-mainlink.test.mjs
    126713  product/app/test/agent-runtime-evidence.test.mjs
@@ -1484,6 +1521,16 @@
     15968  product/app/test/app-skin.test.mjs
     17368  product/app/test/arch-boundaries.test.mjs
     34014  product/app/test/ask-user-card.test.mjs
+     2060  product/app/test/audit-A-security-hardening.test.mjs
+    19300  product/app/test/audit-A2-command-normalize.test.mjs
+    29120  product/app/test/audit-A3-terminal-classification.test.mjs
+    55300  product/app/test/audit-E2-tool-contract.test.mjs
+    16751  product/app/test/audit-E63-tool-schemas.test.mjs
+    23666  product/app/test/audit-K3-gate-request.test.mjs
+    33527  product/app/test/audit-N-approval-context-integration.test.mjs
+    38843  product/app/test/audit-N2-desktop-project-context.test.mjs
+    20635  product/app/test/audit-Q-joint.test.mjs
+    43395  product/app/test/audit-R-integration.test.mjs
      4912  product/app/test/audit-next-ipc.test.mjs
      6602  product/app/test/automation-browser.test.mjs
      1052  product/app/test/automation-hint.test.mjs
@@ -1515,7 +1562,7 @@
      5889  product/app/test/chat-attachments.test.mjs
     13928  product/app/test/chat-cards-markdown.test.mjs
      7812  product/app/test/chat-history-window.test.mjs
-    38455  product/app/test/chat-orchestrator.test.mjs
+    42094  product/app/test/chat-orchestrator.test.mjs
      3733  product/app/test/chat-title.test.mjs
      7462  product/app/test/cleaner.test.mjs
      3230  product/app/test/clipped-read-must-update-the-ledger.test.mjs
@@ -1529,6 +1576,7 @@
     19025  product/app/test/context-compaction-replay.test.mjs
     19941  product/app/test/context-parts.test.mjs
      7080  product/app/test/context-usage.test.mjs
+    37895  product/app/test/context-wave3-tools.test.mjs
     19843  product/app/test/control-glow.test.mjs
      2367  product/app/test/core-capture.test.mjs
      8553  product/app/test/core-memory.test.mjs
@@ -1583,13 +1631,16 @@
      4890  product/app/test/forgot-flow.test.mjs
      7284  product/app/test/gate-session.test.mjs
     29627  product/app/test/gate-tristate.test.mjs
-    22941  product/app/test/gateway-client.test.mjs
+    33159  product/app/test/gateway-client.test.mjs
      3898  product/app/test/gateway-inflight-not-rate-limit.test.mjs
+    10727  product/app/test/gateway-redirect-security.test.mjs
+     9285  product/app/test/gateway-terminal-next.test.mjs
     17158  product/app/test/git-browser-bridge.test.mjs
      4560  product/app/test/github-repo-credentials.test.mjs
      4724  product/app/test/growth-signals.test.mjs
      7534  product/app/test/harness-nudge-gate.test.mjs
      2739  product/app/test/harvested-subagent-report-must-reach-someone.test.mjs
+     7179  product/app/test/helpers/browser.mjs
     18515  product/app/test/helpers/source.mjs
     10392  product/app/test/hover-doc.test.mjs
      5329  product/app/test/idle-progress.test.mjs
@@ -1638,23 +1689,26 @@
      4030  product/app/test/model-pick-route.test.mjs
     12911  product/app/test/model-resume.test.mjs
      3841  product/app/test/model-text.test.mjs
-    17487  product/app/test/models-agentbar.test.mjs
+    17709  product/app/test/models-agentbar.test.mjs
     12960  product/app/test/models-runtime-sync.test.mjs
      6701  product/app/test/monaco-nls.test.mjs
     10698  product/app/test/mse-interop.test.mjs
      2313  product/app/test/mse-sync.test.mjs
      7728  product/app/test/multi-tab-chat.test.mjs
      5252  product/app/test/native-error-copy.test.mjs
-     5898  product/app/test/next-track-build.test.mjs
+    23543  product/app/test/next-formal-gate.test.mjs
+    17230  product/app/test/next-isolation.test.mjs
+    21067  product/app/test/next-locale.test.mjs
+     6753  product/app/test/next-track-build.test.mjs
      3411  product/app/test/no-baseline-is-not-a-zero-baseline.test.mjs
      3509  product/app/test/no-op-tool-load-must-not-evict.test.mjs
      9867  product/app/test/no-ritual-closing.test.mjs
      6720  product/app/test/nudge-floor.test.mjs
      6816  product/app/test/nudge-manager.test.mjs
-     8749  product/app/test/offline-gate-hygiene.test.mjs
+    20558  product/app/test/offline-gate-hygiene.test.mjs
      5278  product/app/test/opener-fold-idempotent.test.mjs
      9516  product/app/test/orchestration-reach.test.mjs
-    55836  product/app/test/p3-loopback-e2e.test.mjs
+    57069  product/app/test/p3-loopback-e2e.test.mjs
     21966  product/app/test/p4-lsp-git.test.mjs
     17625  product/app/test/p4-mcp-extensions.test.mjs
     24498  product/app/test/p4-sessions-diagnostics-tools.test.mjs
@@ -1673,13 +1727,14 @@
      5158  product/app/test/plan-execute-switches-to-agent.test.mjs
      6842  product/app/test/plan-is-model-decided.test.mjs
     13135  product/app/test/plan-mode-is-offered-not-forced.test.mjs
-    26297  product/app/test/plan-mode-next.test.mjs
+    26531  product/app/test/plan-mode-next.test.mjs
      6281  product/app/test/plan-reconcile.test.mjs
      8887  product/app/test/plan-step-kind.test.mjs
      6562  product/app/test/plan-tab-throttle.test.mjs
     16133  product/app/test/preferences-storage.test.mjs
    114991  product/app/test/prefix-cache.test.mjs
      5181  product/app/test/prefix-stability.test.mjs
+     9061  product/app/test/preview-port-separation.test.mjs
      5814  product/app/test/project-files-walk-parallel.test.mjs
      3883  product/app/test/project-hints-probe-in-parallel.test.mjs
     22927  product/app/test/project-lint.test.mjs
@@ -1713,14 +1768,17 @@
      2718  product/app/test/search-augment.test.mjs
      8032  product/app/test/search-tools-routing.test.mjs
     28500  product/app/test/search-workflow-tools.test.mjs
+     5123  product/app/test/security-approval-settings.test.mjs
     17014  product/app/test/selection-drag.test.mjs
      5486  product/app/test/self-gateway-l0.test.mjs
      4921  product/app/test/semantic-profile-survives.test.mjs
     14218  product/app/test/semantic-profile.test.mjs
      8370  product/app/test/session-picker.test.mjs
-    15281  product/app/test/sessions-store.test.mjs
+    15900  product/app/test/sessions-store.test.mjs
+    23134  product/app/test/settings-item-search.test.mjs
     20897  product/app/test/settings-mcp-skills.test.mjs
-    14339  product/app/test/settings-page.test.mjs
+    14550  product/app/test/settings-page.test.mjs
+    14331  product/app/test/settings-search-next.test.mjs
     20885  product/app/test/shortcuts-tab.test.mjs
      4266  product/app/test/sidecar-freshness.test.mjs
     33988  product/app/test/skill-catalog.test.mjs
@@ -1733,7 +1791,7 @@
     26734  product/app/test/skills.test.mjs
     10543  product/app/test/slash-menu.test.mjs
     17457  product/app/test/source-helper.test.mjs
-     4341  product/app/test/source-release-wiring.test.mjs
+     4725  product/app/test/source-release-wiring.test.mjs
     11425  product/app/test/stack-table.test.mjs
      8739  product/app/test/startup-and-input-latency.test.mjs
      5240  product/app/test/stop-when-done-and-drop-stale-plan.test.mjs
@@ -1774,7 +1832,10 @@
      3802  product/app/test/turn-result-cap-is-calibrated.test.mjs
     13540  product/app/test/ui-4b-assistant.test.mjs
      6207  product/app/test/ui-click-action-lists.test.mjs
-     7912  product/app/test/ui-p2-fixes.test.mjs
+     8491  product/app/test/ui-p2-fixes.test.mjs
+      311  product/app/test/ui7-harness/index.html
+     4575  product/app/test/ui7-harness/main.tsx
+    33132  product/app/test/ui7-interaction.test.mjs
      3290  product/app/test/ui7d-workbench.test.mjs
     14577  product/app/test/user-priors.test.mjs
     21935  product/app/test/user-rules.test.mjs
@@ -1795,7 +1856,7 @@
     16312  product/app/test/window-permissions.test.mjs.mirror
      4511  product/app/test/wire-protocol.test.mjs
    206125  product/app/test/wiring.test.mjs
-    20494  product/app/test/workbench-sidebar.test.mjs
+    20706  product/app/test/workbench-sidebar.test.mjs
     12767  product/app/test/workflow-engine.test.mjs
     11245  product/app/test/workspace-store.test.mjs
     23903  product/app/test/write-facts.test.mjs
@@ -1803,7 +1864,7 @@
      5295  product/app/test_growth_integration.mjs
       525  product/app/tsconfig.next.json
     20028  product/app/vite.config.js
-     5098  product/app/vite.next.config.ts
+     5296  product/app/vite.next.config.ts
       514  product/app/website/.gitignore
      1484  product/app/website/index.html
    118491  product/app/website/package-lock.json
@@ -1901,7 +1962,7 @@
      2165  product/local_brain_gateway/README.md
      6100  product/local_brain_gateway/agent_health.py
     11422  product/local_brain_gateway/agent_policy.py
-   136313  product/local_brain_gateway/brain.py
+   136807  product/local_brain_gateway/brain.py
      5602  product/local_brain_gateway/bundled_skills/README.md
       768  product/local_brain_gateway/bundled_skills/adaptive/.mrdayone-skill.json
     11357  product/local_brain_gateway/bundled_skills/adaptive/LICENSE.txt
@@ -3403,7 +3464,7 @@
       341  product/logo/_source/pdf.sh
      2776  product/logo/_source/render.sh
      1868  product/logo/_source/wordmark.py
-     2145  product/openlumind_browser/bridge_registration.py
+    24635  product/openlumind_browser/bridge_registration.py
     19218  product/openlumind_browser/extension/background.js
     14792  product/openlumind_browser/extension/icons/128.png
       769  product/openlumind_browser/extension/icons/16.png
@@ -3412,11 +3473,12 @@
      1126  product/openlumind_browser/extension/manifest.json
      1079  product/openlumind_browser/extension/popup.html
      1147  product/openlumind_browser/extension/popup.js
-    11806  product/openlumind_browser/native_host.py
-      286  product/openlumind_browser/native_host_wrapper.sh
-     2620  product/openlumind_browser/test_bundled_host.py
+    16829  product/openlumind_browser/native_host.py
+      874  product/openlumind_browser/native_host_wrapper.sh
+     2848  product/openlumind_browser/test_bundled_host.py
     13129  product/openlumind_browser/test_extension.mjs
      8991  product/openlumind_browser/test_native_host.py
+    42594  product/openlumind_browser/test_next_bridge.py
      5368  product/recon/agent_catalog/test_catalog.py
      5244  product/recon/agent_journal/bridge.mjs
      9328  product/recon/agent_policy/stream_timing.py
@@ -3437,7 +3499,7 @@
      7477  product/recon/agent_runtime/greeting.py
      1993  product/recon/agent_runtime/ipc.js
      3939  product/recon/agent_runtime/layout.py
-    14167  product/recon/agent_runtime/rollback.mjs
+    16910  product/recon/agent_runtime/rollback.mjs
      1878  product/recon/agent_runtime/round_adapter.js
     26670  product/recon/agent_runtime/rounds.mjs
      3901  product/recon/agent_runtime/rust_capture.py
@@ -3447,7 +3509,7 @@
      9414  product/recon/agent_runtime/stop_tools_ui.py
      9866  product/recon/agent_runtime/stop_ui.py
      5159  product/recon/agent_runtime/stream_ui.py
-    10274  product/recon/agent_runtime/test_runtime.py
+    13227  product/recon/agent_runtime/test_runtime.py
      4819  product/recon/agent_runtime/wire_ui.py
       897  product/recon/app_run/app_run.py
       673  product/recon/app_run/test_app_run.py
@@ -3462,6 +3524,7 @@
     13902  product/recon/bootstrap2/test_bootstrap.py
      1585  product/recon/brand2/test_brand.py
      9748  product/recon/browser_ext/mock_harness.mjs
+      361  product/recon/browser_ext/test_next_bridge.py
       455  product/recon/browser_ext/test_openlumind_native_host.py
      4957  product/recon/browser_v3/ready.py
      2105  product/recon/browser_v3/test_browser_v3.py
@@ -3473,7 +3536,7 @@
      1703  product/recon/clipboard/test_clipboard_files.py
      1938  product/recon/computer_lock2/computer_lock.py
      1667  product/recon/computer_lock2/test_computer_lock.py
-    33848  product/recon/contracts/test_cross_layer_contracts.py
+    37548  product/recon/contracts/test_cross_layer_contracts.py
      1453  product/recon/crash_log/crash_log.py
      1197  product/recon/crash_log/test_crash_log.py
      5014  product/recon/db/db_sql.py
@@ -3598,7 +3661,7 @@
      2143  product/recon/repos/repos.py
      2762  product/recon/repos/test_repos.py
      1771  product/recon/run_all.sh
-     5220  product/recon/run_offline.sh
+     5298  product/recon/run_offline.sh
      1468  product/recon/runtime_auth/mutation_check.py
     16011  product/recon/runtime_auth/test_gateway_security.py
      5849  product/recon/runtime_auth/test_runtime_auth.py
@@ -3645,9 +3708,9 @@
      4585  product/recon/ui_clone2/test_ui_clone.py
     11024  product/recon/ui_clone2/ui_clone.py
     14284  product/recon/wave2/test_agent_ecosystem.py
-      880  product/recon/wave3_browser/check_composition.py
+      972  product/recon/wave3_browser/check_composition.py
      1384  product/recon/wave3_browser/run.py
-     5191  product/recon/wave3_browser/test_cookie_tool.py
+    10610  product/recon/wave3_browser/test_cookie_tool.py
      2281  product/recon/wave3_browser/test_owner_bridge.py
      1924  product/recon/wave3_code_quality/verify_delivery.py
      5963  product/recon/wave3_context/extract_skills.py
@@ -3656,7 +3719,7 @@
     16617  product/recon/wave3_context/test_context.py
      4996  product/recon/wave3_context/test_host_security.py
      5017  product/recon/wave3_context/test_skills.py
-     3738  product/recon/wave3_integration/test_patch_composition.py
+    11497  product/recon/wave3_integration/test_patch_composition.py
      4328  product/recon/web_scaffold2/test_web_scaffold.py
      6577  product/recon/web_scaffold2/web_scaffold.py
      4524  product/reference/office-templates/README.md
@@ -3770,7 +3833,7 @@
      6012  product/scripts/browser_v3_evidence.py
      4531  product/scripts/browser_v3_roundtrip.py
     19512  product/scripts/build_brain.py
-     2844  product/scripts/build_next_app.sh
+     6603  product/scripts/build_next_app.sh
      1321  product/scripts/build_source_frontend.sh
      3415  product/scripts/chrome_ext_load.py
      3625  product/scripts/clean_app_backups.sh
@@ -3783,10 +3846,12 @@
      2709  product/scripts/gen_openlumind_extension.py
      2525  product/scripts/handoff_live_probe.py
      2257  product/scripts/install_and_clean.sh
-    10079  product/scripts/install_app.sh
+    11179  product/scripts/install_app.sh
       709  product/scripts/install_browser_bridge.py
      4713  product/scripts/isolate_identity.py
      2193  product/scripts/modelctl.py
+      709  product/scripts/next_acceptance.txt
+     3237  product/scripts/next_acceptance_gate.sh
      3103  product/scripts/point_app_to_local.py
       551  product/scripts/prepare_context_dist.sh
      2666  product/scripts/prompt_v3_oracle/Cargo.lock
@@ -4525,8 +4590,8 @@
      1084  website/index.html
     87242  website/package-lock.json
       645  website/package.json
-    15522  website/public/INDEX.md
-     1280  website/public/PRODUCT.md
+    16986  website/public/INDEX.md
+     1755  website/public/PRODUCT.md
     19591  website/public/apple-touch-icon.png
      2001  website/public/design/README.md
      1430  website/public/favicon-32.png

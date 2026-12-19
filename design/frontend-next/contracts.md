@@ -1,6 +1,6 @@
 ---
 status: active
-verified_at: 2026-12-19
+verified_at: 2026-12-20
 source_of_truth: product/app/src-next/core/
 ---
 
@@ -15,7 +15,7 @@ source_of_truth: product/app/src-next/core/
   - [`types.generated.ts`](../../product/app/src-next/core/ipc/types.generated.ts)：命令入参/出参 TypeScript 类型定义。
 - **领域封装**：[`core/ipc/domains/`](../../product/app/src-next/core/ipc/domains/) 按业务域（`ai`、`browser`、`conversation`、`delivery`、`git`、`knowledge`、`mcp`、`security`、`system`、`terminal`、`window`、`workspace`）暴露语义化强类型函数，经 [`invoke.ts`](../../product/app/src-next/core/ipc/invoke.ts) 与 [`transport.ts`](../../product/app/src-next/core/ipc/transport.ts) 透传至 Tauri 宿主。
 - **双向一致性门禁**：[`verify-ipc-contracts.mjs`](../../product/app/scripts/verify-ipc-contracts.mjs)（`npm run verify:ipc`）在每次校验时比对 Rust 源码与生成清单：Rust 新增/删除/改名命令而未重新生成时直接报错阻断。
-- **覆盖口径分列（2026-12-19 @ `2e35dbbd`）**：`verify:ipc` 的 **556/556** 只证明契约注册与生成清单一致；`audit-next-ipc.mjs` 统计的 **231/556（41.5%）** 是 `src-next/` 业务静态调用点（本轮新增 1 条为 `office_addin_status`，UI-7A `2dbf8638` 接入；`unresolved` 2 处动态转发不计入），不等于运行时覆盖。Agent 可调用的工具面为 **13/92（14.1%）** 完整实现（`browser` 58 action 缺 38，78 个工具未实现），与 IPC 数字分列；**不得把 231/556 说成全产品覆盖**。完整明细见 [parity-gap-audit.md](parity-gap-audit.md)。
+- **覆盖口径分列（2026-12-20 @ `a03db25c`，基线 `2e35dbbd`；本地隔离候选，未合回/未推送/未安装，正式门禁 `pending`）**：`verify:ipc` 的 **556/556** 只证明契约注册与生成清单一致；`audit-next-ipc.mjs` 实测候选静态业务调用 **234/556（42.1%）**，较历史基线 `2e35dbbd` 的 **231/556（41.5%）** 新增 `git_stash`/`git_stash_list`/`git_stash_pop` 3 条、0 移除，剩余 **322**（`unresolved` 2 处动态转发不计入），**不等于运行时、真机或全产品覆盖**。`tool-contract-report.mjs` 现行契约分级 **92 = 完整 8 + 部分 15 + 缺失 69**（Agent 默认 23 / 关顾问 22 / Plan 12 / Ask 0，`loadable=0`）；审核时 `tool-parity.mjs` 的 **13/92（14.1%）** 完整实现是不同口径，历史数字保留作对照，不得与 8/15/69 混用。完整明细见 [parity-gap-audit.md](parity-gap-audit.md)。
 
 ## 2. 8787 本地网关 8 模块解耦客户端
 
