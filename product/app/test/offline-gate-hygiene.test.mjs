@@ -101,8 +101,31 @@ test("run_offline.sh selects the same pure-source suite with or without a stale 
   assert.ok(Number(combinedFloor[1]) >= 1072, `assertion floor lowered: ${combinedFloor[1]}`);
 });
 
-test("active offline tests no longer pull in archived legacy patch modules or the retired dist", () => {
+// 源码文本断言先剥注释：注释常逐字引用被修掉的旧路径，不剥会让“不得出现”的断言失真。
+function stripComments(text, kind) {
+  if (kind === "py" || kind === "sh") {
+    return text
+      .replace(/'''[\s\S]*?'''|"""[\s\S]*?"""/g, "")
+      .replace(/(^|[^\\])#[^\n]*/g, "$1");
+  }
+  return text
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/(^|[^:"'`])\/\/[^\n]*/g, "$1");
+}
+
+test("active offline chain does not execute archived legacy patch modules or the retired dist", () => {
   const read = (rel) => readFileSync(join(REPO_ROOT, rel), "utf8");
+  const code = (rel, kind) => stripComments(read(rel), kind);
+  const assertNoArchiveExecution = (rel, kind) => {
+    const text = code(rel, kind);
+    assert.doesNotMatch(
+      text,
+      /\bdesign\b[^\n]{0,40}\barchive\b|\blegacy-frontend-patch\b|\bol_model_dialog\b|\bol_context_wave3\b|\bpatch_browser_wave3\b|\bpatch_context_wave3\b/i,
+      `${rel} must not reference archived legacy patch code`,
+    );
+    assert.doesNotMatch(text, /app[\\/]dist[\\/]assets/, `${rel} must not read the retired dist`);
+  };
+
   const crossLayer = read("product/recon/contracts/test_cross_layer_contracts.py");
   assert.doesNotMatch(crossLayer, /import\s+test_dist_wiring/);
   assert.doesNotMatch(crossLayer, /import\s+patch_dist_wiring/);
@@ -111,23 +134,55 @@ test("active offline tests no longer pull in archived legacy patch modules or th
   assert.doesNotMatch(crossLayer, /sys\.path\.insert\(\s*0,\s*str\(PRODUCT\s*\/\s*"release"\s*\/\s*"frontend"\)\)/);
   assert.doesNotMatch(crossLayer, /has_dist\s*=\s*\(DIST\s*\/\s*"assets"\)\.is_dir\(\)/);
 
-  const runtime = read("product/recon/agent_runtime/test_runtime.py");
+  assertNoArchiveExecution("product/recon/run_offline.sh", "sh");
+  assertNoArchiveExecution("product/recon/agent_runtime/test_runtime.py", "py");
+  const runtime = code("product/recon/agent_runtime/test_runtime.py", "py");
   assert.doesNotMatch(runtime, /\(PRODUCT\s*\/\s*['"]app\/dist['"]\)\.is_dir\(\)/);
   assert.match(runtime, /recon\/agent_runtime\/rollback\.mjs/);
   assert.match(runtime, /recon\/agent_runtime\/rounds\.mjs/);
 
-  const rounds = read("product/recon/agent_runtime/rounds.mjs");
-  assert.doesNotMatch(rounds, /app\/dist\/assets/);
+  assertNoArchiveExecution("product/recon/agent_runtime/rounds.mjs", "js");
+  const rounds = code("product/recon/agent_runtime/rounds.mjs", "js");
   assert.match(rounds, /release\/frontend\/agent\/runtime\.js/);
+  assert.match(rounds, /release\/frontend\/agent\/journal\.js/);
 
-  const rollback = read("product/recon/agent_runtime/rollback.mjs");
-  assert.doesNotMatch(rollback, /app\/dist\/assets/);
-  assert.match(rollback, /design\/archive\/legacy-frontend-patch\/scripts\/ol_model_dialog\.js/);
-  assert.match(rollback, /design\/archive\/legacy-frontend-patch\/scripts\/ol_context_wave3\.js/);
-  assert.match(rollback, /release\/frontend\/agent/);
+  // 回退/用户保存/取消/冲突场景只能针对受维护的实现或契约（优先 Next），不得再加载归档旧脚本，
+  // 也不得用 data: URL 改写归档脚本的导入后执行。
+  assertNoArchiveExecution("product/recon/agent_runtime/rollback.mjs", "js");
+  const rollback = code("product/recon/agent_runtime/rollback.mjs", "js");
+  assert.doesNotMatch(rollback, /data:text\/javascript/i);
+  assert.match(rollback, /src-next\/features\/agent/);
+  assert.match(rollback, /createEvidenceLedger/);
+  assert.match(rollback, /runToolLoop/);
 
-  const waveRun = read("product/recon/wave3_browser/run.py");
-  const waveCompose = read("product/recon/wave3_browser/check_composition.py");
-  assert.doesNotMatch(waveRun, /product\/release\/frontend\/patch_browser_wave3\.py/);
-  assert.doesNotMatch(waveCompose, /product\/release\/frontend\/patch_browser_wave3\.py/);
+  // wave3_browser 的历史补丁检查已与活动链分开：旧 dist 补丁检查入口只拒绝，不再执行归档补丁。
+  assertNoArchiveExecution("product/recon/wave3_browser/run.py", "py");
+  assertNoArchiveExecution("product/recon/wave3_browser/check_composition.py", "py");
+  const waveRun = code("product/recon/wave3_browser/run.py", "py");
+  assert.doesNotMatch(waveRun, /commands\.append\(\s*\[sys\.executable,\s*['"][^'"]*(?:patch|archive)/i);
+  const waveCompose = code("product/recon/wave3_browser/check_composition.py", "py");
+  assert.doesNotMatch(waveCompose, /importlib|spec_from_file_location|exec_module|subprocess/);
+});
+
+test("retired wave3_browser patch-check entrypoints refuse instead of executing archived patches", (t) => {
+  const probe = spawnSync("python3", ["-c", "pass"], { encoding: "utf8" });
+  if (probe.error || probe.status !== 0) {
+    t.skip("python3 is not available");
+    return;
+  }
+  const compose = spawnSync(
+    "python3",
+    ["-B", join(REPO_ROOT, "product", "recon", "wave3_browser", "check_composition.py")],
+    { cwd: REPO_ROOT, encoding: "utf8" },
+  );
+  assert.equal(compose.status, 2, compose.stderr);
+  assert.match(compose.stderr, /retired/);
+
+  const run = spawnSync(
+    "python3",
+    ["-B", join(REPO_ROOT, "product", "recon", "wave3_browser", "run.py"), "--check-dist"],
+    { cwd: REPO_ROOT, encoding: "utf8" },
+  );
+  assert.equal(run.status, 2, run.stderr);
+  assert.match(run.stderr, /retired/);
 });

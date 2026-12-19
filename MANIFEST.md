@@ -1,6 +1,6 @@
 # MANIFEST — 全量文件清单（自动生成，勿手改）
 
-> 生成 2026-12-19T22:00:50 · git 跟踪 **4401** 个文件 · 未跟踪/在办 **0** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
+> 生成 2026-12-19T22:20:51 · git 跟踪 **4401** 个文件 · 未跟踪/在办 **0** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
 
 
 ## A. 按目录分组（git 跟踪文件数 / 体量）
@@ -19,13 +19,13 @@
 | `design/status` | 15 | 369 KiB |
 | `product/.dockerignore` | 1 | 0 KiB |
 | `product/README.md` | 1 | 1 KiB |
-| `product/app` | 1378 | 35167 KiB |
+| `product/app` | 1378 | 35169 KiB |
 | `product/docker` | 2 | 1 KiB |
 | `product/ide` | 1 | 36 KiB |
 | `product/local_brain_gateway` | 1394 | 12054 KiB |
 | `product/logo` | 111 | 8603 KiB |
 | `product/openlumind_browser` | 14 | 81 KiB |
-| `product/recon` | 242 | 1295 KiB |
+| `product/recon` | 242 | 1304 KiB |
 | `product/reference` | 6 | 10 KiB |
 | `product/release` | 96 | 1026 KiB |
 | `product/runtime` | 2 | 1 KiB |
@@ -34,7 +34,7 @@
 | `product/tools` | 28 | 136 KiB |
 | `tools` | 3 | 15 KiB |
 | `website` | 60 | 4096 KiB |
-| `（根目录文件）` | 11 | 324 KiB |
+| `（根目录文件）` | 11 | 346 KiB |
 
 ## B. 按扩展名（git 跟踪）
 
@@ -160,7 +160,7 @@
 ### MANIFEST.md/  (1 files)
 
 ```
-   302563  MANIFEST.md
+   324834  MANIFEST.md
 ```
 
 ### PRODUCT.md/  (1 files)
@@ -1651,7 +1651,7 @@
      9867  product/app/test/no-ritual-closing.test.mjs
      6720  product/app/test/nudge-floor.test.mjs
      6816  product/app/test/nudge-manager.test.mjs
-     6222  product/app/test/offline-gate-hygiene.test.mjs
+     8749  product/app/test/offline-gate-hygiene.test.mjs
      5278  product/app/test/opener-fold-idempotent.test.mjs
      9516  product/app/test/orchestration-reach.test.mjs
     55836  product/app/test/p3-loopback-e2e.test.mjs
@@ -3437,7 +3437,7 @@
      7477  product/recon/agent_runtime/greeting.py
      1993  product/recon/agent_runtime/ipc.js
      3939  product/recon/agent_runtime/layout.py
-     4810  product/recon/agent_runtime/rollback.mjs
+    14167  product/recon/agent_runtime/rollback.mjs
      1878  product/recon/agent_runtime/round_adapter.js
     26670  product/recon/agent_runtime/rounds.mjs
      3901  product/recon/agent_runtime/rust_capture.py
@@ -3447,7 +3447,7 @@
      9414  product/recon/agent_runtime/stop_tools_ui.py
      9866  product/recon/agent_runtime/stop_ui.py
      5159  product/recon/agent_runtime/stream_ui.py
-    10192  product/recon/agent_runtime/test_runtime.py
+    10274  product/recon/agent_runtime/test_runtime.py
      4819  product/recon/agent_runtime/wire_ui.py
       897  product/recon/app_run/app_run.py
       673  product/recon/app_run/test_app_run.py
@@ -3645,8 +3645,8 @@
      4585  product/recon/ui_clone2/test_ui_clone.py
     11024  product/recon/ui_clone2/ui_clone.py
     14284  product/recon/wave2/test_agent_ecosystem.py
-     1891  product/recon/wave3_browser/check_composition.py
-     1161  product/recon/wave3_browser/run.py
+      880  product/recon/wave3_browser/check_composition.py
+     1384  product/recon/wave3_browser/run.py
      5191  product/recon/wave3_browser/test_cookie_tool.py
      2281  product/recon/wave3_browser/test_owner_bridge.py
      1924  product/recon/wave3_code_quality/verify_delivery.py

@@ -43,9 +43,10 @@ def main():
     """按独立测试组计数。未要求浏览器时不把 Chrome 场景计入通过数。"""
     suites = [('app/test/agent-runtime-evidence.test.mjs', 33), ('recon/agent_journal/bridge.mjs', 2),
               ('app/test/wave3-context-host.test.mjs', 25), ('app/test/wave2-health.test.mjs', 12),
-              ('recon/agent_runtime/rollback.mjs', 4), ('recon/agent_runtime/rounds.mjs', 12)]
-    # 旧 app/dist 已于 Phase 4-B2 退役，两个宿主回归直接读归档源码 / release/frontend/agent，
-    # 不再探测 `app/dist`：否则开发机上残留的旧 dist 会改变跑的用例集合与断言数（P1-3）。
+              ('recon/agent_runtime/rollback.mjs', 5), ('recon/agent_runtime/rounds.mjs', 12)]
+    # 旧 app/dist 已于 Phase 4-B2 退役：rollback.mjs 验证 Next 账本/工具循环的回退重验契约，
+    # rounds.mjs 读受维护的 release/frontend/agent 运行控制器；两者都不探测 `app/dist`，
+    # 否则开发机上残留的旧 dist 会改变跑的用例集合与断言数（P1-3）。
     browser = os.environ.get('OPENLUMIND_CHAT_E2E', '0')
     if browser not in ('0', '1'):
         raise ValueError('OPENLUMIND_CHAT_E2E must be 0 or 1')
