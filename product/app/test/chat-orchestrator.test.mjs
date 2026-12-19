@@ -929,7 +929,7 @@ test("Ask 按聊天请求发送，即使模型仍请求工具也不会执行桌�
       tool_calls: [{ index: 0, id: "ask_probe", function: { name: "machine", arguments: '{"action":"overview"}' } }],
     } : { content: "收到" };
     writeSseChunk(res, { choices: [{ delta }] });
-    res.end("data: [DONE]\\n\\n");
+    res.end("data: [DONE]\n\n");
   });
   const chat = new ChatOrchestrator({
     sessionId: "execution", initialStore: createSyncStore("execution"),
@@ -949,6 +949,100 @@ test("Ask 按聊天请求发送，即使模型仍请求工具也不会执行桌�
     assert.deepEqual(requests, ["chat", "agent"]);
   } finally {
     chat.dispose();
+    await server.close();
+  }
+});
+
+test("干净 EOF 且缺少 [DONE] 的聊天流不得报成功", async () => {
+  let resumeCalls = 0;
+  const server = await startMockGateway(async (req, res) => {
+    if (req.url === "/v1/stream/resume") {
+      resumeCalls += 1;
+      res.writeHead(404, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: { message: "not found" } }));
+      return;
+    }
+    res.writeHead(200, {
+      "Content-Type": "text/event-stream",
+      "x-ide-stream-resume": "0",
+    });
+    writeSseChunk(res, { choices: [{ delta: { content: "半截回答" } }] });
+    // 正常 close 但缺少 [DONE]：代理或半关闭连接会把断流表现成干净 EOF。
+    res.end();
+  });
+  const chat = new ChatOrchestrator({
+    sessionId: "eof-incomplete",
+    initialStore: createSyncStore("eof-incomplete"),
+    gatewayClient: new GatewayClient({ baseUrl: server.baseUrl }),
+    offlineDemoOnGatewayUnavailable: false,
+  });
+  try {
+    const result = await chat.sendMessage("测试截断");
+    assert.equal(result.outcome, "error");
+    assert.equal(resumeCalls, 0);
+    const snapshot = chat.store.getSnapshot();
+    assert.match(snapshot.error ?? "", /terminal|ended|interrupted|中断/i);
+    const assistant = snapshot.messages.at(-1);
+    assert.equal(assistant?.settled, true);
+    assert.match(assistant?.error ?? "", /terminal|ended|interrupted|中断/i);
+    assert.equal((assistant?.toolCalls ?? []).length, 0);
+  } finally {
+    chat.dispose();
+    await server.close();
+  }
+});
+
+test("未完整终止的流不得分发工具调用（完整参数与半个参数都不得执行）", async () => {
+  let mode = "full-args";
+  const server = await startMockGateway(async (req, res) => {
+    if (req.url === "/v1/stream/resume") {
+      res.writeHead(404, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: { message: "not found" } }));
+      return;
+    }
+    res.writeHead(200, {
+      "Content-Type": "text/event-stream",
+      "x-ide-stream-resume": "0",
+    });
+    const args = mode === "full-args" ? '{"path":"README.md"}' : '{"path":"READ';
+    writeSseChunk(res, {
+      choices: [{
+        delta: {
+          tool_calls: [{ index: 0, id: `call_${mode}`, function: { name: "read_file", arguments: args } }],
+        },
+      }],
+    });
+    // 没有 finish_reason 也没有 [DONE]：模型轮尚未完整终止。
+    res.end();
+  });
+
+  try {
+    for (const currentMode of ["full-args", "half-args"]) {
+      mode = currentMode;
+      let dispatched = 0;
+      const chat = new ChatOrchestrator({
+        sessionId: `unterminated-${currentMode}`,
+        initialStore: createSyncStore(`unterminated-${currentMode}`),
+        gatewayClient: new GatewayClient({ baseUrl: server.baseUrl }),
+        offlineDemoOnGatewayUnavailable: false,
+        toolDispatch: async () => {
+          dispatched += 1;
+          return { ok: true, content: "不应执行" };
+        },
+      });
+      try {
+        chat.setExecutionMode("agent");
+        const result = await chat.sendMessage("读取文件");
+        assert.equal(result.outcome, "error", `${currentMode} must fail closed`);
+        assert.equal(dispatched, 0, `${currentMode} must not dispatch a tool call`);
+        assert.equal(result.receipts.length, 0);
+        const assistant = chat.store.getSnapshot().messages.at(-1);
+        assert.equal((assistant?.toolCalls ?? []).length, 0);
+      } finally {
+        chat.dispose();
+      }
+    }
+  } finally {
     await server.close();
   }
 });

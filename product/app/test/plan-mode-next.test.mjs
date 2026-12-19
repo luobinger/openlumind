@@ -452,7 +452,10 @@ describe("Plan mode execution contract", () => {
   // EOF 和长度截断都可能带非空正文，不能只凭正文存在就给执行入口。
   test("Truncated, interrupted, superseded and executed plans cannot be confirmed", async () => {
     const server = await startMockGateway(async (_req, res, body) => {
-      res.writeHead(200, { "Content-Type": "text/event-stream" });
+      res.writeHead(200, {
+        "Content-Type": "text/event-stream",
+        "x-ide-stream-resume": "0",
+      });
       const truncated = body.messages.at(-1).content === "length";
       writeSseChunk(res, { choices: [{ delta: { content: "残缺" }, finish_reason: truncated ? "length" : null }] });
       if (truncated) writeSseDone(res);
