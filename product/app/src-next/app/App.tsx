@@ -95,16 +95,30 @@ function KernelApp() {
   const [diagnostics, setDiagnostics] = useState({ error: 0, warning: 0 });
   const [entry, setEntry] = useState<"layout" | "reading" | undefined>();
   const [execution, setExecution] = useState<"agent" | "ask">("agent");
+  const [createFileRequest, setCreateFileRequest] = useState(0);
   const subscribeEditor = useCallback((notify: () => void) => {
     const sub = kernel.editorStore.subscribe(notify);
     return () => sub.dispose();
   }, [kernel]);
-  const activeFilePath = useSyncExternalStore(
+  const activeTab = useSyncExternalStore(
     subscribeEditor,
-    () => kernel.editorStore.getSnapshot().activeTab?.path ?? null,
-    () => kernel.editorStore.getSnapshot().activeTab?.path ?? null,
+    () => kernel.editorStore.getSnapshot().activeTab,
+    () => kernel.editorStore.getSnapshot().activeTab,
   );
+  const activeFilePath = activeTab?.path ?? null;
   const hasDocument = Boolean(activeFilePath);
+  const editorStatus = useMemo(
+    () =>
+      activeTab
+        ? {
+            line: activeTab.cursorLine,
+            col: activeTab.cursorColumn,
+            language: activeTab.language,
+            eol: activeTab.content.includes("\r\n") ? "CRLF" : "LF",
+          }
+        : undefined,
+    [activeTab],
+  );
   useEffect(() => {
     document.documentElement.dataset.uiMode = activeMode;
     kernel.agentBarModel.update({ workspaceMode: activeMode });
@@ -838,6 +852,16 @@ function KernelApp() {
     [kernel],
   );
 
+  const handleOpenRecentWorkspace = useCallback((targetPath: string) => {
+    if (!kernel.isTauriRuntime) { setSessionError("网页预览无法打开本地项目，请在桌面端选择文件夹。"); return; }
+    setSettingsOpen(false); setSidebarOpen(true); setLeftTab("files");
+    void kernel.workspaceStore.openWorkspace(targetPath).catch((error) => setSessionError(String(error)));
+  }, [kernel]);
+  const handleCreateFileInRoot = useCallback(() => {
+    if (!workspaceSnapshot.rootPath) return;
+    setSettingsOpen(false); setSidebarOpen(true); setLeftTab("files"); setCreateFileRequest((c) => c + 1);
+  }, [workspaceSnapshot.rootPath]);
+
   const workspaceRoots = useMemo(
     () => (workspaceSnapshot.rootPath ? [workspaceSnapshot.rootPath] : []),
     [workspaceSnapshot.rootPath],
@@ -978,6 +1002,11 @@ function KernelApp() {
                   hasDocument={hasDocument}
                   diagnostics={hasDocument ? diagnostics : undefined}
                   workspaceName={workspaceSnapshot.rootName}
+                  workspaceRoot={workspaceSnapshot.rootPath}
+                  recentWorkspaces={workspaceSnapshot.recentWorkspaces}
+                  onOpenRecentWorkspace={handleOpenRecentWorkspace}
+                  onCreateFileInRoot={handleCreateFileInRoot}
+                  editorStatus={editorStatus}
                   onToggleSidebar={handleToggleSidebar}
                   assistantHeader={<AssistantHeader
                     title={sessionsSnapshot.sessions.find(s => s.id === activeSessionId)?.title || "新会话"}
@@ -1056,6 +1085,7 @@ function KernelApp() {
                       store={kernel.workspaceStore}
                       onOpenFolder={() => handleAction("file.openFolder")}
                       onOpenFile={handleOpenFile}
+                      createFileRequest={createFileRequest}
                     />
                   }
                   searchSlot={

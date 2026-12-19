@@ -336,3 +336,167 @@ test("布局沿用既有值，缺失或无效时才回退到 IDE，读取不重�
   assert.equal(readLayout(storage), "ide");
   assert.equal(storage.getItem("michael-ide.ui-mode"), "unsupported");
 });
+
+describe("UI-4A: dual-state welcome page, file tree visuals, and status bar", () => {
+  const loadWorkbenchCanvas = async () => {
+    const ReactModule = await import("react");
+    globalThis.React = ReactModule.default ?? ReactModule;
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const wb = await import("../src-next/features/workbench/WorkbenchCanvas.tsx");
+    return { createElement: ReactModule.createElement, renderToStaticMarkup, ...wb };
+  };
+
+  test("renders empty welcome state without recent list or right editor status", async () => {
+    const { createElement, renderToStaticMarkup, WorkbenchCanvas } = await loadWorkbenchCanvas();
+
+    const html = renderToStaticMarkup(
+      createElement(WorkbenchCanvas, {
+        activeMode: "ide",
+        sidebarOpen: true,
+        hasDocument: false,
+        workspaceName: null,
+      }),
+    );
+
+    assert.ok(html.includes('data-ol-welcome-state="empty"'));
+    assert.ok(html.includes("wb-brand-mark"));
+    assert.ok(html.includes("OpenLumind"));
+    assert.ok(html.includes("一款内置 AI 助手的编辑器。打开文件夹、选择文件，在右侧向 AI 助手提问。"));
+    assert.ok(html.includes("打开文件夹…"));
+    assert.ok(html.includes("命令面板…"));
+    assert.ok(html.includes("询问助手"));
+    assert.equal(html.includes("data-ol-recent-workspaces"), false);
+    assert.equal(html.includes("data-ol-editor-status"), false);
+    assert.equal(html.includes("wb-secondary"), false);
+  });
+
+  test("renders workspace welcome state with dual buttons, real recent list, and hides empty recents", async () => {
+    const { createElement, renderToStaticMarkup, WorkbenchCanvas } = await loadWorkbenchCanvas();
+
+    const htmlWithRecents = renderToStaticMarkup(
+      createElement(WorkbenchCanvas, {
+        activeMode: "ide",
+        sidebarOpen: true,
+        hasDocument: false,
+        workspaceName: "workplace",
+        workspaceRoot: "/Users/demo/workplace",
+        recentWorkspaces: [
+          { name: "workplace", path: "/Users/demo/workplace" },
+          { name: "openlumind", path: "/Users/demo/projects/openlumind" },
+        ],
+        editorStatus: { line: 1, col: 1, language: "plaintext", eol: "LF" },
+      }),
+    );
+
+    assert.ok(htmlWithRecents.includes('data-ol-welcome-state="workspace"'));
+    assert.ok(htmlWithRecents.includes("workplace"));
+    assert.ok(htmlWithRecents.includes("工作区已打开。请从左侧选择文件，或新建文件。"));
+    assert.ok(htmlWithRecents.includes("新建文件"));
+    assert.ok(htmlWithRecents.includes("打开项目"));
+    assert.ok(htmlWithRecents.includes("wb-secondary"));
+    assert.ok(htmlWithRecents.includes('data-ol-recent-workspaces="true"'));
+    assert.ok(htmlWithRecents.includes("最近项目"));
+    assert.ok(htmlWithRecents.includes("/Users/demo/projects/openlumind"));
+    assert.ok(htmlWithRecents.includes('data-ol-editor-status="true"'));
+    assert.ok(htmlWithRecents.includes("Ln 1, Col 1"));
+    assert.ok(htmlWithRecents.includes("Plaintext"));
+    assert.ok(htmlWithRecents.includes("LF"));
+
+    const htmlNoRecents = renderToStaticMarkup(
+      createElement(WorkbenchCanvas, {
+        activeMode: "ide",
+        sidebarOpen: true,
+        hasDocument: false,
+        workspaceName: "workplace",
+        recentWorkspaces: [],
+      }),
+    );
+    assert.equal(htmlNoRecents.includes("data-ol-recent-workspaces"), false);
+    assert.equal(htmlNoRecents.includes("data-ol-editor-status"), false);
+  });
+
+  test("formatStatusLanguage formats known languages and falls back cleanly", async () => {
+    const { formatStatusLanguage } = await loadWorkbenchCanvas();
+    assert.equal(formatStatusLanguage("plaintext"), "Plaintext");
+    assert.equal(formatStatusLanguage("typescript"), "TypeScript");
+    assert.equal(formatStatusLanguage("markdown"), "Markdown");
+    assert.equal(formatStatusLanguage("json"), "JSON");
+    assert.equal(formatStatusLanguage(""), "Plaintext");
+    assert.equal(formatStatusLanguage("zig"), "Zig");
+  });
+
+  test("FileTreePanel renders root row, ignored opacity-55, and extension icons with SSR", async () => {
+    const { createElement, renderToStaticMarkup } = await loadWorkbenchCanvas();
+    const { createWorkspaceStore } = await import(
+      "../src-next/features/workspace/workspaceStore.ts"
+    );
+    const { FileTreePanel } = await import(
+      "../src-next/features/workspace/FileTreePanel.tsx"
+    );
+
+    const store = createWorkspaceStore({
+      storage: new MemoryStorage(),
+      ipc: {
+        ensureAndRegisterWorkspaceRoot: async ({ path }) => path,
+        readDir: async ({ path }) => [
+          { name: "00-收集", path: `${path}/00-收集`, is_dir: true, ignored: false },
+          { name: ".git", path: `${path}/.git`, is_dir: true, ignored: true },
+          { name: ".gitignore", path: `${path}/.gitignore`, is_dir: false, ignored: false },
+          { name: "AGENTS.md", path: `${path}/AGENTS.md`, is_dir: false, ignored: false },
+          { name: "app.ts", path: `${path}/app.ts`, is_dir: false, ignored: false },
+          { name: "index.mjs", path: `${path}/index.mjs`, is_dir: false, ignored: false },
+          { name: "main.py", path: `${path}/main.py`, is_dir: false, ignored: false },
+          { name: "data.json", path: `${path}/data.json`, is_dir: false, ignored: false },
+        ],
+        createFile: async () => {},
+        createDir: async () => {},
+        renamePath: async () => {},
+        trashPath: async () => ({ gone: true, trashed: true }),
+        deletePath: async () => {},
+        fsWatch: async () => {},
+        openDirectoryDialog: async () => null,
+        listenFsChange: async () => () => {},
+      },
+    });
+    await store.openWorkspace("/Users/demo/workplace");
+    const html = renderToStaticMarkup(createElement(FileTreePanel, { store }));
+    store.dispose();
+
+    assert.ok(html.includes("WORKPLACE"));
+    assert.ok(html.includes('data-ol-tree-root="/Users/demo/workplace"'));
+    assert.ok(html.includes('data-ol-tree-ignored="true"'));
+    assert.ok(html.includes("opacity-55"));
+    assert.ok(html.includes("wb-tree-folder"));
+    for (const cls of ["wb-fi-md", "wb-fi-ts", "wb-fi-js", "wb-fi-py", "wb-fi-json", "wb-fi-git"]) {
+      assert.ok(html.includes(cls), `SSR tree missing icon class ${cls}`);
+    }
+  });
+
+  test("FileTreePanel uses uppercase header, 3 buttons, collapsible root, opacity-55 ignored rows, and zero hex colors", () => {
+    const ftSrc = readFileSync(
+      join(APP_ROOT, "src-next", "features", "workspace", "FileTreePanel.tsx"),
+      "utf8",
+    );
+    assert.equal(/#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})\b/.test(ftSrc), false);
+    assert.ok(ftSrc.includes("state.rootName.toUpperCase()"));
+    assert.ok(ftSrc.includes("data-ol-tree-root={state.rootPath}"));
+    assert.ok(ftSrc.includes('data-ol-tree-ignored={node.ignored ? "true" : undefined}'));
+    assert.ok(ftSrc.includes('node.ignored && "opacity-55"'));
+    assert.equal(ftSrc.includes('title="切换文件夹"'), false);
+    for (const cls of ["wb-fi-md", "wb-fi-ts", "wb-fi-js", "wb-fi-py", "wb-fi-json", "wb-fi-git"]) {
+      assert.ok(ftSrc.includes(cls), `FileTreePanel missing icon class ${cls}`);
+    }
+
+    const appSrc = readFileSync(join(APP_ROOT, "src-next", "app", "App.tsx"), "utf8");
+    for (const prop of [
+      "workspaceRoot={workspaceSnapshot.rootPath}",
+      "recentWorkspaces={workspaceSnapshot.recentWorkspaces}",
+      "onOpenRecentWorkspace={handleOpenRecentWorkspace}",
+      "onCreateFileInRoot={handleCreateFileInRoot}",
+      "editorStatus={editorStatus}",
+      "createFileRequest={createFileRequest}",
+    ]) {
+      assert.ok(appSrc.includes(prop), `App.tsx missing pass-through prop ${prop}`);
+    }
+  });
+});

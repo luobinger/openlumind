@@ -10,8 +10,11 @@ export {
 export { ReadingShowcase, type ReadingShowcaseProps } from "./ReadingShowcase";
 export {
   WorkbenchCanvas,
+  formatStatusLanguage,
+  type EditorStatusInfo,
   type IdeCenterTab,
   type IdeLeftTab,
   type IdeRightTab,
+  type RecentWorkspaceEntry,
   type WorkbenchCanvasProps,
 } from "./WorkbenchCanvas";

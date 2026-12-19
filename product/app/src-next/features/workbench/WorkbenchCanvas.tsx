@@ -1,9 +1,21 @@
 import { useState, type ReactNode, type PointerEvent } from "react";
 import type { AppModeId } from "../../core/registry/contributions";
 import { ErrorBoundary } from "../../shared/ErrorBoundary";
-import { SolarIcon } from "../../shared/icons";
+import { SolarIcon } from "../../shared/icons/solarIcons";
 import { Button, cn } from "../../shared/ui";
 import { WorkbenchIcon } from "../../shared/icons/WorkbenchIcon";
+
+export interface RecentWorkspaceEntry {
+  readonly path: string;
+  readonly name: string;
+}
+
+export interface EditorStatusInfo {
+  readonly line: number;
+  readonly col: number;
+  readonly language: string;
+  readonly eol: string;
+}
 
 export interface WorkbenchCanvasProps {
   /** 当前激活的工作区模式 */
@@ -19,6 +31,11 @@ export interface WorkbenchCanvasProps {
   assistantHeader?: ReactNode;
   hasDocument?: boolean;
   workspaceName?: string | null;
+  workspaceRoot?: string | null;
+  recentWorkspaces?: readonly RecentWorkspaceEntry[];
+  onOpenRecentWorkspace?: (path: string) => void;
+  onCreateFileInRoot?: () => void;
+  editorStatus?: EditorStatusInfo;
   diagnostics?: { error: number; warning: number };
   onToggleSidebar?: () => void;
   chatSlot?: ReactNode;
@@ -76,19 +93,109 @@ const IDE_RIGHT_TABS: ReadonlyArray<{ id: IdeRightTab; label: string }> = [
 ];
 
 
-function Welcome({ onQuickAction, workspaceName }: WorkbenchCanvasProps) {
+const LANGUAGE_LABELS: Record<string, string> = {
+  plaintext: "Plaintext", typescript: "TypeScript", javascript: "JavaScript",
+  markdown: "Markdown", json: "JSON", html: "HTML", css: "CSS", scss: "SCSS",
+  less: "LESS", sql: "SQL", xml: "XML", yaml: "YAML", ini: "INI", rust: "Rust",
+  python: "Python", go: "Go", shell: "Shell", cpp: "C++", c: "C", java: "Java",
+  kotlin: "Kotlin", swift: "Swift", ruby: "Ruby", php: "PHP", lua: "Lua",
+  graphql: "GraphQL", dockerfile: "Dockerfile",
+};
+
+export function formatStatusLanguage(lang: string): string {
+  const key = lang.trim().toLowerCase();
+  if (!key) return "Plaintext";
+  return LANGUAGE_LABELS[key] ?? `${key[0]!.toUpperCase()}${key.slice(1)}`;
+}
+
+function BrandMark() {
   return (
-    <section className="welcome wb-welcome">
-      <h1>OpenLumind</h1>
-      <p>{workspaceName ? "选择文件开始编辑，或在右侧向 AI 助手提问。" :
-        "一款内置 AI 助手的编辑器。打开文件夹、选择文件，在右侧向 AI 助手提问。"}</p>
-      <button className="wb-primary" onClick={() => onQuickAction?.(workspaceName ? "view.quickOpen" : "file.openFolder")}>
-        <SolarIcon name="folder" size={16} />{workspaceName ? "快速打开文件…" : "打开文件夹…"}
-      </button>
+    <svg
+      className="wb-brand-mark"
+      viewBox="180 144 654 704"
+      aria-hidden="true"
+    >
+      <path
+        fillRule="evenodd"
+        fill="currentColor"
+        d="M240.0 510a202.0 202.0 0 1 0 404.0 0a202.0 202.0 0 1 0 -404.0 0ZM328.0 510a114.0 114.0 0 1 1 228.0 0a114.0 114.0 0 1 1 -228.0 0ZM696 243.0a39.0 39.0 0 0 1 78 0v506a39.0 39.0 0 0 1 -78 0Z"
+      />
+    </svg>
+  );
+}
+
+function Welcome({
+  onQuickAction,
+  workspaceName,
+  recentWorkspaces,
+  onOpenRecentWorkspace,
+  onCreateFileInRoot,
+}: WorkbenchCanvasProps) {
+  const hasWorkspace = Boolean(workspaceName);
+  const visibleRecents = hasWorkspace && recentWorkspaces && recentWorkspaces.length > 0
+    ? recentWorkspaces.slice(0, 6)
+    : [];
+
+  return (
+    <section className="welcome wb-welcome" data-ol-welcome-state={hasWorkspace ? "workspace" : "empty"}>
+      <h1>
+        <BrandMark />
+        <span>{hasWorkspace ? workspaceName : "OpenLumind"}</span>
+      </h1>
+      <p>
+        {hasWorkspace
+          ? "工作区已打开。请从左侧选择文件，或新建文件。"
+          : "一款内置 AI 助手的编辑器。打开文件夹、选择文件，在右侧向 AI 助手提问。"}
+      </p>
+      {hasWorkspace ? (
+        <div className="wb-welcome-actions">
+          <button
+            type="button"
+            className="wb-primary"
+            onClick={() => (onCreateFileInRoot ? onCreateFileInRoot() : onQuickAction?.("file.newFile"))}
+          >
+            <SolarIcon name="new-file" size={16} />新建文件
+          </button>
+          <button
+            type="button"
+            className="wb-secondary"
+            onClick={() => onQuickAction?.("file.openFolder")}
+          >
+            <SolarIcon name="folder" size={16} />打开项目
+          </button>
+        </div>
+      ) : (
+        <button
+          type="button"
+          className="wb-primary"
+          onClick={() => onQuickAction?.("file.openFolder")}
+        >
+          <SolarIcon name="folder" size={16} />打开文件夹…
+        </button>
+      )}
+      {visibleRecents.length > 0 && (
+        <div className="wb-recent" data-ol-recent-workspaces="true">
+          <h3>最近项目</h3>
+          <ul>
+            {visibleRecents.map((item) => (
+              <li key={item.path}>
+                <button
+                  type="button"
+                  title={item.path}
+                  onClick={() => onOpenRecentWorkspace?.(item.path)}
+                >
+                  <span className="wb-recent-name">{item.name}</span>
+                  <span className="wb-recent-path">{item.path}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       <div className="wb-tips">
         {([["⌘O", "打开文件夹…", "file.openFolder"], ["⇧⌘P", "命令面板…", "view.commands"], ["↩", "询问助手", "view.focusChat"]] as const).map(([keys, label, action]) =>
-          <button key={action} onClick={() => onQuickAction?.(action)}>
-            {[...keys].map(key => <kbd key={key}>{key}</kbd>)}{label}
+          <button key={action} type="button" onClick={() => onQuickAction?.(action)}>
+            {[...keys].map(key => <kbd key={key}>{key}</kbd>)}<span>{label}</span>
           </button>
         )}
       </div>
@@ -264,14 +371,25 @@ export function WorkbenchCanvas(props: WorkbenchCanvasProps) {
       ) : null}
       </div>
       {ide && <footer data-ol-statusbar="true" className="statusbar wb-status h-[26px]">
-        <button onClick={() => onQuickAction?.("view.commands")} title="命令面板…"><SolarIcon name="command" size={13} />命令</button>
-        <button aria-expanded={showProblems} aria-label="问题" onClick={() => setShowProblems(!showProblems)}>
+        <button type="button" onClick={() => onQuickAction?.("view.commands")} title="命令面板…"><SolarIcon name="command" size={13} />命令</button>
+        <button type="button" aria-expanded={showProblems} aria-label="问题" onClick={() => setShowProblems(!showProblems)}>
           <WorkbenchIcon name="error" size={13} />{error}<WorkbenchIcon name="warning" size={13} />{warning}
         </button>
+        {props.workspaceName && (
+          <button type="button" className="wb-status-branch" onClick={() => onQuickAction?.("tools.openGit")} title="查看 Git">
+            <WorkbenchIcon name="git" size={12} />{gitBranch || "无仓库"}
+          </button>
+        )}
         {showProblems && <div className="wb-popup absolute bottom-full left-12 p-3" role="status">
           {hasDocument ? `当前文件 · 错误 ${error}，警告 ${warning}` : "未打开文件"}
         </div>}
-        {props.workspaceName && <button className="ml-auto" onClick={() => onQuickAction?.("tools.openGit")}>{gitBranch || "无仓库"}</button>}
+        {props.editorStatus && (
+          <div className="wb-status-right" data-ol-editor-status="true">
+            <span>{`Ln ${props.editorStatus.line}, Col ${props.editorStatus.col}`}</span>
+            <span>{formatStatusLanguage(props.editorStatus.language)}</span>
+            <span>{props.editorStatus.eol}</span>
+          </div>
+        )}
       </footer>}
     </div>
   );

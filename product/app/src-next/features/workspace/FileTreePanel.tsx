@@ -5,7 +5,7 @@
  * - 全部颜色消费 `--ol-*` 语义 CSS 变量（零硬编码十六进制色值）。
  */
 
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type MouseEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from "react";
 import {
   AlertCircle,
   Check,
@@ -14,8 +14,6 @@ import {
   Copy,
   File as FileIcon,
   FilePlus,
-  Folder,
-  FolderOpen,
   FolderPlus,
   Pencil,
   RefreshCw,
@@ -23,7 +21,7 @@ import {
   X,
 } from "lucide-react";
 import { ErrorBoundary } from "../../shared/ErrorBoundary";
-import { SolarIcon } from "../../shared/icons";
+import { SolarIcon } from "../../shared/icons/solarIcons";
 import { WorkbenchIcon } from "../../shared/icons/WorkbenchIcon";
 import { cn } from "../../shared/ui";
 import { ContextMenu, type ContextMenuEntry } from "../../shared/ui/ContextMenu";
@@ -34,7 +32,101 @@ export interface FileTreePanelProps {
   readonly store?: WorkspaceStore;
   readonly onOpenFolder?: () => void;
   readonly onOpenFile?: (absPath: string) => void;
+  readonly createFileRequest?: number;
   readonly className?: string;
+}
+
+function FolderGlyph({ open }: { open?: boolean }) {
+  return (
+    <svg className="wb-tree-folder" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
+      {open ? (
+        <>
+          <path
+            fill="currentColor"
+            opacity="0.72"
+            d="M1.5 3.5A1.5 1.5 0 0 1 3 2h3.17a1.5 1.5 0 0 1 1.06.44l.94.94c.14.14.33.22.53.22H13A1.5 1.5 0 0 1 14.5 5.1v.9H2.5L1.5 9V3.5Z"
+          />
+          <path
+            fill="currentColor"
+            d="M2.2 6.8h12.1a.9.9 0 0 1 .86 1.16l-1.35 4.4A1.5 1.5 0 0 1 12.38 13.5H2.8a1.3 1.3 0 0 1-1.26-1.62l1.15-4.3a1 1 0 0 1 .96-.78Z"
+          />
+        </>
+      ) : (
+        <path
+          fill="currentColor"
+          d="M1.5 4A1.5 1.5 0 0 1 3 2.5h3.17a1.5 1.5 0 0 1 1.06.44l.94.94c.14.14.33.22.53.22H13A1.5 1.5 0 0 1 14.5 5.6V12A1.5 1.5 0 0 1 13 13.5H3A1.5 1.5 0 0 1 1.5 12V4Z"
+        />
+      )}
+    </svg>
+  );
+}
+
+function FileGlyph({ name }: { name: string }) {
+  const lower = name.toLowerCase();
+  if (lower === ".gitignore" || lower === ".gitattributes" || lower === ".gitmodules") {
+    return (
+      <svg className="wb-fi wb-fi-git" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+        <path
+          fill="currentColor"
+          d="M14.6 7.4 8.6 1.4a.85.85 0 0 0-1.2 0L6.1 2.7l1.55 1.55a1 1 0 0 1 1.26 1.27l1.5 1.5a1 1 0 1 1-.62.58L8.4 6.2v3.68a1 1 0 1 1-.82-.03V6.12a1 1 0 0 1-.54-1.31L5.5 3.28 1.4 7.4a.85.85 0 0 0 0 1.2l6 6a.85.85 0 0 0 1.2 0l6-6a.85.85 0 0 0 0-1.2Z"
+        />
+      </svg>
+    );
+  }
+  const dotIdx = lower.lastIndexOf(".");
+  const ext = dotIdx > 0 ? lower.slice(dotIdx + 1) : "";
+  if (ext === "md" || ext === "mdx" || ext === "markdown") {
+    return (
+      <svg className="wb-fi wb-fi-md" viewBox="0 0 16 16" width="15" height="14" aria-hidden="true">
+        <path
+          fill="currentColor"
+          d="M1 4.2h1.9l1.85 2.45L6.6 4.2h1.9v7.6H6.7V7.3l-1.95 2.45L2.8 7.3v4.5H1V4.2Zm10.8 0v4.1h1.7L11 11.9 8.5 8.3h1.7V4.2h1.6Z"
+        />
+      </svg>
+    );
+  }
+  if (ext === "ts" || ext === "tsx" || ext === "mts" || ext === "cts") {
+    return (
+      <svg className="wb-fi wb-fi-ts" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+        <rect x="1.2" y="1.2" width="13.6" height="13.6" rx="2.2" fill="currentColor" />
+        <text x="8" y="11.2" textAnchor="middle" fontSize="7.2" fontWeight="700" className="wb-fi-label">TS</text>
+      </svg>
+    );
+  }
+  if (ext === "js" || ext === "mjs" || ext === "cjs" || ext === "jsx") {
+    return (
+      <svg className="wb-fi wb-fi-js" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+        <rect x="1.2" y="1.2" width="13.6" height="13.6" rx="2.2" fill="currentColor" />
+        <text x="8" y="11.2" textAnchor="middle" fontSize="7.2" fontWeight="700" className="wb-fi-label">JS</text>
+      </svg>
+    );
+  }
+  if (ext === "py") {
+    return (
+      <svg className="wb-fi wb-fi-py" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+        <path
+          fill="currentColor"
+          d="M7.9 1.6c-2.9 0-2.7 1.25-2.7 1.25V4.6h2.8v.6H4.1S2 4.95 2 7.9s1.85 2.85 1.85 2.85H5v-1.4s-.06-1.85 1.82-1.85h3.12s1.75.03 1.75-1.7V3.3S11.95 1.6 7.9 1.6ZM6.35 2.65a.52.52 0 1 1 0 1.04.52.52 0 0 1 0-1.04Z"
+        />
+        <path
+          fill="currentColor"
+          opacity="0.72"
+          d="M8.1 14.4c2.9 0 2.7-1.25 2.7-1.25V11.4H8v-.6h3.9s2.1.25 2.1-2.7-1.85-2.85-1.85-2.85H11v1.4s.06 1.85-1.82 1.85H6.06s-1.75-.03-1.75 1.7v2.5s-.26 1.7 3.79 1.7Zm1.55-1.05a.52.52 0 1 1 0-1.04.52.52 0 0 1 0 1.04Z"
+        />
+      </svg>
+    );
+  }
+  if (ext === "json" || ext === "jsonc") {
+    return (
+      <svg className="wb-fi wb-fi-json" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+        <path
+          fill="currentColor"
+          d="M5.6 2.2c-1.3 0-1.9.75-1.9 2v2.1c0 .7-.3 1.15-.95 1.35v.7c.65.2.95.65.95 1.35v2.1c0 1.25.6 2 1.9 2h.5v-1.25h-.35c-.55 0-.8-.35-.8-1.05V9.5c0-.85-.35-1.3-1-1.5.65-.2 1-.65 1-1.5V4.5c0-.7.25-1.05.8-1.05h.35V2.2h-.5Zm4.8 0h-.5v1.25h.35c.55 0 .8.35.8 1.05v2c0 .85.35 1.3 1 1.5-.65.2-1 .65-1 1.5v2c0 .7-.25 1.05-.8 1.05H9.9v1.25h.5c1.3 0 1.9-.75 1.9-2V9.7c0-.7.3-1.15.95-1.35v-.7c-.65-.2-.95-.65-.95-1.35V4.2c0-1.25-.6-2-1.9-2Z"
+        />
+      </svg>
+    );
+  }
+  return <FileIcon size={13.5} className="wb-fi wb-fi-default" />;
 }
 
 type PendingCreateState = {
@@ -115,20 +207,21 @@ function FileTreeRow({
   const isSelected = selectedPath === node.path;
   const isRenaming = renamingPath === node.path;
   const isConfirmingDelete = confirmDeletePath === node.path;
-  const paddingLeft = 8 + node.depth * 14;
+  const paddingLeft = 20 + node.depth * 14;
 
   return (
     <li>
       <div
         data-ol-tree-node={node.path}
+        data-ol-tree-ignored={node.ignored ? "true" : undefined}
         style={{ paddingLeft: `${paddingLeft}px` }}
         onContextMenu={(event) => onNodeContextMenu(event, node)}
         className={cn(
-          "group flex min-h-[26px] items-center justify-between gap-1 rounded-[6px] pr-1.5 text-[12px] transition-colors",
+          "group flex min-h-[24px] items-center justify-between gap-1 rounded-[5px] pr-1.5 text-[12.5px] transition-colors",
           isSelected
             ? "bg-[var(--ol-hover)] text-[var(--ol-ink)]"
             : "text-[var(--ol-text)] hover:bg-[var(--ol-hover)]",
-          node.ignored && "opacity-65",
+          node.ignored && "opacity-55",
         )}
       >
         {isRenaming ? (
@@ -180,27 +273,23 @@ function FileTreeRow({
                 }
               }}
               title={node.path}
-              className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 py-1 text-left"
+              className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 py-[3px] text-left"
             >
               {node.isDir ? (
-                <span className="shrink-0 text-[var(--ol-muted)]">
-                  {node.expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                <span className="flex w-[14px] shrink-0 items-center justify-center text-[var(--ol-muted)]">
+                  {node.expanded ? <ChevronDown size={12} strokeWidth={2} /> : <ChevronRight size={12} strokeWidth={2} />}
                 </span>
               ) : (
-                <span className="w-[13px] shrink-0" />
+                <span className="w-[14px] shrink-0" />
               )}
-              <span className="shrink-0 text-[var(--ol-muted)]">
+              <span className="flex w-[16px] shrink-0 items-center justify-center">
                 {node.isDir ? (
-                  node.expanded ? (
-                    <FolderOpen size={13} />
-                  ) : (
-                    <Folder size={13} />
-                  )
+                  <FolderGlyph open={node.expanded} />
                 ) : (
-                  <FileIcon size={13} />
+                  <FileGlyph name={node.name} />
                 )}
               </span>
-              <span className="truncate font-mono text-[11.5px]">{node.name}</span>
+              <span className="truncate text-[12.5px] leading-snug">{node.name}</span>
               {node.loading ? (
                 <span className="shrink-0 text-[10px] text-[var(--ol-muted)]">…</span>
               ) : null}
@@ -319,7 +408,13 @@ function FileTreeRow({
   );
 }
 
-function FileTreePanelInner({ store: injectedStore, onOpenFile, onOpenFolder, className }: FileTreePanelProps) {
+function FileTreePanelInner({
+  store: injectedStore,
+  onOpenFile,
+  onOpenFolder,
+  createFileRequest = 0,
+  className,
+}: FileTreePanelProps) {
   const ownedStore = useMemo(() => (injectedStore ? null : createWorkspaceStore()), [injectedStore]);
   const store = injectedStore ?? ownedStore!;
 
@@ -337,6 +432,26 @@ function FileTreePanelInner({ store: injectedStore, onOpenFile, onOpenFolder, cl
   const [renameDraft, setRenameDraft] = useState("");
   const [confirmDeletePath, setConfirmDeletePath] = useState<string | null>(null);
   const [contextMenu, setContextMenu] = useState<TreeContextMenuState | null>(null);
+  const [rootExpanded, setRootExpanded] = useState(true);
+  const lastCreateRequestRef = useRef(createFileRequest);
+
+  useEffect(() => {
+    setRootExpanded(true);
+  }, [state.rootPath]);
+
+  useEffect(() => {
+    if (createFileRequest === lastCreateRequestRef.current) {
+      return;
+    }
+    lastCreateRequestRef.current = createFileRequest;
+    if (state.rootPath) {
+      setRootExpanded(true);
+      setConfirmDeletePath(null);
+      setRenamingPath(null);
+      setCreateDraft("");
+      setPendingCreate({ kind: "file", parentDir: state.rootPath });
+    }
+  }, [createFileRequest, state.rootPath]);
 
   const closeContextMenu = useCallback(() => {
     setContextMenu(null);
@@ -544,17 +659,33 @@ function FileTreePanelInner({ store: injectedStore, onOpenFile, onOpenFolder, cl
       className={cn("flex min-h-0 flex-1 flex-col overflow-hidden", className)}
     >
       <div className="wb-tree-bar">
-        <span className="truncate" title={state.rootPath ?? undefined}>{state.rootName || "未打开文件夹"}</span>
+        <span className="truncate uppercase" title={state.rootPath ?? undefined}>
+          {state.rootName ? state.rootName.toUpperCase() : "未打开文件夹"}
+        </span>
         <div className="flex shrink-0 gap-0.5">
-          {state.rootPath && <button title="切换文件夹" onClick={handleOpenFolder}><SolarIcon name="folder" size={15} /></button>}
-          <button title="新建文件" disabled={!state.rootPath} onClick={() => state.rootPath && handleStartCreate("file", state.rootPath)}>
-            <SolarIcon name="new-file" size={15} />
+          <button
+            type="button"
+            title="新建文件"
+            disabled={!state.rootPath}
+            onClick={() => state.rootPath && handleStartCreate("file", state.rootPath)}
+          >
+            <SolarIcon name="new-file" size={14} />
           </button>
-          <button title="新建文件夹" disabled={!state.rootPath} onClick={() => state.rootPath && handleStartCreate("dir", state.rootPath)}>
-            <SolarIcon name="new-folder" size={15} />
+          <button
+            type="button"
+            title="新建文件夹"
+            disabled={!state.rootPath}
+            onClick={() => state.rootPath && handleStartCreate("dir", state.rootPath)}
+          >
+            <SolarIcon name="new-folder" size={14} />
           </button>
-          <button title="刷新目录" disabled={!state.rootPath || state.loading} onClick={() => void store.refreshDir().catch(() => {})}>
-            <SolarIcon name="refresh" size={15} />
+          <button
+            type="button"
+            title="刷新目录"
+            disabled={!state.rootPath || state.loading}
+            onClick={() => void store.refreshDir().catch(() => {})}
+          >
+            <SolarIcon name="refresh" size={14} />
           </button>
         </div>
       </div>
@@ -666,40 +797,63 @@ function FileTreePanelInner({ store: injectedStore, onOpenFile, onOpenFolder, cl
       ) : (
         <div
           onContextMenu={handleBlankContextMenu}
-          className="min-h-0 flex-1 overflow-y-auto px-1.5 py-1.5"
+          className="min-h-0 flex-1 overflow-y-auto px-1 py-1"
         >
-          {state.tree.length === 0 ? (
-            <div className="px-2 py-4 text-center text-[11.5px] text-[var(--ol-muted)]">
-              目录为空
-            </div>
-          ) : (
-            <ul className="flex flex-col gap-0.5">
-              {state.tree.map((node) => (
-                <FileTreeRow
-                  key={node.path}
-                  node={node}
-                  selectedPath={state.selectedPath}
-                  renamingPath={renamingPath}
-                  confirmDeletePath={confirmDeletePath}
-                  renameDraft={renameDraft}
-                  onRenameDraftChange={setRenameDraft}
-                  onStartCreate={handleStartCreate}
-                  onToggleDir={(dirPath) => void store.toggleDir(dirPath).catch(() => {})}
-                  onOpenFile={(filePath) => {
-                    store.selectPath(filePath);
-                    onOpenFile?.(filePath);
-                  }}
-                  onStartRename={handleStartRename}
-                  onSubmitRename={(fromPath) => void handleSubmitRename(fromPath)}
-                  onCancelRename={() => setRenamingPath(null)}
-                  onRequestDelete={(targetPath) => setConfirmDeletePath(targetPath)}
-                  onConfirmDelete={(targetPath) => void handleConfirmDelete(targetPath)}
-                  onCancelDelete={() => setConfirmDeletePath(null)}
-                  onNodeContextMenu={handleNodeContextMenu}
-                />
-              ))}
-            </ul>
-          )}
+          <button
+            type="button"
+            data-ol-tree-root={state.rootPath}
+            aria-expanded={rootExpanded}
+            onClick={() => setRootExpanded((prev) => !prev)}
+            onContextMenu={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              setContextMenu({ kind: "blank", x: event.clientX, y: event.clientY });
+            }}
+            className="wb-tree-root flex min-h-[26px] w-full cursor-pointer items-center gap-1.5 rounded-[5px] px-2 text-left text-[12.5px] font-semibold text-[var(--ol-ink)] transition-colors hover:bg-[var(--ol-hover)]"
+            title={state.rootPath}
+          >
+            <span className="flex w-[14px] shrink-0 items-center justify-center text-[var(--ol-muted)]">
+              {rootExpanded ? <ChevronDown size={12} strokeWidth={2} /> : <ChevronRight size={12} strokeWidth={2} />}
+            </span>
+            <span className="flex w-[16px] shrink-0 items-center justify-center">
+              <FolderGlyph open={rootExpanded} />
+            </span>
+            <span className="truncate">{state.rootName}</span>
+          </button>
+          {rootExpanded ? (
+            state.tree.length === 0 ? (
+              <div className="px-2 py-4 text-center text-[11.5px] text-[var(--ol-muted)]">
+                目录为空
+              </div>
+            ) : (
+              <ul className="mt-0.5 flex flex-col gap-px">
+                {state.tree.map((node) => (
+                  <FileTreeRow
+                    key={node.path}
+                    node={node}
+                    selectedPath={state.selectedPath}
+                    renamingPath={renamingPath}
+                    confirmDeletePath={confirmDeletePath}
+                    renameDraft={renameDraft}
+                    onRenameDraftChange={setRenameDraft}
+                    onStartCreate={handleStartCreate}
+                    onToggleDir={(dirPath) => void store.toggleDir(dirPath).catch(() => {})}
+                    onOpenFile={(filePath) => {
+                      store.selectPath(filePath);
+                      onOpenFile?.(filePath);
+                    }}
+                    onStartRename={handleStartRename}
+                    onSubmitRename={(fromPath) => void handleSubmitRename(fromPath)}
+                    onCancelRename={() => setRenamingPath(null)}
+                    onRequestDelete={(targetPath) => setConfirmDeletePath(targetPath)}
+                    onConfirmDelete={(targetPath) => void handleConfirmDelete(targetPath)}
+                    onCancelDelete={() => setConfirmDeletePath(null)}
+                    onNodeContextMenu={handleNodeContextMenu}
+                  />
+                ))}
+              </ul>
+            )
+          ) : null}
         </div>
       )}
 
