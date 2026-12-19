@@ -2,7 +2,7 @@
  * 交互终端面板组件（按需懒加载 `@xterm/xterm` + Fit/WebLinks/WebGL + `ErrorBoundary` 故障隔离）。
  * - 严禁顶层静态导入 `@xterm/*`，全部通过动态 `import(...)` 按需拆包至 `vendor-terminal`；
  * - 尝试挂载 `WebglAddon`，在上下文丢失或浏览器不支持时静默降级至 Canvas/DOM 渲染器；
- * - 无 Tauri 桌面后端时展示可读只读模拟终端缓冲与状态提示；
+ * - 无 Tauri 桌面后端时同样挂载空 xterm，不写入模拟输出或预览提示；
  * - 全部颜色消费 CSS 语义变量，零硬编码十六进制色值、零原生 HTML 注入。
  */
 
@@ -31,7 +31,7 @@ export interface LoadedTerminalRuntime {
   readonly webglAddon: { readonly WebglAddon: typeof WebglAddon };
 }
 
-export type TerminalRendererMode = "loading" | "webgl" | "dom" | "preview";
+export type TerminalRendererMode = "loading" | "webgl" | "dom";
 
 export interface TerminalPanelProps {
   readonly store?: TerminalStore;
@@ -41,8 +41,8 @@ export interface TerminalPanelProps {
 }
 
 const MONO_FONT_STACK =
-  "'SF Mono', Menlo, ui-monospace, 'JetBrains Mono', Consolas, " +
-  "'PingFang SC', 'Microsoft YaHei UI', 'Microsoft YaHei', 'Noto Sans CJK SC', monospace";
+  "SF Mono, ui-monospace, SFMono-Regular, Menlo, JetBrains Mono, Consolas, " +
+  "PingFang SC, Microsoft YaHei UI, Microsoft YaHei, Noto Sans CJK SC, Source Han Sans SC, monospace";
 
 async function loadTerminalRuntimeDefault(): Promise<LoadedTerminalRuntime> {
   const [xterm, fitAddon, webLinksAddon, webglAddon] = await Promise.all([
@@ -128,9 +128,7 @@ function TerminalPanelInner({
   }, [snapshot]);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const [rendererMode, setRendererMode] = useState<TerminalRendererMode>(
-    snapshot.desktopRuntime ? "loading" : "preview",
-  );
+  const [rendererMode, setRendererMode] = useState<TerminalRendererMode>("loading");
   const [runtimeError, setRuntimeError] = useState<string | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState("");
@@ -139,10 +137,6 @@ function TerminalPanelInner({
   const activeSessionId = activeSession?.id ?? null;
 
   useEffect(() => {
-    if (!snapshot.desktopRuntime) {
-      setRendererMode("preview");
-      return;
-    }
     const container = containerRef.current;
     if (!container || !activeSessionId) {
       return;
@@ -169,15 +163,18 @@ function TerminalPanelInner({
         const nextTerm = new runtime.xterm.Terminal({
           fontSize: 13,
           fontFamily: MONO_FONT_STACK,
+          fontWeight: "normal",
+          fontWeightBold: "bold",
           lineHeight: 1.4,
           letterSpacing: 0.2,
+          theme: buildXtermThemeFromCss(container),
           cursorBlink: true,
           cursorStyle: "bar",
           cursorWidth: 2,
-          scrollback: 4000,
+          scrollback: 3500,
           allowProposedApi: true,
+          drawBoldTextInBrightColors: false,
           minimumContrastRatio: 4.5,
-          theme: buildXtermThemeFromCss(container),
         });
 
         const nextFit = new runtime.fitAddon.FitAddon();
@@ -277,7 +274,7 @@ function TerminalPanelInner({
       }
       container.replaceChildren();
     };
-  }, [activeSessionId, loadRuntime, snapshot.desktopRuntime, store]);
+  }, [activeSessionId, loadRuntime, store]);
 
   const handleCreateTerminal = useCallback(() => {
     const targetCwd = snapshot.defaultCwd || activeSession?.cwd || undefined;
@@ -363,6 +360,7 @@ function TerminalPanelInner({
       onKeyDown={handlePanelKeyDown}
       className={`terminal-panel ${className}`}
     >
+      <div className="terminal-panel__resize" id="terminalResize" />
       <div className="terminal-panel__head">
         <div id="termTabBar" className="term-tabs" role="tablist" aria-label="终端会话标签">
           {snapshot.sessions.map((session) => {
@@ -449,7 +447,18 @@ function TerminalPanelInner({
             title="拆分终端"
             aria-label="拆分终端"
           >
-            <SolarIcon name="terminal-split" size={15} />
+            <svg
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.3"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <rect x="2" y="2" width="12" height="12" rx="1.5" />
+              <line x1="8" y1="2" x2="8" y2="14" />
+            </svg>
           </button>
           <button
             id="termNewBtn"
@@ -459,7 +468,16 @@ function TerminalPanelInner({
             aria-label="新建终端"
             onClick={handleCreateTerminal}
           >
-            <SolarIcon name="terminal-new" size={15} />
+            <svg
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.3"
+              strokeLinecap="round"
+              aria-hidden="true"
+            >
+              <path d="M8 3v10M3 8h10" />
+            </svg>
           </button>
           <button
             id="termMaxBtn"
@@ -468,7 +486,17 @@ function TerminalPanelInner({
             title="最大化面板"
             aria-label="最大化面板"
           >
-            <SolarIcon name="terminal-max" size={15} />
+            <svg
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.3"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <rect x="3" y="3" width="10" height="10" rx="1.5" />
+            </svg>
           </button>
           <button
             id="terminalClose"
@@ -478,7 +506,16 @@ function TerminalPanelInner({
             aria-label="隐藏面板 (⌃`)"
             onClick={handleClose}
           >
-            <SolarIcon name="terminal-close" size={15} />
+            <svg
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.4"
+              strokeLinecap="round"
+              aria-hidden="true"
+            >
+              <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" />
+            </svg>
           </button>
         </div>
       </div>
@@ -517,47 +554,39 @@ function TerminalPanelInner({
         </div>
       )}
 
-      {/* 终端视口：空态引导 / 浏览器预览 / 桌面端 xterm */}
+      {/* 终端视口：空态引导 / 真实 xterm */}
       <div id="terminalBody" className="terminal-panel__body">
-        <div className="terminal-panel__instance">
-          {snapshot.sessions.length === 0 ? (
-            <div
-              data-ol-terminal-empty
-              className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center"
-            >
-              <div className="text-sm font-medium text-[var(--ol-ink)]">暂无打开的终端会话</div>
-              <div className="max-w-[420px] truncate font-[var(--ol-mono)] text-xs text-[var(--ol-muted)]">
-                默认工作目录：{snapshot.defaultCwd || "用户主目录 (~)"}
-              </div>
-              <div className="flex items-center gap-2">
-                <Button size="sm" variant="primary" onClick={handleCreateTerminal}>
-                  新建终端（当前项目目录）
+        {snapshot.sessions.length === 0 ? (
+          <div
+            data-ol-terminal-empty
+            className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center"
+          >
+            <div className="text-sm font-medium text-[var(--ol-ink)]">暂无打开的终端会话</div>
+            <div className="max-w-[420px] truncate font-[var(--ol-mono)] text-xs text-[var(--ol-muted)]">
+              默认工作目录：{snapshot.defaultCwd || "用户主目录 (~)"}
+            </div>
+            <div className="flex items-center gap-2">
+              <Button size="sm" variant="primary" onClick={handleCreateTerminal}>
+                新建终端（当前项目目录）
+              </Button>
+              {snapshot.desktopRuntime && (
+                <Button size="sm" variant="ghost" disabled={syncingRevive} onClick={handleSyncRevive}>
+                  {syncingRevive ? "恢复中..." : "检查可恢复终端"}
                 </Button>
-                {snapshot.desktopRuntime && (
-                  <Button size="sm" variant="ghost" disabled={syncingRevive} onClick={handleSyncRevive}>
-                    {syncingRevive ? "恢复中..." : "检查可恢复终端"}
-                  </Button>
-                )}
-              </div>
+              )}
             </div>
-          ) : !snapshot.desktopRuntime ? (
-            <div className="flex min-h-0 flex-1 flex-col font-[var(--ol-mono)] text-xs leading-relaxed text-[var(--ol-text)]">
-              <pre className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-words">
-                {activeSession?.previewText || "暂无输出内容"}
-              </pre>
-            </div>
-          ) : runtimeError ? (
-            <div className="flex h-full items-center justify-center p-4 text-xs text-[var(--ol-danger)]">
-              终端运行时加载失败：{runtimeError}
-            </div>
-          ) : (
-            <div
-              ref={containerRef}
-              data-ol-terminal-viewport
-              className="h-full w-full overflow-hidden"
-            />
-          )}
-        </div>
+          </div>
+        ) : runtimeError ? (
+          <div className="flex h-full items-center justify-center p-4 text-xs text-[var(--ol-danger)]">
+            终端运行时加载失败：{runtimeError}
+          </div>
+        ) : (
+          <div
+            ref={containerRef}
+            data-ol-terminal-viewport
+            className="terminal-panel__instance"
+          />
+        )}
       </div>
     </div>
   );

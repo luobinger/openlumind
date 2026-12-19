@@ -330,7 +330,7 @@ describe("P3-B terminalStore", () => {
     assert.equal(snap.desktopRuntime, false);
     assert.equal(snap.sessions.length, 1);
     assert.equal(snap.sessions[0].label, "Terminal 1");
-    assert.match(snap.sessions[0].previewText, /浏览器预览模式/);
+    assert.equal(snap.sessions[0].previewText, "");
     store.dispose();
   });
 

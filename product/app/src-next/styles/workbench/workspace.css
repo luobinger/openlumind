@@ -200,8 +200,7 @@
 }
 
 :root:not([data-game="on"]) .layout .panel-sash:hover,
-:root:not([data-game="on"]) .layout .editor-sash:hover,
-:root:not([data-game="on"]) .layout .terminal-panel__resize:hover {
+:root:not([data-game="on"]) .layout .editor-sash:hover {
   background: var(--ol-jade);
 }
 
@@ -211,18 +210,63 @@
   --term-accent: var(--ol-ink);
   --term-accent-soft: var(--ol-selected);
   --term-accent-border: var(--ol-line);
-  border: 0;
-  border-radius: 0;
-  background: var(--ol-card);
-  box-shadow: var(--ol-inset);
+  position: relative;
   display: flex;
   flex-direction: column;
   flex: 1 1 auto;
   height: 100%;
-  min-height: 0;
-  overflow: hidden;
+  min-height: 150px;
+  max-height: none;
+  overflow: visible;
+  z-index: 3;
+  border: 0;
+  border-top: 1px solid transparent;
+  border-radius: 0;
+  background: var(--ol-card);
+  box-shadow: var(--ol-inset);
   color: var(--ol-ink);
   outline: none;
+  animation: term-rise 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+:root:not([data-game="on"]) .layout .terminal-panel .terminal-panel__resize {
+  position: absolute;
+  top: -3px;
+  left: 0;
+  right: 0;
+  height: 7px;
+  cursor: ns-resize;
+  z-index: 10;
+}
+
+:root:not([data-game="on"]) .layout .terminal-panel .terminal-panel__resize::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 36px;
+  height: 3px;
+  border-radius: 2px;
+  background: transparent;
+  transition: background 0.18s, width 0.18s;
+}
+
+:root:not([data-game="on"]) .layout .terminal-panel .terminal-panel__resize:hover::after,
+:root:not([data-game="on"]) .layout .terminal-panel .terminal-panel__resize:active::after {
+  background: var(--ol-ink);
+  width: 54px;
+}
+
+@keyframes term-rise {
+  from {
+    opacity: 0;
+    translate: 0 10px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
 }
 
 :root:not([data-game="on"]) .layout .terminal-panel__head {
@@ -253,7 +297,8 @@
 }
 
 :root:not([data-game="on"]) .layout .terminal-panel .term-tab {
-  flex: 0 0 auto;
+  position: relative;
+  flex: 0 1 auto;
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -264,7 +309,10 @@
   border-radius: 7px;
   background: transparent;
   color: var(--ol-muted);
-  font: 500 12px/1 var(--ol-ui);
+  font-size: 12px;
+  font-weight: 500;
+  font-family: var(--ol-ui);
+  line-height: normal;
   white-space: nowrap;
   cursor: pointer;
   transition: background-color var(--ol-fast), color var(--ol-fast), box-shadow var(--ol-fast);
@@ -279,10 +327,12 @@
   width: 14px;
   height: 14px;
   flex: none;
+  color: var(--ol-muted);
   opacity: 0.7;
 }
 
 :root:not([data-game="on"]) .layout .terminal-panel .term-tab.is-active .term-tab__icon {
+  color: var(--ol-ink);
   opacity: 1;
 }
 
@@ -293,18 +343,37 @@
   margin-right: 1px;
   flex: none;
   border-radius: 50%;
-  background: var(--ol-success);
+  background: rgb(34 197 94);
 }
 
 :root:not([data-game="on"]) .layout .terminal-panel .term-tab.is-running .term-tab__live {
   display: block;
+  animation: term-live-pulse 1.6s ease-in-out infinite;
+}
+
+:root:not([data-game="on"]) .layout .terminal-panel .term-tab.is-running .term-tab__label {
+  font-weight: 600;
+}
+
+@keyframes term-live-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.82);
+  }
 }
 
 :root:not([data-game="on"]) .layout .terminal-panel .term-tab__label {
   min-width: 0;
-  overflow: hidden;
+  overflow: clip;
+  overflow-clip-margin: 3px;
   text-overflow: ellipsis;
   white-space: nowrap;
+  line-height: normal;
 }
 
 :root:not([data-game="on"]) .layout .terminal-panel .term-tab__rename {
@@ -327,6 +396,7 @@
   align-items: center;
   justify-content: center;
   border-radius: 5px;
+  color: var(--ol-muted);
   opacity: 0;
   transition: opacity var(--ol-fast), background-color var(--ol-fast), color var(--ol-fast);
 }
@@ -336,10 +406,10 @@
   opacity: 0.85;
 }
 
-:root:not([data-game="on"]) .layout .terminal-panel .term-tab:hover .term-tab__x:hover {
+:root:not([data-game="on"]) .layout .terminal-panel .term-tab .term-tab__x:hover {
   opacity: 1;
-  background: color-mix(in srgb, var(--ol-danger) 12%, transparent);
-  color: var(--ol-danger);
+  background: color-mix(in srgb, rgb(248 81 73) 18%, transparent);
+  color: rgb(255 123 114);
 }
 
 :root:not([data-game="on"]) .layout .terminal-panel .term-tab__x svg {
@@ -371,13 +441,13 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 0;
+  padding: 1px 6px;
   border: 0;
   border-radius: 7px;
   background: transparent;
-  color: color-mix(in srgb, var(--ol-ink) 50%, transparent);
+  color: var(--ol-muted);
   font-size: 13.3333px;
-  line-height: 1;
+  line-height: normal;
   cursor: pointer;
   transition: background-color var(--ol-fast), color var(--ol-fast), box-shadow var(--ol-fast);
 }
@@ -398,26 +468,68 @@
 }
 
 :root:not([data-game="on"]) .layout .terminal-panel .terminal-panel__body {
-  flex: 1 1 auto;
+  display: block;
+  flex: 1 1 0%;
   min-height: 0;
   padding: 0;
   position: relative;
-  display: flex;
-  flex-direction: column;
   overflow: hidden;
   background: var(--ol-card);
+  color: var(--ol-text);
+}
+
+:root:not([data-game="on"]) .layout .terminal-panel .terminal-panel__body .xterm,
+:root:not([data-game="on"]) .layout .terminal-panel .terminal-panel__body .terminal {
+  height: 100%;
+}
+
+:root:not([data-game="on"]) .layout .terminal-panel .terminal-panel__body .xterm,
+:root:not([data-game="on"]) .layout .terminal-panel .terminal-panel__body .xterm .xterm-viewport,
+:root:not([data-game="on"]) .layout .terminal-panel .terminal-panel__body .xterm .xterm-screen,
+:root:not([data-game="on"]) .layout .terminal-panel .terminal-panel__body .xterm-viewport {
+  background-color: transparent !important;
+}
+
+:root:not([data-game="on"]) .layout .terminal-panel .terminal-panel__body .xterm-viewport::-webkit-scrollbar {
+  width: 10px;
+}
+
+:root:not([data-game="on"]) .layout .terminal-panel .terminal-panel__body .xterm-viewport::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+:root:not([data-game="on"]) .layout .terminal-panel .terminal-panel__body .xterm-viewport::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--ol-ink) 22%, transparent);
+  border-radius: 5px;
+  border: 3px solid transparent;
+  background-clip: content-box;
+}
+
+:root:not([data-game="on"]) .layout .terminal-panel .terminal-panel__body .xterm-viewport::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--ol-ink) 36%, transparent);
+  background-clip: content-box;
 }
 
 :root:not([data-game="on"]) .layout .terminal-panel .terminal-panel__instance {
-  flex: 1 1 auto;
+  display: block;
+  position: relative;
+  flex: 0 1 auto;
+  overflow: visible;
   width: 100%;
   height: 100%;
   min-height: 0;
   padding: 8px 4px 6px 12px;
   box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-game="on"]) .layout .terminal-panel {
+    animation: none;
+  }
+
+  :root:not([data-game="on"]) .layout .terminal-panel .term-tab.is-running .term-tab__live {
+    animation: none;
+  }
 }
 
 /* 侧栏沿用虚拟列表的行高，内描边不会挤压文件名、运行态图标或重命名输入框。 */
@@ -681,9 +793,26 @@
   color: var(--ol-ink);
 }
 
+:root[data-ui-mode="desktop"] .panel__head--assistant .desk-term-btn {
+  flex: 0 0 auto;
+  display: inline-grid;
+  place-items: center;
+}
+
+:root[data-ui-mode="desktop"] .panel__head--assistant .desk-term-btn .ic {
+  width: 16px;
+  height: 16px;
+  display: block;
+}
+
+:root[data-ui-mode="desktop"] .panel__head--assistant .desk-term-btn:hover {
+  background: var(--ol-hover);
+  color: var(--ol-text);
+}
+
 :root[data-ui-mode="desktop"] .panel__head--assistant .desk-term-btn.is-on {
-  background: var(--ol-selected);
-  color: var(--ol-ink);
+  background: color-mix(in srgb, var(--ol-text) 9%, transparent);
+  color: var(--ol-text);
 }
 
 :root[data-ui-mode="desktop"] .layout .editorwrap {
@@ -708,14 +837,16 @@
 
 :root[data-ui-mode="desktop"] .layout .editorwrap #terminalPanel {
   flex: 1 1 auto;
-  min-height: 0;
+  min-height: 150px;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
+  overflow: visible;
+  position: relative;
+  z-index: 3;
 }
 
 :root[data-ui-mode="desktop"] .layout .editorwrap #terminalPanel > .terminal-panel__body {
-  flex: 1 1 auto;
+  flex: 1 1 0%;
   min-height: 0;
 }
 

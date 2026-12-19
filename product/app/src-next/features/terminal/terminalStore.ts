@@ -313,7 +313,7 @@ export class TerminalStore implements Disposable {
     if (!this.desktopRuntime) {
       this.bootstrapped = true;
       if (this.sessionOrder.length === 0) {
-        const previewSession = this.createInternalSession({
+        this.createInternalSession({
           label: "Terminal 1",
           cwd: this.defaultCwd || "~",
           cols: DEFAULT_COLS,
@@ -322,10 +322,6 @@ export class TerminalStore implements Disposable {
           revived: false,
           termtask: resolveTermtaskStatus(null),
         });
-        previewSession.buffer.append(
-          "[浏览器预览模式] 当前未连接 Tauri PTY 后端，终端面板运行于只读模拟缓冲模式。\r\n" +
-            "在桌面端运行时，将自动通过 term_open / term_attach / term_flow 接管真实 Shell。\r\n",
-        );
       }
       this.commit();
       return;
@@ -467,8 +463,6 @@ export class TerminalStore implements Disposable {
     this.commit();
 
     if (!this.desktopRuntime) {
-      session.buffer.append(`[预览模式] 已创建本地只读终端「${session.label}」\r\n`);
-      this.commit();
       return session.id;
     }
 

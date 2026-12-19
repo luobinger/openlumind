@@ -113,7 +113,12 @@ export function AssistantHeader({
             aria-pressed={terminalOpen}
             onClick={() => onToggleTerminal?.()}
           >
-            <SolarIcon name="terminal" size={15} />
+            <svg className="ic" viewBox="45 45 910 910" aria-hidden="true">
+              <path
+                fill="currentColor"
+                d="M259 304Q249 295 249 281.5Q249 268 259.1 259.1Q268 249 281.2 249Q294.5 249 304 259L523 477Q532 487.3 532 500.1Q532 513 523 523L304 741Q295 751 281.5 751Q268 751 259.1 740.9Q249 732 249 718.8Q249 705.5 259 696L455 500ZM531 751Q518.2 751 508.6 741.5Q499 732 499 719.4Q499 705.5 508.6 696.2Q518.2 687 531 687H844Q856.8 687 866.4 696Q876 705 876 719.1Q876 732 866.4 741.5Q856.8 751 844 751Z"
+              />
+            </svg>
           </button>
           <div id="capabilitiesMenuWrap" className="relative">
             <button
