@@ -23,6 +23,7 @@ import { AGENT_TASK_TOOL_NAMES } from "./toolClassification";
 
 export const AGENT_TASK_STORAGE_PREFIX = "openlumind.agentTasks.v1" as const;
 export const AGENT_TASK_STORAGE_VERSION = 1 as const;
+const DEPENDENCY_HEADER = { version: 2, format: "agent-tasks/blocks" } as const;
 export const AGENT_TASK_STATUSES = Object.freeze([
   "pending",
   "in_progress",
@@ -188,9 +189,14 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
-function parseTaskEnvelope(raw: string | null): AgentTaskRecord[] {
+interface TaskEnvelope {
+  readonly tasks: AgentTaskRecord[];
+  readonly protectDependencies: boolean;
+}
+
+function parseTaskEnvelope(raw: string | null): TaskEnvelope {
   if (raw === null) {
-    return [];
+    return { tasks: [], protectDependencies: false };
   }
   let parsed: unknown;
   try {
@@ -198,9 +204,12 @@ function parseTaskEnvelope(raw: string | null): AgentTaskRecord[] {
   } catch {
     throw corrupt("不是合法 JSON");
   }
-  if (!isPlainRecord(parsed) || parsed.version !== AGENT_TASK_STORAGE_VERSION || !Array.isArray(parsed.tasks)) {
+  if (!isPlainRecord(parsed) || !Array.isArray(parsed.tasks)) {
     throw corrupt("信封版本或 tasks 数组缺失");
   }
+  const legacy = parsed.version === AGENT_TASK_STORAGE_VERSION && !("format" in parsed);
+  const protectedFormat = parsed.version === DEPENDENCY_HEADER.version && parsed.format === DEPENDENCY_HEADER.format;
+  if (!legacy && !protectedFormat) throw corrupt("无法识别的信封版本或格式");
   const seen = new Set<string>();
   const tasks: Omit<AgentTaskRecord, "blockedBy">[] = [];
   for (const item of parsed.tasks) {
@@ -238,14 +247,21 @@ function parseTaskEnvelope(raw: string | null): AgentTaskRecord[] {
       updatedAt,
     });
   }
-  return projectDependencies(tasks, corrupt);
+  // 临时 v1 也曾保存 blocks。只读不改写，下一次获准保存即使删除最后一条边也要保留保护。
+  return {
+    tasks: projectDependencies(tasks, corrupt),
+    protectDependencies: protectedFormat || tasks.some(task => task.blocks.length > 0),
+  };
 }
 
-function serializeTaskEnvelope(tasks: readonly AgentTaskRecord[]): string {
+function serializeTaskEnvelope(tasks: readonly AgentTaskRecord[], protectDependencies: boolean): string {
+  // 旧写者即使持锁也会丢弃不认识的字段。沿用同一键和锁，用版本让它在重读时拒绝覆盖。
+  const header = protectDependencies || tasks.some(task => task.blocks.length > 0)
+    ? DEPENDENCY_HEADER : { version: AGENT_TASK_STORAGE_VERSION };
   // 旧 v1 无关系的记录保持原字段；空关系也用缺省表示。
   const stored = tasks.map(({ blocks, blockedBy: _derived, ...task }) =>
     blocks.length ? { ...task, blocks } : task);
-  return JSON.stringify({ version: AGENT_TASK_STORAGE_VERSION, tasks: stored });
+  return JSON.stringify({ ...header, tasks: stored });
 }
 
 function randomSuffix(): string {
@@ -302,7 +318,9 @@ export function createAgentTaskRepository(
     try {
       const locks = globalThis.navigator?.locks;
       if (!locks?.request) throw new Error("Web Locks API unavailable");
-      return await locks.request(scopeKey, { mode: "exclusive", signal: guard?.signal }, (lock) => {
+      // Node 26.13 在回调同步抛错后可能仍持锁。async 让异常走 Promise 拒绝路径，
+      // 回调内不 await，保持从复核到写后确认的同步临界区。
+      return await locks.request(scopeKey, { mode: "exclusive", signal: guard?.signal }, async (lock) => {
         if (!lock) throw new Error("Web Lock unavailable");
         acquired = true;
         // 会话可能在排队时切换，读旧会话之前就要拒绝。提交前还会复核一次。
@@ -320,9 +338,9 @@ export function createAgentTaskRepository(
     }
   }
 
-  const readAll = (): AgentTaskRecord[] => parseTaskEnvelope(port.read(scopeKey));
-  const writeAll = (tasks: readonly AgentTaskRecord[]): void => {
-    const value = serializeTaskEnvelope(tasks);
+  const readAll = (): TaskEnvelope => parseTaskEnvelope(port.read(scopeKey));
+  const writeAll = (tasks: readonly AgentTaskRecord[], protectDependencies: boolean): void => {
+    const value = serializeTaskEnvelope(tasks, protectDependencies);
     checkWrite();
     port.write(scopeKey, value);
   };
@@ -336,7 +354,7 @@ export function createAgentTaskRepository(
 
   return {
     create: (input) => withWriteLock(() => {
-      const tasks = readAll();
+      const { tasks, protectDependencies } = readAll();
       const timestamp = Math.max(0, Math.floor(now()));
       let id = "";
       do {
@@ -352,13 +370,13 @@ export function createAgentTaskRepository(
         createdAt: timestamp,
         updatedAt: timestamp,
       };
-      writeAll([...tasks, task]);
+      writeAll([...tasks, task], protectDependencies);
       return { ...task };
     }),
 
     get(taskId) {
       const id = requireTaskId(taskId);
-      const hit = readAll().find((task) => task.id === id);
+      const hit = readAll().tasks.find((task) => task.id === id);
       if (!hit) {
         throw new AgentTaskStoreError(
           "AGENT_TASK_NOT_FOUND",
@@ -369,12 +387,12 @@ export function createAgentTaskRepository(
     },
 
     list() {
-      return readAll().map((task) => ({ ...task }));
+      return readAll().tasks.map((task) => ({ ...task }));
     },
 
     update: (taskId, patch) => withWriteLock(() => {
       const id = requireTaskId(taskId);
-      const tasks = readAll();
+      const { tasks, protectDependencies } = readAll();
       const index = tasks.findIndex((task) => task.id === id);
       if (index < 0) {
         throw new AgentTaskStoreError(
@@ -393,7 +411,7 @@ export function createAgentTaskRepository(
       };
       const list = patchDependencies(tasks, previous, next, patch, message =>
         new AgentTaskStoreError("AGENT_TASK_INVALID_DEPENDENCY", message + "。未修改任务。"));
-      writeAll(list);
+      writeAll(list, protectDependencies);
       return { task: list[index]!, previous };
     }),
   };

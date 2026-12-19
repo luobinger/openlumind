@@ -22,6 +22,7 @@ const {
   AGENT_TASK_STATUSES,
   AGENT_TASK_STORAGE_PREFIX,
   agentTaskScopeKey,
+  createAgentTaskRepository,
   createStorageAgentTaskPort,
   validateAgentTaskArgs,
 } = await import("../src-next/features/agent/agentTaskStore.ts");
@@ -1165,7 +1166,7 @@ test("AA63: cancellation after reading a task prevents the update and releases t
   const refused = await interrupted(update, controller.signal);
   assert.equal(refused.status, "cancelled");
   assert.equal(refused.attempted, false);
-  const retry = await normal(update, SIGNAL);
+  const retry = await boundedWrite(normal(update, SIGNAL));
   assert.equal(retry.ok, true);
   assert.equal(retry.raw.previousStatus, "pending");
 });
@@ -1202,7 +1203,8 @@ test("AE63: approved two-way patch persists once and survives get/list and symme
   assert.equal(calls.filter(([cmd]) => cmd === "agent_task_write").length, 1);
   assert.ok(calls.every(([, key]) => key === aeKey));
   const stored = JSON.parse(storage.getItem(aeKey));
-  assert.equal(stored.version, 1);
+  assert.equal(stored.version, 2);
+  assert.equal(stored.format, "agent-tasks/blocks");
   assert.deepEqual(stored.tasks.map(task => task.blocks ?? []), [["B"], ["C"], [], []]);
   assert.ok(stored.tasks.every(task => !("blockedBy" in task)));
   assert.deepEqual(stored.tasks[3], aeSeed()[3]);
@@ -1324,6 +1326,9 @@ test("AE63: approval tightened during read cancels the entire multi-task patch",
   assert.equal(receipt.ok, false);
   assert.deepEqual(calls, [["agent_task_read", aeKey]]);
   assert.equal(storage.getItem(aeKey), aeEnvelope());
+  const retry = await boundedWrite(aeFixture(storage).update("C", { subject: "retry" }));
+  assert.equal(retry.ok, true);
+  assert.deepEqual(retry.raw.task.blockedBy, []);
 });
 
 // setItem 后回读抛错时不能确认成功，也不能二次覆盖可能已完整落地的信封。
@@ -1348,3 +1353,107 @@ test("AE63: unavailable readback leaves one complete unacknowledged envelope", a
   assert.equal(tasks[1].subject, "changed");
   assert.deepEqual(tasks.map(task => task.blocks ?? []), [["B"], ["C"], [], []]);
 });
+
+// AD 接受所有 version=1 的 tasks 并只写回已知字段，连创建无关任务都会抹掉整张图。
+// 直接约束持久化协议，普通回归不需要检出旧代码。
+test("AG63: only a real edge closes the v1 write path and deleting the last edge cannot reopen it", async () => {
+  const { storage, send, update } = aeFixture();
+  const stored = () => JSON.parse(storage.getItem(aeKey));
+  assert.equal((await update("A", { addBlocks: [], subject: "edited" })).ok, true);
+  assert.equal(stored().version, 1);
+  assert.ok(stored().tasks.every(task => !("blocks" in task)));
+  assert.equal((await update("B", { addBlockedBy: ["A"] })).ok, true);
+  assert.equal(stored().version, 2);
+  assert.equal((await update("B", { status: "deleted" })).ok, true);
+  assert.ok(stored().tasks.every(task => !("blocks" in task)));
+  assert.equal(stored().version, 2);
+  assert.equal((await send({ type: "task_create", subject: "E", description: "" })).ok, true);
+  assert.equal(stored().version, 2);
+  assert.equal((await update("B", { status: "pending" })).ok, true);
+  assert.equal(stored().version, 2);
+  assert.deepEqual((await send({ type: "task_get", taskId: "B" })).raw.task.blockedBy, []);
+});
+
+// AE63 曾以 v1 写入 blocks。查询不得改字节或触发迁移，显式保存才保护整份信封。
+test("AG63: read transitional v1 verbatim, protect on the next authorized write", async () => {
+  for (const call of [
+    { type: "task_create", subject: "E", description: "" },
+    aeUpdate("C", { description: "other" }),
+    aeUpdate("B", { status: "deleted" }),
+  ]) {
+    const tasks = aeSeed();
+    tasks[0].blocks = ["B"];
+    const raw = aeEnvelope(tasks);
+    const { storage, calls, send } = aeFixture(new MemoryStorage({ [aeKey]: raw }));
+    assert.deepEqual((await send({ type: "task_get", taskId: "A" })).raw.task.blocks, ["B"]);
+    assert.deepEqual((await send({ type: "task_list" })).raw.tasks[1].blockedBy, ["A"]);
+    assert.equal(storage.getItem(aeKey), raw);
+    assert.ok(calls.every(([cmd]) => cmd === "agent_task_read"));
+    assert.equal((await send(call)).ok, true);
+    assert.deepEqual(calls.filter(([cmd]) => cmd === "agent_task_write").map(([, key]) => key), [aeKey]);
+    assert.equal(JSON.parse(storage.getItem(aeKey)).version, 2);
+    const list = (await send({ type: "task_list" })).raw.tasks;
+    assert.deepEqual(list[0].blocks, call.status ? [] : ["B"]);
+    assert.deepEqual(list[1].blockedBy, call.status ? [] : ["A"]);
+  }
+});
+
+// 不能把以前已判损坏的任意 version=2 当成可覆盖的空表，也不能猜测未知格式。
+test("AG63: invalid version or format denies reads, creates and updates without overwriting", async () => {
+  for (const header of [
+    { version: 2 }, { version: 2, format: "unknown" }, { version: 3, format: "agent-tasks/blocks" },
+    { version: 1, format: "agent-tasks/blocks" },
+  ]) {
+    const raw = JSON.stringify({ ...header, tasks: aeSeed() });
+    const { storage, calls, send } = aeFixture(new MemoryStorage({ [aeKey]: raw }));
+    for (const call of [{ type: "task_list" }, { type: "task_create", subject: "E", description: "" },
+      aeUpdate("C", { subject: "overwrite" })]) {
+      assert.equal((await boundedWrite(send(call))).failure?.code, "AGENT_TASK_STORE_CORRUPT");
+    }
+    assert.ok(calls.every(([cmd]) => cmd === "agent_task_read"));
+    assert.equal(storage.getItem(aeKey), raw);
+  }
+});
+
+// Node 26.13 的原生 Web Locks 回调同步抛错时，后续同键写入可能永久排队。
+// 留一个有界计时器，避免进程只报未决 Promise，无法定位哪次重试被锁住。
+async function boundedWrite(operation) {
+  let timer;
+  try {
+    return await Promise.race([operation, new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error("同键任务写入超时")), 2000);
+    })]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+for (const failure of ["cycle", "quota"]) {
+  test(`AG63: same-key write succeeds immediately after ${failure} rejection`, async () => {
+    const sessionId = "ag63-" + failure;
+    const key = KEY(sessionId);
+    const tasks = aeSeed();
+    tasks[0].blocks = ["B"];
+    const raw = aeEnvelope(tasks);
+    const storage = new MemoryStorage({ [key]: raw });
+    let full = failure === "quota";
+    const port = createTaskPort({
+      getItem: k => storage.getItem(k),
+      setItem(k, value) {
+        if (full) throw new Error("quota");
+        storage.setItem(k, value);
+      },
+    });
+    // 不传可选 guard。Node 26.13 携带 signal 的分发器路径无法稳定重现此缺陷。
+    const repo = createAgentTaskRepository(port, key);
+    await assert.rejects(boundedWrite(repo.update("B", failure === "cycle"
+      ? { addBlocks: ["A"] } : { subject: "lost" })), {
+      code: failure === "cycle" ? "AGENT_TASK_INVALID_DEPENDENCY" : "AGENT_TASK_STORE_WRITE_FAILED",
+    });
+    assert.equal(storage.getItem(key), raw);
+    full = false;
+    const retry = await boundedWrite(repo.update("B", { subject: "retry" }));
+    assert.equal(retry.task.subject, "retry");
+    assert.deepEqual(repo.get("B").blockedBy, ["A"]);
+  });
+}

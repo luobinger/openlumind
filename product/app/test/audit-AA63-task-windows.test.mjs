@@ -32,7 +32,7 @@ async function openWindows(t) {
         getWorkspaceRoot: () => null,
         ipcPorts: createDefaultDesktopToolIpcPorts(),
       });
-      window.sendTask = (call) => dispatch(call, window.controller.signal);
+      window.sendTask = (call) => dispatch(call, window.controller.signal, window.beforeTaskWrite);
     });
   }
   return { a, b };
@@ -228,5 +228,35 @@ test("AE63: independent pages serialize links, creates and cycle checks through 
       ["X", [y, z], [], "pending"], ["Y", [z], [x], "pending"], ["Z", [], [x, y], "pending"],
     ]);
     assert.equal(list[2].description, "note");
+  }
+});
+
+// 第一页在锁内拒绝提交后，第二页必须能立即写同一键，且不能看见被拒的部分补丁。
+test("AG63: another page can commit after a cycle, cancellation or tighter approval", { timeout: 30000 }, async (t) => {
+  const { a, b } = await openWindows(t);
+  const x = (await send(a, create("X"))).raw.task.id;
+  const y = (await send(b, create("Y"))).raw.task.id;
+  assert.ok((await send(a, { type: "task_update", taskId: x, addBlocks: [y] })).ok);
+  for (const code of ["AGENT_TASK_INVALID_DEPENDENCY", "CANCELLED", "APPROVAL_POLICY_CHANGED"]) {
+    await a.evaluate((reason) => {
+      window.controller = new AbortController();
+      let checks = 0;
+      window.beforeTaskWrite = () => {
+        if (++checks === 1 && reason === "CANCELLED") window.controller.abort();
+        if (checks === 2 && reason === "APPROVAL_POLICY_CHANGED") return reason;
+      };
+    }, code);
+    const failed = await send(a, {
+      type: "task_update", taskId: y, subject: "lost",
+      ...(code === "AGENT_TASK_INVALID_DEPENDENCY" ? { addBlocks: [x] } : {}),
+    });
+    assert.equal(failed.ok, false);
+    if (code === "CANCELLED") assert.equal(failed.status, "cancelled");
+    else assert.equal(failed.failure?.code, code);
+    const retry = await send(b, { type: "task_update", taskId: y, description: code });
+    assert.equal(retry.ok, true);
+    assert.equal(retry.raw.task.subject, "Y");
+    assert.deepEqual(retry.raw.task.blockedBy, [x]);
+    assert.equal((await send(b, { type: "task_get", taskId: y })).raw.task.description, code);
   }
 });
