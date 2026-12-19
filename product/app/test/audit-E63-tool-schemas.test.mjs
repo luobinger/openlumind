@@ -10,6 +10,8 @@ import { register } from "tsx/esm/api";
 register();
 const { buildDynamicMcpTools, WIRED_TOOL_CONTRACTS } =
   await import("../src-next/features/agent/toolContract.ts");
+const { executeSkillReadTool } = await import("../src-next/features/context/skillTools.ts");
+const { canonicalizeModelToolCall } = await import("../src-next/features/context/toolProtocol.ts");
 const { isPlanReadOnlyToolCall } = await import("../src-next/app/chatOrchestratorPlan.ts");
 const { ChatOrchestrator } = await import("../src-next/app/chatOrchestrator.ts");
 const { GatewayClient } = await import("../src-next/core/gateway/index.ts");
@@ -186,17 +188,22 @@ for (const wire of ["chat", "responses", "anthropic"]) {
         read_file: ["offset", "limit", "pages"], list_dir: ["depth"],
         search: ["glob", "context", "output_mode", "head_limit", "offset"],
         update_plan: ["scope", "plan_mode"], web_fetch: ["prompt"],
+        // 目录里的 read_skill.args 没有接线：Agent/Plan 都不得声明，既不能静默当完整支持，
+        // 也不能在 Agent 回落目录时重新暴露给模型。
+        read_skill: ["args"],
         browser: ["op", "args", "steps", "paths", "fields", "rpcArgs", "code",
           ...(mode === "plan" ? ["script", "url", "requestHeaders", "key", "tabOp"] : [])],
         ...(mode === "plan" ? {
           git: ["paths", "name", "create", "message", "index", "source", "target"],
-          read_skill: ["args"],
         } : {
           bash: ["background", "name", "purpose"], pwsh: ["background", "name", "purpose"],
           terminal: ["keys", "name", "command", "purpose", "timeout_secs", "kind", "limit", "pattern"],
           mcp_server: ["query"], run_subagent: ["wait", "to", "fork", "name"],
         }),
       })) for (const k of keys) assert.ok(!(k in props(name)), name + "." + k);
+      assert.deepEqual(Object.keys(props("read_skill")), ["name"], mode + ".read_skill");
+      assert.deepEqual(props("read_skill").name, { type: "string" });
+      assert.ok(tools.read_skill.parameters.required.includes("name"), mode + ".read_skill.required");
       for (const { name, parameters } of catalog) {
         if (!tools[name]) continue;
         const schema = tools[name].parameters;
@@ -251,4 +258,50 @@ for (const wire of ["chat", "responses", "anthropic"]) {
       }
     }
   });
+
+  test(wire + " read_skill 只声明已接线的 name，Ask 零工具，旧客户端目录保持原样", () => {
+    for (const key of ["off", "on", "plan"]) {
+      const fn = functions(key, wire).read_skill;
+      assert.deepEqual(fn.parameters, {
+        type: "object",
+        properties: { name: { type: "string" } },
+        required: ["name"],
+        additionalProperties: false,
+      }, `${wire} ${key} read_skill 必须只暴露真实接线的 name`);
+    }
+    const ask = functions("ask", wire);
+    assert.equal(Object.keys(ask).length, 0, `${wire} Ask 必须零工具`);
+    const originalReadSkill = catalog.find((fn) => fn.name === "read_skill");
+    assert.ok(originalReadSkill.parameters.properties.args, "目录原件 read_skill 仍含 args");
+    const legacy = functions("legacy", wire);
+    assert.deepEqual(legacy.read_skill.parameters, originalReadSkill.parameters,
+      `${wire} 旧客户端 read_skill 必须保持目录原样`);
+  });
 }
+
+test("read_skill 按名读取仍正常；未接线的 args 不参与执行、不发明注入语义", async () => {
+  const calls = [];
+  const result = await executeSkillReadTool(
+    { type: "skill", name: "docx", args: "SENTINEL-ARGS-123" },
+    {
+      invoke: async (command, args) => {
+        calls.push([command, args]);
+        if (command === "skills_dir") return "/mem/skills";
+        if (command === "read_dir") return [{ name: "docx", is_dir: true, path: "/mem/skills/docx" }];
+        if (command === "read_text_file") {
+          return "---\nname: docx\ndescription: Word\n---\n\n# DOCX BODY\nUse scripts/fill.py";
+        }
+        throw new Error("unexpected " + command);
+      },
+    },
+  );
+  assert.equal(result.ok, true);
+  assert.match(String(result.content), /DOCX BODY/);
+  assert.match(String(result.content), /资源基准目录：\/mem\/skills\/docx/);
+  assert.equal(String(result.content).includes("SENTINEL-ARGS-123"), false,
+    "args 未接线：不能悄悄把参数注入技能正文");
+  assert.deepEqual(calls.map(([command]) => command), ["skills_dir", "read_dir", "read_text_file"]);
+  const canonical = canonicalizeModelToolCall("read_skill", { name: "docx", args: "SENTINEL-ARGS-123" });
+  assert.equal(canonical.name, "skill");
+  assert.equal(canonical.args.name, "docx");
+});

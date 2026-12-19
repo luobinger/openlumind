@@ -676,6 +676,9 @@ test("R gateway declarations: Next real requests yield the same wired tool contr
     for (const key of ["paths", "name", "create", "message", "index", "source", "target"]) {
       assert.ok(!(key in planProps("git")), wire + ".plan.git." + key);
     }
+    assert.deepEqual(Object.keys(agentProps("read_skill")), ["name"], wire + " agent read_skill 仅声明 name");
+    assert.deepEqual(Object.keys(planProps("read_skill")), ["name"], wire + " plan read_skill 仅声明 name");
+    assert.ok(!("args" in agentProps("read_skill")), wire);
     assert.ok(!("args" in planProps("read_skill")), wire);
     assert.ok(planProps("browser").selector && planProps("browser").ms && planProps("browser").pick, wire);
   }

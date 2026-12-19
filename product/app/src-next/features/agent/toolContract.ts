@@ -170,9 +170,9 @@ export const WIRED_TOOL_CONTRACTS: Readonly<Record<string, ToolContractEntry>> =
   },
   read_skill: {
     name: "read_skill",
-    status: "complete",
+    status: "partial",
     planReadOnly: true,
-    gaps: [],
+    gaps: ["目录 args 参数未接线：executeSkillReadTool 仅按 name 读取技能正文，args 不参与执行（不注入技能正文）"],
   },
   run_subagent: {
     name: "run_subagent",

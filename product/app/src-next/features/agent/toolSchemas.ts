@@ -160,7 +160,9 @@ export function staticToolSchema(name: string, actions: readonly string[] | unde
     case "web_fetch":
       return schema("Fetch the content of a web URL.", strings("url"), ["url"]);
     case "read_skill":
-      if (plan) return schema("Read one installed skill by name.", strings("name"), ["name"]);
+      // 目录原件还带 args，但 Next 执行器 executeSkillReadTool 只按 name 读取，args 不参与执行。
+      // Agent 与 Plan 都显式声明确实接线的 name，防止 Agent 回落目录把未接线的 args 重新暴露给模型。
+      return schema("Read one installed skill by name.", strings("name"), ["name"]);
   }
   return undefined;
 }
