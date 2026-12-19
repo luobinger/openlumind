@@ -6,13 +6,31 @@
 import { createIpcDomains } from "./domains";
 import { createInvoke, invokeCommand, type IpcInvoker } from "./invoke";
 import {
+  checkAppUpdate,
   createIpcChannel,
   createTauriIpcTransport,
   IpcError,
+  isNotificationPermissionGranted,
+  isTauriRuntime,
   listenTauriEvent,
+  listenWindowFileDrop,
+  openDesktopStore,
   openDirectoryDialog,
+  openExternalUrl,
+  relaunchApp,
+  requestNotificationPermission,
+  sendNativeNotification,
+  type AppUpdateCheckOptions,
+  type AppUpdateDownloadEvent,
+  type AppUpdateHandle,
+  type DesktopStoreHandle,
+  type DesktopStoreOptions,
+  type DragDropPosition,
   type IpcTransport,
+  type NativeNotificationOptions,
+  type NotificationPermissionState,
   type OpenDirectoryDialogOptions,
+  type WindowDragDropEvent,
 } from "./transport";
 
 export function createIpcClient(transport?: IpcTransport) {
@@ -26,16 +44,38 @@ export function createIpcClient(transport?: IpcTransport) {
 export const ipc = createIpcClient();
 
 export {
+  checkAppUpdate,
   createIpcChannel,
   createIpcDomains,
   createInvoke,
   createTauriIpcTransport,
   invokeCommand,
   IpcError,
+  isNotificationPermissionGranted,
+  isTauriRuntime,
   listenTauriEvent,
+  listenWindowFileDrop,
+  openDesktopStore,
   openDirectoryDialog,
+  openExternalUrl,
+  relaunchApp,
+  requestNotificationPermission,
+  sendNativeNotification,
 };
-export type { IpcInvoker, IpcTransport, OpenDirectoryDialogOptions };
+export type {
+  AppUpdateCheckOptions,
+  AppUpdateDownloadEvent,
+  AppUpdateHandle,
+  DesktopStoreHandle,
+  DesktopStoreOptions,
+  DragDropPosition,
+  IpcInvoker,
+  IpcTransport,
+  NativeNotificationOptions,
+  NotificationPermissionState,
+  OpenDirectoryDialogOptions,
+  WindowDragDropEvent,
+};
 
 export {
   IPC_COMMAND_COUNT,
