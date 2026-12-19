@@ -535,7 +535,7 @@ function nominalCall(name, action) {
   if (name === "edit_file") Object.assign(call, { path: "a.ts", old_string: "a", new_string: "b" });
   if (name === "multi_edit") Object.assign(call, { path: "a.ts", edits: [{ old_string: "a", new_string: "b" }] });
   if (name === "find_files") call.pattern = "*.ts";
-  if (name === "search" || name === "web_search") call.query = "fixture";
+  if (name === "search" || name === "web_search" || name === "knowledge_search") call.query = "fixture";
   if (name === "web_fetch") call.url = "https://example.invalid/fixture";
   if (name === "run_subagent") call.prompt = "fixture";
   if (name === "read_skill") call.name = "fixture";
@@ -587,7 +587,7 @@ test("R gateway declarations: Next real requests yield the same wired tool contr
   for (const wire of WIRES) {
     const agent = toolMap("agentDefault", wire);
     assert.deepEqual(sorted(Object.keys(agent)), sorted(EXPECTED_AGENT));
-    assert.equal(Object.keys(agent).length, 28, "27 个静态工具 + 默认开启的 advisor");
+    assert.equal(Object.keys(agent).length, 30, "29 个静态工具 + 默认开启的 advisor");
     assert.ok(agent.advisor, "默认设置下发 advisor");
     assert.equal(GATEWAY_RESULT.agentDefault[wire].auto, true);
 
@@ -614,7 +614,7 @@ test("R gateway declarations: Next real requests yield the same wired tool contr
 
     const plan = toolMap("plan", wire);
     assert.deepEqual(sorted(Object.keys(plan)), sorted(EXPECTED_PLAN));
-    assert.equal(Object.keys(plan).length, 15);
+    assert.equal(Object.keys(plan).length, 17);
     assert.equal("advisor" in plan, false);
     assert.equal(DYNAMIC_NAME in plan, false, "Plan 不下发动态 MCP");
     assert.equal(GATEWAY_RESULT.plan[wire].auto, false);

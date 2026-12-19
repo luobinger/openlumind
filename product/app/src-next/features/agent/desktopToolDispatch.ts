@@ -38,6 +38,10 @@ import {
   type DesktopLspIpcPort,
 } from "./priorityToolHandlers";
 import { routeMachineToolCall, type MachineToolCall } from "./machineTool";
+import {
+  handleKnowledgeSearchTool,
+  type KnowledgeSearchClient,
+} from "./knowledgeSearchTool";
 import { createDefaultAgentTaskStoragePort, type AgentTaskStoragePort } from "./agentTaskStore";
 import { handleAgentTaskTool } from "./taskToolHandlers";
 import { resolveDynamicMcpCall } from "./toolContract";
@@ -98,8 +102,12 @@ export interface CreateDesktopToolDispatchOptions {
   readonly getSessionId?: () => string | null | undefined;
   readonly ipcPorts: DesktopToolIpcPorts;
   readonly operationIdPrefix?: string;
+  /** 宿主真实本地网关客户端（knowledge_search 只走它；缺省时诚实报不可用）。 */
+  readonly knowledgeSearch?: KnowledgeSearchClient;
   /** 宿主提供的动态 MCP 公开名 → 原始 server/tool 反查（清洗/截断过的名字需要它）。 */
   readonly resolveMcpToolName?: (publicName: string) => { server: string; tool: string } | null;
+  /** 测试/宿主可覆盖 knowledge_search 超时；生产默认 30s。 */
+  readonly knowledgeSearchTimeoutMs?: number;
   readonly onSpawnSubagent?: (
     request: SubagentSpawnRequest,
     signal: AbortSignal,
@@ -348,6 +356,28 @@ export function createDesktopToolDispatch(options: CreateDesktopToolDispatchOpti
 
     try {
       switch (toolName) {
+        case "knowledge_search": {
+          // 只接宿主本地知识库搜索：地址/身份/头由宿主注入的 GatewayClient 决定，
+          // 模型参数只允许 query/domain/top_k，读操作不写任何本机状态。
+          return await handleKnowledgeSearchTool(
+            {
+              client: options.knowledgeSearch,
+              timeoutMs: options.knowledgeSearchTimeoutMs,
+            },
+            {
+              operationId,
+              toolName,
+              call,
+              raw,
+              signal,
+              ok: (content, opts) =>
+                makeSuccessReceipt(operationId, toolName, call, content, opts),
+              fail: (code, message, opts) =>
+                makeFailedReceipt(operationId, toolName, call, code, message, opts),
+            },
+          );
+        }
+
         case "terminal": {
           // 目录 terminal：能力门禁已提前校验；直接调用分发器时这里同样拒绝未接通动作与 keys。
           const action = terminalTaskAction("terminal", raw);

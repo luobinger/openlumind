@@ -8,6 +8,7 @@ import {
   summarizeToolArgs,
   type AgentToolCall,
   type DesktopToolIpcPorts,
+  type KnowledgeSearchClient,
 } from "../features/agent";
 import type { AgentApprovalOptions } from "../features/agent/approvalPolicy";
 import type { ApprovalRequestView } from "../features/chat";
@@ -20,7 +21,8 @@ const SUBAGENT_TOOLS = new Set([
 ]);
 
 export function createDesktopAgent(options: {
-  gatewayClient: Pick<GatewayClient, "streamChatCompletions">;
+  gatewayClient: Pick<GatewayClient, "streamChatCompletions"> &
+    Partial<Pick<GatewayClient, "searchKnowledge">>;
   ipcPorts: DesktopToolIpcPorts;
   resolveModel: () => string | null;
   getWorkspaceRoot: () => string | null;
@@ -61,11 +63,20 @@ export function createDesktopAgent(options: {
     maxRounds: 8,
     maxConcurrent: 3,
   });
+  // 只把宿主已配置的本地网关客户端交给 knowledge_search；模型参数不能改地址或身份。
+  const knowledgeSearchClient: KnowledgeSearchClient | undefined =
+    typeof gatewayClient.searchKnowledge === "function"
+      ? {
+          searchKnowledge: (payload, signal) =>
+            gatewayClient.searchKnowledge!(payload, signal),
+        }
+      : undefined;
   const desktopToolDispatch = createDesktopToolDispatch({
     getWorkspaceRoot,
     getSessionId: options.getSessionId,
     ipcPorts,
     resolveMcpToolName: options.resolveMcpToolName,
+    knowledgeSearch: knowledgeSearchClient,
     onSpawnSubagent: subagentRunner.asSpawnHandler(),
     requestAskUser: options.askUserQueue
       ? (request, signal) => options.askUserQueue!.requestQuestions(request, signal)

@@ -181,3 +181,20 @@ export {
 } from "./askUserTool";
 
 export { AGENT_TASK_TOOL_NAMES, AGENT_TASK_READ_TOOL_NAMES } from "./toolClassification";
+
+export {
+  KNOWLEDGE_SEARCH_DEFAULT_TOP_K,
+  KNOWLEDGE_SEARCH_MAX_TOP_K,
+  KNOWLEDGE_SEARCH_TIMEOUT_MS,
+  formatKnowledgeSearchContent,
+  handleKnowledgeSearchTool,
+  parseKnowledgeSearchResponse,
+  validateKnowledgeSearchArgs,
+  type KnowledgeSearchArgs,
+  type KnowledgeSearchArgsValidation,
+  type KnowledgeSearchClient,
+  type KnowledgeSearchHit,
+  type KnowledgeSearchParseResult,
+  type KnowledgeSearchToolHelpers,
+  type KnowledgeSearchToolOptions,
+} from "./knowledgeSearchTool";

@@ -44,6 +44,8 @@ import type {
   IdeAssembleRequest,
   IdeAssembleResponse,
   IdePromptsResponse,
+  KnowledgeSearchRequest,
+  KnowledgeSearchResponse,
   ModelsListResponse,
   MseEnvelopeAdapter,
   ProductContextRequest,
@@ -439,6 +441,22 @@ export class GatewayClient {
       path: GATEWAY_ROUTES.IDE_PRODUCT_CONTEXT,
       headers,
       body: payload,
+      signal,
+    });
+  }
+
+  /**
+   * 查询宿主本地知识库（POST /api/knowledge/search）。
+   * baseUrl / 运行令牌 / 重定向与取消策略全部继承本客户端，不接受调用方传入地址或头。
+   */
+  async searchKnowledge(
+    payload: KnowledgeSearchRequest,
+    signal?: AbortSignal,
+  ): Promise<KnowledgeSearchResponse> {
+    return await this.requestJson<KnowledgeSearchResponse>({
+      method: "POST",
+      path: GATEWAY_ROUTES.KNOWLEDGE_SEARCH,
+      body: { query: payload.query, ...(payload.domain ? { domain: payload.domain } : {}), ...(payload.top_k !== undefined ? { top_k: payload.top_k } : {}) },
       signal,
     });
   }

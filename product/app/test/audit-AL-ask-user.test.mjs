@@ -207,8 +207,8 @@ test("AL contract: ask_user is partial, narrow-advertised only with interactive 
 
   const report = buildToolContractReport(catalogNames);
   assert.equal(report.complete.length, 13);
-  assert.equal(report.partial.length, 18);
-  assert.equal(report.missing.length, 61);
+  assert.equal(report.partial.length, 19);
+  assert.equal(report.missing.length, 60);
   assert.ok(report.partial.includes("ask_user"));
   assert.equal(report.missing.includes("ask_user"), false);
   for (const name of ["terminal", "fs", "task_create", "task_update", "load_guide", "task_get", "task_list"]) {

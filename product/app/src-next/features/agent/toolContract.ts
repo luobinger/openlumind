@@ -20,6 +20,7 @@ import { MACHINE_PROBE_ACTIONS } from "./machineTool";
 import { staticToolSchema } from "./toolSchemas";
 import { validateAgentTaskArgs } from "./agentTaskStore";
 import { parseAskUserArgs } from "./askUserTool";
+import { validateKnowledgeSearchArgs } from "./knowledgeSearchTool";
 import {
   AGENT_TASK_TOOL_NAMES,
   LSP_READ_ACTIONS,
@@ -139,6 +140,15 @@ export const WIRED_TOOL_CONTRACTS: Readonly<Record<string, ToolContractEntry>> =
     actions: GIT_SUPPORTED_ACTIONS,
     planReadOnly: true,
     gaps: ["worktree 动作未映射（独立 worktree 工具尚未接通），能力门禁拒绝"],
+  },
+  knowledge_search: {
+    name: "knowledge_search",
+    status: "partial",
+    planReadOnly: true,
+    gaps: [
+      "只接本地宿主 POST /api/knowledge/search（真实 Python BM25 语料）：实际可用的来源只有 curated（手写/经验语料）与 official_docs（mrdayone 手册）；目录声明的 real_api 代码语料腿在本地宿主不存在，不下发也不承诺",
+      "未接 corpus 参数；top_k 限制 1..20（默认 6）；不接受模型指定网关地址、身份或附加头",
+    ],
   },
   list_dir: {
     name: "list_dir",
@@ -581,6 +591,8 @@ const IMPLEMENTED_TOOL_NAMES: ReadonlySet<string> = new Set([
   "memory", "remember", "skill", "read_skill", "load_guide", "saveskill", "save_skill", "advisor",
   // 结构化问答：只在真实交互宿主 + 允许模式 + 标准 questions 下放行
   "ask_user",
+  // 本地知识检索：只走宿主本地网关 /api/knowledge/search，来源仅 curated/official_docs
+  "knowledge_search",
   ...BROWSER_TOOL_NAMES,
   ...TERMINAL_TASK_TOOL_NAMES,
   ...MCP_TOOL_NAMES,
@@ -824,6 +836,26 @@ function checkAskUser(
   return ALLOWED;
 }
 
+/**
+ * 本地知识检索：Agent / Plan 只读可查，Ask 零工具；子代理无此权限。
+ * 只认宿主注入的本地网关客户端；参数仅允许 query/domain/top_k，不造来源也不承诺 real_api。
+ */
+function checkKnowledgeSearch(
+  raw: Record<string, unknown>,
+  context: ToolCapabilityContext,
+): ToolCapabilityDecision {
+  const mode = String(context.gatewayMode ?? "").trim().toLowerCase();
+  if (mode === "chat" || mode === "ask") {
+    return deny("ASK_MODE_NO_TOOLS", "Ask 模式不执行工具，已拦截“knowledge_search”。未执行。");
+  }
+  if (mode && !["agent", "ui", "plan"].includes(mode)) {
+    return deny("MODE_TOOL_DISABLED", `knowledge_search 在模式 "${mode}" 下未下发且未接通。未执行。`);
+  }
+  const validation = validateKnowledgeSearchArgs(raw);
+  if (!validation.ok) return deny(validation.code, validation.message);
+  return ALLOWED;
+}
+
 function checkAgentTask(
   raw: Record<string, unknown>,
   context: ToolCapabilityContext,
@@ -925,6 +957,7 @@ export function checkToolCapability(
   }
   if (type === "load_guide") return checkLoadGuide(normalized, context);
   if (type === "ask_user") return checkAskUser(normalized, context);
+  if (type === "knowledge_search") return checkKnowledgeSearch(normalized, context);
   if (type === "browser" || type.startsWith("browser_")) return checkBrowser(normalized, type);
   if (AGENT_TASK_TOOL_NAMES.has(type)) return checkAgentTask(normalized, context);
   if (isMcpToolType(type)) return checkMcp(normalized, type);

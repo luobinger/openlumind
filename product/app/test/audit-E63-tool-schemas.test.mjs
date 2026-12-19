@@ -157,8 +157,8 @@ for (const wire of ["chat", "responses", "anthropic"]) {
       assert.equal("advisor" in actual, key === "on");
       assert.equal(result[key][wire + "_auto"], key === "on", key);
     }
-    assert.equal(Object.keys(agent).length, 28);
-    assert.equal(Object.keys(plan).length, 16);
+    assert.equal(Object.keys(agent).length, 29);
+    assert.equal(Object.keys(plan).length, 17);
     for (const [name, allowed, denied] of [
       ["enter_plan_mode", agent, plan], ["exit_plan_mode", plan, agent],
     ]) {

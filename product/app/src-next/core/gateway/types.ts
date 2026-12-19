@@ -230,6 +230,29 @@ export interface SkillBodyResponse {
   description: string;
 }
 
+/** 本地宿主 POST /api/knowledge/search 请求体；模型只能决定这三个字段。 */
+export interface KnowledgeSearchRequest {
+  readonly query: string;
+  readonly domain?: string;
+  readonly top_k?: number;
+}
+
+/** 本地宿主返回的命中段落；source 为 curated / official_docs（本地无 real_api 代码语料腿）。 */
+export interface KnowledgeSearchHit {
+  readonly domain: string;
+  readonly topic: string;
+  readonly section: string;
+  readonly text: string;
+  readonly score: number;
+  readonly source: string;
+}
+
+export interface KnowledgeSearchResponse {
+  readonly results: readonly KnowledgeSearchHit[];
+  readonly query?: string;
+  [key: string]: unknown;
+}
+
 export interface AdvisorRequest {
   messages: Array<Record<string, unknown>>;
   wallAutoAdvisor?: boolean;
